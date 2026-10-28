@@ -1,6 +1,7 @@
 // 20261011 ZJH Q2b 检测工位 MERLIC 两栏编辑的界面用例（设计 docs/superpowers/specs/2026-10-11-quartz-q2b-inspection-editor-design.md）。
 // 同 TestAsmUi / TestBvTemplateUi 的做法：本测试进程只有 QCoreApplication，界面在子进程里跑（自己这个 exe 带 --toolflow-ui-child <场景> <根目录>，
-// TestMain 拦下、不进 doctest）；子进程 offscreen、设置与日志一律写临时根目录、工程师登录、std::_Exit 收尾；父进程只看退出码与输出。
+// TestMain 拦下、不进 doctest）；子进程 offscreen、设置与日志一律写临时根目录、工程师登录、uiChildExit 直接终止本进程收尾
+// （20261026 ZJH 原来 std::_Exit，会在 DLL 卸载里偶发永久卡住，见 UiChildSupport.h）；父进程只看退出码与输出。
 //
 // 场景：
 //   edit   Q2b-T3 编辑器的写入口：插入工具（接在锚点下、自动连图、进方案、一步撤销）、连接参数（在上游 / 要先加边）、断开（边的去留）、触发增删
@@ -34,10 +35,29 @@
 #include "EditorToolBar.h"       // 20261012 ZJH Q5-T5：顶栏提示
 #include "Theme.h"               // 20261012 ZJH Q5-T5：截图示意按视图同样的强调色
 #include "PropertyPanel.h"       // 20261012 ZJH Q5-T6：调过的参数高亮
+#include "NodeSetupController.h" // 20261026 ZJH P2-d 评审 6：写参数钩子的缝（commitRoi）
+#include "RoiBase.h"             // 20261026 ZJH P2-d 评审 6：控制器层用例的期望值（换算几何由 TestRoiBase 独立核）
 #include "AppSettings.h"         // 20261012 ZJH Q5 评审：改参不自动重跑（注入的试跑结果不被真跑冲掉）
 #include "BaseTransform.h"       // 20261012 ZJH Q5 评审 A-5：注入的输入基准（位姿六元组）
 #include "ExposePage.h"          // 20261015 ZJH Q13c-T4：「配方参数和结果」页
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：方案里的开放项（readNodeExposes）
+#include "ColorClasses.h"        // 20261021 ZJH Q16c-P2：读教出来的颜色类
+#include "NodeResultView.h"      // 20261021 ZJH Q17-P2：说明栏「全部结果」
+#include "UndoSession.h"         // 20261025 ZJH P2-b4a：方案会话的撤销栈
+#include "SamplePanel.h"         // 20261027 ZJH A3-a3b：「样本」页
+#include "FakeSisterCli.h"       // 20261027 ZJH A4：假的姊妹项目命令行
+#include "TrainRunner.h"         // 20261027 ZJH A4：送去训练
+#include "SampleLibrary.h"       // 20261027 ZJH A3-a3b：样本库（核盘上的图）
+#include "BatchRunner.h"         // 20261027 ZJH A3-a3b：挑图用的专用批跑器
+#include "SourceCameraPanel.h"   // 20261026 ZJH P2-c3：「图像源」页的相机区
+#include "AppMode.h"             // 20261026 ZJH P2-c3：生产态改相机不登记
+#include <QComboBox>             // 20261026 ZJH P2-c3：图像源读哪台
+#include <QDoubleSpinBox>        // 20261026 ZJH P2-c3：曝光 / 增益
+#include <QJsonArray>
+#include <QLabel>
+#include <QPushButton>
+#include "RecipeDoc.h"           // 20261025 ZJH P2-b4a：assetPrefixOf（资产文件的位置）
+#include <HalconCpp.h>           // 20261025 ZJH P2-b4a：造一份掩模文件
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -55,6 +75,10 @@
 #include <QSignalSpy>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <random>         // 20261027 ZJH A3：样本场景的噪声大图
+#include <QTabWidget>     // 20261021 ZJH Q17-P2：说明栏
+#include <QToolButton>    // 20261021 ZJH Q17-P2：说明栏收起钮
+#include <QTreeWidget>    // 20261021 ZJH Q17-P2：全部结果的表
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -67,6 +91,7 @@
 #include <crtdbg.h>    // Debug CRT 的报告方式（断言不弹框）
 #include <windows.h>   // SetErrorMode：崩溃不弹 WER 对话框
 #endif
+#include "UiChildSupport.h"   // 20261026 ZJH 子进程收尾（直接终止本进程）与父进程两段等待
 
 using namespace quartz::ui;
 namespace qv = quartz::vision;
@@ -290,8 +315,56 @@ int scenarioFlow(const QString& strRoot) {
     b.bOk = true;
     pView->setBriefs({b}, true);
     expect(pView->notExecuted(QStringLiteral("卡尺")) && !pView->notExecuted(QStringLiteral("图像源")), "hatch tools that did not run");
+    // 20261021 ZJH Q17-P2：跑了的框写本轮耗时（< 1 s 写毫秒、否则写秒）；没跑 / 跳过的不写
+    b.nUs = 1234;
+    qv::NodeBrief bSkip;
+    bSkip.strNode = QStringLiteral("卡尺");
+    bSkip.status = quartz::abi::ToolStatus::Skipped;
+    pView->setBriefs({b, bSkip}, true);
+    expect(pView->timeText(QStringLiteral("图像源")) == QStringLiteral("1.2 ms"), "box shows the run time", pView->timeText(QStringLiteral("图像源")));
+    expect(pView->timeText(QStringLiteral("卡尺")).isEmpty(), "skipped box shows no time", pView->timeText(QStringLiteral("卡尺")));
+    b.nUs = 2345678;
+    pView->setBriefs({b}, true);
+    expect(pView->timeText(QStringLiteral("图像源")) == QStringLiteral("2.35 s"), "long run time in seconds", pView->timeText(QStringLiteral("图像源")));
+    // 20261026 ZJH P2-d2：没成的工具框上写原因（第一行）；成了的、跳过的、没写原因的不写
+    qv::NodeBrief bFail;
+    bFail.strNode = QStringLiteral("卡尺");
+    bFail.status = quartz::abi::ToolStatus::Failed;
+    bFail.strError = QStringLiteral("没找到边\n（阈值 30）");
+    qv::NodeBrief bNg = b;
+    bNg.strNode = QStringLiteral("斑点");
+    bNg.bOk = false;
+    bNg.strError = QStringLiteral("没套住");
+    pView->setBriefs({b, bFail, bNg}, true);
+    expect(pView->failNote(QStringLiteral("卡尺")) == QStringLiteral("没找到边") && pView->failNote(QStringLiteral("斑点")) == QStringLiteral("没套住"),
+           "a failed or NG tool shows why on its box", pView->failNote(QStringLiteral("卡尺")));
+    expect(pView->failNote(QStringLiteral("图像源")).isEmpty(), "a tool that ran fine shows no reason");
+    bFail.status = quartz::abi::ToolStatus::Skipped;
+    pView->setBriefs({b, bFail}, true);
+    expect(pView->failNote(QStringLiteral("卡尺")).isEmpty(), "a skipped tool shows no reason");
+    // 20261026 ZJH P2-d 评审 7：同状态角标的口径——输入坏 / 配置错 / 没找到 / 超时也写；被停的不写（不是它的毛病）
+    qv::NodeBrief bBad = bFail;
+    bBad.status = quartz::abi::ToolStatus::BadInput;
+    bBad.strError = QStringLiteral("没有输入图");
+    qv::NodeBrief bCfg = bNg;
+    bCfg.status = quartz::abi::ToolStatus::ConfigError;
+    bCfg.strError = QStringLiteral("尚未示教");
+    qv::NodeBrief bMiss = bNg;
+    bMiss.strNode = QStringLiteral("判定");
+    bMiss.status = quartz::abi::ToolStatus::NotFound;
+    bMiss.strError = QStringLiteral("没找到");
+    pView->setBriefs({b, bBad, bCfg, bMiss}, true);
+    expect(pView->failNote(QStringLiteral("卡尺")) == QStringLiteral("没有输入图") && pView->failNote(QStringLiteral("斑点")) == QStringLiteral("尚未示教")
+           && pView->failNote(QStringLiteral("判定")) == QStringLiteral("没找到"), "bad input, config error and not found show why too", pView->failNote(QStringLiteral("斑点")));
+    bBad.status = quartz::abi::ToolStatus::Timeout;
+    bCfg.status = quartz::abi::ToolStatus::Aborted;
+    pView->setBriefs({b, bBad, bCfg}, true);
+    expect(pView->failNote(QStringLiteral("卡尺")) == QStringLiteral("没有输入图") && pView->failNote(QStringLiteral("斑点")).isEmpty(),
+           "a timeout shows why, an aborted tool does not", pView->failNote(QStringLiteral("斑点")));
     pView->setBriefs({}, false);
     expect(!pView->notExecuted(QStringLiteral("卡尺")), "no hatch before any run");
+    expect(pView->failNote(QStringLiteral("斑点")).isEmpty(), "no reason before any run");
+    expect(pView->timeText(QStringLiteral("图像源")).isEmpty(), "no time before any run");
     // 20261011 ZJH ⑧ Del 键删除选中的工具（走编辑器带锁的删除），撤销快捷键挂在视图上
     expect(pView->clickNode(strNew3), "select the appended tool");
     pump(50);
@@ -1060,6 +1133,22 @@ QString addedNode(const qv::Flow& flow, const QStringList& lstBefore) {
 
 // 20261012 ZJH Q5 评审 A-4 / A-5：经执行器的 finished 注入一轮试跑结果（真跑一轮要训练形状模板）。images：图键 → 图；
 // bases：节点 → 它看到的输入基准（纯平移：x = 行、y = 列）。编辑器只认世代号对得上的结果——场景开头先点过一次没帧的「试跑一帧」
+// 20261026 ZJH P2-d 评审 6：基准给整个仿射（带旋转）的那一份
+void injectTrialResultHom(LocalFlowRunner* pRunner, const std::shared_ptr<quartz::abi::Frame>& pFrame, const QHash<QString, HalconCpp::HImage>& images,
+                          const QHash<QString, HalconCpp::HHomMat2D>& bases) {
+    quartz::ui::LocalRunResult r;
+    r.bOk = true;
+    r.view.strStation = QString::fromLatin1(kSt);
+    r.view.nRunSeq = 2;
+    r.view.bOk = true;
+    r.view.bHasFrame = true;
+    r.view.pFrame = pFrame;
+    r.view.pDisplay = std::make_shared<qv::DisplayPack>();   // 20261026 ZJH 显示包不能空
+    r.images = images;
+    for (auto it = bases.cbegin(); it != bases.cend(); ++it) r.report.inputBases.insert(it.key(), quartz::abi::homToTuple(it.value()));   // 20261026 ZJH 参考系 → 这一帧
+    emit pRunner->finished(r);
+}
+
 void injectTrialResult(LocalFlowRunner* pRunner, const std::shared_ptr<quartz::abi::Frame>& pFrame, const QHash<QString, HalconCpp::HImage>& images,
                        const QHash<QString, QPointF>& bases) {
     quartz::ui::LocalRunResult r;
@@ -1128,12 +1217,12 @@ int scenarioTouch(const QString& strRoot) {
     const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy);
     pump(100);
     expect(!strCal.isEmpty() && pRig->live().node(strCal) != nullptr, "a caliper under the image source", strCal + QStringLiteral(" ") + strWhy);
-    // 20261012 ZJH ① 不支持的工具：按钮灰、说原因、开不了
-    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("斑点"));
+    // 20261012 ZJH ① 不支持的工具：按钮灰、说原因、开不了（20261021 ZJH Q16b：斑点能取样了，换成判定）
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
     pump(100);
-    expect(!pStrip->touchButtonEnabled() && !pStrip->tuneButtonEnabled(), "touch greyed on a blob");
+    expect(!pStrip->touchButtonEnabled() && !pStrip->tuneButtonEnabled(), "touch greyed on a judge");
     expect(pStrip->touchButtonTip().contains(QStringLiteral("卡尺")), "tip says which tools", pStrip->touchButtonTip());
-    expect(!pEd->setTouch(true, &strWhy) && !pEd->touchActive(), "touch refused on a blob", strWhy);
+    expect(!pEd->setTouch(true, &strWhy) && !pEd->touchActive(), "touch refused on a judge", strWhy);
     // 20261012 ZJH ①b Q5 评审 A-5：跟着上游基准走的卡尺（接在位置修正下）没试跑过——这一帧的基准不知道，框换算不了：开不了取样、调不了，说要先试跑
     pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
     pump(100);
@@ -1248,10 +1337,10 @@ int scenarioTouch(const QString& strRoot) {
         pump(150);
         expect(pEd->draftModel().flow().node(QStringLiteral("坏")) == nullptr, "the broken node is undone");
     }
-    // 20261012 ZJH ⑨ 换到不支持的工具：取样收掉、解冻、按钮灰
-    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("斑点"));
+    // 20261012 ZJH ⑨ 换到不支持的工具：取样收掉、解冻、按钮灰（20261021 ZJH Q16b：换成判定）
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
     pump(100);
-    expect(!pEd->touchActive() && !pView->touchActive() && !pStrip->frozen() && !pStrip->touchButtonEnabled(), "selecting a blob ends touch and unfreezes");
+    expect(!pEd->touchActive() && !pView->touchActive() && !pStrip->frozen() && !pStrip->touchButtonEnabled(), "selecting a judge ends touch and unfreezes");
     // 20261012 ZJH ⑩ Esc 收尾
     pEd->focusNode(QString::fromLatin1(kSt), strCal);
     pump(100);
@@ -1420,9 +1509,445 @@ int scenarioTouch(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261026 ZJH P2-d2（设计 docs/superpowers/specs/2026-10-26-quartz-p2d-roi-base-design.md 裁定 P2d-1..5）场景 roibase：跟着上游定位走的「卡尺」（接在位置修正下）——
+// 没试跑：点框拒、顶栏说先试跑；试跑了但上游没定到（坏位姿）：同样拒；注入一轮试跑（这一帧的基准右挪 100 列）：图上 300 列画的框写进去是 200 列（参考系），
+// 再画一次 250 列 → 150；接在图像源下的卡尺不跟定位：画在哪写哪。
+// 离屏跑的子进程里 HALCON 窗口开不出来（#5101），画完挂不上手柄——拖柄 / 改数值框 / 「完成」/「取消」/ 在图上编辑那几条走同一个写参数钩子，换算几何由 TestRoiBase 核
+int scenarioRoiBase(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261026 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();   // 20261026 ZJH 试跑结果从它的 finished 注入
+    expect(pStrip != nullptr && pBar != nullptr && pRunner != nullptr, "preview strip, tool bar and runner found");
+    if (!pStrip || !pBar || !pRunner) return 1;
+    HalconView* pView = pStrip->view();
+    AppSettings::setAutoRunOnChange(false);   // 20261026 ZJH 改参不自动重跑（真跑会换掉注入的试跑结果）
+    {
+        QSignalSpy spyRun(pRunner, &LocalFlowRunner::finished);   // 20261026 ZJH 先点一次没帧的试跑：记下世代号，后面注入的才认
+        emit pBar->trialRunClicked();
+        for (int i = 0; i < 100 && spyRun.isEmpty(); ++i) pump(50);
+        expect(!spyRun.isEmpty(), "the frameless trial run comes back");
+        pump(50);
+    }
+    pStrip->setParent(nullptr);   // 20261026 ZJH 大图要露面（同取样场景）
+    pStrip->resize(1100, 760);
+    pStrip->show();
+    pump(150);
+    const std::shared_ptr<quartz::abi::Frame> pFrame0 = touchFrame(touchFrameBytes());   // 20261026 ZJH 合成帧
+    feedTouchFrame(pEd, pFrame0);
+    pump(150);
+    const QString kCal = QStringLiteral("卡尺");   // 20261026 ZJH 接在位置修正下、跟着定位走
+    const auto fnCol = [pRig](const QString& strNode) { return effParam(pRig, strNode, "measureRoi").toMap().value(QStringLiteral("col")).toDouble(); };   // 20261026 ZJH 参数里框的中心列
+    const auto fnRect2 = [](double dRow, double dCol) {   // 20261026 ZJH 图上一个转框（不转、长 80 宽 20）
+        return QVariantMap{{QStringLiteral("row"), dRow}, {QStringLiteral("col"), dCol}, {QStringLiteral("phi"), 0.0}, {QStringLiteral("len1"), 40.0}, {QStringLiteral("len2"), 10.0}};
+    };
+    const auto fnDraw = [pStrip, pView, &fnRect2](double dCol) {   // 20261026 ZJH 点「测量框」、在图上 dCol 列画一个
+        emit pStrip->roiToolClicked(QStringLiteral("measureRoi"));
+        pump(100);
+        const bool bDrawing = pView->roiDrawing();   // 20261026 ZJH 进没进画框态
+        if (bDrawing) {
+            emit pView->roiDrawn(fnRect2(240.0, dCol));
+            pump(200);
+        }
+        return bDrawing;
+    };
+    const double dColOrig = fnCol(kCal);   // 20261026 ZJH 原来的列
+    // 20261026 ZJH ① 没试跑：点框拒、说先试跑；参数不动
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);
+    pump(100);
+    expect(!fnDraw(300.0) && pBar->hintText().contains(QStringLiteral("试跑")), "a base-following caliper without a trial run refuses to draw and asks for one", pBar->hintText());
+    expect(std::fabs(fnCol(kCal) - dColOrig) < 1e-9, "nothing written while refused");
+    // 20261026 ZJH ② 试跑了、但上游这一帧没定到（坏位姿）：同样拒
+    {
+        quartz::ui::LocalRunResult r;   // 20261026 ZJH 同 injectTrialResult，基准换成坏位姿（六个 NaN）
+        r.bOk = true;
+        r.view.strStation = QString::fromLatin1(kSt);
+        r.view.nRunSeq = 2;
+        r.view.bOk = true;
+        r.view.bHasFrame = true;
+        r.view.pFrame = pFrame0;
+        r.view.pDisplay = std::make_shared<qv::DisplayPack>();
+        r.images.insert(QStringLiteral("图像源.image"), pFrame0->hoImage);
+        r.report.inputBases.insert(kCal, quartz::abi::nanHomTuple());
+        emit pRunner->finished(r);
+        pump(150);
+    }
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);
+    pump(100);
+    expect(!fnDraw(300.0) && pBar->hintText().contains(QStringLiteral("试跑")), "a trial run whose locate failed this frame also refuses", pBar->hintText());
+    // 20261026 ZJH ③ 注入一轮试跑：卡尺看到的基准是右挪 100 列——图上 300 列画的写进去 200 列；再画 250 列 → 150
+    QHash<QString, HalconCpp::HImage> mapImages;   // 20261026 ZJH 只有底图
+    mapImages.insert(QStringLiteral("图像源.image"), pFrame0->hoImage);
+    injectTrialResult(pRunner, pFrame0, mapImages, {{kCal, QPointF(0.0, 100.0)}});
+    pump(150);
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);
+    pump(100);
+    expect(fnDraw(300.0), "after a trial run the box can be drawn", pBar->hintText());
+    expect(std::fabs(fnCol(kCal) - 200.0) < 1e-3, "the drawn box is written in the reference frame (300 − 100)", QString::number(fnCol(kCal)));
+    expect(fnDraw(250.0), "draw again");
+    expect(std::fabs(fnCol(kCal) - 150.0) < 1e-3, "again in the reference frame (250 − 100)", QString::number(fnCol(kCal)));
+    // 20261026 ZJH ④ 接在图像源下的卡尺不跟定位：画在哪写哪
+    QString strWhy;
+    const QString strPlain = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy);
+    pump(150);
+    expect(!strPlain.isEmpty(), "a caliper under the image source", strWhy);
+    pEd->focusNode(QString::fromLatin1(kSt), strPlain);
+    pump(100);
+    expect(fnDraw(300.0) && std::fabs(fnCol(strPlain) - 300.0) < 1e-3, "a caliper that does not follow the locate writes the drawn box as is", QString::number(fnCol(strPlain)));
+    // 20261026 ZJH ⑤ 评审 6：转过的基准（绕 (240, 300) 转 30°、再右挪 100 列）——卡尺（rect2）、斑点（rect1）、几何校正的裁剪框
+    const QString strRect = pEd->insertTool(QStringLiteral("Rectify"), QStringLiteral("几何校正"), QStringLiteral("位置修正"), &strWhy);
+    pump(150);
+    expect(!strRect.isEmpty(), "a rectify under the locate", strWhy);
+    HalconCpp::HHomMat2D hoRot;   // 20261026 ZJH 这一帧的基准
+    hoRot.HomMat2dIdentity();
+    hoRot = hoRot.HomMat2dRotate(30.0 * 3.14159265358979323846 / 180.0, 240.0, 300.0);
+    hoRot = hoRot.HomMat2dTranslate(0.0, 100.0);
+    const QString kBlob = QStringLiteral("斑点");   // 20261026 ZJH 接在位置修正下、参数是正框
+    injectTrialResultHom(pRunner, pFrame0, mapImages, {{kCal, hoRot}, {kBlob, hoRot}, {strRect, hoRot}});
+    pump(150);
+    const auto fnRoi = [pRig](const QString& strNode, const char* szKey) { return effParam(pRig, strNode, szKey).toMap(); };   // 20261026 ZJH 参数里的框
+    const auto fnRoiNear = [](const QVariantMap& a, const QVariantMap& b) {   // 20261026 ZJH 各数值键都在 1e-6 以内
+        for (auto it = b.cbegin(); it != b.cend(); ++it) {
+            if (!a.contains(it.key()) || std::fabs(a.value(it.key()).toDouble() - it.value().toDouble()) > 1e-6) return false;
+        }
+        return true;
+    };
+    // 20261026 ZJH ⑤a 卡尺：图上不转的转框写进去方向是 −30°（换回参考系）
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);
+    pump(100);
+    expect(fnDraw(300.0), "draw on the caliper under a rotated base", pBar->hintText());
+    const QVariantMap roiCalExp = quartz::vision::roiToBase(QStringLiteral("rect2"), quartz::vision::RoiShown{QStringLiteral("rect2"), fnRect2(240.0, 300.0)}, hoRot, nullptr);
+    expect(fnRoiNear(fnRoi(kCal, "measureRoi"), roiCalExp) && std::fabs(fnRoi(kCal, "measureRoi").value(QStringLiteral("phi")).toDouble() + 30.0 * 3.14159265358979323846 / 180.0) < 1e-6,
+           "the caliper box comes back with the base rotation taken off", QString::number(fnRoi(kCal, "measureRoi").value(QStringLiteral("phi")).toDouble()));
+    // 20261026 ZJH ⑤b 斑点：图上新画的正框在转过的基准下按盖住它的正框写（宽高都比画的大）
+    pEd->focusNode(QString::fromLatin1(kSt), kBlob);
+    pump(100);
+    emit pStrip->roiToolClicked(QStringLiteral("roiRect1"));
+    pump(100);
+    expect(pView->roiDrawing(), "the blob box can be drawn", pBar->hintText());
+    const QVariantMap roiDrawn{{QStringLiteral("r1"), 220.0}, {QStringLiteral("c1"), 250.0}, {QStringLiteral("r2"), 260.0}, {QStringLiteral("c2"), 350.0}};   // 20261026 ZJH 宽 100 高 40
+    emit pView->roiDrawn(roiDrawn);
+    pump(200);
+    bool bBoxedExp = false;   // 20261026 ZJH 期望按外接写
+    const QVariantMap roiBlobExp = quartz::vision::roiToBase(QStringLiteral("rect1"), quartz::vision::RoiShown{QStringLiteral("rect1"), roiDrawn}, hoRot, &bBoxedExp);
+    const QVariantMap roiBlob = fnRoi(kBlob, "roiRect1");   // 20261026 ZJH 写进去的
+    expect(bBoxedExp && fnRoiNear(roiBlob, roiBlobExp), "a plain box drawn under a rotated base is written as the box that covers it", QString::number(roiBlob.value(QStringLiteral("c1")).toDouble()));
+    expect(roiBlob.value(QStringLiteral("c2")).toDouble() - roiBlob.value(QStringLiteral("c1")).toDouble() > 100.0 + 1.0
+           && roiBlob.value(QStringLiteral("r2")).toDouble() - roiBlob.value(QStringLiteral("r1")).toDouble() > 40.0 + 1.0, "the covering box is larger than the drawn one");
+    // 20261026 ZJH ⑤c 写参数钩子的缝（拖柄 / 改数字 / 「完成」都走它；离屏挂不上柄，直接从控制器提交）：这一次的换算还记着斑点的正框、图上摆的是 rect2
+    auto* pSetup = pEd->findChild<NodeSetupController*>();
+    auto* pProps = pEd->findChild<PropertyPanel*>();
+    expect(pSetup != nullptr && pProps != nullptr, "setup controller and property panel found");
+    if (!pSetup || !pProps) return 1;
+    const auto fnRect2At = [](double dPhiDeg) {   // 20261026 ZJH 图上一个转框（中心 (240, 400)、半长 50、半宽 20）
+        return QVariantMap{{QStringLiteral("row"), 240.0}, {QStringLiteral("col"), 400.0}, {QStringLiteral("phi"), dPhiDeg * 3.14159265358979323846 / 180.0},
+                           {QStringLiteral("len1"), 50.0}, {QStringLiteral("len2"), 20.0}};
+    };
+    pSetup->commitRoi(QString::fromLatin1(kSt), kBlob, QStringLiteral("roiRect1"), fnRect2At(30.0));   // 20261026 ZJH 柄跟着基准、没被转
+    pump(50);
+    const QVariantMap roiExact = fnRoi(kBlob, "roiRect1");
+    expect(std::fabs(roiExact.value(QStringLiteral("c2")).toDouble() - roiExact.value(QStringLiteral("c1")).toDouble() - 100.0) < 1e-6
+           && std::fabs(roiExact.value(QStringLiteral("r2")).toDouble() - roiExact.value(QStringLiteral("r1")).toDouble() - 40.0) < 1e-6,
+           "a rect2 handle along the base comes back as the exact plain box", QString::number(roiExact.value(QStringLiteral("c2")).toDouble() - roiExact.value(QStringLiteral("c1")).toDouble()));
+    QSignalSpy spyCommit(pProps, &PropertyPanel::paramCommitted);   // 20261026 ZJH 写没写
+    {
+        QVariantMap roiAlmost = fnRect2At(30.0);   // 20261026 ZJH 同一个框、只差舍入（1e-8 像素）：来回换算的那种差
+        roiAlmost.insert(QStringLiteral("row"), 240.0 + 1e-8);
+        pSetup->commitRoi(QString::fromLatin1(kSt), kBlob, QStringLiteral("roiRect1"), roiAlmost);
+    }
+    pump(50);
+    expect(spyCommit.isEmpty(), "the same box again (rounding apart) is not written again", QString::number(spyCommit.count()));
+    pSetup->commitRoi(QString::fromLatin1(kSt), kBlob, QStringLiteral("roiRect1"), fnRect2At(40.0));   // 20261026 ZJH 柄被转了 10°
+    pump(50);
+    const QVariantMap roiTurned = fnRoi(kBlob, "roiRect1");
+    expect(spyCommit.count() == 1 && roiTurned.value(QStringLiteral("c2")).toDouble() - roiTurned.value(QStringLiteral("c1")).toDouble() > 100.0 + 1.0,
+           "a turned handle on a plain box is written as its covering box", QString::number(spyCommit.count()));
+    pSetup->commitRoi(QString::fromLatin1(kSt), strPlain, QStringLiteral("measureRoi"), fnRect2(240.0, 333.0));   // 20261026 ZJH 别的节点：这次的换算不管它
+    pump(50);
+    expect(std::fabs(fnCol(strPlain) - 333.0) < 1e-9, "a box for another node is written as is", QString::number(fnCol(strPlain)));
+    // 20261026 ZJH ⑤d 几何校正的裁剪框跟着带旋转的基准取外接框：点框就拒、不切方式
+    pEd->focusNode(QString::fromLatin1(kSt), strRect);
+    pump(100);
+    emit pStrip->roiToolClicked(QStringLiteral("cropRoi"));
+    pump(100);
+    // 20261026 ZJH 视图的画框态是上面手发 roiDrawn 留下的（离屏没真画），不拿它判；看顶栏与参数
+    expect(pBar->hintText().contains(QStringLiteral("外接框")), "the rectify crop box under a rotated base refuses to draw", pBar->hintText());
+    expect(effParam(pRig, strRect, "mode").toString() == QStringLiteral("align"), "and the mode is not switched to crop", effParam(pRig, strRect, "mode").toString());
+    // 20261026 ZJH ⑥ 评审次要：这一帧的基准是奇异的（全零：求不了逆）——当没定到，拒、说先试跑（不然写的时候求逆抛异常）
+    injectTrialResultHom(pRunner, pFrame0, mapImages, {{kCal, quartz::abi::homFromTuple(QVariantList{0.0, 0.0, 0.0, 0.0, 0.0, 0.0})}});
+    pump(150);
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);
+    pump(100);
+    const double dColBeforeSing = fnCol(kCal);   // 20261026 ZJH 拒之前的列
+    emit pStrip->roiToolClicked(QStringLiteral("measureRoi"));
+    pump(100);
+    expect(pBar->hintText().contains(QStringLiteral("试跑")), "a singular base this frame refuses like a failed locate", pBar->hintText());
+    if (pView->roiDrawing()) {   // 20261026 ZJH 没拒（变异下）：画一笔，写参数时求逆
+        emit pView->roiDrawn(fnRect2(240.0, 300.0));
+        pump(200);
+    }
+    expect(std::fabs(fnCol(kCal) - dColBeforeSing) < 1e-9, "nothing written under a singular base", QString::number(fnCol(kCal)));
+    // 20261026 ZJH ⑦ 裁定 P2d-2：模型区在参考图坐标里、永不跟定位——接在位置修正下、指定区域搜索（这时它跟定位）的形状匹配，模型区画在哪写哪
+    const QString strSm2 = pEd->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), QStringLiteral("位置修正"), &strWhy);
+    pump(150);
+    expect(!strSm2.isEmpty(), "a shape match under the locate", strWhy);
+    expect(pEd->setParamValue(strSm2, QStringLiteral("searchMode"), QStringLiteral("roi"), &strWhy), "its search follows the locate (search in region)", strWhy);
+    pump(100);
+    injectTrialResult(pRunner, pFrame0, mapImages, {{strSm2, QPointF(0.0, 100.0)}});
+    pump(150);
+    pEd->focusNode(QString::fromLatin1(kSt), strSm2);
+    pump(100);
+    emit pStrip->roiToolClicked(QStringLiteral("modelRoi"));
+    pump(100);
+    emit pView->roiDrawn(QVariantMap{{QStringLiteral("r1"), 200.0}, {QStringLiteral("c1"), 250.0}, {QStringLiteral("r2"), 280.0}, {QStringLiteral("c2"), 350.0}});
+    pump(300);
+    const QVariantMap roiModel = fnRoi(strSm2, "modelRoi");   // 20261026 ZJH 写进去的模型区
+    expect(std::fabs(roiModel.value(QStringLiteral("c1")).toDouble() - 250.0) < 1e-6 && std::fabs(roiModel.value(QStringLiteral("c2")).toDouble() - 350.0) < 1e-6,
+           "the model region is written as drawn (reference image coordinates, never follows the locate)",
+           QString::number(roiModel.value(QStringLiteral("c1")).toDouble()) + QStringLiteral(" ") + pBar->hintText());
+    return g_nFails == 0 ? 0 : 1;   // 20261026 ZJH 子进程按它退出（expect 只计数）
+}
+
 // 20261012 ZJH Q5-T6 场景 tuned：调过的参数高亮（工作区页签与属性面板 3 秒、期内重建照亮、别的工具不亮、到期清）与「调优」按钮
 // （偏高的阈值调下来、顶栏写改了什么、一步撤销、已合适不推命令）。
 // Q5 评审 B-5：工作区页签里的字不跟着变色（全局规则原来也命中页签本体，子标签按重建时的父属性上色、到期不还原），属性面板区域行的摘要标签照旧变色
+// 20261021 ZJH Q16b-P2 场景 touchq16b：斑点取样（单击写灰度 / 面积、Ctrl 单击放宽本工具不加工具、明暗相反拒绝）、匹配取样指去模板页、斑点的「调优」灰着。
+// 合成帧：暗底（40）上两个大亮盘（半径 20）与一个小亮盘（半径 10）；斑点接在图像源下（不跟基准，没试跑也能取样）
+std::vector<unsigned char> discFrameBytes() {
+    std::vector<unsigned char> vecBuf(static_cast<std::size_t>(kTouchW) * kTouchH, 40);   // 20261021 ZJH 暗底
+    struct D { double dRow, dCol, dR; };
+    const D arr[] = {{120.0, 120.0, 20.0}, {120.0, 320.0, 20.0}, {300.0, 200.0, 10.0}};   // 20261021 ZJH 两大一小
+    for (int r = 0; r < kTouchH; ++r) {
+        for (int c = 0; c < kTouchW; ++c) {
+            for (const D& d : arr) {
+                if ((r - d.dRow) * (r - d.dRow) + (c - d.dCol) * (c - d.dCol) <= d.dR * d.dR) vecBuf[static_cast<std::size_t>(r) * kTouchW + c] = 200;   // 20261021 ZJH 亮盘
+            }
+        }
+    }
+    return vecBuf;
+}
+
+int scenarioTouchQ16b(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261021 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());
+    expect(pStrip != nullptr && pBar != nullptr, "preview strip and tool bar found");
+    if (!pStrip || !pBar) return 1;
+    HalconView* pView = pStrip->view();
+    AppSettings::setAutoRunOnChange(false);   // 20261021 ZJH 改参不自动重跑
+    pStrip->setParent(nullptr);               // 20261021 ZJH 预览条露面：大图要有窗口尺寸与缩放（拾取半径按缩放换算）
+    pStrip->resize(1100, 760);
+    pStrip->show();
+    pump(150);
+    feedTouchFrame(pEd, touchFrame(discFrameBytes()));
+    pump(150);
+    expect(pView->baseImage().IsInitialized(), "the disc frame is on the preview");
+    auto fnEff = [pRig](const QString& strNode, const char* szKey) { return effParam(pRig, strNode, szKey); };
+    QString strWhy;
+    const QString strBlob = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), QStringLiteral("图像源"), &strWhy);
+    pump(100);
+    expect(!strBlob.isEmpty() && pRig->live().node(strBlob) != nullptr, "a blob under the image source", strBlob + QStringLiteral(" ") + strWhy);
+    // 20261021 ZJH ① 形状匹配：取样灰着、指去模板制作页（取舍 B-b）
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("形状匹配"));
+    pump(100);
+    expect(!pStrip->touchButtonEnabled() && pStrip->touchButtonTip().contains(QStringLiteral("模板制作")), "match touch points to the template page", pStrip->touchButtonTip());
+    expect(!pEd->setTouch(true, &strWhy) && strWhy.contains(QStringLiteral("模板制作")), "match touch refused", strWhy);
+    // 20261021 ZJH ② 斑点：取样可用、调优灰着（取舍 B-c）；点调优说没有
+    pEd->focusNode(QString::fromLatin1(kSt), strBlob);
+    pump(100);
+    expect(pStrip->touchButtonEnabled() && !pStrip->tuneButtonEnabled(), "blob: touch available, tune greyed");
+    expect(pStrip->touchButtonTip().contains(QStringLiteral("放宽")), "blob touch tip explains ctrl widens", pStrip->touchButtonTip());
+    expect(!pEd->tuneCurrent(&strWhy) && strWhy.contains(QStringLiteral("一键调优")), "tuning a blob is refused", strWhy);
+    expect(pEd->setTouch(true, &strWhy), "touch on the blob", strWhy);
+    pump(50);
+    expect(pBar->hintText().contains(QStringLiteral("放宽")), "hint explains the blob ctrl gesture", pBar->hintText());
+    // 20261021 ZJH ③ 悬停大盘：预览 + 摘要；单击写进灰度区间与面积范围（一步命令），区域不动
+    const QVariant varRoi0 = fnEff(strBlob, "roiRect1");
+    emit pView->touchHover(120.0, 120.0);
+    pump(50);
+    expect(pView->touchPreviewCount() > 0 && pView->touchShade() == HalconView::TouchShade::Hover, "hover shows the part outline");
+    expect(pBar->hintText().contains(QStringLiteral("亮斑")), "hint carries the summary", pBar->hintText());
+    emit pView->touchClicked(120.0, 120.0, false);
+    pump(100);
+    const double dAreaMin1 = fnEff(strBlob, "areaMin").toDouble();
+    std::printf("info blob gray=[%s, %s] area=[%s, %s]\n", qPrintable(fnEff(strBlob, "grayMin").toString()), qPrintable(fnEff(strBlob, "grayMax").toString()),
+                qPrintable(fnEff(strBlob, "areaMin").toString()), qPrintable(fnEff(strBlob, "areaMax").toString()));
+    expect(fnEff(strBlob, "grayMin").toDouble() > 40.0 && fnEff(strBlob, "grayMin").toDouble() < 200.0 && fnEff(strBlob, "grayMax").toDouble() == 255.0, "gray range written");
+    expect(dAreaMin1 > 500.0 && dAreaMin1 < 700.0, "area min about half the big disc", QString::number(dAreaMin1));
+    expect(fnEff(strBlob, "roiRect1") == varRoi0, "the blob region is untouched");
+    expect(pEd->draftModel().undoStack()->undoText().contains(QStringLiteral("取样")), "one named undo step", pEd->draftModel().undoStack()->undoText());
+    // 20261021 ZJH ④ Ctrl 单击小盘：放宽本工具（不加工具），面积下限降到小盘那一档
+    const qsizetype nNodes0 = pRig->live().nodes.size();
+    emit pView->touchHover(300.0, 200.0);
+    pump(50);
+    emit pView->touchClicked(300.0, 200.0, true);
+    pump(150);
+    expect(pRig->live().nodes.size() == nNodes0 && pEd->touchNode() == strBlob, "ctrl-click on a blob adds no tool");
+    expect(fnEff(strBlob, "areaMin").toDouble() < 200.0, "area min widened to the small disc", fnEff(strBlob, "areaMin").toString());
+    expect(fnEff(strBlob, "areaMax").toDouble() > 1500.0, "area max kept for the big discs", fnEff(strBlob, "areaMax").toString());
+    expect(pBar->hintText().contains(QStringLiteral("放宽")), "hint says widened", pBar->hintText());
+    // 20261021 ZJH ⑤ 改成暗件口径 [0, 100]，Ctrl 单击亮盘：明暗相反拒绝，参数不动
+    expect(pEd->setParamValue(strBlob, QStringLiteral("grayMax"), 100.0, &strWhy) && pEd->setParamValue(strBlob, QStringLiteral("grayMin"), 0.0, &strWhy), "dark range set", strWhy);
+    pump(50);
+    const int nIdx = pEd->draftModel().undoStack()->index();
+    emit pView->touchHover(120.0, 320.0);
+    pump(50);
+    emit pView->touchClicked(120.0, 320.0, true);
+    pump(100);
+    expect(pEd->draftModel().undoStack()->index() == nIdx && fnEff(strBlob, "grayMax").toDouble() == 100.0, "opposite polarity widen writes nothing");
+    expect(pBar->hintText().contains(QStringLiteral("相反")), "hint says opposite polarity", pBar->hintText());
+    // 20261021 ZJH ⑥ 换到不支持的工具（判定）：取样收掉
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
+    pump(100);
+    expect(!pEd->touchActive() && !pStrip->touchButtonEnabled(), "selecting the judge ends touch");
+    // 20261021 ZJH ⑦ Q16b 评审 B-7d：读码 / OCR 在编辑器里——单击写框、Ctrl 追加的新工具照抄解码 / 分割口径（漏抄过 codeTypes、闭运算核）
+    auto fnExample = [](const char* szRel) {   // 20261021 ZJH HALCON 例图当一帧喂给预览（640 × 480 灰度，同合成帧尺寸）
+        HalconCpp::HImage img;
+        img.ReadImage((QString::fromLocal8Bit(qgetenv("HALCONEXAMPLES")) + QStringLiteral("/images/") + QString::fromLatin1(szRel)).toStdString().c_str());
+        auto pF = std::make_shared<quartz::abi::Frame>();
+        pF->hoImage = img;
+        return pF;
+    };
+    struct Reader {
+        const char* szType;      // 20261021 ZJH 工具类型
+        const char* szName;      // 20261021 ZJH 插入时的名字
+        const char* szImage;     // 20261021 ZJH 例图
+        double dRow, dCol;       // 20261021 ZJH 光标
+        const char* szCarryKey;  // 20261021 ZJH 要被照抄的键
+        QVariant varCarry;       // 20261021 ZJH 它的值
+    };
+    const Reader arrReaders[] = {
+        {"DataCode", "二维码", "datacode/ecc200/ecc200_cpu_001.png", 280.0, 200.0, "codeTypes", QStringLiteral("QR Code,Data Matrix ECC 200")},
+        {"Ocr", "OCR", "ocr/dot_print_01.png", 200.0, 60.0, "closeWidth", 7},
+    };
+    for (const Reader& rd : arrReaders) {
+        feedTouchFrame(pEd, fnExample(rd.szImage));
+        pump(150);
+        const QString strTool = pEd->insertTool(QString::fromLatin1(rd.szType), QString::fromUtf8(rd.szName), QStringLiteral("图像源"), &strWhy);
+        pump(100);
+        expect(!strTool.isEmpty(), "reader inserted under the image source", strWhy);
+        if (strTool.isEmpty()) continue;
+        expect(pEd->setParamValue(strTool, QString::fromLatin1(rd.szCarryKey), rd.varCarry, &strWhy), "carry key set", strWhy);
+        if (QString::fromLatin1(rd.szType) == QStringLiteral("Ocr")) expect(pEd->setParamValue(strTool, QStringLiteral("closeHeight"), 7, &strWhy), "close height set", strWhy);
+        pump(50);
+        pEd->focusNode(QString::fromLatin1(kSt), strTool);
+        pump(100);
+        expect(pStrip->touchButtonEnabled() && !pStrip->tuneButtonEnabled(), "reader: touch available, tune greyed", strTool);
+        expect(pEd->setTouch(true, &strWhy), "touch on the reader", strWhy);
+        pump(50);
+        emit pView->touchHover(rd.dRow, rd.dCol);
+        pump(50);
+        emit pView->touchClicked(rd.dRow, rd.dCol, false);
+        pump(100);
+        const QVariantMap roi = fnEff(strTool, "roi").toMap();
+        expect(roi.value(QStringLiteral("r1")).toDouble() < rd.dRow && roi.value(QStringLiteral("r2")).toDouble() > rd.dRow, "read box written around the cursor",
+               QString::number(roi.value(QStringLiteral("r1")).toDouble()) + QStringLiteral("–") + QString::number(roi.value(QStringLiteral("r2")).toDouble()));
+        const QStringList lstBefore = nodeNames(pRig->live());
+        emit pView->touchHover(rd.dRow, rd.dCol);
+        pump(50);
+        emit pView->touchClicked(rd.dRow, rd.dCol, true);
+        pump(200);
+        const QString strNew = addedNode(pRig->live(), lstBefore);   // 20261021 ZJH 追加出来的同类工具
+        expect(!strNew.isEmpty() && fnEff(strNew, rd.szCarryKey) == rd.varCarry, "ctrl-click appends a reader that copies the decoding / segmentation setting",
+               strNew + QStringLiteral(" ") + fnEff(strNew, rd.szCarryKey).toString());
+        expect(!fnEff(strNew, "roi").toMap().isEmpty() && fnEff(strNew, "roi") == fnEff(strTool, "roi"), "the appended reader got the same box");
+        pEd->setTouch(false, &strWhy);
+        pump(50);
+    }
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261021 ZJH Q16c-P2 场景 touchcolor：编辑器里教颜色——图像源关掉转灰度、颜色识别接在下面，单击教「红」、Ctrl 并进、换名字教「蓝」、一步撤销；调优灰着
+std::shared_ptr<quartz::abi::Frame> colorStripeFrame() {
+    std::vector<unsigned char> vecR(static_cast<std::size_t>(kTouchW) * kTouchH, 128), vecG(vecR.size(), 128), vecB(vecR.size(), 128);   // 20261021 ZJH 底色灰
+    for (int r = 0; r < kTouchH; ++r) {
+        for (int c = 0; c < kTouchW; ++c) {
+            const std::size_t i = static_cast<std::size_t>(r) * kTouchW + static_cast<std::size_t>(c);
+            if (c < 200) { vecR[i] = 220; vecG[i] = 30; vecB[i] = 30; }               // 20261021 ZJH 红
+            else if (c >= 400) { vecR[i] = 40; vecG[i] = 50; vecB[i] = 210; }         // 20261021 ZJH 蓝
+        }
+    }
+    auto pFrame = std::make_shared<quartz::abi::Frame>();
+    const HalconCpp::HImage hoR("byte", kTouchW, kTouchH, vecR.data()), hoG("byte", kTouchW, kTouchH, vecG.data()), hoB("byte", kTouchW, kTouchH, vecB.data());
+    pFrame->hoImage = hoR.Compose3(hoG, hoB);
+    return pFrame;
+}
+
+int scenarioTouchColor(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261021 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());
+    expect(pStrip != nullptr && pBar != nullptr, "preview strip and tool bar found");
+    if (!pStrip || !pBar) return 1;
+    HalconView* pView = pStrip->view();
+    AppSettings::setAutoRunOnChange(false);
+    pStrip->setParent(nullptr);
+    pStrip->resize(1100, 760);
+    pStrip->show();
+    pump(150);
+    QString strWhy;
+    // 20261021 ZJH 教颜色要彩图：图像源关掉转灰度（缺省开着）
+    expect(pEd->setParamValue(QStringLiteral("图像源"), QStringLiteral("toGray"), false, &strWhy), "image source keeps color", strWhy);
+    feedTouchFrame(pEd, colorStripeFrame());
+    pump(150);
+    const QString strTool = pEd->insertTool(QStringLiteral("ColorRecognize"), QStringLiteral("颜色识别"), QStringLiteral("图像源"), &strWhy);
+    pump(100);
+    expect(!strTool.isEmpty(), "a color tool under the image source", strWhy);
+    if (strTool.isEmpty()) return 1;
+    expect(pEd->setParamValue(strTool, QStringLiteral("teachName"), QStringLiteral("红"), &strWhy), "teach name set", strWhy);
+    pump(50);
+    pEd->focusNode(QString::fromLatin1(kSt), strTool);
+    pump(100);
+    expect(pStrip->touchButtonEnabled() && !pStrip->tuneButtonEnabled(), "color: touch available, tune greyed");
+    expect(pEd->setTouch(true, &strWhy), "touch on the color tool", strWhy);
+    pump(50);
+    expect(pBar->hintText().contains(QStringLiteral("红")), "hint names the class being taught", pBar->hintText());
+    auto fnClasses = [pRig, &strTool]() { return quartz::abi::parseColorClasses(effParam(pRig, strTool, "classes").toString()); };
+    // 20261021 ZJH ① 单击红条：教成「红」
+    emit pView->touchHover(240.0, 100.0);
+    pump(50);
+    emit pView->touchClicked(240.0, 100.0, false);
+    pump(100);
+    QVector<quartz::abi::ColorClass> vec = fnClasses();
+    expect(vec.size() == 1 && vec[0].strName == QStringLiteral("红"), "red taught", QString::number(vec.size()));
+    const double dCount1 = vec.isEmpty() ? 0.0 : vec[0].dCount;
+    // 20261021 ZJH ② Ctrl 单击红条另一处：并进「红」（样本数涨、仍一类、不加工具）
+    const qsizetype nNodes0 = pRig->live().nodes.size();
+    emit pView->touchHover(100.0, 150.0);
+    pump(50);
+    emit pView->touchClicked(100.0, 150.0, true);
+    pump(100);
+    vec = fnClasses();
+    expect(vec.size() == 1 && vec[0].dCount > dCount1 * 1.5 && pRig->live().nodes.size() == nNodes0, "ctrl merges into the same class",
+           QString::number(vec.isEmpty() ? 0.0 : vec[0].dCount));
+    // 20261021 ZJH ③ 换名字教「蓝」：两类；撤销回到一类
+    expect(pEd->setParamValue(strTool, QStringLiteral("teachName"), QStringLiteral("蓝"), &strWhy), "teach name blue", strWhy);
+    pump(50);
+    emit pView->touchHover(240.0, 500.0);
+    pump(50);
+    emit pView->touchClicked(240.0, 500.0, false);
+    pump(100);
+    vec = fnClasses();
+    expect(vec.size() == 2 && vec[1].strName == QStringLiteral("蓝"), "blue taught as a second class", QString::number(vec.size()));
+    pEd->undoRedo(true);
+    pump(100);
+    expect(fnClasses().size() == 1, "one undo removes the blue class");
+    // 20261021 ZJH ④ 停在红 / 灰交界：颜色不均，不写
+    const int nIdx = pEd->draftModel().undoStack()->index();
+    emit pView->touchHover(240.0, 200.0);
+    pump(50);
+    emit pView->touchClicked(240.0, 200.0, false);
+    pump(100);
+    expect(pEd->draftModel().undoStack()->index() == nIdx && pBar->hintText().contains(QStringLiteral("不均")), "mixed colors are refused", pBar->hintText());
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int scenarioTuned(const QString& strRoot) {
     auto* pRig = new ToolUiRig();   // 20261012 ZJH 故意不释放（_Exit 收尾）
     expect(pRig->setUp(strRoot), "rig set up");
@@ -1529,6 +2054,248 @@ int scenarioTuned(const QString& strRoot) {
     pump(100);
     expect(pEd->draftModel().undoStack()->index() == nIndex, "already fine: no new undo step");
     expect(pBar->hintText().contains(QStringLiteral("合适")), "hint says already fine", pBar->hintText());
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261021 ZJH Q17-P1 场景 toolboard（设计 2026-10-21-quartz-q17-toolboard-design R1）：工作区页签是编辑参数的地方
+int scenarioToolboard(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261021 ZJH 故意不释放（_Exit 收尾）
+    // 20261021 ZJH 颜色识别接在图像源下面（下拉 / 文字 / 开关 / 区域参数都有）
+    expect(pRig->setUp(strRoot, [](qv::Solution& sol) {
+        qv::StationDef* pSt = sol.station(QString::fromLatin1(kSt));
+        pSt->flow.nodes << mk(QStringLiteral("颜色"), QStringLiteral("ColorRecognize"));
+        pSt->flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("颜色")};
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    ToolWorkspace* pWs = pEd->toolWorkspace();
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());
+    expect(pWs != nullptr && pBar != nullptr, "workspace and tool bar found");
+    if (!pWs || !pBar) return 1;
+    AppSettings::setAutoRunOnChange(false);   // 20261021 ZJH 改值不触发自动重跑（没有图）
+    const QString strColor = QStringLiteral("颜色");
+    pEd->focusNode(QString::fromLatin1(kSt), strColor);
+    pump(80);
+    // 20261021 ZJH ① 缺省露出的三个可编辑页签与训练区
+    const QStringList lstTabs = pWs->paramTabKeys();
+    expect(lstTabs.contains(QStringLiteral("cells")) && lstTabs.contains(QStringLiteral("cellAxis")) && lstTabs.contains(QStringLiteral("teachName")),
+           "basic editable tabs shown", lstTabs.join(QLatin1Char(',')));
+    expect(pWs->trainingTabKeys() == QStringList{QStringLiteral("roi")}, "region in the training area", pWs->trainingTabKeys().join(QLatin1Char(',')));
+    // 20261021 ZJH ② 下拉：› 换成「竖排」写进方案；选项之外的值不收；一步撤销回去
+    expect(pWs->stepParam(QStringLiteral("cellAxis"), 1), "step the enum");
+    pump(80);
+    expect(pRig->liveParam(strColor, QStringLiteral("cellAxis")) == QStringLiteral("rows"), "enum written", pRig->liveParam(strColor, QStringLiteral("cellAxis")));
+    expect(!pWs->setParam(QStringLiteral("cellAxis"), QStringLiteral("diagonal")), "value outside the options refused");
+    pEd->undoRedo(true);
+    pump(80);
+    expect(pRig->liveParam(strColor, QStringLiteral("cellAxis")) == QStringLiteral("cols"), "enum undone", pRig->liveParam(strColor, QStringLiteral("cellAxis")));
+    // 20261021 ZJH ③ 文字：输入「红」写进方案
+    expect(pWs->setParam(QStringLiteral("teachName"), QStringLiteral("红")), "type a text value");
+    pump(80);
+    expect(pRig->liveParam(strColor, QStringLiteral("teachName")) == QStringLiteral("红"), "text written");
+    expect(pWs->paramTabText(QStringLiteral("teachName")) == QStringLiteral("红"), "tab shows the new text", pWs->paramTabText(QStringLiteral("teachName")));
+    // 20261021 ZJH ④ 钳位：格数输 999 → 方案里 64，顶栏说改成了多少
+    expect(pWs->editNumber(QStringLiteral("cells"), 999.0), "type a number out of range");
+    pump(80);
+    expect(pRig->liveParam(strColor, QStringLiteral("cells")) == QStringLiteral("64"), "number clamped", pRig->liveParam(strColor, QStringLiteral("cells")));
+    expect(pBar->hintText().contains(QStringLiteral("64")), "tool bar says what it became", pBar->hintText());
+    // 20261021 ZJH ⑤ 「+」：开关在候选里（现场组）；加上 → 成了页签、存进方案的节点附加键
+    bool bOffered = false;
+    for (const WsMoreItem& it : pWs->model().vecMoreParams) bOffered = bOffered || (it.strKey == QStringLiteral("showName") && it.strTier == QStringLiteral("现场"));
+    expect(bOffered, "switch offered under the field group");
+    pRig->sol.clearDirty();   // 20261021 ZJH 前面改值已置脏：清掉再看加页签会不会置脏
+    expect(pWs->addParamTab(QStringLiteral("showName")), "add a tab from +");
+    pump(80);
+    expect(pWs->paramTabKeys().contains(QStringLiteral("showName")), "switch tab shown");
+    QStringList lstSavedP, lstSavedR;
+    qv::readNodeWsTabs(*pRig->live().node(strColor), &lstSavedP, &lstSavedR);
+    expect(lstSavedP == QStringList{QStringLiteral("showName")}, "added tab saved on the node", lstSavedP.join(QLatin1Char(',')));
+    expect(pRig->sol.isDirty(), "solution marked dirty by adding a tab");
+    // 20261021 ZJH ⑥ 开关：点一下关掉
+    expect(pWs->setParam(QStringLiteral("showName"), false), "toggle the switch");
+    pump(80);
+    expect(pRig->liveParam(strColor, QStringLiteral("showName")) == QStringLiteral("false"), "switch written", pRig->liveParam(strColor, QStringLiteral("showName")));
+    // 20261021 ZJH ⑦ 另一个编辑器打开同一份方案：加过的页签还在（存在方案里，不是会话）
+    expect(pWs->addParamTab(QStringLiteral("minRatio")), "add a second tab");
+    pump(80);
+    auto pEd2 = std::make_unique<FlowEditController>(pRig->sol, pRig->registry, strRoot + QStringLiteral("/sol2.json"));
+    pEd2->openStation(QString::fromLatin1(kSt));
+    pump(50);
+    pEd2->focusNode(QString::fromLatin1(kSt), strColor);
+    pump(80);
+    const QStringList lstTabs2 = pEd2->toolWorkspace()->paramTabKeys();
+    expect(lstTabs2.contains(QStringLiteral("showName")) && lstTabs2.contains(QStringLiteral("minRatio")), "tabs read back by another editor", lstTabs2.join(QLatin1Char(',')));
+    pEd2.release();   // 20261021 ZJH 不析构（_Exit 收尾，同主编辑器）
+    // 20261021 ZJH ⑧ 收起：去掉页签、节点上也去掉；缺省露的收不了
+    expect(pWs->collapseTab(QStringLiteral("showName"), true), "collapse an added tab");
+    pump(80);
+    expect(!pWs->paramTabKeys().contains(QStringLiteral("showName")), "collapsed tab gone");
+    qv::readNodeWsTabs(*pRig->live().node(strColor), &lstSavedP, &lstSavedR);
+    expect(lstSavedP == QStringList{QStringLiteral("minRatio")}, "collapsed tab removed from the node", lstSavedP.join(QLatin1Char(',')));
+    expect(!pWs->collapseTab(QStringLiteral("cells"), true), "basic tab cannot be collapsed");
+    // 20261021 ZJH Q17-P2 说明栏：快速信息 + 全部结果（选中工具的输出字段都列着，没跑也列）；收起后要看全部结果会先展开
+    expect(pWs->sidePageTitles() == QStringList({QStringLiteral("快速信息"), QStringLiteral("全部结果")}), "side panel pages", pWs->sidePageTitles().join(QLatin1Char(',')));
+    auto* pAll = pWs->findChild<NodeResultView*>(QStringLiteral("wsAllResults"));
+    QTreeWidget* pAllTree = pAll ? pAll->findChild<QTreeWidget*>() : nullptr;
+    expect(pAllTree != nullptr && pAllTree->topLevelItemCount() > 0, "all results lists the outputs",
+           pAllTree ? QString::number(pAllTree->topLevelItemCount()) : QStringLiteral("<none>"));
+    auto* pToggle = pWs->findChild<QToolButton*>(QStringLiteral("wsSideToggle"));
+    auto* pSide = pWs->findChild<QTabWidget*>(QStringLiteral("wsSideTabs"));
+    expect(pToggle != nullptr && pSide != nullptr, "side toggle and tabs found");
+    if (pToggle && pSide) {
+        pToggle->click();
+        pump(30);
+        expect(!pWs->sideOpen() && pSide->isHidden(), "side panel collapsed");
+        pWs->showSidePage(pAll);
+        pump(30);
+        expect(pWs->sideOpen() && !pSide->isHidden() && pSide->currentWidget() == pAll, "showing a page opens the panel on it");
+        pSide->setCurrentIndex(0);
+    }
+    // 20261021 ZJH Q17：多张输入图（景深融合）——右栏拿掉之后入口在输入图页签上：页签认得是多图；按顺序写进方案、一步撤销；
+    // 「连接自…」那条路拒并说去哪
+    {
+        QString strWhyM;   // 20261021 ZJH 插入失败的原因
+        const QString strEdof = pEd->insertTool(QStringLiteral("DepthOfFieldFusion"), QStringLiteral("景深融合"), QStringLiteral("图像源"), &strWhyM);
+        pump(80);
+        expect(!strEdof.isEmpty(), "insert a depth-of-field fusion tool", strWhyM);
+        pEd->focusNode(QString::fromLatin1(kSt), strEdof);
+        pump(80);
+        bool bMultiTab = false;   // 20261021 ZJH 输入图页签是不是多图
+        for (const WsParamTab& t : pWs->model().vecParams) bMultiTab = bMultiTab || (t.strKey == QStringLiteral("imageFrom") && t.eKind == WsTabKind::Image && t.bMultiKey);
+        expect(bMultiTab, "image tab knows the tool takes several images");
+        const QString strBefore = pRig->liveParam(strEdof, QStringLiteral("imageFrom"));
+        expect(pWs->setMultiImages(QStringLiteral("imageFrom"), {QStringLiteral("图像源.image"), QStringLiteral("图像源.image")}), "pick the images in order");
+        pump(80);
+        expect(pRig->liveParam(strEdof, QStringLiteral("imageFrom")) == QStringLiteral("图像源.image,图像源.image"), "ordered images written",
+               pRig->liveParam(strEdof, QStringLiteral("imageFrom")));
+        pEd->undoRedo(true);
+        pump(80);
+        expect(pRig->liveParam(strEdof, QStringLiteral("imageFrom")) == strBefore, "one undo restores the images", pRig->liveParam(strEdof, QStringLiteral("imageFrom")));
+        QString strWhyC;   // 20261021 ZJH 一项项连的拒绝原因
+        expect(!pEd->connectParam(strEdof, QStringLiteral("imageFrom"), QStringLiteral("图像源"), QStringLiteral("image"), &strWhyC) && strWhyC.contains(QStringLiteral("按顺序选输入图")),
+               "connect menu refuses and points to the ordered picker", strWhyC);
+        expect(!pWs->setMultiImages(QStringLiteral("cells"), {}), "not a multi-image tab: refused");
+    }
+    // 20261021 ZJH Q17 评审 A-6：行内输入按 Esc 不提交（之后失焦也不提交）
+    {
+        const QString strCellsBefore = pRig->liveParam(strColor, QStringLiteral("cells"));
+        pEd->focusNode(QString::fromLatin1(kSt), strColor);
+        pump(80);
+        expect(pWs->beginNumberEdit(QStringLiteral("cells"), QStringLiteral("7")), "open the inline editor");
+        QWidget* pInline = pWs->inlineEditor();
+        expect(pInline != nullptr, "inline editor found");
+        if (pInline) {
+            QKeyEvent evEsc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+            QCoreApplication::sendEvent(pInline, &evEsc);
+        }
+        pump(80);
+        expect(pWs->inlineEditor() == nullptr && pRig->liveParam(strColor, QStringLiteral("cells")) == strCellsBefore, "Esc closes without writing",   // 20261021 ZJH 变异 W11：查输入框没了（numberEditing 按可见算，夹具不上屏恒假）
+               pRig->liveParam(strColor, QStringLiteral("cells")));
+    }
+    // 20261021 ZJH Q17 评审 B-F6：只收奇数的参数：按 2 步进；偶数被拨成奇数时顶栏说「只能取奇数」（不说超出范围）
+    {
+        QString strWhyB;
+        const QString strBin = pEd->insertTool(QStringLiteral("Binarize"), QStringLiteral("二值化"), QStringLiteral("图像源"), &strWhyB);
+        pump(80);
+        expect(!strBin.isEmpty(), "insert a binarize tool", strWhyB);
+        pEd->focusNode(QString::fromLatin1(kSt), strBin);
+        pump(80);
+        expect(pWs->setParam(QStringLiteral("method"), QStringLiteral("dynamic")), "switch to dynamic threshold");
+        pump(80);
+        expect(pWs->paramTabKeys().contains(QStringLiteral("maskSize")), "neighbourhood size tab shown", pWs->paramTabKeys().join(QLatin1Char(',')));
+        expect(pWs->tabHover(QStringLiteral("maskSize")).contains(QStringLiteral("只能取奇数")), "hover says odd only", pWs->tabHover(QStringLiteral("maskSize")));
+        expect(pWs->stepParam(QStringLiteral("maskSize"), -1), "step down");
+        pump(80);
+        expect(pRig->liveParam(strBin, QStringLiteral("maskSize")) == QStringLiteral("13"), "15 steps down to 13", pRig->liveParam(strBin, QStringLiteral("maskSize")));
+        expect(pWs->editNumber(QStringLiteral("maskSize"), 20.0), "type an even number");
+        pump(80);
+        expect(pBar->hintText().contains(QStringLiteral("只能取奇数")) && !pBar->hintText().contains(QStringLiteral("超出范围")), "hint names the odd rule", pBar->hintText());
+    }
+    // 20261021 ZJH Q17 评审 B-F3 / A-4：发送模板写进不存在的引用——引用闸拦下、挂「仍然写入」；撤销之后那颗按钮作废摘掉；写对的照写
+    {
+        QString strWhyS;
+        const QString strSend = pEd->insertTool(QStringLiteral("SendResult"), QStringLiteral("发送结果"), QStringLiteral("卡尺"), &strWhyS);
+        pump(80);
+        expect(!strSend.isEmpty(), "insert a send-result tool", strWhyS);
+        pEd->focusNode(QString::fromLatin1(kSt), strSend);
+        pump(80);
+        if (!pWs->paramTabKeys().contains(QStringLiteral("template"))) pWs->addParamTab(QStringLiteral("template"));
+        pump(80);
+        expect(pWs->setParam(QStringLiteral("template"), QStringLiteral("R,{没有这个.value}")), "type a template with a missing reference");
+        pump(80);
+        expect(pRig->liveParam(strSend, QStringLiteral("template")).isEmpty(), "reference gate kept the template", pRig->liveParam(strSend, QStringLiteral("template")));
+        expect(pBar->hintActionText() == QStringLiteral("仍然写入"), "write anyway offered", pBar->hintText());
+        pEd->undoRedo(true);   // 20261021 ZJH 撤销一步（撤的是插入）：之前拦下的那次不再对得上
+        pump(80);
+        expect(pBar->hintActionText().isEmpty(), "undo drops the stale write-anyway button");
+        pEd->undoRedo(false);
+        pump(80);
+        pEd->focusNode(QString::fromLatin1(kSt), strSend);
+        pump(80);
+        if (!pWs->paramTabKeys().contains(QStringLiteral("template"))) pWs->addParamTab(QStringLiteral("template"));
+        pump(80);
+        expect(pWs->setParam(QStringLiteral("template"), QStringLiteral("R,{卡尺.value}")), "type a valid template");
+        pump(80);
+        expect(pRig->liveParam(strSend, QStringLiteral("template")) == QStringLiteral("R,{卡尺.value}"), "valid template written", pRig->liveParam(strSend, QStringLiteral("template")));
+    }
+    // 20261021 ZJH Q17 变异 W9 / W10：装配模式下连接口子一律拒（拿真候选试）；单图的输入图页签不收「按顺序」那一串
+    {
+        pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
+        pump(80);
+        pWs->setAssemblyMode(true);
+        expect(!pWs->chooseSource(QStringLiteral("useNodes"), QStringLiteral("卡尺"), QStringLiteral("ok")), "assembly mode refuses a real connection");   // 20261021 ZJH 变异 W9：用确定在候选里的那一项
+        pWs->setAssemblyMode(false);
+        pump(80);
+        pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
+        pump(80);
+        expect(!pWs->setMultiImages(QStringLiteral("imageFrom"), {QStringLiteral("图像源.image")}), "single-image input refuses an ordered list");
+    }
+    // 20261021 ZJH Q17 评审 B-F7：接了模板页时，训练区点模型框转模板页（同训练按钮），不在实时帧上就地框
+    {
+        pEd->setTemplatePageRouting(true);
+        QSignalSpy spyTpl(pEd, &FlowEditController::templatePageRequested);
+        pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("形状匹配"));
+        pump(80);
+        expect(pWs->trainingTabKeys().contains(QStringLiteral("modelRoi")), "model region in the training area", pWs->trainingTabKeys().join(QLatin1Char(',')));
+        expect(pWs->pressTraining(QStringLiteral("modelRoi")), "press the model region");
+        pump(80);
+        expect(spyTpl.count() == 1 && spyTpl.at(0).at(2).toInt() == 0, "routed to the template page's model box", QString::number(spyTpl.count()));
+        pEd->setTemplatePageRouting(false);
+    }
+    // 20261021 ZJH ⑨ 引用闸：位置修正断开必填的「形状匹配」被拦下，顶栏挂「仍然写入」；点了才断开
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("位置修正"));
+    pump(80);
+    pWs->chooseDisconnect(QStringLiteral("nodeA"), QStringLiteral("形状匹配"));
+    pump(80);
+    expect(pRig->liveParam(QStringLiteral("位置修正"), QStringLiteral("nodeA")) == QStringLiteral("形状匹配"), "ref gate kept the required source");
+    expect(pBar->hintActionText() == QStringLiteral("仍然写入"), "tool bar offers to write anyway", pBar->hintText() + QStringLiteral(" | ") + pBar->hintActionText());
+    pump(5400);   // 20261021 ZJH 变异 T1：挂着按钮的提示不 5 秒自清（人要读完再决定点不点）
+    expect(pBar->hintActionText() == QStringLiteral("仍然写入") && pBar->hintText().contains(QStringLiteral("引用")), "the hint with an action stays past 5 s", pBar->hintText());   // 20261021 ZJH 变异 T1：到期清的是字，按钮另算——两样都要在
+    expect(pBar->triggerHintAction(), "press write anyway");
+    pump(80);
+    expect(pRig->liveParam(QStringLiteral("位置修正"), QStringLiteral("nodeA")).isEmpty(), "written anyway", pRig->liveParam(QStringLiteral("位置修正"), QStringLiteral("nodeA")));
+    expect(pBar->hintActionText().isEmpty(), "action gone after use");
+    // 20261021 ZJH ⑩ 训练区（放最后：点了区域就进图上框选、框选期间锁着选中）：点区域 → 属性面板（承载者）对准颜色识别
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
+    pump(80);
+    pEd->focusNode(QString::fromLatin1(kSt), strColor);
+    pump(80);
+    expect(pWs->pressTraining(QStringLiteral("roi")), "press the region tab");
+    pump(80);
+    auto* pPanel = pEd->propsWidget()->findChild<PropertyPanel*>();
+    expect(pPanel != nullptr && pPanel->node() == strColor, "property panel carries the node", pPanel ? pPanel->node() : QStringLiteral("<none>"));
+    // 20261021 ZJH Q17 评审 B-F8：面板交出去（不上屏）时，它提示条上的话转到顶栏；被引用闸拦下的挂「仍然写入」
+    pEd->setPanelsDetached(true);
+    if (pPanel) {
+        emit pPanel->hintShown(QStringLiteral("已修正：测试"), false, false);
+        pump(30);
+        expect(pBar->hintText().contains(QStringLiteral("已修正：测试")), "panel feedback relayed to the tool bar", pBar->hintText());
+        emit pPanel->hintShown(QStringLiteral("没有写入——测试\n第二行"), true, true);
+        pump(30);
+        expect(pBar->hintActionText() == QStringLiteral("仍然写入") && !pBar->hintText().contains(QLatin1Char('\n')), "blocked panel commit offers write anyway on one line", pBar->hintText());
+        expect(pBar->triggerHintAction(), "press it");
+        pump(30);
+        expect(pBar->hintText().contains(QStringLiteral("作废")), "nothing pending in the panel: says it is stale", pBar->hintText());
+    }
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -2080,35 +2847,912 @@ int scenarioExpose2(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261024 ZJH P2-a5：一个参数页签框里的小标（没有 = 空串；有 = 「scope 属性|文字|有没有悬停」）
+QString scopeTagOf(ToolWorkspace* pWs, const QString& strTabId) {
+    // 20261024 ZJH 重建时旧页签只是藏起来等 deleteLater（clearRow）：同名的新旧两个都在，取没藏起来的那个
+    QWidget* pBox = nullptr;   // 20261024 ZJH 页签框（对象名 param:<标识>）
+    for (QWidget* w : pWs->findChildren<QWidget*>(QStringLiteral("param:") + strTabId)) {
+        if (w->isVisibleTo(pWs)) pBox = w;
+    }
+    if (!pBox) return QStringLiteral("<no tab>");
+    const QList<QLabel*> lst = pBox->findChildren<QLabel*>(QStringLiteral("wsScopeTag"));
+    if (lst.isEmpty()) return QString();
+    const QLabel* pTag = lst.first();
+    return pTag->property("scope").toString() + QLatin1Char('|') + pTag->text() + QLatin1Char('|') + (pTag->toolTip().isEmpty() ? QStringLiteral("no-tip") : QStringLiteral("tip"));
+}
+
+// 20261024 ZJH P2-a5：工作区里此刻露着的小标个数（藏着等删的旧页签不算）
+int visibleScopeTags(ToolWorkspace* pWs) {
+    int n = 0;   // 20261024 ZJH 个数
+    for (QLabel* pTag : pWs->findChildren<QLabel*>(QStringLiteral("wsScopeTag"))) n += pTag->isVisibleTo(pWs) ? 1 : 0;
+    return n;
+}
+
+// 20261024 ZJH P2-a5（设计 §1 a5，原型 v13）：参数页签的「方案 / 配方」小标——配方方案上连线标方案、数值标配方；老的单文件方案不标
+int scenarioScopeTags(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261024 ZJH 故意不释放（_Exit 收尾）
+    // 20261024 ZJH 当成「流程 + 配方」合成出来的方案（extra 里有 flow）
+    expect(pRig->setUp(strRoot, [](qv::Solution& sol) { sol.extra.insert(QStringLiteral("flow"), QStringLiteral("线A")); }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    ToolWorkspace* pWs = pEd->toolWorkspace();
+    expect(pWs != nullptr, "editor owns a workspace");
+    if (!pWs) return 1;
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
+    pump(50);
+    expect(scopeTagOf(pWs, QStringLiteral("imageFrom")) == QStringLiteral("solution|方案|tip"), "input image tab is tagged solution", scopeTagOf(pWs, QStringLiteral("imageFrom")));
+    QString strNumKey;   // 20261024 ZJH 卡尺第一个数值页签
+    for (const WsParamTab& t : pWs->model().vecParams) {
+        if (t.eKind == WsTabKind::Number && strNumKey.isEmpty()) strNumKey = t.strKey;
+    }
+    expect(!strNumKey.isEmpty(), "caliper has a number tab");
+    expect(scopeTagOf(pWs, strNumKey) == QStringLiteral("recipe|配方|tip"), "number tab is tagged recipe", scopeTagOf(pWs, strNumKey));
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
+    pump(50);
+    expect(scopeTagOf(pWs, QStringLiteral("useNodes")).startsWith(QStringLiteral("solution|")), "judge's node list is tagged solution", scopeTagOf(pWs, QStringLiteral("useNodes")));    // 20261024 ZJH 老的单文件方案（extra 里没有 flow）：不分层，一个小标都没有
+    pRig->sol.extra.remove(QStringLiteral("flow"));
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
+    pump(50);
+    expect(scopeTagOf(pWs, QStringLiteral("imageFrom")).isEmpty(), "single-file solution: no tag on the input image", scopeTagOf(pWs, QStringLiteral("imageFrom")));
+    expect(visibleScopeTags(pWs) == 0, "single-file solution: no tags at all", QString::number(visibleScopeTags(pWs)));    return g_nFails == 0 ? 0 : 1;
+}
+
 // ============================================================================
 // 20261011 ZJH 父进程一侧
 // ============================================================================
 
+// 20261026 ZJH P2-c3 场景 sourcecams（设计 2026-10-26-quartz-p2c-multicam-design「c3」）：工具流程面板「图像源」页就地改相机——
+// 两台假相机的工位：页上每台一行曝光 / 增益（按假相机此刻的值，不是方案值；只读参数灰着）；改曝光停手 0.3 s 交 → 假相机收到、方案写进、
+// 一步撤销（撤销下发相机原来那个值、方案放回原样）、连改合一步；生产态灰着；相机拒收：方案不动、控件退回、页脚说原因；
+// 设备窗口那边改了（方案变了）页上跟上；给图像源选相机写节点参数（撤销后下拉回位）；新插的图像源出现；像素当量与「去标定…」；没权限灰着
+int scenarioSourceCams(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261026 ZJH 故意不释放（_Exit 收尾）
+    const bool bUp = pRig->setUp(strRoot, [](qv::Solution& sol) {
+        qv::StationDef& st = sol.stations[0];   // 20261026 ZJH 改成两台相机、加第二个图像源
+        st.lstCameras = {QStringLiteral("CamA"), QStringLiteral("CamB")};
+        qv::FlowNode nB = mk(QStringLiteral("图像源B"), QStringLiteral("ImageSource"));   // 20261026 ZJH 读 CamB 的图像源
+        nB.params.set(QStringLiteral("camera"), QStringLiteral("CamB"));
+        st.flow.nodes << nB;
+        QJsonObject feat;   // 20261026 ZJH 方案里的相机参数（数）
+        feat.insert(QStringLiteral("ExposureTime"), 8000);
+        feat.insert(QStringLiteral("Gain"), 2);
+        QJsonObject cam;    // 20261026 ZJH 一台假相机
+        cam.insert(QStringLiteral("brand"), QStringLiteral("Fake"));
+        cam.insert(QStringLiteral("features"), feat);
+        sol.cameras.insert(QStringLiteral("CamA"), cam);
+        sol.cameras.insert(QStringLiteral("CamB"), cam);
+    });
+    expect(bUp, "rig set up");
+    if (!bUp) return 1;
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261026 ZJH 被测编辑器
+    // 20261026 ZJH 假相机：值表（CamB 曝光此刻 8100、方案 8000）、拒收的值、下发记录
+    auto* pCamVals = new QHash<QString, QString>{{QStringLiteral("CamA/ExposureTime"), QStringLiteral("8000")}, {QStringLiteral("CamA/Gain"), QStringLiteral("2")},
+                                                {QStringLiteral("CamB/ExposureTime"), QStringLiteral("8100")}, {QStringLiteral("CamB/Gain"), QStringLiteral("2")}};
+    auto* pLog = new QStringList();       // 20261026 ZJH 下发记录「相机/键=值」
+    auto* pCalibAsked = new QString();    // 20261026 ZJH 「去标定…」带出的工位
+    SourceCameraHooks hooks;              // 20261026 ZJH 页上的钩子（同组合根那一份的形状）
+    hooks.fnFeatureInfo = [pCamVals](const QString& strCam, const QString& strKey, qv::FeatureInfo* pOut, QString*) {
+        const QString k = strCam + QLatin1Char('/') + strKey;   // 20261026 ZJH 值表的键
+        if (!pCamVals->contains(k)) return false;               // 20261026 ZJH 不认这个参数
+        pOut->strType = QStringLiteral("float");
+        pOut->strValue = pCamVals->value(k);                     // 20261026 ZJH 相机此刻
+        pOut->bHasRange = true;   // 20261026 ZJH 曝光 10..1e6 µs、增益 0..48 dB（同海康常见范围）
+        pOut->dMin = strKey == QStringLiteral("Gain") ? 0.0 : 10.0;
+        pOut->dMax = strKey == QStringLiteral("Gain") ? 48.0 : 1000000.0;
+        pOut->strAccess = k == QStringLiteral("CamB/Gain") ? QStringLiteral("ro") : QStringLiteral("rw");   // 20261026 ZJH CamB 增益此刻只读（自动增益开着）
+        return true;
+    };
+    hooks.fnApplyLive = [pCamVals, pLog](const QString& strCam, const QString& strKey, const QString& strValue, QString* pErr) {
+        if (strValue.startsWith(QStringLiteral("7777"))) {   // 20261026 ZJH 这个值假相机不收
+            if (pErr) *pErr = QStringLiteral("out of range");
+            return false;
+        }
+        pCamVals->insert(strCam + QLatin1Char('/') + strKey, strValue);         // 20261026 ZJH 相机收下
+        *pLog << strCam + QLatin1Char('/') + strKey + QLatin1Char('=') + strValue;   // 20261026 ZJH 记一笔
+        return true;
+    };
+    hooks.fnMmPerPixel = [](const QString&) { return 0.02; };                         // 20261026 ZJH 工位标定 0.02 mm/px
+    hooks.fnOpenCalib = [pCalibAsked](const QString& strSt) { *pCalibAsked = strSt; };   // 20261026 ZJH 记下去标定的工位
+    pEd->setSourceCameraHooks(hooks);
+    auto* pSession = new UndoSession(pRig->sol);   // 20261026 ZJH 故意不释放
+    pEd->setUndoSession(pSession);
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(100);
+    SourceCameraPanel* pPanel = pEd->sourceCameraPanel();
+    expect(pPanel != nullptr, "source camera panel");
+    if (!pPanel) return 1;
+    const auto fnSpin = [pPanel](const QString& strName) { return pPanel->findChild<QDoubleSpinBox*>(strName); };   // 20261026 ZJH 按名字找数值框（每次重找：页面会重摆）
+    const auto fnPlan = [pRig](const QString& strCam, const QString& strKey) {   // 20261026 ZJH 方案里的值
+        return pRig->sol.cameras.value(strCam).toObject().value(QStringLiteral("features")).toObject().value(strKey);
+    };
+    QString strWhy;   // 20261026 ZJH 撤 / 重做的原因
+    // 20261026 ZJH ① 两台各一行，值按相机此刻（不是方案值）；只读参数灰着
+    QDoubleSpinBox* pExpB = fnSpin(QStringLiteral("srcExposure:CamB"));
+    expect(pExpB != nullptr && fnSpin(QStringLiteral("srcExposure:CamA")) != nullptr && fnSpin(QStringLiteral("srcGain:CamA")) != nullptr, "a row per camera");
+    if (!pExpB) return 1;
+    expect(std::abs(pExpB->value() - 8100.0) < 1e-6 && pExpB->isEnabled(), "exposure shows the camera value (not the solution's)", QString::number(pExpB->value()));
+    QDoubleSpinBox* pGainB = fnSpin(QStringLiteral("srcGain:CamB"));
+    expect(pGainB != nullptr && !pGainB->isEnabled(), "a read-only camera parameter is greyed");
+    // 20261026 ZJH P2-c2：工具流程框上第二行写读哪台相机（图像源、顺着输入图往下的工具）
+    ToolFlowView* pFlowView = pEd->toolFlowView();
+    expect(pFlowView != nullptr && pFlowView->cameraNote(QStringLiteral("图像源B")) == QStringLiteral("读 CamB")
+               && pFlowView->cameraNote(QStringLiteral("图像源")) == QStringLiteral("读 CamA") && pFlowView->cameraNote(QStringLiteral("卡尺")) == QStringLiteral("读 CamA"),
+           "tool subtitles name the camera", pFlowView ? pFlowView->cameraNote(QStringLiteral("卡尺")) : QString());   // 20261026 ZJH 评审：断言用相等（contains 会吞 CamAB）
+    expect(pFlowView != nullptr && pFlowView->cameraNote(QStringLiteral("判定")).isEmpty(), "a judge has no camera note");
+    // 20261026 ZJH ② 改 CamB 曝光：停手之前不下发；停手后相机收到、方案写进、一步
+    const int nIdx0 = pSession->stack()->index();
+    pExpB->setValue(5000.0);
+    pump(100);
+    expect(pLog->isEmpty() && pPanel->hasPending(), "not sent before the 0.3 s pause", pLog->join(QLatin1Char(' ')));
+    pump(400);
+    expect(pCamVals->value(QStringLiteral("CamB/ExposureTime")) == QStringLiteral("5000"), "camera got the exposure", pLog->join(QLatin1Char(' ')));
+    expect(fnPlan(QStringLiteral("CamB"), QStringLiteral("ExposureTime")).toVariant().toString() == QStringLiteral("5000"), "solution got the exposure");
+    expect(pSession->stack()->index() == nIdx0 + 1 && pSession->undoText().contains(QStringLiteral("曝光")), "one undo step", pSession->undoText());
+    expect(pPanel->statusText().contains(QStringLiteral("5000")), "status says it took", pPanel->statusText());
+    expect(fnSpin(QStringLiteral("srcExposure:CamB")) == pExpB, "own write does not rebuild the page (arrow repeat keeps going)");
+    // 20261026 ZJH 连着再改一下（1 s 内）：合成一步
+    pExpB->setValue(5500.0);
+    pump(450);
+    expect(pSession->stack()->index() == nIdx0 + 1, "a quick second change merges into the step");
+    // 20261026 ZJH ③ 撤销：相机原来那个值（8100）下发、方案放回原样（数 8000）；页面跟上
+    expect(pSession->undo(&strWhy), "undo", strWhy);
+    pump(150);
+    expect(pCamVals->value(QStringLiteral("CamB/ExposureTime")) == QStringLiteral("8100"), "undo sent the camera's own old value", pLog->join(QLatin1Char(' ')));
+    const QJsonValue jvBack = fnPlan(QStringLiteral("CamB"), QStringLiteral("ExposureTime"));
+    expect(jvBack.isDouble() && jvBack.toDouble() == 8000.0, "undo put the solution value back as it was");
+    QDoubleSpinBox* pExpB2 = fnSpin(QStringLiteral("srcExposure:CamB"));
+    expect(pExpB2 != nullptr && std::abs(pExpB2->value() - 8100.0) < 1e-6, "the page follows the undo", pExpB2 ? QString::number(pExpB2->value()) : QString());
+    expect(pSession->redo(&strWhy), "redo", strWhy);
+    pump(150);
+    expect(pCamVals->value(QStringLiteral("CamB/ExposureTime")) == QStringLiteral("5500"), "redo sent the new value", pLog->join(QLatin1Char(' ')));
+    // 20261026 ZJH ④ 生产态：灰着（生产态的改动不进撤销、编辑区也不在屏上）
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(100);
+    QDoubleSpinBox* pGainA = fnSpin(QStringLiteral("srcGain:CamA"));
+    expect(pGainA != nullptr && !pGainA->isEnabled(), "run mode: greyed");
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(1100);   // 20261026 ZJH 过了合并窗口
+    // 20261026 ZJH ⑤ 相机拒收：方案不动、不登记、页脚说原因、控件退回此刻的值
+    QDoubleSpinBox* pExpA = fnSpin(QStringLiteral("srcExposure:CamA"));
+    const int nIdx2 = pSession->stack()->index();
+    if (pExpA) pExpA->setValue(7777.0);
+    pump(500);
+    expect(fnPlan(QStringLiteral("CamA"), QStringLiteral("ExposureTime")).toDouble() == 8000.0, "rejected: solution unchanged");
+    expect(pSession->stack()->index() == nIdx2, "rejected: nothing recorded");
+    expect(pPanel->statusText().contains(QStringLiteral("out of range")), "rejected: the status says why", pPanel->statusText());
+    QDoubleSpinBox* pExpA2 = fnSpin(QStringLiteral("srcExposure:CamA"));
+    expect(pExpA2 != nullptr && std::abs(pExpA2->value() - 8000.0) < 1e-6, "rejected: the spin goes back", pExpA2 ? QString::number(pExpA2->value()) : QString());
+    // 20261026 ZJH 停手 0.3 s 之内就按撤销：撤之前先把这一下交掉、登记上——撤的就是它（相机回到 8000）
+    if (pExpA2) pExpA2->setValue(6100.0);
+    expect(pSession->undo(&strWhy), "undo right after an edit still pending", strWhy);
+    pump(500);
+    expect(pCamVals->value(QStringLiteral("CamA/ExposureTime")) == QStringLiteral("8000") && !pPanel->hasPending(), "undo took the pending edit back",
+           pLog->join(QLatin1Char(' ')));
+    // 20261026 ZJH ⑥ 设备窗口那边改了（相机与方案都变了）：编辑器经 refreshParams 跟上
+    pCamVals->insert(QStringLiteral("CamA/ExposureTime"), QStringLiteral("9100"));
+    expect(pRig->sol.setCameraFeature(QStringLiteral("CamA"), QStringLiteral("ExposureTime"), QStringLiteral("9100"), &strWhy), "outside write", strWhy);
+    pEd->refreshParams();
+    pump(100);
+    QDoubleSpinBox* pExpA3 = fnSpin(QStringLiteral("srcExposure:CamA"));
+    expect(pExpA3 != nullptr && std::abs(pExpA3->value() - 9100.0) < 1e-6, "the page follows a change made elsewhere", pExpA3 ? QString::number(pExpA3->value()) : QString());
+    // 20261026 ZJH ⑦ 给第一个图像源选 CamB：写节点参数、可撤销，撤销后下拉回位
+    auto* pCombo = pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:图像源"));
+    expect(pCombo != nullptr && pCombo->currentIndex() == 0, "image source camera combo (first = empty)");
+    if (pCombo) pCombo->setCurrentIndex(pCombo->findData(QStringLiteral("CamB")));
+    pump(150);
+    expect(pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")) == QStringLiteral("CamB"), "the image source now reads CamB",
+           pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")));
+    expect(pEd->toolFlowView()->cameraNote(QStringLiteral("卡尺")) == QStringLiteral("读 CamB"), "the caliper subtitle follows the image source",
+           pEd->toolFlowView()->cameraNote(QStringLiteral("卡尺")));
+    expect(pSession->undo(&strWhy), "undo the camera choice", strWhy);
+    pump(150);
+    expect(pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")).isEmpty(), "undo: back to the first camera",
+           pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")));
+    auto* pCombo2 = pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:图像源"));
+    expect(pCombo2 != nullptr && pCombo2->currentIndex() == 0, "undo: the combo is back on the first camera");
+    expect(pEd->toolFlowView()->cameraNote(QStringLiteral("卡尺")) == QStringLiteral("读 CamA"), "undo: the caliper subtitle is back on CamA",
+           pEd->toolFlowView()->cameraNote(QStringLiteral("卡尺")));   // 20261026 ZJH P2-c2 评审：撤销后字幕回位
+    auto* pComboB = pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:图像源B"));
+    expect(pComboB != nullptr && pComboB->currentData().toString() == QStringLiteral("CamB"), "the second image source shows CamB");
+    // 20261026 ZJH ⑧ 新插一个图像源：页上「读哪台」跟上
+    const QString strNewSrc = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源C"), QString(), &strWhy);
+    pump(200);
+    expect(!strNewSrc.isEmpty() && pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:") + strNewSrc) != nullptr, "a new image source appears on the page", strWhy);
+    // 20261026 ZJH P2-c2：新插一把卡尺接在图像源B 下面（不动图像源，页面不重摆）——工作区刷新那一路给它写上 CamB
+    const QString strNewCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺B"), QStringLiteral("图像源B"), &strWhy);
+    pump(200);
+    expect(!strNewCal.isEmpty() && pEd->toolFlowView()->cameraNote(strNewCal) == QStringLiteral("读 CamB"), "a new caliper under the second image source reads CamB",
+           strNewCal.isEmpty() ? strWhy : pEd->toolFlowView()->cameraNote(strNewCal));
+    // 20261026 ZJH ⑨ 像素当量与「去标定…」
+    auto* pPx = pPanel->findChild<QLabel*>(QStringLiteral("srcPixelSize"));
+    expect(pPx != nullptr && pPx->text().contains(QStringLiteral("0.02")), "pixel size from the station calibration", pPx ? pPx->text() : QString());
+    auto* pCalib = pPanel->findChild<QPushButton*>(QStringLiteral("srcCalib"));
+    expect(pCalib != nullptr && pCalib->isEnabled(), "calibrate button");
+    if (pCalib) pCalib->click();
+    pump(50);
+    expect(*pCalibAsked == QString::fromLatin1(kSt), "calibrate asks for this station", *pCalibAsked);
+    // 20261026 ZJH ⑩ 没权限：灰着（登录变了，下一次核签名时重摆）
+    PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
+    pEd->refreshParams();
+    pump(100);
+    QDoubleSpinBox* pExpOp = fnSpin(QStringLiteral("srcExposure:CamA"));
+    auto* pCalibOp = pPanel->findChild<QPushButton*>(QStringLiteral("srcCalib"));
+    expect(pExpOp != nullptr && !pExpOp->isEnabled() && pCalibOp != nullptr && !pCalibOp->isEnabled(), "operator: greyed");
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    // 20261026 ZJH P2-c2：工位改回一台相机（设备窗口工位表那一路：方案变了、经 refreshParams）——框上的「读哪台」收掉（页面重摆那一路）
+    expect(pRig->sol.setStationCameras(QString::fromLatin1(kSt), {QStringLiteral("CamA")}, &strWhy), "back to one camera", strWhy);
+    pEd->refreshParams();
+    pump(100);
+    expect(pEd->toolFlowView()->cameraNote(QStringLiteral("卡尺")).isEmpty(), "one camera: subtitles gone", pEd->toolFlowView()->cameraNote(QStringLiteral("卡尺")));
+    if (g_nFails == 0) std::printf("PASS sourcecams\n");
+    return g_nFails;
+}
+
+// 20261026 ZJH 改走共用的两段等待（见 UiChildSupport.h）
 int runToolUiChildProcess(const QString& strScenario, QString* pOut) {
-    QTemporaryDir root;
-    if (!root.isValid()) return -100;
-    QProcess proc;
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
-    env.insert(QStringLiteral("QT_QPA_FONTDIR"), QStringLiteral("C:/Windows/Fonts"));   // 20261011 ZJH offscreen 要它才有中文字形
-    proc.setProcessEnvironment(env);
-    proc.setProcessChannelMode(QProcess::MergedChannels);
-    proc.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--toolflow-ui-child"), strScenario, root.path()});
-    if (!proc.waitForStarted(10000)) return -101;
-    if (!proc.waitForFinished(120000)) {
-        proc.kill();
-        proc.waitForFinished(5000);
-        *pOut = QString::fromLocal8Bit(proc.readAll()) + QStringLiteral("\n<timeout>");
-        return -102;
-    }
-    *pOut = QString::fromLocal8Bit(proc.readAll());
-    if (proc.exitStatus() != QProcess::NormalExit) return -103;
-    return proc.exitCode();
+    return quartz::test::runUiChildProcess(QStringLiteral("--toolflow-ui-child"), strScenario, pOut);   // 20261026 ZJH 子进程退出码或 kUiChild* 负码
 }
 
 }  // namespace
 
 // 20261011 ZJH 子进程入口（TestMain 见到 --toolflow-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
+// 20261025 ZJH P2-b4a 场景 undoinline（设计「b4 细则」）：就地框选 / 训练 / 掩模——一次会话一步；框选中按撤销先把框收掉再撤；
+// 训练原地覆盖的参考图、「完成」删掉的掩模文件随撤销按字节回来；掩模会话里 Ctrl+Z 撤一笔、不动撤销栈
+int scenarioUndoInline(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261025 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());
+    expect(pStrip != nullptr, "preview strip found");
+    if (!pStrip) return 1;
+    HalconView* pView = pStrip->view();
+    AppSettings::setAutoRunOnChange(false);   // 20261025 ZJH 改参不自动重跑
+    pStrip->setParent(nullptr);               // 20261025 ZJH 大图要露面（同取样场景）
+    pStrip->resize(1100, 760);
+    pStrip->show();
+    pump(150);
+    feedTouchFrame(pEd, touchFrame(touchFrameBytes()));
+    pump(150);
+    auto* pSession = new UndoSession(pRig->sol);   // 20261025 ZJH 故意不释放
+    pEd->setUndoSession(pSession);
+    pSession->setGateFn([pEd](QString* pWhy) { return pEd->undoAllowed(pWhy); });   // 20261025 ZJH 同组合根的编辑器那一段
+    int* pnRescans = new int(0);   // 20261025 ZJH 评审 9：写回后叫宿主重扫方案库的次数（模板资产不该叫；故意不释放）
+    pSession->setFilesWrittenFn([pnRescans] { ++*pnRescans; });
+    auto snap = [pSession] { return pSession->currentSnapshot(); };
+    QString strWhy;
+    QString strMsg;
+    const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy);
+    pump(150);
+    expect(!strCal.isEmpty() && pRig->live().node(strCal) != nullptr, "a caliper", strWhy);
+    pEd->focusNode(QString::fromLatin1(kSt), strCal);
+    pump(150);
+    PropertyPanel* pPanel = qobject_cast<PropertyPanel*>(pEd->propsWidget());
+    if (!pPanel && pEd->propsWidget()) pPanel = pEd->propsWidget()->findChild<PropertyPanel*>();
+    expect(pPanel != nullptr, "property panel found");
+    if (!pPanel) return 1;
+    // 20261025 ZJH ① 选区域 → 拖出新框（松手写进）→ 调手柄停住两次（各写一次）→「完成」：一步；撤销回到画之前、重做回到最后那一下
+    const QByteArray ba0 = snap();
+    const int nIdx0 = pSession->stack()->index();
+    const auto fnRect2 = [](double dRow, double dCol) {
+        return QVariantMap{{QStringLiteral("row"), dRow}, {QStringLiteral("col"), dCol}, {QStringLiteral("phi"), 0.0},
+                           {QStringLiteral("length1"), 40.0}, {QStringLiteral("length2"), 12.0}};
+    };
+    emit pStrip->roiToolClicked(QStringLiteral("measureRoi"));
+    pump(100);
+    expect(pView->roiDrawing(), "drawing a new box");
+    emit pView->roiDrawn(fnRect2(200.0, 300.0));
+    pump(150);
+    if (pView->roiDrawing()) pView->cancelRoiDraw();   // 20261025 ZJH 信号是手发的：真鼠标松手时视图自己退出画框态，这里替它退
+    pump(50);
+    if (pView->roiEditing()) {   // 20261025 ZJH 挂上了手柄：再调两下（停住就写）
+        emit pView->roiLiveChanged(fnRect2(210.0, 310.0), true);
+        pump(80);
+        emit pView->roiLiveChanged(fnRect2(220.0, 320.0), true);
+        pump(80);
+        emit pStrip->roiAccept();
+        pump(150);
+    }
+    expect(!pView->roiEditing() && !pView->roiDrawing(), "box session over");
+    expect(pSession->stack()->index() == nIdx0 + 1, "one box session is one step", QString::number(pSession->stack()->index() - nIdx0));
+    expect(pSession->stationOf(pSession->stack()->command(pSession->stack()->index() - 1)) == QString::fromLatin1(kSt), "the box step remembers its station (undo goes back to it first)");
+    const QByteArray ba1 = snap();
+    expect(ba1 != ba0, "the box reached the solution");
+    expect(pEd->undoRedoStep(true, &strMsg) && snap() == ba0, "undo: back to before the box", strMsg);
+    expect(pEd->undoRedoStep(false, &strMsg) && snap() == ba1, "redo: the last value of the box", strMsg);
+    // 20261025 ZJH ② 框选中（正在画框）按撤销：先把框收掉（还没画：什么都不写），再撤上一步——不被「框选中」拦下
+    emit pStrip->roiToolClicked(QStringLiteral("measureRoi"));
+    pump(100);
+    expect(pView->roiDrawing(), "drawing again");
+    expect(pEd->undoRedoStep(true, &strMsg), "undo while a box is being drawn is not refused", strMsg);
+    pump(100);
+    expect(!pView->roiDrawing() && snap() == ba0, "the box is put away and the previous step undone");
+    expect(pEd->undoRedoStep(false, &strMsg) && snap() == ba1, "redo it", strMsg);
+    // 20261025 ZJH ②b 变异 F5：画框态点「完成」（还没画：直接退出）——括号收了：之后面板直写照常登记成一步
+    emit pStrip->roiToolClicked(QStringLiteral("measureRoi"));
+    pump(100);
+    emit pStrip->roiAccept();
+    pump(100);
+    const int nIdxAcc = pSession->stack()->index();
+    pPanel->applyRoi(QStringLiteral("measureRoi"), fnRect2(230.0, 330.0));
+    pump(100);
+    expect(pSession->stack()->index() == nIdxAcc + 1, "after accepting an empty box a panel write is recorded", QString::number(pSession->stack()->index() - nIdxAcc));
+    // 20261025 ZJH ②c 变异 F1：框选中（画框态）面板直写一个框、别处这时登记了一步（上下限表这类）——框的写入当场认下来：
+    // 别处那一步只含它自己的改动（撤它不连框一起撤）；框选这一段因为期间栈动过，收尾不登记
+    emit pStrip->roiToolClicked(QStringLiteral("measureRoi"));
+    pump(100);
+    pPanel->applyRoi(QStringLiteral("measureRoi"), fnRect2(240.0, 340.0));
+    pump(80);
+    const QByteArray baWithBox = snap();
+    expect(pRig->sol.setParam(QString::fromLatin1(kSt), strCal, QStringLiteral("threshold"), 44, pRig->registry, &strWhy, nullptr), "another page writes a parameter", strWhy);
+    expect(pSession->recordApplied(QStringLiteral("别处改阈值")), "and records it");
+    emit pStrip->roiCancel();
+    pump(100);
+    expect(pEd->undoRedoStep(true, &strMsg) && snap() == baWithBox, "undoing the other step keeps the box write", strMsg);
+    // 20261025 ZJH ③ 就地训练：参考图原地写、refImage、训练计数——一步；撤销删掉原来没有的参考图、重做按字节回来；再训一张别的图，撤销回到第一张的字节
+    const QString strShape = pEd->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), QStringLiteral("图像源"), &strWhy);
+    pump(150);
+    expect(!strShape.isEmpty() && pRig->live().node(strShape) != nullptr, "a shape match", strWhy);
+    pEd->focusNode(QString::fromLatin1(kSt), strShape);
+    pump(150);
+    const QString strAssetDir = quartz::foundation::Paths::recipes() + QLatin1Char('/') + quartz::vision::assetPrefixOf(pRig->sol) + QLatin1Char('/') + QString::fromLatin1(kSt);
+    const QString strRef = strAssetDir + QLatin1Char('/') + strShape + QStringLiteral(".ref.png");
+    const auto fnBytes = [](const QString& strPath) {
+        QFile f(strPath);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    expect(!QFile::exists(strRef), "no reference image yet");
+    const QByteArray baT0 = snap();
+    const int nIdxT0 = pSession->stack()->index();
+    emit pPanel->buttonPressed(QStringLiteral("train"));
+    pump(400);
+    expect(QFile::exists(strRef) && pSession->stack()->index() == nIdxT0 + 1, "training wrote the reference image and is one step", QString::number(pSession->stack()->index() - nIdxT0));
+    const QByteArray baRef1 = fnBytes(strRef);
+    const QByteArray baT1 = snap();
+    // 20261025 ZJH 评审 3：按新图建的模型摘要（工位线程写的 <主干>.ref.model.json）——撤销写回参考图后要作废
+    const QString strCache = strAssetDir + QLatin1Char('/') + strShape + QStringLiteral(".ref.model.json");
+    {
+        QFile f(strCache);
+        if (f.open(QIODevice::WriteOnly)) f.write("{\"paramDigest\":\"new\"}");
+    }
+    expect(pEd->undoRedoStep(true, &strMsg) && snap() == baT0 && !QFile::exists(strRef), "undo the training: params back, the new reference image gone", strMsg);
+    expect(!QFile::exists(strCache), "the model digest built from the undone image is dropped");
+    expect(*pnRescans == 0, "restoring template assets does not rescan the recipe library", QString::number(*pnRescans));
+    expect(pEd->undoRedoStep(false, &strMsg) && snap() == baT1 && fnBytes(strRef) == baRef1, "redo: the same bytes back", strMsg);
+    feedTouchFrame(pEd, touchFrame(touchFrameBytes(40)));   // 20261025 ZJH 换一张图再训（原地覆盖同一个文件）
+    pump(150);
+    emit pPanel->buttonPressed(QStringLiteral("train"));
+    pump(400);
+    expect(fnBytes(strRef) != baRef1, "the second training overwrote the reference image");
+    expect(pEd->undoRedoStep(true, &strMsg) && snap() == baT1 && fnBytes(strRef) == baRef1, "undo the second training: the first image's bytes are back", strMsg);
+    // 20261025 ZJH ④ 掩模：先放一份掩模文件；会话里 Ctrl+Z 撤一笔（不动撤销栈）；清空后「完成」= 删文件、键置空——一步；撤销按字节写回、键回来
+    const QString strMaskRel = quartz::vision::assetPrefixOf(pRig->sol) + QLatin1Char('/') + QString::fromLatin1(kSt) + QLatin1Char('/') + strShape + QStringLiteral(".mask.hobj");
+    const QString strMask = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strMaskRel;
+    try {
+        HalconCpp::HRegion hoMask;
+        hoMask.GenRectangle1(20.0, 20.0, 80.0, 120.0);
+        hoMask.WriteRegion(strMask.toStdString().c_str());
+    } catch (...) {
+        expect(false, "mask file written");
+    }
+    QStringList lstFixes;
+    expect(pRig->sol.setParam(QString::fromLatin1(kSt), strShape, QStringLiteral("maskFile"), strMaskRel, pRig->registry, &strWhy, &lstFixes), "mask key set", strWhy);
+    pSession->acknowledge();   // 20261025 ZJH 夹具直接写的：认下来（不当成栈外写入）
+    const QByteArray baMask0 = fnBytes(strMask);
+    const QByteArray baM0 = snap();
+    const int nIdxM0 = pSession->stack()->index();
+    emit pPanel->buttonPressed(QStringLiteral("editMask"));
+    pump(200);
+    // 20261025 ZJH 评审 10：会话里还没画过笔：Ctrl+Z 如实说没有可撤的（不动撤销栈）
+    expect(!pEd->undoRedoStep(true, &strMsg) && strMsg.contains(QStringLiteral("没有画过笔")) && pSession->stack()->index() == nIdxM0, "Ctrl+Z in the mask session goes to the session, not the stack", strMsg);
+    expect(!pEd->undoRedoStep(false, &strMsg) && strMsg.contains(QStringLiteral("完成")), "redo in the mask session asks to finish first", strMsg);
+    emit pStrip->regionClear();
+    pump(80);
+    emit pStrip->regionFinish();
+    pump(400);
+    expect(!QFile::exists(strMask) && pSession->stack()->index() == nIdxM0 + 1, "finishing an empty mask removed the file and is one step", QString::number(pSession->stack()->index() - nIdxM0));
+    expect(pEd->undoRedoStep(true, &strMsg) && snap() == baM0 && fnBytes(strMask) == baMask0, "undo: the mask file bytes and the key are back", strMsg);
+    expect(pEd->undoRedoStep(false, &strMsg) && !QFile::exists(strMask), "redo: removed again", strMsg);
+    // 20261025 ZJH ⑤ 掩模会话「取消」：什么都没写、不登记；括号收了——之后面板直写照常登记成一步（括号卡住会把它们都吞掉）
+    const int nIdxC0 = pSession->stack()->index();
+    emit pPanel->buttonPressed(QStringLiteral("editMask"));
+    pump(200);
+    emit pStrip->regionCancel();
+    pump(200);
+    expect(pSession->stack()->index() == nIdxC0, "a cancelled mask session records nothing", QString::number(pSession->stack()->index() - nIdxC0));
+    pEd->focusNode(QString::fromLatin1(kSt), strCal);
+    pump(150);
+    pPanel->applyRoi(QStringLiteral("measureRoi"), fnRect2(250.0, 350.0));   // 20261025 ZJH 面板直写一个框（不经框选会话）
+    pump(100);
+    expect(pSession->stack()->index() == nIdxC0 + 1, "after the cancelled session a panel write is recorded again", QString::number(pSession->stack()->index() - nIdxC0));
+    // 20261025 ZJH ⑤b 评审 1：框选期间清了栈（换型这类）——收尾时不登记（改前那份快照对不上了）；期间的写入已经认下来：之后的登记只撤它自己
+    pEd->focusNode(QString::fromLatin1(kSt), strCal);
+    pump(150);
+    emit pStrip->roiToolClicked(QStringLiteral("measureRoi"));
+    pump(100);
+    pSession->clear(QStringLiteral("换型"));
+    emit pView->roiDrawn(fnRect2(260.0, 360.0));
+    pump(150);
+    if (pView->roiDrawing()) pView->cancelRoiDraw();
+    pump(50);
+    expect(pSession->stack()->count() == 0, "a box session that spans a cleared stack is not recorded", QString::number(pSession->stack()->count()));
+    const QByteArray baAfterDropped = snap();
+    pPanel->applyRoi(QStringLiteral("measureRoi"), fnRect2(270.0, 370.0));
+    pump(100);
+    expect(pSession->stack()->count() == 1 && pEd->undoRedoStep(true, &strMsg) && snap() == baAfterDropped, "a later panel write undoes only itself (the box writes were acknowledged)", strMsg);
+    // 20261025 ZJH ⑥ 训练之前有一笔栈外写入（PLC 写参数这类）：开始训练时先清栈——这一步不把它吞进去
+    expect(pEd->undoRedoStep(false, &strMsg) && pSession->stack()->index() == 1, "redo the panel write (the stack has an undoable step)", strMsg);   // 20261025 ZJH 变异 F14：栈里要有可撤的步，清没清才看得出
+    pEd->focusNode(QString::fromLatin1(kSt), strShape);
+    pump(150);
+    expect(pRig->sol.setParam(QString::fromLatin1(kSt), strCal, QStringLiteral("threshold"), 33, pRig->registry, &strWhy, &lstFixes), "an outside write", strWhy);
+    emit pPanel->buttonPressed(QStringLiteral("train"));
+    pump(400);
+    expect(pSession->stack()->count() == 1 && pSession->undoText().contains(QStringLiteral("训练")), "the stack was cleared before the training step",
+           QString::number(pSession->stack()->count()));
+    return g_nFails;
+}
+
+// 20261027 ZJH A3-a3b 场景 samples（设计 docs/superpowers/specs/2026-10-27-quartz-a3-sample-library-design.md）。
+// AI 工具**没有模型**（新配方 / 第一次用，评审 S1）：样本照样从试跑的输入图裁（不靠工具自己交出裁图）
+int scenarioSamples(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261027 ZJH 故意不释放（_Exit 收尾）
+    const bool bUp = pRig->setUp(strRoot, [](qv::Solution& sol) {
+        qv::StationDef& st = sol.stations.first();
+        st.flow.nodes << mk(QStringLiteral("分类"), QStringLiteral("DlClassify"));   // 20261027 ZJH 接在图像源下的 AI 分类，没填交付包
+        st.flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("分类")};
+    });
+    expect(bUp, "rig set up");
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261027 ZJH 加样本只在调机态
+    FlowEditController* pEd = pRig->pEditor.get();
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();
+    SamplePanel* pPanel = pEd->samplePanelForTest();
+    ToolWorkspace* pWs = pEd->toolWorkspace();
+    expect(pBar && pRunner && pPanel && pWs, "tool bar, runner, sample page and workspace found");
+    if (!pBar || !pRunner || !pPanel || !pWs) return 1;
+    AppSettings::setAutoRunOnChange(false);   // 20261027 ZJH 改参不自动重跑（注入的试跑结果不被真跑冲掉）
+    auto* pSession = new UndoSession(pRig->sol);   // 20261027 ZJH 故意不释放
+    pEd->setUndoSession(pSession);
+    pSession->setGateFn([pEd](QString* pWhy) { return pEd->undoAllowed(pWhy); });
+    auto pRescans = std::make_shared<int>(0);   // 20261027 ZJH 评审 I1：撤 / 重做写回「配方文件」后宿主重扫方案库——样本不是配方文件，不该触发
+    pSession->setFilesWrittenFn([pRescans] { ++*pRescans; });
+    // 20261027 ZJH 噪声大图 700 × 500（PNG 压不小，> 256 KB：撤销走临时目录 blob 那条路）
+    constexpr int kW = 700, kH = 500;
+    std::vector<unsigned char> vecNoise(static_cast<std::size_t>(kW) * kH);
+    std::mt19937 rng(20261027u);
+    for (unsigned char& b : vecNoise) b = static_cast<unsigned char>(rng() & 0xFFu);
+    const HalconCpp::HImage hoNoise("byte", kW, kH, vecNoise.data());
+    const auto fnPix = [](const HalconCpp::HImage& img, int r, int c) { return static_cast<int>(img.GetGrayval(r, c).D()); };
+    // 20261027 ZJH 假的生产记录：p0–p2 OK、p3 p4 NG（新到旧）；整图都是噪声帧。来源表放共享指针里，后面再追加
+    QDir().mkpath(strRoot + QStringLiteral("/prod"));
+    auto pProd = std::make_shared<QVector<FlowEditController::SampleSource>>();
+    const auto fnAddProd = [&strRoot, &hoNoise, pProd](int k, bool bOk) {
+        const QString strPath = strRoot + QStringLiteral("/prod/p%1.png").arg(k);
+        hoNoise.WriteImage("png", 0, strPath.toUtf8().constData());
+        pProd->push_back({strPath, bOk});
+    };
+    for (int k = 0; k < 5; ++k) fnAddProd(k, k < 3);
+    pProd->push_back(pProd->at(1));   // 20261027 ZJH 记录库里同一张出现两次（同一批不挑两次）
+    auto pLastNgOnly = std::make_shared<int>(-1);   // 20261027 ZJH 评审 I8：最近一次取生产图时的 bNgOnly（-1 = 没取过）
+    auto pRunnerMade = std::make_shared<int>(0);    // 20261027 ZJH 评审 I6：批跑器建了几次（惰性）
+    auto pSampleRunner = std::make_shared<BatchRunner*>(nullptr);
+    pEd->setSampleSupport([pProd, pLastNgOnly](const QString&, int, bool bNgOnly, QString*) {
+        *pLastNgOnly = bNgOnly ? 1 : 0;
+        QVector<FlowEditController::SampleSource> out;   // 20261027 ZJH 同组合根：bNgOnly 只交 NG
+        for (const FlowEditController::SampleSource& s : *pProd) {
+            if (!bNgOnly || !s.bOk) out.push_back(s);
+        }
+        return out;
+    }, [pRunnerMade, pSampleRunner, pRig] {
+        if (!*pSampleRunner) {
+            ++*pRunnerMade;
+            *pSampleRunner = new BatchRunner(pRig->registry);   // 20261027 ZJH 故意不释放
+        }
+        return *pSampleRunner;
+    });
+    const QString strDir = sampleDirOf(quartz::foundation::Paths::recipes(), qv::assetPrefixOf(pRig->sol), QString::fromLatin1(kSt), QStringLiteral("分类"));
+    const QString strIndex = strDir + QStringLiteral("/index.json");
+    const auto fnBytes = [](const QString& strPath) {
+        QFile f(strPath);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    const auto fnLib = [&strDir] {
+        SampleLibrary lib(strDir);
+        lib.load(nullptr);
+        return lib;
+    };
+    const auto fnRead = [&strDir](const QString& strRel) {
+        HalconCpp::HImage img;
+        img.ReadImage((strDir + QLatin1Char('/') + strRel).toUtf8().constData());
+        return img;
+    };
+    QString strMsg;
+    // 20261027 ZJH ① 选中 AI 工具：「样本」页露出来；没模型红字；计数 0；门槛写分类要两档；没试跑「当前图加为」灰；批跑器还没建
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("分类"));
+    pump(150);
+    expect(pWs->sidePageShown(pPanel), "the sample page shows for an AI tool");
+    const SamplePanelState s0 = pPanel->state();
+    expect(s0.strTitle.contains(QStringLiteral("分类")) && s0.bModelMissing && s0.strModel.contains(QStringLiteral("还没有模型")), "no model yet", s0.strModel);
+    expect(s0.strCounts.contains(QStringLiteral("OK 0 · NG 0")), "counts start at zero", s0.strCounts);
+    expect(s0.strGate.contains(QStringLiteral("OK ≥ 10")) && s0.strGate.contains(QStringLiteral("NG ≥ 10")), "gate for classify", s0.strGate);
+    expect(!pPanel->pressAddCurrent(true) && s0.strAddWhy.contains(QStringLiteral("试跑")), "add current is greyed before a trial run", s0.strAddWhy);
+    expect(s0.bCanPick && *pRunnerMade == 0, "pick from production is available, the runner is not built yet", s0.strPickWhy);
+    // 20261027 ZJH ② 生产态：两组按钮都灰、说只在调机态；换回调机态又亮
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(50);
+    expect(!pPanel->state().bCanPick && pPanel->state().strPickWhy.contains(QStringLiteral("调机态")) && !pPanel->pressPick(true), "greyed in production mode", pPanel->state().strPickWhy);
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(50);
+    expect(pPanel->state().bCanPick, "enabled again in setup mode", pPanel->state().strPickWhy);
+    // 20261027 ZJH ③ 操作员登录：灰、说身份；工程师回来
+    PermGuard::instance().login(QStringLiteral("uiop"), Role::Operator);
+    pump(50);
+    expect(!pPanel->state().bCanPick && pPanel->state().strPickWhy.contains(QStringLiteral("身份")), "greyed for an operator", pPanel->state().strPickWhy);
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    pump(50);
+    // 20261027 ZJH ④ 试跑（没帧时点一次让编辑器记下世代号），再注入一轮：只有图像源的图（AI 工具没模型，自己什么都没出）
+    const auto fnInject = [&](int nSeq, const QVariantList& base) {
+        {
+            QSignalSpy spyRun(pRunner, &LocalFlowRunner::finished);
+            emit pBar->trialRunClicked();
+            for (int i = 0; i < 100 && spyRun.isEmpty(); ++i) pump(50);
+            expect(!spyRun.isEmpty(), "the frameless trial run comes back");
+            pump(50);
+        }
+        quartz::ui::LocalRunResult r;
+        r.bOk = true;
+        r.view.strStation = QString::fromLatin1(kSt);
+        r.view.nRunSeq = nSeq;
+        r.view.bOk = true;
+        r.view.bHasFrame = true;
+        auto pFrame = std::make_shared<quartz::abi::Frame>();
+        pFrame->hoImage = hoNoise;
+        r.view.pFrame = pFrame;
+        r.view.pDisplay = std::make_shared<qv::DisplayPack>();
+        r.images.insert(QStringLiteral("图像源.image"), hoNoise);
+        if (!base.isEmpty()) r.report.inputBases.insert(QStringLiteral("分类"), base);
+        r.strSourceFile = QStringLiteral("p0.png");   // 20261027 ZJH 同真图像源：只报文件名（评审二）
+        emit pRunner->finished(r);
+        pump(150);
+    };
+    fnInject(2, {});
+    expect(pPanel->state().bCanAddCurrent, "add current is enabled with the tool's input image (no model needed)", pPanel->state().strAddWhy);
+    // 20261027 ZJH ⑤ 加 OK（整图）：图与输入逐像素同、索引记来源；撤销 → 索引与图都没了；重做 → 索引逐字节回来
+    expect(!QFile::exists(strIndex), "no index yet");
+    expect(pPanel->pressAddCurrent(true), "press add OK");
+    pump(100);
+    const QByteArray baIdx1 = fnBytes(strIndex);
+    expect(!baIdx1.isEmpty() && fnLib().count(true) == 1 && pPanel->state().strCounts.contains(QStringLiteral("OK 1 · NG 0")), "one OK sample", pPanel->state().strCounts);
+    expect(pPanel->state().strMessage.contains(QStringLiteral("加了 1 张 OK")), "message says what was added", pPanel->state().strMessage);
+    expect(!fnLib().hasSource(QStringLiteral("p0.png")) && fnLib().items().value(0).strSource.isEmpty(), "a bare file name is not recorded as the source");
+    const QString strFirst = fnLib().items().value(0).strFile;
+    {
+        const HalconCpp::HImage img = fnRead(strFirst);
+        expect(img.Width().I() == kW && img.Height().I() == kH && fnPix(img, 123, 456) == fnPix(hoNoise, 123, 456), "the whole-image sample is the input image");
+        expect(QFileInfo(strDir + QLatin1Char('/') + strFirst).size() > 256 * 1024, "the sample file is large (blob path)", QString::number(QFileInfo(strDir + QLatin1Char('/') + strFirst).size()));
+    }
+    expect(pEd->undoRedoStep(true, &strMsg), "undo the first add", strMsg);
+    pump(100);
+    expect(!QFile::exists(strIndex) && !QFile::exists(strDir + QLatin1Char('/') + strFirst), "undo removes the index and the image");
+    expect(pPanel->state().strCounts.contains(QStringLiteral("OK 0 · NG 0")), "the page follows the undo", pPanel->state().strCounts);
+    expect(pEd->undoRedoStep(false, &strMsg), "redo the first add", strMsg);
+    pump(100);
+    expect(fnBytes(strIndex) == baIdx1 && QFile::exists(strDir + QLatin1Char('/') + strFirst), "redo brings the index back byte for byte");
+    expect(*pRescans == 0, "undo / redo of samples does not rescan the recipe library (not recipe files)", QString::number(*pRescans));
+    // 20261027 ZJH ⑥ 换矩形框、带输入基准（平移 (5, 7)）：裁出来是框那么大、左上角 = 输入图 (r1 + 5, c1 + 7)；加 NG 再撤：索引回到加之前
+    QString strWhy;
+    QStringList lstFix;
+    expect(pRig->sol.setParam(QString::fromLatin1(kSt), QStringLiteral("分类"), QStringLiteral("region"), QStringLiteral("rect"), pRig->registry, &strWhy, &lstFix), "region rect", strWhy);
+    expect(pRig->sol.setParam(QString::fromLatin1(kSt), QStringLiteral("分类"), QStringLiteral("roi"),
+                              QVariantMap{{QStringLiteral("r1"), 10.0}, {QStringLiteral("c1"), 20.0}, {QStringLiteral("r2"), 99.0}, {QStringLiteral("c2"), 139.0}},
+                              pRig->registry, &strWhy, &lstFix), "a 90 x 120 box", strWhy);
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("分类"));
+    pump(100);
+    HalconCpp::HHomMat2D hoShift;
+    hoShift = hoShift.HomMat2dTranslate(5.0, 7.0);
+    fnInject(3, quartz::abi::homToTuple(hoShift));
+    const QByteArray baIdxBeforeNg = fnBytes(strIndex);
+    expect(pPanel->pressAddCurrent(false), "press add NG (box follows the base)");
+    pump(100);
+    expect(fnLib().count(false) == 1, "one NG sample", QString::number(fnLib().count(false)));
+    {
+        QString strNg;
+        const SampleLibrary libNow = fnLib();   // 20261027 ZJH 先存一份：range-for 不延长 fnLib() 临时对象的寿命
+        for (const SampleItem& it : libNow.items()) {
+            if (!it.bOk) strNg = it.strFile;
+        }
+        const HalconCpp::HImage img = fnRead(strNg);
+        expect(img.Width().I() == 120 && img.Height().I() == 90, "the box crop is the box size", QString::number(img.Width().I()) + QStringLiteral("x") + QString::number(img.Height().I()));
+        expect(fnPix(img, 0, 0) == fnPix(hoNoise, 15, 27) && fnPix(img, 40, 60) == fnPix(hoNoise, 55, 87), "the box crop follows the input base");
+    }
+    expect(pEd->undoRedoStep(true, &strMsg), "undo the NG add", strMsg);
+    pump(100);
+    expect(fnLib().count(false) == 0 && fnBytes(strIndex) == baIdxBeforeNg, "undo puts the index back byte for byte", QString::number(fnLib().count(false)));
+    // 20261027 ZJH ⑦a 图像源读文件：挑图拒（生产图喂不进去），不起批跑器
+    expect(pRig->sol.setParam(QString::fromLatin1(kSt), QStringLiteral("图像源"), QStringLiteral("source"), QStringLiteral("file"), pRig->registry, &strWhy, &lstFix), "image source reads a file", strWhy);
+    expect(pPanel->pressPick(true), "press pick OK (file source)");
+    pump(50);
+    expect(pPanel->state().strMessage.contains(QStringLiteral("文件 / 文件夹")) && *pRunnerMade == 0 && !pEd->samplePickingForTest(), "a file image source refuses picks", pPanel->state().strMessage);
+    expect(pRig->sol.setParam(QString::fromLatin1(kSt), QStringLiteral("图像源"), QStringLiteral("source"), QStringLiteral("camera"), pRig->registry, &strWhy, &lstFix), "image source back to camera", strWhy);
+    // 20261027 ZJH ⑦ 从生产里挑 OK：第一次挑才建批跑器；p0 p1 p2 逐张跑到「分类」（它没模型、配置错），照样从图像源的图裁出框那么大的样本；
+    // 记录库里重复的 p1 跳过；批跑完一步撤销
+    const QByteArray baIdxBeforePick = fnBytes(strIndex);
+    expect(pPanel->pressPick(true), "press pick OK");
+    expect(*pRunnerMade == 1 && *pSampleRunner && *pLastNgOnly == 0, "the runner is built on the first pick; OK picks do not ask for NG only");
+    for (int i = 0; i < 400 && pEd->samplePickingForTest(); ++i) pump(50);
+    pump(100);
+    expect(!pEd->samplePickingForTest() && fnLib().count(true) == 4, "three more OK samples from production", QString::number(fnLib().count(true)) + QStringLiteral(" ") + pPanel->state().strMessage);
+    expect(pPanel->state().strMessage.contains(QStringLiteral("加了 3 张 OK")) && pPanel->state().strMessage.contains(QStringLiteral("跳过 1 张")),
+           "the message counts added and skipped (one repeated in the records)", pPanel->state().strMessage);
+    {
+        bool bAllBox = true;   // 20261027 ZJH 挑来的都按框裁
+        const SampleLibrary libNow = fnLib();   // 20261027 ZJH 同上
+        for (const SampleItem& it : libNow.items()) {
+            if (it.strSource.endsWith(QStringLiteral("p1.png")) || it.strSource.endsWith(QStringLiteral("p2.png"))) bAllBox = bAllBox && fnRead(it.strFile).Width().I() == 120;
+        }
+        expect(bAllBox, "picked samples are cropped to the box without a model");
+    }
+    expect(pEd->undoRedoStep(true, &strMsg) && fnLib().count(true) == 1 && fnBytes(strIndex) == baIdxBeforePick, "undo the pick batch in one step", strMsg);
+    expect(pEd->undoRedoStep(false, &strMsg) && fnLib().count(true) == 4, "redo the pick batch", strMsg);
+    // 20261027 ZJH ⑧ 再挑 OK：都已在库里——说没有可挑的，不起批
+    expect(pPanel->pressPick(true), "press pick OK again");
+    pump(100);
+    expect(pPanel->state().strMessage.contains(QStringLiteral("没有可挑的 OK")) && *pRunnerMade == 1, "nothing left to pick", pPanel->state().strMessage);
+    // 20261027 ZJH ⑨ 挑 NG：按库里的 NG 取（bNgOnly），两张
+    expect(pPanel->pressPick(false), "press pick NG");
+    expect(*pLastNgOnly == 1, "NG picks ask for NG only");
+    for (int i = 0; i < 400 && pEd->samplePickingForTest(); ++i) pump(50);
+    pump(100);
+    expect(fnLib().count(false) == 2, "two NG samples from production", QString::number(fnLib().count(false)) + QStringLiteral(" ") + pPanel->state().strMessage);
+    // 20261027 ZJH ⑩ 挑图中途换了配方：这一批作废——已写的删掉、索引不动、不进撤销栈。
+    // ⑩a 第一张落盘之后（进度 1）换：第二张回来时逐张核拦下、第三张不再跑；⑩b 最后一张跑完（进度 3）才换：提交时核拦下、三张都删
+    fnAddProd(5, false);
+    fnAddProd(6, false);
+    fnAddProd(7, false);
+    const QByteArray baIdxBeforeDrift = fnBytes(strIndex);
+    const int nIdxBeforeDrift = pSession->stack()->index();
+    const QString strRecipe = pRig->sol.strName;
+    const auto fnDrift = [&](int nAt, int nDeleted, int nRanWant) {
+        int nRan = 0;   // 20261027 ZJH 跑了几张
+        const QMetaObject::Connection connDrift = QObject::connect(*pSampleRunner, &BatchRunner::progress, [pRig, strRecipe, nAt](int nDone, int) {
+            if (nDone == nAt) pRig->sol.strName = strRecipe + QStringLiteral("_other");
+        });
+        const QMetaObject::Connection connItem = QObject::connect(*pSampleRunner, &BatchRunner::itemDone, [&nRan](int, const BatchItemResult&) { ++nRan; });
+        expect(pPanel->pressPick(false), "press pick NG (will drift)");
+        for (int i = 0; i < 400 && pEd->samplePickingForTest(); ++i) pump(50);
+        pump(100);
+        QObject::disconnect(connDrift);
+        QObject::disconnect(connItem);
+        pRig->sol.strName = strRecipe;
+        expect(pPanel->state().strMessage.contains(QStringLiteral("换了配方")) && pPanel->state().strMessage.contains(QStringLiteral("已写的 %1 张删掉").arg(nDeleted)),
+               "the batch is dropped after a recipe switch", pPanel->state().strMessage);
+        expect(nRan == nRanWant, "images run before the batch stopped", QString::number(nRan));
+        expect(fnLib().count(false) == 2 && fnBytes(strIndex) == baIdxBeforeDrift && pSession->stack()->index() == nIdxBeforeDrift, "nothing kept, no undo step");
+        QDir dNg(strDir + QStringLiteral("/NG"));
+        expect(dNg.entryList(QDir::Files).size() == 2, "the dropped images are deleted", QString::number(dNg.entryList(QDir::Files).size()));
+    };
+    fnDrift(1, 1, 2);   // 20261027 ZJH 逐张核
+    fnDrift(3, 3, 3);   // 20261027 ZJH 提交时核
+    // 20261027 ZJH ⑪ 停止挑图：第一张跑完就停，已存的那张照收（一步撤销），说中途停了；挑的时候不许撤；
+    // 挑的时候方案外写了一个参数（PLC 这类）：撤掉挑图那一步，那个参数留着（这一步只含文件）
+    expect(pPanel->pressPick(false), "press pick NG (will stop)");
+    {
+        QString strGate;   // 20261027 ZJH 撤销闸（会话先核栈外写入、再问闸；这里直接问闸）
+        expect(!pEd->undoAllowed(&strGate) && strGate.contains(QStringLiteral("挑图")), "no undo while picking", strGate);
+    }
+    expect(pRig->sol.setParam(QString::fromLatin1(kSt), QStringLiteral("分类"), QStringLiteral("device"), QStringLiteral("cpu"), pRig->registry, &strWhy, &lstFix), "an outside write during the pick", strWhy);
+    expect(pPanel->state().bPicking && pPanel->pressCancel(), "the stop button shows while picking");
+    for (int i = 0; i < 400 && pEd->samplePickingForTest(); ++i) pump(50);
+    pump(100);
+    expect(fnLib().count(false) == 3 && pPanel->state().strMessage.contains(QStringLiteral("中途停了")), "one image kept after stop", QString::number(fnLib().count(false)) + QStringLiteral(" ") + pPanel->state().strMessage);
+    expect(!pPanel->state().bPicking && !pPanel->pressCancel(), "the stop button hides after the batch");
+    expect(pSession->stack()->count() == 1, "the outside write cleared the older steps before the pick was recorded", QString::number(pSession->stack()->count()));
+    {
+        const auto fnDevice = [pRig] {
+            const qv::StationDef* pDef = pRig->sol.station(QString::fromLatin1(kSt));
+            const qv::FlowNode* pN = pDef ? pDef->flow.node(QStringLiteral("分类")) : nullptr;
+            return pN ? pN->params.value(QStringLiteral("device")).toString() : QString();
+        };
+        expect(pEd->undoRedoStep(true, &strMsg) && fnLib().count(false) == 2 && fnDevice() == QStringLiteral("cpu"), "undoing the pick keeps the outside write", strMsg + QStringLiteral(" ") + fnDevice());
+        expect(pEd->undoRedoStep(false, &strMsg) && fnLib().count(false) == 3, "redo the stopped pick", strMsg);
+    }
+    // 20261027 ZJH 挑的时候换成操作员：提交前再核一次身份——这一批作废（p6、p7 还没进库）
+    expect(pPanel->pressPick(false), "press pick NG (operator logs in meanwhile)");
+    PermGuard::instance().login(QStringLiteral("uiop"), Role::Operator);
+    for (int i = 0; i < 400 && pEd->samplePickingForTest(); ++i) pump(50);
+    pump(100);
+    expect(fnLib().count(false) == 3 && pPanel->state().strMessage.contains(QStringLiteral("作废")), "a batch is dropped when the user can no longer edit at commit",
+           QString::number(fnLib().count(false)) + QStringLiteral(" ") + pPanel->state().strMessage);
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    pump(50);
+    // 20261027 ZJH ⑫ 选别的工具：页藏起来
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
+    pump(100);
+    expect(!pWs->sidePageShown(pPanel), "the sample page hides for a non-AI tool");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261027 ZJH A4-a4c 场景 train（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md）：「样本」页下半截「训练」——
+// 样本不够灰、产线在跑灰（本机）、送去本机训练（假姊妹命令行扣着训练）→ 进度 → 训完评估一句 → 部署（模型指新包、撤销 / 重做）→
+// 导入交付包、退回上一版（撤销）、种类不对拒 → 放弃（写 stop）→ 分类「送去标注」→ 操作员灰
+int scenarioTrain(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261027 ZJH 故意不释放（_Exit 收尾）
+    const bool bUp = pRig->setUp(strRoot, [](qv::Solution& sol) {
+        qv::StationDef& st = sol.stations.first();
+        st.flow.nodes << mk(QStringLiteral("异常"), QStringLiteral("DlAnomaly")) << mk(QStringLiteral("分类"), QStringLiteral("DlClassify"));
+        st.flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("异常")} << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("分类")};
+    });
+    expect(bUp, "rig set up");
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    AppSettings::setTrainWhere(QStringLiteral("local"));
+    AppSettings::setTrainSharedRoot(QString());
+    FlowEditController* pEd = pRig->pEditor.get();
+    SamplePanel* pPanel = pEd->samplePanelForTest();
+    expect(pPanel != nullptr, "sample page found");
+    if (!pPanel) return 1;
+    AppSettings::setAutoRunOnChange(false);
+    auto* pSession = new UndoSession(pRig->sol);   // 20261027 ZJH 故意不释放
+    pEd->setUndoSession(pSession);
+    pSession->setGateFn([pEd](QString* pWhy) { return pEd->undoAllowed(pWhy); });
+    auto* pRunner = new TrainRunner(strRoot + QStringLiteral("/train/jobs"), strRoot + QStringLiteral("/train/packages"));   // 20261027 ZJH 故意不释放
+    auto pCli = std::make_shared<quartz::test::FakeSisterCli>();
+    pCli->bHoldTrain = true;
+    pRunner->setCli(pCli);
+    auto pLineRunning = std::make_shared<bool>(false);
+    auto pPick = std::make_shared<QString>();   // 20261027 ZJH 「选目录」对话框交回什么
+    FlowEditController::TrainSupport ts;
+    ts.pRunner = pRunner;
+    ts.fnLineRunning = [pLineRunning] { return *pLineRunning; };
+    ts.fnLocalWorkRoot = [strRoot] { return strRoot + QStringLiteral("/train/projects"); };
+    ts.fnPackageRoot = [strRoot] { return strRoot + QStringLiteral("/train/packages"); };
+    ts.fnPickPath = [pPick](const QString&, bool) { return *pPick; };
+    pEd->setTrainSupport(ts);
+    const auto fnParam = [pRig](const QString& strNode, const QString& strKey) {
+        const qv::StationDef* pDef = pRig->sol.station(QString::fromLatin1(kSt));
+        const qv::FlowNode* pN = pDef ? pDef->flow.node(strNode) : nullptr;
+        return pN ? pN->params.value(strKey).toString() : QString();
+    };
+    const auto fnFill = [pRig](const QString& strNode, int nOk, int nNg) {   // 20261027 ZJH 直接往样本库里加图
+        SampleLibrary lib(sampleDirOf(quartz::foundation::Paths::recipes(), qv::assetPrefixOf(pRig->sol), QString::fromLatin1(kSt), strNode));
+        lib.load(nullptr);
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", 32, 24);
+        for (int i = 0; i < nOk + nNg; ++i) {
+            QString strPath, strErr;
+            lib.add(img, i < nOk, QString(), &strPath, &strErr);
+        }
+        lib.save(nullptr);
+    };
+    const auto fnFocus = [pEd](const QString& strNode) {   // 20261027 ZJH 先点别的再点回来：同一个节点再点不刷新
+        pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
+        pump(50);
+        pEd->focusNode(QString::fromLatin1(kSt), strNode);
+        pump(100);
+    };
+    QString strMsg;
+    // 20261027 ZJH ① 异常检测、样本不够：「送去训练」灰、说门槛
+    fnFocus(QStringLiteral("异常"));
+    SamplePanelState s = pPanel->state();
+    expect(s.bAnomaly && !s.bCanSend && s.strSendWhy.contains(QStringLiteral("OK ≥ 20")), "send is greyed below the gate", s.strSendWhy);
+    expect(!s.bCanRollback && !s.bCanDeploy && !s.bCanAbandon && s.bCanImport && s.bCanSettings, "only import (and the settings) is offered at first");
+    expect(!pPanel->pressDeploy() && !pPanel->pressRollback() && !pPanel->pressAbandon(), "the hidden buttons cannot be pressed");
+    // 20261027 ZJH ② 样本够了：能送；产线在跑（本机训练）：灰
+    fnFill(QStringLiteral("异常"), 20, 0);
+    fnFocus(QStringLiteral("异常"));
+    expect(pPanel->state().bCanSend, "send is enabled with enough samples", pPanel->state().strSendWhy);
+    // 20261027 ZJH 选「训练机」却没配共享目录：灰、说去配；选回本机
+    pPanel->chooseWhere(1);
+    pump(50);
+    expect(AppSettings::trainWhere() == QStringLiteral("shared") && !pPanel->state().bCanSend && pPanel->state().strSendWhy.contains(QStringLiteral("共享目录")),
+           "shared training needs the shared folder", pPanel->state().strSendWhy);
+    pPanel->chooseWhere(0);
+    pump(50);
+    expect(AppSettings::trainWhere() == QStringLiteral("local") && pPanel->state().bCanSend, "back to local", pPanel->state().strSendWhy);
+    *pLineRunning = true;
+    fnFocus(QStringLiteral("异常"));
+    expect(!pPanel->state().bCanSend && pPanel->state().strSendWhy.contains(QStringLiteral("产线在跑")), "local training only while the line is stopped", pPanel->state().strSendWhy);
+    *pLineRunning = false;
+    fnFocus(QStringLiteral("异常"));
+    // 20261027 ZJH ③ 送去本机训练：训练扣着——在途、拦启动、能放弃、不能再送
+    expect(pPanel->pressSend(), "press send");
+    quartz::test::FakeSisterCli* pFake = pCli.get();
+    for (int i = 0; i < 100 && !(pFake->running() && !pFake->strJobDir.isEmpty()); ++i) pump(50);
+    QString strGate;
+    expect(pRunner->busy() && pRunner->blocksProduction(&strGate) && strGate.contains(QStringLiteral("本机正在训练")), "local training blocks production", strGate);
+    expect(pPanel->state().bCanAbandon && !pPanel->state().bCanSend && !pPanel->state().strTrain.isEmpty(), "the page shows the job in flight", pPanel->state().strTrain);
+    // 20261027 ZJH ④ 进度：作业目录里 5 / 10 轮
+    quartz::test::writeJson(pFake->strJobDir + QStringLiteral("/status.json"),
+                            QJsonObject{{QStringLiteral("state"), QStringLiteral("running")}, {QStringLiteral("epoch_current"), 5}, {QStringLiteral("epoch_total"), 10}});
+    pRunner->pollNow();
+    for (int i = 0; i < 100 && !pRunner->pollIdle(); ++i) pump(20);
+    pump(50);
+    expect(pPanel->state().strTrain.contains(QStringLiteral("50%")), "progress shows on the page", pPanel->state().strTrain);
+    // 20261027 ZJH ⑤ 训完：评估一句、能部署
+    pFake->releaseTrain();
+    for (int i = 0; i < 200 && pRunner->busy(); ++i) pump(20);
+    pump(50);
+    s = pPanel->state();
+    // 20261027 ZJH 评审 I7：只用良品训、评估里没有 NG 图——漏检照实说没法评估
+    expect(s.bCanDeploy && s.strTrain.contains(QStringLiteral("漏检没法评估")) && s.strTrain.contains(QStringLiteral("误判 2")) && s.strTrain.contains(QStringLiteral("0.35")),
+           "evaluation line after training", s.strTrain);
+    expect(!pRunner->blocksProduction(&strGate), "production is free again");
+    // 20261027 ZJH 换了配方：这一版是别的配方训的，不让部署（裁定 A4-6）
+    const QString strRecipeName = pRig->sol.strName;
+    pRig->sol.strName = strRecipeName + QStringLiteral("_other");
+    fnFocus(QStringLiteral("异常"));
+    expect(!pPanel->state().bCanDeploy && pPanel->state().strTrain.contains(QStringLiteral("换回那个配方")), "a model trained for another recipe is not deployable here", pPanel->state().strTrain);
+    pRig->sol.strName = strRecipeName;
+    fnFocus(QStringLiteral("异常"));
+    // 20261027 ZJH ⑥ 部署：模型指进本配方 models/ 下的新包、上一版空；撤销回空、重做回来
+    expect(pPanel->pressDeploy(), "press deploy");
+    pump(100);
+    const QString strDeployed = fnParam(QStringLiteral("异常"), QStringLiteral("modelDir"));
+    expect(strDeployed.contains(QStringLiteral("/models/异常/")) && QFileInfo::exists(quartz::foundation::Paths::recipes() + QLatin1Char('/') + strDeployed + QStringLiteral("/manifest.json")),
+           "deploy copies the package into the recipe and points the model at it", strDeployed);
+    expect(fnParam(QStringLiteral("异常"), QStringLiteral("prevModelDir")).isEmpty() && !pPanel->state().bModelMissing && !pPanel->state().bCanDeploy, "no previous model yet; the page shows a model", pPanel->state().strModel);
+    expect(pEd->undoRedoStep(true, &strMsg) && fnParam(QStringLiteral("异常"), QStringLiteral("modelDir")).isEmpty(), "undo the deploy", strMsg);
+    expect(pEd->undoRedoStep(false, &strMsg) && fnParam(QStringLiteral("异常"), QStringLiteral("modelDir")) == strDeployed, "redo the deploy", strMsg);
+    // 20261027 ZJH 评审 I8：撤销部署之后还能再部署——指回配方里那一份，不再拷一份
+    expect(pEd->undoRedoStep(true, &strMsg) && fnParam(QStringLiteral("异常"), QStringLiteral("modelDir")).isEmpty(), "undo the deploy again", strMsg);
+    fnFocus(QStringLiteral("异常"));
+    expect(pPanel->state().bCanDeploy && pPanel->state().strTrain.contains(QStringLiteral("没在用")), "a deployed-then-undone model can be deployed again", pPanel->state().strTrain);
+    {
+        QSignalSpy spyCommit(pEd, &FlowEditController::paramCommitted);   // 20261027 ZJH 评审 I1：部署走参数提交的尾巴（面板、另外两个窗口）
+        expect(pPanel->pressDeploy(), "press deploy again");
+        pump(100);
+        expect(fnParam(QStringLiteral("异常"), QStringLiteral("modelDir")) == strDeployed && spyCommit.count() >= 2, "redeploy points back without copying again",
+               QString::number(spyCommit.count()));
+        expect(!QFileInfo::exists(quartz::foundation::Paths::recipes() + QLatin1Char('/') + strDeployed + QStringLiteral("-2")), "no second copy");
+    }
+    // 20261027 ZJH ⑦ 导入一个交付包：模型指它、上一版 = 刚才部署的；「退回上一版」露、点了互换；撤销退回
+    const QString strPkg2 = strRoot + QStringLiteral("/outside/anomaly_v2");
+    quartz::test::writePackage(strPkg2, QStringLiteral("anomaly"));
+    *pPick = strPkg2;
+    expect(pPanel->pressImport(), "press import");
+    pump(100);
+    const QString strImported = fnParam(QStringLiteral("异常"), QStringLiteral("modelDir"));
+    expect(strImported.endsWith(QStringLiteral("/anomaly_v2")) && fnParam(QStringLiteral("异常"), QStringLiteral("prevModelDir")) == strDeployed, "import deploys and remembers the previous", strImported);
+    s = pPanel->state();
+    expect(s.bCanRollback && s.strRollback.contains(QFileInfo(strDeployed).fileName()), "rollback offers the previous model", s.strRollback);
+    expect(pPanel->pressRollback(), "press rollback");
+    pump(100);
+    expect(fnParam(QStringLiteral("异常"), QStringLiteral("modelDir")) == strDeployed && fnParam(QStringLiteral("异常"), QStringLiteral("prevModelDir")) == strImported, "rollback swaps current and previous");
+    expect(pEd->undoRedoStep(true, &strMsg) && fnParam(QStringLiteral("异常"), QStringLiteral("modelDir")) == strImported, "undo the rollback", strMsg);
+    // 20261027 ZJH ⑧ 导入种类不对的包：拒，模型不动
+    const QString strPkgCls = strRoot + QStringLiteral("/outside/cls_v1");
+    quartz::test::writePackage(strPkgCls, QStringLiteral("classify"));
+    *pPick = strPkgCls;
+    expect(pPanel->pressImport(), "press import (wrong kind)");
+    pump(100);
+    expect(fnParam(QStringLiteral("异常"), QStringLiteral("modelDir")) == strImported && pPanel->state().strMessage.contains(QStringLiteral("classify")), "a package of the wrong kind is refused", pPanel->state().strMessage);
+    // 20261027 ZJH ⑨ 再送一单、放弃：写 stop、不再往下评估打包；姊妹进程退了之前照样拦启动
+    fnFocus(QStringLiteral("异常"));
+    expect(pPanel->pressSend(), "press send again");
+    for (int i = 0; i < 100 && !(pFake->running() && pFake->lstCalls.last().value(0) == QStringLiteral("--train-new")); ++i) pump(50);
+    const int nCalls = static_cast<int>(pFake->lstCalls.size());
+    expect(pPanel->pressAbandon(), "press abandon");
+    pump(50);
+    expect(QFile::exists(pFake->strJobDir + QStringLiteral("/stop")) && !pRunner->busy() && pRunner->blocksProduction(&strGate), "abandon writes stop and keeps blocking until the process exits");
+    pFake->releaseTrain();
+    for (int i = 0; i < 100 && pFake->running(); ++i) pump(20);
+    pump(50);
+    expect(!pRunner->blocksProduction(&strGate) && pFake->lstCalls.size() == nCalls, "after the process exits nothing more runs and production is free");
+    // 20261027 ZJH ⑩ 分类：「送去标注」——样本够了起一个标注工程（类别在姊妹项目里标）
+    fnFill(QStringLiteral("分类"), 10, 10);
+    fnFocus(QStringLiteral("分类"));
+    s = pPanel->state();
+    expect(!s.bAnomaly && s.bCanSend, "classify offers send-to-label", s.strSendWhy);
+    expect(pPanel->pressSend(), "press send to label");
+    for (int i = 0; i < 100 && pRunner->labelBusy(); ++i) pump(20);
+    pump(50);
+    expect(pFake->lstCalls.last().contains(QStringLiteral("classification")) && pPanel->state().strTrain.contains(QStringLiteral("标注工程建好了")), "a label project is created", pPanel->state().strTrain);
+    // 20261027 ZJH ⑪ 操作员：送、导入都灰
+    PermGuard::instance().login(QStringLiteral("uiop"), Role::Operator);
+    pump(50);
+    expect(!pPanel->state().bCanSend && !pPanel->state().bCanImport && !pPanel->state().bCanSettings, "greyed for an operator (settings too)", pPanel->state().strSendWhy);
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    pump(50);
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -2143,12 +3787,19 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("touchview")) nRc = scenarioTouchView(strRoot);   // 20261012 ZJH Q5-T4 视图取样模式与按钮
     else if (strScenario == QStringLiteral("touch")) nRc = scenarioTouch(strRoot);   // 20261012 ZJH Q5-T5 编辑器取样会话
     else if (strScenario == QStringLiteral("tuned")) nRc = scenarioTuned(strRoot);   // 20261012 ZJH Q5-T6 调过的参数高亮与「调优」按钮
+    else if (strScenario == QStringLiteral("touchq16b")) nRc = scenarioTouchQ16b(strRoot);   // 20261021 ZJH Q16b-P2 斑点取样、放宽、匹配指去模板页
+    else if (strScenario == QStringLiteral("touchcolor")) nRc = scenarioTouchColor(strRoot);   // 20261021 ZJH Q16c-P2 编辑器里教颜色
+    else if (strScenario == QStringLiteral("toolboard")) nRc = scenarioToolboard(strRoot);   // 20261021 ZJH Q17-P1 工作区页签编辑
     else if (strScenario == QStringLiteral("expose")) nRc = scenarioExpose(strRoot);   // 20261015 ZJH Q13c-T3 / T4 开放参数与结果
     else if (strScenario == QStringLiteral("expose2")) nRc = scenarioExpose2(strRoot);   // 20261015 ZJH Q13c 评审：别的工位、锁定、改类型、删除、格里改名
+    else if (strScenario == QStringLiteral("scopetags")) nRc = scenarioScopeTags(strRoot);   // 20261024 ZJH P2-a5 参数页签的方案 / 配方小标
+    else if (strScenario == QStringLiteral("undoinline")) nRc = scenarioUndoInline(strRoot); // 20261025 ZJH P2-b4a 就地框选 / 训练 / 掩模进栈
+    else if (strScenario == QStringLiteral("sourcecams")) nRc = scenarioSourceCams(strRoot); // 20261026 ZJH P2-c3 图像源页就地改相机
+    else if (strScenario == QStringLiteral("roibase")) nRc = scenarioRoiBase(strRoot);       // 20261026 ZJH P2-d2 画框按定位基准换算
+    else if (strScenario == QStringLiteral("samples")) nRc = scenarioSamples(strRoot);       // 20261027 ZJH A3-a3b 样本库
+    else if (strScenario == QStringLiteral("train")) nRc = scenarioTrain(strRoot);           // 20261027 ZJH A4 送去训练 / 部署 / 退回
     else std::printf("FAIL unknown scenario\n");
-    std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
-    std::fflush(stdout);
-    std::_Exit(nRc);
+    quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
 
 TEST_CASE("Q2b-T3 编辑器写入口：插入接在锚点下并自动连图、一步撤销；连接参数先拓扑后参数、一步撤销；断开只删不再带数据的边；触发增删；拒绝不留半截") {
@@ -2231,6 +3882,30 @@ TEST_CASE("Q5-T6 调过的参数高亮与一键调优按钮：取样写进后工
     CHECK(strOut.contains(QStringLiteral("PASS tuned")));
 }
 
+TEST_CASE("Q16b-P2 editor touch: blob sampling writes gray and area ranges without the region, ctrl-click widens the same tool, opposite polarity is refused, matching points to the template page, tune is greyed") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("touchq16b"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS touchq16b")));
+}
+
+TEST_CASE("Q16c-P2 editor color teach: the image source keeps color, a click teaches the named class, ctrl merges into it, a new name adds a class, undo removes it, mixed colors refuse") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("touchcolor"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS touchcolor")));
+}
+
+TEST_CASE("Q17-P1 tool board: enum / text / switch tabs edit the solution with undo, clamping is reported, tabs added with + are saved on the node and read back, collapse removes them, the training area aims the property panel, the reference gate offers write anyway") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("toolboard"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS toolboard")));
+}
+
 TEST_CASE("Q13c-T3/T4 expose: tab menus expose and unexpose straight into the solution with one undo step; the tab and the tool box are marked; the page renames, adds, refuses slot clashes and bad slots, and updates values in place; images and operators are refused") {
     QString strOut;
     const int nRc = runToolUiChildProcess(QStringLiteral("expose"), &strOut);
@@ -2245,4 +3920,51 @@ TEST_CASE("Q13c-T3/T4 expose2: other stations' rows are read-only and keep probl
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS expose2")));
+}
+
+TEST_CASE("P2-a5 scope tags: on a recipe-layered solution connections are tagged solution and values recipe, with a hover; a single-file solution shows none") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("scopetags"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS scopetags")));
+}
+
+TEST_CASE("P2-b4a in-place box / train / mask undo: one session is one step, undo while drawing puts the box away first, the overwritten reference image and the removed mask file come back byte for byte, Ctrl+Z in a mask session undoes a stroke") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("undoinline"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS undoinline")));
+}
+
+TEST_CASE("P2-c3 source page cameras: exposure / gain per station camera edit live with one undo step (old value back to the camera), quick edits merge, run mode is not recorded, a rejected value leaves the solution and the spin alone, the image source camera combo writes the node with undo, pixel size and calibrate, operators see it greyed") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("sourcecams"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS sourcecams")));
+}
+
+TEST_CASE("P2-d2 editor boxes follow the locate base: without a trial run, or when the locate failed this frame, a base-following caliper refuses to draw; after one a drawn box is written in the reference frame; a caliper under the image source writes as drawn") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("roibase"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+TEST_CASE("A3-a3b sample page: shows for an AI tool without a model, greyed in production mode and for operators, crops the trial input (whole / box following the base) as OK / NG with byte-exact undo / redo, picks from production lazily (NG only for NG, skipping samples already in the library), drops a batch after a recipe switch, keeps what was saved on stop, hides for other tools") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("samples"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS samples")));
+}
+
+TEST_CASE("A4-a4c train section: greyed below the gate, while the line runs (local) and without a shared folder (shared); a local job shows progress, blocks production, ends with the evaluation; deploy / import / rollback undoable; wrong kind refused; abandon writes stop; classify sends to labeling; operators greyed") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("train"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS train")));
 }

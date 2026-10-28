@@ -38,6 +38,10 @@ public:
     const ProtectionPasswordFn& passwordFn() const { return m_fnPassword; }
     bool locked() const;                                       // 受保护且本会话没解过
     bool require(QWidget* pParent, const QString& strWhat);    // 锁着就问口令：对了解锁放行；错了 / 取消返回假（strWhat：要干什么，进框也进审计）
+    // 20261027 ZJH P2-h5：口令已经在别处问过（进调机的闸门框）——按它核：没锁 / 对了放行（对了解锁、记审计）；错了返回假、记审计、lastError 写原因
+    bool unlockWith(const QString& strPassword, const QString& strWhat);
+    // 20261027 ZJH P2-h5 评审：只核不解锁（闸门框里当场说对错；解锁等宿主换完人再 unlockWith）——没保护 / 对了返回真；错了记审计「方案保护：口令错误」、lastError 写原因
+    bool verifyOnly(const QString& strPassword, const QString& strWhat);
     // 20261011 ZJH Q2c 评审 F20：按另一份方案核锁（配方对比时被比的那份；锁号按它自己的盐），解过的同样记在本会话
     bool requireOther(QWidget* pParent, const vision::Solution& other, const QString& strWhat);
     void markUnlocked();                                       // 刚用口令改过保护（加 / 改）的人不必再解一次
@@ -51,6 +55,7 @@ signals:
 
 private:
     bool requireFor(QWidget* pParent, const vision::Solution& sol, const QString& strWhat);   // 20261011 ZJH Q2c 评审 F20：按指定那份方案核锁
+    bool checkPassword(const vision::Solution& sol, const QString& strPassword, const QString& strWhat);   // 20261027 ZJH 核口令、解锁、审计（require / unlockWith 共用）
     const vision::Solution& m_solution;   // 当前方案（组合根那一份，换型时内容整体换掉）
     SolutionUnlocks         m_unlocks;    // 本会话解过的锁
     ProtectionPasswordFn    m_fnPassword; // 口令从哪来

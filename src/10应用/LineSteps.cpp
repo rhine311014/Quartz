@@ -11,7 +11,10 @@
 #include "SignalBridge.h"        // 20260903 ZJH 记录出口
 #include "SimCamera.h"           // 20261015 ZJH SimCameraConfig
 #include "SolutionAssembler.h"   // 20261015 ZJH 装配器
+#include "StationFrameSource.h"  // 20261026 ZJH P2-c1：stationTriggerCameras（工位一次触发要戳的相机）
 #include "LineResults.h"         // 20261015 ZJH Q13d-T4：结果汇集器、结果区清单
+#include "LineVerdict.h"         // 20261026 ZJH P2-e1：单机整线判定
+#include "Clock.h"               // 20261026 ZJH P2-e1：foundation::nowUs（交记录的时刻）
 #include "SolutionInterface.h"   // 20261015 ZJH Q13d-T4：收齐开放参数（迭代参数对位）
 #include "StationRunner.h"       // 20261015 ZJH Q13d-T4：会话覆盖、软触发
 #include "AsmSlots.h"            // 20261015 ZJH Q13d-T4：记录工位的归属键
@@ -22,6 +25,24 @@
 #include <cmath>
 
 namespace quartz::app {
+
+namespace {   // 20261026 ZJH P2-e1：整线判定的辅助
+
+// 20261026 ZJH P2-e1 整线判定换一段：参与工位按此刻的方案定（pOnly 非空 = 只算其中这几个：单次运行这一单的工位）；
+// 方案里有主从时本机不判、参与工位为空（主机有自己的整线判定 PartAggregator，评审 I1：两条整线条不同时露）
+void resetLineVerdict(const LineStepDeps& deps, const QStringList* pOnly) {
+    if (!deps.pLineVerdict || !deps.pSol) return;   // 20261026 ZJH 没接（用例）
+    QStringList lstVerdict;                          // 20261026 ZJH 这一段的参与工位
+    const bool bLinkActive = deps.pLink && deps.pLink->isActive();   // 20261026 ZJH 方案里有没有主从
+    if (!bLinkActive) {
+        for (const QString& strSt : vision::lineVerdictStations(*deps.pSol)) {
+            if (!pOnly || pOnly->contains(strSt)) lstVerdict << strSt;   // 20261026 ZJH 限定了就只收其中的
+        }
+    }
+    deps.pLineVerdict->reset(lstVerdict, vision::lineVerdictTimeoutUs(*deps.pSol, lstVerdict));   // 20261026 ZJH 清零、交界面
+}
+
+}   // namespace
 
 bool lineAssemble(const LineStepDeps& deps, QString* pErr) {
     // 20261015 ZJH 必需的三样缺一样就不装（组合根接错的那种，当场点名）
@@ -38,6 +59,13 @@ bool lineAssemble(const LineStepDeps& deps, QString* pErr) {
         QZ_LOGE("main", QStringLiteral("comm conflict: %1").arg(strStepErr));
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "方案装配失败：%1").arg(strStepErr);
         return false;
+    }
+    // 20261018 ZJH Q13e-T3（设计 R1）：方案的 IO 设备与 IO 控制线是同一台——不装、点名（两个句柄开同一张卡的行为取决于插件）。
+    // 开机、换型、重装都经这里
+    if (deps.fnIoCheck && !deps.fnIoCheck(solution.io, &strStepErr)) {
+        QZ_LOGE("main", QStringLiteral("io conflict: %1").arg(strStepErr));   // 20261018 ZJH 日志点名冲突的设备
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "方案装配失败：%1").arg(strStepErr);   // 20261018 ZJH 原因交回调用方
+        return false;   // 20261018 ZJH 不装
     }
     // 20261011 ZJH Q2a-T5 旧版本存的装配工位主干先升级（少了新段时装配器会拒装）：同名节点参数照留、方案置脏
     if (deps.pAsm) deps.pAsm->upgradeTrunks(&solution);
@@ -115,18 +143,28 @@ bool lineAssemble(const LineStepDeps& deps, QString* pErr) {
         // 若只等下一次转变，屏幕会一直空到它再变一次为止
         const auto mapStates = deps.pLink->linkStates();
         for (auto it = mapStates.cbegin(); it != mapStates.cend(); ++it) pB->postLinkState(it.key(), it.value());
+        // 20261018 ZJH Q13f-T5（设计 R9）：【主机侧】那头从机的产线状态（链路线程调，桥内部转投主线程）；此刻的快照也推一遍
+        deps.pLink->setSlaveLineFn([pB](const QString& strLink, const LinkAssembler::SlaveLine& line) {
+            pB->postSlaveLine(strLink, line.bKnown, static_cast<int>(line.nBits), line.strError);  // 20261019 ZJH 只传内建类型（不注册元类型）
+        });
+        const auto mapLines = deps.pLink->slaveLines();   // 20261018 ZJH 快照
+        for (auto it = mapLines.cbegin(); it != mapLines.cend(); ++it) pB->postSlaveLine(it.key(), it.value().bKnown, static_cast<int>(it.value().nBits), it.value().strError);  // 20261019 ZJH 逐条补推
     }
     // 20260914 ZJH 记录**扇给两条链**：界面那条照旧，主从这条是新加的。
     // LinkAssembler 刻意不抢这个回调（见它的类注释 ②）——抢过来运行画面就没图了
     // 20261015 ZJH Q13d-T4：第三条链——结果汇集器（作业的结果、PLC 结果区）。同主从那条：每次装配重挂，重装之后不丢
-    if (bLinkActive || deps.pResultHub) {
+    // 20261026 ZJH P2-e1：整线判定的参与工位按此刻的方案定（重装 = 方案可能变了）；在等的件作废、计数从头算
+    resetLineVerdict(deps, nullptr);
+    if (bLinkActive || deps.pResultHub || deps.pLineVerdict) {
         vision::RecordPublisher uiPublish = deps.pBridge ? deps.pBridge->publisher() : vision::RecordPublisher();   // 20261015 ZJH 用例不接界面时只扇别的
         LinkAssembler* pLink = bLinkActive ? deps.pLink : nullptr;   // 20261015 ZJH 没有主从时不扇
         vision::LineResultHub* pHub = deps.pResultHub;               // 20261015 ZJH Q13d-T4：没接时为空
-        assembler.setPublisher([uiPublish, pLink, pHub](const vision::RunRecord& rec) {   // 20261015 ZJH 一条记录按值捕获的三条链依次扇出
+        vision::LineVerdictHub* pVerdict = deps.pLineVerdict;        // 20261026 ZJH P2-e1：没接时为空
+        assembler.setPublisher([uiPublish, pLink, pHub, pVerdict](const vision::RunRecord& rec) {   // 20261015 ZJH 一条记录按值捕获的几条链依次扇出
             if (uiPublish) uiPublish(rec);
             if (pLink) pLink->onRecord(rec);   // 20261015 ZJH 有主从链路才交给主从
             if (pHub) pHub->onRecord(rec);   // 20261015 ZJH 工位线程上：汇集器锁内归并、锁外交收件人（不阻塞）
+            if (pVerdict) pVerdict->onRecord(rec, foundation::nowUs());   // 20261026 ZJH P2-e1：整线判定（锁内归件、锁外交结论；不阻塞）
         });
     } else if (deps.pBridge) {
         assembler.setPublisher(deps.pBridge->publisher());
@@ -145,6 +183,18 @@ bool lineAssemble(const LineStepDeps& deps, QString* pErr) {
             [pAlarm](const QString& strCam, vision::CameraLink state, int nAttempt, int nReconnects, const QString& strDetail) {
                 pAlarm->postCameraLink(strCam, state, nAttempt, nReconnects, strDetail);   // 监视线程调，桥内部转投主线程
             });
+    }
+    // 20261021 ZJH HC13-P3（设计 R3-1 / R3-2）：出结果的工位打开漏检记录（运行器自己只认硬触发单帧工位：一帧一件、丢了就是这一件没检）。
+    // 装配工位 / 拍照位置 / 记录 / 对位位置工位不在出结果工位里（它们由引擎按请求驱动，丢帧由请求超时兜）
+    for (const QString& strJob : lineJobStations(deps)) {
+        if (vision::StationRunner* pJob = assembler.runner(strJob)) pJob->setMissedPartRecords(true);
+    }
+    // 20261018 ZJH Q13f-T3（设计 R1）：从机链路随装配起（不随运行 / 停止）——停着的从机主机也连得上、推得下流程、发得下启动；
+    // 工位门关着（起线才开）。主机 / 单机什么都不做。排在全部接线之后：链路一起来主机就可能推流程、发命令
+    if (bLinkActive && !deps.pLink->startEndpoint(&strStepErr)) {
+        QZ_LOGE("main", QStringLiteral("link endpoint: %1").arg(strStepErr));   // 20261018 ZJH 记错误日志
+        if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "主从链路启动失败：%1").arg(strStepErr);   // 20261018 ZJH 装配失败（产线进出错态）
+        return false;  // 20261019 ZJH 装配失败
     }
     return true;
 }
@@ -173,15 +223,18 @@ bool lineStart(const LineStepDeps& deps, bool bStartAlign, QString* pErr) {
     }
     // 20260914 ZJH 链路先起、工位后起：链路起来只是开始连（连不上就退避重试，不阻塞），
     // 而工位一起来就可能出结果——那时链路已经在了，第一条结果就不会白白进失联缓冲
-    if (deps.pLink && !deps.pLink->start(&strStepErr)) {
+    // 20261019 ZJH Q13f 评审 B-I2：从机的工位门等全部起来再开（下面两处成功出口）——门开早了，主机的触发、改参会派到正在起 / 回滚时正在停的工位上
+    if (deps.pLink && !deps.pLink->start(&strStepErr, /*bOpenStations*/false)) {   // 20261018 ZJH Q13f-T3：从机链路随装配已经起了（这里只置起线）
         QZ_LOGE("main", QStringLiteral("link start: %1").arg(strStepErr));
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "主从链路启动失败：%1").arg(strStepErr);
         return false;
     }
+    // 20261026 ZJH P2-e1：开线——整线判定清零（停线前在等的件不和这一段的混；计数从头算）
+    resetLineVerdict(deps, nullptr);
     if (!assembler.startAll(&strStepErr)) {
         // 20260929 ZJH ③ 修复（P0-2）：链路跟着停——启动失败时它还留着：件号源照旧每 20 ms 往已经回滚的通道池里投，
-        // 下次「启动」还会报一句误导的「链路 X 启动失败」
-        if (deps.pLink) deps.pLink->stop();
+        // 下次「启动」还会报一句误导的「链路 X 启动失败」。20261018 ZJH Q13f-T3：从机只关门（链路随装配在，停着也要连得上）
+        if (deps.pLink) deps.pLink->stopLine();
         // 20260903 ZJH 终审 I1：相机打不开/取流失败同理——「软件开起来了但一台相机没接，界面不说话」是产线最怕的那种
         QZ_LOGE("main", QStringLiteral("start: %1").arg(strStepErr));
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "工位或相机启动失败：%1").arg(strStepErr);
@@ -190,33 +243,36 @@ bool lineStart(const LineStepDeps& deps, bool bStartAlign, QString* pErr) {
     // 20261010 ZJH Q1 装配：工位起来之后起 PLC 命令字轮询与机器人请求监听（与对位引擎留不留着停无关，排在那个早退之前）。
     // 20261015 ZJH Q13a：换型的启动回调原来漏了这一步（换型 / 回滚后装配工位不接 PLC 与机器人命令）——三条路现在都是这一份
     if (deps.pAsm && !deps.pAsm->start(&strStepErr)) {
+        if (deps.pLink) deps.pLink->stopLine();   // 20261018 ZJH Q13f-T3：从机只关门（20261019 ZJH Q13f 评审 A-M1：排在停工位之前，同 lineStop）
         assembler.stopAll();
-        if (deps.pLink) deps.pLink->stop();
         QZ_LOGE("main", QStringLiteral("assembly start: %1").arg(strStepErr));
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位启动失败：%1").arg(strStepErr);
         return false;
     }
     // 20261006 ZJH BV 对位 P1-6b：调用方要求对位留着停（导入前对位就停着）：产线起来即成功
-    if (!bStartAlign || !deps.pAlign) return true;
     // 20261006 ZJH BV 对位 P1-4D：引擎最后起——位置工位与通道都已在跑，引擎一起来就可能轮询到 PLC 指令、请工位拍照。
     // 起不来就整条回滚（产线不能带着「以为在对位」跑）：stopAll 的拆工位钩子顺带关掉位置端口
-    if (!deps.pAlign->start(&strStepErr)) {
+    // 20261019 ZJH Q13f 评审：两条成功出口合成一条（开从机工位门那一句只写一次）——对位留着停 / 没有对位时不起引擎，直接到下面
+    if (bStartAlign && deps.pAlign && !deps.pAlign->start(&strStepErr)) {
+        if (deps.pLink) deps.pLink->stopLine();   // 20261018 ZJH Q13f-T3：从机只关门（20261019 ZJH Q13f 评审 A-M1：排在停工位之前）
         assembler.stopAll();
-        if (deps.pLink) deps.pLink->stop();
         QZ_LOGE("main", QStringLiteral("align start: %1").arg(strStepErr));
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "对位引擎启动失败：%1").arg(strStepErr);
         return false;
     }
+    if (deps.pLink) deps.pLink->openStations();   // 20261019 ZJH Q13f 评审 B-I2：全部起来了：开从机的工位门
     return true;
 }
 
 void lineStop(const LineStepDeps& deps) {
     // 20261006 ZJH BV 对位 P1-4D：引擎先停（急停语义：停机中不回复 PLC，线程收尾写一次「挂起」），通道随后由 stopAll 停
     if (deps.pAlign) deps.pAlign->stop();
-    // 20260914 ZJH 停时链路先：不让从机按旧方案继续上报（换型、重装都按这个顺序）
-    if (deps.pLink) deps.pLink->stop();
+    // 20260914 ZJH 停时链路先：不让从机按旧方案继续上报（换型、重装都按这个顺序）。
+    // 20261018 ZJH Q13f-T3（设计 R1 / R2）：从机只关工位门（等在途的触发派完），链路照旧在——停着的从机主机也连得上；主机照旧停链路
+    if (deps.pLink) deps.pLink->stopLine();
     // 20260904 ZJH stopAll() 没有失败这一说（挨个停相机与工位，各自内部幂等）；拆工位钩子先让装配工位不接新命令、中止、等收尾
     if (deps.pSa) deps.pSa->stopAll();
+    if (deps.pLineVerdict) deps.pLineVerdict->stopped();   // 20261026 ZJH P2-e1 评审 I6：工位都停了——半截的件作废（定时器不再把它判成「缺 X」）
 }
 
 void lineStopForRebuild(const LineStepDeps& deps) {
@@ -225,6 +281,7 @@ void lineStopForRebuild(const LineStepDeps& deps) {
     // 20261006 ZJH 对位不先急停：stopAll 最前面的拆工位钩子暂停收指令 → 关端口 → 共同截止内等在途指令把失败回给 PLC → 停（评审 F7 的口径，
     // 见 AlignWiring::rebuild 的注释；20261015 ZJH Q13a 评审 A-I4：九条路收口时一度改成了急停，这里恢复）
     if (deps.pSa) deps.pSa->stopAll();
+    if (deps.pLineVerdict) deps.pLineVerdict->stopped();   // 20261026 ZJH P2-e1 评审 I6：同上
 }
 
 bool lineHasStations(const LineStepDeps& deps) {
@@ -274,6 +331,8 @@ bool lineSingleStart(const LineStepDeps& deps, const QStringList& lstStations, Q
     QString strStepErr;                          // 20261015 ZJH 一步的原因
     // 20261015 ZJH 只起装配器：相机、工位线程、方案通道（装配工位的 PLC 轮询与机器人监听、对位、主从链路都不起——单次运行不用它们，
     // 它们驱动的工位也不参与）。拆工位钩子在 stopAll 里照常收
+    // 20261026 ZJH P2-e1：单次运行——整线判定只算这一单的参与工位（在其中的检测 / 装配工位），清零（一单一件：累计「通过 1 / 共 1」）
+    resetLineVerdict(deps, &lstStations);
     if (!assembler.startAll(&strStepErr)) {   // 20261015 ZJH 起装配器（相机、工位线程、方案通道）失败
         QZ_LOGE("main", QStringLiteral("single start: %1").arg(strStepErr));   // 20261015 ZJH 记错误日志
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "工位或相机启动失败：%1").arg(strStepErr);   // 20261015 ZJH 给调用方的原因
@@ -300,8 +359,12 @@ bool lineSingleStart(const LineStepDeps& deps, const QStringList& lstStations, Q
             strKey.clear();   // 20261015 ZJH 多帧采集：上膛即登记了一组，工作线程按步改参、触发、收帧——不用戳
         } else if (pDef->trigger == vision::TriggerMode::HwSync) {   // 20261015 ZJH 硬触发同步：按同步设备 + 线号认源
             strKey = QStringLiteral("sync:%1/%2").arg(pDef->strSyncDevice).arg(pDef->nSyncLine);   // 20261015 ZJH 同一根同步线一个脉冲触发线上全部相机
-        } else if (!pDef->lstCameras.isEmpty()) {   // 20261015 ZJH 软触发且有相机：按第一台相机认源
-            strKey = QStringLiteral("cam:%1").arg(pDef->lstCameras.first());   // 20261015 ZJH 软触发戳工位的第一台相机
+        } else if (!pDef->lstCameras.isEmpty()) {   // 20261015 ZJH 软触发且有相机：按相机认源
+            // 20261026 ZJH P2-c1 评审 I1：按这个工位一次要戳的整张相机表认（排序后拼）——原来只认第一台：单相机工位 B（X）排在多相机工位 A（X、Y）前面时，
+            // B 戳了 X、A 的源键 cam:X 就算戳过，Y 永远没戳、A 必超时。两张表不同就各戳各的（X 会多拍一次，扇给 B 的那一帧没人认领、丢掉）
+            QStringList lstCams = vision::stationTriggerCameras(*pDef);   // 20261026 ZJH 要戳的相机
+            lstCams.sort();                                                // 20261026 ZJH 同一组相机不管列的顺序算一个源
+            strKey = QStringLiteral("cam:%1").arg(lstCams.isEmpty() ? pDef->lstCameras.first() : lstCams.join(QLatin1Char('|')));   // 20261026 ZJH 源键
         } else {
             strKey = QStringLiteral("station:%1").arg(strName);   // 20261015 ZJH 文件 / 文件夹来源：各工位自己的节拍器，各戳各的
         }
@@ -326,6 +389,7 @@ bool lineSingleStart(const LineStepDeps& deps, const QStringList& lstStations, Q
 // 20261015 ZJH 单次运行停：只停装配器
 void lineSingleStop(const LineStepDeps& deps) {
     if (deps.pSa) deps.pSa->stopAll();   // 20261015 ZJH 停装配器（没有失败这一说；拆工位钩子照常）
+    if (deps.pLineVerdict) deps.pLineVerdict->stopped();   // 20261026 ZJH P2-e1 评审 I6：这一单没凑齐的不判
 }
 
 namespace {   // 20261015 ZJH 本文件内部用的辅助函数
@@ -438,6 +502,24 @@ void lineRefreshResultLayout(const LineStepDeps& deps) {
     if (deps.fnWarn) deps.fnWarn(strWhy);   // 20261015 ZJH 接了报警台账就报一条警告
 }
 
+// 20261019 ZJH Q13f 评审 B-I5：主机的控制动作 → 本机产线命令（见头文件）
+bool slaveControlCommand(const QString& strAction, vision::LineCommand* pCmd, QString* pWhy) {
+    if (strAction == QStringLiteral("Start")) {   // 20261018 ZJH 启动 = 连续运行
+        if (pCmd) *pCmd = vision::LineCommand::StartContinuous;  // 20261019 ZJH 连续启动
+        return true;   // 20261019 ZJH 认得
+    }
+    if (strAction == QStringLiteral("Stop")) {    // 20261018 ZJH 停止（优雅：做完在跑的动作）
+        if (pCmd) *pCmd = vision::LineCommand::Stop;  // 20261019 ZJH 优雅停止（不是中止）
+        return true;   // 20261019 ZJH 认得
+    }
+    if (strAction == QStringLiteral("SwitchProduct")) {   // 20261018 ZJH 从机没有方案库，流程随主机推送（设计 R4 / R11）
+        if (pWhy) *pWhy = QStringLiteral("从机不管配方：流程随主机推送");   // 20261018 ZJH 回给主机的应答（走网络），照旧中文（i18n: skip）
+        return false;   // 20261018 ZJH 拒
+    }
+    if (pWhy) *pWhy = QStringLiteral("不认识的控制动作 %1").arg(strAction);   // 20261019 ZJH 代理先拦过、到不了这里；兜底照样拒（i18n: skip）
+    return false;   // 20261019 ZJH 拒
+}
+
 vision::ReassemblePolicy reassemblePolicyFor(ReassemblePath ePath, bool bRunAfter) {
     switch (ePath) {
         case ReassemblePath::ApplyTopology:
@@ -473,6 +555,12 @@ vision::LineSteps makeLineSteps(const LineStepDeps& deps) {
     steps.fnSingleStart = [deps](const QStringList& lstStations, QString* pErr) { return lineSingleStart(deps, lstStations, pErr); };   // 20261015 ZJH 单次运行起
     steps.fnSingleStop = [deps] { lineSingleStop(deps); };   // 20261015 ZJH 单次运行停
     steps.fnSetIterParams = [deps](const QVector<vision::LineIterParam>& vecIter, QString* pWhy) { return lineSetIterParams(deps, vecIter, pWhy); };   // 20261015 ZJH 迭代参数设成会话覆盖
+    // 20261018 ZJH Q13f-T4（设计 R6）：要离开连续运行（停止 / 中止 / 停机 / 复位 / 卸载）——停链路之前给在线的从机发 Stop、等送出（最多 300 ms）。
+    // 不是主机：什么都不做
+    // 20261019 ZJH Q13f 评审 B-M2：卸载只在停着时收，实际是停止 / 中止 / 停机 / 复位四条；等的是从机的应答（Q13f-T4 补）
+    steps.fnLeaveRunning = [deps] {
+        if (deps.pLink) deps.pLink->sendControlToSlaves(QStringLiteral("Stop"), 300);  // 20261019 ZJH 最多等 300 ms 的应答（不是主机：什么都不做）
+    };
     return steps;
 }
 

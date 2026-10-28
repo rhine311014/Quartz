@@ -18,6 +18,7 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QJsonObject>
+#include <QElapsedTimer>   // 20261027 ZJH A1-a1b 深度 OCR 单帧耗时（验收记录）
 #include <QRegularExpression>
 #include <QVariantMap>
 #include <HalconCpp.h>
@@ -41,7 +42,7 @@ TEST_CASE("OCR: 点阵喷码示例图识别、忽略拒识段默认行为、MLP�
     std::unique_ptr<ITool> pTool = loadOcr(registry);
     REQUIRE(pTool);
     CHECK(pTool->typeName() == "Ocr");
-    CHECK(pTool->category() == "追溯");
+    CHECK(pTool->category() == "AI");   // 20261027 ZJH A1：原「追溯」
     HImage img; img.ReadImage(strImg.toStdString().c_str());
     ResultTable table;
     table.setImage("图像源", "image", img);
@@ -737,4 +738,258 @@ TEST_CASE("OCR 讲义精读 P2: 自动档找文本超时判 NG 并写明原因�
     ps.set("timeoutMs", 0);
     const OcrRead rOk = runOcrOnce(pTool.get(), hoBig, ps);
     CHECK(rOk.dCharCount > 0.0);
+}
+
+// 20261027 ZJH A1-a1b（设计 docs/superpowers/specs/2026-10-27-quartz-a1-ai-ocr-design.md 裁定 A1-4…A1-7）：深度 OCR
+namespace {
+// 20261027 ZJH 跑一帧、交回状态
+ToolStatus runOcrOn(ITool* pTool, ResultTable& table, const HImage& img) {
+    table.setImage(QStringLiteral("图像源"), QStringLiteral("image"), img);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = QStringLiteral("识别");
+    return pTool->run(ctx);
+}
+QStringList linesOf(const ResultTable& t) {
+    QStringList lst;
+    for (const QVariant& v : t.scalar(QStringLiteral("识别.lines"))) lst << v.toString();
+    return lst;
+}
+}   // namespace
+
+TEST_CASE("A1-a1b deep OCR: no engine key = classic; on CPU it reads chip_01 as two lines D4053G / 9738EM into the same fields; a wrong pattern is NG; JSON round trip") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/ocr/chip_01.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON example image missing: " << strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadOcr(registry);
+    REQUIRE(pTool);
+    QJsonObject o0;
+    pTool->save(o0);
+    CHECK(o0.value(QStringLiteral("engine")).toString() == QStringLiteral("classic"));   // 20261027 ZJH 旧方案没有这个键 = 传统字体
+    // 20261027 ZJH 传统专用的键在深度下藏起来；已经跟着别的键显隐的（自动分割、字模比对那几个）不动；深度的两个键只在深度下露
+    for (const ParamSpec& s : pTool->paramSpecs()) {
+        INFO(s.strKey.toStdString());
+        if (s.strKey == QStringLiteral("ocvMode")) {
+            CHECK(s.strDependKey.isEmpty());   // 20261027 ZJH 评审重要 1：深度下开着它是配置错，得看得见才关得掉
+        } else if (s.strKey == QStringLiteral("font") || s.strKey == QStringLiteral("threshold")) {
+            CHECK(s.strDependKey == QStringLiteral("engine"));
+            CHECK(s.lstShowWhen == QVariantList{QStringLiteral("classic")});
+        } else if (s.strKey == QStringLiteral("autoMinCharHeight")) {
+            CHECK(s.strDependKey == QStringLiteral("segMode"));
+        } else if (s.strKey == QStringLiteral("deepModel") || s.strKey == QStringLiteral("device")) {
+            CHECK(s.strDependKey == QStringLiteral("engine"));
+            CHECK(s.lstShowWhen == QVariantList{QStringLiteral("deep")});
+        } else if (s.strKey == QStringLiteral("pattern") || s.strKey == QStringLiteral("confidenceMin")) {
+            CHECK(s.strDependKey.isEmpty());   // 20261027 ZJH 判定两种共用
+        }
+    }
+    HImage img;
+    img.ReadImage(strImg.toStdString().c_str());
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 190.0}, {"c1", 455.0}, {"r2", 305.0}, {"c2", 690.0}});   // 20261027 ZJH 上面那颗芯片的两行字
+    ps.set("engine", QStringLiteral("deep"));
+    ps.set("device", QStringLiteral("cpu"));
+    ps.set("pattern", QStringLiteral("D\\d{4}G\\d{4}EM"));
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable t1;
+    QElapsedTimer tm;
+    tm.start();
+    REQUIRE(runOcrOn(pTool.get(), t1, img) == ToolStatus::Ok);
+    const qint64 nFirstMs = tm.elapsed();
+    tm.restart();
+    ResultTable t;
+    REQUIRE(runOcrOn(pTool.get(), t, img) == ToolStatus::Ok);
+    const qint64 nSteadyMs = tm.elapsed();
+    MESSAGE("deep OCR (compact, CPU): first frame " << nFirstMs << " ms (model load included), next frame " << nSteadyMs << " ms");
+    INFO("text " << t.scalar(QStringLiteral("识别.text"))[0].toString().toStdString() << " lines " << linesOf(t).join(QLatin1Char('|')).toStdString()
+         << " codes " << [&] { QString c; for (const QChar ch : t.scalar(QStringLiteral("识别.text"))[0].toString()) c += QString::number(ch.unicode()) + QLatin1Char(' '); return c.toStdString(); }());
+    CHECK(t.scalar(QStringLiteral("识别.text"))[0].toString() == QStringLiteral("D4053G9738EM"));
+    CHECK(linesOf(t) == QStringList{QStringLiteral("D4053G"), QStringLiteral("9738EM")});
+    CHECK(t.scalar(QStringLiteral("识别.charCount"))[0].toDouble() == doctest::Approx(12.0));
+    CHECK(t.scalar(QStringLiteral("识别.lineCount"))[0].toDouble() == doctest::Approx(2.0));
+    CHECK(t.scalar(QStringLiteral("识别.rejectCount"))[0].toDouble() == doctest::Approx(0.0));
+    const double dConf = t.scalar(QStringLiteral("识别.confidence"))[0].toDouble();
+    MESSAGE("deep OCR chip_01 confidence (min over characters) " << dConf);
+    CHECK(dConf > 0.5);
+    CHECK(dConf <= 1.0);
+    CHECK(t.scalar(QStringLiteral("识别.ok"))[0].toBool());
+    CHECK(overlaysFromList(t.scalar(QStringLiteral("识别.overlay"))).size() >= 3);   // 20261027 ZJH 识别区域 + 两个词框
+    // 20261027 ZJH 12 位图（uint2、灰度 ×16）：先按区域最小 / 最大拉到 0–255 再进模型，照样读对
+    {
+        const HImage deep = img.ConvertImageType("uint2").ScaleImage(16.0, 0.0);
+        ResultTable tDeep;
+        REQUIRE(runOcrOn(pTool.get(), tDeep, deep) == ToolStatus::Ok);
+        CHECK(tDeep.scalar(QStringLiteral("识别.text"))[0].toString() == QStringLiteral("D4053G9738EM"));
+    }
+    // 20261027 ZJH 正则不合格判 NG（字符正则那一项红）
+    ParamSet psBad = ps;
+    psBad.set("pattern", QStringLiteral("X\\d+"));
+    REQUIRE(pTool->applyParams(psBad, &strErr));
+    ResultTable tBad;
+    REQUIRE(runOcrOn(pTool.get(), tBad, img) == ToolStatus::Ok);
+    CHECK_FALSE(tBad.scalar(QStringLiteral("识别.ok"))[0].toBool());
+    bool bPatternRed = false;
+    for (const CheckItem& it : checkItemsFromList(tBad.scalar(QStringLiteral("识别.items")))) {
+        if (it.strName == QStringLiteral("字符正则")) bPatternRed = !it.bOk;
+    }
+    CHECK(bPatternRed);
+    // 20261027 ZJH 深度下开字模比对 = 配置错（是一条判定，不悄悄不比）
+    ParamSet psOcv = ps;
+    psOcv.set("ocvMode", true);
+    REQUIRE(pTool->applyParams(psOcv, &strErr));
+    ResultTable tOcv;
+    CHECK(runOcrOn(pTool.get(), tOcv, img) == ToolStatus::ConfigError);
+    CHECK_FALSE(tOcv.scalar(QStringLiteral("识别.ok"))[0].toBool());
+    // 20261027 ZJH JSON 往返（三个新键）
+    ParamSet psRt = ps;
+    psRt.set("deepModel", QStringLiteral("default"));
+    REQUIRE(pTool->applyParams(psRt, &strErr));
+    QJsonObject o;
+    pTool->save(o);
+    CHECK(o.value(QStringLiteral("engine")).toString() == QStringLiteral("deep"));
+    CHECK(o.value(QStringLiteral("deepModel")).toString() == QStringLiteral("default"));
+    CHECK(o.value(QStringLiteral("device")).toString() == QStringLiteral("cpu"));
+    std::unique_ptr<ITool> pOther = registry.create(QStringLiteral("Ocr"));
+    REQUIRE(pOther);
+    pOther->load(o);
+    QJsonObject o2;
+    pOther->save(o2);
+    CHECK(o == o2);
+    // 20261027 ZJH 标准模型同一张图照样读对
+    ResultTable tStd;
+    tm.restart();
+    REQUIRE(runOcrOn(pTool.get(), tStd, img) == ToolStatus::Ok);
+    MESSAGE("deep OCR (default, CPU): first frame " << tm.elapsed() << " ms (model load included)");
+    CHECK(tStd.scalar(QStringLiteral("识别.text"))[0].toString() == QStringLiteral("D4053G9738EM"));
+}
+
+TEST_CASE("A1-a1b deep OCR: vertical text (industrial_text_01, GERMANY) is read by the model's own orientation; the region follows the base") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/ocr/industrial_text_01.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON example image missing: " << strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadOcr(registry);
+    REQUIRE(pTool);
+    HImage img;
+    img.ReadImage(strImg.toStdString().c_str());
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 100.0}, {"c1", 400.0}, {"r2", 1100.0}, {"c2", 700.0}});   // 20261027 ZJH 竖着刻的一行
+    ps.set("engine", QStringLiteral("deep"));
+    ps.set("device", QStringLiteral("cpu"));
+    ps.set("expectText", QStringLiteral("GERMANY"));
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable t;
+    REQUIRE(runOcrOn(pTool.get(), t, img) == ToolStatus::Ok);
+    INFO("text " << t.scalar(QStringLiteral("识别.text"))[0].toString().toStdString());
+    CHECK(t.scalar(QStringLiteral("识别.text"))[0].toString() == QStringLiteral("GERMANY"));
+    CHECK(t.scalar(QStringLiteral("识别.ok"))[0].toBool());
+    // 20261027 ZJH 区域跟基准走：整张图平移 (40, −60)，基准同样平移——照样读到
+    HHomMat2D hoT;
+    hoT.HomMat2dIdentity();
+    hoT = hoT.HomMat2dTranslate(40.0, -60.0);
+    const HImage moved = img.AffineTransImage(hoT, "constant", "false");
+    ResultTable tm;
+    tm.setImage(QStringLiteral("图像源"), QStringLiteral("image"), moved);
+    RunContext rc; rc.pTable = &tm;
+    ToolContext ctx(rc); ctx.strNode = QStringLiteral("识别");
+    ctx.hoBase = hoT;
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(tm.scalar(QStringLiteral("识别.text"))[0].toString() == QStringLiteral("GERMANY"));
+}
+
+// 20261027 ZJH A1 评审补测（没字 / 词框位置 / GPU 不可用）
+namespace {
+// 20261027 ZJH 叠加里的词框（闭合折线 5 点）中心
+QVector<QPointF> wordBoxCenters(const ResultTable& t) {
+    QVector<QPointF> vec;
+    for (const OverlayItem& it : overlaysFromList(t.scalar(QStringLiteral("识别.overlay")))) {
+        if (it.kind != OverlayKind::Polyline || it.pts.size() != 5) continue;
+        vec << QPointF((it.pts[0].x() + it.pts[1].x() + it.pts[2].x() + it.pts[3].x()) / 4.0, (it.pts[0].y() + it.pts[1].y() + it.pts[2].y() + it.pts[3].y()) / 4.0);
+    }
+    return vec;
+}
+}   // namespace
+
+// 20261027 ZJH A1 评审补测：没字 / 词框位置 / GPU 不可用
+TEST_CASE("A1-a1b deep OCR review: an empty region gives zero characters (not a failure); word boxes sit in the region and follow the base; GPU missing is a config error that is not retried every frame") {
+    const QString strImg = expandEnv(QStringLiteral("${HALCONEXAMPLES}/images/ocr/chip_01.png"));
+    REQUIRE_MESSAGE(QFileInfo::exists(strImg), "HALCON example image missing: " << strImg.toStdString());
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadOcr(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    // 20261027 ZJH 一张平的灰图：没字——状态 Ok、字数 0；缺省字符数下限 1 判 NG，下限 0 判合格
+    HImage flat;
+    flat.GenImageConst("byte", 320, 240);
+    flat = flat.ScaleImage(0.0, 128.0);
+    ParamSet psFlat;
+    psFlat.set("roi", QVariantMap{{"r1", 20.0}, {"c1", 20.0}, {"r2", 200.0}, {"c2", 280.0}});
+    psFlat.set("engine", QStringLiteral("deep"));
+    psFlat.set("device", QStringLiteral("cpu"));
+    REQUIRE(pTool->applyParams(psFlat, &strErr));
+    ResultTable tFlat;
+    REQUIRE(runOcrOn(pTool.get(), tFlat, flat) == ToolStatus::Ok);
+    CHECK(tFlat.scalar(QStringLiteral("识别.charCount"))[0].toDouble() == doctest::Approx(0.0));
+    CHECK(tFlat.scalar(QStringLiteral("识别.text"))[0].toString().isEmpty());
+    CHECK_FALSE(tFlat.scalar(QStringLiteral("识别.ok"))[0].toBool());
+    psFlat.set("charCountMin", 0.0);
+    REQUIRE(pTool->applyParams(psFlat, &strErr));
+    ResultTable tFlat0;
+    REQUIRE(runOcrOn(pTool.get(), tFlat0, flat) == ToolStatus::Ok);
+    CHECK(tFlat0.scalar(QStringLiteral("识别.ok"))[0].toBool());
+    // 20261027 ZJH 词框落在识别区域里；整张图平移、基准跟着平移——词框跟着走
+    HImage img;
+    img.ReadImage(strImg.toStdString().c_str());
+    ParamSet ps;
+    ps.set("roi", QVariantMap{{"r1", 190.0}, {"c1", 455.0}, {"r2", 305.0}, {"c2", 690.0}});
+    ps.set("engine", QStringLiteral("deep"));
+    ps.set("device", QStringLiteral("cpu"));
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable t0;
+    REQUIRE(runOcrOn(pTool.get(), t0, img) == ToolStatus::Ok);
+    const QVector<QPointF> vec0 = wordBoxCenters(t0);
+    REQUIRE(vec0.size() == 2);
+    for (const QPointF& c : vec0) {
+        INFO(c.x() << ", " << c.y());
+        CHECK(c.x() > 455.0);
+        CHECK(c.x() < 690.0);
+        CHECK(c.y() > 190.0);
+        CHECK(c.y() < 305.0);
+    }
+    CHECK(vec0[0].y() < vec0[1].y());   // 20261027 ZJH 第一行在上
+    HHomMat2D hoT;
+    hoT.HomMat2dIdentity();
+    hoT = hoT.HomMat2dTranslate(25.0, -30.0);
+    const HImage moved = img.AffineTransImage(hoT, "constant", "false");
+    ResultTable t1;
+    t1.setImage(QStringLiteral("图像源"), QStringLiteral("image"), moved);
+    RunContext rc; rc.pTable = &t1;
+    ToolContext ctx(rc); ctx.strNode = QStringLiteral("识别");
+    ctx.hoBase = hoT;
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(t1.scalar(QStringLiteral("识别.text"))[0].toString() == QStringLiteral("D4053G9738EM"));
+    const QVector<QPointF> vec1 = wordBoxCenters(t1);
+    REQUIRE(vec1.size() == 2);
+    for (int k = 0; k < 2; ++k) {
+        INFO(k << ": " << vec1[k].x() - vec0[k].x() << ", " << vec1[k].y() - vec0[k].y());
+        CHECK(std::abs((vec1[k].y() - vec0[k].y()) - 25.0) < 2.0);
+        CHECK(std::abs((vec1[k].x() - vec0[k].x()) + 30.0) < 2.0);
+    }
+    // 20261027 ZJH 选了 GPU、本机没有可用的：配置错、说原因；第二帧不再重读模型（失败缓存：远快于读一次模型）
+    HTuple hvGpus;
+    QueryAvailableDlDevices(HTuple("runtime"), HTuple("gpu"), &hvGpus);
+    if (hvGpus.Length() == 0) {
+        ParamSet psGpu = ps;
+        psGpu.set("device", QStringLiteral("gpu"));
+        REQUIRE(pTool->applyParams(psGpu, &strErr));
+        ResultTable tg;
+        CHECK(runOcrOn(pTool.get(), tg, img) == ToolStatus::ConfigError);
+        QElapsedTimer tm;
+        tm.start();
+        ResultTable tg2;
+        CHECK(runOcrOn(pTool.get(), tg2, img) == ToolStatus::ConfigError);
+        CHECK(tm.elapsed() < 300);
+    } else {
+        MESSAGE("this machine has a usable GPU: the no-GPU config error path is not exercised here");
+    }
 }

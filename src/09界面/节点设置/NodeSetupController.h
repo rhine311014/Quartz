@@ -96,6 +96,12 @@ public:
     // 设了名字之后文件名变成 `<节点>.<模板名>.ref.png`，各存各的。
     // **空串（缺省）时文件名一个字都不变**，单模板的老方案照旧读到同一张图
     void setCurrentTemplate(const QString& strName) { m_strCurTemplate = strName; }
+    // 20261025 ZJH P2-b4a：这个节点（当前模板那一份）会被原地覆盖 / 删掉的资产文件——固定名的参考图、掩模、负区域的绝对路径
+    //（撤销按字节写回它们；按品种的 BV 粗定位节点按内容命名、不覆盖：空表）
+    QStringList inPlaceAssetFiles(const QString& strStation, const QString& strNode) const;
+    // 20261025 ZJH P2-b4a 评审 3：这份资产（参考图 / 掩模 / 负区域）对应的形状匹配模型摘要 <主干>.ref.model.json——写回旧内容后要删掉它：
+    // 摘要只算参数不算图像内容，新实例按路径与摘要会认下按新内容建的那份模型
+    static QString modelCacheOf(const QString& strAssetPath);
 
     bool saveWorkingImageAsReference(const QString& strStation, const QString& strNode, QString* pErr, QString* pRefPath);
     bool bumpTrainRequest(const QString& strStation, const QString& strNode, QString* pErr);
@@ -125,7 +131,7 @@ public slots:
     // 区别只在那一笔按哪个模式折进累计区域
     void onRegionErase();
     void onRegionRestore();   // 20260919 ZJH 丢掉这一轮的全部笔，保留盘上原有那份
-    void onRegionUndo();
+    bool onRegionUndo();   // 20261025 ZJH P2-b4a：交回撤没撤成（一笔都没有 = 假；编辑器的 Ctrl+Z 按它说话）
     void onRegionClear();
     void onRegionFinish();
     void onRegionCancel();

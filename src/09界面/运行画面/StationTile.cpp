@@ -36,7 +36,8 @@ StationTile::StationTile(const QString& strStation, QWidget* pParent)
     pHeaderLay->setContentsMargins(6, 0, 6, 0);
     pHeaderLay->setSpacing(6);
 
-    m_pLblTitle = new QLabel(m_strStation, m_pHeader);
+    m_pLblTitle = new ElidedChip(m_pHeader);   // 20261026 ZJH P2-e2b：会让路（窄格省略，全文在悬停提示）
+    m_pLblTitle->setChipText(m_strStation);
     // 20260907 ZJH 强制 PlainText：站名/触发模式文本来自配方 JSON（不完全可控），同 TopBar 三处 chip 已踩过
     // 并修过的同一类坑（TopBar.cpp 构造函数注释）——恰好含 '<'/'>' 时不能被当成没写全的 HTML 标签
     m_pLblTitle->setTextFormat(Qt::PlainText);
@@ -106,13 +107,28 @@ StationTile::StationTile(const QString& strStation, QWidget* pParent)
 }
 
 void StationTile::setHeader(const QString& strTriggerText) {
-    m_pLblTitle->setText(QStringLiteral("%1 · %2").arg(m_strStation, strTriggerText));
+    m_pLblTitle->setChipText(QStringLiteral("%1 · %2").arg(m_strStation, strTriggerText));   // 20261026 ZJH 会让路的标签：窄了省略
+    m_pLblTitle->setToolTip(m_pLblTitle->chipText() + QLatin1Char('\n') + tr("右键：弹出到独立窗口"));   // 20261026 ZJH 评审 M6：悬停照旧提示弹出入口（标签自己会把提示换成全文）
+}
+
+void StationTile::setTitle(const QString& strTitle) {
+    m_pLblTitle->setChipText(strTitle);   // 20261026 ZJH 整句
+    m_pLblTitle->setToolTip(strTitle + QLatin1Char('\n') + tr("右键：弹出到独立窗口"));   // 20261026 ZJH 评审 M6：同 setHeader
+}
+
+QString StationTile::title() const {
+    return m_pLblTitle->chipText();   // 20261026 ZJH 全文（不是省略后的）
 }
 
 void StationTile::setPartNo(quint64 nPartNo) {
     // 20260907 ZJH 0 = 未知（Frame.h 对 nPartNo 的既有约定，VerdictBlock.cpp 同款处理），显示「—」而不是「0」，
     // 避免被误读成"第 0 件"这个具体编号
     m_pLblPartNo->setText(nPartNo == 0 ? QStringLiteral("—") : QString::number(nPartNo));
+}
+
+// 20261019 ZJH 件号那一格此刻的字（见头文件）
+QString StationTile::partNoText() const {
+    return m_pLblPartNo->text();   // 20261019 ZJH 返回件号文字
 }
 
 void StationTile::setVerdict(VerdictBlock::Verdict verdict) {

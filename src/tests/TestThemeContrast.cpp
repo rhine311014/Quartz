@@ -56,6 +56,11 @@ void checkTheme(const ThemeTokens& t) {
     checkPair("正文压面板", t.colorText, t.colorPanel, 7.0);
     // ④ 次要文字：说明、耗时、「未跑」——也要能读
     checkPair("次要文字压面板", t.colorTextDim, t.colorPanel, 4.5);
+    // ⑤ 20261024 ZJH P2-a5：参数页签的「方案 / 配方」小标（字小，按正文 4.5）
+    for (const QColor* pBg : {&t.colorBg, &t.colorPanel}) {
+        checkPair("小标「方案」", t.colorScopeSolution, *pBg, 4.5);
+        checkPair("小标「配方」", t.colorScopeRecipe, *pBg, 4.5);
+    }
 }
 
 }   // namespace

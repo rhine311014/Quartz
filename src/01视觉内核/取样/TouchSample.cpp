@@ -1,11 +1,15 @@
 // 20261012 ZJH Q5 easyTouch 式取样与一键调优（设计 docs/superpowers/specs/2026-10-12-quartz-q5-easytouch-design.md §1）
 #include "TouchSample.h"
+#include "RoiBase.h"   // 20261026 ZJH P2-d1：圆 / 转框的换算（编辑器画框同一套）
+#include "TouchInternal.h"     // 20261021 ZJH Q16b：斑点 / 匹配 / 读码 / OCR 的实现入口（TouchObjects.cpp / TouchReaders.cpp）
 #include "BaseTransform.h"     // 20261012 ZJH Q5 评审 A-5：ROI 参考系换算（与工具运行时同一套像素口径）
+#include "FramePick.h"         // 20261026 ZJH P2-c1：abi::frameOfCamera（与图像源算子同一个挑法）
 #include <QCoreApplication>   // QCoreApplication::translate
 #include <utility>             // 20261012 ZJH Q5 评审 A-10：std::pair
 #include <QPointF>
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>    // 20261021 ZJH Q16b：照抄键表
 #include <vector>
 
 namespace quartz::vision::touch {
@@ -1004,7 +1008,46 @@ TouchTool touchToolOf(const QString& strType) {
     if (strType == QStringLiteral("Caliper")) return TouchTool::Caliper;      // 20261012 ZJH 卡尺
     if (strType == QStringLiteral("FindCircle")) return TouchTool::Circle;    // 20261012 ZJH 找圆
     if (strType == QStringLiteral("FitLine")) return TouchTool::Line;         // 20261012 ZJH 拟合直线
+    if (strType == QStringLiteral("Blob")) return TouchTool::Blob;            // 20261021 ZJH Q16b 斑点
+    if (strType == QStringLiteral("ShapeMatch")) return TouchTool::ShapeMatch;          // 20261021 ZJH 形状匹配
+    if (strType == QStringLiteral("NccMatch")) return TouchTool::NccMatch;              // 20261021 ZJH 灰度匹配
+    if (strType == QStringLiteral("DeformableMatch")) return TouchTool::DeformMatch;    // 20261021 ZJH 形变匹配
+    if (strType == QStringLiteral("BarCode")) return TouchTool::BarCode;      // 20261021 ZJH 一维码
+    if (strType == QStringLiteral("DataCode")) return TouchTool::DataCode;    // 20261021 ZJH 二维码
+    if (strType == QStringLiteral("Ocr")) return TouchTool::Ocr;              // 20261021 ZJH OCR
+    if (strType == QStringLiteral("ColorRecognize")) return TouchTool::ColorClass;   // 20261021 ZJH Q16c 颜色识别（教颜色）
     return TouchTool::None;                                                   // 20261012 ZJH 别的工具不支持取样
+}
+
+TouchTraits touchTraits(TouchTool eTool) {
+    TouchTraits t;   // 20261021 ZJH 缺省全假（None）
+    switch (eTool) {
+    case TouchTool::Caliper:
+    case TouchTool::Circle:
+    case TouchTool::Line:
+        t.bTunable = true;     // 20261021 ZJH Q5 三类：有一键调优、建议含 ROI、Ctrl 追加
+        t.bWritesRoi = true;
+        break;
+    case TouchTool::Blob:
+        t.bCtrlWidens = true;  // 20261021 ZJH 斑点：Ctrl 放宽本工具（Q16-R2）、不写区域（取舍 B-d）
+        break;
+    case TouchTool::ColorClass:
+        t.bCtrlWidens = true;  // 20261021 ZJH Q16c 教颜色：Ctrl 并进同名类（放宽）、只写 classes
+        break;
+    case TouchTool::ShapeMatch:
+    case TouchTool::NccMatch:
+    case TouchTool::DeformMatch:
+        t.bModelBox = true;    // 20261021 ZJH 三个匹配：模型框归模板制作页（取舍 B-b）
+        t.bWritesRoi = true;
+        break;
+    case TouchTool::BarCode:
+    case TouchTool::DataCode:
+    case TouchTool::Ocr:
+        t.bWritesRoi = true;   // 20261021 ZJH 读码 / OCR：写框、Ctrl 追加（Q5-R2）
+        break;
+    case TouchTool::None: break;
+    }
+    return t;   // 20261021 ZJH 这一类的特性
 }
 
 TouchOptions touchOptionsFrom(const QVariantMap& curParams, double dPickRadiusPx, double dSearchHalfPx) {
@@ -1016,12 +1059,40 @@ TouchOptions touchOptionsFrom(const QVariantMap& curParams, double dPickRadiusPx
     const double dSigma = curParams.value(kKeySigma).toDouble(&bOk);
     if (bOk && std::isfinite(dSigma) && dSigma > 0.0) opt.dSigma = dSigma;   // 20261012 ZJH 合法才用（量测时还会夹到工具的取值范围）
     opt.strEdgeSelect = curParams.value(QStringLiteral("edgeSelect")).toString();   // 20261012 ZJH Q5 评审 A-6：卡尺单边选哪条
+    opt.mapCur = curParams;                                    // 20261021 ZJH Q16b：新几类按工具当前参数取样（分割方式、码制……）
     return opt;                                                // 20261012 ZJH 补全后的选项
+}
+
+TouchOptions touchOptionsAtZoom(const QVariantMap& curParams, double dLogicalZoom) {
+    const double dZoom = std::max(1e-3, dLogicalZoom);   // 20261021 ZJH 逻辑像素 / 图像像素（防 0）
+    // 20261021 ZJH 屏幕约 8 / 160 个逻辑像素换成图像像素，夹到合理范围（同 Q5 编辑器原来那份）
+    return touchOptionsFrom(curParams, std::clamp(8.0 / dZoom, 2.0, 40.0), std::clamp(160.0 / dZoom, 80.0, 400.0));
 }
 
 QVariantMap touchCarryParams(TouchTool eTool, const QVariantMap& curParams) {
     QVariantMap map;                            // 20261012 ZJH 要照抄的键 → 值
     if (eTool == TouchTool::None) return map;   // 20261012 ZJH 不支持取样的工具：无可照抄
+    // 20261021 ZJH Q16b 设计 §1.7：读码 / OCR 照抄建议是按它算的那几个键（码制、模块宽、档位、分割方式、字体）；斑点不追加、匹配在模板页，都不照抄
+    auto fnCarry = [&map, &curParams](std::initializer_list<const char*> lstKeys) {
+        for (const char* sz : lstKeys) {
+            const QString strKey = QString::fromLatin1(sz);
+            if (curParams.contains(strKey)) map.insert(strKey, curParams.value(strKey));
+        }
+    };
+    switch (eTool) {
+    case TouchTool::BarCode: fnCarry({"codeType", "codeTypes", "elementSizeMin", "elementSizeMax"}); return map;
+    case TouchTool::DataCode: fnCarry({"codeType", "codeTypes", "preset"}); return map;   // 20261021 ZJH Q16b 评审 A-2 / B-1：取样按清单逐个试，清单也要抄
+    case TouchTool::Ocr: fnCarry({"segMode", "font", "closeWidth", "closeHeight", "charWidthMin", "charHeightMin"}); return map;   // 20261021 ZJH Q16b 评审 A-3 / B-2：按闭运算核切字、下限只降不升以当前值为准
+    case TouchTool::ColorClass:   // 20261021 ZJH Q16c：教颜色不追加工具（Ctrl 是并进同名类）
+    case TouchTool::Blob:
+    case TouchTool::ShapeMatch:
+    case TouchTool::NccMatch:
+    case TouchTool::DeformMatch: return map;
+    case TouchTool::Caliper:
+    case TouchTool::Circle:
+    case TouchTool::Line:
+    case TouchTool::None: break;   // 20261021 ZJH Q5 三类走下面
+    }
     if (curParams.contains(kKeySigma)) map.insert(kKeySigma, curParams.value(kKeySigma));   // 20261012 ZJH 三类都按 σ 量
     // 20261012 ZJH 卡尺另抄模式：单边 / 边对的建议长得不一样，模式不抄过去新卡尺会按缺省（边对）去量单边的框
     if (eTool == TouchTool::Caliper && curParams.contains(kKeyMode)) map.insert(kKeyMode, curParams.value(kKeyMode));
@@ -1061,40 +1132,34 @@ HalconCpp::HImage touchSourceImage(const HalconCpp::HImage& hoFrame, int nGroupF
     }
 }
 
-QVariantMap touchRoiFromBase(TouchTool eTool, const QVariantMap& roiRef, const HalconCpp::HHomMat2D& hoBase) {
-    QVariantMap out = roiRef;   // 20261012 ZJH 没动的键原样
-    const abi::BasePoint pt = abi::transformBasePoint(hoBase, roiRef.value(QStringLiteral("row")).toDouble(), roiRef.value(QStringLiteral("col")).toDouble());
-    out.insert(QStringLiteral("row"), pt.dRow);   // 20261012 ZJH 中心（像素口径，同工具）
-    out.insert(QStringLiteral("col"), pt.dCol);
-    if (eTool == TouchTool::Circle) {   // 20261012 ZJH 圆：半径乘等效缩放
-        out.insert(QStringLiteral("radius"), roiRef.value(QStringLiteral("radius")).toDouble() * abi::radiusScaleOfBase(hoBase));
-        return out;
+HalconCpp::HImage touchSourceImageOf(const abi::Frame* pFrame, const HalconCpp::HImage& hoBase, const QVariantMap& sourceParams, QString* pWhy) {
+    if (!pFrame) return touchSourceImage(hoBase, 1, sourceParams, pWhy);   // 20261026 ZJH 静态图：没有帧可挑
+    const QString strCam = sourceParams.value(QStringLiteral("camera")).toString().trimmed();   // 20261026 ZJH 图像源读哪台（空 = 主帧）
+    const abi::Frame* pPick = abi::frameOfCamera(pFrame, strCam);   // 20261026 ZJH 同图像源算子的挑法
+    if (!pPick) {   // 20261026 ZJH 这一帧里没有那台的
+        if (pWhy) *pWhy = QCoreApplication::translate("TouchSample", "图像源读相机 %1 的图，画面上这一帧里没有它：先试跑一次再取样").arg(strCam);
+        return HalconCpp::HImage();   // 20261026 ZJH 空图
     }
-    const double dPhi = roiRef.value(QStringLiteral("phi")).toDouble();   // 20261012 ZJH 参考系里的方向
-    const abi::BaseLengthScale sc = abi::lengthScaleOfBase(hoBase, dPhi);
-    out.insert(QStringLiteral("phi"), dPhi + abi::rotationOfBase(hoBase));   // 20261012 ZJH 方向加基准的旋转
-    out.insert(QStringLiteral("len1"), roiRef.value(QStringLiteral("len1")).toDouble() * sc.dAlongLen1);
-    out.insert(QStringLiteral("len2"), roiRef.value(QStringLiteral("len2")).toDouble() * sc.dAlongLen2);
-    return out;
+    // 20261026 ZJH 主帧就是它：用画面底图（与原来一致）；同组的另一台：用它自己的像素与帧组
+    if (pPick == pFrame) return touchSourceImage(hoBase, pFrame->nGroupFrames, sourceParams, pWhy);
+    return touchSourceImage(pPick->hoImage, pPick->nGroupFrames, sourceParams, pWhy);
+}
+
+QVariantMap touchRoiFromBase(TouchTool eTool, const QVariantMap& roiRef, const HalconCpp::HHomMat2D& hoBase) {
+    // 20261021 ZJH Q16b：读码 / OCR 是 rect1（取舍 B-g）；斑点不写区域、匹配的模型框在参考图坐标里——原样
+    if (eTool == TouchTool::BarCode || eTool == TouchTool::DataCode || eTool == TouchTool::Ocr) return detail::rect1FromBase(roiRef, hoBase);
+    if (!touchTraits(eTool).bTunable) return roiRef;
+    // 20261026 ZJH P2-d1：圆 / 转框的换算收进 roiFromBase（编辑器画框与这里同一套几何）
+    return roiFromBase(eTool == TouchTool::Circle ? QStringLiteral("circle") : QStringLiteral("rect2"), roiRef, hoBase).roi;
 }
 
 QVariantMap touchRoiToBase(TouchTool eTool, const QVariantMap& roiImg, const HalconCpp::HHomMat2D& hoBase) {
-    QVariantMap out = roiImg;
-    // 20261012 ZJH 像素口径的逆：p = M⁻¹(q + 0.5) − 0.5，就是拿逆矩阵再走一遍同一个变换
-    const abi::BasePoint pt = abi::transformBasePoint(hoBase.HomMat2dInvert(), roiImg.value(QStringLiteral("row")).toDouble(), roiImg.value(QStringLiteral("col")).toDouble());
-    out.insert(QStringLiteral("row"), pt.dRow);
-    out.insert(QStringLiteral("col"), pt.dCol);
-    if (eTool == TouchTool::Circle) {
-        const double dScale = abi::radiusScaleOfBase(hoBase);
-        out.insert(QStringLiteral("radius"), roiImg.value(QStringLiteral("radius")).toDouble() / std::max(1e-12, dScale));
-        return out;
-    }
-    const double dPhiRef = roiImg.value(QStringLiteral("phi")).toDouble() - abi::rotationOfBase(hoBase);   // 20261012 ZJH 参考系里的方向
-    const abi::BaseLengthScale sc = abi::lengthScaleOfBase(hoBase, dPhiRef);   // 20261012 ZJH 工具按参考系方向算缩放，这里同口径
-    out.insert(QStringLiteral("phi"), dPhiRef);
-    out.insert(QStringLiteral("len1"), roiImg.value(QStringLiteral("len1")).toDouble() / std::max(1e-12, sc.dAlongLen1));
-    out.insert(QStringLiteral("len2"), roiImg.value(QStringLiteral("len2")).toDouble() / std::max(1e-12, sc.dAlongLen2));
-    return out;
+    // 20261021 ZJH Q16b：读码 / OCR 的 rect1 取旋转系外接（取舍 B-g）；斑点 / 匹配原样（同 FromBase）
+    if (eTool == TouchTool::BarCode || eTool == TouchTool::DataCode || eTool == TouchTool::Ocr) return detail::rect1ToBase(roiImg, hoBase);
+    if (!touchTraits(eTool).bTunable) return roiImg;
+    // 20261026 ZJH P2-d1：圆 / 转框的逆换算收进 roiToBase（像素口径的逆、按参考系方向算缩放：与原来逐位一致）
+    const QString strShape = eTool == TouchTool::Circle ? QStringLiteral("circle") : QStringLiteral("rect2");   // 20261026 ZJH 这把工具的形状
+    return roiToBase(strShape, RoiShown{strShape, roiImg}, hoBase, nullptr);
 }
 
 QString touchRoiKey(TouchTool eTool) {
@@ -1102,9 +1167,17 @@ QString touchRoiKey(TouchTool eTool) {
     case TouchTool::Caliper: return kKeyMeasureRoi;                 // 20261012 ZJH 卡尺的量测矩形
     case TouchTool::Circle: return QStringLiteral("circleRoi");      // 20261012 ZJH 找圆
     case TouchTool::Line: return QStringLiteral("lineRoi");          // 20261012 ZJH 拟合直线
+    case TouchTool::ShapeMatch:
+    case TouchTool::NccMatch:
+    case TouchTool::DeformMatch: return QStringLiteral("modelRoi");  // 20261021 ZJH 三个匹配的模型框（rect1）
+    case TouchTool::BarCode:
+    case TouchTool::DataCode:
+    case TouchTool::Ocr: return QStringLiteral("roi");               // 20261021 ZJH 读码 / 识别框（rect1）
+    case TouchTool::Blob:                                            // 20261021 ZJH 斑点不写区域（取舍 B-d）
+    case TouchTool::ColorClass:                                      // 20261021 ZJH Q16c 教颜色只写 classes
     case TouchTool::None: break;
     }
-    return QString();   // 20261012 ZJH 不支持
+    return QString();   // 20261012 ZJH 不支持 / 不写 ROI
 }
 
 QString touchToolType(TouchTool eTool) {
@@ -1112,13 +1185,21 @@ QString touchToolType(TouchTool eTool) {
     case TouchTool::Caliper: return QStringLiteral("Caliper");
     case TouchTool::Circle: return QStringLiteral("FindCircle");
     case TouchTool::Line: return QStringLiteral("FitLine");
+    case TouchTool::Blob: return QStringLiteral("Blob");                       // 20261021 ZJH Q16b
+    case TouchTool::ShapeMatch: return QStringLiteral("ShapeMatch");
+    case TouchTool::NccMatch: return QStringLiteral("NccMatch");
+    case TouchTool::DeformMatch: return QStringLiteral("DeformableMatch");
+    case TouchTool::BarCode: return QStringLiteral("BarCode");
+    case TouchTool::DataCode: return QStringLiteral("DataCode");
+    case TouchTool::Ocr: return QStringLiteral("Ocr");
+    case TouchTool::ColorClass: return QStringLiteral("ColorRecognize");   // 20261021 ZJH Q16c
     case TouchTool::None: break;
     }
     return QString();   // 20261012 ZJH 不支持
 }
 
 TouchProposal touchPropose(const HalconCpp::HImage& hoImage, TouchTool eTool, double dRow, double dCol, const TouchOptions& opt) {
-    if (eTool == TouchTool::None) return failed(eTool, QCoreApplication::translate("TouchSample", "这个工具不支持取样（只有卡尺、找圆、拟合直线）"));
+    if (eTool == TouchTool::None) return failed(eTool, QCoreApplication::translate("TouchSample", "这个工具不支持取样"));
     if (!hoImage.IsInitialized()) return failed(eTool, QCoreApplication::translate("TouchSample", "没有图"));
     if (!std::isfinite(dRow) || !std::isfinite(dCol)) return failed(eTool, QCoreApplication::translate("TouchSample", "光标在图外"));
     try {
@@ -1128,10 +1209,20 @@ TouchProposal touchPropose(const HalconCpp::HImage& hoImage, TouchTool eTool, do
         if (dRow < -0.5 || dCol < -0.5 || dRow > static_cast<double>(nH) - 0.5 || dCol > static_cast<double>(nW) - 0.5) {
             return failed(eTool, QCoreApplication::translate("TouchSample", "光标在图外"));
         }
+        // 20261021 ZJH Q16c：教颜色要整张彩图（不取第一通道）
+        if (eTool == TouchTool::ColorClass) return detail::proposeColor(hoImage, dRow, dCol, opt);
         switch (eTool) {
         case TouchTool::Caliper: return proposeCaliper(img, nW, nH, dRow, dCol, opt);
         case TouchTool::Circle: return proposeCircle(img, nW, nH, dRow, dCol, opt);   // 20261012 ZJH Q5-T2
         case TouchTool::Line: return proposeLine(img, nW, nH, dRow, dCol, opt);       // 20261012 ZJH Q5-T2
+        case TouchTool::Blob: return detail::proposeBlob(img, dRow, dCol, opt);       // 20261021 ZJH Q16b 斑点
+        case TouchTool::ShapeMatch:
+        case TouchTool::NccMatch:
+        case TouchTool::DeformMatch: return detail::proposeMatch(img, eTool, dRow, dCol, opt);   // 20261021 ZJH 三个匹配
+        case TouchTool::BarCode: return detail::proposeBarCode(img, dRow, dCol, opt); // 20261021 ZJH 一维码
+        case TouchTool::DataCode: return detail::proposeDataCode(img, dRow, dCol, opt);   // 20261021 ZJH 二维码
+        case TouchTool::Ocr: return detail::proposeOcr(img, dRow, dCol, opt);         // 20261021 ZJH OCR
+        case TouchTool::ColorClass:                                                   // 20261021 ZJH Q16c 上面已按整张彩图分派
         case TouchTool::None: break;
         }
     } catch (const HalconCpp::HException& ex) {
@@ -1143,7 +1234,8 @@ TouchProposal touchPropose(const HalconCpp::HImage& hoImage, TouchTool eTool, do
 }
 
 TouchProposal touchTune(const HalconCpp::HImage& hoImage, TouchTool eTool, const QVariantMap& roi, const QVariantMap& curParams) {
-    if (eTool == TouchTool::None) return failed(eTool, QCoreApplication::translate("TouchSample", "这个工具不支持一键调优（只有卡尺、找圆、拟合直线）"));
+    // 20261021 ZJH Q16b 取舍 B-c：一键调优只给卡尺 / 找圆 / 拟合直线；新几类取样本身就是定参
+    if (!touchTraits(eTool).bTunable) return failed(eTool, QCoreApplication::translate("TouchSample", "这个工具没有一键调优（只给卡尺、找圆、拟合直线）：用「取样」单击定参"));
     if (!hoImage.IsInitialized()) return failed(eTool, QCoreApplication::translate("TouchSample", "没有图"));
     // 20261012 ZJH 没给 ROI 就用工具当前的
     const QString strRoiKey = eTool == TouchTool::Caliper ? kKeyMeasureRoi : (eTool == TouchTool::Circle ? QStringLiteral("circleRoi") : QStringLiteral("lineRoi"));
@@ -1156,7 +1248,7 @@ TouchProposal touchTune(const HalconCpp::HImage& hoImage, TouchTool eTool, const
         case TouchTool::Caliper: return tuneCaliper(img, nW, nH, r, curParams);
         case TouchTool::Circle:
         case TouchTool::Line: return tuneMetrology(img, nW, nH, eTool, r, curParams);
-        case TouchTool::None: break;
+        default: break;   // 20261021 ZJH 新几类上面已挡掉
         }
     } catch (const HalconCpp::HException& ex) {
         return failed(eTool, QCoreApplication::translate("TouchSample", "一键调优算不成：%1").arg(QString::fromUtf8(ex.ErrorMessage().Text())));
@@ -1171,6 +1263,18 @@ bool touchValidate(TouchTool eTool, const QVariantMap& roi, const QVariantMap& p
     };
     QVariantMap merged = curParams;   // 20261012 ZJH 建议叠在当前参数上
     for (auto it = params.cbegin(); it != params.cend(); ++it) merged.insert(it.key(), it.value());
+    // 20261021 ZJH Q16b：新几类各有各的约束（OCR 的分割阈值可以是 0，不走下面卡尺那条 [1, 255]）
+    switch (eTool) {
+    case TouchTool::Blob:
+    case TouchTool::ShapeMatch:
+    case TouchTool::NccMatch:
+    case TouchTool::DeformMatch: return detail::validateObjects(eTool, roi, merged, pWhy);
+    case TouchTool::BarCode:
+    case TouchTool::DataCode:
+    case TouchTool::Ocr: return detail::validateReaders(eTool, roi, merged, pWhy);
+    case TouchTool::ColorClass: return detail::validateColor(merged, pWhy);   // 20261021 ZJH Q16c
+    default: break;   // 20261021 ZJH Q5 三类与 None 走下面
+    }
     // 20261012 ZJH 阈值 [1, 255]（三类工具同）
     if (merged.contains(kKeyThreshold)) {
         bool bOk = false;
@@ -1217,9 +1321,9 @@ bool touchValidate(TouchTool eTool, const QVariantMap& roi, const QVariantMap& p
         }
         break;
     }
-    case TouchTool::None: break;
+    default: break;   // 20261021 ZJH None（新几类上面已分派走）
     }
-    if (eTool == TouchTool::None) return bad(QCoreApplication::translate("TouchSample", "这个工具不支持取样（只有卡尺、找圆、拟合直线）"));
+    if (eTool == TouchTool::None) return bad(QCoreApplication::translate("TouchSample", "这个工具不支持取样"));
     // 20261012 ZJH 找圆 / 拟合直线共用：minScore [0, 1]、边极性只认 all / positive / negative
     if (merged.contains(QStringLiteral("minScore"))) {
         const double d = merged.value(QStringLiteral("minScore")).toDouble();
@@ -1230,6 +1334,12 @@ bool touchValidate(TouchTool eTool, const QVariantMap& roi, const QVariantMap& p
         return bad(QCoreApplication::translate("TouchSample", "边极性「%1」不认识").arg(strTr));
     }
     return true;
+}
+
+TouchProposal touchWiden(const TouchProposal& p, const QVariantMap& curParams) {
+    // 20261021 ZJH Q16b：只有斑点放宽（Q16-R2）；别的类别原样交回（界面按 touchTraits 决定走不走这里）
+    if (p.eTool == TouchTool::ColorClass) return detail::widenColor(p, curParams);   // 20261021 ZJH Q16c：并进同名颜色类
+    return p.eTool == TouchTool::Blob ? detail::widenBlob(p, curParams) : p;
 }
 
 }   // namespace quartz::vision::touch

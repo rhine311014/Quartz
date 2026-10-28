@@ -1,6 +1,7 @@
 #pragma once
 #include "RecordView.h"     // 20260907 ZJH showRecord() 的引用参数（同 HalconView.h 的既有做法：轻量结构，直接 include 而非前置声明）
 #include "VerdictBlock.h"   // 20260907 ZJH 只借用 VerdictBlock::Verdict 枚举
+#include "GridTiles.h"      // 20261026 ZJH P2-e2：格子规划（setTiles 的参数）
 #include <QMap>
 #include <QSet>      // 20261011 ZJH Q3-T6：露「改模板」的工位集合
 #include <QString>
@@ -38,6 +39,18 @@ public:
     // 清空（旧选中工位名可能已不在新表里），需要保留选中状态的调用方必须在 setStations 之后自己重新调
     // setSelected，本类不会替调用方"记住"上一轮选的是谁
     void setStations(const QStringList& lstStations, const QStringList& lstTriggerText);
+    // 20261026 ZJH P2-e2（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-6）：按格子规划重建（setStations 是「一个工位一格」的特例，契约同它）。
+    // 格子键 = GridTile::strKey（下面各个按名字的接口认的都是格子键；单相机工位键 = 工位名）；点格子发的仍是格子键，外层用 stationOfTile 认工位；
+    // PLC 切显示按工位滤（一个工位的几格一起留）
+    void setTiles(const QVector<GridTile>& vecTiles);
+    QString stationOfTile(const QString& strKey) const;            // 20261026 ZJH 格子归哪个工位（不认得的键原样交回）
+    QStringList tilesOfStation(const QString& strStation) const;   // 20261026 ZJH 这个工位的几格（网格顺序；没有 = 空）
+    // 20261026 ZJH P2-e2b 装配按相机合格：别名工位（同一台相机的其余位置工位）的记录送进合格格。下面各个按名字的接口都先经它认格子
+    QString tileOfStation(const QString& strName) const;               // 20261026 ZJH 名字 → 格子键（别名 → 合格格的键；其余原样）
+    void setTileTitle(const QString& strKey, const QString& strTitle); // 20261026 ZJH 换标题条整句
+    QString tileTitle(const QString& strKey) const;                    // 20261026 ZJH 标题条全文（用例看）
+    // 20261026 ZJH P2-e2b 评审 M1：这一格「改模板」改谁——想改的那个（strPreferred）有模板条目就是它，否则格子键、再否则第一个有条目的别名；都没有交回 strPreferred
+    QString templateStationOf(const QString& strKey, const QString& strPreferred) const;
     // 20260915 ZJH M8-T3 第二刀（U-15）：分页。9 格一页（判据在 StationPager）。**翻页不销毁格子**：setStations 给每个工位
     // 各建一格常驻，翻页只把这一页的格子摆进网格、其余隐藏——真机上翻页时销毁 9 个正在显示实况的 HALCON 窗口会把主线程
     // 卡死（销毁原生窗口期间兄弟视图同步重画、在主线程上重入 HALCON），不销毁就没有这条路。于是 view(name) 对不在
@@ -47,7 +60,7 @@ public:
     int  pageCount() const;
     int  pageOfStation(const QString& strStation) const;   // 不在表里返回 -1
     QStringList currentPageStations() const;
-    QStringList stations() const { return m_lstStations; }   // 20261011 ZJH Q3-T5：全部工位（跨页；用例核生产网格摆了哪些）
+    QStringList stations() const { return m_lstStations; }   // 20261011 ZJH Q3-T5：全部工位（跨页；用例核生产网格摆了哪些）；20261026 ZJH P2-e2：交的是格子键
     // 20261011 ZJH Q3-T6 现场改模板：这些工位的格子露「改模板」（其余藏）；用例读 / 按
     void setTemplateStations(const QSet<QString>& setStations);
     bool templateButtonShown(const QString& strStation) const;
@@ -55,7 +68,7 @@ public:
     void showRecord(const QString& strStation, const RecordView& v);           // 喂对应格；未知工位静默忽略
     void setVerdict(const QString& strStation, VerdictBlock::Verdict verdict);
     void setPartNo(const QString& strStation, quint64 nPartNo);
-    void setSelected(const QString& strStation);          // 外框；放大态下同时切换可见格
+    void setSelected(const QString& strName);             // 外框；放大态下同时切换可见格（20261026 ZJH P2-e2b：名字可以是别名，落到它的合格格）
     QString selected() const { return m_strSelected; }
     void setFrozen(const QString& strStation, bool bFrozen);
     bool frozen(const QString& strStation) const;
@@ -90,6 +103,7 @@ private:
     bool onCurrentPage(const QString& strStation) const;
     void applyEqualStretch();   // 非放大态（或放大但暂无合法选中）：按 gridShape 等分行列 stretch，setStations 与 applyZoomVisibility 共用
     QStringList visibleStations() const;   // 20261007 ZJH P2-5b 过滤之后要铺的工位（保持原顺序；没过滤 = 全部）
+    bool templateShownFor(const QString& strKey) const;   // 20261026 ZJH P2-e2b 这一格露不露「改模板」（格子键或它的别名有模板）
 
     QGridLayout*                 m_pGridLayout = nullptr;
     QMap<QString, StationTile*>  m_mapTiles;
@@ -104,6 +118,9 @@ private:
     QPushButton*                 m_pBtnNext = nullptr;
     QStringList                  m_lstFilter;              // 20261007 ZJH P2-5b 只显示这些（空 = 全部）
     QSet<QString>                m_setTplStations;         // 20261011 ZJH Q3-T6 露「改模板」的工位（重建格子时照它摆）
+    QHash<QString, QString>      m_mapTileStation;         // 20261026 ZJH P2-e2 格子键 → 工位（键就是工位名的不记）
+    QHash<QString, QString>      m_mapAlias;               // 20261026 ZJH P2-e2b 别名工位 → 合格格的键
+    QHash<QString, QStringList>  m_mapTileAliases;         // 20261026 ZJH P2-e2b 合格格的键 → 别名工位
     QWidget*                     m_pFilterBar = nullptr;   // 20261007 ZJH P2-5b 过滤条（滤着才显示）
     ElidedChip*                  m_pLblFilter = nullptr;   // 20261007 ZJH P2-5b 「只显示 …」（运行时文字：会让路的标签，不撑宽窗口）
     QVBoxLayout*                 m_pOuter = nullptr;       // 20261007 ZJH P2-5b 外层竖排（挂提示条用）

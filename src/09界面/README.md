@@ -6,11 +6,12 @@
 | `编辑器/` | 独立窗口的 LabVIEW 式节点画布流程编辑器（E1 布局）：拖节点、连线、改参数（20261004 起改了就生效，没有「应用到运行」这一步）；U1-b 起恢复 U1-a 从运行画面移除的参数编辑入口 / ROI 在图编辑 / 形状匹配训练链，**U1-d Task 6 起这三条图上交互全部转交 `节点设置/`**，编辑器职责收窄为「改拓扑 + 本地试跑」 | U1-b |
 | `节点设置/` | 独立窗口的**单节点**设置台（U1-d）：静态工作图 + 可编辑参数面板 + 训练/掩模/负区域/检视/ROI 在图编辑 + 本地试跑「运行到此」。编辑器与运行画面都能打开它，**产线跑着也能改**（参数/ROI 经 `Solution::setParam` 热更新即时生效、模型训完下一轮生效、不停机） | U1-d |
 | `工位页/` | 工具链列表、属性表（按 ParamSpec 渲染）、带叠加层的图像视图、在图 ROI 编辑 | S1 |
-| `设备页/` | 相机与 PLC 卡片，带真实状态 | S2 / S3 |
+| `设备页/` | 相机与 PLC 卡片，带真实状态；设备窗口六页：相机、工位、IO、运动、采集序列、通讯（Q15b：`CommPage` 通讯插件实例，后端只走 `CommHooks`，纯逻辑在 `CommPageModel`） | S2 / S3 / Q15b |
 | `标定页/` | mm/px 与坐标系标定 | S5 |
 | `系统页/` | 账号、审计、诊断包、主从状态 | S4 / S5 |
 | `向导/` | 四步：图从哪来、加检查项、判定、发给设备 | S5 |
 | `登录/` | 登录框 | S5 |
+| `布局/` | 操作员画面与界面设计页（Q14a，设计 `docs/superpowers/specs/2026-10-19-quartz-q14a-designer-design.md`、ADR 0033）：画面文档 `UiDoc`（视图 / 运行视图 / 网格，`<方案>.layout.json` version 2；读到 12 × 8 格的旧文件按格换算（与原屏差 1–2 px），读坏能修就修；组合根的读存 `uiLoadDocFor` / `uiDocSaverFor`）、控件种类表 `UiCatalog`（分类 / 尺寸 / 单例 / 属性规格，唯一出处）、几何纯函数 `UiGeometry`（吸网格、按比例映射、对齐、手柄、遮挡）、编辑会话 `UiEditSession`（全部编辑判据与整份快照撤销）、调机态第 4 号子页 `UiDesignerPage`（工具条 / 控件库 / 视图页签 / 状态行 / 停手 0.5 s 存盘）+ 工作区 `UiDesignCanvas`（预览 + 只画的选择层，鼠标与按键由它本身收；手势判据见设计 §4）+ 属性面板 `UiPropertyPanel`（改了就生效、值变原地刷）。旧格式读入 `ScreenLayout` / `LayoutSet` 留作迁移；生产态的自由摆放在 `运行画面/FreePlacer`，标签 / 矩形两种样式控件在 `运行画面/DesignWidgets`。Q14c：属性类型 `UiPropType::Expose`（开放项下拉按控件种类过滤、可手填、不就地补全；`setCatalog` 多一个开放项表、设计页上下文 `vecExposes`），预览三种参数控件。Q14e：属性类型 `Real` / `Image` / `Cells`（小数框、选图拷进方案资产目录、单元格小表）、视图的背景图与偏移（`strBgImage` / `ptBgOffset`，工作区画背景图）、设计页上下文 `strAssetPrefix`；改属性后整份按种类表再收拾（跨键：单元格按行列）；Q14g：用户界面文字的多语言 `UiI18n.h/.cpp`（可翻的键、套译文、视图名 `mapNames`、随种类收拾、导出 / 导入 Qt 的 `.ts`，见 TestUiI18n）、属性面板「翻译」组与单元格译文行、会话 `setTranslation` / `setViewNameTranslation` / `importTranslations`、工具条「导出翻译…」「导入翻译…」「100%」（工作区套滚动区） | Q14a / Q14c / Q14e |
 
 | 运行画面组件 | 放什么 | 切片 |
 |---|---|---|
@@ -22,6 +23,22 @@
 | `StepGate.h/.cpp` | 逐帧步进状态机（QtCore 级，可测）：`Mode{Live,Step}` + `setMode`/`arm`/`armed`/`admit`/`timedOut`；实时全放行，单帧默认拦截，`arm` 一次放行恰好一条后回到拦截，1 s 无帧超时回退一次；`TestStepGate` 覆盖 | U1-c Task 1 |
 | `StationTile.h/.cpp` | 多工位网格里的一格：顶部条 22 px（工位名·触发模式·件号·迷你判定块）+ 内嵌 `HalconView`（`HalconView` 是原生 HWND，普通 Qt 子部件叠不上去，选中外框由本类自绘在其外围内缩 2 px 处，点击/双击靠 `eventFilter` 捕获 `HalconView` 的鼠标事件转发）；`clicked`/`doubleClicked` 信号 | U1-c Task 2 |
 | `StationGrid.h/.cpp` | 按 `gridShape` 把 N 个 `StationTile` 排进 `QGridLayout`；`setStations`/`showRecord`/`setVerdict`/`setPartNo`/`setSelected`/`setFrozen`/`clearStation`/`setZoomed`（双击放大只显示选中格，其余 `setVisible(false)` 不 delete）/`view(name)`；`tileClicked`/`tileDoubleClicked`/`overflow` 转发信号，本类不认识 `Solution`/引擎，只管格子怎么摆 | U1-c Task 2 |
+| `FreePlacer.h/.cpp` | 生产态自由摆放（Q14a R13）：按运行视图的设计矩形逐个 setGeometry、按先后 raise；自己在中央区上装事件过滤器，改尺寸时按比例重算；调机态 `clear()` 放手（网格接手） | Q14a |
+| `DesignWidgets.h/.cpp` | 标签 `LabelWidget`（Q14c：可连开放项，`setExposeText` / `decimals`，值来之前显示「〈名字〉」）/ 矩形 `RectWidget`（Q14a 新加的两种样式控件）：运行画面与设计页预览同一个类，属性键同 `UiCatalog`，颜色空 = 跟主题 | Q14a |
+| `SystemWidgets.h/.cpp` | 产线控制控件（Q14b，ADR 0034）：执行控制 `RunControlWidget`（两颗自画圆按钮：单次 / 连续——连续那颗启动 / 停止 / 复位）、执行状态 `LineStateWidget`（圆角字块，运行 / 停止两套可配，出错 / 停机 / 忙用主题色）、接管开关 `TakeOverWidget`（拨动开关 + 锁）；只管画与发信号，状态由 `LineStateView` 的 `lineWidgetStateOf` 算好交进来（与顶栏同一份规则）；设计页预览同一个类、画示意状态 | Q14b |
+| `RunWindow.h/.cpp`（Q14a 接线） | `setUiDoc`（先随方案类型换套）/ `applyRoleView`（按角色挑运行视图上屏）/ 实例按「视图/控件」缓存 / `openUiDesigner`（调机态第 4 号子页）/ `closeUiDesigner` / `reloadUiDoc`（换型先关后读）/ 关窗先存 | Q14a |
+| `ExposeBinding.h/.cpp` | 控件连开放项的纯逻辑（Q14c，ADR 0035）：设计页下拉的项与按种类过滤（`uiExposeEntriesOf` / `exposeFitsKind`）、按名字找（不分大小写，`exposeBindingOf`：结构上改不了的原因——找不到 / 从机 / 没规格 / 锁定）、参数值（缺省回落）与显示文字、组合框值清单（自定义「值=显示;…」优先）、灯、参数控件的状态（`exposeParamStateOf`：范围、小数、单位、只读原因的先后）、写之前换值与同值判断；Q14f：滑动条 / 单选组 / 文本框的过滤（文本框不连选项型）、滑动条要规格量程、文本框打的字严格换算 `exposeValueFromText`、类型范围 `typeRangeOf` | Q14c / Q14f |
+| `ExposeWidgets.h/.cpp` | 改开放参数的三种控件（Q14c）：数字调整框 `ParamSpinWidget`（回车 / 失焦立刻交、箭头停 400 ms 再交、正在改时刷新不覆盖、交过之后必回显）、复选框 `ParamCheckWidget`、组合框 `ParamComboWidget`；只管画与发 `valueEdited(名字, 值)`，状态由运行画面交；外框不按子控件最小尺寸撑；设计页预览同一个类 | Q14c |
+| `ViewWidgets.h/.cpp` | 视图选择（Q14d，ADR 0036）：对话框按钮 `DialogButtonWidget`（状态由纯函数 `uiDialogTargetOf` 算好交进来）、选项卡视图 `TabViewWidget`（页签条 + 每页一个宿主，页由运行画面按角色交）、对话框窗口 `ViewDialog`（标题 = 视图名、内容按屏幕 90% 缩、关了就删；20261028 P2-h6 起运行画面不再开它，只剩 `fitContent` 纯函数与用例）；Q14g：语言选择 `LanguageSelectWidget`（下拉「本族语名 (代码)」、不抢焦点不吃滚轮、用户选了发 `languageChosen`） | Q14d / Q14g |
+| `RunWindow.h/.cpp`（Q14g 接线） | `m_strUiLang`（启动取程序装上的语言）；建实例时套译文、页签名与对话框标题按语言；语言选择 `LanguageSelectWidget`（`ViewWidgets`）排队连 `setUiLanguage`：写设置 `ui/language`、记审计、整批重建实例（同换文档）、底栏说程序文字重启后换 | Q14g |
+| `InteractWidgets.h/.cpp` | 交互补齐的三种参数控件（Q14f）：滑动条 `ParamSliderWidget`（量程取规格、松手交 / 键盘停 400 ms 交、没焦点不吃滚轮、悬停值与量程）、单选按钮组 `ParamRadioWidget`（一项一行、点了交、放不下的藏起并悬停说）、文本框 `ParamTextWidget`（回车 / 离开交、编辑时活动底色、打字时刷新不冲掉）；状态由 `exposeParamStateOf` 算好交进来，设计页预览同一个类 | Q14f |
+| `RunWindow.h/.cpp`（Q14f 接线） | 三种交互控件的实例（`valueEdited` 排队连 `onExposeEdited`）、`refreshExposeWidgets` 按种类交状态；`onExposeEdited` 把文本框交上来的字走 `exposeValueFromText`（不是数 / 不是整数 / 超出类型范围拒并说） | Q14f |
+| `DataVizModel.h/.cpp` | 数据可视化的纯逻辑（Q14e，ADR 0037）：趋势缓存 `ExposeTrendStore`（按工位 + 节点 + 引用、只记登记的项、全速逐件记）、表格单元格属性与填格 `uiTableFill`（多值铺开、撞上别的连接格停、截掉的说一声）、函数图量程 / 刻度、拷图 `uiImportImage`（按内容命名拷进方案资产目录） | Q14e |
+| `DataVizWidgets.h/.cpp` | 表格 `TableWidget`、函数图 `FunctionPlotWidget`（QPainter 自绘：边界带、2 条以上画图例）、图片框 `PictureBoxWidget`（保持比例 / 拉伸 / 原尺寸、找不到画虚线框）、视图背景层 `ViewBackdrop`（宿主最底下一层）；设计页预览同一个类 | Q14e |
+| `RunWindow.h/.cpp`（Q14e 接线） | 三种控件的实例；`refreshTable`（格子现算：参数取方案值、结果取那个工位最近一件）/ `refreshPlotValues`（本件的多个值）随 `feedBound`；`noteTrendRecord`（接桥的全速记录）+ `registerTrends`（摆面板、开对话框后按函数图登记）+ `refreshTrendPlots`（100 ms 合并、只画看得见的）；`applyViewBackdrop`（主窗口 / 选项卡页 / 对话框各一层背景，调机态藏）；换型清趋势 | Q14e |
+| `RunWindow.h/.cpp`（Q14d 接线） | 实例按「宿主前缀 \| 视图/控件」缓存（`boundWidgetIn`：主窗口前缀空、选项卡页 `tab:<键>`、对话框 `dlg:<视图>#<序号>`）；`placeViewInto`（内建面板只在主窗口）；`refreshTabPages`（按角色交页、页变了先摘旧实例）；`onDialogButton` / `openViewDialog`（同一视图只开一个；20261028 P2-h6：开在主窗口的视图栈上——`ViewLayer` 一层，顶上「‹ 返回 · 视图名」，层里再开压一层、已开的退到它那层）/ `closeViewDialogs`（调机态、换文档全关，换角色退掉不能访问的那层及以上）；层删了按前缀摘实例；`readOnlyKey`：只读视图里执行控制 / 接管 / 按钮 / 开放参数控件压灰 | Q14d |
+| `RunWindow.h/.cpp`（Q14c 接线） | 三种参数控件的实例（排队连 `onExposeEdited`）；`refreshExposeWidgets`（接在 `refreshLineWidgetsFrom` 末尾：参数值、可改与否跟着受控）；`feedBound` 给连了开放结果的标签 / 灯喂这一件；`onExposeEdited`（过「修改参数」、现找再核、同值不写、`setParam`、读回、底栏、`paramCommitted`）；开放项连接按名字缓存（摆面板 / 换型 / 换文档清） | Q14c |
+| `RunWindow.h/.cpp`（Q14b 接线） | `refreshLineWidgets` / `refreshLineWidgetsFrom`（`refreshLineState` 用同一份事实、摆完、体检忙闲变了、接体检页、摘掉运行时把产线状态交给系统控件与动态按钮）/ `onRunControlClicked`（核看到的命令再启停）/ `requestSingleRun` · `requestTakeOver` · `requestRelease`（从运行态菜单抽出来与控件共用）/ 绑定按钮「金标巡检」`onBoundGoldenPatrol`（生产中只巡安全的工位：`patrolBlockOf` 缓存体检控制器 `productionPatrolEntry` 的判断）/ 看板被拒撤回 / 确认报警先过「确认报警」能力闸；控件与按钮的信号一律排队连接 | Q14b |
 | `PropertyModel.h/.cpp` | 属性行模型 | 已落地（S1-b） |
 | `PropertyPanel.h/.cpp` | 属性面板（从 S1-b 悬浮属性抽屉抽取）：`setReadOnly(true)` 后只显示不可编辑，运行画面右栏「参数」页签用只读模式，U1-b 流程编辑器复用可编辑模式 | 已落地（U1-a Task 3） |
 | `RailBar.h/.cpp` | 工位节点栏，最小宽 140；颜色跟主题令牌，`Theme::changed` 时重画；09-30 P2：节点行激活（双击 / 回车）发 `nodeActivated`，运行画面据此直接开模板设置（`RunWindow::requestNodeSetup`） | 已落地（S1-b）；S2-b 补相机离线/看门狗告警标红（`setStationAlarm`）；U1-a Task 4 主题接线 |
@@ -63,7 +80,7 @@
 `docs/验收记录-U1b.md` §6）。
 
 同目录下的 `ToolCatalog.h/.cpp`（20260907 ZJH 补充：U1-a Task 2 新增，此前遗漏未记录）是工具类型的静态目录表（13 条，按工具箱顺序
-声明：采集→定位→测量→读码识别→判定→模板），`info()` 按 `strType` 查名称/分类，`categoryColor()` 把 7 个 `ToolCategory` 映射到
+声明：采集→定位→测量→读码识别→判定→模板；20261027 ZJH 现已 11 档，A1 追加 `Ai`：深度学习三个工具与 OCR，沿用测量色），`info()` 按 `strType` 查名称/分类，`categoryColor()` 把 7 个 `ToolCategory` 映射到
 `ThemeTokens` 的节点色。20260907 ZJH T5 终审 m8 订正：目前无生产消费者（`CheckItemTable`/`CheckItemRows` 都不引用它，此前这里的
 「供检查项表复用」是过时描述），仅 `TestToolCatalog` 覆盖（与 `ToolRegistry::typeNames()` 交叉校验），首个消费者是 U1-b 工具箱面板。
 
@@ -194,3 +211,29 @@ XXVision 的连线是端口对端口、**带数据**；我们的连线只定执�
 读侧攥着句柄不放，工位线程那边的重训就写不进去，用户看到的是一句莫名其妙的「写训练摘要失败」。
 所以 `HShapeModel` 的作用域括到最小，出了花括号就析构。读不到（没模型/正在重训）返回空表，
 窗格把滑块整个藏掉——少一个诊断工具而已，不该为此在窗格上留一行报错。
+
+## 调机界面工具面板化（2026-10-21，Q17，用户「右边属性栏编辑，MERLIC 不是这样的」）
+
+设计 `docs/superpowers/specs/2026-10-21-quartz-q17-toolboard-design.md`，取舍 `…-q17-rulings.md`。
+
+- **参数只在工具面板（`工具流程/ToolWorkspace`）上改**：全部种类做成上沿页签（数值 / 下拉 / 开关 / 文字 / 路径；区域与按钮进右上训练区），「+」按档分组，加出来的页签存在节点 `extra.wsTabs`。
+  写一律走 `FlowEditController::setParamValue`（`LiveParamsCommand`：校验、钳位、热更新、审计、可撤销），写后善后（BV 模板级键写回、取图变换同步、框选工具）在 `afterParamWritten`，与属性面板提交同一份。
+- **属性面板不上屏但还在**：图上框选、训练按钮、BV 模板条都以它的「当前节点」为承载（取舍 D-c）；它提示条上的话经 `PropertyPanel::hintShown` 转到编辑器顶栏。
+- **说明栏**：工作区右侧的 `QTabWidget`（快速信息 / 全部结果 / BV 模板 / 检查器），宿主用 `addSidePage` / `setSidePageShown` 挂页。
+- **运行画面的调机排法**（`RunWindow::placeSetupLayout`）：检测工位两栏、装配工位工具库 + 整宽阶段板；五步导航与步骤面板只剩无头 / 测试宿主的老排法用。
+  装配工位点卡片 → `setAsmNodeView(true)` 换成节点工作区（`ToolWorkspace::setAssemblyMode`），拍照工步经 `FlowEditController::pinPreview` 钉位置工位的图。
+
+## 界面审核 P1 快修（2026-10-22，用户「第一美观，第二操作简便，不要一个功能弄三四级窗口」）
+
+审核与分段见 `docs/界面审核-2026-10-22.md`（P2 压平窗口、P3 视觉体系待做）。P1 落了六处：
+
+- **字体走应用字体**（`Theme::appFont` → `QApplication::setFont`）：样式表的 `QWidget` 基底规则**不许写 font-size / font-family**——样式表字号一命中就压掉控件自己的 `setFont`（原来 28pt 大数、16pt 标题、设计器「字号」全被打回 10pt）。按选择器改字号的照旧写在各自的段里（`QLabel#title`）。
+- **样式表选择器不用自家类的裸类名**：类型选择器按带命名空间的类名匹配（`quartz--ui--NumericPanel`），裸写永远不命中；要选中自己用对象名（`#numericPanel`）。`TestUiP1.cpp` 的源码扫描兜着。
+- **右栏页签**（内建面板 `sideTabs`，`运行画面/SideTabsPanel`）：把模板状态 / 历史 / 报警里**这个视图没单独摆**的几块收成页签（`uiSideTabsPages`）。检测出厂右下由模板状态换成它；P1 之前没动过的出厂由 `adaptUiDocToSolution` 认出来自动换（`q3InspectionFactoryLayout`）。
+  面板是单例：`applyPanels` 摆之前 `releaseAll` 交还中央区，生产态摆到页签时再 `adopt`；页签记住用户最后自己选的那一页（某次布局里暂时没有它也不忘）。
+- **顶栏报警徽标**「⚠ 报警 N」（只数未确认，有错误级红、否则黄，0 条藏起）：点它切到右栏报警页；画面上没有报警页时在徽标下弹小菜单（最近 8 条 + 全部确认），不另开窗口。
+- **顶栏「单次」**（规则同 `lineWidgetStateOf` 的单次那颗）与运行态 chip 末尾的「▾」。
+- **报警 / 日志 / 历史 / 对位四块面板构造后换父到中央区**：Q14a 自由摆放只 `setGeometry` 不换父，原来它们以窗口为父，单独摆上屏会被顶栏高度错开。
+- **状态色**：`colorSelected` 改蓝（原来与超时同一种琥珀）；超时 / 刚出了超时改用 `colorWarnText`；检查项缺值行改淡红（与 NG 同一族）；报警面板警告行改琥珀；设备页的 Bootstrap 横幅与写死的红改取令牌。
+- **对话框标题栏随主题深浅**：只给顶层窗口设 DWM 深色标题栏属性（`Theme::installTitleBarFollower`）。**不要用 `QStyleHints::setColorScheme`**：实机看过，它把 Windows 原生样式切到深色变体，勾选框画成「_|」、树的展开符号也变了。
+- **「添加工具…」免连线**：与工具库双击同一条路（`insertTool`：插到选中工具下方、自动连好）；向导骨架也逐个 `insertTool`、整串接进流程。

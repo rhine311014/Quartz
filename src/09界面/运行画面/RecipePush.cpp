@@ -1,6 +1,7 @@
 #include "RecipePush.h"
 
 #include "Audit.h"   // 20260926 ZJH 逐键审计：谁在什么时候把哪份配方的什么从 A 改成了 B
+#include "NodeRefs.h"   // 20261024 ZJH P2-a5：连线键（连线归方案，不推）
 
 #include <QFile>
 #include <QFileInfo>   // 20260926 ZJH R14：pushTargetLabel 取文件名
@@ -31,6 +32,11 @@ PushPlan planPush(vision::RecipeDoc& doc, const QString& strRecipeName, const QS
     QSet<QString> setUnsetNoted;   // 「配方没设定过这个节点」一个节点只说一次
     for (const PushItem& item : vecItems) {
         const QString strKey = vision::RecipeDoc::paramKey(item.strStation, item.strNode);
+        // 20261024 ZJH P2-a5（评审次要 2）：连线归方案、所有配方共用——写进配方文件也不用（合成取方案的，还会报「与方案不同」），点名跳过
+        if (vision::connectionKeysFor(item.strType).contains(item.strKey)) {
+            plan.lstSkipped << QCoreApplication::translate("quartz::ui::RecipePush", "%1/%2.%3：这是连线，属于方案、所有配方共用（存盘即对全部配方生效），不用推").arg(item.strStation, item.strNode, item.strLabel);
+            continue;
+        }
         auto it = doc.mapParams.find(strKey);
         if (it == doc.mapParams.end()) {
             // 20260926 ZJH 这份配方没设定过这个节点：合成时按规格缺省补并标 recipeUnset。给它凭空造一份只有一个键的参数，

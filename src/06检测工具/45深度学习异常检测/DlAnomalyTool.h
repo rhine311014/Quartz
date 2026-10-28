@@ -11,8 +11,8 @@ class DlAnomalyTool : public abi::ITool {
 public:
     static QString staticTypeName() { return QStringLiteral("DlAnomaly"); }
     QString typeName() const override { return staticTypeName(); }
-    QString displayName() const override { return QStringLiteral("深度学习异常检测"); }
-    QString category() const override { return QStringLiteral("检测"); }
+    QString displayName() const override { return QStringLiteral("AI 缺陷检测"); }   // 20261027 ZJH A1：原「深度学习异常检测」
+    QString category() const override { return QStringLiteral("AI"); }              // 20261027 ZJH A1：原「检测」
     const QVector<abi::ParamSpec>& paramSpecs() const override { return DlAnomalyParams::specs(); }
     QVector<abi::FieldDesc> outputFields() const override;
     bool applyParams(const abi::ParamSet& params, QString* pErr) override { return m_params.fromSet(params, pErr); }

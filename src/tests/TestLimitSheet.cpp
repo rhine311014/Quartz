@@ -196,3 +196,33 @@ TEST_CASE("⑤b P7c 总表: 逐个的项写「产线近 6 次（2 件 · 3 个�
     CHECK(seenCellText(plain[0]).contains(QStringLiteral("产线近 6 件（3 个穴位合计），1 件超限")));
     CHECK_FALSE(seenCellText(plain[0]).contains(QStringLiteral("涉及")));
 }
+
+// 20261027 ZJH A1-a1c（设计 2026-10-27-quartz-a1-ai-ocr-design.md 裁定 A1-8）：AI 类节点不列阈值行，节点第一次出现处一行「自带判定（阈值在工具里）」，没有键、实测写「—」；别的节点照旧
+TEST_CASE("A1-a1c limit sheet: an AI node gets one self-judged row instead of its threshold rows; classic OCR keeps its rows; other nodes are listed as before") {
+    Flow f = makeFlow();
+    FlowNode cls; cls.strName = "分类"; cls.strType = "DlClassify";
+    FlowNode ocr; ocr.strName = "读字"; ocr.strType = "Ocr";                                       // 20261027 ZJH 传统字体（没写 engine）
+    FlowNode deep; deep.strName = "深读"; deep.strType = "Ocr"; deep.params.set("engine", QStringLiteral("deep"));
+    FlowNode seg; seg.strName = "分割"; seg.strType = "DlSegment";                                  // 20261027 ZJH 只在图集统计里出现
+    f.nodes << cls << ocr << deep << seg;
+    const QVector<LimitSheetRow> rows = buildLimitSheet(f, reg(), {item("分类.confidence", "置信度"), item("分类.class", "类别"), item("斑点.count", "个数"),
+                                                                   item("读字.charCount", "字符数"), item("深读.charCount", "字符数")},
+                                                        {stats("深读.confidence", 3, 0.6, 0.9), stats("分割.area", 4, 10.0, 20.0)}, {});
+    REQUIRE(rows.size() == 5);
+    CHECK(rows.at(0).strNode == QStringLiteral("分类"));
+    CHECK(rows.at(0).bSelfJudged);
+    CHECK(rows.at(0).strItem.contains(QStringLiteral("自带判定")));
+    CHECK_FALSE(rows.at(0).keys.found());
+    CHECK(seenCellText(rows.at(0)) == QStringLiteral("—"));
+    CHECK(rows.at(1).strNode == QStringLiteral("斑点"));
+    CHECK_FALSE(rows.at(1).bSelfJudged);
+    CHECK(rows.at(1).keys.strMaxKey == QStringLiteral("countMax"));
+    CHECK(rows.at(2).strNode == QStringLiteral("读字"));   // 20261027 ZJH 评审重要 2：传统 OCR 的字符数照旧能改
+    CHECK_FALSE(rows.at(2).bSelfJudged);
+    CHECK(rows.at(2).keys.strMinKey == QStringLiteral("charCountMin"));
+    CHECK(rows.at(3).strNode == QStringLiteral("深读"));
+    CHECK(rows.at(3).bSelfJudged);
+    CHECK(rows.at(3).seen == LimitSheetRow::Seen::None);   // 20261027 ZJH 图集里有它的置信度，说明行也不配实测
+    CHECK(rows.at(4).strNode == QStringLiteral("分割"));
+    CHECK(rows.at(4).bSelfJudged);
+}

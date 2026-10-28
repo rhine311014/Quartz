@@ -13,6 +13,16 @@ constexpr double kFpsMin = 0.1;
 constexpr double kFpsMax = 200.0;
 }
 
+QStringList stationTriggerCameras(const StationDef& def) {
+    if (frameSourceOf(def).kind != FrameSourceKind::Camera) return {};   // 20261026 ZJH 文件 / 文件夹 / 装配节拍：没有相机可戳
+    QStringList lst;   // 20261026 ZJH 去空、去重后的相机（保持方案里的顺序：第一台是主帧）
+    for (const QString& strCam : def.lstCameras) {
+        if (!strCam.isEmpty() && !lst.contains(strCam)) lst << strCam;
+    }
+    if (!def.vecCaptureSteps.isEmpty() && lst.size() > 1) lst = QStringList{lst.first()};   // 20261026 ZJH 多帧采集：只拍第一台（同装配器）
+    return lst;   // 20261026 ZJH 交回
+}
+
 StationFrameSource frameSourceOf(const StationDef& def) {
     StationFrameSource out;   // 缺省即 Camera + 空节点名 + 10 fps，下面只在真找到图像源节点时改写
     // 20261010 ZJH Q1 装配工位（裁定 Q1-a）：自己不取图（拍照委托给位置工位），帧只是「这一轮开跑」的节拍。

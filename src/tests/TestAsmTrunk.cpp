@@ -627,3 +627,110 @@ TEST_CASE("Q9c-T2 pick-only template: no target / object / compute / loop / rech
     }
     CHECK(actionAvailable(d, AsmAction::Calibrate, nullptr));
 }
+
+// 20261026 ZJH P2-f2a（裁定 P2f2-2）：标定点的位置工位打方案级标记（solutionScoped，参数不随配方）；用途改走了摘掉
+TEST_CASE("P2-f2a position table: the calibration point's position station is solution scoped; the mark goes when the row stops being a calibration point") {
+    Solution sol = baseSolution();
+    AssemblyDef d = defOfPoints(1);
+    d.vecPositions.push_back(pos(QStringLiteral("标定点1"), QStringLiteral("相机1"), AsmRole::Calib, 0));
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
+    const StationDef* pCal = sol.station(QStringLiteral("装配1·标定点1"));
+    REQUIRE(pCal != nullptr);
+    CHECK(pCal->extra.value(QStringLiteral("solutionScoped")).toBool());
+    CHECK_FALSE(sol.station(QStringLiteral("装配1·对象1"))->extra.contains(QStringLiteral("solutionScoped")));
+    // 20261026 ZJH 同一行改成对象（点 2，另配一个目标）：标记摘掉
+    AssemblyDef d2 = defOfPoints(1);
+    d2.vecPositions.push_back(pos(QStringLiteral("标定点1"), QStringLiteral("相机1"), AsmRole::Object, 2));
+    d2.vecPositions.push_back(pos(QStringLiteral("目标2"), QStringLiteral("相机1"), AsmRole::Target, 2));
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d2, nullptr, &strErr), strErr.toStdString());
+    CHECK_FALSE(sol.station(QStringLiteral("装配1·标定点1"))->extra.contains(QStringLiteral("solutionScoped")));
+}
+
+// 20261026 ZJH P2-f2a 评审重要 2：已有的标定点位置工位节点带「本配方尚未设定」时先不打方案级（不然流程里存的是规格缺省、别的配方训好的被忽略）；撤了标记之后再改表就打
+TEST_CASE("P2-f2a position table: an existing calibration station still marked unset for this recipe is not made solution scoped until it is set") {
+    Solution sol = baseSolution();
+    AssemblyDef d = defOfPoints(1);
+    d.vecPositions.push_back(pos(QStringLiteral("标定点1"), QStringLiteral("相机1"), AsmRole::Object, 2));   // 20261026 ZJH 先当对象建出位置工位（老方案）
+    d.vecPositions.push_back(pos(QStringLiteral("目标2"), QStringLiteral("相机1"), AsmRole::Target, 2));
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
+    StationDef* pCal = sol.station(QStringLiteral("装配1·标定点1"));
+    REQUIRE(pCal != nullptr);
+    REQUIRE_FALSE(pCal->flow.nodes.isEmpty());
+    pCal->flow.nodes.last().extra.insert(QStringLiteral("recipeUnset"), true);   // 20261026 ZJH 当前配方没训过它
+    AssemblyDef d2 = defOfPoints(1);
+    d2.vecPositions.push_back(pos(QStringLiteral("标定点1"), QStringLiteral("相机1"), AsmRole::Calib, 0));
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d2, nullptr, &strErr), strErr.toStdString());
+    CHECK_FALSE(sol.station(QStringLiteral("装配1·标定点1"))->extra.contains(QStringLiteral("solutionScoped")));
+    sol.station(QStringLiteral("装配1·标定点1"))->flow.nodes.last().extra.remove(QStringLiteral("recipeUnset"));   // 20261026 ZJH 在这个配方里训过
+    AssemblyDef d3 = d2;
+    d3.vecPositions[0].strCamera = QStringLiteral("相机1");   // 20261026 ZJH 再改一次表（同一份也重走一遍）
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d3, nullptr, &strErr), strErr.toStdString());
+    CHECK(sol.station(QStringLiteral("装配1·标定点1"))->extra.value(QStringLiteral("solutionScoped")).toBool());
+}
+
+// 20261027 ZJH A2-a2b（设计 docs/superpowers/specs/2026-10-27-quartz-a2-ai-corner-design.md 裁定 A2-2 / A2-6）：定位方式找顶点的位置工位定位节点是 FindCorner（名字照叫 Mark）；
+// 已有的位置改定位方式——节点换类型、参数回缺省，名字 / 连线不动；定义只在找顶点时写 locator
+TEST_CASE("A2-a2b position table: a find-corner position gets a FindCorner locating node; switching the locator swaps the node type in place") {
+    Solution sol = baseSolution();
+    AssemblyDef d = defOfPoints(1);
+    d.vecPositions[1].strLocator = QStringLiteral("corner");   // 20261027 ZJH 对象1 找顶点
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
+    const StationDef* pObj = sol.station(QStringLiteral("装配1·对象1"));
+    REQUIRE(pObj != nullptr);
+    REQUIRE(pObj->flow.node(QStringLiteral("Mark")) != nullptr);
+    CHECK(pObj->flow.node(QStringLiteral("Mark"))->strType == QStringLiteral("FindCorner"));
+    CHECK(pObj->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("emitBase")).toBool());   // 20261027 ZJH 评审严重 1：位置工位的找顶点发基准
+    CHECK(sol.station(QStringLiteral("装配1·目标1"))->flow.node(QStringLiteral("Mark"))->strType == QStringLiteral("BvRoughLocate"));
+    AssemblyDef dBack;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &dBack, &strErr));
+    CHECK(dBack.vecPositions.at(1).strLocator == QStringLiteral("corner"));
+    CHECK_FALSE(QJsonDocument(dBack.toJson()).toJson(QJsonDocument::Compact).contains("\"locator\":\"mark\""));
+    // 20261027 ZJH 目标1 改成找顶点（已有的位置工位）：定位节点换类型、参数清掉；名字与连线照旧
+    StationDef* pTar = sol.station(QStringLiteral("装配1·目标1"));
+    pTar->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("minScore"), 0.9);
+    pTar->flow.node(QStringLiteral("Mark"))->extra.insert(QStringLiteral("recipeUnset"), true);   // 20261027 ZJH 老的「本配方尚未设定」
+    const int nEdges0 = static_cast<int>(pTar->flow.edges.size());
+    AssemblyDef d2 = d;
+    d2.vecPositions[0].strLocator = QStringLiteral("corner");
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d2, nullptr, &strErr), strErr.toStdString());
+    pTar = sol.station(QStringLiteral("装配1·目标1"));
+    CHECK(pTar->flow.node(QStringLiteral("Mark"))->strType == QStringLiteral("FindCorner"));
+    CHECK_FALSE(pTar->flow.node(QStringLiteral("Mark"))->params.contains(QStringLiteral("minScore")));
+    CHECK_FALSE(pTar->flow.node(QStringLiteral("Mark"))->extra.contains(QStringLiteral("recipeUnset")));
+    CHECK(pTar->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("emitBase")).toBool());
+    CHECK(static_cast<int>(pTar->flow.edges.size()) == nEdges0);
+    // 20261027 ZJH 换回 Mark 模板
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
+    CHECK(sol.station(QStringLiteral("装配1·目标1"))->flow.node(QStringLiteral("Mark"))->strType == QStringLiteral("BvRoughLocate"));
+    // 20261027 ZJH 评审次要 8：现场手工换成别的类型的定位节点不动（类型、参数照留）
+    {
+        StationDef* pObj2 = sol.station(QStringLiteral("装配1·对象1"));
+        pObj2->flow.node(QStringLiteral("Mark"))->strType = QStringLiteral("ShapeMatch");
+        pObj2->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("minScore"), 0.7);
+        AssemblyDef d3 = d;
+        d3.vecPositions[1].strLocator.clear();
+        REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d3, nullptr, &strErr), strErr.toStdString());
+        const FlowNode* pHand = sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("Mark"));
+        REQUIRE(pHand != nullptr);
+        CHECK(pHand->strType == QStringLiteral("ShapeMatch"));
+        CHECK(pHand->params.value(QStringLiteral("minScore")).toDouble() == 0.7);
+    }
+    // 20261027 ZJH 认得写法：mark 读成空、别的拒
+    QJsonObject o = d.toJson();
+    QJsonArray arr = o.value(QStringLiteral("positions")).toArray();
+    QJsonObject r0 = arr.at(0).toObject();
+    r0.insert(QStringLiteral("locator"), QStringLiteral("mark"));
+    arr[0] = r0;
+    o.insert(QStringLiteral("positions"), arr);
+    AssemblyDef dMark;
+    REQUIRE(AssemblyDef::fromJson(o, &dMark, &strErr));
+    CHECK(dMark.vecPositions.at(0).strLocator.isEmpty());
+    r0.insert(QStringLiteral("locator"), QStringLiteral("blob"));
+    arr[0] = r0;
+    o.insert(QStringLiteral("positions"), arr);
+    CHECK_FALSE(AssemblyDef::fromJson(o, &dMark, &strErr));
+    CHECK(strErr.contains(QStringLiteral("blob")));
+}

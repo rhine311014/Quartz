@@ -33,28 +33,40 @@ LineViewState lineViewOf(const LineViewInput& in) {
     }
     // 20261015 ZJH 控制方后缀：只在受控（或控制块配置有误）时出现（不受控的现场顶栏宽度一点不变）。
     // Q13a 评审 B-I6（设计 §4.1 / §4.3）：PLC 读写断着写「PLC 未连接」、配置坏了没启用成写「控制配置有误」——原来只在 tooltip 里，顶栏看不出
+    // Q13e-T1：受谁控制按来源写（老口径只给 bRemote 时按 PLC）；IO 控制线读写断着同样写「IO 未连接」
+    const QString strBy = in.strRemoteBy.isEmpty() ? QStringLiteral("PLC") : in.strRemoteBy;   // 20261018 ZJH 控制方（信号源名，不翻译；i18n: skip）
     if (in.bRemote) {
         if (in.bTakenOver) v.strSuffix = QCoreApplication::translate("quartz::ui::LineStateView", "接管");
         else if (!in.strCtlSummary.isEmpty() && !in.bCtlLinkOk) v.strSuffix = QCoreApplication::translate("quartz::ui::LineStateView", "PLC 未连接");
-        else v.strSuffix = QCoreApplication::translate("quartz::ui::LineStateView", "PLC");
-    } else if (!in.strCtlProblem.isEmpty()) {
+        // 20261018 ZJH IO 控制线启用了但读写断着：后缀写「IO 未连接」（两边都断时先报 PLC 的）
+        else if (!in.strIoSummary.isEmpty() && !in.bIoLinkOk) v.strSuffix = QCoreApplication::translate("quartz::ui::LineStateView", "IO 未连接");   // 20261018 ZJH Q13e-T1
+        else v.strSuffix = strBy;   // 20261018 ZJH 通着：只写控制方
+    } else if (!in.strCtlProblem.isEmpty() || !in.strIoProblem.isEmpty()) {   // 20261018 ZJH Q13e-T1：两种配置坏了都算
         v.strSuffix = QCoreApplication::translate("quartz::ui::LineStateView", "控制配置有误");
     }
     // ---- tooltip：全文 ----
     QStringList lst;   // 20261015 ZJH 一行一项
     lst << QCoreApplication::translate("quartz::ui::LineStateView", "产线：%1").arg(in.bBusy ? (in.strBusyWhat.isEmpty() ? v.strText : in.strBusyWhat) : vision::lineStateText(in.eState));
     if (!in.bRemote) {
-        lst << QCoreApplication::translate("quartz::ui::LineStateView", "控制：本机（没有启用产线控制块）");
+        lst << QCoreApplication::translate("quartz::ui::LineStateView", "控制：本机（没有启用产线控制块与 IO 控制线）");   // 20261018 ZJH Q13e-T1：两种控制方都没有
     } else if (in.bTakenOver) {
-        lst << QCoreApplication::translate("quartz::ui::LineStateView", "控制：界面接管（%1）——PLC 的启停、复位命令不执行；用完在这里「交还 PLC」").arg(in.strTakenBy);
+        lst << QCoreApplication::translate("quartz::ui::LineStateView", "控制：界面接管（%1）——%2 的启停、复位命令不执行；用完在这里「交还 %2」").arg(in.strTakenBy, strBy);   // 20261018 ZJH Q13e-T1：控制方按来源
     } else {
-        lst << QCoreApplication::translate("quartz::ui::LineStateView", "控制：PLC——本机启停、换型、进调机要先「接管产线」（点这里）");
+        lst << QCoreApplication::translate("quartz::ui::LineStateView", "控制：%1——本机启停、换型、进调机要先「接管产线」（点这里）").arg(strBy);   // 20261018 ZJH Q13e-T1：控制方按来源
     }
     if (!in.strCtlSummary.isEmpty()) {
         lst << (in.bCtlLinkOk ? QCoreApplication::translate("quartz::ui::LineStateView", "%1 · 已连接").arg(in.strCtlSummary)
                               : QCoreApplication::translate("quartz::ui::LineStateView", "%1 · 未连接%2").arg(in.strCtlSummary, in.strCtlLinkError.isEmpty() ? QString() : QCoreApplication::translate("quartz::ui::LineStateView", "（%1）").arg(in.strCtlLinkError)));
     }
     if (!in.strCtlProblem.isEmpty()) lst << QCoreApplication::translate("quartz::ui::LineStateView", "产线控制块没启用：%1").arg(in.strCtlProblem);
+    // 20261018 ZJH Q13e-T1：IO 控制线的设备与通断、配置问题（同控制块那两行）
+    if (!in.strIoSummary.isEmpty()) {
+        // 20261018 ZJH 一行：设备一句话 + 已连接 / 未连接（断着时括号里带读写失败的原文）
+        lst << (in.bIoLinkOk ? QCoreApplication::translate("quartz::ui::LineStateView", "%1 · 已连接").arg(in.strIoSummary)
+                             : QCoreApplication::translate("quartz::ui::LineStateView", "%1 · 未连接%2").arg(in.strIoSummary, in.strIoLinkError.isEmpty() ? QString() : QCoreApplication::translate("quartz::ui::LineStateView", "（%1）").arg(in.strIoLinkError)));
+    }
+    // 20261018 ZJH 配置坏了 / 设备打不开没启用成：写明原因
+    if (!in.strIoProblem.isEmpty()) lst << QCoreApplication::translate("quartz::ui::LineStateView", "IO 控制线没启用：%1").arg(in.strIoProblem);
     if (in.eState == vision::LineState::Error && !in.strLastError.isEmpty()) lst << QCoreApplication::translate("quartz::ui::LineStateView", "出错原因：%1").arg(in.strLastError);
     if (in.eState == vision::LineState::Initialized && in.bUnprepared) lst << QCoreApplication::translate("quartz::ui::LineStateView", "配方已卸载：准备一份配方或复位");   // 20261015 ZJH 卸载态：说怎么回来
     v.strTooltip = lst.join(QLatin1Char('\n'));
@@ -75,7 +87,7 @@ LineViewState lineViewOf(const LineViewInput& in) {
         v.strButtonTip = QCoreApplication::translate("quartz::ui::LineStateView", "忙：%1").arg(in.strBusyWhat.isEmpty() ? v.strText : in.strBusyWhat);
     } else if (in.bRemote && !in.bTakenOver) {
         v.bButtonEnabled = false;
-        v.strButtonTip = QCoreApplication::translate("quartz::ui::LineStateView", "产线由 PLC 控制：接管后才能在本机启停（点左边的运行态打开菜单）");
+        v.strButtonTip = QCoreApplication::translate("quartz::ui::LineStateView", "产线由 %1 控制：接管后才能在本机启停（点左边的运行态打开菜单）").arg(strBy);   // 20261018 ZJH Q13e-T1：控制方按来源
     } else if (in.eState == vision::LineState::Preoperational) {
         v.bButtonEnabled = false;
         v.strButtonTip = QCoreApplication::translate("quartz::ui::LineStateView", "产线还在启动");
@@ -86,6 +98,109 @@ LineViewState lineViewOf(const LineViewInput& in) {
         else v.strButtonTip = QCoreApplication::translate("quartz::ui::LineStateView", "复位：按当前方案重新装配，回到就绪（不启动）");
     }
     return v;   // 20261015 ZJH 交回
+}
+
+// 20261019 ZJH Q14b：系统控件的状态（见头文件）
+LineWidgetState lineWidgetStateOf(const LineViewInput& in) {
+    LineWidgetState s;   // 20261019 ZJH 输出
+    s.bHasLine = true;   // 20261019 ZJH 有运行时
+    const LineViewState v = lineViewOf(in);   // 20261019 ZJH 顶栏那一份：状态字、全文、按钮规则都从它来
+    const bool bRunning = in.eState == vision::LineState::Running || in.eState == vision::LineState::SingleExecution;   // 20261019 ZJH 在跑（含单次运行）
+    const QString strBy = in.strRemoteBy.isEmpty() ? QStringLiteral("PLC") : in.strRemoteBy;   // 20261019 ZJH 控制方（信号源名，不翻译；i18n: skip）
+    // ---- 「连续」那颗：照搬顶栏按钮 ----
+    s.eRunCmd = v.eButtonCmd;          // 20261019 ZJH 在跑 → 停止；就绪 / 启动中 → 启动；其余 → 复位
+    s.strRunText = v.strButton;        // 20261019 ZJH 启动 / 停止 / 复位
+    s.bRunEnabled = v.bButtonEnabled;  // 20261019 ZJH 忙、受控没接管、启动中 → 灰
+    s.strRunTip = v.strButtonTip;      // 20261019 ZJH 悬停同顶栏
+    // ---- 「单次」那颗：同运行态菜单「运行一次」（界面能控制、不忙、就绪）----
+    const bool bMay = !in.bRemote || in.bTakenOver;   // 20261019 ZJH 界面能不能控制（不受控，或受控且接管了）
+    if (in.bBusy) {   // 20261019 ZJH 忙：先等
+        // 20261019 ZJH 悬停写忙的全文（没有全文用短说法）
+        s.strSingleTip = QCoreApplication::translate("quartz::ui::LineStateView", "忙：%1").arg(in.strBusyWhat.isEmpty() ? v.strText : in.strBusyWhat);
+    } else if (!bMay) {   // 20261019 ZJH 受控没接管：先接管
+        // 20261019 ZJH 悬停写受谁控制、怎么办
+        s.strSingleTip = QCoreApplication::translate("quartz::ui::LineStateView", "产线由 %1 控制：接管后才能在本机运行一次").arg(strBy);
+    } else if (in.eState != vision::LineState::Ready) {   // 20261019 ZJH 不在就绪：说此刻是什么状态
+        // 20261019 ZJH 悬停写此刻的状态字
+        s.strSingleTip = QCoreApplication::translate("quartz::ui::LineStateView", "就绪时才能运行一次（此刻：%1）").arg(v.strText);
+    } else {   // 20261019 ZJH 可以
+        s.bSingleEnabled = true;   // 20261019 ZJH 可按
+        // 20261019 ZJH 悬停说按下去会怎样
+        s.strSingleTip = QCoreApplication::translate("quartz::ui::LineStateView", "运行一次：参与工位各出一条结果，做完回到就绪");
+    }
+    // ---- 执行状态：忙压过一切（同顶栏 chip），再看在跑、出错 / 停机 ----
+    if (in.bBusy) s.eLook = LineLook::Busy;                    // 20261019 ZJH 忙（停止中、换型中……）
+    else if (bRunning) s.eLook = LineLook::Running;            // 20261019 ZJH 运行中 / 单次运行
+    else if (in.eState == vision::LineState::Error || in.eState == vision::LineState::Halted) s.eLook = LineLook::Fault;   // 20261019 ZJH 出错 / 停机
+    else s.eLook = LineLook::Stopped;                          // 20261019 ZJH 就绪 / 未装配 / 启动中
+    s.strStateText = v.strText;      // 20261019 ZJH 状态字（忙时是忙的短说法；卸载了的未装配写明「已卸载」）
+    s.strStateTip = v.strTooltip;    // 20261019 ZJH 悬停：顶栏运行态的全文（后缀不挤进字块，R3）
+    // ---- 接管开关 ----
+    s.bTakeOverOn = in.bRemote && in.bTakenOver;   // 20261019 ZJH 开 = 已接管
+    if (!in.bRemote) {   // 20261019 ZJH 没人控制：不用接管
+        // 20261019 ZJH 悬停说为什么灰
+        s.strTakeOverTip = QCoreApplication::translate("quartz::ui::LineStateView", "产线没有被 PLC / IO / 主机控制，不用接管");
+    } else if (in.bTakenOver) {   // 20261019 ZJH 已接管：能交还（忙时也能，同运行态菜单）
+        s.bTakeOverEnabled = true;   // 20261019 ZJH 可拨（拨回去 = 交还）
+        // 20261019 ZJH 悬停写谁接管的、暂停的是哪一方、拨回去交还给谁
+        s.strTakeOverTip = QCoreApplication::translate("quartz::ui::LineStateView", "已接管（%1）：期间 %2 的启停、复位命令不执行；拨回去交还 %2").arg(in.strTakenBy, strBy);
+    } else if (in.bBusy) {   // 20261019 ZJH 受控、忙：不换控制方（运行时也会拒）
+        // 20261019 ZJH 悬停写忙的全文
+        s.strTakeOverTip = QCoreApplication::translate("quartz::ui::LineStateView", "忙：%1").arg(in.strBusyWhat.isEmpty() ? v.strText : in.strBusyWhat);
+    } else {   // 20261019 ZJH 受控、没接管：能接管
+        s.bTakeOverEnabled = true;   // 20261019 ZJH 可拨（拨开 = 接管）
+        // 20261019 ZJH 悬停写受谁控制、要什么人
+        s.strTakeOverTip = QCoreApplication::translate("quartz::ui::LineStateView", "产线由 %1 控制：拨开接管（要工程师或管理员登录）").arg(strBy);
+    }
+    return s;   // 20261019 ZJH 交回
+}
+
+// 20261019 ZJH Q14b：没有产线运行时（见头文件）
+LineWidgetState lineWidgetStateWithoutLine() {
+    LineWidgetState s;   // 20261019 ZJH 全灰（缺省值都是不可按）
+    const QString strWhy = QCoreApplication::translate("quartz::ui::LineStateView", "没有产线运行时");   // 20261019 ZJH 统一一句
+    s.strRunText = QCoreApplication::translate("quartz::ui::LineStateView", "启动");   // 20261019 ZJH 按钮字照常写「启动」（灰着）
+    s.strRunTip = strWhy;        // 20261019 ZJH 「连续」那颗
+    s.strSingleTip = strWhy;     // 20261019 ZJH 「单次」那颗
+    s.strStateText = QStringLiteral("—");   // 20261019 ZJH 字块：破折号（不冒充任何一种状态）
+    s.strStateTip = strWhy;      // 20261019 ZJH 字块悬停
+    s.strTakeOverTip = strWhy;   // 20261019 ZJH 开关悬停
+    return s;   // 20261019 ZJH 交回
+}
+
+// 20261019 ZJH Q14b：设计页预览的示意状态（见头文件）
+LineWidgetState lineWidgetStatePreview() {
+    LineViewInput in;                          // 20261019 ZJH 不受控、就绪
+    in.eState = vision::LineState::Ready;      // 20261019 ZJH 就绪：「连续」那颗是启动、单次可按、字块是停止那套
+    LineWidgetState s = lineWidgetStateOf(in); // 20261019 ZJH 与真产线同一份规则算
+    s.bTakeOverEnabled = true;                 // 20261019 ZJH 开关画成可拨的关（不受控时本来是灰的，预览要看得出它的样子）
+    return s;   // 20261019 ZJH 交回
+}
+
+// 20261019 ZJH Q14b：金标巡检按钮（见头文件）
+ActionButtonState patrolButtonOf(bool bHasPrecision, bool bPatrolRunning, bool bPrecisionBusy, const QString& strBlock, bool bLineRunning,
+                                 const QString& strLast) {   // 20261019 ZJH 续行：上一次的结论
+    ActionButtonState st;   // 20261019 ZJH 输出（缺省灰、不换字）
+    if (!bHasPrecision) {   // 20261019 ZJH 没接上精度体检（无头、测试宿主）
+        st.strTip = QCoreApplication::translate("quartz::ui::LineStateView", "没接上精度体检");   // 20261019 ZJH 悬停说为什么灰
+    } else if (bPatrolRunning) {   // 20261019 ZJH 巡检中：变「中止巡检」、可点
+        st.bEnabled = true;   // 20261019 ZJH 可点（点了中止）
+        st.strText = QCoreApplication::translate("quartz::ui::LineStateView", "中止巡检");   // 20261019 ZJH 换字
+        st.bOverrideLabel = true;   // 20261019 ZJH 点下去变成中止：用户填了标题也换成「中止巡检」
+        st.strTip = QCoreApplication::translate("quartz::ui::LineStateView", "金标巡检进行中：点了中止");   // 20261019 ZJH 悬停说点了会怎样
+    } else if (bPrecisionBusy) {   // 20261019 ZJH 精度体检在跑别的（页面上的单步、设金样）
+        st.strTip = QCoreApplication::translate("quartz::ui::LineStateView", "精度体检在跑别的：等它做完再巡检");   // 20261019 ZJH 悬停说为什么灰
+    } else if (!strBlock.isEmpty()) {   // 20261019 ZJH 评审 A-S1：这颗按钮的工位在生产中巡不了（带停线提醒的检测工位等）
+        st.strTip = strBlock;   // 20261019 ZJH 悬停写原因（体检控制器给的原文：哪一个工位、为什么要停线再测）
+    } else if (!bLineRunning) {   // 20261019 ZJH 线没在跑：巡检要拍照（同装配看板）
+        st.strTip = QCoreApplication::translate("quartz::ui::LineStateView", "产线在跑时才能金标巡检（巡检要拍照）");   // 20261019 ZJH 悬停说为什么灰
+    } else {   // 20261019 ZJH 可以巡
+        st.bEnabled = true;   // 20261019 ZJH 可点
+        st.strTip = QCoreApplication::translate("quartz::ui::LineStateView", "金标巡检：拍金样、与设金样时的指标比对（不改任何东西）");   // 20261019 ZJH 悬停说按下去做什么
+    }
+    // 20261019 ZJH 上一次巡检的结论接在悬停后面（R6：结果进底栏 6 s 与按钮的悬停说明）
+    if (!strLast.isEmpty()) st.strTip += QLatin1Char('\n') + QCoreApplication::translate("quartz::ui::LineStateView", "上一次：%1").arg(strLast);
+    return st;   // 20261019 ZJH 交回
 }
 
 }   // namespace quartz::ui

@@ -276,3 +276,271 @@ TEST_CASE("找顶点 ③: 跟随基准 / 单边量不到时降级 / 参数校验
         CHECK(o.value(QStringLiteral("roiA")).toObject().value(QStringLiteral("len1")).toDouble() == doctest::Approx(60.0));
     }
 }
+
+// ============================================================================
+// 20261027 ZJH A2-a2a（设计 docs/superpowers/specs/2026-10-27-quartz-a2-ai-corner-design.md）：边缘来源与给装配用的输出
+// ============================================================================
+namespace {
+// 20261027 ZJH 低对比矩形（背景 100、件 112：灰度差 12，卡尺阈值 20 量不到），整体平移 (dDr, dDc)
+HImage lowContrastImage(double dDr = 0.0, double dDc = 0.0) {
+    HImage img; img.GenImageConst("byte", 400, 400); img = img.ScaleImage(0.0, 100.0);
+    HRegion r; r.GenRectangle1(100.0 + dDr, 100.0 + dDc, 300.0 + dDr, 260.0 + dDc);
+    return img.PaintRegion(r, 112.0, "fill");
+}
+// 20261027 ZJH 同 cornerImage、整体平移 (+5, +3)：左上角在 (104.5, 102.5)
+HImage shiftedCornerImage() {
+    HImage img; img.GenImageConst("byte", 400, 400); img = img.ScaleImage(0.0, 40.0);
+    HRegion r; r.GenRectangle1(105.0, 103.0, 305.0, 263.0);
+    return img.PaintRegion(r, 220.0, "fill");
+}
+}   // namespace
+
+TEST_CASE("A2-a2a find corner: caliper by default; the AI edge source finds the corner, also at low contrast where the caliper fails; x / y / dir / base for the assembly port") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCornerTool(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    ResultTable tab;
+    REQUIRE_MESSAGE(pTool->applyParams(rectCornerParams(), &strErr), strErr.toStdString());
+    QJsonObject o;
+    pTool->save(o);
+    CHECK(o.value(QStringLiteral("edgeSource")).toString() == QStringLiteral("caliper"));   // 20261027 ZJH 旧方案没有这个键 = 卡尺
+    CHECK_FALSE(o.value(QStringLiteral("emitBase")).toBool());                              // 20261027 ZJH 评审严重 1：缺省不发基准
+    CHECK(o.value(QStringLiteral("edgeConfidence")).toDouble() == doctest::Approx(0.8));    // 20261027 ZJH 评审重要 4：缺省 0.8
+    REQUIRE(runTool(pTool.get(), tab, cornerImage()) == ToolStatus::Ok);
+    // 20261027 ZJH 端口要的三个：x / y 同 col / row，dir = 边 1 远端射线（框 A 在顶点右边：沿 +列）的朝向 0°
+    CHECK(res(tab, "x") == res(tab, "col"));
+    CHECK(res(tab, "y") == res(tab, "row"));
+    CHECK(std::abs(res(tab, "dir")) < 0.3);
+    CHECK_FALSE(tab.hasFrameMat(QStringLiteral("顶点.base")));   // 20261027 ZJH 评审严重 1：没开「输出基准」不发（后面的工具照旧跟前面的）
+    // 20261027 ZJH 基准（开了「输出基准」）：参考顶点（两框中线交点 (99.5, 99.5)）送到这一帧的顶点；件整体平移后照样送过去
+    {
+        ParamSet psBase = rectCornerParams();
+        psBase.set("emitBase", true);
+        REQUIRE(pTool->applyParams(psBase, &strErr));
+        ResultTable tab2;
+        REQUIRE(runTool(pTool.get(), tab2, shiftedCornerImage()) == ToolStatus::Ok);
+        const HHomMat2D hoB = tab2.frameMat(QStringLiteral("顶点.base"));
+        const BasePoint pt = transformBasePoint(hoB, 99.5, 99.5);
+        INFO(pt.dRow << ", " << pt.dCol << " vs " << res(tab2, "row") << ", " << res(tab2, "col"));
+        CHECK(res(tab2, "x") == res(tab2, "col"));   // 20261027 ZJH 这个角行列不等（104.5, 102.5）：x / y 对调看得出
+        CHECK(res(tab2, "y") == res(tab2, "row"));
+        CHECK(std::abs(pt.dRow - res(tab2, "row")) < 0.05);
+        CHECK(std::abs(pt.dCol - res(tab2, "col")) < 0.05);
+    }
+    // 20261027 ZJH 低对比：卡尺（阈值 20）量不到
+    ResultTable tabLow;
+    REQUIRE(runTool(pTool.get(), tabLow, lowContrastImage()) == ToolStatus::Ok);
+    CHECK(std::isnan(res(tabLow, "row")));
+    // 20261027 ZJH AI 边缘：清楚的与低对比的角都求到（≤ 1 px、直角 ≤ 1°）
+    ParamSet ps = rectCornerParams();
+    ps.set("edgeSource", QStringLiteral("ai"));
+    ps.set("device", QStringLiteral("cpu"));
+    {   // 20261027 ZJH 三个新键 JSON 往返
+        ParamSet psRt = ps;
+        psRt.set("edgeConfidence", 0.7);
+        REQUIRE(pTool->applyParams(psRt, &strErr));
+        QJsonObject oRt;
+        pTool->save(oRt);
+        CHECK(oRt.value(QStringLiteral("edgeSource")).toString() == QStringLiteral("ai"));
+        CHECK(oRt.value(QStringLiteral("edgeConfidence")).toDouble() == doctest::Approx(0.7));
+        CHECK(oRt.value(QStringLiteral("device")).toString() == QStringLiteral("cpu"));
+        std::unique_ptr<ITool> pOther = registry.create(QStringLiteral("FindCorner"));
+        REQUIRE(pOther);
+        pOther->load(oRt);
+        QJsonObject oRt2;
+        pOther->save(oRt2);
+        CHECK(oRt == oRt2);
+    }
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    for (int k = 0; k < 2; ++k) {
+        INFO("image ", k);
+        ResultTable t;
+        const ToolStatus e = runTool(pTool.get(), t, k == 0 ? cornerImage() : lowContrastImage());
+        INFO(t.scalar(QStringLiteral("顶点.row")).value(0).toString().toStdString());
+        REQUIRE(e == ToolStatus::Ok);
+        CHECK(std::abs(res(t, "row") - 99.5) < 0.15);   // 20261027 ZJH 评审重要 5：精修后亚像素（原来像素级、容差 1 px）
+        CHECK(std::abs(res(t, "col") - 99.5) < 0.15);
+        CHECK(res(t, "angle") == doctest::Approx(90.0).epsilon(0.002));
+    }
+    // 20261027 ZJH 搜索框罩住的区域太大：节点失败、说原因（不悄悄退回卡尺）
+    ParamSet psBig = ps;
+    psBig.set("roiA", roiMap(99.5, 1300.0, 0.0, 1250.0, 20.0));
+    REQUIRE(pTool->applyParams(psBig, &strErr));
+    HImage big; big.GenImageConst("byte", 3000, 400);
+    ResultTable tBig;
+    CHECK(runTool(pTool.get(), tBig, big) == ToolStatus::Failed);
+}
+
+// 20261027 ZJH A2-a2a：dir 的号与基准的转向——两个框对调（边 1 = 左边、朝下）dir ≈ +90°（BV 号 = atan2(Δ行, Δ列)）；
+// 件绕顶点转 θ = 5°（HALCON 口径，图上逆时针），边 1 朝向 = −θ，基准把参考系里边 1 上距顶点 60 px 的点送到转过的边上
+TEST_CASE("A2-a2a find corner: dir sign with edge 1 pointing down, and the base turns with a part rotated about the corner") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCornerTool(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    ParamSet ps;
+    ps.set("roiA", roiMap(200.0, 99.5, kPi / 2.0, 60.0, 20.0));   // 20261027 ZJH 边 1 = 左边（顶点下方）
+    ps.set("roiB", roiMap(99.5, 180.0, 0.0, 60.0, 20.0));
+    ps.set("emitBase", true);   // 20261027 ZJH 评审严重 1：要基准得开
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable tab;
+    REQUIRE(runTool(pTool.get(), tab, cornerImage()) == ToolStatus::Ok);
+    CHECK(res(tab, "dir") == doctest::Approx(90.0).epsilon(0.004));
+    {
+        const BasePoint ptId = transformBasePoint(tab.frameMat(QStringLiteral("顶点.base")), 150.0, 120.0);   // 20261027 ZJH 件没动：基准恒等
+        INFO("identity base point " << ptId.dRow << ", " << ptId.dCol);
+        CHECK(std::abs(ptId.dRow - 150.0) < 0.05);
+        CHECK(std::abs(ptId.dCol - 120.0) < 0.05);
+    }
+    // 20261027 ZJH 转 5°：原来的框（边 1 = 上边）
+    ParamSet psRot = rectCornerParams();
+    psRot.set("emitBase", true);
+    REQUIRE(pTool->applyParams(psRot, &strErr));
+    const double dTheta = 5.0 * kDegToRad;   // 20261027 ZJH 5°：框的半宽 20 px 罩得住转过的边（10° 时远端偏出框、拟合分数不够）
+    HHomMat2D hoRot;
+    hoRot.HomMat2dIdentity();
+    hoRot = hoRot.HomMat2dRotate(dTheta, 99.5 + 0.5, 99.5 + 0.5);   // 20261027 ZJH 绕顶点（像素中心口径）
+    const HImage imgRot = cornerImage().AffineTransImage(hoRot, "constant", "false");
+    ResultTable tabRot;
+    REQUIRE(runTool(pTool.get(), tabRot, imgRot) == ToolStatus::Ok);
+    INFO("corner " << res(tabRot, "row") << ", " << res(tabRot, "col") << " dir " << res(tabRot, "dir"));
+    CHECK(std::abs(res(tabRot, "row") - 99.5) < 0.3);
+    CHECK(std::abs(res(tabRot, "col") - 99.5) < 0.3);
+    CHECK(res(tabRot, "dir") == doctest::Approx(-5.0).epsilon(0.04));
+    const HHomMat2D hoB = tabRot.frameMat(QStringLiteral("顶点.base"));
+    const BasePoint pt = transformBasePoint(hoB, 99.5, 159.5);   // 20261027 ZJH 参考系里边 1 上距顶点 60 px 的点
+    const double dWantRow = res(tabRot, "row") - 60.0 * std::sin(dTheta), dWantCol = res(tabRot, "col") + 60.0 * std::cos(dTheta);
+    INFO("base point " << pt.dRow << ", " << pt.dCol << " want " << dWantRow << ", " << dWantCol);
+    CHECK(std::abs(pt.dRow - dWantRow) < 0.3);
+    CHECK(std::abs(pt.dCol - dWantCol) < 0.3);
+}
+
+// 20261027 ZJH A2 评审修正：彩色图走卡尺（重要 3）；AI 精修到亚像素、与卡尺对得上（重要 5）；框里的污点不拉偏 AI 线（重要 6）；12 位图（次要 10）
+TEST_CASE("A2-a2a review fixes: a colour image on the caliper; the AI refine matches the caliper on a sub-pixel shift; a spot in the box does not pull the AI line; a 12-bit image works") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCornerTool(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    REQUIRE(pTool->applyParams(rectCornerParams(), &strErr));
+    const HImage gray = cornerImage();
+    // 20261027 ZJH 彩色图：红通道全黑、绿 / 蓝通道是件——只取第一通道一条边都量不到，转灰之后照样量得到
+    HImage black;
+    black.GenImageConst("byte", 400, 400);
+    black = black.ScaleImage(0.0, 0.0);   // 20261027 ZJH 同 cornerImage 的写法：显式置 0
+    const HImage rgb = black.Compose3(gray, gray);
+    // 20261027 ZJH 评审次要 11：框 A 跨过顶点（中心列 110、半长 60：列 50–170），开「输出基准」、件没动——参考朝向照远端规则取 +列，基准恒等
+    {
+        ParamSet psCross = rectCornerParams();
+        psCross.set("roiA", roiMap(99.5, 110.0, 0.0, 60.0, 20.0));
+        psCross.set("emitBase", true);
+        REQUIRE(pTool->applyParams(psCross, &strErr));
+        ResultTable tCross;
+        REQUIRE(runTool(pTool.get(), tCross, gray) == ToolStatus::Ok);
+        INFO("cross corner " << res(tCross, "row") << ", " << res(tCross, "col") << " dir " << res(tCross, "dir"));
+        CHECK(std::abs(res(tCross, "dir")) < 0.3);
+        const BasePoint ptC = transformBasePoint(tCross.frameMat(QStringLiteral("顶点.base")), 150.0, 120.0);
+        INFO("cross base point " << ptC.dRow << ", " << ptC.dCol);
+        CHECK(std::abs(ptC.dRow - 150.0) < 0.1);
+        CHECK(std::abs(ptC.dCol - 120.0) < 0.1);
+        REQUIRE(pTool->applyParams(rectCornerParams(), &strErr));
+    }
+    ResultTable tRgb;
+    REQUIRE(runTool(pTool.get(), tRgb, rgb) == ToolStatus::Ok);
+    CHECK(std::abs(res(tRgb, "row") - 99.5) < 0.1);
+    CHECK(std::abs(res(tRgb, "col") - 99.5) < 0.1);
+    // 20261027 ZJH 亚像素平移 (行 +0.3, 列 +0.2)：卡尺读数当真值，AI 精修后差不到 0.15 px
+    HHomMat2D hoT;
+    hoT.HomMat2dIdentity();
+    hoT = hoT.HomMat2dTranslate(0.3, 0.2);
+    const HImage shifted = gray.AffineTransImage(hoT, "bilinear", "false");
+    ResultTable tCal;
+    REQUIRE(runTool(pTool.get(), tCal, shifted) == ToolStatus::Ok);
+    INFO("caliper " << res(tCal, "row") << ", " << res(tCal, "col"));
+    CHECK(std::abs(res(tCal, "row") - 99.8) < 0.1);
+    CHECK(std::abs(res(tCal, "col") - 99.7) < 0.1);
+    ParamSet psAi = rectCornerParams();
+    psAi.set("edgeSource", QStringLiteral("ai"));
+    psAi.set("device", QStringLiteral("cpu"));
+    REQUIRE(pTool->applyParams(psAi, &strErr));
+    ResultTable tAi;
+    REQUIRE(runTool(pTool.get(), tAi, shifted) == ToolStatus::Ok);
+    INFO("ai " << res(tAi, "row") << ", " << res(tAi, "col"));
+    CHECK(std::abs(res(tAi, "row") - res(tCal, "row")) < 0.15);
+    CHECK(std::abs(res(tAi, "col") - res(tCal, "col")) < 0.15);
+    // 20261027 ZJH 框 A 里、上边下面 9 px 处一个 4×4 暗点：它的碎边不进拟合
+    HRegion spot;
+    spot.GenRectangle1(108.0, 190.0, 111.0, 193.0);
+    const HImage spotted = gray.PaintRegion(spot, 40.0, "fill");
+    ResultTable tSpot;
+    REQUIRE(runTool(pTool.get(), tSpot, spotted) == ToolStatus::Ok);
+    INFO("spot " << res(tSpot, "row") << ", " << res(tSpot, "col") << " angle " << res(tSpot, "angle"));
+    CHECK(std::abs(res(tSpot, "row") - 99.5) < 0.15);
+    CHECK(std::abs(res(tSpot, "col") - 99.5) < 0.15);
+    CHECK(res(tSpot, "angle") == doctest::Approx(90.0).epsilon(0.002));
+    // 20261027 ZJH 精修取最强的跳变、不取第一条：上边两侧各 2 px 处一道淡线（灰度差 40）——剖面不论从哪头扫，先碰到的都是淡线
+    HRegion faint;
+    faint.GenRectangle1(102.0, 100.0, 102.0, 260.0);   // 20261027 ZJH 件里（220）一道暗线（离真边 2 px：平滑后是单独的两条边）
+    HRegion faintOut;
+    faintOut.GenRectangle1(97.0, 100.0, 97.0, 260.0);  // 20261027 ZJH 底上（40）一道亮线：剖面不论从哪头扫，先碰到的都是淡线
+    const HImage lined = gray.PaintRegion(faint, 180.0, "fill").PaintRegion(faintOut, 80.0, "fill");
+    ResultTable tLine;
+    REQUIRE(runTool(pTool.get(), tLine, lined) == ToolStatus::Ok);
+    INFO("faint line " << res(tLine, "row") << ", " << res(tLine, "col"));
+    CHECK(std::abs(res(tLine, "row") - 99.5) < 0.15);
+    CHECK(std::abs(res(tLine, "col") - 99.5) < 0.15);
+    // 20261027 ZJH 12 位图（uint2、灰度 ×16）：先拉到 0–255 再进模型
+    const HImage deep = gray.ConvertImageType("uint2").ScaleImage(16.0, 0.0);
+    ResultTable tDeep;
+    REQUIRE(runTool(pTool.get(), tDeep, deep) == ToolStatus::Ok);
+    INFO("deep " << res(tDeep, "row") << ", " << res(tDeep, "col"));
+    CHECK(std::abs(res(tDeep, "row") - 99.5) < 0.15);
+    CHECK(std::abs(res(tDeep, "col") - 99.5) < 0.15);
+}
+
+// 20261027 ZJH A2 收尾（计划「圆角件两种来源的角点重复性记进验收记录」）：圆角（半径 12）+ 中等对比（灰度差 60）+ 白噪声（幅值 8），
+// 框避开圆角；卡尺与 AI 各跑 8 次，虚拟角点（两条直边的交点）落在 (99.5, 99.5) 附近、重复性（标准差）写进 MESSAGE
+TEST_CASE("A2-a2a rounded corner with noise: caliper and AI both find the virtual corner; repeatability over 8 noisy frames") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCornerTool(registry);
+    REQUIRE(pTool);
+    QString strErr;
+    HImage base;
+    base.GenImageConst("byte", 400, 400);
+    base = base.ScaleImage(0.0, 80.0);
+    HRegion body;
+    body.GenRectangle1(100.0, 100.0, 300.0, 260.0);
+    HRegion notch;   // 20261027 ZJH 左上角 12×12 挖掉、再补一个半径 12 的四分之一圆 = 圆角
+    notch.GenRectangle1(100.0, 100.0, 111.0, 111.0);
+    HRegion disc;
+    disc.GenCircle(112.0, 112.0, 12.0);
+    const HRegion rounded = body.Difference(notch).Union2(disc.Intersection(notch));
+    const HImage clean = base.PaintRegion(rounded, 140.0, "fill");
+    for (int nSrc = 0; nSrc < 2; ++nSrc) {
+        ParamSet ps = rectCornerParams();
+        if (nSrc == 1) {
+            ps.set("edgeSource", QStringLiteral("ai"));
+            ps.set("device", QStringLiteral("cpu"));
+        }
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        double dSumR = 0.0, dSumC = 0.0, dSqR = 0.0, dSqC = 0.0;
+        const int kRuns = 8;
+        for (int k = 0; k < kRuns; ++k) {
+            const HImage noisy = clean.AddNoiseWhite(8.0);
+            ResultTable t;
+            REQUIRE(runTool(pTool.get(), t, noisy) == ToolStatus::Ok);
+            const double r = res(t, "row"), c = res(t, "col");
+            INFO("source " << nSrc << " run " << k << ": " << r << ", " << c);
+            REQUIRE(std::isfinite(r));
+            CHECK(std::abs(r - 99.5) < 0.3);
+            CHECK(std::abs(c - 99.5) < 0.3);
+            dSumR += r; dSumC += c; dSqR += r * r; dSqC += c * c;
+        }
+        const double dMeanR = dSumR / kRuns, dMeanC = dSumC / kRuns;
+        const double dStdR = std::sqrt(std::max(0.0, dSqR / kRuns - dMeanR * dMeanR));
+        const double dStdC = std::sqrt(std::max(0.0, dSqC / kRuns - dMeanC * dMeanC));
+        MESSAGE(std::string(nSrc == 0 ? "caliper" : "ai") << " rounded corner mean " << dMeanR << ", " << dMeanC << " std " << dStdR << ", " << dStdC);
+        CHECK(dStdR < 0.1);
+        CHECK(dStdC < 0.1);
+    }
+}

@@ -1,6 +1,7 @@
 #pragma once
 #include "FoundationExport.h"   // 20260902 ZJH Logger 的实现随 quartz_abi.dll 迁走，公开方法与两个自由函数需要导出宏跨边界可见
 #include <QtGlobal>
+#include <QDate>   // 20261021 ZJH HC13-P5：按天滚的当前日期
 #include <QFile>
 #include <QMutex>
 #include <QString>
@@ -54,13 +55,18 @@ private:
 };
 
 // 20260902 ZJH 滚动文件：base.log 写满 nMaxBytes 就整体后移一号，最老的删掉，磁盘占用有上限
+// 20261021 ZJH HC13-P5（设计 docs/superpowers/specs/2026-10-21-quartz-hc13-audit-hardening-design.md R5-4）：再按天滚——nRetainDays > 0 时，
+// 一行日志的日期（本地）与当前文件里的那一天不同，先把这一天的文件整批改名成带日期的归档（base.log → base.<日期>.log、base.i.log → base.<日期>.i.log），
+// 再开新的 base.log。**当前文件名照旧是 base.log**（诊断包、现场排查、脚本都认它）。归档按文件名里的日期留 nRetainDays 天、总数不超过 nMaxArchives。
+// nRetainDays = 0：只按大小滚（原行为，逐字不变）
 class RotatingFileSink : public ILogSink {
 public:
-    RotatingFileSink(const QString& strDir, const QString& strBaseName, qint64 nMaxBytes, int nMaxFiles);
-    ~RotatingFileSink() override;
-    void write(const LogEntry& e, const QString& strLine) override;
-    void flush() override;
-    QString currentPath() const;
+    // 20261021 ZJH HC13-P5：公开成员补导出宏——按天滚的用例要直接构造它、喂手写时刻的条目（同 FoundationExport.h 的惯例：只标函数、不标类）
+    QUARTZ_FOUNDATION_API RotatingFileSink(const QString& strDir, const QString& strBaseName, qint64 nMaxBytes, int nMaxFiles, int nRetainDays = 0, int nMaxArchives = 200);
+    QUARTZ_FOUNDATION_API ~RotatingFileSink() override;
+    QUARTZ_FOUNDATION_API void write(const LogEntry& e, const QString& strLine) override;
+    QUARTZ_FOUNDATION_API void flush() override;
+    QUARTZ_FOUNDATION_API QString currentPath() const;
     // 20260902 ZJH 当前文件打不开的次数：磁盘满、目录被删、被别的进程独占时日志会整段丢，靠这个数才查得出来。
     // 原子只是为了让别的线程读它不算数据竞争，写它的永远只有写线程
     quint64 openFailureCount() const { return m_nOpenFailures.load(std::memory_order_relaxed); }
@@ -68,10 +74,20 @@ private:
     QString pathOf(int nIndex) const;   // 20260902 ZJH 0 = base.log，i = base.i.log
     bool    openCurrent();
     void    rotate();
+    // 20261021 ZJH HC13-P5：按天滚的几件事（只在写线程上调）
+    void    noteDayOf(qint64 nTsMs);                         // 20261021 ZJH 这一行的日期跟当前文件的那一天不同就滚
+    void    rollDay();                                       // 20261021 ZJH 当前这一天的文件整批改成带日期的归档、开新文件
+    void    pruneArchives(const QDate& dateToday);           // 20261021 ZJH 删超过保留天数 / 总数上限的归档
+    static constexpr int kMaxSameDayTags = 100;             // 20261021 ZJH 同一天归档撞名时最多试到第几个序号
     const QString m_strDir;
     const QString m_strBaseName;
     const qint64  m_nMaxBytes;
     const int     m_nMaxFiles;
+    const int     m_nRetainDays;    // 20261021 ZJH HC13-P5：归档留几天（0 = 不按天滚）
+    const int     m_nMaxArchives;   // 20261021 ZJH HC13-P5：归档总数上限
+    QDate         m_dateCurrent;    // 20261021 ZJH HC13-P5：当前 base.log 里是哪一天的（无效 = 还不知道）
+    qint64        m_nDayStartMs = 0;   // 20261021 ZJH HC13-P5：m_dateCurrent 那一天本地零点的时刻（判同一天不必每行转日期）
+    qint64        m_nDayEndMs = 0;     // 20261021 ZJH 次日零点
     QFile         m_file;
     // 20260902 ZJH 滚动坏掉了（rename 失败，多半是别的进程占着归档文件）。坏着的时候每 100 次写才重试一次滚动：
     // 不退避的话每写一行都要做一次完整滚动（删 + 一串 rename + 重开），写线程会被 I/O 打死。只在写线程上读写，不用原子
@@ -105,6 +121,9 @@ struct LoggerConfig {
     int      nMaxFiles = 20;
     int      nRingCapacity = 2000;
     LogLevel minLevel = LogLevel::Info;
+    // 20261021 ZJH HC13-P5（设计 R5-4）：按天滚——归档（quartz.<日期>.log）留几天；0 = 只按大小滚（原行为）。归档总数上限另有 nMaxArchives
+    int      nRetainDays = 30;
+    int      nMaxArchives = 200;
 };
 
 // 20260902 ZJH 进程唯一的日志器（设计文档 §4.5）。调用方只把条目推进有界队列，写盘在独立线程；

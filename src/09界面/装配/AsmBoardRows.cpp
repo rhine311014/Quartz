@@ -476,8 +476,15 @@ QString asmSlotNewName(const assembly::AssemblyDef& def, const QString& strBase)
 }
 
 assembly::AsmSlotMode asmSlotDefaultMode(const QString& strToolType) {
-    // 20261011 ZJH 读码识别类（工具目录的「读码识别」）：读不出来就是这件不能用，缺省影响回复；其余缺省只记录
-    return ToolCatalog::info(strToolType).category == ToolCategory::Code ? assembly::AsmSlotMode::Affect : assembly::AsmSlotMode::Record;
+    // 20261011 ZJH 读码识别类（工具目录的「读码识别」）：读不出来就是这件不能用，缺省影响回复；其余缺省只记录。
+    // 20261027 ZJH A1（裁定 A1-3）：OCR 搬进「AI」类后照旧影响回复（按类型点名：同类的三个深度学习工具照旧只记录）
+    const bool bAffect = ToolCatalog::info(strToolType).category == ToolCategory::Code || strToolType == QLatin1String("Ocr");
+    return bAffect ? assembly::AsmSlotMode::Affect : assembly::AsmSlotMode::Record;
+}
+
+bool asmSlotToolOffered(const ToolInfo& ti) {
+    if (ti.bHiddenByDefault) return false;   // 20261027 ZJH 缺省隐藏的不列
+    return ti.category == ToolCategory::Measure || ti.category == ToolCategory::Code || ti.category == ToolCategory::Match || ti.category == ToolCategory::Ai;
 }
 
 QString asmSlotDefaultPosition(const assembly::AssemblyDef& def) {

@@ -489,6 +489,29 @@ bool NodeSetupController::bvContentNamed() const {
            && !pNode->params.value(bvKeyProducts()).toString().trimmed().isEmpty();      // 20261007 ZJH 且按品种
 }
 
+QString NodeSetupController::modelCacheOf(const QString& strAssetPath) {
+    // 20261025 ZJH 资产文件名 = <节点><模板名片段><后缀>；形状匹配的模型主干 = 参考图去掉最后一个扩展名（ShapeMatchTool::assetStemOf）= <节点><模板名片段>.ref
+    for (const QString& strSuffix : {QStringLiteral(".ref.png"), RegionEditSession::fileSuffix(RegionEditSession::Kind::Mask), RegionEditSession::fileSuffix(RegionEditSession::Kind::Clutter)}) {
+        if (strAssetPath.endsWith(strSuffix)) return strAssetPath.left(strAssetPath.size() - strSuffix.size()) + QStringLiteral(".ref.model.json");
+    }
+    return QString();   // 20261025 ZJH 认不出：没有要作废的
+}
+
+QStringList NodeSetupController::inPlaceAssetFiles(const QString& strStation, const QString& strNode) const {
+    const vision::StationDef* pDef = m_solution.station(strStation);              // 20261025 ZJH 工位
+    const vision::FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;    // 20261025 ZJH 节点
+    if (!pNode) return {};                                                         // 20261025 ZJH 方案里没有：没有文件可言
+    // 20261025 ZJH 按品种的 BV 粗定位节点按内容命名（同 bvContentNamed）：新内容新文件名，旧的不动——不用快照
+    if (pNode->strType == bvRoughLocateType() && !pNode->params.value(bvKeyProducts()).toString().trimmed().isEmpty()) return {};
+    // 20261025 ZJH 与 saveWorkingImageAsReference / onRegionFinish 同一口径：<配方>/<资产前缀>/<工位>/<节点><模板名片段><后缀>
+    // 20261025 ZJH 评审 8：模板名片段不靠控制器此刻的目标（templateFilePart 在没点名模板时按目标判 BV——目标可能还是上一个节点）
+    const QString strTpl = m_strCurTemplate.isEmpty() ? QString() : templateFilePart();
+    const QString strBase = foundation::Paths::recipes() + QLatin1Char('/') + vision::assetPrefixOf(m_solution) + QLatin1Char('/') + strStation
+                            + QLatin1Char('/') + strNode + strTpl;
+    return {strBase + QStringLiteral(".ref.png"), strBase + RegionEditSession::fileSuffix(RegionEditSession::Kind::Mask),
+            strBase + RegionEditSession::fileSuffix(RegionEditSession::Kind::Clutter)};
+}
+
 bool NodeSetupController::writeContentNamed(const QString& strDir, const QString& strStem, const QString& strSuffix,
                                             const std::function<void(const QString& strTmpPath)>& fnWrite, QString* pFileName, QString* pErr) const {
     // 20261007 ZJH 临时文件与正式文件同目录（改名是同卷原子操作）；名字带随机串，并发 / 残留都不撞
@@ -750,10 +773,12 @@ void NodeSetupController::onRegionRestore() {
     m_view.setRegionInfo(tr("已还原成刚打开时的样子"));
 }
 
-void NodeSetupController::onRegionUndo() {
-    if (!m_session.active()) return;
-    if (!m_session.undo()) hint(tr("没有可撤销的图形"), true);
+bool NodeSetupController::onRegionUndo() {
+    if (!m_session.active()) return false;
+    const bool bUndone = m_session.undo();   // 20261025 ZJH P2-b4a：撤没撤成
+    if (!bUndone) hint(tr("没有可撤销的图形"), true);
     refreshRegionOverlay();
+    return bUndone;
 }
 
 void NodeSetupController::onRegionClear() {

@@ -70,6 +70,9 @@ add_library(quartz_assembly STATIC
     AsmTriggerHub.cpp
     AsmPlcPoller.h
     AsmPlcPoller.cpp
+    # 20261018 ZJH Q13e-T4 数字 I/O 触发：动作输入线按电平轮询、四相握手（照 PLC 命令字），走触发中枢（来源 IO）
+    AsmIoListener.h
+    AsmIoListener.cpp
     # 20261010 ZJH Q1-8 计算核心（按 AlignEngine FACO 顺序：像素 → 平台、补偿、目标轴修正、按点数求解、四个输出量、超限）
     AsmCompute.h
     AsmCompute.cpp

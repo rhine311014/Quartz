@@ -91,7 +91,18 @@ const QVector<abi::ParamSpec>& ImageSourceParams::specs() {
         idx.strDependKey = QStringLiteral("source");
         idx.lstShowWhen = {QStringLiteral("camera")};
         idx.strTip = QStringLiteral("多帧采集工位：取这一组里的第几帧（0 起，-1 = 整组多通道）；普通工位保持 0");
-        return QVector<abi::ParamSpec>{gray, src, file, fps, idx};
+        // 20261026 ZJH P2-c1（裁定 P2c-4）：相机——多相机工位里这个图像源读哪台的帧（工位相机之一）；空 = 工位第一台。只在相机来源下显示
+        abi::ParamSpec cam;
+        cam.strKey = QStringLiteral("camera");                // 20261026 ZJH 方案 JSON 里的键
+        cam.strLabel = QStringLiteral("相机");                 // 20261026 ZJH 属性表上的名字
+        cam.tier = abi::ParamTier::Field;                     // 20261026 ZJH 现场层就看得见
+        cam.strGroup = QStringLiteral("采集");                 // 20261026 ZJH 与来源、帧序号同一组
+        cam.type = abi::ParamType::Text;                      // 20261026 ZJH 相机名（P2-c3 图像源页给下拉）
+        cam.varDefault = QString();                           // 20261026 ZJH 空 = 工位第一台
+        cam.strDependKey = QStringLiteral("source");          // 20261026 ZJH 只在相机来源下显示
+        cam.lstShowWhen = {QStringLiteral("camera")};
+        cam.strTip = QStringLiteral("多相机工位：读哪台相机的图（工位相机之一）；空 = 工位第一台。单相机工位留空");
+        return QVector<abi::ParamSpec>{gray, src, file, fps, idx, cam};
     }();
     return s_vecSpecs;
 }
@@ -103,6 +114,7 @@ bool ImageSourceParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_strImageFile = checked.value(QStringLiteral("imageFile")).toString();
     m_dFps = checked.value(QStringLiteral("fps")).toDouble();   // 20260909 ZJH validate 已按 [0.1,200] 钳过、缺键已填缺省 10
     m_nFrameIndex = checked.value(QStringLiteral("frameIndex")).toInt();   // 20260929 ZJH M9 C6c：validate 已钳到 [-1,63]、缺键填 0
+    m_strCamera = checked.value(QStringLiteral("camera")).toString().trimmed();   // 20261026 ZJH P2-c1：缺键填空（= 主帧）
     return true;
 }
 void ImageSourceParams::toJson(QJsonObject& o) const {
@@ -111,6 +123,7 @@ void ImageSourceParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("imageFile"), m_strImageFile);
     o.insert(QStringLiteral("fps"), m_dFps);
     o.insert(QStringLiteral("frameIndex"), m_nFrameIndex);   // 20260929 ZJH M9 C6c
+    if (!m_strCamera.isEmpty()) o.insert(QStringLiteral("camera"), m_strCamera);   // 20261026 ZJH P2-c1：没设不写（老方案存盘逐字节不变）
 }
 void ImageSourceParams::fromJson(const QJsonObject& o) {
     m_bToGray = o.value(QStringLiteral("toGray")).toBool(true);
@@ -121,5 +134,6 @@ void ImageSourceParams::fromJson(const QJsonObject& o) {
     // 相机节拍在跑，这里只保证"缺键不会变成 0 fps"这条底线）
     m_dFps = o.value(QStringLiteral("fps")).toDouble(10.0);
     m_nFrameIndex = o.value(QStringLiteral("frameIndex")).toInt(0);   // 20260929 ZJH M9 C6c：老方案没有这个键 = 第一帧（单帧工位就是那一帧）
+    m_strCamera = o.value(QStringLiteral("camera")).toString().trimmed();   // 20261026 ZJH P2-c1：老方案没有这个键 = 主帧
 }
 }

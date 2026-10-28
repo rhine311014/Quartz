@@ -4,11 +4,16 @@
 #include "CheckItemTable.h"
 #include "StationPopOut.h"   // 20260915 ZJH M8-T3 第二刀（U-15）：工位独立弹窗
 #include "BoundWidgets.h"   // 20260915 ZJH M8-T3 第三刀（U-01）：数值 / 指示灯 / 按钮控件
+#include "ExposeBinding.h"   // 20261019 ZJH Q14c：开放项连接（成员缓存的值类型）
+#include "ViewWidgets.h"     // 20261019 ZJH Q14d：对话框按钮 / 选项卡视图 / 对话框窗口（成员里的 QPointer 要完整类型）
+#include "DataVizModel.h"    // 20261019 ZJH Q14e：趋势缓存（成员按值持一份）、表格每格的值
 #include "LinkBridge.h"        // 20260914 ZJH 跨线协调：主从三个推送出口的桥（setLinkBridge 的参数类型）
 #include "LinkStatusStrip.h"   // 20260914 ZJH 主从状态横栏（成员指针）
 #include "PreviewBridge.h"
 #include "LayoutSet.h"      // 20260915 ZJH M8-T3：两套画面（按登录角色选一套上屏）
+#include "SetupGateDialog.h"  // 20261027 ZJH P2-h5：闸门框的钩子（成员按值持一份）
 #include "ScreenLayout.h"   // 20260914 ZJH 用户 09-14「界面编辑」：成员按值持一份当前布局   // 20260914 ZJH 预览帧桥：成员指针 + setPreviewControl 的参数类型
+#include "UiDoc.h"          // 20261019 ZJH Q14a：画面文档（视图 / 运行视图，取代两套 12 × 8 画面），成员按值持一份
 // 20260922 ZJH 窗口收敛第②步：调机态的编辑区部件由 FlowEditController 交过来（见 setFlowEditor），
 // 本窗口只按 QWidget* 摆它们，不需要认识 FlowCanvas / FlowListView 的具体类型。
 // 仍然要 FlowCanvasModel.h：里面的自由函数 shouldReloadFlow 是"要不要重装"的判据（纯函数，有单元用例）
@@ -37,12 +42,14 @@
 #include "AlignManualPick.h"    // 20261007 ZJH BV 对位 P2-5b：就地手动选点的队列（按值持有）
 #include "AlignDisplaySwitch.h" // 20261007 ZJH BV 对位 P2-5b：FCPI 切显示工位（按值持有）
 #include "AssemblyHooks.h"      // 20261010 ZJH Q1-13：装配界面的钩子（按值持有，setAssemblyHooks 的参数类型）
+#include "LineVerdict.h"        // 20261026 ZJH P2-e1：整线判定的结论（setLineVerdict 的参数类型）
 #include "TemplateStatus.h"     // 20261011 ZJH Q3-T5：模板状态行与连续定位失败计数（按值持有一份计数器）
 #include "ImageSetPanel.h" // 20260915 ZJH M3-T3：图集 / 模拟运行（调机态第 ② 步的面板）
 #include "ImageSetStats.h" // 20260925 ZJH B8：图集统计按工位留一份，「④ 判定」总表的实测列用
 #include "LimitSheet.h"    // 20260928 ZJH ⑤b P7c：LineValues（判定总表快照的值类型）
 #include "StatusFooter.h"
 #include "ToolRegistry.h"
+#include "GridTiles.h"     // 20261026 ZJH P2-e2：生产网格的格子规划（成员 m_vecGridTiles）
 #include "TopBar.h"
 #include "VerdictBlock.h"
 #include <QSet>   // 20260925 ZJH B3：通信断开时刻与已报警集合
@@ -50,12 +57,14 @@
 #include <QMainWindow>
 #include <QMap>
 #include <QPointer>   // 20260914 ZJH M1-T2：m_pRecipes 不靠销毁顺序保命
+#include "AsmVarsUndo.h"   // 20261025 ZJH P2-b5c：在等的装配标定（AsmCalibUndoToken 值成员）
 #include <QTimer>   // 20260907 ZJH U1-c Task 3：单帧超时轮询定时器按值持有（见 m_stepTimer），不是前置声明得了的指针
 #include <QVector>
 #include <QHash>   // 20260915 ZJH M8-T3 第二刀：m_mapPopOuts
 #include <functional>   // 20260904 ZJH 缺陷 2：启停控制以 std::function 回调注入，窗口不认识装配器
 
 class QShortcut;
+class QStackedWidget;  // 20261027 ZJH P2-h6：生产画面里打开的视图层的栈（只在 .cpp 里 new）
 class QLabel;          // 20260914 ZJH M1-T1：Setup 面板容器里的占位提示，只在 .cpp 里 new
 class QGridLayout;     // 20260914 ZJH 用户 09-14「界面编辑」：中央区的 12×8 网格   // 20260907 ZJH U1-c Task 3：N / → 两个「下一帧」快捷键，只在 .cpp 里 new，头文件用前置声明即可
 
@@ -64,15 +73,28 @@ namespace quartz::ui {
 // 20260922 ZJH 窗口收敛第②步：调机态的编辑区部件由它交过来（setFlowEditor）。
 // 只用到指针，前向声明即可——本窗口不碰它的任何具体方法，除了 openStation / setPanelsDetached
 class FlowEditController;
+class ElidedChip;   // 20261026 ZJH P2-e1：整线条（会让路的标签，只在 .cpp 里 new）
+class UndoSession;      // 20261025 ZJH P2-b：方案会话的撤销栈（组合根建、交进来）
+class FreePlacer;       // 20261019 ZJH Q14a：生产态自由摆放（只在 .cpp 里 new）
+class ViewLayer;        // 20261027 ZJH P2-h6：生产画面里打开的视图层
+class TableWidget;          // 20261019 ZJH Q14e：表格（只在 .cpp 里 new）
+class FunctionPlotWidget;   // 20261019 ZJH Q14e：函数图（只在 .cpp 里 new）
+class UiDesignerPage;   // 20261019 ZJH Q14a：调机态第 4 号子页「界面设计」（本窗口建、只摆）
+struct UiDesignContext; // 20261019 ZJH Q14a：打开设计页时组合根给的东西
 class AsmStageBoard;    // 20261010 ZJH Q1-13：阶段板（装配工位在调机态时换掉编辑器的图像格）
 class AsmTracePanel;    // 20261010 ZJH Q1-13：工步追踪面板（换掉编辑器的画布格）
 class AsmInspector;     // 20261011 ZJH Q2a-T8：检查器（装配工位时右栏页签多一页）
 class TemplatePage;     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
 class AsmWizardPage;    // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
 class PrecisionCheckPage;   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
+class RecipeManagerPage;   // 20261027 ZJH P2-h1：配方管理页
+class SystemSettingsPage;  // 20261027 ZJH P2-h2：系统设置页
 class SolutionGate;     // 20261011 ZJH Q2c-T11：方案保护的界面闸
 class AsmDashboard;          // 20261011 ZJH Q3-T5：装配看板（内建面板 asmBoard）
 class TemplateStatusPanel;   // 20261011 ZJH Q3-T5：模板状态（内建面板 tplStatus）
+class SideTabsPanel;         // 20261022 ZJH 界面 P1-b：右栏页签（内建面板 sideTabs）
+class SetupStationList;      // 20261024 ZJH P2-a3：调机态左栏工位列表（只在 .cpp 里 new）
+struct NewStationRow;        // 20261024 ZJH P2-a3：「加工位」框交来的一行（NewSolution.h）
 class TemplateStatusService; // 20261015 ZJH Q12c-T3：模板状态服务（后台读版本库，两块面板共用一份）
 
 class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
@@ -103,28 +125,78 @@ public:
     void setCommLinksProvider(std::function<QVector<CommLinkInfo>()> fn) { m_fnCommLinks = std::move(fn); }
     // 20260927 ZJH ① 结果落库与按条件存图（修订 v2 R25）：落盘出口的状态快照（组合根注入）。不注入 = 底栏不显示「存图」格
     void setPersistStatusProvider(std::function<vision::PersistStatus()> fn) { m_fnPersistStatus = std::move(fn); }
-    // 20260927 ZJH ① 点底栏「存图」格时开存储设置（组合根注入；它自己过权限门）
-    void setOpenStorageFn(std::function<void()> fn) { m_fnOpenStorage = std::move(fn); }
+    // 20261027 ZJH P2-h2：系统设置页（组合根开机时注入保存存储设置、用户表、日志快照、诊断包；原来每次打开时现建对话框）
+    SystemSettingsPage* settingsPage() const;
+    QVector<ViewLayer*> viewLayers() const;   // 20261027 ZJH P2-h6：此刻打开的视图层（自底向上；用例看）
+    // 20261027 ZJH P2-h3（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：设备窗口 / 对位窗口挂成调机态的第 6 / 7 号子页（原来各是一个顶层窗口，
+    // 里面的确认框 / 选文件框是第 3 级）。组合根开机时交过来：本类换父一次（还没露过面）、之后按页号上下（同模板页）；
+    // fnEnter = 切进来时刷（原来 open 里做的）、fnLeave = 离开时冲刷（原来关窗做的：防抖中的改动写掉、退预览、停回读）。不交 = 顶栏入口照旧发 deviceRequested / alignRequested
+    void setDevicePage(QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave);
+    // 20261027 ZJH P2-h5（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：进调机的闸门框——组合根注入用户表与改口令 / 「稍后」名单；
+    // 注入后从生产态进调机（顶栏「调机」、模板设置、看板跳转）只弹这一个框（身份 / 改口令 / 方案口令 / 接管按需露）；不注入 = 照旧一道一道问
+    void setSetupGateHooks(SetupGateHooks hooks);
+    void setAlignPage(QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave);
     // 20260904 ZJH 终审 C1：strSolutionPath 是「这份方案是从哪个文件读进来的」，关窗自动存要原样写回它。
+    // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     // 空串 = 内建缺省方案（main.cpp 既没收到 --solution、recipes/default.json 也不存在），此时存回
     // Solution::defaultPath() 并顺带把这个文件建出来。窗口自己无从得知来源（Solution 不记录加载路径），
     // 只能由构造方给——否则 --solution 打开的方案，改动会写进 default.json，两个文件同时被毁
     RunWindow(vision::Solution& solution, const vision::ToolRegistry& registry,
               const QVector<vision::PluginRecord>& records, const QString& strSolutionPath = QString(),
               QWidget* pParent = nullptr);
+    // 20261019 ZJH Q14d 评审 A-S1：析构——先断开对话框连到本窗口的信号（见定义处）
+    ~RunWindow() override;
 
     // 20260914 ZJH M1-T2（D4）：由组合根注入换型能力。**不在构造函数里收**，同 setRunControl 的既有做法——
     // RecipeManager 要先拿到装配器的三个回调才可用，而装配器在 main.cpp 里建得比窗口晚。
     // 传指针不传引用：没有方案库时（headless/测试）允许不注入，此时下拉不显示、换型入口整个不存在
     void setRecipeManager(vision::RecipeManager* pManager, const QString& strRecipeDir);
+    // 20261024 ZJH P2-a3：调机态左栏「＋ 加工位 / 删除工位」交给组合根的两样（产线闸 → 改方案 → 清孤儿配方键 → 重装 → 重铺，见 StationEdit.h）。
+    // 交回真 = 已改进方案（*pErr 非空时是附带的告警）；假 = 没改、*pErr 写原因。没注入 = 左栏照样列工位，加 / 删两颗按钮藏起
+    struct StationEditUiHooks {
+        std::function<bool(const NewStationRow& row, QString* pErr)>  fnAdd;      // 20261024 ZJH 加一个工位（「加工位」框交来的一行）
+        std::function<bool(const QString& strStation, QString* pErr)> fnRemove;   // 20261024 ZJH 删一个工位（装配工位连它的位置工位）
+        std::function<bool(const QString& strStation, const QString& strNewName, QString* pErr)> fnRename;   // 20261024 ZJH P2-a5 改工位名（盘上一起搬）
+    };
+    void setStationEditHooks(StationEditUiHooks hooks);
+    // 20261024 ZJH P2-a4：「新建配方」框里那句「PLC 怎么按号换到它」（组合根按机器配置现算：控制块启没启用、基址）；没给 = 不说
+    void setPlcRecipeHowFn(std::function<QString()> fn) { m_fnPlcRecipeHow = std::move(fn); }
+    SetupStationList* setupStationList() const { return m_pStationList; }   // 20261024 ZJH 用例：调机态左栏工位列表
+    // 20261024 ZJH P2-a2：开「新建方案」框（第 2 级）——过权限闸（管理配方）与产线闸（同换型），建成后重扫方案库、切到新方案的第一个配方。
+    // 顶栏「新建方案…」与组合根「开机没有方案」两处调；没接方案库时什么都不做。交回是否建成并切过去
+    bool showNewSolutionDialog();
     // 20260922 ZJH **窗口收敛第②步：把流程编辑器的部件接管过来**（D1：三窗口收敛为一主窗口）。
     // main.cpp 在两者都建好之后调一次。本窗口从此在调机态摆这些部件，
     // FlowEditController 不再显示自己（setPanelsDetached(true)），但仍是它们的逻辑主人。
     // 传 nullptr = 不接管（无头 / 测试宿主），调机态退回没有编辑区的老排法
     void setFlowEditor(FlowEditController* pEditor);
+    // 20261025 ZJH P2-b（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md P2b-5 / P2b-7）：方案会话的撤销栈——顶栏「↶ / ↷」、
+    // 全窗口 Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z 走它（编辑器自己那几处快捷键由编辑器停掉，见 FlowEditController::setUndoSession，所以要在它之后调）；
+    // 只在调机态露面、响应；进调机态先核一次方案有没有在栈外被改过（生产时 PLC / 远程写参数）。nullptr = 没有（无头 / 测试宿主）
+    // 20261025 ZJH P2-b2：本窗口还给会话挂「写回过盘上文件之后」（重扫方案库），其余钩子在组合根与编辑器
+    void setUndoSession(UndoSession* pSession);
+    UndoSession* undoSession() const { return m_pUndoSession; }
+    bool undoGate(QString* pWhy) const;              // 20261025 ZJH 窗口这一侧此刻能不能撤：只在调机态（P2b-5）
+    // 20261025 ZJH 顶栏按钮与快捷键同一条路，结果写底栏；P2-b3：交回同一句（设备窗口里按 Ctrl+Z 在它自己的页脚也说），*pOk = 撤成了、没有告警
+    QString undoRedo(bool bUndo, bool* pOk = nullptr);
+    // 20261025 ZJH 已写进方案的改动事后登记成一步（判定总表、上下限框、开放参数控件；没有会话、生产态不做事）；strMergeKey 见 UndoSession::recordApplied
+    void recordUndoStep(const QString& strText, const QString& strMergeKey = QString());
+    // 20261025 ZJH P2-b5a：一次结构性动作（装配改表 / 卡槽 / 向导 / 一键调优……）包成撤销栈里的一步——动手前 undoStepBegin（调机态、接了会话：
+    // 先核栈外写入、交回改前；不登记时交回空），做完 undoStepEnd（改前空 = 不登记；方案没变不压；记上了底栏带「撤销这一步」）
+    QByteArray undoStepBegin();
+    void undoStepEnd(const QString& strText, const QByteArray& baBefore, bool bHint = true);   // 20261025 ZJH 评审：bHint 假 = 不挂底栏提示（调用方自己有提示）
+    // 20261025 ZJH P2-b5a：包过撤销的那一份（用例经它调）——别再回灌给 setAssemblyHooks（会再包一层、一下登记两步）
+    const AssemblyHooks& assemblyHooks() const { return m_asmHooks; }
+    // 20261025 ZJH P2-b5c：这一次装配标定发出去之前叫——取一份标定文件与引擎变量，轮询到这个工位下一次标定完成再登记一步（调机态才登记；
+    // 撤销只撤标定结果，平台不走回去）。阶段板「标定」包装里自己叫，向导发标定由组合根叫
+    // 20261026 ZJH 评审 3a：发标定（fnFire）并等这一次完成再登记——发之前取一份，发出去了才开始等（没发出去不动已在等的那一份；
+    // 同一工位已在等一次：留着那一份，它的「改前」更早）。交回 fnFire 的结论
+    bool watchCalibForUndo(const QString& strStation, const std::function<bool()>& fnFire);
+    // 20261026 ZJH P2-c3 评审 I5：要做这个工位的标定——两道闸（调机态、标定权限）过了才发 calibRequested。顶栏「标定」与图像源页「去标定…」共用
+    void requestCalibration(const QString& strStation);
     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」（组合根建好页面与控制器后交进来；nullptr = 没有这一页，顶栏不出两段切换）
     void setTemplatePage(TemplatePage* pPage);
-    // 20261011 ZJH Q2c-T9：调机态子页（0 = 工作台、1 = 模板制作）。切页只换摆法，不换父
+    // 20261011 ZJH Q2c-T9：调机态子页（0 = 工作台、1 = 模板制作；2 新建装配工位、3 精度体检、20261019 ZJH Q14a：4 界面设计——开着才去得了，离开第 4 页 = 完成）。切页只换摆法，不换父
     void setSetupPage(int nPage);
     // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」4 步向导（组合根建、本窗口只摆；顶栏第三段进出）
     void setAsmWizardPage(AsmWizardPage* pPage);
@@ -134,6 +206,21 @@ public:
     PrecisionCheckPage* precisionPage() const;
     void openPrecisionPage(QString strStation);   // A 面「精度体检」：切调机态第四页并选中这个工位（权限同进调机）
     int setupPage() const { return m_nSetupPage; }
+    RecipeManagerPage* recipePage() const;   // 20261027 ZJH P2-h1：配方管理页（用例核对；没打开过 = 空）
+    // 20261027 ZJH P2-h2：开系统设置页，停在 nSection 那一节（值同 SystemSettingsPage::Section：0 常规 / 1 存储与存图 / 2 用户 / 3 日志与诊断）。
+    // 顶栏「系统设置」开常规、底栏「存图」格开存储；要「系统设置」能力（操作员点了弹登录框提权）。两态都能开：盖住面板区，「‹ 返回」回原来的画面
+    void openSystemSettings(int nSection = 0);
+    bool settingsPageOpen() const { return m_bSettingsOpen; }
+    // 20261019 ZJH Q14a（设计 R6 / R7）：调机态第 4 号子页「界面设计」——就地盖满中央区（同模板制作页的盖页做法，不弹窗）。
+    // 组合根在「界面」被点之后交上下文（文档、工位目录、方案类型、存盘函数——路径在打开时已绑定）；已开着就只切过去（不重开，撤销历史还在）。
+    // 「完成」/ 切到别的子页 → 把文档交给运行画面（setUiDoc）、存完、关会话；回生产态 → 先把文档交过去（页面留着，切回调机接着改，等于 MERLIC「启动 Frontend」）；
+    // 换型 / 换成没有改界面权限的人 → closeUiDesigner（存到打开时的方案旁边再关）。关窗前存完
+    void openUiDesigner(const UiDesignContext& ctx);
+    void closeUiDesigner();   // 20261019 ZJH 存完关掉（换型 / 换人时组合根调；正停在设计页时先离开它）
+    // 20261019 ZJH 换型时组合根调（评审 B-3）：设计页开着先存到打开时的方案旁边再关（R7），再按 fnLoad 读新方案的画面上屏。
+    // 先关后读：重读同一份方案时也读到刚存的那份
+    void reloadUiDoc(const std::function<UiDoc()>& fnLoad);
+    UiDesignerPage* uiDesigner() const;   // 20261019 ZJH 设计页（用例核对；没打开过为空）
     // 20261011 ZJH Q2c-T11 方案保护（ADR 0009）：组合根交进来的界面闸。进调机态、改 BV 模板、生产态开模板设置、配方对比 / 推送前问口令；
     // 换人清掉解锁、换型只留新方案那把锁，锁着时待在调机态的强制回生产态。nullptr = 不问（无头 / 测试宿主）
     void setSolutionGate(SolutionGate* pGate);
@@ -151,17 +238,27 @@ public:
 
     // 20260914 ZJH 用户 09-14 要求的「界面编辑」：换一份布局并立刻生效。
     // **只作用于生产态那一屏**——调机态用固定排法（理由见 applyPanels）。本类不存盘，存哪儿是调用方的事
-    void setScreenLayout(const ScreenLayout& layout);
-    // 20260915 ZJH M8-T3（U-01）：两套画面。收整套，按 PermGuard 当前角色挑一套上屏；之后角色变了（登录/注销）自动换屏。
-    // setScreenLayout 保留给"只换当前这一屏"的场合（用例 / 预览），生产接线走这里
-    void setLayoutSet(const LayoutSet& set);
-    const LayoutSet& layoutSet() const { return m_layoutSet; }
+    // 20261019 ZJH Q14a（设计 docs/superpowers/specs/2026-10-19-quartz-q14a-designer-design.md R3 / R13）：收整份画面文档（取代 M8-T3 的两套 12 × 8 画面
+    // setScreenLayout / setLayoutSet），先让没被人改过的出厂随方案类型换（adaptUiDocToSolution，不落盘），再按 PermGuard 当前角色挑它的运行视图上屏；
+    // 之后角色变了（登录 / 注销）自动换运行视图
+    void setUiDoc(const UiDoc& doc);
+    const UiDoc& uiDoc() const { return m_uiDoc; }   // 20261019 ZJH 此刻的画面文档（用例核对）
+    QString runViewId() const { return m_strRunView; }   // 20261019 ZJH Q14a：此刻上屏的运行视图编号（用例核）
+    QWidget* panelHost() const { return m_pPanelHost; }  // 20261019 ZJH Q14a：中央区（用例核自由摆放的几何）
+    QWidget* panelWidgetOf(const QString& strKind) const { return panelWidget(strKind); }   // 20261019 ZJH 内建面板的部件（用例核种类表最小尺寸不小于部件下限，评审 A-5）
 
     // 20260914 ZJH 跨线协调（架构线 → 界面线）：主从状态上屏。组合根把桥递进来，本窗口只接信号、摆状态条。
     // fnRealign 是「复位对齐」按下去要做的事（LinkAssembler::realignParts），fnMissed 是漏件累计的取数口
     // （partStats().nMissed，可在界面线程调；它没有推送出口，随每次刷新顺手读一次）。
     // 传指针不传引用：主从没配时（单机/测试）允许不注入，此时状态条整条不出现
     void setLinkBridge(LinkBridge* pBridge, std::function<void()> fnRealign, std::function<quint64()> fnMissed);
+    // 20261026 ZJH P2-e1（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-5）：单机整线条——换了一段（装配 / 开线 / 单次运行，整线判定的换段回调排队交来）
+    // 先摆一次（少于两个参与工位藏起来；记下段号），每判完一件交一次（主线程上调）：段号不是这一段的丢掉（上一段排在路上的），同一段累计倒退的丢掉
+    //（两条线程各自锁外交、排队先后可能反）。主从横栏露着时不露（主机有自己的整线判定；方案带主从时参与工位本来就是空的）
+    void setLineVerdictStations(const QStringList& lstStations, quint64 nGeneration = 0);
+    void setLineVerdict(const vision::LineVerdict& v, quint64 nPass, quint64 nTotal);
+    QString lineVerdictCaption() const;      // 20261026 ZJH 整线条此刻的全文（用例看）
+    bool lineVerdictBarShown() const;        // 20261026 ZJH 整线条露没露（用例看）
     // 20260915 ZJH M3-T5：报警中心与日志快照由组合根注入——窗口不认识 Logger 单例、也不认识报警从哪来。
     // 报警面板订阅中心；每新增一条在底栏提示 5 秒（面板缺省不上屏，提示是现场第一时间看到它的地方）
     void setAlarmCenter(AlarmCenter* pCenter);
@@ -181,7 +278,6 @@ public:
     // 20260925 ZJH B8：一批图集跑完的统计（组合根在 BatchRunner::finished 里算好交来，与节点设置窗口判定页同一份）。
     // 按工位存；「④ 判定」总表的实测列优先用它（新型号上线时只有它）
     void setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats);
-    const ScreenLayout& screenLayout() const { return m_screenLayout; }
 
     // 20261015 ZJH Q13a-T3：启停交给产线运行时（设计 docs/superpowers/specs/2026-10-15-quartz-q13a-line-runtime-design.md §3、§6）。
     // 原来是组合根注入的三个回调（启动 / 停止 / 在不在跑，20260904 缺陷 2 那一版）；现在窗口只认运行时：按钮下命令、状态随它的
@@ -220,12 +316,10 @@ signals:
     void editFlowRequested();
     // 20260914 ZJH 用户 09-14 要求的「界面」入口被点了（已过生产态那道闸），组合根据此打开布局编辑
     void uiEditRequested();
-    void settingsRequested();   // 20260909 ZJH 顶栏「设置」：转发给 main.cpp 打开 SettingsDialog（窗口不认识设置存储）
     // 20260909 ZJH U1-d Task 6：「模板设置」——同一条分层要求（本类不认识 NodeSetupWindow），只是这一条要
     // 带上"给哪个节点"：工位/节点取按下那一刻 RailBar 的选中态。没有选中节点时按钮是禁用的，走不到这里
+    // 20261027 ZJH P2-h4（裁定 h-10）：「模板设置」与图集双击不再发它（就地调）；只剩调机态工作区「更多设置…」——只在窗口里有的那几页
     void nodeSetupRequested(const QString& strStation, const QString& strNode);
-    // 20260915 ZJH M3-T3：图集面板双击一行——拿这张图为这个工位开设置窗口（工具调整导航）。由组合根决定开哪个节点
-    void imageSetOpenRequested(const QString& strStation, const QString& strImagePath);
     // 20260915 ZJH M5-T2：顶栏「标定」——为这个工位开标定向导。由组合根去开（它才认识 Solution 与装配器）
     void calibRequested(const QString& strStation);
     void deviceRequested();   // 20260929 ZJH M9 C4b：过了「调机态 + 设备设置权限」两道闸，请组合根开设备窗口
@@ -266,6 +360,9 @@ public slots:
     // 20261010 ZJH 评审 I3：strHint = 编辑区丢了草稿时说的话（空 = BV 导入那句）；strKeepStation 非空且还在方案里 = 重铺之后选回它
     //（改拍照位置表时留在装配工位上——左栏重铺缺省选第一个工位，装配工位不在第一个时阶段板会消失）
     void reloadStations(const QString& strHint = QString(), const QString& strKeepStation = QString());
+    // 20261026 ZJH P2-e2：重装之后（组合根在装配成功的出口调）格子规划变了——工位加 / 减了相机、改了触发——才重建网格，选中、手动选点与最近的画面接回去；
+    // 没变什么都不做（网格重建会销毁正在画实况的视图，不白做）
+    void refreshGridTiles();
     // 20261007 ZJH P2-5a「改模板」（BV UI-24 视图右键改模板的 Quartz 形态）：对位面板右键 / 对位窗口位置表点了某个 Mark 节点——
     // 要「进入调机」与「改参数」两个能力（操作员会弹登录框提权，取消就什么都不做；BV 这一步不要登录，差异登记表 P2-5a 节），
     // 切到调机态、左栏与编辑区切到这个工位，编辑区选中这个节点、「BV 模板」条预选对位当前品种的模板 0
@@ -292,10 +389,12 @@ public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，�
     AsmStageBoard* asmBoard() const { return m_pAsmBoard; }          // 20261010 ZJH 阶段板（用例与截图核对）
     AsmTracePanel* asmTracePanel() const { return m_pAsmTrace; }     // 20261010 ZJH 工步追踪面板（同上）
     AsmInspector* asmInspector() const;   // 20261011 ZJH Q2a-T8 检查器（同上；QPointer 取裸指针要完整类型，定义在 cpp）
+    bool asmNodeView() const { return m_bAsmNodeView; }   // 20261021 ZJH Q17-P4 用例：装配工位中间此刻是不是节点工作区
     // ---- 20261011 ZJH Q3-T5 生产 A 面（设计 docs/superpowers/specs/2026-10-11-quartz-q3-a-face-design.md §2）----
     AsmDashboard* asmDashboard() const { return m_pAsmDashboard; }               // 20261011 ZJH 装配看板（用例与截图核对）
     TemplateStatusPanel* templateStatusPanel() const { return m_pTplStatus; }   // 20261011 ZJH 模板状态面板（同上）
-    QStringList gridStations() const;   // 20261011 ZJH 生产网格摆了哪些工位（装配工位、记录工位不摆）
+    SideTabsPanel* sideTabsPanel() const { return m_pSideTabs; }   // 20261022 ZJH 界面 P1-b：右栏页签（用例看页、当前页）
+    QStringList gridStations() const;   // 20261011 ZJH 生产网格摆了哪些工位（装配工位、记录工位不摆）；20261026 ZJH P2-e2：交的是格子键（多相机工位的副格「工位 · 相机」也在）
     // 20261015 ZJH Q12c-T3 模板状态的快照来源（组合根给：templateStatusSnapshot(方案, 注册表, recipes, -1)；只读方案、不碰盘）。
     // 第一次调时建模板状态服务（本窗口作父）接给两块面板（看板「当前品种的模板」与模板状态面板共用一份），读盘挪到服务的后台线程；
     // 再调 = 换来源（作废在读的那次）。取代原来的 setTemplateStatusFn（在界面线程读版本库）
@@ -303,6 +402,14 @@ public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，�
     TemplateStatusService* templateStatusService() const { return m_pTplService; }   // 20261015 ZJH 用例等它读完（没接快照来源 = 空）
     // 20261011 ZJH 每件记录（桥的 recordReady，不经节流——节流每工位只留最新一条会漏件）：数模板节点的连续定位失败
     void noteTemplateRecord(const quartz::ui::RecordView& v);
+    // 20261019 ZJH Q14e（设计 R3 / R5）：每件记录（桥的 recordReady，不经节流）记进函数图「最近 N 件」的趋势缓存；可见的函数图 100 ms 合并重画
+    void noteTrendRecord(const quartz::ui::RecordView& v);
+    const ExposeTrendStore& trendStore() const { return m_trends; }   // 20261019 ZJH Q14e：用例核登记与记录
+    // 20261019 ZJH Q14g（R7）：用户界面文字此刻用哪种语言（启动时 = 程序装上的那一种；语言选择控件改它；换文档 / 换角色不变）
+    const QString& uiLanguage() const { return m_strUiLang; }
+    // 20261019 ZJH Q14g（R6）：换用户文字语言——写设置 ui/language（同系统设置那一项，程序文字下次启动换）、记审计、整批重建实例（开着的对话框关掉）；
+    // 同一种不动。语言选择控件排队连到这里，用例直接调
+    void setUiLanguage(const QString& strCode);
     int templateFailStreak(const QString& strStation, const QString& strNode) const;   // 20261011 ZJH 连续定位失败件数
     // ---- 20261011 ZJH Q3-T6 现场改模板（设计 §2.3）：生产态才接；过改参数权限与方案口令、记审计，模板制作页精简态盖住第 0–8 列 ----
     // 20261011 ZJH Q3 评审修正 X-1：按值传——入口信号带的是面板行缓存 / 格子成员里的字符串，过权限时（提权登录 → 换人 → 面板重摆、行缓存换新）引用会悬空
@@ -364,7 +471,8 @@ private slots:
     void onLimitEditRequested(const quartz::abi::CheckItem& item);
 
 private:
-    void applyRoleLayout();   // 20260915 ZJH M8-T3：按 PermGuard 当前角色从 m_layoutSet 挑一套摆上屏
+    void applyRoleView();   // 20260915 ZJH M8-T3：按 PermGuard 当前角色挑画面上屏（20261019 ZJH Q14a：原 applyRoleLayout 从两套里挑一套，改成挑运行视图）
+    void applyDesignerDoc(bool bClose);   // 20261019 ZJH Q14a：设计页的文档交给运行画面（先存）；bClose = 顺带关掉会话
     // 20260914 ZJH M1-T1（D1）：把界面摆成这一态该有的样子。两条路（用户点顶栏两段 / 别处程序化 setMode）
     // 都汇到这一个槽，界面才不会出现"从某一条路进来时少刷了一半"的分岔
     void applyAppMode(AppMode::Mode mode);
@@ -375,7 +483,7 @@ private:
     // 同工位不重载、空工位与从机工位各自的处理）。本窗口只负责告诉它"用户现在要看哪个工位"，
     // 自己再判一遍必然与那边分叉。
     //
-    // 但**要不要喊这一嗓子**得本窗口判：applyPanels 会被 applyRoleLayout 调（挂在
+    // 但**要不要喊这一嗓子**得本窗口判：applyPanels 会被 applyRoleView（原 applyRoleLayout）调（挂在
     // PermGuard::userChanged 上，每次登录/注销都触发），而 openStation 在草稿干净时会重载一次、
     // 顺手清掉撤销栈。所以走 shouldReloadFlow 的判据：同一个工位、没强制，就一声都不吭。
     //
@@ -408,7 +516,7 @@ private:
     bool guardSetupOnly(const QString& strWhat);
     // 20260930 ZJH 调机界面改版 P2：「模板设置」的唯一实现（顶栏按钮 + 生产态左栏双击节点）。**不过 guardSetupOnly**——
     // 用户 09-30 要求生产界面能直接改模板；只过权限门（「改参数」），生产态开窗记一条审计。节点空串时只提示不开窗
-    void requestNodeSetup(const QString& strStation, const QString& strNode);
+    void requestNodeSetup(QString strStation, QString strNode);   // 20261027 ZJH P2-h4 评审 3：按值（左栏发的是它成员的引用，跨过闸门框与切态之后会变）
     // 20260925 ZJH A2：**身份不够就退出调机态**。挂两处：换人（PermGuard::userChanged）与构造末尾。
     // 缺陷原貌：注销只换一套画面、不离开调机态；启动又按上次的态恢复——于是会出现「操作员 + 调机态」，
     // 编辑器与属性面板都在，改动经 setParam 立刻热更新到产线。退出走 AppMode::forceMode（不落盘，
@@ -433,10 +541,57 @@ private:
     void rebuildForNewSolution(const QString& strDropHint = QString());
     void refreshRecipeCombo();   // 20260914 ZJH 重扫方案库并把下拉灌满，选中项对上当前方案
     void fillRecipeCombo();      // 20261015 ZJH Q13b：不重扫，按上一次扫出的表把下拉灌满（远程换型之后选中项跟上）
-    // 20260922 ZJH 配方管理对话框（用户 09-22：「主界面加载的流程没办法删除」）。
-    // 做成模态对话框而不是常驻面板：增删配方是低频的调机动作，常驻会白占一块地方；
-    // 而且模态期间用户不会同时去点顶栏换型，省掉一堆"列表正在被改而当前项变了"的竞态
-    void showRecipeManager();   // 打开「配方管理」模态对话框：另存为新配方 / 重命名 / 删除
+    // 20260922 ZJH 配方管理（用户 09-22：「主界面加载的流程没办法删除」）。
+    // 20261027 ZJH P2-h1（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：由模态对话框（里面再开对比框、推送框、结果框，最深 5 级）
+    // 改成调机态面板区的第 5 号子页（两栏：左配方表与动作、右对比 / 写入其它配方），确认 / 改名 / 口令从页上弹（2 级，D-a）
+    void showRecipeManager();   // 切到配方管理页（打开时重扫方案库）
+    void closeSettingsPage();   // 20261027 ZJH P2-h2：收起系统设置页、面板区露回来（返回 / 切态 / 切子页 / 换成没有设置权限的人）
+    // 20261027 ZJH P2-h4：从生产态进调机的那道闸（同顶栏「调机」：进入调机能力、方案口令、受 PLC 控制时接管、审计、切态），
+    // strWhat 进提示与口令框、strAuditKey 进审计（「调机态（…）」）。已在调机态直接放行。h5 合成一个闸门框时就改这一处
+    bool enterSetupFor(const QString& strWhat, const QString& strAuditKey);
+    void openImageSetItem(const QString& strStation, const QString& strImagePath);   // 20261027 ZJH P2-h4：图集双击（拿这张图试跑）
+    void syncPageShortcuts();   // 20261027 ZJH P2-h2 评审 4：全窗口快捷键按此刻的态开关（系统设置页开着一律停）
+    void ensureRecipePage();    // 20261027 ZJH 第一次打开时建页、接好按钮
+    void reloadRecipePage();    // 20261027 ZJH 按扫出的表重铺配方表（选回原来那份）
+    void syncRecipePageButtons();   // 20261027 ZJH 按钮可用性跟着选中项走
+    void switchToForkedRecipe(int nRecipeNo);   // 20261027 ZJH 另存为之后「切过去」（页上排一拍做，不在按钮点击里当场整块重铺）
+    void resetRecipePageRight();                // 20261027 ZJH 评审 3：右栏回提示、清结果一行（离页、离开调机态、换人）
+    void dropStaleRecipeDiff();                 // 20261027 ZJH 评审 2：正在跑的配方换了 → 右栏的对比 / 推送作废
+    // 20261024 ZJH P2-a4：配方下拉与方案下拉共用的那一份换型（权限闸 → 产线闸 → 草稿了断 → 确认窗 → switchTo）
+    void requestRecipeSwitch(const vision::RecipeInfo& targetIn);
+    // 20261024 ZJH P2-a4「＋ 新建配方…」：闸 → 「新建配方」框（照抄当前 / 全部用缺省）→ 建好换过去、底栏说号与 PLC 怎么换
+    void showNewRecipeDialog();
+    // 20261024 ZJH P2-a3 调机态左栏工位列表：按方案重灌（顶层本机工位 + 一句说明，选中当前工位；位置工位选它的装配工位）
+    void refreshSetupStationList();
+    bool stationEditAllowed(QString* pWhy) const;          // 20261024 ZJH 评审 A-4：现在能不能增删工位（受控没接管、产线忙拒；单次 / 停机放行）
+    void onAddStationClicked();                            // 20261024 ZJH 「＋ 加工位」：闸 → 「加工位」框 → 组合根
+    void onRemoveStationClicked(const QString& strStation);   // 20261024 ZJH 「删除工位」：闸 → 确认 → 组合根
+    void onRenameStationClicked(const QString& strStation);   // 20261024 ZJH P2-a5「改名… / 双击」：闸 → 「改工位名」小框 → 组合根
+    // 20261025 ZJH P2-b2：底栏提示带「撤销这一步」（之后又做了别的——栈顶不是刚记的那一步——就说用顶栏一步步撤）；没有会话 / 没有可撤的只说提示
+    void hintUndoable(const QString& strText, int nMs, bool bRecorded);
+    QPointer<UndoSession> m_pFlushHookedFor;
+    // 20261025 ZJH P2-b5c：在等的装配标定（工位 → 发之前的那一份、发之前最近一次完成的请求号、开始等的时刻）
+    struct PendingCalibUndo {
+        AsmCalibUndoToken tok;         // 20261025 ZJH 发之前的标定文件与引擎变量
+        quint64 nLastReq = 0;          // 20261025 ZJH 发之前最近一次完成的请求号（变了 + 是标定 = 这一次完成）
+        qint64 nStartMs = 0;           // 20261025 ZJH 开始等的时刻（等太久放弃）
+    };
+    QHash<QString, PendingCalibUndo> m_mapCalibUndo;   // 20261025 ZJH 工位 → 在等的那一次
+    QTimer* m_pCalibUndoTimer = nullptr;                // 20261025 ZJH 200 ms 看一次
+    void pollCalibUndo();                               // 20261025 ZJH 看各工位的标定完成了没有
+    UndoSession* varsUndoSession() const;               // 20261025 ZJH 此刻登记引擎变量 / 标定用的会话（调机态、不在撤 / 重做途中；否则空）
+    QStringList siblingRecipePaths() const;   // 20261025 ZJH P2-b2：同一流程的其它配方文件（删工位会改写它们：撤销要逐字节写回）
+    bool renameForUndo(const QString& strFrom, const QString& strTo, QString* pWhy);   // 20261025 ZJH P2-b2：撤 / 重做改名 = 经同一条组合根再改一次
+    // 20261025 ZJH P2-b2b：自己换成了配方之后——调机态、同一方案（分层配方的同一流程）里换的登记成反向命令（撤销 = 切回原来那份），
+    // 换到别的方案清栈（静默：调用方把「之前的撤销记录已作废」接在底栏提示后面）、生产态不登记（静默清栈）。
+    // bForked = 照抄新建 / 另存为切过去（没存的改动随新配方走、旧配方盘上没有）：撤 / 重做切过去之后对齐到记下的快照，重做不把改动存回旧配方（评审严重 1）
+    enum class RecipeStepOutcome { None, Recorded, ClearedOld };
+    RecipeStepOutcome recordRecipeStep(const QString& strText, const QString& strFromPath, const QString& strFromFlow, const QByteArray& baBefore, bool bForked);
+    // 20261025 ZJH P2-b2b：撤 / 重做切配方：产线闸 → 线在跑拒 → 方案库里认得这份（同一方案）→ 编辑区草稿了断 → 按 policy 切过去（自己换的）→ bAlign 时对齐到快照。
+    // 交回假 = 没切成（原因写 *pWhy）
+    bool switchRecipeForUndo(const QString& strPath, const QString& strFlow, const QByteArray& baAlign, bool bAlign,
+                             vision::RecipeManager::UnsavedPolicy policy, QString* pWhy);
+    QString undoFlowIdentity() const;   // 20261025 ZJH P2-b2b：撤销认的「方案」= 分层配方的流程名；临时空方案、老的单文件方案交回空（换进换出都清栈）
     void refreshSetupFacts();   // 从方案与最近一条记录摘出五步导航要的那几个数
     void refreshSetupPanel();   // 按当前选中的那一步刷右栏（本切片是一句占位文字）
 
@@ -469,7 +624,18 @@ private:
     // bThroughFreeze=false（onFlushed 逐工位喂格那一步）：格冻结着就整条跳过，三件一起停在冻结那一帧；
     // bThroughFreeze=true（单帧放行、超时回退、切工位/退出单帧后的缓存重放）：解冻 → showRecord → 再冻回去，
     // 因为 HalconView::setFrozen 只翻标志位不重画（该函数注释原文），不先解冻这一条根本画不上去
-    void feedTile(const QString& strStation, const RecordView& v, bool bThroughFreeze);
+    void feedTile(const QString& strStation, const RecordView& vIn, bool bThroughFreeze);
+    // 20261026 ZJH P2-e2：按格子规划建网格并记下多相机工位的副格（rebuildForNewSolution 与 refreshGridTiles 共用）
+    void applyGridTiles(const QVector<GridTile>& vecTiles);
+    // 20261026 ZJH P2-e2b 这一格此刻是哪个工位的画面：合格格 = 这一帧的位置工位（还没来帧 = 键那个）；多相机副格 = 它的工位；其余 = 键
+    QString stationShownOn(const QString& strKey) const;
+    // 20261026 ZJH P2-e2b 评审 I1：合格格回到「还没来帧」（标题复位、忘掉此刻是谁）——换型重铺、流程改了清格子时
+    void resetMergedTile(const QString& strKey);
+    QString mergedFrameTitle(const QString& strKey, const QString& strStation) const;   // 20261026 ZJH 合格格来了这个位置工位一帧时的标题（不是合格格 = 空）
+    QVector<GridTile> currentGridPlan() const;   // 20261026 ZJH 评审 m8：按此刻的方案算格子规划（触发文字照格子标题的口径）
+    // 20261026 ZJH 评审 I3：多相机工位第一格那一份（主帧 + 主格的图元）——网格第一格、主弹窗、绑定的单工位画面控件共用；单相机工位原样
+    RecordView mainTileView(const QString& strStation, const RecordView& v) const;
+    void feedPopOut(StationPopOut* pPop, const RecordView& v);   // 20261026 ZJH 弹窗那一格（图 + 判定 + 件号；没帧清掉）
     // 20260907 ZJH U1-c Task 3：节点过滤器下发到某个工位那一格的 HalconView。原来图像区只有一个 m_pView，
     // 直接 m_pView->setNodeFilter() 即可；现在每格各有一个视图，"只显示选中节点的图元"这条过滤只对**当前
     // 选中工位**那一格有意义（其余格显示各自工位的全部图元）。工位不在网格里（超过 9 个被截掉的那些）时静默跳过
@@ -480,10 +646,87 @@ private:
     void popOutStation(const QString& strStation);
     // 20260915 ZJH M8-T3 第三刀（U-01 控件库）：布局里的控件实例按需建（种类 + 绑定）、随记录喂、换布局时整批丢；
     // 按钮的动作在这里落地（启停 / 下一帧 / 确认报警）。knownSources 给编辑器的「添加控件」下拉：这个工位见过的结果键
-    QWidget* boundWidget(const PanelPlacement& p);
-    void     feedBound(const QString& strStation, const RecordView& v);
+    // 20261019 ZJH Q14a：按「视图/控件」编号缓存（两个视图里同号的实例是两个部件；换运行视图不重建，单工位画面里的 HALCON 窗口不用重开）
+    QWidget* boundWidget(const QString& strViewId, const UiWidget& w);
+    // 20261019 ZJH Q14d（设计 R8）：同上，指定宿主与键前缀（选项卡页、对话框里各一套实例）
+    QWidget* boundWidgetIn(const QString& strPrefix, const QString& strViewId, const UiWidget& w, QWidget* pHost);
+    // 20261019 ZJH Q14d：把一个视图的控件摆进一个宿主（选项卡页、对话框；内建面板只在主窗口，这里跳过——R7）
+    void     placeViewInto(const QString& strPrefix, const UiView& view, FreePlacer* pPlacer, QWidget* pHost);
+    // 20261019 ZJH Q14d（R6 / R9）：各选项卡视图按当前角色交页、页里摆控件（页变了先摘旧页的实例）
+    void     refreshTabPages();
+    // 20261019 ZJH Q14d：按键前缀摘掉实例（只摘表，不删部件：宿主删的时候它们跟着删）；连同它们里面选项卡页的实例
+    void     dropInstances(const QString& strPrefix);
+    // 20261019 ZJH Q14d：实例所在的对话框视图（不在对话框里返回空）
+    static QString dialogViewOfKey(const QString& strKey);
+    // 20261019 ZJH Q14d 评审 A-M2：实例所在对话框的键前缀「dlg:<视图>#<序号>」（不在对话框里返回空）
+    static QString dialogPrefixOfKey(const QString& strKey);
+    // 20261019 ZJH Q14d（R3）：实例所在的视图对当前角色只读
+    bool     readOnlyKey(const QString& strKey) const;
+    // 20261019 ZJH Q14d（R5）：对话框按钮点了（按键找回按钮：排队期间可能拆了）——开 / 提前 / 关对话框
+    void     onDialogButton(const QString& strKey);
+    // 20261019 ZJH Q14d（R5）：开一个视图的对话框（已开着就提到前面；在对话框里开的叠在那个对话框上）
+    // 20261027 ZJH P2-h6（设计 2026-10-27-quartz-p2h-window-flatten-design.md 裁定 h-12）：不再开顶层窗口——在主窗口的视图栈上压一层
+    // （盖住生产画面，顶上「‹ 返回 · 视图名」）；已在栈里的视图就退到它那一层（同一视图只开一个）；模态 / 非模态不再有区别
+    void     openViewDialog(const QString& strViewId);
+    // 20261019 ZJH Q14d（R9）：关对话框——bOnlyInaccessible = 只关当前角色不能访问的（换角色时），否则全关（调机态、换文档）
+    // 20261027 ZJH P2-h6：关一层 = 连同压在它上面的一起退掉
+    void     closeViewDialogs(bool bOnlyInaccessible);
+    // 20261027 ZJH P2-h6：退掉第 nIndex 层及以上（删层、摘实例、露出下面那层或生产画面）。
+    // 20261028 ZJH 评审 2：bUserClick = 人点的（返回 / 关闭）——新露出的那块挡一个双击间隔的鼠标（双击第二下不点穿到下面那层 / 生产画面）
+    void     popViewLayersFrom(int nIndex, bool bUserClick = false);
+    void     showCentral();                   // 20261027 ZJH P2-h6：中央区露哪一块（系统设置页开着不动；有层露栈顶那层；没有露面板区）
+    // 20261019 ZJH Q14d 评审 A-I1：strHead 非空 = 只喂键以它开头的实例（连同它们里面选项卡页的：「tab:」+ strHead）
+    void     feedBound(const QString& strStation, const RecordView& v, const QString& strHead = QString());
+    // 20261019 ZJH Q14e（R2）：表格每格现算（参数取方案值、结果取那个工位最近一件；多值铺开）并交给控件
+    void     refreshTable(TableWidget* pTable);
+    UiTableCellValue tableCellValue(const QString& strExpose, int nDecimals);   // 20261019 ZJH Q14e：一格连的开放项此刻的字与悬停
+    // 20261019 ZJH Q14e（R3）：函数图「本件的多个值」——每条曲线取那个工位最近一件这一项的那一串值
+    void     refreshPlotValues(FunctionPlotWidget* pPlot);
+    QString  plotCurveBlock(const ExposeBinding& b, const QString& strName);   // 20261019 ZJH Q14e 评审 B-D7：一条曲线连不了的原因（空 = 能画）
+    // 20261019 ZJH Q14e（R3 / R5）：函数图「最近 N 件」——按趋势缓存重画（只画看得见的）；登记要记的项（摆面板、开对话框之后）
+    void     refreshTrendPlots();
+    void     registerTrends();
+    // 20261019 ZJH Q14e（R7）：宿主底下的视图背景层（颜色与背景图）；pView 空 = 藏起（调机态）
+    void     applyViewBackdrop(QWidget* pHost, const UiView* pView);
+    // 20261019 ZJH Q14d 评审 A-I1：各工位最近一件补喂键以 strHead 开头的实例（新开的对话框显示之后、选项卡切到的那一页）
+    void     feedLatestUnder(const QString& strHead);
     void     dropBoundWidgets();
-    void     onBoundAction(const QString& strActionKey);
+    // 20261019 ZJH Q14b：再带巡检工位（金标巡检巡哪个；别的动作不看它）。按钮经排队连接接进来（动作里可能开登录框 / 弹框）
+    void     onBoundAction(const QString& strActionKey, const QString& strStation);
+    // 20261019 ZJH Q14b（设计 R8）：把产线此刻的状态交给生产态的系统控件（执行控制 / 执行状态 / 接管开关）与动态按钮（启停、金标巡检）。
+    // refreshLineState 末尾、applyPanels 摆完、精度体检忙闲变了时跑；没有实例时什么都不做
+    void     refreshLineWidgets();
+    // 20261019 ZJH Q14b：refreshLineState 收集的那一份事实（顶栏与系统控件同一份；没给运行时返回缺省）
+    LineViewInput lineViewInput() const;
+    // 20261019 ZJH Q14b 评审 A-M3：拿已经算好的状态刷（refreshLineState 用同一份事实，不再收集第二遍）
+    void     refreshLineWidgetsFrom(const LineWidgetState& stLine);
+    // 20261019 ZJH Q14b：系统控件此刻要的状态（没给运行时 = 全灰、说清楚）
+    LineWidgetState lineWidgetState() const;
+    // 20261019 ZJH Q14b（R6）：一颗金标巡检按钮此刻的样子（体检控制器的忙闲 + 这颗按钮的工位巡不巡得了 + 线在不在跑 + 上一次的结论）
+    ActionButtonState patrolButtonStateFor(const QString& strStation);
+    // 20261019 ZJH Q14b 评审 A-S1：这颗巡检按钮的工位在生产中巡不巡得了（空 = 能巡；缓存：工位表要解析方案，而运行画面刷得很勤）
+    QString  patrolBlockOf(const QString& strStation);
+    // 20261019 ZJH Q14b 评审 A-I1：执行控制「连续」那颗点了——nSeenCmd = 点的那一刻画的命令；与此刻的规则不同就不做、底栏说一句
+    void     onRunControlClicked(int nSeenCmd);
+    // 20261019 ZJH Q14c（设计 R7）：把方案此刻的开放参数（值、范围、可改、悬停）交给参数控件，连了开放参数的标签 / 灯跟着刷，
+    // 连了开放结果的按各工位最近一件刷。接在 refreshLineWidgetsFrom 末尾（产线状态变、每件、心跳、摆完都到）；没有实例时什么都不做
+    void     refreshExposeWidgets();
+    // 20261019 ZJH Q14c：一个开放项名连到的项（缓存：要解析全方案的开放项；摆面板 / 换型 / 换文档时清）
+    ExposeBinding exposeBindingFor(const QString& strName);
+    // 20261019 ZJH Q14c：连了开放结果的标签 / 灯按一件的记录显示（pRec 空 = 这个工位还没有结果）
+    void     showExposeResult(QWidget* pWidget, const ExposeBinding& b, const RecordView* pRec);
+    // 20261019 ZJH Q14c（R2 / R3 / R5）：参数控件交上来的值——过「修改参数」能力（操作员弹登录框）、再核一次（找得到、没锁、不是从机、可控），
+    // 与方案值一样不写，写进方案（审计、热更新「下一件起生效」）、读回改正后的值、底栏说一句、通知编辑器。参数控件经排队连接接进来
+    void     onExposeEdited(const QString& strName, const QVariant& value);
+    // 20261019 ZJH Q14b（R6）：绑定按钮「金标巡检」——巡检中再点 = 中止；工位空 = 精度体检工位表里的第一个；结论进底栏与按钮悬停
+    void     onBoundGoldenPatrol(const QString& strStation);
+    // 20261019 ZJH Q14b（R2）：执行控制「单次」那颗与运行态菜单「运行一次」共用
+    void     requestSingleRun();
+    // 20261019 ZJH Q14b（R4）：接管开关与运行态菜单共用的接管（要「接管产线」能力，操作员弹登录框）与交还（调机态里不交还）
+    void     requestTakeOver();
+    void     requestRelease();   // 20261019 ZJH 交还（与上一行接管成对）
+    // 20261019 ZJH Q14b：接管开关拨了（真 = 想接管、假 = 想交还）；做完按运行时此刻的状态让开关回位（被拒就弹回）
+    void     onTakeOverToggled(bool bWantOn);
 public:
     QStringList knownSources(const QString& strStation) const;
 private:
@@ -504,8 +747,9 @@ private:
     // 那正是"切回来是一片黑"最直接的成因，设计 §3.4 要守的就是这条）
     QWidget*                       m_pPanelHost = nullptr;
     QGridLayout*                   m_pPanelGrid = nullptr;
-    ScreenLayout                   m_screenLayout = ScreenLayout::defaultLayout();
-    LayoutSet                      m_layoutSet;   // 20260915 ZJH M8-T3：两套画面；m_screenLayout 是其中按角色选出的那一套
+    UiDoc                          m_uiDoc;                   // 20261019 ZJH Q14a：画面文档（缺省 = 检测出厂；取代 m_screenLayout / m_layoutSet 两套画面）
+    QString                        m_strRunView;              // 20261019 ZJH Q14a：此刻上屏的运行视图编号（applyPanels 按登录角色挑）
+    FreePlacer*                    m_pFreePlacer = nullptr;   // 20261019 ZJH Q14a：生产态自由摆放（中央区改尺寸时重算，R13）
     SetupNavigator*                m_pNav = nullptr;
     // 20260922 ZJH 窗口收敛第①步：调机态的流程画布与流程清单。
     // **本步只读不改**——把流程显示出来，编辑动作（加/删/连/重命名/应用到运行）仍然只在
@@ -538,7 +782,10 @@ private:
     QPointer<TemplatePage>               m_pTemplatePage;            // 20261011 ZJH Q2c-T9：模板制作页（组合根建、本窗口只摆）
     QPointer<AsmWizardPage>              m_pAsmWizard;               // 20261011 ZJH Q2e-T6：新建装配工位向导（组合根建、本窗口只摆）
     QPointer<PrecisionCheckPage>         m_pPrecisionPage;           // 20261012 ZJH Q6-T7：精度体检页（组合根建、本窗口只摆）；第 3 号子页
-    int                                  m_nSetupPage = 0;           // 20261011 ZJH Q2c-T9：调机态子页（0 工作台、1 模板制作）；20261011 ZJH Q2e-T6：2 新建装配工位；20261012 ZJH Q6-T7：3 精度体检
+    QPointer<UiDesignerPage>             m_pUiDesigner;              // 20261019 ZJH Q14a：界面设计页（本窗口第一次打开时建、认 m_pPanelHost 作父）；第 4 号子页
+    QPointer<RecipeManagerPage>          m_pRecipePage;              // 20261027 ZJH P2-h1：配方管理页（第一次打开时建、认 m_pPanelHost 作父）；第 5 号子页
+    QString                              m_strRecipeDiffRunning;     // 20261027 ZJH 评审 2：右栏那份对比是对着哪份正在跑的配方算的（规范路径）
+    int                                  m_nSetupPage = 0;           // 20261011 ZJH Q2c-T9：调机态子页（0 工作台、1 模板制作）；20261011 ZJH Q2e-T6：2 新建装配工位；20261012 ZJH Q6-T7：3 精度体检；20261019 ZJH Q14a：4 界面设计；20261027 ZJH P2-h1：5 配方管理
     QWidget*                       m_pFlowToolBox = nullptr;   // 工具目录
     QWidget*                       m_pFlowCanvas  = nullptr;   // 流程画布（20260930 ZJH 改版后在中央下半）
     // 20260930 ZJH 调机界面改版：原先这里还有 m_pFlowList（流程清单，底带左 3 列），已删——
@@ -597,15 +844,47 @@ private:
     QString                        m_strPreviewStation;
     // 20260914 ZJH 主从状态横栏 + 漏件取数口。横栏在生产/调机两态都在（它是整线状态，不属于任何一块面板）
     LinkStatusStrip*               m_pLinkStrip = nullptr;
+    QWidget*                       m_pLineVerdictHost = nullptr;  // 20261026 ZJH P2-e1：整线条的宿主（带边距；显隐挂在它上面）
+    ElidedChip*                    m_pLineVerdictBar = nullptr;   // 20261026 ZJH P2-e1：单机整线条（主从横栏上面；会让路的标签：长句不撑宽窗口）
+    QStringList                    m_lstLineVerdictStations;      // 20261026 ZJH P2-e1：整线判定的参与工位
+    quint64                        m_nLineVerdictGen = 0;         // 20261026 ZJH 评审 I2：此刻这一段的段号
+    quint64                        m_nLineVerdictTotal = 0;       // 20261026 ZJH 评审 I3：这一段写过的最大累计（倒退的丢）
+    int                            m_nLineVerdictStyle = -1;      // 20261026 ZJH 评审 M2：此刻的配色（-1 跟主题、0 NG、1 OK）
     std::function<quint64()>       m_fnMissed;
     QWidget*                       m_pSetupPanels = nullptr;
     QLabel*                        m_pSetupHint = nullptr;    // 本切片只落容器，面板内容是 T3–T6
     QHash<QString, StationPopOut*> m_mapPopOuts;   // 20260915 ZJH M8-T3 第二刀：已弹出的工位窗口（关了自己从表里摘掉）
-    QHash<QString, QWidget*>       m_mapBound;          // 20260915 ZJH M8-T3 第三刀：控件实例（id → 部件）
+    QHash<QString, QWidget*>       m_mapBound;          // 20260915 ZJH M8-T3 第三刀：控件实例（id → 部件；20261019 ZJH Q14a：键是「视图/控件」）
     QHash<QString, QString>        m_mapBoundStation;   // 20260915 ZJH 单工位画面控件绑的工位（StationTile 自己不带）
+    // 20261019 ZJH Q14d：一个选项卡视图实例的页
+    struct TabHost {
+        QPointer<TabViewWidget> pTab;               // 20261019 ZJH 选项卡视图实例
+        QString                 strHostViewId;      // 20261019 ZJH 它所在的视图（页里不放自己）
+        QHash<QString, FreePlacer*> mapPlacers;     // 20261019 ZJH 页视图编号 → 页宿主上的自由摆放器（以宿主为父，宿主删了跟着删）
+    };
+    QHash<QString, TabHost>        m_mapTabs;           // 20261019 ZJH Q14d：选项卡视图实例键 → 页（页里的选项卡视图不登记：只一层）
+    // 20261027 ZJH P2-h6：生产画面里打开的视图层（自底向上）；栈部件与面板区、系统设置页并排在中央布局里，缺省藏着
+    QStackedWidget*                m_pViewStack = nullptr;
+    QVector<QPointer<ViewLayer>>   m_vecLayers;
+    int                            m_nDialogSeq = 0;    // 20261019 ZJH Q14d：对话框序号（同一视图关了又开，新旧窗口的实例键不撞）
+    QString                        m_strUiLang;         // 20261019 ZJH Q14g（R7）：用户界面文字的语言（构造时取 i18n::current()）
+    ExposeTrendStore               m_trends;            // 20261019 ZJH Q14e：函数图「最近 N 件」的趋势缓存（全速记、只记登记了的项）
+    QTimer*                        m_pTrendTimer = nullptr;   // 20261019 ZJH Q14e：趋势图合并重画（100 ms 一次，单发）
     AlarmCenter*                   m_pAlarmCenter = nullptr;   // 20260915 ZJH 按钮「确认全部报警」用
+    QString                        m_strLastPatrol;            // 20261019 ZJH Q14b：绑定按钮发起的上一次金标巡检的结论（控制器给的原文，写进按钮悬停；换型清掉）
+    QHash<QString, QString>        m_mapPatrolBlock;           // 20261019 ZJH Q14b 评审 A-S1：巡检工位属性（空 = 第一个能巡的）→ 生产中巡不了的原因（空 = 能巡）；方案重铺 / 摆面板 / 接体检页时清
+    QHash<QString, ExposeBinding>  m_mapExposeBinding;         // 20261019 ZJH Q14c：开放项名（折叠大小写）→ 连到的项；摆面板时清（回生产态、换型、换文档都经过它；开放项只在调机态改）、流程整段替换时清
+    bool                           m_bExposeEditing = false;   // 20261019 ZJH Q14c 评审 A-1：正在写开放参数（登录框的嵌套事件循环里再来的丢掉）
+    SetupStationList*              m_pStationList = nullptr;     // 20261024 ZJH P2-a3：调机态左栏工位列表（只在调机态摆）
+    StationEditUiHooks             m_stationHooks;               // 20261024 ZJH P2-a3：加 / 删工位交给组合根
+    QVector<vision::RecipeInfo>    m_vecShownRecipes;            // 20261024 ZJH P2-a4：配方下拉此刻列的那几份（下标对它）
+    QStringList                    m_lstSolutionKeys;            // 20261024 ZJH P2-a4：方案下拉此刻列的方案组（流程名；老格式 = 空串）
+    std::function<QString()>       m_fnPlcRecipeHow;             // 20261024 ZJH P2-a4：PLC 怎么按号换型（组合根给）
+    bool                           m_bNewSolutionOpen = false;   // 20261024 ZJH P2-a2 评审次要：「新建方案」框开着（开机那一拍与顶栏点击撞上时不叠第二层）
     StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）
     VerdictBlock*                  m_pVerdict = nullptr;
+    VerdictBlock*                  m_pVerdictChip = nullptr;   // 20261021 ZJH Q17-P3：编辑器顶栏右侧的判定小块（m_pVerdict 的镜像；没接编辑器 = 空）
+    bool                           m_bStepPagesInTabs = false; // 20261021 ZJH Q17-P3：图集 / 上下限已挪进工具流程区页签（露不露归页签管）
     CheckItemTable*                m_pChecks = nullptr;
     StatsPanel*                    m_pStats = nullptr;    // 20260905 ZJH S2-b Task 4：统计面板；U1-a Task 4 起改嵌「统计」页签，不再悬浮
     PropertyPanel*                 m_pProps = nullptr;    // 20260907 ZJH U1-a Task 4：「参数」页签，构造后立刻 setReadOnly(true)——运行画面只看不改
@@ -621,9 +900,17 @@ private:
     QString                        m_strDowngradeReason;
     QMap<QString, StationCounters> m_mapCounter;
     QMap<QString, RecordView>      m_mapLatest;
+    // 20261026 ZJH P2-e2：此刻网格的格子规划，与多相机检测工位的副格（工位 → 第二台起那几格；feedTile 把一条记录拆给它们）
+    QVector<GridTile>                  m_vecGridTiles;
+    QHash<QString, QVector<GridTile>>  m_mapExtraTiles;
+    // 20261026 ZJH P2-e2b 装配按相机合格：合格格（键 → 那一格：别名、每一帧的标题）与它此刻画的是哪个位置工位的帧（点格子选它、改模板改它、翻页重画它）
+    QHash<QString, GridTile>           m_mapMergedTiles;
+    QHash<QString, QString>            m_mapTileCurrent;
+    bool                               m_bRecipeSwitching = false;   // 20261026 ZJH 评审 I1：换型进行中（重装出口不刷网格：换完 rebuildForNewSolution 整个重铺）
     // 20260907 ZJH 评审修复轮 1 M3：原有 quint64 m_nTotal（跨工位累计总产量）连同 onFlushed 里只为算它才存在
     // 的局部变量 nBefore 一并删除——五区布局定稿后没有任何控件展示这个总数，是从旧版状态栏基串搬过来时的
     // 遗留死状态，见 onFlushed 里的详细注释
+    // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     // 20260904 ZJH 关窗自动存的目标文件（终审 C1）：空串表示内建缺省方案，存回 Solution::defaultPath()
     QString                        m_strSolutionPath;
     // 20261015 ZJH Q13a-T3：产线运行时（setLineRuntime 注入；借用，组合根里它声明在窗口之后、先死——QPointer 兜底）。
@@ -649,7 +936,19 @@ private:
     QSet<QString>                  m_setCommAlarmed;     // 这一次断开已经报过警的（恢复后清掉，下次断开再报）
     // 20260927 ZJH ① 结果落库：状态快照的取法、点格子开设置的回调、报警记账（上一秒的计数与状态、各类上次报的时刻）
     std::function<vision::PersistStatus()> m_fnPersistStatus;
-    std::function<void()>          m_fnOpenStorage;
+    QPointer<SystemSettingsPage>   m_pSettingsPage;      // 20261027 ZJH P2-h2：系统设置页（构造时建、与面板区并排在中央布局里，缺省藏着）
+    bool                           m_bSettingsOpen = false;   // 20261027 ZJH 系统设置页开着（面板区藏着）
+    // 20261027 ZJH P2-h3：挂进来的整页（设备 = 第 6 号子页、对位 = 第 7 号）与进 / 离两个钩子
+    struct HostedPage {
+        QPointer<QWidget>     p;         // 页（组合根的栈上对象，比本窗口先析构：析构时自己从父对象摘掉）
+        std::function<void()> fnEnter;   // 切进来
+        std::function<void()> fnLeave;   // 离开
+    };
+    HostedPage                     m_devicePage;
+    SetupGateHooks                 m_gateHooks;          // 20261027 ZJH P2-h5：闸门框的钩子
+    bool                           m_bGateHooks = false; // 20261027 ZJH P2-h5：注入过（用闸门框）
+    HostedPage                     m_alignPage;
+    void adoptHostedPage(HostedPage& page, QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave);
     PersistAlarmState              m_persistAlarm;
     // 20260907 ZJH U1-c Task 3：逐帧步进状态机（U1-c Task 1）。按值持有——它只有一个枚举 + 一个布尔 + 一个
     // 时间戳，没有 QObject 身份也不需要跨对象共享，指针只会平白多一次 new/delete 与一处空指针可能性。
@@ -665,6 +964,10 @@ private:
     // QShortcut 一旦建立就会在 WindowShortcut 上下文里抢下按键，即使槽函数里判模式后什么都不做，实时模式下
     // 右方向键也已经被吃掉、传不到左栏列表/检查项表里做行内导航了。只在单帧态启用，实时态两个键行为照旧
     QShortcut*                     m_pScNextFrameN = nullptr;
+    UndoSession*                   m_pUndoSession = nullptr;   // 20261025 ZJH P2-b：方案会话的撤销栈（组合根那一份）
+    bool                           m_bOwnRecipeSwitch = false;   // 20261025 ZJH P2-b2b：这次换型是本窗口自己发起的（换型信号那头不当成远程换型清栈）
+    QVector<QShortcut*>            m_vecUndoShortcuts;         // 20261025 ZJH P2-b：全窗口撤销 / 重做快捷键（只在调机态开着）
+    void                           refreshUndoButtons();       // 20261025 ZJH P2-b：顶栏「↶ / ↷」按会话摆
     QShortcut*                     m_pScNextFrameRight = nullptr;
     // 20260913 ZJH H2 P2：SPC 存储与页签。store 接的是桥的 recordReady（每件都到），
     // **不是** onFlushed（那条每工位只留最新一条、100 ms 一次，会丢件）
@@ -684,6 +987,9 @@ private:
     // ---- 20261011 ZJH Q3-T5 生产 A 面 ----
     AsmDashboard* m_pAsmDashboard = nullptr;           // 20261011 ZJH 装配看板（布局面板 asmBoard；认 m_pPanelHost 作父）
     TemplateStatusPanel* m_pTplStatus = nullptr;       // 20261011 ZJH 模板状态（布局面板 tplStatus；同上）
+    SideTabsPanel* m_pSideTabs = nullptr;              // 20261022 ZJH 界面 P1-b：右栏页签（布局面板 sideTabs；认 m_pPanelHost 作父）
+    void refreshAlarmBadge();                          // 20261022 ZJH 界面 P1-b：顶栏报警徽标与右栏报警页签的条数（报警中心 changed 时）
+    void onAlarmChipClicked();                         // 20261022 ZJH 界面 P1-b：点了报警徽标——切到右栏报警页；画面上没有报警页就弹小菜单
     TemplateStatusService* m_pTplService = nullptr;    // 20261015 ZJH Q12c-T3 模板状态服务（本窗口作父；没接快照来源 = 空，两块面板写「没接上」）
     TemplateFailTracker m_tplFails;                    // 20261011 ZJH 连续定位失败计数（只数模板条目里的节点）
     void followDashboardStation();                     // 20261011 ZJH 看板跟左栏选中的工位（装配 / 位置 / 记录 → 它的装配工位）
@@ -738,6 +1044,14 @@ private:
     // 20261011 ZJH Q2a-T8 右栏页签里的「检查器」：装配工位加上（并换到这个工位），普通工位摘掉
     void syncAsmInspectorTab(bool bAsm, const QString& strStation, const assembly::AssemblyDef& def);
     bool m_bAsmPlaced = false;   // 20261010 ZJH 中央两格此刻摆的是不是阶段板
+    // ---- 20261021 ZJH Q17-P4（设计 R4，方案 A）：点卡片 → 中间换成这个节点的工作区，「‹ 阶段板」回来 ----
+    bool m_bAsmNodeView = false;                             // 20261021 ZJH 中间此刻是节点工作区（否则阶段板 + 追踪）
+    QVector<assembly::AsmPosition> m_vecAsmShotPositions;    // 20261021 ZJH 图位此刻列的拍照位置（拍照工步才有）
+    int m_nAsmShotChoice = 0;                                // 20261021 ZJH 选中的那个位置
+    bool m_bInspectorInSide = false;                         // 20261021 ZJH 检查器已挂进工作区说明栏
+    void setAsmNodeView(bool bOn);                           // 20261021 ZJH 切节点工作区 / 回阶段板（重摆中间）
+    void resetAsmNodeView();                                 // 20261021 ZJH 只清状态与工作区的装配样子（不重摆；换工位 / 换布局时用）
+    void refreshAsmNodeExtras();                             // 20261021 ZJH 节点工作区的图位选择、钉图与快速信息摘要
     QString m_strAsmPlaced;      // 20261010 ZJH 阶段板此刻显示的装配工位（没摆为空）
 };
 

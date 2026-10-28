@@ -1,6 +1,7 @@
 // 20261012 ZJH Q8 机台示意的组合根接线（见 AsmMachineWiring.h）
 #include "AsmMachineWiring.h"
 #include "AsmCalibStore.h"   // 没装配上读盘：标定库
+#include "AsmCalibCore.h"    // 20261026 ZJH P2-f2b 评审重要 4 asmCalibFingerprints：读盘的标定也按此刻的平台 / 方式核
 #include "AsmDxf.h"          // 工件外形：读入（导入前核）、缓存读（示意）、导入后预热缓存
 #include "AsmRuntime.h"      // 装配上了：运行时手里的标定与引擎变量
 #include "AsmVars.h"         // 没装配上读盘：引擎变量、asmSafeDirName
@@ -86,6 +87,7 @@ DiskInputs diskInputs(const QString& strDir, const assembly::AssemblyDef& def) {
     auto it = s_mapDisk.find(strDir);
     if (it != s_mapDisk.end() && it->pCalib && it->stampCalib == stampCalib && it->strVarsFile == strVarsFile && it->stampVars == stampVars
         && it->strPositionsSig == strSig) {
+        it->pCalib->setFingerprints(assembly::asmCalibFingerprints(def));   // 20261026 ZJH 评审重要 4：平台改了（位置表没变）也按此刻的核
         return *it;   // 20261012 ZJH 都没变：给缓存的
     }
     DiskInputs d;   // 20261012 ZJH 重读
@@ -98,6 +100,7 @@ DiskInputs diskInputs(const QString& strDir, const assembly::AssemblyDef& def) {
     // 20261012 ZJH Q8 评审 A-M6：Q1 的 v1 旧条目按位置表在内存里迁一次（不落盘；装配上那条路由运行时迁并落盘）——两条路画得一样
     QStringList lstMigrate;   // 20261012 ZJH 迁移告警（示意不显示，装配时运行时会报）
     d.pCalib->migrateLegacy(def, &lstMigrate);
+    d.pCalib->setFingerprints(assembly::asmCalibFingerprints(def));   // 20261026 ZJH P2-f2b 评审重要 4：与运行时同一口径（平台 / 方式改过的当没标）
     assembly::AsmVarsStore store(strDir);
     store.load(def.productName(), nullptr);   // 20261012 ZJH 当前品种那份（不存在 = 空）
     d.vars = store.snapshot();

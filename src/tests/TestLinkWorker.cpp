@@ -15,6 +15,7 @@
 #include <doctest/doctest.h>
 #include "CommLinkTransport.h"
 #include "LinkWorker.h"
+#include <QElapsedTimer>   // 20261018 ZJH Q13f-T1：waitOutboxEmpty 超时的用例计时
 #include <QThread>
 #include <atomic>
 #include <vector>
@@ -246,6 +247,90 @@ TEST_CASE("链路线程 ⑦: tick 回调跑在链路线程上") {
     REQUIRE(waitFor([&pTickThread] { return pTickThread.load() != nullptr; }));
     CHECK(pTickThread.load() != QThread::currentThread());
     CHECK(master.stats().nTicks >= 1);
+    master.stop();
+    pair.stopAll();
+}
+
+// 20261018 ZJH Q13f-T1（设计 R6）：主机停线前给从机发 Stop、等它送出再停链路
+TEST_CASE("Q13f-T1 link worker: waitOutboxEmpty returns at once when not running, after the link thread takes the queue, and false while the thread is held") {
+    // 20261019 ZJH Q13f 评审 B-I6：回调要碰的旗声明在链路之前——中途 REQUIRE 失败时链路先析构（线程停）、旗后死
+    std::atomic<bool> bHold{false};       // 20261018 ZJH 置上就把链路线程卡在拍子里
+    std::atomic<bool> bHeld{false};       // 20261019 ZJH Q13f 评审 B-I6：链路线程已经卡在拍子里了（代替原来的 msleep(30)：被饿 30 ms 以上会先排空再卡）
+    LinkWorker::Config cfg;
+    cfg.strName = QStringLiteral("q13f");
+    cfg.session = sessionCfg(false);
+    LinkWorker w(cfg, [] {
+        quint16 n = 0;
+        return app::makeTcpLinkAcceptor(0, &n);
+    });
+    CHECK(w.waitOutboxEmpty(10));         // 20261018 ZJH 没起：立即回真
+    w.addTick([&bHold, &bHeld](qint64) {
+        if (!bHold.load()) return;        // 20261019 ZJH 没让卡：照常
+        bHeld.store(true);                // 20261019 ZJH 卡住了（排空在拍子开头已经做过）
+        while (bHold.load()) QThread::msleep(2);
+        bHeld.store(false);
+    });
+    REQUIRE(w.start());
+    QString strErr;
+    AlarmMsg a;
+    a.strText = QStringLiteral("x");
+    // 20261018 ZJH 没上线：入队的这一条下一拍被取走（发不出去就丢）——取空即回真
+    REQUIRE(w.send(LinkMsgType::Alarm, a.toPayload(), &strErr));
+    CHECK(w.waitOutboxEmpty(2000));
+    // 20261018 ZJH 卡住链路线程：入队的这一条没人取，等 50 ms 回假
+    bHold.store(true);
+    REQUIRE(waitFor([&bHeld] { return bHeld.load(); }));   // 20261019 ZJH 等它真卡住
+    REQUIRE(w.send(LinkMsgType::Alarm, a.toPayload(), &strErr));
+    QElapsedTimer t;
+    t.start();
+    CHECK_FALSE(w.waitOutboxEmpty(50));
+    CHECK(t.elapsed() >= 45);
+    bHold.store(false);                   // 20261018 ZJH 放开：下一拍取空
+    CHECK(w.waitOutboxEmpty(2000));
+    w.stop();
+}
+
+// 20261019 ZJH Q13f 评审 A-I1 / B-I1：待发的一条发完、序号记好才摘出队列——等队列空的人看到空时，lastQueuedSeq 一定已经是它的。
+// 原来先摘再发，在「摘了、序号还没记」那一下看到空，读到上一帧的序号（或 0），停线前的等应答一次都不等
+TEST_CASE("Q13f review link worker: a queued frame stays queued until it has gone out, lastQueuedSeq is the sequence number the peer got, and a restart clears it") {
+    std::atomic<bool> bHoldSend{false};   // 20261019 ZJH 置上就把链路线程卡在「发完、还没摘」那一下（声明在链路之前）
+    std::atomic<bool> bInHook{false};     // 20261019 ZJH 链路线程已经卡在那一下了
+    Pair pair;
+    pair.startSlave();
+    LinkWorker::Config cfg;
+    cfg.strName = QStringLiteral("主机侧");
+    cfg.session = sessionCfg(true);
+    const quint16 nPort = pair.nPort.load();
+    LinkWorker master(cfg, [nPort] { return app::makeTcpLinkTransport(QStringLiteral("127.0.0.1"), nPort, 2000); });
+    master.setAfterSendHookForTest([&bHoldSend, &bInHook] {
+        if (!bHoldSend.load()) return;    // 20261019 ZJH 没让卡：照常
+        bInHook.store(true);              // 20261019 ZJH 卡在窗口里了
+        while (bHoldSend.load()) QThread::msleep(1);
+        bInHook.store(false);
+    });
+    REQUIRE(master.start());
+    REQUIRE(waitFor([&master] { return master.state() == SessionState::Online; }));
+    CHECK(master.lastQueuedSeq() == 0u);  // 20261019 ZJH 还没从队列发过
+    AlarmMsg a;
+    a.strText = QStringLiteral("q");
+    QString strErr;
+    bHoldSend.store(true);
+    REQUIRE(master.send(LinkMsgType::Alarm, a.toPayload(), &strErr));
+    REQUIRE(waitFor([&bInHook] { return bInHook.load(); }));
+    CHECK_FALSE(master.waitOutboxEmpty(30));   // 20261019 ZJH 发完了、还没摘：队列不空
+    bHoldSend.store(false);
+    REQUIRE(master.waitOutboxEmpty(2000));
+    quint32 nGotSeq = 0;   // 20261019 ZJH 对端收到的那一帧的序号
+    REQUIRE(waitFor([&pair, &nGotSeq] {
+        QMutexLocker l(&pair.mutexGot);
+        for (const LinkFrame& f : pair.vecSlaveGot)
+            if (f.type == LinkMsgType::Alarm) nGotSeq = f.nSeq;
+        return nGotSeq != 0;
+    }));
+    CHECK(master.lastQueuedSeq() == nGotSeq);   // 20261019 ZJH B 变异 #14：序号差一照得出（原来只多等 300 ms）
+    master.stop();
+    REQUIRE(master.start());                    // 20261019 ZJH 重起：新会话序号从 1 数
+    CHECK(master.lastQueuedSeq() == 0u);        // 20261019 ZJH 上一回的作废
     master.stop();
     pair.stopAll();
 }

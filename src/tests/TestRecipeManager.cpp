@@ -24,6 +24,7 @@
 #include <QMutex>
 #include <QUuid>
 #include "Logger.h"   // 20261015 ZJH Q13b：把审计接到内存里核
+#include "ToolRegistry.h"   // 20261025 ZJH P2-b2b：replaceFlow 要一份注册表（空的就行：空流程）
 
 #include <memory>
 
@@ -110,6 +111,77 @@ TEST_CASE("RecipeManager: 正常换型——停机、装配、启动各一次，
     REQUIRE(spyBusy.count() == 2);
     CHECK(spyBusy.at(0).at(0).toBool());
     CHECK_FALSE(spyBusy.at(1).at(0).toBool());
+}
+
+// 20261025 ZJH P2-b2b：换型（含失败回滚）换的是方案的内容，回调留着——原来整对象 move 赋值把回调换成空的，
+// 组合根只在开机挂过一次的「流程变了」从第一次换型起就没了（编辑器改流程，运行画面与节点设置窗不再收到）
+TEST_CASE("P2-b2b RecipeManager: switching and rolling back keep the solution's callbacks (flow changed, parameters)") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 1);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 2);
+    Solution live = Solution::makeDefault();
+    live.strName = QStringLiteral("甲方案");
+    int nFlow = 0;     // 20261025 ZJH 「流程变了」收到几次
+    int nParams = 0;   // 20261025 ZJH 批量参数回调收到几次
+    live.setFlowChanged([&nFlow](const QString&) { ++nFlow; });
+    live.setParamsChanged([&nParams](const QString&, const QString&, const QVariantMap&) { ++nParams; });
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/a.json"));
+    FakeAssembler fake;
+    fake.install(mgr);
+    mgr.rescan(dir.path());
+    // 20261025 ZJH 两个回调都还在吗：套一步只差参数的快照（批量参数）、给最后一个工位换一份空流程（流程变了）
+    int nPoke = 0;
+    const auto fnPoke = [&live, &nPoke] {
+        REQUIRE_FALSE(live.stations.isEmpty());
+        REQUIRE_FALSE(live.stations[0].flow.nodes.isEmpty());
+        Solution to = live;
+        to.stations[0].flow.nodes[0].params.set(QStringLiteral("undoPoke"), ++nPoke);
+        bool bStructural = true;
+        QString strErr;
+        REQUIRE(live.applySnapshotStep(live.toJson(), to.toJson(), &bStructural, &strErr));
+        CHECK_FALSE(bStructural);
+        ToolRegistry reg;
+        REQUIRE_MESSAGE(live.replaceFlow(live.stations.last().strName, Flow{}, reg, &strErr), strErr.toStdString());
+    };
+    QString strErr;
+    // 20261025 ZJH ① 装配失败、回滚到内存里那份：回调照样在
+    fake.nBuildFailOnCall = 1;
+    CHECK_FALSE(mgr.switchTo(2, &strErr));
+    CHECK(live.strName == QStringLiteral("甲方案"));
+    fnPoke();
+    CHECK(nParams == 1);
+    CHECK(nFlow == 1);
+    // 20261025 ZJH ② 换成了（从盘上读进来的那份）：回调照样在
+    REQUIRE(mgr.switchTo(2, &strErr));
+    CHECK(live.strName == QStringLiteral("乙方案"));
+    fnPoke();
+    CHECK(nParams == 2);
+    CHECK(nFlow == 2);
+}
+
+TEST_CASE("P2-b2b RecipeManager: the per-key parameter callback survives a switch too (when no batch callback is set)") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    writeSolution(dir.path() + QStringLiteral("/a.json"), QStringLiteral("甲方案"), 1);
+    writeSolution(dir.path() + QStringLiteral("/b.json"), QStringLiteral("乙方案"), 2);
+    Solution live = Solution::makeDefault();
+    live.strName = QStringLiteral("甲方案");
+    int nParam = 0;   // 20261025 ZJH 逐键回调收到几次
+    live.setParamChanged([&nParam](const QString&, const QString&, const QString&, const QVariant&) { ++nParam; });
+    RecipeManager mgr(live, dir.path() + QStringLiteral("/a.json"));
+    FakeAssembler fake;
+    fake.install(mgr);
+    mgr.rescan(dir.path());
+    QString strErr;
+    REQUIRE(mgr.switchTo(2, &strErr));
+    REQUIRE_FALSE(live.stations.isEmpty());
+    REQUIRE_FALSE(live.stations[0].flow.nodes.isEmpty());
+    Solution to = live;
+    to.stations[0].flow.nodes[0].params.set(QStringLiteral("undoPoke"), 1);
+    bool bStructural = true;
+    REQUIRE(live.applySnapshotStep(live.toJson(), to.toJson(), &bStructural, &strErr));
+    CHECK(nParam == 1);
 }
 
 TEST_CASE("RecipeManager: 坏 JSON——不换、不停线（先读后停）、忙态照样收尾") {
@@ -1035,24 +1107,28 @@ TEST_CASE("B2 改名点名: 只列同一流程、非当前、真存着这个节�
 
 // 20260925 ZJH P3 复查 R7：改名守卫只查「存着这个节点参数」的配方，漏了「别的节点引用它」的——
 // 配方乙没存卡尺的参数，但乙的判定写着 useNodes=卡尺：改名之后切到乙，判定找不到「卡尺.ok」，每件 NG，却一句提示都没有
-TEST_CASE("P3 复查 R7: 改名点名也列出别的节点引用了它的配方") {
+// 20261024 ZJH P2-a5：判定的 useNodes 是连线，连线归方案（改名时方案里一起改好）——引用改用配方里的发送模板（非连线，仍按名对号）
+TEST_CASE("P3 复查 R7: 改名点名也列出别的节点引用了它的配方（发送模板；连线不算）") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
-    auto writeRecipe = [&](const QString& strFile, const QString& strName, const QString& strJudgeUse, int nNo) {
+    auto writeRecipe = [&](const QString& strFile, const QString& strName, const QString& strTemplate, int nNo) {
         RecipeDoc doc;
         doc.strName = strName;
         doc.strFlow = QStringLiteral("AA区圆角");
         doc.nRecipeNo = nNo;
         quartz::abi::ParamSet ps;
-        ps.set(QStringLiteral("useNodes"), strJudgeUse);
-        doc.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("判定")), ps);
+        ps.set(QStringLiteral("template"), strTemplate);
+        doc.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("发送")), ps);
+        quartz::abi::ParamSet psJudge;   // 20261024 ZJH 判定的 useNodes 是连线：配方里写着也不算（老配方才会有）
+        psJudge.set(QStringLiteral("useNodes"), QStringLiteral("卡尺"));
+        doc.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("判定")), psJudge);
         QString strErr;
         REQUIRE_MESSAGE(doc.save(dir.path() + QLatin1Char('/') + strFile, &strErr), strErr.toStdString());
     };
-    writeRecipe(QStringLiteral("cur.recipe.json"), QStringLiteral("当前"), QStringLiteral("卡尺"), 1);
-    writeRecipe(QStringLiteral("a.recipe.json"), QStringLiteral("甲"), QStringLiteral("件定位;卡尺"), 2);   // 引用了：该列
-    writeRecipe(QStringLiteral("b.recipe.json"), QStringLiteral("乙"), QStringLiteral("件定位"), 3);        // 没引用
-    writeRecipe(QStringLiteral("c.recipe.json"), QStringLiteral("丙"), QStringLiteral("卡尺尺"), 4);        // 名字只是前缀相同，不算
+    writeRecipe(QStringLiteral("cur.recipe.json"), QStringLiteral("当前"), QStringLiteral("{卡尺.width}"), 1);
+    writeRecipe(QStringLiteral("a.recipe.json"), QStringLiteral("甲"), QStringLiteral("W={卡尺.width};X={件定位.x}"), 2);   // 引用了：该列
+    writeRecipe(QStringLiteral("b.recipe.json"), QStringLiteral("乙"), QStringLiteral("X={件定位.x}"), 3);                  // 没引用（判定的连线不算）
+    writeRecipe(QStringLiteral("c.recipe.json"), QStringLiteral("丙"), QStringLiteral("{卡尺尺.width}"), 4);                // 名字只是前缀相同，不算
 
     Solution live;
     live.strName = QStringLiteral("当前");
@@ -1061,7 +1137,8 @@ TEST_CASE("P3 复查 R7: 改名点名也列出别的节点引用了它的配方"
     st.strName = QStringLiteral("工位1");
     FlowNode cal; cal.strName = QStringLiteral("卡尺"); cal.strType = QStringLiteral("Caliper");
     FlowNode jud; jud.strName = QStringLiteral("判定"); jud.strType = QStringLiteral("Judge");   // 节点类型从当前方案的流程取
-    st.flow.nodes << cal << jud;
+    FlowNode snd; snd.strName = QStringLiteral("发送"); snd.strType = QStringLiteral("SendResult");   // 20261024 ZJH 发送模板（非连线）
+    st.flow.nodes << cal << jud << snd;
     live.stations << st;
     RecipeManager mgr(live, dir.path() + QStringLiteral("/cur.recipe.json"));
     mgr.rescan(dir.path());
@@ -1113,7 +1190,9 @@ TEST_CASE("②-V1: 改名点名列出更新版本存的配方，坏文件照旧�
 
 // 20260927 ZJH ②：改名点名按有效值探引用——别的配方里卡尺没写 imageFrom（靠缺省读「图像源.image」），
 // 把「图像源」改名后切到那份配方，卡尺读不到图；带注册表时要把它列出来
-TEST_CASE("② 改名点名按有效值：稀疏配方靠缺省引用了图像源，也列出来") {
+// 20261024 ZJH P2-a5（评审次要 1）：反过来了——imageFrom 是连线，连线归方案（改名时方案里一起改写成显式键、所有配方共用），
+// 配方里没写它不再是悬空的理由；带注册表按缺省补出来当引用就是误报（改「图像源」名会把每份配方都点一遍）
+TEST_CASE("② 改名点名：配方里靠缺省的连线（imageFrom）不算引用——连线归方案") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
     auto writeRecipe = [&](const QString& strFile, const QString& strName, int nNo) {
@@ -1144,7 +1223,7 @@ TEST_CASE("② 改名点名按有效值：稀疏配方靠缺省引用了图像�
     ToolRegistry reg;
     PluginHost host;
     host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), reg);
-    CHECK(mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("图像源"), &reg) == QStringList{QStringLiteral("乙")});
+    CHECK(mgr.otherRecipesHoldingNode(QStringLiteral("工位1"), QStringLiteral("图像源"), &reg).isEmpty());   // 20261024 ZJH P2-a5：带注册表也不算
 }
 
 namespace {
@@ -1497,4 +1576,40 @@ TEST_CASE("Q13b review A-C1: when the running recipe loses a number conflict its
     CHECK(mgr.currentPlcRecipeNo() == 0);                                  // 20261015 ZJH 临时号不报给 PLC
     CHECK(mgr.currentRecipeNo() != 1);                                     // 20261015 ZJH 界面用的是临时号
     CHECK(live.extra.value(QStringLiteral("recipeNo")).toInt() == 1);      // 20261015 ZJH 内存里还是文件里的 1（临时号不写进去，存盘不会把它写进文件）
+}
+
+// 20261027 ZJH A3（计划 §3 Q8、设计 2026-10-27-quartz-a3-sample-library-design.md 裁定 A3-7）：照抄新配方时 AI 工具的交付包目录不照抄（新配方「还没有模型」）、区域与阈值照抄
+TEST_CASE("A3 new recipe copy: the AI tool's model directory is not copied, its region and threshold are") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    Solution sol;
+    sol.strName = QStringLiteral("AI 方案");
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    FlowNode node;
+    node.strName = QStringLiteral("分类");
+    node.strType = QStringLiteral("DlClassify");
+    node.params.set(QStringLiteral("modelDir"), QStringLiteral("D:/packages/cls_v3"));
+    node.params.set(QStringLiteral("prevModelDir"), QStringLiteral("D:/packages/cls_v2"));   // 20261027 ZJH A4-5：上一版也不照抄
+    node.params.set(QStringLiteral("region"), QStringLiteral("rect"));
+    node.params.set(QStringLiteral("roi"), QVariantMap{{QStringLiteral("r1"), 10.0}, {QStringLiteral("c1"), 20.0}, {QStringLiteral("r2"), 110.0}, {QStringLiteral("c2"), 220.0}});
+    node.params.set(QStringLiteral("confidenceMin"), 0.75);
+    st.flow.nodes << node;
+    sol.stations << st;
+    RecipeManager mgr(sol, QString());
+    mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
+    mgr.rescan(dir.path());
+    QString strErr;
+    QString strNewPath;
+    REQUIRE_MESSAGE(mgr.saveAsRecipe(QStringLiteral("φ8"), &strErr, RecipeManager::RecipeStart::CopyCurrent, &strNewPath), strErr.toStdString());
+    RecipeDoc doc;
+    REQUIRE(doc.load(strNewPath, &strErr));
+    const quartz::abi::ParamSet ps = doc.mapParams.value(QStringLiteral("工位1/分类"));
+    CHECK(ps.value(QStringLiteral("modelDir")).toString().isEmpty());
+    CHECK(ps.value(QStringLiteral("prevModelDir")).toString().isEmpty());
+    CHECK(ps.value(QStringLiteral("region")).toString() == QStringLiteral("rect"));
+    CHECK(ps.value(QStringLiteral("roi")).toMap().value(QStringLiteral("c2")).toDouble() == doctest::Approx(220.0));
+    CHECK(ps.value(QStringLiteral("confidenceMin")).toDouble() == doctest::Approx(0.75));
+    // 20261027 ZJH 当前方案（旧配方那份）不动
+    CHECK(sol.stations.value(0).flow.nodes.value(0).params.value(QStringLiteral("modelDir")).toString() == QStringLiteral("D:/packages/cls_v3"));
 }

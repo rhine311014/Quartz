@@ -68,14 +68,14 @@ TEST_CASE("P6a 装译文：中文不装（翻译调用原样返回中文）；�
     QString strErr;
     REQUIRE(i18n::install(QStringLiteral("zh"), &strErr));
     CHECK(i18n::current() == QStringLiteral("zh"));
-    CHECK(QCoreApplication::translate("quartz::ui::SettingsDialog", "界面语言") == QStringLiteral("界面语言"));
+    CHECK(QCoreApplication::translate("quartz::ui::GeneralSettingsPanel", "界面语言") == QStringLiteral("界面语言"));   // 20261027 ZJH P2-h2：系统设置对话框改成页（常规一节）
     REQUIRE_MESSAGE(i18n::install(QStringLiteral("en"), &strErr), strErr.toStdString());
     CHECK(i18n::current() == QStringLiteral("en"));
-    CHECK(QCoreApplication::translate("quartz::ui::SettingsDialog", "界面语言") == QStringLiteral("Language"));
-    CHECK(QCoreApplication::translate("quartz::ui::SettingsDialog", "系统设置") == QStringLiteral("System Settings"));
+    CHECK(QCoreApplication::translate("quartz::ui::GeneralSettingsPanel", "界面语言") == QStringLiteral("Language"));
+    CHECK(QCoreApplication::translate("quartz::ui::SystemSettingsPage", "系统设置") == QStringLiteral("System Settings"));
     i18n::reset();   // 翻译器是进程级的：卸掉，后面的用例看到的还是中文
     CHECK(i18n::current() == QStringLiteral("zh"));
-    CHECK(QCoreApplication::translate("quartz::ui::SettingsDialog", "界面语言") == QStringLiteral("界面语言"));
+    CHECK(QCoreApplication::translate("quartz::ui::GeneralSettingsPanel", "界面语言") == QStringLiteral("界面语言"));
     // 认不出的代码按中文装（不装任何译文）
     REQUIRE(i18n::install(QStringLiteral("fr"), &strErr));
     CHECK(i18n::current() == QStringLiteral("zh"));
@@ -208,6 +208,7 @@ TEST_CASE("P6f 角色名、能力名、试跑报文后缀：上屏随界面语�
     CHECK(roleDisplayName(Role::Admin) == QStringLiteral("Administrator"));
     CHECK(capabilityName(Capability::EditDevice) == QStringLiteral("Device Settings"));
     CHECK(capabilityName(Capability::EditAlign) == QStringLiteral("Alignment Settings"));   // 20261005 ZJH BV 对位 P1-6a：新能力的译文进了 .qm
+    CHECK(capabilityName(Capability::EditComm) == QStringLiteral("Communication Settings"));   // 20261020 ZJH Q15b 评审：新能力的译文进了 .qm，大小写同别的能力
     const QVector<quint16> words(20, 1);   // 20 个字，只列前 16 个
     CHECK(trialWordsText(words, 16).endsWith(QStringLiteral("… (20 in total)")));
     CHECK(trialWordsText(words, 16, true).endsWith(QStringLiteral("…（共 20 个）")));

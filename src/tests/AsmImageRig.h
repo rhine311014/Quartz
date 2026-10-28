@@ -44,6 +44,7 @@ struct AsmImageRig {
     std::unique_ptr<quartz::app::SolutionAssembler> pSa; // 20261010 ZJH 装配器（先建后拆：组合根在它之后析构）
     std::unique_ptr<quartz::app::AssemblyAssembler> pAsm;   // 20261010 ZJH 组合根
     const quartz::vision::MotionPluginHost* pMotionHost = nullptr;   // 20261014 ZJH Q11b-T3 运动插件宿主（方案有 motion.devices 时 start 之前设）
+    const quartz::vision::IoPluginHost* pIoHost = nullptr;           // 20261018 ZJH Q13e-T4 IO 插件宿主（方案有 io.devices 时 start 之前设）
 
     // 20261010 ZJH 评审 I1 / I3：nSimDelayMs = 仿真平台每次运动的耗时（造「动作进行中」用）
     // 20261011 ZJH Q4-T5 stage = 物理平台（UVW / θXY）：定义里带上、逻辑轴向 +1（组合根据此包平台换算、仿真平台存实轴、场景按正解画）
@@ -161,6 +162,7 @@ struct AsmImageRig {
     void start() {
         pSa = std::make_unique<quartz::app::SolutionAssembler>(registry);
         if (pMotionHost) pSa->setMotionHost(pMotionHost);   // 20261014 ZJH Q11b-T3 运动设备按品牌问它要函数表
+        if (pIoHost) pSa->setIoHost(pIoHost);               // 20261018 ZJH Q13e-T4 IO 设备按品牌问它要函数表
         pAsm = std::make_unique<quartz::app::AssemblyAssembler>(pDir);
         pAsm->setDataRoot(strRoot);
         QString strErr;

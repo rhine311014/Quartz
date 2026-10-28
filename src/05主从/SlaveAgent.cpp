@@ -21,6 +21,11 @@ QByteArray SlaveAgent::heartbeatPayload() const {
     hb.nUplinkDropped = m_stats.nRecordsDropped;
     hb.mapLastPartNo = m_mapLastPartNo;   // 20260914 ZJH HC9：主机靠它发现件号错位
     hb.mapFlowVersion = m_mapFlowVersion;  // 20260914 ZJH HC10：主机靠它发现两台机方案不一致
+    // 20261018 ZJH Q13f-T1：产线状态（设过才带；主机靠它对账发启动、远程工位的触发认它）
+    hb.bHasLine = m_bHasLine;
+    hb.nLineCode = m_nLineCode;        // 20261018 ZJH 状态码
+    hb.nLineBits = m_nLineBits;        // 20261018 ZJH 状态位
+    hb.strLineError = m_strLineError;  // 20261018 ZJH 出错原因
     return hb.toPayload();
 }
 
@@ -34,6 +39,32 @@ void SlaveAgent::addStation(const QString& strStation, IStationExecutor* pExecut
 }
 
 void SlaveAgent::setStatusProvider(StatusFn fn) { m_status = std::move(fn); }
+
+// 20261018 ZJH Q13f-T1：记下本机产线此刻的状态（见头文件）
+void SlaveAgent::setLineStatus(int nCode, quint16 nBits, const QString& strError) {
+    QMutexLocker locker(&m_mutex);   // 20261018 ZJH 与 heartbeatPayload 互斥
+    m_bHasLine = true;               // 20261018 ZJH 设过了：心跳从此带 line 段
+    m_nLineCode = nCode;             // 20261018 ZJH 状态码
+    m_nLineBits = nBits;             // 20261018 ZJH 状态位
+    m_strLineError = strError;       // 20261018 ZJH 出错原因
+}
+
+// 20261018 ZJH Q13f-T1：开 / 关工位门（见头文件）——取派发同一把锁：关门返回时，正在派的那一条已经派完
+void SlaveAgent::setStationsOpen(bool bOpen) {
+    QMutexLocker gate(&m_gateMutex);   // 20261018 ZJH 等在途的触发 / 改参派完
+    m_bStationsOpen = bOpen;           // 20261018 ZJH 之后来的按它判
+}
+
+bool SlaveAgent::stationsOpen() const {  // 20261019 ZJH 工位门开没开（见头文件）
+    QMutexLocker gate(&m_gateMutex);   // 20261018 ZJH 与派发互斥
+    return m_bStationsOpen;            // 20261018 ZJH 此刻开没开
+}
+
+// 20261019 ZJH Q13f 评审 A-C2 / B-C1：清掉各工位记的最后件号（见头文件）
+void SlaveAgent::resetPartTracking() {
+    QMutexLocker locker(&m_mutex);   // 20261019 ZJH 与 onRecord（工位线程）/ heartbeatPayload（链路线程）互斥
+    m_mapLastPartNo.clear();         // 20261019 ZJH 上一轮的作废
+}
 
 IStationExecutor* SlaveAgent::executorOf(const QString& strStation) const {
     const auto it = m_mapStations.constFind(strStation);
@@ -114,7 +145,14 @@ void SlaveAgent::handleSetParam(const LinkFrame& f) {
     // 20260913 ZJH 解不出来就拒。放过去的话算子会拿到一个默认构造的 QVariant，
     // 行为等同于那个类型的零值——「阈值被悄悄设成 0」是查不出来的那种故障
     if (!decodeParamValue(m.strValueJson, &value, &strErr)) { ack(f.nSeq, false, strErr); return; }
+    QMutexLocker gate(&m_gateMutex);   // 20261018 ZJH Q13f-T1（设计 R2）：工位门——派完才放（关门的人等这一条）
+    if (!m_bStationsOpen) {            // 20261018 ZJH 从机产线没在跑：不碰工位
+        gate.unlock();                 // 20261018 ZJH 先放门锁再应答
+        ack(f.nSeq, false, QCoreApplication::translate("SlaveAgent", "从机产线没有在跑：不改工位 %1 的参数").arg(m.strStation));  // 20261019 ZJH 回拒并点名工位
+        return;                        // 20261018 ZJH 拒了
+    }
     const bool bOk = pEx->setParam(m.strNode, m.strKey, value, &strErr);
+    gate.unlock();                     // 20261018 ZJH 派完了：放门锁再应答
     ack(f.nSeq, bOk, bOk ? QString() : strErr);
 }
 
@@ -124,7 +162,14 @@ void SlaveAgent::handleTrigger(const LinkFrame& f) {
     if (!TriggerMsg::fromPayload(f.payload, &m, &strErr)) { ack(f.nSeq, false, strErr); return; }
     IStationExecutor* pEx = executorOf(m.strStation);
     if (!pEx) { ack(f.nSeq, false, QCoreApplication::translate("SlaveAgent", "本机没有工位 %1").arg(m.strStation)); return; }
+    QMutexLocker gate(&m_gateMutex);   // 20261018 ZJH Q13f-T1（设计 R2）：工位门——派完才放（关门的人等这一条）
+    if (!m_bStationsOpen) {            // 20261018 ZJH 从机产线没在跑：不碰工位
+        gate.unlock();                 // 20261018 ZJH 先放门锁再应答
+        ack(f.nSeq, false, QCoreApplication::translate("SlaveAgent", "从机产线没有在跑：工位 %1 不收触发").arg(m.strStation));  // 20261019 ZJH 回拒并点名工位
+        return;                        // 20261018 ZJH 拒了
+    }
     const bool bOk = pEx->trigger(m.nPartNo, m.nMasterTsUs, &strErr);
+    gate.unlock();                     // 20261018 ZJH 派完了：放门锁再应答
     ack(f.nSeq, bOk, bOk ? QString() : strErr);
 }
 

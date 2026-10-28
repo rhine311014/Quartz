@@ -33,6 +33,10 @@ QStringList collectDiagFiles(const DiagSources& src) {
             ++nTaken;
         }
         addIfExists(dirLogs.filePath(QStringLiteral("audit.log")));
+        // 20261021 ZJH HC13-P5：报警台账（logs/alarms/alarms-<日期>.jsonl）带最近 3 天——「夜里报过什么、谁确认的」要跟日志一起看
+        const QDir dirAlarms(dirLogs.filePath(QStringLiteral("alarms")));
+        QFileInfoList alarms = dirAlarms.entryInfoList({QStringLiteral("alarms-*.jsonl")}, QDir::Files, QDir::Name);   // 20261021 ZJH 文件名里是日期：按名排就是按日期
+        for (qsizetype i = std::max<qsizetype>(0, alarms.size() - 3); i < alarms.size(); ++i) addIfExists(alarms[i].absoluteFilePath());   // 20261021 ZJH 最新的三份
     }
     // 崩溃目录：全部文件（dump + 遗言），子目录递归
     if (!src.strCrashDir.isEmpty() && QDir(src.strCrashDir).exists()) {

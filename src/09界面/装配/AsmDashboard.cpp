@@ -766,6 +766,22 @@ void AsmDashboard::showGoldenResult(const QString& strStation, const QString& st
     setLabelColor(m_pGoldenResult, toneColor(bPass ? ResultTone::Ok : ResultTone::Ng));
 }
 
+// 20261019 ZJH Q14b 评审 A-M5：宿主没接这次巡检（见头文件）
+void AsmDashboard::cancelGoldenRequest(const QString& strStation) {
+    if (!m_bPatrolling || strStation != m_strPatrolStation) return;   // 20261019 ZJH 不是在等的那一次：不动
+    m_bPatrolling = false;                     // 20261019 ZJH 不在巡检了
+    m_strPatrolStation.clear();                // 20261019 ZJH 清掉在等的工位
+    m_pBtnGolden->setText(tr("金标巡检"));     // 20261019 ZJH 按钮回原样（下一次取状态再定亮不亮）
+    if (strStation != m_strStation) return;    // 20261019 ZJH 看的不是它：结论不用动
+    if (m_hashGolden.contains(strStation)) {   // 20261019 ZJH 有上一次的结论：放回去（颜色也照上一次）
+        const QPair<QString, bool> last = m_hashGolden.value(strStation);   // 20261019 ZJH 上一次的结论与通过与否
+        m_pGoldenResult->setText(last.first);   // 20261019 ZJH 字
+        setLabelColor(m_pGoldenResult, toneColor(last.second ? ResultTone::Ok : ResultTone::Ng));   // 20261019 ZJH 颜色
+    } else {
+        m_pGoldenResult->clear();   // 20261019 ZJH 没巡检过：空着
+    }
+}
+
 QString AsmDashboard::goldenResultText() const { return m_pGoldenResult->text(); }
 QString AsmDashboard::goldenButtonText() const { return m_pBtnGolden->text(); }
 QString AsmDashboard::stateText() const { return m_pState->chipText(); }

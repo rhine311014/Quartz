@@ -54,6 +54,7 @@ QString errText(AsmErr eErr) {
     case AsmErr::SectionAbsent: return QCoreApplication::translate("AsmTypes", "工位没生成这一段");   // 20261011 ZJH Q2e 16
     case AsmErr::PickNotTaught: return QCoreApplication::translate("AsmTypes", "拾取没示教");         // 20261013 ZJH Q9c-T1 17
     case AsmErr::GripNotRecorded: return QCoreApplication::translate("AsmTypes", "没记抓取位");       // 20261013 ZJH Q9c 评审 A-I2 18
+    case AsmErr::NoReference: return QCoreApplication::translate("AsmTypes", "没设基准");             // 20261026 ZJH P2-g1 19
     }
     return QString::number(static_cast<int>(eErr));   // 20261010 ZJH 越界整数：原样给数字
 }
@@ -144,8 +145,14 @@ QString roleText(AsmRole eRole) {
     case AsmRole::Object: return QCoreApplication::translate("AsmTypes", "对象");   // 20261010 ZJH 对象
     case AsmRole::Calib: return QCoreApplication::translate("AsmTypes", "标定点");   // 20261012 ZJH Q9b-T2 标定点
     case AsmRole::Part: return QCoreApplication::translate("AsmTypes", "料");       // 20261013 ZJH Q9c-T2 料
+    case AsmRole::TargetRef: return QCoreApplication::translate("AsmTypes", "目标+对象");   // 20261026 ZJH P2-g1
     }
     return QString::number(static_cast<int>(eRole));   // 20261010 ZJH 越界整数
+}
+
+bool asmIsNgError(AsmErr eErr) {   // 20261018 ZJH 见头文件（原在 AsmPlcPoller.cpp 里，Q2a 评审 I4 加了卡槽判 NG）
+    // 20261018 ZJH 返回真 = 工艺上不合格的四种（超限、闭环没收敛、复检超差、卡槽判 NG）；其余失败算出错
+    return eErr == AsmErr::OverRun || eErr == AsmErr::NotConverged || eErr == AsmErr::RecheckOutOfTol || eErr == AsmErr::SlotNg;
 }
 
 bool actionFromInt(int nValue, AsmAction* pOut) {

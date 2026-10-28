@@ -40,16 +40,27 @@ public:
     void setRegistry(const vision::ToolRegistry* pRegistry);                    // 注册表（连线分类、插入菜单只列装了的工具）
     void setFlow(const vision::Flow& flow);                                     // 换流程（每次都重排：便宜）
     void setBriefs(const QVector<vision::NodeBrief>& vecBriefs, bool bHaveRun); // 上次的结果（状态角标、斜纹）；bHaveRun 假 = 还没跑过
+    void setRunFooter(const QString& strText, const QColor& color);              // 20261021 ZJH Q17 评审 B-F9：底部那句本地试跑合计（空 = 收掉）
+    // 20261026 ZJH P2-c2：多相机工位里各工具读哪台相机（节点 → 相机；空表 = 单相机工位不写）——框上第二行写「读 CamB」
+    void setNodeCameras(const QHash<QString, QString>& mapNodeCam);
+    QString cameraNote(const QString& strNode) const;   // 20261026 ZJH 框上那句（没有 = 空；群组框不写；用例看）
+    // 20261026 ZJH P2-d2：这一轮这个工具没成的原因（框上第二行最前、红字：没找到边 / 没套住…）——算子写的那句的第一行；没跑过 / 成了 / 没写原因 = 空；群组框不写
+    QString failNote(const QString& strNode) const;
+    QString runFooterText() const;                                              // 20261021 ZJH 用例看
     void setSelectedNode(const QString& strNode);                               // 程序化选中（不回发 nodeClicked）
     void setNodeLockFn(std::function<QString(const QString& strNode)> fn);      // 锁着的工具：菜单里删除 / 改名 / 停用灰掉
     void setGroupCheckFn(std::function<QString(const QStringList& lstNodes)> fn);   // 20261011 ZJH Q2d-T10：能不能组（空 = 能；否则原因）——右键「组合」灰掉并说原因
     void addPage(QWidget* pPage, const QString& strTitle);                      // 顶上加一个页签（T6：图像源）
+    void setPageTitle(QWidget* pPage, const QString& strTitle);                 // 20261021 ZJH Q17-P3：改某页的页签字（图像源 → 图像源 · 图集）
+    QStringList pageTitles() const;                                             // 20261021 ZJH Q17-P3：页签字（顺序；用例看）
+    bool showPage(QWidget* pPage);                                              // 20261021 ZJH Q17-P3：切到这一页（没有这页 = 假）
 
     // ---- 20261011 ZJH 用例（与用户操作同一条路）----
     QStringList shownNodes() const;              // 画着的工具（排布顺序）
     QString selectedNode() const { return m_strSelected; }
     QRectF boxOf(const QString& strNode) const;  // 某工具的方框（场景坐标，100% 缩放）
     bool notExecuted(const QString& strNode) const;   // 这个工具画了斜纹没有
+    QString timeText(const QString& strNode) const;   // 20261021 ZJH Q17-P2：框上写的本轮耗时（没跑 / 跳过 / 群组 = 空）
     bool exposeMarked(const QString& strShown) const;   // 20261015 ZJH Q13c-T3：这个方框带不带开放标记（开放了参数 / 结果；群组 = 有成员开放了）
     bool hasEdge(const QString& strFrom, const QString& strTo) const;   // 20261011 ZJH Q2b 评审：画着这条线没有
     int edgeKindOf(const QString& strFrom, const QString& strTo) const;   // 20261011 ZJH Q2d：画着的这条线是哪种（ToolEdgeKind 的值；没画 = -1）
@@ -76,6 +87,7 @@ public:
     void resetZoom();                            // 「1:1」
 
 signals:
+    void pageShown(QWidget* pPage);                                                                  // 20261021 ZJH Q17 评审 A-2：切到了这一页（宿主挂的页露出来时重建内容）
     void nodeClicked(const QString& strNode);                                                        // 用户点了一个工具（空 = 点了空白）
     void nodeDoubleClicked(const QString& strNode);                                                  // 20261011 ZJH Q2c-T10 用户双击了一个工具（编辑器按卡片双击处理）
     void insertRequested(const QString& strType, const QString& strDisplay, const QString& strAnchor);   // 右键插入 / 拖放：插到 strAnchor 下方（空 = 最后）
@@ -123,6 +135,7 @@ private:
     QRectF m_rcBounds;                                      // 外接矩形（场景坐标）
     ToolFlowMetrics m_metrics;                              // 尺寸
     QHash<QString, vision::NodeBrief> m_mapBriefs;          // 上次的结果（按节点名）
+    QHash<QString, QString> m_mapNodeCam;                   // 20261026 ZJH P2-c2：节点 → 读哪台相机（多相机工位才有）
     bool m_bHaveRun = false;                                // 跑过没有
     QString m_strSelected;                                  // 选中的工具
     std::function<QString(const QString&)> m_fnLock;        // 锁的原因（空 = 没锁）
@@ -143,6 +156,7 @@ private:
     QWidget* m_pZoomBar = nullptr;         // 缩放条（只在工具流程页露出）
     QSlider* m_pZoomSlider = nullptr;      // 缩放滑块（50–200）
     QLabel* m_pZoomLabel = nullptr;        // 「100%」
+    QLabel* m_pRunFooter = nullptr;        // 20261021 ZJH Q17 评审 B-F9：本地试跑合计（缩放条左边；原来写在不上屏的流程清单底部）
 };
 
 }  // namespace quartz::ui

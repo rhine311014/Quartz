@@ -96,6 +96,9 @@ public:
     // 20261013 ZJH Q9c-T4 清掉一槽示教（检查器里的「清这一槽」）：越界拒；当场落盘、记审计；那一槽本来就空也算成功（不记审计）。
     // 20261013 ZJH Q9c-T6 strProduct = 界面上看到的品种（同 clearBias：与运行时当前品种在同一把锁里核，PLC 刚换了品种就拒——不能清掉别的品种的示教）
     bool clearPickSlot(const QString& strProduct, int nSlot, QString* pErr);
+    // 20261026 ZJH P2-g3（设计 docs/superpowers/specs/2026-10-26-quartz-p2g-target-ref-design.md 裁定 P2g-3）：设一个目标+对象位置的基准（图像位姿：像素、度）——写进 strProduct 那一份引擎变量
+    //（品种刚换了拒：基准随品种）、当场落盘、记审计。不是目标+对象位置 / 非有限数拒。界面线程上调
+    bool setReference(const QString& strProduct, const QString& strPosition, const align::Pose& pose, QString* pErr);
     // 20261012 ZJH Q7 评审 A-I3 / A-Q4：这个装配工位的标定指纹——每个拍照位置的点号、用途、相机、有没有标定、标定时刻与标定数值，排序后取哈希。
     // EWMA 偏置记下它；读入品种时不同就作废（裁定 Q7-R6：只比是不是同一份；拍照位置增删也算换了——B 的平移按点质心量）。
     // 这个工位的位置一份标定都没有 = 空（先不判）
@@ -119,6 +122,9 @@ private:
     // 20261012 ZJH Q7-T4（裁定 Q7-R6）刚读进来的品种：EWMA 偏置学过、又不是在现在这份标定下学的 → 整段归零、记审计、立即落盘，
     // 告警追加进 pWarnings。开机读当前品种、切品种读新品种之后各调一次
     void dropStaleBias(QStringList* pWarnings);
+    // 20261027 ZJH A2 评审重要 7：引擎变量里与此刻定位方式对不上的上一拍（目标 / 对象，含目标+对象）作废、基准删掉——Mark 位姿与顶点位姿不是一个口径；
+    // 换回原来的定位方式时节点参数已回缺省，旧基准也不该复活。有改动立即落盘，告警追加进 pWarnings。开机读当前品种、切品种读新品种、换定义之后各调一次
+    void dropStaleLocator(QStringList* pWarnings);
 
     QString                            m_strStation;   // 工位名
     mutable QMutex                     m_mutex;        // 保护 m_def、m_mapPending、服务指针

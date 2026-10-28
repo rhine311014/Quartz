@@ -45,6 +45,10 @@ struct LineSteps {
     std::function<void()>                               fnSingleStop;     // 单次运行停：停装配器（拆工位钩子照常）
     // 迭代参数 → 工位的会话覆盖（空 = 清）：整组核过才设（对上开放参数、类型对、不超规格），不过返回假、*pWhy 写第一条原因、并清掉旧的
     std::function<bool(const QVector<LineIterParam>& vecIter, QString* pWhy)> fnSetIterParams;
+    // ---- 20261018 ZJH Q13f（设计 2026-10-18-quartz-q13f-master-slave-design R6）----
+    // 要离开连续运行之前：停止 / 中止 / 停机 / 复位 / 卸载，且此刻在连续运行时调（单次运行、重装、换型不调）。
+    // 组合根接「给在线的从机发 Stop、等送出」；可空
+    std::function<void()>                               fnLeaveRunning;
 };
 
 // 20261015 ZJH 重装之后起不起（设计 §3.2）
@@ -108,8 +112,15 @@ public:
     quint16   statusBits() const;                               // 20261015 ZJH 状态位字
 
     // ---- 写入权限（设计 §5）----
-    void    setRemoteControlled(bool bOn);                      // 20261015 ZJH 产线控制块启用 = 受 PLC 控制（关掉时一并结束接管）
-    bool    remoteControlled() const { return m_bRemote; }      // 20261015 ZJH 受不受 PLC 控制
+    // 20261018 ZJH Q13e-T1（设计 R4）：受控按来源合并——产线控制块（PLC）、IO 控制线（IO）各报各的；任何一份在就受控、界面要先接管。
+    // 一份撤了只撤自己那份；一份都不剩时接管随之结束（没有可交还的一方，本机直接控制）。只认 PLC / IO / 主机（Q13f：从机受主机控制，来源 Link），别的来源不理
+    void    setRemoteControlled(LineSource eSource, bool bOn);
+    void    setRemoteControlled(bool bOn) { setRemoteControlled(LineSource::Plc, bOn); }   // 20261015 ZJH 产线控制块启用 = 受 PLC 控制（Q13e：= PLC 那一份）
+    bool    remoteControlled() const { return m_nRemoteMask != 0; }   // 20261015 ZJH 受不受远程控制（Q13e：任何一份在就算）
+    bool    remoteControlledBy(LineSource eSource) const;              // 20261018 ZJH Q13e：这一份在不在
+    // 20261018 ZJH Q13e：此刻受谁控制（「PLC」「IO」「PLC + IO」；Q13f 加「主机」，如「PLC + 主机」；不受控 = 空）——界面与审计里原来写死的「PLC」按它写
+    // 20261019 ZJH Q13f 评审 A-M5：这一份给界面（「主机」随界面语言翻译）；审计与日志在实现里取原文那一份
+    QString remoteSourcesText() const;
     bool    takenOver() const { return m_bTakenOver; }          // 20261015 ZJH 界面接管着
     QString takenOverBy() const { return m_strTakenBy; }        // 20261015 ZJH 谁接管的
     TakeOverOrigin takeOverOrigin() const { return m_eOrigin; } // 20261015 ZJH 接管从哪来
@@ -145,6 +156,12 @@ public:
     void setRecipeCommandsAvailable(bool bOn, const QString& strWhy) { m_bRecipeCmds = bOn; m_strNoRecipeWhy = strWhy; }
     // 20261015 ZJH 换型接入（设计 §3.3）：把停 / 装 / 起三个回调交给 RecipeManager（起 = 按换型前的运行态），接它的 switching 两头
     void attachRecipeManager(RecipeManager* pMgr);
+    // 20261027 ZJH A4（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md 裁定 A4-4）：启动闸——交回假 = 此刻不许起线、*pWhy 是拒因。
+    // 六路启动命令（界面 / PLC / IO / REST / OPC UA / 主机链路）经 stateAllows 同一句拒（0x2402 状态不允许）；不经命令的自动起线
+    //（开机自动运行、重装后起、换型后恢复运行）停在就绪、报一条警告。空 = 不拦（缺省）
+    using StartGateFn = std::function<bool(QString* pWhy)>;
+    void setStartGate(StartGateFn fn) { m_fnStartGate = std::move(fn); }
+    bool startGateAllows(QString* pWhy) const;   // 20261027 ZJH 没接闸 = 准
     // 20261015 ZJH 退出：在等的优雅停止当场按中止收尾、接管自动交还；之后的命令一律拒
     void shutdown();
     // 20261015 ZJH Q13b-T4：开机配方装不上（文件坏了 / 不在了 / 流程缺了）——组合根退回空方案之后用它开机（代替 boot）：
@@ -198,6 +215,7 @@ private:
     void enterError(const QString& strWhy, quint32 nCode, LineSource eSource);       // 20261015 ZJH 进出错态：记原因、先发 errorRaised 再发 stateChanged
     void flushBusyEnded();                                                           // 20261015 ZJH 忙刚结束而还没发过：补发一次（各入口收尾的兜底）
     void stopForRebuild();                                                           // 20261015 ZJH 重装 / 复位前的停（没注入用 fnStop）
+    void leaveRunning();                                                             // 20261018 ZJH Q13f-T2：此刻在连续运行就调 fnLeaveRunning（停的命令在停线之前调）
     void noteAssembled();                                                            // 20261015 ZJH 装配成功之后：编辑器欠的重装作废、运行时欠的也还了
     // 20261015 ZJH 记下欠一次重装（bAuto = 忙完自动补；假 = 只在启动前补）
     void owe(const LineCaller& caller, ReassemblePolicy ePolicy, bool bStartAlign, bool bAuto);
@@ -213,7 +231,7 @@ private:
     // 20261015 ZJH Q13a 评审 A-M1：同步动作刚结束、「不忙」还没发——与随后的最终状态合成一发（不让控制块写出一拍「就绪、不忙」的瞬态）
     bool          m_bBusyEnded = false;
     QString       m_strLastError;                         // 20261015 ZJH 最近一次进出错态的原因
-    bool          m_bRemote = false;                      // 20261015 ZJH 受 PLC 控制
+    quint8        m_nRemoteMask = 0;                      // 20261018 ZJH Q13e-T1：受控来源的位（PLC = 1、IO = 2；原来是一个「受 PLC 控制」布尔；20261019 ZJH Q13f 评审 B-M7：主机 = 4）
     bool          m_bTakenOver = false;                   // 20261015 ZJH 界面接管着
     QString       m_strTakenBy;                           // 20261015 ZJH 接管人
     TakeOverOrigin m_eOrigin = TakeOverOrigin::Manual;    // 20261015 ZJH 接管从哪来
@@ -243,6 +261,7 @@ private:
     bool             m_bUnprepared = false;               // 20261015 ZJH 配方被卸载了
     bool             m_bRecipeCmds = true;                // 20261015 ZJH 收不收 2 / 3（从机 = 假）
     QString          m_strNoRecipeWhy;                    // 20261015 ZJH 不收时说的原因
+    StartGateFn      m_fnStartGate;                       // 20261027 ZJH A4：启动闸（见 setStartGate）
     bool             m_bSwitchByCommand = false;          // 20261015 ZJH 这一次换型是命令（PLC 准备配方）发起的：出错算在命令头上
     LineCaller       m_switchCaller;                      // 20261015 ZJH 那条命令的调用者
     // 20261015 ZJH Q13b 评审 A-I1 / B-I1：卸载态里换型（准备别的号、界面换型）——装配失败时回滚只换回方案内容、不装：
@@ -267,6 +286,7 @@ private:
     bool            m_bSingle = false;                    // 20261015 ZJH 单次运行进行中
     LineCaller      m_singleCaller;                       // 20261015 ZJH 谁下的单次运行（审计）
     bool            m_bSingleStopping = false;            // 20261015 ZJH 停止（8）在等这一单做完（算忙）
+    bool            m_bSingleFinishing = false;           // 20261021 ZJH HC13-P2（评审 A-I2）：这一单正在收尾（局部循环里排进来的完成回调 / 超时不重入）
     LineResultState m_eLastSingleOutcome = LineResultState::None;   // 20261015 ZJH Q13d 评审 A-M8：最近一单的收尾结果
     LineCaller      m_singleStopCaller;                   // 20261015 ZJH 谁下的停止
     DoneFn          m_fnSingleStopDone;                   // 20261015 ZJH 等完调的回调
@@ -274,6 +294,7 @@ private:
     quint32         m_nJobId = 0;                         // 20261015 ZJH 此刻的作业号（没有 = 0）
     bool            m_bContJob = false;                   // 20261015 ZJH 连续作业开着
     QVector<LineIterParam> m_vecIter;                     // 20261015 ZJH 这一段运行的迭代参数（PLC 启动带来的；自动恢复运行时沿用）
+    LineJobTag      m_pendingTag;                         // 20261020 ZJH Q15a：启动命令带的测量号 / 零件号（进运行中开连续作业时交汇集器、用过就清）
 };
 
 }   // namespace quartz::vision

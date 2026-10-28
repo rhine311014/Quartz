@@ -7,7 +7,7 @@
 #include <vector>
 namespace quartz::tools {
 
-// 20260913 ZJH M6a 预处理（A-01）。五段定序流水，产出一张处理过的图供下游 imageFrom 引用。
+// 20260913 ZJH M6a 预处理（A-01）。六段定序流水，产出一张处理过的图供下游 imageFrom 引用。
 // 各段的取舍与顺序理由见 PreprocessParams.h 的头注。
 class PreprocessTool : public abi::ITool {
 public:

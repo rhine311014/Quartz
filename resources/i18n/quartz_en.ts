@@ -2525,6 +2525,10 @@
             <translation>Robot</translation>
         </message>
         <message>
+            <source>方案里没有 IO 设备：先在方案的 io 段配一台（PLC 的输出线接它的输入线，它的输出线接回 PLC）</source>
+            <translation>The solution has no IO device: configure one in the solution's io section first (the PLC output lines go to its inputs, its outputs go back to the PLC)</translation>
+        </message>
+        <message>
             <source>并行软触发</source>
             <translation>Parallel software trigger</translation>
         </message>
@@ -2551,6 +2555,10 @@
         <message>
             <source>只拾取</source>
             <translation>Pick only</translation>
+        </message>
+        <message>
+            <source>上料定位</source>
+            <translation>Feed locating</translation>
         </message>
         <message>
             <source> + 拾取</source>
@@ -2581,10 +2589,6 @@
             <translation>Digital I/O</translation>
         </message>
         <message>
-            <source>数字 I/O 触发</source>
-            <translation>Digital I/O triggering</translation>
-        </message>
-        <message>
             <source>机器人请求</source>
             <translation>Robot request</translation>
         </message>
@@ -2611,6 +2615,70 @@
         <message>
             <source>；</source>
             <translation>; </translation>
+        </message>
+        <message>
+            <source>忙</source>
+            <translation>Busy</translation>
+        </message>
+        <message>
+            <source>完成</source>
+            <translation>Done</translation>
+        </message>
+        <message>
+            <source>出错</source>
+            <translation>Error</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的数字 I/O「%2」</source>
+            <translation>digital I/O "%2" of assembly station "%1"</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的数字 I/O 动作 %2</source>
+            <translation>digital I/O action %2 of assembly station "%1"</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的相机同步线</source>
+            <translation>camera sync line of assembly station "%1"</translation>
+        </message>
+        <message>
+            <source>绿</source>
+            <translation>green</translation>
+        </message>
+        <message>
+            <source>黄</source>
+            <translation>yellow</translation>
+        </message>
+        <message>
+            <source>红</source>
+            <translation>red</translation>
+        </message>
+        <message>
+            <source>蜂鸣</source>
+            <translation>buzzer</translation>
+        </message>
+        <message>
+            <source>塔灯（%1）</source>
+            <translation>tower light (%1)</translation>
+        </message>
+        <message>
+            <source>工位「%1」的 OK 输出</source>
+            <translation>OK output of station "%1"</translation>
+        </message>
+        <message>
+            <source>工位「%1」的 NG 输出</source>
+            <translation>NG output of station "%1"</translation>
+        </message>
+        <message>
+            <source>工位「%1」的 IO 触发</source>
+            <translation>IO trigger of station "%1"</translation>
+        </message>
+        <message>
+            <source>IO 设备「%1」的输出线 %2 同时给了「%3」与「%4」：一根输出线只能有一个写者</source>
+            <translation>Output line %2 of IO device "%1" is given to both %3 and %4: an output line can have only one writer</translation>
+        </message>
+        <message>
+            <source>IO 设备「%1」的输入线 %2 同时给了「%3」与「%4」：数字 I/O 的动作线只能有一个读者</source>
+            <translation>Input line %2 of IO device "%1" is given to both %3 and %4: a digital I/O action line can have only one reader</translation>
         </message>
         <message>
             <source>运控平台先选「机械手」：机械手文本协议发的是控制器 X / Y / Rz</source>
@@ -3078,6 +3146,230 @@
             <translation>Adds the offsets of the offset group plus the base offset to the object points (and optionally the target points): 2–5 points as in BV, 1 point and 6–8 points the same way; direction switches negate first, then swap. With "EWMA bias" on, the targets are finally moved by −B as a whole (rotated by −B_θ about the target centroid, then shifted by −B_xy), so the object lands at "ideal − B"</translation>
         </message>
         <message>
+            <source>点号</source>
+            <translation>Point</translation>
+        </message>
+        <message>
+            <source>拍照位置</source>
+            <translation>Capture positions</translation>
+        </message>
+        <message>
+            <source>相机</source>
+            <translation>Camera</translation>
+        </message>
+        <message>
+            <source>走位点数</source>
+            <translation>Walk points</translation>
+        </message>
+        <message>
+            <source>求精次数</source>
+            <translation>Refinements</translation>
+        </message>
+        <message>
+            <source>走位基准轴位 X</source>
+            <translation>Walk base axis X</translation>
+        </message>
+        <message>
+            <source>走位基准轴位 Y</source>
+            <translation>Walk base axis Y</translation>
+        </message>
+        <message>
+            <source>走位基准轴位 D</source>
+            <translation>Walk base axis D</translation>
+        </message>
+        <message>
+            <source>相机标定基准位 X</source>
+            <translation>Camera calibration base X</translation>
+        </message>
+        <message>
+            <source>相机标定基准位 Y</source>
+            <translation>Camera calibration base Y</translation>
+        </message>
+        <message>
+            <source>相机标定基准位 D</source>
+            <translation>Camera calibration base D</translation>
+        </message>
+        <message>
+            <source>分辨率</source>
+            <translation>Resolution</translation>
+        </message>
+        <message>
+            <source>图像到平台夹角</source>
+            <translation>Image-to-platform angle</translation>
+        </message>
+        <message>
+            <source>最大残差</source>
+            <translation>Max residual</translation>
+        </message>
+        <message>
+            <source>基准点平台坐标 X</source>
+            <translation>Bench point platform X</translation>
+        </message>
+        <message>
+            <source>基准点平台坐标 Y</source>
+            <translation>Bench point platform Y</translation>
+        </message>
+        <message>
+            <source>评价合格</source>
+            <translation>Evaluation passed</translation>
+        </message>
+        <message>
+            <source>镜像</source>
+            <translation>mirror</translation>
+        </message>
+        <message>
+            <source>拟合口径</source>
+            <translation>Fit method</translation>
+        </message>
+        <message>
+            <source>标定可用</source>
+            <translation>Calibration usable</translation>
+        </message>
+        <message>
+            <source>目标位置</source>
+            <translation>Target position</translation>
+        </message>
+        <message>
+            <source>目标像素 u</source>
+            <translation>Target pixel u</translation>
+        </message>
+        <message>
+            <source>目标像素 v</source>
+            <translation>Target pixel v</translation>
+        </message>
+        <message>
+            <source>目标角度</source>
+            <translation>Target angle</translation>
+        </message>
+        <message>
+            <source>对象位置</source>
+            <translation>Object position</translation>
+        </message>
+        <message>
+            <source>对象像素 u</source>
+            <translation>Object pixel u</translation>
+        </message>
+        <message>
+            <source>对象像素 v</source>
+            <translation>Object pixel v</translation>
+        </message>
+        <message>
+            <source>对象角度</source>
+            <translation>Object angle</translation>
+        </message>
+        <message>
+            <source>对象拍照轴位 X</source>
+            <translation>Object shot axis X</translation>
+        </message>
+        <message>
+            <source>对象拍照轴位 Y</source>
+            <translation>Object shot axis Y</translation>
+        </message>
+        <message>
+            <source>对象拍照轴位 D</source>
+            <translation>Object shot axis D</translation>
+        </message>
+        <message>
+            <source>对象 X</source>
+            <translation>Object X</translation>
+        </message>
+        <message>
+            <source>对象 Y</source>
+            <translation>Object Y</translation>
+        </message>
+        <message>
+            <source>对象角度 D</source>
+            <translation>Object angle D</translation>
+        </message>
+        <message>
+            <source>目标 X</source>
+            <translation>Target X</translation>
+        </message>
+        <message>
+            <source>目标 Y</source>
+            <translation>Target Y</translation>
+        </message>
+        <message>
+            <source>目标角度 D</source>
+            <translation>Target angle D</translation>
+        </message>
+        <message>
+            <source>输出基准轴位 X</source>
+            <translation>Output base axis X</translation>
+        </message>
+        <message>
+            <source>输出基准轴位 Y</source>
+            <translation>Output base axis Y</translation>
+        </message>
+        <message>
+            <source>输出基准轴位 D</source>
+            <translation>Output base axis D</translation>
+        </message>
+        <message>
+            <source>产品位姿 X</source>
+            <translation>Product pose X</translation>
+        </message>
+        <message>
+            <source>产品位姿 Y</source>
+            <translation>Product pose Y</translation>
+        </message>
+        <message>
+            <source>产品位姿 D</source>
+            <translation>Product pose D</translation>
+        </message>
+        <message>
+            <source>平台位姿 X</source>
+            <translation>Platform pose X</translation>
+        </message>
+        <message>
+            <source>平台位姿 Y</source>
+            <translation>Platform pose Y</translation>
+        </message>
+        <message>
+            <source>平台位姿 D</source>
+            <translation>Platform pose D</translation>
+        </message>
+        <message>
+            <source>求解分支</source>
+            <translation>Solve branch</translation>
+        </message>
+        <message>
+            <source>参与点数</source>
+            <translation>Points used</translation>
+        </message>
+        <message>
+            <source>料坐标系原点 X</source>
+            <translation>Part frame origin X</translation>
+        </message>
+        <message>
+            <source>料坐标系原点 Y</source>
+            <translation>Part frame origin Y</translation>
+        </message>
+        <message>
+            <source>料坐标系角度</source>
+            <translation>Part frame angle</translation>
+        </message>
+        <message>
+            <source>Mark 间距</source>
+            <translation>Mark spacing</translation>
+        </message>
+        <message>
+            <source>拍照轴位 X</source>
+            <translation>Shot axis X</translation>
+        </message>
+        <message>
+            <source>拍照轴位 Y</source>
+            <translation>Shot axis Y</translation>
+        </message>
+        <message>
+            <source>拍照轴位 D</source>
+            <translation>Shot axis D</translation>
+        </message>
+        <message>
+            <source>槽</source>
+            <translation>Slot</translation>
+        </message>
+        <message>
             <source>头节点：本轮做哪个动作（拍目标 / 拍对象 / 计算 / 复检 / 全流程 / 标定 / 拾取示教 / 拾取），由触发中枢临时下发，各段的门按它放行</source>
             <translation>Head node: which action this run performs (Snap target / Snap object / Calculate / Recheck / Full cycle / Calibration / Pick teach / Pick), set temporarily by the trigger hub; the gates of each section open according to it</translation>
         </message>
@@ -3106,8 +3398,8 @@
             <translation>Converts the part Marks with the part positions' calibration into platform coordinates whose origin is the rotation center, and builds the part frame (one Mark: its angle; two: the line between them); teach (action 7) stores the part frame and the grip pose in the slot of that orientation, pick (action 8) calculates the new grip pose from the taught relation — calculated, not moved: the robot / PLC moves, grips and lifts on its own; NG for an untaught slot (no fallback to slot 0)</translation>
         </message>
         <message>
-            <source>这个节点不是主干工步：参数在「参数」页改，结果在「结果」页看</source>
-            <translation>This node is not a trunk step: edit its parameters on the "Parameters" tab and view its results on the "Results" tab</translation>
+            <source>这个节点不是主干工步：参数在面板上沿的页签改，结果在「全部结果」页看</source>
+            <translation>This node is not a trunk step: edit its parameters on the tabs along the top of the panel; see results on the "All results" page</translation>
         </message>
         <message>
             <source>（整批）</source>
@@ -3148,6 +3440,17 @@
         <message>
             <source>第 %1 轮 · %2 · %3</source>
             <translation>Run %1 · %2 · %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmIoListener</name>
+        <message>
+            <source>数字 I/O 触发已经在跑</source>
+            <translation>The digital I/O trigger is already running</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的 IO 设备没有打开</source>
+            <translation>The IO device of the digital I/O trigger is not open</translation>
         </message>
     </context>
     <context>
@@ -4040,12 +4343,36 @@
             <translation>Saving after resetting the EWMA bias failed (%1): it will be saved at the end of a cycle</translation>
         </message>
         <message>
+            <source>品种「%1」：%2 的定位方式换过，上一拍作废（要重拍）</source>
+            <translation>Product "%1": the locating method of %2 was changed, the last shot is void (shoot again)</translation>
+        </message>
+        <message>
+            <source>品种「%1」：%2 的定位方式换过，基准删掉（要重设）</source>
+            <translation>Product "%1": the locating method of %2 was changed, the reference is removed (set it again)</translation>
+        </message>
+        <message>
+            <source>定位方式换过的作废落盘失败（%1）：一轮收尾再落</source>
+            <translation>Saving the voided shots after a locating method change failed (%1): it is saved at the end of the round</translation>
+        </message>
+        <message>
             <source>这个工位没生成拾取段：不记抓取位</source>
             <translation>This station has no pick section: the grip is not recorded</translation>
         </message>
         <message>
             <source>读到的位姿不是有限数：不记</source>
             <translation>The pose read is not finite: not recorded</translation>
+        </message>
+        <message>
+            <source>「%1」不是目标+对象位置：没有基准</source>
+            <translation>"%1" is not a target+object position: it has no reference</translation>
+        </message>
+        <message>
+            <source>基准不是有限数：不设</source>
+            <translation>The reference is not a finite number: not set</translation>
+        </message>
+        <message>
+            <source>品种刚换了（界面上是「%1」，现在是「%2」），没有设：看一眼再设</source>
+            <translation>The product just changed (the screen shows "%1", it is now "%2"); not set: take a look and set it again</translation>
         </message>
         <message>
             <source>示教槽 %1 越界（0–%2）</source>
@@ -4374,8 +4701,28 @@
             <translation>Part position "%1": pixel to platform conversion failed</translation>
         </message>
         <message>
+            <source>位置「%1」还没设基准：在向导第 4 步（产品 Mark）设为基准</source>
+            <translation>Position "%1" has no reference yet: set it on wizard step 4 (product Mark)</translation>
+        </message>
+        <message>
+            <source>位置「%1」的 Mark 上一件对位已经用过（每件要重拍）：先拍对象</source>
+            <translation>The Mark of position "%1" was already used for the previous alignment (shoot every piece): shoot the object first</translation>
+        </message>
+        <message>
             <source>点 %1 缺%2位置</source>
             <translation>Point %1 has no %2 position</translation>
+        </message>
+        <message>
+            <source>位置「%1」的 Mark 上一件已经用过（目标每次拍）：先拍目标</source>
+            <translation>The Mark of position "%1" was already used for the previous piece (target shot every time): shoot the target first</translation>
+        </message>
+        <message>
+            <source>「%1」不是目标+对象位置</source>
+            <translation>"%1" is not a target+object position</translation>
+        </message>
+        <message>
+            <source>位置「%1」还没拍到定位成功的 Mark：先把件放好、拍一次对象</source>
+            <translation>Position "%1" has no successfully located Mark yet: place the piece and shoot the object once</translation>
         </message>
     </context>
     <context>
@@ -4680,6 +5027,10 @@
             <translation>Assembly station "%1" is still running the previous action</translation>
         </message>
         <message>
+            <source>位置「%1」还没设基准：在向导第 4 步（产品 Mark）设为基准</source>
+            <translation>Position "%1" has no reference yet: set it on wizard step 4 (product Mark)</translation>
+        </message>
+        <message>
             <source>装配工位没接这一下：%1</source>
             <translation>The assembly station did not accept the trigger: %1</translation>
         </message>
@@ -4841,6 +5192,10 @@
             <source>发起时还没有这个工位，没试跑</source>
             <translation>This station did not exist when the tune started, not run</translation>
         </message>
+        <message>
+            <source>一键调优「%1」</source>
+            <translation>Auto tune "%1"</translation>
+        </message>
     </context>
     <context>
         <name>AsmTypes</name>
@@ -4977,6 +5332,10 @@
             <translation>Grip not recorded</translation>
         </message>
         <message>
+            <source>没设基准</source>
+            <translation>No reference</translation>
+        </message>
+        <message>
             <source>标定走位</source>
             <translation>Calibration moves</translation>
         </message>
@@ -5019,6 +5378,10 @@
         <message>
             <source>料</source>
             <translation>part</translation>
+        </message>
+        <message>
+            <source>目标+对象</source>
+            <translation>Target+object</translation>
         </message>
     </context>
     <context>
@@ -5094,6 +5457,18 @@
         <message>
             <source>引擎变量「%1.key」应当是字符串</source>
             <translation>Engine variable "%1.key" should be a string</translation>
+        </message>
+        <message>
+            <source>引擎变量「refs.%1」缺 x / y / d</source>
+            <translation>Engine variable "refs.%1" lacks x / y / d</translation>
+        </message>
+        <message>
+            <source>引擎变量「refs.%1.camera」应当是文字</source>
+            <translation>Engine variable "refs.%1.camera" should be text</translation>
+        </message>
+        <message>
+            <source>引擎变量「refs.%1.locator」应当是文字</source>
+            <translation>Engine variable "refs.%1.locator" should be text</translation>
         </message>
         <message>
             <source>引擎变量「offsetGroups」应当是数组</source>
@@ -5267,6 +5642,50 @@
             <translation>Motion device "%1" is not in the solution</translation>
         </message>
         <message>
+            <source>触发来源不是数字 I/O</source>
+            <translation>The trigger source is not digital I/O</translation>
+        </message>
+        <message>
+            <source>输入线号不得为负</source>
+            <translation>The input line number must not be negative</translation>
+        </message>
+        <message>
+            <source>输入线 %1 超出 IO 设备「%2」的输入路数 %3（线号从 0 起）</source>
+            <translation>Input line %1 exceeds the %3 inputs of IO device "%2" (lines count from 0)</translation>
+        </message>
+        <message>
+            <source>动作码 %1 不认（1–%2）</source>
+            <translation>Action code %1 is not recognized (1–%2)</translation>
+        </message>
+        <message>
+            <source>输入线 %1 已经分给了方案 io.actions 里的另一个动作</source>
+            <translation>Input line %1 is already used by another action in the solution's io.actions</translation>
+        </message>
+        <message>
+            <source>忙</source>
+            <translation>Busy</translation>
+        </message>
+        <message>
+            <source>完成</source>
+            <translation>Done</translation>
+        </message>
+        <message>
+            <source>出错</source>
+            <translation>Error</translation>
+        </message>
+        <message>
+            <source>「%1」的输出线 %2 不合法（-1 = 不接）</source>
+            <translation>Output line %2 of "%1" is invalid (-1 = not connected)</translation>
+        </message>
+        <message>
+            <source>输出线 %1 同时分给了「%2」和「%3」</source>
+            <translation>Output line %1 is assigned to both "%2" and "%3"</translation>
+        </message>
+        <message>
+            <source>「忙」与「完成」至少要接一根：PLC 靠它们知道这一单做完了</source>
+            <translation>Connect at least one of "busy" and "done": the PLC uses them to know the job is finished</translation>
+        </message>
+        <message>
             <source>方案里没有采集序列「%1」：在设备窗口「采集序列」页导入，或改回基本</source>
             <translation>The solution has no acquisition sequence "%1": import it on the "Acquisition sequences" page of the device window, or set it back to Basic</translation>
         </message>
@@ -5335,6 +5754,18 @@
             <translation>Hardware sync output line %1 exceeds the %3 outputs of IO device "%2" (lines count from 0)</translation>
         </message>
         <message>
+            <source>数字 I/O 的 IO 设备「%1」不在方案里：在方案 io 段配上，或换一台</source>
+            <translation>IO device "%1" for digital I/O is not in the solution: configure it in the solution's io section, or pick another one</translation>
+        </message>
+        <message>
+            <source>数字 I/O 的输入线 %1 超出 IO 设备「%2」的输入路数 %3（线号从 0 起）</source>
+            <translation>Digital I/O input line %1 exceeds the %3 inputs of IO device "%2" (lines count from 0)</translation>
+        </message>
+        <message>
+            <source>数字 I/O 的输出线 %1 超出 IO 设备「%2」的输出路数 %3（线号从 0 起）</source>
+            <translation>Digital I/O output line %1 exceeds the %3 outputs of IO device "%2" (lines count from 0)</translation>
+        </message>
+        <message>
             <source>先按「下一步：生成主干」把工位建出来</source>
             <translation>Press "Next: generate trunk" to create the station first</translation>
         </message>
@@ -5373,6 +5804,10 @@
         <message>
             <source>要重标：现有那份是按「%1」安装标的（安装方式改了，对不上）——%2</source>
             <translation>Recalibrate: the existing one was calibrated with the %1 mount (the mount has changed, it does not match) — %2</translation>
+        </message>
+        <message>
+            <source>要重标：运控平台或标定方式改过，现有那份对不上——%1</source>
+            <translation>Recalibrate: the motion platform or the calibration method changed, the existing calibration no longer matches - %1</translation>
         </message>
         <message>
             <source>不能这样标：%1安装要一个世界里固定的 Mark——在第 1 步加一个标定点（桌面上固定的 Mark），或给它一个目标 / 料位置</source>
@@ -5417,6 +5852,14 @@
         <message>
             <source>（用标定点「%1」标）</source>
             <translation> (calibrated with calibration point "%1")</translation>
+        </message>
+        <message>
+            <source>（借用产品 Mark「%1」标：位置表已满 16 个，删一行再给这台相机加标定点，标定就与产品 Mark 无关）</source>
+            <translation> (calibrated through the product Mark "%1": the position table is full at 16 rows, delete one and add a calibration point for this camera so calibration no longer depends on the product Mark)</translation>
+        </message>
+        <message>
+            <source>（借用产品 Mark「%1」标：在第 1 步给这台相机加一个标定点，标定就与产品 Mark 无关）</source>
+            <translation> (calibrated through the product Mark "%1": add a calibration point for this camera on step 1 so calibration no longer depends on the product Mark)</translation>
         </message>
         <message>
             <source>旋转中心</source>
@@ -5464,6 +5907,10 @@
         <message>
             <source>装配工位「%1」的主干与拍照位置表不一致：%2（在装配页改一下拍照位置表即可重生成）</source>
             <translation>The trunk of assembly station "%1" does not match its position table: %2 (edit the position table on the assembly page to regenerate it)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的工位触发设成了 IO：那条路绕过触发中枢（不报忙、不回完成、不带动作）——把工位触发改回软触发，到装配工位的触发来源里选「数字 I/O」</source>
+            <translation>The station trigger of assembly station "%1" is set to IO: that path bypasses the trigger hub (no busy, no completion, no action) — set the station trigger back to software and choose "Digital I/O" in the assembly station's trigger source</translation>
         </message>
         <message>
             <source>装配工位「%1」没有运行器（不在本机执行？）</source>
@@ -5552,6 +5999,18 @@
         <message>
             <source>装配工位「%1」的机器人请求：%2</source>
             <translation>Robot requests of assembly station "%1": %2</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的数字 I/O 触发指的 IO 设备「%2」没装配（方案 io.devices 里没有）</source>
+            <translation>The IO device "%2" of the digital I/O trigger of assembly station "%1" is not assembled (it is not in the solution's io.devices)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的数字 I/O 触发用输入线 %2，可 IO 设备「%3」只有 %4 路输入</source>
+            <translation>The digital I/O trigger of assembly station "%1" uses input line %2, but IO device "%3" has only %4 inputs</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的数字 I/O 触发用输出线 %2，可 IO 设备「%3」只有 %4 路输出</source>
+            <translation>The digital I/O trigger of assembly station "%1" uses output line %2, but IO device "%3" has only %4 outputs</translation>
         </message>
         <message>
             <source>装配工位「%1」的运动输出（周期交换）：预置停止位写不进从站映像：%2</source>
@@ -5717,10 +6176,6 @@
             <translation>Invalid motion stage parameters</translation>
         </message>
         <message>
-            <source>%1 的用途「%2」不认识（target / object / calib / part）</source>
-            <translation>%1: unknown role "%2" (target / object / calib / part)</translation>
-        </message>
-        <message>
             <source>%1 的挂法「%2」不认识（affect / record）</source>
             <translation>%1: unknown mount mode "%2" (affect / record)</translation>
         </message>
@@ -5881,6 +6336,18 @@
             <translation>On channel "%1", "%2" (addresses %3–%4) overlaps "%5" (addresses %6–%7): each would overwrite the other's words; move one of the bases</translation>
         </message>
         <message>
+            <source>%1 的用途「%2」不认识（target / object / calib / part / targetRef）</source>
+            <translation>The role "%2" of %1 is unknown (target / object / calib / part / targetRef)</translation>
+        </message>
+        <message>
+            <source>%1 的定位方式「%2」不认识（mark / corner）</source>
+            <translation>The locating method "%2" of %1 is unknown (mark / corner)</translation>
+        </message>
+        <message>
+            <source>%1 的「目标从哪来」「%2」不认识（once / every）</source>
+            <translation>The target source "%2" of %1 is unknown (once / every)</translation>
+        </message>
+        <message>
             <source>motion.cyclic.format「%1」不认识（i32k / f32）</source>
             <translation>motion.cyclic.format "%1" is unknown (i32k / f32)</translation>
         </message>
@@ -5889,8 +6356,16 @@
             <translation>motion.cyclic.wordOrder "%1" is unknown (lowFirst / highFirst)</translation>
         </message>
         <message>
+            <source>标定方式「%1」这个版本还不支持（只有模板；二维码 / 棋盘格要 P6）</source>
+            <translation>Calibration method "%1" is not supported in this version (only template; QR code / chessboard come with P6)</translation>
+        </message>
+        <message>
             <source>平台类型「%1」不认识（认得 XYD、UVW、DXY、ROBOT）</source>
             <translation>Unknown stage type "%1" (known: XYD, UVW, DXY, ROBOT)</translation>
+        </message>
+        <message>
+            <source>对象数组</source>
+            <translation>an array of objects</translation>
         </message>
         <message>
             <source>acqSequences 的键只认 target / object / recheck / calib / pick：「%1」</source>
@@ -5933,6 +6408,18 @@
             <translation>The capture positions of camera "%1" have different mounts ("%2" is %3, "%4" is %5): a camera can have only one mount</translation>
         </message>
         <message>
+            <source>拍照位置「%1」不是目标：「目标从哪来」只给目标行</source>
+            <translation>Shot position "%1" is not a target: the target source only applies to target rows</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」是目标+对象：只能固定安装（基准是图像位置，相机跟着轴走时同一个像素不是同一处）</source>
+            <translation>Shot position "%1" is a target+object: it must be fixed-mounted (the reference is an image position; with a camera moving with the axes the same pixel is not the same place)</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」是标定点：定位方式只能用 Mark 模板（标定走位时件在图里挪动，找顶点的两个框不跟着走）</source>
+            <translation>Shot position "%1" is a calibration point: its locating method must be the Mark template (the part moves in the image during the calibration walk and the two find-corner boxes do not follow)</translation>
+        </message>
+        <message>
             <source>相机「%1」有 %2 个标定点（一台相机至多一个）</source>
             <translation>Camera "%1" has %2 calibration points (at most one per camera)</translation>
         </message>
@@ -5971,6 +6458,10 @@
         <message>
             <source>料只有一个位置「%1」时 Mark 序号要是 1（现在 %2）</source>
             <translation>With only one part position "%1" its Mark index must be 1 (now %2)</translation>
+        </message>
+        <message>
+            <source>点 %1 是目标+对象位置「%2」自己成的点：这个点不能再有别的目标 / 对象 / 目标+对象位置（换一个点号）</source>
+            <translation>Point %1 is formed by target+object position "%2" alone: it cannot have another target / object / target+object position (use another point number)</translation>
         </message>
         <message>
             <source>机械手</source>
@@ -6063,6 +6554,62 @@
         <message>
             <source>机器人请求开着却没选文本通道</source>
             <translation>Robot requests are on but no text channel is selected</translation>
+        </message>
+        <message>
+            <source>PLC 命令字、机器人请求、数字 I/O 三种外部触发只能开一种：一个装配工位只认一个外部触发来源（界面上的按钮不算）</source>
+            <translation>Only one of the three external triggers (PLC command word, robot request, digital I/O) can be on: an assembly station takes one external trigger source (buttons in the UI do not count)</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发开着却没选 IO 设备</source>
+            <translation>The digital I/O trigger is on but no IO device is chosen</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的轮询周期 %1 ms 不合法（1–1000）</source>
+            <translation>The polling period %1 ms of the digital I/O trigger is invalid (1–1000)</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发开着却一个动作都没接</source>
+            <translation>The digital I/O trigger is on but no action is connected</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的第 %1 个动作码 %2 不认（1–%3）</source>
+            <translation>Action code %2 of action %1 of the digital I/O trigger is not recognized (1–%3)</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的第 %1 个动作的输入线 %2 不合法</source>
+            <translation>Input line %2 of action %1 of the digital I/O trigger is invalid</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的输入线 %1 接了两个动作</source>
+            <translation>Input line %1 of the digital I/O trigger is connected to two actions</translation>
+        </message>
+        <message>
+            <source>忙</source>
+            <translation>Busy</translation>
+        </message>
+        <message>
+            <source>完成</source>
+            <translation>Done</translation>
+        </message>
+        <message>
+            <source>出错</source>
+            <translation>Error</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的「%1」输出线 %2 不合法（-1 = 不接）</source>
+            <translation>Output line %2 of "%1" of the digital I/O trigger is invalid (-1 = not connected)</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的输出线 %1 同时分给了「%2」和「%3」</source>
+            <translation>Output line %1 of the digital I/O trigger is assigned to both "%2" and "%3"</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的输出线 %1 也是相机同步线（同一台设备「%2」）：一根输出线只能有一个写者</source>
+            <translation>Output line %1 of the digital I/O trigger is also the camera sync line (same device "%2"): an output line can have only one writer</translation>
+        </message>
+        <message>
+            <source>数字 I/O 触发的「忙」与「完成」至少要接一根：PLC 靠它们知道这一单做完了</source>
+            <translation>Connect at least one of "busy" and "done" of the digital I/O trigger: the PLC uses them to know the job is finished</translation>
         </message>
         <message>
             <source>第 %1 个卡槽没有名字</source>
@@ -8286,6 +8833,30 @@
             <translation>Plate calibration: fitting the first-order approximation failed: %1</translation>
         </message>
         <message>
+            <source>这个工位的标定没有内参与位姿（要用标定板标定）</source>
+            <translation>This station's calibration has no intrinsics and pose (calibrate with a calibration plate)</translation>
+        </message>
+        <message>
+            <source>图幅不对：%1 × %2</source>
+            <translation>Wrong image size: %1 × %2</translation>
+        </message>
+        <message>
+            <source>图幅 %1 × %2 与标定时的 %3 × %4 不同（上游裁切或缩放过？）：按标定校正要接相机原图</source>
+            <translation>Image size %1 × %2 differs from %3 × %4 at calibration (cropped or scaled upstream?): rectify by calibration needs the camera image as is</translation>
+        </message>
+        <message>
+            <source>图角投不到世界平面</source>
+            <translation>The image corners do not project onto the world plane</translation>
+        </message>
+        <message>
+            <source>算不出校正图的像素尺寸（位姿不对？）</source>
+            <translation>Cannot compute the pixel size of the rectified image (wrong pose?)</translation>
+        </message>
+        <message>
+            <source>算校正映射失败：%1</source>
+            <translation>Computing the rectification map failed: %1</translation>
+        </message>
+        <message>
             <source>标定文件写不了：%1（%2）</source>
             <translation>Cannot open the calibration file for writing: %1 (%2)</translation>
         </message>
@@ -8364,6 +8935,14 @@
         <message>
             <source>量不到边对（threshold=%1）</source>
             <translation>No edge pair found (threshold=%1)</translation>
+        </message>
+        <message>
+            <source>未判：不足两对，没有节距（这一侧没设限）</source>
+            <translation>Not judged: fewer than two pairs, no pitch (no limit set on this side)</translation>
+        </message>
+        <message>
+            <source>不足两对，没有节距</source>
+            <translation>Fewer than two pairs, no pitch</translation>
         </message>
     </context>
     <context>
@@ -8485,6 +9064,44 @@
         </message>
     </context>
     <context>
+        <name>ColorRecognizeParams</name>
+        <message>
+            <source>已教的颜色（classes）格式不对：要 JSON 数组，每项 {name, mu:[u, v], cov:[uu, uv, vv]}</source>
+            <translation>Taught colors (classes) are malformed: need a JSON array, each item {name, mu:[u, v], cov:[uu, uv, vv]}</translation>
+        </message>
+        <message>
+            <source>识别区域要有面积（r1 &lt; r2、c1 &lt; c2）</source>
+            <translation>The recognition region needs an area (r1 &lt; r2, c1 &lt; c2)</translation>
+        </message>
+    </context>
+    <context>
+        <name>ColorRecognizeTool</name>
+        <message>
+            <source>没有输入图：%1</source>
+            <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>还没教颜色：属性里填颜色名，开「取样」单击一块颜色</source>
+            <translation>No colors taught yet: fill in a color name in the properties, turn on Sample and click a patch of color</translation>
+        </message>
+        <message>
+            <source>颜色识别要彩色图（三通道）：图像源别开「转灰度」</source>
+            <translation>Color recognition needs a color image (three channels): turn off "Convert to grayscale" in the image source</translation>
+        </message>
+        <message>
+            <source>颜色识别要 8 位彩图（这张是 %1）：上游先用预处理第⑥段转 8 位</source>
+            <translation>Color recognition needs an 8-bit color image (this one is %1): convert to 8 bit upstream with stage ⑥ of Preprocess</translation>
+        </message>
+        <message>
+            <source>期望写了 %1 格、框分了 %2 格</source>
+            <translation>Expectation lists %1 cells, the region is split into %2</translation>
+        </message>
+        <message>
+            <source>看到：%1</source>
+            <translation>Seen: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>CommConfig</name>
         <message>
             <source>通道 %1：protocol.checksum 不认识「%2」，只接受 none / bcc / crc16</source>
@@ -8600,6 +9217,124 @@
         <message>
             <source>监听型主站通道：试跑不开监听（会与产线抢端口）</source>
             <translation>listening master channel: trial runs do not start listening (it would compete with the production line for the port)</translation>
+        </message>
+    </context>
+    <context>
+        <name>CommPluginHost</name>
+        <message>
+            <source>插件的校验结果过大（%1 字节）</source>
+            <translation>The plugin's validation result is too large (%1 bytes)</translation>
+        </message>
+        <message>
+            <source>插件的校验结果两次不一致</source>
+            <translation>The plugin's validation result changed between two calls</translation>
+        </message>
+        <message>
+            <source>参数「%1」不合</source>
+            <translation>Parameter "%1" is invalid</translation>
+        </message>
+        <message>
+            <source>原配置读坏过，备份成 %1 没成，先不写</source>
+            <translation>The original configuration could not be read and backing it up as %1 failed; not writing</translation>
+        </message>
+        <message>
+            <source>没选插件</source>
+            <translation>No plugin selected</translation>
+        </message>
+        <message>
+            <source>编号 %1 已有实例</source>
+            <translation>An instance with ID %1 already exists</translation>
+        </message>
+        <message>
+            <source>访问等级或日志级别不对</source>
+            <translation>Invalid access level or log level</translation>
+        </message>
+        <message>
+            <source>实例名「%1」已有</source>
+            <translation>An instance named "%1" already exists</translation>
+        </message>
+        <message>
+            <source>没有编号 %1 的实例</source>
+            <translation>No instance with ID %1</translation>
+        </message>
+        <message>
+            <source>实例的插件不能改：删了重新添加</source>
+            <translation>The plugin of an instance cannot be changed: delete it and add a new one</translation>
+        </message>
+        <message>
+            <source>插件出过异常，重启程序之后才能再起</source>
+            <translation>The plugin crashed; restart the program before starting it again</translation>
+        </message>
+        <message>
+            <source>插件「%1」没加载</source>
+            <translation>Plugin "%1" is not loaded</translation>
+        </message>
+        <message>
+            <source>插件异常（paramSpecs）</source>
+            <translation>Plugin crashed (paramSpecs)</translation>
+        </message>
+        <message>
+            <source>插件异常（capabilities）</source>
+            <translation>Plugin crashed (capabilities)</translation>
+        </message>
+        <message>
+            <source>插件不支持所要的访问等级（插件能做：%1；要：%2）</source>
+            <translation>The plugin does not support the requested access level (plugin offers: %1; requested: %2)</translation>
+        </message>
+        <message>
+            <source>插件异常（validate）</source>
+            <translation>Plugin crashed (validate)</translation>
+        </message>
+        <message>
+            <source>配置没通过插件校验：%1</source>
+            <translation>The configuration failed plugin validation: %1</translation>
+        </message>
+        <message>
+            <source>插件异常（create）</source>
+            <translation>Plugin crashed (create)</translation>
+        </message>
+        <message>
+            <source>插件没建出实例</source>
+            <translation>The plugin did not create an instance</translation>
+        </message>
+        <message>
+            <source>插件异常（start）</source>
+            <translation>Plugin crashed (start)</translation>
+        </message>
+        <message>
+            <source>插件没起来：%1</source>
+            <translation>The plugin failed to start: %1</translation>
+        </message>
+        <message>
+            <source>（销毁时插件异常）</source>
+            <translation> (the plugin crashed while being destroyed)</translation>
+        </message>
+        <message>
+            <source>插件异常（destroy）</source>
+            <translation>Plugin crashed (destroy)</translation>
+        </message>
+        <message>
+            <source>插件异常（stop）</source>
+            <translation>Plugin crashed (stop)</translation>
+        </message>
+    </context>
+    <context>
+        <name>CommPluginModel</name>
+        <message>
+            <source>通讯插件配置的 instances 不是数组</source>
+            <translation>"instances" in the communication plugin configuration is not an array</translation>
+        </message>
+        <message>
+            <source>通讯插件配置读不了：%1</source>
+            <translation>Cannot read the communication plugin configuration: %1</translation>
+        </message>
+        <message>
+            <source>通讯插件配置不是合法的 JSON 对象：%1</source>
+            <translation>The communication plugin configuration is not a valid JSON object: %1</translation>
+        </message>
+        <message>
+            <source>通讯插件配置写不了：%1</source>
+            <translation>Cannot write the communication plugin configuration: %1</translation>
         </message>
     </context>
     <context>
@@ -8745,6 +9480,21 @@
         </message>
     </context>
     <context>
+        <name>DataHistoryTool</name>
+        <message>
+            <source>「统计哪个值」要写成 节点.字段：%1</source>
+            <translation>"Value to track" must be written as node.field: %1</translation>
+        </message>
+        <message>
+            <source>未判：样本 %1 个，攒够 %2 个才判</source>
+            <translation>Not judged: %1 samples, judging starts at %2</translation>
+        </message>
+        <message>
+            <source>未判：标准差至少要 2 个样本</source>
+            <translation>Not judged: the standard deviation needs at least 2 samples</translation>
+        </message>
+    </context>
+    <context>
         <name>DeblurTool</name>
         <message>
             <source>没有输入图：%1</source>
@@ -8761,6 +9511,25 @@
         <message>
             <source>去模糊失败：未知异常</source>
             <translation>Deblur failed: unknown exception</translation>
+        </message>
+    </context>
+    <context>
+        <name>DeepOcrEngine</name>
+        <message>
+            <source>选了 GPU，但本机没有可用的 GPU</source>
+            <translation>GPU was chosen but this machine has no usable GPU</translation>
+        </message>
+        <message>
+            <source>本机的深度学习运行时认不到 CPU 设备</source>
+            <translation>The deep learning runtime on this machine does not see a CPU device</translation>
+        </message>
+        <message>
+            <source>深度 OCR 模型载入失败（HALCON 26.05 装全了没有？）：%1</source>
+            <translation>Loading the deep OCR models failed (is HALCON 26.05 fully installed?): %1</translation>
+        </message>
+        <message>
+            <source>深度 OCR 识别失败：%1</source>
+            <translation>Deep OCR recognition failed: %1</translation>
         </message>
     </context>
     <context>
@@ -9329,6 +10098,41 @@
         </message>
     </context>
     <context>
+        <name>FindCornerAiEdge</name>
+        <message>
+            <source>图太小（%1 × %2）：AI 边缘要至少 16 × 16</source>
+            <translation>The image is too small (%1 × %2): the AI edges need at least 16 × 16</translation>
+        </message>
+        <message>
+            <source>两个搜索框罩住的区域太大（%1 × %2，上限 %3）：把框缩小、靠近顶点</source>
+            <translation>The area covered by the two search boxes is too large (%1 × %2, limit %3): make the boxes smaller and closer to the corner</translation>
+        </message>
+        <message>
+            <source>找不到 HALCON 自带的边缘模型 %1（HALCON 26.05 装全了没有？）</source>
+            <translation>Cannot find the HALCON edge model %1 (is HALCON 26.05 fully installed?)</translation>
+        </message>
+        <message>
+            <source>选了 GPU，但本机没有可用的 GPU</source>
+            <translation>GPU was chosen but this machine has no usable GPU</translation>
+        </message>
+        <message>
+            <source>本机的深度学习运行时认不到 CPU 设备</source>
+            <translation>The deep learning runtime on this machine does not see a CPU device</translation>
+        </message>
+        <message>
+            <source>边缘模型载入失败：%1</source>
+            <translation>Loading the edge model failed: %1</translation>
+        </message>
+        <message>
+            <source>边缘模型没有结果</source>
+            <translation>The edge model returned no result</translation>
+        </message>
+        <message>
+            <source>边缘模型推理失败：%1</source>
+            <translation>Edge model inference failed: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>FindCornerParams</name>
         <message>
             <source>sigma=%1 对边%2 过大：须 ≤ 0.5×该框短轴（当前短轴 %3）</source>
@@ -9364,6 +10168,10 @@
         <message>
             <source>边2 没拟合出来</source>
             <translation>Edge 2 could not be fitted</translation>
+        </message>
+        <message>
+            <source>%1（AI 边缘，置信度 ≥ %2）：检查搜索框是否罩住了边、置信度是否过高</source>
+            <translation>%1 (AI edges, confidence ≥ %2): check that the search boxes cover the edges and that the confidence is not too high</translation>
         </message>
         <message>
             <source>量到的两条边平行，没有交点：顶点可能被磨平，或两个框摆到了同一条边上</source>
@@ -9446,6 +10254,41 @@
         <message>
             <source>直线拟合失败（minScore=%1）</source>
             <translation>Line fit failed (minScore=%1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>FitPointsTool</name>
+        <message>
+            <source>没填「点来自」（上游节点名）</source>
+            <translation>"Points from" (upstream node name) is empty</translation>
+        </message>
+        <message>
+            <source>上游缺点列表：%1 / %2（要接斑点、匹配、卡尺阵列这类出 rows / cols 的节点）</source>
+            <translation>Upstream point lists missing: %1 / %2 (connect a node that outputs rows / cols, such as a blob, a matcher or a caliper array)</translation>
+        </message>
+        <message>
+            <source>上游的行、列列表不等长（%1 对 %2）</source>
+            <translation>The upstream row and column lists differ in length (%1 vs %2)</translation>
+        </message>
+        <message>
+            <source>上游点列表第 %1 项不是数值</source>
+            <translation>Entry %1 of the upstream point list is not a number</translation>
+        </message>
+        <message>
+            <source>点不够：%1 个（至少 %2 个）</source>
+            <translation>Too few points: %1 (at least %2)</translation>
+        </message>
+        <message>
+            <source>点全重合在一处，拟合不了</source>
+            <translation>All points coincide, no fit possible</translation>
+        </message>
+        <message>
+            <source>点全在一条直线上，拟合不了圆</source>
+            <translation>All points lie on one straight line, no circle fit possible</translation>
+        </message>
+        <message>
+            <source>内点只有 %1 个（圆要 4 个、线要 3 个才算残差）</source>
+            <translation>Only %1 inliers (a circle needs 4 and a line 3 for the residual)</translation>
         </message>
     </context>
     <context>
@@ -9783,6 +10626,21 @@
         </message>
     </context>
     <context>
+        <name>GridTiles</name>
+        <message>
+            <source>看 %1</source>
+            <translation>looks at %1</translation>
+        </message>
+        <message>
+            <source>%1 · %2 · %3（%4）</source>
+            <translation>%1 · %2 · %3 (%4)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+    </context>
+    <context>
         <name>HalconAcqCamera</name>
         <message>
             <source>HALCON #%1：%2</source>
@@ -9847,6 +10705,13 @@
         <message>
             <source>文件接口没有参数 %1</source>
             <translation>The File interface has no parameter %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>ICalibView</name>
+        <message>
+            <source>这个标定不支持出校正图</source>
+            <translation>This calibration cannot produce a rectified image</translation>
         </message>
     </context>
     <context>
@@ -9923,6 +10788,10 @@
             <translation>Image not loaded (cache not reread): %1</translation>
         </message>
         <message>
+            <source>这一轮没有相机 %1 的图（这个图像源的「相机」不在工位相机里，或那台没出图）</source>
+            <translation>No image from camera %1 in this round (the image source's camera is not one of the station's cameras, or it delivered no frame)</translation>
+        </message>
+        <message>
             <source>帧序号 %1 超出这一组的 %2 帧（0 起）</source>
             <translation>Frame index %1 is beyond the %2 frames of this group (0-based)</translation>
         </message>
@@ -9947,6 +10816,18 @@
         <message>
             <source>没有输入图：%1</source>
             <translation>No input image: %1</translation>
+        </message>
+        <message>
+            <source>没有第二张图：%1</source>
+            <translation>No second image: %1</translation>
+        </message>
+        <message>
+            <source>两张图的通道数不一样（%1 / %2）：先都转成灰度或都用彩图</source>
+            <translation>The two images have different channel counts (%1 / %2): make both gray or both color first</translation>
+        </message>
+        <message>
+            <source>两张图的像素类型不一样（%1 / %2）：先用预处理第⑥段转成同一种</source>
+            <translation>The two images have different pixel types (%1 / %2): convert them to the same type with stage ⑥ of Preprocess first</translation>
         </message>
     </context>
     <context>
@@ -10276,6 +11157,18 @@
     <context>
         <name>LineControlService</name>
         <message>
+            <source>产线控制块没启用（%1）：PLC 要按号换型得先启用它（用数字 I/O 控制线的照它的「准备配方」线）；都不用时在顶栏配方下拉里换</source>
+            <translation>The line control block is not enabled (%1): enable it for the PLC to switch recipes by number (with the digital I/O control lines, use their "Prepare recipe" line); otherwise switch in the recipe menu in the top bar</translation>
+        </message>
+        <message>
+            <source>产线控制块配置了但没起来（%1）：现在 PLC 按号换不了型</source>
+            <translation>The line control block is configured but not running (%1): the PLC cannot switch recipes by number now</translation>
+        </message>
+        <message>
+            <source>产线停着时，PLC 往控制块配方号（字地址 %1–%2）写这份的号、配方号有效（%3）写 1、命令码（%4）写 2「准备配方」，就换到它</source>
+            <translation>With the line stopped, the PLC switches to it by writing its number to the control block's recipe ID (words %1–%2), 1 to recipe-ID-in-use (%3) and 2 "Prepare recipe" to the command code (%4)</translation>
+        </message>
+        <message>
             <source>产线控制配置：enabled 要是 true / false</source>
             <translation>Line control config: enabled must be true / false</translation>
         </message>
@@ -10378,6 +11271,167 @@
         <message>
             <source>这些开放参数的位号超出 PLC 迭代参数区的预留，PLC 写不到（改 line_control.json 的 iterParams 后重启）：%1</source>
             <translation>These exposed parameters have slots beyond the PLC iteration area reservation and cannot be written by the PLC (change iterParams in line_control.json and restart): %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>LineIoControl</name>
+        <message>
+            <source>IO 控制线已经在跑</source>
+            <translation>The IO control line is already running</translation>
+        </message>
+        <message>
+            <source>IO 控制线的设备没有打开</source>
+            <translation>The device of the IO control line is not open</translation>
+        </message>
+        <message>
+            <source>准备配方的号位全是 0：配方号从 1 起</source>
+            <translation>All recipe bits of Prepare Recipe are 0: recipe numbers start at 1</translation>
+        </message>
+        <message>
+            <source>IO 控制线没有接上产线运行时</source>
+            <translation>The IO control line is not connected to the line runtime</translation>
+        </message>
+    </context>
+    <context>
+        <name>LineIoService</name>
+        <message>
+            <source>IO 控制配置：%1.%2 要是不小于 -1 的整数（-1 = 不接）</source>
+            <translation>IO control config: %1.%2 must be an integer not less than -1 (-1 = not connected)</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：%1.%2 要是线号数组</source>
+            <translation>IO control config: %1.%2 must be an array of line numbers</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：%1.%2 最多 %3 根（写了 %4 根）</source>
+            <translation>IO control config: %1.%2 has at most %3 lines (%4 given)</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：%1.%2[%3] 要是不小于 0 的整数</source>
+            <translation>IO control config: %1.%2[%3] must be an integer not less than 0</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：%1 的 %2 号线同时分给了「%3」和「%4」</source>
+            <translation>IO control config: line %2 of %1 is assigned to both "%3" and "%4"</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：enabled 要是 true / false</source>
+            <translation>IO control config: enabled must be true / false</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：缺 device（品牌与设备名）</source>
+            <translation>IO control config: device is missing (brand and device name)</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：device.brand（IO 插件品牌）没写</source>
+            <translation>IO control config: device.brand (IO plugin brand) is not set</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：device.device（设备名）没写</source>
+            <translation>IO control config: device.device (device name) is not set</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：缺 inputs（输入线）</source>
+            <translation>IO control config: inputs is missing (input lines)</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：inputs 一根命令输入都没接</source>
+            <translation>IO control config: inputs connects no command input</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：接了 inputs.prepareRecipe 却没有 inputs.recipeBits（配方号位）</source>
+            <translation>IO control config: inputs.prepareRecipe is connected but inputs.recipeBits (recipe number bits) is not</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：缺 outputs（输出线）</source>
+            <translation>IO control config: outputs is missing (output lines)</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：outputs.ready（Ready）必须接</source>
+            <translation>IO control config: outputs.ready (Ready) must be connected</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：outputs.error（Error）必须接</source>
+            <translation>IO control config: outputs.error (Error) must be connected</translation>
+        </message>
+        <message>
+            <source>IO 控制配置读不了：%1</source>
+            <translation>IO control config cannot be read: %1</translation>
+        </message>
+        <message>
+            <source>IO 控制配置不是合法的 JSON 对象：%1</source>
+            <translation>IO control config is not a valid JSON object: %1</translation>
+        </message>
+        <message>
+            <source>IO 控制线已经在跑</source>
+            <translation>The IO control line is already running</translation>
+        </message>
+        <message>
+            <source>IO 控制线（品牌 %1）需要 IO 插件，但没有加载 IO 插件宿主</source>
+            <translation>The IO control line (brand %1) needs an IO plugin, but no IO plugin host is loaded</translation>
+        </message>
+        <message>
+            <source>找不到品牌 %1 的 IO 插件（IO 控制线），已加载的品牌：%2</source>
+            <translation>No IO plugin for brand %1 (IO control line); loaded brands: %2</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：inputs.%1 = %2 超出设备的输入路数 %3</source>
+            <translation>IO control config: inputs.%1 = %2 exceeds the %3 inputs of the device</translation>
+        </message>
+        <message>
+            <source>IO 控制配置：outputs.%1 = %2 超出设备的输出路数 %3</source>
+            <translation>IO control config: outputs.%1 = %2 exceeds the %3 outputs of the device</translation>
+        </message>
+        <message>
+            <source>IO 控制线的「%1」没做成：%2</source>
+            <translation>"%1" of the IO control line did not succeed: %2</translation>
+        </message>
+        <message>
+            <source>IO 控制线：%1 / %2（%3 入 %4 出）</source>
+            <translation>IO control line: %1 / %2 (%3 in, %4 out)</translation>
+        </message>
+        <message>
+            <source>方案的 IO 设备「%1」与 IO 控制线是同一台（%2 / %3）：一张卡只能给一边用——方案里换一台，或改 line_io.json</source>
+            <translation>IO device "%1" of the solution is the IO control line's device (%2 / %3): one card serves only one side — use another device in the solution, or change line_io.json</translation>
+        </message>
+    </context>
+    <context>
+        <name>LineTypes</name>
+        <message>
+            <source>出错</source>
+            <translation>Error</translation>
+        </message>
+        <message>
+            <source>已接管</source>
+            <translation>taken over</translation>
+        </message>
+        <message>
+            <source>停机</source>
+            <translation>Halt</translation>
+        </message>
+        <message>
+            <source>未装配</source>
+            <translation>Not assembled</translation>
+        </message>
+        <message>
+            <source>启动中</source>
+            <translation>Starting</translation>
+        </message>
+        <message>
+            <source>忙</source>
+            <translation>Busy</translation>
+        </message>
+        <message>
+            <source>运行中</source>
+            <translation>Running</translation>
+        </message>
+        <message>
+            <source>就绪</source>
+            <translation>Ready</translation>
+        </message>
+        <message>
+            <source>状态未知</source>
+            <translation>state unknown</translation>
         </message>
     </context>
     <context>
@@ -11006,6 +12060,65 @@
         </message>
     </context>
     <context>
+        <name>NewSolution</name>
+        <message>
+            <source>工位表第 %1 行：%2</source>
+            <translation>Station table row %1: %2</translation>
+        </message>
+        <message>
+            <source>方案名不能为空</source>
+            <translation>The solution name cannot be empty</translation>
+        </message>
+        <message>
+            <source>方案名「%1」当不了文件名：不能含斜杠、冒号、星号、问号、引号、尖括号、竖线与控制字符，也不能是 CON、NUL、COM1 这类设备名</source>
+            <translation>The solution name "%1" cannot be used as a file name: it must not contain slashes, colons, asterisks, question marks, quotes, angle brackets, vertical bars or control characters, and must not be a device name such as CON, NUL or COM1</translation>
+        </message>
+        <message>
+            <source>拍照位置数要是 1（上料定位）或 2–16 的偶数（一个点 = 目标 + 对象两个位置；现在 %1）</source>
+            <translation>The number of shot positions must be 1 (feed locating) or an even number 2-16 (a point = a target and an object position; now %1)</translation>
+        </message>
+        <message>
+            <source>第一个配方名不能为空</source>
+            <translation>The first recipe name cannot be empty</translation>
+        </message>
+        <message>
+            <source>工位表是空的：至少一个工位</source>
+            <translation>The station table is empty: add at least one station</translation>
+        </message>
+        <message>
+            <source>工位至少要一台相机</source>
+            <translation>A station needs at least one camera</translation>
+        </message>
+        <message>
+            <source>工位表里有冲突：%1</source>
+            <translation>The station table has a conflict: %1</translation>
+        </message>
+        <message>
+            <source>配方目录不在：「%1」</source>
+            <translation>The recipe directory does not exist: "%1"</translation>
+        </message>
+        <message>
+            <source>已经有方案（流程）「%1」了：换个方案名</source>
+            <translation>A solution (flow) named "%1" already exists: choose another solution name</translation>
+        </message>
+        <message>
+            <source>已经有一份叫「%1」的配方了（%2）：换个配方名</source>
+            <translation>A recipe named "%1" already exists (%2): choose another recipe name</translation>
+        </message>
+        <message>
+            <source>建不了流程目录 %1：%2</source>
+            <translation>Cannot create flow folder %1: %2</translation>
+        </message>
+        <message>
+            <source>流程存不下来（%1）：%2</source>
+            <translation>Cannot save the flow (%1): %2</translation>
+        </message>
+        <message>
+            <source>配方存不下来（%1）：%2</source>
+            <translation>Could not save the recipe (%1): %2</translation>
+        </message>
+    </context>
+    <context>
         <name>NodeRefCheck</name>
         <message>
             <source>（只读 1 个值时改读「%1.value」）</source>
@@ -11176,6 +12289,10 @@
             <translation>"%1" has no "Passed" output, so the judge cannot use it</translation>
         </message>
         <message>
+            <source>「%1」（%2）不出点列表（rows / cols 两个数值列表），点集拟合读不了——接斑点、匹配、卡尺阵列这类逐个出点的工具</source>
+            <translation>“%1” (%2) outputs no point lists (two numeric lists rows / cols), Fit Points cannot read it — connect a tool that outputs points one by one, such as Blob, a match or Caliper Array</translation>
+        </message>
+        <message>
             <source>「%1」的规则 %2 两侧都空着，它的值每件都是空的，读它的这一项每件都判不合格</source>
             <translation>Rule %2 of "%1" has both sides empty: its value is empty for every part, so this item, which reads it, is judged NG on every part</translation>
         </message>
@@ -11338,6 +12455,10 @@
             <translation>No input image: %1</translation>
         </message>
         <message>
+            <source>深度 OCR 不做字模比对（字模比对按传统分割出的字逐个比）：换回传统字体，或关掉「字模比对」</source>
+            <translation>Deep OCR does no character template check (it compares the characters cut out by the classic segmentation one by one): switch back to classic fonts, or turn off "Character template check"</translation>
+        </message>
+        <message>
             <source>找文本超时，这一帧的字没找完，没法示教字模：缩小识别区域或调大「单帧找文本上限」后再示教</source>
             <translation>Text finding timed out and did not find all characters in this frame, so no templates can be taught: shrink the recognition region or increase "Text finding limit per frame", then teach again</translation>
         </message>
@@ -11348,6 +12469,10 @@
         <message>
             <source>找文本超时（find_text 超过 %1 ms）没找完：缩小识别区域、调大最小字符高，或调大「单帧找文本上限」</source>
             <translation>Text finding timed out (find_text exceeded %1 ms) before finishing: shrink the recognition region, raise the minimum character height, or increase "Text finding limit per frame"</translation>
+        </message>
+        <message>
+            <source>深度 OCR 超时（apply_deep_ocr 超过 %1 ms）没认完：缩小识别区域，或换「精简」模型</source>
+            <translation>Deep OCR timed out (apply_deep_ocr took more than %1 ms) before it finished: make the reading region smaller, or switch to the "Compact" model</translation>
         </message>
     </context>
     <context>
@@ -12323,6 +13448,18 @@
             <translation>This station has no applicable pure-vision items</translation>
         </message>
         <message>
+            <source>没有能在生产中巡检的工位（检测工位要停线后在精度体检页里测）</source>
+            <translation>No station can be checked during production (inspection stations are checked on the precision page with the line stopped)</translation>
+        </message>
+        <message>
+            <source>「%1」没有可巡检的对象</source>
+            <translation>"%1" has nothing to check</translation>
+        </message>
+        <message>
+            <source>「%1」不能在生产中巡检：%2</source>
+            <translation>"%1" cannot be checked during production: %2</translation>
+        </message>
+        <message>
             <source>没有工位「%1」</source>
             <translation>No station "%1"</translation>
         </message>
@@ -12568,6 +13705,14 @@
             <source>%1 = %2 须为奇数：偶数掩码没有唯一的中心像素，滤波结果会相对原图整体偏半个像素</source>
             <translation>%1 = %2 must be odd: an even mask has no single center pixel, so the filtered result would shift by half a pixel relative to the original image</translation>
         </message>
+        <message>
+            <source>区间上限要大于下限</source>
+            <translation>Range max must be greater than range min</translation>
+        </message>
+        <message>
+            <source>量区间的区域要有面积（r1 &lt; r2、c1 &lt; c2）</source>
+            <translation>The region for the range needs an area (r1 &lt; r2, c1 &lt; c2)</translation>
+        </message>
     </context>
     <context>
         <name>PreprocessTool</name>
@@ -12578,6 +13723,14 @@
         <message>
             <source>帧平均只支持 byte 图，当前是 %1：请在上游转成 8 位灰度，或把帧平均关掉</source>
             <translation>Frame averaging only supports byte images, but this one is %1: convert it to 8-bit grayscale upstream, or turn frame averaging off</translation>
+        </message>
+        <message>
+            <source>量区间的区域整个在图外：把框画到图里，或改成整幅里量</source>
+            <translation>The region for the range is entirely outside the image: draw it inside the image, or measure in the whole image</translation>
+        </message>
+        <message>
+            <source>量区间的区域里灰度一样（%1）：换一块有明有暗的区域，或改成指定区间</source>
+            <translation>Gray values in the range region are all the same (%1): pick a region with bright and dark, or use a fixed range</translation>
         </message>
     </context>
     <context>
@@ -12605,6 +13758,10 @@
         <message>
             <source>方案目录不存在：%1</source>
             <translation>Recipe folder does not exist: %1</translation>
+        </message>
+        <message>
+            <source>%1（按备份列出，换型时从备份载入）</source>
+            <translation>%1 (listed from its backup; loaded from the backup on changeover)</translation>
         </message>
         <message>
             <source>%1 不是能用的配方：没写它用哪条流程（flow）</source>
@@ -12694,14 +13851,6 @@
             <translation>The top level of the recipe file is not an object: %1</translation>
         </message>
         <message>
-            <source>写不了配方文件：%1（%2）</source>
-            <translation>Cannot write recipe file: %1 (%2)</translation>
-        </message>
-        <message>
-            <source>配方保存失败：%1（%2）</source>
-            <translation>Failed to save recipe: %1 (%2)</translation>
-        </message>
-        <message>
             <source>composeSolution: 输出指针为空</source>
             <translation>composeSolution: the output pointer is null</translation>
         </message>
@@ -12710,16 +13859,36 @@
             <translation>Recipe "%1" refers to flow "%2", but the flow passed in is "%3"</translation>
         </message>
         <message>
+            <source>%1（配方「%2」→ 方案「%3」）</source>
+            <translation>%1 (recipe "%2" → solution "%3")</translation>
+        </message>
+        <message>
+            <source>配方「%1」的「%2/%3」连线与方案不同，以方案为准：%4。连线属于方案、所有配方共用，请核对这份配方的判定与输入</source>
+            <translation>Recipe "%1": the connections of "%2/%3" differ from the solution; the solution's are used: %4. Connections belong to the solution and are shared by all recipes; please check this recipe's judgement and inputs</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
             <source>loadSolutionFile: 输出指针为空</source>
             <translation>loadSolutionFile: the output pointer is null</translation>
+        </message>
+        <message>
+            <source>当前是临时空方案（开机配方没装上，或还没有打开方案），不存盘（存下去会盖掉 %1）：先换到一份配方或新建方案再改</source>
+            <translation>This is a temporary empty solution (the startup recipe could not be loaded, or no solution is open yet) and is not saved (saving would overwrite %1): switch to a recipe or create a new solution first</translation>
         </message>
         <message>
             <source>配方「%1」要的流程「%2」读不了：%3（找的是 %4）</source>
             <translation>Flow "%2" needed by recipe "%1" cannot be read: %3 (looked for %4)</translation>
         </message>
         <message>
-            <source>当前是开机配方没装上时退回的临时空方案，不存盘（存下去会盖掉 %1）：先换到一份配方再改</source>
-            <translation>This is the temporary empty solution used because the startup recipe could not be loaded; it is not saved (saving would overwrite %1): change to a recipe first, then edit</translation>
+            <source>流程文件「%1」读不了（%2），已从备份载入</source>
+            <translation>Flow file "%1" could not be read (%2); loaded from its backup</translation>
+        </message>
+        <message>
+            <source>方案文件「%1」读不了（%2），已从备份载入</source>
+            <translation>Solution file "%1" could not be read (%2); loaded from its backup</translation>
         </message>
         <message>
             <source>这份方案说不出自己属于哪条流程，不能按配方存盘（%1）</source>
@@ -12795,6 +13964,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>No input image: %1</translation>
         </message>
         <message>
+            <source>这个工位没有标定</source>
+            <translation>This station has no calibration</translation>
+        </message>
+        <message>
             <source>裁剪区域被基准推出图像（图 %1×%2）：本帧不出图</source>
             <translation>The base pushed the crop region off the image (image %1×%2): no image is output for this frame</translation>
         </message>
@@ -12815,6 +13988,68 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>参数 %1.%2 的值无法编成 JSON（类型 %3）</source>
             <translation>The value of parameter %1.%2 cannot be encoded as JSON (type %3)</translation>
+        </message>
+    </context>
+    <context>
+        <name>SampleCrop</name>
+        <message>
+            <source>这一轮没有它的输入图（%1）</source>
+            <translation>No input image for it in this run (%1)</translation>
+        </message>
+        <message>
+            <source>检测框的中心被推出图外（零件缺失或偏位）</source>
+            <translation>The center of the detection box is pushed out of the image (part missing or offset)</translation>
+        </message>
+        <message>
+            <source>取图失败：%1</source>
+            <translation>Taking the image failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>SampleLibrary</name>
+        <message>
+            <source>这个工具不用样本</source>
+            <translation>This tool does not use samples</translation>
+        </message>
+        <message>
+            <source>样本够了，可以送去训练</source>
+            <translation>Enough samples: ready to send for training</translation>
+        </message>
+        <message>
+            <source>送去训练要 OK ≥ %1、NG ≥ %2（还差 OK %3 张、NG %4 张）</source>
+            <translation>Training needs OK ≥ %1 and NG ≥ %2 (%3 OK and %4 NG still missing)</translation>
+        </message>
+        <message>
+            <source>送去训练要 OK ≥ %1（还差 %2 张）</source>
+            <translation>Training needs OK ≥ %1 (%2 still missing)</translation>
+        </message>
+        <message>
+            <source>送去训练要 NG ≥ %1（还差 %2 张）</source>
+            <translation>Training needs NG ≥ %1 (%2 still missing)</translation>
+        </message>
+        <message>
+            <source>样本索引打不开：%1</source>
+            <translation>The sample index cannot be opened: %1</translation>
+        </message>
+        <message>
+            <source>样本索引读坏了（%1）：按盘上的图重建</source>
+            <translation>The sample index is broken (%1): rebuilt from the images on disk</translation>
+        </message>
+        <message>
+            <source>建不了样本目录：%1</source>
+            <translation>Cannot create the sample folder: %1</translation>
+        </message>
+        <message>
+            <source>样本图写不进去：%1</source>
+            <translation>Cannot write the sample image: %1</translation>
+        </message>
+        <message>
+            <source>样本图写不进去（%1）：%2</source>
+            <translation>Cannot write the sample image (%1): %2</translation>
+        </message>
+        <message>
+            <source>样本索引写不进去：%1</source>
+            <translation>Cannot write the sample index: %1</translation>
         </message>
     </context>
     <context>
@@ -13116,6 +14351,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>This slave has no station %1</translation>
         </message>
         <message>
+            <source>从机产线没有在跑：不改工位 %1 的参数</source>
+            <translation>The slave line is not running: parameters of station %1 are not changed</translation>
+        </message>
+        <message>
+            <source>从机产线没有在跑：工位 %1 不收触发</source>
+            <translation>The slave line is not running: station %1 does not take triggers</translation>
+        </message>
+        <message>
             <source>不认识的控制动作 %1</source>
             <translation>Unknown control action %1</translation>
         </message>
@@ -13176,18 +14419,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>方案 JSON 无效：%1 @%2</source>
             <translation>Invalid recipe JSON: %1 @%2</translation>
-        </message>
-        <message>
-            <source>写不了方案文件：%1（%2）</source>
-            <translation>Cannot write recipe file: %1 (%2)</translation>
-        </message>
-        <message>
-            <source>方案文件写入不完整：%1</source>
-            <translation>The recipe file was only partly written: %1</translation>
-        </message>
-        <message>
-            <source>方案文件落盘失败：%1（%2）</source>
-            <translation>Failed to write the recipe file to disk: %1 (%2)</translation>
         </message>
         <message>
             <source>工位不存在：%1</source>
@@ -13288,6 +14519,70 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>触发工位成环：%1（这几个工位会互相触发、一直跑下去）</source>
             <translation>Station triggers form a cycle: %1 (these stations would keep triggering each other forever)</translation>
+        </message>
+        <message>
+            <source>工位名不能为空</source>
+            <translation>The station name cannot be empty</translation>
+        </message>
+        <message>
+            <source>方案里已有工位「%1」：换个名字</source>
+            <translation>The solution already has a station "%1": choose another name</translation>
+        </message>
+        <message>
+            <source>装配工位要在「新建装配工位」向导里建（位置工位、主干要一起生成）</source>
+            <translation>Assembly stations are created in the "New assembly station" wizard (position stations and the trunk are generated together)</translation>
+        </message>
+        <message>
+            <source>方案里没有工位「%1」</source>
+            <translation>The solution has no station "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」是装配工位：在装配向导里删（连它的位置工位一起删）</source>
+            <translation>"%1" is an assembly station: delete it in the assembly wizard (its position stations go with it)</translation>
+        </message>
+        <message>
+            <source>「%1」属于装配工位「%2」：在装配向导里改拍照位置表，不单独删</source>
+            <translation>"%1" belongs to assembly station "%2": change the shot position table in the assembly wizard instead of deleting it alone</translation>
+        </message>
+        <message>
+            <source>删不了「%1」：对位工位「%2」的拍照位置用着它（先在对位配置里换掉）</source>
+            <translation>Cannot delete "%1": a shot position of alignment station "%2" uses it (change it in the alignment config first)</translation>
+        </message>
+        <message>
+            <source>删不了「%1」：%2</source>
+            <translation>Cannot delete "%1": %2</translation>
+        </message>
+        <message>
+            <source>工位名不能含 %1（工位名还要当目录名）</source>
+            <translation>A station name cannot contain %1 (it is also used as a folder name)</translation>
+        </message>
+        <message>
+            <source>工位名不能以「.」结尾（工位名还要当目录名）</source>
+            <translation>A station name cannot end with "." (it is also used as a folder name)</translation>
+        </message>
+        <message>
+            <source>「%1」是 Windows 的设备保留名，不能当工位名</source>
+            <translation>"%1" is a reserved Windows device name and cannot be a station name</translation>
+        </message>
+        <message>
+            <source>「%1」是装配工位：名字建好就定了（它的位置工位、主干都按它推导），不能改</source>
+            <translation>"%1" is an assembly station: its name is fixed once created (its position stations and trunk are derived from it), so it cannot be renamed</translation>
+        </message>
+        <message>
+            <source>「%1」属于装配工位「%2」：名字由装配工位推导，不能单独改</source>
+            <translation>"%1" belongs to assembly station "%2": its name is derived from the assembly station and cannot be renamed on its own</translation>
+        </message>
+        <message>
+            <source>「%1」由从机「%2」执行：主从之间按工位名派活，先在主从设置里把它收回本机再改名（跨机改名还没做）</source>
+            <translation>"%1" runs on slave "%2": master and slave route work by station name, so move it back to this machine in the master/slave settings before renaming (cross-machine renaming is not available yet)</translation>
+        </message>
+        <message>
+            <source>工位「%1」的「%2」已经把「%3」当目标（那个工位原来不在）：改成这个名字会把它悄悄接上——先改掉那个目标</source>
+            <translation>"%2" in station "%1" already targets "%3" (a station that did not exist): renaming to this name would silently hook it up, so change that target first</translation>
+        </message>
+        <message>
+            <source>对位工位「%1」的拍照位置已经指着「%2」（那个工位原来不在）：改成这个名字会把它悄悄接上——先在对位配置里改掉</source>
+            <translation>A shot position of alignment station "%1" already points at "%2" (a station that did not exist): renaming to this name would silently hook it up, so change it in the alignment config first</translation>
         </message>
         <message>
             <source>塔灯指的 IO 设备 %1 不在方案的 IO 设备里</source>
@@ -13529,6 +14824,96 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>StationEdit</name>
+        <message>
+            <source>现在不能改工位名：%1（接管产线后再改）</source>
+            <translation>Station names cannot be changed now: %1 (take over the line first)</translation>
+        </message>
+        <message>
+            <source>现在不能增删工位：%1（接管产线后再改）</source>
+            <translation>Stations cannot be added or removed now: %1 (take over the line first)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」动作进行中：跑完再增删工位（增删要整份重装，会把在跑的动作中止）</source>
+            <translation>Assembly station "%1" is running an action: add or remove stations after it finishes (that needs a full reassembly, which would abort the action)</translation>
+        </message>
+        <message>
+            <source>运行没重装成：%1</source>
+            <translation>The runtime was not rebuilt: %1</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>没有工位「%1」</source>
+            <translation>No station "%1"</translation>
+        </message>
+        <message>
+            <source>改名没存成（%1）：方案与盘上都已退回</source>
+            <translation>The rename could not be saved (%1): the solution and the files on disk have been rolled back</translation>
+        </message>
+        <message>
+            <source>整机存图配置里这个工位的覆盖项没搬成（%1）：新名下按缺省存图设置</source>
+            <translation>The image-saving overrides for this station in the machine storage config were not moved (%1): the new name uses the default image-saving settings</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>这几份配方里删掉的工位参数没清成（同名再建时会被捡回去）：%1</source>
+            <translation>The removed station's parameters could not be cleared from these recipes (a station rebuilt under the same name would pick them up again): %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>StationRename</name>
+        <message>
+            <source>打不开 %1</source>
+            <translation>Cannot open %1</translation>
+        </message>
+        <message>
+            <source>%1 不是有效的 JSON（%2）</source>
+            <translation>%1 is not valid JSON (%2)</translation>
+        </message>
+        <message>
+            <source>建不了目录 %1</source>
+            <translation>Cannot create folder %1</translation>
+        </message>
+        <message>
+            <source>拷不了 %1</source>
+            <translation>Cannot copy %1</translation>
+        </message>
+        <message>
+            <source>读不了配方 %1（%2）：改名要连它一起改</source>
+            <translation>Cannot read recipe %1 (%2): it has to be updated together with the rename</translation>
+        </message>
+        <message>
+            <source>盘上已经有「%1」：先把它挪走，或者换个名字</source>
+            <translation>"%1" already exists on disk: move it away first, or choose another name</translation>
+        </message>
+        <message>
+            <source>「%1」和「%2」里各有一份版本库，合不到一起：先把其中一份挪走</source>
+            <translation>"%1" and "%2" each hold a version store and they cannot be merged: move one of them away first</translation>
+        </message>
+        <message>
+            <source>收不回 %1（可能有文件正被占用），已退回</source>
+            <translation>Cannot take back %1 (a file may be in use); rolled back</translation>
+        </message>
+        <message>
+            <source>资产目录没拷成（%1），已退回</source>
+            <translation>The asset folder could not be copied (%1); rolled back</translation>
+        </message>
+        <message>
+            <source>资产目录搬不动（%1 → %2，可能有文件正被占用），已退回</source>
+            <translation>The asset folder could not be moved (%1 → %2; a file may be in use); rolled back</translation>
+        </message>
+        <message>
+            <source>%1 写不成（%2），已退回</source>
+            <translation>%1 could not be written (%2); rolled back</translation>
+        </message>
+    </context>
+    <context>
         <name>StationRunner</name>
         <message>
             <source>工位已被强制终止，需重启进程</source>
@@ -13553,6 +14938,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>工位 %1 等帧超时（等了 %2 ms 没有新帧）</source>
             <translation>Station %1 timed out waiting for a frame (no new frame after %2 ms)</translation>
+        </message>
+        <message>
+            <source>工位 %1 等帧超时（等了 %2 ms，缺相机 %3 的帧）</source>
+            <translation>Station %1 timed out waiting for frames (waited %2 ms, missing the frame of camera %3)</translation>
         </message>
         <message>
             <source>工位 %1 没在运行</source>
@@ -13857,8 +15246,144 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>The cursor is at the image border, no local window fits</translation>
         </message>
         <message>
+            <source>教颜色要彩色图（三通道）：图像源别开「转灰度」</source>
+            <translation>Teaching colors needs a color image (three channels): turn off "Convert to grayscale" in the image source</translation>
+        </message>
+        <message>
+            <source>教颜色要 8 位彩图（这张是 %1）：上游先用预处理第⑥段转 8 位</source>
+            <translation>Teaching colors needs an 8-bit color image (this one is %1): convert to 8 bit upstream with stage ⑥ of Preprocess</translation>
+        </message>
+        <message>
+            <source>先在属性里填「取样教的颜色名」</source>
+            <translation>First fill in Color name to teach in the properties</translation>
+        </message>
+        <message>
+            <source>颜色名不能含逗号，也不能是 * 或 unknown：改一下「取样教的颜色名」</source>
+            <translation>A color name cannot contain a comma or be * or unknown: change "Color name to teach"</translation>
+        </message>
+        <message>
             <source>光标在图外</source>
             <translation>The cursor is outside the image</translation>
+        </message>
+        <message>
+            <source>这里颜色不均（散度 %1，像混了几种颜色）：停在一块颜色均匀的地方</source>
+            <translation>Colors are not uniform here (spread %1, looks like several colors mixed): rest on a patch of one uniform color</translation>
+        </message>
+        <message>
+            <source>替换「%1」 · U %2 V %3 · 散度 %4</source>
+            <translation>Replaced “%1” · U %2 V %3 · spread %4</translation>
+        </message>
+        <message>
+            <source>新增「%1」 · U %2 V %3 · 散度 %4</source>
+            <translation>Added “%1” · U %2 V %3 · spread %4</translation>
+        </message>
+        <message>
+            <source>并进「%1」：U %2 V %3 · 散度 %4 · 样本 %5</source>
+            <translation>Merged into “%1”: U %2 V %3 · spread %4 · samples %5</translation>
+        </message>
+        <message>
+            <source>已教的颜色格式不对</source>
+            <translation>Taught colors are malformed</translation>
+        </message>
+        <message>
+            <source>这里灰度太平，分不出件和背景</source>
+            <translation>Gray values too flat here to tell the part from the background</translation>
+        </message>
+        <message>
+            <source>光标下的件太小（%1 px²），像噪点</source>
+            <translation>The part under the cursor is too small (%1 px²), looks like noise</translation>
+        </message>
+        <message>
+            <source>光标下的件贴着图边（或光标停在背景上）：换一个完整的件</source>
+            <translation>The part under the cursor touches the image border (or the cursor rests on the background): pick a complete part</translation>
+        </message>
+        <message>
+            <source>光标下没有完整的件：停在件上（特别大的件取样取不到，手调参数）</source>
+            <translation>No complete part under the cursor: rest on a part (very large parts cannot be sampled, set the parameters by hand)</translation>
+        </message>
+        <message>
+            <source>斑点取样只认 8 位图</source>
+            <translation>Blob sampling needs an 8-bit image</translation>
+        </message>
+        <message>
+            <source>灰度 ≥ %1</source>
+            <translation>gray ≥ %1</translation>
+        </message>
+        <message>
+            <source>灰度 ≤ %1</source>
+            <translation>gray ≤ %1</translation>
+        </message>
+        <message>
+            <source>亮斑</source>
+            <translation>Light blob</translation>
+        </message>
+        <message>
+            <source>暗斑</source>
+            <translation>Dark blob</translation>
+        </message>
+        <message>
+            <source>面积 %1 px² → %2–%3</source>
+            <translation>area %1 px² → %2–%3</translation>
+        </message>
+        <message>
+            <source>明暗与本工具相反，包不进来——另加一个斑点工具</source>
+            <translation>Opposite polarity to this tool, cannot include it — add another blob tool</translation>
+        </message>
+        <message>
+            <source>面积 ≥ %1</source>
+            <translation>area ≥ %1</translation>
+        </message>
+        <message>
+            <source>面积 %1–%2</source>
+            <translation>area %1–%2</translation>
+        </message>
+        <message>
+            <source>放宽：灰度 %1–%2 · %3</source>
+            <translation>Widened: gray %1–%2 · %3</translation>
+        </message>
+        <message>
+            <source>放宽：%1</source>
+            <translation>Widened: %1</translation>
+        </message>
+        <message>
+            <source>件太小（模型框不到 %1 px）：换一个大一点的件</source>
+            <translation>Part too small (model box under %1 px): pick a larger part</translation>
+        </message>
+        <message>
+            <source>模型框 %1 × %2</source>
+            <translation>Model box %1 × %2</translation>
+        </message>
+        <message>
+            <source>%1 · 纹理太弱（σ %2），灰度匹配可能不稳</source>
+            <translation>%1 · weak texture (σ %2), gray-value matching may be unstable</translation>
+        </message>
+        <message>
+            <source>%1 · 纹理 σ %2</source>
+            <translation>%1 · texture σ %2</translation>
+        </message>
+        <message>
+            <source>%1 · 边太少（%2 点），模型可能不稳</source>
+            <translation>%1 · too few edges (%2 points), the model may be unstable</translation>
+        </message>
+        <message>
+            <source>%1 · 边 %2 点</source>
+            <translation>%1 · %2 edge points</translation>
+        </message>
+        <message>
+            <source>灰度下限大于上限</source>
+            <translation>Minimum gray is above the maximum</translation>
+        </message>
+        <message>
+            <source>面积下限大于上限</source>
+            <translation>Minimum area is above the maximum</translation>
+        </message>
+        <message>
+            <source>掩码尺寸 %1 要是 3–201 的奇数</source>
+            <translation>Mask size %1 must be an odd number from 3 to 201</translation>
+        </message>
+        <message>
+            <source>模型框要有面积</source>
+            <translation>The model box needs an area</translation>
         </message>
         <message>
             <source>光标附近没有边（把鼠标移到明暗交界上）</source>
@@ -14033,10 +15558,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Cannot get the image source's image: %1</translation>
         </message>
         <message>
-            <source>这个工具不支持取样（只有卡尺、找圆、拟合直线）</source>
-            <translation>This tool does not support sampling (only caliper, find circle and fit line)</translation>
-        </message>
-        <message>
             <source>没有图</source>
             <translation>No image</translation>
         </message>
@@ -14049,6 +15570,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>The edge is too weak: contrast %1, not measurable even at the lowest threshold 1</translation>
         </message>
         <message>
+            <source>图像源读相机 %1 的图，画面上这一帧里没有它：先试跑一次再取样</source>
+            <translation>The image source reads camera %1, which is not in the frame shown: run a trial once before sampling</translation>
+        </message>
+        <message>
+            <source>这个工具不支持取样</source>
+            <translation>This tool does not support sampling</translation>
+        </message>
+        <message>
             <source>这里的边太多太乱，放大一点再取</source>
             <translation>Too many cluttered edges here, zoom in a little and sample again</translation>
         </message>
@@ -14057,8 +15586,8 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Sampling failed: %1</translation>
         </message>
         <message>
-            <source>这个工具不支持一键调优（只有卡尺、找圆、拟合直线）</source>
-            <translation>This tool does not support auto tune (only caliper, find circle and fit line)</translation>
+            <source>这个工具没有一键调优（只给卡尺、找圆、拟合直线）：用「取样」单击定参</source>
+            <translation>This tool has no auto tune (only caliper, find circle, fit line): set the parameters by sampling with a click</translation>
         </message>
         <message>
             <source>一键调优算不成：%1</source>
@@ -14092,6 +15621,62 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <source>最小分数 %1 不在 0–1 之间</source>
             <translation>Min score %1 is not within 0–1</translation>
         </message>
+        <message>
+            <source>光标附近没读到一维码（码制「%1」）</source>
+            <translation>No bar code read near the cursor (code type “%1”)</translation>
+        </message>
+        <message>
+            <source>光标不在读到的码上：停在码上再取</source>
+            <translation>The cursor is not on a code that was read: rest on the code and try again</translation>
+        </message>
+        <message>
+            <source>%1 ·「%2」</source>
+            <translation>%1 · “%2”</translation>
+        </message>
+        <message>
+            <source>光标附近没读到「%1」：类型不对先在参数里换</source>
+            <translation>No “%1” read near the cursor: if the type is wrong, change it in the parameters first</translation>
+        </message>
+        <message>
+            <source>OCR 取样只认 8 位图</source>
+            <translation>OCR sampling needs an 8-bit image</translation>
+        </message>
+        <message>
+            <source>这里灰度太平，没有字</source>
+            <translation>Gray values too flat here, no text</translation>
+        </message>
+        <message>
+            <source>光标处没认出字：停在一行字上</source>
+            <translation>No characters recognized at the cursor: rest on a line of text</translation>
+        </message>
+        <message>
+            <source>一行 %1 个字符 · %2 · 字高 %3 px</source>
+            <translation>One line of %1 characters · %2 · character height %3 px</translation>
+        </message>
+        <message>
+            <source>暗字</source>
+            <translation>dark text</translation>
+        </message>
+        <message>
+            <source>亮字</source>
+            <translation>light text</translation>
+        </message>
+        <message>
+            <source>识别框要有面积</source>
+            <translation>The read box needs an area</translation>
+        </message>
+        <message>
+            <source>读码框要有面积</source>
+            <translation>The read box needs an area</translation>
+        </message>
+        <message>
+            <source>字符最小宽大于最大宽</source>
+            <translation>Minimum character width is above the maximum</translation>
+        </message>
+        <message>
+            <source>字符最小高大于最大高</source>
+            <translation>Minimum character height is above the maximum</translation>
+        </message>
     </context>
     <context>
         <name>TowerLight</name>
@@ -14106,6 +15691,248 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>塔灯一路都没接（green / yellow / red / buzzer 全是 -1）</source>
             <translation>No tower light output is wired (green / yellow / red / buzzer are all -1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>TrainJob</name>
+        <message>
+            <source>作业记录缺作业号 / 工位 / 节点</source>
+            <translation>The job record lacks a job id / station / node</translation>
+        </message>
+        <message>
+            <source>作业记录的状态不认识：%1</source>
+            <translation>Unknown state in the job record: %1</translation>
+        </message>
+        <message>
+            <source>建不了作业目录：%1</source>
+            <translation>Cannot create the job folder: %1</translation>
+        </message>
+        <message>
+            <source>作业记录写不进去：%1</source>
+            <translation>Cannot write the job record: %1</translation>
+        </message>
+        <message>
+            <source>作业记录读不到：%1</source>
+            <translation>Cannot read the job record: %1</translation>
+        </message>
+        <message>
+            <source>读不到作业状态（训练机断开，或作业目录还没建好）</source>
+            <translation>Cannot read the job status (training machine disconnected, or the job folder is not created yet)</translation>
+        </message>
+        <message>
+            <source>训练完了</source>
+            <translation>Training finished</translation>
+        </message>
+        <message>
+            <source>训练被停了</source>
+            <translation>Training was stopped</translation>
+        </message>
+        <message>
+            <source>训练失败：%1</source>
+            <translation>Training failed: %1</translation>
+        </message>
+        <message>
+            <source>（没写原因）</source>
+            <translation>(no reason given)</translation>
+        </message>
+        <message>
+            <source>排队中（训练机上开着姊妹项目、打开这个工程才会跑）</source>
+            <translation>Queued (it runs once the sister project is open on the training machine with this project loaded)</translation>
+        </message>
+        <message>
+            <source>排队中</source>
+            <translation>Queued</translation>
+        </message>
+        <message>
+            <source>训练机上的作业停了（心跳 %1 秒没动）</source>
+            <translation>The job on the training machine stalled (no heartbeat for %1 s)</translation>
+        </message>
+        <message>
+            <source>本机的训练进程停了（心跳 %1 秒没动）</source>
+            <translation>The local training process stalled (no heartbeat for %1 s)</translation>
+        </message>
+        <message>
+            <source>训练中 %1%（第 %2 / %3 轮）</source>
+            <translation>Training %1% (epoch %2 / %3)</translation>
+        </message>
+        <message>
+            <source>训练中（准备数据）</source>
+            <translation>Training (preparing data)</translation>
+        </message>
+        <message>
+            <source>不是交付包（目录里没有能读的 manifest.json）：%1</source>
+            <translation>Not a delivery package (no readable manifest.json in the folder): %1</translation>
+        </message>
+        <message>
+            <source>交付包版本不认识（qdl_version = %1，只认 1）</source>
+            <translation>Unknown package version (qdl_version = %1, only 1 is accepted)</translation>
+        </message>
+        <message>
+            <source>交付包的种类是「%1」，这个工具要「%2」</source>
+            <translation>The package kind is "%1"; this tool needs "%2"</translation>
+        </message>
+        <message>
+            <source>交付包格式是「%1」，只认 hdl</source>
+            <translation>The package format is "%1": only hdl is accepted</translation>
+        </message>
+        <message>
+            <source>交付包没写类别名</source>
+            <translation>The package lists no class names</translation>
+        </message>
+        <message>
+            <source>交付包的输入尺寸 / 通道数不对</source>
+            <translation>The package input size / channel count is wrong</translation>
+        </message>
+        <message>
+            <source>交付包的值域不对（上限不大于下限）</source>
+            <translation>The package value range is wrong (max not above min)</translation>
+        </message>
+        <message>
+            <source>交付包里没有权重文件：%1</source>
+            <translation>The package has no weight file: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>TrainRunner</name>
+        <message>
+            <source>姊妹项目的命令还在跑</source>
+            <translation>A sister project command is still running</translation>
+        </message>
+        <message>
+            <source>找不到姊妹项目：%1</source>
+            <translation>Sister project not found: %1</translation>
+        </message>
+        <message>
+            <source>姊妹项目起不来：%1</source>
+            <translation>The sister project cannot start: %1</translation>
+        </message>
+        <message>
+            <source>程序重启了，这单本机训练中断</source>
+            <translation>The program restarted: this local training job was interrupted</translation>
+        </message>
+        <message>
+            <source>本机正在训练 %1/%2，训完之前不能启动生产（急着开线就放弃这单、改送训练机）</source>
+            <translation>This machine is training %1/%2: production cannot start until it finishes (if the line is urgent, abandon this job and send it to the training machine)</translation>
+        </message>
+        <message>
+            <source>已经有一单在训（%1/%2）：一次只训一单</source>
+            <translation>A job is already training (%1/%2): one job at a time</translation>
+        </message>
+        <message>
+            <source>没配姊妹项目（训练设置里填 QuartzDLTool.exe 的路径）</source>
+            <translation>The sister project is not configured (set the QuartzDLTool.exe path in the training settings)</translation>
+        </message>
+        <message>
+            <source>分类 / 分割要先在姊妹项目里标注再训练（用「送去标注」）</source>
+            <translation>Classification / segmentation must be labeled in the sister project before training (use "Send to labeling")</translation>
+        </message>
+        <message>
+            <source>训练机断开（共享目录 %1 不可达）</source>
+            <translation>Training machine disconnected (shared folder %1 unreachable)</translation>
+        </message>
+        <message>
+            <source>建不了训练工程目录：%1</source>
+            <translation>Cannot create the training project folder: %1</translation>
+        </message>
+        <message>
+            <source>起训练工程…</source>
+            <translation>Creating the training project...</translation>
+        </message>
+        <message>
+            <source>已经有一单在训：一次只训一单</source>
+            <translation>A job is already training: one job at a time</translation>
+        </message>
+        <message>
+            <source>样本图拷不进训练工程：%1</source>
+            <translation>Cannot copy the sample images into the training project: %1</translation>
+        </message>
+        <message>
+            <source>拷样本图…</source>
+            <translation>Copying sample images...</translation>
+        </message>
+        <message>
+            <source>这个工具不用训练</source>
+            <translation>This tool needs no training</translation>
+        </message>
+        <message>
+            <source>正在起标注工程…</source>
+            <translation>Creating the labeling project...</translation>
+        </message>
+        <message>
+            <source>标注工程建好了：%1（在姊妹项目里打开它，标注类别 / 缺陷、训练、导出交付包，再点「导入交付包…」）</source>
+            <translation>Labeling project created: %1 (open it in the sister project, label classes / defects, train, export the delivery package, then click "Import package...")</translation>
+        </message>
+        <message>
+            <source>起标注工程失败（退出码 %1）：%2</source>
+            <translation>Creating the labeling project failed (exit code %1): %2</translation>
+        </message>
+        <message>
+            <source>评估中…</source>
+            <translation>Evaluating...</translation>
+        </message>
+        <message>
+            <source>不知道交付包打到哪（没给包目录）</source>
+            <translation>No package folder given: cannot pack the delivery package</translation>
+        </message>
+        <message>
+            <source>打交付包…</source>
+            <translation>Packing the delivery package...</translation>
+        </message>
+        <message>
+            <source>起训练工程失败（退出码 %1）：%2</source>
+            <translation>Creating the training project failed (exit code %1): %2</translation>
+        </message>
+        <message>
+            <source>训练中（准备数据）</source>
+            <translation>Training (preparing data)</translation>
+        </message>
+        <message>
+            <source>已投到训练机：在训练机上的姊妹项目里打开工程 %1 训练</source>
+            <translation>Sent to the training machine: open project %1 in the sister project there to train</translation>
+        </message>
+        <message>
+            <source>训练失败（退出码 %1）：%2</source>
+            <translation>Training failed (exit code %1): %2</translation>
+        </message>
+        <message>
+            <source>训练跑完了，但没报作业目录（姊妹项目版本对不上？）：%1</source>
+            <translation>Training ended without reporting the job folder (sister project version mismatch?): %1</translation>
+        </message>
+        <message>
+            <source>评估没做成（退出码 %1）：%2</source>
+            <translation>Evaluation failed (exit code %1): %2</translation>
+        </message>
+        <message>
+            <source>打交付包失败（退出码 %1）：%2</source>
+            <translation>Packing failed (exit code %1): %2</translation>
+        </message>
+        <message>
+            <source>打出来的交付包不对：%1</source>
+            <translation>The packed delivery package is wrong: %1</translation>
+        </message>
+        <message>
+            <source>训好了，待部署</source>
+            <translation>Trained, waiting to be deployed</translation>
+        </message>
+        <message>
+            <source>放弃了</source>
+            <translation>Abandoned</translation>
+        </message>
+        <message>
+            <source>放弃了这一版模型</source>
+            <translation>This model version was abandoned</translation>
+        </message>
+        <message>
+            <source>没有在训或待部署的作业</source>
+            <translation>No job is training or waiting to be deployed</translation>
+        </message>
+        <message>
+            <source>这单不是「训好了待部署」</source>
+            <translation>This job is not "trained, waiting to be deployed"</translation>
+        </message>
+        <message>
+            <source>训练机断开（共享目录 %1 不可达）：作业还在，连上后接着显示</source>
+            <translation>Training machine disconnected (shared folder %1 unreachable): the job is kept and shows again once reconnected</translation>
         </message>
     </context>
     <context>
@@ -14800,6 +16627,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Position station "%1" uses %2 trigger; alignment supports only software / IO trigger</translation>
         </message>
         <message>
+            <source>位置工位「%1」配了 %2 台相机：对位位置一次只拍一台相机（在设备窗口的工位表里去掉多余的）</source>
+            <translation>Position station "%1" has %2 cameras: an alignment position shoots one camera at a time (remove the extra ones in the device window's station table)</translation>
+        </message>
+        <message>
             <source>位置工位「%1」的相机 %2 正在预览</source>
             <translation>Camera %2 of position station "%1" is previewing</translation>
         </message>
@@ -14997,6 +16828,49 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>取图变换失败：%1</source>
             <translation>Image transfer failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::app::DeviceCommHooks</name>
+        <message>
+            <source>存盘没成：%1</source>
+            <translation>Saving failed: %1</translation>
+        </message>
+        <message>
+            <source>插件「%1」没加载</source>
+            <translation>Plugin "%1" is not loaded</translation>
+        </message>
+        <message>
+            <source>取参数声明时插件异常</source>
+            <translation>The plugin crashed while reporting its parameter specs</translation>
+        </message>
+        <message>
+            <source>没有编号 %1 的实例</source>
+            <translation>No instance with ID %1</translation>
+        </message>
+        <message>
+            <source>取参数声明时插件异常：没改</source>
+            <translation>The plugin crashed while reporting its parameter specs: not changed</translation>
+        </message>
+        <message>
+            <source>已改，但按新参数起不来：%1</source>
+            <translation>Changed, but it cannot start with the new parameters: %1</translation>
+        </message>
+        <message>
+            <source>没有编号：加不回来</source>
+            <translation>No instance number: cannot put it back</translation>
+        </message>
+        <message>
+            <source>通讯插件配置 %1 读坏了（%2）：下一次改动存盘前会把原文件备份成 .bad</source>
+            <translation>The communication plugin configuration %1 could not be read (%2): the original file is backed up as .bad before the next change is saved</translation>
+        </message>
+        <message>
+            <source>产线控制块</source>
+            <translation>Line control block</translation>
+        </message>
+        <message>
+            <source>IO 控制线</source>
+            <translation>IO control line</translation>
         </message>
     </context>
     <context>
@@ -15202,6 +17076,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <source>件号源线程启动失败</source>
             <translation>The part-number source thread failed to start</translation>
         </message>
+        <message>
+            <source>从机「%1」的产线没有在连续运行（%2）</source>
+            <translation>The line of slave "%1" is not running continuously (%2)</translation>
+        </message>
     </context>
     <context>
         <name>quartz::app::ManualPickBroker</name>
@@ -15398,6 +17276,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>相机 %1 不存在</source>
             <translation>Camera %1 does not exist</translation>
+        </message>
+        <message>
+            <source>装配器正在停线或装配，稍后再试</source>
+            <translation>The assembler is stopping or assembling the line; try again shortly</translation>
         </message>
         <message>
             <source>方案 comm 段有误：%1</source>
@@ -15765,14 +17647,6 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>The persistence service did not start: %1</translation>
         </message>
         <message>
-            <source>存储与存图</source>
-            <translation>Storage and Image Saving</translation>
-        </message>
-        <message>
-            <source>保存失败：%1</source>
-            <translation>Save failed: %1</translation>
-        </message>
-        <message>
             <source>数据根目录重启后生效</source>
             <translation>The data root takes effect after restart</translation>
         </message>
@@ -15849,6 +17723,30 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>program exit</translation>
         </message>
         <message>
+            <source>标定文件 %1 读不开（被占用？）：这一步先不撤</source>
+            <translation>The calibration file %1 cannot be read (in use?): this step is not undone for now</translation>
+        </message>
+        <message>
+            <source>工位「%1」的标定在这一步之后又被改过：不撤，免得盖掉新的标定</source>
+            <translation>The calibration of station "%1" was changed again after this step: not undone, so the newer calibration is not overwritten</translation>
+        </message>
+        <message>
+            <source>删不掉标定文件 %1</source>
+            <translation>Cannot delete the calibration file %1</translation>
+        </message>
+        <message>
+            <source>写不回标定文件 %1：%2</source>
+            <translation>Cannot write back the calibration file %1: %2</translation>
+        </message>
+        <message>
+            <source>标定已换回，但重装工位失败：%1</source>
+            <translation>The calibration was restored, but reassembling the station failed: %1</translation>
+        </message>
+        <message>
+            <source>标定工位「%1」（撤销只撤标定结果，平台不走回去）</source>
+            <translation>Calibrate station "%1" (undo only reverts the calibration result, the platform does not move back)</translation>
+        </message>
+        <message>
             <source>编辑区有没生效的改动、选了「取消」：导入没做</source>
             <translation>The editor has changes that did not take effect and "Cancel" was chosen: import not performed</translation>
         </message>
@@ -15857,12 +17755,20 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>BV import</translation>
         </message>
         <message>
+            <source>导入了 BV 方案：撤销记录已清空（导入整套换掉了工位、相机、通讯与对位数据，等同换了方案；被替换的对位数据在 align/.bvimport.backup 里留着）</source>
+            <translation>A BV solution was imported: the undo history was cleared (the import replaced the stations, cameras, communication and alignment data, the same as switching solutions; the replaced alignment data is kept in align/.bvimport.backup)</translation>
+        </message>
+        <message>
             <source>产线正忙（%1）：手动动作先不发</source>
             <translation>The line is busy (%1): the manual action is not sent</translation>
         </message>
         <message>
             <source>装配工位「%1」没装配上（启动一次或重装之后再试）</source>
             <translation>Assembly station "%1" is not assembled (start or rebuild once, then try again)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」换到品种「%2」</source>
+            <translation>Assembly station "%1" switched to product "%2"</translation>
         </message>
         <message>
             <source>拍照位置表改了：位置工位已按新表增删，编辑区按新主干重读</source>
@@ -15875,6 +17781,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>记抓取位</source>
             <translation>Record grip</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」动作进行中：跑完再设基准</source>
+            <translation>Assembly station "%1" has an action running: set the reference after it finishes</translation>
         </message>
         <message>
             <source>新建了装配工位「%1」：主干、位置工位已进方案</source>
@@ -15893,6 +17803,42 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>This machine is a slave: recipes come from the master, so prepare / unprepare recipe commands are not accepted</translation>
         </message>
         <message>
+            <source>产线忙：%1</source>
+            <translation>The line is busy: %1</translation>
+        </message>
+        <message>
+            <source>加了工位「%1」</source>
+            <translation>Station "%1" added</translation>
+        </message>
+        <message>
+            <source>删了工位「%1」</source>
+            <translation>Station "%1" removed</translation>
+        </message>
+        <message>
+            <source>新名「%1」下已经有一份存图覆盖（别的方案同名工位的），保留它、没搬</source>
+            <translation>An image-saving override already exists under the new name "%1" (from a same-named station in another solution); it was kept and nothing was moved</translation>
+        </message>
+        <message>
+            <source>工位「%1」改名为「%2」</source>
+            <translation>Station "%1" renamed to "%2"</translation>
+        </message>
+        <message>
+            <source>工位改名</source>
+            <translation>Station rename</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」动作进行中：跑完再撤销 / 重做</source>
+            <translation>Assembly station “%1” is busy: let it finish, then undo / redo</translation>
+        </message>
+        <message>
+            <source>撤销 / 重做换回了方案结构：编辑区已按方案重读</source>
+            <translation>Undo / redo brought back a different solution structure: the editor was reloaded from the solution</translation>
+        </message>
+        <message>
+            <source>方案已经换回去了，但重装没成：%1</source>
+            <translation>The solution was put back, but reassembly failed: %1</translation>
+        </message>
+        <message>
             <source>主从</source>
             <translation>Master/Slave</translation>
         </message>
@@ -15905,6 +17851,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Assembly station "%1" is not running: press "Start" in the top bar first</translation>
         </message>
         <message>
+            <source>配方连线</source>
+            <translation>Recipe connections</translation>
+        </message>
+        <message>
+            <source>方案文件</source>
+            <translation>Solution file</translation>
+        </message>
+        <message>
             <source>开机配方「%1」装不上：%2</source>
             <translation>Startup recipe "%1" could not be loaded: %2</translation>
         </message>
@@ -15913,8 +17867,24 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>(startup recipe could not be loaded)</translation>
         </message>
         <message>
+            <source>（没有打开方案）</source>
+            <translation>(no solution open)</translation>
+        </message>
+        <message>
             <source>产线</source>
             <translation>Line</translation>
+        </message>
+        <message>
+            <source>IO 控制线</source>
+            <translation>IO control line</translation>
+        </message>
+        <message>
+            <source>IO 控制线没启用：%1</source>
+            <translation>IO control line not enabled: %1</translation>
+        </message>
+        <message>
+            <source>IO 控制线未连接</source>
+            <translation>IO control line not connected</translation>
         </message>
         <message>
             <source>%1
@@ -15979,6 +17949,10 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         <message>
             <source>换型</source>
             <translation>changeover</translation>
+        </message>
+        <message>
+            <source>从机「%1」出错：%2</source>
+            <translation>Slave "%1" is in error: %2</translation>
         </message>
         <message>
             <source>日志没有启动（%1）：本次运行不留日志与审计。</source>
@@ -16072,10 +18046,89 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::AddStationDialog</name>
+        <message>
+            <source>加工位</source>
+            <translation>Add station</translation>
+        </message>
+        <message>
+            <source>检测工位</source>
+            <translation>Inspection station</translation>
+        </message>
+        <message>
+            <source>对位工位</source>
+            <translation>Alignment station</translation>
+        </message>
+        <message>
+            <source>类型</source>
+            <translation>Type</translation>
+        </message>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>名字</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>相机</source>
+            <translation>Camera</translation>
+        </message>
+        <message>
+            <source>这个检测工位用的相机；多台相机用顿号、逗号或分号隔开（例：相机1、相机2，一次触发每台各拍一张）；方案里没有的名字先记成模拟相机</source>
+            <translation>Cameras of this inspection station; separate several with commas or semicolons (e.g. Camera1, Camera2 - one trigger shoots each once); names not in the solution become simulated cameras</translation>
+        </message>
+        <message>
+            <source>1 = 上料定位（固定相机一次拍、目标是设好的基准）；2–16 的偶数 = 每个点目标 + 对象两个位置</source>
+            <translation>1 = feed locating (a fixed camera shoots once, the target is a preset reference); an even 2-16 = a target and an object position per point</translation>
+        </message>
+        <message>
+            <source>新检测工位每台相机带一个「图像源」（连续采集），工具在工具流程里加；对位工位的主干、位置工位一起生成。方案里没有的相机名先记成模拟相机。</source>
+            <translation>A new inspection station gets one "Image Source" per camera (continuous acquisition); add tools in the tool flow. An alignment station is created with its trunk and position stations. Camera names not in the solution become simulated cameras.</translation>
+        </message>
+        <message>
+            <source>拍照位置</source>
+            <translation>Capture positions</translation>
+        </message>
+        <message>
+            <source> 个拍照位置</source>
+            <translation> shot positions</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>对位</source>
+            <translation>Alignment</translation>
+        </message>
+        <message>
+            <source>相机按点分：%1（建好后在拍照位置表里逐行改）</source>
+            <translation>Cameras per point: %1 (change them row by row in the shot position table later)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>加不了这个工位</source>
+            <translation>This station cannot be added</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::AlarmCenter</name>
         <message>
             <source>工位 %1</source>
             <translation>Station %1</translation>
+        </message>
+        <message>
+            <source>漏检：触发来时上一件还没检完，这一件没拍（已按 NG 出）</source>
+            <translation>Missed part: the trigger arrived while the previous part was still being inspected, so this part was not captured (reported as NG)</translation>
+        </message>
+        <message>
+            <source>漏检：帧在队列里被丢弃，这一件没检（已按 NG 出）</source>
+            <translation>Missed part: the frame was dropped from the queue, this part was not inspected (reported as NG)</translation>
         </message>
         <message>
             <source>连续 NG %1 件</source>
@@ -16098,6 +18151,10 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>Link down: %1 (reconnect attempt %2)</translation>
         </message>
         <message>
+            <source>采集侧丢帧（池借不到 / 采集队列满）</source>
+            <translation>Frames lost at acquisition (pool exhausted / acquisition queue full)</translation>
+        </message>
+        <message>
             <source>看门狗 %1</source>
             <translation>Watchdog %1</translation>
         </message>
@@ -16108,6 +18165,13 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         <message>
             <source>触发规则 %1</source>
             <translation>Rule %1 triggered</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AlarmJournal</name>
+        <message>
+            <source>报警台账目录建不了：%1</source>
+            <translation>Cannot create the alarm journal folder: %1</translation>
         </message>
     </context>
     <context>
@@ -17633,6 +19697,10 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>No changes</translation>
         </message>
         <message>
+            <source>改对位结构</source>
+            <translation>Change the alignment structure</translation>
+        </message>
+        <message>
             <source>；告警：%1</source>
             <translation>; warnings: %1</translation>
         </message>
@@ -17689,6 +19757,10 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>The product name must not be empty or longer than %1 bytes</translation>
         </message>
         <message>
+            <source>改对位 %1 品种 %2 的「%3」</source>
+            <translation>Change "%3" of alignment %1 product %2</translation>
+        </message>
+        <message>
             <source>品种号越界</source>
             <translation>Product index out of range</translation>
         </message>
@@ -17701,12 +19773,28 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>%2 of product %1 written; the engine uses the new value from the next command</translation>
         </message>
         <message>
+            <source>撤销之后重读对位运行数据失败：%1</source>
+            <translation>Reloading the alignment runtime data after undo failed: %1</translation>
+        </message>
+        <message>
             <source>对位引擎在跑：先停止再切品种</source>
             <translation>The alignment engine is running: stop it before switching products</translation>
         </message>
         <message>
             <source>没切成：%1</source>
             <translation>Not switched: %1</translation>
+        </message>
+        <message>
+            <source>对位引擎在跑：先停止再撤销 / 重做切品种</source>
+            <translation>The alignment engine is running: stop it before undoing / redoing a product switch</translation>
+        </message>
+        <message>
+            <source>对位工位 %1 的运行数据不能用</source>
+            <translation>The runtime data of alignment station %1 cannot be used</translation>
+        </message>
+        <message>
+            <source>对位 %1 切到品种 %2</source>
+            <translation>Alignment %1 switched to product %2</translation>
         </message>
         <message>
             <source>当前品种切到 %1（标定同号；下次启动对位时下发这个品种的曝光）</source>
@@ -18103,12 +20191,12 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Camera no.</translation>
         </message>
         <message>
-            <source>曝光 ms</source>
-            <translation>Exposure ms</translation>
-        </message>
-        <message>
             <source>增益</source>
             <translation>Gain</translation>
+        </message>
+        <message>
+            <source>曝光 µs</source>
+            <translation>Exposure µs</translation>
         </message>
         <message>
             <source>补偿 0..25</source>
@@ -18141,6 +20229,10 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>这个品种没有品种级相机参数：切品种时不改相机</source>
             <translation>This product has no product-level camera parameters: switching products does not change the cameras</translation>
+        </message>
+        <message>
+            <source>显示 µs（与设备窗口一致）；存盘照 BetterVision 的 ms</source>
+            <translation>Shown in µs (as in the device window); stored in ms as BetterVision does</translation>
         </message>
         <message>
             <source>「%1」不是数字，已退回</source>
@@ -18411,7 +20503,7 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         </message>
         <message>
             <source>金标巡检中…</source>
-            <translation>Golden patrol running…</translation>
+            <translation>Golden sample check running…</translation>
         </message>
         <message>
             <source>本节拍判定</source>
@@ -18565,8 +20657,8 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Clear this slot</translation>
         </message>
         <message>
-            <source>上次用的参数（在「参数」页改，改了就生效）</source>
-            <translation>Parameters used last time (edit on the "Parameters" tab; changes take effect immediately)</translation>
+            <source>上次用的参数（在面板上沿的页签改，改了就生效）</source>
+            <translation>Parameters used last time (edit them on the tabs along the top of the panel; changes take effect immediately)</translation>
         </message>
         <message>
             <source>上次输入</source>
@@ -18764,6 +20856,18 @@ Not available now: %1</translation>
             <translation>Position station</translation>
         </message>
         <message>
+            <source>看哪个 Mark</source>
+            <translation>Looks at Mark</translation>
+        </message>
+        <message>
+            <source>目标从哪来</source>
+            <translation>Target source</translation>
+        </message>
+        <message>
+            <source>定位方式</source>
+            <translation>Locating method</translation>
+        </message>
+        <message>
             <source>加一行</source>
             <translation>Add Row</translation>
         </message>
@@ -18808,8 +20912,48 @@ Not available now: %1</translation>
             <translation>Part: the part Mark snapped by the tray camera (the part is fixed in the world, it does not ride the platform), snapped only in the pick section, not paired; the point is the Mark index 1–2</translation>
         </message>
         <message>
+            <source>目标+对象</source>
+            <translation>Target+object</translation>
+        </message>
+        <message>
+            <source>目标+对象：一个位置自己成一个点——拍到的是对象，目标是事先设好的基准图像位置（向导第 4 步「设为基准」）；只许固定安装</source>
+            <translation>Target+object: one position forms a point by itself - it shoots the object, the target is a preset reference image position (wizard step 4 "Set as reference"); fixed mount only</translation>
+        </message>
+        <message>
+            <source>这个位置看哪个 Mark（方案级，生产画面格子标题写它）；空 = 按相机</source>
+            <translation>Which Mark this position looks at (solution-wide, shown in the production tile title); empty = by camera</translation>
+        </message>
+        <message>
+            <source>拍一次留着</source>
+            <translation>Shoot once, keep</translation>
+        </message>
+        <message>
+            <source>每次拍</source>
+            <translation>Shoot every time</translation>
+        </message>
+        <message>
+            <source>每一件都重拍目标：这一件做完（有复检 = 复检之后，没有 = 对位之后）目标作废</source>
+            <translation>Reshoot the target for every piece: once this piece is done (after the recheck if there is one, otherwise after aligning) the target is spent</translation>
+        </message>
+        <message>
+            <source>Mark 模板</source>
+            <translation>Mark template</translation>
+        </message>
+        <message>
+            <source>找顶点</source>
+            <translation>Find Corner</translation>
+        </message>
+        <message>
+            <source>找顶点：两条边各拟合一条直线求交，角点 + 边 1 朝向当这个位置的点（不用训练 Mark；边缘来源可选 AI 边缘）。改了定位方式，位置工位的定位节点换掉、参数回缺省</source>
+            <translation>Find corner: fits a line to each of two edges and intersects them; the corner and the direction of edge 1 are this position's point (no Mark to train; the edge source can be AI edges). Changing the locating method swaps the position station's locating node and resets its parameters</translation>
+        </message>
+        <message>
             <source>改动停手后生效…</source>
             <translation>Changes take effect once you stop editing…</translation>
+        </message>
+        <message>
+            <source>改动停手后生效…（%1）</source>
+            <translation>Changes take effect when you stop editing... (%1)</translation>
         </message>
         <message>
             <source>与方案里的表一样，没有要生效的改动</source>
@@ -18832,6 +20976,10 @@ Not available now: %1</translation>
             <translation>Not changed: %1</translation>
         </message>
         <message>
+            <source>已生效；注意：%1</source>
+            <translation>Applied; note: %1</translation>
+        </message>
+        <message>
             <source>已生效：主干与位置工位已按新表重生成</source>
             <translation>Applied: the trunk and position stations were regenerated from the new table</translation>
         </message>
@@ -18846,6 +20994,10 @@ Not available now: %1</translation>
         <message>
             <source>有改动未生效</source>
             <translation>Changes not yet applied</translation>
+        </message>
+        <message>
+            <source>相机「%1」与「%2」都在看「%3」（看同一个 Mark 的不同角也合法）</source>
+            <translation>Cameras "%1" and "%2" both look at "%3" (looking at different corners of the same Mark is fine)</translation>
         </message>
         <message>
             <source>再点一次删除「%1」</source>
@@ -18899,8 +21051,8 @@ Not available now: %1</translation>
             <translation>Not connected: the composition root provided no table-edit entry</translation>
         </message>
         <message>
-            <source>主干由工艺模板「%1」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片在右栏改，改了就生效</source>
-            <translation>The trunk is generated and locked by process template "%1": its structure follows the position table, nodes only take parameters — click a card and edit in the right column; changes take effect at once</translation>
+            <source>主干由工艺模板「%1」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片进它的面板改，改了就生效</source>
+            <translation>The trunk is generated from process template "%1" and locked: its structure follows the shot position table and only parameters can be changed. Click a card to edit them on its panel; changes take effect immediately</translation>
         </message>
         <message>
             <source>门：本轮动作是上面这几个时放行这一段（条件节点，参数随主干生成）</source>
@@ -19073,6 +21225,77 @@ Not available now: %1</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::AsmVarsUndo</name>
+        <message>
+            <source>补偿量</source>
+            <translation>offsets</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置</source>
+            <translation>EWMA bias</translation>
+        </message>
+        <message>
+            <source>拾取段（抓取位 / 示教槽）</source>
+            <translation>pick section (grip pose / teach slots)</translation>
+        </message>
+        <message>
+            <source>基准</source>
+            <translation>reference</translation>
+        </message>
+        <message>
+            <source>目标 Mark 与 EWMA</source>
+            <translation>target Marks and EWMA</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」没装配上：引擎变量撤不回去（启动一次或重装之后再撤）</source>
+            <translation>Assembly station "%1" is not assembled: the engine variables cannot be undone (start once or reassemble, then undo)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」已换到品种「%2」：「%3」的引擎变量撤不回去（换回那个品种再撤）</source>
+            <translation>Assembly station "%1" has switched to product "%2": the engine variables of "%3" cannot be undone (switch back to that product, then undo)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的%2在这一步之后又被改过（试跑 / 生产 / PLC）：不撤，免得盖掉后来的值</source>
+            <translation>The %2 of assembly station "%1" changed again after this step (trial run / production / PLC): not undone, so the later values are not overwritten</translation>
+        </message>
+        <message>
+            <source>引擎变量已换回，但没落盘（%1）：重启之后会丢</source>
+            <translation>The engine variables were restored but not saved (%1): they are lost after a restart</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」没装配上：标定撤不回去（启动一次或重装之后再撤）</source>
+            <translation>Assembly station "%1" is not assembled: the calibration cannot be undone (start once or reassemble, then undo)</translation>
+        </message>
+        <message>
+            <source>标定文件 %1 读不开（被占用？）：这一步先不撤</source>
+            <translation>The calibration file %1 cannot be read (in use?): this step is not undone for now</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的标定在这一步之后又被改过（PLC / 别处又标了一次）：不撤，免得盖掉新的标定</source>
+            <translation>The calibration of assembly station "%1" changed again after this step (calibrated again by the PLC or elsewhere): not undone, so the newer calibration is not overwritten</translation>
+        </message>
+        <message>
+            <source>删不掉标定文件 %1</source>
+            <translation>Cannot delete the calibration file %1</translation>
+        </message>
+        <message>
+            <source>写不回标定文件 %1：%2</source>
+            <translation>Cannot write back the calibration file %1: %2</translation>
+        </message>
+        <message>
+            <source>标定已换回；%1</source>
+            <translation>The calibration was restored; %1</translation>
+        </message>
+        <message>
+            <source>「%1」标定完成，但期间换了品种：这一次不进撤销</source>
+            <translation>"%1" calibrated, but the product changed meanwhile: this one is not on the undo stack</translation>
+        </message>
+        <message>
+            <source>「%1」标定完成，但标定文件读不开（被占用？）：这一次不进撤销</source>
+            <translation>"%1" calibrated, but the calibration file cannot be read (in use?): this one is not on the undo stack</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::AsmWizardPage</name>
         <message>
             <source>① 选模板与平台</source>
@@ -19085,10 +21308,6 @@ Not available now: %1</translation>
         <message>
             <source>③ 标定</source>
             <translation>③ Calibration</translation>
-        </message>
-        <message>
-            <source>④ 一键调优与试跑</source>
-            <translation>④ Auto tune and trial run</translation>
         </message>
         <message>
             <source>＋ 另建一个</source>
@@ -19359,16 +21578,8 @@ Not available now: %1</translation>
             <translation>Start all</translation>
         </message>
         <message>
-            <source>下一步：一键调优与试跑</source>
-            <translation>Next: auto tune and trial run</translation>
-        </message>
-        <message>
             <source>一键调优</source>
             <translation>Auto tune</translation>
-        </message>
-        <message>
-            <source>新工位的 Mark 都还没训练——这一步真要做的是它：点一个位置跳到模板制作页，框选、训练、回测通过就生效。</source>
-            <translation>The Marks of a new station are not trained yet, and that is the real work of this step: click a position to jump to the template page, draw the box, train, and it takes effect once the backtest passes.</translation>
         </message>
         <message>
             <source>拾取</source>
@@ -19465,8 +21676,20 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>; the motion stage changed: the existing calibration was done with the old stage, recalibrate in step 3</translation>
         </message>
         <message>
+            <source>「%1」的 Mark 还没训练：标定走位要拍它，先点上面的「训练」</source>
+            <translation>The Mark of "%1" is not trained yet: the calibration walk shoots it. Press "Train" above first</translation>
+        </message>
+        <message>
             <source>一键调优在跑：跑完再标定</source>
             <translation>Auto tune is running: calibrate after it finishes</translation>
+        </message>
+        <message>
+            <source>训练「%1」的 Mark</source>
+            <translation>Train the Mark of "%1"</translation>
+        </message>
+        <message>
+            <source>到模板制作页框住「%1」（%2）的 Mark 训练；训好回来「全部开始」就放开</source>
+            <translation>Open the template page, box the Mark of "%1" (%2) and train it; once it is trained, "Start all" is enabled</translation>
         </message>
         <message>
             <source>一键调优在跑：跑完再试跑</source>
@@ -19479,6 +21702,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>拾取进行中…</source>
             <translation>Pick in progress…</translation>
+        </message>
+        <message>
+            <source>位置「%1」还没设基准：在第 4 步设为基准</source>
+            <translation>Position "%1" has no reference yet: set it on step 4</translation>
         </message>
         <message>
             <source>试跑（拾取：拍料 → 求抓取位姿，不下发运动）</source>
@@ -19499,6 +21726,66 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>把机械手 / 平台开到抓取位（夹爪对准料），点它记下此刻的位姿，移开后再示教</source>
             <translation>Move the robot / stage to the grip (gripper over the part), click to record the current pose, move away, then teach</translation>
+        </message>
+        <message>
+            <source>设为基准（当前这件）</source>
+            <translation>Set as reference (this piece)</translation>
+        </message>
+        <message>
+            <source>把这个位置最近一拍的对象位姿设为基准：先把件放在要对准的位置、拍一次对象</source>
+            <translation>Use the latest object pose of this position as the reference: put the piece where it should be aligned and shoot the object once</translation>
+        </message>
+        <message>
+            <source>用图像中心</source>
+            <translation>Use image centre</translation>
+        </message>
+        <message>
+            <source>基准 = 这台相机最近一帧的图像中心、角度 0</source>
+            <translation>Reference = the image centre of this camera's latest frame, angle 0</translation>
+        </message>
+        <message>
+            <source> px</source>
+            <translation> px</translation>
+        </message>
+        <message>
+            <source> °</source>
+            <translation> °</translation>
+        </message>
+        <message>
+            <source>填入</source>
+            <translation>Set</translation>
+        </message>
+        <message>
+            <source>基准 = 左边三个数（像素列、像素行、角度）</source>
+            <translation>Reference = the three numbers on the left (pixel column, pixel row, angle)</translation>
+        </message>
+        <message>
+            <source>这个工位还没装配上：先按顶栏「启动」</source>
+            <translation>This station is not assembled yet: press "Start" in the top bar first</translation>
+        </message>
+        <message>
+            <source>忙：等手上的事做完</source>
+            <translation>Busy: wait for the current job to finish</translation>
+        </message>
+        <message>
+            <source>「%1」的基准：(%2, %3, %4°)</source>
+            <translation>Reference of "%1": (%2, %3, %4°)</translation>
+        </message>
+        <message>
+            <source>「%1」还没设基准（试跑与生产前要设）</source>
+            <translation>"%1" has no reference yet (set it before the trial run and production)</translation>
+        </message>
+        <message>
+            <source>位置「%1」还没有图：先拍一次对象（或启动产线）</source>
+            <translation>Position "%1" has no image yet: shoot the object once (or start the line)</translation>
+        </message>
+        <message>
+            <source>没设上：%1</source>
+            <translation>Not set: %1</translation>
+        </message>
+        <message>
+            <source>「%1」的基准设为 (%2, %3, %4°)</source>
+            <translation>Reference of "%1" set to (%2, %3, %4°)</translation>
         </message>
         <message>
             <source>一键调优在跑：各工位按最近一帧试跑一轮…</source>
@@ -19537,6 +21824,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Pick: the tray camera finds the part and gives the grip pose from the teach (action 7 teach, 8 pick); can be added to Guided alignment / Place</translation>
         </message>
         <message>
+            <source>上料定位：固定上料相机一次拍，目标是设好的基准图像位置——一行「目标+对象」、开环、不复检（第 4 步设基准）；再按一次换回目标 / 对象</source>
+            <translation>Feed locating: a fixed feed camera shoots once and the target is a preset reference image position - one "target+object" row, open loop, no recheck (set the reference on step 4); press again to go back to target / object</translation>
+        </message>
+        <message>
             <source>记不了抓取位：%1</source>
             <translation>Cannot record the grip: %1</translation>
         </message>
@@ -19573,6 +21864,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>"%1": %2</translation>
         </message>
         <message>
+            <source>删除装配工位「%1」</source>
+            <translation>Delete assembly station "%1"</translation>
+        </message>
+        <message>
             <source>一键调优没开始：%1</source>
             <translation>Auto tune did not start: %1</translation>
         </message>
@@ -19589,6 +21884,26 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Finish and show on the workbench</translation>
         </message>
         <message>
+            <source>④ 产品 Mark</source>
+            <translation>4 Product Mark</translation>
+        </message>
+        <message>
+            <source>⑤ 试跑</source>
+            <translation>5 Trial run</translation>
+        </message>
+        <message>
+            <source>看哪个 Mark</source>
+            <translation>Looks at Mark</translation>
+        </message>
+        <message>
+            <source>目标从哪来</source>
+            <translation>Target source</translation>
+        </message>
+        <message>
+            <source>定位方式</source>
+            <translation>Locating method</translation>
+        </message>
+        <message>
             <source>选一个拍照阶段，再在右边选它用哪条采集序列</source>
             <translation>Pick a shot, then pick which acquisition sequence it uses on the right</translation>
         </message>
@@ -19599,6 +21914,50 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>采集序列</source>
             <translation>Acquisition sequence</translation>
+        </message>
+        <message>
+            <source>数字 I/O</source>
+            <translation>Digital I/O</translation>
+        </message>
+        <message>
+            <source>%1 不接</source>
+            <translation>%1 not connected</translation>
+        </message>
+        <message>
+            <source>输入</source>
+            <translation>Input</translation>
+        </message>
+        <message>
+            <source>PLC 置 1 要这个动作的那根输入线（0 起；按电平：置 1 → 忙 → 完成，全部撤回 0 才接下一单）。别的动作的线在方案 io.actions 里加</source>
+            <translation>The input line the PLC sets to 1 for this action (from 0; level: set 1 → busy → done, the next job is taken only after all inputs are back at 0). Lines for other actions are added in the solution's io.actions</translation>
+        </message>
+        <message>
+            <source>这根输入线要的动作（工段没生成的灰着，悬停看原因）</source>
+            <translation>The action this input line asks for (greyed when its section is not generated; hover for the reason)</translation>
+        </message>
+        <message>
+            <source>忙</source>
+            <translation>Busy</translation>
+        </message>
+        <message>
+            <source>受理到做完为 1 的输出线</source>
+            <translation>Output line that is 1 from acceptance until the job is done</translation>
+        </message>
+        <message>
+            <source>完成</source>
+            <translation>Done</translation>
+        </message>
+        <message>
+            <source>结果写好之后置 1、PLC 撤掉动作输入才清的输出线（忙与完成至少接一根）</source>
+            <translation>Output line set to 1 after the results are written and cleared when the PLC drops the action inputs (connect at least one of busy and done)</translation>
+        </message>
+        <message>
+            <source>这一单合格（保持到下一单开始）</source>
+            <translation>This job passed (held until the next job starts)</translation>
+        </message>
+        <message>
+            <source>这一单工艺上不合格：超限、没收敛、复检超差、卡槽判 NG（保持到下一单开始）；出错线在方案 io.outputs.error 里接</source>
+            <translation>This job failed the process: over range, not converged, recheck out of tolerance, slot NG (held until the next job starts); the error line is connected in the solution's io.outputs.error</translation>
         </message>
         <message>
             <source>机械手文本协议</source>
@@ -19649,6 +22008,30 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Motion plugin</translation>
         </message>
         <message>
+            <source>标定方式</source>
+            <translation>Calibration method</translation>
+        </message>
+        <message>
+            <source>模板（每台相机一个标定点 Mark）</source>
+            <translation>Template (one calibration point Mark per camera)</translation>
+        </message>
+        <message>
+            <source>二维码（自动）· P6</source>
+            <translation>QR code (automatic) - P6</translation>
+        </message>
+        <message>
+            <source>全局二维码 · P6</source>
+            <translation>Global QR code - P6</translation>
+        </message>
+        <message>
+            <source>棋盘格（手动）· P6</source>
+            <translation>Chessboard (manual) - P6</translation>
+        </message>
+        <message>
+            <source>标定只看标定点自己的 Mark：换配方、重训产品 Mark 都不作废标定；换相机、改运控平台、换方式才要重标</source>
+            <translation>Calibration only looks at the calibration point's own Mark: switching recipes or retraining the product Mark keeps it; changing the camera, the motion platform or the method needs a recalibration</translation>
+        </message>
+        <message>
             <source>基准位</source>
             <translation>Base pose</translation>
         </message>
@@ -19671,6 +22054,22 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>读运动输出此刻的位姿当这台相机的基准位（装配工位要在跑；动作进行中读不了）</source>
             <translation>Use the pose the motion output reports right now as this camera's base pose (the assembly station must be running; not while an action is in progress)</translation>
+        </message>
+        <message>
+            <source>标定要拍的 Mark 还没训练：</source>
+            <translation>Marks the calibration shoots that are not trained yet:</translation>
+        </message>
+        <message>
+            <source>下一步：产品 Mark</source>
+            <translation>Next: product Mark</translation>
+        </message>
+        <message>
+            <source>产品 Mark 都还没训练——这一步真要做的是它：点一个位置跳到模板制作页，框选、训练、回测通过就生效。标定点的 Mark 在第 3 步，标定不靠这里的 Mark。</source>
+            <translation>The product Marks are not trained yet - that is the real job of this step: click a position to jump to the template page, draw, train, and it goes live once the backtest passes. Calibration point Marks are on step 3; calibration does not rely on the Marks here.</translation>
+        </message>
+        <message>
+            <source>下一步：试跑</source>
+            <translation>Next: trial run</translation>
         </message>
         <message>
             <source>新建装配工位：填好第 1 步，按「下一步：生成主干」建出来；之后每一步改了就生效</source>
@@ -19699,6 +22098,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>装配工位名（方案里唯一）</source>
             <translation>Assembly station name (unique in the solution)</translation>
+        </message>
+        <message>
+            <source>接 PLC 线的 IO 设备（方案 io 段里的；不能是 IO 控制线 line_io.json 用的那台）</source>
+            <translation>The IO device wired to the PLC (from the solution's io section; not the one used by the IO control line in line_io.json)</translation>
         </message>
         <message>
             <source>%1：%2</source>
@@ -19757,8 +22160,44 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Calibration point: shot only in the calibration walk, not paired (point 0). Fixed camera: a Mark the stage / robot brings into this camera's view; follow / eye-in-hand camera: a Mark fixed on the table that the stage / robot carries the camera to. This Mark must be at the same height as the Mark this camera shoots in production</translation>
         </message>
         <message>
+            <source>目标+对象</source>
+            <translation>Target+object</translation>
+        </message>
+        <message>
+            <source>目标+对象：一个位置自己成一个点——拍到的是对象，目标是事先设好的基准图像位置（第 4 步「设为基准」）；只许固定安装</source>
+            <translation>Target+object: one position forms a point by itself - it shoots the object, the target is a preset reference image position (step 4 "Set as reference"); fixed mount only</translation>
+        </message>
+        <message>
             <source>相机「%1」的另 %2 个位置也改成了%3（一台相机只能一种安装方式）</source>
             <translation>The other %2 position(s) of camera "%1" were changed to %3 as well (a camera can have only one mount)</translation>
+        </message>
+        <message>
+            <source>这个位置看哪个 Mark（方案级，生产画面格子标题写它）；空 = 按相机</source>
+            <translation>Which Mark this position looks at (solution-wide, shown in the production tile title); empty = by camera</translation>
+        </message>
+        <message>
+            <source>拍一次留着</source>
+            <translation>Shoot once, keep</translation>
+        </message>
+        <message>
+            <source>每次拍</source>
+            <translation>Shoot every time</translation>
+        </message>
+        <message>
+            <source>每一件都重拍目标：这一件做完（有复检 = 复检之后，没有 = 对位之后）目标作废</source>
+            <translation>Reshoot the target for every piece: once this piece is done (after the recheck if there is one, otherwise after aligning) the target is spent</translation>
+        </message>
+        <message>
+            <source>Mark 模板</source>
+            <translation>Mark template</translation>
+        </message>
+        <message>
+            <source>找顶点</source>
+            <translation>Find Corner</translation>
+        </message>
+        <message>
+            <source>找顶点：两条边各拟合一条直线求交，角点 + 边 1 朝向当这个位置的点（不用训练 Mark；边缘来源可选 AI 边缘）</source>
+            <translation>Find corner: fits a line to each of two edges and intersects them; the corner and the direction of edge 1 are this position's point (no Mark to train; the edge source can be AI edges)</translation>
         </message>
         <message>
             <source>标定点不配对：点号固定 0</source>
@@ -19817,6 +22256,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Not connected: change assembly station settings</translation>
         </message>
         <message>
+            <source>改装配工位「%1」的设置</source>
+            <translation>Change the settings of assembly station "%1"</translation>
+        </message>
+        <message>
             <source>动作进行中：改动留着，跑完自己生效</source>
             <translation>An action is running: the change is kept and applies by itself when it finishes</translation>
         </message>
@@ -19835,6 +22278,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>没接上：新建装配工位</source>
             <translation>Not connected: create assembly station</translation>
+        </message>
+        <message>
+            <source>新建装配工位「%1」</source>
+            <translation>New assembly station "%1"</translation>
         </message>
         <message>
             <source>没建成：%1</source>
@@ -20036,6 +22483,18 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
             <translation>%1 images found by the old version are missed by the new one (new version best only %2 &lt; threshold %3): %4</translation>
         </message>
         <message>
+            <source>按之前的最低分数回测少找到 %1 张（新版本 %2 张，旧版本 %3 张）</source>
+            <translation>Backtest at the previous minimum score found %1 fewer images (new version %2, old version %3)</translation>
+        </message>
+        <message>
+            <source>最低分从 %1 掉到 %2（掉 %3 &gt; %4）</source>
+            <translation>Lowest score dropped from %1 to %2 (by %3 &gt; %4)</translation>
+        </message>
+        <message>
+            <source>回测 %1 张：新版本找到 %2 张，旧版本 %3 张；%4</source>
+            <translation>Backtest on %1 images: new version found %2, old version %3; %4</translation>
+        </message>
+        <message>
             <source>（%1 张读不了 / 跑不成，没计入）</source>
             <translation> (%1 unreadable / failed, not counted)</translation>
         </message>
@@ -20088,6 +22547,10 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
         <message>
             <source>确认全部报警</source>
             <translation>Acknowledge All Alarms</translation>
+        </message>
+        <message>
+            <source>金标巡检</source>
+            <translation>Golden sample check</translation>
         </message>
     </context>
     <context>
@@ -20707,8 +23170,8 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
             <translation>The fine-locate parameters have no %1</translation>
         </message>
         <message>
-            <source>曝光 %1 ms</source>
-            <translation>exposure %1 ms</translation>
+            <source>曝光 %1 µs</source>
+            <translation>exposure %1 µs</translation>
         </message>
         <message>
             <source>增益 %1</source>
@@ -21328,6 +23791,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <source>接管产线</source>
             <translation>Take Over the Line</translation>
         </message>
+        <message>
+            <source>通讯设置</source>
+            <translation>Communication Settings</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::CavityPage</name>
@@ -21697,6 +24164,493 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         </message>
     </context>
     <context>
+        <name>quartz::ui::CommPage</name>
+        <message>
+            <source>插件实例</source>
+            <translation>Plugin instances</translation>
+        </message>
+        <message>
+            <source>刷新</source>
+            <translation>Refresh</translation>
+        </message>
+        <message>
+            <source>再扫一遍插件目录（新放进 plugins/comm 的插件），刷新实例</source>
+            <translation>Scan the plugin folder again (plugins newly put into plugins/comm) and refresh the instances</translation>
+        </message>
+        <message>
+            <source>状态</source>
+            <translation>Status</translation>
+        </message>
+        <message>
+            <source>编号</source>
+            <translation>ID</translation>
+        </message>
+        <message>
+            <source>名称</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>＋ 添加插件实例</source>
+            <translation>+ Add plugin instance</translation>
+        </message>
+        <message>
+            <source>已刷新</source>
+            <translation>Refreshed</translation>
+        </message>
+        <message>
+            <source>内置：配置在本机的配置文件里，这里只看状态</source>
+            <translation>Built-in: configured in this machine's configuration file; only the status is shown here</translation>
+        </message>
+        <message>
+            <source>启动</source>
+            <translation>Start</translation>
+        </message>
+        <message>
+            <source>停止</source>
+            <translation>Stop</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Remove</translation>
+        </message>
+        <message>
+            <source>没有「通讯设置」权限：没刷新</source>
+            <translation>No "Communication Settings" permission: not refreshed</translation>
+        </message>
+        <message>
+            <source>没有可用的插件（放进 plugins/comm 后按「刷新」）</source>
+            <translation>No plugins available (put them into plugins/comm, then press "Refresh")</translation>
+        </message>
+        <message>
+            <source>在左边选一项；还没有实例就按「＋ 添加插件实例」。</source>
+            <translation>Select an item on the left; if there is no instance yet, press "+ Add plugin instance".</translation>
+        </message>
+        <message>
+            <source>状态：%1</source>
+            <translation>Status: %1</translation>
+        </message>
+        <message>
+            <source>设置：%1</source>
+            <translation>Settings: %1</translation>
+        </message>
+        <message>
+            <source>配置文件：%1</source>
+            <translation>Configuration file: %1</translation>
+        </message>
+        <message>
+            <source>这一条是内置的：在本机的配置文件里配，改了重启生效；这里只看状态。</source>
+            <translation>This entry is built-in: it is configured in this machine's configuration file and changes take effect after a restart; only the status is shown here.</translation>
+        </message>
+        <message>
+            <source>插件参数</source>
+            <translation>Plugin parameters</translation>
+        </message>
+        <message>
+            <source>插件</source>
+            <translation>Plugin</translation>
+        </message>
+        <message>
+            <source>访问等级</source>
+            <translation>Access level</translation>
+        </message>
+        <message>
+            <source>日志级别</source>
+            <translation>Log level</translation>
+        </message>
+        <message>
+            <source>用户参数</source>
+            <translation>User parameters</translation>
+        </message>
+        <message>
+            <source>（没有参数）</source>
+            <translation>(no parameters)</translation>
+        </message>
+        <message>
+            <source>这个插件没有参数。</source>
+            <translation>This plugin has no parameters.</translation>
+        </message>
+        <message>
+            <source>起这个实例，开机也起</source>
+            <translation>Start this instance; it also starts at boot</translation>
+        </message>
+        <message>
+            <source>停这个实例，开机不起</source>
+            <translation>Stop this instance; it does not start at boot</translation>
+        </message>
+        <message>
+            <source>实例日志（最近 200 条）</source>
+            <translation>Instance log (last 200 lines)</translation>
+        </message>
+        <message>
+            <source>插件 %1
+右键：启动 / 停止 / 删除</source>
+            <translation>Plugin %1
+Right-click: Start / Stop / Remove</translation>
+        </message>
+        <message>
+            <source>可用插件</source>
+            <translation>Available plugins</translation>
+        </message>
+        <message>
+            <source>选目录…</source>
+            <translation>Choose Folder…</translation>
+        </message>
+        <message>
+            <source>选文件…</source>
+            <translation>Choose File…</translation>
+        </message>
+        <message>
+            <source>选目录</source>
+            <translation>Choose Folder</translation>
+        </message>
+        <message>
+            <source>选文件</source>
+            <translation>Choose File</translation>
+        </message>
+        <message>
+            <source>没有「通讯设置」权限：没改</source>
+            <translation>No "Communication Settings" permission: not changed</translation>
+        </message>
+        <message>
+            <source>有错：这次改动没生效（实例照旧）</source>
+            <translation>Errors: this change was not applied (the instance is unchanged)</translation>
+        </message>
+        <message>
+            <source>有错：这一项没生效（之前的改动已生效）</source>
+            <translation>Error: this change was not applied (the earlier changes were applied)</translation>
+        </message>
+        <message>
+            <source>改回了原样：不用生效</source>
+            <translation>Changed back to the current settings: nothing to apply</translation>
+        </message>
+        <message>
+            <source>运行中：停手 1.5 秒后按新参数重起</source>
+            <translation>Running: restarts with the new parameters 1.5 s after you stop editing</translation>
+        </message>
+        <message>
+            <source>没接通讯钩子：改动没生效</source>
+            <translation>Communication hooks not connected: the change was not applied</translation>
+        </message>
+        <message>
+            <source>没生效：%1</source>
+            <translation>Not applied: %1</translation>
+        </message>
+        <message>
+            <source>已生效，但%1</source>
+            <translation>Applied, but %1</translation>
+        </message>
+        <message>
+            <source>已生效：按新参数重起了</source>
+            <translation>Applied: restarted with the new parameters</translation>
+        </message>
+        <message>
+            <source>已生效（已存盘）</source>
+            <translation>Applied (saved)</translation>
+        </message>
+        <message>
+            <source>（事件在排 %1 · 丢弃 %2）</source>
+            <translation> (events queued %1 · dropped %2)</translation>
+        </message>
+        <message>
+            <source>有错的改动没生效：改好之后才能启动</source>
+            <translation>A change with an error was not applied: fix it before starting</translation>
+        </message>
+        <message>
+            <source>运行中：改完停手 1.5 秒按新参数重起（断开重连一次）</source>
+            <translation>Running: 1.5 s after you stop editing it restarts with the new parameters (disconnects and reconnects once)</translation>
+        </message>
+        <message>
+            <source>没有「通讯设置」权限：没启动</source>
+            <translation>No "Communication Settings" permission: not started</translation>
+        </message>
+        <message>
+            <source>没接通讯钩子：没启动</source>
+            <translation>Communication hooks not connected: not started</translation>
+        </message>
+        <message>
+            <source>已启动，但%1</source>
+            <translation>Started, but %1</translation>
+        </message>
+        <message>
+            <source>已启动（开机也起）</source>
+            <translation>Started (also starts at boot)</translation>
+        </message>
+        <message>
+            <source>起不来：%1</source>
+            <translation>Could not start: %1</translation>
+        </message>
+        <message>
+            <source>没有「通讯设置」权限：没停止</source>
+            <translation>No "Communication Settings" permission: not stopped</translation>
+        </message>
+        <message>
+            <source>没接通讯钩子：没停止</source>
+            <translation>Communication hooks not connected: not stopped</translation>
+        </message>
+        <message>
+            <source>没停成：%1</source>
+            <translation>Stop failed: %1</translation>
+        </message>
+        <message>
+            <source>已停止（开机不起）</source>
+            <translation>Stopped (does not start at boot)</translation>
+        </message>
+        <message>
+            <source>已停止，但%1</source>
+            <translation>Stopped, but %1</translation>
+        </message>
+        <message>
+            <source>没有「通讯设置」权限：没删除</source>
+            <translation>No "Communication Settings" permission: not removed</translation>
+        </message>
+        <message>
+            <source>删除实例</source>
+            <translation>Remove instance</translation>
+        </message>
+        <message>
+            <source>删除实例「%1」？它的参数一起删掉；运行中的先停。</source>
+            <translation>Remove instance "%1"? Its parameters are removed too; a running instance is stopped first.</translation>
+        </message>
+        <message>
+            <source>没接通讯钩子：没删除</source>
+            <translation>Communication hooks not connected: not removed</translation>
+        </message>
+        <message>
+            <source>没删除：%1</source>
+            <translation>Not removed: %1</translation>
+        </message>
+        <message>
+            <source>已删除「%1」</source>
+            <translation>Removed "%1"</translation>
+        </message>
+        <message>
+            <source>已删除「%1」，但%2</source>
+            <translation>Removed "%1", but %2</translation>
+        </message>
+        <message>
+            <source>没有「通讯设置」权限：没添加</source>
+            <translation>No "Communication Settings" permission: not added</translation>
+        </message>
+        <message>
+            <source>没接通讯钩子：没添加</source>
+            <translation>Communication hooks not connected: not added</translation>
+        </message>
+        <message>
+            <source>没添加：%1</source>
+            <translation>Not added: %1</translation>
+        </message>
+        <message>
+            <source>已添加「%1」（停着；按「启动」起）</source>
+            <translation>Added "%1" (stopped; press "Start" to start it)</translation>
+        </message>
+        <message>
+            <source>已添加，但%1</source>
+            <translation>Added, but %1</translation>
+        </message>
+        <message>
+            <source>开机启动</source>
+            <translation>Starts at boot</translation>
+        </message>
+        <message>
+            <source>开机不起</source>
+            <translation>Does not start at boot</translation>
+        </message>
+        <message>
+            <source>插件「%1」没加载</source>
+            <translation>Plugin "%1" is not loaded</translation>
+        </message>
+        <message>
+            <source>插件异常过：重启程序之后才能再起</source>
+            <translation>The plugin crashed: restart the program before starting it again</translation>
+        </message>
+        <message>
+            <source>运行中</source>
+            <translation>Running</translation>
+        </message>
+        <message>
+            <source>事件在排 %1 · 丢弃 %2</source>
+            <translation>Events queued %1 · dropped %2</translation>
+        </message>
+        <message>
+            <source>出错：%1</source>
+            <translation>Error: %1</translation>
+        </message>
+        <message>
+            <source>停着</source>
+            <translation>Stopped</translation>
+        </message>
+        <message>
+            <source>监视和控制</source>
+            <translation>Monitor and control</translation>
+        </message>
+        <message>
+            <source>控制</source>
+            <translation>Control</translation>
+        </message>
+        <message>
+            <source>监视</source>
+            <translation>Monitor</translation>
+        </message>
+        <message>
+            <source>无</source>
+            <translation>none</translation>
+        </message>
+        <message>
+            <source>运行时产线受它控制：界面启停、重装要先接管，开机也不自动运行</source>
+            <translation>While it runs the line is controlled by it: starting, stopping and reassembling from the UI require a takeover, and the line does not start automatically at boot</translation>
+        </message>
+        <message>
+            <source>调试</source>
+            <translation>Debug</translation>
+        </message>
+        <message>
+            <source>警告</source>
+            <translation>Warning</translation>
+        </message>
+        <message>
+            <source>错误</source>
+            <translation>Error</translation>
+        </message>
+        <message>
+            <source>信息</source>
+            <translation>Info</translation>
+        </message>
+        <message>
+            <source>常规</source>
+            <translation>General</translation>
+        </message>
+        <message>
+            <source>缺省 %1</source>
+            <translation>Default %1</translation>
+        </message>
+        <message>
+            <source>参数「%1」不合</source>
+            <translation>Parameter "%1" is invalid</translation>
+        </message>
+        <message>
+            <source>只读：要「通讯设置」权限</source>
+            <translation>Read-only: requires the "Communication Settings" permission</translation>
+        </message>
+        <message>
+            <source>插件「%1」没加载：只能删除</source>
+            <translation>Plugin "%1" is not loaded: it can only be removed</translation>
+        </message>
+        <message>
+            <source>插件异常过：重启程序之后才能再起（改的配置照样存）</source>
+            <translation>The plugin crashed: restart the program before starting it again (configuration changes are still saved)</translation>
+        </message>
+        <message>
+            <source>配置：%1（改了重启生效）</source>
+            <translation>Configuration: %1 (changes take effect after a restart)</translation>
+        </message>
+        <message>
+            <source>没启用</source>
+            <translation>Not enabled</translation>
+        </message>
+        <message>
+            <source>没启用成：%1</source>
+            <translation>Could not be enabled: %1</translation>
+        </message>
+        <message>
+            <source>启用 · 连着</source>
+            <translation>Enabled · connected</translation>
+        </message>
+        <message>
+            <source>启用 · 断开</source>
+            <translation>Enabled · disconnected</translation>
+        </message>
+        <message>
+            <source>启用 · 断开：%1</source>
+            <translation>Enabled · disconnected: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::CommUndo</name>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>没接通讯钩子：这一步做不了</source>
+            <translation>Communication hooks not connected: this step cannot be done</translation>
+        </message>
+        <message>
+            <source>通讯实例「%1」在撤销记录之外改过或删了：这一步没动</source>
+            <translation>Communication instance "%1" was changed or removed outside the undo history: this step was left alone</translation>
+        </message>
+        <message>
+            <source>编号 %1 已经有实例「%2」：「%3」加不回来</source>
+            <translation>Number %1 is already used by instance "%2": "%3" cannot be put back</translation>
+        </message>
+        <message>
+            <source>「%1」加回来了，但没接启动钩子，没起</source>
+            <translation>"%1" is back, but the start hook is not connected: not started</translation>
+        </message>
+        <message>
+            <source>「%1」加回来了，但起不来：%2</source>
+            <translation>"%1" is back, but it cannot start: %2</translation>
+        </message>
+        <message>
+            <source>「%1」按原样起来了，含控制：外部系统又能远程控制产线</source>
+            <translation>"%1" is running again as before, with control access: the outside system can control the line remotely again</translation>
+        </message>
+        <message>
+            <source>改通讯实例「%1」</source>
+            <translation>Change communication instance "%1"</translation>
+        </message>
+        <message>
+            <source>添加通讯实例「%1」</source>
+            <translation>Add communication instance "%1"</translation>
+        </message>
+        <message>
+            <source>删除通讯实例「%1」</source>
+            <translation>Remove communication instance "%1"</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::DataViz</name>
+        <message>
+            <source>（还有 %1 个没显示：格子不够）</source>
+            <translation> (%1 more not shown: not enough cells)</translation>
+        </message>
+        <message>
+            <source>只认 png / bmp / jpg 图片</source>
+            <translation>Only png / bmp / jpg images are accepted</translation>
+        </message>
+        <message>
+            <source>读不了「%1」</source>
+            <translation>Cannot read "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」太大（超过 50 MB）</source>
+            <translation>"%1" is too large (over 50 MB)</translation>
+        </message>
+        <message>
+            <source>这台机器读不了 jpg（缺图片格式插件 qjpeg）：换成 png</source>
+            <translation>This machine cannot read jpg (the qjpeg image format plugin is missing): use png</translation>
+        </message>
+        <message>
+            <source>「%1」不是能读的图片</source>
+            <translation>"%1" is not a readable image</translation>
+        </message>
+        <message>
+            <source>建不了目录「%1」</source>
+            <translation>Cannot create the folder "%1"</translation>
+        </message>
+        <message>
+            <source>写不了「%1」</source>
+            <translation>Cannot write "%1"</translation>
+        </message>
+        <message>
+            <source>找不到图片「%1」</source>
+            <translation>Image not found: "%1"</translation>
+        </message>
+        <message>
+            <source>找不到图片</source>
+            <translation>Image not found</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::DeviceFeatureModel</name>
         <message>
             <source>曝光时间（µs）</source>
@@ -21846,6 +24800,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Acquisition sequences</translation>
         </message>
         <message>
+            <source>通讯</source>
+            <translation>Communication</translation>
+        </message>
+        <message>
             <source>方案里的相机</source>
             <translation>Cameras in the Recipe</translation>
         </message>
@@ -21962,8 +24920,28 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>%1 = %2 is in effect</translation>
         </message>
         <message>
+            <source>改相机 %1 的%2</source>
+            <translation>Change %2 of camera %1</translation>
+        </message>
+        <message>
+            <source>设备窗口已经不在了</source>
+            <translation>The device window is gone</translation>
+        </message>
+        <message>
+            <source>没接相机</source>
+            <translation>no camera connected</translation>
+        </message>
+        <message>
+            <source>相机 %1 没收：%2——方案已放回，重装相机后按方案生效</source>
+            <translation>Camera %1 did not accept: %2 - the solution value is back and takes effect after the cameras are reassembled</translation>
+        </message>
+        <message>
             <source>结构参数（%1）已写进方案，重装失败，下次重装（重启、换型）时生效</source>
             <translation>Structural parameters (%1) were written into the solution, but the rebuild failed; they take effect at the next rebuild (restart or recipe switch)</translation>
+        </message>
+        <message>
+            <source>加相机 %1</source>
+            <translation>Add camera %1</translation>
         </message>
         <message>
             <source>已加入方案并绑到 %2（名为 %1），但重装失败：下次重装（重启、换型或在「工位」页再改一格）时生效</source>
@@ -21980,6 +24958,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>没有改动</source>
             <translation>No changes</translation>
+        </message>
+        <message>
+            <source>改工位的相机 / 触发 / IO / 输出（%1 项）</source>
+            <translation>Change station cameras / trigger / IO / outputs (%1 items)</translation>
         </message>
         <message>
             <source>就绪</source>
@@ -22294,6 +25276,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>; assembly station "%1" reassembled</translation>
         </message>
         <message>
+            <source>导入采集序列「%1」</source>
+            <translation>Import acquisition sequence "%1"</translation>
+        </message>
+        <message>
             <source>重装失败</source>
             <translation>Rebuild failed</translation>
         </message>
@@ -22304,6 +25290,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>从相机重读当前值（改了的值会马上写进去，不用点应用）</source>
             <translation>Re-read the current values from the camera (changed values are written right away; there is no Apply)</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
         </message>
         <message>
             <source>先在「发现的相机」里选一台还没在方案里的</source>
@@ -22693,6 +25683,105 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
         </message>
     </context>
     <context>
+        <name>quartz::ui::ExposeBinding</name>
+        <message>
+            <source>参数</source>
+            <translation>parameter</translation>
+        </message>
+        <message>
+            <source>结果</source>
+            <translation>result</translation>
+        </message>
+        <message>
+            <source>没有连开放项：在属性「开放项」里选</source>
+            <translation>Not linked to an exposed item: choose one in the "Exposed item" property</translation>
+        </message>
+        <message>
+            <source>找不到开放项「%1」</source>
+            <translation>Exposed item "%1" not found</translation>
+        </message>
+        <message>
+            <source>「%1」在从机工位「%2」上：开放结果到不了本机，请在从机上看</source>
+            <translation>"%1" is on slave station "%2": exposed results do not reach this station; view it on the slave</translation>
+        </message>
+        <message>
+            <source>「%1」在从机工位「%2」上：这里改的不会下发到从机——请到从机上改</source>
+            <translation>"%1" is on slave station "%2": changes made here are not sent to the slave; change it on the slave</translation>
+        </message>
+        <message>
+            <source>找不到节点「%1」</source>
+            <translation>Node "%1" not found</translation>
+        </message>
+        <message>
+            <source>找不到参数「%1」的规格（节点类型 %2）</source>
+            <translation>No spec for parameter "%1" (node type %2)</translation>
+        </message>
+        <message>
+            <source>参数「%1」已锁定</source>
+            <translation>Parameter "%1" is locked</translation>
+        </message>
+        <message>
+            <source>是</source>
+            <translation>Yes</translation>
+        </message>
+        <message>
+            <source>否</source>
+            <translation>No</translation>
+        </message>
+        <message>
+            <source>「%1」是%2 %3：这个控件连不了</source>
+            <translation>"%1" is a %3 %2: this widget cannot link to it</translation>
+        </message>
+        <message>
+            <source>「%1」此刻没有值（节点没写过、规格也没给缺省）</source>
+            <translation>"%1" has no value right now (the node never set it and the spec has no default)</translation>
+        </message>
+        <message>
+            <source>这个组合框设成了只读</source>
+            <translation>This combo box is set to read-only</translation>
+        </message>
+        <message>
+            <source>「%1」的规格没有上下限：滑动条要量程（用数字调整框）</source>
+            <translation>"%1" has no range in its spec: a slider needs one (use a numeric spin box)</translation>
+        </message>
+        <message>
+            <source>没有值清单：在属性「值清单」里填（值=显示;值=显示）</source>
+            <translation>No value list: fill in the "Value list" property (value=text;value=text)</translation>
+        </message>
+        <message>
+            <source>产线受控：接管后才能改</source>
+            <translation>The line is remotely controlled: take it over to change this</translation>
+        </message>
+        <message>
+            <source>开放参数「%1」（%2 · %3）：改了记审计、下一件起生效</source>
+            <translation>Exposed parameter "%1" (%2 · %3): changes are audited and take effect from the next part</translation>
+        </message>
+        <message>
+            <source>开放项</source>
+            <translation>Exposed item</translation>
+        </message>
+        <message>
+            <source>没有参数规格</source>
+            <translation>No parameter spec</translation>
+        </message>
+        <message>
+            <source>「%1」不是数</source>
+            <translation>"%1" is not a number</translation>
+        </message>
+        <message>
+            <source>「%1」不是整数</source>
+            <translation>"%1" is not an integer</translation>
+        </message>
+        <message>
+            <source>「%1」超出范围（%2 – %3）</source>
+            <translation>"%1" is out of range (%2 – %3)</translation>
+        </message>
+        <message>
+            <source>这个参数不能在文本框里改</source>
+            <translation>This parameter cannot be changed in a text box</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::ExposePage</name>
         <message>
             <source>添加</source>
@@ -22987,12 +26076,6 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
             <translation>① Choose the image source</translation>
         </message>
         <message>
-            <source>顶栏点「调机」，左栏第 ② 步「取图」告诉你图从哪来：真相机由方案里的相机段决定；没接相机时可以用一个图片文件夹回放。
-想批量看一批图：「系统设置」里指定图集目录，调机态的图集面板能逐张翻、整批跑。</source>
-            <translation>Click "Setup" on the top bar; step ② "Image" in the left column tells you where images come from: a real camera is set by the recipe's camera section; without a camera you can replay a folder of images.
-To look through a batch of images: set the image set folder in "System Settings"; the image set panel in setup mode pages through them one by one or runs the whole batch.</translation>
-        </message>
-        <message>
             <source>② 选目的，加工具</source>
             <translation>② Choose a purpose, add tools</translation>
         </message>
@@ -23005,6 +26088,12 @@ To look through a batch of images: set the image set folder in "System Settings"
 不知道该加什么：在目的那一栏点「按这个目的生成骨架」，一键搭出「图像源 → 位置修正 → … → 判定」这条链，再逐个调参。</source>
             <translation>In setup mode the lower half of the center is the flow canvas; "Add Tool…" on the editor bar picks by purpose: presence / position / size / defects / read codes / read text…
 Not sure what to add: in the purpose column click "Build a Skeleton for This Purpose" to build the chain "Image Source → Position Correction → … → Judge" in one go, then tune each node.</translation>
+        </message>
+        <message>
+            <source>顶栏点「调机」，工具流程区的「图像源 · 图集」页告诉你图从哪来：真相机由方案里的相机段决定；没接相机时可以用一个图片文件夹回放。
+想批量看一批图：「系统设置」里指定图集目录，调机态的图集面板能逐张翻、整批跑。</source>
+            <translation>Press "Setup" on the top bar; the "Image source · Image set" page of the tool flow area tells you where images come from: real cameras come from the cameras section of the solution; without a camera you can replay a folder of images.
+To look at a batch of images: set the image set folder in "System settings", and the image set panel in setup mode can step through them one by one or run the whole batch.</translation>
         </message>
         <message>
             <source>顶栏「启动」让产线跑起来，右栏判定块与检查项表随件刷新；SPC 图看趋势。
@@ -23408,10 +26497,6 @@ When tuning, open "Template Setup": pause for half a second after changing a par
             <translation>Results</translation>
         </message>
         <message>
-            <source>已添加「%1」，把它连进流程再试跑</source>
-            <translation>Added "%1"; connect it into the flow, then run a trial</translation>
-        </message>
-        <message>
             <source>这台机器装的算子不够搭「%1」的骨架</source>
             <translation>The tools installed on this machine are not enough to build the "%1" skeleton</translation>
         </message>
@@ -23430,18 +26515,6 @@ When tuning, open "Template Setup": pause for half a second after changing a par
         <message>
             <source>重命名节点</source>
             <translation>Rename Node</translation>
-        </message>
-        <message>
-            <source>还有 %1 份配方存着「%2」的参数、或其中别的节点引用了它：%3。
-
-配方里的参数与引用都按节点名对号，改成「%4」之后它们对不上：切到那些配方时，这个节点按缺省参数跑（界面会提示「本配方尚未设定」），引用它的判定 / 下游找不到它，会判 NG。当前这份配方不受影响。
-
-仍然改名？</source>
-            <translation>%1 other recipes store parameters of "%2", or have other nodes referring to it: %3.
-
-Parameters and references in recipes are matched by node name; after renaming to "%4" they will not match: when switching to those recipes, this node runs with default parameters (the UI shows "not set in this recipe"), and judges / downstream nodes referring to it cannot find it and judge NG. The current recipe is not affected.
-
-Rename anyway?</translation>
         </message>
         <message>
             <source>正在编辑 ROI，已锁定，无法撤销/重做</source>
@@ -23552,6 +26625,10 @@ Rename anyway?</translation>
             <translation>Saved the %1 and submitted retraining; </translation>
         </message>
         <message>
+            <source>「%1」要多张输入图：在输入图页签上右键「按顺序选输入图…」</source>
+            <translation>"%1" needs several input images: right-click its input image tab and choose "Pick input images in order…"</translation>
+        </message>
+        <message>
             <source>「%1」不能触发「%2」（已连着、是它的下游、会成环，或它是条件——从条件连出去是门不是触发）</source>
             <translation>"%1" cannot trigger "%2" (already connected, downstream of it, would create a cycle, or it is a condition — a connection out of a condition is a gate, not a trigger)</translation>
         </message>
@@ -23572,8 +26649,60 @@ Rename anyway?</translation>
             <translation>Try again</translation>
         </message>
         <message>
+            <source>硬触发同步在装配向导「相机同步」里改；换相机、触发与超时在顶栏「设备」里改；曝光、增益在下面改（改了就生效）</source>
+            <translation>Hardware sync is set in the assembly wizard (Camera sync); cameras, trigger and timeout in Devices on the top bar; exposure and gain below (changes take effect at once)</translation>
+        </message>
+        <message>
+            <source>换相机、触发与超时在顶栏「设备」里改；曝光、增益在下面改（改了就生效）</source>
+            <translation>Cameras, trigger and timeout are set in Devices on the top bar; exposure and gain below (changes take effect at once)</translation>
+        </message>
+        <message>
+            <source>曝光</source>
+            <translation>exposure</translation>
+        </message>
+        <message>
+            <source>增益</source>
+            <translation>Gain</translation>
+        </message>
+        <message>
+            <source>需要「设备设置」权限</source>
+            <translation>Needs the "Device Settings" permission</translation>
+        </message>
+        <message>
+            <source>「%1」改读 %2</source>
+            <translation>"%1" now reads %2</translation>
+        </message>
+        <message>
+            <source>第一台相机</source>
+            <translation>the first camera</translation>
+        </message>
+        <message>
             <source>位号要填 0–%1 的整数</source>
             <translation>The slot must be an integer between 0 and %1</translation>
+        </message>
+        <message>
+            <source>这样改会让「%1」的引用出错：%2</source>
+            <translation>This change would break the references of "%1": %2</translation>
+        </message>
+        <message>
+            <source>这样改会让「%1」的引用出错：%2（要坚持就点「仍然写入」）</source>
+            <translation>This change would break the references of "%1": %2 (press "Write anyway" to insist)</translation>
+        </message>
+        <message>
+            <source>仍然写入</source>
+            <translation>Write Anyway</translation>
+        </message>
+        <message>
+            <source>画布上的改动没能写进方案（看顶栏上一条提示）：先处理它</source>
+            <translation>The canvas change could not be written to the solution (see the previous hint on the top bar): handle that first</translation>
+        </message>
+        <message>
+            <source>「%1」%2 超出范围（%3 – %4），已改成 %5</source>
+            <translation>"%1" %2 is out of range (%3 – %4); changed to %5</translation>
+        </message>
+        <message>
+            <source>「%1」%2 不合规则，已改成 %3</source>
+            <translation>"%1" %2 breaks a rule; changed to %3</translation>
         </message>
         <message>
             <source>编辑器此刻在「%1」，无法替「%2」写入画布上的改动——请先在编辑器切到那个工位</source>
@@ -23616,6 +26745,18 @@ Rename anyway?</translation>
             <translation>"%1": parameters are on the right; to rebuild the model click "Train", or click "ROI" above the image to redraw the model region</translation>
         </message>
         <message>
+            <source>还有 %1 份配方存着「%2」的参数、或其中的发送模板 / PLC 表 / 计算规则引用了它：%3。
+
+连线属于方案，改名时一起改好了；配方里的参数值与模板 / 规则里的引用按节点名对号，改成「%4」之后它们对不上：切到那些配方时，这个节点按缺省参数跑（界面会提示「本配方尚未设定」），模板 / 规则里引用它的那几处取不到值。当前这份配方不受影响。
+
+仍然改名？</source>
+            <translation>%1 other recipe(s) store parameters of "%2", or reference it in a send template / PLC table / calculation rule: %3.
+
+Connections belong to the solution and are updated by the rename. Parameter values and template / rule references in recipes are matched by node name; after renaming to "%4" they no longer match: when switching to those recipes this node runs with default parameters (shown as "not set in this recipe"), and the template / rule entries that reference it get no value. The current recipe is not affected.
+
+Rename anyway?</translation>
+        </message>
+        <message>
             <source>图像源</source>
             <translation>Image Source</translation>
         </message>
@@ -23624,8 +26765,24 @@ Rename anyway?</translation>
             <translation>Recipe parameters and results</translation>
         </message>
         <message>
+            <source>全部结果</source>
+            <translation>All results</translation>
+        </message>
+        <message>
+            <source>那次被拦下的改动已作废（工位或方案变过）：要改请重新操作</source>
+            <translation>That blocked change is no longer valid (the station or solution changed): make the change again</translation>
+        </message>
+        <message>
             <source>已退出取样</source>
             <translation>Sampling ended</translation>
+        </message>
+        <message>
+            <source>改「%1」的 %2</source>
+            <translation>Change %2 of “%1”</translation>
+        </message>
+        <message>
+            <source>BV 模板</source>
+            <translation>BV template</translation>
         </message>
         <message>
             <source>训练图与参数都没变，没有重训（这一份上次若训练失败，节点按同一输入重试一次）；</source>
@@ -23688,6 +26845,14 @@ Rename anyway?</translation>
             <translation>; </translation>
         </message>
         <message>
+            <source>这一步是在工位「%1」上做的，它已经不在方案里了</source>
+            <translation>This step was made on station “%1”, which is no longer in the solution</translation>
+        </message>
+        <message>
+            <source>切不到工位「%1」：先把这里没应用的改动处理掉</source>
+            <translation>Cannot switch to station “%1”: deal with the unapplied changes here first</translation>
+        </message>
+        <message>
             <source>没有重做「%1」：%2</source>
             <translation>"%1" was not redone: %2</translation>
         </message>
@@ -23738,10 +26903,6 @@ Rename anyway?</translation>
         <message>
             <source>「%1」没有能在这里连的参数「%2」</source>
             <translation>"%1" has no parameter "%2" that can be connected here</translation>
-        </message>
-        <message>
-            <source>「%1」要多张输入图：在右栏参数里按顺序选</source>
-            <translation>"%1" needs several input images: pick them in order in the parameter panel on the right</translation>
         </message>
         <message>
             <source>「%1」接不到「%2」的「%3」上（类型不符或会成环）</source>
@@ -24004,6 +27165,90 @@ Rename anyway?</translation>
             <translation>"%1" is generated by the assembly (the position station's image source, locating node and slot area): only parameters can be changed here; mount / remove slots on the stage board</translation>
         </message>
         <message>
+            <source>编辑器里没应用的改动被丢掉了，之前的撤销记录已作废</source>
+            <translation>Unapplied editor changes were dropped: the earlier undo history was discarded</translation>
+        </message>
+        <message>
+            <source>框「%1」的%2</source>
+            <translation>Draw %2 of "%1"</translation>
+        </message>
+        <message>
+            <source>调「%1」的%2</source>
+            <translation>Adjust %2 of "%1"</translation>
+        </message>
+        <message>
+            <source>训练「%1」</source>
+            <translation>Train "%1"</translation>
+        </message>
+        <message>
+            <source>改「%1」的负区域</source>
+            <translation>Edit the clutter region of "%1"</translation>
+        </message>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
+            <source>样本</source>
+            <translation>Samples</translation>
+        </message>
+        <message>
+            <source>改「%1」的掩模</source>
+            <translation>Edit the mask of "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」在编辑区里的改动还没同步到方案（改了名或结构）：等同步完再框</source>
+            <translation>Changes to "%1" in the editor are not synced to the solution yet (renamed or restructured): draw again once they are synced</translation>
+        </message>
+        <message>
+            <source>「%1」跟着上游的定位走：先试跑一次（顶栏「试跑一帧」）再框——框要按这一帧的定位换算，不换写进去的是错的坐标</source>
+            <translation>"%1" follows the upstream locate: run a trial first (top bar "Trial run") before drawing - the box must be converted with this frame's locate, otherwise wrong coordinates are written</translation>
+        </message>
+        <message>
+            <source>「%1」跟着上游的定位走，这种形状的框换算不了：改用矩形 / 转框 / 圆</source>
+            <translation>"%1" follows the upstream locate and a box of this shape cannot be converted: use a rectangle / rotated rectangle / circle</translation>
+        </message>
+        <message>
+            <source>「%1」的裁剪框跟着带旋转的定位取外接框，在这一帧上画不准：先关掉定位旋转或改用对齐模式再框</source>
+            <translation>The crop box of "%1" takes the bounding box under a rotated locate and cannot be drawn accurately on this frame: turn off the locate rotation or use align mode first</translation>
+        </message>
+        <message>
+            <source>调「%1」</source>
+            <translation>Adjust "%1"</translation>
+        </message>
+        <message>
+            <source>（框跟着定位：图上坐标按这一帧的定位换算后写进参数）</source>
+            <translation> (the box follows the locate: image coordinates are converted with this frame's locate before they are written)</translation>
+        </message>
+        <message>
+            <source>。定位带着旋转、这个框只能是正的：按能盖住画的那块写了，运行时跟着定位转</source>
+            <translation>. The locate is rotated and this box can only be axis-aligned: it was written to cover the drawn area and turns with the locate at run time</translation>
+        </message>
+        <message>
+            <source>「%1」期间撤销记录变了（换型、清栈或别处记了一步），这一次没进撤销记录</source>
+            <translation>The undo history changed during "%1" (recipe change, history cleared or a step recorded elsewhere): this one was not recorded</translation>
+        </message>
+        <message>
+            <source>正在从生产里挑图：挑完再撤销 / 重做</source>
+            <translation>Picking images from production: undo / redo after it finishes</translation>
+        </message>
+        <message>
+            <source>BV 模板的改动还在等对位指令结束后写回品种模板：写回了再撤销 / 重做</source>
+            <translation>A BV template change is waiting for the alignment command to finish before it is written back to the product template: undo / redo once it is written</translation>
+        </message>
+        <message>
+            <source>撤掉了上一笔（整个不要了点编辑条上的「取消」）</source>
+            <translation>Undid the last stroke (to drop the whole edit, click "Cancel" on the edit bar)</translation>
+        </message>
+        <message>
+            <source>这一次还没有画过笔可撤（整个不要了点编辑条上的「取消」）</source>
+            <translation>No stroke drawn yet to undo (to drop the whole edit, click "Cancel" on the edit bar)</translation>
+        </message>
+        <message>
+            <source>正在编辑掩模 / 负区域：先点编辑条上的「完成」或「取消」再重做</source>
+            <translation>Editing a mask / clutter region: click "Finish" or "Cancel" on the edit bar before redoing</translation>
+        </message>
+        <message>
             <source>正在图上编辑 ROI：请先点「确定」或「取消」，再切换工位</source>
             <translation>Editing an ROI on the image: click "OK" or "Cancel" first, then switch stations</translation>
         </message>
@@ -24072,12 +27317,12 @@ Rename anyway?</translation>
             <translation>Sync line: IO device %1 · output %2 · pulse width %3 ms</translation>
         </message>
         <message>
-            <source>硬触发同步在装配向导「相机同步」里改；相机与超时在顶栏「设备」里改（改了就生效）</source>
-            <translation>Hardware sync is changed under "Camera sync" in the assembly wizard; the camera and timeout are changed in "Devices" on the top bar (changes take effect at once)</translation>
+            <source>%1（工位没有）</source>
+            <translation>%1 (not in station)</translation>
         </message>
         <message>
-            <source>相机、触发与超时在顶栏「设备」里改（改了就生效）</source>
-            <translation>Change camera, trigger and timeout under "Devices" in the top bar (changes take effect immediately)</translation>
+            <source>改相机参数只在调机态</source>
+            <translation>Camera parameters can only be changed in setup mode</translation>
         </message>
         <message>
             <source>当前身份不能改流程（开放参数 / 结果要「编辑流程」权限）</source>
@@ -24160,8 +27405,8 @@ Rename anyway?</translation>
             <translation>Changes on the canvas could not be written into the solution (see the previous hint in the top bar): resolve that before changing parameters</translation>
         </message>
         <message>
-            <source>这样改会让「%1」的引用出错：%2（要坚持，在右栏参数里改，那里能「仍然写入」）</source>
-            <translation>This change would break a reference of "%1": %2 (to insist, change it in the parameter panel on the right, which offers "Write anyway")</translation>
+            <source>「%1」只能取奇数，%2 已改成 %3</source>
+            <translation>"%1" only takes odd numbers; %2 changed to %3</translation>
         </message>
         <message>
             <source>删掉的工具带走了 %1 项开放：%2（PLC 地址表上这几个位号空出来了，撤销可找回）</source>
@@ -24178,6 +27423,38 @@ Rename anyway?</translation>
         <message>
             <source>试跑进行中</source>
             <translation>A trial run is in progress</translation>
+        </message>
+        <message>
+            <source>没有可调的工具</source>
+            <translation>No tool to tune</translation>
+        </message>
+        <message>
+            <source>编辑区没切到「%1」</source>
+            <translation>The editor did not switch to "%1"</translation>
+        </message>
+        <message>
+            <source>装配工位不在编辑区试跑：用阶段板上的动作按钮跑</source>
+            <translation>Assembly stations are not trial-run in the editor: use the action buttons on the stage board</translation>
+        </message>
+        <message>
+            <source>图上正在框选 / 编辑掩模：先点「完成」或「取消」</source>
+            <translation>A box or mask is being edited on the image: click "Done" or "Cancel" first</translation>
+        </message>
+        <message>
+            <source>「%1」读的是文件 / 文件夹：试跑照旧用它自己的图，图集这张换不进去</source>
+            <translation>"%1" reads a file / folder: the trial still uses its own image, the image set image cannot replace it</translation>
+        </message>
+        <message>
+            <source>读不了这张图：%1</source>
+            <translation>Cannot read this image: %1</translation>
+        </message>
+        <message>
+            <source>图集「%1」：</source>
+            <translation>Image set "%1": </translation>
+        </message>
+        <message>
+            <source>试跑没起来：%1</source>
+            <translation>The trial did not start: %1</translation>
         </message>
         <message>
             <source>画布上没有节点，无可试跑</source>
@@ -24388,6 +27665,258 @@ Turn it on?</translation>
             <translation>Alignment command in progress, please wait: switching product / slot, creating, clearing and deleting products all wait until this command finishes</translation>
         </message>
         <message>
+            <source>正在从生产里挑 %1：%2 / %3（逐张试跑，通信一律拦下）</source>
+            <translation>Picking %1 from production: %2 / %3 (trial run per image, all communication is intercepted)</translation>
+        </message>
+        <message>
+            <source>加样本只在调机态</source>
+            <translation>Samples can only be added in setup mode</translation>
+        </message>
+        <message>
+            <source>先试跑一帧（跑到这个工具，就有它的输入图）</source>
+            <translation>Run a trial frame first (run up to this tool to get its input image)</translation>
+        </message>
+        <message>
+            <source>先试跑到这个工具（检测框跟着基准走，要这一轮的基准）</source>
+            <translation>Run a trial up to this tool first (the detection box follows the base; this run's base is needed)</translation>
+        </message>
+        <message>
+            <source>%1 · 样本</source>
+            <translation>%1 · Samples</translation>
+        </message>
+        <message>
+            <source>本配方还没有模型（采样 → 送去训练 → 部署）</source>
+            <translation>This recipe has no model yet (collect samples → send for training → deploy)</translation>
+        </message>
+        <message>
+            <source>模型：%1</source>
+            <translation>Model: %1</translation>
+        </message>
+        <message>
+            <source>样本：OK %1 · NG %2（老方案没按配方分资产目录，几个配方共用这一份）</source>
+            <translation>Samples: OK %1 · NG %2 (an old solution without per-recipe asset folders: recipes share this one)</translation>
+        </message>
+        <message>
+            <source>样本（存在配方「%1」里）：OK %2 · NG %3</source>
+            <translation>Samples (kept in recipe "%1"): OK %2 · NG %3</translation>
+        </message>
+        <message>
+            <source>正在从生产里挑图</source>
+            <translation>Picking images from production</translation>
+        </message>
+        <message>
+            <source>没接上生产记录（存图 / 记录库没开）</source>
+            <translation>Production records are not connected (image saving / record database is off)</translation>
+        </message>
+        <message>
+            <source>样本没存进去：%1</source>
+            <translation>The sample was not saved: %1</translation>
+        </message>
+        <message>
+            <source>样本：%1 加 %2 张 %3</source>
+            <translation>Samples: %1 add %2 %3</translation>
+        </message>
+        <message>
+            <source>加了 %1 张 %2 样本（存在配方「%3」里）：现在 OK %4 · NG %5</source>
+            <translation>Added %1 %2 samples (kept in recipe "%3"): now OK %4 · NG %5</translation>
+        </message>
+        <message>
+            <source>；%1 张没存进去：%2</source>
+            <translation>; %1 not saved: %2</translation>
+        </message>
+        <message>
+            <source>；索引写不进去（%1）：下次打开按盘上的图数</source>
+            <translation>; the index could not be written (%1): the next open counts the images on disk</translation>
+        </message>
+        <message>
+            <source>最近的生产图里没有可挑的 %1（同工位、同配方、还不在库里的）</source>
+            <translation>No %1 to pick among the recent production images (same station, same recipe, not in the library yet)</translation>
+        </message>
+        <message>
+            <source>挑图的执行器正忙，过一会再点</source>
+            <translation>The picking runner is busy: try again in a moment</translation>
+        </message>
+        <message>
+            <source>这个工位的图像源读的是文件 / 文件夹：生产图喂不进去（挑图要相机来源的工位）</source>
+            <translation>This station's image source reads a file / folder: production images cannot be fed in (picking needs a camera-sourced station)</translation>
+        </message>
+        <message>
+            <source>图像源读的是自己的文件，没用挑来的图</source>
+            <translation>The image source read its own file and ignored the picked image</translation>
+        </message>
+        <message>
+            <source>；跳过 %1 张（已在库里或文件没了）</source>
+            <translation>; %1 skipped (already in the library or the file is gone)</translation>
+        </message>
+        <message>
+            <source>（中途停了）</source>
+            <translation> (stopped midway)</translation>
+        </message>
+        <message>
+            <source>退回上一版（%1）</source>
+            <translation>Roll back to the previous model (%1)</translation>
+        </message>
+        <message>
+            <source>训练没接上</source>
+            <translation>Training is not connected</translation>
+        </message>
+        <message>
+            <source> · 推荐阈值 %1</source>
+            <translation> · Recommended threshold %1</translation>
+        </message>
+        <message>
+            <source>没有评估</source>
+            <translation>no evaluation</translation>
+        </message>
+        <message>
+            <source>训好了（%1 张 OK 训的）：评估 %2</source>
+            <translation>Trained (from %1 OK images): evaluation %2</translation>
+        </message>
+        <message>
+            <source>；%1</source>
+            <translation>; %1</translation>
+        </message>
+        <message>
+            <source>（这一版是配方「%1」训的：换回那个配方再部署）</source>
+            <translation> (this version was trained for recipe "%1": switch back to it to deploy)</translation>
+        </message>
+        <message>
+            <source>上一单没训成：%1</source>
+            <translation>The last job did not train: %1</translation>
+        </message>
+        <message>
+            <source>这个工具有一单在训</source>
+            <translation>This tool has a job training</translation>
+        </message>
+        <message>
+            <source>已经有一单在训：一次只训一单</source>
+            <translation>A job is already training: one job at a time</translation>
+        </message>
+        <message>
+            <source>没配姊妹项目（点下面「姊妹项目」选 QuartzDLTool.exe）</source>
+            <translation>The sister project is not configured (click "Sister project" below to choose QuartzDLTool.exe)</translation>
+        </message>
+        <message>
+            <source>产线在跑：本机训练只在停线时（或改送训练机）</source>
+            <translation>The line is running: local training only while it is stopped (or send it to the training machine)</translation>
+        </message>
+        <message>
+            <source>没配训练机共享目录（点下面「训练机共享目录」选）</source>
+            <translation>The training machine shared folder is not configured (click "Training machine shared folder" below)</translation>
+        </message>
+        <message>
+            <source>送去本机训练了：训练期间不能启动生产</source>
+            <translation>Sent to local training: production cannot start while it trains</translation>
+        </message>
+        <message>
+            <source>送去训练机了</source>
+            <translation>Sent to the training machine</translation>
+        </message>
+        <message>
+            <source>正在起标注工程…</source>
+            <translation>Creating the labeling project...</translation>
+        </message>
+        <message>
+            <source>工具不在了</source>
+            <translation>The tool is gone</translation>
+        </message>
+        <message>
+            <source>交付包拷不进配方：%1</source>
+            <translation>Cannot copy the package into the recipe: %1</translation>
+        </message>
+        <message>
+            <source>模型没换上：%1</source>
+            <translation>The model was not switched: %1</translation>
+        </message>
+        <message>
+            <source>部署了 %1：本配方的「%2」现在用它（上一版 %3）</source>
+            <translation>Deployed %1: "%2" of this recipe uses it now (previous %3)</translation>
+        </message>
+        <message>
+            <source>没有</source>
+            <translation>none</translation>
+        </message>
+        <message>
+            <source>没有训好待部署的模型</source>
+            <translation>No trained model is waiting to be deployed</translation>
+        </message>
+        <message>
+            <source>这一版是配方「%1」训的：换回那个配方再部署</source>
+            <translation>This version was trained for recipe "%1": switch back to it to deploy</translation>
+        </message>
+        <message>
+            <source>部署模型：%1</source>
+            <translation>Deploy model: %1</translation>
+        </message>
+        <message>
+            <source>放弃了这一单</source>
+            <translation>Abandoned this job</translation>
+        </message>
+        <message>
+            <source>没有上一版</source>
+            <translation>No previous model</translation>
+        </message>
+        <message>
+            <source>没退回去：%1</source>
+            <translation>Rollback failed: %1</translation>
+        </message>
+        <message>
+            <source>退回上一版模型：%1</source>
+            <translation>Roll back model: %1</translation>
+        </message>
+        <message>
+            <source>退回了上一版：现在用 %1</source>
+            <translation>Rolled back: now using %1</translation>
+        </message>
+        <message>
+            <source>选交付包目录（里面有 manifest.json）</source>
+            <translation>Choose the delivery package folder (contains manifest.json)</translation>
+        </message>
+        <message>
+            <source>导入交付包：%1</source>
+            <translation>Import package: %1</translation>
+        </message>
+        <message>
+            <source>有一单在训：训完（或放弃）再改训练设置</source>
+            <translation>A job is training: change the training settings after it finishes (or is abandoned)</translation>
+        </message>
+        <message>
+            <source>漏检没法评估（评估里没有 NG 图）</source>
+            <translation>misses cannot be evaluated (no NG images in the evaluation)</translation>
+        </message>
+        <message>
+            <source>漏检 %1</source>
+            <translation>Missed %1</translation>
+        </message>
+        <message>
+            <source>%1 · 误判 %2</source>
+            <translation>%1 · False rejects %2</translation>
+        </message>
+        <message>
+            <source>部署过、现在没在用（%1 张 OK 训的）：评估 %2</source>
+            <translation>Deployed before, not in use now (from %1 OK images): evaluation %2</translation>
+        </message>
+        <message>
+            <source>改训练设置要「系统设置」权限</source>
+            <translation>Changing the training settings needs the "System settings" permission</translation>
+        </message>
+        <message>
+            <source>没有在训或待部署的作业</source>
+            <translation>No job is training or waiting to be deployed</translation>
+        </message>
+        <message>
+            <source>上一版的交付包不在了：%1</source>
+            <translation>The previous delivery package is gone: %1</translation>
+        </message>
+        <message>
+            <source>选姊妹项目 QuartzDLTool.exe</source>
+            <translation>Choose the sister project QuartzDLTool.exe</translation>
+        </message>
+        <message>
+            <source>选训练机共享目录</source>
+            <translation>Choose the training machine shared folder</translation>
+        </message>
+        <message>
             <source>按品种编辑模板没有接上（组合根没注入钩子）：只能改下面这套顶层参数</source>
             <translation>Per-product template editing is not wired (the composition root did not inject the hooks): only the top-level parameters below can be edited</translation>
         </message>
@@ -24420,12 +27949,20 @@ Turn it on?</translation>
             <translation>Alignment command in progress; changes will be written back when this command ends; </translation>
         </message>
         <message>
+            <source>把「%1」的改动写回品种模板</source>
+            <translation>Write the changes of "%1" back to the product template</translation>
+        </message>
+        <message>
             <source>品种 %1 在这个位置还没有模板：点「新建」建它（拷当前品种的整套 / BV 新建缺省）</source>
             <translation>Product %1 has no template at this position yet: click "New" to create it (copy the whole set of the current product / BV defaults)</translation>
         </message>
         <message>
             <source>品种 %1 的%2还没有模板：点「新建」建它（拷本品种的模板 0 / BV 新建缺省）</source>
             <translation>%2 of product %1 has no template yet: click "New" to create it (copy template 0 of the product / BV defaults)</translation>
+        </message>
+        <message>
+            <source>「%1」换到 BV 模板 品种 %2 · %3</source>
+            <translation>"%1": switch the BV template to product %2 · %3</translation>
         </message>
         <message>
             <source>正在编辑 品种 %1 · %2</source>
@@ -24436,6 +27973,10 @@ Turn it on?</translation>
             <translation>Switched to product %1 · %2; unwritten edits in the parameters below were replaced: %3</translation>
         </message>
         <message>
+            <source>「%1」新建 BV 模板 品种 %2 · %3</source>
+            <translation>"%1": new BV template for product %2 · %3</translation>
+        </message>
+        <message>
             <source>已新建 品种 %1 · %2（拷的当前这份）</source>
             <translation>Created product %1 · %2 (copied from the current one)</translation>
         </message>
@@ -24444,8 +27985,16 @@ Turn it on?</translation>
             <translation>Created product %1 · %2 (BV defaults, no training image yet: frame the training box or click "Train")</translation>
         </message>
         <message>
+            <source>「%1」清掉 BV 模板 品种 %2 的%3</source>
+            <translation>"%1": clear %3 of the BV template for product %2</translation>
+        </message>
+        <message>
             <source>已清掉 品种 %1 的%2</source>
             <translation>Cleared %2 of product %1</translation>
+        </message>
+        <message>
+            <source>「%1」删除品种 %2 的 BV 模板</source>
+            <translation>"%1": delete the BV template of product %2</translation>
         </message>
         <message>
             <source>已删除品种 %1 在这个位置的模板（切到它拍照会报未训练）</source>
@@ -24456,16 +28005,32 @@ Turn it on?</translation>
             <translation>Deleted product %1's template at this position: it was the last one, the node no longer keeps templates per product and the parameters below are the template shared by all products</translation>
         </message>
         <message>
+            <source>改「%1」的精定位 %2</source>
+            <translation>Change fine positioning %2 of "%1"</translation>
+        </message>
+        <message>
             <source>已改精定位 %1（点「预览卡尺」看卡尺落在哪）</source>
             <translation>Fine-locate %1 changed (click "Preview calipers" to see where the calipers land)</translation>
         </message>
         <message>
-            <source>只有卡尺、找圆、拟合直线能取样、一键调优：先选中一个</source>
-            <translation>Only caliper, find circle and fit line support sampling and auto tune: select one first</translation>
+            <source>把鼠标停在码上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击再加一个同类工具；Esc 或再点「取样」退出</source>
+            <translation>Rest the mouse on a code to see a suggestion (light blue), click to write it into “%1”; Ctrl+click to add another tool of the same type; Esc or click Sample again to exit</translation>
+        </message>
+        <message>
+            <source>把鼠标停在一行字上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击再加一个同类工具；Esc 或再点「取样」退出</source>
+            <translation>Rest the mouse on a line of text to see a suggestion (light blue), click to write it into “%1”; Ctrl+click to add another tool of the same type; Esc or click Sample again to exit</translation>
         </message>
         <message>
             <source>把鼠标停在边上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击再加一个同类工具；Esc 或再点「取样」退出</source>
             <translation>Rest the mouse on an edge to see the suggestion (light blue), click to write it into "%1"; Ctrl+click adds another tool of the same kind; Esc or click "Sample" again to exit</translation>
+        </message>
+        <message>
+            <source>取样：鼠标停在码上看建议（浅蓝），单击写进读码框与码的参数；按住 Ctrl 单击再加一个同类工具；Esc 或再点一下退出</source>
+            <translation>Sample: rest the mouse on a code to see a suggestion (light blue), click to write the read box and code settings; Ctrl+click to add another tool of the same type; Esc or click again to exit</translation>
+        </message>
+        <message>
+            <source>取样：鼠标停在一行字上看建议（浅蓝），单击写进识别框与分割参数；按住 Ctrl 单击再加一个同类工具；Esc 或再点一下退出</source>
+            <translation>Sample: rest the mouse on a line of text to see a suggestion (light blue), click to write the read box and segmentation settings; Ctrl+click to add another tool of the same type; Esc or click again to exit</translation>
         </message>
         <message>
             <source>「%1」读的是「%2」：先试跑一次（顶栏「试跑一帧」）再取样 / 调优</source>
@@ -24484,8 +28049,68 @@ Turn it on?</translation>
             <translation>"%1" already has this value: %2</translation>
         </message>
         <message>
+            <source>「%1」没有一键调优（只给卡尺、找圆、拟合直线）：用「取样」单击定参</source>
+            <translation>“%1” has no auto tune (only caliper, find circle, fit line): set the parameters by sampling with a click</translation>
+        </message>
+        <message>
             <source>画面上没有图：等相机来一帧或试跑一次再取样</source>
             <translation>No image on screen: wait for a camera frame or run a trial before sampling</translation>
+        </message>
+        <message>
+            <source>挑图期间换了配方</source>
+            <translation>The recipe was switched while picking</translation>
+        </message>
+        <message>
+            <source>挑图期间工位或工具改名 / 删掉了</source>
+            <translation>The station or tool was renamed / deleted while picking</translation>
+        </message>
+        <message>
+            <source>挑图期间样本目录变了</source>
+            <translation>The sample folder changed while picking</translation>
+        </message>
+        <message>
+            <source>没跑到这个工具</source>
+            <translation>Did not reach this tool</translation>
+        </message>
+        <message>
+            <source>%1：这一批作废（已写的 %2 张删掉）</source>
+            <translation>%1: this batch is discarded (%2 already written are deleted)</translation>
+        </message>
+        <message>
+            <source>；%1 张没取到图（%2）</source>
+            <translation>; no image taken for %1 (%2)</translation>
+        </message>
+        <message>
+            <source>读不了图</source>
+            <translation>image unreadable</translation>
+        </message>
+        <message>
+            <source>一张都没取到（%1 张：%2）</source>
+            <translation>Nothing taken (%1: %2)</translation>
+        </message>
+        <message>
+            <source>能取样的：卡尺、找圆、拟合直线、斑点、一维码、二维码、OCR、颜色识别（匹配在「模板制作」页）——先选中一个</source>
+            <translation>Tools that support sampling: caliper, find circle, fit line, blob, bar code, data code, OCR, color recognition (matching on the Template page) — select one first</translation>
+        </message>
+        <message>
+            <source>匹配的模型框在「模板制作」页取样：右侧点「训练」过去，框模型时点「取样」</source>
+            <translation>Matching model boxes are sampled on the Template page: click Train on the right to go there, then Sample while boxing the model</translation>
+        </message>
+        <message>
+            <source>把鼠标停在一块颜色上看取样（浅蓝），单击教成「%1」（同名替换）；按住 Ctrl 单击把这块也并进「%1」；Esc 或再点「取样」退出</source>
+            <translation>Rest the mouse on a patch of color to see the sample (light blue), click to teach it as “%1” (same name replaces); Ctrl+click to merge the patch into “%1”; Esc or click Sample again to exit</translation>
+        </message>
+        <message>
+            <source>把鼠标停在件上看建议（浅蓝），单击写进「%1」；按住 Ctrl 单击把它也包进来（放宽范围）；Esc 或再点「取样」退出</source>
+            <translation>Rest the mouse on a part to see a suggestion (light blue), click to write it into “%1”; Ctrl+click to include it too (widen the ranges); Esc or click Sample again to exit</translation>
+        </message>
+        <message>
+            <source>取样：鼠标停在一块颜色上，单击按「取样教的颜色名」教成一类（同名替换）；按住 Ctrl 单击并进同名类；Esc 或再点一下退出</source>
+            <translation>Sample: rest the mouse on a patch of color, click to teach it as a class named by Color name to teach (same name replaces); Ctrl+click merges into the same class; Esc or click again to exit</translation>
+        </message>
+        <message>
+            <source>取样：鼠标停在件上看建议（浅蓝），单击按它定灰度与面积范围；按住 Ctrl 单击把它也包进来（放宽范围）；Esc 或再点一下退出</source>
+            <translation>Sample: rest the mouse on a part to see a suggestion (light blue), click to set the gray and area ranges from it; Ctrl+click to include it too (widen the ranges); Esc or click again to exit</translation>
         </message>
         <message>
             <source>图上正在编辑：先完成或取消再取样</source>
@@ -24496,12 +28121,28 @@ Turn it on?</translation>
             <translation>The canvas change could not be written into the solution (see the previous hint): resolve it before sampling</translation>
         </message>
         <message>
+            <source>%1——%2</source>
+            <translation>%1 — %2</translation>
+        </message>
+        <message>
+            <source>%1——单击写进「%2」，Ctrl 单击把它也包进来</source>
+            <translation>%1 — click to write into “%2”, Ctrl+click to include it too</translation>
+        </message>
+        <message>
             <source>%1——明暗与上一次相反（照样能加）</source>
             <translation>%1 — polarity opposite to the last one (can still be added)</translation>
         </message>
         <message>
             <source>%1——单击写进「%2」，Ctrl 单击再加一个</source>
             <translation>%1 — click to write into "%2", Ctrl+click to add another</translation>
+        </message>
+        <message>
+            <source>没放宽「%1」：%2</source>
+            <translation>“%1” not widened: %2</translation>
+        </message>
+        <message>
+            <source>已放宽「%1」：%2</source>
+            <translation>Widened “%1”: %2</translation>
         </message>
         <message>
             <source>没加：%1</source>
@@ -24851,6 +28492,57 @@ Connection status appears here after starting</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::GeneralSettingsPanel</name>
+        <message>
+            <source>启动后自动运行工位</source>
+            <translation>Run stations automatically on startup</translation>
+        </message>
+        <message>
+            <source>勾选：程序启动即装配并启动全部工位（无人值守产线用）；不勾选：启动后停在「已停止」，由顶栏「启动」手动开始（调试期用）。下次启动生效，本次运行不受影响。</source>
+            <translation>Checked: all stations are assembled and started as soon as Quartz starts (for unattended lines). Unchecked: stations stay "Stopped" after startup and are started with "Start" on the top bar (for debugging). Takes effect on the next startup; the current run is not affected.</translation>
+        </message>
+        <message>
+            <source>改参数后自动重跑这个节点</source>
+            <translation>Re-run the node automatically after a parameter change</translation>
+        </message>
+        <message>
+            <source>勾选：节点设置窗口里、以及主窗口试跑之后，改一个参数停手 0.3 秒就自动重跑这个节点，图上立刻看到效果；不勾选：改完手动点运行（大图或慢算子时用）。立即生效。</source>
+            <translation>Checked: in the node setup window, and after a trial run in the main window, the node re-runs 0.3 s after you stop editing a parameter, so the image shows the effect at once. Unchecked: run it manually after editing (for large images or slow tools). Takes effect immediately.</translation>
+        </message>
+        <message>
+            <source>无人操作时自动退回操作员，闲置</source>
+            <translation>Return to Operator automatically when idle for</translation>
+        </message>
+        <message>
+            <source> 分钟</source>
+            <translation> min</translation>
+        </message>
+        <message>
+            <source>勾选：工程师或管理员登录后，整台电脑超过这么久没有键盘鼠标输入，就退回操作员——离开调机态，节点设置窗口里没点「确定」的改动按「取消」退回。到点前 30 秒底栏先提示，动一下即取消。盯着实时画面调机、长时间不碰键鼠的现场别勾，或把时间放长。立即生效。</source>
+            <translation>Checked: after an engineer or administrator logs in, if the computer gets no keyboard or mouse input for this long, the session returns to Operator: setup mode is left, and changes not confirmed with "OK" in the node setup window are reverted as with "Cancel". The bottom bar warns 30 s before; any input cancels it. Leave this off, or use a longer time, where engineers watch the live view for long periods without touching the keyboard or mouse. Takes effect immediately.</translation>
+        </message>
+        <message>
+            <source>界面语言</source>
+            <translation>Language</translation>
+        </message>
+        <message>
+            <source>界面文字用哪种语言。重启 Quartz 后生效，本次运行不变；日志、审计与导出的记录不随语言变。</source>
+            <translation>Language of the user interface. Takes effect after restarting Quartz; the current run is unchanged. Logs, audit records and exports do not change with the language.</translation>
+        </message>
+        <message>
+            <source>已保存：下次启动生效</source>
+            <translation>Saved: takes effect at next start</translation>
+        </message>
+        <message>
+            <source>已生效</source>
+            <translation>Applied</translation>
+        </message>
+        <message>
+            <source>已保存：重启 Quartz 后界面换成「%1」</source>
+            <translation>Saved: the interface switches to "%1" after restarting Quartz</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::HalconView</name>
         <message>
             <source>底图</source>
@@ -25065,6 +28757,21 @@ Connection status appears here after starting</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::InteractWidgets</name>
+        <message>
+            <source>此刻 %1%2（%3–%4）</source>
+            <translation>Now %1%2 (%3–%4)</translation>
+        </message>
+        <message>
+            <source>将改为 %1%2</source>
+            <translation>Will change to %1%2</translation>
+        </message>
+        <message>
+            <source>还有 %1 项没显示：把控件拉高</source>
+            <translation>%1 more items not shown: make the widget taller</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::JudgeMath</name>
         <message>
             <source>这一项没有可改的上下限参数</source>
@@ -25222,8 +28929,8 @@ Connection status appears here after starting</translation>
             <translation>Set limits to this item's image-set extremes ± margin</translation>
         </message>
         <message>
-            <source>先在调机态第 ② 步对图集「模拟运行」，才有统计可用</source>
-            <translation>First run "Simulate" on the image set in step ② of setup mode to get statistics</translation>
+            <source>先在调机态「图像源 · 图集」页对图集「模拟运行」，才有统计可用</source>
+            <translation>Run "Simulate" on an image set on the "Image source · Image set" page in setup mode first to get statistics</translation>
         </message>
         <message>
             <source>按图集定限：%1</source>
@@ -25296,93 +29003,6 @@ Connection status appears here after starting</translation>
         <message>
             <source>百分比（%）</source>
             <translation>Percent (%)</translation>
-        </message>
-    </context>
-    <context>
-        <name>quartz::ui::LayoutEditor</name>
-        <message>
-            <source>界面编辑</source>
-            <translation>Layout Editing</translation>
-        </message>
-        <message>
-            <source>正在编辑</source>
-            <translation>Editing</translation>
-        </message>
-        <message>
-            <source>操作员画面：没人登录时的屏；工程师画面：工程师/管理员登入后自动换成这一套</source>
-            <translation>Operator screen: shown when nobody is logged in; Engineer screen: switched to automatically when an engineer / administrator logs in</translation>
-        </message>
-        <message>
-            <source>从另一套复制</source>
-            <translation>Copy from the Other</translation>
-        </message>
-        <message>
-            <source>把另一套画面的摆法整份复制到当前这套（当前这套原来的摆法被覆盖）</source>
-            <translation>Copy the whole arrangement of the other screen into this one (this screen's arrangement is overwritten)</translation>
-        </message>
-        <message>
-            <source>已把「%1」的摆法复制到「%2」</source>
-            <translation>Copied the arrangement of "%1" to "%2"</translation>
-        </message>
-        <message>
-            <source>显示哪些面板</source>
-            <translation>Panels to show</translation>
-        </message>
-        <message>
-            <source>恢复出厂布局</source>
-            <translation>Restore Factory Layout</translation>
-        </message>
-        <message>
-            <source>已恢复出厂布局</source>
-            <translation>Factory layout restored</translation>
-        </message>
-        <message>
-            <source>添加控件…</source>
-            <translation>Add Widget…</translation>
-        </message>
-        <message>
-            <source>删除控件</source>
-            <translation>Delete Widget</translation>
-        </message>
-        <message>
-            <source>加不进去：%1</source>
-            <translation>Cannot add: %1</translation>
-        </message>
-        <message>
-            <source>已添加「%1」，拖它调整位置与大小</source>
-            <translation>Added "%1"; drag it to adjust position and size</translation>
-        </message>
-        <message>
-            <source>已删除控件</source>
-            <translation>Widget deleted</translation>
-        </message>
-        <message>
-            <source>拖动方块摆位置，拖右下角改大小；落点会吸到格子上</source>
-            <translation>Drag a block to move it, drag its lower-right corner to resize; it snaps to the grid</translation>
-        </message>
-        <message>
-            <source>确定</source>
-            <translation>OK</translation>
-        </message>
-        <message>
-            <source>取消</source>
-            <translation>Cancel</translation>
-        </message>
-        <message>
-            <source>放不下：%1</source>
-            <translation>Does not fit: %1</translation>
-        </message>
-        <message>
-            <source>「%1」勾不出来：%2</source>
-            <translation>"%1" cannot be shown: %2</translation>
-        </message>
-        <message>
-            <source>「%1」原来的位置被占了，已摆到空处——拖它调整大小与位置</source>
-            <translation>The old place of "%1" is taken, so it was put in free space — drag it to adjust size and position</translation>
-        </message>
-        <message>
-            <source>正在编辑「%1」</source>
-            <translation>Editing "%1"</translation>
         </message>
     </context>
     <context>
@@ -25474,6 +29094,10 @@ Connection status appears here after starting</translation>
     <context>
         <name>quartz::ui::LimitSheet</name>
         <message>
+            <source>自带判定（阈值在工具里）</source>
+            <translation>Judged by the tool itself (thresholds are in the tool)</translation>
+        </message>
+        <message>
             <source>不限</source>
             <translation>Unlimited</translation>
         </message>
@@ -25561,8 +29185,8 @@ Connection status appears here after starting</translation>
             <translation>Double-click Min / Max to edit; changes take effect immediately (from the next part). Clear the cell or type "Unlimited" to open that side. Not saved separately: use "Save" or Ctrl+S. After a limit change, production SPC for this item restarts counting.</translation>
         </message>
         <message>
-            <source>工位「%1」还没有可改的判定项——先在第 ② 步对图集「模拟运行」，或让流程跑一轮</source>
-            <translation>Station "%1" has no editable judge items yet — run "Simulate" on the image set in step ②, or let the flow run once</translation>
+            <source>工位「%1」还没有可改的判定项——先在「图像源 · 图集」页对图集「模拟运行」，或让流程跑一轮</source>
+            <translation>Station "%1" has no editable judgement items yet: run "Simulate" on an image set on the "Image source · Image set" page, or let the flow run once</translation>
         </message>
         <message>
             <source>工位「%1」 · %2 项判定限，%3 项有图集统计</source>
@@ -25577,6 +29201,10 @@ Read-only: %1</translation>
         <message>
             <source>（%1）</source>
             <translation> (%1)</translation>
+        </message>
+        <message>
+            <source>这个 AI 工具的判定阈值（置信度、异常分数、各类面积……）在工具自己的参数里改</source>
+            <translation>This AI tool's judgement thresholds (confidence, anomaly score, area per class...) are set in the tool's own parameters</translation>
         </message>
         <message>
             <source>%1
@@ -25700,10 +29328,6 @@ Min %3  Max %4  Mean %5%6</translation>
             <translation>PLC not connected</translation>
         </message>
         <message>
-            <source>PLC</source>
-            <translation>PLC</translation>
-        </message>
-        <message>
             <source>控制配置有误</source>
             <translation>control config invalid</translation>
         </message>
@@ -25712,16 +29336,20 @@ Min %3  Max %4  Mean %5%6</translation>
             <translation>Line: %1</translation>
         </message>
         <message>
-            <source>控制：本机（没有启用产线控制块）</source>
-            <translation>Control: this station (no line control block enabled)</translation>
+            <source>IO 未连接</source>
+            <translation>IO not connected</translation>
         </message>
         <message>
-            <source>控制：界面接管（%1）——PLC 的启停、复位命令不执行；用完在这里「交还 PLC」</source>
-            <translation>Control: taken over by the UI (%1) — PLC start, stop and reset commands are not executed; "Return to PLC" here when done</translation>
+            <source>控制：本机（没有启用产线控制块与 IO 控制线）</source>
+            <translation>Control: this station (no line control block or IO control line enabled)</translation>
         </message>
         <message>
-            <source>控制：PLC——本机启停、换型、进调机要先「接管产线」（点这里）</source>
-            <translation>Control: PLC — "Take over the line" (click here) before starting, stopping, switching recipes or entering setup here</translation>
+            <source>控制：界面接管（%1）——%2 的启停、复位命令不执行；用完在这里「交还 %2」</source>
+            <translation>Control: taken over by the UI (%1) — %2 start, stop and reset commands are not executed; "Return to %2" here when done</translation>
+        </message>
+        <message>
+            <source>控制：%1——本机启停、换型、进调机要先「接管产线」（点这里）</source>
+            <translation>Control: %1 — "Take over the line" (click here) before starting, stopping, switching recipes or entering setup here</translation>
         </message>
         <message>
             <source>%1 · 已连接</source>
@@ -25738,6 +29366,10 @@ Min %3  Max %4  Mean %5%6</translation>
         <message>
             <source>产线控制块没启用：%1</source>
             <translation>Line control block not enabled: %1</translation>
+        </message>
+        <message>
+            <source>IO 控制线没启用：%1</source>
+            <translation>IO control line not enabled: %1</translation>
         </message>
         <message>
             <source>出错原因：%1</source>
@@ -25764,8 +29396,8 @@ Min %3  Max %4  Mean %5%6</translation>
             <translation>Busy: %1</translation>
         </message>
         <message>
-            <source>产线由 PLC 控制：接管后才能在本机启停（点左边的运行态打开菜单）</source>
-            <translation>The PLC controls the line: take over before starting or stopping here (click the run state on the left for the menu)</translation>
+            <source>产线由 %1 控制：接管后才能在本机启停（点左边的运行态打开菜单）</source>
+            <translation>%1 controls the line: take over before starting or stopping here (click the run state on the left for the menu)</translation>
         </message>
         <message>
             <source>产线还在启动</source>
@@ -25782,6 +29414,105 @@ Min %3  Max %4  Mean %5%6</translation>
         <message>
             <source>复位：按当前方案重新装配，回到就绪（不启动）</source>
             <translation>Reset: reassemble from the current solution and return to Ready (does not start)</translation>
+        </message>
+        <message>
+            <source>产线由 %1 控制：接管后才能在本机运行一次</source>
+            <translation>The line is controlled by %1: take it over before running once from this station</translation>
+        </message>
+        <message>
+            <source>就绪时才能运行一次（此刻：%1）</source>
+            <translation>Run once is only possible when ready (now: %1)</translation>
+        </message>
+        <message>
+            <source>运行一次：参与工位各出一条结果，做完回到就绪</source>
+            <translation>Run once: each participating station delivers one result, then the line returns to ready</translation>
+        </message>
+        <message>
+            <source>产线没有被 PLC / IO / 主机控制，不用接管</source>
+            <translation>The line is not controlled by a PLC, IO or a master; no takeover needed</translation>
+        </message>
+        <message>
+            <source>已接管（%1）：期间 %2 的启停、复位命令不执行；拨回去交还 %2</source>
+            <translation>Taken over (%1): start, stop and reset commands from %2 are not executed meanwhile; flip back to return control to %2</translation>
+        </message>
+        <message>
+            <source>产线由 %1 控制：拨开接管（要工程师或管理员登录）</source>
+            <translation>The line is controlled by %1: flip to take over (needs an engineer or administrator login)</translation>
+        </message>
+        <message>
+            <source>没有产线运行时</source>
+            <translation>No line runtime</translation>
+        </message>
+        <message>
+            <source>没接上精度体检</source>
+            <translation>The precision check is not wired up</translation>
+        </message>
+        <message>
+            <source>中止巡检</source>
+            <translation>Abort check</translation>
+        </message>
+        <message>
+            <source>金标巡检进行中：点了中止</source>
+            <translation>Golden sample check in progress: click to abort</translation>
+        </message>
+        <message>
+            <source>精度体检在跑别的：等它做完再巡检</source>
+            <translation>The precision check is running something else: wait for it before patrolling</translation>
+        </message>
+        <message>
+            <source>产线在跑时才能金标巡检（巡检要拍照）</source>
+            <translation>Golden sample check only while the line runs (it needs images)</translation>
+        </message>
+        <message>
+            <source>金标巡检：拍金样、与设金样时的指标比对（不改任何东西）</source>
+            <translation>Golden sample check: image the golden sample and compare with the metrics recorded when it was set (changes nothing)</translation>
+        </message>
+        <message>
+            <source>上一次：%1</source>
+            <translation>Last: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::LineVerdictText</name>
+        <message>
+            <source>第 %1 件</source>
+            <translation>part #%1</translation>
+        </message>
+        <message>
+            <source>件号 %1</source>
+            <translation>Part %1</translation>
+        </message>
+        <message>
+            <source>%1 NG</source>
+            <translation>%1 NG</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>缺 %1</source>
+            <translation>missing %1</translation>
+        </message>
+        <message>
+            <source>NG：%1</source>
+            <translation>NG: %1</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>按计数</source>
+            <translation>by count</translation>
+        </message>
+        <message>
+            <source>按件号</source>
+            <translation>by part number</translation>
+        </message>
+        <message>
+            <source>整线 %1 %2 · %3 · 通过 %4 / 共 %5</source>
+            <translation>Line %1 %2 · %3 · passed %4 / %5</translation>
         </message>
     </context>
     <context>
@@ -25803,6 +29534,14 @@ Data from the earlier stretch is still suspect; trace back by part number</trans
         <message>
             <source>【%1 个工位件号错位】</source>
             <translation>[%1 stations with misaligned part numbers]</translation>
+        </message>
+        <message>
+            <source>从机产线：%1</source>
+            <translation>Slave line: %1</translation>
+        </message>
+        <message>
+            <source>原因：%1</source>
+            <translation>Reason: %1</translation>
         </message>
     </context>
     <context>
@@ -25844,6 +29583,10 @@ This is not a fault and usually needs no action</translation>
         <message>
             <source>未知</source>
             <translation>Unknown</translation>
+        </message>
+        <message>
+            <source>状态未知</source>
+            <translation>state unknown</translation>
         </message>
         <message>
             <source>工位「%1」件号错位</source>
@@ -25975,17 +29718,6 @@ This is not a fault and usually needs no action</translation>
         <message>
             <source>%1 / %2 行</source>
             <translation>%1 / %2 lines</translation>
-        </message>
-    </context>
-    <context>
-        <name>quartz::ui::LogViewerDialog</name>
-        <message>
-            <source>日志</source>
-            <translation>Log</translation>
-        </message>
-        <message>
-            <source>关闭</source>
-            <translation>Close</translation>
         </message>
     </context>
     <context>
@@ -26292,6 +30024,172 @@ This is not a fault and usually needs no action</translation>
         <message>
             <source>猜不出来：%1。手动框一下</source>
             <translation>Cannot guess: %1. Draw the region by hand</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::NewRecipeDialog</name>
+        <message>
+            <source>新建配方</source>
+            <translation>New recipe</translation>
+        </message>
+        <message>
+            <source>配方</source>
+            <translation>Recipe</translation>
+        </message>
+        <message>
+            <source>一个产品尺寸一份配方；名字就是配方文件名</source>
+            <translation>One recipe per product size; the name is the recipe file name</translation>
+        </message>
+        <message>
+            <source>名字</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>配方号</source>
+            <translation>Recipe number</translation>
+        </message>
+        <message>
+            <source>建好时自动分、写死在文件里（以后增删改名都不变）</source>
+            <translation>Assigned automatically on creation and pinned in the file (it does not change when recipes are added, removed or renamed)</translation>
+        </message>
+        <message>
+            <source>PLC 换型</source>
+            <translation>PLC switching</translation>
+        </message>
+        <message>
+            <source>照抄当前配方「%1」的参数、模板、测量框，再改不同的</source>
+            <translation>Copy the parameters, templates and measuring boxes of the current recipe "%1", then change what differs</translation>
+        </message>
+        <message>
+            <source>全部用缺省（各工具标「本配方尚未设定」；当前配方没存的改动先存回它）</source>
+            <translation>Use defaults everywhere (each tool is marked "not yet set in this recipe"; unsaved changes in the current recipe are saved back to it first)</translation>
+        </message>
+        <message>
+            <source>起点</source>
+            <translation>Start from</translation>
+        </message>
+        <message>
+            <source>不用动：%1 个工位、工具流程、相机、标定、PLC 地址——它们属于方案，所有配方共用。</source>
+            <translation>Unchanged: %1 stations, the tool flow, cameras, calibration and PLC addresses belong to the solution and are shared by all recipes.</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>建好并换过去</source>
+            <translation>Create and switch</translation>
+        </message>
+        <message>
+            <source>建不了这份配方</source>
+            <translation>This recipe cannot be created</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::NewSolutionDialog</name>
+        <message>
+            <source>新建方案</source>
+            <translation>New solution</translation>
+        </message>
+        <message>
+            <source>方案</source>
+            <translation>Solution</translation>
+        </message>
+        <message>
+            <source>方案 = 工位 + 工具流程 + 相机 + 标定 + PLC，一个项目一份；名字就是流程文件名</source>
+            <translation>Solution = stations + tool flow + cameras + calibration + PLC, one per project; its name is the flow file name</translation>
+        </message>
+        <message>
+            <source>方案名</source>
+            <translation>Solution name</translation>
+        </message>
+        <message>
+            <source>配方</source>
+            <translation>Recipe</translation>
+        </message>
+        <message>
+            <source>配方 = 一个产品尺寸的全部参数与模板；来新尺寸时在「配方…」里另存一份</source>
+            <translation>Recipe = all parameters and templates for one product size; for a new size, save a copy under "Recipes…"</translation>
+        </message>
+        <message>
+            <source>第一个配方</source>
+            <translation>First recipe</translation>
+        </message>
+        <message>
+            <source>＋ 再加一个工位</source>
+            <translation>+ Add a station</translation>
+        </message>
+        <message>
+            <source>类型</source>
+            <translation>Type</translation>
+        </message>
+        <message>
+            <source>名字</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>相机 / 拍照位置</source>
+            <translation>Camera / shot positions</translation>
+        </message>
+        <message>
+            <source>方案 = 工位 + 工具流程 + 相机 + 标定 + PLC：一个项目建一次。以后来新尺寸不用再建方案，在「配方…」里另存一份就行。目录里没有的相机名先记成模拟相机，到图像源里再选真相机。</source>
+            <translation>Solution = stations + tool flow + cameras + calibration + PLC: create it once per project. A new product size needs no new solution, just save a copy under "Recipes…". Camera names not in the catalog start as simulated cameras; pick the real camera later in the image source.</translation>
+        </message>
+        <message>
+            <source>产线正在跑：点「新建」后会停线，切到新方案。</source>
+            <translation>The line is running: "Create" stops the line and switches to the new solution.</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>新建</source>
+            <translation>New</translation>
+        </message>
+        <message>
+            <source>检测</source>
+            <translation>Inspection</translation>
+        </message>
+        <message>
+            <source>对位</source>
+            <translation>Alignment</translation>
+        </message>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>相机</source>
+            <translation>Camera</translation>
+        </message>
+        <message>
+            <source>这个检测工位用的相机；多台相机用顿号、逗号或分号隔开（例：相机1、相机2，一次触发每台各拍一张）；目录里没有的名字先记成模拟相机</source>
+            <translation>Cameras of this inspection station; separate several with commas or semicolons (e.g. Camera1, Camera2 - one trigger shoots each once); names not in the catalog become simulated cameras</translation>
+        </message>
+        <message>
+            <source> 个拍照位置</source>
+            <translation> shot positions</translation>
+        </message>
+        <message>
+            <source>1 = 上料定位（固定相机一次拍、目标是设好的基准）；2–16 的偶数 = 每个点目标 + 对象两个位置</source>
+            <translation>1 = feed locating (a fixed camera shoots once, the target is a preset reference); an even 2-16 = a target and an object position per point</translation>
+        </message>
+        <message>
+            <source>去掉这个工位</source>
+            <translation>Remove this station</translation>
+        </message>
+        <message>
+            <source>工位（%1 个，现场自己定；建好后也能再加减）</source>
+            <translation>Stations (%1; decided on site, can be added or removed later)</translation>
+        </message>
+        <message>
+            <source>相机按点分：%1（建好后在拍照位置表里逐行改）</source>
+            <translation>Cameras per point: %1 (change them row by row in the shot position table later)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
         </message>
     </context>
     <context>
@@ -27106,6 +31004,18 @@ Reference warning: %1</translation>
             <source>本节点 --</source>
             <translation>This node --</translation>
         </message>
+        <message>
+            <source>节点设置窗口开着：点「确定」或「取消」关掉之后再撤销 / 重做</source>
+            <translation>The node setup window is open: close it with OK or Cancel before undo / redo</translation>
+        </message>
+        <message>
+            <source>节点设置「%1」开着期间撤销记录变了（换型、清栈或别处记了一步），这一次没进撤销记录</source>
+            <translation>The undo history changed while node setup "%1" was open (recipe switch, cleared stack or a step recorded elsewhere); this session was not recorded</translation>
+        </message>
+        <message>
+            <source>节点设置「%1」</source>
+            <translation>Node setup "%1"</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::OutputPage</name>
@@ -27132,49 +31042,6 @@ Reference warning: %1</translation>
         <message>
             <source>已保存 %1 个输出字段（输出分配接通后生效）</source>
             <translation>Saved %1 output fields (effective once output assignment is connected)</translation>
-        </message>
-    </context>
-    <context>
-        <name>quartz::ui::PanelConfigDialog</name>
-        <message>
-            <source>添加控件</source>
-            <translation>Add Widget</translation>
-        </message>
-        <message>
-            <source>种类</source>
-            <translation>Kind</translation>
-        </message>
-        <message>
-            <source>工位</source>
-            <translation>Station</translation>
-        </message>
-        <message>
-            <source>结果键</source>
-            <translation>Result key</translation>
-        </message>
-        <message>
-            <source>动作</source>
-            <translation>Action</translation>
-        </message>
-        <message>
-            <source>留空按「工位 · 结果键」/ 动作名</source>
-            <translation>Leave empty to use "station · result key" / the action name</translation>
-        </message>
-        <message>
-            <source>标题</source>
-            <translation>Title</translation>
-        </message>
-        <message>
-            <source>添加</source>
-            <translation>Add</translation>
-        </message>
-        <message>
-            <source>取消</source>
-            <translation>Cancel</translation>
-        </message>
-        <message>
-            <source>（整个工位的判定）</source>
-            <translation>(verdict of the whole station)</translation>
         </message>
     </context>
     <context>
@@ -27808,6 +31675,10 @@ Reference warning: %1</translation>
             <translation>Fit</translation>
         </message>
         <message>
+            <source>这个工具没有一键调优（只给卡尺、找圆、拟合直线）：用「取样」单击定参</source>
+            <translation>This tool has no auto tune (only caliper, find circle, fit line): set the parameters by sampling with a click</translation>
+        </message>
+        <message>
             <source>椭圆</source>
             <translation>ellipse</translation>
         </message>
@@ -28210,10 +32081,6 @@ If you are sure, click "Write Anyway"</translation>
             <translation>Hidden</translation>
         </message>
         <message>
-            <source>配方对比</source>
-            <translation>Recipe Comparison</translation>
-        </message>
-        <message>
             <source>A：%1</source>
             <translation>A: %1</translation>
         </message>
@@ -28258,20 +32125,12 @@ If you are sure, click "Write Anyway"</translation>
             <translation>Files such as templates, reference images and masks are compared by **content**: a path prefix changed by Save As is not a difference; only a retrained file with the same name is. Nodes never set run with defaults and get one row, not an item-by-item comparison. Display-tier parameters and buttons are not compared.</translation>
         </message>
         <message>
-            <source>关闭</source>
-            <translation>Close</translation>
-        </message>
-        <message>
             <source>把勾选的 A 值写入其它配方…</source>
             <translation>Write Checked A Values to Other Recipes…</translation>
         </message>
         <message>
             <source>把表里勾上的行、按 A（正在跑那份）的现值，写进同一流程的其它配方文件。不动正在跑的这份；目标配方下次换型时生效；写之前先备份</source>
             <translation>Write the checked rows, with the current values of A (the running recipe), into the other recipe files of the same flow. The running recipe is not changed; the target recipes take effect at their next changeover; each file is backed up before writing</translation>
-        </message>
-        <message>
-            <source>写入其它配方</source>
-            <translation>Write to Other Recipes</translation>
         </message>
         <message>
             <source>表里一行都没勾。勾上要推的参数（第一列）再点</source>
@@ -28291,10 +32150,73 @@ If you are sure, click "Write Anyway"</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::RecipeManagerPage</name>
+        <message>
+            <source>‹ 返回</source>
+            <translation>‹ Back</translation>
+        </message>
+        <message>
+            <source>配方管理</source>
+            <translation>Recipe management</translation>
+        </message>
+        <message>
+            <source>另存为新配方…</source>
+            <translation>Save as new recipe...</translation>
+        </message>
+        <message>
+            <source>重命名…</source>
+            <translation>Rename...</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>设为缺省</source>
+            <translation>Set as Default</translation>
+        </message>
+        <message>
+            <source>开机先装缺省配方；没设缺省时开机装上次用的那份</source>
+            <translation>The default recipe is loaded at startup; without one, the last used recipe is loaded</translation>
+        </message>
+        <message>
+            <source>重新分号</source>
+            <translation>Renumber</translation>
+        </message>
+        <message>
+            <source>给编号冲突的这一份分一个新号（写进它的文件）；原件的号不动</source>
+            <translation>Gives this conflicting copy a new number (written into its file); the original keeps its number</translation>
+        </message>
+        <message>
+            <source>与正在跑的对比</source>
+            <translation>Compare with Running</translation>
+        </message>
+        <message>
+            <source>列出选中配方与正在跑的这份差在哪些参数（只读，不改任何一份）；对比表摆在右边</source>
+            <translation>Lists the parameters in which the selected recipe differs from the running one (read-only); the table shows on the right</translation>
+        </message>
+        <message>
+            <source>保护…</source>
+            <translation>Protection...</translation>
+        </message>
+        <message>
+            <source>给正在跑的方案加 / 改 / 去口令保护（同一流程的配方共用一把锁）：受保护的方案进调机态、改模板、配方对比要先输口令</source>
+            <translation>Adds / changes / removes password protection of the running solution (recipes of the same flow share one lock): protected solutions ask for the password before setup mode, template edits and recipe comparison</translation>
+        </message>
+        <message>
+            <source>在左边选一份配方，点「与正在跑的对比」：两份差在哪些参数列在这里；勾上要推的行，可以按正在跑那份的值写进同一流程的其它配方</source>
+            <translation>Select a recipe on the left and click "Compare with running": the differing parameters are listed here; check rows to push the running values into other recipes of the same flow</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::RecipePush</name>
         <message>
             <source>（未写，按缺省）</source>
             <translation>(not written, default)</translation>
+        </message>
+        <message>
+            <source>%1/%2.%3：这是连线，属于方案、所有配方共用（存盘即对全部配方生效），不用推</source>
+            <translation>%1/%2.%3: this is a connection; it belongs to the solution and is shared by all recipes (saving applies it to every recipe), so it is not pushed</translation>
         </message>
         <message>
             <source>%1/%2：这份配方没设定过这个节点（按缺省跑），整节点跳过</source>
@@ -28348,10 +32270,6 @@ If you are sure, click "Write Anyway"</translation>
     <context>
         <name>quartz::ui::RecipePushDialog</name>
         <message>
-            <source>写入其它配方</source>
-            <translation>Write to Other Recipes</translation>
-        </message>
-        <message>
             <source>把勾选的 %1 项参数（正在跑那份的现值）写进下面勾选的配方文件。只改文件，不动正在跑的这份（要改它去属性面板）；目标配方下次换型时生效。写之前会先备份原文件（.bak-时间）。</source>
             <translation>Write the %1 checked parameters (current values of the running recipe) into the recipe files checked below. Only the files change; the running recipe is untouched (change it in the property panel); the target recipes take effect at their next changeover. Each original file is backed up first (.bak-time).</translation>
         </message>
@@ -28360,12 +32278,12 @@ If you are sure, click "Write Anyway"</translation>
             <translation>What will be written (based on the target files as they are now):</translation>
         </message>
         <message>
-            <source>写入</source>
-            <translation>Write</translation>
+            <source>‹ 回到对比</source>
+            <translation>‹ Back to comparison</translation>
         </message>
         <message>
-            <source>取消</source>
-            <translation>Cancel</translation>
+            <source>写入</source>
+            <translation>Write</translation>
         </message>
         <message>
             <source>读不了这份配方：%1</source>
@@ -28374,6 +32292,10 @@ If you are sure, click "Write Anyway"</translation>
         <message>
             <source>（没有勾选目标配方）</source>
             <translation>(no target recipe checked)</translation>
+        </message>
+        <message>
+            <source>「%1」：现在正在跑，没写（要改它去属性面板）</source>
+            <translation>"%1": it is running now, not written (change it in the property panel)</translation>
         </message>
         <message>
             <source>「%1」：读不了，没写（%2）</source>
@@ -28452,6 +32374,37 @@ Some recipes were not written; see the log</translation>
         <message>
             <source>改形状失败：%1</source>
             <translation>Failed to change the shape: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::RenameStationDialog</name>
+        <message>
+            <source>改工位名</source>
+            <translation>Rename station</translation>
+        </message>
+        <message>
+            <source>现在叫</source>
+            <translation>Current name</translation>
+        </message>
+        <message>
+            <source>改成</source>
+            <translation>New name</translation>
+        </message>
+        <message>
+            <source>同一方案的全部配方、界面布局、模板与版本库目录、整机存图设置会跟着改；历史记录与已存的图按旧名留着（曲线在这里断开）。发给 MES / PLC 的文本里的工位名会变。改名要停线重装；改错了可以在顶栏「↶ 撤销」改回去。</source>
+            <translation>All recipes of this solution, the screen layouts, the template and version folders and the machine image-saving settings are updated too; history records and saved images keep the old name (charts break here). The station name in text sent to MES / PLC changes. Renaming stops the line and reassembles; if it was a mistake, “↶ Undo” in the top bar renames it back.</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>改名</source>
+            <translation>Rename</translation>
+        </message>
+        <message>
+            <source>改不了这个名字</source>
+            <translation>Cannot use this name</translation>
         </message>
     </context>
     <context>
@@ -28736,6 +32689,10 @@ Reason: </translation>
             <translation>Editing templates requires setup mode and parameter editing: log in as engineer or administrator</translation>
         </message>
         <message>
+            <source>回到生产态：已交还 %1 控制</source>
+            <translation>Back in production mode: control returned to %1</translation>
+        </message>
+        <message>
             <source>先在画布上点一个节点，再点「模板设置」</source>
             <translation>First click a node on the canvas, then click "Template Setup"</translation>
         </message>
@@ -28746,10 +32703,6 @@ Reason: </translation>
         <message>
             <source>插件 已加载 %1 跳过 %2</source>
             <translation>Plugins: %1 loaded, %2 skipped</translation>
-        </message>
-        <message>
-            <source>已交还 PLC：换成了没有「接管产线」权限的身份</source>
-            <translation>Returned to the PLC: the current user has no "Take over the line" permission</translation>
         </message>
         <message>
             <source>手动选点已确认：列 %1 · 行 %2</source>
@@ -28770,6 +32723,10 @@ Reason: </translation>
         <message>
             <source>切换配方</source>
             <translation>Switch Recipe</translation>
+        </message>
+        <message>
+            <source>已交还 %1：换成了没有「接管产线」权限的身份</source>
+            <translation>Returned to %1: the current user has no "Take over the line" permission</translation>
         </message>
         <message>
             <source>切换</source>
@@ -28796,48 +32753,162 @@ Reason: </translation>
             <translation>Manage Recipes</translation>
         </message>
         <message>
-            <source>配方管理</source>
-            <translation>Recipe Management</translation>
-        </message>
-        <message>
-            <source>另存为新配方…</source>
-            <translation>Save as New Recipe…</translation>
-        </message>
-        <message>
-            <source>重命名…</source>
-            <translation>Rename…</translation>
+            <source>已新建方案并切过去：%1</source>
+            <translation>New solution created and opened: %1</translation>
         </message>
         <message>
             <source>删除</source>
             <translation>Delete</translation>
         </message>
         <message>
+            <source>改上下限：%1 · %2</source>
+            <translation>Change limits: %1 · %2</translation>
+        </message>
+        <message>
+            <source>切配方「%1」→「%2」</source>
+            <translation>Switch recipe “%1” → “%2”</translation>
+        </message>
+        <message>
+            <source>没接方案库</source>
+            <translation>No recipe library connected</translation>
+        </message>
+        <message>
+            <source>编辑区里没应用的改动还没了断：先处理掉再撤销 / 重做</source>
+            <translation>Unapplied changes in the editor are not settled yet: deal with them first, then undo / redo</translation>
+        </message>
+        <message>
+            <source>换了配方（PLC / 远程换型），之前的撤销记录已作废</source>
+            <translation>Recipe switched (PLC / remote): the earlier undo history was discarded</translation>
+        </message>
+        <message>
+            <source>；不是从这里换的（PLC / 远程换型），之前的撤销记录已作废</source>
+            <translation>; not switched from here (PLC / remote), so the earlier undo history was discarded</translation>
+        </message>
+        <message>
+            <source>新建配方</source>
+            <translation>New recipe</translation>
+        </message>
+        <message>
+            <source>已经不在调机态，或没有「增删配方」权限了（框开着时登出了？）：关掉这个框、重新进调机态再建</source>
+            <translation>No longer in setup mode, or the "Manage recipes" permission is gone (logged out while the dialog was open?): close this dialog, re-enter setup mode and create it again</translation>
+        </message>
+        <message>
+            <source>配方已经建好（%1），但没换过去：%2
+在顶栏的配方下拉里选它就能换过去。</source>
+            <translation>The recipe was created (%1) but could not be switched to: %2
+Pick it in the recipe menu in the top bar to switch to it.</translation>
+        </message>
+        <message>
+            <source>已新建配方「%1」并换过去：%2 号</source>
+            <translation>New recipe "%1" created and opened: number %2</translation>
+        </message>
+        <message>
+            <source>。各工具用规格缺省，标「本配方尚未设定」，到各工具里设</source>
+            <translation>. Every tool uses its spec defaults and is marked "not yet set in this recipe"; set them in each tool</translation>
+        </message>
+        <message>
+            <source>。%1</source>
+            <translation>. %1</translation>
+        </message>
+        <message>
+            <source>新建配方「%1」</source>
+            <translation>New recipe “%1”</translation>
+        </message>
+        <message>
+            <source>对位 · %1 个位置 · %2</source>
+            <translation>Alignment · %1 positions · %2</translation>
+        </message>
+        <message>
+            <source>检测 · 未接相机</source>
+            <translation>Inspection · no camera</translation>
+        </message>
+        <message>
+            <source>检测 · %1</source>
+            <translation>Inspection · %1</translation>
+        </message>
+        <message>
+            <source>加工位</source>
+            <translation>Add station</translation>
+        </message>
+        <message>
+            <source>已经不在调机态，或没有「改流程」权限了（框开着时登出了？）：关掉这个框、重新进调机态再加</source>
+            <translation>No longer in setup mode, or the "Edit flow" permission is gone (logged out while the dialog was open?): close this dialog, re-enter setup mode and add it again</translation>
+        </message>
+        <message>
+            <source>加工位「%1」</source>
+            <translation>Add station “%1”</translation>
+        </message>
+        <message>
+            <source>已加工位「%1」</source>
+            <translation>Added station “%1”</translation>
+        </message>
+        <message>
+            <source>删除工位</source>
+            <translation>Delete station</translation>
+        </message>
+        <message>
+            <source>删除对位工位「%1」和它的拍照位置工位？</source>
+            <translation>Remove alignment station "%1" and its shot position stations?</translation>
+        </message>
+        <message>
+            <source>删除工位「%1」？</source>
+            <translation>Remove station "%1"?</translation>
+        </message>
+        <message>
+            <source>已经不在调机态，或没有「改流程」权限了（确认框开着时登出了？）：没删</source>
+            <translation>No longer in setup mode, or the "Edit flow" permission is gone (logged out while the confirmation was open?): nothing was removed</translation>
+        </message>
+        <message>
+            <source>删除工位「%1」</source>
+            <translation>Remove station “%1”</translation>
+        </message>
+        <message>
+            <source>已删除工位「%1」</source>
+            <translation>Removed station “%1”</translation>
+        </message>
+        <message>
+            <source>（这几份配方读不开，撤销时不会写回：%1）</source>
+            <translation> (these recipes cannot be read and will not be written back on undo: %1)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>撤销这一步</source>
+            <translation>Undo this step</translation>
+        </message>
+        <message>
+            <source>这一步之后又做了别的：用顶栏「↶ 撤销」一步步撤</source>
+            <translation>Other steps were done after this one: undo one step at a time with “↶ Undo” in the top bar</translation>
+        </message>
+        <message>
+            <source>改不了工位名：没接组合根</source>
+            <translation>Cannot rename the station: not wired to the application</translation>
+        </message>
+        <message>
+            <source>改工位名</source>
+            <translation>Rename station</translation>
+        </message>
+        <message>
+            <source>已经不在调机态，或没有「改流程」权限了（框开着时登出了？）：关掉这个框、重新进调机态再改</source>
+            <translation>No longer in setup mode, or the "edit flow" permission is gone (logged out while the dialog was open?): close this dialog and enter setup mode again</translation>
+        </message>
+        <message>
+            <source>工位改名「%1」→「%2」</source>
+            <translation>Rename station “%1” → “%2”</translation>
+        </message>
+        <message>
+            <source>已把工位「%1」改名为「%2」</source>
+            <translation>Renamed station “%1” to “%2”</translation>
+        </message>
+        <message>
             <source>设为缺省</source>
             <translation>Set as Default</translation>
         </message>
         <message>
-            <source>开机先装缺省配方；没设缺省时开机装上次用的那份</source>
-            <translation>The default recipe is loaded at startup; without one, the recipe used last time is loaded</translation>
-        </message>
-        <message>
             <source>与正在跑的对比</source>
             <translation>Compare with Running</translation>
-        </message>
-        <message>
-            <source>列出选中配方与正在跑的这份差在哪些参数（只读，不改任何一份）</source>
-            <translation>List the parameters where the selected recipe differs from the running one (read-only; nothing is changed)</translation>
-        </message>
-        <message>
-            <source>关闭</source>
-            <translation>Close</translation>
-        </message>
-        <message>
-            <source>保护…</source>
-            <translation>Protect…</translation>
-        </message>
-        <message>
-            <source>给正在跑的方案加 / 改 / 去口令保护（同一流程的配方共用一把锁）：受保护的方案进调机态、改模板、配方对比要先输口令</source>
-            <translation>Add / change / remove password protection on the running solution (recipes of the same flow share one lock): a protected solution asks for the password before setup, template edits and recipe comparison</translation>
         </message>
         <message>
             <source>加密码保护…</source>
@@ -28880,20 +32951,12 @@ Reason: </translation>
             <translation>Clear Default</translation>
         </message>
         <message>
-            <source>缺省配方</source>
-            <translation>Default Recipe</translation>
-        </message>
-        <message>
             <source>另存为新配方</source>
             <translation>Save as New Recipe</translation>
         </message>
         <message>
             <source>新配方的名字：</source>
             <translation>Name of the new recipe:</translation>
-        </message>
-        <message>
-            <source>另存为失败</source>
-            <translation>Save As Failed</translation>
         </message>
         <message>
             <source>已另存为新配方「%1」。
@@ -28926,16 +32989,8 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>New name:</translation>
         </message>
         <message>
-            <source>改名失败</source>
-            <translation>Rename Failed</translation>
-        </message>
-        <message>
             <source>删除配方</source>
             <translation>Delete Recipe</translation>
-        </message>
-        <message>
-            <source>删除失败</source>
-            <translation>Delete Failed</translation>
         </message>
         <message>
             <source>已删除配方 %1</source>
@@ -28978,8 +33033,48 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Saved as a new recipe but not switched to it: %1 (pick it in the top bar list later)</translation>
         </message>
         <message>
-            <source>切换失败</source>
-            <translation>Switch Failed</translation>
+            <source>另存为新配方并切过去：%1</source>
+            <translation>Saved as a new recipe and switched to it: %1</translation>
+        </message>
+        <message>
+            <source>改「%1」的拍照位置表</source>
+            <translation>Change the shot position table of "%1"</translation>
+        </message>
+        <message>
+            <source>改「%1」的卡槽</source>
+            <translation>Change the slots of "%1"</translation>
+        </message>
+        <message>
+            <source>改「%1」的机台设置</source>
+            <translation>Change the machine settings of "%1"</translation>
+        </message>
+        <message>
+            <source>改「%1」的机台设置：已生效</source>
+            <translation>Change the machine settings of "%1": in effect</translation>
+        </message>
+        <message>
+            <source>改「%1」的补偿量</source>
+            <translation>Change the offsets of "%1"</translation>
+        </message>
+        <message>
+            <source>清「%1」的 EWMA 偏置</source>
+            <translation>Clear the EWMA bias of "%1"</translation>
+        </message>
+        <message>
+            <source>记「%1」的抓取位</source>
+            <translation>Record the grip pose of "%1"</translation>
+        </message>
+        <message>
+            <source>清「%1」的示教槽 %2</source>
+            <translation>Clear teach slot %2 of "%1"</translation>
+        </message>
+        <message>
+            <source>设「%1」的基准「%2」</source>
+            <translation>Set reference "%2" of "%1"</translation>
+        </message>
+        <message>
+            <source>给「%1」导入机台图</source>
+            <translation>Import a machine drawing for "%1"</translation>
         </message>
         <message>
             <source>这里没有编辑区，改不了模板</source>
@@ -28992,6 +33087,74 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>报警：%1 — %2</source>
             <translation>Alarm: %1 — %2</translation>
+        </message>
+        <message>
+            <source>全部确认（%1 条）</source>
+            <translation>Acknowledge all (%1)</translation>
+        </message>
+        <message>
+            <source>整线：等第一件（%1）</source>
+            <translation>Line: waiting for the first part (%1)</translation>
+        </message>
+        <message>
+            <source>撤销 / 重做只在调机态</source>
+            <translation>Undo / redo only in setup mode</translation>
+        </message>
+        <message>
+            <source>「%1」的标定不进撤销：已离开调机态</source>
+            <translation>The calibration of "%1" is not on the undo stack: setup mode was left</translation>
+        </message>
+        <message>
+            <source>标定「%1」（撤销只撤标定结果，平台不走回去）</source>
+            <translation>Calibrate "%1" (undo only reverts the calibration result, the platform does not move back)</translation>
+        </message>
+        <message>
+            <source>「%1」标定完成</source>
+            <translation>"%1" calibrated</translation>
+        </message>
+        <message>
+            <source>「%1」的标定十分钟没做完：这一次不进撤销</source>
+            <translation>The calibration of "%1" did not finish within ten minutes: this one is not on the undo stack</translation>
+        </message>
+        <message>
+            <source>%1：已生效</source>
+            <translation>%1: in effect</translation>
+        </message>
+        <message>
+            <source>撤掉了上一笔（整个不要了点编辑条上的「取消」）</source>
+            <translation>Undid the last stroke (to drop the whole edit, click "Cancel" on the edit bar)</translation>
+        </message>
+        <message>
+            <source>这一次还没有画过笔可撤（整个不要了点编辑条上的「取消」）</source>
+            <translation>No stroke drawn yet to undo (to drop the whole edit, click "Cancel" on the edit bar)</translation>
+        </message>
+        <message>
+            <source>正在编辑掩模 / 负区域：先点编辑条上的「完成」或「取消」再重做</source>
+            <translation>Editing a mask / clutter region: click "Finish" or "Cancel" on the edit bar before redoing</translation>
+        </message>
+        <message>
+            <source>退出了重新框（没有改动；再按一次撤销上一步）</source>
+            <translation>Left redraw mode (nothing changed; press undo again to undo the previous step)</translation>
+        </message>
+        <message>
+            <source>已撤销：%1</source>
+            <translation>Undone: %1</translation>
+        </message>
+        <message>
+            <source>已重做：%1</source>
+            <translation>Redone: %1</translation>
+        </message>
+        <message>
+            <source>放弃撤销记录</source>
+            <translation>Drop undo history</translation>
+        </message>
+        <message>
+            <source>已放弃之前的撤销记录</source>
+            <translation>Dropped the earlier undo history</translation>
+        </message>
+        <message>
+            <source>图像源 · 图集</source>
+            <translation>Image source · Image set</translation>
         </message>
         <message>
             <source>当前身份没有「做标定」权限：精度体检已中止（走位步回起始轴位、还装配工位）</source>
@@ -29018,6 +33181,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>The precision check is not wired up</translation>
         </message>
         <message>
+            <source>精度体检在跑别的：等它做完再巡检</source>
+            <translation>The precision check is running something else: wait for it before patrolling</translation>
+        </message>
+        <message>
             <source>%1（已保护）</source>
             <translation>%1 (protected)</translation>
         </message>
@@ -29038,12 +33205,104 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Reset/align sent, waiting for slaves to confirm…</translation>
         </message>
         <message>
+            <source>选项卡页里的选项卡视图不展开（只一层）</source>
+            <translation>A tab view inside a tab page is not expanded (one level only)</translation>
+        </message>
+        <message>
+            <source>找不到开放项「%1」</source>
+            <translation>Exposed item "%1" not found</translation>
+        </message>
+        <message>
+            <source>曲线 %1：%2</source>
+            <translation>Curve %1: %2</translation>
+        </message>
+        <message>
+            <source>「%1」不是数值结果：函数图画不了</source>
+            <translation>"%1" is not a numeric result: the function plot cannot draw it</translation>
+        </message>
+        <message>
+            <source>界面文字已换成 %1；程序自己的文字下次启动换</source>
+            <translation>Screen texts are now in %1; the program's own texts change at the next start</translation>
+        </message>
+        <message>
+            <source>界面文字已换成 %1</source>
+            <translation>Screen texts are now in %1</translation>
+        </message>
+        <message>
+            <source>当前用户不能确认报警：换一个有「确认报警」权限的用户登录</source>
+            <translation>The current user cannot acknowledge alarms: log in as a user with the "Acknowledge alarms" permission</translation>
+        </message>
+        <message>
             <source>已确认 %1 条报警</source>
             <translation>Acknowledged %1 alarms</translation>
         </message>
         <message>
-            <source>回到生产态：已交还 PLC 控制</source>
-            <translation>Back in production mode: control returned to the PLC</translation>
+            <source>这个视图对「%1」只读</source>
+            <translation>This view is read-only for "%1"</translation>
+        </message>
+        <message>
+            <source>开放结果「%1」（%2 · %3）</source>
+            <translation>Exposed result "%1" (%2 · %3)</translation>
+        </message>
+        <message>
+            <source>「%1」这一件没有有效值：%2</source>
+            <translation>"%1" has no valid value for this part: %2</translation>
+        </message>
+        <message>
+            <source>「%1」这一件没有算（节点没跑到）</source>
+            <translation>"%1" was not computed for this part (the node did not run)</translation>
+        </message>
+        <message>
+            <source>「%1」还没有结果：工位「%2」还没跑过</source>
+            <translation>"%1" has no result yet: station "%2" has not run</translation>
+        </message>
+        <message>
+            <source>「%1」是文字，正常 / 异常判不了</source>
+            <translation>"%1" is text and cannot drive an OK / NOK light</translation>
+        </message>
+        <message>
+            <source>开放参数「%1」（%2 · %3）</source>
+            <translation>Exposed parameter "%1" (%2 · %3)</translation>
+        </message>
+        <message>
+            <source>是开放结果，只能看</source>
+            <translation>It is an exposed result and can only be viewed</translation>
+        </message>
+        <message>
+            <source>值「%1」不是这个参数要的类型</source>
+            <translation>Value "%1" does not match this parameter's type</translation>
+        </message>
+        <message>
+            <source>「%1」没改：%2</source>
+            <translation>"%1" not changed: %2</translation>
+        </message>
+        <message>
+            <source>「%1」已改为 %2，下一件起生效</source>
+            <translation>"%1" changed to %2, effective from the next part</translation>
+        </message>
+        <message>
+            <source>「%1」已改为 %2（%3），下一件起生效</source>
+            <translation>"%1" changed to %2 (%3), effective from the next part</translation>
+        </message>
+        <message>
+            <source>产线在跑时才能金标巡检</source>
+            <translation>Golden sample check only while the line runs</translation>
+        </message>
+        <message>
+            <source>已接管产线：期间 %1 的启停、复位命令不执行，用完记得「交还 %1」</source>
+            <translation>Line taken over: %1 start, stop and reset commands are not executed meanwhile; remember to "Return to %1" when done</translation>
+        </message>
+        <message>
+            <source>已交还 %1 控制</source>
+            <translation>Control returned to %1</translation>
+        </message>
+        <message>
+            <source>产线现在由 %1 控制。%2要先接管产线：接管期间 %1 的启停、复位命令不执行，回到生产态时自动交还。
+
+接管吗？</source>
+            <translation>%1 controls the line now. To %2 you must take over the line first: while taken over, %1 start, stop and reset commands are not executed; control returns automatically when you go back to production mode.
+
+Take over?</translation>
         </message>
         <message>
             <source>本次调机新停用：%1（生产中不检查）</source>
@@ -29052,18 +33311,6 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>离开调机态：精度体检已中止（走位步回起始轴位、还装配工位）</source>
             <translation>Left setup mode: the precision check was aborted (motion steps return to the start axis position and give the assembly station back)</translation>
-        </message>
-        <message>
-            <source>生产画面上没有摆工位栏：到调机态的「界面」里把它勾出来，再点一个节点</source>
-            <translation>The run screen has no station bar: tick it in "Layout" in setup mode, then click a node</translation>
-        </message>
-        <message>
-            <source>装配主干工步没有模板设置：在右栏属性面板改参数，跑用阶段板上的动作按钮</source>
-            <translation>Assembly trunk steps have no Template Setup: change parameters in the property panel on the right, and run with the action buttons on the stage board</translation>
-        </message>
-        <message>
-            <source>生产态打开模板设置</source>
-            <translation>open template settings in production</translation>
         </message>
         <message>
             <source>运行态不能%1；先切到「设置」</source>
@@ -29106,10 +33353,6 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>This station runs on a slave; limits changed here are not sent to the slave — change them on the slave</translation>
         </message>
         <message>
-            <source>当前身份没有「改参数」权限</source>
-            <translation>The current user has no "change parameters" permission</translation>
-        </message>
-        <message>
             <source>单次运行中：等这一单做完再换型</source>
             <translation>Single job running: switch recipes after it finishes</translation>
         </message>
@@ -29122,28 +33365,8 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Line: %1</translation>
         </message>
         <message>
-            <source>接管产线（期间 PLC 的启停、复位命令不执行）</source>
-            <translation>Take over the line (PLC start, stop and reset commands are not executed meanwhile)</translation>
-        </message>
-        <message>
             <source>运行一次（参与工位各出一条结果，做完回到就绪）</source>
             <translation>Run once (each participating station yields one result, then back to Ready)</translation>
-        </message>
-        <message>
-            <source>已接管产线：期间 PLC 的启停、复位命令不执行，用完记得「交还 PLC」</source>
-            <translation>Line taken over: PLC start, stop and reset commands are not executed meanwhile; remember to "Return to PLC" when done</translation>
-        </message>
-        <message>
-            <source>交还 PLC（%1 接管中）</source>
-            <translation>Return to PLC (taken over by %1)</translation>
-        </message>
-        <message>
-            <source>重新分号</source>
-            <translation>Renumber</translation>
-        </message>
-        <message>
-            <source>给编号冲突的这一份分一个新号（写进它的文件）；原件的号不动</source>
-            <translation>Give this conflicting copy a new number (written into its file); the original keeps its number</translation>
         </message>
         <message>
             <source>    ⚠ 编号冲突：文件里写的是 %1 号，暂用临时号（PLC 换不到）</source>
@@ -29174,6 +33397,18 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>The recipe library has %1 problem(s): %2</translation>
         </message>
         <message>
+            <source>生产画面上没有摆工位栏：到调机态的「界面」里从控件库把「工位节点栏」放进运行视图，再点一个节点</source>
+            <translation>The production screen has no station rail: in setup, open "UI" and put the "Station node rail" from the library into the run view, then click a node</translation>
+        </message>
+        <message>
+            <source>接管产线（期间 %1 的启停、复位命令不执行）</source>
+            <translation>Take over the line (%1 start, stop and reset commands are not executed meanwhile)</translation>
+        </message>
+        <message>
+            <source>交还 %1（%2 接管中）</source>
+            <translation>Return to %1 (taken over by %2)</translation>
+        </message>
+        <message>
             <source>调机态里不能交还：先回生产态（进调机带出的接管会自动交还）</source>
             <translation>Cannot return control in setup: go back to production first (a takeover made by entering setup is returned automatically)</translation>
         </message>
@@ -29190,12 +33425,20 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Taking over the line requires an engineer or administrator login</translation>
         </message>
         <message>
-            <source>已交还 PLC 控制</source>
-            <translation>Control returned to the PLC</translation>
-        </message>
-        <message>
             <source>停机需要工程师或管理员登录</source>
             <translation>Halting requires an engineer or administrator login</translation>
+        </message>
+        <message>
+            <source>当前用户不能改参数：换一个有「修改参数」权限的用户登录</source>
+            <translation>The current user cannot change parameters: log in as a user with the "Change Parameters" permission</translation>
+        </message>
+        <message>
+            <source>正在中止金标巡检…</source>
+            <translation>Aborting the golden sample check…</translation>
+        </message>
+        <message>
+            <source>当前身份没有「修改参数」权限</source>
+            <translation>The current user has no "Change Parameters" permission</translation>
         </message>
         <message>
             <source>停机</source>
@@ -29214,16 +33457,12 @@ Halt now?</translation>
             <translation>Line command failed: %1</translation>
         </message>
         <message>
-            <source>接管产线</source>
-            <translation>Take Over the Line</translation>
+            <source>产线状态刚变了（此刻：%1），这一下没有执行</source>
+            <translation>The line state just changed (now: %1); this click was not executed</translation>
         </message>
         <message>
-            <source>产线现在由 PLC 控制。%1要先接管产线：接管期间 PLC 的启停、复位命令不执行，回到生产态时自动交还。
-
-接管吗？</source>
-            <translation>The PLC controls the line now. To %1 you must take over the line first: while taken over, PLC start, stop and reset commands are not executed; control returns automatically when you go back to production mode.
-
-Take over?</translation>
+            <source>接管产线</source>
+            <translation>Take Over the Line</translation>
         </message>
         <message>
             <source>接管</source>
@@ -29302,6 +33541,156 @@ Take over?</translation>
             <translation>Limits</translation>
         </message>
         <message>
+            <source>；换了方案，之前的撤销记录已作废</source>
+            <translation>; switched to another solution, so the earlier undo history was discarded</translation>
+        </message>
+        <message>
+            <source>产线在跑：撤销 / 重做切配方会停线换型——先停线再撤，或在顶栏配方下拉里换</source>
+            <translation>The line is running: undoing / redoing a recipe switch would stop the line to switch — stop the line first, or switch with the recipe menu in the top bar</translation>
+        </message>
+        <message>
+            <source>配方「%1」已经不在方案库里了（删了，或改了名？）</source>
+            <translation>Recipe “%1” is no longer in the recipe library (deleted or renamed?)</translation>
+        </message>
+        <message>
+            <source>「%1」已经不是这个方案的配方了</source>
+            <translation>“%1” is no longer a recipe of this solution</translation>
+        </message>
+        <message>
+            <source>建方案要「增删配方」权限（工程师）：登录后点顶栏「新建方案…」</source>
+            <translation>Creating a solution needs the "Manage recipes" permission (engineer): log in, then click "New solution…" in the top bar</translation>
+        </message>
+        <message>
+            <source>新建方案</source>
+            <translation>New solution</translation>
+        </message>
+        <message>
+            <source>建不了配方目录 %1：%2</source>
+            <translation>Cannot create the recipe directory %1: %2</translation>
+        </message>
+        <message>
+            <source>没有「增删配方」权限了（框开着时登出了？）：关掉这个框、登录后再建</source>
+            <translation>The "Manage recipes" permission is gone (logged out while the dialog was open?): close this dialog, log in and try again</translation>
+        </message>
+        <message>
+            <source>没有新建方案：顶栏「新建方案…」随时可以再开</source>
+            <translation>No solution created: "New solution…" in the top bar opens the dialog again any time</translation>
+        </message>
+        <message>
+            <source>方案已经建好（%1），但没切过去：%2
+在顶栏的配方下拉里选它就能切过去。</source>
+            <translation>The solution was created (%1) but could not be switched to: %2
+Pick it in the recipe list in the top bar to switch to it.</translation>
+        </message>
+        <message>
+            <source>；之前的撤销记录已作废</source>
+            <translation>; the earlier undo history was discarded</translation>
+        </message>
+        <message>
+            <source>它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。删错了可以在顶栏「↶ 撤销」撤回。</source>
+            <translation>Its tool flow is removed too, and its parameters are cleared from the other recipes of the same flow. Templates and calibration folders stay on disk. If it was a mistake, “↶ Undo” in the top bar brings it back.</translation>
+        </message>
+        <message>
+            <source>已取消缺省配方</source>
+            <translation>Default recipe cleared</translation>
+        </message>
+        <message>
+            <source>已设为缺省配方：开机先装它</source>
+            <translation>Set as default recipe: loaded first at startup</translation>
+        </message>
+        <message>
+            <source>另存为失败：%1</source>
+            <translation>Save as failed: %1</translation>
+        </message>
+        <message>
+            <source>改名失败：%1</source>
+            <translation>Rename failed: %1</translation>
+        </message>
+        <message>
+            <source>已改名为「%1」</source>
+            <translation>Renamed to "%1"</translation>
+        </message>
+        <message>
+            <source>删除失败：%1</source>
+            <translation>Delete failed: %1</translation>
+        </message>
+        <message>
+            <source>正在跑的配方换了：右边的对比作废（要看就再点一次「与正在跑的对比」）</source>
+            <translation>The running recipe changed: the comparison on the right is void (click "Compare with running" again to see it)</translation>
+        </message>
+        <message>
+            <source>已经不在调机态</source>
+            <translation>no longer in setup mode</translation>
+        </message>
+        <message>
+            <source>当前身份不能增删改配方</source>
+            <translation>the current user cannot manage recipes</translation>
+        </message>
+        <message>
+            <source>上面还弹着别的框</source>
+            <translation>another dialog is still open</translation>
+        </message>
+        <message>
+            <source>切换失败：%1</source>
+            <translation>Switch failed: %1</translation>
+        </message>
+        <message>
+            <source>已切到「%1」</source>
+            <translation>Switched to "%1"</translation>
+        </message>
+        <message>
+            <source>系统设置页开着：先「‹ 返回」再撤销 / 重做</source>
+            <translation>System settings are open: press "‹ Back" before undo / redo</translation>
+        </message>
+        <message>
+            <source>打开更多设置</source>
+            <translation>open more settings</translation>
+        </message>
+        <message>
+            <source>装配主干工步没有更多设置：点阶段板上的卡片进它的面板改参数</source>
+            <translation>Assembly trunk steps have no more settings: click the card on the stage board to edit its parameters</translation>
+        </message>
+        <message>
+            <source>改「%1」</source>
+            <translation>Change “%1”</translation>
+        </message>
+        <message>
+            <source>（老格式方案）</source>
+            <translation>(old-format solutions)</translation>
+        </message>
+        <message>
+            <source>装配主干工步没有模板设置：点阶段板上的卡片进它的面板改参数，跑用阶段板上的动作按钮</source>
+            <translation>Assembly trunk steps have no template settings: click a card on the stage board to edit its parameters on its panel, and use the action buttons on the stage board to run</translation>
+        </message>
+        <message>
+            <source>打开模板设置</source>
+            <translation>Opening template setup</translation>
+        </message>
+        <message>
+            <source>没切到「%1」：编辑区上正在框选 / 编辑掩模，先点「完成」或「取消」</source>
+            <translation>Did not switch to "%1": a box or mask is being edited in the editor, click "Done" or "Cancel" first</translation>
+        </message>
+        <message>
+            <source>「%1」在工作台上调：参数在工作区，框选、训练、试跑都在这里</source>
+            <translation>Tune "%1" on the workbench: parameters are in the workspace, boxes, training and trial runs are all here</translation>
+        </message>
+        <message>
+            <source>%1要进调机态：需要工程师或管理员登录</source>
+            <translation>%1 needs setup mode: log in as engineer or administrator</translation>
+        </message>
+        <message>
+            <source>拿图集里的图试跑</source>
+            <translation>try an image set image</translation>
+        </message>
+        <message>
+            <source>没接上编辑区</source>
+            <translation>The editor is not connected</translation>
+        </message>
+        <message>
+            <source>‹ 阶段板</source>
+            <translation>‹ Stage board</translation>
+        </message>
+        <message>
             <source>下限</source>
             <translation>Min</translation>
         </message>
@@ -29312,6 +33701,10 @@ Take over?</translation>
         <message>
             <source>%1没写进去：%2</source>
             <translation>%1 not written: %2</translation>
+        </message>
+        <message>
+            <source>改「%1」的上下限</source>
+            <translation>Change the limits of “%1”</translation>
         </message>
         <message>
             <source>「%1」上下限已改为 %2，下一件起生效</source>
@@ -29451,6 +33844,109 @@ Take over?</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::SamplePanel</name>
+        <message>
+            <source>当前图加为 OK</source>
+            <translation>Add current image as OK</translation>
+        </message>
+        <message>
+            <source>当前图加为 NG</source>
+            <translation>Add current image as NG</translation>
+        </message>
+        <message>
+            <source>打开样本文件夹</source>
+            <translation>Open sample folder</translation>
+        </message>
+        <message>
+            <source>停止挑图</source>
+            <translation>Stop picking</translation>
+        </message>
+        <message>
+            <source>当前这张跑完就停；已经存下的照样入库（一步撤销）</source>
+            <translation>Stops after the current image; those already saved are kept (one undo step)</translation>
+        </message>
+        <message>
+            <source>训练</source>
+            <translation>Train</translation>
+        </message>
+        <message>
+            <source>本机（只在停线时）</source>
+            <translation>This machine (only while the line is stopped)</translation>
+        </message>
+        <message>
+            <source>训练机（推荐，不占生产机）</source>
+            <translation>Training machine (recommended, keeps the production PC free)</translation>
+        </message>
+        <message>
+            <source>部署到本配方</source>
+            <translation>Deploy to this recipe</translation>
+        </message>
+        <message>
+            <source>放弃</source>
+            <translation>Give up</translation>
+        </message>
+        <message>
+            <source>导入交付包…</source>
+            <translation>Import package...</translation>
+        </message>
+        <message>
+            <source>在姊妹项目里训好、导出的交付包（目录里有 manifest.json 与 model.hdl）：核对种类后拷进本配方并部署</source>
+            <translation>A delivery package trained and exported in the sister project (folder with manifest.json and model.hdl): checked for kind, copied into this recipe and deployed</translation>
+        </message>
+        <message>
+            <source>把这个工具最近一次试跑送进模型的那张图存进样本库</source>
+            <translation>Saves the image this tool fed to the model in its last trial run into the sample library</translation>
+        </message>
+        <message>
+            <source>注意：整件判 NG 不一定是这个工具看的那块有缺陷，分类 / 分割的标注在姊妹项目里再核一遍</source>
+            <translation>Note: a part judged NG does not necessarily have a defect where this tool looks; check the classification / segmentation labels again in the sister project</translation>
+        </message>
+        <message>
+            <source>从生产里挑 %1 张 OK</source>
+            <translation>Pick %1 OK from production</translation>
+        </message>
+        <message>
+            <source>从生产 NG 里挑 %1 张</source>
+            <translation>Pick %1 from production NG</translation>
+        </message>
+        <message>
+            <source>最近的生产图里按判定挑、跳过已在库里的，逐张试跑取送进模型的那张图</source>
+            <translation>Picks recent production images by verdict, skips those already in the library, and takes the image fed to the model from a trial run of each</translation>
+        </message>
+        <message>
+            <source>送去训练</source>
+            <translation>Send to training</translation>
+        </message>
+        <message>
+            <source>送去标注</source>
+            <translation>Send to labeling</translation>
+        </message>
+        <message>
+            <source>用样本库里的 OK 图起姊妹项目工程训练（异常检测只用良品）；训完评估、打包，等你部署</source>
+            <translation>Creates a sister project from the OK images in the sample library and trains it (anomaly detection uses good parts only); evaluates and packs it, then waits for you to deploy</translation>
+        </message>
+        <message>
+            <source>用样本库起一个姊妹项目工程：类别 / 缺陷在那边标注、训练、导出交付包，再点「导入交付包…」</source>
+            <translation>Creates a sister project from the sample library: label classes / defects there, train, export the delivery package, then click "Import package..."</translation>
+        </message>
+        <message>
+            <source>姊妹项目：没配（点这里选 QuartzDLTool.exe）</source>
+            <translation>Sister project: not configured (click to choose QuartzDLTool.exe)</translation>
+        </message>
+        <message>
+            <source>姊妹项目：%1</source>
+            <translation>Sister project: %1</translation>
+        </message>
+        <message>
+            <source>训练机共享目录：没配（点这里选）</source>
+            <translation>Training machine shared folder: not configured (click to choose)</translation>
+        </message>
+        <message>
+            <source>训练机共享目录：%1</source>
+            <translation>Training machine shared folder: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::ScreenLayout</name>
         <message>
             <source>工位画面</source>
@@ -29505,6 +34001,10 @@ Take over?</translation>
             <translation>Template status</translation>
         </message>
         <message>
+            <source>右栏页签</source>
+            <translation>Side tabs</translation>
+        </message>
+        <message>
             <source>数值</source>
             <translation>Value</translation>
         </message>
@@ -29520,120 +34020,143 @@ Take over?</translation>
             <source>单工位画面</source>
             <translation>Single Station View</translation>
         </message>
-        <message>
-            <source>面板至少要占 1 × 1 格</source>
-            <translation>A panel must take at least 1 × 1 cell</translation>
-        </message>
-        <message>
-            <source>超出屏幕范围（%1 × %2 格）</source>
-            <translation>Outside the screen (%1 × %2 cells)</translation>
-        </message>
-        <message>
-            <source>与「%1」重叠了</source>
-            <translation>Overlaps "%1"</translation>
-        </message>
-        <message>
-            <source>没有「%1」这块面板</source>
-            <translation>No panel "%1"</translation>
-        </message>
-        <message>
-            <source>屏幕上一格空地都没有了，先把别的面板缩小或隐藏</source>
-            <translation>No free cell left on the screen; shrink or hide other panels first</translation>
-        </message>
-        <message>
-            <source>没有「%1」这种控件</source>
-            <translation>No widget kind "%1"</translation>
-        </message>
-        <message>
-            <source>「%1」是内建面板，只能隐藏不能删</source>
-            <translation>"%1" is a built-in panel; it can only be hidden, not deleted</translation>
-        </message>
     </context>
     <context>
-        <name>quartz::ui::SettingsDialog</name>
+        <name>quartz::ui::SetupGateDialog</name>
         <message>
-            <source>系统设置</source>
-            <translation>System Settings</translation>
+            <source>进调机</source>
+            <translation>Enter setup</translation>
         </message>
         <message>
-            <source>启动后自动运行工位</source>
-            <translation>Run stations automatically on startup</translation>
+            <source>%1要先过这几项（只列这一次真要问的）：</source>
+            <translation>%1 first needs the following (only what is needed this time):</translation>
         </message>
         <message>
-            <source>勾选：程序启动即装配并启动全部工位（无人值守产线用）；不勾选：启动后停在「已停止」，由顶栏「启动」手动开始（调试期用）。下次启动生效，本次运行不受影响。</source>
-            <translation>Checked: all stations are assembled and started as soon as Quartz starts (for unattended lines). Unchecked: stations stay "Stopped" after startup and are started with "Start" on the top bar (for debugging). Takes effect on the next startup; the current run is not affected.</translation>
+            <source>身份：用工程师或管理员账号登录</source>
+            <translation>Identity: log in with an engineer or administrator account</translation>
         </message>
         <message>
-            <source>改参数后自动重跑这个节点</source>
-            <translation>Re-run the node automatically after a parameter change</translation>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
         </message>
         <message>
-            <source>勾选：节点设置窗口里、以及主窗口试跑之后，改一个参数停手 0.3 秒就自动重跑这个节点，图上立刻看到效果；不勾选：改完手动点运行（大图或慢算子时用）。立即生效。</source>
-            <translation>Checked: in the node setup window, and after a trial run in the main window, the node re-runs 0.3 s after you stop editing a parameter, so the image shows the effect at once. Unchecked: run it manually after editing (for large images or slow tools). Takes effect immediately.</translation>
+            <source>用户</source>
+            <translation>User</translation>
         </message>
         <message>
-            <source>无人操作时自动退回操作员，闲置</source>
-            <translation>Return to Operator automatically when idle for</translation>
+            <source>口令</source>
+            <translation>Password</translation>
         </message>
         <message>
-            <source> 分钟</source>
-            <translation> min</translation>
+            <source>口令太弱：口令与用户名相同（出厂缺省口令，谁都猜得到）</source>
+            <translation>Weak password: the password equals the user name (factory default, anyone can guess it)</translation>
         </message>
         <message>
-            <source>勾选：工程师或管理员登录后，整台电脑超过这么久没有键盘鼠标输入，就退回操作员——离开调机态，节点设置窗口里没点「确定」的改动按「取消」退回。到点前 30 秒底栏先提示，动一下即取消。盯着实时画面调机、长时间不碰键鼠的现场别勾，或把时间放长。立即生效。</source>
-            <translation>Checked: after an engineer or administrator logs in, if the computer gets no keyboard or mouse input for this long, the session returns to Operator: setup mode is left, and changes not confirmed with "OK" in the node setup window are reverted as with "Cancel". The bottom bar warns 30 s before; any input cancels it. Leave this off, or use a longer time, where engineers watch the live view for long periods without touching the keyboard or mouse. Takes effect immediately.</translation>
+            <source>这次先不改（以后登录只在底栏提醒）</source>
+            <translation>Not now (later logins only remind in the footer)</translation>
         </message>
         <message>
-            <source>界面语言</source>
-            <translation>Language</translation>
+            <source>新口令</source>
+            <translation>New password</translation>
         </message>
         <message>
-            <source>界面文字用哪种语言。重启 Quartz 后生效，本次运行不变；日志、审计与导出的记录不随语言变。</source>
-            <translation>Language of the user interface. Takes effect after restarting Quartz; the current run is unchanged. Logs, audit records and exports do not change with the language.</translation>
+            <source>再输一次</source>
+            <translation>Enter again</translation>
         </message>
         <message>
-            <source>存储与存图…</source>
-            <translation>Storage and Image Saving…</translation>
+            <source>方案口令：「%1」受口令保护</source>
+            <translation>Solution password: "%1" is password protected</translation>
         </message>
         <message>
-            <source>检测记录写库、按全部 / OK / NG / 抽样存图、按日期分目录、磁盘配额与自动清理、导出 CSV</source>
-            <translation>Inspection records to the database; save all / OK / NG / sampled images in date folders; disk quota and automatic cleanup; CSV export</translation>
+            <source>方案口令</source>
+            <translation>Solution password</translation>
         </message>
         <message>
-            <source>用户管理…</source>
-            <translation>User Management…</translation>
+            <source>接管产线</source>
+            <translation>Take Over the Line</translation>
         </message>
         <message>
-            <source>查看日志…</source>
-            <translation>View Logs…</translation>
+            <source>产线现在由 %1 控制：接管期间它的启停、复位命令不执行，回到生产态时自动交还。</source>
+            <translation>The line is controlled by %1: while taken over its start/stop and reset commands are not executed; control returns automatically in production mode.</translation>
         </message>
         <message>
-            <source>导出诊断包…</source>
-            <translation>Export Diagnostic Package…</translation>
-        </message>
-        <message>
-            <source>把最近的日志、审计、崩溃转储、当前方案与环境信息打成一包（logs 旁的 diag 目录），报障时发给我们</source>
-            <translation>Pack recent logs, audit records, crash dumps, the current recipe and environment info into one package (the diag folder next to logs); send it to us when reporting a problem</translation>
-        </message>
-        <message>
-            <source>导出失败：%1</source>
-            <translation>Export failed: %1</translation>
-        </message>
-        <message>
-            <source>已导出：%1</source>
-            <translation>Exported: %1</translation>
-        </message>
-        <message>
-            <source>打开文件夹</source>
-            <translation>Open Folder</translation>
-        </message>
-        <message>
-            <source>确定</source>
-            <translation>OK</translation>
+            <source>进入调机</source>
+            <translation>Enter Setup</translation>
         </message>
         <message>
             <source>取消</source>
             <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>用户表不可用（与备份都读不出），暂时无法登录，产线照常以操作员运行。请联系管理员处理（见报警与日志）</source>
+            <translation>The user table is unavailable (neither it nor its backup can be read), so login is unavailable for now; the line keeps running as operator. Contact an administrator (see alarms and the log)</translation>
+        </message>
+        <message>
+            <source>账户「%1」的口令还是与用户名相同，谁都猜得到——系统设置 › 用户里改</source>
+            <translation>The password of account "%1" still equals the user name, anyone can guess it - change it in System Settings › Users</translation>
+        </message>
+        <message>
+            <source>用户名或口令不对</source>
+            <translation>Wrong user name or password</translation>
+        </message>
+        <message>
+            <source>「%1」是操作员账号，不能进调机：用工程师或管理员账号</source>
+            <translation>"%1" is an operator account and cannot enter setup: use an engineer or administrator account</translation>
+        </message>
+        <message>
+            <source>身份：%1（进入调机时登录）</source>
+            <translation>Identity: %1 (logged in when entering setup)</translation>
+        </message>
+        <message>
+            <source>口令与用户名一样：在下面改一个新口令，或勾「这次先不改」，再点「进入调机」</source>
+            <translation>The password equals the user name: set a new password below, or tick "Not now", then click "Enter setup"</translation>
+        </message>
+        <message>
+            <source>口令没有存下来：%1</source>
+            <translation>The password was not saved: %1</translation>
+        </message>
+        <message>
+            <source>没接上用户表</source>
+            <translation>The user table is not connected</translation>
+        </message>
+        <message>
+            <source>口令已修改</source>
+            <translation>Password changed</translation>
+        </message>
+        <message>
+            <source>产线受 %1 控制：勾上「接管产线」才能进调机</source>
+            <translation>The line is controlled by %1: tick "Take over the line" to enter setup</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SetupStationList</name>
+        <message>
+            <source>＋ 加工位</source>
+            <translation>+ Add station</translation>
+        </message>
+        <message>
+            <source>加一个检测或对位工位（工位数现场定；同一方案的所有配方共用）</source>
+            <translation>Add an inspection or alignment station (the number of stations is decided on site; shared by all recipes of the solution)</translation>
+        </message>
+        <message>
+            <source>改名…</source>
+            <translation>Rename…</translation>
+        </message>
+        <message>
+            <source>改选中工位的名字（同一方案的全部配方、布局、模板目录一起改；也可以双击工位行）</source>
+            <translation>Rename the selected station (all recipes, layouts and template folders of this solution are updated too; you can also double-click the row)</translation>
+        </message>
+        <message>
+            <source>删除工位</source>
+            <translation>Delete station</translation>
+        </message>
+        <message>
+            <source>删掉选中的工位（装配工位连它的位置工位一起删；同一流程其它配方里它的参数一并清掉）</source>
+            <translation>Remove the selected station (an assembly station goes with its position stations; its parameters are cleared from the other recipes of the same flow)</translation>
+        </message>
+        <message>
+            <source>工位（%1 个，现场自己加减）</source>
+            <translation>Stations (%1; add or remove on site)</translation>
         </message>
     </context>
     <context>
@@ -29732,6 +34255,116 @@ Take over?</translation>
         <message>
             <source>口令不对</source>
             <translation>Wrong password</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SourceCameraEdit</name>
+        <message>
+            <source>相机 %1 没收 %2（%3）——方案已放回，重装相机后按方案生效</source>
+            <translation>Camera %1 did not take %2 (%3) - the solution was put back and applies after the camera is reassembled</translation>
+        </message>
+        <message>
+            <source>没接相机</source>
+            <translation>no camera connected</translation>
+        </message>
+        <message>
+            <source>相机 %1 没写进方案（是缺省模拟相机）：先在顶栏「设备」里把它加入方案</source>
+            <translation>Camera %1 is not in the solution (it is the default simulated camera): add it to the solution in Devices on the top bar first</translation>
+        </message>
+        <message>
+            <source>没接相机：%1 改不了</source>
+            <translation>No camera connected: %1 cannot be changed</translation>
+        </message>
+        <message>
+            <source>%1 没写进相机：%2</source>
+            <translation>%1 was not written to the camera: %2</translation>
+        </message>
+        <message>
+            <source>%1 没写进方案：%2</source>
+            <translation>%1 was not written into the solution: %2</translation>
+        </message>
+        <message>
+            <source>改相机 %1 的%2</source>
+            <translation>Change %2 of camera %1</translation>
+        </message>
+        <message>
+            <source>%1 = %2 已生效</source>
+            <translation>%1 = %2 is in effect</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SourceCameraPanel</name>
+        <message>
+            <source>相机此刻读不回（没开 / 不认这个参数）：显示的是方案里的值；只改方案（下次打开生效）在顶栏「设备」里改%1</source>
+            <translation>The camera cannot be read right now (not open / does not know this parameter): showing the solution value; to change only the solution (applies next time the camera opens) use Devices on the top bar%1</translation>
+        </message>
+        <message>
+            <source>（%1）</source>
+            <translation> (%1)</translation>
+        </message>
+        <message>
+            <source>相机说这个参数此刻只读（自动模式开着？）</source>
+            <translation>The camera reports this parameter as read-only right now (auto mode on?)</translation>
+        </message>
+        <message>
+            <source>相机 %1 没写进方案（是缺省模拟相机）：先在顶栏「设备」里把它加入方案</source>
+            <translation>Camera %1 is not in the solution (it is the default simulated camera): add it to the solution in Devices on the top bar first</translation>
+        </message>
+        <message>
+            <source>相机</source>
+            <translation>Camera</translation>
+        </message>
+        <message>
+            <source>曝光</source>
+            <translation>exposure</translation>
+        </message>
+        <message>
+            <source>增益</source>
+            <translation>Gain</translation>
+        </message>
+        <message>
+            <source>%1（主）</source>
+            <translation>%1 (main)</translation>
+        </message>
+        <message>
+            <source> µs</source>
+            <translation> µs</translation>
+        </message>
+        <message>
+            <source> dB</source>
+            <translation> dB</translation>
+        </message>
+        <message>
+            <source>像素当量：%1 mm/px（工位标定）</source>
+            <translation>Pixel size: %1 mm/px (station calibration)</translation>
+        </message>
+        <message>
+            <source>像素当量：标定文件没装载（工位没起来，或文件坏了）</source>
+            <translation>Pixel size: the calibration file is not loaded (station not running, or the file is broken)</translation>
+        </message>
+        <message>
+            <source>像素当量：没标定</source>
+            <translation>Pixel size: not calibrated</translation>
+        </message>
+        <message>
+            <source>去标定…</source>
+            <translation>Calibrate…</translation>
+        </message>
+        <message>
+            <source>%1 读</source>
+            <translation>%1 reads</translation>
+        </message>
+        <message>
+            <source>第一台（%1）</source>
+            <translation>First camera (%1)</translation>
+        </message>
+        <message>
+            <source>第一台</source>
+            <translation>First camera</translation>
+        </message>
+        <message>
+            <source>%1（不在工位相机里）</source>
+            <translation>%1 (not one of the station cameras)</translation>
         </message>
     </context>
     <context>
@@ -30131,7 +34764,7 @@ Take over?</translation>
         </message>
     </context>
     <context>
-        <name>quartz::ui::StorageSettingsDialog</name>
+        <name>quartz::ui::StorageSettingsPanel</name>
         <message>
             <source>BMP（无损、最快：20 MP 约 41 ms / 19 MB）</source>
             <translation>BMP (lossless, fastest: 20 MP about 41 ms / 19 MB)</translation>
@@ -30173,8 +34806,8 @@ Take over?</translation>
             <translation>Sample</translation>
         </message>
         <message>
-            <source>存储与存图</source>
-            <translation>Storage and Image Saving</translation>
+            <source>数据根目录没改：输完按回车（或用「浏览…」选）才算数</source>
+            <translation>Data root not changed: press Enter after typing (or pick it with "Browse...")</translation>
         </message>
         <message>
             <source>落盘：检测记录写进记录库，按下面的条件存图</source>
@@ -30249,16 +34882,8 @@ Take over?</translation>
             <translation>OK format</translation>
         </message>
         <message>
-            <source>不在当前方案里（别的方案有这个工位名）</source>
-            <translation>Not in the current recipe (another recipe has this station name)</translation>
-        </message>
-        <message>
-            <source>跟随缺省</source>
-            <translation>Follow default</translation>
-        </message>
-        <message>
             <source>存图</source>
-            <translation>Image Saving</translation>
+            <translation>Images</translation>
         </message>
         <message>
             <source>不限</source>
@@ -30345,10 +34970,6 @@ Take over?</translation>
             <translation>One row per inspection: time, station, recipe, part number, verdict, duration, image path and what happened to the image (saved / rejected / write failed / cleaned up / saving stopped), all check items, and the nodes that did not pass with reasons. About 1 KB per row; at 10 parts/second about 0.9 GB a day (not counted in the image limit). Takes effect immediately.</translation>
         </message>
         <message>
-            <source>全部工位</source>
-            <translation>All stations</translation>
-        </message>
-        <message>
             <source>导出 CSV…</source>
             <translation>Export CSV…</translation>
         </message>
@@ -30367,14 +34988,6 @@ Take over?</translation>
         <message>
             <source>导出检测记录</source>
             <translation>Export Inspection Records</translation>
-        </message>
-        <message>
-            <source>已导出 %1 行：%2</source>
-            <translation>Exported %1 rows: %2</translation>
-        </message>
-        <message>
-            <source>导出失败：%1</source>
-            <translation>Export failed: %1</translation>
         </message>
         <message>
             <source>记录与导出</source>
@@ -30407,12 +35020,20 @@ After resuming, images and records older than the retention days are deleted in 
             <translation>Status</translation>
         </message>
         <message>
-            <source>确定</source>
-            <translation>OK</translation>
+            <source>全部工位</source>
+            <translation>All stations</translation>
         </message>
         <message>
-            <source>取消</source>
-            <translation>Cancel</translation>
+            <source>不在当前方案里（别的方案有这个工位名）</source>
+            <translation>Not in the current recipe (another recipe has this station name)</translation>
+        </message>
+        <message>
+            <source>跟随缺省</source>
+            <translation>Follow default</translation>
+        </message>
+        <message>
+            <source>数据根目录没改：%1</source>
+            <translation>Data root not changed: %1</translation>
         </message>
         <message>
             <source>这些改动会让清理删得更多：
@@ -30439,6 +35060,85 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>确认清理设置</source>
             <translation>Confirm Cleanup Settings</translation>
+        </message>
+        <message>
+            <source>清理设置没改</source>
+            <translation>Cleanup settings not changed</translation>
+        </message>
+        <message>
+            <source>没接上存储设置的保存</source>
+            <translation>Saving storage settings is not connected</translation>
+        </message>
+        <message>
+            <source>保存失败：%1</source>
+            <translation>Save failed: %1</translation>
+        </message>
+        <message>
+            <source>正在导出…</source>
+            <translation>Exporting…</translation>
+        </message>
+        <message>
+            <source>导出时出了异常</source>
+            <translation>An exception occurred during export</translation>
+        </message>
+        <message>
+            <source>已导出 %1 行：%2</source>
+            <translation>Exported %1 rows: %2</translation>
+        </message>
+        <message>
+            <source>导出失败：%1</source>
+            <translation>Export failed: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::SystemSettingsPage</name>
+        <message>
+            <source>‹ 返回</source>
+            <translation>‹ Back</translation>
+        </message>
+        <message>
+            <source>系统设置</source>
+            <translation>System Settings</translation>
+        </message>
+        <message>
+            <source>改了就生效、记进审计；系统设置不进调机的撤销（Ctrl+Z 撤的是方案 / 配方的改动），要回去就改回去</source>
+            <translation>Changes take effect at once and are audited; system settings are not on the commissioning undo stack (Ctrl+Z undoes solution / recipe changes) - change them back to revert</translation>
+        </message>
+        <message>
+            <source>常规</source>
+            <translation>General</translation>
+        </message>
+        <message>
+            <source>存储与存图</source>
+            <translation>Storage and Image Saving</translation>
+        </message>
+        <message>
+            <source>用户</source>
+            <translation>User</translation>
+        </message>
+        <message>
+            <source>日志与诊断</source>
+            <translation>Logs and diagnostics</translation>
+        </message>
+        <message>
+            <source>导出诊断包…</source>
+            <translation>Export Diagnostic Package…</translation>
+        </message>
+        <message>
+            <source>把最近的日志、审计、崩溃转储、当前方案与环境信息打成一包（logs 旁的 diag 目录），报障时发给我们</source>
+            <translation>Pack recent logs, audit records, crash dumps, the current recipe and environment info into one package (the diag folder next to logs); send it to us when reporting a problem</translation>
+        </message>
+        <message>
+            <source>导出失败：%1</source>
+            <translation>Export failed: %1</translation>
+        </message>
+        <message>
+            <source>已导出：%1</source>
+            <translation>Exported: %1</translation>
+        </message>
+        <message>
+            <source>打开文件夹</source>
+            <translation>Open Folder</translation>
         </message>
     </context>
     <context>
@@ -30564,6 +35264,41 @@ Deleted images cannot be recovered. Change anyway?</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::TemplateAuto</name>
+        <message>
+            <source>最弱 %1（%2 张实拍 + 训练图）− %3，钳 %4–%5</source>
+            <translation>weakest %1 (%2 real shots + training image) − %3, clamped to %4–%5</translation>
+        </message>
+        <message>
+            <source>只有训练图（%1）− %2，钳 %3–%4</source>
+            <translation>training image only (%1) − %2, clamped to %3–%4</translation>
+        </message>
+        <message>
+            <source>实拍最大 %1°（%2 张），留 %3°，至少 ±%4°</source>
+            <translation>largest real angle %1° (%2 shots), plus %3°, at least ±%4°</translation>
+        </message>
+        <message>
+            <source>只有训练图：±%1°</source>
+            <translation>training image only: ±%1°</translation>
+        </message>
+        <message>
+            <source>只有训练图（没有最近的生产图）：自动的最低分数与角度只按这一张定——跑几件再训一次更准</source>
+            <translation>Training image only (no recent production images): the automatic minimum score and angle come from this one image - run a few parts and train again for better values</translation>
+        </message>
+        <message>
+            <source>金字塔 %1 层比自动的 %2 层少：粗搜索会慢很多——勾回「自动」</source>
+            <translation>%1 pyramid levels is fewer than the automatic %2: the coarse search gets much slower - tick "Auto" again</translation>
+        </message>
+        <message>
+            <source>模型只有 %1 个点：对比度 %2 可能偏高——调低或勾「自动」</source>
+            <translation>The model has only %1 points: contrast %2 may be too high - lower it or tick "Auto"</translation>
+        </message>
+        <message>
+            <source>角度只查 %1°～%2°（正方向）：来料往负方向偏一点就找不到——勾「自动」按实拍对称留余量</source>
+            <translation>Angles searched only from %1° to %2° (positive side): parts turned slightly the other way are missed - tick "Auto" for a symmetric range from real shots</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::TemplateBundle</name>
         <message>
             <source>文件不在：%1</source>
@@ -30674,6 +35409,45 @@ Deleted images cannot be recovered. Change anyway?</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::TemplateEffect</name>
+        <message>
+            <source>未登记</source>
+            <translation>Unregistered</translation>
+        </message>
+        <message>
+            <source>%1 点 / 顶层 %2</source>
+            <translation>%1 points / top level %2</translation>
+        </message>
+        <message>
+            <source>金字塔 %1 层</source>
+            <translation>%1 pyramid levels</translation>
+        </message>
+        <message>
+            <source>评估 %1 ms</source>
+            <translation>evaluation %1 ms</translation>
+        </message>
+        <message>
+            <source>找到 · 分数 %1 ≥ 判定线 %2 · 角度 %3°</source>
+            <translation>found · score %1 ≥ threshold %2 · angle %3°</translation>
+        </message>
+        <message>
+            <source>没找到：这张图上没有像它的东西（判定线 %1）</source>
+            <translation>not found: nothing like it in this image (threshold %1)</translation>
+        </message>
+        <message>
+            <source>没找到：最高 %1 &lt; 判定线 %2</source>
+            <translation>not found: best %1 &lt; threshold %2</translation>
+        </message>
+        <message>
+            <source> · 比调之前差：%1</source>
+            <translation> · worse than before: %1</translation>
+        </message>
+        <message>
+            <source>没跑成：%1</source>
+            <translation>Did not run: %1</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::TemplateEntries</name>
         <message>
             <source> · 本品种没有模板</source>
@@ -30694,6 +35468,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>料</source>
             <translation>Part</translation>
+        </message>
+        <message>
+            <source>目标+对象</source>
+            <translation>Target+object</translation>
         </message>
         <message>
             <source>%1 · 装配</source>
@@ -30833,6 +35611,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>clutter region</translation>
         </message>
         <message>
+            <source>擦边</source>
+            <translation>Erase edge</translation>
+        </message>
+        <message>
             <source>画负区域（模型外不该出现边缘的地方，形状匹配据此压低误匹配的分数）：新图形 → 加入 / 擦除 → 完成；改了要训练</source>
             <translation>Draw the clutter region (where no edges should appear outside the model; shape matching lowers the score of false matches there): New shape → Add / Erase → Done; changes need training</translation>
         </message>
@@ -30849,12 +35631,20 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Click to set the origin: shape matching needs training; a BV reference point takes effect at once</translation>
         </message>
         <message>
+            <source>在训练图上点模型的边（绿色轮廓）：短的整条、长的那一段去掉（落到掩模里），对比度锁住、原点不动，调机时马上重训</source>
+            <translation>Click a model edge (green contour) on the training image: a short one goes whole, a long one loses that stretch (into the mask); contrast is locked, the origin stays, and commissioning retrains right away</translation>
+        </message>
+        <message>
             <source>重新框</source>
             <translation>Redraw</translation>
         </message>
         <message>
             <source>在图上按住拖出一个新的模型框</source>
             <translation>Press and drag on the image to draw a new model box</translation>
+        </message>
+        <message>
+            <source>取样</source>
+            <translation>Sample</translation>
         </message>
         <message>
             <source>图像</source>
@@ -30957,6 +35747,58 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>(%1, %2) px (not trained)</translation>
         </message>
         <message>
+            <source>自动：下次训练按最近的生产图定</source>
+            <translation>Auto: set from recent production images at the next training</translation>
+        </message>
+        <message>
+            <source>自动：%1</source>
+            <translation>Auto: %1</translation>
+        </message>
+        <message>
+            <source>按实拍定：最弱的真实实例 − 0.05，钳 0.30–0.80</source>
+            <translation>From real shots: weakest real instance − 0.05, clamped to 0.30–0.80</translation>
+        </message>
+        <message>
+            <source>按实拍定：对称，半宽 = 实拍最大角 + 5°，至少 ±10°</source>
+            <translation>From real shots: symmetric, half width = largest real angle + 5°, at least ±10°</translation>
+        </message>
+        <message>
+            <source>建模参数（改了马上重训）</source>
+            <translation>Model parameters (retrain on change)</translation>
+        </message>
+        <message>
+            <source>场景：%1</source>
+            <translation>Scene: %1</translation>
+        </message>
+        <message>
+            <source>高级（%1 项）▾</source>
+            <translation>Advanced (%1) ▾</translation>
+        </message>
+        <message>
+            <source>高级（%1 项）▸</source>
+            <translation>Advanced (%1) ▸</translation>
+        </message>
+        <message>
+            <source>已生效，但比调之前差：%1</source>
+            <translation>Live, but worse than before: %1</translation>
+        </message>
+        <message>
+            <source>自动 = %1：%2</source>
+            <translation>Auto = %1: %2</translation>
+        </message>
+        <message>
+            <source>自动 = %1</source>
+            <translation>Auto = %1</translation>
+        </message>
+        <message>
+            <source>自动</source>
+            <translation>Auto</translation>
+        </message>
+        <message>
+            <source>自动（%1）</source>
+            <translation>Auto (%1)</translation>
+        </message>
+        <message>
             <source>现场改模板 · %1</source>
             <translation>Template fix on site · %1</translation>
         </message>
@@ -30965,8 +35807,40 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Retrain with the current frame: backtests automatically on recent production images and goes live only if it passes (from the next part on); otherwise the online version stays and the reason is shown</translation>
         </message>
         <message>
+            <source>这一条现在不能取样：选一条匹配模板、工具选「模型框」，有图且不在训练</source>
+            <translation>This entry cannot be sampled now: select a matching template, choose the Model box tool, with an image and no training running</translation>
+        </message>
+        <message>
+            <source>图上正在编辑：先完成或取消再取样</source>
+            <translation>The image is being edited: finish or cancel before sampling</translation>
+        </message>
+        <message>
+            <source>%1——照样能当模型框（单击）</source>
+            <translation>%1 — still usable as the model box (click)</translation>
+        </message>
+        <message>
+            <source>%1——单击当模型框，再点「训练」</source>
+            <translation>%1 — click to use it as the model box, then click Train</translation>
+        </message>
+        <message>
+            <source>已框模型：%1——点「训练」生效（本页一次框一个模型，Ctrl 单击同单击）</source>
+            <translation>Model boxed: %1 — click Train to apply (this page boxes one model at a time, Ctrl+click works like a click)</translation>
+        </message>
+        <message>
+            <source>已框模型：%1——点「训练」生效</source>
+            <translation>Model boxed: %1 — click Train to apply</translation>
+        </message>
+        <message>
             <source>—</source>
             <translation>—</translation>
+        </message>
+        <message>
+            <source>取样：鼠标停在件上看模型框建议（浅蓝；红 = 边太少 / 纹理太弱，照样能用），单击当模型框，再点「训练」；Ctrl 单击同单击；Esc 或再点一下退出</source>
+            <translation>Sample: rest the mouse on a part to see a model box suggestion (light blue; red = too few edges / weak texture, still usable), click to use it as the model box, then click Train; Ctrl+click works like a click; Esc or click again to exit</translation>
+        </message>
+        <message>
+            <source>取样只给匹配条目（形状 / 灰度 / 形变匹配）的模型框：工具选「模型框」，有图且不在训练时可用</source>
+            <translation>Sampling is only for the model box of matching entries (shape / gray-value / deformable matching): choose the Model box tool, with an image and no training running</translation>
         </message>
         <message>
             <source>参数（改了就生效，记审计）</source>
@@ -30975,10 +35849,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>建模参数（改了要训练）</source>
             <translation>Model parameters (retrain after changing)</translation>
-        </message>
-        <message>
-            <source>建模输入：改了进草稿，点「训练」回测通过才生效</source>
-            <translation>Model input: changes go into the draft and take effect only after "Train" passes the backtest</translation>
         </message>
         <message>
             <source>回测（最近的生产图）</source>
@@ -31045,6 +35915,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Trained externally; change the package folder in the workbench properties</translation>
         </message>
         <message>
+            <source>自动：%1（重训后显示自动成了多少）</source>
+            <translation>Auto: %1 (the value used shows after retraining)</translation>
+        </message>
+        <message>
+            <source>自动（重训后显示）</source>
+            <translation>Auto (shown after retraining)</translation>
+        </message>
+        <message>
             <source>负区域编辑</source>
             <translation>Clutter region editing</translation>
         </message>
@@ -31095,6 +35973,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>区域运算失败：%1</source>
             <translation>Region operation failed: %1</translation>
+        </message>
+        <message>
+            <source>把鼠标停在件上看模型框建议（浅蓝；红 = 不理想），单击当模型框，再点「训练」；Ctrl 单击同单击；Esc 或再点「取样」退出</source>
+            <translation>Rest the mouse on a part to see a model box suggestion (light blue; red = not ideal), click to use it as the model box, then click Train; Ctrl+click works like a click; Esc or click Sample again to exit</translation>
         </message>
     </context>
     <context>
@@ -31188,6 +36070,38 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Revert could not start</translation>
         </message>
         <message>
+            <source>框模板「%1」</source>
+            <translation>Box template "%1"</translation>
+        </message>
+        <message>
+            <source>改模板「%1」的掩模</source>
+            <translation>Change the mask of template "%1"</translation>
+        </message>
+        <message>
+            <source>改模板「%1」的负区域</source>
+            <translation>Change the clutter region of template "%1"</translation>
+        </message>
+        <message>
+            <source>设「%1」的参考点</source>
+            <translation>Set the reference point of "%1"</translation>
+        </message>
+        <message>
+            <source>设模板「%1」的原点</source>
+            <translation>Set the origin of template "%1"</translation>
+        </message>
+        <message>
+            <source>改模板「%1」草稿里的%2</source>
+            <translation>Change %2 in the draft of template "%1"</translation>
+        </message>
+        <message>
+            <source>改动进了草稿：换回「训练图」才会马上重训（或点「训练」用眼前这张图训）</source>
+            <translation>The change went into the draft: switch back to "Training image" to retrain right away (or click "Train" to train on the image shown)</translation>
+        </message>
+        <message>
+            <source>放弃模板「%1」的改动</source>
+            <translation>Discard the changes to template "%1"</translation>
+        </message>
+        <message>
             <source>这一条不用训练</source>
             <translation>This entry needs no training</translation>
         </message>
@@ -31232,6 +36146,38 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Revert stopped</translation>
         </message>
         <message>
+            <source>训练模板「%1」（没写全）</source>
+            <translation>Train template "%1" (partly written)</translation>
+        </message>
+        <message>
+            <source>自动角度范围没写全：%1（Ctrl+Z 一起撤回）</source>
+            <translation>The automatic angle range was not fully written: %1 (Ctrl+Z undoes it together)</translation>
+        </message>
+        <message>
+            <source>训练模板「%1」（v%2）</source>
+            <translation>Train template "%1" (v%2)</translation>
+        </message>
+        <message>
+            <source>已生效 v%1，但比调之前差：%2——不要就 Ctrl+Z 或撤回到上一版</source>
+            <translation>v%1 is live but worse than before: %2 - press Ctrl+Z or revert to the previous version if you do not want it</translation>
+        </message>
+        <message>
+            <source>模板「%1」撤回到 v%2</source>
+            <translation>Revert template "%1" to v%2</translation>
+        </message>
+        <message>
+            <source>改「%1」的%2</source>
+            <translation>Change %2 of "%1"</translation>
+        </message>
+        <message>
+            <source>标定点的模板与品种无关，不按品种分开</source>
+            <translation>A calibration point template does not depend on the product, so it is not split by product</translation>
+        </message>
+        <message>
+            <source>把品种 %1 的模板拷给其他品种</source>
+            <translation>Copy the templates of product %1 to the other products</translation>
+        </message>
+        <message>
             <source>品种 %1 的版本清单打不开，没有拷：%2</source>
             <translation>Cannot open the version list of product %1; nothing copied: %2</translation>
         </message>
@@ -31244,8 +36190,24 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>The BV template editor hook is not connected; cannot split by product</translation>
         </message>
         <message>
+            <source>「%1」按品种分开</source>
+            <translation>Split "%1" by product</translation>
+        </message>
+        <message>
+            <source>给「%1」加一份模板</source>
+            <translation>Add a template to "%1"</translation>
+        </message>
+        <message>
+            <source>删掉模板「%1」</source>
+            <translation>Remove template "%1"</translation>
+        </message>
+        <message>
             <source>正在存图，存完再点</source>
             <translation>An image is still being saved: try again when it is done</translation>
+        </message>
+        <message>
+            <source>「%1」的%2 +1</source>
+            <translation>%2 of "%1" +1</translation>
         </message>
         <message>
             <source>存好的图放不进训练文件夹：%1</source>
@@ -31384,8 +36346,76 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Production uses %1. Drag a box on the image to change the model region, or switch images to see whether the template fits other images.</translation>
         </message>
         <message>
+            <source>模板在训练 / 回测 / 撤回：等它做完再撤销 / 重做</source>
+            <translation>A template is training / back-testing / reverting: wait for it to finish before undo / redo</translation>
+        </message>
+        <message>
             <source>没有改参数的权限</source>
             <translation>No permission to change parameters</translation>
+        </message>
+        <message>
+            <source>模板「%1」的%2改为自动</source>
+            <translation>Template "%1": %2 set to auto</translation>
+        </message>
+        <message>
+            <source>模板「%1」的%2改为手动</source>
+            <translation>Template "%1": %2 set to manual</translation>
+        </message>
+        <message>
+            <source>改为自动：下次训练按最近的生产图重算</source>
+            <translation>Set to auto: recalculated from recent production images at the next training</translation>
+        </message>
+        <message>
+            <source>改为手动：照现在的值</source>
+            <translation>Set to manual: keeps the current value</translation>
+        </message>
+        <message>
+            <source>擦边只给训练过的单份形状匹配</source>
+            <translation>Erasing edges works only on a trained single shape match template</translation>
+        </message>
+        <message>
+            <source>擦边要在训练图上点（图像换回「训练图」）</source>
+            <translation>Erase edges on the training image (switch the image back to "Training image")</translation>
+        </message>
+        <message>
+            <source>这个模板没有轮廓可擦（还没训练出轮廓）</source>
+            <translation>This template has no contours to erase (not trained yet)</translation>
+        </message>
+        <message>
+            <source>没点中模型的边（离最近的边 %1 px）：点在绿色轮廓上</source>
+            <translation>Missed the model edge (nearest edge %1 px away): click on the green contour</translation>
+        </message>
+        <message>
+            <source>擦边失败：%1</source>
+            <translation>Erasing the edge failed: %1</translation>
+        </message>
+        <message>
+            <source>擦掉模板「%1」的一段边</source>
+            <translation>Erase an edge of template "%1"</translation>
+        </message>
+        <message>
+            <source>；对比度锁成 %1</source>
+            <translation>; contrast locked to %1</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>擦掉了一整条边（%1 px）</source>
+            <translation>Erased a whole edge (%1 px)</translation>
+        </message>
+        <message>
+            <source>擦掉了一段边（%1 px）</source>
+            <translation>Erased a stretch of edge (%1 px)</translation>
+        </message>
+        <message>
+            <source>；马上重训</source>
+            <translation>; retraining now</translation>
+        </message>
+        <message>
+            <source>；点「训练」生效</source>
+            <translation>; click "Train" to apply</translation>
         </message>
         <message>
             <source>清单刚变过，这一条已经不在了：重新选一条再做</source>
@@ -31424,10 +36454,69 @@ Deleted images cannot be recovered. Change anyway?</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::TemplateParamRows</name>
+        <message>
+            <source>按模型区短边推出（3–6 层，层数太少顶层点太多时按 6 层兜底）</source>
+            <translation>from the short side of the model region (3–6 levels; falls back to 6 when too few levels leave too many top-level points)</translation>
+        </message>
+        <message>
+            <source>HALCON 按训练域估的高阈</source>
+            <translation>high threshold estimated by HALCON from the training domain</translation>
+        </message>
+        <message>
+            <source>对比度也自动时 HALCON 估；否则同高阈</source>
+            <translation>estimated by HALCON when contrast is also automatic; otherwise equal to the high threshold</translation>
+        </message>
+        <message>
+            <source>HALCON 按参考图噪声估</source>
+            <translation>estimated by HALCON from the reference image noise</translation>
+        </message>
+        <message>
+            <source>纹理模板时逐级 3→9 试，干净的件不平滑</source>
+            <translation>tried 3→9 step by step for texture templates; clean parts are not smoothed</translation>
+        </message>
+        <message>
+            <source>HALCON 自动（纹理模板时 = 周长 / 80）</source>
+            <translation>HALCON automatic (texture templates: perimeter / 80)</translation>
+        </message>
+        <message>
+            <source>HALCON 自动（训练后读不回）</source>
+            <translation>HALCON automatic (not readable after training)</translation>
+        </message>
+        <message>
+            <source>模型区周长 / 20（至少 5）</source>
+            <translation>model region perimeter / 20 (at least 5)</translation>
+        </message>
+        <message>
+            <source>每点平均幅值 ≥ 1.5 × 轮廓低阈（与长度无关）</source>
+            <translation>mean magnitude per point ≥ 1.5 × contour low threshold (independent of length)</translation>
+        </message>
+        <message>
+            <source>每点 ≥ %1</source>
+            <translation>per point ≥ %1</translation>
+        </message>
+        <message>
+            <source>从轮廓（按长度 / 幅值筛边）</source>
+            <translation>from contours (edges filtered by length / magnitude)</translation>
+        </message>
+        <message>
+            <source>纹理模板（自动平滑、只留轮廓）</source>
+            <translation>texture template (auto smoothing, contours only)</translation>
+        </message>
+        <message>
+            <source>常规</source>
+            <translation>General</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::TemplateStatus</name>
         <message>
             <source>回测已停止</source>
             <translation>Backtest stopped</translation>
+        </message>
+        <message>
+            <source>已生效但比调之前差：%1</source>
+            <translation>Live but worse than before: %1</translation>
         </message>
         <message>
             <source>回测通过</source>
@@ -31551,6 +36640,46 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>enhance</translation>
         </message>
         <message>
+            <source>反相</source>
+            <translation>invert</translation>
+        </message>
+        <message>
+            <source>增益</source>
+            <translation>Gain</translation>
+        </message>
+        <message>
+            <source>偏移</source>
+            <translation>offset</translation>
+        </message>
+        <message>
+            <source>转8位</source>
+            <translation>to 8 bit</translation>
+        </message>
+        <message>
+            <source>灰度区间</source>
+            <translation>gray range</translation>
+        </message>
+        <message>
+            <source>Invert</source>
+            <translation>Invert</translation>
+        </message>
+        <message>
+            <source>Brightness</source>
+            <translation>Brightness</translation>
+        </message>
+        <message>
+            <source>Convert Pixel Type</source>
+            <translation>Convert Pixel Type</translation>
+        </message>
+        <message>
+            <source>Scale Gray Range</source>
+            <translation>Scale Gray Range</translation>
+        </message>
+        <message>
+            <source>Adapt Brightness</source>
+            <translation>Adapt Brightness</translation>
+        </message>
+        <message>
             <source>几何校正</source>
             <translation>Rectify</translation>
         </message>
@@ -31569,6 +36698,22 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>校正</source>
             <translation>correction</translation>
+        </message>
+        <message>
+            <source>标定校正</source>
+            <translation>calibration rectify</translation>
+        </message>
+        <message>
+            <source>去畸变</source>
+            <translation>undistort</translation>
+        </message>
+        <message>
+            <source>校正图像</source>
+            <translation>rectify image</translation>
+        </message>
+        <message>
+            <source>Rectify Image</source>
+            <translation>Rectify Image</translation>
         </message>
         <message>
             <source>表面纹理</source>
@@ -31691,6 +36836,18 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>deskew</translation>
         </message>
         <message>
+            <source>拼接</source>
+            <translation>tile</translation>
+        </message>
+        <message>
+            <source>拼图</source>
+            <translation>tile images</translation>
+        </message>
+        <message>
+            <source>Tile</source>
+            <translation>Tile</translation>
+        </message>
+        <message>
             <source>边缘图</source>
             <translation>Edge Image</translation>
         </message>
@@ -31741,6 +36898,30 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>混料</source>
             <translation>mixed parts</translation>
+        </message>
+        <message>
+            <source>拆通道</source>
+            <translation>split channels</translation>
+        </message>
+        <message>
+            <source>三通道</source>
+            <translation>three channels</translation>
+        </message>
+        <message>
+            <source>转灰度</source>
+            <translation>to gray</translation>
+        </message>
+        <message>
+            <source>RGB</source>
+            <translation>RGB</translation>
+        </message>
+        <message>
+            <source>Get Color Channels</source>
+            <translation>Get Color Channels</translation>
+        </message>
+        <message>
+            <source>Grayscale</source>
+            <translation>Grayscale</translation>
         </message>
         <message>
             <source>光度立体</source>
@@ -32351,10 +37532,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>recognition</translation>
         </message>
         <message>
-            <source>识别印刷字符；开「字模比对」再逐字查印刷质量（缺笔、多墨、糊字）</source>
-            <translation>Reads printed characters; turn on "Template verification" to also check print quality character by character (missing strokes, extra ink, smearing)</translation>
-        </message>
-        <message>
             <source>字模</source>
             <translation>glyph template</translation>
         </message>
@@ -32499,12 +37676,24 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>chain</translation>
         </message>
         <message>
-            <source>深度学习分类</source>
-            <translation>DL Classification</translation>
+            <source>AI 分类</source>
+            <translation>AI classification</translation>
+        </message>
+        <message>
+            <source>AI 缺陷检测</source>
+            <translation>AI defect detection</translation>
+        </message>
+        <message>
+            <source>AI 缺陷分割</source>
+            <translation>AI defect segmentation</translation>
         </message>
         <message>
             <source>用姊妹项目导出的分类交付包判「这是哪一类」：良品 / 各类次品</source>
             <translation>Uses a classification delivery package exported by QuartzDeepLearningTool to decide "which class is this": good / each kind of defect</translation>
+        </message>
+        <message>
+            <source>识别印刷字符（传统字体，或免训练的深度 OCR）；开「字模比对」再逐字查印刷质量（缺笔、多墨、糊字）</source>
+            <translation>Reads printed characters (classic fonts, or deep OCR with no training); turn on "Character template check" to also check the print quality character by character (missing strokes, extra ink, smudges)</translation>
         </message>
         <message>
             <source>深度学习</source>
@@ -32523,20 +37712,12 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>DL</translation>
         </message>
         <message>
-            <source>深度学习异常检测</source>
-            <translation>DL Anomaly Detection</translation>
-        </message>
-        <message>
             <source>只用良品训练的模型给一个异常分数：分数超过阈值就是没见过的样子</source>
             <translation>A model trained on good parts only gives an anomaly score: above the threshold means it has never seen anything like it</translation>
         </message>
         <message>
             <source>异常</source>
             <translation>anomaly</translation>
-        </message>
-        <message>
-            <source>深度学习分割</source>
-            <translation>DL Segmentation</translation>
         </message>
         <message>
             <source>模型逐像素判类别，量每类缺陷的面积：划伤、亮点各有多大</source>
@@ -32581,6 +37762,70 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>Mark</source>
             <translation>Mark</translation>
+        </message>
+        <message>
+            <source>点集拟合</source>
+            <translation>Fit points</translation>
+        </message>
+        <message>
+            <source>拟合圆</source>
+            <translation>fit circle</translation>
+        </message>
+        <message>
+            <source>PCD</source>
+            <translation>PCD</translation>
+        </message>
+        <message>
+            <source>多点拟合</source>
+            <translation>multi-point fit</translation>
+        </message>
+        <message>
+            <source>把上游的一组点（斑点 / 匹配 / 卡尺阵列的各点行列）拟合成圆或直线：孔位分布圆、多点定基准</source>
+            <translation>Fit a set of upstream points (rows and columns of blobs / matches / caliper array points) to a circle or a line: pitch circle of holes, a reference from many points</translation>
+        </message>
+        <message>
+            <source>数据历史</source>
+            <translation>Data history</translation>
+        </message>
+        <message>
+            <source>对一个上游数值做滑窗统计：均值 / 中位 / 最值 / 标准差 / 良率，看漂移、按趋势报警</source>
+            <translation>Sliding-window statistics of one upstream value: mean / median / min / max / std. dev. / good ratio, to watch drift and alarm on trends</translation>
+        </message>
+        <message>
+            <source>滑窗统计</source>
+            <translation>sliding statistics</translation>
+        </message>
+        <message>
+            <source>历史</source>
+            <translation>History</translation>
+        </message>
+        <message>
+            <source>SPC</source>
+            <translation>SPC</translation>
+        </message>
+        <message>
+            <source>颜色识别</source>
+            <translation>Color recognition</translation>
+        </message>
+        <message>
+            <source>按教过的颜色判框里每一格的颜色（线序、色环、零件颜色防错）</source>
+            <translation>Judge the color of every cell in a region by the taught colors (wire order, color rings, part color mix-up)</translation>
+        </message>
+        <message>
+            <source>色环</source>
+            <translation>color ring</translation>
+        </message>
+        <message>
+            <source>识别颜色</source>
+            <translation>recognize color</translation>
+        </message>
+        <message>
+            <source>Recognize</source>
+            <translation>Recognize</translation>
+        </message>
+        <message>
+            <source>Color</source>
+            <translation>Color</translation>
         </message>
         <message>
             <source>内部用的示例算子，一般不用</source>
@@ -32746,6 +37991,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Reset zoom to 100%</translation>
         </message>
         <message>
+            <source>读 %1</source>
+            <translation>Reads %1</translation>
+        </message>
+        <message>
             <source>先 Ctrl+点选至少两个工具再组合</source>
             <translation>Ctrl+click at least two tools first, then group them</translation>
         </message>
@@ -32862,8 +38111,12 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Click a tool in the tool flow on the left: its parameters, results and connections show up here</translation>
         </message>
         <message>
-            <source>把其余数值参数加成页签</source>
-            <translation>Add the remaining numeric parameters as tabs</translation>
+            <source>更多设置…</source>
+            <translation>More settings...</translation>
+        </message>
+        <message>
+            <source>规则表、穴位示教、幅值曲线拖阈值、标准形状、模板包导出导入这几样还在节点设置窗口里：从这里打开</source>
+            <translation>The rule table, cavity teaching, profile threshold dragging, standard shapes and template bundle export/import are still in the node setup window: open it from here</translation>
         </message>
         <message>
             <source>⚡ 触发器</source>
@@ -32880,10 +38133,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>（图像）</source>
             <translation>(image)</translation>
-        </message>
-        <message>
-            <source>收起 / 展开快速信息</source>
-            <translation>Collapse / expand quick info</translation>
         </message>
         <message>
             <source>把其余结果加成页签</source>
@@ -32908,10 +38157,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>放在此处以创建连接（把结果页签上的 ▼ 拖进来）</source>
             <translation>Drop here to create a connection (drag the ▼ of a result tab here)</translation>
-        </message>
-        <message>
-            <source>（没有别的数值参数）</source>
-            <translation>(no other numeric parameters)</translation>
         </message>
         <message>
             <source>（没有别的结果）</source>
@@ -32946,12 +38191,64 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>(not connected)</translation>
         </message>
         <message>
+            <source>点 ‹ › 换一项；点值选</source>
+            <translation>Click ‹ › to step; click the value to choose</translation>
+        </message>
+        <message>
+            <source>点一下切换开 / 关</source>
+            <translation>Click to toggle on / off</translation>
+        </message>
+        <message>
+            <source>（空）</source>
+            <translation> (empty)</translation>
+        </message>
+        <message>
             <source>双击输入</source>
             <translation>Double-click to type</translation>
         </message>
         <message>
+            <source>双击打开编辑框</source>
+            <translation>Double-click to edit</translation>
+        </message>
+        <message>
+            <source>右键「选引用…」从上游工具里选</source>
+            <translation>Right-click "Pick reference…" to choose from upstream tools</translation>
+        </message>
+        <message>
+            <source>（没选）</source>
+            <translation>(none)</translation>
+        </message>
+        <message>
+            <source>点值选择；右键可手输或清空</source>
+            <translation>Click the value to choose; right-click to type or clear</translation>
+        </message>
+        <message>
+            <source>在图上画</source>
+            <translation>Draw on the image</translation>
+        </message>
+        <message>
             <source>点 ‹ › 加减；双击值输入</source>
             <translation>Click ‹ › to step; double-click the value to type</translation>
+        </message>
+        <message>
+            <source>训练参数</source>
+            <translation>Training parameters</translation>
+        </message>
+        <message>
+            <source>方案</source>
+            <translation>Solution</translation>
+        </message>
+        <message>
+            <source>配方</source>
+            <translation>Recipe</translation>
+        </message>
+        <message>
+            <source>属于方案：所有配方共用——改了就是所有尺寸一起改（工具之间的连线都在这一层）</source>
+            <translation>Belongs to the solution: shared by all recipes, so a change applies to every size (connections between tools live here)</translation>
+        </message>
+        <message>
+            <source>随配方：每个尺寸一份，换型自动换</source>
+            <translation>Per recipe: one per size, switched automatically on changeover</translation>
         </message>
         <message>
             <source>%1
@@ -32978,6 +38275,10 @@ Recipe result "%2"</translation>
             <translation>Double-click to switch to "%1"</translation>
         </message>
         <message>
+            <source>按顺序选输入图…</source>
+            <translation>Pick input images in order…</translation>
+        </message>
+        <message>
             <source>连接自…</source>
             <translation>Connect from…</translation>
         </message>
@@ -32992,6 +38293,58 @@ Recipe result "%2"</translation>
         <message>
             <source>断开「%1」的「%2」</source>
             <translation>Disconnect "%2" of "%1"</translation>
+        </message>
+        <message>
+            <source>收起这个页签</source>
+            <translation>Collapse this tab</translation>
+        </message>
+        <message>
+            <source>输入路径…</source>
+            <translation>Type a path…</translation>
+        </message>
+        <message>
+            <source>清空</source>
+            <translation>Clear</translation>
+        </message>
+        <message>
+            <source>选引用…</source>
+            <translation>Pick reference…</translation>
+        </message>
+        <message>
+            <source>现场</source>
+            <translation>Field</translation>
+        </message>
+        <message>
+            <source>判定</source>
+            <translation>Verdict</translation>
+        </message>
+        <message>
+            <source>专家</source>
+            <translation>Expert</translation>
+        </message>
+        <message>
+            <source>显示</source>
+            <translation>Show</translation>
+        </message>
+        <message>
+            <source>（没有别的参数）</source>
+            <translation>(no other parameters)</translation>
+        </message>
+        <message>
+            <source>确定</source>
+            <translation>OK</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>选择%1</source>
+            <translation>Select %1</translation>
+        </message>
+        <message>
+            <source>路径（可写 ${变量}；相对路径按方案目录解释）</source>
+            <translation>Path (${VARIABLES} allowed; relative paths are resolved against the solution directory)</translation>
         </message>
         <message>
             <source>取消开放「%1」</source>
@@ -33054,6 +38407,14 @@ Recipe result "%2"</translation>
             <translation>Quick info</translation>
         </message>
         <message>
+            <source>把其余参数加成页签（按现场 / 判定 / 专家分组）</source>
+            <translation>Add other parameters as tabs (grouped by field / judge / expert)</translation>
+        </message>
+        <message>
+            <source>收起 / 展开说明栏</source>
+            <translation>Collapse / expand the side panel</translation>
+        </message>
+        <message>
             <source>群组「%1」：%2 个工具（%3）</source>
             <translation>Group "%1": %2 tools (%3)</translation>
         </message>
@@ -33105,6 +38466,18 @@ Recipe result "%2"</translation>
     <context>
         <name>quartz::ui::ToolWorkspaceRows</name>
         <message>
+            <source>开</source>
+            <translation>on</translation>
+        </message>
+        <message>
+            <source>关</source>
+            <translation>off</translation>
+        </message>
+        <message>
+            <source>区域</source>
+            <translation>Regions</translation>
+        </message>
+        <message>
             <source>整个工具</source>
             <translation>Whole tool</translation>
         </message>
@@ -33132,8 +38505,16 @@ Recipe result "%2"</translation>
             <translation>About Quartz: version, build, Qt / HALCON, license</translation>
         </message>
         <message>
-            <source>换型：选一份方案切过去</source>
-            <translation>Changeover: pick a recipe to switch to</translation>
+            <source>方案 = 工位 + 工具流程 + 相机 + 标定 + PLC：一个项目一份，调好就不动；另起一个项目才新建</source>
+            <translation>Solution = stations + tool flow + cameras + calibration + PLC: one per project, left alone once set up; create a new one only for a new project</translation>
+        </message>
+        <message>
+            <source>（没打开方案）</source>
+            <translation>(no solution open)</translation>
+        </message>
+        <message>
+            <source>换型：选一份配方切过去（配方 = 一个尺寸一份参数、模板、测量框）</source>
+            <translation>Change over: pick a recipe to switch to (recipe = one size's parameters, templates and measuring boxes)</translation>
         </message>
         <message>
             <source>（不在方案库）</source>
@@ -33148,6 +38529,14 @@ Recipe result "%2"</translation>
             <translation>Recipe management: save as new, rename, delete</translation>
         </message>
         <message>
+            <source>新建方案…</source>
+            <translation>New solution…</translation>
+        </message>
+        <message>
+            <source>这台机器上还没有方案：定工位表（几个工位、检测还是对位、用哪几台相机）和第一个配方</source>
+            <translation>No solution on this machine yet: set up the station table (how many stations, inspection or alignment, which cameras) and the first recipe</translation>
+        </message>
+        <message>
             <source>生产</source>
             <translation>Run</translation>
         </message>
@@ -33160,12 +38549,24 @@ Recipe result "%2"</translation>
             <translation>Setup</translation>
         </message>
         <message>
-            <source>调机态：左侧五步导航，可改方案与参数</source>
-            <translation>Setup mode: five-step navigation on the left; recipes and parameters can be changed</translation>
+            <source>调机态：在工具面板上改参数、在工具流程里搭流程</source>
+            <translation>Setup mode: edit parameters on the tool board and build the flow in the tool flow</translation>
+        </message>
+        <message>
+            <source>↶ 撤销</source>
+            <translation>↶ Undo</translation>
+        </message>
+        <message>
+            <source>↷ 重做</source>
+            <translation>↷ Redo</translation>
         </message>
         <message>
             <source>启动</source>
             <translation>Start</translation>
+        </message>
+        <message>
+            <source>单次</source>
+            <translation>Single</translation>
         </message>
         <message>
             <source>下一帧</source>
@@ -33180,8 +38581,8 @@ Recipe result "%2"</translation>
             <translation>Layout</translation>
         </message>
         <message>
-            <source>界面编辑：拖拽调整各面板的位置与大小，按产品存成不同布局</source>
-            <translation>Layout editing: drag to arrange panel positions and sizes; save different layouts per product</translation>
+            <source>界面设计：从控件库拖控件进来、改位置大小与属性、加视图；改了就生效，随方案存</source>
+            <translation>UI designer: drag widgets in from the library, change position, size and properties, add views; changes apply at once and are saved with the recipe</translation>
         </message>
         <message>
             <source>标定</source>
@@ -33276,6 +38677,14 @@ Recipe result "%2"</translation>
             <translation>The solution is password protected: entering setup, editing templates, opening template settings in production and comparing recipes require the password</translation>
         </message>
         <message>
+            <source>⚠ 报警 %1</source>
+            <translation>⚠ Alarms %1</translation>
+        </message>
+        <message>
+            <source>%1 条报警没确认：点这里查看并确认</source>
+            <translation>%1 unacknowledged alarm(s): click to view and acknowledge</translation>
+        </message>
+        <message>
             <source>实时</source>
             <translation>Live</translation>
         </message>
@@ -33322,10 +38731,34 @@ Click → back to Live</translation>
             <translation>Camera —</translation>
         </message>
         <message>
-            <source>换型：选一份方案切过去
+            <source>＋ 新建配方…</source>
+            <translation>+ New recipe…</translation>
+        </message>
+        <message>
+            <source>换型：选一份配方切过去
 %1</source>
-            <translation>Changeover: pick a recipe to switch to
+            <translation>Change over: pick a recipe to switch to
 %1</translation>
+        </message>
+        <message>
+            <source>＋ 新建方案…</source>
+            <translation>+ New solution…</translation>
+        </message>
+        <message>
+            <source>撤销：%1（Ctrl+Z）</source>
+            <translation>Undo: %1 (Ctrl+Z)</translation>
+        </message>
+        <message>
+            <source>没有可撤销的操作</source>
+            <translation>Nothing to undo</translation>
+        </message>
+        <message>
+            <source>重做：%1（Ctrl+Y）</source>
+            <translation>Redo: %1 (Ctrl+Y)</translation>
+        </message>
+        <message>
+            <source>没有可重做的操作</source>
+            <translation>Nothing to redo</translation>
         </message>
     </context>
     <context>
@@ -33482,7 +38915,1239 @@ Click → back to Live</translation>
         </message>
     </context>
     <context>
-        <name>quartz::ui::UserManagerDialog</name>
+        <name>quartz::ui::UiCatalog</name>
+        <message>
+            <source>工位</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>绑定</source>
+            <translation>Binding</translation>
+        </message>
+        <message>
+            <source>标题</source>
+            <translation>Title</translation>
+        </message>
+        <message>
+            <source>文字</source>
+            <translation>Text</translation>
+        </message>
+        <message>
+            <source>样式</source>
+            <translation>Style</translation>
+        </message>
+        <message>
+            <source>靠上</source>
+            <translation>Top</translation>
+        </message>
+        <message>
+            <source>靠下</source>
+            <translation>Bottom</translation>
+        </message>
+        <message>
+            <source>工位画面</source>
+            <translation>Station Views</translation>
+        </message>
+        <message>
+            <source>判定块</source>
+            <translation>Verdict</translation>
+        </message>
+        <message>
+            <source>检查项</source>
+            <translation>Check item</translation>
+        </message>
+        <message>
+            <source>统计</source>
+            <translation>Statistics</translation>
+        </message>
+        <message>
+            <source>SPC 图</source>
+            <translation>SPC Chart</translation>
+        </message>
+        <message>
+            <source>参数</source>
+            <translation>Parameters</translation>
+        </message>
+        <message>
+            <source>工位节点栏</source>
+            <translation>Station Nodes</translation>
+        </message>
+        <message>
+            <source>报警</source>
+            <translation>Alarms</translation>
+        </message>
+        <message>
+            <source>日志</source>
+            <translation>Log</translation>
+        </message>
+        <message>
+            <source>历史</source>
+            <translation>History</translation>
+        </message>
+        <message>
+            <source>对位</source>
+            <translation>Alignment</translation>
+        </message>
+        <message>
+            <source>装配看板</source>
+            <translation>Assembly board</translation>
+        </message>
+        <message>
+            <source>模板状态</source>
+            <translation>Template status</translation>
+        </message>
+        <message>
+            <source>右栏页签</source>
+            <translation>Side tabs</translation>
+        </message>
+        <message>
+            <source>数值</source>
+            <translation>Value</translation>
+        </message>
+        <message>
+            <source>结果键</source>
+            <translation>Result key</translation>
+        </message>
+        <message>
+            <source>正常 / 异常</source>
+            <translation>OK / NOK</translation>
+        </message>
+        <message>
+            <source>图像显示</source>
+            <translation>Image display</translation>
+        </message>
+        <message>
+            <source>单元格</source>
+            <translation>Cells</translation>
+        </message>
+        <message>
+            <source>行数</source>
+            <translation>Rows</translation>
+        </message>
+        <message>
+            <source>列数</source>
+            <translation>Columns</translation>
+        </message>
+        <message>
+            <source>表格</source>
+            <translation>Table</translation>
+        </message>
+        <message>
+            <source>首行为表头</source>
+            <translation>First row as header</translation>
+        </message>
+        <message>
+            <source>表头底色</source>
+            <translation>Header background</translation>
+        </message>
+        <message>
+            <source>表头字色</source>
+            <translation>Header text color</translation>
+        </message>
+        <message>
+            <source>格线色</source>
+            <translation>Grid line color</translation>
+        </message>
+        <message>
+            <source>数据</source>
+            <translation>Data</translation>
+        </message>
+        <message>
+            <source>坐标</source>
+            <translation>Axes</translation>
+        </message>
+        <message>
+            <source>件数</source>
+            <translation>Part count</translation>
+        </message>
+        <message>
+            <source>自动量程</source>
+            <translation>Auto range</translation>
+        </message>
+        <message>
+            <source>显示边界</source>
+            <translation>Show limits</translation>
+        </message>
+        <message>
+            <source>X 轴标签</source>
+            <translation>X axis label</translation>
+        </message>
+        <message>
+            <source>Y 轴标签</source>
+            <translation>Y axis label</translation>
+        </message>
+        <message>
+            <source>下边界标签</source>
+            <translation>Lower limit label</translation>
+        </message>
+        <message>
+            <source>上边界标签</source>
+            <translation>Upper limit label</translation>
+        </message>
+        <message>
+            <source>函数图</source>
+            <translation>Function plot</translation>
+        </message>
+        <message>
+            <source>曲线 1</source>
+            <translation>Curve 1</translation>
+        </message>
+        <message>
+            <source>曲线 1 颜色</source>
+            <translation>Curve 1 color</translation>
+        </message>
+        <message>
+            <source>曲线 2</source>
+            <translation>Curve 2</translation>
+        </message>
+        <message>
+            <source>曲线 2 颜色</source>
+            <translation>Curve 2 color</translation>
+        </message>
+        <message>
+            <source>曲线 3</source>
+            <translation>Curve 3</translation>
+        </message>
+        <message>
+            <source>曲线 3 颜色</source>
+            <translation>Curve 3 color</translation>
+        </message>
+        <message>
+            <source>曲线 4</source>
+            <translation>Curve 4</translation>
+        </message>
+        <message>
+            <source>曲线 4 颜色</source>
+            <translation>Curve 4 color</translation>
+        </message>
+        <message>
+            <source>数据来源</source>
+            <translation>Data source</translation>
+        </message>
+        <message>
+            <source>最近 N 件</source>
+            <translation>Last N parts</translation>
+        </message>
+        <message>
+            <source>本件的多个值</source>
+            <translation>Values of the latest part</translation>
+        </message>
+        <message>
+            <source>Y 下限</source>
+            <translation>Y minimum</translation>
+        </message>
+        <message>
+            <source>Y 上限</source>
+            <translation>Y maximum</translation>
+        </message>
+        <message>
+            <source>下边界</source>
+            <translation>Lower limit</translation>
+        </message>
+        <message>
+            <source>上边界</source>
+            <translation>Upper limit</translation>
+        </message>
+        <message>
+            <source>标签</source>
+            <translation>Label</translation>
+        </message>
+        <message>
+            <source>加粗</source>
+            <translation>Bold</translation>
+        </message>
+        <message>
+            <source>对齐</source>
+            <translation>Align</translation>
+        </message>
+        <message>
+            <source>靠左</source>
+            <translation>Left</translation>
+        </message>
+        <message>
+            <source>开放项</source>
+            <translation>Exposed item</translation>
+        </message>
+        <message>
+            <source>居中</source>
+            <translation>Center</translation>
+        </message>
+        <message>
+            <source>靠右</source>
+            <translation>Right</translation>
+        </message>
+        <message>
+            <source>字号</source>
+            <translation>Font size</translation>
+        </message>
+        <message>
+            <source>文字色</source>
+            <translation>Text color</translation>
+        </message>
+        <message>
+            <source>背景色</source>
+            <translation>Background color</translation>
+        </message>
+        <message>
+            <source>小数位数</source>
+            <translation>Decimal places</translation>
+        </message>
+        <message>
+            <source>动作</source>
+            <translation>Action</translation>
+        </message>
+        <message>
+            <source>巡检工位</source>
+            <translation>Check station</translation>
+        </message>
+        <message>
+            <source>按钮</source>
+            <translation>Button</translation>
+        </message>
+        <message>
+            <source>接管</source>
+            <translation>Take over</translation>
+        </message>
+        <message>
+            <source>接管时底色</source>
+            <translation>Background when taken over</translation>
+        </message>
+        <message>
+            <source>未接管时底色</source>
+            <translation>Background when not taken over</translation>
+        </message>
+        <message>
+            <source>句柄色</source>
+            <translation>Handle colour</translation>
+        </message>
+        <message>
+            <source>数字调整框</source>
+            <translation>Spin box</translation>
+        </message>
+        <message>
+            <source>复选框</source>
+            <translation>Check box</translation>
+        </message>
+        <message>
+            <source>组合框</source>
+            <translation>Combo box</translation>
+        </message>
+        <message>
+            <source>值清单</source>
+            <translation>Value list</translation>
+        </message>
+        <message>
+            <source>只读</source>
+            <translation>Read-only</translation>
+        </message>
+        <message>
+            <source>滑动条</source>
+            <translation>Slider</translation>
+        </message>
+        <message>
+            <source>单选按钮组</source>
+            <translation>Radio Button Group</translation>
+        </message>
+        <message>
+            <source>行高</source>
+            <translation>Row Height</translation>
+        </message>
+        <message>
+            <source>行间隔</source>
+            <translation>Row Spacing</translation>
+        </message>
+        <message>
+            <source>文本框</source>
+            <translation>Text Box</translation>
+        </message>
+        <message>
+            <source>编辑时底色</source>
+            <translation>Editing Background</translation>
+        </message>
+        <message>
+            <source>对话框</source>
+            <translation>Dialog</translation>
+        </message>
+        <message>
+            <source>对话框按钮</source>
+            <translation>Dialog button</translation>
+        </message>
+        <message>
+            <source>目标视图</source>
+            <translation>Target view</translation>
+        </message>
+        <message>
+            <source>模态</source>
+            <translation>Modal</translation>
+        </message>
+        <message>
+            <source>选项卡视图</source>
+            <translation>Tab view</translation>
+        </message>
+        <message>
+            <source>选定的视图</source>
+            <translation>Selected views</translation>
+        </message>
+        <message>
+            <source>活动页签色</source>
+            <translation>Active tab color</translation>
+        </message>
+        <message>
+            <source>矩形</source>
+            <translation>Rectangle</translation>
+        </message>
+        <message>
+            <source>填充色</source>
+            <translation>Fill color</translation>
+        </message>
+        <message>
+            <source>边框色</source>
+            <translation>Border color</translation>
+        </message>
+        <message>
+            <source>边框宽</source>
+            <translation>Border width</translation>
+        </message>
+        <message>
+            <source>圆角</source>
+            <translation>Corner radius</translation>
+        </message>
+        <message>
+            <source>排列</source>
+            <translation>Arrangement</translation>
+        </message>
+        <message>
+            <source>水平</source>
+            <translation>Horizontal</translation>
+        </message>
+        <message>
+            <source>垂直</source>
+            <translation>Vertical</translation>
+        </message>
+        <message>
+            <source>语言选择</source>
+            <translation>Language Selection</translation>
+        </message>
+        <message>
+            <source>图片</source>
+            <translation>Image</translation>
+        </message>
+        <message>
+            <source>图片框</source>
+            <translation>Picture box</translation>
+        </message>
+        <message>
+            <source>缩放方式</source>
+            <translation>Scaling</translation>
+        </message>
+        <message>
+            <source>保持比例</source>
+            <translation>Keep aspect ratio</translation>
+        </message>
+        <message>
+            <source>拉伸</source>
+            <translation>Stretch</translation>
+        </message>
+        <message>
+            <source>原尺寸</source>
+            <translation>Original size</translation>
+        </message>
+        <message>
+            <source>执行控制</source>
+            <translation>Execution control</translation>
+        </message>
+        <message>
+            <source>显示运行一次</source>
+            <translation>Show run once</translation>
+        </message>
+        <message>
+            <source>执行状态</source>
+            <translation>Execution state</translation>
+        </message>
+        <message>
+            <source>运行时文字</source>
+            <translation>Text when running</translation>
+        </message>
+        <message>
+            <source>停止时文字</source>
+            <translation>Text when stopped</translation>
+        </message>
+        <message>
+            <source>运行时底色</source>
+            <translation>Background when running</translation>
+        </message>
+        <message>
+            <source>停止时底色</source>
+            <translation>Background when stopped</translation>
+        </message>
+        <message>
+            <source>水平对齐</source>
+            <translation>Horizontal alignment</translation>
+        </message>
+        <message>
+            <source>垂直对齐</source>
+            <translation>Vertical alignment</translation>
+        </message>
+        <message>
+            <source>系统</source>
+            <translation>System</translation>
+        </message>
+        <message>
+            <source>运行面板</source>
+            <translation>Run panels</translation>
+        </message>
+        <message>
+            <source>数据可视化</source>
+            <translation>Data visualization</translation>
+        </message>
+        <message>
+            <source>交互</source>
+            <translation>Interaction</translation>
+        </message>
+        <message>
+            <source>视图选择</source>
+            <translation>View selection</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UiDesignCanvas</name>
+        <message>
+            <source>本版不认识的控件「%1」（运行时不显示）</source>
+            <translation>Widget "%1" is unknown to this version (not shown at run time)</translation>
+        </message>
+        <message>
+            <source>已复制 %1 个控件</source>
+            <translation>Copied %1 widget(s)</translation>
+        </message>
+        <message>
+            <source>剪切</source>
+            <translation>Cut</translation>
+        </message>
+        <message>
+            <source>复制</source>
+            <translation>Copy</translation>
+        </message>
+        <message>
+            <source>粘贴</source>
+            <translation>Paste</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>上移一层</source>
+            <translation>Bring forward</translation>
+        </message>
+        <message>
+            <source>下移一层</source>
+            <translation>Send backward</translation>
+        </message>
+        <message>
+            <source>置于顶层</source>
+            <translation>Bring to front</translation>
+        </message>
+        <message>
+            <source>置于底层</source>
+            <translation>Send to back</translation>
+        </message>
+        <message>
+            <source>对齐</source>
+            <translation>Align</translation>
+        </message>
+        <message>
+            <source>左对齐</source>
+            <translation>Align Left</translation>
+        </message>
+        <message>
+            <source>水平居中</source>
+            <translation>Center Horizontally</translation>
+        </message>
+        <message>
+            <source>右对齐</source>
+            <translation>Align Right</translation>
+        </message>
+        <message>
+            <source>顶对齐</source>
+            <translation>Align top</translation>
+        </message>
+        <message>
+            <source>垂直居中</source>
+            <translation>Center Vertically</translation>
+        </message>
+        <message>
+            <source>底对齐</source>
+            <translation>Align bottom</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UiDesignerPage</name>
+        <message>
+            <source>撤销</source>
+            <translation>Undo</translation>
+        </message>
+        <message>
+            <source>撤销上一步（Ctrl+Z）</source>
+            <translation>Undo the last step (Ctrl+Z)</translation>
+        </message>
+        <message>
+            <source>重做</source>
+            <translation>Redo</translation>
+        </message>
+        <message>
+            <source>重做（Ctrl+Y）</source>
+            <translation>Redo (Ctrl+Y)</translation>
+        </message>
+        <message>
+            <source>剪切</source>
+            <translation>Cut</translation>
+        </message>
+        <message>
+            <source>剪切选中的控件（Ctrl+X）</source>
+            <translation>Cut the selected widgets (Ctrl+X)</translation>
+        </message>
+        <message>
+            <source>复制</source>
+            <translation>Copy</translation>
+        </message>
+        <message>
+            <source>复制选中的控件（Ctrl+C）</source>
+            <translation>Copy the selected widgets (Ctrl+C)</translation>
+        </message>
+        <message>
+            <source>粘贴</source>
+            <translation>Paste</translation>
+        </message>
+        <message>
+            <source>粘贴到当前视图，比上一次错开一格（Ctrl+V）</source>
+            <translation>Paste into the current view, one grid step further than last time (Ctrl+V)</translation>
+        </message>
+        <message>
+            <source>删除</source>
+            <translation>Delete</translation>
+        </message>
+        <message>
+            <source>删除选中的控件（Del）</source>
+            <translation>Delete the selected widgets (Del)</translation>
+        </message>
+        <message>
+            <source>显示网格</source>
+            <translation>Show grid</translation>
+        </message>
+        <message>
+            <source>吸附网格</source>
+            <translation>Snap to grid</translation>
+        </message>
+        <message>
+            <source>拖动、改大小时吸到网格上；方向键照旧按 1 像素挪（Shift + 方向键挪一格）</source>
+            <translation>Snap to the grid while dragging and resizing; arrow keys still move by 1 pixel (Shift + arrow moves one grid step)</translation>
+        </message>
+        <message>
+            <source>网格</source>
+            <translation>Grid</translation>
+        </message>
+        <message>
+            <source>对齐</source>
+            <translation>Align</translation>
+        </message>
+        <message>
+            <source>群组对齐：以最后选中的控件为准（至少选两个）</source>
+            <translation>Group alignment: relative to the last selected widget (select at least two)</translation>
+        </message>
+        <message>
+            <source>左对齐</source>
+            <translation>Align Left</translation>
+        </message>
+        <message>
+            <source>水平居中</source>
+            <translation>Center Horizontally</translation>
+        </message>
+        <message>
+            <source>右对齐</source>
+            <translation>Align Right</translation>
+        </message>
+        <message>
+            <source>顶对齐</source>
+            <translation>Align top</translation>
+        </message>
+        <message>
+            <source>垂直居中</source>
+            <translation>Center Vertically</translation>
+        </message>
+        <message>
+            <source>底对齐</source>
+            <translation>Align bottom</translation>
+        </message>
+        <message>
+            <source>层次</source>
+            <translation>Order</translation>
+        </message>
+        <message>
+            <source>改重叠顺序（右键菜单也有）</source>
+            <translation>Change the stacking order (also in the context menu)</translation>
+        </message>
+        <message>
+            <source>上移一层</source>
+            <translation>Bring forward</translation>
+        </message>
+        <message>
+            <source>下移一层</source>
+            <translation>Send backward</translation>
+        </message>
+        <message>
+            <source>置于顶层</source>
+            <translation>Bring to front</translation>
+        </message>
+        <message>
+            <source>置于底层</source>
+            <translation>Send to back</translation>
+        </message>
+        <message>
+            <source>恢复出厂</source>
+            <translation>Restore factory</translation>
+        </message>
+        <message>
+            <source>把当前视图换成出厂布局（可撤销）</source>
+            <translation>Replace the current view with the factory layout (can be undone)</translation>
+        </message>
+        <message>
+            <source>100%</source>
+            <translation>100%</translation>
+        </message>
+        <message>
+            <source>导出翻译…</source>
+            <translation>Export Translations…</translation>
+        </message>
+        <message>
+            <source>把界面上写的文字导出成 Qt 的翻译文件（.ts），可用 Qt Linguist 翻</source>
+            <translation>Export the texts written on the screens as a Qt translation file (.ts) to translate in Qt Linguist</translation>
+        </message>
+        <message>
+            <source>导入翻译…</source>
+            <translation>Import Translations…</translation>
+        </message>
+        <message>
+            <source>读回翻好的 .ts，按对号写进界面（可撤销）</source>
+            <translation>Read back a translated .ts and write it into the screens by its references (undoable)</translation>
+        </message>
+        <message>
+            <source>完成</source>
+            <translation>Done</translation>
+        </message>
+        <message>
+            <source>回到工作台；改动已随改随存，回生产态看实际效果</source>
+            <translation>Back to the workbench; changes are already saved as you go, switch to production to see the result</translation>
+        </message>
+        <message>
+            <source>小组件库</source>
+            <translation>Widget library</translation>
+        </message>
+        <message>
+            <source>属性</source>
+            <translation>Properties</translation>
+        </message>
+        <message>
+            <source>新建视图（同当前工作区尺寸）</source>
+            <translation>New view (same workspace size as the current one)</translation>
+        </message>
+        <message>
+            <source>导出翻译</source>
+            <translation>Export Translations</translation>
+        </message>
+        <message>
+            <source>Qt 翻译文件 (*.ts)</source>
+            <translation>Qt translation files (*.ts)</translation>
+        </message>
+        <message>
+            <source>导出翻译失败：%1</source>
+            <translation>Exporting translations failed: %1</translation>
+        </message>
+        <message>
+            <source>已导出翻译：%1</source>
+            <translation>Translations exported: %1</translation>
+        </message>
+        <message>
+            <source>导入翻译</source>
+            <translation>Import Translations</translation>
+        </message>
+        <message>
+            <source>读不了「%1」：%2</source>
+            <translation>Cannot read "%1": %2</translation>
+        </message>
+        <message>
+            <source>翻译文件太大（超过 32 MB）</source>
+            <translation>The translation file is too large (over 32 MB)</translation>
+        </message>
+        <message>
+            <source>导入 %1 条译文</source>
+            <translation>Imported %1 translations</translation>
+        </message>
+        <message>
+            <source>%1 条对不上（控件或视图删了、文字清空了）</source>
+            <translation>%1 did not match (widget or view removed, text cleared)</translation>
+        </message>
+        <message>
+            <source>%1 条的原文导出之后改过，没套上（再导出一份翻）</source>
+            <translation>%1 had their source text changed after the export and were not applied (export again to translate)</translation>
+        </message>
+        <message>
+            <source>界面布局没存上：%1（这次的改动只在此刻的运行画面上，重启后看不到）</source>
+            <translation>The screen layout was not saved: %1 (these changes exist only on the current run screen and will be gone after a restart)</translation>
+        </message>
+        <message>
+            <source>界面布局没存上：%1（改动还在设计页里，再改一处或点「完成」会重试）</source>
+            <translation>The screen layout was not saved: %1 (the changes are still in the designer; the next edit or "Done" retries)</translation>
+        </message>
+        <message>
+            <source>已复制 %1 个控件</source>
+            <translation>Copied %1 widget(s)</translation>
+        </message>
+        <message>
+            <source>当前视图已恢复出厂布局（可撤销）</source>
+            <translation>The current view now has the factory layout (can be undone)</translation>
+        </message>
+        <message>
+            <source>%1（%2的运行视图）</source>
+            <translation>%1 (run view of %2)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>拖进工作区，或双击插到左上角</source>
+            <translation>Drag into the workspace, or double-click to insert at the top left</translation>
+        </message>
+        <message>
+            <source>选中「%1」：X %2  Y %3  %4 × %5</source>
+            <translation>Selected "%1": X %2  Y %3  %4 × %5</translation>
+        </message>
+        <message>
+            <source>选中 %1 个控件</source>
+            <translation>%1 widgets selected</translation>
+        </message>
+        <message>
+            <source>提示：%1</source>
+            <translation>Note: %1</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
+            <source>按设计像素 1:1 显示（放不下出滚动条）；再点回到适应窗口（工作区里按 Ctrl+0 也行）</source>
+            <translation>Show design pixels 1:1 (scroll bars when it does not fit); click again to fit the window (or press Ctrl+0 in the workspace)</translation>
+        </message>
+        <message>
+            <source>从左边拖控件进工作区，或双击插到左上角；拖动摆位置，拖手柄改大小，右键改层次；改了就生效</source>
+            <translation>Drag widgets from the left into the workspace, or double-click to insert at the top left; drag to move, drag a handle to resize, right-click to change the order; changes apply at once</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UiDoc</name>
+        <message>
+            <source>视图 %1</source>
+            <translation>View %1</translation>
+        </message>
+        <message>
+            <source>不能访问</source>
+            <translation>No access</translation>
+        </message>
+        <message>
+            <source>只读</source>
+            <translation>Read-only</translation>
+        </message>
+        <message>
+            <source>读写</source>
+            <translation>Read / write</translation>
+        </message>
+        <message>
+            <source>关闭这个对话框</source>
+            <translation>Close this dialog</translation>
+        </message>
+        <message>
+            <source>这个按钮关闭它所在的对话框：放在主画面里不起作用</source>
+            <translation>This button closes the dialog it is in; it has no effect on the main screen</translation>
+        </message>
+        <message>
+            <source>找不到视图「%1」</source>
+            <translation>View "%1" not found</translation>
+        </message>
+        <message>
+            <source>没有权限打开「%1」</source>
+            <translation>No permission to open "%1"</translation>
+        </message>
+        <message>
+            <source>打开「%1」</source>
+            <translation>Open "%1"</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>「%1」在对话框 / 选项卡里打开时不显示内建面板（%2）：内建面板只在主窗口</source>
+            <translation>"%1" shows no built-in panels (%2) when opened in a dialog or tab: built-in panels appear only in the main window</translation>
+        </message>
+        <message>
+            <source>内建面板（%1）不受只读限制：它们的改动入口按角色权限把关</source>
+            <translation>Built-in panels (%1) are not limited by read-only: their edits are guarded by role permissions</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UiEditSession</name>
+        <message>
+            <source>颜色要写成 #rrggbb（如 #1e88e5），或留空跟主题</source>
+            <translation>Write the colour as #rrggbb (e.g. #1e88e5), or leave it empty to follow the theme</translation>
+        </message>
+        <message>
+            <source>没有「%1」这种控件</source>
+            <translation>There is no widget type "%1"</translation>
+        </message>
+        <message>
+            <source>本视图已经有「%1」了（内建面板每个视图只能放一个）</source>
+            <translation>This view already has "%1" (each built-in panel can appear once per view)</translation>
+        </message>
+        <message>
+            <source>没有选中的控件</source>
+            <translation>No widget selected</translation>
+        </message>
+        <message>
+            <source>还没有复制过控件</source>
+            <translation>Nothing has been copied yet</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>「%1」本视图已经有了，没有可粘贴的</source>
+            <translation>"%1" is already in this view; nothing to paste</translation>
+        </message>
+        <message>
+            <source>「%1」本视图已经有了，没有粘贴</source>
+            <translation>"%1" is already in this view and was not pasted</translation>
+        </message>
+        <message>
+            <source>视图 %1</source>
+            <translation>View %1</translation>
+        </message>
+        <message>
+            <source>视图名不能为空</source>
+            <translation>The view name cannot be empty</translation>
+        </message>
+        <message>
+            <source>已经有叫「%1」的视图了</source>
+            <translation>There is already a view named "%1"</translation>
+        </message>
+        <message>
+            <source>主视图不能删</source>
+            <translation>The main view cannot be deleted</translation>
+        </message>
+        <message>
+            <source>「%1」是%2的运行视图，别的视图%2都不能访问：先给%2放开一个视图</source>
+            <translation>"%1" is %2's run view and %2 cannot access any other view: give %2 access to another view first</translation>
+        </message>
+        <message>
+            <source>不能导入成「%1」的译文</source>
+            <translation>Cannot import translations as "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」对%2不能访问，不能做%2的运行视图</source>
+            <translation>"%1" is not accessible to %2, so it cannot be %2's run view</translation>
+        </message>
+        <message>
+            <source>「%1」是%2的运行视图，不能设成不能访问（先给%2换一个运行视图）</source>
+            <translation>"%1" is %2's run view and cannot be made inaccessible (give %2 another run view first)</translation>
+        </message>
+        <message>
+            <source>「%1」盖在「%2」上：运行时会被图像挡住</source>
+            <translation>"%1" lies over "%2": at run time the image will hide it</translation>
+        </message>
+        <message>
+            <source>「%1」被上面的控件压住了 %2%</source>
+            <translation>"%1" is %2% covered by widgets above it</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UiI18n</name>
+        <message>
+            <source>读不出翻译文件（不是 Qt 的 .ts）</source>
+            <translation>Cannot read the translation file (not a Qt .ts file)</translation>
+        </message>
+        <message>
+            <source>这份翻译文件是「%1」的，不是「%2」</source>
+            <translation>This translation file is for "%1", not "%2"</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UiPropertyPanel</name>
+        <message>
+            <source>（整个工位的判定）</source>
+            <translation>(verdict of the whole station)</translation>
+        </message>
+        <message>
+            <source>（不连）</source>
+            <translation>(not linked)</translation>
+        </message>
+        <message>
+            <source>名称</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>值</source>
+            <translation>Value</translation>
+        </message>
+        <message>
+            <source>工作区</source>
+            <translation>Workspace</translation>
+        </message>
+        <message>
+            <source>名称（%1）</source>
+            <translation>Name (%1)</translation>
+        </message>
+        <message>
+            <source>宽</source>
+            <translation>Width</translation>
+        </message>
+        <message>
+            <source>高</source>
+            <translation>Height</translation>
+        </message>
+        <message>
+            <source>背景色</source>
+            <translation>Background color</translation>
+        </message>
+        <message>
+            <source>背景图</source>
+            <translation>Background image</translation>
+        </message>
+        <message>
+            <source>背景图 X</source>
+            <translation>Background image X</translation>
+        </message>
+        <message>
+            <source>背景图 Y</source>
+            <translation>Background image Y</translation>
+        </message>
+        <message>
+            <source>运行视图</source>
+            <translation>Run view</translation>
+        </message>
+        <message>
+            <source>访问权限</source>
+            <translation>Access rights</translation>
+        </message>
+        <message>
+            <source>选中</source>
+            <translation>Selection</translation>
+        </message>
+        <message>
+            <source>%1 个控件（以最后选中的为准对齐；改层次用右键菜单）</source>
+            <translation>%1 widgets (aligned to the last selected one; change the order with the context menu)</translation>
+        </message>
+        <message>
+            <source>数目</source>
+            <translation>Count</translation>
+        </message>
+        <message>
+            <source>左</source>
+            <translation>Left</translation>
+        </message>
+        <message>
+            <source>左对齐</source>
+            <translation>Align Left</translation>
+        </message>
+        <message>
+            <source>横中</source>
+            <translation>H-Ctr</translation>
+        </message>
+        <message>
+            <source>水平居中</source>
+            <translation>Center Horizontally</translation>
+        </message>
+        <message>
+            <source>右</source>
+            <translation>Right</translation>
+        </message>
+        <message>
+            <source>右对齐</source>
+            <translation>Align Right</translation>
+        </message>
+        <message>
+            <source>顶</source>
+            <translation>Top</translation>
+        </message>
+        <message>
+            <source>顶对齐</source>
+            <translation>Align top</translation>
+        </message>
+        <message>
+            <source>竖中</source>
+            <translation>V-Ctr</translation>
+        </message>
+        <message>
+            <source>垂直居中</source>
+            <translation>Center Vertically</translation>
+        </message>
+        <message>
+            <source>底</source>
+            <translation>Bottom</translation>
+        </message>
+        <message>
+            <source>底对齐</source>
+            <translation>Align bottom</translation>
+        </message>
+        <message>
+            <source>对齐</source>
+            <translation>Align</translation>
+        </message>
+        <message>
+            <source>控件</source>
+            <translation>Widget</translation>
+        </message>
+        <message>
+            <source>种类</source>
+            <translation>Type</translation>
+        </message>
+        <message>
+            <source>编号</source>
+            <translation>Numbering</translation>
+        </message>
+        <message>
+            <source>位置</source>
+            <translation>Position</translation>
+        </message>
+        <message>
+            <source>Z 顺序</source>
+            <translation>Z order</translation>
+        </message>
+        <message>
+            <source>翻译</source>
+            <translation>Translation</translation>
+        </message>
+        <message>
+            <source>跟主题</source>
+            <translation>Follow theme</translation>
+        </message>
+        <message>
+            <source>选颜色</source>
+            <translation>Choose color</translation>
+        </message>
+        <message>
+            <source>回到跟主题</source>
+            <translation>Back to the theme color</translation>
+        </message>
+        <message>
+            <source>（关闭本对话框）</source>
+            <translation>(close the dialog it is in)</translation>
+        </message>
+        <message>
+            <source>上移（页签往前）</source>
+            <translation>Move up (tab earlier)</translation>
+        </message>
+        <message>
+            <source>下移（页签往后）</source>
+            <translation>Move down (tab later)</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>选图…</source>
+            <translation>Pick image…</translation>
+        </message>
+        <message>
+            <source>去掉图片</source>
+            <translation>Remove image</translation>
+        </message>
+        <message>
+            <source>选图片</source>
+            <translation>Pick an image</translation>
+        </message>
+        <message>
+            <source>图片 (*.png *.bmp *.jpg *.jpeg)</source>
+            <translation>Images (*.png *.bmp *.jpg *.jpeg)</translation>
+        </message>
+        <message>
+            <source>文字</source>
+            <translation>Text</translation>
+        </message>
+        <message>
+            <source>开放项</source>
+            <translation>Exposed item</translation>
+        </message>
+        <message>
+            <source>文字（%1）</source>
+            <translation>Text (%1)</translation>
+        </message>
+        <message>
+            <source>（没有）</source>
+            <translation>(none)</translation>
+        </message>
+        <message>
+            <source>（找不到「%1」）</source>
+            <translation>("%1" not found)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UndoSession</name>
+        <message>
+            <source>方案在撤销记录之外被改过（PLC / 远程写参数、换型，或还不能撤销的调机动作），之前的撤销记录已作废</source>
+            <translation>The solution was changed outside the undo history (PLC / remote parameter writes, recipe switch, or setup actions that cannot be undone yet): the earlier undo history was discarded</translation>
+        </message>
+        <message>
+            <source>这一步没能撤回 / 重做</source>
+            <translation>This step could not be undone / redone</translation>
+        </message>
+        <message>
+            <source>撤销记录里「%1」的字节读不回来（临时目录被清了？），没写回</source>
+            <translation>The bytes of "%1" in the undo history cannot be read back (temp folder cleaned?): not written back</translation>
+        </message>
+        <message>
+            <source>「%1」在这之后被改过（配方管理改名、重新分号、删除？），没写回</source>
+            <translation>“%1” was changed after this step (renamed, renumbered or deleted in recipe management?): not written back</translation>
+        </message>
+        <message>
+            <source>「%1」在这之后被改过（运行中的引擎、PLC 或重装写过它？），没写回</source>
+            <translation>"%1" was changed afterwards (by the running engine, the PLC or a reassembly?) and was not written back</translation>
+        </message>
+        <message>
+            <source>删不掉 %1</source>
+            <translation>Cannot delete %1</translation>
+        </message>
+        <message>
+            <source>写不回 %1：%2</source>
+            <translation>Cannot write back %1: %2</translation>
+        </message>
+        <message>
+            <source>还原不了这一步：%1</source>
+            <translation>Cannot restore this step: %1</translation>
+        </message>
+        <message>
+            <source>方案已经换回去了，但重装没成</source>
+            <translation>The solution was put back, but reassembly failed</translation>
+        </message>
+        <message>
+            <source>上一步还在撤 / 重做，等它做完</source>
+            <translation>The previous undo / redo is still running; wait for it to finish</translation>
+        </message>
+        <message>
+            <source>没有可撤销的操作</source>
+            <translation>Nothing to undo</translation>
+        </message>
+        <message>
+            <source>没有可重做的操作</source>
+            <translation>Nothing to redo</translation>
+        </message>
+        <message>
+            <source>切工位时撤销记录变了，这一次没有撤，请再按一次</source>
+            <translation>The undo history changed while switching station; nothing was undone this time, press it again</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::UserManagerPanel</name>
         <message>
             <source>添加用户</source>
             <translation>Add User</translation>
@@ -33508,8 +40173,12 @@ Click → back to Live</translation>
             <translation>Cancel</translation>
         </message>
         <message>
-            <source>用户管理</source>
-            <translation>Manage Users</translation>
+            <source>用户管理只有管理员能看、能改</source>
+            <translation>Only an administrator can view and manage users</translation>
+        </message>
+        <message>
+            <source>以管理员登录…</source>
+            <translation>Log in as administrator...</translation>
         </message>
         <message>
             <source>用户</source>
@@ -33536,8 +40205,8 @@ Click → back to Live</translation>
             <translation>The default accounts admin / engineer / operator have passwords equal to their user names; reset them before going live</translation>
         </message>
         <message>
-            <source>关闭</source>
-            <translation>Close</translation>
+            <source>用户管理只有管理员能改</source>
+            <translation>Only an administrator can manage users</translation>
         </message>
         <message>
             <source>写用户表失败：%1</source>
@@ -33706,6 +40375,13 @@ Click → back to Live</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::ViewLayer</name>
+        <message>
+            <source>‹ 返回</source>
+            <translation>‹ Back</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::ViewToolBar</name>
         <message>
             <source>适配</source>
@@ -33783,20 +40459,16 @@ Click → back to Live</translation>
             <translation>Changing over</translation>
         </message>
         <message>
-            <source>产线由 PLC 控制：接管后才能在本机操作</source>
-            <translation>The PLC controls the line: take over before operating it here</translation>
+            <source>主机</source>
+            <translation>master</translation>
         </message>
         <message>
-            <source>没有启用产线控制块：本机直接控制，不需要接管</source>
-            <translation>No line control block is enabled: this station controls the line directly, no takeover needed</translation>
+            <source>没有启用产线控制块或 IO 控制线、也不受主机控制：本机直接控制，不需要接管</source>
+            <translation>No line control block or IO control line is enabled and the line is not controlled by a master: it is controlled locally, no takeover needed</translation>
         </message>
         <message>
             <source>忙：%1</source>
             <translation>Busy: %1</translation>
-        </message>
-        <message>
-            <source>界面已接管（%1）：PLC 命令不执行</source>
-            <translation>Taken over by the UI (%1): PLC commands are not executed</translation>
         </message>
         <message>
             <source>命令码 0 不是命令</source>
@@ -33815,8 +40487,28 @@ Click → back to Live</translation>
             <translation>The line is in error, reset first (%1)</translation>
         </message>
         <message>
+            <source>通讯插件</source>
+            <translation>communication plugin</translation>
+        </message>
+        <message>
             <source>停止中：等这一单做完</source>
             <translation>Stopping: waiting for the single job to finish</translation>
+        </message>
+        <message>
+            <source>等设备收尾</source>
+            <translation>Waiting for devices to finish</translation>
+        </message>
+        <message>
+            <source>产线由 %1 控制：接管后才能在本机操作</source>
+            <translation>%1 controls the line: take over before operating it here</translation>
+        </message>
+        <message>
+            <source>界面已接管（%1）：%2 命令不执行</source>
+            <translation>Taken over by the UI (%1): %2 commands are not executed</translation>
+        </message>
+        <message>
+            <source>现在不许启动生产</source>
+            <translation>Production may not start now</translation>
         </message>
         <message>
             <source>产线在运行：先停线再准备配方</source>
@@ -33907,6 +40599,18 @@ Click → back to Live</translation>
             <translation>Resetting</translation>
         </message>
         <message>
+            <source>%1 准备 %2 号配方没成：%3</source>
+            <translation>%1 could not prepare recipe %2: %3</translation>
+        </message>
+        <message>
+            <source>开机没有自动运行：%1</source>
+            <translation>Auto-run at startup skipped: %1</translation>
+        </message>
+        <message>
+            <source>产线由 %1 控制：改动已存进方案，但运行还是旧的——接管后重新应用，或等 %1 复位 / 启动时按它装配</source>
+            <translation>%1 controls the line: the change is saved in the solution but the line still runs the old one; take over and apply again, or it is assembled at the next %1 reset or start</translation>
+        </message>
+        <message>
             <source>本机不收准备配方</source>
             <translation>This machine does not accept prepare recipe</translation>
         </message>
@@ -33923,6 +40627,10 @@ Click → back to Live</translation>
             <translation>There is no recipe number %1 in the recipe library</translation>
         </message>
         <message>
+            <source>%1 号是撞号配方的临时号，%2 不能按它换：先在配方管理里处理撞号</source>
+            <translation>Number %1 is a temporary number of a conflicting recipe and cannot be prepared by %2: resolve the conflict in the recipe manager first</translation>
+        </message>
+        <message>
             <source>准备中</source>
             <translation>Preparing</translation>
         </message>
@@ -33931,28 +40639,24 @@ Click → back to Live</translation>
             <translation>This machine does not accept unprepare recipe</translation>
         </message>
         <message>
-            <source>%1 号是撞号配方的临时号，PLC 不能按它换：先在配方管理里处理撞号</source>
-            <translation>Number %1 is a temporary number of a conflicting recipe and cannot be prepared by the PLC: resolve the conflict in the recipe manager first</translation>
-        </message>
-        <message>
-            <source>PLC 准备 %1 号配方没成：%2</source>
-            <translation>The PLC could not prepare recipe %1: %2</translation>
-        </message>
-        <message>
             <source>卸载中</source>
             <translation>Unpreparing</translation>
-        </message>
-        <message>
-            <source>产线由 PLC 控制：改动已存进方案，但运行还是旧的——接管后重新应用，或等 PLC 复位 / 启动时按它装配</source>
-            <translation>The PLC controls the line: the change is saved in the solution but the line still runs the old one; take over and apply again, or it is assembled at the next PLC reset or start</translation>
         </message>
         <message>
             <source>重装中</source>
             <translation>Reassembling</translation>
         </message>
         <message>
+            <source>重装后没有恢复运行：%1</source>
+            <translation>Not resumed after reassembly: %1</translation>
+        </message>
+        <message>
             <source>重装后迭代参数对不上新方案，已作废（照配方值跑）：%1</source>
             <translation>After the rebuild the iteration parameters no longer match the solution and were discarded (running with recipe values): %1</translation>
+        </message>
+        <message>
+            <source>换型后没有恢复运行：%1</source>
+            <translation>Not resumed after the recipe switch: %1</translation>
         </message>
         <message>
             <source>换型后迭代参数对不上新配方，已作废（照配方值跑）：%1</source>
@@ -34014,6 +40718,10 @@ Click → back to Live</translation>
             <translation>The recipe folder is not known yet (it has not been scanned)</translation>
         </message>
         <message>
+            <source>当前是临时空方案（开机配方没装上，或还没有打开方案）：先换到一份配方或新建方案再另存</source>
+            <translation>This is a temporary empty solution (the startup recipe could not be loaded, or no solution is open yet): switch to a recipe or create a new solution before saving a copy</translation>
+        </message>
+        <message>
             <source>已经有一份叫「%1」的配方了（%2）。换个名字，或者先把那一份删掉</source>
             <translation>A recipe named "%1" already exists (%2). Choose another name, or delete that one first</translation>
         </message>
@@ -34056,10 +40764,6 @@ Click → back to Live</translation>
         <message>
             <source>只给编号冲突的配方重新分号（别的配方改号会让 PLC 的型号表对不上）</source>
             <translation>Only a recipe with a number conflict can be renumbered (renumbering other recipes would break the PLC model table)</translation>
-        </message>
-        <message>
-            <source>当前是开机配方没装上时退回的临时空方案：先换到一份配方再另存</source>
-            <translation>This is the temporary empty solution used because the startup recipe could not be loaded: change to a recipe first, then save as</translation>
         </message>
         <message>
             <source>删不掉 %1：%2</source>

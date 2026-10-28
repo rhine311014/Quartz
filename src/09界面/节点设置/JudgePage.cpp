@@ -132,7 +132,7 @@ void JudgePage::rebuild() {
         auto* pSetBtn = new QPushButton(tr("按图集"), m_pTable);
         pSetBtn->setEnabled(pStats != nullptr && keys.found() && m_fnSetParam != nullptr);
         pSetBtn->setToolTip(pStats ? tr("按图集里这一项的极值 ± 边距 生成上下限")
-                                   : tr("先在调机态第 ② 步对图集「模拟运行」，才有统计可用"));
+                                   : tr("先在调机态「图像源 · 图集」页对图集「模拟运行」，才有统计可用"));
         connect(pSetBtn, &QPushButton::clicked, this, [this, i] { onFromImageSet(i); });
         m_pTable->setCellWidget(i, kColSetBtn, pSetBtn);
     }

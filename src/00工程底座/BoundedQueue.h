@@ -31,6 +31,12 @@ template <typename T>
 class BoundedQueue {
 public:
     using AgeFn = std::function<qint64(const T&)>;
+    // 20261021 ZJH HC13-P3（设计 R3-2）：被丢掉的那一项交给谁看（满了挤掉最旧 = bExpired 假；超过帧龄被清 = bExpired 真）。
+    // 在 push 的调用线程上、**锁内**调（项出队之前）：必须极快（只记身份）、不阻塞、不许回调本队列。DropNewest 拒掉的新项不报（它从没进过队列）。
+    // 为什么在锁内（评审 B-I1）：原来锁外调，推帧线程「挤掉 B、放 D 进队、放锁」与「报 B」之间有个空档，消费者恰好在这个空档里取走 C 并先跑完，
+    // 结果顺序成了 A、C、B(漏检)、D——按顺序数的剔除机构会剔掉好件 C、放走没检的 B。锁内报：消费者取帧要拿同一把锁，取到的那一刻，
+    // 比它早的被丢项一定都已经报过了
+    using DiscardFn = std::function<void(const T& item, bool bExpired)>;
 
     BoundedQueue(int nCapacity, DropPolicy policy, qint64 nMaxAgeUs, AgeFn ageOf)
         : m_nCapacity(nCapacity < 1 ? 1 : nCapacity)
@@ -41,16 +47,20 @@ public:
     BoundedQueue(const BoundedQueue&) = delete;
     BoundedQueue& operator=(const BoundedQueue&) = delete;
 
+    // 20261021 ZJH HC13-P3：装 / 摘丢弃观察者（空 = 摘）。任意时刻可调（锁内换）
+    void setDiscardObserver(DiscardFn fn) { QMutexLocker locker(&m_mutex); m_onDiscard = std::move(fn); }
+
     bool push(T item) {
         QMutexLocker locker(&m_mutex);
         if (m_bStopped) return false;   // 20260902 ZJH 已关闭：所有策略的 push 一律拒绝且不计入丢弃，语义见 stop()
-        expireLocked();                                        // 先清过期，再看满不满
+        expireLocked();                                        // 先清过期，再看满不满（20261021 ZJH HC13-P3：被清的项锁内报给观察者）
         while (static_cast<int>(m_deque.size()) >= m_nCapacity) {
             if (m_policy == DropPolicy::DropOldest) {
+                if (m_onDiscard) m_onDiscard(m_deque.front(), false);   // 20261021 ZJH HC13-P3：挤掉的最旧一项，出队之前锁内报
                 m_deque.pop_front();
                 ++m_stats.nDropped;
             } else if (m_policy == DropPolicy::DropNewest) {
-                ++m_stats.nDropped;
+                ++m_stats.nDropped;   // 20261021 ZJH HC13-P3：新项被拒不报（它从没进过队列）
                 return false;
             } else {                                           // Block
                 if (m_bStopped) return false;
@@ -105,10 +115,12 @@ public:
     QueueStats stats() const { QMutexLocker locker(&m_mutex); return m_stats; }
 
 private:
-    // 20260902 ZJH 从队头开始清：队头最老，一旦队头没过期后面的更不会过期
+    // 20260902 ZJH 从队头开始清：队头最老，一旦队头没过期后面的更不会过期。
+    // 20261021 ZJH HC13-P3：装了丢弃观察者就在出队之前锁内报（过期）
     void expireLocked() {
         if (m_nMaxAgeUs <= 0 || !m_ageOf) return;
         while (!m_deque.empty() && m_ageOf(m_deque.front()) > m_nMaxAgeUs) {
+            if (m_onDiscard) m_onDiscard(m_deque.front(), true);   // 20261021 ZJH HC13-P3：过期
             m_deque.pop_front();
             ++m_stats.nExpired;
         }
@@ -118,6 +130,7 @@ private:
     const DropPolicy  m_policy;
     const qint64      m_nMaxAgeUs;
     AgeFn             m_ageOf;
+    DiscardFn         m_onDiscard;   // 20261021 ZJH HC13-P3：丢弃观察者（空 = 没装；m_mutex 护）
     std::deque<T>     m_deque;
     mutable QMutex    m_mutex;
     QWaitCondition    m_condNotEmpty;

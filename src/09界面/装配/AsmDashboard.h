@@ -81,6 +81,9 @@ public:
     // 20261012 ZJH Q6-T7：金标巡检的结论（宿主跑完交回；一直留着，直到这个工位的下一次巡检）。
     // 20261012 ZJH 评审 B-M9：按工位记——看板换到别的装配工位时显示那个工位的上一次结论（没巡检过就空）
     void showGoldenResult(const QString& strStation, const QString& strText, bool bPass);
+    // 20261019 ZJH Q14b 评审 A-M5：宿主没接这次巡检（精度体检在跑别的：画面里的绑定巡检按钮、页面上的单步）——
+    // 不记结论：按钮回「金标巡检」、结论回到点之前（这个工位上一次的，没有就空）；不是在等的那个工位就什么都不做
+    void cancelGoldenRequest(const QString& strStation);
     QString goldenResultText() const;
     QString goldenButtonText() const;    // 20261012 ZJH 评审 B-I3：「金标巡检」/ 巡检中「中止巡检」
     QString stateText() const;           // 20261012 ZJH 评审 B-I3：状态词（空闲 / 忙 / 「精度体检占用」……）

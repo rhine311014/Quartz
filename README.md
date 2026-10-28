@@ -49,6 +49,7 @@
 | `src/09界面/` | `quartz_ui` | 运行画面（视图几何、HALCON 窗口、属性表模型、属性抽屉、窄栏、检查项面板）、工位页、设备页、标定页、系统页、向导、登录 |
 | `src/10应用/` | `quartz.exe` | main（组合根）、方案与主从装配、无头与长跑、评测、结果落库与存图 |
 | `src/11宿主/` | `quartz_host.dll` | 给上位机加载的纯 C 接口：在上位机进程里装配一套内核，取结果与图像（说明见 `docs/SDK.md`） |
+| `src/12通讯插件/` | `quartz_comm_eventlogger` / `quartz_comm_tcptext` / `quartz_comm_mqtt` / `quartz_comm_rest` / `quartz_comm_saveresults` / `quartz_comm_opcua`（出厂插件 DLL） | 通讯插件的 C 边界 `CommAbi.h`（纯 C、header-only；宿主在 `10应用/CommPluginHost`）、插件工具头 `CommPluginKit.h`（Q15c）、出厂插件 `插件/事件记录`、`插件/TCP文本`、`插件/MQTT`（Q15d）、`插件/REST`（Q15e）、`插件/存结果`（Q15f）、`插件/OPCUA`（Q15g）；插件产物 `quartz_comm_<名>.dll` 放 `plugins/comm/`（说明见 `docs/SDK-插件.md` §10） |
 | `src/tests/` | `quartz_tests.exe` | `Test*.cpp` 与 `Fake*.h` |
 | `docs/superpowers/specs/` | | 设计文档，文件名 `YYYY-MM-DD-<主题>-design.md` |
 | `docs/superpowers/plans/` | | 实施计划 |
@@ -99,6 +100,29 @@ powershell -ExecutionPolicy Bypass -File scripts\run_tests.ps1 -SourceFilter "*T
 无头模式：`build\Debug\quartz.exe --headless --frames 50 --fps 30 [--width 640 --height 480 --root <目录>] [--solution <文件>]`，装崩溃守卫、起日志与看门狗、HALCON 自检、加载 plugins/tools 下的算子、装配方案跑 StationRunner 并消费约定记录数后有序停机，统计行打到 stdout。退出码：0 = 正常停机；1 = 命令行参数错误；2 = HALCON 自检失败；3 = 等帧超时；4 = 方案装配失败（Comm 触发的工位、相机打不开）或工位/取流启动失败（界面模式不退出：产线进出错态、报警台账记原因、顶栏按钮变「复位」，Q13a 起）；5 = `quartz_abi.dll` 的指纹与 `quartz.exe` 不符（装错版本的 DLL，界面模式弹框报同一条）；6 = 方案加载失败（界面模式不退出：退回临时空方案（不存盘）、产线进出错态，Q13b 起）。`--solution <文件>` 指定方案；缺省用 `recipes/default.json`，没有则跑内建空方案；`--frames` 是累计记录数。缺省方案 `recipes/default.json` 用 `${HALCONEXAMPLES}` 指向 HALCON 示例图，目录不存在退回合成图。
 
 产线控制块（PLC 远程启停、复位、停机，Q13a 起）：本机配置 `config/line_control.json`（不随配方走），没有这个文件就不启用、界面照常直接控制；启用后界面的启停、换型、进调机要先「接管产线」。字段、命令码、握手、错误码与和 MERLIC 的差异见 [`docs/reference/line-control-block.md`](docs/reference/line-control-block.md)。
+
+操作员界面设计（Q14a 起）：调机态顶栏「界面」就地打开界面设计页（照 MERLIC Designer：左上控件库、左下属性、右边视图页签与工作区）——从控件库拖控件进工作区、按像素摆、可重叠（右键改层次）、属性面板改了就生效、停手 0.5 s 自动存到这份方案旁边的 `<方案>.layout.json`；每种角色（操作员 / 工程师 / 管理员）各选一个运行视图，生产态按比例铺满中央区。旧的 12 × 8 格布局文件读的时候自动换算（与原来相差 1–2 px）。细节见 [`src/09界面/README.md`](src/09界面/README.md)「布局/」一行与 ADR 0033。
+Q14b 起控件库多了「系统」一类：执行控制（单次 / 启动·停止·复位两颗圆按钮）、执行状态（按产线状态换字与底色），「交互」里多了接管开关；
+按钮的「启动 / 停止」跟着产线状态换字、受控没接管时灰，新加「金标巡检」动作（装配工位、以及没有「先停线再测」提醒的检测工位能在生产中巡）。规则与顶栏同一份（ADR 0034）。
+Q14c 起「交互」里多了数字调整框、复选框、组合框，连方案里的开放参数（按名字连，属性面板的下拉按控件能改的类型过滤）：操作员改了写进方案、记审计、下一件起生效
+（要「修改参数」，操作员弹登录框；受控没接管、从机工位、锁定的参数只读）；标签与正常 / 异常灯也能连开放参数或开放结果（ADR 0035）。
+Q14d 起每个视图按角色给访问权限（不能访问 / 只读 / 读写，设计页没选控件时的属性里设），控件库多了「视图选择」：对话框按钮（把另一个视图弹成对话框）、
+选项卡视图（几个视图做成页签，按角色滤掉不能访问的）；只读视图里改参数与控制执行的控件灰（ADR 0036）。
+Q14e 起「数据可视化」多了表格（格子连开放参数 / 结果，多个值往后铺）与函数图（最近 N 件的趋势、或本件的一串值），「样式」多了图片框；
+视图可设背景图，运行画面画视图的背景色与背景图；开放结果的多个值整串到界面（只给显示，PLC 结果区照旧只要首值，ADR 0037）。
+Q14f 起「交互」补齐滑动条、单选按钮组、文本框（都连开放参数，改了走同一条「修改参数」的路）。
+Q14g 起设计页里写的界面文字可以翻译（属性面板直接填，或导出 / 导入 Qt 的 `.ts`），「语言选择」控件在运行画面当场切（程序自己的文字照旧下次启动换）；设计页工作区多一个「100%」档位（Ctrl+0）。
+
+主从统一启停（Q13f 起）：从机受主机控制——开机不自动运行，主机在连续运行时按从机心跳里的产线状态带它起，主机停止 / 中止 / 停机 / 复位与退出时带它停（等从机应答再停链路）；从机的链路随装配起，停着也连得上；硬触发 / 连续触发的远程工位，件号基准在从机开始连续运行那一拍立；主机主从状态条显示每台从机的产线状态，从机出错进主机报警台账（从机停机时链路随之拆掉，主机看到离线）。细节见 [`src/05主从/README.md`](src/05主从/README.md)「主从统一启停」一节。
+
+IO 控制线（PLC 经数字 I/O 线单次运行、准备配方、复位、启停，Q13e 起）：本机配置 `config/line_io.json`，没有这个文件就不启用；设备由 Quartz 自己开、全程常驻，方案的 `io.devices` 不能再用同一台。可与产线控制块同时启用。信号、时序、Ready / Error 的口径与和 MERLIC 数字 I/O 插件的差异，以及装配工位的数字 I/O 触发（向导「触发来源」选「数字 I/O」），见 [`docs/reference/line-io.md`](docs/reference/line-io.md)。
+
+通讯插件（MQTT / REST / OPC UA / TCP 文本 / 存结果……，Q15 起，照 MERLIC 通讯插件）：插件放 `plugins/comm/`，实例配在本机 `config/comm_plugins.json`（编号、插件、名字、启用、访问等级 monitor / control / both、日志级别、参数；没有这个文件就没有实例），启用的开机就起。
+插件收事件（状态、就绪、配方、作业开始、结果、错误、动作做完）、发动作（码同 PLC 命令码，来源记「插件:<实例名>」）；运行着的 control 实例算受控来源：界面启停与重装要先接管，**开机也不自动运行**（等插件的启动动作）。写插件见 [`docs/SDK-插件.md`](docs/SDK-插件.md) §10。
+出厂插件（Q15c 起）：`tcptext`（TCP 文本行协议：PLC / 机器人 / 上位机发 `START` / `STOP` / `PREPARE <号>` / `STATUS`…，回 `OK` / `ERR`，结果按模板推一行；服务端或客户端；对接方看 [`docs/通讯插件-TCP文本.md`](docs/通讯插件-TCP文本.md)）、
+`eventlogger`（事件记录示例：每个事件写进实例日志、可选按日写文件）、`mqtt`（Q15d 起：连 MQTT broker，主题与 JSON 照 MERLIC MQTT 插件，对接方看 [`docs/通讯插件-MQTT.md`](docs/通讯插件-MQTT.md)）、`rest`（Q15e 起：内嵌 HTTP 服务，缺省 `http://127.0.0.1:8040/`，端点照 MERLIC REST 插件，对接方看 [`docs/通讯插件-REST.md`](docs/通讯插件-REST.md)）、`saveresults`（Q15f 起：每条结果写一行 CSV，缺省目录 `%LOCALAPPDATA%\Quartz\results`，格式照 MERLIC save-results，看 [`docs/通讯插件-存结果.md`](docs/通讯插件-存结果.md)）、`opcua`（Q15g 起：内嵌 OPC UA 服务器，缺省 `opc.tcp://127.0.0.1:48010`，节点与方法照 MERLIC OPC UA 插件，只 None + 匿名，看 [`docs/通讯插件-OPCUA.md`](docs/通讯插件-OPCUA.md)；依赖 quartz.exe 旁的 open62541.dll；构建机的 vcpkg 没装 open62541 时 CMake 跳过这个插件）。
+新插件用 `scripts/new_comm_plugin.ps1` 起步。
+现场在设备窗口「通讯」页（Q15b 起，照 MERLIC「通讯」选项卡）加实例、按插件声明的参数分组改、启停、看实例日志；改了就生效（运行中的停手 1.5 秒重起一次），校验有错的不生效；增删改启停要「通讯设置」权限、记审计（密码打码）。产线控制块、IO 控制线作为内置条目只看状态。
 
 缺省配方与上次用的配方（Q13b 起）：本机 `config/recipes.json`，配方管理里「设为缺省」；界面模式开机顺序 `--solution` → 缺省配方 → 上次配方 → `recipes/default.json` → 内建缺省（无头照旧：`--solution` → `recipes/default.json`）。配置里点名的文件不在了才往下退；**文件在、但装不上不往下退**：退回临时空方案（不存盘）、产线进出错态，修好之后在顶栏换到它。方案库只认配方（`.recipe.json` 或带 `stations` 的整份方案），扫描时把配方号写死进文件；同一份配方拷出来的副本撞号时用临时号（PLC 换不到），在配方管理里「重新分号」或删掉。
 

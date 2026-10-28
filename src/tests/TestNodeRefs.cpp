@@ -46,6 +46,14 @@ TEST_CASE("NodeRefs A3b: 每种格式都改得对，映射外的名字原样") {
     CHECK(strRows.contains(QStringLiteral("\"scale\":100")));   // 别的字段原样保留
 }
 
+TEST_CASE("Q16a review NodeRefs: fit points and data history references follow a rename") {
+    // 20261021 ZJH Q16a 评审 B §2：两个新登记的槽改名跟着变（删掉 NodeRefs.cpp 里那两行就红）
+    const NodeNameMap map{{QStringLiteral("斑点"), QStringLiteral("孔")}, {QStringLiteral("卡尺"), QStringLiteral("卡尺 2")}};
+    CHECK(after(QStringLiteral("FitPoints"), QStringLiteral("pointsFrom"), QStringLiteral("斑点"), map) == QStringLiteral("孔"));
+    CHECK(after(QStringLiteral("DataHistory"), QStringLiteral("valueFrom"), QStringLiteral("卡尺.value"), map) == QStringLiteral("卡尺 2.value"));
+    CHECK(after(QStringLiteral("FitPoints"), QStringLiteral("pointsFrom"), QStringLiteral("斑点阵列"), map) == QStringLiteral("斑点阵列"));   // 20261021 ZJH 整词
+}
+
 TEST_CASE("NodeRefs A3b: **整词**替换——「卡尺」绝不改到「卡尺阵列」头上") {
     const NodeNameMap map{{QStringLiteral("卡尺"), QStringLiteral("卡尺 2")}};
     CHECK(after(QStringLiteral("FindCircle"), QStringLiteral("imageFrom"), QStringLiteral("卡尺阵列.image"), map) == QStringLiteral("卡尺阵列.image"));

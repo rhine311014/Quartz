@@ -146,6 +146,15 @@ TEST_CASE("Q3-T2 模板状态行：线上版本 vN / 没登记 / 没训练 / 版
     for (const TemplateStatusRow& r : rows) CHECK(r.strStation == QStringLiteral("工位1"));
 }
 
+// 20261023 ZJH P2-f1 向导第 3 步问的「这个节点训过没有」：与模板状态同一判法；不是要训练的节点、找不到的节点不拦
+TEST_CASE("P2-f1 isNodeTrained: trained / untrained like the template page; a node that needs no training or is not found never blocks") {
+    const Solution sol = statusSolution();
+    CHECK(isNodeTrained(sol, statusReg(), QStringLiteral("工位1"), QStringLiteral("A"), -1, QString()));         // 20261023 ZJH 有参考图
+    CHECK_FALSE(isNodeTrained(sol, statusReg(), QStringLiteral("工位1"), QStringLiteral("B"), -1, QString()));   // 20261023 ZJH 没训
+    CHECK(isNodeTrained(sol, statusReg(), QStringLiteral("工位1"), QStringLiteral("斑点"), -1, QString()));      // 20261023 ZJH 不要训练的节点
+    CHECK(isNodeTrained(sol, statusReg(), QStringLiteral("别的工位"), QStringLiteral("B"), -1, QString()));      // 20261023 ZJH 工位不在：不拦
+}
+
 TEST_CASE("Q3-T2 连续定位失败：只数关注的模板节点，3 件到门限，成功清零，跳过不动，换关注集丢掉不再关注的，clear 全清") {
     TemplateFailTracker t;
     t.setWatched({TemplateFailTracker::keyOf(QStringLiteral("工位1"), QStringLiteral("A"))});

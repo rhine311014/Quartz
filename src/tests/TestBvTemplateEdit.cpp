@@ -869,7 +869,7 @@ TEST_CASE("P2-5a 评审 M6 训练某槽用该槽自己的相机参数：工位�
     CHECK(out.GetGrayval(10, 10).L() == ref.GetGrayval(10, 10).L());
     CHECK(out.GetGrayval(20, 33).L() == ref.GetGrayval(20, 33).L());
     CHECK(out.GetGrayval(10, 10).L() != img.GetGrayval(10, 10).L());
-    CHECK(rig.pEd->cameraHint(rig.strSt, rig.strNd).contains(QStringLiteral("曝光 3 ms")));   // 20261007 ZJH 模板级曝光：提醒（不切相机）
+    CHECK(rig.pEd->cameraHint(rig.strSt, rig.strNd).contains(QStringLiteral("曝光 3000 µs")));   // 20261007 ZJH 模板级曝光：提醒（不切相机）；20261026 ZJH P2-c4：显示 µs
     // 20261007 ZJH 模板 0 没开：照节点（Gamma 缺省 1，不变换）
     REQUIRE(rig.pEd->selectTarget(rig.strSt, rig.strNd, BvSlotRef{0, 0}, &strErr));
     CHECK(rig.pEd->workImageParams(rig.strSt, rig.strNd).value("gamma").toDouble() == doctest::Approx(1.0));

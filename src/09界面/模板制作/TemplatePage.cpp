@@ -5,6 +5,9 @@
 #include "HalconView.h"     // 图上编辑（模型框手柄、拖框、点击、半透明区域、标记）
 #include "PreviewStrip.h"   // 自己的一份预览条
 #include "RecordView.h"     // 评估那一轮的显示数据
+#include "DisplayPack.h"    // 20261026 ZJH P2-t2：没找到时往显示包里补参考轮廓
+#include "TemplateEffectBar.h"   // 20261026 ZJH P2-t2：图下沿效果条
+#include "TemplateErase.h"       // 20261026 ZJH P2-t5：擦边的点中半径
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -13,6 +16,7 @@
 #include <QDoubleSpinBox>
 #include <QFileInfo>     // 20261011 ZJH Q2c 评审 F23：「保存在」取目录
 #include <QFormLayout>
+#include <QGridLayout>   // 20261026 ZJH P2-t1：建模参数一行三格
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QHideEvent>
@@ -21,6 +25,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QShortcut>   // 20261021 ZJH Q16b-P3：取样时 Esc 退出
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTreeWidget>
@@ -53,6 +58,8 @@ QLabel* sectionLabel(const QString& strText, QWidget* pParent) {
 TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWidget(pParent), m_pCtl(pCtl) {
     buildUi();
     if (!m_pCtl) return;
+    m_pCtl->setGateWorse(false);   // 20261026 ZJH P2-t3（D-p）：调机态变差也照用、标红；生产态（setProductionMode）把门关回来
+    m_pCtl->setLiveRetrain(true);  // 20261026 ZJH P2-t4（D-p）：调机态建模参数改了马上重训
     connect(m_pCtl, &TemplatePageController::changed, this, [this] {
         syncCenter();        // 20261011 ZJH 按钮与状态行：只改属性、不删控件，当场跟上
         scheduleRefresh();   // 20261011 ZJH Q2c 评审 F2：清单与右栏推到下一轮——这个信号可能正是右栏某个编辑器发的
@@ -64,6 +71,13 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
         disarmRemove();
     });
     connect(m_pCtl, &TemplatePageController::imageReady, this, &TemplatePage::showImage);
+    // 20261021 ZJH Q16b 评审 A-9：图换了 / 被清了而取样已不成立（没图、忙）：当场收掉取样、把手柄挂回去（不等下一次悬停才发现）
+    connect(m_pCtl, &TemplatePageController::imageReady, this, [this] {
+        if (m_bTouch && !touchable()) {
+            endTouch();
+            applyTool();
+        }
+    });
     connect(m_pCtl, &TemplatePageController::progress, this, [this](int nDone, int nTotal) {
         m_pProgress->setVisible(nTotal > 0);
         m_pProgress->setRange(0, std::max(1, nTotal));
@@ -84,6 +98,12 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
         m_strRoiKey.clear();
         applyTool();
     });
+    connect(m_pCtl, &TemplatePageController::restoredByUndo, this, [this] {   // 20261025 ZJH P2-b4b 评审 2：撤 / 重做换回了模型框：手柄重挂（不然再碰一下把旧框放进草稿）
+        m_strRoiKey.clear();
+        applyTool();
+    });
+    // 20261025 ZJH P2-b4b2 评审 1：撤 / 重做换回了某条草稿——手柄重挂、掩模 / 负区域叠加与原点标记重画（同条目时没有新图来触发 showImage）
+    connect(m_pCtl, &TemplatePageController::draftRestoredByUndo, this, &TemplatePage::reapplyToolAfterUndo);
 }
 
 TemplatePage::~TemplatePage() = default;
@@ -149,8 +169,9 @@ void TemplatePage::buildUi() {
     m_pBtnMask = new QPushButton(tr("掩模"), pCenter);
     m_pBtnOrigin = new QPushButton(tr("原点"), pCenter);
     m_pBtnClutter = new QPushButton(tr("负区域"), pCenter);   // 20261011 ZJH Q2c-T10
+    m_pBtnErase = new QPushButton(tr("擦边"), pCenter);       // 20261026 ZJH P2-t5
     const std::pair<QPushButton*, TplTool> arrTools[] = {{m_pBtnBox, TplTool::Box}, {m_pBtnMask, TplTool::Mask},
-                                                         {m_pBtnClutter, TplTool::Clutter}, {m_pBtnOrigin, TplTool::Origin}};
+                                                         {m_pBtnClutter, TplTool::Clutter}, {m_pBtnOrigin, TplTool::Origin}, {m_pBtnErase, TplTool::Erase}};
     for (const auto& [p, eTool] : arrTools) {
         p->setCheckable(true);
         m_pToolGroup->addButton(p, static_cast<int>(eTool));   // 20261011 ZJH 编号 = TplTool 的值（摆放顺序与编号无关）
@@ -160,9 +181,17 @@ void TemplatePage::buildUi() {
     m_pBtnBox->setToolTip(tr("拖手柄改模型框；改了要训练，回测通过才生效"));
     m_pBtnMask->setToolTip(tr("画掩模（挡住不想参与建模的部分）：新图形 → 加入 / 擦除 → 完成；改了要训练"));
     m_pBtnOrigin->setToolTip(tr("单击设原点：形状匹配要训练；BV 参考点直接生效"));
+    m_pBtnErase->setToolTip(tr("在训练图上点模型的边（绿色轮廓）：短的整条、长的那一段去掉（落到掩模里），对比度锁住、原点不动，调机时马上重训"));
     m_pBtnRedraw = new QPushButton(tr("重新框"), pCenter);
     m_pBtnRedraw->setToolTip(tr("在图上按住拖出一个新的模型框"));
     pBar->addWidget(m_pBtnRedraw);
+    // 20261021 ZJH Q16b-P3「取样」：匹配条目的模型框，鼠标停在件上看建议、单击当草稿框（训练仍由用户点，取舍 B-b）
+    m_pBtnTouch = new QPushButton(tr("取样"), pCenter);
+    m_pBtnTouch->setCheckable(true);
+    pBar->addWidget(m_pBtnTouch);
+    m_pTouchEsc = new QShortcut(QKeySequence(Qt::Key_Escape), this);   // 20261021 ZJH 取样时 Esc 退出
+    m_pTouchEsc->setContext(Qt::WidgetWithChildrenShortcut);
+    m_pTouchEsc->setEnabled(false);                                     // 20261021 ZJH 平时关着
     pBar->addStretch(1);
     pBar->addWidget(new QLabel(tr("图像"), pCenter));
     m_pSource = new QComboBox(pCenter);
@@ -183,6 +212,8 @@ void TemplatePage::buildUi() {
     pCenterLay->addWidget(m_pImageCaption);
     m_pStrip = new PreviewStrip(pCenter);   // 20261011 ZJH 自己的一份（原生 HALCON 窗口），只建这一次
     pCenterLay->addWidget(m_pStrip, 1);
+    m_pEffect = new TemplateEffectBar(pCenter);   // 20261026 ZJH P2-t2（D-p）：图下沿分数条 / 角度刻度 / 信息
+    pCenterLay->addWidget(m_pEffect);
     m_pProgress = new QProgressBar(pCenter);
     m_pProgress->setVisible(false);
     m_pProgress->setTextVisible(true);
@@ -226,8 +257,23 @@ void TemplatePage::buildUi() {
         m_pCtl->setTool(static_cast<TplTool>(nTool));
         applyTool();
     });
+    // 20261021 ZJH Q16b-P3：取样开关——按下开取样；弹起收取样并把模型框手柄挂回去
+    connect(m_pBtnTouch, &QPushButton::clicked, this, [this](bool bOn) {
+        if (bOn) {   // 20261021 ZJH 按下：开
+            startTouch();
+            return;
+        }
+        endTouch();   // 20261021 ZJH 弹起：收
+        applyTool();
+    });
+    // 20261021 ZJH Esc（只在取样时启用）：同弹起
+    connect(m_pTouchEsc, &QShortcut::activated, this, [this] {
+        endTouch();
+        applyTool();
+    });
     connect(m_pBtnRedraw, &QPushButton::clicked, this, [this] {
         if (!m_pCtl || !m_pCtl->current()) return;
+        endTouch();   // 20261021 ZJH Q16b-P3：重新框与取样互斥
         endRegionSession();
         endRoiUi();
         m_pCtl->setTool(TplTool::Box);
@@ -242,6 +288,7 @@ void TemplatePage::buildUi() {
         applyTool();
     });
     connect(m_pBtnTrain, &QPushButton::clicked, this, [this] {
+        endTouch();   // 20261021 ZJH Q16b 评审 A-9：开训练先收取样（训练期间不该还按着「取样」）
         if (m_pCtl) m_pCtl->train();
     });
     connect(m_pBtnDiscard, &QPushButton::clicked, this, [this] {
@@ -294,8 +341,17 @@ void TemplatePage::buildUi() {
         if (pE && m_strRoiKey == pE->key()) m_pCtl->onRoiDrawn(roi);   // 20261011 ZJH 停住 / 松手：进草稿
     });
     connect(pView, &HalconView::roiEdited, this, &TemplatePage::onRoiEdited);
+    // 20261021 ZJH Q16b-P3：视图的取样信号（只在本页开了取样时有）
+    connect(pView, &HalconView::touchHover, this, &TemplatePage::onTouchHover);
+    connect(pView, &HalconView::touchHoverLeft, this, [this] {
+        if (m_bTouch) m_pStrip->view()->setTouchPreview({}, HalconView::TouchShade::None);   // 光标离开大图：预览清掉
+    });
+    connect(pView, &HalconView::touchClicked, this, &TemplatePage::onTouchClicked);
     connect(pView, &HalconView::pixelClicked, this, [this](double dRow, double dCol) {
         if (m_pCtl && m_pCtl->tool() == TplTool::Origin && !m_session.active()) m_pCtl->onOriginClicked(dRow, dCol);
+        // 20261026 ZJH P2-t5：擦边——点中半径按缩放换成图像像素（屏幕上 12 px）
+        if (m_pCtl && m_pCtl->tool() == TplTool::Erase && !m_session.active())
+            if (m_pCtl->eraseContourAt(dRow, dCol, kErasePickRadius / std::max(0.05, m_pStrip->view()->currentZoom()))) showImage();   // 20261026 ZJH 评审：擦完掩模当场画上
     });
     connect(m_pStrip, &PreviewStrip::regionNewShape, this, &TemplatePage::onRegionNewShape);
     connect(m_pStrip, &PreviewStrip::regionAdd, this, [this] { onRegionStroke(RegionEditSession::StrokeMode::Add); });
@@ -368,7 +424,8 @@ void TemplatePage::syncLiveEditors() {
     for (auto it = m_mapLiveEditors.cbegin(); it != m_mapLiveEditors.cend(); ++it) {
         QWidget* w = it.value().data();
         if (!w) continue;
-        w->setEnabled(!bBusy);
+        const QString strFlag = tplAutoFlagOf(it.key());   // 20261026 ZJH 评审 I1：勾着自动的那几行一直灰着（值由训练按实拍定）
+        w->setEnabled(!bBusy && (strFlag.isEmpty() || !m_pCtl->liveAuto(strFlag)));
         if (w->hasFocus()) continue;   // 20261011 ZJH 正在敲的不动（不把用户半截的输入冲掉）
         const QVariant v = live.value(it.key());
         const QSignalBlocker block(w);   // 20261011 ZJH 程序化刷新不当成用户改
@@ -456,15 +513,27 @@ void TemplatePage::syncCenter() {
     if (QAbstractButton* p = m_pToolGroup->button(static_cast<int>(m_pCtl->tool()))) p->setChecked(true);
     m_pBtnBox->setEnabled(bModel && !bBusy);
     m_pBtnRedraw->setEnabled(bModel && !bBusy);
+    const bool bTouchable = touchable();                  // 20261021 ZJH Q16b-P3：匹配条目、模型框工具、有图不忙才可点
+    m_pBtnTouch->setEnabled(m_bTouch || bTouchable);
+    // 20261021 ZJH Q16b 评审 B-11：灰着时提示说为什么（同编辑器的取样按钮）
+    m_pBtnTouch->setToolTip(m_bTouch || bTouchable
+                                ? tr("取样：鼠标停在件上看模型框建议（浅蓝；红 = 边太少 / 纹理太弱，照样能用），单击当模型框，再点「训练」；Ctrl 单击同单击；Esc 或再点一下退出")
+                                : tr("取样只给匹配条目（形状 / 灰度 / 形变匹配）的模型框：工具选「模型框」，有图且不在训练时可用"));
+    {
+        const QSignalBlocker blockTouch(m_pBtnTouch);
+        m_pBtnTouch->setChecked(m_bTouch);
+    }
     m_pBtnMask->setEnabled(bModel && !bBusy && (pE->nTemplate >= 0 || !keys.strMaskKey.isEmpty()));
     // 20261011 ZJH Q2c-T10 负区域：单份看能力表有没有这个键；多模板那一份（形状匹配）每份都有
     m_pBtnClutter->setEnabled(bModel && !bBusy && (pE->nTemplate >= 0 || !keys.strClutterKey.isEmpty()));
     m_pBtnOrigin->setEnabled(bModel && !bBusy && keys.bOrigin);
+    m_pBtnErase->setEnabled(bModel && !bBusy && m_pCtl->eraseCapable());   // 20261026 ZJH P2-t5
     {
         const QSignalBlocker block(m_pSource);
         m_pSource->setCurrentIndex(static_cast<int>(m_pCtl->imageSource()));
     }
     m_pBtnTrain->setEnabled(bModel && !bBusy);
+    m_pEffect->setEffect(m_pCtl->currentEffect());   // 20261026 ZJH 评审 M6：查找期参数改了（判定线 / 角度窗）效果条当场跟上，不等重评
     m_pBtnTrain->setText(bBusy ? tr("训练中…") : (m_bProduction ? tr("用当前帧重训") : tr("训练")));   // 20261011 ZJH Q3-T6 精简态改字
     m_pSource->setEnabled(!m_bProduction);   // 20261011 ZJH Q3-T6 精简态：图像固定当前帧
     m_pBtnDiscard->setEnabled(!bBusy && m_pCtl->draft().dirty());
@@ -488,12 +557,19 @@ void TemplatePage::rebuildSide() {
                << QString::fromUtf8(QJsonDocument(m_pCtl->lastBacktest()).toJson(QJsonDocument::Compact))
                << m_pCtl->liveParams().keys().join(QLatin1Char(','))   // 20261011 ZJH Q2c 评审 F2：只看结构；值变了原地刷，不重建
                << QString::fromUtf8(QJsonDocument::fromVariant(m_pCtl->draft().modelParams).toJson(QJsonDocument::Compact))   // 20261011 ZJH Q2c 评审 F23：草稿里的建模键
+               // 20261026 ZJH P2-t1 评审 M4：线上建模值（属性表 / 撤销改了线上键时编辑器闭包里的旧值要换掉）
+               << QString::fromUtf8(QJsonDocument::fromVariant(m_pCtl->onlineModel()).toJson(QJsonDocument::Compact))
                << QString::number(m_pCtl->busy()) << QString::number(m_bProduction)   // 20261011 ZJH Q3-T6 进出精简态右栏要重建
                << QString::number(m_pCtl->savingImage())   // 20261015 ZJH Q12c 评审 A-I1：存图期间计数器 / 存图按钮灰掉
                << QString::number(m_pCtl->draft().dirty()) << QString::number(m_pCtl->draft().bOrigin)
                // 20261011 ZJH Q2c-T10 先改掩模再改负区域时 dirty 不变，右栏那两行也要跟上
                << QString::number(m_pCtl->draft().bMask) << QString::number(m_pCtl->draft().bMaskCleared)
-               << QString::number(m_pCtl->draft().bClutter) << QString::number(m_pCtl->draft().bClutterCleared) << QString::number(m_pCtl->transferLocked());
+               << QString::number(m_pCtl->draft().bClutter) << QString::number(m_pCtl->draft().bClutterCleared) << QString::number(m_pCtl->transferLocked())
+               // 20261026 ZJH P2-t1：训练摘要换了（重训 / 撤回）右栏的自动值要跟上
+               << m_pCtl->currentModelJson().value(QStringLiteral("trainedAt")).toString()
+               // 20261026 ZJH P2-t3：查找期自动勾、告警
+               << QString::number(m_pCtl->liveAuto(QLatin1String(kTplAutoScore))) << QString::number(m_pCtl->liveAuto(QLatin1String(kTplAutoAngle)))
+               << m_pCtl->warnings().join(QLatin1Char('|'));
     }
     const QString strSig = lstSig.join(QLatin1Char('\n'));
     if (strSig == m_strSideSig && m_pSide) {
@@ -542,6 +618,13 @@ void TemplatePage::rebuildSide() {
     pLay->addLayout(pForm);
 
     if (pE->eKind == TrainKind::Template || pE->eKind == TrainKind::BvSlot) {
+        // ---- 20261026 ZJH P2-t3（D-o）：告警带建议 ----
+        for (const QString& strWarn : m_pCtl->warnings()) {
+            QLabel* pWarn = valueLabel(strWarn, m_pSide);
+            pWarn->setObjectName(QStringLiteral("tplWarn"));
+            pWarn->setProperty("level", 2);   // 20261026 ZJH 黄 / 橙（主题按 level 着色）
+            pLay->addWidget(pWarn);
+        }
         // ---- 参数：改了就生效 ----
         pLay->addWidget(sectionLabel(tr("参数（改了就生效，记审计）"), m_pSide));
         auto* pParams = new QFormLayout();
@@ -589,41 +672,78 @@ void TemplatePage::rebuildSide() {
             pEditor->setEnabled(!bBusy);
             pEditor->setToolTip(s.strTip);
             m_mapLiveEditors.insert(strKey, pEditor);
+            // 20261026 ZJH P2-t3（裁定 P2t-3）：最低分数、角度范围可以「自动（按实拍）」——勾着时值由训练按最近的生产图定，编辑器灰着
+            const QString strFlag = tplAutoFlagOf(strKey);   // 20261026 ZJH 这一行归哪个自动标志
+            if (!strFlag.isEmpty() && m_pCtl->liveAutoCapable(strFlag)) {
+                const bool bAutoOn = m_pCtl->liveAuto(strFlag);
+                const QJsonObject jsLast = m_pCtl->lastBacktest();   // 20261026 ZJH 依据记在最近一次回测里
+                const QString strBasis = jsLast.value(strFlag == QLatin1String(kTplAutoScore) ? QStringLiteral("autoScoreBasis") : QStringLiteral("autoAngleBasis")).toString();
+                pEditor->setEnabled(!bBusy && !bAutoOn);
+                if (bAutoOn) pEditor->setToolTip(strBasis.isEmpty() ? tr("自动：下次训练按最近的生产图定") : tr("自动：%1").arg(strBasis));
+                if (strKey != QLatin1String("angleExtent")) {   // 20261026 ZJH 角度一个勾管两行（挂在起始角那行）
+                    auto* pRow = new QWidget(m_pSide);
+                    auto* pRowLay = new QHBoxLayout(pRow);
+                    pRowLay->setContentsMargins(0, 0, 0, 0);
+                    pRowLay->addWidget(pEditor, 1);
+                    auto* pAuto = new QCheckBox(tr("自动"), pRow);
+                    pAuto->setObjectName(QStringLiteral("tplLiveAuto_") + strFlag);
+                    pAuto->setChecked(bAutoOn);
+                    pAuto->setEnabled(!bBusy);
+                    pAuto->setToolTip(strFlag == QLatin1String(kTplAutoScore) ? tr("按实拍定：最弱的真实实例 − 0.05，钳 0.30–0.80")
+                                                                              : tr("按实拍定：对称，半宽 = 实拍最大角 + 5°，至少 ±10°"));
+                    connect(pAuto, &QCheckBox::toggled, this, [this, strFlag](bool bOn) {
+                        m_strSideSig.clear();                 // 20261026 ZJH 评审：不论成没成都重建（权限拒了勾选框要回弹）
+                        m_pCtl->setLiveAuto(strFlag, bOn);
+                        scheduleRefresh();                    // 20261026 ZJH 推到下一轮（勾选框正在自己的信号里）
+                    });
+                    pRowLay->addWidget(pAuto);
+                    pParams->addRow(m_pCtl->specLabel(strKey), pRow);
+                    continue;
+                }
+            }
             pParams->addRow(m_pCtl->specLabel(strKey), pEditor);
         }
         pLay->addLayout(pParams);
 
-        // ---- 20261011 ZJH Q2c 评审 F23（规格 §7）：建模参数——只读摘要；灰度匹配的角度窗是建模输入，在这里改进草稿、训练生效才写 ----
-        const QStringList lstSummary = m_pCtl->modelSummaryKeys();
-        if (!lstSummary.isEmpty()) {
-            pLay->addWidget(sectionLabel(tr("建模参数（改了要训练）"), m_pSide));
-            auto* pModel = new QFormLayout();
+        // ---- 20261011 ZJH Q2c 评审 F23（规格 §7）：建模参数；灰度匹配的角度窗是建模输入，在这里改进草稿、训练生效才写 ----
+        // 20261026 ZJH P2-t1（D-o）：一行 = 名称 | 值（自动时写自动成了多少）| ☑自动；形状匹配的建模键都能改；专家 / 隐藏档折进「高级」
+        const QVector<TplParamRow> vecModelRows = m_pCtl->modelRows();   // 20261026 ZJH 建模参数行（下面的版本表另有 rows）
+        if (!vecModelRows.isEmpty()) {
+            // 20261026 ZJH P2-t4：调机态改了马上重训（D-p），生产态要点「用当前帧重训」
+            pLay->addWidget(sectionLabel(m_pCtl->liveRetrain() ? tr("建模参数（改了马上重训）") : tr("建模参数（改了要训练）"), m_pSide));
+            const QString strScene = m_pCtl->sceneText();   // 20261026 ZJH 场景（P2t-9）
+            if (!strScene.isEmpty()) pLay->addWidget(valueLabel(tr("场景：%1").arg(strScene), m_pSide));
             const QStringList lstDraftable = m_pCtl->draftModelKeys();
-            const QVariantMap online = m_pCtl->onlineModel();
-            const QVariantMap drafted = m_pCtl->draft().modelParams;
-            for (const QString& strKey : lstSummary) {
-                const QVariant v = drafted.contains(strKey) ? drafted.value(strKey) : online.value(strKey);
-                if (lstDraftable.contains(strKey)) {
-                    const abi::ParamSpec s = m_pCtl->specOf(strKey);
-                    auto* pSpin = new QDoubleSpinBox(m_pSide);
-                    pSpin->setDecimals(std::max(0, s.nDecimals));
-                    pSpin->setRange(s.varMin.isValid() ? s.varMin.toDouble() : -1.0e6, s.varMax.isValid() ? s.varMax.toDouble() : 1.0e6);
-                    pSpin->setValue(v.toDouble());
-                    if (!s.strSuffix.isEmpty()) pSpin->setSuffix(QLatin1Char(' ') + s.strSuffix);
-                    pSpin->setEnabled(!bBusy);
-                    pSpin->setToolTip(tr("建模输入：改了进草稿，点「训练」回测通过才生效"));
-                    connect(pSpin, &QDoubleSpinBox::editingFinished, this, [this, strKey, pSpin] {
-                        const QVariantMap d = m_pCtl->draft().modelParams;
-                        const double dNow = d.contains(strKey) ? d.value(strKey).toDouble() : m_pCtl->onlineModel().value(strKey).toDouble();
-                        if (std::abs(dNow - pSpin->value()) < 1e-12) return;   // 20261011 ZJH 没变不进草稿
-                        m_pCtl->setDraftModelParam(strKey, pSpin->value());
-                    });
-                    pModel->addRow(m_pCtl->specLabel(strKey), pSpin);
-                } else {
-                    pModel->addRow(m_pCtl->specLabel(strKey), valueLabel(v.toString(), m_pSide));
-                }
+            auto* pGrid = new QGridLayout();      // 20261026 ZJH 现场档
+            auto* pAdvBox = new QWidget(m_pSide);   // 20261026 ZJH 高级（缺省折叠）
+            pAdvBox->setObjectName(QStringLiteral("tplModelAdvanced"));
+            auto* pAdvGrid = new QGridLayout(pAdvBox);
+            pAdvGrid->setContentsMargins(0, 0, 0, 0);
+            int nRow = 0, nAdv = 0;   // 20261026 ZJH 两张网格各自的行号
+            for (const TplParamRow& row : vecModelRows) {
+                // 20261026 ZJH 评审 M5：生产精简态只看不改（建模键回调机页改，同掩模 / 负区域）
+                const bool bEditable = lstDraftable.contains(row.strKey) && !m_bProduction;
+                if (row.bAdvanced) addModelRow(pAdvGrid, nAdv++, row, bEditable, bBusy);
+                else addModelRow(pGrid, nRow++, row, bEditable, bBusy);
             }
-            pLay->addLayout(pModel);
+            pGrid->setColumnStretch(1, 1);
+            pAdvGrid->setColumnStretch(1, 1);
+            pLay->addLayout(pGrid);
+            if (nAdv > 0) {   // 20261026 ZJH 有高级项才给开关
+                auto* pAdvBtn = new QPushButton(m_bAdvancedOpen ? tr("高级（%1 项）▾").arg(nAdv) : tr("高级（%1 项）▸").arg(nAdv), m_pSide);
+                pAdvBtn->setObjectName(QStringLiteral("tplModelAdvancedToggle"));
+                pAdvBtn->setFlat(true);
+                connect(pAdvBtn, &QPushButton::clicked, this, [this, pAdvBtn, pAdvBox, nAdv] {
+                    m_bAdvancedOpen = !m_bAdvancedOpen;   // 20261026 ZJH 记住（重建右栏时保持）
+                    pAdvBox->setVisible(m_bAdvancedOpen);
+                    pAdvBtn->setText(m_bAdvancedOpen ? tr("高级（%1 项）▾").arg(nAdv) : tr("高级（%1 项）▸").arg(nAdv));
+                });
+                pLay->addWidget(pAdvBtn);
+                pAdvBox->setVisible(m_bAdvancedOpen);
+                pLay->addWidget(pAdvBox);
+            } else {
+                delete pAdvBox;   // 20261026 ZJH 没有高级项
+            }
         }
 
         // ---- 最近一次回测 ----
@@ -634,10 +754,14 @@ void TemplatePage::rebuildSide() {
         } else {
             const QString strWhen = QDateTime::fromMSecsSinceEpoch(static_cast<qint64>(last.value(QStringLiteral("t")).toDouble())).toString(QStringLiteral("MM-dd HH:mm"));
             const bool bPass = last.value(QStringLiteral("pass")).toBool();
-            const QString strText = bPass ? last.value(QStringLiteral("summary")).toString()
-                                          : tr("没有生效：%1").arg(last.value(QStringLiteral("reason")).toString());
+            // 20261026 ZJH P2-t3：调机态变差也照用的那一版（评审 I2：线上还是它才说）
+            const bool bWorse = bPass && last.value(QStringLiteral("worse")).toBool() && last.value(QStringLiteral("version")).toInt() == m_pCtl->onlineVersion();
+            const QString strText = bWorse ? tr("已生效，但比调之前差：%1").arg(last.value(QStringLiteral("worseText")).toString())
+                                    : bPass ? last.value(QStringLiteral("summary")).toString()
+                                            : tr("没有生效：%1").arg(last.value(QStringLiteral("reason")).toString());
             QLabel* pLast = valueLabel(QStringLiteral("%1 · %2").arg(strText, strWhen), m_pSide);
-            pLast->setProperty("level", bPass ? 1 : 2);
+            pLast->setObjectName(QStringLiteral("tplLastBacktest"));
+            pLast->setProperty("level", (bPass && !bWorse) ? 1 : 2);
             pLay->addWidget(pLast);
         }
 
@@ -707,6 +831,82 @@ void TemplatePage::rebuildSide() {
     if (pOld) pOld->deleteLater();
 }
 
+void TemplatePage::addModelRow(QGridLayout* pGrid, int nRow, const TplParamRow& row, bool bEditable, bool bBusy) {
+    const QString strKey = row.strKey;   // 20261026 ZJH 这一行的键
+    // 20261026 ZJH 名称：草稿里改过的带「*」（还没训练）
+    auto* pName = valueLabel(row.bDrafted ? row.spec.strLabel + QStringLiteral(" *") : row.spec.strLabel, m_pSide);
+    pName->setToolTip(row.spec.strTip);
+    pGrid->addWidget(pName, nRow, 0);
+    // 20261026 ZJH 依据与自动值放悬停（右栏窄，一行只摆三格）
+    QString strTip = row.spec.strTip;
+    if (row.bAutoCapable) {
+        strTip = row.strAutoValue.isEmpty() ? tr("自动：%1（重训后显示自动成了多少）").arg(row.strBasis)
+                                            : tr("自动 = %1：%2").arg(row.strAutoValue, row.strBasis);
+    }
+    QWidget* pValue = nullptr;   // 20261026 ZJH 第二格
+    if (row.bAutoCapable && row.bAuto) {
+        // 20261026 ZJH 自动着：写自动成了多少（没训练过说训练后显示）
+        // 20261026 ZJH 评审 M7：旧模型的摘要没记这些值（重训后才有）
+        pValue = valueLabel(row.strAutoValue.isEmpty() ? tr("自动（重训后显示）") : tr("自动 = %1").arg(row.strAutoValue), m_pSide);
+    } else if (!bEditable) {
+        pValue = valueLabel(row.varValue.toString(), m_pSide);   // 20261026 ZJH 不能改的键：只读
+    } else if (row.spec.type == abi::ParamType::Enum) {
+        auto* pCombo = new QComboBox(m_pSide);
+        for (int i = 0; i < row.spec.lstEnumValue.size(); ++i) pCombo->addItem(row.spec.lstEnumText.value(i, row.spec.lstEnumValue.at(i).toString()), row.spec.lstEnumValue.at(i));
+        pCombo->setCurrentIndex(std::max(0, pCombo->findData(row.varValue)));
+        connect(pCombo, qOverload<int>(&QComboBox::activated), this, [this, strKey, pCombo, row](int) {
+            if (row.varValue == pCombo->currentData()) return;   // 20261026 ZJH 没变不进草稿
+            m_pCtl->setDraftModelParam(strKey, pCombo->currentData());
+        });
+        pValue = pCombo;
+    } else if (row.spec.type == abi::ParamType::Bool) {
+        auto* pCheck = new QCheckBox(m_pSide);
+        pCheck->setChecked(row.varValue.toBool());
+        connect(pCheck, &QCheckBox::toggled, this, [this, strKey](bool b) { m_pCtl->setDraftModelParam(strKey, b); });
+        pValue = pCheck;
+    } else if (row.spec.type == abi::ParamType::Int) {
+        auto* pSpin = new QSpinBox(m_pSide);
+        pSpin->setRange(row.spec.varMin.isValid() ? row.spec.varMin.toInt() : -1000000, row.spec.varMax.isValid() ? row.spec.varMax.toInt() : 1000000);
+        pSpin->setValue(row.varValue.toInt());
+        if (!row.spec.strSuffix.isEmpty()) pSpin->setSuffix(QLatin1Char(' ') + row.spec.strSuffix);
+        connect(pSpin, &QSpinBox::editingFinished, this, [this, strKey, pSpin, row] {
+            if (row.varValue.toInt() == pSpin->value()) return;   // 20261026 ZJH 没变不进草稿（失焦也会发）
+            m_pCtl->setDraftModelParam(strKey, pSpin->value());
+        });
+        pValue = pSpin;
+    } else if (row.spec.type == abi::ParamType::Double) {
+        auto* pSpin = new QDoubleSpinBox(m_pSide);
+        pSpin->setDecimals(std::max(0, row.spec.nDecimals));
+        pSpin->setRange(row.spec.varMin.isValid() ? row.spec.varMin.toDouble() : -1.0e6, row.spec.varMax.isValid() ? row.spec.varMax.toDouble() : 1.0e6);
+        pSpin->setValue(row.varValue.toDouble());
+        if (!row.spec.strSuffix.isEmpty()) pSpin->setSuffix(QLatin1Char(' ') + row.spec.strSuffix);
+        connect(pSpin, &QDoubleSpinBox::editingFinished, this, [this, strKey, pSpin, row] {
+            if (std::abs(row.varValue.toDouble() - pSpin->value()) < 1e-12) return;   // 20261026 ZJH 没变不进草稿
+            m_pCtl->setDraftModelParam(strKey, pSpin->value());
+        });
+        pValue = pSpin;
+    } else {
+        pValue = valueLabel(row.varValue.toString(), m_pSide);   // 20261026 ZJH 文字等：只读
+    }
+    pValue->setObjectName(QStringLiteral("tplModel_") + strKey);
+    pValue->setToolTip(strTip);
+    pValue->setEnabled(!bBusy || qobject_cast<QLabel*>(pValue) != nullptr);   // 20261026 ZJH 忙时编辑器灰（标签照常）
+    pGrid->addWidget(pValue, nRow, 1);
+    if (!row.bAutoCapable) return;   // 20261026 ZJH 没有自动档：没有勾
+    // 20261026 ZJH 第三格：☑自动（手填时括号里给出自动值，灰字的那个数）
+    auto* pAuto = new QCheckBox(row.bAuto || row.strAutoValue.isEmpty() ? tr("自动") : tr("自动（%1）").arg(row.strAutoValue), m_pSide);
+    pAuto->setObjectName(QStringLiteral("tplAuto_") + strKey);
+    pAuto->setChecked(row.bAuto);
+    pAuto->setToolTip(strTip);
+    pAuto->setEnabled(bEditable && !bBusy);
+    connect(pAuto, &QCheckBox::toggled, this, [this, row](bool bOn) {
+        m_strSideSig.clear();   // 20261026 ZJH 评审 I1：不论草稿变没变都重建（勾的样子要按方案摆回去）
+        m_pCtl->setDraftModelParam(row.strKey, autoToggleValue(row, bOn));   // 20261026 ZJH 勾上写 0、取消勾写读回值（进草稿）
+        scheduleRefresh();      // 20261026 ZJH 草稿没变时控制器的 changed 也会来；没来也要重建
+    });
+    pGrid->addWidget(pAuto, nRow, 2);
+}
+
 // ---------------------------------------------------------------- 图与图上编辑
 
 void TemplatePage::showImage() {
@@ -716,6 +916,8 @@ void TemplatePage::showImage() {
     const TemplateEntry* pE = m_pCtl->current();
     if (!pE || !m_pCtl->image().IsInitialized()) {
         pView->clear();
+        m_pEffect->setEffect(TemplateEffect());   // 20261026 ZJH P2-t2：没图不画效果
+        m_bRefContoursShown = false;
         return;
     }
     RecordView v = m_pCtl->lastEval().view;
@@ -727,7 +929,19 @@ void TemplatePage::showImage() {
         pFrame->hoImage = m_pCtl->image();
         v.pFrame = pFrame;
     }
+    // 20261026 ZJH P2-t2（D-p）：这一帧没找到——线上模型的轮廓按参考位置画红（看得出该在哪、差多少）；找到时插件自己按分数着色画
+    m_bRefContoursShown = false;
+    if (m_pCtl->lastEval().bRan && !m_pCtl->lastEval().bFound && v.pDisplay) {
+        const QVector<abi::OverlayItem> vecRef = m_pCtl->referenceContours();
+        if (!vecRef.isEmpty()) {
+            auto pPack = std::make_shared<vision::DisplayPack>(*v.pDisplay);   // 20261026 ZJH 拷一份再补（评估结果那份不动）
+            pPack->overlays += vecRef;
+            v.pDisplay = pPack;
+            m_bRefContoursShown = true;
+        }
+    }
     m_pStrip->showRecord(v, pE->strNode);
+    m_pEffect->setEffect(m_pCtl->currentEffect());   // 20261026 ZJH P2-t2：效果条跟着这一轮
     // 20261011 ZJH 掩模（草稿的，否则线上的）半透明；Q2c-T10 负区域工具按着时换成负区域（两种颜色不同）
     const bool bClutterTool = m_pCtl->tool() == TplTool::Clutter;
     HalconCpp::HRegion hoOverlay;
@@ -746,6 +960,8 @@ void TemplatePage::applyTool() {
     if (!m_pCtl) return;
     const TemplateEntry* pE = m_pCtl->current();
     const bool bModel = pE && (pE->eKind == TrainKind::Template || pE->eKind == TrainKind::BvSlot) && !m_pCtl->transferLocked();   // 20261011 ZJH Q2c-T10 变换锁：不编辑
+    // 20261021 ZJH Q16b-P3：取样开着但条目换了 / 工具换了 / 忙了 / 没图了：先收掉取样
+    if (m_bTouch && (!touchable() || !pE || pE->key() != m_strTouchKey)) endTouch();
     if (!bModel || m_pCtl->busy() || !m_pCtl->image().IsInitialized() || !isVisible()) {
         endRoiUi();
         endRegionSession();
@@ -755,6 +971,7 @@ void TemplatePage::applyTool() {
     switch (m_pCtl->tool()) {
     case TplTool::Box: {
         endRegionSession();
+        if (m_bTouch) break;   // 20261021 ZJH Q16b-P3：取样开着不挂手柄（视图的取样与 ROI 编辑互斥）
         HalconView* pView = m_pStrip->view();
         if (m_strRoiKey == pE->key() && pView->roiEditing()) break;   // 20261011 ZJH 手柄已挂在这一条上：不重挂（会丢掉正在拖的状态）
         endRoiUi();
@@ -778,11 +995,41 @@ void TemplatePage::applyTool() {
         break;
     }
     case TplTool::Origin:
+    case TplTool::Erase:   // 20261026 ZJH P2-t5：擦边同原点——单击（手柄收起视图才发 pixelClicked）
         endRoiUi();   // 20261011 ZJH 编辑手柄挂着时视图不发 pixelClicked
         endRegionSession();
         break;
     }
     syncCenter();
+}
+
+bool TemplatePage::cancelRoiDrawForUndo() {
+    HalconView* pView = m_pStrip->view();
+    // 20261025 ZJH 没在画（手柄挂着时改动停住就进了草稿，那一步撤销栈里有）、或一个框都没有（没框时框工具本来就是画框态，
+    // 退了也会马上重进——再按撤销永远落不到栈上）：不归这里
+    if (!pView->roiDrawing() || !m_pCtl || m_pCtl->displayRoi().isEmpty()) return false;
+    pView->cancelRoiDraw();                   // 20261025 ZJH 还没拖出来：退出画框态（什么都没改）
+    m_strRoiKey.clear();                      // 20261025 ZJH 手柄要重挂
+    applyTool();                              // 20261025 ZJH 手柄按草稿 / 线上那份重挂
+    return true;                              // 20261025 ZJH 这一下归页面了
+}
+
+bool TemplatePage::undoStroke() {
+    if (!m_session.active()) return false;   // 20261025 ZJH 没有会话：不归这里
+    const bool bUndone = m_session.undo();   // 20261025 ZJH 一笔都没有（只有载入的区域）：假
+    refreshRegionOverlay();                  // 20261025 ZJH 累计区域重画
+    if (bUndone) m_pStrip->setRegionInfo(tr("已画 %1 笔").arg(m_session.shapeCount()));   // 20261025 ZJH 编辑条上的笔数跟上
+    return bUndone;                          // 20261025 ZJH 撤掉了一笔没有
+}
+
+void TemplatePage::closeRegionSessionForUndo() {
+    endRegionSession();   // 20261025 ZJH 一笔没画：收掉不提交（没有可丢的）
+}
+
+void TemplatePage::reapplyToolAfterUndo() {
+    m_strRoiKey.clear();   // 20261025 ZJH 手柄按此刻的草稿 / 线上那份重挂
+    applyTool();           // 20261025 ZJH 按工具重进图上编辑（掩模工具：重开会话，载入的是撤之后的掩模）
+    showImage();           // 20261025 ZJH 掩模 / 负区域叠加与原点标记重画（会话开着它自己不画）
 }
 
 void TemplatePage::endRoiUi() {
@@ -925,6 +1172,8 @@ void TemplatePage::setProductionMode(bool bOn, const QString& strStation) {
     endRegionSession();
     m_bProduction = bOn;
     m_strProdStation = bOn ? strStation : QString();
+    m_pCtl->setGateWorse(bOn);   // 20261026 ZJH P2-t3（裁定 P2t-5）：生产态现场改模板留着回测门（变差不生效）
+    m_pCtl->setLiveRetrain(!bOn);  // 20261026 ZJH P2-t4：生产态不自动重训（留「用当前帧重训」）
     m_pCtl->setCurrentFrameOnly(bOn);              // 20261011 ZJH 图像固定当前帧（选中时拷一份，之后不随新帧变）
     m_pCtl->setStationFilter(m_strProdStation);    // 20261011 ZJH 清单只露这个工位（关掉 = 全部）
     if (bOn) {
@@ -933,7 +1182,7 @@ void TemplatePage::setProductionMode(bool bOn, const QString& strStation) {
     }
     // 20261011 ZJH 精简态藏起：掩模 / 负区域 / 原点（回调机页改）、增删模板
     for (QWidget* w : {static_cast<QWidget*>(m_pBtnMask), static_cast<QWidget*>(m_pBtnClutter), static_cast<QWidget*>(m_pBtnOrigin),
-                       static_cast<QWidget*>(m_pBtnAdd), static_cast<QWidget*>(m_pBtnRemove)}) {
+                       static_cast<QWidget*>(m_pBtnErase), static_cast<QWidget*>(m_pBtnAdd), static_cast<QWidget*>(m_pBtnRemove)}) {
         w->setVisible(!bOn);
     }
     m_pProdTitle->setChipText(bOn ? tr("现场改模板 · %1").arg(strStation) : QString());
@@ -952,6 +1201,128 @@ void TemplatePage::setProductionMode(bool bOn, const QString& strStation) {
 bool TemplatePage::toolButtonShown(TplTool eTool) const {
     const QAbstractButton* p = m_pToolGroup->button(static_cast<int>(eTool));   // 20261011 ZJH 这颗工具按钮
     return p && !p->isHidden();                                                  // 20261011 ZJH 显式藏没藏（不看父部件露没露）
+}
+
+// ============================================================================
+// 20261021 ZJH Q16b-P3 取样（设计 docs/superpowers/specs/2026-10-21-quartz-q16b-easytouch-design.md §3、取舍 B-b）：
+// 匹配的模型框在本页拖草稿框、点训练才出候选 → 回测 → 写入；取样接在「拖框」这一步——单击 = 手拖了一个草稿框，训练仍由用户点。
+// Ctrl 单击同单击（本页一次只框一个模型；要第二个匹配工具回编辑器加）
+// ============================================================================
+
+bool TemplatePage::touchable() const {
+    // 20261021 ZJH 有控制器、不忙、没被取图变换锁、有图、页面露着
+    if (!m_pCtl || m_pCtl->busy() || m_pCtl->transferLocked() || !m_pCtl->image().IsInitialized() || !isVisible()) return false;
+    const TemplateEntry* pE = m_pCtl->current();   // 20261021 ZJH 选中的条目
+    if (!pE || pE->eKind != TrainKind::Template || m_pCtl->tool() != TplTool::Box) return false;   // 20261021 ZJH 模板类条目、工具是模型框
+    // 20261021 ZJH 三个匹配（BV 粗定位不做，设计 §0）；框是 rect1 的 modelRoi
+    if (!vision::touch::touchTraits(vision::touch::touchToolOf(pE->strToolType)).bModelBox) return false;
+    return m_pCtl->currentKeys().strRoiKey == QStringLiteral("modelRoi") && roiShapeOf() == QStringLiteral("rect1");
+}
+
+void TemplatePage::startTouch() {
+    if (m_bTouch) return;   // 20261021 ZJH 已经开着
+    if (!touchable()) {     // 20261021 ZJH 按钮本来灰着（兜底：用例 / 状态刚变）
+        syncCenter();
+        m_pHint->setText(tr("这一条现在不能取样：选一条匹配模板、工具选「模型框」，有图且不在训练"));
+        return;
+    }
+    endRegionSession();
+    endRoiUi();   // 20261021 ZJH 收起模型框手柄 / 拖框：视图的取样与 ROI 编辑互斥
+    if (!m_pStrip->view()->beginTouch()) {   // 20261021 ZJH 视图还被别的图上编辑占着（兜底）
+        applyTool();   // 20261021 ZJH Q16b 评审 A-9：上面已收了手柄，开不成要挂回去
+        m_pHint->setText(tr("图上正在编辑：先完成或取消再取样"));
+        return;
+    }
+    m_bTouch = true;
+    m_strTouchKey = m_pCtl->current()->key();          // 20261021 ZJH 记下条目：换了就收
+    m_touchLast = vision::touch::TouchProposal();       // 20261021 ZJH 新的一次
+    m_pTouchEsc->setEnabled(true);                      // 20261021 ZJH Esc 退出
+    m_pHint->setText(tr("把鼠标停在件上看模型框建议（浅蓝；红 = 不理想），单击当模型框，再点「训练」；Ctrl 单击同单击；Esc 或再点「取样」退出"));
+    syncCenter();   // 20261021 ZJH 按钮按下
+}
+
+void TemplatePage::hideEvent(QHideEvent* pEvent) {
+    endTouch();                   // 20261021 ZJH Q16b 评审 A-9 / B-6：离页收取样（回来是普通的模型框工具）
+    QWidget::hideEvent(pEvent);   // 20261021 ZJH 照常
+}
+
+void TemplatePage::endTouch() {
+    if (!m_bTouch) {   // 20261021 ZJH 没开着：只把按钮摆正
+        if (m_pBtnTouch) {
+            const QSignalBlocker block(m_pBtnTouch);
+            m_pBtnTouch->setChecked(false);
+        }
+        return;
+    }
+    m_bTouch = false;   // 20261021 ZJH 先清状态：下面的调用可能绕回本类
+    m_strTouchKey.clear();
+    m_touchLast = vision::touch::TouchProposal();
+    if (m_pTouchEsc) m_pTouchEsc->setEnabled(false);   // 20261021 ZJH Esc 还给别处
+    m_pStrip->view()->endTouch();                       // 20261021 ZJH 视图退取样：预览清掉、光标复原
+    const QSignalBlocker block(m_pBtnTouch);
+    m_pBtnTouch->setChecked(false);
+}
+
+vision::touch::TouchProposal TemplatePage::touchProposeAt(double dRow, double dCol) const {
+    const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;
+    if (!pE) return vision::touch::TouchProposal();   // 20261021 ZJH 没选条目（调用方已核过，兜底）
+    // 20261021 ZJH 工具当前参数：线上建模键（对比度……）叠查找期键
+    QVariantMap mapCur = m_pCtl->onlineModel();
+    const QVariantMap mapLive = m_pCtl->liveParams();
+    for (auto it = mapLive.cbegin(); it != mapLive.cend(); ++it) mapCur.insert(it.key(), it.value());
+    // 20261021 ZJH 拾取半径与窗口半宽按缩放换成图像像素（与编辑器共用取样模块的同一份换算）
+    const HalconView* pView = m_pStrip->view();
+    const vision::touch::TouchOptions opt = vision::touch::touchOptionsAtZoom(mapCur, pView->currentZoom() / std::max(1.0, pView->devicePixelRatioF()));
+    return vision::touch::touchPropose(m_pCtl->image(), vision::touch::touchToolOf(pE->strToolType), dRow, dCol, opt);
+}
+
+void TemplatePage::onTouchHover(double dRow, double dCol) {
+    if (!m_bTouch) return;   // 20261021 ZJH 不是本页开的取样
+    HalconView* pView = m_pStrip->view();
+    // 20261021 ZJH 视图被别的会话收了取样、条目换了、忙了：跟着收
+    if (!pView->touchActive() || !touchable() || m_pCtl->current()->key() != m_strTouchKey) {
+        endTouch();
+        applyTool();
+        return;
+    }
+    m_dTouchRow = dRow;   // 20261021 ZJH 单击落在这里就用这次的建议
+    m_dTouchCol = dCol;
+    vision::touch::TouchProposal p = touchProposeAt(dRow, dCol);
+    if (!p.bOk) {   // 20261021 ZJH 光标下没有完整的件 / 太小……：预览清掉、说原因
+        m_touchLast = vision::touch::TouchProposal();
+        pView->setTouchPreview({}, HalconView::TouchShade::None);
+        m_pHint->setText(p.strWhy);
+        return;
+    }
+    // 20261021 ZJH 不理想（边太少 / 纹理太弱）画红、照样能用（MERLIC 用颜色表示适用度）
+    pView->setTouchPreview(p.vecPreview, p.bPoor ? HalconView::TouchShade::Conflict : HalconView::TouchShade::Hover);
+    m_pHint->setText(p.bPoor ? tr("%1——照样能当模型框（单击）").arg(p.strSummary) : tr("%1——单击当模型框，再点「训练」").arg(p.strSummary));
+    m_touchLast = std::move(p);   // 20261021 ZJH 记下：单击就用它
+}
+
+void TemplatePage::onTouchClicked(double dRow, double dCol, bool bCtrl) {
+    if (!m_bTouch) return;   // 20261021 ZJH 不是本页开的取样
+    if (!m_pStrip->view()->touchActive() || !touchable() || m_pCtl->current()->key() != m_strTouchKey) {   // 20261021 ZJH 同悬停：先对齐
+        endTouch();
+        applyTool();
+        return;
+    }
+    // 20261021 ZJH 单击落在最近一次悬停处：用那次的建议（预览里看到的就是写进去的）；否则当场算
+    vision::touch::TouchProposal p = m_touchLast;
+    if (!p.bOk || std::hypot(dRow - m_dTouchRow, dCol - m_dTouchCol) > 1.0) p = touchProposeAt(dRow, dCol);
+    if (!p.bOk) {   // 20261021 ZJH 这里没有能用的框：不写，说原因（取样留着）
+        m_pStrip->view()->setTouchPreview({}, HalconView::TouchShade::None);
+        m_pHint->setText(p.strWhy);
+        m_pStrip->setFocus(Qt::OtherFocusReason);   // 20261021 ZJH Q16b 评审 B-11：单击可能把焦点交给了原生 HALCON 子窗口，拉回来 Esc 才管用
+        return;
+    }
+    const QString strSummary = p.strSummary;   // 20261021 ZJH 收尾会清建议：一句话先拷出来
+    m_pCtl->onRoiDrawn(p.roi);   // 20261021 ZJH 与手拖一个框同一条路：进草稿「已改未训练」
+    endTouch();                  // 20261021 ZJH 退取样
+    m_strRoiKey.clear();
+    applyTool();                 // 20261021 ZJH 新框带手柄挂出来（可再微调）
+    m_pHint->setText(bCtrl ? tr("已框模型：%1——点「训练」生效（本页一次框一个模型，Ctrl 单击同单击）").arg(strSummary)
+                           : tr("已框模型：%1——点「训练」生效").arg(strSummary));
 }
 
 }   // namespace quartz::ui

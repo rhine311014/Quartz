@@ -214,14 +214,21 @@ QVariant PropertyModel::value(const QString& strKey) const {
 }
 
 bool PropertyModel::isVisible(const PropertyRow& row) const {
-    if (row.strDependKey.isEmpty()) return true;
-    bool bDependExists = false;
-    QVariant varDepend;
-    for (const PropertyRow& r : m_vecRows) if (r.strKey == row.strDependKey) { bDependExists = true; varDepend = r.varValue; break; }
-    if (!bDependExists) return true;   // 20260904 ZJH 依赖键不在本节点：显示，别把参数藏没了
-    if (row.lstShowWhen.isEmpty()) return true;
-    for (const QVariant& v : row.lstShowWhen) if (v == varDepend) return true;
-    return false;
+    // 20261021 ZJH Q16a 评审 A-A12 / B-M3：沿依赖链往上走——控制它的那一行自己被藏了（例：卡尺单边模式下「取对」藏了，
+    //   取对的值还是缺省「最宽」），它也藏；原先只看一层，节距两个参数在单边模式下照样露着。限深 8 防规格写成环
+    const PropertyRow* pRow = &row;   // 20261021 ZJH 当前核到的那一行
+    for (int nDepth = 0; nDepth < 8; ++nDepth) {
+        if (pRow->strDependKey.isEmpty()) return true;
+        const PropertyRow* pDepend = nullptr;   // 20261021 ZJH 依赖键那一行
+        for (const PropertyRow& r : m_vecRows) if (r.strKey == pRow->strDependKey) { pDepend = &r; break; }
+        if (!pDepend) return true;   // 20260904 ZJH 依赖键不在本节点：显示，别把参数藏没了
+        if (pRow->lstShowWhen.isEmpty()) return true;
+        bool bMatch = false;   // 20261021 ZJH 依赖键的当前值在不在 lstShowWhen 里
+        for (const QVariant& v : pRow->lstShowWhen) if (v == pDepend->varValue) { bMatch = true; break; }
+        if (!bMatch) return false;
+        pRow = pDepend;   // 20261021 ZJH 这一层满足：再看依赖键那一行自己显不显示
+    }
+    return true;
 }
 
 bool PropertyModel::commit(vision::Solution& solution, const vision::ToolRegistry& registry, const QString& strKey, const QVariant& value, QString* pErr, QStringList* pCorrections) {

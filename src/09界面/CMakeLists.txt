@@ -7,6 +7,14 @@ add_library(quartz_ui STATIC
     设备页/StationBindingModel.h
     设备页/StationBindingModel.cpp
     设备页/AcqSequenceListModel.cpp   # 20261014 ZJH Q10c-T4 设备窗口「采集序列」页的纯逻辑（列表行、导入 .seq）
+    # 20261020 ZJH Q15b-P1 设备窗口「通讯」页：界面侧类型与钩子、纯模型（见 TestCommPage.cpp）
+    设备页/CommUiTypes.h
+    设备页/CommPageModel.h
+    设备页/CommPageModel.cpp
+    设备页/CommPage.h                 # 20261020 ZJH Q15b-P2 设备窗口「通讯」页（界面子进程场景 devicecomm 测）
+    设备页/CommPage.cpp
+    设备页/CommUndo.h                 # 20261025 ZJH P2-b3b 通讯插件实例的撤 / 重做（方案会话撤销栈的反向命令；见 TestCommUndo.cpp）
+    设备页/CommUndo.cpp
     # 20260929 ZJH M9 C4b：设备窗口（相机页 + 工位页），组合根栈上单例，见 main.cpp
     设备页/DeviceWindow.h
     设备页/DeviceWindow.cpp
@@ -81,6 +89,9 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2e-T6 向导页（调机态第三页：四个步骤签 + 一步一页 + 页内删除；第 2 步嵌一块真阶段板）
     装配/AsmWizardPage.h
     装配/AsmWizardPage.cpp
+    # 20261025 ZJH P2-b5c：引擎变量与装配标定的撤销步（只换回这一次改的那一段；运行时按工位现取）
+    装配/AsmVarsUndo.h
+    装配/AsmVarsUndo.cpp
     # 20261011 ZJH Q2b 检测工位照 MERLIC 两栏编辑：工具流程的几何（自动排布、直角连线、连线分类、搜索——纯函数，见 TestToolFlowGeometry.cpp）
     工具流程/ToolFlowGeometry.h
     工具流程/ToolFlowGeometry.cpp
@@ -104,6 +115,20 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2c-T2 模板制作页：训练能力表（工具类型 → 训练方式 + 查找期键 / 建模键，见 TestTrainKinds.cpp）与清单条目（见 TestTemplateEntries.cpp）
     模板制作/TrainKinds.h
     模板制作/TrainKinds.cpp
+    # 20261026 ZJH P2-t1 模板页建模参数行表（名称 | 值 | ☑自动 | 自动值，见 TestTemplateParamRows.cpp）
+    模板制作/TemplateParamRows.h
+    模板制作/TemplateParamRows.cpp
+    # 20261026 ZJH P2-t2 模板页图下沿效果条（分数条 / 角度刻度 / 信息，见 TestTemplateEffect.cpp）
+    模板制作/TemplateEffect.h
+    模板制作/TemplateEffect.cpp
+    模板制作/TemplateEffectBar.h
+    模板制作/TemplateEffectBar.cpp
+    # 20261026 ZJH P2-t3 查找期「自动」按实拍定值与告警（见 TestTemplateAuto.cpp）
+    模板制作/TemplateAuto.h
+    模板制作/TemplateAuto.cpp
+    # 20261026 ZJH P2-t5 点选擦边（最近那条轮廓的那一段 → 带状掩模，见 TestTemplateErase.cpp）
+    模板制作/TemplateErase.h
+    模板制作/TemplateErase.cpp
     模板制作/TemplateEntries.h
     模板制作/TemplateEntries.cpp
     # 20261011 ZJH Q2c-T3 条目读写（单份 / 多模板平键同步 / BV 按品种经编辑器，见 TestTemplateAccess.cpp）
@@ -141,6 +166,8 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/AlarmBridge.cpp
     # 20260915 ZJH M3-T5：报警台账 + 两条按记录流算的规则（连续 NG / 良率），QObject，见 TestAlarmCenter.cpp
     ${QZ_ADAPTER_DIR}/AlarmCenter.cpp
+    # 20261021 ZJH HC13-P5：报警台账落盘（按天的 JSON 行文件、开机恢复未确认的），只依赖 QtCore，见 TestHc13AlarmJournal.cpp
+    ${QZ_ADAPTER_DIR}/AlarmJournal.cpp
     # 20260916 ZJH M8-T5（O-15）：诊断包的纯逻辑（挑文件 / 环境文本 / 落盘），见 TestDiagBundle.cpp
     ${QZ_ADAPTER_DIR}/DiagBundle.h
     ${QZ_ADAPTER_DIR}/DiagBundle.cpp
@@ -151,6 +178,15 @@ add_library(quartz_ui STATIC
     ${QZ_ADAPTER_DIR}/ImageSet.cpp
     ${QZ_ADAPTER_DIR}/BatchRunner.cpp
     ${QZ_ADAPTER_DIR}/ImageSetStats.cpp   # 20260915 ZJH M3-T3 第四项：按检查项统计 + 边距定限（TestImageSetStats.cpp）
+    # 20261027 ZJH A3-a3a：AI 工具的样本库（目录 + index.json + 门槛纯函数），见 TestSampleLibrary.cpp
+    ${QZ_ADAPTER_DIR}/SampleLibrary.h
+    ${QZ_ADAPTER_DIR}/SampleLibrary.cpp
+    # 20261027 ZJH A3 评审 S1：从试跑结果裁「送进模型的那张图」（与推理同一份裁剪数学 01视觉内核/abi/DlCropMath.h），见 TestSampleLibrary.cpp
+    ${QZ_ADAPTER_DIR}/SampleCrop.h
+    ${QZ_ADAPTER_DIR}/SampleCrop.cpp
+    # 20261027 ZJH A4-a4a：训练作业（状态机、作业记录、姊妹作业目录读回、交付包核对），见 TestTrainJob.cpp
+    ${QZ_ADAPTER_DIR}/TrainJob.h
+    ${QZ_ADAPTER_DIR}/TrainJob.cpp
     # 20260914 ZJH 用户 09-14 要求的「预览」态用的帧桥：相机线程丢帧进来、界面线程取走显示。
     # **只留最新一帧**——FramePtr 每持有一份就钉住一块定长帧池的块，预览时相机按帧率一直产，
     # 攒起来会把池吃光，那时连"退出预览重启产线"都拿不到块（见 TestPreviewBridge.cpp）
@@ -247,6 +283,12 @@ add_library(quartz_ui STATIC
     运行画面/StationTile.cpp
     运行画面/StationGrid.h
     运行画面/StationGrid.cpp
+    # 20261026 ZJH P2-e2：生产网格的格子规划（多相机工位每台一格、一条记录拆给几格；纯函数，TestGridTiles.cpp）
+    运行画面/GridTiles.h
+    运行画面/GridTiles.cpp
+    # 20261026 ZJH P2-e1：单机整线条的那一句（纯函数，TestLineVerdict.cpp）
+    运行画面/LineVerdictText.h
+    运行画面/LineVerdictText.cpp
     # 20260915 ZJH M8-T3 第二刀（U-15）：>9 工位分页（纯逻辑 StationPager，见 TestStationPager.cpp）+ 工位独立弹窗
     运行画面/StationPager.h
     运行画面/StationPager.cpp
@@ -257,6 +299,30 @@ add_library(quartz_ui STATIC
     运行画面/BoundLookup.cpp
     运行画面/BoundWidgets.h
     运行画面/BoundWidgets.cpp
+    # 20261019 ZJH Q14a：标签 / 矩形两种样式控件（运行画面与设计页预览同一个类）、生产态自由摆放（按设计矩形 setGeometry，中央区改尺寸重算）
+    运行画面/DesignWidgets.h
+    运行画面/DesignWidgets.cpp
+    运行画面/FreePlacer.h
+    运行画面/FreePlacer.cpp
+    # 20261019 ZJH Q14b：执行控制 / 执行状态 / 接管开关（运行画面与设计页预览同一个类）
+    运行画面/SystemWidgets.h
+    运行画面/SystemWidgets.cpp
+    # 20261019 ZJH Q14c：控件连开放项的纯逻辑、改开放参数的三种控件（运行画面与设计页预览同一个类）
+    运行画面/ExposeBinding.h
+    运行画面/ExposeBinding.cpp
+    运行画面/ExposeWidgets.h
+    运行画面/ExposeWidgets.cpp
+    # 20261019 ZJH Q14d：对话框按钮 / 选项卡视图 / 对话框窗口
+    运行画面/ViewWidgets.h
+    运行画面/ViewWidgets.cpp
+    # 20261019 ZJH Q14e：数据可视化的纯逻辑（趋势缓存、表格填格、量程、拷图）与控件（表格、函数图、图片框、视图背景层）
+    运行画面/DataVizModel.h
+    运行画面/DataVizModel.cpp
+    运行画面/DataVizWidgets.h
+    运行画面/DataVizWidgets.cpp
+    # 20261019 ZJH Q14f：交互补齐的三种参数控件（滑动条 / 单选按钮组 / 文本框）
+    运行画面/InteractWidgets.h
+    运行画面/InteractWidgets.cpp
     主题/ThemeTokens.h
     主题/Theme.h
     主题/Theme.cpp
@@ -271,6 +337,14 @@ add_library(quartz_ui STATIC
     # （Flow::predecessors 按 edges 顺序分双输入算子的 A/B，追加还原会把 A/B 换位）——见 TestFlowCommands.cpp
     编辑器/FlowCommands.h
     编辑器/FlowCommands.cpp
+    # 20261025 ZJH P2-b：方案级撤销栈（一个方案会话一份；编辑器命令与事后登记的快照命令都进它，见 TestUndoSession.cpp）
+    编辑器/UndoSession.h
+    编辑器/UndoSession.cpp
+    # 20261026 ZJH P2-c3：「图像源」页就地改相机——写口（纯逻辑，TestSourceCameraEdit.cpp）与页上的相机区（Q_OBJECT）
+    编辑器/SourceCameraEdit.h
+    编辑器/SourceCameraEdit.cpp
+    编辑器/SourceCameraPanel.h
+    编辑器/SourceCameraPanel.cpp
     # 20260914 ZJH M1-T7b：节点整体复制/粘贴（编码只带内部边、粘贴去重起名、一步宏撤销）与多选对齐/分布的几何——
     # 两者都是纯逻辑，见 TestFlowClipboard.cpp / TestNodeAlign.cpp
     编辑器/FlowClipboard.h
@@ -314,6 +388,12 @@ add_library(quartz_ui STATIC
     # 并有一批 private slots），靠顶层 CMAKE_AUTOMOC 处理
     编辑器/FlowEditController.h
     编辑器/FlowEditController.cpp
+    # 20261027 ZJH A3-a3b：工作区说明栏「样本」页（AI 工具的样本库；只摆字与按钮，做事在 FlowEditController）
+    编辑器/SamplePanel.h
+    编辑器/SamplePanel.cpp
+    # 20261027 ZJH A4-a4b：送去训练的执行器（姊妹项目命令行的缝 + 作业轮询；读状态走 BackgroundIo，所以在界面层）
+    编辑器/TrainRunner.h
+    编辑器/TrainRunner.cpp
     # 20260925 ZJH A6：一次本地试跑之后两个常驻位置写什么（节点设置窗口的本节点胶囊 / 流程清单底部合计）。
     # 纯函数，TestRunSummary.cpp 离屏钉住
     编辑器/RunSummary.h
@@ -354,13 +434,20 @@ add_library(quartz_ui STATIC
     # 20260925 ZJH B7：配方对比（只读）。对比逻辑是纯函数（TestRecipeDiff.cpp），对话框只管摆
     运行画面/RecipeDiff.h
     运行画面/RecipeDiff.cpp
-    运行画面/RecipeDiffDialog.h
-    运行画面/RecipeDiffDialog.cpp
+    # 20261027 ZJH P2-h1：对比表由对话框改成配方管理页右栏里的一块
+    运行画面/RecipeDiffPanel.h
+    运行画面/RecipeDiffPanel.cpp
     # 20260926 ZJH B7 后半：把勾选的参数写进其它配方文件。规划纯函数（TestRecipePush.cpp），窗只管勾目标与预览
     运行画面/RecipePush.h
     运行画面/RecipePush.cpp
-    运行画面/RecipePushDialog.h
-    运行画面/RecipePushDialog.cpp
+    # 20261027 ZJH P2-h1：「写入其它配方」由对话框改成页右栏里的一块；配方管理页（两栏，调机态第 5 号子页）
+    运行画面/RecipePushPanel.h
+    运行画面/RecipePushPanel.cpp
+    # 20261027 ZJH P2-h6：生产画面「对话框按钮」打开的视图层（主窗口里的一层，取代顶层对话框）
+    运行画面/ViewLayer.h
+    运行画面/ViewLayer.cpp
+    运行画面/RecipeManagerPage.h
+    运行画面/RecipeManagerPage.cpp
     # 20260925 ZJH B8：调机态「④ 判定」上下限总表。建表逻辑是纯函数（TestLimitSheet.cpp），面板只管摆与写回
     运行画面/LimitSheet.h
     运行画面/LimitSheet.cpp
@@ -384,18 +471,37 @@ add_library(quartz_ui STATIC
     节点设置/TemplatePane.cpp
     节点设置/NodeSetupWindow.h
     节点设置/NodeSetupWindow.cpp
-    系统页/SettingsDialog.cpp
-    # 20260927 ZJH ① 结果落库与按条件存图：存储与存图设置对话框（系统设置与底栏「存图」格两处入口，组合根注入）
-    系统页/StorageSettingsDialog.h
-    系统页/StorageSettingsDialog.cpp
+    # 20261027 ZJH P2-h2：系统设置页（主窗口里的一页：常规 / 存储与存图 / 用户 / 日志与诊断；原 SettingsDialog、LogViewerDialog）
+    系统页/SystemSettingsPage.h
+    系统页/SystemSettingsPage.cpp
+    # 20260927 ZJH ① 结果落库与按条件存图：存储与存图设置（系统设置与底栏「存图」格两处入口，组合根注入；20261027 ZJH P2-h2 由对话框改成页里的一节）
+    系统页/StorageSettingsPanel.h
+    系统页/StorageSettingsPanel.cpp
     # 20260915 ZJH M8-T4（U-08 版本上屏）：关于框（含 Q_OBJECT）与它的信息收集/文案（纯函数，见 TestAboutInfo.cpp）
     系统页/AboutDialog.h
     系统页/AboutDialog.cpp
-    # 20260916 ZJH M8-T5：首次运行三步引导（U-10）与日志查看器（O-15），都含 Q_OBJECT
+    # 20260916 ZJH M8-T5：首次运行三步引导（U-10），含 Q_OBJECT（日志查看器 20261027 ZJH P2-h2 并进系统设置页）
     系统页/FirstRunGuide.h
     系统页/FirstRunGuide.cpp
-    系统页/LogViewerDialog.h
-    系统页/LogViewerDialog.cpp
+    # 20261023 ZJH P2-a2 新建方案：工位表 → 内存方案 → 两级文件（flows + 第一个配方），20261024 ZJH 从 10应用 挪来与「新建方案」框同处（框要调它）
+    系统页/NewSolution.h
+    系统页/NewSolution.cpp
+    # 20261024 ZJH P2-a2 「新建方案」框（第 2 级，含 Q_OBJECT）：方案名、第一个配方名、工位表
+    系统页/NewSolutionDialog.h
+    系统页/NewSolutionDialog.cpp
+    # 20261024 ZJH P2-a3 「加工位」小框（第 2 级，含 Q_OBJECT）与调机态左栏工位列表（含 Q_OBJECT）
+    系统页/AddStationDialog.h
+    系统页/AddStationDialog.cpp
+    # 20261024 ZJH P2-a5 「改工位名」小框（第 2 级，左栏「改名…」/ 双击工位行）
+    系统页/RenameStationDialog.h
+    系统页/RenameStationDialog.cpp
+    运行画面/SetupStationList.h
+    运行画面/SetupStationList.cpp
+    # 20261024 ZJH P2-a4 顶栏「方案 ▾ / 配方 ▾」该列什么（纯逻辑）与「新建配方」小框（第 2 级，含 Q_OBJECT）
+    运行画面/RecipeMenus.h
+    运行画面/RecipeMenus.cpp
+    系统页/NewRecipeDialog.h
+    系统页/NewRecipeDialog.cpp
     运行画面/AboutInfo.h
     运行画面/AboutInfo.cpp
     # 20260913 ZJH H1 P1：GPU 瓦片金字塔图像视图（设计 docs/superpowers/specs/2026-09-13-quartz-h1-gl-image-view-design.md）。
@@ -455,18 +561,35 @@ add_library(quartz_ui STATIC
     # 20260914 ZJH 用户 09-14 要求的「界面编辑」（自由拖拽布局）的纯逻辑层：有哪些面板、各占屏幕哪一块、
     # 怎么落点、怎么存取。**拖拽自由、落点在网格**，且绝不允许重叠——布局是现场自己拖出来的，
     # 判定块被压住时操作员看不到 OK/NG，他不会想到是自己拖的（见 TestScreenLayout.cpp）
+    # 20261019 ZJH Q14a：画面改成像素布局（UiDoc），本层只剩旧格式读入与出厂（迁移用）；旧「界面编辑」对话框与添加控件小窗随之删除
     布局/ScreenLayout.h
     布局/ScreenLayout.cpp
-    # 20260914 ZJH 界面编辑对话框。含 Q_OBJECT。所有判据都在 ScreenLayout 那一层，本类只做三件事：
-    # 画格子、把鼠标动作翻译成"想摆到第几列第几行"、把结果交给 ScreenLayout 裁决
-    布局/LayoutEditor.h
-    布局/LayoutEditor.cpp
     # 20260915 ZJH M8-T3（U-01）：两套画面（操作员/工程师）+ 随方案存（<方案>.layout.json）。纯逻辑，见 TestLayoutSet.cpp
+    # 20261019 ZJH Q14a：只剩读入（version 1 / 单份旧格式经它读成两套再换算成视图）
     布局/LayoutSet.h
     布局/LayoutSet.cpp
-    # 20260915 ZJH M8-T3 第三刀（U-01 控件库）：添加控件小窗（含 Q_OBJECT）
-    布局/PanelConfigDialog.h
-    布局/PanelConfigDialog.cpp
+    # 20261019 ZJH Q14a 操作员界面设计器的纯逻辑层：控件种类表（分类 / 尺寸 / 单例 / 属性规格）、文档模型（视图 / 运行视图 / 网格，
+    # version 2 读写、旧 12 × 8 布局逐像素换算、读坏能修就修、出厂随方案换）、几何纯函数（吸网格 / 映射 / 对齐 / 手柄 / 遮挡），
+    # 见 TestUiDoc.cpp / TestUiGeometry.cpp
+    布局/UiCatalog.h
+    布局/UiCatalog.cpp
+    布局/UiDoc.h
+    布局/UiDoc.cpp
+    布局/UiGeometry.h
+    布局/UiGeometry.cpp
+    # 20261019 ZJH Q14g-T1 用户界面文字的多语言（可翻的键、套译文、视图名、收拾、导出 / 导入 .ts），见 TestUiI18n.cpp
+    布局/UiI18n.h
+    布局/UiI18n.cpp
+    # 20261019 ZJH Q14a 设计页的编辑会话（选中 / 插入 / 拖动 / 层次 / 对齐 / 剪贴 / 视图 / 整份快照撤销），设计页只做翻译，见 TestUiEditSession.cpp
+    布局/UiEditSession.h
+    布局/UiEditSession.cpp
+    # 20261019 ZJH Q14a 设计页（调机态第 4 号子页，含 Q_OBJECT）：工作区（预览 + 选择层 + 鼠标键盘翻译）、属性面板（改了就生效）、设计页本体（工具条 / 控件库 / 页签 / 状态行 / 停手存盘）
+    布局/UiDesignCanvas.h
+    布局/UiDesignCanvas.cpp
+    布局/UiPropertyPanel.h
+    布局/UiPropertyPanel.cpp
+    布局/UiDesignerPage.h
+    布局/UiDesignerPage.cpp
 
     # 20260914 ZJH 跨线协调（架构线 → 界面线，docs/跨线协调-主从上屏.md）：主从状态上屏的纯文案层。
     # 两条判据的代价是真实的停机时间与流出不良品：① Connecting 绝不能写成「失败」（它是正在退避重试，
@@ -582,8 +705,11 @@ add_library(quartz_ui STATIC
     # 20260925 ZJH B6：弱口令「现在修改」的改口令框
     登录/ChangePasswordDialog.h
     登录/ChangePasswordDialog.cpp
-    登录/UserManagerDialog.h
-    登录/UserManagerDialog.cpp
+    登录/UserManagerPanel.h
+    登录/UserManagerPanel.cpp
+    # 20261027 ZJH P2-h5：进调机的闸门框（身份 / 改口令 / 方案口令 / 接管一个框问完）
+    登录/SetupGateDialog.h
+    登录/SetupGateDialog.cpp
     # 20261011 ZJH Q2c-T11 方案保护的界面层：界面闸（受保护且本会话没解过 → 问口令）与配方管理「保护」三件事（TestSolutionLock.cpp）
     登录/ProtectionDialogs.h
     登录/ProtectionDialogs.cpp
@@ -604,6 +730,8 @@ add_library(quartz_ui STATIC
     运行画面/NodeErrors.h
     运行画面/HistoryPanel.h
     运行画面/HistoryPanel.cpp
+    运行画面/SideTabsPanel.h      # 20261022 ZJH 界面 P1-b：右栏页签（模板 / 历史 / 报警）
+    运行画面/SideTabsPanel.cpp
     # 20260915 ZJH M3-T3（图集 / 模拟运行 / 工具调整导航 O-05，学基恩士 K9）：调机态第 ② 步的面板
     图集/ImageSetPanel.h
     图集/ImageSetPanel.cpp

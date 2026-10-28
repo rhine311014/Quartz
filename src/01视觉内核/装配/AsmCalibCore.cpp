@@ -2,11 +2,33 @@
 #include "AsmCalibCore.h"
 #include "AlignHomography.h"   // align::homographyMaxError：逐点残差
 #include <QCoreApplication>    // QCoreApplication::translate
+#include <QCryptographicHash>  // 20261026 ZJH P2-f2b：标定指纹
+#include <QJsonDocument>       // 20261026 ZJH P2-f2b：平台段写成文字
+#include <QJsonObject>
 #include <QStringList>
 #include <algorithm>           // std::min
 #include <cmath>               // std::atan2 / std::isfinite / std::hypot
 
 namespace quartz::assembly {
+
+QString asmCalibFingerprint(const AssemblyDef& def, const QString& strCamera) {
+    // 20261026 ZJH 平台段（与存盘同一份写法）。评审重要 1：去掉只做范围 / 一致性检查、不进 H 与旋转中心的门限（UVW 允许转角 / 四轴门限、
+    // 机械手工作范围）——调这些门限不作废标定
+    QJsonObject oPlat = def.toJson().value(QStringLiteral("platform")).toObject();
+    for (const char* szKey : {"maxDeg", "agreeMm", "rMin", "rMax"}) oPlat.remove(QLatin1String(szKey));
+    const QByteArray ba = (strCamera + QLatin1Char('|') + asmMountKey(asmCameraMount(def, strCamera)) + QLatin1Char('|')
+                           + QString::fromUtf8(QJsonDocument(oPlat).toJson(QJsonDocument::Compact)) + QLatin1Char('|') + def.strCalibMethod)
+                              .toUtf8();   // 20261026 ZJH 拼起来
+    return QString::fromLatin1(QCryptographicHash::hash(ba, QCryptographicHash::Md5).toHex().left(16));   // 20261026 ZJH 前 16 位够认
+}
+
+QHash<QString, QString> asmCalibFingerprints(const AssemblyDef& def) {
+    QHash<QString, QString> map;   // 20261026 ZJH 交回
+    for (const AsmPosition& p : def.vecPositions) {
+        if (!map.contains(p.strCamera)) map.insert(p.strCamera, asmCalibFingerprint(def, p.strCamera));   // 20261026 ZJH 每台相机一次
+    }
+    return map;
+}
 
 namespace {
 
@@ -41,6 +63,7 @@ int calibSourceIndex(const AssemblyDef& def, const QString& strCam) {
             if (nCalib < 0) nCalib = i;
             break;
         case AsmRole::Object: keepMin(&nObj, i); break;
+        case AsmRole::TargetRef: keepMin(&nObj, i); break;   // 20261026 ZJH P2-g1 目标+对象（只许固定）：拍的就是对象 Mark
         case AsmRole::Target: keepMin(&nTar, i); break;
         case AsmRole::Part: keepMin(&nPart, i); break;
         }
@@ -270,12 +293,35 @@ int asmCalibSourceIndex(const AssemblyDef& def, const QString& strCamera) { retu
 
 int asmCalibSourceDIndex(const AssemblyDef& def, const QString& strCamera) { return calibSourceDIndex(def, strCamera); }   // 20261014 ZJH Q10b-T6 对外
 
+QVector<AsmPosition> asmCalibUntrainedSources(const AssemblyDef& def, const std::function<bool(const AsmPosition&)>& fnTrained) {
+    QVector<AsmPosition> vec;      // 20261023 ZJH P2-f1 结果：没训过的来源位置
+    if (!fnTrained) return vec;    // 20261023 ZJH 没接上「训没训」的问法：不核（同原来的门），交回空
+    QStringList lstCams;           // 20261023 ZJH 相机（按在表里第一次出现的顺序，同 asmCalibTargets）
+    for (const AsmPosition& p : def.vecPositions) {                  // 20261023 ZJH 扫一遍位置表收相机
+        if (!lstCams.contains(p.strCamera)) lstCams << p.strCamera;  // 20261023 ZJH 第一次见到这台相机才记
+    }
+    // 20261023 ZJH 问一个来源：没有（-1）跳过；没训过就记下。同一台相机的标定来源与 D± 来源用途不同（标定点 / 目标 / 料 vs 对象），不会是同一个位置
+    auto ask = [&](int nIdx) {
+        if (nIdx < 0) return;                                                    // 20261023 ZJH 没有这个来源
+        if (!fnTrained(def.vecPositions.at(nIdx))) vec << def.vecPositions.at(nIdx);   // 20261023 ZJH 问组合根；没训过就列上
+    };
+    for (const QString& strCam : lstCams) {               // 20261023 ZJH 逐台相机
+        const int nSrc = calibSourceIndex(def, strCam);   // 20261023 ZJH 标定走位拍的那个位置（固定 标定点 > 对象；随动 标定点 > 目标 > 料）
+        if (nSrc < 0) continue;                           // 20261023 ZJH 标不了的相机：asmCalibTargets 另报，这里不重复
+        ask(nSrc);                                        // 20261023 ZJH 标定来源
+        // 20261023 ZJH 随 XY：D± 另拍随平台走的 Mark（点号最小的对象位置），也得训过
+        if (asmCameraMount(def, strCam) == AsmMount::Follow) ask(calibSourceDIndex(def, strCam));
+    }
+    return vec;   // 20261023 ZJH 交回（空 = 都训过）
+}
+
 AsmRole asmCalibRoleOf(const AssemblyDef& def, const AsmPosition& pos) {
     // 20261012 ZJH 目标 / 对象：原样；20261013 ZJH Q9c-T2 料与标定点同一规则（料在世界里固定，换算式与目标同一个，裁定 Q9c-R19）
+    if (pos.eRole == AsmRole::TargetRef) return AsmRole::Object;   // 20261026 ZJH P2-g1 目标+对象：对象那份
     if (pos.eRole != AsmRole::Calib && pos.eRole != AsmRole::Part) return pos.eRole;
     // 20261012 ZJH 标定点 / 料：这台相机有对象位置用对象那份，否则（只拍目标 / 料）目标那份
     for (const AsmPosition& p : def.vecPositions) {
-        if (p.strCamera == pos.strCamera && p.eRole == AsmRole::Object) return AsmRole::Object;
+        if (p.strCamera == pos.strCamera && asmObjectSide(p.eRole)) return AsmRole::Object;   // 20261026 ZJH P2-g1 含目标+对象
     }
     return AsmRole::Target;   // 20261012 ZJH 只拍目标的相机
 }
@@ -289,7 +335,7 @@ QVector<AsmRole> asmCalibSaveRoles(const AssemblyDef& def, const QString& strCam
     bool bPart = false;  // 20261013 ZJH Q9c-T2 这台相机管料位置
     for (const AsmPosition& p : def.vecPositions) {
         if (p.strCamera != strCamera) continue;   // 20261012 ZJH 别的相机
-        if (p.eRole == AsmRole::Object) bObj = true;
+        if (asmObjectSide(p.eRole)) bObj = true;   // 20261026 ZJH P2-g1 目标+对象标的也是对象 Mark
         else if (p.eRole == AsmRole::Target) bTar = true;
         else if (p.eRole == AsmRole::Part) bPart = true;
     }

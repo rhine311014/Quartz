@@ -90,10 +90,14 @@ void LimitSheetPanel::setRows(const QString& strStation, const QVector<LimitShee
     m_bReadOnly = !strReadOnlyNote.isEmpty();
     // 表头：哪个工位、多少项、有几项有图集；只读时写原因
     int nImageSet = 0;
-    for (const LimitSheetRow& row : m_vecRows) if (row.bHasImageSet) ++nImageSet;
+    int nLimits = 0;   // 20261027 ZJH A1 评审次要：说明行（AI 工具自带判定）不算「判定限」
+    for (const LimitSheetRow& row : m_vecRows) {
+        if (row.bHasImageSet) ++nImageSet;
+        if (!row.bSelfJudged) ++nLimits;
+    }
     QString strHead = m_vecRows.isEmpty()
-        ? tr("工位「%1」还没有可改的判定项——先在第 ② 步对图集「模拟运行」，或让流程跑一轮").arg(strStation)
-        : tr("工位「%1」 · %2 项判定限，%3 项有图集统计").arg(strStation).arg(m_vecRows.size()).arg(nImageSet);
+        ? tr("工位「%1」还没有可改的判定项——先在「图像源 · 图集」页对图集「模拟运行」，或让流程跑一轮").arg(strStation)
+        : tr("工位「%1」 · %2 项判定限，%3 项有图集统计").arg(strStation).arg(nLimits).arg(nImageSet);
     if (m_bReadOnly) strHead += tr("\n只读：%1").arg(strReadOnlyNote);
     m_pHead->setText(strHead);
     m_pBtnImageSet->setEnabled(!m_bReadOnly && nImageSet > 0);
@@ -117,7 +121,8 @@ void LimitSheetPanel::refill() {
         if (!row.strUnit.isEmpty()) strItem += tr("（%1）").arg(trTool(row.strUnit));
         auto* pItem = new QTableWidgetItem(strItem);
         pItem->setFlags(pItem->flags() & ~Qt::ItemIsEditable);
-        pItem->setToolTip(tr("%1\n下限键：%2\n上限键：%3").arg(row.strSource,
+        pItem->setToolTip(row.bSelfJudged ? tr("这个 AI 工具的判定阈值（置信度、异常分数、各类面积……）在工具自己的参数里改")   // 20261027 ZJH A1 评审次要
+                                          : tr("%1\n下限键：%2\n上限键：%3").arg(row.strSource,
                           row.keys.strMinKey.isEmpty() ? QStringLiteral("—") : row.keys.strMinKey,
                           row.keys.strMaxKey.isEmpty() ? QStringLiteral("—") : row.keys.strMaxKey));
         m_pTable->setItem(i, kColItem, pItem);

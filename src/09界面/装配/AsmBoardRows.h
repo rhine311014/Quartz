@@ -11,6 +11,7 @@
 #include "AssemblyHooks.h"   // AsmStatusView、装配库的数据头
 #include "DisplayPack.h"     // 20261011 ZJH Q2a-T11 vision::NodeBrief：卡槽卡片的状态
 #include "FlowListRows.h"    // ResultTone、nodeStatusText：与流程清单同一套词与语气
+#include "ToolCatalog.h"     // 20261027 ZJH A1 ToolInfo：卡槽工具下拉的判据
 
 #include <QString>       // 文字
 #include <QStringList>   // 卡片逐行
@@ -81,6 +82,8 @@ QString asmSlotHost(const QString& strAsm, const assembly::AssemblyDef& def, con
 QString asmSlotNewName(const assembly::AssemblyDef& def, const QString& strBase);
 // 20261011 ZJH 新卡槽的缺省挂法（设计 §6）：读码识别类（一维码 / 二维码 / OCR）= 影响回复，其余 = 只记录
 assembly::AsmSlotMode asmSlotDefaultMode(const QString& strToolType);
+// 20261027 ZJH A1（裁定 A1-3）：卡槽工具下拉列不列这个工具——能当检测用的：测量（含缺陷）、读码识别、匹配（有无）、AI（深度学习与 OCR）；缺省隐藏的不列
+bool asmSlotToolOffered(const ToolInfo& ti);
 // 20261011 ZJH 新卡槽的缺省位置（设计 §6）：第一个对象位置；没有对象位置就第一个位置
 QString asmSlotDefaultPosition(const assembly::AssemblyDef& def);
 // 20261011 ZJH 挂上之后的一句提示（设计 §6、探索 §5.3 第 4 条）：挂到哪、输入图是什么、跟随哪个定位节点

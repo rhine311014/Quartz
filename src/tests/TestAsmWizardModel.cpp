@@ -9,6 +9,7 @@
 
 #include "AsmWizardModel.h"   // 被测
 #include "AsmTrunk.h"         // trunk 节点名、positionStationName
+#include "AsmCalibCore.h"     // 20261026 ZJH P2-f2b asmCalibFingerprint：标定行按指纹核
 #include <QDateTime>
 #include <algorithm>
 #include <string>
@@ -155,7 +156,10 @@ TEST_CASE("Q2e-T5 步骤：没建不能去第 2 步；建了之后能来回点�
     CHECK(m.goTo(1));                 // 20261011 ZJH 回去改
     CHECK(m.step() == 1);
     CHECK(m.goTo(3));                 // 20261011 ZJH 走到过的可以直接点回去
-    CHECK_FALSE(m.goTo(5));
+    CHECK(m.goTo(5));                 // 20261026 ZJH P2-f2c 五步：第 4 步（产品 Mark）没训完也能去试跑
+    CHECK(m.reachedStep() == 5);
+    CHECK(m.goTo(3));
+    CHECK_FALSE(m.goTo(6));
     CHECK_FALSE(m.goTo(0));
     CHECK_FALSE(m.canFinish(&strWhy));
     CHECK(strWhy.contains(QStringLiteral("试跑")));
@@ -285,8 +289,8 @@ TEST_CASE("Q2e-T5 选项：机械手 / UVW / 随动 / 眼在手上可用（Q4、
     QString strWhy;
     CHECK_FALSE(m.setTrigger(QStringLiteral("plc"), QStringLiteral("PLC1"), &strWhy));   // 20261011 ZJH 方案里没有通道
     CHECK(strWhy.contains(QStringLiteral("通道")));
-    CHECK_FALSE(m.setTrigger(QStringLiteral("io"), QString(), &strWhy));
-    CHECK(strWhy.contains(QStringLiteral("Q13")));
+    CHECK_FALSE(m.setTrigger(QStringLiteral("io"), QString(), &strWhy));   // 20261018 ZJH Q13e-T5 翻锚点：方案里没有 IO 设备（不再写「Q13 提供」）
+    CHECK(strWhy.contains(QStringLiteral("IO 设备")));
     CHECK(m.triggerId() == QStringLiteral("manual"));
     // 20261011 ZJH 有通道的方案：PLC 触发与运动都能选，写进草稿；换回手动 / 仿真关掉
     AsmWizardModel p;
@@ -852,7 +856,11 @@ TEST_CASE("Q9b 评审 B-I3 同一台相机既有对象位置又有标定点：�
     CHECK(obj1.strStatus.contains(QStringLiteral("用标定点「标定1」标")));
     CHECK(obj1.strBasePosition == QStringLiteral("标定1"));
     const AsmWizardCalibRow obj2 = calibRowOf(m.calibRows({}), QStringLiteral("相机2 · 对象"));
-    CHECK_FALSE(obj2.strStatus.contains(QStringLiteral("标定点")));   // 20261013 ZJH 没有标定点的相机照旧
+    CHECK_FALSE(obj2.strStatus.contains(QStringLiteral("用标定点")));   // 20261013 ZJH 没有标定点的相机照旧
+    // 20261026 ZJH P2-f2a（裁定 P2f2-1）：没有标定点 = 借用产品 Mark 标——写明并指去第 1 步加标定点
+    CHECK(obj2.strStatus.contains(QStringLiteral("借用产品 Mark")));
+    CHECK(obj2.strStatus.contains(QStringLiteral("加一个标定点")));
+    CHECK_FALSE(obj1.strStatus.contains(QStringLiteral("借用产品 Mark")));
 }
 
 // ============================================================================
@@ -1357,4 +1365,410 @@ TEST_CASE("Q11b-T4 wizard model: the motion plugin needs a motion device of the 
     m.setMotionDevices({QStringLiteral("M1")});                            // 20261014 ZJH M2 从方案里没了
     CHECK_FALSE(m.canAdvance(1, &strWhy));
     CHECK(strWhy.contains(QStringLiteral("M2")));
+}
+
+// =====================================================================================
+// 20261018 ZJH Q13e-T5 向导的数字 I/O（设计 docs/superpowers/specs/2026-10-18-quartz-q13e-io-control-design.md R11）
+// =====================================================================================
+TEST_CASE("Q13e-T5 wizard model: digital I/O needs an IO device; picking it fills the default lines and action; the line row is checked; switching away keeps the lines in memory") {
+    AsmWizardModel m = freshModel();
+    m.setIoDevices({QStringLiteral("IO1")});
+    CHECK(choiceIn(m.triggerChoices(), QStringLiteral("io")).bAvailable);
+    QString strWhy;
+    CHECK_FALSE(m.setTrigger(QStringLiteral("io"), QStringLiteral("IO9"), &strWhy));   // 20261018 ZJH 方案里没有这台
+    CHECK(strWhy.contains(QStringLiteral("IO9")));
+    REQUIRE(m.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    CHECK(m.triggerId() == QStringLiteral("io"));
+    {
+        const AsmIoDef& io = m.def().io;
+        CHECK(io.bEnabled);
+        CHECK(io.strDevice == QStringLiteral("IO1"));
+        REQUIRE(io.vecActions.size() == 1);
+        CHECK(io.vecActions[0].nAction == static_cast<int>(AsmAction::Full));   // 20261018 ZJH 引导对位有闭环段：全流程
+        CHECK(io.vecActions[0].nLine == 0);
+        CHECK(io.nBusy == 1);   // 20261018 ZJH 缺省输出 1 / 2 / 3 / 4 = 忙 / 完成 / OK / NG（输入输出不同号）
+        CHECK(io.nDone == 2);
+        CHECK(io.nOk == 3);
+        CHECK(io.nNg == 4);
+        CHECK(io.nError == -1);
+        CHECK_FALSE(m.def().plc.bEnabled);
+        CHECK_FALSE(m.def().robotReq.bEnabled);
+    }
+    // 20261018 ZJH 一行线号：计算在输入 6，忙 7、完成 8、OK 不接、NG 9
+    REQUIRE(m.setIoLines(6, static_cast<int>(AsmAction::Compute), 7, 8, -1, 9, &strWhy));
+    CHECK(m.def().io.vecActions[0].nLine == 6);
+    CHECK(m.def().io.vecActions[0].nAction == static_cast<int>(AsmAction::Compute));
+    CHECK(m.def().io.nBusy == 7);
+    CHECK(m.def().io.nOk == -1);
+    // 20261018 ZJH 被拒的各条
+    CHECK_FALSE(m.setIoLines(-1, 3, 7, 8, -1, 9, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("输入线")));
+    CHECK_FALSE(m.setIoLines(6, kAsmCmdRecordGrip, 7, 8, -1, 9, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("动作码 9")));
+    CHECK_FALSE(m.setIoLines(6, 3, 7, 7, -1, 9, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("输出线 7")));
+    CHECK_FALSE(m.setIoLines(6, 3, -1, -1, 1, 9, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("至少要接一根")));
+    CHECK_FALSE(m.setIoLines(6, 3, -2, 8, -1, 9, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("-2")));
+    CHECK(m.def().io.vecActions[0].nLine == 6);   // 20261018 ZJH 拒了草稿不动
+    // 20261018 ZJH 知道这台卡 8 路输出：NG 9 超出
+    m.setIoOutputCounts({{QStringLiteral("IO1"), 8}});
+    CHECK_FALSE(m.setIoLines(6, 3, 7, 8, -1, 9, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("路数 8")));
+    REQUIRE(m.setIoLines(6, 3, 7, 5, -1, 4, &strWhy));
+    // 20261018 ZJH 换走：数字 I/O 关；换回来线号还在
+    REQUIRE(m.setTrigger(QStringLiteral("manual"), QString(), &strWhy));
+    CHECK_FALSE(m.def().io.bEnabled);
+    CHECK(m.triggerId() == QStringLiteral("manual"));
+    REQUIRE(m.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    CHECK(m.def().io.vecActions[0].nLine == 6);
+    CHECK(m.def().io.nDone == 5);
+    // 20261018 ZJH 触发来源不是数字 I/O 时一行拒
+    REQUIRE(m.setTrigger(QStringLiteral("manual"), QString(), &strWhy));
+    CHECK_FALSE(m.setIoLines(6, 3, 7, 5, -1, 4, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("数字 I/O")));
+}
+
+TEST_CASE("Q13e-T5 wizard model: the I/O action follows the template and sections; an action still available is kept; the catalog greys what the sections lack") {
+    AsmWizardModel m = freshModel();
+    m.setIoDevices({QStringLiteral("IO1")});
+    QString strWhy;
+    REQUIRE(m.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    REQUIRE(m.def().io.vecActions[0].nAction == static_cast<int>(AsmAction::Full));
+    // 20261018 ZJH 关了闭环：全流程发不了 → 计算
+    m.setLoop(false);
+    CHECK(m.def().io.vecActions[0].nAction == static_cast<int>(AsmAction::Compute));
+    CHECK_FALSE(choiceIn(m.ioActionChoices(), QStringLiteral("5")).bAvailable);
+    CHECK_FALSE(choiceIn(m.ioActionChoices(), QStringLiteral("5")).strWhyNot.isEmpty());
+    CHECK_FALSE(m.setIoLines(0, static_cast<int>(AsmAction::Full), 1, 2, 3, 4, &strWhy));   // 20261018 ZJH 选不了
+    CHECK_FALSE(strWhy.isEmpty());
+    // 20261018 ZJH 加回闭环：计算仍能发，留着（不自作主张换回全流程）
+    m.setLoop(true);
+    CHECK(m.def().io.vecActions[0].nAction == static_cast<int>(AsmAction::Compute));
+    // 20261018 ZJH 只拾取：计算发不了 → 拾取
+    REQUIRE(m.setTemplate(QStringLiteral("pick"), &strWhy));
+    CHECK(m.def().io.vecActions[0].nAction == static_cast<int>(AsmAction::Pick));
+    CHECK(choiceIn(m.ioActionChoices(), QStringLiteral("8")).bAvailable);
+    CHECK_FALSE(choiceIn(m.ioActionChoices(), QStringLiteral("3")).bAvailable);
+    // 20261018 ZJH 换到 PLC 命令字：数字 I/O 关（一个来源）
+    AsmWizardModel p;
+    p.reset({}, {QStringLiteral("相机1")}, {QStringLiteral("PLC1")});
+    p.setIoDevices({QStringLiteral("IO1")});
+    REQUIRE(p.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    REQUIRE(p.setTrigger(QStringLiteral("plc"), QStringLiteral("PLC1"), &strWhy));
+    CHECK_FALSE(p.def().io.bEnabled);
+    CHECK(p.def().plc.bEnabled);
+    CHECK(p.triggerId() == QStringLiteral("plc"));
+}
+
+// 20261018 ZJH Q13e 评审修正（review-a / review-b）：缺省线号按已知路数、第 1 步核设备与路数、输入路数、与别的动作线撞号、选机器人请求关数字 I/O、工段跟着动作
+TEST_CASE("Q13e review wizard model: defaults fit a small device, step 1 checks the device and line counts, input counts are checked, extra action lines and the robot request interact") {
+    AsmWizardModel m = freshModel();
+    m.setIoDevices({QStringLiteral("IO1")});
+    m.setIoOutputCounts({{QStringLiteral("IO1"), 4}});   // 20261018 ZJH 4 路输出：0–3
+    m.setIoInputCounts({{QStringLiteral("IO1"), 4}});    // 20261018 ZJH 4 路输入：0–3
+    QString strWhy;
+    REQUIRE(m.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    CHECK(m.def().io.nNg == -1);                         // 20261018 ZJH A-I6：缺省 4 超出路数：不接
+    CHECK(m.def().io.nOk == 3);
+    CHECK(m.canAdvance(1, &strWhy));
+    // 20261018 ZJH B-M9 / M3：输入线、输出线正好等于路数被拒
+    CHECK_FALSE(m.setIoLines(4, 5, 1, 2, 3, -1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("路数 4")));
+    CHECK_FALSE(m.setIoLines(0, 5, 1, 2, 4, -1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("路数 4")));
+    // 20261018 ZJH A-I6：方案里读回的草稿越界（别处改过）、设备不在了——第 1 步走不下去并点名
+    qa::AssemblyDef d = m.def();
+    d.io.nNg = 7;
+    m.setDef(d);
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("7")));
+    d.io.nNg = -1;
+    d.io.strDevice = QStringLiteral("IO9");
+    m.setDef(d);
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("IO9")));
+    // 20261018 ZJH M2：方案里第二根动作线在 2，第一根改到 2 被拒
+    d.io.strDevice = QStringLiteral("IO1");
+    d.io.vecActions = {qa::AsmIoAction{5, 0}, qa::AsmIoAction{6, 2}};
+    m.setDef(d);
+    CHECK_FALSE(m.setIoLines(2, 5, 1, -1, 3, -1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("io.actions")));
+    // 20261018 ZJH M1：选机器人请求关数字 I/O
+    AsmWizardModel p;
+    p.reset({}, {QStringLiteral("相机1")}, {});
+    p.setTextChannels({QStringLiteral("arm1")});
+    p.setIoDevices({QStringLiteral("IO1")});
+    REQUIRE(p.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    REQUIRE(p.setTrigger(QStringLiteral("robot"), QStringLiteral("arm1"), &strWhy));
+    CHECK_FALSE(p.def().io.bEnabled);
+    CHECK(p.triggerId() == QStringLiteral("robot"));
+}
+
+TEST_CASE("Q13e review wizard model: an action chosen for the recheck or the pick section moves to the default when that section is turned off (M5)") {
+    AsmWizardModel m = freshModel();
+    m.setIoDevices({QStringLiteral("IO1")});
+    QString strWhy;
+    REQUIRE(m.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    REQUIRE(m.setIoLines(0, static_cast<int>(AsmAction::Recheck), 1, 2, 3, 4, &strWhy));
+    m.setRecheck(false);
+    CHECK(m.def().io.vecActions[0].nAction == static_cast<int>(AsmAction::Full));
+    m.setPick(true);
+    REQUIRE(m.setIoLines(0, static_cast<int>(AsmAction::Pick), 1, 2, 3, 4, &strWhy));
+    m.setPick(false);
+    CHECK(m.def().io.vecActions[0].nAction == static_cast<int>(AsmAction::Full));
+}
+
+// 20261018 ZJH Q13e 变异 M6b / M7b / M7d：只有 1 路输出的卡上缺省「完成」放在输出 0；第 1 步核方案里多的动作线超输入路数、握手线正好等于输出路数
+TEST_CASE("Q13e review wizard model: on a one-output device the default done goes to output 0; step 1 refuses an extra action line beyond the inputs and an output equal to the count") {
+    AsmWizardModel m = freshModel();
+    m.setIoDevices({QStringLiteral("IO1")});
+    m.setIoOutputCounts({{QStringLiteral("IO1"), 1}});   // 20261018 ZJH 只有输出 0
+    m.setIoInputCounts({{QStringLiteral("IO1"), 4}});    // 20261018 ZJH 输入 0–3
+    QString strWhy;
+    REQUIRE(m.setTrigger(QStringLiteral("io"), QStringLiteral("IO1"), &strWhy));
+    CHECK(m.def().io.nBusy == -1);
+    CHECK(m.def().io.nDone == 0);   // 20261018 ZJH 忙、OK、NG 都超出路数不接：完成放在 0（PLC 总得知道做完了）
+    CHECK(m.def().io.nOk == -1);
+    CHECK(m.def().io.nNg == -1);
+    CHECK_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());
+    // 20261018 ZJH 换成 4 路输出：方案里读回的 NG 正好在 4（= 路数）——第 1 步拒并点名
+    m.setIoOutputCounts({{QStringLiteral("IO1"), 4}});
+    qa::AssemblyDef d = m.def();
+    d.io.nBusy = 1;
+    d.io.nDone = 2;
+    d.io.nNg = 4;
+    m.setDef(d);
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("输出线 4")));
+    // 20261018 ZJH 方案里多的那根动作线在输入 4（= 路数）——第 1 步拒并点名
+    d.io.nNg = -1;
+    d.io.vecActions = {qa::AsmIoAction{5, 0}, qa::AsmIoAction{6, 4}};
+    m.setDef(d);
+    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("输入线 4")));
+}
+
+// 20261026 ZJH P2-f2b（裁定 P2f2-5）：第 ③ 步标定行按指纹核——记了指纹且对不上 = 要重标（说平台 / 方式改过）；对得上、没记（老标定）照算标过
+TEST_CASE("P2-f2b wizard calib rows: a stored fingerprint that differs means recalibrate; a matching or missing one counts as done") {
+    AsmWizardModel m = freshModel();
+    AsmWizardCalibKey k;
+    k.strCamera = QStringLiteral("相机1");
+    k.eRole = AsmRole::Object;
+    k.eMount = AsmMount::Fixed;
+    CHECK(calibRowOf(m.calibRows({k}), QStringLiteral("相机1 · 对象")).bDone);   // 20261026 ZJH 没记指纹：老标定照认
+    k.strFp = asmCalibFingerprint(m.def(), QStringLiteral("相机1"));
+    CHECK(calibRowOf(m.calibRows({k}), QStringLiteral("相机1 · 对象")).bDone);   // 20261026 ZJH 对得上
+    k.strFp = QStringLiteral("0000000000000000");
+    const AsmWizardCalibRow r = calibRowOf(m.calibRows({k}), QStringLiteral("相机1 · 对象"));
+    CHECK_FALSE(r.bDone);
+    CHECK(r.strStatus.contains(QStringLiteral("要重标")));
+    CHECK(r.strStatus.contains(QStringLiteral("运控平台或标定方式改过")));
+}
+
+// 20261026 ZJH P2-f2a：切到只拾取时，生产行都收起了的相机的标定点一起收（只剩标定点的相机校验不过）；料那台相机的标定点留着；换回引导一起还回来
+TEST_CASE("P2-f2a wizard pick-only: a calib point whose camera keeps no production row is parked with the core rows and comes back") {
+    AsmWizardModel m = freshModel();
+    m.setPick(true);
+    REQUIRE(m.positionCount() == 3);   // 20261026 ZJH 目标1、对象1、料1
+    AsmPosition part = m.def().vecPositions.at(2);
+    part.strCamera = QStringLiteral("相机2");   // 20261026 ZJH 料盘是另一台相机
+    m.setPosition(2, part);
+    m.setPositionCount(5);
+    AsmPosition c1 = m.def().vecPositions.at(3);
+    c1.strName = QStringLiteral("标定点1");
+    c1.strCamera = QStringLiteral("相机1");
+    c1.eRole = AsmRole::Calib;
+    c1.nPoint = 0;
+    m.setPosition(3, c1);
+    AsmPosition c2 = c1;
+    c2.strName = QStringLiteral("标定点2");
+    c2.strCamera = QStringLiteral("相机2");
+    m.setPosition(4, c2);
+    REQUIRE(m.setTemplate(QStringLiteral("pick"), nullptr));
+    QStringList lstNames;   // 20261026 ZJH 只拾取时表上的行
+    for (const AsmPosition& p : m.def().vecPositions) lstNames << p.strName;
+    CHECK(lstNames == QStringList{QStringLiteral("料1"), QStringLiteral("标定点2")});
+    QString strWhy;
+    AssemblyDef d = m.def();
+    for (AsmPosition& p : d.vecPositions) p.strStation = positionStationName(QStringLiteral("装配2"), p.strName);
+    CHECK_MESSAGE(d.validate(&strWhy), strWhy.toStdString());
+    REQUIRE(m.setTemplate(QStringLiteral("guide"), nullptr));
+    lstNames.clear();
+    for (const AsmPosition& p : m.def().vecPositions) lstNames << p.strName;
+    CHECK(lstNames.contains(QStringLiteral("目标1")));
+    CHECK(lstNames.contains(QStringLiteral("标定点1")));
+    CHECK(lstNames.size() == 5);
+}
+
+// 20261026 ZJH P2-f2a 评审重要 3（裁定 P2f2-1「换相机跟着」）：生产行换到别的相机、原相机只剩标定点——新相机没有标定点就把它带过去，有了就删掉；
+// 换的是标定点自己照用户的
+TEST_CASE("P2-f2a wizard model: when production rows leave a camera its calibration point follows to the new camera or goes if that camera has one") {
+    AsmWizardModel m = freshModel();   // 20261026 ZJH 目标1、对象1（相机1）
+    m.setPositionCount(3);
+    AsmPosition c = m.def().vecPositions.at(2);
+    c.strName = QStringLiteral("标定点1");
+    c.strCamera = QStringLiteral("相机1");
+    c.eRole = AsmRole::Calib;
+    c.nPoint = 0;
+    m.setPosition(2, c);
+    REQUIRE(m.positionCount() == 3);
+    AsmPosition t = m.def().vecPositions.at(0);
+    t.strCamera = QStringLiteral("相机2");
+    m.setPosition(0, t);
+    CHECK(m.def().vecPositions.at(2).strCamera == QStringLiteral("相机1"));   // 20261026 ZJH 相机1 还有对象1：不动
+    AsmPosition o = m.def().vecPositions.at(1);
+    o.strCamera = QStringLiteral("相机2");
+    m.setPosition(1, o);
+    REQUIRE(m.positionCount() == 3);
+    CHECK(m.def().vecPositions.at(2).strCamera == QStringLiteral("相机2"));   // 20261026 ZJH 相机1 空了：标定点跟到相机2
+    CHECK(m.def().vecPositions.at(2).eRole == AsmRole::Calib);
+    // 20261026 ZJH 再加一台相机1 的标定点、把对象1 换回相机1 又换走：相机1 只剩它，相机2 已有标定点 → 删掉
+    o.strCamera = QStringLiteral("相机1");
+    m.setPosition(1, o);
+    m.setPositionCount(4);
+    AsmPosition c1 = c;
+    c1.strName = QStringLiteral("标定点9");
+    m.setPosition(3, c1);
+    REQUIRE(m.positionCount() == 4);
+    o.strCamera = QStringLiteral("相机2");
+    m.setPosition(1, o);
+    CHECK(m.positionCount() == 3);
+    CHECK(m.def().positionNamed(QStringLiteral("标定点9")) == nullptr);
+    // 20261026 ZJH 换的是标定点自己：照用户的（不跟、不删）
+    AsmPosition cSelf = m.def().vecPositions.at(2);
+    cSelf.strCamera = QStringLiteral("相机1");
+    m.setPosition(2, cSelf);
+    CHECK(m.positionCount() == 3);
+    CHECK(m.def().vecPositions.at(2).strCamera == QStringLiteral("相机1"));
+}
+
+// 20261026 ZJH P2-f2a 评审重要 3 / 次要 7：关「拾取」时料盘相机的标定点随料行收起（只剩它校验不过），再开拾取一起还回来
+TEST_CASE("P2-f2a wizard model: turning pick off parks the tray camera's calibration point with the part rows and brings it back") {
+    AsmWizardModel m = freshModel();
+    m.setPick(true);
+    REQUIRE(m.positionCount() == 3);
+    AsmPosition part = m.def().vecPositions.at(2);
+    part.strCamera = QStringLiteral("相机2");
+    m.setPosition(2, part);
+    m.setPositionCount(4);
+    AsmPosition c2 = m.def().vecPositions.at(3);
+    c2.strName = QStringLiteral("标定点2");
+    c2.strCamera = QStringLiteral("相机2");
+    c2.eRole = AsmRole::Calib;
+    c2.nPoint = 0;
+    m.setPosition(3, c2);
+    m.setPick(false);
+    QStringList lstNames;
+    for (const AsmPosition& p : m.def().vecPositions) lstNames << p.strName;
+    CHECK(lstNames == QStringList{QStringLiteral("目标1"), QStringLiteral("对象1")});
+    m.setPick(true);
+    lstNames.clear();
+    for (const AsmPosition& p : m.def().vecPositions) lstNames << p.strName;
+    CHECK(lstNames.contains(QStringLiteral("料1")));
+    CHECK(lstNames.contains(QStringLiteral("标定点2")));
+    CHECK(lstNames.size() == 4);
+}
+
+// 20261026 ZJH P2-g4（裁定 P2g-9）：上料定位预设——1 行目标+对象（相机跟原来第一行、只许固定）、关闭环 / 复检 / 拾取；加行加的也是目标+对象；关掉换回目标 / 对象
+// 20261026 ZJH P2-g3：改用途成目标+对象缺省名「上料k」；标定行按对象标
+TEST_CASE("P2-g4 wizard model: the feed preset gives one fixed target+object row with loop and recheck off, adds more such rows, and switches back; P2-g3 naming and calib rows") {
+    AsmWizardModel m = freshModel();
+    AsmPosition o = m.def().vecPositions.at(0);
+    o.strCamera = QStringLiteral("相机2");
+    m.setPosition(0, o);
+    m.setPosition(1, [&] { AsmPosition q = m.def().vecPositions.at(1); q.strCamera = QStringLiteral("相机2"); return q; }());
+    CHECK_FALSE(m.isFeed());
+    m.setFeed(true);
+    REQUIRE(m.isFeed());
+    REQUIRE(m.positionCount() == 1);
+    const AsmPosition r = m.def().vecPositions.at(0);
+    CHECK(r.eRole == AsmRole::TargetRef);
+    CHECK(r.strName == QStringLiteral("上料1"));
+    CHECK(r.strCamera == QStringLiteral("相机2"));
+    CHECK(r.eMount == AsmMount::Fixed);
+    CHECK_FALSE(m.def().sections.bLoop);
+    CHECK_FALSE(m.def().sections.bRecheck);
+    CHECK(m.def().strTemplate == kAsmTemplateGuide);
+    QString strWhy;
+    CHECK_MESSAGE(m.canAdvance(1, &strWhy), strWhy.toStdString());
+    m.setPositionCount(2);
+    REQUIRE(m.positionCount() == 2);
+    CHECK(m.def().vecPositions.at(1).eRole == AsmRole::TargetRef);
+    CHECK(m.def().vecPositions.at(1).nPoint == 2);
+    CHECK(m.def().vecPositions.at(1).strName == QStringLiteral("上料2"));
+    CHECK(calibRowOf(m.calibRows({}), QStringLiteral("相机2 · 对象")).bCanCalib);   // 20261026 ZJH 目标+对象按对象标
+    m.setFeed(false);
+    CHECK_FALSE(m.isFeed());
+    QStringList lstNames;
+    for (const AsmPosition& p : m.def().vecPositions) lstNames << p.strName;
+    CHECK(lstNames == QStringList{QStringLiteral("目标1"), QStringLiteral("对象1")});
+    CHECK(m.def().sections.bLoop);
+    CHECK(m.def().sections.bRecheck);
+    // 20261026 ZJH 改用途成目标+对象：缺省名跟着换
+    CHECK(m.defaultNameAfterRole(1, AsmRole::TargetRef, 2) == QStringLiteral("上料2"));
+}
+
+// 20261027 ZJH P2-g 评审重要 2：上料定位开着拾取 / 多相机 / 从只拾取按进来都给出合法草稿；关掉时收起的行回来
+TEST_CASE("P2-g4 wizard model: the feed preset stays valid with pick on, with several cameras and from pick-only, and gives the rows back") {
+    auto valid = [](const AsmWizardModel& m) {
+        AssemblyDef d = m.def();
+        for (AsmPosition& p : d.vecPositions) p.strStation = positionStationName(QStringLiteral("装配2"), p.strName);
+        QString strWhy;
+        const bool bOk = d.validate(&strWhy);
+        INFO(strWhy.toStdString());
+        return bOk;
+    };
+    // 20261027 ZJH 开着拾取：料行收起、拾取关
+    {
+        AsmWizardModel m = freshModel();
+        m.setPick(true);
+        m.setFeed(true);
+        CHECK(m.isFeed());
+        CHECK_FALSE(m.def().hasPick());
+        CHECK(valid(m));
+        m.setFeed(false);
+        CHECK(m.def().positionNamed(QStringLiteral("目标1")) != nullptr);
+    }
+    // 20261027 ZJH 两台相机各有标定点：另一台的标定点随核心行收起、关掉时回来
+    {
+        AsmWizardModel m = freshModel();
+        m.setPositionCount(4);   // 20261027 ZJH 目标2 / 对象2 在相机2
+        for (const QString& strCam : {QStringLiteral("相机1"), QStringLiteral("相机2")}) {
+            m.setPositionCount(m.positionCount() + 1);
+            AsmPosition c = m.def().vecPositions.last();
+            c.strName = QStringLiteral("标定") + strCam;
+            c.strCamera = strCam;
+            c.eRole = AsmRole::Calib;
+            c.nPoint = 0;
+            m.setPosition(m.positionCount() - 1, c);
+        }
+        REQUIRE(m.positionCount() == 6);
+        m.setFeed(true);
+        CHECK(valid(m));
+        CHECK(m.def().positionNamed(QStringLiteral("标定相机2")) == nullptr);
+        m.setFeed(false);
+        CHECK(m.def().positionNamed(QStringLiteral("标定相机2")) != nullptr);
+        CHECK(m.def().positionNamed(QStringLiteral("目标2")) != nullptr);
+        CHECK(valid(m));
+    }
+    // 20261027 ZJH 从只拾取按进来：记忆里的目标 / 对象留着，上料那行跟它们的相机
+    {
+        AsmWizardModel m = freshModel();
+        for (int i = 0; i < 2; ++i) {   // 20261027 ZJH 目标 / 对象挪到相机2、对象改个名（缺省一对认不出来）
+            AsmPosition q = m.def().vecPositions.at(i);
+            q.strCamera = QStringLiteral("相机2");
+            if (q.eRole == AsmRole::Object) q.strName = QStringLiteral("对象X");
+            m.setPosition(i, q);
+        }
+        m.setPick(true);
+        REQUIRE(m.setTemplate(QStringLiteral("pick"), nullptr));
+        m.setFeed(true);
+        CHECK(m.isFeed());
+        CHECK(m.def().vecPositions.at(0).strCamera == QStringLiteral("相机2"));   // 20261027 ZJH 跟记忆里的目标 / 对象的相机
+        CHECK(valid(m));
+        m.setFeed(false);
+        CHECK(m.def().positionNamed(QStringLiteral("对象X")) != nullptr);   // 20261027 ZJH 记忆里的那一对回来（不是缺省一对）
+    }
 }

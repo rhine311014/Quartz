@@ -73,6 +73,8 @@ public:
     double   areaRatioMin() const { return m_dAreaRatioMin; }
     double   areaRatioMax() const { return m_dAreaRatioMax; }
     double   areaMaxLimit() const { return m_dAreaMaxLimit; }
+    // 20261021 ZJH Q16a-P1：逐斑列表的次序（none / areaDesc / rowCol / colRow）
+    QString  sortBy() const { return m_strSortBy; }
 private:
     QString  m_strImageFrom = QStringLiteral("图像源.image");
     ShapeRoi m_roi;
@@ -103,5 +105,6 @@ private:
     // 20260913 ZJH M6c / A-23：哨兵纪律——varDefault 是 ∓1e9 时 varMin/varMax 必须原样等于它
     double   m_dAreaRatioMin = -1e9, m_dAreaRatioMax = 1e9;
     double   m_dAreaMaxLimit = 1e9;
+    QString  m_strSortBy = QStringLiteral("none");   // 20261021 ZJH Q16a-P1：与 specs() 缺省一致（连通域原序 = 老行为）
 };
 }

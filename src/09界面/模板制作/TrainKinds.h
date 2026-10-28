@@ -50,7 +50,8 @@ struct TrainKeys {
 
 // 20261011 ZJH 模板制作页的图上工具（Q2c-T10 从页面控制器挪来：训练统一入口的路由判定也要用）。
 // 数值是页面按钮组的编号，前三个不动；负区域排最后
-enum class TplTool { Box, Mask, Origin, Clutter };
+// 20261026 ZJH P2-t5：擦边（点模型轮廓去掉那一段）排在负区域后面
+enum class TplTool { Box, Mask, Origin, Clutter, Erase };
 
 // 20261011 ZJH 工具类型 → 训练方式。已知类型查表；没登记的按规格推
 TrainKind trainKindOf(const QString& strType, const QVector<abi::ParamSpec>& specs);

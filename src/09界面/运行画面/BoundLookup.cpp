@@ -90,6 +90,7 @@ QString actionKey(BoundAction a) {
     case BoundAction::ToggleRun: return QStringLiteral("toggleRun");
     case BoundAction::NextFrame: return QStringLiteral("nextFrame");
     case BoundAction::AckAlarms: return QStringLiteral("ackAlarms");
+    case BoundAction::GoldenPatrol: return QStringLiteral("goldenPatrol");   // 20261019 ZJH Q14b
     }
     return QString();
 }
@@ -106,12 +107,13 @@ QString actionTitle(BoundAction a) {
     case BoundAction::ToggleRun: return QCoreApplication::translate("quartz::ui::BoundLookup", "启动 / 停止");
     case BoundAction::NextFrame: return QCoreApplication::translate("quartz::ui::BoundLookup", "下一帧");
     case BoundAction::AckAlarms: return QCoreApplication::translate("quartz::ui::BoundLookup", "确认全部报警");
+    case BoundAction::GoldenPatrol: return QCoreApplication::translate("quartz::ui::BoundLookup", "金标巡检");   // 20261019 ZJH Q14b
     }
     return QString();
 }
 
 QVector<BoundAction> allActions() {
-    return {BoundAction::ToggleRun, BoundAction::NextFrame, BoundAction::AckAlarms};
+    return {BoundAction::ToggleRun, BoundAction::NextFrame, BoundAction::AckAlarms, BoundAction::GoldenPatrol};   // 20261019 ZJH Q14b：加金标巡检（属性面板的动作下拉按这个顺序列）
 }
 
 }

@@ -12,6 +12,9 @@
 // 没有方案文件（内建缺省方案）时退回全局设置那一份（AppSettings::screenLayoutJson，09-14 的老位置）。
 //
 // 兼容：09-14 那版是单份布局（顶层直接是 ScreenLayout 的 JSON，有 "panels"），fromJson 认得——两套都取它。
+//
+// 20261019 ZJH Q14a：画面改成画面文档（UiDoc，version 2）；本类**只剩读入**——UiDoc::fromJson 读到 version 1 / 单份旧格式时经它读成两套画面再换算（toJson 还留着，只有用例用它造旧格式文件，评审 C-18）。
+// 存盘（save）、读文件（load）、出厂随方案换（adaptLayoutSetToSolution）都挪到 UiDoc（同口径），这里删了
 #include "Role.h"
 #include "ScreenLayout.h"
 
@@ -41,18 +44,15 @@ public:
     // 没有 .json 后缀就直接接；空路径返回空串（= 用全局那份）
     static QString pathForRecipe(const QString& strRecipePath);
 
-    // 20260915 ZJH 文件不存在返回假且 pErr 为空（不是错误：这份方案还没自己的画面）；存在但读坏了返回假且 pErr 说明
-    bool load(const QString& strPath, QString* pErr);
-    bool save(const QString& strPath, QString* pErr) const;
-
 private:
     ScreenLayout m_op;
     ScreenLayout m_eng;
 };
 
-// 20261011 ZJH Q3-T3「界面跟着方案变」（设计 docs/superpowers/specs/2026-10-11-quartz-q3-a-face-design.md §2.4，裁定 Q3-R5）：
-// 两套画面各自看——与检测出厂一模一样（面板顺序不论）且方案有装配工位 → 换成装配出厂；与装配出厂一模一样且方案没有装配工位 →
-// 换回检测出厂；人改过的（挪过、改过显隐、加过控件）原样。纯函数，不落盘（用户在「界面」里点确定才存）
-LayoutSet adaptLayoutSetToSolution(const LayoutSet& set, bool bAssembly);
+// 20261019 ZJH Q14a：Q3 之前的检测出厂（统计在右下可见、模板状态隐藏）——「没被人改过的出厂」的第三种样子（Q3 评审修正 M-3）。
+// 原在本文件匿名命名空间里，Q14a 的 adaptUiDocToSolution（UiDoc.h）也要认它，挪到这里共用
+ScreenLayout legacyInspectionFactoryLayout();
+// 20261022 ZJH 界面 P1-b：P1 之前（Q3 起）的检测出厂（右下单独一块模板状态、没有右栏页签）——「没被人改过的出厂」的第四种样子
+ScreenLayout q3InspectionFactoryLayout();
 
 }

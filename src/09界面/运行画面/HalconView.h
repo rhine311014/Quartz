@@ -86,6 +86,7 @@ public:
     // alpha 的 HALCON 颜色串（'#rrggbbaa'）；传空区域等价于 clearEditRegion()，调用方不用分两次调
     void setEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor);   // 半透明填充；空区域等于清除
     void clearEditRegion();
+    bool editRegionShown() const { return m_bEditRegion; }   // 20261025 ZJH P2-b4b2：此刻叠着编辑区域没有（用例核撤销后画面跟上）
 
     // 20260925 ZJH B5（阿丘 txcz.png / gdlt.png：多图算子画布上方可切图）：**显示替身**——只换画面上画的是哪张，
     // 底图（m_hoStatic / m_pFrame）一个字都不动：currentFrame()、宿主的工作图、训练、ROI 编辑、下一轮试跑的帧
@@ -100,6 +101,7 @@ public:
     void setDisplayOverride(const HalconCpp::HImage& hoImage, bool bDrawOverlays, const QString& strReadoutLabel);
     // 20261007 ZJH P2-5b BV 对位「就地手动选点」的落点标记（图像坐标：行、列）；bShow 假 = 去掉。画在叠加之上，冻结时也立刻重画
     void setPickMarker(bool bShow, double dRow, double dCol);
+    bool pickMarkerShown() const { return m_bPickMarker; }   // 20261025 ZJH P2-b4b2：此刻画着落点标记没有（用例读）
     void clearDisplayOverride();                                   // 撤掉替身，回到底图（宿主主动撤，不发信号）
 
     // 20261012 ZJH Q5 easyTouch 取样模式（设计 docs/superpowers/specs/2026-10-12-quartz-q5-easytouch-design.md §2）：开着时鼠标停手约 60 ms

@@ -404,3 +404,68 @@ TEST_CASE("P4-R1: effectiveImageFrom——写了取写的，没写取规格缺�
     CHECK(effectiveImageFrom(reg(), cal) == QStringLiteral("预处理.image"));
     CHECK(effectiveImageFrom(reg(), mk(QStringLiteral("判定"), QStringLiteral("Judge"))).isEmpty());
 }
+
+TEST_CASE("P2-c2 imageCamerasOf: an image source names its camera (empty = the first, trimmed, misspelled source still a camera, file / folder none); tools follow every used image slot (imageFrom with the spec default, multi-key, imageFromB in tile mode) by the last dot; an upstream that does not emit an image or is disabled does not count; a judge, a single-camera station and a cycle give nothing") {
+    const QStringList lstCams{QStringLiteral("CamA"), QStringLiteral("CamB")};   // 20261026 ZJH 两台相机的工位
+    Flow f;   // 20261026 ZJH 被测流程
+    FlowNode nA = mk(QStringLiteral("图像源"), QStringLiteral("ImageSource"));                 // 20261026 ZJH 空相机 = 第一台
+    FlowNode nB = mk(QStringLiteral("图像源.右"), QStringLiteral("ImageSource"));             // 20261026 ZJH 带点的名字（最后一个点切）
+    nB.params.set(QStringLiteral("camera"), QStringLiteral(" CamB "));                        // 20261026 ZJH 两头空白（trim）
+    FlowNode nTypo = mk(QStringLiteral("拼错来源"), QStringLiteral("ImageSource"));           // 20261026 ZJH 拼错的来源当相机（同 frameSourceOf）
+    nTypo.params.set(QStringLiteral("source"), QStringLiteral("cam"));
+    nTypo.params.set(QStringLiteral("camera"), QStringLiteral("CamB"));
+    FlowNode nFolder = mk(QStringLiteral("文件夹图"), QStringLiteral("ImageSource"));         // 20261026 ZJH 文件夹来源：没有相机
+    nFolder.params.set(QStringLiteral("source"), QStringLiteral("folder"));
+    FlowNode nDefault = mk(QStringLiteral("卡尺缺省"), QStringLiteral("Caliper"));            // 20261026 ZJH 没写 imageFrom：按规格缺省「图像源.image」
+    FlowNode nDot = mk(QStringLiteral("卡尺右"), QStringLiteral("Caliper"));                  // 20261026 ZJH 读带点名字的图像源
+    nDot.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.右.image"));
+    FlowNode nPre = mk(QStringLiteral("预处理"), QStringLiteral("Preprocess"));               // 20261026 ZJH 预处理读第二台
+    nPre.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.右.image"));
+    FlowNode nCal = mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));                    // 20261026 ZJH 经预处理
+    nCal.params.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));
+    FlowNode nTile = mk(QStringLiteral("拼接"), QStringLiteral("ImageTransform"));            // 20261026 ZJH 两张图拼接（imageFromB 只在 tile 下用）
+    nTile.params.set(QStringLiteral("mode"), QStringLiteral("tile"));
+    nTile.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    nTile.params.set(QStringLiteral("imageFromB"), QStringLiteral("图像源.右.image"));
+    FlowNode nRot = mk(QStringLiteral("旋转"), QStringLiteral("ImageTransform"));             // 20261026 ZJH 不是拼接：imageFromB 不用，不算
+    nRot.params.set(QStringLiteral("mode"), QStringLiteral("rotate"));
+    nRot.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    nRot.params.set(QStringLiteral("imageFromB"), QStringLiteral("图像源.右.image"));
+    FlowNode nSame = mk(QStringLiteral("同台拼接"), QStringLiteral("ImageTransform"));        // 20261026 ZJH 两张都来自同一台：只写一次
+    nSame.params.set(QStringLiteral("mode"), QStringLiteral("tile"));
+    nSame.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    nSame.params.set(QStringLiteral("imageFromB"), QStringLiteral("图像源.image"));
+    FlowNode nShape = mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"));            // 20261026 ZJH 不出图的节点
+    nShape.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    FlowNode nBad = mk(QStringLiteral("读不出图"), QStringLiteral("Caliper"));                 // 20261026 ZJH 键指向不出图的节点：运行时读不到，不算
+    nBad.params.set(QStringLiteral("imageFrom"), QStringLiteral("形状匹配.image"));
+    FlowNode nOff = mk(QStringLiteral("停用预处理"), QStringLiteral("Preprocess"));            // 20261026 ZJH 停用的上游：图转发不下来
+    nOff.params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    nOff.bEnabled = false;
+    FlowNode nAfterOff = mk(QStringLiteral("卡尺停"), QStringLiteral("Caliper"));
+    nAfterOff.params.set(QStringLiteral("imageFrom"), QStringLiteral("停用预处理.image"));
+    FlowNode nJudge = mk(QStringLiteral("判定"), QStringLiteral("Judge"));                     // 20261026 ZJH 不读图
+    f.nodes << nA << nB << nTypo << nFolder << nDefault << nDot << nPre << nCal << nTile << nRot << nSame << nShape << nBad << nOff << nAfterOff << nJudge;
+    const QHash<QString, QStringList> m = imageCamerasOf(f, reg(), lstCams);   // 20261026 ZJH 一次算完
+    CHECK(m.value(QStringLiteral("图像源")) == QStringList{QStringLiteral("CamA")});
+    CHECK(m.value(QStringLiteral("图像源.右")) == QStringList{QStringLiteral("CamB")});
+    CHECK(m.value(QStringLiteral("拼错来源")) == QStringList{QStringLiteral("CamB")});
+    CHECK_FALSE(m.contains(QStringLiteral("文件夹图")));
+    CHECK(m.value(QStringLiteral("卡尺缺省")) == QStringList{QStringLiteral("CamA")});
+    CHECK(m.value(QStringLiteral("卡尺右")) == QStringList{QStringLiteral("CamB")});   // 20261026 ZJH 不是「图像源」的 CamA
+    CHECK(m.value(QStringLiteral("卡尺")) == QStringList{QStringLiteral("CamB")});
+    CHECK(m.value(QStringLiteral("拼接")) == (QStringList{QStringLiteral("CamA"), QStringLiteral("CamB")}));   // 20261026 ZJH 两台都读
+    CHECK(m.value(QStringLiteral("旋转")) == QStringList{QStringLiteral("CamA")});
+    CHECK(m.value(QStringLiteral("同台拼接")) == QStringList{QStringLiteral("CamA")});   // 20261026 ZJH 去重
+    CHECK_FALSE(m.contains(QStringLiteral("读不出图")));
+    CHECK_FALSE(m.contains(QStringLiteral("卡尺停")));
+    CHECK_FALSE(m.contains(QStringLiteral("判定")));
+    CHECK(imageCamerasOf(f, reg(), QStringList{QStringLiteral("CamA")}).isEmpty());   // 20261026 ZJH 单相机工位不写
+    Flow fCycle;   // 20261026 ZJH 成环（两个预处理互读）：没有、不转死
+    FlowNode p1 = mk(QStringLiteral("P1"), QStringLiteral("Preprocess"));
+    p1.params.set(QStringLiteral("imageFrom"), QStringLiteral("P2.image"));
+    FlowNode p2 = mk(QStringLiteral("P2"), QStringLiteral("Preprocess"));
+    p2.params.set(QStringLiteral("imageFrom"), QStringLiteral("P1.image"));
+    fCycle.nodes << p1 << p2;
+    CHECK(imageCamerasOf(fCycle, reg(), lstCams).isEmpty());
+}

@@ -15,7 +15,7 @@ namespace quartz::ui {
 QVector<GuidePage> firstRunPages() {
     return {
         {QCoreApplication::translate("quartz::ui::FirstRunGuide", "① 选图像来源"),
-         QCoreApplication::translate("quartz::ui::FirstRunGuide", "顶栏点「调机」，左栏第 ② 步「取图」告诉你图从哪来：真相机由方案里的相机段决定；没接相机时可以用一个图片文件夹回放。\n"
+         QCoreApplication::translate("quartz::ui::FirstRunGuide", "顶栏点「调机」，工具流程区的「图像源 · 图集」页告诉你图从哪来：真相机由方案里的相机段决定；没接相机时可以用一个图片文件夹回放。\n"
                         "想批量看一批图：「系统设置」里指定图集目录，调机态的图集面板能逐张翻、整批跑。")},
         {QCoreApplication::translate("quartz::ui::FirstRunGuide", "② 选目的，加工具"),
          // 20260930 ZJH 订正：「编辑流程」按钮 09-22 窗口收敛后已收掉，流程编辑区就常驻在调机态中间下半（09-30 改版）

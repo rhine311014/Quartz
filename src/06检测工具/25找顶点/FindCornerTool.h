@@ -1,4 +1,5 @@
 #pragma once
+#include "FindCornerAiEdge.h"   // 20261027 ZJH A2-a2a AI 边缘来源
 #include "FindCornerParams.h"
 #include "ITool.h"
 #include <HalconCpp.h>
@@ -22,5 +23,6 @@ private:
     HalconCpp::HMetrologyModel m_model;
     bool                       m_bModelReady = false;
     Hlong                      m_nModelWidth = 0, m_nModelHeight = 0;
+    AiEdgeExtractor            m_aiEdge;   // 20261027 ZJH A2-a2a 边缘模型（每个节点实例一份，设备 / 区域尺寸变了才重设）
 };
 }

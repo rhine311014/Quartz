@@ -2,6 +2,7 @@
 #include "AsmTriggerHub.h"
 #include "AsmStageMotion.h"   // 20261012 ZJH Q9a asmStageKindName：回复里点名平台构型
 #include "AsmPipeline.h"      // 20261013 ZJH Q9c 评审 A-I2 asmStageOut：远程记抓取位回复带实轴
+#include "AsmStepCore.h"      // 20261026 ZJH P2-g1 asmMissingReference：没设基准的门
 #include "AsmTrunk.h"         // 主干节点名
 #include "Logger.h"           // 20261011 ZJH Q2a-T6 QZ_LOGW：丢掉对不上号的回复记一笔
 #include <QCoreApplication>   // QCoreApplication::translate
@@ -96,6 +97,15 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
         if (!m_pRuntime->selectProduct(req.nProduct, &strErr, req.eSource)) {   // 20261010 ZJH 评审 I2：带上来源（审计记谁换的）
             m_bBusy.store(false);   // 20261010 ZJH 放开
             return fail(AsmErr::ProductOutOfRange, strErr);
+        }
+    }
+    // 20261026 ZJH P2-g1（裁定 P2g-5）：要算偏差的动作（计算 / 全流程 / 复检）用到的目标+对象位置都要有基准——基准随品种存，放在换品种之后判；
+    // 当场拒、不下发（计算处另有兜底）
+    if (eAction == AsmAction::Compute || eAction == AsmAction::Full || eAction == AsmAction::Recheck) {
+        const QString strNoRef = asmMissingReference(m_pRuntime->def(), m_pRuntime->vars().snapshot());
+        if (!strNoRef.isEmpty()) {
+            m_bBusy.store(false);   // 20261026 ZJH 放开
+            return fail(AsmErr::NoReference, QCoreApplication::translate("AsmTriggerHub", "位置「%1」还没设基准：在向导第 4 步（产品 Mark）设为基准").arg(strNoRef));
         }
     }
     // 20261010 ZJH ④ 组请求：动作与来源走临时参数（跑完运行器按镜像恢复），回传主干各工步的标量

@@ -32,6 +32,10 @@ struct AsmMark {
     align::Axis3 axis;             // 拍照时的轴位（像素 → 平台要用）
     qint64       nTsMs = 0;        // 拍照时刻（墙钟毫秒）
     QString      strPosition;      // 拍照位置名
+    // 20261027 ZJH A2 评审重要 7：拍这一拍时这个位置的定位方式（空 = Mark 模板、corner = 找顶点）：读进来与此刻对不上就作废。JSON 键 locator，只在非空时写
+    QString      strLocator;
+    // 20261026 ZJH P2-g2 用过了（对象每次对位后作废 / 每次拍的目标做完一件）：位姿照留（机台示意与看板照画），计算不再用它。JSON 键 spent，只在真时写
+    bool         bSpent = false;
 };
 
 // 20261013 ZJH Q9c-T3 拾取段的引擎变量（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §3.4–§3.5）：
@@ -50,11 +54,24 @@ struct AsmPickVars {
     bool isEmpty() const;
 };
 
+// 20261027 ZJH P2-g1 评审重要 1：一个目标+对象位置的基准——图像位姿 + 设基准时这个位置的相机（此刻换了相机 = 没设：像素对不上了）
+struct AsmRefPose {
+    double  dX = 0.0;     // 像素列
+    double  dY = 0.0;     // 像素行
+    double  dDeg = 0.0;   // 角度（度，对位库口径）
+    QString strCamera;    // 设基准时的相机
+    QString strLocator;   // 20261027 ZJH A2-a2b 设基准时的定位方式（Mark 模板 = 空、找顶点 = corner）：换了 = 没设（位姿口径不同）
+};
+
 // 20261010 ZJH 一个工位 × 品种的引擎变量
 struct AsmVarsData {
     QMap<int, AsmMark> mapTargets;      // 点号 → 目标 Mark
     QMap<int, AsmMark> mapObjects;      // 点号 → 对象 Mark
     QMap<int, AsmMark> mapParts;        // 20261013 ZJH Q9c-T3 料 Mark 序号 → 料 Mark（JSON 键 parts，空不写）
+    // 20261026 ZJH P2-g1（设计 docs/superpowers/specs/2026-10-26-quartz-p2g-target-ref-design.md 裁定 P2g-3）：目标+对象位置的基准；
+    // 按「工位 × 品种」存（换品种换基准）。JSON 键 refs，空不写。
+    // 20261027 ZJH 评审重要 1：键 = 位置工位名（改名时不变：改名不丢、两个位置互换名字不串），值带相机（换了相机 = 没设）
+    QMap<QString, AsmRefPose> mapRefs;
     // 20261011 ZJH Q2a-T2：补偿表（下标 = 组号，缺省 25 组全零）、基础补偿、目标补偿（原 Q1 的单个 offset 读进来当第 0 组）
     QVector<align::OffsetEntry> vecOffsetGroups = QVector<align::OffsetEntry>(kAsmOffsetGroups);   // 补偿表（mm / 度）
     align::OffsetEntry          baseOffset;     // 基础补偿（与组号无关，叠加）

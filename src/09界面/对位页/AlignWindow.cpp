@@ -12,9 +12,11 @@
 #include "ButtonTone.h"         // setButtonTone：主色按钮
 #include "PermGuard.h"          // 换人后刷新可编辑状态
 #include "Theme.h"              // 主题令牌取色
+#include "EditorKeys.h"         // 20261025 ZJH P2-b5b：撤销 / 重做的键
 
 #include <QCheckBox>        // 布尔字段、位置使能、导入预演开关
 #include <QCloseEvent>      // 关窗事件
+#include <QShortcut>        // 20261025 ZJH P2-b5b：本窗口的 Ctrl+Z / Ctrl+Y
 #include <QComboBox>        // 枚举字段、工位 / 节点 / 通道下拉
 #include <QDoubleSpinBox>   // 小数字段
 #include <QFileDialog>      // 选 VSConfig 目录
@@ -210,6 +212,14 @@ void AlignWindow::open() {
     activateWindow();  // 20261005 ZJH 拿焦点
 }
 
+void AlignWindow::enterPage() {
+    refresh();   // 20261027 ZJH P2-h3：同 open，只是不显示 / 置前（主窗口切页时摆上屏；运行页轮询跟着露面起）
+}
+
+void AlignWindow::leavePage() {
+    m_pModel->flushStructure();   // 20261005 ZJH 改完马上走：停手还没到 1.5 s 的改动当场写掉，不能丢（20261027 ZJH P2-h3：原来在 closeEvent 里）
+}
+
 void AlignWindow::refresh() {
     m_pModel->reload();   // 20261005 ZJH 重读方案（发 structureReloaded → 各页跟着刷）
     refreshRunPage();     // 20261005 ZJH 运行页
@@ -225,7 +235,7 @@ AlignPageModel* AlignWindow::model() const {
 }
 
 void AlignWindow::closeEvent(QCloseEvent* pEvent) {
-    m_pModel->flushStructure();   // 20261005 ZJH 改完马上关窗：停手还没到 1.5 s 的改动当场写掉，不能丢
+    leavePage();                  // 20261027 ZJH P2-h3：关窗 = 离开（停手中的结构改动当场写掉）
     QWidget::closeEvent(pEvent);  // 20261005 ZJH 关窗只隐藏（组合根栈上单例，不设 WA_DeleteOnClose）
 }
 
@@ -705,7 +715,7 @@ QWidget* AlignWindow::buildProductPage() {
     m_pOffsetTable = fnMakeTable(pTables, lstOffsetHeaders);                              // 20261005 ZJH 补偿 0..25
     m_pBenchTable = fnMakeTable(pTables, lstPlainHeaders);                                // 20261005 ZJH 下料补偿
     m_pFixTable = fnMakeTable(pTables, lstPlainHeaders);                                  // 20261005 ZJH 目标固定补偿
-    m_pCameraTable = fnMakeTable(pTables, {tr("相机号"), tr("曝光 ms"), tr("增益")});     // 20261005 ZJH 品种级相机
+    m_pCameraTable = fnMakeTable(pTables, {tr("相机号"), tr("曝光 µs"), tr("增益")});     // 20261005 ZJH 品种级相机（20261026 ZJH P2-c4：曝光显示 µs，存盘照旧 ms）
     pTables->addTab(m_pOffsetTable, tr("补偿 0..25"));     // 20261005 ZJH 页签 0
     pTables->addTab(m_pBenchTable, tr("下料补偿"));        // 20261005 ZJH 页签 1
     pTables->addTab(m_pFixTable, tr("目标固定补偿"));      // 20261005 ZJH 页签 2
@@ -854,6 +864,8 @@ void AlignWindow::fillOffsetTables(const QJsonObject& joProduct, bool bEditable)
         m_pCameraTable->setItem(i, 2, fnNumItem(joProduct, QStringLiteral("cameras[%1].gain").arg(i)));      // 20261005 ZJH 增益
     }
     m_pCameraTable->setToolTip(arrCams.isEmpty() ? tr("这个品种没有品种级相机参数：切品种时不改相机") : QString());   // 20261005 ZJH 空表时说明
+    // 20261026 ZJH P2-c4 评审：曝光列表头说清单位（显示 µs、存盘照 BV 的 ms）
+    if (QTableWidgetItem* pHead = m_pCameraTable->horizontalHeaderItem(1)) pHead->setToolTip(tr("显示 µs（与设备窗口一致）；存盘照 BetterVision 的 ms"));
     for (QTableWidget* pT : {m_pOffsetTable, m_pBenchTable, m_pFixTable, m_pCameraTable}) pT->resizeColumnsToContents();   // 20261005 ZJH 填完量一次
     m_bFillingTables = false;   // 20261005 ZJH 填完
 }
@@ -1469,6 +1481,29 @@ void AlignWindow::pollTeach() {
         setTeachStatus(tr("%1 完成").arg(strStep), AlignTone::Ok);
     }
     refreshTeachPage();                                                // 20261007 ZJH 结果与按钮
+}
+
+void AlignWindow::setUndoRedoFn(std::function<QString(bool bUndo, bool* pOk)> fn) {
+    const bool bFirst = !m_fnUndoRedo;   // 20261025 ZJH 快捷键只建一次
+    m_fnUndoRedo = std::move(fn);        // 20261025 ZJH 记下
+    if (!bFirst) return;                 // 20261025 ZJH 已建过
+    if (!isWindow()) return;             // 20261027 ZJH P2-h3：挂成主窗口的页——主窗口的 Ctrl+Z 管这里（再建一个同键的两个都不响）
+    const auto fnShortcut = [this](const QKeySequence& seq, bool bUndo) {   // 20261025 ZJH 建一个快捷键
+        auto* pSc = new QShortcut(seq, this);   // 20261025 ZJH 本窗口的
+        pSc->setContext(Qt::WindowShortcut);   // 20261025 ZJH 本窗口激活时；编辑框里打字时的 Ctrl+Z 照旧归编辑框（同主窗口、设备窗口）
+        connect(pSc, &QShortcut::activated, this, [this, bUndo] {   // 20261025 ZJH 按下
+            if (!m_fnUndoRedo) return;          // 20261025 ZJH 没接
+            bool bOk = false;                   // 20261025 ZJH 撤成了没有
+            const QString strMsg = m_fnUndoRedo(bUndo, &bOk);   // 20261025 ZJH 主窗口那一条路
+            if (strMsg.isEmpty()) return;       // 20261025 ZJH 没话说
+            const AlignTone eTone = bOk ? AlignTone::Ok : AlignTone::Warn;   // 20261025 ZJH 撤成了绿、没撤成琥珀
+            emit m_pModel->structureStatus(strMsg, eTone);   // 20261025 ZJH 结构页状态行（主窗口底栏在后面看不见）
+            emit m_pModel->productStatus(strMsg, eTone);     // 20261025 ZJH 评审 4：品种页状态行也写（人在哪一页都看得见）
+        });
+    };
+    fnShortcut(keys::undo(), true);      // 20261025 ZJH Ctrl+Z
+    fnShortcut(keys::redo(), false);     // 20261025 ZJH Ctrl+Y
+    fnShortcut(keys::redoAlt(), false);  // 20261025 ZJH Ctrl+Shift+Z
 }
 
 }  // namespace quartz::ui

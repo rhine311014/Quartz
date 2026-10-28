@@ -1,0 +1,99 @@
+// 20261026 ZJH P2-t2：模板页效果条（画法见 TemplateEffectBar.h）
+#include "TemplateEffectBar.h"
+
+#include "Theme.h"   // 颜色走主题令牌（深 / 浅两套）
+
+#include <QFontMetrics>
+#include <QPainter>
+#include <QPaintEvent>
+#include <algorithm>
+
+namespace quartz::ui {
+
+TemplateEffectBar::TemplateEffectBar(QWidget* pParent) : QWidget(pParent) {
+    setObjectName(QStringLiteral("tplEffectBar"));
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);   // 20261026 ZJH 横向撑满、高度按两行字
+    hide();   // 20261026 ZJH 评审 M6：有东西可说才露（setEffect 里定）
+}
+
+void TemplateEffectBar::setEffect(const TemplateEffect& e) {
+    // 20261026 ZJH 内容一样不重画（评估回来、页面刷新都会调）
+    if (e.bShown == m_effect.bShown && e.bRan == m_effect.bRan && e.bFound == m_effect.bFound && e.dScore == m_effect.dScore
+        && e.dMinScore == m_effect.dMinScore && e.bHasAngle == m_effect.bHasAngle && e.dAngleDeg == m_effect.dAngleDeg
+        && e.dBandLowDeg == m_effect.dBandLowDeg && e.dBandHighDeg == m_effect.dBandHighDeg && e.bHasBand == m_effect.bHasBand && e.strVerdict == m_effect.strVerdict
+        && e.strInfo == m_effect.strInfo && e.bWorse == m_effect.bWorse)
+        return;
+    m_effect = e;
+    setToolTip(e.strVerdict + QLatin1Char('\n') + e.strInfo);   // 20261026 ZJH 窄了画不全时悬停看全文
+    setVisible(e.bShown || !e.strInfo.isEmpty());                 // 20261026 ZJH 评审 M6：没东西可说（计数器 / 交付包条目）不占两行
+    update();
+}
+
+QSize TemplateEffectBar::sizeHint() const {
+    const int nLine = fontMetrics().height();   // 20261026 ZJH 一行字高
+    return QSize(480, nLine * 2 + 12);
+}
+
+QSize TemplateEffectBar::minimumSizeHint() const {
+    const int nLine = fontMetrics().height();
+    return QSize(120, nLine * 2 + 12);   // 20261026 ZJH 不撑宽中栏（字会被裁，悬停看全文）
+}
+
+void TemplateEffectBar::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const ThemeTokens& t = Theme::instance().tokens();
+    const QFontMetrics fm = fontMetrics();
+    const int nLine = fm.height();                    // 20261026 ZJH 行高
+    const int nW = width();                           // 20261026 ZJH 宽
+    const int nBarW = std::clamp(nW / 3, 80, 220);    // 20261026 ZJH 右侧两条（分数条 / 角度刻度）的宽
+    const int nTextW = std::max(40, nW - nBarW - 16); // 20261026 ZJH 左侧文字区宽
+    const QRect rcRow1(4, 4, nW - 8, nLine);                      // 20261026 ZJH 第一行
+    const QRect rcRow2(4, 8 + nLine, nW - 8, nLine);              // 20261026 ZJH 第二行
+    if (!m_effect.bShown) {   // 20261026 ZJH 还没评估过：只写信息
+        p.setPen(t.colorTextDim);
+        p.drawText(rcRow1, Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(m_effect.strInfo, Qt::ElideRight, nW - 8));
+        return;
+    }
+    // ---- 第一行：结论 ----
+    const QColor colVerdict = !m_effect.bRan ? t.colorWarnText : ((m_effect.bFound && !m_effect.bWorse) ? t.colorOkText : t.colorNgText);
+    p.setPen(colVerdict);
+    p.drawText(QRect(rcRow1.left(), rcRow1.top(), nTextW, nLine), Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(m_effect.strVerdict, Qt::ElideRight, nTextW));
+    // ---- 第二行：信息 ----
+    p.setPen(t.colorTextDim);
+    p.drawText(QRect(rcRow2.left(), rcRow2.top(), nTextW, nLine), Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(m_effect.strInfo, Qt::ElideRight, nTextW));
+    if (!m_effect.bRan) return;   // 20261026 ZJH 没跑成：没有分数与角度
+    const int nBarX = nW - nBarW - 4;   // 20261026 ZJH 右侧两条的左边
+    // ---- 分数条：底槽 + 填充（找到绿 / 没找到红）+ 黄线（最低分数）----
+    const QRectF rcScore(nBarX, rcRow1.top() + nLine * 0.25, nBarW, nLine * 0.5);
+    p.setPen(Qt::NoPen);
+    p.setBrush(t.colorPanel.darker(115));
+    p.drawRoundedRect(rcScore, 2, 2);
+    p.setBrush(m_effect.bFound ? t.colorOk : t.colorNg);
+    p.drawRoundedRect(QRectF(rcScore.left(), rcScore.top(), rcScore.width() * m_effect.dScore, rcScore.height()), 2, 2);
+    const double dMinX = rcScore.left() + rcScore.width() * std::clamp(m_effect.dMinScore, 0.0, 1.0);   // 20261026 ZJH 黄线位置
+    p.setPen(QPen(t.colorWarnFill, 2));
+    p.drawLine(QPointF(dMinX, rcScore.top() - 2), QPointF(dMinX, rcScore.bottom() + 2));
+    // ---- 角度刻度：底线 + 蓝带（查找范围）+ 0° 刻 + 针（这一件）----
+    const QRectF rcAng(nBarX, rcRow2.top() + nLine * 0.25, nBarW, nLine * 0.5);
+    p.setPen(QPen(t.colorTextDim, 1));
+    p.drawLine(QPointF(rcAng.left(), rcAng.center().y()), QPointF(rcAng.right(), rcAng.center().y()));
+    const double dX0 = rcAng.left() + rcAng.width() * effectAngleFrac(m_effect, 0.0);   // 20261026 ZJH 0°
+    p.drawLine(QPointF(dX0, rcAng.top()), QPointF(dX0, rcAng.bottom()));
+    if (m_effect.bHasBand) {   // 20261026 ZJH 有角度窗才画蓝带（BV 区域方式没有）
+        const double dBandL = rcAng.left() + rcAng.width() * effectAngleFrac(m_effect, m_effect.dBandLowDeg);    // 20261026 ZJH 蓝带左沿
+        const double dBandR = rcAng.left() + rcAng.width() * effectAngleFrac(m_effect, m_effect.dBandHighDeg);   // 20261026 ZJH 蓝带右沿
+        QColor colBand = t.colorAccent;   // 20261026 ZJH 蓝带半透明
+        colBand.setAlpha(110);
+        p.setPen(Qt::NoPen);              // 20261026 ZJH 不描边
+        p.setBrush(colBand);
+        p.drawRect(QRectF(dBandL, rcAng.top(), std::max(2.0, dBandR - dBandL), rcAng.height()));   // 20261026 ZJH 至少 2 px 宽（窗很窄时也看得见）
+    }
+    if (m_effect.bHasAngle) {   // 20261026 ZJH 针
+        const double dXn = rcAng.left() + rcAng.width() * effectAngleFrac(m_effect, m_effect.dAngleDeg);
+        p.setPen(QPen(t.colorText, 2));
+        p.drawLine(QPointF(dXn, rcAng.top() - 3), QPointF(dXn, rcAng.bottom() + 3));
+    }
+}
+
+}   // namespace quartz::ui

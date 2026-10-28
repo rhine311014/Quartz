@@ -148,3 +148,64 @@ TEST_CASE("Q2c-T7 回测判据：首次训练、没有样本、跳过的样本�
     CHECK(o.value(QStringLiteral("skipped")).toInt() == 1);
     CHECK(o.value(QStringLiteral("summary")).toString() == r.strSummary);
 }
+
+// 20261026 ZJH P2-t3（设计 docs/superpowers/specs/2026-10-26-quartz-p2t-template-params-design.md 裁定 P2t-5）：变差 = 退步，或线上找到的那批上
+// 候选最低分比线上掉超过 0.1；严格判（门）不过、但模型成立（调机态照用）；训练图都找不到的不成立
+TEST_CASE("P2-t3 backtest: a min score drop over 0.1 on the online-found samples is worse (strict fails, still applicable); 0.09 is fine") {
+    BacktestInputs in = baseInputs();
+    in.samples << sample("a.bmp", true, 0.92, true, 0.81) << sample("b.bmp", true, 0.85, true, 0.80);   // 20261026 ZJH 线上最低 0.85、候选 0.80：掉 0.05
+    BacktestResult r = judgeBacktest(in);
+    CHECK(r.bPass);
+    CHECK_FALSE(r.bWorse);
+    CHECK(r.bApplicable);
+    CHECK(r.dOldMin == doctest::Approx(0.85));
+    CHECK(r.dNewMinOnOld == doctest::Approx(0.80));
+    in.samples.clear();
+    in.samples << sample("a.bmp", true, 0.92, true, 0.81) << sample("b.bmp", true, 0.85, true, 0.74);   // 20261026 ZJH 掉 0.11
+    r = judgeBacktest(in);
+    CHECK_FALSE(r.bPass);
+    CHECK(r.bWorse);
+    CHECK(r.bApplicable);
+    CHECK(r.strWorse.contains(QStringLiteral("0.85")));
+    CHECK(r.strWorse.contains(QStringLiteral("0.74")));
+    CHECK(r.toJson().value(QStringLiteral("worse")).toBool());
+    in.samples.clear();
+    in.samples << sample("a.bmp", true, 0.92, true, 0.83) << sample("b.bmp", true, 0.85, true, 0.76);   // 20261026 ZJH 掉 0.09：不算
+    CHECK(judgeBacktest(in).bPass);
+    // 20261026 ZJH 线上没找到的样本不进最低分比较（NG 图里没有件）
+    in.samples.clear();
+    in.samples << sample("a.bmp", true, 0.92, true, 0.90) << sample("c.bmp", false, 0.3, false, 0.05);
+    CHECK(judgeBacktest(in).bPass);
+}
+
+TEST_CASE("P2-t3 backtest: a regression is worse and applicable with the counts; a candidate that cannot find itself is not applicable; stopped is neither") {
+    BacktestInputs in = baseInputs();
+    in.samples << sample("1.bmp", true, 0.9, false, 0.5) << sample("2.bmp", true, 0.9, true, 0.9);
+    const BacktestResult r = judgeBacktest(in);
+    CHECK_FALSE(r.bPass);
+    CHECK(r.bWorse);
+    CHECK(r.bApplicable);
+    CHECK(r.strWorse.contains(QStringLiteral("1")));
+    in.train.bFound = false;
+    in.train.dScore = 0.3;
+    CHECK_FALSE(judgeBacktest(in).bApplicable);
+    BacktestInputs st = baseInputs();
+    st.bStopped = true;
+    CHECK_FALSE(judgeBacktest(st).bApplicable);
+    CHECK_FALSE(judgeBacktest(st).bWorse);
+}
+
+// 20261026 ZJH P2-t3 评审：正好掉 0.10 不算变差；不变差时摘要里没有 worse 键，变差时 worseText 就是 strWorse
+TEST_CASE("P2-t3 backtest: a drop of exactly 0.10 is not worse; the json carries worse and worseText only when worse") {
+    BacktestInputs in = baseInputs();
+    in.samples << sample("a.bmp", true, 0.90, true, 0.80);   // 20261026 ZJH 掉 0.10
+    const BacktestResult r = judgeBacktest(in);
+    CHECK(r.bPass);
+    CHECK_FALSE(r.bWorse);
+    CHECK_FALSE(r.toJson().contains(QStringLiteral("worse")));
+    in.samples.clear();
+    in.samples << sample("a.bmp", true, 0.90, true, 0.75);   // 20261026 ZJH 掉 0.15
+    const BacktestResult rw = judgeBacktest(in);
+    CHECK(rw.bWorse);
+    CHECK(rw.toJson().value(QStringLiteral("worseText")).toString() == rw.strWorse);
+}

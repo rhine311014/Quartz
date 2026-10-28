@@ -31,6 +31,10 @@ QJsonObject BacktestResult::toJson() const {
     o.insert(QStringLiteral("mean"), dMean);
     o.insert(QStringLiteral("train"), dTrainScore);
     if (!lstRegressed.isEmpty()) o.insert(QStringLiteral("regressed"), QJsonArray::fromStringList(lstRegressed));
+    if (bWorse) {   // 20261026 ZJH P2-t3：变差另记（调机态照用时右栏与效果条标红）
+        o.insert(QStringLiteral("worse"), true);
+        o.insert(QStringLiteral("worseText"), strWorse);
+    }
     return o;
 }
 
@@ -91,9 +95,11 @@ BacktestResult judgeCore(const BacktestInputs& in) {
                            .arg(num2(in.train.dScore), num2(in.dThreshold), r.strReason);
         return r;
     }
+    r.bApplicable = true;       // 20261026 ZJH P2-t3：训练图上找得到：模型成立（调机态变差也照用）
     double dSum = 0.0;          // 20261011 ZJH 候选找到的分数和
     double dMin = 0.0;          // 20261011 ZJH 候选找到的最低分
     double dWorstRegress = 1.0; // 20261011 ZJH 退步样本里候选的最高分（原因里给「最低 x」用：退步的分数都 < 门限）
+    int nBoth = 0;              // 20261026 ZJH P2-t3：线上找到、候选跑成的张数（比最低分用同一批）
     for (const BacktestSample& s : in.samples) {
         // 20261011 ZJH 计不计入：有线上版本时以线上那一批跑成为准；首次训练以候选跑成为准；其余（读不了的图）跳过
         const bool bCounted = in.bHasOnline ? s.bOldRan : s.bNewRan;
@@ -113,7 +119,14 @@ BacktestResult judgeCore(const BacktestInputs& in) {
             r.lstRegressed << QFileInfo(s.strPath).fileName();
             dWorstRegress = r.lstRegressed.size() == 1 ? s.dNew : std::max(dWorstRegress, s.dNew);
         }
+        if (in.bHasOnline && s.bOldFound && s.bNewRan) {   // 20261026 ZJH P2-t3：同一批（线上找到的）上两边的最低分
+            ++nBoth;
+            r.dOldMin = nBoth == 1 ? s.dOld : std::min(r.dOldMin, s.dOld);
+            r.dNewMinOnOld = nBoth == 1 ? s.dNew : std::min(r.dNewMinOnOld, s.dNew);
+        }
     }
+    // 20261026 ZJH P2-t3（裁定 P2t-5）：最低分掉超过 0.1 也算变差（只在有同一批可比时）
+    const bool bDrop = nBoth > 0 && r.dOldMin - r.dNewMinOnOld > kBacktestMinDrop + 1e-9;
     r.dMin = r.nNewFound > 0 ? dMin : in.train.dScore;
     r.dMean = r.nNewFound > 0 ? dSum / r.nNewFound : in.train.dScore;
     if (!r.lstRegressed.isEmpty()) {
@@ -124,6 +137,18 @@ BacktestResult judgeCore(const BacktestInputs& in) {
                           .arg(r.lstRegressed.size())
                           .arg(num2(dWorstRegress), num2(in.dThreshold), strNames);
         r.strSummary = r.strReason;
+        r.bWorse = true;   // 20261026 ZJH P2-t3：退步是变差的一种
+        r.strWorse = QCoreApplication::translate("quartz::ui::BacktestJudge", "按之前的最低分数回测少找到 %1 张（新版本 %2 张，旧版本 %3 张）")
+                         .arg(r.lstRegressed.size()).arg(r.nNewFound).arg(r.nOldFound);
+        return r;
+    }
+    if (bDrop) {   // 20261026 ZJH P2-t3：没少找到、但最低分掉得多
+        r.bWorse = true;
+        r.strWorse = QCoreApplication::translate("quartz::ui::BacktestJudge", "最低分从 %1 掉到 %2（掉 %3 > %4）")
+                         .arg(num2(r.dOldMin), num2(r.dNewMinOnOld), num2(r.dOldMin - r.dNewMinOnOld), num2(kBacktestMinDrop));
+        r.strReason = r.strWorse;
+        r.strSummary = QCoreApplication::translate("quartz::ui::BacktestJudge", "回测 %1 张：新版本找到 %2 张，旧版本 %3 张；%4")
+                           .arg(r.nSamples).arg(r.nNewFound).arg(r.nOldFound).arg(r.strWorse);
         return r;
     }
     r.bPass = true;

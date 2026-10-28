@@ -43,6 +43,15 @@ public:
     QWidget* runChipWidget() const;                              // 20261015 ZJH RunWindow 在它下面弹菜单
     QComboBox* recipeCombo() const { return m_pRecipeCombo; }    // 20261015 ZJH Q13b 用例：配方下拉（远程换型后选中项跟上）
     QPushButton* runButton() const { return m_pBtnRun; }         // 20261015 ZJH 用例：启停按钮（字样、可用）
+    // 20261022 ZJH 界面 P1-d（docs/界面审核-2026-10-22.md）：「单次」按钮——运行态菜单里的「运行一次」原来藏在像标签的 chip 里，提到顶栏一键可达。
+    // 能不能按、悬停说明由 RunWindow 按 lineWidgetStateOf 给（与运行态菜单、绑定控件「单次」同一份规则）
+    void setSingleRunState(bool bEnabled, const QString& strTip);
+    QPushButton* singleRunButton() const { return m_pBtnSingle; }   // 20261022 ZJH 用例：「单次」按钮（可用、可见）
+    // 20261022 ZJH 界面 P1-b：顶栏报警徽标「⚠ 报警 N」——N = 未确认条数；0 时藏起；有错误级的用红、只有警告用黄。点它 RunWindow 切到右栏报警页
+    // （画面上没有报警页时弹一个小菜单：最近几条 + 全部确认）
+    void setAlarmState(int nUnacked, bool bError);
+    QString alarmChipText() const;                                  // 20261022 ZJH 用例：徽标此刻的文字（藏着交回空）
+    QWidget* alarmChipWidget() const;                               // 20261022 ZJH RunWindow 在它下面弹菜单
     void setCameraLink(const QString& strText, bool bOk);        // 不 ok 时文字变 colorNg
     void setRunControlAvailable(bool);                            // false 隐藏启动/停止按钮
     // 20260907 ZJH 简报 §Produces：程序化设置视图模式按钮的外观（09-14 起是一个按钮轮换三态，参数是 StepGate::Mode，见下一段），
@@ -63,8 +72,18 @@ public:
     // 20260914 ZJH M1-T2（D4）：换型下拉的内容。**只收一串显示文字与一个下标**，不收 vision::RecipeInfo——
     // 顶栏的职责是"把这些字摆出来、报告用户点了第几个"，把方案库的数据结构拖进来会让它跟着内核一起变动。
     // 编号与路径的对应由 RunWindow 那一侧按同一个下标查表，两边共用的只有"顺序"这一个约定
+    // 20261024 ZJH P2-a4：配方下拉现在只列当前方案（流程）的配方——没打开方案时列全部；调机态且开着方案时末尾多一项「＋ 新建配方…」（setNewRecipeAvailable）
     void setRecipes(const QStringList& lstLabels, int nCurrentIndex);
+    // 20261024 ZJH P2-a4「方案 ▾」：方案库里的方案（流程；老格式单文件方案归成一项）+ 末尾「＋ 新建方案…」；nCurrentIndex = 开着的那个（-1 = 没打开方案）。
+    // 方案库空 = 不摆（那时 a2 的「新建方案…」按钮占这个位置）；也是「方案库空不空」的唯一来源（配方管理、新建方案按钮都看它）
+    void setSolutions(const QStringList& lstLabels, int nCurrentIndex);
+    void setNewRecipeAvailable(bool bAvailable);   // 20261024 ZJH P2-a4：开着方案才能新建配方（临时空方案没有流程可挂）；露面还要调机态
+    QComboBox* solutionCombo() const { return m_pSolutionCombo; }   // 20261024 ZJH 用例：方案下拉
     void setRecipeSwitchEnabled(bool bEnabled);   // 换型进行中禁掉，防连点撞进上一次的停机/装配中间
+    // 20261024 ZJH P2-a2：「新建方案…」入口有没有（RunWindow 接上方案库才有）。露面 = 有入口 **且** 方案库是空的——
+    // 这台机器上还没有方案时它占下拉与「配方…」的位置（两态都露：没有方案时生产态也无事可做）；有了方案库它让开（a4 收进顶栏「方案」菜单）
+    void setNewSolutionAvailable(bool bAvailable);
+    QPushButton* newSolutionButton() const { return m_pBtnNewSolution; }   // 20261024 ZJH 用例：「新建方案…」（可见、点）
     // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的**第一道**闸：把「编辑流程」「模板设置」
     // 整个藏起来（setVisible 而不是 setEnabled——禁用的按钮还看得见、还能被程序化 click()）。
     // 第二道闸在各入口函数自己那里再判一次 AppMode，两道都要：按钮不是唯一的入口
@@ -91,10 +110,18 @@ public:
     // 20260913 ZJH H2 P2：SPC 判异提示。不弹框、不打断——操作员正在看零件，弹框会挡住画面；
     // 一条顶栏文字停留 8 秒后自己消失。判异不影响判定、不停线（用户 09-13 明确）
     void showSpcHint(const QString& strText);
+    // 20261025 ZJH P2-b（设计 2026-10-25-quartz-p2b-undo-design.md P2b-5 / P2b-7）：「↶ 撤销」「↷ 重做」。露面 = 有方案会话（RunWindow 接上才有）**且** 调机态；
+    // 生产态藏起（栈不清，回到调机态还能撤）。能不能按、悬停写哪一步由 RunWindow 按会话给
+    void setUndoAvailable(bool bAvailable);
+    void setUndoState(bool bCanUndo, const QString& strUndoText, bool bCanRedo, const QString& strRedoText);
+    QPushButton* undoButton() const { return m_pBtnUndo; }   // 20261025 ZJH 用例
+    QPushButton* redoButton() const { return m_pBtnRedo; }   // 20261025 ZJH 用例
 
 signals:
     void runToggleClicked();
     void runChipClicked();   // 20261015 ZJH Q13a-T5：点了运行态 chip（RunWindow 弹接管 / 交还 / 复位 / 停机菜单）
+    void singleRunClicked();   // 20261022 ZJH 界面 P1-d：点了「单次」（RunWindow 走 requestSingleRun，与运行态菜单「运行一次」同一条路）
+    void alarmChipClicked();   // 20261022 ZJH 界面 P1-b：点了报警徽标（RunWindow 切到右栏报警页 / 弹小菜单）
     // 20260914 ZJH 用户点了那个轮换按钮。**不带目标态**：切成哪一态由 RunWindow 按 StepGate::nextMode 算，
     // 而且它还要裁决"切得成切不成"（预览要抢相机）。顶栏若自己算好目标态发出来，就等于替它做了一半决定
     void viewModeCycleClicked();
@@ -111,6 +138,9 @@ signals:
     // 20260922 ZJH 用户点了「配方…」：打开配方管理（新建 / 另存为 / 重命名 / 删除）。
     // 顶栏只负责报「点了」，具体干什么是 RunWindow 的事——它才认识 RecipeManager 与权限闸
     void recipeManageClicked();
+    void newSolutionClicked();   // 20261024 ZJH P2-a2：点了「新建方案…」（RunWindow 过权限闸后开「新建方案」框）；P2-a4 方案下拉的「＋ 新建方案…」也发它
+    void solutionIndexSelected(int nIndex);   // 20261024 ZJH P2-a4：用户在方案下拉里亲手选了第 nIndex 个方案（RunWindow 换到它的第一份配方）
+    void newRecipeClicked();                  // 20261024 ZJH P2-a4：用户选了配方下拉末尾的「＋ 新建配方…」
     void nextFrameClicked();
     void editFlowClicked();
     // 20260909 ZJH U1-d Task 6：「模板设置」——为当前选中的工位/节点打开独立的节点设置窗口。本类不知道
@@ -123,6 +153,8 @@ signals:
     void settingsClicked();   // 20260909 ZJH 「设置」按钮：打开系统设置对话框（启动后自动运行等），RunWindow 转发给 main.cpp
     void loginClicked();      // 20260915 ZJH M8-T1：「登录 / 注销」按钮：RunWindow 转发给 main.cpp（它认识用户表）
     void aboutClicked();      // 20260915 ZJH M8-T4：版本 chip 被点：RunWindow 开关于框
+    void undoClicked();       // 20261025 ZJH P2-b：点了「↶ 撤销」（闸与执行在 RunWindow / 会话）
+    void redoClicked();       // 20261025 ZJH P2-b：点了「↷ 重做」
 
 protected:
     // 20260925 ZJH A1：吞掉配方下拉**未展开**时的滚轮。Qt 的 QComboBox::wheelEvent 在未展开时会换项
@@ -152,6 +184,16 @@ private:
     // 部件在窗口 show() 之前 isVisible() 一律为假，而 setEditEntriesVisible 在构造期就会被调一次，
     // 于是那颗按钮从头到尾没露过面——复审查出来的真缺陷，整个配方管理功能因此压根点不开
     bool            m_bHasRecipes = false;
+    QPushButton*    m_pBtnNewSolution = nullptr;          // 20261024 ZJH P2-a2：「新建方案…」（方案库空时露面）
+    QComboBox*      m_pSolutionCombo = nullptr;           // 20261024 ZJH P2-a4：「方案 ▾」
+    QStringList     m_lstSolutionLabels;                  // 20261024 ZJH P2-a4：方案下拉的方案（不含末尾「＋ 新建方案…」）
+    int             m_nSolutionCur = -1;                  // 20261024 ZJH P2-a4：开着的方案（-1 = 没打开）
+    QStringList     m_lstRecipeLabels;                    // 20261024 ZJH P2-a4：配方下拉的配方（不含末尾「＋ 新建配方…」）
+    int             m_nRecipeCur = -1;                    // 20261024 ZJH P2-a4：开着的配方（-1 = 不在列表里）
+    bool            m_bNewRecipeAvailable = false;        // 20261024 ZJH P2-a4：开着方案（能新建配方）
+    void refillSolutionCombo();                           // 20261024 ZJH P2-a4：按记下的表重灌方案下拉（不发信号）
+    void refillRecipeCombo();                             // 20261024 ZJH P2-a4：按记下的表重灌配方下拉（调机态且开着方案时末尾加「＋ 新建配方…」；不发信号）
+    bool            m_bNewSolutionAvailable = false;      // 20261024 ZJH P2-a2：有没有「新建方案」入口（RunWindow 接上方案库才有）
     bool            m_bEditEntriesVisible = false;   // 上一次 setEditEntriesVisible 的值，两处共用  // 20260914 ZJH M1-T2：换型下拉，两态都在（换型是生产时的动作）
     ElidedChip*  m_pStationChip  = nullptr;  // 工位 · 触发模式
     // 20260920 ZJH 运行态 chip 留作普通 QLabel：它是富文本（圆点要单独上色），而省略富文本会把
@@ -165,6 +207,13 @@ private:
     QTimer*      m_pTimerSpcHint = nullptr;
     QPushButton* m_pBtnVersion   = nullptr;   // 20260915 ZJH M8-T4：版本 chip（扁平按钮）
     QPushButton* m_pBtnRun       = nullptr;
+    QPushButton* m_pBtnSingle    = nullptr;   // 20261022 ZJH 界面 P1-d：「单次」（启停按钮右边；与它同显隐）
+    ElidedChip*  m_pAlarmChip    = nullptr;   // 20261022 ZJH 界面 P1-b：报警徽标（运行态 chip 左边；没有未确认报警时藏起）
+    int          m_nAlarmCount   = 0;         // 20261022 ZJH 未确认报警条数（徽标上的 N）
+    bool         m_bAlarmError   = false;     // 20261022 ZJH 未确认里有没有错误级（红 / 黄）
+    bool         m_bRunAvail     = true;      // 20261022 ZJH 有没有启停能力（setRunControlAvailable；「单次」与启停按钮同显隐）
+    void refreshAlarmChip();                  // 20261022 ZJH 界面 P1-b：按条数与级别摆徽标（换主题时重摆配色）
+    void refreshSingleVisible();              // 20261022 ZJH 界面 P1-d：「单次」显不显（有启停能力且设过产线显示）
     // 20260914 ZJH 三态轮换按钮（替掉原来的 m_pBtnLive/m_pBtnStep 两段 + m_pViewModeGroup）
     QPushButton* m_pBtnViewMode  = nullptr;
     StepGate::Mode m_viewMode = StepGate::Mode::Live;   // 按钮当前显示的是哪一态，refreshViewModeStyle 要用
@@ -172,6 +221,10 @@ private:
     QPushButton* m_pBtnRunMode   = nullptr;     // 20260914 ZJH M1-T1：「生产」态，与 m_pBtnSetupMode 互斥
     QPushButton* m_pBtnSetupMode = nullptr;     // 「调机」态
     QButtonGroup* m_pAppModeGroup = nullptr;    // 两态互斥分组
+    QPushButton* m_pBtnUndo = nullptr;          // 20261025 ZJH P2-b：「↶ 撤销」
+    QPushButton* m_pBtnRedo = nullptr;          // 20261025 ZJH P2-b：「↷ 重做」
+    bool         m_bUndoAvail = false;          // 20261025 ZJH P2-b：有方案会话（RunWindow 接上了）
+    void         syncUndoVisible();             // 20261025 ZJH P2-b：两颗的显隐 = 有会话且调机态
     // 20260922 ZJH 窗口收敛第②步：「编辑流程」入口还要不要。缺省真（没接管编辑器时它仍是唯一入口）
     bool         m_bEditFlowEntry = true;
     QPushButton* m_pBtnEditFlow  = nullptr;

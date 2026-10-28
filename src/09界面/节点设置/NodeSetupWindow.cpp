@@ -38,6 +38,7 @@
 #include "ToolCatalog.h"        // 20260909 ZJH 标题 chip 第三段：类型注册名 → 中文名
 
 #include <QCloseEvent>
+#include <QPointer>      // 20261025 ZJH P2-b4c：会话闸里认窗口还在不在
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QLabel>
@@ -133,7 +134,9 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
             return false;                                                        // 20261007 ZJH 不写
         }
         QStringList lstFixes;   // setParam 第 7 参是 QStringList*，传局部变量的地址（同本文件其它调用点）
-        return m_solution.setParam(m_strStation, m_strNode, strKey, value, m_registry, pErr, &lstFixes);
+        const bool bOk = m_solution.setParam(m_strStation, m_strNode, strKey, value, m_registry, pErr, &lstFixes);
+        undoAck();   // 20261025 ZJH P2-b4c 评审 I1：判定页不发 paramCommitted——当场认下
+        return bOk;
     });
     // 20260929 ZJH P5e-4：计算节点改限要拿 rules 原文——读方案里这个节点的现值
     m_pJudge->setParamValueFn([this](const QString& strKey) {
@@ -222,7 +225,9 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
             return false;                                                        // 20261007 ZJH 不写
         }
         QStringList lstFixes;
-        return m_solution.setParam(m_strStation, m_strNode, strKey, value, m_registry, pErr, &lstFixes);
+        const bool bOk = m_solution.setParam(m_strStation, m_strNode, strKey, value, m_registry, pErr, &lstFixes);
+        undoAck();   // 20261025 ZJH P2-b4c 评审 I1：区域页不发 paramCommitted——当场认下
+        return bOk;
     });
     connect(m_pRegion, &RegionPage::editRequested, this, [this](const QString& strKey) { runAction(QStringLiteral("roi"), strKey); });
     connect(m_pRegion, &RegionPage::shapeChanged, this, [this](const QString&) {
@@ -394,6 +399,11 @@ NodeSetupWindow::NodeSetupWindow(vision::Solution& solution, const vision::ToolR
     // finished 是队列连接投回主线程的，槽里可以放心碰部件
     m_pLocalRunner = new LocalFlowRunner(m_registry, this);
     connect(m_pLocalRunner, &LocalFlowRunner::finished, this, &NodeSetupWindow::onLocalRunFinished);
+    // 20261025 ZJH P2-b4c：本窗口写过方案（面板 / 训练 / 区域 / 撤回）——这一次开窗算一步时当场认下来：别处这时核对不当成栈外写入清栈，
+    // 登记也不把它吞进别处那一步（关窗时整个窗口一起登记）
+    connect(this, &NodeSetupWindow::paramCommitted, this, [this](const QString&, const QString&, const QString&) {
+        undoAck();   // 20261025 ZJH 发了提交的写入点：当场认下
+    });
 
     // 20260909 ZJH 节点设置控制器（Task 4）：训练/掩模/负区域/检视/ROI 四条链的全部逻辑都在它里面，本窗口
     // 只给它一个画面适配器与三个钩子。适配器与控制器都挂在 this 底下，随窗口析构
@@ -546,6 +556,7 @@ void NodeSetupWindow::switchTarget(const QString& strStation, const QString& str
     // 节点栏换节点只走这里、不走 open()，原先就漏在这一步：「取消」拿着开窗那个节点的快照去退当前节点。
     // 已记过的节点 take 不动它（基线 = 开窗后第一次碰到它的那一刻）
     m_snapshots.take(m_solution, strStation, strNode);
+    if (m_bUndoOpen && !m_lstUndoNodes.contains(strNode)) m_lstUndoNodes << strNode;   // 20261025 ZJH P2-b4c：步名列这一次开窗碰过的节点
     // 20260909 ZJH 换目标之前把进行中的一切图上交互收干净（原在 open() 里，逐字搬来）。
     // 同一个节点再打开一次、这次带的是别的动作，同样需要收——比如上次留着一个区域会话没关就切回编辑器
     if (m_pSetup->sessionActive()) m_pSetup->cancelAll();
@@ -677,6 +688,8 @@ void NodeSetupWindow::open(const QString& strStation, const QString& strNode, co
     // 没开着才是新的一次开窗，从空开始
     if (!isVisible()) m_snapshots.clear();
     m_snapshots.take(m_solution, strStation, strNode);
+    // 20261025 ZJH P2-b4c：调机态开窗到关窗是撤销栈里的一步（同样排在最前面：下面的刷新 / 自动跑可能改参数）；开着换节点仍是这一步
+    if (!isVisible()) undoBegin();
 
     // 20260909 ZJH 第一道闸（设计 §7 错误表）：节点必须在**方案**里。编辑器草稿里刚拖进来还没应用的节点，
     // 在 Solution 里根本不存在——PropertyPanel 读的是 Solution，开出来只会是一张空表，用户会以为"这个算子
@@ -1745,6 +1758,7 @@ bool NodeSetupWindow::tplWriteList(const QVector<TemplateItem>& vecItems, QStrin
         if (pErr) *pErr = strErr;
         return false;
     }
+    undoAck();   // 20261025 ZJH P2-b4c 评审 I1：模板清单不发 paramCommitted——当场认下
     return true;
 }
 
@@ -1762,6 +1776,7 @@ void NodeSetupWindow::tplLoadCurrentIntoFlatKeys() {
     m_solution.setParam(m_strStation, m_strNode, QStringLiteral("maskFile"), it.strMaskFile, m_registry, &strErr, &lstFixes);
     m_solution.setParam(m_strStation, m_strNode, QStringLiteral("clutterFile"), it.strClutterFile, m_registry, &strErr, &lstFixes);
     m_bTplLoading = false;
+    undoAck();   // 20261025 ZJH P2-b4c 评审 I1：载入平键不发 paramCommitted——当场认下
 }
 
 TemplateItem NodeSetupWindow::tplFlatNow() const {
@@ -1815,6 +1830,7 @@ void NodeSetupWindow::tplMirrorFlatKeysBack() {
     QStringList lstFixes;
     m_solution.setParam(m_strStation, m_strNode, keyTemplates(), strNew, m_registry, &strErr, &lstFixes);
     m_bTplLoading = false;
+    undoAck();   // 20261025 ZJH P2-b4c 评审 I1：镜像回清单不发 paramCommitted——当场认下
 }
 
 void NodeSetupWindow::onTplSelected(int nIndex) {
@@ -1944,6 +1960,8 @@ void NodeSetupWindow::refreshModelPage() {
             m_pSetup->setCurrentTemplate(
                 (!vecTpl.isEmpty() && m_nCurTpl < vecTpl.size()) ? vecTpl.at(m_nCurTpl).strName : QString());
         }
+        // 20261025 ZJH P2-b4c 评审 S2：这一份模板会被原地覆盖 / 删掉的文件记下改前（模板名此刻才认得出；换节点、切 / 加模板之后都走到这里；记过的不重记）
+        undoCaptureNode(m_strStation, m_strNode);
     }
 
     ModelFacts f;
@@ -2256,6 +2274,7 @@ void NodeSetupWindow::onStandardShape() {
         hint(strCommitErr, true);
         return;
     }
+    undoAck();   // 20261025 ZJH P2-b4c 评审 I1：标准形状的模型区——当场认下（随后的训练会发提交）
     m_pProps->refresh();
     refreshRegionPage();
     runAction(QStringLiteral("train"), QString());
@@ -2434,6 +2453,7 @@ void NodeSetupWindow::discardPendingParamForce() {
 
 void NodeSetupWindow::abandonForNewSolution() {
     m_snapshots.clear();   // 快照属于换型前的配方，一个都不能再用（理由见头文件）
+    m_bUndoOpen = false;   // 20261025 ZJH P2-b4c：撤销步的改前同样属于旧配方——不登记
     m_pProps->discardPendingForce();   // 20260927 ZJH ② 复查 C12：被引用闸拦下的那次提交也属于旧配方，点「仍然写入」会写进新配方
     // 20260925 ZJH P3 复查 R8：图集统计也属于旧配方（别的产品的实测），判定页「按图集」不能拿它给新配方定限
     m_vecStats.clear();
@@ -2441,6 +2461,70 @@ void NodeSetupWindow::abandonForNewSolution() {
     if (!isVisible()) return;   // 没开：丢掉快照就够了
     QZ_LOGI("NodeSetupWindow", QStringLiteral("换了配方，节点设置窗口（%1/%2）已关闭，未回滚").arg(m_strStation, m_strNode));
     close();   // closeEvent 收掉图上交互、作废在途试跑、放开钉住的帧
+}
+
+void NodeSetupWindow::setUndoSession(UndoSession* pSession, std::function<bool()> fnRecording) {
+    m_pUndoSession = pSession;                      // 20261025 ZJH 会话（空 = 不登记）
+    m_fnUndoRecording = std::move(fnRecording);     // 20261025 ZJH 调机态才登记
+    if (!pSession || m_pUndoHooked == pSession) return;   // 20261025 ZJH 摘了 / 已挂过
+    m_pUndoHooked = pSession;                       // 20261025 ZJH 记下挂在哪个会话
+    const QPointer<NodeSetupWindow> pSelf(this);    // 20261025 ZJH 窗口先没了：闸放行
+    // 20261025 ZJH 开着时不让撤：窗口里还能「取消」（按开窗那一刻的快照退参数）——中途撤掉一步，取消会把撤掉的又写回去
+    pSession->addGuardFn([pSelf, pSession](QString* pWhy) {
+        if (!pSelf || pSelf->m_pUndoSession != pSession || !pSelf->m_bUndoOpen || !pSelf->isVisible()) return true;   // 20261025 ZJH 没开着 / 不算一步：放行
+        if (pWhy) *pWhy = NodeSetupWindow::tr("节点设置窗口开着：点「确定」或「取消」关掉之后再撤销 / 重做");   // 20261025 ZJH 说原因
+        return false;   // 20261025 ZJH 拒
+    });
+}
+
+void NodeSetupWindow::undoBegin() {
+    m_bUndoOpen = false;   // 20261025 ZJH 从头算
+    if (!m_pUndoSession || (m_fnUndoRecording && !m_fnUndoRecording())) return;   // 20261025 ZJH 没接会话 / 生产态：不登记
+    m_pUndoSession->checkUntouched();                      // 20261025 ZJH 之前的栈外写入：清栈（不并进这一步）
+    m_baUndoBefore = m_pUndoSession->stepSnapshot();       // 20261025 ZJH 改前
+    m_vecUndoFiles.clear();                                // 20261025 ZJH 文件改前（按节点补）
+    m_lstUndoPaths.clear();                                // 20261025 ZJH 记过的文件
+    m_lstUndoNodes.clear();                                // 20261025 ZJH 碰过的节点
+    m_nUndoIndex = m_pUndoSession->stack()->index();       // 20261025 ZJH 期间别处登记了一步：不登记（改前对不上了）
+    m_nUndoClearGen = m_pUndoSession->clearGeneration();   // 20261025 ZJH 期间清过栈：不登记
+    m_bUndoOpen = true;                                    // 20261025 ZJH 开始算一步
+}
+
+void NodeSetupWindow::undoCaptureNode(const QString& strStation, const QString& strNode) {
+    if (!m_bUndoOpen || !m_pSetup) return;   // 20261025 ZJH 不在算一步
+    QStringList lstNew;                      // 20261025 ZJH 还没记过改前的文件
+    for (const QString& strPath : m_pSetup->inPlaceAssetFiles(strStation, strNode)) {
+        if (!m_lstUndoPaths.contains(strPath)) lstNew << strPath;
+    }
+    if (lstNew.isEmpty()) return;            // 20261025 ZJH 都记过了
+    m_lstUndoPaths << lstNew;
+    QVector<FileSnap> vecNew = UndoSession::captureFiles(lstNew);   // 20261025 ZJH 动手之前读改前的字节（不在 = 原来没有）
+    for (FileSnap& fs : vecNew) {
+        fs.bRecipeFile = false;   // 20261025 ZJH 评审 S1：模板资产（写回后不叫宿主重扫方案库、审计记模板文件）
+        const QString strCache = NodeSetupController::modelCacheOf(fs.strPath);   // 20261025 ZJH 评审 S1：写回旧内容后作废按新内容建的模型摘要
+        if (!strCache.isEmpty()) fs.lstDropAfterWrite << strCache;
+    }
+    m_vecUndoFiles << vecNew;
+}
+
+void NodeSetupWindow::undoAck() {
+    if (m_bUndoOpen && m_pUndoSession) m_pUndoSession->acknowledge();   // 20261025 ZJH 这一次开窗算一步：本窗口的写入是它自己的
+}
+
+void NodeSetupWindow::undoClose() {
+    if (!m_bUndoOpen) return;   // 20261025 ZJH 这一次开窗不算一步
+    m_bUndoOpen = false;        // 20261025 ZJH 收
+    if (!m_pUndoSession) return;   // 20261025 ZJH 没接会话
+    if (m_pUndoSession->clearGeneration() != m_nUndoClearGen || m_pUndoSession->stack()->index() != m_nUndoIndex) {
+        // 20261025 ZJH 期间撤销记录变了（清过栈 / 别处登记了一步）：改前那份对不上了，登记会在撤销时把别人的改动一起换掉——不登记（同就地框选的括号）
+        QZ_LOGW("NodeSetupWindow", QStringLiteral("节点设置窗口开着期间撤销记录变了，这一次开窗的改动不进撤销栈（%1）").arg(m_lstUndoNodes.join(QStringLiteral("、"))));   // 20261025 ZJH 留痕
+        emit undoNotice(tr("节点设置「%1」开着期间撤销记录变了（换型、清栈或别处记了一步），这一次没进撤销记录").arg(m_lstUndoNodes.join(tr("、"))));   // 20261025 ZJH 评审 M4：底栏说
+        return;   // 20261025 ZJH 不登记
+    }
+    QStringList lstUnreadable;   // 20261025 ZJH 改后读不开的文件（不记）
+    UndoSession::finishFiles(&m_vecUndoFiles, &lstUnreadable);   // 20261025 ZJH 改后、丢掉没变的
+    if (!lstUnreadable.isEmpty()) QZ_LOGW("NodeSetupWindow", QStringLiteral("这几个文件读不开，撤销不管它们：%1").arg(lstUnreadable.join(QStringLiteral("；"))));
+    m_pUndoSession->recordStep(tr("节点设置「%1」").arg(m_lstUndoNodes.join(tr("、"))), m_baUndoBefore, m_vecUndoFiles);   // 20261025 ZJH 没变：不压；不认编辑器的工位
 }
 
 void NodeSetupWindow::closeEvent(QCloseEvent* pEvent) {
@@ -2451,6 +2535,7 @@ void NodeSetupWindow::closeEvent(QCloseEvent* pEvent) {
     // drawing object 还挂在 HALCON 窗口上——窗口只是隐藏不是销毁，下次打开就是这副半残样子。cancelAll 内部
     // 按"检视 → 区域会话 → 光有一个 ROI 编辑挂着"分派，每一支都走各自的成对收尾
     m_pSetup->cancelAll();
+    undoClose();   // 20261025 ZJH P2-b4c：这一次开窗登记成一步（「确定」「取消」「关闭」都走到这里；取消已把参数退回，剩下的文件改动照样能撤）
     // 20260909 ZJH 兜底：cancelAll 之后正常情况下已是 no-op，保留是为了将来若有别的代码路径在这之间又开了
     // 一个编辑态（roiEditing() 是视图自己的事实），仍会被收掉，不留孤儿手柄
     if (m_pPreview->view()->roiEditing()) m_pPreview->view()->endRoiEdit(false);

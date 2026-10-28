@@ -16,6 +16,9 @@
 #include <QUuid>       // 20261015 ZJH Q13c-T2：审计临时目录名
 
 #include <cfloat>   // 20261015 ZJH Q13c 评审：FLT_MAX
+#include <cmath>    // 20261019 ZJH Q14e：std::nan（多值里的 NaN）
+#include <cstdint>  // 20261019 ZJH Q14e：INT32_MIN / INT32_MAX
+#include <limits>   // 20261019 ZJH Q14e：无穷
 #include <memory>
 
 using namespace quartz::vision;
@@ -327,6 +330,74 @@ TEST_CASE("Q13c-T2 capture: values are converted per type with the validity flag
     CHECK_FALSE(v.value.isValid());
     v = cap("测", "missing", ExposeType::Bool);             // 20261015 ZJH 没写这个字段：本轮没算
     CHECK(v.nFlags == 0);
+}
+
+TEST_CASE("Q14e capture: list outputs keep up to 256 converted values in lstValues; single values leave it empty") {
+    using namespace quartz::vision::exposeflag;
+    ResultTable table;   // 20261019 ZJH 一轮的结果表
+    QVariantList lstMany;   // 20261019 ZJH 300 个值
+    for (int i = 0; i < 300; ++i) lstMany << (i * 0.5);
+    table.setScalar(QStringLiteral("测"), QStringLiteral("many"), lstMany);
+    table.setScalar(QStringLiteral("测"), QStringLiteral("mixed"), {1.4, QStringLiteral("x"), std::nan(""), 1e12, -1e12});
+    table.setScalar(QStringLiteral("测"), QStringLiteral("one"), {2.5});
+    table.setScalar(QStringLiteral("测"), QStringLiteral("texts"), {QStringLiteral("甲"), QStringLiteral("一二三四五六七八九十一二三四五六七八九十")});
+    table.setScalar(QStringLiteral("测"), QStringLiteral("flags"), {0, 2, QStringLiteral("x")});
+    const auto cap = [&](const char* szRef, ExposeType eType) {   // 20261019 ZJH 抄一项
+        ExposeItem it = item(ExposeKind::Result, QString::fromLatin1(szRef), QString::fromLatin1(szRef), eType, 0);
+        it.strNode = QStringLiteral("测");
+        return captureExposedValue(it, table);
+    };
+    ExposedValue v = cap("many", ExposeType::Real);
+    REQUIRE(v.lstValues.size() == kExposeMaxValues);   // 20261019 ZJH 截到 256 个
+    CHECK(v.lstValues.at(3).toFloat() == 1.5f);
+    CHECK(v.lstValues.last().toFloat() == 127.5f);
+    CHECK(v.value.toFloat() == 0.0f);   // 20261019 ZJH 首值照旧
+    CHECK((v.nFlags & kMulti) != 0);
+    v = cap("mixed", ExposeType::DInt);   // 20261019 ZJH 整数：取整、转不了的空、超范围钳
+    REQUIRE(v.lstValues.size() == 5);
+    CHECK(v.lstValues.at(0).toInt() == 1);
+    CHECK_FALSE(v.lstValues.at(1).isValid());   // 20261019 ZJH 文字：空
+    CHECK_FALSE(v.lstValues.at(2).isValid());   // 20261019 ZJH NaN：空
+    CHECK(v.lstValues.at(3).toInt() == INT32_MAX);
+    CHECK(v.lstValues.at(4).toInt() == INT32_MIN);
+    v = cap("mixed", ExposeType::Int);   // 20261019 ZJH 16 位：钳到 ±32767 / -32768
+    REQUIRE(v.lstValues.size() == 5);
+    CHECK(v.lstValues.at(3).toInt() == 32767);
+    CHECK(v.lstValues.at(4).toInt() == -32768);
+    v = cap("mixed", ExposeType::Real);   // 20261019 ZJH 浮点：钳到 FLT_MAX 以内
+    REQUIRE(v.lstValues.size() == 5);
+    CHECK(v.lstValues.at(0).toFloat() == 1.4f);
+    CHECK(v.lstValues.at(3).typeId() == QMetaType::Float);
+    v = cap("one", ExposeType::Real);   // 20261019 ZJH 只有一个值：不抄
+    CHECK(v.lstValues.isEmpty());
+    CHECK(v.value.toFloat() == 2.5f);
+    v = cap("texts", ExposeType::String);   // 20261019 ZJH 文字：每个截 32 字节
+    REQUIRE(v.lstValues.size() == 2);
+    CHECK(v.lstValues.at(0).toString() == QStringLiteral("甲"));
+    CHECK(v.lstValues.at(1).toString() == QStringLiteral("一二三四五六七八九十"));
+    v = cap("flags", ExposeType::Bool);   // 20261019 ZJH 布尔：非 0 即真、文字空
+    REQUIRE(v.lstValues.size() == 3);
+    CHECK_FALSE(v.lstValues.at(0).toBool());
+    CHECK(v.lstValues.at(1).toBool());
+    CHECK(v.lstValues.at(1).typeId() == QMetaType::Bool);
+    CHECK_FALSE(v.lstValues.at(2).isValid());
+    // 20261019 ZJH 评审 B-G16 / B-D6：非有限值——浮点 NaN 转不了、±无穷钳到 ±FLT_MAX；布尔 NaN 转不了；整数 ±无穷转不了（同首值）
+    table.setScalar(QStringLiteral("测"), QStringLiteral("odd"), {std::nan(""), std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(), 1.0});
+    v = cap("odd", ExposeType::Real);
+    REQUIRE(v.lstValues.size() == 4);
+    CHECK_FALSE(v.lstValues.at(0).isValid());
+    CHECK(v.lstValues.at(1).toFloat() == FLT_MAX);
+    CHECK(v.lstValues.at(2).toFloat() == -FLT_MAX);
+    v = cap("odd", ExposeType::Bool);
+    REQUIRE(v.lstValues.size() == 4);
+    CHECK_FALSE(v.lstValues.at(0).isValid());
+    CHECK_FALSE(v.lstValues.at(1).isValid());
+    CHECK(v.lstValues.at(3).toBool());
+    v = cap("odd", ExposeType::DInt);
+    REQUIRE(v.lstValues.size() == 4);
+    CHECK_FALSE(v.lstValues.at(1).isValid());
+    CHECK_FALSE(v.lstValues.at(2).isValid());
+    CHECK(v.lstValues.at(3).toInt() == 1);
 }
 
 namespace {

@@ -15,6 +15,7 @@
 #include "Solution.h"
 
 #include <HalconCpp.h>
+#include <QJsonObject>   // 20261026 ZJH P2-t1：readModelJsonOf 的返回类型
 #include <QString>
 #include <QVector>
 
@@ -37,6 +38,15 @@ struct TemplateArtifacts {
     QString strRefPath;    // 参考图的绝对路径（调用方要点名到文件时用）
     QString strModelStem;  // 资产主干名（绝对路径去扩展名）：<stem>.model.json / <stem>.contours.hobj
 };
+
+// 20261026 ZJH P2-t1：模型资产主干名 = 资产文件（modelFile 非空用它、否则 refImage）的绝对路径去掉最后一个扩展名。
+// 规则必须与算子 ShapeMatchTool::assetStem 逐字一致（两处算出同一个 stem 才找得到同一份资产）；本函数只管去扩展名（认 '/' 与 '' 两种分隔符）
+QString stripLastExtension(const QString& strPath);
+// 20261026 ZJH P2-t1：读 <stem>.model.json（读完立刻关句柄：工位线程那边的重训要能改名替换它）；没有 / 读不了 / 不是对象交回空对象
+QJsonObject readModelSummary(const QString& strStem);
+// 20261026 ZJH P2-t2：只读模型轮廓（.contours.hobj）摆到参考图上（训练域重心 + 原点偏移，同 loadTemplateArtifacts），颜色 eColor；
+// 不读参考图（20 MP 图整张读进来太贵）。读不到 / 不是轮廓方言交回空
+QVector<abi::OverlayItem> loadReferenceContours(const QString& strStem, abi::OverlayColor eColor);
 
 // 20260909 ZJH 读方案里某节点的一个参数，缺省空串。只读不校验——调用方各自决定"读到空串"该怎么办。
 // 从 NodeSetupController::nodeParam 提出来，控制器改为转调本函数（两处同一份实现，不留副本）

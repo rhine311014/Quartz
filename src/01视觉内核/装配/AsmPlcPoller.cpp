@@ -8,13 +8,9 @@
 
 namespace quartz::assembly {
 
-namespace {
 // 20261010 ZJH 判 NG 的错误码（状态 3）：工艺上的不合格；其余错误码是出错（状态 4）。
-// 20261011 ZJH Q2a 评审 I4：卡槽判 NG（15）是工件不合格，也回 3——PLC 据此剔料，而不是当视觉故障去重拍 / 报警
-bool isNgError(AsmErr e) {
-    return e == AsmErr::OverRun || e == AsmErr::NotConverged || e == AsmErr::RecheckOutOfTol || e == AsmErr::SlotNg;
-}
-}   // namespace
+// 20261011 ZJH Q2a 评审 I4：卡槽判 NG（15）是工件不合格，也回 3——PLC 据此剔料，而不是当视觉故障去重拍 / 报警。
+// 20261018 ZJH Q13e-T4：判据挪到 AsmTypes 的 asmIsNgError（数字 I/O 写 NG 线用同一份）
 
 // 20261014 ZJH Q11a 评审 A-M6 单笔最多读写的字数（组合根核通道上限）
 int AsmPlcPoller::requestWords() {
@@ -90,7 +86,7 @@ void AsmPlcPoller::quiesce() {
 }
 
 void AsmPlcPoller::writeCompletion(const AsmCompletion& c) {
-    const int nStatus = c.bOk ? plcmap::kStatusOk : (isNgError(c.eErr) ? plcmap::kStatusNg : plcmap::kStatusError);   // 20261010 ZJH 2 / 3 / 4
+    const int nStatus = c.bOk ? plcmap::kStatusOk : (asmIsNgError(c.eErr) ? plcmap::kStatusNg : plcmap::kStatusError);   // 20261010 ZJH 2 / 3 / 4
     finishWith(nStatus, c.bOk ? AsmErr::None : c.eErr, m_nEcho, &c);
 }
 

@@ -132,7 +132,9 @@ void FlowCanvasModel::load(const vision::Flow& flow, const vision::ToolRegistry&
     for (const vision::FlowNode& n : m_flow.nodes) m_setBaseNames.insert(n.strName);
     ++m_nAppliedGen;                // 20260926 ZJH P3 复查 R13：新基线，之前拍下的映射作废
     m_setImagePending.clear();      // 20260926 ZJH D1-A1：刚从方案装进来，没有画布待应用的绑定
-    m_undo.clear();   // 20260914 ZJH M1-T7：旧命令引用的节点名已经不属于这份草稿，整栈作废
+    // 20260914 ZJH M1-T7：旧命令引用的节点名已经不属于这份草稿，整栈作废。
+    // 20261025 ZJH P2-b：只清自己那一份——用方案会话的栈时不清（换工位、重铺都留着；撤哪一步会话先切回那个工位）
+    if (usesOwnUndoStack()) m_ownUndo.clear();
 }
 
 const vision::Flow& FlowCanvasModel::flow() const {
@@ -203,10 +205,11 @@ vision::Flow FlowCanvasModel::flowForApply(const vision::Flow& liveFlow) const {
             // 20260926 ZJH D1-A1：画布登记了「待应用」的输入图绑定（连线自动绑定 / 删中间节点后回绑），用草稿里那一个键盖上去——
             // 原先整份取方案参数，在「图像源 → 找圆」中间插「预处理」再应用，找圆仍读 图像源.image，预处理白跑、不报错。
             // 只盖这一个键：其余参数照旧以方案为准。草稿里值是草稿名空间的（改名时 rewriteNodeRefs 已同步），不再换名。
-            // 绑定是真改参数，与面板改参一样算「确认过本配方的设定」，撤掉尚未设定标记（否则存配方跳过这个节点，绑定进不了配方）
+            // 20261024 ZJH P2-a5（评审重要 2）：绑定是连线，连线归方案——**不撤**「尚未设定」标记（原先撤：绑定进不了配方。
+            // 现在连线随流程文件存下、所有配方共用，配方照旧跳过这个没人审过参数值的节点）
             if (m_setImagePending.contains(node.strName) && varDraftImage.isValid()) {
                 node.params.set(kImageFromKey, varDraftImage);
-                node.extra.remove(QStringLiteral("recipeUnset"));
+                node.extra.remove(QLatin1String(vision::kConnResetKey));   // 20261024 ZJH 评审第二轮重要 2：接了线，流程这份连线有人定过
             }
         }
         // 20260918 ZJH 用户 09-18 节点勾选：**启用标志以草稿为准**，不从方案回读。它与参数是两类东西——

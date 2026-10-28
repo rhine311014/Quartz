@@ -69,6 +69,15 @@ EvalOutcome LocalTemplateEvaluator::evaluate(const EvalTarget& target, const Hal
         }
     }
     o.bRan = true;
+    for (const vision::NodeReport& nr : res.report.nodes) {
+        if (nr.strName == target.strNode) o.nUs = nr.nUs;   // 20261026 ZJH P2-t2：目标节点的耗时（效果条的「查找 x ms」）
+    }
+    {   // 20261026 ZJH P2-t2：角度（度）与个数——效果条的针与结论；字段同形状匹配 / 灰度 / 形变（没有就留缺省）
+        const QVariantList lstAngle = res.scalars.value(target.strNode + QStringLiteral(".angle"));
+        if (!lstAngle.isEmpty()) o.dAngleDeg = lstAngle.first().toDouble();
+        const QVariantList lstCount = res.scalars.value(target.strNode + QStringLiteral(".count"));
+        if (!lstCount.isEmpty()) o.nCount = lstCount.first().toInt();
+    }
     double dScore = 0.0;   // 20261011 ZJH 多实例取最高；单实例取 score
     bool bHave = false;
     if (!target.strScoresKey.isEmpty()) {
@@ -83,6 +92,7 @@ EvalOutcome LocalTemplateEvaluator::evaluate(const EvalTarget& target, const Hal
         if (!lst.isEmpty()) dScore = lst.first().toDouble();
     }
     o.dScore = dScore;
+    o.dThreshold = target.dThreshold;   // 20261026 ZJH P2-t2 评审 I4：效果条的判定线与这里同一个数
     o.bFound = dScore >= target.dThreshold;
     return o;
 }
@@ -248,6 +258,7 @@ bool TemplateBacktestJob::startBacktest(const BacktestRequest& req) {
                             s.bNewRan = o.bRan;
                             s.bNewFound = o.bFound;
                             s.dNew = o.dScore;
+                            s.dNewAngleDeg = o.dAngleDeg;   // 20261026 ZJH P2-t3：实拍定角度范围用
                         }
                         if (!o.bRan && s.strError.isEmpty()) s.strError = o.strError;
                     }

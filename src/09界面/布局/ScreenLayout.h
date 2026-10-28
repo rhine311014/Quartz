@@ -11,6 +11,11 @@
 // 代价是拖不出 1 像素级的微调，换来的是任何一次拖拽的结果都是"能用的屏幕"。
 //
 // 设计文档：docs/superpowers/specs/2026-09-14-quartz-m1-operation-skeleton-design.md
+//
+// 20261019 ZJH Q14a（设计 docs/superpowers/specs/2026-10-19-quartz-q14a-designer-design.md R1 / R2 / R11）：画面改成像素布局的画面文档（UiDoc），
+// 允许重叠、Z 顺序可调——上面「绝不允许重叠」的立场在设计页所见即所得之后让位（压住当场看得见，矩形 / 标签当底框本来就要叠）。
+// 本文件**只剩**：旧格式（12 × 8 格）读入与校验（迁移用，UiDoc::fromJson 经 LayoutSet 调它）、两套出厂（换算成像素出厂）、面板 id 表、窗口最小尺寸兜底。
+// 拖拽判定（canPlace / place / showAnywhere / addPanel / removePanel / setConfig / snapToCell）随旧「界面编辑」对话框一起删了
 #include <QSize>   // 20260922 ZJH clampWindowMinimum 的参数与返回值
 #include <QJsonObject>
 #include <QString>
@@ -81,6 +86,7 @@ constexpr const char* kHistory = "history";  // 20260915 ZJH M3-T4：历史与 N
 constexpr const char* kAlign   = "align";    // 20261005 ZJH BV 对位 P1-6a：对位面板（每个 BV 工位的最近指令 / 结果 / 偏差 / 轮次 / 通信，缺省不上屏）
 constexpr const char* kAsmBoard  = "asmBoard";   // 20261011 ZJH Q3：装配看板（装配出厂占满右栏；检测出厂不上屏）
 constexpr const char* kTplStatus = "tplStatus";  // 20261011 ZJH Q3：模板状态（检测出厂右下，取代统计那一格）
+constexpr const char* kSideTabs  = "sideTabs";   // 20261022 ZJH 界面 P1-b：右栏页签（模板状态 / 历史 / 报警 收进一块页签；检测出厂右下，取代单独的模板状态）
 // 20260915 ZJH M8-T3 第三刀：可多实例的控件种类（id = 种类#序号）
 constexpr const char* kNumeric   = "numeric";    // 数值：一个检查项的当前值放大显示
 constexpr const char* kIndicator = "indicator";  // 指示灯：工位 / 某项的 OK-NG 大灯
@@ -94,14 +100,10 @@ QString     kindOf(const QString& strId);
 bool        isInstanceId(const QString& strId);
 QString     kindTitle(const QString& strKind);
 QString     panelTitleOf(const PanelPlacement& p);
-QStringList instanceKinds();
 
 // 20260914 ZJH 面板的中文名（编辑器里显示）。认不出的 id 返回它自己——布局文件可能来自更新版本，
 // 里面有本版还不认识的面板；显示原始 id 也比显示空白强，至少用户知道"这里有个我不认识的东西"
 QString panelTitle(const QString& strId);
-
-// 20260914 ZJH 全部可摆面板的 id，顺序即编辑器里的列举顺序
-QStringList allPanelIds();
 
 // 20260914 ZJH 一整屏的布局。
 class ScreenLayout {
@@ -110,7 +112,7 @@ public:
     // 这样第一次打开编辑器的人看到的就是他熟悉的屏幕，改动是从"现状"出发而不是从一片空白出发
     static ScreenLayout defaultLayout();
     // 20261011 ZJH Q3-T3：装配出厂布局——工位栏、画面同检测出厂，右栏整条是装配看板，判定 / 检查项 / 模板状态 / 统计隐藏。
-    // 面板集合与检测出厂一样（换来换去不丢面板）。方案里有装配工位时用它（adaptLayoutSetToSolution / 编辑器「恢复出厂布局」）
+    // 面板集合与检测出厂一样（换来换去不丢面板）。方案里有装配工位时用它（20261019 ZJH Q14a：现在经 UiDoc::factoryDoc / adaptUiDocToSolution 换算成像素视图用；原来的 adaptLayoutSetToSolution 与旧编辑器「恢复出厂布局」已删）
     static ScreenLayout defaultAssemblyLayout();
 
     const QVector<PanelPlacement>& panels() const { return m_vecPanels; }
@@ -118,32 +120,8 @@ public:
     PanelPlacement* find(const QString& strId);
     const PanelPlacement* find(const QString& strId) const;
 
-    // 20260914 ZJH 这块面板能不能摆到这个位置。四条判据，每条都对应一种"拖坏了"的现场后果：
-    //   ① 越界 → 拖出屏幕的那部分永远看不到；
-    //   ② 尺寸为零/负 → 面板消失，且用户不知道它去哪了；
-    //   ③ 与**别的**面板重叠 → 被压住的那块只露一角，现场会报"软件显示不全"而不会想到是自己拖的；
-    //   ④ 与自己重叠不算数（拖动中的那块要先从占用图里摘掉）。
-    // **隐藏的面板不参与重叠判定**：它不上屏，不占地方
-    bool canPlace(const QString& strId, int nCol, int nRow, int nColSpan, int nRowSpan, QString* pWhyNot = nullptr) const;
-    // 20260914 ZJH 摆过去。canPlace 为假时**一个字都不改**并返回假——拖拽被拒时面板弹回原位，
-    // 这比"尽量摆一个差不多的位置"可预测得多（现场最怕的是"我拖了一下，结果别的地方也变了"）
-    bool place(const QString& strId, int nCol, int nRow, int nColSpan, int nRowSpan, QString* pWhyNot = nullptr);
 
     void setVisible(const QString& strId, bool bVisible);
-    // 20260915 ZJH M8-T3 第三刀：加一个控件实例——分配 "种类#序号"，按给的尺寸找空地摆上（showAnywhere 同款：放不下就缩，
-    // 整屏没空地才失败）。返回新 id（失败空串，pWhyNot 说明）。removePanel 只许删实例，内建面板只能隐藏
-    QString addPanel(const QString& strKind, const QVariantMap& config, int nColSpan, int nRowSpan, QString* pWhyNot = nullptr);
-    bool    removePanel(const QString& strId, QString* pWhyNot = nullptr);
-    bool    setConfig(const QString& strId, const QVariantMap& config);
-    // 20260915 ZJH 真机实测修正：勾回一块隐藏面板时它原来的格子可能已被别人占了，原先的做法是拒绝并让用户"先拖到空处"——
-    // 可它还没上屏根本拖不了，于是这块面板永远勾不出来（SPC 图就这样丢了）。改成**找空位摆**：先试它自己原来的位置，
-    // 不行就按行优先扫整张网格找一块同尺寸的空地，还不行就逐级缩小尺寸（最小 1×1）。找到就置可见并挪过去，返回真；
-    // 整屏一格空地都没有才返回假（pWhyNot 说明）。pMoved 告诉调用方它有没有被挪离原位（好提示用户"去拖一下"）
-    bool showAnywhere(const QString& strId, QString* pWhyNot = nullptr, bool* pMoved = nullptr);
-
-    // 20260914 ZJH 任意像素点 → 最近的格子。拖拽时每动一下都调它，于是"自由拖 + 吸附落点"这件事
-    // 是纯算术，可以离开界面单测（编辑器那边只负责把鼠标位置递进来）
-    static void snapToCell(int nPxX, int nPxY, int nPxW, int nPxH, int* pCol, int* pRow);
 
     QJsonObject toJson() const;
     // 20260914 ZJH 读回来。**坏布局不许上屏**：任何一条不合法（越界/零尺寸/重叠）就整份拒绝并回落出厂布局，

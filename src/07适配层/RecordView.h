@@ -38,12 +38,26 @@ struct RecordView {
     std::shared_ptr<const vision::DisplayPack> pDisplay;
     // 20261015 ZJH Q13c-T2：开放结果这一轮的值（RunRecord::vecExposed 原样转来，隐式共享）——编辑器「配方参数和结果」页的最近值
     QVector<vision::ExposedValue>              vecExposed;
+    // 20261021 ZJH HC13-P3：漏检记录（RunRecord::bMissed 原样转来）——硬触发工位丢帧，这一件没检、按 NG。尾部追加
+    bool                                       bMissed = false;
+    int                                        nMissedKind = 0;   // 20261021 ZJH HC13-P3：漏检原因（RunRecord::nMissedKind 原样：1 队列丢、2 触发被拒）
+    quint64                                    nPartNo = 0;       // 20261021 ZJH HC13-P3（评审 B-I3）：件号（RunRecord::nPartNo）——无帧记录（漏检 / 超时）没有 pFrame，判定块原来只能写「—」
+    // 20261026 ZJH P2-e2（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-6）：多相机检测工位同组其它几台的显示图——显示出口缩主帧时逐台各缩一张、
+    // 源帧按同一规矩放掉（不钉相机池块）；没经过出口时为空，界面从 pFrame->vecPeers 取。生产网格的副格画它们。尾部追加
+    struct PeerImage {
+        QString                             strCamera;   // 20261026 ZJH 哪台相机
+        abi::FramePtr                       pFrame;      // 20261026 ZJH 源帧（出口放掉了就是空；缩失败时带着）
+        std::shared_ptr<const DisplayImage> pReduced;    // 20261026 ZJH 缩图（缩失败为空）
+    };
+    QVector<PeerImage>                         vecPeers;
 };
 
 // 20260903 ZJH 节流器给界面的计数快照：nPass 判定口径，nNotOk = 有帧、未中止、判定不通过
+// 20261021 ZJH HC13-P3：漏检记录（没有帧）也算进 nNotOk——PLC 那头按 NG 剔掉了它，底栏的 NG 数要与剔掉的件数对得上；另单独计 nMissed
 struct StationCounters {
     quint64 nRuns = 0, nPass = 0, nNotOk = 0, nAborted = 0, nTimeouts = 0, nDropped = 0;
     qint64  nLastUs = 0;
+    quint64 nMissed = 0;   // 20261021 ZJH HC13-P3：漏检件数（尾部追加）
 };
 
 }

@@ -16,10 +16,21 @@ namespace quartz::vision {
 //（加了一个旧程序会误读、误丢的字段），发版不升
 // 20261011 ZJH Q2d 升到 2：边上加了 branch（默认支）。旧程序读到会把默认支当成普通门边——语义正好反过来，必须拒开。
 // **写出时按内容要的最低版本写**（requiredFormatVersion）：没有默认支的方案照旧写 1，旧程序照旧能开（ADR 0010）
-inline constexpr int kFileFormatVersion = 2;
+// 20261024 ZJH P2-a5 升到 3：配方里不再写连线（连线归方案，设计 P2a-11）。认到 2 的旧程序读新配方会照老规则拿配方整份盖节点参数，
+// 连线全丢、照跑——必须拒开。老的整份方案照旧按 requiredFormatVersion 写 1 或 2；流程文件至少写 3（见 kConnInFlowVersion）
+// 20261026 ZJH P2-g1（设计 2026-10-26-quartz-p2g-target-ref-design.md 裁定 P2g-1）：装配定义里新用途 targetRef（目标+对象）**不升**这个版本——
+// 装配定义自己点名拒（AssemblyDef 读位置时「用途不认识」），老程序打不开的只是那个装配工位，不是整份方案；同 Q10b 加安装方式 followRot
+inline constexpr int kFileFormatVersion = 3;
 
 // 20261011 ZJH Q2d：配方文件不含边，格式自有版本号以来没变过——一律写 1（旧程序照旧能开新程序存的配方）
-inline constexpr int kRecipeFormatVersion = 1;
+// 20261024 ZJH P2-a5：改写 3——配方不再带连线，旧程序（认到 2）必须拒开，见上
+inline constexpr int kRecipeFormatVersion = 3;
+
+// 20261024 ZJH P2-a5：从这一版起连线归方案、配方不带连线。读到比它旧的配方 = 老程序存的，连线随配方存过：
+// 合成时流程里那份连线靠不住（老程序重置过 / 没写）就沿用配方的，不丢（composeSolution）。
+// 本程序写的**流程文件**也至少写这一版（flowDocOf）：认到 2 的旧程序打开老配方再存盘，会拿那份配方的连线
+// 连「尚未设定」标记一起盖掉共用的流程——必须拒开、拒写（回退旧程序要先还原备份）
+inline constexpr int kConnInFlowVersion = 3;
 
 // 20260927 ZJH o 的格式版本比本程序新：返回 true 并写好报错。strWhat 说是哪种文件，如「方案 / 流程文件」「配方文件」
 bool formatTooNew(const QJsonObject& o, const QString& strWhat, QString* pErr);

@@ -257,6 +257,19 @@ TEST_CASE("P2-5b UI-17 R-39 μm 显示：精度 / 基础补偿 / 补偿 1..25 �
     CHECK(alignToDisplay(strX, 0.0125, false) == doctest::Approx(0.0125));  // 20261007 ZJH mm 模式原样
     const QString strD = alignOffsetPath(AlignOffsetTable::Offset, 3, 2);
     CHECK(alignToDisplay(strD, 0.25, true) == doctest::Approx(0.25));       // 20261007 ZJH θ 不换算
+    // 20261026 ZJH P2-c4：品种级相机表的曝光显示 µs（不看 μm 开关）、写回 ms、一位小数；别的相机列（增益）不换
+    CHECK(alignShutterPath(QStringLiteral("cameras[2].shutter")));
+    CHECK_FALSE(alignShutterPath(QStringLiteral("cameras[2].gain")));
+    CHECK(alignToDisplay(QStringLiteral("cameras[0].shutter"), 0.5, false) == doctest::Approx(500.0));
+    CHECK(alignToDisplay(QStringLiteral("cameras[0].shutter"), 0.5, true) == doctest::Approx(500.0));
+    CHECK(alignFromDisplay(QStringLiteral("cameras[0].shutter"), 12.5, false) == doctest::Approx(0.0125));
+    CHECK(alignDisplayDecimals(QStringLiteral("cameras[0].shutter"), false, 6) == 1);
+    CHECK(alignToDisplay(QStringLiteral("cameras[0].gain"), 2.0, true) == doctest::Approx(2.0));          // 20261026 ZJH 增益不换
+    CHECK(alignShutterPath(QStringLiteral("cameras[12].shutter")));                                        // 20261026 ZJH 多位下标
+    CHECK_FALSE(alignShutterPath(QStringLiteral("cameras[2].shutterX")));                                  // 20261026 ZJH 两头锚定
+    CHECK_FALSE(alignShutterPath(QStringLiteral("xcameras[2].shutter")));
+    CHECK(alignFromDisplay(QStringLiteral("cameras[0].shutter"), 750.0, true) == doctest::Approx(0.75));   // 20261026 ZJH μm 开着也照 µs → ms
+    CHECK(alignDisplayDecimals(QStringLiteral("cameras[0].shutter"), true, 6) == 1);                        // 20261026 ZJH μm 开着也是 1 位
     CHECK(alignFromDisplay(strD, 0.25, true) == doctest::Approx(0.25));
     // 20261007 ZJH 小数位
     CHECK(alignDisplayDecimals(strX, true, 6) == 2);

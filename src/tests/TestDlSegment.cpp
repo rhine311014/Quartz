@@ -46,11 +46,11 @@ TEST_CASE("P7d 深度学习分割: 插件加载、参数与输出字段自描述
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadDlSegment(registry);
     REQUIRE(pTool);
-    CHECK(pTool->displayName() == QStringLiteral("深度学习分割"));
-    CHECK(pTool->category() == QStringLiteral("检测"));
+    CHECK(pTool->displayName() == QStringLiteral("AI 缺陷分割"));   // 20261027 ZJH A1
+    CHECK(pTool->category() == QStringLiteral("AI"));
     QStringList lstKeys;
     for (const ParamSpec& s : pTool->paramSpecs()) lstKeys << s.strKey;
-    CHECK(lstKeys == QStringList{"modelDir", "device", "region", "roi", "imageFrom", "minRegion", "classAreasMax"});
+    CHECK(lstKeys == QStringList{"modelDir", "device", "region", "roi", "imageFrom", "prevModelDir", "minRegion", "classAreasMax"});   // 20261027 ZJH A4：多了上一版模型
     QStringList lstFields;
     for (const FieldDesc& f : pTool->outputFields()) {
         lstFields << f.strName;

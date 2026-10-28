@@ -56,13 +56,15 @@ SoakVerdict soakVerdict(const QVector<SoakSample>& vecSamples, qint64 nMaxAgeLim
         lines << QStringLiteral("② 池借不到：总帧数为 0，没有帧 %1").arg(mark(false));
         out.lstFailures << QStringLiteral("总帧数为 0：soak 期间没有采集到任何帧");
     } else {
-        const double dRatio = static_cast<double>(last.nPoolFailed) / static_cast<double>(last.nFrames);
+        // 20261021 ZJH HC13-P4（设计 R4-1）：分子加上采集队列满丢的（SPSC）——同是「采集侧真丢帧」，原来只数池借不到
+        const quint64 nLost = last.nPoolFailed + last.nSpscDropped;   // 20261021 ZJH 采集侧丢的合计
+        const double dRatio = static_cast<double>(nLost) / static_cast<double>(last.nFrames);
         bC2 = dRatio < 0.001;
         // 20260905 ZJH QString::arg() 不认 printf 的 "%%" 转义——它只找 "%"+数字这一种模式，普通的单个 "%"
         // 字符本来就原样保留，写 "%%" 反而会在输出里留下两个百分号（真实撞过：--soak 1 冒烟跑出来是
         // "0.0000%%"），所以这里及下面几处百分号统一只写一个
-        lines << QStringLiteral("② 池借不到：%1 / 总帧 %2 = %3% %4").arg(last.nPoolFailed).arg(last.nFrames).arg(ratioToPercent(dRatio)).arg(mark(bC2));
-        if (!bC2) out.lstFailures << QStringLiteral("池借不到占比 %1%（%2 / %3）达到或超过 0.1% 阈值").arg(ratioToPercent(dRatio)).arg(last.nPoolFailed).arg(last.nFrames);
+        lines << QStringLiteral("② 采集侧丢帧：池借不到 %1 + 采集队列满 %2 / 总帧 %3 = %4% %5").arg(last.nPoolFailed).arg(last.nSpscDropped).arg(last.nFrames).arg(ratioToPercent(dRatio)).arg(mark(bC2));
+        if (!bC2) out.lstFailures << QStringLiteral("采集侧丢帧占比 %1%（池借不到 %2 + 采集队列满 %3 / %4）达到或超过 0.1% 阈值").arg(ratioToPercent(dRatio)).arg(last.nPoolFailed).arg(last.nSpscDropped).arg(last.nFrames);
     }
 
     // ③ 队列丢弃：前半段 = 序号 [0, n/2)，后半段 = 序号 [n/2, n)；各自的增量 = 段内末值 - 段内首值。
@@ -108,18 +110,23 @@ SoakVerdict soakVerdict(const QVector<SoakSample>& vecSamples, qint64 nMaxAgeLim
     // 附近，采样数不足时退到总数的 10% 处（至少第 1 条，避免与首样本重合导致除零）；从基准到末值增长 < 5%，
     // 目的是放过"刚起跑还没到稳态"的头几分钟正常爬升，只抓稳态之后还在涨的真泄漏
     const int nBaseIdx = std::min(30, std::max(1, n / 10));
-    const quint64 nBaseRss = vecSamples[std::min(nBaseIdx, n - 1)].nRssBytes;
+    // 20261021 ZJH HC13-P4（设计 R4-1）：看私有提交；基准样本与末样本都采到了才用它，否则退回工作集（老采样 / 采不到），打印注明用的哪个
+    const SoakSample& base = vecSamples[std::min(nBaseIdx, n - 1)];
+    const bool bPrivate = base.nPrivateBytes > 0 && last.nPrivateBytes > 0;   // 20261021 ZJH 用不用私有提交
+    const quint64 nBaseMem = bPrivate ? base.nPrivateBytes : base.nRssBytes;  // 20261021 ZJH 基准
+    const quint64 nLastMem = bPrivate ? last.nPrivateBytes : last.nRssBytes;  // 20261021 ZJH 末值
+    const QString strMemName = bPrivate ? QStringLiteral("私有提交") : QStringLiteral("工作集");   // 20261021 ZJH 打印用
     double dGrowth = 0.0;
     bool bC5 = true;
-    if (nBaseRss > 0) {
-        dGrowth = (static_cast<double>(last.nRssBytes) - static_cast<double>(nBaseRss)) / static_cast<double>(nBaseRss);
+    if (nBaseMem > 0) {
+        dGrowth = (static_cast<double>(nLastMem) - static_cast<double>(nBaseMem)) / static_cast<double>(nBaseMem);
         bC5 = dGrowth < 0.05;
-    } else if (last.nRssBytes > 0) {
-        bC5 = false;   // 20260905 ZJH 基准为 0 而末值非 0：数据本身反常（RSS 不该是 0），保守判失败而不是除零崩溃
+    } else if (nLastMem > 0) {
+        bC5 = false;   // 20260905 ZJH 基准为 0 而末值非 0：数据本身反常（内存不该是 0），保守判失败而不是除零崩溃
     }
-    lines << QStringLiteral("⑤ RSS：基准(#%1)=%2MB 末值=%3MB 增长=%4% %5")
-                 .arg(nBaseIdx).arg(bytesToMb(nBaseRss)).arg(bytesToMb(last.nRssBytes)).arg(ratioToPercent(dGrowth)).arg(mark(bC5));
-    if (!bC5) out.lstFailures << QStringLiteral("RSS 从基准 %1MB 增长到 %2MB（+%3%），达到或超过 5% 阈值").arg(bytesToMb(nBaseRss)).arg(bytesToMb(last.nRssBytes)).arg(ratioToPercent(dGrowth));
+    lines << QStringLiteral("⑤ 内存（%1）：基准(#%2)=%3MB 末值=%4MB 增长=%5% %6")
+                 .arg(strMemName).arg(nBaseIdx).arg(bytesToMb(nBaseMem)).arg(bytesToMb(nLastMem)).arg(ratioToPercent(dGrowth)).arg(mark(bC5));
+    if (!bC5) out.lstFailures << QStringLiteral("%1从基准 %2MB 增长到 %3MB（+%4%），达到或超过 5% 阈值").arg(strMemName, bytesToMb(nBaseMem), bytesToMb(nLastMem), ratioToPercent(dGrowth));
 
     // ⑥ 看门狗：nWatchdogAlarms 是累计计数器，只增不减，末值即为整个 soak 期间的 Alarm 总次数；
     // 只要不是 0，就代表至少有一个 worker 曾经沉默超过 10 倍心跳周期，必须判失败

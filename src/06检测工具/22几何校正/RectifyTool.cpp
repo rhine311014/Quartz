@@ -1,6 +1,9 @@
 #include "RectifyTool.h"
 #include "BaseTransform.h"
 #include "CheckItem.h"
+#include "ICalibView.h"   // 20261021 ZJH Q16c：按标定校正（rectifyMap）
+#include "RunContext.h"   // 20261021 ZJH Q16c：工位标定从运行上下文取
+#include <limits>         // 20261021 ZJH Q16c：pixelSize 的 NaN
 #include "Overlay.h"
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：field() 的唯一出处
 #include <QMetaType>
@@ -22,6 +25,9 @@ QVector<abi::FieldDesc> RectifyTool::outputFields() const {
     return {field("image", "图像", QMetaType::UnknownType),
             field("outWidth", "输出图宽", QMetaType::LongLong, "px"),
             field("outHeight", "输出图高", QMetaType::LongLong, "px"),
+            field("pixelSize", "像素尺寸", QMetaType::Double, "mm/px"),   // 20261021 ZJH Q16c：按标定校正时校正图的 mm / px（别的模式 NaN）
+            field("originRow", "世界原点行", QMetaType::Double, "px"),     // 20261021 ZJH Q16c 评审 B-6：世界原点在校正图里的位置（MERLIC X / Y 轴结果；别的模式 NaN）
+            field("originCol", "世界原点列", QMetaType::Double, "px"),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
             listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
             listField(abi::kFieldOverlay, "叠加", QMetaType::QVariantMap)};
@@ -34,6 +40,9 @@ abi::ToolStatus RectifyTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
     table.setScalar(ctx.strNode, QStringLiteral("outWidth"), {0});
     table.setScalar(ctx.strNode, QStringLiteral("outHeight"), {0});
+    table.setScalar(ctx.strNode, QStringLiteral("pixelSize"), {std::numeric_limits<double>::quiet_NaN()});   // 20261021 ZJH Q16c
+    table.setScalar(ctx.strNode, QStringLiteral("originRow"), {std::numeric_limits<double>::quiet_NaN()});   // 20261021 ZJH Q16c 评审 B-6
+    table.setScalar(ctx.strNode, QStringLiteral("originCol"), {std::numeric_limits<double>::quiet_NaN()});
     if (!table.hasImage(m_params.imageFrom())) {
         ctx.strError = QCoreApplication::translate("RectifyTool", "没有输入图：%1").arg(m_params.imageFrom());
         return abi::ToolStatus::BadInput;
@@ -45,7 +54,40 @@ abi::ToolStatus RectifyTool::run(abi::ToolContext& ctx) {
         HalconCpp::HImage imgOut;
         QVector<abi::OverlayItem> ov;
 
-        if (strMode == QStringLiteral("align")) {
+        if (strMode == QStringLiteral("calib")) {
+            // 20261021 ZJH Q16c（设计 R3，取舍 C-d / C-e / C-f）：按工位标定（标定板模式）出校正图。映射由标定侧算并缓存，这里只 map_image；
+            // 没标定 / 不是标定板标定 / 图幅与标定时不同 = 配置问题（ConfigError，同 05像素转物理，Q16c 评审 A-11 / B-2）；算子异常仍是 Failed（外层 catch）
+            const abi::ICalibView* pCalib = ctx.pRun ? ctx.pRun->pCalib : nullptr;
+            abi::RectifyMap map;
+            QString strWhy;
+            if (!pCalib || !pCalib->rectifyMap(static_cast<int>(imgIn.Width()), static_cast<int>(imgIn.Height()), &map, &strWhy)) {
+                ctx.strError = pCalib ? strWhy : QCoreApplication::translate("RectifyTool", "这个工位没有标定");
+                return abi::ToolStatus::ConfigError;
+            }
+            imgOut = imgIn.MapImage(map.hoMap);
+            table.setScalar(ctx.strNode, QStringLiteral("pixelSize"), {map.dPixelMm});
+            table.setScalar(ctx.strNode, QStringLiteral("originRow"), {map.dOriginRow});   // 20261021 ZJH 校正图上 X = (列 − originCol) × pixelSize、Y = (行 − originRow) × pixelSize
+            table.setScalar(ctx.strNode, QStringLiteral("originCol"), {map.dOriginCol});
+            // 20261021 ZJH 叠加（原图坐标，与裁剪档的框同一口径）：世界原点与 X / Y 轴各 50 个校正像素长，看世界坐标系落在哪
+            const double dAxisMm = 50.0 * map.dPixelMm;   // 20261021 ZJH 轴长（mm）
+            double dR0 = 0.0, dC0 = 0.0, dRx = 0.0, dCx = 0.0, dRy = 0.0, dCy = 0.0;
+            if (pCalib->worldMmToPixel(0.0, 0.0, &dR0, &dC0) && pCalib->worldMmToPixel(dAxisMm, 0.0, &dRx, &dCx)
+                && pCalib->worldMmToPixel(0.0, dAxisMm, &dRy, &dCy)) {
+                for (const auto& axis : {std::make_pair(QPointF(dCx, dRx), QStringLiteral("X")), std::make_pair(QPointF(dCy, dRy), QStringLiteral("Y"))}) {
+                    abi::OverlayItem line;   // 20261021 ZJH 轴线
+                    line.kind = abi::OverlayKind::Polyline;
+                    line.color = abi::OverlayColor::Info;
+                    line.pts = {QPointF(dC0, dR0), axis.first};
+                    ov.push_back(line);
+                    abi::OverlayItem label;   // 20261021 ZJH 轴名写在轴端
+                    label.kind = abi::OverlayKind::Text;
+                    label.color = abi::OverlayColor::Info;
+                    label.pts = {axis.first};
+                    label.strText = axis.second;
+                    ov.push_back(label);
+                }
+            }
+        } else if (strMode == QStringLiteral("align")) {
             // 20260913 ZJH 摆正：用基准的**逆**。基准把「参考图坐标」映到「当前图坐标」，所以它的逆
             // 把当前图搬回参考位姿——零件在输出图里永远停在示教时那个位置，下游 ROI 直接画在参考坐标里、
             // 不必再接基准。

@@ -83,15 +83,7 @@ void LinkStatusStrip::setLinkState(const QString& strLink, link::SessionState st
     // 20260914 ZJH 第一条链路状态到达即显示整条横栏：这是"主从有没有配"最可靠的判据——
     // 有链路在报状态，就一定配了主从；单机上永远不会有链路报状态，横栏就永远不占地方
     if (!isVisible()) setVisible(true);
-    QLabel* pChip = m_mapLinkChips.value(strLink, nullptr);
-    if (!pChip) {
-        // 20260914 ZJH 第一次见到这条链路：建 chip。链路名在方案里定，运行期才知道有几条
-        pChip = new QLabel(this);
-        pChip->setObjectName(QStringLiteral("chip"));
-        pChip->setTextFormat(Qt::PlainText);   // 链路名来自方案 JSON（可能是主机名），锁死不解析
-        m_pLinksLayout->addWidget(pChip, 0, Qt::AlignVCenter);
-        m_mapLinkChips.insert(strLink, pChip);
-    }
+    chipFor(strLink);   // 20261018 ZJH Q13f-T5：建 chip 挪进 chipFor（setSlaveLine 也要它）
     m_mapLinkStates.insert(strLink, state);
     // 20260914 ZJH 有任何一条在重试就开闪；一条都没有就停——定时器空转是浪费，且 applyTheme 每 500 ms
     // 重设一遍样式表在链路多时不便宜
@@ -102,6 +94,28 @@ void LinkStatusStrip::setLinkState(const QString& strLink, link::SessionState st
     if (bAnyBlink && !m_pBlinkTimer->isActive()) m_pBlinkTimer->start();
     if (!bAnyBlink && m_pBlinkTimer->isActive()) { m_pBlinkTimer->stop(); m_bBlinkOn = true; }
     applyTheme();
+}
+
+// 20261018 ZJH Q13f-T5：这条链路的 chip（没有就建）
+QLabel* LinkStatusStrip::chipFor(const QString& strLink) {
+    QLabel* pChip = m_mapLinkChips.value(strLink, nullptr);   // 20261018 ZJH 已有的
+    if (!pChip) {  // 20261019 ZJH 还没有：建一个
+        // 20260914 ZJH 第一次见到这条链路：建 chip。链路名在方案里定，运行期才知道有几条
+        pChip = new QLabel(this);
+        pChip->setObjectName(QStringLiteral("chip"));  // 20261019 ZJH 样式表按名字认
+        pChip->setTextFormat(Qt::PlainText);   // 链路名来自方案 JSON（可能是主机名），锁死不解析
+        m_pLinksLayout->addWidget(pChip, 0, Qt::AlignVCenter);  // 20261019 ZJH 排进链路那一排、竖直居中
+        m_mapLinkChips.insert(strLink, pChip);  // 20261019 ZJH 记下（按链路名找）
+    }
+    return pChip;   // 20261018 ZJH 交回
+}
+
+// 20261018 ZJH Q13f-T5：那头从机的产线状态（见头文件）
+void LinkStatusStrip::setSlaveLine(const QString& strLink, bool bKnown, int nBits, const QString& strError) {
+    if (!isVisible()) setVisible(true);   // 20261018 ZJH 同 setLinkState：有链路在报就一定配了主从
+    chipFor(strLink);                     // 20261018 ZJH 先有 chip
+    m_mapSlaveLines.insert(strLink, SlaveLineView{bKnown, static_cast<quint16>(nBits), strError});   // 20261018 ZJH 记下
+    applyTheme();                         // 20261018 ZJH 刷字、色、tooltip
 }
 
 void LinkStatusStrip::setPartAligned(const QString& strStation, bool bAligned, const QString& strWhy) {
@@ -157,11 +171,22 @@ void LinkStatusStrip::applyTheme() {
     for (auto it = m_mapLinkChips.cbegin(); it != m_mapLinkChips.cend(); ++it) {
         const link::SessionState state = m_mapLinkStates.value(it.key(), link::SessionState::Offline);
         const LinkStatusStyle style = linkStatusStyle(state, t);
-        it.value()->setText(linkChipText(it.key(), state));
-        it.value()->setToolTip(style.strTip);
+        const SlaveLineView sl = m_mapSlaveLines.value(it.key());   // 20261018 ZJH Q13f-T5：那头从机的产线状态（没报过 = 不知道）
+        const QString strLine = slaveLineText(state, sl.bKnown, sl.nBits);   // 20261018 ZJH 在线时接在后面的那一截（不在线 = 空）
+        // 20261018 ZJH 字：链路状态（+ 从机产线状态）
+        it.value()->setText(strLine.isEmpty() ? linkChipText(it.key(), state) : QStringLiteral("%1 · %2").arg(linkChipText(it.key(), state), strLine));
+        // 20261018 ZJH tooltip：链路这一档在发生什么（+ 从机产线状态与出错原因）
+        QString strTip = style.strTip;
+        if (!strLine.isEmpty()) {  // 20261019 ZJH 在线才有从机产线那一截
+            strTip += QLatin1Char('\n') + tr("从机产线：%1").arg(strLine);                       // 20261018 ZJH 从机产线状态
+            if (!sl.strError.isEmpty()) strTip += QLatin1Char('\n') + tr("原因：%1").arg(sl.strError);   // 20261018 ZJH 出错原因
+        }
+        it.value()->setToolTip(strTip);  // 20261019 ZJH 上 tooltip
         // 20260914 ZJH 闪 = 文字在"档位色"与"暗文字色"之间来回。不闪的档位恒用档位色。
-        // 用样式表而不是 QPalette：#chip 的底色/圆角由全局 QSS 给，这里只叠一层 color，不覆盖其它
-        const QColor color = (style.bBlink && !m_bBlinkOn) ? t.colorTextDim : style.color;
+        // 用样式表而不是 QPalette：#chip 的底色/圆角由全局 QSS 给，这里只叠一层 color，不覆盖其它。
+        // 20261018 ZJH Q13f-T5：从机出错 / 停机——字用 NG 色（要人去看那台从机）
+        const QColor color = slaveLineAlarming(state, sl.bKnown, sl.nBits) ? t.colorNgText
+                                                                          : ((style.bBlink && !m_bBlinkOn) ? t.colorTextDim : style.color);  // 20261019 ZJH 不报警：照链路档位的色（闪烁档按拍子明暗）
         it.value()->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
     }
     // 20260914 ZJH 全线判定 chip：OK 绿字 / NG 红字。只上字色不上底色——它和链路 chip 并排，

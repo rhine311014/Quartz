@@ -67,6 +67,7 @@ struct FakeLine {
     QString strBusyAction;                                   // 20261015 ZJH 非空 = 有动作在跑
     int     nAssemble = 0, nStart = 0, nStop = 0, nRelease = 0, nQuiesce = 0, nBefore = 0, nAfter = 0;   // 20261015 ZJH 次数
     int     nStopRebuild = 0;                                // 20261015 ZJH 重装 / 复位前的停（Q13a 评审 A-I4）
+    int     nLeave = 0;                                      // 20261018 ZJH Q13f-T2：离开连续运行之前的钩子调了几次
     bool    bLastAlign = true;                               // 20261015 ZJH 最近一次起要不要起对位
     std::function<void()> fnDuringStart;                     // 20261015 ZJH 起的时候顺手做的事（嵌套事件循环）
     std::function<void()> fnDuringBefore;                    // 20261015 ZJH 启动前钩子里做的事（重装）
@@ -110,6 +111,7 @@ struct FakeLine {
             return true;
         };
         s.fnAfterAssemble = [this] { ++nAfter; };
+        s.fnLeaveRunning = [this] { ++nLeave; };   // 20261018 ZJH Q13f-T2：记次数
         return s;
     }
 };
@@ -1872,4 +1874,423 @@ TEST_CASE("Q13d review runtime: UI starts ignore iteration words, late completio
     CHECK(rig.rt.state() == LineState::Ready);
     CHECK(rig.rt.lastSingleOutcome() == LineResultState::Completed);
     CHECK(rig.pInbox->vec.last().eState == LineResultState::Completed);
+}
+
+// ---------------------------------------------------------------------------
+// 20261018 ZJH Q13e-T1：受控按来源合并（设计 docs/superpowers/specs/2026-10-18-quartz-q13e-io-control-design.md R4）
+// ---------------------------------------------------------------------------
+
+TEST_CASE("Q13e-T1 runtime: remote control is merged per source; withdrawing one source keeps the takeover, withdrawing the last ends it") {
+    Rig rig;
+    bringTo(rig, LineState::Ready);
+    QString strWhy;   // 20261018 ZJH 拒的原因
+    int nChanged = 0;   // 20261018 ZJH stateChanged 发了几次（控制方变了才发）
+    QObject::connect(&rig.rt, &LineRuntime::stateChanged, &rig.rt, [&nChanged] { ++nChanged; });
+    // 20261018 ZJH 一份都没有：不受控、说法为空
+    CHECK_FALSE(rig.rt.remoteControlled());
+    CHECK(rig.rt.remoteSourcesText().isEmpty());
+    // 20261018 ZJH 只有 IO：受控、说法「IO」；界面拒的原因写 IO、不写 PLC
+    rig.rt.setRemoteControlled(LineSource::Io, true);
+    CHECK(nChanged == 1);
+    CHECK(rig.rt.remoteControlled());
+    CHECK(rig.rt.remoteControlledBy(LineSource::Io));
+    CHECK_FALSE(rig.rt.remoteControlledBy(LineSource::Plc));
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("IO"));
+    CHECK_FALSE(rig.rt.uiMayControl(&strWhy));
+    CHECK(strWhy.contains(QStringLiteral("产线由 IO 控制")));
+    CHECK_FALSE(strWhy.contains(QStringLiteral("PLC")));
+    // 20261018 ZJH 界面来的重装同样拦（记成欠装），原因写 IO
+    QString strErr;
+    CHECK_FALSE(rig.rt.reassemble(LineCaller{LineSource::Ui, QStringLiteral("tester")}, ReassemblePolicy::Stay, true, &strErr));
+    CHECK(strErr.contains(QStringLiteral("产线由 IO 控制")));
+    // 20261018 ZJH 同一份再报一次：没变、不发
+    rig.rt.setRemoteControlled(LineSource::Io, true);
+    CHECK(nChanged == 1);
+    // 20261018 ZJH 再加 PLC：两份都在
+    rig.rt.setRemoteControlled(LineSource::Plc, true);
+    CHECK(nChanged == 2);
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("PLC + IO"));
+    // 20261018 ZJH 接管：审计「从」写此刻的控制方
+    REQUIRE(rig.rt.takeOver(QStringLiteral("eng"), TakeOverOrigin::Manual, &strWhy));
+    CHECK(rig.vecAudit.last().strWhat == QStringLiteral("接管产线"));
+    CHECK(rig.vecAudit.last().strFrom == QStringLiteral("PLC + IO"));
+    // 20261018 ZJH IO 来的命令被拒，原因写「IO 命令不执行」
+    const LineResult resIo = rig.run(LineCommand::StartContinuous, LineSource::Io, QString());
+    CHECK(resIo.nError == linecode::kFrontendAccess);
+    CHECK(resIo.strWhy.contains(QStringLiteral("IO 命令不执行")));
+    // 20261018 ZJH 撤 PLC 那一份：IO 还在 → 仍受控、接管照旧（原来控制块一停就把接管也结束了）
+    rig.rt.setRemoteControlled(LineSource::Plc, false);
+    CHECK(rig.rt.remoteControlled());
+    CHECK(rig.rt.takenOver());
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("IO"));
+    // 20261018 ZJH 交还：审计「到」写此刻的控制方
+    rig.rt.release(ReleaseReason::Manual);
+    CHECK(rig.vecAudit.last().strWhat == QStringLiteral("交还控制"));
+    CHECK(rig.vecAudit.last().strTo.startsWith(QStringLiteral("IO（")));
+    // 20261018 ZJH 再接管、撤最后一份：接管随之结束、界面能管
+    REQUIRE(rig.rt.takeOver(QStringLiteral("eng"), TakeOverOrigin::Manual, &strWhy));
+    rig.rt.setRemoteControlled(LineSource::Io, false);
+    CHECK_FALSE(rig.rt.remoteControlled());
+    CHECK_FALSE(rig.rt.takenOver());
+    CHECK(rig.rt.uiMayControl(&strWhy));
+    // 20261018 ZJH 别的来源不是控制方：报了也不算、不发（Q13f 起主机 Link 是控制方，见 Q13f-T2 的用例）
+    const int nBefore = nChanged;   // 20261018 ZJH 此刻发过几次
+    rig.rt.setRemoteControlled(LineSource::Ui, true);
+    rig.rt.setRemoteControlled(LineSource::Boot, true);
+    CHECK_FALSE(rig.rt.remoteControlled());
+    CHECK(nChanged == nBefore);
+}
+
+TEST_CASE("Q13e-T1 runtime: the bool overload is the PLC share; booting while only the IO line controls does not auto-start") {
+    Rig rig;
+    // 20261018 ZJH 老接口 = PLC 那一份
+    rig.rt.setRemoteControlled(true);
+    CHECK(rig.rt.remoteControlledBy(LineSource::Plc));
+    CHECK_FALSE(rig.rt.remoteControlledBy(LineSource::Io));
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("PLC"));
+    rig.rt.setRemoteControlled(false);
+    CHECK_FALSE(rig.rt.remoteControlled());
+    // 20261018 ZJH 只有 IO 线受控：开机停在就绪（等 IO 的启动输入 / 单次运行）
+    rig.rt.setRemoteControlled(LineSource::Io, true);
+    REQUIRE(rig.rt.boot(true, nullptr));
+    CHECK(rig.rt.state() == LineState::Ready);
+}
+
+// 20261018 ZJH Q13e 评审 B-I5：IO 来源的准备配方——撞号临时号的拒绝与换型失败的告警写「IO」不写「PLC」
+TEST_CASE("Q13e review runtime: an IO prepare names IO in the conflicted-number refusal and in the failed-switch warning") {
+    Rig rig;
+    RecipeRig rr({QStringLiteral("a"), QStringLiteral("b")});
+    rr.lstFailLoad << QStringLiteral("b");
+    rig.rt.attachRecipeManager(rr.pMgr.get());
+    rr.pMgr->rescan(rr.dir.path());
+    bringTo(rig, LineState::Ready);
+    QStringList lstWarn;   // 20261018 ZJH warningRaised
+    QObject::connect(&rig.rt, &LineRuntime::warningRaised, &rig.rt, [&lstWarn](const QString& s) { lstWarn << s; });
+    const LineResult resLoad = prepareNo(rig, 2, LineSource::Io);   // 20261018 ZJH b 读不进
+    CHECK(resLoad.nError == linecode::kRecipeLoadFailed);
+    REQUIRE(lstWarn.size() == 1);
+    CHECK(lstWarn.first().startsWith(QStringLiteral("IO 准备 2 号配方没成")));
+    writeRecipeFile(rr, QStringLiteral("x.json"), 7);
+    writeRecipeFile(rr, QStringLiteral("y.json"), 7);
+    rr.pMgr->rescan(rr.dir.path());
+    int nTemp = 0;   // 20261018 ZJH 撞号那份的临时号
+    for (const auto& info : rr.pMgr->recipes()) {
+        if (info.bNoConflict) nTemp = info.nRecipeNo;
+    }
+    REQUIRE(nTemp > 0);
+    const LineResult resTemp = prepareNo(rig, nTemp, LineSource::Io);
+    CHECK(resTemp.nError == linecode::kRecipeUnknown);
+    CHECK(resTemp.strWhy.contains(QStringLiteral("IO 不能按它换")));
+    CHECK_FALSE(resTemp.strWhy.contains(QStringLiteral("PLC")));
+}
+
+// =====================================================================================
+// 20261018 ZJH Q13f-T2 主从统一启停（设计 docs/superpowers/specs/2026-10-18-quartz-q13f-master-slave-design.md R4、R6）
+// =====================================================================================
+TEST_CASE("Q13f-T2 runtime: the master (Link) is a controlled source: text, UI refused until takeover, master commands refused while taken over, the last share ends the takeover") {
+    Rig rig;
+    REQUIRE(rig.rt.boot(false, nullptr));
+    rig.rt.setRemoteControlled(LineSource::Link, true);   // 20261018 ZJH 本机是从机
+    CHECK(rig.rt.remoteControlled());
+    CHECK(rig.rt.remoteControlledBy(LineSource::Link));
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("主机"));
+    QString strWhy;
+    CHECK_FALSE(rig.rt.uiMayControl(&strWhy));            // 20261018 ZJH 本机界面要先接管
+    CHECK(strWhy.contains(QStringLiteral("主机")));
+    CHECK(rig.run(LineCommand::StartContinuous).nError == linecode::kRemoteControlled);
+    rig.rt.setRemoteControlled(LineSource::Plc, true);
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("PLC + 主机"));
+    rig.rt.setRemoteControlled(LineSource::Plc, false);
+    // 20261018 ZJH 主机的启动照做，审计记在「主机」头上
+    CHECK(rig.run(LineCommand::StartContinuous, LineSource::Link, QString()).bOk);
+    CHECK(rig.rt.state() == LineState::Running);
+    CHECK(rig.vecAudit.last().strUser == QStringLiteral("主机"));
+    // 20261018 ZJH 本机接管：主机的停止被拒、说清是谁的命令
+    REQUIRE(rig.rt.takeOver(QStringLiteral("eng"), TakeOverOrigin::Manual, &strWhy));
+    const LineResult res = rig.run(LineCommand::Stop, LineSource::Link, QString());
+    CHECK_FALSE(res.bOk);
+    CHECK(res.nError == linecode::kFrontendAccess);
+    CHECK(res.strWhy.contains(QStringLiteral("主机")));
+    CHECK(rig.rt.state() == LineState::Running);
+    // 20261018 ZJH 推送重装不经写入权限：接管着照样装（现状，设计 R4 写明）
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::KeepState, true, nullptr));
+    // 20261018 ZJH 交还后主机的停止照做
+    rig.rt.release(ReleaseReason::Manual);
+    CHECK(rig.run(LineCommand::Stop, LineSource::Link, QString()).bOk);
+    CHECK(rig.rt.state() == LineState::Ready);
+    // 20261018 ZJH 撤了主机那一份（不再是从机）：接管随之结束、界面能管
+    REQUIRE(rig.rt.takeOver(QStringLiteral("eng"), TakeOverOrigin::Manual, &strWhy));
+    rig.rt.setRemoteControlled(LineSource::Link, false);
+    CHECK_FALSE(rig.rt.remoteControlled());
+    CHECK_FALSE(rig.rt.takenOver());
+    CHECK(rig.rt.uiMayControl(&strWhy));
+}
+
+TEST_CASE("Q13f-T2 runtime: the leave-running hook runs before stop, abort, halt and reset only while running continuously; reassembly does not run it") {
+    Rig rig;
+    REQUIRE(rig.rt.boot(false, nullptr));
+    // 20261018 ZJH 不在运行：停机不调
+    CHECK(rig.run(LineCommand::Halt).bOk);
+    CHECK(rig.line.nLeave == 0);
+    CHECK(rig.run(LineCommand::Reset).bOk);   // 20261018 ZJH 停机态复位：不在运行，不调
+    CHECK(rig.line.nLeave == 0);
+    // 20261018 ZJH 在运行：停止、中止、停机、复位各调一次，且在停线之前（停的那一刻钩子已经调过）
+    int nStopAtLeave = -1;   // 20261018 ZJH 钩子被调时停线调过几次
+    LineSteps s = rig.line.steps();
+    s.fnLeaveRunning = [&rig, &nStopAtLeave] {
+        ++rig.line.nLeave;
+        nStopAtLeave = rig.line.nStop + rig.line.nRelease + rig.line.nStopRebuild;
+    };
+    rig.rt.setSteps(s);
+    const auto stopsNow = [&rig] { return rig.line.nStop + rig.line.nRelease + rig.line.nStopRebuild; };
+    for (const LineCommand eCmd : {LineCommand::Stop, LineCommand::Abort, LineCommand::Halt, LineCommand::Reset}) {
+        CAPTURE(static_cast<int>(eCmd));
+        if (rig.rt.state() == LineState::Halted) REQUIRE(rig.run(LineCommand::Reset).bOk);   // 20261018 ZJH 停机之后先复位回就绪
+        REQUIRE(rig.run(LineCommand::StartContinuous).bOk);
+        REQUIRE(rig.rt.state() == LineState::Running);
+        const int nLeaveBefore = rig.line.nLeave;
+        const int nStopsBefore = stopsNow();
+        CHECK(rig.run(eCmd).bOk);
+        CHECK(rig.line.nLeave == nLeaveBefore + 1);
+        CHECK(nStopAtLeave == nStopsBefore);   // 20261018 ZJH 钩子在停线之前
+    }
+    // 20261018 ZJH 重装（保持运行态）不调：主机马上又起，从机不必跟着停
+    REQUIRE(rig.run(LineCommand::StartContinuous).bOk);
+    const int nLeaveBefore = rig.line.nLeave;
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, nullptr));
+    CHECK(rig.rt.state() == LineState::Running);
+    CHECK(rig.line.nLeave == nLeaveBefore);
+}
+
+// 20261019 ZJH Q13f 评审 A-M7 / B 变异 #44：优雅停止有动作在跑——先让装配工位不接新命令、再带从机停，钩子在等之前调一次；换型不调
+TEST_CASE("Q13f review runtime: a graceful stop with an action running quiesces first, runs the leave-running hook once before waiting; a recipe switch does not run it") {
+    Rig rig;
+    QStringList lstOrder;   // 20261019 ZJH 调用次序
+    LineSteps s = rig.line.steps();
+    s.fnQuiesce = [&rig, &lstOrder] {
+        ++rig.line.nQuiesce;
+        lstOrder << QStringLiteral("quiesce");
+    };
+    s.fnLeaveRunning = [&rig, &lstOrder] {
+        ++rig.line.nLeave;
+        lstOrder << QStringLiteral("leave");
+    };
+    rig.rt.setSteps(s);
+    quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("A"));
+    quartz::vision::RecipeManager mgr(sol, QStringLiteral("A.json"));
+    mgr.setLoader([](const QString& strPath, quartz::vision::Solution* pOut, QString*) {   // 20261019 ZJH 假装载器：按文件名造一份空方案
+        *pOut = quartz::vision::Solution::makeEmpty(QFileInfo(strPath).completeBaseName());
+        return true;
+    });
+    rig.rt.attachRecipeManager(&mgr);
+    bringTo(rig, LineState::Running);
+    rig.line.strBusyAction = QStringLiteral("装配甲");   // 20261019 ZJH 有动作在跑
+    bool bDone = false;   // 20261019 ZJH 停止回了没有
+    rig.rt.submit(LineCommand::Stop, LineCaller{LineSource::Ui, QStringLiteral("tester")}, LineArgs{}, [&bDone](const LineResult&) { bDone = true; });
+    CHECK(lstOrder == QStringList{QStringLiteral("quiesce"), QStringLiteral("leave")});   // 20261019 ZJH 先关装配工位、再带从机停
+    CHECK_FALSE(bDone);                    // 20261019 ZJH 还在等动作
+    rig.line.strBusyAction.clear();        // 20261019 ZJH 动作做完
+    REQUIRE(pumpUntil([&bDone] { return bDone; }, 5000));
+    CHECK(rig.line.nLeave == 1);           // 20261019 ZJH 收尾不再调
+    CHECK(rig.rt.state() == LineState::Ready);
+    // 20261019 ZJH 换型（在跑时换：停 → 装 → 起）不带从机停（R6：主机马上又起）
+    REQUIRE(rig.run(LineCommand::StartContinuous).bOk);
+    QString strErr;
+    REQUIRE(mgr.openPath(QStringLiteral("B.json"), &strErr));
+    CHECK(rig.rt.state() == LineState::Running);
+    CHECK(rig.line.nLeave == 1);           // 20261019 ZJH 换型没调
+}
+
+// 20261019 ZJH Q13f 评审 B 变异 #43：单次运行中停机 / 复位 / 中止不带从机停——单次运行不起主从链路（Q13d），从机本来就没被带起来
+TEST_CASE("Q13f review runtime: halt, reset and abort during a single job do not run the leave-running hook") {
+    SingleRig rig;
+    bringTo(rig, LineState::Ready);
+    for (const LineCommand eCmd : {LineCommand::Halt, LineCommand::Reset, LineCommand::Abort}) {
+        CAPTURE(static_cast<int>(eCmd));
+        if (rig.rt.state() == LineState::Halted) REQUIRE(rig.run(LineCommand::Reset).bOk);   // 20261019 ZJH 停机之后先复位回就绪
+        REQUIRE(rig.run(LineCommand::StartSingleJob).bOk);   // 20261019 ZJH 起一单
+        REQUIRE(rig.rt.state() == LineState::SingleExecution);
+        CHECK(rig.run(eCmd).bOk);
+        CHECK(rig.line.nLeave == 0);   // 20261019 ZJH 不调
+    }
+}
+
+// =====================================================================================
+// 20261020 ZJH Q15a-T1 通讯插件来源（设计 docs/superpowers/specs/2026-10-20-quartz-q15a-comm-plugin-host-design.md R5–R7）
+// =====================================================================================
+TEST_CASE("Q15a-T1 runtime: a communication plugin (Plugin) is a controlled source: text, UI refused until takeover, plugin commands refused while taken over") {
+    Rig rig;
+    REQUIRE(rig.rt.boot(false, nullptr));
+    rig.rt.setRemoteControlled(LineSource::Plugin, true);   // 20261020 ZJH 运行着一个 control 插件实例
+    CHECK(rig.rt.remoteControlled());
+    CHECK(rig.rt.remoteControlledBy(LineSource::Plugin));
+    CHECK_FALSE(rig.rt.remoteControlledBy(LineSource::Link));   // 20261020 ZJH 自己一位，不占主机那一位
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("通讯插件"));
+    QString strWhy;
+    CHECK_FALSE(rig.rt.uiMayControl(&strWhy));            // 20261020 ZJH 界面要先接管
+    CHECK(strWhy.contains(QStringLiteral("通讯插件")));
+    CHECK(rig.run(LineCommand::StartContinuous).nError == linecode::kRemoteControlled);
+    rig.rt.setRemoteControlled(LineSource::Link, true);
+    CHECK(rig.rt.remoteSourcesText() == QStringLiteral("主机 + 通讯插件"));
+    rig.rt.setRemoteControlled(LineSource::Link, false);
+    // 20261020 ZJH 插件的启动照做，审计记在宿主点的名头上（「插件:<实例名>」）；没点名时记「通讯插件」
+    CHECK(rig.run(LineCommand::StartContinuous, LineSource::Plugin, QStringLiteral("插件:产线 MQTT")).bOk);
+    CHECK(rig.rt.state() == LineState::Running);
+    CHECK(rig.vecAudit.last().strUser == QStringLiteral("插件:产线 MQTT"));
+    CHECK(lineActorOf(LineCaller{LineSource::Plugin, QString()}) == QStringLiteral("通讯插件"));
+    // 20261020 ZJH 界面接管：插件的停止被拒（写入权限，照 MERLIC），说清是谁的命令
+    REQUIRE(rig.rt.takeOver(QStringLiteral("eng"), TakeOverOrigin::Manual, &strWhy));
+    const LineResult res = rig.run(LineCommand::Stop, LineSource::Plugin, QStringLiteral("插件:产线 MQTT"));
+    CHECK_FALSE(res.bOk);
+    CHECK(res.nError == linecode::kFrontendAccess);
+    CHECK(res.strWhy.contains(QStringLiteral("通讯插件")));
+    CHECK(rig.rt.state() == LineState::Running);
+    // 20261020 ZJH 交还后插件的停止照做
+    rig.rt.release(ReleaseReason::Manual);
+    CHECK(rig.run(LineCommand::Stop, LineSource::Plugin, QStringLiteral("插件:产线 MQTT")).bOk);
+    CHECK(rig.rt.state() == LineState::Ready);
+    // 20261020 ZJH 插件那一份撤了（实例停了）：接管随之结束、界面能管
+    REQUIRE(rig.rt.takeOver(QStringLiteral("eng"), TakeOverOrigin::Manual, &strWhy));
+    rig.rt.setRemoteControlled(LineSource::Plugin, false);
+    CHECK_FALSE(rig.rt.remoteControlled());
+    CHECK_FALSE(rig.rt.takenOver());
+    CHECK(rig.rt.uiMayControl(&strWhy));
+}
+
+TEST_CASE("Q15a-T1 runtime: measurement and part ids of a start or single-job command go with that job's results only") {
+    SingleRig rig;   // 20261020 ZJH 带汇集器的一套
+    bringTo(rig, LineState::Ready);
+    LineArgs args;   // 20261020 ZJH 插件动作带的号
+    args.strMeasId = QStringLiteral("M-17");
+    args.strPartId = QStringLiteral("P-3");
+    // 20261020 ZJH 单次运行带号：这一单的结果带号
+    REQUIRE(rig.runWith(LineCommand::StartSingleJob, LineSource::Plugin, args).bOk);
+    rig.feed(QStringLiteral("甲"), true);
+    rig.feed(QStringLiteral("乙"), true);
+    REQUIRE(pumpUntil([&rig] { return rig.rt.state() == LineState::Ready; }, 3000));
+    REQUIRE(rig.pInbox->vec.size() == 1);
+    CHECK(rig.pInbox->vec[0].strMeasId == QStringLiteral("M-17"));
+    CHECK(rig.pInbox->vec[0].strPartId == QStringLiteral("P-3"));
+    CHECK(rig.pInbox->vec[0].nJobStartMs > 0);
+    // 20261020 ZJH 下一单不带：干净
+    REQUIRE(rig.runWith(LineCommand::StartSingleJob, LineSource::Ui, LineArgs{}).bOk);
+    rig.feed(QStringLiteral("甲"), true);
+    rig.feed(QStringLiteral("乙"), true);
+    REQUIRE(pumpUntil([&rig] { return rig.rt.state() == LineState::Ready; }, 3000));
+    REQUIRE(rig.pInbox->vec.size() == 2);
+    CHECK(rig.pInbox->vec[1].strMeasId.isEmpty());
+    CHECK(rig.pInbox->vec[1].strPartId.isEmpty());
+    // 20261020 ZJH 连续启动带号：这一段的每条结果带号
+    args.strMeasId = QStringLiteral("LOT-2");
+    args.strPartId.clear();
+    REQUIRE(rig.runWith(LineCommand::StartContinuous, LineSource::Plugin, args).bOk);
+    REQUIRE(rig.rt.state() == LineState::Running);
+    rig.feed(QStringLiteral("甲"), true);
+    rig.feed(QStringLiteral("乙"), true);
+    REQUIRE(rig.pInbox->vec.size() == 4);
+    CHECK(rig.pInbox->vec[2].strMeasId == QStringLiteral("LOT-2"));
+    CHECK(rig.pInbox->vec[3].strMeasId == QStringLiteral("LOT-2"));
+    CHECK(rig.pInbox->vec[3].strPartId.isEmpty());
+    // 20261020 ZJH 运行中重装（保持原运行态）：停 → 装 → 自动再起，开的是新作业、不是那条启动命令起的——不带它的号
+    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, nullptr));
+    REQUIRE(rig.rt.state() == LineState::Running);
+    rig.feed(QStringLiteral("甲"), true);
+    REQUIRE(rig.pInbox->vec.size() == 5);
+    CHECK(rig.pInbox->vec[4].nJobId != rig.pInbox->vec[3].nJobId);   // 20261020 ZJH 确实是新作业
+    CHECK(rig.pInbox->vec[4].strMeasId.isEmpty());
+    rig.pInbox->vec.removeLast();   // 20261020 ZJH 后面按原来的条数核
+    // 20261020 ZJH 停了再起（界面、不带号）：上一段的号不残留
+    REQUIRE(rig.run(LineCommand::Stop).bOk);
+    REQUIRE(rig.run(LineCommand::StartContinuous).bOk);
+    rig.feed(QStringLiteral("甲"), true);
+    REQUIRE(rig.pInbox->vec.size() == 5);
+    CHECK(rig.pInbox->vec[4].strMeasId.isEmpty());
+}
+
+TEST_CASE("A4 runtime start gate: a shut gate refuses continuous and single starts with its reason; boot auto-run, reassemble-run and a recipe switch stay ready with a warning; an open gate changes nothing") {
+    // 20261027 ZJH A4（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md 裁定 A4-4）：本机训练中一切启动都拒
+    const QString strWhy = QStringLiteral("本机正在训练 工位1/异常，训完之前不能启动生产（急着开线就放弃这单、改送训练机）");
+    bool bShut = true;   // 20261027 ZJH 闸关着
+    {
+        Rig rig;
+        QStringList lstWarn;
+        QObject::connect(&rig.rt, &LineRuntime::warningRaised, &rig.rt, [&lstWarn](const QString& s) { lstWarn << s; });
+        rig.rt.setStartGate([&bShut, strWhy](QString* pWhy) {
+            if (bShut && pWhy) *pWhy = strWhy;
+            return !bShut;
+        });
+        // 20261027 ZJH 开机自动运行：停在就绪、报警告（不算开机失败、不进出错）
+        REQUIRE(rig.rt.boot(true, nullptr));
+        CHECK(rig.rt.state() == LineState::Ready);
+        CHECK(rig.line.nStart == 0);
+        REQUIRE(lstWarn.size() == 1);
+        CHECK(lstWarn.last().contains(strWhy));
+        CHECK(rig.lstErrors.isEmpty());
+        // 20261027 ZJH 六路启动同一句：界面、PLC 各试一次（同一个 stateAllows）
+        for (const LineSource eSrc : {LineSource::Ui, LineSource::Plc}) {
+            const LineResult res = rig.run(LineCommand::StartContinuous, eSrc);
+            CHECK_FALSE(res.bOk);
+            CHECK(res.nError == linecode::kNotExecutable);
+            CHECK(res.strWhy == strWhy);
+        }
+        CHECK(rig.line.nStart == 0);
+        CHECK(rig.line.nBefore == 0);   // 20261027 ZJH 启动前钩子都不跑（状态先拒）
+        // 20261027 ZJH 重装「装完就起」：装好、停在就绪、报警告
+        const LineCaller caller{LineSource::Reassemble, QString()};
+        CHECK(rig.rt.reassemble(caller, ReassemblePolicy::Run, true, nullptr));
+        CHECK(rig.rt.state() == LineState::Ready);
+        CHECK(rig.line.nStart == 0);
+        CHECK(lstWarn.size() == 2);
+        // 20261027 ZJH 闸开了：照常起
+        bShut = false;
+        CHECK(rig.run(LineCommand::StartContinuous).bOk);
+        CHECK(rig.rt.state() == LineState::Running);
+        CHECK(rig.line.nStart == 1);
+        // 20261027 ZJH 在跑时闸再关：重装「保持」不起（停在就绪），不进出错
+        bShut = true;
+        CHECK(rig.rt.reassemble(caller, ReassemblePolicy::KeepState, true, nullptr));
+        CHECK(rig.rt.state() == LineState::Ready);
+        CHECK(rig.line.nStart == 1);
+        CHECK(rig.lstErrors.isEmpty());
+    }
+    {
+        // 20261027 ZJH 换型：换型前在跑、闸关着——换完停在就绪、报警告（不当成「没能恢复运行」进出错）
+        Rig rig;
+        quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("A"));
+        quartz::vision::RecipeManager mgr(sol, QStringLiteral("A.json"));
+        mgr.setLoader([](const QString& strPath, quartz::vision::Solution* pOut, QString*) {
+            *pOut = quartz::vision::Solution::makeEmpty(QFileInfo(strPath).completeBaseName());
+            return true;
+        });
+        rig.rt.attachRecipeManager(&mgr);
+        bShut = false;
+        rig.rt.setStartGate([&bShut, strWhy](QString* pWhy) {
+            if (bShut && pWhy) *pWhy = strWhy;
+            return !bShut;
+        });
+        bringTo(rig, LineState::Running);
+        QStringList lstWarn;
+        QObject::connect(&rig.rt, &LineRuntime::warningRaised, &rig.rt, [&lstWarn](const QString& s) { lstWarn << s; });
+        bShut = true;
+        QString strErr;
+        REQUIRE(mgr.openPath(QStringLiteral("B.json"), &strErr));
+        CHECK(rig.rt.state() == LineState::Ready);
+        CHECK(rig.line.nStart == 1);
+        CHECK(rig.lstErrors.isEmpty());
+        REQUIRE(lstWarn.size() == 1);
+        CHECK(lstWarn.last().contains(strWhy));
+    }
+    {
+        // 20261027 ZJH 单次运行同样拒（能力齐了才落到同一个判法）：没接单次运行能力时先回「不支持」
+        Rig rig;
+        rig.rt.setStartGate([strWhy](QString* pWhy) {
+            if (pWhy) *pWhy = strWhy;
+            return false;
+        });
+        REQUIRE(rig.rt.boot(false, nullptr));
+        CHECK(rig.run(LineCommand::StartSingleJob).nError == linecode::kNotSupported);
+        QString strGate;
+        CHECK_FALSE(rig.rt.startGateAllows(&strGate));
+        CHECK(strGate == strWhy);
+    }
 }

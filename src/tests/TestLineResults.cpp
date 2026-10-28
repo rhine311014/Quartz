@@ -9,7 +9,9 @@
 #include "ToolRegistry.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QMutex>
+#include <QThread>   // 20261020 ZJH Q15f-P1：单次运行计时用例里等一会儿
 
 #include <thread>
 
@@ -345,4 +347,273 @@ TEST_CASE("Q13d review result hub: the first record per station wins, a timeout 
     REQUIRE(pInbox->vec.size() == 2);
     CHECK(pInbox->vec[1].eState == LineResultState::Failed);
     CHECK(pInbox->vec[1].nJudge == linejudge::kUnknown);   // 20261015 ZJH H09：不是 NG
+}
+
+// =====================================================================================
+// 20261020 ZJH Q15a-T1 作业标签（设计 docs/superpowers/specs/2026-10-20-quartz-q15a-comm-plugin-host-design.md R7，照 MERLIC MEAS_ID / PART_ID；作业开始墙钟是作业级的）
+// =====================================================================================
+TEST_CASE("Q15a-T1 result hub: the job tag and the job start wall clock travel with every result of a single job, including an aborted one") {
+    LineResultHub hub;  // 20261020 ZJH 被测的结果汇集器
+    hub.setLayout(threeItems());  // 20261020 ZJH 装上三项结果区清单
+    auto pInbox = std::make_shared<Inbox>();  // 20261020 ZJH 收件箱
+    hub.addInbox(pInbox);  // 20261020 ZJH 登记收件人
+    const qint64 nBefore = QDateTime::currentMSecsSinceEpoch();   // 20261020 ZJH 开单之前的墙钟
+    // 20261020 ZJH 第 1 单带测量号 / 零件号：两工位齐了并一条
+    hub.beginSingle(1, 3, {QStringLiteral("甲"), QStringLiteral("乙")}, LineJobTag{QStringLiteral("M-1"), QStringLiteral("P-9")});
+    const qint64 nAfter = QDateTime::currentMSecsSinceEpoch();    // 20261020 ZJH 开单之后的墙钟
+    CHECK(hub.runningJobTag().strMeasId == QStringLiteral("M-1"));   // 20261020 ZJH 作业进行中：标签可查（通讯插件的 JobStarted 用）
+    CHECK(hub.runningJobTag().strPartId == QStringLiteral("P-9"));
+    hub.onRecord(record("甲", true, {val("测", "width", 5)}));  // 20261020 ZJH 甲交
+    hub.onRecord(record("乙", true, {val("判", "ok", true)}));  // 20261020 ZJH 乙交：齐了
+    REQUIRE(pInbox->vec.size() == 1);
+    CHECK(hub.runningJobTag().strMeasId.isEmpty());   // 20261020 ZJH 出过结果、作业结束：没有标签
+    const LineResultRecord& r = pInbox->vec[0];  // 20261020 ZJH 并出来的那条
+    CHECK(r.strMeasId == QStringLiteral("M-1"));
+    CHECK(r.strPartId == QStringLiteral("P-9"));
+    // 20261020 ZJH 作业开始的墙钟取在开单那一刻（不是出结果那一刻）
+    CHECK(r.nJobStartMs >= nBefore);
+    CHECK(r.nJobStartMs <= nAfter);
+    CHECK(r.nJobStartMs <= r.nWallMs);
+    // 20261020 ZJH 第 2 单换了标签、没齐就中止：补的那条也带这一单的标签
+    hub.beginSingle(2, 3, {QStringLiteral("甲"), QStringLiteral("乙")}, LineJobTag{QStringLiteral("M-2"), QString()});
+    hub.onRecord(record("甲", true, {}));  // 20261020 ZJH 只到甲
+    REQUIRE(hub.abortSingle(LineResultState::Aborted));
+    REQUIRE(pInbox->vec.size() == 2);
+    CHECK(pInbox->vec[1].strMeasId == QStringLiteral("M-2"));
+    CHECK(pInbox->vec[1].strPartId.isEmpty());
+    CHECK(pInbox->vec[1].nJobStartMs >= r.nJobStartMs);
+    // 20261020 ZJH 第 3 单不带标签：上一单的号不残留
+    hub.beginSingle(3, 3, {QStringLiteral("甲")});
+    hub.onRecord(record("甲", true, {}));
+    REQUIRE(pInbox->vec.size() == 3);
+    CHECK(pInbox->vec[2].strMeasId.isEmpty());
+    CHECK(pInbox->vec[2].strPartId.isEmpty());
+    CHECK(pInbox->vec[2].nJobStartMs > 0);   // 20261020 ZJH 不带标签也有作业开始的墙钟
+}
+
+TEST_CASE("Q15a-T1 result hub: every result of a continuous job carries the job tag and one start wall clock; the next job starts clean") {
+    LineResultHub hub;  // 20261020 ZJH 被测的结果汇集器
+    hub.setLayout(threeItems());  // 20261020 ZJH 装上三项结果区清单
+    auto pInbox = std::make_shared<Inbox>();  // 20261020 ZJH 收件箱
+    hub.addInbox(pInbox);  // 20261020 ZJH 登记收件人
+    // 20261020 ZJH 带标签的连续作业：每条记录一条结果、都带同一个标签与同一个开始墙钟
+    hub.beginContinuous(9, 5, {QStringLiteral("甲"), QStringLiteral("乙")}, LineJobTag{QStringLiteral("LOT-7"), QStringLiteral("SN-1")});
+    hub.onRecord(record("甲", true, {}));
+    hub.onRecord(record("乙", false, {}));
+    REQUIRE(pInbox->vec.size() == 2);
+    CHECK(pInbox->vec[0].strMeasId == QStringLiteral("LOT-7"));
+    CHECK(pInbox->vec[1].strMeasId == QStringLiteral("LOT-7"));
+    CHECK(pInbox->vec[0].strPartId == QStringLiteral("SN-1"));
+    CHECK(pInbox->vec[1].strPartId == QStringLiteral("SN-1"));
+    CHECK(pInbox->vec[0].nJobStartMs > 0);
+    CHECK(pInbox->vec[0].nJobStartMs == pInbox->vec[1].nJobStartMs);   // 20261020 ZJH 同一个作业：开始墙钟一样
+    hub.endJob();  // 20261020 ZJH 结束
+    // 20261020 ZJH 下一个连续作业不带标签：干净
+    hub.beginContinuous(10, 5, {QStringLiteral("甲")});
+    hub.onRecord(record("甲", true, {}));
+    REQUIRE(pInbox->vec.size() == 3);
+    CHECK(pInbox->vec[2].strMeasId.isEmpty());
+    CHECK(pInbox->vec[2].strPartId.isEmpty());
+    CHECK(pInbox->vec[2].nJobStartMs >= pInbox->vec[0].nJobStartMs);
+}
+
+namespace {  // 20261020 ZJH Q15f-P1 用例私有的辅助函数
+
+// 20261020 ZJH 一条带时刻的记录：帧到达 nFrameUs、跑完 nDoneUs（同一单调钟，微秒）、流程总耗时 nTotalUs；nWallMs = 工位线程跑完时盖的墙钟（0 = 没盖）
+RunRecord timedRecord(const char* szStation, qint64 nFrameUs, qint64 nDoneUs, qint64 nTotalUs, qint64 nWallMs = 0) {
+    RunRecord rec = record(szStation, true, {});  // 20261020 ZJH 有帧、OK、没有开放值
+    rec.nFrameTsUs = nFrameUs;  // 20261020 ZJH 帧到达的时刻
+    rec.nDoneTsUs = nDoneUs;  // 20261020 ZJH 跑完的时刻
+    rec.report.nTotalUs = nTotalUs;  // 20261020 ZJH 流程总耗时
+    rec.nWallMs = nWallMs;  // 20261020 ZJH 跑完时的墙钟
+    return rec;  // 20261020 ZJH 交回
+}
+
+// 20261020 ZJH 一个有效的计时（合并用例用；处理耗时按微秒）
+LineTiming timing(qint64 nStartMs, qint64 nEndMs, qint64 nProcUs) {
+    LineTiming t;  // 20261020 ZJH 要拼的计时
+    t.bValid = true;  // 20261020 ZJH 有效
+    t.nStartMs = nStartMs;  // 20261020 ZJH 开始
+    t.nEndMs = nEndMs;  // 20261020 ZJH 结束
+    t.nProcUs = nProcUs;  // 20261020 ZJH 处理耗时
+    t.nAcqUs = (nEndMs - nStartMs) * 1000 - nProcUs;  // 20261020 ZJH 采集耗时（合并多个时不看它）
+    return t;  // 20261020 ZJH 交回
+}
+
+}  // namespace
+
+TEST_CASE("Q15f-P1 result timing: one record gives start, end, acquisition and processing; untrusted clocks fall back to the processing time; no frame means no timing") {
+    // 20261020 ZJH 帧到 → 跑完 105.368 ms，流程 105 ms：采集（排队）368 µs，开始 = 结束 − 105 ms（毫秒四舍五入）；没盖墙钟：锚在交来那一刻
+    LineTiming t = timingOfRecord(timedRecord("甲", 1000000, 1105368, 105000), 50000);
+    CHECK(t.bValid);
+    CHECK(t.nEndMs == 50000);
+    CHECK(t.nStartMs == 50000 - 105);
+    CHECK(t.nProcUs == 105000);
+    CHECK(t.nAcqUs == 368);
+    // 20261020 ZJH 跨度的毫秒四舍五入：1.5 ms 进位、1.499 ms 舍去
+    CHECK(timingOfRecord(timedRecord("甲", 1000000, 1001500, 0), 50000).nStartMs == 50000 - 2);
+    CHECK(timingOfRecord(timedRecord("甲", 1000000, 1001499, 0), 50000).nStartMs == 50000 - 1);
+    CHECK(timingOfRecord(timedRecord("甲", 1000000, 1001500, 0), 50000).nAcqUs == 1500);   // 20261020 ZJH 流程耗时 0：全算采集
+    // 20261020 ZJH 时刻不可信：倒退、比流程耗时还短、超过 1 小时、帧时刻没有、帧时刻是负数 → 开始 = 结束 − 处理、采集 0
+    const RunRecord arrBad[] = {timedRecord("甲", 2000000, 1000000, 30000), timedRecord("甲", 1000000, 1010000, 30000),
+                                timedRecord("甲", 1000000, 1000000 + 3600000001LL, 30000), timedRecord("甲", 0, 5000000, 30000),
+                                timedRecord("甲", -9000000000000000000LL, 5000000, 30000)};
+    for (const RunRecord& r : arrBad) {   // 20261020 ZJH 逐个看兜底
+        const LineTiming tb = timingOfRecord(r, 80000);  // 20261020 ZJH 这一条的计时
+        CHECK(tb.bValid);
+        CHECK(tb.nStartMs == 80000 - 30);
+        CHECK(tb.nAcqUs == 0);
+        CHECK(tb.nProcUs == 30000);
+    }
+    // 20261020 ZJH 恰好 1 小时还算可信（边界）
+    CHECK(timingOfRecord(timedRecord("甲", 1000000, 1000000 + 3600000000LL, 0), 4000000).nStartMs == 4000000 - 3600000);
+    // 20261020 ZJH 流程耗时是负的（不该有）按 0；超过 1 小时（坏数据）不带计时；开始算出来不是正数（墙钟坏了）不带计时
+    CHECK(timingOfRecord(timedRecord("甲", 1000000, 1002000, -5), 9000).nProcUs == 0);
+    CHECK_FALSE(timingOfRecord(timedRecord("甲", 1000000, 1002000, 3600000001LL), 9000000).bValid);
+    CHECK(timingOfRecord(timedRecord("甲", 1000000, 1002000, 3600000000LL), 9000000).bValid);
+    CHECK_FALSE(timingOfRecord(timedRecord("甲", 1000000, 1005000, 0), 5).bValid);
+    CHECK(timingOfRecord(timedRecord("甲", 1000000, 1005000, 0), 6).bValid);   // 20261020 ZJH 开始 = 1：还是正数
+    // 20261020 ZJH 评审 A-M4：盖了墙钟就锚在它上面——开始 = 跑完那一刻 − 跨度，交来之前的发布链（这里 7 ms）算采集
+    t = timingOfRecord(timedRecord("甲", 1000000, 1012000, 9000, 70000), 70007);
+    CHECK(t.nEndMs == 70007);
+    CHECK(t.nStartMs == 70000 - 12);
+    CHECK(t.nProcUs == 9000);
+    CHECK(t.nAcqUs == 3000 + 7000);
+    // 20261020 ZJH 墙钟比交来时还晚（跳变）、早了一小时以上：不用它，锚在交来那一刻
+    CHECK(timingOfRecord(timedRecord("甲", 1000000, 1012000, 9000, 70008), 70007).nStartMs == 70007 - 12);
+    CHECK(timingOfRecord(timedRecord("甲", 1000000, 1012000, 9000, 1000), 1000 + 3600001).nStartMs == 1000 + 3600001 - 12);
+    CHECK(timingOfRecord(timedRecord("甲", 1000000, 1012000, 9000, 1000), 1000 + 3600000).nStartMs == 1000 - 12);   // 20261020 ZJH 恰好一小时还用
+    // 20261020 ZJH 没有帧（等帧超时的记录）：没有计时
+    RunRecord rNoFrame = timedRecord("甲", 1000000, 1002000, 1000);  // 20261020 ZJH 先造一条有时刻的
+    rNoFrame.bHasFrame = false;  // 20261020 ZJH 再改成没有帧
+    CHECK_FALSE(timingOfRecord(rNoFrame, 9000).bValid);
+}
+
+TEST_CASE("Q15f-P1 result timing: merging stations takes the earliest start, the latest end, sums processing and clamps acquisition at zero") {
+    // 20261020 ZJH 跨度 200 ms、处理 50 + 40：采集 110 ms
+    LineTiming m = mergeTimings({timing(100, 300, 50000), timing(120, 250, 40000)});
+    CHECK(m.bValid);
+    CHECK(m.nStartMs == 100);
+    CHECK(m.nEndMs == 300);
+    CHECK(m.nProcUs == 90000);
+    CHECK(m.nAcqUs == 110000);
+    // 20261020 ZJH 评审 A-M12：最晚的结束在后一个、最早的开始也在后一个
+    m = mergeTimings({timing(120, 250, 40000), timing(100, 300, 50000)});
+    CHECK(m.nStartMs == 100);
+    CHECK(m.nEndMs == 300);
+    // 20261020 ZJH 并行跑：处理求和 170 > 跨度 160 → 采集记 0
+    m = mergeTimings({timing(150, 260, 90000), timing(100, 200, 80000)});
+    CHECK(m.nStartMs == 100);
+    CHECK(m.nEndMs == 260);
+    CHECK(m.nProcUs == 170000);
+    CHECK(m.nAcqUs == 0);
+    // 20261020 ZJH 无效的不算；只有一个有效的原样交回（不丢亚毫秒的采集耗时）
+    LineTiming one = timing(10, 20, 9500);  // 20261020 ZJH 唯一有效的那个
+    one.nAcqUs = 368;  // 20261020 ZJH 亚毫秒的采集耗时
+    m = mergeTimings({LineTiming(), one, LineTiming()});
+    CHECK(m.bValid);
+    CHECK(m.nStartMs == 10);
+    CHECK(m.nEndMs == 20);
+    CHECK(m.nProcUs == 9500);
+    CHECK(m.nAcqUs == 368);
+    // 20261020 ZJH 全无效 / 空：没有
+    CHECK_FALSE(mergeTimings({LineTiming(), LineTiming()}).bValid);
+    CHECK_FALSE(mergeTimings({}).bValid);
+}
+
+TEST_CASE("Q15f-P1 result timing: a single job starts at the job start and ends at the result, the extensions counting as acquisition") {
+    LineTiming t = timing(1000, 1100, 60000);   // 20261020 ZJH 工位：1000 → 1100 ms，处理 60 ms，采集 40 ms
+    // 20261020 ZJH 作业 900 开始、1100 出结果（齐了）：开始提前 100 ms，采集 + 100 ms；结束不变
+    LineTiming s = singleJobTiming(t, 900, 1100);
+    CHECK(s.nStartMs == 900);
+    CHECK(s.nEndMs == 1100);
+    CHECK(s.nProcUs == 60000);
+    CHECK(s.nAcqUs == 140000);
+    // 20261020 ZJH 超时补的那条：1500 才出结果——结束拉到 1500，等缺席工位的 400 ms 也算采集
+    s = singleJobTiming(t, 900, 1500);
+    CHECK(s.nEndMs == 1500);
+    CHECK(s.nAcqUs == 540000);
+    CHECK((s.nEndMs - s.nStartMs) * 1000 == s.nAcqUs + s.nProcUs);   // 20261020 ZJH 跨度 = 采集 + 处理
+    // 20261020 ZJH 帧比作业还早到（排着的旧帧）、没有作业开始：开始不提前；出结果早于结束（不该有）：结束不缩
+    CHECK(singleJobTiming(t, 1050, 1100).nStartMs == 1000);
+    CHECK(singleJobTiming(t, 0, 1100).nStartMs == 1000);
+    CHECK(singleJobTiming(t, 900, 1050).nEndMs == 1100);
+    CHECK(singleJobTiming(t, 1000, 1100).nAcqUs == 40000);   // 20261020 ZJH 同一刻：不变
+    // 20261020 ZJH 没有计时：原样
+    CHECK_FALSE(singleJobTiming(LineTiming(), 900, 1100).bValid);
+}
+
+TEST_CASE("Q15f-P1 result hub: results carry timing ending at their timestamp; a single job starts at the job start; an aborted one keeps the arrived station; a timeout record has none") {
+    LineResultHub hub;  // 20261020 ZJH 被测的结果汇集器
+    hub.setLayout(threeItems());  // 20261020 ZJH 装上三项结果区清单
+    auto pInbox = std::make_shared<Inbox>();  // 20261020 ZJH 收件箱
+    hub.addInbox(pInbox);  // 20261020 ZJH 登记收件人
+    // 20261020 ZJH 连续：一条记录一条结果，计时的结束就是出结果的墙钟；工位线程盖的墙钟在 50 ms 前（锚在它上面）
+    hub.beginContinuous(1, 3, {QStringLiteral("甲")});
+    const qint64 nWall = QDateTime::currentMSecsSinceEpoch() - 50;   // 20261020 ZJH 跑完那一刻（比交来早一点，同一小时里）
+    hub.onRecord(timedRecord("甲", 1000000, 1012000, 9000, nWall));  // 20261020 ZJH 帧到 → 跑完 12 ms，流程 9 ms
+    REQUIRE(pInbox->vec.size() == 1);
+    const LineResultRecord rc = pInbox->vec[0];  // 20261020 ZJH 这条（拷一份：后面再进箱会挪内存）
+    CHECK(rc.timing.bValid);
+    CHECK(rc.timing.nEndMs == rc.nWallMs);
+    CHECK(rc.timing.nStartMs == nWall - 12);
+    CHECK(rc.timing.nProcUs == 9000);
+    CHECK(rc.timing.nAcqUs == 3000 + (rc.nWallMs - nWall) * 1000);
+    // 20261020 ZJH 超时记录（没有帧）：结果照出、没有计时
+    RunRecord rTimeout = timedRecord("甲", 1000000, 1012000, 9000);  // 20261020 ZJH 先造一条有时刻的
+    rTimeout.bHasFrame = false;  // 20261020 ZJH 再改成等帧超时
+    hub.onRecord(rTimeout);
+    REQUIRE(pInbox->vec.size() == 2);
+    CHECK_FALSE(pInbox->vec[1].timing.bValid);
+    hub.endJob();  // 20261020 ZJH 结束连续作业
+    // 20261020 ZJH 单次两个工位：处理耗时求和；工位跑完时刻都在作业开始之后，开始 = 作业开始，结束 = 出结果
+    const qint64 nT0 = QDateTime::currentMSecsSinceEpoch();   // 20261020 ZJH 开单之前
+    hub.beginSingle(2, 3, {QStringLiteral("甲"), QStringLiteral("乙")});
+    QThread::msleep(150);   // 20261020 ZJH 让「跑完那一刻」能落在作业开始 100 ms 之后、又不晚于交来那一刻
+    hub.onRecord(timedRecord("甲", 1000000, 1001000, 400, nT0 + 100));   // 20261020 ZJH 跨度 1 ms：工位开始 = nT0 + 99 > 作业开始
+    hub.onRecord(timedRecord("乙", 1000000, 1001000, 500, nT0 + 100));
+    REQUIRE(pInbox->vec.size() == 3);
+    const LineResultRecord rs = pInbox->vec[2];  // 20261020 ZJH 并出来的那条（拷一份）
+    CHECK(rs.timing.bValid);
+    CHECK(rs.timing.nProcUs == 900);
+    CHECK(rs.timing.nEndMs == rs.nWallMs);
+    CHECK(rs.timing.nStartMs == rs.nJobStartMs);
+    CHECK((rs.timing.nEndMs - rs.timing.nStartMs) * 1000 == rs.timing.nAcqUs + rs.timing.nProcUs);   // 20261020 ZJH 跨度 = 采集 + 处理
+    // 20261020 ZJH 单次没齐就中止：按已到的那个工位，结束拉到中止那一刻（= Timestamp）
+    hub.beginSingle(3, 3, {QStringLiteral("甲"), QStringLiteral("乙")});
+    hub.onRecord(timedRecord("甲", 1000000, 1002500, 2000));
+    REQUIRE(hub.abortSingle(LineResultState::Aborted));
+    REQUIRE(pInbox->vec.size() == 4);
+    const LineResultRecord ra = pInbox->vec[3];  // 20261020 ZJH 补的那条（拷一份）
+    CHECK(ra.timing.bValid);
+    CHECK(ra.timing.nProcUs == 2000);
+    CHECK(ra.timing.nEndMs == ra.nWallMs);
+    CHECK(ra.timing.nStartMs <= ra.nJobStartMs);   // 20261020 ZJH 作业开始与工位开始取早的那个
+    CHECK(ra.timing.nAcqUs >= 500);
+    // 20261020 ZJH 单次一个工位都没到就超时补：没有计时
+    hub.beginSingle(4, 3, {QStringLiteral("甲")});
+    REQUIRE(hub.abortSingle(LineResultState::Failed));
+    REQUIRE(pInbox->vec.size() == 5);
+    CHECK_FALSE(pInbox->vec[4].timing.bValid);
+}
+
+TEST_CASE("Q15g-P1 result hub: several layout listeners coexist with the single one, each sees the new layout, and a removed one is not called") {
+    LineResultHub hub;  // 20261020 ZJH 被测的结果汇集器
+    int nSingle = 0, nA = 0, nB = 0;   // 20261020 ZJH 各监听被调了几次
+    qsizetype nSeenByA = -1;           // 20261020 ZJH 监听 A 回头读到的清单长度
+    hub.setLayoutListener([&] { ++nSingle; });   // 20261020 ZJH 原来那一个（产线控制服务）
+    const int nTokA = hub.addLayoutListener([&] { ++nA; nSeenByA = hub.layout().size(); });   // 20261020 ZJH 回头读不死锁（锁外调）
+    const int nTokB = hub.addLayoutListener([&] { ++nB; });
+    CHECK(nTokA != nTokB);
+    hub.setLayout(threeItems());
+    CHECK(nSingle == 1);
+    CHECK(nA == 1);
+    CHECK(nB == 1);
+    CHECK(nSeenByA == 3);   // 20261020 ZJH 先换清单再调监听
+    hub.removeLayoutListener(nTokA);   // 20261020 ZJH 摘 A
+    hub.removeLayoutListener(9999);    // 20261020 ZJH 不在的：不算错
+    hub.setLayout({});
+    CHECK(nSingle == 2);
+    CHECK(nA == 1);   // 20261020 ZJH 摘了不再调
+    CHECK(nB == 2);
 }

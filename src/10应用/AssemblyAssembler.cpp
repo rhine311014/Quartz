@@ -148,6 +148,7 @@ bool AssemblyAssembler::prepare(const vision::Solution& sol, QString* pErr) {
             QStringList lstMigrate;                   // 20261011 ZJH Q2a-T4 旧文件先迁（不迁的话落盘写 v2 时旧条目就丢了）
             calib.migrateLegacy(def, &lstMigrate);
             for (const QString& s : lstMigrate) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(st.strName, s));   // i18n: skip（日志）
+            calib.setFingerprints(assembly::asmCalibFingerprints(def));   // 20261026 ZJH P2-f2b 评审重要 4：平台改过的当没有、按真几何重写
             // 20261011 ZJH Q2a-T4 按「相机/用途」写：同一台相机的同一用途只写一份。
             // 20261011 ZJH Q2a-T5 只补没有的：有了「标定」动作之后现场可能标过，每次开机都按真几何覆盖会把现场的标定冲掉
             for (const assembly::AsmPosition& p : def.vecPositions) {
@@ -173,6 +174,7 @@ bool AssemblyAssembler::prepare(const vision::Solution& sol, QString* pErr) {
                 if (pScene->trueCalib(p.strCamera, align::Axis3{}, &info)) {
                     assembly::AsmCalibExtra ex;   // 20261012 ZJH 附带信息：图幅
                     ex.eMount = p.eMount;          // 20261014 ZJH Q10b-T5 安装方式（随动的真标定按它算）
+                    ex.strFp = assembly::asmCalibFingerprint(def, p.strCamera);   // 20261026 ZJH P2-f2b 评审重要 4：记指纹（同存标定）
                     if (pCam) {
                         ex.nImageW = pCam->nWidth;
                         ex.nImageH = pCam->nHeight;
@@ -214,6 +216,13 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         }
         if (!assembly::trunkMatches(st.flow, pSlot->def, &strErr)) {
             return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的主干与拍照位置表不一致：%2（在装配页改一下拍照位置表即可重生成）").arg(st.strName, strErr));
+        }
+        // 20261018 ZJH Q13e-T4（设计 R10）：装配工位自己的工位触发不许是 IO——那条路的沿绕过触发中枢直接软触发（不报忙、不回完成、动作为空），
+        // 还占住运行器的等帧位、让中枢的动作回配置错。与其悄悄坏着，不如装配期点名、给出路
+        if (st.trigger == vision::TriggerMode::Io) {   // 20261018 ZJH 工位触发设成了 IO
+            // 20261018 ZJH 拒装并点名、给改法（工位触发改回软触发，到触发来源里选数字 I/O）
+            return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的工位触发设成了 IO：那条路绕过触发中枢（不报忙、不回完成、不带动作）——"
+                                                                       "把工位触发改回软触发，到装配工位的触发来源里选「数字 I/O」").arg(st.strName));
         }
         vision::StationRunner* pRunner = sa.runner(st.strName);   // 20261010 ZJH 装配工位的运行器
         if (!pRunner) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」没有运行器（不在本机执行？）").arg(st.strName));
@@ -262,7 +271,8 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             for (const assembly::AsmPosition& p : pSlot->def.vecPositions) {
                 const bool bShot = eShot == assembly::AsmShot::Calib   // 20261014 ZJH 这个位置在这一阶段拍不拍
                                    || (eShot == assembly::AsmShot::Target && p.eRole == assembly::AsmRole::Target)   // 20261014 ZJH 拍目标：目标位置
-                                   || ((eShot == assembly::AsmShot::Object || eShot == assembly::AsmShot::Recheck) && p.eRole == assembly::AsmRole::Object)   // 20261014 ZJH 拍对象 / 复检：对象位置
+                                   // 20261014 ZJH 拍对象 / 复检：对象位置（20261026 ZJH P2-g1 含目标+对象）
+                                   || ((eShot == assembly::AsmShot::Object || eShot == assembly::AsmShot::Recheck) && assembly::asmObjectSide(p.eRole))
                                    || (eShot == assembly::AsmShot::Pick && p.eRole == assembly::AsmRole::Part);   // 20261014 ZJH 拾取：料位置
                 const QStringList lstImgs = mapLaneImages.value(p.strCamera);   // 20261014 ZJH 这台相机的图（没有通道 = 基本拍一张，不用对名字）
                 if (!bShot || lstImgs.isEmpty() || lstImgs.contains(p.strName)) continue;   // 20261014 ZJH 不拍 / 基本拍 / 名字对得上：不告警
@@ -475,6 +485,32 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             pSlot->pListener = std::make_unique<assembly::AsmRobotListener>(pSlot->pHub.get(), pSlot->pReqIo.get(), pSlot->def.robotReq,
                                                                              assembly::asmControllerSign(pSlot->def));
         }
+        // 20261018 ZJH Q13e-T4 数字 I/O 触发（设计 R8）：借装配器这一代开好的 IO 设备（重装 / 停机 / 卸载都会换代：拆工位钩子里先停监听器）；
+        // 线号要在设备的路数之内。监听器照 PLC 轮询器：start 起、拆工位先 quiesce 再 stop
+        if (pSlot->def.io.bEnabled) {
+            vision::IoDevice* pIoDev = sa.ioDevice(pSlot->def.io.strDevice);   // 20261018 ZJH 按名字借用
+            if (!pIoDev) {   // 20261018 ZJH 方案 io.devices 里没有这台（或没装配上）
+                // 20261018 ZJH 拒装并点名工位与设备
+                return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的数字 I/O 触发指的 IO 设备「%2」没装配（方案 io.devices 里没有）")
+                                      .arg(st.strName, pSlot->def.io.strDevice));
+            }
+            for (const assembly::AsmIoAction& a : pSlot->def.io.vecActions) {   // 20261018 ZJH 动作输入线在输入路数之内
+                if (a.nLine >= pIoDev->inputCount()) {   // 20261018 ZJH 超出输入路数
+                    // 20261018 ZJH 拒装并点名线号与路数
+                    return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的数字 I/O 触发用输入线 %2，可 IO 设备「%3」只有 %4 路输入")
+                                          .arg(st.strName, QString::number(a.nLine), pSlot->def.io.strDevice, QString::number(pIoDev->inputCount())));
+                }
+            }
+            for (const int nOut : {pSlot->def.io.nBusy, pSlot->def.io.nDone, pSlot->def.io.nOk, pSlot->def.io.nNg, pSlot->def.io.nError}) {   // 20261018 ZJH 握手输出线
+                if (nOut >= pIoDev->outputCount()) {   // 20261018 ZJH 超出输出路数（-1 = 不接，自然不超）
+                    // 20261018 ZJH 拒装并点名线号与路数
+                    return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的数字 I/O 触发用输出线 %2，可 IO 设备「%3」只有 %4 路输出")
+                                          .arg(st.strName, QString::number(nOut), pSlot->def.io.strDevice, QString::number(pIoDev->outputCount())));
+                }
+            }
+            // 20261018 ZJH 建监听器（构造时向中枢登记完成监听；start 时才起线程）
+            pSlot->pIoListener = std::make_unique<assembly::AsmIoListener>(pSlot->pHub.get(), pIoDev, pSlot->def.io);
+        }
         // 20261010 ZJH ⑥ 追踪钩子：节点开始时刻、一轮结束成条
         std::shared_ptr<assembly::AsmRuntime> pRt = pSlot->pRt;
         pRunner->setNodeStartFn([pRt](quint64 nSeq, const QString& strNode) { pRt->noteNodeStart(nSeq, strNode); });
@@ -491,6 +527,8 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         if (!assembly::asmCheckWordRangeClaims(vecDefs, &strClaimErr)) return fail(pErr, strClaimErr);
         // 20261014 ZJH Q11b（裁定 Q11b-R6）：同一台运动设备的同一根轴只给一个装配工位（不同的轴可以分给不同的工位）
         if (!assembly::asmCheckMotionAxisClaims(vecDefs, &strClaimErr)) return fail(pErr, strClaimErr);
+        // 20261018 ZJH Q13e 评审 B-I4 / A-M4：同一台方案 IO 设备上，数字 I/O 的握手线只许一个写者、动作线只许一个读者（与塔灯、相机同步线、普通工位的线一起核）
+        if (!assembly::asmCheckIoLineClaims(sol, vecDefs, &strClaimErr)) return fail(pErr, strClaimErr);
     }
     // 20261014 ZJH Q11a 评审 A-S1：从站上的周期交换预置停止位（核都过了才写；写的是本机映像，失败只会是映像出了事）
     for (const auto& p : vecPrime) {
@@ -527,6 +565,7 @@ bool AssemblyAssembler::start(QString* pErr) {
     for (const auto& p : m_vecSlots) {
         if (p->pPoller && !p->pPoller->start(pErr)) return false;   // 20261010 ZJH 起 PLC 命令字轮询
         if (p->pListener && !p->pListener->start(pErr)) return false;   // 20261012 ZJH Q9a-T4 起机器人请求监听
+        if (p->pIoListener && !p->pIoListener->start(pErr)) return false;   // 20261018 ZJH Q13e-T4 起数字 I/O 触发
     }
     return true;
 }
@@ -535,6 +574,7 @@ void AssemblyAssembler::stop() {
     for (const auto& p : m_vecSlots) {
         if (p->pPoller) p->pPoller->stop();   // 20261010 ZJH 停轮询（不再接 PLC 命令）
         if (p->pListener) p->pListener->stop();   // 20261012 ZJH Q9a-T4 停机器人请求监听（动作在跑：回完成或被中止）
+        if (p->pIoListener) p->pIoListener->stop();   // 20261018 ZJH Q13e-T4 停数字 I/O 触发（动作在跑：写回完成或出错 + 完成）
     }
 }
 
@@ -543,6 +583,7 @@ void AssemblyAssembler::quiesce() {
     for (const auto& p : m_vecSlots) {
         if (p->pPoller) p->pPoller->quiesce();       // 20261015 ZJH PLC 命令字
         if (p->pListener) p->pListener->quiesce();   // 20261015 ZJH 机器人请求
+        if (p->pIoListener) p->pIoListener->quiesce();   // 20261018 ZJH Q13e-T4 数字 I/O 触发
     }
 }
 
@@ -553,6 +594,7 @@ void AssemblyAssembler::beforeTeardown() {
     for (const auto& p : m_vecSlots) {
         if (p->pPoller) p->pPoller->quiesce();   // 20261010 ZJH ① 不再接新命令（新来的当场回 4 / 中止）
         if (p->pListener) p->pListener->quiesce();   // 20261012 ZJH Q9a-T4 机器人请求同理（新来的当场回被中止）
+        if (p->pIoListener) p->pIoListener->quiesce();   // 20261018 ZJH Q13e-T4 数字 I/O 触发同理（新来的当场回出错 + 完成）
     }
     for (const auto& p : m_vecSlots) {
         if (p->pHub) p->pHub->abort();   // 20261010 ZJH ② 中止在跑的动作（工步协作退出）

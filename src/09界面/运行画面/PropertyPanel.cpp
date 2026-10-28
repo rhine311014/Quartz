@@ -202,6 +202,17 @@ QString cappedIssueLines(const QStringList& lst) {
 
 }   // namespace
 
+// 20261021 ZJH Q17：工作区「输入图」页签也用这个选择器（右栏拿掉之后，多张输入图在那里按顺序选）
+bool pickOrderedKeys(QWidget* pParent, const QString& strLabel, const QString& strTip, const QStringList& lstSelected, const QStringList& lstRest, QString* pStrOut) {
+    return pickMultiKeys(pParent, strLabel, strTip, lstSelected, lstRest, pStrOut);   // 20261021 ZJH 同一个对话框
+}
+
+bool PropertyPanel::clickForceWrite() {
+    if (m_pForceWrite->isHidden() || m_pendingForce.strKey.isEmpty()) return false;   // 20261021 ZJH 没挂着（已作废 / 已写）
+    m_pForceWrite->click();   // 20261021 ZJH 与点面板上那颗同一条路（核对工位 / 节点 / 值没变才写）
+    return true;
+}
+
 void PropertyPanel::discardPendingForce() {
     const bool bHadPending = !m_pendingForce.strKey.isEmpty();   // 此刻是否挂着一次被拦下的提交
     m_pForceWrite->hide();
@@ -797,6 +808,7 @@ void PropertyPanel::commitFromEditor(const QString& strKey, const QVariant& valu
             m_hintKind = HintKind::Rejected;                             // 20261007 ZJH 红字
             m_pHint->setText(tr("没有写入：%1").arg(strWhy));                                       // 20261007 ZJH 说原因
             applyHintColor();                                                                       // 20261007 ZJH 上色
+            emit hintShown(m_pHint->text(), true, false);                                           // 20261021 ZJH Q17 评审 B-F8：宿主转到顶栏
             return;                                                      // 20261007 ZJH 方案一个字不动
         }
     }
@@ -816,6 +828,7 @@ void PropertyPanel::commitFromEditor(const QString& strKey, const QVariant& valu
             m_pHint->setText(tr("没有写入——这样填会让运行中的方案读不到：\n%1\n确认无误可点「仍然写入」").arg(cappedIssueLines(lstNewErrors)));
             applyHintColor();
             m_pForceWrite->show();
+            emit hintShown(m_pHint->text(), true, true);   // 20261021 ZJH Q17 评审 B-F8：宿主转到顶栏、挂「仍然写入」
             return;
         }
     }
@@ -907,10 +920,12 @@ void PropertyPanel::showCorrections(const QStringList& lstFixes, const QString& 
         // 20260904 ZJH 拒绝：Solution::setParam 给的原因原样显示，红色示警——这种情况编辑器已经回滚，操作员要知道为什么没生效
         m_hintKind = HintKind::Rejected;
         m_pHint->setText(tr("拒绝：%1").arg(strErr));
+        emit hintShown(m_pHint->text(), true, false);   // 20261021 ZJH Q17 评审 B-F8
     } else if (!lstFixes.isEmpty()) {
         // 20260904 ZJH 修正：值被接受但改过（越界钳制、偶数拨成奇数等），醒目色提示但不是错误
         m_hintKind = HintKind::Fixed;
         m_pHint->setText(tr("已修正：%1").arg(lstFixes.join(tr("；"))));
+        emit hintShown(m_pHint->text(), false, false);   // 20261021 ZJH Q17 评审 B-F8
     } else {
         // 20260904 ZJH 没有修正也没有错误：原样接受，提示条清空，不留旧内容误导下一次操作
         m_hintKind = HintKind::None;

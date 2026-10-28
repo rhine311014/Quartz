@@ -55,6 +55,29 @@ const QVector<abi::ParamSpec>& FindCornerParams::specs() {
         ip.lstEnumValue = {QStringLiteral("nearest_neighbor"), QStringLiteral("bilinear"), QStringLiteral("bicubic")};
         v.push_back(ip);
 
+        // 20261027 ZJH A2-a2a 边缘来源：低对比、反光、毛刺边时卡尺的梯度不可靠，换 HALCON 自带的边缘模型（免训练）出边点
+        abi::ParamSpec es = spec("edgeSource", "边缘来源", T::Field, "边提取", P::Enum, QStringLiteral("caliper"));
+        es.lstEnumValue = {QStringLiteral("caliper"), QStringLiteral("ai")};
+        es.lstEnumText = {QStringLiteral("卡尺"), QStringLiteral("AI 边缘")};
+        es.strTip = QStringLiteral("卡尺：沿框垂直方向找灰度跳变（快、明暗清楚时最准）。AI 边缘：HALCON 自带的边缘模型在两个框罩住的区域出边，"
+                                   "框里取置信的边点拟直线——低对比、反光、毛刺边时用它（CPU 上每帧慢几十到几百毫秒）");
+        v.push_back(es);
+        // 20261027 ZJH A2 评审重要 4：模型是二分类，判成边的像素置信度恒 ≥ 0.5——下限 0.5 以下等于不滤；缺省取官方例程的 0.8
+        abi::ParamSpec ec = spec("edgeConfidence", "AI 边缘置信度", T::Field, "边提取", P::Double, 0.8);
+        ec.varMin = 0.5; ec.varMax = 1.0; ec.nDecimals = 2;
+        ec.strTip = QStringLiteral("AI 边缘：边像素的置信度下限（0.5–1；0.5 = 不滤）。假边多就调高，边断了就调低");
+        v.push_back(ec);
+        abi::ParamSpec dv = spec("device", "AI 推理设备", T::Expert, "边提取", P::Enum, QStringLiteral("auto"));
+        dv.lstEnumValue = {QStringLiteral("auto"), QStringLiteral("cpu"), QStringLiteral("gpu")};
+        dv.lstEnumText = {QStringLiteral("自动"), QStringLiteral("CPU"), QStringLiteral("GPU")};
+        dv.strTip = QStringLiteral("自动：有可用的 GPU 用 GPU，没有或用不了用 CPU");
+        v.push_back(dv);
+        // 20261027 ZJH A2 评审严重 1：基准只在开了时发——老方案「找顶点 → 后面的工具」后面照旧跟前面的基准（自己发了 base 会覆盖继承）
+        abi::ParamSpec eb = spec("emitBase", "输出基准", T::Field, "输出", P::Bool, false);
+        eb.strTip = QStringLiteral("开：发以顶点为原点、边 1 朝向为转角的基准（参考 = 两个框摆的位置），挂在后面的工具跟着走。"
+                                   "关（缺省）：不发，后面的工具照旧跟前面的基准。装配拍照位置的找顶点节点自动打开");
+        v.push_back(eb);
+
         abi::ParamSpec ar = spec("angleRef", "夹角参考", T::Judge, "判定", P::Double, 90.0);
         ar.varMin = 0.0; ar.varMax = 180.0; ar.nDecimals = 3; ar.strSuffix = QStringLiteral("°");
         ar.strTip = QStringLiteral("顶点应当是多少度。这里的夹角是**有向**的 0–180°：90 是直角、180 是一条直线、"
@@ -128,6 +151,10 @@ bool FindCornerParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_strInterpolation = c.value(QStringLiteral("interpolation")).toString();
     m_dAngleRef = c.value(QStringLiteral("angleRef")).toDouble();
     m_dAngleTol = c.value(QStringLiteral("angleTol")).toDouble();
+    m_strEdgeSource = c.value(QStringLiteral("edgeSource")).toString();   // 20261027 ZJH A2-a2a
+    m_dEdgeConfidence = c.value(QStringLiteral("edgeConfidence")).toDouble();
+    m_strDevice = c.value(QStringLiteral("device")).toString();
+    m_bEmitBase = c.value(QStringLiteral("emitBase")).toBool();   // 20261027 ZJH A2 评审严重 1
     return true;
 }
 
@@ -155,6 +182,10 @@ void FindCornerParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("interpolation"), m_strInterpolation);
     o.insert(QStringLiteral("angleRef"), m_dAngleRef);
     o.insert(QStringLiteral("angleTol"), m_dAngleTol);
+    o.insert(QStringLiteral("edgeSource"), m_strEdgeSource);         // 20261027 ZJH A2-a2a
+    o.insert(QStringLiteral("edgeConfidence"), m_dEdgeConfidence);
+    o.insert(QStringLiteral("device"), m_strDevice);
+    o.insert(QStringLiteral("emitBase"), m_bEmitBase);
 }
 
 void FindCornerParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }

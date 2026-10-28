@@ -339,14 +339,18 @@ void PreviewStrip::setRoiButtonsVisible(bool bVisible) {
     m_pBtnCancel->setVisible(bVisible);
 }
 
-void PreviewStrip::setTouchState(bool bAvailable, bool bActive, const QString& strWhy) {
+void PreviewStrip::setTouchState(bool bAvailable, bool bActive, const QString& strWhy, bool bTunable, const QString& strTouchTip) {
     const QSignalBlocker blk(m_pBtnTouch);   // 20261012 ZJH 摆状态不发信号
     m_pBtnTouch->setEnabled(bAvailable);
     m_pBtnTouch->setChecked(bAvailable && bActive);
-    m_pBtnTouch->setToolTip(bAvailable ? tr("取样：鼠标停在边上看建议（浅蓝），单击写进这个工具；按住 Ctrl 单击再加一个同类工具；Esc 或再点一下退出")
-                                       : strWhy);
-    m_pBtnTune->setEnabled(bAvailable);
-    m_pBtnTune->setToolTip(bAvailable ? tr("一键调优：按当前框估阈值、边极性与最小分数（不动框）") : strWhy);
+    // 20261021 ZJH Q16b：能用时提示按工具写（宿主给了就用它），没给用 Q5 那句
+    const QString strTip = !strTouchTip.isEmpty() ? strTouchTip
+                                                  : tr("取样：鼠标停在边上看建议（浅蓝），单击写进这个工具；按住 Ctrl 单击再加一个同类工具；Esc 或再点一下退出");
+    m_pBtnTouch->setToolTip(bAvailable ? strTip : strWhy);
+    m_pBtnTune->setEnabled(bAvailable && bTunable);   // 20261021 ZJH 取舍 B-c：新几类能取样、没有一键调优
+    m_pBtnTune->setToolTip(!bAvailable ? strWhy
+                                       : (bTunable ? tr("一键调优：按当前框估阈值、边极性与最小分数（不动框）")
+                                                   : tr("这个工具没有一键调优（只给卡尺、找圆、拟合直线）：用「取样」单击定参")));
 }
 
 bool PreviewStrip::touchButtonEnabled() const { return m_pBtnTouch->isEnabled(); }
@@ -355,6 +359,16 @@ bool PreviewStrip::tuneButtonEnabled() const { return m_pBtnTune->isEnabled(); }
 QString PreviewStrip::touchButtonTip() const { return m_pBtnTouch->toolTip(); }
 void PreviewStrip::clickTouchButton() { m_pBtnTouch->click(); }
 void PreviewStrip::clickTuneButton() { m_pBtnTune->click(); }
+
+void PreviewStrip::setEditToolsHidden(bool bHidden) {
+    m_bEditToolsHidden = bHidden;          // 20261021 ZJH 记下：fitTitleRow 摆回取样 / 调优时认它
+    m_pBtnRoi->setVisible(!bHidden);       // 20261021 ZJH ROI（含 ▾）
+    m_pBtnTouch->setVisible(!bHidden);     // 20261021 ZJH 取样
+    m_pBtnTune->setVisible(!bHidden);      // 20261021 ZJH 调优
+    invalidateTitleRow();                  // 20261021 ZJH 标题行宽度当场重算
+}
+
+bool PreviewStrip::editToolsShown() const { return !m_pBtnRoi->isHidden() && !m_pBtnTouch->isHidden() && !m_pBtnTune->isHidden(); }
 
 void PreviewStrip::setRoiBarEnabled(bool bEnabled) {
     m_bRoiBarEnabled = bEnabled;   // 记下：此后确定 / 取消由框选工具出（见 setRoiButtonsVisible）
@@ -502,8 +516,8 @@ void PreviewStrip::fitTitleRow() {
     if (bCrowded) {
         yieldTitleRow();
     } else {
-        m_pBtnTouch->setVisible(true);             // 20261012 ZJH 取样 / 调优回来（可不可用由宿主 setTouchState 定）
-        m_pBtnTune->setVisible(true);
+        m_pBtnTouch->setVisible(!m_bEditToolsHidden);   // 20261012 ZJH 取样 / 调优回来（可不可用由宿主 setTouchState 定）；20261021 ZJH Q17：装配节点工作区藏着
+        m_pBtnTune->setVisible(!m_bEditToolsHidden);
         m_pViewBar->setVisible(m_bViewBarWanted);  // 20261012 ZJH 有可切的图才露
     }
     refreshTitle();   // 20261012 ZJH 标题后缀按切换器露不露写

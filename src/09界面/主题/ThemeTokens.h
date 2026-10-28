@@ -42,6 +42,9 @@ struct ThemeTokens {
     // colorPortStroke 流程画布端口圆点的描边。原来借 colorImageBg（「深色描边把圆点从卡片上分离出来」），
     //                 图像区变浅后不能再借；单独一个令牌，两套取原来借到的值，画布上的端口视觉不变
     QColor colorImageEdge, colorPortStroke;
+    // 20261024 ZJH P2-a5（原型 v13 小标）：参数存在哪一层的描边小标——方案（所有配方共用，灰）/ 配方（每个尺寸一份，紫）。
+    // 字与 1 px 描边同色，压在面板上，可读性由 TestThemeContrast 钉住（≥ 4.5）
+    QColor colorScopeSolution, colorScopeRecipe;
     int    nRadiusPx = 6;
     int    nSpacingPx = 8;
     int    nFontPt = 10;          // 正文

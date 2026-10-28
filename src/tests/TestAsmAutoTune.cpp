@@ -116,6 +116,12 @@ TEST_CASE("Q5-T7 一键调优核心：装配工位名下启用的卡尺按各工
     // 20261012 ZJH 目标1：一把启用、一把停用；对象1：一把启用
     sol.station(strT)->flow.nodes << caliper(QStringLiteral("卡尺1"), 250.0, true) << caliper(QStringLiteral("卡尺2"), 250.0, false);
     sol.station(strO)->flow.nodes << caliper(QStringLiteral("卡尺3"), 250.0, true);
+    // 20261021 ZJH Q16b 评审 B-7b：斑点能取样但没有一键调优（取舍 B-c）——启用的斑点不进调优清单
+    FlowNode blob;
+    blob.strName = QStringLiteral("斑点1");
+    blob.strType = QStringLiteral("Blob");
+    blob.bEnabled = true;
+    sol.station(strO)->flow.nodes << blob;
     // 20261012 ZJH ① 列出能调的：按位置表顺序、停用的不算；位置工位自己不是装配工位
     const QVector<AsmTuneTarget> vecT = asmTuneTargets(sol, QStringLiteral("装配1"));
     REQUIRE(vecT.size() == 2);

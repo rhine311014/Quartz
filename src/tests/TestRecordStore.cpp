@@ -20,6 +20,7 @@
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QThread>
+#include <algorithm>   // 20261027 ZJH std::min（④ 每条等到的修剪片数）
 #include <cmath>
 #include <limits>
 
@@ -82,9 +83,13 @@ qint64 msOf(int y, int m, int d, int hh = 12) {
     return QDateTime(QDate(y, m, d), QTime(hh, 0)).toMSecsSinceEpoch();   // 本地时间
 }
 
+// 20261027 ZJH 「今天」钉死在 09-29：用例的行写死在 09-27…09-29，缺省留 30 天，开库即挂一轮修剪（第一次空闲提交完紧接着删过期行）。
+// 不钉的话修剪按真实日期算——10-27 起 09-27 的行一提交就被删掉（①② 读不到，只有恰好在「提交」与「删行」之间读才绿，约 1/3 红），
+// ⑤b（09-28）、P5d（09-29）随后两天跟着必红。钉住后修剪照常跑、一行不删；④ 自己注入日期，不受影响
 RecordStore::Config cfgFor(const QString& strDir) {
     RecordStore::Config cfg;
     cfg.strDbPath = strDir + QStringLiteral("/db/records.sqlite");
+    cfg.fnToday = [] { return QDate(2026, 9, 29); };   // 20261027 ZJH 修剪用的「今天」：与行日期同一时段，留 30 天时截止日是 08-31
     return cfg;
 }
 
@@ -161,6 +166,7 @@ TEST_CASE("写库 ①②: 插行读得回，且不 stop 也看得到（空闲即
     }
     store.stop();
     CHECK(store.stats().nCommitLost == 0);
+    CHECK(store.stats().nPruned == 0);   // 20261027 ZJH 开库挂的那轮修剪跑过、一行没删（「今天」见 cfgFor）——行凭空消失时这里点名是修剪
 }
 
 TEST_CASE("写库 ③: 图状态回报只改「已交写」的行；清盘回报按路径逐条标") {
@@ -225,7 +231,14 @@ TEST_CASE("写库 ④: 按保留天数修剪；日期无效时一行不删") {
         REQUIRE(store.start());
         for (int k = 0; k < 6; ++k) {
             REQUIRE(store.submit(RecordOp::insert(makeRow(QStringLiteral("工位1"), 100 + static_cast<quint64>(k), true, msOf(2026, 10, 10)))));
-            QThread::msleep(30);   // 每条之间留空闲：每次空闲删一片
+            // 20261027 ZJH 每条之间留空闲、每次空闲删一片：等这条写完、且这次空闲把该删的一片删掉，再投下一条。
+            // 原来固定 msleep(30)：负载下写库线程慢半拍，两条并成一批只空闲一次，片数凑不齐就永远停在 2 / 4（加压实测约一半红）
+            const quint64 nWrittenWant = static_cast<quint64>(k + 1);                    // 20261027 ZJH 本库实例写到第几条
+            const quint64 nPrunedWant = static_cast<quint64>(std::min(6, 2 * (k + 1)));  // 20261027 ZJH 前三次空闲各删一片（2 行），之后没得删
+            REQUIRE(waitUntil([&store, nWrittenWant, nPrunedWant] {
+                const RecordStore::Stats st = store.stats();
+                return st.sink.nWritten == nWrittenWant && st.nPruned == nPrunedWant;
+            }, 10000));
         }
         REQUIRE(waitUntil([&store] { return store.stats().nPruned == 6; }, 10000));
         store.stop();

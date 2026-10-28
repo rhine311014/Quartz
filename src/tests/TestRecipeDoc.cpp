@@ -633,7 +633,9 @@ TEST_CASE("②-V1: 格式版本比本程序新就拒绝；缺键、同版、更�
     CHECK(strErr.contains(QStringLiteral("配方文件")));
     r.insert(QStringLiteral("version"), 0);
     CHECK(doc.fromJson(r, &strErr));
-    CHECK(doc.toJson().value(QStringLiteral("version")).toInt() == kRecipeFormatVersion);   // 20261011 ZJH Q2d：配方一律 1
+    // 20261024 ZJH P2-a5 评审第二轮重要 3：读进来的老配方写回保留它的版本（0 按 1）——带着老连线的不能被当成新格式；新建的写本程序的格式
+    CHECK(doc.toJson().value(QStringLiteral("version")).toInt() == 1);   // 20261011 ZJH Q2d：配方一律 1
+    CHECK(RecipeDoc().toJson().value(QStringLiteral("version")).toInt() == kRecipeFormatVersion);
 }
 
 TEST_CASE("②-V1: 配方或它要的流程是更新版本存的——装不上，报格式版本") {
@@ -740,4 +742,48 @@ TEST_CASE("Q2c-T11 配方格式：保护段写进流程文件，存盘再装回�
     RecipeDoc docA;
     REQUIRE(docA.load(strPathA, &strErr));
     CHECK_FALSE(docA.extra.contains(quartz::ui::keyProtection()));
+}
+
+// 20261026 ZJH P2-f2a（裁定 P2f2-2）：方案级工位（装配标定点）的节点参数不进配方、合成时取流程里的——不打「尚未设定」、
+// 老配方里存过的同名键静默不用（不报「流程里已经不存在」）；换到全缺省的新配方它也是训练过的那份
+TEST_CASE("P2-f2a recipe layer: a solution scoped station keeps the flow's params on compose, is not extracted, and is never marked unset") {
+    Solution flow = makeFlowDoc();
+    StationDef cal;   // 20261026 ZJH 方案级工位：一个轮廓匹配，流程里训过的那份参数
+    cal.strName = QStringLiteral("装配1·标定点1");
+    cal.extra.insert(QLatin1String(kSolutionScopedKey), true);
+    FlowNode mk;
+    mk.strName = QStringLiteral("Mark");
+    mk.strType = QStringLiteral("ShapeMatch");
+    mk.params.set(QStringLiteral("minScore"), 0.77);
+    mk.extra.insert(QStringLiteral("recipeUnset"), true);   // 20261026 ZJH 底稿是上一次合成的产物（带着标记）：合成要把它清掉
+    cal.flow.nodes << mk;
+    flow.stations << cal;
+    RecipeDoc recipe = makeRecipe(0.62);
+    ParamSet psOld;   // 20261026 ZJH 老配方里存过这个节点（升级前随配方存的）
+    psOld.set(QStringLiteral("minScore"), 0.11);
+    recipe.mapParams.insert(RecipeDoc::paramKey(cal.strName, QStringLiteral("Mark")), psOld);
+    Solution out;
+    QString strErr;
+    QStringList lstWarn;
+    REQUIRE(composeSolution(flow, recipe, docRegistry(), &out, &strErr, &lstWarn));
+    const StationDef* pCal = out.station(cal.strName);
+    REQUIRE(pCal != nullptr);
+    CHECK(pCal->flow.nodes.at(0).params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.77));   // 20261026 ZJH 流程那份
+    CHECK_FALSE(pCal->flow.nodes.at(0).extra.contains(QStringLiteral("recipeUnset")));
+    CHECK(lstWarn.isEmpty());   // 20261026 ZJH 老配方的同名键不报
+    // 20261026 ZJH 全缺省的新配方（一个键都没有）：照样是流程那份、不打标记
+    RecipeDoc blank;
+    blank.strName = QStringLiteral("新品");
+    blank.strFlow = flow.strName;
+    Solution out2;
+    REQUIRE(composeSolution(flow, blank, docRegistry(), &out2, &strErr));
+    CHECK(out2.station(cal.strName)->flow.nodes.at(0).params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.77));
+    CHECK_FALSE(out2.station(cal.strName)->flow.nodes.at(0).extra.contains(QStringLiteral("recipeUnset")));
+    CHECK(out2.station(QStringLiteral("工位1"))->flow.nodes.at(1).extra.value(QStringLiteral("recipeUnset")).toBool());   // 20261026 ZJH 对照：普通工位照打
+    // 20261026 ZJH 抽取不收方案级工位
+    const RecipeDoc saved = extractRecipe(out, flow.strName, QStringLiteral("φ12"));
+    CHECK_FALSE(saved.mapParams.contains(RecipeDoc::paramKey(cal.strName, QStringLiteral("Mark"))));
+    CHECK(saved.mapParams.contains(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("轮廓匹配"))));
+    CHECK(isSolutionScopedStation(cal));
+    CHECK_FALSE(isSolutionScopedStation(flow.stations.at(0)));
 }

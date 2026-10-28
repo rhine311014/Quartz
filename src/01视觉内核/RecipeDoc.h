@@ -28,6 +28,7 @@
 //    配方是"装载期"的概念，运行期根本不知道有这回事。
 //
 // 老格式零迁移：加载器仍然认整份 `.json`（仓库里那 10 份、以及用户现场那份照旧能开）。
+#include "FileFormat.h"   // 20261024 ZJH P2-a5：nVersion 缺省 = 本程序的配方格式
 #include "Solution.h"
 #include "ToolRegistry.h"
 #include "abi/ParamSet.h"
@@ -38,9 +39,16 @@
 
 namespace quartz::vision {
 
+// 20261026 ZJH P2-f2a（设计 2026-10-26-quartz-p2f2-calib-first-design.md 裁定 P2f2-2）：工位附加键——方案级工位（装配的标定点位置工位：标定与配方 / 品种无关）。
+// 它的节点参数不进配方（extractRecipe 不收）、合成时保留流程里那份（composeSolution 不覆盖、不打「本配方尚未设定」、老配方里的同名键静默不用）
+inline constexpr const char* kSolutionScopedKey = "solutionScoped";
+// 20261026 ZJH 这个工位是不是方案级
+bool isSolutionScopedStation(const StationDef& station);
+
 // 20260922 ZJH 一份配方。它**不含**工位与拓扑——那些在它引用的那个流程里
 struct RecipeDoc {
-    int         nVersion = 1;       // 文档版本，与 Solution::nVersion 同一口径（20260927 ZJH ②-V1：读进来时的格式版本；写出一律写 kRecipeFormatVersion = 1）
+    int         nVersion = kRecipeFormatVersion;   // 文档版本，与 Solution::nVersion 同一口径（20260927 ZJH ②-V1：读进来时的格式版本；写出一律写 kRecipeFormatVersion）
+                                                   // 20261024 ZJH P2-a5：内存里新建的 = 本程序的格式（不带连线）；比 kConnInFlowVersion 旧 = 老配方，合成按老数据认
     QString     strName;            // 显示名，例如「φ8 小件」。下拉里显示的就是它
     QString     strFlow;            // 引用的**流程名**（不是文件名，也不是路径）——见 flowFileName()
     int         nRecipeNo = 0;      // 型号编号。0 = 没固化过，由目录扫描按顺序自动补（RecipeCatalog 既有规则）
@@ -73,6 +81,8 @@ struct RecipeDoc {
 //   · 合成产物：name 已经是配方名了，身份在 extra["flow"] 里
 // 这样合成产物也能**再次**当底稿合成（换配方就是这么走的），不会因为名字被换过就失败
 QString flowNameOf(const Solution& sol);
+// 20261024 ZJH P2-a5：这份方案是不是「流程 + 配方」合成的（extra 里有 flow）。老的单文件方案 = 假（一份文件就是全部，不分方案 / 配方两层）
+bool isRecipeLayered(const Solution& sol);
 
 // 20260922 ZJH **合成**：流程骨架 + 一份配方 → 一份可以直接跑的 Solution。
 // 对齐规则（三条都要，缺一条就会在现场咬人）：
@@ -84,8 +94,18 @@ QString flowNameOf(const Solution& sol);
 //     **也不是失败**：旧配方里留着已删节点的参数是无害的历史包袱
 // 只有两种情况算失败：流程本身不合法，或者配方引用的流程压根不是这一份（名字对不上）。
 // pWarn 收集"做了但你该知道"的事；返回 false 时 pErr 里是"没做成"的原因，两者不混用
+// 20261024 ZJH P2-a5（设计 P2a-11，用户 10-24 选 A）：**连线归方案**——连线键（connectionKeysFor）一律取流程里的，配方里写着也不用。
+// 老配方（版本 < kConnInFlowVersion）连线随配方存过：流程里那份靠不住（老程序把没设定的节点重置成缺省、
+// 连「尚未设定」标记一起写进了流程文件；或者流程压根没写这个键）时沿用配方里的，pWarn 记一句。
+// 流程那份靠得住、配方里的却不同 → 以流程为准，逐节点逐键写进 pConnConflicts（为空则进 pWarn）：
+// 判定规则的左右字段归流程、上下限仍在配方，对不上会误判——调用方要报警 + 审计，不能只进日志
 bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const ToolRegistry& registry,
-                     Solution* pOut, QString* pErr, QStringList* pWarn = nullptr);
+                     Solution* pOut, QString* pErr, QStringList* pWarn = nullptr, QStringList* pConnConflicts = nullptr);
+
+// 20261024 ZJH P2-a5：一份跑着的方案 → 要写进流程文件的那一份（名字换成流程名，摘掉配方独有的 flow / assetDir / recipeNo，
+// 摘掉各节点的「本配方尚未设定」标记——那是配方层的事，留在流程文件里会被合成当成「流程这份连线是缺省重置的」）。
+// 写流程文件的三处（存盘、另存为新配方、新建方案）都走它
+Solution flowDocOf(const Solution& sol, const QString& strFlowName);
 
 // 20260922 ZJH **这份方案的资产该写到哪个前缀下**（配方层 P2：资产分层）。
 // 全项目算资产相对路径的**唯一出处**，八个站点（节点设置的训练/掩模/负区域、模板包的四件）都走它。
@@ -109,8 +129,16 @@ QString assetPrefixOf(const Solution& sol);
 // 写的略有出入，这里是深思后的改动）：配方与它引用的流程是**一起部署**的——P4 要把它们拷到
 // 从机上，一个目录拷过去比两个目录各拷一次少一次出错机会，也不会出现"配方拷了、流程忘了"的半套。
 QString flowDirOf(const QString& strRecipeDir);
+// 20260922 ZJH 配方名 → 能当文件名/目录名用的安全串：名字来自用户输入，'/'、':'、'*' 这些在 Windows 上要么开出子目录、要么根本建不出文件。
+// 非字母数字与汉字一律换 '_'，长度也截断（路径总长有上限）。20261023 ZJH P2-a2：从 RecipeManager 挪出来，新建方案（app::writeNewSolution）同一口径
+QString safeRecipeFileStem(const QString& strName);
+// 20261021 ZJH HC13-P1（设计 R1-3 / R1-4）：pRecovered 非空 = 允许退备份——方案 / 配方文件读不了（打不开、JSON 坏、结构不认）时读 <路径>.bak，
+// 流程文件读不了时读它自己的 .bak；退了就往 pRecovered 里记一句（界面语言，调用方报警 + 审计）并把结果置脏（下次存盘修好主文件）。
+// 格式太新不退（不是损坏）。pRecovered 为空 = 与原来逐字相同（编辑器打开、比对盘上内容这类人在场的读不自动退）
+// 20261024 ZJH P2-a5：pConnConflicts 同 composeSolution（配方里的连线与方案不同、以方案为准的逐条说明）
 bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
-                      Solution* pOut, QString* pErr, QStringList* pWarn = nullptr);
+                      Solution* pOut, QString* pErr, QStringList* pWarn = nullptr, QStringList* pRecovered = nullptr,
+                      QStringList* pConnConflicts = nullptr);
 
 // 20260922 ZJH **两种格式都认的存盘出口**，与 loadSolutionFile 严格对称。
 //

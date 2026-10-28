@@ -34,6 +34,9 @@ public:
 
     // 20260914 ZJH 某条链路的档位变了（LinkBridge::linkStateChanged 的槽）。第一次见到的链路名自动建 chip
     void setLinkState(const QString& strLink, link::SessionState state);
+    // 20261018 ZJH Q13f-T5（设计 R9）：某条链路那头从机的产线状态（LinkBridge::slaveLineChanged 的槽）。在线时接在链路状态后面显示，
+    // 出错 / 停机字变红、tooltip 带原因；第一次见到的链路名同样自动建 chip
+    void setSlaveLine(const QString& strLink, bool bKnown, int nBits, const QString& strError);
     // 20260914 ZJH 某工位件号错位（bAligned=false）或复位恢复（true）。横幅与按钮按"还有没有错位的工位"刷
     void setPartAligned(const QString& strStation, bool bAligned, const QString& strWhy);
     // 20260914 ZJH 漏件累计。0 不占地方；非 0 是累计值不会自己降回去
@@ -51,11 +54,19 @@ signals:
 
 private:
     void applyTheme();   // 所有 chip 重上一遍色（Theme::changed 的槽 + 每次状态变化后）
+    QLabel* chipFor(const QString& strLink);   // 20261018 ZJH Q13f-T5：这条链路的 chip（没有就建；setLinkState 原来那段挪进来）
     void refreshBanner();
 
     QHBoxLayout*                               m_pLinksLayout = nullptr;
     QHash<QString, QLabel*>                    m_mapLinkChips;   // 链路名 → chip
     QHash<QString, link::SessionState>         m_mapLinkStates;
+    // 20261018 ZJH Q13f-T5：链路名 → 那头从机的产线状态（知不知道、状态位、出错原因）
+    struct SlaveLineView {
+        bool    bKnown = false;   // 20261018 ZJH 知道没有
+        quint16 nBits = 0;        // 20261018 ZJH 状态位
+        QString strError;         // 20261018 ZJH 出错原因
+    };
+    QHash<QString, SlaveLineView>              m_mapSlaveLines;  // 20261019 ZJH 链路名 → 那头从机的产线状态（主线程）
     QLabel*                                    m_pMissedChip = nullptr;
     QLabel*                                    m_pVerdictChip = nullptr;   // 全线判定：最近一件
     bool                                       m_bVerdictOk = true;        // applyTheme 按它上色

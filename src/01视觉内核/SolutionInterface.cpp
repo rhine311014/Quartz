@@ -12,6 +12,7 @@
 #include <QMetaType>
 #include <QSet>
 
+#include <algorithm> // 20261019 ZJH Q14e：std::clamp / std::min（多值转换）
 #include <cfloat>    // 20261015 ZJH FLT_MAX（REAL 的范围）
 #include <cmath>     // 20261015 ZJH std::llround、std::isfinite
 #include <cstdint>   // 20261015 ZJH INT32_MIN / INT32_MAX
@@ -161,6 +162,43 @@ void writeNodeExposes(FlowNode& node, const QVector<ExposeItem>& vecItems) {
     }
     if (arr.isEmpty()) node.extra.remove(QLatin1String(kExposeKey));             // 20261015 ZJH 空：删键（没开放过的节点逐字节不变）
     else node.extra.insert(QLatin1String(kExposeKey), arr);                      // 20261015 ZJH 写数组
+}
+
+// 20261021 ZJH Q17-P1：读节点上存的工具面板附加页签（键不在 / 不是对象 = 两张空表；数组里不是字符串的项跳过）
+void readNodeWsTabs(const FlowNode& node, QStringList* pParams, QStringList* pResults) {
+    const QJsonObject o = node.extra.value(QLatin1String(kWsTabsKey)).toObject();   // 20261021 ZJH 没有这个键 = 空对象
+    auto fnList = [&o](const char* szKey) {   // 20261021 ZJH 取一个数组里的字符串项
+        QStringList lst;
+        for (const QJsonValue& v : o.value(QLatin1String(szKey)).toArray()) {
+            if (v.isString() && !v.toString().isEmpty() && !lst.contains(v.toString())) lst << v.toString();   // 20261021 ZJH 去空、去重
+        }
+        return lst;
+    };
+    if (pParams) *pParams = fnList("params");     // 20261021 ZJH 参数页签的键
+    if (pResults) *pResults = fnList("results");  // 20261021 ZJH 结果页签的字段
+}
+
+// 20261021 ZJH Q17-P1：写回（去重保序）；两组都空就删键——没加过页签的节点逐字节不变
+void writeNodeWsTabs(FlowNode& node, const QStringList& lstParams, const QStringList& lstResults) {
+    auto fnArr = [](const QStringList& lst) {   // 20261021 ZJH 去空去重后的数组
+        QJsonArray arr;
+        QStringList lstSeen;
+        for (const QString& s : lst) {
+            if (s.isEmpty() || lstSeen.contains(s)) continue;
+            lstSeen << s;
+            arr.push_back(s);
+        }
+        return arr;
+    };
+    const QJsonArray arrP = fnArr(lstParams), arrR = fnArr(lstResults);
+    if (arrP.isEmpty() && arrR.isEmpty()) {   // 20261021 ZJH 两组都空：删键
+        node.extra.remove(QLatin1String(kWsTabsKey));
+        return;
+    }
+    QJsonObject o;   // 20261021 ZJH 只写非空的那组
+    if (!arrP.isEmpty()) o.insert(QStringLiteral("params"), arrP);
+    if (!arrR.isEmpty()) o.insert(QStringLiteral("results"), arrR);
+    node.extra.insert(QLatin1String(kWsTabsKey), o);
 }
 
 // 20261015 ZJH Q13c 评审 B-I4：换流程丢掉的开放项（按名字不分大小写比：删节点带走的；改名的节点附加键跟着走，名字还在）
@@ -470,6 +508,33 @@ QString truncateUtf8(const QString& str, int nBytes, bool* pbCut) {
 }
 }   // namespace
 
+// 20261019 ZJH Q14e：多值里的一个值按开放项类型转（同首值的口径：数值才转布尔 / 整数 / 浮点；布尔 / 整数不收非有限值、浮点不收 NaN；整数钳位取整、浮点钳到 FLT_MAX，文字截 32 字节）；转不了返回空
+static QVariant convertExposeValue(const QVariant& v, ExposeType eType) {
+    switch (eType) {   // 20261019 ZJH 按类型
+        case ExposeType::Bool:   // 20261019 ZJH 布尔
+            if (!isNumberLike(v) || !std::isfinite(v.toDouble())) return QVariant();   // 20261019 ZJH 文字 / NaN / 无穷：转不了
+            return v.toBool();   // 20261019 ZJH 非 0 即真
+        case ExposeType::Int:    // 20261019 ZJH 16 位整数
+        case ExposeType::DInt: {   // 20261019 ZJH 32 位整数
+            if (!isNumberLike(v)) return QVariant();   // 20261019 ZJH 文字：转不了
+            const double d = v.toDouble();   // 20261019 ZJH 要转的数
+            if (!std::isfinite(d)) return QVariant();   // 20261019 ZJH NaN / ±无穷：转不了（评审 B-D6：同首值 toBoundedInt 的口径）
+            const double dLo = eType == ExposeType::Int ? -32768.0 : static_cast<double>(INT32_MIN);   // 20261019 ZJH 下限
+            const double dHi = eType == ExposeType::Int ? 32767.0 : static_cast<double>(INT32_MAX);    // 20261019 ZJH 上限
+            return static_cast<qint32>(std::llround(std::clamp(d, dLo, dHi)));   // 20261019 ZJH 先在 double 上钳再取整（MSVC llround 超范围返回 0）
+        }
+        case ExposeType::Real: {   // 20261019 ZJH 32 位浮点
+            if (!isNumberLike(v)) return QVariant();   // 20261019 ZJH 文字：转不了
+            const double d = v.toDouble();   // 20261019 ZJH 要转的数
+            if (std::isnan(d)) return QVariant();   // 20261019 ZJH NaN：转不了
+            return QVariant::fromValue(static_cast<float>(std::clamp(d, static_cast<double>(-FLT_MAX), static_cast<double>(FLT_MAX))));   // 20261019 ZJH 钳到 float 范围（含 ±无穷）
+        }
+        case ExposeType::String:   // 20261019 ZJH 定长文字
+            return truncateUtf8(v.toString(), kExposeStringBytes, nullptr);   // 20261019 ZJH 截到 32 字节以内、不劈字
+    }
+    return QVariant();   // 20261019 ZJH 不会到这里（枚举已穷举）
+}
+
 // 20261015 ZJH 从一轮的结果表里抄一项开放结果的值：按类型转换并打标志（本轮算出、有效、多值、转不了、越界、截断）
 ExposedValue captureExposedValue(const ExposeItem& item, const abi::ResultTable& table) {
     ExposedValue out;              // 20261015 ZJH 这一项这一轮的值
@@ -488,7 +553,13 @@ ExposedValue captureExposedValue(const ExposeItem& item, const abi::ResultTable&
         out.nFlags |= exposeflag::kEmpty;  // 20261015 ZJH 标「空列表」，与「没写」区分开
         return out;  // 20261015 ZJH 值留空、不置有效
     }
-    if (lst.size() > 1) out.nFlags |= exposeflag::kMulti;   // 20261015 ZJH 多个值：只取第一个（同 MERLIC 元组只传首值）
+    if (lst.size() > 1) {   // 20261015 ZJH 多个值：只取第一个（同 MERLIC 元组只传首值）
+        out.nFlags |= exposeflag::kMulti;   // 20261015 ZJH 标「多值」
+        // 20261019 ZJH Q14e（设计 R4）：界面的表格 / 函数图要整串——前 kExposeMaxValues 个逐个按同一类型转（转不了的留空）
+        const int nTake = static_cast<int>(std::min<qsizetype>(lst.size(), kExposeMaxValues));   // 20261019 ZJH 抄几个
+        out.lstValues.reserve(nTake);   // 20261019 ZJH 预留
+        for (int i = 0; i < nTake; ++i) out.lstValues << convertExposeValue(lst.at(i), item.eType);   // 20261019 ZJH 逐个转
+    }
     const QVariant& first = lst.first();                 // 20261015 ZJH 第一个值
     switch (item.eType) {   // 20261015 ZJH 按类型转
         case ExposeType::Bool:  // 20261015 ZJH 布尔：数值非 0 即真

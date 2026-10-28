@@ -8,8 +8,11 @@
 //   · IO（M9 C6d）：方案里的 IO 设备；右栏看各路输入、点按钮开关输出、调光源亮度（手动写入由组合根记审计）。IO 页可见时每 300 ms 回读一次。
 //   · 运动（Q11b-T5）：方案里的运动设备；右栏看连接、状态位、各轴位置，按步长点动、停止全部轴、复位故障（点动经装配工位的触发中枢借用，
 //     点动 / 停止 / 复位由组合根记审计；停止不要权限）。运动页可见时每 300 ms 回读一次。
+//   · 通讯（Q15b）：通讯插件实例（CommPage：增删、改参数、启停、看日志）与两条内置条目的状态；走组合根给的 CommHooks（10应用/DeviceCommHooks），
+//     要「通讯设置」权限（EditComm）。页可见时每 1 s 刷一次计数。
 // 形态同节点设置窗口：非模态顶层窗口、关窗只隐藏（组合根栈上单例）。**不认识装配层**——参数描述、在线改参、预览、重建、枚举、相机状态
 // 都走组合根给的钩子（main.cpp 接），本类只读写方案（Solution 的写回接口自己置脏、记审计）。改参要「设备设置」权限（EditDevice），提交时再查一次
+#include "CommUiTypes.h"   // 20261020 ZJH Q15b：通讯页的界面侧类型与钩子
 #include "DeviceFeatureModel.h"
 #include "StationBindingModel.h"
 
@@ -33,6 +36,7 @@ class QTimer;
 
 namespace quartz::ui {
 
+class CommPage;   // 20261020 ZJH Q15b-P2 通讯页
 class ImageViewPort;
 class PreviewBridge;
 
@@ -101,7 +105,12 @@ struct DeviceHooks {
     std::function<bool(const QString& strDevice, QString* pErr)> fnMotionHalt;
     std::function<bool(const QString& strDevice, QString* pErr)> fnMotionRelease;
     std::function<bool(const QString& strDevice, QString* pErr)> fnMotionReset;
+    // 20261020 ZJH Q15b-P1：「通讯」页的钩子（组合根的 installCommHooks 装；各成员为空 = 对应功能做不了）
+    CommHooks comm;
 };
+
+class UndoSession;   // 20261025 ZJH P2-b3：方案会话的撤销栈
+struct CommUndoStep;  // 20261025 ZJH P2-b3b：通讯页登记的一步
 
 class DeviceWindow : public QWidget {
     Q_OBJECT
@@ -110,7 +119,28 @@ public:
     ~DeviceWindow() override;
 
     void open();      // 两页都按方案现况刷新，显示并置前
+    // 20261027 ZJH P2-h3（设计 docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md）：挂成主窗口调机态的一页时用这两个——
+    // enterPage = open 去掉显示 / 置前（主窗口按页号摆它）；leavePage = 原来关窗做的事（防抖中的改动写掉、退预览、停回读、通讯页交改动）
+    void enterPage();
+    void leavePage();
     void refresh();   // 只刷新不弹窗（换型之后窗口开着时用）
+    // 20261025 ZJH P2-b3（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md「b3 细则」）：方案会话的撤销栈——调机态改的相机参数、
+    // 工位绑定 / 触发 / IO / 输出、加相机、导入采集序列登记进去；撤 / 重做之前先把还在防抖的改动写掉。nullptr = 不登记
+    void setUndoSession(UndoSession* pSession);
+    // 20261025 ZJH P2-b3 评审 1 / 9：快照还原之后组合根叫（结构变了的在重装之后）——按方案重读相机列表、参数表、工位表、采集序列（不重新枚举相机、
+    // 不碰 IO / 运动页）；bStructural 真：重装已做，参数页排着的结构重装作废（不再重装一次、不说「已重装生效」）
+    void refreshAfterUndo(bool bStructural);
+    // 20261026 ZJH P2-c3 评审 I4：别处（图像源页）改了这台相机的参数——开着、看的正是它才重建参数表；先把这里防抖中的改动写掉（不吞掉）
+    void refreshFeatureTableFor(const QString& strCamera);
+    // 20261025 ZJH P2-b3 评审 13：本窗口是顶层窗口，主窗口的 Ctrl+Z 在这里不响应——自己挂快捷键，经组合根走主窗口同一条撤 / 重做路；
+    // fn 交回给人看的那句（写当前页的页脚），*pOk = 撤成了、没有告警。
+    // 20261027 ZJH P2-h3：挂成主窗口的页（不是顶层窗口）时不建——主窗口自己的 Ctrl+Z 管得着这里，两个同键快捷键在同一个窗口里会互相顶掉（谁都不响）
+    void setUndoRedoFn(std::function<QString(bool bUndo, bool* pOk)> fn);
+    // 20261020 ZJH Q15b-P2：通讯插件宿主的两条推送（09 收不到 10 的信号类型，组合根 connect 过来）——实例变了 / 某实例日志多了
+    void commInstancesChanged();
+    void commLogChanged(int nId);
+    CommPage* commPageForTest() const { return m_pCommPage; }   // 20261020 ZJH 只给用例：通讯页本身
+    bool showCommPageForTest();                                 // 20261020 ZJH 只给用例：切到通讯页（与点页签同一条路）
 
 signals:
     void solutionEdited();   // 方案被改了（已置脏）：组合根据此让别的窗口跟着刷新
@@ -119,6 +149,13 @@ protected:
     void closeEvent(QCloseEvent* pEvent) override;   // 关窗先退预览，别把相机丢在预览里
 
 private:
+    bool undoRecording() const;   // 20261025 ZJH P2-b3：此刻改的要不要登记（有会话且调机态）
+    QLabel* currentPageStatus() const;   // 20261025 ZJH P2-b3：当前页的页脚（撤 / 重做结果写这里）
+    void recordCommStep(const CommUndoStep& step);   // 20261025 ZJH P2-b3b：通讯页的一步登记进会话（撤 / 重做之后通讯页跟上）
+    void flushPendingForUndo();   // 20261025 ZJH P2-b3：撤 / 重做之前——相机参数、工位表还在防抖的当场写掉
+    // 20261025 ZJH P2-b3：撤 / 重做一组即时相机参数：逐个下发给相机、方案里放回（方案值 Undefined = 原来没设）；下发失败交回假
+    struct LiveFeatureChange { QString strKey; QString strCamValue; QJsonValue jvPlan; };
+    bool applyLiveFeaturesForUndo(const QString& strCam, const QVector<LiveFeatureChange>& vecChanges, QString* pWhy);
     // ---- 相机页 ----
     QWidget* buildCameraPage();
     void refreshCameraList();                 // 方案里的相机
@@ -172,6 +209,12 @@ private:
 public:
     // 20261014 ZJH Q10c-T4 用例口子（与点按钮同一条路，跳过选文件框）：导入一份文件；bConfirmOverwrite = 重名时替人答「覆盖」与否
     bool importAcqFileForTest(const QString& strPath, bool bConfirmOverwrite);
+    // 20261025 ZJH P2-b3 用例口子：相机页的参数表 / 相机列表 / 发现列表、工位表、「加入方案」（与点按钮同一条路）
+    QTableWidget* featureTableForTest() const { return m_pFeatTable; }
+    QListWidget* cameraListForTest() const { return m_pListCams; }
+    QListWidget* foundListForTest() const { return m_pListFound; }
+    QTableWidget* stationTableForTest() const { return m_pStationTable; }
+    void addFoundCameraForTest() { onAddFoundCamera(); }
     QTableWidget* acqTable() const { return m_pAcqTable; }   // 20261014 ZJH 列表（用例读行）
     QString acqStatusText() const;                           // 20261014 ZJH 页脚的字（用例核导入结果）
     QStringList acqParamSetRowsForTest() const;              // 20261014 ZJH 评审 B-I5：参数集表的行（「相机|集|参数」）
@@ -202,6 +245,12 @@ private:
 
     vision::Solution&            m_solution;
     DeviceHooks                  m_hooks;
+    UndoSession*                 m_pUndoSession = nullptr;     // 20261025 ZJH P2-b3：方案会话的撤销栈（没接 = 不登记）
+    bool                         m_bFlushRegistered = false;   // 20261025 ZJH P2-b3 评审 12：落盘回调只挂一次
+    // 20261025 ZJH P2-b3 评审 5：防抖中的改动是不是在调机态改的——登记与否按改的那一刻（切生产态时 main 先切模式再关窗，关窗那次落盘已是生产态）
+    bool                         m_bFeatEditInSetup = false;
+    bool                         m_bStationEditInSetup = false;
+    std::function<QString(bool, bool*)> m_fnUndoRedo;          // 20261025 ZJH P2-b3 评审 13：窗口里的 Ctrl+Z / Ctrl+Y 走这里
     PreviewBridge*               m_pBridge = nullptr;
     QTabWidget*                  m_pTabs = nullptr;
     // 相机页
@@ -265,6 +314,7 @@ private:
     QLabel*                      m_pLblMotion = nullptr;       // 20261014 ZJH 运动页页脚（操作反馈、出错；轮询不覆盖）
     QTimer*                      m_pMotionTimer = nullptr;     // 20261014 ZJH 运动页可见时 300 ms 一次 pollMotion
     QString                      m_strMotionShown;             // 20261014 ZJH 右栏当前按哪台设备建的（空 = 没建）
+    CommPage*                    m_pCommPage = nullptr;        // 20261020 ZJH Q15b-P2 通讯页
 };
 
 }

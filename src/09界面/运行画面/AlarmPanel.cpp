@@ -1,5 +1,6 @@
 // 20260915 ZJH M3-T5：报警面板（见 AlarmPanel.h 头注）
 #include "AlarmPanel.h"
+#include "PermGuard.h"   // 20261019 ZJH Q14b（设计 R7）：确认报警先过能力闸
 #include "Theme.h"
 
 #include <QDateTime>
@@ -47,7 +48,11 @@ AlarmPanel::AlarmPanel(QWidget* pParent) : QWidget(pParent) {
     m_pTable->setWordWrap(false);
     pLayout->addWidget(m_pTable, 1);
 
-    connect(m_pAckAll, &QPushButton::clicked, this, [this] { if (m_pCenter) m_pCenter->ackAll(); });
+    // 20261019 ZJH Q14b（设计 R7）：确认先过能力闸——三种角色现在都有、等于不拦；角色表以后可配时不用再改这里
+    connect(m_pAckAll, &QPushButton::clicked, this, [this] {
+        if (!PermGuard::instance().require(Capability::AckAlarm)) return;   // 20261019 ZJH 没这个能力（登录框里取消了）：不确认
+        if (m_pCenter) m_pCenter->ackAll();   // 20261019 ZJH 全部确认
+    });
     connect(&Theme::instance(), &Theme::changed, this, &AlarmPanel::scheduleRebuild);
     // 20260915 ZJH 「确认」不再是每行一颗 QPushButton（setCellWidget 是整张表里最贵的一项），改成最后一列的可点格：
     // 点到未确认行的那一格就确认。行的 id 存在该格的 UserRole 里
@@ -56,7 +61,10 @@ AlarmPanel::AlarmPanel(QWidget* pParent) : QWidget(pParent) {
         QTableWidgetItem* pCell = m_pTable->item(nRow, kColAck);
         if (!pCell) return;
         const quint64 nId = pCell->data(Qt::UserRole).toULongLong();
-        if (nId != 0) m_pCenter->ack(nId);   // ack → changed → scheduleRebuild
+        if (nId == 0) return;   // 20261019 ZJH 已确认的行（格子里没有编号）
+        // 20261019 ZJH Q14b（设计 R7）：先过能力闸；编号先取出来（登录框是嵌套事件循环，其间表会重建、格子指针作废）
+        if (!PermGuard::instance().require(Capability::AckAlarm)) return;
+        if (m_pCenter) m_pCenter->ack(nId);   // ack → changed → scheduleRebuild
     });
     m_pRebuildTimer = new QTimer(this);
     m_pRebuildTimer->setSingleShot(true);
@@ -95,7 +103,8 @@ void AlarmPanel::rebuild() {
     m_pTable->setRowCount(static_cast<int>(vec.size()));
     for (int i = 0; i < vec.size(); ++i) {
         const AlarmRecord& r = vec[i];
-        const QColor color = r.bAcked ? t.colorTextDim : (r.level == AlarmLevel::Error ? t.colorNgText : t.colorAccent);
+        // 20261022 ZJH 界面 P1-e（审核 V8）：警告行改琥珀（原来用强调蓝，与顶栏报警徽标的黄、「确认」那一格的蓝链接撞成一片）——红 = 错误、琥珀 = 警告、灰 = 已确认
+        const QColor color = r.bAcked ? t.colorTextDim : (r.level == AlarmLevel::Error ? t.colorNgText : t.colorWarnText);
         auto* pTime = new QTableWidgetItem(QDateTime::fromMSecsSinceEpoch(r.nTsMs).toString(QStringLiteral("MM-dd HH:mm:ss")));
         auto* pLevel = new QTableWidgetItem(r.level == AlarmLevel::Error ? tr("错误") : tr("警告"));
         auto* pSource = new QTableWidgetItem(r.strSource);

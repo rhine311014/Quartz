@@ -1,6 +1,75 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-15 23:20
+> 保存时间: 2026-10-28 11:25
+> 触发原因（最新）: 用户 10-28 11:16「都进行合并」——**P2 终审通过**：裁定 h-6、h-10（连同「更多设置…」保留、生产态改模板先进调机）、h-12 都照现状；**p2-zero-commission `--no-ff` 本地合进 main**（main 63d06a9f 是它的祖先、无冲突；带进 Q13e、Q13f、Q14、Q15、Q16、Q17、HC13、界面 P1、P2 与子进程退出修复共 70 个首父提交；不推送）。fix/ui-child-exit 分支与工作树已删。下一步 P3（用户定何时开），推送等用户说。
+> 触发原因（最新）: 用户 10-28 点头——**界面子进程退出卡死修复（fix/ui-child-exit，cc666835）`--no-ff` 并进 p2-zero-commission**（冲突三处两边各留；TestAsmUi.cpp 合起来超节数上限，只给它开 /bigobj；构建 0 警告，全量 4646 例 ×2 全绿；不推送）。P2 仍等终审：要拍的是裁定 h-10、h-12、h-6 与合 main 时机；终审汇报网页 https://claude.ai/artifact/UR4qH4nZwZqWKbEV4nWsEM
+> 触发原因（最新）: 里程碑——**P2-h6 生产视图同窗替换做完并本地提交**（评审（Sonnet）重要 3 条与次要按条修；变异 18 处 17 红（存活 1 处写成取舍：露出时趋势图重画看不到）；全量 4639 例 ×2 全绿）。P2-h 六块做完（P2 里程碑 4 完成），下一步写终审汇报。
+> 触发原因（最新）: 里程碑——**P2-h5 进调机一个闸门框做完并本地提交**（变异 14 处全红（首轮存活 1 处补用例复跑红）；全量 4639 例 ×2 全绿）。下一步 h6 生产视图同窗替换（新类与补丁已备好）。
+> 触发原因（最新）: 里程碑——**P2-h4 节点设置窗口退出常用入口做完并本地提交**（变异 13 处全红（首轮存活 1 处补断言复跑红）；全量 4638 例 ×2 全绿）。下一步 h5 进调机一个闸门框（新类与补丁已备好）。
+> 触发原因（最新）: 里程碑——**P2-h3 设备页、对位页做完并本地提交**（变异 17 处 15 红（2 处写成等价：换人离页那一支按现在的角色表走不到；子页摘下名单里那一项与 applyPanels 的总名单重复，同 h1 W3）；全量 4638 例 ×2 全绿）。下一步 h4 节点设置窗口退出常用入口（补丁 `.tmp_test/p2h/h4_*.py` 已备好）。
+> 触发原因（最新）: 里程碑——**P2-h2 系统设置页做完并本地提交**（变异 26 处全红（首轮存活 3 处补用例复跑红）；全量 4637 例 ×2 全绿）。下一步 h3 设备页、对位页（补丁 `.tmp_test/p2h/h3_*.py` 已备好）。
+> 触发原因（最新）: 里程碑——**P2-h1 配方管理两栏页做完并本地提交**（变异 25 处 23 红（首轮 20 红、W5 写法编不过换写法、3 处存活补用例复跑红；2 处写成等价：子页摘下名单里那一项与 applyPanels 的总摘下名单重复——离开配方页一定先过它；换人离页那一句按现在的角色表走不到——丢了增删改配方的人也丢了进调机，先被踢回生产态）；全量 4636 例 ×2 全绿）。下一步 h2 系统设置页（新类与接线补丁已在工作区 / `.tmp_test/p2h/h2_*.py`）。
+> 触发原因（最新）: 里程碑——**A4 训练通道与部署做完并本地提交，里程碑 3（A1–A4）完成**（变异 内核 / 界面库 66 处 + 插件 1 处全红（首轮存活 1 处：一次一单的拒因没核，补了断言复跑红）；全量 4636 例 ×2 全绿）。下一步 P2-h 窗口压平（设计 `2026-10-27-quartz-p2h-window-flatten-design.md`，h1 配方管理两栏页的草稿在 `.tmp_test/p2h/`，摸底 scratchpad `p2h-survey.md`）。
+> 触发原因（最新）: 里程碑——**A3 AI 工具样本库做完并本地提交**（变异 61 处 60 红（存活 1 处写成等价：撤 / 重做那条路上 refreshWorkspace 已经刷新了样本页，undoRedoStep 里那一句是多余的）；全量 4623 例 ×2 全绿）。下一步 A4 训练通道（补丁与用例草稿在 `.tmp_test/a4/`，设计 `2026-10-27-quartz-a4-train-deploy-design.md`）→ P2-h。
+> 触发原因（最新）: 里程碑——**A1 工具库「AI」类与深度 OCR 做完并本地提交**（变异 插件 22 处 17 红 + 界面库 14 处 13 红（存活 6 处写成取舍：置信度取最小两处与模型档 / 判键 / 失败缓存在本机看不出、目录别名搜索本来就命中）；全量 4615 例 ×2 全绿）。下一步按计划 A3 样本库 → A4 → P2-h，块与块之间不停。见 P2 里程碑那一节「A1 已提交」一行。
+> 触发原因（最新）: 里程碑——**A2 找顶点 AI 边缘与拍照位置定位方式做完并本地提交**（变异 插件 38 处 32 红 + 内核 / 界面 42 处 41 红（存活 7 处写成取舍：合成件上分不出的 6 处、切品种那处没用例）；全量 4609 例 ×2 全绿）。下一步按计划 A1（AI 工具类目 + 深度 OCR）→ A3 → A4 → P2-h，块与块之间不停。见 P2 里程碑那一节「A2 已提交」一行。
+> 触发原因（最新）: 里程碑——**P2-g 目标+对象与上料定位做完并本地提交，里程碑 2（P2-f2 / P2-g）完成**（变异 首轮 50 处 47 红（2 处存活补测、1 处写坏的换掉）+ 修正后 16 处（1 处存活补测后复跑红）——全红；全量 4601 例 ×2 全绿）。下一步按计划 A2 → A1 → A3 → A4 → P2-h（计划 `docs/superpowers/plans/2026-10-23-p2-zero-commission-plan.md`）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-f2 先标定再做产品 Mark 做完并本地提交**（变异 35 + 9 处全红；全量 4583 例：修设计器场景前两遍各红 2 条（新建方案 / 左栏场景按旧位置数，已改）；改后两遍各红 1–2 条，都是本段没碰的计时偶发（记录库读连接 5 s 内没看到提交——单跑 3 次也红 1 次；BV 引擎 P2 的 150 ms 窗口——单跑 3/3 绿），已另挂待办）。下一步 P2-g 目标+对象（设计 `2026-10-26-quartz-p2g-target-ref-design.md`；g1 / g2 / g3 补丁与用例草稿在 `.tmp_test/p2g/`）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-t3 / t4 / t5 做完并本地提交，P2-t 完成**（变异 34 处全红；全量 4571 例 ×2（第一遍机台页场景打出 PASS 后子进程退出超时 1 次，即已知的退出挂住，第二遍全绿））。下一步（里程碑 2）P2-f2 先标定（设计 `2026-10-26-quartz-p2f2-calib-first-design.md`；f2a / f2b / f2c 补丁草稿在 `.tmp_test/p2f2/`）→ P2-g（设计 `2026-10-26-quartz-p2g-target-ref-design.md`）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-t1 / t2 模板参数自动值读回与效果条做完并本地提交**（变异 41 处全杀；全量 4555 条两遍全绿）。下一步 P2-t3 判据变差 + 实拍定自动值、t4 改了马上重训、t5 点选擦边（补丁与用例草稿在 `.tmp_test/p2t/`，设计 `2026-10-26-quartz-p2t-template-params-design.md`）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-d 测量框随定位基准换算做完并本地提交**（变异 32 处（30 + 补测复跑 2）：30 杀，2 处等价（退出本地结果态时基准一并清掉、奇异检查对 NaN 也拒）；全量 4545 条两遍全绿）。下一步 P2-t 模板参数自动 / 手动、改了就生效（计划 §2 P2-t）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-e2b 装配按相机合格做完并本地提交，P2-e 完成**（变异 20 处 19 红、1 处等价；全量 4540 条第一、三遍全绿（第二遍 Q17-P4 检查器场景在切品种那步偶发挂住一次，单跑 15 遍复现不出、与本段无关，已另挂待办））。下一步 P2-d 测量框随定位基准换算（设计 `docs/superpowers/specs/2026-10-26-quartz-p2d-roi-base-design.md`；d1 纯函数与用例草稿在 `.tmp_test/p2dfiles/`；摸底 scratchpad `p2d-survey.md`）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-e2a 多相机工位每台一格做完并本地提交**（格子规划、图元按相机分、显示出口逐台缩图；变异 29 处 28 红（1 处照出多余的重画、已删）；全量 4537 条两遍全绿）。下一步 P2-e2b 装配按相机合格（草稿 `.tmp_test/p2e2bfiles/`）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-e1 单机整线判定做完并本地提交**（参与工位各一条 = 一件、按件号 / 按计数、超时缺席判 NG、整线条；评审重要 7；变异 34 处 33 红、1 处等价；全量 4532 条两遍全绿）。下一步 P2-e2 按相机出画面（草稿：多相机每台一格 `.tmp_test/p2e2files/`、装配按相机合格 `.tmp_test/p2e2bfiles/`）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-c4 做完并本地提交，P2-c 完成**（新建方案 / 加工位多相机、每台一个图像源、曝光 µs 显示；评审重要 4；全量 4518 条两遍全绿）。下一步 P2-e 生产画面（设计 `docs/superpowers/specs/2026-10-26-quartz-p2e-production-design.md`；e1 整线判定的纯逻辑 / 文字 / 用例与接线脚本在 `.tmp_test/p2c3keep/`）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-c2 多相机工具副标题做完并本地提交**（框上写读哪台相机；评审重要 4；变异 10 处全红（第一轮存活 3 处补用例后变红）；全量 4517 条两遍全绿）。下一步 P2-c4（新建方案 / 加工位多相机、makeInspectionStation 每台一个图像源、对位窗口与 BV 模板曝光显示 µs）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-c3 图像源页就地改相机做完并本地提交**（曝光 / 增益改了就生效一步撤销、像素当量 + 去标定、图像源读哪台下拉、签名比对跟上；评审严重 1 / 重要 7；变异 27 处 26 红；全量 4516 条两遍全绿）。下一步 P2-c2 多相机工具副标题（改动脚本在 `.tmp_test/p2c3keep/c2.py`）→ c4。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-c1 运行时多相机检测工位做完并本地提交**（帧挂同组帧、工位凑组、图像源按相机挑帧、相机表统一、软触发戳全部相机；评审严重 2 / 重要 3；变异 32 处 30 红；全量 4513 条两遍全绿）。下一步 P2-c3 图像源页签就地改相机（底层写口与页控件草稿在 `.tmp_test/p2c3/`）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-b5c 标定与引擎变量进撤销栈做完并本地提交，P2-b 完成**（补偿量 / EWMA / 抓取位 / 示教槽各一步、发标定后等完成登记、CalibWizard 保存一步；撤 / 重做前核之后又被改过；评审重要 4；变异 16 处全红；全量 4505 条两遍全绿）。下一步 P2-c 相机就地改与多相机检测工位（设计 `docs/superpowers/specs/2026-10-26-quartz-p2c-multicam-design.md`）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-b5b 对位进撤销栈做完并本地提交**（结构项连同品种表、品种项、切当前品种各一步，撤前先落停手里的结构改动，对位窗口 Ctrl+Z，BV 导入清栈；评审重要 6 / 次要 4；变异 14 处全红；全量 4500 条两遍全绿）。接着 b5c 标定结果与引擎变量。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-b5a 装配进撤销栈做完并本地提交**（位置表 / 卡槽 / 机台 / 机台图、向导新建删除改设置、一键调优、界面换品种各一步，撤之前先落停手里的改动；评审重要 3 / 次要 6；变异 13 处全红（第一轮存活 2 处补断言后变红）；全量 4499 条两遍全绿）。接着 b5b 对位、b5c 标定与引擎变量。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-b4c BV 模板条与老节点设置窗口进栈做完并本地提交，P2-b4 完成**（条上各动作一步、推迟写回并进原步、欠着写回拒撤；节点设置窗口开窗到关窗一步；评审严重 2 / 重要 3 / 次要 6；变异 27 处全红（第一轮存活 1 处补页签断言后变红）；全量 4497 条两遍全绿）。接着 b5（装配 / 对位 / 标定）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-b4b2 模板页草稿进栈做完并本地提交，P2-b4b 完成**（框 / 掩模 / 负区域 / 原点 / 建模键 / 放弃改动各一步反向命令、同键合并、没变不压、撤别的条目先选过去；掩模会话里撤一笔、一笔没画放行到栈；重新框时撤销只退画框态；评审重要 1 / 次要 7；变异 28 处 27 红（第一轮存活 4 处：负区域比较、框位置比较、撤一笔真撤掉三处补断言后变红）；剩 1 处：退出画框态那一行与随后重挂工具里的收框重复（等价）；全量 4494 条两遍全绿）。接着 b4c（BV 模板条与老节点设置窗口）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-b4b1 模板页写方案的动作进栈做完并本地提交**（训练 / 撤回在回测做完点登记、撤训练连草稿放回、查找期参数连拖合一步不认工位、BV 参考点 / 拷贝 / 分开 / 加删模板 / 计数器各一步、训练回测中拒撤、快照还原后模板页跟上；评审重要 4 / 次要 4；变异 21 处 20 红（剩 1 处：还原后抬评估令牌与开新评估时自己抬的那次等价）；全量 4492 条两遍全绿）。用户 10-25 18:42「后面的开发计划直接一口气全部完成我只做终审」——接着 b4b2 → b4c → b5 → P2-c … P2-h 连续做。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-b4a 编辑器就地框选 / 训练 / 掩模进栈做完并本地提交**（一次会话一步、带原地覆盖的参考图 / 掩模字节；框选中撤销先收框；先写文件再套参数；期间栈动过不登记；大文件落临时目录；评审重要 6 / 次要 5；变异 30 处 29 红；全量 4489 条两遍全绿）。下一步 b4b 模板页各动作进栈。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-b3b 通讯插件实例进栈做完并本地提交，P2-b3 完成**（改 / 加 / 删反向命令：原编号、原配置、原开机启动加回、在跑的再起；动手前核对宿主、步带落定的样子；不碰方案的步推之前先核栈外写入；评审重要 3 / 次要 3；变异 34 处 32 红；全量 4485 条两遍全绿）。下一步 b4 模板与框进栈。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-b3a 设备窗口改动进栈做完并本地提交**（即时相机参数反向命令：撤销下发旧值、连拖合一步、掉线照样放回方案并告警；结构参数 / 工位表 / 加相机 / 导入采集序列快照步；撤之前先落盘防抖中的改动、落盘前先核栈外写入；合并代号修「撤 / 重做后被合进旧步」；窗口里 Ctrl+Z；评审重要 6 / 次要 8；变异 45 处全红；全量 4476 条两遍全绿）。下一步 b3b 通讯插件实例进栈。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-b2b 切配方进栈做完并本地提交，P2-b2 完成**（同一方案里切 / 新建配方反向命令、分出来的步对齐快照且重做不存回旧配方、换方案 / 新建方案 / 远程换型清栈、生产态不登记、换型保留方案回调（修「流程变了」回调换型后丢失）；评审严重 1 / 重要 3；变异 22 处全红；全量 4471 条两遍全绿）。下一步 b3 设备进栈。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-b2a 工位增删改名进栈做完并本地提交**（加 / 删工位结构快照步 + 兄弟配方文件快照、改名反向命令、按工位粒度套差量、底栏「撤销这一步」、撤不回去给「放弃撤销记录」、撤销拷出去的改名时收回源；评审重要 5 / 次要 6；变异 51 处 50 红；全量 4467 条两遍全绿）。用户「继续」。下一步 b2b 配方进栈（源码与用例脚本已备在 .tmp_test/b2/b2b_src.py、b2b_tests.py）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-b1 方案会话撤销栈做完并本地提交**（编辑器命令跨工位撤 / 重做、顶栏「↶ / ↷」与全窗口快捷键只在调机态、已应用改参事后登记（生产态不登记）、快照命令按差量还原、栈外写入清栈；评审严重 1 / 重要 5 全修 + 自查 1 处；变异 67 处 65 红（1 等价、1 防御性）；全量 4456 条两遍全绿）。用户「进P2B」。下一步 b2 工位与配方进栈。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-a5 第三块「工位改名」做完并本地提交，P2-a 全部完成**（左栏改名、同流程配方 / 布局 / 资产与版本库 / 标定文件 / 存图覆盖一起搬、失败整体退回；评审重要 4 / 次要 9 全修；变异 74 处 73 红（第一轮存活 4 处：净化名目录下非版本库路径被改名（代码改对）、别的流程配方根、键冲突遍历序（补用例）三处变红；只改大小写分两步搬在 Windows 上等价，写进取舍）；全量 4439 条两遍全绿）。用户 18:41「接着做 a5」。下一步 P2-b 撤销栈。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-a5 第二块「参数方案 / 配方小标」做完并本地提交**（工作区参数页签名字右边灰「方案」/ 紫「配方」，规则同合成；老单文件方案不标；变异 12 处全红；全量 4417 条两遍全绿）。用户 18:41「接着做 a5」。下一步工位改名：摸底清单已出（`docs/superpowers/specs/2026-10-24-quartz-station-rename-survey.md`），改名方案连几处待拍板的问题交用户。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-a5 第一块「工具连线归方案」做完并本地提交**（用户 15:20 选 A：连线取流程、配方不写；配方 / 流程格式升 3；老配方靠不住时沿用并置脏、冲突报警 + 审计；只接线不撤「尚未设定」；评审两轮严重 1 / 重要 5 全修；变异 43 处全红（第一轮存活 1 处：新建方案绕开 flowDocOf 时流程写成版本 1，补版本断言后变红）；全量 4415 条两遍全绿）。用户「OK继续开发」。下一步 a5 小标 + 工位改名。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-a4 顶栏「方案 ▾ / 配方 ▾」做完并本地提交**（方案下拉 + 新建方案、配方下拉按方案过滤 + 调机态新建配方（照抄 / 全缺省）、PLC 换型那句按控制块配置算；评审重要 1 / 次要若干全修、变异 17 处全红（第一轮存活 3 处补用例后变红）、全量 4399 条两遍全绿）。用户 12:04「接着做」。下一步 a5 改名 + 方案 / 配方小标（先摸底迁移清单）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-a3 调机态左栏工位增删 做完并本地提交**（左栏工位列表 + 「加工位」小框 + 删除工位；组合根 StationEdit：产线闸 → 改方案 → 清同流程其它配方的孤儿参数键 → 重装 → 重铺；评审重要 4 全修、变异 27 处 25 红（存活 2 处是装配工位忙的闸，台架造不出忙的装配器，写进取舍）、全量 4395 条两遍全绿）。用户 09:47「才用88%,继续开发」。下一步 a4 顶栏方案▾ / 配方▾。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-a2 新建方案框与入口 做完并本地提交**（「新建方案」第 2 级框 + 运行窗口 showNewSolutionDialog + 顶栏「新建方案…」+ 开机没方案不装示例线、库空先弹框；评审严重 1 / 重要 5 全修、变异 41 处 40 红（存活 1 处是删行的防御性判断，写进取舍；补用例时查出加行不滚的真缺陷已修）、全量 4388 条两遍全绿）。用户 02:13「接着做」。下一步 a3 左栏工位列表 + 组合根重装。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-a2 新建方案内核 做完并本地提交**（buildNewSolution / writeNewSolution + 底座 ScopedAuditMute；评审 A 轴 7 条全修、变异 39 处全红、全量 4385 条两遍（第一遍一条计时用例「显示出口收益」比值 9.1 抖红、单跑三次都过，第二遍全绿））。用户 23:42「还有百分之14」后接着做。下一步 a2 界面（「新建方案」框 + 无方案开机弹它）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-a1 新增 / 删除工位内核 做完并本地提交**；P2-a 小设计入库（五小块 a1–a5）。用户 22:23 定「先写小设计，再做第一小块，做完一块就提交一块」。下一步 a2 新建方案（额度紧，先问用户）。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**P2-f1 向导先标定可用 做完并本地提交**（分支 `p2-zero-commission`，叠在 `worktree-q16-tools` 尖 `0b977fd` 之上，不推送）；P2 规格 / 计划 / 原型 v13 同时入库。下一步 P2-a；用户周额度只剩约 15%，做完 P2-a 停下让用户看额度。见第 00000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 用户手动——**原型 v11 加 AI 功能**（8 条引导全绿，Artifact 第 11 版，取舍补 D-m / D-n），用户「OK原型保存本地，整理开发计划」→ **P2 开发计划成稿**（13 段含 AI 四段），待用户拍 Q0–Q9；之后用户「模板想修改参数怎么办」+ 桌面 DEMO「结合优化」→ **原型 v12 模板参数可改**，计划加段 P2-t；再「挪到右边改完参数实时生效」→ **v13**（参数右栏、改了就生效、效果画在图上，取舍 D-p）。见第 0000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 用户手动——**P1 已推送**（`0b977fd` → origin/worktree-q16-tools）；「从零调试主线」原型 10 版存进 `docs/prototypes/从零调试主线/`；**P2 规格起草完**（设计 + 取舍 D-a…D-l + 两份摸底），待用户看规格与 §5 待拍板 Q1–Q5。见第 000000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**界面审核 + P1 快修全部完成**（字体 / 选择器两处真 bug、右栏页签 + 顶栏报警徽标、添加工具免连线、顶栏「单次」、状态色、对话框深色标题栏），收尾提交即本节所在提交；P2（压平窗口，含节点设置窗口退役）/ P3（视觉体系）待用户点头。见第 00000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**HC13 审计缺口五条加固全部完成**（原子写 + 备份、慢等待离开界面线程、漏检记录、长跑脚本与取图线程守护、CSV / 导出 / MQTT 补发 / 日志归档 / 报警落盘），收尾提交即本节所在提交，等用户上工控机跑。见第 0000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**Q17 调机界面工具面板化（方案 A）全部完成**：检测工位拿掉右栏、参数全在工具面板页签上改，装配工位整宽阶段板 + 点卡片进节点工作区（P1–P4 + 两份评审修正：A 重要 4〔含崩溃 1〕/ 次要 9、B 严重 1 / 重要 10 / 次要 13；变异 52 处 47 红）；收尾提交即本节所在提交，叠在 Q16c `ed41722` 之上、未合 main、不推送。见第 000000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——**Q2–Q16 全部完成，交用户一次测**。Q16c 颜色与图像（新工具颜色识别 + 教颜色、几何校正按标定校正、预处理灰度映射、颜色提取拆通道 / 转灰度、图像变换两图拼接）全部完成（P1–P4 + 两份评审修正：A 重要 4 / 次要 10、B 严重 1 / 重要 11 / 次要 7；变异 103 处 99 红（存活 4 处：2 处等价、2 处互为双保险）），收尾提交即本节所在提交，叠在 Q16b `6deee96` 之上；Q13e–Q16c 在分支 `worktree-q16-tools`、未合 main、不推送。人工验收总清单 `docs/验收清单-Q2-Q16.md`。见第 00000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q16b 取样补齐（easyTouch 扩到斑点、三个匹配、一维码、二维码、OCR；斑点 Ctrl 放宽，匹配在模板制作页取样）全部完成（P1–P3 + 两份评审修正：A 重要 4 / 次要 7、B 重要 8 / 次要 6；变异 60 处 54 红，存活 6 处中 4 处补跑 / 补用例后变红、2 处等价），收尾提交即本节所在提交，叠在 Q16a `903fc41` 之上、未合 main、不推送；下一步 Q16c 颜色与图像（设计 / 取舍 / 计划与大部分源码、补丁已备，不在本提交里）。见第 0000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q16a 多目标与测量（斑点逐斑列表与排序、卡尺行间距、新工具「点集拟合」「数据历史」）全部完成（P1–P4 + 两份评审修正：A 重要 5 / 次要 9、B 严重 1 / 重要 9 / 次要 10；变异 45 处 43 红、1 超时照出、1 存活补用例后变红），收尾提交即本节所在提交，在 worktree-q16-tools（叠在 Q15g `1b172e6` 之上）、未合 main、不推送；下一步 Q16b 取样补齐（设计 / 取舍 / 计划与大部分源码已写、不在本提交里）。见第 000000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q15g 出厂通讯插件「OPC UA」与结果布局查询（通讯 ABI 1.2）全部完成（P1–P4 + 两份评审修正：严重 3、重要 12；变异 54 处 51 红、3 处等价写进取舍），**Q15 七段全部完成**；收尾提交即本节所在提交，叠在 Q15f `7002a2e` 之上、未合 main、不推送；下一步 Q16 工具库对照补齐（新工作树 `worktree-q16-tools`）。见第 00000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q15f 出厂通讯插件「存结果」与每件计时全部完成（P1–P3 + 两份评审修正：A 严重 1 / 重要 4 / 次要 12、B 严重 1 / 重要 5 / 次要 12；变异 60 处 57 红、1 等价、2 处写成取舍），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15e 8d3d633 之上）、未合 main、不推送；下一步 Q15g OPC UA（设计 / 取舍 / 计划 / 纯逻辑 / 插件主体草稿已写、未进构建）。见第 0000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q15e 出厂通讯插件「REST」全部完成（P1–P4 + 两份评审修正：A 重要 4 / 次要 12、B 重要 6 / 次要 14；变异 74 处全部处理（65 红、崩溃 / 超时各 1、改写后变红 1；存活 6 处：补用例 4、删重复判断 1、防御性 1）），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15d dcde62c 之上）、未合 main、不推送；下一步 Q15f 存结果 + 每件计时。见第 000000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q15d 出厂通讯插件「MQTT」全部完成（P1–P3 + 两份评审修正：严重 1、重要 8、次要 22；变异 74 处 72 红、2 处改后再变都红），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15c c19bf62 之上）、未合 main、不推送；下一步 Q15e REST 插件。见第 00000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q15c 出厂通讯插件「TCP 文本」、示例「事件记录」、插件工具头与脚手架全部完成（P1–P3 + 两份评审修正：A 严重 1 / 重要 1 / 次要 10、B 重要 9 / 次要 15；变异 75 处 71 红 4 等价），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15b a42dc89 之上）、未合 main、不推送；下一步 Q15d MQTT 插件。见第 0000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q15b 设备窗口「通讯」页全部完成（P1–P3 + 两份评审修正：A 重要 4 / 次要 13、B 重要 7 / 次要 17，严重都是 0；变异 92 处 88 红 4 等价），收尾提交即本节所在提交，在 worktree-q15-comm（叠在 Q15a d5fea7c 之上）、未合 main、不推送；下一步 Q15c TCP 文本插件（设计、取舍、计划与大部分源码已写、不在本提交里）。见第 000000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q15a 通讯插件底座全部完成（T1–T4 + 两份评审修正：A 重要 2 / 次要 11、B 重要 9 / 次要 12，严重都是 0；变异 143 处全抓到），收尾提交即本节所在提交，在新工作树 worktree-q15-comm（从 Q14g 319600b 开）、未合 main、不推送；下一步 Q15b 通讯页（设计初稿已写、不在本提交里）。见第 00000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q14g 翻译与缩放全部完成、**Q14 操作员界面设计器七段（a–g）全部完成**（Q14g：T1–T4 + 两份评审修正：A 严重 1 / 重要 2 / 次要 4、B 偏差 9 / 用例缺口 12 / 文档 7 + 变异与闸门），收尾提交即本节所在提交，在 worktree-q14-designer（叠在 Q14f 之上）、未合 main、不推送；Q14 台账 .superpowers/sdd/2026-10-19-q14-designer 已删。下一步 Q15 通讯插件（摸底在会话 scratchpad carry_q15/）。见第 0000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q14f 交互补齐全部完成（T1–T4 + 两份评审修正：A 严重 1 / 重要 2 / 次要 9、B 偏差 10 / 用例缺口 10 / 文档 12 + 变异与闸门，见取舍 §1），收尾提交即本节所在提交，在 worktree-q14-designer（叠在 Q14e 之上）、未合 main、不推送；下一步 Q14g 翻译与缩放（Q14 最后一段；UiI18n 与用例、补丁脚本 .tmp_test/q14/k01–k07、设计 / 计划 / 取舍 / ADR 0038 已备，未进构建、不在本提交里）。见第 000000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q14e 数据可视化与图片全部完成（T1–T6 + 两份评审修正：A 重要 6 / 次要十几条、B 偏差 16 / 用例缺口 21 + 变异 87 处 85 照出、M08 等价、M23 死代码已删），收尾提交即本节所在提交，在 worktree-q14-designer（叠在 Q14d 之上）、未合 main、不推送；下一步 Q14f 交互补齐（滑动条 / 单选按钮组 / 文本框；设计 / 计划 / 取舍初稿、InteractWidgets 新文件、补丁脚本 .tmp_test/q14/g01–g03 已备，未进构建、不在本提交里；Q14g 翻译与缩放的设计 / 计划 / 取舍 / ADR 0038 / UiI18n 与用例草稿也在工作树）。见第 00000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q14d 视图组织全部完成（T1–T5 + 两份评审修正：A 严重 1 / 重要 3 / 次要 5、B 偏差 13 / 用例缺口 18 + 变异 90 处 87 红、3 处等价 / 照不出写成取舍），收尾提交即本节所在提交，在 worktree-q14-designer（叠在 Q14c 之上）、未合 main、不推送；下一步 Q14e 数据可视化与图片（Q14e 原「数据可视化与翻译」重切 e / f / g 三段；设计 / 计划 / 取舍初稿 / ADR 0037、DataVizModel / DataVizWidgets 新文件、补丁脚本 .tmp_test/q14/f01–f05 已备，未进构建、不在本提交里）。见第 0000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q14c 开放参数与结果控件全部完成（T1–T4 + 两份评审修正：A 严重 1 / 重要 3 / 次要 8、B 偏差 9 / 用例缺口 11 + 变异 96 处 93 红、3 处死代码删），收尾提交即本节所在提交，在 worktree-q14-designer（叠在 Q14b 之上）、未合 main、不推送；下一步 Q14d 视图组织（设计 / 计划草稿、ViewWidgets 新文件、补丁脚本 .tmp_test/q14/d01–d04 已备，未进构建、不在本提交里）。见第 000000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q14b 产线控制控件全部完成（T1–T4 + 两份评审修正：A 严重 1 / 重要 2 / 次要 7、B 偏差 10 / 用例缺口 12 + 变异 142 处 138 红、2 处死代码删、2 处等价），收尾提交即本节所在提交，在 worktree-q14-designer（叠在 Q14a 之上）、未合 main、不推送；下一步 Q14c 开放参数与结果控件（设计 / 计划 / 取舍初稿 / ADR 0035、纯函数与用例、三种控件、产品代码与用例补丁已起草，未进构建、不在本提交里）。见第 00000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q14a 操作员界面设计器底座全部完成（T1–T6 + 两份评审修正：A 严重 1 / 重要 3、B 偏差 9 / 用例缺口 24 + 变异 148 处全红），收尾提交即本节所在提交，在 worktree-q14-designer（叠在 Q13f 之上）、未合 main、不推送；下一步 Q14b 产线控制控件（设计 / 计划草稿已在工作树）。见第 0000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q13f 主从统一启停全部完成（T1–T6 + 整分支评审修正：A 严重 2 / 重要 2、B 严重 2 / 重要 7 + 变异 76 处 74 红、2 处等价），收尾提交即本节所在提交，在 worktree-q13f-master-slave（叠在 Q13e 之上）、未合 main、不推送；Q13 六段全部完成，下一步 Q14 操作员界面设计器。见第 000000000000000000000000000000000000000000 节。
+> 触发原因（最新）: 里程碑——Q13e 数字 I/O 控制线与装配工位 IO 触发全部完成（T1–T6 + 整分支评审修正：A / B 重要各 6 + 变异 117 处 116 红、1 处写成取舍），收尾提交即本节所在提交，在 worktree-q13e-io-link、未合 main、不推送；下一步 Q13f 主从统一启停。见第 00000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q13d 单次运行与结果记录全部完成（T1–T8 + 整分支评审修正：严重 1、重要 6 + 变异 87 处 82 红 5 处写成取舍），收尾提交即本节所在提交；用户 10-15 20:5x 选「先把 Q13d 做完再一起合、不推送」——之后 Q3–Q13d 本地 --no-ff 合进 main（不推送）。下一步 Q13e 数字 I/O 与跨机。见第 0000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q13c 开放参数与结果全部完成（T1–T5 + 整分支评审修正 + 变异 124 处全红），收尾提交即本节所在提交，叠在 Q13b 之上、未合 main；下一步 Q13d 单次运行与结果记录（同一工作树；设计 / 计划 / 取舍初稿 / ADR 0030 已起草、不在本提交里）。见第 000000000000000000000000000000000000000 节。
 > 触发原因（最新）: 里程碑——Q13b 配方编号与远程换型全部完成（T1–T5 + 整分支评审修正 + 变异 55 处 54 红 1 处等价），收尾提交即本节所在提交，叠在 Q13a 之上、未合 main；下一步 Q13c 开放参数与结果（同一工作树；设计 / 计划 / ADR 0029 / 方案接口纯逻辑已起草、未进构建）。见第 00000000000000000000000000000000000000 节。
@@ -72,6 +141,603 @@
 > 界面线；**当前分支 `ui-layout-v2`**（下面这句是 13:00 那一版的原话，`p7-dl-infer` 已随 PR #12 合进 main）：当前分支 **`p7-dl-infer`**（叠在 `p5-expr-calc` 之上，后者叠在相机块分支 `worktree-ui-template-wizard` 之上；同一个 worktree `.claude/worktrees/ui-template-wizard`）。
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
+
+## 000000000000000000000000000000000000000000000000000000000000000000. 界面子进程退出卡死修复（分支 fix/ui-child-exit，cc666835；10-28 已 --no-ff 并进 p2-zero-commission）
+
+**任务与授权**：用户 10-26 14:25「按方案做 P1+P2（P3 也做），从 p2-zero-commission 尖 480da416 新开工作树 fix/ui-child-exit，不碰 q16-tools，验证完再说合并」。15:57 停电、「全部暂停」。提交 / 合并都要用户点头。
+
+**根因（已抓栈证实）**：全量第二遍 Q17-P4 的 -102 不是 selectProduct——子进程已打 `PASS inspector`，卡在 `std::_Exit`：ExitProcess 杀掉正在 postEvent 的 WINMM 定时器线程（攥着主线程投递队列的 QMutex，Qt6 Windows 上无主），随后 Qt6Cored 的 thread_local QAnimationTimer / QUnifiedTimer 析构去拿它 → 永久等。记忆 std-exit-dll-teardown-qmutex-hang。
+
+**已完成**
+- [x] 新增 `src/tests/UiChildSupport.h`：uiChildExit（TerminateProcess）/ uiChildPrintVerdict / uiChildFinish / uiChildEndsWithVerdict（只认最后一整行）/ runUiChildProcess（两段等待：结论行 120 s → 退出 10 s，-104 `<exit-timeout>`，崩了记原始退出码）
+- [x] 五个子进程文件（TestAsmUi / TestAlignUi / TestBvTemplateUi / TestToolFlowUi / TestUiDesignerUi）入口改 uiChildFinish、runner 改走共用；TestSourceRules 加规则；TestMain 把退出节能调度挪到分流前（P3）
+- [x] TestAsmUi 自测场景 exitstall / runstall / exitcode / verdictthenmore / exitrace + 6 条用例（`-tc=ui-child-exit*`）
+- [x] 变异：退回 std::_Exit 时 exitrace 120 次卡 2 次；改后 600 次 ×2 轮 0 次；源码规则、计时重置两处变异转红
+- [x] 全量（评审修改后的构建）4547 条全绿；Standards / Spec 两路评审意见已改（报告 `.tmp_test/review_1026.md`）
+- [x] inspector 场景用最终 exe 连跑到第 340 次被停电打断：0 次卡死、退出最大 0.112 s（改前基线 574 次卡 1 次）
+
+**未完成（重要）**
+- [x] 18:30 来电后补完：两处加固（exitstall / runstall 最多活 120 s 后 uiChildExit(99) 自己走；规则一并拦 `std::exit(` / `quick_exit(` / `ExitProcess(`）重编通过，新用例 9 条、源码规则 17 条、TestAlignUi 12 条全绿，`std::exit` 变异转红；DEVLOG 18:30 一条已补
+- [x] 清理：工作树 `.tmp_test/` 与暂存区 rt 拷贝已删
+- [x] 10-26 已提交 cc666835；10-28 用户点头后在 q16-tools 里 --no-ff 并进 p2-zero-commission（冲突三处两边各留、TestAsmUi.cpp 加 /bigobj；全量 4646 例 ×2 全绿；没推送）
+
+**关键文件**
+- `src/tests/UiChildSupport.h`：收尾与两段等待
+- `.tmp_test/child_loop.py`：并发连跑子场景、量退出延迟、卡住抓全线程栈（用 scratchpad 的 stackdump_all.py）
+- `.tmp_test/run_tests.py`：带过滤跑 quartz_tests（守卫不让 Bash 里带过滤加重定向）
+
+**下次会话应该做什么**
+- 这一节做完了，不用再动。工作树 `.claude/worktrees/ui-child-exit` 与分支 `fix/ui-child-exit` 已按用户 10-28 11:1x 的话删掉（`git worktree remove` 无 --force 通过、`git branch -d` 安全删；提交 cc666835 在合并提交 5cabb811 里留着）。
+
+## 00000000000000000000000000000000000000000000000000000000000000000. P2 里程碑 1——**P2-f1、P2-a（a1–a5）、P2-b1（撤销栈骨架）、P2-b2（工位与配方进栈）、P2-b3（设备窗口与通讯插件进栈）、P2-b4a（编辑器就地框选 / 训练 / 掩模进栈）、P2-b4b1（模板页写方案进栈）、P2-b4b2（模板页草稿进栈）、P2-b4c（BV 模板条与老节点设置窗口进栈）、P2-b5a（装配进栈）、P2-b5b（对位进栈）、P2-b5c（标定与引擎变量进栈）做完已本地提交，P2-b 完成；P2-c1（运行时多相机）、P2-c3（图像源页就地改相机）、P2-c2（多相机工具副标题）、P2-c4（新建多相机工位与曝光 µs）已本地提交，P2-c 完成；P2-e1（单机整线判定）、P2-e2a（多相机工位每台一格）、P2-e2b（装配按相机合格）已本地提交，P2-e 完成**；下一步 P2-d 测量框
+
+- 任务与授权：用户 10-23 15:21「可以」——按计划从 P2-f1 开始，Q0 按推荐（当前分支尖开新分支 `p2-zero-commission`，不等合 main）；节奏：周日 18:00 额度重置前只做 P2-f1 + P2-a，做完停下让用户看额度，重置后接着做（用户周额度 15:10 时已用 85%）。
+- 已完成：
+  - P2 文档一次提交入库（设计、取舍 D-a…D-p、计划、两份摸底、原型 v13）。
+  - P2-f1：`asmCalibUntrainedSources`（AsmCalibCore）+ 钩子 `fnMarkTrained(位置工位, 节点, 品种)` → `isNodeTrained`（TemplateAccess）+ 第 3 步「训练」按钮行与开始门点名；评审两份（Sonnet 子代理）修正后提交。
+    闸门：全目标零警告、全量 4371 条两遍全绿、译文 0 未译、变异 7 处全红；节点健康没跑（本段不碰检测工具）。
+  - 用户 22:23「先写 P2-a 的小设计，再做第一小块（新增、删除工位的内核和用例），做完一块就提交一块」：
+    设计 `docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md`（a1 内核 / a2 新建方案 / a3 左栏工位列表 + 组合根重装 / a4 顶栏两个下拉 / a5 改名 + 小标；取舍 P2a-1…P2a-7）；
+    a1 已提交：`Solution::addStation / removeStation / makeInspectionStation / bindingProblems`、`assemblyOwnerOf`；用例 `TestSolutionStations`；变异 15 处全红；全量两遍全绿。
+  - a2 内核已提交（用户 23:42「还有百分之14」后接着做）：`src/10应用/NewSolution.{h,cpp}`（a2 界面时挪到 `src/09界面/系统页/`，命名空间 quartz::ui）——`buildNewSolution(spec, 相机目录, &sol, &err)`、`newAlignPositions`、`writeNewSolution` / `writeNewSolutionWith`（后者只给用例造配方写不成）；底座 `foundation::ScopedAuditMute`（本线程暂停审计）；`safeRecipeFileStem` 挪进 RecipeDoc。
+    评审 A 轴 7 条（奇数拍照位置必被拒、试搭留审计、方案名未清洗、配方目录空、共用相机与行序、悬空通道、用例太宽）全修；用例 `TestNewSolution` 9 例；变异 39 处全红；全量 4385 条两遍（第一遍一条计时用例「显示出口收益」比值 9.1 抖红、单跑三次都过，第二遍全绿）；译文 0 未译。
+  - a2 界面已提交（用户 02:13「接着做」）：`src/09界面/系统页/NewSolutionDialog.{h,cpp}`（第 2 级框；落盘钩子 CreateFn 由运行窗口给）、`RunWindow::showNewSolutionDialog`、顶栏 `setNewSolutionAvailable` / 「新建方案…」、`main.cpp` 开机没候选 → 临时空方案 + 库空先弹框；取舍 P2a-8 写进 P2-a 设计。
+    评审严重 1（干净机器没有 recipes/ 目录）/ 重要 5 / 次要若干全修；界面场景 `newsol`（TestUiDesignerUi，78 条）+ 源码规则；变异 41 处 40 红（存活 1 处是删行的防御性判断，写进取舍；补用例时查出加行不滚的真缺陷已修）；全量 4388 条两遍全绿；没在真机上开过 quartz.exe 看框。
+  - a3 已提交（用户 09:47「才用88%,继续开发」）：`src/10应用/StationEdit.{h,cpp}`（addStationRow / addInspectionStation / addAlignStation / removeStationFromLine / purgeStationKeys）、`src/09界面/运行画面/SetupStationList`（调机态左栏顶上 2 行）、`src/09界面/系统页/AddStationDialog`、RunWindow 接线（setStationEditHooks / onAdd / onRemove / stationEditAllowed）、main 接组合根（非从机）。
+    评审重要 4（清配方只扫后缀、工位名带 /、框开着没复核权限、运行忙没拦）全修；用例 TestStationEdit 6 例 + 界面场景 stlist 31 条 + TestAsmUi 布局断言跟着改；变异 27 处 25 红（存活 2 处是装配工位忙的闸，台架造不出忙的装配器，写进取舍）；全量 4395 条两遍全绿。遗留（取舍 P2a-9）：存图覆盖 stationOverrides 没清（a5 一起）；产线闸 / 装配忙两条界面用例没造（台架里没有忙的装配器）。
+  - a4 已提交（用户 12:04「接着做」）：`src/09界面/运行画面/RecipeMenus`（纯逻辑：方案组、配方下拉列哪些）、TopBar `setSolutions` / 方案下拉 / 「＋ 新建配方…」、`src/09界面/系统页/NewRecipeDialog`、RunWindow `requestRecipeSwitch`（原配方下拉 lambda 原样搬出）/ `showNewRecipeDialog` / `setPlcRecipeHowFn`、RecipeManager::saveAsRecipe 加起点（RecipeStart：照抄 / 全缺省）与新路径出参、LineControlService::recipeSwitchHowText。
+    评审重要 1（过滤后下标、两种未存策略、开着第二份再选同方案三处用例缺口）/ 次要（老格式不给新建配方、拷贝提前、换型时禁方案下拉、PLC 句抽纯函数分三种说）全修；变异 17 处全红（第一轮存活 3 处补用例后变红）；全量 4399 条两遍全绿。
+  - a5 第一块「工具连线归方案」已提交（用户 10-24 15:20 选 A，取舍 P2a-11）：摸底发现连线就是节点参数、随配方整份覆盖（换型可能换掉连线、a4「全部用缺省」把连线清成缺省）。
+    `NodeRefs`：`isConnectionFormat` / `connectionKeysFor`（FieldRefList / FieldRef / BareName / NameList；模板 / PLC 表 / 计算规则不算）、流程层标记 `kConnResetKey`；
+    `RecipeDoc`：合成连线取流程、`extractRecipe` 不写连线、`flowDocOf`（写流程的唯一出口，存盘 / 另存为 / 新建方案三处都走）、`pConnConflicts` 出参（loadSolutionFile 也有，主文件与备份两路）；
+    `FileFormat`：程序认到 3、配方写 3、流程至少写 3（`Solution::nMinWriteVersion`）、`kConnInFlowVersion`；老配方读-改-存保留版本。
+    老数据：版本 < 3 的配方在流程那份靠不住（老程序写进流程的 recipeUnset、或本程序的 connReset、或没写这个键）时沿用自己的连线并置脏；靠得住却不同 → 以方案为准，main 开机 / 换型报警（来源「配方连线」）+ 审计、无头打出来 + 审计。
+    只改连线不撤「尚未设定」（setParam / setParams / 画布绑定），接线撤 connReset；planPush 跳过连线、对比表连线行不可勾；改名确认只看配方里的非连线引用（确认框文字改了）。
+    评审两轮（Sonnet，`review_conn.md` / `review_conn_v2.md` 在会话 scratchpad）：严重 1（沿用只在内存）/ 重要 5 全修；接受 2 条局限（改名不改老配方里的连线、改名后老配方连线全数报不同，直到被本程序存过一次）写进设计。
+    用例 `TestRecipeConnections` 18 例；跟着语义改的老用例：TestRecipeManager R7（改用发送模板）与「② 改名点名」（反过来：连线不算引用）、TestFlowCanvasModel D1-A1（接线不撤尚未设定）、TestFlowBranch（版本 3）、TestRecipeDoc（老配方写回保版本）、TestRecipeMenus 全缺省（连线保住）。
+    变异 43 处全红（第一轮存活 1 处：新建方案绕开 flowDocOf 时流程写成版本 1，补版本断言后变红）；全量 4415 条两遍全绿；main / HeadlessRunner 的报警审计接线没有用例（组合根）。
+  - a5 第二块「参数方案 / 配方小标」已提交（用户 18:41「接着做 a5」，取舍 P2a-12）：`ToolWorkspaceRows` 的 `WsScope` / `wsScopeOf` / `clearWsScopes`、`ToolWorkspace` 名字右边描边小标（对象名 wsScopeTag）、主题令牌 colorScopeSolution / colorScopeRecipe、`isRecipeLayered`；编辑器 `fnShowModel` 是交模型的唯一出口（老单文件方案清小标）。用例：TestToolWorkspaceRows「P2-a5 workspace scope tags」、TestToolFlowUi 场景 scopetags、TestThemeContrast；变异 12 处全红；全量 4417 条两遍全绿。
+  - a5 第三块「工位改名」已提交（用户 18:41「接着做 a5」、19:5x 拍板三处：从机工位先拒、资产目录搬、存图覆盖复制留旧；取舍 P2a-13；摸底 `docs/superpowers/specs/2026-10-24-quartz-station-rename-survey.md`）：内核 `Solution::renameStation` / `stationNameProblem`（新增、装配新建、新建方案同一口径）；盘上 `src/10应用/StationRename.{h,cpp}`（改写 + 计划 + 执行 + 退回）；组合根 `StationEdit::renameStationOnLine`；界面 `SetupStationList`「改名…」/ 双击、`RenameStationDialog`、`RunWindow::onRenameStationClicked`；main 接线（重扫、对位草稿先写、作废缓存、全局布局、存图覆盖、`PersistService::configTrusted`）。评审重要 4 / 次要 9 全修；用例 TestStationRename + TestSolutionStations「P2-a5 renameStation」+ TestUiDesignerUi 场景 strename；变异 74 处 73 红（第一轮存活 4 处：净化名目录下非版本库路径被改名（代码改对）、别的流程配方根、键冲突遍历序（补用例）三处变红；只改大小写分两步搬在 Windows 上等价，写进取舍）；全量 4439 条两遍全绿。
+  - P2-b1 已提交（用户「进P2B」；设计 `docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md`（切片 b1–b5、裁定 P2b-1…7、b1 实做记录），摸底 `-survey.md`）：
+    `src/09界面/编辑器/UndoSession.{h,cpp}`（会话栈、工位旁表「栈顶新来就覆盖」、认得的方案 / checkUntouched、recordApplied + 同键 1 s 合并、撤销途中清栈推迟、切工位后核对）；
+    `Solution::applySnapshotStep`（按差量；只差参数改这一步的键 + 附加键、结构变了整份换；保留回调与页签）；FlowCanvasModel `setUndoStack`；
+    编辑器 `setUndoSession` / `undoAllowed` / `undoRedoStep` / `liveStepRefusal`（切工位后发 stationSwitched、面板改参善后做完再登记、BV 按品种模板键只认得）；
+    RunWindow `setUndoSession` / `undoGate` / `undoRedo` / `recordUndoStep`（生产态不登记）+ TopBar「↶ / ↷」；main 接闸 / 还原后 / 换配方清栈 / 开机后清栈。
+    评审（Sonnet，`review-p2b1.md` 在会话 scratchpad）严重 1 / 重要 5 全修；变异 67 处 65 红；全量 4456 条两遍全绿。用例 TestUndoSession 15 例、TestUiDesignerUi 场景 undo / undocmds。
+  - P2-b2a 已提交（用户「继续」；设计「b2 细则」）：UndoSession `recordStep`（改前给定、带页签 `stepSnapshot`）/ `recordAction`（反向命令）/ `FileSnap` + `captureFiles` / `finishFiles` / `applyFiles`（核对现状、读不开不记、审计 + 重扫）/ 执行失败拨回 + `lastStepFailed` / 不重入；
+    `Solution::applySnapshotStep` 结构分支按工位粒度；StatusFooter `showHintAction`；RunWindow 加 / 删 / 改名工位登记、`hintUndoable`、`siblingRecipePaths`、`renameForUndo`、「放弃撤销记录」；StationRename 收回源（`DirStep::bDrop`、`treeMatches`）；main 存图覆盖相同不报警、撤销闸加装配忙。
+    评审（Sonnet，`review-p2b2a.md` 在会话 scratchpad）；变异 51 处 50 红；全量 4467 条两遍全绿。用例 TestUndoSession（P2-b2 各例）、TestStationRename「P2-b2 renaming back…」两例、TestUiDesignerUi 场景 undostations。
+  - P2-b2b 已提交：`Solution::replaceContent`（RecipeManager 换型 / 回滚换内容留回调）；RunWindow `recordRecipeStep`（调机态、同一方案；分出来的步 bForked：撤 / 重做对齐、重做 AlreadyForked）/ `switchRecipeForUndo`（产线闸、线在跑拒、方案库身份核对、草稿了断、按策略切、按需对齐）/ `undoFlowIdentity`（分层配方的流程名）/ `m_bOwnRecipeSwitch`（换型信号那头不是自己换的才清栈）；新建方案清栈；main 去掉换型清栈。
+    评审（Sonnet，`review-p2b2b.md` 在会话 scratchpad）严重 1 / 重要 3 / 次要 6；变异 22 处全红。用例 TestRecipeManager「P2-b2b …」两例、TestUndoSession alignTo 页签、TestUiDesignerUi 场景 undorecipes。
+  - P2-b3a 已提交（设计「b3 细则」，摸底 `2026-10-25-quartz-p2b3-device-survey.md`）：`Solution::restoreCameraFeature`；UndoSession `addFlushFn` / `flushPending`（落盘前先 checkUntouched、落盘期间不重入）/ `lastStepText` / 合并代号 `mergeGen`（快照与反向命令都比）/ ActionCommand 合并键；
+    DeviceWindow `setUndoSession`（登记：即时参数反向命令 `applyLiveFeaturesForUndo`、其余结构快照步；按改的那一刻定登记与否）/ `refreshAfterUndo` / `setUndoRedoFn`（窗口里 Ctrl+Z）/ `flushPendingForUndo`、结构重装前先交防抖；RunWindow `undoRedo` 交回那句话、报实际步名、「撤销这一步」先落盘；FlowEditController 报实际步名；main 接线（重装之后轻量重读、快捷键经主窗口）。
+    评审（Sonnet，`b3a-review.md` 在会话 scratchpad）重要 6 / 次要 8，改 12 处，2 处写进取舍（撤销不重查设备权限、拖回起点留空步）；变异 45 处全红；全量 4476 条两遍全绿。用例 TestUndoSession「P2-b3 …」四例、TestDeviceConfig restoreCameraFeature、TestAsmUi 场景 deviceundo。
+  - P2-b3b 已提交：`src/09界面/设备页/CommUndo.{h,cpp}`（commUpdateStep / commAddStep / commRemoveStep、commSameConfig / commFindInstance；核对宿主、落定的样子）；CommHooks `fnRestore`（DeviceCommHooks）；CommPage `setUndoRecorder` / `resyncAfterUndo`；UndoSession `recordNeutralAction`；DeviceWindow `recordCommStep`、落盘交通讯页。
+    评审（Sonnet，`b3b-review.md` 在会话 scratchpad）重要 3 / 次要 3，改 5 处，1 处写进取舍（核对拒了仍压住栈）；变异 34 处 32 红；全量 4485 条两遍全绿。用例 TestCommUndo 六例、TestDeviceCommHooks fnRestore、TestUndoSession recordNeutralAction、TestAsmUi 场景 commundo。
+  - P2-b4a 已提交（设计「b4 细则」，摸底 `2026-10-25-quartz-p2b4-template-survey.md`）：FlowEditController 撤销括号（open / captureBracketFiles / close：框选、训练、掩模「完成」各一步，认工位、期间栈动过不登记、期间写入当场认下）；UndoSession `addStepCloser`、快照命令先预检再写文件再套参数、`recordStep` 认工位、`clearGeneration`、大文件落临时目录（`snapBytes`）、`FileSnap.bRecipeFile / lstDropAfterWrite`；NodeSetupController `inPlaceAssetFiles` / `modelCacheOf` / `onRegionUndo` 交回结果。
+    评审（Sonnet，`b4a-review.md` 在会话 scratchpad）重要 6 / 次要 5；变异 30 处 29 红；全量 4489 条两遍全绿。用例 TestUndoSession「P2-b4a …」三例、TestToolFlowUi 场景 undoinline。
+  - P2-b4b1 已提交（设计「b4b 细则」）：TemplatePageController `setUndoSession` / `undoBegin` / `undoCommit` / `undoCommitTrain`（训练反向命令：撤销 applyStep 差量 + 放回草稿，重做清草稿）、`undoBlockReason`、`afterUndoRestored`、信号 `restoredByUndo`；UndoSession `addGuardFn` / `addRestoreListener` / `notifyRestored`、`recordApplied(bTagStation)`；RunWindow / TemplatePage 接 restoredByUndo；main 去掉直接调模板页。
+    评审（Sonnet，`b4b1-review.md` 在会话 scratchpad）重要 4 / 次要 4；变异 21 处 20 红（剩 1 处：还原后抬评估令牌与开新评估时自己抬的那次等价）；全量 4492 条两遍全绿。用例 TestTemplatePageController「P2-b4b …」三例。
+  - P2-b4b2 已提交（设计「b4b 细则」）：TemplatePageController `recordDraftStep`（反向命令、`sameDraft` / `sameRegion`、合并键、选回那一条）、信号 `draftRestoredByUndo`；TemplatePage `regionSessionEmpty` / `undoStroke` / `closeRegionSessionForUndo` / `reapplyToolAfterUndo` / `cancelRoiDrawForUndo`；RunWindow::undoRedo 模板页先截；UndoSession `recordNeutralAction` 带合并键；HalconView `editRegionShown` / `pickMarkerShown`。
+    评审（Sonnet，`b4b2-review.md` 在会话 scratchpad）重要 1 / 次要 7；变异 28 处 27 红（第一轮存活 4 处：负区域比较、框位置比较、撤一笔真撤掉三处补断言后变红）；剩 1 处：退出画框态那一行与随后重挂工具里的收框重复（等价）；全量 4494 条两遍全绿。用例 TestTemplatePageController「P2-b4b2 …」、TestAsmUi 场景 tplundo。
+  - P2-b4c 已提交（设计「b4c」各条）：UndoSession `amendTop` / `isUntouched`、快照步记页签；FlowEditController `bvUndoBegin` / `bvUndoCommit` / `bvBindDebts` / `bvUndoTail`、欠账归步（`BvDebt.nUndoIndex`）、欠着写回的闸；NodeSetupWindow `setUndoSession` / `undoBegin` / `undoCaptureNode` / `undoClose` / `undoAck`、信号 `undoNotice`；main 接线。
+    评审（Sonnet，`b4c-review.md` 在会话 scratchpad）严重 2 / 重要 3 / 次要 6；变异 27 处全红（第一轮存活 1 处补页签断言后变红）；全量 4497 条两遍全绿。用例 TestUndoSession「P2-b4c amendTop」、TestBvTemplateUi 场景 undo、TestAsmUi 场景 nsundo。
+  - P2-b5a 已提交（设计「b5 细则」）：RunWindow `undoStepBegin` / `undoStepEnd`、装配钩子包装、落盘回调；AsmStageBoard `flushPendingTable`；AsmWizardPage `setUndoStepFns` / `flushPendingForUndo`；AsmTuneJob `setUndoStepFns`；UndoSession `stepping`；main 接一键调优与品种出口。
+    评审（Sonnet，`b5a-review.md` 在会话 scratchpad）重要 3 / 次要 6；变异 13 处全红（第一轮存活 2 处补断言后变红）；全量 4499 条两遍全绿。用例 TestAsmUi 场景 asmundo、wizundo。
+  - P2-b5b 已提交（设计「b5b」各条）：AlignPageModel `setUndoSession` / `undoFileStep` / `afterUndoRestored`、切品种反向命令；UndoSession `lastWrittenFiles`；AlignWindow `setUndoRedoFn`；main 接线与 BV 导入清栈。
+    评审（Sonnet，`b5b-review.md` 在会话 scratchpad）重要 6 / 次要 4；变异 14 处全红；全量 4500 条两遍全绿。用例 TestAlignWindow「P2-b5b …」。
+  - P2-b5c 已提交（设计「b5c」各条）：`src/09界面/装配/AsmVarsUndo.{h,cpp}`（runAsmVarsStep / beginAsmCalibUndo / endAsmCalibUndo，反向命令带期望值）；AssemblyHooks `fnRuntime`；RunWindow 包补偿 / EWMA / 抓取 / 示教槽钩子、`watchCalibForUndo(工位, 发)` / `pollCalibUndo`（落盘回调里也看一次）；main 接向导发标定、向导记抓取位取包过的钩子、CalibWizard 保存一步。
+    评审（Sonnet，`b5c-review.md` 在会话 scratchpad）重要 4 / 次要若干；变异 16 处全红；全量 4505 条两遍全绿。用例 TestAsmVarsUndo 四例、TestAsmUi 场景 varsundo。
+  - P2-c1 已提交（设计 `docs/superpowers/specs/2026-10-26-quartz-p2c-multicam-design.md` 裁定 P2c-1…7 与「c1 实做记录」）：`abi::Frame::vecPeers`、`abi/FramePick.h`、`stationTriggerCameras`、StationRunner 凑组（collectGroup / flushGroup / expireOldGroup）、图像源 `camera`、装配器多相机软触发、体检 / 单次运行按整张相机表、对位端口拒多相机工位、`touchSourceImageOf`。
+    评审（Sonnet，`p2c1-review.md` 在会话 scratchpad）严重 2 / 重要 3 / 次要 7；变异 32 处 30 红；全量 4513 条两遍全绿。用例 TestStationMultiCam 八例。
+  - P2-c3 已提交（设计「c3 实做记录」）：`SourceCameraEdit`（writeSourceCameraFeature / sameFeatureValue）、`SourceCameraPanel`（相机区，停手 0.3 s）、FlowEditController `setSourceCameraHooks` / 签名比对 `refreshSourcePageIfChanged` / 撤前交停手中的、RunWindow `requestCalibration`、DeviceWindow `refreshFeatureTableFor`、main 接钩子。
+    评审（Sonnet，`p2c3-review.md` 在会话 scratchpad）严重 1 / 重要 7 / 次要 9；变异 27 处 26 红；全量 4516 条两遍全绿。用例 TestSourceCameraEdit 两例、TestToolFlowUi 场景 sourcecams。
+  - P2-c2 已提交（设计「c2 实做记录」）：ImageBinding `imageCamerasOf`、ToolFlowView `setNodeCameras` / `cameraNote`、FlowEditController `refreshToolFlowCameras`。
+    评审（Sonnet，`p2c2-review.md` 在会话 scratchpad）重要 4；变异 10 处全红（第一轮存活 3 处补用例后变红）；全量 4517 条两遍全绿。用例 TestImageBinding「P2-c2 imageCamerasOf …」、TestToolFlowUi 场景 sourcecams。
+  - P2-c4 已提交（设计「c4 实做记录」）：`makeInspectionStation` 每台一个「图像源 N」、`splitCameraNames`（目录名不切）、两个对话框、`alignShutterPath` 与相机表 µs、BV 提醒 µs。
+    评审（Sonnet，`p2c4-review.md` 在会话 scratchpad）重要 4；变异第一轮 8 处全红、补充 4 处全红；全量 4518 条两遍全绿。
+  - P2-e1 已提交（设计 `2026-10-26-quartz-p2e-production-design.md` §3）：`LineVerdictHub`（运行时库）、`lineVerdictBarText`、产线步骤扇出第四路与 `resetLineVerdict`、组合根两个回调排队交界面、运行画面整线条。
+    实做补的裁定 P2e-7..11（连续采集不算、混搭整段按计数、主从时本机不判、号复用当新的一件、时限可由方案 lineVerdictTimeoutMs 覆盖）。评审（Sonnet，`p2e1-review.md`）重要 7；变异 34 处 33 红、1 处等价；全量 4532 条两遍全绿。
+  - P2-e2a 已提交（设计 §4）：`GridTiles`（planGridTiles / overlayCameraOf / recordViewForTile）、StationGrid setTiles / stationOfTile / tilesOfStation、RunWindow applyGridTiles / refreshGridTiles / feedTile 拆记录、显示出口 vecPeers。
+    评审（Sonnet，`p2e2a-review.md`）重要 4 全改；变异 29 处 28 红（1 处照出多余的重画、已删）；全量 4537 条两遍全绿。
+  - P2-e2b 已提交（设计 §5）：planGridTiles 装配按相机合格（lstAlias / strTitle / mapFrameTitle）、StationGrid 别名认格（tileOfStation）与 setTileTitle、StationTile 标题换会让路的标签、RunWindow m_mapTileCurrent / stationShownOn。
+    评审（Sonnet，`p2e2b-review.md`）严重 1、重要 3 全改；变异 20 处 19 红、1 处等价；全量 4540 条第一、三遍全绿（第二遍 Q17-P4 检查器场景在切品种那步偶发挂住一次，单跑 15 遍复现不出、与本段无关，已另挂待办）。
+  - P2-d 已提交（设计 `2026-10-26-quartz-p2d-roi-base-design.md` §3 / §4）：`RoiBase`（roiFromBase / roiToBase）、FlowEditController m_roiBaseCtx / roiBaseFor / 写参数钩子换算、ToolFlowView failNote。
+    评审（Sonnet，`p2d-review.md`）无严重；重要 7 项（草稿名回核、矫正裁剪框、按外接写后重摆柄、独立对照、缩放 / 负角 / 容差、控制器缝、失败原因口径）与次要全部按条修；变异 32 处（30 + 补测复跑 2）：30 杀，2 处等价（退出本地结果态时基准一并清掉、奇异检查对 NaN 也拒）；全量 4545 条两遍全绿。
+  - P2-t1 / t2 已提交（设计 `2026-10-26-quartz-p2t-template-params-design.md` §3 / §4）：`TemplateParamRows`（自动值行）、`TemplateEffect` / `TemplateEffectBar`（效果条）、ShapeMatchTool 训练摘要补实际值、控制器 modelRows / currentEffect / referenceContours。
+    评审（Sonnet，`p2t12-review.md`）严重 1（手填训出来的值当成自动值）、重要 5（读回 0 取消勾无效、依赖键死行、幅值和单位、效果条判定线、没实例文案）与次要全部按条修；变异 41 处全杀；全量 4555 条两遍全绿。t3 / t4 / t5 的补丁与用例草稿在 `.tmp_test/p2t/`（t3_all / t3_page / t3_tests、t4_all / t4_tests、t5_all / t5_tests；纯逻辑 TemplateAuto.* / TemplateErase.* 已在工作区未提交）。
+  - P2-t3 / t4 / t5 已提交（同一设计 §5–§7）：BacktestJudge bWorse / bApplicable、TemplateAuto（实拍定值、告警）、TemplateErase（点选擦边）、控制器 setGateWorse / setLiveAuto / setLiveRetrain / eraseContourAt。
+    评审（Sonnet，`p2t345-review.md`）严重 1（非训练图上马上重训）、重要 10 与次要按条修；变异 34 处全红；全量 4571 例 ×2（第一遍机台页场景打出 PASS 后子进程退出超时 1 次，即已知的退出挂住，第二遍全绿）。P2-f2 / P2-g 的摸底（scratchpad `p2f2-survey.md` / `p2g-survey.md`）与设计初稿已在工作区，f2a / f2b / f2c 补丁草稿在 `.tmp_test/p2f2/`。
+  - P2-f2 已提交（设计 `2026-10-26-quartz-p2f2-calib-first-design.md` §3–§5）：addMissingCalibPoints、方案级工位 solutionScoped（RecipeDoc）、标定指纹 asmCalibFingerprint / AsmCalibStore::setFingerprints、AssemblyDef calibMethod、向导五步与「标定方式」下拉。
+    评审（Sonnet，`p2f2-review.md`）重要 4（指纹含门限、老方案标定点带「尚未设定」打方案级、向导换相机 / 关拾取留孤立标定点、读盘两条路没装指纹）与次要 6 按条修，取舍写进实做记录；变异 35 + 9 处全红；全量 4583 例：修设计器场景前两遍各红 2 条（新建方案 / 左栏场景按旧位置数，已改）；改后两遍各红 1–2 条，都是本段没碰的计时偶发（记录库读连接 5 s 内没看到提交——单跑 3 次也红 1 次；BV 引擎 P2 的 150 ms 窗口——单跑 3/3 绿），已另挂待办。P2-g 的 g1 内核 / g2 作废口径 / g3 内核与位置表补丁和 g1 用例草稿在 `.tmp_test/p2g/`（已与 f2 叠在一起干跑过锚点）。
+  - P2-g 已提交（设计 `2026-10-26-quartz-p2g-target-ref-design.md` §3–§6）：AsmRole::TargetRef / AsmErr::NoReference、引擎变量 refs、objectOnce / targetFrom / spent、lookAt、setReference 与撤销段、向导第 ④ 步基准行、「上料定位」预设。
+    评审（Sonnet，`p2g-review.md`）重要 3（基准按位置名存、上料定位开关造出不合法草稿、对话框选不了 1 个位置）与次要 8 组按条修，取舍写进实做记录；变异 首轮 50 处 47 红（2 处存活补测、1 处写坏的换掉）+ 修正后 16 处（1 处存活补测后复跑红）——全红；全量 4601 例 ×2 全绿。
+  - A2 已提交（设计 `2026-10-27-quartz-a2-ai-corner-design.md` §2 裁定 A2-1…A2-11、§3 / §4 实做记录）：FindCornerAiEdge（裁剪 / 粗线 / 精修 / 模型缓存）、找顶点 edgeSource / edgeConfidence / device / emitBase 与 x / y / dir、AsmPosition locator、positionLocatorType / positionLocatorParams、PosRequest::strAngleKey + alignAngleKeyFor、AsmMark / AsmRefPose 记定位方式 + AsmRuntime::dropStaleLocator、位置表 / 向导「定位方式」列。
+    评审（Sonnet，`a2-review.md`）严重 1（基准缺省发会改老方案、示教位不是单位阵）/ 重要 6 / 次要 6：改成「输出基准」开关、dir 保持绝对方向（不采纳相对角，理由写进 A2-8）、粗线 + 精修、置信度 0.8、作废上一拍与基准等，取舍写进实做记录；变异 插件 38 处 32 红 + 内核 / 界面 42 处 41 红（存活 7 处写成取舍：合成件上分不出的 6 处、切品种那处没用例）；全量 4609 例 ×2 全绿。
+  - A4 已提交（设计 `2026-10-27-quartz-a4-train-deploy-design.md` §2 裁定 A4-1…A4-8、§3 实做记录 / 评审处理表 / 取舍）：TrainJob（状态机、TrainJobStore、readSisterStatus / readSisterEval、trainProgressOf、peekPackageFor）、TrainRunner（ISisterCli / ProcessSisterCli、拷图起工程、本机 / 训练机、放弃按号、重启收尾）、LineRuntime::setStartGate、SamplePanel 训练段、FlowEditController 训练段（deployPackage / commitModelParams / trainSettingsAllowed）、AppSettings train/*、DlCommonParams prevModelDir。
+    评审（Sonnet，`a4-review.md`）严重 3 / 重要 9 按条修；变异 内核 / 界面库 66 处 + 插件 1 处全红（首轮存活 1 处：一次一单的拒因没核，补了断言复跑红）；全量 4636 例 ×2 全绿。
+  - A3 已提交（设计 `2026-10-27-quartz-a3-sample-library-design.md` §2 裁定 A3-1…A3-7、§3 实做记录 / 两轮评审 / 取舍）：SampleLibrary / sampleGate / sampleDirOf / sampleNodeSegment、SampleCrop + abi/DlCropMath.h、BatchRunner setItemHook / setStopAfter / setFrameCamera、SamplePanel、FlowEditController 样本段（SamplePick、ensureSampleRunner、samplePickDrift、recordSampleStep）、RecipeManager Q8。
+    评审（Sonnet，`a3-review.md` / `a3-review2.md`）首轮严重 2 / 重要 9、第二轮重要 2 与次要若干按条修，取舍写进实做记录；变异 61 处 60 红（存活 1 处写成等价：撤 / 重做那条路上 refreshWorkspace 已经刷新了样本页，undoRedoStep 里那一句是多余的）；全量 4623 例 ×2 全绿。
+  - A1 已提交（设计 `2026-10-27-quartz-a1-ai-ocr-design.md` §2 裁定 A1-1…A1-8、§3 实做记录与验收记录）：ToolCategory::Ai、asmSlotToolOffered、OCR engine / deepModel / device + DeepOcrEngine（OcrDeep）、OcrTool fnJudge 两种引擎共用、LimitSheetRow::bSelfJudged。
+    评审（Sonnet，`a1-review.md`）重要 5（字模比对开关深度下藏了、总表让传统 OCR 丢阈值行、模型先读后定设备且失败每帧重读、空结果取键、超时提示指向没有的控件）按条修；变异 插件 22 处 17 红 + 界面库 14 处 13 红（存活 6 处写成取舍：置信度取最小两处与模型档 / 判键 / 失败缓存在本机看不出、目录别名搜索本来就命中）；全量 4615 例 ×2 全绿。
+  - P2-h1 已提交（设计 `2026-10-27-quartz-p2h-window-flatten-design.md` §1 量尺、§2 切六块、§3 裁定 h-1…h-5、§4 h1 实做记录 / 评审处理表 / 取舍）：WindowDepthProbe（用例量尺）、RecipeManagerPage / RecipeDiffPanel / RecipePushPanel（老对话框删掉）、RunWindow 第 5 号子页（ensureRecipePage / reloadRecipePage / dropStaleRecipeDiff / switchToForkedRecipe）。
+    评审（Sonnet，`p2h1-review.md`）重要 4 与次要按条修；变异 25 处 23 红（首轮 20 红、W5 写法编不过换写法、3 处存活补用例复跑红；2 处写成等价：子页摘下名单里那一项与 applyPanels 的总摘下名单重复——离开配方页一定先过它；换人离页那一句按现在的角色表走不到——丢了增删改配方的人也丢了进调机，先被踢回生产态）；全量 4636 例 ×2 全绿。
+  - P2-h2 已提交（同一设计 §3 裁定 h-6…h-9、§4 h2 实做记录 / 评审处理表 / 取舍）：SystemSettingsPage + GeneralSettingsPanel、StorageSettingsPanel（widgetConfig / m_cfgShown / discardPending / 去抖 / 滚轮过滤）、UserManagerPanel、RunWindow openSystemSettings / closeSettingsPage / syncPageShortcuts（老四个对话框删掉）。
+    评审（Sonnet，`p2h2-review.md`）严重 1 / 重要 6 与次要按条修；变异 26 处全红（首轮存活 3 处补用例复跑红）；全量 4637 例 ×2 全绿。h4 / h5 的摸底在 scratchpad `p2h45-survey.md`。
+  - P2-h3 已提交（同一设计 §4 h3 实做记录 / 评审处理 / 取舍）：DeviceWindow / AlignWindow enterPage / leavePage、setUndoRedoFn 不是顶层窗口不建快捷键；RunWindow setDevicePage / setAlignPage / adoptHostedPage、第 6 / 7 号子页。
+    评审（Sonnet，`p2h345-review.md`）h3 相关重要 2 条与次要按条修；变异 17 处 15 红、2 处等价；全量 4638 例 ×2 全绿。
+  - P2-h4 已提交（同一设计 §3 裁定 h-10、§4 h4 实做记录 / 评审处理 / 取舍）：RunWindow requestNodeSetup 改道 / enterSetupFor / openImageSetItem、FlowEditController trialOnImage / m_pFrameOverride / setAdvancedSetupAvailable、ToolWorkspace「更多设置…」。
+    评审（Sonnet，`p2h345-review.md`）h4 相关重要 3 条与次要按条修；变异 13 处全红（首轮存活 1 处补断言复跑红）；全量 4638 例 ×2 全绿。
+  - P2-h5 已提交（同一设计 §3 裁定 h-11、§4 h5 实做记录 / 评审处理 / 取舍）：SetupGateDialog（SetupGateHooks / SetupGatePlan）、SolutionGate verifyOnly / unlockWith / checkPassword、RunWindow setSetupGateHooks 与 enterSetupFor 闸门框分支。
+    评审（Sonnet，`p2h345-review.md`）h5 相关重要 1 条与次要按条修；变异 14 处全红（首轮存活 1 处补用例复跑红）；全量 4639 例 ×2 全绿。
+  - P2-h6 已提交（同一设计 §3 裁定 h-12、§4 h6 实做记录 / 取舍）：ViewLayer、RunWindow 视图栈（openViewDialog / popViewLayersFrom / closeViewDialogs / showCentral / viewLayers）。
+    评审（Sonnet）重要 3 条与次要按条修；变异 18 处 17 红（存活 1 处写成取舍：露出时趋势图重画看不到）；全量 4639 例 ×2 全绿。
+- 未完成：P2-b 已做完（b5c 取舍见设计「b5c」）。b2 留下的已知取舍见设计「b2 细则」（反向改名落盘未存改动、配方管理另存为并切过去没有界面用例、结构对齐重装两次、开放项回调没单独用例、组合根存图覆盖那一支没用例）。
+  b1 留下的已知取舍（设计 b1 实做记录）：撤销「新加了参数键」走结构还原（重装重铺）；推命令 / 同步完认一次会吞掉此前的栈外写入；审计只记步名；main 接线没有用例。
+  P2-a 遗留照旧：改名接受的局限写在设计 P2a-13 末尾（读文件仍放行大小写重名、两条流程改成同一新名时第二条被拒、main 接线与装配忙无用例）。
+  评审提醒的遗留（不是本段引入）：开始门「有一台能标就放行」，表里混着标不了的相机时走位到 asmCalibTargets 才报——要不要收紧，P2-f2 改标定时一起定。
+- 下次会话：（**10-28 已结：终审通过、已本地合进 main，见最顶触发原因；下面这段只留作记录**）**P2「从零调试主线」四个里程碑全部做完、本地提交（P2-f1 `0d811769` … P2-h6 `f432de55`，未推送、未合 main），等用户终审**。终审要用户拍的：裁定 h-10（节点设置窗口没整个退役——只在窗口里有的几页从工作区「更多设置…」进，子框仍 3 级；生产态改模板要整机切调机，偏 D-b）、h-12（生产画面对话框改成主窗口里的视图层，非模态没了）、合 main 时机（工控机验收后）；P3 视觉体系等终审之后再开（用户 10-27 21:08「P2做完再说P3」）。（以下为 P2-h 进行中时写的）用户 10-25 18:42 让后面一口气做完只做终审（10-26 08:08 用户叫过一次「全部暂停」、09:11 说「继续」；10-27 13:22 又叫过一次「全部暂停」、20:44 说「继续」）——里程碑 1（P2-f1 … P2-t）与里程碑 2（P2-f2、P2-g）、A2、A1、A3、A4 做完了（里程碑 3 完成），接着 P2-h 窗口压平（设计 `2026-10-27-quartz-p2h-window-flatten-design.md` 切六块 h1–h6），块与块之间不停不问（Q1–Q9 按计划 §3 推荐）。（以下为 b4a 时写的）b4a 做完了，进 b4b（摸底 `2026-10-25-quartz-p2b4-template-survey.md` 第 4、7、9 节：TemplatePageController 的训练 onBacktestFinished / 回退 finishRevert 是做完点，代数 m_nGeneration；模板页 pView->roiDrawing() / roiEditing() / m_session 时 Ctrl+Z 先收；同步动作各一步）。b4a 取舍见设计「b4 细则」。（以下为 b1 时写的）b1 做完了，照 P2-b 设计切片表进 b2（工位增删改名、新建配方 / 方案、切配方进栈：main 里换配方那条清栈要换成「切配方本身是一步」；RecipeManager 换型 move 赋值丢回调的老问题一并看）。a2 留下的：临时空方案上的设备窗口改动切走被丢（评审 A-2，没核写入点）、换型确认框「从（没有打开方案）」那句没用例。
+
+## 0000000000000000000000000000000000000000000000000000000000000000. 原型 v11 加 AI + v12 / v13 模板参数 + **P2 开发计划成稿**——待用户拍 Q0–Q9；文档未提交
+
+- 任务与授权：用户 10-23「原型还要继续改没有AI功能，AI功能包含深度学习推理，缺陷检测，0CR识别，AI找线对位等」；问答里用户担心「在本软件中训练会影响正常生产吧」（→ 训练不在生产进程里跑），AI 找线选「拍照位置的定位方式可选」。
+- 已完成：
+  - `docs/prototypes/从零调试主线/quartz-zero-commission.html` v11：工具库「AI」（AI 缺陷检测 / AI 分类 / AI 缺陷分割 / OCR 识别），样本门槛、送去训练（训练机 / 本机只在停线、本机训练中拦启动）、评估、部署到本配方、退回上一版，模型 / 样本 / 阈值 / 检测区域随配方、图上拖；
+    对位「产品 Mark」每个位置定位方式「Mark 模板 / AI 找线」，对象找外壳角、目标找治具靠角；新引导「AI 检测 + OCR」「AI 找线对位」。
+  - 验收：8 条引导 Playwright「替我做」全绿；真鼠标拖 AI 检测区域、撤销 / 重做；375 宽无横滚；控制台只有 favicon 404。已发布 https://claude.ai/artifact/EBXUYkb6jEGZUyMZ8WJ8hV 第 11 版。
+  - README 版本表 v11、取舍 D-m（训练不在生产进程里跑，真软件缺送训练通道 / 样本库 / 深度 OCR）/ D-n（AI 找线 = 定位方式可选，真软件没有）、DEVLOG 10-23 14:00。
+  - 用户 14:21「OK原型保存本地，整理开发计划」：原型本地即 v11（`index.html` 已同步）；计划 `docs/superpowers/plans/2026-10-23-p2-zero-commission-plan.md`：
+    顺序 P2-f1 → a → b → c → e → d → f2 → g → A1 → A2 → A3 → A4 → h，每段依赖 / 规模 / 对应原型引导 / 用例先行 / 收尾验收；设计文档已并入 AI 四段（差距表、顺序、不做项）。
+    核过的事实：HALCON 26.05 装机自带 `pretrained_deep_ocr_*` 与 `pretrained_dl_edge_extractor.hdl`；25 找顶点已是两边拟合求交（A2 只加 AI 边缘来源）；姊妹项目训练走 `--train` 作业目录协议（`TrainCli.cpp`、`TrainQueue`），HTTP 里没有训练。
+  - 用户 14:26「模板想修改参数怎么办原型里面没有」+ 14:27「C:\Users\XL\Desktop\DEMO读取这个demo结合优化」：读了 DEMO（`src/vision/ToolParams.h` 的 AutoParam、`ParameterPanel`、DEVLOG 10-14～10-19）与真软件 `ShapeMatchParams.cpp`、模板页；
+    原型 v12：模板参数页三处共用（形状匹配 / 产品 Mark / 标定模板），自动 / 手动 + 自动值与依据、草稿 → 按参数重新训练 → 回测（同阈值比）→ 版本撤回 / 放弃改动、吸附 / 擦除 / 外轮廓带、实拍图定阈值；原来摆设的最低分数 / 角度范围改成真参与定位。
+    已发布第 12 版；取舍 D-o；计划加段 P2-t（P2-d 之后、P2-f2 之前）与 Q9（真软件角度缺省 0 / 5 只查正方向）；记忆 `feedback-prototype-match-real-capabilities` 记第六次。
+  - 用户 14:47「这一部分挪到右边改完参数实时生效能够在图像上直观看到改的效果」→ v13：参数页右栏、建模参数改了马上重训（回测只标红不拦、Ctrl+Z）、图上模型边点 + 图下沿分数条 / 角度刻度、Mark 卡片下沿一行；取舍 D-p（代价：真软件模板页的回测门；推荐生产态保留）；记忆 `feedback-no-apply-button-edit-live` 记第二次。
+  - 用户 15:04「梳理开发计划告诉我开发量」：计划 §1 改成四个里程碑（① 检测从零能跑 f1/a/b/c/e/d/t、② 对位从零 f2/g/A2、③ AI A1/A3/A4、④ P2-h），每段估新增行与连续开发时长；合计约 6 万行、约 55 h（日夜连续约 3 天 / 白天约 7 个工作日），尺子是 Q1–P1 的 50 段提交实测。
+- 未完成：用户拍 Q0（分支）/ Q1–Q5（设计 §5）/ Q6（训练投递：推荐共享目录 + 作业目录协议）/ Q7（AI 找线：推荐找顶点 + 边缘来源）/ Q8（新配方不照抄模型与样本，定了要回改原型）/ Q9（角度缺省只查正方向，问现场）；
+  之后从 P2-f1 开做（一次确认跑完已列各段）。全部文档**未提交**（原型、规格、计划、摸底、DEVLOG、HANDOFF）。
+- 下次会话：先问 Q0–Q8 与要不要本地提交；定了就按计划 §0 闸门从 P2-f1 开做（建议用户先跑 `/to-tickets` 拆票也可）。
+
+## 000000000000000000000000000000000000000000000000000000000000000. P2「从零调试主线」——**规格起草完，待用户看**；P1 已推送；原型存档；文档未提交
+
+- 任务与授权：用户 10-22 20:53「P1 要推送，P2 规格也开始整理，把这个测试原型存本地方便后续在这个原型上修改测试再开发软件」。P1 `0b977fd` 已推送到 `origin/worktree-q16-tools`。
+- 已完成：
+  - 原型存档 `docs/prototypes/从零调试主线/`：`quartz-zero-commission.html`（唯一源，也是 Artifact https://claude.ai/artifact/EBXUYkb6jEGZUyMZ8WJ8hV 第 10 版）、`build.py`（`--check` 查语法 + 生成可双击的 `index.html`）、`README.md`（改法、验收、重发布、v1–v10 用户纠正）。
+  - 摸底 `docs/superpowers/research/2026-10-22-p2-survey-inspect.md`、`2026-10-22-p2-survey-align.md`（只读，含两处现存问题：装配向导 ③ 标定排在 ④ 训 Mark 之前必失败；方案 G 画框无逆基准换算待实机核）。
+  - 规格 `docs/superpowers/specs/2026-10-22-quartz-p2-zero-commission-design.md`（总验收口径、现状→差距表、分段 P2-f1 → a → b → c → e → d → f2 → g → h、待拍板 Q1–Q5、风险）、
+    `2026-10-22-quartz-p2-zero-commission-rulings.md`（用户 10-22 原话 D-a…D-l）。
+- 未完成：用户看规格、拍 §5 Q1–Q5（全线判定按件号对齐 / 独立标定模板复用标定点位置 / AsmRole 追加 TargetRef / 对象每次作废 / 撤销重新下发相机参数）；之后 `/to-tickets` 拆任务、从 P2-f1 开做。
+  原型、规格、摸底、DEVLOG、本节都还**未提交**（用户没让提交）。
+- 关键文件：上面五个文档 + 原型目录；记忆 `feedback-solution-vs-recipe-layers`、`feedback-align-target-as-taught-reference`、`feedback-calib-template-separate-before-product`、`feedback-camera-count-chosen-on-site`、`feedback-prototype-match-real-capabilities`。
+- 下次会话：先问用户规格看了没、Q1–Q5 怎么定、文档要不要提交；定了就建议用户跑 `/to-tickets`，然后从 P2-f1（装配向导标定开始门核 Mark）开做（照 Q 系列惯例：设计 / 取舍 / 计划 → 竖切 → 两份评审 → 变异 → 全量两遍）。
+  改原型：改 `docs/prototypes/从零调试主线/quartz-zero-commission.html` → `python build.py --check` → 按 README 验收 → 发布到原 Artifact 链接。
+
+## 00000000000000000000000000000000000000000000000000000000000000. 界面审核 + P1 快修——**P1 全部完成**；本地提交在 `worktree-q16-tools`（叠在 HC13 `bde6a79` 之上）、未合 main、不推送
+
+- 来由：用户 10-22「用uiSKILL审核以下这个项目看看UI还有没有可以优化的地方要求如下第一美观，第二操作简便，不要一个功能弄三四级窗口界面」。
+  审核（窗口层级 / 视觉 / 操作路径三路只读 + 12 屏实机截图）→ 用户选：先做 P1；**节点设置窗口退役**（P2）；操作员画面**顶栏报警徽标 + 右栏页签**。
+- 文档：`docs/界面审核-2026-10-22.md`（总表、分段、「P1 完成记录」），原始报告 `docs/界面审核-2026-10-22/`，截图 `docs/images/ui1022-*.jpg`；`src/09界面/README.md` 文末「界面审核 P1 快修」。
+- P1 做了：字体走应用字体（样式表不再吞 setFont）、数值控件选择器；右栏页签（`SideTabsPanel`，没动过的出厂自动换）+ 顶栏「⚠ 报警 N」+ 报警 / 日志 / 历史 / 对位四块换父到中央区；
+  「添加工具…」走 insertTool；顶栏「单次」+ chip「▾」；选中改蓝等状态色；对话框深色标题栏（DWM，**别用 setColorScheme**——勾选框会画坏）。
+- 收尾：全目标构建 0 警告、全量两遍各 4369 / 4369、变异 19 处全红、i18n 未译 0 漏包 0、节点健康 PASS、两轮实机截图（备份 → 核对 → 还原）。
+- 下一步：等用户看 P1 效果（开发机 `build\Debug\quartz.exe` 已是新版）；点头后 P2（建议先 `/to-spec` → `/to-tickets`）：系统设置并成调机态一页、设备 / 对位改调机态子页、进调机一个闸门框、
+  节点设置窗口退役（入口改道：模板节点走就地模板页，其余走工作区）、配方管理两栏 +「新建…」、相机参数就地改、生产画面对话框封顶；P3 视觉体系（图标集、三层底色、叠加色、空状态）。
+
+## 0000000000000000000000000000000000000000000000000000000000000. HC13 审计缺口五条加固——**全部完成，等用户上工控机**；本地提交在 `worktree-q16-tools`（叠在 Q17 收尾 `2e3f664` 之上）、未合 main、不推送
+
+- 来由：用户 10-21 让我对照公众号文章（《用 WPF + MVVM 搭建一套工业视觉检测软件框架》）审计本项目，我列了五条「建议先修的」；用户 22:09「全部修修完之后我来找工控运行」。
+- 设计 `docs/superpowers/specs/2026-10-21-quartz-hc13-audit-hardening-design.md`（R1-x…R5-x，文末「实施差异」含两份评审之后的修正与变异取舍）；
+  验收记录 `docs/验收记录-HC13.md`（闸门、行为变化、界面线程最坏卡多久、遗留、**工控机上要做的 7 条**）；长跑说明 `docs/长跑-HC13.md`；评审报告 `.superpowers/sdd/2026-10-21-hc13/review-{A,B}.md`。
+- 做了什么：① 原子写 + `.bak` 与读坏退备份；② 停线 / 装配慢等待离开界面线程（`ResponsiveWait`）、工位先全部喊停、相机并行停；③ 丢帧 → 漏检记录（NG、带件号）+ 报警；
+  ④ soak 判据修正 + 取图线程守护 + `scripts/run_soak.ps1`；⑤ CSV 防公式注入、后台导出、MQTT 断线补发（缺省 1000 条）、日志级别与按天归档、报警落盘 + 确认审计。
+- 收尾：全目标构建 0 警告、全量两遍各 4362 / 4362、i18n 漏包 0 未译 0、节点健康 PASS、无头冒烟 pass=20、soak 脚本冒烟 PASS；变异 40 处 39 红（C2b 防御性保留）。
+- **没做 / 要用户做**：界面冒烟（沙箱里起的界面不算数，要关沙箱——没征得同意，留给用户）；工控机 24 h 真机长跑；多台真相机并行停线的 SDK 安全性；
+  验收记录 §6 的 7 条。PLC 程序要能对「忙」重试（停线 / 装配期间命令回 kBusy）。
+- 下一步：等用户在工控机上跑 §6 的结果；有问题按 `docs/长跑-HC13.md` §4 收文件回来查。用户点头后与 Q2–Q17 一起本地 --no-ff 合进 main（推送要另问）。
+
+## 000000000000000000000000000000000000000000000000000000000000. Q17 调机界面工具面板化（方案 A）——**全部完成**；本地提交在 `worktree-q16-tools`（叠在 Q16c `ed41722` 之上）、未合 main、不推送
+
+- 来由：用户 10-21 交测 Q2–Q16 时看了调机界面：「这个怎么还是右边属性栏编辑我记得merlic不是这样的」；做了原型（artifact HXEqAoWpvN2S6xDQRW7itE），用户 13:56 选「方案 A，开始改」。
+- 设计 `docs/superpowers/specs/2026-10-21-quartz-q17-toolboard-design.md`（R1–R5），取舍 `2026-10-21-quartz-q17-rulings.md`（D-a…D-p，§评审处理），
+  计划 `docs/superpowers/plans/2026-10-21-q17-toolboard.md`（含实际差异）；`src/09界面/README.md` 文末「Q17」；术语表「工具工作区 / 说明栏 / 节点工作区」。
+- 做了什么：
+  - 检测工位：右栏、五步、大判定块不摆；参数全在工具面板页签上改（全种类、「+」分组、页签存方案、悬停说明 / 单位、奇数步长、选引用、多张输入图有序选）；
+    说明栏（快速信息 / 全部结果 / BV 模板）；判定小块在编辑器顶栏右侧；图集 / 上下限进工具流程区页签；工具框写耗时、底部写试跑合计。
+  - 装配工位：工具库 + 整宽阶段板；点卡片 → 节点工作区（结构锁定、「‹ 阶段板」、拍照位置的图、检查器中文键名）。
+  - 属性面板不上屏但仍是框选 / 训练 / BV 条的承载（D-c），它的提示转到顶栏；工作区写口与面板提交做同一份善后与 BV 闸。
+- 收尾：干净重建 0 警告 0 错误、全量两遍各 4319 / 4319、i18n 漏包 0 未译 0（插件显示串未译 0）、节点健康 PASS（8 个节点）
+- 变异：52 处 47 红（首轮 37 红，补用例 10 处后复跑全红；余下 5 处等价 / 防御性 / 夹具造不出，见取舍「变异」）
+- 已知代价 / 没做（取舍）：装配工位看不到图集 / 上下限（D-f，**要向用户说明**）；非拍照工步图位空着（D-i）；删节点再撤销「+」页签丢（D-n）；
+  旧方案里整表类坏引用没有常驻标记（D-o）；进盖页再回来回阶段板（D-m）。
+- **交测**：验收清单 `docs/验收清单-Q2-Q16.md` 第 17 节。看哪份程序同 Q16c 一节：只在本工作树，跑 `…\q16-tools\build\Debug\quartz.exe`。
+- 下一步：等用户看 Q17 与 Q2–Q16 的反馈；用户点头后把 `worktree-q16-tools` 本地 --no-ff 合进 main（不推送）。
+
+## 00000000000000000000000000000000000000000000000000000000000. Q16c 颜色与图像——**全部完成；Q2–Q16 路线做完，交用户测**；本地提交在 `worktree-q16-tools`（叠在 Q16b `6deee96` 之上）、未合 main、不推送
+
+- 设计 `docs/superpowers/specs/2026-10-21-quartz-q16c-color-image-design.md`（R1–R4，评审后改了 §3 三处），取舍 `2026-10-21-quartz-q16c-rulings.md`（C-a…C-p，§3 两份评审逐条处置），
+  计划 `docs/superpowers/plans/2026-10-21-q16c-color-image.md`（含实际差异）；术语表「取样 / 教颜色 / 放宽」；`src/06检测工具/README.md` 文末「Q16c」。
+- 做了什么：
+  - 新工具 `51颜色识别`（ColorRecognize，MERLIC Recognize Color）：一个识别框按格等分，每格判一种颜色，出颜色 / 分数 / 占比与序列，按期望判定。
+    颜色模型是参数里的 JSON（亮度归一化的 U / V 两维高斯，`src/01视觉内核/abi/ColorClasses.h` 插件与取样共用）；只认 8 位彩图；大格按网格点抽样、YUV 只在格的并集里转。
+  - 教颜色（取样第十一类 `TouchTool::ColorClass`，`取样/TouchColor.cpp`）：单击一块颜色按「取样教的颜色名」教成一类（顶栏写新增 / 替换），Ctrl 单击并进同名类；
+    颜色不均拒（暗色门槛按亮度放宽），颜色名含逗号 / `*` / unknown 拒。
+  - `22几何校正` 加「按标定校正」：`ICalibView::rectifyMap`（abi 末尾追加，有缺省实现）由 CalibTable 用标定板内参 + 位姿算映射并缓存；
+    要求图幅等于标定时；出 `pixelSize`（mm/px）与 `originRow` / `originCol`，原图上画世界原点与两根轴；mm 换算在 18计算里乘 pixelSize。
+  - `21预处理` 第⑥段灰度映射（反相 / 增益偏移 / 转 8 位拉伸或截断 / 按区间转 8 位：整幅、区域或指定，外扩两头各一半，出区间与缩放系数 / 偏移）；
+    `39颜色提取` 拆三通道 / 转灰度；`37图像变换` 两图拼接（先铺全零底图，通道数与像素类型要一样）；工具目录补中文与 MERLIC 英文关键词。
+  - **Q16a 评审遗留修正**（用户 10-21 08:07 要求逐条核对 Q16a 两份评审；核对后补上没处理完的）：卡尺节距只在取对 = 最宽 / 全部时判（首对 / 末对参数藏着就不判）、
+    节距 NaN 的检查项写说明；属性面板显隐沿依赖链往上走（单边模式下节距参数也藏）；点集拟合体检核上游出 rows / cols；数据历史去掉测不出来的标志；
+    补用例十余处与设计 / 取舍 / README 文字（Q16a 设计 R6 末段、取舍 A-c / A-i / §1）。编辑器按文件夹逐张试跑时数据历史误判同一帧（A-A9）没改，记在 A-i 代价。
+  - 全量里撞出一处 Q16c 回归并修掉：颜色提取新出的 imageR / G / B 没登记进「种类守护」的图字段白名单。
+- 收尾闸门：干净重建 0 警告 0 错误、全量两遍 4310 / 4310、i18n 未译 0 漏包 0、节点健康 PASS（8 个节点）
+- 变异：变异 103 处 99 红（存活 4 处：2 处等价、2 处互为双保险）
+- 已知代价 / 没做（取舍记录）：16 位彩图要先转 8 位（C-l）；校正图上量 mm 接 05 没有防呆（C-k）；按标定校正首帧现算映射（C-j）；
+  删颜色类只能改专家级 JSON、缺省名同名替换靠摘要与撤销兜底（C-n）；区域里量的框不跟随基准（C-o）。
+- **交测**：
+  - 人工验收总清单 `docs/验收清单-Q2-Q16.md`（Q2–Q16 每段要点，〔设备〕= 要真设备或外部工具；原来没写人工验证要点的 Q2a–Q2d、Q9c、Q10–Q13b 在清单里补了）。
+  - **看哪份程序**：Q2–Q13d 已在本地合进 main（`63d06a9`）；Q13e–Q16c 只在本工作树分支上，主检出的 `build\Debug\quartz.exe` 看不到。
+    测这些要跑 `E:\DevelopmentTools\Quartz\.claude\worktrees\q16-tools\build\Debug\quartz.exe`；或者用户点头后本地 --no-ff 合进 main 再在主检出重编。
+  - 测前备份 `config\` 与方案目录（调机态关窗会按「脏则存」自动存方案）。
+- 下一步：等用户测完的反馈逐条修；用户点头后把 `worktree-q16-tools`（Q13e–Q16c 共 19 个提交）本地 --no-ff 合进 main（不推送），之后删工作树与分支。
+
+## 0000000000000000000000000000000000000000000000000000000000. Q16b 取样补齐——**全部完成**；本地提交在 `worktree-q16-tools`（叠在 Q16a `903fc41` 之上）、未合 main、不推送；下一步 Q16c 颜色与图像
+
+- 设计 `docs/superpowers/specs/2026-10-21-quartz-q16b-easytouch-design.md`（R1–R5，§5 实现时改定与评审之后），取舍 `2026-10-21-quartz-q16b-rulings.md`（B-a…B-m，§1 有变异记录），
+  计划 `docs/superpowers/plans/2026-10-21-q16b-easytouch.md`（含实际差异）；术语表「取样 / 放宽」、ADR 0012 补了 Q16b 一段；`src/06检测工具/README.md` 文末「Q16b」与检查清单第 13 条。
+- 做了什么：
+  - 取样模块（`src/01视觉内核/取样/`）：TouchTool 加七类，加 `touchTraits`（一键调优 / Ctrl 放宽 / 模型框 / 写 ROI 四个特性）、`touchWiden`、`touchOptionsAtZoom`。
+    实现分到 `TouchObjects.cpp`（斑点、三个匹配）与 `TouchReaders.cpp`（一维码、二维码、OCR），内部件在 `TouchInternal.h`。
+  - 斑点：按光标下的件（窗内大津）定灰度区间 / 极性 / 面积，dyn / var / block 档另定对比度键；Ctrl 单击放宽本工具，明暗相反不放宽；不动检测区域。
+  - 三个匹配：件的外接框外扩 10% 当模型框，边太少 / 纹理太弱时画红。只在「模板制作」页取样：单击 = 草稿框，训练仍由用户点。
+  - 一维码 / 二维码：光标附近按当前码制 / 类型（清单逐个，总预算约 200 ms）解码，写读码框，以及码制 / 极性 / 镜像。OCR：串整行、写识别框与分割参数（阈值规则见 B-l）。
+  - 编辑器：提示按类别写；调优按钮只给卡尺 / 找圆 / 拟合直线；斑点不写框、跟随基准时也不要求先试跑；Ctrl 追加照抄码制 / 清单 / 闭运算核等。装配向导的批量调优跳过新几类。
+  - 模板页：「取样」按钮（匹配条目 + 模型框工具才可点），离页、开训练、换工具、换条目、Esc 都会收取样。
+- 收尾闸门：干净重建 0 警告 0 错误；全量两遍 4286 / 4286（10 跳过）；i18n 已译 8857 + 工具串 1914、未译 0、漏包 0；节点健康 nodes=8 PASS（方案副本）；变异 60 处 54 红，存活 6 处中 4 处补跑 / 补用例后变红、2 处等价（O08 / R14：HALCON threshold 上下限倒挂返回空区域，判空已兜住）。
+- 已知代价 / 没做：读码的图集训练、二维码模块尺寸 / 一维码条宽与方向、匹配的搜索区域与自相似检查、Evaluate Regions 的特征筛选都不做（B-h / B-m）；
+  编辑器里悬停时「按着 Ctrl + 明暗相反」画红没有自动用例（读的是 keyboardModifiers）；模板页挂手柄在离屏用例里测不了（没有原生 HALCON 窗口）。
+- 人工验证要点（Q16c 后一次测）：
+  - 斑点：开「取样」，停在件上看轮廓；单击看灰度 / 面积写进去；Ctrl 单击另一个件看面积下限放宽；改成暗件区间后 Ctrl 单击亮件要被拒。
+  - 一维码 / 二维码 / OCR：停在码上 / 一行字上看框，单击写框；Ctrl 单击追加一个同类工具，看码制 / 清单 / 闭运算核抄过去。
+  - 匹配：编辑器里取样灰着并指去模板页；模板制作页选一条匹配，模型框工具旁点「取样」，停在件上看框（红 = 不理想），单击后点「训练」。
+- 下一步：**Q16c 颜色与图像**（同一工作树）。设计 `docs/superpowers/specs/2026-10-21-quartz-q16c-color-image-design.md`（R1–R4）、取舍 `…-q16c-rulings.md`（C-a…C-h）、计划 `docs/superpowers/plans/2026-10-21-q16c-color-image.md` 已写。
+  已备、不在本提交里：
+  - 颜色模型 `src/01视觉内核/abi/ColorClasses.h`、教颜色 `取样/TouchColor.cpp`；
+  - 颜色识别插件与用例在 `.tmp_test/q16/stage_color/`，要先跑 `scripts/new_tool.ps1 -Name ColorRecognize …` 再拷过去；
+  - 补丁 `.tmp_test/q16/p2c_touch.py`、`p3c_rectify.py`、`p4c_images.py`、`p4c_tests.py`。
+  Q16c 做完一次交用户测（HANDOFF 写 Q2–Q16 人工验证总清单）。
+
+## 000000000000000000000000000000000000000000000000000000000. Q16a 多目标与测量——**全部完成**；本地提交在 `worktree-q16-tools`（叠在 Q15g `1b172e6` 之上）、未合 main、不推送；下一步 Q16b 取样补齐
+
+- 设计 `docs/superpowers/specs/2026-10-21-quartz-q16a-multi-target-design.md`（R1–R6）、取舍 `2026-10-21-quartz-q16a-rulings.md`（A-a…A-m，§1 有变异记录）、计划 `docs/superpowers/plans/2026-10-21-q16a-multi-target.md`（含实际差异）；
+  总体规划 `2026-10-20-quartz-q16-tools-overview.md`（Q16-R1…R3）；摸底台账与两份评审在 `.superpowers/sdd/2026-10-20-q16-tools/`（不入库）。
+- 做了什么：
+  - 斑点（`10斑点`）：出逐斑列表 rows / cols / areas（轴 `blob`，列表最多 5000 项，count 照报全数），`sortBy` 可选面积降序 / 先行后列 / 先列后行；分带按单链（容差 = 中位斑高 / 宽的一半）。
+  - 卡尺（`03卡尺`）：边对加「全部」档（value = 全部宽度均值、叠加画全部边对）；出 gaps / pitches（轴 `gap`）与 pitchMean / Min / Max；设了 `pitchMinMin / pitchMaxMax` 才追加两条节距检查项。
+  - 新工具「点集拟合」（`49点集拟合`，FitPoints）：吃上游的 rows / cols 拟合圆 / 线，四种鲁棒法；rms 与找圆同口径（内点、去均值）；判直径；退化（点全重合、圆时全共线）算业务 NG。
+  - 新工具「数据历史」（`50数据历史`，DataHistory）：滑窗统计均值 / 中位 / 最值 / σ / 良率；清空用递增计数器 `resetRequest`；同帧去重；缓冲只在内存。
+  - NodeRefs / NodeRefCheck / InstanceRegions 登记两个新槽；README 表加两行；i18n 补齐。
+- 收尾闸门：干净重建 0 警告 0 错误；全量两遍 4271 / 4271（10 跳过）；i18n 已译 8795 + 工具串 1914、未译 0、漏包 0；节点健康 nodes=8 PASS（方案副本）；变异 45 处 43 红、1 超时照出（不核等长撞 Qt 断言挂住）、1 存活（rms 不去均值）补「代数拟合、半径交替」用例后变红。
+- 已知代价 / 没做：斑点先不当实例源（Q16-R3）；数据历史缓冲不跨重启（A-f）；读逐个检测源的 rows / cols 体检缺口（存档 A-14）；「清空」没有按钮（用计数参数，A-l）。
+- 人工验证要点（Q16c 后一次测）：斑点工具「逐斑排序」选先行后列，看结果表 rows / cols 的顺序；卡尺边对选「全部」，看 gaps / pitches 与叠加；
+  点集拟合接在斑点后面，拟合孔位分布圆（PCD），看直径与 rms；数据历史接卡尺 value，看均值 / σ / 良率，「清空」计数加 1 后从头攒。
+- 下一步：**Q16b 取样补齐**（同一工作树）。设计 `docs/superpowers/specs/2026-10-21-quartz-q16b-easytouch-design.md`、取舍 `…-q16b-rulings.md`、计划 `docs/superpowers/plans/2026-10-21-q16b-easytouch.md` 已写；
+  取样模块（`取样/TouchInternal.h`、`TouchObjects.cpp`、`TouchReaders.cpp`，以及 TouchSample 改动）、编辑器 / 预览条 / 装配调优的改动、模板页取样、用例
+  `TestTouchObjects` / `TestTouchReaders` 与两个界面场景（touchq16b、tpltouch）都在工作树里、不在本提交。接着登记用例 CMake、编译、跑测。
+
+## 00000000000000000000000000000000000000000000000000000000. Q15g OPC UA 插件——**全部完成；Q15 七段全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15f `7002a2e` 之上）、未合 main、不推送；下一步 Q16 工具库对照补齐
+
+- 设计 `docs/superpowers/specs/2026-10-20-quartz-q15g-opcua-design.md`（R1–R7）、取舍 `2026-10-20-quartz-q15g-rulings.md`（G-a…G-u，含评审后改正的 G-e / G-l）、计划 `docs/superpowers/plans/2026-10-20-q15g-opcua.md`（含实际差异与评审修正）；
+  对接方说明 `docs/通讯插件-OPCUA.md`（码表 §3、与 MERLIC 的差别 §7）。MERLIC 依据：OPC UA 插件手册与截图（台账 survey-merlic-opcua.md）；库行为一律对过 open62541 1.4.14 源码（`vcpkg/buildtrees/open62541/...`）。
+- 做了什么：
+  - 宿主通讯 ABI 1.2：宿主表末尾加 `getLayout`、事件 `LAYOUT_CHANGED = 11`；汇集器清单监听可挂多个（`addLayoutListener / removeLayoutListener / layoutListenerCount`）；宿主先挂监听再填快照、先换快照再发事件、同一份清单不再发；工具头 `eventName` 认 LayoutChanged、加 `hostLayout`。
+  - 出厂插件 `opcua`（`插件/OPCUA/`，链 vcpkg 的 open62541，DLL 拷到 exe 旁、关 applocal）：只 None + 匿名、不许增删节点；三个状态机与方法、配方管理与 Recipes 文件夹、结果管理与 Results 文件夹、
+    VisionCompanion 的 SystemInfo 与 JobExecutor（Deque / FreeRunning / Sync）、七种事件；方法异步（改库的异步结果发送周期 1 s → 5 ms）、插件当唯一的超时裁判、入参照声明核、0 号配方、清单就地更新、丢事件重读、状态按快照。
+- 收尾闸门：干净重建 0 警告 0 错误；全量 4252 例三遍（偶发两处：Q6-T7 精度页底栏读早一拍——Q14b 起的用例竞态，改成等底栏换过来、连跑 20 遍全过；TestDisplayOutletGain 性能比例环境偶发、单跑 5 遍全过）；i18n 0 / 0；节点健康 8 节点 PASS（方案副本）；通讯插件脚手架演练正常；变异 54 处 51 红、3 处等价；OPC UA 端到端连跑 10 遍全过。
+- 已知代价 / 没做：不加密（本机库没编 mbedtls，G-b）；没有官方类型系统与结构型数据（G-c）；客户端 Cancel / 系统时间前跳 1 h 时调用最多再挂 130 s（G-l）；界面接管时事件照发（G-n）；丢事件的端到端没有用例（同 MQTT 的机制）。
+- 人工验证要点（Q16 后一次测）：通讯页加 opcua 实例启动，UaExpert 连 `opc.tcp://127.0.0.1:48010`（安全策略选 None、匿名），浏览 Objects/VisionSystem 与 VisionCompanion；调 `StartSingleJob` 看 JobId、订阅 VisionSystem 看 ResultReady；
+  JobExecutor.<号> 调 `DequeueResult` 看 LatestResult；换配方看 IsActive / PreparedRecipeIds 跟着变；改开放结果后 LatestResult 的显示名跟着变。
+- 下一步：**Q16 工具库对照补齐**（总体规划 `docs/superpowers/specs/2026-10-20-quartz-q16-tools-overview.md`：Q16a 多目标与测量 → Q16b 取样补齐 → Q16c 颜色与图像，裁定 Q16-R1…R3：条件不加表达式、Ctrl 单击斑点放宽 / 其余追加工具、斑点先不当实例源）。
+  从本分支尖 `git worktree add .claude/worktrees/q16-tools -b worktree-q16-tools` 开新工作树、`EnterWorktree` 切过去、`cmake --preset vs2026` 全目标构建；
+  摸底台账（MERLIC 工具全表与对照、代码地图）在会话草稿区 `carry_q16/ledger/`，拷进新工作树的 `.superpowers/sdd/2026-10-20-q16-tools/`。Q16c 之后一次交用户测。
+
+## 0000000000000000000000000000000000000000000000000000000. Q15f 存结果 + 每件计时——**全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15e `8d3d633` 之上）、未合 main、不推送；下一步 Q15g OPC UA
+
+- 设计 `docs/superpowers/specs/2026-10-20-quartz-q15f-save-results-design.md`（R1–R7）、取舍 `2026-10-20-quartz-q15f-rulings.md`（F-a…F-q）、计划 `docs/superpowers/plans/2026-10-20-q15f-save-results.md`（含实际差异）；
+  对接方说明 `docs/通讯插件-存结果.md`（计时口径 §4、与 MERLIC 的差别 §5）。MERLIC 依据：save-results 手册与 `pMVsave-results.dll` 的格式串（台账 survey-merlic-save-results.md）。
+- 做了什么：
+  - 宿主每件计时：`LineResults` 的 `LineTiming`（整数微秒）+ `timingOfRecord` / `mergeTimings` / `singleJobTiming`；结果 JSON 加 `timing`；MQTT `processingTimes`、REST `processing_times` 填上（OpenAPI 生成脚本挪进 `scripts/gen_rest_openapi.py`）。
+  - 出厂插件 `saveresults`（`插件/存结果/`）：每条结果一行 CSV（表头 / 行照 MERLIC），三种文件名，配方号格式按准备期清空，写不了计数节流，约每秒提交到盘，半行补换行，共享冲突换后缀，停时写完排着的。
+  - 通讯页参数的控件提示 `widget: directory / file`（输入框尾部的选目录按钮，Q15b R12 推下来的）。
+- 收尾闸门：干净重建 0 警告 0 错误；全量两遍各 4231 / 4231；i18n 0 / 0；节点健康 8 节点 PASS；脚手架演练正常；存结果 / REST 端到端各连跑 10 遍。
+- 已知代价 / 没做：连续运行的采集耗时口径与 MERLIC 相反（文档写明）；网络目录掉线时停实例会等到系统超时（F-m）；CSV 公式注入只在文档提醒（F-p）；写失败路径没有用例（F-q）。
+- 人工验证要点（Q16 时）：通讯页加 saveresults 实例、目录点文件夹按钮选、勾「加计时」，跑几件看 `%LOCALAPPDATA%\Quartz\results` 下的 CSV（Excel 打开中文不乱码）；停机再跑、换配方各看一次文件的开关。
+- 下一步：**Q15g OPC UA**：设计 / 取舍 G-a…G-k / 计划 `2026-10-20-q15g-opcua.md`、对接说明草稿 `docs/通讯插件-OPCUA.md`、纯逻辑 `插件/OPCUA/OpcUaModel.h`、地址空间 `OpcUaSpace.h`、插件主体 `OpcUa.cpp`、
+  用例 `src/tests/TestOpcUaModel.cpp` 都已写、**没进 CMake、没编过**。先做 P1 宿主「结果区清单」查询（通讯 ABI 1.2：宿主表末尾加 getLayout、事件 LayoutChanged = 11、汇集器清单监听可挂多个、假插件 fakeCommQuery 加 4 = 查布局），
+  再把 OPCUA 目录与用例接进 CMake（根 CMakeLists 在 存结果 后面加 add_subdirectory；tests 加 include 目录与 add_dependencies quartz_comm_opcua），编译修错，写端到端（UA_Client 放到 std::thread 里调、主线程泵 Qt 事件）。摸底台账 survey-merlic-opcua.md。
+
+## 000000000000000000000000000000000000000000000000000000. Q15e REST 插件——**全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15d `dcde62c` 之上）、未合 main、不推送；下一步 Q15f 存结果 + 每件计时
+
+- 设计 `docs/superpowers/specs/2026-10-20-quartz-q15e-rest-design.md`（R1–R12）、取舍 `2026-10-20-quartz-q15e-rulings.md`（E-a…E-p）、计划 `docs/superpowers/plans/2026-10-20-q15e-rest.md`（含实际差异）；
+  对接方说明 `docs/通讯插件-REST.md`。MERLIC 依据：pMVREST.dll 内嵌的 OpenAPI 3.1（scratchpad `carry_q15/merlic_rest/openapi.yaml`，台账 survey-merlic-rest.md；Q15 收尾时台账删）。
+- 做了什么：
+  - `插件/REST/`：`quartz_comm_rest.dll`（Winsock HTTP/1.1，不链 Qt）。`RestHttp.h` 拆包（Content-Length、管线化、411 / 100-continue / absolute-form、上限）、`RestStore.h` 五个内存库（按字节容量 + 保留率回收、分页、会话 UUID）、
+    `RestApi.h` 端点（照 MERLIC 的路径与 snake_case 字段；Host / Content-Type / 跨站检查；错误按码定组件与严重级并去重；0 号配方）、`RestAssets.h` 内置网页与生成的 OpenAPI JSON、`Rest.cpp` 连接与时限（408 / 发送停滞 / 满员先踢空闲 / 背压 / 页字节预算）。
+  - 宿主：UnprepareRecipe 带 recipeId 也在执行那一刻核对。TCP 文本插件：关连接排空每轮有上限（评审 A-I3 同款）。
+- 收尾闸门：干净重建 0 警告 0 错误；全量两遍各 4212 / 4213（都挂 TestDisplayOutletGain 按耗时比的断言；单独 3 遍、A–D 段按原顺序复跑都过，判为机器被占）；i18n 0 / 0；节点健康 8 节点 PASS；脚手架演练正常。
+- 已知代价 / 没做：没有 TLS / 认证（加了跨站防护）；只 IPv4；图像端点 404；迭代参数不支持；事件 cause 恒为视觉系统；按 IP 限连接数没做；请求 10 s / 发送 30 s 时限没有端到端用例（见取舍 E-o）。
+- 人工验证要点（Q16 时）：设备窗口「通讯」页加 rest 实例（监视和控制）、启动；浏览器开 `http://127.0.0.1:8040/` 点「连续运行 / 停止」看结果表与错误表；
+  `curl -H "Content-Type: application/json" -d "{\"action\":\"Halt\"}" http://127.0.0.1:8040/api/v1/state_machine/actions`；`/api/v1/openapi.json` 丢进任意 OpenAPI 查看器。
+- 下一步：**Q15f 存结果 + 每件计时**（设计初稿已写：`docs/superpowers/specs/2026-10-20-quartz-q15f-save-results-design.md`，MERLIC save-results 的表头 / 行格式串从 DLL 抽的，台账 survey-merlic-save-results.md）：
+  宿主结果记录加执行起止 / 采集 / 处理耗时 → MQTT / REST 填 processingTimes；出厂插件 saveresults（CSV，照 MERLIC 的参数与格式）。之后 Q15g OPC UA（open62541），然后 Q16。
+
+## 00000000000000000000000000000000000000000000000000000. Q15d MQTT 插件——**全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15c `c19bf62` 之上）、未合 main、不推送；下一步 Q15e REST
+
+- 设计 `docs/superpowers/specs/2026-10-20-quartz-q15d-mqtt-design.md`（R1–R10）、取舍 `2026-10-20-quartz-q15d-rulings.md`（D-a…D-x）、计划 `docs/superpowers/plans/2026-10-20-q15d-mqtt.md`（含实际差异）；
+  对接方说明 `docs/通讯插件-MQTT.md`（主题表、动作、结果 / 错误 JSON、错误码表、与 MERLIC 的差别）。台账 `.superpowers/sdd/2026-10-20-q15-comm/`（review-q15d-A / B；Q15 收尾时删）。
+- 做了什么：
+  - `插件/MQTT/`：自写 MQTT 3.1.1 客户端 `quartz_comm_mqtt.dll`（Winsock 非阻塞 + select，不链 Qt）。`MqttCodec.h` 编解码（按标准字节钉住）、`MqttProtocol.h` 主题与载荷、`Mqtt.cpp` 插件主体。
+    订阅 `{prefix}/action` 收 MERLIC 的动作 JSON；发 retained 状态（state / mode / status/runningJobId / preparedRecipeIds / recipes / recipes/{id}/isPrepared）、结果与 content/{i}/value、错误四主题；
+    QoS 0 / 1 / 2（在途 64、排队 1024、状态只留最新值、QoS 2 收发四步）；保活按「发了 PINGREQ 等回应」判；retained / 零字节动作不执行；断线不补发结果 / 错误、retained 连上整批发；
+    删配方清 isPrepared；缺省客户端 ID `quartz-<计算机名>-<编号>`、闪断提示与退避；错误码 0x2D01 / 0x2D1x / 0x2D20；debug 级记每条发布。
+  - 宿主：配方表的号与名字变了发 `RecipesChanged`（事件 10，通讯 ABI 升 1.1）；起作业的动作带 recipeId 时在执行那一刻核对是不是准备着的（不是 → 0x2402）。工具头 `jsonDump`（可缩进）、`isValidUtf8`。
+- 收尾闸门：干净重建零警告、全量两遍 4182 例全绿（10 跳过）、i18n 0 漏 / 8770 已译、节点健康 PASS、脚手架演练正常。
+- 已知代价 / 没做：没有 TLS；不解析主机名（IPv4 / localhost）；图像结果、作业参数覆盖 parameters、配方输入输出清单不做；断线时的结果不补发（D-o）；只控制时什么都不发（D-u）；
+  端到端没测：队列溢出 1024、动作 30 s 超时、宿主当场拒、经 MQTT 准备配方后的 isPrepared（见取舍 D-w 末尾与 D-x）。
+- 人工验证要点（Q16 时）：本机起一个 mosquitto（或任意 broker），设备窗口「通讯」页加 mqtt 实例（监视和控制）、启动；`mosquitto_sub -t "quartz/#" -v` 看 retained 状态；
+  `mosquitto_pub -t quartz/action -m "{\"actionType\":\"StartContinuous\"}"` 看状态变 ContinuousExecution 与结果主题；停 broker 看日志与重连。
+- 下一步：**Q15e REST 插件**（总体 Q15-R8：HTTP 服务端，照 MERLIC REST 插件的端点）。插件不链 Qt → 不能用 Qt6::HttpServer，照 Q15c / Q15d 用 Winsock 自写最小 HTTP/1.1 服务端（只要 GET / POST、Content-Length、keep-alive）；
+  照 Q15d 的套路：设计 → 取舍 → 计划 → P1–P3 → 两份评审 → 变异 → 闸门 → 提交。之后 Q15f 存结果（CSV + 每件计时）、Q15g OPC UA（open62541），然后 Q16。
+
+## 0000000000000000000000000000000000000000000000000000. Q15c TCP 文本插件、事件记录示例、工具头、脚手架——**全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15b `a42dc89` 之上）、未合 main、不推送；下一步 Q15d MQTT
+
+- 设计 `docs/superpowers/specs/2026-10-20-quartz-q15c-tcp-text-design.md`（R1–R8）、取舍 `2026-10-20-quartz-q15c-rulings.md`（C-a…C-u）、计划 `docs/superpowers/plans/2026-10-20-q15c-tcp-text.md`（含实际差异）；
+  对接方协议说明 `docs/通讯插件-TCP文本.md`。台账 `.superpowers/sdd/2026-10-20-q15-comm/`（review-q15c-A / B；Q15 收尾时删）。
+- 做了什么：
+  - `src/12通讯插件/CommPluginKit.h`：插件用的 C++17 工具头（只用标准库）：严格 JSON 解析 / 写、宿主表查询循环、日志、实例配置取值。`cmake/QuartzCommPlugin.cmake`：`quartz_add_comm_plugin`（不链 Qt，落 plugins/comm）。
+  - 出厂插件 `tcptext`（`插件/TCP文本/`：Winsock 非阻塞 + select，服务端 / 客户端；命令 → OK / ERR（动作等 ActionDone 再回、只回发命令的连接），结果 / 状态 / FAULT / DROPPED 推送；
+    TCP 保活、半关照样回完、积压 1 MiB 断开、满员拒绝、行长上限、UTF-8 校验；纯逻辑在 `TcpTextProtocol.h`）与示例 `eventlogger`（`插件/事件记录/`，也是脚手架模板）。
+  - `scripts/new_comm_plugin.ps1`：从事件记录生成新插件、登记根 CMake（用例钉住模板锚点与 DryRun）。SDK §0 / §10 / §11、12 README、根 README、CONTEXT 跟上。
+- 收尾闸门：干净重建 0 警告；全量三遍：第一遍 4159 / 4160（Q6-T7 精度体检页界面场景全量负载下偶发，与本段无关，已另立任务），第二、三遍 4160 / 4160；i18n 漏包 0、未译 0；节点健康 8 节点 PASS。
+- 已知代价 / 没做：没有 TLS / 认证（明文，放可信网段）；不解析主机名（客户端只认 IPv4 / localhost）；保活与 DROPPED 推送没有用例（要拔线 / 要宿主丢事件）；插件文字不翻译；MERLIC 支持库的动作控制器 / 参数构建器没做（C-u）。
+- 人工验证要点（Q16 时）：设备窗口「通讯」页加一个 tcptext 实例（访问等级改成含控制）、启动；`telnet 127.0.0.1 23000` 敲 PING / STATUS / START / STOP，看结果行推送；拔网线看 15 s 内断开；改参数看重起后能再连。
+- 下一步：**Q15d MQTT 插件**（总体设计 Q15-R8：自写 3.1.1 客户端（插件不链 Qt → Winsock）、动作主题、retained 状态、结果 JSON、可选图像；不做 TLS）。照 Q15c 的套路：设计 → 取舍 → 计划 → P1–P3 → 两份评审 → 变异 → 闸门 → 提交；
+  网络框架可以照 `插件/TCP文本/TcpText.cpp`（保活、半关、积压、入口接异常），共用的部分（连接管理）写第二个插件时再考虑抽进工具头（C-u）。
+  **已起草、不在本提交里**：设计 `2026-10-20-quartz-q15d-mqtt-design.md`、取舍 `…-q15d-rulings.md`（D-a…D-n）、计划 `plans/2026-10-20-q15d-mqtt.md`、`src/12通讯插件/插件/MQTT/{MqttCodec.h,MqttProtocol.h,Mqtt.cpp}`、`src/tests/{TestMqttCodec,TestMqttPlugin}.cpp`、`docs/通讯插件-MQTT.md`；还没做：CMake、工具头 `jsonDump`、ABI 事件 10 RecipesChanged 与宿主发它。
+
+## 000000000000000000000000000000000000000000000000000. Q15b 设备窗口「通讯」页——**全部完成**；本地提交在 `worktree-q15-comm`（叠在 Q15a `d5fea7c` 之上）、未合 main、不推送；下一步 Q15c TCP 文本插件
+
+- 设计 `docs/superpowers/specs/2026-10-20-quartz-q15b-comm-page-design.md`（R1–R12）、取舍 `2026-10-20-quartz-q15b-rulings.md`（B-a…B-w）、计划 `docs/superpowers/plans/2026-10-20-q15b-comm-page.md`（含实际差异）。
+  台账 `.superpowers/sdd/2026-10-20-q15-comm/`（survey-q15b-ui、review-q15b-A / B；Q15 收尾时删）。
+- 做了什么：
+  - 设备窗口第六页「通讯」（09 `设备页/CommPage` + 纯模型 `CommPageModel` + 界面侧类型 `CommUiTypes`）：左栏内置条目（产线控制块、IO 控制线，只看状态）+ 插件实例表（状态圆点 / 编号 / 名称、右键启停删）+「＋ 添加插件实例」；
+    右栏插件参数（名字、访问等级只列插件支持的且含控制常驻提示、日志级别、状态带在排 / 丢弃）与按类别折叠的用户参数（按声明出编辑器、单项着色、压灰），底部固定区是消息条、提示、启动 / 停止 / 删除、实例日志。
+  - 改了就生效：停着停手 0.3 s 存、运行中停手 1.5 s 按新参数重起；有 error 不生效（之前在等的改动先生效），改回原样不生效；切页 / 关窗 / 换选中先交；配置读坏过有提示。
+  - 钩子 10 `DeviceCommHooks`（installCommHooks）：按宿主实际改没改存盘、审计（密码打码、没声明的键只写已改）；宿主加 `setInstanceEnabled`、`configProblem()`；能力 `EditComm`「通讯设置」。
+- 收尾闸门：干净重建 0 警告；全量两遍 4132 / 4132；i18n 漏包 0、未译 0；节点健康 8 节点 PASS；脚手架演练 rc=0。
+- 已知代价 / 没做：没有「⋮」、没有密码眼睛按钮（B-v）；插件文字不翻译；「已生效，但存盘没成」时重启会回旧配置（页脚红字）。
+- 人工验证要点（Q16 时）：设备窗口「通讯」页加一个 fakeui 以外的真插件（Q15c 起有 tcptext / eventlogger）走一遍：添加、改参数（停着 / 运行中）、错误标红不生效、启停记开机、删除、操作员只读。
+- 下一步：**Q15c**（设计 `2026-10-20-quartz-q15c-tcp-text-design.md`、取舍 C-a…C-l、计划 `plans/2026-10-20-q15c-tcp-text.md`）。已写好、未进构建的源码：
+  `cmake/QuartzCommPlugin.cmake`、`src/12通讯插件/CommPluginKit.h`、`src/12通讯插件/插件/事件记录/`、`src/12通讯插件/插件/TCP文本/`、`src/tests/TestCommPluginKit.cpp`、`src/tests/TestShippedCommPlugins.cpp`、`scripts/new_comm_plugin.ps1`、`docs/通讯插件-TCP文本.md`。
+  接着：根 CMake include + 两个 add_subdirectory（TCP文本那一行不带行尾注释：脚手架按它找锚点）、用例 CMake 加源文件 / 包含 TCP文本目录 / add_dependencies 两个插件，编过、跑 `*Q15c*`，再写 SDK §0 / §10 / §11、12 README。
+
+## 00000000000000000000000000000000000000000000000000. Q15a 通讯插件底座——**全部完成**；本地提交在 `worktree-q15-comm`（从 Q14g `319600b` 开）、未合 main、不推送；下一步 Q15b 通讯页
+
+- 工作树 `.claude/worktrees/q15-comm`、分支 `worktree-q15-comm`。台账 `.superpowers/sdd/2026-10-20-q15-comm/`（git 忽略；摸底 survey-merlic-q15 / survey-quartz-comm / survey-q15a-api / survey-q15b-ui、两份评审报告；Q15 收尾时删）。
+  总体切段 `docs/superpowers/specs/2026-10-20-quartz-q15-comm-plugins-overview.md`（Q15a–g；§3 是评审转给后面几段的事）；
+  设计 `2026-10-20-quartz-q15a-comm-plugin-host-design.md`（R1–R12）、取舍 `2026-10-20-quartz-q15a-rulings.md`（T1-a…T1-x）、计划 `docs/superpowers/plans/2026-10-20-q15a-comm-plugin-host.md`（含实际差异）、ADR 0039。
+- 做了什么：
+  - 运行时：命令来源加 `Plugin`（受控位 0x08、接管时拒、执行者「插件:<实例名>」、控制块不替它报错）；`LineArgs` 带测量号 / 零件号，随这个作业的每条结果走（`LineJobTag`），结果另带作业开始墙钟 `jobStart`（作业级）。
+  - `src/12通讯插件/CommAbi.h`（纯 C）：函数表 name / version / description / capabilities / paramSpecs / validate / create / destroy / start / stop，宿主表 waitEvent / queueAction / getStatus / getRecipes / getResult / getResults / log；事件 9 种、载荷 JSON。
+  - `10应用/CommPluginModel`（配置读写与修复、声明式参数收拾、校验、动作解析、事件 / 结果 / 快照 JSON、有界事件队列、结果仓库）、`10应用/CommPluginHost`（发现加载、实例起停、事件扇出、动作排到界面线程、SEH 崩溃拉黑与坟场、在途上限、日志与通知合并）。
+  - 组合根：开机前起启用的实例（运行着的 control 实例 = 受控来源：开机不自动运行、界面启停 / 重装要先接管），配方表接换型管理器，退出在运行时之后、IO 控制线之前停；`Paths::pluginsComm()`。
+  - 假通讯插件 `src/tests/plugins/假通讯/`（落 testroot/plugins/comm）及变体 major2 / minor9 / dup / crash / short / noname / noexport / nostop。
+- 收尾闸门：干净重建 0 警告、全量两遍 4110 / 4110、i18n 0 漏包 0 未译、节点健康 PASS、脚手架演练正常；变异 143 处全抓到（140 红、3 处挂死超时）。
+- 已知代价 / 没做：插件自己线程里的崩照样带走主程序（T1-a）；stop 不设超时（T1-h）；每件计时（Q15f）、图像结果（Q15d）、RecipesChanged 事件、结果布局查询都没做（总体 §3）；Error 事件不带动作号（T1-t）。
+- 人工验证要点（Q16 时）：Q15a 没有界面；Q15b 通讯页做完之后一起看。
+- 下一步：**Q15b 通讯页**。设计初稿 `docs/superpowers/specs/2026-10-20-quartz-q15b-comm-page-design.md`（R1–R12：设备窗口第六页、照 MERLIC 截图布局、改了就生效、运行中改停手 1.5 s 重起、能力「通讯设置」、审计打码密码）；
+  接着写 Q15b 取舍、计划，按 P1（模型 + 钩子）/ P2（页面）/ P3（场景 + 文档）做；MERLIC 帮助截图在会话 scratchpad `merlic_comm_shots/`（没了就从 `E:\DevelopmentTools\参考软件\merlic-26.03.0-x64-win64.zip` 重抽）。
+
+## 0000000000000000000000000000000000000000000000000. Q14g 翻译与缩放——**全部完成；Q14 七段全部完成**；本地提交在 `worktree-q14-designer`（叠在 Q14f 之上）、未合 main、不推送；下一步 Q15 通讯插件
+
+- 工作树 `.claude/worktrees/q14-designer`、分支 `worktree-q14-designer`（Q14f 收尾 `31a38a9` 之后接着做）；Q14 各段提交：a390d8f / 4477f13 / e910345 / 5652d96 / 2375f2b / 31a38a9 / 本节所在提交，都没合 main。
+  设计 `docs/superpowers/specs/2026-10-19-quartz-q14g-translate-zoom-design.md`（R1–R12）、计划 `docs/superpowers/plans/2026-10-19-q14g-translate-zoom.md`（T1–T4 + 实际差异）、
+  取舍 `docs/superpowers/specs/2026-10-19-quartz-q14g-rulings.md`、ADR 0038、CONTEXT（界面文字翻译、语言选择、界面文字语言）、`src/09界面/README.md`、README 一句。
+- 做了什么：
+  - 用户在设计页写的文字（文字类属性、表格固定文字、视图名）可以翻：译文存在画面文档里（控件属性的 `i18n`、视图级 `names`），值清单与连了开放项的格不翻（`布局/UiI18n.*`）。
+  - 设计页：属性面板「翻译」组（文字类属性各一行）、单元格编辑器下面「文字（English）」、工作区组「名称（English）」；工具条「导出翻译…」「导入翻译…」（Qt `.ts`，导入核源文字、别的语言的整份不收、一步撤销）、「100%」档位（工作区套滚动区，Ctrl+0）。
+  - 运行画面：「语言选择」控件（视图选择类）当场切用户文字（整批重建实例、开着的对话框关掉、先交打了一半的字），写同一个设置 `ui/language` 并记审计，程序文字照旧下次启动换；页签名、对话框标题、对话框按钮悬停按语言。
+- 收尾闸门与变异：见取舍 §1。
+- 已知代价 / 没做：换语言关掉开着的对话框（T3-a）；100% 下拖到视口边不自动滚（T2-c）；只有中 / 英两种语言（R12）；换语言前交值没写用例（场景里没有开放参数控件）。
+- 人工验证要点（Q16 时）：调机态「界面」选一个标签，属性面板「翻译」组填英文；没选控件时填视图名英文；「导出翻译…」存 .ts、用 Linguist 或记事本改一条再「导入翻译…」；工具条「100%」看滚动条；
+  主视图拖一个「语言选择」，回生产态选 English：标签、页签、对话框标题换成英文，底栏说程序文字下次启动换；系统设置里语言也变成 English。
+- 下一步：**Q15 通讯插件**。摸底两份在会话 scratchpad `carry_q15/`（`survey-merlic-q15.md`：MERLIC 通讯插件两类、出厂插件、I/O 映射按类型 × 序号、OPC UA 状态机与 gMV 字段、插件 API 每实例子进程；
+  `survey-quartz-comm.md`：Q13 已照 MERLIC 做完 PLC 控制块与 IO 控制线但都是固定一份、04通信只有 16 位寄存器、没有通讯插件 ABI、没有 Qt OPC UA / MQTT）。开新工作树（从本节提交开），先拷两份摸底进台账、出设计与切段。
+
+## 000000000000000000000000000000000000000000000000. Q14f 交互补齐——**全部完成（T1–T4 + 两份评审修正 + 变异与闸门）；本地提交在 `worktree-q14-designer`（叠在 Q14e 之上）、未合 main、不推送；下一步 Q14g 翻译与缩放**
+
+- 工作树 `.claude/worktrees/q14-designer`、分支 `worktree-q14-designer`（Q14e 收尾 `2375f2b` 之后接着做）；Q14g 的 `布局/UiI18n.*`、`tests/TestUiI18n.cpp`、设计 / 计划 / 取舍 / ADR 0038 草稿也在工作树（未进构建、不在本提交里）；
+  设计 `docs/superpowers/specs/2026-10-19-quartz-q14f-interact-design.md`（R1–R12）、计划 `docs/superpowers/plans/2026-10-19-q14f-interact.md`（T1–T4 + 实际差异）、
+  取舍 `docs/superpowers/specs/2026-10-19-quartz-q14f-rulings.md`、CONTEXT（滑动条、单选按钮组、文本框）、`src/09界面/README.md`、README 一句。
+- 做了什么：
+  - 「交互」补三种连开放参数的控件（新 `运行画面/InteractWidgets.*`）：单选按钮组（自定义值清单优先、一项一行、放不下的藏起悬停说、空清单一项灰「—」）、
+    滑动条（量程取规格、拖动中不交松手交、键盘 / 有焦点滚轮停 400 ms 交、按住时键盘待交的作废、小数按小数位取整、悬停「此刻 / 将改为」）、
+    文本框（回车 / 离开交、窗口失活与弹出菜单失焦不交、刷新不冲选区与打的字、编辑时活动底色）；类目先后同 MERLIC（单选组、滑动条、文本框）。
+  - 文本框打的字由运行画面严格换算（`exposeValueFromText`：不是数 / nan / inf / 整数打小数 / 超出类型范围拒并在底栏说；规格范围内的越界照写参数时钳并说改正）；调整框那条路也不放 nan / inf。
+  - 文本框不连值是文字的选项型参数（`UiExposeEntry::bChoiceSpec`）；滑动条不撑量程（方案值在规格外句柄贴边、悬停照实）；类型范围 `typeRangeOf` 调整框 / 滑动条 / 文本框同一份。
+- 收尾闸门：见取舍 §1（干净重建 0 警告、全量两遍、i18n、节点健康、脚手架演练）；变异见取舍 §1。
+- 已知代价 / 没做：调整框窗口失活仍会交（取舍 T1-n）；整数滑动条格数封顶 10 万（T1-i）；单选组行高固定像素不随生产态缩（T1-k）；easyTouch / 训练 / 写入权限三种 MERLIC 控件不做（T1-h）。
+- 人工验证要点（Q16 时）：调机态「界面」拖滑动条 / 单选按钮组 / 文本框各连一个开放参数；回生产态拖滑动条松手看底栏「已改为」、键盘挪停一下再写；单选组点一项写；
+  文本框打「abc」「nan」回车底栏说不是数、打超范围的被钳并说改正、全选后重打不接在后面；视图设成只读三种都灰。
+- 下一步：**Q14g 翻译与缩放**——用户界面文字的译文（属性面板「翻译」组、导出 / 导入 `.ts`）、「语言选择」控件当场切、设计页「100%」档位（Ctrl+0）。补丁按顺序：
+  `.tmp_test/q14/k01_t1.py`（文档模型、种类、CMake 登记 UiI18n / TestUiI18n）→ `k02_t2.py`（编辑会话、属性面板、设计页工具条与缩放）→ `k03_t3.py`（运行画面套译文、语言选择）→
+  `k05_tests.py` → `k06_ui.py`（界面场景 i18n）→ `k07_docs.py`；打完 i18n update + 填译文、全量构建跑 Q14 用例；之后 Q15 通讯插件、Q16 工具库对照补齐，Q16 后统一交给用户测。
+
+## 00000000000000000000000000000000000000000000000. Q14e 数据可视化与图片——**全部完成（T1–T6 + 两份评审修正 + 变异与闸门）；本地提交在 `worktree-q14-designer`（叠在 Q14d 之上）、未合 main、不推送；下一步 Q14f 交互补齐**
+
+- 工作树 `.claude/worktrees/q14-designer`、分支 `worktree-q14-designer`（Q14d 收尾 `5652d96` 之后接着做）；Q14f 的新文件 `运行画面/InteractWidgets.*` 与设计 / 计划 / 取舍草稿、
+  Q14g 的 `布局/UiI18n.*`、`tests/TestUiI18n.cpp`、设计 / 计划 / 取舍 / ADR 0038 草稿也在工作树（未进构建、不在本提交里）；
+  设计 `docs/superpowers/specs/2026-10-19-quartz-q14e-dataviz-design.md`（R1–R12）、计划 `docs/superpowers/plans/2026-10-19-q14e-dataviz.md`（T1–T6 + 实际差异）、
+  取舍 `docs/superpowers/specs/2026-10-19-quartz-q14e-rulings.md`、ADR 0037、CONTEXT（表格、函数图、图片框、视图背景）、`src/09界面/README.md`、README 一段。
+- 做了什么：
+  - 内核：开放结果的列表输出多抄一串 `ExposedValue::lstValues`（前 256 个、转成开放项类型，只给界面；PLC 结果区 / 汇集器照旧只要首值）。
+  - 「数据可视化」加表格（固定文字、格子连参数 / 结果、多值往右 / 往下铺到边或下一个连接格、截掉的悬停说）、函数图（最多 4 条曲线：最近 N 件全速攒在界面层 `ExposeTrendStore` / 本件的多个值；
+    自动 / 固定量程、上下边界带、标题与轴标签、100 ms 合并重画）；「样式」加图片框（保持比例 / 拉伸 / 原尺寸，找不到画虚线框并悬停给路径）。
+  - 视图背景图与偏移（设计页与运行画面都画；运行画面主窗口、选项卡页、对话框各一层背景，调机态不画）；图片拷进方案资产目录 `<资产前缀>/ui/<内容哈希>`、文档存相对 recipes 根的路径；部署 qjpeg。
+  - 设计页：属性面板加小数、图片（浏览 / 去掉）、表格单元格编辑器；函数图曲线下拉只列数值结果；预览画示意曲线。
+- 收尾闸门：见取舍 §1（干净重建 0 警告、全量两遍、i18n、节点健康、脚手架演练）。变异 87 处：第一轮 17:58 起 cmake 启动失败（0xC000026B），后 16 处补跑；
+  存活 8 处——6 处补用例后复核全红（W12 / V01 各加一个只给用例的读取口），M23 死代码删掉，M08 等价。
+- 已知代价 / 没做：每件多抄最多 256 个值（只在列表输出且被开放时）；换型 / 重铺清空趋势；函数图不做缩放平移与数据导出；图片只认 png / bmp / jpg。
+- 人工验证要点（Q16 时）：调机态「界面」拖表格（第一行写表头、第二行格子连开放参数 / 结果）、函数图（曲线连分数、来源「最近 N 件」）、图片框（浏览选图）、没选控件时设视图背景图；
+  回生产态跑几件：表格数随件变、多值往右铺；函数图逐件长、坏件断线；图片框保持比例；背景图在控件下面、随窗口缩放对得齐。
+- 下一步：**Q14f 交互补齐**——滑动条、单选按钮组、文本框（都连开放参数，改了走同一条「修改参数」的路）。补丁 `.tmp_test/q14/g01_q14f.py`（种类表 / 运行画面 / 设计页 / CMake）、
+  `g02_tests.py`（用例）、`g03_docs.py`（文档）按顺序打，打完 i18n update + 填译文、全量构建跑 Q14 相关用例；之后 Q14g 翻译与缩放（UiI18n 草稿已在，接线锚点见台账 survey-q14g-anchors.md）、
+  Q15 通讯插件、Q16 工具库对照补齐，Q16 后统一交给用户测。
+
+## 0000000000000000000000000000000000000000000000. Q14d 视图组织——**全部完成（T1–T5 + 两份评审修正 + 变异与闸门）；本地提交在 `worktree-q14-designer`（叠在 Q14c 之上）、未合 main、不推送；下一步 Q14e 数据可视化与图片**
+
+- 工作树 `.claude/worktrees/q14-designer`、分支 `worktree-q14-designer`（Q14c 收尾 `e910345` 之后接着做）；Q14e 的新文件 `运行画面/DataVizModel.*`、`DataVizWidgets.*`、`tests/TestDataVizModel.cpp` 与设计 / 计划 / 取舍 / ADR 0037 草稿也在工作树（未进构建、不在本提交里）；
+  设计 `docs/superpowers/specs/2026-10-19-quartz-q14d-views-design.md`（R1–R12）、计划 `docs/superpowers/plans/2026-10-19-q14d-views.md`（T1–T5 + 实际差异）、
+  取舍 `docs/superpowers/specs/2026-10-19-quartz-q14d-rulings.md`、ADR 0036、CONTEXT（视图访问权限、对话框按钮、选项卡视图）、`src/09界面/README.md`、README 一段。
+- 做了什么：
+  - 视图按角色三档访问权限（不能访问 / 只读 / 读写，存在视图上、缺省读写）；运行视图只能选能访问的、不能把运行视图设成不能访问；删运行视图改指该角色能访问的第一个，没有就拒。
+  - 「视图选择」类：对话框按钮（把另一个视图弹成对话框：标题 = 视图名、窗口模态 `Qt::WindowModal`、同一视图只开一个、可嵌套、目标空 = 关闭所在的对话框、「关闭」只关自己那个）、
+    选项卡视图（选定的视图做成页签、按角色滤掉不能访问的、不放自己、只展开一层、切页补喂）。
+  - 实例按「宿主前缀 | 视图/控件」各一套（主窗口 / 选项卡页 / 对话框），对话框删了按前缀摘；对话框显示之后才补喂、只喂自己的；运行画面析构先断开对话框信号。
+  - 只读视图里执行控制 / 接管 / 启停 / 下一帧 / 金标巡检 / 参数控件灰（确认报警、对话框按钮、选项卡照常）；内建面板不受只读限制、设计页状态行提醒（`uiViewHints`）。
+  - 设计页：没选控件时「访问权限」三行、运行视图下拉按角色过滤、目标视图下拉（删掉的列「找不到」）、视图清单勾选 + 上下移；视图编号含 `| / # :` 读盘重新发号。
+- 收尾闸门：见取舍 §1（干净重建 0 警告、全量两遍、i18n、节点健康、脚手架演练）。变异 90 处：87 红（含补跑 S04 / R19 / C01），3 处写成取舍（V09 / R23 等价、R22 照不出）。
+- 已知代价 / 没做：内建面板不受只读限制（取舍 T4-c）；对话框位置不记；选项卡样式只给活动色；按控件的权限不做（同 MERLIC）。
+- 人工验证要点（Q16 时）：调机态「界面」新建视图「阈值」「工程」→ 没选控件时设访问权限（操作员对「工程」不能访问、对「阈值」只读）→ 主视图拖「对话框按钮」目标选「阈值」、拖「选项卡视图」勾两个视图；
+  回生产态：点按钮弹对话框（标题 = 视图名、挡主窗口）、对话框里「关闭」关它；选项卡切页；换操作员登录：「工程」页签不见、开「工程」的按钮灰、「阈值」里的控件灰并悬停说只读。
+- 下一步：**Q14e 数据可视化与图片**——表格、函数图（最近 N 件全速攒 / 本件的多个值）、图片框、运行画面的视图背景色与背景图；开放结果多抄一串（`lstValues`，只给显示）。
+  补丁 `.tmp_test/q14/f01_t1.py`（内核多值）、`f01b_tests.py`（多值用例 + 登记新文件）、`f02_t2.py` / `f02b_tests.py`（种类表与文档模型）、`f03_t3.py`（设计页）、`f04_t4.py`（运行画面 + 组合根 + 部署 qjpeg）、
+  `f05_ui.py`（界面场景 dataviz）按顺序打，打完全量构建跑 Q14 相关用例；之后 Q14f 交互补齐（滑动条 / 单选组 / 文本框）、Q14g 翻译与缩放、Q15 通讯插件、Q16 工具库对照补齐，Q16 后统一交给用户测。
+
+## 000000000000000000000000000000000000000000000. Q14c 开放参数与结果控件——**全部完成（T1–T4 + 两份评审修正 + 变异与闸门）；本地提交在 `worktree-q14-designer`（叠在 Q14b 之上）、未合 main、不推送；下一步 Q14d 视图组织**
+
+- 工作树 `.claude/worktrees/q14-designer`、分支 `worktree-q14-designer`（Q14b 收尾 `4477f13` 之后接着做）；Q14d 的新文件 `运行画面/ViewWidgets.h/.cpp` 与设计 / 计划草稿也在工作树（未进构建、不在本提交里）；
+  设计 `docs/superpowers/specs/2026-10-19-quartz-q14c-expose-widgets-design.md`（R1–R12）、计划 `docs/superpowers/plans/2026-10-19-q14c-expose-widgets.md`（T1–T4 + 实际差异）、
+  取舍 `docs/superpowers/specs/2026-10-19-quartz-q14c-rulings.md`、ADR 0035、CONTEXT（开放参数 / 开放结果各补一句）、`src/09界面/README.md` 三行 + 两行补句、README 一段。
+- 做了什么：
+  - 「交互」加数字调整框、复选框、组合框（照 MERLIC），按名字连开放参数；属性面板的「开放项」下拉按控件能改的类型过滤（可手填、不就地补全、不列从机工位）。
+  - 标签、正常 / 异常灯可连开放参数（方案值）或开放结果（这个工位最近一件；无效 / 没算到 / 从机到不了说原因）。
+  - 改了走 `Solution::setParam`（要「修改参数」、操作员弹登录框、记审计、下一件起生效、读回改正、底栏说、通知编辑器）；写前现找再核、同值不写；
+    受控没接管、从机工位、锁定、没有值、组合框只读 / 没清单时灰并说原因。
+  - 调整框：回车 / 失焦立刻交、箭头停 400 ms 再交；没动过不交；交过没回显同值不重交、运行画面防重入（登录框期间不叠第二个）；正在改时刷新不覆盖、变灰一律回显；
+    状态变了只重设真变了的字段；打字停箭头计时；小数步长 0.01；外框不按里面数字框撑。组合框装滚轮守卫。
+  - 纯逻辑 `ExposeBinding`（用例 TestExposeBinding）；控件 `ExposeWidgets`；运行画面 `refreshExposeWidgets` / `onExposeEdited` / `showExposeResult`；缓存在摆面板与流程整段替换时清，`refreshParams` 里刷。
+  - 改判定限被拒那句的能力名统一成「修改参数」。
+- 收尾闸门（14:22）：干净重建（全目标）0 警告 0 错误；全量两遍各 4028 例全绿；i18n check 0 处、stats 已译 8503 未译 0；节点健康 8 个节点 PASS；脚手架演练 rc=0。
+  变异 96 处：93 红（含 8 处补用例补跑），3 处死代码删（T3-y），0 处等价。
+- 已知代价 / 没做：字符串参数的文本框、结果的历史曲线 / 表格（Q14e）、改参数的撤销；PLC 迭代参数（会话覆盖）不显示；写的时候不再核控件种类（T3-w）。
+- 人工验证要点（Q16 时）：工具流程里给参数 / 结果标「开放」→ 调机态「界面」从「交互」拖数字调整框 / 复选框 / 组合框，属性「开放项」选它；标签、正常 / 异常选开放结果；
+  回生产态：改值底栏说「已改为…下一件起生效」、审计里有；启用 PLC 控制块后控件灰、接管后可改；操作员改值弹登录框。
+- 下一步：**Q14d 视图组织**——设计 / 计划草稿已在工作树（`docs/superpowers/specs/2026-10-19-quartz-q14d-views-design.md`、`plans/2026-10-19-q14d-views.md`，未提交）：
+  角色 × 视图三档访问权限（不能访问 / 只读 / 读写）、对话框按钮、选项卡视图（照 MERLIC，台账 `survey-merlic-q14d-views.md`）；之后 Q14e 数据可视化与翻译、Q15 通讯插件、Q16 工具库对照补齐，Q16 后统一交给用户测。
+
+## 00000000000000000000000000000000000000000000. Q14b 产线控制控件——**全部完成（T1–T4 + 两份评审修正 + 变异与闸门）；本地提交在 `worktree-q14-designer`（叠在 Q14a 之上）、未合 main、不推送；下一步 Q14c 开放参数与结果控件**
+
+- 工作树 `.claude/worktrees/q14-designer`、分支 `worktree-q14-designer`（Q14a 收尾 `a390d8f` 之后接着做）；
+  设计 `docs/superpowers/specs/2026-10-19-quartz-q14b-line-control-design.md`（R1–R10，按实现更正过）、计划 `docs/superpowers/plans/2026-10-19-q14b-line-control.md`（T1–T4 + 实际差异）、
+  取舍 `docs/superpowers/specs/2026-10-19-quartz-q14b-rulings.md`、ADR 0034、CONTEXT 词条（执行控制、执行状态；「接管」里加接管开关一句）、`src/09界面/README.md` 两行、README 一段。
+- 做了什么：
+  - 控件库加「系统」类（排第一）：执行控制（两颗自画圆按钮：单次 ▶|、连续 启动 ⟳▶ / 停止 ■ / 复位 ↺——与顶栏启停同一份规则）、执行状态（圆角字块：运行 / 停止两套字与底色可配，出错 / 停机 NG 色、忙警示色）；
+    「交互」加接管开关（拨动开关 + 锁，开 = 已接管，受控时才能拨；开合跟着运行时）。
+  - 纯判据 `lineWidgetStateOf` / `lineWidgetStateWithoutLine` / `lineWidgetStatePreview` / `patrolButtonOf`（LineStateView）；控件只画与发信号，运行画面 `refreshLineWidgets` 交状态。
+  - 绑定按钮「启动 / 停止」跟着变字（填了标题的只跟可点）、受控没接管时灰；新动作「金标巡检」+ 属性「巡检工位」（空 = 第一个能在生产中巡的工位；生产中只巡装配工位与没有「先停线再测」提醒的检测工位，其余灰、悬停写那句提醒；巡检中「中止巡检」压过标题；结论进底栏与悬停）。
+  - 评审修正（两份评审，§3）：「连续」那颗带上点的那一刻看到的命令、执行前与此刻规则比，不同就不做（底栏说「刚变了」）；按住期间变灰 / 换命令取消按下；双击只算一次；藏起来清按下；
+    小尺寸按比例画；看板在体检忙时被拒就撤回（`AsmDashboard::cancelGoldenRequest`）；巡检先现取工位表；状态没变不重画；绑定按钮不抢焦点；同一份事实只收集一遍。
+  - 运行态菜单的接管 / 交还 / 运行一次抽成 `requestTakeOver` / `requestRelease` / `requestSingleRun`，与控件共用；确认报警三条路先过「确认报警」能力闸；控件与按钮信号一律排队连接。
+- 收尾闸门（11:57）：干净重建（全目标）0 警告 0 错误；全量两遍各 4020 例全绿；i18n check 0 处、stats 已译 8465 未译 0（工作树里还没进构建的 Q14c 草稿 `ExposeBinding.cpp` 把翻译包进了辅助函数、带着它报 18 处，Q14c 改）；节点健康 8 个节点 PASS；脚手架演练 rc=0。
+  变异 142 处：138 红（含 3 处改写法补跑、6 处补用例补跑），2 处死代码删（松开时再核可按 / 可拨，T3-w），2 处等价（确认报警的能力闸）。
+- 已知代价 / 没做：确认报警的能力闸现在照不出（三种角色都有）；停机不进视图（只在菜单）；按钮执行权限按用户群组分、视图访问权限 → Q14d；1 秒心跳重画几个小控件。
+- 人工验证要点（Q16 时）：调机态「界面」→ 控件库「系统」拖执行控制、执行状态，「交互」拖接管、按钮（动作「金标巡检」）；回生产态：点执行控制启动 / 停止 / 单次，字块变色；
+  启用产线控制块（PLC）后控件灰、拨接管开关（工程师）后可点、拨回交还；操作员拨开关弹登录框；出错时连续那颗是复位；装配 / 检测工位设好金样后点「金标巡检」，巡检中变「中止巡检」。
+- 下一步：**Q14c 开放参数与结果控件**——设计草稿在会话草稿目录 `carry_q14/q14c_design_draft.md`（R1–R10：连接存开放项名字、改参数走 setParam + 沿用 EditParams、受控 / 从机 / 锁定只读、
+  数字调整框 / 复选框 / 组合框三种新控件、标签与正常 / 异常加「开放项」）；之后 Q14d 视图组织、Q14e 数据可视化与翻译、Q15 通讯插件、Q16 工具库对照补齐，Q16 后统一交给用户测。
+
+## 0000000000000000000000000000000000000000000. Q14a 操作员界面设计器底座——**全部完成（T1–T6 + 两份评审修正 + 变异与闸门）；本地提交在 `worktree-q14-designer`（叠在 Q13f 之上）、未合 main、不推送；下一步 Q14b 产线控制控件**
+
+- 工作树 `.claude/worktrees/q14-designer`、分支 `worktree-q14-designer`（从 Q13f 收尾 `3190fa3` 开）；
+  设计 `docs/superpowers/specs/2026-10-19-quartz-q14a-designer-design.md`（R1–R15，评审后改过）、计划 `docs/superpowers/plans/2026-10-19-q14a-designer.md`、
+  取舍 `docs/superpowers/specs/2026-10-19-quartz-q14a-rulings.md`（§1 完成记录、§2 取舍、§3 评审修正 T6-a … T6-q）、ADR 0033、
+  CONTEXT 词条（界面设计页、视图、运行视图、工作区）、`src/09界面/README.md`「布局/」一行与运行画面组件表。
+- 做了什么：
+  - 操作员画面改成像素视图文档（`<方案>.layout.json` version 2）：每个视图一块工作区（缺省 1200 × 800），控件按 X / Y / 宽 / 高摆、可重叠、先后定 Z 顺序；
+    每种角色（操作员 / 工程师 / 管理员）一个运行视图；读到 12 × 8 格旧文件自动换算（与原屏差 1–2 px），读坏能修就修、修了什么进日志。
+  - 调机态顶栏「界面」→ 第 4 号子页「界面设计」，就地盖满中央区，照 MERLIC Designer：控件库（运行面板 / 数据可视化 / 交互 / 样式）、属性面板、视图页签（「+」、双击改名、新视图带叉）、
+    工作区（拖动、8 个手柄、拉框、方向键、右键层次、对齐、剪贴、撤销重做）、状态行（被拒原因 / 选中说明 / 遮挡提示）；改了就生效，停手 0.5 s 存到打开时那份方案旁边；
+    存不到就说出来、下次重试（不改存全局）；完成 / 换型 / 换人 / 关窗之前先交掉没交的输入再存。
+  - 生产态按运行视图自由摆放（不进网格，横竖各按比例铺满，中央区改尺寸重算）；实例按「视图/控件」缓存，方案重铺重建；藏着的图像显示不喂、上屏补喂。
+  - 新加标签、矩形两种样式控件；删旧「界面编辑」对话框与添加控件小窗（`LayoutEditor`、`PanelConfigDialog`）。
+  - 评审（A 正确性：严重 1 / 重要 3 / 次要 15；B 规格 / 用例 / 文档：偏差 9 / 用例缺口 24 / 文档 19）全部修掉或写成取舍；评审之后的用例又跑出一处（收尾存盘先交改名，T6-p），自查一处（T6-q）。
+- 收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 4008 / 4008（10 跳过）；i18n 已译 8422 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练只列文件。
+  变异 148 处全红（第一轮 147 处 135 红、12 处存活：11 处补用例、1 处变异写错重做；自查补的 R23 红）。
+- 已知代价 / 没做：中央区比工作区小时部件可能被自身下限撑开（灯、工位栏的种类下限已按部件下限改）；实例编号取最大 + 1（删掉的最大号会复用，跨文档按编号记东西前要改）；
+  闲置降权先关弹出菜单那一处没有闲置模拟、不测；按钮点下去的效果（启停 / 下一帧 / 确认报警）要产线运行时，本段界面用例没测。
+- 人工验证要点（Q16 时）：工程师登录 → 调机态 → 顶栏「界面」打开设计页；从控件库拖标签、矩形、数值进工作区，拖动 / 改大小 / 右键改层次 / 对齐；属性面板改文字、颜色（写错要拒）；
+  「+」加视图、双击页签改名（打一半直接双击另一个页签不闪退）；属性面板「运行视图」把操作员指到新视图；点「完成」回工作台；回生产态看到按新视图摆；
+  注销成操作员看到操作员的运行视图；换型后设计页的改动存在旧方案旁边的 `.layout.json`、新方案画面是新方案的。
+- 下一步：**Q14b 产线控制控件**——设计 / 计划草稿已在工作树（未提交）：`docs/superpowers/specs/2026-10-19-quartz-q14b-line-control-design.md`（R1–R10）、
+  `docs/superpowers/plans/2026-10-19-q14b-line-control.md`（T1–T4）；接口摸底 `survey-q14b-api.md` 在台账 `.superpowers/sdd/2026-10-19-q14-designer/`（Q14 收尾时删）。
+  Q14 重新切成：Q14b 产线控制（执行控制 / 执行状态 / 接管开关、按钮跟着产线状态、金标巡检按钮、确认报警走能力闸）→ Q14c 开放参数与结果控件 →
+  Q14d 视图组织（选项卡视图、对话框按钮、视图按角色可见）→ Q14e 数据可视化与翻译；之后 Q15 通讯插件、Q16 工具库对照补齐，Q16 后统一交给用户测。
+
+## 000000000000000000000000000000000000000000. Q13f 主从统一启停——**全部完成（T1–T6 + 整分支评审修正 + 变异与闸门）；本地提交在 `worktree-q13f-master-slave`（叠在 Q13e 之上）、未合 main、不推送；Q13 六段全部完成，下一步 Q14 操作员界面设计器**
+
+- 工作树 `.claude/worktrees/q13f-master-slave`、分支 `worktree-q13f-master-slave`（从 Q13e 收尾 `97c7c36` 开）；
+  设计 `docs/superpowers/specs/2026-10-18-quartz-q13f-master-slave-design.md`（R1–R12，评审后改过）、计划 `docs/superpowers/plans/2026-10-18-q13f-master-slave.md`（T1–T7 + 实际差异）、
+  取舍 `docs/superpowers/specs/2026-10-18-quartz-q13f-rulings.md`（§1 完成记录、§2 取舍、§3 评审逐条）、ADR 0032、`src/05主从/README.md`「主从统一启停」一节、
+  CONTEXT 三条新术语（主从统一启停、从机产线状态、工位门）。
+- 做了什么：
+  - 从机链路随装配起、随停机拆，产线停只关工位门（触发、改参拒；推送、件号基准、启停、对时、取图照收），起线全部起来之后才开门；停着的从机主机也连得上。
+  - 心跳 `line` 段（状态码——不含接管、状态位、出错原因）；从机受主机控制（受控来源加「主机」，跟着装上的方案的角色），Control 投递到运行时（`slaveControlCommand`）。
+  - 主机起线之后、发出 Stop 之前按心跳对账发 Start（就绪才发、2 s 限频）；停止 / 中止 / 停机 / 复位与退出（界面与无头）之前给在线从机发 Stop、等应答序号追上再停链路
+    （出站队列先看不摘；已知停着的不发；返回应答台数）；远程工位的触发只认从机连续运行。
+  - 件号基准改在从机开始出帧那一拍立（R12：上线后第一拍心跳在连续运行或没报状态、或变成连续运行），从机起线 / 停线把件号作废，报停着的从机不比件号。
+  - 主从状态条显示从机产线状态（出错红字、tooltip 带原因），停链路推离线；从机出错进主机报警台账（`SlaveLineAlarms` 去重）。
+  - 评审（A 严重 2 / 重要 2 / 次要 9；B 严重 2 / 重要 7 / 次要 10 + 62 行变异表）全部修掉或写成取舍；自查两处（报停着的从机照比上一轮件号；析构里跨线程清回调）。
+- 收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3960 / 3960（10 跳过）；i18n 已译 8306 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练只列文件。
+  变异 76 处：74 红、2 处等价存活（W4 起线清残留待发、A9 立基准那一拍也比件号，写进取舍）。
+- 已知代价 / 没做：主机链路不常驻（主机停着时看不到从机产线状态）；主机重装后起线失败时没人给从机发 Stop；从机忙时 Stop 被拒不补；
+  起线头几件从机还没起（那几件按缺席判 NG，现在看得见）；从机停机 / 装配失败时主机只看到离线；无头从机不报产线状态（不对账、触发照发）。
+- 人工验证要点（Q16 时）：两台机（或一台机起两个进程：从机方案 `link.role = slave`、主机方案 `link.slaves` 指过去）——
+  从机开机停在就绪、顶栏运行态 chip 后缀「主机」、本机起停要先接管；主机启动 → 从机跟着起（状态条「从机A：已上线 · 运行中」）；
+  主机停止 → 从机跟着停（状态条「就绪」）；从机本机接管后主机不再带它（状态条「已接管」）；从机出错 → 主机报警台账一条、状态条红字；
+  主机停线后状态条显示离线；硬触发 / 连续触发的远程工位，从机报运行之后才立基准（日志「件号对齐：下一次触发是第 N 件」）。
+- Q13 收尾：Q13a–Q13e 的执行台账（q13-runtime、q13e-io-link 两个工作树里的 `.superpowers/sdd/...`）与 q13-runtime 的 `.tmp_test/` 已删；
+  本工作树的台账与 `.tmp_test/q13f` 提交之后删（要点都在各段取舍记录里）。
+- 下一步：**Q14 操作员界面设计器**——从本分支尖 `git worktree add` 新工作树（绝对路径、新分支），先 `cmake --preset vs2026` + 全目标构建 + 全量。
+  开工材料在会话草稿目录 `carry_q14/`（会话结束会被清，开工后拷进台账）：现状摸底原文 `survey-q14-code.md`（现有布局编辑器 LayoutSet / PanelConfigDialog / ScreenLayout、
+  绑定控件、可绑的运行时数据、挪到 Q14 的四项：执行状态控件、接管 / 交还控件、操作员参数页、纯检测 A 面金标巡检按钮）、MERLIC 设计器中文手册 HTML 与截图、操作视频
+  （从 `E:\DevelopmentTools\参考软件\merlic-26.03.0-x64-win64.zip` 的 Basic_Fileset 流式抽出），可复用脚本（pt / bt / mut / mut_check / codecmp / nocomment / gates）。
+  照【强制】规矩先看真实截图与视频帧、列「真实 vs 我的」差异表再写设计。之后 Q15 通讯插件 / Q16 工具库对照补齐。
+
+## 00000000000000000000000000000000000000000. Q13e 数字 I/O 控制线与装配工位 IO 触发——**全部完成（T1–T6 + 整分支评审修正 + 变异与闸门）；本地提交在 `worktree-q13e-io-link`、未合 main、不推送；下一步 Q13f 主从统一启停**
+
+- 工作树 `.claude/worktrees/q13e-io-link`、分支 `worktree-q13e-io-link`（从本地 main `63d06a9` 开）；
+  设计 `docs/superpowers/specs/2026-10-18-quartz-q13e-io-control-design.md`（R1–R12 + §7 实现与评审之后改定）、计划 `docs/superpowers/plans/2026-10-18-q13e-io-control.md`（T1–T7 + 实际差异）、
+  取舍 `docs/superpowers/specs/2026-10-18-quartz-q13e-rulings.md`（§1 完成记录、§2 取舍、§3 评审逐条）、ADR 0031、参考文档 `docs/reference/line-io.md`、
+  CONTEXT 三条新术语（IO 控制线、受控来源、数字 I/O 触发）。
+- 做了什么：
+  - 机器级 IO 控制线（`config/line_io.json`，控制线服务自己经 IO 插件宿主开设备、全程常驻，方案 `io.devices` 不能用同一台）：单次运行按电平（按住一单接一单）；
+    准备配方（号位 1–255）/ 复位 / 启动连续 / 停止按上升沿（几根同时只做最高的一条）；Ready / Error 必配，ResultState / OK / 结果线 / 忙 / 运行中可选；
+    Ready 受理后至少拉低 max(readyLowMs + debounceMs, pollMs)、落先写升后写；Error 锁存「上一条 IO 命令没做成」（只认 IO 命令做成才清）；断开 3 s 报警。
+  - 运行时受控按来源合并（PLC 控制块、IO 控制线各报各的，撤完才结束接管）；顶栏 / 审计 / 日志按此刻的来源写。
+  - 装配工位数字 I/O 触发（`AsmIoListener` 照 PLC 命令字的四相握手，来源 IO，与 PLC 命令字 / 机器人请求三选一）；向导「数字 I/O」一行；
+    IO 线占用核对（装配期：同一台设备上数字 I/O 的握手线一个写者、动作线一个读者，含塔灯、相机同步线与普通工位的线）。
+  - 评审（A 正确性 重要 6 / 次要 7；B 规格与用例 重要 6 / 次要 13）全部修掉或写成取舍。
+- 收尾闸门：全目标干净重建 0 警告 0 错误；全量两遍 3922 / 3922（10 跳过）；i18n 已译 8289 / 未译 0 / 漏包 0；节点健康 nodes=8 PASS；脚手架演练只列文件。
+  变异 117 条：116 红、1 条（拆工位钩子里 quiesce 监听器那一行，窗口毫秒级造不出）写成取舍。
+- 已知代价 / 没做：只有一张 IO 卡、方案的工位触发 / 结果脉冲 / 塔灯也要用它的现场暂时二选一；IO 起的单次运行照配方值跑（DIO 没有迭代参数、结果出队）；
+  Error 锁存只认 IO 命令做成才清（界面复位不清，参考文档建议接 reset 输入）；断线恢复只记日志（报警要人手确认）；同一件事报警台账可能两条。
+- 人工验证要点（Q16 时）：按参考文档 §1 / §7 写 `config/line_io.json`（假 IO 时输入输出错开号）→ 起软件看运行态 chip 后缀「IO」→ 设备窗口里给假 IO 置输入：
+  单次运行按住一单接一单（Ready 落、回）、准备配方号位换号（号 0 → Error）、复位清 Error、启动 / 停止连续；断开 IO 看 3 s 报警；
+  装配向导第 1 步触发来源选「数字 I/O」→ 一行线号 → 置动作输入看忙 → 完成 / OK；两个装配工位用同一组线时装配失败并点名双方。
+- 下一步：**Q13f 主从统一启停**——从本分支尖 `git worktree add` 新工作树（绝对路径、新分支），先 `cmake --preset vs2026` + 全目标构建 + 全量；
+  摸底已做（台账 `.superpowers/sdd/2026-10-18-q13e-io-link/survey-q13f-code.md`，开 Q13f 台账时拷过去）；设计方向：从机链路随装配起、随拆停（不再随运行 / 停止），
+  主机停线前给在线从机发 Stop、主机在跑时 tick 按从机心跳里的产线状态对账发 Start，从机受主机控制（受控来源加「主机」），心跳带产线状态；
+  主机自己的链路仍跟着主机产线（HC9 件号基准唯一的自动对齐点在上线那一拍）。之后 Q14 操作员界面设计器 / Q15 通讯插件 / Q16 工具库对照补齐。
 
 ## 0000000000000000000000000000000000000000. Q13d 单次运行与结果记录——**全部完成（T1–T8 + 整分支评审修正）；随后 Q3–Q13d 一起本地合进 main（不推送）；下一步 Q13e**
 

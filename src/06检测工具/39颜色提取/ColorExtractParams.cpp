@@ -26,11 +26,12 @@ const QVector<abi::ParamSpec>& ColorExtractParams::specs() {
         v.push_back(from);
         // ---- 提取 ----
         abi::ParamSpec mode = spec("mode", "提取方式", T::Field, "提取", P::Enum, QStringLiteral("channel"));
-        mode.lstEnumText = {QStringLiteral("通道提取"), QStringLiteral("颜色距离")};
-        mode.lstEnumValue = {QStringLiteral("channel"), QStringLiteral("distance")};
+        mode.lstEnumText = {QStringLiteral("通道提取"), QStringLiteral("颜色距离"), QStringLiteral("拆成 R / G / B 三张"), QStringLiteral("转灰度")};
+        mode.lstEnumValue = {QStringLiteral("channel"), QStringLiteral("distance"), QStringLiteral("split"), QStringLiteral("gray")};   // 20261021 ZJH Q16c-P4：MERLIC Get Color Channels / Transform to Grayscale
         mode.strTip = QStringLiteral("通道提取：取 R/G/B/H/S/V 中的一个当灰度图交给下游；"
                                      "颜色距离：给一个参考色，输出「越像越暗」的距离图——"
-                                     "一个容差顶三对通道阈值，整体明暗漂移时也不会全线失守");
+                                     "一个容差顶三对通道阈值，整体明暗漂移时也不会全线失守；"
+                                     "拆成三张：出 imageR / imageG / imageB（image = R）；转灰度：彩图转一张灰度图（中途的彩图要灰度时用）");
         v.push_back(mode);
         abi::ParamSpec ch = spec("channel", "通道", T::Field, "提取", P::Enum, QStringLiteral("s"));
         ch.lstEnumText = {QStringLiteral("S 饱和度"), QStringLiteral("H 色调"), QStringLiteral("V 明度"),

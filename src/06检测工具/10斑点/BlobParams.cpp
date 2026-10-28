@@ -172,7 +172,14 @@ const QVector<abi::ParamSpec>& BlobParams::specs() {
         aml.strTip = QStringLiteral("与「筛选」组的面积上限不同：那个筛掉不要的斑，这个判「有没有哪一个特别大」。"
                                     "一百个小点和一个大坑的总面积可以相同，严重程度却天差地别");
         v.push_back(aml);
-
+        // 20261021 ZJH Q16a-P1（设计 R1，取舍 A-a）：逐斑列表（rows / cols / areas）的次序。缺省 none = 连通域原序，老配方结果不变；
+        // 照 MERLIC 的 Sort Coordinates（按 X / Y 排），另加「面积从大到小」与阅读顺序
+        abi::ParamSpec sb = spec("sortBy", "逐斑排序", T::Field, "筛选", P::Enum, QStringLiteral("none"));
+        sb.lstEnumText = {QStringLiteral("不排（原序）"), QStringLiteral("面积从大到小"), QStringLiteral("先行后列（阅读顺序）"), QStringLiteral("先列后行")};
+        sb.lstEnumValue = {QStringLiteral("none"), QStringLiteral("areaDesc"), QStringLiteral("rowCol"), QStringLiteral("colRow")};
+        sb.strTip = QStringLiteral("各斑行 / 列 / 面积三个列表的次序。先行后列：按行排好后，与上一个斑的行差不超过中位斑高一半的算同一行（一行斜着也连得起来）、行内从左到右；先列后行同理按中位斑宽。"
+                                   "列表最多 5000 项（排序后取前 5000），个数照报全数");
+        v.push_back(sb);
 
         return v;
     }();
@@ -252,6 +259,7 @@ bool BlobParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dAreaRatioMin = c.value(QStringLiteral("areaRatioMin")).toDouble();
     m_dAreaRatioMax = c.value(QStringLiteral("areaRatioMax")).toDouble();
     m_dAreaMaxLimit = c.value(QStringLiteral("areaMaxLimit")).toDouble();
+    m_strSortBy = c.value(QStringLiteral("sortBy")).toString();   // 20261021 ZJH Q16a-P1：逐斑列表的次序
     return true;
 }
 void BlobParams::toJson(QJsonObject& o) const {
@@ -282,6 +290,7 @@ void BlobParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("openRadius"), m_dOpenRadius); o.insert(QStringLiteral("closeRadius"), m_dCloseRadius);
     o.insert(QStringLiteral("circularityMin"), m_dCircularityMin); o.insert(QStringLiteral("anisometryMax"), m_dAnisometryMax);
     o.insert(QStringLiteral("rectangularityMin"), m_dRectangularityMin);
+    o.insert(QStringLiteral("sortBy"), m_strSortBy);   // 20261021 ZJH Q16a-P1：老配方缺键时 validate 填缺省 none
 }
 void BlobParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
 }

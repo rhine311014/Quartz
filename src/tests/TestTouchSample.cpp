@@ -61,7 +61,7 @@ TEST_CASE("Q5-T1 类别：Caliper / FindCircle / FitLine 认得出、别的工�
     CHECK(touchToolOf(QStringLiteral("Caliper")) == TouchTool::Caliper);
     CHECK(touchToolOf(QStringLiteral("FindCircle")) == TouchTool::Circle);
     CHECK(touchToolOf(QStringLiteral("FitLine")) == TouchTool::Line);
-    CHECK(touchToolOf(QStringLiteral("Blob")) == TouchTool::None);
+    CHECK(touchToolOf(QStringLiteral("Gray")) == TouchTool::None);   // 20261021 ZJH Q16b：斑点能取样了，换一个仍不支持的（浓淡检测）
     CHECK(touchToolType(TouchTool::Circle) == QStringLiteral("FindCircle"));
     CHECK(touchToolType(TouchTool::None).isEmpty());
 }

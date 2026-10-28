@@ -356,7 +356,8 @@ RecipeDiffResult diffSolutions(const vision::Solution& a, const vision::Solution
                 // 20260926 ZJH B7 后半：推的口径（值 = A 的原值，按 A 那个节点的算子类型校验）
                 row.varA = va;
                 row.strType = pNa->strType;
-                row.bPushable = pushableSpec(spec);
+                // 20261024 ZJH P2-a5：连线归方案、所有配方共用——不推（存盘即对全部配方生效；planPush 那边也拦）
+                row.bPushable = pushableSpec(spec) && !vision::connectionKeysFor(pNa->strType).contains(spec.strKey);
                 row.bPushDefault = row.bPushable && spec.tier != abi::ParamTier::Judge && !bSlaveA;
                 row.strA = displayText(va, spec, fnAssetId);
                 row.strB = displayText(vb, spec, fnAssetId);

@@ -65,6 +65,12 @@ void StationGrid::setStations(const QStringList& lstStations, const QStringList&
     // 20260907 ZJH 两表理论上应一一对应（简报硬约定）；防御性地取较短者为界，不越界访问，也不因为调用方
     // 传错就整个拒绝服务——宁可少画几格触发模式文本，也不要整个界面崩掉
     const int nCount = static_cast<int>(std::min(lstStations.size(), lstTriggerText.size()));
+    QVector<GridTile> vecTiles;   // 20261026 ZJH P2-e2：一个工位一格（键 = 工位名）
+    for (int i = 0; i < nCount; ++i) vecTiles.push_back(GridTile{lstStations.at(i), lstStations.at(i), QString(), lstTriggerText.at(i)});   // 20261026 ZJH 键 = 工位、画主帧
+    setTiles(vecTiles);   // 20261026 ZJH 同一条建格子的路
+}
+
+void StationGrid::setTiles(const QVector<GridTile>& vecTiles) {
     // 20260907 ZJH qDeleteAll 旧格：QLayout 在其管理的 widget 析构时会自动把对应 item 从布局里摘掉，不需要 takeAt 循环。
     // 这是唯一销毁格子的地方，调用方（换方案）在此之前已把工位停掉——没有实况在画的视图，销毁是安全的
     qDeleteAll(m_mapTiles);
@@ -74,26 +80,47 @@ void StationGrid::setStations(const QStringList& lstStations, const QStringList&
     m_strSelected.clear();
     m_lstStations.clear();
     m_lstTrigger.clear();
+    m_mapTileStation.clear();   // 20261026 ZJH P2-e2 格子归属也重来
+    m_mapAlias.clear();         // 20261026 ZJH P2-e2b 别名也重来
+    m_mapTileAliases.clear();
     // 20260915 ZJH M8-T3 第二刀：每个工位各建一格常驻（跨页），翻页只重排显隐。重名工位先到先得，后面重名的跳过并记警告
     // （评审修复轮 1 M1：QMap::insert 对已存在的 key 会静默覆盖，覆盖前那格再也没有指针能找到它）
-    for (int i = 0; i < nCount; ++i) {
-        const QString& strName = lstStations.at(i);
+    for (qsizetype i = 0; i < vecTiles.size(); ++i) {
+        const GridTile& tile = vecTiles.at(i);   // 20261026 ZJH P2-e2 这一格
+        const QString& strName = tile.strKey;    // 20261026 ZJH 格子键
         if (m_mapTiles.contains(strName)) {
             QZ_LOGW("StationGrid", QStringLiteral("重复工位名「%1」（第 %2 个），跳过，仅保留先出现的那一格").arg(strName).arg(i));
             continue;
         }
         auto* pTile = new StationTile(strName, this);
-        pTile->setHeader(lstTriggerText.at(i));
+        if (tile.strTitle.isEmpty()) pTile->setHeader(tile.strHeader);   // 20261026 ZJH 「键 · 触发」
+        else pTile->setTitle(tile.strTitle);                               // 20261026 ZJH P2-e2b 合格格：整句
         pTile->hide();   // 摆进网格时再显示
         connect(pTile, &StationTile::clicked, this, &StationGrid::tileClicked);
         connect(pTile, &StationTile::doubleClicked, this, &StationGrid::tileDoubleClicked);
         connect(pTile, &StationTile::popOutRequested, this, &StationGrid::tilePopOutRequested);   // 20260915 ZJH M8-T3 第二刀
         connect(pTile, &StationTile::templateEditRequested, this, &StationGrid::tileTemplateEditRequested);   // 20261011 ZJH Q3-T6
-        pTile->setTemplateButtonVisible(m_setTplStations.contains(strName));   // 20261011 ZJH Q3-T6 格子重建时照集合摆「改模板」
-        m_mapTiles.insert(strName, pTile);
+        m_mapTiles.insert(strName, pTile);   // 20261026 ZJH 「改模板」露不露在下面别名收齐之后按格子连同别名摆（评审 M10：原来这里先摆一遍是白摆）
         m_lstStations << strName;
-        m_lstTrigger << lstTriggerText.at(i);
+        m_lstTrigger << tile.strHeader;
+        if (!tile.strStation.isEmpty() && tile.strStation != strName) m_mapTileStation.insert(strName, tile.strStation);   // 20261026 ZJH P2-e2 副格记归属
+        // 20261026 ZJH P2-e2b 别名（已经是别的格子键的、已归别处的不收）
+        for (const QString& strAlias : tile.lstAlias) {
+            if (strAlias == strName || m_mapAlias.contains(strAlias)) continue;   // 20261026 ZJH 是自己 / 已归别格
+            m_mapAlias.insert(strAlias, strName);    // 20261026 ZJH 别名 → 格子键
+            m_mapTileAliases[strName] << strAlias;   // 20261026 ZJH 格子键 → 别名
+        }
     }
+    // 20261026 ZJH P2-e2b 别名正好也是一格的键（方案里同名的怪情况）：格子优先，别名作废
+    for (auto it = m_mapAlias.begin(); it != m_mapAlias.end();) {
+        if (m_mapTiles.contains(it.key())) {                     // 20261026 ZJH 它自己有一格
+            m_mapTileAliases[it.value()].removeAll(it.key());    // 20261026 ZJH 从合格格的别名里摘掉
+            it = m_mapAlias.erase(it);                           // 20261026 ZJH 别名作废
+        } else {
+            ++it;   // 20261026 ZJH 留着
+        }
+    }
+    for (auto it = m_mapTiles.cbegin(); it != m_mapTiles.cend(); ++it) it.value()->setTemplateButtonVisible(templateShownFor(it.key()));   // 20261026 ZJH P2-e2b「改模板」按格子连同别名摆
     m_nPage = 0;
     layoutPage();
 }
@@ -130,9 +157,56 @@ QStringList StationGrid::visibleStations() const {
     if (m_lstFilter.isEmpty()) return m_lstStations;   // 20261007 ZJH 没过滤：全部
     QStringList lst;                                   // 20261007 ZJH 按原顺序留下过滤里的
     for (const QString& s : m_lstStations) {
-        if (m_lstFilter.contains(s)) lst << s;
+        bool bKeep = m_lstFilter.contains(stationOfTile(s));   // 20261026 ZJH P2-e2 按格子归属的工位滤（一个工位的几格一起留）
+        for (const QString& strAlias : m_mapTileAliases.value(s)) bKeep = bKeep || m_lstFilter.contains(strAlias);   // 20261026 ZJH P2-e2b 合格格：滤着它的别名也留
+        if (bKeep) lst << s;
     }
     return lst;                                        // 20261007 ZJH 交回
+}
+
+QString StationGrid::stationOfTile(const QString& strKey) const {
+    return m_mapTileStation.value(strKey, strKey);   // 20261026 ZJH 副格交它的工位；其余键就是工位名
+}
+
+QString StationGrid::tileOfStation(const QString& strName) const {
+    if (m_mapTiles.contains(strName)) return strName;   // 20261026 ZJH 就是格子键
+    return m_mapAlias.value(strName, strName);          // 20261026 ZJH 别名 → 合格格；不认得的原样
+}
+
+void StationGrid::setTileTitle(const QString& strKey, const QString& strTitle) {
+    if (StationTile* pTile = m_mapTiles.value(tileOfStation(strKey), nullptr)) pTile->setTitle(strTitle);   // 20261026 ZJH 未知静默忽略
+}
+
+QString StationGrid::tileTitle(const QString& strKey) const {
+    const StationTile* pTile = m_mapTiles.value(tileOfStation(strKey), nullptr);
+    return pTile ? pTile->title() : QString();   // 20261026 ZJH 没有这一格 = 空
+}
+
+QString StationGrid::templateStationOf(const QString& strKey, const QString& strPreferred) const {
+    if (m_setTplStations.contains(strPreferred)) return strPreferred;   // 20261026 ZJH 想改的那个有条目
+    const QString strTile = tileOfStation(strKey);                     // 20261026 ZJH 格子键
+    if (m_setTplStations.contains(strTile)) return strTile;             // 20261026 ZJH 格子键有
+    for (const QString& strAlias : m_mapTileAliases.value(strTile)) {
+        if (m_setTplStations.contains(strAlias)) return strAlias;       // 20261026 ZJH 第一个有条目的别名
+    }
+    return strPreferred;   // 20261026 ZJH 都没有：照想改的（按钮本来就不该露）
+}
+
+bool StationGrid::templateShownFor(const QString& strKey) const {
+    if (m_setTplStations.contains(strKey)) return true;   // 20261026 ZJH 格子键自己有模板
+    for (const QString& strAlias : m_mapTileAliases.value(strKey)) {
+        if (m_setTplStations.contains(strAlias)) return true;   // 20261026 ZJH P2-e2b 合格格：别名有模板也露
+    }
+    return false;
+}
+
+QStringList StationGrid::tilesOfStation(const QString& strStation) const {
+    if (m_mapAlias.contains(strStation)) return {m_mapAlias.value(strStation)};   // 20261026 ZJH P2-e2b 别名：它的合格格
+    QStringList lst;   // 20261026 ZJH 这个工位的几格
+    for (const QString& strKey : m_lstStations) {
+        if (stationOfTile(strKey) == strStation) lst << strKey;   // 20261026 ZJH 归它的
+    }
+    return lst;   // 20261026 ZJH 交回（网格顺序）
 }
 
 void StationGrid::setTopStrip(QWidget* pStrip) {
@@ -166,7 +240,7 @@ int StationGrid::pageCount() const {
 }
 
 int StationGrid::pageOfStation(const QString& strStation) const {
-    const int nIdx = static_cast<int>(visibleStations().indexOf(strStation));   // 20261007 ZJH P2-5b 被滤掉的 −1
+    const int nIdx = static_cast<int>(visibleStations().indexOf(tileOfStation(strStation)));   // 20261007 ZJH P2-5b 被滤掉的 −1（20261026 ZJH P2-e2b 别名认合格格）
     return nIdx < 0 ? -1 : pageOfIndex(nIdx);
 }
 
@@ -177,18 +251,19 @@ QStringList StationGrid::currentPageStations() const {
 void StationGrid::showRecord(const QString& strStation, const RecordView& v) {
     // 20260907 ZJH 未知工位静默忽略（简报原话）：桥/节流器给的工位名如果因为时序问题跑到还没建格子之前
     // （或方案已经换掉、这个工位不再存在），不该让界面崩掉，静默丢弃这一条即可
-    if (StationTile* pTile = m_mapTiles.value(strStation, nullptr)) pTile->view()->showRecord(v);
+    if (StationTile* pTile = m_mapTiles.value(tileOfStation(strStation), nullptr)) pTile->view()->showRecord(v);   // 20261026 ZJH P2-e2b 别名认合格格
 }
 
 void StationGrid::setVerdict(const QString& strStation, VerdictBlock::Verdict verdict) {
-    if (StationTile* pTile = m_mapTiles.value(strStation, nullptr)) pTile->setVerdict(verdict);
+    if (StationTile* pTile = m_mapTiles.value(tileOfStation(strStation), nullptr)) pTile->setVerdict(verdict);
 }
 
 void StationGrid::setPartNo(const QString& strStation, quint64 nPartNo) {
-    if (StationTile* pTile = m_mapTiles.value(strStation, nullptr)) pTile->setPartNo(nPartNo);
+    if (StationTile* pTile = m_mapTiles.value(tileOfStation(strStation), nullptr)) pTile->setPartNo(nPartNo);
 }
 
-void StationGrid::setSelected(const QString& strStation) {
+void StationGrid::setSelected(const QString& strName) {
+    const QString strStation = tileOfStation(strName);   // 20261026 ZJH P2-e2b 选别名 = 选它的合格格
     // 20260915 ZJH M8-T3 第二刀：选中的工位在别的页上 → 先翻过去（左栏点第 11 个工位，画面就该翻到第二页）。
     // 这一段放在"值没变就返回"之前：用户按「下一页」看完别的页、再在左栏点一下**当前**这个工位，也该把它那一页翻回来
     // （真机上就是这么点的，早退了就一动不动）。
@@ -212,16 +287,16 @@ void StationGrid::setSelected(const QString& strStation) {
 
 void StationGrid::setFrozen(const QString& strStation, bool bFrozen) {
     // 20260907 ZJH 简报原话"冻结由格内 HalconView 处理"：本类只转发，不自己维护一份冻结状态副本
-    if (StationTile* pTile = m_mapTiles.value(strStation, nullptr)) pTile->view()->setFrozen(bFrozen);
+    if (StationTile* pTile = m_mapTiles.value(tileOfStation(strStation), nullptr)) pTile->view()->setFrozen(bFrozen);
 }
 
 bool StationGrid::frozen(const QString& strStation) const {
-    StationTile* pTile = m_mapTiles.value(strStation, nullptr);
+    StationTile* pTile = m_mapTiles.value(tileOfStation(strStation), nullptr);
     return pTile ? pTile->view()->frozen() : false;   // 20260907 ZJH 未知工位视为"未冻结"，与 HalconView::m_bFrozen 缺省值一致
 }
 
 void StationGrid::clearStation(const QString& strStation) {
-    StationTile* pTile = m_mapTiles.value(strStation, nullptr);
+    StationTile* pTile = m_mapTiles.value(tileOfStation(strStation), nullptr);
     if (!pTile) return;   // 未知工位静默忽略，同 showRecord 的约定
     pTile->view()->clear();
     // 20260907 ZJH 简报原话"判定块 Idle"：核实 VerdictBlock.h 实际枚举只有 None/Ok/Ng（无 Idle 值），"清空态"
@@ -237,7 +312,7 @@ void StationGrid::setZoomed(bool bZoomed) {
 }
 
 ImageViewPort* StationGrid::view(const QString& strStation) {
-    StationTile* pTile = m_mapTiles.value(strStation, nullptr);
+    StationTile* pTile = m_mapTiles.value(tileOfStation(strStation), nullptr);   // 20261026 ZJH P2-e2b 别名认合格格
     return pTile ? pTile->view() : nullptr;
 }
 
@@ -319,16 +394,16 @@ void StationGrid::applyEqualStretch() {
 // 20261011 ZJH Q3-T6「改模板」
 void StationGrid::setTemplateStations(const QSet<QString>& setStations) {
     m_setTplStations = setStations;   // 20261011 ZJH 记下（格子重建时照它摆）
-    for (auto it = m_mapTiles.cbegin(); it != m_mapTiles.cend(); ++it) it.value()->setTemplateButtonVisible(setStations.contains(it.key()));
+    for (auto it = m_mapTiles.cbegin(); it != m_mapTiles.cend(); ++it) it.value()->setTemplateButtonVisible(templateShownFor(it.key()));   // 20261026 ZJH P2-e2b 连同别名
 }
 
 bool StationGrid::templateButtonShown(const QString& strStation) const {
-    const StationTile* pTile = m_mapTiles.value(strStation, nullptr);
+    const StationTile* pTile = m_mapTiles.value(tileOfStation(strStation), nullptr);
     return pTile && pTile->templateButtonVisible();   // 20261011 ZJH 没有这一格 = 没有
 }
 
 bool StationGrid::clickTemplateButton(const QString& strStation) {
-    StationTile* pTile = m_mapTiles.value(strStation, nullptr);
+    StationTile* pTile = m_mapTiles.value(tileOfStation(strStation), nullptr);
     if (!pTile || !pTile->templateButtonVisible()) return false;   // 20261011 ZJH 没有这一格 / 按钮藏着
     pTile->templateButton()->click();                              // 20261011 ZJH 与用户点同一条路
     return true;

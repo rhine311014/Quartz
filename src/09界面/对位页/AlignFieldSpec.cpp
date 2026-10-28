@@ -599,15 +599,23 @@ bool alignUmScaledPath(const QString& strPath) {
     return alignIsLimitedOffsetPath(strPath, &nAxis) && nAxis <= 1;
 }
 
+bool alignShutterPath(const QString& strPath) {
+    static const QRegularExpression s_re(QStringLiteral(R"re(^cameras\[\d+\]\.shutter$)re"));   // 20261026 ZJH 品种级相机表的曝光
+    return s_re.match(strPath).hasMatch();   // 20261026 ZJH 整串匹配
+}
+
 double alignToDisplay(const QString& strPath, double dStore, bool bUm) {
+    if (alignShutterPath(strPath)) return dStore * 1000.0;   // 20261026 ZJH P2-c4：曝光 ms → µs（与设备窗口、图像源页同一个单位；不看 μm 开关）
     return (bUm && alignUmScaledPath(strPath)) ? dStore * 1000.0 : dStore;   // 20261007 ZJH mm → μm（PRECISIONXYUNIT = 1000）
 }
 
 double alignFromDisplay(const QString& strPath, double dDisplay, bool bUm) {
+    if (alignShutterPath(strPath)) return dDisplay / 1000.0;   // 20261026 ZJH P2-c4：µs → ms（存盘照 BV 的 ms）
     return (bUm && alignUmScaledPath(strPath)) ? dDisplay / 1000.0 : dDisplay;   // 20261007 ZJH μm → mm
 }
 
 int alignDisplayDecimals(const QString& strPath, bool bUm, int nDefault) {
+    if (alignShutterPath(strPath)) return 1;      // 20261026 ZJH P2-c4：曝光 µs 一位小数（BV 曝光分辨率 0.01 ms = 10 µs，一位足够）
     if (!bUm) return nDefault;                    // 20261007 ZJH mm 模式：照原来的
     if (alignUmScaledPath(strPath)) return 2;     // 20261007 ZJH μm：%.2f（BV PRECISIONXYUNIT 显示）
     int nAxis = -1;                               // 20261007 ZJH 补偿的轴号

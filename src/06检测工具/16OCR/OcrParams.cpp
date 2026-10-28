@@ -14,6 +14,25 @@ const QVector<abi::ParamSpec>& OcrParams::specs() {
         v.push_back(roi);
         // 20260905 ZJH 字体枚举：HALCON 26.05 装机自带（$HALCONROOT/ocr/），.omc 是 MLP 分类器、.occ 是 CNN 分类器。
         // 不做独立的 engine 参数——选字体已隐含分类器（brief 顶部核实块 + Step 5 分派注释同一取舍）
+        // ---- 20261027 ZJH A1-a1b 识别引擎：传统字体（缺省：旧方案没有这个键 = 传统，逐字不变）/ 深度 OCR（HALCON 26.05 自带，免训练）----
+        abi::ParamSpec engine = spec("engine", "识别引擎", T::Field, "识别", P::Enum, QStringLiteral("classic"));
+        engine.lstEnumValue = {QStringLiteral("classic"), QStringLiteral("deep")};
+        engine.lstEnumText = {QStringLiteral("传统字体"), QStringLiteral("深度 OCR（免训练）")};
+        engine.strTip = QStringLiteral("传统字体：选字体、调分割（快，要调）。深度 OCR：HALCON 自带的找字 + 认字模型，免训练、自己找字、自己转正——"
+                                       "多行、倾斜、背景乱时省事；CPU 上一帧几百毫秒。判定（字符数、置信度、比对文本、正则）两种共用");
+        v.push_back(engine);
+        abi::ParamSpec deepModel = spec("deepModel", "深度模型", T::Expert, "识别", P::Enum, QStringLiteral("compact"));
+        deepModel.lstEnumValue = {QStringLiteral("compact"), QStringLiteral("default")};
+        deepModel.lstEnumText = {QStringLiteral("精简（快）"), QStringLiteral("标准（准）")};
+        deepModel.strTip = QStringLiteral("精简：模型小、CPU 上快一倍左右；标准：大一些、难认的字更稳");
+        deepModel.strDependKey = QStringLiteral("engine"); deepModel.lstShowWhen = {QStringLiteral("deep")};
+        v.push_back(deepModel);
+        abi::ParamSpec device = spec("device", "推理设备", T::Expert, "识别", P::Enum, QStringLiteral("auto"));
+        device.lstEnumValue = {QStringLiteral("auto"), QStringLiteral("cpu"), QStringLiteral("gpu")};
+        device.lstEnumText = {QStringLiteral("自动"), QStringLiteral("CPU"), QStringLiteral("GPU")};
+        device.strTip = QStringLiteral("自动：有可用的 GPU 用 GPU，没有或用不了用 CPU");
+        device.strDependKey = QStringLiteral("engine"); device.lstShowWhen = {QStringLiteral("deep")};
+        v.push_back(device);
         abi::ParamSpec font = spec("font", "字体", T::Field, "识别", P::Enum, QStringLiteral("Universal_0-9A-Z_Rej.occ"));
         font.lstEnumValue = {QStringLiteral("Universal_0-9A-Z_Rej.occ"), QStringLiteral("Universal_0-9_Rej.occ"),
                               QStringLiteral("Industrial_0-9A-Z_Rej.omc"), QStringLiteral("DotPrint_0-9A-Z_Rej.omc"),
@@ -161,6 +180,17 @@ const QVector<abi::ParamSpec>& OcrParams::specs() {
         ocvMax.strTip = QStringLiteral("每个字与字模不一样的像素数，取差得最多的那个字来判。缺省 20：一个 5×5 的墨点或断一小截笔画就超");
         ocvOnly(ocvMax);
         v.push_back(ocvMax);
+        // 20261027 ZJH A1-a1b：传统专用的键在深度 OCR 下藏起来（已经跟着别的键显隐的——自动分割那几个、字模比对那几个——不动）
+        static const QStringList s_lstClassicOnly = {QStringLiteral("font"), QStringLiteral("segMode"), QStringLiteral("polarity"), QStringLiteral("threshold"),
+                                                     QStringLiteral("charWidthMin"), QStringLiteral("charWidthMax"), QStringLiteral("charHeightMin"),
+                                                     QStringLiteral("charHeightMax"), QStringLiteral("closeWidth"), QStringLiteral("closeHeight"),
+                                                     QStringLiteral("ignoreReject")};
+        // 20261027 ZJH 评审重要 1：「字模比对」不藏——深度下开着它是配置错，得看得见才关得掉
+        for (abi::ParamSpec& s : v) {
+            if (!s_lstClassicOnly.contains(s.strKey) || !s.strDependKey.isEmpty()) continue;
+            s.strDependKey = QStringLiteral("engine");
+            s.lstShowWhen = {QStringLiteral("classic")};
+        }
         return v;
     }();
     return s_vecSpecs;
@@ -234,6 +264,9 @@ bool OcrParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dOcvAbsThreshold = c.value(QStringLiteral("ocvAbsThreshold")).toDouble();
     m_dOcvVarThreshold = c.value(QStringLiteral("ocvVarThreshold")).toDouble();
     m_dOcvDiffMax = c.value(QStringLiteral("ocvDiffMax")).toDouble();
+    m_strEngine = c.value(QStringLiteral("engine")).toString();         // 20261027 ZJH A1-a1b
+    m_strDeepModel = c.value(QStringLiteral("deepModel")).toString();
+    m_strDevice = c.value(QStringLiteral("device")).toString();
     return true;
 }
 void OcrParams::toJson(QJsonObject& o) const {
@@ -267,6 +300,9 @@ void OcrParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("ocvAbsThreshold"), m_dOcvAbsThreshold);
     o.insert(QStringLiteral("ocvVarThreshold"), m_dOcvVarThreshold);
     o.insert(QStringLiteral("ocvDiffMax"), m_dOcvDiffMax);
+    o.insert(QStringLiteral("engine"), m_strEngine);       // 20261027 ZJH A1-a1b
+    o.insert(QStringLiteral("deepModel"), m_strDeepModel);
+    o.insert(QStringLiteral("device"), m_strDevice);
 }
 void OcrParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }
 }

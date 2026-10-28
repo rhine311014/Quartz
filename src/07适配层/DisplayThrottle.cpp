@@ -12,7 +12,9 @@ void DisplayThrottle::onRecord(const RecordView& view) {
     StationCounters& c = slot.counters;
     ++c.nRuns;
     // 20260903 ZJH 四个互斥桶（与 S0-b3 工位行一致）：没帧（软触发超时）优先于中止，中止优先于判定；判定用工位结果 bOk
-    if (!view.bHasFrame) ++c.nTimeouts;
+    // 20261021 ZJH HC13-P3：漏检记录（硬触发丢帧，也没帧）不是超时——按 NG 计（PLC 按 NG 剔了它），另记漏检数
+    if (view.bMissed) { ++c.nNotOk; ++c.nMissed; }
+    else if (!view.bHasFrame) ++c.nTimeouts;
     else if (view.bAborted) ++c.nAborted;
     else if (view.bOk) ++c.nPass;
     else ++c.nNotOk;

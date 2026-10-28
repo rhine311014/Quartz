@@ -187,6 +187,12 @@ struct HeartbeatMsg {
     // 主机拿它与自己方案里同名工位的指纹比，于是**不需要任何人先推一次方案**就能发现
     // 「两台机的方案文件本来就不一样」——那是现场最常见的形状：主机上改了，忘了同步到从机
     QHash<QString, quint32> mapFlowVersion;
+    // 20261018 ZJH Q13f-T1（设计 R3）：从机的产线状态。主机按它对账发启动、远程工位的触发认它、界面显示。
+    // 老版本从机不带这一段：bHasLine = 假 = 不知道（主机不发启动、触发照旧发）
+    bool    bHasLine = false;   // 20261018 ZJH 心跳里有没有 line 段
+    int     nLineCode = 0;      // 20261018 ZJH 状态码（lineStateCode：MERLIC 的按位编码）
+    quint16 nLineBits = 0;      // 20261018 ZJH 状态位（lineStatusBits：就绪 / 运行 / 出错 / 接管 / 忙 / 停机 / 未装配 / 启动中）
+    QString strLineError;       // 20261018 ZJH 出错态时的原因（不在出错态为空）
     QByteArray toPayload() const;
     static bool fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QString* pErr);
 };

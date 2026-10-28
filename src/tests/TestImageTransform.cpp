@@ -294,3 +294,90 @@ TEST_CASE("ImageTransform 讲义精读 P2: 四点透视不收加权插值——�
     psZoom.set(QStringLiteral("outHeight"), 64);
     CHECK(pTool->applyParams(psZoom, &strErr));
 }
+
+TEST_CASE("Q16c-P4 image transform: tile two images side by side or stacked, pad the smaller one with black; missing second image or channel mismatch is bad input") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadTransform(registry);
+    REQUIRE(pTool);
+    const HImage imgA = blockImage(100, 60, 0.0, 0.0, 59.0, 99.0);   // 20261021 ZJH 整张亮（100 × 60）
+    HImage imgB;
+    imgB.GenImageConst("byte", 80, 40);                              // 20261021 ZJH 整张灰 100（80 × 40）：与补边的黑分得开（评审 B-13）
+    imgB = imgB.ScaleImage(0.0, 100.0);
+    auto fnRun = [&](const ParamSet& ps, bool bWithB, ToolStatus* pSt, QString* pErr) {
+        ResultTable table;
+        table.setImage(QStringLiteral("图像源"), QStringLiteral("image"), imgA);
+        if (bWithB) table.setImage(QStringLiteral("图像源2"), QStringLiteral("image"), imgB);
+        QString strErr;
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        RunContext rc;
+        rc.pTable = &table;
+        ToolContext ctx(rc);
+        ctx.strNode = QStringLiteral("图像变换");
+        *pSt = pTool->run(ctx);
+        *pErr = ctx.strError;
+        return *pSt == ToolStatus::Ok ? table.image(QStringLiteral("图像变换.image")) : HImage();
+    };
+    ParamSet ps = basePs(QStringLiteral("tile"));
+    ps.set(QStringLiteral("imageFromB"), QStringLiteral("图像源2.image"));
+    ToolStatus st = ToolStatus::Failed;
+    QString strErr;
+    HImage out = fnRun(ps, true, &st, &strErr);
+    REQUIRE_MESSAGE(st == ToolStatus::Ok, strErr.toStdString());
+    CHECK(out.Width().L() == 180);    // 20261021 ZJH 左右：100 + 80
+    CHECK(out.Height().L() == 60);    // 20261021 ZJH 高取大的
+    CHECK(out.GetGrayval(30, 50)[0].D() == doctest::Approx(kFg));   // 20261021 ZJH 左边是 A
+    CHECK(out.GetGrayval(20, 100)[0].D() == doctest::Approx(100.0));  // 20261021 ZJH B 从第 100 列起（左上角对齐 A 的右边）
+    CHECK(out.GetGrayval(39, 179)[0].D() == doctest::Approx(100.0));  // 20261021 ZJH B 的右下角
+    CHECK(out.GetGrayval(50, 150)[0].D() == doctest::Approx(0.0));  // 20261021 ZJH B 下面补的黑边
+    {
+        // 20261021 ZJH 评审 A-8：补边在输出 domain 里（下游按整幅处理）
+        double dR = 0.0, dC = 0.0;
+        CHECK(out.GetDomain().AreaCenter(&dR, &dC) == 180 * 60);
+    }
+    ps.set(QStringLiteral("tileDir"), QStringLiteral("vertical"));
+    out = fnRun(ps, true, &st, &strErr);
+    REQUIRE(st == ToolStatus::Ok);
+    CHECK(out.Width().L() == 100);
+    CHECK(out.Height().L() == 100);   // 20261021 ZJH 上下：60 + 40
+    CHECK(out.GetGrayval(30, 50)[0].D() == doctest::Approx(kFg));     // 20261021 ZJH 上面是 A
+    CHECK(out.GetGrayval(60, 0)[0].D() == doctest::Approx(100.0));     // 20261021 ZJH B 从第 60 行起
+    CHECK(out.GetGrayval(99, 79)[0].D() == doctest::Approx(100.0));    // 20261021 ZJH B 的右下角
+    CHECK(out.GetGrayval(80, 90)[0].D() == doctest::Approx(0.0));      // 20261021 ZJH B 右边补的黑边
+    // 20261021 ZJH 变异 I01 / I05 存活后补：第二张比第一张大（宽 120、高 80）——另一边取两张里大的，不是第一张的
+    {
+        const HImage imgB0 = imgB;
+        imgB.GenImageConst("byte", 120, 80);
+        imgB = imgB.ScaleImage(0.0, 100.0);
+        out = fnRun(ps, true, &st, &strErr);   // 20261021 ZJH 竖拼：宽 max(100, 120)
+        REQUIRE(st == ToolStatus::Ok);
+        CHECK(out.Width().L() == 120);
+        CHECK(out.Height().L() == 140);
+        CHECK(out.GetGrayval(30, 110)[0].D() == doctest::Approx(0.0));   // 20261021 ZJH A 右边补的黑边
+        ParamSet psH = ps;
+        psH.set(QStringLiteral("tileDir"), QStringLiteral("horizontal"));
+        out = fnRun(psH, true, &st, &strErr);   // 20261021 ZJH 横拼：高 max(60, 80)
+        REQUIRE(st == ToolStatus::Ok);
+        CHECK(out.Width().L() == 220);
+        CHECK(out.Height().L() == 80);
+        CHECK(out.GetGrayval(70, 50)[0].D() == doctest::Approx(0.0));    // 20261021 ZJH A 下面补的黑边
+        CHECK(out.GetGrayval(79, 219)[0].D() == doctest::Approx(100.0)); // 20261021 ZJH B 的右下角
+        imgB = imgB0;
+    }
+    // 20261021 ZJH 评审 A-8：像素类型不一样（8 位 + 16 位）：输入错、说像素类型（不是算子异常）
+    {
+        const HImage imgB8 = imgB;
+        imgB = imgB.ConvertImageType("uint2");
+        fnRun(ps, true, &st, &strErr);
+        CHECK(st == ToolStatus::BadInput);
+        CHECK(strErr.contains(QStringLiteral("像素类型")));
+        imgB = imgB8;
+    }
+    // 20261021 ZJH 没有第二张图 / 通道数不一样：接线错误
+    fnRun(ps, false, &st, &strErr);
+    CHECK(st == ToolStatus::BadInput);
+    CHECK(strErr.contains(QStringLiteral("第二张图")));
+    imgB = imgB.Compose3(imgB, imgB);
+    fnRun(ps, true, &st, &strErr);
+    CHECK(st == ToolStatus::BadInput);
+    CHECK(strErr.contains(QStringLiteral("通道数")));
+}

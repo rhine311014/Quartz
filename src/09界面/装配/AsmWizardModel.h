@@ -66,7 +66,13 @@ QString asmTrialSummaryText(const AsmTrialSummary& s);
 
 class AsmWizardModel {
 public:
-    static constexpr int kSteps = 4;   // 四步
+    // 20261026 ZJH P2-f2c（设计 docs/superpowers/specs/2026-10-26-quartz-p2f2-calib-first-design.md §1 f2c）：五步——先标定再做产品 Mark
+    static constexpr int kSteps = 5;
+    // 20261026 ZJH P2-g4 上料定位预设：开 = 引导对位 + 1 行目标+对象（相机跟原来第一行）+ 关闭环 / 复检 / 拾取（原来的目标 / 对象行收进记忆）；
+    // 关 = 目标+对象行换回记忆里的目标 / 对象（没有按缺省一对）、闭环 / 复检开回来
+    void setFeed(bool bOn);
+    // 20261026 ZJH P2-g4 草稿此刻是不是上料定位（引导对位、有目标+对象、没有目标 / 对象行）
+    bool isFeed() const;
 
     // 20261011 ZJH 开一张空白新建：方案里的工位名（起缺省名、查撞名）、相机名、通道名；回第 1 步
     void reset(const QStringList& lstStations, const QStringList& lstCameras, const QStringList& lstChannels);
@@ -120,11 +126,17 @@ public:
     void setRobotConst(double dZ, double dRx, double dRy);            // 恒定的 Z（mm）/ Rx / Ry（度）
     // 20261014 ZJH Q11a-T5 周期交换的映射（输出块基址、输入块基址、数值格式、字序）：不走周期交换时也照写（换回来还在），合法与否交给第 1 步的校验
     void setCyclic(int nOutBase, int nInBase, assembly::AsmWordFormat eFormat, assembly::AsmWordOrder eOrder);
-    // manual / plc（字读写通道）/ 20261012 ZJH Q9a-T4 robot（文本通道：机器人请求）；一个来源（向导里单选）；其余拒并说出处
+    // manual / plc（字读写通道）/ 20261012 ZJH Q9a-T4 robot（文本通道：机器人请求）/ 20261018 ZJH Q13e-T5 io（第二个参数是 IO 设备名）；
+    // 一个来源（向导里单选）；其余拒并说出处
     bool setTrigger(const QString& strId, const QString& strChannel, QString* pWhy);
+    // 20261018 ZJH Q13e-T5 数字 I/O 一行（设计 R11）：第一根动作线（输入线号、动作码）与握手输出（忙 / 完成 / OK / NG，-1 = 不接）。
+    // 触发来源不是数字 I/O、输入线为负、动作发不了（工段没生成）、输出小于 -1 / 重号 / 超出已知路数、忙与完成都不接、输入线撞方案里别的动作线：拒并说原因
+    bool setIoLines(int nInLine, int nAction, int nBusy, int nDone, int nOk, int nNg, QString* pWhy);
+    // 20261018 ZJH Q13e-T5 第一根动作线能选的动作（1–8，按草稿的工段：发不了的灰并说原因）
+    QVector<assembly::AsmChoice> ioActionChoices() const;
     // sim / plc（字读写通道）/ 20261012 ZJH robot（文本通道）/ 20261014 ZJH cyclic（字读写通道）/ plugin（第二个参数是运动设备名）
     bool setMotion(const QString& strId, const QString& strChannel, QString* pWhy);
-    QString triggerId() const;   // manual / plc / robot
+    QString triggerId() const;   // manual / plc / robot / 20261018 ZJH Q13e-T5 io
     // ---- 20261013 ZJH Q10a-T6 相机同步（设计 §5、裁定 Q10a-R8）：soft = 软触发并行；io = IO 硬触发同步（设备要在方案里、线号 ≥ 0、脉宽 1–1000 ms）；其余拒并说出处 ----
     void setIoDevices(const QStringList& lst);                          // 方案里的 IO 设备名（reset / setContext 之前给）
     void setMotionDevices(const QStringList& lst);                      // 20261014 ZJH Q11b-T4 方案里的运动设备名（「运动插件」的候选；reset / setContext 之前给）
@@ -133,6 +145,9 @@ public:
     // 20261014 ZJH Q10a 评审 B-S1：各 IO 设备的输出路数（装配好的才知道；不知道 = 不在表里或 −1，不核线号）
     void setIoOutputCounts(const QHash<QString, int>& map) { m_mapIoOutputs = map; }
     int ioOutputCount(const QString& strDevice) const { return m_mapIoOutputs.value(strDevice, -1); }
+    // 20261018 ZJH Q13e 评审 B-M9：各 IO 设备的输入路数（同输出路数：装配好的才知道；不知道 = 不在表里或 −1，不核数字 I/O 的动作线）
+    void setIoInputCounts(const QHash<QString, int>& map) { m_mapIoInputs = map; }
+    int ioInputCount(const QString& strDevice) const { return m_mapIoInputs.value(strDevice, -1); }
     bool setSync(const QString& strId, const QString& strDevice, int nLine, int nPulseMs, QString* pWhy);
     QString syncId() const;      // soft / io
     // ---- 20261014 ZJH Q10c-T4 采集序列（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §6、裁定 Q10c-R7 / R11）----
@@ -203,6 +218,7 @@ private:
     QStringList m_lstIoDevices;            // 20261013 ZJH Q10a-T6 IO 设备名（硬触发同步的候选）
     QStringList m_lstMotionDevices;        // 20261014 ZJH Q11b-T4 运动设备名（「运动插件」运动输出的候选）
     QHash<QString, int> m_mapIoOutputs;    // 20261014 ZJH Q10a 评审 B-S1：IO 设备 → 输出路数（不在表里 = 不知道）
+    QHash<QString, int> m_mapIoInputs;     // 20261018 ZJH Q13e 评审 B-M9：IO 设备 → 输入路数（不在表里 = 不知道）
     QMap<QString, QStringList> m_mapAcqSeq;   // 20261014 ZJH Q10c-T4 方案里的采集序列 → 问题（空 = 可用）
     assembly::AsmSyncDef m_syncMemo;       // 20261014 ZJH Q10a 评审 B-I3：上一次用过的同步线（设备 / 线号 / 脉宽；切回软触发生效读回后靠它还原三格）
     QString m_strName;                     // 工位名（草稿；建过之后 = 已建的名字）
@@ -219,12 +235,14 @@ private:
     assembly::AsmRobotMotionDef m_robotMotionMemo;
     // 20261012 ZJH Q9a-T4 机器人请求设置的记忆（关键字、回复模板：JSON 只在开着时存，换成手动 / PLC 读回之后再换回来不能回缺省）
     assembly::AsmRobotReqDef m_robotReqMemo;
+    assembly::AsmIoDef m_ioMemo;           // 20261018 ZJH Q13e-T5 上一次用过的数字 I/O 设置（切走再切回来线号还在）
+    void fitIoAction();                    // 20261018 ZJH Q13e-T5 换了模板 / 工段：第一根动作线的动作发不了就换成缺省动作
     // 20261014 ZJH Q11a-T5 周期交换映射的记忆（JSON 只在走周期交换时存映射：切到别的输出停手生效读回之后再切回来，不能回缺省）
     assembly::AsmCyclicDef m_cyclicMemo;
     // 20261012 ZJH Q9a 评审 B-M1：运动通道按种类的记忆（plc / robot → 通道名；PLC 与机械手共用 motion.strChannel，绕一圈回来不能丢）
     QHash<QString, QString> m_mapMotionChannel;
     void rememberMotionChannel();          // 20261012 ZJH 把草稿当前这种运动输出的通道记进对应的记忆
-    int m_nStep = 1;                       // 当前步骤 1–4
+    int m_nStep = 1;                       // 当前步骤 1–5（20261026 ZJH P2-f2c）
     int m_nReached = 1;                    // 走到过的最远步骤
     QVector<AsmTrialRun> m_vecTrial;       // 试跑记录
 };

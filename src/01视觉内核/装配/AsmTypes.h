@@ -43,7 +43,12 @@ enum class AsmRole : int {
     // 20261013 ZJH Q9c-T2 料：料盘 / 供料器里待抓零件上的 Mark，固定在世界里（不随平台），只在拾取段拍；点号 = 料 Mark 的序号 1–2，
     // 与目标 / 对象的点号互不相干、不配对（裁定 Q9c-R2 / R13）；标定按目标侧存（世界里固定，换算式与目标同一个，Q9c-R19）
     Part = 3,
+    // 20261026 ZJH P2-g1 目标+对象（设计 docs/superpowers/specs/2026-10-26-quartz-p2g-target-ref-design.md 裁定 P2g-1 / P2g-2）：固定上料相机一次拍——
+    // 一个位置自己成一个点（点号 1–8），拍到的是对象，目标是事先设定的图像位置（基准，按「工位 × 品种」存在引擎变量 refs）；只许固定安装
+    TargetRef = 4,
 };
+// 20261026 ZJH P2-g1：这个用途按「对象」拍、按对象那份标定（对象 / 目标+对象）
+inline constexpr bool asmObjectSide(AsmRole e) { return e == AsmRole::Object || e == AsmRole::TargetRef; }
 
 // 20261010 ZJH 相机安装方式（Q1 只支持固定；随动的换算在 Q10）
 // 20261014 ZJH Q10b-T3（设计 docs/superpowers/specs/2026-10-14-quartz-q10b-follow-mount-design.md §1、裁定 Q10b-R1）：随动分两种——
@@ -85,6 +90,7 @@ enum class AsmErr : int {
     SectionAbsent = 16,      // 20261011 ZJH Q2e 工位没生成这一段（可选工段：闭环 / 复检），这个动作发不了
     PickNotTaught = 17,      // 20261013 ZJH Q9c-T1 拾取没示教（这一槽还没示教，或示教被清掉）——PLC 据此提示操作员去示教，与配置错分开
     GripNotRecorded = 18,    // 20261013 ZJH Q9c 评审 A-I2 没记抓取位（示教的抓取位来源是「记下的」却没记）——PLC 据此先发 9 记抓取位，与配置错分开
+    NoReference = 19,        // 20261026 ZJH P2-g1 没设基准（「目标+对象」位置在这个品种下还没设基准）——PLC 据此提示去设基准，与配置错分开
 };
 
 // 20261011 ZJH Q2a-T9 拍照阶段（设计 docs/superpowers/specs/2026-10-11-quartz-q2a-align-node-library-design.md §6）：
@@ -119,6 +125,8 @@ QString mountTip(AsmMount eMount);    // 20261014 ZJH Q10b-T6 安装方式的悬
 
 // 20261010 ZJH 整数 → 动作：只认 1–kAsmMaxAction（0 与越界返回 false、不写输出；20261011 ZJH Q2a-T5 加 6 标定；20261013 ZJH Q9c-T3 加 7 / 8）
 bool actionFromInt(int nValue, AsmAction* pOut);
+// 20261018 ZJH Q13e-T4 判 NG 的错误码（工艺上不合格：超限、没收敛、复检超差、卡槽判 NG）——PLC 命令字回 3、数字 I/O 写 NG 线共用一处；其余失败是出错
+bool asmIsNgError(AsmErr eErr);
 // 20261010 ZJH 整数 → 来源：0–4（越界返回 false）
 bool sourceFromInt(int nValue, AsmSource* pOut);
 // 20261014 ZJH Q10b-T3 安装方式的 JSON 写法（装配定义与标定记录共用）：fixed / follow / followRot

@@ -41,6 +41,9 @@ const QHash<QString, PerInstanceClass>& classTable() {
         for (const char* sz : {"VariationCompare", "DepthOfFieldFusion", "PhotometricStereo"}) {
             m.insert(QString::fromLatin1(sz), PerInstanceClass::Cannot);
         }
+        m.insert(QStringLiteral("ColorRecognize"), PerInstanceClass::Eligible);   // 20261021 ZJH scripts/new_tool.ps1 登记：颜色识别
+        m.insert(QStringLiteral("DataHistory"), PerInstanceClass::Consumer);   // 20261021 ZJH scripts/new_tool.ps1 登记：数据历史
+        m.insert(QStringLiteral("FitPoints"), PerInstanceClass::Eligible);   // 20261021 ZJH scripts/new_tool.ps1 登记：点集拟合
         m.insert(QStringLiteral("BvRoughLocate"), PerInstanceClass::Eligible);   // 20261005 ZJH scripts/new_tool.ps1 登记：BV 粗定位
         m.insert(QStringLiteral("TrendEdge"), PerInstanceClass::Eligible);   // 20260930 ZJH scripts/new_tool.ps1 登记：趋势边缘
         m.insert(QStringLiteral("DlSegment"), PerInstanceClass::Eligible);   // 20260930 ZJH scripts/new_tool.ps1 登记：深度学习分割
@@ -95,6 +98,13 @@ QString quoted(const QString& str) { return QCoreApplication::translate("Instanc
 // 20260930 ZJH P6h：问题句子的主语——面板上持有者自称「本节点」，运行期由源节点报时换成持有者名（quoted）。
 // 句子把主语留作占位符、两种说法各拼一次；原来运行期那份是拿面板那份按中文原文去前缀、替换「本节点」，界面换成英文就截不到
 QString thisNodeText() { return QCoreApplication::translate("InstanceRegions", "本节点"); }
+
+// 20261021 ZJH Q16a 评审 A-A1：整节点引用（BareName）的槽里，哪些实际读的是固定的列表字段——区成员判定按这个字段算（空 = 真读整节点）。
+// 目前只有点集拟合的 pointsFrom（读 <节点>.rows / cols，同轴等长，取 rows 代表）
+QString bareRefListField(const QString& strType, const QString& strKey) {
+    if (strType == QLatin1String("FitPoints") && strKey == QLatin1String("pointsFrom")) return QStringLiteral("rows");
+    return QString();
+}
 
 }   // namespace
 
@@ -350,7 +360,10 @@ InstanceRegions computeInstanceRegions(const Flow& flow, const QStringList& lstT
                 if (!bQualifies) {
                     for (const NodeRefHit& hit : mapRefs.value(strN)) {
                         if (setR.contains(hit.target.strNode)) { bQualifies = true; break; }
-                        if (hit.target.strNode == strS && (hit.target.strField.isEmpty() || isViewField(hit.target.strField))) { bQualifies = true; break; }
+                        // 20261021 ZJH Q16a 评审 A-A1：整节点引用里有的槽读的其实是固定的**列表**字段（点集拟合的 pointsFrom 读 rows / cols）——
+                        // 按那个字段算：直接读 S 的列表不是「读 S 的第 i 个」，不入区（入了会逐个跑 N 遍、出 N 份一样的拟合）；读区内节点照样入区
+                        const QString strField = hit.target.strField.isEmpty() ? bareRefListField(p->strType, hit.strKey) : hit.target.strField;
+                        if (hit.target.strNode == strS && (strField.isEmpty() || isViewField(strField))) { bQualifies = true; break; }
                     }
                 }
                 if (!bQualifies) continue;

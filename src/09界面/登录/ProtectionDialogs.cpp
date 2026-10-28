@@ -40,8 +40,28 @@ bool SolutionGate::requireFor(QWidget* pParent, const vision::Solution& sol, con
         QCoreApplication::translate("quartz::ui::ProtectionDialogs", "方案「%1」受口令保护。%2要先输入方案口令：").arg(sol.strName, strWhat);
     const std::optional<QString> optPassword = m_fnPassword ? m_fnPassword(pParent, strTitle, strPrompt) : askProtectionPassword(pParent, strTitle, strPrompt);
     if (!optPassword) return false;   // 20261011 ZJH 取消：不算错，不记审计
+    return checkPassword(sol, *optPassword, strWhat);
+}
+
+bool SolutionGate::unlockWith(const QString& strPassword, const QString& strWhat) {
+    m_strLastError.clear();
+    if (!isProtected(m_solution) || m_unlocks.unlocked(protectionId(m_solution))) return true;   // 20261027 ZJH 没保护 / 解过：放行
+    return checkPassword(m_solution, strPassword, strWhat);
+}
+
+bool SolutionGate::verifyOnly(const QString& strPassword, const QString& strWhat) {
+    m_strLastError.clear();
+    if (!isProtected(m_solution)) return true;   // 20261027 ZJH 没保护：放行
+    const QJsonValue v = m_solution.extra.value(keyProtection());
+    if (v.isObject() && verifyProtection(v.toObject(), strPassword)) return true;   // 20261027 ZJH 对了：不记（解锁时记「解锁」）
+    m_strLastError = QCoreApplication::translate("quartz::ui::ProtectionDialogs", "方案口令不对");
+    foundation::Audit::record(QStringLiteral("方案保护：口令错误"), m_solution.strName, strWhat);   // 20261011 ZJH 不记口令
+    return false;
+}
+
+bool SolutionGate::checkPassword(const vision::Solution& sol, const QString& strPassword, const QString& strWhat) {
     const QJsonValue v = sol.extra.value(keyProtection());
-    if (!v.isObject() || !verifyProtection(v.toObject(), *optPassword)) {
+    if (!v.isObject() || !verifyProtection(v.toObject(), strPassword)) {
         m_strLastError = QCoreApplication::translate("quartz::ui::ProtectionDialogs", "方案口令不对");
         foundation::Audit::record(QStringLiteral("方案保护：口令错误"), sol.strName, strWhat);   // 20261011 ZJH 不记口令
         return false;

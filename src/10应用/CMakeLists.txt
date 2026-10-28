@@ -24,6 +24,8 @@ add_executable(quartz
     AcqSequenceRunner.cpp
     DeviceIoHooks.cpp         # 20260929 ZJH M9 C6d：设备窗口 IO 页的三个钩子（从组合根抽出来好测）
     DeviceMotionHooks.cpp     # 20261014 ZJH Q11b-T5：设备窗口运动页的四个钩子（从组合根抽出来好测）
+    DeviceCommHooks.h         # 20261020 ZJH Q15b-P1：设备窗口通讯页的钩子（转换、调宿主、存盘、审计）
+    DeviceCommHooks.cpp
     # 20260913 ZJH HC6-T8：主从链路的生产传输绑定。放组合根而不是 05主从——那个目录的
     # 第 ① 条约束是「不依赖 04通信」，方向只能是 10应用 → 05主从
     CommLinkTransport.h
@@ -53,6 +55,21 @@ add_executable(quartz
     # 20261015 ZJH Q13a-T4 产线控制服务：机器级配置 config/line_control.json → 自建通道 → 字读写适配器 → 产线控制块（PLC 远程启停复位）
     LineControlService.h
     LineControlService.cpp
+    # 20261018 ZJH Q13e-T3 IO 控制线服务：机器级配置 config/line_io.json → 自己开一台 IO 设备（常驻）→ IO 控制线（PLC 经数字 I/O 线启停、准备配方）
+    LineIoService.h
+    LineIoService.cpp
+    # 20261024 ZJH P2-a3 调机态左栏增删工位的组合根那一跳（产线闸 → 改方案 → 清同流程其它配方的参数键 → 重装 → 重铺）
+    StationEdit.h
+    StationEdit.cpp
+    # 20261024 ZJH P2-a5 工位改名的盘上那一层（资产路径 / 配方 / 布局 / 版本清单改写、搬目录、失败整体退回）
+    StationRename.h
+    StationRename.cpp
+    # 20261020 ZJH Q15a-T2 通讯插件的纯逻辑（机器级配置 config/comm_plugins.json、声明式参数、动作 / 事件 JSON、事件队列、结果仓库）
+    CommPluginModel.h
+    CommPluginModel.cpp
+    # 20261020 ZJH Q15a-T3 通讯插件宿主（发现加载、实例起停、事件扇出、动作排到界面线程、查询快照、受控位）
+    CommPluginHost.h
+    CommPluginHost.cpp
     # 20261012 ZJH Q8 机台示意的组合根接线（取示意：运行时 / 读盘两条路；改机台设置、导入 DXF 进工位数据目录，记审计）
     AsmMachineWiring.h
     AsmMachineWiring.cpp
@@ -117,6 +134,8 @@ endif()
 # （vision/相机/abi/底座、Qt）由 target_link_libraries 的 PUBLIC 链接传递，不受影响
 # 20260927 ZJH ① 结果落库：加本目录——存储/ 下的 PersistService.h 要 #include "IRunPersist.h"（在本目录，不在存储/ 里）
 target_include_directories(quartz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/评测 ${CMAKE_CURRENT_SOURCE_DIR}/存储)
+# 20261020 ZJH Q15a：通讯插件的 C 边界（src/12通讯插件/CommAbi.h，纯 C、header-only）
+target_include_directories(quartz PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件")
 # 20260905 ZJH S2-b Task 5：psapi 给 HeadlessRunner.cpp 的 soak 分支用（GetProcessMemoryInfo 采 RSS，见该文件
 # 顶部 <psapi.h> 引入处的注释）；系统库名不带 .lib 后缀，MSVC 链接器自己解析成 psapi.lib
 # 20260913 ZJH M4-P4：加链 quartz_comm。SolutionAssembler 按值持有 CommPool（RunContext::pComm 的来源）。
@@ -172,6 +191,16 @@ add_custom_command(TARGET quartz POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::Sql> $<TARGET_FILE_DIR:quartz>
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:quartz>/sqldrivers
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::QSQLiteDriverPlugin> $<TARGET_FILE_DIR:quartz>/sqldrivers)
+
+# 20261019 ZJH Q14e（设计 R6）：图片框 / 视图背景图认 jpg——qjpeg 图片格式插件拷到 exe 旁（imageformats/）。PNG / BMP 是 QtGui 内建的、不用插件；
+# 开发机从 Qt 安装目录能加载，漏拷也照样跑——现场机器没有 Qt 时 jpg 读不出（同上面 sqldrivers 那一类坑）。没有这个插件目标的 Qt（裁剪过）就不拷
+if(TARGET Qt6::QJpegPlugin)
+    add_custom_command(TARGET quartz POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:quartz>/imageformats
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::QJpegPlugin> $<TARGET_FILE_DIR:quartz>/imageformats)
+else()
+    message(WARNING "Qt6::QJpegPlugin not found: jpg images in picture boxes / view backgrounds will not load on machines without a Qt install")
+endif()
 
 # 20261010 ZJH Q1-12 装配引擎性能闸门（设计 §1 验收 3、裁定 Q1-k）：独立小程序，只链装配库（经 PUBLIC 带上 vision / 对位 / abi / QtCore）。
 # 主干里的五个条件门是插件（类型 Condition），程序从 exe 旁的 plugins/tools 加载它——加一条依赖，单编本目标也会先把它编出来。

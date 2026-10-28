@@ -1,6 +1,7 @@
 // 20260918 ZJH P1「连线即数据」：见 ImageBinding.h 头注
 #include "ImageBinding.h"
 
+#include "NodeRefs.h"    // 20261026 ZJH P2-c2：referencedTargets（读哪张图与引用体检同一个解析）
 #include "ParamSpec.h"
 #include "ResultTable.h"   // 20260918 ZJH keyOf：图键的拼法只有这一份实现，界面不自己拼 "节点.字段"
 
@@ -20,6 +21,61 @@ QString effectiveImageFrom(const vision::ToolRegistry& registry, const vision::F
         if (spec.strKey == kKeyImageFrom) return spec.varDefault.toString();   // 与算子缺键时的回退同一口径
     }
     return QString();   // 规格里没有这个键：不吃图
+}
+
+namespace {
+
+// 20261026 ZJH P2-c2：imageCamerasOf 的一次遍历（记忆 + 栈上集合判环）
+struct CameraWalk {
+    const vision::ToolRegistry& registry;               // 20261026 ZJH 注册表（槽规格、出不出图）
+    const QStringList& lstCameras;                      // 20261026 ZJH 工位相机（空相机参数 = 第一台）
+    QHash<QString, const vision::FlowNode*> mapNodes;   // 20261026 ZJH 名字 → 节点（Flow::node 是线性扫）
+    QHash<QString, QStringList> mapMemo;                // 20261026 ZJH 算过的
+    QSet<QString> setOnStack;                           // 20261026 ZJH 正在算的（再碰到 = 成环）
+
+    // 20261026 ZJH 这个节点读的是哪几台相机（按先后去重）
+    QStringList of(const QString& strNode) {
+        const auto itMemo = mapMemo.constFind(strNode);   // 20261026 ZJH 算过：直接用
+        if (itMemo != mapMemo.cend()) return itMemo.value();
+        const vision::FlowNode* pNode = mapNodes.value(strNode, nullptr);   // 20261026 ZJH 这个节点
+        if (!pNode || setOnStack.contains(strNode)) return {};             // 20261026 ZJH 不在流程里 / 成环：没有
+        setOnStack.insert(strNode);   // 20261026 ZJH 进栈
+        QStringList lstOut;           // 20261026 ZJH 结果
+        if (pNode->strType == QLatin1String("ImageSource")) {   // 20261026 ZJH 图像源：看它自己
+            const QString strSrc = pNode->params.value(QStringLiteral("source")).toString();   // 20261026 ZJH 来源（缺键 = 相机）
+            if (strSrc != QLatin1String("file") && strSrc != QLatin1String("folder")) {        // 20261026 ZJH 同 frameSourceOf：只有这两样不读相机
+                const QString strCam = pNode->params.value(QStringLiteral("camera")).toString().trimmed();   // 20261026 ZJH 它读哪台
+                lstOut << (strCam.isEmpty() ? lstCameras.first() : strCam);                                // 20261026 ZJH 空 = 工位第一台
+            }
+        } else {   // 20261026 ZJH 别的：顺着用着的输入图槽往上
+            for (const vision::NodeRefHit& hit : vision::referencedTargets(pNode->strType, pNode->params, registry.paramSpecs(pNode->strType))) {
+                if (hit.strKey != QLatin1String("imageFrom") && hit.strKey != QLatin1String("imageFromB")) continue;   // 20261026 ZJH 只看读图的槽
+                const vision::FlowNode* pUp = mapNodes.value(hit.target.strNode, nullptr);   // 20261026 ZJH 出这张图的节点
+                // 20261026 ZJH 核上游真出图：字段是 image、类型出图、没停用（运行时读不到的键不算——那种工具自己会报「没有输入图」）
+                if (!pUp || hit.target.strField != QLatin1String("image") || !pUp->bEnabled || !nodeEmitsImage(registry, pUp->strType)) continue;
+                for (const QString& strCam : of(hit.target.strNode)) {   // 20261026 ZJH 上游读的相机
+                    if (!lstOut.contains(strCam)) lstOut << strCam;       // 20261026 ZJH 去重、保持先后
+                }
+            }
+        }
+        setOnStack.remove(strNode);       // 20261026 ZJH 出栈
+        mapMemo.insert(strNode, lstOut);  // 20261026 ZJH 记下
+        return lstOut;                    // 20261026 ZJH 交回
+    }
+};
+
+}   // namespace
+
+QHash<QString, QStringList> imageCamerasOf(const vision::Flow& flow, const vision::ToolRegistry& registry, const QStringList& lstCameras) {
+    QHash<QString, QStringList> mapOut;   // 20261026 ZJH 节点 → 相机
+    if (lstCameras.size() < 2) return mapOut;   // 20261026 ZJH 单相机工位：不写
+    CameraWalk walk{registry, lstCameras, {}, {}, {}};   // 20261026 ZJH 一次遍历
+    for (const vision::FlowNode& n : flow.nodes) walk.mapNodes.insert(n.strName, &n);   // 20261026 ZJH 名字索引
+    for (const vision::FlowNode& n : flow.nodes) {   // 20261026 ZJH 逐个节点
+        const QStringList lst = walk.of(n.strName);   // 20261026 ZJH 它读的相机
+        if (!lst.isEmpty()) mapOut.insert(n.strName, lst);   // 20261026 ZJH 读图的才有
+    }
+    return mapOut;   // 20261026 ZJH 交回
 }
 
 bool nodeTakesImageInput(const vision::ToolRegistry& registry, const QString& strType) {

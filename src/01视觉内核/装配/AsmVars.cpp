@@ -143,6 +143,8 @@ bool putMark(QJsonObject* pParent, int nPoint, const AsmMark& m, const QString& 
     if (!putTriple(&o, QStringLiteral("axis"), m.axis.dX, m.axis.dY, m.axis.dD, strSub, pErr)) return false;
     o.insert(QStringLiteral("tsMs"), static_cast<double>(m.nTsMs));      // 20261010 ZJH 时刻（double 能精确存到 2^53 毫秒）
     o.insert(QStringLiteral("position"), m.strPosition);                  // 20261010 ZJH 位置名
+    if (m.bSpent) o.insert(QStringLiteral("spent"), true);                // 20261026 ZJH P2-g2 用过了（只在真时写：老文件逐字节不变）
+    if (!m.strLocator.isEmpty()) o.insert(QStringLiteral("locator"), m.strLocator);   // 20261027 ZJH A2 评审重要 7：只在找顶点时写
     pParent->insert(QString::number(nPoint), o);                          // 20261010 ZJH 键 = 点号
     return true;                                                          // 20261010 ZJH 成功
 }
@@ -162,6 +164,12 @@ bool getMark(const QJsonObject& o, const QString& strPath, AsmMark* pOut, QStrin
         return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」应当是文字").arg(strPath + QStringLiteral(".position")));
     }
     m.strPosition = vPos.toString();   // 20261010 ZJH 缺键 = 空串
+    if (!getBool(o, QStringLiteral("spent"), strPath, &m.bSpent, pErr)) return false;   // 20261026 ZJH P2-g2（缺键 = 没用过）
+    const QJsonValue vLoc = o.value(QStringLiteral("locator"));   // 20261027 ZJH A2 评审重要 7 定位方式（缺键 = Mark 模板）
+    if (!vLoc.isUndefined() && !vLoc.isString()) {
+        return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」应当是文字").arg(strPath + QStringLiteral(".locator")));
+    }
+    m.strLocator = vLoc.toString();
     *pOut = m;     // 20261010 ZJH 写出
     return true;   // 20261010 ZJH 成功
 }
@@ -329,6 +337,17 @@ bool AsmVarsData::toJson(QJsonObject* pOut, QString* pErr) const {
     if (!putMarks(&o, QStringLiteral("targets"), mapTargets, pErr)) return false;
     if (!putMarks(&o, QStringLiteral("objects"), mapObjects, pErr)) return false;
     if (!mapParts.isEmpty() && !putMarks(&o, QStringLiteral("parts"), mapParts, pErr)) return false;   // 20261013 ZJH Q9c-T3 料：空不写（老文件逐字节不变）
+    if (!mapRefs.isEmpty()) {   // 20261026 ZJH P2-g1 目标+对象的基准：空不写（老文件逐字节不变）
+        QJsonObject oRefs;      // 20261026 ZJH 位置工位名 → {x, y, d, camera}
+        for (auto it = mapRefs.cbegin(); it != mapRefs.cend(); ++it) {
+            if (!putTriple(&oRefs, it.key(), it.value().dX, it.value().dY, it.value().dDeg, QStringLiteral("refs"), pErr)) return false;
+            QJsonObject oOne = oRefs.value(it.key()).toObject();      // 20261027 ZJH 补上相机
+            oOne.insert(QStringLiteral("camera"), it.value().strCamera);
+            if (!it.value().strLocator.isEmpty()) oOne.insert(QStringLiteral("locator"), it.value().strLocator);   // 20261027 ZJH A2-a2b 只在找顶点时写
+            oRefs.insert(it.key(), oOne);
+        }
+        o.insert(QStringLiteral("refs"), oRefs);
+    }
     // 20261011 ZJH Q2a-T2 补偿表：25 组，每组一个 {x, y, d}；旧的单个 offset 键不再写
     QJsonArray arrGroups;   // 20261011 ZJH 补偿表
     for (int i = 0; i < vecOffsetGroups.size(); ++i) {
@@ -390,13 +409,34 @@ bool AsmVarsData::fromJson(const QJsonObject& o, AsmVarsData* pOut, QString* pEr
                                            QStringLiteral("output"), QStringLiteral("residual"), QStringLiteral("axisCurrent"),
                                            QStringLiteral("offsetGroups"), QStringLiteral("baseOffset"), QStringLiteral("targetOffset"),
                                            QStringLiteral("ewma"),   // 20261012 ZJH Q7
-                                           QStringLiteral("parts"), QStringLiteral("pick")};   // 20261013 ZJH Q9c-T3
+                                           QStringLiteral("parts"), QStringLiteral("pick"),   // 20261013 ZJH Q9c-T3
+                                           QStringLiteral("refs")};                          // 20261026 ZJH P2-g1
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
         if (!s_lstKnown.contains(it.key())) d.extra.insert(it.key(), it.value());   // 20261010 ZJH 留着
     }
     if (!getMarks(o, QStringLiteral("targets"), &d.mapTargets, pErr)) return false;
     if (!getMarks(o, QStringLiteral("objects"), &d.mapObjects, pErr)) return false;
     if (!getMarks(o, QStringLiteral("parts"), &d.mapParts, pErr)) return false;   // 20261013 ZJH Q9c-T3 料（缺键 = 空）
+    {
+        QJsonObject oRefs;   // 20261026 ZJH P2-g1 基准（缺键 = 空；某一项不是对象 / 不是数点名报坏）
+        if (!getObj(o, QStringLiteral("refs"), QString(), &oRefs, pErr)) return false;
+        for (auto it = oRefs.constBegin(); it != oRefs.constEnd(); ++it) {
+            AsmRefPose pose;   // 20261026 ZJH 这一个位置的基准
+            if (!getTriple(oRefs, it.key(), QStringLiteral("refs"), &pose.dX, &pose.dY, &pose.dDeg, pErr)) return false;
+            // 20261027 ZJH 评审次要 7：三个数必须齐（缺键按 0 = 拿原点当基准，违背「没设基准不能拿 0 去算」）；相机是文字
+            const QJsonObject oOne = it.value().toObject();
+            if (!oOne.contains(QStringLiteral("x")) || !oOne.contains(QStringLiteral("y")) || !oOne.contains(QStringLiteral("d"))) {
+                return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「refs.%1」缺 x / y / d").arg(it.key()));
+            }
+            const QJsonValue vCam = oOne.value(QStringLiteral("camera"));
+            if (!vCam.isUndefined() && !vCam.isString()) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「refs.%1.camera」应当是文字").arg(it.key()));
+            pose.strCamera = vCam.toString();
+            const QJsonValue vLoc = oOne.value(QStringLiteral("locator"));   // 20261027 ZJH A2-a2b 定位方式（缺 = Mark 模板）
+            if (!vLoc.isUndefined() && !vLoc.isString()) return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「refs.%1.locator」应当是文字").arg(it.key()));
+            pose.strLocator = vLoc.toString();
+            d.mapRefs.insert(it.key(), pose);
+        }
+    }
     // 20261011 ZJH Q2a-T2 补偿表：有 offsetGroups 就按它（不足 25 组补零、超过报错）；只有 Q1 的单个 offset 时当第 0 组
     if (o.contains(QStringLiteral("offsetGroups"))) {
         const QJsonValue vGroups = o.value(QStringLiteral("offsetGroups"));   // 20261011 ZJH 原值

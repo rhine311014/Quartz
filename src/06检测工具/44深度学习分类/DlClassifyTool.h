@@ -11,8 +11,8 @@ class DlClassifyTool : public abi::ITool {
 public:
     static QString staticTypeName() { return QStringLiteral("DlClassify"); }
     QString typeName() const override { return staticTypeName(); }
-    QString displayName() const override { return QStringLiteral("深度学习分类"); }
-    QString category() const override { return QStringLiteral("检测"); }
+    QString displayName() const override { return QStringLiteral("AI 分类"); }   // 20261027 ZJH A1：原「深度学习分类」
+    QString category() const override { return QStringLiteral("AI"); }          // 20261027 ZJH A1：原「检测」
     const QVector<abi::ParamSpec>& paramSpecs() const override { return DlClassifyParams::specs(); }
     QVector<abi::FieldDesc> outputFields() const override;
     bool applyParams(const abi::ParamSet& params, QString* pErr) override { return m_params.fromSet(params, pErr); }

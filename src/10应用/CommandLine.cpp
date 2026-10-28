@@ -23,7 +23,10 @@ CommandLineOptions parseCommandLine(const QStringList& args) {
     const QCommandLineOption optOptimizeFft(QStringLiteral("optimize-fft"),
                                             QStringLiteral("一次性生成本机 FFT 优化数据：逐个图幅 optimize_rft_speed，写进 config/halcon_fft_optimization.dat 后退出"),
                                             QStringLiteral("WxH[,WxH...]"));
-    parser.addOptions({optHeadless, optFrames, optFps, optWidth, optHeight, optRoot, optSolution, optSoak, optEval, optOptimizeFft});
+    // 20261021 ZJH HC13-P5（设计 R5-4）：日志级别（原来写死 Info：现场排查要 Debug 只能重编）。缺省读环境变量 QUARTZ_LOG_LEVEL，再缺省 Info
+    const QCommandLineOption optLogLevel(QStringLiteral("log-level"), QStringLiteral("日志级别：trace / debug / info / warn / error（缺省读环境变量 QUARTZ_LOG_LEVEL，再缺省 info）"),
+                                         QStringLiteral("level"));
+    parser.addOptions({optHeadless, optFrames, optFps, optWidth, optHeight, optRoot, optSolution, optSoak, optEval, optOptimizeFft, optLogLevel});
     // 20260903 ZJH parse 而不是 process：process 遇错直接 exit，测试与无头模式都需要拿到错误文本自己处理
     if (!parser.parse(args)) { opt.bValid = false; opt.strError = parser.errorText(); return opt; }
     opt.bHeadless = parser.isSet(optHeadless);
@@ -55,7 +58,41 @@ CommandLineOptions parseCommandLine(const QStringList& args) {
         opt.nSoakMinutes = parser.value(optSoak).toInt(&bOk);
         if (!bOk || opt.nSoakMinutes < 1) { opt.bValid = false; opt.strError = QStringLiteral("--soak must be >= 1"); return opt; }
     }
+    // 20261021 ZJH HC13-P5：给了 --log-level 就当场核（拼错按用法错退出，不悄悄退回 Info——那样现场以为开了 Debug 其实没开）
+    if (parser.isSet(optLogLevel)) {
+        opt.strLogLevel = parser.value(optLogLevel).trimmed().toLower();
+        if (!logLevelFromText(opt.strLogLevel, nullptr)) {
+            opt.bValid = false; opt.strError = QStringLiteral("--log-level must be trace / debug / info / warn / error"); return opt;
+        }
+    }
     return opt;
+}
+
+bool logLevelFromText(const QString& strText, foundation::LogLevel* pOut) {
+    const QString s = strText.trimmed().toLower();   // 20261021 ZJH 不分大小写
+    foundation::LogLevel e = foundation::LogLevel::Info;   // 20261021 ZJH 解析结果
+    if (s == QStringLiteral("trace")) e = foundation::LogLevel::Trace;
+    else if (s == QStringLiteral("debug")) e = foundation::LogLevel::Debug;
+    else if (s == QStringLiteral("info")) e = foundation::LogLevel::Info;
+    else if (s == QStringLiteral("warn") || s == QStringLiteral("warning")) e = foundation::LogLevel::Warn;
+    else if (s == QStringLiteral("error")) e = foundation::LogLevel::Error;
+    else return false;   // 20261021 ZJH 不认识
+    if (pOut) *pOut = e;
+    return true;
+}
+
+foundation::LogLevel resolveLogLevel(const QString& strArg, const QString& strEnv, QString* pFrom) {
+    foundation::LogLevel e = foundation::LogLevel::Info;   // 20261021 ZJH 缺省
+    if (!strArg.isEmpty() && logLevelFromText(strArg, &e)) {   // 20261021 ZJH 命令行优先
+        if (pFrom) *pFrom = QStringLiteral("--log-level");
+        return e;
+    }
+    if (!strEnv.isEmpty() && logLevelFromText(strEnv, &e)) {   // 20261021 ZJH 其次环境变量（认不出就当没设）
+        if (pFrom) *pFrom = QStringLiteral("QUARTZ_LOG_LEVEL");
+        return e;
+    }
+    if (pFrom) *pFrom = QStringLiteral("缺省");   // 20261021 ZJH i18n: skip（只进日志）
+    return foundation::LogLevel::Info;
 }
 
 }

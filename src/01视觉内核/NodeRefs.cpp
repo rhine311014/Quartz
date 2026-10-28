@@ -157,6 +157,9 @@ const QVector<NodeRefSlot>& nodeRefSlots() {
         {QStringLiteral("Calc"), QStringLiteral("rules"), NodeRefFormat::JsonRowsExpr},   // 20260929 ZJH P5c：计算节点的规则
         // 20260927 ZJH ④ 条件跳过：条件节点的条件源「节点.字段」（改名同步、「选…」按钮、引擎的条件源检查都靠这一行）
         {QStringLiteral("Condition"), QStringLiteral("source"), NodeRefFormat::FieldRef},
+        // 20261021 ZJH Q16a-P3：点集拟合读上游节点的 rows / cols（裸节点名）；Q16a-P4：数据历史读一个「节点.字段」
+        {QStringLiteral("FitPoints"), QStringLiteral("pointsFrom"), NodeRefFormat::BareName},
+        {QStringLiteral("DataHistory"), QStringLiteral("valueFrom"), NodeRefFormat::FieldRef},
     };
     return s_vec;
 }
@@ -354,6 +357,19 @@ QVector<NodeRefSlot> refSlotsFor(const QString& strType) {
     return vec;
 }
 
+bool isConnectionFormat(NodeRefFormat format) {
+    // 20261024 ZJH P2-a5：整个值就是引用的四种（工作区的连线页签认的也是这四种）；模板 / 整表里夹着引用的不算
+    return format == NodeRefFormat::FieldRefList || format == NodeRefFormat::FieldRef || format == NodeRefFormat::BareName || format == NodeRefFormat::NameList;
+}
+
+QStringList connectionKeysFor(const QString& strType) {
+    QStringList lst;   // 20261024 ZJH 结果（登记表顺序）
+    for (const NodeRefSlot& slot : refSlotsFor(strType)) {   // 20261024 ZJH 这个类型的引用槽
+        if (isConnectionFormat(slot.format) && !lst.contains(slot.strKey)) lst << slot.strKey;   // 20261024 ZJH 连线：收下
+    }
+    return lst;   // 20261024 ZJH 交回
+}
+
 QString renamedResultKey(const QString& strKey, const QString& strOld, const QString& strNew) {
     const qsizetype nDot = strKey.lastIndexOf(QLatin1Char('.'));   // 字段不含点：最后一个点左边整段是节点名
     // 20260926 ZJH 没有点、点在最前（没有节点名）、或节点名不是整词等于旧名：不是这个节点的键
@@ -380,6 +396,7 @@ const QVector<BaseFollowSpec>& baseFollowerSpecs() {
         {QStringLiteral("BarCode"), QString(), {}},
         {QStringLiteral("DataCode"), QString(), {}},
         {QStringLiteral("Ocr"), QString(), {}},
+        {QStringLiteral("ColorRecognize"), QString(), {}},   // 20261021 ZJH Q16c：颜色识别的识别框跟随基准（同读码 / OCR 的 rect1）
         {QStringLiteral("Rectify"), QString(), {}},          // 摆正 / 极坐标 / 裁切三种模式都读
         {QStringLiteral("FindEllipse"), QString(), {}},
         {QStringLiteral("FindRect"), QString(), {}},

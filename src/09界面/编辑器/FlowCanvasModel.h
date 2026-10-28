@@ -31,7 +31,7 @@ namespace quartz::ui {
 // **漏装**：RunWindow 第①步只在 applyPanels() 里调了一次装载，于是左栏换工位、换配方之后，
 //   画布还显示着**上一个工位**的流程。只读时是"看错"，接上编辑之后就是"把 A 的草稿写进 B"。
 // **多装**：applyPanels() 又会被 applyRoleLayout() 调，而后者挂在 PermGuard::userChanged 上——
-//   **每次登录/注销都会触发**。而 FlowCanvasModel::load() 会 `m_undo.clear()` 并重设脏基线，
+//   **每次登录/注销都会触发**。而 FlowCanvasModel::load() 会 `m_undo.clear()` 并重设脏基线（20261025 ZJH P2-b：接了方案会话后只重设基线、不清栈），
 //   也就是说一次登录就把用户没应用的草稿连同撤销栈一起抹掉，且不声不响。
 //
 //   strShown  —— 画布**此刻显示的**工位（空串 = 还没装过）
@@ -180,10 +180,14 @@ public:
 
     // ---- 20260914 ZJH M1-T7：撤销/重做 ----
     // 命令入口（总体计划 M1-T7 定的接口名）：QUndoStack::push 会立刻调 redo()。命令对象归栈所有。
-    // 栈随 load() 清空——换工位/重载草稿之后，旧命令引用的节点名已经不属于这份草稿
-    void        pushCommand(QUndoCommand* pCmd) { m_undo.push(pCmd); }
-    QUndoStack* undoStack() { return &m_undo; }
-    const QUndoStack* undoStack() const { return &m_undo; }   // 20261011 ZJH Q2b 评审：只读（用例看撤销 / 重做栈）
+    // 栈随 load() 清空——换工位/重载草稿之后，旧命令引用的节点名已经不属于这份草稿（20261025 ZJH P2-b：只清自己那一份；接了方案会话的栈不清，见 setUndoStack）
+    void        pushCommand(QUndoCommand* pCmd) { m_pUndo->push(pCmd); }
+    QUndoStack* undoStack() { return m_pUndo; }
+    const QUndoStack* undoStack() const { return m_pUndo; }
+    // 20261025 ZJH P2-b（设计 2026-10-25-quartz-p2b-undo-design.md P2b-2）：改用方案会话的栈（nullptr = 回到自己那一份）。
+    // 用会话的栈时 load() 不清栈——换工位、重铺都不丢撤销；撤哪一步之前由会话把编辑器切回那一步的工位
+    void        setUndoStack(QUndoStack* pStack) { m_pUndo = pStack ? pStack : &m_ownUndo; }
+    bool        usesOwnUndoStack() const { return m_pUndo == &m_ownUndo; }   // 20261011 ZJH Q2b 评审：只读（用例看撤销 / 重做栈）
     // 下面四个是给命令层的**原位还原**接口（FlowCommands.cpp 用；画布不直接调）。
     // 为什么不是"再 addNode/connect 一次"：Flow::predecessors 按 edges 出现顺序给前驱，双输入算子靠它分 A/B，
     // 追加到末尾就把 A/B 换了位；节点顺序也进方案文件，撤销后 JSON 该逐字等于撤销前
@@ -220,7 +224,9 @@ private:
     QSet<QString>           m_setImagePending;   // 20260926 ZJH D1-A1：输入图键登记为「画布待应用」的草稿节点名（load / markApplied 清空）
     QHash<QString, int>     m_mapImageDropSeq;   // 20260926 ZJH D1-A1/R1：**方案名** → 被方案侧撤销登记的次数（只增不清）
     const vision::ToolRegistry* m_pRegistry = nullptr;   // 查 paramSpecs()/has() 用；不持有所有权，调用方（组合根）保证其生命周期覆盖本对象
-    QUndoStack                  m_undo;                  // 20260914 ZJH M1-T7：撤销栈（QObject 成员，本类因此不可拷贝——它本来也不该被拷贝）
+    QUndoStack                  m_ownUndo;               // 20261025 ZJH P2-b：自己那一份（没接方案会话时用：用例、独立编辑）
+    QUndoStack*                 m_pUndo = &m_ownUndo;    // 20261025 ZJH P2-b：此刻用的栈（接了会话 = 会话那一份）
+    // 20260914 ZJH M1-T7：撤销栈（QObject 成员，本类因此不可拷贝——它本来也不该被拷贝）；20261025 ZJH P2-b 拆成上面两个
 };
 
 }

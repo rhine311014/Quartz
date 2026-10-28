@@ -62,7 +62,9 @@ bool isRequired(const QString& strType, const QString& strKey) {
         QStringLiteral("PixelToPhysical/nodeA"),
         QStringLiteral("ImageMath/imageFromB"),                                           // 图像运算第二张图
         // 20260927 ZJH ④：条件源只在比较类写法下可见（「总是执行」时藏起来，先过 slotActive），可见就必读——空着运行期报配置错
-        QStringLiteral("Condition/source")
+        QStringLiteral("Condition/source"),
+        // 20261021 ZJH Q16a 评审 B-I8：点集拟合的点来源、数据历史统计的值——空着每帧都是接线错误
+        QStringLiteral("FitPoints/pointsFrom"), QStringLiteral("DataHistory/valueFrom")
     };
     return s_set.contains(strType + QLatin1Char('/') + strKey);
 }
@@ -538,6 +540,20 @@ struct Checker {
                 QVector<abi::FieldDesc> vecHold;
                 if (!fieldOf(pTarget->strType, QStringLiteral("ok"), &vecHold))
                     add(node.strName, strKey, RefIssueCode::NoOk, QCoreApplication::translate("NodeRefCheck", "「%1」不出「通过」，判定点不了它").arg(t.strNode), t.strNode);
+                continue;
+            }
+            // 20261021 ZJH Q16a 评审 A-A14 / B-I8：点集拟合按整节点读上游的 rows / cols 两列（数值列表）——上游不出这两列就是接错了
+            //   （卡尺、找圆只出单值），原先恒判通过、要到运行期每帧报输入错；编辑期就报
+            if (node.strType == QLatin1String("FitPoints") && strKey == QLatin1String("pointsFrom") && t.strField.isEmpty()) {
+                QVector<abi::FieldDesc> vecHoldRows, vecHoldCols;   // 20261021 ZJH 两份各自的承载（readerFieldOf 可能指进去）
+                const abi::FieldDesc* pRows = readerFieldOf(node.strName, *pTarget, QStringLiteral("rows"), &vecHoldRows);
+                const abi::FieldDesc* pCols = readerFieldOf(node.strName, *pTarget, QStringLiteral("cols"), &vecHoldCols);
+                if (!pRows || !pCols || !isNumericList(*pRows) || !isNumericList(*pCols)) {
+                    add(node.strName, strKey, RefIssueCode::FieldMissing,
+                        QCoreApplication::translate("NodeRefCheck", "「%1」（%2）不出点列表（rows / cols 两个数值列表），点集拟合读不了——接斑点、匹配、卡尺阵列这类逐个出点的工具")
+                            .arg(t.strNode, pTarget->strType),
+                        t.strNode);
+                }
                 continue;
             }
             if (t.strField.isEmpty()) continue;   // 整节点引用（nodeA/nodeB）：读哪些字段写死在算子里

@@ -30,6 +30,14 @@ void LinkBridge::postPartAlign(const QString& strStation, bool bAligned, const Q
         Qt::QueuedConnection);
 }
 
+// 20261018 ZJH Q13f-T5：那头从机的产线状态（链路线程上调；只做值拷贝 + 投递）
+void LinkBridge::postSlaveLine(const QString& strLink, bool bKnown, int nBits, const QString& strError) {
+    QMetaObject::invokeMethod(  // 20261019 ZJH 转投主线程（调用方在链路线程或停链路的那条线程上）
+        this,  // 20261019 ZJH 上下文是桥本身：桥先没了，排着的调用 Qt 自己丢掉
+        [this, strLink, bKnown, nBits, strError] { emit slaveLineChanged(strLink, bKnown, nBits, strError); },   // 20261018 ZJH 全部按值捕获
+        Qt::QueuedConnection);  // 20261019 ZJH 排队（不在调用方线程上发信号）
+}
+
 void LinkBridge::postVerdict(const link::PartVerdict& verdict) {
     // 20260914 ZJH 在**汇总线程**上被调（架构线文档点名的唯一例外）。PartVerdict 里有两个 QStringList
     // （lstMissing / lstNotOk），按值捕获即深拷贝——Qt 容器是隐式共享的，拷贝本身很便宜，

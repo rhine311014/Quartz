@@ -3,6 +3,7 @@
 #include "FlowCanvasModel.h"
 #include "FlowCommands.h"   // 20260925 ZJH B2：改名命令的撤销
 #include "NodeRefCheck.h"   // 20260927 ZJH ②：改名后体检不误报
+#include "NodeRefs.h"       // 20261024 ZJH P2-a5：连线重置标记 kConnResetKey
 #include "PluginHost.h"
 #include "ToolRegistry.h"
 #include <QCoreApplication>
@@ -678,12 +679,13 @@ TEST_CASE("D1-A1: 删节点再撤销放回登记；删着时被方案侧改过�
 }
 
 // 20260926 ZJH D1-A1：原先没有输入图键的节点——撤销要删掉这个键而不是写一个空串（空串 = 节点从此没有输入图，v1 评审）；
-// 登记生效时撤掉「尚未设定」标记（绑定是真改参数，否则存配方跳过这个节点，绑定进不了配方）
-TEST_CASE("D1-A1: 原先没有输入图键时撤销删键；登记生效时撤掉尚未设定标记") {
+// 20261024 ZJH P2-a5：登记生效时**不撤**「尚未设定」标记——绑定是连线，连线归方案（随流程文件存下），不等于审过这份配方的参数值
+TEST_CASE("D1-A1: 原先没有输入图键时撤销删键；登记生效时尚未设定标记照方案（连线归方案）") {
     Flow live;
     FlowNode cal; cal.strName = QStringLiteral("卡尺"); cal.strType = QStringLiteral("Caliper");
     cal.params.set(QStringLiteral("threshold"), 20.0);   // 老方案：没有 imageFrom
     cal.extra.insert(QStringLiteral("recipeUnset"), true);
+    cal.extra.insert(QLatin1String(quartz::vision::kConnResetKey), true);   // 20261024 ZJH P2-a5：流程里这份连线是重置出来的
     live.nodes << cal;
     FlowCanvasModel m;
     m.load(live, registry());
@@ -694,7 +696,8 @@ TEST_CASE("D1-A1: 原先没有输入图键时撤销删键；登记生效时撤�
         const Flow merged = m.flowForApply(live);
         REQUIRE(merged.node(QStringLiteral("卡尺")));
         CHECK(merged.node(QStringLiteral("卡尺"))->params.value(QStringLiteral("imageFrom")).toString() == QStringLiteral("预处理.image"));
-        CHECK_FALSE(merged.node(QStringLiteral("卡尺"))->extra.contains(QStringLiteral("recipeUnset")));
+        CHECK(merged.node(QStringLiteral("卡尺"))->extra.value(QStringLiteral("recipeUnset")).toBool());   // 20261024 ZJH P2-a5：接线不撤
+        CHECK_FALSE(merged.node(QStringLiteral("卡尺"))->extra.contains(QLatin1String(quartz::vision::kConnResetKey)));   // 20261024 ZJH 接了线：重置标记撤
     }
     m.undoStack()->undo();
     CHECK_FALSE(m.draftParam(QStringLiteral("卡尺"), QStringLiteral("imageFrom")).isValid());   // 删掉了，不是空串
@@ -703,6 +706,7 @@ TEST_CASE("D1-A1: 原先没有输入图键时撤销删键；登记生效时撤�
     REQUIRE(merged.node(QStringLiteral("卡尺")));
     CHECK_FALSE(merged.node(QStringLiteral("卡尺"))->params.contains(QStringLiteral("imageFrom")));
     CHECK(merged.node(QStringLiteral("卡尺"))->extra.value(QStringLiteral("recipeUnset")).toBool());   // 没登记：标记照方案
+    CHECK(merged.node(QStringLiteral("卡尺"))->extra.value(QLatin1String(quartz::vision::kConnResetKey)).toBool());   // 20261024 ZJH 没接线：重置标记照方案
 }
 
 // 20260926 ZJH D1-R1：撤销登记按**方案名**——面板信号带方案名；草稿里新节点占了改走的旧名时，方案侧写那个旧名不能误伤新节点

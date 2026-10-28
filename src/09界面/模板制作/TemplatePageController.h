@@ -22,12 +22,16 @@
 #include "Frame.h"              // abi::FramePtr
 #include "TemplateCandidate.h"  // TemplateDraft / CandidateBuild / CandidateImage
 #include "TemplateEntries.h"    // TemplateEntry / TemplateEntryList
+#include "TemplateParamRows.h"  // 20261026 ZJH P2-t1：右栏建模参数行表
+#include "TemplateEffect.h"     // 20261026 ZJH P2-t2：图下沿效果条
+#include "TemplateAuto.h"       // 20261026 ZJH P2-t3：查找期自动按实拍定、告警
 #include "TemplateVersions.h"   // vision::TemplateVersion
 
 #include <HalconCpp.h>
 #include <QHash>
 #include <QSet>
 #include <QJsonObject>
+#include <QTimer>   // 20261026 ZJH P2-t4：改了马上重训的防抖
 #include <QObject>
 #include <QStringList>
 #include <QVariantMap>
@@ -42,6 +46,7 @@ class ToolRegistry;
 namespace quartz::ui {
 
 class BvTemplateEditor;
+class UndoSession;   // 20261025 ZJH P2-b4b：方案会话的撤销栈
 class ITemplateEvaluator;
 class TemplateBacktestJob;
 struct BacktestInputs;
@@ -111,7 +116,8 @@ public:
     void onMaskFinished(const HalconCpp::HRegion& hoMask);   // 掩模会话完成（空区域 = 清空）
     void onClutterFinished(const HalconCpp::HRegion& hoClutter);   // 20261011 ZJH Q2c-T10 负区域会话完成（空区域 = 清空）
     void onOriginClicked(double dRow, double dCol);  // 单击设原点（BV 直接改；其余进草稿）
-    void setDraftModelParam(const QString& strKey, const QVariant& value);   // 草稿里的建模键（灰度匹配角度窗等）
+    // 草稿里的建模键（灰度匹配角度窗、形状匹配的层数 / 对比度…）。20261026 ZJH P2-t1：值回到线上那个数 = 从草稿里拿掉（勾回自动不留改动）
+    void setDraftModelParam(const QString& strKey, const QVariant& value);
     void discardDraft();                             // 放弃改动
     const TemplateDraft& draft() const;              // 选中条目的草稿（没有给空草稿）
     QVariantMap displayRoi() const;                  // 图上该画的模型框（草稿里的，否则线上的）
@@ -139,6 +145,14 @@ public:
     bool saveImageToTrainFolder();                   // 训练集类：当前图存进训练文件夹
 
     QString statusText() const;                      // 中栏状态行
+    // 20261025 ZJH P2-b4b（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md「b4 细则」）：方案会话的撤销栈——本页写进方案的动作
+    // 登记进去（训练 / 撤回生效、查找期参数、BV 参考点、拷给其他品种、按品种分开、加 / 删模板、计数器）；fnRecording 此刻要不要登记（调机态）。
+    // nullptr = 不登记。训练生效这一步撤销时连训练用掉的草稿一起放回
+    void setUndoSession(UndoSession* pSession, std::function<bool()> fnRecording);
+    // 20261025 ZJH P2-b4b：此刻不能撤 / 重做的原因（训练 / 回测 / 撤回 / 存图在途——回来的结果按撤之前的参数算，会落在撤之后的方案上）；空 = 可以
+    QString undoBlockReason() const;
+    // 20261025 ZJH P2-b4b 评审 1 / 2：撤 / 重做把方案换回去之后（会话的还原监听叫）——在途的评估作废、重列、重取图重评，喊别处（模板状态、手柄重挂）
+    void afterUndoRestored();
     TemplateBacktestJob* job() const { return m_pJob.get(); }   // 用例等结果用
     // ---- 20261015 ZJH Q12c-T5 训练写候选 / 存图在 IO 线程上 ----
     bool writingCandidate() const { return m_pending.bActive && m_pending.pWrite != nullptr; }   // 20261015 ZJH 训练在「写候选」那一段（还没开始回测）
@@ -162,12 +176,46 @@ public:
     bool currentFrameOnly() const { return m_bCurrentFrameOnly; }
     QStringList draftModelKeys() const;              // 20261011 ZJH Q2c 评审 F23：右栏能进草稿的建模键（灰度匹配的角度窗）
     QStringList modelSummaryKeys() const;            // 20261011 ZJH Q2c 评审 F23：右栏「建模参数」列哪些键（文件、框、原点这类另有地方说的不列）
+    // 20261026 ZJH P2-t1：线上这份模型的训练摘要（<stem>.model.json；没训练过 / 不是形状匹配交回空对象；按文件戳缓存）
+    QJsonObject currentModelJson() const;
+    // 20261026 ZJH P2-t1：右栏「建模参数」的行（名称 | 值 | ☑自动 | 自动值）
+    QVector<TplParamRow> modelRows() const;
+    // 20261026 ZJH P2-t1：场景（纹理模板 / 从轮廓 / 常规；没训练过空串）
+    QString sceneText() const;
+    // 20261026 ZJH P2-t2：效果条（线上版本在这张图上的结果 + 查找期角度窗 + 训练摘要）
+    TemplateEffect currentEffect() const;
+    // 20261026 ZJH P2-t3（裁定 P2t-5）：回测变差时生不生效——真 = 不生效（门，生产态 / 缺省）；假 = 照用、标红（调机态，D-p）
+    void setGateWorse(bool bGate) { m_bGateWorse = bGate; }
+    // 20261026 ZJH P2-t4（D-p，裁定 P2t-6）：建模参数改了马上重训（调机态开；生产态关，留「用当前帧重训」）。
+    // 改了 → 防抖 kRetrainDebounceMs → 训练（同「训练」那条路：候选 → 回测 → 版本）；忙时等；草稿没改动（值回到线上）不训
+    static constexpr int kRetrainDebounceMs = 600;
+    void setLiveRetrain(bool bOn);
+    bool liveRetrain() const { return m_bLiveRetrain; }
+    bool retrainScheduled() const { return m_retrainTimer.isActive(); }   // 20261026 ZJH 用例：防抖排着
+    bool gateWorse() const { return m_bGateWorse; }
+    // 20261026 ZJH P2-t3（裁定 P2t-3）：查找期的「自动」（kTplAutoScore 最低分数 / kTplAutoAngle 角度）——这条能不能开、开着没有、开 / 关（存节点附加键 tplAuto，进撤销栈）
+    bool liveAutoCapable(const QString& strFlag) const;
+    bool liveAuto(const QString& strFlag) const;
+    bool setLiveAuto(const QString& strFlag, bool bOn);
+private:
+    bool nodeLiveAuto(const TemplateEntry& e, const QString& strFlag) const;   // 20261026 ZJH 某条目的节点附加键里这个标志开着没有
+public:
+    // 20261026 ZJH P2-t3：告警带建议（单图、金字塔少、对比度偏高、角度只查正方向）
+    QStringList warnings() const;
+    // 20261026 ZJH P2-t5（裁定 P2t-7）：训练图上点模型轮廓擦掉那一段——并进掩模草稿、对比度三个自动键锁成读回值、钉住原点；
+    // 调机态马上重训。dPickRadius = 点中半径（图像像素）。拒绝时 message 说原因、交回假
+    bool eraseContourAt(double dRow, double dCol, double dPickRadius);
+    bool eraseCapable() const;   // 20261026 ZJH 这一条能不能擦边（单份形状匹配、训练过）
+    // 20261026 ZJH P2-t2：线上模型的轮廓摆在参考位置（没找到时页面按红画；按主干名 + 训练时刻缓存）
+    QVector<abi::OverlayItem> referenceContours() const;
     bool currentMaskRegion(HalconCpp::HRegion* pOut) const;   // 该画的掩模：草稿里的，否则线上那份；没有交回假
     bool currentClutterRegion(HalconCpp::HRegion* pOut) const;   // 20261011 ZJH Q2c-T10 该画的负区域：同上
     QString currentRoiShape() const;                 // 模型框形状（rect1 / rect2，按参数规格）
     TrainKeys currentKeys() const;                   // 选中条目的键集
     bool transferLocked() const;                     // 20261011 ZJH Q2c-T10 选中的是开了取图变换的 BV 模板（只读）
     QString specLabel(const QString& strKey) const;  // 参数的中文名（规格里的）
+    // 20261026 ZJH P2-f2a（裁定 P2f2-3 / P2f2-4）：条目所在工位是方案级的（装配标定点）——资产写共享 assets、不按品种分开
+    bool entryScoped(const TemplateEntry& e) const;
     abi::ParamSpec specOf(const QString& strKey) const;   // 参数规格（没有给空规格）
     QStringList productNames() const;                // 选中条目所在装配的品种表（不在装配里：清单的品种名）
 
@@ -180,6 +228,8 @@ signals:
     void revertFinished(bool bOk);                   // 一次撤回结束
     void solutionReset();                            // 20261011 ZJH Q2c 评审 F1：换了方案（reset）——页面收掉图上编辑、清图
     void paramsWritten(const QString& strStation, const QString& strNode);   // 20261011 ZJH Q2c 评审 F17：写了这个节点的参数（别的参数视图跟上）
+    void restoredByUndo();                           // 20261025 ZJH P2-b4b：撤 / 重做换回了方案（模板状态重算、页面手柄重挂）
+    void draftRestoredByUndo();                      // 20261025 ZJH P2-b4b2：撤 / 重做换回了某条草稿（方案没动：只模板页跟上——手柄重挂、掩模 / 原点重画）
 
 private:
     // 20261015 ZJH Q12c-T5 一次写候选（界面线程与 IO 线程共用，定义在 .cpp）：谁后到谁删候选文件
@@ -203,6 +253,8 @@ private:
         QVariantMap    onlineModel;      // 训练前的线上建模键（登记原有用）
         int            nGeneration = 0;  // 20261011 ZJH Q2c 评审 F1：发起时的方案代号（换了方案回来的结果作废）
         QString        strUser;          // 20261011 ZJH Q2c 评审 F14：点「训练」的人（版本与审计记他）
+        bool           bLive = false;    // 20261026 ZJH P2-t4 评审 I6：改了马上重训触发的（撤销时不把草稿放回）
+        bool           bGateWorse = true;   // 20261026 ZJH P2-t3 评审：点训练那一刻门开没开（中途换生产 / 调机不改判法）
     };
     // 20261011 ZJH 一次在途的撤回
     struct PendingRevert {
@@ -224,7 +276,19 @@ private:
     QVariantMap withOriginCleared(const TemplateEntry& e, QVariantMap model) const;   // 20261011 ZJH Q2c 评审 F4：多模板快照缺原点补空
     QString entryTitle(const TemplateEntry& e) const; // 审计里的「工位/节点[·模板][·品种 k 槽 j]」
     QString assetPrefix() const;                      // 资产前缀
-    vision::TemplateVersionStore store() const;       // 版本库
+    // 20261026 ZJH P2-f2a 评审次要 5：版本库跟条目的资产前缀走（方案级工位用共享 assets：版本历史、撤回、回测参照不按配方分开）
+    vision::TemplateVersionStore store(const TemplateEntry& e) const;
+    QString assetPrefixFor(const TemplateEntry& e) const;   // 20261026 ZJH 条目的资产前缀（方案级 = assets，否则配方的）
+    // 20261025 ZJH P2-b4b：撤销登记——写之前取改前（先核栈外写入；不登记时交回空），写完登记一步（空 = 不登记、方案没变不压）
+    QByteArray undoBegin();
+    void undoCommit(const QString& strText, const QByteArray& baBefore);
+    // 20261025 ZJH P2-b4b：训练生效这一步——撤销 = 方案对齐回训练前、训练用掉的草稿放回；重做 = 对齐到训练后、草稿清掉
+    void undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsed);
+    UndoSession*          m_pUndoSession = nullptr;   // 20261025 ZJH P2-b4b：方案会话的撤销栈（没接 = 不登记）
+    UndoSession*          m_pHookedSession = nullptr; // 20261025 ZJH P2-b4b：闸与还原监听挂在哪个会话上了（只挂一次）
+    // 20261025 ZJH P2-b4b2：草稿改了一下——登记成不碰方案的反向命令（撤销把这一条的草稿换回改之前；strMergeKey 非空：同键 1 s 内合成一步）
+    void recordDraftStep(const QString& strText, const QString& strKey, bool bHadBefore, const TemplateDraft& before, const QString& strMergeKey = QString());
+    std::function<bool()> m_fnUndoRecording;          // 20261025 ZJH P2-b4b：此刻要不要登记
     void onBacktestFinished(const BacktestInputs& in);   // 作业回来：判、生效 / 丢弃
     void onCandidateWritten(const std::shared_ptr<CandidateWrite>& pWrite);   // 20261015 ZJH Q12c-T5 写候选回来（界面线程）：开始 / 排着回测，或按没生效收尾
     void discardWrite(const std::shared_ptr<CandidateWrite>& pWrite);         // 20261015 ZJH Q12c-T5 作废在写的候选（已写完就当场删文件，没写完由 IO 线程写完后删）
@@ -260,6 +324,19 @@ private:
     QString                              m_strImageLabel; // 图的来源说明
     QString                              m_strImageFile;  // 图来自盘上哪个文件（空 = 内存帧）
     EvalOutcome                          m_lastEval;      // 线上版本在当前图上的结果
+    bool                                 m_bGateWorse = true;  // 20261026 ZJH P2-t3：变差不生效（缺省 = 门；页面调机态关掉）
+    bool                                 m_bLiveRetrain = false;   // 20261026 ZJH P2-t4：改了马上重训（页面调机态开）
+    bool                                 m_bTrainFromLive = false; // 20261026 ZJH P2-t4 评审 I6：这次 train() 是防抖到点发的
+    int                                  m_nRecentCount = 0;       // 20261026 ZJH P2-t3 评审 I5：最近生产图张数（选条目 / 重列时问一次，告警用；不在每次重建右栏时开库）
+    QTimer                               m_retrainTimer;           // 20261026 ZJH P2-t4：防抖（单发）
+    QString                              m_strRetrainKey;          // 20261026 ZJH P2-t4：排着重训的那条（换了条目就不训）
+    void scheduleRetrain();                                        // 20261026 ZJH P2-t4：（重新）开始防抖
+    void onRetrainTimer();                                         // 20261026 ZJH P2-t4：防抖到点
+    mutable QString                      m_strRefContourKey;   // 20261026 ZJH P2-t2：参考轮廓缓存的键（节点 + 主干名 + 摘要文件戳）
+    mutable QString                      m_strJsonKey;         // 20261026 ZJH P2-t1 评审 M2：训练摘要缓存的键（主干名 + 修改时刻 + 大小）
+    mutable QJsonObject                  m_jsonCache;          // 20261026 ZJH 缓存的训练摘要
+    QString currentStem() const;                               // 20261026 ZJH 线上这份模型的资产主干名（规则同算子 assetStem；没有空串）
+    mutable QVector<abi::OverlayItem>    m_vecRefContours;     // 20261026 ZJH P2-t2：缓存的参考轮廓
     int                                  m_nEvalToken = 0;   // 评估请求号（回来的不是最新那次就丢）
     int                                  m_nGeneration = 0;  // 20261011 ZJH Q2c 评审 F1：方案代号（reset 加一；在途回测 / 撤回回来时对不上就作废）
     int                                  m_nRevertToken = 0;  // 撤回那次评估的请求号

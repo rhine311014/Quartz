@@ -17,6 +17,7 @@ namespace quartz::vision {
 class Solution;
 struct SimCameraConfig;
 class LineResultHub;   // 20261015 ZJH Q13d-T4：结果汇集器
+class LineVerdictHub;  // 20261026 ZJH P2-e1：单机整线判定
 }
 namespace quartz::ui {
 class SignalBridge;
@@ -46,8 +47,12 @@ struct LineStepDeps {
     std::function<void()>          fnAfterAssemble;          // 20261015 ZJH 装配成功之后（编辑器欠的重装作废）；可空
     // 20261015 ZJH Q13a 评审 B-I5：装配前核方案的 comm 段与产线控制块的通道冲不冲突（同一个串口 / 监听端口）；冲突就不装、点名。可空
     std::function<bool(const QJsonObject& comm, QString* pErr)> fnCommCheck;
+    // 20261018 ZJH Q13e-T3（设计 R1）：装配前核方案的 io 段是不是用了 IO 控制线那一台设备（同品牌同设备名）；冲突就不装、点名。可空
+    std::function<bool(const QJsonObject& io, QString* pErr)> fnIoCheck;
     // 20261015 ZJH Q13d-T4：结果汇集器（可空：用例不接）——装配时接进记录扇出、设结果区清单；开放标记改了重算清单
     vision::LineResultHub*         pResultHub = nullptr;
+    // 20261026 ZJH P2-e1：单机整线判定（可空：用例不接）——装配时接进记录扇出、按方案定参与工位；开线 / 单次运行清零
+    vision::LineVerdictHub*        pLineVerdict = nullptr;
     std::function<void(const QString& strWhy)> fnWarn;   // 20261015 ZJH Q13d-T4：报警台账（警告；结果区清单去掉了有问题的项时点名）。可空
 };
 
@@ -97,5 +102,8 @@ bool lineSetIterParams(const LineStepDeps& deps, const QVector<vision::LineIterP
 double iterRealValue(float f);
 // 重算结果区清单交给汇集器（核对有问题的不进，经 fnWarn 点名）；没接汇集器什么都不做
 void lineRefreshResultLayout(const LineStepDeps& deps);
+// 20261019 ZJH Q13f 评审 B-I5：【从机侧】主机经链路发来的控制动作 → 本机产线命令（组合根的 setControl 回调用；原来写在 main 里，没有用例）。
+// Start = 连续运行、Stop = 优雅停止；SwitchProduct 与别的一律拒（*pWhy 是回给主机的应答，走网络、照旧中文）
+bool slaveControlCommand(const QString& strAction, vision::LineCommand* pCmd, QString* pWhy);
 
 }   // namespace quartz::app

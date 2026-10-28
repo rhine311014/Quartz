@@ -16,6 +16,7 @@
 #include "TemplateVersions.h"   // 20261011 ZJH Q2c 评审 F6：读版本里的文件指纹
 #include "TemplatePageController.h"
 #include "ToolRegistry.h"
+#include "UndoSession.h"   // 20261025 ZJH P2-b4b：方案会话的撤销栈
 
 #include <HalconCpp.h>
 #include <QCoreApplication>
@@ -32,6 +33,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
+#include <algorithm>   // 20261026 ZJH P2-t1：行表里找一行
 #include <atomic>
 #include <functional>
 #include <limits>
@@ -1429,4 +1431,656 @@ TEST_CASE("Q12c-T5 the backtest uses what was on screen when train was pressed e
     }
     CHECK(nCand == 3);     // 20261015 ZJH 训练图一次 + 两张样本
     CHECK(nOnline == 2);   // 20261015 ZJH 两张样本
+}
+
+// 20261025 ZJH P2-b4b 模板页进撤销栈（设计「b4 细则」）
+namespace {
+const FlowNode* ctlNode(const CtlRig& rig) { return rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配")); }
+}   // namespace
+
+TEST_CASE("P2-b4b template page: a passed training is one step — undo puts the old model back and the draft it used (dirty again), redo applies it again; nothing is recorded while not recording") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    bool bRecording = true;   // 20261025 ZJH 调机态
+    rig.pCtl->setUndoSession(&session, [&bRecording] { return bRecording; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    const QString strOrig = rig.refImage();
+    const QByteArray ba0 = session.currentSnapshot();
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    CHECK_FALSE(rig.pCtl->undoBlockReason().isEmpty());   // 20261025 ZJH 回测在途：不让撤
+    QByteArray baBeforeTrain;   // 20261025 ZJH 训练落下之前的方案（含下面的探针一步）
+    {
+        // 20261025 ZJH 评审 7：闸挂在会话上——会话自己就拒（组合根不用另写）。先登记一步好有东西可撤
+        QString strWhyBusy;
+        const QByteArray baProbe = session.stepSnapshot();
+        rig.sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.set(QStringLiteral("probe"), 1);
+        REQUIRE(session.recordStep(QStringLiteral("探针"), baProbe));
+        baBeforeTrain = session.currentSnapshot();
+        CHECK_FALSE(session.undo(&strWhyBusy));
+        CHECK(strWhyBusy.contains(QStringLiteral("回测")));
+    }
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    CHECK(rig.pCtl->undoBlockReason().isEmpty());
+    REQUIRE(rig.refImage().contains(QStringLiteral(".v2-")));
+    CHECK(session.stack()->count() == 3);   // 20261025 ZJH P2-b4b2：草稿里的框一步 + 探针一步 + 训练一步
+    CHECK(session.undoText().contains(QStringLiteral("v2")));
+    const QByteArray ba1 = session.currentSnapshot();
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    CHECK(rig.refImage() == strOrig);
+    CHECK(session.currentSnapshot() == baBeforeTrain);
+    CHECK(rig.pCtl->draft().dirty());   // 20261025 ZJH 训练用掉的草稿放回来了
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 44.0);
+    CHECK(rig.pCtl->onlineVersion() == 1);   // 20261025 ZJH 线上版本按参数比出来：回到「原有」那份
+    REQUIRE(session.redo(&strWhy));
+    CHECK(session.currentSnapshot() == ba1);
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->onlineVersion() == 2);
+    // 20261025 ZJH 评审 5：训完又画了新框（草稿脏）再撤训练——新草稿不被盖掉；重做回 v2。
+    // P2-b4b2 之后登记了的框先撤的是框那一步：这里用不登记时画的框（同「草稿脏」）
+    bRecording = false;
+    rig.pCtl->onRoiDrawn(ctlRoi(20, 20, 50, 50));
+    bRecording = true;
+    REQUIRE(session.undo(&strWhy));
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 50.0);
+    REQUIRE(session.redo(&strWhy));
+    CHECK(rig.pCtl->onlineVersion() == 2);
+    // 20261025 ZJH 不登记的时候（生产态）：改了照样生效、栈不动；训练也不进栈
+    bRecording = false;
+    const int nCountOff = session.stack()->count();
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.61));
+    rig.pCtl->onRoiDrawn(ctlRoi(14, 14, 46, 46));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    CHECK(rig.refImage().contains(QStringLiteral(".v3-")));
+    CHECK(session.stack()->count() == nCountOff);
+}
+
+TEST_CASE("P2-b4b template page: a revert is one step; quick edits of one search parameter merge into one step (not tied to the editor's station); add / remove template are steps; each undo is byte for byte and tells the page") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    qint64 nMs = 0;   // 20261025 ZJH 评审 7：假钟（合并不赌真实时长）
+    session.setClockFn([&nMs] { return nMs; });
+    session.setCurrentStationFn([] { return QStringLiteral("别的工位"); });   // 20261025 ZJH 编辑器此刻在别的工位
+    QSignalSpy spyRestored(rig.pCtl.get(), &TemplatePageController::restoredByUndo);
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    QString strWhy;
+    // 20261025 ZJH 查找期参数连着改两下：一步；撤销回到改之前
+    const QByteArray baL0 = session.currentSnapshot();
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.66));
+    nMs = 400;
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.67));
+    CHECK(session.stack()->count() == 1);
+    CHECK(session.stationOf(session.stack()->command(0)).isEmpty());   // 20261025 ZJH 评审 3：不认编辑器的工位（撤之前不切编辑器）
+    nMs = 2000;
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.68));   // 20261025 ZJH 隔了 1 s 以上：新的一步
+    CHECK(session.stack()->count() == 2);
+    REQUIRE(session.undo(&strWhy));
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.currentSnapshot() == baL0);
+    CHECK(spyRestored.count() == 2);   // 20261025 ZJH 每次还原都喊页面（模板状态重算、手柄重挂）
+    // 20261025 ZJH 训练 → 撤回到 v1：撤回是一步，撤销它回到 v2
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    const QByteArray baV2 = session.currentSnapshot();
+    const int nIdxV2 = session.stack()->index();
+    REQUIRE(rig.pCtl->revertTo(1));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::revertFinished));
+    CHECK(session.stack()->index() == nIdxV2 + 1);
+    CHECK(rig.pCtl->imageLabel().contains(QStringLiteral("v1")));   // 20261025 ZJH 撤回之后看的是 v1 的训练图
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.currentSnapshot() == baV2);
+    CHECK(rig.pCtl->onlineVersion() == 2);
+    CHECK(rig.pCtl->imageLabel().contains(QStringLiteral("v2")));   // 20261025 ZJH 评审 2：撤销之后图按此刻的线上版本重取
+    // 20261025 ZJH 加一份模板：一步；撤销回到一份
+    const QByteArray baA0 = session.currentSnapshot();
+    REQUIRE(rig.pCtl->addTemplate());
+    CHECK(parseTemplates(ctlNode(rig)->params.value(keyTemplates()).toString()).size() == 2);
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.currentSnapshot() == baA0);
+    // 20261025 ZJH 再加、再删：删是一步，撤销回到两份
+    REQUIRE(session.redo(&strWhy));
+    rig.pCtl->refresh();
+    const TemplateEntry* pTwo = nullptr;
+    for (const TemplateEntry& x : rig.pCtl->entries().vecEntries) {
+        if (x.nTemplate == 1) pTwo = &x;
+    }
+    REQUIRE(pTwo);
+    REQUIRE(rig.pCtl->select(pTwo->key()));
+    const QByteArray baR0 = session.currentSnapshot();
+    REQUIRE(rig.pCtl->removeTemplate());
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.currentSnapshot() == baR0);
+}
+
+TEST_CASE("P2-b4b template page: an outside write before a template step clears the stack first; BV split by product and copy to products are one step each and undo byte for byte") {
+    {
+        CtlRig rig;
+        UndoSession session(rig.sol);
+        rig.pCtl->setUndoSession(&session, [] { return true; });
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.66));
+        REQUIRE(session.stack()->count() == 1);
+        rig.sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.set(QStringLiteral("plc"), 7);   // 20261025 ZJH 栈外写入（PLC 写参数这类）
+        QSignalSpy spyCleared(&session, &UndoSession::cleared);
+        REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.7));
+        CHECK(spyCleared.count() == 1);
+        CHECK(session.stack()->count() == 1);   // 20261025 ZJH 只剩这一步（没把栈外写入吞进来）
+        QString strWhy;
+        REQUIRE(session.undo(&strWhy));
+        CHECK(rig.sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.value(QStringLiteral("plc")).toInt() == 7);
+    }
+    BvCtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    REQUIRE(rig.pCtl->select(rig.eFlat.key()));
+    QString strWhy;
+    const QByteArray baS0 = session.currentSnapshot();
+    REQUIRE(rig.pCtl->splitByProduct());
+    CHECK(session.stack()->count() == 1);
+    const QByteArray baS1 = session.currentSnapshot();
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.currentSnapshot() == baS0);
+    CHECK(rig.pEd->productSets(rig.eFlat.strStation, rig.eFlat.strNode).isEmpty());
+    REQUIRE(session.redo(&strWhy));
+    CHECK(session.currentSnapshot() == baS1);
+    CHECK_FALSE(rig.pCtl->current());   // 20261025 ZJH 不分品种那一条没了：选中清掉（还原监听重列过）
+    for (const TemplateEntry& x : rig.pCtl->entries().vecEntries) {   // 20261025 ZJH 选品种 B 的模板 0
+        if (x.nProduct == 1 && x.nSlot == 0) {
+            REQUIRE(rig.pCtl->select(x.key()));
+            break;
+        }
+    }
+    REQUIRE(rig.pCtl->current());
+    // 20261025 ZJH 刚分开时各品种是同一套：拷了方案也不变（不压）。先改品种 B 的参考点 X（一步），再拷给 A、C（一步）
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("modelPointX"), 12.0));
+    CHECK(session.stack()->count() == 2);
+    const QByteArray baC0 = session.currentSnapshot();
+    REQUIRE(rig.pCtl->copyToProducts());
+    CHECK(session.stack()->count() == 3);
+    REQUIRE(session.undo(&strWhy));
+    CHECK(session.currentSnapshot() == baC0);
+}
+
+TEST_CASE("P2-b4b2 template page drafts: each draft edit is one step that leaves the solution alone; box edits within 1 s merge, a repeat is not pushed; undo / redo put the draft back (on its entry); discarding is a step; training after a draft unwinds in order") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    bool bRecording = true;   // 20261025 ZJH 调机态
+    rig.pCtl->setUndoSession(&session, [&bRecording] { return bRecording; });
+    qint64 nMs = 0;   // 20261025 ZJH 假钟（合并不赌真实时长）
+    session.setClockFn([&nMs] { return nMs; });
+    session.setCurrentStationFn([] { return QStringLiteral("别的工位"); });   // 20261025 ZJH 编辑器此刻在别的工位：草稿步不认它
+    QSignalSpy spyDraft(rig.pCtl.get(), &TemplatePageController::draftRestoredByUndo);   // 20261025 ZJH 草稿换回了（只模板页接）
+    QSignalSpy spyRestored(rig.pCtl.get(), &TemplatePageController::restoredByUndo);      // 20261025 ZJH 方案换回了（草稿步不该发）
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    const QByteArray ba0 = session.currentSnapshot();
+    QString strWhy;
+    // 20261025 ZJH 框：停住两次（1 s 内）合一步；隔久了同一个框再报一次（停在原处）不压
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    nMs = 300;
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 46, 46));
+    CHECK(session.stack()->count() == 1);
+    nMs = 5000;
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 46, 46));
+    CHECK(session.stack()->count() == 1);
+    CHECK(session.stationOf(session.stack()->command(0)).isEmpty());
+    CHECK(session.undoText().contains(QStringLiteral("框")));
+    // 20261025 ZJH 原点、建模键、掩模：各一步；方案一个字节都没动
+    rig.pCtl->onOriginClicked(20.0, 30.0);
+    nMs = 5100;
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 3);
+    nMs = 5200;
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 4);   // 20261025 ZJH 同一个键 1 s 内：合进上一步
+    HalconCpp::HRegion hoMask;
+    hoMask.GenRectangle1(15.0, 15.0, 25.0, 25.0);
+    rig.pCtl->onMaskFinished(hoMask);
+    CHECK(session.stack()->count() == 4);
+    CHECK(session.currentSnapshot() == ba0);
+    CHECK(rig.pCtl->draft().bMask);
+    // 20261025 ZJH 评审 3：同一块掩模再「完成」、原点点同一处——没变，不压
+    rig.pCtl->onMaskFinished(hoMask);
+    rig.pCtl->onOriginClicked(20.0, 30.0);
+    CHECK(session.stack()->count() == 4);
+    // 20261025 ZJH 撤掩模 → 掩模没了、原点和建模键还在；撤建模键 → 回到没有这个键（不是 3）
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(rig.pCtl->draft().bMask);
+    CHECK(rig.pCtl->draft().bOrigin);
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(rig.pCtl->draft().modelParams.contains(QStringLiteral("numLevels")));
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(rig.pCtl->draft().bOrigin);
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 46.0);
+    REQUIRE(session.undo(&strWhy));   // 20261025 ZJH 连着拖的框一起撤：回到没有草稿
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 40.0);
+    CHECK(spyDraft.count() == 4);      // 20261025 ZJH 每次都喊页面（手柄重挂、掩模 / 原点重画）
+    CHECK(spyRestored.count() == 0);   // 20261025 ZJH 评审 6：方案没动，不让运行窗口重算模板状态
+    CHECK(session.currentSnapshot() == ba0);
+    // 20261025 ZJH 重做一路回来：框 46（连着拖合成的一步取的是后一次）、原点、建模键 4、掩模
+    REQUIRE(session.redo(&strWhy));
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 46.0);
+    for (int i = 0; i < 3; ++i) REQUIRE(session.redo(&strWhy));
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 46.0);
+    CHECK(rig.pCtl->draft().bOrigin);
+    CHECK(rig.pCtl->draft().modelParams.value(QStringLiteral("numLevels")).toInt() == 4);
+    CHECK(rig.pCtl->draft().bMask);
+    CHECK(spyDraft.count() == 8);   // 20261025 ZJH 重做也喊
+    // 20261025 ZJH 放弃改动：一步；撤销把整份草稿放回来
+    rig.pCtl->discardDraft();
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    CHECK(session.stack()->count() == 5);
+    REQUIRE(session.undo(&strWhy));
+    CHECK(rig.pCtl->draft().bMask);
+    CHECK(rig.pCtl->draft().bOrigin);
+    // 20261025 ZJH 没有草稿时放弃改动：没变，不压
+    REQUIRE(session.redo(&strWhy));
+    rig.pCtl->discardDraft();
+    CHECK(session.stack()->count() == 5);
+    // 20261025 ZJH 画框 → 训练：撤训练放回草稿（框 44），再撤框回到没有草稿；方案回到训练之前
+    const QByteArray baT0 = session.currentSnapshot();
+    nMs = 9000;
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    REQUIRE(session.undo(&strWhy));
+    CHECK(rig.pCtl->displayRoi().value(QStringLiteral("c2")).toDouble() == 44.0);
+    CHECK(rig.pCtl->draft().dirty());
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    CHECK(session.currentSnapshot() == baT0);
+    // 20261025 ZJH 撤的是别的条目的草稿：选回那一条（加一份模板好有两条）
+    REQUIRE(rig.pCtl->addTemplate());
+    rig.pCtl->refresh();
+    QString strT0, strT1;   // 20261025 ZJH 两份模板的条目键
+    for (const TemplateEntry& x : rig.pCtl->entries().vecEntries) {
+        if (x.nTemplate == 0) strT0 = x.key();
+        if (x.nTemplate == 1) strT1 = x.key();
+    }
+    REQUIRE((!strT0.isEmpty() && !strT1.isEmpty()));
+    REQUIRE(rig.pCtl->select(strT1));
+    nMs = 20000;
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 48, 48));
+    REQUIRE(rig.pCtl->select(strT0));
+    REQUIRE(session.undo(&strWhy));
+    REQUIRE(rig.pCtl->current());
+    CHECK(rig.pCtl->current()->key() == strT1);
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    // 20261025 ZJH 负区域：一步（这一条已有草稿：两边都有草稿时比较落到负区域那一条）；撤销拿掉
+    nMs = 40000;
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 30, 30));
+    HalconCpp::HRegion hoClutter;
+    hoClutter.GenRectangle1(30.0, 30.0, 35.0, 35.0);
+    const int nIdxC = session.stack()->index();
+    rig.pCtl->onClutterFinished(hoClutter);
+    CHECK(rig.pCtl->draft().bClutter);
+    CHECK(session.stack()->index() == nIdxC + 1);
+    CHECK(session.undoText().contains(QStringLiteral("负区域")));
+    REQUIRE(session.undo(&strWhy));
+    CHECK_FALSE(rig.pCtl->draft().bClutter);
+    CHECK(rig.pCtl->draft().bRoi);   // 20261025 ZJH 框那一步还在
+    // 20261025 ZJH 不登记的时候（生产态）：草稿照样改、栈不动
+    bRecording = false;
+    const int nOff = session.stack()->index();
+    const int nCountOff = session.stack()->count();
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 50, 50));
+    CHECK(rig.pCtl->draft().dirty());
+    CHECK(session.stack()->index() == nOff);
+    CHECK(session.stack()->count() == nCountOff);
+}
+
+// 20261026 ZJH P2-t1（设计 docs/superpowers/specs/2026-10-26-quartz-p2t-template-params-design.md 裁定 P2t-1）：形状匹配的建模键在右栏能改（进草稿）；
+// 值回到线上那个数就从草稿里拿掉（取消勾又勾回「自动」不留「已改未训练」）；行表带训练摘要读回的自动值与场景
+TEST_CASE("P2-t1 controller: shape match model keys go into the draft, a value back to the online one leaves the draft, and rows carry the read-back auto value") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pCtl->draftModelKeys().contains(QStringLiteral("numLevels")));
+    CHECK(rig.pCtl->draftModelKeys().contains(QStringLiteral("contrast")));
+    const QVariant varOnline = rig.pCtl->onlineModel().value(QStringLiteral("numLevels"));   // 20261026 ZJH 线上层数
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);   // 20261026 ZJH 取消勾：写读回的 5
+    CHECK(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->pillOf(rig.strKey) == QStringLiteral("已改未训练"));
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), varOnline.isValid() ? varOnline : QVariant(0));   // 20261026 ZJH 勾回自动：回到线上值
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->pillOf(rig.strKey) == QStringLiteral("未登记"));
+    // 20261026 ZJH 训练摘要放在参考图旁（主干名 = 参考图去扩展名）：行表读回自动值、场景说常规
+    CHECK(rig.pCtl->currentModelJson().isEmpty());
+    const QString strJson = rig.strRecipes + QStringLiteral("/assets/工位1/形状匹配.ref.model.json");
+    {
+        QFile f(strJson);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("numLevels"), 5}, {QStringLiteral("contrastHigh"), 33.0}, {QStringLiteral("textureMode"), false},
+                                          {QStringLiteral("trainedAt"), QStringLiteral("2026-10-26T15:00:00")}}).toJson());
+    }
+    CHECK(rig.pCtl->currentModelJson().value(QStringLiteral("numLevels")).toInt() == 5);
+    const QVector<TplParamRow> rows = rig.pCtl->modelRows();
+    const auto it = std::find_if(rows.cbegin(), rows.cend(), [](const TplParamRow& r) { return r.strKey == QLatin1String("numLevels"); });
+    REQUIRE(it != rows.cend());
+    CHECK(it->bAutoCapable);
+    CHECK(it->strAutoValue == QStringLiteral("5"));
+    CHECK(rig.pCtl->sceneText() == QStringLiteral("常规"));
+}
+
+// 20261026 ZJH P2-t1 / t2 评审：草稿里还有别的键时，回到线上值的只摘掉那一个（仍「已改未训练」）；参考轮廓按摘要的重心 + 原点偏移摆到参考图上
+TEST_CASE("P2-t1 controller: a key back to its online value leaves only that key out of the draft; reference contours sit at centroid plus origin offset") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);
+    rig.pCtl->setDraftModelParam(QStringLiteral("contrast"), 30);
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 0);   // 20261026 ZJH 回到线上（自动）
+    CHECK(rig.pCtl->draft().dirty());
+    CHECK_FALSE(rig.pCtl->draft().modelParams.contains(QStringLiteral("numLevels")));
+    CHECK(rig.pCtl->draft().modelParams.value(QStringLiteral("contrast")).toInt() == 30);
+    // 20261026 ZJH 参考轮廓：模型坐标系里一条线 (0,0)→(0,30)；重心 (20, 10) + 原点偏移 (1, 2) → 参考图上 (21, 12)→(21, 42)
+    const QString strStem = rig.strRecipes + QStringLiteral("/assets/工位1/形状匹配.ref");
+    {
+        HalconCpp::HXLDCont cont;
+        cont.GenContourPolygonXld(HalconCpp::HTuple(0.0).Append(0.0), HalconCpp::HTuple(0.0).Append(30.0));
+        cont.WriteObject((strStem + QStringLiteral(".contours.hobj")).toStdString().c_str());
+        QFile f(strStem + QStringLiteral(".model.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("domainCentroidRow"), 20.0}, {QStringLiteral("domainCentroidCol"), 10.0},
+                                          {QStringLiteral("originRow"), 1.0}, {QStringLiteral("originCol"), 2.0}, {QStringLiteral("roi"), QJsonObject()}}).toJson());
+    }
+    const QVector<quartz::abi::OverlayItem> ref = rig.pCtl->referenceContours();
+    REQUIRE_FALSE(ref.isEmpty());
+    REQUIRE_FALSE(ref.first().pts.isEmpty());
+    CHECK(ref.first().pts.first().y() == doctest::Approx(21.0));
+    CHECK(ref.first().pts.first().x() == doctest::Approx(12.0));
+    CHECK(ref.first().strNode == QStringLiteral("形状匹配"));
+    CHECK(ref.first().color == quartz::abi::OverlayColor::Ng);
+}
+
+// 20261026 ZJH P2-t3（裁定 P2t-3 / P2t-5）：查找期「自动」的标志存节点附加键 tplAuto（不进规格、全关了键拿掉、进撤销栈）；
+// 勾了自动的训练通过后按实拍写最低分数与角度；调机态（门关）变差也照用并标红，生产态（门开）不生效
+TEST_CASE("P2-t3 controller: live auto flags live in the node extra, training rewrites the auto values from real shots, and worse goes live only with the gate off") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pCtl->liveAutoCapable(QLatin1String(kTplAutoScore)));
+    CHECK(rig.pCtl->liveAutoCapable(QLatin1String(kTplAutoAngle)));
+    CHECK_FALSE(rig.pCtl->liveAuto(QLatin1String(kTplAutoScore)));
+    const auto fnExtra = [&rig]() { return rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->extra; };
+    CHECK_FALSE(fnExtra().contains(QLatin1String(kTplAutoKey)));
+    REQUIRE(rig.pCtl->setLiveAuto(QLatin1String(kTplAutoScore), true));
+    REQUIRE(rig.pCtl->setLiveAuto(QLatin1String(kTplAutoAngle), true));
+    CHECK(rig.pCtl->liveAuto(QLatin1String(kTplAutoScore)));
+    CHECK(fnExtra().value(QLatin1String(kTplAutoKey)).toArray().size() == 2);
+    // 20261026 ZJH 训练（假评估器）：通过后最低分数按实拍写（钳 0.30–0.80）、角度对称至少 ±10°
+    rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+    REQUIRE(rig.pCtl->train());
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    const auto fnParam = [&rig](const char* sz) { return rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.value(QLatin1String(sz)).toDouble(); };
+    CHECK(fnParam("minScore") >= 0.30 - 1e-9);
+    CHECK(fnParam("minScore") <= 0.80 + 1e-9);
+    CHECK(fnParam("angleStart") <= -10.0 + 1e-9);
+    CHECK(fnParam("angleExtent") == doctest::Approx(-2.0 * fnParam("angleStart")));
+    CHECK(rig.pCtl->lastBacktest().contains(QStringLiteral("autoScoreBasis")));
+    // 20261026 ZJH 全关了：键拿掉（老方案逐字节）
+    REQUIRE(rig.pCtl->setLiveAuto(QLatin1String(kTplAutoScore), false));
+    REQUIRE(rig.pCtl->setLiveAuto(QLatin1String(kTplAutoAngle), false));
+    CHECK_FALSE(fnExtra().contains(QLatin1String(kTplAutoKey)));
+    CHECK(rig.pCtl->gateWorse());   // 20261026 ZJH 控制器缺省是门（页面调机态才关）
+}
+
+// 20261026 ZJH P2-t3（裁定 P2t-5，D-p）：调机态（门关）候选退步也照用、最近一次回测与效果条标「比调之前差」；生产态（门开）不生效
+TEST_CASE("P2-t3 controller: with the gate off a worse candidate still goes live and is marked worse; with the gate on it does not go live") {
+    {
+        CtlRig rig;
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        rig.pCtl->setGateWorse(false);
+        rig.pScript->bCandFailOnSamples = true;   // 20261026 ZJH 候选在样本上找不到：退步
+        rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK(rig.pCtl->onlineVersion() > 0);                                   // 20261026 ZJH 照用了
+        CHECK(rig.pCtl->lastBacktest().value(QStringLiteral("pass")).toBool());
+        CHECK(rig.pCtl->lastBacktest().value(QStringLiteral("worse")).toBool());
+        CHECK(rig.pCtl->currentEffect().bWorse);
+    }
+    {
+        CtlRig rig;
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        rig.pScript->bCandFailOnSamples = true;
+        rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK(rig.pCtl->onlineVersion() == 0);                                  // 20261026 ZJH 门：没生效
+        CHECK_FALSE(rig.pCtl->lastBacktest().value(QStringLiteral("pass")).toBool());
+    }
+}
+
+// 20261026 ZJH P2-t4（设计 docs/superpowers/specs/2026-10-26-quartz-p2t-template-params-design.md 裁定 P2t-6，D-p）：调机态建模参数改了马上重训——
+// 防抖后自己训（线上就是新的、草稿清掉）；值没变不训；连着两下合成一次；关掉（生产态）不训
+TEST_CASE("P2-t4 controller: with live retrain on a model key change trains by itself after the debounce; the same value does not; two quick changes train once; off means no training") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->setGateWorse(false);
+    rig.pCtl->setLiveRetrain(true);
+    QSignalSpy spy(rig.pCtl.get(), &TemplatePageController::trainFinished);
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);
+    CHECK(rig.pCtl->retrainScheduled());
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    REQUIRE(spy.count() == 1);
+    CHECK(spy.at(0).at(0).toBool());
+    CHECK(ctlNode(rig)->params.value(QStringLiteral("numLevels")).toInt() == 5);   // 20261026 ZJH 线上是新的
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    // 20261026 ZJH 同值：不排
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);
+    CHECK_FALSE(rig.pCtl->retrainScheduled());
+    // 20261026 ZJH 连着两下：只训一次、按最后那个值
+    spy.clear();
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 4);
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 6);
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    {
+        QElapsedTimer t;   // 20261026 ZJH 再等一个防抖周期：不该有第二次
+        t.start();
+        while (t.elapsed() < 2 * TemplatePageController::kRetrainDebounceMs) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    CHECK(spy.count() == 1);
+    CHECK(ctlNode(rig)->params.value(QStringLiteral("numLevels")).toInt() == 6);
+    // 20261026 ZJH 改了又改回线上值：排着的撤掉
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 3);
+    CHECK(rig.pCtl->retrainScheduled());
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 6);
+    CHECK_FALSE(rig.pCtl->retrainScheduled());
+    // 20261026 ZJH 关掉：改了只进草稿
+    rig.pCtl->setLiveRetrain(false);
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 3);
+    CHECK_FALSE(rig.pCtl->retrainScheduled());
+    CHECK(rig.pCtl->draft().dirty());
+}
+
+TEST_CASE("P2-t4 controller: a live retrain is one undo step back to the old model") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    const QString strOrig = rig.refImage();   // 20261026 ZJH 原来的参考图
+    rig.pCtl->setGateWorse(false);
+    rig.pCtl->setLiveRetrain(true);
+    rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.refImage() != strOrig);
+    CHECK(ctlNode(rig)->params.value(QStringLiteral("numLevels")).toInt() == 5);
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    CHECK(rig.refImage() == strOrig);   // 20261026 ZJH 回到旧模型（候选文件从不覆盖：旧主干逐字节还在）
+    CHECK(ctlNode(rig)->params.value(QStringLiteral("numLevels")).toInt() == 0);
+}
+
+// 20261026 ZJH P2-t5（裁定 P2t-7）：训练图上点模型轮廓——那一段并进掩模草稿、自动的对比度键锁成读回值、原点钉在原来的参考点；
+// 点偏了拒；调机态马上重训（排上防抖）
+TEST_CASE("P2-t5 controller: clicking the model contour on the training image erases that stretch into the draft mask, locks auto contrast, pins the origin and schedules a retrain") {
+    CtlRig rig;
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    // 20261026 ZJH 线上模型的轮廓与摘要（参考图旁）：一条 200 px 横线，模型坐标系原点在 (0, 0)，重心 (20, 10)
+    const QString strStem = rig.strRecipes + QStringLiteral("/assets/工位1/形状匹配.ref");
+    {
+        HalconCpp::HXLDCont cont;
+        HalconCpp::HTuple htR, htC;
+        for (int i = 0; i <= 200; ++i) {
+            htR.Append(5.0);
+            htC.Append(static_cast<double>(i));
+        }
+        cont.GenContourPolygonXld(htR, htC);
+        cont.WriteObject((strStem + QStringLiteral(".contours.hobj")).toStdString().c_str());
+        QFile f(strStem + QStringLiteral(".model.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("domainCentroidRow"), 20.0}, {QStringLiteral("domainCentroidCol"), 10.0}, {QStringLiteral("roi"), QJsonObject()},
+                                          {QStringLiteral("contrastHigh"), 31.0}, {QStringLiteral("contrastLow"), 15.0}, {QStringLiteral("minContrast"), 7.0}}).toJson());
+    }
+    REQUIRE(rig.pCtl->eraseCapable());
+    rig.pCtl->setLiveRetrain(true);
+    CHECK_FALSE(rig.pCtl->eraseContourAt(80.0, 110.0, 6.0));   // 20261026 ZJH 离边 55 px：没点中
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    REQUIRE(rig.pCtl->eraseContourAt(27.0, 110.0, 6.0));      // 20261026 ZJH 参考图上那条线在行 25：点在线下 2 px
+    const TemplateDraft d = rig.pCtl->draft();
+    REQUIRE(d.bMask);
+    CHECK(d.hoMask.TestRegionPoint(25, 110));
+    CHECK_FALSE(d.hoMask.TestRegionPoint(25, 20));             // 20261026 ZJH 只擦点击处两边各 30 px
+    CHECK(d.modelParams.value(QStringLiteral("minContrast")).toInt() == 7);   // 20261026 ZJH 自动的最小对比度锁成读回值
+    CHECK_FALSE(d.modelParams.contains(QStringLiteral("contrast")));      // 20261026 ZJH 对比度手填（缺省 20）：不动
+    CHECK_FALSE(d.modelParams.contains(QStringLiteral("contrastLow")));   // 20261026 ZJH 低阈 0 在对比度手填时是「同高阈」：不锁
+    CHECK(d.bOrigin);
+    CHECK(d.dOriginRow == doctest::Approx(20.0));
+    CHECK(d.dOriginCol == doctest::Approx(10.0));
+    CHECK(rig.pCtl->retrainScheduled());
+    // 20261026 ZJH 别的图上不让擦（轮廓在参考图坐标里）
+    rig.pCtl->setLiveRetrain(false);
+    rig.pCtl->setImageSource(TplImageSource::Current);
+    CHECK_FALSE(rig.pCtl->eraseContourAt(27.0, 110.0, 6.0));
+}
+
+// 20261026 ZJH P2-t4 评审 S1 / I6：眼前不是训练图时改了只进草稿（不拿别的图重训）；自动重训撤销后草稿是干净的；
+// P2-t3 评审 I2：变差照用的那一版记版本号，红标只对它
+TEST_CASE("P2-t4 controller: off the training image a change only drafts; undoing a live retrain leaves a clean draft; the worse mark is tied to its version") {
+    {
+        CtlRig rig;
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        rig.pCtl->setLiveRetrain(true);
+        rig.pCtl->setImageSource(TplImageSource::Current);
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);
+        CHECK_FALSE(rig.pCtl->retrainScheduled());   // 20261026 ZJH 不是训练图：不排
+        CHECK(rig.pCtl->draft().dirty());
+    }
+    {
+        CtlRig rig;
+        UndoSession session(rig.sol);
+        rig.pCtl->setUndoSession(&session, [] { return true; });
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        rig.pCtl->setGateWorse(false);
+        rig.pCtl->setLiveRetrain(true);
+        rig.pScript->bCandFailOnSamples = true;   // 20261026 ZJH 候选退步：变差照用
+        rig.pCtl->setDraftModelParam(QStringLiteral("numLevels"), 5);
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK(rig.pCtl->lastBacktest().value(QStringLiteral("version")).toInt() == rig.pCtl->onlineVersion());
+        CHECK(rig.pCtl->currentEffect().bWorse);
+        QString strWhy;
+        REQUIRE(session.undo(&strWhy));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK_FALSE(rig.pCtl->draft().dirty());        // 20261026 ZJH 自动重训用掉的草稿不放回
+        CHECK_FALSE(rig.pCtl->currentEffect().bWorse);  // 20261026 ZJH 线上不是那一版了：不红
+    }
+}
+
+// 20261026 ZJH P2-t5 评审：对比度与低阈都自动时两个都锁成读回值（低阈在对比度手填时是「同高阈」，不锁）
+TEST_CASE("P2-t5 controller: with contrast and its low threshold both automatic, erasing locks both to the read-back values") {
+    CtlRig rig;
+    rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"))->params.set(QStringLiteral("contrast"), 0);
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    const QString strStem = rig.strRecipes + QStringLiteral("/assets/工位1/形状匹配.ref");
+    {
+        HalconCpp::HXLDCont cont;
+        HalconCpp::HTuple htR, htC;
+        for (int i = 0; i <= 200; ++i) {
+            htR.Append(5.0);
+            htC.Append(static_cast<double>(i));
+        }
+        cont.GenContourPolygonXld(htR, htC);
+        cont.WriteObject((strStem + QStringLiteral(".contours.hobj")).toStdString().c_str());
+        QFile f(strStem + QStringLiteral(".model.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("domainCentroidRow"), 20.0}, {QStringLiteral("domainCentroidCol"), 10.0}, {QStringLiteral("originRow"), 3.0},
+                                          {QStringLiteral("roi"), QJsonObject()}, {QStringLiteral("contrastHigh"), 31.0}, {QStringLiteral("contrastLow"), 15.0},
+                                          {QStringLiteral("minContrast"), 7.0}}).toJson());
+    }
+    REQUIRE(rig.pCtl->eraseContourAt(30.0, 110.0, 6.0));   // 20261026 ZJH 参考点行 = 20 + 3：线在行 28
+    const TemplateDraft d = rig.pCtl->draft();
+    CHECK(d.modelParams.value(QStringLiteral("contrast")).toInt() == 31);
+    CHECK(d.modelParams.value(QStringLiteral("contrastLow")).toInt() == 15);
+    CHECK(d.modelParams.value(QStringLiteral("minContrast")).toInt() == 7);
+    CHECK(d.dOriginRow == doctest::Approx(23.0));   // 20261026 ZJH 原点钉在重心 + 偏移
+}
+
+// 20261026 ZJH P2-f2a（裁定 P2f2-3）：方案级工位（装配标定点）训练写共享 assets，不跟配方的资产目录走（删配方不能带走标定模板）；对照：普通工位写配方的
+TEST_CASE("P2-f2a controller: a solution scoped entry trains into the shared assets; an ordinary one into the recipe's asset dir") {
+    for (const bool bScoped : {true, false}) {
+        INFO("scoped ", bScoped);
+        CtlRig rig;
+        rig.sol.extra.insert(QStringLiteral("assetDir"), QStringLiteral("assets/φ8"));
+        if (bScoped) rig.sol.station(QStringLiteral("工位1"))->extra.insert(QStringLiteral("solutionScoped"), true);
+        rig.pCtl->refresh();
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        rig.pCtl->onRoiDrawn(ctlRoi(12, 12, 44, 44));
+        REQUIRE(rig.pCtl->train());
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+        REQUIRE(rig.pCtl->onlineVersion() == 2);
+        const QString strRef = rig.refImage();
+        INFO(strRef.toStdString());
+        // 20261026 ZJH 评审次要 5：版本清单也跟着（共享 assets 下，不在配方的资产目录里）
+        const bool bSharedVersions = QDir(rig.strRecipes + QStringLiteral("/assets/工位1/versions")).exists();
+        const bool bRecipeVersions = QDir(rig.strRecipes + QStringLiteral("/assets/φ8/工位1/versions")).exists();
+        if (bScoped) {
+            CHECK(strRef.startsWith(QStringLiteral("assets/工位1/")));
+            CHECK(bSharedVersions);
+            CHECK_FALSE(bRecipeVersions);
+        } else {
+            CHECK(strRef.startsWith(QStringLiteral("assets/φ8/")));
+            CHECK(bRecipeVersions);
+            CHECK_FALSE(bSharedVersions);
+        }
+    }
+}
+
+// 20261026 ZJH P2-f2a（裁定 P2f2-4）：标定点的模板与品种无关——方案级的 BV 条目「按品种分开」「拷给其他品种」都拒，品种表不动
+TEST_CASE("P2-f2a controller: a solution scoped BV entry is never split by product nor copied to products") {
+    BvCtlRig rig;
+    rig.sol.station(rig.eFlat.strStation)->extra.insert(QStringLiteral("solutionScoped"), true);
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->select(rig.eFlat.key()));
+    CHECK_FALSE(rig.pCtl->splitByProduct());
+    CHECK(rig.pEd->productSets(rig.eFlat.strStation, rig.eFlat.strNode).isEmpty());
+    // 20261026 ZJH 已经分开了的（老方案）再标成方案级：拷给其他品种也拒
+    BvCtlRig rig2;
+    REQUIRE(rig2.pCtl->select(rig2.eFlat.key()));
+    REQUIRE(rig2.pCtl->splitByProduct());
+    rig2.sol.station(rig2.eFlat.strStation)->extra.insert(QStringLiteral("solutionScoped"), true);
+    REQUIRE(rig2.pCtl->current());
+    CHECK_FALSE(rig2.pCtl->copyToProducts());
 }

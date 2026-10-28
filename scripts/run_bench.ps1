@@ -26,7 +26,7 @@ $sw.Stop()
 $output | ForEach-Object { Write-Host $_ }
 
 # soak 行形如：
-# soak t=10 frames=N fps=F lost=L pool=used/peak/failed q=depth/peak/dropped expired=E maxAgeMs=A rssMB=R privMB=P wdAlarms=W
+# soak t=10 frames=N fps=F lost=L pool=used/peak/failed spsc=S q=depth/peak/dropped expired=E maxAgeMs=A rssMB=R privMB=P wdAlarms=W（20261021 ZJH HC13-P4：加了 spsc 列，下面的正则用 .* 跨过它）
 $soak = @($output | Where-Object { $_ -match '^soak t=' })
 if ($soak.Count -eq 0) { Write-Host "NO SOAK LINES"; Leave 3 }
 

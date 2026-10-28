@@ -353,3 +353,61 @@ TEST_CASE("报文 ⑧: HelloAck 带每个算子的参数签名表，往返不丢
     CHECK_FALSE(HelloAckMsg::fromPayload(QByteArrayLiteral(R"({"protocol":1,"software":"0.9.3","halcon":"26.5","toolSpecs":[1]})"), &got, &strErr));
     CHECK(strErr.contains(QStringLiteral("toolSpecs")));
 }
+
+// 20261018 ZJH Q13f-T1（设计 docs/superpowers/specs/2026-10-18-quartz-q13f-master-slave-design.md R3）：心跳的产线状态段
+TEST_CASE("Q13f-T1 heartbeat line section: round trip, missing means unknown, wrong types are refused") {
+    HeartbeatMsg hb;
+    hb.nFrames = 3;
+    hb.bHasLine = true;
+    hb.nLineCode = 40;                    // 20261018 ZJH 就绪
+    hb.nLineBits = 0x0001;                // 20261018 ZJH 就绪位
+    HeartbeatMsg back;
+    QString strErr;
+    REQUIRE_MESSAGE(HeartbeatMsg::fromPayload(hb.toPayload(), &back, &strErr), strErr.toStdString());
+    CHECK(back.bHasLine);
+    CHECK(back.nLineCode == 40);
+    CHECK(back.nLineBits == 0x0001);
+    CHECK(back.strLineError.isEmpty());   // 20261018 ZJH 没出错：不写 error
+    CHECK(back.nFrames == 3u);            // 20261018 ZJH 老字段照旧
+    // 20261018 ZJH 出错态带原因
+    hb.nLineCode = 4;
+    hb.nLineBits = 0x0004;
+    hb.strLineError = QStringLiteral("相机掉线");
+    REQUIRE(HeartbeatMsg::fromPayload(hb.toPayload(), &back, &strErr));
+    CHECK(back.nLineCode == 4);
+    CHECK(back.strLineError == QStringLiteral("相机掉线"));
+    // 20261018 ZJH 老版本从机不带 line 段：不知道
+    HeartbeatMsg old;
+    REQUIRE(HeartbeatMsg::fromPayload(old.toPayload(), &back, &strErr));
+    CHECK_FALSE(back.bHasLine);
+    CHECK_FALSE(old.toPayload().contains("\"line\""));   // 20261018 ZJH 没设过不写这一段
+    // 20261018 ZJH 类型不对：拒并说出是哪个字段
+    const auto bad = [&strErr](const char* szJson) {
+        HeartbeatMsg m;
+        return !HeartbeatMsg::fromPayload(QByteArray(szJson), &m, &strErr);
+    };
+    CHECK(bad(R"({"line": 3})"));
+    CHECK(strErr.contains(QStringLiteral("应为对象")));   // 20261019 ZJH Q13f 评审 B 变异 #2：认准「不是对象」那一句（只认 "line" 时别的判断也兜得住）
+    CHECK(bad(R"({"line": {"code": "x", "bits": 1}})"));
+    CHECK(strErr.contains(QStringLiteral("line.code")));
+    CHECK(bad(R"({"line": {"code": 40}})"));
+    CHECK(bad(R"({"line": {"code": 40, "bits": 1, "error": 5}})"));
+    CHECK(strErr.contains(QStringLiteral("line.error")));
+    // 20261019 ZJH Q13f 评审 B-M8：code 不是 int 范围的整数、bits 不是 0–65535 的整数：拒（原来 toInt 静默回 0、bits 静默截断）
+    CHECK(bad(R"({"line": {"code": 40.5, "bits": 1}})"));
+    CHECK(strErr.contains(QStringLiteral("line.code")));
+    CHECK(bad(R"({"line": {"code": 4294967296, "bits": 1}})"));
+    CHECK(strErr.contains(QStringLiteral("line.code")));
+    CHECK(bad(R"({"line": {"code": 40, "bits": 65536}})"));
+    CHECK(strErr.contains(QStringLiteral("line.bits")));
+    CHECK(bad(R"({"line": {"code": 40, "bits": -1}})"));
+    CHECK(strErr.contains(QStringLiteral("line.bits")));
+    CHECK(bad(R"({"line": {"code": 40, "bits": 2.5}})"));
+    CHECK(strErr.contains(QStringLiteral("line.bits")));
+    // 20261019 ZJH 边界照收：16 位全满、接管码
+    hb.nLineCode = 264;
+    hb.nLineBits = 0xFFFF;
+    REQUIRE(HeartbeatMsg::fromPayload(hb.toPayload(), &back, &strErr));
+    CHECK(back.nLineCode == 264);
+    CHECK(back.nLineBits == 0xFFFF);
+}

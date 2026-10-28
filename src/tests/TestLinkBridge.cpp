@@ -104,3 +104,24 @@ TEST_CASE("LinkBridge: 全线判定整条带过来，两张名单不丢") {
     CHECK(got.nExpected == 3);
     CHECK(got.nSpanUs == 18500);
 }
+
+// 20261018 ZJH Q13f-T5（设计 R9）：那头从机的产线状态——从链路线程发，主线程收到、四个字段一个不丢
+TEST_CASE("Q13f-T5 LinkBridge: the slave line status crosses threads with every field") {
+    LinkBridge bridge;
+    QSignalSpy spy(&bridge, &LinkBridge::slaveLineChanged);
+    QThread* pThread = QThread::create([&bridge] {
+        bridge.postSlaveLine(QStringLiteral("从机A"), true, 0x0004, QStringLiteral("装不上"));
+    });
+    pThread->start();
+    REQUIRE(pThread->wait(3000));
+    delete pThread;
+    for (int i = 0; i < 50 && spy.count() == 0; ++i) {   // 20261018 ZJH 转事件循环等投递
+        QCoreApplication::processEvents();
+        QThread::msleep(2);
+    }
+    REQUIRE(spy.count() == 1);
+    CHECK(spy.at(0).at(0).toString() == QStringLiteral("从机A"));
+    CHECK(spy.at(0).at(1).toBool());
+    CHECK(spy.at(0).at(2).toInt() == 0x0004);
+    CHECK(spy.at(0).at(3).toString() == QStringLiteral("装不上"));
+}

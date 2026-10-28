@@ -1,5 +1,6 @@
 #include "ImageSourceTool.h"
 #include "CheckItem.h"
+#include "FramePick.h"     // 20261026 ZJH P2-c1：按相机挑帧（与编辑区取样共用）
 #include "FastBmpRead.h"   // 20260919 ZJH 8 位灰度 BMP 快路径（用户 09-19「压到 ms 级」）
 #include "Overlay.h"
 #include "PathExpand.h"   // 20260908 ZJH abi::expandEnv：imageFile 里的 ${HALCONEXAMPLES} 等变量读图时才展开
@@ -158,6 +159,13 @@ abi::ToolStatus ImageSourceTool::run(abi::ToolContext& ctx) {
             if (!prepareImage(&img, &strSourceFile, &ctx.strError)) return abi::ToolStatus::Failed;   // 缺文件/空目录/读失败：节点红、原因进 strError，不崩
         } else {
             // 20260929 ZJH M9 C6c：多帧采集的组帧（N 帧合成的 N 通道图）按帧序号挑一帧；-1 = 整组原样交下去（多通道，不转灰度）
+            // 20261026 ZJH P2-c1（裁定 P2c-4）：多相机工位按「相机」挑这一轮里那台的帧（之后帧组 / 单帧照旧）
+            const abi::Frame* pPicked = abi::frameOfCamera(pFrame, m_params.camera());   // 20261026 ZJH 这个图像源那台相机的帧
+            if (!pPicked) {   // 20261026 ZJH 这一轮里没有它：配错了相机名（多半）或那台没出图——坏输入、说清
+                ctx.strError = QCoreApplication::translate("ImageSourceTool", "这一轮没有相机 %1 的图（这个图像源的「相机」不在工位相机里，或那台没出图）").arg(m_params.camera());
+                return abi::ToolStatus::BadInput;   // 20261026 ZJH 节点红、原因进 strError
+            }
+            pFrame = pPicked;   // 20261026 ZJH 之后的帧组 / 单帧照旧按它
             const int nIndex = m_params.frameIndex();
             if (pFrame->nGroupFrames > 1) {
                 if (nIndex >= pFrame->nGroupFrames) {

@@ -111,8 +111,9 @@ TEST_CASE("Q2d-T1 validate：默认支只能从条件节点连出；不认的分
     }
 }
 
-TEST_CASE("Q2d-T1 格式版本：含默认支的方案写 2、没有的写 1；配方文件一律写 1") {
-    CHECK(kFileFormatVersion == 2);
+// 20261024 ZJH P2-a5：本程序认到 3（配方不再带连线），配方一律写 3；方案 / 流程的写法不变
+TEST_CASE("Q2d-T1 格式版本：含默认支的方案写 2、没有的写 1；配方文件一律写 3") {
+    CHECK(kFileFormatVersion == 3);
     CHECK(requiredFormatVersion(makeIfElseFlow()) == 2);
     Flow plain = makeIfElseFlow();
     plain.edges[2].strBranch.clear();
@@ -122,10 +123,10 @@ TEST_CASE("Q2d-T1 格式版本：含默认支的方案写 2、没有的写 1；�
     RecipeDoc doc;
     doc.strName = QStringLiteral("配方");
     doc.strFlow = QStringLiteral("分支方案");
-    CHECK(doc.toJson().value(QStringLiteral("version")).toInt() == 1);   // 20261011 ZJH 配方文件不含边，格式没变过
+    CHECK(doc.toJson().value(QStringLiteral("version")).toInt() == 3);   // 20261011 ZJH 配方文件不含边（20261024 ZJH P2-a5：不带连线，写 3——认到 2 的旧程序拒开）
 }
 
-TEST_CASE("Q2d-T1 读：格式版本 2 照常打开（默认支读进来），3 拒绝") {
+TEST_CASE("Q2d-T1 读：格式版本 2 照常打开（默认支读进来），比本程序新的拒绝") {
     QJsonObject o = makeSolution(makeIfElseFlow()).toJson();
     Solution sol;
     QString strErr;
@@ -133,7 +134,7 @@ TEST_CASE("Q2d-T1 读：格式版本 2 照常打开（默认支读进来），3 
     REQUIRE(sol.stations.size() == 1);
     REQUIRE(sol.stations.at(0).flow.edges.size() == 3);
     CHECK(sol.stations.at(0).flow.edges.at(2).isElse());
-    o.insert(QStringLiteral("version"), 3);
+    o.insert(QStringLiteral("version"), kFileFormatVersion + 1);   // 20261024 ZJH P2-a5：本程序认到 3，拿更新的来拒
     CHECK_FALSE(sol.fromJson(o, &strErr));
     CHECK(strErr.contains(QStringLiteral("格式版本")));
 }

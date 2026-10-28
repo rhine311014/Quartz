@@ -249,9 +249,8 @@ public:
         m_pTool->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);   // 20261011 ZJH 不按内容撑宽
         m_pTool->setMinimumContentsLength(8);
         for (const ToolInfo& ti : ToolCatalog::all()) {
-            // 20261011 ZJH 只列能当检测用的：测量（含缺陷、深度学习）、读码识别、匹配（有无）；缺省隐藏的不列
-            if (ti.bHiddenByDefault) continue;
-            if (ti.category != ToolCategory::Measure && ti.category != ToolCategory::Code && ti.category != ToolCategory::Match) continue;
+            // 20261011 ZJH 只列能当检测用的（20261027 ZJH A1：判据收进 asmSlotToolOffered，加了 AI 类）
+            if (!asmSlotToolOffered(ti)) continue;
             if (!lstAvailable.isEmpty() && !lstAvailable.contains(ti.strType)) continue;   // 20261011 ZJH 插件没装上的不列
             m_pTool->addItem(ti.strDisplay, ti.strType);
         }
@@ -261,7 +260,7 @@ public:
         m_pPos->setMinimumContentsLength(6);
         for (const assembly::AsmPosition& p : def.vecPositions) {
             // 20261011 ZJH Q2a 评审 I5：贴后质检只在复检时跑、复检只拍对象——阶段 4 只列对象位置
-            if (nStage == 4 && p.eRole != assembly::AsmRole::Object) continue;
+            if (nStage == 4 && !assembly::asmObjectSide(p.eRole)) continue;   // 20261027 ZJH P2-g 评审次要 4：复检也拍目标+对象
             if (p.eRole == assembly::AsmRole::Calib) continue;   // 20261012 ZJH Q9b-T3 标定点只在标定走位时拍：卡槽挂上去永远跑不了
             m_pPos->addItem(QStringLiteral("%1（%2）").arg(p.strName, assembly::roleText(p.eRole)), p.strName);   // i18n: skip（数据 + 已译用途）
         }
@@ -530,7 +529,7 @@ void AsmStageBoard::rebuildColumns() {
     m_lstCardOrder << assembly::trunk::kAction;
     pHead->addWidget(pHeadCard);
     // 20261013 ZJH Q9c-T6 模板名按定义说（原来写死「引导贴装」：贴装、只拾取、叠了拾取段的都说错）
-    auto* pNote = new QLabel(tr("主干由工艺模板「%1」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片在右栏改，改了就生效")
+    auto* pNote = new QLabel(tr("主干由工艺模板「%1」生成并锁定：结构随拍照位置表变，节点只改参数——点卡片进它的面板改，改了就生效")
                                  .arg(assembly::asmTemplateText(m_def)), pInner);
     pNote->setWordWrap(true);
     pNote->setStyleSheet(colorCss(t.colorTextDim));
@@ -1020,6 +1019,10 @@ bool AsmStageBoard::slotRemoveArmed(const QString& strSlot) const {
 
 bool AsmStageBoard::removeSlot(const QString& strSlot) {
     return pressSlotRemove(strSlot) && pressSlotRemove(strSlot);   // 20261011 ZJH 连按两下
+}
+
+void AsmStageBoard::flushPendingTable() {
+    if (m_pTable && m_pTable->pending()) m_pTable->applyNow();   // 20261025 ZJH 停手里的改动当场走「校验 → 应用」（不合法的照旧留着、说原因）
 }
 
 }  // namespace quartz::ui

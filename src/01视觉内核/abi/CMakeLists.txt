@@ -35,6 +35,8 @@ add_library(quartz_abi SHARED
     ParamSignature.h
     # 20261007 ZJH BV 对位复刻 P2 收口 m4：「品种模板」外层的解析 / 写出与品种下标上限（界面、插件、导入共用）；header-only，不进导出表
     BvProductTable.h
+    # 20261027 ZJH A3：DL 工具「送进模型的那张图」的裁剪数学（推理与样本库取图共用）；header-only，不进导出表
+    DlCropMath.h
     # 20260902 ZJH 进程唯一件：头文件留在 00工程底座，源码由本 DLL 编译，保证每进程只有一份单例
     ${QZ_FOUNDATION_DIR}/Foundation.cpp
     # 20260902 ZJH Paths 的 s_strRoot 同理是进程唯一状态，混进静态库会被 DLL 与 exe 各链一份（终审 Ruling 5）

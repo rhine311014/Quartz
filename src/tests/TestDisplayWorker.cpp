@@ -188,3 +188,59 @@ TEST_CASE("显示出口 ⑤: 降采样不在调用线程上，且耗时进了统
     // 判据给得很松（10 倍），它要抓的是"降采样其实还在调用线程上跑"这种实现错，不是测性能
     CHECK(nSubmitUs * 10 < st.nP50Us);
 }
+
+// 20261026 ZJH P2-e2（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-6）：多相机检测工位的同组帧也经显示出口——网格副格画它们；
+// 源帧照主帧的规矩放掉（不放掉的话副格那几台的池块被显示长期扣着）；某一台缩失败带着源帧放行
+TEST_CASE("P2-e2 display outlet: the peers of a multi-camera frame are each reduced in camera order and their sources released with the main frame; keep-source keeps them; a peer that fails to reduce passes with its source") {
+    for (const bool bKeep : {false, true}) {
+        CAPTURE(bKeep);
+        DisplayWorker worker;
+        worker.setEnabled(true);
+        worker.setKeepSourceFrame(bKeep);
+        worker.setViewportSize(QStringLiteral("多"), QSize(320, 240));
+        QSignalSpy spy(&worker, &DisplayWorker::reduced);
+        worker.start();
+        auto pMarkerMain = std::make_shared<int>(1);   // 20261026 ZJH 主帧（CamA）
+        auto pMarkerB = std::make_shared<int>(2);      // 20261026 ZJH CamB
+        auto pMarkerC = std::make_shared<int>(3);      // 20261026 ZJH CamC
+        auto pMarkerD = std::make_shared<int>(4);      // 20261026 ZJH CamD：没有像素（缩不了）
+        const long nB0 = pMarkerB.use_count();
+        const long nC0 = pMarkerC.use_count();
+        {
+            auto pMain = std::const_pointer_cast<Frame>(makeFrame(QStringLiteral("CamA"), 1600, 1200, pMarkerMain));
+            pMain->vecPeers.push_back(makeFrame(QStringLiteral("CamB"), 1200, 800, pMarkerB));
+            pMain->vecPeers.push_back(makeFrame(QStringLiteral("CamC"), 800, 600, pMarkerC));
+            auto pBad = std::make_shared<Frame>();   // 20261026 ZJH 没有像素的一台
+            pBad->strCamera = QStringLiteral("CamD");
+            pBad->pKeepAlive = pMarkerD;
+            pMain->vecPeers.push_back(pBad);
+            worker.submit(makeView(QStringLiteral("多"), pMain));
+        }
+        REQUIRE(waitFor(spy, 1, 5000));
+        worker.stop();
+        QCoreApplication::processEvents();
+        const RecordView out = spy.at(0).at(0).value<RecordView>();
+        REQUIRE(out.pReduced);
+        REQUIRE(out.vecPeers.size() == 3);
+        CHECK(out.vecPeers.at(0).strCamera == QStringLiteral("CamB"));
+        CHECK(out.vecPeers.at(1).strCamera == QStringLiteral("CamC"));
+        CHECK(out.vecPeers.at(2).strCamera == QStringLiteral("CamD"));
+        REQUIRE(out.vecPeers.at(0).pReduced);
+        REQUIRE(out.vecPeers.at(1).pReduced);
+        CHECK(out.vecPeers.at(0).pReduced->nSrcWidth == 1200);   // 20261026 ZJH 各缩各的
+        CHECK(out.vecPeers.at(1).pReduced->nSrcWidth == 800);
+        CHECK_FALSE(out.vecPeers.at(2).pReduced);                // 20261026 ZJH 缩失败
+        CHECK(out.vecPeers.at(2).pFrame);                        // 20261026 ZJH 带着源帧放行
+        if (!bKeep) {
+            CHECK_FALSE(out.pFrame);
+            CHECK_FALSE(out.vecPeers.at(0).pFrame);
+            CHECK_FALSE(out.vecPeers.at(1).pFrame);
+            CHECK(pMarkerB.use_count() == nB0);   // 20261026 ZJH 同组那几台的池块也还了
+            CHECK(pMarkerC.use_count() == nC0);
+        } else {
+            CHECK(out.pFrame);
+            CHECK(out.vecPeers.at(0).pFrame);
+            CHECK(out.vecPeers.at(1).pFrame);
+        }
+    }
+}

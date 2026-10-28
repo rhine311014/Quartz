@@ -47,6 +47,10 @@ PlacedEdgeRoi placeEdge(const CornerRoi& roi, const HalconCpp::HHomMat2D& hoBase
 
 QVector<abi::FieldDesc> FindCornerTool::outputFields() const {
     return {field("row", "顶点行", QMetaType::Double, "px"), field("col", "顶点列", QMetaType::Double, "px"),
+            // 20261027 ZJH A2-a2b：给装配拍照位置当定位节点——x / y 同 col / row（端口按 x / y 读），dir = 顶点朝向（BV 号），base = 跟着它走的基准
+            field("x", "顶点 x（列）", QMetaType::Double, "px"), field("y", "顶点 y（行）", QMetaType::Double, "px"),
+            field("dir", "顶点朝向", QMetaType::Double, "deg"),
+            field(abi::kFieldBase, "基准", QMetaType::UnknownType),
             field("angle1", "边1角度", QMetaType::Double, "deg"), field("angle2", "边2角度", QMetaType::Double, "deg"),
             // 20260913 ZJH 夹角是**有向**的 0–180°（见 .cpp 里的算法注释），与「两条无向直线的夹角」
             // 不是一回事——后者恒在 [0,90]，分不出 120° 的钝角和 60° 的锐角，而现场要判的正是这个区别
@@ -63,7 +67,7 @@ abi::ToolStatus FindCornerTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});
-    for (const char* szKey : {"row", "col", "angle1", "angle2", "angle"})
+    for (const char* szKey : {"row", "col", "angle1", "angle2", "angle", "x", "y", "dir"})   // 20261027 ZJH A2-a2a 加 x / y / dir
         table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
     if (!table.hasImage(m_params.imageFrom())) {
         ctx.strError = QCoreApplication::translate("FindCornerTool", "没有输入图：%1").arg(m_params.imageFrom());
@@ -72,6 +76,11 @@ abi::ToolStatus FindCornerTool::run(abi::ToolContext& ctx) {
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
         const Hlong nW = img.Width(), nH = img.Height();
+        // 20261027 ZJH A2 评审重要 3：apply_metrology_model / measure_pos 只收单通道——装配位置工位的图像源不转灰（为 BV 粗定位设的），彩色相机在这里转
+        HalconCpp::HImage imgGray = img;
+        const int nChannels = img.CountChannels().I();
+        if (nChannels >= 3) imgGray = img.Rgb1ToGray();
+        else if (nChannels == 2) imgGray = img.AccessChannel(1);
         if (!m_bModelReady || nW != m_nModelWidth || nH != m_nModelHeight) {
             m_model.CreateMetrologyModel();
             m_model.SetMetrologyModelImageSize(nW, nH);
@@ -103,6 +112,53 @@ abi::ToolStatus FindCornerTool::run(abi::ToolContext& ctx) {
         // 20260913 ZJH 两个对象**先都加进模型、只 apply 一次**。apply_metrology_model 是整模型一次跑完的，
         // 加一个跑一次等于把第一条边算两遍——两条边的场合只是白费一半时间，但这个写法一旦被后面
         //（比如轮廓缺陷那种要放几十个对象的节点）照抄就是 O(n²)，所以在这里就写成对的形态
+        // 20261027 ZJH A2-a2a 一条拟合出的边写进 edge[i]：角度口径与拟合直线同源（行向下为正，行差取负再 atan2，归一到 [−90,90]）、画线段
+        auto takeLine = [&](int i, double dR1, double dC1, double dR2, double dC2) {
+            edge[i].dR1 = dR1; edge[i].dC1 = dC1;
+            edge[i].dR2 = dR2; edge[i].dC2 = dC2;
+            double dDeg = std::atan2(-(edge[i].dR2 - edge[i].dR1), edge[i].dC2 - edge[i].dC1) * kRadToDeg;
+            if (dDeg > 90.0)  dDeg -= 180.0;
+            if (dDeg < -90.0) dDeg += 180.0;
+            edge[i].dAngleDeg = dDeg;
+            edge[i].bOk = true;
+            abi::OverlayItem seg; seg.kind = abi::OverlayKind::Polyline; seg.color = abi::OverlayColor::Info;
+            seg.pts = {QPointF(edge[i].dC1, edge[i].dR1), QPointF(edge[i].dC2, edge[i].dR2)};
+            ov.push_back(seg);
+        };
+        // 20261027 ZJH A2-a2a 边缘来源 = AI：边缘模型在两个框（过了基准）罩住的区域上出置信边，框里拟直线；之后求交 / 夹角照原来的
+        const bool bAi = m_params.edgeSource() == QLatin1String("ai");   // 20261027 ZJH 边缘来源 = AI
+        if (bAi) {
+            // 20261027 ZJH 推理慢（CPU 上几百毫秒）：开跑前看一眼停止
+            if (ctx.stopRequested()) {
+                ctx.strError = QStringLiteral("stop requested");
+                return abi::ToolStatus::Aborted;
+            }
+            const AiEdgeBox boxes[2] = {{placed[0].dRow, placed[0].dCol, placed[0].dPhi, placed[0].dLen1, placed[0].dLen2},
+                                        {placed[1].dRow, placed[1].dCol, placed[1].dPhi, placed[1].dLen1, placed[1].dLen2}};
+            int nR0 = 0, nC0 = 0, nCw = 0, nCh = 0;   // 20261027 ZJH 推理区域
+            QString strWhy;                           // 20261027 ZJH 不行的原因
+            HalconCpp::HRegion hoEdges;               // 20261027 ZJH 置信边（整图坐标）
+            // 20261027 ZJH 评审次要 10：外扩 16 px（框两端的边点离推理区边界远一点）
+            if (!aiEdgeCropRect(boxes[0], boxes[1], static_cast<int>(nW), static_cast<int>(nH), 16, 2048, &nR0, &nC0, &nCw, &nCh, &strWhy)
+                || !m_aiEdge.extract(img, nR0, nC0, nCw, nCh, m_params.edgeConfidence(), m_params.device(), &hoEdges, &strWhy)) {
+                ctx.strError = strWhy;   // 20261027 ZJH 模型读不到 / 设备不可用 / 区域太大：节点失败、说原因（不悄悄退回卡尺）
+                return abi::ToolStatus::Failed;
+            }
+            for (int i = 0; i < 2; ++i) {
+                if (centerOutsideImage(placed[i].dRow, placed[i].dCol, static_cast<double>(nW), static_cast<double>(nH))) continue;   // 20261027 ZJH 同卡尺：框被推出图外，这条边量不到
+                // 20261027 ZJH 评审重要 6：至少框长 30% 的边像素（10 个点的碎片不算边）
+                const int nMinPoints = std::max(10, static_cast<int>(std::ceil(0.6 * boxes[i].dLen1)));
+                const AiEdgeLine coarse = aiEdgeFitLine(hoEdges, boxes[i], nMinPoints);
+                if (!coarse.bOk) continue;
+                // 20261027 ZJH 评审重要 5：AI 线是像素级的——拿它当种子，在两侧 ±半宽里逐个剖面取最强的灰度跳变（亚像素）再拟一次；
+                // 精修不成（这一段灰度差实在太小）用 AI 线。半宽 ≥ 2σ（measure_pos 的平滑要放得下）
+                const double dBand = std::max(3.0, 2.0 * m_params.sigma());
+                const AiEdgeLine fine = aiEdgeRefineLine(imgGray, coarse, dBand, m_params.measureWidth(), m_params.sigma(), m_params.numMeasures(),
+                                                         std::max(5, m_params.numMeasures() / 3), m_params.interpolation());
+                const AiEdgeLine& use = fine.bOk ? fine : coarse;
+                takeLine(i, use.dR1, use.dC1, use.dR2, use.dC2);
+            }
+        } else {
         Hlong nIndex[2] = {-1, -1};
         for (int i = 0; i < 2; ++i) {
             const PlacedEdgeRoi& p = placed[i];
@@ -116,31 +172,26 @@ abi::ToolStatus FindCornerTool::run(abi::ToolContext& ctx) {
                 p.dRowBegin, p.dColBegin, p.dRowEnd, p.dColEnd,
                 p.dLen2, m_params.measureWidth(), m_params.sigma(), m_params.threshold(), htNames, htValues);
         }
-        if (nIndex[0] >= 0 || nIndex[1] >= 0) m_model.ApplyMetrologyModel(img);
+        if (nIndex[0] >= 0 || nIndex[1] >= 0) m_model.ApplyMetrologyModel(imgGray);   // 20261027 ZJH 单通道
         for (int i = 0; i < 2; ++i) {
             if (nIndex[i] < 0) continue;
             const HalconCpp::HTuple htResult = m_model.GetMetrologyObjectResult(nIndex[i], "all", "result_type", "all_param");
             if (htResult.Length() < 4) continue;
-            edge[i].dR1 = htResult[0].D(); edge[i].dC1 = htResult[1].D();
-            edge[i].dR2 = htResult[2].D(); edge[i].dC2 = htResult[3].D();
-            // 角度口径与拟合直线同源：行向下为正，所以行差取负再 atan2；归一到 [−90,90]
-            double dDeg = std::atan2(-(edge[i].dR2 - edge[i].dR1), edge[i].dC2 - edge[i].dC1) * kRadToDeg;
-            if (dDeg > 90.0)  dDeg -= 180.0;
-            if (dDeg < -90.0) dDeg += 180.0;
-            edge[i].dAngleDeg = dDeg;
-            edge[i].bOk = true;
-            abi::OverlayItem seg; seg.kind = abi::OverlayKind::Polyline; seg.color = abi::OverlayColor::Info;
-            seg.pts = {QPointF(edge[i].dC1, edge[i].dR1), QPointF(edge[i].dC2, edge[i].dR2)};
-            ov.push_back(seg);
+            takeLine(i, htResult[0].D(), htResult[1].D(), htResult[2].D(), htResult[3].D());   // 20261027 ZJH A2-a2a 收成一处（同 AI 来源）
         }
+        }   // 20261027 ZJH A2-a2a 卡尺来源
 
         double dCornerRow = dNaN, dCornerCol = dNaN, dIncludedDeg = dNaN;
+        double dDirDeg = dNaN;   // 20261027 ZJH A2-a2b 顶点朝向（边 1 远端射线，BV 号 = −φ_HALCON）
         if (!edge[0].bOk || !edge[1].bOk) {
-            ctx.strError = QCoreApplication::translate("FindCornerTool", "%1（minScore=%2）：检查搜索框是否罩住了边、阈值是否过高")
-                               .arg(!edge[0].bOk && !edge[1].bOk ? QCoreApplication::translate("FindCornerTool", "两条边都没拟合出来")
-                                                                 : (!edge[0].bOk ? QCoreApplication::translate("FindCornerTool", "边1 没拟合出来")
-                                                                                 : QCoreApplication::translate("FindCornerTool", "边2 没拟合出来")))
-                               .arg(m_params.minScore());
+            const QString strWhich = !edge[0].bOk && !edge[1].bOk ? QCoreApplication::translate("FindCornerTool", "两条边都没拟合出来")
+                                                                  : (!edge[0].bOk ? QCoreApplication::translate("FindCornerTool", "边1 没拟合出来")
+                                                                                  : QCoreApplication::translate("FindCornerTool", "边2 没拟合出来"));
+            // 20261027 ZJH 评审重要 6：AI 来源说置信度（minScore / 阈值在 AI 下不管粗线）
+            ctx.strError = bAi ? QCoreApplication::translate("FindCornerTool", "%1（AI 边缘，置信度 ≥ %2）：检查搜索框是否罩住了边、置信度是否过高")
+                                     .arg(strWhich).arg(m_params.edgeConfidence())
+                               : QCoreApplication::translate("FindCornerTool", "%1（minScore=%2）：检查搜索框是否罩住了边、阈值是否过高")
+                                     .arg(strWhich).arg(m_params.minScore());
         } else {
             // 20260913 ZJH 交点**自己算**，不用 HALCON 的 intersection_lines。已核实 26.05 官方文档
             // （doc_en_US/.../intersection_lines.html）：它的 IsOverlapping 只在「两条线**完全重合**」
@@ -175,6 +226,8 @@ abi::ToolStatus FindCornerTool::run(abi::ToolContext& ctx) {
                     return QPointF(dC, dR);   // (x=列, y=行)
                 };
                 const QPointF u = farRay(edge[0]), w = farRay(edge[1]);
+                // 20261027 ZJH A2-a2b（裁定 A2-3）朝向：边 1 远端射线的方向。HALCON φ = atan2(−Δ行, Δ列)，BV 号取负 = atan2(Δ行, Δ列)
+                if (std::hypot(u.x(), u.y()) > 1e-9) dDirDeg = std::atan2(u.y(), u.x()) * kRadToDeg;
                 const double dLenU = std::hypot(u.x(), u.y()), dLenW = std::hypot(w.x(), w.y());
                 if (dLenU > 1e-9 && dLenW > 1e-9) {
                     // 点积给 [0,180]：acos 的值域正好是 0–π，不需要再折。夹紧到 [−1,1] 防浮点越界
@@ -209,6 +262,29 @@ abi::ToolStatus FindCornerTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("angle1"), {edge[0].dAngleDeg});
         table.setScalar(ctx.strNode, QStringLiteral("angle2"), {edge[1].dAngleDeg});
         table.setScalar(ctx.strNode, QStringLiteral("angle"), {dIncludedDeg});
+        // 20261027 ZJH A2-a2b 装配端口要的 x / y / dir 与跟着走的基准：参考系里两个框中线的交点、边 1 中线的方向 → 这一帧的顶点与朝向（刚体，同 BV 粗定位的 +0.5 像素口径）
+        table.setScalar(ctx.strNode, QStringLiteral("x"), {dCornerCol});
+        table.setScalar(ctx.strNode, QStringLiteral("y"), {dCornerRow});
+        table.setScalar(ctx.strNode, QStringLiteral("dir"), {dDirDeg});
+        // 20261027 ZJH A2 评审严重 1：只在开了「输出基准」时发（缺省关：老方案后面的工具照旧跟前面的基准）
+        if (m_params.emitBase() && std::isfinite(dCornerRow) && std::isfinite(dDirDeg)) {
+            const CornerRoi a = m_params.roiA(), b = m_params.roiB();   // 20261027 ZJH 参考系里的两个框
+            const double dUr = -std::sin(a.dPhi), dUc = std::cos(a.dPhi);   // 20261027 ZJH 主轴方向（行、列）
+            const double dVr = -std::sin(b.dPhi), dVc = std::cos(b.dPhi);
+            const double dDen = dUr * dVc - dUc * dVr;
+            if (std::abs(dDen) > 1e-9) {
+                const double t = ((b.dRow - a.dRow) * dVc - (b.dCol - a.dCol) * dVr) / dDen;
+                const double dRefRow = a.dRow + t * dUr, dRefCol = a.dCol + t * dUc;   // 20261027 ZJH 参考顶点
+                // 20261027 ZJH 参考朝向（评审次要 11：与实测同一条规则）：参考顶点指向框 A 离它远的那一端，BV 号
+                const double dEr1 = a.dRow + a.dLen1 * dUr, dEc1 = a.dCol + a.dLen1 * dUc;   // 20261027 ZJH 框 A 主轴的两端
+                const double dEr2 = a.dRow - a.dLen1 * dUr, dEc2 = a.dCol - a.dLen1 * dUc;
+                const bool bFirst = std::hypot(dEr1 - dRefRow, dEc1 - dRefCol) >= std::hypot(dEr2 - dRefRow, dEc2 - dRefCol);
+                const double dRefDir = std::atan2((bFirst ? dEr1 : dEr2) - dRefRow, (bFirst ? dEc1 : dEc2) - dRefCol) * kRadToDeg;
+                HalconCpp::HHomMat2D hoBaseOut;
+                hoBaseOut.VectorAngleToRigid(dRefRow + 0.5, dRefCol + 0.5, 0.0, dCornerRow + 0.5, dCornerCol + 0.5, -(dDirDeg - dRefDir) / kRadToDeg);
+                table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), hoBaseOut);
+            }
+        }
         abi::CheckItem item;
         item.strName = QStringLiteral("夹角");
         item.strSource = abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("angle"));

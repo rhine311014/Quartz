@@ -41,7 +41,7 @@ AllTools& all() {
 TEST_CASE("⑤a 字段声明: 算子插件一个不少地加载成功（旧 ABI 的插件被拒时这里先红，下面的检查才不空转）") {
     for (const PluginRecord& r : all().records) CHECK_MESSAGE(r.bLoaded, (r.strName + QStringLiteral("：") + r.strReason).toStdString());
     // 20260928 ZJH 钉死个数：加了新算子就改这里（顺带想一想它的列表字段声明对不对）
-    CHECK(all().registry.typeNames().size() == 46);   // 20261005 ZJH scripts/new_tool.ps1 加了 BvRoughLocate   // 20260930 ZJH P8a：加了趋势边缘（TrendEdge；P7 深度学习三个、P5b 计算 Calc）
+    CHECK(all().registry.typeNames().size() == 49);   // 20261021 ZJH scripts/new_tool.ps1 加了 ColorRecognize   // 20261021 ZJH scripts/new_tool.ps1 加了 DataHistory   // 20261021 ZJH scripts/new_tool.ps1 加了 FitPoints   // 20261005 ZJH scripts/new_tool.ps1 加了 BvRoughLocate   // 20260930 ZJH P8a：加了趋势边缘（TrendEdge；P7 深度学习三个、P5b 计算 Calc）
 }
 
 TEST_CASE("⑤a 字段声明: 列表必声明元素类型、标量不带元素类型与轴、多行标记与列表一致、保留字段是单值") {

@@ -30,6 +30,20 @@ QString lineControlConfigPath() {
     return foundation::Paths::config() + QStringLiteral("/line_control.json");   // 20261015 ZJH <root>/config/line_control.json
 }
 
+QString recipeSwitchHowText(bool bConfigured, bool bStarted, int nBase, const QString& strConfigPath, const QString& strProblem) {
+    if (!bConfigured) {   // 20261024 ZJH 没启用：指出去哪启用（数字 I/O 控制线也能准备配方：照它的接线）
+        return QCoreApplication::translate("LineControlService", "产线控制块没启用（%1）：PLC 要按号换型得先启用它（用数字 I/O 控制线的照它的「准备配方」线）；都不用时在顶栏配方下拉里换")
+            .arg(strConfigPath);
+    }
+    if (!bStarted) {   // 20261024 ZJH 配了但没起来：说原因（这时 PLC 按号换不了）
+        return QCoreApplication::translate("LineControlService", "产线控制块配置了但没起来（%1）：现在 PLC 按号换不了型").arg(strProblem);
+    }
+    // 20261024 ZJH 起来了：照地址表说（准备配方在运行中、出错、停机时会被拒——先停线）
+    return QCoreApplication::translate("LineControlService", "产线停着时，PLC 往控制块配方号（字地址 %1–%2）写这份的号、配方号有效（%3）写 1、命令码（%4）写 2「准备配方」，就换到它")
+        .arg(nBase + vision::lcbmap::kRecipeId).arg(nBase + vision::lcbmap::kRecipeId + 1)
+        .arg(nBase + vision::lcbmap::kRecipeInUse).arg(nBase + vision::lcbmap::kReq);
+}
+
 bool parseLineControlConfig(const QJsonObject& o, LineControlConfig* pOut, QString* pErr) {
     if (!pOut) return false;
     *pOut = LineControlConfig{};
@@ -253,14 +267,15 @@ bool LineControlService::start(const LineControlConfig& cfg, QString* pErr) {
         if (!m_pBlock) return;
         // 20261015 ZJH 照 MERLIC：只报本控制块下的命令引起的错误（那些随命令结果报、带原因命令码）与自发错误；
         // PLC 自己的命令在这里跳过免得报两遍，界面 / IO 下的命令引起的不报（状态字里看得到出错）
-        if (eSource == vision::LineSource::Plc || eSource == vision::LineSource::Ui || eSource == vision::LineSource::Io) return;
+        // 20261020 ZJH Q15a：通讯插件下的命令同理（插件自己收 Error / ActionDone 事件）
+        if (eSource == vision::LineSource::Plc || eSource == vision::LineSource::Ui || eSource == vision::LineSource::Io || eSource == vision::LineSource::Plugin) return;
         m_pBlock->raiseError(nCode);
     });
     if (!m_pBlock->start(&strErr)) {
         stop();
         return fail(pErr, strErr);
     }
-    m_pRuntime->setRemoteControlled(true);   // 20261015 ZJH 受 PLC 控制：界面启停换型要先接管
+    m_pRuntime->setRemoteControlled(vision::LineSource::Plc, true);   // 20261015 ZJH 受 PLC 控制：界面启停换型要先接管（Q13e：只报 PLC 那一份）
     m_cfg = cfg;                             // 20261015 ZJH 记下配置（核通道冲突用）
     m_downClock.invalidate();                // 20261015 ZJH 当通着算（开机连上之前那一下由 3 s 门槛吸收）
     m_bLostReported = false;
@@ -296,7 +311,8 @@ void LineControlService::stop() {
         m_pPool->stopAll();
         m_pPool.reset();
     }
-    if (bWasActive && m_pRuntime) m_pRuntime->setRemoteControlled(false);   // 20261015 ZJH 没有 PLC 了：本机直接控制
+    // 20261015 ZJH 没有 PLC 了：本机直接控制。Q13e-T1：只撤 PLC 那一份（IO 控制线还在就照旧受控、接管照旧）
+    if (bWasActive && m_pRuntime) m_pRuntime->setRemoteControlled(vision::LineSource::Plc, false);
     if (bWasActive) QZ_LOGI("产线控制", QStringLiteral("产线控制块已停"));
 }
 

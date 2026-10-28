@@ -47,7 +47,8 @@ enum class LineSource : int {
     Boot,         // 20261015 ZJH 开机
     Recipe,       // 20261015 ZJH 换型（RecipeManager 回调）
     Reassemble,   // 20261015 ZJH 重装（应用拓扑、标定、设备窗口、BV 导入、改表）
-    Link,         // 20261015 ZJH 主从（从机收推送）
+    Link,         // 20261015 ZJH 主从（从机收推送；20261018 ZJH Q13f：主机经链路发来的启动 / 停止也是这个来源）
+    Plugin,       // 20261020 ZJH Q15a（设计 2026-10-20-quartz-q15a-comm-plugin-host-design R5 / R6）：通讯插件实例（调用者名 = 「插件:<实例名>」）
 };
 
 // 20261015 ZJH 调用者：来源 + 用户名（界面来的是当前登录用户；空 = 按来源取缺省执行者，见 lineActorOf）
@@ -71,6 +72,9 @@ struct LineArgs {
     // 20261015 ZJH Q13d：控制块执行 4 / 5 之前读了迭代参数区（没配迭代参数区 = 假）；假时运行时不动会话覆盖的来源（照配方值）
     bool   bIterRead = false;
     QVector<LineIterParam> vecIter;  // 20261015 ZJH Q13d：使用位为 1 的迭代参数（空 = 照配方值）
+    // 20261020 ZJH Q15a（R7，照 MERLIC MEAS_ID / PART_ID）：启动 / 单次运行带的测量号与零件号，原样随这个作业的结果回去（空 = 不带）
+    QString strMeasId;
+    QString strPartId;
 };
 
 // 20261015 ZJH 命令的结果。nError 取 linecode 里的码；成功时为 linecode::kNoError
@@ -125,6 +129,9 @@ int lineStateCode(LineState eState, bool bTakenOver);
 quint16 lineStatusBits(LineState eState, bool bBusy, bool bTakenOver);
 // 20261015 ZJH 状态的中文原文（审计与日志用，不翻译）
 QString lineStateName(LineState eState);
+// 20261018 ZJH Q13f-T4：状态位字 → 一个词（界面与日志；按出错 > 已接管 > 停机 > 未装配 > 启动中 > 忙 > 运行中 > 就绪 的次序取第一个），过翻译。
+// 主机看从机心跳里的状态位时用（从机的状态码 / 状态位只是一组数，主机没有对方的运行时）
+QString lineBitsWord(quint16 nBits);
 // 20261015 ZJH 状态的界面文字（翻译）
 QString lineStateText(LineState eState);
 // 20261015 ZJH 命令码 → 命令；认不出（不在 0..11）返回 false

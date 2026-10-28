@@ -97,6 +97,8 @@ bool sameValue(const QVariant& a, const QVariant& b) {
 
 }   // namespace
 
+QString versionStoreSegment(const QString& strText) { return safeSegment(strText); }   // 20261024 ZJH P2-a5：与清单路径同一套净化
+
 QJsonObject TemplateVersion::toJson() const {
     QJsonObject o;
     o.insert(QStringLiteral("v"), nVersion);

@@ -55,6 +55,7 @@ message(STATUS "HALCON: ${HALCON_ROOT}")
 
 include(cmake/QuartzToolPlugin.cmake)
 include(cmake/QuartzCameraPlugin.cmake)
+include(cmake/QuartzCommPlugin.cmake)   # 20261020 ZJH Q15c：通讯插件宏（C 边界、不链 Qt，产物落 plugins/comm）
 
 enable_testing()
 # 20260915 ZJH M8-T4（U-08 版本上屏）：git 短哈希 + 配置时间生成 build/generated/BuildInfo.h。configure 时刷新——
@@ -83,6 +84,14 @@ add_subdirectory(src/03相机/插件/假相机)
 add_subdirectory(src/03相机/插件/假IO)   # 20260929 ZJH M9 C6a：假 IO / 光源插件（产物落 plugins/io）
 add_subdirectory(src/03相机/插件/假运动)   # 20261014 ZJH Q11b-T1：假运动控制器插件（产物落 plugins/motion）
 add_subdirectory(src/03相机/插件/海康)
+# 20261020 ZJH Q15c：出厂通讯插件——事件记录（示例，也是脚手架 new_comm_plugin.ps1 的模板）、TCP 文本（Winsock 行协议）。产物落 plugins/comm。
+# new_comm_plugin.ps1 按行首找 TCP文本那一行、在它后面登记新插件（那一行别改写、别删）
+add_subdirectory(src/12通讯插件/插件/事件记录)
+add_subdirectory(src/12通讯插件/插件/MQTT)   # 20261020 ZJH Q15d：出厂通讯插件「MQTT」
+add_subdirectory(src/12通讯插件/插件/REST)   # 20261020 ZJH Q15e：出厂通讯插件「REST」
+add_subdirectory(src/12通讯插件/插件/存结果)   # 20261020 ZJH Q15f：出厂通讯插件「存结果」（每条结果一行 CSV）
+add_subdirectory(src/12通讯插件/插件/OPCUA)    # 20261020 ZJH Q15g：出厂通讯插件「OPC UA」（open62541；没装就不建）
+add_subdirectory(src/12通讯插件/插件/TCP文本)
 add_subdirectory(src/09界面)
 # 20260913 ZJH 宿主接口：C ABI 的 DLL，供上位机加载。排在应用之前——它编入 SolutionAssembler.cpp
 add_subdirectory(src/11宿主)

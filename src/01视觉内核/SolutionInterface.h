@@ -35,6 +35,11 @@ QJsonArray          exposesToJson(const QVector<ExposeItem>& vecItems);  // 2026
 // 20261015 ZJH 写回一组。Q13c 评审 A-M1：节点上原有的、本版本读不了的项（以后版本加的类型等）原样留在数组末尾，不随改动丢；
 // 一组为空且没有读不了的项 = 删掉这个键（老方案逐字节不变）
 void                writeNodeExposes(FlowNode& node, const QVector<ExposeItem>& vecItems);
+// 20261021 ZJH Q17-P1（设计 R1，取舍 D-b）：工具面板上用「+」加出来的参数 / 结果页签，存在节点附加键 wsTabs
+//   （{"params":[键…],"results":[字段…]}）。界面摆法、不是工艺参数：不进参数签名、不进撤销栈。两组都空 = 删键（老方案逐字节不变）
+inline constexpr const char* kWsTabsKey = "wsTabs";   // 20261021 ZJH 节点附加键名
+void readNodeWsTabs(const FlowNode& node, QStringList* pParams, QStringList* pResults);   // 20261021 ZJH 读（键不在 / 坏 = 空表；非字符串项跳过）
+void writeNodeWsTabs(FlowNode& node, const QStringList& lstParams, const QStringList& lstResults);   // 20261021 ZJH 写（去重保序；两组都空删键）
 // 20261015 ZJH Q13c 评审 A-M1：全方案里读不了的开放项有几项（页面上提示「有 N 项读不了」）
 int                 countUnreadableExposes(const Solution& sol);
 // 20261015 ZJH Q13c 评审 B-I4：换流程时丢掉的开放项——before 里有、after 里找不到同名（不分大小写）开放项的那些（删节点带走的；

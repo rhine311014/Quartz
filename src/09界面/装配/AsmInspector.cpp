@@ -1,5 +1,7 @@
 // 20261011 ZJH Q2a-T8 检查器（见头文件）
 #include "AsmInspector.h"
+#include "I18n.h"   // 20261021 ZJH Q17-P4：trToolField
+#include "ToolRegistry.h"   // 20261021 ZJH Q17-P4：参数规格与输出字段
 #include "AsmDashboardRows.h"   // 20261012 ZJH Q7-T5 asmEwmaLine：EWMA 偏置一行（与看板同一句）
 #include "AsmTrunk.h"       // trunkSteps：认主干节点（锁定标记）
 #include "Theme.h"          // 主题令牌：语气色
@@ -159,7 +161,7 @@ AsmInspector::AsmInspector(QWidget* pParent) : QWidget(pParent) {
     pV->addWidget(m_pBtnClearSlot, 0, Qt::AlignLeft);
     m_pPickNote = makeWrapLabel(pInner);     // 20261013 ZJH 最近一次清槽的结论
     pV->addWidget(m_pPickNote);
-    pV->addWidget(makeSection(tr("上次用的参数（在「参数」页改，改了就生效）"), pInner));
+    pV->addWidget(makeSection(tr("上次用的参数（在面板上沿的页签改，改了就生效）"), pInner));
     m_pParams = makeTable(pInner);
     pV->addWidget(m_pParams);
     pV->addWidget(makeSection(tr("上次输入"), pInner));
@@ -207,6 +209,44 @@ void AsmInspector::setStation(const QString& strStation, const assembly::Assembl
     m_strStation = strStation;
     m_def = def;
     refresh();
+}
+
+void AsmInspector::setRegistry(const vision::ToolRegistry* pRegistry) {
+    m_pRegistry = pRegistry;   // 20261021 ZJH 借用
+    refresh();                 // 20261021 ZJH 键名当场换
+}
+
+void AsmInspector::labelRows(QVector<AsmFieldRow>* pRows, int nTable) const {
+    QHash<QString, QString> mapLabels;                    // 20261021 ZJH 键 → 显示名
+    QHash<QString, QHash<QString, QString>> mapEnums;     // 20261021 ZJH 键 → (值文字 → 枚举文字)
+    if (m_pRegistry && !m_cap.strType.isEmpty() && nTable == 0) {
+        for (const abi::ParamSpec& sp : m_pRegistry->paramSpecs(m_cap.strType)) {
+            const QString strUnit = trToolField(sp.strSuffix.trimmed());   // 20261021 ZJH 单位（「 ms」→「ms」；Q17 评审 B-F23：按界面语言）
+            mapLabels.insert(sp.strKey, strUnit.isEmpty() ? trToolField(sp.strLabel) : QStringLiteral("%1（%2）").arg(trToolField(sp.strLabel), strUnit));   // i18n: skip（名字 + 单位）
+            if (sp.type != abi::ParamType::Enum) continue;
+            QHash<QString, QString> mapText;   // 20261021 ZJH 值文字 → 枚举文字
+            for (int i = 0; i < sp.lstEnumValue.size() && i < sp.lstEnumText.size(); ++i) {
+                const QString strText = trToolField(sp.lstEnumText.at(i));                           // 20261021 ZJH 枚举文字
+                mapText.insert(asmValueText(QVariantList{sp.lstEnumValue.at(i)}), strText);          // 20261021 ZJH 整数写法
+                mapText.insert(asmValueText(QVariantList{sp.lstEnumValue.at(i).toDouble()}), strText);   // 20261021 ZJH 方案 JSON 读回来是浮点时的写法
+            }
+            mapEnums.insert(sp.strKey, mapText);
+        }
+    } else if (m_pRegistry && !m_cap.strType.isEmpty() && nTable == 2) {
+        for (const abi::FieldDesc& fd : m_pRegistry->outputFields(m_cap.strType)) {
+            const QString strName = fd.strDisplay.isEmpty() ? QString() : trToolField(fd.strDisplay);   // 20261021 ZJH 没写显示名 = 不换
+            if (strName.isEmpty()) continue;
+            mapLabels.insert(fd.strName, fd.strUnit.isEmpty() ? strName : QStringLiteral("%1（%2）").arg(strName, trToolField(fd.strUnit)));   // i18n: skip（名字 + 单位；单位按界面语言）
+        }
+    }
+    asmLabelRows(pRows, mapLabels, mapEnums, nTable == 1);
+}
+
+QStringList AsmInspector::shownKeys(int nTable) const {
+    const QTableWidget* pTable = nTable == 0 ? m_pParams : (nTable == 1 ? m_pInputs : m_pOutputs);   // 20261021 ZJH 哪张表
+    QStringList lst;
+    for (int i = 0; pTable && i < pTable->rowCount(); ++i) lst << (pTable->item(i, 0) ? pTable->item(i, 0)->text() : QString());
+    return lst;
 }
 
 void AsmInspector::setNode(const QString& strNode) {
@@ -261,8 +301,12 @@ void AsmInspector::refresh() {
     refreshOffsets();   // 20261011 ZJH Q2a 评审 I3：补偿量表（不是补偿节点就藏起来）
     refreshPickSlots(); // 20261013 ZJH Q9c-T6 示教槽表（不是拾取求解就藏起来）
     refreshParams();
-    fillTable(m_pInputs, asmFieldRows(m_cap.inputs));
-    fillTable(m_pOutputs, asmFieldRows(m_cap.outputs));
+    QVector<AsmFieldRow> vecIn = asmFieldRows(m_cap.inputs);    // 20261021 ZJH Q17-P4：键名换中文再上表
+    labelRows(&vecIn, 1);
+    fillTable(m_pInputs, vecIn);
+    QVector<AsmFieldRow> vecOut = asmFieldRows(m_cap.outputs);
+    labelRows(&vecOut, 2);
+    fillTable(m_pOutputs, vecOut);
     const QStringList lstExtra = m_bHave ? asmExtraLines(m_strNode, m_cap, m_def) : QStringList();   // 20261011 ZJH 附加内容
     m_pExtra->setText(lstExtra.join(QLatin1Char('\n')));
     m_pExtra->setVisible(!lstExtra.isEmpty());
@@ -282,6 +326,7 @@ void AsmInspector::refresh() {
 void AsmInspector::refreshParams() {
     const abi::ParamSet now = (!m_strNode.isEmpty() && m_hooks.fnNodeParams) ? m_hooks.fnNodeParams(m_strStation, m_strNode) : abi::ParamSet();   // 20261011 ZJH 镜像
     m_vecParamRows = m_bHave ? asmParamRows(m_cap.params, now) : QVector<AsmFieldRow>();
+    labelRows(&m_vecParamRows, 0);   // 20261021 ZJH Q17-P4：键名、枚举值换中文（changedParamKeys 仍读原键）
     fillTable(m_pParams, m_vecParamRows);
 }
 
@@ -306,7 +351,9 @@ void AsmInspector::onReplay() {
     }
     m_pReplayNote->setText(strReplay);
     m_pReplayNote->setStyleSheet(colorCss(r.lstChanged.isEmpty() ? t.colorOkText : t.colorWarnText));
-    fillTable(m_pReplay, asmFieldRows(r.fields, r.lstChanged));
+    QVector<AsmFieldRow> vecReplay = asmFieldRows(r.fields, r.lstChanged);   // 20261021 ZJH Q17-P4：重放结果与输出同键
+    labelRows(&vecReplay, 2);
+    fillTable(m_pReplay, vecReplay);
     m_pReplay->show();
 }
 
@@ -327,7 +374,8 @@ void AsmInspector::fillTable(QTableWidget* pTable, const QVector<AsmFieldRow>& r
     pTable->setRowCount(static_cast<int>(rows.size()));
     for (int i = 0; i < rows.size(); ++i) {
         const AsmFieldRow& r = rows.at(i);
-        auto* pKey = new QTableWidgetItem(r.strKey);
+        auto* pKey = new QTableWidgetItem(r.strLabel.isEmpty() ? r.strKey : r.strLabel);   // 20261021 ZJH Q17-P4：有中文名写中文
+        pKey->setToolTip(r.strKey);   // 20261021 ZJH 悬停看原键（对日志、对方案文件时用）
         auto* pVal = new QTableWidgetItem(r.strValue);
         pVal->setToolTip(r.strValue);   // 20261011 ZJH 值太长时悬停看全
         if (r.bChanged) {

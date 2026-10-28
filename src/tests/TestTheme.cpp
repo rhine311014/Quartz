@@ -97,6 +97,21 @@ TEST_CASE("apply 与 toggle 记进设置，applyFromSettings 读回") {
     theme.apply(ThemeKind::Dark);              // 收尾恢复缺省，别影响同进程后续用例
 }
 
+// 20261020 ZJH Q15b 评审 B-M11：通讯页参数的单项校验着色——编辑框红 / 琥珀边框、勾选框落在 ::indicator（没有文字，字色不起作用）；两套主题都有
+TEST_CASE("Q15b review theme: comm parameter levels colour the editors' borders and the checkbox indicator in both themes") {
+    for (const ThemeTokens& t : {darkTokens(), lightTokens()}) {
+        const QString strQss = Theme::buildStyleSheet(t);
+        CHECK(strQss.contains(QStringLiteral("QLineEdit[commLevel=\"error\"]")));
+        CHECK(strQss.contains(QStringLiteral("QSpinBox[commLevel=\"warning\"]")));
+        CHECK(strQss.contains(QStringLiteral("QComboBox[commLevel=\"error\"]")));
+        CHECK(strQss.contains(QStringLiteral("QCheckBox[commLevel=\"error\"]::indicator")));
+        CHECK(strQss.contains(QStringLiteral("QCheckBox[commLevel=\"warning\"]::indicator")));
+        // 20261022 ZJH 界面 P1-e：红 / 琥珀框改取主题令牌（原来写死 #d9534f / #d29922，见 TestUiP1.cpp 的 UIP1-theme-status-colors）
+        CHECK(strQss.contains(QStringLiteral("solid %1;").arg(t.colorNgText.name())));
+        CHECK(strQss.contains(QStringLiteral("solid %1;").arg(t.colorWarnText.name())));
+    }
+}
+
 // 20260925 ZJH B4：**禁用态的规则必须排在主色 / 琥珀规则之后**。原先它排在前面、特异度相同，后写的主色规则赢——
 // 禁用的主按钮照样蓝底白字，看着能点。这条钉住顺序，免得哪天有人把规则挪回去
 TEST_CASE("B4 按钮样式: 禁用态排在主色与琥珀之后，新令牌有效") {

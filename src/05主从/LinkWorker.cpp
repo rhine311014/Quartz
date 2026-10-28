@@ -1,6 +1,7 @@
 #include "LinkWorker.h"
 #include "Clock.h"
 #include "Logger.h"
+#include <QElapsedTimer>   // 20261018 ZJH Q13f-T1：waitOutboxEmpty 计时
 #include <QThread>
 #include <QTimer>
 #include <QList>
@@ -105,19 +106,24 @@ private:
             {
                 QMutexLocker locker(&m_pOwner->m_statsMutex);
                 if (m_pOwner->m_lstOutbox.isEmpty()) return;
-                item = m_pOwner->m_lstOutbox.takeFirst();
+                // 20261019 ZJH Q13f 评审 A-I1 / B-I1：先看不摘（同 SlaveAgent::poll）——发完、序号记好再摘。原来先摘再发：别的线程在「摘了、序号还没记」
+                // 那一下看到队列空，读到上一帧的序号，等应答一次都不等就去停链路（RST 冲掉对端还没读走的 Stop）。只有本线程摘，发完时队首还是这一条
+                item = m_pOwner->m_lstOutbox.first();
             }
             QString strErr;
-            if (!sendHere(item.type, item.payload, &strErr)) {
+            const bool bSent = sendHere(item.type, item.payload, &strErr);   // 20261019 ZJH 锁外发（写 socket 可能要等一下）
+            if (m_pOwner->m_fnAfterSendForTest) m_pOwner->m_fnAfterSendForTest();   // 20261019 ZJH Q13f 评审 B-I1：只给用例的窗口（生产不接）
+            if (bSent) m_pOwner->m_nLastQueuedSeq.store(m_pSession->lastSentSeq());   // 20261018 ZJH Q13f-T4：记下这一帧的序号（主机等它的应答）——摘之前记
+            QMutexLocker locker(&m_pOwner->m_statsMutex);  // 20261019 ZJH 摘与统计在锁里（与入队、waitOutboxEmpty 互斥）
+            if (!m_pOwner->m_lstOutbox.isEmpty()) m_pOwner->m_lstOutbox.removeFirst();   // 20261019 ZJH 发完（或丢掉）才摘
+            if (!bSent) {  // 20261019 ZJH 没发出去：计被拒
                 // 20260914 ZJH 发不出去（多半是还没上线）就**丢掉这一条**而不是放回去。
                 // 放回去的话，一条发不出去的消息会把队列永远堵住，后面的全部跟着出不去；
                 // 而命令类消息本来就不该补发——补发的触发到达时现场早已换了件。
                 // 上报方向的补发归 SlaveAgent 的失联缓冲管，那里有丢弃计数
-                QMutexLocker locker(&m_pOwner->m_statsMutex);
                 ++m_pOwner->m_stats.nOutboxRejected;
                 continue;
             }
-            QMutexLocker locker(&m_pOwner->m_statsMutex);
             ++m_pOwner->m_stats.nSentQueued;
         }
     }
@@ -144,6 +150,14 @@ void LinkWorker::setHeartbeatSink(LinkSession::HeartbeatFn fn) { m_heartbeatSink
 
 bool LinkWorker::start() {
     if (m_pHost) return false;                      // 一个链路只起一次，与 WorkerHost 同款约定
+    // 20261019 ZJH Q13f 评审 A-I1：上一回的「最后一帧序号」作废（新会话序号从 1 数，留着旧的大号会让停线前等应答白等到超时）；
+    // 上一回没送出去的命令也作废——那是给旧会话的（补发的触发、停止到达时现场早已不是那时），计进被拒
+    m_nLastQueuedSeq.store(0);
+    {
+        QMutexLocker locker(&m_statsMutex);   // 20261019 ZJH 与 send / 统计互斥（此刻还没有链路线程）
+        m_stats.nOutboxRejected += static_cast<quint64>(m_lstOutbox.size());   // 20261019 ZJH 丢掉几条
+        m_lstOutbox.clear();                  // 20261019 ZJH 清掉
+    }
     auto pWorker = std::make_unique<Worker>(this, m_cfg.strName);
     m_pWorker = pWorker.get();
     m_pHost = std::make_unique<foundation::WorkerHost>(std::move(pWorker));
@@ -161,6 +175,21 @@ foundation::StopResult LinkWorker::stop(int nTimeoutMs) {
 }
 
 bool LinkWorker::isRunning() const { return m_pHost && m_pHost->isRunning(); }
+
+// 20261018 ZJH Q13f-T1：等待发队列取空（见头文件）。按片睡：链路线程每拍（缺省 5 ms）排空一次
+bool LinkWorker::waitOutboxEmpty(int nMaxMs) const {
+    if (!isRunning()) return true;   // 20261018 ZJH 没在跑：没有人会去取，也没有可等的
+    QElapsedTimer t;                 // 20261018 ZJH 计时
+    t.start();  // 20261019 ZJH 从现在算
+    for (;;) {  // 20261019 ZJH 按片看，直到取空或超时
+        {
+            QMutexLocker locker(&m_statsMutex);        // 20261018 ZJH 与入队 / 排空互斥
+            if (m_lstOutbox.isEmpty()) return true;    // 20261018 ZJH 取空了
+        }
+        if (t.elapsed() >= nMaxMs) return false;       // 20261018 ZJH 等够了还没空：超时
+        QThread::msleep(2);                            // 20261018 ZJH 睡一片再看
+    }
+}
 
 LinkWorker::Worker* LinkWorker::worker() const {
     // 20260914 ZJH stop() 开始之后 WorkerHost::worker() 返回 nullptr，这里跟着返回空

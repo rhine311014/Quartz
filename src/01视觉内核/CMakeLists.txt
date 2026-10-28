@@ -149,6 +149,15 @@ add_library(quartz_vision STATIC
     # 20261012 ZJH Q5 easyTouch 式取样与一键调优（卡尺、找圆、拟合直线；纯 HALCON，不碰界面；见 TestTouchSample / TestTouchContract）
     取样/TouchSample.h
     取样/TouchSample.cpp
+    # 20261021 ZJH Q16b 取样补齐：斑点 / 三个匹配（TouchObjects）、一维码 / 二维码 / OCR（TouchReaders）；内部件 TouchInternal.h（见 TestTouchObjects / TestTouchReaders）
+    取样/TouchInternal.h
+    取样/TouchObjects.cpp
+    取样/TouchReaders.cpp
+    # 20261021 ZJH Q16c-P2 教颜色（颜色识别的取样；颜色模型在 abi/ColorClasses.h，与插件共用）
+    取样/TouchColor.cpp
+    # 20261026 ZJH P2-d1 按形状把 ROI 在参考系与这一帧之间换算（编辑器画框 / 摆柄与取样共用；见 TestRoiBase）
+    取样/RoiBase.h
+    取样/RoiBase.cpp
     # 20261012 ZJH Q6 精度体检核心（九步目录、适用性、阈值、结果与报告；金样指标与比对；3σ、拟合圆、步进线性度；纯逻辑，见 TestPrecisionCheck）
     体检/PrecisionCheck.h
     体检/PrecisionCheck.cpp

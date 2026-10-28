@@ -59,6 +59,84 @@ QVector<AsmFieldRow> asmParamRows(const abi::ParamSet& used, const abi::ParamSet
     return vec;
 }
 
+QString asmInputLabel(const QString& strKey) {
+    // 20261021 ZJH 对照表：键是 AsmReplay / AsmToolsPick 里写胶囊输入的那些（数据，不译）；显示名走翻译
+    static const QHash<QString, const char*> s_map = {
+        {QStringLiteral("point"), QT_TRANSLATE_NOOP("AsmInspectorRows", "点号")},
+        {QStringLiteral("position"), QT_TRANSLATE_NOOP("AsmInspectorRows", "拍照位置")},
+        {QStringLiteral("camera"), QT_TRANSLATE_NOOP("AsmInspectorRows", "相机")},
+        {QStringLiteral("points"), QT_TRANSLATE_NOOP("AsmInspectorRows", "走位点数")},
+        {QStringLiteral("refines"), QT_TRANSLATE_NOOP("AsmInspectorRows", "求精次数")},
+        {QStringLiteral("baseX"), QT_TRANSLATE_NOOP("AsmInspectorRows", "走位基准轴位 X")},
+        {QStringLiteral("baseY"), QT_TRANSLATE_NOOP("AsmInspectorRows", "走位基准轴位 Y")},
+        {QStringLiteral("baseD"), QT_TRANSLATE_NOOP("AsmInspectorRows", "走位基准轴位 D")},
+        {QStringLiteral("camBaseX"), QT_TRANSLATE_NOOP("AsmInspectorRows", "相机标定基准位 X")},
+        {QStringLiteral("camBaseY"), QT_TRANSLATE_NOOP("AsmInspectorRows", "相机标定基准位 Y")},
+        {QStringLiteral("camBaseD"), QT_TRANSLATE_NOOP("AsmInspectorRows", "相机标定基准位 D")},
+        {QStringLiteral("resolution"), QT_TRANSLATE_NOOP("AsmInspectorRows", "分辨率")},
+        {QStringLiteral("phi"), QT_TRANSLATE_NOOP("AsmInspectorRows", "图像到平台夹角")},
+        {QStringLiteral("maxResidual"), QT_TRANSLATE_NOOP("AsmInspectorRows", "最大残差")},
+        {QStringLiteral("benchX"), QT_TRANSLATE_NOOP("AsmInspectorRows", "基准点平台坐标 X")},
+        {QStringLiteral("benchY"), QT_TRANSLATE_NOOP("AsmInspectorRows", "基准点平台坐标 Y")},
+        {QStringLiteral("evalOk"), QT_TRANSLATE_NOOP("AsmInspectorRows", "评价合格")},
+        {QStringLiteral("mirror"), QT_TRANSLATE_NOOP("AsmInspectorRows", "镜像")},
+        {QStringLiteral("fit"), QT_TRANSLATE_NOOP("AsmInspectorRows", "拟合口径")},
+        {QStringLiteral("calibOk"), QT_TRANSLATE_NOOP("AsmInspectorRows", "标定可用")},
+        {QStringLiteral("tarPosition"), QT_TRANSLATE_NOOP("AsmInspectorRows", "目标位置")},
+        {QStringLiteral("tarU"), QT_TRANSLATE_NOOP("AsmInspectorRows", "目标像素 u")},
+        {QStringLiteral("tarV"), QT_TRANSLATE_NOOP("AsmInspectorRows", "目标像素 v")},
+        {QStringLiteral("tarAngle"), QT_TRANSLATE_NOOP("AsmInspectorRows", "目标角度")},
+        {QStringLiteral("objPosition"), QT_TRANSLATE_NOOP("AsmInspectorRows", "对象位置")},
+        {QStringLiteral("objU"), QT_TRANSLATE_NOOP("AsmInspectorRows", "对象像素 u")},
+        {QStringLiteral("objV"), QT_TRANSLATE_NOOP("AsmInspectorRows", "对象像素 v")},
+        {QStringLiteral("objAngle"), QT_TRANSLATE_NOOP("AsmInspectorRows", "对象角度")},
+        {QStringLiteral("objAxisX"), QT_TRANSLATE_NOOP("AsmInspectorRows", "对象拍照轴位 X")},
+        {QStringLiteral("objAxisY"), QT_TRANSLATE_NOOP("AsmInspectorRows", "对象拍照轴位 Y")},
+        {QStringLiteral("objAxisD"), QT_TRANSLATE_NOOP("AsmInspectorRows", "对象拍照轴位 D")},
+        {QStringLiteral("objX"), QT_TRANSLATE_NOOP("AsmInspectorRows", "对象 X")},
+        {QStringLiteral("objY"), QT_TRANSLATE_NOOP("AsmInspectorRows", "对象 Y")},
+        {QStringLiteral("objD"), QT_TRANSLATE_NOOP("AsmInspectorRows", "对象角度 D")},
+        {QStringLiteral("tarX"), QT_TRANSLATE_NOOP("AsmInspectorRows", "目标 X")},
+        {QStringLiteral("tarY"), QT_TRANSLATE_NOOP("AsmInspectorRows", "目标 Y")},
+        {QStringLiteral("tarD"), QT_TRANSLATE_NOOP("AsmInspectorRows", "目标角度 D")},
+        {QStringLiteral("a0X"), QT_TRANSLATE_NOOP("AsmInspectorRows", "输出基准轴位 X")},
+        {QStringLiteral("a0Y"), QT_TRANSLATE_NOOP("AsmInspectorRows", "输出基准轴位 Y")},
+        {QStringLiteral("a0D"), QT_TRANSLATE_NOOP("AsmInspectorRows", "输出基准轴位 D")},
+        {QStringLiteral("rawX"), QT_TRANSLATE_NOOP("AsmInspectorRows", "产品位姿 X")},
+        {QStringLiteral("rawY"), QT_TRANSLATE_NOOP("AsmInspectorRows", "产品位姿 Y")},
+        {QStringLiteral("rawD"), QT_TRANSLATE_NOOP("AsmInspectorRows", "产品位姿 D")},
+        {QStringLiteral("platX"), QT_TRANSLATE_NOOP("AsmInspectorRows", "平台位姿 X")},
+        {QStringLiteral("platY"), QT_TRANSLATE_NOOP("AsmInspectorRows", "平台位姿 Y")},
+        {QStringLiteral("platD"), QT_TRANSLATE_NOOP("AsmInspectorRows", "平台位姿 D")},
+        {QStringLiteral("branch"), QT_TRANSLATE_NOOP("AsmInspectorRows", "求解分支")},
+        {QStringLiteral("n"), QT_TRANSLATE_NOOP("AsmInspectorRows", "参与点数")},
+        {QStringLiteral("originX"), QT_TRANSLATE_NOOP("AsmInspectorRows", "料坐标系原点 X")},
+        {QStringLiteral("originY"), QT_TRANSLATE_NOOP("AsmInspectorRows", "料坐标系原点 Y")},
+        {QStringLiteral("originDeg"), QT_TRANSLATE_NOOP("AsmInspectorRows", "料坐标系角度")},
+        {QStringLiteral("span"), QT_TRANSLATE_NOOP("AsmInspectorRows", "Mark 间距")},
+        {QStringLiteral("shotX"), QT_TRANSLATE_NOOP("AsmInspectorRows", "拍照轴位 X")},
+        {QStringLiteral("shotY"), QT_TRANSLATE_NOOP("AsmInspectorRows", "拍照轴位 Y")},
+        {QStringLiteral("shotD"), QT_TRANSLATE_NOOP("AsmInspectorRows", "拍照轴位 D")},
+        {QStringLiteral("slot"), QT_TRANSLATE_NOOP("AsmInspectorRows", "槽")},
+    };
+    const auto it = s_map.constFind(strKey);   // 20261021 ZJH 查表
+    return it == s_map.cend() ? QString() : QCoreApplication::translate("AsmInspectorRows", it.value());
+}
+
+void asmLabelRows(QVector<AsmFieldRow>* pRows, const QHash<QString, QString>& mapLabels,
+                  const QHash<QString, QHash<QString, QString>>& mapEnumTexts, bool bInputs) {
+    if (!pRows) return;
+    for (AsmFieldRow& r : *pRows) {
+        r.strLabel = mapLabels.value(r.strKey);                         // 20261021 ZJH 注册表的显示名
+        if (r.strLabel.isEmpty() && bInputs) r.strLabel = asmInputLabel(r.strKey);   // 20261021 ZJH 输入：对照表
+        const auto itE = mapEnumTexts.constFind(r.strKey);              // 20261021 ZJH 枚举：值换成文字
+        if (itE == mapEnumTexts.cend()) continue;
+        QStringList lstParts = r.strValue.split(QStringLiteral(" → "));   // i18n: skip（「旧 → 新」的分隔）
+        for (QString& strPart : lstParts) strPart = itE->value(strPart, strPart);   // 20261021 ZJH 认得的换、不认得的原样
+        r.strValue = lstParts.join(QStringLiteral(" → "));                 // i18n: skip
+    }
+}
+
 QString asmNodeDescription(const QString& strNode) {
     using namespace assembly;
     // 20261011 ZJH 门：一个说法
@@ -115,7 +193,7 @@ QString asmNodeDescription(const QString& strNode) {
                                                                "示教（动作 7）把料坐标系与抓取位姿记进朝向所在的槽，拾取（动作 8）按示教时的相对关系算新的抓取位姿——只算不走，"
                                                                "机械手 / PLC 拿去自己走、抓、抬；没示教的槽回 NG（不回落 0 槽）");
     }
-    return QCoreApplication::translate("AsmInspectorRows", "这个节点不是主干工步：参数在「参数」页改，结果在「结果」页看");
+    return QCoreApplication::translate("AsmInspectorRows", "这个节点不是主干工步：参数在面板上沿的页签改，结果在「全部结果」页看");
 }
 
 QStringList asmAuditRows(const QStringList& lstLines, const QString& strStation, const QString& strNode, int nMax) {

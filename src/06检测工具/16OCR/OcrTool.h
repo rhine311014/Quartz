@@ -1,9 +1,11 @@
 #pragma once
 #include "OcrParams.h"
 #include "OcvTemplates.h"   // 20260930 ZJH P8b 字模比对
+#include "OcrDeep.h"        // 20261027 ZJH A1-a1b 深度 OCR
 #include "ITool.h"
 #include <HalconCpp.h>
 namespace quartz::tools {
+// 20261027 ZJH A1-a1b：加了 engine——传统字体（下面这段说的）/ 深度 OCR（OcrDeep.h）；判定与输出字段两种共用
 // 20260905 ZJH OCR（T1 设计 §5.6，第三个追溯类算子）：经典 OCR（字符分割 + HALCON 预训练字体识别），不做 Deep OCR
 // （HDlModelOcr 需要 DL 运行时，与 S6 解耦，v1 加一个 engine 参数即可平滑升级，现在加是 YAGNI）。
 // 字体句柄按字体名缓存（读字体是磁盘 IO，每帧读会把节拍拖垮）；.omc→HOCRMlp+DoOcrMultiClassMlp，
@@ -14,7 +16,7 @@ public:
     static QString staticTypeName() { return QStringLiteral("Ocr"); }
     QString typeName() const override { return staticTypeName(); }
     QString displayName() const override { return QStringLiteral("OCR"); }
-    QString category() const override { return QStringLiteral("追溯"); }
+    QString category() const override { return QStringLiteral("AI"); }   // 20261027 ZJH A1：原「追溯」
     const QVector<abi::ParamSpec>& paramSpecs() const override { return OcrParams::specs(); }
     QVector<abi::FieldDesc> outputFields() const override;
     bool applyParams(const abi::ParamSet& params, QString* pErr) override;
@@ -33,5 +35,6 @@ private:
     bool               m_bParamsEverSet = false;
     int                m_nLastOcvTeach = 0;
     bool               m_bOcvTeachPending = false;
+    DeepOcrEngine      m_deep;   // 20261027 ZJH A1-a1b 深度 OCR（模型档 + 设备不变不重建）
 };
 }

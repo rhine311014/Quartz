@@ -2089,3 +2089,110 @@ TEST_CASE("形状匹配 讲义精读 P2: 彩色图查找与训练同样先转灰
     REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
     CHECK(rig.b("found"));
 }
+
+// 20261026 ZJH P2-t1（设计 docs/superpowers/specs/2026-10-26-quartz-p2t-template-params-design.md 裁定 P2t-2）：训练摘要补上这次实际用的值——
+// 模板页「自动值」读它（原来只显示原始的 0）。角步、首层 / 顶层点数、训练耗时每次都写；从轮廓建模另写最短轮廓与幅值和的实际门槛
+TEST_CASE("P2-t1 shape match training summary records what training actually used: angle step, point counts, train time; contour mode adds the min contour length and magnitude") {
+    const QString strDir = tempDir("applied");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ap.png");
+    HImage img;
+    img.GenImageConst("byte", 640, 480);
+    img = img.ScaleImage(0.0, 30.0);
+    HRegion body;  body.GenRectangle1(120.0, 150.0, 359.0, 489.0);
+    HRegion notch; notch.GenRectangle1(120.0, 150.0, 199.0, 229.0);
+    img = img.PaintRegion(body.Difference(notch), 220.0, "fill");
+    img.WriteImage("png", 0, strRef.toStdString().c_str());
+    ToolRegistry registry;
+    QString strErr;
+    const auto fnJson = [&strDir]() {   // 20261026 ZJH 读落盘的摘要
+        QFile f(strDir + QStringLiteral("/ap.model.json"));
+        if (!f.open(QIODevice::ReadOnly)) return QJsonObject();
+        return QJsonDocument::fromJson(f.readAll()).object();
+    };
+    const QVariantMap roi{{"r1", 100.0}, {"c1", 130.0}, {"r2", 380.0}, {"c2", 510.0}};   // 20261026 ZJH 周长 2 × (280 + 380) = 1320
+    {   // 20261026 ZJH 从图建模：角步 / 点数 / 耗时；没有轮廓筛的两项
+        std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+        REQUIRE(pTool);
+        ParamSet ps;
+        ps.set("refImage", strRef);
+        ps.set("modelRoi", roi);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        const QJsonObject o = fnJson();
+        REQUIRE_FALSE(o.isEmpty());
+        CHECK(o.value(QStringLiteral("angleStepApplied")).toDouble() > 0.0);
+        CHECK(o.value(QStringLiteral("pointsBottom")).toInteger() > 0);
+        CHECK(o.value(QStringLiteral("pointsTop")).toInteger() > 0);
+        CHECK(o.value(QStringLiteral("pointsTop")).toInteger() <= o.value(QStringLiteral("pointsBottom")).toInteger());   // 20261026 ZJH 顶层点少
+        CHECK(o.contains(QStringLiteral("trainMs")));
+        CHECK(o.value(QStringLiteral("trainMs")).toInteger() >= 0);
+        CHECK_FALSE(o.contains(QStringLiteral("minContourLenApplied")));
+    }
+    {   // 20261026 ZJH 从轮廓建模、两项都自动：最短轮廓 = 周长 / 20 = 66；幅值和是每点门槛 1.5 × 轮廓低阈（缺省 20）
+        std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+        REQUIRE(pTool);
+        ParamSet ps;
+        ps.set("refImage", strRef);
+        ps.set("modelRoi", roi);
+        ps.set("modelSource", QStringLiteral("contour"));
+        ps.set("minContourLen", 0.0);
+        ps.set("minContourMag", 0.0);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        const QJsonObject o = fnJson();
+        CHECK(o.value(QStringLiteral("minContourLenApplied")).toDouble() == doctest::Approx(66.0));
+        CHECK(o.value(QStringLiteral("minContourMagAuto")).toBool());
+        CHECK(o.value(QStringLiteral("minContourMagApplied")).toDouble() == doctest::Approx(30.0));
+    }
+    {   // 20261026 ZJH 手填的照写：最短轮廓 40、幅值和 900（整条的和，不是每点门槛）
+        std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+        REQUIRE(pTool);
+        ParamSet ps;
+        ps.set("refImage", strRef);
+        ps.set("modelRoi", roi);
+        ps.set("modelSource", QStringLiteral("contour"));
+        ps.set("minContourLen", 40.0);
+        ps.set("minContourMag", 900.0);
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        const QJsonObject o = fnJson();
+        CHECK(o.value(QStringLiteral("minContourLenApplied")).toDouble() == doctest::Approx(40.0));
+        CHECK_FALSE(o.value(QStringLiteral("minContourMagAuto")).toBool());
+        CHECK(o.value(QStringLiteral("minContourMagApplied")).toDouble() == doctest::Approx(900.0));
+    }
+}
+
+// 20261026 ZJH P2-t1 评审：摘要里的首层点数就是模型轮廓文件的点数；角步是度（0.01–5 之间，不是弧度）
+TEST_CASE("P2-t1 shape match summary point count equals the contour file and the angle step is in degrees") {
+    const QString strDir = tempDir("applied2");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ap2.png");
+    HImage img;
+    img.GenImageConst("byte", 640, 480);
+    img = img.ScaleImage(0.0, 30.0);
+    HRegion body;  body.GenRectangle1(120.0, 150.0, 359.0, 489.0);
+    img = img.PaintRegion(body, 220.0, "fill");
+    img.WriteImage("png", 0, strRef.toStdString().c_str());
+    ToolRegistry registry;
+    QString strErr;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    ParamSet ps;
+    ps.set("refImage", strRef);
+    ps.set("modelRoi", QVariantMap{{"r1", 100.0}, {"c1", 130.0}, {"r2", 380.0}, {"c2", 510.0}});
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    QFile f(strDir + QStringLiteral("/ap2.model.json"));
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    HXLDCont cont;
+    cont.ReadObject((strDir + QStringLiteral("/ap2.contours.hobj")).toStdString().c_str());
+    qint64 nPts = 0;   // 20261026 ZJH 轮廓文件里的点数
+    for (Hlong i = 1; i <= cont.CountObj(); ++i) {
+        HTuple htR, htC;
+        cont.SelectObj(i).GetContourXld(&htR, &htC);
+        nPts += htR.Length();
+    }
+    CHECK(o.value(QStringLiteral("pointsBottom")).toInteger() == nPts);
+    const double dStep = o.value(QStringLiteral("angleStepApplied")).toDouble();
+    CHECK(dStep > 0.01);
+    CHECK(dStep < 5.0);
+}

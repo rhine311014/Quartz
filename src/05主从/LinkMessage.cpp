@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QSet>
+#include <cmath>   // 20261019 ZJH Q13f 评审 B-M8：心跳 line 段核整数（std::floor）
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::link {
@@ -458,6 +459,14 @@ QByteArray HeartbeatMsg::toPayload() const {
             fv.insert(it.key(), static_cast<double>(it.value()));
         o.insert(QStringLiteral("flowVersions"), fv);
     }
+    // 20261018 ZJH Q13f-T1：产线状态段（只在有时写：老版本主机照规矩忽略多余字段）
+    if (bHasLine) {
+        QJsonObject ln;                                                      // 20261018 ZJH line 段
+        ln.insert(QStringLiteral("code"), nLineCode);                        // 20261018 ZJH 状态码
+        ln.insert(QStringLiteral("bits"), static_cast<int>(nLineBits));      // 20261018 ZJH 状态位
+        if (!strLineError.isEmpty()) ln.insert(QStringLiteral("error"), strLineError);   // 20261018 ZJH 出错原因（有才写）
+        o.insert(QStringLiteral("line"), ln);                                // 20261018 ZJH 挂进心跳
+    }
     return dump(o);
 }
 
@@ -496,6 +505,29 @@ bool HeartbeatMsg::fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QS
             if (!it.value().isDouble()) { if (pErr) *pErr = QStringLiteral("flowVersions.%1 应为数字").arg(it.key()); return false; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
             m.mapFlowVersion.insert(it.key(), static_cast<quint32>(it.value().toDouble()));
         }
+    }
+    // 20261018 ZJH Q13f-T1：产线状态段。缺 = 不知道（老版本从机）；写了就要是对象、code / bits 是数、error（可缺）是字符串
+    const QJsonValue vLine = o.value(QStringLiteral("line"));
+    if (!vLine.isUndefined() && !vLine.isNull()) {  // 20261019 ZJH 写了 line 段才核
+        // 20261018 ZJH 不是对象：拒（只进日志，i18n: skip）
+        if (!vLine.isObject()) { if (pErr) *pErr = QStringLiteral("字段 line 应为对象"); return false; }   // i18n: skip（只进日志）
+        const QJsonObject ln = vLine.toObject();                       // 20261018 ZJH line 段
+        const QJsonValue vCode = ln.value(QStringLiteral("code"));     // 20261018 ZJH 状态码
+        const QJsonValue vBits = ln.value(QStringLiteral("bits"));     // 20261018 ZJH 状态位
+        const QJsonValue vErr = ln.value(QStringLiteral("error"));     // 20261018 ZJH 出错原因（可缺）
+        // 20261018 ZJH code / bits 缺或不是数：拒
+        if (!vCode.isDouble() || !vBits.isDouble()) { if (pErr) *pErr = QStringLiteral("字段 line.code / line.bits 应为数字"); return false; }   // i18n: skip（只进日志）
+        // 20261018 ZJH error 写了却不是字符串：拒
+        if (!vErr.isUndefined() && !vErr.isNull() && !vErr.isString()) { if (pErr) *pErr = QStringLiteral("字段 line.error 应为字符串"); return false; }   // i18n: skip（只进日志）
+        // 20261019 ZJH Q13f 评审 B-M8：code 要是 int 范围内的整数、bits 要是 0–65535 的整数——原来 toInt 对非整数静默回 0、bits 超 16 位静默截断（文件头：绝不静默退化）
+        const double dCode = vCode.toDouble();   // 20261019 ZJH 状态码原值
+        const double dBits = vBits.toDouble();   // 20261019 ZJH 状态位原值
+        if (dCode != std::floor(dCode) || dCode < -2147483648.0 || dCode > 2147483647.0) { if (pErr) *pErr = QStringLiteral("字段 line.code 应为整数"); return false; }   // i18n: skip（只进日志）
+        if (dBits != std::floor(dBits) || dBits < 0.0 || dBits > 65535.0) { if (pErr) *pErr = QStringLiteral("字段 line.bits 应为 0–65535 的整数"); return false; }   // i18n: skip（只进日志）
+        m.bHasLine = true;                                             // 20261018 ZJH 知道了
+        m.nLineCode = static_cast<int>(dCode);                         // 20261018 ZJH 状态码（上面核过是 int 范围的整数）
+        m.nLineBits = static_cast<quint16>(dBits);                     // 20261018 ZJH 状态位（16 位；上面核过范围）
+        m.strLineError = vErr.toString();                              // 20261018 ZJH 原因（缺 = 空）
     }
     *pOut = m;
     return true;

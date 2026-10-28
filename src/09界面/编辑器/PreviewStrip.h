@@ -102,14 +102,19 @@ public:
     void clearRoiFields();                              // 收起数值框，像素读数回来
 
     // 20261012 ZJH Q5 easyTouch：「取样」开关与「调优」按钮（ROI 按钮右边；只有启用了框选工具的那份预览条才露，见 setRoiBarEnabled）。
-    // bAvailable 假 = 两颗都灰、提示写 strWhy（不是卡尺 / 找圆 / 拟合直线、正在框选……）；bActive = 取样开着（按钮按下）
-    void setTouchState(bool bAvailable, bool bActive, const QString& strWhy);
+    // bAvailable 假 = 两颗都灰、提示写 strWhy（工具不支持取样、正在编辑掩模……）；bActive = 取样开着（按钮按下）
+    // 20261021 ZJH Q16b：bTunable 假 = 「调优」单独灰（斑点 / 读码 / OCR 能取样、没有一键调优，取舍 B-c）；strTouchTip 非空 = 取样按钮按工具写的提示
+    //（斑点的 Ctrl 是放宽）。两个参数有缺省，老调用方不变
+    void setTouchState(bool bAvailable, bool bActive, const QString& strWhy, bool bTunable = true, const QString& strTouchTip = QString());
     bool touchButtonEnabled() const;   // 用例读
     bool touchButtonChecked() const;   // 用例读
     bool tuneButtonEnabled() const;    // 用例读
     QString touchButtonTip() const;    // 用例读
     void clickTouchButton();           // 用例按（与用户点同一条路）
     void clickTuneButton();            // 用例按
+    // 20261021 ZJH Q17 交测后用户 21:31：装配节点工作区用不着图上编辑——藏掉 ROI、取样、调优（缩放留着）；假 = 照常
+    void setEditToolsHidden(bool bHidden);
+    bool editToolsShown() const;       // 20261021 ZJH 用例看：三颗都露着（不管灰不灰）
 
 signals:
     void roiToolClicked(const QString& strKey);   // 20260930 ZJH 选了某个区域参数（宿主据此进入画框）
@@ -181,6 +186,7 @@ private:
     QPushButton*  m_pBtnRoiCancel  = nullptr;   // 「取消」
     QToolButton*  m_pBtnTouch      = nullptr;   // 20261012 ZJH Q5「取样」开关（QToolButton：Fusion 下 QPushButton 有 80 px 下限，标题行放不下）
     QToolButton*  m_pBtnTune       = nullptr;   // 20261012 ZJH Q5「调优」（一键调优）
+    bool          m_bEditToolsHidden = false;   // 20261021 ZJH Q17：装配节点工作区藏掉 ROI / 取样 / 调优
     QWidget*      m_pRoiNums       = nullptr;   // 数值框的容器（框的时候顶替像素读数）
     QVector<QLabel*>         m_vecRoiNumLabels;   // 数值框前的短名
     QVector<QDoubleSpinBox*> m_vecRoiNumSpins;    // 数值框

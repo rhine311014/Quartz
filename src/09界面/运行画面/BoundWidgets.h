@@ -5,6 +5,7 @@
 // 绑到哪由布局文件里的 config 说（工位 / 来源键 / 动作），RunWindow 按记录的工位名分发（feedBound）。
 // 「单工位画面」控件不在这里：它就是一个 StationTile，RunWindow 直接建
 #include "RecordView.h"
+#include "LineStateView.h"   // 20261019 ZJH Q14b：ActionButtonState（动态按钮的可点 / 字 / 悬停）
 
 #include <QString>
 #include <QVariantMap>
@@ -40,10 +41,12 @@ class IndicatorPanel : public QWidget {
 public:
     enum class State { None, Ok, Ng, Warn };   // 20260929 ZJH P5d：Warn = 提示（琥珀灯）
     explicit IndicatorPanel(QWidget* pParent = nullptr);
-    void configure(const QVariantMap& cfg);   // station / source（空 = 整个工位的判定）/ label
+    void configure(const QVariantMap& cfg);   // station / source（空 = 整个工位的判定）/ label；20261019 ZJH Q14c：expose（非空时盖过工位 / 结果键）
     QString station() const { return m_strStation; }
-    void feed(const RecordView& v);
+    void feed(const RecordView& v);   // 20261019 ZJH 按工位 / 结果键（连了开放项的灯运行画面不调它，改由 setExposeLight 交）
     State state() const { return m_state; }
+    QString exposeName() const { return m_strExpose; }   // 20261019 ZJH Q14c：连的开放项名（空 = 按工位 / 结果键）
+    void setExposeLight(State s, const QString& strTip);   // 20261019 ZJH Q14c：交此刻的灯与悬停（没变不重画）
 
 protected:
     void paintEvent(QPaintEvent* pEvent) override;   // 大圆灯 + 下方文字
@@ -52,20 +55,34 @@ private:
     QString m_strStation, m_strSource, m_strLabel;
     QString m_strCount;   // 20260928 ZJH ⑤b P3c：灯下小字「5/6 个」（逐个检测时才有）
     State   m_state = State::None;
+    QString m_strExpose;   // 20261019 ZJH Q14c：连的开放项名
 };
 
 class ButtonPanel : public QWidget {
     Q_OBJECT
 public:
     explicit ButtonPanel(QWidget* pParent = nullptr);
-    void configure(const QVariantMap& cfg);   // action / label
+    void configure(const QVariantMap& cfg);   // action / label / station（20261019 ZJH Q14b：金标巡检巡哪个工位）
     QString actionKey() const { return m_strAction; }
+    QString station() const { return m_strStation; }   // 20261019 ZJH Q14b：巡检工位（只有金标巡检用；空 = 精度体检的第一个工位）
+    // 20261019 ZJH Q14b（设计 R5 / R6）：动态按钮（启停、金标巡检）按产线此刻的状态换字、可点、悬停。
+    // 字空 = 不换字；用户填了标题时只换可点与悬停，除非 bOverrideLabel（巡检中变「中止巡检」）。动作键认不出时永远灰
+    void setActionState(const ActionButtonState& st);
+    QString text() const;          // 20261019 ZJH Q14b：此刻按钮上的字（用例核对）
+    bool buttonEnabled() const;    // 20261019 ZJH Q14b：此刻可不可点
+    QString tip() const;           // 20261019 ZJH Q14b：此刻的悬停
 
 signals:
-    void actionRequested(const QString& strActionKey);   // 被按了：带动作键，RunWindow 去做
+    // 被按了：带动作键，RunWindow 去做。20261019 ZJH Q14b：再带巡检工位（金标巡检巡哪个；别的动作不看它）
+    void actionRequested(const QString& strActionKey, const QString& strStation);
 
 private:
     QString      m_strAction;
+    QString      m_strStation;          // 20261019 ZJH Q14b：巡检工位
+    QString      m_strBaseText;         // 20261019 ZJH Q14b：不换字时显示的字（用户的标题，没填 = 动作名）
+    bool         m_bUserLabel = false;  // 20261019 ZJH Q14b：用户填了标题（动态按钮只换可点、不换字）
+    ActionButtonState m_stLast;         // 20261019 ZJH Q14b 评审 A-M3：上一次收到的动态状态（一样就不重设）
+    bool         m_bHasState = false;   // 20261019 ZJH 收到过动态状态（configure 之后清：属性变了要重设）
     QPushButton* m_pButton = nullptr;
 };
 

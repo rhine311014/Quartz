@@ -4,7 +4,9 @@
 #include "Audit.h"           // 20261015 ZJH 缺省审计出口
 #include "Logger.h"          // 20261015 ZJH QZ_LOGx
 #include "RecipeManager.h"   // 20261015 ZJH 换型接入
+#include "ResponsiveWait.h"  // 20261021 ZJH HC13-P2：界面线程在局部循环里等装配器时也算忙
 
+#include <QCoreApplication>   // 20261019 ZJH Q13f 评审 A-M5：受控来源的界面说法（translate）
 #include <QMutex>     // 20261015 ZJH Q13d：交接箱的锁
 #include <QPointer>
 #include <QTimer>
@@ -27,6 +29,31 @@ QString releaseReasonName(ReleaseReason eWhy) {
 // 20261015 ZJH 「出错：原因」——审计「到」那一栏（原因是步骤给的界面语言原文）
 QString errorTo(const QString& strWhy) {
     return QStringLiteral("出错：") + strWhy;   // i18n: skip
+}
+
+// 20261018 ZJH Q13e-T1：受控来源 → 位（只认 PLC / IO / 主机；别的来源回 0 = 不是控制方）
+quint8 remoteBitOf(LineSource eSource) {
+    if (eSource == LineSource::Plc) return 0x01;   // 20261018 ZJH 产线控制块
+    if (eSource == LineSource::Io) return 0x02;    // 20261018 ZJH IO 控制线
+    if (eSource == LineSource::Link) return 0x04;  // 20261018 ZJH Q13f-T2（设计 R4）：主机（本机是从机）
+    if (eSource == LineSource::Plugin) return 0x08;   // 20261020 ZJH Q15a（R6）：运行着的 control 通讯插件实例
+    return 0;                                      // 20261018 ZJH 别的来源：不算
+}
+
+// 20261019 ZJH Q13f 评审 A-M5：受控来源的说法。bUi = 界面用（「主机」翻译）；审计与日志用原文——「主机」不随界面语言变，与 PLC / IO 同一口径（P6-g）
+QString remoteSourcesOf(quint8 nMask, bool bUi) {
+    QStringList lst;   // 20261018 ZJH Q13f-T2：在的那几份，按 PLC → IO → 主机 的次序
+    if (nMask & remoteBitOf(LineSource::Plc)) lst << QStringLiteral("PLC");   // 20261018 ZJH Q13e-T1：产线控制块那一份在（信号源名，不翻译；i18n: skip）
+    if (nMask & remoteBitOf(LineSource::Io)) lst << QStringLiteral("IO");     // 20261018 ZJH IO 控制线那一份在（i18n: skip）
+    if (nMask & remoteBitOf(LineSource::Link)) {   // 20261018 ZJH Q13f-T2：主机那一份在（本机是从机）
+        if (bUi) lst << QCoreApplication::translate("quartz::vision::LineRuntime", "主机");   // 20261019 ZJH 界面：翻译
+        else lst << QStringLiteral("主机");   // 20261019 ZJH 审计 / 日志：原文（i18n: skip）
+    }
+    if (nMask & remoteBitOf(LineSource::Plugin)) {   // 20261020 ZJH Q15a：通讯插件那一份在
+        if (bUi) lst << QCoreApplication::translate("quartz::vision::LineRuntime", "通讯插件");   // 20261020 ZJH 界面：翻译
+        else lst << QStringLiteral("通讯插件");   // 20261020 ZJH 审计 / 日志：原文（i18n: skip）
+    }
+    return lst.join(QStringLiteral(" + "));   // 20261018 ZJH 「PLC + IO」「主机」…；不受控 = 空
 }
 
 }   // namespace
@@ -127,14 +154,17 @@ bool LineRuntime::running() const {
 bool LineRuntime::busy() const {
     // 20261015 ZJH 同步动作在做、优雅停止在等、换型在进行，都算忙
     // 20261015 ZJH Q13d：停止在等这一单做完也算忙（单次运行本身不算：停止 / 中止要收得进来）
-    return !m_strBusyWhat.isEmpty() || m_bGraceful || m_bSwitching || m_bSingleStopping;
+    // 20261021 ZJH HC13-P2（设计 R2-5）：界面线程正在局部循环里等装配器收尾 / 开相机（ResponsiveWait）也算忙——不在 BusyScope 里的那几条路
+    //（单次运行收尾、从机收推送补装）进去的等待，局部循环里排进来的命令照样挡住，不让 startAll / build 重入一个正在停的装配器
+    return !m_strBusyWhat.isEmpty() || m_bGraceful || m_bSwitching || m_bSingleStopping || foundation::ResponsiveWait::active();
 }
 
 // 20261015 ZJH Q13d：忙时这条命令该不该被挡（停止在等单次运行时，中止 / 停机 / 复位放行）
 bool LineRuntime::busyBlocks(LineCommand eCmd) const {
     if (!busy()) return false;   // 20261015 ZJH 不忙：不挡
     // 20261015 ZJH 唯一的忙是停止在等单次运行做完（没有同步动作、优雅停止、换型）
-    const bool bOnlySingleStop = m_bSingleStopping && m_strBusyWhat.isEmpty() && !m_bGraceful && !m_bSwitching;
+    // 20261021 ZJH HC13-P2（评审 A-N9）：局部循环里等装配器时不算「只是停止在等单次」——那时中止 / 停机 / 复位进来同样要挡
+    const bool bOnlySingleStop = m_bSingleStopping && m_strBusyWhat.isEmpty() && !m_bGraceful && !m_bSwitching && !foundation::ResponsiveWait::active();
     // 20261015 ZJH 这几条要能抢在停止前面：中止立即收尾；停机 / 复位先中止这一单（挂着的停止一并回成功）
     if (bOnlySingleStop && (eCmd == LineCommand::Abort || eCmd == LineCommand::Halt || eCmd == LineCommand::Reset)) return false;
     return true;   // 20261015 ZJH 其余照挡
@@ -145,6 +175,7 @@ QString LineRuntime::busyWhat() const {
     if (m_bGraceful) return tr("停止中：等动作做完");                    // 20261015 ZJH 优雅停止在等
     if (m_bSwitching) return tr("换型中：%1").arg(m_strSwitchWhat);      // 20261015 ZJH 换型
     if (m_bSingleStopping) return tr("停止中：等这一单做完");            // 20261015 ZJH Q13d：停止在等单次运行做完
+    if (foundation::ResponsiveWait::active()) return tr("等设备收尾");   // 20261021 ZJH HC13-P2：局部循环里等装配器
     return QString();                                                    // 20261015 ZJH 不忙
 }
 
@@ -153,6 +184,7 @@ QString LineRuntime::busyLabel() const {
     if (m_bGraceful) return tr("停止中");                   // 20261015 ZJH 优雅停止在等
     if (m_bSwitching) return tr("换型中");                  // 20261015 ZJH 换型
     if (m_bSingleStopping) return tr("停止中");             // 20261015 ZJH Q13d：停止在等单次运行做完
+    if (foundation::ResponsiveWait::active()) return tr("等设备收尾");   // 20261021 ZJH HC13-P2：局部循环里等装配器
     return QString();                                       // 20261015 ZJH 不忙
 }
 
@@ -168,11 +200,16 @@ quint16 LineRuntime::statusBits() const {
 // 写入权限（设计 §5）
 // ---------------------------------------------------------------------------
 
-void LineRuntime::setRemoteControlled(bool bOn) {
-    if (m_bRemote == bOn) return;   // 20261015 ZJH 没变
-    m_bRemote = bOn;                // 20261015 ZJH 受不受 PLC 控制
-    // 20261015 ZJH 控制块停用了：接管随之结束（没有 PLC 可交还，本机直接控制）
-    if (!bOn && m_bTakenOver) {
+// 20261018 ZJH Q13e-T1：按来源置 / 撤受控的那一份（见头文件）；一份都不剩时接管随之结束
+void LineRuntime::setRemoteControlled(LineSource eSource, bool bOn) {
+    const quint8 nBit = remoteBitOf(eSource);   // 20261018 ZJH Q13e-T1：这一份的位
+    if (nBit == 0) return;                      // 20261018 ZJH 只认 PLC / IO / 主机
+    const quint8 nMask = bOn ? quint8(m_nRemoteMask | nBit) : quint8(m_nRemoteMask & ~nBit);   // 20261018 ZJH 只动自己那一份
+    if (nMask == m_nRemoteMask) return;   // 20261015 ZJH 没变
+    m_nRemoteMask = nMask;                // 20261018 ZJH 记下此刻的受控来源
+    // 20261015 ZJH 控制块停用了：接管随之结束（没有 PLC 可交还，本机直接控制）。
+    // Q13e-T1：要一份都不剩才结束——PLC 控制块停了、IO 控制线还在，接管照旧（原来一停就把整条线的受控与接管都撤了）
+    if (m_nRemoteMask == 0 && m_bTakenOver) {
         m_bTakenOver = false;
         m_strTakenBy.clear();
         m_eOrigin = TakeOverOrigin::Manual;
@@ -180,10 +217,21 @@ void LineRuntime::setRemoteControlled(bool bOn) {
     emit stateChanged();   // 20261015 ZJH 控制方变了
 }
 
+// 20261018 ZJH Q13e-T1：这一份受控在不在
+bool LineRuntime::remoteControlledBy(LineSource eSource) const {
+    const quint8 nBit = remoteBitOf(eSource);           // 20261018 ZJH Q13e-T1：这一份的位
+    return nBit != 0 && (m_nRemoteMask & nBit) != 0;    // 20261018 ZJH 只认 PLC / IO / 主机，且这一份在
+}
+
+// 20261018 ZJH Q13e-T1：此刻受谁控制的说法（界面与审计里原来写死的「PLC」按它写）
+QString LineRuntime::remoteSourcesText() const {
+    return remoteSourcesOf(m_nRemoteMask, true);   // 20261019 ZJH Q13f 评审 A-M5：界面用（审计与日志在本文件里取原文那一份）
+}
+
 bool LineRuntime::uiMayControl(QString* pWhy) const {
-    // 20261015 ZJH 受 PLC 控制且没接管：界面不能管生命周期
-    if (m_bRemote && !m_bTakenOver) {
-        if (pWhy) *pWhy = tr("产线由 PLC 控制：接管后才能在本机操作");
+    // 20261015 ZJH 受 PLC 控制且没接管：界面不能管生命周期（Q13e-T1：受控方按此刻的来源写）
+    if (remoteControlled() && !m_bTakenOver) {
+        if (pWhy) *pWhy = tr("产线由 %1 控制：接管后才能在本机操作").arg(remoteSourcesText());   // 20261018 ZJH 原因里写此刻的控制方
         return false;
     }
     return true;   // 20261015 ZJH 不受控，或已接管
@@ -191,8 +239,9 @@ bool LineRuntime::uiMayControl(QString* pWhy) const {
 
 bool LineRuntime::takeOver(const QString& strUser, TakeOverOrigin eOrigin, QString* pWhy) {
     // 20261015 ZJH 不受控就没有「接管」这回事
-    if (!m_bRemote) {
-        if (pWhy) *pWhy = tr("没有启用产线控制块：本机直接控制，不需要接管");
+    if (!remoteControlled()) {
+        // 20261018 ZJH Q13e-T1：控制方一个都没有（Q13f：加主机）
+        if (pWhy) *pWhy = tr("没有启用产线控制块或 IO 控制线、也不受主机控制：本机直接控制，不需要接管");
         return false;
     }
     if (m_bTakenOver) return true;   // 20261015 ZJH 已接管：不改接管人与来源
@@ -204,8 +253,8 @@ bool LineRuntime::takeOver(const QString& strUser, TakeOverOrigin eOrigin, QStri
     m_bTakenOver = true;      // 20261015 ZJH 接管
     m_strTakenBy = strUser;   // 20261015 ZJH 谁
     m_eOrigin = eOrigin;      // 20261015 ZJH 从哪来
-    // 20261015 ZJH 审计：从 PLC 到接管人
-    audit(LineCaller{LineSource::Ui, strUser}, QStringLiteral("接管产线"), QStringLiteral("PLC"), strUser);   // i18n: skip
+    // 20261015 ZJH 审计：从 PLC 到接管人（Q13e-T1：从此刻的控制方——PLC / IO / PLC + IO）
+    audit(LineCaller{LineSource::Ui, strUser}, QStringLiteral("接管产线"), remoteSourcesOf(m_nRemoteMask, false), strUser);   // i18n: skip（20261019 ZJH Q13f 评审 A-M5：审计取原文）
     QZ_LOGI("产线", QStringLiteral("界面接管产线：%1").arg(strUser));
     emit stateChanged();   // 20261015 ZJH 控制方变了
     return true;
@@ -217,10 +266,10 @@ void LineRuntime::release(ReleaseReason eWhy) {
     m_bTakenOver = false;
     m_strTakenBy.clear();
     m_eOrigin = TakeOverOrigin::Manual;
-    // 20261015 ZJH 审计：从接管人交还给 PLC，写明原因
+    // 20261015 ZJH 审计：从接管人交还给 PLC，写明原因（Q13e-T1：交还给此刻的控制方）
     audit(LineCaller{LineSource::Ui, strBy}, QStringLiteral("交还控制"), strBy,
-          QStringLiteral("PLC（%1）").arg(releaseReasonName(eWhy)));   // i18n: skip
-    QZ_LOGI("产线", QStringLiteral("交还 PLC 控制（%1）").arg(releaseReasonName(eWhy)));
+          QStringLiteral("%1（%2）").arg(remoteSourcesOf(m_nRemoteMask, false), releaseReasonName(eWhy)));   // i18n: skip（20261019 ZJH Q13f 评审 A-M5：审计取原文）
+    QZ_LOGI("产线", QStringLiteral("交还 %1 控制（%2）").arg(remoteSourcesOf(m_nRemoteMask, false), releaseReasonName(eWhy)));   // 20261018 ZJH 日志写明交还给哪一方、为什么
     emit stateChanged();   // 20261015 ZJH 控制方变了
 }
 
@@ -229,10 +278,12 @@ void LineRuntime::release(ReleaseReason eWhy) {
 // ---------------------------------------------------------------------------
 
 bool LineRuntime::accessAllows(const LineCaller& caller, LineResult* pRes) const {
-    // 20261015 ZJH PLC / IO 来的：界面接管着就不执行
-    if (caller.eSource == LineSource::Plc || caller.eSource == LineSource::Io) {
+    // 20261015 ZJH PLC / IO 来的：界面接管着就不执行（20261018 ZJH Q13f-T2：主机经链路发来的启动 / 停止同理；推送重装不经这里，见 reassemble）
+    // 20261020 ZJH Q15a（R6）：通讯插件同口径（照 MERLIC：Frontend 写权限期间通讯设备的执行命令被拒）
+    if (caller.eSource == LineSource::Plc || caller.eSource == LineSource::Io || caller.eSource == LineSource::Link || caller.eSource == LineSource::Plugin) {
         if (m_bTakenOver) {
-            *pRes = LineResult{false, linecode::kFrontendAccess, tr("界面已接管（%1）：PLC 命令不执行").arg(m_strTakenBy)};
+            // 20261018 ZJH Q13e-T1：说清是哪一方的命令（PLC / IO）
+            *pRes = LineResult{false, linecode::kFrontendAccess, tr("界面已接管（%1）：%2 命令不执行").arg(m_strTakenBy, lineActorOf(LineCaller{caller.eSource, QString()}))};
             return false;
         }
         return true;
@@ -245,7 +296,15 @@ bool LineRuntime::accessAllows(const LineCaller& caller, LineResult* pRes) const
             return false;
         }
     }
-    return true;   // 20261015 ZJH 开机 / 换型 / 主从：组合根内部的动作，不过写入权限（重装另有一道：reassemble 里按来源拦，Q13a 评审 A-I5）
+    return true;   // 20261015 ZJH 开机 / 换型：组合根内部的动作，不过写入权限（重装另有一道：reassemble 里按来源拦，Q13a 评审 A-I5）
+}
+
+bool LineRuntime::startGateAllows(QString* pWhy) const {
+    if (!m_fnStartGate) return true;   // 20261027 ZJH 没接闸：准
+    QString strWhy;
+    if (m_fnStartGate(&strWhy)) return true;   // 20261027 ZJH 闸开着
+    if (pWhy) *pWhy = strWhy.isEmpty() ? tr("现在不许启动生产") : strWhy;
+    return false;   // 20261027 ZJH 拦
 }
 
 bool LineRuntime::stateAllows(LineCommand eCmd, LineResult* pRes) const {
@@ -303,7 +362,11 @@ bool LineRuntime::stateAllows(LineCommand eCmd, LineResult* pRes) const {
         case LineCommand::StartContinuous:
             // 20261015 ZJH 只有就绪能启动（照 MERLIC：运行中再收启动也是「状态不允许」）
             switch (m_eState) {
-                case LineState::Ready:           return true;
+                case LineState::Ready: {
+                    QString strGateWhy;   // 20261027 ZJH A4-4：本机正在训练之类——六路启动同一句拒因
+                    if (!startGateAllows(&strGateWhy)) return refuse(strGateWhy);
+                    return true;
+                }
                 case LineState::Running:
                 case LineState::SingleExecution: return refuse(tr("产线已经在运行"));
                 case LineState::Initialized:     return refuse(m_bUnprepared ? tr("配方已卸载：先准备配方（或复位）") : tr("没有可运行的工位：先装好方案"));   // 20261015 ZJH 未装配：卸载态与没工位分开说
@@ -436,6 +499,8 @@ void LineRuntime::doStart(const LineCaller& caller, const LineArgs& args, const 
         if (fnDone) fnDone(LineResult{false, linecode::kStartFailed, strErr});
         return;
     }
+    // 20261020 ZJH Q15a（R7）：这条启动带的测量号 / 零件号——进运行中那一刻 syncJob 开连续作业时交汇集器、用过就清（起不来的走不到这里）
+    m_pendingTag = LineJobTag{args.strMeasId, args.strPartId};
     setState(LineState::Running);   // 20261015 ZJH 起来了
     flushBusyEnded();               // 20261015 ZJH 兜底（状态本来就是运行中时 setState 不发）
     audit(caller, lineCommandName(LineCommand::StartContinuous), lineStateName(eFrom), lineStateName(m_eState));
@@ -470,7 +535,7 @@ void LineRuntime::doSingleJob(const LineCaller& caller, const LineArgs& args, co
     m_bSingle = true;                      // 20261015 ZJH 单次运行进行中（状态推导不按「装配器在跑」推成运行中）
     m_nJobId = nJob;                       // 20261015 ZJH 运行中作业号
     m_singleCaller = caller;               // 20261015 ZJH 审计用
-    m_pResultHub->beginSingle(nJob, preparedRecipeNo(), lstStations);   // 20261015 ZJH 汇集器开单次作业（之后到的记录归它）
+    m_pResultHub->beginSingle(nJob, preparedRecipeNo(), lstStations, LineJobTag{args.strMeasId, args.strPartId});   // 20261015 ZJH 汇集器开单次作业（之后到的记录归它；Q15a：带测量号 / 零件号）
     bool bOk = false;   // 20261015 ZJH 起没起来
     QString strErr;     // 20261015 ZJH 起不来的原因
     {
@@ -507,12 +572,15 @@ void LineRuntime::doSingleJob(const LineCaller& caller, const LineArgs& args, co
 // 20261015 ZJH Q13d：汇集器说这一单并完了（经交接箱排到界面线程）
 void LineRuntime::onSingleDone(quint32 nJobId, quint32 nResultId, int nState) {
     if (!m_bSingle || nJobId != m_nJobId) return;   // 20261015 ZJH 不是这一单（超时 / 中止已收过尾，晚到的投递）：不管
+    // 20261021 ZJH HC13-P2（评审 A-I2）：这一单正在收尾（超时那条路停装配器时界面线程在局部循环里等，排着的完成回调被投递进来）——不再收第二遍
+    if (m_bSingleFinishing) return;
     finishSingle(nResultId, nState);                // 20261015 ZJH 收尾
 }
 
 // 20261015 ZJH Q13d：作业超时到点——补「失败」记录后当场收尾
 void LineRuntime::onSingleTimeout() {
     if (!m_bSingle || !m_pResultHub) return;   // 20261015 ZJH 已收尾
+    if (m_bSingleFinishing) return;            // 20261021 ZJH HC13-P2（评审 A-I2）：正在收尾（同 onSingleDone）
     // 20261015 ZJH 有参与工位没出记录：补一条「失败」（已到的值照填）；不进出错态、不报 PLC 错误码（设计 R4：照 MERLIC 丢帧发「失败」结果）
     // 20261015 ZJH Q13d 评审 A-M1：汇集器说没有在等的单次 = 最后一个工位刚好并完、完成回调已排进界面线程——不报超时，按它实际出的那一条当场收尾
     //（排着的完成回调到时按作业号认出收过尾、不管；不依赖它：回调万一没接上也不会卡在 72）
@@ -527,6 +595,14 @@ void LineRuntime::onSingleTimeout() {
 
 // 20261015 ZJH Q13d：单次运行正常收尾（做完 / 超时 / 中止）——停装配器、清作业与迭代参数、回就绪，停止在等就一并回它
 void LineRuntime::finishSingle(quint32 nResultId, int nState) {
+    // 20261021 ZJH HC13-P2（评审 A-I2）：收尾期间（下面停装配器时界面线程在 ResponsiveWait 的局部循环里等）排进来的完成回调 / 超时 / 别的收尾一律不重入——
+    // 原来界面线程被阻塞、回调晚到时 m_bSingle 已经是假；现在局部循环会把它投递进来，第二遍收尾会提前发「就绪」、审计记两条
+    if (m_bSingleFinishing) return;
+    struct FinishingScope {   // 20261021 ZJH 不论怎么出去都清
+        bool& b;
+        explicit FinishingScope(bool& r) : b(r) { b = true; }
+        ~FinishingScope() { b = false; }
+    } finishing(m_bSingleFinishing);
     m_pSingleTimer->stop();               // 20261015 ZJH 不再等
     m_eLastSingleOutcome = static_cast<LineResultState>(nState);   // 20261015 ZJH Q13d 评审 A-M8：记下怎么收的尾（发状态之前记好：界面刷新时读得到）
     const LineState eFrom = m_eState;     // 20261015 ZJH 之前（单次运行）
@@ -598,7 +674,8 @@ void LineRuntime::syncJob() {
     if (bRunning && !m_bContJob) {   // 20261015 ZJH 进运行中：开一个连续作业（不论谁起的：界面、PLC、开机、重装 / 换型后自动恢复）
         m_bContJob = true;   // 20261015 ZJH 连续作业已开
         m_nJobId = m_nNextJobId++;   // 20261015 ZJH 分作业号（进程内递增）
-        if (m_pResultHub) m_pResultHub->beginContinuous(m_nJobId, preparedRecipeNo(), m_steps.fnJobStations ? m_steps.fnJobStations() : QStringList());   // 20261015 ZJH 汇集器开连续作业（带配方号与参与工位）
+        if (m_pResultHub) m_pResultHub->beginContinuous(m_nJobId, preparedRecipeNo(), m_steps.fnJobStations ? m_steps.fnJobStations() : QStringList(), m_pendingTag);   // 20261015 ZJH 汇集器开连续作业（带配方号与参与工位；Q15a：启动命令带的测量号 / 零件号）
+        m_pendingTag = LineJobTag();   // 20261020 ZJH Q15a：用过就清（自动恢复 / 开机起的连续作业不带上一次的号）
     } else if (!bRunning && m_bContJob) {   // 20261015 ZJH 离开运行中：结束这个作业
         m_bContJob = false;   // 20261015 ZJH 连续作业已关
         if (!m_bSingle) m_nJobId = 0;   // 20261015 ZJH （单次运行有自己的作业号，不动）
@@ -629,9 +706,12 @@ void LineRuntime::doStop(const LineCaller& caller, bool bGraceful, const DoneFn&
         if (fnDone) fnDone(LineResult{});   // 20261015 ZJH 回中止成功
         return;   // 20261015 ZJH 已回过
     }
+    const bool bWait = bGraceful && m_steps.fnBusyAction && !m_steps.fnBusyAction().isEmpty();   // 20261019 ZJH Q13f 评审 A-M7：要不要等动作做完（先判、再带从机停）
+    // 20261019 ZJH Q13f 评审 A-M7：要等的话先让装配工位不接新命令——带从机停最多要等 300 ms，原来这段时间装配工位还在接 PLC / 机器人的新命令、把等待拉长
+    if (bWait && m_steps.fnQuiesce) m_steps.fnQuiesce();   // 20261015 ZJH 装配工位不接新命令
+    leaveRunning();   // 20261018 ZJH Q13f-T2（设计 R6）：要离开连续运行——先带从机停（优雅停止也在等之前发：从机按自己的优雅停止收尾）
     // 20261015 ZJH 优雅停止且有动作在跑：不接新命令 → 定时器等它做完（界面线程不阻塞）
-    if (bGraceful && m_steps.fnBusyAction && !m_steps.fnBusyAction().isEmpty()) {
-        if (m_steps.fnQuiesce) m_steps.fnQuiesce();   // 20261015 ZJH 装配工位不接新命令
+    if (bWait) {  // 20261019 ZJH 要等：进优雅停止的等待
         m_bGraceful = true;                            // 20261015 ZJH 开始等
         m_graceCaller = caller;                        // 20261015 ZJH 谁下的停止
         m_fnGraceDone = fnDone;                        // 20261015 ZJH 等完调
@@ -699,6 +779,7 @@ void LineRuntime::doHalt(const LineCaller& caller, const DoneFn& fnDone) {
     const LineState eFrom = m_eState;   // 20261015 ZJH 停机之前
     abandonSingle();     // 20261015 ZJH Q13d：单次运行中先中止这一单（装配器下面一起停、放掉）
     m_vecIter.clear();   // 20261015 ZJH Q13d：停机之后迭代参数作废
+    leaveRunning();      // 20261018 ZJH Q13f-T2（设计 R6）：在连续运行就先带从机停
     {
         BusyScope scope(this, tr("停机中"));
         // 20261015 ZJH 停 + 释放资源；没注入释放就只停
@@ -715,6 +796,7 @@ void LineRuntime::doReset(const LineCaller& caller, const DoneFn& fnDone) {
     const LineState eFrom = m_eState;   // 20261015 ZJH 复位之前
     abandonSingle();     // 20261015 ZJH Q13d：单次运行中先中止这一单（装配器下面一起停、重装）
     m_vecIter.clear();   // 20261015 ZJH Q13d：复位之后迭代参数作废
+    leaveRunning();      // 20261018 ZJH Q13f-T2（设计 R6）：在连续运行就先带从机停（复位之后停着，从机不该还跑）
     bool bOk = true;                    // 20261015 ZJH 装没装上
     QString strErr;                     // 20261015 ZJH 装不上的原因
     {
@@ -775,7 +857,8 @@ void LineRuntime::doPrepare(const LineCaller& caller, const LineArgs& args, cons
     if (indexOfRecipeNo(m_pRecipeMgr->recipes(), nNo) < 0 && !m_pRecipeMgr->recipeDir().isEmpty()) m_pRecipeMgr->rescan(m_pRecipeMgr->recipeDir());
     if (indexOfRecipeNo(m_pRecipeMgr->recipes(), nNo) < 0) return refuse(linecode::kRecipeUnknown, tr("方案库里没有 %1 号配方").arg(nNo));   // 20261015 ZJH 重扫之后仍没有：0x2201
     // 20261015 ZJH Q13b 评审 A-C1：撞号的那一份用的是临时号（不写进文件、下次扫描可能变）——PLC 不能按它换
-    if (!m_pRecipeMgr->plcRecipeNoUsable(nNo)) return refuse(linecode::kRecipeUnknown, tr("%1 号是撞号配方的临时号，PLC 不能按它换：先在配方管理里处理撞号").arg(nNo));
+    // 20261018 ZJH Q13e-T1：PLC / IO 都只按号换，说法跟着来源
+    if (!m_pRecipeMgr->plcRecipeNoUsable(nNo)) return refuse(linecode::kRecipeUnknown, tr("%1 号是撞号配方的临时号，%2 不能按它换：先在配方管理里处理撞号").arg(nNo).arg(lineActorOf(LineCaller{caller.eSource, QString()})));
     const AuditActorScope actor(lineActorOf(caller));   // 20261015 ZJH 换型管理器记的审计（切换方案 / 换型失败）也记在这条命令的执行者头上
     if (nNo == m_pRecipeMgr->currentRecipeNo()) {   // 20261015 ZJH 就是当前这一份
         // 20261015 ZJH 就是当前这一份：已经装好（就绪）→ 成功、不重装（照 MERLIC：早已准备好）
@@ -830,13 +913,15 @@ void LineRuntime::doPrepare(const LineCaller& caller, const LineArgs& args, cons
     }
     audit(caller, lineCommandName(LineCommand::PrepareRecipe), lineStateName(eFrom), errorTo(strErr));   // 20261015 ZJH 审计：没成，写明原因
     // 20261015 ZJH Q13b 评审 A-M5 / B-Q3：没进出错态的失败（原配方照旧 / 已回滚）本机也要看得到——进报警台账（警告）；进了出错态的已由 errorRaised 报过
-    if (m_eState != LineState::Error) emit warningRaised(tr("PLC 准备 %1 号配方没成：%2").arg(nNo).arg(strErr));
+    // 20261018 ZJH Q13e-T1：PLC / IO 都会发准备配方，告警写明是谁
+    if (m_eState != LineState::Error) emit warningRaised(tr("%1 准备 %2 号配方没成：%3").arg(lineActorOf(LineCaller{caller.eSource, QString()})).arg(nNo).arg(strErr));
     if (fnDone) fnDone(LineResult{false, nCode, strErr});   // 20261015 ZJH 回给下命令的一方
 }
 
 void LineRuntime::doUnprepare(const LineCaller& caller, const DoneFn& fnDone) {   // 20261015 ZJH 见头文件（设计 R2）
     // 20261015 ZJH 从机（0x2205）已在 stateAllows 里先拒（Q13b 评审 A-M1 / B-M2）
     const LineState eFrom = m_eState;   // 20261015 ZJH 卸载之前
+    // 20261019 ZJH Q13f 评审 A-M9 / B-M2：这里原来也调 leaveRunning——卸载只在就绪 / 未装配时收（stateAllows），永远走不到，删了
     {
         BusyScope scope(this, tr("卸载中"));   // 20261015 ZJH 忙：卸载中
         // 20261015 ZJH 同停机的释放：停 + 放掉相机、IO、运动设备、通道（照 MERLIC：Ready →UnprepareRecipe→ Initialized）
@@ -858,8 +943,9 @@ bool LineRuntime::boot(bool bAutoStart, QString* pErr) {
     const LineCaller caller{LineSource::Boot, QString()};   // 20261015 ZJH 记在「系统」头上
     // 20261015 ZJH Q13a 评审疑点 Q2：受 PLC 控制时开机停在就绪、等 PLC 下启动（照 MERLIC：RTE 开机准备好配方停在 Ready）——
     // 不然 PLC 开机第一条「启动」会收 0x2402（已经在跑）。「启动后自动运行」设置只管本机直接控制的现场
-    if (bAutoStart && m_bRemote) {
-        QZ_LOGI("产线", QStringLiteral("受 PLC 控制：开机不自动运行（等 PLC 的启动命令）"));
+    // 20261018 ZJH Q13e-T1：IO 控制线同理（只用 IO 线的现场用「启动」输入或单次运行起线）
+    if (bAutoStart && remoteControlled()) {
+        QZ_LOGI("产线", QStringLiteral("受 %1 控制：开机不自动运行（等 %1 的启动命令）").arg(remoteSourcesOf(m_nRemoteMask, false)));   // 20261018 ZJH 日志写明此刻的控制方
         bAutoStart = false;
     }
     setState(LineState::Preoperational);                   // 20261015 ZJH 启动中
@@ -883,6 +969,14 @@ bool LineRuntime::boot(bool bAutoStart, QString* pErr) {
     if (!bAutoStart || m_eState != LineState::Ready) {
         audit(caller, QStringLiteral("产线开机"), lineStateName(LineState::Preoperational), lineStateName(m_eState));   // i18n: skip
         return true;
+    }
+    {
+        QString strGateWhy;   // 20261027 ZJH A4-4：启动闸关着——停在就绪、报警告（不算开机失败）
+        if (!startGateAllows(&strGateWhy)) {
+            emit warningRaised(tr("开机没有自动运行：%1").arg(strGateWhy));
+            audit(caller, QStringLiteral("产线开机"), lineStateName(LineState::Preoperational), lineStateName(m_eState));   // i18n: skip
+            return true;
+        }
     }
     {
         BusyScope scope(this, tr("启动中"));
@@ -925,8 +1019,10 @@ bool LineRuntime::reassemble(const LineCaller& caller, ReassemblePolicy ePolicy,
     // 改动已在方案里：记成欠装（只在启动前补，不自己补——那就又绕过了 PLC），复位或下一次启动时按它装配
     if ((effCaller.eSource == LineSource::Ui || effCaller.eSource == LineSource::Reassemble) && !uiMayControl(nullptr)) {
         owe(effCaller, ePolicy, bStartAlign, false);
-        QZ_LOGW("产线", QStringLiteral("产线受 PLC 控制、界面没接管：重装不做，记成欠装（复位或下一次启动时按方案装配）"));
-        if (pErr) *pErr = tr("产线由 PLC 控制：改动已存进方案，但运行还是旧的——接管后重新应用，或等 PLC 复位 / 启动时按它装配");
+        // 20261018 ZJH 日志写明此刻的控制方（PLC / IO / PLC + IO）
+        QZ_LOGW("产线", QStringLiteral("产线受 %1 控制、界面没接管：重装不做，记成欠装（复位或下一次启动时按方案装配）").arg(remoteSourcesOf(m_nRemoteMask, false)));  // 20261019 ZJH 日志取原文
+        // 20261018 ZJH Q13e-T1：控制方按此刻的来源写
+        if (pErr) *pErr = tr("产线由 %1 控制：改动已存进方案，但运行还是旧的——接管后重新应用，或等 %1 复位 / 启动时按它装配").arg(remoteSourcesText());
         return false;
     }
     // 20261015 ZJH Q13d：单次运行中不重装（会把这一单打断）——记成欠装，这一单做完补（同优雅停止在等时）
@@ -955,7 +1051,10 @@ bool LineRuntime::reassemble(const LineCaller& caller, ReassemblePolicy ePolicy,
     flushBusyEnded();    // 20261015 ZJH 兜底
     // 20261015 ZJH 起不起：装完就起 / 保持原运行态（原来在跑才起）/ 停着
     const bool bRun = ePolicy == ReassemblePolicy::Run || (ePolicy == ReassemblePolicy::KeepState && bWasRunning);
-    if (!bRun || m_eState != LineState::Ready) {   // 20261015 ZJH 不起线，或装完不是就绪（未装配 / 出错）：停在这
+    QString strGateWhy;   // 20261027 ZJH A4-4：启动闸关着——装好、停在就绪、报警告
+    const bool bGateShut = bRun && m_eState == LineState::Ready && !startGateAllows(&strGateWhy);
+    if (bGateShut) emit warningRaised(tr("重装后没有恢复运行：%1").arg(strGateWhy));
+    if (!bRun || m_eState != LineState::Ready || bGateShut) {   // 20261015 ZJH 不起线，或装完不是就绪（未装配 / 出错）：停在这
         // 20261015 ZJH Q13d 评审 B-Q1：重装完不起线 = 这一段运行到此结束，迭代参数作废——不然之后一次「装完就起」的重装会把它带回来
         m_vecIter.clear();   // 20261015 ZJH 迭代参数作废
         return true;   // 20261015 ZJH 装好了（停着）
@@ -1084,6 +1183,12 @@ void LineRuntime::attachRecipeManager(RecipeManager* pMgr) {
                 return false;
             }
             if (!pSelf->m_bSwitchWasRunning) return true;   // 20261015 ZJH 换型前停着：不起
+            QString strGateWhy;   // 20261027 ZJH A4-4：启动闸关着——换完停在就绪、报警告（换型本身算成功）
+            if (!pSelf->startGateAllows(&strGateWhy)) {
+                pSelf->m_bSwitchWasRunning = false;   // 20261027 ZJH 收尾按「换型前停着」落到就绪（不当成「没能恢复运行」进出错）
+                emit pSelf->warningRaised(tr("换型后没有恢复运行：%1").arg(strGateWhy));
+                return true;
+            }
             // 20261015 ZJH Q13d（设计 R10）：换型后自动恢复运行沿用迭代参数（按新方案重核，不过作废并报警告）
             QString strIterWhy;   // 20261015 ZJH 没用上的原因
             if (!pSelf->applyIterParams(&strIterWhy)) emit pSelf->warningRaised(tr("换型后迭代参数对不上新配方，已作废（照配方值跑）：%1").arg(strIterWhy));   // 20261015 ZJH 重设到新运行器上；不过就报警告、照起
@@ -1218,6 +1323,12 @@ void LineRuntime::flushBusyEnded() {
     if (!m_bBusyEnded) return;   // 20261015 ZJH 已经随最终状态发过
     m_bBusyEnded = false;
     emit stateChanged();         // 20261015 ZJH 状态没变、只是不忙了
+}
+
+// 20261018 ZJH Q13f-T2（设计 R6）：要离开连续运行——此刻在连续运行（不是单次运行）才调组合根的钩子（带从机停）
+void LineRuntime::leaveRunning() {
+    if (m_eState != LineState::Running) return;   // 20261018 ZJH 不在连续运行：从机本来就没被主机带起来
+    if (m_steps.fnLeaveRunning) m_steps.fnLeaveRunning();   // 20261018 ZJH 组合根：给在线从机发 Stop、等送出
 }
 
 void LineRuntime::stopForRebuild() {

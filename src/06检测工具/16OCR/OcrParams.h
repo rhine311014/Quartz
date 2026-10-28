@@ -59,6 +59,10 @@ public:
     double  ocvAbsThreshold() const { return m_dOcvAbsThreshold; }
     double  ocvVarThreshold() const { return m_dOcvVarThreshold; }
     double  ocvDiffMax() const { return m_dOcvDiffMax; }
+    // 20261027 ZJH A1-a1b 识别引擎（classic / deep）、深度模型档（compact / default）、推理设备（auto / cpu / gpu）
+    QString engine() const { return m_strEngine; }
+    QString deepModel() const { return m_strDeepModel; }
+    QString device() const { return m_strDevice; }
 private:
     QString m_strImageFrom = QStringLiteral("图像源.image");
     OcrRoi  m_roi;
@@ -91,5 +95,9 @@ private:
     double  m_dOcvAbsThreshold = 30.0;
     double  m_dOcvVarThreshold = 1.0;
     double  m_dOcvDiffMax = 20.0;
+    // 20261027 ZJH A1-a1b：缺省传统字体（旧方案逐字不变）；成员缺省与 specs() 一致
+    QString m_strEngine = QStringLiteral("classic");
+    QString m_strDeepModel = QStringLiteral("compact");
+    QString m_strDevice = QStringLiteral("auto");
 };
 }

@@ -4,6 +4,8 @@
 #include <QString>
 #include <QVector>
 #include <HalconCpp.h>
+#include <memory>   // 20261021 ZJH Q16c：校正映射缓存（shared_ptr：拷贝的标定表共用同一份缓存，改了模型就换一份新的）
+#include <mutex>
 
 namespace quartz::vision {
 
@@ -133,6 +135,8 @@ public:
     bool                 worldMmToPixel(double dXMm, double dYMm, double* pRow, double* pCol) const override;
     double               lengthMmAt(double dRow, double dCol, double dLenPx, double dDirRad) const override;
     double               areaMm2At(double dRow, double dCol, double dAreaPx2) const override;
+    // 20261021 ZJH Q16c（设计 R3）：标定板模式下算「原图 → 校正图」映射；按图幅缓存，模型一改就作废（见 m_pRectCache）
+    bool                 rectifyMap(int nImgW, int nImgH, abi::RectifyMap* pOut, QString* pWhy) const override;
 
     // ---- 查询 ----
     CalibMode                      mode() const { return m_mode; }
@@ -191,6 +195,16 @@ private:
     HalconCpp::HHomMat3D m_hoWorldToCam;
     double               m_dAnchorRow = 0.0;   // 标称比例（mmPerPixel）在哪一点上取
     double               m_dAnchorCol = 0.0;
+    // 20261021 ZJH Q16c：校正映射缓存。rectifyMap 是 const（ICalibView 的只读口），缓存带锁、放在共享的小对象里：
+    // 拷贝的标定表（方案副本）共用它也对——缓存跟着「模型」走，模型一改（rebuildDerived / clear）就换一份新的
+    struct RectifyCache {
+        std::mutex       mtx;              // 工位线程与界面线程可能同时要
+        bool             bValid = false;   // 有没有算过
+        int              nW = 0;           // 算的时候的图幅
+        int              nH = 0;
+        abi::RectifyMap  map;              // 结果
+    };
+    std::shared_ptr<RectifyCache> m_pRectCache = std::make_shared<RectifyCache>();
 };
 
 }   // namespace quartz::vision

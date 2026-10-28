@@ -6,7 +6,10 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <functional>   // 20261025 ZJH P2-b2：提示后面那颗按钮按下去做的事
+
 class QLabel;
+class QPushButton;
 class QTimer;
 
 namespace quartz::ui {
@@ -29,6 +32,9 @@ public:
     // 20260925 ZJH P3 复查 R9：nMs <= 0 = 常驻，直到下一句提示替掉它（原先 0 交给单发定时器，下一轮事件就清空，
     // 「常驻」的几处——件号错位、闲置降权的原因——实际一闪而过）
     void showHint(const QString& strText, int nMs);
+    // 20261025 ZJH P2-b2（设计 P2b-7）：提示后面带一颗按钮（「撤销这一步」）。按一次就藏起；提示被换掉、到点清空、clearHintIf 清掉时一起藏
+    void showHintAction(const QString& strText, int nMs, const QString& strAction, std::function<void()> fnAction);
+    QPushButton* hintActionButton() const { return m_pHintAction; }   // 20261025 ZJH 用例：那颗按钮（露没露、字、点）
     QString hintText() const;   // 20261011 ZJH Q2c 评审 F18：此刻的提示（用例看）
     // 20260925 ZJH P3 复查 R9：当前那句以 strPrefix 开头才清掉（收尾自己那句常驻提示，不误擦别人后写的）
     void clearHintIf(const QString& strPrefix);
@@ -68,6 +74,9 @@ private:
     // ElidedChip 窄了就省略，全文留在 tooltip
     ElidedChip* m_pHint    = nullptr;   // 临时提示：告警/超时这类一次性文案
     QTimer* m_pHintTimer   = nullptr;   // 单次定时器：到点清空 m_pHint，随 this 一起构造/销毁
+    QPushButton* m_pHintAction = nullptr;   // 20261025 ZJH P2-b2：提示后面的动作按钮（缺省藏）
+    std::function<void()> m_fnHintAction;   // 20261025 ZJH P2-b2：按下去做的事
+    void dropHintAction();                  // 20261025 ZJH P2-b2：藏起按钮、丢掉动作
 };
 
 }

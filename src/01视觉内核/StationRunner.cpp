@@ -10,6 +10,8 @@
 #include "Overlay.h"
 #include "ResultTable.h"
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T2：开放结果清单（读流程）与抄值
+#include "StationFrameSource.h"  // 20261026 ZJH P2-c1：相机来源的工位才凑组
+#include <algorithm>   // 20261026 ZJH P2-c1：std::max
 #include <QDateTime>   // 20260927 ZJH ① 结果落库：RunRecord::nWallMs
 #include <QSet>        // 20261005 ZJH BV 对位 P1-4A：回传节点集合
 #include <QThread>
@@ -68,6 +70,14 @@ StationRunner::StationRunner(const StationDef& def, ToolRegistry& registry, int 
     QStringList lstExposeWarn;   // 20261015 ZJH Q13c 评审 B-I3：读不了的开放项（以后版本写的、手改坏的）——记日志，不再静默
     m_vecExposes = exposesRunnableOn(flowResultExposes(def.strName, def.flow, &lstExposeWarn), def.flow, registry);  // 20261015 ZJH 从本工位流程读开放结果，再按这份流程与注册表筛掉抄不到的
     for (const QString& strWarn : lstExposeWarn) QZ_LOGW("Station", QStringLiteral("工位 %1：%2").arg(def.strName, strWarn));   // i18n: skip（日志）
+    // 20261026 ZJH P2-c1（裁定 P2c-2）：相机来源、两台及以上相机、不是多帧采集（那是一台拍 N 步）——要凑组。文件 / 文件夹来源的帧来自节拍器、不分相机。
+    // 评审 m3：相机表去空去重（同名两次时原来第二个槽永远空、持续超时）——与装配器戳的、体检戳的同一张表
+    const QStringList lstTrig = stationTriggerCameras(def);   // 20261026 ZJH 一次触发要戳的相机
+    m_bGroupCams = lstTrig.size() > 1;                        // 20261026 ZJH 两台及以上才凑
+    if (m_bGroupCams) {
+        m_lstGroupCams = lstTrig;                                          // 20261026 ZJH 凑组相机表
+        m_vecGroup.resize(static_cast<size_t>(m_lstGroupCams.size()));    // 20261026 ZJH 同序的空位
+    }
 }
 
 const abi::ICalibView* StationRunner::calibration() const { return m_pCalib.get(); }
@@ -147,6 +157,18 @@ bool StationRunner::start(QString* pErr) {
     // 换型/改配置重启工位时，停机瞬间已经采到的帧继续跑完比丢掉更符合现场直觉，超龄的由队列的 maxAgeMs
     // （默认 500 ms）自动清掉兜底。S1 若需要「重启即清空」的语义，再给 FrameQueue 加 clear() 并在这里调
     m_pQueue->restart();
+    resetGroup();          // 20261026 ZJH P2-c1：上一段运行没凑齐的组作废（线程还没起：调用线程写）
+    m_nGroupArmUs = 0;     // 20261026 ZJH 组不属于任何一膛
+    m_nLastFlushedPartNo = 0;   // 20261026 ZJH 新一段运行：没有按 NG 出过的件
+    // 20261021 ZJH HC13-P3（评审 B-S1）：上一段运行留下的待发漏检清掉（stop 正常收场时已经补发过；强杀收场的留着也不能发）——新一段运行不出旧件号
+    {
+        QMutexLocker missedLock(&m_missedMutex);   // 20261021 ZJH 与推帧线程的记录互斥（此刻相机还没起，只是兜底）
+        if (!m_deqMissed.empty() || m_nMissedOverflow > 0) {
+            QZ_LOGW("StationRunner", QStringLiteral("%1 启动时丢弃上一段运行没发出去的漏检 %2 条").arg(m_def.strName).arg(static_cast<qulonglong>(m_deqMissed.size() + m_nMissedOverflow)));
+        }
+        m_deqMissed.clear();
+        m_nMissedOverflow = 0;
+    }
     // 20260903 ZJH 终审 I5：心跳周期取工位配的 heartbeatMs，不再写死。原注释「循环每 ≤50 ms 喂一次」只在没帧可跑时
     // 成立——有帧时 beat() 之间隔的是一整轮流程（取帧 + 跑完 FlowEngine + 发布），也就是**喂狗间隔等于一轮流程的
     // 耗时**。周期定得比现场节拍短，看门狗就会每轮 Warn、十轮升 Alarm，工位一直红着，真报警反而没人信了
@@ -165,6 +187,18 @@ bool StationRunner::start(QString* pErr) {
     return true;
 }
 
+void StationRunner::requestStop() {
+    QMutexLocker lifecycle(&m_lifecycleMutex);   // 20261021 ZJH 与 start / stop 串行（stop 持着它 join 时这里等它做完：那时本来就停了）
+    if (!m_bRunning.load()) return;               // 20261021 ZJH 没在跑：什么都不做（stop 用 exchange 判，这里只读，不改运行位）
+    m_bStop.store(true);                          // 20261021 ZJH 引擎在节点间看它，长算子在 stopRequested 里看它（同 stop）
+    {
+        QMutexLocker reqLock(&m_reqMutex);   // 20261021 ZJH 请求锁：同 stop，保证与工作线程每轮开跑前的复位不交错
+        m_bRunAbort.store(true);             // 20261021 ZJH 本轮中止：正在跑的那一轮协作退出
+        m_condArmed.wakeAll();               // 20261021 ZJH 空闲等上膛的工作线程当场醒来看停机
+    }
+    m_pQueue->stop();   // 20261021 ZJH 唤醒卡在 pop 里的工作线程；之后再推的帧被拒（源已在停）
+}
+
 foundation::StopResult StationRunner::stop(int nTimeoutMs) {
     QMutexLocker lifecycle(&m_lifecycleMutex);   // 20260903 ZJH Ruling 7：与 start() 共享同一把生命周期锁；绝不能在工作线程（发布回调内）调用本函数，否则工作线程会等自己 join 自己
     if (!m_bRunning.exchange(false)) return foundation::StopResult::NotRunning;
@@ -181,6 +215,9 @@ foundation::StopResult StationRunner::stop(int nTimeoutMs) {
     std::unique_ptr<foundation::WorkerHost> pHost;
     { QMutexLocker locker(&m_mutex); pHost = std::move(m_pHost); }
     const foundation::StopResult result = pHost ? pHost->stop(nTimeoutMs) : foundation::StopResult::NotRunning;
+    // 20261021 ZJH HC13-P3（评审 B-S1）：工作线程已退出——停线前被丢、还没来得及发的漏检在这里（调 stop 的线程上）补发：它们是这一段运行里没检的件，
+    // 留到下次启动才发就成了「新作业开头冒出一条旧件号的 NG」（IO 脉冲剔除错一位）。强杀收场时 m_mutex 可能永远拿不到：不发，清掉（start 也会清）
+    if (result != foundation::StopResult::Terminated && m_bMissedRecords.load()) publishMissed();
     if (result == foundation::StopResult::Terminated) {
         // 20260903 ZJH 终审建议 4：被 TerminateThread 杀掉的线程可能正持着 m_mutex（runOne 的统计段、publish 的
         // 取回调段都在锁内），那把锁再也不会被释放。置毒标志让后续 start/setParam/softTrigger 直接报错、stats() 走
@@ -263,6 +300,7 @@ bool StationRunner::armImpl(quint64 nPartNo, bool bFire) {
         if (m_bWaitingFrame.load()) return false;   // 20261011 ZJH 正在等一帧（上一件 / 已上膛的请求）：忙——不碰它的截止与件号
         m_nWaitDeadlineUs.store(foundation::nowUs() + static_cast<qint64>(m_def.nTriggerTimeoutMs) * 1000);   // 20261011 ZJH 先写截止
         m_nPendingPartNo.store(nPartNo);   // 20261011 ZJH 再写件号
+        m_nArmTsUs.store(foundation::nowUs());   // 20261026 ZJH P2-c1：上膛时刻（多相机凑组按它清组、丢陈帧）
         m_bWaitingFrame.store(true);       // 20261011 ZJH 最后置等帧位：并发调用只有一个赢家，不会双发触发
         m_condArmed.wakeAll();             // 20261013 ZJH Q10a-T5b 叫醒空闲的工作线程
     }
@@ -388,7 +426,102 @@ void StationRunner::applyPendingParams() {
     }
 }
 
+void StationRunner::setMissedPartRecords(bool bOn) {
+    // 20261021 ZJH HC13-P3（设计 R3-1）：只有硬触发、单帧的工位「一帧就是一件、没人在等它」——别的触发方式丢了帧有超时记录，传真也当假。
+    // 20261021 ZJH 评审 B-I4：IO 触发、单帧的工位也开（它的「丢」在触发被拒，见 noteTriggerRejected；不装队列观察者）
+    const bool bSingleFrame = m_def.vecCaptureSteps.isEmpty();                          // 20261021 ZJH 单帧工位
+    // 20261026 ZJH P2-c1：多相机凑组的硬触发工位不按丢帧记漏检——一台的帧被丢，那一组凑不齐、放太久会出一条无帧 NG（同一件不记两次）
+    const bool bHardware = m_def.trigger == TriggerMode::Hardware && bSingleFrame && !m_bGroupCams;    // 20261021 ZJH 硬触发：队列丢帧 = 漏检
+    const bool bIo = m_def.trigger == TriggerMode::Io && bSingleFrame;                // 20261021 ZJH IO 触发：触发被拒 = 漏检
+    m_bMissedRecords.store(bOn && (bHardware || bIo));   // 20261021 ZJH 实际开不开
+    // 20261021 ZJH 观察者装在本工位自己的队列上（队列归本对象所有，生命周期一致）；关了 / 不是硬触发就摘（之后丢帧只计数，同原来）
+    if (bOn && bHardware) m_pQueue->setDiscardObserver([this](const abi::FramePtr& pFrame, bool bExpired) { noteMissed(pFrame, bExpired); });
+    else m_pQueue->setDiscardObserver(nullptr);
+}
+
+void StationRunner::noteTriggerRejected(quint64 nPartNo) {
+    // 20261021 ZJH HC13-P3（评审 B-I4）：只对开了漏检的 IO 触发工位记（硬触发工位的丢在队列里）
+    if (!m_bMissedRecords.load() || m_def.trigger != TriggerMode::Io) return;
+    MissedFrame mf;                                   // 20261021 ZJH 没有帧：只有时刻与件号
+    mf.nPartNo = nPartNo;                             // 20261021 ZJH 这一下挂的件号（不知道 = 0）
+    mf.nTsUs = foundation::nowUs();                   // 20261021 ZJH 被拒的时刻
+    mf.source = triggerSourceOf(m_def.trigger);       // 20261021 ZJH 触发源标签（同超时记录）
+    mf.nKind = 2;                                     // 20261021 ZJH 原因：触发被拒
+    QMutexLocker lock(&m_missedMutex);                // 20261021 ZJH 插件线程上：只入表
+    if (static_cast<int>(m_deqMissed.size()) >= kMaxPendingMissed) { ++m_nMissedOverflow; return; }   // 20261021 ZJH 超了上限只计数
+    m_deqMissed.push_back(mf);
+}
+
+void StationRunner::noteMissed(const abi::FramePtr& pFrame, bool bExpired) {
+    if (!pFrame) return;   // 20261021 ZJH 不会：队列里只放有效帧
+    MissedFrame mf;                          // 20261021 ZJH 只记身份，帧随返回释放（池块当场还回去）
+    mf.nFrameId = pFrame->nFrameId;          // 20261021 ZJH 帧号
+    mf.nPartNo = pFrame->nPartNo;            // 20261021 ZJH 件号（硬触发 / PLC 打在帧上的）
+    mf.nTsUs = pFrame->nTsUs;                // 20261021 ZJH 帧时刻
+    mf.source = pFrame->source;              // 20261021 ZJH 触发源
+    mf.bExpired = bExpired;                  // 20261021 ZJH 怎么丢的
+    QMutexLocker lock(&m_missedMutex);       // 20261021 ZJH 推帧线程上：只做入表（不阻塞采集）
+    if (static_cast<int>(m_deqMissed.size()) >= kMaxPendingMissed) {
+        ++m_nMissedOverflow;                 // 20261021 ZJH 超了上限：只计数（工作线程收尾时一并报）
+        return;
+    }
+    m_deqMissed.push_back(mf);
+}
+
+void StationRunner::publishMissed() {
+    std::deque<MissedFrame> deq;   // 20261021 ZJH 这一批
+    quint64 nOverflow = 0;         // 20261021 ZJH 没记下身份的条数
+    {
+        QMutexLocker lock(&m_missedMutex);   // 20261021 ZJH 整批取走
+        if (m_deqMissed.empty() && m_nMissedOverflow == 0) return;   // 20261021 ZJH 没有：最常见的路径，一次加锁
+        deq.swap(m_deqMissed);
+        nOverflow = m_nMissedOverflow;
+        m_nMissedOverflow = 0;
+    }
+    // 20261021 ZJH 洪水里超了上限：没身份的那些不发记录（件号都不知道），记一条错误日志
+    if (nOverflow > 0) QZ_LOGE("Station", QStringLiteral("工位 %1 漏检过多：另有 %2 件没记下身份（不出漏检记录，只计数）").arg(m_def.strName).arg(nOverflow));
+    QVector<ExposeItem> vecExposes;   // 20261021 ZJH 开放结果清单（同超时记录：带整份清单、标志全 0）
+    { QMutexLocker exposeLock(&m_mutex); vecExposes = m_vecExposes; }
+    for (const MissedFrame& mf : deq) {
+        RunRecord rec;                                   // 20261021 ZJH 漏检记录
+        rec.strStation = m_def.strName;                  // 20261021 ZJH 工位名
+        rec.nRunSeq = m_nRunSeq.fetch_add(1) + 1;        // 20261021 ZJH 轮次号照常递增（下游按它排序 / 去重）
+        rec.nFrameId = mf.nFrameId;                      // 20261021 ZJH 被丢那一帧的帧号
+        rec.nPartNo = mf.nPartNo;                        // 20261021 ZJH 被丢那一帧的件号：主从汇总 / PLC 结果按它对上这一件
+        rec.nFrameTsUs = mf.nTsUs;                       // 20261021 ZJH 采集时刻
+        rec.source = mf.source;                          // 20261021 ZJH 触发源
+        rec.bHasFrame = false;                           // 20261021 ZJH 没有帧（像素早已还池）
+        rec.bMissed = true;                              // 20261021 ZJH 这一件没检
+        rec.nMissedKind = mf.nKind;                      // 20261021 ZJH 为什么没检（队列丢 / 触发被拒）
+        rec.bOk = false;                                 // 20261021 ZJH 按 NG：宁可剔掉一件好的，不放过一件没检的
+        rec.report.bOk = false;                          // 20261021 ZJH 引擎口径同样不通过
+        rec.nDoneTsUs = foundation::nowUs();             // 20261021 ZJH 发出时刻
+        rec.nWallMs = QDateTime::currentMSecsSinceEpoch();   // 20261021 ZJH 墙钟（落库按天）
+        rec.queueStats = m_pQueue->stats();              // 20261021 ZJH 队列统计（丢弃数里含它）
+        if (!vecExposes.isEmpty()) rec.vecExposed = captureExposedValues(vecExposes, abi::ResultTable());   // 20261021 ZJH 每项都是「本轮没算」
+        { QMutexLocker locker(&m_mutex); ++m_stats.nMissed; }   // 20261021 ZJH 计数
+        notifyRunDone(rec);   // 20261021 ZJH 一轮结束钩子（同超时记录）
+        publish(rec);         // 20261021 ZJH 走全部既有出口
+    }
+    // 20261021 ZJH 节流告警：同一工位持续丢帧时每秒最多一行（与软触发超时同一个节流器、不同的键）
+    int nSuppressed = 0;
+    if (m_timeoutThrottle.shouldLog(QStringLiteral("missed:") + m_def.strName, 1, foundation::nowUs(), &nSuppressed)) {
+        QZ_LOGW("Station", QStringLiteral("工位 %1 漏检 %2 件（%3，按 NG 出；期间抑制 %4 条）").arg(m_def.strName).arg(deq.size())
+                               .arg(m_def.trigger == TriggerMode::Io ? QStringLiteral("触发来时上一件还没检完") : QStringLiteral("帧在队列里被丢弃")).arg(nSuppressed));
+    }
+}
+
 void StationRunner::loopOnce() {
+    // 20261021 ZJH HC13-P3（设计 R3-2）：先把上一轮期间被丢的帧发成漏检记录——被丢的是当时队列里最旧的，比刚跑完的那一帧新、比队列里剩下的都旧，
+    // 排在这里发正好是真实件序。没开（不是硬触发工位）时只是一次原子读
+    if (m_bMissedRecords.load()) publishMissed();
+    // 20261021 ZJH HC13-P2（评审 A-I1）：已经喊停（requestStop）、还没轮到 stop 来 join——不再取帧、不空转：睡 2 ms 让出 CPU 等退出请求。
+    // 原来喊停之后队列已关且空，pop(50) 立刻返回、软触发工位也不睡，每个工位满核空转到 stop 为止（与还在收尾那一帧的工位抢 CPU，
+    // 把它推过 3 s 的强杀线）；队列里剩的帧也不再逐帧按「已中止」发布——同原来 stop 的口径（停机时没跑的帧不处理）
+    if (m_bStop.load()) {
+        QThread::msleep(2);
+        return;
+    }
     applyPendingParams();
     applySessionIfDirty();   // 20261015 ZJH Q13d-T1：会话覆盖换过就应用一次（改参之后：两者都以「镜像 ⊕ 会话」为底）
     const bool bSoftware = waitsForTrigger(m_def.trigger);   // 20260929 ZJH M9 C6b：Io 同软触发——没触发不取帧、带超时
@@ -396,6 +529,8 @@ void StationRunner::loopOnce() {
     // 20261013 ZJH Q10a-T5b（裁定 Q10a-R9）：小睡改成「等上膛」——上膛 / 停机当场叫醒，最多睡 5 ms（照旧回事件循环看停止、应用改参）。
     // 原来 msleep(5)：上膛落在小睡中间要等它睡完（系统时钟 15.6 ms 一跳时十几毫秒），快相机几毫秒就出帧，这段直接加进整拍
     if (bSoftware && !m_bWaitingFrame.load()) {
+        // 20261026 ZJH P2-c1 评审 m1：没在等（认领了 / 超时了 / 撤了）——上一膛剩在组里的帧放掉：池块还回去，下一膛超时点名也不读残留
+        if (m_bGroupCams && m_nGroupHave > 0) resetGroup();
         QMutexLocker reqLock(&m_reqMutex);   // 20261013 ZJH 与上膛同一把锁：锁里再看一眼，锁外刚发生的上膛不会漏
         if (!m_bWaitingFrame.load() && !m_bStop.load()) m_condArmed.wait(&m_reqMutex, 5);
         return;
@@ -406,15 +541,26 @@ void StationRunner::loopOnce() {
         // 20261014 ZJH Q12a-T1 延迟探针（设计 docs/superpowers/specs/2026-10-14-quartz-q12a-latency-design.md §1）：工位取出这一帧（交接 2 的终点；
         // 先取到陈帧再取到这一帧时后一次覆盖）。探针恒关时只是一次原子读
         foundation::LatencyProbe::mark(pFrame->strCamera, foundation::LatencyProbe::Stage::Popped);
-        // 20261005 ZJH BV 对位 P1-4A：弹出来的帧先「认领」——等待被取消了、或者是早于上膛时刻的陈帧，就丢掉这一帧接着等；
-        // 认领成功时上膛的请求变成「正在跑」，本轮中止标志在请求锁里复位。原来这里直接清等帧位就跑
-        if (!claimFrame(pFrame, bSoftware)) return;   // 20261005 ZJH 认领不了（陈帧 / 等待已撤销）：丢掉这一帧
-        foundation::LatencyProbe::mark(pFrame->strCamera, foundation::LatencyProbe::Stage::Claimed);   // 20261014 ZJH Q12a-T1：认领之后
-        runOne(pFrame);
-        finishRunningRequest();   // 20261005 ZJH 放掉「正在跑」的请求（回复已在 runOne 里发过）
-        return;
+        // 20261026 ZJH P2-c1（裁定 P2c-2）：多相机工位先凑组——齐了拿到组帧（主帧挂上同组的）往下认领、跑；没齐往下走：
+        // 软触发类照样看截止（一台一直有帧来、另一台不来时也要按时判超时），连续 / 硬触发看组放了多久
+        if (m_bGroupCams) pFrame = collectGroup(pFrame, bSoftware);
+        if (pFrame) {   // 20261026 ZJH 单相机工位恒真；多相机 = 凑齐了
+            // 20261005 ZJH BV 对位 P1-4A：弹出来的帧先「认领」——等待被取消了、或者是早于上膛时刻的陈帧，就丢掉这一帧接着等；
+            // 认领成功时上膛的请求变成「正在跑」，本轮中止标志在请求锁里复位。原来这里直接清等帧位就跑
+            if (!claimFrame(pFrame, bSoftware)) return;   // 20261005 ZJH 认领不了（陈帧 / 等待已撤销）：丢掉这一帧
+            // 20261021 ZJH HC13-P3（评审 B-I1）：取到这一帧之后、跑它之前，再发一次漏检——队列锁内报丢弃，取帧要拿同一把锁，
+            // 所以比这一帧早被丢的此刻一定都记下了；先发它们，件序才对（原来只在一轮开头发，空档里被丢的会排到这一帧后面）
+            if (m_bMissedRecords.load()) publishMissed();
+            foundation::LatencyProbe::mark(pFrame->strCamera, foundation::LatencyProbe::Stage::Claimed);   // 20261014 ZJH Q12a-T1：认领之后
+            runOne(pFrame);
+            finishRunningRequest();   // 20261005 ZJH 放掉「正在跑」的请求（回复已在 runOne 里发过）
+            return;
+        }
     }
-    if (!bSoftware) return;   // 20261005 ZJH 连续 / 硬触发工位没有等帧截止可言
+    if (!bSoftware) {   // 20261005 ZJH 连续 / 硬触发工位没有等帧截止可言
+        if (m_bGroupCams) expireOldGroup();   // 20261026 ZJH P2-c1：不齐的组放太久——出一条无帧 NG
+        return;   // 20261026 ZJH 这一轮完了
+    }
     // 20261005 ZJH BV 对位 P1-4A：截止判定挪进请求锁——请求有自己的截止时刻；abortRequest 可能刚撤掉了等待（那就不该再记超时）
     bool bExpired = false;   // 20261005 ZJH 这一轮是否判超时
     {
@@ -433,7 +579,14 @@ void StationRunner::loopOnce() {
         }
     }
     if (bExpired) {   // 20261005 ZJH 判了超时：发布无帧记录（请求先回 Timeout）
-        publishTimeout();         // 20261005 ZJH 回 Timeout + 发布
+        QString strMissing;   // 20261026 ZJH P2-c1：多相机工位缺哪几台（一台都没到 = 全部）
+        if (m_bGroupCams) {   // 20261026 ZJH 多相机：点名
+            // 20261026 ZJH 评审 m1：组属于上一膛（撤了马上又上膛、这一膛一帧都没来）——先清，不拿残留点名
+            if (m_nArmTsUs.load() != m_nGroupArmUs) resetGroup();
+            strMissing = groupMissing().join(QStringLiteral("、"));   // 20261026 ZJH 缺的（分隔符同界面）
+            resetGroup();   // 20261026 ZJH 这一膛的组作废（池块还回去）
+        }
+        publishTimeout(strMissing);   // 20261005 ZJH 回 Timeout + 发布
         finishRunningRequest();   // 20261005 ZJH 放掉「正在处理」的请求
     }
 }
@@ -451,7 +604,13 @@ bool StationRunner::claimFrame(const abi::FramePtr& pFrame, bool bSoftware) {
             // 20261006 ZJH 评审 F4：真相机的 nTsUs 是回调到达主机的时刻、不是曝光时刻，所以「上一轮超时后、本次上膛之后才到的迟到帧」判不出来、
             // 照样被收下——与 BV「置开始标志后到达的第一帧」一致（S-RT-03），D-028 已按此更正。nTsUs 为 0 = 来源没盖时刻，判不了新旧，
             // 按新帧收（宁可收下也不要让请求饿死）
-            if (pFrame->nTsUs > 0 && pFrame->nTsUs < m_optArmed->nArmTsUs) {   // 20261005 ZJH 早于上膛：陈帧
+            // 20261026 ZJH P2-c1：多相机组帧按组里最早的那一帧判（任何一台的帧早于上膛，这一组就不是这一膛拍的）。凑组时已按上膛时刻丢过陈帧，
+            // 这里兜的是「上膛抢到等帧位、还没写上膛时刻」那一瞬里放进组的帧
+            qint64 nEarliestUs = pFrame->nTsUs;   // 20261026 ZJH 组里最早的帧时刻（0 = 来源没盖）
+            for (const abi::FramePtr& pPeer : pFrame->vecPeers) {   // 20261026 ZJH 同组各台
+                if (pPeer && pPeer->nTsUs > 0 && (nEarliestUs <= 0 || pPeer->nTsUs < nEarliestUs)) nEarliestUs = pPeer->nTsUs;   // 20261026 ZJH 更早的（盖了时刻的）
+            }
+            if (nEarliestUs > 0 && nEarliestUs < m_optArmed->nArmTsUs) {   // 20261005 ZJH 早于上膛：陈帧
                 m_nStaleDropped.fetch_add(1);   // 20261005 ZJH 原子计数：不在请求锁里再取 m_mutex（两把锁从不嵌套），stats() 读时并进快照
                 return false;   // 20261005 ZJH 丢掉、接着等
             }
@@ -463,6 +622,93 @@ bool StationRunner::claimFrame(const abi::FramePtr& pFrame, bool bSoftware) {
     }
     m_bRunAbort.store(m_bStop.load());   // 20261005 ZJH 本轮中止标志复位成「工位是否在停」（abortRequest 置位只对认领之后的这一轮有效）
     return true;   // 20261005 ZJH 认领成功：这一帧跑
+}
+
+// 20261026 ZJH P2-c1（裁定 P2c-2）：工作线程把刚弹出的一帧放进组。齐了返回组帧——主帧（工位第一台的）拷一份、挂上同组其它几台的；
+// 没齐（或这一帧丢掉）返回空。组只有工作线程碰，不加锁
+abi::FramePtr StationRunner::collectGroup(const abi::FramePtr& pFrame, bool bSoftware) {
+    const qsizetype nIdx = m_lstGroupCams.indexOf(pFrame->strCamera);   // 20261026 ZJH 这一帧是凑组相机表里第几台的
+    if (nIdx < 0) {   // 20261026 ZJH 不是本工位相机的帧（扇出只按工位相机推，到不了；防御）：丢、记一笔（评审 m2，节流）
+        int nSuppressed = 0;   // 20261026 ZJH 节流期间压下的条数
+        if (m_timeoutThrottle.shouldLog(QStringLiteral("foreign:") + m_def.strName, 1, foundation::nowUs(), &nSuppressed)) {
+            QZ_LOGW("Station", QStringLiteral("工位 %1 收到不是本工位相机的帧（%2），丢掉（期间抑制 %3 条）").arg(m_def.strName, pFrame->strCamera).arg(nSuppressed));
+        }
+        return {};   // 20261026 ZJH 丢
+    }
+    if (bSoftware) {   // 20261026 ZJH 软触发类：组属于一膛
+        const qint64 nArmUs = m_nArmTsUs.load();   // 20261026 ZJH 最近一次上膛时刻
+        if (nArmUs != m_nGroupArmUs) {   // 20261026 ZJH 换了一膛：上一膛剩下的不算数
+            resetGroup();             // 20261026 ZJH 清
+            m_nGroupArmUs = nArmUs;   // 20261026 ZJH 组归这一膛
+        }
+        if (pFrame->nTsUs > 0 && pFrame->nTsUs < nArmUs) {   // 20261026 ZJH 早于上膛：陈帧（同 claimFrame 的口径）
+            m_nStaleDropped.fetch_add(1);   // 20261026 ZJH 计进陈帧丢弃
+            return {};   // 20261026 ZJH 丢
+        }
+    } else {   // 20261026 ZJH 评审 S2：连续 / 硬触发——帧上有件号时按件拆组；硬触发一帧就是一件
+        const quint64 nPart = pFrame->nPartNo;   // 20261026 ZJH 这一帧的件号（0 = 没号）
+        if (nPart != 0 && nPart == m_nLastFlushedPartNo) {   // 20261026 ZJH 这一件已经按 NG 出过（另几台丢了 / 这一台晚到）：不再开组（同一件不记两条）
+            m_nStaleDropped.fetch_add(1);   // 20261026 ZJH 计进陈帧丢弃（迟到帧）
+            return {};   // 20261026 ZJH 丢
+        }
+        const quint64 nGroupPart = groupPartNo();   // 20261026 ZJH 组里那一件
+        if (nPart != 0 && nGroupPart != 0 && nPart != nGroupPart) {
+            flushGroup();   // 20261026 ZJH 件号对不上：组里那一件凑不齐了，按 NG 出掉（不跨件配对）
+        } else if (m_def.trigger == TriggerMode::Hardware && m_vecGroup[static_cast<size_t>(nIdx)]) {
+            flushGroup();   // 20261026 ZJH 硬触发：这台又来一帧 = 上一件另几台的帧丢了——上一件按 NG 出掉，这一帧开下一件（原来换掉旧帧，上一件无声无息）
+        }
+    }
+    abi::FramePtr& pSlot = m_vecGroup[static_cast<size_t>(nIdx)];   // 20261026 ZJH 这台在组里的位置
+    if (!pSlot) ++m_nGroupHave;   // 20261026 ZJH 这台头一回到
+    if (m_nGroupFirstUs == 0) m_nGroupFirstUs = foundation::nowUs();   // 20261026 ZJH 组里第一帧放进来的时刻（判放太久）
+    pSlot = pFrame;   // 20261026 ZJH 放进去（软触发 / 连续：同一台再来一帧换掉旧的、留最新的；硬触发上面已先把旧的那件出掉）
+    if (m_nGroupHave < static_cast<int>(m_vecGroup.size())) return {};   // 20261026 ZJH 还缺
+    auto pMain = std::make_shared<abi::Frame>(*m_vecGroup.front());   // 20261026 ZJH 主帧拷一份（HImage 引用计数、池随 pKeepAlive 共享，不拷像素）
+    pMain->vecPeers.assign(m_vecGroup.begin() + 1, m_vecGroup.end());   // 20261026 ZJH 挂上同组其它几台的（同工位相机表序）
+    resetGroup();   // 20261026 ZJH 这一组交出去了
+    return pMain;   // 20261026 ZJH 组帧
+}
+
+// 20261026 ZJH P2-c1：组里还缺哪几台
+QStringList StationRunner::groupMissing() const {
+    QStringList lstMissing;   // 20261026 ZJH 缺的相机名
+    for (size_t i = 0; i < m_vecGroup.size(); ++i) {   // 20261026 ZJH 逐个槽
+        if (!m_vecGroup[i]) lstMissing << m_lstGroupCams.at(static_cast<qsizetype>(i));   // 20261026 ZJH 空位 = 那台没到
+    }
+    return lstMissing;   // 20261026 ZJH 交回
+}
+
+// 20261026 ZJH 评审 S2：组里帧上的件号（硬触发 / PLC 打的；取第一个有号的）
+quint64 StationRunner::groupPartNo() const {
+    for (const abi::FramePtr& pSlot : m_vecGroup) {   // 20261026 ZJH 逐个槽
+        if (pSlot && pSlot->nPartNo != 0) return pSlot->nPartNo;   // 20261026 ZJH 有号的那一帧
+    }
+    return 0;   // 20261026 ZJH 都没号
+}
+
+// 20261026 ZJH P2-c1：清组（帧放掉、池块还回去）
+void StationRunner::resetGroup() {
+    for (abi::FramePtr& pSlot : m_vecGroup) pSlot.reset();   // 20261026 ZJH 帧放掉（池块还回去）
+    m_nGroupHave = 0;       // 20261026 ZJH 一台都没有
+    m_nGroupFirstUs = 0;    // 20261026 ZJH 组空
+}
+
+// 20261026 ZJH 评审 S2：组里有帧就按无帧 NG 出掉（点名缺哪台、带组里的件号；同软触发超时的口径：计 nTimeouts、走全部出口）、清组
+void StationRunner::flushGroup() {
+    if (m_nGroupHave == 0) return;   // 20261026 ZJH 组空：没有要出的
+    const quint64 nPartNo = groupPartNo();                                   // 20261026 ZJH 这一件
+    const QString strMissing = groupMissing().join(QStringLiteral("、"));   // 20261026 ZJH 缺的
+    m_nLastFlushedPartNo = nPartNo;   // 20261026 ZJH 记下：这一件晚到的帧丢掉
+    resetGroup();                     // 20261026 ZJH 清
+    publishTimeout(strMissing, nPartNo);   // 20261026 ZJH 无帧 NG
+}
+
+// 20261026 ZJH P2-c1：连续 / 硬触发——组里第一帧放了超过 max(1 s, 等帧超时) 还不齐，出一条无帧 NG（点名缺哪台）、清组
+void StationRunner::expireOldGroup() {
+    if (m_nGroupFirstUs == 0) return;   // 20261026 ZJH 组空
+    const qint64 nLimitUs = std::max<qint64>(1000 * 1000, static_cast<qint64>(m_def.nTriggerTimeoutMs) * 1000);   // 20261026 ZJH 放多久算太久
+    if (foundation::nowUs() - m_nGroupFirstUs <= nLimitUs) return;   // 20261026 ZJH 还等得起
+    flushGroup();   // 20261026 ZJH 放太久：组里那一件按无帧 NG 出掉（带件号、点名缺哪台）
 }
 
 // 20261005 ZJH 工作线程：请求锁里复位本轮中止标志（多帧采集那条路径不经 claimFrame，开跑前单独复位）
@@ -641,7 +887,7 @@ void StationRunner::runOne(const abi::FramePtr& pFrame) {
     if (!bQuiet) publish(rec);   // 20261012 ZJH Q6：诊断运行不发布（不落库、不出 IO 脉冲、不进 SPC）
 }
 
-void StationRunner::publishTimeout() {
+void StationRunner::publishTimeout(const QString& strMissing, quint64 nPartNoHint) {
     // 20261012 ZJH Q6：诊断 / 只取帧请求的等帧超时只回 Timeout——不计超时、不报一轮结束、不发布那条无帧记录（不给 PLC 打 NG 脉冲）
     const bool bQuiet = m_optRunning && (m_optRunning->req.bDiagnostic || m_optRunning->req.bGrabOnly);
     RunRecord rec;
@@ -650,6 +896,7 @@ void StationRunner::publishTimeout() {
     // 20260913 ZJH HC6-T5：超时记录**也要带件号**。「第 42 件那一站没拍到图」正是主机最需要
     // 知道的一条，不带号的话它变成一条没人认领的 NG，汇总时那一件反而显示为「工位缺席」
     rec.nPartNo = m_nPendingPartNo.exchange(0);
+    if (rec.nPartNo == 0) rec.nPartNo = nPartNoHint;   // 20261026 ZJH P2-c1：连续 / 硬触发的不齐组：带组里帧上的件号
     if (m_optRunning) rec.nPartNo = m_optRunning->req.nPartNo;   // 20261005 ZJH BV 对位 P1-4A：请求超时带请求自己的件号（理由同 runOne）
     rec.bHasFrame = false;
     rec.nDoneTsUs = foundation::nowUs();
@@ -673,8 +920,14 @@ void StationRunner::publishTimeout() {
     // rec.nDoneTsUs，不必再问一次时钟——两者本来就该是同一个"现在"
     int nSuppressed = 0;
     if (!bQuiet && m_timeoutThrottle.shouldLog(QStringLiteral("timeout:") + m_def.strName, 1, rec.nDoneTsUs, &nSuppressed)) {   // 20261012 ZJH Q6：诊断的不记产线告警
-        QZ_LOGW("Station", QStringLiteral("工位 %1 软触发超时（timeoutMs=%2，累计 %3 次，期间抑制 %4 条）")
-                    .arg(m_def.strName).arg(m_def.nTriggerTimeoutMs).arg(nTimeoutsNow).arg(nSuppressed));
+        if (strMissing.isEmpty()) {
+            QZ_LOGW("Station", QStringLiteral("工位 %1 软触发超时（timeoutMs=%2，累计 %3 次，期间抑制 %4 条）")
+                        .arg(m_def.strName).arg(m_def.nTriggerTimeoutMs).arg(nTimeoutsNow).arg(nSuppressed));
+        } else {   // 20261026 ZJH P2-c1：多相机没凑齐——点名缺哪台（现场直接去看那台相机 / 那根触发线）
+            // 20261026 ZJH 评审 m4：不报 timeoutMs（连续 / 硬触发的限值是 max(1 s, 超时)、硬触发还会因下一件来了提前出），报件号
+            QZ_LOGW("Station", QStringLiteral("工位 %1 多相机没凑齐：缺 %2 的帧（件号 %3，累计 %4 次，期间抑制 %5 条）")
+                        .arg(m_def.strName, strMissing).arg(rec.nPartNo).arg(nTimeoutsNow).arg(nSuppressed));
+        }
     }
     // 20261015 ZJH Q13c-T2：超时记录也带整份开放结果清单、标志全 0（本轮没算）——消费方（PLC 结果区、面板）按清单逐项处理，不必另判「这条没有」
     {
@@ -686,9 +939,11 @@ void StationRunner::publishTimeout() {
     // 20261005 ZJH BV 对位 P1-4A：请求的等帧超时——先回 Timeout、再照常发布这条无帧记录（运行画面 / 统计 / NG 脉冲照旧）
     if (m_optRunning) {   // 20261005 ZJH 这次超时属于某个请求
         const qint64 nWaitedMs = (rec.nDoneTsUs - m_optRunning->nArmTsUs) / 1000;   // 20261005 ZJH 实际等了多久（日志与界面报文用）
-        deliverReply(*m_optRunning, RunOutcome::Timeout,
-                     QCoreApplication::translate("StationRunner", "工位 %1 等帧超时（等了 %2 ms 没有新帧）").arg(m_def.strName).arg(nWaitedMs),
-                     rec, nullptr);   // 20261005 ZJH 回 Timeout（无帧、无结果表）
+        // 20261026 ZJH P2-c1：多相机没凑齐时点名缺哪台
+        const QString strWhy = strMissing.isEmpty()
+                                   ? QCoreApplication::translate("StationRunner", "工位 %1 等帧超时（等了 %2 ms 没有新帧）").arg(m_def.strName).arg(nWaitedMs)
+                                   : QCoreApplication::translate("StationRunner", "工位 %1 等帧超时（等了 %2 ms，缺相机 %3 的帧）").arg(m_def.strName).arg(nWaitedMs).arg(strMissing);
+        deliverReply(*m_optRunning, RunOutcome::Timeout, strWhy, rec, nullptr);   // 20261005 ZJH 回 Timeout（无帧、无结果表）
     }
     if (!bQuiet) publish(rec);   // 20261012 ZJH Q6：诊断的不发布
 }
@@ -848,6 +1103,7 @@ bool StationRunner::requestRun(const RunRequest& req, RunReplyFn fnReply, QStrin
         run.fnReply = std::move(fnReply);                                            // 20261005 ZJH 回调（之后只回一次）
         run.nArmTsUs = foundation::nowUs();                                          // 20261005 ZJH 上膛时刻：早于它到达的帧一律是陈帧
         run.nDeadlineUs = run.nArmTsUs + static_cast<qint64>(nTimeoutMs) * 1000;   // 20261005 ZJH 等帧截止
+        m_nArmTsUs.store(run.nArmTsUs);   // 20261026 ZJH P2-c1：上膛时刻（多相机凑组按它清组、丢陈帧）
         m_optArmed = std::move(run);                                                 // 20261005 ZJH 存进上膛表
         m_condArmed.wakeAll();                                                       // 20261013 ZJH Q10a-T5b 上膛完整了：叫醒空闲的工作线程
     }

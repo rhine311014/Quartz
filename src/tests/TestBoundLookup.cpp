@@ -96,7 +96,9 @@ TEST_CASE("BoundLookup: 按钮动作键存取往返，认不出的键返回假")
     }
     CHECK(actionKey(BoundAction::ToggleRun) == "toggleRun");
     CHECK_FALSE(actionFromKey(QStringLiteral("selfDestruct"), nullptr));
-    CHECK(allActions().size() == 3);
+    CHECK(allActions().size() == 4);   // 20261019 ZJH Q14b：加金标巡检
+    CHECK(actionKey(BoundAction::GoldenPatrol) == "goldenPatrol");   // 20261019 ZJH 存进布局的键
+    CHECK(actionTitle(BoundAction::GoldenPatrol) == QStringLiteral("金标巡检"));
 }
 
 // 20260929 ZJH P5d-3（表达式判定 裁定 P5-l / P5-o，先红后绿）：绑定控件的「提示」——单项的灯（NG 压过提示）、不是逐个的看那一条、

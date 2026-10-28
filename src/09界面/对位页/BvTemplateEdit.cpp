@@ -1098,7 +1098,8 @@ QString BvTemplateEditor::cameraHint(const QString& strStation, const QString& s
     QStringList lstParts;                                                        // 20261007 ZJH 提醒的几句
     if (cam.bShutter || cam.bGain) {   // 20261007 ZJH 模板级曝光 / 增益：编辑时不切相机，只提醒
         QStringList lst;                                                         // 20261007 ZJH 开着的几项
-        if (cam.bShutter) lst << QCoreApplication::translate("quartz::ui::BvTemplateEdit", "曝光 %1 ms").arg(cam.dShutterMs);   // 20261007 ZJH 曝光
+        // 20261007 ZJH 曝光（20261026 ZJH P2-c4：显示 µs，同设备窗口；评审：整数 µs 定点写——缺省 'g' 在 ≥ 1 s 时会写成 1e+06）
+        if (cam.bShutter) lst << QCoreApplication::translate("quartz::ui::BvTemplateEdit", "曝光 %1 µs").arg(cam.dShutterMs * 1000.0, 0, 'f', 0);
         if (cam.bGain) lst << QCoreApplication::translate("quartz::ui::BvTemplateEdit", "增益 %1").arg(cam.dGain);              // 20261007 ZJH 增益
         // 20261007 ZJH 不在编辑时切相机（不与产线争相机，差异登记表 P2-5a 评审修正节）：只提醒
         lstParts << QCoreApplication::translate("quartz::ui::BvTemplateEdit", "该模板在产线按 %1 取图，当前预览帧没有切换，训练前请确认图像一致")

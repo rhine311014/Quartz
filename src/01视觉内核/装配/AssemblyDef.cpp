@@ -7,6 +7,7 @@
 #include <QCoreApplication>   // QCoreApplication::translate：报错文字过翻译
 #include <QJsonArray>         // 品种表、拍照位置表
 #include <QHash>              // 20261014 ZJH Q11b 运动设备轴的占用表
+#include <QPair>              // 20261018 ZJH Q13e-T4 数字 I/O 握手输出的（信号名, 线号）
 #include <QSet>               // 名字唯一性检查
 #include <algorithm>          // std::sort / std::unique
 #include <cmath>              // std::isfinite：超限值必须有限
@@ -149,6 +150,7 @@ QString roleKey(AsmRole e) {
     case AsmRole::Object: return QStringLiteral("object");
     case AsmRole::Calib: return QStringLiteral("calib");
     case AsmRole::Part: return QStringLiteral("part");   // 20261013 ZJH Q9c-T2 料
+    case AsmRole::TargetRef: return QStringLiteral("targetRef");   // 20261026 ZJH P2-g1 目标+对象（老版本读到整份拒：格式往前走）
     }
     return QStringLiteral("target");   // 20261012 ZJH 越界整数（读入只认四种，到不了这里）
 }
@@ -321,7 +323,8 @@ bool readPosition(const QJsonValue& v, int nIndex, AsmPosition* pOut, QString* p
     else if (strRole == QStringLiteral("object")) p.eRole = AsmRole::Object;
     else if (strRole == QStringLiteral("calib")) p.eRole = AsmRole::Calib;
     else if (strRole == QStringLiteral("part")) p.eRole = AsmRole::Part;   // 20261013 ZJH Q9c-T2 料（点号缺省 1 = 第一个料 Mark）
-    else return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 的用途「%2」不认识（target / object / calib / part）").arg(strPath, strRole));
+    else if (strRole == QStringLiteral("targetRef")) p.eRole = AsmRole::TargetRef;   // 20261026 ZJH P2-g1 目标+对象
+    else return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 的用途「%2」不认识（target / object / calib / part / targetRef）").arg(strPath, strRole));
     if (p.eRole == AsmRole::Calib) p.nPoint = 0;   // 20261012 ZJH Q9b-T2 标定点不配对：没写点号按 0
     if (!readInt(o, QStringLiteral("point"), strPath + QStringLiteral(".point"), &p.nPoint, pErr)) return false;
     QString strMount = asmMountKey(p.eMount);   // 20261010 ZJH 安装写法（缺省 fixed）
@@ -343,6 +346,22 @@ bool readPosition(const QJsonValue& v, int nIndex, AsmPosition* pOut, QString* p
         if (!readDouble(oBase, QStringLiteral("y"), strBase + QStringLiteral(".y"), &p.axisCalibBase.dY, pErr)) return false;
         if (!readDouble(oBase, QStringLiteral("d"), strBase + QStringLiteral(".d"), &p.axisCalibBase.dD, pErr)) return false;
         p.bCalibBase = true;
+    }
+    if (!readString(o, QStringLiteral("lookAt"), strPath + QStringLiteral(".lookAt"), &p.strLookAt, pErr)) return false;   // 20261026 ZJH P2-g3 看哪个 Mark（缺 = 按相机）
+    // 20261027 ZJH A2-a2b 定位方式：mark（= 缺省，读成空）/ corner；写错不猜
+    if (!readString(o, QStringLiteral("locator"), strPath + QStringLiteral(".locator"), &p.strLocator, pErr)) return false;
+    if (p.strLocator == QStringLiteral("mark")) p.strLocator.clear();
+    if (!p.strLocator.isEmpty() && p.strLocator != QLatin1String(kAsmLocatorCorner)) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 的定位方式「%2」不认识（mark / corner）").arg(strPath, p.strLocator));
+    }
+    // 20261026 ZJH P2-g2 目标从哪来：once（缺省）/ every；写错不猜
+    if (o.contains(QStringLiteral("targetFrom"))) {
+        QString strFrom;
+        if (!readString(o, QStringLiteral("targetFrom"), strPath + QStringLiteral(".targetFrom"), &strFrom, pErr)) return false;
+        if (strFrom == QStringLiteral("every")) p.bTargetEvery = true;
+        else if (strFrom != QStringLiteral("once")) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 的「目标从哪来」「%2」不认识（once / every）").arg(strPath, strFrom));
+        }
     }
     *pOut = p;     // 20261010 ZJH 写出
     return true;   // 20261010 ZJH 成功
@@ -366,6 +385,9 @@ QJsonObject writePosition(const AsmPosition& p) {
         oBase.insert(QStringLiteral("d"), p.axisCalibBase.dD);
         o.insert(QStringLiteral("calibBase"), oBase);
     }
+    if (p.bTargetEvery) o.insert(QStringLiteral("targetFrom"), QStringLiteral("every"));   // 20261026 ZJH P2-g2 只在每次拍时写
+    if (!p.strLookAt.isEmpty()) o.insert(QStringLiteral("lookAt"), p.strLookAt);            // 20261026 ZJH P2-g3 看哪个 Mark：只在设了时写
+    if (!p.strLocator.isEmpty()) o.insert(QStringLiteral("locator"), p.strLocator);         // 20261027 ZJH A2-a2b 定位方式：只在找顶点时写
     return o;                                                   // 20261010 ZJH 返回
 }
 
@@ -566,7 +588,10 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
                                            QStringLiteral("limits"), QStringLiteral("motion"), QStringLiteral("plc"),
                                            QStringLiteral("slots"), QStringLiteral("sections"), QStringLiteral("machine"),
                                            QStringLiteral("robotReq"), QStringLiteral("sync"),   // 20261012 ZJH Q9a-T4 机器人请求；20261013 ZJH Q10a-T4 相机同步
-                                           QStringLiteral("acqSequences")};   // 20261014 ZJH Q10c-T3 按拍照阶段选采集序列
+                                           QStringLiteral("acqSequences"),    // 20261014 ZJH Q10c-T3 按拍照阶段选采集序列
+                                           QStringLiteral("io"),              // 20261018 ZJH Q13e-T4 数字 I/O 触发
+                                           QStringLiteral("calibMethod"),     // 20261026 ZJH P2-f2b 标定方式
+                                           QStringLiteral("objectOnce")};     // 20261026 ZJH P2-g2 对象每次对位后作废
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
         if (!s_lstKnown.contains(it.key())) d.extra.insert(it.key(), it.value());   // 20261010 ZJH 不认识的键：留着
     }
@@ -583,6 +608,12 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
         }
     }
     if (!readInt(o, QStringLiteral("product"), QStringLiteral("product"), &d.nProduct, pErr)) return false;
+    // 20261026 ZJH P2-f2b 标定方式：这个版本只认模板（别的方式要 P6——读到就拒，不能当模板标错了还不声不响）
+    if (!readString(o, QStringLiteral("calibMethod"), QStringLiteral("calibMethod"), &d.strCalibMethod, pErr)) return false;
+    if (!readBool(o, QStringLiteral("objectOnce"), QStringLiteral("objectOnce"), &d.bObjectOnce, pErr)) return false;   // 20261026 ZJH P2-g2（缺 = 假：老方案照旧复用）
+    if (d.strCalibMethod != QLatin1String("template")) {
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "标定方式「%1」这个版本还不支持（只有模板；二维码 / 棋盘格要 P6）").arg(d.strCalibMethod));
+    }
     // 20261010 ZJH 拍照位置表：有就必须是对象数组
     if (o.contains(QStringLiteral("positions"))) {
         const QJsonValue v = o.value(QStringLiteral("positions"));   // 20261010 ZJH 原值
@@ -661,6 +692,35 @@ bool AssemblyDef::fromJson(const QJsonObject& o, AssemblyDef* pOut, QString* pEr
     if (!readString(oReq, QStringLiteral("ok"), QStringLiteral("robotReq.ok"), &d.robotReq.strOk, pErr)) return false;
     if (!readString(oReq, QStringLiteral("ng"), QStringLiteral("robotReq.ng"), &d.robotReq.strNg, pErr)) return false;
     if (!readInt(oReq, QStringLiteral("decimals"), QStringLiteral("robotReq.decimals"), &d.robotReq.nDecimals, pErr)) return false;
+    // 20261018 ZJH Q13e-T4 数字 I/O 触发：有就必须是对象（缺键 = 关、其余取缺省口径）；动作表每项是 {action, line}
+    QJsonObject oIo;   // 20261018 ZJH io 段
+    if (!readObject(o, QStringLiteral("io"), &oIo, pErr)) return false;   // 20261018 ZJH 取 io 段（缺 = 空对象，各字段取缺省）；不是对象返回假
+    if (!readBool(oIo, QStringLiteral("enabled"), QStringLiteral("io.enabled"), &d.io.bEnabled, pErr)) return false;   // 20261018 ZJH 开关（缺 = 关）
+    if (!readString(oIo, QStringLiteral("device"), QStringLiteral("io.device"), &d.io.strDevice, pErr)) return false;   // 20261018 ZJH 设备名
+    if (!readInt(oIo, QStringLiteral("pollMs"), QStringLiteral("io.pollMs"), &d.io.nPollMs, pErr)) return false;   // 20261018 ZJH 轮询周期（范围由校验核）
+    if (oIo.contains(QStringLiteral("actions"))) {   // 20261018 ZJH 写了动作表才读（没写 = 空，开着时校验拒）
+        const QJsonValue vActs = oIo.value(QStringLiteral("actions"));   // 20261018 ZJH 原值
+        // 20261018 ZJH 不是数组：拒
+        if (!vActs.isArray()) return fail(pErr, wrongType(QStringLiteral("io.actions"), QCoreApplication::translate("AssemblyDef", "对象数组")));
+        const QJsonArray arrActs = vActs.toArray();   // 20261018 ZJH 动作表
+        for (int i = 0; i < arrActs.size(); ++i) {   // 20261018 ZJH 逐项读
+            const QString strAt = QStringLiteral("io.actions[%1]").arg(i);   // 20261018 ZJH 报错时点名这一项
+            // 20261018 ZJH 这一项不是对象：拒
+            if (!arrActs.at(i).isObject()) return fail(pErr, wrongType(strAt, QCoreApplication::translate("AssemblyDef", "对象")));
+            const QJsonObject oAct = arrActs.at(i).toObject();   // 20261018 ZJH 这一项
+            AsmIoAction act;   // 20261018 ZJH 缺键取缺省（校验再核）
+            if (!readInt(oAct, QStringLiteral("action"), strAt + QStringLiteral(".action"), &act.nAction, pErr)) return false;   // 20261018 ZJH 动作码
+            if (!readInt(oAct, QStringLiteral("line"), strAt + QStringLiteral(".line"), &act.nLine, pErr)) return false;   // 20261018 ZJH 输入线号
+            d.io.vecActions.append(act);   // 20261018 ZJH 收下（合不合法由校验核）
+        }
+    }
+    QJsonObject oIoOut;   // 20261018 ZJH io.outputs 段
+    if (!readObject(oIo, QStringLiteral("outputs"), &oIoOut, pErr)) return false;   // 20261018 ZJH 缺 = 空对象（各线取缺省 -1 = 不接）
+    if (!readInt(oIoOut, QStringLiteral("busy"), QStringLiteral("io.outputs.busy"), &d.io.nBusy, pErr)) return false;   // 20261018 ZJH 忙
+    if (!readInt(oIoOut, QStringLiteral("done"), QStringLiteral("io.outputs.done"), &d.io.nDone, pErr)) return false;   // 20261018 ZJH 完成
+    if (!readInt(oIoOut, QStringLiteral("ok"), QStringLiteral("io.outputs.ok"), &d.io.nOk, pErr)) return false;   // 20261018 ZJH OK
+    if (!readInt(oIoOut, QStringLiteral("ng"), QStringLiteral("io.outputs.ng"), &d.io.nNg, pErr)) return false;   // 20261018 ZJH NG
+    if (!readInt(oIoOut, QStringLiteral("error"), QStringLiteral("io.outputs.error"), &d.io.nError, pErr)) return false;   // 20261018 ZJH 出错
     // 20261013 ZJH Q10a-T4 相机同步：有就必须是对象，mode 只认 io（缺键 = 软触发并行）
     // 20261014 ZJH Q10a 评审 A-M6：mode 也认 soft（= 并行软触发，同不写；写盘只在 io 时写）——原来显式写 soft 反而被拒；有段没 mode 照旧拒
     QJsonObject oSync;   // 20261013 ZJH sync 段
@@ -840,6 +900,21 @@ QJsonObject AssemblyDef::toJson() const {
         oReq.insert(QStringLiteral("decimals"), robotReq.nDecimals);
         o.insert(QStringLiteral("robotReq"), oReq);
     }
+    // 20261018 ZJH Q13e-T4 数字 I/O 触发：只在开着时写（没开的老方案存一次不多一个键）；开着就全写（现场照着接线）
+    if (io.bEnabled) {
+        QJsonObject oIo;   // 20261018 ZJH io 段
+        oIo.insert(QStringLiteral("enabled"), true);           // 20261018 ZJH 开关（只在开着时写，所以恒为真）
+        oIo.insert(QStringLiteral("device"), io.strDevice);    // 20261018 ZJH 设备名
+        oIo.insert(QStringLiteral("pollMs"), io.nPollMs);      // 20261018 ZJH 轮询周期
+        QJsonArray arrActs;   // 20261018 ZJH 动作 → 输入线
+        // 20261018 ZJH 每条动作线写成 {action, line}
+        for (const AsmIoAction& a : io.vecActions) arrActs.append(QJsonObject{{QStringLiteral("action"), a.nAction}, {QStringLiteral("line"), a.nLine}});
+        oIo.insert(QStringLiteral("actions"), arrActs);   // 20261018 ZJH 动作表
+        // 20261018 ZJH 五根握手输出全写（-1 = 不接也写出来，现场一眼看到哪根没接）
+        oIo.insert(QStringLiteral("outputs"), QJsonObject{{QStringLiteral("busy"), io.nBusy}, {QStringLiteral("done"), io.nDone}, {QStringLiteral("ok"), io.nOk},
+                                                        {QStringLiteral("ng"), io.nNg}, {QStringLiteral("error"), io.nError}});
+        o.insert(QStringLiteral("io"), oIo);   // 20261018 ZJH 挂进装配定义
+    }
     // 20261013 ZJH Q10a-T4 相机同步：只在硬触发同步时写（软触发并行的老方案存一次不多一个键）
     if (sync.bIo) {
         QJsonObject oSync;
@@ -870,6 +945,8 @@ QJsonObject AssemblyDef::toJson() const {
     // 20261012 ZJH Q8 机台设置：只写不是缺省的段（没设过的老方案存一次不多一个键）
     const QJsonObject oMachine = writeMachine(machine);
     if (!oMachine.isEmpty()) o.insert(QStringLiteral("machine"), oMachine);
+    if (strCalibMethod != QLatin1String("template")) o.insert(QStringLiteral("calibMethod"), strCalibMethod);   // 20261026 ZJH P2-f2b：只在不是模板时写
+    if (bObjectOnce) o.insert(QStringLiteral("objectOnce"), true);   // 20261026 ZJH P2-g2：只在真时写（老方案存一次逐字节不变）
     return o;   // 20261010 ZJH 返回
 }
 
@@ -954,6 +1031,18 @@ bool AssemblyDef::validate(QString* pErr) const {
                                       .arg(p.strCamera, q.strName, mountText(q.eMount), p.strName, mountText(p.eMount)));
             }
         }
+        // 20261026 ZJH P2-g2：「每次拍」只给目标行（对象本来每件都拍；目标+对象的目标是基准）
+        if (p.bTargetEvery && p.eRole != AsmRole::Target) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」不是目标：「目标从哪来」只给目标行").arg(p.strName));
+        }
+        // 20261026 ZJH P2-g1（裁定 P2g-2）：目标+对象只许固定安装——基准是图像位置，相机随轴走时同一个像素不是同一处
+        if (p.eRole == AsmRole::TargetRef && p.eMount != AsmMount::Fixed) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」是目标+对象：只能固定安装（基准是图像位置，相机跟着轴走时同一个像素不是同一处）").arg(p.strName));
+        }
+        // 20261027 ZJH A2 评审次要 12：标定点不许找顶点——标定走位时件在图里挪几毫米，位置工位里的两个框不跟着走（没有上游基准），必丢角
+        if (p.eRole == AsmRole::Calib && p.strLocator == QLatin1String(kAsmLocatorCorner)) {
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」是标定点：定位方式只能用 Mark 模板（标定走位时件在图里挪动，找顶点的两个框不跟着走）").arg(p.strName));
+        }
         // 20261014 ZJH 随动 / 眼在手上：D 轴要直接驱动（20261014 ZJH Q10b 评审 B-M4：点名相机、说去哪里改）
         if (p.eMount != AsmMount::Fixed && platform.eDDrive != align::DDriveType::Direct) {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」（相机「%2」）是%3安装：要 D 轴直接驱动（直线驱动的 D 读数是行程，换不成相机的转角）——"
@@ -1003,7 +1092,7 @@ bool AssemblyDef::validate(QString* pErr) const {
         const AsmPosition* pCore = nullptr;            // 20261013 ZJH 第一个目标 / 对象位置
         for (const AsmPosition& p : vecPositions) {
             if (p.eRole == AsmRole::Part) vecParts << &p;
-            else if ((p.eRole == AsmRole::Target || p.eRole == AsmRole::Object) && !pCore) pCore = &p;
+            else if ((p.eRole == AsmRole::Target || asmObjectSide(p.eRole)) && !pCore) pCore = &p;   // 20261026 ZJH P2-g1 目标+对象也是对位的点
         }
         if (!hasCore() && pCore) {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "只拾取的工位不拍目标 / 对象：拍照位置「%1」改成料，或在向导第 1 步选引导对位 / 贴装").arg(pCore->strName));
@@ -1036,11 +1125,26 @@ bool AssemblyDef::validate(QString* pErr) const {
     for (int nPoint : points()) {
         int nTargets = 0;   // 20261010 ZJH 这一点的目标位置数
         int nObjects = 0;   // 20261010 ZJH 这一点的对象位置数
+        int nRefs = 0;                        // 20261026 ZJH P2-g1 这一点的目标+对象位置数
+        const AsmPosition* pRef = nullptr;    // 20261026 ZJH 第一个（点名用）
         for (const AsmPosition& p : vecPositions) {
             if (p.nPoint != nPoint) continue;   // 20261010 ZJH 别的点
+            if (p.eRole == AsmRole::TargetRef) {   // 20261026 ZJH 目标+对象：自己成一个点
+                if (!pRef) pRef = &p;
+                ++nRefs;
+                continue;
+            }
             if (p.eRole != AsmRole::Target && p.eRole != AsmRole::Object) continue;   // 20261013 ZJH Q9c-T2 料的点号是 Mark 序号、不配对（标定点点号 0 本来就到不了）
             if (p.eRole == AsmRole::Target) ++nTargets;   // 20261010 ZJH 目标
             else ++nObjects;                              // 20261010 ZJH 对象（20261012 ZJH Q9b-T2 标定点点号恒 0，points() 不含 0，到不了这里）
+        }
+        // 20261026 ZJH P2-g1（裁定 P2g-1）：目标+对象自己成一个点——这个点不能再有别的目标 / 对象 / 目标+对象位置
+        if (nRefs > 0) {
+            if (nRefs > 1 || nTargets > 0 || nObjects > 0) {
+                return fail(pErr, QCoreApplication::translate("AssemblyDef", "点 %1 是目标+对象位置「%2」自己成的点：这个点不能再有别的目标 / 对象 / 目标+对象位置（换一个点号）")
+                                      .arg(nPoint).arg(pRef->strName));
+            }
+            continue;
         }
         // 20261010 ZJH 多了：点名用途与个数
         if (nTargets > 1 || nObjects > 1) {
@@ -1195,6 +1299,63 @@ bool AssemblyDef::validate(QString* pErr) const {
         QString strReqErr;   // 20261012 ZJH 关键字或模板哪里不对
         if (!robotReq.validate(&strReqErr)) return fail(pErr, strReqErr);
     }
+    // 20261018 ZJH ⑨c Q13e-T4 数字 I/O 触发（设计 R8–R10）：三种外部触发只能开一种；设备、周期；动作码 1–8、输入线不重；
+    // 握手输出不小于 -1、忙与完成至少一根、不重。设备在不在方案 io.devices、线号超没超路数由装配时核
+    if (io.bEnabled) {
+        if (plc.bEnabled || robotReq.bEnabled) {   // 20261018 ZJH 另两种外部触发也开着
+            // 20261018 ZJH 拒：一个装配工位只认一种外部触发（设计 R10）
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "PLC 命令字、机器人请求、数字 I/O 三种外部触发只能开一种：一个装配工位只认一个外部触发来源（界面上的按钮不算）"));
+        }
+        // 20261018 ZJH 没选设备：拒
+        if (io.strDevice.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "数字 I/O 触发开着却没选 IO 设备"));
+        if (io.nPollMs < 1 || io.nPollMs > 1000) {   // 20261018 ZJH 轮询周期出了 [1, 1000] ms
+            // 20261018 ZJH 拒：报出写的值
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "数字 I/O 触发的轮询周期 %1 ms 不合法（1–1000）").arg(io.nPollMs));
+        }
+        // 20261018 ZJH 一根动作线都没有：开着也触发不了，拒
+        if (io.vecActions.isEmpty()) return fail(pErr, QCoreApplication::translate("AssemblyDef", "数字 I/O 触发开着却一个动作都没接"));
+        QSet<int> setInLines;   // 20261018 ZJH 已用的输入线
+        for (int i = 0; i < io.vecActions.size(); ++i) {   // 20261018 ZJH 逐条核动作线
+            const AsmIoAction& a = io.vecActions.at(i);   // 20261018 ZJH 第 i 条
+            if (!actionFromInt(a.nAction, nullptr)) {   // 20261018 ZJH 0 = 无、9 = 记抓取位（不是主干动作）、越界
+                // 20261018 ZJH 拒：报出第几条、写的动作码与可用范围
+                return fail(pErr, QCoreApplication::translate("AssemblyDef", "数字 I/O 触发的第 %1 个动作码 %2 不认（1–%3）").arg(i + 1).arg(a.nAction).arg(kAsmMaxAction));
+            }
+            // 20261018 ZJH 输入线为负：拒
+            if (a.nLine < 0) return fail(pErr, QCoreApplication::translate("AssemblyDef", "数字 I/O 触发的第 %1 个动作的输入线 %2 不合法").arg(i + 1).arg(a.nLine));
+            if (setInLines.contains(a.nLine)) {   // 20261018 ZJH 这根输入线前面已经用过
+                // 20261018 ZJH 拒：一根输入线只能要一个动作
+                return fail(pErr, QCoreApplication::translate("AssemblyDef", "数字 I/O 触发的输入线 %1 接了两个动作").arg(a.nLine));
+            }
+            setInLines.insert(a.nLine);   // 20261018 ZJH 记下占用
+        }
+        const QVector<QPair<QString, int>> vecOuts = {   // 20261018 ZJH 握手输出（名字只用于报错）
+            {QCoreApplication::translate("AssemblyDef", "忙"), io.nBusy}, {QCoreApplication::translate("AssemblyDef", "完成"), io.nDone},
+            {QStringLiteral("OK"), io.nOk}, {QStringLiteral("NG"), io.nNg}, {QCoreApplication::translate("AssemblyDef", "出错"), io.nError}};
+        QHash<int, QString> hashOut;   // 20261018 ZJH 已用的输出线 → 信号
+        for (const auto& pr : vecOuts) {   // 20261018 ZJH 逐根核握手输出
+            if (pr.second < -1) {   // 20261018 ZJH 小于 -1：不合法
+                // 20261018 ZJH 拒：点名信号与写的值
+                return fail(pErr, QCoreApplication::translate("AssemblyDef", "数字 I/O 触发的「%1」输出线 %2 不合法（-1 = 不接）").arg(pr.first).arg(pr.second));
+            }
+            if (pr.second < 0) continue;   // 20261018 ZJH 不接
+            if (hashOut.contains(pr.second)) {   // 20261018 ZJH 这根已分给前面的信号
+                // 20261018 ZJH 拒：点名线号与两个信号
+                return fail(pErr, QCoreApplication::translate("AssemblyDef", "数字 I/O 触发的输出线 %1 同时分给了「%2」和「%3」").arg(pr.second).arg(hashOut.value(pr.second), pr.first));
+            }
+            hashOut.insert(pr.second, pr.first);   // 20261018 ZJH 记下占用
+        }
+        // 20261018 ZJH Q13e 评审 A-M4：同一台设备上，相机同步线不能也是数字 I/O 的握手线（两个写者互相覆盖；跨工位的由装配期的占用核对管）
+        if (sync.bIo && sync.strDevice == io.strDevice && hashOut.contains(sync.nLine)) {
+            // 20261018 ZJH 拒：点名线号、设备
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "数字 I/O 触发的输出线 %1 也是相机同步线（同一台设备「%2」）：一根输出线只能有一个写者")
+                                  .arg(QString::number(sync.nLine), io.strDevice));
+        }
+        if (io.nBusy < 0 && io.nDone < 0) {   // 20261018 ZJH 忙与完成都没接
+            // 20261018 ZJH 拒：PLC 没法知道这一单做完了
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "数字 I/O 触发的「忙」与「完成」至少要接一根：PLC 靠它们知道这一单做完了"));
+        }
+    }
     // 20261011 ZJH ⑩ Q2a-T9 卡槽：名字非空且唯一、不与挂载处的固定节点重名、阶段 1 / 4、位置在表里、选了工具
     QSet<QString> setSlots;   // 20261011 ZJH 已见过的卡槽名
     for (int i = 0; i < vecSlots.size(); ++i) {
@@ -1285,6 +1446,11 @@ const AsmPosition* AssemblyDef::position(AsmRole eRole, int nPoint) const {
     // 20261010 ZJH 线性找第一行（最多 16 行）
     for (const AsmPosition& p : vecPositions) {
         if (p.eRole == eRole && p.nPoint == nPoint) return &p;   // 20261010 ZJH 找到
+    }
+    if (eRole == AsmRole::Object) {   // 20261026 ZJH P2-g1：这个点是目标+对象自己成的点——它就是对象
+        for (const AsmPosition& p : vecPositions) {
+            if (p.eRole == AsmRole::TargetRef && p.nPoint == nPoint) return &p;
+        }
     }
     return nullptr;   // 20261010 ZJH 没有
 }

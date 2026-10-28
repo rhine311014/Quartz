@@ -137,6 +137,45 @@ QVector<QVector<abi::OverlayItem>> loadModelContoursByLevel(const QString& strSt
     }
 }
 
+QString stripLastExtension(const QString& strPath) {
+    QString strStem = strPath;   // 20261026 ZJH 交回的主干名
+    // 20260908 ZJH 与算子同款修复（ShapeMatchTool.cpp）：Windows 路径分隔符可能是 '\\'，只找 '/' 会在反斜杠
+    // 路径下把 nSlash 算小，反斜杠之后、真正文件名之前的 '.' 被误当成扩展名分界点——qMax 兼容两种分隔符
+    const qsizetype nSlash = qMax(strStem.lastIndexOf(QLatin1Char('/')), strStem.lastIndexOf(QLatin1Char('\\')));   // 20260929 ZJH 最后一个路径分隔符
+    const qsizetype nDot = strStem.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点（扩展名分界）
+    if (nDot > nSlash) strStem = strStem.left(nDot);
+    return strStem;   // 20261026 ZJH 交回主干名
+}
+
+QJsonObject readModelSummary(const QString& strStem) {
+    if (strStem.isEmpty()) return QJsonObject();   // 20261026 ZJH 没有主干名
+    QFile f(strStem + QStringLiteral(".model.json"));
+    if (!f.open(QIODevice::ReadOnly)) return QJsonObject();   // 20261026 ZJH 没训练过 / 读不了
+    const QByteArray ba = f.readAll();
+    f.close();   // 20261026 ZJH 读完立刻关（理由同 loadTemplateArtifacts 的收尾波 C2）
+    return QJsonDocument::fromJson(ba).object();   // 20261026 ZJH 坏的 / 半份交回空对象
+}
+
+QVector<abi::OverlayItem> loadReferenceContours(const QString& strStem, abi::OverlayColor eColor) {
+    const QJsonObject o = readModelSummary(strStem);   // 20261026 ZJH 训练摘要（重心与原点偏移）
+    if (!o.contains(QLatin1String("domainCentroidRow")) || !o.contains(QLatin1String("domainCentroidCol"))) return {};   // 20261026 ZJH 不是轮廓方言
+    const QString strContours = strStem + QStringLiteral(".contours.hobj");
+    if (!QFile::exists(strContours)) return {};   // 20261026 ZJH 没有轮廓文件
+    // 20261026 ZJH 模型坐标系原点落在参考图上的行列（同 loadTemplateArtifacts 的 dRefRow / dRefCol）
+    const double dRefRow = o.value("domainCentroidRow").toDouble() + o.value("originRow").toDouble();
+    const double dRefCol = o.value("domainCentroidCol").toDouble() + o.value("originCol").toDouble();
+    try {
+        HalconCpp::HXLDCont cont;
+        cont.ReadObject(strContours.toStdString().c_str());
+        HalconCpp::HHomMat2D t;
+        t.HomMat2dIdentity();
+        t = t.HomMat2dTranslate(dRefRow, dRefCol);
+        return contoursToOverlay(cont.AffineTransContourXld(t), eColor);   // 20261026 ZJH 同一份抽稀
+    } catch (...) {
+        return {};   // 20261026 ZJH 读坏了（正在重训等）：不画
+    }
+}
+
 TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const QString& strStation,
                                         const QString& strNode) {
     TemplateArtifacts art;   // 20260909 ZJH 缺省即"不成立"（bValid=false），下面每一条失败路径直接带着原因返回
@@ -151,15 +190,11 @@ TemplateArtifacts loadTemplateArtifacts(const vision::Solution& solution, const 
 
     // 20260908 ZJH stem 规则必须与算子 ShapeMatchTool::assetStem（ShapeMatchTool.cpp）逐字一致：modelFile
     // 非空用它、否则用 refImage，取绝对路径后去掉最后一个扩展名——两处算出同一个 stem 才能找到同一份资产
+    // 20261026 ZJH P2-t1：去扩展名收进 stripLastExtension（模板页读训练摘要也用它，规则只留一份）
     const QString strModelRel = nodeParamOf(solution, strStation, strNode, QStringLiteral("modelFile"));
-    QString strStem = abi::resolveRecipePath(strModelRel.isEmpty()
-                                                 ? nodeParamOf(solution, strStation, strNode, QStringLiteral("refImage"))
-                                                 : strModelRel);
-    // 20260908 ZJH 与算子同款修复（ShapeMatchTool.cpp）：Windows 路径分隔符可能是 '\\'，只找 '/' 会在反斜杠
-    // 路径下把 nSlash 算小，反斜杠之后、真正文件名之前的 '.' 被误当成扩展名分界点——qMax 兼容两种分隔符
-    const qsizetype nSlash = qMax(strStem.lastIndexOf(QLatin1Char('/')), strStem.lastIndexOf(QLatin1Char('\\')));   // 20260929 ZJH 最后一个路径分隔符
-    const qsizetype nDot = strStem.lastIndexOf(QLatin1Char('.'));   // 20260929 ZJH 最后一个点（扩展名分界）
-    if (nDot > nSlash) strStem = strStem.left(nDot);
+    const QString strStem = stripLastExtension(abi::resolveRecipePath(strModelRel.isEmpty()
+                                                                          ? nodeParamOf(solution, strStation, strNode, QStringLiteral("refImage"))
+                                                                          : strModelRel));
     art.strModelStem = strStem;
 
     QFile fJson(strStem + QStringLiteral(".model.json"));

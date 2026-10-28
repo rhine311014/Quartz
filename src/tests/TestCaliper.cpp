@@ -1,6 +1,7 @@
 // 20260903 ZJH 卡尺：合成竖条（列 80..119 亮）→ 沿列方向量宽 40；限值判定；跟基准系平移；量不到边 → NaN 不通过但状态 Ok
 #include <doctest/doctest.h>
 #include "CheckItem.h"
+#include "JudgeMath.h"   // 20261021 ZJH Q16a 评审 B-S1：改限按键名找参数
 #include "Overlay.h"
 #include "PluginHost.h"
 #include "ToolRegistry.h"
@@ -10,6 +11,7 @@
 #include <QVariantMap>
 #include <HalconCpp.h>
 #include <cmath>
+#include <limits>
 using namespace quartz::vision;
 using namespace quartz::abi;
 using namespace HalconCpp;
@@ -417,4 +419,196 @@ TEST_CASE("卡尺: 幅值曲线与边候选列表（U-06 调参辅助的算法�
     // 往返：新键落盘
     QJsonObject o; pTool->save(o);
     CHECK(o.value("outputProfile").toBool());
+}
+
+namespace {
+// 20261021 ZJH Q16a-P2：一排 5 根亮条（底 30、条 220），中心相距 18，条宽 8 / 10 / 12 / 10 / 8（评审 B-I6：宽度各不相同，均值 9.6 / 最宽 12 / 首对 8 分得开）。
+// 间隙 = 18 −（相邻两宽之和）/ 2 = 9、7、7、9。bHorizontal 真 = 横条沿行排（配 φ = 90° 的量测框，节距全靠行分量）
+HImage rowImage(bool bHorizontal = false) {
+    HImage img; img.GenImageConst("byte", 200, 200); img = img.ScaleImage(0.0, 30.0);
+    const double aW[] = {8.0, 10.0, 12.0, 10.0, 8.0};
+    HRegion all; all.GenEmptyRegion();
+    for (int k = 0; k < 5; ++k) {
+        const double c = 64.0 + 18.0 * k;                         // 20261021 ZJH 第 k 根的中心
+        const double a = c - aW[k] / 2.0, b = c + aW[k] / 2.0 - 1.0;   // 20261021 ZJH 占的像素
+        HRegion bar;
+        if (bHorizontal) bar.GenRectangle1(a, 0.0, b, 199.0);
+        else bar.GenRectangle1(0.0, a, 199.0, b);
+        all = all.Union2(bar);
+    }
+    return img.PaintRegion(all, 220.0, "fill");
+}
+// 20261021 ZJH Q16a-P2：跑一帧，交回检查项
+QVector<CheckItem> runRow(ITool& tool, ResultTable& table, const HImage& img) {
+    table.setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = &table;
+    ToolContext ctx(rc); ctx.strNode = "卡尺";
+    REQUIRE(tool.run(ctx) == ToolStatus::Ok);
+    return checkItemsFromList(table.scalar("卡尺.items"));
+}
+double first(const ResultTable& table, const char* szKey) {
+    const QVariantList lst = table.scalar(QString::fromUtf8(szKey));
+    return lst.isEmpty() ? std::numeric_limits<double>::quiet_NaN() : lst[0].toDouble();
+}
+}
+
+TEST_CASE("Q16a-P2 caliper: row spacing gives gap widths and center distances, the all mode averages the widths, and pitch limits judge only when set") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCaliper(registry);
+    REQUIRE(pTool);
+    ParamSet ps;
+    ps.set("measureRoi", rect2(100, 100, 0.0, 80, 10));
+    ps.set("pairSelect", QStringLiteral("all"));
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    int nOverlayAll = 0;   // 20261021 ZJH 「全部」档的叠加条数（下面和「最宽」比）
+    {   // 20261021 ZJH 全部：5 对、量测值 = 平均宽 9.6；间隙 9 7 7 9；中心距 4 个都是 18；没设节距范围 → 只有「宽度」一条
+        ResultTable table;
+        const QVector<CheckItem> items = runRow(*pTool, table, rowImage());
+        CHECK(table.scalar("卡尺.count")[0].toInt() == 5);
+        CHECK(first(table, "卡尺.value") == doctest::Approx(9.6).epsilon(0.01));
+        const QVariantList gaps = table.scalar("卡尺.gaps"), pitches = table.scalar("卡尺.pitches");
+        REQUIRE(gaps.size() == 4);
+        REQUIRE(pitches.size() == 4);
+        const double aGap[] = {9.0, 7.0, 7.0, 9.0};
+        for (int i = 0; i < 4; ++i) {
+            CHECK(gaps[i].toDouble() == doctest::Approx(aGap[i]).epsilon(0.02));
+            CHECK(pitches[i].toDouble() == doctest::Approx(18.0).epsilon(0.01));
+        }
+        CHECK(first(table, "卡尺.pitchMean") == doctest::Approx(18.0).epsilon(0.01));
+        CHECK(first(table, "卡尺.pitchMin") == doctest::Approx(18.0).epsilon(0.01));
+        CHECK(first(table, "卡尺.pitchMax") == doctest::Approx(18.0).epsilon(0.01));
+        CHECK(items.size() == 1);
+        CHECK(table.scalar("卡尺.ok")[0].toBool());
+        nOverlayAll = static_cast<int>(table.scalar("卡尺.overlay").size());
+    }
+    {   // 20261021 ZJH 最宽：量测值 = 12（语义不变），照样出行间距；叠加只画选中那一对（「全部」多画其余 4 对 = 多 8 条边）
+        ps.set("pairSelect", QStringLiteral("widest"));
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ResultTable table;
+        runRow(*pTool, table, rowImage());
+        CHECK(first(table, "卡尺.value") == doctest::Approx(12.0).epsilon(0.01));
+        CHECK(table.scalar("卡尺.pitches").size() == 4);
+        CHECK(nOverlayAll - static_cast<int>(table.scalar("卡尺.overlay").size()) == 8);
+    }
+    {   // 20261021 ZJH 设了节距范围：追加两条，在范围内判过；上限压到 17 判不过、落在「最大节距」那条
+        ps.set("pairSelect", QStringLiteral("all"));
+        ps.set("pitchMinMin", 17.5); ps.set("pitchMaxMax", 18.5);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ResultTable table;
+        QVector<CheckItem> items = runRow(*pTool, table, rowImage());
+        REQUIRE(items.size() == 3);
+        CHECK(items[1].strName == QStringLiteral("最小节距"));
+        CHECK(items[2].strName == QStringLiteral("最大节距"));
+        CHECK(table.scalar("卡尺.ok")[0].toBool());
+        ps.set("pitchMaxMax", 17.0);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ResultTable table2;
+        items = runRow(*pTool, table2, rowImage());
+        REQUIRE(items.size() == 3);
+        CHECK(items[1].bOk);
+        CHECK_FALSE(items[2].bOk);
+        CHECK_FALSE(table2.scalar("卡尺.ok")[0].toBool());
+        // 20261021 ZJH 第二帧量不到边：行间距清空（不留上一帧的节距）
+        HImage blank; blank.GenImageConst("byte", 200, 200); blank = blank.ScaleImage(0.0, 30.0);
+        runRow(*pTool, table2, blank);
+        CHECK(table2.scalar("卡尺.gaps").isEmpty());
+        CHECK(table2.scalar("卡尺.pitches").isEmpty());
+        CHECK(std::isnan(first(table2, "卡尺.pitchMean")));
+    }
+    {   // 20261021 ZJH 首对：只有一对 → 没有节距。节距两个参数在这一档藏着，藏着就不判（Q16a 评审 A-A12 / B-M3，取舍 A-c 改）：
+        //   在「全部」档设了范围再切「首对」，也只有「宽度」一条、照样判过（原先每帧 NG、参数却看不见）
+        ps.set("pairSelect", QStringLiteral("first"));
+        ps.set("pitchMinMin", 15.0); ps.set("pitchMaxMax", 1e9);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ResultTable table;
+        const QVector<CheckItem> items = runRow(*pTool, table, rowImage());
+        CHECK(table.scalar("卡尺.count")[0].toInt() == 1);
+        CHECK(first(table, "卡尺.value") == doctest::Approx(8.0).epsilon(0.01));
+        CHECK(table.scalar("卡尺.gaps").isEmpty());
+        CHECK(std::isnan(first(table, "卡尺.pitchMean")));
+        CHECK(items.size() == 1);
+        CHECK(table.scalar("卡尺.ok")[0].toBool());
+    }
+    {   // 20261021 ZJH 最宽、量测框里只有一对（框只罩第 1 根）：没有节距——设了下限的那一条判不过、写「不足两对」；
+        //   没设上限的那一条判过、写「未判」（评审 B-M5：原先「红值 + 通过」没有说明）
+        ParamSet ps1 = ps;
+        ps1.set("pairSelect", QStringLiteral("widest"));
+        ps1.set("measureRoi", rect2(100, 64, 0.0, 7, 10));
+        ps1.set("pitchMinMin", 15.0); ps1.set("pitchMaxMax", 1e9);
+        REQUIRE(pTool->applyParams(ps1, &strErr));
+        ResultTable table;
+        const QVector<CheckItem> items = runRow(*pTool, table, rowImage());
+        CHECK(table.scalar("卡尺.count")[0].toInt() == 1);
+        REQUIRE(items.size() == 3);
+        CHECK_FALSE(items[1].bOk);
+        CHECK(items[1].strNote.contains(QStringLiteral("不足两对")));
+        CHECK(items[2].bOk);
+        CHECK(items[2].strNote.contains(QStringLiteral("未判")));
+        CHECK_FALSE(table.scalar("卡尺.ok")[0].toBool());
+        REQUIRE(pTool->applyParams(ps, &strErr));   // 20261021 ZJH 回到上面那套参数，下一段接着用
+    }
+    {   // 20261021 ZJH 单边模式：没有节距项（设了范围也不出）
+        ps.set("mode", QStringLiteral("pos"));
+        ps.set("pitchMinMin", 15.0);
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        ResultTable table;
+        CHECK(runRow(*pTool, table, rowImage()).size() == 1);
+        CHECK(table.scalar("卡尺.pitches").isEmpty());
+    }
+    {   // 20261021 ZJH 往返：两个新键落盘、老配方缺键回落「不判」
+        QJsonObject o; pTool->save(o);
+        CHECK(o.value("pitchMinMin").toDouble() == doctest::Approx(15.0));
+        o.remove("pitchMinMin"); o.remove("pitchMaxMax");
+        std::unique_ptr<ITool> pOld = registry.create("Caliper");
+        pOld->load(o);
+        QJsonObject o2; pOld->save(o2);
+        CHECK(o2.value("pitchMinMin").toDouble() == doctest::Approx(-1e9));
+        CHECK(o2.value("pitchMaxMax").toDouble() == doctest::Approx(1e9));
+    }
+    // 20261021 ZJH 评审 B-S1：判定页 / 运行画面的「改限」按「来源字段 + Min / Max」找键——找到的是节距键，不是宽度的裸 min / max
+    CHECK(quartz::ui::limitKeysFor(pTool->paramSpecs(), QStringLiteral("pitchMin")).strMinKey == QStringLiteral("pitchMinMin"));
+    CHECK(quartz::ui::limitKeysFor(pTool->paramSpecs(), QStringLiteral("pitchMax")).strMaxKey == QStringLiteral("pitchMaxMax"));
+    CHECK(quartz::ui::limitKeysFor(pTool->paramSpecs(), QStringLiteral("pitchMin")).strMaxKey.isEmpty());
+}
+
+TEST_CASE("Q16a-P2 caliper: row spacing on a box rotated by 90 degrees keeps positive center distances (the row component carries the projection)") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCaliper(registry);
+    REQUIRE(pTool);
+    ParamSet ps;
+    ps.set("measureRoi", rect2(100, 100, 1.5707963267948966, 80, 10));   // 20261021 ZJH φ = 90°：量测方向沿行
+    ps.set("pairSelect", QStringLiteral("all"));
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable table;
+    runRow(*pTool, table, rowImage(true));
+    CHECK(table.scalar("卡尺.count")[0].toInt() == 5);
+    CHECK(first(table, "卡尺.value") == doctest::Approx(9.6).epsilon(0.01));
+    const QVariantList pitches = table.scalar("卡尺.pitches");
+    REQUIRE(pitches.size() == 4);
+    for (const QVariant& p : pitches) CHECK(p.toDouble() == doctest::Approx(18.0).epsilon(0.01));   // 20261021 ZJH 正的 18：投影公式的行分量与符号都对
+}
+
+TEST_CASE("Q16a review caliper: uneven spacing gives different min and max pitch") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCaliper(registry);
+    REQUIRE(pTool);
+    // 20261021 ZJH 三根宽 10 的竖条，中心 60 / 78 / 100 → 中心距 18、22
+    HImage img; img.GenImageConst("byte", 200, 200); img = img.ScaleImage(0.0, 30.0);
+    HRegion all; all.GenEmptyRegion();
+    for (double c : {60.0, 78.0, 100.0}) {
+        HRegion bar; bar.GenRectangle1(0.0, c - 5.0, 199.0, c + 4.0);
+        all = all.Union2(bar);
+    }
+    ParamSet ps;
+    ps.set("measureRoi", rect2(100, 100, 0.0, 80, 10));
+    ps.set("pairSelect", QStringLiteral("all"));
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable table;
+    runRow(*pTool, table, img.PaintRegion(all, 220.0, "fill"));
+    CHECK(first(table, "卡尺.pitchMin") == doctest::Approx(18.0).epsilon(0.01));
+    CHECK(first(table, "卡尺.pitchMax") == doctest::Approx(22.0).epsilon(0.01));
+    CHECK(first(table, "卡尺.pitchMean") == doctest::Approx(20.0).epsilon(0.01));
 }

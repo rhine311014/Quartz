@@ -1,0 +1,70 @@
+#pragma once
+// ============================================================================
+// 20261023 ZJH P2-a2 新建方案（设计 docs/superpowers/specs/2026-10-23-quartz-p2a-from-zero-design.md §1 a2、§2 P2a-6）。
+// 「新建方案」框交来方案名、第一个配方名与工位表：先在内存里搭一份方案（检测行 Solution::addStation、对位行 createAssemblyStation），
+// 再落成两级文件（flows/<方案>.flow.json + <配方>.recipe.json，不写老的单文件格式）。
+// 运行窗口随后 rescan（配方号扫描时写死，ADR 0028）+ openPath 切过去；本模块不碰运行时、不重装。
+// 20261024 ZJH 从 10应用 挪到这里：「新建方案」框（NewSolutionDialog）要调它，界面层调不到可执行程序里的代码。
+// ============================================================================
+#include "AssemblyDef.h"   // assembly::AsmPosition（对位行的拍照位置表）
+#include "RecipeDoc.h"     // vision::RecipeDoc（writeNewSolutionWith 的配方写法）
+#include "Solution.h"      // vision::Solution
+
+#include <QJsonObject>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+#include <functional>
+
+namespace quartz::ui {
+
+// 20261023 ZJH 工位表的一行
+struct NewStationRow {
+    bool bAlign = false;        // 真 = 对位工位（装配工位），假 = 检测工位
+    QString strName;            // 工位名
+    QStringList lstCameras;     // 相机（至少一台；检测：20261026 ZJH P2-c1 起每台都拍、一次触发凑齐每台一帧；对位：拍照位置按点轮流分给它们）
+    int nPositions = 4;         // 对位：拍照位置数（2–16 的偶数：一个点 = 目标 + 对象两个位置）
+};
+
+// 20261023 ZJH 「新建方案」框交来的全部
+struct NewSolutionSpec {
+    QString strSolution;              // 方案名（= 流程名 = 流程文件名，不许含文件名里不许有的字符）
+    QString strRecipe;                // 第一个配方名
+    QVector<NewStationRow> vecRows;   // 工位表（至少一行）
+};
+
+// 20261023 ZJH 工位表 → 内存方案。oCameraCatalog = 相机目录（本机认得的相机：当前方案的 cameras 段、设备窗口发现的）：用到的相机连品牌 / 序列号一起抄，
+// 目录里没有的名字记成模拟相机（品牌 Sim——装配工位要求相机在方案里，没有现场也能先跑）。对位行的运动输出一律模拟（新方案还没有通信段）。
+// 任一行拒了整份不成，*pErr 写第几行、为什么；整表搭完再查一遍共用相机的触发冲突（与行的先后无关）。
+// 试搭不记审计（20261024 ZJH 评审 A-2：拒了不留假记录）；成功 *pOut 是一份干净（不脏）的方案
+bool buildNewSolution(const NewSolutionSpec& spec, const QJsonObject& oCameraCatalog, vision::Solution* pOut, QString* pErr);
+
+// 20261024 ZJH P2-a3：「新建方案」框的每一行与左栏「＋ 加工位」共用的检查与搭法
+QStringList cleanCameraNames(const QStringList& lstCameras);   // 20261024 ZJH 相机名去首尾空白、去空名、去重（保持先后）
+// 20261026 ZJH P2-c4：新建方案 / 加工位的相机格里一次填多台——按顿号、逗号、分号（中英文）切开，再按 cleanCameraNames 清。
+// 评审 I4：整格（去首尾空白）正好是目录里的一个名字时不切（手改 / 导入的方案里相机名可能带这些字符：切开会静默变成两台模拟相机）
+QStringList splitCameraNames(const QString& strText, const QStringList& lstKnown = {});
+QString newStationRowProblem(const NewStationRow& row);         // 20261024 ZJH 一行的问题（名字带「/」、没相机、对位位置数不是 2–16 的偶数）；没有交回空（空名、重名由方案查）
+assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras);   // 20261024 ZJH 对位行的装配定义：缺省 + 拍照位置表、运动输出模拟
+
+// 20261023 ZJH 对位行的拍照位置表：n 个位置，第 k 个（0 起）点号 k/2 + 1、偶数是目标奇数是对象，相机按点轮流（点 1 第一台、点 2 第二台……）
+QVector<assembly::AsmPosition> newAlignPositions(int nPositions, const QStringList& lstCameras);
+
+// 20261023 ZJH 落盘：<配方目录>/flows/<方案名>.flow.json + <配方目录>/<配方名>.recipe.json。配方目录要已经在；两份都不许覆盖已有文件（先都查过再写），
+// 配方那份写不成就把刚写的流程文件删掉（不留半套）。成功记一条审计「新建方案/<方案名>」，*pRecipePath 交回配方文件路径
+bool writeNewSolution(const vision::Solution& sol, const QString& strRecipeDir, const QString& strRecipe, QString* pRecipePath, QString* pErr);
+
+// 20261024 ZJH 评审 A-7：同 writeNewSolution，只是配方那份交给 fnSaveRecipe 写——用例拿它造「流程写成了、配方写不成」核回滚（产品代码走上面那个）
+using RecipeSaveFn = std::function<bool(const vision::RecipeDoc& doc, const QString& strPath, QString* pErr)>;
+bool writeNewSolutionWith(const vision::Solution& sol, const QString& strRecipeDir, const QString& strRecipe, const RecipeSaveFn& fnSaveRecipe,
+                          QString* pRecipePath, QString* pErr);
+
+// 20261024 ZJH 「新建方案」框的缺省名字：strPrefix + N（N 从 1 起），取第一个不在 lstTaken 里的（如「工位1」已有就给「工位2」）
+QString nextFreeName(const QString& strPrefix, const QStringList& lstTaken);
+
+// 20261024 ZJH 对位行按点分相机（原型「按点分配空闲相机」）：nPoints 个点各要一台——先挑相机目录里没被别的行占的（lstKnown 按顺序），
+// 不够再按 strPrefix + N 起新名字（避开 lstKnown 与 lstTaken；新名字落成模拟相机）。建好后在拍照位置表里逐行改
+QStringList autoAlignCameras(int nPoints, const QStringList& lstKnown, const QStringList& lstTaken, const QString& strPrefix);
+
+}  // namespace quartz::ui

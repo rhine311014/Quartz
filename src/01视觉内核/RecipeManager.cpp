@@ -52,7 +52,11 @@ QStringList RecipeManager::otherRecipesHoldingNode(const QString& strStation, co
             const auto it = doc.mapParams.constFind(RecipeDoc::paramKey(strStation, n.strName));
             if (it == doc.mapParams.constEnd()) continue;
             abi::ParamSet probe = it.value();
-            if (!rewriteNodeRefs(n.strType, probe, NodeNameMap{{strNode, QStringLiteral("__probe__")}}, pRegistry).isEmpty()) { bReferenced = true; break; }
+            // 20261024 ZJH P2-a5（评审次要 1）：连线归方案——改名时方案里的连线一起改好了、所有配方共用；配方里写着的连线（老配方）合成时也不用。
+            // 只看非连线的引用（发送模板、PLC 表、计算规则）：原先连线也算，配方里没写 imageFrom 的节点按规格缺省「图像源.image」被当成引用，改「图像源」名就误报
+            QStringList lstHit = rewriteNodeRefs(n.strType, probe, NodeNameMap{{strNode, QStringLiteral("__probe__")}}, pRegistry);
+            for (const QString& strConn : connectionKeysFor(n.strType)) lstHit.removeAll(strConn);
+            if (!lstHit.isEmpty()) { bReferenced = true; break; }
         }
         if (bReferenced) lst << info.strName;
     }
@@ -250,28 +254,16 @@ QString recipeSwitchPrompt(const QString& strFromLabel, const QString& strToLabe
     return strText;
 }
 
-
-namespace {
-// 20260922 ZJH 配方名 → 能当文件名/目录名用的安全串。做法与 NodeSetupController 里那段逐字同源：
-// 名字来自用户输入，'/'、':'、'*' 这些在 Windows 上要么开出子目录、要么根本建不出文件。
-// 非字母数字与汉字一律换 '_'，长度也截断（路径总长有上限）
-QString safeFileStem(const QString& strName) {
-    QString strSafe;
-    for (const QChar& ch : strName) {
-        strSafe += (ch.isLetterOrNumber() || ch == QLatin1Char('-') || ch == QLatin1Char('_')) ? ch : QLatin1Char('_');
-    }
-    return strSafe.left(48);
-}
-}   // namespace
-
-bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
+bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, RecipeStart eStart, QString* pNewPath) {
     const QString strName = strNewName.trimmed();
     if (strName.isEmpty()) { if (pErr) *pErr = tr("配方名不能是空的"); return false; }
     if (m_strRecipeDir.isEmpty()) { if (pErr) *pErr = tr("还不知道方案目录在哪（没扫过）"); return false; }
     // 20261015 ZJH Q13b 评审 A-C2：开机配方装不上时退回的临时空方案不另存（它不是哪一份配方；写进流程文件会把「临时」标记带进去）
-    if (isBootFallback(m_solution)) { if (pErr) *pErr = tr("当前是开机配方没装上时退回的临时空方案：先换到一份配方再另存"); return false; }
+    // 20261024 ZJH P2-a2 评审 A-2：开机一份方案都没有时也是这块临时空方案，说法两种情形都对
+    if (isBootFallback(m_solution)) { if (pErr) *pErr = tr("当前是临时空方案（开机配方没装上，或还没有打开方案）：先换到一份配方或新建方案再另存"); return false; }
 
-    const QString strStem = safeFileStem(strName);
+    // 20260922 ZJH 配方名 → 能当文件名 / 目录名用的安全串（20261024 ZJH P2-a2：改用 RecipeDoc 的 safeRecipeFileStem，新建方案同一口径）
+    const QString strStem = safeRecipeFileStem(strName);
     const QString strTargetPath = m_strRecipeDir + QLatin1Char('/') + strStem + QStringLiteral(".recipe.json");
     if (QFileInfo::exists(strTargetPath)) {
         if (pErr) *pErr = tr("已经有一份叫「%1」的配方了（%2）。换个名字，或者先把那一份删掉")
@@ -297,10 +289,7 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
     // 写回流程文件正是正常存盘（saveSolutionFile）一直在做的事：流程改了，所有配方就该一起跟着改，这是配方层的本意。
     // 旧配方的**参数文件**照旧不碰——那才是「保留旧配方」要护住的东西
     if (!QFileInfo::exists(strFlowPath) || m_solution.isDirty()) {
-        Solution flow = m_solution;
-        flow.strName = strFlowName;                          // 流程文件里的 name 就是流程名
-        flow.extra.remove(QStringLiteral("flow"));           // 流程自己不需要"我挂在哪条流程上"
-        flow.extra.remove(QStringLiteral("recipeNo"));       // 型号是配方的属性，不是流程的
+        Solution flow = flowDocOf(m_solution, strFlowName);   // 20261024 ZJH P2-a5：写流程文件同一出口（摘配方独有的键与「尚未设定」标记）
         QString strSaveErr;
         if (!flow.save(strFlowPath, &strSaveErr)) {
             if (pErr) *pErr = tr("流程存不下来（%1）：%2").arg(strFlowPath, strSaveErr);
@@ -310,6 +299,8 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
 
     // 20260922 ZJH ② 抽出全量参数
     RecipeDoc doc = extractRecipe(m_solution, strFlowName, strName);
+    // 20261024 ZJH P2-a4：全部用缺省——一个参数都不写（合成时按规格缺省、标「本配方尚未设定」）；下面拷资产那段也就没东西可拷
+    if (eStart == RecipeStart::AllDefaults) doc.mapParams.clear();
     const QString strAssetRel = QStringLiteral("assets/") + strStem;
     doc.strAssetDir = strAssetRel;
 
@@ -375,6 +366,13 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
     for (auto it = doc.mapParams.begin(); it != doc.mapParams.end(); ++it) {
         abi::ParamSet& params = it.value();
         for (const QString& strKey : params.keys()) {
+            // 20261027 ZJH A3（计划 §3 Q8、设计 2026-10-27-quartz-a3-sample-library-design.md 裁定 A3-7）：AI 工具的交付包目录（modelDir 键）不照抄——
+            // 模型按配方训（不同尺寸的样本混训会互相污染），新配方的 AI 工具显示「本配方还没有模型」；区域与阈值照抄。样本目录不被参数引用，本来就不拷。
+            // 同下面「assets/ 前缀」那条：按键名的约定判，本类不认识工具类型
+            if (strKey == QLatin1String("modelDir") || strKey == QLatin1String("prevModelDir")) {   // 20261027 ZJH A4-5：上一版也不照抄
+                params.set(strKey, QString());
+                continue;
+            }
             const QVariant var = params.value(strKey);
 
             // ① Roi 之类的结构化参数：值是 QVariantMap，里面也可能藏着路径
@@ -415,7 +413,10 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr) {
         if (pErr) *pErr = tr("配方存不下来：%1").arg(strSaveErr);
         return false;
     }
-    foundation::Audit::record(QStringLiteral("另存为配方"), flowNameOf(m_solution), strName);
+    // 20261024 ZJH P2-a4：全缺省的那种另记一句（审计里分得出「照抄」与「从缺省起」）
+    foundation::Audit::record(eStart == RecipeStart::AllDefaults ? QStringLiteral("新建配方（全部用缺省）") : QStringLiteral("另存为配方"),   // i18n: skip（审计照旧中文）
+                              flowNameOf(m_solution), strName);
+    if (pNewPath) *pNewPath = strTargetPath;   // 20261024 ZJH 交回新配方文件
     rescan(m_strRecipeDir);
 
     // 20260922 ZJH 拷贝失败**不算整体失败**（配方本身已经存好了、也能跑），但必须说出来：
@@ -570,7 +571,7 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
         return false;
     }
 
-    m_solution = std::move(loaded);
+    m_solution.replaceContent(std::move(loaded));   // 20261025 ZJH P2-b2b：换内容、保留回调（原来 move 赋值把回调一起换成空的）
     m_strCurrentPath = strPath;
     m_solution.clearDirty();   // 20260914 ZJH 刚从盘上读进来的，没有未存改动
     // 20261015 ZJH Q13b-T2：「切换方案」挪到换型真正成功（装上、该起的起了）之后才记——原来这里就记了，之后失败回滚也不补，审计里留一条假的「切换方案」
@@ -636,7 +637,7 @@ bool RecipeManager::rollback(const QJsonObject& snapshot, const QString& strPath
         if (pErr) *pErr = tr("恢复原方案内容失败：%1").arg(strErr);
         return false;
     }
-    m_solution = std::move(restored);
+    m_solution.replaceContent(std::move(restored));   // 20261025 ZJH P2-b2b：同上，回滚也保留回调
     m_strCurrentPath = strPath;
     // 20260925 ZJH P1 复查 R2：fromJson 把脏标记清零了。换型前若有未存的改动（另存为后切过去、没注入存盘器），
     // 它们此刻还在内存里——必须仍算脏，否则关窗与之后的换型都不会存它们

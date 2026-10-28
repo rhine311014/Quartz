@@ -40,13 +40,14 @@ std::vector<std::uint8_t> pixelsOf(const HImage& img) {
     return std::vector<std::uint8_t>(pu, pu + n);
 }
 // 跑一帧，返回输出图
-HImage runOnce(ITool* pTool, ResultTable& table, const HImage& imgIn, ToolStatus* pStatus = nullptr) {
+HImage runOnce(ITool* pTool, ResultTable& table, const HImage& imgIn, ToolStatus* pStatus = nullptr, QString* pErr = nullptr) {
     table.setImage(QStringLiteral("图像源"), QStringLiteral("image"), imgIn);
     RunContext rc; rc.pTable = &table;
     ToolContext ctx(rc); ctx.strNode = QStringLiteral("预处理");
     const ToolStatus st = pTool->run(ctx);
     if (pStatus) *pStatus = st;
     else REQUIRE(st == ToolStatus::Ok);
+    if (pErr) *pErr = ctx.strError;   // 20261021 ZJH Q16c 评审：失败路径要核原因
     return table.image(QStringLiteral("预处理.image"));
 }
 // 一张图相对「无噪声真值图」的残余噪声（RMS 灰度差）。帧平均的效果就体现在这个数上
@@ -332,4 +333,138 @@ TEST_CASE("预处理 ⑤: 四处奇数掩码校验、非 byte 图开帧平均要
         QJsonObject o2; pOther->save(o2);
         CHECK(o2 == o);
     }
+}
+
+TEST_CASE("Q16c-P4 preprocess gray map: invert, gain / offset, 8-bit scaled / clipped and range-to-8-bit from a region or fixed values with expansion") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadPreprocess(registry);
+    REQUIRE(pTool);
+    // 20261021 ZJH 左半 50、右半 150 的 byte 图
+    HImage img;
+    img.GenImageConst("byte", 200, 100);
+    HRegion right;
+    right.GenRectangle1(0.0, 100.0, 99.0, 199.0);
+    img = img.ScaleImage(0.0, 50.0).PaintRegion(right, 150.0, HTuple("fill"));
+    QString strErr;
+    auto fnRun = [&](const ParamSet& ps, const HImage& in, ResultTable* pT) {
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        return runOnce(pTool.get(), *pT, in);
+    };
+    ParamSet ps;
+    ps.set(QStringLiteral("grayMap"), QStringLiteral("invert"));
+    ResultTable t1;
+    HImage out = fnRun(ps, img, &t1);
+    CHECK(out.GetGrayval(10, 10)[0].D() == doctest::Approx(205.0));   // 20261021 ZJH 255 − 50
+    CHECK(std::isnan(t1.scalar(QStringLiteral("预处理.grayLo"))[0].toDouble()));
+    ps.set(QStringLiteral("grayMap"), QStringLiteral("gainOffset"));
+    ps.set(QStringLiteral("gain"), 2.0);
+    ps.set(QStringLiteral("offset"), -20.0);
+    ResultTable t2;
+    out = fnRun(ps, img, &t2);
+    CHECK(out.GetGrayval(10, 10)[0].D() == doctest::Approx(80.0));    // 20261021 ZJH 50 × 2 − 20
+    CHECK(out.GetGrayval(10, 150)[0].D() == doctest::Approx(255.0));  // 20261021 ZJH 150 × 2 − 20 = 280 截到 255
+    // 20261021 ZJH 16 位图（0 / 4000）转 8 位：拉伸 = 0 / 255；截断 = 0 / 255（4000 截到 255）；按区间（指定 0–4000、外扩 0）= 0 / 255
+    HImage img16;
+    img16.GenImageConst("uint2", 200, 100);
+    img16 = img16.PaintRegion(right, 4000.0, HTuple("fill"));
+    ps.set(QStringLiteral("grayMap"), QStringLiteral("byteScaled"));
+    ResultTable t3;
+    out = fnRun(ps, img16, &t3);
+    CHECK(QString::fromUtf8(out.GetImageType().S().Text()) == QStringLiteral("byte"));
+    CHECK(out.GetGrayval(10, 150)[0].D() == doctest::Approx(255.0));
+    ps.set(QStringLiteral("grayMap"), QStringLiteral("range8"));
+    ps.set(QStringLiteral("rangeSource"), QStringLiteral("fixed"));
+    ps.set(QStringLiteral("rangeMin"), 0.0);
+    ps.set(QStringLiteral("rangeMax"), 8000.0);
+    ResultTable t4;
+    out = fnRun(ps, img16, &t4);
+    CHECK(out.GetGrayval(10, 150)[0].D() == doctest::Approx(127.5).epsilon(0.01));   // 20261021 ZJH 4000 / 8000 × 255
+    CHECK(t4.scalar(QStringLiteral("预处理.grayHi"))[0].toDouble() == doctest::Approx(8000.0));
+    // 20261021 ZJH 区域里量：区域罩住左右两半 → 区间 [50, 150]，外扩 10% → 外扩量 10、两头各 5（同 MERLIC）→ [45, 155]
+    ps.set(QStringLiteral("rangeSource"), QStringLiteral("roi"));
+    ps.set(QStringLiteral("rangeRoi"), QVariantMap{{QStringLiteral("r1"), 0.0}, {QStringLiteral("c1"), 0.0}, {QStringLiteral("r2"), 99.0}, {QStringLiteral("c2"), 199.0}});
+    ps.set(QStringLiteral("rangeExpand"), 10.0);
+    ResultTable t5;
+    out = fnRun(ps, img, &t5);
+    CHECK(t5.scalar(QStringLiteral("预处理.grayLo"))[0].toDouble() == doctest::Approx(45.0));
+    CHECK(t5.scalar(QStringLiteral("预处理.grayHi"))[0].toDouble() == doctest::Approx(155.0));
+    CHECK(out.GetGrayval(10, 10)[0].D() == doctest::Approx(11.59).epsilon(0.1));   // 20261021 ZJH (50 − 45) / 110 × 255
+    CHECK(t5.scalar(QStringLiteral("预处理.scaleMult"))[0].toDouble() == doctest::Approx(255.0 / 110.0));   // 20261021 ZJH 评审 B-7：g' = g × 系数 + 偏移
+    CHECK(t5.scalar(QStringLiteral("预处理.scaleAdd"))[0].toDouble() == doctest::Approx(-45.0 * 255.0 / 110.0));
+    // 20261021 ZJH 评审 B-4：缺省整幅里量（区域框只罩左半也不影响）→ [50, 150]
+    ParamSet psImg;
+    psImg.set(QStringLiteral("grayMap"), QStringLiteral("range8"));
+    psImg.set(QStringLiteral("rangeRoi"), QVariantMap{{QStringLiteral("r1"), 0.0}, {QStringLiteral("c1"), 0.0}, {QStringLiteral("r2"), 99.0}, {QStringLiteral("c2"), 50.0}});
+    ResultTable t5b;
+    out = fnRun(psImg, img, &t5b);
+    CHECK(t5b.scalar(QStringLiteral("预处理.grayLo"))[0].toDouble() == doctest::Approx(50.0));
+    CHECK(t5b.scalar(QStringLiteral("预处理.grayHi"))[0].toDouble() == doctest::Approx(150.0));
+    CHECK(out.GetGrayval(10, 150)[0].D() == doctest::Approx(255.0));
+    // 20261021 ZJH 评审 A-6：彩图三个通道合起来量（R 50 / 150、G 20、B 220 → [20, 220]），三个通道都按它缩放、不截掉
+    HImage imgG, imgB;
+    imgG.GenImageConst("byte", 200, 100);
+    imgG = imgG.ScaleImage(0.0, 20.0);
+    imgB.GenImageConst("byte", 200, 100);
+    imgB = imgB.ScaleImage(0.0, 220.0);
+    const HImage imgRgb = img.Compose3(imgG, imgB);
+    ResultTable t5c;
+    out = fnRun(psImg, imgRgb, &t5c);
+    CHECK(t5c.scalar(QStringLiteral("预处理.grayLo"))[0].toDouble() == doctest::Approx(20.0));
+    CHECK(t5c.scalar(QStringLiteral("预处理.grayHi"))[0].toDouble() == doctest::Approx(220.0));
+    CHECK(out.CountChannels().L() == 3);
+    CHECK(out.AccessChannel(3).GetGrayval(10, 10)[0].D() == doctest::Approx(255.0));   // 20261021 ZJH B 220 → 255（只按 R 量会是 [50, 150]、220 截平也是 255，所以再看 G）
+    CHECK(out.AccessChannel(2).GetGrayval(10, 10)[0].D() == doctest::Approx(0.0));     // 20261021 ZJH G 20 → 0（只按 R 量也会截成 0）
+    CHECK(out.AccessChannel(1).GetGrayval(10, 10)[0].D() == doctest::Approx(38.25).epsilon(0.05));   // 20261021 ZJH R 50 → (50 − 20) / 200 × 255；只按 R 量会是 0
+    // 20261021 ZJH 评审 A-6：区域整个在图外 → 配置错、说在图外；区域没面积 → 参数当场拒
+    ps.set(QStringLiteral("rangeRoi"), QVariantMap{{QStringLiteral("r1"), 500.0}, {QStringLiteral("c1"), 500.0}, {QStringLiteral("r2"), 600.0}, {QStringLiteral("c2"), 600.0}});
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable t5d;
+    ToolStatus stOut = ToolStatus::Ok;
+    QString strOut;
+    runOnce(pTool.get(), t5d, img, &stOut, &strOut);
+    CHECK(stOut == ToolStatus::ConfigError);
+    CHECK(strOut.contains(QStringLiteral("图外")));   // 20261021 ZJH 不是「灰度一样」
+    ps.set(QStringLiteral("rangeRoi"), QVariantMap{{QStringLiteral("r1"), 50.0}, {QStringLiteral("c1"), 10.0}, {QStringLiteral("r2"), 40.0}, {QStringLiteral("c2"), 90.0}});
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    // 20261021 ZJH 评审 B-14：截断转 8 位——16 位图里 100 留 100（拉伸档会变成 100 / 4000 × 255 ≈ 6），4000 截到 255
+    HImage img16b = img16;
+    HRegion topLeft;
+    topLeft.GenRectangle1(0.0, 0.0, 9.0, 9.0);
+    img16b = img16b.PaintRegion(topLeft, 100.0, HTuple("fill"));
+    ParamSet psClip;
+    psClip.set(QStringLiteral("grayMap"), QStringLiteral("byteClipped"));
+    ResultTable t5e;
+    out = fnRun(psClip, img16b, &t5e);
+    CHECK(QString::fromUtf8(out.GetImageType().S().Text()) == QStringLiteral("byte"));
+    CHECK(out.GetGrayval(5, 5)[0].D() == doctest::Approx(100.0));
+    CHECK(out.GetGrayval(10, 150)[0].D() == doctest::Approx(255.0));
+    CHECK(out.GetGrayval(50, 50)[0].D() == doctest::Approx(0.0));
+    psClip.set(QStringLiteral("grayMap"), QStringLiteral("byteScaled"));
+    ResultTable t5f;
+    out = fnRun(psClip, img16b, &t5f);
+    CHECK(out.GetGrayval(5, 5)[0].D() < 10.0);   // 20261021 ZJH 拉伸档：100 落到 6 左右
+    ps.set(QStringLiteral("rangeRoi"), QVariantMap{{QStringLiteral("r1"), 0.0}, {QStringLiteral("c1"), 0.0}, {QStringLiteral("r2"), 99.0}, {QStringLiteral("c2"), 199.0}});
+    // 20261021 ZJH 区域里灰度一样平：配置问题（说原因），不是 HALCON 原话
+    ps.set(QStringLiteral("rangeRoi"), QVariantMap{{QStringLiteral("r1"), 0.0}, {QStringLiteral("c1"), 0.0}, {QStringLiteral("r2"), 50.0}, {QStringLiteral("c2"), 50.0}});
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable t6;
+    ToolStatus st = ToolStatus::Ok;
+    runOnce(pTool.get(), t6, img, &st);
+    CHECK(st == ToolStatus::ConfigError);
+    // 20261021 ZJH 指定区间上限不大于下限：参数当场拒
+    ps.set(QStringLiteral("rangeSource"), QStringLiteral("fixed"));
+    ps.set(QStringLiteral("rangeMin"), 100.0);
+    ps.set(QStringLiteral("rangeMax"), 100.0);
+    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    // 20261021 ZJH 往返
+    ps.set(QStringLiteral("rangeMax"), 300.0);
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject o1;
+    pTool->save(o1);
+    std::unique_ptr<ITool> pTool2 = loadPreprocess(registry);
+    pTool2->load(o1);
+    QJsonObject o2;
+    pTool2->save(o2);
+    CHECK(o1 == o2);
+    CHECK(o1.value(QStringLiteral("grayMap")).toString() == QStringLiteral("range8"));
 }

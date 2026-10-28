@@ -93,7 +93,11 @@ private:
     // 那会丢亚像素精度、要再提一次边缘、还把真实极性换成合成图的假极性）
     // 20260921 ZJH 沿轮廓累加梯度幅值，筛掉「又短又弱」的纹理碎段。自动档与长度正交，见 .cpp 注释
     HalconCpp::HXLDCont selectByMagnitude(const HalconCpp::HXLDCont& sel) const;
-    HalconCpp::HXLDCont selectContours(const HalconCpp::HImage& src, const HalconCpp::HRegion& domain) const;
+    // 20261026 ZJH P2-t1 评审 M1：roi 是这一份模板的模型框（多模板每份不同；原来按节点级的框算最短长度）
+    HalconCpp::HXLDCont selectContours(const HalconCpp::HImage& src, const HalconCpp::HRegion& domain, const Rect1& roi) const;
+    // 20261026 ZJH P2-t1 评审 M1：两道筛的门槛（过滤与写进训练摘要共用，口径只有一份）
+    double minContourLenFor(const Rect1& roi) const;   // 最短轮廓长度：0 = 自动 = 模型框周长 / 20（至少 5）
+    double perPointMagnitude() const;                  // 幅值和自动档的每点门槛 = 1.5 × 轮廓低阈
     bool loadModel(QString* pErr);
     void applyTrainParams(const HalconCpp::HShapeModel& model) const;   // 训练期参数（Global 13）→ 训练前的模型
     // 20260920 ZJH 查找期参数 → **每一个**模型。通用 API 的参数住在模型里，一个模型没写到就等于它还用着旧值。
@@ -158,6 +162,17 @@ private:
     // 对输入图做同样的平滑——模型是在平滑图上训的，边缘剖面要对得上。两者随模型同生同死（train/loadModel 更新，写进 .model.json）
     int                       m_nSmoothApplied = 0;
     bool                      m_bTextureMode = false;
+    // 20261026 ZJH P2-t1：这次训练实际用的值（写进 .model.json 给模板页「自动值」读回；只在 train() 里、写摘要之前填）
+    struct TrainApplied {
+        double dMinContourLen = 0.0;   // 最短轮廓长度（从轮廓建模；0 = 不是从轮廓）
+        double dMinContourMag = 0.0;   // 幅值和门槛：自动档是每点门槛，手填是整条的和
+        bool   bMinContourMagAuto = false;   // 幅值和是不是自动档（每点门槛）
+        double dAngleStepDeg = 0.0;    // 角度步长（度）
+        qint64 nPointsBottom = 0;      // 首层点数
+        qint64 nPointsTop = 0;         // 顶层点数
+        qint64 nTrainMs = 0;           // 训练耗时（毫秒，计算相）
+    };
+    TrainApplied              m_trainApplied;
     // 20260907 ZJH 终审 C1（随 SM Task 3 原点语义改写）：**当前这份模型**建立时用的参考原点（= 训练域重心 + 原点偏移，
     // 即 HALCON 通用形状模型的模型原点）。run() 的 base 只许用这两个快照，绝不能现算 —— 参数随时可能被属性表改成
     // 另一个区域/掩模/偏移，而模型还是老的，现算就是「旧模型 + 新原点」的静默平移。快照在 train()/loadModel() 成功时更新，与模型同生同死

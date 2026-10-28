@@ -104,7 +104,12 @@ inline constexpr const char* kPositionOwnerKey = "assemblyOwner";
 // 20261010 ZJH 位置工位名：「<装配工位>·<位置名>」
 QString positionStationName(const QString& strAsm, const QString& strPosition);
 // 20261010 ZJH 新建位置工位：软触发、一台相机、流程 = 图像源 → 粗定位「Mark」（未训练），extra.assemblyOwner = 所属装配工位
-vision::StationDef makePositionStation(const QString& strName, const QString& strCamera, const QString& strOwner);
+// 20261027 ZJH A2-a2b strLocator：空 = Mark 模板（BvRoughLocate），corner = 找顶点（FindCorner）；定位节点都叫「Mark」（strMarkNode 不变，卡槽挂法不动）
+vision::StationDef makePositionStation(const QString& strName, const QString& strCamera, const QString& strOwner, const QString& strLocator = QString());
+// 20261027 ZJH A2-a2b 定位方式对应的定位节点类型
+QString positionLocatorType(const QString& strLocator);
+// 20261027 ZJH A2 评审严重 1：定位节点的初始参数——Mark 模板空（未训练）；找顶点开「输出基准」（位置工位后面挂的卡槽跟着顶点走）
+abi::ParamSet positionLocatorParams(const QString& strLocator);
 // 20261013 ZJH Q10a-T4 位置工位 / 记录工位的触发方式跟装配定义的相机同步：关 = 软触发；开 = 硬触发同步（带同步线的设备、线号、脉宽）
 void applySyncTrigger(vision::StationDef* pSt, const AsmSyncDef& sync);
 

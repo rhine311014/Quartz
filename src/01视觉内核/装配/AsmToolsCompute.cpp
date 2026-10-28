@@ -347,6 +347,9 @@ abi::ToolStatus AsmMotionOutTool::run(abi::ToolContext& ctx) {
     noteComputeOutput(*pRt, o);   // 20261011 ZJH 写回引擎变量的最近一次输出（界面与落盘取它；PLC 回复取本节点的字段）
     // 20261012 ZJH Q7 评审 A-I1：「计算」成了（判定没超限、实轴算得出）= 一次瞄准：开着 EWMA 时记下令牌，贴合之后的复检用一次
     if (r.bJudged && !r.judged.bOverrun) noteEwmaAim(*pRt, r.comp.poseBiasUsed);
+    // 20261026 ZJH P2-g2：对位下发了——对象作废（开了 objectOnce）、没有复检段时「每次拍」的目标作废。
+    // 20261027 ZJH 评审次要 6a：判超限（NG、PLC 不走）不算对过位（同 EWMA 令牌的口径）
+    if (!(r.bJudged && r.judged.bOverrun)) asmSpendMarks(*pRt, true, false);
     return done(ctx, AsmErr::None, QString());
 }
 

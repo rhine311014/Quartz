@@ -182,6 +182,7 @@ TEST_CASE("源码规则 规范审查 P1-3: 模块依赖按设计文档 §3 的�
         {QStringLiteral("07"), {QStringLiteral("00"), QStringLiteral("01abi"), QStringLiteral("01"), QStringLiteral("02"), QStringLiteral("03"), QStringLiteral("05")}},
         {QStringLiteral("08"), {QStringLiteral("00"), QStringLiteral("01abi"), QStringLiteral("01")}},
         {QStringLiteral("09"), {QStringLiteral("00"), QStringLiteral("01abi"), QStringLiteral("01"), QStringLiteral("03"), QStringLiteral("07"), QStringLiteral("08")}},
+        {QStringLiteral("12"), {}},   // 20261020 ZJH Q15a：通讯插件的 C 边界（纯 C，什么都不依赖；插件与组合根包含它）；Q15c：插件工具头与出厂插件也在这里，只用标准库与 Win32
     };
     static const QRegularExpression reInclude(QStringLiteral(R"re(^[ \t]*#[ \t]*include[ \t]*"([^"]+)")re"),
                                               QRegularExpression::MultilineOption);
@@ -433,4 +434,200 @@ TEST_CASE("source rule Q13b: main resolves the boot recipe in order, falls back 
     CHECK(strSrc.contains(QStringLiteral("recipeMgr.setStartupStore(strRecipeStartupStore)")));
     CHECK(strSrc.contains(QStringLiteral("LineRuntime::warningRaised, &alarmCenter")));
     CHECK(strSrc.contains(QStringLiteral("quartz::vision::isBootFallback(solution)")));
+}
+
+// 20261024 ZJH P2-a2 评审：组合根「开机一份方案都没有」那条路没有用例跑得到（起整个 quartz.exe），靠源码核——
+// 不再装内建示例线（makeDefault）、退回临时空方案并记下、窗口起来后库空才弹「新建方案」框、没建成不弹引导
+TEST_CASE("P2-a2 source rule: with no boot candidate main boots a marked empty placeholder instead of the demo line and asks for a new solution before the guide") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261024 ZJH 组合根
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261024 ZJH 只扫代码（注释、字符串换成空格）
+    CHECK_FALSE(strSrc.contains(QStringLiteral("Solution::makeDefault()")));      // 20261024 ZJH 示例线退役
+    CHECK(strSrc.contains(QStringLiteral("bNoSolutionAtBoot = true")));            // 20261024 ZJH 没候选：记下
+    CHECK(strSrc.count(QStringLiteral("quartz::vision::markBootFallback(solution)")) == 2);   // 20261024 ZJH 装不上、没候选两处都打临时空方案标记
+    const qsizetype nAsk = strSrc.indexOf(QStringLiteral("bNoSolutionAtBoot && recipeMgr.recipes().isEmpty()"));   // 20261024 ZJH 库空才弹
+    const qsizetype nShow = strSrc.indexOf(QStringLiteral("window.showNewSolutionDialog()"));
+    const qsizetype nGuide = strSrc.indexOf(QStringLiteral("FirstRunGuide guide(&window)"));
+    REQUIRE(nAsk >= 0);
+    CHECK(nShow > nAsk);                                                           // 20261024 ZJH 先建方案
+    CHECK(nGuide > nShow);                                                         // 20261024 ZJH 再引导
+    CHECK(strSrc.contains(QStringLiteral("(!bAskNewSolution || bCreated)")));      // 20261024 ZJH 该建没建成不弹引导
+}
+
+// 20261018 ZJH Q13e 评审 P2：组合根的 IO 控制线接线没有用例跑得到，靠源码核——换型预检与装配前都核 IO 冲突、报警台账接上、
+// 开机前起（受控时开机不自动运行）、退出顺序（运行时 shutdown → IO 控制线停 → 产线控制块停：控制块停可能等通道超时数秒，Ready 不能还亮着）
+TEST_CASE("source rule Q13e: main checks the IO conflict in the recipe precheck and before assembly, wires the alarms, starts before boot and stops the IO line before the control block") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261018 ZJH 组合根
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261018 ZJH 只扫代码（注释、字符串换成空格）
+    CHECK(strSrc.contains(QStringLiteral("lineIo.checkIoConflict(next.io")));   // 20261018 ZJH 换型预检
+    CHECK(strSrc.contains(QStringLiteral("lineDeps.fnIoCheck")));               // 20261018 ZJH 装配前（开机、换型、重装）
+    CHECK(strSrc.contains(QStringLiteral("lineIo.checkIoConflict(io")));
+    CHECK(strSrc.contains(QStringLiteral("LineIoService::commandFailed, &alarmCenter")));
+    CHECK(strSrc.contains(QStringLiteral("LineIoService::linkLost, &alarmCenter")));
+    const qsizetype nStart = strSrc.indexOf(QStringLiteral("lineIo.start("));    // 20261018 ZJH 起 IO 控制线
+    const qsizetype nBoot = strSrc.indexOf(QStringLiteral("lineRt.boot("));      // 20261018 ZJH 开机
+    REQUIRE(nStart >= 0);
+    REQUIRE(nBoot >= 0);
+    CHECK(nStart < nBoot);
+    const qsizetype nShutdown = strSrc.indexOf(QStringLiteral("lineRt.shutdown()"));
+    const qsizetype nIoStop = strSrc.indexOf(QStringLiteral("lineIo.stop()"));
+    const qsizetype nCtlStop = strSrc.indexOf(QStringLiteral("lineCtl.stop()"));
+    REQUIRE(nShutdown >= 0);
+    REQUIRE(nIoStop >= 0);
+    REQUIRE(nCtlStop >= 0);
+    CHECK(nShutdown < nIoStop);
+    CHECK(nIoStop < nCtlStop);
+}
+
+// 20261020 ZJH Q15a-T4：组合根的通讯插件接线没有用例跑得到，靠源码核——开机之前起启用的实例（运行着的 control 实例算受控来源、开机不自动运行）、
+// 配方表接换型管理器、退出顺序（运行时 shutdown → 通讯插件停 → IO 控制线停）
+TEST_CASE("source rule Q15a: main starts the communication plugins before boot, feeds them the recipe list and stops them after the runtime and before the IO line") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261020 ZJH 组合根
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261020 ZJH 只扫代码（注释、字符串换成空格）
+    CHECK(strSrc.contains(QStringLiteral("commHost(&lineRt, &lineResults)")));   // 20261020 ZJH 接运行时与汇集器
+    CHECK(strSrc.contains(QStringLiteral("commHost.loadAll(Paths::pluginsComm())")));
+    CHECK(strSrc.contains(QStringLiteral("commHost.setRecipeSource(")));
+    CHECK(strSrc.contains(QStringLiteral("commHost.refreshRecipes()")));
+    const qsizetype nStart = strSrc.indexOf(QStringLiteral("commHost.startEnabled()"));   // 20261020 ZJH 起实例
+    const qsizetype nBoot = strSrc.indexOf(QStringLiteral("lineRt.boot("));               // 20261020 ZJH 开机
+    const qsizetype nBootErr = strSrc.indexOf(QStringLiteral("lineRt.bootIntoError("));   // 20261020 ZJH 开机配方装不上的那条
+    REQUIRE(nStart >= 0);
+    REQUIRE(nBoot >= 0);
+    REQUIRE(nBootErr >= 0);
+    CHECK(nStart < nBoot);
+    CHECK(nStart < nBootErr);
+    const qsizetype nShutdown = strSrc.indexOf(QStringLiteral("lineRt.shutdown()"));
+    const qsizetype nCommStop = strSrc.indexOf(QStringLiteral("commHost.stopAll()"));
+    const qsizetype nIoStop = strSrc.indexOf(QStringLiteral("lineIo.stop()"));
+    REQUIRE(nShutdown >= 0);
+    REQUIRE(nCommStop >= 0);
+    REQUIRE(nIoStop >= 0);
+    CHECK(nShutdown < nCommStop);
+    CHECK(nCommStop < nIoStop);
+    // 20261020 ZJH Q15b：设备窗口的通讯页接上钩子与两条推送，内置条目与运行画面同一份
+    CHECK(strSrc.contains(QStringLiteral("installCommHooks(&devHooks.comm, &commHost, fnLineInfo")));
+    CHECK(strSrc.contains(QStringLiteral("CommPluginHost::instancesChanged, &deviceWin")));
+    CHECK(strSrc.contains(QStringLiteral("CommPluginHost::instanceLogChanged, &deviceWin")));
+    CHECK(strSrc.contains(QStringLiteral("window.setLineControlInfoFn(fnLineInfo)")));
+}
+
+// 20261018 ZJH Q13f-T3（设计 R3 / R4）：组合根的从机接线没有用例跑得到，靠源码核——开机之前置受主机控制（开机不自动运行、等主机发启动）、
+// 主机的 Control 投到运行时（来源 Link）、产线状态一变写进心跳快照
+TEST_CASE("source rule Q13f: main makes a slave controlled by the master before boot, posts the master's control to the runtime and pushes the line status") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261018 ZJH 组合根
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261018 ZJH 只扫代码（注释、字符串换成空格）
+    const qsizetype nRemote = strSrc.indexOf(QStringLiteral("if (bIsSlave) lineRt.setRemoteControlled(quartz::vision::LineSource::Link, true)"));
+    const qsizetype nBoot = strSrc.indexOf(QStringLiteral("lineRt.boot("));
+    const qsizetype nBootErr = strSrc.indexOf(QStringLiteral("lineRt.bootIntoError("));
+    REQUIRE(nRemote >= 0);
+    REQUIRE(nBoot >= 0);
+    REQUIRE(nBootErr >= 0);
+    CHECK(nRemote < nBoot);      // 20261018 ZJH 开机之前（不然开机就自动运行了）
+    CHECK(nRemote < nBootErr);
+    CHECK(strSrc.contains(QStringLiteral("linkAsm.setControl(")));
+    CHECK(strSrc.contains(QStringLiteral("quartz::vision::LineCaller{quartz::vision::LineSource::Link, QString()}, quartz::vision::LineArgs{}")));
+    // 20261019 ZJH Q13f 评审 A-M3：状态码报不含接管的那一份
+    CHECK(strSrc.contains(QStringLiteral("linkAsm.setLineStatus(quartz::vision::lineStateCode(lineRt.state(), false), lineRt.statusBits()")));
+    CHECK(strSrc.contains(QStringLiteral("LineRuntime::stateChanged, &lineRt, pushLineStatus")));
+    // 20261019 ZJH Q13f 评审 B-I5：Control 回调——映射走 slaveControlCommand（有用例）、投递到界面线程再交运行时（链路线程绝不直接调 submit）
+    const qsizetype nCtl = strSrc.indexOf(QStringLiteral("linkAsm.setControl("));
+    const qsizetype nCtlEnd = strSrc.indexOf(QStringLiteral("const auto pushLineStatus"), nCtl);
+    REQUIRE(nCtl >= 0);
+    REQUIRE(nCtlEnd > nCtl);
+    const QString strCtl = strSrc.mid(nCtl, nCtlEnd - nCtl);   // 20261019 ZJH 回调那一段
+    CHECK(strCtl.contains(QStringLiteral("quartz::app::slaveControlCommand(strAction, &eCmd, pErr)")));
+    const qsizetype nPost = strCtl.indexOf(QStringLiteral("QMetaObject::invokeMethod(&lineRt"));
+    const qsizetype nSubmit = strCtl.indexOf(QStringLiteral("lineRt.submit(eCmd"));
+    REQUIRE(nPost >= 0);
+    REQUIRE(nSubmit >= 0);
+    CHECK(nPost < nSubmit);   // 20261019 ZJH submit 在投递的那个 lambda 里
+    CHECK(strCtl.contains(QStringLiteral("Qt::QueuedConnection")));
+    // 20261019 ZJH Q13f 评审 A-M6 / B-M4：受主机控制跟着装上的方案的角色走（状态一变对一次）
+    CHECK(strSrc.contains(QStringLiteral("lineRt.setRemoteControlled(quartz::vision::LineSource::Link, linkAsm.role() == quartz::link::LinkRole::Slave)")));
+}
+
+// 20261018 ZJH Q13f-T4（设计 R6 / R8）：主机退出时停链路之前给从机发 Stop；tick 定时器无条件建
+TEST_CASE("source rule Q13f: main sends Stop to the slaves before stopping the links on exit, and always runs the link tick timer") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/main.cpp"));   // 20261018 ZJH 组合根
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261018 ZJH 只扫代码（注释、字符串换成空格）
+    const qsizetype nSend = strSrc.indexOf(QStringLiteral("linkAsm.sendControlToSlaves("));
+    const qsizetype nStop = strSrc.indexOf(QStringLiteral("linkAsm.stop()"));
+    REQUIRE(nSend >= 0);
+    REQUIRE(nStop >= 0);
+    CHECK(nSend < nStop);
+    const qsizetype nTimer = strSrc.indexOf(QStringLiteral("QObject::connect(&aggregateTimer"));
+    REQUIRE(nTimer >= 0);
+    CHECK_FALSE(strSrc.mid(qMax<qsizetype>(0, nTimer - 200), 200).contains(QStringLiteral("isActive")));   // 20261018 ZJH 不再包在 isActive 里
+    // 20261019 ZJH Q13f 评审 B-I5：start 本身也不许带条件（原来只扫 connect 之前 200 个字，`if (...) aggregateTimer.start(100);` 照不出）
+    const qsizetype nDecl = strSrc.indexOf(QStringLiteral("QTimer aggregateTimer;"));
+    const qsizetype nTimerStart = strSrc.indexOf(QStringLiteral("aggregateTimer.start(100);"));
+    REQUIRE(nDecl >= 0);
+    REQUIRE(nTimerStart > nDecl);
+    CHECK_FALSE(strSrc.mid(nDecl, nTimerStart - nDecl).contains(QStringLiteral("if (")));
+    // 20261019 ZJH Q13f 评审 B-I5：退出时发的是 Stop（字符串在 codeNoStrings 里被抹成空格——这一句按留字符串的那一份核）
+    QFile f2(srcRoot() + QStringLiteral("/10应用/main.cpp"));
+    REQUIRE(f2.open(QIODevice::ReadOnly));
+    const QString strKeep = lex(QString::fromUtf8(f2.readAll())).codeKeepStrings;   // 20261019 ZJH 注释换成空格、字符串照留
+    const qsizetype nStopSend = strKeep.indexOf(QStringLiteral("linkAsm.sendControlToSlaves(QStringLiteral(\"Stop\"), 300);"));
+    const qsizetype nLinkStop = strKeep.indexOf(QStringLiteral("linkAsm.stop()"));
+    REQUIRE(nStopSend >= 0);
+    REQUIRE(nLinkStop >= 0);
+    CHECK(nStopSend < nLinkStop);
+}
+
+// 20261019 ZJH Q13f 评审 A-M4 / B-M3：无头主机的 tick 也对账带起从机——两处退出都要先给从机发 Stop 再停链路
+TEST_CASE("source rule Q13f: the headless runner sends Stop to the slaves before stopping the links at both exits") {
+    QFile f(srcRoot() + QStringLiteral("/10应用/HeadlessRunner.cpp"));
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeKeepStrings;   // 20261019 ZJH 注释换成空格、字符串照留
+    const QRegularExpression re(QStringLiteral(R"re(linkAsm\.sendControlToSlaves\(QStringLiteral\("Stop"\), 300\);\s*linkAsm\.stop\(\);)re"));
+    int nPairs = 0;   // 20261019 ZJH 「发 Stop 紧跟停链路」出现几处
+    QRegularExpressionMatchIterator it = re.globalMatch(strSrc);
+    while (it.hasNext()) {
+        it.next();
+        ++nPairs;
+    }
+    CHECK(nPairs == 2);
+}
+
+// 20261018 ZJH Q13f-T5（设计 R9）：主机侧从机出错 / 停机进报警台账、运行画面与产线步骤接上从机产线状态
+TEST_CASE("source rule Q13f: the slave line status reaches the alarm list, the run window and the line steps") {
+    const auto codeOf = [](const QString& strRel) {
+        QFile f(srcRoot() + strRel);
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        return lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261018 ZJH 只扫代码
+    };
+    CHECK(codeOf(QStringLiteral("/10应用/main.cpp")).contains(QStringLiteral("LinkBridge::slaveLineChanged, &alarmCenter")));
+    CHECK(codeOf(QStringLiteral("/10应用/main.cpp")).contains(QStringLiteral("alarms.raiseOnChange(strLink, bKnown, nBits)")));   // 20261019 ZJH Q13f 评审 B-I5：去重走 SlaveLineAlarms（有用例）
+    CHECK(codeOf(QStringLiteral("/09界面/运行画面/RunWindow.cpp")).contains(QStringLiteral("LinkBridge::slaveLineChanged, m_pLinkStrip, &LinkStatusStrip::setSlaveLine")));
+    CHECK(codeOf(QStringLiteral("/10应用/LineSteps.cpp")).contains(QStringLiteral("deps.pLink->setSlaveLineFn(")));
+}
+
+// 20261026 ZJH 界面子进程的收尾与等待（tests/UiChildSupport.h）：五个 --*-ui-child 入口一律经 uiChildFinish 打结论行并直接终止本进程、
+// 不直接调 std::_Exit（std::_Exit 仍跑各 DLL 的静态与 thread_local 析构：10-26 实抓，被杀的 WINMM 定时器线程攥着主线程投递队列的 QMutex，
+// QAnimationTimer 的 thread_local 析构去拿它，永久卡住）；父进程一侧一律经共用的两段等待，不再各写一份 waitForFinished
+TEST_CASE("source rule ui-child-exit: UI child processes finish through uiChildFinish and their parents wait through the shared two-stage runner") {
+    const QStringList lstFiles{QStringLiteral("TestAsmUi.cpp"), QStringLiteral("TestAlignUi.cpp"), QStringLiteral("TestBvTemplateUi.cpp"),
+                               QStringLiteral("TestToolFlowUi.cpp"), QStringLiteral("TestUiDesignerUi.cpp")};   // 20261026 ZJH 五个界面子进程用例文件
+    // 20261026 ZJH 会走 ExitProcess（DLL 卸载、thread_local 析构）的几种退法，入口文件里一律不许直接调
+    const QStringList lstExits{QStringLiteral("_Exit("), QStringLiteral("std::exit("), QStringLiteral("quick_exit("), QStringLiteral("ExitProcess(")};
+    // 20261026 ZJH 逐个文件核四条：不走 ExitProcess 的退法、入口经 uiChildFinish、父进程经共用 runner、不自己 waitForFinished
+    for (const QString& strName : lstFiles) {
+        INFO(strName.toStdString());
+        QFile f(srcRoot() + QStringLiteral("/tests/") + strName);   // 20261026 ZJH 用例源文件
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        const QString strSrc = lex(QString::fromUtf8(f.readAll())).codeNoStrings;   // 20261026 ZJH 只扫代码（注释里讲历史会提到 std::_Exit）
+        // 20261026 ZJH 每一种退法都不许出现
+        for (const QString& strExit : lstExits) {
+            INFO(strExit.toStdString());
+            CHECK_FALSE(strSrc.contains(strExit));
+        }
+        CHECK(strSrc.contains(QStringLiteral("quartz::test::uiChildFinish(")));        // 20261026 ZJH 入口经它打结论行、收尾
+        CHECK(strSrc.contains(QStringLiteral("quartz::test::runUiChildProcess(")));    // 20261026 ZJH 父进程经共用的两段等待
+        CHECK_FALSE(strSrc.contains(QStringLiteral("waitForFinished(")));             // 20261026 ZJH 不再各写一份等待
+    }
 }

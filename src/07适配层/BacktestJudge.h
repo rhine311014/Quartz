@@ -13,6 +13,7 @@
 
 #include <HalconCpp.h>
 #include <QJsonObject>
+#include <limits>   // 20261026 ZJH P2-t2：角度缺省 NaN
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
@@ -25,6 +26,10 @@ struct EvalOutcome {
     bool       bRan = false;     // 跑成了（目标节点没报错）
     bool       bFound = false;   // 分数 ≥ 门限
     double     dScore = 0.0;     // 分数（多实例取最高）
+    double     dAngleDeg = std::numeric_limits<double>::quiet_NaN();   // 20261026 ZJH P2-t2：这一件的角度（度；找到第一个的；没有为 NaN）
+    int        nCount = 0;       // 20261026 ZJH P2-t2：找到几个
+    qint64     nUs = 0;          // 20261026 ZJH P2-t2：目标节点这一跑的耗时（微秒；评估时下限放宽过，比产线慢）
+    double     dThreshold = 0.0; // 20261026 ZJH P2-t2 评审 I4：这次判「找到」用的门限（最低分数与相似度取大的那个）
     QString    strError;         // 没跑成的原因
     RecordView view;             // 那一轮的显示数据（叠加、检查项）
 };
@@ -38,6 +43,7 @@ struct BacktestSample {
     bool    bNewRan = false;      // 候选跑成了
     bool    bNewFound = false;    // 候选找到了
     double  dNew = 0.0;           // 候选分数
+    double  dNewAngleDeg = std::numeric_limits<double>::quiet_NaN();   // 20261026 ZJH P2-t3：候选在这张上的角度（实拍定角度范围用）
     QString strError;             // 读图失败 / 跑出错的原因
 };
 
@@ -70,9 +76,18 @@ struct BacktestResult {
     double      dMean = 0.0;        // 平均分（同上口径）
     double      dTrainScore = 0.0;  // 候选在训练图上的分数
     QStringList lstRegressed;       // 退步的样本（文件名）
+    // 20261026 ZJH P2-t3（裁定 P2t-5）：变差 = 线上找到、候选没找到（退步），或线上找到的那些上候选最低分比线上掉超过 0.1。
+    // bPass 是严格判（不变差才过：生产态的门）；bApplicable = 模型本身成立（训练图上找得到、没被停）——调机态变差也照用、标红
+    bool        bWorse = false;       // 比线上差
+    bool        bApplicable = false;  // 能用（调机态照用的条件）
+    QString     strWorse;             // 差在哪（「最低分 0.82 → 0.69」「少找到 2 张」）
+    double      dOldMin = 0.0;        // 线上找到的那些里线上的最低分
+    double      dNewMinOnOld = 0.0;   // 同一批里候选的最低分
     QJsonObject toJson() const;     // 20261011 ZJH 写进版本清单的摘要
 };
 
+// 20261026 ZJH P2-t3：最低分允许掉多少（超过算变差）
+inline constexpr double kBacktestMinDrop = 0.10;
 // 20261011 ZJH 判
 BacktestResult judgeBacktest(const BacktestInputs& in);
 // 20261011 ZJH 训练图上都找不到时的原因（按序：框太小 / 掩模盖住中心 / 掩模几乎盖满 / 框里没东西）

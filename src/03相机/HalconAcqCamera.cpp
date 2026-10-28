@@ -1,6 +1,7 @@
 #include "HalconAcqCamera.h"
 
 #include "Clock.h"          // foundation::nowUs：帧时刻统一用主机单调时钟（裁定 M9-a）
+#include "CrashGuard.h"     // 20261021 ZJH HC13-P4：取图线程装崩溃守卫、异常说成人话
 #include "FrameBuilder.h"   // BlockPoolRegistry：HALCON 的释放回调要靠它反查池
 #include "Logger.h"
 
@@ -515,7 +516,19 @@ bool HalconAcqCamera::startGrab(FrameHandler handler, QString* pErr) {
         }
     }
     m_bGrabbing.store(true);
-    m_thread = std::thread([this] { grabLoop(); });
+    // 20261021 ZJH HC13-P4（设计 R4-2）：取图线程是裸 std::thread——原来既没装崩溃守卫、也没有顶层兜底：逃出 grabLoop 的异常（处理器里的 bad_alloc、
+    // HALCON 之外的意外）到线程顶层就是 __fastfail，没有 dump 也没有遗言（CrashGuard.h 说的那种）。现在入口第一句装守卫（MSVC 的 set_terminate 按线程生效），
+    // 循环外包一层：逃出来的记 Fatal、把连接转成断开（交监视器重连），线程正常退出
+    m_thread = std::thread([this] {
+        foundation::CrashGuard::installForCurrentThread();   // 20261021 ZJH 本线程的崩溃守卫
+        try {
+            grabLoop();
+        } catch (...) {
+            QZ_LOGF("HalconAcqCamera", QStringLiteral("相机 %1 取图线程异常退出：%2（转断开、交监视器重连）")
+                                           .arg(m_spec.strName, foundation::CrashGuard::describeException(std::current_exception())));
+            m_bDeviceLost.store(true);   // 20261021 ZJH isConnected 转假：监视器按掉线重连
+        }
+    });
     return true;
 }
 

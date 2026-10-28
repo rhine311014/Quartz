@@ -30,7 +30,8 @@ QVector<AsmTuneTarget> asmTuneTargets(const vision::Solution& sol, const QString
             if (!pSt) continue;   // 20261012 ZJH 记录工位没建（这个位置没有只记录的卡槽）
             for (const vision::FlowNode& n : pSt->flow.nodes) {
                 if (!n.bEnabled) continue;   // 20261012 ZJH 停用的不调
-                if (vision::touch::touchToolOf(n.strType) == vision::touch::TouchTool::None) continue;   // 20261012 ZJH 不是卡尺 / 找圆 / 拟合直线
+                // 20261012 ZJH 不是卡尺 / 找圆 / 拟合直线；20261021 ZJH Q16b：斑点 / 读码 / OCR 能取样但没有一键调优（取舍 B-c），按特性挑
+                if (!vision::touch::touchTraits(vision::touch::touchToolOf(n.strType)).bTunable) continue;
                 vec.push_back(AsmTuneTarget{strSt, n.strName, n.strType});
             }
         }

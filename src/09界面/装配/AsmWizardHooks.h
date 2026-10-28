@@ -10,6 +10,8 @@
 #include "AssemblyHooks.h"   // AsmStatusView（标定、试跑看状态）
 #include "AsmTypes.h"        // assembly::AsmRole、AsmAction
 #include "AsmAutoTune.h"     // 20261012 ZJH Q5-T7：一键调优的汇总
+#include "AsmVars.h"         // 20261026 ZJH P2-g3 设基准：引擎变量快照（基准、最近一拍的对象）
+#include <QSize>             // 20261026 ZJH P2-g3「用图像中心」：图幅
 
 #include <QString>       // 工位名
 #include <QStringList>   // 相机名、通道名
@@ -26,6 +28,7 @@ struct AsmWizardCalibKey {
     qint64 nTsMs = 0;                                       // 标定时刻（墙钟毫秒；0 = 没记）
     // 20261014 ZJH Q10b 评审 B-S1 / A-I2：标定时的安装方式——第 3 步按它认（与这台相机此刻的安装方式对不上 = 没标，同运行时 calibFor）
     assembly::AsmMount eMount = assembly::AsmMount::Fixed;
+    QString strFp;   // 20261026 ZJH P2-f2b：标定时的指纹（空 = 老标定；与此刻对不上 = 没标）
 };
 
 // 20261011 ZJH 组合根给向导的钩子（「去训练 Mark」跳模板制作页不走钩子：页面发信号，运行画面自己接——模板制作页在它手里）
@@ -52,6 +55,8 @@ struct AsmWizardHooks {
     std::function<QStringList()> fnIoDevices;
     // 20261014 ZJH Q10a 评审 B-S1 IO 设备 → 输出路数（装配好的才知道；不在表里或 −1 = 不知道，不核线号）
     std::function<QHash<QString, int>()> fnIoOutputCounts;
+    // 20261018 ZJH Q13e 评审 B-M9 IO 设备 → 输入路数（同上；数字 I/O 的动作线按它核）
+    std::function<QHash<QString, int>()> fnIoInputCounts;
     // 20261014 ZJH Q10c-T4 方案 acquisition 段里的采集序列 → 问题（空 = 可用；没给 = 没有序列）
     std::function<QMap<QString, QStringList>()> fnAcqSequences;
     // 20261011 ZJH 发一个动作（标定、试跑的拍目标 / 拍对象 / 计算；来源 = 手动）、取状态（产线在不在跑、忙不忙、最近一次完成）。
@@ -77,6 +82,16 @@ struct AsmWizardHooks {
     std::function<bool(const QString& strStation, align::Axis3* pOut, QString* pErr)> fnRecordGrip;
     // 20261013 ZJH Q9c 评审 B-S2：某个主干节点此刻的参数（运行时的参数镜像）——第 4 步看「拾取求解」的抓取位来源（当前位姿时不用记抓取位）
     std::function<abi::ParamSet(const QString& strStation, const QString& strNode)> fnNodeParams;
+    // 20261023 ZJH P2-f1 第 3 步标定开始门：位置工位上这个 Mark 节点训过没有（与模板制作页、A 面模板状态同一个判法）。
+    // 没接上 = 不核（同原来的门）；标定走位拍的是标定来源的 Mark，没训过整次标定作废，所以开始前就拦。
+    // nProduct = 这个装配工位的当前品种（BV 按品种的 Mark 按它认，同走位下发的品种；-1 = 不分品种）
+    std::function<bool(const QString& strStation, const QString& strNode, int nProduct)> fnMarkTrained;
+    // 20261026 ZJH P2-g3（设计 docs/superpowers/specs/2026-10-26-quartz-p2g-target-ref-design.md 裁定 P2g-3）设基准：此刻运行时当前品种的引擎变量与品种名（没装配上 = 假）
+    std::function<bool(const QString& strStation, assembly::AsmVarsData* pOut, QString* pProduct)> fnVarsOf;
+    // 20261026 ZJH P2-g3 设一个目标+对象位置的基准（图像位姿：像素、度）——进撤销栈、记审计；品种刚换了 / 不是目标+对象拒
+    std::function<bool(const QString& strStation, const QString& strProduct, const QString& strPosition, const align::Pose& pose, QString* pErr)> fnSetReference;
+    // 20261026 ZJH P2-g3「用图像中心」：位置工位最近一帧的图幅（没有 = 无效尺寸）
+    std::function<QSize(const QString& strPositionStation)> fnImageSize;
 };
 
 }  // namespace quartz::ui

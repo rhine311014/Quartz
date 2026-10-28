@@ -19,7 +19,11 @@
 #include "FakeLinkTransport.h"
 #include "LinkConfig.h"   // 20260914 ZJH HC10：flowFingerprint
 #include "SlaveAgent.h"
+#include <QElapsedTimer>   // 20261018 ZJH Q13f-T1：关门等在途的用例计时
+#include <QThread>         // 20261018 ZJH Q13f-T1：msleep
 #include <QVariant>
+#include <atomic>          // 20261018 ZJH Q13f-T1：派发线程与用例线程之间的旗
+#include <thread>          // 20261018 ZJH Q13f-T1：拿一条线程代替链路线程派发
 #include <vector>
 
 using namespace quartz::link;
@@ -530,4 +534,167 @@ TEST_CASE("Q13a review A-C2: with an asynchronous flow apply the agent keeps rep
     rig.pAgent->poll(0);
     rig.flush();
     CHECK(rig.records().back().nFlowVersion == flowFingerprint(pf.flowJson));
+}
+
+// =====================================================================================
+// 20261018 ZJH Q13f-T1 工位门与产线状态（设计 docs/superpowers/specs/2026-10-18-quartz-q13f-master-slave-design.md R2、R3）
+// =====================================================================================
+TEST_CASE("Q13f-T1 slave agent: a closed station gate refuses trigger and set-param but still takes push and part base; opening it lets them through again") {
+    Rig rig;
+    FakeExecutor ex(QStringLiteral("甲"));
+    rig.pAgent->addStation(QStringLiteral("甲"), &ex);
+    rig.pAgent->setPartBase([](const QString&, quint64, QString*) { return true; });
+    rig.handshake();
+    CHECK(rig.pAgent->stationsOpen());   // 20261018 ZJH 缺省开着
+    rig.pAgent->setStationsOpen(false);
+    CHECK_FALSE(rig.pAgent->stationsOpen());
+    TriggerMsg tg;
+    tg.strStation = QStringLiteral("甲");
+    tg.nPartNo = 7;
+    rig.masterSend(LinkMsgType::Trigger, tg.toPayload());
+    SetParamMsg sp;
+    sp.strStation = QStringLiteral("甲");
+    sp.strNode = QStringLiteral("卡尺");
+    sp.strKey = QStringLiteral("阈值");
+    sp.strValueJson = encodeParamValue(QVariant(3));
+    rig.masterSend(LinkMsgType::SetParam, sp.toPayload());
+    PushFlowMsg pf;
+    pf.strStation = QStringLiteral("甲");
+    pf.flowJson = QByteArrayLiteral("{\"nodes\":[],\"edges\":[]}");
+    pf.nFlowVersion = 5;
+    rig.masterSend(LinkMsgType::PushFlow, pf.toPayload());
+    PartBaseMsg pb;
+    pb.strStation = QStringLiteral("甲");
+    pb.nNextPartNo = 100;
+    rig.masterSend(LinkMsgType::PartBase, pb.toPayload());
+    CHECK(ex.nTrigger == 0);              // 20261018 ZJH 门关着：没碰工位
+    CHECK(ex.nParam == 0);
+    CHECK(ex.nPush == 1);                 // 20261018 ZJH 推送照收
+    auto vecAck = rig.acks();
+    REQUIRE(vecAck.size() == 4);
+    CHECK_FALSE(vecAck[0].bOk);
+    CHECK(vecAck[0].strError.contains(QStringLiteral("没有在跑")));
+    CHECK_FALSE(vecAck[1].bOk);
+    CHECK(vecAck[1].strError.contains(QStringLiteral("没有在跑")));
+    CHECK(vecAck[2].bOk);                 // 20261018 ZJH 推送
+    CHECK(vecAck[3].bOk);                 // 20261018 ZJH 件号基准
+    // 20261019 ZJH Q13f 评审 B 变异 #10：对时、取图也不过门（停着的从机照样对得上时、取得到图）
+    rig.pAgent->setImageProvider([](const QString&, quint64, int, QByteArray* pOut, QString*) {
+        *pOut = QByteArray(10, 'x');      // 20261019 ZJH 一张假图
+        return true;
+    });
+    TimeSyncMsg ts;
+    ts.nT1Us = 42;
+    rig.masterSend(LinkMsgType::TimeSync, ts.toPayload());
+    bool bTimeSyncAck = false;            // 20261019 ZJH 对时回了没有
+    for (const LinkFrame& fr : rig.vecMasterGot) bTimeSyncAck = bTimeSyncAck || fr.type == LinkMsgType::TimeSyncAck;
+    CHECK(bTimeSyncAck);
+    RequestImageMsg ri;
+    ri.strStation = QStringLiteral("甲");
+    ri.nFrameId = 1;
+    rig.masterSend(LinkMsgType::RequestImage, ri.toPayload());
+    vecAck = rig.acks();
+    REQUIRE(vecAck.size() == 5);
+    CHECK(vecAck[4].bOk);                 // 20261019 ZJH 取图照收
+    rig.pAgent->setStationsOpen(true);    // 20261018 ZJH 起线开门
+    rig.masterSend(LinkMsgType::Trigger, tg.toPayload());
+    rig.masterSend(LinkMsgType::SetParam, sp.toPayload());
+    CHECK(ex.nTrigger == 1);
+    CHECK(ex.nParam == 1);
+    vecAck = rig.acks();
+    REQUIRE(vecAck.size() == 7);
+    CHECK(vecAck[5].bOk);
+    CHECK(vecAck[6].bOk);
+}
+
+TEST_CASE("Q13f-T1 slave agent: closing the station gate waits for a trigger that is being dispatched") {
+    Rig rig;
+    // 20261018 ZJH 触发要做 150 ms 的执行器（模拟工位正在收这一下）
+    // 20261019 ZJH Q13f 评审 B 变异 #8：改参同样慢（原来只测了触发）
+    struct SlowExecutor : FakeExecutor {
+        std::atomic<bool> bInside{false};   // 20261018 ZJH 已经进到触发里了
+        explicit SlowExecutor(const QString& s) : FakeExecutor(s) {}
+        bool trigger(quint64 nPartNo, qint64 nTsUs, QString* pErr) override {
+            bInside.store(true);
+            QThread::msleep(150);
+            return FakeExecutor::trigger(nPartNo, nTsUs, pErr);
+        }
+        bool setParam(const QString& n, const QString& k, const QVariant& v, QString* pErr) override {
+            bInside.store(true);      // 20261019 ZJH 已经进到改参里了
+            QThread::msleep(150);     // 20261019 ZJH 慢慢改
+            return FakeExecutor::setParam(n, k, v, pErr);
+        }
+    };
+    SlowExecutor ex(QStringLiteral("甲"));
+    rig.pAgent->addStation(QStringLiteral("甲"), &ex);
+    rig.handshake();
+    TriggerMsg tg;
+    tg.strStation = QStringLiteral("甲");
+    tg.nPartNo = 3;
+    LinkFrame fTrig;
+    fTrig.type = LinkMsgType::Trigger;
+    fTrig.nSeq = 9;
+    fTrig.payload = tg.toPayload();
+    SetParamMsg sp;                   // 20261019 ZJH 改参那一条
+    sp.strStation = QStringLiteral("甲");
+    sp.strNode = QStringLiteral("卡尺");
+    sp.strKey = QStringLiteral("阈值");
+    sp.strValueJson = encodeParamValue(QVariant(3));
+    LinkFrame fParam;                 // 20261019 ZJH 改参帧
+    fParam.type = LinkMsgType::SetParam;
+    fParam.nSeq = 10;
+    fParam.payload = sp.toPayload();
+    for (const LinkFrame& f : {fTrig, fParam}) {   // 20261019 ZJH 触发一轮、改参一轮
+        CAPTURE(static_cast<int>(f.type));
+        ex.bInside.store(false);
+        rig.pAgent->setStationsOpen(true);
+        const int nBefore = ex.nTrigger + ex.nParam;   // 20261019 ZJH 派之前派完了几条
+        std::thread th([&rig, f] { rig.pAgent->dispatch(f); });   // 20261018 ZJH 拿一条线程代替链路线程派发
+        QElapsedTimer t;
+        t.start();
+        // 20261019 ZJH Q13f 评审 B-I6：等「进到派发里」有上限——门缺省关、判反这类变异要红、不要挂死整批
+        while (!ex.bInside.load() && t.elapsed() < 2000) QThread::msleep(1);
+        const bool bEntered = ex.bInside.load();      // 20261019 ZJH 进去了没有
+        rig.pAgent->setStationsOpen(false);           // 20261018 ZJH 关门：要等这一条派完
+        const int nAfter = ex.nTrigger + ex.nParam;   // 20261018 ZJH 关门返回那一刻派完了几条（门锁给了先后：读得到派发线程写的）
+        th.join();                                    // 20261019 ZJH 先收线程再断言（断言抛出时线程不能还在）
+        REQUIRE(bEntered);
+        CHECK(nAfter == nBefore + 1);                 // 20261018 ZJH 返回时已经派完（Q13f 评审 B-I6：不再按耗时判，被抢占会假红）
+    }
+}
+
+TEST_CASE("Q13f-T1 slave agent: the heartbeat carries the line status once it is set, and nothing before") {
+    Rig rig;
+    HeartbeatMsg hb;
+    QString strErr;
+    REQUIRE(HeartbeatMsg::fromPayload(rig.pAgent->heartbeatPayload(), &hb, &strErr));
+    CHECK_FALSE(hb.bHasLine);             // 20261018 ZJH 没设过：不知道
+    rig.pAgent->setLineStatus(136, 0x0002, QString());   // 20261018 ZJH 连续运行
+    REQUIRE(HeartbeatMsg::fromPayload(rig.pAgent->heartbeatPayload(), &hb, &strErr));
+    CHECK(hb.bHasLine);
+    CHECK(hb.nLineCode == 136);
+    CHECK(hb.nLineBits == 0x0002);
+    rig.pAgent->setLineStatus(4, 0x0004, QStringLiteral("装不上"));   // 20261018 ZJH 出错
+    REQUIRE(HeartbeatMsg::fromPayload(rig.pAgent->heartbeatPayload(), &hb, &strErr));
+    CHECK(hb.nLineCode == 4);
+    CHECK(hb.strLineError == QStringLiteral("装不上"));
+}
+
+// 20261019 ZJH Q13f 评审 A-C2 / B-C1（HC9）：从机起线 / 停线时清掉各工位记的最后件号——上一轮的号不能留到主机重立基准之后去比对
+TEST_CASE("Q13f review slave agent: resetting part tracking drops the last part numbers from the heartbeat until the next numbered record") {
+    Rig rig;
+    HeartbeatMsg hb;
+    QString strErr;
+    rig.pAgent->onRecord(makeRecord(QStringLiteral("甲"), 7, true));
+    REQUIRE(HeartbeatMsg::fromPayload(rig.pAgent->heartbeatPayload(), &hb, &strErr));
+    CHECK(hb.mapLastPartNo.value(QStringLiteral("甲")) == 7u);
+    rig.pAgent->resetPartTracking();
+    REQUIRE(HeartbeatMsg::fromPayload(rig.pAgent->heartbeatPayload(), &hb, &strErr));
+    CHECK(hb.mapLastPartNo.isEmpty());        // 20261019 ZJH 清掉了
+    rig.pAgent->onRecord(makeRecord(QStringLiteral("甲"), 0, true));   // 20261019 ZJH 没对齐的帧（件号 0）：不记
+    REQUIRE(HeartbeatMsg::fromPayload(rig.pAgent->heartbeatPayload(), &hb, &strErr));
+    CHECK(hb.mapLastPartNo.isEmpty());
+    rig.pAgent->onRecord(makeRecord(QStringLiteral("甲"), 9, true));   // 20261019 ZJH 重立基准之后的第一件
+    REQUIRE(HeartbeatMsg::fromPayload(rig.pAgent->heartbeatPayload(), &hb, &strErr));
+    CHECK(hb.mapLastPartNo.value(QStringLiteral("甲")) == 9u);
 }

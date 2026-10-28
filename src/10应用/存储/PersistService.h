@@ -41,6 +41,7 @@ public:
     void stop();   // 写图 → 清盘 → 写库；幂等；析构自动调用
     // 20260927 ZJH 现改现生效（数据根除外，要重启）：存图策略、写库开关与保留天数、清盘策略、总开关
     void applyConfig(const vision::StorageConfig& cfg, bool bConfigTrusted);
+    bool configTrusted() const;   // 20261024 ZJH P2-a5：此刻的配置可不可信（工位改名搬存图覆盖项时原样交回 applyConfig）
     vision::StorageConfig config() const;
     vision::PersistStatus status() const;
     // 20260927 ZJH 人工确认日期无误，恢复按天清理（对话框按钮）

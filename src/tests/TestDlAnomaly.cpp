@@ -44,11 +44,11 @@ TEST_CASE("P7c 深度学习异常检测: 插件加载、参数与输出字段自
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadDlAnomaly(registry);
     REQUIRE(pTool);
-    CHECK(pTool->displayName() == QStringLiteral("深度学习异常检测"));
-    CHECK(pTool->category() == QStringLiteral("检测"));
+    CHECK(pTool->displayName() == QStringLiteral("AI 缺陷检测"));   // 20261027 ZJH A1
+    CHECK(pTool->category() == QStringLiteral("AI"));
     QStringList lstKeys;
     for (const ParamSpec& s : pTool->paramSpecs()) lstKeys << s.strKey;
-    CHECK(lstKeys == QStringList{"modelDir", "device", "region", "roi", "imageFrom", "scoreMax"});
+    CHECK(lstKeys == QStringList{"modelDir", "device", "region", "roi", "imageFrom", "prevModelDir", "scoreMax"});   // 20261027 ZJH A4：多了上一版模型
     QStringList lstFields;
     for (const FieldDesc& f : pTool->outputFields()) lstFields << f.strName;
     CHECK(lstFields == QStringList{"score", "threshold", "area", "device", "ok", "items", "overlay"});

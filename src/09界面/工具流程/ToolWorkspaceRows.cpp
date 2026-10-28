@@ -4,6 +4,9 @@
 #include "NodeRefCheck.h"   // fieldKindOf：结果页签不列多值
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：节点上的开放标记（readNodeExposes）
 #include "ToolConnect.h"    // paramConnectors：图像 / 引用页签与体检同一份
+#include "FieldPicker.h"    // 20261021 ZJH Q17 评审 B-F3：pickerFormatOf（文字页签是不是引用）
+#include "I18n.h"           // 20261021 ZJH Q17 评审 B-F5：trTool（悬停说明按界面语言）
+#include "PropertyModel.h"  // 20261021 ZJH Q17 评审 B-F5：paramTooltip（悬停全文与属性面板同一份）
 
 #include <QCoreApplication>
 #include <QSet>
@@ -38,6 +41,23 @@ abi::ParamSet filledParams(const vision::FlowNode& node, const QVector<abi::Para
     return filled;
 }
 
+// 20261021 ZJH Q17 评审 B-F5：页签悬停全文——拼一行属性面板的行再交 paramTooltip（说明 + 键名 · 范围 · 缺省 · 只能取奇数）
+QString hoverOf(const abi::ParamSpec& s) {
+    PropertyRow row;                  // 20261021 ZJH 只填 paramTooltip 用得到的字段
+    row.strKey = s.strKey;
+    row.strTip = trTool(s.strTip);    // 20261021 ZJH 插件原文按界面语言
+    row.strSuffix = s.strSuffix;
+    row.type = s.type;
+    row.varMin = s.varMin;
+    row.varMax = s.varMax;
+    row.varDefault = s.varDefault;
+    row.nDecimals = s.nDecimals;
+    for (const QString& strText : s.lstEnumText) row.lstEnumText << trTool(strText);
+    row.lstEnumValue = s.lstEnumValue;
+    row.bOddOnly = s.bOddOnly;
+    return paramTooltip(row);
+}
+
 // 20261011 ZJH 一个数值页签
 WsParamTab numberTab(const abi::ParamSpec& s, const abi::ParamSet& filled, bool bExtra) {
     WsParamTab t;
@@ -48,15 +68,132 @@ WsParamTab numberTab(const abi::ParamSpec& s, const abi::ParamSet& filled, bool 
     t.nDecimals = t.bInt ? 0 : std::max(0, s.nDecimals);
     t.dValue = filled.value(s.strKey).toDouble();
     t.dStep = t.bInt ? 1.0 : std::pow(10.0, -t.nDecimals);          // 20261011 ZJH 小数：最后一位加减 1
+    t.bOddOnly = t.bInt && s.bOddOnly;                              // 20261021 ZJH Q17 评审 B-F6：只收奇数
+    if (t.bOddOnly) t.dStep = 2.0;                                  // 20261021 ZJH 奇数之间隔 2（步长 1 往下走会被拨回原值，永远走不动）
     t.bHasRange = s.varMin.isValid() && s.varMax.isValid();
     t.dMin = s.varMin.toDouble();
     t.dMax = s.varMax.toDouble();
     t.strValue = t.bInt ? QString::number(std::llround(t.dValue)) : QString::number(t.dValue, 'f', t.nDecimals);
     t.bExtra = bExtra;
+    t.strTier = wsTierName(s.tier);   // 20261021 ZJH Q17-P1：档（悬停与「+」分组）
+    t.strTip = s.strTip;              // 20261021 ZJH Q17-P1：悬停提示
+    t.strSuffix = s.strSuffix;        // 20261021 ZJH Q17-P1：单位后缀
+    t.strHover = hoverOf(s);          // 20261021 ZJH Q17 评审 B-F5：悬停全文
+    return t;
+}
+
+// 20261021 ZJH Q17-P1：能不能做左边参数行的页签（数值 / 下拉 / 开关 / 文字 / 路径）；区域与按钮另进训练区
+bool editableKind(const abi::ParamSpec& s) {
+    return s.type != abi::ParamType::Roi && s.type != abi::ParamType::Button;
+}
+
+// 20261021 ZJH Q17-P1：一个参数此刻的值写成文字（「+」菜单的右列、页签上的值）
+QString valueText(const abi::ParamSpec& s, const QVariant& v) {
+    switch (s.type) {
+    case abi::ParamType::Int:
+        return QString::number(v.toLongLong());
+    case abi::ParamType::Double:
+        return QString::number(v.toDouble(), 'f', std::max(0, s.nDecimals));
+    case abi::ParamType::Bool:
+        return v.toBool() ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "开") : QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "关");
+    case abi::ParamType::Enum:
+        for (int i = 0; i < s.lstEnumValue.size(); ++i) {   // 20261021 ZJH 取值对应的显示文字（插件原文）
+            if (s.lstEnumValue[i].toString() == v.toString()) return i < s.lstEnumText.size() ? s.lstEnumText[i] : v.toString();
+        }
+        return v.toString();
+    case abi::ParamType::Roi:
+        return QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "区域");
+    case abi::ParamType::Button:
+        return QString();
+    default:
+        return v.toString();   // 20261021 ZJH 文字 / 路径
+    }
+}
+
+// 20261021 ZJH Q17-P1：一个参数页签（任何种类；数值同老口径）
+WsParamTab paramTab(const abi::ParamSpec& s, const abi::ParamSet& filled, bool bExtra) {
+    if (s.type == abi::ParamType::Int || s.type == abi::ParamType::Double) return numberTab(s, filled, bExtra);
+    WsParamTab t;
+    t.strKey = s.strKey;
+    t.strLabel = s.strLabel.isEmpty() ? s.strKey : s.strLabel;
+    t.varValue = filled.value(s.strKey);
+    t.strValue = valueText(s, t.varValue);
+    t.bExtra = bExtra;
+    t.strTier = wsTierName(s.tier);
+    t.strTip = s.strTip;
+    t.strSuffix = s.strSuffix;
+    t.strHover = hoverOf(s);   // 20261021 ZJH Q17 评审 B-F5：悬停全文
+    switch (s.type) {
+    case abi::ParamType::Enum:
+        t.eKind = WsTabKind::Enum;
+        for (const QVariant& v : s.lstEnumValue) t.lstEnumValues << v.toString();   // 20261021 ZJH 取值
+        t.lstEnumRaw = s.lstEnumValue;                                             // 20261021 ZJH Q17 评审 A-5：规格原值（写回用）
+        t.lstEnumTexts = s.lstEnumText;                                            // 20261021 ZJH 显示文字（插件原文）
+        break;
+    case abi::ParamType::Bool:
+        t.eKind = WsTabKind::Bool;
+        break;
+    case abi::ParamType::File:
+    case abi::ParamType::Folder:
+        t.eKind = WsTabKind::Path;
+        t.bFolder = s.type == abi::ParamType::Folder;
+        t.strFileFilter = s.strFileFilter;
+        break;
+    case abi::ParamType::Roi:
+        t.eKind = WsTabKind::Roi;
+        t.bTraining = true;   // 20261021 ZJH 右上训练区
+        break;
+    case abi::ParamType::Button:
+        t.eKind = WsTabKind::Button;
+        t.bTraining = true;
+        break;
+    default: {   // 20261021 ZJH 文字：多行 / JSON 表弹编辑框
+        t.eKind = WsTabKind::Text;
+        const QString strV = t.varValue.toString().trimmed();
+        t.bMultiLine = strV.contains(QLatin1Char('\n')) || strV.startsWith(QLatin1Char('[')) || strV.startsWith(QLatin1Char('{'));
+        break;
+    }
+    }
     return t;
 }
 
 }  // namespace
+
+bool wsParamVisible(const abi::ParamSpec& spec, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& filled) {
+    const abi::ParamSpec* pCur = &spec;   // 20261021 ZJH 当前核到的那一行
+    for (int nDepth = 0; nDepth < 8; ++nDepth) {
+        if (!vision::refSlotActive(*pCur, vecSpecs, filled)) return false;              // 20261021 ZJH 这一层不满足
+        if (pCur->strDependKey.isEmpty() || pCur->lstShowWhen.isEmpty()) return true;   // 20261021 ZJH 没有再往上的依赖
+        const abi::ParamSpec* pDep = nullptr;                                            // 20261021 ZJH 依赖键那一行
+        for (const abi::ParamSpec& s : vecSpecs) {
+            if (s.strKey == pCur->strDependKey) { pDep = &s; break; }
+        }
+        if (!pDep) return true;   // 20261021 ZJH 依赖键不在本工具：按显示算（同属性面板）
+        pCur = pDep;              // 20261021 ZJH 再看依赖键那一行自己显不显示
+    }
+    return true;
+}
+
+QString wsTierName(abi::ParamTier eTier) {
+    switch (eTier) {
+    case abi::ParamTier::Field: return QStringLiteral("现场");   // i18n: skip（档名是模型里的键，界面另译）
+    case abi::ParamTier::Judge: return QStringLiteral("判定");   // i18n: skip（档名是模型里的键，界面另译）
+    case abi::ParamTier::Expert: return QStringLiteral("专家");   // i18n: skip（档名是模型里的键，界面另译）
+    case abi::ParamTier::Display: return QStringLiteral("显示");   // i18n: skip（档名是模型里的键，界面另译）
+    case abi::ParamTier::Hidden: return QStringLiteral("隐藏");   // i18n: skip（档名是模型里的键，界面另译）
+    }
+    return QString();
+}
+
+WsScope wsScopeOf(const QString& strType, const WsParamTab& tab) {
+    if (tab.eKind == WsTabKind::Button) return WsScope::None;   // 20261024 ZJH 按钮不是参数
+    // 20261024 ZJH 连线随方案（合成取流程的、配方里不写，见 composeSolution）；其余随配方
+    return vision::connectionKeysFor(strType).contains(tab.strKey) ? WsScope::Solution : WsScope::Recipe;
+}
+
+void clearWsScopes(WsModel& model) {
+    for (WsParamTab& t : model.vecParams) t.eScope = WsScope::None;   // 20261024 ZJH 逐个清
+}
 
 WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strNode,
                        const QStringList& lstExtraParams, const QStringList& lstExtraResults,
@@ -87,41 +224,78 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         t.format = c.format;
         t.strValue = c.strValue;
         t.bUnset = c.bUnset;
+        if (c.bImage) {   // 20261021 ZJH Q17：多张输入图按规格 bMultiKey 认（悬停提示带上规格里的层序要求）
+            for (const abi::ParamSpec& sp : vecSpecs) {
+                if (sp.strKey != c.strKey) continue;
+                t.bMultiKey = sp.bMultiKey;
+                t.strTip = sp.strTip;
+            }
+        }
         m.vecParams.push_back(t);
     }
-    // 20261011 ZJH ② 数值页签：现场档、整数 / 小数、此刻露着的；前三个 + 「+」加的；其余进候选
-    QStringList lstNumKeys;   // 20261011 ZJH 能做数值页签的键（规格顺序）
-    for (const abi::ParamSpec& s : vecSpecs) {
-        const bool bNum = s.type == abi::ParamType::Int || s.type == abi::ParamType::Double;
-        if (bNum && s.tier == abi::ParamTier::Field && vision::refSlotActive(s, vecSpecs, filled)) lstNumKeys << s.strKey;
-    }
-    QStringList lstShown;   // 20261011 ZJH 已做成页签的
+    // 20261011 ZJH ② 参数页签。20261021 ZJH Q17-P1（设计 R1，取舍 D-d）：不只数值——数值 / 下拉 / 开关 / 文字 / 路径都做页签，
+    //   现场档、此刻显示（依赖链往上都满足）的前三个缺省露出；现场档的区域与按钮进右上训练区；其余（含判定 / 专家 / 显示档）进「+」候选，按档分组
+    QSet<QString> setConn;   // 20261021 ZJH 连接器已经做成页签的键（图像 / 引用：不再按值编辑）
+    for (const WsParamTab& t : m.vecParams) setConn.insert(t.strKey);
     auto specOf = [&vecSpecs](const QString& strKey) -> const abi::ParamSpec* {
         for (const abi::ParamSpec& s : vecSpecs) {
             if (s.strKey == strKey) return &s;
         }
         return nullptr;
     };
-    for (const QString& strKey : lstNumKeys) {
-        if (lstShown.size() >= kWsBasicNumbers) break;
-        m.vecParams.push_back(numberTab(*specOf(strKey), filled, false));
-        lstShown << strKey;
-    }
-    for (const QString& strKey : lstExtraParams) {
-        if (!lstNumKeys.contains(strKey) || lstShown.contains(strKey)) continue;   // 20261011 ZJH 不是数值参数 / 已经露着
-        m.vecParams.push_back(numberTab(*specOf(strKey), filled, true));
-        lstShown << strKey;
-    }
-    // 20261015 ZJH Q13c-T3：开放了的数值参数一律露着（排在「+」加的后面，跨会话也在）。Q13c 评审 B-M2：不论档位（页面「添加」开放的专家档数值参数也露）
+    QStringList lstEditKeys;    // 20261021 ZJH 现场档、显示着的可编辑参数（规格顺序）：缺省露出从这里取
+    QStringList lstOfferKeys;   // 20261021 ZJH 不是隐藏档、显示着、不是连接器的全部参数：「+」从这里出
     for (const abi::ParamSpec& s : vecSpecs) {
-        const bool bNum = s.type == abi::ParamType::Int || s.type == abi::ParamType::Double;   // 20261015 ZJH 数值参数才做数值页签
-        if (!bNum || !mapExpParam.contains(s.strKey) || lstShown.contains(s.strKey)) continue;   // 20261015 ZJH 不是数值 / 没开放 / 已经露着
-        m.vecParams.push_back(numberTab(s, filled, true));  // 20261015 ZJH 按「+」加的那类建页签（bExtra = 真，能收起）
+        if (s.tier == abi::ParamTier::Hidden || setConn.contains(s.strKey) || !wsParamVisible(s, vecSpecs, filled)) continue;
+        lstOfferKeys << s.strKey;
+        if (s.tier == abi::ParamTier::Field && editableKind(s)) lstEditKeys << s.strKey;
+    }
+    // 20261021 ZJH 「+」加过的：节点上存的（取舍 D-b）在前，会话里刚加的在后
+    QStringList lstExtraP, lstExtraR;   // 20261021 ZJH 合起来的参数键 / 结果字段
+    vision::readNodeWsTabs(*pNode, &lstExtraP, &lstExtraR);
+    for (const QString& strK : lstExtraParams) {   // 20261021 ZJH 会话里刚加的（节点上存的在前，去重）
+        if (!lstExtraP.contains(strK)) lstExtraP << strK;
+    }
+    for (const QString& strK : lstExtraResults) {   // 20261021 ZJH 结果同理
+        if (!lstExtraR.contains(strK)) lstExtraR << strK;
+    }
+    QStringList lstShown;   // 20261011 ZJH 已做成页签的
+    for (const QString& strKey : lstEditKeys) {   // 20261021 ZJH 缺省露出的前三个
+        if (lstShown.size() >= kWsBasicParams) break;
+        m.vecParams.push_back(paramTab(*specOf(strKey), filled, false));
+        lstShown << strKey;
+    }
+    for (const QString& strKey : lstOfferKeys) {   // 20261021 ZJH 现场档的区域与按钮：右上训练区
+        const abi::ParamSpec* p = specOf(strKey);
+        if (p->tier != abi::ParamTier::Field || editableKind(*p)) continue;
+        m.vecParams.push_back(paramTab(*p, filled, false));
+        lstShown << strKey;
+    }
+    for (const QString& strKey : lstExtraP) {   // 20261021 ZJH 「+」加的（不认识的键 / 此刻藏着的跳过）
+        if (!lstOfferKeys.contains(strKey) || lstShown.contains(strKey)) continue;
+        m.vecParams.push_back(paramTab(*specOf(strKey), filled, true));
+        lstShown << strKey;
+    }
+    // 20261015 ZJH Q13c-T3：开放了的参数一律露着（排在「+」加的后面，跨会话也在）。Q13c 评审 B-M2：不论档位（页面「添加」开放的专家档参数也露）
+    for (const abi::ParamSpec& s : vecSpecs) {
+        if (!editableKind(s) || !mapExpParam.contains(s.strKey) || lstShown.contains(s.strKey) || setConn.contains(s.strKey)) continue;   // 20261015 ZJH 区域 / 按钮 / 没开放 / 已经露着
+        m.vecParams.push_back(paramTab(s, filled, true));  // 20261015 ZJH 按「+」加的那类建页签（bExtra = 真，能收起）
         lstShown << s.strKey;  // 20261015 ZJH 记为已露，后面不再进「更多」候选
     }
     for (WsParamTab& t : m.vecParams) t.strExposed = mapExpParam.value(t.strKey);   // 20261015 ZJH Q13c-T3：页签带开放名（没开放 = 空）
-    for (const QString& strKey : lstNumKeys) {
-        if (!lstShown.contains(strKey)) m.lstMoreParams << strKey;
+    // 20261021 ZJH 「+」候选：按档分组（现场 → 判定 → 专家 → 显示），组内规格顺序
+    for (const abi::ParamTier eTier : {abi::ParamTier::Field, abi::ParamTier::Judge, abi::ParamTier::Expert, abi::ParamTier::Display}) {
+        for (const QString& strKey : lstOfferKeys) {
+            const abi::ParamSpec* p = specOf(strKey);
+            if (p->tier != eTier || lstShown.contains(strKey)) continue;
+            WsMoreItem it;
+            it.strKey = strKey;
+            it.strLabel = p->strLabel.isEmpty() ? strKey : p->strLabel;
+            it.strTier = wsTierName(eTier);
+            it.strValue = valueText(*p, filled.value(strKey));
+            m.vecMoreParams.push_back(it);
+            m.lstMoreParams << strKey;
+        }
     }
     // 20261011 ZJH ③ 结果页签：单值与图（多值、叠加、检查项不列）；前四个 + 「+」加的；其余进候选
     QVector<abi::FieldDesc> vecCand;   // 20261011 ZJH 能做结果页签的字段（声明顺序）
@@ -145,7 +319,7 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         m.vecResults.push_back(resultTab(fd, false));
         lstShownRes << fd.strName;
     }
-    for (const QString& strField : lstExtraResults) {
+    for (const QString& strField : lstExtraR) {   // 20261021 ZJH Q17-P1：节点上存的 + 会话里加的
         if (lstShownRes.contains(strField)) continue;
         for (const abi::FieldDesc& fd : vecCand) {
             if (fd.strName != strField) continue;
@@ -229,6 +403,11 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         }
         m.vecTrigOut.push_back(WsCard{e.strTo, pS->strType, eKind == ToolEdgeKind::Gate ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "条件") : QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "触发"), QString(), eKind});
     }
+    // 20261021 ZJH Q17 评审 B-F3：文字页签是引用（发送模板这类）时记下格式——部件给「选引用…」、编辑器写之前过引用闸
+    for (WsParamTab& t : m.vecParams) {
+        if (t.eKind == WsTabKind::Text) t.nRefFormat = pickerFormatOf(pNode->strType, t.strKey);
+    }
+    for (WsParamTab& t : m.vecParams) t.eScope = wsScopeOf(m.strType, t);   // 20261024 ZJH P2-a5：小标「方案 / 配方」
     return m;   // 20261011 ZJH 返回
 }
 
@@ -273,8 +452,8 @@ WsModel buildGroupWorkspace(const vision::Flow& flowEff, const vision::ToolRegis
         // 20261011 ZJH ① 参数：图像 / 引用读组外的、或标黄的（必填没连 / 连的不在）；数值照成员自己露着的（常用 + 「+」加的）
         for (WsParamTab t : mm.vecParams) {
             t.strOwner = strM;
-            if (t.eKind == WsTabKind::Number) {
-                vecNum.push_back(t);
+            if (t.eKind != WsTabKind::Image && t.eKind != WsTabKind::Ref) {   // 20261021 ZJH Q17-P1：数值之外的可编辑页签同样照露
+                if (!t.bTraining) vecNum.push_back(t);                          // 20261021 ZJH 区域 / 按钮（训练区）不进群组
                 continue;
             }
             bool bOutside = false;   // 20261011 ZJH 读组外的工具
@@ -336,6 +515,11 @@ WsModel buildGroupWorkspace(const vision::Flow& flowEff, const vision::ToolRegis
         }
     }
     m.vecParams << vecImage << vecRef << vecNum;
+    // 20261024 ZJH P2-a5：小标按页签所属成员的类型定
+    for (WsParamTab& t : m.vecParams) {
+        const vision::FlowNode* pOwner = flowEff.node(t.strOwner);   // 20261024 ZJH 这个页签属于哪个成员
+        t.eScope = pOwner ? wsScopeOf(pOwner->strType, t) : WsScope::None;   // 20261024 ZJH 成员不在：不标
+    }
     return m;   // 20261011 ZJH 返回
 }
 

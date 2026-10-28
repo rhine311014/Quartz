@@ -1,4 +1,5 @@
 #pragma once
+#include <QPointer>
 #include <QWidget>
 
 namespace quartz::ui {
@@ -18,6 +19,13 @@ public:
     void setIdle();                                                 // 已停止：灰底「--」，小字「已停止」
     QSize sizeHint() const override;                                // 高 160；宽度只是个建议值，外层布局通常会横向撑满
     bool  isIdle() const { return m_bIdle; }                        // 20261015 ZJH 用例：此刻是不是「已停止」
+    // ---- 20261021 ZJH Q17-P3（设计 R3）：调机态的判定块挪进编辑器顶栏右侧——一行小块（OK / NG 色块 + 件号 · 耗时）----
+    void setCompact(bool bCompact);              // 一行小块（顶栏 44 px 高放得下）
+    bool compact() const { return m_bCompact; }
+    void setMirror(VerdictBlock* pMirror);       // 每次 setVerdict / setIdle 原样转给它（与本块同源：喂一处、两处一样）；挂上时先抄一遍此刻的样子
+    QString bigText() const;                     // 大字（OK / NG / --；用例看）
+    QString smallText() const;                   // 小字（件号 · 耗时 / 已停止；用例看）
+    QSize minimumSizeHint() const override;      // 小块 = 放下大字与小字的宽；大块照旧（不设下限）
 
 protected:
     void paintEvent(QPaintEvent*) override;   // 20260907 ZJH 自绘：字号 tokens().nVerdictFontPt，底色跟结果，订阅 Theme::changed 重绘
@@ -27,6 +35,9 @@ private:
     quint64  m_nPartNo = 0;
     qint64   m_nCycleUs = 0;
     bool     m_bIdle = false;   // 20260907 ZJH true = setIdle() 之后、下一次 setVerdict() 之前；决定小字走"已停止"还是"件号/耗时"这条支路
+    bool     m_bCompact = false;               // 20261021 ZJH Q17-P3：一行小块
+    QPointer<VerdictBlock> m_pMirror;          // 20261021 ZJH Q17-P3：镜像（顶栏小块；没挂 = 空）
+    QSize compactSize() const;                 // 20261021 ZJH 小块要的尺寸（按此刻的字）
 };
 
 }

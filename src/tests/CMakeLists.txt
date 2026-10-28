@@ -60,6 +60,8 @@ add_executable(quartz_tests
     # 多出一次 = PLC 收到两个互相矛盾的信号，少出一次 = 那一件永远没有结论。
     # 超时全部靠 tick() 喂时间，用例是确定性的，不睡一秒
     TestPartAggregator.cpp
+    TestGridTiles.cpp         # 20261026 ZJH P2-e2：生产网格的格子规划（多相机工位每台一格、记录拆给几格、显示出口逐台缩图）
+    TestLineVerdict.cpp       # 20261026 ZJH P2-e1：单机整线判定（按件号 / 按计数、NG 点名、缺席超时、晚到丢弃、参与工位、整线条那一句）
     # 20260913 ZJH HC6-T2：链路帧格式。格式文档已定死，这八条照的是**健壮性**——
     # CRC-32 与公开向量对得上（互通性全押在这一条）、逐字节喂能拼回、垃圾后能重对齐、
     # 坏 CRC 不毁链路、长度被污染时分配前就拒、版本不认识时精确跳过而流仍对齐
@@ -159,8 +161,20 @@ add_executable(quartz_tests
     TestCondSkip.cpp
     TestStationRunner.cpp
     TestStationRunnerRequest.cpp   # 20261005 ZJH BV 对位 P1-4A：按请求跑一轮（配对、陈帧、临时参数、超时、取消、停机）
+    TestSourceCameraEdit.cpp  # 20261026 ZJH P2-c3：图像源页就地改相机的写口（假钩子：方案没这台 / 没接相机拒、没会话不登记、读不回按方案原值撤、没变不压）
+    TestStationMultiCam.cpp   # 20261026 ZJH P2-c1：多相机检测工位（图像源按相机挑帧、工位凑组、陈帧与不齐点名、软触发戳全部相机）
     TestSolution.cpp
+    TestHc13AtomicSave.cpp    # 20261021 ZJH HC13-P1：方案 / 配方 / 流程原子写、留 .bak、读坏了退 .bak
+    TestHc13Lifecycle.cpp     # 20261021 ZJH HC13-P2：停线 / 装配的慢等待离开界面线程、工位先全部喊停
+    TestHc13Missed.cpp        # 20261021 ZJH HC13-P3：硬触发工位丢帧 → 漏检记录与报警
+    TestHc13AlarmJournal.cpp  # 20261021 ZJH HC13-P5：报警台账落盘、开机恢复未确认的、确认记审计
+    TestHc13Logging.cpp       # 20261021 ZJH HC13-P5：日志级别可配、按天滚、归档保留
+    TestHc13Csv.cpp           # 20261021 ZJH HC13-P5：CSV 防公式注入（记录导出与存结果插件同一口径）
+    TestUiP1.cpp              # 20261022 ZJH 界面 P1：样式表不写字号、选择器不用裸类名、报警徽标与右栏页签的纯逻辑
     TestTemplatePlugin.cpp
+    TestColorRecognize.cpp
+    TestDataHistory.cpp
+    TestFitPoints.cpp
     TestBvRoughLocate.cpp
     TestBvFineLocate.cpp           # 20261007 ZJH BV 对位 P2-4a：粗定位节点的卡尺精定位段（102 / 103 / 104 / 105 / 302）
     TestBvImageTransfer.cpp        # 20261007 ZJH BV 对位 P2-4b：位置级取图变换（旋转 / 镜像 / Bayer / 形态学）与端到端标定对位
@@ -231,7 +245,12 @@ add_executable(quartz_tests
     # 20261012 ZJH Q5 easyTouch 取样与一键调优：合成图上的算法用例（光标处候选、极性、阈值、原因）与
     # 合同用例（装真插件，把建议写进卡尺 / 找圆 / 拟合直线跑，量到的与真值对得上；键名一致性也在这里钉住）
     TestTouchSample.cpp
+    TestRoiBase.cpp           # 20261026 ZJH P2-d1：按形状换算 ROI（rect2 / circle 往返、rect1 摆成转框、画正框按外接写）
     TestTouchContract.cpp
+    TestTouchObjects.cpp
+    TestTouchReaders.cpp
+    TestTouchColor.cpp
+    TestRectifyCalib.cpp
     # 20261012 ZJH Q6 精度体检：九步目录与适用性、阈值、报告；金样指标与比对、3σ、拟合圆、步进线性度（纯逻辑与合成图）
     TestPrecisionCheck.cpp
     # 20261012 ZJH Q6-T6 精度体检作业：假钩子 + 假平台（真旋转中心、当量误差、间隙、到位抖动已知）跑各步，含中止与走位失败回起点
@@ -346,6 +365,20 @@ add_executable(quartz_tests
     TestAsmPluginMotion.cpp   # 20261014 ZJH Q11b-T3：运动插件实轴驱动（进程内可编排的假函数表）
     TestAsmPluginAssembly.cpp # 20261014 ZJH Q11b-T3：运动插件的组合根（假插件 DLL 端到端、点名、跨工位轴独占）
     TestDeviceMotionHooks.cpp # 20261014 ZJH Q11b-T5：设备窗口运动页的钩子（快照、点动经借用、忙时拒并点名、超时 / 故障中止、停止中止动作、复位、审计）
+    TestCommPage.cpp          # 20261020 ZJH Q15b-P1：通讯页的纯模型（状态、访问等级、分组、编辑器值、消息条、能不能、改动摘要打码、内置条目）
+    TestDeviceCommHooks.cpp   # 20261020 ZJH Q15b-P1：通讯页的钩子（真宿主 + 假通讯插件：添加取缺省并存盘、改参数、启停与开机启动、删除、审计打码）
+    TestCommUndo.cpp          # 20261025 ZJH P2-b3b：通讯插件实例的撤 / 重做（假钩子：改 / 加 / 删各自撤回重做、别处改过就拒、原来在跑的加回再起）
+    TestAsmVarsUndo.cpp       # 20261025 ZJH P2-b5c：引擎变量与装配标定的撤销步（真运行时 + 临时目录：只换回那一段、换了品种拒、标定文件换回并重读）
+    TestCommPluginKit.cpp     # 20261020 ZJH Q15c-P1 / P2：通讯插件工具头（JSON 读写、查询循环、实例配置）与 TCP 文本协议纯逻辑（命令、应答、模板、校验）
+    TestShippedCommPlugins.cpp   # 20261020 ZJH Q15c-P1 / P2：出厂通讯插件端到端（真宿主 + 假产线 + plugins/comm 的真 DLL；事件记录、TCP 文本服务端 / 客户端）
+    TestMqttCodec.cpp         # 20261020 ZJH Q15d-P1 / P2：MQTT 3.1.1 编解码（标准字节）、jsonDump、MQTT 插件纯逻辑（动作、状态 / 配方 / 结果 / 错误载荷、校验）
+    TestRestHttp.cpp          # 20261020 ZJH Q15e-P1：REST 插件的 HTTP/1.1 编解码（请求拆包、上限、百分号解码、应答字节）
+    TestRestApi.cpp           # 20261020 ZJH Q15e-P2：REST 插件纯逻辑（内存数据库、分页、事件 → 库、各端点 JSON、动作校验）
+    TestRestPlugin.cpp        # 20261020 ZJH Q15e-P3：REST 插件端到端（用例当 HTTP 客户端：状态 / 动作 / 作业 / 结果 / 错误、管线化、上限）
+    TestMqttPlugin.cpp        # 20261020 ZJH Q15d-P2：MQTT 插件端到端（用例当 broker：连接订阅、retained、动作 QoS 1 / 2、结果与错误、重连、拒绝、只监视、配方表变了）
+    TestSaveResultsCsv.cpp    # 20261020 ZJH Q15f-P2：存结果插件纯逻辑（参数、校验、环境变量、三种文件名、照 MERLIC 的表头与行）
+    TestSaveResultsPlugin.cpp # 20261020 ZJH Q15f-P3：存结果插件端到端（真宿主 + 假产线 + 真 DLL、临时目录：开关文件、另开、按日追加、按配方号覆盖）
+    TestOpcUaModel.cpp        # 20261020 ZJH Q15g-P2：OPC UA 插件纯逻辑（参数、校验、状态映射、方法可调表、类型、结果拆值、环形与队列）
     TestLatencyProbe.cpp      # 20261014 ZJH Q12a-T1：延迟探针（开关、按键打点、清零、换表、并发；经真链路每一段都打上且先后不减）
     TestLatencyBench.cpp      # 20261014 ZJH Q12a-T2：延迟基准（跳过型，--no-skip 才跑；Release 下作数）
     TestProcessQos.cpp        # 20261014 ZJH Q12a-T3 C1：进程的节能调度设定（设了读回、收尾交回系统）
@@ -370,6 +403,13 @@ add_executable(quartz_tests
     TestCheckItemRows.cpp
     # 20260907 ZJH U1-b Task 1：Solution::replaceFlow 整段替换工位流程——校验通过才替换/置脏/回调，无效流程原方案不变
     TestSolutionReplaceFlow.cpp
+    TestSolutionStations.cpp   # 20261023 ZJH P2-a1 新增 / 删除检测工位
+    TestNewSolution.cpp        # 20261023 ZJH P2-a2 新建方案（工位表 → 方案 → 两级文件）
+    TestStationEdit.cpp        # 20261024 ZJH P2-a3 左栏增删工位的组合根那一跳（产线闸、重装、清孤儿配方键）
+    TestStationRename.cpp      # 20261024 ZJH P2-a5 工位改名：盘上改写、计划与退回、组合根那一跳
+    TestRecipeMenus.cpp        # 20261024 ZJH P2-a4 顶栏方案 / 配方下拉该列什么、新建配方两种起点
+    TestRecipeConnections.cpp  # 20261024 ZJH P2-a5 工具之间的连线归方案（合成取流程的、配方不写）
+    TestUndoSession.cpp        # 20261025 ZJH P2-b 方案级撤销栈：工位标记、栈外写入清栈、快照命令按差量还原、合并
     # 20260907 ZJH U1-b Task 2：FlowCanvasModel 纯模型——去重命名/缺省参数/成环拒绝/删节点连带删边/自动布局
     TestFlowCanvasModel.cpp
     # 20260907 ZJH U1-c Task 1：gridShape 工位数→行列映射 + StepGate 逐帧步进状态机，两段纯 QtCore 逻辑
@@ -397,6 +437,11 @@ add_executable(quartz_tests
     # 拖坏的后果不是"不好看"——判定块被压住，操作员就看不到 OK/NG，而他只会报"软件显示不全"
     TestScreenLayout.cpp
     TestLayoutSet.cpp
+    # 20261019 ZJH Q14a 设计器文档模型：旧布局逐像素换算（老用户的屏一个像素不变）、version 2 往返不丢东西、读坏能修就修且说出来、出厂随方案换
+    TestUiDoc.cpp
+    # 20261019 ZJH Q14a 设计器几何（吸网格、映射相邻边仍相邻、对齐、手柄、整群挪、遮挡）与编辑会话（拖到哪行不行、粘贴编号、撤销回到哪）
+    TestUiGeometry.cpp
+    TestUiEditSession.cpp
     TestBoundLookup.cpp
     TestAboutInfo.cpp
     TestDiagBundle.cpp
@@ -474,6 +519,11 @@ add_executable(quartz_tests
     TestBatchRunner.cpp
     # 20260915 ZJH M3-T3 第四项：聚合跳过没跑通与 NaN；边距按极差、取整方向保样本、零极差不出死限
     TestImageSetStats.cpp
+    # 20261027 ZJH A3-a3a：样本库读写往返、与盘上对账、查重、门槛三种 × 边界
+    TestSampleLibrary.cpp
+    # 20261027 ZJH A4-a4a / a4b：训练作业状态机、作业记录、姊妹作业目录读回、交付包核对；执行器用假命令行走本机 / 训练机 / 放弃 / 重启 / 标注
+    TestTrainJob.cpp
+    FakeSisterCli.h
     # 20260915 ZJH U-06：纵轴范围覆盖曲线/候选/±阈值/0、值↔像素往返、过阈值计数
     TestProfileMath.cpp
     # 20260915 ZJH M5-T2：标定向导三种模式各走一遍（比例 / 合成九点 / HALCON 自带 4 张板图），错误要说清是哪一步
@@ -530,6 +580,7 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/SolutionAssembler.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/DeviceIoHooks.cpp   # 20260929 ZJH M9 C6d：设备窗口 IO 页的钩子（TestIoAssembly 接真装配器测）
     ${CMAKE_SOURCE_DIR}/src/10应用/DeviceMotionHooks.cpp   # 20261014 ZJH Q11b-T5：设备窗口运动页的钩子（TestDeviceMotionHooks、界面场景 devicemotion 接真装配器测）
+    ${CMAKE_SOURCE_DIR}/src/10应用/DeviceCommHooks.cpp     # 20261020 ZJH Q15b-P1：设备窗口通讯页的钩子（TestDeviceCommHooks、界面场景 devicecomm 接真宿主测）
     ${CMAKE_SOURCE_DIR}/src/10应用/CommLinkTransport.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/LinkAssembler.cpp
     # 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：对位接线与位置端口（组合根源文件，同 LinkAssembler.cpp 直接编进测试目标）
@@ -539,6 +590,8 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/AcqSequenceRunner.cpp
     # 20261010 ZJH Q1-11 装配工位的组合根接线（虚拟场景、运行时、位置端口、运动输出、触发中枢、PLC 命令字），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblyAssembler.cpp
+    ${CMAKE_SOURCE_DIR}/src/10应用/StationEdit.cpp   # 20261024 ZJH P2-a3：左栏增删工位那一跳（TestStationEdit）
+    ${CMAKE_SOURCE_DIR}/src/10应用/StationRename.cpp   # 20261024 ZJH P2-a5：工位改名的盘上那一层（TestStationRename）
     # 20261012 ZJH Q9a-T3 机械手运动输出：01 的一行一问一答 → 04 文本通道，同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/TextLineIo.cpp
     # 20261012 ZJH Q6-T7 精度体检的组合根接线，同理编进测试目标（TestPrecisionWiring 接图像级装配场景测）
@@ -547,6 +600,12 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/LineSteps.cpp
     # 20261015 ZJH Q13a-T4 产线控制服务（机器级配置 + 自建通道 + 控制块），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/LineControlService.cpp
+    # 20261018 ZJH Q13e-T3 IO 控制线服务（机器级配置 + 自开 IO 设备 + 控制线），同理编进测试目标
+    ${CMAKE_SOURCE_DIR}/src/10应用/LineIoService.cpp
+    # 20261020 ZJH Q15a-T2 通讯插件的纯逻辑，同理编进测试目标
+    ${CMAKE_SOURCE_DIR}/src/10应用/CommPluginModel.cpp
+    # 20261020 ZJH Q15a-T3 通讯插件宿主，同理编进测试目标（TestCommPluginHost 接假通讯插件真 DLL 测）
+    ${CMAKE_SOURCE_DIR}/src/10应用/CommPluginHost.cpp
     # 20261012 ZJH Q8 机台示意的组合根接线，同理编进测试目标（TestAsmMachine 的 T4 用例直接测）
     ${CMAKE_SOURCE_DIR}/src/10应用/AsmMachineWiring.cpp
     # 20261006 ZJH P1-5b：BV 配置导入的组合根（导入 → 位置工位 + 节点参数 + 资产 + 运行数据），同理编进测试目标
@@ -570,6 +629,8 @@ add_executable(quartz_tests
     # 20260905 ZJH S2-b Task 5：soakVerdict() 是纯函数（不依赖 Qt 事件循环/相机/工位任何运行期对象），同理
     # 属于 quartz 可执行目标却没有独立库可链，跟 SolutionAssembler.cpp 一样直接把源文件编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/SoakVerdict.cpp
+    # 20261021 ZJH HC13-P5：日志级别的解析与取用顺序（logLevelFromText / resolveLogLevel，见 TestHc13Logging.cpp）
+    ${CMAKE_SOURCE_DIR}/src/10应用/CommandLine.cpp
     # 20260908 ZJH SM Task 10：EvalConfig/EvalSynth/EvalReport 是纯函数（无 Qt 事件循环/相机/工位依赖），
     # 同样属于 quartz 可执行目标却没有独立库可链，跟上面两个源文件一样直接把源文件编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/评测/EvalConfig.cpp
@@ -831,6 +892,8 @@ add_executable(quartz_tests
     TestToolConnect.cpp
     # 20261011 ZJH Q2b 检测工位两栏编辑的界面子进程用例（--toolflow-ui-child：编辑器写入口、工具流程、工作区、版面）
     TestToolFlowUi.cpp
+    # 20261019 ZJH Q14a 操作员界面设计器的界面子进程用例（--uidesign-ui-child）：生产态自由摆放、设计页
+    TestUiDesignerUi.cpp
     # 20261011 ZJH Q2b-T5 工具工作区显示模型（参数 / 结果页签、前后卡片、触发卡片）
     TestToolWorkspaceRows.cpp
     # 20261015 ZJH Q13c-T4「配方参数和结果」页的显示模型（分组排序、可改、值、问题、候选）
@@ -840,6 +903,16 @@ add_executable(quartz_tests
     # 20261011 ZJH Q2c-T2 训练能力表（逐键对插件规格）与模板制作页清单条目（检测 / 装配 / 按品种）
     TestTrainKinds.cpp
     TestTemplateEntries.cpp
+    # 20261026 ZJH P2-t1 模板页建模参数行表（自动值读回、勾 / 取消勾写什么）
+    TestTemplateParamRows.cpp
+    # 20261026 ZJH P2-t2 模板页效果条的内容（结论、蓝带、刻度、信息）
+    TestTemplateEffect.cpp
+    # 20261026 ZJH P2-t3 查找期自动按实拍定值、告警
+    TestTemplateAuto.cpp
+    # 20261026 ZJH P2-t5 点选擦边
+    TestTemplateErase.cpp
+    # 20261026 ZJH P2-g1 用途「目标+对象」
+    TestAsmTargetRef.cpp
     # 20261011 ZJH Q2c-T3 条目读写
     TestTemplateAccess.cpp
     # 20261011 ZJH Q2c-T4 模板版本库
@@ -875,14 +948,50 @@ add_executable(quartz_tests
     TestLineControlService.cpp
     # 20261015 ZJH Q13a-T5 顶栏运行态 chip 与启停按钮的显示（纯函数）
     TestLineStateView.cpp
+    # 20261019 ZJH Q14c-T1 控件连开放项的纯逻辑（下拉过滤、按名字找、值与文字、组合框清单、灯、参数控件状态）
+    TestExposeBinding.cpp
+    # 20261019 ZJH Q14e-T1 数据可视化的纯逻辑（趋势缓存、表格单元格与填格、函数图量程与刻度、拷图）
+    TestDataVizModel.cpp
+    # 20261019 ZJH Q14g-T1 用户界面文字的多语言（可翻的键、套译文、视图名、收拾、导出 / 导入 .ts）
+    TestUiI18n.cpp
     # 20261015 ZJH Q13d-T2 产线结果汇集器（单次归并、连续每条一结果、结果号、清单、收件人）
     TestLineResults.cpp
     # 20261015 ZJH Q13d-T5 产线控制块的结果区与迭代参数区（布局、结果编码逐字、迭代参数解码、字符串）
     TestLineControlLayout.cpp
+    # 20261018 ZJH Q13e-T2 IO 控制线（单次运行电平重复、Ready 拉低期、准备配方号位与号 0、出错锁存、沿与优先级、去抖、清零、写序、读写失败）
+    TestLineIoControl.cpp
+    # 20261018 ZJH Q13e-T4 装配工位数字 I/O 触发的组合根（设备不在 / 线号超路数拒、工位触发设成 IO 拒、经假 IO 回环端到端）
+    TestAsmIoAssembler.cpp
+    # 20261018 ZJH Q13e-T3 IO 控制线服务（配置各条、线号对路数、与方案同一台设备拒、端到端：运行时 + 汇集器 + 内存 IO）
+    TestLineIoService.cpp
+    # 20261018 ZJH Q13e-T2 用例专用的内存 IO 函数表（按设备名共享、直接设输入、不回环、注入失败、记写序）
+    MemIo.h
+    # 20261020 ZJH Q15a-T2 通讯插件的纯逻辑（配置修复、参数收拾、校验、动作解析、事件 / 结果 / 快照 JSON、事件队列、结果仓库）
+    TestCommPluginModel.cpp
+    # 20261020 ZJH Q15a-T3 通讯插件宿主（发现、起停与 Shutdown、事件扇出、动作与 ActionDone、受控位与接管、查询、日志、失败与崩溃隔离）
+    TestCommPluginHost.cpp
 )
 # 20260903 ZJH 上面那一个源文件的 #include "SolutionAssembler.h" 要找得到；其余头文件目录（vision/相机/abi/底座、Qt）
 # 由 quartz_ui 的 PUBLIC 链接一路传递过来，不必再列
 target_include_directories(quartz_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/10应用 ${CMAKE_SOURCE_DIR}/src/10应用/评测 ${CMAKE_SOURCE_DIR}/src/10应用/存储)
+# 20261020 ZJH Q15a：通讯插件的 C 边界（CommAbi.h）
+target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件")
+# 20261020 ZJH Q15c-P2：TCP 文本插件的纯逻辑头（TcpTextProtocol.h，header-only，插件与用例共用）
+target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件/插件/TCP文本")
+# 20261020 ZJH Q15d：MQTT 插件的编解码与纯逻辑头（header-only，插件与用例共用；用例当 broker 也用编解码）
+target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件/插件/MQTT")
+# 20261020 ZJH Q15e：REST 插件的 HTTP 编解码、内存数据库与 API 纯逻辑头（header-only，插件与用例共用）
+target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件/插件/REST")
+# 20261020 ZJH Q15f：存结果插件的纯逻辑头（SaveResultsCsv.h，header-only，插件与用例共用）
+target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件/插件/存结果")
+# 20261020 ZJH Q15g：OPC UA 插件的纯逻辑头（OpcUaModel.h）；装了 open62541 才编端到端（用例当客户端：UA_Client 与插件同一个 DLL）
+target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插件/插件/OPCUA")
+find_package(open62541 CONFIG QUIET)
+if(TARGET open62541::open62541 AND TARGET quartz_comm_opcua)
+    target_sources(quartz_tests PRIVATE TestOpcUaPlugin.cpp)   # 20261020 ZJH Q15g-P2…P4：OPC UA 插件端到端
+    target_link_libraries(quartz_tests PRIVATE open62541::open62541)
+    add_dependencies(quartz_tests quartz_comm_opcua)   # 20261020 ZJH 插件 DLL 与 open62541.dll（构建后拷到 exe 旁）先就位
+endif()
 # 20260928 ZJH ⑤b P5b：算子共用的 header-only 助手（CavityAssign.h）直接在测试进程里测纯几何
 target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/06检测工具/00公共")
 # 20260903 ZJH 改链 quartz_ui：本任务新增的 SignalBridge/运行画面窗口类编进这个静态库，quartz_vision/quartz_abi/
@@ -957,6 +1066,14 @@ add_dependencies(quartz_tests quartz_host)
 # 20260913 ZJH 探针是子进程用例的被测对象。不加这条，单独编 quartz_tests 时探针还没生成，
 # TestHostApi.cpp 会因为找不到 quartz_host_probe.exe 而 REQUIRE 失败——与 TestHeadless 依赖 quartz 同款
 add_dependencies(quartz_tests quartz_host_probe)
+# 20261020 ZJH Q15c：出厂通讯插件要先于用例构建完成（TestShippedCommPlugins 从 <exe 目录>/plugins/comm 加载真 DLL）
+add_dependencies(quartz_tests quartz_comm_eventlogger quartz_comm_tcptext quartz_comm_mqtt quartz_comm_rest quartz_comm_saveresults)   # 20261020 ZJH Q15f：加存结果
+# 20261020 ZJH Q15c 评审修正：出厂插件用例里对端半关要直接调 Winsock 的 shutdown（QTcpSocket 没有半关）
+target_link_libraries(quartz_tests PRIVATE ws2_32)
+# 20261028 ZJH 并入界面子进程退出修复（fix/ui-child-exit）后 TestAsmUi.cpp 的节数超过 COFF 缺省上限（C1128），只给这一个文件开 /bigobj
+if(MSVC)
+    set_source_files_properties(TestAsmUi.cpp PROPERTIES COMPILE_OPTIONS /bigobj)
+endif()
 
 # 20260903 ZJH 必须放在 add_executable(quartz_tests ...) 之后：plugins/CMakeLists.txt 里的 add_dependencies 才找得到这个目标
 add_subdirectory(plugins)

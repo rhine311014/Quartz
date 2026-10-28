@@ -105,15 +105,15 @@ TEST_CASE("Q2b-T5 工作区参数页签：输入图在前、常用数值至多�
     Flow fr;
     fr.nodes << mk(QStringLiteral("T"), strRich);
     const WsModel mr = buildWorkspace(fr, reg(), QStringLiteral("T"), {}, {}, lastValue);
-    int nNumR = 0;
-    for (const WsParamTab& t : mr.vecParams) nNumR += t.eKind == WsTabKind::Number ? 1 : 0;
-    CHECK(nNumR == kWsBasicNumbers);   // 20261011 ZJH 多于三个时正好露三个
+    int nNumR = 0;   // 20261021 ZJH Q17-P1（取舍 D-d）：数的是缺省露出的可编辑页签（不只数值；训练区与连接器不算）
+    for (const WsParamTab& t : mr.vecParams) nNumR += (!t.bExtra && !t.bTraining && t.eKind != WsTabKind::Image && t.eKind != WsTabKind::Ref) ? 1 : 0;
+    CHECK(nNumR <= kWsBasicParams);   // 20261011 ZJH 至多三个（这个工具「+」里还有，可能是别的档的）
     // 20261011 ZJH 「+」加一个：成了页签、带 bExtra、不再在候选里
     const QString strExtra = mr.lstMoreParams.first();
     const WsModel m2 = buildWorkspace(fr, reg(), QStringLiteral("T"), {strExtra}, {}, lastValue);
     bool bFound = false;
     for (const WsParamTab& t : m2.vecParams) {
-        if (t.strKey == strExtra) bFound = t.bExtra && t.eKind == WsTabKind::Number;
+        if (t.strKey == strExtra) bFound = t.bExtra;
     }
     CHECK(bFound);
     CHECK_FALSE(m2.lstMoreParams.contains(strExtra));
@@ -351,4 +351,296 @@ TEST_CASE("Q13c review workspace: an exposed expert-tier number is shown as a ta
         if (t.strKey == QStringLiteral("delayMs")) bShown = t.eKind == WsTabKind::Number && t.strExposed == QStringLiteral("延时");
     }
     CHECK(bShown);
+}
+
+namespace {
+// 20261021 ZJH Q17-P1：某键的参数页签（没有 = 空指针）
+const WsParamTab* tabOf(const WsModel& m, const QString& strKey) {
+    for (const WsParamTab& t : m.vecParams) {
+        if (t.strKey == strKey) return &t;
+    }
+    return nullptr;
+}
+// 20261021 ZJH Q17-P1：「+」候选里某键的那一项（没有 = 空指针）
+const WsMoreItem* moreOf(const WsModel& m, const QString& strKey) {
+    for (const WsMoreItem& it : m.vecMoreParams) {
+        if (it.strKey == strKey) return &it;
+    }
+    return nullptr;
+}
+}  // namespace
+
+TEST_CASE("Q17-P1 workspace tabs: every editable kind becomes a tab, the first three editable field-tier params show by default, regions go to the training area, the + list is grouped by tier with labels and values") {
+    // 20261021 ZJH 颜色识别：现场档 roi(区域) cells(整数) cellAxis(下拉) teachName(文字) minScore minRatio(小数) showName(开关)；
+    //   判定档 expect(文字)；专家档 classes(文字) noiseAug(小数) imageFrom(输入图，走连接器)
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("颜色"), QStringLiteral("ColorRecognize"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("颜色"));
+    const WsModel m = buildWorkspace(f, reg(), QStringLiteral("颜色"), {}, {}, lastValue);
+    REQUIRE(m.bValid);
+    // 20261021 ZJH ① 缺省露出：可编辑的前三个（数值 / 下拉 / 文字各一），种类对
+    const WsParamTab* pCells = tabOf(m, QStringLiteral("cells"));
+    const WsParamTab* pAxis = tabOf(m, QStringLiteral("cellAxis"));
+    const WsParamTab* pName = tabOf(m, QStringLiteral("teachName"));
+    REQUIRE(pCells != nullptr);
+    REQUIRE(pAxis != nullptr);
+    REQUIRE(pName != nullptr);
+    CHECK(pCells->eKind == WsTabKind::Number);
+    CHECK(pAxis->eKind == WsTabKind::Enum);
+    CHECK(pAxis->lstEnumValues == QStringList{QStringLiteral("cols"), QStringLiteral("rows")});
+    CHECK(pAxis->lstEnumTexts.size() == 2);
+    CHECK(pAxis->varValue.toString() == QStringLiteral("cols"));
+    CHECK(pName->eKind == WsTabKind::Text);
+    CHECK(pName->varValue.toString() == QStringLiteral("颜色1"));
+    CHECK(pName->strTier == QStringLiteral("现场"));
+    CHECK(tabOf(m, QStringLiteral("minScore")) == nullptr);   // 20261021 ZJH 第四个可编辑的不露
+    CHECK(tabOf(m, QStringLiteral("showName")) == nullptr);
+    // 20261021 ZJH ② 区域进右上训练区（不算进三个）
+    const WsParamTab* pRoi = tabOf(m, QStringLiteral("roi"));
+    REQUIRE(pRoi != nullptr);
+    CHECK(pRoi->eKind == WsTabKind::Roi);
+    CHECK(pRoi->bTraining);
+    // 20261021 ZJH ③ 输入图仍是图像页签（连接器），不进「+」
+    REQUIRE(tabOf(m, QStringLiteral("imageFrom")) != nullptr);
+    CHECK(tabOf(m, QStringLiteral("imageFrom"))->eKind == WsTabKind::Image);
+    CHECK(moreOf(m, QStringLiteral("imageFrom")) == nullptr);
+    // 20261021 ZJH ④ 「+」：现场档剩下的、判定档、专家档，带档名、中文名（插件原文）与此刻的值；顺序 = 现场在前、判定、专家
+    const WsMoreItem* pMinScore = moreOf(m, QStringLiteral("minScore"));
+    const WsMoreItem* pShow = moreOf(m, QStringLiteral("showName"));
+    const WsMoreItem* pExpect = moreOf(m, QStringLiteral("expect"));
+    const WsMoreItem* pNoise = moreOf(m, QStringLiteral("noiseAug"));
+    REQUIRE(pMinScore != nullptr);
+    REQUIRE(pShow != nullptr);
+    REQUIRE(pExpect != nullptr);
+    REQUIRE(pNoise != nullptr);
+    CHECK(pMinScore->strTier == QStringLiteral("现场"));
+    CHECK(pMinScore->strLabel == QStringLiteral("像素分数下限"));
+    CHECK(pMinScore->strValue == QStringLiteral("0.010"));
+    CHECK(pShow->strTier == QStringLiteral("现场"));
+    CHECK(pExpect->strTier == QStringLiteral("判定"));
+    CHECK(pNoise->strTier == QStringLiteral("专家"));
+    int nIdxShow = -1, nIdxExpect = -1, nIdxNoise = -1;
+    for (int i = 0; i < m.vecMoreParams.size(); ++i) {
+        if (m.vecMoreParams[i].strKey == QStringLiteral("showName")) nIdxShow = i;
+        if (m.vecMoreParams[i].strKey == QStringLiteral("expect")) nIdxExpect = i;
+        if (m.vecMoreParams[i].strKey == QStringLiteral("noiseAug")) nIdxNoise = i;
+    }
+    CHECK(nIdxShow < nIdxExpect);
+    CHECK(nIdxExpect < nIdxNoise);
+    CHECK(m.lstMoreParams.size() == m.vecMoreParams.size());   // 20261021 ZJH 键表与候选项同序同数
+    // 20261021 ZJH ⑤ 「+」加开关与判定档文字：成了页签、种类对、带 bExtra、不再在候选里
+    const WsModel m2 = buildWorkspace(f, reg(), QStringLiteral("颜色"), {QStringLiteral("showName"), QStringLiteral("expect")}, {}, lastValue);
+    const WsParamTab* pShowTab = tabOf(m2, QStringLiteral("showName"));
+    const WsParamTab* pExpectTab = tabOf(m2, QStringLiteral("expect"));
+    REQUIRE(pShowTab != nullptr);
+    REQUIRE(pExpectTab != nullptr);
+    CHECK(pShowTab->eKind == WsTabKind::Bool);
+    CHECK(pShowTab->varValue.toBool());
+    CHECK(pShowTab->bExtra);
+    CHECK(pExpectTab->eKind == WsTabKind::Text);
+    CHECK(pExpectTab->strTier == QStringLiteral("判定"));
+    CHECK(moreOf(m2, QStringLiteral("showName")) == nullptr);
+    CHECK(moreOf(m2, QStringLiteral("expect")) == nullptr);
+}
+
+TEST_CASE("Q17-P1 workspace tabs: hidden-tier params are never offered, params hidden by a dependency chain are not offered, buttons go to the training area") {
+    // 20261021 ZJH 卡尺：节距两个判定参数依赖「取对」（最宽 / 全部显示），取对又依赖「量测模式」（边对才显示）
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("卡尺"));
+    f.nodes[1].params.set(QStringLiteral("pairSelect"), QStringLiteral("all"));
+    const WsModel mPairs = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue);
+    REQUIRE(moreOf(mPairs, QStringLiteral("pitchMinMin")) != nullptr);
+    CHECK(moreOf(mPairs, QStringLiteral("pitchMinMin"))->strTier == QStringLiteral("判定"));
+    f.nodes[1].params.set(QStringLiteral("mode"), QStringLiteral("pos"));   // 20261021 ZJH 单边：取对藏了，节距跟着藏（值仍是「全部」）
+    const WsModel mPos = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue);
+    CHECK(moreOf(mPos, QStringLiteral("pitchMinMin")) == nullptr);
+    CHECK(moreOf(mPos, QStringLiteral("pairSelect")) == nullptr);
+    CHECK(tabOf(mPos, QStringLiteral("pairSelect")) == nullptr);
+    // 20261021 ZJH 隐藏档：任何工具都不进「+」、不露页签
+    for (const QString& strType : reg().typeNames()) {
+        Flow g;
+        g.nodes << mk(QStringLiteral("T"), strType);
+        const WsModel mt = buildWorkspace(g, reg(), QStringLiteral("T"), {}, {}, lastValue);
+        const QVector<abi::ParamSpec> vecSpecs = reg().paramSpecs(strType);
+        for (const WsMoreItem& it : mt.vecMoreParams) {
+            const abi::ParamSpec* p = specOf(vecSpecs, it.strKey);
+            REQUIRE(p != nullptr);
+            CHECK_MESSAGE(p->tier != abi::ParamTier::Hidden, (strType + QStringLiteral(".") + it.strKey).toStdString());
+        }
+        for (const WsParamTab& t : mt.vecParams) {
+            const abi::ParamSpec* p = specOf(vecSpecs, t.strKey);
+            if (!p || !t.strExposed.isEmpty()) continue;   // 20261021 ZJH 连接器页签可能不在规格里（不会）；开放了的照露
+            CHECK_MESSAGE(p->tier != abi::ParamTier::Hidden, (strType + QStringLiteral(".") + t.strKey).toStdString());
+        }
+    }
+    // 20261021 ZJH 按钮：形状匹配的「训练」是现场档按钮 → 训练区
+    Flow s;
+    s.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("匹配"), QStringLiteral("ShapeMatch"));
+    link(s, QStringLiteral("图像源"), QStringLiteral("匹配"));
+    const WsModel ms = buildWorkspace(s, reg(), QStringLiteral("匹配"), {}, {}, lastValue);
+    const WsParamTab* pTrain = tabOf(ms, QStringLiteral("train"));
+    REQUIRE(pTrain != nullptr);
+    CHECK(pTrain->eKind == WsTabKind::Button);
+    CHECK(pTrain->bTraining);
+    // 20261021 ZJH 老工具上沿的三个数值保持原样（取舍 D-d）
+    QStringList lstNums;
+    for (const WsParamTab& t : ms.vecParams) {
+        if (!t.bTraining && t.eKind != WsTabKind::Image && t.eKind != WsTabKind::Ref) lstNums << t.strKey;
+    }
+    CHECK(lstNums == QStringList{QStringLiteral("minScore"), QStringLiteral("angleStart"), QStringLiteral("angleExtent")});
+}
+
+TEST_CASE("Q17-P1 workspace tabs persisted on the node: tabs added with + are read back from the node, written only when non-empty, unknown keys are skipped") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("颜色"), QStringLiteral("ColorRecognize"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("颜色"));
+    // 20261021 ZJH 空：不写键（老方案逐字节不变）
+    writeNodeWsTabs(f.nodes[1], {}, {});
+    CHECK_FALSE(f.nodes[1].extra.contains(QStringLiteral("wsTabs")));
+    writeNodeWsTabs(f.nodes[1], {QStringLiteral("showName"), QStringLiteral("没有这个键")}, {QStringLiteral("ok")});   // 20261021 ZJH ok 不在缺省露出的前四个里
+    REQUIRE(f.nodes[1].extra.contains(QStringLiteral("wsTabs")));
+    QStringList lstP, lstR;
+    readNodeWsTabs(f.nodes[1], &lstP, &lstR);
+    CHECK(lstP == QStringList{QStringLiteral("showName"), QStringLiteral("没有这个键")});
+    CHECK(lstR == QStringList{QStringLiteral("ok")});
+    // 20261021 ZJH 工作区按节点上存的露页签（不用会话里再加一次）；不认识的键跳过
+    const WsModel m = buildWorkspace(f, reg(), QStringLiteral("颜色"), {}, {}, lastValue);
+    const WsParamTab* pShow = tabOf(m, QStringLiteral("showName"));
+    REQUIRE(pShow != nullptr);
+    CHECK(pShow->bExtra);
+    CHECK(tabOf(m, QStringLiteral("没有这个键")) == nullptr);
+    bool bOkTab = false;
+    for (const WsResultTab& r : m.vecResults) bOkTab = bOkTab || (r.strField == QStringLiteral("ok") && r.bExtra);
+    CHECK(bOkTab);
+    // 20261021 ZJH 清空：删键
+    writeNodeWsTabs(f.nodes[1], {}, {});
+    CHECK_FALSE(f.nodes[1].extra.contains(QStringLiteral("wsTabs")));
+}
+
+// 20261021 ZJH Q17 评审（B-F6 / B-F5 / A-5 / B-F3）：只收奇数的步长 2、悬停带说明与范围、下拉留规格原值、引用格式的文字页签记格式
+TEST_CASE("Q17 review: odd-only tabs step by two with a full hover, enum tabs keep the raw spec values, reference-format text tabs carry their format") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("二值"), QStringLiteral("Binarize"))
+            << mk(QStringLiteral("发送"), QStringLiteral("SendResult"));
+    f.nodes[1].params.set(QStringLiteral("method"), QStringLiteral("dynamic"));   // 20261021 ZJH 动态阈值：邻域尺寸才显示
+    link(f, QStringLiteral("图像源"), QStringLiteral("二值"));
+    link(f, QStringLiteral("二值"), QStringLiteral("发送"));
+    const WsModel m = buildWorkspace(f, reg(), QStringLiteral("二值"), {QStringLiteral("maskSize")}, {}, lastValue);
+    const WsParamTab* pMask = tabOf(m, QStringLiteral("maskSize"));
+    REQUIRE(pMask != nullptr);
+    CHECK(pMask->bOddOnly);
+    CHECK(pMask->dStep == 2.0);                                         // 20261021 ZJH 原来 1：15 往下点得 14、被拨回 15，永远走不动
+    CHECK(pMask->strHover.contains(QStringLiteral("只能取奇数")));
+    CHECK(pMask->strHover.contains(QStringLiteral("maskSize")));       // 20261021 ZJH 键名
+    CHECK(pMask->strHover.contains(QStringLiteral("3")));              // 20261021 ZJH 范围下限
+    const WsParamTab* pMethod = tabOf(m, QStringLiteral("method"));
+    REQUIRE(pMethod != nullptr);
+    CHECK(pMethod->lstEnumRaw.size() == pMethod->lstEnumValues.size());
+    CHECK(pMethod->lstEnumRaw.value(2).toString() == QStringLiteral("dynamic"));
+    CHECK(pMethod->nRefFormat < 0);                                    // 20261021 ZJH 下拉不是引用
+    const WsModel ms = buildWorkspace(f, reg(), QStringLiteral("发送"), {QStringLiteral("template")}, {}, lastValue);
+    const WsParamTab* pTpl = tabOf(ms, QStringLiteral("template"));
+    REQUIRE(pTpl != nullptr);
+    CHECK(pTpl->eKind == WsTabKind::Text);
+    CHECK(pTpl->nRefFormat == static_cast<int>(quartz::vision::NodeRefFormat::Template));   // 20261021 ZJH 发送模板：右键「选引用…」、写之前过引用闸
+}
+
+// 20261021 ZJH Q17 变异 R1（评审 T22）：显隐沿依赖链往上——上一层藏着下一层也藏；依赖键不在本工具（规格里没有）时按显示算；写成环不死循环
+TEST_CASE("Q17 review: tab visibility follows the dependency chain, a dependency key outside the tool counts as shown, a cycle terminates") {
+    abi::ParamSpec a, b, c;   // 20261021 ZJH a 依赖 b = on，b 依赖 c = yes
+    a.strKey = QStringLiteral("a");
+    a.strDependKey = QStringLiteral("b");
+    a.lstShowWhen = {QStringLiteral("on")};
+    b.strKey = QStringLiteral("b");
+    b.type = abi::ParamType::Enum;
+    b.strDependKey = QStringLiteral("c");
+    b.lstShowWhen = {QStringLiteral("yes")};
+    c.strKey = QStringLiteral("c");
+    c.type = abi::ParamType::Enum;
+    const QVector<abi::ParamSpec> vecChain{a, b, c};
+    abi::ParamSet p;
+    p.set(QStringLiteral("b"), QStringLiteral("on"));
+    p.set(QStringLiteral("c"), QStringLiteral("yes"));
+    CHECK(wsParamVisible(a, vecChain, p));
+    p.set(QStringLiteral("c"), QStringLiteral("no"));
+    CHECK_FALSE(wsParamVisible(a, vecChain, p));   // 20261021 ZJH b 藏着：a 跟着藏（虽然 b 的值是 on）
+    abi::ParamSpec d;   // 20261021 ZJH 依赖键不在本工具的规格里，参数里却有值
+    d.strKey = QStringLiteral("d");
+    d.strDependKey = QStringLiteral("elsewhere");
+    d.lstShowWhen = {QStringLiteral("x")};
+    abi::ParamSet pd;
+    pd.set(QStringLiteral("elsewhere"), QStringLiteral("x"));
+    CHECK(wsParamVisible(d, QVector<abi::ParamSpec>{d}, pd));   // 20261021 ZJH 同属性面板：按显示算
+    abi::ParamSpec e, g;   // 20261021 ZJH e ↔ g 互相依赖
+    e.strKey = QStringLiteral("e");
+    e.strDependKey = QStringLiteral("g");
+    e.lstShowWhen = {QStringLiteral("1")};
+    g.strKey = QStringLiteral("g");
+    g.strDependKey = QStringLiteral("e");
+    g.lstShowWhen = {QStringLiteral("1")};
+    abi::ParamSet pe;
+    pe.set(QStringLiteral("e"), QStringLiteral("1"));
+    pe.set(QStringLiteral("g"), QStringLiteral("1"));
+    (void)wsParamVisible(e, QVector<abi::ParamSpec>{e, g}, pe);   // 20261021 ZJH 能返回就算过（深度上限 8）
+    CHECK(true);
+}
+
+// 20261024 ZJH P2-a5（设计 §1 a5，原型 v13）：小标「方案 / 配方」与合成同一口径——连线随方案、其余参数随配方、按钮不标
+TEST_CASE("P2-a5 workspace scope tags: connection tabs are solution, value tabs recipe, buttons none; group tabs follow the member's type; clearWsScopes clears all") {
+    const Flow f = demo();
+    const WsModel mCal = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue);
+    REQUIRE(mCal.bValid);
+    int nRecipe = 0;   // 20261024 ZJH 标配方的页签数
+    for (const WsParamTab& t : mCal.vecParams) {
+        CAPTURE(t.strKey.toStdString());
+        if (t.eKind == WsTabKind::Image || t.eKind == WsTabKind::Ref) CHECK(t.eScope == WsScope::Solution);
+        else if (t.eKind == WsTabKind::Button) CHECK(t.eScope == WsScope::None);
+        else { CHECK(t.eScope == WsScope::Recipe); ++nRecipe; }
+    }
+    CHECK(nRecipe > 0);
+    const WsModel mJudge = buildWorkspace(f, reg(), QStringLiteral("判定"), {}, {}, lastValue);
+    bool bUseNodes = false;   // 20261024 ZJH 点名（节点名表）也是连线
+    for (const WsParamTab& t : mJudge.vecParams) {
+        if (t.strKey == QStringLiteral("useNodes")) { bUseNodes = true; CHECK(t.eScope == WsScope::Solution); }
+    }
+    CHECK(bUseNodes);
+    // 20261024 ZJH 发送模板是文字页签里夹着引用：随配方（不是连线）
+    Flow fs = demo();
+    fs.nodes << mk(QStringLiteral("发送"), QStringLiteral("SendResult"));
+    const WsModel mSend = buildWorkspace(fs, reg(), QStringLiteral("发送"), {QStringLiteral("template")}, {}, lastValue);
+    bool bTemplate = false;   // 20261024 ZJH 模板页签在
+    for (const WsParamTab& t : mSend.vecParams) {
+        if (t.strKey == QStringLiteral("template")) { bTemplate = true; CHECK(t.eScope == WsScope::Recipe); }
+    }
+    CHECK(bTemplate);
+    // 20261024 ZJH 按钮（训练这类）：挑一个训练区里有按钮的工具
+    bool bButton = false;
+    for (const QString& strType : reg().typeNames()) {
+        Flow g;
+        g.nodes << mk(QStringLiteral("T"), strType);
+        for (const WsParamTab& t : buildWorkspace(g, reg(), QStringLiteral("T"), {}, {}, lastValue).vecParams) {
+            if (t.eKind != WsTabKind::Button) continue;
+            bButton = true;
+            CHECK(t.eScope == WsScope::None);
+        }
+        if (bButton) break;
+    }
+    CHECK(bButton);
+    // 20261024 ZJH 群组：页签按所属成员的类型定
+    const WsModel mGroup = buildGroupWorkspace(f, reg(), QStringLiteral("组合"), {QStringLiteral("卡尺"), QStringLiteral("斑点")}, {}, {}, lastValue);
+    REQUIRE(mGroup.bValid);
+    bool bGroupConn = false;   // 20261024 ZJH 有一个成员的连线页签
+    for (const WsParamTab& t : mGroup.vecParams) {
+        CAPTURE(t.tabId().toStdString());
+        CHECK_FALSE(t.strOwner.isEmpty());
+        if (t.eKind == WsTabKind::Image || t.eKind == WsTabKind::Ref) { bGroupConn = true; CHECK(t.eScope == WsScope::Solution); }
+        else if (t.eKind != WsTabKind::Button) CHECK(t.eScope == WsScope::Recipe);
+    }
+    CHECK(bGroupConn);
+    // 20261024 ZJH 老的单文件方案：编辑器清掉
+    WsModel mClear = mCal;
+    clearWsScopes(mClear);
+    for (const WsParamTab& t : mClear.vecParams) CHECK(t.eScope == WsScope::None);
+    CHECK_FALSE(mClear == mCal);   // 20261024 ZJH 小标变了算模型变了（要重建）
 }

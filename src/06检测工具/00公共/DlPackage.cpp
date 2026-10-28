@@ -1,5 +1,6 @@
 // 20260930 ZJH P7a：深度学习节点共用底座的实现（头注见 DlPackage.h；设计 docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md）
 #include "DlPackage.h"
+#include "DlCropMath.h"   // 20261027 ZJH A3：裁剪数学（与样本库取图共用）
 
 #include <QCoreApplication>   // 报错在产生处译（裁定 P6-e）
 #include <QDateTime>
@@ -253,9 +254,7 @@ bool wholeImage(const HalconCpp::HObject& hoSrc, DlCrop* pOut, QString* pErr) {
     try {
         HTuple htW, htH;
         GetImageSize(hoSrc, &htW, &htH);
-        HObject hoFull;
-        FullDomain(hoSrc, &hoFull);   // 不拷像素，只把定义域补满
-        pOut->hoImage = hoFull;
+        pOut->hoImage = cropmath::wholeImageFull(hoSrc);   // 不拷像素，只把定义域补满（20261027 ZJH A3：与样本库取图共用 DlCropMath.h）
         pOut->nWidth = htW.I();
         pOut->nHeight = htH.I();
         pOut->bWhole = true;
@@ -271,21 +270,14 @@ bool cropRect1(const HalconCpp::HObject& hoSrc, double dR1, double dC1, double d
                const HalconCpp::HHomMat2D& hoBase, DlCrop* pOut, QString* pErr) {
     using namespace HalconCpp;
     // 取整：框是界面上画的，亚像素没有意义；整数框 + 单位基准 = 逐像素拷贝（不插值、不糊）
-    const Hlong nR1 = std::llround(std::min(dR1, dR2)), nR2 = std::llround(std::max(dR1, dR2));
-    const Hlong nC1 = std::llround(std::min(dC1, dC2)), nC2 = std::llround(std::max(dC1, dC2));
-    const Hlong nW = nC2 - nC1 + 1, nH = nR2 - nR1 + 1;   // 含两端（与 gen_rectangle1 同口径）
+    // 20261027 ZJH A3：取整与裁剪挪进 DlCropMath.h（header-only），样本库取图与推理用同一份
+    const cropmath::Rect1Px r = cropmath::roundRect1(dR1, dC1, dR2, dC2);
     try {
         // 当前图 → 裁剪图：先过基准的逆回到标准件坐标，再把框的左上角挪到原点（hom_mat2d 的 x 是行）
-        HTuple hvInv, hvFwd, hvBack;
-        HomMat2dInvert(hoBase.ConvertToTuple(), &hvInv);
-        HomMat2dTranslate(hvInv, HTuple(-nR1), HTuple(-nC1), &hvFwd);
-        HomMat2dInvert(hvFwd, &hvBack);   // 裁剪图 → 当前图：结果区域回原图用
-        HObject hoWarped, hoFull;
-        AffineTransImageSize(hoSrc, &hoWarped, hvFwd, "bilinear", HTuple(nW), HTuple(nH));
-        FullDomain(hoWarped, &hoFull);   // 伸出图外的部分在定义域外、值是 0；模型要整张图，定义域补满
-        pOut->hoImage = hoFull;
-        pOut->nWidth = static_cast<int>(nW);
-        pOut->nHeight = static_cast<int>(nH);
+        HTuple hvBack;   // 裁剪图 → 当前图：结果区域回原图用
+        pOut->hoImage = cropmath::cropRect1Image(hoSrc, hoBase.ConvertToTuple(), r, &hvBack);   // 伸出图外的部分值是 0，定义域补满
+        pOut->nWidth = static_cast<int>(r.width());
+        pOut->nHeight = static_cast<int>(r.height());
         pOut->bWhole = false;
         pOut->hvToImage = hvBack;
         return true;

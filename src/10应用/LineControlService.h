@@ -45,6 +45,9 @@ bool parseLineControlConfig(const QJsonObject& o, LineControlConfig* pOut, QStri
 bool loadLineControlConfig(const QString& strPath, LineControlConfig* pOut, QString* pErr);
 // 20261015 ZJH 配置文件的位置：<root>/config/line_control.json
 QString lineControlConfigPath();
+// 20261024 ZJH P2-a4「新建配方」框里那句：PLC 怎么按号换到一份配方（地址按 lcbmap：B+0 命令码、B+1 配方号有效、B+2..3 配方号）。
+// bConfigured = 配置里启用了；bStarted = 起来了（strProblem 是没起来的原因）；没启用时指出配置文件、并提一句数字 I/O 控制线
+QString recipeSwitchHowText(bool bConfigured, bool bStarted, int nBase, const QString& strConfigPath, const QString& strProblem);
 
 class LineControlService : public QObject {
     Q_OBJECT

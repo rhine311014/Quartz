@@ -15,11 +15,20 @@
 #include "AsmCalibStore.h"   // AsmCalibExtra
 #include "AsmTypes.h"        // AsmErr
 #include "AssemblyDef.h"     // AsmPosition
+#include <QHash>     // 20261026 ZJH P2-f2b：相机 → 标定指纹
 #include <QString>
 #include <QVector>
+#include <functional>   // 20261023 ZJH P2-f1 std::function：问位置的 Mark 训没训
 #include <vector>
 
 namespace quartz::assembly {
+
+// 20261026 ZJH P2-f2b（设计 docs/superpowers/specs/2026-10-26-quartz-p2f2-calib-first-design.md 裁定 P2f2-5）：一台相机的标定指纹——
+// 相机名 | 安装方式 | 平台段（构型、轴向、UVW 连接点、机械手基座…，即装配定义 JSON 的 platform）| 标定方式，取 MD5 前 16 位。
+// 配方、品种、产品 Mark 都不进（换配方 / 重训产品 Mark 不作废标定）
+QString asmCalibFingerprint(const AssemblyDef& def, const QString& strCamera);
+// 20261026 ZJH 位置表里每台相机的指纹（相机 → 指纹）
+QHash<QString, QString> asmCalibFingerprints(const AssemblyDef& def);
 
 // 20261011 ZJH φ 与镜像
 struct AsmPhi {
@@ -89,6 +98,11 @@ void asmCalibBaseFollowSource(AssemblyDef* pDef);
 int asmCalibSourceIndex(const AssemblyDef& def, const QString& strCamera);
 // 20261014 ZJH Q10b-T6 随 XY 的相机 D± 的来源：点号最小的对象位置（-1 = 没有）
 int asmCalibSourceDIndex(const AssemblyDef& def, const QString& strCamera);
+// 20261023 ZJH P2-f1 标定开始门的 Mark 一关（设计 docs/superpowers/specs/2026-10-22-quartz-p2-zero-commission-design.md §3 P2-f1）：
+// 标定走位拍的是每台相机标定来源位置的 Mark（随 XY 另拍 D± 来源），没训过就拍不到、整次标定作废（AsmToolsCalib 拍照失败）。
+// 按标定的同一套来源规则逐台问 fnTrained，交回没训过的来源位置（相机按表里第一次出现的顺序）；
+// 没有来源的相机不在里面（标得了标不了是门的另一关、走位按 asmCalibTargets 报）；fnTrained 为空 = 不核，交回空
+QVector<AsmPosition> asmCalibUntrainedSources(const AssemblyDef& def, const std::function<bool(const AsmPosition&)>& fnTrained);
 // 20261012 ZJH Q9b-T2 这个位置换平台坐标用哪份标定：标定点不单独存——这台相机有对象位置用对象那份，否则目标那份；目标 / 对象原样
 AsmRole asmCalibRoleOf(const AssemblyDef& def, const AsmPosition& pos);
 // 20261012 ZJH Q9b-T2 存标定时这台相机写哪几份（按生产用途，先对象后目标）：有对象位置写对象；有目标位置时——没有对象位置（只拍目标）

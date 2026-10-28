@@ -15,6 +15,10 @@ namespace quartz::ui {
 // ---------------- 数值 ----------------
 NumericPanel::NumericPanel(QWidget* pParent) : QWidget(pParent) {
     setAttribute(Qt::WA_StyledBackground);   // 20260915 ZJH 真机截图：不设这个，QWidget 子类的 styleSheet 底色与边框不画，控件像悬在空中
+    // 20261022 ZJH 界面 P1-a（审核 V2）：对象名供样式表选中自己（见 refreshColors）；自定义 QWidget 子类缺省不画样式表底色，
+    // 要打开 WA_StyledBackground 底板与边框才画得出来
+    setObjectName(QStringLiteral("numericPanel"));
+    setAttribute(Qt::WA_StyledBackground, true);
     auto* pLayout = new QVBoxLayout(this);
     pLayout->setContentsMargins(8, 6, 8, 6);
     m_pTitle = new QLabel(this);
@@ -71,8 +75,10 @@ void NumericPanel::refreshColors() {
     const QColor color = !m_bHas ? t.colorTextDim : (!m_bOk ? t.colorNgText : (m_bWarn ? t.colorWarnText : t.colorText));
     m_pValue->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
     m_pTitle->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));
-    setStyleSheet(QStringLiteral("NumericPanel { background-color: %1; border: 1px solid %2; border-radius: 4px; }")
-                      .arg(t.colorPanel.name(), t.colorBorder.name()));
+    // 20261022 ZJH 界面 P1-a（审核 V2）：原来写类型选择器「NumericPanel { … }」——样式表按带命名空间的类名匹配
+    // （quartz::ui::NumericPanel），裸类名永远不命中，底板与边框从没画出来过。改用对象名选择器
+    setStyleSheet(QStringLiteral("#%3 { background-color: %1; border: 1px solid %2; border-radius: 4px; }")
+                      .arg(t.colorPanel.name(), t.colorBorder.name(), objectName()));
 }
 
 // ---------------- 指示灯 ----------------
@@ -85,6 +91,8 @@ void IndicatorPanel::configure(const QVariantMap& cfg) {
     m_strStation = cfg.value(QStringLiteral("station")).toString();
     m_strSource = cfg.value(QStringLiteral("source")).toString();
     m_strLabel = cfg.value(QStringLiteral("label")).toString();
+    m_strExpose = cfg.value(QStringLiteral("expose")).toString().trimmed();   // 20261019 ZJH Q14c：连的开放项
+    if (m_strLabel.isEmpty() && !m_strExpose.isEmpty()) m_strLabel = m_strExpose;   // 20261019 ZJH Q14c：标题空 = 开放项名
     if (m_strLabel.isEmpty()) m_strLabel = m_strSource.isEmpty() ? m_strStation : QStringLiteral("%1 · %2").arg(m_strStation, m_strSource);
     m_state = State::None;
     update();
@@ -122,6 +130,15 @@ void IndicatorPanel::feed(const RecordView& v) {
     update();
 }
 
+// 20261019 ZJH Q14c：连了开放项时由运行画面交灯与悬停
+void IndicatorPanel::setExposeLight(State s, const QString& strTip) {
+    if (s == m_state && m_strCount.isEmpty() && strTip == toolTip()) return;   // 20261019 ZJH 没变：不重画
+    m_state = s;   // 20261019 ZJH 换灯
+    m_strCount.clear();   // 20261019 ZJH 开放项没有「几个里的几个」
+    setToolTip(strTip);   // 20261019 ZJH 换悬停
+    update();   // 20261019 ZJH 重画
+}
+
 void IndicatorPanel::paintEvent(QPaintEvent*) {
     const ThemeTokens& t = Theme::instance().tokens();
     QPainter painter(this);
@@ -153,23 +170,48 @@ ButtonPanel::ButtonPanel(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);
     pLayout->setContentsMargins(6, 6, 6, 6);
     m_pButton = new QPushButton(this);
+    // 20261019 ZJH Q14b 评审 A-M2：不抢焦点——动态按钮会在运行中变灰，变灰时 Qt 把焦点推给焦点链上的下一个控件，
+    // 之后的键盘 / 扫码枪输入就落到那里（下拉框的键盘搜索会换掉选择）；同顶栏按钮与系统控件
+    m_pButton->setFocusPolicy(Qt::NoFocus);
     m_pButton->setMinimumHeight(48);   // 20260915 ZJH 戴手套也按得中
     QFont f = m_pButton->font();
     f.setPointSize(14);
     f.setBold(true);
     m_pButton->setFont(f);
     pLayout->addWidget(m_pButton, 1);
-    connect(m_pButton, &QPushButton::clicked, this, [this] { if (!m_strAction.isEmpty()) emit actionRequested(m_strAction); });
+    connect(m_pButton, &QPushButton::clicked, this, [this] { if (!m_strAction.isEmpty()) emit actionRequested(m_strAction, m_strStation); });   // 20261019 ZJH Q14b：带上巡检工位
 }
 
 void ButtonPanel::configure(const QVariantMap& cfg) {
     m_strAction = cfg.value(QStringLiteral("action")).toString();
+    m_strStation = cfg.value(QStringLiteral("station")).toString();   // 20261019 ZJH Q14b：巡检工位
     QString strLabel = cfg.value(QStringLiteral("label")).toString();
+    m_bUserLabel = !strLabel.isEmpty();   // 20261019 ZJH Q14b：用户填了标题（动态按钮不换它的字）
     BoundAction a;
     if (strLabel.isEmpty() && actionFromKey(m_strAction, &a)) strLabel = actionTitle(a);
     if (strLabel.isEmpty()) strLabel = tr("（未绑定动作）");
+    m_strBaseText = strLabel;   // 20261019 ZJH Q14b：记下不换字时的字
+    m_bHasState = false;        // 20261019 ZJH Q14b：属性变了，下一次动态状态一定重设
     m_pButton->setText(strLabel);
     m_pButton->setEnabled(actionFromKey(m_strAction, &a));
 }
+
+// 20261019 ZJH Q14b：动态按钮的可点 / 字 / 悬停（见头文件）
+void ButtonPanel::setActionState(const ActionButtonState& st) {
+    if (m_bHasState && st == m_stLast) return;   // 20261019 ZJH 评审 A-M3：一样就不重设（运行画面每条记录都会刷一遍）
+    m_stLast = st;        // 20261019 ZJH 记下
+    m_bHasState = true;   // 20261019 ZJH 收到过
+    BoundAction a;   // 20261019 ZJH 动作键解出来的值
+    const bool bKnown = actionFromKey(m_strAction, &a);   // 20261019 ZJH 认不出的动作：永远灰
+    m_pButton->setEnabled(bKnown && st.bEnabled);   // 20261019 ZJH 可点 = 认得 且 此刻可做
+    // 20261019 ZJH 换字：给了字，且（用户没填标题 或 这一刻点下去做的事变了）；否则回到原来的字
+    const bool bUseState = !st.strText.isEmpty() && (!m_bUserLabel || st.bOverrideLabel);
+    m_pButton->setText(bUseState ? st.strText : m_strBaseText);   // 20261019 ZJH 换字或回到原来的字
+    m_pButton->setToolTip(st.strTip);   // 20261019 ZJH 悬停：能不能点、为什么
+}
+
+QString ButtonPanel::text() const { return m_pButton->text(); }               // 20261019 ZJH Q14b：此刻的字
+bool ButtonPanel::buttonEnabled() const { return m_pButton->isEnabled(); }    // 20261019 ZJH Q14b：此刻可不可点
+QString ButtonPanel::tip() const { return m_pButton->toolTip(); }             // 20261019 ZJH Q14b：此刻的悬停
 
 }

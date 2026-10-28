@@ -22,25 +22,25 @@
 |---|---|---|---|---|
 | `00模板` | `Template` | `quartz_tool_template` | 输出 | S0-b2 |
 | `01图像源` | `ImageSource` | `quartz_tool_imagesource` | 采集 | 已落地（S1-a） |
-| `02形状匹配` | `ShapeMatch` | `quartz_tool_shapematch` | 定位 | 已落地（S1-a） |
-| `03卡尺` | `Caliper` | `quartz_tool_caliper` | 测量 | 已落地（S1-a）+T2 P1 |
+| `02形状匹配` | `ShapeMatch` | `quartz_tool_shapematch` | 定位 | 已落地（S1-a）+ Q16b 取样（模板制作页，见文末「Q16b」） |
+| `03卡尺` | `Caliper` | `quartz_tool_caliper` | 测量 | 已落地（S1-a）+T2 P1 + Q16a 行间距（gaps / pitches，见文末「Q16a」） |
 | `04找圆` | `FindCircle` | `quartz_tool_findcircle` | 测量 | 已落地（S1-a）+T2 P1 |
 | `05像素转物理` | `PixelToPhysical` | `quartz_tool_pixeltophysical` | 测量 | S5 |
 | `06判定` | `Judge` | `quartz_tool_judge` | 判定 | 已落地（S1-a） |
 | `07PLC读` | `PlcRead` | `quartz_tool_plcread` | 通信 | S3 |
 | `08PLC写` | `PlcWrite` | `quartz_tool_plcwrite` | 通信 | S3 |
-| `10斑点` | `Blob` | `quartz_tool_blob` | 检测 | 已落地（T1） |
+| `10斑点` | `Blob` | `quartz_tool_blob` | 检测 | 已落地（T1）+ Q16a 逐斑列表与排序（rows / cols / areas，见文末「Q16a」）+ Q16b 取样 / 放宽（见文末「Q16b」） |
 | `11浓淡检测` | `Gray` | `quartz_tool_gray` | 检测 | 已落地（T1） |
 | `12拟合直线` | `FitLine` | `quartz_tool_fitline` | 测量 | 已落地（T1） |
 | `13几何运算` | `GeoCalc` | `quartz_tool_geocalc` | 测量 | 已落地（T1） |
-| `14一维码` | `BarCode` | `quartz_tool_barcode` | 追溯 | 已落地（T1）+T2 P1+M6d |
-| `15二维码` | `DataCode` | `quartz_tool_datacode` | 追溯 | 已落地（T1）+T2 P1+M6d |
-| `16OCR` | `Ocr` | `quartz_tool_ocr` | 追溯 | 已落地（T1）+T2 P1+M6d+P8b（09-30，A-25：`ocvMode` 字模比对，逐字查缺笔 / 多墨，见文末「P8 M6e 剩余」） |
+| `14一维码` | `BarCode` | `quartz_tool_barcode` | 追溯 | 已落地（T1）+T2 P1+M6d + Q16b 取样 |
+| `15二维码` | `DataCode` | `quartz_tool_datacode` | 追溯 | 已落地（T1）+T2 P1+M6d + Q16b 取样 |
+| `16OCR` | `Ocr` | `quartz_tool_ocr` | AI | 已落地（T1）+T2 P1+M6d+P8b（09-30，A-25：`ocvMode` 字模比对，逐字查缺笔 / 多墨，见文末「P8 M6e 剩余」）+ Q16b 取样 |
 | `17位置修正` | `Fixture` | `quartz_tool_fixture` | 定位 | 已落地（M2-T1） |
 | `18计算` | `Calc` | `quartz_tool_calc` | 判定 | P5（09-29）：按表达式算上游的值并判上下限；引擎在 `01视觉内核/abi/Expr.*`（09-30 合 main 时从 `00公共` 搬来，编进 `quartz_abi.dll`；设计 `docs/superpowers/specs/2026-09-29-quartz-p5-expression-calc-design.md`） |
 | `20发送结果` | `SendResult` | `quartz_tool_sendresult` | 通信 | 已落地（M4-P5） |
-| `21预处理` | `Preprocess` | `quartz_tool_preprocess` | 采集 | 已落地（M6a） |
-| `22几何校正` | `Rectify` | `quartz_tool_rectify` | 采集 | 已落地（M6a） |
+| `21预处理` | `Preprocess` | `quartz_tool_preprocess` | 采集 | 已落地（M6a）+ Q16c 第⑥段灰度映射（反相 / 增益偏移 / 转 8 位 / 区间缩放，见文末「Q16c」） |
+| `22几何校正` | `Rectify` | `quartz_tool_rectify` | 采集 | 已落地（M6a）+ Q16c 按标定校正（`mode = calib`，出 `pixelSize`） |
 | `23找椭圆` | `FindEllipse` | `quartz_tool_findellipse` | 测量 | 已落地（M6b） |
 | `24找矩形` | `FindRect` | `quartz_tool_findrect` | 测量 | 已落地（M6b） |
 | `25找顶点` | `FindCorner` | `quartz_tool_findcorner` | 测量 | 已落地（M6b） |
@@ -50,24 +50,35 @@
 | `30成像质量` | `ImageQuality` | `quartz_tool_imagequality` | 检测 | 已落地（A-46） |
 | `31表面纹理` | `SurfaceTexture` | `quartz_tool_surfacetexture` | 采集 | 已落地（M6e） |
 | `32划痕` | `ScratchLines` | `quartz_tool_scratchlines` | 检测 | 已落地（M6e） |
-| `33灰度匹配` | `NccMatch` | `quartz_tool_nccmatch` | 定位 | 已落地（M6e P4） |
-| `34形变匹配` | `DeformableMatch` | `quartz_tool_deformablematch` | 定位 | 已落地（M6e P5） |
+| `33灰度匹配` | `NccMatch` | `quartz_tool_nccmatch` | 定位 | 已落地（M6e P4）+ Q16b 取样（模板制作页） |
+| `34形变匹配` | `DeformableMatch` | `quartz_tool_deformablematch` | 定位 | 已落地（M6e P5）+ Q16b 取样（模板制作页） |
 | `35二值化` | `Binarize` | `quartz_tool_binarize` | 采集 | 已落地（P3） |
 | `36图像运算` | `ImageMath` | `quartz_tool_imagemath` | 采集 | 已落地（P3） |
-| `37图像变换` | `ImageTransform` | `quartz_tool_imagetransform` | 采集 | 已落地（P3） |
+| `37图像变换` | `ImageTransform` | `quartz_tool_imagetransform` | 采集 | 已落地（P3）+ Q16c 两图拼接（`mode = tile`） |
 | `38边缘图` | `EdgeImage` | `quartz_tool_edgeimage` | 采集 | 已落地（P3） |
-| `39颜色提取` | `ColorExtract` | `quartz_tool_colorextract` | 采集 | 已落地（P3） |
+| `39颜色提取` | `ColorExtract` | `quartz_tool_colorextract` | 采集 | 已落地（P3）+ Q16c 拆三通道 / 转灰度 |
 | `40光度立体` | `PhotometricStereo` | `quartz_tool_photometric` | 采集 | 已落地（09-23，需 HALCON 3D Metrology 模块） |
 | `41景深融合` | `DepthOfFieldFusion` | `quartz_tool_edof` | 采集 | 已落地（09-23，需 HALCON 3D Metrology 模块） |
 | `42去模糊` | `Deblur` | `quartz_tool_deblur` | 采集 | 已落地（09-23） |
 | `43条件` | `Condition` | `quartz_tool_condition` | 逻辑 | ④ 条件跳过（09-27）：只写 branch，谁跑谁不跑由引擎定 |
-| `44深度学习分类` | `DlClassify` | `quartz_tool_dlclassify` | 检测 | P7b（09-30）：接姊妹项目的分类交付包；底座在 `00公共/DlPackage.*`、骨架在 `00公共/DlNode.h`（设计 `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`） |
-| `45深度学习异常检测` | `DlAnomaly` | `quartz_tool_dlanomaly` | 检测 | P7c（09-30）：接姊妹项目的异常检测交付包；分数 ≤ 阈值合格（缺省用包里的阈值），超线区域映回原图画出来 |
-| `46深度学习分割` | `DlSegment` | `quartz_tool_dlsegment` | 检测 | P7d（09-30）：接姊妹项目的分割交付包；每个缺陷类（背景除外）量原图面积，每类 ≤ 上限合格 |
+| `44深度学习分类` | `DlClassify` | `quartz_tool_dlclassify` | AI | P7b（09-30）：接姊妹项目的分类交付包；底座在 `00公共/DlPackage.*`、骨架在 `00公共/DlNode.h`（设计 `docs/superpowers/specs/2026-09-30-quartz-p7-dl-inference-design.md`） |
+| `45深度学习异常检测` | `DlAnomaly` | `quartz_tool_dlanomaly` | AI | P7c（09-30）：接姊妹项目的异常检测交付包；分数 ≤ 阈值合格（缺省用包里的阈值），超线区域映回原图画出来 |
+| `46深度学习分割` | `DlSegment` | `quartz_tool_dlsegment` | AI | P7d（09-30）：接姊妹项目的分割交付包；每个缺陷类（背景除外）量原图面积，每类 ≤ 上限合格 |
 | `47趋势边缘` | `TrendEdge` | `quartz_tool_trendedge` | 检测 | P8a（09-30，A-16）：沿线 / 圆弧逐点找边看走势——缺陷段、突变；路径与量测与卡尺阵列共用 `00公共/CaliperPath.h`，走势分析在 `00公共/TrendAnalysis.h`（设计 `docs/superpowers/specs/2026-09-30-quartz-p8-m6e-design.md`） |
 | `48粗定位` | `BvRoughLocate` | `quartz_tool_bvroughlocate` | 定位 | 对位 P1-5a（10-05）：BetterVision「101 基础粗定位工具」复刻（显示名「BV 粗定位」）——区域 NCC / 几何形状模型（近似）/ 固定点三选一 + 第二参考点 + 候补模板 0..4；BV 模板数据与 Model.xml 读取在 `00公共/BvRoughModel.h`、彩色转灰与清晰度量在 `00公共/BvRoughImage.h`（见文末「对位 P1-5a」） |
+| `49点集拟合` | `FitPoints` | `quartz_tool_fitpoints` | 测量 | Q16a-P3（10-21，MERLIC Fit Circle / Fit Segment）：读上游节点的 `rows / cols`（斑点各斑、三个匹配各实例、卡尺阵列 / 趋势边缘各点、颜色识别格中心）拟合圆或直线，输出与找圆 / 拟合直线同名（见文末「Q16a」） |
+| `50数据历史` | `DataHistory` | `quartz_tool_datahistory` | 判定 | Q16a-P4（10-21，MERLIC Determine Data History）：一个上游数值进环形缓冲，出均值 / 中位 / 最值 / 标准差 / 良率并判定（见文末「Q16a」） |
+| `51颜色识别` | `ColorRecognize` | `quartz_tool_colorrecognize` | 检测 | Q16c-P1（10-21，MERLIC Recognize Color）：按教过的颜色类（亮度归一化的 U / V 两维高斯，存在 `classes` 里）判识别框里每一格的颜色，出颜色名 / 分数 / 占比与序列；用「取样」教颜色（见文末「Q16c」） |
 
-分类（按 `category()` 现状，共 8 类）：采集、定位、测量、检测、判定、追溯、通信、输出。
+分类（按 `category()` 现状，共 9 类）：采集、定位、测量、检测、判定、追溯、通信、输出、AI。
+
+> 20261027 ZJH A1（设计 `docs/superpowers/specs/2026-10-27-quartz-a1-ai-ocr-design.md`）：44 / 45 / 46 与 16 OCR 归「AI」——插件 `category()` 串改「AI」、
+> 三个 DL 显示名改「AI 分类 / AI 缺陷检测 / AI 缺陷分割」（typeName 不动）；界面侧 `ToolCategory::Ai` 追加在枚举末尾。
+> OCR 加「识别引擎」`engine`：`classic`（缺省，旧方案没有这个键 = 传统字体，逐字不变）/ `deep`（HALCON 26.05 自带深度 OCR，免训练）；
+> 深度下 `deepModel`（compact 缺省 / default）、`device`（自动 / CPU / GPU，自动遇到用不了的 GPU 退 CPU）；识别区域按基准摆正裁出来（`00公共/DlPackage` 的 `cropRect1`）再识别；
+> 输出字段与判定同传统：`text` = 各行串接、词之间不加空格，`lines` 逐行，`confidence` = 各字首选置信度的最小值，`rejectCount` = 0；
+> 深度下开字模比对 = 配置错；单帧上限 `timeoutMs` 套 `apply_deep_ocr`。CPU 实测（chip_01 两行 12 字）：精简首帧约 0.7 s（含读模型）、之后约 0.1 s；标准首帧约 1.25 s。
+> 识别区域别框到边上的斑点：深度 OCR 会把它读成标点（chip_01 区域右缘放到 710 时多读出一个「.」）——要只认字母数字，用正则约束。
 
 > 20260923 ZJH **订正两处**：① 原文说「共 7 类……暂无通信分类」，而通信节点 2026-09-13 就落地了；
 > ② 注意 `ITool::category()`（中文串）与界面侧 `ToolCatalog` 的 `ToolCategory` 枚举是**两套独立的分法**，
@@ -108,6 +119,9 @@
     - `TestFieldDecl` 遍历全部算子钉住这几条（还钉了算子总数，加算子要改那个数）。
 12. **每轮开头先把自己声明的输出清成缺省**（列表清成空、标量清成空列表或 NaN），尤其是提前返回的失败路径——
     单跑会沿用上一轮的结果表，不清就会读到上一轮的值（`FindCircleTool` / `FitLineTool` 有没清全的先例，见 ⑤a 评审）。
+13. **改「能取样」的算子的键名、取值或缺省时，同步改取样模块**（`src/01视觉内核/取样/`；能取样的有卡尺、找圆、拟合直线、斑点、
+    三个匹配、一维码、二维码、OCR）：取样照工具键写建议，还按这些工具的缺省（斑点灰度 [0, 128] / 面积下限 20、OCR 字宽高下限 3 / 5、
+    匹配对比度 20……）判断口径。合同用例（`TestTouchContract` / `TestTouchObjects` / `TestTouchReaders`）只钉住键名与「写进去能用」，钉不住缺省值（20261021 ZJH Q16b 评审 B-14）。
 13. **读 `ctx.hoBase`（ROI / 搜索框 / 摆正跟随上游基准）的，必须到 `src/01视觉内核/NodeRefs.cpp` 的 `baseFollowerSpecs()` 登记**
     （类型 + 依赖键 + 取值集：只在某个模式下才读的写上条件，一直读的留空）。基准是隐式通道，不写在任何参数里——
     上游能找到多个时，跟随它的节点只量排第 1 的那个，体检靠这张表提醒。`TestFieldDecl` 扫源码对账，漏登记会红。
@@ -310,6 +324,21 @@ HALCON 不报错、只是把对边的点也当成内点，拟合出来的矩形�
 这对示教是好消息（框摆在边的哪一段无所谓，罩得住就行），但拿它当对照就是自欺，所以对照组改成
 「转 15° + 平移 50/30」，把边挪出框的覆盖范围才真的量不到。
 
+**A2（2026-10-27，设计 `docs/superpowers/specs/2026-10-27-quartz-a2-ai-corner-design.md`）加的东西**：
+
+- **边缘来源** `edgeSource`：`caliper`（缺省，原样）/ `ai`。AI = HALCON 自带的 `pretrained_dl_edge_extractor.hdl`（免训练）
+  在两个框的外接区域（外扩 16 px、宽高补到 16 的倍数、上限 2048）上出边，每个框里置信边像素细化、只留大段（≥ 最大一段的 1/4）、
+  至少框长 30% 个点，Tukey 拟出**粗线**；再拿粗线当种子，沿线逐个剖面（半长 max(3, 2σ)）取最强灰度跳变、Tukey 拟一次——
+  **亚像素精修**，合成件上与卡尺差 < 0.15 px（精修不成用粗线）。`edgeConfidence` 缺省 0.8、下限 0.5（二分类：0.5 = 不滤）；
+  `device` 自动 / CPU / GPU（自动遇到用不了的 GPU 退回 CPU）。AI 下 `threshold` / `transition` / `minScore` 不管粗线
+  （精修不分极性，取最强）。模型读不到 / 设备不可用 / 区域太大：节点失败、说原因，不悄悄退回卡尺。
+  彩色图在节点里转灰（卡尺与精修都只收单通道）；非 byte 图（uint2 等）按区域最小 / 最大拉到 0–255 再进模型。
+- **输出** `x` / `y`（= `col` / `row`）、`dir`（顶点朝向：边 1 远端射线的图像方向，BV 号 = atan2(Δ行, Δ列)）。
+  `dir` 是**绝对**方向，不是相对示教的角：目标 / 对象成对对位时差值就是两条边的物理角差，与框画得正不正无关。
+- **输出基准** `emitBase`（缺省关）：开了才发 `base`——参考顶点 = 两个框主轴的交点、参考朝向 = 参考顶点指向框 A 离它远的那一端
+  （与实测同一条远端规则），刚体、+0.5 像素口径同 BV 粗定位。缺省关是为了老方案：「找顶点 → 后面的工具」原来跟的是前面的基准，
+  自己发了 base 会覆盖继承。装配拍照位置的找顶点节点建的时候就打开（卡槽跟着顶点走）。
+
 ### A-18 形位公差 / A-14 几何构造（M6b，改的是既有三个节点）
 
 **拟合直线新增「直线度」、找圆新增「圆度」**（A-18）。两者都按 GB/T 1958 的**最小包容区域宽度**定义：
@@ -366,6 +395,8 @@ Ruling 26：界面有「NaN 永远不能显示绿」的交叉验证不变量，�
 
 两者都不是往 `measure` 枚举里加一项就能了事的，得先改节点的输入/输出形状（多结果槽、N 元素输入），
 那是一次独立的设计改动。
+
+> 20261021 ZJH Q16a：其中「多点拟合线 / 圆」已由独立的 `49点集拟合` 补上（吃上游的 rows / cols 列表，见文末「Q16a」）；圆-线交点、最小外接圆矩形、凸包仍未做。
 
 ### 卡尺：单边找位的符号修复 + 幅值曲线输出（M6b）
 
@@ -1377,3 +1408,62 @@ Sobel 幅值图（一次卷积，快）与 Canny 细化边缘（平滑 + 非极�
   用该品种的那一套（没有 → 未训练 −12、ConfigError），−1 或 `products` 为空用顶层；输出 `product` = 这一拍用的模板集。品种模板**懒训练**：某个模板第一次在某一帧里
   要用时才训（计入单帧上限），按训练输入摘要缓存（摘要与已训好的模型相同就共用、不另训；改参数只让变了的失效；点「训练」全部作废）；缓存最多
   `productCacheMax`（Expert，缺省 8——P1-7 复核由 16 调小，多位置 × 三类节点的总量见 R-036；1..64）个品种，最近最少用的先淘汰。`products` 文本没变时 `fromSet` 沿用上一份的解析结果（对位每拍临时参数一拍两次 applyParams）。
+
+## Q16a 多目标与测量（2026-10-21，MERLIC 工具对照补齐）
+
+设计 `docs/superpowers/specs/2026-10-21-quartz-q16a-multi-target-design.md`（R1–R6），取舍 `…-q16a-rulings.md`（A-a…A-m）。
+
+- `10斑点`：新输出 `rows / cols / areas`（各斑行、列、面积，同轴 `blob`，最多 5000 项、`count` 照报全数），新参数 `sortBy`（不排 / 面积从大到小 / 先行后列 / 先列后行；分带按单链：与上一个斑的差 ≤ 中位斑高〔宽〕一半归同一带，斜的一行也连得起来）。`row / col` 仍是最大斑。斑点**不是**逐个检测的实例源（轴叫 blob，Q16-R3）。
+- `03卡尺`：`pairSelect` 加 `all`（量测值 = 全部宽度均值、叠加画全部边对）；拿到两对以上（`widest` / `all`）另出 `gaps`（间隙宽 = InterDistance）、`pitches`（相邻两对中点沿量测方向的距离，同轴 `gap`）、`pitchMean / pitchMin / pitchMax`；判定 `pitchMinMin / pitchMaxMax`（只在最宽 / 全部档显示）——设了范围才追加「最小节距」「最大节距」两条检查项（老配方清单不变）。
+- `49点集拟合`（FitPoints）：`pointsFrom` = 上游节点名（读 `<节点>.rows / cols`：斑点、三个匹配、卡尺阵列、趋势边缘都行；必填）；`shape` 圆 / 直线；方法即 HALCON `fit_circle_contour_xld` / `fit_line_contour_xld` 的 Algorithm；圆先按绕质心角度排点（不排鲁棒法会 #3263）、直线先按主方向投影排点（端点 = 两端点的投影）；输出 `row / col / radius / diameter`、`row1…col2 / phi / length`、`rms`（同找圆口径：只算内点、去均值，内点不够 NaN）/ `maxDist` / `count` / `inliers`；判点数、直径、`rmsMax`；点不够 / 重合 / 共线是业务 NG，缺字段 / 不等长 / 非数值是接线错误。直接读开了逐个检测的匹配时不入区（整份拟合一次）。
+- `50数据历史`（DataHistory）：`valueFrom` = `节点.字段`（单值，必填）；`bufferSize` 2–100000；读不到 / NaN / Inf 不算样本，同一帧重跑不重复入样；`resetRequest`（现场档「清空历史」）只在**变大**时清空（可开放给 PLC，每次加 1）；输出 `value / count / mean / median / min / max / stddev（n−1）/ goodRatio / badRatio / buffer`（最新的在前、最多 5000）；判定均值范围、`stddevMax`（至少 2 个样本）、良率下限（0–1），攒够 min(`minSamples`, `bufferSize`) 才判，没判的项写备注；缓冲只在内存，装配即清空。逐个检测 Consumer。
+- 列表给谁用：判定的多值取法、计算（按下标取）、点集拟合、开放结果（首值 + 前 256 个）；发送结果模板、PLC 写只收单值；像素转物理只换算单值（节距统计能换，gaps / pitches 列表不能）。
+- 与 MERLIC 的差别（取舍 A-m）：排序没有降序、没有独立排序工具；行间距没有参考物宽 / 宽度容差、没有全部边对坐标；拟合出 rms 不出 Score；数据历史没有平滑 / 样本上限，良率是 0–1 比值，Reset 是只增计数。
+
+## Q16b 取样补齐（2026-10-21，MERLIC easyTouch）
+
+设计 `docs/superpowers/specs/2026-10-21-quartz-q16b-easytouch-design.md`，取舍 `…-q16b-rulings.md`（B-a…B-m）。取样逻辑不在插件里，在 `src/01视觉内核/取样/`：照这些工具的参数键写建议（ADR 0012）。
+
+| 工具 | 在哪取样 | 单击写什么 | Ctrl 单击 |
+|---|---|---|---|
+| `10斑点` | 编辑器 | 灰度区间（fixed）或极性；dyn / var 档另写掩码，dyn 写偏移、var 写最小灰度差、block 写格子灰度差；面积 0.5–1.5 倍。不动检测区域 | **放宽**本工具：灰度 / 面积取并集；明暗相反不放宽 |
+| `02形状匹配` / `33灰度匹配` / `34形变匹配` | 模板制作页（模型框工具旁「取样」） | 件的外接框外扩 10% 当草稿模型框；边太少 / 纹理太弱画红、照样能用；训练仍要点 | 同单击 |
+| `14一维码` | 编辑器 | 读码框（符号外扩 15%）；码制是 auto 且没用清单时写成解出的码制 | 追加同类工具，照抄码制 / 清单 / 模块宽 |
+| `15二维码` | 编辑器 | 读码框、极性、镜像（只按工具当前类型 / 清单找） | 追加，照抄类型 / 清单 / 档位 |
+| `16OCR` | 编辑器 | 识别框（整行）、极性；手动档写阈值（字的均值往背景走四分之一）、字宽高上限，下限只降不升；自动档写最小字符高 | 追加，照抄分割方式 / 字体 / 闭运算核 / 字宽高下限 |
+
+- 一键调优仍只给卡尺 / 找圆 / 拟合直线（取舍 B-c）；新几类的「调优」按钮灰着，装配向导的批量调优跳过它们。
+- 读码 / OCR 跟随基准时，框按这一帧的基准换回参考系写：取旋转系里的外接框（B-g）。斑点不写框，跟随基准也不要求先试跑。
+- 不做（B-h / B-m）：读码的图集训练，二维码模块尺寸 / 一维码条宽与方向，匹配的搜索区域与自相似检查，Evaluate Regions 的特征筛选。
+
+## Q16c 颜色与图像（2026-10-21，MERLIC 工具对照补齐）
+
+设计 `docs/superpowers/specs/2026-10-21-quartz-q16c-color-image-design.md`，取舍 `…-q16c-rulings.md`（C-a…C-n）。
+
+- `51颜色识别`（ColorRecognize）：
+  - 一个 rect1 识别框（跟随基准），按 `cells` 沿 `cellAxis` 等分，每格判一种颜色（线序、色环）。只认 8 位彩图（16 位 / 浮点先用预处理第⑥段转 8 位）。
+  - 每格夹到图的 domain 里取样；格大于 40000 像素时按网格点均匀抽样，YUV 只在各格的并集里转。
+  - 模型是 `classes` 参数里的 JSON（每类 U / V 均值与协方差，`abi/ColorClasses.h`），不存模型文件。
+  - 特征是亮度归一化的 U / V（C-h）：原始 U / V 随亮度成比例变，光照一变就认不出。
+  - 一个像素归到分数 exp(−½ d²) 最高且 ≥ `minScore` 的类（分数相同取先教的）；一格里归得最多的类占比 < `minRatio` 时记 `unknown`（占比相同取先教的）。`noiseAug` 在识别时加宽各类，改了当场生效、不用重教。
+  - 输出单值 `color` / `score` / `ratio`（第 1 格），列表 `colors` / `scores` / `ratios` / `rows` / `cols`（轴 `cell`），以及 `sequence`。
+  - 判定 `expect`：逗号分隔、`*` 表示不管这一格；为空时只要求没有 `unknown`。
+  - 教颜色：属性里填 `teachName`，开「取样」，单击一块颜色（顶栏写新增或替换），Ctrl 单击并进同名类。图像源要关掉「转灰度」；黑 / 白 / 灰三者分不开（同 MERLIC）。
+    颜色名不能含逗号、不能是 `*` 或 `unknown`；暗色块的散度门槛按平均亮度同比放宽（归一化把暗像素的噪声放大了）。删一类在专家级参数 `classes` 里删那一项。
+- `22几何校正` 的 `mode = calib`（MERLIC Rectify Image）：
+  - 用工位的**标定板**标定（内参 + 位姿）去畸变、去倾斜，出正视的校正图与 `pixelSize`（mm / px）。
+  - 映射由标定侧（`ICalibView::rectifyMap`，CalibTable 实现，双线性、缓存一份）算好交给工具；这一档不看插值参数。
+    画幅取原图四条边投到世界平面的外接框，每边封顶 8192、总像素封顶原图的 1.5 倍（映射每像素约 12 字节）。
+  - 工位没标定、不是标定板标定、图幅与标定时不同（上游裁切 / 缩放过）都报 ConfigError 并说原因；要接相机原图。
+  - 输出 `originRow` / `originCol`（世界原点在校正图里的位置），叠加在原图上画世界原点与 X / Y 轴。
+  - **校正图上量 mm**：量出的像素长度在 `18计算` 里乘 `pixelSize`（例 `{卡尺1.distance} * {几何校正.pixelSize}`），
+    世界坐标 X = (列 − originCol) × pixelSize、Y = (行 − originRow) × pixelSize。别接 `05像素转物理`（它按工位标定再换一遍，会二次校正）。
+- `21预处理` 第⑥段 `grayMap`：
+  - `invert`：8 位图 255 − g，有符号 / 浮点图取负。
+  - `gainOffset`：g × 增益 + 偏移。
+  - `byteScaled` / `byteClipped`：转 8 位，拉伸 / 截断。
+  - `range8`：按区间缩放到 8 位。区间整幅里量（缺省）、区域里量（夹到图内，不跟随基准），或直接指定；彩图三个通道合起来量。
+    外扩 % 按区间宽算出外扩量、两头各扩一半（同 MERLIC：1000–1500 扩 1% → 997.5–1502.5）。用的区间出在 `grayLo` / `grayHi`，g' = g × `scaleMult` + `scaleAdd`。
+- `39颜色提取`：`mode = split` 出 `imageR` / `imageG` / `imageB`（`image` = R），`mode = gray` 转灰度。
+- `37图像变换`：`mode = tile` 把 `imageFromB` 拼在右边（`tileDir = horizontal`）或下边，另一边不齐时补黑（先铺全零底图，补边在 domain 里）。两张图的通道数与像素类型要一样。
+

@@ -437,3 +437,23 @@ TEST_CASE("Q10a review binding check: a file-source hardware-sync station is acc
     sol.stations[1].strTriggerActivation = QStringLiteral("FallingEdge");   // 20261014 ZJH 记录工位改成下降沿：与位置工位冲突
     CHECK(sol.bindingProblem().contains(QStringLiteral("Cam1")));
 }
+
+// 20261025 ZJH P2-b3：撤销即时相机参数——方案里的原值原样放回（数还是数），原来没设的删掉（删空不留 features 段），没变不置脏
+TEST_CASE("P2-b3 restoreCameraFeature: puts back the original JSON value, removes a key that was not set (no empty features left), no-op when equal") {
+    Solution s = Solution::makeEmpty(QStringLiteral("dev"));
+    s.cameras.insert(QStringLiteral("C1"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Sim")}, {QStringLiteral("features"), QJsonObject{{QStringLiteral("ExposureTime"), 8000}}}});
+    s.cameras.insert(QStringLiteral("C2"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Sim")}});
+    const QJsonObject oBefore = s.toJson();
+    QString strErr;
+    REQUIRE(s.setCameraFeature(QStringLiteral("C1"), QStringLiteral("ExposureTime"), QStringLiteral("9000"), &strErr));
+    REQUIRE(s.setCameraFeature(QStringLiteral("C2"), QStringLiteral("Gain"), QStringLiteral("3"), &strErr));
+    s.clearDirty();
+    REQUIRE(s.restoreCameraFeature(QStringLiteral("C1"), QStringLiteral("ExposureTime"), QJsonValue(8000), &strErr));
+    REQUIRE(s.restoreCameraFeature(QStringLiteral("C2"), QStringLiteral("Gain"), QJsonValue(QJsonValue::Undefined), &strErr));
+    CHECK(s.isDirty());
+    CHECK(s.toJson() == oBefore);   // 20261025 ZJH 逐字节回到改之前（8000 是数、C2 没有 features 段）
+    s.clearDirty();
+    REQUIRE(s.restoreCameraFeature(QStringLiteral("C1"), QStringLiteral("ExposureTime"), QJsonValue(8000), &strErr));
+    CHECK_FALSE(s.isDirty());       // 20261025 ZJH 一样：不置脏
+    CHECK_FALSE(s.restoreCameraFeature(QStringLiteral("C9"), QStringLiteral("Gain"), QJsonValue(1), &strErr));
+}

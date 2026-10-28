@@ -9,7 +9,10 @@
 #include <doctest/doctest.h>
 #include "AsmPlcCodec.h"      // 地址表
 #include "AsmMemoryLineIo.h"  // 20261012 ZJH Q9a-T4 内存里的一行一问一答（机器人请求）
+#include "AsmIoListener.h"    // 20261018 ZJH Q13e-T4 被测：数字 I/O 触发
 #include "AsmPlcPoller.h"     // 被测：PLC 命令字轮询
+#include "IoDevice.h"         // 20261018 ZJH Q13e-T4 监听器借的设备
+#include "MemIo.h"            // 20261018 ZJH Q13e-T4 内存 IO 函数表（用例直接设输入）
 #include "AsmRobotListener.h" // 20261012 ZJH Q9a-T4 被测：机器人请求
 #include "AsmTestSupport.h"   // 内存寄存器
 #include "AsmTriggerHub.h"    // 被测：触发中枢
@@ -1588,4 +1591,442 @@ TEST_CASE("Q9cR-A robot request GRIP (or 9) records the grip and answers OK with
     CHECK(rig.pRt->vars().snapshot().pick.bHasGrip);
     CHECK(rig.port.requests() == 0);   // 20261013 ZJH 不跑工位
     CHECK_FALSE(lis.busy());
+}
+
+// =====================================================================================
+// 20261018 ZJH Q13e-T4 数字 I/O 触发（设计 docs/superpowers/specs/2026-10-18-quartz-q13e-io-control-design.md R8、R9）：
+// 中枢夹具 + 内存 IO（用例直接设输入）同步一拍一拍核四相握手
+// =====================================================================================
+namespace {
+
+// 20261018 ZJH 输入 0 = 计算（3）、1 = 全流程（5）、2 = 拍目标（1）；输出 1 忙、2 完成、3 OK、4 NG、5 出错
+AsmIoDef ioTrigDef() {
+    AsmIoDef d;
+    d.bEnabled = true;
+    d.strDevice = QStringLiteral("IO1");
+    d.nPollMs = 2;
+    d.vecActions = {AsmIoAction{3, 0}, AsmIoAction{5, 1}, AsmIoAction{1, 2}};
+    d.nBusy = 1;
+    d.nDone = 2;
+    d.nOk = 3;
+    d.nNg = 4;
+    d.nError = 5;
+    return d;
+}
+
+// 20261018 ZJH 中枢 + 内存 IO 板子 + 被测监听器
+struct IoTrigRig {
+    HubRig                         rig;      // 20261018 ZJH 中枢与假运行口
+    quartz::test::MemIoBoard&      board;    // 20261018 ZJH 板子（用例设输入、读输出）
+    quartz::vision::IoDevice       dev{quartz::test::memIoVTable(), QStringLiteral("IO1")};   // 20261018 ZJH 监听器借的设备
+    std::unique_ptr<AsmIoListener> pLis;     // 20261018 ZJH 被测
+    explicit IoTrigRig(const AsmIoDef& def = ioTrigDef()) : board(quartz::test::memIoFresh("asm-io")) {
+        REQUIRE(dev.open(QStringLiteral("asm-io"), nullptr));
+        pLis = std::make_unique<AsmIoListener>(rig.pHub.get(), &dev, def);
+    }
+    ~IoTrigRig() { pLis.reset(); }   // 20261018 ZJH 先毁监听器再关设备
+    int out(int nLine) { return board.output(nLine); }   // 20261018 ZJH 线上的输出
+    // 20261018 ZJH 写序里某根线第一次写成某值是第几笔（没有 = -1）
+    static int indexOf(const std::vector<std::pair<int, int>>& vec, int nLine, int nValue) {
+        for (size_t i = 0; i < vec.size(); ++i) {
+            if (vec[i].first == nLine && vec[i].second == nValue) return static_cast<int>(i);
+        }
+        return -1;
+    }
+};
+
+}   // namespace
+
+TEST_CASE("Q13e-T4 io trigger: an action input fires the hub with source IO; busy, then OK before done; done clears when the inputs drop; OK holds until the next job") {
+    IoTrigRig r;
+    r.pLis->pollOnce();   // 20261018 ZJH 第一拍：清握手输出、进空闲
+    CHECK(r.out(1) == 0);
+    CHECK(r.out(2) == 0);
+    r.board.setInput(0, true);   // 20261018 ZJH 计算
+    r.pLis->pollOnce();
+    CHECK(r.out(1) == 1);   // 20261018 ZJH 忙
+    CHECK(r.out(2) == 0);
+    REQUIRE(r.rig.port.requests() == 1);
+    CHECK(overrideOf(r.rig.port.lastRequest(), trunk::kAction, QStringLiteral("action")).toInt() == 3);
+    CHECK(overrideOf(r.rig.port.lastRequest(), trunk::kAction, QStringLiteral("source")).toInt() == static_cast<int>(AsmSource::Io));
+    r.pLis->pollOnce();   // 20261018 ZJH 还没完成：不动
+    CHECK(r.out(1) == 1);
+    r.board.takeWriteLog();
+    r.rig.port.reply(RunOutcome::Done, computeOk(1.0, 2.0, 0.5));
+    r.pLis->pollOnce();
+    CHECK(r.out(3) == 1);   // 20261018 ZJH OK
+    CHECK(r.out(4) == 0);
+    CHECK(r.out(5) == 0);
+    CHECK(r.out(1) == 0);   // 20261018 ZJH 忙落
+    CHECK(r.out(2) == 1);   // 20261018 ZJH 完成
+    const auto vecLog = r.board.takeWriteLog();
+    const int nOkAt = IoTrigRig::indexOf(vecLog, 3, 1);     // 20261018 ZJH OK 置 1 的那一笔
+    const int nDoneAt = IoTrigRig::indexOf(vecLog, 2, 1);   // 20261018 ZJH 完成置 1 的那一笔
+    REQUIRE(nOkAt >= 0);
+    REQUIRE(nDoneAt >= 0);
+    CHECK(nOkAt < nDoneAt);   // 20261018 ZJH PLC 看到完成时结果一定写好了
+    CHECK(IoTrigRig::indexOf(vecLog, 1, 0) < nDoneAt);   // 20261018 ZJH 忙先落
+    // 20261018 ZJH 输入还按着：保持完成、不接下一单
+    r.pLis->pollOnce();
+    CHECK(r.rig.port.requests() == 1);
+    CHECK(r.out(2) == 1);
+    r.board.setInput(0, false);
+    r.pLis->pollOnce();
+    CHECK(r.out(2) == 0);   // 20261018 ZJH 撤了：完成清
+    CHECK(r.out(3) == 1);   // 20261018 ZJH OK 保持到下一单开始
+    // 20261018 ZJH 下一单（全流程）：开单先清 OK
+    r.board.setInput(1, true);
+    r.pLis->pollOnce();
+    CHECK(r.out(3) == 0);
+    CHECK(r.out(1) == 1);
+    REQUIRE(r.rig.port.requests() == 2);
+    CHECK(overrideOf(r.rig.port.lastRequest(), trunk::kAction, QStringLiteral("action")).toInt() == 5);
+}
+
+TEST_CASE("Q13e-T4 io trigger: an NG result sets NG, other failures set error, and a busy hub is answered error + done without running") {
+    IoTrigRig r;
+    r.pLis->pollOnce();
+    // 20261018 ZJH 超限：NG
+    r.board.setInput(0, true);
+    r.pLis->pollOnce();
+    r.rig.port.reply(RunOutcome::Done, {{QStringLiteral("超限与精度判定.ok"), v(false)}, {QStringLiteral("超限与精度判定.err"), v(static_cast<int>(AsmErr::OverRun))}}, false);
+    r.pLis->pollOnce();
+    CHECK(r.out(4) == 1);
+    CHECK(r.out(5) == 0);
+    CHECK(r.out(3) == 0);
+    CHECK(r.out(2) == 1);
+    r.board.setInput(0, false);
+    r.pLis->pollOnce();
+    // 20261018 ZJH 被中止：出错
+    r.board.setInput(0, true);
+    r.pLis->pollOnce();
+    r.rig.port.reply(RunOutcome::Aborted);
+    r.pLis->pollOnce();
+    CHECK(r.out(5) == 1);
+    CHECK(r.out(4) == 0);   // 20261018 ZJH 上一单的 NG 在开单时清了
+    CHECK(r.out(2) == 1);
+    r.board.setInput(0, false);
+    r.pLis->pollOnce();
+    // 20261018 ZJH 中枢被手动动作占着：不跑、出错 + 完成
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(r.rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    const int nBefore = r.rig.port.requests();
+    r.board.setInput(0, true);
+    r.pLis->pollOnce();
+    CHECK(r.rig.port.requests() == nBefore);
+    CHECK(r.out(5) == 1);
+    CHECK(r.out(2) == 1);
+    CHECK(r.out(1) == 0);
+}
+
+TEST_CASE("Q13e-T4 io trigger: a completion from another source between ours and the next beat does not wipe ours") {
+    IoTrigRig r;
+    r.pLis->pollOnce();
+    r.board.setInput(0, true);
+    r.pLis->pollOnce();
+    REQUIRE(r.out(1) == 1);
+    r.rig.port.reply(RunOutcome::Done, computeOk(1.0, 2.0, 0.0));   // 20261018 ZJH 我们这一单完成（还没轮到写线）
+    quint64 nUi = 0;   // 20261018 ZJH 界面抢着发一个动作、很快判 NG
+    AsmErr eErr = AsmErr::None;
+    QString strWhy;
+    REQUIRE(r.rig.pHub->fire(AsmRequest{AsmAction::Compute, AsmSource::Manual, -1, 0}, &nUi, &eErr, &strWhy));
+    r.rig.port.reply(RunOutcome::Done, {{QStringLiteral("超限与精度判定.ok"), v(false)}, {QStringLiteral("超限与精度判定.err"), v(static_cast<int>(AsmErr::OverRun))}}, false);
+    r.pLis->pollOnce();
+    CHECK(r.out(3) == 1);   // 20261018 ZJH 写的是我们那一单（OK），不是界面那单（NG）
+    CHECK(r.out(4) == 0);
+    CHECK(r.out(2) == 1);
+}
+
+TEST_CASE("Q13e-T4 io trigger: an input already high at start is answered error + done and not run; several inputs pick the lowest action code; after quiesce new actions are answered error + done") {
+    IoTrigRig r;
+    r.board.setInput(1, true);   // 20261018 ZJH 上次停机遗留的全流程
+    r.pLis->pollOnce();
+    CHECK(r.rig.port.requests() == 0);
+    CHECK(r.out(5) == 1);
+    CHECK(r.out(2) == 1);
+    r.pLis->pollOnce();
+    CHECK(r.rig.port.requests() == 0);   // 20261018 ZJH 按着不算新的一单
+    r.board.setInput(1, false);
+    r.pLis->pollOnce();
+    CHECK(r.out(2) == 0);
+    // 20261018 ZJH 计算（3）与拍目标（1）同时：取 1
+    r.board.setInput(0, true);
+    r.board.setInput(2, true);
+    r.pLis->pollOnce();
+    REQUIRE(r.rig.port.requests() == 1);
+    CHECK(overrideOf(r.rig.port.lastRequest(), trunk::kAction, QStringLiteral("action")).toInt() == 1);
+    CHECK(r.out(5) == 0);   // 20261018 ZJH 开单清了上一单的出错
+    r.rig.port.reply(RunOutcome::Aborted);
+    r.pLis->pollOnce();
+    r.board.setInput(0, false);
+    r.board.setInput(2, false);
+    r.pLis->pollOnce();
+    // 20261018 ZJH 拆工位中：不接、出错 + 完成
+    r.pLis->quiesce();
+    r.board.setInput(0, true);
+    r.pLis->pollOnce();
+    CHECK(r.rig.port.requests() == 1);
+    CHECK(r.out(5) == 1);
+    CHECK(r.out(2) == 1);
+}
+
+TEST_CASE("Q13e-T4 io trigger: stopping while busy writes the completion if it came, otherwise error + done; a read failure does nothing; a busy that cannot be written holds the job") {
+    {   // 20261018 ZJH 中枢一直没回：出错 + 完成
+        IoTrigRig r;
+        r.pLis->pollOnce();
+        r.board.setInput(0, true);
+        r.pLis->pollOnce();
+        REQUIRE(r.out(1) == 1);
+        r.pLis->stop();
+        CHECK(r.out(5) == 1);
+        CHECK(r.out(2) == 1);
+        CHECK(r.out(1) == 0);
+        r.pLis->stop();   // 20261018 ZJH 幂等
+    }
+    {   // 20261018 ZJH 完成已到、还没写：照常写回
+        IoTrigRig r;
+        r.pLis->pollOnce();
+        r.board.setInput(0, true);
+        r.pLis->pollOnce();
+        r.rig.port.reply(RunOutcome::Done, computeOk(1.0, 2.0, 0.0));
+        r.pLis->stop();
+        CHECK(r.out(3) == 1);
+        CHECK(r.out(2) == 1);
+    }
+    {   // 20261018 ZJH 读不到：这一拍不接；恢复后照接
+        IoTrigRig r;
+        r.pLis->pollOnce();
+        {
+            std::lock_guard<std::mutex> lock(r.board.mutex);
+            r.board.nFailReadLine = 1;
+        }
+        r.board.setInput(0, true);
+        r.pLis->pollOnce();
+        CHECK(r.rig.port.requests() == 0);
+        {
+            std::lock_guard<std::mutex> lock(r.board.mutex);
+            r.board.nFailReadLine = -1;
+        }
+        r.pLis->pollOnce();
+        CHECK(r.rig.port.requests() == 1);
+    }
+    {   // 20261018 ZJH 忙写不进：这一单不交中枢；写得进了才交
+        IoTrigRig r;
+        r.pLis->pollOnce();
+        {
+            std::lock_guard<std::mutex> lock(r.board.mutex);
+            r.board.nFailWriteLine = 1;
+        }
+        r.board.setInput(0, true);
+        r.pLis->pollOnce();
+        CHECK(r.rig.port.requests() == 0);
+        {
+            std::lock_guard<std::mutex> lock(r.board.mutex);
+            r.board.nFailWriteLine = -1;
+        }
+        r.pLis->pollOnce();
+        CHECK(r.rig.port.requests() == 1);
+        CHECK(r.out(1) == 1);
+    }
+}
+
+TEST_CASE("Q13e-T4 io trigger: the polling thread runs a whole exchange; start refuses twice and refuses a closed device") {
+    IoTrigRig r;
+    REQUIRE(r.pLis->start(nullptr));
+    QString strErr;
+    CHECK_FALSE(r.pLis->start(&strErr));
+    CHECK_FALSE(strErr.isEmpty());
+    // 20261018 ZJH 等第一拍走完（它把握手输出全写一遍 0）再置输入——第一拍就看到 1 会当成上次遗留、回出错 + 完成
+    REQUIRE(waitUntil([&] { return !r.board.takeWriteLog().empty(); }));
+    r.board.setInput(0, true);
+    REQUIRE(waitUntil([&] { return r.rig.port.hasPending(); }));
+    r.rig.port.reply(RunOutcome::Done, computeOk(1.0, 2.0, 0.0));
+    REQUIRE(waitUntil([&] { return r.out(2) == 1; }));
+    CHECK(r.out(3) == 1);
+    r.board.setInput(0, false);
+    REQUIRE(waitUntil([&] { return r.out(2) == 0; }));
+    r.pLis->stop();
+    // 20261018 ZJH 设备没开：拒
+    quartz::vision::IoDevice closed(quartz::test::memIoVTable(), QStringLiteral("IO9"));
+    AsmIoListener lis(r.rig.pHub.get(), &closed, ioTrigDef());
+    CHECK_FALSE(lis.start(&strErr));
+    CHECK_FALSE(strErr.isEmpty());
+}
+
+// 20261018 ZJH Q13e 评审修正（review-a / review-b）：读不到输入时完成照写、第一拍先清握手输出、写失败不置完成、忙落回、NG 码、拆工位窗口里 fire 的那一单当场中止
+TEST_CASE("Q13e review io trigger: a completion is written even while the inputs cannot be read (A-M3); the first beat clears handshake outputs left high even if it cannot read (L5)") {
+    {
+        IoTrigRig r;
+        r.pLis->pollOnce();
+        r.board.setInput(0, true);
+        r.pLis->pollOnce();
+        REQUIRE(r.out(1) == 1);
+        {
+            std::lock_guard<std::mutex> lock(r.board.mutex);
+            r.board.bFailRead = true;   // 20261018 ZJH 输入模块掉了、输出模块好的
+        }
+        r.rig.port.reply(RunOutcome::Done, computeOk(1.0, 2.0, 0.0));
+        r.pLis->pollOnce();
+        CHECK(r.out(3) == 1);           // 20261018 ZJH OK
+        CHECK(r.out(2) == 1);           // 20261018 ZJH 完成
+        CHECK(r.out(1) == 0);
+    }
+    {
+        quartz::test::MemIoBoard& b = quartz::test::memIoFresh("asm-io");
+        {
+            std::lock_guard<std::mutex> lock(b.mutex);
+            b.vecOut[2] = 1;            // 20261018 ZJH 上次停线留在线上的完成 / OK
+            b.vecOut[3] = 1;
+            b.bFailRead = true;
+        }
+        quartz::vision::IoDevice dev(quartz::test::memIoVTable(), QStringLiteral("IO1"));
+        REQUIRE(dev.open(QStringLiteral("asm-io"), nullptr));
+        HubRig rig;
+        AsmIoListener lis(rig.pHub.get(), &dev, ioTrigDef());
+        lis.pollOnce();                 // 20261018 ZJH 读不到也先清
+        CHECK(b.output(2) == 0);
+        CHECK(b.output(3) == 0);
+        CHECK(rig.port.requests() == 0);
+    }
+}
+
+TEST_CASE("Q13e review io trigger: with an OK write failing, done is not set until the next beat writes OK (L4); a busy that could not be written falls back when the input drops (L7); not converged and recheck out of tolerance are NG (T2)") {
+    {
+        IoTrigRig r;
+        r.pLis->pollOnce();
+        r.board.setInput(0, true);
+        r.pLis->pollOnce();
+        {
+            std::lock_guard<std::mutex> lock(r.board.mutex);
+            r.board.nFailWriteLine = 3;   // 20261018 ZJH OK 线写不进
+        }
+        r.rig.port.reply(RunOutcome::Done, computeOk(1.0, 2.0, 0.0));
+        r.pLis->pollOnce();
+        CHECK(r.out(2) == 0);             // 20261018 ZJH 结果没写好：先不置完成
+        {
+            std::lock_guard<std::mutex> lock(r.board.mutex);
+            r.board.nFailWriteLine = -1;
+        }
+        r.pLis->pollOnce();
+        CHECK(r.out(3) == 1);
+        CHECK(r.out(2) == 1);
+    }
+    {
+        IoTrigRig r;
+        r.pLis->pollOnce();
+        r.board.setInput(0, true);        // 20261018 ZJH 先做成一单：OK = 1
+        r.pLis->pollOnce();
+        r.rig.port.reply(RunOutcome::Done, computeOk(1.0, 2.0, 0.0));
+        r.pLis->pollOnce();
+        r.board.setInput(0, false);
+        r.pLis->pollOnce();
+        REQUIRE(r.out(3) == 1);
+        {
+            std::lock_guard<std::mutex> lock(r.board.mutex);
+            r.board.nFailWriteLine = 3;   // 20261018 ZJH 下一单开单时清 OK 写不进：忙已写成 1、这一单没交中枢
+        }
+        r.board.setInput(0, true);
+        r.pLis->pollOnce();
+        CHECK(r.rig.port.requests() == 1);
+        CHECK(r.out(1) == 1);
+        {
+            std::lock_guard<std::mutex> lock(r.board.mutex);
+            r.board.nFailWriteLine = -1;
+        }
+        r.board.setInput(0, false);       // 20261018 ZJH PLC 撤了
+        r.pLis->pollOnce();
+        CHECK(r.out(1) == 0);             // 20261018 ZJH 忙落回 0（不挂着一个没交出去的忙）
+        CHECK(r.rig.port.requests() == 1);
+    }
+    for (const AsmErr e : {AsmErr::NotConverged, AsmErr::RecheckOutOfTol}) {
+        CAPTURE(static_cast<int>(e));
+        IoTrigRig r;
+        r.pLis->pollOnce();
+        r.board.setInput(0, true);        // 20261018 ZJH 计算（判定节点报这个码）
+        r.pLis->pollOnce();
+        r.rig.port.reply(RunOutcome::Done, {{QStringLiteral("超限与精度判定.ok"), v(false)}, {QStringLiteral("超限与精度判定.err"), v(static_cast<int>(e))}}, false);
+        r.pLis->pollOnce();
+        CHECK(r.out(4) == 1);             // 20261018 ZJH NG
+        CHECK(r.out(5) == 0);
+    }
+}
+
+TEST_CASE("Q13e review io trigger: an action fired inside the quiesce window is aborted at once (A-M7)") {
+    IoTrigRig r;
+    r.pLis->pollOnce();
+    // 20261018 ZJH 只给用例的钩子：过了 quiesce 检查、发动作之前，拆工位的人恰好 quiesce + 中止中枢
+    r.pLis->setBeforeFireForTest([&r] {
+        r.pLis->quiesce();
+        r.rig.pHub->abort();
+    });
+    r.board.setInput(0, true);
+    r.pLis->pollOnce();
+    REQUIRE(r.rig.port.requests() == 1);
+    CHECK_FALSE(r.rig.port.aborted().isEmpty());   // 20261018 ZJH 发出去的这一单当场中止了
+    r.rig.port.reply(RunOutcome::Aborted);
+    r.pLis->pollOnce();
+    CHECK(r.out(5) == 1);
+    CHECK(r.out(2) == 1);
+}
+
+// 20261018 ZJH Q13e 变异 L5（评审 A-M3）：同一个监听器停了再起——stop 不清握手输出的值、start 只把相位拨回第一拍；
+// 第一拍必须把上一单留下的 OK 清 0（新建的监听器标志本来就是 0，照不出这一条）
+TEST_CASE("Q13e review io trigger: a listener started again after a stop clears the OK left by its previous job on the first beat (L5)") {
+    IoTrigRig r;
+    r.pLis->pollOnce();                  // 20261018 ZJH 第一拍：进空闲
+    r.board.setInput(0, true);           // 20261018 ZJH 计算
+    r.pLis->pollOnce();                  // 20261018 ZJH 忙、交中枢
+    r.rig.port.reply(RunOutcome::Done, computeOk(1.0, 2.0, 0.0));
+    r.pLis->pollOnce();                  // 20261018 ZJH OK、完成
+    REQUIRE(r.out(3) == 1);
+    r.board.setInput(0, false);
+    r.pLis->pollOnce();                  // 20261018 ZJH 撤了：完成落、回空闲（OK 保持到下一单）
+    REQUIRE(r.out(2) == 0);
+    REQUIRE(r.out(3) == 1);
+    r.pLis->stop();                      // 20261018 ZJH 停（没起过线程：只置停止旗）
+    QString strErr;
+    REQUIRE_MESSAGE(r.pLis->start(&strErr), strErr.toStdString());   // 20261018 ZJH 再起：拨回第一拍
+    QElapsedTimer t;
+    t.start();
+    while (r.out(3) != 0 && t.elapsed() < 3000) QThread::msleep(2);   // 20261018 ZJH 等第一拍
+    CHECK(r.out(3) == 0);                // 20261018 ZJH 上一单的 OK 第一拍就清了
+    r.pLis->stop();
+}
+
+// 20261026 ZJH P2-g1（裁定 P2g-5）：要算偏差的动作（计算 / 全流程 / 复检）在这个品种下有目标+对象位置没设基准——换完品种当场拒（19、点名位置），不下发、不忙；拍照照发
+TEST_CASE("P2-g1 hub: a compute, full or recheck with a target+object position lacking a reference for the product is refused with 19 after the product switch; shots still go") {
+    QTemporaryDir tmp;
+    AssemblyDef def;
+    def.lstProducts = {QStringLiteral("A"), QStringLiteral("B")};
+    AsmPosition p;
+    p.strName = QStringLiteral("上料1");
+    p.strCamera = QStringLiteral("相机1");
+    p.eRole = AsmRole::TargetRef;
+    p.nPoint = 1;
+    p.strStation = QStringLiteral("装配1·上料1");
+    def.vecPositions = {p};
+    auto pRt = std::make_shared<AsmRuntime>(QStringLiteral("装配1"), def, tmp.path() + QStringLiteral("/装配1"));
+    QStringList lstWarn;
+    pRt->open(&lstWarn);
+    FakeRunPort port;
+    AsmTriggerHub hub(pRt, &port);
+    pRt->vars().update([](AsmVarsData& d) { d.mapRefs.insert(QStringLiteral("装配1·上料1"), AsmRefPose{320.0, 240.0, 0.0, QStringLiteral("相机1")}); });   // 20261026 ZJH 品种 A 设了
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(hub.fire(AsmRequest{AsmAction::Compute, AsmSource::Plc, 0, 0}, &nReq, &eErr, &strMsg));
+    port.reply(RunOutcome::Done);
+    for (AsmAction e : {AsmAction::Compute, AsmAction::Full, AsmAction::Recheck}) {
+        INFO(static_cast<int>(e));
+        CHECK_FALSE(hub.fire(AsmRequest{e, AsmSource::Plc, 1, 0}, &nReq, &eErr, &strMsg));   // 20261026 ZJH 品种 B 没设
+        CHECK(eErr == AsmErr::NoReference);
+        CHECK(strMsg.contains(QStringLiteral("上料1")));
+        CHECK_FALSE(hub.busy());
+    }
+    CHECK(pRt->def().nProduct == 1);   // 20261026 ZJH 品种照换（基准随品种：换完才判）
+    CHECK(port.requests() == 1);
+    REQUIRE(hub.fire(AsmRequest{AsmAction::Object, AsmSource::Plc, 1, 0}, &nReq, &eErr, &strMsg));   // 20261026 ZJH 拍对象照发
+    CHECK(port.requests() == 2);
 }

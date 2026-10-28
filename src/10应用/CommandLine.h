@@ -1,4 +1,5 @@
 #pragma once
+#include "Logger.h"   // 20261021 ZJH HC13-P5：LogLevel
 #include <QString>
 #include <QStringList>
 
@@ -21,10 +22,17 @@ struct CommandLineOptions {
     // 20260929 ZJH 讲义精读 P4：非空 = 一次性生成本机 FFT 优化数据（逐个图幅 optimize_rft_speed）写进
     // <root>/config/halcon_fft_optimization.dat 后退出；之后每次启动自动读。值是「宽x高,宽x高」
     QString strOptimizeFft;
+    // 20261021 ZJH HC13-P5（设计 R5-4）：--log-level 给的级别（小写；空 = 没给，按环境变量 QUARTZ_LOG_LEVEL，再缺省 info）
+    QString strLogLevel;
     bool    bValid    = true;
     QString strError;
 };
 
 CommandLineOptions parseCommandLine(const QStringList& args);
+
+// 20261021 ZJH HC13-P5：级别文字 → 级别（trace / debug / info / warn(ing) / error，不分大小写）；认不出返回假
+bool logLevelFromText(const QString& strText, foundation::LogLevel* pOut);
+// 20261021 ZJH HC13-P5：定日志级别——命令行优先、其次环境变量（认不出当没设）、再缺省 Info；*pFrom 写来源（只进日志）
+foundation::LogLevel resolveLogLevel(const QString& strArg, const QString& strEnv, QString* pFrom);
 
 }

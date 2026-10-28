@@ -62,3 +62,30 @@ TEST_CASE("过期帧占比超千分之一判失败") {
     // 两个字（实际文案见 SoakVerdict.cpp 的 "过期帧占比 %1%（增量 %2 / 总帧 %3）达到或超过 0.1% 阈值"）
     CHECK(r.lstFailures.join(' ').contains("过期"));
 }
+
+// 20261021 ZJH HC13-P4（设计 R4-1）：判据⑤看私有提交——工作集被系统回收回落时，私有提交还在涨，原来会判过（看的是工作集）
+TEST_CASE("HC13-soak-private-bytes: criterion 5 follows private bytes when they are sampled") {
+    auto v = healthy(60);
+    for (int i = 0; i < 60; ++i) {
+        v[i].nRssBytes = 200000000ull - i * 100000ull;                       // 20261021 ZJH 工作集一路回落（系统在回收）
+        v[i].nPrivateBytes = 300000000ull + (i >= 30 ? (i - 30) * 1000000ull : 0);   // 20261021 ZJH 私有提交第 5 分钟后涨了 +10%
+    }
+    const SoakVerdict r = soakVerdict(v, 500000);
+    CHECK_FALSE(r.bPass);                                                     // 20261021 ZJH 看私有提交：判泄漏
+    CHECK(r.lstFailures.join(' ').contains(QStringLiteral("私有提交")));
+    CHECK(r.strSummary.contains(QStringLiteral("私有提交")));
+    auto w = healthy(60);                                                     // 20261021 ZJH 没采私有提交（老采样）：退回工作集，健康序列照样过
+    const SoakVerdict r2 = soakVerdict(w, 500000);
+    CHECK(r2.bPass);
+    CHECK(r2.strSummary.contains(QStringLiteral("工作集")));
+}
+
+// 20261021 ZJH HC13-P4：判据②把采集队列满丢的（SPSC）也算进去——池从没借空、但采集队列一直满着丢帧，原来判过
+TEST_CASE("HC13-soak-spsc-counted: criterion 2 counts lock-free queue drops as acquisition losses") {
+    auto v = healthy(60);
+    v.last().nSpscDropped = 50;                                               // 20261021 ZJH 50 / 5400 ≈ 0.9%
+    const SoakVerdict r = soakVerdict(v, 500000);
+    CHECK_FALSE(r.bPass);
+    CHECK(r.lstFailures.join(' ').contains(QStringLiteral("采集队列满")));
+    CHECK(soakVerdict(healthy(60), 500000).bPass);                            // 20261021 ZJH 没丢：照过
+}

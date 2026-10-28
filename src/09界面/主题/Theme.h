@@ -1,5 +1,6 @@
 #pragma once
 #include "ThemeTokens.h"
+#include <QFont>     // 20261022 ZJH 界面 P1-a：appFont 的返回类型
 #include <QObject>
 
 namespace quartz::ui {
@@ -16,11 +17,15 @@ public:
     ThemeKind current() const { return m_tokens.kind; }
     const ThemeTokens& tokens() const { return m_tokens; }
     static QString buildStyleSheet(const ThemeTokens& t);   // 20260906 ZJH 纯函数，测试直接调
+    static QFont appFont(const ThemeTokens& t);              // 20261022 ZJH 界面 P1-a：应用正文字体（字族 + 正文字号），apply 里设给 QApplication
     static void setSettingsScope(const QString& strOrg, const QString& strApp);   // 20260906 ZJH 测试用：换到临时作用域，不污染用户设置
 signals:
     void changed(const quartz::ui::ThemeTokens& tokens);
 private:
     Theme() = default;
+    // 20261022 ZJH 界面 P1-f：对话框的系统标题栏随主题深浅（Windows 上设 DWM 深色标题栏属性；只动标题栏，不碰控件的原生画法）
+    static void installTitleBarFollower();   // 装应用级事件过滤：顶层窗口显示时套一次（只装一次）
+    static void applyTitleBars(bool bDark);  // 此刻已显示的顶层窗口跟着换（切主题时）
     ThemeTokens m_tokens = darkTokens();
     static QString s_strOrg, s_strApp;
 };

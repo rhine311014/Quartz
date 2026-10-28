@@ -1175,11 +1175,82 @@ TEST_CASE("Q6R-B patrol uses the patrolled station's thresholds, leaves the page
     {
         PrecisionPageController ctlFresh;
         ctlFresh.setHooks(h);
+        // 20261019 ZJH Q14b 评审 B-D1：工位表空的控制器也说得出生产中第一个能巡的工位（现取），且不动页面的表
+        QString strWhyFresh;
+        CHECK(ctlFresh.productionPatrolEntry(QString(), &strWhyFresh).strName == QStringLiteral("Insp"));   // 20261019 ZJH 没有停线提醒的检测工位：能巡
+        CHECK(strWhyFresh.isEmpty());
+        CHECK(ctlFresh.stations().isEmpty());
         bDone = false;
         REQUIRE(ctlFresh.runGoldenPatrol(QStringLiteral("Asm"), fnDone, &strErr));
         REQUIRE(pumpFor([&] { return bDone; }, 10000));
         CHECK(bPass);
         CHECK(ctlFresh.currentStation().isEmpty());
+    }
+    // 20261019 ZJH Q14b 评审 B-D1 / A-S1：生产中巡哪个——没有对象的工位跳过；带停线提醒的检测工位跳过（指名它就说那句提醒）；
+    // 装配工位照巡；指名找不到的说找不到；没接钩子、表也空 = 一个都巡不了
+    {
+        PrecisionPageController ctlSkip;
+        PrecisionPageHooks hSkip = h;
+        hSkip.fnStations = [] {
+            PrecisionStationEntry eEmpty;   // 20261019 ZJH 一个没有对象的工位排在最前
+            eEmpty.strName = QStringLiteral("Empty");
+            PrecisionStationEntry eIo;      // 20261019 ZJH 一个带停线提醒的检测工位（IO 触发）排第二
+            eIo.strName = QStringLiteral("IoInsp");
+            PrecisionTarget tIo;
+            tIo.strStation = QStringLiteral("IoInsp");
+            tIo.strLabel = QStringLiteral("IoInsp");
+            eIo.vecTargets << tIo;
+            eIo.strNote = QStringLiteral("IO 触发的工位：先停线再测");
+            QVector<PrecisionStationEntry> vec{eEmpty, eIo};
+            vec += twoStationTable();   // 20261019 ZJH 再后面：Insp（检测、没有提醒）、Asm（装配）
+            return vec;
+        };
+        ctlSkip.setHooks(hSkip);
+        QString strWhy;
+        CHECK(ctlSkip.productionPatrolEntry(QString(), &strWhy).strName == QStringLiteral("Insp"));   // 20261019 ZJH 跳过空的与带提醒的
+        CHECK(strWhy.isEmpty());
+        strWhy.clear();
+        CHECK(ctlSkip.productionPatrolEntry(QStringLiteral("IoInsp"), &strWhy).strName.isEmpty());   // 20261019 ZJH 指名带提醒的：巡不了
+        CHECK(strWhy.contains(QStringLiteral("IoInsp")));
+        CHECK(strWhy.contains(QStringLiteral("先停线再测")));   // 20261019 ZJH 原因里带那句提醒
+        strWhy.clear();
+        CHECK(ctlSkip.productionPatrolEntry(QStringLiteral("Empty"), &strWhy).strName.isEmpty());    // 20261019 ZJH 没有对象
+        CHECK(strWhy.contains(QStringLiteral("没有可巡检的对象")));
+        strWhy.clear();
+        const PrecisionStationEntry eAsm = ctlSkip.productionPatrolEntry(QStringLiteral("Asm"), &strWhy);   // 20261019 ZJH 装配工位：照巡
+        CHECK(eAsm.strName == QStringLiteral("Asm"));
+        CHECK(eAsm.vecTargets.size() == 2);
+        CHECK(strWhy.isEmpty());
+        CHECK(ctlSkip.productionPatrolEntry(QStringLiteral("Nope"), &strWhy).strName.isEmpty());   // 20261019 ZJH 找不到
+        CHECK(strWhy.contains(QStringLiteral("没有工位")));
+        PrecisionPageController ctlNone;
+        strWhy.clear();
+        CHECK(ctlNone.productionPatrolEntry(QString(), &strWhy).strName.isEmpty());   // 20261019 ZJH 一个都没有
+        CHECK(strWhy.contains(QStringLiteral("没有能在生产中巡检的工位")));
+    }
+    // 20261019 ZJH Q14b 评审 A-M1：巡检先现取工位表——页面的表是旧方案的（刷过一次之后钩子换了），同名工位用钩子此刻给的对象
+    {
+        PrecisionPageController ctlStale;
+        PrecisionPageHooks hOld = h;
+        hOld.fnStations = [] {   // 20261019 ZJH 旧方案：Insp 的对象标签叫 OldLabel
+            PrecisionStationEntry e;
+            e.strName = QStringLiteral("Insp");
+            PrecisionTarget t;
+            t.strStation = QStringLiteral("Insp");
+            t.strLabel = QStringLiteral("OldLabel");
+            e.vecTargets << t;
+            return QVector<PrecisionStationEntry>{e};
+        };
+        ctlStale.setHooks(hOld);
+        ctlStale.refreshStations();   // 20261019 ZJH 页面的表 = 旧方案
+        PrecisionPageHooks hNew = h;   // 20261019 ZJH 换型后钩子给新方案（twoStationTable：Insp 的对象标签叫 Insp）
+        ctlStale.setHooks(hNew);
+        bDone = false;
+        REQUIRE(ctlStale.runGoldenPatrol(QStringLiteral("Insp"), fnDone, &strErr));
+        REQUIRE(pumpFor([&] { return bDone; }, 10000));
+        INFO(strSummary.toStdString());
+        CHECK(strSummary.contains(QStringLiteral("没测成")));             // 20261019 ZJH Insp 没设金样：逐个点名没测成（点名用的是对象标签）
+        CHECK_FALSE(strSummary.contains(QStringLiteral("OldLabel")));   // 20261019 ZJH 没拿旧方案的对象
     }
     // ---- 借不到中枢：巡检逐个点名没测成、带中枢的原因 ----
     bRefuseBorrow = true;

@@ -256,3 +256,32 @@ TEST_CASE("ColorExtract 09-18: 容差 0 配二值输出当场拒绝；没有输�
     pOther->save(o2);
     CHECK(o2 == o);
 }
+
+TEST_CASE("Q16c-P4 color extract: split mode outputs the three channel images, gray mode converts to one gray image") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadColor(registry);
+    REQUIRE(pTool);
+    const HImage img = solidColor(200.0, 100.0, 50.0);
+    ParamSet ps;
+    ps.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
+    ps.set(QStringLiteral("mode"), QStringLiteral("split"));
+    QString strErr;
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable table;
+    table.setImage(QStringLiteral("图像源"), QStringLiteral("image"), img);
+    RunContext rc;
+    rc.pTable = &table;
+    ToolContext ctx(rc);
+    ctx.strNode = QStringLiteral("颜色提取");
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    CHECK(table.image(QStringLiteral("颜色提取.imageR")).GetGrayval(5, 5)[0].D() == doctest::Approx(200.0));
+    CHECK(table.image(QStringLiteral("颜色提取.imageG")).GetGrayval(5, 5)[0].D() == doctest::Approx(100.0));
+    CHECK(table.image(QStringLiteral("颜色提取.imageB")).GetGrayval(5, 5)[0].D() == doctest::Approx(50.0));
+    CHECK(table.image(QStringLiteral("颜色提取.image")).GetGrayval(5, 5)[0].D() == doctest::Approx(200.0));   // 20261021 ZJH image = R
+    CHECK(table.scalar(QStringLiteral("颜色提取.ok"))[0].toBool());
+    ps.set(QStringLiteral("mode"), QStringLiteral("gray"));
+    const Out o = runColor(pTool.get(), ps, img);
+    REQUIRE(o.st == ToolStatus::Ok);
+    CHECK(o.img.CountChannels().L() == 1);
+    CHECK(o.img.GetGrayval(5, 5)[0].D() == doctest::Approx(img.Rgb1ToGray().GetGrayval(5, 5)[0].D()));
+}

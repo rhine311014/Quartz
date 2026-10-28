@@ -49,7 +49,7 @@ const QString kHookKey = QStringLiteral("0-precision");   // 20261012 ZJH 拆工
 // 20261012 ZJH 快照：界面线程 prepare() 拍下，作业线程只读
 struct PrecisionWiring::Snapshot {
     QHash<QString, vision::StationRunner*> hashRunners;                    // 20261012 ZJH 工位 → 运行器（拆工位前有效；拆工位钩子先停体检）
-    QHash<QString, QString> hashCameras;                                   // 20261012 ZJH 工位 → 触发相机（空 = 文件 / 文件夹来源，用 fireTrigger）
+    QHash<QString, QStringList> hashCameras;                               // 20261012 ZJH 工位 → 触发相机（空 = 文件 / 文件夹来源，用 fireTrigger；20261026 ZJH P2-c1：多相机工位是整张表）
     QHash<QString, QString> hashCalibFiles;                                // 20261012 ZJH 检测工位 → 标定文件（方案里配的路径）
     QHash<QString, assembly::AsmTriggerHub*> hashHubs;                     // 20261012 ZJH 装配工位 → 中枢
     QHash<QString, std::shared_ptr<assembly::AsmRuntime>> hashRuntimes;    // 20261012 ZJH 装配工位 → 运行时（共享指针：拆了也不悬空）
@@ -89,8 +89,8 @@ void PrecisionWiring::prepare() {
         if (!pRunner) continue;
         pSnap->hashRunners.insert(strName, pRunner);
         const vision::StationDef& def = pRunner->def();
-        const bool bCamera = vision::frameSourceOf(def).kind == vision::FrameSourceKind::Camera && !def.lstCameras.isEmpty();
-        pSnap->hashCameras.insert(strName, bCamera ? def.lstCameras.first() : QString());   // 20261012 ZJH 装配器给工位接的触发戳的就是第一台相机
+        // 20261026 ZJH P2-c1 评审 I1：与装配器给工位接的触发同一张表（多相机工位要一起戳，原来只戳第一台、组凑不齐必超时）
+        pSnap->hashCameras.insert(strName, vision::stationTriggerCameras(def));
     }
     // 20261012 ZJH 标定文件、装配工位的中枢 / 运行时 / 正在跑的定义
     for (const vision::StationDef& st : m_sol.stations) {
@@ -225,7 +225,8 @@ vision::precision::PrecisionContext PrecisionWiring::contextOf(const ui::Precisi
         // 20261012 ZJH 评审 B-S1：走位三步测的是「平台走、Mark 跟着走」——只有对象位置、相机固定时 Mark 才随平台动
         //（目标 Mark 不随平台；相机随动时对象相对相机不动）
         // 20261012 ZJH Q9b-T5 标定点也跟着平台走（平台 / 机械手带进视野的 Mark）：只拍目标的相机靠它测走位几步
-        c.bMarkMoves = pPos && (pPos->eRole == assembly::AsmRole::Object || pPos->eRole == assembly::AsmRole::Calib) && pPos->eMount == assembly::AsmMount::Fixed;
+        // 20261026 ZJH P2-g1 目标+对象拍的也是随平台走的对象 Mark
+        c.bMarkMoves = pPos && (assembly::asmObjectSide(pPos->eRole) || pPos->eRole == assembly::AsmRole::Calib) && pPos->eMount == assembly::AsmMount::Fixed;
         // 20261012 ZJH 评审 A-M7：第 6 步读标定存下的逐点残差；旧版装配标定没存（同 fnCalibResidual 的判据）
         if (c.bHasCalib) {
             assembly::AsmCalibExtra ex;
@@ -294,7 +295,8 @@ bool PrecisionWiring::request(const QString& strStation, bool bGrabOnly, const Q
         *pErr = QCoreApplication::translate("PrecisionWiring", "工位「%1」没装起来（方案改过还没应用？）").arg(strStation);
         return false;
     }
-    const QString strCam = pSnap->hashCameras.value(strStation);   // 20261012 ZJH 空 = 文件 / 文件夹来源
+    const QStringList lstCams = pSnap->hashCameras.value(strStation);   // 20261026 ZJH 要戳的相机（空 = 文件 / 文件夹来源）
+    const QString strCam = lstCams.value(0);                            // 20261012 ZJH 空 = 文件 / 文件夹来源（多相机时是主帧那台，报文点名用）
     vision::RunRequest req;
     req.nReqId = m_nNextReqId.fetch_add(1);      // 20261012 ZJH 请求号
     req.bFire = false;                           // 20261012 ZJH 只上膛：下面走装配器的相机控制锁戳（与预览、重连互斥）
@@ -331,7 +333,20 @@ bool PrecisionWiring::request(const QString& strStation, bool bGrabOnly, const Q
         while (true) {
             bool bBusy = false;
             QString strTrig;
-            if (m_sa.triggerCamera(strCam, kSliceMs, &strTrig, &bBusy)) break;   // 20261012 ZJH 戳出去了
+            if (lstCams.size() > 1) {   // 20261026 ZJH P2-c1：多相机工位一起戳（并行软触发，控制锁一次）
+                QVector<SolutionAssembler::CameraFireResult> vecRes;   // 20261026 ZJH 逐台结果
+                if (m_sa.triggerCameras(lstCams, kSliceMs, &vecRes, &bBusy)) {   // 20261026 ZJH 锁拿到了
+                    QStringList lstBad;   // 20261026 ZJH 没戳出去的（原因）
+                    for (const auto& r : vecRes) {
+                        if (!r.bOk) lstBad << r.strErr;
+                    }
+                    if (lstBad.isEmpty()) break;   // 20261026 ZJH 全戳出去了
+                    strTrig = lstBad.join(QStringLiteral("；"));   // 20261026 ZJH 有一台没戳出去：这一组凑不齐，当场撤（下面）   // i18n: skip（分隔符）
+                    bBusy = false;
+                }
+            } else if (m_sa.triggerCamera(strCam, kSliceMs, &strTrig, &bBusy)) {
+                break;   // 20261012 ZJH 戳出去了
+            }
             if (!bBusy || m_bClosing.load() || tLock.elapsed() >= kLockWaitMs) {
                 pRunner->abortRequest(req.nReqId);
                 *pErr = QCoreApplication::translate("PrecisionWiring", "没触发相机 %1：%2")

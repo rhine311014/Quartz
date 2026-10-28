@@ -13,6 +13,7 @@
 #include "ThemeTokens.h"
 
 #include <QColor>
+#include <QHash>     // 20261019 ZJH Q13f 评审 B-I5：SlaveLineAlarms 按链路记上一份
 #include <QString>
 
 namespace quartz::ui {
@@ -33,6 +34,24 @@ LinkStatusStyle linkStatusStyle(link::SessionState state, const ThemeTokens& tok
 // 20260914 ZJH 一条链路的完整 chip 文案（链路名 + 状态）。链路名可能很长（从机主机名），
 // 由调用方决定截不截；本函数只管拼
 QString linkChipText(const QString& strLink, link::SessionState state);
+
+// 20261018 ZJH Q13f-T5（设计 2026-10-18-quartz-q13f-master-slave-design R9）：从机产线状态那一截，链路已上线时接在链路状态后面。
+// 不在线：空（链路状态已经说了）；在线但不知道（老版本从机、刚上线还没心跳）：「状态未知」；知道：状态位的那个词（运行中 / 就绪 / 出错 / 已接管 / 停机…）
+QString slaveLineText(link::SessionState state, bool bKnown, quint16 nBits);
+// 20261018 ZJH Q13f-T5：从机产线要不要人去看（在线、知道、出错或停机）——状态条把这条链路的字变红
+// 20261019 ZJH Q13f 评审 A-M2：只认出错——停机报不到主机（从机停机时链路随之拆掉，主机看到的是离线），与报警台账同一口径
+bool slaveLineAlarming(link::SessionState state, bool bKnown, quint16 nBits);
+
+// 20261019 ZJH Q13f 评审 B-I5：主机报警台账「从机出错」的去重（原来写在 main 的 lambda 里，没有用例）。按链路名记上一份**知道的**状态位：
+// 刚进出错态回真（报一次），一直出错不重报；不知道（离线、刚上线还没心跳）不判、也不改记着的——重连后同一个出错态不重报。
+// 停机不报（同 slaveLineAlarming）。主线程用（组合根的槽里按值放一个）
+class SlaveLineAlarms {
+public:
+    bool raiseOnChange(const QString& strLink, bool bKnown, int nBits);   // 20261019 ZJH 这一份要不要进报警台账
+
+private:
+    QHash<QString, int> m_mapLast;   // 20261019 ZJH 链路名 → 上一份知道的状态位
+};
 
 // 20260914 ZJH 件号错位那一句。**这是整套里最要紧的一句话**——架构线文档 §2① 的原话：
 // 件号一旦错位，每条记录看着都正常、汇总照样"凑齐"，只是凑的是别的件的数据，

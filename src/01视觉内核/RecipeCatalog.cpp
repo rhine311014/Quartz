@@ -9,6 +9,7 @@
 #include <QSet>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 #include "FileFormat.h"       // 20261015 ZJH Q13b 评审 B-Q5：更新版本的程序存的文件不改写
+#include "AtomicFile.h"       // 20261021 ZJH HC13-P1（评审 B-I5）：backupPathOf（主文件坏了按备份列出）
 
 namespace quartz::vision {
 
@@ -205,6 +206,24 @@ QVector<RecipeInfo> scanRecipes(const QString& strDir, QStringList* pErrors, con
         RecipeInfo info;
         QString strErr;
         if (!readRecipeInfo(fi.absoluteFilePath(), &info, &strErr)) {
+            // 20261021 ZJH HC13-P1（评审 B-I5）：主文件读不了、旁边的 .bak 读得了——按备份列进方案库（路径仍是主文件：换型 / PLC 按号准备时
+            // 装载器读主文件，内容坏了就退 .bak 并报警）。原来坏的那一份从方案库里直接消失，按号换型根本走不到退备份那一步
+            RecipeInfo infoBak;   // 20261021 ZJH 从备份读到的
+            QString strBakErr;    // 20261021 ZJH 备份也读不了的原因（不报：报主文件的）
+            if (QFileInfo::exists(foundation::backupPathOf(fi.absoluteFilePath()))
+                && readRecipeInfo(foundation::backupPathOf(fi.absoluteFilePath()), &infoBak, &strBakErr) && infoBak.bIsRecipe) {
+                infoBak.strPath = fi.absoluteFilePath();   // 20261021 ZJH 路径指回主文件
+                // 20261021 ZJH 文件里没写 name 时名字按「备份」的文件名兜底成了「x.json」/「x.recipe.json」——按主文件名重算（同 readRecipeInfo 的口径）
+                if (infoBak.strName == QFileInfo(foundation::backupPathOf(fi.absoluteFilePath())).completeBaseName()) {
+                    const QString strFile = fi.fileName();   // 20261021 ZJH 主文件名
+                    infoBak.strName = strFile.endsWith(QStringLiteral(".recipe.json"), Qt::CaseInsensitive)
+                                          ? strFile.left(strFile.size() - static_cast<int>(qstrlen(".recipe.json")))
+                                          : fi.completeBaseName();
+                }
+                if (pErrors) *pErrors << QCoreApplication::translate("RecipeCatalog", "%1（按备份列出，换型时从备份载入）").arg(strErr);
+                vec.push_back(infoBak);
+                continue;
+            }
             // 20260914 ZJH 一份坏方案不该让整个列表打不开：跳过它，把原因交给调用方。
             // 也**不能**静默跳过——用户会以为文件丢了去翻备份，而其实只是少了一个逗号
             if (pErrors) *pErrors << strErr;

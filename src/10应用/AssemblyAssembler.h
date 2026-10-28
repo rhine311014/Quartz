@@ -5,6 +5,7 @@
 // 顺序（与 AlignAssembler 同法）：prepare（SolutionAssembler::build 之前：虚拟场景画参考图与首帧、补真标定）→ SolutionAssembler::build →
 // build（取运行器与通信通道）→ SolutionAssembler::startAll → start（起 PLC 轮询）。拆工位之前（装配器的钩子）先停轮询、中止在跑的动作、等它收尾
 #include "AlignAssembler.h"         // BvChannelWordIo（通信通道 → 字读写）
+#include "AsmIoListener.h"         // 20261018 ZJH Q13e-T4 数字 I/O 触发
 #include "AsmPlcPoller.h"
 #include "AsmRobotListener.h"      // 20261012 ZJH Q9a-T4 机器人请求
 #include "AsmRuntime.h"
@@ -92,6 +93,7 @@ private:
         std::unique_ptr<TextLineIo>                 pRobotIo;     // 20261012 ZJH Q9a-T3 机械手运动输出的文本行读写
         std::unique_ptr<TextLineIo>                 pReqIo;       // 20261012 ZJH Q9a-T4 机器人请求的文本行读写
         std::unique_ptr<assembly::AsmRobotListener> pListener;    // 20261012 ZJH Q9a-T4 机器人请求监听（声明在中枢、读写之后：先于它们析构）
+        std::unique_ptr<assembly::AsmIoListener>    pIoListener;  // 20261018 ZJH Q13e-T4 数字 I/O 触发（借装配器这一代的 IO 设备；声明在中枢之后：先于它析构）
     };
     Slot* slotOf(const QString& strStation) const;
     QString dataDirOf(const QString& strStation) const;   // recipes/assembly/<工位>

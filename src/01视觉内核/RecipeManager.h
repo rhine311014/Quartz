@@ -30,6 +30,7 @@ public:
     using StartAllFn = std::function<bool(QString* pErr)>;
 
     // 20260914 ZJH strCurrentPath 是启动时那份方案的来源路径（main.cpp 已经知道它）。
+    // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     // 空串 = 内建缺省方案，此时换型仍可用，只是"回滚目标"退化成内存里那份快照
     RecipeManager(Solution& solution, const QString& strCurrentPath, QObject* pParent = nullptr);
 
@@ -134,7 +135,10 @@ public:
     // ③**把资产拷一份**给新配方独用。
     // 第③件是必须的：不拷的话两份配方指着同一批模型文件，在新配方上重训模板会把旧配方弄坏——
     // 而"切回旧配方也能生产旧型号"正是用户提这件事的初衷
-    bool saveAsRecipe(const QString& strNewName, QString* pErr);
+    // 20261024 ZJH P2-a4「＋ 新建配方…」两种起点：照抄当前（就是另存为，上面三件事全做）/ 全部用缺省（流程照样落盘，配方里一个参数都不写——
+    // 合成时各节点按规格缺省、标「本配方尚未设定」；不拷资产，没有参数引用它们）。*pNewPath 交回新配方文件
+    enum class RecipeStart { CopyCurrent, AllDefaults };
+    bool saveAsRecipe(const QString& strNewName, QString* pErr, RecipeStart eStart = RecipeStart::CopyCurrent, QString* pNewPath = nullptr);
 
     // 20260925 ZJH B2：**同一流程的其它配方里，谁存着「工位/节点」的参数**（改节点名之前点名用）。
     // 20260925 ZJH P3 复查 R7：也算上「没存它的参数、但别的节点引用了它」的配方（改名后那些引用失效，切过去判 NG）。
@@ -196,6 +200,7 @@ private:
 // 抽成自由函数是为了能被单元用例直接钉住：两个窗口都是 QWidget，测试进程只有 QCoreApplication，
 // 建部件会当场中止，而这条判据是纯字符串逻辑，可以真跑。
 //   strCurrentRecipePath —— RecipeManager::currentPath()，换过型就是新那份（可能为空）
+// 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
 //   strStartupPath       —— 启动时 main.cpp 算出来的那个路径（可能为空 = 内建缺省方案）
 // 返回空串表示"用 Solution::defaultPath()"，由调用方兜底（保持与既有 closeEvent 一致的口径）
 QString solutionSavePath(const QString& strCurrentRecipePath, const QString& strStartupPath);
