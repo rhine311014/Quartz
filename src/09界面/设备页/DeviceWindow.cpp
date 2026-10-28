@@ -14,6 +14,8 @@
 #include "MotionAbi.h"        // 20261014 ZJH Q11b-T5 运动页的状态位（QUARTZ_MOTION_ST_*）
 #include "Solution.h"
 #include "Theme.h"            // 20261022 ZJH 界面 P1-e：出错红取主题的 NG 文字色（原来写死 #d9534f）
+#include "IconNames.h"        // 20261028 ZJH P3-b：点动按钮的图标名
+#include "Icons.h"            // 20261028 ZJH P3-b：themedIcon
 #include "AcqSequenceListModel.h"   // 20261014 ZJH Q10c-T4 采集序列页的纯逻辑
 #include "AcqSequence.h"            // 20261014 ZJH Q10c-T4 导入后的问题（acqSequenceProblemsIn）
 #include "AssemblyDef.h"           // 20261014 ZJH Q10c-T4 导入后看有没有装配工位引用这条序列（引用着才重装）
@@ -1427,8 +1429,11 @@ void DeviceWindow::onMotionSelected() {
         pGrid->addWidget(pState, k, 3);
         // 20261014 ZJH − / + 两颗（能不能按由 updateMotionButtons 定）
         for (const int nSign : {-1, 1}) {
-            auto* pBtn = new QPushButton(nSign < 0 ? QStringLiteral("−") : QStringLiteral("+"), pAxisBox);
-            pBtn->setToolTip(tr("轴 %1 按步长点动").arg(k));
+            auto* pBtn = new QPushButton(pAxisBox);                                                            // 20261028 ZJH P3-b：只有图标（原 − / + 字）
+            pBtn->setIcon(themedIcon(QString::fromLatin1(nSign < 0 ? icons::kRemove : icons::kAdd)));         // 20261028 ZJH P3-b：减号 / 加号图标
+            pBtn->setIconSize(QSize(16, 16));                                                                  // 20261028 ZJH 16 逻辑像素
+            pBtn->setToolTip(nSign < 0 ? tr("轴 %1 往负向按步长点动").arg(k) : tr("轴 %1 往正向按步长点动").arg(k));   // 20261028 ZJH 只有图标：悬停说清方向
+            pBtn->setAccessibleName(pBtn->toolTip());                                                          // 20261028 ZJH 读屏说的与悬停同一句
             connect(pBtn, &QPushButton::clicked, this, [this, strDev, k, nSign] { onMotionJog(strDev, k, nSign); });
             pGrid->addWidget(pBtn, k, nSign < 0 ? 4 : 5);
             m_vecMotionJog << pBtn;

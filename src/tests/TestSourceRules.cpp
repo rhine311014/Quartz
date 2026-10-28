@@ -7,15 +7,18 @@
 //   ③ 界面层（07 / 08 / 09）在白名单之外直接调 HALCON 绘图算子（§3「adapter + ui 禁止直接调 HALCON 绘图算子」）；
 //   ④ 注释里写本项目文件的「文件:行号」——行号随增删漂移，审查逐条核过 64 处里 31 处已指错（P1-4 已全部改成引用符号名）；
 //   ⑤ 20261007 ZJH P2-4b 评审 Minor 6：组合根（10 / 11）包含了带 HALCON 的 06/00公共 头（10应用/CMakeLists.txt 约定这条包含路径只用 QtCore 的头）。
+//   （20261028 ZJH 其后陆续加的规则见各用例；P3-b：界面字符串字面量里不许拿 emoji / 符号字当图标）
 // 现有违例逐条列在例外清单里；**例外一旦消掉，用例要求同时从清单删掉**——清单只会越收越短，不会悄悄变成白名单
 #include <doctest/doctest.h>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QHash>
+#include <QPair>     // 20261028 ZJH P3-b：字面量（起点, 原文）
 #include <QRegularExpression>
 #include <QSet>
 #include <QStringList>
+#include <QVector>   // 20261028 ZJH P3-b：字面量表
 #include <algorithm>   // std::remove_if
 #include <functional>  // 20261007 ZJH std::function（P2-4b 评审 Minor 6 的传递包含查找）
 #include <string>
@@ -35,6 +38,7 @@ struct Lexed {
     QString codeKeepStrings;
     QString codeNoStrings;
     QString commentsOnly;
+    QVector<QPair<qsizetype, QString>> vecStrings;   // 20261028 ZJH P3-b：每个字符串字面量（起点下标, 引号 / 原始串括号之间的原文，转义照原样）
 };
 
 bool isIdentChar(QChar c) { return c.isLetterOrNumber() || c == QLatin1Char('_'); }
@@ -47,6 +51,7 @@ Lexed lex(const QString& s) {
     out.commentsOnly.reserve(s.size());
     St st = St::Code;       // 当前状态
     QString strRawEnd;      // 原始字符串的结束标记 )delim"
+    qsizetype nLitStart = 0;   // 20261028 ZJH P3-b：正在读的字符串字面量内容从哪个下标起（引号 / 原始串左括号之后）
     const qsizetype n = s.size();   // 20260929 ZJH 源码字符数；下标一律 qsizetype，与 QString 同型
     // 20260929 ZJH 往三份输出各写一个字符：kind 0 = 代码、1 = 字符串、2 = 注释；换行在三份里都保留
     auto put = [&out](QChar c, int nKind) {
@@ -69,11 +74,12 @@ Lexed lex(const QString& s) {
                     strRawEnd = QLatin1Char(')') + s.mid(i + 2, nOpen - (i + 2)) + QLatin1Char('"');
                     for (qsizetype k = i; k <= nOpen; ++k) put(s[k], 1);
                     i = nOpen;
+                    nLitStart = nOpen + 1;   // 20261028 ZJH P3-b：内容从左括号后面起
                     st = St::RawString;
                     break;
                 }
             }
-            if (c == QLatin1Char('"')) { st = St::String; put(c, 1); break; }
+            if (c == QLatin1Char('"')) { st = St::String; nLitStart = i + 1; put(c, 1); break; }   // 20261028 ZJH P3-b：记下内容起点
             // 20260929 ZJH 数字分隔符 1'000'000 不是字符字面量：前一个是数字、后一个也是数字 / 字母就留在代码里
             if (c == QLatin1Char('\'') && i > 0 && s[i - 1].isDigit() && next.isLetterOrNumber()) { put(c, 0); break; }
             if (c == QLatin1Char('\'')) { st = St::Char; put(c, 1); break; }
@@ -89,7 +95,10 @@ Lexed lex(const QString& s) {
             break;
         case St::String:
             if (c == QLatin1Char('\\') && i + 1 < n) { put(c, 1); put(next, 1); ++i; break; }
-            if (c == QLatin1Char('"') || c == QLatin1Char('\n')) st = St::Code;   // 换行兜底：不让坏行把后面全吞掉
+            if (c == QLatin1Char('"') || c == QLatin1Char('\n')) {
+                out.vecStrings.push_back({nLitStart, s.mid(nLitStart, i - nLitStart)});   // 20261028 ZJH P3-b：收下这个字面量的内容
+                st = St::Code;   // 换行兜底：不让坏行把后面全吞掉
+            }
             put(c, 1);
             break;
         case St::Char:
@@ -99,6 +108,7 @@ Lexed lex(const QString& s) {
             break;
         case St::RawString:
             if (s.mid(i, strRawEnd.size()) == strRawEnd) {
+                out.vecStrings.push_back({nLitStart, s.mid(nLitStart, i - nLitStart)});   // 20261028 ZJH P3-b：收下原始串的内容
                 for (int k = 0; k < strRawEnd.size(); ++k) put(s[i + k], 1);
                 i += static_cast<int>(strRawEnd.size()) - 1;
                 st = St::Code;
@@ -630,4 +640,84 @@ TEST_CASE("source rule ui-child-exit: UI child processes finish through uiChildF
         CHECK(strSrc.contains(QStringLiteral("quartz::test::runUiChildProcess(")));    // 20261026 ZJH 父进程经共用的两段等待
         CHECK_FALSE(strSrc.contains(QStringLiteral("waitForFinished(")));             // 20261026 ZJH 不再各写一份等待
     }
+}
+
+// 20261028 ZJH P3-b 视觉体系（设计 2026-10-28-quartz-p3-visual-system-design.md §2）：界面代码（src/09界面 下的 .cpp）的字符串字面量里
+// 不再拿 emoji 和符号字当图标——图标一律走 Icons.h（Lucide SVG，按主题着色、按缩放比渲染；符号字随字体走样、150% 屏发糊、切主题不变色）。拦两类：
+//   (a) 任何 emoji（码位 ≥ U+1F300）或 U+2600–U+27BF 的杂项符号 / 装饰符号（⚡ ⚠ ★ ✓ ✕ ☀ ☾ ……），出现在字面量任何位置都算；
+//   (b) 整个字面量就是、或以「符号 + 空格」开头的当图标用的几何符号 / 箭头（＋ ‹ › ↳ ✓ ✕ × ◆ ◇ □ ○ ◯ ◎ △ ▶ ◀ ▸ ●）。
+// 句子里的排版符号（数里的负号 −、占位 —、「A → B」、尺寸 640×480）不拦。故意留着的逐条列在例外清单里（文件 | 字面量 → 理由），
+// 消掉一条删一条（checkAgainstExceptions 同时报「新违例」与「已消掉的例外」）
+TEST_CASE("P3-b no emoji or glyph icons in UI string literals") {
+    // 20261028 ZJH 例外清单：键 = 相对 src/09界面 的路径 +「|」+ 字面量原文；值 = 为什么留着（只给人看，比对只用键）
+    const QHash<QString, QString> mapAllowed{
+        {QStringLiteral("运行画面/LineStateView.cpp|●"), QStringLiteral("运行 chip 的状态圆点字（在跑），TestLineStateView 钉住")},
+        {QStringLiteral("运行画面/LineStateView.cpp|○"), QStringLiteral("运行 chip 的状态圆点字（停着），TestLineStateView 钉住")},
+        {QStringLiteral("运行画面/LineStateView.cpp|✕"), QStringLiteral("运行 chip 的状态字（出错），TestLineStateView 钉住")},
+        {QStringLiteral("运行画面/TopBar.cpp|●"), QStringLiteral("顶栏运行 chip 没接产线视图时的圆点字（与 LineStateView 同一套；顶栏由 P3-c 收口，本条不动）")},
+        {QStringLiteral("运行画面/TopBar.cpp|○"), QStringLiteral("同上（停着）")},
+    };
+    const QString strLead = QStringLiteral("＋‹›↳✓✕×◆◇□○◯◎△▶◀▸●");   // 20261028 ZJH (b) 类：当图标用的前导符号
+    // 20261028 ZJH 把 \uXXXX / \UXXXXXXXX 转义还原成字（免得写成转义绕过规则）；别的转义照原样
+    auto fnDecode = [](const QString& strRaw) {
+        QString strOut;   // 20261028 ZJH 还原后的文字
+        for (qsizetype i = 0; i < strRaw.size(); ++i) {   // 20261028 ZJH 逐字扫
+            const qsizetype nRest = strRaw.size() - i - 2;   // 20261028 ZJH 转义字母后面还剩几个字
+            if (strRaw[i] == QLatin1Char('\\') && nRest >= 0) {   // 20261028 ZJH 反斜杠且后面还有字：看是不是 \u / \U
+                const QChar cEsc = strRaw[i + 1];   // 20261028 ZJH 转义字母
+                const int nLen = cEsc == QLatin1Char('u') ? 4 : (cEsc == QLatin1Char('U') ? 8 : 0);   // 20261028 ZJH 十六进制位数（0 = 不是）
+                bool bOk = false;   // 20261028 ZJH 十六进制解析成没成
+                const uint nCode = (nLen > 0 && nRest >= nLen) ? strRaw.mid(i + 2, nLen).toUInt(&bOk, 16) : 0u;   // 20261028 ZJH 码位
+                if (bOk) {   // 20261028 ZJH 是 \u / \U：换成那个字
+                    const char32_t c32 = static_cast<char32_t>(nCode);   // 20261028 ZJH fromUcs4 要 char32_t
+                    strOut += QString::fromUcs4(&c32, 1);
+                    i += 1 + nLen;   // 20261028 ZJH 跳过转义字母与十六进制位
+                    continue;
+                }
+                strOut += strRaw[i];   // 20261028 ZJH 别的转义：反斜杠与转义字母照原样
+                strOut += cEsc;
+                ++i;
+                continue;
+            }
+            strOut += strRaw[i];   // 20261028 ZJH 普通字
+        }
+        return strOut;   // 20261028 ZJH 还原后的字面量
+    };
+    // 20261028 ZJH 一个字面量违不违规：(a) emoji / 杂项符号在任何位置，(b) 整个就是或以「前导符号 + 空格」开头
+    auto fnBad = [&strLead](const QString& strLit) {
+        const QList<uint> lstCodes = strLit.toUcs4();   // 20261028 ZJH 按码位看（emoji 是代理对）
+        for (const uint nCode : lstCodes) {   // 20261028 ZJH (a) 类
+            if (nCode >= 0x1F300u || (nCode >= 0x2600u && nCode <= 0x27BFu)) return true;   // 20261028 ZJH emoji / 杂项与装饰符号
+        }
+        for (const QChar cLead : strLead) {   // 20261028 ZJH (b) 类
+            if (strLit == QString(cLead) || strLit.startsWith(QString(cLead) + QLatin1Char(' '))) return true;   // 20261028 ZJH 就是它 / 它 + 空格开头
+        }
+        return false;   // 20261028 ZJH 不违规
+    };
+    // 20261028 ZJH 判据自检（变异复核：仓里已经没有违例时，判据被改坏了整条用例照样绿——拿已知的好坏样本钉住它）
+    CHECK(fnBad(QStringLiteral("🖼")));            // 20261028 ZJH emoji
+    CHECK(fnBad(QStringLiteral("⚡ 触发器")));     // 20261028 ZJH 杂项符号当前导图标
+    CHECK(fnBad(QStringLiteral("＋ 加工位")));     // 20261028 ZJH 前导「＋ 」
+    CHECK(fnBad(QStringLiteral("✕")));             // 20261028 ZJH 整个字面量就是一个符号
+    CHECK_FALSE(fnBad(QStringLiteral("配方 A → B")));   // 20261028 ZJH 句中箭头是排版，不算
+    CHECK_FALSE(fnBad(QStringLiteral("−1")));           // 20261028 ZJH 数字的负号不算
+    CHECK_FALSE(fnBad(QStringLiteral("3×2")));          // 20261028 ZJH 乘号不在开头、后面没空格：不算
+    const QString strUiRoot = srcRoot() + QStringLiteral("/09界面");   // 20261028 ZJH 界面层源码目录
+    QSet<QString> setFound;   // 20261028 ZJH 扫到的违例（键同例外清单）
+    int nFiles = 0;           // 20261028 ZJH 扫了几个文件（防目录读空了假绿）
+    QDirIterator it(strUiRoot, {QStringLiteral("*.cpp")}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {   // 20261028 ZJH 逐个 .cpp
+        const QString strPath = it.next();   // 20261028 ZJH 绝对路径
+        QFile f(strPath);
+        if (!f.open(QIODevice::ReadOnly)) continue;   // 20261028 ZJH 读不了：跳过（下面按文件数兜底）
+        ++nFiles;
+        const QString strRel = QDir(strUiRoot).relativeFilePath(strPath);   // 20261028 ZJH 相对 09界面 的路径
+        for (const auto& lit : lex(QString::fromUtf8(f.readAll())).vecStrings) {   // 20261028 ZJH 逐个字符串字面量
+            const QString strLit = fnDecode(lit.second);   // 20261028 ZJH 还原转义
+            if (fnBad(strLit)) setFound.insert(strRel + QLatin1Char('|') + strLit);   // 20261028 ZJH 记下违例
+        }
+    }
+    REQUIRE(nFiles > 100);   // 20261028 ZJH 读到了整个界面层
+    const QStringList lstAllowedKeys = mapAllowed.keys();   // 20261028 ZJH 例外的键
+    checkAgainstExceptions(setFound, QSet<QString>(lstAllowedKeys.cbegin(), lstAllowedKeys.cend()), "P3-b 界面字面量里的图标字");
 }

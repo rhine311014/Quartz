@@ -116,7 +116,7 @@ QVector<AsmBoardColumn> asmBoardColumns(const assembly::AssemblyDef& def) {
     for (AsmBoardColumn& c : cols) {
         if (!c.vecItems.isEmpty()) continue;   // 20261013 ZJH 有工步
         if (c.nStage == 1) {
-            c.strSlotNote = QCoreApplication::translate("AsmBoardRows", "卡槽：点下面的「＋ 挂卡槽」挂来料检测工具（读码、缺陷……）");   // 20261011 ZJH Q2a-T11 卡槽已开放
+            c.strSlotNote = QCoreApplication::translate("AsmBoardRows", "卡槽：点下面的「挂卡槽」挂来料检测工具（读码、缺陷……）");   // 20261011 ZJH Q2a-T11 卡槽已开放；20261028 ZJH P3-b：按钮字已不带 ＋，说法跟着改
         } else if (c.nStage == 3) {
             c.strSlotNote = QCoreApplication::translate("AsmBoardRows", "这个工位没生成闭环段（%1）").arg(strNoLoopWhy);
         } else if (c.nStage == 4) {

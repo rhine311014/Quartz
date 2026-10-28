@@ -110,6 +110,7 @@ private:
 
     QLabel* m_pHead = nullptr;             // 抬头（轮次、时刻、结论）
     QLabel* m_pTitle = nullptr;            // 名称与锁定
+    QLabel* m_pTitleLock = nullptr;        // 20261028 ZJH P3-b：名称前的锁图标（主干工步才露；原字前的 🔒）
     QLabel* m_pDesc = nullptr;             // 实现说明
     QTableWidget* m_pParams = nullptr;     // 上次用的参数
     QTableWidget* m_pInputs = nullptr;     // 上次输入

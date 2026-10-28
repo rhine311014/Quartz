@@ -5972,10 +5972,8 @@ int scenarioWizardPick() {
     pump(300);
     expect(pWiz->calibStartEnabled(), "pick only with a calib point can calibrate", pWiz->calibStartTip());
     // 20261013 ZJH Q9c 评审 B-M9：「另建一个」：示教提示与模板待确认都不留
-    QPushButton* pNew = nullptr;
-    for (QPushButton* b : pWiz->findChildren<QPushButton*>()) {
-        if (b->text() == QStringLiteral("＋ 另建一个")) pNew = b;
-    }
+    QPushButton* pNew = pWiz->findChild<QPushButton*>(QStringLiteral("asmWizNewAnother"));   // 20261028 ZJH P3-b：按对象名找（字里的 ＋ 换成了图标）
+    expect(pNew == nullptr || (pNew->text() == QStringLiteral("另建一个") && !pNew->icon().isNull()), "another-station button: plain text plus an add icon");   // 20261028 ZJH P3-b：字不带符号、有图标
     expect(pNew != nullptr && pNew->isVisible(), "another-station button shown");
     if (pNew) pNew->click();
     pump(300);
@@ -8030,7 +8028,8 @@ int scenarioRecipes() {
     pList->setCurrentRow(1);
     pPage->btnDefault()->click();
     pump(50);
-    expect(pList->item(1) && pList->item(1)->text().contains(QStringLiteral("★ 缺省")), "the recipe manager marks the default recipe with a star");
+    // 20261028 ZJH P3-b：★ 字换成行首状态图标——字里写「缺省」、行首有图标（正在跑的那份优先挂播放图标，所以这里不认是哪一枚）
+    expect(pList->item(1) && pList->item(1)->text().contains(QStringLiteral("缺省")) && !pList->item(1)->icon().isNull(), "the recipe manager marks the default recipe");
     expect(pList->currentRow() == 1 && pPage->btnDefault()->text() == QStringLiteral("取消缺省"), "the default button turns into clear-default for the default recipe");
     expect(pMgr->defaultRecipeFile() == QStringLiteral("b.json"), "the default recipe is stored", pMgr->defaultRecipeFile());
     // 20261027 ZJH 正在跑的那份（2 号 b）删不了：选中它「删除」灰着

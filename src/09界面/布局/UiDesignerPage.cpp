@@ -5,6 +5,8 @@
 #include "UiPropertyPanel.h"   // 20261019 ZJH 属性面板
 #include "ElidedChip.h"        // 20261019 ZJH 状态行（运行时文字一律省略，不顶宽窗口）
 #include "Theme.h"
+#include "IconNames.h"         // 20261028 ZJH P3-b：新建视图按钮的图标名
+#include "Icons.h"             // 20261028 ZJH P3-b：themedIcon
 #include "WheelGuard.h"        // 20261019 ZJH 网格大小数值框没焦点不吃滚轮
 #include "UiI18n.h"            // 20261019 ZJH Q14g：导出 / 导入 .ts
 #include "I18n.h"              // 20261019 ZJH Q14g：语言代码
@@ -200,8 +202,10 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
     m_pTabs->setUsesScrollButtons(true);   // 20261019 ZJH 视图多了出滚动箭头，不顶宽
     pTabRow->addWidget(m_pTabs);   // 20261019 ZJH 页签按内容宽（不拉伸）：「+」紧跟在最后一个页签后面（MERLIC 同）；页签多了出滚动箭头
     m_pBtnAddView = new QToolButton(this);   // 20261019 ZJH 「+」
-    m_pBtnAddView->setText(QStringLiteral("+"));   // 20261019 ZJH 按钮字
+    m_pBtnAddView->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));   // 20261028 ZJH P3-b：加号图标（原「+」字）
+    m_pBtnAddView->setIconSize(QSize(16, 16));                               // 20261028 ZJH 16 逻辑像素
     m_pBtnAddView->setToolTip(tr("新建视图（同当前工作区尺寸）"));   // 20261019 ZJH 悬停说明
+    m_pBtnAddView->setAccessibleName(m_pBtnAddView->toolTip());              // 20261028 ZJH 只有图标：读屏说的与悬停同一句
     pTabRow->addWidget(m_pBtnAddView);   // 20261019 ZJH 紧跟在页签后面
     pTabRow->addStretch(1);   // 20261019 ZJH 剩下的空白
     pRight->addLayout(pTabRow);   // 20261019 ZJH 页签行放进右边

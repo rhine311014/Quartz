@@ -8,6 +8,8 @@
 #include "ButtonTone.h"      // 「全流程」用主色实心
 #include "ElidedChip.h"      // 会让路的 chip
 #include "Theme.h"           // 主题令牌：边框、语气色
+#include "IconNames.h"       // 20261028 ZJH P3-b：锁、门段箭头、挂卡槽加号的图标名
+#include "Icons.h"           // 20261028 ZJH P3-b：themedIcon / iconImage
 #include "ToolCatalog.h"     // 20261011 ZJH Q2a-T11 挂卡槽的工具目录
 
 #include <QCheckBox>         // 20261011 ZJH Q2a-T11 挂法勾选
@@ -50,6 +52,22 @@ QColor toneColor(ResultTone eTone) {
 // 20261010 ZJH 「color: #rrggbb;」一段样式（标签着色用；样式表比调色板稳：主题样式表不会把它盖掉）
 QString colorCss(const QColor& c) { return QStringLiteral("color:%1;").arg(c.name()); }   // i18n: skip（样式）
 
+// 20261028 ZJH P3-b 视觉体系：一枚只做标示的图标标签（卡片的锁、门段标题前的箭头；原来是 🔒 ▸ 字：字形随字体走样、150% 屏发糊、切主题不变色）
+// 参数: szIcon - IconNames.h 里的图标名；tone - 语气色；pParent - 父控件。返回: 新标签（按当前主题与所在屏缩放比画，切主题时自己重画）
+QLabel* boardIconLabel(const char* szIcon, IconTone tone, QWidget* pParent) {
+    constexpr int kSide = 14;                          // 20261028 ZJH 边长（逻辑像素；卡片顶行一行字高）
+    auto* pLabel = new QLabel(pParent);                // 20261028 ZJH 只放位图
+    pLabel->setFixedSize(kSide, kSide);                // 20261028 ZJH 固定方块：不随字体撑大
+    const QString strIcon = QString::fromLatin1(szIcon);   // 20261028 ZJH 图标名
+    // 20261028 ZJH 按当前令牌的语气色、标签所在屏的缩放比画
+    auto fnPaint = [pLabel, strIcon, tone] {
+        pLabel->setPixmap(QPixmap::fromImage(iconImage(strIcon, iconToneColor(Theme::instance().tokens(), tone), kSide, pLabel->devicePixelRatioF())));
+    };
+    fnPaint();                                                               // 20261028 ZJH 第一次画
+    QObject::connect(&Theme::instance(), &Theme::changed, pLabel, fnPaint);  // 20261028 ZJH 切主题重画（标签销毁自动断开）
+    return pLabel;                                                           // 20261028 ZJH 交给调用方摆进布局
+}
+
 }  // namespace
 
 // ============================ 卡片 ============================
@@ -66,7 +84,7 @@ public:
         pLayout->setSpacing(2);
         auto* pTop = new QHBoxLayout();             // 20261010 ZJH 顶行
         pTop->setSpacing(6);
-        auto* pLock = new QLabel(QStringLiteral("🔒"), this);   // i18n: skip（图标字）
+        QLabel* pLock = boardIconLabel(icons::kLock, IconTone::Dim, this);   // 20261028 ZJH P3-b：锁图标（原 🔒 字），次要色
         pLock->setToolTip(QCoreApplication::translate("AsmStageBoard", "主干工步：锁定（结构由拍照位置表生成，只能改参数）"));
         pTop->addWidget(pLock);
         m_pName = new QLabel(strNode, this);        // 20261010 ZJH 节点名
@@ -555,12 +573,18 @@ void AsmStageBoard::rebuildColumns() {
         // 20261010 ZJH 门 = 段标题，工步 = 卡片
         for (const AsmBoardItem& it : col.vecItems) {
             if (it.bGate) {
-                auto* pGate = new QLabel(QStringLiteral("▸ ") + it.strTitle, pCol);   // i18n: skip（符号 + 已译标题）
+                // 20261028 ZJH P3-b：门段标题一行 = 箭头图标（原字前的 ▸）+ 已译标题
+                auto* pGateRow = new QHBoxLayout();          // 20261028 ZJH 横排：箭头 + 标题
+                pGateRow->setContentsMargins(0, 0, 0, 0);   // 20261028 ZJH 不留边
+                pGateRow->setSpacing(2);                     // 20261028 ZJH 箭头贴着字
+                pGateRow->addWidget(boardIconLabel(icons::kChevronRight, IconTone::Dim, pCol), 0, Qt::AlignTop);   // 20261028 ZJH 次要色箭头，贴标题第一行
+                auto* pGate = new QLabel(it.strTitle, pCol);   // 20261028 ZJH P3-b：只写标题；i18n: skip（已译标题）
                 pGate->setWordWrap(true);
                 pGate->setStyleSheet(colorCss(t.colorTextDim));
                 pGate->setToolTip(tr("门：本轮动作是上面这几个时放行这一段（条件节点，参数随主干生成）"));
                 m_lstGates << pGate;
-                pColV->addWidget(pGate);
+                pGateRow->addWidget(pGate, 1);               // 20261028 ZJH 标题吃满（长标题换行）
+                pColV->addLayout(pGateRow);                  // 20261028 ZJH 整行进列
             } else {
                 auto* pCard = new AsmCardFrame(it.strNode, fnClick, pCol);
                 m_mapCards.insert(it.strNode, pCard);
@@ -871,7 +895,8 @@ void AsmStageBoard::buildSlotArea(int nStage, QWidget* pCol, QVBoxLayout* pColV)
         pColV->addWidget(pCard);
     }
     // 20261011 ZJH 「＋」：展开就地编辑行
-    auto* pAdd = new QPushButton(tr("＋ 挂卡槽"), pCol);
+    auto* pAdd = new QPushButton(tr("挂卡槽"), pCol);                          // 20261028 ZJH P3-b：字里去掉了 ＋
+    pAdd->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));               // 20261028 ZJH P3-b：加号图标（原字前的 ＋）
     // 20261013 ZJH Q9c 评审 B-M6：拍料也是来料（裁定 Q9c-R12）
     pAdd->setToolTip(nStage == 1 ? tr("来料预检：拍目标 / 拍对象 / 拍料时跑（复检、标定走位时不跑）")
                                  : tr("贴后质检：只在复检时跑"));

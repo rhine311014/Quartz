@@ -5,10 +5,14 @@
 #include "AsmDashboardRows.h"   // 20261012 ZJH Q7-T5 asmEwmaLine：EWMA 偏置一行（与看板同一句）
 #include "AsmTrunk.h"       // trunkSteps：认主干节点（锁定标记）
 #include "Theme.h"          // 主题令牌：语气色
+#include "IconNames.h"      // 20261028 ZJH P3-b：锁、当前组的图标名
+#include "Icons.h"          // 20261028 ZJH P3-b：themedIcon / iconImage
 
 #include <QApplication>       // focusWidget：补偿量表正在编辑时不重填
 #include <QCoreApplication>   // translate：自由函数里的表头
 #include <QFont>
+#include <QHBoxLayout>        // 20261028 ZJH P3-b：名称一行（锁图标 + 名称）
+#include <QPixmap>            // 20261028 ZJH P3-b：锁图标位图
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
@@ -90,7 +94,24 @@ AsmInspector::AsmInspector(QWidget* pParent) : QWidget(pParent) {
     f.setBold(true);
     if (f.pointSizeF() > 0.0) f.setPointSizeF(f.pointSizeF() * 1.15);   // 20261011 ZJH 像素字号的字体 pointSizeF 是 -1：不放大
     m_pTitle->setFont(f);
-    pV->addWidget(m_pTitle);
+    // 20261028 ZJH P3-b 视觉体系：名称一行 = 锁图标（主干工步才露；原字前的 🔒）+ 名称
+    auto* pTitleRow = new QHBoxLayout();          // 20261028 ZJH 横排：锁 + 名称
+    pTitleRow->setContentsMargins(0, 0, 0, 0);   // 20261028 ZJH 不留边（与上下各行对齐）
+    pTitleRow->setSpacing(4);                     // 20261028 ZJH 图标与字之间
+    m_pTitleLock = new QLabel(pInner);            // 20261028 ZJH 只放位图
+    m_pTitleLock->setFixedSize(16, 16);           // 20261028 ZJH 16 逻辑像素
+    m_pTitleLock->setToolTip(tr("主干工步：锁定（结构由拍照位置表生成，只能改参数）"));   // 20261028 ZJH 悬停说为什么锁
+    m_pTitleLock->hide();                         // 20261028 ZJH 缺省不露（refresh 按是不是主干定）
+    // 20261028 ZJH 按当前主题的次要字色、标签所在屏的缩放比画锁；切主题时重画
+    auto fnLockIcon = [this] {
+        m_pTitleLock->setPixmap(QPixmap::fromImage(iconImage(QString::fromLatin1(icons::kLock), iconToneColor(Theme::instance().tokens(), IconTone::Dim), 16,
+                                                             m_pTitleLock->devicePixelRatioF())));
+    };
+    fnLockIcon();                                 // 20261028 ZJH 第一次画
+    connect(&Theme::instance(), &Theme::changed, m_pTitleLock, fnLockIcon);   // 20261028 ZJH 切主题按新令牌重画
+    pTitleRow->addWidget(m_pTitleLock, 0, Qt::AlignTop);   // 20261028 ZJH 锁贴名称第一行
+    pTitleRow->addWidget(m_pTitle, 1);                     // 20261028 ZJH 名称吃满（长名换行）
+    pV->addLayout(pTitleRow);
     m_pDesc = makeWrapLabel(pInner);      // 20261011 ZJH 实现说明
     pV->addWidget(m_pDesc);
     // 20261011 ZJH Q2a 评审 I3（设计 §3.2）：补偿节点页的补偿量表——随品种存；改一格就写进引擎变量、落盘、记审计（改了就生效，没有「应用」）
@@ -273,9 +294,11 @@ void AsmInspector::refresh() {
     }
     if (m_strNode.isEmpty()) {
         m_pTitle->setText(tr("没选工步：点阶段板的卡片或流程清单的一行"));
+        m_pTitleLock->hide();   // 20261028 ZJH P3-b：没选工步不露锁
         m_pDesc->clear();
     } else {
-        m_pTitle->setText(bTrunk ? QStringLiteral("🔒 ") + m_strNode : m_strNode);   // i18n: skip（图标 + 节点名）
+        m_pTitle->setText(m_strNode);        // 20261028 ZJH P3-b：只写节点名（锁挪到左边的图标）；i18n: skip（节点名）
+        m_pTitleLock->setVisible(bTrunk);    // 20261028 ZJH 主干工步才露锁
         m_pTitle->setToolTip(bTrunk ? tr("主干工步：锁定（结构由拍照位置表生成，只能改参数）") : QString());
         m_pDesc->setText(asmNodeDescription(m_strNode));
     }
@@ -469,9 +492,11 @@ void AsmInspector::refreshOffsets() {
             }
             const bool bCell = c > 0 && !(i == 1 && c == 3);   // 20261011 ZJH 数值格（目标补偿没有角度格）
             QString strText;                                    // 20261011 ZJH 显示
-            if (c == 0) strText = bCurrent ? QStringLiteral("▶ ") + offsetRowName(i) : offsetRowName(i);   // i18n: skip（图标 + 行名）
+            if (c == 0) strText = offsetRowName(i);   // 20261028 ZJH P3-b：名称格只写行名（现在用的组前面的 ▶ 挪到图标）
             else strText = bCell ? QString::number(arrValue[c - 1], 'g', 8) : QStringLiteral("—");         // i18n: skip（数值 / 占位）
             pItem->setText(strText);   // 20261011 ZJH 同值不发信号、不重画
+            // 20261028 ZJH P3-b：现在用的组在名称格前挂一个播放图标（强调色）；有没有变了才设（QIcon 比不出相等，照设会每轮重画）
+            if (c == 0 && pItem->icon().isNull() == bCurrent) pItem->setIcon(bCurrent ? themedIcon(QString::fromLatin1(icons::kPlay), IconTone::Accent) : QIcon());
             Qt::ItemFlags fl = Qt::ItemIsEnabled | Qt::ItemIsSelectable;   // 20261011 ZJH 名称格与占位格只可选
             if (bCell && bCan) fl |= Qt::ItemIsEditable;                   // 20261011 ZJH 数值格且改得了：可改
             if (pItem->flags() != fl) pItem->setFlags(fl);                 // 20261011 ZJH setFlags 必发 itemChanged：变了才设

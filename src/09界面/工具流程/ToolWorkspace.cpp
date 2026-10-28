@@ -9,6 +9,8 @@
 #include "PropertyModel.h"   // 20261021 ZJH Q17：splitMultiKeys（多张输入图的已选 / 没选）
 #include "PropertyPanel.h"   // 20261021 ZJH Q17：pickOrderedKeys（有序选择器）       // refsIn：断开菜单列出这个参数读的源
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：能不能开放（exposeTypesFor）
+#include "IconNames.h"      // 20261028 ZJH P3-b：图标名（页签、触发页签、小按钮）
+#include "Icons.h"          // 20261028 ZJH P3-b：themedIcon / iconImage
 #include "Theme.h"          // 主题令牌
 #include "ToolCatalog.h"    // 类型显示名、工具说明
 #include "ToolConnect.h"    // 候选（参数侧 / 结果侧 / 触发）
@@ -59,6 +61,32 @@ namespace {
 
 constexpr const char* kMimeResult = "application/x-quartz-result";   // 20261011 ZJH 结果页签拖出去的负载：「节点\n字段」
 constexpr int kRowGap = 26;                                          // 20261011 ZJH 卡片行与面板之间的空隙（弧线画在这里）
+constexpr int kTabIconSide = 14;                                     // 20261028 ZJH P3-b：页签里标示图标的边长（逻辑像素，比 16 小一号：页签本体只有一行字高）
+
+// 20261028 ZJH P3-b 视觉体系：按标签上记的图标名与语气重画位图（当前主题色、标签所在屏的缩放比）
+void repaintWsLabelIcon(QLabel* pLabel) {
+    const QString strIcon = pLabel->property("wsIcon").toString();                        // 20261028 ZJH 图标名
+    const auto tone = static_cast<IconTone>(pLabel->property("wsIconTone").toInt());       // 20261028 ZJH 语气
+    const QImage img = iconImage(strIcon, iconToneColor(Theme::instance().tokens(), tone), kTabIconSide, pLabel->devicePixelRatioF());   // 20261028 ZJH 着色位图
+    pLabel->setPixmap(QPixmap::fromImage(img));                                          // 20261028 ZJH fromImage 保留缩放比
+}
+
+// 20261028 ZJH P3-b：换一个标签的图标（记在动态属性上，切主题时按它重画）
+void setWsLabelIcon(QLabel* pLabel, const char* szIcon, IconTone tone) {
+    pLabel->setProperty("wsIcon", QString::fromLatin1(szIcon));   // 20261028 ZJH 记下图标名
+    pLabel->setProperty("wsIconTone", static_cast<int>(tone));   // 20261028 ZJH 记下语气
+    repaintWsLabelIcon(pLabel);                                   // 20261028 ZJH 当场画
+}
+
+// 20261028 ZJH P3-b：一枚只做标示的图标标签——页签本体与触发页签里原来的 ◆ 🖼 ↳ ⚡ ✓ 等字（字形随字体走样、150% 屏发糊、切主题不变色）
+// 参数: szIcon - IconNames.h 里的图标名；tone - 语气色；pParent - 父控件。返回: 新标签（切主题时自己重画）
+QLabel* wsIconLabel(const char* szIcon, IconTone tone, QWidget* pParent) {
+    auto* pLabel = new QLabel(pParent);                 // 20261028 ZJH 只放位图
+    pLabel->setFixedSize(kTabIconSide, kTabIconSide);   // 20261028 ZJH 固定方块：不随字体撑大
+    setWsLabelIcon(pLabel, szIcon, tone);               // 20261028 ZJH 第一次画
+    QObject::connect(&Theme::instance(), &Theme::changed, pLabel, [pLabel] { repaintWsLabelIcon(pLabel); });   // 20261028 ZJH 切主题按新令牌重画（标签销毁自动断开）
+    return pLabel;                                      // 20261028 ZJH 交给调用方摆进布局
+}
 
 // 20261011 ZJH 竖排名称签：文字转 90° 画（蓝底白字）
 // 20261021 ZJH Q17 评审 A-6 / B-F13：行内输入框——Esc 交给宿主关掉（不提交）。QLineEdit 自己不管 Esc，按了之后一失焦照样提交
@@ -272,6 +300,9 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     m_pBtnBack = new QToolButton(m_pPanel);
     m_pBtnBack->setObjectName(QStringLiteral("wsBack"));
     m_pBtnBack->setAutoRaise(true);
+    m_pBtnBack->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));   // 20261028 ZJH P3-b：返回箭头图标（原字里的 ‹）
+    m_pBtnBack->setIconSize(QSize(16, 16));                                       // 20261028 ZJH 16 逻辑像素
+    m_pBtnBack->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);                // 20261028 ZJH 图标 + 字（QToolButton 缺省只露图标）
     m_pBtnBack->hide();
     connect(m_pBtnBack, &QToolButton::clicked, this, &ToolWorkspace::backRequested);
     pTop->addWidget(m_pBtnBack, 0, Qt::AlignTop);
@@ -282,8 +313,10 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     m_pParamL->setSpacing(4);
     pParamBoxL->addLayout(m_pParamL);
     m_pBtnAddParam = new QToolButton(pParamBox);
-    m_pBtnAddParam->setText(QStringLiteral("+"));   // i18n: skip（图标字）
+    m_pBtnAddParam->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));   // 20261028 ZJH P3-b：加号图标（原 + 字）
+    m_pBtnAddParam->setIconSize(QSize(16, 16));                               // 20261028 ZJH 16 逻辑像素
     m_pBtnAddParam->setToolTip(tr("把其余参数加成页签（按现场 / 判定 / 专家分组）"));
+    m_pBtnAddParam->setAccessibleName(m_pBtnAddParam->toolTip());              // 20261028 ZJH 只有图标：读屏说的与悬停同一句
     pParamBoxL->addWidget(m_pBtnAddParam, 0, Qt::AlignTop);
     pParamBoxL->addStretch(1);
     pTop->addWidget(wrapHScroll(pParamBox), 1);
@@ -307,18 +340,23 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pTrigIn->setObjectName(QStringLiteral("wsTrigIn"));
     auto* pTrigInL = new QHBoxLayout(pTrigIn);
     pTrigInL->setContentsMargins(6, 2, 6, 2);
-    auto* pTrigInLabel = new QLabel(tr("⚡ 触发器"), pTrigIn);
+    pTrigInL->addWidget(wsIconLabel(icons::kTrigger, IconTone::Accent, pTrigIn));   // 20261028 ZJH P3-b：闪电图标（原字里的 ⚡），强调色
+    auto* pTrigInLabel = new QLabel(tr("触发器"), pTrigIn);                         // 20261028 ZJH P3-b：字里去掉了 ⚡
     pTrigInL->addWidget(pTrigInLabel);
     auto* pTrigInPlus = new QToolButton(pTrigIn);
-    pTrigInPlus->setText(QStringLiteral("+"));   // i18n: skip（图标字）
+    pTrigInPlus->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));   // 20261028 ZJH P3-b：加号图标（原 + 字）
+    pTrigInPlus->setIconSize(QSize(16, 16));                               // 20261028 ZJH 16 逻辑像素
     pTrigInPlus->setToolTip(tr("加一条触发连接：那个工具跑完才跑这个"));
+    pTrigInPlus->setAccessibleName(pTrigInPlus->toolTip());                // 20261028 ZJH 只有图标：读屏说的与悬停同一句
     pTrigInL->addWidget(pTrigInPlus);
     pTrigIn->setContextMenuPolicy(Qt::CustomContextMenu);
     m_pTrigInTab = pTrigIn;
     pTop->addWidget(pTrigIn, 0, Qt::AlignTop);
     m_pBtnDelete = new QToolButton(m_pPanel);
-    m_pBtnDelete->setText(QStringLiteral("×"));   // i18n: skip（图标字）
+    m_pBtnDelete->setIcon(themedIcon(QString::fromLatin1(icons::kDelete)));   // 20261028 ZJH P3-b：删除（垃圾桶）图标（原 × 字）
+    m_pBtnDelete->setIconSize(QSize(16, 16));                                  // 20261028 ZJH 16 逻辑像素
     m_pBtnDelete->setToolTip(tr("删除这个工具"));
+    m_pBtnDelete->setAccessibleName(m_pBtnDelete->toolTip());                  // 20261028 ZJH 只有图标：读屏说的与悬停同一句
     pTop->addWidget(m_pBtnDelete, 0, Qt::AlignTop);
     pGrid->addLayout(pTop, 0, 1);
     // 20261011 ZJH 中间：图像位 + 说明栏。20261021 ZJH Q17-P2（设计 R2）：说明栏改成页签框（快速信息 / 全部结果 / 检查器），与图之间可拖宽窄
@@ -364,8 +402,10 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pMid->addWidget(pSplit, 1);
     m_pBtnInfo = new QToolButton(m_pPanel);
     m_pBtnInfo->setObjectName(QStringLiteral("wsSideToggle"));   // 20261021 ZJH Q17-P2：用例按名字找
-    m_pBtnInfo->setText(QStringLiteral("›"));   // i18n: skip（图标字）
+    m_pBtnInfo->setIcon(themedIcon(QString::fromLatin1(icons::kChevronRight)));   // 20261028 ZJH P3-b：说明栏开着——向右箭头（点了往右收；原 › 字）
+    m_pBtnInfo->setIconSize(QSize(16, 16));                                        // 20261028 ZJH 16 逻辑像素
     m_pBtnInfo->setToolTip(tr("收起 / 展开说明栏"));
+    m_pBtnInfo->setAccessibleName(m_pBtnInfo->toolTip());                          // 20261028 ZJH 只有图标：读屏说的与悬停同一句
     m_pBtnInfo->setAutoRaise(true);
     pMid->addWidget(m_pBtnInfo, 0, Qt::AlignTop);
     pGrid->addLayout(pMid, 1, 1);
@@ -378,8 +418,10 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     m_pResultL->setSpacing(4);
     pResultBoxL->addLayout(m_pResultL);
     m_pBtnAddResult = new QToolButton(pResultBox);
-    m_pBtnAddResult->setText(QStringLiteral("+"));   // i18n: skip（图标字）
+    m_pBtnAddResult->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));   // 20261028 ZJH P3-b：加号图标（原 + 字）
+    m_pBtnAddResult->setIconSize(QSize(16, 16));                               // 20261028 ZJH 16 逻辑像素
     m_pBtnAddResult->setToolTip(tr("把其余结果加成页签"));
+    m_pBtnAddResult->setAccessibleName(m_pBtnAddResult->toolTip());            // 20261028 ZJH 只有图标：读屏说的与悬停同一句
     pResultBoxL->addWidget(m_pBtnAddResult, 0, Qt::AlignBottom);
     pResultBoxL->addStretch(1);
     pBottom->addWidget(wrapHScroll(pResultBox), 1);
@@ -387,7 +429,12 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pTrigOut->setObjectName(QStringLiteral("wsTrigOut"));
     auto* pTrigOutL = new QHBoxLayout(pTrigOut);
     pTrigOutL->setContentsMargins(6, 2, 6, 2);
-    pTrigOutL->addWidget(new QLabel(tr("默认 触发器 ⚡"), pTrigOut));
+    auto* pTrigOutText = new QLabel(tr("默认 触发器"), pTrigOut);           // 20261028 ZJH P3-b：字里去掉了 ⚡（条件工具换成「条件」，见 rebuild）
+    pTrigOutText->setObjectName(QStringLiteral("wsTrigOutText"));           // 20261028 ZJH rebuild 按名字找字（页签里还有一枚图标标签）
+    pTrigOutL->addWidget(pTrigOutText);
+    QLabel* pTrigOutIcon = wsIconLabel(icons::kTrigger, IconTone::Accent, pTrigOut);   // 20261028 ZJH P3-b：字后面的闪电图标（条件工具换成勾，见 rebuild）
+    pTrigOutIcon->setObjectName(QStringLiteral("wsTrigOutIcon"));           // 20261028 ZJH rebuild 按名字找图标
+    pTrigOutL->addWidget(pTrigOutIcon);
     pTrigOut->setContextMenuPolicy(Qt::CustomContextMenu);
     pTrigOut->setToolTip(tr("右键：让后面的某个工具等这个工具跑完再跑"));
     m_pTrigOutTab = pTrigOut;
@@ -397,7 +444,8 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pElseOut->setObjectName(QStringLiteral("wsElseOut"));
     auto* pElseOutL = new QHBoxLayout(pElseOut);
     pElseOutL->setContentsMargins(6, 2, 6, 2);
-    pElseOutL->addWidget(new QLabel(tr("默认 ⚡"), pElseOut));
+    pElseOutL->addWidget(new QLabel(tr("默认"), pElseOut));                              // 20261028 ZJH P3-b：字里去掉了 ⚡
+    pElseOutL->addWidget(wsIconLabel(icons::kTrigger, IconTone::Accent, pElseOut));     // 20261028 ZJH P3-b：字后面的闪电图标
     pElseOut->setContextMenuPolicy(Qt::CustomContextMenu);
     pElseOut->setToolTip(tr("右键：条件不成立、没写条件或出错时跑哪个工具"));
     m_pElseOutTab = pElseOut;
@@ -476,7 +524,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnInfo, &QToolButton::clicked, this, [this] {
         m_bInfoOpen = !m_bInfoOpen;   // 20261011 ZJH 收起 / 展开（所有工具一起）；20261021 ZJH Q17-P2：整个说明栏一起
         m_pSideTabs->setVisible(m_bInfoOpen);
-        m_pBtnInfo->setText(m_bInfoOpen ? QStringLiteral("›") : QStringLiteral("‹"));   // i18n: skip（图标字）
+        m_pBtnInfo->setIcon(themedIcon(QString::fromLatin1(m_bInfoOpen ? icons::kChevronRight : icons::kChevronLeft)));   // 20261028 ZJH P3-b：开着朝右（点了收）、收着朝左（点了展；原 › ‹ 字）
     });
     // 20261011 ZJH 撤销 / 重做：焦点在工作区里时也认
     auto fnShortcut = [this](const QKeySequence& seq, bool bUndo) {
@@ -599,7 +647,8 @@ void ToolWorkspace::rebuild() {
         m_pBtnAddParam->setEnabled(!m_model.lstMoreParams.isEmpty());
         m_pBtnAddResult->setEnabled(!m_model.lstMoreResults.isEmpty());
         // 20261011 ZJH 输出触发页签：条件节点写「条件 ✓」（Q2d：与「默认 ⚡」并排，MERLIC 的两个分支触发器）
-        if (auto* pLabel = m_pTrigOutTab->findChild<QLabel*>()) pLabel->setText(m_model.bCondition ? tr("条件 ✓") : tr("默认 触发器 ⚡"));
+        if (auto* pLabel = m_pTrigOutTab->findChild<QLabel*>(QStringLiteral("wsTrigOutText"))) pLabel->setText(m_model.bCondition ? tr("条件") : tr("默认 触发器"));   // 20261028 ZJH P3-b：字里不再带 ✓ ⚡（按名字找：页签里还有图标标签）
+        if (auto* pIcon = m_pTrigOutTab->findChild<QLabel*>(QStringLiteral("wsTrigOutIcon"))) setWsLabelIcon(pIcon, m_model.bCondition ? icons::kCheck : icons::kTrigger, m_model.bCondition ? IconTone::Ok : IconTone::Accent);   // 20261028 ZJH 条件：绿勾；其余：闪电
     }
     // 20261011 ZJH Q2d-T11：新页签与卡片当场露出来再量高度——加进已显示的父部件时 Qt 是排队显示的（_q_showIfNotHidden），
     // 量的那一刻它们还藏着、布局不算它们，各排高度量成一条滚动条那么矮（工作区露着时点工具，页签被裁掉；群组截图照出来的）
@@ -637,32 +686,38 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
     pH->setSpacing(3);
     const QString strKey = t.tabId();   // 20261011 ZJH 页签标识（回调都按它认页签）
     if (!t.strExposed.isEmpty()) {   // 20261015 ZJH Q13c-T3：开放了的页签前面一个主色小菱形（同 MERLIC 开放过的参数图标变绿），悬停说开放名
-        auto* pMark = new QLabel(QStringLiteral("◆"), pBody);   // i18n: skip（图标字）
+        QLabel* pMark = wsIconLabel(icons::kDiamond, IconTone::Accent, pBody);   // 20261028 ZJH P3-b：菱形图标（原 ◆ 字），强调色
         pMark->setObjectName(QStringLiteral("wsExposeMark"));  // 20261015 ZJH 对象名：界面用例按它找标记
-        pMark->setStyleSheet(QStringLiteral("color:%1;").arg(Theme::instance().tokens().colorPrimary.name()));   // i18n: skip（样式）
         pMark->setToolTip(tr("配方参数「%1」（在「配方参数和结果」页改名、改位号）").arg(t.strExposed));  // 20261015 ZJH 悬停说开放名，并指明去哪改
         pH->addWidget(pMark);  // 20261015 ZJH 标记放在页签本体最左
     }
     if (t.eKind == WsTabKind::Image) {
-        pH->addWidget(new QLabel(QStringLiteral("🖼"), pBody));   // i18n: skip（图标字）
+        pH->addWidget(wsIconLabel(icons::kImage, IconTone::Text, pBody));   // 20261028 ZJH P3-b：图像图标（原 🖼 字）
         pBody->setToolTip(t.strValue.isEmpty() ? tr("输入图：没连") : tr("输入图：%1").arg(t.strValue));
     } else if (t.eKind == WsTabKind::Ref) {
         const QString strShown = t.strValue.isEmpty() ? tr("（没连）") : t.strValue;
-        auto* pText = new QLabel(QStringLiteral("↳ ") + fontMetrics().elidedText(strShown, Qt::ElideMiddle, 150), pBody);   // i18n: skip（图标字 + 值）
+        pH->addWidget(wsIconLabel(icons::kSubItem, IconTone::Dim, pBody));   // 20261028 ZJH P3-b：子项箭头图标（原字前的 ↳）
+        auto* pText = new QLabel(fontMetrics().elidedText(strShown, Qt::ElideMiddle, 150), pBody);   // 20261028 ZJH P3-b：只剩值
         pText->setToolTip(strShown);
         pH->addWidget(pText);
     } else if (t.eKind == WsTabKind::Enum) {
         // 20261021 ZJH Q17-P1：下拉「↳ ‹ 文字 ›」——‹ › 步过选项，点值弹选项（MERLIC 文字型参数）
-        pH->addWidget(new QLabel(QStringLiteral("↳"), pBody));   // i18n: skip（图标字）
+        pH->addWidget(wsIconLabel(icons::kSubItem, IconTone::Dim, pBody));   // 20261028 ZJH P3-b：子项箭头图标（原 ↳ 字）
         auto* pDec = new QToolButton(pBody);
-        pDec->setText(QStringLiteral("‹"));   // i18n: skip（图标字）
+        pDec->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));   // 20261028 ZJH P3-b：左箭头图标（原 ‹ 字）
+        pDec->setIconSize(QSize(kTabIconSide, kTabIconSide));                   // 20261028 ZJH 与页签里的标示图标同大
+        pDec->setToolTip(tr("上一项"));                                          // 20261028 ZJH 只有图标：悬停说它做什么
+        pDec->setAccessibleName(pDec->toolTip());                               // 20261028 ZJH 读屏说的与悬停同一句
         pDec->setAutoRaise(true);
         auto* pVal = new QToolButton(pBody);
         pVal->setObjectName(QStringLiteral("wsValue"));
         pVal->setText(fontMetrics().elidedText(trTool(t.strValue), Qt::ElideRight, 140));
         pVal->setAutoRaise(true);
         auto* pInc = new QToolButton(pBody);
-        pInc->setText(QStringLiteral("›"));   // i18n: skip（图标字）
+        pInc->setIcon(themedIcon(QString::fromLatin1(icons::kChevronRight)));   // 20261028 ZJH P3-b：右箭头图标（原 › 字）
+        pInc->setIconSize(QSize(kTabIconSide, kTabIconSide));                    // 20261028 ZJH 与页签里的标示图标同大
+        pInc->setToolTip(tr("下一项"));                                           // 20261028 ZJH 只有图标：悬停说它做什么
+        pInc->setAccessibleName(pInc->toolTip());                                // 20261028 ZJH 读屏说的与悬停同一句
         pInc->setAutoRaise(true);
         pH->addWidget(pDec);
         pH->addWidget(pVal);
@@ -681,15 +736,18 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
             }
             menu.exec(pVal->mapToGlobal(QPoint(0, pVal->height())));
         });
-        pBody->setToolTip(fnHover(tr("点 ‹ › 换一项；点值选")));   // 20261021 ZJH Q17 评审 B-F5：带参数说明
+        pBody->setToolTip(fnHover(tr("点左右箭头换一项；点值选")));   // 20261021 ZJH Q17 评审 B-F5：带参数说明；20261028 ZJH P3-b：‹ › 字换成了箭头图标，说法跟着改
     } else if (t.eKind == WsTabKind::Bool) {
         // 20261021 ZJH Q17-P1：开关——点一下切换
-        pH->addWidget(new QLabel(QStringLiteral("↳"), pBody));   // i18n: skip（图标字）
+        pH->addWidget(wsIconLabel(icons::kSubItem, IconTone::Dim, pBody));   // 20261028 ZJH P3-b：子项箭头图标（原 ↳ 字）
         auto* pVal = new QToolButton(pBody);
         pVal->setObjectName(QStringLiteral("wsValue"));
         pVal->setCheckable(true);
         pVal->setChecked(t.varValue.toBool());
-        pVal->setText((t.varValue.toBool() ? QStringLiteral("✓ ") : QString()) + t.strValue);   // i18n: skip（勾 + 已译的开 / 关）
+        pVal->setText(t.strValue);                                                          // 20261028 ZJH P3-b：已译的开 / 关（勾挪到图标）
+        if (t.varValue.toBool()) pVal->setIcon(themedIcon(QString::fromLatin1(icons::kCheck)));   // 20261028 ZJH 开着：勾图标（原字前的 ✓；按下的主色底上自动取白）
+        pVal->setIconSize(QSize(kTabIconSide, kTabIconSide));                               // 20261028 ZJH 与页签里的标示图标同大
+        pVal->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);                            // 20261028 ZJH 图标 + 字（关着没图标就只有字）
         pVal->setAutoRaise(true);
         pH->addWidget(pVal);
         const bool bNow = t.varValue.toBool();
@@ -697,7 +755,7 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         pBody->setToolTip(fnHover(tr("点一下切换开 / 关")));   // 20261021 ZJH Q17 评审 B-F5
     } else if (t.eKind == WsTabKind::Text) {
         // 20261021 ZJH Q17-P1：文字——双击输入（单行就地；多行 / JSON 表弹编辑框）
-        pH->addWidget(new QLabel(QStringLiteral("↳"), pBody));   // i18n: skip（图标字）
+        pH->addWidget(wsIconLabel(icons::kSubItem, IconTone::Dim, pBody));   // 20261028 ZJH P3-b：子项箭头图标（原 ↳ 字）
         const QString strShown = t.varValue.toString().isEmpty() ? tr("（空）") : t.varValue.toString().simplified();
         auto* pVal = new WsValueLabel(fontMetrics().elidedText(strShown, Qt::ElideRight, 150), pBody);
         pVal->setObjectName(QStringLiteral("wsValue"));
@@ -714,12 +772,15 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         pBody->setToolTip(fnHover(t.bMultiLine ? tr("双击打开编辑框") : tr("双击输入")) + (t.nRefFormat >= 0 ? QStringLiteral("\n") + tr("右键「选引用…」从上游工具里选") : QString()));
     } else if (t.eKind == WsTabKind::Path) {
         // 20261021 ZJH Q17-P1：文件 / 文件夹——点值弹选择框
-        pH->addWidget(new QLabel(QStringLiteral("↳"), pBody));   // i18n: skip（图标字）
+        pH->addWidget(wsIconLabel(icons::kSubItem, IconTone::Dim, pBody));   // 20261028 ZJH P3-b：子项箭头图标（原 ↳ 字）
         const QString strPath = t.varValue.toString();
         const QString strShown = strPath.isEmpty() ? tr("（没选）") : QFileInfo(strPath).fileName();
         auto* pVal = new QToolButton(pBody);
         pVal->setObjectName(QStringLiteral("wsValue"));
-        pVal->setText((t.bFolder ? QStringLiteral("📁 ") : QStringLiteral("📄 ")) + fontMetrics().elidedText(strShown, Qt::ElideMiddle, 130));   // i18n: skip（图标字 + 文件名）
+        pVal->setText(fontMetrics().elidedText(strShown, Qt::ElideMiddle, 130));                            // 20261028 ZJH P3-b：只剩文件名（文件夹 / 文件挪到图标）
+        pVal->setIcon(themedIcon(QString::fromLatin1(t.bFolder ? icons::kFolderOpen : icons::kFile)));      // 20261028 ZJH 选目录 / 文件图标（原 📁 📄 字）
+        pVal->setIconSize(QSize(kTabIconSide, kTabIconSide));                                               // 20261028 ZJH 与页签里的标示图标同大
+        pVal->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);                                            // 20261028 ZJH 图标 + 字
         pVal->setAutoRaise(true);
         pVal->setToolTip(strPath);
         const QString strTabKey = strKey;
@@ -735,7 +796,10 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         // 20261021 ZJH Q17-P1：训练区——区域「□ 区域名」点了进图上框选；按钮写按钮名、点了执行
         auto* pBtn = new QToolButton(pBody);
         pBtn->setObjectName(QStringLiteral("wsValue"));
-        pBtn->setText(t.eKind == WsTabKind::Roi ? QStringLiteral("□ ") + tr("在图上画") : trTool(t.strLabel));   // i18n: skip（图标字）
+        pBtn->setText(t.eKind == WsTabKind::Roi ? tr("在图上画") : trTool(t.strLabel));   // 20261028 ZJH P3-b：区域按钮的 □ 挪到图标
+        if (t.eKind == WsTabKind::Roi) pBtn->setIcon(themedIcon(QString::fromLatin1(icons::kDrawOnImage)));   // 20261028 ZJH 区域：在图上画的图标（原 □ 字）
+        pBtn->setIconSize(QSize(kTabIconSide, kTabIconSide));                              // 20261028 ZJH 与页签里的标示图标同大
+        pBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);                           // 20261028 ZJH 图标 + 字（按钮页签没图标就只有字）
         pBtn->setAutoRaise(true);
         pBtn->setToolTip(t.strTip.isEmpty() ? QString() : trTool(t.strTip));
         const QString strTabKey = strKey;
@@ -743,9 +807,12 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         pH->addWidget(pBtn);
     } else {
         // 20261011 ZJH 数值：「↳ ‹ 值 ›」——点 ‹ › 按步长加减，双击值直接输入
-        pH->addWidget(new QLabel(QStringLiteral("↳"), pBody));   // i18n: skip（图标字）
+        pH->addWidget(wsIconLabel(icons::kSubItem, IconTone::Dim, pBody));   // 20261028 ZJH P3-b：子项箭头图标（原 ↳ 字）
         auto* pDec = new QToolButton(pBody);
-        pDec->setText(QStringLiteral("‹"));   // i18n: skip（图标字）
+        pDec->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));   // 20261028 ZJH P3-b：左箭头图标（原 ‹ 字）
+        pDec->setIconSize(QSize(kTabIconSide, kTabIconSide));                   // 20261028 ZJH 与页签里的标示图标同大
+        pDec->setToolTip(tr("减一步"));                                          // 20261028 ZJH 只有图标：悬停说它做什么
+        pDec->setAccessibleName(pDec->toolTip());                               // 20261028 ZJH 读屏说的与悬停同一句
         pDec->setAutoRaise(true);
         auto* pVal = new WsValueLabel(t.strValue, pBody);
         pVal->setMinimumWidth(36);
@@ -755,14 +822,17 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         const QString strNumText = t.strValue;   // 20261021 ZJH 输入框里只放数字（不带单位）
         pVal->fnEdit = [this, strKey, strNumText] { beginNumberEdit(strKey, strNumText); };   // 20261011 ZJH 双击值就地输入（不弹窗）
         auto* pInc = new QToolButton(pBody);
-        pInc->setText(QStringLiteral("›"));   // i18n: skip（图标字）
+        pInc->setIcon(themedIcon(QString::fromLatin1(icons::kChevronRight)));   // 20261028 ZJH P3-b：右箭头图标（原 › 字）
+        pInc->setIconSize(QSize(kTabIconSide, kTabIconSide));                    // 20261028 ZJH 与页签里的标示图标同大
+        pInc->setToolTip(tr("加一步"));                                           // 20261028 ZJH 只有图标：悬停说它做什么
+        pInc->setAccessibleName(pInc->toolTip());                                // 20261028 ZJH 读屏说的与悬停同一句
         pInc->setAutoRaise(true);
         pH->addWidget(pDec);
         pH->addWidget(pVal);
         pH->addWidget(pInc);
         connect(pDec, &QToolButton::clicked, this, [this, strKey] { stepNumber(strKey, -1); });
         connect(pInc, &QToolButton::clicked, this, [this, strKey] { stepNumber(strKey, 1); });
-        pBody->setToolTip(fnHover(tr("点 ‹ › 加减；双击值输入")));   // 20261021 ZJH Q17 评审 B-F5
+        pBody->setToolTip(fnHover(tr("点左右箭头加减；双击值输入")));   // 20261021 ZJH Q17 评审 B-F5；20261028 ZJH P3-b：‹ › 字换成了箭头图标，说法跟着改
     }
     pV->addWidget(pBody);
     // 20261011 ZJH 名字写在页签下面；Q2d-T11：群组写「工具名.参数名」（MERLIC），长了省略、悬停看全名
@@ -837,15 +907,15 @@ QWidget* ToolWorkspace::makeResultTab(const WsResultTab& r) {
     auto* pH = new QHBoxLayout(pBody);
     pH->setContentsMargins(6, 2, 6, 2);
     if (!r.strExposed.isEmpty()) {   // 20261015 ZJH Q13c-T3：开放了的结果页签前面一个主色小菱形（同参数页签）
-        auto* pMark = new QLabel(QStringLiteral("◆"), pBody);   // i18n: skip（图标字）
+        QLabel* pMark = wsIconLabel(icons::kDiamond, IconTone::Accent, pBody);   // 20261028 ZJH P3-b：菱形图标（原 ◆ 字），强调色
         pMark->setObjectName(QStringLiteral("wsExposeMark"));  // 20261015 ZJH 对象名：界面用例按它找标记
-        pMark->setStyleSheet(QStringLiteral("color:%1;").arg(Theme::instance().tokens().colorPrimary.name()));   // i18n: skip（样式）
         pMark->setToolTip(tr("配方结果「%1」（在「配方参数和结果」页改名、改位号）").arg(r.strExposed));  // 20261015 ZJH 悬停说开放名，并指明去哪改
         pH->addWidget(pMark);  // 20261015 ZJH 标记放在结果值前面
         pLabel->setToolTip(tr("%1\n配方结果「%2」").arg(strName, r.strExposed));   // 20261015 ZJH 名字的悬停带上开放名
     }
-    const QString strShown = r.bImage ? QStringLiteral("🖼") : QStringLiteral("↓ ") + (r.strValue.isEmpty() ? QStringLiteral("—") : r.strValue);   // i18n: skip（图标字 + 值）
-    pH->addWidget(new QLabel(strShown, pBody));
+    // 20261028 ZJH P3-b：图像结果只摆图像图标（原 🖼 字）；数值结果摆「输出」图标 + 值（原字前的 ↓）
+    pH->addWidget(wsIconLabel(r.bImage ? icons::kImage : icons::kOutput, r.bImage ? IconTone::Text : IconTone::Dim, pBody));
+    if (!r.bImage) pH->addWidget(new QLabel(r.strValue.isEmpty() ? QStringLiteral("—") : r.strValue, pBody));   // 20261028 ZJH 值（空 = 占位横线）；i18n: skip（值 / 占位）
     pBody->setToolTip(tr("按住拖到底下的放置区，或右键「连接至…」接到后面工具的参数上"));
     pV->addWidget(pBody);
     const QString strField = r.tabId();   // 20261011 ZJH 页签标识

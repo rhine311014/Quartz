@@ -6,6 +6,8 @@
 #include "I18n.h"    // 20260929 ZJH P6a：界面语言（认得的语言、下拉里的名字）
 #include "StorageSettingsPanel.h"
 #include "Theme.h"   // 20260925 ZJH A8：说明文字用次要色
+#include "IconNames.h"   // 20261028 ZJH P3-b：返回按钮的图标名
+#include "Icons.h"       // 20261028 ZJH P3-b：themedIcon
 #include "UserManagerPanel.h"
 
 #include <QCheckBox>
@@ -200,7 +202,8 @@ SystemSettingsPage::SystemSettingsPage(QWidget* pParent) : QWidget(pParent) {
     auto* pRoot = new QVBoxLayout(this);
     // ---- 顶上一行：‹ 返回 + 标题 ----
     auto* pTop = new QHBoxLayout();
-    m_pBtnBack = new QPushButton(tr("‹ 返回"), this);
+    m_pBtnBack = new QPushButton(tr("返回"), this);                               // 20261028 ZJH P3-b：字里去掉了 ‹
+    m_pBtnBack->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));   // 20261028 ZJH P3-b：返回箭头图标（原字前的 ‹）
     m_pBtnBack->setObjectName(QStringLiteral("settingsBack"));
     auto* pTitle = new QLabel(tr("系统设置"), this);
     QFont fTitle = pTitle->font();

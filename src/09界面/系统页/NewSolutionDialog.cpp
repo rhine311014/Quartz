@@ -5,6 +5,8 @@
 #include "RecipeDoc.h"     // vision::flowDirOf：缺省方案名避开已有的流程
 #include "Solution.h"      // vision::Solution：搭出来的方案
 #include "Theme.h"         // 红字、次要色、提醒色
+#include "IconNames.h"     // 20261028 ZJH P3-b：按钮图标名（加一行、去掉一行）
+#include "Icons.h"         // 20261028 ZJH P3-b：themedIcon
 
 #include <QComboBox>
 #include <QDir>
@@ -66,7 +68,8 @@ NewSolutionDialog::NewSolutionDialog(const QJsonObject& oCameraCatalog, const QS
     auto* pTitleRow = new QHBoxLayout();                            // 20261024 ZJH 标题行
     m_pRowsTitle = makeNote(QString(), QColor(), this);             // 20261024 ZJH 「工位（N 个……）」，syncRows 填
     pTitleRow->addWidget(m_pRowsTitle, 1);
-    m_pAddRow = new QPushButton(tr("＋ 再加一个工位"), this);       // 20261024 ZJH 加一行
+    m_pAddRow = new QPushButton(tr("再加一个工位"), this);          // 20261024 ZJH 加一行；20261028 ZJH P3-b：字里去掉了 ＋
+    m_pAddRow->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));   // 20261028 ZJH P3-b：加号图标（原字前的 ＋）
     m_pAddRow->setAutoDefault(false);                               // 20261024 ZJH 回车不点它
     connect(m_pAddRow, &QPushButton::clicked, this, [this] { addRow(); });   // 20261024 ZJH 点了：加一行
     pTitleRow->addWidget(m_pAddRow);
@@ -176,8 +179,11 @@ void NewSolutionDialog::addRow() {
     pLay->addWidget(row.pPositions);
     row.pAlignCams = makeNote(QString(), QColor(), row.pRow);   // 20261024 ZJH 对位：按点分到的相机（syncRows 填）
     pLay->addWidget(row.pAlignCams, 1);
-    row.pRemove = new QPushButton(QStringLiteral("✕"), row.pRow);   // i18n: skip（符号）
+    row.pRemove = new QPushButton(row.pRow);                         // 20261028 ZJH P3-b：只有图标（原 ✕ 字）
+    row.pRemove->setIcon(themedIcon(QString::fromLatin1(icons::kClose)));   // 20261028 ZJH P3-b：关闭 / 移除图标
+    row.pRemove->setIconSize(QSize(16, 16));                                 // 20261028 ZJH 16 逻辑像素
     row.pRemove->setToolTip(tr("去掉这个工位"));
+    row.pRemove->setAccessibleName(row.pRemove->toolTip());                  // 20261028 ZJH 只有图标：读屏说的与悬停同一句
     row.pRemove->setAutoDefault(false);              // 20261024 ZJH 回车不点它
     row.pRemove->setFixedWidth(32);
     pLay->addWidget(row.pRemove);

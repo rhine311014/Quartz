@@ -3,6 +3,8 @@
 #include "RecipeDiffPanel.h"
 #include "RecipePushPanel.h"
 #include "Theme.h"   // 坏消息红字
+#include "IconNames.h"   // 20261028 ZJH P3-b：返回按钮的图标名
+#include "Icons.h"       // 20261028 ZJH P3-b：themedIcon
 
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -19,7 +21,8 @@ RecipeManagerPage::RecipeManagerPage(const vision::ToolRegistry& registry, QWidg
     auto* pRoot = new QVBoxLayout(this);
     // ---- 顶上一行：‹ 返回 + 标题 ----
     auto* pTop = new QHBoxLayout();
-    m_pBtnBack = new QPushButton(tr("‹ 返回"), this);
+    m_pBtnBack = new QPushButton(tr("返回"), this);                               // 20261028 ZJH P3-b：字里去掉了 ‹
+    m_pBtnBack->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));   // 20261028 ZJH P3-b：返回箭头图标（原字前的 ‹）
     m_pBtnBack->setObjectName(QStringLiteral("recipeBack"));
     auto* pTitle = new QLabel(tr("配方管理"), this);
     QFont fTitle = pTitle->font();

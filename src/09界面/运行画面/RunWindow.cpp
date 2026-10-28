@@ -71,6 +71,8 @@
 #include "Clock.h"   // 20260925 ZJH A7：SPC 点的时间戳是 steady_clock，换算成墙钟要用同一个 nowUs
 #include "StationFrameSource.h"   // 20260909 ZJH U1-e A：相机 chip 要按"这一站的图从哪来"换文案，判据与装配器同一份
 #include "Theme.h"
+#include "IconNames.h"         // 20261028 ZJH P3-b：配方列表、报警小菜单的图标名
+#include "Icons.h"             // 20261028 ZJH P3-b：themedIcon
 #include "LineVerdictText.h"   // 20261026 ZJH P2-e1：整线条那一句
 #include "ElidedChip.h"        // 20261026 ZJH P2-e1：整线条用会让路的标签
 #include "StationFrameSource.h"   // 20261026 ZJH P2-e2：stationTriggerCameras（多相机工位拆记录用的相机表，与运行时凑组同一个口径）
@@ -1278,7 +1280,7 @@ void RunWindow::onRemoveStationClicked(const QString& strStation) {
     box.setWindowTitle(tr("删除工位"));
     box.setIcon(QMessageBox::Warning);
     box.setText(bAsm ? tr("删除对位工位「%1」和它的拍照位置工位？").arg(strName) : tr("删除工位「%1」？").arg(strName));
-    box.setInformativeText(tr("它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。删错了可以在顶栏「↶ 撤销」撤回。"));
+    box.setInformativeText(tr("它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。删错了可以在顶栏「撤销」撤回。"));   // 20261028 ZJH P3-b：顶栏撤销按钮已不带 ↶ 字，说法跟着改
     QPushButton* pGo = box.addButton(tr("删除"), QMessageBox::DestructiveRole);
     QPushButton* pCancel = box.addButton(tr("取消"), QMessageBox::RejectRole);
     box.setDefaultButton(pCancel);
@@ -1325,7 +1327,7 @@ void RunWindow::hintUndoable(const QString& strText, int nMs, bool bRecorded) {
     m_pFooter->showHintAction(strText, nMs, tr("撤销这一步"), [this, nIndex, strStep] {
         if (m_pUndoSession) m_pUndoSession->flushPending();   // 20261025 ZJH P2-b3：设备窗口防抖中的改动先落盘——落下来了栈顶就不是它，下面照常说「又做了别的」
         if (!m_pUndoSession || m_pUndoSession->stack()->index() != nIndex || m_pUndoSession->undoText() != strStep) {
-            m_pFooter->showHint(tr("这一步之后又做了别的：用顶栏「↶ 撤销」一步步撤"), 6000);   // 20261025 ZJH 栈顶不是它了：不替人跳着撤
+            m_pFooter->showHint(tr("这一步之后又做了别的：用顶栏「撤销」一步步撤"), 6000);   // 20261025 ZJH 栈顶不是它了：不替人跳着撤；20261028 ZJH P3-b：按钮已不带 ↶ 字
             return;
         }
         undoRedo(true);
@@ -1511,12 +1513,17 @@ void RunWindow::reloadRecipePage() {
         const bool bCurrent = !strCurCanon.isEmpty() && QFileInfo(info.strPath).canonicalFilePath() == strCurCanon;
         QString strText = QStringLiteral("%1 · %2").arg(info.nRecipeNo).arg(info.strName);
         if (!info.strFlow.isEmpty()) strText += tr("    〔流程 %1〕").arg(info.strFlow);
-        if (bCurrent) strText += tr("    ← 正在跑");
+        if (bCurrent) strText += tr("    正在跑");   // 20261028 ZJH P3-b：去掉 ←（正在跑的那份行首挂播放图标）
         const bool bDefault = !strDefaultFile.isEmpty() && QFileInfo(info.strPath).fileName() == strDefaultFile;   // 20261015 ZJH 是不是缺省配方
-        if (bDefault) strText += tr("    ★ 缺省");
+        if (bDefault) strText += tr("    缺省");      // 20261028 ZJH P3-b：★ 挪到行首图标
         // 20261015 ZJH Q13b 评审 A-C1：撞号的那一份——临时号、PLC 换不到
-        if (info.bNoConflict) strText += tr("    ⚠ 编号冲突：文件里写的是 %1 号，暂用临时号（PLC 换不到）").arg(info.nClaimedNo);
+        if (info.bNoConflict) strText += tr("    编号冲突：文件里写的是 %1 号，暂用临时号（PLC 换不到）").arg(info.nClaimedNo);   // 20261028 ZJH P3-b：⚠ 挪到行首图标
         auto* pItem = new QListWidgetItem(strText, pList);
+        // 20261028 ZJH P3-b 视觉体系：行首一枚图标说这份配方的状态（原字里的 ★ ⚠）——撞号（警示琥珀）> 正在跑（OK 绿）> 缺省（强调色星）> 其余（次要色配方图标），
+        // 每行都有图标、字才对得齐
+        const char* szRecipeIcon = info.bNoConflict ? icons::kAlarm : (bCurrent ? icons::kPlay : (bDefault ? icons::kStar : icons::kRecipe));   // 20261028 ZJH 状态 → 图标
+        const IconTone toneRecipe = info.bNoConflict ? IconTone::Warn : (bCurrent ? IconTone::Ok : (bDefault ? IconTone::Accent : IconTone::Dim));   // 20261028 ZJH 状态 → 语气
+        pItem->setIcon(themedIcon(QString::fromLatin1(szRecipeIcon), toneRecipe));
         pItem->setData(Qt::UserRole, info.strPath);
         pItem->setData(Qt::UserRole + 1, bCurrent);
         pItem->setData(Qt::UserRole + 2, bDefault);
@@ -2018,7 +2025,10 @@ void RunWindow::onAlarmChipClicked() {
     for (const AlarmRecord& r : m_pAlarmCenter->records()) {   // 20261022 ZJH 最新在前
         if (r.bAcked) continue;                                // 20261022 ZJH 只列没确认的
         if (nShown >= 8) break;                                // 20261022 ZJH 最多 8 条（再多去报警页看）
-        QAction* pItem = menu.addAction(QStringLiteral("%1 %2 — %3").arg(r.level == AlarmLevel::Error ? QStringLiteral("●") : QStringLiteral("○"), r.strSource, r.strText));
+        // 20261028 ZJH P3-b：级别用菜单项图标表示（出错 circle-x / 其余 triangle-alert；原字前的 ● ○）——项是灰的（只看），灰着也靠形状分得开
+        const char* szLevelIcon = r.level == AlarmLevel::Error ? icons::kError : icons::kAlarm;   // 20261028 ZJH 级别 → 图标
+        QAction* pItem = menu.addAction(themedIcon(QString::fromLatin1(szLevelIcon), r.level == AlarmLevel::Error ? IconTone::Ng : IconTone::Warn),
+                                        QStringLiteral("%1 — %2").arg(r.strSource, r.strText));   // 20261028 ZJH 来源 — 内容；i18n: skip（数据拼接）
         pItem->setEnabled(false);                              // 20261022 ZJH 只看
         ++nShown;
     }
@@ -2236,7 +2246,7 @@ QString RunWindow::undoRedo(bool bUndo, bool* pOk) {
     if (!m_pUndoSession) return QString();   // 20261025 ZJH 没有会话（按钮本不露面）
     if (m_bSettingsOpen) {
         // 20261027 ZJH P2-h2 评审 4：系统设置页盖着——撤的是页后面看不见的方案 / 配方改动，不撤（快捷键已停，这里挡顶栏 ↶ ↷ 与别的路）
-        const QString strWhy = tr("系统设置页开着：先「‹ 返回」再撤销 / 重做");
+        const QString strWhy = tr("系统设置页开着：先「返回」再撤销 / 重做");   // 20261028 ZJH P3-b：返回按钮已不带 ‹ 字，说法跟着改
         m_pFooter->showHint(strWhy, 4000);
         return strWhy;
     }
@@ -4309,7 +4319,7 @@ void RunWindow::setAsmNodeView(bool bOn) {
     m_bAsmNodeView = true;
     pWs->setAssemblyMode(true);                                   // 20261021 ZJH 主干结构锁定的样子
     m_pFlowEditor->setAssemblyNodeView(true);                     // 20261021 ZJH Q17 交测后用户 21:31：藏掉用不着的 ROI / 取样 / 调优与试跑按钮
-    pWs->setBackButton(tr("‹ 阶段板"));
+    pWs->setBackButton(tr("阶段板"));   // 20261028 ZJH P3-b：‹ 由工作区返回按钮的图标表示
     if (m_pAsmInspector && pWs->sidePageShown(m_pAsmInspector)) pWs->showSidePage(m_pAsmInspector);   // 20261021 ZJH 说明栏翻到检查器
     placeSetupCenter(true);   // 20261021 ZJH 中间换成工作区
     refreshAsmNodeExtras();

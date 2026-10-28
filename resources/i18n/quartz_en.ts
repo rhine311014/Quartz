@@ -2045,8 +2045,8 @@
             <translation>the recheck section is turned off in the settings</translation>
         </message>
         <message>
-            <source>卡槽：点下面的「＋ 挂卡槽」挂来料检测工具（读码、缺陷……）</source>
-            <translation>Slots: click "＋ Add slot" below to mount incoming inspection tools (code reading, defects…)</translation>
+            <source>卡槽：点下面的「挂卡槽」挂来料检测工具（读码、缺陷……）</source>
+            <translation>Slots: click "Add slot" below to mount incoming inspection tools (code reading, defects…)</translation>
         </message>
         <message>
             <source>这个工位没生成闭环段（%1）</source>
@@ -21149,8 +21149,8 @@ Not available now: %1</translation>
             <translation>Slots</translation>
         </message>
         <message>
-            <source>＋ 挂卡槽</source>
-            <translation>＋ Add slot</translation>
+            <source>挂卡槽</source>
+            <translation>Add slot</translation>
         </message>
         <message>
             <source>来料预检：拍目标 / 拍对象 / 拍料时跑（复检、标定走位时不跑）</source>
@@ -21308,10 +21308,6 @@ Not available now: %1</translation>
         <message>
             <source>③ 标定</source>
             <translation>③ Calibration</translation>
-        </message>
-        <message>
-            <source>＋ 另建一个</source>
-            <translation>+ New another</translation>
         </message>
         <message>
             <source>开一张空白新建（这个工位留在方案里，以后在工作台改）</source>
@@ -21540,10 +21536,6 @@ Not available now: %1</translation>
         <message>
             <source>下一步：生成主干</source>
             <translation>Next: generate trunk</translation>
-        </message>
-        <message>
-            <source>主干按第 1 步的选择从工艺模板生成、锁定；带「可选」的段可以不生成（不生成，它对应的动作就发不了）。卡槽在阶段 1 / 4 两列下的「＋」里挂，与工作台的阶段板同一套规则。改了就生效。</source>
-            <translation>The trunk is generated from the process template per step 1 and locked; sections marked "optional" can be left out (then their actions cannot be sent). Slots are added with "+" under stages 1 / 4, with the same rules as the workbench stage board. Changes take effect immediately.</translation>
         </message>
         <message>
             <source>闭环对位（可选）</source>
@@ -21892,6 +21884,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>5 Trial run</translation>
         </message>
         <message>
+            <source>另建一个</source>
+            <translation>New another</translation>
+        </message>
+        <message>
             <source>看哪个 Mark</source>
             <translation>Looks at Mark</translation>
         </message>
@@ -22006,6 +22002,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>运动插件</source>
             <translation>Motion plugin</translation>
+        </message>
+        <message>
+            <source>主干按第 1 步的选择从工艺模板生成、锁定；带「可选」的段可以不生成（不生成，它对应的动作就发不了）。卡槽在阶段 1 / 4 两列下的「挂卡槽」里挂，与工作台的阶段板同一套规则。改了就生效。</source>
+            <translation>The trunk is generated from the process template per step 1 and locked; sections marked "optional" can be left out (then their actions cannot be sent). Slots are added with "Add slot" under stages 1 / 4, with the same rules as the workbench stage board. Changes take effect immediately.</translation>
         </message>
         <message>
             <source>标定方式</source>
@@ -24190,10 +24190,6 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Name</translation>
         </message>
         <message>
-            <source>＋ 添加插件实例</source>
-            <translation>+ Add plugin instance</translation>
-        </message>
-        <message>
             <source>已刷新</source>
             <translation>Refreshed</translation>
         </message>
@@ -24220,10 +24216,6 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         <message>
             <source>没有可用的插件（放进 plugins/comm 后按「刷新」）</source>
             <translation>No plugins available (put them into plugins/comm, then press "Refresh")</translation>
-        </message>
-        <message>
-            <source>在左边选一项；还没有实例就按「＋ 添加插件实例」。</source>
-            <translation>Select an item on the left; if there is no instance yet, press "+ Add plugin instance".</translation>
         </message>
         <message>
             <source>状态：%1</source>
@@ -24274,6 +24266,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
             <translation>Start this instance; it also starts at boot</translation>
         </message>
         <message>
+            <source>添加插件实例</source>
+            <translation>Add plugin instance</translation>
+        </message>
+        <message>
             <source>停这个实例，开机不起</source>
             <translation>Stop this instance; it does not start at boot</translation>
         </message>
@@ -24290,6 +24286,10 @@ Right-click: Start / Stop / Remove</translation>
         <message>
             <source>可用插件</source>
             <translation>Available plugins</translation>
+        </message>
+        <message>
+            <source>在左边选一项；还没有实例就按「添加插件实例」。</source>
+            <translation>Select an item on the left; if there is no instance yet, press "Add plugin instance".</translation>
         </message>
         <message>
             <source>选目录…</source>
@@ -25024,10 +25024,6 @@ Right-click: Start / Stop / Remove</translation>
             <translation>Axis %1</translation>
         </message>
         <message>
-            <source>轴 %1 按步长点动</source>
-            <translation>Jog axis %1 by the step</translation>
-        </message>
-        <message>
             <source>读不出</source>
             <translation>Cannot read</translation>
         </message>
@@ -25138,6 +25134,14 @@ Right-click: Start / Stop / Remove</translation>
         <message>
             <source>复位这台设备报故障的轴</source>
             <translation>Reset the faulted axes of this device</translation>
+        </message>
+        <message>
+            <source>轴 %1 往负向按步长点动</source>
+            <translation>Jog axis %1 in the negative direction by the step</translation>
+        </message>
+        <message>
+            <source>轴 %1 往正向按步长点动</source>
+            <translation>Jog axis %1 in the positive direction by the step</translation>
         </message>
         <message>
             <source>只读：点动、复位故障、解除停止要「设备设置」权限</source>
@@ -30120,8 +30124,8 @@ This is not a fault and usually needs no action</translation>
             <translation>First recipe</translation>
         </message>
         <message>
-            <source>＋ 再加一个工位</source>
-            <translation>+ Add a station</translation>
+            <source>再加一个工位</source>
+            <translation>Add a station</translation>
         </message>
         <message>
             <source>类型</source>
@@ -31643,14 +31647,6 @@ Reference warning: %1</translation>
             <translation>Auto tune: estimate threshold, edge polarity and min score from the current box (box unchanged)</translation>
         </message>
         <message>
-            <source>%1 %2（%3）</source>
-            <translation>%1 %2 (%3)</translation>
-        </message>
-        <message>
-            <source>%1 %2（换成%3）</source>
-            <translation>%1 %2 (switch to %3)</translation>
-        </message>
-        <message>
             <source>这个节点没有要框的区域</source>
             <translation>This node has no region to box</translation>
         </message>
@@ -31689,6 +31685,14 @@ Reference warning: %1</translation>
         <message>
             <source>圆环</source>
             <translation>Ring</translation>
+        </message>
+        <message>
+            <source>%1（%2）</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>%1（换成%2）</source>
+            <translation>%1 (switch to %2)</translation>
         </message>
         <message>
             <source>预览</source>
@@ -32156,8 +32160,8 @@ If you are sure, click "Write Anyway"</translation>
     <context>
         <name>quartz::ui::RecipeManagerPage</name>
         <message>
-            <source>‹ 返回</source>
-            <translation>‹ Back</translation>
+            <source>返回</source>
+            <translation>Back</translation>
         </message>
         <message>
             <source>配方管理</source>
@@ -32282,8 +32286,8 @@ If you are sure, click "Write Anyway"</translation>
             <translation>What will be written (based on the target files as they are now):</translation>
         </message>
         <message>
-            <source>‹ 回到对比</source>
-            <translation>‹ Back to comparison</translation>
+            <source>回到对比</source>
+            <translation>Back to comparison</translation>
         </message>
         <message>
             <source>写入</source>
@@ -32395,8 +32399,8 @@ Some recipes were not written; see the log</translation>
             <translation>New name</translation>
         </message>
         <message>
-            <source>同一方案的全部配方、界面布局、模板与版本库目录、整机存图设置会跟着改；历史记录与已存的图按旧名留着（曲线在这里断开）。发给 MES / PLC 的文本里的工位名会变。改名要停线重装；改错了可以在顶栏「↶ 撤销」改回去。</source>
-            <translation>All recipes of this solution, the screen layouts, the template and version folders and the machine image-saving settings are updated too; history records and saved images keep the old name (charts break here). The station name in text sent to MES / PLC changes. Renaming stops the line and reassembles; if it was a mistake, “↶ Undo” in the top bar renames it back.</translation>
+            <source>同一方案的全部配方、界面布局、模板与版本库目录、整机存图设置会跟着改；历史记录与已存的图按旧名留着（曲线在这里断开）。发给 MES / PLC 的文本里的工位名会变。改名要停线重装；改错了可以在顶栏「撤销」改回去。</source>
+            <translation>All recipes of this solution, the screen layouts, the template and version folders and the machine image-saving settings are updated too; history records and saved images keep the old name (charts break here). The station name in text sent to MES / PLC changes. Renaming stops the line and reassembles; if it was a mistake, “Undo” in the top bar renames it back.</translation>
         </message>
         <message>
             <source>取消</source>
@@ -32883,10 +32887,6 @@ Pick it in the recipe menu in the top bar to switch to it.</translation>
             <translation>Undo this step</translation>
         </message>
         <message>
-            <source>这一步之后又做了别的：用顶栏「↶ 撤销」一步步撤</source>
-            <translation>Other steps were done after this one: undo one step at a time with “↶ Undo” in the top bar</translation>
-        </message>
-        <message>
             <source>改不了工位名：没接组合根</source>
             <translation>Cannot rename the station: not wired to the application</translation>
         </message>
@@ -32929,14 +32929,6 @@ Pick it in the recipe menu in the top bar to switch to it.</translation>
         <message>
             <source>    〔流程 %1〕</source>
             <translation>    [flow %1]</translation>
-        </message>
-        <message>
-            <source>    ← 正在跑</source>
-            <translation>    ← running</translation>
-        </message>
-        <message>
-            <source>    ★ 缺省</source>
-            <translation>    ★ default</translation>
         </message>
         <message>
             <source>当前在跑：%1。正在跑的配方不能删——先切到别的配方再回来删它。</source>
@@ -33007,6 +32999,26 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>读不了这份配方：%1</source>
             <translation>Cannot read this recipe: %1</translation>
+        </message>
+        <message>
+            <source>它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。删错了可以在顶栏「撤销」撤回。</source>
+            <translation>Its tool flow is removed too, and its parameters are cleared from the other recipes of the same flow. Templates and calibration folders stay on disk. If it was a mistake, “Undo” in the top bar brings it back.</translation>
+        </message>
+        <message>
+            <source>这一步之后又做了别的：用顶栏「撤销」一步步撤</source>
+            <translation>Other steps were done after this one: undo one step at a time with “Undo” in the top bar</translation>
+        </message>
+        <message>
+            <source>    正在跑</source>
+            <translation>    running</translation>
+        </message>
+        <message>
+            <source>    缺省</source>
+            <translation>    default</translation>
+        </message>
+        <message>
+            <source>    编号冲突：文件里写的是 %1 号，暂用临时号（PLC 换不到）</source>
+            <translation>    number conflict: the file says number %1; using a temporary number (the PLC cannot prepare it)</translation>
         </message>
         <message>
             <source>正在跑的 %1（内存里的值，含没点「确定」、没存盘的改动）</source>
@@ -33123,6 +33135,10 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>%1：已生效</source>
             <translation>%1: in effect</translation>
+        </message>
+        <message>
+            <source>系统设置页开着：先「返回」再撤销 / 重做</source>
+            <translation>System settings are open: press "Back" before undo / redo</translation>
         </message>
         <message>
             <source>撤掉了上一笔（整个不要了点编辑条上的「取消」）</source>
@@ -33373,10 +33389,6 @@ Take over?</translation>
             <translation>Run once (each participating station yields one result, then back to Ready)</translation>
         </message>
         <message>
-            <source>    ⚠ 编号冲突：文件里写的是 %1 号，暂用临时号（PLC 换不到）</source>
-            <translation>    ⚠ number conflict: the file says number %1; using a temporary number (the PLC cannot prepare it)</translation>
-        </message>
-        <message>
             <source>已给 %1 重新分号</source>
             <translation>Renumbered %1</translation>
         </message>
@@ -33439,6 +33451,10 @@ Take over?</translation>
         <message>
             <source>正在中止金标巡检…</source>
             <translation>Aborting the golden sample check…</translation>
+        </message>
+        <message>
+            <source>阶段板</source>
+            <translation>Stage board</translation>
         </message>
         <message>
             <source>当前身份没有「修改参数」权限</source>
@@ -33591,10 +33607,6 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>; the earlier undo history was discarded</translation>
         </message>
         <message>
-            <source>它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。删错了可以在顶栏「↶ 撤销」撤回。</source>
-            <translation>Its tool flow is removed too, and its parameters are cleared from the other recipes of the same flow. Templates and calibration folders stay on disk. If it was a mistake, “↶ Undo” in the top bar brings it back.</translation>
-        </message>
-        <message>
             <source>已取消缺省配方</source>
             <translation>Default recipe cleared</translation>
         </message>
@@ -33643,10 +33655,6 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Switched to "%1"</translation>
         </message>
         <message>
-            <source>系统设置页开着：先「‹ 返回」再撤销 / 重做</source>
-            <translation>System settings are open: press "‹ Back" before undo / redo</translation>
-        </message>
-        <message>
             <source>打开更多设置</source>
             <translation>open more settings</translation>
         </message>
@@ -33689,10 +33697,6 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>没接上编辑区</source>
             <translation>The editor is not connected</translation>
-        </message>
-        <message>
-            <source>‹ 阶段板</source>
-            <translation>‹ Stage board</translation>
         </message>
         <message>
             <source>下限</source>
@@ -34135,8 +34139,8 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
     <context>
         <name>quartz::ui::SetupStationList</name>
         <message>
-            <source>＋ 加工位</source>
-            <translation>+ Add station</translation>
+            <source>加工位</source>
+            <translation>Add station</translation>
         </message>
         <message>
             <source>加一个检测或对位工位（工位数现场定；同一方案的所有配方共用）</source>
@@ -34560,12 +34564,12 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Show all</translation>
         </message>
         <message>
-            <source>◀ 上一页</source>
-            <translation>◀ Previous</translation>
+            <source>上一页</source>
+            <translation>Previous</translation>
         </message>
         <message>
-            <source>下一页 ▶</source>
-            <translation>Next ▶</translation>
+            <source>下一页</source>
+            <translation>Next</translation>
         </message>
         <message>
             <source>只显示 %1（PLC 切换显示）</source>
@@ -35101,8 +35105,8 @@ Deleted images cannot be recovered. Change anyway?</translation>
     <context>
         <name>quartz::ui::SystemSettingsPage</name>
         <message>
-            <source>‹ 返回</source>
-            <translation>‹ Back</translation>
+            <source>返回</source>
+            <translation>Back</translation>
         </message>
         <message>
             <source>系统设置</source>
@@ -35779,14 +35783,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Scene: %1</translation>
         </message>
         <message>
-            <source>高级（%1 项）▾</source>
-            <translation>Advanced (%1) ▾</translation>
-        </message>
-        <message>
-            <source>高级（%1 项）▸</source>
-            <translation>Advanced (%1) ▸</translation>
-        </message>
-        <message>
             <source>已生效，但比调之前差：%1</source>
             <translation>Live, but worse than before: %1</translation>
         </message>
@@ -35857,6 +35853,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>建模参数（改了要训练）</source>
             <translation>Model parameters (retrain after changing)</translation>
+        </message>
+        <message>
+            <source>高级（%1 项）</source>
+            <translation>Advanced (%1)</translation>
         </message>
         <message>
             <source>回测（最近的生产图）</source>
@@ -38127,10 +38127,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>The rule table, cavity teaching, profile threshold dragging, standard shapes and template bundle export/import are still in the node setup window: open it from here</translation>
         </message>
         <message>
-            <source>⚡ 触发器</source>
-            <translation>⚡ Trigger</translation>
-        </message>
-        <message>
             <source>加一条触发连接：那个工具跑完才跑这个</source>
             <translation>Add a trigger connection: this tool runs after that one</translation>
         </message>
@@ -38147,16 +38143,8 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Add the remaining results as tabs</translation>
         </message>
         <message>
-            <source>默认 触发器 ⚡</source>
-            <translation>Default trigger ⚡</translation>
-        </message>
-        <message>
             <source>右键：让后面的某个工具等这个工具跑完再跑</source>
             <translation>Right-click: make a later tool wait until this one has run</translation>
-        </message>
-        <message>
-            <source>默认 ⚡</source>
-            <translation>Default ⚡</translation>
         </message>
         <message>
             <source>右键：条件不成立、没写条件或出错时跑哪个工具</source>
@@ -38179,10 +38167,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Group</translation>
         </message>
         <message>
-            <source>条件 ✓</source>
-            <translation>Condition ✓</translation>
-        </message>
-        <message>
             <source>配方参数「%1」（在「配方参数和结果」页改名、改位号）</source>
             <translation>Recipe parameter "%1" (rename it or change its slot on the "Recipe parameters and results" page)</translation>
         </message>
@@ -38197,10 +38181,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>（没连）</source>
             <translation>(not connected)</translation>
-        </message>
-        <message>
-            <source>点 ‹ › 换一项；点值选</source>
-            <translation>Click ‹ › to step; click the value to choose</translation>
         </message>
         <message>
             <source>点一下切换开 / 关</source>
@@ -38233,10 +38213,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>在图上画</source>
             <translation>Draw on the image</translation>
-        </message>
-        <message>
-            <source>点 ‹ › 加减；双击值输入</source>
-            <translation>Click ‹ › to step; double-click the value to type</translation>
         </message>
         <message>
             <source>训练参数</source>
@@ -38305,6 +38281,46 @@ Recipe result "%2"</translation>
         <message>
             <source>收起这个页签</source>
             <translation>Collapse this tab</translation>
+        </message>
+        <message>
+            <source>触发器</source>
+            <translation>Trigger</translation>
+        </message>
+        <message>
+            <source>默认 触发器</source>
+            <translation>Default trigger</translation>
+        </message>
+        <message>
+            <source>默认</source>
+            <translation>Default</translation>
+        </message>
+        <message>
+            <source>条件</source>
+            <translation>Condition</translation>
+        </message>
+        <message>
+            <source>上一项</source>
+            <translation>Previous option</translation>
+        </message>
+        <message>
+            <source>下一项</source>
+            <translation>Next option</translation>
+        </message>
+        <message>
+            <source>点左右箭头换一项；点值选</source>
+            <translation>Click the arrows to step; click the value to choose</translation>
+        </message>
+        <message>
+            <source>减一步</source>
+            <translation>Step down</translation>
+        </message>
+        <message>
+            <source>加一步</source>
+            <translation>Step up</translation>
+        </message>
+        <message>
+            <source>点左右箭头加减；双击值输入</source>
+            <translation>Click the arrows to step; double-click the value to type</translation>
         </message>
         <message>
             <source>输入路径…</source>
@@ -38743,18 +38759,14 @@ Click → back to Live</translation>
             <translation>Stop</translation>
         </message>
         <message>
-            <source>＋ 新建配方…</source>
-            <translation>+ New recipe…</translation>
+            <source>新建配方…</source>
+            <translation>New recipe…</translation>
         </message>
         <message>
             <source>换型：选一份配方切过去
 %1</source>
             <translation>Change over: pick a recipe to switch to
 %1</translation>
-        </message>
-        <message>
-            <source>＋ 新建方案…</source>
-            <translation>+ New solution…</translation>
         </message>
         <message>
             <source>撤销：%1（Ctrl+Z）</source>
@@ -40389,8 +40401,8 @@ Click → back to Live</translation>
     <context>
         <name>quartz::ui::ViewLayer</name>
         <message>
-            <source>‹ 返回</source>
-            <translation>‹ Back</translation>
+            <source>返回</source>
+            <translation>Back</translation>
         </message>
     </context>
     <context>

@@ -2,6 +2,8 @@
 #include "TemplatePage.h"
 
 #include "ElidedChip.h"     // 「图：…」标签（会让路，不撑宽中栏）
+#include "IconNames.h"      // 20261028 ZJH P3-b：「高级」开合箭头的图标名
+#include "Icons.h"          // 20261028 ZJH P3-b：themedIcon
 #include "HalconView.h"     // 图上编辑（模型框手柄、拖框、点击、半透明区域、标记）
 #include "PreviewStrip.h"   // 自己的一份预览条
 #include "RecordView.h"     // 评估那一轮的显示数据
@@ -730,13 +732,15 @@ void TemplatePage::rebuildSide() {
             pAdvGrid->setColumnStretch(1, 1);
             pLay->addLayout(pGrid);
             if (nAdv > 0) {   // 20261026 ZJH 有高级项才给开关
-                auto* pAdvBtn = new QPushButton(m_bAdvancedOpen ? tr("高级（%1 项）▾").arg(nAdv) : tr("高级（%1 项）▸").arg(nAdv), m_pSide);
+                auto* pAdvBtn = new QPushButton(tr("高级（%1 项）").arg(nAdv), m_pSide);   // 20261028 ZJH P3-b：字里去掉了 ▾ ▸（开合由箭头图标表示）
                 pAdvBtn->setObjectName(QStringLiteral("tplModelAdvancedToggle"));
                 pAdvBtn->setFlat(true);
-                connect(pAdvBtn, &QPushButton::clicked, this, [this, pAdvBtn, pAdvBox, nAdv] {
+                pAdvBtn->setIcon(themedIcon(QString::fromLatin1(m_bAdvancedOpen ? icons::kChevronDown : icons::kChevronRight)));   // 20261028 ZJH 开着朝下、收着朝右
+                pAdvBtn->setLayoutDirection(Qt::RightToLeft);   // 20261028 ZJH 箭头摆在字后面（同原来 ▾ ▸ 在字后）
+                connect(pAdvBtn, &QPushButton::clicked, this, [this, pAdvBtn, pAdvBox] {
                     m_bAdvancedOpen = !m_bAdvancedOpen;   // 20261026 ZJH 记住（重建右栏时保持）
                     pAdvBox->setVisible(m_bAdvancedOpen);
-                    pAdvBtn->setText(m_bAdvancedOpen ? tr("高级（%1 项）▾").arg(nAdv) : tr("高级（%1 项）▸").arg(nAdv));
+                    pAdvBtn->setIcon(themedIcon(QString::fromLatin1(m_bAdvancedOpen ? icons::kChevronDown : icons::kChevronRight)));   // 20261028 ZJH P3-b：只换箭头（字不变）
                 });
                 pLay->addWidget(pAdvBtn);
                 pAdvBox->setVisible(m_bAdvancedOpen);

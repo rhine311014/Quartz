@@ -690,7 +690,7 @@ void TopBar::refillRecipeCombo() {
     m_pRecipeCombo->clear();
     m_pRecipeCombo->addItems(m_lstRecipeLabels);
     // 20261024 ZJH P2-a4：调机态且开着方案时末尾多一项「＋ 新建配方…」（生产态不露：新建配方是调机行为）
-    if (m_bNewRecipeAvailable && m_bEditEntriesVisible && !m_lstRecipeLabels.isEmpty()) m_pRecipeCombo->addItem(tr("＋ 新建配方…"));
+    if (m_bNewRecipeAvailable && m_bEditEntriesVisible && !m_lstRecipeLabels.isEmpty()) m_pRecipeCombo->addItem(themedIcon(QString::fromLatin1(icons::kAdd)), tr("新建配方…"));   // 20261028 ZJH P3-b2：「＋」字形换成图标
     // 20261015 ZJH Q13b 评审 A-M3 / B-M10：当前方案不在方案库里（-1）就不选任何一项、显示占位字——没有占位字时 QComboBox 往空表里加项会自动选中第 0 项，
     // 那就是「下拉显示乙、实际跑甲」（开机配方装不上退回空方案时必然出现）。不选靠的是构造时设的占位字（有占位字时加项不自动选），
     // 上面 clear() 已把当前项清成 -1，所以这里只在给了有效下标时选；变异实测再补一句 setCurrentIndex(-1) 是死代码，已删
@@ -721,7 +721,7 @@ void TopBar::refillSolutionCombo() {
     const QSignalBlocker block(m_pSolutionCombo);   // 20261024 ZJH 程序化重灌不发信号（同配方下拉）
     m_pSolutionCombo->clear();
     m_pSolutionCombo->addItems(m_lstSolutionLabels);
-    m_pSolutionCombo->addItem(tr("＋ 新建方案…"));   // 20261024 ZJH 末尾：新建（权限闸在 RunWindow）
+    m_pSolutionCombo->addItem(themedIcon(QString::fromLatin1(icons::kAdd)), tr("新建方案…"));   // 20261024 ZJH 末尾：新建（权限闸在 RunWindow）（20261028 ZJH P3-b2：「＋」换图标）
     if (m_nSolutionCur >= 0 && m_nSolutionCur < m_lstSolutionLabels.size()) m_pSolutionCombo->setCurrentIndex(m_nSolutionCur);   // 20261024 ZJH 开着的那个（-1 = 占位字）
     m_pSolutionCombo->setVisible(!m_lstSolutionLabels.isEmpty());   // 20261024 ZJH 方案库空不摆（a2 的「新建方案…」按钮占这个位置）
 }

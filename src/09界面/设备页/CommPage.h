@@ -134,6 +134,7 @@ private:
     QPointer<QLabel>             m_pLblAccessWarn;           // 20261020 ZJH 含控制的常驻提示
     QPointer<QComboBox>          m_pComboLog;                // 20261020 ZJH 日志级别
     QPointer<QLabel>             m_pLblState;                // 20261020 ZJH 状态行
+    QPointer<QLabel>             m_pLblStateDot;             // 20261028 ZJH P3-b：状态行前的圆点图标（原富文本里的 ● 字；与左栏同一种圆点）
     QPointer<QTreeWidget>        m_pParamTree;               // 20261020 ZJH 用户参数
     QPointer<QLabel>             m_pLblBuiltin;              // 20261020 ZJH 内置条目的说明
     QHash<QString, QPointer<QWidget>> m_mapEditors;          // 20261020 ZJH 键 → 编辑器

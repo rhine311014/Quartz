@@ -2,6 +2,12 @@
 
 ## [2026-10-28]
 
+### 16:50 - P3-b2 符号换图标
+- **修改文件**: `src/09界面/工具流程/`（ToolFlowView、ToolWorkspace）, `布局/`（UiPropertyPanel、UiDesignerPage）, `系统页/`（NewSolutionDialog、SystemSettingsPage、RenameStationDialog）, `编辑器/PreviewStrip.cpp`, `节点设置/ModelPage.cpp`, `模板制作/TemplatePage.cpp`, `装配/`（AsmInspector、AsmStageBoard、AsmWizardPage、AsmBoardRows）, `设备页/`（CommPage、DeviceWindow）, `运行画面/`（RunWindow、RecipeManagerPage、RecipePushPanel、SetupStationList、StationGrid、ViewLayer、TopBar）, `src/tests/TestSourceRules.cpp`、`TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 子代理按清单把 81 处当图标用的 emoji / 符号（＋ ‹ › ↳ ✓ ✕ × ◆ □ ○ 🖼 📁 📄 🔍 ⚡ 🔒 ▶ ◀ ▸ ★ ⚠ …）换成 Lucide 图标：纯符号按钮改只留图标（提示 + 读屏名同一句）、标签里的状态字改按主题着色的位图（切主题重画）、工具流程状态角标自绘图标；句子里引用旧符号的跟着改说法；顶栏下拉「新建方案… / 新建配方…」改图标项。保留：数字负号、装配向导轴向 +/−（是方向值）、只进审计的 ✕。新源码规则「P3-b no emoji or glyph icons」（先红 57 条后绿；例外 5 条：运行 chip 的 ● ○ ✕ 状态字）并带判据自检样本。变异 4 处全红；全目标构建 0 警告；全量 4663 例 ×2 全绿；译文新增 34 条、未译 0
+- **关联功能**: 界面 · P3 视觉体系
+
 ### 15:10 - P3-a…d、f 令牌底座、图标、顶栏、原生控件、叠加
 - **修改文件**: `src/09界面/主题/`（ThemeTokens.h、Theme.h/.cpp、ButtonTone.h；新增 UiMetrics.h、Icons.h/.cpp、IconNames.h、QuartzStyle.h/.cpp）, `resources/icons/`（新增 Lucide 111 个 SVG + LICENSE + README）, `src/09界面/运行画面/`（TopBar.h/.cpp、StatusFooter.h/.cpp、ElidedChip.h/.cpp、RunWindow.cpp、StationTile.cpp）, `src/09界面/编辑器/EditorToolBar.cpp`、`FlowCanvas.cpp`, `src/09界面/工具流程/ToolFlowView.cpp`, `CMakeLists.txt`、`src/09界面/CMakeLists.txt`、`src/10应用/CMakeLists.txt`、`src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, 用例 `TestTheme.cpp`、`TestThemeContrast.cpp`、`TestUiP1.cpp`、`TestUiDesignerUi.cpp`（场景 p3c / p3d）、新增 `TestIcons.cpp`, 设计文档
 - **修改类型**: 新增/修改

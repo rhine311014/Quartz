@@ -4,6 +4,8 @@
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：节点上的开放标记（readNodeExposes）
 #include "FlowCanvas.h"    // FlowCanvas::kMimeToolType：工具库的拖拽负载（两边只共享这一个常量）
 #include "I18n.h"          // trTool：工具显示名按界面语言
+#include "IconNames.h"     // 20261028 ZJH P3-b：图标名（搜索条按钮、状态角标）
+#include "Icons.h"         // 20261028 ZJH P3-b：themedIcon / iconImage
 #include "Theme.h"         // 主题令牌
 #include "ToolCatalog.h"   // 类别、显示名、类别色
 #include "ToolRegistry.h"
@@ -86,6 +88,21 @@ void drawExposeMark(QPainter& p, const QRectF& rc, const ThemeTokens& t) {
     diamond.lineTo(ptC.x() - 5.0, ptC.y());  // 20261015 ZJH 连到左顶点
     diamond.closeSubpath();  // 20261015 ZJH 回到上顶点闭合，才能整块填色
     p.fillPath(diamond, t.colorPrimary);   // 20261015 ZJH 实心主色
+}
+
+// 20261028 ZJH P3-b 视觉体系：右下角状态角标——Lucide 圆形状态图标（通过 circle-check / 不通过 circle-x / 出错 circle-alert，取 OK / NG / 警示文字色），
+// 垫一块面板色圆底（斜纹、选中底色上也看得清）。原来是实心色圆 + 白色 ✓ ✕ ! 字：字形随字体走样、150% 屏发糊
+// 参数: ptC - 角标中心；nBadge - badgeOf 的结果（1 / 2 / 3，0 不该进来）；t - 当前主题令牌
+void drawStatusBadge(QPainter& p, const QPointF& ptC, int nBadge, const ThemeTokens& t) {
+    const char* szIcon = nBadge == 1 ? icons::kOk : (nBadge == 2 ? icons::kError : icons::kWarnCircle);   // 20261028 ZJH 状态 → 图标
+    const IconTone tone = nBadge == 1 ? IconTone::Ok : (nBadge == 2 ? IconTone::Ng : IconTone::Warn);      // 20261028 ZJH 状态 → 语气色
+    constexpr double kSide = 14.0;   // 20261028 ZJH 图标边长（逻辑像素；原来实心圆直径 12）
+    p.setPen(Qt::NoPen);             // 20261028 ZJH 圆底不描边
+    p.setBrush(t.colorPanel);        // 20261028 ZJH 面板色圆底：把框里的斜纹 / 字隔开
+    p.drawEllipse(ptC, kSide / 2.0, kSide / 2.0);
+    const qreal dDpr = p.device() ? p.device()->devicePixelRatioF() : 1.0;   // 20261028 ZJH 按画布的缩放比渲染（150% 屏不糊）
+    const QImage img = iconImage(QString::fromLatin1(szIcon), iconToneColor(t, tone), static_cast<int>(kSide), dDpr);   // 20261028 ZJH 着色位图（带缓存）
+    p.drawImage(QRectF(ptC.x() - kSide / 2.0, ptC.y() - kSide / 2.0, kSide, kSide), img);   // 20261028 ZJH 按逻辑尺寸居中画
 }
 
 }  // namespace
@@ -326,20 +343,7 @@ void ToolFlowCanvas::drawBox(QPainter& p, const QString& strNode, const ThemeTok
     if (m_pView->m_bHaveRun) {
         const auto it = m_pView->m_mapBriefs.constFind(strNode);
         const int nBadge = it == m_pView->m_mapBriefs.cend() ? 0 : badgeOf(*it);
-        if (nBadge != 0) {
-            const QColor c = nBadge == 1 ? t.colorOkText : (nBadge == 2 ? t.colorNgText : t.colorWarnText);
-            const QPointF ptC(rc.right() - 9.0, rc.bottom() - 9.0);
-            p.setPen(Qt::NoPen);
-            p.setBrush(c);
-            p.drawEllipse(ptC, 6.0, 6.0);
-            p.setPen(t.colorOnAccent);
-            QFont fB = font();
-            fB.setBold(true);
-            fB.setPointSizeF(std::max(6.0, fB.pointSizeF() * 0.8));
-            p.setFont(fB);
-            const QString strGlyph = nBadge == 1 ? QStringLiteral("✓") : (nBadge == 2 ? QStringLiteral("✕") : QStringLiteral("!"));   // i18n: skip（图标字）
-            p.drawText(QRectF(ptC.x() - 6.0, ptC.y() - 6.0, 12.0, 12.0), Qt::AlignCenter, strGlyph);
-        }
+        if (nBadge != 0) drawStatusBadge(p, QPointF(rc.right() - 9.0, rc.bottom() - 9.0), nBadge, t);   // 20261028 ZJH P3-b：状态图标（原 ✓ ✕ ! 字）
     }
 }
 
@@ -407,20 +411,7 @@ void ToolFlowCanvas::drawGroupBox(QPainter& p, const QString& strGroup, const Th
     p.drawText(rcLine2, Qt::AlignLeft | Qt::AlignTop, fm.elidedText(strLine2, Qt::ElideRight, rcLine2.width()));
     if (m_pView->exposeMarked(strGroup)) drawExposeMark(p, rcFront, t);   // 20261015 ZJH Q13c-T3：有成员开放了参数 / 结果，群组框也带标记
     // 20261011 ZJH 右下角：成员里最坏的状态
-    if (nWorst != 0) {
-        const QColor c = nWorst == 1 ? t.colorOkText : (nWorst == 2 ? t.colorNgText : t.colorWarnText);
-        const QPointF ptC(rcFront.right() - 9.0, rcFront.bottom() - 9.0);
-        p.setPen(Qt::NoPen);
-        p.setBrush(c);
-        p.drawEllipse(ptC, 6.0, 6.0);
-        p.setPen(t.colorOnAccent);
-        QFont fB = font();
-        fB.setBold(true);
-        fB.setPointSizeF(std::max(6.0, fB.pointSizeF() * 0.8));
-        p.setFont(fB);
-        const QString strGlyph = nWorst == 1 ? QStringLiteral("✓") : (nWorst == 2 ? QStringLiteral("✕") : QStringLiteral("!"));   // i18n: skip（图标字）
-        p.drawText(QRectF(ptC.x() - 6.0, ptC.y() - 6.0, 12.0, 12.0), Qt::AlignCenter, strGlyph);
-    }
+    if (nWorst != 0) drawStatusBadge(p, QPointF(rcFront.right() - 9.0, rcFront.bottom() - 9.0), nWorst, t);   // 20261028 ZJH P3-b：状态图标（原 ✓ ✕ ! 字）
 }
 
 // ============================================================================
@@ -441,8 +432,10 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     pHeadL->addWidget(m_pTabs);
     pHeadL->addStretch(1);
     m_pBtnFind = new QToolButton(pHead);
-    m_pBtnFind->setText(QStringLiteral("🔍"));   // i18n: skip（图标字）
+    m_pBtnFind->setIcon(themedIcon(QString::fromLatin1(icons::kSearch)));   // 20261028 ZJH P3-b：放大镜图标（原 🔍 字）
+    m_pBtnFind->setIconSize(QSize(16, 16));                                  // 20261028 ZJH 16 逻辑像素
     m_pBtnFind->setToolTip(tr("在工具流程里搜索工具"));
+    m_pBtnFind->setAccessibleName(tr("在工具流程里搜索工具"));               // 20261028 ZJH 只有图标：读屏说它做什么
     m_pBtnFind->setAutoRaise(true);
     pHeadL->addWidget(m_pBtnFind);
     pV->addWidget(pHead);
@@ -451,17 +444,23 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     auto* pFindL = new QHBoxLayout(m_pFindBar);
     pFindL->setContentsMargins(4, 2, 4, 2);
     auto* pUp = new QToolButton(m_pFindBar);
-    pUp->setText(QStringLiteral("↑"));       // i18n: skip（图标字）
+    pUp->setIcon(themedIcon(QString::fromLatin1(icons::kArrowUp)));       // 20261028 ZJH P3-b：上箭头图标（原 ↑ 字）
+    pUp->setIconSize(QSize(16, 16));                                       // 20261028 ZJH 16 逻辑像素
     pUp->setToolTip(tr("上一个"));
+    pUp->setAccessibleName(tr("上一个"));                                  // 20261028 ZJH 只有图标：读屏说它做什么
     auto* pDown = new QToolButton(m_pFindBar);
-    pDown->setText(QStringLiteral("↓"));     // i18n: skip（图标字）
+    pDown->setIcon(themedIcon(QString::fromLatin1(icons::kArrowDown)));   // 20261028 ZJH P3-b：下箭头图标（原 ↓ 字）
+    pDown->setIconSize(QSize(16, 16));                                     // 20261028 ZJH 16 逻辑像素
     pDown->setToolTip(tr("下一个"));
+    pDown->setAccessibleName(tr("下一个"));                                // 20261028 ZJH 只有图标：读屏说它做什么
     m_pFindEdit = new QLineEdit(m_pFindBar);
     m_pFindEdit->setPlaceholderText(tr("搜索工具"));
     m_pFindCount = new QLabel(QStringLiteral("0/0"), m_pFindBar);   // i18n: skip（计数）
     auto* pClose = new QToolButton(m_pFindBar);
-    pClose->setText(QStringLiteral("×"));    // i18n: skip（图标字）
+    pClose->setIcon(themedIcon(QString::fromLatin1(icons::kClose)));   // 20261028 ZJH P3-b：关闭图标（原 × 字）
+    pClose->setIconSize(QSize(16, 16));                                 // 20261028 ZJH 16 逻辑像素
     pClose->setToolTip(tr("关闭搜索"));
+    pClose->setAccessibleName(tr("关闭搜索"));                          // 20261028 ZJH 只有图标：读屏说它做什么
     pFindL->addWidget(pUp);
     pFindL->addWidget(pDown);
     pFindL->addWidget(m_pFindEdit, 1);

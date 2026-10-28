@@ -2,6 +2,8 @@
 #include "ModelPage.h"
 
 #include "Theme.h"
+#include "IconNames.h"   // 20261028 ZJH P3-b：状态点的图标名
+#include "Icons.h"       // 20261028 ZJH P3-b：iconImage
 
 #include <QFont>
 #include <QGridLayout>
@@ -95,7 +97,8 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
     pGrid->setColumnStretch(1, 1);   // 标签列吃掉多余宽度，按钮贴右
     for (int i = 0; i < kRowCount; ++i) {
         Row& r = m_arrRows[i];
-        r.pDot = new QLabel(QStringLiteral("●"), this);
+        r.pDot = new QLabel(this);                              // 20261028 ZJH P3-b：放实心点图标（原 ● 字），setSteps 按状态着色
+        r.pDot->setFixedSize(14, 14);                           // 20261028 ZJH 固定方块：不随字体撑大
         r.pDot->setAlignment(Qt::AlignTop | Qt::AlignHCenter);
         r.pLabel = new QLabel(this);
         QFont f = r.pLabel->font();
@@ -250,7 +253,8 @@ void ModelPage::setSteps(const QVector<ModelStep>& vecSteps, bool bBusy) {
             case ModelStepState::Optional: colDot = t.colorTextDim; break;
             case ModelStepState::NotApply: colDot = t.colorTextDim; break;
         }
-        r.pDot->setStyleSheet(QStringLiteral("color:%1;").arg(colDot.name()));
+        // 20261028 ZJH P3-b：实心点图标按状态色画（原 ● 字的样式表字色），按标签所在屏的缩放比渲染
+        r.pDot->setPixmap(QPixmap::fromImage(iconImage(QString::fromLatin1(icons::kCircleDot), colDot, 14, r.pDot->devicePixelRatioF())));
         r.pWhy->setStyleSheet(QStringLiteral("color:%1;").arg(t.colorTextDim.name()));
 
         // 「不适用」那一步没有可做的事，按钮整个藏掉（禁用会让人一直想去点它）

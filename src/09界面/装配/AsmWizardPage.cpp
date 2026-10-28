@@ -8,6 +8,8 @@
 #include "AsmTrunk.h"        // assembly::positionStationName
 #include "ElidedChip.h"      // 会让路的状态行（原因可能很长：不撑宽窗口）
 #include "Theme.h"           // 主题色令牌
+#include "IconNames.h"       // 20261028 ZJH P3-b：步骤签的勾、「另建一个」的加号
+#include "Icons.h"           // 20261028 ZJH P3-b：themedIcon
 #include "WheelGuard.h"      // 20261012 ZJH Q9a 评审 B-S1：没焦点的数值框、下拉、滑块不吃滚轮
 
 #include <QApplication>      // 20261012 ZJH Q9a 评审 B-I1：开新工位时收回页内的焦点
@@ -186,7 +188,9 @@ void AsmWizardPage::buildUi() {
         pHead->addWidget(p);
     }
     pHead->addStretch(1);
-    m_pNewAnother = new QPushButton(tr("＋ 另建一个"), this);
+    m_pNewAnother = new QPushButton(tr("另建一个"), this);                      // 20261028 ZJH P3-b：字里去掉了 ＋
+    m_pNewAnother->setObjectName(QStringLiteral("asmWizNewAnother"));          // 20261028 ZJH 用例按名字找（原来按字「＋ 另建一个」找）
+    m_pNewAnother->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));      // 20261028 ZJH P3-b：加号图标（原字前的 ＋）
     m_pNewAnother->setToolTip(tr("开一张空白新建（这个工位留在方案里，以后在工作台改）"));
     connect(m_pNewAnother, &QPushButton::clicked, this, [this] { enter(true); });
     pHead->addWidget(m_pNewAnother);
@@ -844,7 +848,7 @@ QWidget* AsmWizardPage::buildStep2() {
     auto* pPage = new QWidget();
     auto* pV = new QVBoxLayout(pPage);
     pV->addWidget(noteLabel(tr("主干按第 1 步的选择从工艺模板生成、锁定；带「可选」的段可以不生成（不生成，它对应的动作就发不了）。"
-                               "卡槽在阶段 1 / 4 两列下的「＋」里挂，与工作台的阶段板同一套规则。改了就生效。"), pPage));
+                               "卡槽在阶段 1 / 4 两列下的「挂卡槽」里挂，与工作台的阶段板同一套规则。改了就生效。"), pPage));   // 20261028 ZJH P3-b：按钮字已不带 ＋，说法跟着改
     auto* pSecRow = new QWidget(pPage);
     auto* pSec = new QHBoxLayout(pSecRow);
     pSec->setContentsMargins(0, 0, 0, 0);
@@ -1235,7 +1239,9 @@ void AsmWizardPage::syncHeader() {
         QPushButton* p = m_vecStepBtn.at(i);
         const int nStep = i + 1;                                          // 20261011 ZJH 这一签的步号
         const QString strLabel = p->property("stepLabel").toString();     // 20261011 ZJH 原字
-        p->setText(nStep < m_model.reachedStep() ? QStringLiteral("✓ ") + strLabel : strLabel);   // i18n: skip（勾是符号）
+        p->setText(strLabel);   // 20261028 ZJH P3-b：只写原字（做完的勾挪到图标）
+        const bool bDone = nStep < m_model.reachedStep();   // 20261028 ZJH 这一步做完了
+        if (p->icon().isNull() == bDone) p->setIcon(bDone ? themedIcon(QString::fromLatin1(icons::kCheck), IconTone::Ok) : QIcon());   // 20261028 ZJH 做完：绿勾（按下时自动取白；原字前的 ✓）；变了才设
         const QSignalBlocker blk(p);
         p->setChecked(nStep == m_model.step());
         const bool bReach = nStep <= m_model.reachedStep()

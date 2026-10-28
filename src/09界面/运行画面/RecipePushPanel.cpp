@@ -1,6 +1,8 @@
 // 20260926 ZJH B7 后半：「写入其它配方」（见 RecipePushPanel.h 头注）；20261027 ZJH P2-h1：对话框改成页里的一块
 #include "RecipePushPanel.h"
 #include "Logger.h"
+#include "IconNames.h"   // 20261028 ZJH P3-b：「回到对比」的图标名
+#include "Icons.h"       // 20261028 ZJH P3-b：themedIcon
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -45,7 +47,8 @@ RecipePushPanel::RecipePushPanel(const vision::ToolRegistry& registry, QWidget* 
     pRoot->addWidget(m_pResult);
 
     auto* pRow = new QHBoxLayout();
-    m_pBtnBack = new QPushButton(QCoreApplication::translate("quartz::ui::RecipePushDialog", "‹ 回到对比"), this);
+    m_pBtnBack = new QPushButton(QCoreApplication::translate("quartz::ui::RecipePushDialog", "回到对比"), this);   // 20261028 ZJH P3-b：字里去掉了 ‹
+    m_pBtnBack->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));   // 20261028 ZJH P3-b：返回箭头图标（原字前的 ‹）
     m_pBtnBack->setObjectName(QStringLiteral("recipePushBack"));
     m_pBtnWrite = new QPushButton(QCoreApplication::translate("quartz::ui::RecipePushDialog", "写入"), this);
     m_pBtnWrite->setObjectName(QStringLiteral("recipePushWrite"));

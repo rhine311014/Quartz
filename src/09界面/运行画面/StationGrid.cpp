@@ -5,6 +5,8 @@
 #include "StationPager.h"   // 20260915 ZJH M8-T3 第二刀：分页判据
 #include "StationTile.h"
 #include "ElidedChip.h"   // 20261007 ZJH P2-5b 过滤条的文字
+#include "IconNames.h"   // 20261028 ZJH P3-b：翻页按钮的图标名
+#include "Icons.h"       // 20261028 ZJH P3-b：themedIcon
 #include <QGridLayout>
 #include <QHBoxLayout>   // 20260915 ZJH 翻页条
 #include <QLabel>
@@ -41,8 +43,11 @@ StationGrid::StationGrid(QWidget* pParent) : QWidget(pParent) {
     m_pPagerBar = new QWidget(this);
     auto* pPagerLay = new QHBoxLayout(m_pPagerBar);
     pPagerLay->setContentsMargins(4, 0, 4, 0);
-    m_pBtnPrev = new QPushButton(tr("◀ 上一页"), m_pPagerBar);
-    m_pBtnNext = new QPushButton(tr("下一页 ▶"), m_pPagerBar);
+    m_pBtnPrev = new QPushButton(tr("上一页"), m_pPagerBar);                       // 20261028 ZJH P3-b：字里去掉了 ◀
+    m_pBtnPrev->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));    // 20261028 ZJH P3-b：左箭头图标（原字前的 ◀）
+    m_pBtnNext = new QPushButton(tr("下一页"), m_pPagerBar);                       // 20261028 ZJH P3-b：字里去掉了 ▶
+    m_pBtnNext->setIcon(themedIcon(QString::fromLatin1(icons::kChevronRight)));   // 20261028 ZJH P3-b：右箭头图标（原字后的 ▶）
+    m_pBtnNext->setLayoutDirection(Qt::RightToLeft);                              // 20261028 ZJH 图标摆在字右边（同原来 ▶ 在字后）
     m_pLblPage = new QLabel(m_pPagerBar);
     m_pLblPage->setTextFormat(Qt::PlainText);
     pPagerLay->addWidget(m_pBtnPrev);

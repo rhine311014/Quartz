@@ -8,6 +8,8 @@
 #include "Paths.h"           // 20261019 ZJH Q14e：recipes 根（图片拷进方案资产目录）
 #include "UiI18n.h"          // 20261019 ZJH Q14g：可翻的键、译文
 #include "I18n.h"            // 20261019 ZJH Q14g：语言代码与给人看的名字
+#include "IconNames.h"       // 20261028 ZJH P3-b：小按钮的图标名（清除、上移、下移）
+#include "Icons.h"           // 20261028 ZJH P3-b：themedIcon
 
 #include <QApplication>   // 20261019 ZJH focusWidget（交挂着的值）
 #include <QCheckBox>
@@ -303,8 +305,10 @@ QWidget* UiPropertyPanel::makeColorEditor(const QString& strKey) {
     pPick->setText(QStringLiteral("…"));   // 20261019 ZJH 「…」
     pPick->setToolTip(tr("选颜色"));   // 20261019 ZJH 悬停说明
     auto* pClear = new QToolButton(pBox);   // 20261019 ZJH 清除按钮
-    pClear->setText(QStringLiteral("×"));   // 20261019 ZJH 「×」
+    pClear->setIcon(themedIcon(QString::fromLatin1(icons::kClose)));   // 20261028 ZJH P3-b：清除图标（原「×」字）
+    pClear->setIconSize(QSize(16, 16));                                 // 20261028 ZJH 16 逻辑像素
     pClear->setToolTip(tr("回到跟主题"));   // 20261019 ZJH 悬停说明
+    pClear->setAccessibleName(pClear->toolTip());                       // 20261028 ZJH 只有图标：读屏说的与悬停同一句
     pH->addWidget(pEdit, 1);   // 20261019 ZJH 文字框吃满
     pH->addWidget(pPick);   // 20261019 ZJH 取色
     pH->addWidget(pClear);   // 20261019 ZJH 清除
@@ -424,12 +428,16 @@ QWidget* UiPropertyPanel::makeViewListEditor(const QString& strKey) {
     pLay->addWidget(pList, 1);   // 20261019 ZJH 列表占满
     auto* pBtns = new QVBoxLayout();   // 20261019 ZJH 上移 / 下移
     auto* pUp = new QToolButton(pBox);   // 20261019 ZJH 上移
-    pUp->setText(QStringLiteral("↑"));   // 20261019 ZJH 箭头（符号，i18n: skip）
+    pUp->setIcon(themedIcon(QString::fromLatin1(icons::kArrowUp)));   // 20261028 ZJH P3-b：上移图标（原 ↑ 字）
+    pUp->setIconSize(QSize(16, 16));                                   // 20261028 ZJH 16 逻辑像素
     pUp->setToolTip(tr("上移（页签往前）"));   // 20261019 ZJH 悬停
+    pUp->setAccessibleName(pUp->toolTip());                            // 20261028 ZJH 只有图标：读屏说的与悬停同一句
     pUp->setObjectName(QStringLiteral("viewListUp"));   // 20261019 ZJH 用例认
     auto* pDown = new QToolButton(pBox);   // 20261019 ZJH 下移
-    pDown->setText(QStringLiteral("↓"));   // 20261019 ZJH 箭头（符号，i18n: skip）
+    pDown->setIcon(themedIcon(QString::fromLatin1(icons::kArrowDown)));   // 20261028 ZJH P3-b：下移图标（原 ↓ 字）
+    pDown->setIconSize(QSize(16, 16));                                     // 20261028 ZJH 16 逻辑像素
     pDown->setToolTip(tr("下移（页签往后）"));   // 20261019 ZJH 悬停
+    pDown->setAccessibleName(pDown->toolTip());                            // 20261028 ZJH 只有图标：读屏说的与悬停同一句
     pDown->setObjectName(QStringLiteral("viewListDown"));   // 20261019 ZJH 用例认
     pBtns->addWidget(pUp);   // 20261019 ZJH 上
     pBtns->addWidget(pDown);   // 20261019 ZJH 下
@@ -521,8 +529,10 @@ QWidget* UiPropertyPanel::makeImageEditor(const QString& strKey) {
     pPick->setText(tr("选图…"));   // 20261019 ZJH 按钮字
     pPick->setObjectName(QStringLiteral("imagePick"));   // 20261019 ZJH 用例认
     auto* pClear = new QToolButton(pBox);   // 20261019 ZJH 去掉
-    pClear->setText(QStringLiteral("×"));   // 20261019 ZJH 符号（i18n: skip）
+    pClear->setIcon(themedIcon(QString::fromLatin1(icons::kClose)));   // 20261028 ZJH P3-b：去掉图标（原 × 字）
+    pClear->setIconSize(QSize(16, 16));                                 // 20261028 ZJH 16 逻辑像素
     pClear->setToolTip(tr("去掉图片"));   // 20261019 ZJH 悬停
+    pClear->setAccessibleName(pClear->toolTip());                       // 20261028 ZJH 只有图标：读屏说的与悬停同一句
     pClear->setObjectName(QStringLiteral("imageClear"));   // 20261019 ZJH 用例认
     pLay->addWidget(pName, 1);   // 20261019 ZJH 文件名占满
     pLay->addWidget(pPick);   // 20261019 ZJH 选图

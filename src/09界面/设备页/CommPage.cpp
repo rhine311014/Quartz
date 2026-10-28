@@ -2,6 +2,8 @@
 #include "CommPage.h"
 #include "Capability.h"   // 20261020 ZJH 「通讯设置」
 #include "DotIcon.h"      // 20261020 ZJH 状态圆点
+#include "IconNames.h"    // 20261028 ZJH P3-b：「添加插件实例」的加号图标名
+#include "Icons.h"        // 20261028 ZJH P3-b：themedIcon
 #include "PermGuard.h"    // 20261020 ZJH 权限
 #include "Theme.h"        // 20261022 ZJH 界面 P1-e：消息条取主题的状态填充色
 #include "WheelGuard.h"   // 20261020 ZJH 没焦点的编辑器不吃滚轮
@@ -160,7 +162,8 @@ CommPage::CommPage(CommHooks hooks, QWidget* pParent) : QWidget(pParent), m_hook
     m_pList->setColumnWidth(0, 52);
     m_pList->setColumnWidth(1, 52);
     pLeftLay->addWidget(m_pList, 1);
-    m_pBtnAdd = new QPushButton(tr("＋ 添加插件实例"), pLeft);
+    m_pBtnAdd = new QPushButton(tr("添加插件实例"), pLeft);                    // 20261028 ZJH P3-b：字里去掉了 ＋
+    m_pBtnAdd->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));          // 20261028 ZJH P3-b：加号图标（原字前的 ＋）
     auto* pAddMenu = new QMenu(m_pBtnAdd);   // 20261020 ZJH 弹出插件清单（每次弹出前现取）
     pAddMenu->setToolTipsVisible(true);
     m_pBtnAdd->setMenu(pAddMenu);
@@ -480,6 +483,7 @@ void CommPage::rebuildRight() {
     m_pLblAccessWarn = nullptr;
     m_pComboLog = nullptr;
     m_pLblState = nullptr;
+    m_pLblStateDot = nullptr;   // 20261028 ZJH P3-b：状态圆点随滚动区重建
     m_pParamTree = nullptr;
     m_pLblBuiltin = nullptr;
     m_strApplyError.clear();   // 20261020 ZJH 上一个的问题不带过来（评审 A-M3）
@@ -501,7 +505,7 @@ void CommPage::rebuildRight() {
     } else {
         // 20261020 ZJH 没选：说怎么用
         if (m_eKind == Kind::Instance) m_eKind = Kind::None;   // 20261020 ZJH 选中的实例已经没了
-        auto* pHint = new QLabel(tr("在左边选一项；还没有实例就按「＋ 添加插件实例」。"), pInner);
+        auto* pHint = new QLabel(tr("在左边选一项；还没有实例就按「添加插件实例」。"), pInner);   // 20261028 ZJH P3-b：按钮字已不带 ＋，说法跟着改
         pHint->setWordWrap(true);
         pLay->addWidget(pHint);
         pLay->addStretch();
@@ -592,9 +596,20 @@ void CommPage::buildInstancePanel(QWidget* pInner) {
     connect(m_pComboLog, &QComboBox::currentIndexChanged, this, [this](int) { onSettingsCommitted(); });
     pForm->addRow(tr("日志级别"), m_pComboLog);
     // 20261020 ZJH 状态行
-    m_pLblState = new QLabel(pInner);
+    // 20261028 ZJH P3-b 视觉体系：状态行 = 圆点图标（原富文本里的 ● 字）+ 纯文字
+    auto* pStateRow = new QWidget(pInner);             // 20261028 ZJH 一行
+    auto* pStateL = new QHBoxLayout(pStateRow);        // 20261028 ZJH 横排：圆点 + 文字
+    pStateL->setContentsMargins(0, 0, 0, 0);           // 20261028 ZJH 不留边（与表单其它行对齐）
+    pStateL->setSpacing(6);                            // 20261028 ZJH 圆点与字之间
+    m_pLblStateDot = new QLabel(pStateRow);            // 20261028 ZJH 只放圆点位图
+    m_pLblStateDot->setFixedSize(12, m_pLblStateDot->fontMetrics().height());   // 20261028 ZJH 一行字高：圆点与第一行字居中对齐
+    m_pLblStateDot->setAlignment(Qt::AlignCenter);     // 20261028 ZJH 位图在格子里居中
+    pStateL->addWidget(m_pLblStateDot, 0, Qt::AlignTop);   // 20261028 ZJH 贴第一行（文字换行时不跑到中间）
+    m_pLblState = new QLabel(pStateRow);
     m_pLblState->setWordWrap(true);
-    pForm->addRow(tr("状态"), m_pLblState);
+    m_pLblState->setTextFormat(Qt::PlainText);         // 20261028 ZJH P3-b：圆点挪出去后只剩纯文字（不再拼富文本）
+    pStateL->addWidget(m_pLblState, 1);                // 20261028 ZJH 文字吃满
+    pForm->addRow(tr("状态"), pStateRow);
     pLay->addLayout(pForm);
     // ---- 用户参数段 ----
     pLay->addWidget(sectionBar(tr("用户参数"), pInner));
@@ -917,7 +932,11 @@ void CommPage::refreshInstanceStatus() {
     // 20261020 ZJH 运行中直接带上在排 / 丢弃（评审 B-I3：不只在悬停里）
     QString strText = v.strText;
     if (m_cur.eState == CommUiState::Running && !m_cur.bPluginMissing && !m_cur.bPoisoned) strText += tr("（事件在排 %1 · 丢弃 %2）").arg(m_cur.nQueued).arg(m_cur.nDropped);
-    m_pLblState->setText(QStringLiteral("<span style=\"color:%1\">●</span> %2").arg(dotColor(v.eDot).name(), strText.toHtmlEscaped()));
+    m_pLblState->setText(strText);   // 20261028 ZJH P3-b：纯文字（圆点挪到左边的图标）
+    if (m_pLblStateDot) {   // 20261028 ZJH 圆点：与左栏同一种实心点、同一套信号色，按标签所在屏的缩放比画
+        const qreal dDotDpr = m_pLblStateDot->devicePixelRatioF();   // 20261028 ZJH 缩放比
+        m_pLblStateDot->setPixmap(dotIcon(dotColor(v.eDot), dDotDpr).pixmap(QSize(12, 12), dDotDpr));
+    }
     m_pLblState->setProperty("plain", strText);
     m_pLblState->setToolTip(v.strTip);
     const CommAbility a = commAbilityOf(m_cur, canEdit());   // 20261020 ZJH 能做什么

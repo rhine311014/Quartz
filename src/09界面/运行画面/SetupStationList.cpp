@@ -1,5 +1,7 @@
 // 20261024 ZJH P2-a3 调机态左栏工位列表（见头文件）
 #include "SetupStationList.h"
+#include "IconNames.h"   // 20261028 ZJH P3-b：「加工位」的加号图标名
+#include "Icons.h"       // 20261028 ZJH P3-b：themedIcon
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -17,7 +19,8 @@ SetupStationList::SetupStationList(QWidget* pParent) : QWidget(pParent) {
     m_pTitle = new QLabel(this);                     // 20261024 ZJH 「工位（N 个……）」，setStations 填
     m_pTitle->setTextFormat(Qt::PlainText);
     pHead->addWidget(m_pTitle, 1);
-    m_pAdd = new QPushButton(tr("＋ 加工位"), this);   // 20261024 ZJH 加
+    m_pAdd = new QPushButton(tr("加工位"), this);      // 20261024 ZJH 加；20261028 ZJH P3-b：字里去掉了 ＋
+    m_pAdd->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));   // 20261028 ZJH P3-b：加号图标（原字前的 ＋）
     m_pAdd->setToolTip(tr("加一个检测或对位工位（工位数现场定；同一方案的所有配方共用）"));
     connect(m_pAdd, &QPushButton::clicked, this, &SetupStationList::addClicked);   // 20261024 ZJH 只报「点了」
     pHead->addWidget(m_pAdd);

@@ -3,6 +3,8 @@
 #include "CheckItemRows.h"
 #include "ElidedChip.h"   // 20260925 ZJH 摘要行会让路（见头文件 m_pSummary 的注释）
 #include "HalconView.h"
+#include "IconNames.h"   // 20261028 ZJH P3-b：缩放按钮与区域形状的图标名
+#include "Icons.h"       // 20261028 ZJH P3-b：themedIcon
 
 #include <QAbstractButton>   // 20260925 ZJH B5：QButtonGroup::buttonClicked 的形参类型
 #include <QButtonGroup>      // 20260925 ZJH B5：「底图 | 输入 | 输出」三颗互斥
@@ -129,10 +131,16 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     m_pRoiNums->setVisible(false);
     pToolsLayout->addWidget(m_pRoiNums, 0, Qt::AlignVCenter);
     // 缩放：− / 百分比 / + / 适应。按钮都不抢焦点——属性面板里正在敲的数字不能被它们打断
-    m_pBtnZoomOut = new QPushButton(QStringLiteral("−"), m_pRoiTools);
+    m_pBtnZoomOut = new QPushButton(m_pRoiTools);                                  // 20261028 ZJH P3-b：只有图标（原 − 字）
+    m_pBtnZoomOut->setIcon(themedIcon(QString::fromLatin1(icons::kZoomOut)));     // 20261028 ZJH P3-b：缩小图标
+    m_pBtnZoomOut->setIconSize(QSize(16, 16));                                     // 20261028 ZJH 16 逻辑像素
     m_pBtnZoomOut->setToolTip(tr("缩小一档（同滚轮）"));
-    m_pBtnZoomIn = new QPushButton(QStringLiteral("+"), m_pRoiTools);
+    m_pBtnZoomOut->setAccessibleName(m_pBtnZoomOut->toolTip());                    // 20261028 ZJH 只有图标：读屏说的与悬停同一句
+    m_pBtnZoomIn = new QPushButton(m_pRoiTools);                                   // 20261028 ZJH P3-b：只有图标（原 + 字）
+    m_pBtnZoomIn->setIcon(themedIcon(QString::fromLatin1(icons::kZoomIn)));       // 20261028 ZJH P3-b：放大图标
+    m_pBtnZoomIn->setIconSize(QSize(16, 16));                                      // 20261028 ZJH 16 逻辑像素
     m_pBtnZoomIn->setToolTip(tr("放大一档（同滚轮）"));
+    m_pBtnZoomIn->setAccessibleName(m_pBtnZoomIn->toolTip());                      // 20261028 ZJH 只有图标：读屏说的与悬停同一句
     m_pZoomLabel = new QLabel(QStringLiteral("—"), m_pRoiTools);
     m_pZoomLabel->setAlignment(Qt::AlignCenter);
     m_pZoomLabel->setMinimumWidth(m_pZoomLabel->fontMetrics().horizontalAdvance(QStringLiteral("3200%")) + 8);   // 最长的百分比也放得下，数字变长不挤动别人
@@ -150,7 +158,8 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     // ROI 按钮：主体 = 画缺省那个区域；▾ = 列出这个节点能框的区域与形状（猫头鹰那颗带下拉的 ROI 按钮）
     m_pBtnRoi = new QToolButton(m_pRoiTools);
     m_pBtnRoi->setPopupMode(QToolButton::MenuButtonPopup);
-    m_pBtnRoi->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_pBtnRoi->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);   // 20261028 ZJH P3-b：形状图标 + 「ROI」（原来只有字，形状是字前的符号）
+    m_pBtnRoi->setIconSize(QSize(16, 16));                          // 20261028 ZJH 16 逻辑像素
     m_pBtnRoi->setCheckable(true);                 // 画框 / 调手柄的时候按下去
     m_pBtnRoi->setFocusPolicy(Qt::NoFocus);
     m_pRoiMenu = new QMenu(m_pBtnRoi);
@@ -379,16 +388,18 @@ namespace {
 // 20261012 ZJH Q5 评审 B-11：按钮按字宽给最小宽度（Fusion 下按钮最小 80 px：标题行一排按钮会把检测工位调机态的中央撑过 1600；
 // 布局有空间时照旧按 sizeHint 摆，挤的时候才收到这么窄）
 void compactButton(QAbstractButton* pBtn) {
-    pBtn->setMinimumWidth(pBtn->fontMetrics().horizontalAdvance(pBtn->text()) + 20);   // 20261012 ZJH 字宽 + 两侧留白
+    const int nIcon = pBtn->icon().isNull() ? 0 : pBtn->iconSize().width() + 4;   // 20261028 ZJH P3-b：带图标的（缩放两颗只有图标）再让出图标宽 + 间距
+    pBtn->setMinimumWidth(pBtn->fontMetrics().horizontalAdvance(pBtn->text()) + 20 + nIcon);   // 20261012 ZJH 字宽 + 两侧留白
 }
 // 20260930 ZJH 形状 → 符号与名字。符号都是 CJK 字体里常备的几何符号，缺字时也只是少个符号，名字照样在
-QString roiShapeGlyph(const QString& strShape) {
-    if (strShape == QStringLiteral("rect2"))   return QStringLiteral("◇");   // 旋转矩形
-    if (strShape == QStringLiteral("circle"))  return QStringLiteral("○");   // 圆
-    if (strShape == QStringLiteral("ellipse")) return QStringLiteral("◯");   // 椭圆
-    if (strShape == QStringLiteral("annulus")) return QStringLiteral("◎");   // 圆环
-    if (strShape == QStringLiteral("polygon")) return QStringLiteral("△");   // 多边形
-    return QStringLiteral("□");                                              // rect1（与图像轴平行的矩形）与未知形状
+// 20261028 ZJH P3-b 视觉体系：符号字换成 Lucide 图标（字形随字体走样、150% 屏发糊、切主题不变色）。圆 / 椭圆同一个虚线圆，名字在旁边分得开
+const char* roiShapeIcon(const QString& strShape) {
+    if (strShape == QStringLiteral("rect2"))   return icons::kDiamond;       // 旋转矩形（原 ◇）
+    if (strShape == QStringLiteral("circle"))  return icons::kRoiCircle;     // 圆（原 ○）
+    if (strShape == QStringLiteral("ellipse")) return icons::kRoiCircle;     // 椭圆（原 ◯）
+    if (strShape == QStringLiteral("annulus")) return icons::kCircleDot;     // 圆环（原 ◎）
+    if (strShape == QStringLiteral("polygon")) return icons::kRoiPolygon;    // 多边形（原 △）
+    return icons::kRoiRect;                                                  // rect1（与图像轴平行的矩形）与未知形状（原 □）
 }
 QString roiShapeName(const QString& strShape) {
     if (strShape == QStringLiteral("rect2"))   return QCoreApplication::translate("quartz::ui::PreviewStrip", "旋转矩形");
@@ -413,10 +424,11 @@ void PreviewStrip::setRoiTools(const QVector<RoiTool>& vecTools) {
     m_strRoiDefaultKey.clear();
     for (const RoiTool& tool : vecTools) {
         // 表上一行：「□ 搜索区域（矩形）」；同组换形状的那几行写「换成…」，一看就知道选它会切形状
+        // 20261028 ZJH P3-b：形状符号挪到菜单项图标，字里只剩「区域名（形状）」
         const QString strText = tool.bActive
-            ? tr("%1 %2（%3）").arg(roiShapeGlyph(tool.strShape), tool.strLabel, roiShapeName(tool.strShape))
-            : tr("%1 %2（换成%3）").arg(roiShapeGlyph(tool.strShape), tool.strLabel, roiShapeName(tool.strShape));
-        QAction* pAct = m_pRoiMenu->addAction(strText);
+            ? tr("%1（%2）").arg(tool.strLabel, roiShapeName(tool.strShape))
+            : tr("%1（换成%2）").arg(tool.strLabel, roiShapeName(tool.strShape));
+        QAction* pAct = m_pRoiMenu->addAction(themedIcon(QString::fromLatin1(roiShapeIcon(tool.strShape))), strText);   // 20261028 ZJH 形状图标 + 字
         const QString strKey = tool.strKey;
         connect(pAct, &QAction::triggered, this, [this, strKey] { emit roiToolClicked(strKey); });
         if (m_strRoiDefaultKey.isEmpty() && tool.bActive) m_strRoiDefaultKey = tool.strKey;   // 主体画的是在用的第一个
@@ -447,7 +459,8 @@ void PreviewStrip::refreshRoiButton() {
     for (const RoiTool& tool : m_vecRoiTools) {
         if (tool.strKey == strKey) { strShape = tool.strShape; strLabel = tool.strLabel; break; }
     }
-    m_pBtnRoi->setText(QStringLiteral("%1 ROI").arg(roiShapeGlyph(strShape)));
+    m_pBtnRoi->setText(QStringLiteral("ROI"));                                             // 20261028 ZJH P3-b：字只剩「ROI」；i18n: skip（通用缩写）
+    m_pBtnRoi->setIcon(themedIcon(QString::fromLatin1(roiShapeIcon(strShape))));          // 20261028 ZJH P3-b：形状图标（原字前的形状符号；按下时自动取白）
     const bool bHasTools = !m_vecRoiTools.isEmpty();   // 这个节点有没有可框的区域
     m_pBtnRoi->setEnabled(bHasTools && !m_bRoiToolsLocked);   // 20260930 ZJH 宿主锁住时（掩模会话中）也灰
     m_pBtnRoi->setChecked(!m_strRoiEditingKey.isEmpty());   // 画框 / 调手柄的时候按下去
