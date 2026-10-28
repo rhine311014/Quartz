@@ -1,4 +1,5 @@
 #include "PrecisionCheckPage.h"
+#include "ThemedStyle.h"   // 20261028 ZJH P3-e（审核 V18）：烘进行内样式表的令牌色登记成跟主题（切主题重设）
 
 #include "DotIcon.h"       // 20261012 ZJH 状态圆点（选中行也不被换色）
 #include "ElidedChip.h"    // 20261012 ZJH 会让路的状态行
@@ -333,12 +334,12 @@ void PrecisionCheckPage::rebuildSide() {
     pLay->addWidget(wrapLabel(tr("超差常见原因：%1").arg(info.strCauses), pSide));
     if (const PrecisionStationEntry* pEntry = m_pCtl->currentEntry(); pEntry && !pEntry->strNote.isEmpty()) {   // 20261012 ZJH 工位级提醒（IO 触发要停线）
         QLabel* pNote = wrapLabel(pEntry->strNote, pSide);
-        pNote->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorWarnText.name()));
+        bindThemedColor(pNote, &ThemeTokens::colorWarnText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
         pLay->addWidget(pNote);
     }
     if (!bApplicable) {
         QLabel* pNa = wrapLabel(tr("不适用：%1").arg(strWhy), pSide);
-        pNa->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorWarnText.name()));
+        bindThemedColor(pNa, &ThemeTokens::colorWarnText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
         pLay->addWidget(pNa);
     }
     // ---- 参数（改了就存）----
@@ -553,7 +554,7 @@ void PrecisionCheckPage::rebuildSide() {
         QLabel* pState = wrapLabel(tr("结果：%1　测值 %2（阈值 %3）").arg(vision::precision::precisionStatusText(pR->eStatus),
                                                                        valueText(pR->dValue, pR->strUnit), limitTextOf(e, m_pCtl->thresholds())),
                                    pSide);
-        pState->setStyleSheet(QStringLiteral("color: %1; font-weight: bold;").arg(statusColor(pR->eStatus).name()));
+        bindThemedStyle(pState, [eStatus = pR->eStatus](const ThemeTokens&) { return QStringLiteral("color: %1; font-weight: bold;").arg(statusColor(eStatus).name()); });   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
         pLay->addWidget(pState);
         m_pResultLine = pState;   // 20261012 ZJH 评审 B-M8：阈值改了原地刷这一行
         if (!pR->strDetail.isEmpty()) pLay->addWidget(wrapLabel(pR->strDetail, pSide));

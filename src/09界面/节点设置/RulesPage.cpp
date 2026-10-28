@@ -1,4 +1,5 @@
 #include "RulesPage.h"
+#include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "Theme.h"
 
 #include <QComboBox>
@@ -69,6 +70,7 @@ RulesPage::RulesPage(QWidget* pParent) : QWidget(pParent) {
     auto* pRowBtns = new QHBoxLayout();
     m_pBtnAdd = new QPushButton(tr("添加"), pTablePage);
     m_pBtnRemove = new QPushButton(tr("删除"), pTablePage);
+    setButtonTone(m_pBtnRemove, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：删规则不可轻点——红描边红字（悬停红底白字）
     m_pBtnUp = new QPushButton(tr("上移"), pTablePage);
     m_pBtnDown = new QPushButton(tr("下移"), pTablePage);
     for (QPushButton* p : {m_pBtnAdd, m_pBtnRemove, m_pBtnUp, m_pBtnDown}) pRowBtns->addWidget(p);

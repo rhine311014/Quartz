@@ -1,4 +1,5 @@
 #include "PreviewStrip.h"
+#include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 
 #include "CheckItemRows.h"
 #include "ElidedChip.h"   // 20260925 ZJH 摘要行会让路（见头文件 m_pSummary 的注释）
@@ -250,6 +251,7 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     m_pBtnRestore->setToolTip(tr("丢掉这一轮画的全部笔，回到刚打开时的样子（盘上原有的那份留着）"));
     m_pBtnClear = new QPushButton(tr("清空"), m_pRegionBar);
     m_pBtnClear->setToolTip(tr("清成空白——连盘上原有的那份一起清掉"));
+    setButtonTone(m_pBtnClear, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：清空（连盘上原有的一起清）不可轻点——红描边红字（悬停红底白字）
     m_pBtnFinish = new QPushButton(tr("完成"), m_pRegionBar);
     m_pBtnRegionCancel = new QPushButton(tr("取消"), m_pRegionBar);
     for (QPushButton* p : {m_pBtnNewShape, m_pBtnAdd, m_pBtnErase, m_pBtnUndo, m_pBtnRestore, m_pBtnClear, m_pBtnFinish, m_pBtnRegionCancel}) pBar->addWidget(p);

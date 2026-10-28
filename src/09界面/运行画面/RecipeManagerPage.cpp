@@ -1,5 +1,7 @@
 // 20261027 ZJH P2-h1 配方管理页（见头文件）
 #include "RecipeManagerPage.h"
+#include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
+#include "ThemedStyle.h"  // 20261028 ZJH P3-e 评审（审核 V18）：坏消息红字跟主题
 #include "RecipeDiffPanel.h"
 #include "RecipePushPanel.h"
 #include "Theme.h"   // 坏消息红字
@@ -15,6 +17,13 @@
 #include <QVBoxLayout>
 
 namespace quartz::ui {
+
+const char* recipeRowIconName(bool bNoConflict, bool bCurrent, bool bDefault) {
+    if (bNoConflict) return icons::kAlarm;   // 20261028 ZJH 撞号：警示
+    if (bCurrent) return icons::kPlay;       // 20261028 ZJH 正在跑
+    if (bDefault) return icons::kStar;       // 20261028 ZJH 缺省
+    return icons::kRecipe;                   // 20261028 ZJH 普通配方
+}
 
 RecipeManagerPage::RecipeManagerPage(const vision::ToolRegistry& registry, QWidget* pParent) : QWidget(pParent) {
     setObjectName(QStringLiteral("recipeManagerPage"));
@@ -52,6 +61,7 @@ RecipeManagerPage::RecipeManagerPage(const vision::ToolRegistry& registry, QWidg
     m_pBtnRename->setObjectName(QStringLiteral("recipeRename"));
     m_pBtnDelete = new QPushButton(tr("删除"), this);
     m_pBtnDelete->setObjectName(QStringLiteral("recipeDelete"));
+    setButtonTone(m_pBtnDelete, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：删配方不可轻点——红描边红字（悬停红底白字）
     // 20261015 ZJH Q13b-T4：缺省配方（开机先装它；照 MERLIC 的「设为默认配方」）
     m_pBtnDefault = new QPushButton(tr("设为缺省"), this);
     m_pBtnDefault->setObjectName(QStringLiteral("recipeDefault"));
@@ -114,7 +124,9 @@ RecipeManagerPage::Right RecipeManagerPage::right() const {
 
 void RecipeManagerPage::setMessage(const QString& strText, bool bBad) {
     m_pMessage->setText(strText);
-    m_pMessage->setStyleSheet(bBad ? QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorNgText.name()) : QString());
+    // 20261028 ZJH P3-e 评审（审核 V18）：坏消息红字登记成跟主题（原来烘死当时的令牌色，切主题停在旧色）；好消息清掉照常色
+    if (bBad) bindThemedColor(m_pMessage, &ThemeTokens::colorNgText);
+    else clearThemedStyle(m_pMessage);
     m_pMessage->setVisible(!strText.isEmpty());
 }
 

@@ -589,6 +589,23 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
      .arg(t.colorRaised.name()).arg(t.colorAccent.name()).arg(t.colorPrimary.name())   // 20261028 ZJH P3-a：悬停底由面板改凸起
      .arg(t.colorTextFaint.name());                                                    // 20261028 ZJH P3-a：禁用字
 
+    // ---- 20261028 ZJH P3-e（审核 V9）：工具条上的「删除」（QToolButton）也走危险语气——平时红字、悬停红底白字 ----
+    // 工具条按钮平时透明无框，所以不加红描边（一排里只它带框太跳），只换字色；禁用时照通用禁用规则回灰字
+    str += QStringLiteral(
+        "QToolButton[tone=\"danger\"] {"
+        "  color: %1;"
+        "}"
+        "QToolButton[tone=\"danger\"]:hover {"
+        "  background-color: %2;"
+        "  color: %3;"
+        "  border-color: %2;"
+        "}"
+        "QToolButton[tone=\"danger\"]:disabled {"
+        "  color: %4;"
+        "}"
+    ).arg(t.colorNgText.name()).arg(t.colorNg.name()).arg(t.colorOnAccent.name())   // 20261028 ZJH %1 NG 文字色、%2 NG 填充、%3 填充上的字
+     .arg(t.colorTextFaint.name());                                                  // 20261028 ZJH %4 禁用字（特异度比通用禁用规则高，得在这里再写一遍）
+
     // ---- 输入框三种 + QComboBox（含下拉按钮）：面板底、边框、圆角，focus 时强调色描边 ----
     str += QStringLiteral(
         "QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {"

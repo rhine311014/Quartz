@@ -111,11 +111,9 @@ UiPropSpec colorProp(const char* szKey, const char* szTitle) {
 }
 
 // 20261019 ZJH Q14b：带缺省颜色的颜色属性（执行状态、接管开关照 MERLIC 的缺省色；清空 = 跟主题）
-UiPropSpec colorPropDef(const char* szKey, const char* szTitle, const char* szDef) {
-    UiPropSpec s = colorProp(szKey, szTitle);   // 20261019 ZJH 同普通颜色属性（归「样式」组）
-    s.defVal = QString::fromLatin1(szDef);      // 20261019 ZJH 缺省色（#rrggbb 小写）
-    return s;                                   // 20261019 ZJH 返回颜色属性规格
-}
+// 20261028 ZJH P3-e（审核 V8）：colorPropDef 删掉——执行状态、接管开关的缺省色改成空（= 跟主题：运行 OK 绿 / 停止面板色 /
+// 接管 OK 绿 / 未接管次要字色 / 句柄彩底白字，控件里 colorOr 早就按空取令牌），不再写死 MERLIC 的 #008000 / #78cc00 这一套。
+// 已存盘的画面里显式存着的颜色照旧（那是存下来的值，不是缺省）
 
 // 20261019 ZJH Q14b：文字属性（缺省空——执行状态里空 = 用状态字）
 UiPropSpec textProp(const char* szKey, const char* szTitle) {
@@ -372,9 +370,9 @@ QVector<UiKindSpec> buildKinds() {
     // 20261019 ZJH Q14b（设计 R4）：接管开关——拨动开关，开 = 已接管（照 MERLIC「写入权限」；产线受控时才能拨）
     vec << instance("takeOver", UiCategory::Interact, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "接管"),
                     QSize(80, 40), QSize(40, 20), false, false,   // 20261019 ZJH 缺省 80 × 40、最小 40 × 20（同 MERLIC）
-                    {colorPropDef("bgOn", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "接管时底色"), "#78cc00"),   // 20261019 ZJH 开（已接管）的底色
-                     colorPropDef("bgOff", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "未接管时底色"), "#3c3c3c"),   // 20261019 ZJH 关的底色
-                     colorPropDef("handle", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "句柄色"), "#ffffff")});   // 20261019 ZJH 句柄色
+                    {colorProp("bgOn", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "接管时底色")),   // 20261019 ZJH 开（已接管）的底色（20261028 ZJH P3-e：缺省空 = 主题 OK 色）
+                     colorProp("bgOff", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "未接管时底色")),   // 20261019 ZJH 关的底色（20261028 ZJH P3-e：缺省空 = 主题次要字色）
+                     colorProp("handle", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "句柄色"))});   // 20261019 ZJH 句柄色（20261028 ZJH P3-e：缺省空 = 彩底白字）
     // 20261019 ZJH Q14c（设计 R1 / §2，照 MERLIC 同名控件）：改开放参数的三种控件
     // 20261019 ZJH 数字调整框：开放参数（INT / DINT / REAL 且规格是数）；范围取参数规格
     vec << instance("paramSpin", UiCategory::Interact, QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "数字调整框"),
@@ -491,8 +489,8 @@ QVector<UiKindSpec> buildKinds() {
                     QSize(180, 55), QSize(60, 40), false, false,   // 20261019 ZJH 缺省 180 × 55、最小 60 × 40（同 MERLIC）
                     {textProp("textRunning", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "运行时文字")),   // 20261019 ZJH 运行中 / 单次运行时显示的字（空 = 状态字）
                      textProp("textStopped", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "停止时文字")),   // 20261019 ZJH 就绪 / 未装配时显示的字（空 = 状态字）
-                     colorPropDef("bgRunning", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "运行时底色"), "#008000"),   // 20261019 ZJH 运行那套的底色（MERLIC 缺省绿）
-                     colorPropDef("bgStopped", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "停止时底色"), "#7f7f7f"),   // 20261019 ZJH 停止那套的底色（MERLIC 缺省灰）
+                     colorProp("bgRunning", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "运行时底色")),   // 20261019 ZJH 运行那套的底色（20261028 ZJH P3-e：缺省空 = 主题 OK 色，原 MERLIC 绿）
+                     colorProp("bgStopped", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "停止时底色")),   // 20261019 ZJH 停止那套的底色（20261028 ZJH P3-e：缺省空 = 主题面板色，原 MERLIC 灰）
                      colorProp("color", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "文字色")),   // 20261019 ZJH 运行 / 停止两套的字色（空 = 跟底色：彩底白字、面板底主题字色）
                      intProp("fontPt", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "字号"), 20, 6, 72),   // 20261019 ZJH 字号 6–72，缺省 20（同 MERLIC）
                      boolProp("bold", QT_TRANSLATE_NOOP("quartz::ui::UiCatalog", "加粗"), false),   // 20261019 ZJH 加粗（缺省不加粗）

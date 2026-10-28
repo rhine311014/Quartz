@@ -1,5 +1,7 @@
 // 20261011 ZJH Q2e-T6 调机态第三页「新建装配工位」向导（见头文件；20261026 ZJH P2-f2c 改五步）
 #include "AsmWizardPage.h"
+#include "ThemedStyle.h"   // 20261028 ZJH P3-e（审核 V18）：烘进行内样式表的令牌色登记成跟主题（切主题重设）
+#include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 
 #include "AsmCalibCore.h"    // 20261014 ZJH Q10b 评审 B-I4：asmCalibTargets（第 3 步判门与走位同规则）
 #include "AsmCreate.h"       // 20261013 ZJH Q9b 评审 B-M4：asmPairPoint（换回目标 / 对象补缺伴的点号）
@@ -62,7 +64,7 @@ QScrollArea* wrapScroll(QWidget* pInner, QWidget* pParent) {
 QLabel* noteLabel(const QString& strText, QWidget* pParent) {
     auto* p = new QLabel(strText, pParent);
     p->setWordWrap(true);
-    p->setStyleSheet(QStringLiteral("color:%1;").arg(Theme::instance().tokens().colorTextDim.name()));   // i18n: skip（样式）
+    bindThemedColor(p, &ThemeTokens::colorTextDim);   // i18n: skip（样式）；20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     return p;
 }
 
@@ -82,7 +84,7 @@ void setChip(ElidedChip* pChip, const QString& strText, int nLevel) {
     if (!pChip) return;
     pChip->setChipText(strText);
     pChip->setToolTip(strText);
-    pChip->setStyleSheet(QStringLiteral("color:%1;").arg(levelColor(nLevel).name()));   // i18n: skip（样式）
+    bindThemedStyle(pChip, [nLevel](const ThemeTokens&) { return QStringLiteral("color:%1;").arg(levelColor(nLevel).name()); });   // i18n: skip（样式）；20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
 }
 
 // 20261011 ZJH 定义的紧凑字节（阶段板没变不重排的比对口径）
@@ -216,6 +218,7 @@ void AsmWizardPage::buildUi() {
     pDel->setContentsMargins(0, 0, 0, 0);
     pDel->addStretch(1);
     m_pDelete = new QPushButton(tr("删除这个工位"), m_pDeleteBar);
+    setButtonTone(m_pDelete, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：删工位不可轻点——红描边红字（悬停红底白字）
     connect(m_pDelete, &QPushButton::clicked, this, &AsmWizardPage::onDeletePressed);
     pDel->addWidget(m_pDelete);
     m_pDeleteBar->setVisible(false);
@@ -2928,7 +2931,8 @@ void AsmWizardPage::setDeleteArmed(bool bArmed) {
     const QString strShort = QFontMetrics(m_pDelete->font()).elidedText(m_model.createdName(), Qt::ElideMiddle, 200);
     m_pDelete->setText(bArmed ? tr("再按一次：删除「%1」与它的位置工位（标定目录留着）").arg(strShort) : tr("删除这个工位"));
     m_pDelete->setToolTip(bArmed ? tr("再按一次：删除「%1」与它的位置工位（标定目录留着）").arg(m_model.createdName()) : QString());
-    m_pDelete->setStyleSheet(bArmed ? QStringLiteral("color:%1;").arg(Theme::instance().tokens().colorNgText.name()) : QString());   // i18n: skip（样式）
+    // 20261028 ZJH P3-e（审核 V9）：不再自己染红字（行内样式切主题不换）——待确认 = 红实心白字，平时 = 红描边红字
+    setButtonTone(m_pDelete, bArmed ? ButtonTone::Stop : ButtonTone::Danger);
     if (bArmed) m_pDeleteDisarm->start();
     else if (m_pDeleteDisarm) m_pDeleteDisarm->stop();
 }

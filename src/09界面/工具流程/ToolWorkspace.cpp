@@ -353,7 +353,8 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     m_pTrigInTab = pTrigIn;
     pTop->addWidget(pTrigIn, 0, Qt::AlignTop);
     m_pBtnDelete = new QToolButton(m_pPanel);
-    m_pBtnDelete->setIcon(themedIcon(QString::fromLatin1(icons::kDelete)));   // 20261028 ZJH P3-b：删除（垃圾桶）图标（原 × 字）
+    // 20261028 ZJH P3-b：删除（垃圾桶）图标（原 × 字）。P3-e 评审：只有图标的工具按钮挂 tone 属性只换字色、对图标无效——直接用 NG 色图标
+    m_pBtnDelete->setIcon(themedIcon(QString::fromLatin1(icons::kDelete), IconTone::Ng));
     m_pBtnDelete->setIconSize(QSize(16, 16));                                  // 20261028 ZJH 16 逻辑像素
     m_pBtnDelete->setToolTip(tr("删除这个工具"));
     m_pBtnDelete->setAccessibleName(m_pBtnDelete->toolTip());                  // 20261028 ZJH 只有图标：读屏说的与悬停同一句
@@ -497,11 +498,12 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
                           "QFrame#wsDrop{border:1px dashed %3;border-radius:4px;color:%3;}"
                           "QFrame#wsDrop[hot=\"true\"]{border:1px dashed %1;background:%4;}"
                           "QFrame#wsTrigIn,QFrame#wsTrigOut,QFrame#wsElseOut,QFrame#wsTabBody{border:1px solid %3;border-radius:4px;background:%2;}"
-                          "QFrame#wsTabBody[unset=\"true\"]{background:%5;}"
+                          // 20261028 ZJH P3-e（审核 V14）：必填没连上——琥珀整块填充（比判定色还抢眼、字读不清）改成 2 px 琥珀描边，字照常色
+                          "QFrame#wsTabBody[unset=\"true\"]{border:2px solid %5;}"
                           "QFrame#wsTabBody[tuned=\"true\"]{border:2px solid %7;}"   // 20261012 ZJH Q5-T6：调过的参数（强调色描边）
                           "QFrame#wsCardTop{background:%1;color:%6;border-top-left-radius:4px;border-top-right-radius:4px;}"
                           "QFrame#wsCardBottom{background:%2;border:1px solid %3;}")   // i18n: skip（样式表）
-                          .arg(t.colorPrimary.name(), t.colorPanel.name(), t.colorTextDim.name(), t.colorSelected.name(), t.colorWarnFill.name(),
+                          .arg(t.colorPrimary.name(), t.colorPanel.name(), t.colorTextDim.name(), t.colorSelected.name(), t.colorWarnText.name(),   // 20261028 ZJH P3-e：%5 换成面板上的琥珀线色（原填充色）
                                t.colorOnAccent.name(), t.colorAccent.name()));
     };
     fnStyle();
@@ -706,8 +708,8 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         auto* pDec = new QToolButton(pBody);
         pDec->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));   // 20261028 ZJH P3-b：左箭头图标（原 ‹ 字）
         pDec->setIconSize(QSize(kTabIconSide, kTabIconSide));                   // 20261028 ZJH 与页签里的标示图标同大
-        pDec->setToolTip(tr("上一项"));                                          // 20261028 ZJH 只有图标：悬停说它做什么
-        pDec->setAccessibleName(pDec->toolTip());                               // 20261028 ZJH 读屏说的与悬停同一句
+        // 20261028 ZJH P3-b2 评审：不给按钮单设提示——悬停冒泡到页签本体的详细说明（参数说明 + 操作提示）；读屏名照留
+        pDec->setAccessibleName(tr("上一项"));   // 20261028 ZJH 评审：读屏名单写（按钮不设悬停提示，悬停给页签的详细说明）
         pDec->setAutoRaise(true);
         auto* pVal = new QToolButton(pBody);
         pVal->setObjectName(QStringLiteral("wsValue"));
@@ -716,8 +718,8 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         auto* pInc = new QToolButton(pBody);
         pInc->setIcon(themedIcon(QString::fromLatin1(icons::kChevronRight)));   // 20261028 ZJH P3-b：右箭头图标（原 › 字）
         pInc->setIconSize(QSize(kTabIconSide, kTabIconSide));                    // 20261028 ZJH 与页签里的标示图标同大
-        pInc->setToolTip(tr("下一项"));                                           // 20261028 ZJH 只有图标：悬停说它做什么
-        pInc->setAccessibleName(pInc->toolTip());                                // 20261028 ZJH 读屏说的与悬停同一句
+        // 20261028 ZJH P3-b2 评审：同上，悬停给页签的详细说明
+        pInc->setAccessibleName(tr("下一项"));   // 20261028 ZJH 评审：读屏名单写（按钮不设悬停提示，悬停给页签的详细说明）
         pInc->setAutoRaise(true);
         pH->addWidget(pDec);
         pH->addWidget(pVal);
@@ -811,8 +813,8 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         auto* pDec = new QToolButton(pBody);
         pDec->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));   // 20261028 ZJH P3-b：左箭头图标（原 ‹ 字）
         pDec->setIconSize(QSize(kTabIconSide, kTabIconSide));                   // 20261028 ZJH 与页签里的标示图标同大
-        pDec->setToolTip(tr("减一步"));                                          // 20261028 ZJH 只有图标：悬停说它做什么
-        pDec->setAccessibleName(pDec->toolTip());                               // 20261028 ZJH 读屏说的与悬停同一句
+        // 20261028 ZJH P3-b2 评审：同上
+        pDec->setAccessibleName(tr("减一步"));   // 20261028 ZJH 评审：读屏名单写（按钮不设悬停提示，悬停给页签的详细说明）
         pDec->setAutoRaise(true);
         auto* pVal = new WsValueLabel(t.strValue, pBody);
         pVal->setMinimumWidth(36);
@@ -824,8 +826,8 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         auto* pInc = new QToolButton(pBody);
         pInc->setIcon(themedIcon(QString::fromLatin1(icons::kChevronRight)));   // 20261028 ZJH P3-b：右箭头图标（原 › 字）
         pInc->setIconSize(QSize(kTabIconSide, kTabIconSide));                    // 20261028 ZJH 与页签里的标示图标同大
-        pInc->setToolTip(tr("加一步"));                                           // 20261028 ZJH 只有图标：悬停说它做什么
-        pInc->setAccessibleName(pInc->toolTip());                                // 20261028 ZJH 读屏说的与悬停同一句
+        // 20261028 ZJH P3-b2 评审：同上
+        pInc->setAccessibleName(tr("加一步"));   // 20261028 ZJH 评审：读屏名单写（按钮不设悬停提示，悬停给页签的详细说明）
         pInc->setAutoRaise(true);
         pH->addWidget(pDec);
         pH->addWidget(pVal);

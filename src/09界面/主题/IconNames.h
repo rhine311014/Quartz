@@ -100,7 +100,7 @@ inline constexpr const char* kRoiRect = "square-dashed";         // 矩形区域
 inline constexpr const char* kRoiCircle = "circle-dashed";       // 圆 / 圆环区域
 inline constexpr const char* kRoiPolygon = "pentagon";           // 多边形区域
 inline constexpr const char* kCircle = "circle";                 // 空心点（原 ○）
-inline constexpr const char* kCircleDot = "circle-dot";          // 实心点（原 ●）
+inline constexpr const char* kCircleDot = "circle-dot";          // 圆环带中心点（不是实心点：实心状态点用 DotIcon.h 的 dotIcon）
 inline constexpr const char* kDiamond = "diamond";               // 菱形（原 ◆ ◇）
 inline constexpr const char* kScanLine = "scan-line";            // 工位
 // 20261028 ZJH 区块与工具库类别

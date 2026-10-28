@@ -24,6 +24,8 @@ class QTimer;
 
 namespace quartz::ui {
 
+class InlineBanner;   // 20261028 ZJH P3-e：件号错位横幅换成统一的行内横幅（ThemedWidgets.h）
+
 class LinkStatusStrip : public QWidget {
     Q_OBJECT
 public:
@@ -70,7 +72,7 @@ private:
     QLabel*                                    m_pMissedChip = nullptr;
     QLabel*                                    m_pVerdictChip = nullptr;   // 全线判定：最近一件
     bool                                       m_bVerdictOk = true;        // applyTheme 按它上色
-    QLabel*                                    m_pBanner = nullptr;      // 件号错位横幅
+    InlineBanner*                              m_pBanner = nullptr;      // 件号错位横幅（20261028 ZJH P3-e：红底白字 QLabel → 出错级行内横幅）
     QPushButton*                               m_pBtnRealign = nullptr;
     QSet<QString>                              m_setMisaligned;          // 当前错位的工位
     QHash<QString, QString>                    m_mapWhy;                 // 工位 → 原因（横幅显示最近那条）

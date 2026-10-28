@@ -1,5 +1,7 @@
 // 20261011 ZJH Q2a-T8 检查器（见头文件）
 #include "AsmInspector.h"
+#include "ThemedStyle.h"   // 20261028 ZJH P3-e（审核 V18）：烘进行内样式表的令牌色登记成跟主题（切主题重设）
+#include "ButtonTone.h"    // 20261028 ZJH P3-e 评审：「清零 / 清这一槽」危险语气，上膛时红实心
 #include "I18n.h"   // 20261021 ZJH Q17-P4：trToolField
 #include "ToolRegistry.h"   // 20261021 ZJH Q17-P4：参数规格与输出字段
 #include "AsmDashboardRows.h"   // 20261012 ZJH Q7-T5 asmEwmaLine：EWMA 偏置一行（与看板同一句）
@@ -137,6 +139,7 @@ AsmInspector::AsmInspector(QWidget* pParent) : QWidget(pParent) {
     m_pBiasText = makeWrapLabel(pInner);
     pV->addWidget(m_pBiasText);
     m_pBtnClearBias = new QPushButton(tr("清零"), pInner);
+    setButtonTone(m_pBtnClearBias, ButtonTone::Danger);   // 20261028 ZJH P3-e 评审：清掉要重新学十来件——红描边红字（悬停红底白字）
     connect(m_pBtnClearBias, &QPushButton::clicked, this, &AsmInspector::onClearBias);
     m_pClearArm = new QTimer(this);          // 20261012 ZJH Q7 评审 B-I4：「再点一次清零」只等 3 秒
     m_pClearArm->setSingleShot(true);
@@ -171,6 +174,7 @@ AsmInspector::AsmInspector(QWidget* pParent) : QWidget(pParent) {
     });
     pV->addWidget(m_pPickSlots);
     m_pBtnClearSlot = new QPushButton(tr("清这一槽"), pInner);
+    setButtonTone(m_pBtnClearSlot, ButtonTone::Danger);   // 20261028 ZJH P3-e 评审：清掉要重新示教——红描边红字（悬停红底白字）
     connect(m_pBtnClearSlot, &QPushButton::clicked, this, &AsmInspector::onClearPickSlot);
     m_pSlotArm = new QTimer(this);           // 20261013 ZJH 「再点一次」只等 3 秒
     m_pSlotArm->setSingleShot(true);
@@ -307,19 +311,18 @@ void AsmInspector::refresh() {
     if (!m_bHave) m_cap = assembly::AsmCapsule();
     m_nShownSeq = m_bHave ? m_cap.nRunSeq : 0;
     m_nShownTs = m_bHave ? m_cap.nTsMs : 0;
-    const ThemeTokens& t = Theme::instance().tokens();   // 20261011 ZJH 主题
     if (!m_hooks.fnCapsule) {
         m_pHead->setText(tr("检查器没接上组合根（无头或测试宿主）"));
-        m_pHead->setStyleSheet(colorCss(t.colorWarnText));
+        bindThemedColor(m_pHead, &ThemeTokens::colorWarnText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     } else if (m_strNode.isEmpty()) {
         m_pHead->clear();
     } else if (!m_bHave) {
         m_pHead->setText(tr("这个工步还没在生产轮里跑过：按阶段板上的动作按钮跑一次"));
-        m_pHead->setStyleSheet(colorCss(t.colorTextDim));
+        bindThemedColor(m_pHead, &ThemeTokens::colorTextDim);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     } else {
         ResultTone eTone = ResultTone::Dim;   // 20261011 ZJH 抬头语气
         m_pHead->setText(asmCapsuleHead(m_cap, &eTone));
-        m_pHead->setStyleSheet(colorCss(toneColor(eTone)));
+        bindThemedStyle(m_pHead, [eTone](const ThemeTokens&) { return colorCss(toneColor(eTone)); });   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     }
     refreshOffsets();   // 20261011 ZJH Q2a 评审 I3：补偿量表（不是补偿节点就藏起来）
     refreshPickSlots(); // 20261013 ZJH Q9c-T6 示教槽表（不是拾取求解就藏起来）
@@ -337,13 +340,13 @@ void AsmInspector::refresh() {
     m_pBtnReplay->setEnabled(m_bHave && m_cap.bReplayable && static_cast<bool>(m_hooks.fnReplay));
     if (m_bHave && !m_cap.bReplayable) {
         m_pReplayNote->setText(tr("不能重放：%1").arg(m_cap.strNoReplay));
-        m_pReplayNote->setStyleSheet(colorCss(t.colorTextDim));
+        bindThemedColor(m_pReplayNote, &ThemeTokens::colorTextDim);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     }
     // 20261011 ZJH 最近改动（审计里这个节点的参数改动，最近 10 条）
     QStringList lstAudit;   // 20261011 ZJH 行
     if (!m_strNode.isEmpty() && m_hooks.fnAudit) lstAudit = asmAuditRows(m_hooks.fnAudit(m_strStation, m_strNode), m_strStation, m_strNode, 10);
     m_pAudit->setText(lstAudit.isEmpty() ? tr("（没有改动记录）") : lstAudit.join(QLatin1Char('\n')));
-    m_pAudit->setStyleSheet(colorCss(lstAudit.isEmpty() ? t.colorTextDim : t.colorText));
+    bindThemedColor(m_pAudit, (lstAudit.isEmpty()) ? &ThemeTokens::colorTextDim : &ThemeTokens::colorText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
 }
 
 void AsmInspector::refreshParams() {
@@ -357,12 +360,11 @@ void AsmInspector::onReplay() {
     if (!m_hooks.fnReplay || m_strNode.isEmpty()) return;   // 20261011 ZJH 没接上 / 没选（按钮本来就灰）
     refreshParams();                                          // 20261011 ZJH 参数镜像可能刚改过：参数表先跟上
     const assembly::AsmReplayResult r = m_hooks.fnReplay(m_strStation, m_strNode);   // 20261011 ZJH 重放
-    const ThemeTokens& t = Theme::instance().tokens();       // 20261011 ZJH 主题
     m_bReplayOk = r.bOk;
     m_lstChanged = r.lstChanged;
     if (!r.bOk) {
         m_pReplayNote->setText(r.strWhy);                    // 20261011 ZJH 没成：原因
-        m_pReplayNote->setStyleSheet(colorCss(t.colorNgText));
+        bindThemedColor(m_pReplayNote, &ThemeTokens::colorNgText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
         m_pReplay->hide();
         return;
     }
@@ -373,7 +375,7 @@ void AsmInspector::onReplay() {
         strReplay += tr("（含 EWMA 偏置：在线那一轮之后复检又更新了 B，重放用的是此刻的 B）");
     }
     m_pReplayNote->setText(strReplay);
-    m_pReplayNote->setStyleSheet(colorCss(r.lstChanged.isEmpty() ? t.colorOkText : t.colorWarnText));
+    bindThemedColor(m_pReplayNote, (r.lstChanged.isEmpty()) ? &ThemeTokens::colorOkText : &ThemeTokens::colorWarnText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     QVector<AsmFieldRow> vecReplay = asmFieldRows(r.fields, r.lstChanged);   // 20261021 ZJH Q17-P4：重放结果与输出同键
     labelRows(&vecReplay, 2);
     fillTable(m_pReplay, vecReplay);
@@ -518,7 +520,7 @@ void AsmInspector::refreshOffsets() {
         // 20261011 ZJH 改不了：说原因（灰）
         m_pOffsetNote->setText(!m_hooks.fnSetOffset ? tr("改补偿量没接上（无头或测试宿主）")
                                                     : tr("装配工位没装配上：补偿量改不了（启动一次或重装之后再试）"));
-        m_pOffsetNote->setStyleSheet(colorCss(t.colorTextDim));
+        bindThemedColor(m_pOffsetNote, &ThemeTokens::colorTextDim);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
         m_bOffsetBlockedNote = true;
     } else if (m_bOffsetBlockedNote) {
         m_pOffsetNote->clear();          // 20261011 ZJH 现在改得了（例如刚装配上）：「改不了」的原因作废
@@ -551,6 +553,7 @@ void AsmInspector::disarmClearBias() {
     m_bClearArmed = false;                      // 20261012 ZJH 复原
     m_pClearArm->stop();
     m_pBtnClearBias->setText(tr("清零"));
+    setButtonTone(m_pBtnClearBias, ButtonTone::Danger);   // 20261028 ZJH P3-e 评审：撤了上膛，回平时的红描边
 }
 
 bool AsmInspector::clickClearBias() {
@@ -566,13 +569,12 @@ void AsmInspector::refreshBias() {
     m_pBtnClearBias->setVisible(bShow);
     m_pBiasNote->setVisible(bShow);
     if (!bShow) return;
-    const ThemeTokens& t = Theme::instance().tokens();   // 20261012 ZJH 主题
     const AsmStatusView st = m_hooks.fnStatus ? m_hooks.fnStatus(m_strStation) : AsmStatusView();   // 20261012 ZJH 引擎变量快照（没装配 = 全零）
     // 20261012 ZJH 补偿节点此刻的参数（开关、总量限幅；读不出 = 没开）
     const abi::ParamSet psComp = m_hooks.fnNodeParams ? m_hooks.fnNodeParams(m_strStation, assembly::trunk::kCompensate) : abi::ParamSet();
     const AsmEwmaLine el = asmEwmaLine(m_def, st.vars.ewma, psComp, st.bHasRuntime);   // 20261012 ZJH 与看板同一句（同值不重画）
     m_pBiasText->setText(el.strText);
-    m_pBiasText->setStyleSheet(el.bWarn ? colorCss(t.colorWarnText) : QString());   // 20261012 ZJH Q7 评审 B-M7：到了总量限幅用警示色
+    if (el.bWarn) bindThemedColor(m_pBiasText, &ThemeTokens::colorWarnText); else clearThemedStyle(m_pBiasText);   // 20261012 ZJH Q7 评审 B-M7：到了总量限幅用警示色；20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     // 20261012 ZJH Q7 评审 B-M5：结论只属于当时那个品种——换了品种清掉
     if (!m_strBiasNoteProduct.isEmpty() && st.strProduct != m_strBiasNoteProduct) {
         m_pBiasNote->clear();
@@ -595,7 +597,6 @@ void AsmInspector::refreshBias() {
 }
 
 void AsmInspector::onClearBias() {
-    const ThemeTokens& t = Theme::instance().tokens();   // 20261012 ZJH 主题
     m_bLastClearOk = false;
     if (!m_hooks.fnClearBias) return;                     // 20261012 ZJH 没接上（按钮本来就灰）
     const AsmStatusView st = m_hooks.fnStatus ? m_hooks.fnStatus(m_strStation) : AsmStatusView();   // 20261012 ZJH 界面上看到的品种与 B
@@ -603,11 +604,12 @@ void AsmInspector::onClearBias() {
         // 20261012 ZJH Q7 评审 B-I4：第一下只上膛——清掉要重新学十来件，3 秒内再点一次才清（不弹框）
         m_bClearArmed = true;
         m_pBtnClearBias->setText(tr("再点一次清零"));
+        setButtonTone(m_pBtnClearBias, ButtonTone::Stop);   // 20261028 ZJH P3-e 评审：上膛 = 红实心白字（再点就清），与平时分得开
         m_pClearArm->start();
         m_pBiasNote->setText(tr("再点一次确认：清掉品种「%1」的 B = %2（%3 件）；清掉之后要重新学十来件")
                                  .arg(st.strProduct, asmEwmaUmText(st.vars.ewma.poseBias))
                                  .arg(st.vars.ewma.nUpdates));
-        m_pBiasNote->setStyleSheet(colorCss(t.colorWarnText));
+        bindThemedColor(m_pBiasNote, &ThemeTokens::colorWarnText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
         m_strBiasNoteProduct = st.strProduct;   // 20261012 ZJH 提示属于这个品种
         return;
     }
@@ -621,14 +623,14 @@ void AsmInspector::onClearBias() {
     const AsmStatusView after = m_hooks.fnStatus ? m_hooks.fnStatus(m_strStation) : AsmStatusView();   // 20261012 ZJH 清过之后
     if (m_bLastClearOk) {
         m_pBiasNote->setText(tr("%1 EWMA 偏置已清零（已存盘、记审计）").arg(strTime));
-        m_pBiasNote->setStyleSheet(colorCss(t.colorOkText));
+        bindThemedColor(m_pBiasNote, &ThemeTokens::colorOkText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     } else if (!assembly::asmEwmaLearned(after.vars.ewma)) {
         // 20261012 ZJH Q7 评审 B-M5：内存里已清、只是没存上盘——不说「没清成」，琥珀色写运行时给的原因
         m_pBiasNote->setText(tr("%1 %2").arg(strTime, strErr));
-        m_pBiasNote->setStyleSheet(colorCss(t.colorWarnText));
+        bindThemedColor(m_pBiasNote, &ThemeTokens::colorWarnText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     } else {
         m_pBiasNote->setText(tr("%1 EWMA 偏置没清成：%2").arg(strTime, strErr));
-        m_pBiasNote->setStyleSheet(colorCss(t.colorNgText));
+        bindThemedColor(m_pBiasNote, &ThemeTokens::colorNgText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     }
     m_strBiasNoteProduct = st.strProduct;   // 20261012 ZJH 结论属于这个品种
     refreshBias();   // 20261012 ZJH 按引擎现值重写那一行（清成了按钮随之变灰）
@@ -708,10 +710,10 @@ void AsmInspector::disarmClearPickSlot() {
     m_nArmedSlot = -1;                     // 20261013 ZJH 复原
     m_pSlotArm->stop();
     m_pBtnClearSlot->setText(tr("清这一槽"));
+    setButtonTone(m_pBtnClearSlot, ButtonTone::Danger);   // 20261028 ZJH P3-e 评审：撤了上膛，回平时的红描边
 }
 
 void AsmInspector::onClearPickSlot() {
-    const ThemeTokens& t = Theme::instance().tokens();   // 20261013 ZJH 主题
     m_bLastClearSlotOk = false;
     const int nRow = selectedPickRow();                   // 20261013 ZJH 选中的行
     if (!m_hooks.fnClearPickSlot || nRow < 0) return;     // 20261013 ZJH 没接上 / 没选（按钮本来就灰）
@@ -722,9 +724,10 @@ void AsmInspector::onClearPickSlot() {
         // 20261013 ZJH 第一下（或换了一槽）只上膛——清掉要重新示教，3 秒内再点一次才清（不弹框）
         m_nArmedSlot = nSlot;
         m_pBtnClearSlot->setText(tr("再点一次清掉"));
+        setButtonTone(m_pBtnClearSlot, ButtonTone::Stop);   // 20261028 ZJH P3-e 评审：上膛 = 红实心白字（再点就清）
         m_pSlotArm->start();
         m_pPickNote->setText(tr("再点一次确认：清掉品种「%1」的「%2」示教；清掉之后这个朝向的料要重新示教才能拾取").arg(st.strProduct, strSlot));
-        m_pPickNote->setStyleSheet(colorCss(t.colorWarnText));
+        bindThemedColor(m_pPickNote, &ThemeTokens::colorWarnText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
         m_strSlotNoteProduct = st.strProduct;   // 20261013 ZJH 提示属于这个品种
         return;
     }
@@ -736,10 +739,10 @@ void AsmInspector::onClearPickSlot() {
     const QString strTime = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));   // i18n: skip（时刻格式）
     if (m_bLastClearSlotOk) {
         m_pPickNote->setText(tr("%1 「%2」的示教已清掉（已存盘、记审计）").arg(strTime, strSlot));
-        m_pPickNote->setStyleSheet(colorCss(t.colorOkText));
+        bindThemedColor(m_pPickNote, &ThemeTokens::colorOkText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     } else {
         m_pPickNote->setText(tr("%1 「%2」没清掉：%3").arg(strTime, strSlot, strErr));
-        m_pPickNote->setStyleSheet(colorCss(t.colorNgText));
+        bindThemedColor(m_pPickNote, &ThemeTokens::colorNgText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     }
     m_strSlotNoteProduct = st.strProduct;   // 20261013 ZJH 结论属于这个品种
     refreshPickSlots();   // 20261013 ZJH 按引擎现值重填（清成了那一行变「—」、按钮随之变灰）
@@ -776,7 +779,6 @@ void AsmInspector::onOffsetEdited(QTableWidgetItem* pItem) {
     const int nRow = pItem->row();             // 20261011 ZJH 表行（0 基础、1 目标、2 起组）
     const int nAxis = pItem->column() - 1;     // 20261011 ZJH 列 1–3 → 轴 0–2
     if (nAxis < 0 || nAxis > 2) return;        // 20261011 ZJH 名称列（不可改，防御）
-    const ThemeTokens& t = Theme::instance().tokens();   // 20261011 ZJH 主题
     const QString strTyped = pItem->text().trimmed();    // 20261011 ZJH 敲进来的
     bool bNum = false;                                    // 20261011 ZJH 是不是数
     const double dValue = strTyped.toDouble(&bNum);
@@ -791,10 +793,10 @@ void AsmInspector::onOffsetEdited(QTableWidgetItem* pItem) {
     m_bOffsetBlockedNote = false;   // 20261011 ZJH 下面写的是这次改动的结论
     if (m_bLastOffsetOk) {
         m_pOffsetNote->setText(tr("%1 %2 已改为 %3（已存盘、记审计）").arg(offsetRowName(nRow), strAxis, QString::number(dValue, 'g', 8)));
-        m_pOffsetNote->setStyleSheet(colorCss(t.colorOkText));
+        bindThemedColor(m_pOffsetNote, &ThemeTokens::colorOkText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     } else {
         m_pOffsetNote->setText(tr("%1 %2 没改成：%3").arg(offsetRowName(nRow), strAxis, strErr));
-        m_pOffsetNote->setStyleSheet(colorCss(t.colorNgText));
+        bindThemedColor(m_pOffsetNote, &ThemeTokens::colorNgText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     }
     // 20261011 ZJH 按引擎现值重填（没改成的格子回到原值；落盘失败时改动留在内存里，格子显示新值）。
     // 排到事件循环里：用户回车提交时编辑器还开着（EditingState），这里直接填会被跳过

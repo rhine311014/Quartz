@@ -5,6 +5,7 @@
 #include "UiPropertyPanel.h"   // 20261019 ZJH 属性面板
 #include "ElidedChip.h"        // 20261019 ZJH 状态行（运行时文字一律省略，不顶宽窗口）
 #include "Theme.h"
+#include "ButtonTone.h"        // 20261028 ZJH P3-e（审核 V9）：「删除」危险语气
 #include "IconNames.h"         // 20261028 ZJH P3-b：新建视图按钮的图标名
 #include "Icons.h"             // 20261028 ZJH P3-b：themedIcon
 #include "WheelGuard.h"        // 20261019 ZJH 网格大小数值框没焦点不吃滚轮
@@ -112,6 +113,7 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
     m_pBtnCopy = mkBtn(tr("复制"), tr("复制选中的控件（Ctrl+C）"));   // 20261019 ZJH 复制
     m_pBtnPaste = mkBtn(tr("粘贴"), tr("粘贴到当前视图，比上一次错开一格（Ctrl+V）"));   // 20261019 ZJH 粘贴
     m_pBtnDelete = mkBtn(tr("删除"), tr("删除选中的控件（Del）"));   // 20261019 ZJH 删除
+    setButtonTone(m_pBtnDelete, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：删控件不可轻点——红字（悬停红底白字）
     pBar->addWidget(vline(this));   // 20261019 ZJH 分隔
     m_pChkGrid = new QCheckBox(tr("显示网格"), this);   // 20261019 ZJH 显示网格
     m_pChkSnap = new QCheckBox(tr("吸附网格"), this);   // 20261019 ZJH 吸附网格

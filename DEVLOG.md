@@ -2,6 +2,12 @@
 
 ## [2026-10-28]
 
+### 19:10 - P3-e 状态色与危险语气
+- **修改文件**: `src/09界面/主题/`（Theme.cpp、IconNames.h；新增 ThemedStyle.h）, `运行画面/`（CheckItemTable.h/.cpp、RunWindow.cpp、RecipeManagerPage.h/.cpp、RecipeDiffPanel.cpp、StatusFooter.cpp、PropertyPanel.h/.cpp、LimitSheetPanel.cpp、HalconView.cpp、SetupStationList.cpp）, `主从/LinkStatusStrip.h/.cpp`, `设备页/`（CommPage.h/.cpp、DeviceWindow.cpp）, `装配/`（AsmInspector、AsmPositionTable、AsmStageBoard、AsmWizardPage）, `节点设置/`（ModelPage.h/.cpp、CavityPage、RulesPage）, `编辑器/`（FlowEditController、PreviewStrip、RegionEditSession.h/.cpp、SamplePanel、SourceCameraPanel）, `工具流程/`（ExposePage、ToolWorkspace）, `布局/`（UiCatalog、UiDesignerPage）, `对位页/AlignWindow.cpp`, `模板制作/TemplatePage.cpp`, `登录/UserManagerPanel.cpp`, `精度体检/PrecisionCheckPage.cpp`, `系统页/RenameStationDialog.cpp`, `src/09界面/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, 用例 `TestUiDesignerUi.cpp`（场景 p3e）、`TestAsmUi.cpp`、`TestTheme.cpp`、`TestSourceRules.cpp`、`TestRecipeManager.cpp`、`TestUiDoc.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: 子代理做 P3-e（设计 §5，审核 V8 V9 V18），我补两处、评审后修。检查项表不再涂行底：判定列胶囊（NG 红实心 / 缺值琥珀实心写「缺值」/ OK 绿实心 / 提示琥珀描边 /「未判」红描边）+ 首格左侧 3 px 色条；删除 / 清空 / 摘 / 清零类按钮 25 处危险语气（红描边红字、悬停红底白字），上膛待确认红实心、撤膛回描边，样式表补 QToolButton[tone="danger"]，只有图标的垃圾桶改 NG 色图标；新 ThemedStyle.h 把烘进行内样式表的令牌色登记成跟主题（15 个文件 47 处，含评审补的配方管理坏消息、整线判定条——原来只在结论翻转时重设、取样面板、相机来源、配方差异页脚）；主从件号错位改出错级行内横幅；模板页五步状态点记令牌、切主题重画（12 px 原尺寸、居中）；新源码规则「P3-e no colour literals」（范围写明：不拦 HALCON 色名、QColor 数字构造、rgb()）。一并提交 P3-b2 评审修正（配方行图标纯函数、步进按钮读屏名、撤销提示句、实心状态点、源码规则补结尾符号与 .h）。评审（Sonnet 读暂存区，scratchpad p3e-review.md）无硬缺陷，次要按条修；取舍：AsmDashboard 的 setLabelColor 收的是颜色值（调用方几十处），切主题等下一次刷新跟上、不改；LinkStatusStrip 横幅在 30 px 横栏里窄窗会裁第二行、留 P3-z 看实机；toneColor 一类辅助函数读全局令牌而不用传入令牌（Theme::apply 先赋令牌再发信号，现在没问题）；EditorToolBar / NodeSetupWindow / ToolFlowView 等密集行内短状态红字保留文字（各自已订阅 Theme::changed）。变异 17 + 4 处全红；全目标构建 0 警告；全量 4666 例 ×2 全绿；i18n 未译 0 漏包 0；节点健康 PASS（scratchpad/nh 解出的方案副本）
+- **关联功能**: 界面 · P3 视觉体系
+
 ### 16:50 - P3-b2 符号换图标
 - **修改文件**: `src/09界面/工具流程/`（ToolFlowView、ToolWorkspace）, `布局/`（UiPropertyPanel、UiDesignerPage）, `系统页/`（NewSolutionDialog、SystemSettingsPage、RenameStationDialog）, `编辑器/PreviewStrip.cpp`, `节点设置/ModelPage.cpp`, `模板制作/TemplatePage.cpp`, `装配/`（AsmInspector、AsmStageBoard、AsmWizardPage、AsmBoardRows）, `设备页/`（CommPage、DeviceWindow）, `运行画面/`（RunWindow、RecipeManagerPage、RecipePushPanel、SetupStationList、StationGrid、ViewLayer、TopBar）, `src/tests/TestSourceRules.cpp`、`TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`
 - **修改类型**: 修改

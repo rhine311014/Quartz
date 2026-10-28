@@ -175,8 +175,9 @@ TEST_CASE("Q14b UiCatalog: run control, line state and take-over specs, defaults
     const QVariantMap mapState = uiDefaultProps(QStringLiteral("lineState"));
     CHECK(mapState.value(QStringLiteral("textRunning")).toString().isEmpty());   // 20261019 ZJH 空 = 用状态字
     CHECK(mapState.value(QStringLiteral("textStopped")).toString().isEmpty());
-    CHECK(mapState.value(QStringLiteral("bgRunning")).toString() == QStringLiteral("#008000"));
-    CHECK(mapState.value(QStringLiteral("bgStopped")).toString() == QStringLiteral("#7f7f7f"));
+    // 20261028 ZJH P3-e（审核 V8）：缺省色不再写死 MERLIC 的绿 / 灰，空 = 跟主题（运行 OK 色、停止面板色）
+    CHECK(mapState.value(QStringLiteral("bgRunning")).toString().isEmpty());
+    CHECK(mapState.value(QStringLiteral("bgStopped")).toString().isEmpty());
     CHECK(mapState.value(QStringLiteral("color")).toString().isEmpty());          // 20261019 ZJH 空 = 跟底色
     CHECK(mapState.value(QStringLiteral("fontPt")).toInt() == 20);
     CHECK(mapState.value(QStringLiteral("bold")).toBool() == false);
@@ -194,14 +195,15 @@ TEST_CASE("Q14b UiCatalog: run control, line state and take-over specs, defaults
     const UiPropSpec* pBgRun = uiPropSpec(QStringLiteral("lineState"), QStringLiteral("bgRunning"));
     REQUIRE(pBgRun);
     CHECK(uiNormalizeProp(*pBgRun, QString()).toString().isEmpty());                                    // 20261019 ZJH 清空 = 跟主题（不回落成绿）
-    CHECK(uiNormalizeProp(*pBgRun, QStringLiteral("green")).toString() == QStringLiteral("#008000"));   // 20261019 ZJH 写坏：取缺省
-    CHECK(uiNormalizeProp(*pBgRun, QVariant()).toString() == QStringLiteral("#008000"));               // 20261019 ZJH 缺键：取缺省
+    CHECK(uiNormalizeProp(*pBgRun, QStringLiteral("green")).toString().isEmpty());   // 20261019 ZJH 写坏：取缺省（20261028 ZJH P3-e：缺省是空 = 跟主题）
+    CHECK(uiNormalizeProp(*pBgRun, QVariant()).toString().isEmpty());               // 20261019 ZJH 缺键：取缺省（20261028 ZJH P3-e：同上）
+    CHECK(uiNormalizeProp(*pBgRun, QStringLiteral("#008000")).toString() == QStringLiteral("#008000"));   // 20261028 ZJH P3-e：配了的颜色照存
     const UiPropSpec* pFont = uiPropSpec(QStringLiteral("lineState"), QStringLiteral("fontPt"));
     REQUIRE(pFont);
     CHECK(uiNormalizeProp(*pFont, 100).toInt() == 72);   // 20261019 ZJH 钳到上限
     CHECK(uiNormalizeProp(*pFont, 2).toInt() == 6);      // 20261019 ZJH 钳到下限
 
-    // 20261019 ZJH 接管开关：交互类、80 × 40 / 40 × 20、MERLIC 的三个缺省色
+    // 20261019 ZJH 接管开关：交互类、80 × 40 / 40 × 20、MERLIC 的三个缺省色（20261028 ZJH P3-e：三个缺省色改成空 = 跟主题）
     const UiKindSpec* pTake = uiKindSpec(QStringLiteral("takeOver"));
     REQUIRE(pTake);
     CHECK(pTake->eCategory == UiCategory::Interact);
@@ -220,9 +222,9 @@ TEST_CASE("Q14b UiCatalog: run control, line state and take-over specs, defaults
     CHECK(uiEnumTitle(*pAlign, 2) == QStringLiteral("靠右"));
     CHECK(uiEnumTitle(*pValign, 2) == QStringLiteral("靠下"));
     const QVariantMap mapTake = uiDefaultProps(QStringLiteral("takeOver"));
-    CHECK(mapTake.value(QStringLiteral("bgOn")).toString() == QStringLiteral("#78cc00"));
-    CHECK(mapTake.value(QStringLiteral("bgOff")).toString() == QStringLiteral("#3c3c3c"));
-    CHECK(mapTake.value(QStringLiteral("handle")).toString() == QStringLiteral("#ffffff"));
+    CHECK(mapTake.value(QStringLiteral("bgOn")).toString().isEmpty());     // 20261028 ZJH P3-e：空 = 主题 OK 色
+    CHECK(mapTake.value(QStringLiteral("bgOff")).toString().isEmpty());    // 20261028 ZJH P3-e：空 = 主题次要字色
+    CHECK(mapTake.value(QStringLiteral("handle")).toString().isEmpty());   // 20261028 ZJH P3-e：空 = 彩底白字
     CHECK(uiKindTitle(QStringLiteral("takeOver")) == QStringLiteral("接管"));
 }
 

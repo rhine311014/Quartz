@@ -1,5 +1,6 @@
 // 20261011 ZJH Q2c-T9：模板制作页。三栏怎么摆、谁做决策见 TemplatePage.h
 #include "TemplatePage.h"
+#include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 
 #include "ElidedChip.h"     // 「图：…」标签（会让路，不撑宽中栏）
 #include "IconNames.h"      // 20261028 ZJH P3-b：「高级」开合箭头的图标名
@@ -140,6 +141,7 @@ void TemplatePage::buildUi() {
     m_pBtnAdd->setToolTip(tr("形状匹配再挂一份模板：先停用、训练通过时启用，产线不受影响"));
     m_pBtnRemove = new QPushButton(tr("删除模板"), pLeft);
     m_pBtnRemove->setToolTip(tr("删掉选中的这一份（至少留一份；它的版本文件留在盘上）"));
+    setButtonTone(m_pBtnRemove, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：删线上模板不可轻点——红描边红字（悬停红底白字）
     pTplRow->addWidget(m_pBtnAdd);
     pTplRow->addWidget(m_pBtnRemove);
     pLeftLay->addLayout(pTplRow);
@@ -318,6 +320,7 @@ void TemplatePage::buildUi() {
         if (m_strRemoveArmedKey != strKey) {
             m_strRemoveArmedKey = strKey;
             m_pBtnRemove->setText(tr("再点一次删除"));
+            setButtonTone(m_pBtnRemove, ButtonTone::Stop);   // 20261028 ZJH P3-e：待确认——红实心白字（再点就删），与平时的红描边分得开
             const int nGen = ++m_nRemoveArmGen;
             QTimer::singleShot(3000, this, [this, nGen] {
                 if (nGen == m_nRemoveArmGen) disarmRemove();   // 20261011 ZJH 只撤自己那一次
@@ -447,6 +450,7 @@ void TemplatePage::disarmRemove() {
     m_strRemoveArmedKey.clear();
     ++m_nRemoveArmGen;
     if (m_pBtnRemove) m_pBtnRemove->setText(tr("删除模板"));
+    if (m_pBtnRemove) setButtonTone(m_pBtnRemove, ButtonTone::Danger);   // 20261028 ZJH P3-e：撤了待确认，回平时的红描边
 }
 
 QString TemplatePage::sideText() const {

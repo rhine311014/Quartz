@@ -24135,6 +24135,10 @@ Reload the station after saving for it to take effect (calibration is not hot-up
     <context>
         <name>quartz::ui::CheckItemTable</name>
         <message>
+            <source>缺值</source>
+            <translation>No value</translation>
+        </message>
+        <message>
             <source>序号</source>
             <translation>No.</translation>
         </message>
@@ -32399,8 +32403,8 @@ Some recipes were not written; see the log</translation>
             <translation>New name</translation>
         </message>
         <message>
-            <source>同一方案的全部配方、界面布局、模板与版本库目录、整机存图设置会跟着改；历史记录与已存的图按旧名留着（曲线在这里断开）。发给 MES / PLC 的文本里的工位名会变。改名要停线重装；改错了可以在顶栏「撤销」改回去。</source>
-            <translation>All recipes of this solution, the screen layouts, the template and version folders and the machine image-saving settings are updated too; history records and saved images keep the old name (charts break here). The station name in text sent to MES / PLC changes. Renaming stops the line and reassembles; if it was a mistake, “Undo” in the top bar renames it back.</translation>
+            <source>同一方案的全部配方、界面布局、模板与版本库目录、整机存图设置会跟着改；历史记录与已存的图按旧名留着（曲线在这里断开）。发给 MES / PLC 的文本里的工位名会变。改名要停线重装；改错了可以在顶栏的撤销按钮（Ctrl+Z）改回去。</source>
+            <translation>Every recipe, UI layout, template and version-library folder and the machine-wide image-saving settings of this solution follow the new name; history records and saved images keep the old name (the curves break here). The station name in text sent to MES / PLC changes. Renaming stops the line and reassembles it; if you get it wrong, change it back with the Undo button in the top bar (Ctrl+Z).</translation>
         </message>
         <message>
             <source>取消</source>
@@ -33001,14 +33005,6 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Cannot read this recipe: %1</translation>
         </message>
         <message>
-            <source>它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。删错了可以在顶栏「撤销」撤回。</source>
-            <translation>Its tool flow is removed too, and its parameters are cleared from the other recipes of the same flow. Templates and calibration folders stay on disk. If it was a mistake, “Undo” in the top bar brings it back.</translation>
-        </message>
-        <message>
-            <source>这一步之后又做了别的：用顶栏「撤销」一步步撤</source>
-            <translation>Other steps were done after this one: undo one step at a time with “Undo” in the top bar</translation>
-        </message>
-        <message>
             <source>    正在跑</source>
             <translation>    running</translation>
         </message>
@@ -33605,6 +33601,14 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>；之前的撤销记录已作废</source>
             <translation>; the earlier undo history was discarded</translation>
+        </message>
+        <message>
+            <source>它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。删错了可以在顶栏的撤销按钮（Ctrl+Z）撤回。</source>
+            <translation>Its tool flow is deleted with it, and its parameters are cleared from the other recipes of the same flow. Template and calibration folders stay on disk. If you delete the wrong one, undo it with the Undo button in the top bar (Ctrl+Z).</translation>
+        </message>
+        <message>
+            <source>这一步之后又做了别的：用顶栏的撤销按钮（Ctrl+Z）一步步撤</source>
+            <translation>More was done after this step: undo step by step with the Undo button in the top bar (Ctrl+Z)</translation>
         </message>
         <message>
             <source>已取消缺省配方</source>

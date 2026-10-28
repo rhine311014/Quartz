@@ -242,6 +242,10 @@ TEST_CASE("P3-a 按钮语气: 危险 / 启动 / 停止三档有规则，禁用�
         CHECK(nDlgDanger > nDefault);
         CHECK(nDisabled > nDlgDanger);
         CHECK(p3RuleBody(strQss, QStringLiteral("QDialog QPushButton[tone=\"danger\"]")).contains(t.colorNgText.name()));
+        // 20261028 ZJH P3-e：工具条上的「删除」（QToolButton）也有危险语气——平时 NG 字色、悬停 NG 底，禁用回灰字
+        CHECK(p3RuleBody(strQss, QStringLiteral("QToolButton[tone=\"danger\"]")).contains(t.colorNgText.name()));
+        CHECK(p3RuleBody(strQss, QStringLiteral("QToolButton[tone=\"danger\"]:hover")).contains(t.colorNg.name()));
+        CHECK(p3RuleBody(strQss, QStringLiteral("QToolButton[tone=\"danger\"]:disabled")).contains(t.colorTextFaint.name()));
         // 20261028 ZJH 评审：语气按钮按下有反馈（文字下沉）
         CHECK(strQss.contains(QStringLiteral("QPushButton[tone=\"go\"]:pressed")));
     }

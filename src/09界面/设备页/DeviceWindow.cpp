@@ -14,6 +14,7 @@
 #include "MotionAbi.h"        // 20261014 ZJH Q11b-T5 运动页的状态位（QUARTZ_MOTION_ST_*）
 #include "Solution.h"
 #include "Theme.h"            // 20261022 ZJH 界面 P1-e：出错红取主题的 NG 文字色（原来写死 #d9534f）
+#include "ThemedStyle.h"      // 20261028 ZJH P3-e：IO 灯 / 输出开关 / 页脚红字的行内样式跟主题
 #include "IconNames.h"        // 20261028 ZJH P3-b：点动按钮的图标名
 #include "Icons.h"            // 20261028 ZJH P3-b：themedIcon
 #include "AcqSequenceListModel.h"   // 20261014 ZJH Q10c-T4 采集序列页的纯逻辑
@@ -177,9 +178,13 @@ QSpinBox* makeLineSpin(int nMin, int nValue, QWidget* pParent) {
 }
 
 // 20260929 ZJH M9 C6d：输入指示灯的样子（亮 = 绿底；灭 = 灰底）。颜色是信号本身的含义，不跟主题
+// 20261028 ZJH P3-e（审核 V8）：含义照旧（亮绿灭灰），颜色改取令牌——亮 = OK 填充 + 彩底白字，灭 = 凸起底 + 次要字（原写死 GitHub 绿 / 灰）；
+// 登记成跟主题的行内样式（每拍刷新时生成的样式与现有的一样就不重设）
 void paintLamp(QLabel* pLamp, bool bOn) {
-    pLamp->setStyleSheet(bOn ? QStringLiteral("background: #3fb950; color: #0d1117; border-radius: 4px;")
-                             : QStringLiteral("background: #6e7681; color: #f0f6fc; border-radius: 4px;"));
+    bindThemedStyle(pLamp, [bOn](const ThemeTokens& t) {   // 20261028 ZJH 亮灭按值捕获：切主题时按同一亮灭重生成
+        return bOn ? QStringLiteral("background: %1; color: %2; border-radius: %3px;").arg(t.colorOk.name(), t.colorOnAccent.name()).arg(t.nRadiusSm)       // 20261028 ZJH 亮：OK 绿底白字
+                   : QStringLiteral("background: %1; color: %2; border-radius: %3px;").arg(t.colorRaised.name(), t.colorTextDim.name()).arg(t.nRadiusSm);  // 20261028 ZJH 灭：凸起底次要字
+    });
 }
 }  // namespace
 
@@ -1209,7 +1214,12 @@ void DeviceWindow::onIoSelected() {
         auto* pBtn = new QPushButton(QString::number(i), pOutBox);
         pBtn->setCheckable(true);
         // 开着的输出与亮着的输入灯同一种绿（信号本身的含义，不跟主题）；默认的「按下」样子在现场一眼分不出开关
-        pBtn->setStyleSheet(QStringLiteral("QPushButton:checked { background: #3fb950; color: #0d1117; }"));
+        // 20261028 ZJH P3-e：开 = OK 填充 + 彩底白字，关 = 普通按钮的凸起底 + 次要字（原写死 GitHub 绿）；跟主题。
+        // 关的那条只在可用时生效：控件自己的样式表压过全局的，不限定 enabled 会把禁用字色也盖掉
+        bindThemedStyle(pBtn, [](const ThemeTokens& t) {
+            return QStringLiteral("QPushButton:checked { background: %1; color: %2; } QPushButton:!checked:enabled { color: %3; }")
+                .arg(t.colorOk.name(), t.colorOnAccent.name(), t.colorTextDim.name());
+        });
         pBtn->setEnabled(bCanEdit);
         pOutGrid->addWidget(pBtn, i / 8, i % 8);
         connect(pBtn, &QPushButton::clicked, this, [this, strDev, i](bool bOn) { onIoOutputClicked(strDev, i, bOn); });
@@ -1401,6 +1411,7 @@ void DeviceWindow::onMotionSelected() {
     m_pMotionStep->setToolTip(tr("每按一次 − / + 走多少（直线轴 mm、旋转轴度）"));
     pTop->addWidget(m_pMotionStep);
     m_pBtnMotionHalt = new QPushButton(tr("停止"), m_pMotionInner);   // 20261014 ZJH 总能按
+    setButtonTone(m_pBtnMotionHalt, ButtonTone::Stop);   // 20261028 ZJH P3-e（审核 V9）：运动停止——NG 红实心白字（同顶栏产线「停止」），一眼找得到
     m_pBtnMotionHalt->setToolTip(tr("中止这台设备全部轴并锁住它（装配工位、精度体检、点动都不能再动，按「解除停止」才放开）"));
     connect(m_pBtnMotionHalt, &QPushButton::clicked, this, [this, strDev] { onMotionHalt(strDev); });
     pTop->addWidget(m_pBtnMotionHalt);
@@ -1896,7 +1907,9 @@ void DeviceWindow::setStatus(QLabel* pLabel, const QString& strText, bool bError
     if (!pLabel) return;
     pLabel->setText(strText);
     // 出错标红；其余跟主题（20261022 ZJH 界面 P1-e：红也跟主题——取 NG 文字色，原来写死 #d9534f）
-    pLabel->setStyleSheet(bError ? QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorNgText.name()) : QString());
+    // 20261028 ZJH P3-e（审核 V18）：红登记成跟主题的行内样式（原来烘进样式表、切主题不换）
+    if (bError) bindThemedColor(pLabel, &ThemeTokens::colorNgText);
+    else clearThemedStyle(pLabel);
 }
 
 }

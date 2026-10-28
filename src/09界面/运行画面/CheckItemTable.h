@@ -1,13 +1,34 @@
 #pragma once
 #include "CheckItem.h"
 #include "CheckItemRows.h"   // 20260914 ZJH M0-T2（U-07）：NodeError 与 CheckItemRow 的出处
+#include "ThemeTokens.h"     // 20261028 ZJH P3-e：胶囊与色条的取色（纯函数参数）
+#include <QColor>
+#include <QRect>
 #include <QString>
 #include <QVector>
 #include <QWidget>
 
+class QFontMetrics;
 class QTableWidget;
 
 namespace quartz::ui {
+
+// 20261028 ZJH P3-e 视觉体系（设计 2026-10-28-quartz-p3-visual-system-design.md §5，用户选原型 A）：检查项表不再整行涂淡红 / 土黄底——
+// 「判定」列画一颗胶囊（OK 绿实心白字、NG / 失败红实心白字、缺值琥珀实心深字、提示琥珀描边琥珀字），首格左侧一条 3 px 色条（NG 红、缺值琥珀）。
+// 下面几个是纯函数（表格的委托按它们画，用例直接调）
+// 20261028 ZJH 胶囊的样子（None = 不画胶囊，照普通字）。NotJudged（评审）：「未判」行——行状态仍是 NG（色条照画），胶囊只描边，与量出来的 NG 分得开
+enum class CheckPill { None, Ok, Ng, Missing, Warn, NotJudged };
+CheckPill checkPillOf(const CheckItemRow& row);          // 20261028 ZJH 一行的胶囊：按行状态；合格行只有判定写「OK」才画（节点「说明」行照普通字）
+QString checkPillText(const CheckItemRow& row);          // 20261028 ZJH 胶囊里的字：缺值行写「缺值」（行模型的判定仍是 NG），其余照行模型的判定
+struct CheckPillLook {
+    QColor colorFill;     // 20261028 ZJH 填充（无效 = 不填，只描边）
+    QColor colorText;     // 20261028 ZJH 字色
+    QColor colorBorder;   // 20261028 ZJH 描边（无效 = 不描边）
+};
+CheckPillLook checkPillLook(CheckPill ePill, const ThemeTokens& t);   // 20261028 ZJH 胶囊的颜色（全取令牌）
+QColor checkStripeColor(CheckRowState eState, const ThemeTokens& t);  // 20261028 ZJH 首格左侧色条的颜色（无效 = 不画）
+// 20261028 ZJH 胶囊在格子里的位置：高 = 字高 + 4，宽 = 字宽 + 14（至少 36），在格子里居中。fm 是胶囊字体（判定列的粗体）
+QRect checkPillRect(const QRect& rcCell, const QFontMetrics& fm, const QString& strText);
 
 // 20260907 ZJH 检查项表（U1-a Task 3）：右栏「判定」页签用，五列固定表头「序号 / 检查项 / 实测 / 合格范围 / 判定」，
 // 数据经 checkItemRows()（Task 2 落地）格式化——本类不再自己拼数值字符串，只管拿到手的五列文本怎么上色、怎么摆。
@@ -24,9 +45,8 @@ public:
     // 与旧 setItems 同一约定：每次给的都是**全量快照**不是增量（没失败的那一轮第二个参数给空表）
     void setContent(const QVector<abi::CheckItem>& vecItems, const QVector<NodeError>& vecErrors);
     void setNodeFilter(const QString& strNode);
-    // 20260907 ZJH 用 checkItemRows() 重新格式化并重刷整表；NG 行底色 tokens.colorNg 淡化、缺值行 colorMissing
-    // （20260929 ZJH P5d：提示行 colorWarnFill 淡化）
-    // 淡化，文字统一 colorText。构造时已连了 Theme::changed，外部通常不用手动调，仅在需要强制刷一次时用
+    // 20260907 ZJH 用 checkItemRows() 重新格式化并重刷整表。构造时已连了 Theme::changed，外部通常不用手动调，仅在需要强制刷一次时用
+    // 20261028 ZJH P3-e：不再涂行底——判定列胶囊 + 首格左侧色条（见上面的纯函数），由表格的委托按格子里记的行状态画
     void rebuild();
     // 20260915 ZJH M8-T2（U-17）：允许双击「合格范围」列改这一项的上下限。本表仍不认识 Solution——只把"用户想改
     // 这一项"喊出去，权限、键名解析、写回都在窗口。缺省关着：图集面板等别的宿主复用本表时不该平白多出一个入口

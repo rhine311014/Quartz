@@ -1,6 +1,7 @@
 // 20261027 ZJH A3-a3b 「样本」页（见头文件）
 #include "SamplePanel.h"
 #include "Theme.h"   // 20261027 ZJH 红 / 绿字取主题色
+#include "ThemedStyle.h"   // 20261028 ZJH P3-e 评审（审核 V18）：红 / 绿字登记成跟主题
 
 #include <QComboBox>     // 20261027 ZJH A4：训练在哪
 #include <QDir>          // 20261027 ZJH A4：设置路径显示成本地写法
@@ -112,14 +113,15 @@ SamplePanel::SamplePanel(QWidget* pParent) : QWidget(pParent) {
 
 void SamplePanel::setState(const SamplePanelState& s) {
     m_state = s;
-    const ThemeTokens& tk = Theme::instance().tokens();
     m_pTitle->setText(s.strTitle);
     m_pModel->setText(s.strModel);
     // 20261027 ZJH 没有模型红字（原型：「还没有」红）；有模型照常色
-    m_pModel->setStyleSheet(s.bModelMissing ? QStringLiteral("color: %1;").arg(tk.colorNgText.name()) : QString());
+    // 20261028 ZJH P3-e 评审（审核 V18）：登记成跟主题（原来烘死当时的令牌色）
+    if (s.bModelMissing) bindThemedColor(m_pModel, &ThemeTokens::colorNgText);
+    else clearThemedStyle(m_pModel);
     m_pCounts->setText(s.strCounts);
     m_pGate->setText(s.strGate);
-    m_pGate->setStyleSheet(s.bGateReady ? QStringLiteral("color: %1;").arg(tk.colorOkText.name()) : QStringLiteral("color: %1;").arg(tk.colorTextDim.name()));
+    bindThemedColor(m_pGate, s.bGateReady ? &ThemeTokens::colorOkText : &ThemeTokens::colorTextDim);   // 20261028 ZJH P3-e 评审（审核 V18）：够了绿、不够次要字色，跟主题
     m_pAddOk->setEnabled(s.bCanAddCurrent);
     m_pAddNg->setEnabled(s.bCanAddCurrent);
     m_pAddOk->setToolTip(s.bCanAddCurrent ? tr("把这个工具最近一次试跑送进模型的那张图存进样本库") : s.strAddWhy);
@@ -147,7 +149,9 @@ void SamplePanel::setState(const SamplePanelState& s) {
                                    : s.strSendWhy);
     m_pTrain->setText(s.strTrain);
     m_pTrain->setVisible(!s.strTrain.isEmpty());
-    m_pTrain->setStyleSheet(s.bTrainBad ? QStringLiteral("color: %1;").arg(tk.colorNgText.name()) : QString());
+    // 20261028 ZJH P3-e 评审（审核 V18）：训练出错红字跟主题
+    if (s.bTrainBad) bindThemedColor(m_pTrain, &ThemeTokens::colorNgText);
+    else clearThemedStyle(m_pTrain);
     m_pDeploy->setVisible(s.bCanDeploy);
     m_pAbandon->setVisible(s.bCanAbandon);
     m_pRollback->setVisible(s.bCanRollback);

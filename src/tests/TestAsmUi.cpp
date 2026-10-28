@@ -31,6 +31,7 @@
 //   protect  （20261011 ZJH Q2c-T11）方案保护：顶栏「（已保护）」；受保护方案点「调机」问口令——错了留在生产态、对了进调机态，本会话不再问；
 //            换人退回生产态、要重输；已停在调机态（启动恢复）而方案锁着 → 接上闸时退回生产态；生产态开模板设置要口令；审计里没有口令原文
 #include <doctest/doctest.h>
+#include "IconNames.h"   // 20261028 ZJH P3-b2 评审：配方行图标名
 
 #include "AsmBoardRows.h"        // asmTimelineBars：时间轴条数的对照
 #include "AsmDashboard.h"        // 20261011 ZJH Q3-T5 被测：装配看板
@@ -1266,10 +1267,20 @@ int scenarioInspector() {
     if (QWidget* pFocus = QApplication::focusWidget()) pFocus->clearFocus();   // 20261012 ZJH 收起编辑器
     pump(100);
     // 20261012 ZJH Q7 评审 B-I4：两步清零——第一下只上膛（不清、提示再点一次），第二下才清
+    // 20261028 ZJH P3-e 评审：「清零」平时危险语气（红描边），上膛红实心，清完回红描边
+    const auto fnClearBiasTone = [pInsp]() -> QString {   // 20261028 ZJH 「清零」那颗按钮此刻的语气属性
+        for (QPushButton* pB : pInsp->findChildren<QPushButton*>()) {
+            if (pB->text().contains(QStringLiteral("清零"))) return pB->property("tone").toString();   // 20261028 ZJH 平时「清零」、上膛「再点一次清零」
+        }
+        return QStringLiteral("(none)");   // 20261028 ZJH 没找到
+    };
+    expect(fnClearBiasTone() == QStringLiteral("danger"), "the clear button carries the danger tone", fnClearBiasTone());
     expect(!pInsp->clickClearBias(), "first click only arms the clear");
+    expect(fnClearBiasTone() == QStringLiteral("stop"), "armed: the clear button turns solid red", fnClearBiasTone());
     expect(pInsp->biasNoteText().contains(QStringLiteral("再点一次")), "armed: the note asks for a second click", pInsp->biasNoteText());
     expect(qa::asmEwmaLearned(pRig->pRt->vars().snapshot().ewma), "armed: B not cleared yet");
     expect(pInsp->clickClearBias(), "second click clears");
+    expect(fnClearBiasTone() == QStringLiteral("danger"), "cleared: the button is back to the danger outline", fnClearBiasTone());
     expect(!qa::asmEwmaLearned(pRig->pRt->vars().snapshot().ewma), "B cleared in the engine variables");
     expect(auditCount(QStringLiteral("EWMA 偏置")) >= 1, "clear audited");
     expect(pInsp->biasNoteText().contains(QStringLiteral("已清零")), "the note says cleared", pInsp->biasNoteText());
@@ -3689,6 +3700,21 @@ int scenarioLineVerdict() {
     pump(50);
     expect(pWin->lineVerdictCaption() == quartz::ui::lineVerdictBarText(vOk, 1, 3), "an older verdict arriving late does not move the totals back", pWin->lineVerdictCaption());
     expect(pChip && pChip->styleSheet().contains(t.colorOkText.name()), "an OK part is drawn in the OK colour", pChip ? pChip->styleSheet() : QString());
+    // 20261028 ZJH P3-e 评审（审核 V18）：切主题后判定条的字色跟着换——原来只在结论翻转时重设，连续同为 OK 会停在旧主题的绿
+    {
+        static QTemporaryDir* s_pThemeDir = new QTemporaryDir();   // 20261028 ZJH Theme::apply 会写「ui/theme」设置：先换到临时 ini，绝不写用户注册表（子进程收尾一把杀）
+        QSettings::setDefaultFormat(QSettings::IniFormat);                                         // 20261028 ZJH 设置走 ini
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, s_pThemeDir->path());       // 20261028 ZJH ini 放临时目录
+        Theme::setSettingsScope(QStringLiteral("QuartzTest"), QStringLiteral("P3ThemeAsm"));       // 20261028 ZJH 临时作用域
+        const QColor colorOkDark = t.colorOkText;   // 20261028 ZJH 切之前的 OK 字色（引用 t 切主题后会变，先拷）
+        Theme::instance().apply(ThemeKind::Light);   // 20261028 ZJH 切浅色
+        pump(50);
+        const QColor colorOkLight = Theme::instance().tokens().colorOkText;   // 20261028 ZJH 浅色的 OK 字色
+        expect(colorOkLight != colorOkDark && pChip && pChip->styleSheet().contains(colorOkLight.name()),
+               "after a theme switch the OK verdict colour follows the new theme", pChip ? pChip->styleSheet() : QString());
+        Theme::instance().apply(ThemeKind::Dark);   // 20261028 ZJH 还原
+        pump(50);
+    }
     // 20261026 ZJH ⑤ 长句不撑宽窗口
     qv::LineVerdict vLong;   // 20261026 ZJH 缺四十个长名字的工位
     for (int i = 0; i < 40; ++i) vLong.lstMissing << QStringLiteral("很长很长的工位名%1").arg(i);
@@ -8030,6 +8056,9 @@ int scenarioRecipes() {
     pump(50);
     // 20261028 ZJH P3-b：★ 字换成行首状态图标——字里写「缺省」、行首有图标（正在跑的那份优先挂播放图标，所以这里不认是哪一枚）
     expect(pList->item(1) && pList->item(1)->text().contains(QStringLiteral("缺省")) && !pList->item(1)->icon().isNull(), "the recipe manager marks the default recipe");
+    // 20261028 ZJH P3-b2 评审：认清是哪一枚——b 既在跑又是缺省，行首是播放；别的行是普通配方图标（原断言「有图标」每行都成立）
+    expect(pList->item(1)->data(Qt::UserRole + 4).toString() == QString::fromLatin1(icons::kPlay), "running and default: the play icon wins", pList->item(1)->data(Qt::UserRole + 4).toString());
+    expect(pList->item(0)->data(Qt::UserRole + 4).toString() == QString::fromLatin1(icons::kRecipe), "a plain recipe has the recipe icon", pList->item(0)->data(Qt::UserRole + 4).toString());
     expect(pList->currentRow() == 1 && pPage->btnDefault()->text() == QStringLiteral("取消缺省"), "the default button turns into clear-default for the default recipe");
     expect(pMgr->defaultRecipeFile() == QStringLiteral("b.json"), "the default recipe is stored", pMgr->defaultRecipeFile());
     // 20261027 ZJH 正在跑的那份（2 号 b）删不了：选中它「删除」灰着

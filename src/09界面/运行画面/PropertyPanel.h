@@ -16,6 +16,8 @@ class QTimer;   // 20261012 ZJH Q5-T6
 
 namespace quartz::ui {
 
+class InlineBanner;   // 20261028 ZJH P3-e：提示条与引用问题行换成统一的行内横幅（ThemedWidgets.h）
+
 // 20261021 ZJH Q17：多键的有序选择器（勾选 + 上移 / 下移，从上到下就是层序）；取消返回假、*pStrOut 不动。属性面板与工作区共用
 bool pickOrderedKeys(QWidget* pParent, const QString& strLabel, const QString& strTip, const QStringList& lstSelected, const QStringList& lstRest, QString* pStrOut);
 
@@ -127,10 +129,10 @@ private:
     bool                         m_bUserSizedCol0 = false;   // 20260930 ZJH P6g：用户手动拖过参数名列（之后不再自动定宽）
     bool                         m_bAutoSizingCol0 = false;  // 20260930 ZJH P6g：程序正在改列宽（挡掉 sectionResized 的误判）
     QLabel*                      m_pTitle = nullptr;   // 20260904 ZJH 顶部标题「<工位> / <节点>」：rebuild() 动态改它的文字
-    QLabel*                      m_pHint = nullptr;     // 20260904 ZJH 底部提示条：显示修正回显或拒绝原因
+    InlineBanner*                m_pHint = nullptr;     // 20260904 ZJH 底部提示条：显示修正回显或拒绝原因（20261028 ZJH P3-e：自己染色的 QLabel → 行内横幅）
     // 20260927 ZJH ②：引用闸拦下提交时摆出来的「仍然写入」（非模态：提交可能由失焦 / 切窗触发，在那里弹模态框会嵌套事件循环）
     QPushButton*                 m_pForceWrite = nullptr;
-    QLabel*                      m_pRefNote = nullptr;  // 20260927 ZJH ②：常驻一行——本节点在运行中的方案里还有哪些引用问题
+    InlineBanner*                m_pRefNote = nullptr;  // 20260927 ZJH ②：常驻一行——本节点在运行中的方案里还有哪些引用问题（20261028 ZJH P3-e：行内横幅）
     bool                         m_bRefNoteError = false;   // 常驻行里有没有错误（决定红 / 琥珀；切主题重新上色要用）
     bool                         m_bBypassRefGate = false;  // 「仍然写入」那一次提交跳过引用闸
     // 20260927 ZJH ② 复查 R2（K12）：varShown = 被拦下那一刻面板上这个键的值；之后方案里的值变了（外部提交）就作废

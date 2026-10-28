@@ -1,5 +1,6 @@
 #include "RegionEditSession.h"
 
+#include "Theme.h"   // 20261028 ZJH P3-e：掩模 / 负区域的半透明填充色取叠加令牌
 #include "ViewGeometry.h"
 
 #include <algorithm>   // 20260921 ZJH 画笔半径取 max   // polygonRoiToTuples——本类不重复多边形换算这套逻辑，直接借 Task 6 那份
@@ -122,7 +123,11 @@ QString RegionEditSession::title(Kind kind) {
 QString RegionEditSession::fillColor(Kind kind) {
     // 20260907 ZJH 带 alpha 的 HALCON 颜色串（'#rrggbbaa'，见 HalconView::setEditRegion 注释）：掩模用暖黄，
     // 负区域用警示红——两者语义相反（掩模=参与，负区域=排斥），配色也不该撞在一起
-    return kind == Kind::Clutter ? QStringLiteral("#ff3b3080") : QStringLiteral("#ffd60080");
+    // 20261028 ZJH P3-e（审核 V8）：颜色改取图像叠加令牌（负区域 colorOverlayNg、掩模 colorOverlayWarn，两套主题同值），不再写死；
+    // 透明度照旧 0x80（半透明，底下的零件看得见）
+    const ThemeTokens& t = Theme::instance().tokens();   // 20261028 ZJH 叠加令牌
+    const QColor color = kind == Kind::Clutter ? t.colorOverlayNg : t.colorOverlayWarn;   // 20261028 ZJH 负区域红、掩模琥珀
+    return color.name() + QStringLiteral("80");   // 20261028 ZJH '#rrggbb' + alpha 0x80
 }
 
 bool RegionEditSession::shapeToRegion(const QString& strShape, const QVariantMap& roi, HalconCpp::HRegion* pOut, QString* pErr) {

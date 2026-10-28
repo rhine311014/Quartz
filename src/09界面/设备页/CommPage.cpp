@@ -1,11 +1,14 @@
 // 20261020 ZJH Q15b-P2 设备窗口「通讯」页（见头文件；设计 docs/superpowers/specs/2026-10-20-quartz-q15b-comm-page-design.md R3–R8、R11）
 #include "CommPage.h"
+#include "ButtonTone.h"   // 20261028 ZJH P3-e：「删除」上危险语气
 #include "Capability.h"   // 20261020 ZJH 「通讯设置」
 #include "DotIcon.h"      // 20261020 ZJH 状态圆点
 #include "IconNames.h"    // 20261028 ZJH P3-b：「添加插件实例」的加号图标名
 #include "Icons.h"        // 20261028 ZJH P3-b：themedIcon
 #include "PermGuard.h"    // 20261020 ZJH 权限
 #include "Theme.h"        // 20261022 ZJH 界面 P1-e：消息条取主题的状态填充色
+#include "ThemedStyle.h"  // 20261028 ZJH P3-e：提示行 / 页脚 / 段标题的颜色跟主题（行内样式切主题重设）
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-e：消息条换成统一的行内横幅
 #include "WheelGuard.h"   // 20261020 ZJH 没焦点的编辑器不吃滚轮
 
 #include <QAction>
@@ -66,17 +69,24 @@ constexpr int kApplyDelayRunningMs = 1500;       // 20261020 ZJH 运行中的实
 constexpr int kApplyDelayStoppedMs = 300;        // 20261020 ZJH 停着的实例停手多久再存（评审 A-M6：数值框连点不逐步存盘、记审计；同相机即时参数的防抖）
 
 // 20261020 ZJH 圆点颜色（信号本身的含义，不跟主题：同 IO 页的灯）
+// 20261028 ZJH P3-e（审核 V8）：原来写死 GitHub 的绿 / Bootstrap 的红 / 灰，与全软件的状态色不是一套。改取令牌里给面板上的
+// 小圆点、细线用的那一档（OK 文字色 / NG 文字色 / 次要字色）——含义不变，深浅两套都过对比度用例；切主题由页面订阅重画
 QColor dotColor(CommDot e) {
-    if (e == CommDot::Running) return QColor(QStringLiteral("#3fb950"));   // 20261020 ZJH 绿
-    if (e == CommDot::Failed) return QColor(QStringLiteral("#d9534f"));    // 20261020 ZJH 红
-    return QColor(QStringLiteral("#6e7681"));                              // 20261020 ZJH 灰
+    const ThemeTokens& t = Theme::instance().tokens();   // 20261028 ZJH 此刻的主题令牌
+    if (e == CommDot::Running) return t.colorOkText;     // 20261020 ZJH 绿（20261028 ZJH 令牌）
+    if (e == CommDot::Failed) return t.colorNgText;      // 20261020 ZJH 红（20261028 ZJH 令牌）
+    return t.colorTextDim;                               // 20261020 ZJH 灰（20261028 ZJH 令牌）
 }
 
 // 20261020 ZJH 段标题条（照 MERLIC 的灰色标题条）
+// 20261028 ZJH P3-e（原型 A 的段标题）：灰底白字的整条色块（#6e7681 那种，深色主题里比面板还亮）改成「次要色粗字 + 下沿 1 px 边框线」，
+// 颜色跟主题（行内样式登记成按令牌生成，切主题重设）
 QLabel* sectionBar(const QString& strTitle, QWidget* pParent) {
     auto* p = new QLabel(strTitle, pParent);   // 20261020 ZJH 一条
-    p->setStyleSheet(QStringLiteral("background: #6e7681; color: #ffffff; padding: 4px 8px; font-weight: bold;"));
-    return p;
+    bindThemedStyle(p, [](const ThemeTokens& t) {   // 20261028 ZJH 次要色粗字、下沿一条边框色细线、上下留白
+        return QStringLiteral("color: %1; font-weight: bold; padding: 6px 0px 4px 0px; border-bottom: 1px solid %2;").arg(t.colorTextDim.name(), t.colorBorder.name());
+    });
+    return p;   // 20261028 ZJH 交回（调用方摆进布局）
 }
 
 // 20261020 ZJH 编辑器挂上滚轮守卫（没焦点不吃滚轮，滚动区照常滚）
@@ -149,7 +159,7 @@ CommPage::CommPage(CommHooks hooks, QWidget* pParent) : QWidget(pParent), m_hook
     pLeftLay->addLayout(pHead);
     m_pLblConfigNote = new QLabel(pLeft);   // 20261020 ZJH 配置读坏过的提示（评审 B-I4）
     m_pLblConfigNote->setWordWrap(true);
-    m_pLblConfigNote->setStyleSheet(QStringLiteral("color: #d29922;"));
+    bindThemedColor(m_pLblConfigNote, &ThemeTokens::colorWarnText);   // 20261028 ZJH P3-e：琥珀字取令牌（原写死 GitHub 琥珀），切主题跟着换
     m_pLblConfigNote->setVisible(false);
     pLeftLay->addWidget(m_pLblConfigNote);
     m_pList = new QTreeWidget(pLeft);   // 20261020 ZJH 三列：状态 / 编号 / 名称
@@ -180,10 +190,8 @@ CommPage::CommPage(CommHooks hooks, QWidget* pParent) : QWidget(pParent), m_hook
     m_pBottom = new QWidget(pRight);
     auto* pBottomLay = new QVBoxLayout(m_pBottom);
     pBottomLay->setContentsMargins(0, 0, 0, 0);
-    m_pLblBanner = new QLabel(m_pBottom);   // 20261020 ZJH 消息条
-    m_pLblBanner->setWordWrap(true);
-    m_pLblBanner->setVisible(false);
-    pBottomLay->addWidget(m_pLblBanner);
+    m_pBanner = new InlineBanner(m_pBottom);   // 20261020 ZJH 消息条（20261028 ZJH P3-e：统一的行内横幅，没字自己藏起）
+    pBottomLay->addWidget(m_pBanner);
     m_pLblRunningHint = new QLabel(m_pBottom);   // 20261020 ZJH 提示行
     m_pLblRunningHint->setWordWrap(true);
     m_pLblRunningHint->setVisible(false);
@@ -192,6 +200,7 @@ CommPage::CommPage(CommHooks hooks, QWidget* pParent) : QWidget(pParent), m_hook
     m_pBtnStart = new QPushButton(tr("启动"), m_pBottom);
     m_pBtnStop = new QPushButton(tr("停止"), m_pBottom);
     m_pBtnRemove = new QPushButton(tr("删除"), m_pBottom);
+    setButtonTone(m_pBtnRemove, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：删除实例不可轻点——红描边红字
     m_pBtnStart->setToolTip(tr("起这个实例，开机也起"));
     m_pBtnStop->setToolTip(tr("停这个实例，开机不起"));
     pBtns->addWidget(m_pBtnStart);
@@ -244,6 +253,14 @@ CommPage::CommPage(CommHooks hooks, QWidget* pParent) : QWidget(pParent), m_hook
         if (m_hooks.fnRescan) m_hooks.fnRescan();           // 20261020 ZJH 再扫插件目录
         refresh();
         setStatus(tr("已刷新"), false);
+    });
+    // 20261028 ZJH P3-e：圆点、内置条目灰字、参数行图标是按令牌现画的（不是样式表），切主题当场按新令牌重画（原来要等下一拍刷新）
+    connect(&Theme::instance(), &Theme::changed, this, [this] {
+        refreshListStates();                                  // 20261028 ZJH 左栏圆点与灰字
+        if (m_eKind == Kind::Instance) {                      // 20261028 ZJH 右栏是实例：状态行圆点、参数行图标
+            refreshInstanceStatus();
+            applyValidationVisuals();
+        }
     });
     rebuildList();
     rebuildRight();
@@ -333,7 +350,7 @@ void CommPage::rebuildList() {
         QFont f = pItem->font(2);
         f.setItalic(true);
         pItem->setFont(2, f);
-        pItem->setForeground(2, QColor(QStringLiteral("#8b949e")));   // 20261020 ZJH 灰字（评审 B：设计说的灰字）
+        pItem->setForeground(2, Theme::instance().tokens().colorTextDim);   // 20261020 ZJH 灰字（评审 B：设计说的灰字；20261028 ZJH P3-e：取令牌次要字色，原写死 GitHub 灰）
         pItem->setData(0, kRoleKind, 1);
         pItem->setData(0, kRoleId, i);
         pItem->setData(0, kRoleText, v.strText);
@@ -386,6 +403,7 @@ void CommPage::refreshListStates() {
         const CommStatusView v = commBuiltinStatus(vecBuiltins[i]);
         pItem->setIcon(0, dotIcon(dotColor(v.eDot), dDpr));
         pItem->setToolTip(0, v.strText);
+        pItem->setForeground(2, Theme::instance().tokens().colorTextDim);   // 20261028 ZJH P3-e：灰字跟主题（切主题时这里重设）
         pItem->setData(0, kRoleText, v.strText);
     }
     refreshConfigNote();   // 20261020 ZJH 读坏的提示跟着（改 / 启停存过盘之后就没了）
@@ -583,7 +601,7 @@ void CommPage::buildInstancePanel(QWidget* pInner) {
     pAccessLay->addWidget(m_pComboAccess);
     m_pLblAccessWarn = new QLabel(pAccessBox);
     m_pLblAccessWarn->setWordWrap(true);
-    m_pLblAccessWarn->setStyleSheet(QStringLiteral("color: #d29922;"));
+    bindThemedColor(m_pLblAccessWarn, &ThemeTokens::colorWarnText);   // 20261028 ZJH P3-e：琥珀字取令牌（原写死 GitHub 琥珀），切主题跟着换
     pAccessLay->addWidget(m_pLblAccessWarn);
     pForm->addRow(tr("访问等级"), pAccessBox);
     // 20261020 ZJH 日志级别
@@ -888,29 +906,22 @@ void CommPage::applyValidationVisuals() {
         pEditor->setEnabled(a.bEdit && !m_valid.lstDisabled.contains(it.key()));   // 20261020 ZJH 压灰
         QTreeWidgetItem* pRow = m_mapParamItems.value(it.key());
         if (pRow) {   // 20261020 ZJH 名称列的图标：错误红、警告琥珀（照 MERLIC 的单项图标）
-            if (strLevel == QStringLiteral("error")) pRow->setIcon(0, dotIcon(QColor(QStringLiteral("#d9534f")), dDpr));
-            else if (strLevel == QStringLiteral("warning")) pRow->setIcon(0, dotIcon(QColor(QStringLiteral("#d29922")), dDpr));
+            const ThemeTokens& t = Theme::instance().tokens();   // 20261028 ZJH P3-e：红 / 琥珀取令牌的面板圆点色（原写死 Bootstrap 红 / GitHub 琥珀）
+            if (strLevel == QStringLiteral("error")) pRow->setIcon(0, dotIcon(t.colorNgText, dDpr));
+            else if (strLevel == QStringLiteral("warning")) pRow->setIcon(0, dotIcon(t.colorWarnText, dDpr));
             else pRow->setIcon(0, QIcon());
         }
     }
     const CommBanner b = commBannerOf(m_valid, m_strApplyError);   // 20261020 ZJH 消息条
-    m_pLblBanner->setProperty("level", b.strLevel);
-    if (b.strText.isEmpty()) {
-        m_pLblBanner->setVisible(false);
-        m_pLblBanner->clear();
-        return;
-    }
-    m_pLblBanner->setText(b.strText);
+    m_strBannerLevel = b.strLevel;   // 20261028 ZJH P3-e：级别原样记下（没字也记，同原来先设属性再判空）
     // 20261020 ZJH 底色按级别（照 MERLIC 的黄色消息条；错误红、提示蓝）
     // 20261022 ZJH 界面 P1-e（审核 V8）：原来写死 Bootstrap 的浅粉 / 亮黄 / 浅蓝，暗色主题里是一块刺眼的浅色横幅（对页面 13:1）。
-    // 改取主题的状态填充色：错误 = NG 填充 + 主色上的白字，警告 = 警示填充 + 警示上的深字，提示 = 主色 + 白字（两套主题都过对比度用例）
-    const ThemeTokens& t = Theme::instance().tokens();
-    QColor colorBg = t.colorPrimary;     // 20261022 ZJH 提示：主色底
-    QColor colorFg = t.colorOnAccent;    // 20261022 ZJH 提示：白字
-    if (b.strLevel == QStringLiteral("error")) colorBg = t.colorNg;   // 20261022 ZJH 错误：NG 填充色（白字照旧）
-    else if (b.strLevel == QStringLiteral("warning")) { colorBg = t.colorWarnFill; colorFg = t.colorOnWarn; }   // 20261022 ZJH 警告：琥珀底深字
-    m_pLblBanner->setStyleSheet(QStringLiteral("background: %1; color: %2; padding: 6px; border-radius: 4px;").arg(colorBg.name(), colorFg.name()));
-    m_pLblBanner->setVisible(true);
+    // 20261028 ZJH P3-e（设计 §5）：P1-e 的「整块饱和填充 + 白字」再换成统一的行内横幅——淡底 + 左 3 px 色条 + 图标 + 一行字，
+    // 三档（提示 / 警示 / 出错）的颜色全在全局样式表里按令牌给，切主题不用这里重设；没字横幅自己藏起
+    InlineBanner::Level eLevel = InlineBanner::Level::Info;   // 20261028 ZJH 缺省提示
+    if (b.strLevel == QStringLiteral("error")) eLevel = InlineBanner::Level::Error;          // 20261028 ZJH 错误
+    else if (b.strLevel == QStringLiteral("warning")) eLevel = InlineBanner::Level::Warn;    // 20261028 ZJH 警告
+    m_pBanner->setMessage(eLevel, b.strText);   // 20261028 ZJH 空字 = 藏起
 }
 
 void CommPage::refreshInstanceStatus() {
@@ -1126,7 +1137,9 @@ bool CommPage::currentInstance(CommUiInstance* pOut) const {
 
 void CommPage::setStatus(const QString& strText, bool bError) {
     m_pLblStatus->setText(strText);
-    m_pLblStatus->setStyleSheet(bError ? QStringLiteral("color: #d9534f;") : QString());   // 20261020 ZJH 出错标红；其余跟主题
+    // 20261020 ZJH 出错标红；其余跟主题（20261028 ZJH P3-e：红取令牌 NG 文字色，原写死 Bootstrap 红；登记成跟主题的行内样式）
+    if (bError) bindThemedColor(m_pLblStatus, &ThemeTokens::colorNgText);
+    else clearThemedStyle(m_pLblStatus);
 }
 
 // ===========================================================================
@@ -1265,11 +1278,11 @@ bool CommPage::removeForTest() {
 }
 
 QString CommPage::bannerTextForTest() const {
-    return (!m_pBottom->isHidden() && !m_pLblBanner->isHidden()) ? m_pLblBanner->text() : QString();
+    return (!m_pBottom->isHidden() && !m_pBanner->isHidden()) ? m_pBanner->text() : QString();
 }
 
 QString CommPage::bannerLevelForTest() const {
-    return m_pLblBanner->property("level").toString();
+    return m_strBannerLevel;   // 20261028 ZJH P3-e：横幅自己的属性是 info / warn / error，用例要的是模型的原样
 }
 
 QString CommPage::fieldLevelForTest(const QString& strKey) const {

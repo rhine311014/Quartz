@@ -31,6 +31,8 @@ class QTreeWidgetItem;
 
 namespace quartz::ui {
 
+class InlineBanner;   // 20261028 ZJH P3-e：消息条换成统一的行内横幅（ThemedWidgets.h）
+
 class CommPage : public QWidget {
     Q_OBJECT
 public:
@@ -119,7 +121,8 @@ private:
     QScrollArea*                 m_pScroll = nullptr;        // 20261020 ZJH 右栏滚动区（参数段）
     QWidget*                     m_pRightInner = nullptr;    // 20261020 ZJH 滚动区内容（随选中重建）
     QWidget*                     m_pBottom = nullptr;        // 20261020 ZJH 右栏底部（固定；只有选中实例时显示）
-    QLabel*                      m_pLblBanner = nullptr;     // 20261020 ZJH 消息条
+    InlineBanner*                m_pBanner = nullptr;        // 20261020 ZJH 消息条（20261028 ZJH P3-e：QLabel + 手拼底色 → 行内横幅三档）
+    QString                      m_strBannerLevel;           // 20261028 ZJH P3-e：消息条的级别原样（info / warning / error，用例读；横幅自己的属性是 info / warn / error）
     QLabel*                      m_pLblRunningHint = nullptr;// 20261020 ZJH 提示行
     QPushButton*                 m_pBtnStart = nullptr;      // 20261020 ZJH 启动
     QPushButton*                 m_pBtnStop = nullptr;       // 20261020 ZJH 停止

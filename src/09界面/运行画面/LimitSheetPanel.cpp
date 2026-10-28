@@ -1,5 +1,6 @@
 // 20260925 ZJH B8：判定上下限总表面板（见 LimitSheetPanel.h 头注）
 #include "LimitSheetPanel.h"
+#include "ThemedStyle.h"   // 20261028 ZJH P3-e（审核 V18）：烘进行内样式表的令牌色登记成跟主题（切主题重设）
 #include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
 #include "Theme.h"   // 越限的实测用 NG 字色、说明用次要字色
 
@@ -78,7 +79,7 @@ LimitSheetPanel::LimitSheetPanel(QWidget* pParent) : QWidget(pParent) {
     auto* pFoot = new QLabel(tr("双击下限 / 上限直接改，改完立即生效（下一件起）；清空或写「不限」= 放开这一边。"
                                             "不单独存盘：用「保存」或 Ctrl+S。改限之后，生产 SPC 这一项会重新计数。"), this);
     pFoot->setWordWrap(true);
-    pFoot->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorTextDim.name()));
+    bindThemedColor(pFoot, &ThemeTokens::colorTextDim);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     pRoot->addWidget(pFoot);
     refreshRevertButton();
 }

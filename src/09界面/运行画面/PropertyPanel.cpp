@@ -10,6 +10,7 @@
 #include "PathExpand.h"   // 20260918 ZJH P2：起始目录要把 ${VAR} 展开
 #include "ViewGeometry.h"   // 20260914 ZJH M1-T6：roiSummaryText 搬到了那里（唯一出处）
 #include "Theme.h"
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-e：提示条与引用问题行用统一的行内横幅
 #include "WheelGuard.h"   // 20261012 ZJH Q8 评审 B-I2：没焦点不吃滚轮（挪成公共头，机台页设置栏也用）
 #include <QCheckBox>
 #include <QComboBox>
@@ -220,7 +221,7 @@ void PropertyPanel::discardPendingForce() {
     if (bHadPending) {
         // 那句「没有写入…可点仍然写入」是为那次提交说的：提交作废，这句也收掉（别的提示不动）
         m_hintKind = HintKind::None;
-        m_pHint->clear();
+        m_pHint->setMessage(InlineBanner::Level::Info, QString());   // 20261028 ZJH P3-e：空字 = 横幅藏起（原 clear）
         applyHintColor();
     }
 }
@@ -262,11 +263,11 @@ PropertyPanel::PropertyPanel(vision::Solution& solution, const vision::ToolRegis
     pLayout->addWidget(m_pTree, 1);           // 20260904 ZJH stretch=1：树占满标题和提示条之外的全部竖直空间
 
     // 20260904 ZJH 底部提示条：默认空文本自动换行；showCorrections 按"修正/拒绝/都没有"三种情况填内容与颜色
-    m_pHint = new QLabel(this);
-    m_pHint->setWordWrap(true);
     // 20260904 ZJH 同上：拒绝原因来自 Solution::setParam 拼的错误文案，理论上是程序自己生成的文本，但拼接过程中
     // 可能带进类似 "< min" 这样的片段；锁死 PlainText，不让 AutoText 的启发式判断有机会误判
-    m_pHint->setTextFormat(Qt::PlainText);
+    // 20261028 ZJH P3-e（设计 §5）：自己染红 / 琥珀字的 QLabel 换成统一的行内横幅（拒绝 = 出错级、修正 = 警示级）；
+    // 横幅的字本来就是纯文字、自动换行，没字自己藏起；颜色归全局样式表按令牌给
+    m_pHint = new InlineBanner(this);
     // 20260927 ZJH ②：提示条右侧的「仍然写入」——引用闸拦下提交时才出现
     m_pForceWrite = new QPushButton(tr("仍然写入"), this);
     m_pForceWrite->hide();
@@ -286,9 +287,8 @@ PropertyPanel::PropertyPanel(vision::Solution& solution, const vision::ToolRegis
     pHintRow->addWidget(m_pForceWrite, 0, Qt::AlignTop);
     pLayout->addLayout(pHintRow);
     // 20260927 ZJH ②：常驻的引用问题行（运行中的方案里本节点的引用问题；没有就空着）
-    m_pRefNote = new QLabel(this);
-    m_pRefNote->setWordWrap(true);
-    m_pRefNote->setTextFormat(Qt::PlainText);
+    // 20261028 ZJH P3-e：同上换成行内横幅（有错误 = 出错级、只有提醒 = 警示级；空 = 藏起）
+    m_pRefNote = new InlineBanner(this);
     pLayout->addWidget(m_pRefNote);
 
     // 20260914 ZJH M0（缺口存档 U-09）：订阅主题变更，切深浅时把提示条重新上一遍色。
@@ -806,7 +806,7 @@ void PropertyPanel::commitFromEditor(const QString& strKey, const QVariant& valu
             m_pForceWrite->hide();                                       // 20261007 ZJH 不给「仍然写入」
             m_pendingForce = PendingForce();                                                        // 20261007 ZJH 作废被引用闸拦下的那次
             m_hintKind = HintKind::Rejected;                             // 20261007 ZJH 红字
-            m_pHint->setText(tr("没有写入：%1").arg(strWhy));                                       // 20261007 ZJH 说原因
+            m_pHint->setMessage(InlineBanner::Level::Error, tr("没有写入：%1").arg(strWhy));        // 20261007 ZJH 说原因（20261028 ZJH P3-e：出错级横幅）
             applyHintColor();                                                                       // 20261007 ZJH 上色
             emit hintShown(m_pHint->text(), true, false);                                           // 20261021 ZJH Q17 评审 B-F8：宿主转到顶栏
             return;                                                      // 20261007 ZJH 方案一个字不动
@@ -825,7 +825,7 @@ void PropertyPanel::commitFromEditor(const QString& strKey, const QVariant& valu
             // 改了它之后，这次被拦下的旧值再点「仍然写入」就会盖掉别人刚写好的新值
             m_pendingForce = PendingForce{m_model.station(), m_model.node(), strKey, value, m_model.value(strKey)};
             m_hintKind = HintKind::Rejected;
-            m_pHint->setText(tr("没有写入——这样填会让运行中的方案读不到：\n%1\n确认无误可点「仍然写入」").arg(cappedIssueLines(lstNewErrors)));
+            m_pHint->setMessage(InlineBanner::Level::Error, tr("没有写入——这样填会让运行中的方案读不到：\n%1\n确认无误可点「仍然写入」").arg(cappedIssueLines(lstNewErrors)));   // 20261028 ZJH P3-e：出错级横幅
             applyHintColor();
             m_pForceWrite->show();
             emit hintShown(m_pHint->text(), true, true);   // 20261021 ZJH Q17 评审 B-F8：宿主转到顶栏、挂「仍然写入」
@@ -897,7 +897,7 @@ QStringList PropertyPanel::newRefErrorsFor(const QString& strKey, const QVariant
 void PropertyPanel::refreshRefNote() {
     m_bRefNoteError = false;
     const vision::StationDef* pDef = m_solution.station(m_model.station());
-    if (m_model.node().isEmpty() || !pDef || !pDef->flow.node(m_model.node())) { m_pRefNote->clear(); applyHintColor(); return; }
+    if (m_model.node().isEmpty() || !pDef || !pDef->flow.node(m_model.node())) { m_pRefNote->setMessage(InlineBanner::Level::Warn, QString()); applyHintColor(); return; }   // 20261028 ZJH P3-e：空字 = 藏起
     QStringList lst;
     for (const vision::RefIssue& i : vision::checkNodeRefs(pDef->flow, m_registry, m_model.node())) {
         m_bRefNoteError = m_bRefNoteError || i.level == vision::RefIssueLevel::Error;
@@ -907,7 +907,9 @@ void PropertyPanel::refreshRefNote() {
         lst << strLine;
     }
     // 标明是「运行中的方案」：面板改的就是它；画布角标看的是编辑器草稿，两者在应用前可能不同
-    m_pRefNote->setText(lst.isEmpty() ? QString() : tr("引用问题（运行中的方案）：\n%1").arg(cappedIssueLines(lst)));
+    // 20261028 ZJH P3-e：有错误出错级、只有提醒警示级（applyHintColor 里按 m_bRefNoteError 再定一次，这里先给对）
+    m_pRefNote->setMessage(m_bRefNoteError ? InlineBanner::Level::Error : InlineBanner::Level::Warn,
+                           lst.isEmpty() ? QString() : tr("引用问题（运行中的方案）：\n%1").arg(cappedIssueLines(lst)));
     applyHintColor();
 }
 
@@ -919,17 +921,17 @@ void PropertyPanel::showCorrections(const QStringList& lstFixes, const QString& 
     if (!strErr.isEmpty()) {
         // 20260904 ZJH 拒绝：Solution::setParam 给的原因原样显示，红色示警——这种情况编辑器已经回滚，操作员要知道为什么没生效
         m_hintKind = HintKind::Rejected;
-        m_pHint->setText(tr("拒绝：%1").arg(strErr));
+        m_pHint->setMessage(InlineBanner::Level::Error, tr("拒绝：%1").arg(strErr));   // 20261028 ZJH P3-e：出错级横幅
         emit hintShown(m_pHint->text(), true, false);   // 20261021 ZJH Q17 评审 B-F8
     } else if (!lstFixes.isEmpty()) {
         // 20260904 ZJH 修正：值被接受但改过（越界钳制、偶数拨成奇数等），醒目色提示但不是错误
         m_hintKind = HintKind::Fixed;
-        m_pHint->setText(tr("已修正：%1").arg(lstFixes.join(tr("；"))));
+        m_pHint->setMessage(InlineBanner::Level::Warn, tr("已修正：%1").arg(lstFixes.join(tr("；"))));   // 20261028 ZJH P3-e：警示级横幅
         emit hintShown(m_pHint->text(), false, false);   // 20261021 ZJH Q17 评审 B-F8
     } else {
         // 20260904 ZJH 没有修正也没有错误：原样接受，提示条清空，不留旧内容误导下一次操作
         m_hintKind = HintKind::None;
-        m_pHint->clear();
+        m_pHint->setMessage(InlineBanner::Level::Info, QString());   // 20261028 ZJH P3-e：空字 = 藏起（原 clear）
     }
     // 20260914 ZJH M0（U-09）：上色从这里抽走，改由 applyHintColor() 按 m_hintKind 统一决定——切主题时
     // 那一条信号槽要重跑的正是"上色"这一半，而"写什么字"那一半不能重跑（原文本早已交出去、这里也拿不回来）
@@ -939,23 +941,25 @@ void PropertyPanel::showCorrections(const QStringList& lstFixes, const QString& 
 void PropertyPanel::applyHintColor() {
     // 20260914 ZJH M0（缺口存档 U-09）：提示条按当前档位重新从令牌取色。每次都重新读 tokens()，
     // 不缓存颜色值——颜色是令牌的函数，缓存下来就会与令牌脱钩（这条缺口原本就是这么来的）
-    const ThemeTokens& t = Theme::instance().tokens();
+    // 20261028 ZJH P3-e（设计 §5）：提示条与引用问题行换成行内横幅后，颜色归全局样式表（按横幅的 level 属性取令牌，切主题自动跟），
+    // 这里不再拼行内样式表，只按档位定横幅级别：拒绝 = 出错、修正 = 警示、都没有 = 藏起
     switch (m_hintKind) {
     case HintKind::Rejected:
         // colorNg 语义就是"不合格/被拒绝"
-        m_pHint->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorNgText.name()));
+        m_pHint->setMessage(InlineBanner::Level::Error, m_pHint->text());   // 20261028 ZJH 出错级（字不动）
         break;
     case HintKind::Fixed:
         // colorMissing（琥珀色）语义是"缺/需要留意"，拿来表示"值被修正过但仍接受"比另起一个专用令牌更省
-        m_pHint->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorWarnText.name()));
+        m_pHint->setMessage(InlineBanner::Level::Warn, m_pHint->text());    // 20261028 ZJH 警示级（字不动）
         break;
     case HintKind::None:
         // 20260914 ZJH 清空那一档把样式表也清掉：留着一条 color 规则会让将来摆进去的普通文字继承上一次的红
-        m_pHint->setStyleSheet(QString());
+        m_pHint->setMessage(InlineBanner::Level::Info, QString());          // 20261028 ZJH 没字：横幅藏起
         break;
     }
     // 20260927 ZJH ②：常驻引用问题行同样从令牌取色（有错误红、只有提醒琥珀）
-    if (m_pRefNote) m_pRefNote->setStyleSheet(QStringLiteral("color: %1;").arg((m_bRefNoteError ? t.colorNgText : t.colorWarnText).name()));
+    // 20261028 ZJH P3-e：同上，按有没有错误定横幅级别（字不动）
+    if (m_pRefNote) m_pRefNote->setMessage(m_bRefNoteError ? InlineBanner::Level::Error : InlineBanner::Level::Warn, m_pRefNote->text());
 }
 
 }

@@ -1,5 +1,6 @@
 // 20260928 ZJH ⑤b P6b：「穴位」页（见 CavityPage.h 头注）。只摆与转发；判据在 CavityTeach
 #include "CavityPage.h"
+#include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "Theme.h"   // 提示文字的次要色 / 不合格色 / 提醒色（换主题跟着换）
 
 #include <QComboBox>
@@ -147,8 +148,10 @@ CavityPage::CavityPage(QWidget* pParent) : QWidget(pParent) {
     auto* pEditLayout = rowLayout(pEditRow);
     m_pDelete = new QPushButton(tr("删除选中"), pEditRow);
     m_pDelete->setToolTip(tr("删掉表里选中的穴；后面的号往前补"));
+    setButtonTone(m_pDelete, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：删穴不可轻点——红描边红字（悬停红底白字）
     m_pClear = new QPushButton(tr("清空穴位"), pEditRow);
     m_pClear->setToolTip(tr("回到按找到的个数判（不分穴位）；查找个数不动"));
+    setButtonTone(m_pClear, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：清空穴位不可轻点——红描边红字（悬停红底白字）
     m_pMerge = new QPushButton(tr("补上这次找到的新件"), pEditRow);
     m_pMerge->setToolTip(tr("在当前工作图上找全部件，不在任何已有穴上的补成新穴，号接在最后（已有的号不动）"));
     pEditLayout->addWidget(m_pDelete);

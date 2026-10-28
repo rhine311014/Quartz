@@ -1,5 +1,6 @@
 // 20261027 ZJH P2-h2：用户管理——系统设置页里的一节（见 UserManagerPanel.h 头注；由 UserManagerDialog 改来）
 #include "UserManagerPanel.h"
+#include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "Audit.h"
 #include "PermGuard.h"   // 20261027 ZJH 只有管理员能动
 
@@ -76,6 +77,7 @@ UserManagerPanel::UserManagerPanel(QWidget* pParent) : QWidget(pParent) {
     auto* pBtns = new QHBoxLayout;
     m_pBtnAdd = new QPushButton(tr("添加…"), this);
     m_pBtnRemove = new QPushButton(tr("删除"), this);
+    setButtonTone(m_pBtnRemove, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：删用户不可轻点——红描边红字（悬停红底白字）
     m_pBtnRole = new QPushButton(tr("改角色…"), this);
     m_pBtnPassword = new QPushButton(tr("重置口令…"), this);
     pBtns->addWidget(m_pBtnAdd); pBtns->addWidget(m_pBtnRemove); pBtns->addWidget(m_pBtnRole); pBtns->addWidget(m_pBtnPassword); pBtns->addStretch(1);

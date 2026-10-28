@@ -1664,11 +1664,14 @@ void HalconView::drawOverlayItems(const QVector<abi::OverlayItem>& items, bool b
             // 20260904 ZJH Text 的锚点存在 pts[0]（Overlay.h 注释："Text：锚点"），不是 dRow/dCol——那两个字段
             // 连同 dRadius 专属 Circle；四舍五入到整数像素（disp_text 的行列收 Hlong）
             // 20261028 ZJH P3-f：WriteString（没有底、亮图暗图都难读）换成 disp_text 带半透明黑底框（同 GL 引擎的底衬，90% 黑）
+            // 20261028 ZJH P3-e：底框色不再写死，取 GL 引擎同一个底衬 overlayLabelBacking()，拼成 HALCON 的 '#rrggbbaa'
+            const QColor colorBacking = overlayLabelBacking();   // 20261028 ZJH 90% 黑
+            const QByteArray baBox = (colorBacking.name() + QStringLiteral("%1").arg(colorBacking.alpha(), 2, 16, QLatin1Char('0'))).toLatin1();   // 20261028 ZJH '#000000e6'
             m_pWindow->DispText(trTool(item.strText).toUtf8().constData(), "image",
                                 static_cast<Hlong>(std::llround(item.pts.first().y())), static_cast<Hlong>(std::llround(item.pts.first().x())),
                                 overlayColorName(item.color),
                                 HalconCpp::HTuple("box").Append("box_color").Append("shadow"),
-                                HalconCpp::HTuple("true").Append("#000000e6").Append("false"));   // 20260930 ZJH P6g：叠加文字上屏译
+                                HalconCpp::HTuple("true").Append(baBox.constData()).Append("false"));   // 20260930 ZJH P6g：叠加文字上屏译
             break;
         }
     }

@@ -2,6 +2,7 @@
 
 #include "LinkStatusText.h"
 #include "Theme.h"
+#include "ThemedWidgets.h"   // 20261028 ZJH P3-e：件号错位横幅用统一的行内横幅
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -45,9 +46,10 @@ LinkStatusStrip::LinkStatusStrip(QWidget* pParent) : QWidget(pParent) {
 
     // 20260914 ZJH 件号错位横幅。**不挂 #chip**——它不是一个"稳定的仪表读数"，是一条要人来处理的告警，
     // 配色在 applyTheme 里手算（红底白字），要比其余 chip 醒目一档
-    m_pBanner = new QLabel(this);
-    m_pBanner->setTextFormat(Qt::PlainText);   // 文案里带工位名（来自方案 JSON），锁死不解析
-    m_pBanner->setVisible(false);
+    // 20261028 ZJH P3-e（设计 §5）：手算的红底白字 QLabel 换成出错级的行内横幅（淡红底 + 左 3 px 红条 + 出错图标），与全软件的出错提示一个样；
+    // 颜色归全局样式表按令牌给，切主题不用手动重上色。横幅的字本来就是纯文字（PlainText，工位名来自方案 JSON 不解析）；没字自己藏起
+    m_pBanner = new InlineBanner(this);
+    m_pBanner->layout()->setContentsMargins(10, 2, 8, 2);   // 20261028 ZJH 横栏只有 30 高：上下边距收到 2（左边仍让出色条）
     pLayout->addWidget(m_pBanner, 0, Qt::AlignVCenter);
 
     // 20260914 ZJH 「复位对齐」：只在有错位时可点。架构线故意不自动对齐（自动修会把故障悄悄抹平），
@@ -150,7 +152,7 @@ void LinkStatusStrip::setLineVerdict(const link::PartVerdict& verdict) {
 
 void LinkStatusStrip::refreshBanner() {
     if (m_setMisaligned.isEmpty()) {
-        m_pBanner->setVisible(false);
+        m_pBanner->setMessage(InlineBanner::Level::Error, QString());   // 20261028 ZJH P3-e：空字 = 横幅藏起
         m_pBtnRealign->setEnabled(false);
         return;
     }
@@ -161,8 +163,7 @@ void LinkStatusStrip::refreshBanner() {
     if (m_setMisaligned.size() > 1) {
         strText = tr("【%1 个工位件号错位】").arg(m_setMisaligned.size()) + strText;
     }
-    m_pBanner->setText(strText);
-    m_pBanner->setVisible(true);
+    m_pBanner->setMessage(InlineBanner::Level::Error, strText);   // 20261028 ZJH P3-e：出错级横幅（有字即显示）
     m_pBtnRealign->setEnabled(true);
 }
 
@@ -194,9 +195,7 @@ void LinkStatusStrip::applyTheme() {
     if (m_pVerdictChip->isVisible()) {
         m_pVerdictChip->setStyleSheet(QStringLiteral("color: %1;").arg((m_bVerdictOk ? t.colorOkText : t.colorNgText).name()));
     }
-    // 20260914 ZJH 横幅：红底 + 彩底上的文字色（colorOnAccent 存在的理由正是"压在饱和色块上仍可读"）
-    m_pBanner->setStyleSheet(QStringLiteral("background: %1; color: %2; padding: 2px 8px; border-radius: %3px;")
-                                 .arg(t.colorNg.name(), t.colorOnAccent.name(), QString::number(t.nRadiusPx)));
+    // 20261028 ZJH P3-e：件号错位横幅换成行内横幅后颜色归全局样式表（按 level 属性），这里不再手上色（原红底 + colorOnAccent 字）
 }
 
 }

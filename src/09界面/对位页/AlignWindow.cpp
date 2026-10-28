@@ -440,6 +440,7 @@ QWidget* AlignWindow::buildStructurePage() {
     auto* pBtns = new QHBoxLayout();          // 20261005 ZJH 加删工位一行
     m_pBtnAddWs = new QPushButton(tr("添加工位"), pPage);      // 20261005 ZJH 添加
     m_pBtnRemoveWs = new QPushButton(tr("删除工位"), pPage);   // 20261005 ZJH 删除
+    setButtonTone(m_pBtnRemoveWs, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：删工位不可轻点——红描边红字（悬停红底白字）
     pBtns->addWidget(m_pBtnAddWs);            // 20261005 ZJH 摆上
     pBtns->addWidget(m_pBtnRemoveWs);         // 20261005 ZJH 摆上
     pBtns->addStretch(1);                     // 20261005 ZJH 右边留空
@@ -666,6 +667,7 @@ void AlignWindow::onRemoveWorkstation() {
                     tr("从方案里删除对位工位「%1」？\n它的运行数据（品种、标定）留在盘上不删，重新添加同名工位还能用。").arg(m_pModel->workstationTitle(nWs)),
                     QMessageBox::NoButton, this);                                 // 20261005 ZJH 确认框
     QPushButton* pYes = box.addButton(tr("删除"), QMessageBox::AcceptRole);       // 20261005 ZJH 显式中文按钮（进程没装 Qt 自带的翻译）
+    setButtonTone(pYes, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：确认框里的「删除」红描边红字，与「取消」分得开
     QPushButton* pNo = box.addButton(tr("取消"), QMessageBox::RejectRole);        // 20261005 ZJH 取消
     box.setDefaultButton(pNo);    // 20261005 ZJH 缺省取消
     box.setEscapeButton(pNo);     // 20261005 ZJH Esc / × = 取消
@@ -1114,6 +1116,7 @@ QWidget* AlignWindow::buildRunPage() {
     m_pBtnStart = new QPushButton(tr("启动对位"), pPage);   // 20261005 ZJH 起
     m_pBtnStop = new QPushButton(tr("停止对位"), pPage);    // 20261005 ZJH 停
     setButtonTone(m_pBtnStart, ButtonTone::Primary);        // 20261005 ZJH 主色
+    setButtonTone(m_pBtnStop, ButtonTone::Stop);            // 20261028 ZJH P3-e（审核 V9）：停对位（平台在动）——NG 红实心白字，一眼找得到
     pBar->addWidget(m_pBtnStart);                 // 20261005 ZJH 摆上
     pBar->addWidget(m_pBtnStop);                  // 20261005 ZJH 摆上
     m_pLblEngine = new QLabel(pPage);             // 20261005 ZJH 引擎状态

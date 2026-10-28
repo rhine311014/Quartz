@@ -25,7 +25,7 @@ RenameStationDialog::RenameStationDialog(const QString& strCurrent, RenameFn fnR
     pOuter->addLayout(pForm);
     // 20261024 ZJH 说明：哪些跟着改、哪些不改、对外会变什么（设计 P2a-13）
     m_pNote = new QLabel(tr("同一方案的全部配方、界面布局、模板与版本库目录、整机存图设置会跟着改；历史记录与已存的图按旧名留着（曲线在这里断开）。"
-                            "发给 MES / PLC 的文本里的工位名会变。改名要停线重装；改错了可以在顶栏「撤销」改回去。"), this);   // 20261028 ZJH P3-b：顶栏撤销按钮已不带 ↶ 字，说法跟着改
+                            "发给 MES / PLC 的文本里的工位名会变。改名要停线重装；改错了可以在顶栏的撤销按钮（Ctrl+Z）改回去。"), this);   // 20261028 ZJH P3-b：顶栏撤销按钮已不带 ↶ 字，说法跟着改
     m_pNote->setTextFormat(Qt::PlainText);
     m_pNote->setWordWrap(true);
     m_pNote->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));   // i18n: skip（样式）

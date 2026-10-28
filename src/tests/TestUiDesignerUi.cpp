@@ -115,6 +115,13 @@
 #include <QVBoxLayout>          // 20261028 ZJH P3-d
 #include "IconNames.h"          // 20261028 ZJH P3 评审：图标名
 #include "ThemedWidgets.h"      // 20261028 ZJH P3 部件被测
+#include "ThemedStyle.h"        // 20261028 ZJH P3-e 被测：跟主题走的行内样式
+#include "CheckItemTable.h"     // 20261028 ZJH P3-e 被测：检查项表的胶囊与色条
+#include "CommPage.h"           // 20261028 ZJH P3-e 被测：通讯页删除按钮的危险语气
+#include "ExposePage.h"         // 20261028 ZJH P3-e 被测：开放页工具条「删除」的危险语气
+#include "ModelPage.h"          // 20261028 ZJH P3-e 被测：模板五步的状态圆点切主题重画
+#include "LinkStatusStrip.h"    // 20261028 ZJH P3-e 被测：主从件号错位横幅
+#include <limits>               // 20261028 ZJH P3-e：缺值项的 NaN
 #include "Icons.h"              // 20261028 ZJH P3 评审：themedIcon
 #include <QSettings>            // 20261028 ZJH P3 评审：切主题前把设置换到临时目录
 #include <QTemporaryDir>
@@ -4105,7 +4112,8 @@ int scenarioSystem() {
     expect(pRun->runCommand() == qv::LineCommand::StartContinuous && pRun->runEnabled() && pRun->singleEnabled(), "ready: start and run-once are enabled");
     expect(pRun->tipAt(pRun->runRect().center()) == QStringLiteral("启动产线"), "ready: the run button tip is the top bar's", pRun->tipAt(pRun->runRect().center()));
     expect(pRun->tipAt(QPoint(1, 1)).isEmpty(), "no tip outside the two buttons");
-    expect(pState->shownText() == QStringLiteral("就绪") && pState->shownBackground() == QColor(QStringLiteral("#7f7f7f")),
+    // 20261028 ZJH P3-e（审核 V8）：缺省色改成空 = 跟主题——停止那套是面板色、运行那套是 OK 色（原 MERLIC 灰 / 绿）
+    expect(pState->shownText() == QStringLiteral("就绪") && pState->shownBackground() == Theme::instance().tokens().colorPanel,
            "ready: the state block uses the stopped look", pState->shownText() + QLatin1Char(' ') + pState->shownBackground().name());
     expect(!pTake->switchEnabled() && !pTake->isOn() && pTake->toolTip().contains(QStringLiteral("不用接管")), "uncontrolled: the switch is grey and says no takeover is needed");
     expect(pToggle->text() == QStringLiteral("启动") && pToggle->buttonEnabled(), "ready: the unlabeled start/stop button says start", pToggle->text());
@@ -4124,7 +4132,7 @@ int scenarioSystem() {
     pump(200);
     expect(pRt->state() == qv::LineState::Running, "the run control starts the line", qv::lineStateName(pRt->state()));
     expect(pRun->runCommand() == qv::LineCommand::Stop && pRun->runEnabled() && !pRun->singleEnabled(), "running: the run button stops and run-once is grey");
-    expect(pState->shownText() == QStringLiteral("运行中") && pState->shownBackground() == QColor(QStringLiteral("#008000")),
+    expect(pState->shownText() == QStringLiteral("运行中") && pState->shownBackground() == Theme::instance().tokens().colorOk,   // 20261028 ZJH P3-e：缺省跟主题 OK 色
            "running: the state block uses the running look", pState->shownText());
     expect(pToggle->text() == QStringLiteral("停止") && pToggleLabeled->text() == QStringLiteral("开关"),
            "running: the unlabeled button says stop, the labeled one keeps its label", pToggle->text());
@@ -4162,7 +4170,7 @@ int scenarioSystem() {
     tapAt(pRun, pRun->singleRect().center());
     pump(200);
     expect(pRt->state() == qv::LineState::SingleExecution, "run-once enters single execution", qv::lineStateName(pRt->state()));
-    expect(pState->shownText() == QStringLiteral("单次运行") && pState->shownBackground() == QColor(QStringLiteral("#008000")),
+    expect(pState->shownText() == QStringLiteral("单次运行") && pState->shownBackground() == Theme::instance().tokens().colorOk,   // 20261028 ZJH P3-e：缺省跟主题 OK 色
            "a single job uses the running look", pState->shownText());
     expect(!pRun->singleEnabled() && pRun->runCommand() == qv::LineCommand::Stop, "during the job run-once is grey and the run button stops");
     tapAt(pRun, pRun->singleRect().center());   // 20261019 ZJH 灰的那颗点了不算
@@ -4186,7 +4194,8 @@ int scenarioSystem() {
            pRun->tipAt(pRun->singleRect().center()));
     expect(pState->shownText() == QStringLiteral("就绪") && pState->toolTip().contains(QStringLiteral("PLC")),
            "remote: the block shows only the state, the tooltip names the controller", pState->shownText());
-    expect(pTake->switchEnabled() && !pTake->isOn() && pTake->trackColor() == QColor(QStringLiteral("#3c3c3c")), "remote: the switch can be flipped and is off");
+    expect(pTake->switchEnabled() && !pTake->isOn() && pTake->trackColor() == Theme::instance().tokens().colorTextDim,   // 20261028 ZJH P3-e：关的缺省跟主题次要字色
+           "remote: the switch can be flipped and is off", pTake->trackColor().name());
     // ---- 20261019 ZJH Q14d 评审 B：视图对工程师只读——接管开关、金标巡检灰，悬停说只读（之后换回读写的文档，指针重取）----
     {
         UiDoc dRo = systemDoc();
@@ -4218,7 +4227,7 @@ int scenarioSystem() {
     tapAt(pTake, pTake->trackRect().center());
     pump(200);
     expect(pRt->takenOver(), "flipping the switch takes the line over");
-    expect(pTake->isOn() && pTake->trackColor() == QColor(QStringLiteral("#78cc00")), "taken over: the switch is on", pTake->trackColor().name());
+    expect(pTake->isOn() && pTake->trackColor() == Theme::instance().tokens().colorOk, "taken over: the switch is on", pTake->trackColor().name());   // 20261028 ZJH P3-e：开的缺省跟主题 OK 色
     expect(pTake->toolTip().contains(QStringLiteral("eng")), "taken over: the tooltip names who took over", pTake->toolTip());
     expect(pRun->runEnabled() && pRun->singleEnabled() && pToggle->buttonEnabled(), "taken over: the run control and the button are enabled again");
     devShot(pWin, "sys_taken");   // 20261019 ZJH 开发看样子：接管
@@ -4570,12 +4579,24 @@ int scenarioSysWidgets() {
     expect(blk.shownText() == QStringLiteral("停止中"), "busy: the busy label, custom texts not used", blk.shownText());
     in.bBusy = false;
     blk.setLineState(lineWidgetStateOf(in));
-    expect(blk.shownText() == QStringLiteral("生产中") && blk.shownTextColor() == t.colorOnAccent && blk.shownBackground() == QColor(QStringLiteral("#008000")),
-           "running: its own text, white on the running colour", blk.shownText());
+    // 20261028 ZJH P3-e（审核 V8）：缺省色改成空 = 跟主题——运行 OK 色白字、停止面板底主题字色（原 MERLIC 绿 / 灰）
+    expect(blk.shownText() == QStringLiteral("生产中") && blk.shownTextColor() == t.colorOnAccent && blk.shownBackground() == t.colorOk,
+           "running: its own text, white on the theme OK colour by default", blk.shownText());
     in.eState = qv::LineState::Ready;
     blk.setLineState(lineWidgetStateOf(in));
-    expect(blk.shownText() == QStringLiteral("待机") && blk.shownTextColor() == t.colorOnAccent && blk.shownBackground() == QColor(QStringLiteral("#7f7f7f")),
-           "stopped: its own text, white on the stopped colour", blk.shownText());
+    expect(blk.shownText() == QStringLiteral("待机") && blk.shownTextColor() == t.colorText && blk.shownBackground() == t.colorPanel,
+           "stopped: its own text, theme text on the panel by default", blk.shownText());
+    QVariantMap mapSet = mapS;   // 20261028 ZJH P3-e：配了两套底色照用（彩底白字）
+    mapSet.insert(QStringLiteral("bgRunning"), QStringLiteral("#008000"));
+    mapSet.insert(QStringLiteral("bgStopped"), QStringLiteral("#7f7f7f"));
+    blk.configure(mapSet);
+    expect(blk.shownTextColor() == t.colorOnAccent && blk.shownBackground() == QColor(QStringLiteral("#7f7f7f")), "stopped: white on a configured stopped colour",
+           blk.shownBackground().name());
+    in.eState = qv::LineState::Running;
+    blk.setLineState(lineWidgetStateOf(in));
+    expect(blk.shownBackground() == QColor(QStringLiteral("#008000")), "running: a configured running colour", blk.shownBackground().name());
+    in.eState = qv::LineState::Ready;
+    blk.setLineState(lineWidgetStateOf(in));
     QVariantMap mapClr = mapS;   // 20261019 ZJH 清空两套底色：运行回落主题 OK 色、停止回落面板色 + 主题字色（T1-b）
     mapClr.insert(QStringLiteral("bgRunning"), QString());
     mapClr.insert(QStringLiteral("bgStopped"), QString());
@@ -4627,10 +4648,11 @@ int scenarioSysWidgets() {
     const LineWidgetState stFree = lineWidgetStateOf(inFree);
     sw.setLineState(stOff);
     expect(sw.handleRect().center().x() < QRectF(sw.trackRect()).center().x(), "off: the handle is on the left");
-    expect(sw.trackColor() == QColor(QStringLiteral("#3c3c3c")) && sw.handleColor() == QColor(QStringLiteral("#ffffff")), "off: the default colours");
+    // 20261028 ZJH P3-e（审核 V8）：缺省色改成空 = 跟主题（关 = 次要字色、句柄彩底白字、开 = OK 色；原 MERLIC 的 #3c3c3c / #ffffff / #78cc00）
+    expect(sw.trackColor() == t.colorTextDim && sw.handleColor() == t.colorOnAccent, "off: the default colours follow the theme");
     sw.setLineState(stOn);
     expect(sw.handleRect().center().x() > QRectF(sw.trackRect()).center().x(), "on: the handle is on the right");
-    expect(sw.trackColor() == QColor(QStringLiteral("#78cc00")), "on: the default on colour");
+    expect(sw.trackColor() == t.colorOk, "on: the default on colour is the theme OK colour");
     QVariantMap mapC = uiDefaultProps(QStringLiteral("takeOver"));   // 20261019 ZJH 清空两种底色、句柄配绿
     mapC.insert(QStringLiteral("bgOn"), QString());
     mapC.insert(QStringLiteral("bgOff"), QString());
@@ -5098,6 +5120,182 @@ int scenarioThemedKitP3() {
     auto* pBtn = new QPushButton(QStringLiteral("加工位"));
     pHead->addTrailing(pBtn);
     expect(pBtn->parentWidget() == pHead, "a trailing widget lives in the header");
+    return g_nFails;
+}
+
+// ============================================================================
+// 20261028 ZJH P3-e 场景 p3e（设计 docs/superpowers/specs/2026-10-28-quartz-p3-visual-system-design.md §5，审核 V8 V9 V18）：
+// ① 检查项表：NG 行判定格画红胶囊、首格左侧红条，缺值行琥珀胶囊写「缺值」、琥珀条，合格行绿胶囊、没有条，所有格子不再涂行底；
+// ② 删除按钮带危险语气；主从件号错位是出错级的行内横幅，复位后藏起；
+// ③ 行内样式跟主题：登记当场设上、再登记换函数不叠登记对象、清掉后不再设；切到浅色后按浅色令牌重设，检查项表的胶囊也换浅色
+// ============================================================================
+int scenarioStatusColorsP3e() {
+    const ThemeTokens tDark = Theme::instance().tokens();   // 20261028 ZJH 起始主题（子进程缺省深色）的令牌，拷一份（切主题后引用会变）
+    // ---- ① 检查项表 ----
+    auto* pChecks = new CheckItemTable();   // 20261028 ZJH 故意不释放（进程收尾一把杀）
+    pChecks->resize(560, 200);
+    quartz::abi::CheckItem ciNg;   // 20261028 ZJH 超限：NG
+    ciNg.strName = QStringLiteral("宽度");
+    ciNg.strSource = QStringLiteral("卡尺.width");
+    ciNg.dValue = 13.2;
+    ciNg.dMax = 12.0;
+    ciNg.bOk = false;
+    quartz::abi::CheckItem ciMiss;   // 20261028 ZJH 量不到：缺值
+    ciMiss.strName = QStringLiteral("角度");
+    ciMiss.strSource = QStringLiteral("卡尺.angle");
+    ciMiss.dValue = std::numeric_limits<double>::quiet_NaN();
+    ciMiss.bOk = false;
+    quartz::abi::CheckItem ciOk;   // 20261028 ZJH 合格
+    ciOk.strName = QStringLiteral("高度");
+    ciOk.strSource = QStringLiteral("卡尺.height");
+    ciOk.dValue = 5.0;
+    ciOk.dMin = 4.0;
+    ciOk.dMax = 6.0;
+    ciOk.bOk = true;
+    pChecks->setContent({ciNg, ciMiss, ciOk}, {});
+    pChecks->show();
+    pump(80);
+    auto* pTable = pChecks->findChild<QTableWidget*>();
+    expect(pTable && pTable->rowCount() == 3, "the check table shows three rows", pTable ? QString::number(pTable->rowCount()) : QString());
+    if (!pTable || pTable->rowCount() != 3) return g_nFails;   // 20261028 ZJH 下面按行取像素，行数不对就不往下走
+    int nNg = -1, nMiss = -1, nOk = -1;   // 20261028 ZJH 三行各在第几行（按名字找，不赌顺序）
+    for (int r = 0; r < pTable->rowCount(); ++r) {
+        const QString strName = pTable->item(r, 1)->text();   // 20261028 ZJH 检查项名
+        if (strName == QStringLiteral("宽度")) nNg = r;
+        else if (strName == QStringLiteral("角度")) nMiss = r;
+        else if (strName == QStringLiteral("高度")) nOk = r;
+    }
+    expect(nNg >= 0 && nMiss >= 0 && nOk >= 0, "all three rows are found by name");
+    if (nNg < 0 || nMiss < 0 || nOk < 0) return g_nFails;
+    QFont fontPill = pTable->font();   // 20261028 ZJH 胶囊字体 = 表格字体加粗（同委托）
+    fontPill.setBold(true);
+    // 20261028 ZJH 判定格胶囊左端一点（离左沿 3 px、竖直居中：在圆头里、不压字）与首格左沿一点（色条）此刻画出来的颜色
+    auto fnPillPx = [pTable, &fontPill](const QImage& img, int nRow) {
+        QTableWidgetItem* pV = pTable->item(nRow, 4);   // 20261028 ZJH 判定格
+        const QRect rcPill = checkPillRect(pTable->visualItemRect(pV), QFontMetrics(fontPill), pV->text());   // 20261028 ZJH 同委托的算法
+        const qreal dDpr = img.devicePixelRatio();
+        return img.pixelColor(QPoint(qRound((rcPill.left() + 3) * dDpr), qRound(rcPill.center().y() * dDpr)));
+    };
+    auto fnStripePx = [pTable](const QImage& img, int nRow) {
+        const QRect rc0 = pTable->visualItemRect(pTable->item(nRow, 0));   // 20261028 ZJH 首格
+        const qreal dDpr = img.devicePixelRatio();
+        return img.pixelColor(QPoint(qRound((rc0.left() + 1) * dDpr), qRound(rc0.center().y() * dDpr)));
+    };
+    const QImage imgDark = pTable->viewport()->grab().toImage();   // 20261028 ZJH 深色下画出来的表
+    expect(pTable->item(nNg, 4)->text() == QStringLiteral("NG"), "the NG row says NG", pTable->item(nNg, 4)->text());
+    expect(nearColor(fnPillPx(imgDark, nNg), tDark.colorNg, 12), "the NG verdict is a red pill", fnPillPx(imgDark, nNg).name());
+    expect(nearColor(fnStripePx(imgDark, nNg), tDark.colorNgText, 12), "the NG row has a red stripe on the left", fnStripePx(imgDark, nNg).name());
+    expect(pTable->item(nMiss, 4)->text() == QStringLiteral("缺值"), "the missing row's pill says 缺值", pTable->item(nMiss, 4)->text());
+    expect(nearColor(fnPillPx(imgDark, nMiss), tDark.colorWarnFill, 12), "the missing verdict is an amber pill", fnPillPx(imgDark, nMiss).name());
+    expect(nearColor(fnStripePx(imgDark, nMiss), tDark.colorWarnText, 12), "the missing row has an amber stripe", fnStripePx(imgDark, nMiss).name());
+    expect(nearColor(fnPillPx(imgDark, nOk), tDark.colorOk, 12), "the OK verdict is a green pill", fnPillPx(imgDark, nOk).name());
+    expect(!nearColor(fnStripePx(imgDark, nOk), tDark.colorNgText, 40) && !nearColor(fnStripePx(imgDark, nOk), tDark.colorWarnText, 40),
+           "the OK row has no stripe", fnStripePx(imgDark, nOk).name());
+    bool bNoTint = true;   // 20261028 ZJH 所有格子都不涂行底
+    for (int r = 0; r < pTable->rowCount(); ++r) {
+        for (int c = 0; c < pTable->columnCount(); ++c) bNoTint = bNoTint && pTable->item(r, c)->background().style() == Qt::NoBrush;
+    }
+    expect(bNoTint, "no cell paints a row tint any more");
+    // 20261028 ZJH 纯函数：提示行描边胶囊、不画条；节点「说明」行不画胶囊
+    CheckItemRow rowWarn;
+    rowWarn.state = CheckRowState::Warn;
+    rowWarn.strVerdict = QStringLiteral("提示");
+    const CheckPillLook lookWarn = checkPillLook(checkPillOf(rowWarn), tDark);
+    expect(!lookWarn.colorFill.isValid() && lookWarn.colorBorder == tDark.colorWarnText && !checkStripeColor(CheckRowState::Warn, tDark).isValid(),
+           "a note row gets an amber outline pill and no stripe");
+    CheckItemRow rowNote;
+    rowNote.state = CheckRowState::Ok;
+    rowNote.strVerdict = QStringLiteral("说明");
+    expect(checkPillOf(rowNote) == CheckPill::None, "a node remark row draws no pill");
+    // 20261028 ZJH P3-e 评审：「未判」行（行状态 NG）画红描边胶囊、不填实心；色条照 NG 画
+    CheckItemRow rowNotJudged;   // 20261028 ZJH 判定停用的节点行
+    rowNotJudged.state = CheckRowState::Ng;
+    rowNotJudged.strVerdict = QStringLiteral("未判");
+    const CheckPillLook lookNotJudged = checkPillLook(checkPillOf(rowNotJudged), tDark);   // 20261028 ZJH 它的胶囊颜色
+    expect(checkPillOf(rowNotJudged) == CheckPill::NotJudged && !lookNotJudged.colorFill.isValid() && lookNotJudged.colorBorder == tDark.colorNgText,
+           "a not-judged row draws an outlined red pill, not a solid one");
+    CheckItemRow rowNgReal;   // 20261028 ZJH 量出来的 NG
+    rowNgReal.state = CheckRowState::Ng;
+    rowNgReal.strVerdict = QStringLiteral("NG");
+    expect(checkPillOf(rowNgReal) == CheckPill::Ng, "a measured NG row still draws the solid red pill");
+    // ---- ② 危险语气、主从横幅 ----
+    auto* pComm = new CommPage(CommHooks{});   // 20261028 ZJH 故意不释放；空钩子：只看按钮
+    QPushButton* pDel = nullptr;   // 20261028 ZJH 「删除」
+    for (QPushButton* pB : pComm->findChildren<QPushButton*>()) {
+        if (pB->text() == QStringLiteral("删除")) pDel = pB;
+    }
+    expect(pDel && pDel->property("tone").toString() == QStringLiteral("danger"), "the comm page delete button carries the danger tone",
+           pDel ? pDel->property("tone").toString() : QStringLiteral("(none)"));
+    // 20261028 ZJH 工具条上的「删除」是 QToolButton：样式表另有一条 QToolButton[tone="danger"]，这里看它真被染成 NG 字色
+    auto* pExpose = new ExposePage();   // 20261028 ZJH 故意不释放
+    QToolButton* pToolDel = nullptr;   // 20261028 ZJH 「删除」
+    for (QToolButton* pB : pExpose->findChildren<QToolButton*>()) {
+        if (pB->text() == QStringLiteral("删除")) pToolDel = pB;   // 20261028 ZJH 按字认
+    }
+    expect(pToolDel && pToolDel->property("tone").toString() == QStringLiteral("danger"), "the expose page delete tool button carries the danger tone",
+           pToolDel ? pToolDel->property("tone").toString() : QStringLiteral("(none)"));
+    // 20261028 ZJH 模板五步的状态圆点是按颜色烘好的位图：待做 = 强调色，切浅色后要按浅色强调色重画
+    auto* pModel = new ModelPage();   // 20261028 ZJH 故意不释放
+    ModelStep stTodo;   // 20261028 ZJH 一步待做
+    stTodo.strKey = QStringLiteral("model");
+    stTodo.strLabel = QStringLiteral("② 框模型区");
+    stTodo.state = ModelStepState::Todo;
+    pModel->setSteps({stTodo}, false);
+    const auto fnDotPx = [pModel]() -> QColor {   // 20261028 ZJH 第一行圆点位图正中那一点的颜色
+        const QList<QLabel*> lstLbl = pModel->findChildren<QLabel*>();   // 20261028 ZJH 圆点是唯一带位图的标签
+        for (QLabel* pL : lstLbl) {
+            const QPixmap pm = pL->pixmap();   // 20261028 ZJH 没位图的是空的
+            if (pm.isNull()) continue;
+            const QImage img = pm.toImage();
+            return img.pixelColor(img.width() / 2, img.height() / 2);   // 20261028 ZJH 实心点正中
+        }
+        return QColor();   // 20261028 ZJH 没找到圆点
+    };
+    expect(nearColor(fnDotPx(), tDark.colorAccent, 12), "a todo step dot is the accent colour", fnDotPx().name());
+    auto* pStrip = new LinkStatusStrip();   // 20261028 ZJH 故意不释放
+    pStrip->setActive(true);
+    pStrip->setPartAligned(QStringLiteral("工位1"), false, QStringLiteral("件号跳了 2"));
+    auto* pLinkBanner = pStrip->findChild<InlineBanner*>();
+    expect(pLinkBanner && pLinkBanner->isVisibleTo(pStrip) && pLinkBanner->level() == InlineBanner::Level::Error && !pLinkBanner->text().isEmpty(),
+           "a misaligned part shows an error banner on the link strip", pLinkBanner ? pLinkBanner->text() : QString());
+    pStrip->setPartAligned(QStringLiteral("工位1"), true, QString());
+    expect(pLinkBanner && !pLinkBanner->isVisibleTo(pStrip), "realigned: the banner hides");
+    // ---- ③ 行内样式跟主题 ----
+    auto* pLbl = new QLabel(QStringLiteral("出错"));   // 20261028 ZJH 故意不释放
+    bindThemedColor(pLbl, &ThemeTokens::colorNgText);
+    expect(pLbl->styleSheet().contains(tDark.colorNgText.name()), "bound: the style is set at once", pLbl->styleSheet());
+    bindThemedStyle(pLbl, [](const ThemeTokens& t) { return QStringLiteral("color: %1; font-weight: bold;").arg(t.colorWarnText.name()); });
+    expect(pLbl->styleSheet().contains(tDark.colorWarnText.name()) && !pLbl->styleSheet().contains(tDark.colorNgText.name()), "bound again: the new function replaces the old one",
+           pLbl->styleSheet());
+    expect(pLbl->findChildren<QObject*>(themedStyleBinderName(), Qt::FindDirectChildrenOnly).size() == 1, "binding twice keeps one binder");
+    auto* pLbl2 = new QLabel(QStringLiteral("正常"));   // 20261028 ZJH 故意不释放
+    bindThemedColor(pLbl2, &ThemeTokens::colorOkText);
+    clearThemedStyle(pLbl2);
+    expect(pLbl2->styleSheet().isEmpty(), "cleared: no style", pLbl2->styleSheet());
+    p3UseTempThemeSettings();   // 20261028 ZJH 切主题前把设置换到临时 ini（不碰用户注册表）
+    Theme::instance().apply(ThemeKind::Light);
+    pump(60);
+    const ThemeTokens& tl = Theme::instance().tokens();   // 20261028 ZJH 浅色令牌
+    expect(tl.colorWarnText != tDark.colorWarnText && tl.colorNg != tDark.colorNg, "the two themes differ in the colours under test");
+    expect(pLbl->styleSheet().contains(tl.colorWarnText.name()) && !pLbl->styleSheet().contains(tDark.colorWarnText.name()),
+           "after switching to light the bound style follows the light tokens", pLbl->styleSheet());
+    expect(pLbl2->styleSheet().isEmpty(), "a cleared style stays empty after the switch", pLbl2->styleSheet());
+    const QImage imgLight = pTable->viewport()->grab().toImage();   // 20261028 ZJH 浅色下重画的表
+    expect(nearColor(fnPillPx(imgLight, nNg), tl.colorNg, 12), "light theme: the NG pill uses the light NG fill", fnPillPx(imgLight, nNg).name());
+    if (pToolDel) {
+        // 20261028 ZJH 看真画出来的字（子进程起来时没套全局样式表，切过一次主题才有——所以放在切浅色之后看），抓图找 NG 字色的笔画
+        pToolDel->resize(pToolDel->sizeHint());   // 20261028 ZJH 按内容定大小
+        const QImage imgDel = pToolDel->grab().toImage();   // 20261028 ZJH 离屏画一张
+        int nNgPx = 0;   // 20261028 ZJH 接近 NG 字色的像素数
+        for (int y = 0; y < imgDel.height(); ++y) {
+            for (int x = 0; x < imgDel.width(); ++x) {
+                if (nearColor(imgDel.pixelColor(x, y), tl.colorNgText, 30)) ++nNgPx;   // 20261028 ZJH 笔画芯（抗锯齿边缘不算）
+            }
+        }
+        expect(nNgPx >= 5, "the delete tool button text is drawn in the NG text colour", QString::number(nNgPx));
+    }
+    expect(tl.colorAccent != tDark.colorAccent && nearColor(fnDotPx(), tl.colorAccent, 12), "light theme: the todo step dot is redrawn in the light accent", fnDotPx().name());
+    Theme::instance().apply(ThemeKind::Dark);   // 20261028 ZJH 还原
     return g_nFails;
 }
 
@@ -6732,6 +6930,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("p3c")) nRc = scenarioTopBarP3c();                // 20261028 ZJH P3-c 顶栏三组
     else if (strScenario == QStringLiteral("p3d")) nRc = scenarioNativeP3d();                // 20261028 ZJH P3-d 原生控件补主题
     else if (strScenario == QStringLiteral("p3kit")) nRc = scenarioThemedKitP3();            // 20261028 ZJH P3 部件
+    else if (strScenario == QStringLiteral("p3e")) nRc = scenarioStatusColorsP3e();          // 20261028 ZJH P3-e 状态色、胶囊、危险语气、跟主题的行内样式
     else if (strScenario == QStringLiteral("newsol")) nRc = scenarioNewSolution(strRoot);    // 20261024 ZJH P2-a2 新建方案
     else if (strScenario == QStringLiteral("stlist")) nRc = scenarioStationList(strRoot);    // 20261024 ZJH P2-a3 左栏工位列表
     else if (strScenario == QStringLiteral("strename")) nRc = scenarioStationRename(strRoot);   // 20261024 ZJH P2-a5 左栏改工位名
@@ -6840,6 +7039,14 @@ TEST_CASE("UIP1 ui: factory side tabs hold template, history and alarm; the alar
 TEST_CASE("P3-kit ui: inline banner levels, empty state, info tip and region header behave") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("p3kit"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261028 ZJH P3-e 状态色、胶囊、危险语气、跟主题的行内样式（设计 §5）
+TEST_CASE("P3-e ui: check table pills and stripes, danger tone on delete, link banner, themed inline styles follow a theme switch") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("p3e"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

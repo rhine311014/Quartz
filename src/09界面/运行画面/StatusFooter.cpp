@@ -1,4 +1,5 @@
 #include "StatusFooter.h"
+#include "ThemedStyle.h"   // 20261028 ZJH P3-e（审核 V18）：烘进行内样式表的令牌色登记成跟主题（切主题重设）
 #include "IconNames.h"   // 20261028 ZJH P3-c：相机格的图标名
 #include "FooterText.h"   // 20260925 ZJH A8：已运行 / 内存 / 停用 N 的文字
 #include "Theme.h"        // 20260925 ZJH A8：「停用 N」用琥珀字
@@ -158,8 +159,8 @@ void StatusFooter::setDisabledNodes(const QStringList& lstNames) {
         return;
     }
     m_pDisabledChip->setText(strText);
-    // 20260925 ZJH 琥珀字：不是故障，但生产中这些节点**不检查**，要让人注意到。每秒刷一次，换主题一秒内跟上
-    m_pDisabledChip->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorWarnText.name()));
+    // 20260925 ZJH 琥珀字：不是故障，但生产中这些节点**不检查**，要让人注意到。20261028 ZJH P3-e：登记成跟主题后，切主题当场换色
+    bindThemedColor(m_pDisabledChip, &ThemeTokens::colorWarnText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     m_pDisabledChip->setToolTip(tr("这些节点已停用，生产中不检查：\n%1").arg(lstNames.join(QLatin1Char('\n'))));
     m_pDisabledChip->show();
 }
@@ -176,9 +177,8 @@ void StatusFooter::setCommChip(const CommChip& chip) {
     m_pCommChip->setMinimumWidth(qMin(m_pCommChip->fontMetrics().horizontalAdvance(chip.strText) + 12, 320));
     m_pCommChip->setToolTip(chip.strTip);
     // 20260925 ZJH 断开用红字（与判 NG 同一个文字色令牌）；全通走 #chip 的缺省次要色——常驻但不抢眼
-    m_pCommChip->setStyleSheet(chip.nTone == 2
-        ? QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorNgText.name())
-        : QString());
+    if (chip.nTone == 2) bindThemedColor(m_pCommChip, &ThemeTokens::colorNgText);   // 20261028 ZJH P3-e：红字登记成跟主题（审核 V18）
+    else clearThemedStyle(m_pCommChip);                                              // 20261028 ZJH 全通：清掉（回落 #chip 的次要色）
     m_pCommChip->show();
 }
 
@@ -220,10 +220,10 @@ void StatusFooter::setPersistChip(const PersistChip& chip) {
     m_pPersistChip->setMinimumWidth(qMin(m_pPersistChip->fontMetrics().horizontalAdvance(chip.strText) + 12, 320));
     m_pPersistChip->setToolTip(chip.strTip + tr("\n（点这里打开存储与存图设置）"));
     // 20260927 ZJH 三档色：正常走 #chip 缺省次要色；要注意用琥珀（与「停用 N」同一个令牌）；出事了用红（与判 NG 同一个令牌）
-    const ThemeTokens& tk = Theme::instance().tokens();
-    m_pPersistChip->setStyleSheet(chip.nTone == 3 ? QStringLiteral("color: %1;").arg(tk.colorNgText.name())
-                                  : chip.nTone == 2 ? QStringLiteral("color: %1;").arg(tk.colorWarnText.name())
-                                                    : QString());
+    // 20261028 ZJH P3-e（审核 V18）：两档色登记成跟主题的行内样式（原来烘进样式表、切主题不换）
+    if (chip.nTone == 3) bindThemedColor(m_pPersistChip, &ThemeTokens::colorNgText);          // 20261028 ZJH 出事了：红
+    else if (chip.nTone == 2) bindThemedColor(m_pPersistChip, &ThemeTokens::colorWarnText);   // 20261028 ZJH 要注意：琥珀
+    else clearThemedStyle(m_pPersistChip);                                                     // 20261028 ZJH 正常：回落 #chip 缺省色
     m_pPersistChip->show();
 }
 

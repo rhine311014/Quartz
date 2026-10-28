@@ -223,12 +223,13 @@ public:
         m_pWhy->setVisible(!v.state.strWhy.isEmpty());
         m_pWhy->setStyleSheet(colorCss(toneColor(v.state.eTone)));
     }
-    // 20261011 ZJH 「摘」待确认：按钮换字、换琥珀色；不待确认时恢复
+    // 20261011 ZJH 「摘」待确认：按钮换字、换颜色；不待确认时恢复
     void setArmed(bool bOn) {
         m_bArmed = bOn;
         m_pRemove->setText(bOn ? QCoreApplication::translate("AsmStageBoard", "再点一次摘掉") : QCoreApplication::translate("AsmStageBoard", "摘"));
         m_pRemove->setToolTip(QCoreApplication::translate("AsmStageBoard", "摘掉这个卡槽（它在挂载处工位里的参数一起删掉）：点一下待确认，3 秒内再点一次才摘"));
-        m_pRemove->setStyleSheet(bOn ? colorCss(toneColor(ResultTone::Warn)) : QString());
+        // 20261028 ZJH P3-e 评审：平时危险语气（红描边红字），待确认红实心白字——与配置表「删除」、模板页「删除」同一套（原琥珀字烘进行内样式，切主题不换）
+        setButtonTone(m_pRemove, bOn ? ButtonTone::Stop : ButtonTone::Danger);
     }
     bool armed() const { return m_bArmed; }                       // 20261011 ZJH 正待确认
     QString status() const { return m_view.state.strStatus; }     // 20261011 ZJH 状态词

@@ -1,9 +1,10 @@
 // 20260919 ZJH 「建模」页：见 ModelPage.h 头注
 #include "ModelPage.h"
+#include "ThemedStyle.h"   // 20261028 ZJH P3-e（审核 V18）：烘进行内样式表的令牌色登记成跟主题（切主题重设）
+#include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
+#include "DotIcon.h"   // 20261028 ZJH P3-b2 评审：实心状态圆点
 
 #include "Theme.h"
-#include "IconNames.h"   // 20261028 ZJH P3-b：状态点的图标名
-#include "Icons.h"       // 20261028 ZJH P3-b：iconImage
 
 #include <QFont>
 #include <QGridLayout>
@@ -61,6 +62,7 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
         m_pTplAdd = new QPushButton(tr("新增"), m_pTplBox);
         m_pTplRename = new QPushButton(tr("重命名"), m_pTplBox);
         m_pTplRemove = new QPushButton(tr("删除"), m_pTplBox);
+        setButtonTone(m_pTplRemove, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：删模板不可轻点——红描边红字（悬停红底白字）
         pBtns->addWidget(m_pTplAdd);
         pBtns->addWidget(m_pTplRename);
         pBtns->addWidget(m_pTplRemove);
@@ -99,7 +101,7 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
         Row& r = m_arrRows[i];
         r.pDot = new QLabel(this);                              // 20261028 ZJH P3-b：放实心点图标（原 ● 字），setSteps 按状态着色
         r.pDot->setFixedSize(14, 14);                           // 20261028 ZJH 固定方块：不随字体撑大
-        r.pDot->setAlignment(Qt::AlignTop | Qt::AlignHCenter);
+        r.pDot->setAlignment(Qt::AlignCenter);                  // 20261028 ZJH P3-e 评审：14 px 方块里居中（原顶对齐，点比标签文字中线高 4–5 px）
         r.pLabel = new QLabel(this);
         QFont f = r.pLabel->font();
         f.setBold(true);
@@ -185,6 +187,19 @@ ModelPage::ModelPage(QWidget* pParent) : QWidget(pParent) {
     m_pBtnCommit->setToolTip(tr("把当前工作图存成参考图、按模型区建模，并立刻跑一遍看效果"));
     connect(m_pBtnCommit, &QPushButton::clicked, this, &ModelPage::commitRequested);
     pOuter->addWidget(m_pBtnCommit);
+
+    // 20261028 ZJH P3-e：圆点是按颜色烘好的位图，切主题不会自己换——按各行记下的令牌重画一遍
+    connect(&Theme::instance(), &Theme::changed, this, [this] {
+        for (Row& r : m_arrRows) paintDot(r);   // 20261028 ZJH 五行都画（藏着的行画了也无妨，露出来时颜色就是对的）
+    });
+}
+
+// 20261028 ZJH P3-e：按这一行记下的令牌取当前主题的颜色，画实心圆点；按标签所在屏的缩放比渲染
+void ModelPage::paintDot(Row& r) {
+    if (!r.pDot || !r.pDotTone) return;   // 20261028 ZJH 还没建好的行不画
+    const QColor colDot = Theme::instance().tokens().*(r.pDotTone);   // 20261028 ZJH 此刻主题里这个令牌的颜色
+    // 20261028 ZJH dotIcon 画的是 12×12 图里直径 10 的圆：按 12 原尺寸取（要 10×10 会整张缩到 10/12，圆只剩 8 px 多），带标签所在屏的缩放比
+    r.pDot->setPixmap(dotIcon(colDot, r.pDot->devicePixelRatioF()).pixmap(QSize(12, 12), r.pDot->devicePixelRatioF()));
 }
 
 // 20260920 ZJH 多模板清单的重填。三条纪律，每一条都对应一种实测会发生的错：
@@ -226,7 +241,6 @@ void ModelPage::setTemplates(const QStringList& lstNames, const QVector<bool>& v
 }
 
 void ModelPage::setSteps(const QVector<ModelStep>& vecSteps, bool bBusy) {
-    const ThemeTokens& t = Theme::instance().tokens();
     m_vecKeys.clear();
     for (int i = 0; i < kRowCount; ++i) {
         Row& r = m_arrRows[i];
@@ -246,16 +260,18 @@ void ModelPage::setSteps(const QVector<ModelStep>& vecSteps, bool bBusy) {
         //   绿 = 这一步过了，不用管；高亮色 = 拦路虎，现在就该点它；灰 = 可选或不适用，看心情。
         // 20260919 ZJH 文案里**不写具体颜色名**：主题一换（Dark/Light）accent 就不是同一个颜色了，
         // 写死「橙色」会变成一句对不上的话。按钮那句提示同理，说的是「带高亮圆点的那几行」
-        QColor colDot = t.colorTextDim;
+        // 20261028 ZJH P3-e：记的是令牌（不是颜色），切主题时 paintDot 按新主题重画
+        r.pDotTone = &ThemeTokens::colorTextDim;
         switch (st.state) {
-            case ModelStepState::Done:     colDot = t.colorOkText; break;
-            case ModelStepState::Todo:     colDot = t.colorAccent; break;
-            case ModelStepState::Optional: colDot = t.colorTextDim; break;
-            case ModelStepState::NotApply: colDot = t.colorTextDim; break;
+            case ModelStepState::Done:     r.pDotTone = &ThemeTokens::colorOkText; break;
+            case ModelStepState::Todo:     r.pDotTone = &ThemeTokens::colorAccent; break;
+            case ModelStepState::Optional: r.pDotTone = &ThemeTokens::colorTextDim; break;
+            case ModelStepState::NotApply: r.pDotTone = &ThemeTokens::colorTextDim; break;
         }
-        // 20261028 ZJH P3-b：实心点图标按状态色画（原 ● 字的样式表字色），按标签所在屏的缩放比渲染
-        r.pDot->setPixmap(QPixmap::fromImage(iconImage(QString::fromLatin1(icons::kCircleDot), colDot, 14, r.pDot->devicePixelRatioF())));
-        r.pWhy->setStyleSheet(QStringLiteral("color:%1;").arg(t.colorTextDim.name()));
+        // 20261028 ZJH P3-b：实心点按状态色画（原 ● 字的样式表字色）。
+        // 评审：Lucide 的 circle-dot 是空心环带点，不是原来的实心 ●——改用实心圆点 dotIcon（RailBar / 工具库同一种）
+        paintDot(r);
+        bindThemedColor(r.pWhy, &ThemeTokens::colorTextDim);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
 
         // 「不适用」那一步没有可做的事，按钮整个藏掉（禁用会让人一直想去点它）
         r.pGo->setVisible(st.state != ModelStepState::NotApply);
@@ -291,17 +307,15 @@ void ModelPage::setSteps(const QVector<ModelStep>& vecSteps, bool bBusy) {
 }
 
 void ModelPage::setHealthText(const QString& strText, bool bWarn) {
-    const ThemeTokens& t = Theme::instance().tokens();
     m_pHealthMsg->setText(strText);
     // 20260919 ZJH 只有"这块多半做不出好模型"才标红。能建但有讲究的那几种（比如反差偏小）用暗色说一句就行——
     // 见红就慌会让用户把本来够用的框反复改
-    m_pHealthMsg->setStyleSheet(QStringLiteral("color:%1;").arg((bWarn ? t.colorNgText : t.colorTextDim).name()));
+    bindThemedColor(m_pHealthMsg, bWarn ? &ThemeTokens::colorNgText : &ThemeTokens::colorTextDim);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
 }
 
 void ModelPage::setSuggestText(const QString& strText, bool bError) {
-    const ThemeTokens& t = Theme::instance().tokens();
     m_pSuggestMsg->setText(strText);
-    m_pSuggestMsg->setStyleSheet(QStringLiteral("color:%1;").arg((bError ? t.colorNgText : t.colorTextDim).name()));
+    bindThemedColor(m_pSuggestMsg, bError ? &ThemeTokens::colorNgText : &ThemeTokens::colorTextDim);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
 }
 
 }   // namespace quartz::ui

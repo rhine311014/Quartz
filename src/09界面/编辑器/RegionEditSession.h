@@ -59,7 +59,7 @@ public:
     static QString paramKey(Kind kind);      // "maskFile" / "clutterFile"
     static QString fileSuffix(Kind kind);    // ".mask.hobj" / ".clutter.hobj"
     static QString title(Kind kind);         // 「掩模编辑」/「负区域编辑」
-    static QString fillColor(Kind kind);     // "#ffd60080" / "#ff3b3080"（带 alpha 的 HALCON 颜色串）
+    static QString fillColor(Kind kind);     // 掩模 / 负区域的带 alpha HALCON 颜色串（20261028 ZJH P3-e：叠加令牌琥珀 / 红 + alpha 0x80）
 
     // 20260907 ZJH 四种图形（rect1/rect2/circle/polygon）→ HRegion 的唯一换算口子，FlowEditController::onRoiEdited
     // 的会话分支与本类以外都不重复这套 switch。roi 的键名约定见 ViewGeometry.h 顶部注释（drawingParamsToRoi

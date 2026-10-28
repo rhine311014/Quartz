@@ -1,5 +1,6 @@
 // 20261024 ZJH P2-a3 调机态左栏工位列表（见头文件）
 #include "SetupStationList.h"
+#include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "IconNames.h"   // 20261028 ZJH P3-b：「加工位」的加号图标名
 #include "Icons.h"       // 20261028 ZJH P3-b：themedIcon
 
@@ -47,6 +48,7 @@ SetupStationList::SetupStationList(QWidget* pParent) : QWidget(pParent) {
     pFoot->addWidget(m_pRename);
     m_pRemove = new QPushButton(tr("删除工位"), this);   // 20261024 ZJH 删选中的那一行
     m_pRemove->setToolTip(tr("删掉选中的工位（装配工位连它的位置工位一起删；同一流程其它配方里它的参数一并清掉）"));
+    setButtonTone(m_pRemove, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：删工位不可轻点——红描边红字（悬停红底白字）
     connect(m_pRemove, &QPushButton::clicked, this, [this] {
         const QString strName = currentStation();   // 20261024 ZJH 选中的那一行
         if (!strName.isEmpty()) emit removeClicked(strName);   // 20261024 ZJH 有才报

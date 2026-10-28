@@ -1,7 +1,9 @@
 // 20261015 ZJH Q13c-T4「配方参数和结果」页（见头文件）
 #include "ExposePage.h"
+#include "ThemedStyle.h"   // 20261028 ZJH P3-e（审核 V18）：烘进行内样式表的令牌色登记成跟主题（切主题重设）
 #include "SolutionInterface.h"   // exposeTypeName：类型列的写法
 #include "Theme.h"               // 主题令牌（标红、只读发灰）
+#include "ButtonTone.h"          // 20261028 ZJH P3-e（审核 V9）：「删除」危险语气
 
 #include <QComboBox>             // 20261015 ZJH Q13c 评审 B-I2：类型格的下拉
 #include <QHBoxLayout>
@@ -61,6 +63,7 @@ ExposePage::ExposePage(QWidget* pParent) : QWidget(pParent) {
     m_pBtnRemove = new QToolButton(this);  // 20261015 ZJH 「删除」按钮
     m_pBtnRemove->setText(tr("删除"));  // 20261015 ZJH 按钮文字
     m_pBtnRemove->setToolTip(tr("取消开放选中的那一项（PLC 地址表里那个位号会空出来，别的项不挪）"));  // 20261015 ZJH 悬停说清位号不前移
+    setButtonTone(m_pBtnRemove, ButtonTone::Danger);  // 20261028 ZJH P3-e（审核 V9）：取消开放（PLC 位号会空出来）不可轻点——红字（悬停红底白字）
     pBar->addWidget(m_pBtnAdd);  // 20261015 ZJH 添加在左
     pBar->addWidget(m_pBtnRemove);  // 20261015 ZJH 删除紧随其后
     pBar->addStretch(1);  // 20261015 ZJH 右边留弹性空白，按钮靠左
@@ -366,7 +369,8 @@ QString ExposePage::hintText() const { return m_pHint->text(); }
 // 20261015 ZJH 设说明行：出错标红
 void ExposePage::setHint(const QString& strText, bool bError) {
     m_pHint->setText(strText);  // 20261015 ZJH 换文字
-    m_pHint->setStyleSheet(bError ? QStringLiteral("color:%1;").arg(Theme::instance().tokens().colorNgText.name()) : QString());   // i18n: skip（样式）
+    if (bError) bindThemedColor(m_pHint, &ThemeTokens::colorNgText);   // 20261028 ZJH P3-e：红字登记成跟主题（审核 V18）
+    else clearThemedStyle(m_pHint);                                     // 20261028 ZJH 不是出错：清掉
 }
 
 // 20261015 ZJH 常态说明：没开放时教怎么开放；有开放时报数量、问题数与读不了的项

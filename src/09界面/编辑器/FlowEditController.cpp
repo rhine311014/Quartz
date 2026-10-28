@@ -1,4 +1,5 @@
 #include "FlowEditController.h"
+#include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "AsmSlots.h"   // 20261011 ZJH Q2a-T11 装配的位置工位 / 记录工位：固定节点与卡槽区节点加结构锁
 #include <QInputDialog>   // 20261011 ZJH Q2d-T10：改群组名
 #include <QSet>   // 20260926 ZJH B5 后半：这一轮结果里有的图键
@@ -2944,6 +2945,7 @@ FlowEditController::DraftChoice FlowEditController::askDraft() {
     box.setInformativeText(tr("再试一次 = 重新写进方案；丢弃 = 退回方案里现在那一份；取消 = 留在这里继续改。"));
     QPushButton* pApply   = box.addButton(tr("再试一次"), QMessageBox::AcceptRole);
     QPushButton* pDiscard = box.addButton(tr("丢弃"), QMessageBox::DestructiveRole);
+    setButtonTone(pDiscard, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：丢弃改动（唯一会真弄丢工作的选项）不可轻点——红描边红字（悬停红底白字）
     QPushButton* pCancel  = box.addButton(tr("取消"), QMessageBox::RejectRole);
     box.setDefaultButton(pApply);
     box.setEscapeButton(pCancel);

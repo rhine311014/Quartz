@@ -1,6 +1,7 @@
 // 20260925 ZJH B7：配方对比（见 RecipeDiffPanel.h 头注）；20261027 ZJH P2-h1：对话框改成页里的一块
 #include "RecipeDiffPanel.h"
 #include "Theme.h"   // 整节点那几行用警示字色
+#include "ThemedStyle.h"   // 20261028 ZJH P3-e 评审（审核 V18）：页脚次要字色跟主题
 
 #include <QCheckBox>
 #include <QHBoxLayout>
@@ -69,7 +70,7 @@ RecipeDiffPanel::RecipeDiffPanel(QWidget* pParent) : QWidget(pParent) {
                                             "没设定过的节点按缺省跑，只标一行、不逐项比。显示档与按钮不参与比较。"), this);
     pFoot->setTextFormat(Qt::MarkdownText);
     pFoot->setWordWrap(true);
-    pFoot->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorTextDim.name()));
+    bindThemedColor(pFoot, &ThemeTokens::colorTextDim);   // 20261028 ZJH P3-e 评审（审核 V18）：次要字色跟主题
     pRoot->addWidget(pFoot);
 
     auto* pRow = new QHBoxLayout();

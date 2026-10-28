@@ -3,6 +3,7 @@
 
 #include "Solution.h"   // 20261026 ZJH 方案（相机参数的方案值）
 #include "Theme.h"      // 20261026 ZJH 评审 I3：页脚出错标红（取 NG 文字色，同设备窗口）
+#include "ThemedStyle.h"   // 20261028 ZJH P3-e 评审（审核 V18）：出错红字登记成跟主题
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -159,7 +160,9 @@ void SourceCameraPanel::setModel(const Model& model, const vision::Solution& sol
 void SourceCameraPanel::setStatus(const QString& strText, bool bError) {
     m_pLblStatus->setText(strText);   // 20261026 ZJH 这一句
     // 20261026 ZJH 评审 I3：出错标红（取 NG 文字色，同设备窗口的页脚）；其余跟主题
-    m_pLblStatus->setStyleSheet(bError ? QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorNgText.name()) : QString());
+    // 20261028 ZJH P3-e 评审（审核 V18）：登记成跟主题（原来烘死当时的令牌色）
+    if (bError) bindThemedColor(m_pLblStatus, &ThemeTokens::colorNgText);
+    else clearThemedStyle(m_pLblStatus);
 }
 
 QString SourceCameraPanel::statusText() const { return m_pLblStatus->text(); }   // 20261026 ZJH 页脚此刻

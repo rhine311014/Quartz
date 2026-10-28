@@ -1,5 +1,7 @@
 // 20261010 ZJH Q1-14 拍照位置表（见头文件）
 #include "AsmPositionTable.h"
+#include "ThemedStyle.h"   // 20261028 ZJH P3-e（审核 V18）：烘进行内样式表的令牌色登记成跟主题（切主题重设）
+#include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "AsmCreate.h"     // 20261013 ZJH Q9b 评审 B-M4：asmPairPoint（换回目标 / 对象补缺伴的点号）
 #include "AsmTrunk.h"      // positionStationName：新行的位置工位名
 #include "ElidedChip.h"    // 会让路的 chip：状态行
@@ -111,6 +113,7 @@ AsmPositionTable::AsmPositionTable(QWidget* pParent) : QWidget(pParent) {
     connect(m_pAdd, &QPushButton::clicked, this, [this] { addRow(); });
     pBtns->addWidget(m_pAdd);
     m_pRemove = new QPushButton(tr("删这一行"), m_pBody);
+    setButtonTone(m_pRemove, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：删行不可轻点——红描边红字（悬停红底白字）
     m_pRemove->setToolTip(tr("删选中的那一行（没选中删最后一行；至少留 1 行）：点一下待确认，3 秒内再点一次才删"));
     connect(m_pRemove, &QPushButton::clicked, this, &AsmPositionTable::onRemoveClicked);   // 20261011 ZJH Q2a-T11（Q1 M10）再点一次确认
     pBtns->addWidget(m_pRemove);
@@ -417,10 +420,9 @@ void AsmPositionTable::refreshButtons() {
 }
 
 void AsmPositionTable::setStatus(const QString& strText, bool bError) {
-    const ThemeTokens& t = Theme::instance().tokens();   // 20261010 ZJH 主题
     m_pStatus->setChipText(strText);
     m_pStatus->setToolTip(strText);
-    m_pStatus->setStyleSheet(QStringLiteral("color:%1;").arg((bError ? t.colorNgText : t.colorTextDim).name()));   // i18n: skip（样式）
+    bindThemedColor(m_pStatus, bError ? &ThemeTokens::colorNgText : &ThemeTokens::colorTextDim);   // i18n: skip（样式）；20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
 }
 
 QString AsmPositionTable::newRowName() const {
@@ -611,17 +613,17 @@ void AsmPositionTable::onRemoveClicked() {
 }
 
 void AsmPositionTable::setRemoveArmed(int nRow) {
-    const ThemeTokens& t = Theme::instance().tokens();   // 20261011 ZJH 主题
+    // 20261028 ZJH P3-e：不再取主题令牌——待确认改用按钮语气（样式表按令牌给），不再自己拼字色
     m_nArmedRow = nRow;
     if (nRow >= 0 && nRow < m_vecRows.size()) {
         // 20261011 ZJH 待确认：按钮换字换色，3 秒不点作废（不弹窗，用户 09-30「主界面就地」）
         m_pRemove->setText(tr("再点一次删除「%1」").arg(m_vecRows.at(nRow).strName));
-        m_pRemove->setStyleSheet(QStringLiteral("color:%1;").arg(t.colorWarnText.name()));   // i18n: skip（样式）
+        setButtonTone(m_pRemove, ButtonTone::Stop);   // 20261028 ZJH P3-e（审核 V9）：待确认 = 红实心白字（原来自己染琥珀字，切主题不换）
         m_pArm->start();
     } else {
         m_nArmedRow = -1;
         m_pRemove->setText(tr("删这一行"));
-        m_pRemove->setStyleSheet(QString());
+        setButtonTone(m_pRemove, ButtonTone::Danger);   // 20261028 ZJH P3-e：撤了待确认，回平时的红描边
         m_pArm->stop();
     }
 }

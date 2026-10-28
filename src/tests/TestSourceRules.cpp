@@ -656,8 +656,10 @@ TEST_CASE("P3-b no emoji or glyph icons in UI string literals") {
         {QStringLiteral("运行画面/LineStateView.cpp|✕"), QStringLiteral("运行 chip 的状态字（出错），TestLineStateView 钉住")},
         {QStringLiteral("运行画面/TopBar.cpp|●"), QStringLiteral("顶栏运行 chip 没接产线视图时的圆点字（与 LineStateView 同一套；顶栏由 P3-c 收口，本条不动）")},
         {QStringLiteral("运行画面/TopBar.cpp|○"), QStringLiteral("同上（停着）")},
+        {QStringLiteral("运行画面/TopBar.cpp| ▾"), QStringLiteral("运行 chip 末尾的菜单箭头（界面 P1-d：点开有接管 / 复位 / 停机）；chip 只显示纯文字、左边图标位给了状态，箭头只能写在字里")},   // 20261028 ZJH P3-b2 评审补的结尾符号类
     };
-    const QString strLead = QStringLiteral("＋‹›↳✓✕×◆◇□○◯◎△▶◀▸●");   // 20261028 ZJH (b) 类：当图标用的前导符号
+    // 20261028 ZJH (b) 类：当图标用的前导符号（评审补了 ↶ ↷ ⟳ ■ ◉）
+    const QString strLead = QStringLiteral("＋‹›↳✓✕×◆◇□○◯◎△▶◀▸●↶↷⟳■◉");
     // 20261028 ZJH 把 \uXXXX / \UXXXXXXXX 转义还原成字（免得写成转义绕过规则）；别的转义照原样
     auto fnDecode = [](const QString& strRaw) {
         QString strOut;   // 20261028 ZJH 还原后的文字
@@ -692,6 +694,10 @@ TEST_CASE("P3-b no emoji or glyph icons in UI string literals") {
         for (const QChar cLead : strLead) {   // 20261028 ZJH (b) 类
             if (strLit == QString(cLead) || strLit.startsWith(QString(cLead) + QLatin1Char(' '))) return true;   // 20261028 ZJH 就是它 / 它 + 空格开头
         }
+        // 20261028 ZJH P3-b2 评审：(c) 类——结尾挂一个方向 / 展开符号当图标（「下一页 ▶」「高级（3 项）▸」），换回去照样拦
+        for (const QChar cTrail : QStringLiteral("▶◀▸▾▴▲▼")) {
+            if (strLit.size() > 1 && strLit.endsWith(cTrail)) return true;
+        }
         return false;   // 20261028 ZJH 不违规
     };
     // 20261028 ZJH 判据自检（变异复核：仓里已经没有违例时，判据被改坏了整条用例照样绿——拿已知的好坏样本钉住它）
@@ -702,11 +708,14 @@ TEST_CASE("P3-b no emoji or glyph icons in UI string literals") {
     CHECK_FALSE(fnBad(QStringLiteral("配方 A → B")));   // 20261028 ZJH 句中箭头是排版，不算
     CHECK_FALSE(fnBad(QStringLiteral("−1")));           // 20261028 ZJH 数字的负号不算
     CHECK_FALSE(fnBad(QStringLiteral("3×2")));          // 20261028 ZJH 乘号不在开头、后面没空格：不算
+    CHECK(fnBad(QStringLiteral("下一页 ▶")));           // 20261028 ZJH 评审：结尾挂符号
+    CHECK(fnBad(QStringLiteral("高级（%1 项）▸")));      // 20261028 ZJH 评审：结尾挂符号（无空格）
+    CHECK(fnBad(QStringLiteral("↶ 撤销")));             // 20261028 ZJH 评审：补进前导集合的
     const QString strUiRoot = srcRoot() + QStringLiteral("/09界面");   // 20261028 ZJH 界面层源码目录
     QSet<QString> setFound;   // 20261028 ZJH 扫到的违例（键同例外清单）
     int nFiles = 0;           // 20261028 ZJH 扫了几个文件（防目录读空了假绿）
-    QDirIterator it(strUiRoot, {QStringLiteral("*.cpp")}, QDir::Files, QDirIterator::Subdirectories);
-    while (it.hasNext()) {   // 20261028 ZJH 逐个 .cpp
+    QDirIterator it(strUiRoot, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);   // 20261028 ZJH 评审：头文件里的内联字面量也扫
+    while (it.hasNext()) {   // 20261028 ZJH 逐个源文件
         const QString strPath = it.next();   // 20261028 ZJH 绝对路径
         QFile f(strPath);
         if (!f.open(QIODevice::ReadOnly)) continue;   // 20261028 ZJH 读不了：跳过（下面按文件数兜底）
@@ -720,4 +729,50 @@ TEST_CASE("P3-b no emoji or glyph icons in UI string literals") {
     REQUIRE(nFiles > 100);   // 20261028 ZJH 读到了整个界面层
     const QStringList lstAllowedKeys = mapAllowed.keys();   // 20261028 ZJH 例外的键
     checkAgainstExceptions(setFound, QSet<QString>(lstAllowedKeys.cbegin(), lstAllowedKeys.cend()), "P3-b 界面字面量里的图标字");
+}
+
+// 20261028 ZJH P3-e 视觉体系（设计 2026-10-28-quartz-p3-visual-system-design.md §1.2 §5，审核 V8）：界面代码（src/09界面 下、主题/ 以外）不写颜色字面量——
+// 状态色、横幅色、叠加色一律从令牌取（ThemeTokens：colorOk / colorNg / colorOkText / colorNgText / colorWarnText / colorBanner* / colorOverlay* ……）。
+// 原来设备页一套 GitHub / Bootstrap 色、设计器控件缺省 MERLIC 色、区域编辑写死的红黄，各管各的，切深浅也不跟。拦两类（注释里的不算）：
+//   (a) 代码或字符串里的 #rrggbb / #rrggbbaa 十六进制颜色；
+//   (b) Qt 的具名颜色 Qt::red / green / blue / magenta / cyan / yellow / darkGreen / darkRed。
+// 故意留着的逐条列在例外清单里（文件 | 原文 → 理由），消掉一条删一条
+// 20261028 ZJH P3-e 评审：本规则的范围只到上面两类。不拦：HALCON 颜色名字符串（SetColor("yellow") 回落、"black" 衬边）、
+// QColor(r, g, b[, a]) 数字构造（如叠加黑衬 QColor(0, 0, 0, 230)）、样式串里的 rgb() / rgba()（目前仓里没有）——这几类靠评审看
+TEST_CASE("P3-e no colour literals in UI code outside the theme") {
+    // 20261028 ZJH 例外清单：键 = 相对 src/09界面 的路径 +「|」+ 命中的原文；值 = 为什么留着（只给人看，比对只用键）。新加的要写清理由
+    const QHash<QString, QString> mapAllowed{
+        {QStringLiteral("布局/UiEditSession.cpp|#1e88e5"), QStringLiteral("颜色写错时的提示语里举的格式示例（「颜色要写成 #rrggbb（如 #1e88e5）」），是给人看的字，不是界面配色")},
+    };
+    static const QRegularExpression s_reHex(QStringLiteral("#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?(?![0-9A-Za-z_])"));   // 20261028 ZJH (a) 类：6 / 8 位十六进制，后面不能再接字母数字
+    static const QRegularExpression s_reNamed(QStringLiteral("\\bQt::(?:red|green|blue|magenta|cyan|yellow|darkGreen|darkRed)\\b"));   // 20261028 ZJH (b) 类：具名颜色
+    // 20261028 ZJH 一段代码里命中的原文（a 类扫保留字符串的那份、b 类扫纯代码那份；注释两份里都已换成空格）
+    auto fnHits = [](const Lexed& lx) {
+        QStringList lst;   // 20261028 ZJH 命中的原文
+        for (auto it = s_reHex.globalMatch(lx.codeKeepStrings); it.hasNext();) lst << it.next().captured(0);   // 20261028 ZJH 十六进制颜色（多在字符串里）
+        for (auto it = s_reNamed.globalMatch(lx.codeNoStrings); it.hasNext();) lst << it.next().captured(0);   // 20261028 ZJH 具名颜色（只认代码）
+        return lst;   // 20261028 ZJH 交回
+    };
+    // 20261028 ZJH 判据自检（变异复核：仓里没有违例时判据被改坏了用例照样绿——拿已知样本钉住它）
+    CHECK(fnHits(lex(QStringLiteral("p->setStyleSheet(\"color: #d9534f;\");"))) == QStringList{QStringLiteral("#d9534f")});   // 20261028 ZJH 字符串里的 6 位
+    CHECK(fnHits(lex(QStringLiteral("return QStringLiteral(\"#ff3b3080\");"))) == QStringList{QStringLiteral("#ff3b3080")});   // 20261028 ZJH 带 alpha 的 8 位
+    CHECK(fnHits(lex(QStringLiteral("pen.setColor(Qt::magenta);"))) == QStringList{QStringLiteral("Qt::magenta")});              // 20261028 ZJH 具名颜色
+    CHECK(fnHits(lex(QStringLiteral("x = 1;   // 原来是 #6e7681 与 Qt::red"))).isEmpty());                                       // 20261028 ZJH 注释里的不算
+    CHECK(fnHits(lex(QStringLiteral("#include \"Theme.h\"\nQFrame#wsPanel{} tr(\"#rrggbb\"); Qt::redirect;"))).isEmpty());   // 20261028 ZJH 预处理、对象名、格式说明、更长的标识符都不算
+    const QString strUiRoot = srcRoot() + QStringLiteral("/09界面");   // 20261028 ZJH 界面层源码目录
+    QSet<QString> setFound;   // 20261028 ZJH 扫到的违例（键同例外清单）
+    int nFiles = 0;           // 20261028 ZJH 扫了几个文件（防目录读空了假绿）
+    QDirIterator it(strUiRoot, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);   // 20261028 ZJH 头文件里的内联代码也扫
+    while (it.hasNext()) {   // 20261028 ZJH 逐个源文件
+        const QString strPath = it.next();   // 20261028 ZJH 绝对路径
+        const QString strRel = QDir(strUiRoot).relativeFilePath(strPath);   // 20261028 ZJH 相对 09界面 的路径
+        if (strRel.startsWith(QStringLiteral("主题/"))) continue;   // 20261028 ZJH 主题目录就是定义令牌值的地方：不扫
+        QFile f(strPath);
+        if (!f.open(QIODevice::ReadOnly)) continue;   // 20261028 ZJH 读不了：跳过（下面按文件数兜底）
+        ++nFiles;
+        for (const QString& strHit : fnHits(lex(QString::fromUtf8(f.readAll())))) setFound.insert(strRel + QLatin1Char('|') + strHit);   // 20261028 ZJH 记下违例
+    }
+    REQUIRE(nFiles > 100);   // 20261028 ZJH 读到了整个界面层
+    const QStringList lstAllowedKeys = mapAllowed.keys();   // 20261028 ZJH 例外的键
+    checkAgainstExceptions(setFound, QSet<QString>(lstAllowedKeys.cbegin(), lstAllowedKeys.cend()), "P3-e 界面代码里的颜色字面量");
 }

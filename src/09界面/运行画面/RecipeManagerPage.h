@@ -16,6 +16,9 @@ class ToolRegistry;
 
 namespace quartz::ui {
 
+// 20261028 ZJH P3-b2 评审：配方列表行首状态图标（纯函数，用例直接调）——撞号 > 正在跑 > 缺省 > 普通（同一份既在跑又是缺省时显示播放，字里仍写「缺省」）
+const char* recipeRowIconName(bool bNoConflict, bool bCurrent, bool bDefault);
+
 class RecipeDiffPanel;
 class RecipePushPanel;
 

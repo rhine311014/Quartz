@@ -14,7 +14,9 @@
 // 分层与判定页/区域页一致：哪一步算做完、为什么、能不能收尾，全在 ModelSetup（纯函数，有用例）；
 // 本类不认识 Solution 也不认识 ToolRegistry——内容由窗口喂进来（setSteps），按钮只发信号
 #include "ModelSetup.h"
+#include "ThemeTokens.h"   // 20261028 ZJH P3-e：圆点记令牌成员指针
 
+#include <QColor>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -76,7 +78,10 @@ private:
         QLabel*      pLabel = nullptr;   // 「② 框出模型区」
         QLabel*      pWhy   = nullptr;   // 一句人话
         QPushButton* pGo    = nullptr;   // 「去做」
+        QColor ThemeTokens::* pDotTone = &ThemeTokens::colorTextDim;   // 20261028 ZJH P3-e：圆点用哪个令牌色（存令牌不存颜色，切主题按新令牌重画）
     };
+    // 20261028 ZJH P3-e：按 r.pDotTone 取当前主题的颜色画这一行的实心圆点（setSteps 与切主题共用）
+    void paintDot(Row& r);
     Row          m_arrRows[5];
     // 20260919 ZJH 行下标 → 步骤键。按钮的信号在构造时就按**行下标**接死了，点击时要把下标翻回键；
     // 每次 setSteps 重连信号的话，一次点击会发出 N 份（刷新过 N 次就跑 N 遍训练）

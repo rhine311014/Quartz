@@ -4,8 +4,10 @@
 // 方案）。而它出错的后果是最坏的那一档——产线停着、方案半旧不新、界面上却只有一句"换型失败"。
 // 把装配器那三件事做成注入的回调之后，这些局面在测试里三行就能造出来。
 //
-// 本文件只依赖 QtCore + vision，测试进程只有 QCoreApplication 也能跑。
+// 本文件只依赖 QtCore + vision，测试进程只有 QCoreApplication 也能跑（20261028 ZJH P3-b2：另引 RecipeManagerPage.h 只为配方行图标名那个纯函数，不建控件）。
 #include <doctest/doctest.h>
+#include "IconNames.h"         // 20261028 ZJH P3-b2 评审
+#include "RecipeManagerPage.h"  // 20261028 ZJH P3-b2 评审：recipeRowIconName
 
 #include "RecipeManager.h"
 #include <QCoreApplication>
@@ -1612,4 +1614,13 @@ TEST_CASE("A3 new recipe copy: the AI tool's model directory is not copied, its 
     CHECK(ps.value(QStringLiteral("confidenceMin")).toDouble() == doctest::Approx(0.75));
     // 20261027 ZJH 当前方案（旧配方那份）不动
     CHECK(sol.stations.value(0).flow.nodes.value(0).params.value(QStringLiteral("modelDir")).toString() == QStringLiteral("D:/packages/cls_v3"));
+}
+
+// 20261028 ZJH P3-b2 评审：配方列表行首状态图标——撞号 > 正在跑 > 缺省 > 普通
+TEST_CASE("P3-b2 recipe row icon: conflict beats running beats default beats plain") {
+    using namespace quartz::ui;
+    CHECK(QString::fromLatin1(recipeRowIconName(true, true, true)) == QString::fromLatin1(icons::kAlarm));
+    CHECK(QString::fromLatin1(recipeRowIconName(false, true, true)) == QString::fromLatin1(icons::kPlay));
+    CHECK(QString::fromLatin1(recipeRowIconName(false, false, true)) == QString::fromLatin1(icons::kStar));
+    CHECK(QString::fromLatin1(recipeRowIconName(false, false, false)) == QString::fromLatin1(icons::kRecipe));
 }

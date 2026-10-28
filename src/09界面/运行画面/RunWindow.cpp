@@ -1,4 +1,6 @@
 ﻿#include "RunWindow.h"
+#include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
+#include "ThemedStyle.h"  // 20261028 ZJH P3-e 评审（审核 V18）：整线判定条的 OK / NG 字色跟主题
 #include "ToolFlowView.h"    // 20261021 ZJH Q17-P3：上下限进工具流程区页签
 #include "ToolWorkspace.h"   // 20261011 ZJH Q2b：预览条放进工作区的图像位
 #include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
@@ -600,6 +602,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         // 20260916 ZJH 按钮显式给中文：进程没装 Qt 翻译，标准按钮是英文 Yes/No
         QMessageBox box(QMessageBox::Question, tr("退出 Quartz"), tr("确定退出？运行中的工位会停下来。"), QMessageBox::NoButton, this);
         QPushButton* pQuit = box.addButton(tr("退出"), QMessageBox::AcceptRole);
+        setButtonTone(pQuit, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：退出会停下运行中的工位——红描边红字
         QPushButton* pStay = box.addButton(tr("取消"), QMessageBox::RejectRole);
         box.setDefaultButton(pStay);
         box.exec();
@@ -1280,8 +1283,9 @@ void RunWindow::onRemoveStationClicked(const QString& strStation) {
     box.setWindowTitle(tr("删除工位"));
     box.setIcon(QMessageBox::Warning);
     box.setText(bAsm ? tr("删除对位工位「%1」和它的拍照位置工位？").arg(strName) : tr("删除工位「%1」？").arg(strName));
-    box.setInformativeText(tr("它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。删错了可以在顶栏「撤销」撤回。"));   // 20261028 ZJH P3-b：顶栏撤销按钮已不带 ↶ 字，说法跟着改
+    box.setInformativeText(tr("它的工具流程一起删掉；同一流程的其它配方里它的参数也会清掉。模板与标定目录留在盘上。删错了可以在顶栏的撤销按钮（Ctrl+Z）撤回。"));   // 20261028 ZJH P3-b：顶栏撤销按钮已不带 ↶ 字，说法跟着改
     QPushButton* pGo = box.addButton(tr("删除"), QMessageBox::DestructiveRole);
+    setButtonTone(pGo, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：删工位不可轻点——红描边红字（悬停红底白字）
     QPushButton* pCancel = box.addButton(tr("取消"), QMessageBox::RejectRole);
     box.setDefaultButton(pCancel);
     box.setEscapeButton(pCancel);
@@ -1327,7 +1331,7 @@ void RunWindow::hintUndoable(const QString& strText, int nMs, bool bRecorded) {
     m_pFooter->showHintAction(strText, nMs, tr("撤销这一步"), [this, nIndex, strStep] {
         if (m_pUndoSession) m_pUndoSession->flushPending();   // 20261025 ZJH P2-b3：设备窗口防抖中的改动先落盘——落下来了栈顶就不是它，下面照常说「又做了别的」
         if (!m_pUndoSession || m_pUndoSession->stack()->index() != nIndex || m_pUndoSession->undoText() != strStep) {
-            m_pFooter->showHint(tr("这一步之后又做了别的：用顶栏「撤销」一步步撤"), 6000);   // 20261025 ZJH 栈顶不是它了：不替人跳着撤；20261028 ZJH P3-b：按钮已不带 ↶ 字
+            m_pFooter->showHint(tr("这一步之后又做了别的：用顶栏的撤销按钮（Ctrl+Z）一步步撤"), 6000);   // 20261025 ZJH 栈顶不是它了：不替人跳着撤；20261028 ZJH P3-b：按钮已不带 ↶ 字
             return;
         }
         undoRedo(true);
@@ -1521,13 +1525,14 @@ void RunWindow::reloadRecipePage() {
         auto* pItem = new QListWidgetItem(strText, pList);
         // 20261028 ZJH P3-b 视觉体系：行首一枚图标说这份配方的状态（原字里的 ★ ⚠）——撞号（警示琥珀）> 正在跑（OK 绿）> 缺省（强调色星）> 其余（次要色配方图标），
         // 每行都有图标、字才对得齐
-        const char* szRecipeIcon = info.bNoConflict ? icons::kAlarm : (bCurrent ? icons::kPlay : (bDefault ? icons::kStar : icons::kRecipe));   // 20261028 ZJH 状态 → 图标
+        const char* szRecipeIcon = recipeRowIconName(info.bNoConflict, bCurrent, bDefault);   // 20261028 ZJH 状态 → 图标
         const IconTone toneRecipe = info.bNoConflict ? IconTone::Warn : (bCurrent ? IconTone::Ok : (bDefault ? IconTone::Accent : IconTone::Dim));   // 20261028 ZJH 状态 → 语气
         pItem->setIcon(themedIcon(QString::fromLatin1(szRecipeIcon), toneRecipe));
         pItem->setData(Qt::UserRole, info.strPath);
         pItem->setData(Qt::UserRole + 1, bCurrent);
         pItem->setData(Qt::UserRole + 2, bDefault);
         pItem->setData(Qt::UserRole + 3, info.bNoConflict);
+        pItem->setData(Qt::UserRole + 4, QString::fromLatin1(szRecipeIcon));   // 20261028 ZJH P3-b2 评审：行首图标名（用例按它认是哪一枚）
         // 20260922 ZJH 正在跑的那份**置灰而不是藏起来**：灰掉的是编辑权，不是信息
         // 20261028 ZJH P3-a 评审：原取调色板的禁用字色——P3-a 起那一档改成比次要字再暗（对面板 ~3:1），而这一行恰是现场最要读的；
         // 改显式取次要字令牌（对面板 6.5 / 5.9，与原来的观感一致）
@@ -2120,7 +2125,7 @@ void RunWindow::setLineVerdictStations(const QStringList& lstStations, quint64 n
     const bool bShow = lstStations.size() >= 2 && !(m_pLinkStrip && m_pLinkStrip->isVisibleTo(this));   // 20261026 ZJH 两个及以上、主从横栏没露
     m_pLineVerdictBar->setChipText(bShow ? tr("整线：等第一件（%1）").arg(lstStations.join(tr("、"))) : QString());   // 20261026 ZJH 开线清零后的样子
     if (m_nLineVerdictStyle != -1) {   // 20261026 ZJH 还没有结论：跟主题（之前着过色才重设）
-        m_pLineVerdictBar->setStyleSheet(QString());
+        clearThemedStyle(m_pLineVerdictBar);   // 20261028 ZJH P3-e 评审：清掉（以后切主题也不再设）
         m_nLineVerdictStyle = -1;
     }
     m_pLineVerdictHost->setVisible(bShow);   // 20261026 ZJH 露 / 藏
@@ -2139,8 +2144,11 @@ void RunWindow::setLineVerdict(const vision::LineVerdict& v, quint64 nPass, quin
     m_pLineVerdictBar->setChipText(quartz::ui::lineVerdictBarText(v, nPass, nTotal));   // 20261026 ZJH 这一件
     const int nStyle = v.bOk ? 1 : 0;   // 20261026 ZJH 这一件的配色
     if (nStyle != m_nLineVerdictStyle) {   // 20261026 ZJH 评审 M2：翻转了才重设（setStyleSheet 每次都会重新 polish）
-        const ThemeTokens& t = Theme::instance().tokens();   // 20261026 ZJH 主题色
-        m_pLineVerdictBar->setStyleSheet(QStringLiteral("#lineVerdictBar { color: %1; font-weight: bold; }").arg((v.bOk ? t.colorOkText : t.colorNgText).name()));   // 20261026 ZJH OK 绿、NG 红
+        const bool bOk = v.bOk;   // 20261028 ZJH 这一件 OK 否（按值捕获进生成函数）
+        // 20261026 ZJH OK 绿、NG 红。20261028 ZJH P3-e 评审（审核 V18）：登记成跟主题——原来只在结论翻转时重设，切主题后连续同结论会一直停在旧主题的字色
+        bindThemedStyle(m_pLineVerdictBar, [bOk](const ThemeTokens& t) {
+            return QStringLiteral("#lineVerdictBar { color: %1; font-weight: bold; }").arg((bOk ? t.colorOkText : t.colorNgText).name());   // i18n: skip（样式表）
+        });
         m_nLineVerdictStyle = nStyle;
     }
     m_pLineVerdictHost->show();   // 20261026 ZJH 露
