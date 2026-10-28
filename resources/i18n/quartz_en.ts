@@ -25614,8 +25614,8 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
             <translation>Recipe —</translation>
         </message>
         <message>
-            <source>＋ 新建装配工位</source>
-            <translation>+ New assembly station</translation>
+            <source>新建装配工位</source>
+            <translation>New assembly station</translation>
         </message>
         <message>
             <source>新建装配工位：选模板与平台 → 生成主干 → 标定 → 一键调优与试跑，四步做完出现在工作台</source>
@@ -25672,6 +25672,10 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
         <message>
             <source>真发已开 · %1</source>
             <translation>Live send on · %1</translation>
+        </message>
+        <message>
+            <source>切换深色 / 浅色主题</source>
+            <translation>Switch dark / light theme</translation>
         </message>
         <message>
             <source>装配向导：%1</source>
@@ -34739,6 +34743,10 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Dropped frames %1</translation>
         </message>
         <message>
+            <source>相机 —</source>
+            <translation>Camera —</translation>
+        </message>
+        <message>
             <source>件号 —</source>
             <translation>Part —</translation>
         </message>
@@ -38529,6 +38537,10 @@ Recipe result "%2"</translation>
             <translation>Recipe management: save as new, rename, delete</translation>
         </message>
         <message>
+            <source>配方管理</source>
+            <translation>Recipe management</translation>
+        </message>
+        <message>
             <source>新建方案…</source>
             <translation>New solution…</translation>
         </message>
@@ -38553,12 +38565,12 @@ Recipe result "%2"</translation>
             <translation>Setup mode: edit parameters on the tool board and build the flow in the tool flow</translation>
         </message>
         <message>
-            <source>↶ 撤销</source>
-            <translation>↶ Undo</translation>
+            <source>撤销</source>
+            <translation>Undo</translation>
         </message>
         <message>
-            <source>↷ 重做</source>
-            <translation>↷ Redo</translation>
+            <source>重做</source>
+            <translation>Redo</translation>
         </message>
         <message>
             <source>启动</source>
@@ -38653,6 +38665,10 @@ Recipe result "%2"</translation>
             <translation>System settings: auto-run, storage and image saving (record database / save conditions / disk cleanup / export), users, logs and diagnostic package</translation>
         </message>
         <message>
+            <source>切换深色 / 浅色主题</source>
+            <translation>Switch dark / light theme</translation>
+        </message>
+        <message>
             <source>退出</source>
             <translation>Exit</translation>
         </message>
@@ -38677,8 +38693,8 @@ Recipe result "%2"</translation>
             <translation>The solution is password protected: entering setup, editing templates, opening template settings in production and comparing recipes require the password</translation>
         </message>
         <message>
-            <source>⚠ 报警 %1</source>
-            <translation>⚠ Alarms %1</translation>
+            <source>报警 %1</source>
+            <translation>Alarms %1</translation>
         </message>
         <message>
             <source>%1 条报警没确认：点这里查看并确认</source>
@@ -38725,10 +38741,6 @@ Click → back to Live</translation>
         <message>
             <source>停止</source>
             <translation>Stop</translation>
-        </message>
-        <message>
-            <source>相机 —</source>
-            <translation>Camera —</translation>
         </message>
         <message>
             <source>＋ 新建配方…</source>

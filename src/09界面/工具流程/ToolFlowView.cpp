@@ -542,10 +542,10 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     fnShortcut(keys::redo(), false);
     fnShortcut(keys::redoAlt(), false);
     // 20261011 ZJH 滚动区底色与画布一致（画布比视口小时四周不露出别的颜色）；换主题重画
+    // 20261028 ZJH P3-a 评审：原来改视口调色板。P3-a 起应用样式表把滚动区视口设成透明（滚动区不再在面板里挖一块页面色的深坑），
+    // 样式表一旦命中就盖掉调色板——改用视口自己的样式表（控件自己的样式表优先于应用样式表）
     auto fnBg = [this] {
-        QPalette pal = m_pScroll->viewport()->palette();
-        pal.setColor(QPalette::Window, Theme::instance().tokens().colorCanvasBg);
-        m_pScroll->viewport()->setPalette(pal);
+        m_pScroll->viewport()->setStyleSheet(QStringLiteral("background-color: %1;").arg(Theme::instance().tokens().colorCanvasBg.name()));
         m_pScroll->viewport()->setAutoFillBackground(true);
         m_pCanvas->update();
     };

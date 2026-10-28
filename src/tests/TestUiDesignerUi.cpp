@@ -106,6 +106,18 @@
 #include "LogPanel.h"           // 20261022 ZJH 界面 P1-b：日志面板（单独摆：核换父到中央区）
 #include "SideTabsPanel.h"      // 20261022 ZJH 界面 P1-b 被测：右栏页签
 #include "TopBar.h"             // 20261022 ZJH 界面 P1-b / P1-d 被测：报警徽标、「单次」
+#include "ElidedChip.h"         // 20261028 ZJH P3-c：顶栏里不该再有相机 chip
+#include "QuartzStyle.h"        // 20261028 ZJH P3-d：代理样式
+#include "Theme.h"              // 20261028 ZJH P3-d：样式表与令牌
+#include <QCheckBox>            // 20261028 ZJH P3-d
+#include <QRadioButton>         // 20261028 ZJH P3-d
+#include <QTreeWidget>          // 20261028 ZJH P3-d
+#include <QVBoxLayout>          // 20261028 ZJH P3-d
+#include "IconNames.h"          // 20261028 ZJH P3 评审：图标名
+#include "Icons.h"              // 20261028 ZJH P3 评审：themedIcon
+#include <QSettings>            // 20261028 ZJH P3 评审：切主题前把设置换到临时目录
+#include <QTemporaryDir>
+#include <QFrame>               // 20261028 ZJH P3-c：组间竖线
 #include "UndoSession.h"        // 20261025 ZJH P2-b1 被测：方案会话的撤销栈（场景 undo）
 #include "FlowGroups.h"         // 20261025 ZJH P2-b1：场景 undocmds 读组出来的群组名
 #include <QUndoStack>             // 20261025 ZJH P2-b1：场景 undo 往摘下来的会话栈里推一步
@@ -4824,6 +4836,222 @@ int scenarioUiP1() {
     return g_nFails;
 }
 
+// 20261028 ZJH P3 评审：子进程里要切主题（Theme::apply 会写「ui/theme」设置）——先把设置换到临时目录的 ini、临时作用域，绝不写用户的注册表
+void p3UseTempThemeSettings() {
+    static QTemporaryDir* s_pDir = new QTemporaryDir();   // 20261028 ZJH 进程内常驻（子进程收尾一把杀）
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, s_pDir->path());
+    Theme::setSettingsScope(QStringLiteral("QuartzTest"), QStringLiteral("P3Theme"));
+}
+
+// ============================================================================
+// 20261028 ZJH P3-c 场景 p3c（设计 docs/superpowers/specs/2026-10-28-quartz-p3-visual-system-design.md §3，用户选原型 A）：
+// 顶栏分三组（四条竖线）；撤销 / 重做 / 配方管理 / 登录 / 系统设置 / 主题 / 退出只留图标、都有提示与无障碍名；启停按钮启动绿、停止红；
+// 相机格在底栏、顶栏没有；调机态页面入口并成一组、按下的是当前页（主色）；顶栏按钮的字里不再有 ↶ ↷ ☾ ☀ ⚠ 这类字形
+// ============================================================================
+int scenarioTopBarP3c() {
+    auto* pRig = new DesignUiRig();   // 20261028 ZJH 故意不释放（进程收尾一把杀）
+    expect(pRig->setUp(), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();
+    pump(200);
+    auto* pBar = pWin->findChild<TopBar*>();
+    auto* pFooter = pWin->findChild<StatusFooter*>();
+    expect(pBar && pFooter, "top bar and footer exist");
+    if (!pBar || !pFooter) return g_nFails;
+    // ---- ① 四条组间竖线 ----
+    const QList<QFrame*> lstSeps = pBar->findChildren<QFrame*>(QStringLiteral("tbSep"));
+    expect(lstSeps.size() == 4, "the top bar has four group separators", QString::number(lstSeps.size()));
+    // ---- ② 只留图标的按钮 ----
+    for (const char* szName : {"tbUndo", "tbRedo", "tbRecipeManage", "tbLogin", "tbSettings", "tbTheme", "tbExit"}) {
+        auto* pB = pBar->findChild<QPushButton*>(QString::fromLatin1(szName));
+        expect(pB != nullptr, "icon-only button exists", QString::fromLatin1(szName));
+        if (!pB) continue;
+        expect(pB->text().isEmpty() && !pB->icon().isNull(), "icon-only button has an icon and no text", QString::fromLatin1(szName) + QStringLiteral(" text=") + pB->text());
+        expect(!pB->toolTip().isEmpty() && !pB->accessibleName().isEmpty(), "icon-only button has a tooltip and an accessible name", QString::fromLatin1(szName));
+        expect(pB->property("ghost").toBool(), "icon-only button is a ghost button", QString::fromLatin1(szName));
+    }
+    // ---- ③ 顶栏按钮的字里不再有字形当图标 ----
+    for (QPushButton* pB : pBar->findChildren<QPushButton*>()) {
+        const QString strText = pB->text();
+        bool bGlyph = false;
+        for (const QChar c : QStringLiteral("↶↷☾☀⚠＋✓✕●○"))
+            if (strText.contains(c)) bGlyph = true;
+        expect(!bGlyph, "no glyph used as an icon in a top bar button", strText);
+    }
+    // ---- ④ 相机格在底栏、顶栏没有 ----
+    expect(pFooter->cameraText().startsWith(QStringLiteral("相机")), "the footer shows the camera cell", pFooter->cameraText());
+    bool bCamInBar = false;
+    for (QLabel* pLabel : pBar->findChildren<QLabel*>()) {   // 20261028 ZJH ElidedChip 没有 Q_OBJECT，按 QLabel 找再认类型
+        auto* pChip = dynamic_cast<ElidedChip*>(pLabel);
+        if (pChip && pChip->chipText().startsWith(QStringLiteral("相机"))) bCamInBar = true;
+    }
+    expect(!bCamInBar, "the top bar no longer carries the camera chip");
+    pFooter->setCameraLink(QStringLiteral("文件回放（不开相机）"), true);
+    expect(pFooter->cameraText() == QStringLiteral("文件回放（不开相机）"), "the footer camera cell takes the text", pFooter->cameraText());
+    // ---- ⑤ 启停语气：没运行时「启动」绿，接产线运行起来之后「停止」红 ----
+    QPushButton* pRun = pBar->runButton();
+    pBar->setRunControlAvailable(true);
+    pBar->setRunning(false);
+    pump(20);
+    expect(pRun->property("tone").toString() == QStringLiteral("go") && !pRun->icon().isNull(), "stopped: the run button is the green start", pRun->property("tone").toString());
+    pBar->setRunning(true);
+    pump(20);
+    expect(pRun->property("tone").toString() == QStringLiteral("stop"), "running: the run button is the red stop", pRun->property("tone").toString());
+    // ---- ⑥ 分组的先后：启停在弹簧左边，报警 / 入口 / 退出在右边 ----
+    auto* pExit = pBar->findChild<QPushButton*>(QStringLiteral("tbExit"));
+    QWidget* pModeRight = pBar->findChild<QPushButton*>(QStringLiteral("tbRedo"));
+    if (pExit && pModeRight) {
+        expect(pRun->geometry().left() < pExit->geometry().left(), "the run button sits left of the exit button");
+        expect(pBar->runChipWidget()->geometry().left() < pExit->geometry().left(), "the run chip sits with the line controls");
+    }
+    // ---- ⑦ 调机态：页面入口并成一组、首尾排好，按下的是当前页（20261028 ZJH 评审：原来整段包在「工作台露面才查」里，台架没有模板页时静默跳过）----
+    QPushButton* pWork = nullptr;
+    QPushButton* pTpl = nullptr;
+    QPushButton* pDevice = nullptr;
+    QPushButton* pUiEdit = nullptr;
+    for (QPushButton* pB : pBar->findChildren<QPushButton*>()) {
+        if (pB->text() == QStringLiteral("工作台")) pWork = pB;
+        if (pB->text() == QStringLiteral("模板制作")) pTpl = pB;
+        if (pB->text() == QStringLiteral("设备")) pDevice = pB;
+        if (pB->text() == QStringLiteral("界面")) pUiEdit = pB;
+    }
+    expect(pWork && pTpl && pDevice && pUiEdit, "setup page entries exist");
+    if (!pWork || !pTpl || !pDevice || !pUiEdit) return g_nFails;
+    QWidget* pGroup = pWork->parentWidget();
+    expect(pGroup != pBar && pTpl->parentWidget() == pGroup && pDevice->parentWidget() == pGroup && pUiEdit->parentWidget() == pGroup, "the page entries share one segment group");
+    expect(!pGroup->isVisibleTo(pBar), "run mode: no entry shows, so the whole group is hidden");   // 20261028 ZJH 评审次要 10
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(200);
+    expect(pGroup->isVisibleTo(pBar), "setup mode: the group shows");
+    pBar->setSetupPagesAvailable(true);   // 20261028 ZJH 露出工作台 / 模板制作两段（只走这一条路时分段首尾也要重排——变异 c6）
+    pump(50);
+    expect(pWork->isVisibleTo(pBar) && pWork->property("segment").toString() == QStringLiteral("first"), "with template pages the workbench opens the group", pWork->property("segment").toString());
+    expect(pDevice->property("segment").toString() == QStringLiteral("middle"), "the device entry sits in the middle", pDevice->property("segment").toString());
+    expect(pUiEdit->property("segment").toString() == QStringLiteral("last"), "the UI entry closes the group", pUiEdit->property("segment").toString());
+    pBar->setSetupPage(6);   // 20261028 ZJH RunWindow 报来「设备页」
+    pump(20);
+    expect(pDevice->isChecked() && pDevice->property("primary").toBool(), "page 6: the device entry is pressed in primary colour (mutant c5)");
+    expect(!pWork->isChecked() && !pWork->property("primary").toBool(), "page 6: the workbench entry is released");
+    pDevice->setChecked(false);   // 20261028 ZJH 模拟「点了但没切过去」之后的状态错位
+    pUiEdit->setChecked(true);
+    pBar->setSetupPage(6);        // 20261028 ZJH 再报一次当前页：按下态以它为准拨回
+    pump(20);
+    expect(pDevice->isChecked() && !pUiEdit->isChecked(), "the pressed entry follows the page RunWindow reports, not the click");
+    pBar->setSetupPage(0);
+    pump(20);
+    expect(pWork->isChecked() && pWork->property("primary").toBool() && !pDevice->isChecked(), "page 0: back to the workbench");
+    // ---- ⑧ 用户 chip 的说明提示不被 setChipText 冲掉（评审重要 5）----
+    pBar->setUser(QStringLiteral("eng"), QStringLiteral("工程师"), true);
+    auto* pUser = pBar->findChild<QLabel*>(QStringLiteral("tbUser"));
+    expect(pUser && pUser->toolTip().startsWith(QStringLiteral("当前用户与角色")), "the user chip keeps its explanation tooltip", pUser ? pUser->toolTip() : QString());
+    // ---- ⑨ SPC 判异单独一格，不占提示格（评审重要 4）----
+    pFooter->showHint(QStringLiteral("相机 C1 重连中"), 0);
+    pFooter->showSpcHint(QStringLiteral("SPC：工位1 直线度 连续 7 点上升（件号 26）"));
+    expect(pFooter->spcText().startsWith(QStringLiteral("SPC")), "the SPC hint shows in its own cell", pFooter->spcText());
+    expect(pFooter->hintText() == QStringLiteral("相机 C1 重连中"), "the SPC hint leaves the hint cell alone", pFooter->hintText());
+    // ---- ⑩ 相机离线的红字跟主题（评审重要 2）：换到浅色主题后是浅色的 NG 文字色 ----
+    pFooter->setCameraLink(QStringLiteral("相机 A 离线"), false);
+    ElidedChip* pCam = nullptr;
+    for (QLabel* pLabel : pFooter->findChildren<QLabel*>()) {
+        auto* pChip = dynamic_cast<ElidedChip*>(pLabel);
+        if (pChip && pChip->chipText() == QStringLiteral("相机 A 离线")) pCam = pChip;
+    }
+    expect(pCam != nullptr, "the camera cell is found");
+    if (pCam) {
+        expect(pCam->styleSheet().contains(Theme::instance().tokens().colorNgText.name()), "offline: red text of the current theme", pCam->styleSheet());
+        p3UseTempThemeSettings();
+        Theme::instance().apply(ThemeKind::Light);
+        pump(50);
+        expect(pCam->styleSheet().contains(lightTokens().colorNgText.name()), "after switching to light the red follows the light tokens", pCam->styleSheet());
+        Theme::instance().apply(ThemeKind::Dark);
+        pump(50);
+    }
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(100);
+    return g_nFails;
+}
+
+// ============================================================================
+// 20261028 ZJH P3-d 场景 p3d（设计 §4，审核 V11）：装上代理样式与样式表后，勾上的勾选框 / 单选框画出强调色，
+// 树的展开箭头画出次要字色的线性箭头（原生画法两样都没有这两个颜色）
+// ============================================================================
+int scenarioNativeP3d() {
+    QApplication::setStyle(new QuartzStyle());                                   // 20261028 ZJH 只在本子进程里装（不走 Theme::apply：那会写设置）
+    qApp->setStyleSheet(Theme::buildStyleSheet(Theme::instance().tokens()));     // 20261028 ZJH 当前令牌（缺省深色）的样式表
+    const ThemeTokens& t = Theme::instance().tokens();
+    auto* pHost = new QWidget();                                                  // 20261028 ZJH 故意不释放
+    pHost->setStyleSheet(QStringLiteral("background-color: %1;").arg(t.colorPanel.name()));
+    auto* pLay = new QVBoxLayout(pHost);
+    auto* pCheck = new QCheckBox(QStringLiteral("只存 NG"), pHost);
+    pCheck->setChecked(true);
+    auto* pRadio = new QRadioButton(QStringLiteral("按件号"), pHost);
+    pRadio->setChecked(true);
+    auto* pTree = new QTreeWidget(pHost);
+    pTree->setHeaderHidden(true);
+    auto* pTop = new QTreeWidgetItem(pTree, QStringList{QStringLiteral("采集")});
+    new QTreeWidgetItem(pTop, QStringList{QStringLiteral("图像源")});
+    pLay->addWidget(pCheck);
+    pLay->addWidget(pRadio);
+    pLay->addWidget(pTree);
+    pHost->resize(240, 220);
+    pHost->show();
+    pump(150);
+    // 20261028 ZJH 一块区域里有没有接近给定颜色的像素（抗锯齿边缘差几级，容差 24）
+    const auto fnHas = [](const QImage& img, const QRect& rc, const QColor& c) {
+        const QImage a = img.convertToFormat(QImage::Format_ARGB32);
+        for (int y = qMax(0, rc.top()); y <= qMin(a.height() - 1, rc.bottom()); ++y)
+            for (int x = qMax(0, rc.left()); x <= qMin(a.width() - 1, rc.right()); ++x) {
+                const QColor p = a.pixelColor(x, y);
+                if (p.alpha() >= 128 && qAbs(p.red() - c.red()) + qAbs(p.green() - c.green()) + qAbs(p.blue() - c.blue()) <= 40) return true;   // 20261028 ZJH 评审：容差 40（抗锯齿）、只认大半不透明的
+            }
+        return false;
+    };
+    const QImage imgCheck = pCheck->grab().toImage();
+    const QImage imgRadio = pRadio->grab().toImage();
+    const QImage imgTree = pTree->viewport()->grab().toImage();
+    const qreal dDpr = imgCheck.devicePixelRatio();
+    const QRect rcLeft(0, 0, qRound(24 * dDpr), imgCheck.height());              // 20261028 ZJH 指示器在左边一截
+    expect(fnHas(imgCheck, rcLeft, t.colorAccent), "a checked check box draws the accent fill");
+    expect(fnHas(imgRadio, QRect(0, 0, qRound(24 * dDpr), imgRadio.height()), t.colorAccent), "a checked radio button draws the accent dot");
+    const QRect rcBranch(0, 0, qRound(22 * imgTree.devicePixelRatio()), imgTree.height());   // 20261028 ZJH 展开箭头在左边缩进里
+    expect(fnHas(imgTree, rcBranch, t.colorTextDim), "the tree draws its expand arrow in the dim text colour");
+    // ---- 20261028 ZJH 评审 P3-bcd 严重 1：chip 挂图标、改两次语气后，胶囊的框没挪（内容边距不变、左缘一列是边框色）----
+    auto* pChip = new ElidedChip(pHost);
+    pChip->setObjectName(QStringLiteral("chip"));
+    pChip->setChipText(QStringLiteral("报警 2"));
+    pLay->addWidget(pChip);
+    pump(30);
+    const QMargins mrgBefore = pChip->contentsMargins();
+    pChip->setChipIcon(QString::fromLatin1(icons::kAlarm), IconTone::Warn);
+    pChip->setChipIcon(QString::fromLatin1(icons::kAlarm), IconTone::Ng);   // 20261028 ZJH 已 polish 之后再改一次
+    pump(50);
+    expect(pChip->contentsMargins() == mrgBefore, "a chip icon does not touch the contents margins");
+    expect(pChip->indent() > 16, "the icon room is the label indent", QString::number(pChip->indent()));
+    const QImage imgChip = pChip->grab().toImage();
+    const int nMidY = imgChip.height() / 2;
+    expect(fnHas(imgChip, QRect(0, nMidY - 1, qRound(2 * imgChip.devicePixelRatio()), 3), t.colorBorder), "the pill's left edge is still the border colour (the box did not move)");
+    // ---- 20261028 ZJH 评审 P3-bcd 重要 6：图标引擎——按缩放比出位图、禁用取禁用字、勾上取彩底白、平时取正文 ----
+    const QIcon icon = themedIcon(QString::fromLatin1(icons::kPlay));
+    const QPixmap pmDis = icon.pixmap(QSize(16, 16), 2.0, QIcon::Disabled);
+    expect(pmDis.width() == 32, "dpr 2: the icon pixmap is 32 device pixels wide", QString::number(pmDis.width()));
+    expect(fnHas(pmDis.toImage(), pmDis.rect(), t.colorTextFaint), "disabled: the faint text colour");
+    const QPixmap pmOn = icon.pixmap(QSize(16, 16), 1.0, QIcon::Normal, QIcon::On);
+    expect(fnHas(pmOn.toImage(), pmOn.rect(), t.colorOnAccent), "checked: white for the primary fill");
+    const QPixmap pmNormal = icon.pixmap(QSize(16, 16), 1.0, QIcon::Normal, QIcon::Off);
+    expect(fnHas(pmNormal.toImage(), pmNormal.rect(), t.colorText), "normal: the text colour");
+    // ---- 20261028 ZJH 评审：浅色主题同一个图标换色、勾选框换浅色强调色 ----
+    p3UseTempThemeSettings();
+    Theme::instance().apply(ThemeKind::Light);
+    pump(100);
+    const ThemeTokens& tl = Theme::instance().tokens();
+    const QPixmap pmLight = icon.pixmap(QSize(16, 16), 1.0, QIcon::Normal, QIcon::Off);
+    expect(fnHas(pmLight.toImage(), pmLight.rect(), tl.colorText), "light theme: the same icon redraws in the light text colour");
+    const QImage imgCheckLight = pCheck->grab().toImage();
+    expect(fnHas(imgCheckLight, QRect(0, 0, qRound(24 * imgCheckLight.devicePixelRatio()), imgCheckLight.height()), tl.colorAccent), "light theme: the checked box uses the light accent");
+    Theme::instance().apply(ThemeKind::Dark);
+    return g_nFails;
+}
+
 // 20261024 ZJH P2-a2：每 30 ms 看一眼此刻的模态框交给 fn，fn 交回真算处理完、停表；最多等 6 s，没等到记一条失败（评审：原来只打一行 info）
 void onModalLater(const std::function<bool(QWidget*)>& fn, const char* szWhat) {
     auto* pTimer = new QTimer();                   // 20261024 ZJH 轮询表（处理完自删）
@@ -6452,6 +6680,8 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("i18n")) nRc = scenarioI18n(strRoot);             // 20261019 ZJH Q14g
     else if (strScenario == QStringLiteral("interact")) nRc = scenarioInteract();            // 20261019 ZJH Q14f
     else if (strScenario == QStringLiteral("uip1")) nRc = scenarioUiP1();                    // 20261022 ZJH 界面 P1
+    else if (strScenario == QStringLiteral("p3c")) nRc = scenarioTopBarP3c();                // 20261028 ZJH P3-c 顶栏三组
+    else if (strScenario == QStringLiteral("p3d")) nRc = scenarioNativeP3d();                // 20261028 ZJH P3-d 原生控件补主题
     else if (strScenario == QStringLiteral("newsol")) nRc = scenarioNewSolution(strRoot);    // 20261024 ZJH P2-a2 新建方案
     else if (strScenario == QStringLiteral("stlist")) nRc = scenarioStationList(strRoot);    // 20261024 ZJH P2-a3 左栏工位列表
     else if (strScenario == QStringLiteral("strename")) nRc = scenarioStationRename(strRoot);   // 20261024 ZJH P2-a5 左栏改工位名
@@ -6552,6 +6782,22 @@ TEST_CASE("Q14g i18n: the language select switches user texts, tab names and dia
 TEST_CASE("UIP1 ui: factory side tabs hold template, history and alarm; the alarm badge counts, opens the alarm page and hides when acked; panels placed alone sit on the panel host; the top bar has a single-run button") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("uip1"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261028 ZJH P3-d 原生控件补主题（设计 §4）
+TEST_CASE("P3-d ui: with the proxy style a checked check box and radio button draw the accent colour and the tree draws a dim chevron") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("p3d"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261028 ZJH P3-c 顶栏三组（设计 docs/superpowers/specs/2026-10-28-quartz-p3-visual-system-design.md §3）
+TEST_CASE("P3-c ui: the top bar has three groups, icon-only buttons carry tooltips, start is green and stop red, the camera cell lives in the footer, setup page entries form one segment group") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("p3c"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

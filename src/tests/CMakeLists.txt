@@ -395,6 +395,8 @@ add_executable(quartz_tests
     TestSoakVerdict.cpp
     # 20260906 ZJH U1-a Task 1：主题引擎令牌表 + QSS 生成 + 深浅切换/持久化用例
     TestTheme.cpp
+    # 20261028 ZJH P3-b 视觉体系：Lucide 图标着色 / 按缩放比渲染 / 缓存、图标名表、Qt6Svg 部署
+    TestIcons.cpp
     TestAppSettings.cpp
     # 20260929 ZJH P6a：界面语言——缺省中文、中文不装译文、英文装上后界面字是英文、译文文件没有没译完的条目
     TestI18n.cpp
@@ -1033,6 +1035,11 @@ add_custom_command(TARGET quartz_tests POST_BUILD
 add_custom_command(TARGET quartz_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:Qt6::Test>
+        $<TARGET_FILE_DIR:quartz_tests>)
+# 20261028 ZJH P3-b：quartz_ui 链了 Qt6::Svg（界面图标），测试进程也要能加载 Qt6Svg.dll（只建测试目标时 quartz 的 POST_BUILD 不跑）
+add_custom_command(TARGET quartz_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:Qt6::Svg>
         $<TARGET_FILE_DIR:quartz_tests>)
 # 20260913 ZJH M4-P1：quartz_comm 链了 Qt6::Network，它的 DLL 同理要拷。
 # 漏拷的表现是测试进程启动即「找不到 Qt6Network.dll」——与 CLAUDE.md #9 记的 HttpServer 同一类坑

@@ -330,6 +330,14 @@ add_library(quartz_ui STATIC
     主题/ToolCatalog.cpp
     # 20260907 ZJH U1-b Task 4：图标圆点，从 RailBar.cpp 抽成头文件，供 RailBar 与 ToolBox 共用
     主题/DotIcon.h
+    # 20261028 ZJH P3-a / P3-b 视觉体系：刻度与字号角色帮手、Lucide 图标（着色 + 按缩放比渲染 + 缓存）与图标名表
+    主题/UiMetrics.h
+    主题/Icons.h
+    主题/Icons.cpp
+    主题/IconNames.h
+    # 20261028 ZJH P3-d：代理样式（勾选 / 单选指示器、树箭头、下拉与数值框箭头按令牌自绘）
+    主题/QuartzStyle.h
+    主题/QuartzStyle.cpp
     # 20260907 ZJH U1-b Task 2：流程编辑器画布的纯模型层（不依赖 QGraphicsScene，Task 3 场景层消费它）
     编辑器/FlowCanvasModel.h
     编辑器/FlowCanvasModel.cpp
@@ -741,6 +749,11 @@ target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行�
 # QOpenGLShaderProgram / QOpenGLBuffer / QOpenGLVertexArrayObject。PUBLIC：GlImageView.h 在头文件里就
 # #include <QOpenGLWidget>，下游（main.cpp、bench、P3 的工位格）包含它时必须拿到同一份 include 目录
 target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets)
+# 20261028 ZJH P3-b：图标渲染用 QSvgRenderer（只在 Icons.cpp 里用，PRIVATE）；SVG 本体编进资源 :/icons/<名字>.svg。
+# 静态库上的 qt_add_resources 会生成对象库并随链接传给下游（quartz、quartz_tests），资源初始化不用手写 Q_INIT_RESOURCE
+target_link_libraries(quartz_ui PRIVATE Qt6::Svg)
+file(GLOB QZ_ICON_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/icons/*.svg)
+qt_add_resources(quartz_ui "quartz_icons" PREFIX "/icons" BASE ${CMAKE_SOURCE_DIR}/resources/icons FILES ${QZ_ICON_FILES})
 # 20261005 ZJH BetterVision 对位复刻 P1-6a：对位页要读写对位配置模型与运行数据（AlignConfig / AlignDataStore / BvImportReport）与
 # 标定评价（AlignCalib），这些在 quartz_align / quartz_align_math 里（01视觉内核/对位，09 可以依赖 01）。PUBLIC：AlignHooks.h 在头里就含 BvImportReport.h
 target_link_libraries(quartz_ui PUBLIC quartz_align)

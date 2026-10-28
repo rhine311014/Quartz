@@ -98,9 +98,24 @@ TEST_CASE("ViewGeometry: 屏幕坐标转图像坐标、语义色、ROI 与 drawi
         }
     } guard;
     Theme::instance().apply(ThemeKind::Dark);
-    CHECK(std::string(overlayColorName(OverlayColor::Ok)) == darkTokens().colorOk.name().toStdString());
-    CHECK(std::string(overlayColorName(OverlayColor::Ng)) == darkTokens().colorNg.name().toStdString());
-    CHECK(std::string(overlayColorName(OverlayColor::Info)) == darkTokens().colorAccent.name().toStdString());
+    // 20261028 ZJH P3-f（审核 V3）：叠加改取专用令牌（亮色，两套同值）——不再是判定块的暗色填充色
+    CHECK(std::string(overlayColorName(OverlayColor::Ok)) == darkTokens().colorOverlayOk.name().toStdString());
+    CHECK(std::string(overlayColorName(OverlayColor::Ng)) == darkTokens().colorOverlayNg.name().toStdString());
+    CHECK(std::string(overlayColorName(OverlayColor::Info)) == darkTokens().colorOverlayInfo.name().toStdString());
+    CHECK(overlayQColor(OverlayColor::Ng) == darkTokens().colorOverlayNg);
+    CHECK(overlayQColor(OverlayColor::Ok) == darkTokens().colorOverlayOk);       // 20261028 ZJH 变异 f1：三种都钉住
+    CHECK(overlayQColor(OverlayColor::Info) == darkTokens().colorOverlayInfo);
+    CHECK(overlayHaloColor() == QColor(Qt::black));
+    CHECK(overlayEditColor() == darkTokens().colorOverlayEdit);
+    // 20261028 ZJH P3-f：线宽——NG 比 OK 粗；按缩放比换物理像素（150% 屏上 2 → 3、衬边 4 → 6），最细 1
+    CHECK(overlayLineWidth(OverlayColor::Ng) > overlayLineWidth(OverlayColor::Ok));
+    CHECK(overlayLineWidth(OverlayColor::Info) == overlayLineWidth(OverlayColor::Ok));
+    CHECK(overlayLinePx(2.0, 1.5) == 3);
+    CHECK(overlayLinePx(4.0, 1.5) == 6);
+    CHECK(overlayLinePx(2.0, 1.0) == 2);
+    CHECK(overlayLinePx(0.2, 1.0) == 1);
+    CHECK(overlayFontPx(1.5) > overlayFontPx(1.0));
+    CHECK(overlayHalconFont(1.0) == QStringLiteral("Microsoft YaHei UI-Normal-13"));   // 20261028 ZJH HALCON set_font：FONTNAME-STYLE-像素
 
     ParamSpec spec;
     spec.type = ParamType::Roi;

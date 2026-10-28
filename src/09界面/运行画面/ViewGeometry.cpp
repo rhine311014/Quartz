@@ -206,11 +206,31 @@ ViewRect resizeSnapped(const ViewRect& part, int nOldW, int nOldH, int nNewW, in
 QColor overlayQColor(abi::OverlayColor color) {
     const ThemeTokens& t = Theme::instance().tokens();
     switch (color) {
-    case abi::OverlayColor::Ok: return t.colorOk;        // 合格：绿系
-    case abi::OverlayColor::Ng: return t.colorNg;        // 不合格：红系
-    case abi::OverlayColor::Info: break;                 // 参考信息：强调色
+    // 20261028 ZJH P3-f（审核 V3）：改取叠加专用令牌——原来用判定块的填充色（暗绿 #0F7A3A / 暗红），压在中灰零件上只有 1.38 / 1.94
+    case abi::OverlayColor::Ok: return t.colorOverlayOk;     // 合格：亮绿
+    case abi::OverlayColor::Ng: return t.colorOverlayNg;     // 不合格：亮红
+    case abi::OverlayColor::Info: break;                     // 参考信息：亮青
     }
-    return t.colorAccent;
+    return t.colorOverlayInfo;
+}
+
+QColor overlayHaloColor() { return Theme::instance().tokens().colorOverlayHalo; }   // 20261028 ZJH P3-f：衬边
+QColor overlayEditColor() { return Theme::instance().tokens().colorOverlayEdit; }   // 20261028 ZJH P3-f：编辑图形
+
+double overlayLineWidth(abi::OverlayColor color) {
+    return color == abi::OverlayColor::Ng ? 3.0 : 2.0;   // 20261028 ZJH P3-f：NG 粗一档
+}
+
+int overlayLinePx(double dLogical, double dDpr) {
+    return std::max(1, static_cast<int>(std::lround(dLogical * (dDpr > 0.0 ? dDpr : 1.0))));   // 20261028 ZJH 150% 屏上 2 → 3 物理像素
+}
+
+int overlayFontPx(double dDpr) {
+    return std::max(8, static_cast<int>(std::lround(13.0 * (dDpr > 0.0 ? dDpr : 1.0))));   // 20261028 ZJH 13 逻辑像素（正文略大）
+}
+
+QString overlayHalconFont(double dDpr) {
+    return QStringLiteral("Microsoft YaHei UI-Normal-%1").arg(overlayFontPx(dDpr));   // 20261028 ZJH 中英都能显示
 }
 
 QColor overlayLabelBacking() {
@@ -240,13 +260,14 @@ const char* overlayColorName(abi::OverlayColor color) {
     static QByteArray s_bufOk, s_bufNg, s_bufInfo;
     const ThemeTokens& t = Theme::instance().tokens();
     switch (color) {
-    case abi::OverlayColor::Ok:   s_bufOk = t.colorOk.name().toUtf8();     return s_bufOk.constData();
-    case abi::OverlayColor::Ng:   s_bufNg = t.colorNg.name().toUtf8();     return s_bufNg.constData();
-    case abi::OverlayColor::Info: s_bufInfo = t.colorAccent.name().toUtf8(); return s_bufInfo.constData();
+    // 20261028 ZJH P3-f：叠加专用令牌（同 overlayQColor）
+    case abi::OverlayColor::Ok:   s_bufOk = t.colorOverlayOk.name().toUtf8();     return s_bufOk.constData();
+    case abi::OverlayColor::Ng:   s_bufNg = t.colorOverlayNg.name().toUtf8();     return s_bufNg.constData();
+    case abi::OverlayColor::Info: s_bufInfo = t.colorOverlayInfo.name().toUtf8(); return s_bufInfo.constData();
     }
     // 20260904 ZJH 三个 case 已覆盖全部枚举值，这一支纯粹堵 /W4 C4715（不用 switch 里的 default，保留"新增枚举值
     // 忘记加 case 时编译器照样警告"这条既有安全网——同原实现的既定写法，不因为本次改动而放弃这项检查）
-    s_bufInfo = t.colorAccent.name().toUtf8();
+    s_bufInfo = t.colorOverlayInfo.name().toUtf8();
     return s_bufInfo.constData();
 }
 

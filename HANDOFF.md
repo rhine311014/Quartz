@@ -154,6 +154,8 @@
 - [x] 用户 12:45 定：**A 蓝灰层次、顶栏入口图标加字、区块要 28 px 标题条**（记忆 p3-visual-system-decisions）
 - [x] 设计 `docs/superpowers/specs/2026-10-28-quartz-p3-visual-system-design.md` + 计划 `docs/superpowers/plans/2026-10-28-p3-visual-system-plan.md`（P3-0 提交）
 - [ ] P3-a … P3-z 连续做（每段照 P2：用例先行、评审、变异、闸门、本地提交，不推送）——进度看本节下面的段落记录
+  - P3-a…d 做完待提交（14:0x）：令牌四层底色 / 样式表基底透明 / 语气按钮；Lucide 111 个图标 + themedIcon；顶栏三组 + 只图标按钮 + 相机格挪底栏；代理样式 QuartzStyle。用例：主题 / 图标 / P1 54 例、界面子进程 140 例全绿，P3-a 时全量 4650 ×1 绿；评审 a 已修（scratchpad p3a-review.md），评审 b–d 在跑；变异表 .tmp_test/p3/mut_abcd.py。
+  - P3-b2（81 处符号换图标）交子代理，说明 .tmp_test/p3/agent-b2-brief.md、清单 .tmp_test/p3/icon-sites.txt；P3-f 叠加已写一半（ViewGeometry 改完，HalconView / GlImageView / 用例待写，脚本 .tmp_test/p3/p3f.py 里 ViewGeometry 那两段已标 if False）
 
 **已知限制**：实机截图脚本 `scripts/shot_setup.ps1` 要关沙箱（沙箱里 EnumWindows 找不到窗口），10-28 关沙箱被权限拦了；P3-z 实机截图要请用户放开或自己跑。
 原型配色实算（scratchpad contrast.py）：A 深 页面 #0B0E13 / 面板 #1A212E / 凸起 #262F40 / 凹陷 #0E1219 / 边框 #465267（边框对面板 2.05）；B 深 #0C0D0F / #1C1E22 / #282B31 / #0F1012 / #484D56（1.96）；浅色 A 边框 #98A4B5 对白 2.53。

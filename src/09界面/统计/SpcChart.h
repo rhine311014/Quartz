@@ -36,4 +36,7 @@ private:
     QSet<int> m_setViolations;
 };
 
+// 20261028 ZJH P3-f（审核 V16）：SPC 限线标签避让——按纵坐标排好序，相邻至少 dGap，收进 [dTop, dBottom]（纯函数，测试直接调）
+QVector<double> spreadLabelYs(const QVector<double>& vecSortedY, double dGap, double dTop, double dBottom);
+
 }

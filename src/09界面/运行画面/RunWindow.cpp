@@ -294,7 +294,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     connect(m_pSpcStore, &SpcStore::violation, this,
             [this](const SpcKey& key, int nRule, quint64 nPartNo) {
                 // 20260928 ZJH ⑤b P7（R13）：分穴的序列写「卡尺 · 宽度 · 3 号穴」（spcKeyText），与面板同一个叫法
-                m_pTopBar->showSpcHint(tr("SPC：%1 %2（件号 %3）")
+                if (m_pFooter) m_pFooter->showSpcHint(tr("SPC：%1 %2（件号 %3）")   // 20261028 ZJH P3-c：判异提示挪到底栏提示格
                                            .arg(spcKeyText(key), spcRuleName(static_cast<SpcRule>(nRule)))
                                            .arg(nPartNo));
             });
@@ -1522,7 +1522,9 @@ void RunWindow::reloadRecipePage() {
         pItem->setData(Qt::UserRole + 2, bDefault);
         pItem->setData(Qt::UserRole + 3, info.bNoConflict);
         // 20260922 ZJH 正在跑的那份**置灰而不是藏起来**：灰掉的是编辑权，不是信息
-        if (bCurrent) pItem->setForeground(QBrush(palette().color(QPalette::Disabled, QPalette::Text)));
+        // 20261028 ZJH P3-a 评审：原取调色板的禁用字色——P3-a 起那一档改成比次要字再暗（对面板 ~3:1），而这一行恰是现场最要读的；
+        // 改显式取次要字令牌（对面板 6.5 / 5.9，与原来的观感一致）
+        if (bCurrent) pItem->setForeground(QBrush(Theme::instance().tokens().colorTextDim));
         if (info.strPath == strKeep) nKeepRow = pList->count() - 1;
     }
     m_pRecipePage->currentLabel()->setText(tr("当前在跑：%1。正在跑的配方不能删——先切到别的配方再回来删它。")
@@ -4849,7 +4851,7 @@ void RunWindow::onCameraLinkChanged(const QString& strCam, bool bConnected, int 
         // 20260925 ZJH A8：按全部相机汇总——别的相机还离线时，一台恢复不能把 chip 刷绿
         m_mapCamOffline.remove(strCam);
         const CameraChip chip = cameraChipOf(m_mapCamOffline, tr("相机 %1 已恢复").arg(strCam));
-        m_pTopBar->setCameraLink(chip.strText, chip.bOk);
+        if (m_pFooter) m_pFooter->setCameraLink(chip.strText, chip.bOk);   // 20261028 ZJH P3-c：相机格从顶栏挪到底栏
     } else {
         // 20260905 ZJH 断开：给这台相机名下每个工位挂告警文本，RailBar::setStationAlarm 内部处理红底白字与
         // tooltip；不弹底栏临时提示——红底感叹号是常驻指示，不需要额外的一次性提示跟它抢地方
@@ -4860,7 +4862,7 @@ void RunWindow::onCameraLinkChanged(const QString& strCam, bool bConnected, int 
         for (const QString& strStation : lstStations) m_pRail->setStationAlarm(strStation, strAlarm);
         m_mapCamOffline.insert(strCam, strAlarm);   // 20260925 ZJH A8：记进离线名单，chip 按汇总摆
         const CameraChip chip = cameraChipOf(m_mapCamOffline, QString());
-        m_pTopBar->setCameraLink(chip.strText, chip.bOk);
+        if (m_pFooter) m_pFooter->setCameraLink(chip.strText, chip.bOk);   // 20261028 ZJH P3-c：相机格在底栏
     }
 }
 
@@ -5350,7 +5352,7 @@ void RunWindow::onStationSelected(const QString& strStation) {
                                 : eSrc != vision::FrameSourceKind::Camera ? tr("文件回放（不开相机）")
                                                                           : QString();
         const CameraChip chip = cameraChipOf(m_mapCamOffline, strIdle);
-        m_pTopBar->setCameraLink(chip.strText, chip.bOk);
+        if (m_pFooter) m_pFooter->setCameraLink(chip.strText, chip.bOk);   // 20261028 ZJH P3-c：相机格在底栏
     }
 
     // 20260904 ZJH 切过去不该是黑屏（简报原文）：这个工位如果之前已经产出过记录（哪怕当时没被选中，工位仍在

@@ -1,4 +1,6 @@
 #include "EditorToolBar.h"
+#include "IconNames.h"   // 20261028 ZJH P3-c 视觉体系：工具条按钮的图标名
+#include "Icons.h"       // 20261028 ZJH P3-c：themedIcon
 #include <QToolButton>   // 20261021 ZJH Q17-P1：提示区动作按钮
 
 #include <QFontMetrics>   // 20261011 ZJH Q2e 评审 B-I1：入口上的长工位名中间省略
@@ -88,7 +90,8 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     connect(m_pStations, &QComboBox::currentTextChanged, this, [this](const QString& strText) { m_pStations->setToolTip(strText); });
     pLayout->addWidget(m_pStations, 0, Qt::AlignVCenter);
     // 20261011 ZJH Q2e-T6：「＋ 新建装配工位」紧跟工位下拉（新建工位与选工位是一回事的两面）；运行画面按权限与向导进度露 / 藏、改字
-    m_pBtnNewAsm = new QPushButton(tr("＋ 新建装配工位"), this);
+    m_pBtnNewAsm = new QPushButton(tr("新建装配工位"), this);   // 20261028 ZJH P3-c：「＋」字形换成图标
+    m_pBtnNewAsm->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));
     m_pBtnNewAsm->setObjectName(QStringLiteral("asmWizardEntry"));   // i18n: skip（对象名）
     m_pBtnNewAsm->setToolTip(tr("新建装配工位：选模板与平台 → 生成主干 → 标定 → 一键调优与试跑，四步做完出现在工作台"));
     m_pBtnNewAsm->setVisible(false);
@@ -96,6 +99,7 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     pLayout->addWidget(m_pBtnNewAsm, 0, Qt::AlignVCenter);
     // 20261012 ZJH Q6-T7：「精度体检」紧跟其后（调机态第四页；运行画面按权限露 / 藏）
     m_pBtnPrecision = new QPushButton(tr("精度体检"), this);
+    m_pBtnPrecision->setIcon(themedIcon(QString::fromLatin1(icons::kCheckup)));   // 20261028 ZJH P3-c
     m_pBtnPrecision->setObjectName(QStringLiteral("precisionEntry"));   // i18n: skip（对象名）
     m_pBtnPrecision->setToolTip(tr("九步精度排查：对金样、重复性、拟合残差、动静态差、内参、手眼残差、旋转中心、当量与间隙、贴合释放；结果导出报告"));
     m_pBtnPrecision->setVisible(false);
@@ -124,11 +128,13 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     // 20260914 ZJH M1-T3（学基恩士 K3「按目的选工具」）：摆在动作组的最左——它是"往流程里放东西"，
     // 排在"跑一跑"（试跑）与"交出去"（应用）之前，顺序即用户做事的顺序
     m_pBtnAddTool = new QPushButton(tr("添加工具…"), this);
+    m_pBtnAddTool->setIcon(themedIcon(QString::fromLatin1(icons::kAddBox)));   // 20261028 ZJH P3-c
     m_pBtnAddTool->setToolTip(tr("按「想做什么」选工具（有没有 / 在哪里 / 多大…），不必知道算子叫什么名"));
     connect(m_pBtnAddTool, &QPushButton::clicked, this, &EditorToolBar::addToolClicked);
     pLayout->addWidget(m_pBtnAddTool, 0, Qt::AlignVCenter);
 
     m_pBtnTrial = new QPushButton(tr("试跑一帧"), this);
+    m_pBtnTrial->setIcon(themedIcon(QString::fromLatin1(icons::kPlay)));   // 20261028 ZJH P3-c
     // 20260909 ZJH U1-d Task 3：按钮文字不变，但语义变了——原先是"给软触发工位发一次软触发"（连续/硬触发/
     // 通信三种模式下点了只会收到一句"不需要试跑"），现在改成"本地跑一遍当前草稿"，与工位的触发模式、甚至与
     // 产线跑没跑都无关。文字不动是为了不让熟手重新找按钮，语义差别写进 tooltip
@@ -142,6 +148,7 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     // 20260927 ZJH ③ P3：「试跑真发」开关，紧挨着试跑按钮（它改的就是试跑的行为）。**不给快捷键**：
     // 这是会真写 PLC 的开关，只认鼠标点（与「应用到运行」不给快捷键同一条理由）
     m_pBtnLive = new QPushButton(tr("试跑真发"), this);
+    m_pBtnLive->setIcon(themedIcon(QString::fromLatin1(icons::kSend)));   // 20261028 ZJH P3-c
     m_pBtnLive->setCheckable(true);
     m_pBtnLive->setToolTip(liveSwitchTip());
     connect(m_pBtnLive, &QPushButton::clicked, this, [this](bool bChecked) {
@@ -162,6 +169,7 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     // 画布改了就自动同步进方案，运行在「启动」/ 产线在跑时停手片刻后自己跟上（见 FlowEditController::applyTopology）
 
     m_pBtnSave = new QPushButton(tr("保存"), this);
+    m_pBtnSave->setIcon(themedIcon(QString::fromLatin1(icons::kSave)));   // 20261028 ZJH P3-c
     m_pBtnSave->setToolTip(keys::tipText(tr("把当前方案写回它自己的文件"), keys::save()));
     // 20260925 ZJH A4 修复：Ctrl+S 原先挂在 FlowEditController 自己身上，而窗口收敛后那个控件从不显示，
     // 快捷键永远不触发。挂到这颗按钮上：调机态它在主窗口里、看得见，就生效
@@ -393,7 +401,12 @@ void EditorToolBar::refreshHintColor() {
 void EditorToolBar::refreshThemeGlyph() {
     // 20260907 ZJH 图形隐喻同 TopBar::refreshThemeGlyph：月亮=当前深色、太阳=当前浅色，随 Theme::changed 保持同步
     const ThemeTokens& t = Theme::instance().tokens();
-    m_pBtnTheme->setText(t.kind == ThemeKind::Dark ? QStringLiteral("☾") : QStringLiteral("☀"));
+    // 20261028 ZJH P3-c：☾ / ☀ 字形换成月亮 / 太阳图标（只留图标，名字在提示里；同顶栏）
+    m_pBtnTheme->setText(QString());
+    m_pBtnTheme->setIcon(themedIcon(QString::fromLatin1(t.kind == ThemeKind::Dark ? icons::kThemeDark : icons::kThemeLight)));
+    m_pBtnTheme->setToolTip(tr("切换深色 / 浅色主题"));
+    m_pBtnTheme->setAccessibleName(tr("切换深色 / 浅色主题"));
+    m_pBtnTheme->setProperty("ghost", true);
 }
 
 // 20260922 ZJH 见头文件。只动可见性，不动布局对象——setVisible(false) 之后 QHBoxLayout
@@ -408,7 +421,7 @@ void EditorToolBar::setNewAssemblyEntry(bool bVisible, const QString& strResume)
     // 20261011 ZJH 有进行中的向导：点了接着做。20261011 ZJH Q2e 评审 B-I1：工位名可长到 40 字，按钮不省略会抬高工具条最小宽、
     // 把窗口撑出屏幕（无边框全屏的老坑）——名字中间省略到约 10 个字宽，全名放悬停里
     const QString strShown = QFontMetrics(m_pBtnNewAsm->font()).elidedText(strResume, Qt::ElideMiddle, 160);   // 20261011 ZJH 按钮上显示的名字
-    m_pBtnNewAsm->setText(strResume.isEmpty() ? tr("＋ 新建装配工位") : tr("装配向导：%1").arg(strShown));
+    m_pBtnNewAsm->setText(strResume.isEmpty() ? tr("新建装配工位") : tr("装配向导：%1").arg(strShown));   // 20261028 ZJH P3-c：「＋」由图标表示
     m_pBtnNewAsm->setToolTip(strResume.isEmpty() ? tr("新建装配工位：选模板与平台 → 生成主干 → 标定 → 一键调优与试跑，四步做完出现在工作台")
                                                  : tr("接着做装配工位「%1」的向导").arg(strResume));
     m_pBtnNewAsm->setVisible(bVisible);

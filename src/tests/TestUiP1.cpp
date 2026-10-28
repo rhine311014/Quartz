@@ -43,8 +43,9 @@ TEST_CASE("UIP1-theme-font: the base QWidget rule carries no font, the app font 
     for (const ThemeTokens& t : {darkTokens(), lightTokens()}) {   // 20261022 ZJH 深浅两套都查
         const QString strQss = Theme::buildStyleSheet(t);
         const QString strBase = ruleBody(strQss, QStringLiteral("QWidget"));
-        REQUIRE_FALSE(strBase.isEmpty());                                     // 20261022 ZJH 基底规则还在（底色 / 文字色）
-        CHECK(strBase.contains(QStringLiteral("background-color")));
+        REQUIRE_FALSE(strBase.isEmpty());                                     // 20261022 ZJH 基底规则还在（文字色）
+        // 20261028 ZJH P3-a（审核 V5）：页面底色从基底规则挪到窗口级（QMainWindow, QDialog），基底只剩文字色——见 TestTheme「P3-a 样式表」
+        CHECK(ruleBody(strQss, QStringLiteral("QMainWindow, QDialog")).contains(QStringLiteral("background-color")));
         CHECK_FALSE(strBase.contains(QStringLiteral("font-size")));           // 20261022 ZJH 不写字号
         CHECK_FALSE(strBase.contains(QStringLiteral("font-family")));         // 20261022 ZJH 不写字族
         const QFont f = Theme::appFont(t);

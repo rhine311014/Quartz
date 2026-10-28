@@ -744,8 +744,12 @@ void GlImageView::paintOverlays(QPainter& painter, const QSize& szLogical) {
         // 判据必须同源，否则换个渲染引擎（AppSettings 的 view/engine）同一帧的表现就不一样了
         if (!overlayDrawable(item)) continue;
         const QColor color = overlayQColor(item.color);
-        painter.setPen(QPen(color, 2.0));
         painter.setBrush(Qt::NoBrush);
+        // 20261028 ZJH P3-f（设计 §6，审核 V3）：几何图元两遍画——先黑衬（线宽 + 2）、再本色；线宽 OK / 参考 2、NG 3（逻辑像素，Qt 自己乘缩放比，
+        // 与 HALCON 引擎按物理像素换算后同粗）。文字那一支只画一次（drawLabel 自带底衬）
+        for (const bool bHalo : {true, false}) {
+        if (bHalo && item.kind == abi::OverlayKind::Text) continue;
+        painter.setPen(QPen(bHalo ? overlayHaloColor() : color, overlayLineWidth(item.color) + (bHalo ? 2.0 : 0.0), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         switch (item.kind) {
         case abi::OverlayKind::Polyline: {
             // 20260913 ZJH OverlayItem::pts 里 x = 列、y = 行（Overlay.h 明文约定），别按 (row,col) 读
@@ -781,6 +785,7 @@ void GlImageView::paintOverlays(QPainter& painter, const QSize& szLogical) {
             break;
         }
         }
+        }   // 20261028 ZJH P3-f：两遍画的循环
     }
 
     // ---- 十字线 ----
@@ -798,7 +803,7 @@ void GlImageView::paintOverlays(QPainter& painter, const QSize& szLogical) {
         const QPointF pt = toWidget(m_ptPickMarker.x(), m_ptPickMarker.y());   // 20261007 ZJH 控件坐标
         painter.setBrush(Qt::NoBrush);                                         // 20261007 ZJH 圈不填充
         for (const bool bHalo : {true, false}) {
-            painter.setPen(QPen(bHalo ? QColor(Qt::black) : QColor(Qt::magenta), bHalo ? 4.0 : 2.0));
+            painter.setPen(QPen(bHalo ? overlayHaloColor() : overlayEditColor(), bHalo ? 4.0 : 2.0));   // 20261028 ZJH P3-f：编辑色（原洋红）
             painter.drawLine(QPointF(pt.x() - 18.0, pt.y()), QPointF(pt.x() + 18.0, pt.y()));
             painter.drawLine(QPointF(pt.x(), pt.y() - 18.0), QPointF(pt.x(), pt.y() + 18.0));
             painter.drawEllipse(pt, 10.0, 10.0);

@@ -52,7 +52,7 @@ public:
     void setAlarmState(int nUnacked, bool bError);
     QString alarmChipText() const;                                  // 20261022 ZJH 用例：徽标此刻的文字（藏着交回空）
     QWidget* alarmChipWidget() const;                               // 20261022 ZJH RunWindow 在它下面弹菜单
-    void setCameraLink(const QString& strText, bool bOk);        // 不 ok 时文字变 colorNg
+    // 20261028 ZJH P3-c：相机链路 chip 与 SPC 判异提示挪到状态栏（StatusFooter::setCameraLink / showSpcHint），顶栏只放能点的
     void setRunControlAvailable(bool);                            // false 隐藏启动/停止按钮
     // 20260907 ZJH 简报 §Produces：程序化设置视图模式按钮的外观（09-14 起是一个按钮轮换三态，参数是 StepGate::Mode，见下一段），
     // 只摆外观、不发信号（原两段开关的 viewModeToggled 已删）；单帧态时一并显示「下一帧」，
@@ -106,10 +106,7 @@ public:
     // 20261011 ZJH Q2c-T9：调机态子页「工作台 | 模板制作」两段切换。有模板制作页才露面（setSetupPagesAvailable），
     // 露面时调机态把「模板设置」藏起来（模板制作页取代它）；生产态照旧只有「模板设置」（Q3 换成 A 面就地改）
     void setSetupPagesAvailable(bool bAvailable);
-    void setSetupPage(int nPage);   // 程序化同步两段的按下态（不发信号）
-    // 20260913 ZJH H2 P2：SPC 判异提示。不弹框、不打断——操作员正在看零件，弹框会挡住画面；
-    // 一条顶栏文字停留 8 秒后自己消失。判异不影响判定、不停线（用户 09-13 明确）
-    void showSpcHint(const QString& strText);
+    void setSetupPage(int nPage);   // 程序化同步两段的按下态（不发信号）；20261028 ZJH P3-c：按 RunWindow 的页号（0 工作台、1 模板制作、4 界面、6 设备、7 对位）
     // 20261025 ZJH P2-b（设计 2026-10-25-quartz-p2b-undo-design.md P2b-5 / P2b-7）：「↶ 撤销」「↷ 重做」。露面 = 有方案会话（RunWindow 接上才有）**且** 调机态；
     // 生产态藏起（栈不清，回到调机态还能撤）。能不能按、悬停写哪一步由 RunWindow 按会话给
     void setUndoAvailable(bool bAvailable);
@@ -167,8 +164,10 @@ private:
     void syncRecipeManageVisible();
     void refreshTitleColor();     // 产品名用 colorAccent，主题切换要跟着换
     void refreshRunChip();        // 运行态 chip 的圆点颜色 + 「启动/停止」按钮文字，依赖 m_bRunning 与当前令牌
-    void refreshCameraChip();     // 相机 chip 文字色（不 ok 时 colorNg），依赖 m_bCameraOk 与当前令牌
-    void refreshThemeGlyph();     // 「主题」按钮的 ☾/☀ 文字，依赖当前令牌的 kind
+    void refreshThemeGlyph();     // 「主题」按钮的图标（月亮 / 太阳），依赖当前令牌的 kind（20261028 ZJH P3-c：原 ☾/☀ 字形）
+    void refreshRunButtonLook(vision::LineCommand eCmd);   // 20261028 ZJH P3-c：启停按钮按要发的命令换图标与语气（启动绿、停止红、其余普通）
+    void refreshPageChecks();     // 20261028 ZJH P3-c：调机态页面入口按当前页按下（工作台 / 模板制作 / 界面 / 设备 / 对位）
+    void syncSegments();          // 20261028 ZJH P3-c：分段组里只给露面的按钮排首 / 中 / 尾（圆角接缝）
     // 20260907 ZJH 「实时/单帧」两段谁选中就给谁 QSS 的 [primary="true"]（QPushButton:checked 已经会把底色
     // 变成 colorPrimary，但文字色不会跟着变，primary 属性额外把文字钉成 colorOnAccent，同 EditorToolBar::
     // setApplyPending 的既有 unpolish/polish 手法）；setViewMode() 与用户点击两条路径都要调，两个按钮都要过一遍
@@ -199,12 +198,8 @@ private:
     // 20260920 ZJH 运行态 chip 留作普通 QLabel：它是富文本（圆点要单独上色），而省略富文本会把
     // 标签切坏；它的文案也是有限的几种（●运行中 / ○已停止），长度本来就不会失控
     ElidedChip*  m_pRunChip      = nullptr;  // 运行态：●/○ + 运行中/已停止（20261015 ZJH Q13a 评审 B-I7：会让路，英文长说法不撑宽顶栏）
-    ElidedChip*  m_pCameraChip   = nullptr;  // 相机链路
-    ElidedChip*  m_pLblSpc       = nullptr;  // 20260913 ZJH H2 P2：SPC 判异提示，与相机 chip 并列，缺省不可见
-    // 20260913 ZJH H2：判异提示的自动消失定时器。用成员定时器而不是 QTimer::singleShot：
-    // singleShot 每次都会新起一个，8 秒内连来两条判异时，先到的那个会把后一条的文字提前清掉，
-    // 第二条可能只显示一瞬。成员定时器每次 start() 都重置倒计时，最后一条总能完整停留 8 秒
-    QTimer*      m_pTimerSpcHint = nullptr;
+    QWidget*     m_pPageGroup    = nullptr;  // 20261028 ZJH P3-c：调机态页面入口的分段组（工作台 / 模板制作 / 设备 / 对位 / 标定 / 界面，按钮之间无缝）
+    int          m_nSetupPage    = 0;        // 20261028 ZJH P3-c：RunWindow 报来的当前调机页（入口按下态以它为准）
     QPushButton* m_pBtnVersion   = nullptr;   // 20260915 ZJH M8-T4：版本 chip（扁平按钮）
     QPushButton* m_pBtnRun       = nullptr;
     QPushButton* m_pBtnSingle    = nullptr;   // 20261022 ZJH 界面 P1-d：「单次」（启停按钮右边；与它同显隐）
@@ -241,14 +236,12 @@ private:
     QPushButton* m_pBtnTheme     = nullptr;
     QPushButton* m_pBtnExit      = nullptr;   // 20260916 ZJH 「退出」：顶栏最右
     QPushButton* m_pBtnSettings  = nullptr;   // 20260909 ZJH 「设置」，摆在主题键旁（都是"与画面无关的全局开关"）
-    QLabel*      m_pUserChip     = nullptr;   // 20260915 ZJH M8-T1：当前用户
+    ElidedChip*  m_pUserChip     = nullptr;   // 20260915 ZJH M8-T1：当前用户（20261028 ZJH P3-c：改 ElidedChip，左边挂用户图标）
     QPushButton* m_pBtnLogin     = nullptr;   // 20260915 ZJH M8-T1：「登录 / 注销」
 
     bool    m_bRunning   = false;   // 20260907 ZJH 缺省已停止：与「进程刚起来、还没调 setRunning 之前」这个真实状态一致，不编造"运行中"
     bool          m_bHasLineView = false;   // 20261015 ZJH Q13a-T5 设过产线显示（之后按它摆，不按 m_bRunning）
     LineViewState m_lineView;               // 20261015 ZJH Q13a-T5 产线显示
-    bool    m_bCameraOk  = true;    // 20260907 ZJH 缺省 ok：还没收到过相机链路事件时不该显红，"未知"比"假装正常"更接近事实，但显红更容易被误读成"已确认故障"，两权取其轻选缺省不报警
-    QString m_strCameraText;
 };
 
 }

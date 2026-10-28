@@ -13,6 +13,7 @@
 // 做法是把 minimumSizeHint 的宽度压到一个省略号那么宽，于是布局可以把它一路压窄；
 // 压窄之后在 resizeEvent 里按当前宽度重新省略，全文留在 tooltip 里。
 // sizeHint 仍然是完整文字的宽度——空间够时它照旧完整显示，不会平白变短。
+#include "Icons.h"   // 20261028 ZJH P3-c：chip 左侧的图标（IconTone）
 #include <QLabel>
 #include <QString>
 
@@ -32,6 +33,12 @@ public:
     // 截尾的话 3×3 窄格里连 460 px 宽都只剩「底图 642×480 · x 320 y …」，值全被截掉（离屏驱动程序实测）
     void setElideMode(Qt::TextElideMode mode);
 
+    // 20261028 ZJH P3-c 视觉体系：文字左边挂一个图标（Lucide 名字 + 语气；名字空 = 不挂）。图标按当前主题取色、
+    // 按屏幕缩放比画，切主题跟着变；省略时图标留着、只压文字。原来 chip 里拿 ⚠ ● 这类字符当图标（审核 V6）。
+    // 图标位是 QLabel 的缩进（indent），不动内容边距（见 setChipIcon 的注释）
+    void setChipIcon(const QString& strIconName, IconTone tone = IconTone::Dim);
+    QString chipIconName() const { return m_strIconName; }
+
     // 宽度可以一路压到一个省略号；高度照旧按基类来（行高不该被动）
     QSize minimumSizeHint() const override;
     // 20260925 ZJH **理想宽度按全文算**。头注一直这么承诺，却从没实现：QLabel::sizeHint 按**当前显示的**
@@ -41,11 +48,15 @@ public:
 
 protected:
     void resizeEvent(QResizeEvent* pEvent) override;
+    void paintEvent(QPaintEvent* pEvent) override;   // 20261028 ZJH P3-c：文字照基类画，再在左边距里画图标
 
 private:
     void relayoutText();
+    int iconPad() const;   // 20261028 ZJH 图标占的左边距（没图标 0）
     QString m_strFull;   // 全文。显示的是它按当前宽度省略之后的样子
     Qt::TextElideMode m_elideMode = Qt::ElideRight;   // 20260929 ZJH 从哪头省略（见 setElideMode）
+    QString m_strIconName;                  // 20261028 ZJH 图标名（空 = 没有图标）
+    IconTone m_iconTone = IconTone::Dim;    // 20261028 ZJH 图标语气
 };
 
 }   // namespace quartz::ui

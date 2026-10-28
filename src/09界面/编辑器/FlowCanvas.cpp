@@ -1724,7 +1724,7 @@ void FlowCanvas::drawBackground(QPainter* pPainter, const QRectF& rcExposed) {
 
     pPainter->save();
     pPainter->setRenderHint(QPainter::Antialiasing, false);   // 1px 网点开抗锯齿只会糊成一团灰，反而看不清
-    QPen penDot(t.colorCanvasLine);   // 20261004 ZJH 网点跟画布令牌（深色主题与原来的 colorBorder 同值）
+    QPen penDot(t.colorCanvasLine);   // 20261004 ZJH 网点跟画布令牌（深色主题取 P3-a 之前 colorBorder 的值 #2A3140；P3-a 边框加深后两者不再同值）
     penDot.setWidth(0);   // 宽度 0 在 Qt 里是 cosmetic pen：永远 1 个物理像素，不随缩放变粗
     pPainter->setPen(penDot);
     // 20260907 ZJH 起点向下取整到网格线上，保证网点位置只跟场景坐标有关——否则平移时整片网点会跟着抖

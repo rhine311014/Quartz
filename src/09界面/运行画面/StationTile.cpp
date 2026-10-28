@@ -27,6 +27,7 @@ StationTile::StationTile(const QString& strStation, QWidget* pParent)
     // WA_StyledBackground 画一块不透明底（Qt 只对精确 QWidget 实例这么做，子类必须自己显式处理，见 Qt 文档
     // WA_StyledBackground 说明）——顶部留 0 时这块不透明底会一路铺到最上边，把外框的顶边整条盖住（评审 I2）。
     // 顶部也留 2px 后，m_pHeader 不再顶到最上边缘，外框四边都能露出来
+    // （20261028 ZJH P3-a：全局样式表从此不给 QWidget 画底色了，上面说的那块不透明底不再出现；顶部 2px 照留，无害）
     pOuter->setContentsMargins(2, 2, 2, 2);
 
     // ---- 顶部条：22px，工位名·触发模式 / 弹簧 / 件号 / 迷你判定块 ----
@@ -198,6 +199,7 @@ bool StationTile::eventFilter(QObject* pObj, QEvent* pEvent) {
 
 void StationTile::refreshHeaderColors() {
     const ThemeTokens& t = Theme::instance().tokens();
+    // （20261028 ZJH P3-a：全局 QSS 已不给 QWidget 底色——下面这层局部样式表现在是 m_pHeader 唯一的底色来源，照留）
     // 20260907 ZJH 评审修复轮 1 I2：m_pHeader 是精确 QWidget 实例，会被全局 QSS 自动画一块不透明底（当时
     // 解析出来实际是 colorBg，不是设计要的 colorPanel）——局部 styleSheet 对同名属性优先级高于 app 级样式表，
     // 这里显式设 colorPanel 盖过去，即为"真正"的顶部条底色；随 Theme::changed 重设，深浅切换要跟着换

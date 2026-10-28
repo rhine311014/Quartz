@@ -1,4 +1,5 @@
 #include "StatusFooter.h"
+#include "IconNames.h"   // 20261028 ZJH P3-c：相机格的图标名
 #include "FooterText.h"   // 20260925 ZJH A8：已运行 / 内存 / 停用 N 的文字
 #include "Theme.h"        // 20260925 ZJH A8：「停用 N」用琥珀字
 #include <QEvent>         // 20260927 ZJH ① 「存图」格的点击
@@ -28,6 +29,27 @@ StatusFooter::StatusFooter(QWidget* pParent) : QWidget(pParent) {
     // 在 Task 4 的五区布局里是同一家族的两条固定高度横栏，沿用同一套边距间距，视觉上才像一对而不是两种风格
     pLayout->setContentsMargins(12, 0, 12, 0);
     pLayout->setSpacing(8);
+
+    // 20261028 ZJH P3-c：相机来源 / 链路格摆最左（原来在顶栏）。先给占位字，宿主第一次 setCameraLink 前也看得出这是哪一格
+    m_pCameraChip = new ElidedChip(this);
+    m_pCameraChip->setObjectName(QStringLiteral("chip"));
+    m_pCameraChip->setChipIcon(QString::fromLatin1(icons::kLive), IconTone::Dim);
+    m_pCameraChip->setChipText(tr("相机 —"));
+    pLayout->addWidget(m_pCameraChip, 0, Qt::AlignVCenter);
+    // 20261028 ZJH 评审 P3-bcd 重要 2：相机离线的红字跟主题（原来顶栏那颗挂在 Theme::changed 上，挪过来时漏了）
+    connect(&Theme::instance(), &Theme::changed, this, [this] { refreshCameraChip(); });
+    // 20261028 ZJH 评审 P3-bcd 重要 4：SPC 判异单独一格，缺省藏起
+    m_pSpcChip = new ElidedChip(this);
+    m_pSpcChip->setObjectName(QStringLiteral("chip"));
+    m_pSpcChip->setChipIcon(QString::fromLatin1(icons::kAlarm), IconTone::Warn);
+    m_pSpcChip->hide();
+    pLayout->addWidget(m_pSpcChip, 0, Qt::AlignVCenter);
+    m_pSpcTimer = new QTimer(this);
+    m_pSpcTimer->setSingleShot(true);
+    connect(m_pSpcTimer, &QTimer::timeout, this, [this] {
+        m_pSpcChip->setChipText(QString());
+        m_pSpcChip->hide();
+    });
 
     m_pPartChip = new QLabel(this);
     m_pPartChip->setObjectName(QStringLiteral("chip"));
@@ -158,6 +180,34 @@ void StatusFooter::setCommChip(const CommChip& chip) {
         ? QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorNgText.name())
         : QString());
     m_pCommChip->show();
+}
+
+// 20261028 ZJH P3-c：相机格（见头文件）
+void StatusFooter::setCameraLink(const QString& strText, bool bOk) {
+    m_pCameraChip->setChipText(strText.isEmpty() ? tr("相机 —") : strText);   // 20261028 ZJH 空 = 还没收到过相机事件
+    m_bCameraOk = bOk;
+    refreshCameraChip();
+}
+
+void StatusFooter::refreshCameraChip() {
+    m_pCameraChip->setChipIcon(QString::fromLatin1(icons::kLive), m_bCameraOk ? IconTone::Dim : IconTone::Ng);
+    // 20261028 ZJH 不 ok 红字；ok 时清空本地样式表回落 #chip 的次要色（别让上一次的红字残留）
+    m_pCameraChip->setStyleSheet(m_bCameraOk ? QString() : QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorNgText.name()));
+}
+
+QString StatusFooter::cameraText() const {
+    return m_pCameraChip->chipText();   // 20261028 ZJH 全文
+}
+
+// 20261028 ZJH P3-c：SPC 判异提示——单独一格（评审重要 4：不挤占提示格），8 秒自消；未到期再来一条重新计时
+void StatusFooter::showSpcHint(const QString& strText) {
+    m_pSpcChip->setChipText(strText);
+    m_pSpcChip->setVisible(!strText.isEmpty());   // 20261028 ZJH 空串 = 没什么要说
+    m_pSpcTimer->start(8000);
+}
+
+QString StatusFooter::spcText() const {
+    return m_pSpcChip->isHidden() ? QString() : m_pSpcChip->chipText();   // 20261028 ZJH 藏着交回空
 }
 
 void StatusFooter::setPersistChip(const PersistChip& chip) {

@@ -48,6 +48,13 @@ public:
     // 20260927 ZJH ① 结果落库与按条件存图（修订 v2 R25）：「存图」那一格（PersistChip 由纯函数 persistChipOf 拼好传进来）；
     // 点它发 persistChipClicked（宿主开存储设置，过权限门）
     void setPersistChip(const PersistChip& chip);
+    // 20261028 ZJH P3-c（设计 §3）：相机来源 / 链路（「文件回放（不开相机）」「相机 B 离线」）从顶栏挪到底栏最左。
+    // 不 ok 时红字；没收到过任何相机事件时显示「相机 —」（同原来顶栏那颗的约定）
+    void setCameraLink(const QString& strText, bool bOk);
+    QString cameraText() const;   // 20261028 ZJH 用例：此刻的相机格文字
+    // 20261028 ZJH P3-c：SPC 判异提示（原来在顶栏停 8 秒）——走底栏的提示格，同样 8 秒自己消失、不弹框不打断
+    void showSpcHint(const QString& strText);
+    QString spcText() const;   // 20261028 ZJH 评审：用例看 SPC 格此刻的文字（藏着交回空）
 
 signals:
     void persistChipClicked();   // 20260927 ZJH ① 点了底栏「存图」格
@@ -66,6 +73,12 @@ private:
     ElidedChip* m_pCommChip = nullptr;
     // 20260927 ZJH ① 结果落库：存图 只存 NG · 余 612 GB /「存图被拒 37」/「存图已停：配额满」。会让路（数据根原因可能很长）
     ElidedChip* m_pPersistChip = nullptr;
+    ElidedChip* m_pCameraChip = nullptr;   // 20261028 ZJH P3-c：相机来源 / 链路（底栏最左，左边挂胶片图标）
+    bool m_bCameraOk = true;               // 20261028 ZJH 评审 P3-bcd 重要 2：记下好坏，切主题时按新令牌重设红字
+    void refreshCameraChip();              // 20261028 ZJH 按 m_bCameraOk 与当前令牌摆相机格
+    // 20261028 ZJH 评审 P3-bcd 重要 4：SPC 判异单独一格（原来挤占提示格：按件触发会顶掉相机重连 / 看门狗告警、丢掉「撤销这一步」按钮）
+    ElidedChip* m_pSpcChip = nullptr;
+    QTimer* m_pSpcTimer = nullptr;         // 20261028 ZJH 8 秒后藏起（成员定时器：连来两条时最后一条停满 8 秒）
     QLabel* m_pUptimeChip  = nullptr;   // 20260925 ZJH A8：已运行 3天04时
     QLabel* m_pMemChip     = nullptr;   // 20260925 ZJH A8：内存 1.24 GB（私有提交，判泄漏看它）
     QLabel* m_pClockChip   = nullptr;   // 20260925 ZJH A8：时钟 HH:mm:ss（全屏盖住了任务栏；每秒走一格也证明界面没卡死）

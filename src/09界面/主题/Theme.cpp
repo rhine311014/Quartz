@@ -1,4 +1,6 @@
 #include "Theme.h"
+#include "Icons.h"      // 20261028 ZJH P3-b：切主题时清图标位图缓存
+#include "QuartzStyle.h"   // 20261028 ZJH P3-d：原生控件补主题的代理样式
 #include <QApplication>
 #include <QCoreApplication>
 #include <QEvent>       // 20261022 ZJH 界面 P1-f：顶层窗口显示时套标题栏深浅
@@ -41,15 +43,17 @@ constexpr const char* kSettingsKeyTheme = "ui/theme";
 ThemeTokens darkTokens() {
     ThemeTokens t;
     t.kind = ThemeKind::Dark;
-    t.colorBg = QColor(QStringLiteral("#151922"));
-    t.colorPanel = QColor(QStringLiteral("#1C2230"));
-    t.colorBorder = QColor(QStringLiteral("#2A3140"));
-    t.colorText = QColor(QStringLiteral("#D6DBE6"));
-    t.colorTextDim = QColor(QStringLiteral("#8FA4BF"));
+    // 20261028 ZJH P3-a（用户选原型 A 蓝灰层次）：页面 #151922 → #0B0E13、面板 #1C2230 → #1A212E、边框 #2A3140 → #465267——
+    // 原来面板对页面 1.11、边框对面板 1.22，整屏像一块平板；实算边框对面板 2.05、对页面 2.45
+    t.colorBg = QColor(QStringLiteral("#0B0E13"));
+    t.colorPanel = QColor(QStringLiteral("#1A212E"));
+    t.colorBorder = QColor(QStringLiteral("#465267"));
+    t.colorText = QColor(QStringLiteral("#DDE3EE"));       // 20261028 ZJH P3-a：#D6DBE6 → #DDE3EE，对面板 12.5
+    t.colorTextDim = QColor(QStringLiteral("#97A6BC"));    // 20261028 ZJH P3-a：#8FA4BF → #97A6BC，对面板 6.5、对凸起 5.4
     t.colorPrimary = QColor(QStringLiteral("#2B5FA8"));
     t.colorAccent = QColor(QStringLiteral("#4DA3FF"));
     t.colorOk = QColor(QStringLiteral("#0F7A3A"));
-    t.colorNg = QColor(QStringLiteral("#A11F2B"));
+    t.colorNg = QColor(QStringLiteral("#B42332"));         // 20261028 ZJH P3-a：#A11F2B → #B42332，页面更深后红块要亮一点才压得住（白字 6.5）
     t.colorMissing = QColor(QStringLiteral("#B8860B"));
     // 20261022 ZJH 界面 P1-e（审核 V8）：选中改蓝（原 #FFB84D 琥珀）——原来选中与「超时 / 刚出了超时」共用这一种琥珀，两者对比 1.04、根本分不开；
     // 琥珀从此只表示警示（超时那几处改用 colorWarnText）。取强调色同值：选中、拉框、悬停描边都是「我正在看 / 正在动的这一个」
@@ -71,12 +75,29 @@ ThemeTokens darkTokens() {
     t.colorScopeRecipe = QColor(QStringLiteral("#C79BFF"));     // 20261024 ZJH P2-a5：小标「配方」（原型 --scope-r）
     t.colorOnAccent = QColor(QStringLiteral("#FFFFFF"));   // 20260907 ZJH U1-b Task 2：彩底之上的文字色，深色主题也是纯白
     // 20260925 ZJH A5a：面板上的状态文字/细线。实算对面板 #1C2230：OK 7.97、NG 5.73、警示 8.88（均 ≥ 4.5）
+    // （20261028 ZJH P3-a 面板改 #1A212E 后：OK 8.09、NG 5.82、警示 9.02）
     t.colorOkText = QColor(QStringLiteral("#3FCF8E"));
     t.colorNgText = QColor(QStringLiteral("#FF6B6B"));
     t.colorWarnText = QColor(QStringLiteral("#F2B84B"));
     // 20260925 ZJH B4：琥珀实心按钮。深色字压琥珀约 9:1
     t.colorWarnFill = QColor(QStringLiteral("#F2B84B"));
     t.colorOnWarn = QColor(QStringLiteral("#151922"));
+    // 20261028 ZJH P3-a：凸起（按钮 / 表头 / 区块标题条，对面板 1.20）、凹陷（输入框，比面板深）、禁用字（对面板 3.0）
+    t.colorRaised = QColor(QStringLiteral("#262F40"));
+    t.colorSunken = QColor(QStringLiteral("#0E1219"));
+    t.colorTextFaint = QColor(QStringLiteral("#5F6C81"));
+    // 20261028 ZJH P3-a：横幅淡底 = 强调 / 警示 / NG 文字色按 14% 叠在面板上（正文压上去 9.4–10.3）
+    t.colorBannerInfoBg = QColor(QStringLiteral("#21334B"));
+    t.colorBannerWarnBg = QColor(QStringLiteral("#383632"));
+    t.colorBannerErrorBg = QColor(QStringLiteral("#3A2B37"));
+    // 20261028 ZJH P3-a：叠加色（两套同值，见 lightTokens 同一段）。暗图上 #00E676 11.4、#FF3B3B 5.4；中灰零件上靠黑衬（5.3）
+    t.colorOverlayOk = QColor(QStringLiteral("#00E676"));
+    t.colorOverlayNg = QColor(QStringLiteral("#FF3B3B"));
+    t.colorOverlayInfo = QColor(QStringLiteral("#29B6F6"));
+    t.colorOverlayWarn = QColor(QStringLiteral("#FFB300"));
+    t.colorOverlayEdit = QColor(QStringLiteral("#29B6F6"));
+    t.colorOverlayHalo = QColor(QStringLiteral("#000000"));
+    t.colorRowAlt = QColor(QStringLiteral("#161C28"));   // 20261028 ZJH P3-a：隔行底色，比面板略深一点
     // 20260906 ZJH nRadiusPx/nSpacingPx/nFontPt/nTitleFontPt/nVerdictFontPt/strFontFamily 不赋值：
     // 两套主题这些尺寸字段本就同值（设计 §4：深浅只换颜色不换尺寸），用结构体默认成员初始值即可
     return t;
@@ -85,13 +106,15 @@ ThemeTokens darkTokens() {
 ThemeTokens lightTokens() {
     ThemeTokens t;
     t.kind = ThemeKind::Light;
-    t.colorBg = QColor(QStringLiteral("#F4F6FA"));
+    // 20261028 ZJH P3-a（原型 A 浅色）：页面 #F4F6FA → #E8ECF1（白面板对它 1.19，原来 1.08）、边框 #D9DFE8 → #98A4B5（对白面板 2.53，原来 1.34）。
+    // 页面再深一点状态文字压在页面上就掉到 4.5 以下（#E3E8EF 时 OK 只有 4.40），#E8ECF1 是卡住的值
+    t.colorBg = QColor(QStringLiteral("#E8ECF1"));
     t.colorPanel = QColor(QStringLiteral("#FFFFFF"));
-    t.colorBorder = QColor(QStringLiteral("#D9DFE8"));
-    t.colorText = QColor(QStringLiteral("#1C2230"));
-    t.colorTextDim = QColor(QStringLiteral("#5B6B80"));
+    t.colorBorder = QColor(QStringLiteral("#98A4B5"));
+    t.colorText = QColor(QStringLiteral("#16202E"));      // 20261028 ZJH P3-a：#1C2230 → #16202E
+    t.colorTextDim = QColor(QStringLiteral("#55657B"));   // 20261028 ZJH P3-a：#5B6B80 → #55657B（对页面 5.0）
     t.colorPrimary = QColor(QStringLiteral("#2B5FA8"));   // 20260906 ZJH 主色两套同值（设计 §4），故意和深色写一样的字面量
-    t.colorAccent = QColor(QStringLiteral("#1F7FE0"));
+    t.colorAccent = QColor(QStringLiteral("#1F7FE0"));    // 20261028 ZJH P3-a 曾试 #1F6FD1（对白 4.9），但画布端口圆点的深描边 #2A2F3A 压它只剩 2.7、不到 3——保持原值（对白 3.9）
     t.colorOk = QColor(QStringLiteral("#137A3B"));   // 20260925 ZJH A5a：原 #1A9B4B 上压白字只有 3.60:1，压暗到 5.42
     t.colorNg = QColor(QStringLiteral("#C62839"));
     t.colorMissing = QColor(QStringLiteral("#D9A300"));
@@ -123,6 +146,22 @@ ThemeTokens lightTokens() {
     // 20260925 ZJH B4：琥珀实心按钮。近黑字压琥珀约 7:1
     t.colorWarnFill = QColor(QStringLiteral("#E6A21E"));
     t.colorOnWarn = QColor(QStringLiteral("#1C2230"));
+    // 20261028 ZJH P3-a：浅色里「凸起」是比白面板略灰的按钮底、「凹陷」是近白的输入框底（靠描边与内阴影分）
+    t.colorRaised = QColor(QStringLiteral("#F1F4F8"));
+    t.colorSunken = QColor(QStringLiteral("#F8FAFC"));
+    t.colorTextFaint = QColor(QStringLiteral("#8793A5"));   // 20261028 ZJH P3-a 评审：#929EAF 在页面 / 凸起 / 凹陷上掉到 2.3–2.6；#8793A5 对白 3.1、页面 2.6、输入框 3.0
+    // 20261028 ZJH P3-a：横幅淡底（强调 / 警示 / NG 文字色 14% 叠在白面板上）
+    t.colorBannerInfoBg = QColor(QStringLiteral("#E0EDFB"));
+    t.colorBannerWarnBg = QColor(QStringLiteral("#EFE9DB"));
+    t.colorBannerErrorBg = QColor(QStringLiteral("#F7E1E3"));
+    // 20261028 ZJH P3-a：叠加色两套同值——画在图像上，图的明暗与界面深浅无关（故意和深色写一样的字面量）
+    t.colorOverlayOk = QColor(QStringLiteral("#00E676"));
+    t.colorOverlayNg = QColor(QStringLiteral("#FF3B3B"));
+    t.colorOverlayInfo = QColor(QStringLiteral("#29B6F6"));
+    t.colorOverlayWarn = QColor(QStringLiteral("#FFB300"));
+    t.colorOverlayEdit = QColor(QStringLiteral("#29B6F6"));
+    t.colorOverlayHalo = QColor(QStringLiteral("#000000"));
+    t.colorRowAlt = QColor(QStringLiteral("#F5F7FA"));   // 20261028 ZJH P3-a：隔行底色，比白面板略灰一点
     return t;
 }
 
@@ -162,6 +201,7 @@ void Theme::apply(ThemeKind kind) {
     // 20260906 ZJH kind 和当前相同也要重新生成并应用：调用方可能是在新建了一批控件之后想统一刷一遍样式，
     // 不能因为枚举值没变就提前 return 短路掉，那样新控件会停在 Qt 默认外观上
     m_tokens = (kind == ThemeKind::Dark) ? darkTokens() : lightTokens();
+    clearIconCache();   // 20261028 ZJH P3-b：旧主题颜色的图标位图用不上了（图标引擎按当前令牌重新取色、重新渲染）
 
     // 20260906 ZJH 测试进程（TestMain.cpp）只起 QCoreApplication，没有 QApplication；qobject_cast 在类型
     // 不匹配时返回 nullptr（不抛异常），headless/测试场景据此安全跳过下面这两步——它们是 QApplication
@@ -172,6 +212,9 @@ void Theme::apply(ThemeKind kind) {
         // （这两样走原生样式、与我们的样式表叠在一起画坏）。只给顶层窗口设 DWM 的深色标题栏属性，控件的画法一点不动
         installTitleBarFollower();
         applyTitleBars(kind == ThemeKind::Dark);
+        // 20261028 ZJH P3-d（审核 V11）：代理样式按令牌画勾选框、单选框、树箭头、下拉箭头。只装一次；装样式会重置调色板，
+        // 所以排在下面设字体、样式表、调色板之前
+        QuartzStyle::installOnApplication();
         // 20261022 ZJH 界面 P1-a（审核 V1）：正文字体走应用字体而不是样式表——样式表里的字号会压掉控件自己的 setFont。
         // 先设字体再设样式表：设样式表时各控件重新 polish，拿到的就是新的应用字体
         pApp->setFont(appFont(m_tokens));
@@ -187,9 +230,9 @@ void Theme::apply(ThemeKind kind) {
         // 20260907 ZJH 终审 Ruling 23：交替行底色。这一句只管**没被样式表接管**的原生绘制路径；被 QSS 设过
         // background-color 的那些表（PropertyPanel/StatsPanel 都开了 setAlternatingRowColors）另需 QSS 里的
         // alternate-background-color，见 buildStyleSheet 的 QTableWidget/QTreeWidget/QListWidget 段。两处取值同源
-        pal.setColor(QPalette::AlternateBase, m_tokens.colorBg);
+        pal.setColor(QPalette::AlternateBase, m_tokens.colorRowAlt);   // 20261028 ZJH P3-a：原 colorBg，页面加深后隔行太重，改专用令牌（与 QSS 同源）
         pal.setColor(QPalette::Text, m_tokens.colorText);
-        pal.setColor(QPalette::Button, m_tokens.colorPanel);
+        pal.setColor(QPalette::Button, m_tokens.colorRaised);          // 20261028 ZJH P3-a：按钮凸起底（与 QSS 同源）
         pal.setColor(QPalette::ButtonText, m_tokens.colorText);
         pal.setColor(QPalette::Highlight, m_tokens.colorPrimary);
         // 20260907 ZJH T5 终审 I1：原 m_tokens.colorText 在浅色主题下是近黑字（约 #1C2230），压在 colorPrimary
@@ -197,14 +240,15 @@ void Theme::apply(ThemeKind kind) {
         // 相同，白色是唯一在深浅两套主题下都读得清的写法——同 QTabBar::tab:selected（本文件靠下一带）与
         // RailBar.cpp 告警行白字同一条道理。U1-b Task 2：这三处字面量收拢进 colorOnAccent 令牌，改引它
         pal.setColor(QPalette::HighlightedText, m_tokens.colorOnAccent);
-        pal.setColor(QPalette::ToolTipBase, m_tokens.colorPanel);
+        pal.setColor(QPalette::ToolTipBase, m_tokens.colorRaised);     // 20261028 ZJH P3-a：浮层用凸起底（与 QSS QToolTip 同源）
         pal.setColor(QPalette::ToolTipText, m_tokens.colorText);
-        pal.setColor(QPalette::PlaceholderText, m_tokens.colorTextDim);
+        pal.setColor(QPalette::PlaceholderText, m_tokens.colorTextFaint);   // 20261028 ZJH P3-a：占位字取禁用字那一档
         // 20260906 ZJH Disabled 组：禁用态三个最常显形的角色（窗口文字/普通文字/按钮文字）统一用次要文字色，
         // 只设一个很容易漏掉另外两个在某个控件上仍显示成默认黑/白的情况
-        pal.setColor(QPalette::Disabled, QPalette::WindowText, m_tokens.colorTextDim);
-        pal.setColor(QPalette::Disabled, QPalette::Text, m_tokens.colorTextDim);
-        pal.setColor(QPalette::Disabled, QPalette::ButtonText, m_tokens.colorTextDim);
+        // 20261028 ZJH P3-a：改取禁用字令牌（比次要字再暗一档，原来禁用与次要说明同色、一样亮）
+        pal.setColor(QPalette::Disabled, QPalette::WindowText, m_tokens.colorTextFaint);
+        pal.setColor(QPalette::Disabled, QPalette::Text, m_tokens.colorTextFaint);
+        pal.setColor(QPalette::Disabled, QPalette::ButtonText, m_tokens.colorTextFaint);
         pApp->setPalette(pal);
     }
 
@@ -311,6 +355,19 @@ QFont Theme::appFont(const ThemeTokens& t) {
     return f;                     // 20261022 ZJH 交给 QApplication::setFont
 }
 
+// 20261028 ZJH P3-a 字号角色：控件报角色，这里换成令牌里的字号与粗细。字族一律正文字族
+QFont Theme::fontFor(const ThemeTokens& t, FontRole role) {
+    QFont f = appFont(t);   // 20261028 ZJH 从正文字体出发（字族、正文字号）
+    switch (role) {
+    case FontRole::Caption:   f.setPointSize(t.nCaptionPt); break;                       // 20261028 ZJH 辅助：说明、单位、时间戳
+    case FontRole::Body:      break;                                                     // 20261028 ZJH 正文：原样
+    case FontRole::Subtitle:  f.setPointSize(t.nSubtitlePt); f.setBold(true); break;     // 20261028 ZJH 小标题：分组名、区块标题条
+    case FontRole::Title:     f.setPointSize(t.nTitleFontPt); f.setBold(true); break;    // 20261028 ZJH 标题：页面 / 对话框标题
+    case FontRole::BigNumber: f.setPointSize(t.nBigNumberPt); break;                     // 20261028 ZJH 大数：数值面板、节拍
+    }
+    return f;   // 20261028 ZJH 调用方 setFont
+}
+
 // QSS 生成：纯静态函数，只读 t，不碰任何全局状态，测试可以脱离 QApplication 直接调。
 // 逐段拼接，每段只负责一类控件；每一处颜色值都写 t.colorXxx.name()，绝不在这里出现十六进制颜色字面量——
 // 深浅切换只靠传入不同的 t，这个函数本身对深浅无感知
@@ -324,12 +381,26 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
     // 就压过控件自己 setFont() 设的字号（Qt 在 polish 时用样式表的字体覆盖）——原来一条 QWidget{font-size:10pt}
     // 把全程序 28pt 大数、16pt 标题、界面设计器的「字号」属性统统打回 10pt。正文字体改由 Theme::apply 设成应用字体
     // （appFont），各控件再在它之上放大缩小才生效；要按选择器改字号的（QLabel#title）照旧写在各自的段里
+    // 20261028 ZJH P3-a（审核 V5）：基底规则**只给文字色**。原来「QWidget { background-color: 页面色 }」让每个 QLabel / QFrame / 页签页
+    // 都画一块页面底色——压在彩色容器（琥珀「未连」页签、蓝色卡片头）上出深色字块，页签页比页签还暗。页面底色改给窗口级（下一条），
+    // 普通容器不画底、露出父控件；滚动区视口照调色板（Window = 页面色）自己填
     str += QStringLiteral(
         "QWidget {"
-        "  background-color: %1;"
-        "  color: %2;"
+        "  color: %1;"
         "}"
-    ).arg(t.colorBg.name(), t.colorText.name());
+        "QMainWindow, QDialog {"
+        "  background-color: %2;"
+        "}"
+        // 20261028 ZJH 标签类显式透明：它们自己的样式表或对象名规则（QLabel#chip）特异度更高，照样能上底色
+        "QLabel, QCheckBox, QRadioButton, QGroupBox {"
+        "  background-color: transparent;"
+        "}"
+        // 20261028 ZJH P3-a 评审：滚动区的视口与内容页都是「自动填底」的，按调色板 Window（页面色）填——基底不画底之后，
+        // 它们在面板 / 页签页里成了一块最深色的坑。两层都透明，露出所在区块的面板底（要自己底色的控件用自己的样式表，优先级更高）
+        "QScrollArea > QWidget#qt_scrollarea_viewport, QScrollArea > QWidget > QWidget {"
+        "  background-color: transparent;"
+        "}"
+    ).arg(t.colorText.name(), t.colorBg.name());
 
     // ---- QMainWindow::separator：主窗口内可拖拽的分隔条 ----
     str += QStringLiteral(
@@ -381,19 +452,119 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "  color: %12;"
         "  border-color: %11;"
         "}"
+        // 20261028 ZJH P3-a（审核 V9）：危险档——删除、清空、退出。平时透明底红描边红字，悬停才红底白字（「这一下是要命的」）
+        "QPushButton[tone=\"danger\"] {"
+        "  background-color: transparent;"
+        "  color: %13;"
+        "  border: 1px solid %13;"
+        "}"
+        "QPushButton[tone=\"danger\"]:hover {"
+        "  background-color: %15;"
+        "  color: %10;"
+        "  border-color: %15;"
+        "}"
+        // 20261028 ZJH P3-a（审核 V7）：产线启动绿实心、停止红实心（原来和普通按钮一个样）。悬停描边取同色系的文字色
+        "QPushButton[tone=\"go\"] {"
+        "  background-color: %14;"
+        "  color: %10;"
+        "  border: 1px solid %14;"
+        "  font-weight: bold;"
+        "}"
+        "QPushButton[tone=\"go\"]:hover {"
+        "  border-color: %16;"
+        "}"
+        "QPushButton[tone=\"stop\"] {"
+        "  background-color: %15;"
+        "  color: %10;"
+        "  border: 1px solid %15;"
+        "  font-weight: bold;"
+        "}"
+        "QPushButton[tone=\"stop\"]:hover {"
+        "  border-color: %13;"
+        "}"
+        // 20261028 ZJH P3-a 评审：① 对话框里的缺省键（QDialog QPushButton:default，特异度 0,1,2）高于语气规则（0,1,1）——
+        // 缺省键是「删除」时会变成主色蓝。对话框里再写一遍语气（同特异度、排在后面赢）。
+        // ② 语气规则把底色写死，通用的 :pressed 主色底被盖掉、按下没有反馈——按下时文字下沉 1 px（不靠颜色，深浅两套通用）
+        "QDialog QPushButton[tone=\"danger\"] {"
+        "  background-color: transparent;"
+        "  color: %13;"
+        "  border: 1px solid %13;"
+        "}"
+        "QDialog QPushButton[tone=\"go\"] {"
+        "  background-color: %14;"
+        "  color: %10;"
+        "  border: 1px solid %14;"
+        "}"
+        "QDialog QPushButton[tone=\"stop\"] {"
+        "  background-color: %15;"
+        "  color: %10;"
+        "  border: 1px solid %15;"
+        "}"
+        "QDialog QPushButton[tone=\"warn\"] {"
+        "  background-color: %11;"
+        "  color: %12;"
+        "  border-color: %11;"
+        "}"
+        "QPushButton[tone=\"danger\"]:pressed, QPushButton[tone=\"go\"]:pressed, QPushButton[tone=\"stop\"]:pressed, QPushButton[tone=\"warn\"]:pressed {"
+        "  padding-top: %17px;"
+        "  padding-bottom: %18px;"
+        "}"
         // 20260925 ZJH B4：**禁用态写在全部属性规则之后**，并且对主色 / 琥珀 / 缺省按钮逐一写一遍。
         // 原先它排在 [primary] 前面、两者特异度相同，于是后写的主色规则赢——禁用的主按钮照样蓝底白字，看着能点。
         // 透明底 + 虚线框 + 次要字色：和实心的普通按钮一眼分得开（原先只改字色，禁用键与次按钮几乎一样）
+        // 20261028 ZJH P3-a：三档新语气也逐一写进来；字色 %9 改传禁用字令牌（比次要字暗一档）。
+        // 注意 QString::arg 按「现存最小编号」逐个填：%9 不出现在串里，第 9 个实参就会落到 %10 上、后面全错一位——所以 %9 留着、改传值
         "QPushButton:disabled, QPushButton[primary=\"true\"]:disabled, QPushButton[tone=\"warn\"]:disabled,"
-        " QDialog QPushButton:default:disabled {"
+        " QPushButton[tone=\"danger\"]:disabled, QPushButton[tone=\"go\"]:disabled, QPushButton[tone=\"stop\"]:disabled,"
+        " QDialog QPushButton[tone=\"danger\"]:disabled, QDialog QPushButton[tone=\"go\"]:disabled, QDialog QPushButton[tone=\"stop\"]:disabled,"
+        " QDialog QPushButton[tone=\"warn\"]:disabled, QDialog QPushButton:default:disabled {"
         "  background-color: transparent;"
         "  color: %9;"
         "  border: 1px dashed %3;"
         "}"
-    ).arg(t.colorPanel.name()).arg(t.colorText.name()).arg(t.colorBorder.name())
+    ).arg(t.colorRaised.name()).arg(t.colorText.name()).arg(t.colorBorder.name())   // 20261028 ZJH P3-a：%1 按钮底由面板改凸起
      .arg(t.nRadiusPx).arg(t.nSpacingPx / 2).arg(t.nSpacingPx)
-     .arg(t.colorAccent.name()).arg(t.colorPrimary.name()).arg(t.colorTextDim.name())
-     .arg(t.colorOnAccent.name()).arg(t.colorWarnFill.name()).arg(t.colorOnWarn.name());
+     .arg(t.colorAccent.name()).arg(t.colorPrimary.name()).arg(t.colorTextFaint.name())   // 20261028 ZJH P3-a：%9 禁用字（原次要字）
+     .arg(t.colorOnAccent.name()).arg(t.colorWarnFill.name()).arg(t.colorOnWarn.name())
+     .arg(t.colorNgText.name()).arg(t.colorOk.name()).arg(t.colorNg.name())          // 20261028 ZJH P3-a：%13 NG 文字色、%14 OK 填充、%15 NG 填充
+     .arg(t.colorOkText.name())                                                      // 20261028 ZJH P3-a：%16 OK 文字色
+     .arg(t.nSpacingPx / 2 + 1).arg(qMax(0, t.nSpacingPx / 2 - 1));                  // 20261028 ZJH P3-a 评审：%17 / %18 按下时上下内边距（文字下沉 1 px）
+
+    // ---- 20261028 ZJH P3-c 顶栏（设计 §3，原型 A）：组间竖分隔线、只留图标的透明按钮、分段组接缝 ----
+    // 透明按钮（[ghost="true"]）：平时无底无框，悬停露出凸起底与边框；禁用时也不画虚线框（只留图标的按钮套虚线框像个空格子），
+    // 所以它的禁用规则写在这一段（排在通用禁用规则之后）。分段组（[segment]）：相邻两颗之间去掉接缝处的圆角
+    str += QStringLiteral(
+        "QFrame#tbSep {"
+        "  background-color: %1;"
+        "  border: none;"
+        "}"
+        "QPushButton[ghost=\"true\"] {"
+        "  background-color: transparent;"
+        "  border-color: transparent;"
+        "  padding: %3px;"
+        "}"
+        "QPushButton[ghost=\"true\"]:hover {"
+        "  background-color: %2;"
+        "  border-color: %1;"
+        "}"
+        "QPushButton[ghost=\"true\"]:disabled {"
+        "  background-color: transparent;"
+        "  border-color: transparent;"
+        "}"
+        "QPushButton[segment=\"first\"] {"
+        "  border-top-right-radius: 0px;"
+        "  border-bottom-right-radius: 0px;"
+        "}"
+        "QPushButton[segment=\"middle\"] {"
+        "  border-radius: 0px;"
+        "  border-left: none;"
+        "}"
+        "QPushButton[segment=\"last\"] {"
+        "  border-top-left-radius: 0px;"
+        "  border-bottom-left-radius: 0px;"
+        "  border-left: none;"
+        "}"
+    ).arg(t.colorBorder.name()).arg(t.colorRaised.name()).arg(t.nSpace1);
 
     // ---- QToolButton：工具条按钮，默认透明底，hover/pressed/checked 时才显形 ----
     str += QStringLiteral(
@@ -415,8 +586,8 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "  color: %7;"
         "}"
     ).arg(t.colorText.name()).arg(t.nRadiusPx).arg(t.nSpacingPx / 2)
-     .arg(t.colorPanel.name()).arg(t.colorAccent.name()).arg(t.colorPrimary.name())
-     .arg(t.colorTextDim.name());
+     .arg(t.colorRaised.name()).arg(t.colorAccent.name()).arg(t.colorPrimary.name())   // 20261028 ZJH P3-a：悬停底由面板改凸起
+     .arg(t.colorTextFaint.name());                                                    // 20261028 ZJH P3-a：禁用字
 
     // ---- 输入框三种 + QComboBox（含下拉按钮）：面板底、边框、圆角，focus 时强调色描边 ----
     str += QStringLiteral(
@@ -468,12 +639,95 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "  width: 20px;"
         "}"
         "QComboBox::down-arrow {"
-        "  width: 8px;"
-        "  height: 8px;"
+        "  width: 12px;"
+        "  height: 12px;"
         "}"
-    ).arg(t.colorPanel.name()).arg(t.colorText.name()).arg(t.colorBorder.name())
-     .arg(t.nRadiusPx).arg(t.nSpacingPx / 2).arg(t.colorAccent.name()).arg(t.colorTextDim.name())
+    ).arg(t.colorSunken.name()).arg(t.colorText.name()).arg(t.colorBorder.name())   // 20261028 ZJH P3-a：%1 输入框底由面板改凹陷
+     .arg(t.nRadiusSm).arg(t.nSpacingPx / 2).arg(t.colorAccent.name()).arg(t.colorTextFaint.name())   // 20261028 ZJH P3-a：圆角取小档、%7 禁用字
      .arg(t.colorNgText.name()).arg(t.colorWarnText.name());   // 20261022 ZJH 界面 P1-e：%8 NG 文字色、%9 警示文字色
+
+    // ---- 20261028 ZJH P3-d（审核 V11）：原来没有规则、走 Windows 原生画法的几样——多行文本凹陷底、分组框标题嵌在线上、
+    // 滑条细槽 + 强调色已走段 + 圆把手、进度条凹陷槽 + 强调色块。勾选框 / 单选框 / 树箭头不在这里写（写了 ::indicator 就归样式表画，
+    // 要图片文件），归代理样式 QuartzStyle 按令牌画 ----
+    str += QStringLiteral(
+        "QPlainTextEdit, QTextEdit {"
+        "  background-color: %1;"
+        "  color: %2;"
+        "  border: 1px solid %3;"
+        "  border-radius: %4px;"
+        "}"
+        "QPlainTextEdit:focus, QTextEdit:focus {"
+        "  border: 1px solid %5;"
+        "}"
+        // 20261028 ZJH 评审次要 8：标题放在边框线上方的外边距里（外边距 ≥ 一行字高），线不从字中间穿过；不给标题底色——分组框可能在面板上也可能在对话框底上
+        "QGroupBox {"
+        "  border: 1px solid %3;"
+        "  border-radius: %6px;"
+        "  margin-top: 20px;"
+        "  padding-top: 4px;"
+        "}"
+        "QGroupBox::title {"
+        "  subcontrol-origin: margin;"
+        "  subcontrol-position: top left;"
+        "  left: 8px;"
+        "  top: 0px;"
+        "  padding: 0px 2px;"
+        "  color: %7;"
+        "}"
+        "QSlider::groove:horizontal {"
+        "  height: 4px;"
+        "  background-color: %3;"
+        "  border-radius: 2px;"
+        "}"
+        "QSlider::sub-page:horizontal {"
+        "  background-color: %5;"
+        "  border-radius: 2px;"
+        "}"
+        "QSlider::handle:horizontal {"
+        "  width: 14px;"
+        "  height: 14px;"
+        "  margin: -6px 0px;"
+        "  border-radius: 8px;"
+        "  background-color: %8;"
+        "  border: 2px solid %5;"
+        "}"
+        "QSlider::groove:vertical {"
+        "  width: 4px;"
+        "  background-color: %3;"
+        "  border-radius: 2px;"
+        "}"
+        "QSlider::add-page:vertical {"
+        "  background-color: %5;"
+        "  border-radius: 2px;"
+        "}"
+        "QSlider::handle:vertical {"
+        "  width: 14px;"
+        "  height: 14px;"
+        "  margin: 0px -6px;"
+        "  border-radius: 8px;"
+        "  background-color: %8;"
+        "  border: 2px solid %5;"
+        "}"
+        "QSlider::handle:disabled {"
+        "  border-color: %9;"
+        "}"
+        "QSlider::sub-page:horizontal:disabled, QSlider::add-page:vertical:disabled {"
+        "  background-color: %9;"
+        "}"
+        "QProgressBar {"
+        "  background-color: %1;"
+        "  color: %2;"
+        "  border: 1px solid %3;"
+        "  border-radius: %4px;"
+        "  text-align: center;"
+        "}"
+        "QProgressBar::chunk {"
+        "  background-color: %5;"
+        "  border-radius: %4px;"
+        "}"
+    ).arg(t.colorSunken.name()).arg(t.colorText.name()).arg(t.colorBorder.name()).arg(t.nRadiusSm)
+     .arg(t.colorAccent.name()).arg(t.nRadiusPx).arg(t.colorTextDim.name()).arg(t.colorRaised.name())
+     .arg(t.colorTextFaint.name());
 
     // ---- QComboBox 下拉弹出列表：独立顶层窗口，不受 QWidget 基底规则限制，要单独给底色/文字/边框 ----
     str += QStringLiteral(
@@ -495,27 +749,29 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "  border-radius: %3px;"
         "  top: -1px;"
         "}"
+        // 20261028 ZJH P3-a（原型 A）：页签不再是一块块带框的「贴纸」、选中整块主色实心——改成透明底、次要字，
+        // 选中的那一张下沿 2 px 强调色 + 正文字色。选中态不改字重：粗字更宽，Qt 按常规字算的页签宽会把粗字切掉
         "QTabBar::tab {"
-        "  background-color: %1;"
-        "  color: %4;"
-        "  border: 1px solid %2;"
+        "  background-color: transparent;"
+        "  color: %5;"
+        "  border: none;"
+        "  border-bottom: 2px solid transparent;"
         "  border-top-left-radius: %3px;"
         "  border-top-right-radius: %3px;"
-        "  padding: %5px %6px;"
+        "  padding: %6px %7px;"
         "}"
         "QTabBar::tab:selected {"
-        // 20260907 ZJH U1-b Task 2：原来这格是刻意写死的 "color: white" 字面量（colorPrimary 深浅两套主题
-        // 取值相同、选中态背景两套主题都是同一块中等亮度蓝，此前令牌表没有"主色底专用文字色"字段）。
-        // 现在改引 colorOnAccent（%9），视觉结果不变（两套令牌都是 #FFFFFF），只是把字面量收拢进令牌表
-        "  background-color: %7;"
-        "  color: %9;"
+        // 20260907 ZJH U1-b Task 2：原来这格是刻意写死的 "color: white" 字面量……（P3-a 起选中态不再是主色实心，白字随之取消）
+        "  color: %4;"
+        "  border-bottom: 2px solid %8;"
         "}"
         "QTabBar::tab:!selected:hover {"
-        "  border: 1px solid %8;"
+        "  color: %4;"
+        "  background-color: %9;"
         "}"
-    ).arg(t.colorPanel.name()).arg(t.colorBorder.name()).arg(t.nRadiusPx).arg(t.colorText.name())
-     .arg(t.nSpacingPx / 2).arg(t.nSpacingPx).arg(t.colorPrimary.name()).arg(t.colorAccent.name())
-     .arg(t.colorOnAccent.name());
+    ).arg(t.colorPanel.name()).arg(t.colorBorder.name()).arg(t.nRadiusSm).arg(t.colorText.name())
+     .arg(t.colorTextDim.name()).arg(t.nSpacingPx / 2).arg(t.nSpacingPx + t.nSpace1 / 2)   // 20261028 ZJH P3-a：%5 次要字、%6/%7 内边距
+     .arg(t.colorAccent.name()).arg(t.colorRaised.name());                                 // 20261028 ZJH P3-a：%8 下划线强调色、%9 悬停底
 
     // ---- QTableWidget/QTreeWidget/QListWidget + 表头：面板底、网格线用边框色、选中用主色、表头加粗 ----
     str += QStringLiteral(
@@ -530,6 +786,7 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         // 缺省值（实测浅色主题下是近黑），于是 PropertyPanel/StatsPanel 开了 setAlternatingRowColors(true)
         // 的那些表，隔行底色发黑、深色文字压在上面完全读不出来（深色主题因为底本来就深，看不出问题）。
         // 取 colorBg（%7）与调色板那一句同源同值，深浅两套都是"比面板底稍微区分一档"的那个令牌
+        // （20261028 ZJH P3-a：页面底色加深后改取专用的 colorRowAlt，调色板那一句同步改了，仍同源）
         "  alternate-background-color: %7;"
         "}"
         // 20260907 ZJH T5 终审 I1 双保险：QPalette::HighlightedText 只覆盖原生绘制路径，QSS 的
@@ -539,8 +796,9 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "  background-color: %4;"
         "  color: %6;"
         "}"
+        // 20261028 ZJH P3-a：表头凸起底（%8），与表身分得开（原来同是面板底）
         "QHeaderView::section {"
-        "  background-color: %1;"
+        "  background-color: %8;"
         "  color: %2;"
         "  border: 1px solid %3;"
         "  padding: %5px;"
@@ -548,7 +806,8 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "}"
     ).arg(t.colorPanel.name()).arg(t.colorText.name()).arg(t.colorBorder.name())
      .arg(t.colorPrimary.name()).arg(t.nSpacingPx / 2).arg(t.colorOnAccent.name())
-     .arg(t.colorBg.name());   // 20260907 ZJH 终审 Ruling 23：%7 交替行底色，追加在链尾、已有 %1-%6 序号一个没动
+     .arg(t.colorRowAlt.name())   // 20260907 ZJH 终审 Ruling 23：%7 交替行底色，追加在链尾、已有 %1-%6 序号一个没动（20261028 ZJH P3-a：改取隔行令牌）
+     .arg(t.colorRaised.name());  // 20261028 ZJH P3-a：%8 表头凸起底
 
     // ---- QScrollBar：细窄、把手用边框色描边、无箭头（add/sub-line 高宽清零 + 背景透明） ----
     str += QStringLiteral(
@@ -590,7 +849,7 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {"
         "  background: none;"
         "}"
-    ).arg(t.colorBg.name()).arg(t.colorPanel.name()).arg(t.colorBorder.name()).arg(qMax(2, t.nRadiusPx / 2));
+    ).arg(QStringLiteral("transparent")).arg(t.colorRaised.name()).arg(t.colorBorder.name()).arg(qMax(2, t.nRadiusPx / 2));   // 20261028 ZJH P3-a：槽透明（原来页面底色，面板里一条黑槽太重）、把手凸起底
 
     // ---- QToolTip：面板底、边框 ----
     str += QStringLiteral(
@@ -600,7 +859,7 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "  border: 1px solid %3;"
         "  padding: %4px;"
         "}"
-    ).arg(t.colorPanel.name()).arg(t.colorText.name()).arg(t.colorBorder.name()).arg(t.nSpacingPx / 2);
+    ).arg(t.colorRaised.name()).arg(t.colorText.name()).arg(t.colorBorder.name()).arg(t.nSpacingPx / 2);   // 20261028 ZJH P3-a：浮层凸起底
 
     // ---- QSplitter::handle：边框色 ----
     str += QStringLiteral(
@@ -645,15 +904,16 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
      .arg(t.nSpacingPx / 2).arg(t.nSpacingPx).arg(t.colorPrimary.name());
 
     // ---- QLabel#chip：Task 3 顶栏用的小圆角标签（相机状态/告警计数等），面板底+边框+圆角+次文字色 ----
+    // 20261028 ZJH P3-c 评审：顶栏用户 chip 要按对象名找（tbUser），同一套样式
     str += QStringLiteral(
-        "QLabel#chip {"
+        "QLabel#chip, QLabel#tbUser {"
         "  background-color: %1;"
         "  border: 1px solid %2;"
         "  border-radius: %3px;"
         "  color: %4;"
         "  padding: 2px %5px;"
         "}"
-    ).arg(t.colorPanel.name()).arg(t.colorBorder.name()).arg(t.nRadiusPx)
+    ).arg(t.colorPanel.name()).arg(t.colorBorder.name()).arg(t.nRadiusLg)   // 20261028 ZJH P3-a：小圆角标签改大圆角（近胶囊，原型 A）
      .arg(t.colorTextDim.name()).arg(t.nSpacingPx);
 
     // ---- QLabel#title：面板标题，字号用 nTitleFontPt（比正文大一档），颜色仍是主文字色、加粗突出层级 ----

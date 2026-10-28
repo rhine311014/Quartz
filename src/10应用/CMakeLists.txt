@@ -165,6 +165,8 @@ add_custom_command(TARGET quartz POST_BUILD
     # 20260913 ZJH H1 P1：Qt6OpenGL.dll / Qt6OpenGLWidgets.dll 一并拷（quartz_ui 链了它们）。
     # 漏拷的表现是 exe 双击即"找不到 Qt6OpenGLWidgets.dll"——与 CLAUDE.md #9 记的 HttpServer 同一类坑
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::Core> $<TARGET_FILE:Qt6::Gui> $<TARGET_FILE:Qt6::Widgets> $<TARGET_FILE:Qt6::OpenGL> $<TARGET_FILE:Qt6::OpenGLWidgets> $<TARGET_FILE_DIR:quartz>
+    # 20261028 ZJH P3-b：界面图标用 QSvgRenderer（quartz_ui 链了 Qt6::Svg），Qt6Svg.dll 同样拷到 exe 旁
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::Svg> $<TARGET_FILE_DIR:quartz>
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:quartz>/platforms
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::QWindowsIntegrationPlugin> $<TARGET_FILE_DIR:quartz>/platforms
     # 20260903 ZJH S1：仓库里的 recipes/ 拷到 exe 旁（Paths::recipes() 的缺省根），缺省方案随构建走

@@ -101,6 +101,14 @@ QColor overlayQColor(abi::OverlayColor color);
 // 浅色主题图像区变浅后，标签落在留白带上底衬混成中灰，判定色字只剩 1.6:1。提到 230 并抽到这里，
 // 让 TestThemeContrast 能把它合成到图像区底色上再量（HALCON 引擎写字没有底衬，不走这里）
 QColor overlayLabelBacking();
+// 20261028 ZJH P3-f 视觉体系（设计 §6，审核 V3）：叠加两遍画——先衬边（黑、线宽 + 2）、再本色；颜色取叠加专用令牌（两套主题同值）。
+// 中灰零件上任何单色都不够（亮红压中灰只有 1.12），靠黑衬（黑对中灰 5.3）；暗图上靠亮色本身
+QColor overlayHaloColor();                            // 衬边色（黑）
+QColor overlayEditColor();                            // 编辑图形（ROI 拖框、画笔、选点）：亮蓝，与判定的绿 / 红分开
+double overlayLineWidth(abi::OverlayColor color);     // 本色线宽（逻辑像素）：OK / 参考 2、NG 3（NG 更显眼）
+int overlayLinePx(double dLogical, double dDpr);      // 逻辑像素 × 屏幕缩放比 → 物理像素（HALCON 窗口按物理像素画），至少 1
+int overlayFontPx(double dDpr);                       // 叠加文字字号（物理像素）= 13 逻辑像素 × 缩放比
+QString overlayHalconFont(double dDpr);               // HALCON set_font 串「Microsoft YaHei UI-Normal-<px>」（FONTNAME-STYLE-像素）
 
 // 20260914 ZJH M0-T5（叠加防护）：这个图元的坐标能不能安全地交给绘图 API。
 // 只在**这一种图元真正会读到的字段**上判有限性（Polyline/Rect 看 pts，Circle 看 dRow/dCol/dRadius，

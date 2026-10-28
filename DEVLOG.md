@@ -2,6 +2,12 @@
 
 ## [2026-10-28]
 
+### 15:10 - P3-a…d、f 令牌底座、图标、顶栏、原生控件、叠加
+- **修改文件**: `src/09界面/主题/`（ThemeTokens.h、Theme.h/.cpp、ButtonTone.h；新增 UiMetrics.h、Icons.h/.cpp、IconNames.h、QuartzStyle.h/.cpp）, `resources/icons/`（新增 Lucide 111 个 SVG + LICENSE + README）, `src/09界面/运行画面/`（TopBar.h/.cpp、StatusFooter.h/.cpp、ElidedChip.h/.cpp、RunWindow.cpp、StationTile.cpp）, `src/09界面/编辑器/EditorToolBar.cpp`、`FlowCanvas.cpp`, `src/09界面/工具流程/ToolFlowView.cpp`, `CMakeLists.txt`、`src/09界面/CMakeLists.txt`、`src/10应用/CMakeLists.txt`、`src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, 用例 `TestTheme.cpp`、`TestThemeContrast.cpp`、`TestUiP1.cpp`、`TestUiDesignerUi.cpp`（场景 p3c / p3d）、新增 `TestIcons.cpp`, 设计文档
+- **修改类型**: 新增/修改
+- **修改内容**: P3-a：底色分四层（页面 / 面板 / 凸起 / 凹陷）、边框 ≥ 1.9、禁用字再暗一档、横幅三档淡底、叠加专用色、隔行色、刻度与字号五档；样式表基底不再给每个 QWidget 画底（窗口级才给，标签类与滚动区透明）、按钮凸起、输入凹陷、页签下划线；按钮语气加危险 / 启动 / 停止（对话框缺省键压不过、按下文字下沉）。评审（Sonnet）重要 3 次要 4 全修（正在跑的配方行回次要字色、滚动区不再挖深坑、浅色禁用字 #8793A5 等）。P3-b 底座：Qt6::Svg、`themedIcon` 跟主题取色按缩放比渲染、`iconImage` 着色缓存、Qt6Svg.dll 随主程序与测试拷。P3-c：顶栏三组四条竖线、生产 / 调机与六个页面入口各并成无缝分段、撤销 / 重做 / 配方管理 / 登录 / 系统设置 / 主题 / 退出只留图标（提示 + 无障碍名）、启动绿停止红、报警徽标图标化（错误级红底白字）、相机来源与 SPC 判异挪到底栏；编辑器工具条同一套。P3-d：代理样式 QuartzStyle 按令牌画勾选框 / 单选框 / 树箭头 / 下拉与数值框箭头，样式表补多行文本 / 分组框 / 滑条 / 进度条。P3-f：叠加改亮色专用令牌 + 黑衬两遍画，线宽乘缩放比（NG 粗一档），HALCON 叠加字设雅黑并带半透明黑底框（disp_text box），编辑图形（选点、画笔、拖框、取样预览）统一亮蓝编辑色；SPC 数据线强调色 1.8 px、限线标签避让。评审 b–d（Sonnet）严重 1 重要 5 次要 4 全修：chip 图标位改缩进（原内容边距把胶囊右移）、底栏相机红字跟主题、预览态图标深色（IconTone::OnWarn）、SPC 单独一格、用户 chip 说明不被冲掉、页面入口组空时藏、下拉箭头 12 px、分组框标题在线上方、选中行树箭头白；补用例（图标引擎模式 / 缩放比、浅色主题、chip 几何、页面入口按下态以当前页为准）。变异两轮 37 处全红（首轮 c5 / c6 存活 → 用例补强后红）；全目标构建 0 警告；全量 4660 例 ×2 全绿；i18n 未译 0 漏包 0；节点健康 PASS（缺省方案的桌面图片目录只剩 rar，按记忆解到临时目录跑）
+- **关联功能**: 界面 · P3 视觉体系
+
 ### 12:48 - P3-0 视觉体系原型与设计
 - **修改文件**: `docs/prototypes/视觉体系/quartz-visual-system.html`、`docs/prototypes/视觉体系/README.md`（新增）, `docs/superpowers/specs/2026-10-28-quartz-p3-visual-system-design.md`（新增）, `docs/superpowers/plans/2026-10-28-p3-visual-system-plan.md`（新增）, `HANDOFF.md`
 - **修改类型**: 新增

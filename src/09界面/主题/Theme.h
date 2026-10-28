@@ -18,6 +18,7 @@ public:
     const ThemeTokens& tokens() const { return m_tokens; }
     static QString buildStyleSheet(const ThemeTokens& t);   // 20260906 ZJH 纯函数，测试直接调
     static QFont appFont(const ThemeTokens& t);              // 20261022 ZJH 界面 P1-a：应用正文字体（字族 + 正文字号），apply 里设给 QApplication
+    static QFont fontFor(const ThemeTokens& t, FontRole role);   // 20261028 ZJH P3-a：按角色取字体（纯函数，测试直接调）
     static void setSettingsScope(const QString& strOrg, const QString& strApp);   // 20260906 ZJH 测试用：换到临时作用域，不污染用户设置
 signals:
     void changed(const quartz::ui::ThemeTokens& tokens);
