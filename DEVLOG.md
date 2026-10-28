@@ -2,6 +2,12 @@
 
 ## [2026-10-28]
 
+### 09:45 - 并入子进程退出卡死修复
+- **修改文件**: 合并 `fix/ui-child-exit`（cc666835：`src/tests/UiChildSupport.h` 新增，`src/tests/TestAsmUi.cpp` / `TestAlignUi.cpp` / `TestBvTemplateUi.cpp` / `TestToolFlowUi.cpp` / `TestUiDesignerUi.cpp` / `TestMain.cpp` / `TestSourceRules.cpp`），`src/tests/CMakeLists.txt`, `DEVLOG.md`, `HANDOFF.md`
+- **修改类型**: 合并/修改
+- **修改内容**: 用户 10-28 点头，把 10-26 的界面子进程退出卡死修复 `--no-ff` 并进 p2-zero-commission（不推送）。冲突三处都是两边各留：TestAsmUi 场景分派（P2-h 的 settings / hostedpages / setupgate 与修复的 exitstall / runstall / verdictthenmore / exitcode / exitrace）、DEVLOG 10-26 两组条目、HANDOFF 两节；TestToolFlowUi / TestUiDesignerUi 自动合并，P2 期间新加的子进程场景都经 uiChildFinish 收尾、父进程走 runUiChildProcess（再无 std::_Exit）。合起来 TestAsmUi.cpp 节数超过 COFF 缺省上限（C1128），CMakeLists 只给这一个文件开 `/bigobj`。全目标构建 0 警告；`-tc=ui-child-exit*` 6 例、`-sf=*TestSourceRules.cpp` 17 例全绿；全量 4646 例 ×2 全绿
+- **关联功能**: 测试基础设施 · 界面子进程（--*-ui-child）
+
 ### 03:36 - P2-h6 生产视图同窗替换
 - **修改文件**: `src/09界面/运行画面/`（新增 ViewLayer.h/.cpp；RunWindow.h/.cpp）, `src/09界面/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, `src/tests/TestUiDesignerUi.cpp`, `docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md`
 - **修改类型**: 新增/修改
@@ -101,6 +107,17 @@
 - **修改类型**: 修改
 - **修改内容**: 先核：工作区画框 / 摆柄 / 数值框两个方向都没按定位基准换算（跟着定位走的工具写进去的是错的坐标）。改：按形状换算 ROI 的纯函数（rect2 / circle 精确，rect1 跟着转过的基准摆成转框、写回角度没动精确回 rect1、转过了按外接框写），编辑器写参数钩子换回参考系、摆柄换到这一帧，没试跑 / 上游没定到不让画；工具框第二行写这一轮没成的原因。评审（Sonnet）无严重；重要 7 项（草稿名回核、矫正裁剪框、按外接写后重摆柄、独立对照、缩放 / 负角 / 容差、控制器缝、失败原因口径）与次要全部按条修；变异 32 处（30 + 补测复跑 2）：30 杀，2 处等价（退出本地结果态时基准一并清掉、奇异检查对 NaN 也拒）；全量 4545 条两遍全绿
 - **关联功能**: P2 里程碑 1 · P2-d 测量框
+### 18:30 - 子进程收尾两处加固
+- **修改文件**: `src/tests/TestAsmUi.cpp`, `src/tests/TestSourceRules.cpp`
+- **修改类型**: 修改
+- **修改内容**: 自测场景 exitstall / runstall 不再无限睡：最多 120 s 后 uiChildExit(99) 自己走（父进程中途被杀时不留孤儿进程）；源码规则除 `_Exit(` 外一并拦 `std::exit(` / `quick_exit(` / `ExitProcess(`（都会走 DLL 卸载与 thread_local 析构）。新用例 9 条、源码规则 17 条、TestAlignUi 12 条全绿；规则加 `std::exit` 变异转红。停电前 inspector 场景用改后 exe 连跑 340 次 0 次卡死（退出最大 0.112 s）
+- **关联功能**: 测试基础设施 · 界面子进程（--*-ui-child）
+
+### 14:41 - 界面子进程退出卡死修复
+- **修改文件**: `src/tests/UiChildSupport.h`（新增）, `src/tests/TestAsmUi.cpp`, `src/tests/TestAlignUi.cpp`, `src/tests/TestBvTemplateUi.cpp`, `src/tests/TestToolFlowUi.cpp`, `src/tests/TestUiDesignerUi.cpp`, `src/tests/TestSourceRules.cpp`, `src/tests/TestMain.cpp`
+- **修改类型**: 修改
+- **修改内容**: 查清全量第二遍 Q17-P4 检查器场景返回 -102 的真因：子进程已打出 `PASS inspector`，卡在 `std::_Exit` 里（不是 `selectProduct`）。ExitProcess 先杀掉其余线程，Qt 精确定时器的 WINMM 线程若正在 postEvent、攥着主线程投递队列的 QMutex（Qt 6 在 Windows 上是 WaitOnAddress、无持有者），随后 Qt6Cored 的 thread_local QAnimationTimer / QUnifiedTimer 析构去拿同一把锁 → 永久等待（暂存区连跑 574 次复现 1 次并抓到全线程栈）。P1：新增 `UiChildSupport.h`，结论行的打（uiChildPrintVerdict）与认（uiChildEndsWithVerdict，只认最后一整行）放一处；五个界面子进程入口改用 `uiChildFinish`（打结论行、fflush 后 TerminateProcess 直接终止本进程，不跑 DLL 与 thread_local 析构），源码规则拦回退；P2：五份父进程 runner 合成共用的两段等待（等输出以结论行收尾 120 s → 等退出 10 s，结论之后又有输出就重新计），退不出去报 -104 / `<exit-timeout>`，与场景里卡住的 -102 分开，崩了在输出末尾记原始退出码；P3：TestMain 把退出节能调度挪到子进程分流之前。自测场景 exitstall / runstall / exitcode / verdictthenmore / exitrace + 6 条用例。放大竞态的 exitrace：退回 `std::_Exit` 120 次卡 2 次、改后两轮各 600 次 0 次（退出最大 80 ms）；源码规则、计时重置两处变异都转红。评审（Standards / Spec 两路子代理）意见全改，k 前缀常量按全仓先例不改
+- **关联功能**: 测试基础设施 · 界面子进程（--*-ui-child）
 
 ### 14:09 - P2-e2b 装配按相机合格
 - **修改文件**: `src/09界面/运行画面/GridTiles.h/.cpp`, `src/09界面/运行画面/StationGrid.h/.cpp`, `src/09界面/运行画面/StationTile.h/.cpp`, `src/09界面/运行画面/RunWindow.h/.cpp`, `src/tests/TestGridTiles.cpp`, `src/tests/TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`, `docs/superpowers/specs/2026-10-26-quartz-p2e-production-design.md`

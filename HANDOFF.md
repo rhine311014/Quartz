@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-10-28 03:36
+> 保存时间: 2026-10-28 09:45
+> 触发原因（最新）: 用户 10-28 点头——**界面子进程退出卡死修复（fix/ui-child-exit，cc666835）`--no-ff` 并进 p2-zero-commission**（冲突三处两边各留；TestAsmUi.cpp 合起来超节数上限，只给它开 /bigobj；构建 0 警告，全量 4646 例 ×2 全绿；不推送）。P2 仍等终审：要拍的是裁定 h-10、h-12、h-6 与合 main 时机；终审汇报网页 https://claude.ai/artifact/UR4qH4nZwZqWKbEV4nWsEM
 > 触发原因（最新）: 里程碑——**P2-h6 生产视图同窗替换做完并本地提交**（评审（Sonnet）重要 3 条与次要按条修；变异 18 处 17 红（存活 1 处写成取舍：露出时趋势图重画看不到）；全量 4639 例 ×2 全绿）。P2-h 六块做完（P2 里程碑 4 完成），下一步写终审汇报。
 > 触发原因（最新）: 里程碑——**P2-h5 进调机一个闸门框做完并本地提交**（变异 14 处全红（首轮存活 1 处补用例复跑红）；全量 4639 例 ×2 全绿）。下一步 h6 生产视图同窗替换（新类与补丁已备好）。
 > 触发原因（最新）: 里程碑——**P2-h4 节点设置窗口退出常用入口做完并本地提交**（变异 13 处全红（首轮存活 1 处补断言复跑红）；全量 4638 例 ×2 全绿）。下一步 h5 进调机一个闸门框（新类与补丁已备好）。
@@ -140,7 +141,34 @@
 > 下面「第 000000 节」是最新状态，「第 00000 节」是总体计划那条线（相机块剩 C0 / C1 / C7）；第 0000 节起是更早的历史（已合进 main 的那一批），留作查因。
 > **历史节里的 `docs/handoff-wip/...` 路径已失效**：原文一律 `git show ab3c71d:docs/handoff-wip/<文件>`。
 
-## 00000000000000000000000000000000000000000000000000000000000000000. P2 里程碑 1——**P2-f1、P2-a（a1–a5）、P2-b1（撤销栈骨架）、P2-b2（工位与配方进栈）、P2-b3（设备窗口与通讯插件进栈）、P2-b4a（编辑器就地框选 / 训练 / 掩模进栈）、P2-b4b1（模板页写方案进栈）、P2-b4b2（模板页草稿进栈）、P2-b4c（BV 模板条与老节点设置窗口进栈）、P2-b5a（装配进栈）、P2-b5b（对位进栈）、P2-b5c（标定与引擎变量进栈）做完已本地提交，P2-b 完成；P2-c1（运行时多相机）、P2-c3（图像源页就地改相机）、P2-c2（多相机工具副标题）、P2-c4（新建多相机工位与曝光 µs）已本地提交，P2-c 完成；P2-e1（单机整线判定）、P2-e2a（多相机工位每台一格）、P2-e2b（装配按相机合格）已本地提交，P2-e 完成；P2-d（测量框随定位基准换算）、P2-t（模板参数自动 / 手动、改了就生效，四个提交）已本地提交，里程碑 1 完成**；下一步 P2-f2 先标定
+## 000000000000000000000000000000000000000000000000000000000000000000. 界面子进程退出卡死修复（分支 fix/ui-child-exit，cc666835；10-28 已 --no-ff 并进 p2-zero-commission）
+
+**任务与授权**：用户 10-26 14:25「按方案做 P1+P2（P3 也做），从 p2-zero-commission 尖 480da416 新开工作树 fix/ui-child-exit，不碰 q16-tools，验证完再说合并」。15:57 停电、「全部暂停」。提交 / 合并都要用户点头。
+
+**根因（已抓栈证实）**：全量第二遍 Q17-P4 的 -102 不是 selectProduct——子进程已打 `PASS inspector`，卡在 `std::_Exit`：ExitProcess 杀掉正在 postEvent 的 WINMM 定时器线程（攥着主线程投递队列的 QMutex，Qt6 Windows 上无主），随后 Qt6Cored 的 thread_local QAnimationTimer / QUnifiedTimer 析构去拿它 → 永久等。记忆 std-exit-dll-teardown-qmutex-hang。
+
+**已完成**
+- [x] 新增 `src/tests/UiChildSupport.h`：uiChildExit（TerminateProcess）/ uiChildPrintVerdict / uiChildFinish / uiChildEndsWithVerdict（只认最后一整行）/ runUiChildProcess（两段等待：结论行 120 s → 退出 10 s，-104 `<exit-timeout>`，崩了记原始退出码）
+- [x] 五个子进程文件（TestAsmUi / TestAlignUi / TestBvTemplateUi / TestToolFlowUi / TestUiDesignerUi）入口改 uiChildFinish、runner 改走共用；TestSourceRules 加规则；TestMain 把退出节能调度挪到分流前（P3）
+- [x] TestAsmUi 自测场景 exitstall / runstall / exitcode / verdictthenmore / exitrace + 6 条用例（`-tc=ui-child-exit*`）
+- [x] 变异：退回 std::_Exit 时 exitrace 120 次卡 2 次；改后 600 次 ×2 轮 0 次；源码规则、计时重置两处变异转红
+- [x] 全量（评审修改后的构建）4547 条全绿；Standards / Spec 两路评审意见已改（报告 `.tmp_test/review_1026.md`）
+- [x] inspector 场景用最终 exe 连跑到第 340 次被停电打断：0 次卡死、退出最大 0.112 s（改前基线 574 次卡 1 次）
+
+**未完成（重要）**
+- [x] 18:30 来电后补完：两处加固（exitstall / runstall 最多活 120 s 后 uiChildExit(99) 自己走；规则一并拦 `std::exit(` / `quick_exit(` / `ExitProcess(`）重编通过，新用例 9 条、源码规则 17 条、TestAlignUi 12 条全绿，`std::exit` 变异转红；DEVLOG 18:30 一条已补
+- [x] 清理：工作树 `.tmp_test/` 与暂存区 rt 拷贝已删
+- [x] 10-26 已提交 cc666835；10-28 用户点头后在 q16-tools 里 --no-ff 并进 p2-zero-commission（冲突三处两边各留、TestAsmUi.cpp 加 /bigobj；全量 4646 例 ×2 全绿；没推送）
+
+**关键文件**
+- `src/tests/UiChildSupport.h`：收尾与两段等待
+- `.tmp_test/child_loop.py`：并发连跑子场景、量退出延迟、卡住抓全线程栈（用 scratchpad 的 stackdump_all.py）
+- `.tmp_test/run_tests.py`：带过滤跑 quartz_tests（守卫不让 Bash 里带过滤加重定向）
+
+**下次会话应该做什么**
+- 这一节做完了，不用再动。工作树 `.claude/worktrees/ui-child-exit` 与分支 `fix/ui-child-exit` 留着，删不删由用户定。
+
+## 00000000000000000000000000000000000000000000000000000000000000000. P2 里程碑 1——**P2-f1、P2-a（a1–a5）、P2-b1（撤销栈骨架）、P2-b2（工位与配方进栈）、P2-b3（设备窗口与通讯插件进栈）、P2-b4a（编辑器就地框选 / 训练 / 掩模进栈）、P2-b4b1（模板页写方案进栈）、P2-b4b2（模板页草稿进栈）、P2-b4c（BV 模板条与老节点设置窗口进栈）、P2-b5a（装配进栈）、P2-b5b（对位进栈）、P2-b5c（标定与引擎变量进栈）做完已本地提交，P2-b 完成；P2-c1（运行时多相机）、P2-c3（图像源页就地改相机）、P2-c2（多相机工具副标题）、P2-c4（新建多相机工位与曝光 µs）已本地提交，P2-c 完成；P2-e1（单机整线判定）、P2-e2a（多相机工位每台一格）、P2-e2b（装配按相机合格）已本地提交，P2-e 完成**；下一步 P2-d 测量框
 
 - 任务与授权：用户 10-23 15:21「可以」——按计划从 P2-f1 开始，Q0 按推荐（当前分支尖开新分支 `p2-zero-commission`，不等合 main）；节奏：周日 18:00 额度重置前只做 P2-f1 + P2-a，做完停下让用户看额度，重置后接着做（用户周额度 15:10 时已用 85%）。
 - 已完成：

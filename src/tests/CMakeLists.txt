@@ -1070,6 +1070,10 @@ add_dependencies(quartz_tests quartz_host_probe)
 add_dependencies(quartz_tests quartz_comm_eventlogger quartz_comm_tcptext quartz_comm_mqtt quartz_comm_rest quartz_comm_saveresults)   # 20261020 ZJH Q15f：加存结果
 # 20261020 ZJH Q15c 评审修正：出厂插件用例里对端半关要直接调 Winsock 的 shutdown（QTcpSocket 没有半关）
 target_link_libraries(quartz_tests PRIVATE ws2_32)
+# 20261028 ZJH 并入界面子进程退出修复（fix/ui-child-exit）后 TestAsmUi.cpp 的节数超过 COFF 缺省上限（C1128），只给这一个文件开 /bigobj
+if(MSVC)
+    set_source_files_properties(TestAsmUi.cpp PROPERTIES COMPILE_OPTIONS /bigobj)
+endif()
 
 # 20260903 ZJH 必须放在 add_executable(quartz_tests ...) 之后：plugins/CMakeLists.txt 里的 add_dependencies 才找得到这个目标
 add_subdirectory(plugins)

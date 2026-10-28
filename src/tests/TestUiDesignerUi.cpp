@@ -1,6 +1,7 @@
 // 20261019 ZJH Q14a 操作员界面设计器的界面用例（设计 docs/superpowers/specs/2026-10-19-quartz-q14a-designer-design.md）。
 // 同 TestAsmUi / TestToolFlowUi 的做法：本测试进程只有 QCoreApplication，界面在子进程里跑（自己这个 exe 带 --uidesign-ui-child <场景> <根目录>，
-// TestMain 拦下、不进 doctest）；子进程 offscreen、设置与日志一律写临时根目录、std::_Exit 收尾；父进程只看退出码与输出。
+// TestMain 拦下、不进 doctest）；子进程 offscreen、设置与日志一律写临时根目录、uiChildExit 直接终止本进程收尾
+// （20261026 ZJH 原来 std::_Exit，会在 DLL 卸载里偶发永久卡住，见 UiChildSupport.h）；父进程只看退出码与输出。
 //
 // 场景：
 //   runplace  T3 生产态自由摆放：按登录角色挑运行视图；几何 = 设计矩形按比例映射；Z 顺序 = 先后；中央区改尺寸重算；
@@ -180,6 +181,7 @@
 #include <crtdbg.h>    // Debug CRT 的报告方式（断言不弹框）
 #include <windows.h>   // SetErrorMode：崩溃不弹 WER 对话框
 #endif
+#include "UiChildSupport.h"   // 20261026 ZJH 子进程收尾（直接终止本进程）与父进程两段等待
 
 using namespace quartz::ui;
 namespace qv = quartz::vision;
@@ -1386,31 +1388,16 @@ int scenarioDesigner3(const QString& strRoot) {
 }
 
 // 20261019 ZJH 父进程一侧：起子进程跑一个场景
+// 20261026 ZJH 改走共用的两段等待（见 UiChildSupport.h）
 int runDesignUiChildProcess(const QString& strScenario, QString* pOut) {
-    QTemporaryDir root;
-    if (!root.isValid()) return -100;
-    QProcess proc;
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
-    env.insert(QStringLiteral("QT_QPA_FONTDIR"), QStringLiteral("C:/Windows/Fonts"));   // 20261019 ZJH offscreen 要它才有中文字形
-    proc.setProcessEnvironment(env);
-    proc.setProcessChannelMode(QProcess::MergedChannels);
-    proc.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--uidesign-ui-child"), strScenario, root.path()});
-    if (!proc.waitForStarted(10000)) return -101;
-    if (!proc.waitForFinished(120000)) {
-        proc.kill();
-        proc.waitForFinished(5000);
-        *pOut = QString::fromLocal8Bit(proc.readAll()) + QStringLiteral("\n<timeout>");
-        return -102;
-    }
-    *pOut = QString::fromLocal8Bit(proc.readAll());
+    const int nRc = quartz::test::runUiChildProcess(QStringLiteral("--uidesign-ui-child"), strScenario, pOut);   // 20261026 ZJH 子进程退出码或 kUiChild* 负码
     const QString strDump = qEnvironmentVariable("QUARTZ_UIDESIGN_DUMP");   // 20261019 ZJH 开发查因用：设了目录就把子进程输出整份落盘（不设什么都不做）
-    if (!strDump.isEmpty()) {
+    // 20261026 ZJH 子进程起来过才落盘（-100 / -101 时 pOut 没写）；超时 / 崩了也落（崩了的原始退出码在输出末尾 <crash exitCode=…>），末尾记交回的返回码
+    if (!strDump.isEmpty() && nRc != quartz::test::kUiChildNoRoot && nRc != quartz::test::kUiChildNoStart) {
         QFile fDump(strDump + QLatin1Char('/') + strScenario + QStringLiteral(".txt"));
-        if (fDump.open(QIODevice::WriteOnly)) fDump.write(pOut->toUtf8() + QByteArray("\nexit ") + QByteArray::number(proc.exitCode()));
+        if (fDump.open(QIODevice::WriteOnly)) fDump.write(pOut->toUtf8() + QByteArray("\nexit ") + QByteArray::number(nRc));
     }
-    if (proc.exitStatus() != QProcess::NormalExit) return -103;
-    return proc.exitCode();
+    return nRc;   // 20261026 ZJH 子进程退出码或 kUiChild* 负码
 }
 
 
@@ -6474,9 +6461,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("undostations")) nRc = scenarioUndoStations(strRoot);   // 20261025 ZJH P2-b2a 加 / 删 / 改名工位进栈
     else if (strScenario == QStringLiteral("undorecipes")) nRc = scenarioUndoRecipes(strRoot);     // 20261025 ZJH P2-b2b 配方进栈
     else std::printf("FAIL unknown scenario\n");
-    std::printf("%s %s\n", nRc == 0 ? "PASS" : "FAIL", argv[2]);
-    std::fflush(stdout);
-    std::_Exit(nRc);
+    quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
 
 TEST_CASE("Q14a-T3 runplace: production picks the role's run view, places panels by mapped design rects with the widget order as z order, re-places on resize, reuses instances across views, rebuilds them for a new document, skips unknown kinds, keeps the window width") {
