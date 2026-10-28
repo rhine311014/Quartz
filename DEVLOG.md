@@ -2,6 +2,12 @@
 
 ## [2026-10-28]
 
+### 11:25 - P2 终审通过合进 main
+- **修改文件**: `HANDOFF.md`, `DEVLOG.md`, `docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md`；合并 `p2-zero-commission` → `main`
+- **修改类型**: 合并/文档
+- **修改内容**: 用户 10-28 11:16「都进行合并」：裁定 h-6、h-10（「更多设置…」保留、生产态改模板先进调机）、h-12 照现状通过，规格里三条各标「10-28 终审：照此通过」；p2-zero-commission `--no-ff` 本地合进 main（main 63d06a9f 是祖先、无冲突，合并树与 5cabb811 相同——全目标构建 0 警告、全量 4646 例 ×2 全绿就是这棵树），带进 Q13e、Q13f、Q14、Q15、Q16、Q17、HC13、界面 P1、P2 与子进程退出修复共 70 个首父提交；不推送。已并完的 fix/ui-child-exit 分支与工作树删掉（无 --force 通过）
+- **关联功能**: 版本管理 · P2「从零调试主线」收口
+
 ### 09:45 - 并入子进程退出卡死修复
 - **修改文件**: 合并 `fix/ui-child-exit`（cc666835：`src/tests/UiChildSupport.h` 新增，`src/tests/TestAsmUi.cpp` / `TestAlignUi.cpp` / `TestBvTemplateUi.cpp` / `TestToolFlowUi.cpp` / `TestUiDesignerUi.cpp` / `TestMain.cpp` / `TestSourceRules.cpp`），`src/tests/CMakeLists.txt`, `DEVLOG.md`, `HANDOFF.md`
 - **修改类型**: 合并/修改
