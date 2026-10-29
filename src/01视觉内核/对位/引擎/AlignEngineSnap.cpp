@@ -661,7 +661,9 @@ AlignEngine::SnapOutcome AlignEngine::captureAndSearch(const SnapSpec& spec) {
     }
     out.bSnapOk = true;   // 20261005 ZJH 采图成功
     // 20261005 ZJH ⑦ 重试：SearchTimes 开时最多再试 n 次，每次重新采图 + 同规则重搜（S-SNP-05）
-    if (!out.bSearchOk && m_ws.options.bSearchRetry) {
+    // 20261029 ZJH 审核 P3b2：只对「搜了没找到」重试。一次没搜（bSearched 假：成对同步起点越过全部已启用模板，2032 已记）时
+    // 同样的规格每轮还是一次没搜——原来照样跑满 n 轮（一帧不采、2032 记 n 遍），开着重拍前的延时（FGTC 目标延时、延时 2）还白等 n 轮
+    if (out.bSearched && !out.bSearchOk && m_ws.options.bSearchRetry) {
         for (int k = 0; k < m_ws.options.nSearchTimes; ++k) {
             // 20261005 ZJH 单位置 FCNT：重采前再等延时 2（VA.cpp:27310-27313，启用延时 2 时）。
             // 20261006 ZJH P2-2b：FGAP / FGOW 同样（26561-26564、64920-64923：开着延时 2 才等）

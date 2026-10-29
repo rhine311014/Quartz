@@ -72,6 +72,7 @@ QVector<SpcCavityRow> spcCavityRows(const SpcStore& store, const SpcItemGroup& g
         row.bHasCpk = cap.bHasCpk;
         row.dCpk = cap.dCpk;
         row.nActiveRules = store.activeRules(key);
+        row.bFlatBaseline = !pS->bFrozen && pS->bFlatBaseline;   // 20261029 ZJH 审核 P3b2：与单项面板同一判据（没冻结、且记着基线没有波动）
         vecRows.push_back(row);
     }
     // 20260928 ZJH 最差 = Cpk 最低的那一穴；有 Cpk 的不到两穴时不标（一个谈不上「最差」）

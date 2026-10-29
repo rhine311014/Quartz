@@ -165,8 +165,11 @@ void SpcPanel::refreshCompare() {
     auto num = [](bool bHas, double d, int nDec) { return bHas ? QString::number(d, 'f', nDec) : QStringLiteral("—"); };
     for (int i = 0; i < vecRows.size(); ++i) {
         const SpcCavityRow& r = vecRows[i];
+        // 20261029 ZJH 审核 P3b2：基线全同值（不冻结、接着攒）的那一穴，判异列写明「暂不判异」（同单项面板 A7-3 的说法）——
+        // 原来写「—」，与「判过了、没有规则成立」分不出来，现场会以为这一穴稳
+        const QString strRules = r.bFlatBaseline ? tr("基线没有波动，暂不判异") : spcRulesText(r.nActiveRules);   // 20261029 ZJH 判异列的字
         const QStringList lstCells{spcCavityText(r.nCavity), QString::number(r.n), num(r.n > 0, r.dMean, 3),
-                                   num(r.bHasSigma, r.dSigma, 3), num(r.bHasCpk, r.dCpk, 2), spcRulesText(r.nActiveRules)};
+                                   num(r.bHasSigma, r.dSigma, 3), num(r.bHasCpk, r.dCpk, 2), strRules};
         for (int c = 0; c < lstCells.size(); ++c) {
             QTableWidgetItem* pItem = m_pCompare->item(i, c);
             if (!pItem) {   // 行数变了才新建格子；其余每 100 ms 只改字，不重建
@@ -177,6 +180,8 @@ void SpcPanel::refreshCompare() {
             // 最差的那一穴整行标红；判异列有规则成立时也标红
             const bool bRed = r.bWorst || (c == 5 && r.nActiveRules != 0);
             pItem->setForeground(bRed ? QBrush(t.colorNgText) : QBrush(t.colorText));
+            // 20261029 ZJH 审核 P3b2：判异列窄、长字会被省略——全同值那一穴悬停看全文（别的格不设，悬停仍是整张表的说明）
+            if (c == 5) pItem->setToolTip(r.bFlatBaseline ? strRules : QString());
         }
         m_pCompare->item(i, 0)->setData(Qt::UserRole, r.nCavity);   // 点这一行切过去用
     }

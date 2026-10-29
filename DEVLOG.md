@@ -2,6 +2,18 @@
 
 ## [2026-10-29]
 
+### 22:56 - 审核 P3b2b：浓淡 / 成像质量彩图口径（需用户终审拍板）
+- **修改文件**: `src/06检测工具/11浓淡检测/GrayTool.cpp`, `30成像质量/ImageQualityTool.cpp`, `src/06检测工具/README.md`（11、30 节）, 用例 `TestGray`、`TestImageQuality`
+- **修改类型**: 修改
+- **修改内容**: P3b1 相邻报告、实测成立：两个节点在彩图上只看第 1 通道（浓淡读出的是红通道均值；成像质量蓝通道满屏 255 时削顶 0%）。浓淡检测多通道先 Rgb1ToGray 再统计（照二值化）；成像质量削顶按「任一通道 ≥ highLevel」、压黑按「所有通道 ≤ lowLevel」（各通道逐像素取最大后再阈值），亮度 / 标准差 / 对比度 / 清晰度按灰度图算；非 8 位仍拒收。不拒收多通道（现场彩色相机直连时升级后不停判）。**彩色输入的读数会变**（原红通道 → 灰度），单独成一个提交，终审不要可整笔丢弃。先红后绿（浓淡 mean 175.2 vs 灰度 94.8、削顶 0 vs 100%）
+- **关联功能**: 浓淡检测、成像质量
+
+### 22:55 - 审核修 P3b2a：工作区推迟编辑、SPC 各穴表、对位空搜不重试
+- **修改文件**: `src/09界面/工具流程/ToolWorkspace.cpp`, `统计/SpcGroups.h/.cpp`、`SpcPanel.cpp`, `src/01视觉内核/对位/引擎/AlignEngineSnap.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestToolFlowUi`（wsdefer / wspathdefer）、`TestAsmUi`（spccompare）、`TestAlignEngineP2b`
+- **修改类型**: 修改
+- **修改内容**: 各批相邻报告：工作区 beginNumberEdit / editTextValue 先收旧框、补做推迟的重建再取页签开框；文字页签与路径页签的推迟一拍记下双击 / 点击时的工具，工具已换就放弃；SPC 各穴对比表在平基线项写「基线没有波动，暂不判异」；对位成对同步一次没搜时不进重试（原来 2032 记 4 遍、白等目标延时）。先红后绿；相关 202 + 37 例全绿
+- **关联功能**: 工具工作区、SPC、对位引擎
+
 ### 22:05 - 审核 P3b1b：形变匹配描述符档 base 口径（需用户终审拍板）
 - **修改文件**: `src/06检测工具/34形变匹配/DeformableMatchTool.cpp`, 用例 `TestMatchPointPixel.cpp`（② 扩到描述符档、新增 P3b1 ④）
 - **修改类型**: 修改

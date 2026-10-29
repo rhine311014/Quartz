@@ -34735,6 +34735,10 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Cavity comparison: the cavity with the lowest Cpk is marked red; the Signals column shows the rules currently triggered. Click a row to see that cavity's control chart</translation>
         </message>
         <message>
+            <source>基线没有波动，暂不判异</source>
+            <translation>Baseline shows no variation; rules not evaluated yet</translation>
+        </message>
+        <message>
             <source>暂无检查项数据</source>
             <translation>No check item data yet</translation>
         </message>

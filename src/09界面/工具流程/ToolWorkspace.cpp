@@ -822,9 +822,17 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         const QString strTabKey = strKey;
         QPointer<QWidget> pBodyGuard = pBody;   // 20261021 ZJH 推迟一拍时页签可能已重建
         pVal->fnEdit = [this, strTabKey, pBodyGuard] {
+            // 20261029 ZJH 审核 P3b2：双击这一刻把目标抓下来（哪个工具；页签键 strTabKey 已抓）——推迟的那一拍只按抓下的目标找。
+            // 原来那一拍按「此刻的模型」找同名页签：其间换了同类型的工具，框就开到新工具上、回车把字写进新工具
+            const QString strNodeAt = m_model.strNode;   // 20261029 ZJH 双击时工作区显示的工具（群组是群组名，页签键里带成员名）
             // 20261021 ZJH Q17 评审 A-7：推到这次双击处理之后再开——多行弹框的嵌套事件循环里本页签可能被重建删掉，不能在它自己的处理函数里跑
-            QTimer::singleShot(0, this, [this, strTabKey, pBodyGuard] {
-                if (const WsParamTab* pTab = paramTab(strTabKey)) editTextValue(*pTab, pBodyGuard.data());
+            QTimer::singleShot(0, this, [this, strTabKey, pBodyGuard, strNodeAt] {
+                if (!m_model.bValid || m_model.strNode != strNodeAt) return;   // 20261029 ZJH 那一拍之前换了工具（或没选了）：放弃这次输入
+                const WsParamTab* pTab = paramTab(strTabKey);                   // 20261029 ZJH 同一工具里按抓下的键找
+                if (!pTab || pTab->eKind != WsTabKind::Text) return;            // 20261029 ZJH 页签没了 / 不再是文字页签：放弃
+                // 20261029 ZJH 那一拍之前同一工具重建过：双击的页签已藏起来等删，不拿它当锚（editTextValue 改找露着的那个）
+                QWidget* pAnchor = (pBodyGuard && !pBodyGuard->isHidden()) ? pBodyGuard.data() : nullptr;
+                editTextValue(*pTab, pAnchor);   // 20261029 ZJH 开框（单行就地、多行弹框）
             });
         };
         pH->addWidget(pVal);
@@ -844,9 +852,15 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         pVal->setToolTip(strPath);
         const QString strTabKey = strKey;
         connect(pVal, &QToolButton::clicked, this, [this, strTabKey] {
+            // 20261029 ZJH 审核 P3b2：点击这一刻把目标抓下来（哪个工具；页签键 strTabKey 已抓）——推迟的那一拍只按抓下的目标找（同文字页签）。
+            // 原来那一拍按「此刻的模型」找同名页签：其间换了同类型的工具，选文件框就弹给新工具、选了写进新工具
+            const QString strNodeAt = m_model.strNode;   // 20261029 ZJH 点击时工作区显示的工具（群组是群组名，页签键里带成员名）
             // 20261021 ZJH Q17 评审 A-7：推到点击处理之后再开文件框（同文字）
-            QTimer::singleShot(0, this, [this, strTabKey] {
-                if (const WsParamTab* pTab = paramTab(strTabKey)) choosePath(*pTab);
+            QTimer::singleShot(0, this, [this, strTabKey, strNodeAt] {
+                if (!m_model.bValid || m_model.strNode != strNodeAt) return;   // 20261029 ZJH 那一拍之前换了工具（或没选了）：放弃
+                const WsParamTab* pTab = paramTab(strTabKey);                   // 20261029 ZJH 同一工具里按抓下的键找
+                if (!pTab || pTab->eKind != WsTabKind::Path) return;            // 20261029 ZJH 页签没了 / 不再是路径页签：放弃
+                choosePath(*pTab);   // 20261029 ZJH 弹选文件 / 选文件夹框
             });
         });
         pH->addWidget(pVal);
@@ -1225,9 +1239,11 @@ void ToolWorkspace::editTextValue(const WsParamTab& tIn, QWidget* pAnchor) {
         if (dlg.exec() == QDialog::Accepted && pEdit->toPlainText() != t.varValue.toString()) emit paramEdited(strNodeT, strKeyT, pEdit->toPlainText());
         return;
     }
-    QWidget* pTab = pAnchor ? pAnchor : tabWidgetFor(strKey, true);
-    if (!pTab) return;
     cancelNumberEdit();   // 20261021 ZJH 同时只开一个（与数值的行内输入共用一个槽：输入期间推迟重建）
+    // 20261029 ZJH 审核 P3b2：先收旧框、再定锚——收旧框时补做推迟的重建会把锚页签藏起来等删（同 beginNumberEdit），
+    // 原来先定锚再收旧框，新框挂在藏起来的旧页签上看不见；锚被藏了就改找重建后露着的同名页签
+    QWidget* pTab = (pAnchor && !pAnchor->isHidden()) ? pAnchor : tabWidgetFor(strKey, true);
+    if (!pTab) return;   // 20261029 ZJH 没有露着的这个页签：不开框
     auto* pEdit = new WsInlineEdit(t.varValue.toString(), pTab);   // 20261021 ZJH Q17 评审：Esc 不提交
     pEdit->fnEscape = [this] { cancelNumberEdit(); };
     const QString strOld = t.varValue.toString();   // 20261021 ZJH 原值：没改不发
@@ -1924,8 +1940,6 @@ bool ToolWorkspace::removeTriggerFrom(const QString& strSrc) {
 }
 
 bool ToolWorkspace::beginNumberEdit(const QString& strKey, const QString& strText) {
-    QWidget* pTab = tabWidgetFor(strKey, true);   // 20261011 ZJH 那个数值页签
-    if (!pTab) return false;
     bool bNumber = false;
     // 20261029 ZJH 审核 A8-1：开框这一刻就把目标抓下来（工具 / 成员名、参数键、要不要取整）——提交只认抓下的目标，
     // 不在回车那一刻按「此刻的模型」重新解析（那时可能已换了工具，同名页签会把值写到别的工具上）
@@ -1941,6 +1955,10 @@ bool ToolWorkspace::beginNumberEdit(const QString& strKey, const QString& strTex
     }
     if (!bNumber) return false;
     cancelNumberEdit();                           // 20261011 ZJH 同时只开一个
+    // 20261029 ZJH 审核 P3b2：先收旧框、再取页签——收旧框时会补做推迟的重建（同一工具刷新时推迟的），把此刻露着的页签藏起来等删；
+    // 原来先取页签再收旧框，新框挂在被藏起来的旧页签上看不见（随后跟着旧页签一起删），双击像没反应
+    QWidget* pTab = tabWidgetFor(strKey, true);   // 20261011 ZJH 那个数值页签（20261029 ZJH 重建之后露着的那个）
+    if (!pTab) return false;                      // 20261029 ZJH 重建后没有这个页签：不开框
     auto* pEdit = new WsInlineEdit(strText, pTab);   // 20261011 ZJH 盖在页签身上（20261021 ZJH Q17 评审：Esc 不提交）
     pEdit->fnEscape = [this] { cancelNumberEdit(); };   // 20261021 ZJH 关掉、不提交（deleteLater，不在它自己的按键处理里删）
     pEdit->setGeometry(pTab->rect());

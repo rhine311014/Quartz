@@ -40,6 +40,7 @@ struct SpcCavityRow {
     double  dCpk = 0.0;
     quint32 nActiveRules = 0;      // 眼下成立的判异规则
     bool    bWorst = false;        // Cpk 最低的那一穴
+    bool    bFlatBaseline = false; // 20261029 ZJH 审核 P3b2：点数够了但全同值（σ̂ = 0，不冻结、接着攒）——对比表在判异列写明「基线没有波动，暂不判异」
 };
 // 20260928 ZJH 算各穴对比表（按 g.vecCavities 的顺序，每条序列一行；取不到的序列跳过）
 QVector<SpcCavityRow> spcCavityRows(const SpcStore& store, const SpcItemGroup& g);

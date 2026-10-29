@@ -66,6 +66,9 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QKeyEvent>
+#include <QLineEdit>    // 20261029 ZJH 审核 P3b2：文字行内输入框（敲字回车）
+#include <QDialog>      // 20261029 ZJH 审核 P3b2：盯选文件框（模态框取消）
+#include <QTimer>       // 20261029 ZJH 审核 P3b2：盯框的定时器
 #include <QJsonArray>   // 20261015 ZJH Q13c 评审：锁定参数（lockedParams）
 #include <QLabel>       // 20261012 ZJH Q5 评审 B-5：页签与面板里的字色
 #include <QMouseEvent>  // 20261012 ZJH Q5 评审 B-1：双击序列
@@ -4047,6 +4050,197 @@ int scenarioWsSwitch(const QString& strRoot) {
     return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
 }
 
+// 20261029 ZJH 审核 P3b2 场景 wsdefer：工作区「推迟」的两处——
+// ① 同一工具有推迟的重建（行内输入开着时别处改了它的参数）时再双击数值：新输入框要开在重建后露着的页签上。
+//    修前 beginNumberEdit 先取页签、再 cancelNumberEdit（里面补做推迟的重建，把刚取的页签藏起来等删），新框挂在藏着的旧页签上看不见，双击像没反应；
+// ② 文字页签双击后推迟一拍才开框：那一拍到来之前换了工具（同类型、同名页签）就放弃。
+//    修前推迟后按「此刻的模型」找同名页签，框开到新工具上、回车把字写进新工具；
+// ③ 文字页签与①同一个坑：数值输入开着、同一工具的重建被推迟时双击文字，editTextValue 也是先取页签再收旧框，新框挂在藏起来的旧页签上
+int scenarioWsDefer(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261029 ZJH 故意不释放（子进程收尾一把杀）
+    // 20261029 ZJH 两个颜色识别挂在图像源下：同类型，都有「teachName」文字页签（缺陷正是「按新工具找到同名页签」）
+    expect(pRig->setUp(strRoot, [](qv::Solution& sol) {
+        qv::StationDef* pSt = sol.station(QString::fromLatin1(kSt));   // 20261029 ZJH 唯一的检测工位
+        pSt->flow.nodes << mk(QStringLiteral("颜色"), QStringLiteral("ColorRecognize")) << mk(QStringLiteral("颜色2"), QStringLiteral("ColorRecognize"));   // 20261029 ZJH 两个同类型工具
+        pSt->flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("颜色")} << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("颜色2")};   // 20261029 ZJH 都读图像源
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261029 ZJH 编辑器
+    ToolWorkspace* pWs = pEd->toolWorkspace();       // 20261029 ZJH 被测：工具工作区
+    if (!pWs) return g_nFails + 1;                   // 20261029 ZJH 没有工作区做不下去
+    AppSettings::setAutoRunOnChange(false);          // 20261029 ZJH 改值不触发自动重跑（没有图）
+    QWidget* pWsW = pEd->workspaceWidget();          // 20261029 ZJH 工作区做成可见顶层窗口（numberEditing 按可见算，不上屏恒假）
+    pWsW->setParent(nullptr);
+    pWsW->resize(900, 640);
+    pWsW->show();
+    pump(100);
+    QString strWhy;   // 20261029 ZJH 拒绝原因
+    // ---- ① 推迟的重建 + 再双击数值 ----
+    const QString strCal = QStringLiteral("卡尺");   // 20261029 ZJH 被改的工具
+    pEd->focusNode(QString::fromLatin1(kSt), strCal);   // 20261029 ZJH 选中卡尺
+    pump(80);
+    QString strTab, strKey;   // 20261029 ZJH 第一个数值页签的标识、参数键
+    double dNew = 0.0;        // 20261029 ZJH 别处要写进去的新值
+    for (const WsParamTab& t : pWs->model().vecParams) {   // 20261029 ZJH 找第一个数值页签
+        if (t.eKind != WsTabKind::Number || !strTab.isEmpty()) continue;   // 20261029 ZJH 只要第一个
+        strTab = t.tabId();
+        strKey = t.strKey;
+        const double dStep = t.dStep > 0.0 ? t.dStep : 1.0;   // 20261029 ZJH 步长（没给按 1）
+        dNew = t.dValue + dStep;                               // 20261029 ZJH 往上一步
+        if (t.bHasRange && dNew > t.dMax) dNew = t.dValue - dStep;   // 20261029 ZJH 顶到上限就往下一步
+    }
+    expect(!strTab.isEmpty(), "the caliper has a numeric tab");
+    if (strTab.isEmpty()) return g_nFails;   // 20261029 ZJH 没有数值页签做不下去
+    expect(pWs->beginNumberEdit(strTab, QStringLiteral("1")), "open the inline editor on the caliper");
+    expect(pWs->numberEditing(), "the inline editor is open (precondition)");
+    const int nRebuild0 = pWs->rebuildCount();   // 20261029 ZJH 别处改值之前的重建次数
+    expect(pEd->setParamValue(strCal, strKey, dNew, &strWhy), "another place changes this caliper's value while typing", strWhy);   // 20261029 ZJH 同一工具刷新
+    pump(100);
+    expect(pWs->numberEditing() && pWs->rebuildCount() == nRebuild0, "the rebuild of the same tool is deferred while typing (precondition)",
+           QString::number(pWs->rebuildCount()) + QStringLiteral(" vs ") + QString::number(nRebuild0));
+    // 20261029 ZJH 再双击这个值（与 WsValueLabel 双击同一条路）：先收掉旧框、补做推迟的重建，再在露着的新页签上开框
+    expect(pWs->beginNumberEdit(strTab, QStringLiteral("2")), "double-click the value again");
+    pump(50);
+    expect(pWs->numberEditing(), "the new inline editor is visible (opened on the live tab, not on the tab the deferred rebuild hides)");
+    QWidget* pInlineNum = pWs->inlineEditor();   // 20261029 ZJH 新开的框
+    expect(pInlineNum && pInlineNum->parentWidget() && !pInlineNum->parentWidget()->isHidden(), "the editor sits on a tab that is not hidden");
+    pWs->cancelNumberEdit();   // 20261029 ZJH 收掉（不提交）
+    pump(50);
+    // ---- ② 文字页签双击后、推迟的那一拍之前换了工具 ----
+    const QString strColor1 = QStringLiteral("颜色");    // 20261029 ZJH 双击的工具
+    const QString strColor2 = QStringLiteral("颜色2");   // 20261029 ZJH 换到的工具（同名页签）
+    const QString strTextKey = QStringLiteral("teachName");   // 20261029 ZJH 文字页签
+    // 20261029 ZJH 双击某个露着的文字页签的值（重建后旧页签只是藏起来等删：取没藏的那个）
+    auto fnDoubleClickText = [pWs, strTextKey]() -> bool {
+        for (QWidget* pTab : pWs->findChildren<QWidget*>(QStringLiteral("param:") + strTextKey)) {   // 20261029 ZJH 同名页签（新旧都在）
+            if (pTab->isHidden()) continue;                                                           // 20261029 ZJH 藏着的是等删的旧页签
+            QLabel* pVal = pTab->findChild<QLabel*>(QStringLiteral("wsValue"));                        // 20261029 ZJH 值标签（WsValueLabel）
+            if (!pVal) return false;                                                                  // 20261029 ZJH 没找到值标签
+            const QPointF ptLocal(5.0, 5.0);                                                          // 20261029 ZJH 点在标签里
+            QMouseEvent ev(QEvent::MouseButtonDblClick, ptLocal, pVal->mapToGlobal(ptLocal), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(pVal, &ev);   // 20261029 ZJH 直接发给标签（不经系统光标）
+            return true;                              // 20261029 ZJH 双击了
+        }
+        return false;   // 20261029 ZJH 没有露着的这个页签
+    };
+    pEd->focusNode(QString::fromLatin1(kSt), strColor1);   // 20261029 ZJH 选中第一个颜色识别
+    pump(80);
+    const QString strBefore2 = pRig->liveParam(strColor2, strTextKey);   // 20261029 ZJH 第二个此刻的文字
+    expect(fnDoubleClickText(), "double-click the text value of color 1");
+    pEd->focusNode(QString::fromLatin1(kSt), strColor2);   // 20261029 ZJH 推迟的那一拍之前换到第二个（同步换模型、当场重建）
+    pump(80);
+    expect(pWs->model().strNode == strColor2, "the workspace now shows color 2 (precondition)", pWs->model().strNode);
+    expect(pWs->inlineEditor() == nullptr, "a text edit double-clicked on the old tool is dropped once the tool changed",
+           pWs->inlineEditor() ? QStringLiteral("an editor opened") : QString());
+    if (auto* pLine = qobject_cast<QLineEdit*>(pWs->inlineEditor())) {   // 20261029 ZJH 修好之前框开着：照用户那样敲字回车，看写到哪
+        pLine->setText(QStringLiteral("写错了"));
+        QKeyEvent evRet(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);   // 20261029 ZJH 回车
+        QCoreApplication::sendEvent(pLine, &evRet);
+    }
+    pump(100);
+    expect(pRig->liveParam(strColor2, strTextKey) == strBefore2, "the new tool is not written with text typed after a double-click on the old tool",
+           strBefore2 + QStringLiteral(" -> ") + pRig->liveParam(strColor2, strTextKey));
+    // 20261029 ZJH 没换工具时照常：双击第二个的文字，推迟一拍后框开在露着的页签上
+    expect(fnDoubleClickText(), "double-click the text value of color 2");
+    pump(80);
+    expect(pWs->numberEditing(), "without a switch the text editor opens after the deferred tick");
+    pWs->cancelNumberEdit();   // 20261029 ZJH 收掉（不提交）
+    pump(50);
+    expect(pRig->liveParam(strColor2, strTextKey) == strBefore2, "cancelling writes nothing", pRig->liveParam(strColor2, strTextKey));
+    // ---- ③ 文字页签与①同理：数值输入开着、同一工具的重建被推迟时双击文字，框也要开在重建后露着的页签上 ----
+    expect(pWs->beginNumberEdit(QStringLiteral("cells"), QStringLiteral("7")), "open the number editor on color 2's cells");
+    const int nRebuild1 = pWs->rebuildCount();   // 20261029 ZJH 别处改值之前的重建次数
+    const QString strCellsNow = pRig->liveParam(strColor2, QStringLiteral("cells"));   // 20261029 ZJH 格数此刻的值
+    expect(pEd->setParamValue(strColor2, QStringLiteral("cells"), strCellsNow.toDouble() + 1.0, &strWhy), "another place changes color 2's cells while typing", strWhy);
+    pump(100);
+    expect(pWs->numberEditing() && pWs->rebuildCount() == nRebuild1, "the rebuild of color 2 is deferred while typing (precondition)",
+           QString::number(pWs->rebuildCount()) + QStringLiteral(" vs ") + QString::number(nRebuild1));
+    expect(fnDoubleClickText(), "double-click the text value of color 2 while the rebuild is deferred");
+    pump(80);
+    expect(pWs->numberEditing(), "the text editor is visible (opened on the live tab after the deferred rebuild)");
+    QWidget* pInlineText = pWs->inlineEditor();   // 20261029 ZJH 新开的文字框
+    expect(pInlineText && pInlineText->parentWidget() && !pInlineText->parentWidget()->isHidden(), "the text editor sits on a tab that is not hidden");
+    pWs->cancelNumberEdit();   // 20261029 ZJH 收掉（不提交）
+    pump(50);
+    return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
+}
+
+// 20261029 ZJH 审核 P3b2 场景 wspathdefer：路径页签点值后推迟一拍才弹选文件框（同文字页签的 ②）——那一拍之前换了同类型的工具就放弃。
+// 修前推迟后按「此刻的模型」找同名页签，选文件框弹给新工具（选了就写进新工具）；没换工具时照常弹
+int scenarioWsPathDefer(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261029 ZJH 故意不释放（子进程收尾一把杀）
+    // 20261029 ZJH 两个差分比对挂在图像源下：同类型，都有「modelFile」路径页签
+    expect(pRig->setUp(strRoot, [](qv::Solution& sol) {
+        qv::StationDef* pSt = sol.station(QString::fromLatin1(kSt));   // 20261029 ZJH 唯一的检测工位
+        pSt->flow.nodes << mk(QStringLiteral("差分"), QStringLiteral("VariationCompare")) << mk(QStringLiteral("差分2"), QStringLiteral("VariationCompare"));   // 20261029 ZJH 两个同类型工具
+        pSt->flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("差分")} << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("差分2")};   // 20261029 ZJH 都读图像源
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261029 ZJH 编辑器
+    ToolWorkspace* pWs = pEd->toolWorkspace();       // 20261029 ZJH 被测：工具工作区
+    if (!pWs) return g_nFails + 1;                   // 20261029 ZJH 没有工作区做不下去
+    AppSettings::setAutoRunOnChange(false);          // 20261029 ZJH 改值不触发自动重跑（没有图）
+    QWidget* pWsW = pEd->workspaceWidget();          // 20261029 ZJH 工作区做成可见顶层窗口（与真机一致）
+    pWsW->setParent(nullptr);
+    pWsW->resize(900, 640);
+    pWsW->show();
+    pump(100);
+    const QString strDiff1 = QStringLiteral("差分");    // 20261029 ZJH 点值的工具
+    const QString strDiff2 = QStringLiteral("差分2");   // 20261029 ZJH 换到的工具（同名页签）
+    const QString strPathKey = QStringLiteral("modelFile");   // 20261029 ZJH 路径页签
+    // 20261029 ZJH 两个工具都把路径页签露出来（缺省没露就从「+」加上）
+    for (const QString& strNode : {strDiff1, strDiff2}) {
+        pEd->focusNode(QString::fromLatin1(kSt), strNode);   // 20261029 ZJH 选中它
+        pump(80);
+        if (!pWs->paramTabKeys().contains(strPathKey)) pWs->addParamTab(strPathKey);   // 20261029 ZJH 没露就加
+        pump(80);
+        expect(pWs->paramTabKeys().contains(strPathKey), "the path tab is shown", strNode + QStringLiteral(": ") + pWs->paramTabKeys().join(QLatin1Char(',')));
+    }
+    // 20261029 ZJH 盯模态框：弹出来就记下标题并取消（选文件框是模态的，不关掉场景就卡在它的事件循环里）
+    auto* pLstDialogs = new QStringList();   // 20261029 ZJH 弹过的模态框标题（故意不释放：定时器引用它）
+    auto* pWatch = new QTimer();             // 20261029 ZJH 盯框的定时器（故意不释放）
+    pWatch->setInterval(30);
+    QObject::connect(pWatch, &QTimer::timeout, [pLstDialogs] {
+        if (auto* pDlg = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {   // 20261029 ZJH 有模态框
+            pLstDialogs->append(pDlg->windowTitle());   // 20261029 ZJH 记下标题
+            pDlg->reject();                             // 20261029 ZJH 取消（不选文件，不写参数）
+        }
+    });
+    pWatch->start();
+    // 20261029 ZJH 点某个露着的路径页签的值（重建后旧页签只是藏起来等删：取没藏的那个）
+    auto fnClickPath = [pWs, strPathKey]() -> bool {
+        for (QWidget* pTab : pWs->findChildren<QWidget*>(QStringLiteral("param:") + strPathKey)) {   // 20261029 ZJH 同名页签（新旧都在）
+            if (pTab->isHidden()) continue;                                                           // 20261029 ZJH 藏着的是等删的旧页签
+            auto* pVal = pTab->findChild<QToolButton*>(QStringLiteral("wsValue"));                   // 20261029 ZJH 值按钮
+            if (!pVal) return false;                                                                  // 20261029 ZJH 没找到值按钮
+            pVal->click();   // 20261029 ZJH 与人点同一条路（clicked → 推迟一拍弹框）
+            return true;     // 20261029 ZJH 点了
+        }
+        return false;   // 20261029 ZJH 没有露着的这个页签
+    };
+    // ---- ① 点了差分的路径值、推迟的那一拍之前换到差分2：放弃，不弹框 ----
+    pEd->focusNode(QString::fromLatin1(kSt), strDiff1);   // 20261029 ZJH 选中差分
+    pump(80);
+    pLstDialogs->clear();
+    expect(fnClickPath(), "click the path value of the first tool");
+    pEd->focusNode(QString::fromLatin1(kSt), strDiff2);   // 20261029 ZJH 推迟的那一拍之前换工具（同步换模型、当场重建）
+    pump(500);
+    expect(pWs->model().strNode == strDiff2, "the workspace now shows the second tool (precondition)", pWs->model().strNode);
+    expect(pLstDialogs->isEmpty(), "a path click on the old tool is dropped once the tool changed (no file dialog for the new tool)",
+           pLstDialogs->join(QLatin1Char('|')));
+    // ---- ② 没换工具：推迟一拍后照常弹选文件框 ----
+    pLstDialogs->clear();
+    expect(fnClickPath(), "click the path value of the second tool");
+    QElapsedTimer tWait;   // 20261029 ZJH 等框弹出来（最多 5 s）
+    tWait.start();
+    while (pLstDialogs->isEmpty() && tWait.elapsed() < 5000) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);   // 20261029 ZJH 推事件直到记下一个框
+    expect(!pLstDialogs->isEmpty(), "without a switch the file dialog opens after the deferred tick");
+    expect(!pLstDialogs->isEmpty() && pLstDialogs->first().contains(QStringLiteral("模型文件")), "the dialog is for the path tab", pLstDialogs->join(QLatin1Char('|')));
+    pump(100);
+    expect(pRig->liveParam(strDiff2, strPathKey).isEmpty() && pRig->liveParam(strDiff1, strPathKey).isEmpty(), "a cancelled dialog writes nothing",
+           pRig->liveParam(strDiff1, strPathKey) + QStringLiteral(" / ") + pRig->liveParam(strDiff2, strPathKey));
+    pWatch->stop();   // 20261029 ZJH 收起盯框的定时器
+    return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -4096,6 +4290,8 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("groupinsert")) nRc = scenarioGroupInsert(strRoot);   // 20261029 ZJH 审核 A8-3 选中群组插入
     else if (strScenario == QStringLiteral("unsplice")) nRc = scenarioUnsplice(strRoot);         // 20261029 ZJH 审核 A8-2 删中间工具接回
     else if (strScenario == QStringLiteral("wsswitch")) nRc = scenarioWsSwitch(strRoot);         // 20261029 ZJH 审核 A8-1 行内输入期间换工具
+    else if (strScenario == QStringLiteral("wsdefer")) nRc = scenarioWsDefer(strRoot);           // 20261029 ZJH 审核 P3b2 推迟的重建 / 推迟的文字输入
+    else if (strScenario == QStringLiteral("wspathdefer")) nRc = scenarioWsPathDefer(strRoot);   // 20261029 ZJH 审核 P3b2 推迟的选文件框
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -4301,4 +4497,22 @@ TEST_CASE("audit A8-1 inline edit then switch tool: the editor closes without co
     INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261029 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS wsswitch")));   // 20261029 ZJH 结论行
+}
+
+// 20261029 ZJH 审核 P3b2：同一工具有推迟的重建时再双击数值，新输入框开在露着的新页签上；文字页签双击后推迟的那一拍之前换了工具就放弃（不开到新工具上）
+TEST_CASE("audit P3b2 workspace deferrals: a second double-click while the same tool's rebuild is deferred opens the editor on the live tab, and a text double-click is dropped when the tool changes before the deferred tick") {
+    QString strOut;   // 20261029 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("wsdefer"), &strOut);   // 20261029 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261029 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS wsdefer")));   // 20261029 ZJH 结论行
+}
+
+// 20261029 ZJH 审核 P3b2：路径页签点值后推迟一拍才弹选文件框——那一拍之前换了同类型的工具就放弃（不弹给新工具），没换工具时照常弹
+TEST_CASE("audit P3b2 workspace path deferral: a path click is dropped when the tool changes before the deferred tick, and still opens the file dialog when it does not") {
+    QString strOut;   // 20261029 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("wspathdefer"), &strOut);   // 20261029 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261029 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS wspathdefer")));   // 20261029 ZJH 结论行
 }

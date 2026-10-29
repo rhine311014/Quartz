@@ -1335,6 +1335,50 @@ TEST_CASE("A1-1 审核 S5 FTGC 成对同步、起始候补越过全部已启用�
     }
 }
 
+// 20261029 ZJH 审核 P3b2（P1c 报的相邻问题）：成对同步一次没搜（bSearched 假）时，开着重试的话重试段照样跑满 n 轮——
+// 每轮又是一次没搜（一帧不采）、又记一遍 2032；FGTC 每轮重拍前还要再等一遍目标延时，白等 n 轮。
+// 重试只对「搜了没找到」有意义：一次没搜就不进重试
+TEST_CASE("P3b2 审核 成对同步一次没搜：不进重试——2032 只记一次、一帧不采；FGTC 开着重拍前的目标延时也不白等") {
+    struct CmdCase {
+        int nCode;                  // 20261029 ZJH 指令码
+        std::array<int, 5> anP;     // 20261029 ZJH P1..P5
+        const char* szName;         // 20261029 ZJH 指令名（INFO 用）
+    };
+    // 20261029 ZJH FTGC：位置码 5（全部位置）、P2 = 4（起始候补 3）；FGTC：位置 1、P2 = 4（同一起点，重拍前等目标延时）
+    for (const CmdCase& c : {CmdCase{21, {5, 4, 0, 0, 0}, "FTGC"}, CmdCase{63, {1, 4, 0, 0, 0}, "FGTC"}}) {
+        INFO("指令 ", std::string(c.szName));                // 20261029 ZJH 转 std::string（doctest 把 const char* 变量打成地址）
+        AlignEngineRig rig;                                   // 20261029 ZJH 缺省 2 个位置、目标节点 T
+        rig.ws.options.bSearchRetry = true;                   // 20261029 ZJH 开重试（BV SearchTimes）
+        rig.ws.options.nSearchTimes = 3;                     // 20261029 ZJH 失败后最多再试 3 次
+        // 20261029 ZJH 品种 0 的目标侧：开候补与成对同步，只启用模板 0..2；目标延时 300 ms
+        REQUIRE(rig.editProduct(0, [](AlignProduct& p) {
+            p.target.bCandidateEnable = true;                 // 20261029 ZJH 产品开关
+            p.target.bCandidateSync = true;                   // 20261029 ZJH 成对同步
+            p.target.arrCandidateValid[1] = true;             // 20261029 ZJH 候补 1 启用
+            p.target.arrCandidateValid[2] = true;             // 20261029 ZJH 候补 2 启用；3、4 不启用
+            p.nTargetSearchDelayMs = 300;                     // 20261029 ZJH 目标拍照延时（FGTC 每次重拍前还会再等一遍）
+        }));
+        startPlain(rig);                                      // 20261029 ZJH 建引擎、启动
+        QElapsedTimer timer;                                  // 20261029 ZJH 量这条指令用了多久
+        timer.start();
+        const PlcReply r = rig.runCommand(c.nCode, c.anP);    // 20261029 ZJH 发指令、等回复
+        const qint64 nMs = timer.elapsed();                   // 20261029 ZJH 耗时（毫秒）
+        REQUIRE(r.bDone);                                     // 20261029 ZJH 引擎处理完
+        const AlignEngineStatus s = rig.status();             // 20261029 ZJH 处理完的快照
+        int nNoSearch = 0;                                    // 20261029 ZJH 「一次也没搜」记了几遍（= 进了几次搜索）
+        // 20261029 ZJH 数最近日志里的 2032「一次也没搜」
+        for (const QString& strLine : s.lstRecentLog) {
+            if (strLine.contains(QStringLiteral("一次也没搜"))) ++nNoSearch;   // 20261029 ZJH 每进一次搜索记一遍
+        }
+        INFO(s.strLastError.toStdString(), "；记了 ", nNoSearch, " 遍；耗时 ", nMs, " ms");
+        CHECK(r.nR == -1);                                    // 20261029 ZJH 一次没搜：回失败
+        CHECK(rig.port.calls().isEmpty());                    // 20261029 ZJH 一帧不采（前提）
+        CHECK(s.eLastError == AlignErrCode::SearchToolSearchFailed);   // 20261029 ZJH 记 2032
+        CHECK(nNoSearch == 1);                                // 20261029 ZJH 只搜了首次那一遍（修前 1 + 3 遍重试）
+        CHECK(nMs < 1100);                                    // 20261029 ZJH 只等首次的 300 ms（修前 FGTC 再白等 3 × 300 ms）
+    }
+}
+
 // ============================================================================
 // 20261006 ZJH P2-2b 评审修正（差异登记表「P2-2b 评审修正」：D-145 起、R-083 起）
 // ============================================================================

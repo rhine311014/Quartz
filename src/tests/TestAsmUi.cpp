@@ -143,6 +143,8 @@
 #include "PreviewBridge.h"       // 20261029 ZJH 审核 S8：预览帧桥（场景 previewswitch）
 #include "LimitEditDialog.h"     // 20261029 ZJH 审核 S9：改限小窗（场景 limitstation）
 #include "CheckItem.h"           // 20261029 ZJH 审核 S9：检查项（改限的入参）
+#include "SpcPanel.h"            // 20261029 ZJH 审核 P3b2 被测：SPC 面板的各穴对比表（场景 spccompare）
+#include "SpcStore.h"            // 20261029 ZJH 审核 P3b2：SPC 序列存储（灌点）
 #include "StationRunner.h"       // 工位运行器
 #include "Theme.h"               // 主题设置作用域
 #include "ToolRegistry.h"        // 注册表
@@ -9925,6 +9927,52 @@ int scenarioLoginFail() {
     return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
 }
 
+// 20261029 ZJH 审核 P3b2 场景 spccompare：SPC 各穴对比表——某一穴的基线全同值（σ̂ = 0，不冻结、接着攒）时，
+// 那一行的「判异」格写明「基线没有波动，暂不判异」（同单项面板 A7-3 的说法）；修前写「—」，与「判过了、没有规则成立」分不出来。
+// 另一穴有波动、已冻结：判异格照旧写规则（没有成立的写「—」）
+int scenarioSpcCompare() {
+    auto* pStore = new SpcStore(50, 2000);   // 20261029 ZJH 基线 50 点（故意不释放：面板引用它）
+    // 20261029 ZJH 一件 = 卡尺 · 宽度两穴：1 号穴恒为 10.0（全同值）、2 号穴在 10.0 上下交替 ±0.1（有波动）
+    auto fnRecord = [](double dCav0, double dCav1) {
+        auto pPack = std::make_shared<qv::DisplayPack>();   // 20261029 ZJH 显示包
+        const double arrVals[2] = {dCav0, dCav1};          // 20261029 ZJH 两穴的值
+        for (int k = 0; k < 2; ++k) {                       // 20261029 ZJH 每穴一项
+            quartz::abi::CheckItem item;                    // 20261029 ZJH 检查项
+            item.strNode = QStringLiteral("卡尺");
+            item.strName = QStringLiteral("宽度");
+            item.dValue = arrVals[k];
+            item.dMin = 9.0;                                // 20261029 ZJH 规格下限
+            item.dMax = 11.0;                               // 20261029 ZJH 规格上限
+            item.bOk = quartz::abi::CheckItem::inRange(item.dValue, 9.0, 11.0);
+            item.nInstance = k;                             // 20261029 ZJH 穴位号（0 起）
+            item.bCavity = true;                            // 20261029 ZJH 固定穴位模式
+            pPack->items.push_back(item);
+        }
+        RecordView v;                                       // 20261029 ZJH 一条记录
+        v.strStation = QStringLiteral("工位1");
+        v.pDisplay = pPack;
+        return v;                                           // 20261029 ZJH 交回
+    };
+    for (int i = 0; i < 60; ++i) pStore->onRecord(fnRecord(10.0, 10.0 + ((i % 2 == 0) ? 0.1 : -0.1)));   // 20261029 ZJH 攒够基线还多 10 点
+    auto* pPanel = new SpcPanel(pStore, nullptr);   // 20261029 ZJH 被测：SPC 面板（故意不释放）
+    pPanel->resize(900, 700);
+    pPanel->show();   // 20261029 ZJH 面板只在可见时刷新
+    auto* pTable = pPanel->findChild<QTableWidget*>();   // 20261029 ZJH 各穴对比表（面板里唯一的表）
+    expect(pTable != nullptr, "the compare table exists");
+    if (!pTable) return g_nFails;   // 20261029 ZJH 没有表做不下去
+    // 20261029 ZJH 等 100 ms 定时刷新把两穴的行填好
+    expect(pumpUntil([pTable] { return pTable->isVisible() && pTable->rowCount() == 2 && pTable->item(1, 5) != nullptr; }, 3000),
+           "the compare table shows both cavities", QString::number(pTable->rowCount()));
+    const QTableWidgetItem* pFlat = pTable->item(0, 5);     // 20261029 ZJH 1 号穴（全同值）的判异格
+    const QTableWidgetItem* pVaried = pTable->item(1, 5);   // 20261029 ZJH 2 号穴（有波动、已冻结）的判异格
+    const QString strFlat = pFlat ? pFlat->text() : QString();       // 20261029 ZJH 全同值那一穴写的
+    const QString strVaried = pVaried ? pVaried->text() : QString(); // 20261029 ZJH 有波动那一穴写的
+    expect(strFlat.contains(QStringLiteral("基线没有波动")) && strFlat.contains(QStringLiteral("暂不判异")),
+           "a cavity whose baseline has no variation says so in the rule column", strFlat);
+    expect(strVaried == QStringLiteral("—"), "a frozen cavity with no rule firing still shows a dash", strVaried);
+    return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
+}
+
 int runAsmUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -10029,6 +10077,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("deviceio")) nRc = scenarioDeviceIo();           // 20261029 ZJH 审核 A7-4：IO 输出按钮的槽里不当场删右栏
     else if (strScenario == QStringLiteral("usermgr")) nRc = scenarioUserMgr();             // 20261029 ZJH 审核 A8-4/5/6：用户管理口令规矩、存盘失败还原、改自己
     else if (strScenario == QStringLiteral("loginfail")) nRc = scenarioLoginFail();         // 20261029 ZJH 审核 A8-7：登录失败记审计、连错递增延时
+    else if (strScenario == QStringLiteral("spccompare")) nRc = scenarioSpcCompare();       // 20261029 ZJH 审核 P3b2：各穴对比表写明基线没有波动
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（不走 std::_Exit，见 UiChildSupport.h）
 }
@@ -10674,4 +10723,13 @@ TEST_CASE("audit A8-7 login failures: each failure is audited without the passwo
     INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261029 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS loginfail")));   // 20261029 ZJH 结论行
+}
+
+// 20261029 ZJH 审核 P3b2：SPC 各穴对比表——基线全同值（不冻结）的那一穴在「判异」格写明「基线没有波动，暂不判异」，有波动已冻结的照旧
+TEST_CASE("audit P3b2 SPC compare table: a cavity whose baseline has no variation says 'no variation, not judged' in the rule column, a frozen cavity still shows its rules") {
+    QString strOut;   // 20261029 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("spccompare"), &strOut);   // 20261029 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261029 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS spccompare")));   // 20261029 ZJH 结论行
 }
