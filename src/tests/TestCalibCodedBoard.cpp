@@ -393,3 +393,28 @@ TEST_CASE("A2-17 审核 编码板：MM 码文的小数毫米先除格距，格�
     CHECK(dCellX == doctest::Approx(80.0));   // 20261029 ZJH 原样
     CHECK(dCellY == doctest::Approx(10.0));   // 20261029 ZJH 原样
 }
+
+// 20261029 ZJH 审核 P3b1（P2a3 相邻报告，先红后绿）：parseCodeText 只在认出单位字段时把 bUnitFromCode 置真、从不复位——
+// 同一个出参对象先解一个「… MM」全式码、再解一个简式码，单位标志与单位串还留着上一次的，简式码的格号被当成毫米再除格距
+// （0.5 mm 格距下 80 格变成 160 格）。检测器每个码新建一个对象碰不到，但 calibParseBoardCode 是公开接口。入口先复位全部解析出参
+TEST_CASE("P3b1 审核 编码板：复用出参对象时 parseCodeText 先复位单位标志——简式码不沿用上一个全式码的 MM") {
+    CalibBoardCode code;   // 20261029 ZJH 同一个出参对象连解两次
+    REQUIRE(calibParseBoardCode(QStringLiteral("2.5,5 V1 P2 MM"), QStringLiteral(","), &code));   // 20261029 ZJH 先解一个带 MM 的全式码
+    REQUIRE(code.bUnitFromCode);   // 20261029 ZJH 前提：单位认出来了
+    REQUIRE(calibParseBoardCode(QStringLiteral("80,10"), QStringLiteral(","), &code));   // 20261029 ZJH 再解一个简式码（同一对象）
+    // 20261029 ZJH 关键判据：单位标志与单位串都复位（修前仍为真 / "MM"）
+    CHECK_FALSE(code.bUnitFromCode);   // 20261029 ZJH 简式码没有单位字段
+    CHECK(code.strUnit.isEmpty());     // 20261029 ZJH 单位串也清空
+    double dCellX = -1.0;   // 20261029 ZJH 折出来的格坐标 X
+    double dCellY = -1.0;   // 20261029 ZJH 折出来的格坐标 Y
+    calibBoardCodeCell(code, 0.5, &dCellX, &dCellY);   // 20261029 ZJH 0.5 mm 格距
+    CHECK(dCellX == doctest::Approx(80.0));   // 20261029 ZJH 简式就是格号（修前按毫米除格距得 160）
+    CHECK(dCellY == doctest::Approx(10.0));   // 20261029 ZJH 同上（修前 20）
+    // 20261029 ZJH 解析失败也不留上一次的解析结果：再解一个全式码后喂一段对不上约定的文本
+    REQUIRE(calibParseBoardCode(QStringLiteral("75,95 V1 P2 MM"), QStringLiteral(","), &code));   // 20261029 ZJH 又带上 MM
+    CHECK_FALSE(calibParseBoardCode(QStringLiteral("garbage"), QStringLiteral(","), &code));     // 20261029 ZJH 对不上约定：返回假
+    CHECK_FALSE(code.bUnitFromCode);   // 20261029 ZJH 不留上一次的单位标志
+    CHECK(code.strUnit.isEmpty());     // 20261029 ZJH 不留上一次的单位串
+    CHECK(code.nCellX == 0);           // 20261029 ZJH 格号回到缺省
+    CHECK(code.nCellY == 0);           // 20261029 ZJH 同上
+}

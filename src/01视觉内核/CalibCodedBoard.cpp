@@ -41,6 +41,15 @@ struct Vec2 { double x = 0.0, y = 0.0; };
 // 解析失败返回 false——**不猜**：码文本对不上约定时多半是拿错了板，
 // 硬猜会得到一套看着能用的错标定，那是最难查的一种错
 bool parseCodeText(const QString& strText, const QString& strSep, CalibBoardCode* pOut) {
+    // 20261029 ZJH 审核 P3b1：入口先把本函数负责的解析出参复位成缺省。原先 bUnitFromCode 只在认出单位时置真、从不复位——
+    // 同一个对象先解「… MM」再解简式码，单位标志与单位串沿用上一次的，简式格号被当毫米再除格距（0.5 mm 格距下 80 格 → 160 格）。
+    // strText / dRow / dCol 不动：检测器把 code.strText 本身当 strText 传进来（同一个对象），码中心由调用方另填
+    pOut->nCellX = 0;              // 20261029 ZJH 取整格号 X
+    pOut->nCellY = 0;              // 20261029 ZJH 取整格号 Y
+    pOut->dCodeX = 0.0;            // 20261029 ZJH 原值 X
+    pOut->dCodeY = 0.0;            // 20261029 ZJH 原值 Y
+    pOut->bUnitFromCode = false;   // 20261029 ZJH 缺省：没有单位字段
+    pOut->strUnit.clear();         // 20261029 ZJH 缺省：单位串为空
     const QStringList lstComma = strText.trimmed().split(strSep);
     if (lstComma.size() != 2) return false;
     bool bOkX = false;

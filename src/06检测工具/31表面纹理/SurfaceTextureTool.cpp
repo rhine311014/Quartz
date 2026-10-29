@@ -103,6 +103,7 @@ const HalconCpp::HImage& SurfaceTextureTool::fftFilterFor(Hlong nW, Hlong nH) {
 
 abi::ToolStatus SurfaceTextureTool::run(abi::ToolContext& ctx) {
     abi::ResultTable& table = ctx.table();
+    clearStaleOutputImages(table, ctx.strNode, {"image"});   // 20261029 ZJH 审核 P3b1：每轮开头清掉上一轮的输出图（失败早退不留旧图，见 ToolHelpers.h）
     const double dNaN = std::numeric_limits<double>::quiet_NaN();
     // 在场性：先把全部输出写成「没量到」
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});

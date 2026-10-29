@@ -2,6 +2,18 @@
 
 ## [2026-10-29]
 
+### 22:05 - 审核 P3b1b：形变匹配描述符档 base 口径（需用户终审拍板）
+- **修改文件**: `src/06检测工具/34形变匹配/DeformableMatchTool.cpp`, 用例 `TestMatchPointPixel.cpp`（② 扩到描述符档、新增 P3b1 ④）
+- **修改类型**: 修改
+- **修改内容**: P3a 相邻报告：描述符档单应是 point_2d 口径、四角逼近直接当 base，下游按像素口径消费——改为 B = T(h)·A·T(−h)（bases 与穴位路同一份），base 在参考点上的偏差 90° 1.023 → 0.030 px、180° 1.298 → 0.121 px，远点 180° 1.42 → 0.08 px；row/col / 角度 / hom 不变。透视档四角框改成与输出点同口径（只影响显示，180° 1.46 → 0.07 px）。**跟随描述符档的 ROI 在带转角的来料上会整体挪 (A−I)·h，已示教上下限可能要复核**——单独成一个提交，终审不要可整笔丢弃。先红后绿（描述符 180° base 1.30 px）；TestMatchPointPixel 5/5、TestDeformableMatch 10/10
+- **关联功能**: 形变匹配
+
+### 22:00 - 审核修 P3b1a：出图节点清旧图、预处理彩图 mean、编码板单位标志、局部档精度说明
+- **修改文件**: `src/06检测工具/00公共/ToolHelpers.h`（clearStaleOutputImages）, 出图节点 `01图像源`、`21预处理`、`31表面纹理`、`35二值化`、`36图像运算`、`37图像变换`、`38边缘图`、`39颜色提取`、`40光度立体`、`41景深融合`、`42去模糊` 的 Tool.cpp, `src/01视觉内核/CalibCodedBoard.cpp`, `src/06检测工具/README.md`, 用例新增 `TestStaleOutputImage.cpp`（+ CMakeLists）、`TestPreprocess`、`TestCalibCodedBoard`
+- **修改类型**: 修改
+- **修改内容**: 各批相邻报告：11 个出图节点开头调 clearStaleOutputImages，失败早退不再留上一轮的图（README 06 清单第 12 条补写，新出图节点要进 TestStaleOutputImage 名单）；预处理 mean / deviation 彩图按全部通道统计（与第⑥段同口径，README 21 节写明 deviation 含通道间差异）；编码板 parseCodeText 入口复位出参（bUnitFromCode）；形变匹配局部档 25° 偏 0.46 px 实测判为算法精度（0° 也 0.42 px、与转角无关），不改代码，README 34 节写明局部档管「找得到」不管亚像素。先红后绿；相关 152 + 65 例全绿
+- **关联功能**: 出图节点、预处理、编码板、形变匹配说明
+
 ### 21:40 - 审核 P3a：匹配输出点改成参考点的实际像素位置（需用户终审拍板）
 - **修改文件**: `src/01视觉内核/abi/BaseTransform.h`（poseOriginPixel）, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`、`33灰度匹配/NccMatchTool.cpp`、`34形变匹配/DeformableMatchTool.cpp`、`48粗定位/BvRoughLocateTool.cpp`（cogPixelOf 改调共用换算）、`README.md`, `src/10应用/评测/EvalEngine.cpp`, 用例新增 `TestMatchPointPixel.cpp`（+ CMakeLists）、`TestShapeMatch.cpp`（两条旧口径断言改新口径）
 - **修改类型**: 修改

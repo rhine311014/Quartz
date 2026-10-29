@@ -24,6 +24,7 @@ QVector<abi::FieldDesc> EdofTool::outputFields() const {
 
 abi::ToolStatus EdofTool::run(abi::ToolContext& ctx) {
     abi::ResultTable& table = ctx.table();
+    clearStaleOutputImages(table, ctx.strNode, {"fused", "depth", "confidence"});   // 20261029 ZJH 审核 P3b1：每轮开头清掉上一轮的输出图（失败早退不留旧图，见 ToolHelpers.h）
     const double dNaN = std::numeric_limits<double>::quiet_NaN();
     // 20260923 ZJH 在场性：每轮开头预写，任何提前 return 之后面板上都不会挂着上一帧的数字
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});

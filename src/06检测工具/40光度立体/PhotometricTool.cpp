@@ -25,6 +25,7 @@ QVector<abi::FieldDesc> PhotometricTool::outputFields() const {
 
 abi::ToolStatus PhotometricTool::run(abi::ToolContext& ctx) {
     abi::ResultTable& table = ctx.table();
+    clearStaleOutputImages(table, ctx.strNode, {"albedo", "height", "nrow", "ncol"});   // 20261029 ZJH 审核 P3b1：每轮开头清掉上一轮的输出图（失败早退不留旧图，见 ToolHelpers.h）
     const double dNaN = std::numeric_limits<double>::quiet_NaN();
     // 20260923 ZJH 在场性：每轮开头把读数预写成 NaN / false，任何一条提前 return 之后
     // 面板上都不会挂着上一帧的数字冒充这一帧的结论（同二值化/斑点的既有做法）

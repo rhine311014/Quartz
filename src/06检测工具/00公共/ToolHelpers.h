@@ -28,6 +28,7 @@
 #include <QStringList>
 #include <QVariant>
 #include <cmath>
+#include <initializer_list>   // 20261029 ZJH 审核 P3b1：clearStaleOutputImages 的输出图键表
 #include <string>      // 20260929 ZJH ScopedOperatorTimeout 存算子名
 #include <HalconCpp.h>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
@@ -115,6 +116,23 @@ inline UpstreamRead readUpstreamNumber(const abi::ResultTable& table, const QStr
 // 只关心「读到了没有」的调用方（读不到一律 BadInput）
 inline bool readNumber(const abi::ResultTable& table, const QString& strNode, const QString& strField, double* pOut, QString* pErr) {
     return readUpstreamNumber(table, strNode, strField, pOut, pErr) == UpstreamRead::Ok;
+}
+
+// 20261029 ZJH 审核 P3b1（README 新增算子清单第 12 条「每轮开头先把自己声明的输出清成缺省」）：出图节点的输出图也是声明的输出，
+// 缺省 = 不在表里。原先十一个出图节点都没清：失败早退（没有输入图、配置错、HALCON 异常）时单跑沿用上一轮的结果表，
+// 下游拿到上一帧的图还当是这一帧的；多图节点（颜色提取拆通道、光度立体 / 景深融合的可选输出）成功的一轮也会留着没出的那几张旧图。
+// ResultTable 没有单删一个图键的接口，只有 removeNode（删本节点的全部键：标量 / 坐标系 / 图 / 点云）——表里挂着本节点任一张旧输出图时
+// 整个清掉，调用方紧接着照常把声明的标量写成缺省（与 22几何校正 P2d2 同一做法）。只在有旧图时才清：产线每帧新表，这一句从不触发
+// 参数：table - 结果表；strNode - 本节点名；lstImageKeys - 本节点声明的全部输出图字段名
+inline void clearStaleOutputImages(abi::ResultTable& table, const QString& strNode, std::initializer_list<const char*> lstImageKeys) {
+    // 20261029 ZJH 逐个输出图键看表里有没有上一轮的
+    for (const char* szKey : lstImageKeys) {
+        // 20261029 ZJH 有一张就整节点清掉（清一次就够，不必再看后面的键）
+        if (table.hasImage(abi::ResultTable::keyOf(strNode, QLatin1String(szKey)))) {
+            table.removeNode(strNode);   // 20261029 ZJH 删本节点全部键，调用方随后重写标量缺省
+            return;                      // 20261029 ZJH 已清
+        }
+    }
 }
 
 // 20260913 ZJH 参数规格的构造糖。10 个 *Params.cpp 逐字相同。

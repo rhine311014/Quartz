@@ -143,6 +143,7 @@ bool ImageSourceTool::prepareImage(HalconCpp::HImage* pImg, QString* pFile, QStr
 
 abi::ToolStatus ImageSourceTool::run(abi::ToolContext& ctx) {
     abi::ResultTable& table = ctx.table();
+    clearStaleOutputImages(table, ctx.strNode, {"image"});   // 20261029 ZJH 审核 P3b1：每轮开头清掉上一轮的输出图（失败早退不留旧图，见 ToolHelpers.h）
     // 20260903 ZJH S1 约定：每轮先清本节点的三个键
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});

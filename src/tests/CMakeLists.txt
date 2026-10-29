@@ -276,6 +276,8 @@ add_executable(quartz_tests
     TestGray.cpp
     # 20260929 ZJH 16 位图守护：注册表里每个吃图的算子跑 8 位 / 16 位各一遍，16 位不能比 8 位更糟（不许漏出 HALCON 原话 Failed）
     TestUint2Guard.cpp
+    # 20261029 ZJH 审核 P3b1：出图节点失败早退不留上一轮的输出图（按类型名逐个跑）+ 出图节点名单齐全
+    TestStaleOutputImage.cpp
     TestImageQuality.cpp
     TestParamCorrectionLog.cpp
     TestSurfaceTexture.cpp

@@ -23,6 +23,7 @@ QVector<abi::FieldDesc> PreprocessTool::outputFields() const {
     // 原图仍原样留在上游，随时可以对照。
     // mean/deviation 不是摆设——照明漂移、镜头脏污、增益被改，都会先在这两个数上现形；
     // 它们由自研 SIMD 内核在**输出图**的连续缓冲上一遍扫出来，不必为此建 HALCON 区域对象
+    // 20261029 ZJH 审核 P3b1：彩图（多通道）是全部通道的样本合起来的均值 / 标准差（不是亮度加权、也不只看第 1 通道），见 run() 统计段
     return {field("image", "图像", QMetaType::UnknownType),
             field("mean", "灰度均值", QMetaType::Double), field("deviation", "灰度标准差", QMetaType::Double),
             field("frameCount", "已攒帧数", QMetaType::Int),
@@ -43,6 +44,7 @@ void PreprocessTool::resetAccumulator() {
 
 abi::ToolStatus PreprocessTool::run(abi::ToolContext& ctx) {
     abi::ResultTable& table = ctx.table();
+    clearStaleOutputImages(table, ctx.strNode, {"image"});   // 20261029 ZJH 审核 P3b1：每轮开头清掉上一轮的输出图（失败早退不留旧图，见 ToolHelpers.h）
     const double dNaN = std::numeric_limits<double>::quiet_NaN();
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
@@ -213,15 +215,30 @@ abi::ToolStatus PreprocessTool::run(abi::ToolContext& ctx) {
         // 不必为此建一个 HALCON 区域对象再调 intensity。统计的是**处理之后**的图——现场看这两个数
         // 判断「照明/增益有没有漂」，看的就该是最终喂给测量算子的那一张。
         // 只对 byte 图统计；其它像素类型留 NaN 而不是硬算（内核的契约是 u8）
+        // 20261029 ZJH 审核 P3b1：彩图按**全部通道的样本合起来**统计（与第⑥段「彩图三个通道合起来量区间」同一口径）。原先 GetImagePointer1
+        // 只扫第 1 通道（R）：彩色相机上 G / B 的增益漂了这两个数纹丝不动。不取亮度加权（0.299R + 0.587G + 0.114B）：蓝通道只占 0.114，
+        // 照明漂移照样看不出；合起来统计对任意通道数都成立（帧组的 N 通道图不是 RGB），且每个通道仍是一遍 SIMD 内核、不另建灰度图
         {
             HalconCpp::HString hsType;
             Hlong nW = 0, nH = 0;
             void* pPix = img.GetImagePointer1(&hsType, &nW, &nH);
             if (QString::fromUtf8(hsType.Text()) == QLatin1String(kByteType) && nW > 0 && nH > 0) {
                 const std::size_t nPixels = static_cast<std::size_t>(nW) * static_cast<std::size_t>(nH);
-                const foundation::simd::SumSq st =
-                    foundation::simd::sumSqU8(static_cast<const std::uint8_t*>(pPix), nPixels);
-                const double dN = static_cast<double>(nPixels);
+                const Hlong nChannels = img.CountChannels().L();                    // 20261029 ZJH 通道数（各通道同型同尺寸）
+                foundation::simd::SumSq st =
+                    foundation::simd::sumSqU8(static_cast<const std::uint8_t*>(pPix), nPixels);   // 20261029 ZJH 第 1 通道的和与平方和（去掉 const：下面要累加别的通道）
+                // 20261029 ZJH 第 2 个通道起逐个累加（单通道图不进循环，与原来逐字相同）
+                for (Hlong k = 2; k <= nChannels; ++k) {
+                    HalconCpp::HString hsChType;                                     // 20261029 ZJH 这一通道的像素类型（出参，不用）
+                    Hlong nChW = 0, nChH = 0;                                        // 20261029 ZJH 这一通道的宽高（出参，不用）
+                    const HalconCpp::HImage hoCh = img.AccessChannel(k);             // 20261029 ZJH 取第 k 通道（HALCON 通道 1 起）
+                    const void* pCh = hoCh.GetImagePointer1(&hsChType, &nChW, &nChH);   // 20261029 ZJH 这一通道的连续缓冲
+                    const foundation::simd::SumSq stCh =
+                        foundation::simd::sumSqU8(static_cast<const std::uint8_t*>(pCh), nPixels);   // 20261029 ZJH 这一通道的和与平方和
+                    st.nSum += stCh.nSum;                                            // 20261029 ZJH 合进总和
+                    st.nSumSq += stCh.nSumSq;                                        // 20261029 ZJH 合进总平方和
+                }
+                const double dN = static_cast<double>(nPixels) * static_cast<double>(nChannels);   // 20261029 ZJH 样本数 = 像素数 × 通道数
                 const double dMean = static_cast<double>(st.nSum) / dN;
                 // 总体方差 = E[x²] − (E[x])²。像素数以百万计，总体/样本之差可忽略，取总体式少一次除法；
                 // 浮点误差在这个量级下也远小于灰度量化本身（1 个灰度）
