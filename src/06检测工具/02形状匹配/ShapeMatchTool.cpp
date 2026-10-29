@@ -1404,6 +1404,12 @@ abi::ToolStatus ShapeMatchTool::run(abi::ToolContext& ctx) {
             // 这一句要排在读标识之后，所以下面把它挪了位置（nSlot 那时才算得出来）
             in.dClutter = dNaN;
             in.hoHom = HalconCpp::HHomMat2D(res.GetGenericShapeModelResult(sel, "hom_mat_2d"));
+            // 20261029 ZJH 全仓审核 P3a：上面读的 row/column 是 HALCON 位姿口径（hom_mat_2d 把模型原点按 point_2d 搬过去的位置），
+            // 带旋转时与参考点（模型原点 / 原点十字）此刻的实际像素位置差 (A − I)·(0.5, 0.5)，180° 约 1.41 px；下游位置修正、几何运算、
+            // 像素转物理都把 row/col 当「点」用。这里换成实际像素位置，后面的输出、排序、穴位归位、叠加全用它；base 仍用 hoHom 建（不受影响）
+            const abi::BasePoint ptPx = abi::poseOriginPixel(in.hoHom);   // 20261029 ZJH 模型原点经 hom_mat_2d 按像素口径的落点
+            in.dRow = ptPx.dRow;                                           // 20261029 ZJH 实际像素位置：行
+            in.dCol = ptPx.dCol;                                           // 20261029 ZJH 实际像素位置：列
             // 20260920 ZJH 多模板才读标识：单模板时根本没设 model_identifier，读它会抛异常。
             // 用 m_slots.size() 判而不是"试着读一下看会不会抛"——用异常做分支在热路径上代价高得离谱
             if (bMultiTpl) {

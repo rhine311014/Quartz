@@ -1,6 +1,7 @@
 // 20260903 ZJH 形状匹配：合成参考图训练（applyParams 里的唯一重活）→ 平移旋转后的图上找到并给出位姿/基准系；
 // 20260907 ZJH SM Task 3 修复轮 1：模型落盘后缀由 .shm 改为 .gshm——.gshm 落盘后第二个实例只靠 modelFile 就能用；无模型 ConfigError；load(save()) 恒等
 #include <doctest/doctest.h>
+#include "BaseTransform.h"   // 20261029 ZJH 全仓审核 P3a：transformBasePoint（row/col 改发实际像素位置，按像素口径核 base）
 #include "CheckItem.h"
 #include "Overlay.h"
 #include "PathExpand.h"
@@ -425,7 +426,9 @@ TEST_CASE("形状匹配: 各向同性缩放——scaleRow 反映真值、base �
     rig.setImage(moved(synthPart(), 20.0, 15.0, 10.0));
     REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
     const HHomMat2D base2 = rig.table.frameMat("形状匹配.base");
-    HHomMat2D rigid; rigid.VectorAngleToRigid(100.0, 110.0, 0.0, rig.d("row"), rig.d("col"), rig.d("angle") * 3.14159265358979 / 180.0);
+    // 20261029 ZJH 全仓审核 P3a：row/col 改发参考点的实际像素位置后，「旧刚体公式」要按像素口径建（两端各 +0.5，与位置修正同一口径）——
+    // base 本身逐元素不变才是这条要钉的事；原来直接拿 row/col 建是因为那时 row/col 就是 HALCON 位姿原值
+    HHomMat2D rigid; rigid.VectorAngleToRigid(100.5, 110.5, 0.0, rig.d("row") + 0.5, rig.d("col") + 0.5, rig.d("angle") * 3.14159265358979 / 180.0);
     const HTuple htA = base2.ConvertToTuple(), htB = rigid.ConvertToTuple();
     REQUIRE(htA.Length() == 6);
     for (Hlong i = 0; i < 6; ++i) CHECK(htA[i].D() == doctest::Approx(htB[i].D()).epsilon(1e-6));
@@ -458,8 +461,10 @@ TEST_CASE("形状匹配: 原点偏移——row/col 相对无偏移恰好移动 R
     CHECK(rig.d("row") == doctest::Approx(dExpRow).epsilon(0.001));
     CHECK(rig.d("col") == doctest::Approx(dExpCol).epsilon(0.001));
     // 同一张图，base 把参考图上「偏移后的原点」(110,130) 映到找到的 row/col
+    // 20261029 ZJH 全仓审核 P3a：row/col 是实际像素位置，按下游消费 base 的像素口径（transformBasePoint）映；原来用 point_2d 口径映到 HALCON 位姿原值
     const HHomMat2D base = rig.table.frameMat("形状匹配.base");
-    double dBc = 0; const double dBr = base.AffineTransPoint2d(110.0, 130.0, &dBc);
+    const BasePoint ptB = transformBasePoint(base, 110.0, 130.0);   // 20261029 ZJH 像素口径落点
+    const double dBr = ptB.dRow, dBc = ptB.dCol;                    // 20261029 ZJH 拆成行列，下面两条断言原样
     CHECK(dBr == doctest::Approx(rig.d("row")).epsilon(0.001));
     CHECK(dBc == doctest::Approx(rig.d("col")).epsilon(0.001));
 }

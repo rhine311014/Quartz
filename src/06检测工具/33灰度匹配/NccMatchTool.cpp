@@ -30,6 +30,19 @@ constexpr Hlong  kAutoTimeoutMs = 10000;
 // 与差分比对同一套：按资产基名互斥，不同节点/产品的模型互不相干
 // 20260929 ZJH 规范审查 P2-a：assetLockFor 挪到 06检测工具/00公共/AssetLock.h，四个训练型算子共用一份。原来这里照抄的那份
 // 没有把键规范化（形状匹配那份有：反斜杠 / 大小写 / a/./x 算同一个文件），同一份资产换种写法会拿到两把锁；合并后一并补上
+
+// 20261029 ZJH 全仓审核 P3a：find_ncc_model 报的 (row, col, angle) 是位姿口径（建 base 用，不 +0.5，P2d1 已核），
+// 不是参考点（训练域重心）此刻的实际像素位置——带旋转时差 (R − I)·(0.5, 0.5)，180° 约 1.41 px。
+// 发布的 row/col/rows/cols、穴位归位与叠加一律用这里换算出的实际像素位置（与形状匹配、粗定位同一个 abi::poseOriginPixel）
+QVector<abi::BasePoint> pixelPositionsOf(const HalconCpp::HTuple& htRow, const HalconCpp::HTuple& htCol, const HalconCpp::HTuple& htAngle) {
+    QVector<abi::BasePoint> vecPx;                                                       // 20261029 ZJH 输出：逐实例实际像素位置
+    vecPx.reserve(static_cast<qsizetype>(htRow.Length()));                               // 20261029 ZJH 预留
+    // 20261029 ZJH 逐个实例换算
+    for (Hlong i = 0; i < htRow.Length(); ++i) {
+        vecPx.push_back(abi::poseOriginPixel(htRow[i].D(), htCol[i].D(), htAngle[i].D()));   // 20261029 ZJH 位姿 → 实际像素位置
+    }
+    return vecPx;                                                                        // 20261029 ZJH 与 htRow 同序等长
+}
 }   // namespace
 
 QString NccMatchTool::assetStem() const {
@@ -281,11 +294,14 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
         if (!vecCavRef.isEmpty()) return runCavities(ctx, table, vecCavRef, htRow, htCol, htAngle, htScore);
         QVector<abi::OverlayItem> ov;
         if (nCount <= 0) return finishNotFound(cavity::notFoundText(m_params.minScore()));
+        const QVector<abi::BasePoint> vecPx = pixelPositionsOf(htRow, htCol, htAngle);   // 20261029 ZJH 全仓审核 P3a：各实例参考点的实际像素位置
         QVariantList rows, cols, angles, scores;
         for (Hlong i = 0; i < nCount; ++i) {
-            rows << htRow[i].D(); cols << htCol[i].D(); angles << htAngle[i].D() * 180.0 / kPi; scores << htScore[i].D();
-            // 叠加：模型框按找到的位姿画
-            const double dR = htRow[i].D(), dC = htCol[i].D(), dA = htAngle[i].D();
+            // 20261029 ZJH 全仓审核 P3a：rows/cols 发实际像素位置（原来是 HALCON 位姿原值）
+            rows << vecPx[static_cast<qsizetype>(i)].dRow; cols << vecPx[static_cast<qsizetype>(i)].dCol;   // 20261029 ZJH 实际像素位置
+            angles << htAngle[i].D() * 180.0 / kPi; scores << htScore[i].D();                                 // 20261029 ZJH 角度与分数照旧
+            // 叠加：模型框按找到的位姿画。20261029 ZJH 框心放在参考点的实际像素位置（与发布的 row/col 一致）
+            const double dR = vecPx[static_cast<qsizetype>(i)].dRow, dC = vecPx[static_cast<qsizetype>(i)].dCol, dA = htAngle[i].D();   // 20261029 ZJH 框心与转角
             abi::OverlayItem it = rectOverlay(dR, dC, dA, m_dRefLen1, m_dRefLen2);
             it.color = abi::OverlayColor::Ok;
             ov.push_back(it);
@@ -298,8 +314,9 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
         HalconCpp::HHomMat2D base;
         base.VectorAngleToRigid(m_dRefRow, m_dRefCol, 0.0, dRow, dCol, dAngle);
         table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), base);
-        table.setScalar(ctx.strNode, QStringLiteral("row"), {dRow});
-        table.setScalar(ctx.strNode, QStringLiteral("col"), {dCol});
+        // 20261029 ZJH 全仓审核 P3a：row/col 发第 1 个实例参考点的实际像素位置（base 上面仍按位姿原值建）
+        table.setScalar(ctx.strNode, QStringLiteral("row"), {vecPx.front().dRow});
+        table.setScalar(ctx.strNode, QStringLiteral("col"), {vecPx.front().dCol});
         table.setScalar(ctx.strNode, QStringLiteral("angle"), {dAngle * 180.0 / kPi});
         table.setScalar(ctx.strNode, QStringLiteral("score"), {dScore});
         table.setScalar(ctx.strNode, QStringLiteral("count"), {static_cast<int>(nCount)});
@@ -332,7 +349,7 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
                 abi::OverlayItem tag;
                 tag.kind = abi::OverlayKind::Text;
                 tag.color = abi::CheckItem::inRange(htScore[i].D(), m_params.scoreMin(), 1e9) ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
-                tag.pts = {QPointF(htCol[i].D(), htRow[i].D())};
+                tag.pts = {QPointF(vecPx[static_cast<qsizetype>(i)].dCol, vecPx[static_cast<qsizetype>(i)].dRow)};   // 20261029 ZJH P3a：锚在实际像素位置
                 tag.strText = QStringLiteral("#%1").arg(i + 1);
                 ov.push_back(tag);
             }
@@ -376,10 +393,12 @@ abi::ToolStatus NccMatchTool::runCavities(abi::ToolContext& ctx, abi::ResultTabl
     // ② 找到的个与逐个的值（按找到的顺序）；位姿与变长模式同一个刚体公式
     QVector<cavity::Hit> vecHits;
     QVariantList rows, cols, angles, scores, bases;
+    const QVector<abi::BasePoint> vecPx = pixelPositionsOf(htRow, htCol, htAngle);   // 20261029 ZJH 全仓审核 P3a：各实例参考点的实际像素位置
     for (Hlong i = 0; i < nCount; ++i) {
-        vecHits.push_back(cavity::Hit{htRow[i].D(), htCol[i].D(), htScore[i].D()});
-        rows << htRow[i].D();
-        cols << htCol[i].D();
+        const abi::BasePoint& ptPx = vecPx[static_cast<qsizetype>(i)];               // 20261029 ZJH 这一实例的实际像素位置
+        vecHits.push_back(cavity::Hit{ptPx.dRow, ptPx.dCol, htScore[i].D()});        // 20261029 ZJH 按实际像素位置归穴（穴位示教的是点）
+        rows << ptPx.dRow;                                                           // 20261029 ZJH 发实际像素位置
+        cols << ptPx.dCol;                                                           // 20261029 ZJH 同上
         angles << htAngle[i].D() * 180.0 / kPi;
         scores << htScore[i].D();
         HalconCpp::HHomMat2D hoInst;
@@ -399,8 +418,8 @@ abi::ToolStatus NccMatchTool::runCavities(abi::ToolContext& ctx, abi::ResultTabl
         HalconCpp::HHomMat2D base;
         base.VectorAngleToRigid(m_dRefRow, m_dRefCol, 0.0, htRow[h].D(), htCol[h].D(), htAngle[h].D());
         table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), base);
-        table.setScalar(ctx.strNode, QStringLiteral("row"), {htRow[h].D()});
-        table.setScalar(ctx.strNode, QStringLiteral("col"), {htCol[h].D()});
+        table.setScalar(ctx.strNode, QStringLiteral("row"), {vecPx[h].dRow});   // 20261029 ZJH P3a：实际像素位置（base 仍按位姿原值建）
+        table.setScalar(ctx.strNode, QStringLiteral("col"), {vecPx[h].dCol});   // 20261029 ZJH 同上
         table.setScalar(ctx.strNode, QStringLiteral("angle"), {htAngle[h].D() * 180.0 / kPi});
         table.setScalar(ctx.strNode, QStringLiteral("score"), {htScore[h].D()});
         table.setScalar(ctx.strNode, QStringLiteral("found"), {true});
@@ -426,7 +445,8 @@ abi::ToolStatus NccMatchTool::runCavities(abi::ToolContext& ctx, abi::ResultTabl
     // ⑥ 叠加：找到的每一个画模型框（按自己的分数着色），再加穴位圈与号码、空穴「空」、穴位外「外」（Ruling ⑤b-ah）
     QVector<abi::OverlayItem> ov;
     for (Hlong i = 0; i < nCount; ++i) {
-        abi::OverlayItem it = rectOverlay(htRow[i].D(), htCol[i].D(), htAngle[i].D(), m_dRefLen1, m_dRefLen2);
+        // 20261029 ZJH P3a：框心放在实际像素位置（与发布的 row/col 一致）
+        abi::OverlayItem it = rectOverlay(vecPx[static_cast<qsizetype>(i)].dRow, vecPx[static_cast<qsizetype>(i)].dCol, htAngle[i].D(), m_dRefLen1, m_dRefLen2);   // 20261029 ZJH 模型框
         it.color = abi::CheckItem::inRange(htScore[i].D(), m_params.scoreMin(), 1e9) ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
         ov.push_back(it);
     }

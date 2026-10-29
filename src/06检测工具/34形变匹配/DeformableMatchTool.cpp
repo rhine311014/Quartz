@@ -33,6 +33,13 @@ QPointF modelToImage(const HalconCpp::HHomMat2D& hom, double dRelRow, double dRe
     if (std::abs(dQw) < 1e-12) return QPointF(std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN());
     return QPointF(dQx / dQw, dQy / dQw);   // x 存 row、y 存 col，只在本文件内部这么用
 }
+// 20261029 ZJH 全仓审核 P3a：透视档单应把模型原点 (0,0) 按 point_2d 映过去的是位姿口径（与形状匹配同源），带旋转时与参考点此刻的
+// 实际像素位置差 (A − I)·(0.5, 0.5)，180° 实测 1.46 px；像素口径（projective_trans_pixel 同义）= 映 (0.5, 0.5) 再减 0.5。
+// 描述符档不用它：它的单应由兴趣点（像素中心口径）对应解出，映 (0,0) 本身就是实际像素位置（实测 180° 偏 0.07 px）
+QPointF modelOriginPixel(const HalconCpp::HHomMat2D& hom) {
+    const QPointF pt = modelToImage(hom, 0.5, 0.5);                    // 20261029 ZJH 原点像素的左上角口径坐标（w≈0 时 NaN 顺传）
+    return QPointF(pt.x() - 0.5, pt.y() - 0.5);                        // 20261029 ZJH 挪回像素中心口径：x = 行、y = 列
+}
 }   // namespace
 
 QString DeformableMatchTool::modelExt() const { return isDescriptor() ? QStringLiteral(".dsm") : QStringLiteral(".dfm"); }
@@ -371,7 +378,8 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
             const HalconCpp::HTuple htRelC = HalconCpp::HTuple(-m_dRefLen1).Append(m_dRefLen1).Append(m_dRefLen1).Append(-m_dRefLen1);
             for (Hlong i = 0; i < nCount; ++i) {
                 const HalconCpp::HHomMat2D hom(htHom.TupleSelectRange(9 * i, 9 * i + 8));
-                const QPointF ptOrigin = modelToImage(hom, 0.0, 0.0);
+                // 20261029 ZJH 全仓审核 P3a：透视档换成参考点的实际像素位置（见 modelOriginPixel）；描述符档原样（本来就是）
+                const QPointF ptOrigin = isDescriptor() ? modelToImage(hom, 0.0, 0.0) : modelOriginPixel(hom);   // 20261029 ZJH x = 行、y = 列
                 rows << ptOrigin.x(); cols << ptOrigin.y(); scores << htScore[i].D();
                 HalconCpp::HTuple htImgR, htImgC;
                 for (Hlong k = 0; k < 4; ++k) {

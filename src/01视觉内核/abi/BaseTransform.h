@@ -31,6 +31,24 @@ inline BasePoint transformBasePoint(const HalconCpp::HHomMat2D& hoBase, double d
     return out;
 }
 
+// 20261029 ZJH 全仓审核 P3a：匹配位姿 → 模型原点（参考点）在当前图上的**实际像素位置**。
+// HALCON 匹配（形状 / 灰度 / 透视形变 / 粗定位）报的 (row, col) 是「位姿矩阵把模型原点 (0,0) 按 point_2d 搬过去」的口径——
+// 它是给建矩阵用的（base 直接拿它建、不 +0.5 才对，P2d1 已核），不是那个像素此刻在图上的位置；后者要按像素口径过同一个矩阵，
+// 两者差 (A − I)·(0.5, 0.5)（A = 矩阵线性部分：转角 + 尺度）：10° 内每轴不到 0.09 px，90° 约 1 px，180° 约 1.41 px
+// （判据 src/tests/TestMatchPointPixel.cpp，超采样渲染给口径无关的真值）。匹配节点发布的 row/col（点）一律经它换算，base 仍用原值建。
+// hoPose：模型相对坐标（原点 = 模型参考点）→ 当前图 的位姿矩阵（形状匹配的 hom_mat_2d，或下面重载按位姿拼出来的）
+inline BasePoint poseOriginPixel(const HalconCpp::HHomMat2D& hoPose) {
+    return transformBasePoint(hoPose, 0.0, 0.0);   // 20261029 ZJH 模型原点那个像素按像素口径的落点
+}
+// 20261029 ZJH 同上，位姿给成 (row, col, φ 弧度[, 等比尺度])：拼 vector_angle_to_rigid(0, 0, 0, row, col, φ)，带尺度时再绕 (row, col) 缩放
+// （灰度匹配、粗定位用；与 find_scaled_shape_model 的位姿定义同序：先转后缩、缩放中心在报的位置）
+inline BasePoint poseOriginPixel(double dRow, double dCol, double dPhiRad, double dScale = 1.0) {
+    HalconCpp::HHomMat2D hoPose;                                                         // 20261029 ZJH 位姿矩阵
+    hoPose.VectorAngleToRigid(0.0, 0.0, 0.0, dRow, dCol, dPhiRad);                       // 20261029 ZJH 模型原点 → 报的位置、转 φ
+    if (dScale != 1.0) hoPose = hoPose.HomMat2dScale(dScale, dScale, dRow, dCol);        // 20261029 ZJH 带尺度：绕报的位置等比缩放
+    return poseOriginPixel(hoPose);                                                      // 20261029 ZJH 换算成实际像素位置
+}
+
 // 20260909 ZJH 基准系的旋转分量（弧度）：ROI 的方向角要加上它
 // HALCON 偏差（HHomMat2D.h:182 确认）：HomMat2dToAffinePar 只有 5 个出参指针（Sy/Phi/Theta/Tx/Ty），
 // 第一个输出 Sx 由返回值给出，不是 6 出参形式；本函数只要 Phi，Sx 拿到即弃，标 [[maybe_unused]] 避免 /W4 C4189。

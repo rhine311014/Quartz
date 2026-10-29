@@ -2,6 +2,12 @@
 
 ## [2026-10-29]
 
+### 21:40 - 审核 P3a：匹配输出点改成参考点的实际像素位置（需用户终审拍板）
+- **修改文件**: `src/01视觉内核/abi/BaseTransform.h`（poseOriginPixel）, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`、`33灰度匹配/NccMatchTool.cpp`、`34形变匹配/DeformableMatchTool.cpp`、`48粗定位/BvRoughLocateTool.cpp`（cogPixelOf 改调共用换算）、`README.md`, `src/10应用/评测/EvalEngine.cpp`, 用例新增 `TestMatchPointPixel.cpp`（+ CMakeLists）、`TestShapeMatch.cpp`（两条旧口径断言改新口径）
+- **修改类型**: 修改
+- **修改内容**: 审核之外新发现（P2d2 相邻报告），实测成立：形状匹配 / 灰度匹配 / 透视形变输出的 row/col 是 HALCON 位姿原值，离参考点实际像素位置约 1.414·sin(θ/2) px（180° 偏 1.39 px）。改为输出参考点的实际像素位置（与粗定位同一换算 poseOriginPixel），各角度偏差 ≤0.08 px；base 本来就对、不变。链路实测（形状匹配 → 位置修正取匹配点 → 卡尺）改后与直接接 base 一致（改前 180° 边点多偏 1.0 px）。**会改变现场测量值**：0° 逐位不变，±10° 内 ≤0.12 px，大角度最多约 1.4 px——匹配的 row/col、位置修正 curRow/curCol/shift/base、几何运算、像素转物理、点集拟合，以及转发它们的计算 / 判定 / PLC 写 / 发送结果 / 开放结果 / 数据历史；对位、装配、标定读粗定位不受影响。单独成一个提交，用户终审不要可整笔丢弃。评测引擎把节点输出换回位姿口径再与真值比。先红后绿（灰度匹配 180° 1.39 px）；相关 108 + 135 例全绿
+- **关联功能**: 匹配类工具输出口径
+
 ### 20:20 - 审核修 P2f：SPC 平基线、工作区换工具、IO 按钮、检查项表列宽、用户管理、登录失败
 - **修改文件**: `src/09界面/统计/SpcStore.h/.cpp`、`SpcPanel.cpp`, `工具流程/ToolWorkspace.cpp`, `设备页/DeviceWindow.h/.cpp`, `运行画面/CheckItemTable.h/.cpp`, `登录/UserManagerPanel.h/.cpp`、`LoginDialog.h/.cpp`、`SetupGateDialog.h/.cpp`, 新增 `src/08权限/LoginThrottle.h/.cpp`（编进 quartz_ui，同 08 其余文件）, `src/09界面/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, 用例 `TestSpcStore`、`TestToolFlowUi`（wsswitch）、`TestAsmUi`（deviceio / usermgr / loginfail）、`TestUiDesignerUi`（checkcols）、`TestPermissions`、`TestSourceRules`（Q13a 规则把 reassembleFromUi 计入并核其实现）
 - **修改类型**: 修改

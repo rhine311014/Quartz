@@ -77,11 +77,10 @@ QPointF moveByCog(const QPointF& ptCogNow, double dThetaDeg, double dScale, cons
 // （affine_trans_pixel，即 abi::transformBasePoint）过同一个矩阵，两者差 (s·R(φ) − I)·(0.5, 0.5)：10° 内每轴不到 0.09 px，180° 约 1.41 px。
 // 主点 / 第二点 / 匹配框都由重心位置经 followPoint 推出、base 也按「像素位置 +0.5」建矩阵，所以在源头换算一次，下游全部对上
 // （换算后 base 恰好等于这个位姿矩阵本身——与 33灰度匹配 P2d1「直接用位姿、不 +0.5」殊途同归）。dPhiRad 是 HALCON 角（逆时针正）
-abi::BasePoint cogPixelOf(double dCogRefRow, double dCogRefCol, double dRow, double dCol, double dPhiRad, double dScale) {
-    HalconCpp::HHomMat2D hoPose;                                                         // 20261029 ZJH HALCON 位姿对应的矩阵
-    hoPose.VectorAngleToRigid(dCogRefRow, dCogRefCol, 0.0, dRow, dCol, dPhiRad);         // 20261029 ZJH 参考重心 → 报的位置、转 φ
-    if (dScale != 1.0) hoPose = hoPose.HomMat2dScale(dScale, dScale, dRow, dCol);        // 20261029 ZJH 几何方式带尺度：绕报的位置缩放
-    return abi::transformBasePoint(hoPose, dCogRefRow, dCogRefCol);                      // 20261029 ZJH 参考重心那个像素的像素口径落点
+// 20261029 ZJH 全仓审核 P3a：换算挪进 abi::poseOriginPixel，与形状匹配 / 灰度匹配共用一个函数。参考重心不再传——
+// 位姿矩阵按「模型原点 (0,0) → 报的位置」建与按「参考重心 → 报的位置」建只差一个平移前置，同一个点的像素口径落点逐位相同
+abi::BasePoint cogPixelOf(double dRow, double dCol, double dPhiRad, double dScale) {
+    return abi::poseOriginPixel(dRow, dCol, dPhiRad, dScale);                            // 20261029 ZJH 重心那个像素的实际像素位置
 }
 
 // 20261005 ZJH 一组点的轴对齐外接框（BV 的 m_MatchRect = 匹配仿射框的外接框，清晰度复核在它上面算）
@@ -685,7 +684,7 @@ BvRoughLocateTool::Attempt BvRoughLocateTool::searchSlot(int j, const bv::BvRoug
                     dTheta -= dPeriod * std::floor((dTheta - dMid + dPeriod * 0.5) / dPeriod);   // 20261005 ZJH 折进 [mid−p/2, mid+p/2)
                 }
                 // 20261005 ZJH 训练域重心在当前图的位置。20261029 ZJH 换成像素口径的物理位置（HALCON 报的是矩阵口径，见 cogPixelOf）
-                const abi::BasePoint ptCogPx = cogPixelOf(slot.dCogRow, slot.dCogCol, htRow[i].D(), htCol[i].D(), htAng[i].D(), 1.0);
+                const abi::BasePoint ptCogPx = cogPixelOf(htRow[i].D(), htCol[i].D(), htAng[i].D(), 1.0);   // 20261029 ZJH P3a：共用 abi::poseOriginPixel
                 h.dCogX = ptCogPx.dCol; h.dCogY = ptCogPx.dRow;            // 20261029 ZJH x = 列、y = 行
                 const QPointF ptCogNow(h.dCogX, h.dCogY);                  // 20261005 ZJH 同上
                 const QPointF ptMain = bv::followPoint(ptCogNow, dTheta, ptCogRef, ptModel);   // 20261005 ZJH 参考点 P = P_cog + R(θ)(O − cog)
@@ -718,7 +717,7 @@ BvRoughLocateTool::Attempt BvRoughLocateTool::searchSlot(int j, const bv::BvRoug
                 const double dTheta = -htAng[i].D() * kRadToDeg;           // 20261005 ZJH θ_BV = −φ_HALCON
                 h.dScale = htScale[i].D();                                 // 20261005 ZJH 缩放
                 // 20261005 ZJH 重心位置。20261029 ZJH 换成像素口径的物理位置（含尺度，见 cogPixelOf）
-                const abi::BasePoint ptCogPx = cogPixelOf(slot.dCogRow, slot.dCogCol, htRow[i].D(), htCol[i].D(), htAng[i].D(), h.dScale);
+                const abi::BasePoint ptCogPx = cogPixelOf(htRow[i].D(), htCol[i].D(), htAng[i].D(), h.dScale);   // 20261029 ZJH P3a：共用 abi::poseOriginPixel
                 h.dCogX = ptCogPx.dCol; h.dCogY = ptCogPx.dRow;            // 20261029 ZJH x = 列、y = 行
                 const QPointF ptCogNow(h.dCogX, h.dCogY);                  // 20261005 ZJH 同上
                 const QPointF ptMain = moveByCog(ptCogNow, dTheta, h.dScale, ptCogRef, ptModel);   // 20261005 ZJH 参考点随模型一起缩放

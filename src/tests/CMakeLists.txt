@@ -282,6 +282,9 @@ add_executable(quartz_tests
     TestScratchLines.cpp
     TestNccMatch.cpp
     TestDeformableMatch.cpp
+    # 20261029 ZJH 全仓审核 P3a：三个匹配节点输出的 row/col 是不是参考点的实际像素位置（超采样渲染器给口径无关的真值，
+    # 0 / 90 / 180° 与任意角；含「形状匹配 → 位置修正 → 卡尺」链路）
+    TestMatchPointPixel.cpp
     # 20260918 ZJH P3：二值化。核心判据是「四种阈值方式都数出同一块手算面积」——
     # 大津法与动态阈值走的是完全不同的代码路径，只测其中一档拦不住另一档没接通；
     # 另有一条「结果必须是真二值图」用直方图核对（只判 min/max 的话 0/128/255 三档也能蒙混过关）
