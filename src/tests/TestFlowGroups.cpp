@@ -14,6 +14,8 @@
 #include "Solution.h"
 #include "ToolRegistry.h"
 #include <QCoreApplication>
+#include <QJsonArray>    // 20261029 ZJH 全仓审核 A2-15：手写群组项
+#include <QJsonObject>   // 20261029 ZJH 全仓审核 A2-15：手写群组项
 #include <QUndoStack>
 
 using namespace quartz::vision;
@@ -166,4 +168,21 @@ TEST_CASE("Q2d-T10 凸按收起后的样子算：已有群组当一个点——�
     g.edges << FlowEdge{QStringLiteral("A"), QStringLiteral("B")} << FlowEdge{QStringLiteral("B"), QStringLiteral("C")};
     setFlowGroups(g, {FlowGroup{QStringLiteral("组合"), {QStringLiteral("A"), QStringLiteral("B")}}});
     CHECK(canGroup(g, {QStringLiteral("C"), QStringLiteral("D")}, nullptr));
+}
+
+// 20261029 ZJH 全仓审核 A2-15：群组项里本版本不认识的键（新版本按 ADR 0010 加的显示用键）在整份重写时原样保留——
+// 读入时的修整（sanitizeGroups）、节点改名、删节点都会重写群组，原来只写回 name / members，其余键被抹掉
+TEST_CASE("A2-15 groups keep the keys this version does not know when they are rewritten (sanitize, rename a member, remove a member)") {
+    Flow f = groupFlow();   // 20261029 ZJH 源 → A → B → C → 判定
+    QJsonObject oGroup;     // 20261029 ZJH 一个群组项：认得的 name / members，外加一个新版本的键
+    oGroup.insert(QStringLiteral("name"), QStringLiteral("组合"));   // 20261029 ZJH 群组名
+    oGroup.insert(QStringLiteral("members"), QJsonArray{QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C")});   // 20261029 ZJH 成员 A、B、C
+    oGroup.insert(QStringLiteral("color"), QStringLiteral("#ff8800"));   // 20261029 ZJH 本版本不认识的键
+    f.extra.insert(QLatin1String(kGroupsKey), QJsonArray{oGroup});   // 20261029 ZJH 群组写进流程的 extra（像从文件读进来的那样）
+    CHECK_FALSE(sanitizeGroups(f));   // 20261029 ZJH 本来就好的：多一个不认识的键不算坏，不重写（修复前当成「改了」并把键抹掉）
+    renameInGroups(f, QStringLiteral("B"), QStringLiteral("B2"));   // 20261029 ZJH 节点改名：成员跟着改
+    removeFromGroups(f, QStringLiteral("A"));                         // 20261029 ZJH 删节点：从成员里去掉（还剩两个，不解散）
+    const QJsonObject oAfter = f.extra.value(QLatin1String(kGroupsKey)).toArray().at(0).toObject();   // 20261029 ZJH 重写之后的那一项
+    CHECK(oAfter.value(QStringLiteral("color")).toString() == QStringLiteral("#ff8800"));   // 20261029 ZJH 不认识的键还在
+    CHECK(membersOf(f, QStringLiteral("组合")) == QStringList{QStringLiteral("B2"), QStringLiteral("C")});   // 20261029 ZJH 认得的照常改
 }

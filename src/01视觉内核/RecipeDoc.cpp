@@ -5,11 +5,13 @@
 #include "AtomicFile.h"   // 20261021 ZJH HC13-P1：配方原子写与备份
 #include "Logger.h"       // 20261021 ZJH HC13-P1：退回备份时记日志
 #include "NodeRefs.h"     // 20261024 ZJH P2-a5：连线键（connectionKeysFor）——连线归方案
+#include "FlowGroups.h"   // 20261029 ZJH 全仓审核 A2-6：拓扑比较也比群组
 
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonParseError>
+#include <QRegularExpression>   // 20261029 ZJH 全仓审核 A2-7：flowNameProblem 认设备名（CON、NUL、COM1……）
 #include <QSaveFile>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
@@ -300,6 +302,58 @@ QString flowDirOf(const QString& strRecipeDir) {
     return strRecipeDir + QStringLiteral("/flows");   // 见头文件：与配方一起部署，一个目录拷过去
 }
 
+// 20261024 ZJH 评审 A-3：方案名就是流程文件名（flows/<方案名>.flow.json），也是配方按名找流程的键——只能拒、不能替换
+// （替换了文件名与配方里记的流程名就对不上）。不许空、不许含 Windows 文件名里不许有的字符与控制字符（带 / \ 就能写出 flows 目录），
+// 不许是设备名（老 Windows 把「CON.xxx」也当设备，所以看第一个点之前）。没问题交回空
+// 20261029 ZJH 全仓审核 A2-7：从 09界面 NewSolution.cpp 原样挪来（另存为配方、saveSolutionFile 也要调，内核调不到界面层）。
+// 翻译上下文仍用 "NewSolution"：两句文字原样不变，已有的译文照用
+QString flowNameProblem(const QString& strName) {   // 20261029 ZJH 见头文件
+    if (strName.trimmed().isEmpty()) return QCoreApplication::translate("NewSolution", "方案名不能为空");   // 20261024 ZJH 空名：拒
+    static const QString s_strBad = QStringLiteral("\\/:*?\"<>|");   // i18n: skip（Windows 文件名里不许有的字符）
+    bool bBad = false;                                               // 20261024 ZJH 有没有不许的字符
+    for (const QChar ch : strName) {                                 // 20261024 ZJH 逐字看
+        if (ch.unicode() < 0x20 || s_strBad.contains(ch)) {          // 20261024 ZJH 控制字符或保留字符
+            bBad = true;                                             // 20261024 ZJH 记下
+            break;                                                   // 20261024 ZJH 一处就够
+        }
+    }
+    static const QRegularExpression s_reDevice(QStringLiteral("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$"));   // i18n: skip（Windows 设备名）
+    const QString strBase = strName.section(QLatin1Char('.'), 0, 0).trimmed().toUpper();                 // 20261024 ZJH 第一个点之前、不分大小写
+    if (!bBad && !s_reDevice.match(strBase).hasMatch()) return QString();                                // 20261024 ZJH 都没有：能当文件名
+    return QCoreApplication::translate("NewSolution", "方案名「%1」当不了文件名：不能含斜杠、冒号、星号、问号、引号、尖括号、竖线与控制字符，也不能是 CON、NUL、COM1 这类设备名")
+        .arg(strName);   // 20261024 ZJH 点名哪个名字
+}
+
+namespace {   // 20261029 ZJH 全仓审核 A2-6：拓扑签名（只在本文件用）
+// 20261029 ZJH 一份方案的拓扑签名：每个工位 / 节点 / 连线 / 群组各一行，排好序（各项的先后不算差别），两份相等 = 拓扑相同。
+// 分隔符用 0x1f：控制字符不会出现在工位名（stationNameProblem 拒）与节点名里（gateExitPoint 同理用它）
+QStringList topologySignature(const Solution& sol) {   // 20261029 ZJH 签名（见上）
+    const QChar chSep(0x1f);   // 20261029 ZJH 字段分隔符
+    QStringList lst;           // 20261029 ZJH 签名的各行
+    for (const StationDef& st : sol.stations) {   // 20261029 ZJH 逐个工位
+        const QString strSt = st.strName + chSep;   // 20261029 ZJH 行首：工位名（工位按名字认）
+        lst << strSt + QStringLiteral("S");          // 20261029 ZJH 工位本身（没有节点的工位也占一行）
+        for (const FlowNode& n : st.flow.nodes) {    // 20261029 ZJH 节点：名字 + 类型（参数、位置、启停不算）
+            lst << strSt + QStringLiteral("N") + chSep + n.strName + chSep + n.strType;   // 20261029 ZJH 一行一个节点
+        }
+        for (const FlowEdge& e : st.flow.edges) {    // 20261029 ZJH 连线：起点 + 终点 + 分支
+            lst << strSt + QStringLiteral("E") + chSep + e.strFrom + chSep + e.strTo + chSep + e.strBranch;   // 20261029 ZJH 一行一条边
+        }
+        for (const FlowGroup& g : flowGroups(st.flow)) {   // 20261029 ZJH 群组：名字 + 成员（成员先后不算）
+            QStringList lstMembers = g.lstMembers;          // 20261029 ZJH 拷一份排序
+            lstMembers.sort();                              // 20261029 ZJH 成员按名字排（组合时的先后不算）
+            lst << strSt + QStringLiteral("G") + chSep + g.strName + chSep + lstMembers.join(chSep);   // 20261029 ZJH 一行一个群组
+        }
+    }
+    lst.sort();   // 20261029 ZJH 工位、节点、连线、群组的先后都不算差别
+    return lst;   // 20261029 ZJH 交回签名
+}
+}   // namespace
+
+bool sameFlowTopology(const Solution& a, const Solution& b) {   // 20261029 ZJH 见头文件
+    return topologySignature(a) == topologySignature(b);   // 20261029 ZJH 签名逐行相等 = 拓扑相同（口径见头文件）
+}
+
 namespace {   // 20261021 ZJH HC13-P1：装载的一次尝试（主文件或它的备份）
 
 // 20261021 ZJH 一次尝试的结局：只有「文件内容坏了」才值得退备份（格式太新、流程缺了、合成不了都不是这份文件的损坏）。
@@ -451,7 +505,17 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
         if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "这份方案说不出自己属于哪条流程，不能按配方存盘（%1）").arg(strPath);
         return false;
     }
-    if (fnRefuseNewer(strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(strFlowName)) || fnRefuseNewer(strPath)) return false;
+    const QString strFlowPath = strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(strFlowName);   // 20261029 ZJH 流程文件（下面几处共用）
+    const bool bFlowExisted = QFileInfo::exists(strFlowPath);   // 20261029 ZJH 写之前盘上有没有这份流程
+    // 20261029 ZJH 全仓审核 A2-7：要写出**新**流程文件时先过流程名——带「/」会在 flows 下开出子目录、带「:」在 Windows 上写成 NTFS 备用数据流。
+    // 盘上已经在的那份（升级前写出来的嵌套流程）照样写回：拦了它，挂在上面的配方就再也存不了盘
+    if (!bFlowExisted) {   // 20261029 ZJH 要写的是新文件：过流程名
+        if (const QString strWhy = flowNameProblem(strFlowName); !strWhy.isEmpty()) {   // 20261029 ZJH 当不了文件名
+            if (pErr) *pErr = strWhy;   // 20261029 ZJH 原因原样交出（点名了哪个名字、哪些字符不行）
+            return false;               // 20261029 ZJH 一个字节都没写
+        }
+    }
+    if (fnRefuseNewer(strFlowPath) || fnRefuseNewer(strPath)) return false;   // 20261029 ZJH 任一目标是更新版本存的：拒（原有判断，流程路径改用上面算好的）
 
     // 20260922 ZJH ① 拓扑写回流程文件。**流程改了就该所有配方一起跟着改**——这正是配方层的本意
     //（用户原话：「流程动的也很少，但配方对应不同尺寸的产品会变化」）。
@@ -461,9 +525,23 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
         if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "建不了流程目录 %1：%2").arg(strFlowDir, strDirErr);
         return false;
     }
+    // 20261029 ZJH 全仓审核 A2-13：流程、配方两个文件没有事务——先把盘上流程的原字节读下来，下面配方写不进时拿它把流程退回去
+    //（原来留着新流程：改了节点名的流程配旧键的配方，重试之前崩溃 / 断电，旧键被当孤儿丢掉、节点按缺省跑）
+    QByteArray baFlowBefore;                     // 20261029 ZJH 写之前的流程字节
+    bool bFlowBeforeRead = !bFlowExisted;        // 20261029 ZJH 能不能退回：原来不在 = 能（删掉刚写的就是退回）
+    QString strFlowReadErr;                      // 20261029 ZJH 原来在却读不出时的原因（退不回时报给人）
+    if (bFlowExisted) {   // 20261029 ZJH 原来在：读下原字节
+        QFile fBefore(strFlowPath);              // 20261029 ZJH 盘上那份
+        if (fBefore.open(QIODevice::ReadOnly)) { // 20261029 ZJH 读得出：记下原字节
+            baFlowBefore = fBefore.readAll();   // 20261029 ZJH 原字节
+            bFlowBeforeRead = true;             // 20261029 ZJH 退得回
+        } else {   // 20261029 ZJH 读不出：退不回，记下原因
+            strFlowReadErr = fBefore.errorString();   // 20261029 ZJH 读不出（多半被占用：下面写也会失败）
+        }
+    }
     Solution flow = flowDocOf(sol, strFlowName);   // 20261024 ZJH P2-a5：写流程文件的三处同一出口
     QString strFlowErr;
-    if (!flow.save(strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(strFlowName), &strFlowErr)) {
+    if (!flow.save(strFlowPath, &strFlowErr)) {   // 20261029 ZJH 流程写不成：什么都没变（原子写），直接报
         if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "流程存不下来：%1").arg(strFlowErr);
         return false;
     }
@@ -488,7 +566,27 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
     // 原先配方分支只调 doc.save（上面 flow.save 作用在副本上），sol 的脏标记从不清——
     // 换型确认窗于是谎称「有未存的改动，会先保存」，换型前还要再完整存一遍；
     // 那次本不必要的写一旦失败（磁盘满、文件被独占），换型就被拒，而实际上没有任何改动会丢
-    if (!doc.save(strPath, pErr)) return false;
+    QString strRecipeErr;   // 20261029 ZJH 配方写不进的原因
+    if (!doc.save(strPath, &strRecipeErr)) {   // 20261029 ZJH 配方写不进
+        // 20261029 ZJH 全仓审核 A2-13：配方写不进——把刚写的流程退回写之前的样子，两份文件仍是同一代（方案仍是脏的，下次存盘两份一起重写）。
+        // 剩下的崩溃窗口只有「流程写完 → 配方写完 / 流程退回写完」这几毫秒；原来从流程写完一直敞到下一次存盘成功
+        QString strBackErr = strFlowReadErr;   // 20261029 ZJH 退不回的原因（缺省：写之前就读不出原内容）
+        bool bBack = false;                    // 20261029 ZJH 退回成没成
+        if (!bFlowExisted) {                   // 20261029 ZJH 原来不在：删掉刚写的
+            QFile fNew(strFlowPath);           // 20261029 ZJH 刚写出的流程文件（新文件没有上一版，原子写不会留 .bak）
+            bBack = fNew.remove();             // 20261029 ZJH 删成了 = 退回了
+            if (!bBack) strBackErr = fNew.errorString();   // 20261029 ZJH 删不掉的原因
+        } else if (bFlowBeforeRead) {          // 20261029 ZJH 原来在、原字节读到了：原样写回
+            // 20261029 ZJH 不刷新 .bak：刚才那次写已把写之前的内容留成 .bak（原内容解析不了时 .bak 没动），再刷一次只会拿同样的内容盖它
+            bBack = foundation::writeFileAtomic(strFlowPath, baFlowBefore, /*bKeepBak*/false, &strBackErr);   // 20261029 ZJH 原子写回原字节
+        }
+        if (!bBack) {   // 20261029 ZJH 退不回：两份文件可能对不上——说清楚，留痕
+            QZ_LOGE("RecipeDoc", QStringLiteral("配方 %1 没写进（%2），刚写的流程 %3 也没能退回（%4）").arg(strPath, strRecipeErr, strFlowPath, strBackErr));   // 20261029 ZJH 留痕：现场追查
+            strRecipeErr = QCoreApplication::translate("RecipeDoc", "%1；刚写好的流程文件没能退回（%2），流程与配方可能对不上，排除原因后请再存一次").arg(strRecipeErr, strBackErr);   // 20261029 ZJH 告诉用户两份可能对不上
+        }
+        if (pErr) *pErr = strRecipeErr;   // 20261029 ZJH 交出原因
+        return false;                     // 20261029 ZJH 没存成（脏标记不清：改动还在内存里）
+    }
     sol.clearDirty();
     return true;
 }

@@ -28,25 +28,8 @@ QString rowWhy(int nRow, const QString& strWhy) {
     return QCoreApplication::translate("NewSolution", "工位表第 %1 行：%2").arg(nRow).arg(strWhy);   // 20261023 ZJH 点名第几行
 }
 
-// 20261024 ZJH 评审 A-3：方案名就是流程文件名（flows/<方案名>.flow.json），也是配方按名找流程的键——只能拒、不能替换
-// （替换了文件名与配方里记的流程名就对不上）。不许空、不许含 Windows 文件名里不许有的字符与控制字符（带 / \ 就能写出 flows 目录），
-// 不许是设备名（老 Windows 把「CON.xxx」也当设备，所以看第一个点之前）。没问题交回空
-QString flowNameProblem(const QString& strName) {
-    if (strName.trimmed().isEmpty()) return QCoreApplication::translate("NewSolution", "方案名不能为空");   // 20261024 ZJH 空名：拒
-    static const QString s_strBad = QStringLiteral("\\/:*?\"<>|");   // i18n: skip（Windows 文件名里不许有的字符）
-    bool bBad = false;                                               // 20261024 ZJH 有没有不许的字符
-    for (const QChar ch : strName) {                                 // 20261024 ZJH 逐字看
-        if (ch.unicode() < 0x20 || s_strBad.contains(ch)) {          // 20261024 ZJH 控制字符或保留字符
-            bBad = true;                                             // 20261024 ZJH 记下
-            break;                                                   // 20261024 ZJH 一处就够
-        }
-    }
-    static const QRegularExpression s_reDevice(QStringLiteral("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$"));   // i18n: skip（Windows 设备名）
-    const QString strBase = strName.section(QLatin1Char('.'), 0, 0).trimmed().toUpper();                 // 20261024 ZJH 第一个点之前、不分大小写
-    if (!bBad && !s_reDevice.match(strBase).hasMatch()) return QString();                                // 20261024 ZJH 都没有：能当文件名
-    return QCoreApplication::translate("NewSolution", "方案名「%1」当不了文件名：不能含斜杠、冒号、星号、问号、引号、尖括号、竖线与控制字符，也不能是 CON、NUL、COM1 这类设备名")
-        .arg(strName);   // 20261024 ZJH 点名哪个名字
-}
+// 20261024 ZJH 评审 A-3：方案名就是流程文件名，当不了文件名就拒（flowNameProblem）——20261029 ZJH 全仓审核 A2-7：下沉到内核 RecipeDoc.h
+//（另存为配方、saveSolutionFile 也要调），这里改调 vision::flowNameProblem，不留两份
 
 // 20261024 ZJH 评审 A-2：审计「新建方案」改后一栏——第一个配方与顶层工位（装配工位生成的位置工位、卡槽不列）
 QString newSolutionAuditText(const vision::Solution& sol, const QString& strRecipe) {
@@ -132,7 +115,7 @@ QVector<assembly::AsmPosition> newAlignPositions(int nPositions, const QStringLi
 bool buildNewSolution(const NewSolutionSpec& spec, const QJsonObject& oCameraCatalog, vision::Solution* pOut, QString* pErr) {
     foundation::ScopedAuditMute mute;   // 20261024 ZJH 评审 A-2：试搭不记审计（拒了不留假记录；落盘成功由 writeNewSolution 记一条「新建方案」）
     const QString strSol = spec.strSolution.trimmed();   // 20261023 ZJH 方案名（= 流程名）
-    if (const QString strWhy = flowNameProblem(strSol); !strWhy.isEmpty()) return fail(pErr, strWhy);   // 20261024 ZJH 空或当不了文件名：拒
+    if (const QString strWhy = vision::flowNameProblem(strSol); !strWhy.isEmpty()) return fail(pErr, strWhy);   // 20261024 ZJH 空或当不了文件名：拒（20261029 ZJH 全仓审核 A2-7：改调内核那一份）
     if (spec.strRecipe.trimmed().isEmpty()) return fail(pErr, QCoreApplication::translate("NewSolution", "第一个配方名不能为空"));   // 20261023 ZJH 没配方名：拒
     if (spec.vecRows.isEmpty()) return fail(pErr, QCoreApplication::translate("NewSolution", "工位表是空的：至少一个工位"));   // 20261023 ZJH 一个工位都没有：拒
     vision::Solution sol = vision::Solution::makeEmpty(strSol);   // 20261023 ZJH 从空方案搭起
@@ -181,7 +164,7 @@ bool writeNewSolutionWith(const vision::Solution& sol, const QString& strRecipeD
         return fail(pErr, QCoreApplication::translate("NewSolution", "配方目录不在：「%1」").arg(strRecipeDir));
     }
     const QString strFlowName = vision::flowNameOf(sol);   // 20261023 ZJH 流程名（新方案 = 方案名）
-    if (const QString strWhy = flowNameProblem(strFlowName); !strWhy.isEmpty()) return fail(pErr, strWhy);   // 20261024 ZJH 评审 A-3：当不了文件名：拒（别处搭的方案也过这一道）
+    if (const QString strWhy = vision::flowNameProblem(strFlowName); !strWhy.isEmpty()) return fail(pErr, strWhy);   // 20261024 ZJH 评审 A-3：当不了文件名：拒（别处搭的方案也过这一道；20261029 ZJH 全仓审核 A2-7：改调内核那一份）
     const QString strFlowDir = vision::flowDirOf(strRecipeDir);   // 20261023 ZJH <配方目录>/flows
     const QString strFlowPath = strFlowDir + QLatin1Char('/') + vision::RecipeDoc::flowFileName(strFlowName);   // 20261023 ZJH 流程文件
     const QString strStem = vision::safeRecipeFileStem(strRecipeName);   // 20261023 ZJH 配方文件名（同另存为的口径）

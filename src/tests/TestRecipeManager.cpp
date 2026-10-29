@@ -27,6 +27,7 @@
 #include <QUuid>
 #include "Logger.h"   // 20261015 ZJH Q13b：把审计接到内存里核
 #include "ToolRegistry.h"   // 20261025 ZJH P2-b2b：replaceFlow 要一份注册表（空的就行：空流程）
+#include "FlowGroups.h"     // 20261029 ZJH 全仓审核 A2-6：群组不同也算拓扑不同
 
 #include <memory>
 
@@ -621,9 +622,12 @@ TEST_CASE("另存为配方: 抽出当前全量参数，流程落盘，资产各�
     SUBCASE("⑥ 已有同名流程时不覆盖它——那份流程可能已经被别的配方依赖着") {
         const QString strFlowPath = dir.path() + QStringLiteral("/flows/AA区圆角.flow.json");
         {
+            // 20261029 ZJH 全仓审核 A2-6：盘上那份与当前方案**拓扑相同**（结构不同的改为拒绝另存，见 A2-6 用例），外加一个别人写的键
+            QJsonObject o = sol.toJson();   // 20261029 ZJH 同一份拓扑
+            o.insert(QStringLiteral("我是别人写的"), QStringLiteral("别动我"));   // 20261029 ZJH 盘上才有的键：沿用时不许被盖掉
             QFile f(strFlowPath);
             REQUIRE(f.open(QIODevice::WriteOnly));
-            f.write(R"({"name":"AA区圆角","stations":[],"我是别人写的":"别动我"})");
+            f.write(QJsonDocument(o).toJson());   // 20261029 ZJH 写成盘上那份流程
         }
         QString strWhy;
         REQUIRE(mgr.saveAsRecipe(QStringLiteral("第三份"), &strWhy));
@@ -1623,4 +1627,241 @@ TEST_CASE("P3-b2 recipe row icon: conflict beats running beats default beats pla
     CHECK(QString::fromLatin1(recipeRowIconName(false, true, true)) == QString::fromLatin1(icons::kPlay));
     CHECK(QString::fromLatin1(recipeRowIconName(false, false, true)) == QString::fromLatin1(icons::kStar));
     CHECK(QString::fromLatin1(recipeRowIconName(false, false, false)) == QString::fromLatin1(icons::kRecipe));
+}
+
+namespace {   // 20261029 ZJH 本文件内的小工具
+// 20261029 ZJH 全仓审核 A2-6 / A2-14：读一个文件的全部字节（不在 = 空）
+QByteArray mgrFileBytes(const QString& strPath) {
+    QFile f(strPath);                                  // 20261029 ZJH 要读的文件
+    if (!f.open(QIODevice::ReadOnly)) return {};       // 20261029 ZJH 打不开：当空
+    return f.readAll();                                // 20261029 ZJH 全部字节
+}
+// 20261029 ZJH 全仓审核 A2-6：写一个文件（建不了就让用例当场失败）
+void mgrWriteFile(const QString& strPath, const QByteArray& baContent) {
+    QFile f(strPath);                                  // 20261029 ZJH 要写的文件
+    REQUIRE(f.open(QIODevice::WriteOnly));             // 20261029 ZJH 打不开：用例前提不成立
+    f.write(baContent);                                // 20261029 ZJH 写内容
+}
+// 20261029 ZJH 全仓审核 A2-6：一份老的整份方案——工位1：图像源 → 卡尺
+Solution topoSolution(const QString& strName) {
+    Solution sol;                                      // 20261029 ZJH 老的整份方案（不是合成产物）
+    sol.strName = strName;                             // 20261029 ZJH 名字 = 另存为时的流程名
+    StationDef st;                                     // 20261029 ZJH 一个工位
+    st.strName = QStringLiteral("工位1");   // 20261029 ZJH 工位名
+    FlowNode src;                                      // 20261029 ZJH 图像源
+    src.strName = QStringLiteral("图像源");   // 20261029 ZJH 节点名
+    src.strType = QStringLiteral("ImageSource");   // 20261029 ZJH 类型：图像源
+    FlowNode cal;                                      // 20261029 ZJH 卡尺
+    cal.strName = QStringLiteral("卡尺");   // 20261029 ZJH 节点名
+    cal.strType = QStringLiteral("Caliper");   // 20261029 ZJH 类型：卡尺
+    st.flow.nodes << src << cal;   // 20261029 ZJH 两个节点进工位
+    st.flow.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("卡尺"), QString()};   // 20261029 ZJH 一条边
+    sol.stations << st;   // 20261029 ZJH 工位进方案
+    return sol;                                        // 20261029 ZJH 交回
+}
+// 20261029 ZJH 全仓审核 A2-6：装配器三件事都放行（另存为 / 删除 / 改名用不到它们，但 rescan 之外的入口要求注入过）
+void installNoopAssembler(RecipeManager& mgr) {
+    mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });   // 20261029 ZJH 停 / 装 / 起都放行
+}
+}   // namespace
+
+// 20261029 ZJH 全仓审核 A2-6（重要）：老的整份方案另存为配方时，盘上已有同名流程原来不问来历就沿用（不脏）或覆盖（脏）——
+// 那份可能是这份方案以前的拓扑（新加的节点在合成时被当成「流程里已不存在」丢掉，新配方少一步检测），
+// 也可能是另一份同名方案的（覆盖了，挂在它上面的配方全换成这份的拓扑）。现在先比两边的拓扑，不一致就拒绝并请用户改名
+TEST_CASE("A2-6 save as recipe: an old whole-file solution neither reuses nor overwrites a same-name flow whose topology differs; a matching one is reused") {
+    QTemporaryDir dir;                                                // 20261029 ZJH 临时方案目录
+    REQUIRE(dir.isValid());   // 20261029 ZJH 临时目录建成了（前提）
+    Solution sol = topoSolution(QStringLiteral("S"));                 // 20261029 ZJH 当前跑的老方案 S
+    RecipeManager mgr(sol, QString());   // 20261029 ZJH 管理器：当前方案没有文件路径（另存为用不到）
+    installNoopAssembler(mgr);   // 20261029 ZJH 装配器三件事放行
+    mgr.rescan(dir.path());   // 20261029 ZJH 扫方案目录（另存为 / 删除 / 改名按它拼路径）
+    QString strErr;                                                   // 20261029 ZJH 原因
+    REQUIRE_MESSAGE(mgr.saveAsRecipe(QStringLiteral("R1"), &strErr), strErr.toStdString());   // 20261029 ZJH 第一次：流程还不在，写出
+    const QString strFlowPath = dir.path() + QStringLiteral("/flows/S.flow.json");            // 20261029 ZJH S 的流程
+    const QByteArray baFlow = mgrFileBytes(strFlowPath);              // 20261029 ZJH 盘上流程的原字节
+    REQUIRE_FALSE(baFlow.isEmpty());   // 20261029 ZJH 前提：流程写出来了
+
+    SUBCASE("情形一：S 上加了节点 N 并存过盘（不脏）再另存为——拒绝并请改名，不沿用旧流程") {
+        FlowNode n;                                                   // 20261029 ZJH 新加的检测节点
+        n.strName = QStringLiteral("N");   // 20261029 ZJH 节点名
+        n.strType = QStringLiteral("Caliper");   // 20261029 ZJH 类型：卡尺
+        sol.stations[0].flow.nodes << n;   // 20261029 ZJH 加进工位
+        sol.clearDirty();                                             // 20261029 ZJH 存过 S.json：不脏
+        CHECK_FALSE(mgr.saveAsRecipe(QStringLiteral("R2"), &strErr));   // 20261029 ZJH 拒绝另存
+        CHECK(strErr.contains(QStringLiteral("结构")));   // 20261029 ZJH 原因说的是结构不同
+        CHECK(strErr.contains(QStringLiteral("改个名")));   // 20261029 ZJH 给出路：改名
+        CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/R2.recipe.json")));   // 20261029 ZJH 新配方没写
+        CHECK(mgrFileBytes(strFlowPath) == baFlow);                   // 20261029 ZJH 流程一个字节没动
+    }
+    SUBCASE("情形二：另一份同名方案（拓扑不同）脏着另存为——不覆盖别人的流程") {
+        Solution other = topoSolution(QStringLiteral("S"));           // 20261029 ZJH 资源管理器里拷出来改过的那份
+        other.stations[0].strName = QStringLiteral("工位甲");   // 20261029 ZJH 工位名不同 = 拓扑不同
+        other.markDirty();                                            // 20261029 ZJH 脏着：原来会整份覆盖流程
+        RecipeManager mgr2(other, QString());   // 20261029 ZJH 另一份方案的管理器
+        installNoopAssembler(mgr2);   // 20261029 ZJH 装配器三件事放行
+        mgr2.rescan(dir.path());   // 20261029 ZJH 扫方案目录
+        CHECK_FALSE(mgr2.saveAsRecipe(QStringLiteral("R3"), &strErr));   // 20261029 ZJH 拒绝另存
+        CHECK(strErr.contains(QStringLiteral("结构")));   // 20261029 ZJH 原因说的是结构不同
+        CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/R3.recipe.json")));   // 20261029 ZJH 配方也没写
+        CHECK(mgrFileBytes(strFlowPath) == baFlow);                   // 20261029 ZJH 别人的流程没被盖
+    }
+    SUBCASE("连线不同也算结构不同") {
+        sol.stations[0].flow.edges.clear();                           // 20261029 ZJH 拆掉唯一的边
+        CHECK_FALSE(mgr.saveAsRecipe(QStringLiteral("R4"), &strErr));   // 20261029 ZJH 拒绝另存
+        CHECK(mgrFileBytes(strFlowPath) == baFlow);   // 20261029 ZJH 流程一个字节没动
+    }
+    SUBCASE("群组不同也算结构不同") {
+        setFlowGroups(sol.stations[0].flow, {FlowGroup{QStringLiteral("组合"), {QStringLiteral("图像源"), QStringLiteral("卡尺")}}});   // 20261029 ZJH 当前多一个群组
+        CHECK_FALSE(mgr.saveAsRecipe(QStringLiteral("R5"), &strErr));   // 20261029 ZJH 拒绝另存
+        CHECK(mgrFileBytes(strFlowPath) == baFlow);   // 20261029 ZJH 流程一个字节没动
+    }
+    SUBCASE("节点类型不同也算结构不同") {
+        sol.stations[0].flow.nodes[1].strType = QStringLiteral("Blob");   // 20261029 ZJH 同名节点换了工具
+        CHECK_FALSE(mgr.saveAsRecipe(QStringLiteral("R6"), &strErr));   // 20261029 ZJH 拒绝另存
+    }
+    SUBCASE("拓扑相同、只改了参数与位置：沿用盘上的流程，不脏就一个字节都不碰") {
+        sol.stations[0].flow.nodes[1].params.set(QStringLiteral("threshold"), 33);   // 20261029 ZJH 参数：配方层的事
+        sol.stations[0].flow.nodes[1].dPosX = 120.0;                                  // 20261029 ZJH 位置：不算拓扑
+        REQUIRE_MESSAGE(mgr.saveAsRecipe(QStringLiteral("R7"), &strErr), strErr.toStdString());   // 20261029 ZJH 拓扑相同：另存成功
+        CHECK(mgrFileBytes(strFlowPath) == baFlow);   // 20261029 ZJH 流程一个字节没动
+    }
+}
+
+// 20261029 ZJH 全仓审核 A2-7（重要）：另存为配方写流程前过一遍流程名——自带的 t1_demo.json 名字里有 6 个「/」，原来 mkpath 在 flows 下
+// 开出嵌套子目录（改工位名时 otherFlowsHaveStation 看不见它）；名字带「:」在 Windows 上写成 NTFS 备用数据流
+TEST_CASE("A2-7 save as recipe: a flow name that cannot be a file name is refused before anything is written") {
+    QTemporaryDir dir;                                                // 20261029 ZJH 临时方案目录
+    REQUIRE(dir.isValid());   // 20261029 ZJH 临时目录建成了（前提）
+    Solution sol = topoSolution(QStringLiteral("T1 示例（浓度/直径/OCR）"));   // 20261029 ZJH 名字带斜杠（同 t1_demo.json）
+    RecipeManager mgr(sol, QString());   // 20261029 ZJH 管理器：当前方案没有文件路径（另存为用不到）
+    installNoopAssembler(mgr);   // 20261029 ZJH 装配器三件事放行
+    mgr.rescan(dir.path());   // 20261029 ZJH 扫方案目录（另存为 / 删除 / 改名按它拼路径）
+    QString strErr;                                                   // 20261029 ZJH 原因
+    CHECK_FALSE(mgr.saveAsRecipe(QStringLiteral("R1"), &strErr));   // 20261029 ZJH 拒绝另存
+    CHECK(strErr.contains(QStringLiteral("当不了文件名")));   // 20261029 ZJH 原因点名名字当不了文件名
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/flows/T1 示例（浓度")));   // 20261029 ZJH 没开出子目录
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/R1.recipe.json")));      // 20261029 ZJH 配方也没写
+    sol.strName = QStringLiteral("A:B");                              // 20261029 ZJH 带冒号
+    CHECK_FALSE(mgr.saveAsRecipe(QStringLiteral("R2"), &strErr));   // 20261029 ZJH 拒绝另存
+    CHECK(strErr.contains(QStringLiteral("当不了文件名")));   // 20261029 ZJH 原因点名名字当不了文件名
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/flows/A")));             // 20261029 ZJH 没写成备用数据流的宿主文件
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/R2.recipe.json")));   // 20261029 ZJH 配方也没写
+}
+
+// 20261029 ZJH 全仓审核 A2-12（次要）：给正在跑的老格式方案改名，原来只改文件里的 name，内存里还是旧名——下次存盘整份写出，名字又回去了
+TEST_CASE("A2-12 rename recipe: renaming the running whole-file solution renames it in memory too, so the next save keeps the new name") {
+    QTemporaryDir dir;                                                // 20261029 ZJH 临时方案目录
+    REQUIRE(dir.isValid());   // 20261029 ZJH 临时目录建成了（前提）
+    const QStringList lst = makeRecipeDir(dir.path(), 2);             // 20261029 ZJH 两份老格式方案
+    Solution live;                                                    // 20261029 ZJH 正在跑的就是第 1 份
+    QString strErr;                                                   // 20261029 ZJH 原因
+    REQUIRE_MESSAGE(live.load(lst.at(0), &strErr), strErr.toStdString());   // 20261029 ZJH 读进第 1 份
+    RecipeManager mgr(live, lst.at(0));   // 20261029 ZJH 管理器：正在跑第 1 份
+    installNoopAssembler(mgr);   // 20261029 ZJH 装配器三件事放行
+    mgr.rescan(dir.path());   // 20261029 ZJH 扫方案目录（另存为 / 删除 / 改名按它拼路径）
+    REQUIRE(mgr.renameRecipe(lst.at(0), QStringLiteral("新名字"), &strErr));   // 20261029 ZJH 改正在跑的那一份
+    CHECK(live.strName == QStringLiteral("新名字"));                  // 20261029 ZJH 内存里跟着改
+    REQUIRE_MESSAGE(saveSolutionFile(live, lst.at(0), flowDirOf(dir.path()), &strErr), strErr.toStdString());   // 20261029 ZJH 下一次存盘
+    CHECK(QJsonDocument::fromJson(mgrFileBytes(lst.at(0))).object().value(QStringLiteral("name")).toString() == QStringLiteral("新名字"));   // 20261029 ZJH 没被改回
+    REQUIRE(mgr.renameRecipe(lst.at(1), QStringLiteral("别的名字"), &strErr));   // 20261029 ZJH 改的不是当前那份
+    CHECK(live.strName == QStringLiteral("新名字"));                  // 20261029 ZJH 内存不动
+}
+
+// 20261029 ZJH 全仓审核 A2-14（次要）：删配方原来留下 .bak——之后同名另存为的新文件第一次写盘不刷新 .bak，这期间主文件一坏就退到被删配方的备份
+TEST_CASE("A2-14 delete recipe takes its .bak along") {
+    QTemporaryDir dir;                                                // 20261029 ZJH 临时方案目录
+    REQUIRE(dir.isValid());   // 20261029 ZJH 临时目录建成了（前提）
+    const QStringList lst = makeRecipeDir(dir.path(), 2);             // 20261029 ZJH 两份
+    mgrWriteFile(lst.at(1) + QStringLiteral(".bak"), QByteArrayLiteral(R"({"name":"上一版","stations":[]})"));   // 20261029 ZJH 第 2 份的备份
+    Solution live;                                                    // 20261029 ZJH 当前跑第 1 份
+    RecipeManager mgr(live, lst.at(0));   // 20261029 ZJH 管理器：正在跑第 1 份
+    installNoopAssembler(mgr);   // 20261029 ZJH 装配器三件事放行
+    mgr.rescan(dir.path());   // 20261029 ZJH 扫方案目录（另存为 / 删除 / 改名按它拼路径）
+    QString strErr;                                                   // 20261029 ZJH 原因
+    REQUIRE(mgr.removeRecipe(lst.at(1), &strErr));   // 20261029 ZJH 删第 2 份
+    CHECK_FALSE(QFileInfo::exists(lst.at(1)));   // 20261029 ZJH 主文件删了
+    CHECK_FALSE(QFileInfo::exists(lst.at(1) + QStringLiteral(".bak")));   // 20261029 ZJH 备份一起删
+}
+
+// 20261029 ZJH 全仓审核 A2-14（次要，主控复核改法）：删掉的配方 B 留下 assets/B，之后另存一份叫 B 的——原来 relocate 遇「源不在、目标已在」直接返回 assets/B/…，
+// 新配方静默用上旧 B 的模型。先扫别的配方（含老格式方案、流程文件）：还有谁引用 assets/B 或其下的文件就拒绝另存为、一个文件都不动；
+// 没人引用也不删：整个挪成 assets/B.残留-<时间>，记日志与审计
+namespace {
+// 20261029 ZJH 全仓审核 A2-14：当前老方案——一个节点两条资产路径，源都还没训练出来（文件不在）
+Solution staleAssetSolution() {
+    Solution sol;                                                     // 20261029 ZJH 老的整份方案
+    sol.strName = QStringLiteral("AA");                               // 20261029 ZJH 方案名
+    StationDef st;                                                    // 20261029 ZJH 一个工位
+    st.strName = QStringLiteral("St1");                               // 20261029 ZJH 工位名
+    FlowNode node;                                                    // 20261029 ZJH 一个节点
+    node.strName = QStringLiteral("Match");                           // 20261029 ZJH 节点名
+    node.strType = QStringLiteral("ShapeMatch");                      // 20261029 ZJH 类型：轮廓匹配
+    node.params.set(QStringLiteral("refImage"), QStringLiteral("assets/St1/Match.ref.png"));   // 20261029 ZJH 文件（源不在）
+    node.params.set(QStringLiteral("maskDir"), QStringLiteral("assets/St1/mask"));             // 20261029 ZJH 目录（源不在）
+    st.flow.nodes << node;                                            // 20261029 ZJH 节点进工位
+    sol.stations << st;                                               // 20261029 ZJH 工位进方案
+    return sol;                                                       // 20261029 ZJH 交回
+}
+// 20261029 ZJH 全仓审核 A2-14：在 strRoot 下造出删掉的配方 B 留下的 assets/B（一个模板文件 + 一个目录）
+void makeStaleAssetsB(const QString& strRoot) {
+    REQUIRE(QDir().mkpath(strRoot + QStringLiteral("/assets/B/St1/mask")));   // 20261029 ZJH 建出残留目录
+    mgrWriteFile(strRoot + QStringLiteral("/assets/B/St1/Match.ref.png"), QByteArrayLiteral("old B model"));   // 20261029 ZJH 旧 B 的模板文件
+    mgrWriteFile(strRoot + QStringLiteral("/assets/B/St1/mask/a.txt"), QByteArrayLiteral("old B mask"));       // 20261029 ZJH 旧 B 目录里的文件
+}
+// 20261029 ZJH 全仓审核 A2-14：assets 下挪出来的残留目录（名字以 B.残留- 开头）
+QStringList movedStaleDirs(const QString& strRoot) {
+    return QDir(strRoot + QStringLiteral("/assets")).entryList({QStringLiteral("B.残留-*")}, QDir::Dirs | QDir::NoDotAndDotDot);   // 20261029 ZJH 按名字找
+}
+}   // namespace
+
+TEST_CASE("A2-14 save as: when another recipe (an Explorer copy) still refers to assets/<name> the save is refused and every file stays") {
+    QTemporaryDir dir;                                                // 20261029 ZJH 临时方案目录
+    REQUIRE(dir.isValid());                                           // 20261029 ZJH 临时目录建成了（前提）
+    makeStaleAssetsB(dir.path());                                     // 20261029 ZJH assets/B 里有旧文件
+    const QString strCopy = dir.path() + QStringLiteral("/B - 副本.recipe.json");   // 20261029 ZJH 资源管理器里拷出来的那份（资产目录仍是 assets/B）
+    SUBCASE("参数里直接写着 assets/B 下的路径") {
+        mgrWriteFile(strCopy, QByteArrayLiteral(R"({"name":"B 副本","flow":"X","assetDir":"assets/B","params":{"St1/Match":{"refImage":"assets/B/St1/Match.ref.png"}}})"));   // 20261029 ZJH 直接引用
+    }
+    SUBCASE("只在多模板清单（参数值是一串 JSON）里引用") {
+        mgrWriteFile(strCopy, QByteArrayLiteral(R"({"name":"B 副本","flow":"X","params":{"St1/Match":{"templates":"[{\"name\":\"A\",\"refImage\":\"assets/B/St1/T.ref.png\"}]"}}})"));   // 20261029 ZJH 藏在清单串里
+    }
+    Solution sol = staleAssetSolution();                              // 20261029 ZJH 当前老方案
+    RecipeManager mgr(sol, QString());                                // 20261029 ZJH 管理器：当前方案没有文件路径
+    installNoopAssembler(mgr);                                        // 20261029 ZJH 装配器三件事放行
+    mgr.rescan(dir.path());                                           // 20261029 ZJH 扫方案目录
+    QString strErr;                                                   // 20261029 ZJH 原因
+    CHECK_FALSE(mgr.saveAsRecipe(QStringLiteral("B"), &strErr));     // 20261029 ZJH 拒绝另存
+    CHECK(strErr.contains(QStringLiteral("B - 副本.recipe.json")));   // 20261029 ZJH 点名谁在用
+    CHECK(strErr.contains(QStringLiteral("换个配方名")));             // 20261029 ZJH 给出路
+    CHECK(mgrFileBytes(dir.path() + QStringLiteral("/assets/B/St1/Match.ref.png")) == QByteArrayLiteral("old B model"));   // 20261029 ZJH 文件原地、原样
+    CHECK(QFileInfo::exists(dir.path() + QStringLiteral("/assets/B/St1/mask/a.txt")));   // 20261029 ZJH 目录里的也在
+    CHECK(movedStaleDirs(dir.path()).isEmpty());                      // 20261029 ZJH 没挪
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/B.recipe.json")));   // 20261029 ZJH 新配方没写
+}
+
+TEST_CASE("A2-14 save as: an unreferenced leftover assets/<name> is moved aside, not deleted - the old files sit in assets/<name>.残留-<time>, the new recipe does not point at the old model, and the move is audited") {
+    QTemporaryDir dir;                                                // 20261029 ZJH 临时方案目录
+    REQUIRE(dir.isValid());                                           // 20261029 ZJH 临时目录建成了（前提）
+    makeStaleAssetsB(dir.path());                                     // 20261029 ZJH assets/B 里有旧文件，没有配方引用它
+    mgrWriteFile(dir.path() + QStringLiteral("/B.recipe.json.bak"), QByteArrayLiteral(R"({"name":"B","flow":"X","params":{}})"));   // 20261029 ZJH B 的备份（删配方前的版本留下的）
+    RecipeAuditCapture cap;                                           // 20261029 ZJH 收审计行
+    Solution sol = staleAssetSolution();                              // 20261029 ZJH 当前老方案
+    RecipeManager mgr(sol, QString());                                // 20261029 ZJH 管理器：当前方案没有文件路径
+    installNoopAssembler(mgr);                                        // 20261029 ZJH 装配器三件事放行
+    mgr.rescan(dir.path());                                           // 20261029 ZJH 扫方案目录
+    QString strErr;                                                   // 20261029 ZJH 原因
+    REQUIRE_MESSAGE(mgr.saveAsRecipe(QStringLiteral("B"), &strErr), strErr.toStdString());   // 20261029 ZJH 另存一份叫 B 的
+    const QStringList lstMoved = movedStaleDirs(dir.path());         // 20261029 ZJH 挪出来的残留目录
+    REQUIRE(lstMoved.size() == 1);                                    // 20261029 ZJH 正好一个（不是删了）
+    const QString strMoved = dir.path() + QStringLiteral("/assets/") + lstMoved.first();   // 20261029 ZJH 它的完整路径
+    CHECK(mgrFileBytes(strMoved + QStringLiteral("/St1/Match.ref.png")) == QByteArrayLiteral("old B model"));   // 20261029 ZJH 旧模板原样在挪后的目录里
+    CHECK(QFileInfo::exists(strMoved + QStringLiteral("/St1/mask/a.txt")));   // 20261029 ZJH 旧目录里的文件也在
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/assets/B/St1/Match.ref.png")));   // 20261029 ZJH 新配方的路径上没有旧模型
+    RecipeDoc doc;                                                    // 20261029 ZJH 新配方
+    REQUIRE(doc.load(dir.path() + QStringLiteral("/B.recipe.json"), &strErr));   // 20261029 ZJH 读回新配方
+    CHECK(doc.mapParams.value(QStringLiteral("St1/Match")).value(QStringLiteral("refImage")).toString() == QStringLiteral("assets/B/St1/Match.ref.png"));   // 20261029 ZJH 指着自己的（空）路径
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/B.recipe.json.bak")));   // 20261029 ZJH 旧 B 的备份清掉了（新文件第一次写盘不刷新 .bak）
+    const QStringList lstAudit = cap.auditLines(QStringLiteral("挪走残留资产"));   // 20261029 ZJH 审计
+    REQUIRE(lstAudit.size() == 1);                                    // 20261029 ZJH 记了一条
+    CHECK(lstAudit.first().contains(lstMoved.first()));               // 20261029 ZJH 写明挪到哪了
 }

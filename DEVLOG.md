@@ -2,6 +2,12 @@
 
 ## [2026-10-29]
 
+### 16:10 - 审核修 P2a2：配方与流程文件六条
+- **修改文件**: `src/01视觉内核/RecipeManager.h/.cpp`、`RecipeDoc.h/.cpp`（sameFlowTopology、flowNameProblem 下沉）、`FlowGroups.h/.cpp`（objRaw）, `src/09界面/系统页/NewSolution.cpp`（改调内核的 flowNameProblem）, `resources/i18n/quartz_en.ts`, 用例 `TestRecipeManager.cpp`、`TestRecipeDoc.cpp`、`TestFlowGroups.cpp`
+- **修改类型**: 修改
+- **修改内容**: A2-6 老格式方案另存为配方遇盘上同名流程先比拓扑（工位名 + 节点名 / 类型 + 连线 + 群组，不比参数位置），不一致或读不了就拒绝；A2-7 写出新流程文件前过 flowNameProblem（含「/」「:」的名字不再落进嵌套目录或备用数据流，已有流程照常存）；A2-12 改名当前那份时内存名同步；A2-13 配方写失败时把流程原样写回（原来不在就删掉刚写的）；A2-14 删配方一并删 .bak，另存为遇 assets/<名> 残留：有任何配方 / 流程 / 当前方案引用就拒绝并点名，没人引用就整个改名挪成 .残留-时间戳（不删，记日志与审计），新配方不再静默用上旧模型；A2-15 群组项保留未知键（以原文为底写回）。先红后绿；TestRecipeManager 49 例等相关 221 例全绿
+- **关联功能**: 配方管理、流程文件
+
 ### 15:35 - 审核修 P2a1：单次中重装、超时校验、交还审计
 - **修改文件**: `src/01视觉内核/运行时/LineRuntime.cpp`、`LineIoControl.cpp`（注释）, `src/01视觉内核/Station.cpp`, `docs/reference/line-io.md`（§5 写明例外）, `resources/i18n/quartz_en.ts`, 用例 `TestLineRuntime.cpp`（Audit A2-5 / A2-10）、`TestDeviceConfig.cpp`（A2-9）、`TestLineIoControl.cpp`（A2-11）
 - **修改类型**: 修改

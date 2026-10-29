@@ -16,7 +16,7 @@ namespace {
 QJsonArray groupsJson(const QVector<FlowGroup>& vecGroups) {
     QJsonArray arr;   // 每个群组一个对象
     for (const FlowGroup& g : vecGroups) {
-        QJsonObject o;
+        QJsonObject o = g.objRaw;   // 20261029 ZJH 全仓审核 A2-15：以读进来时的原文为底（本版本不认识的键原样保留），再盖上认得的两个键
         o.insert(QStringLiteral("name"), g.strName);
         o.insert(QStringLiteral("members"), QJsonArray::fromStringList(g.lstMembers));
         arr.push_back(o);
@@ -75,6 +75,7 @@ QVector<FlowGroup> flowGroups(const Flow& flow) {
             if (!strMember.isEmpty()) g.lstMembers << strMember;
         }
         if (g.strName.isEmpty()) continue;   // 20261011 ZJH 没名字的坏条目：跳过（sanitizeGroups 会把它清掉）
+        g.objRaw = o;   // 20261029 ZJH 全仓审核 A2-15：原文留着，整份重写时不认识的键不丢
         vec.push_back(g);
     }
     return vec;
@@ -155,6 +156,7 @@ bool sanitizeGroups(Flow& flow) {
     for (const FlowGroup& g : flowGroups(flow)) {
         FlowGroup h;
         h.strName = g.strName;
+        h.objRaw = g.objRaw;   // 20261029 ZJH 全仓审核 A2-15：修整只动成员，原文跟着走（不认识的键不算坏，也不丢）
         for (const QString& m : g.lstMembers) {
             if (!flow.node(m) || setUsed.contains(m) || h.lstMembers.contains(m)) continue;   // 20261011 ZJH 不在 / 已在别的组 / 重复：去掉
             h.lstMembers << m;

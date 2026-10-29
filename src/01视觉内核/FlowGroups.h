@@ -9,6 +9,7 @@
 //   · **凸**：任意两个成员之间的路不经过组外节点——MERLIC「组合会丢连接就不让组」在有向无环图上的说法（否则收成一个点以后，
 //     组外那个节点既在组前又在组后，排不出上下）。
 // ============================================================================
+#include <QJsonObject>   // 20261029 ZJH 全仓审核 A2-15：群组项的原文
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -24,6 +25,9 @@ inline constexpr const char* kGroupsKey = "groups";
 struct FlowGroup {
     QString     strName;      // 群组名（与节点名同一个名字空间）
     QStringList lstMembers;   // 成员节点名（按组合时的顺序）
+    // 20261029 ZJH 全仓审核 A2-15：读进来时的整项原文（同开放项 ExposeItem::objRaw）——写回时以它为底、再盖上 name / members，
+    // 本版本不认识的键（新版本按 ADR 0010 不升格式版本加的显示用键）原样保留。新建的群组为空对象
+    QJsonObject objRaw;       // 20261029 ZJH 群组项原文（新建的为空）
 };
 
 QVector<FlowGroup> flowGroups(const Flow& flow);                                   // 读（坏条目跳过；不修）

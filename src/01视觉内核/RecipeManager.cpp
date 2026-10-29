@@ -13,6 +13,9 @@
 #include <QSaveFile>
 #include "Audit.h"   // 20260915 ZJH M8-T1：换型记审计
 #include "Logger.h"  // 20261015 ZJH Q13b-T4：「上次配方」写不下只记日志
+#include "AtomicFile.h"   // 20261029 ZJH 全仓审核 A2-14：backupPathOf（删配方一并删 .bak、另存为清残留 .bak）
+#include <QDateTime>      // 20261029 ZJH 全仓审核 A2-14：挪开残留资产的目录名带时间
+#include <QDir>           // 20261029 ZJH 全仓审核 A2-14：列配方 / 流程文件、挪开残留资产目录
 
 #include <algorithm>   // 20261015 ZJH std::remove_if
 
@@ -254,6 +257,71 @@ QString recipeSwitchPrompt(const QString& strFromLabel, const QString& strToLabe
     return strText;
 }
 
+namespace {   // 20261029 ZJH 全仓审核 A2-14：查资产目录还有没有人引用（只在本文件用）
+
+// 20261029 ZJH 一个 JSON 值里有没有引用 strRel（"assets/<名>"）本身或它下面的路径。值是一串 JSON（多模板清单）时解开再看（同另存为改写路径的口径）；
+// 反斜杠当斜杠、不分大小写（Windows 文件名不分）
+bool jsonRefersToAsset(const QJsonValue& v, const QString& strRel) {   // 20261029 ZJH 见上
+    if (v.isString()) {   // 20261029 ZJH 字符串：本身是路径，或是一串 JSON
+        const QString s = QString(v.toString()).replace(QLatin1Char('\\'), QLatin1Char('/'));   // 20261029 ZJH 统一成斜杠
+        if (s.compare(strRel, Qt::CaseInsensitive) == 0 || s.startsWith(strRel + QLatin1Char('/'), Qt::CaseInsensitive)) return true;   // 20261029 ZJH 目录本身或其下
+        const QByteArray raw = s.trimmed().toUtf8();   // 20261029 ZJH 看看是不是一串 JSON
+        if (raw.isEmpty() || (raw.front() != '[' && raw.front() != '{')) return false;   // 20261029 ZJH 普通文本：没引用
+        QJsonParseError perr{};   // 20261029 ZJH 解析结果
+        const QJsonDocument jd = QJsonDocument::fromJson(raw, &perr);   // 20261029 ZJH 解开
+        if (perr.error != QJsonParseError::NoError) return false;       // 20261029 ZJH 解不开：普通文本
+        return jsonRefersToAsset(jd.isArray() ? QJsonValue(jd.array()) : QJsonValue(jd.object()), strRel);   // 20261029 ZJH 递归看里面
+    }
+    if (v.isArray()) {   // 20261029 ZJH 数组：逐项
+        for (const QJsonValue& x : v.toArray()) {   // 20261029 ZJH 逐项
+            if (jsonRefersToAsset(x, strRel)) return true;   // 20261029 ZJH 有一项引用就算
+        }
+        return false;   // 20261029 ZJH 都没有
+    }
+    if (v.isObject()) {   // 20261029 ZJH 对象：逐个值
+        const QJsonObject o = v.toObject();   // 20261029 ZJH 取出对象
+        for (auto it = o.constBegin(); it != o.constEnd(); ++it) {   // 20261029 ZJH 逐个键
+            if (jsonRefersToAsset(it.value(), strRel)) return true;   // 20261029 ZJH 有一个值引用就算
+        }
+        return false;   // 20261029 ZJH 都没有
+    }
+    return false;   // 20261029 ZJH 数、布尔、空：不是路径
+}
+
+// 20261029 ZJH 一个文件里有没有引用 strRel。读不开当作在用（宁可多拦一次另存为，也不能把别人在用的挪走）；
+// 解析不了的按原文找（JSON 里的斜杠可能写成 \/）
+bool fileRefersToAsset(const QString& strPath, const QString& strRel) {   // 20261029 ZJH 见上
+    QFile f(strPath);                                    // 20261029 ZJH 要查的文件
+    if (!f.open(QIODevice::ReadOnly)) return true;       // 20261029 ZJH 读不开：当作在用
+    const QByteArray ba = f.readAll();                   // 20261029 ZJH 全部内容
+    QJsonParseError perr{};                              // 20261029 ZJH 解析结果
+    const QJsonDocument doc = QJsonDocument::fromJson(ba, &perr);   // 20261029 ZJH 按 JSON 解
+    if (perr.error == QJsonParseError::NoError) {        // 20261029 ZJH 解得开：逐个值看
+        return jsonRefersToAsset(doc.isArray() ? QJsonValue(doc.array()) : QJsonValue(doc.object()), strRel);   // 20261029 ZJH 交回有没有引用
+    }
+    const QString strText = QString::fromUtf8(ba).replace(QStringLiteral("\\/"), QStringLiteral("/"));   // 20261029 ZJH 解不开：按原文
+    return strText.contains(strRel + QLatin1Char('/'), Qt::CaseInsensitive) || strText.contains(strRel + QLatin1Char('"'), Qt::CaseInsensitive)   // 20261029 ZJH 原文里找
+        || strText.contains(strRel + QStringLiteral("\\\""), Qt::CaseInsensitive);   // 20261029 ZJH 目录下的路径，或目录本身（后面跟引号 / 转义引号）
+}
+
+}   // namespace
+
+QStringList RecipeManager::assetDirUsers(const QString& strAssetRel) const {   // 20261029 ZJH 见头文件
+    QStringList lstUsers;   // 20261029 ZJH 引用它的（文件名，去重）
+    // 20261029 ZJH 内存里的当前方案先看：可能有还没存盘的引用（刚训练过）
+    if (jsonRefersToAsset(QJsonValue(m_solution.toJson()), strAssetRel)) {   // 20261029 ZJH 当前方案引用了
+        lstUsers << (m_strCurrentPath.isEmpty() ? m_solution.strName : QFileInfo(m_strCurrentPath).fileName());   // 20261029 ZJH 有文件写文件名，没有写方案名
+    }
+    // 20261029 ZJH 方案目录里的 *.json（配方与老格式方案；.bak 不算）与 flows 下的流程文件（方案级工位的参数存在流程里，也可能指着它）
+    QFileInfoList lstFiles = QDir(m_strRecipeDir).entryInfoList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);   // 20261029 ZJH 方案目录里的
+    lstFiles << QDir(flowDirOf(m_strRecipeDir)).entryInfoList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);   // 20261029 ZJH 流程文件
+    for (const QFileInfo& fi : lstFiles) {   // 20261029 ZJH 逐个文件
+        if (lstUsers.contains(fi.fileName())) continue;   // 20261029 ZJH 已经点过名（当前方案的文件）
+        if (fileRefersToAsset(fi.absoluteFilePath(), strAssetRel)) lstUsers << fi.fileName();   // 20261029 ZJH 引用了：点名
+    }
+    return lstUsers;   // 20261029 ZJH 交回（空 = 没人用）
+}
+
 bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, RecipeStart eStart, QString* pNewPath) {
     const QString strName = strNewName.trimmed();
     if (strName.isEmpty()) { if (pErr) *pErr = tr("配方名不能是空的"); return false; }
@@ -276,19 +344,71 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
     // 已经有同名流程文件时不覆盖：那份流程可能已经被别的配方依赖着，改它等于改所有配方
     const QString strFlowName = flowNameOf(m_solution);
     const QString strFlowDir = flowDirOf(m_strRecipeDir);
+    const QString strFlowPath = strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(strFlowName);   // 20261029 ZJH 挪到建目录之前：下面两道检查都在写任何东西之前
+    const bool bFlowExists = QFileInfo::exists(strFlowPath);   // 20261029 ZJH 盘上已有同名流程没有
+    // 20261029 ZJH 全仓审核 A2-7：要写出**新**流程文件时先过流程名——自带的 t1_demo.json 名字里有 6 个「/」，mkpath 会在 flows 下开出嵌套子目录
+    //（改工位名时 otherFlowsHaveStation 只扫顶层，看不见它，资产被「搬」走）；带「:」在 Windows 上写成 NTFS 备用数据流。
+    // 已经在盘上的（升级前写出来的那份）不拦：只拦写出新文件
+    if (!bFlowExists) {   // 20261029 ZJH 要写的是新流程文件：过流程名
+        if (const QString strWhy = flowNameProblem(strFlowName); !strWhy.isEmpty()) {   // 20261029 ZJH 当不了文件名
+            if (pErr) *pErr = tr("没有另存为配方：%1。先给当前方案改个名再另存").arg(strWhy);   // 20261029 ZJH 说清原因与出路
+            return false;   // 20261029 ZJH 一个字节都没写
+        }
+    }
+    // 20261029 ZJH 全仓审核 A2-6（重要）：当前是**老的整份方案**（不是合成产物）而盘上已有同名流程——原来不问来历：不脏就沿用、脏了就覆盖。
+    // 那份流程可能是这份方案以前的拓扑（之后加的节点合成时被当成「流程里已不存在」丢掉，新配方少一步检测），
+    // 也可能是另一份同名方案写的（资源管理器里拷一份就同名；覆盖了，挂在它上面的配方全换成这份的拓扑）。
+    // 先比两边的拓扑（口径见 sameFlowTopology：工位、节点名与类型、连线、群组）：一致才算「这份方案的那条流程」，照原规则沿用 / 脏则写回；
+    // 不一致、或读不出来没法比，都拒绝并请用户改名（新建方案遇同名流程也是拒，NewSolution writeNewSolutionWith）。
+    // 合成产物引用的流程就是它自己的那条，不比
+    if (bFlowExists && !isRecipeLayered(m_solution)) {   // 20261029 ZJH 老的整份方案 + 盘上已有同名流程：先比拓扑
+        Solution flowOnDisk;   // 20261029 ZJH 盘上那份流程
+        QString strLoadErr;    // 20261029 ZJH 读不出的原因
+        if (!flowOnDisk.load(strFlowPath, &strLoadErr)) {   // 20261029 ZJH 读不出（坏了、更新版本存的）：没法确认是不是自己的
+            if (pErr) *pErr = tr("盘上已有同名流程文件 %1，但读不了（%2），没法确认它是不是这份方案的，没有另存：先给当前方案改个名再另存").arg(strFlowPath, strLoadErr);   // 20261029 ZJH 说清原因与出路
+            return false;   // 20261029 ZJH 一个字节都没写
+        }
+        if (!sameFlowTopology(flowOnDisk, m_solution)) {   // 20261029 ZJH 拓扑对不上：旧版的或别的方案的
+            if (pErr) *pErr = tr("盘上已有同名流程「%1」，但它的结构（工位、节点、连线、群组）与当前方案不同——可能是这份方案以前的拓扑，或是另一份同名方案的。"
+                                 "沿用会让新配方少节点、覆盖会改掉挂在它上面的配方，所以没有另存：先给当前方案改个名再另存").arg(strFlowName);   // 20261029 ZJH 说清原因与出路
+            return false;   // 20261029 ZJH 一个字节都没写
+        }
+    }
+    // 20261029 ZJH 全仓审核 A2-14（主控复核改法：不删）：新配方的资产目录 assets/<名>。删配方不碰 assets（见头文件），删掉的同名配方会留下它——
+    // 原来 relocate 遇「源不在、目标已在」直接指过去，新配方静默用上旧产品的模型。现在写任何东西之前：
+    //   ① 扫方案目录里的其它配方 / 老格式方案、flows 下的流程文件与内存里的当前方案：谁还引用 assets/<名> 或其下的文件，就拒绝另存为、一个文件都不动
+    //     （资源管理器里拷的那份配方 assetDir 还是 assets/<名>；删它的残留就是删别人在用的模型）；
+    //   ② 没人引用也不删：整个挪成 assets/<名>.残留-<时间>（同盘改名），挪不动就拒绝另存为；记日志与审计写明挪到哪了
+    const QString strAssetRel = QStringLiteral("assets/") + strStem;   // 20261029 ZJH 挪到这里：引用检查与挪开都要用（原来在下面抽参数时才定）
+    const QStringList lstAssetUsers = assetDirUsers(strAssetRel);       // 20261029 ZJH 还引用它的配方 / 流程（文件名）
+    if (!lstAssetUsers.isEmpty()) {   // 20261029 ZJH 有人在用：拒绝
+        if (pErr) *pErr = tr("没有另存为配方：%1 还被 %2 用着，请换个配方名").arg(strAssetRel, lstAssetUsers.join(tr("、")));   // 20261029 ZJH 点名谁在用、给出路
+        return false;   // 20261029 ZJH 一个字节都没写
+    }
+    const QString strAssetAbs = m_strRecipeDir + QLatin1Char('/') + strAssetRel;   // 20261029 ZJH 资产目录的绝对路径
+    const QFileInfo fiStale(strAssetAbs);                                          // 20261029 ZJH 那个位置上现在有没有东西
+    if (fiStale.exists() || fiStale.isSymLink() || fiStale.isJunction()) {   // 20261029 ZJH 有残留（悬空的链接 / 联接点也算）：整个挪开
+        const QString strMovedRel = strAssetRel + QStringLiteral(".残留-") + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMddHHmmss"));   // i18n: skip（目录名是数据）
+        // 20261029 ZJH 同盘改名：目录连同里面的联接点原样挪走，不进去删任何东西
+        if (!QDir().rename(strAssetAbs, m_strRecipeDir + QLatin1Char('/') + strMovedRel)) {   // 20261029 ZJH 挪不动（被占用、同名已在）
+            if (pErr) *pErr = tr("没有另存为配方：%1 里有删掉的同名配方留下的旧文件，挪不到 %2（可能被别的程序占用）。请换个配方名，或关掉占用的程序再试").arg(strAssetRel, strMovedRel);   // 20261029 ZJH 说清原因与出路
+            return false;   // 20261029 ZJH 一个字节都没写
+        }
+        QZ_LOGW("配方", QStringLiteral("另存为配方「%1」：%2 是删掉的同名配方留下的、没有配方引用，已挪到 %3").arg(strName, strAssetRel, strMovedRel));   // 20261029 ZJH 留痕
+        foundation::Audit::record(QStringLiteral("挪走残留资产"), strAssetRel, strMovedRel);   // i18n: skip（审计照旧中文）
+    }
     QString strDirErr;
     if (!foundation::Paths::ensureDir(strFlowDir, &strDirErr)) {
         if (pErr) *pErr = tr("建不了流程目录 %1：%2").arg(strFlowDir, strDirErr);
         return false;
     }
-    const QString strFlowPath = strFlowDir + QLatin1Char('/') + RecipeDoc::flowFileName(strFlowName);
     // 20260925 ZJH P1 复查 R2：**方案有未存改动时，已存在的流程文件也要写回**。
     // 原先流程文件在就不写，于是「应用到运行」过的拓扑、标定路径、节点的输出配置这些**流程层**改动，
     // 在另存为之后既不在新配方里（它只收参数）、也不在流程文件里；接着「切过去」又刻意跳过存盘
     //（AlreadyForked，免得把参数写回旧配方）——三处都没有，静默丢失。
     // 写回流程文件正是正常存盘（saveSolutionFile）一直在做的事：流程改了，所有配方就该一起跟着改，这是配方层的本意。
     // 旧配方的**参数文件**照旧不碰——那才是「保留旧配方」要护住的东西
-    if (!QFileInfo::exists(strFlowPath) || m_solution.isDirty()) {
+    if (!bFlowExists || m_solution.isDirty()) {   // 20261029 ZJH 全仓审核 A2-6：走到这里，已在的那份一定是这份方案的（老方案比过拓扑；合成产物引用的就是它）
         Solution flow = flowDocOf(m_solution, strFlowName);   // 20261024 ZJH P2-a5：写流程文件同一出口（摘配方独有的键与「尚未设定」标记）
         QString strSaveErr;
         if (!flow.save(strFlowPath, &strSaveErr)) {
@@ -301,8 +421,7 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
     RecipeDoc doc = extractRecipe(m_solution, strFlowName, strName);
     // 20261024 ZJH P2-a4：全部用缺省——一个参数都不写（合成时按规格缺省、标「本配方尚未设定」）；下面拷资产那段也就没东西可拷
     if (eStart == RecipeStart::AllDefaults) doc.mapParams.clear();
-    const QString strAssetRel = QStringLiteral("assets/") + strStem;
-    doc.strAssetDir = strAssetRel;
+    doc.strAssetDir = strAssetRel;   // 20261029 ZJH 全仓审核 A2-14：strAssetRel 挪到上面定（引用检查与挪开残留要先用）
 
     // 20260922 ZJH ③ **资产拷一份并改写路径**。这一步不能省：不拷的话新旧两份配方指着同一批
     // 模型文件，在新配方上重训模板会把旧配方弄坏——而「切回旧配方也能生产旧型号」正是用户提这件事的初衷。
@@ -331,6 +450,7 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
             }
             if (!QFile::copy(strSrc, strDst)) { lstCopyFailed << strTail; return strOldRel; }
         }
+        // 20261029 ZJH 全仓审核 A2-14：「源不在、目标已在」不会再出现——新配方的资产目录里原有的残留，上面写流程之前已整个挪开（或因被引用拒绝了另存为）
         return strNewRel;
     };
 
@@ -408,6 +528,12 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
         }
     }
 
+    // 20261029 ZJH 全仓审核 A2-14：目标配方文件不在、它的 .bak 却在——删掉的同名配方留下的（本版删配方一并删 .bak，这里清升级前 / 资源管理器里删留下的）。
+    // 留着的话新文件第一次写盘不刷新 .bak（目标原来不在），这期间主文件一坏，装载就退到被删配方的备份上
+    const QString strStaleBak = foundation::backupPathOf(strTargetPath);   // 20261029 ZJH 目标的备份位置
+    if (QFileInfo::exists(strStaleBak) && !QFile::remove(strStaleBak)) {   // 20261029 ZJH 有残留且删不掉：只记日志（不挡另存为）
+        QZ_LOGW("配方", QStringLiteral("删掉的同名配方留下的备份删不掉：%1").arg(strStaleBak));   // 20261029 ZJH 留痕
+    }
     QString strSaveErr;
     if (!doc.save(strTargetPath, &strSaveErr)) {
         if (pErr) *pErr = tr("配方存不下来：%1").arg(strSaveErr);
@@ -452,7 +578,13 @@ bool RecipeManager::removeRecipe(const QString& strPath, QString* pErr) {
         if (pErr) *pErr = tr("删不掉 %1：%2").arg(QFileInfo(strPath).fileName(), f.errorString());
         return false;
     }
-    // 20260922 ZJH ③ 只删这一个 .json。resource 目录一个字不碰——见头文件
+    // 20261029 ZJH 全仓审核 A2-14：它的 .bak 一起删——留着的话之后同名另存为的新文件第一次写盘不刷新 .bak，这期间主文件一坏，装载就退到被删配方的备份上。
+    // 删不掉只记日志：主文件已经删了，另存为同名配方时还会再清一次
+    const QString strBak = foundation::backupPathOf(strPath);   // 20261029 ZJH 备份位置（<文件>.bak）
+    if (QFileInfo::exists(strBak) && !QFile::remove(strBak)) {   // 20261029 ZJH 有且删不掉
+        QZ_LOGW("配方", QStringLiteral("删配方时备份删不掉：%1").arg(strBak));   // 20261029 ZJH 留痕
+    }
+    // 20260922 ZJH ③ 只删这一个 .json（20261029 ZJH 加上它的 .bak）。resource 目录一个字不碰——见头文件（残留的资产由同名另存为时查引用、没人用才挪开）
     foundation::Audit::record(QStringLiteral("删除配方"), QFileInfo(strPath).fileName(), QString());
     rescan(m_strRecipeDir);   // 立刻刷新：既有毛病是新增/删除的文件不重启看不见
     return true;
@@ -491,6 +623,14 @@ bool RecipeManager::renameRecipe(const QString& strPath, const QString& strNewNa
         return false;
     }
     foundation::Audit::record(QStringLiteral("配方改名"), strOld, strNewName.trimmed());
+    // 20261029 ZJH 全仓审核 A2-12：改的就是正在跑的那一份——内存里的名字一起改。老格式方案存盘按 strName 整份写出（Solution::save），
+    // 原来不改内存，下次存盘名字就回到旧的；配方格式那支存盘取原文件里的 name，内存跟着改只是让界面与另存为用上新名。
+    // 不置脏：盘上已经是这个名字了（同 rescan 补 recipeNo 的口径）
+    const QString strTargetCanon = QFileInfo(strPath).canonicalFilePath();   // 20261029 ZJH 改名的那份（规范化：同一文件有多种写法）
+    const QString strCurrentCanon = m_strCurrentPath.isEmpty() ? QString() : QFileInfo(m_strCurrentPath).canonicalFilePath();   // 20261029 ZJH 正在跑的那份
+    if (!strTargetCanon.isEmpty() && strTargetCanon == strCurrentCanon) {   // 20261029 ZJH 是同一份
+        m_solution.strName = strNewName.trimmed();   // 20261029 ZJH 内存跟着改
+    }
     rescan(m_strRecipeDir);
     return true;
 }

@@ -13895,6 +13895,10 @@
             <translation>This is a temporary empty solution (the startup recipe could not be loaded, or no solution is open yet) and is not saved (saving would overwrite %1): switch to a recipe or create a new solution first</translation>
         </message>
         <message>
+            <source>%1；刚写好的流程文件没能退回（%2），流程与配方可能对不上，排除原因后请再存一次</source>
+            <translation>%1; the flow file just written could not be put back (%2), so the flow and the recipe may not match. Fix the cause and save again</translation>
+        </message>
+        <message>
             <source>配方「%1」要的流程「%2」读不了：%3（找的是 %4）</source>
             <translation>Flow "%2" needed by recipe "%1" cannot be read: %3 (looked for %4)</translation>
         </message>
@@ -40922,6 +40926,14 @@ Click → back to Live</translation>
             <translation>A recipe named "%1" already exists (%2). Choose another name, or delete that one first</translation>
         </message>
         <message>
+            <source>没有另存为配方：%1 还被 %2 用着，请换个配方名</source>
+            <translation>The recipe was not saved: %1 is still used by %2. Please choose another recipe name</translation>
+        </message>
+        <message>
+            <source>没有另存为配方：%1 里有删掉的同名配方留下的旧文件，挪不到 %2（可能被别的程序占用）。请换个配方名，或关掉占用的程序再试</source>
+            <translation>The recipe was not saved: %1 holds old files left by a deleted recipe of the same name and they could not be moved to %2 (another program may be using them). Choose another recipe name, or close that program and try again</translation>
+        </message>
+        <message>
             <source>建不了流程目录 %1：%2</source>
             <translation>Cannot create flow folder %1: %2</translation>
         </message>
@@ -40960,6 +40972,18 @@ Click → back to Live</translation>
         <message>
             <source>只给编号冲突的配方重新分号（别的配方改号会让 PLC 的型号表对不上）</source>
             <translation>Only a recipe with a number conflict can be renumbered (renumbering other recipes would break the PLC model table)</translation>
+        </message>
+        <message>
+            <source>没有另存为配方：%1。先给当前方案改个名再另存</source>
+            <translation>The recipe was not saved: %1. Rename the current solution first, then save as a recipe again</translation>
+        </message>
+        <message>
+            <source>盘上已有同名流程文件 %1，但读不了（%2），没法确认它是不是这份方案的，没有另存：先给当前方案改个名再另存</source>
+            <translation>A flow file with the same name already exists (%1) but cannot be read (%2), so there is no way to tell whether it belongs to this solution. The recipe was not saved: rename the current solution first, then save again</translation>
+        </message>
+        <message>
+            <source>盘上已有同名流程「%1」，但它的结构（工位、节点、连线、群组）与当前方案不同——可能是这份方案以前的拓扑，或是另一份同名方案的。沿用会让新配方少节点、覆盖会改掉挂在它上面的配方，所以没有另存：先给当前方案改个名再另存</source>
+            <translation>A flow named "%1" already exists, but its structure (stations, nodes, links, groups) differs from the current solution: it may be an earlier topology of this solution, or belong to another solution with the same name. Reusing it would leave nodes out of the new recipe, and overwriting it would change the recipes built on it, so the recipe was not saved: rename the current solution first, then save again</translation>
         </message>
         <message>
             <source>删不掉 %1：%2</source>

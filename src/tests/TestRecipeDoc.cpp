@@ -16,6 +16,7 @@
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <QDir>
+#include <QFileInfo>       // 20261029 ZJH 全仓审核 A2-7 / A2-13：查流程文件在不在
 #include <QTemporaryDir>
 
 using namespace quartz::vision;
@@ -786,4 +787,70 @@ TEST_CASE("P2-f2a recipe layer: a solution scoped station keeps the flow's param
     CHECK(saved.mapParams.contains(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("轮廓匹配"))));
     CHECK(isSolutionScopedStation(cal));
     CHECK_FALSE(isSolutionScopedStation(flow.stations.at(0)));
+}
+
+namespace {   // 20261029 ZJH 本文件内的小工具
+// 20261029 ZJH 全仓审核 A2-13 / A2-7：读一个文件的全部字节（不在 = 空）
+QByteArray docFileBytes(const QString& strPath) {
+    QFile f(strPath);                                  // 20261029 ZJH 要读的文件
+    if (!f.open(QIODevice::ReadOnly)) return {};       // 20261029 ZJH 打不开：当空
+    return f.readAll();                                // 20261029 ZJH 全部字节
+}
+}   // namespace
+
+// 20261029 ZJH 全仓审核 A2-13：配方分支先写流程、再写配方——配方写不进时，刚写的流程要退回原样（原来留着新流程：
+// 改了节点名的流程配上旧键的配方，崩溃 / 断电后旧键被当孤儿丢掉，节点按缺省跑）。流程原来不在的，退回 = 删掉刚写的
+TEST_CASE("A2-13 recipe save: when the recipe file cannot be written the flow file written just before it is put back (old bytes, or removed when it was new)") {
+    QTemporaryDir dir;                                              // 20261029 ZJH 临时目录
+    REQUIRE(dir.isValid());   // 20261029 ZJH 临时目录建成了（前提）
+    const QString strFlowDir = dir.path() + QStringLiteral("/flows");   // 20261029 ZJH 流程目录
+    Solution sol;                                                   // 20261029 ZJH 合成产物（extra 里有流程名）
+    sol.strName = QStringLiteral("配方甲");   // 20261029 ZJH 配方名（合成产物的 name 是配方名）
+    sol.extra.insert(QStringLiteral("flow"), QStringLiteral("F"));   // 20261029 ZJH 合成产物：引用流程 F
+    StationDef st;                                                  // 20261029 ZJH 一个工位、一个节点
+    st.strName = QStringLiteral("工位1");   // 20261029 ZJH 工位名
+    FlowNode node;   // 20261029 ZJH 一个节点
+    node.strName = QStringLiteral("旧名");   // 20261029 ZJH 改名前的节点名
+    node.strType = QStringLiteral("Caliper");   // 20261029 ZJH 类型：卡尺
+    st.flow.nodes << node;   // 20261029 ZJH 节点进工位
+    sol.stations << st;   // 20261029 ZJH 工位进方案
+    QString strErr;                                                 // 20261029 ZJH 原因
+    const QString strFlowPath = strFlowDir + QStringLiteral("/F.flow.json");   // 20261029 ZJH 盘上已有的流程
+    REQUIRE(flowDocOf(sol, QStringLiteral("F")).save(strFlowPath, &strErr));   // 20261029 ZJH 先写出流程 F（节点叫「旧名」）
+    const QByteArray baBefore = docFileBytes(strFlowPath);          // 20261029 ZJH 写之前的原字节
+    REQUIRE_FALSE(baBefore.isEmpty());   // 20261029 ZJH 前提：读到了原字节
+    sol.stations[0].flow.nodes[0].strName = QStringLiteral("新名");   // 20261029 ZJH 改了节点名（流程层改动）
+    const QString strRecipe = dir.path() + QStringLiteral("/r.recipe.json");   // 20261029 ZJH 配方路径是个目录：配方一定写不进
+    REQUIRE(QDir().mkpath(strRecipe));   // 20261029 ZJH 配方路径上建个同名目录
+    CHECK_FALSE(saveSolutionFile(sol, strRecipe, strFlowDir, &strErr));   // 20261029 ZJH 配方写不进：整体失败
+    CHECK(docFileBytes(strFlowPath) == baBefore);                   // 20261029 ZJH 流程退回原样（修复前是「新名」那份）
+    // 20261029 ZJH 流程原来不在：退回 = 删掉刚写的，不留「有流程没配方」的半套
+    sol.extra.insert(QStringLiteral("flow"), QStringLiteral("G"));   // 20261029 ZJH 换成一条盘上还没有的流程
+    CHECK_FALSE(saveSolutionFile(sol, strRecipe, strFlowDir, &strErr));   // 20261029 ZJH 配方写不进：整体失败
+    CHECK_FALSE(QFileInfo::exists(strFlowDir + QStringLiteral("/G.flow.json")));   // 20261029 ZJH 刚写的流程删掉了
+}
+
+// 20261029 ZJH 全仓审核 A2-7：存盘写流程之前过一遍流程名——带「/」的名字会在 flows 下开出子目录（t1_demo.json 的名字里有 6 个），
+// 带「:」会写成 NTFS 备用数据流。只拦写出新文件：盘上已经在的流程（升级前写出来的嵌套那份）照样能存
+TEST_CASE("A2-7 recipe save: a flow name that cannot be a file name is refused before a new flow file is written; a flow already on disk under such a name still saves") {
+    QTemporaryDir dir;                                              // 20261029 ZJH 临时目录
+    REQUIRE(dir.isValid());   // 20261029 ZJH 临时目录建成了（前提）
+    const QString strFlowDir = dir.path() + QStringLiteral("/flows");   // 20261029 ZJH 流程目录
+    Solution sol;                                                   // 20261029 ZJH 老的整份方案，名字带斜杠
+    sol.strName = QStringLiteral("T1 示例/浓度/OCR");   // 20261029 ZJH 名字带两个「/」（同 t1_demo.json）
+    StationDef st;   // 20261029 ZJH 一个工位
+    st.strName = QStringLiteral("工位1");   // 20261029 ZJH 工位名
+    sol.stations << st;   // 20261029 ZJH 工位进方案
+    QString strErr;                                                 // 20261029 ZJH 原因
+    // 20261029 ZJH 存到配方文件名上 → 走配方分支 → 流程名就是方案名
+    CHECK_FALSE(saveSolutionFile(sol, dir.path() + QStringLiteral("/x.recipe.json"), strFlowDir, &strErr));   // 20261029 ZJH 拒存
+    CHECK(strErr.contains(QStringLiteral("当不了文件名")));   // 20261029 ZJH 原因点名名字当不了文件名
+    CHECK_FALSE(QFileInfo::exists(strFlowDir + QStringLiteral("/T1 示例")));          // 20261029 ZJH 没开出子目录
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/x.recipe.json")));    // 20261029 ZJH 配方也没写
+    // 20261029 ZJH 合成产物引用的流程已经在盘上（升级前写出来的嵌套那份）：照样能存，不让现场的配方存不了盘
+    Solution comp = sol;                                            // 20261029 ZJH 合成产物
+    comp.strName = QStringLiteral("配方甲");   // 20261029 ZJH 配方名
+    comp.extra.insert(QStringLiteral("flow"), QStringLiteral("旧/嵌套"));   // 20261029 ZJH 引用升级前写出的嵌套流程
+    REQUIRE(flowDocOf(comp, QStringLiteral("旧/嵌套")).save(strFlowDir + QStringLiteral("/旧/嵌套.flow.json"), &strErr));   // 20261029 ZJH 造出升级前写出的嵌套流程
+    CHECK_MESSAGE(saveSolutionFile(comp, dir.path() + QStringLiteral("/甲.recipe.json"), strFlowDir, &strErr), strErr.toStdString());   // 20261029 ZJH 照样存得下
 }

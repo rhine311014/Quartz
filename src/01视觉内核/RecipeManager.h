@@ -125,6 +125,7 @@ public:
     //      不做的话删掉中间一份会让其后所有型号号前移，PLC 型号表当场对不上、且毫无报错
     //   ③ **只删那一个文件，绝不碰 recipes/assets/**。资产按工位名存放，多份配方只要工位同名
     //      就共用同一批参考图与模板——跟着删会把别的配方一起弄坏。宁可留孤儿文件
+    //      （20261029 ZJH 全仓审核 A2-14：它的 <文件>.bak 一起删；留下的 assets/<名> 不删，之后同名另存为时没人引用才整个挪开，见 saveAsRecipe）
     // 删完自动 rescan（修掉「新增/删除的文件不重启看不见」这个既有毛病）
     bool removeRecipe(const QString& strPath, QString* pErr);
 
@@ -137,6 +138,10 @@ public:
     // 而"切回旧配方也能生产旧型号"正是用户提这件事的初衷
     // 20261024 ZJH P2-a4「＋ 新建配方…」两种起点：照抄当前（就是另存为，上面三件事全做）/ 全部用缺省（流程照样落盘，配方里一个参数都不写——
     // 合成时各节点按规格缺省、标「本配方尚未设定」；不拷资产，没有参数引用它们）。*pNewPath 交回新配方文件
+    // 20261029 ZJH 全仓审核 A2-6 / A2-7 / A2-14：写任何东西之前先拒两种：要写新流程文件而流程名当不了文件名（flowNameProblem）；
+    // 当前是老的整份方案、盘上已有同名流程而拓扑不同或读不出（sameFlowTopology）——都请用户先给方案改名。
+    // 新配方的资产目录 assets/<名>：还有别的配方 / 流程 / 当前方案引用它就拒绝另存为（请换名）；没人引用而目录已在（删掉的同名配方留下的）
+    // 不删，整个挪成 assets/<名>.残留-<时间>，挪不动也拒绝，挪了记日志与审计。目标配方文件的残留 .bak 清掉
     enum class RecipeStart { CopyCurrent, AllDefaults };
     bool saveAsRecipe(const QString& strNewName, QString* pErr, RecipeStart eStart = RecipeStart::CopyCurrent, QString* pNewPath = nullptr);
 
@@ -149,6 +154,7 @@ public:
     QStringList otherRecipesHoldingNode(const QString& strStation, const QString& strNode, const ToolRegistry* pRegistry = nullptr) const;
 
     // 20260922 ZJH 重命名。只改显示名（文件里的 name 与文件名），不动编号、不动参数
+    // 20261029 ZJH 全仓审核 A2-12：改的就是正在跑的那一份时，内存里方案的名字一起改（老格式方案存盘按内存名整份写出）
     bool renameRecipe(const QString& strPath, const QString& strNewName, QString* pErr);
 
     // 20260922 ZJH 方案目录。删除/另存都要用它拼路径；rescan 已经收过一次，这里对外暴露
@@ -171,6 +177,9 @@ private:
     // 20260914 ZJH 把 m_solution 恢复成快照并重新装配启动。返回回滚本身成不成
     // 20260925 ZJH P1 复查 R2：bWasDirty = 换型前方案是不是脏的，回滚后按它恢复（fromJson 会清零）
     bool rollback(const QJsonObject& snapshot, const QString& strPath, QString* pErr, bool bWasDirty);
+    // 20261029 ZJH 全仓审核 A2-14：还有谁引用 strAssetRel（"assets/<名>"）本身或其下的路径——方案目录里的 *.json（配方与老格式方案）、
+    // flows 下的流程文件、内存里的当前方案（可能有未存的引用）。交回它们的文件名（当前方案没文件时是方案名），去重；读不开的文件当作在用（宁可多拦）
+    QStringList assetDirUsers(const QString& strAssetRel) const;
 
     Solution&           m_solution;
     QString             m_strCurrentPath;
