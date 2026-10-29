@@ -253,6 +253,53 @@ TEST_CASE("Q13a review B-V32: the composition root's reassembly policy per path"
     CHECK(reassemblePolicyFor(ReassemblePath::SlavePush, true) == RP::KeepState);
 }
 
+// 20261029 ZJH 审核 A6-1：界面来源的重装（标定保存 / 撤销重做、改拍照位置表 / 卡槽、新建 / 删除装配工位）在产线忙（停止在等动作做完）时
+// 20261029 ZJH 原来直接被拒、不记欠装：方案已经换了、工位一直用旧标定。现在记成欠装，忙一结束补装一次，保持原运行态（停止之后停在就绪）
+TEST_CASE("Audit A6-1 line steps: a UI reassembly (calibration, table) while the line is busy is owed and done once the busy ends, staying stopped") {
+    using quartz::app::ReassemblePath;
+    LineRuntime rt;                 // 20261029 ZJH 被测运行时（假步骤，不接真装配器）
+    int nAssemble = 0;              // 20261029 ZJH 装配了几次
+    int nStart = 0;                 // 20261029 ZJH 起线了几次
+    bool bStarted = false;          // 20261029 ZJH 假装配器在不在跑
+    QString strBusyAction;          // 20261029 ZJH 非空 = 有装配动作在跑（优雅停止要等它）
+    quartz::vision::LineSteps steps;   // 20261029 ZJH 假步骤：只记次数、维护「在跑」
+    steps.fnAssemble = [&](QString*) { ++nAssemble; bStarted = false; return true; };   // 20261029 ZJH 装配：总是成、装完停着
+    steps.fnStart = [&](bool, QString*) { ++nStart; bStarted = true; return true; };   // 20261029 ZJH 起：总是成
+    steps.fnStop = [&] { bStarted = false; };                                          // 20261029 ZJH 停
+    steps.fnStopForRebuild = [&] { bStarted = false; };                                // 20261029 ZJH 重装前的停
+    steps.fnRelease = [&] { bStarted = false; };                                       // 20261029 ZJH 停机
+    steps.fnStarted = [&] { return bStarted; };                                        // 20261029 ZJH 在不在跑
+    steps.fnHasStations = [] { return true; };                                         // 20261029 ZJH 有工位
+    steps.fnBusyAction = [&] { return strBusyAction; };                                // 20261029 ZJH 在跑的动作
+    steps.fnQuiesce = [] {};                                                           // 20261029 ZJH 不接新命令（无事可做）
+    rt.setSteps(steps);
+    rt.setBusyPollMs(5);            // 20261029 ZJH 优雅停止查得勤一点（用例快）
+    REQUIRE(rt.boot(true, nullptr));   // 20261029 ZJH 开机自动运行
+    REQUIRE(rt.state() == LineState::Running);
+    strBusyAction = QStringLiteral("装配1");   // 20261029 ZJH 有动作在跑
+    bool bDone = false;             // 20261029 ZJH 停止回了没有
+    rt.submit(LineCommand::Stop, LineCaller{LineSource::Ui, QStringLiteral("tester")}, LineArgs{}, [&bDone](const LineResult&) { bDone = true; });   // 20261029 ZJH 优雅停止：等动作做完
+    REQUIRE(rt.busy());             // 20261029 ZJH 前提：此刻产线忙
+    const int nAsm0 = nAssemble;    // 20261029 ZJH 之前的装配次数
+    const int nStart0 = nStart;     // 20261029 ZJH 之前的起线次数
+    QString strErr;                 // 20261029 ZJH 失败原因
+    // 20261029 ZJH 这段测：忙时标定保存、改拍照位置表各来一次重装——都收下（记成欠装），不当场装
+    INFO("reassemble error: " << strErr.toStdString());
+    CHECK(quartz::app::reassembleFromUi(rt, ReassemblePath::Calibration, &strErr));   // 20261029 ZJH 标定保存后的重装
+    CHECK(quartz::app::reassembleFromUi(rt, ReassemblePath::AsmTable, &strErr));      // 20261029 ZJH 改表后的重装
+    CHECK(rt.reassemblyOwed());     // 20261029 ZJH 记成欠装（原来：拒、不记）
+    CHECK(nAssemble == nAsm0);      // 20261029 ZJH 没当场装
+    strBusyAction.clear();          // 20261029 ZJH 动作做完 → 停 → 补装
+    REQUIRE(quartz::test::asmWaitFor([&] {
+        QCoreApplication::processEvents();   // 20261029 ZJH 优雅停止的定时器与补装那一拍
+        return bDone && !rt.reassemblyOwed();
+    }, 3000));
+    // 20261029 ZJH 这段测：补装了恰好一次（两次欠装合成一份），保持原运行态 = 停在就绪
+    CHECK(nAssemble == nAsm0 + 1);  // 20261029 ZJH 补装一次
+    CHECK(nStart == nStart0);       // 20261029 ZJH 没起线
+    CHECK(rt.state() == LineState::Ready);   // 20261029 ZJH 停在就绪
+}
+
 TEST_CASE("Q13a review A-I4: the line steps wire a rebuild stop that is not the plain stop") {
     // 20261015 ZJH 重装 / 复位要用不急停对位的停（对位交给拆工位钩子）。用例夹具里没有对位引擎，两种停法的效果分不出来，
     // 这里只钉「接上了」——没接上时运行时退回普通的停（对位急停，在途 BV 指令不回复）

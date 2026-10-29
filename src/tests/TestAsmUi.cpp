@@ -7489,7 +7489,8 @@ int scenarioDeviceMotion() {
     expect(pDev != nullptr, "device M1 open");
     if (!pDev) return 1;
     DeviceHooks dh;
-    quartz::app::installMotionHooks(&dh, pSa, nullptr);   // 20261014 ZJH 被测钩子
+    // 20261014 ZJH 被测钩子（20261029 ZJH 审核 A6-5：下面要点一笔 100 的长点动、没有装配工位定限位——放宽单步上限，生产缺省 10）
+    quartz::app::installMotionHooks(&dh, pSa, nullptr, quartz::app::kMotionJogWaitMs, 1000.0);
     // 20261014 ZJH Q11b-T6 自查：停止钩子包一层——用例要它在停完之后把设备拆掉（模拟重建），看右栏不在按钮自己的槽里被删
     auto* pbDropOnHalt = new bool(false);   // 20261014 ZJH 故意不释放（钩子引用它）
     dh.fnMotionHalt = [fnReal = dh.fnMotionHalt, pbDropOnHalt, pSa, pSol](const QString& strDev, QString* pErr) {

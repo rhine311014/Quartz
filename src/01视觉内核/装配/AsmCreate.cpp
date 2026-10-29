@@ -632,20 +632,30 @@ bool asmCheckTextChannelClaims(const QVector<QPair<QString, AssemblyDef>>& vecDe
     return true;   // 20261012 ZJH 两两不同
 }
 
-bool asmCheckIoLineClaims(const vision::Solution& sol, const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr) {
-    // 20261018 ZJH 一根线上的一个占用：谁、是不是数字 I/O 的线（只核涉及数字 I/O 的共用：别的共用是老方案里就有的写法）
-    struct Claim {
-        QString strWho;      // 20261018 ZJH 给人看的占用方
-        bool    bIo = false; // 20261018 ZJH 是数字 I/O 的线
-    };
-    QHash<QString, QVector<Claim>> mapOut;   // 20261018 ZJH 「设备 + 线号」→ 写者（输出线）
-    QHash<QString, QVector<Claim>> mapIn;    // 20261018 ZJH 「设备 + 线号」→ 读者（输入线）
-    const QChar chSep(0x1F);                 // 20261018 ZJH 键里设备名与线号之间的分隔（设备名里不会有）
+namespace {
+// 20261018 ZJH 一根线上的一个占用：谁、是不是数字 I/O 的线（只核涉及数字 I/O 的共用：别的共用是老方案里就有的写法）
+// 20261029 ZJH 审核 A6-6：从 asmCheckIoLineClaims 里提出来——设备窗口手动写输出前查「这根线被谁占着」用同一套口径（asmIoOutputClaimants）
+struct IoLineClaim {
+    QString strWho;      // 20261018 ZJH 给人看的占用方
+    bool    bIo = false; // 20261018 ZJH 是数字 I/O 的线
+};
+using IoLineClaimMap = QHash<QString, QVector<IoLineClaim>>;   // 20261029 ZJH 「设备 + 线号」→ 这根线上的占用
+const QChar kIoLineKeySep(0x1F);   // 20261018 ZJH 键里设备名与线号之间的分隔（设备名里不会有）
+
+// 20261029 ZJH 审核 A6-6：一根线的键（设备名 + 分隔 + 线号）
+QString ioLineKey(const QString& strDev, int nLine) {
+    return strDev + kIoLineKeySep + QString::number(nLine);   // 20261029 ZJH 交回键
+}
+
+// 20261029 ZJH 审核 A6-6：收集方案里全部 IO 线占用——输出线的写者进 *pOut、输入线的读者进 *pIn（原 asmCheckIoLineClaims 的①②③，逐字未改）
+void collectIoLineClaims(const vision::Solution& sol, const QVector<QPair<QString, AssemblyDef>>& vecDefs, IoLineClaimMap* pOut, IoLineClaimMap* pIn) {
+    IoLineClaimMap& mapOut = *pOut;   // 20261018 ZJH 「设备 + 线号」→ 写者（输出线）
+    IoLineClaimMap& mapIn = *pIn;     // 20261018 ZJH 「设备 + 线号」→ 读者（输入线）
     // 20261018 ZJH 记一个占用：没有设备 / 线号小于 0（不接）不算
-    const auto add = [&chSep](QHash<QString, QVector<Claim>>* pMap, const QString& strDev, int nLine, const QString& strWho, bool bIo) {
+    const auto add = [](IoLineClaimMap* pMap, const QString& strDev, int nLine, const QString& strWho, bool bIo) {
         if (strDev.isEmpty() || nLine < 0) return;   // 20261018 ZJH 没接
-        const QString strKey = strDev + chSep + QString::number(nLine);   // 20261018 ZJH 这根线的键
-        (*pMap)[strKey].append(Claim{strWho, bIo});   // 20261018 ZJH 记下
+        const QString strKey = ioLineKey(strDev, nLine);   // 20261018 ZJH 这根线的键
+        (*pMap)[strKey].append(IoLineClaim{strWho, bIo});   // 20261018 ZJH 记下
     };
     // 20261018 ZJH ① 装配工位：数字 I/O 的握手线（写）与动作线（读）、相机同步线（写）
     for (const auto& p : vecDefs) {
@@ -681,12 +691,19 @@ bool asmCheckIoLineClaims(const vision::Solution& sol, const QVector<QPair<QStri
             add(&mapIn, st.strIoDevice, st.nIoLine, QCoreApplication::translate("AsmCreate", "工位「%1」的 IO 触发").arg(st.strName), false);
         }
     }
+}
+}   // namespace
+
+bool asmCheckIoLineClaims(const vision::Solution& sol, const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr) {
+    IoLineClaimMap mapOut;   // 20261018 ZJH 「设备 + 线号」→ 写者（输出线）
+    IoLineClaimMap mapIn;    // 20261018 ZJH 「设备 + 线号」→ 读者（输入线）
+    collectIoLineClaims(sol, vecDefs, &mapOut, &mapIn);   // 20261029 ZJH 审核 A6-6：收集挪进共用函数（口径不变）
     // 20261018 ZJH 核：一根线上有两个以上占用、且其中至少一个是数字 I/O 的——撞，点名设备、线号与两方（按键排序，报哪一处不随哈希顺序变）
-    const auto check = [pErr, &chSep](const QHash<QString, QVector<Claim>>& map, bool bOutput) {
+    const auto check = [pErr](const IoLineClaimMap& map, bool bOutput) {
         QStringList lstKeys = map.keys();   // 20261018 ZJH 全部线
         lstKeys.sort();                     // 20261018 ZJH 固定顺序
         for (const QString& strKey : lstKeys) {
-            const QVector<Claim>& vec = map.value(strKey);   // 20261018 ZJH 这根线上的占用
+            const QVector<IoLineClaim>& vec = map.value(strKey);   // 20261018 ZJH 这根线上的占用
             if (vec.size() < 2) continue;                     // 20261018 ZJH 只有一方：不撞
             int nIo = -1;                                     // 20261018 ZJH 数字 I/O 那一方
             for (int i = 0; i < vec.size() && nIo < 0; ++i) {
@@ -694,7 +711,7 @@ bool asmCheckIoLineClaims(const vision::Solution& sol, const QVector<QPair<QStri
             }
             if (nIo < 0) continue;                            // 20261018 ZJH 不涉及数字 I/O：照旧不管
             const int nOther = nIo == 0 ? 1 : 0;              // 20261018 ZJH 另一方
-            const QStringList lstPart = strKey.split(chSep);  // 20261018 ZJH 设备名、线号
+            const QStringList lstPart = strKey.split(kIoLineKeySep);  // 20261018 ZJH 设备名、线号
             const QString strWhy = bOutput
                 ? QCoreApplication::translate("AsmCreate", "IO 设备「%1」的输出线 %2 同时给了「%3」与「%4」：一根输出线只能有一个写者")
                 : QCoreApplication::translate("AsmCreate", "IO 设备「%1」的输入线 %2 同时给了「%3」与「%4」：数字 I/O 的动作线只能有一个读者");
@@ -703,6 +720,15 @@ bool asmCheckIoLineClaims(const vision::Solution& sol, const QVector<QPair<QStri
         return true;   // 20261018 ZJH 这一类线没有撞的
     };
     return check(mapOut, true) && check(mapIn, false);   // 20261018 ZJH 输出线、输入线都不撞
+}
+
+QStringList asmIoOutputClaimants(const vision::Solution& sol, const QVector<QPair<QString, AssemblyDef>>& vecDefs, const QString& strDevice, int nLine) {
+    IoLineClaimMap mapOut;   // 20261029 ZJH 输出线的写者
+    IoLineClaimMap mapIn;    // 20261029 ZJH 输入线的读者（这里用不到，收集函数一起填）
+    collectIoLineClaims(sol, vecDefs, &mapOut, &mapIn);   // 20261029 ZJH 与 asmCheckIoLineClaims 同一套口径
+    QStringList lst;         // 20261029 ZJH 交回的占用方
+    for (const IoLineClaim& c : mapOut.value(ioLineKey(strDevice, nLine))) lst << c.strWho;   // 20261029 ZJH 这根线上的每个写者
+    return lst;              // 20261029 ZJH 空 = 没人占
 }
 
 QVector<AsmChoice> asmMotionChoices(bool bHasChannels, bool bHasTextChannels, bool bRobotStage, bool bHasMotionDevices) {

@@ -94,7 +94,9 @@ bool pumpUntil(const std::function<bool()>& fn, int nMaxMs) {
 struct MotionRig {
     AsmImageRig rig{1};
     quartz::ui::DeviceHooks hooks;
-    explicit MotionRig(int nJogWaitMs = quartz::app::kMotionJogWaitMs, const std::function<void(AssemblyDef*)>& fnEdit = {}) {
+    // 20261029 ZJH 审核 A6-5：dFreeJogMax = 没有工位定限位的轴点动单步上限（缺省同生产；要在这种轴上走得久的用例给大的）
+    explicit MotionRig(int nJogWaitMs = quartz::app::kMotionJogWaitMs, const std::function<void(AssemblyDef*)>& fnEdit = {},
+                       double dFreeJogMax = quartz::app::kMotionFreeJogMaxStep) {
         // 20261014 ZJH 一台的设置
         auto fnDev = [](const QString& strBrand, const QString& strDevice) {
             return QJsonObject{{QStringLiteral("brand"), strBrand}, {QStringLiteral("device"), strDevice}};
@@ -110,11 +112,19 @@ struct MotionRig {
         d.motion.eKind = AsmMotionKind::Plugin;
         d.motion.strDevice = QStringLiteral("M1");
         d.motion.nPollMs = 2;
+        // 20261029 ZJH 审核 A6-5：点动要核工位的单次移动限位了——这里的老用例要在工位的轴上走得久（1000 单位 = 5 s），限位放宽；
+        // 20261029 ZJH 核限位本身的用例经 fnEdit 换回缺省 ±5
+        d.limits.dMaxX = 5000.0;
+        d.limits.dMaxY = 5000.0;
+        d.limits.dMaxD = 5000.0;
+        d.limits.dMinX = -5000.0;
+        d.limits.dMinY = -5000.0;
+        d.limits.dMinD = -5000.0;
         if (fnEdit) fnEdit(&d);
         storeAssemblyDef(rig.sol.station(QStringLiteral("装配1")), d);
         rig.pMotionHost = &motionHost();
         rig.start();
-        quartz::app::installMotionHooks(&hooks, rig.pSa.get(), rig.pAsm.get(), nJogWaitMs);   // 20261014 ZJH 被测
+        quartz::app::installMotionHooks(&hooks, rig.pSa.get(), rig.pAsm.get(), nJogWaitMs, dFreeJogMax);   // 20261014 ZJH 被测
     }
     quartz::vision::MotionDevice* dev(const QString& strName = QStringLiteral("M1")) {
         quartz::vision::MotionDevice* p = rig.pSa->motionDevice(strName);
@@ -293,7 +303,7 @@ TEST_CASE("Q11b-T5 motion hooks jog is refused while the station's hub is lent t
 
 TEST_CASE("Q11b-T5 motion hooks jog that times out or faults halts that axis and says why; the audit says where it stopped in Chinese; reset clears only the faulted axes and is audited with their codes; a plugin without reset is refused") {
     MotionAuditCapture aud;
-    MotionRig r(300);   // 20261014 ZJH 点动只等 300 ms
+    MotionRig r(300, {}, 10000.0);   // 20261014 ZJH 点动只等 300 ms（20261029 ZJH 审核 A6-5：轴 3 不归工位、要点到假插件的软限位外，放宽单步上限）
     AsmTriggerHub* pHub = r.hub();
     QString strErr;
     REQUIRE_MESSAGE(r.hooks.fnMotionJog(QStringLiteral("M1"), 0, 1000.0, &strErr), strErr.toStdString());   // 20261014 ZJH 要走 5 s
@@ -346,7 +356,7 @@ TEST_CASE("Q11b-T5 motion hooks jog that times out or faults halts that axis and
 
 TEST_CASE("Q11b review A-S2 / B-I2 motion hooks halt: a moving axis no station uses is stopped by the device halt itself; the in-flight jog is closed as stopped; the device stays held so jogs and station moves are refused until released; every halt and release is audited") {
     MotionAuditCapture aud;
-    MotionRig r;
+    MotionRig r(quartz::app::kMotionJogWaitMs, {}, 2000.0);   // 20261029 ZJH 审核 A6-5：轴 3 不归工位、要走得久——放宽没定限位的轴的单步上限
     QString strErr;
     REQUIRE_MESSAGE(r.hooks.fnMotionJog(QStringLiteral("M1"), 3, 1000.0, &strErr), strErr.toStdString());   // 20261014 ZJH 轴 3 不归工位：只有设备停止能停它
     REQUIRE(asmWaitFor([&] { return (r.flags(3) & QUARTZ_MOTION_ST_MOVING) != 0u; }, 2000));
@@ -453,4 +463,38 @@ TEST_CASE("Q11b review A-S1 motion hooks: a teardown (stop or rebuild) closes an
     CHECK(r.jog().strLast.contains(QStringLiteral("重建或停机")));
     CHECK((r.flags(0) & QUARTZ_MOTION_ST_MOVING) == 0u);                   // 20261014 ZJH 这根轴中止了
     CHECK(aud.last(QStringLiteral("运动设备点动 M1 轴 0")).contains(QStringLiteral("装配重建或停机，已中止这根轴")));
+}
+
+// 20261029 ZJH 审核 A6-5：设备窗口点动原来只核「步长是非零有限数」，步长框最大 100——一下就能走 100 mm / 100°，没有一层软件核过目标。
+// 20261029 ZJH 现在：用到这根轴的装配工位按它定义的单次移动限位核（正反两个方向都核），越界拒并点名工位与哪条限位；
+// 20261029 ZJH 没有工位给这根轴定限位（轴不归任何装配工位）时单步最多 kMotionFreeJogMaxStep。拒的时候不动、不借中枢、不记审计
+TEST_CASE("Audit A6-5 motion hooks jog: a step past the single-move limit of the assembly station using the axis is refused naming the station and the limit; an axis no station limits is capped; refusals move nothing and are not audited") {
+    MotionAuditCapture aud;   // 20261029 ZJH 审计收进内存
+    {
+        // 20261029 ZJH 工位用缺省限位 ±5 mm / ±5°（XYθ 平台、缺省映射：轴 0 = X、轴 1 = Y、轴 2 = 转角）
+        MotionRig r(quartz::app::kMotionJogWaitMs, [](AssemblyDef* pDef) { pDef->limits = quartz::align::AxisMoveLimit{}; });
+        QString strErr;   // 20261029 ZJH 拒的原因
+        // 20261029 ZJH 这段测：X 轴 6 mm 超 +5、−6 mm 超 −5，都拒并点名工位与 X 限位
+        CHECK_FALSE(r.hooks.fnMotionJog(QStringLiteral("M1"), 0, 6.0, &strErr));
+        INFO("refusal: " << strErr.toStdString());
+        CHECK(strErr.contains(QStringLiteral("装配1")));   // 20261029 ZJH 点名工位
+        CHECK(strErr.contains(QStringLiteral("X")));       // 20261029 ZJH 点名哪条限位
+        CHECK_FALSE(r.hooks.fnMotionJog(QStringLiteral("M1"), 0, -6.0, &strErr));   // 20261029 ZJH 负方向同样核
+        // 20261029 ZJH 这段测：转角轴 6° 超 5°，拒并点名转角限位
+        CHECK_FALSE(r.hooks.fnMotionJog(QStringLiteral("M1"), 2, 6.0, &strErr));
+        CHECK(strErr.contains(QStringLiteral("转角")));
+        CHECK(r.pos(0) == 0.0);              // 20261029 ZJH 没动
+        CHECK(r.pos(2) == 0.0);
+        CHECK_FALSE(r.hub()->busy());        // 20261029 ZJH 没借中枢
+        CHECK(aud.count(QStringLiteral("运动设备点动 M1")) == 0);   // 20261029 ZJH 拒的不记审计（没碰设备）
+        // 20261029 ZJH 这段测：限位内照走
+        REQUIRE_MESSAGE(r.jogAndWait(QStringLiteral("M1"), 1, 4.5, &strErr), strErr.toStdString());
+        CHECK(r.pos(1) == 4.5);
+        // 20261029 ZJH 这段测：轴 3 不归任何工位——单步上限 kMotionFreeJogMaxStep，超了拒并说出上限；之内照走
+        CHECK_FALSE(r.hooks.fnMotionJog(QStringLiteral("M1"), 3, quartz::app::kMotionFreeJogMaxStep + 1.0, &strErr));
+        CHECK(strErr.contains(QString::number(quartz::app::kMotionFreeJogMaxStep)));   // 20261029 ZJH 说出上限
+        CHECK(r.pos(3) == 0.0);
+        REQUIRE_MESSAGE(r.jogAndWait(QStringLiteral("M1"), 3, 9.0, &strErr), strErr.toStdString());
+        CHECK(r.pos(3) == 9.0);
+    }
 }

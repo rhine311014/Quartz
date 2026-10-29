@@ -13,6 +13,7 @@
 #include "RecipeDoc.h"          // vision::assetPrefixOf：资产前缀的唯一出处
 #include "Solution.h"           // vision::Solution / StationDef / Flow
 #include "ToolRegistry.h"       // vision::ToolRegistry：节点类型
+#include "TreeNoFollow.h"       // 20261029 ZJH 审核 A6-2：removeTreeNoFollow 挪到 10应用 共用处（StationRename 也用）
 #include <QCoreApplication>     // QCoreApplication::translate：报错在产生处翻译
 #include <QCryptographicHash>   // 模板文件内容比对（MD5）
 #include <QDir>                 // 建目录、删旁路
@@ -143,28 +144,7 @@ bool mkpathTracked(const QString& strDir, QStringList* pCreated) {
     return bOk;   // 20261006 ZJH 返回
 }
 
-// 20261006 ZJH 评审 m8：删掉一棵目录树，**不钻链接 / 联接点**（QDir::removeRecursively 在 Windows 上会钻进联接点删目标里的东西）：
-// 链接与联接点只删它自己。用来清上一次导入崩在半路留下的旁路目录（不是本次建的，不能假定里面干净）。返回整棵删掉没有
-bool removeTreeNoFollow(const QString& strDir) {
-    const QFileInfo fiRoot(strDir);   // 20261006 ZJH 根本身
-    // 20261006 ZJH 根就是链接 / 联接点：只删它自己（目录联接点 rmdir、文件链接 remove）
-    if (fiRoot.isSymLink() || fiRoot.isJunction()) {
-        return QDir().rmdir(strDir) || QFile::remove(strDir);
-    }
-    const QFileInfoList lst = QDir(strDir).entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);   // 20261006 ZJH 子项
-    for (const QFileInfo& fi : lst) {
-        const QString strPath = fi.absoluteFilePath();   // 20261006 ZJH 子项路径
-        // 20261006 ZJH 链接 / 联接点：只删它自己
-        if (fi.isSymLink() || fi.isJunction()) {
-            if (!QDir().rmdir(strPath)) QFile::remove(strPath);
-        } else if (fi.isDir()) {
-            removeTreeNoFollow(strPath);   // 20261006 ZJH 普通目录：递归
-        } else {
-            QFile::remove(strPath);        // 20261006 ZJH 普通文件
-        }
-    }
-    return QDir().rmdir(strDir);   // 20261006 ZJH 最后删自己（还有删不掉的东西就失败）
-}
+// 20261029 ZJH 审核 A6-2：removeTreeNoFollow（删目录树不钻链接 / 联接点）原样挪到 TreeNoFollow.h/.cpp，StationRename 收回源也用它
 
 // 20261006 ZJH 文件内容摘要（MD5；读不了给空）。同一个文件只算一次（资产命名与 P1-7 的读模板缓存键反复用到）
 QByteArray fileDigest(const QString& strPath, QHash<QString, QByteArray>* pCache) {

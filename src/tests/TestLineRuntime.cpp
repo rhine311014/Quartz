@@ -1638,6 +1638,32 @@ TEST_CASE("Audit A2-5 runtime: a Run reassembly owed during a single job is re-j
     CHECK_FALSE(rig.rt.reassemblyOwed());        // 20261029 ZJH 欠装已还
 }
 
+// 20261029 ZJH 审核 A6-1：忙时（优雅停止在等动作做完）收到「装完就起」（Run）的 reassembleWhenIdle——记欠装时同样要降成「保持原运行态」。
+// 20261029 ZJH 原样留着 Run 的话，停止做完补装那一刻会把刚停下的线又起起来（没人按启动、推翻了这条停止）
+TEST_CASE("Audit A6-1 runtime: a Run reassembly owed while a graceful stop waits is re-judged when flushed and does not restart the line") {
+    Rig rig;                     // 20261029 ZJH 假产线 + 运行时
+    rig.rt.setBusyPollMs(5);     // 20261029 ZJH 优雅停止查得勤一点（用例快）
+    bringTo(rig, LineState::Running);   // 20261029 ZJH 开机自动运行
+    rig.line.strBusyAction = QStringLiteral("装配1");   // 20261029 ZJH 有动作在跑：停止要等它
+    bool bDone = false;          // 20261029 ZJH 停止回了没有
+    rig.rt.submit(LineCommand::Stop, LineCaller{LineSource::Ui, QString()}, LineArgs{}, [&bDone](const LineResult&) { bDone = true; });   // 20261029 ZJH 界面停止（优雅）
+    REQUIRE(rig.rt.busy());      // 20261029 ZJH 前提：停止在等 = 忙
+    const int nAsm0 = rig.line.nAssemble;   // 20261029 ZJH 补装前的装配次数
+    const int nStart0 = rig.line.nStart;    // 20261029 ZJH 补装前的起线次数
+    QString strErr;              // 20261029 ZJH 失败原因（这里不该失败）
+    // 20261029 ZJH 这段测：忙时来的 Run 只记欠装、不当场装
+    CHECK(rig.rt.reassembleWhenIdle(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::Run, true, &strErr));   // 20261029 ZJH 收下（推迟做）
+    CHECK(rig.rt.reassemblyOwed());               // 20261029 ZJH 记成欠装
+    CHECK(rig.line.nAssemble == nAsm0);           // 20261029 ZJH 没当场装
+    rig.line.strBusyAction.clear();               // 20261029 ZJH 动作做完 → 停 → 下一拍补装
+    REQUIRE(pumpUntil([&] { return bDone && !rig.rt.reassemblyOwed(); }, 3000));   // 20261029 ZJH 等停止回、欠装还掉
+    pumpUntil([] { return false; }, 60);          // 20261029 ZJH 再转一会儿：补装若要起线也已经起了
+    // 20261029 ZJH 这段测：补装了一次、停在就绪——线没被补装拉起来（原来按 Run 起了线：nStart + 1、运行中）
+    CHECK(rig.line.nAssemble == nAsm0 + 1);       // 20261029 ZJH 补装了
+    CHECK(rig.line.nStart == nStart0);            // 20261029 ZJH 没起线
+    CHECK(rig.rt.state() == LineState::Ready);    // 20261029 ZJH 停在就绪
+}
+
 // 20261015 ZJH 作业号：进运行中分配（开机自动运行、启动、重装后自动恢复都是新作业），离开归 0；汇集器同步
 TEST_CASE("Q13d-T3 runtime: every entry into Running opens a new continuous job and leaving ends it") {
     SingleRig rig;   // 20261015 ZJH 带汇集器的一套

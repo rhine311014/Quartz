@@ -40,7 +40,8 @@ public:
     static bool    init(QString* pErr);              // 幂等；自检失败返回 false 并给 HALCON 的错误文本
     static bool    isInitialized();
     static QString versionString();                  // "26.5"
-    static bool    setThreadNum(int nThreads, QString* pErr);   // 当前线程的自动并行线程数（tsp_thread_num）
+    // 当前线程的自动并行线程数（tsp_thread_num）。20261029 ZJH 审核 A2-18：设完读回核对，读回 ≠ 所设（各线程专属预算之和超核数时读回 -1）返回假、*pErr 带读回值
+    static bool    setThreadNum(int nThreads, QString* pErr);
 
     // 20260929 ZJH 讲义精读 P3：运行时读一遍库与授权信息。每一项各自 try：一项取不到不影响其余（关于框与启动日志都用它）
     static HalconRuntimeInfo runtimeInfo();

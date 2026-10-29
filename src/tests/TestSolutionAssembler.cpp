@@ -847,3 +847,31 @@ TEST_CASE("Q13c review SolutionAssembler: removing expose marks on a remote stat
     CHECK_MESSAGE(solution.setNodeExposes(QStringLiteral("远程工位"), QStringLiteral("模板"), {}, &templateRegistry(), &strErr), strErr.toStdString());
     CHECK(readNodeExposes(*solution.station(QStringLiteral("远程工位"))->flow.node(QStringLiteral("模板"))).isEmpty());
 }
+
+// 20261029 ZJH 审核 A6-3 / A2-18：HALCON 线程预算——工位原来按「逻辑处理器数 ÷ 工位数」分满，常驻试跑线程（各设 2）再加上去总和必超核数，
+// 20261029 ZJH 后设的线程 tsp_thread_num 静默落空。现在先扣组合根告诉的非工位预留再分：工位预算之和 + 预留 ≤ 逻辑处理器数（扣完不够 1 的按 1）
+TEST_CASE("Audit A6-3 SolutionAssembler: the per-station HALCON budget leaves the reserved non-station threads out, and build uses it") {
+    REQUIRE(HalconEngine::init(nullptr));
+    const int nCores = std::max(1, QThread::idealThreadCount());   // 20261029 ZJH 逻辑处理器数（与实现同一个来源）
+    const int nReserve = 6;                                        // 20261029 ZJH 用例给的预留：三个常驻试跑执行器各 2
+    // 20261029 ZJH 这段测：纯函数——扣完预留再分，最小 1；不给预留时与原来一样
+    CHECK(SolutionAssembler::halconThreadsPerStation(1, 0) == nCores);                                // 20261029 ZJH 不扣：分满
+    CHECK(SolutionAssembler::halconThreadsPerStation(1, nReserve) == std::max(1, nCores - nReserve));   // 20261029 ZJH 一个工位：扣完全给它
+    CHECK(SolutionAssembler::halconThreadsPerStation(4, nReserve) == std::max(1, (nCores - nReserve) / 4));   // 20261029 ZJH 四个工位平分
+    if (nCores >= nReserve + 4) {   // 20261029 ZJH 核够多时：四个工位的预算之和 + 预留不超核数
+        CHECK(4 * SolutionAssembler::halconThreadsPerStation(4, nReserve) + nReserve <= nCores);
+    }
+    CHECK(SolutionAssembler::halconThreadsPerStation(1, nCores + 10) == 1);   // 20261029 ZJH 扣完不够：至少 1
+    // 20261029 ZJH 这段测：build 用组合根设的预留（一个本地工位 → 预算 = 核数 − 预留，至少 1）
+    SimCameraConfig camTemplate;   // 20261029 ZJH 模拟相机模板（小图）
+    camTemplate.nWidth = 64;
+    camTemplate.nHeight = 48;
+    SolutionAssembler assembler(templateRegistry());
+    assembler.setHalconReservedThreads(nReserve);                  // 20261029 ZJH 组合根告诉的预留
+    CHECK(assembler.halconReservedThreads() == nReserve);
+    Solution solution = Solution::makeDefault();                   // 20261029 ZJH 工位1 / 相机 Sim1：一个本地工位
+    QString strErr;                                                // 20261029 ZJH 装配失败原因
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    CHECK(assembler.lastHalconThreads() == std::max(1, nCores - nReserve));   // 20261029 ZJH 工位线程拿到的是扣完的（原来是全部核数）
+    assembler.stopAll();
+}

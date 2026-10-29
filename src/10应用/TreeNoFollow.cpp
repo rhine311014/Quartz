@@ -1,0 +1,51 @@
+// 20261029 ZJH 审核 A6-2：不跟随链接 / 联接点的目录树操作（见头文件）
+#include "TreeNoFollow.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+
+namespace quartz::app {
+
+// 20261006 ZJH 评审 m8：删掉一棵目录树，**不钻链接 / 联接点**（QDir::removeRecursively 在 Windows 上会钻进联接点删目标里的东西）：
+// 链接与联接点只删它自己。用来清上一次导入崩在半路留下的旁路目录（不是本次建的，不能假定里面干净）。返回整棵删掉没有
+// 20261029 ZJH 审核 A6-2：原样从 AlignImport.cpp 挪来（StationRename 收回源也用它）
+bool removeTreeNoFollow(const QString& strDir) {
+    const QFileInfo fiRoot(strDir);   // 20261006 ZJH 根本身
+    // 20261006 ZJH 根就是链接 / 联接点：只删它自己（目录联接点 rmdir、文件链接 remove）
+    if (fiRoot.isSymLink() || fiRoot.isJunction()) {
+        return QDir().rmdir(strDir) || QFile::remove(strDir);   // 20261006 ZJH 交回删没删掉
+    }
+    const QFileInfoList lst = QDir(strDir).entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);   // 20261006 ZJH 子项
+    for (const QFileInfo& fi : lst) {   // 20261006 ZJH 逐个子项
+        const QString strPath = fi.absoluteFilePath();   // 20261006 ZJH 子项路径
+        // 20261006 ZJH 链接 / 联接点：只删它自己
+        if (fi.isSymLink() || fi.isJunction()) {
+            if (!QDir().rmdir(strPath)) QFile::remove(strPath);   // 20261006 ZJH 目录联接点 rmdir 不掉再当文件链接删
+        } else if (fi.isDir()) {
+            removeTreeNoFollow(strPath);   // 20261006 ZJH 普通目录：递归
+        } else {
+            QFile::remove(strPath);        // 20261006 ZJH 普通文件
+        }
+    }
+    return QDir().rmdir(strDir);   // 20261006 ZJH 最后删自己（还有删不掉的东西就失败）
+}
+
+QString firstLinkInTree(const QString& strDir) {
+    const QFileInfo fiRoot(strDir);   // 20261029 ZJH 根本身
+    // 20261029 ZJH 根就是链接 / 联接点：交回它（不进去看）
+    if (fiRoot.isSymbolicLink() || fiRoot.isJunction()) return fiRoot.absoluteFilePath();
+    const QFileInfoList lst = QDir(strDir).entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);   // 20261029 ZJH 子项
+    for (const QFileInfo& fi : lst) {   // 20261029 ZJH 逐个子项
+        // 20261029 ZJH 链接 / 联接点：就是它
+        if (fi.isSymbolicLink() || fi.isJunction()) return fi.absoluteFilePath();
+        // 20261029 ZJH 普通目录：往下找（找到就交回）
+        if (fi.isDir()) {
+            const QString strFound = firstLinkInTree(fi.absoluteFilePath());   // 20261029 ZJH 子树里的第一个
+            if (!strFound.isEmpty()) return strFound;   // 20261029 ZJH 找到了
+        }
+    }
+    return QString();   // 20261029 ZJH 整棵树里没有链接
+}
+
+}   // namespace quartz::app

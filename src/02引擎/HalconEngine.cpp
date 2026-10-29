@@ -286,10 +286,21 @@ HalconEngine::MemCachePolicy HalconEngine::defaultMemCachePolicy() {
 }
 
 bool HalconEngine::setThreadNum(int nThreads, QString* pErr) {
+    const Hlong nWant = static_cast<Hlong>(nThreads < 1 ? 1 : nThreads);   // 20261029 ZJH 要设的值（不足 1 按 1）
     try {
         // 20260903 ZJH tsp_thread_num 是线程专属的设置，thread_num 是全局的；预算按工位线程分配，所以用前者
-        HalconCpp::HSystem::SetSystem(HalconCpp::HTuple("tsp_thread_num"), HalconCpp::HTuple(static_cast<Hlong>(nThreads < 1 ? 1 : nThreads)));
-        return true;
+        HalconCpp::HSystem::SetSystem(HalconCpp::HTuple("tsp_thread_num"), HalconCpp::HTuple(nWant));
+        // 20261029 ZJH 审核 A2-18 / A6-3：设完读回核对——各线程的专属预算之和超过逻辑处理器数时，后设的线程 SetSystem 不抛、读回 -1（Q12b 10-15 实测），
+        // 20261029 ZJH 这条线程其实按全局 thread_num 跑、与别的线程抢核。原来照样返回真，调用方的 WARN 永远报不出来
+        const Hlong nGot = HalconCpp::HSystem::GetSystem("tsp_thread_num")[0].L();   // 20261029 ZJH 本线程此刻生效的值
+        if (nGot != nWant) {   // 20261029 ZJH 没设上（或被 HALCON 改成别的）：交回假并带读回值
+            if (pErr) {
+                *pErr = QStringLiteral("tsp_thread_num 设 %1、读回 %2（读回 -1 = 各线程的 HALCON 专属线程预算之和超过了逻辑处理器数、这条线程没设上，按全局 thread_num 跑）")
+                            .arg(static_cast<qlonglong>(nWant)).arg(static_cast<qlonglong>(nGot));
+            }
+            return false;   // 20261029 ZJH 没设成
+        }
+        return true;   // 20261029 ZJH 设上了
     } catch (HalconCpp::HException& e) {
         if (pErr) *pErr = QString::fromUtf8(e.ErrorMessage().Text());
         return false;

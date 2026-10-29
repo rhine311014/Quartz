@@ -1,6 +1,9 @@
 #include "DeviceIoHooks.h"
+#include "AsmCreate.h"           // 20261029 ZJH 审核 A6-6：asmIoOutputClaimants（这根输出线被谁占着，同装配期占用口径）
+#include "AssemblyDef.h"         // 20261029 ZJH 审核 A6-6：assemblyDefOf（方案里的装配工位定义）
 #include "Audit.h"               // 手动写入记审计（旧 → 新）
 #include "IoDevice.h"
+#include "Solution.h"            // 20261029 ZJH 审核 A6-6：当前方案（工位的结果线、塔灯、装配工位）
 #include "SolutionAssembler.h"
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
@@ -13,9 +16,20 @@ vision::IoDevice* deviceOf(SolutionAssembler* pAssembler, const QString& strDev,
     if (!pDev && pErr) *pErr = QCoreApplication::translate("quartz::app::DeviceIoHooks", "装配层里没有这台设备（方案改了还没重建，或设备打不开）");
     return pDev;
 }
+
+// 20261029 ZJH 审核 A6-6：方案里 IO 设备 strDev 的输出线 nLine 被谁占着（口径同装配期 asmCheckIoLineClaims：工位 OK / NG 线、塔灯、
+// 20261029 ZJH 装配工位的数字 I/O 握手线与相机同步线）。装配工位按方案里的定义认（assemblyDefOf 读得出来的就是）；空 = 没人占
+QStringList outputClaimants(const vision::Solution& sol, const QString& strDev, int nLine) {
+    QVector<QPair<QString, assembly::AssemblyDef>> vecDefs;   // 20261029 ZJH 方案里的装配工位（工位名, 定义）
+    for (const vision::StationDef& st : sol.stations) {       // 20261029 ZJH 逐个工位
+        assembly::AssemblyDef def;                           // 20261029 ZJH 这个工位的装配定义
+        if (assembly::assemblyDefOf(st, &def, nullptr)) vecDefs.append(qMakePair(st.strName, def));   // 20261029 ZJH 是装配工位才收
+    }
+    return assembly::asmIoOutputClaimants(sol, vecDefs, strDev, nLine);   // 20261029 ZJH 交回占用方
+}
 }
 
-void installIoHooks(ui::DeviceHooks* pHooks, SolutionAssembler* pAssembler) {
+void installIoHooks(ui::DeviceHooks* pHooks, SolutionAssembler* pAssembler, const vision::Solution* pSol) {
     if (!pHooks) return;
     // 20260929 ZJH 读设备此刻的样子：品牌、连没连着、各路输入 / 输出、各路光源亮度（读不出的那一路按「关 / 0」显示）
     pHooks->fnIoSnapshot = [pAssembler](const QString& strDev, ui::IoSnapshot* pOut, QString* pErr) {
@@ -32,9 +46,21 @@ void installIoHooks(ui::DeviceHooks* pHooks, SolutionAssembler* pAssembler) {
         return true;
     };
     // 20260929 ZJH 手动写一路输出：写进了才记审计（旧 → 新）；线号越界等由设备拒并说明
-    pHooks->fnIoWrite = [pAssembler](const QString& strDev, int nLine, bool bOn, QString* pErr) {
+    pHooks->fnIoWrite = [pAssembler, pSol](const QString& strDev, int nLine, bool bOn, QString* pErr) {
         vision::IoDevice* pDev = deviceOf(pAssembler, strDev, pErr);
         if (!pDev) return false;
+        // 20261029 ZJH 审核 A6-6：产线在跑（装配器起着；调机态不停线）时，被占用的输出线不许手动写——会给 PLC 一个假结果 / 假应答、或多打一次硬触发同步脉冲。
+        // 20261029 ZJH 拒并点名「这是谁的哪根线」；产线停着照常写（调试接线）。没给方案（老用例）不核
+        if (pSol && pAssembler->started()) {
+            const QStringList lstOwners = outputClaimants(*pSol, strDev, nLine);   // 20261029 ZJH 这根线的占用方
+            if (!lstOwners.isEmpty()) {   // 20261029 ZJH 被占着：拒
+                if (pErr) {
+                    *pErr = QCoreApplication::translate("quartz::app::DeviceIoHooks", "产线在跑：输出 %1 是%2，手动写会给对方一个假信号——停线后再写")
+                                .arg(QString::number(nLine), lstOwners.join(QCoreApplication::translate("quartz::app::DeviceIoHooks", "、")));
+                }
+                return false;   // 20261029 ZJH 没写
+            }
+        }
         bool bOld = false;
         pDev->readOutput(nLine, &bOld, nullptr);
         if (!pDev->writeOutput(nLine, bOn, pErr)) return false;

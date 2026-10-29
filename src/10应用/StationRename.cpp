@@ -6,6 +6,7 @@
 #include "LayoutSet.h"           // ui::LayoutSet::pathForRecipe：每份配方的界面布局文件
 #include "Logger.h"              // QZ_LOGW：退回时某一步没退成
 #include "TemplateVersions.h"    // vision::versionStoreSegment：版本库目录名
+#include "TreeNoFollow.h"        // 20261029 ZJH 审核 A6-2：收回源不钻联接点（removeTreeNoFollow）、拷 / 比对前核链接（firstLinkInTree）
 #include "TriggerStationTool.h"  // vision::kTriggerStationType：触发工位节点
 
 #include <QCoreApplication>   // 界面文字翻译
@@ -76,8 +77,15 @@ bool readJsonObject(const QString& strPath, QJsonObject* pOut, QString* pErr) {
     return true;
 }
 
-// 20261024 ZJH 递归拷目录（拷出来的就是普通目录；源里的联接点按普通目录拷内容）
+// 20261024 ZJH 递归拷目录（拷出来的就是普通目录）
+// 20261029 ZJH 审核 A6-2：源里（含根）有链接 / 联接点就整步拒、什么都不建——原来 QDirIterator 跟进联接点，把链接指向的内容（可能在别的盘）拷成一份普通目录，
+// 20261029 ZJH 之后撤销这次改名时按那份比对得上就去收回源，删到链接指向的地方
 bool copyDirRecursive(const QString& strFrom, const QString& strTo, QString* pErr) {
+    const QString strLink = firstLinkInTree(strFrom);   // 20261029 ZJH 源里第一个链接 / 联接点（空 = 没有）
+    if (!strLink.isEmpty()) {   // 20261029 ZJH 有：拒并点名
+        return fail(pErr, QCoreApplication::translate("StationRename", "「%1」是链接 / 联接点：不跟进去拷（拷出来会变成一份普通目录，以后收回时会删到它指向的地方），先把它换成普通目录")
+                              .arg(QDir::toNativeSeparators(strLink)));
+    }
     if (!QDir().mkpath(strTo)) return fail(pErr, QCoreApplication::translate("StationRename", "建不了目录 %1").arg(strTo));
     QDirIterator it(strFrom, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
     const QDir dirFrom(strFrom);
@@ -307,7 +315,16 @@ bool otherFlowsHaveStation(const QString& strFlowDir, const QString& strCurrentF
 namespace {
 // 20261025 ZJH P2-b2 评审 1：源目录里的每个文件目标里都有、内容相同（版本清单 versions/*.json 按改名改写后相同）——
 // 撤销「拷出去的改名」时，新名下那份正是当初从旧名拷来的；之后新名下有人改过（训练了模板）就对不上，不收回（会丢改动）
-bool treeMatches(const QString& strSrc, const QString& strDst, const StationRenameNames& names) {
+// 20261029 ZJH 审核 A6-2：源里（含根）有链接 / 联接点——不比（QDirIterator 会跟进去，比的是链接指向的地方，比上了随后就去删），交回假并在 *pLinkWhy 写原因
+bool treeMatches(const QString& strSrc, const QString& strDst, const StationRenameNames& names, QString* pLinkWhy) {
+    const QString strLink = firstLinkInTree(strSrc);   // 20261029 ZJH 源里第一个链接 / 联接点（空 = 没有）
+    if (!strLink.isEmpty()) {   // 20261029 ZJH 有：不比、说清
+        if (pLinkWhy) {
+            *pLinkWhy = QCoreApplication::translate("StationRename", "「%1」是链接 / 联接点：收回「%2」会删到它指向的地方，先把它换成普通目录")
+                            .arg(QDir::toNativeSeparators(strLink), QDir::toNativeSeparators(strSrc));
+        }
+        return false;   // 20261029 ZJH 不算对得上
+    }
     const QDir dirSrc(strSrc);   // 20261025 ZJH 源
     QDirIterator it(strSrc, QDir::Files | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
     while (it.hasNext()) {       // 20261025 ZJH 逐个文件
@@ -408,7 +425,9 @@ bool planStationRename(const RenamePlanInput& in, const vision::Solution& solAft
         if (bRawDir) {   // 20261024 ZJH A：工位目录整个搬到新名（原名与净化名相同时版本库跟着进来）
             if (!bRawCaseOnly && QFileInfo::exists(strRawTo)) {
                 // 20261025 ZJH P2-b2 评审 1：共享前缀、这次不必拷、源里的东西目标里都有——撤销一次「拷出去的改名」：收回源（目标那份就是原样）
-                if (!setShared.contains(strPrefix) || bCopy || !QFileInfo(strRawTo).isDir() || !treeMatches(strRawFrom, strRawTo, names)) {
+                QString strLinkWhy;   // 20261029 ZJH 审核 A6-2：源里有链接 / 联接点时的原因（比对不做）
+                if (!setShared.contains(strPrefix) || bCopy || !QFileInfo(strRawTo).isDir() || !treeMatches(strRawFrom, strRawTo, names, &strLinkWhy)) {
+                    if (!strLinkWhy.isEmpty()) return fail(pErr, strLinkWhy);   // 20261029 ZJH 是链接的事：照实说（不说成「盘上已经有」）
                     return fail(pErr, QCoreApplication::translate("StationRename", "盘上已经有「%1」：先把它挪走，或者换个名字").arg(fnRel(strRawTo)));
                 }
                 bRawDropped = true;
@@ -440,7 +459,9 @@ bool planStationRename(const RenamePlanInput& in, const vision::Solution& solAft
                 if (!bIntoRawTo && QFileInfo::exists(strVerParent)) {
                     // 20261025 ZJH P2-b2 评审 1：同工位目录——撤销一次拷出去的改名时，目标版本库就是原样：收回源
                     const bool bVerCopy = bSameOld ? false : bCopy;
-                    if (bSameOld || !setShared.contains(strPrefix) || bVerCopy || !QFileInfo(strVerTo).isDir() || !treeMatches(strVerFrom, strVerTo, names)) {
+                    QString strLinkWhy;   // 20261029 ZJH 审核 A6-2：源版本库里有链接 / 联接点时的原因（比对不做）
+                    if (bSameOld || !setShared.contains(strPrefix) || bVerCopy || !QFileInfo(strVerTo).isDir() || !treeMatches(strVerFrom, strVerTo, names, &strLinkWhy)) {
+                        if (!strLinkWhy.isEmpty()) return fail(pErr, strLinkWhy);   // 20261029 ZJH 是链接的事：照实说
                         return fail(pErr, QCoreApplication::translate("StationRename", "盘上已经有「%1」：先把它挪走，或者换个名字").arg(fnRel(strVerParent)));
                     }
                     bVerDropped = true;
@@ -503,7 +524,8 @@ bool applyStationRenamePlan(const RenameDiskPlan& plan, QString* pErr, std::func
             vecUndo.push_back([strParent] { QDir().rmdir(strParent); });   // 20261024 ZJH 倒着退：先退了搬进去的那一步，这里才空
         }
         if (d.bDrop) {   // 20261025 ZJH P2-b2：收回源（目标里已经有这一份）
-            const bool bOk = d.bFile ? QFile::remove(d.strFrom) : QDir(d.strFrom).removeRecursively();
+            // 20261029 ZJH 审核 A6-2：目录用 removeTreeNoFollow（链接 / 联接点只删它自己）——原来 QDir::removeRecursively 钻进联接点，删掉链接指向的别的盘上的真文件
+            const bool bOk = d.bFile ? QFile::remove(d.strFrom) : removeTreeNoFollow(d.strFrom);
             if (!bOk) {
                 fnRollback();
                 return fail(pErr, QCoreApplication::translate("StationRename", "收不回 %1（可能有文件正被占用），已退回").arg(d.strFrom));

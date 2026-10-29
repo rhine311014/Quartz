@@ -1096,7 +1096,10 @@ bool LineRuntime::reassembleWhenIdle(const LineCaller& caller, ReassemblePolicy 
     }
     if (!busy()) return reassemble(caller, ePolicy, bStartAlign, pErr);   // 20261015 ZJH 不忙：当场装
     // 20261015 ZJH 正忙：记下，忙完补做（原来按次数每 0.5 s 重试，忙得久了就放弃，方案与指纹已是新的、装配器里却还是旧流程）
-    owe(caller, ePolicy, bStartAlign, true);
+    // 20261029 ZJH 审核 A6-1（同 A2-5 对单次运行那一支的处理）：「装完就起」（Run）降成「保持原运行态」再记——忙多半是停止在等 / 换型，
+    // 20261029 ZJH 原样留着 Run 的话补做那一刻会把刚停下的线又起起来（没人按启动、推翻了那条停止）；保持原运行态在补做那一刻按当时的运行态重判
+    const ReassemblePolicy eOwedPolicy = ePolicy == ReassemblePolicy::Run ? ReassemblePolicy::KeepState : ePolicy;   // 20261029 ZJH 只降 Run，停着 / 保持原样
+    owe(caller, eOwedPolicy, bStartAlign, true);   // 20261029 ZJH 记下欠装（忙完自动补）
     QZ_LOGI("产线", QStringLiteral("重装（%1）：产线正忙（%2），记下，忙完补做").arg(lineActorOf(caller), busyWhat()));
     return true;
 }

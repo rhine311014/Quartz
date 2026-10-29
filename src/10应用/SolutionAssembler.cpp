@@ -136,10 +136,13 @@ quint64 SolutionAssembler::defaultMemoryBudgetBytes() {
     return nPhys / 10 * 6;   // 60%；先除后乘，避免 nPhys×6 溢出
 }
 
-int SolutionAssembler::halconThreadsPerStation(int nStations) {
+int SolutionAssembler::halconThreadsPerStation(int nStations, int nReserved) {
     const int nCores = QThread::idealThreadCount() > 0 ? QThread::idealThreadCount() : 1;
-    const int nPer = nStations > 0 ? nCores / nStations : nCores;
-    return nPer < 1 ? 1 : nPer;
+    // 20261029 ZJH 审核 A6-3 / A2-18：先扣非工位线程的预留（常驻试跑线程各自设的预算之和），剩下的才给工位分——原来分满全部逻辑处理器，
+    // 20261029 ZJH 试跑线程再设的一加就超核数，后设的线程 tsp_thread_num 静默落空
+    const int nAvail = nCores - (nReserved > 0 ? nReserved : 0);   // 20261029 ZJH 留给工位的（可能 ≤ 0：核太少，下面兜底 1）
+    const int nPer = nStations > 0 ? nAvail / nStations : nAvail;   // 20261029 ZJH 每个工位平分
+    return nPer < 1 ? 1 : nPer;   // 20261029 ZJH 至少 1（HALCON 只收 1…processor_num）
 }
 
 QVector<QPair<QString, QString>> SolutionAssembler::triggerFeatureSequence(vision::TriggerMode mode, const QString& strTriggerLine,
@@ -258,7 +261,8 @@ bool SolutionAssembler::build(const Solution& solution, const SimCameraConfig& c
     quint64 nPoolBytesTotal = 0;
     int nLocal = 0;
     for (const StationDef& def : solution.stations) if (def.strExecutor == QStringLiteral("local")) ++nLocal;
-    const int nThreads = halconThreadsPerStation(nLocal);
+    const int nThreads = halconThreadsPerStation(nLocal, m_nHalconReserved);   // 20261029 ZJH 审核 A6-3：扣掉组合根告诉的非工位预留再分
+    m_nLastHalconThreads = nThreads;   // 20261029 ZJH 审核 A6-3：记下这一次给每条工位线程的预算（诊断与用例用）
     for (const StationDef& def : solution.stations) {
         if (def.strExecutor != QStringLiteral("local")) {
             QZ_LOGW("Assembler", QStringLiteral("station %1 executor %2 not supported yet, skipped").arg(def.strName, def.strExecutor));

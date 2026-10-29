@@ -14969,12 +14969,20 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>%1 is not valid JSON (%2)</translation>
         </message>
         <message>
+            <source>「%1」是链接 / 联接点：不跟进去拷（拷出来会变成一份普通目录，以后收回时会删到它指向的地方），先把它换成普通目录</source>
+            <translation>"%1" is a link / junction: not copying through it (the copy would become a plain directory, and taking it back later would delete what it points at). Replace it with a plain directory first</translation>
+        </message>
+        <message>
             <source>建不了目录 %1</source>
             <translation>Cannot create folder %1</translation>
         </message>
         <message>
             <source>拷不了 %1</source>
             <translation>Cannot copy %1</translation>
+        </message>
+        <message>
+            <source>「%1」是链接 / 联接点：收回「%2」会删到它指向的地方，先把它换成普通目录</source>
+            <translation>"%1" is a link / junction: taking back "%2" would delete what it points at. Replace it with a plain directory first</translation>
         </message>
         <message>
             <source>读不了配方 %1（%2）：改名要连它一起改</source>
@@ -16975,12 +16983,36 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <source>装配层里没有这台设备（方案改了还没重建，或设备打不开）</source>
             <translation>This device is not in the assembly (the recipe changed but was not rebuilt, or the device cannot be opened)</translation>
         </message>
+        <message>
+            <source>产线在跑：输出 %1 是%2，手动写会给对方一个假信号——停线后再写</source>
+            <translation>The line is running: output %1 is %2, and writing it by hand would send a false signal. Stop the line first</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
     </context>
     <context>
         <name>quartz::app::DeviceMotionHooks</name>
         <message>
             <source>装配层里没有运动设备「%1」（方案改了还没重建，或设备打不开）</source>
             <translation>The assembly layer has no motion device "%1" (the solution changed and was not rebuilt yet, or the device cannot be opened)</translation>
+        </message>
+        <message>
+            <source>点动 %1° 超出装配工位「%2」的转角单次移动限位（%3～%4°）：这根轴是它的转角轴</source>
+            <translation>A jog of %1° exceeds the single-move rotation limit of assembly station "%2" (%3 to %4°): this axis is its rotation axis</translation>
+        </message>
+        <message>
+            <source>点动 %1 mm 超出装配工位「%2」的 X 单次移动限位（%3～%4 mm）：这根轴是它沿 X 的轴</source>
+            <translation>A jog of %1 mm exceeds the single-move X limit of assembly station "%2" (%3 to %4 mm): this axis is its X axis</translation>
+        </message>
+        <message>
+            <source>点动 %1 mm 超出装配工位「%2」的 Y 单次移动限位（%3～%4 mm）：这根轴是它沿 Y 的轴</source>
+            <translation>A jog of %1 mm exceeds the single-move Y limit of assembly station "%2" (%3 to %4 mm): this axis is its Y axis</translation>
+        </message>
+        <message>
+            <source>没有装配工位给运动设备「%1」轴 %2 定单次移动限位：点动单步最多 %3（mm 或 °），这一步 %4 太大</source>
+            <translation>No assembly station sets a single-move limit for axis %2 of motion device "%1": a jog step is at most %3 (mm or °), and %4 is too large</translation>
         </message>
         <message>
             <source>%1（已补发中止）</source>
@@ -17817,6 +17849,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>程序退出</source>
             <translation>program exit</translation>
+        </message>
+        <message>
+            <source>标定</source>
+            <translation>calibration</translation>
+        </message>
+        <message>
+            <source>工位「%1」的标定已保存，但重装没做成，运行还在用旧标定：%2</source>
+            <translation>The calibration of station "%1" was saved, but the reassembly did not complete, so the line still runs on the old calibration: %2</translation>
         </message>
         <message>
             <source>标定文件 %1 读不开（被占用？）：这一步先不撤</source>

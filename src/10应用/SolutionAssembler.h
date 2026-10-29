@@ -110,7 +110,13 @@ public:
     QStringList stationNames() const;
     vision::StationRunner* runner(const QString& strStation);
     vision::ICamera* camera(const QString& strCamera);   // 20260904 ZJH Task 6：返回类型从 SimCamera* 放宽成 ICamera*——要具体类型的调用方自己 dynamic_cast
-    static int halconThreadsPerStation(int nStations);   // 20260903 ZJH 核数 / 工位数，最小 1（spec §9 预算）。20261015 ZJH Q12b 评审 A：实现取的是逻辑处理器数（QThread::idealThreadCount），不是物理核数
+    static int halconThreadsPerStation(int nStations, int nReserved = 0);   // 20260903 ZJH 核数 / 工位数，最小 1（spec §9 预算）。20261015 ZJH Q12b 评审 A：实现取的是逻辑处理器数（QThread::idealThreadCount），不是物理核数
+    // 20261029 ZJH 审核 A6-3 / A2-18：nReserved = 先扣掉的非工位 HALCON 线程预留（常驻试跑线程各自设的 tsp_thread_num 之和）；扣完再按工位数分，最小 1。
+    // 20261029 ZJH 不扣的话工位分满全部逻辑处理器、再加试跑线程的预留就超核数，后设的线程 tsp_thread_num 静默落空（读回 -1，按全局 thread_num 跑）
+    // 20261029 ZJH 组合根告诉装配器要扣多少（常驻试跑线程数 × 每条的预算，见 main.cpp）；缺省 0 = 不扣（无头、用例）
+    void setHalconReservedThreads(int nReserved) { m_nHalconReserved = nReserved < 0 ? 0 : nReserved; }
+    int  halconReservedThreads() const { return m_nHalconReserved; }   // 20261029 ZJH 此刻的预留
+    int  lastHalconThreads() const { return m_nLastHalconThreads; }    // 20261029 ZJH 上一次 build 给每条本地工位线程的预算（0 = 还没 build 过；诊断与用例用）
     // 20260904 ZJH Task 6：触发模式 → 有序（特征名,值）序列，纯函数，是 TestTriggerWiring 的被测对象——独立于
     // build()/startAll() 之外单测，不用真造一台相机就能验证四种模式各自的下发内容与先后顺序
     // 20260929 ZJH M9 C4：加边沿与延时（缺省 = 上升沿、不延时，老调用方逐字不变）。延时 > 0 时在触发源之后追加 TriggerDelay
@@ -428,6 +434,8 @@ private:
     QMap<QString, ParamListenerFn>                               m_mapParamListeners;  // 20261011 ZJH Q2a-T3：按键挂的改参监听（只在控制线程读写）
     bool                                                         m_bInTeardownHook = false;
     quint64                                                      m_nBuildGeneration = 0;   // 20261006 ZJH BV 对位评审 F2：装配代次（build 开头加一，只在控制线程读写）
+    int                                                          m_nHalconReserved = 0;    // 20261029 ZJH 审核 A6-3：非工位 HALCON 线程预留（组合根设；只在控制线程读写）
+    int                                                          m_nLastHalconThreads = 0; // 20261029 ZJH 审核 A6-3：上一次 build 给每条工位线程的预算
 };
 
 }

@@ -1,5 +1,6 @@
 // 20260929 ZJH M9 C6b（设计 §1「C6 细化」，先红后绿）：塔灯（三色 + 蜂鸣，报警压过运行 / 停机）；装配层接 IO——
 // IO 输入沿触发工位、每条记录按 OK / NG 打结果脉冲、塔灯跟着运行 / 停机 / 报警走、配错的 IO 在装配期就拒
+#include "AssemblyDef.h"     // 20261029 ZJH 审核 A6-6：方案里挂一个带数字 I/O 的装配工位（占用口径）
 #include "CameraPluginHost.h"
 #include "DeviceIoHooks.h"   // 20260929 ZJH M9 C6d：设备窗口 IO 页的钩子
 #include "HalconEngine.h"
@@ -298,6 +299,55 @@ TEST_CASE("M9 C6d 设备窗口 IO 钩子：读设备此刻的样子（路数、�
     CHECK_FALSE(hooks.fnIoLight(QStringLiteral("IO9"), 0, 1, &strErr));
     CHECK_FALSE(strErr.isEmpty());
     assembler.stopAll();
+}
+
+// 20261029 ZJH 审核 A6-6：设备窗口 IO 页手动写输出原来只核设备在不在——调机态不停线，工程师点到某个工位的 OK / NG 线、塔灯线、装配数字 I/O 的握手线，
+// 20261029 ZJH PLC 就收到一个假结果 / 假应答。现在产线在跑（装配器起着）时，被占用的线（口径同装配期 asmCheckIoLineClaims）拒并点名；没占用的照写；停线后照常写
+TEST_CASE("Audit A6-6 设备窗口 IO 钩子：产线在跑时手动写被占用的输出线（工位 OK / NG、塔灯、装配握手线）拒并点名、线不动；没占用的线照写；停线后照常写") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(registry(), &camHost());
+    assembler.setIoHost(&ioHost());
+    SimCameraConfig camTemplate;   // 20261029 ZJH 模拟相机模板
+    QString strErr;                // 20261029 ZJH 失败原因
+    Solution sol = ioSolution();   // 20261029 ZJH 工位1：OK 线 3、NG 线 4；塔灯 绿 5 / 黄 6 / 红 7
+    REQUIRE_MESSAGE(assembler.build(sol, camTemplate, &strErr), strErr.toStdString());
+    // 20261029 ZJH 方案里再挂一个装配工位的数字 I/O：「忙」握手线 = IO1 输出 1（钩子按方案查占用，这个工位不进装配器也照样算）
+    StationDef stAsm;              // 20261029 ZJH 只为占用口径存在的装配工位
+    stAsm.strName = QStringLiteral("装配1");
+    quartz::assembly::AssemblyDef asmDef;   // 20261029 ZJH 缺省定义 + 数字 I/O
+    asmDef.io.bEnabled = true;
+    asmDef.io.strDevice = QStringLiteral("IO1");
+    asmDef.io.nBusy = 1;
+    quartz::assembly::storeAssemblyDef(&stAsm, asmDef);   // 20261029 ZJH 写进 extra：成为装配工位
+    sol.stations.push_back(stAsm);
+    quartz::ui::DeviceHooks hooks;
+    quartz::app::installIoHooks(&hooks, &assembler, &sol);   // 20261029 ZJH 被测：带上方案
+    REQUIRE(hooks.fnIoWrite);
+    IoDevice* pIo = assembler.ioDevice(QStringLiteral("IO1"));
+    REQUIRE(pIo != nullptr);
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());   // 20261029 ZJH 产线在跑
+    // 20261029 ZJH 这段测：工位 OK 线、装配「忙」线、塔灯黄线——拒、点名占用方、线不动
+    CHECK_FALSE(hooks.fnIoWrite(QStringLiteral("IO1"), 3, true, &strErr));
+    INFO("refusal: " << strErr.toStdString());
+    CHECK(strErr.contains(QStringLiteral("工位1")));   // 20261029 ZJH 点名「工位「工位1」的 OK 输出」
+    CHECK(strErr.contains(QStringLiteral("OK")));
+    CHECK_FALSE(outOn(pIo, 3));                          // 20261029 ZJH 没写进去
+    CHECK_FALSE(hooks.fnIoWrite(QStringLiteral("IO1"), 1, true, &strErr));
+    CHECK(strErr.contains(QStringLiteral("装配1")));     // 20261029 ZJH 点名装配工位的握手线
+    CHECK_FALSE(outOn(pIo, 1));
+    const bool bYellow = outOn(pIo, 6);                  // 20261029 ZJH 塔灯黄线此刻的状态（运行中应灭）
+    CHECK_FALSE(hooks.fnIoWrite(QStringLiteral("IO1"), 6, !bYellow, &strErr));
+    CHECK(strErr.contains(QStringLiteral("塔灯")));
+    CHECK(outOn(pIo, 6) == bYellow);                     // 20261029 ZJH 没动
+    // 20261029 ZJH 这段测：没被占用的线照写（输出 2）
+    REQUIRE_MESSAGE(hooks.fnIoWrite(QStringLiteral("IO1"), 2, true, &strErr), strErr.toStdString());
+    CHECK(outOn(pIo, 2));
+    REQUIRE_MESSAGE(hooks.fnIoWrite(QStringLiteral("IO1"), 2, false, &strErr), strErr.toStdString());
+    // 20261029 ZJH 这段测：停线后被占用的线也照常写（调试接线）
+    assembler.stopAll();
+    REQUIRE_MESSAGE(hooks.fnIoWrite(QStringLiteral("IO1"), 3, true, &strErr), strErr.toStdString());
+    CHECK(outOn(pIo, 3));
+    REQUIRE_MESSAGE(hooks.fnIoWrite(QStringLiteral("IO1"), 3, false, &strErr), strErr.toStdString());
 }
 
 namespace {

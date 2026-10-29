@@ -535,6 +535,12 @@ vision::ReassemblePolicy reassemblePolicyFor(ReassemblePath ePath, bool bRunAfte
     return vision::ReassemblePolicy::KeepState;   // 20261015 ZJH 兜底
 }
 
+bool reassembleFromUi(vision::LineRuntime& rt, ReassemblePath ePath, QString* pErr) {
+    // 20261029 ZJH 审核 A6-1：原来 main 里各条路直接 reassemble——忙时被拒、不记欠装、只写日志。改走 reassembleWhenIdle：不忙当场装（受 PLC 控制没接管照旧
+    // 20261029 ZJH 记欠装、交回假），忙就记成欠装、忙一结束补做（「装完就起」在那里降成保持原运行态，补做那一刻按当时的运行态重判）
+    return rt.reassembleWhenIdle(vision::LineCaller{vision::LineSource::Reassemble, QString()}, reassemblePolicyFor(ePath, false), true, pErr);   // 20261029 ZJH 来源「重装」、要起对位
+}
+
 vision::LineSteps makeLineSteps(const LineStepDeps& deps) {
     vision::LineSteps steps;   // 20261015 ZJH 每个 lambda 按值捕一份依赖（全是借用指针）
     steps.fnAssemble = [deps](QString* pErr) { return lineAssemble(deps, pErr); };

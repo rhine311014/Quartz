@@ -2,6 +2,12 @@
 
 ## [2026-10-29]
 
+### 19:25 - 审核修 P2e：忙时重装、联接点、线程预算、写图等待、点动限位、IO 占用
+- **修改文件**: `src/10应用/LineSteps.h/.cpp`（reassembleFromUi）、`main.cpp`、`SolutionAssembler.h/.cpp`（setHalconReservedThreads）、`StationRename.cpp`、新增 `TreeNoFollow.h/.cpp`（removeTreeNoFollow 挪自 AlignImport + firstLinkInTree）、`AlignImport.cpp`、`DeviceMotionHooks.h/.cpp`、`DeviceIoHooks.h/.cpp`、`存储/PersistService.cpp`、`CMakeLists.txt`, `src/01视觉内核/运行时/LineRuntime.h/.cpp`, `装配/AsmCreate.h/.cpp`（asmIoOutputClaimants）, `src/02引擎/HalconEngine.h/.cpp`, `docs/跨线协调-HALCON线程预算.md`, `resources/i18n/quartz_en.ts`, 用例 `TestLineSteps`、`TestLineRuntime`、`TestStationRename`、`TestHalconMemCache`、`TestSolutionAssembler`、`TestPersistService`、`TestDeviceMotionHooks`、`TestIoAssembly`、`TestAsmUi`（+ tests CMakeLists）
+- **修改类型**: 修改
+- **修改内容**: A6-1 标定保存 / 撤销重做 / 改表 / 改卡槽 / fnReassembleAll 改走 reassembleFromUi（内部 reassembleWhenIdle，忙时记欠装不再丢），标定当场没装成进报警台账；reassembleWhenIdle 忙时记欠装把 Run 降成 KeepState；A6-2 工位改名撤销收回源用 removeTreeNoFollow，拷贝 / 比对遇链接或联接点整步拒绝；A6-3 + A2-18 setThreadNum 设完读回、不一致返回假带读回值，工位预算先扣常驻试跑执行器预留（3 × kHalconThreadBudget，组合根传入）再分，订正预算文档「略超核数不会出错」；A6-4 装配前等写图队列包进 ResponsiveWait；A6-5 点动按用到这根轴的装配工位单次移动限位核正反两向，无限位的轴单步上限 10；A6-6 产线在跑时 IO 页手动写被占用的输出线拒绝并点名（占用口径与装配期 asmCheckIoLineClaims 共用）。先红后绿；相关 165 + 104 + 71 例全绿；全目标构建 0 警告
+- **关联功能**: 重装、工位改名、HALCON 线程预算、持久化、设备页点动 / IO
+
 ### 18:45 - 审核修 P2d2：差分比对、成像质量、条件 NaN、帧平均、清输出、粗定位口径
 - **修改文件**: `src/06检测工具/29差分比对/VariationCompareTool.h/.cpp`, `30成像质量/ImageQualityTool.cpp`, `43条件/ConditionTool.cpp`, `21预处理/PreprocessTool.cpp`, `04找圆/FindCircleTool.cpp`, `12拟合直线/FitLineTool.cpp`, `22几何校正/RectifyTool.cpp`, `00公共/DlNode.h`, `48粗定位/BvRoughLocateTool.h/.cpp`（cogPixelOf）, `34形变匹配/DeformableMatchTool.h/.cpp`, `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`, 用例 `TestVariationCompare`、`TestImageQuality`、`TestCondition`、`TestPreprocess`、`TestFindCircle`、`TestFitLine`、`TestRectify`、`TestDlClassify`、`TestBvRoughLocate`、`TestDeformableMatch`
 - **修改类型**: 修改

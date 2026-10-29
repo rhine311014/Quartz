@@ -594,6 +594,7 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblyAssembler.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/StationEdit.cpp   # 20261024 ZJH P2-a3：左栏增删工位那一跳（TestStationEdit）
     ${CMAKE_SOURCE_DIR}/src/10应用/StationRename.cpp   # 20261024 ZJH P2-a5：工位改名的盘上那一层（TestStationRename）
+    ${CMAKE_SOURCE_DIR}/src/10应用/TreeNoFollow.cpp    # 20261029 ZJH 审核 A6-2：不跟随联接点的删 / 核（StationRename、AlignImport 共用）
     # 20261012 ZJH Q9a-T3 机械手运动输出：01 的一行一问一答 → 04 文本通道，同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/TextLineIo.cpp
     # 20261012 ZJH Q6-T7 精度体检的组合根接线，同理编进测试目标（TestPrecisionWiring 接图像级装配场景测）

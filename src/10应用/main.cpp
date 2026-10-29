@@ -468,6 +468,13 @@ int main(int argc, char* argv[]) {
     quartz::vision::LineResultHub lineResults;
     quartz::vision::LineVerdictHub lineVerdict;   // 20261026 ZJH P2-e1：单机整线判定（记录扇出的一路；收件回调在运行画面建好之后挂）
     quartz::app::SolutionAssembler assembler(registry, &camHost);
+    // 20261029 ZJH 审核 A6-3 / A2-18：工位的 HALCON 线程预算先扣掉常驻试跑线程的预留再分——原来工位分满全部逻辑处理器，试跑线程再设的预算
+    // 20261029 ZJH 一加就超核数，后设的线程 tsp_thread_num 静默落空（读回 -1，按全局 thread_num 抢核）。常驻的是三个 LocalFlowRunner：
+    // 20261029 ZJH 上面的 batchRunner（图集批跑）、下面的编辑器 editor（试跑 / 运行到此）、节点设置窗口 setup（训练后自动运行到此），
+    // 20261029 ZJH 各自的工作线程起来就设 LocalFlowRunner::kHalconThreadBudget。按需才建的（样本库挑图 pSampleRunner、模板评估、一键调优）不预留：
+    // 20261029 ZJH 它们设不上时 setThreadNum 读回核对会报 WARN
+    const int nResidentTrialRunners = 3;   // 20261029 ZJH 常驻试跑执行器个数：batchRunner + editor + setup
+    assembler.setHalconReservedThreads(nResidentTrialRunners * quartz::ui::LocalFlowRunner::kHalconThreadBudget);   // 20261029 ZJH 预留 = 个数 × 每条的预算
     assembler.setPersist(&persist);   // 20260927 ZJH ① 装配器包一层发布回调：每条记录先交出口
     assembler.setIoHost(&ioHost);     // 20260929 ZJH M9 C6b：方案 io 段的设备按品牌问它要函数表
     assembler.setMotionHost(&motionHost);   // 20261014 ZJH Q11b-T2：方案 motion 段的设备按品牌问它要函数表
@@ -1793,9 +1800,13 @@ int main(int argc, char* argv[]) {
             return;
         }
         // 20261015 ZJH Q13a：经产线运行时重装，**保持原运行态**（原来无条件起线：停着标定完线被拉起来）
-        if (!lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
-                               quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::Calibration, false), true, &strErr)) {
+        // 20261029 ZJH 审核 A6-1：经 reassembleFromUi——产线忙（停止在等、换型、别的重装；向导是模态框，嵌套循环里产线照常推进）时记成欠装、忙完补做
+        //（原来直接被拒、不记欠装：标定文件与方案都换了，工位一直用旧标定出测量值）。当场没装成的进报警台账（原来只写一行日志，现场看不出来）
+        if (!quartz::app::reassembleFromUi(lineRt, quartz::app::ReassemblePath::Calibration, &strErr)) {
             QZ_LOGW("main", QStringLiteral("标定保存后重装工位失败：%1").arg(strErr));
+            // 20261029 ZJH 报警台账：来源「标定」，正文说标定已存、运行还是旧的、为什么
+            alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "标定"),
+                              QCoreApplication::translate("quartz::app::main", "工位「%1」的标定已保存，但重装没做成，运行还在用旧标定：%2").arg(strStation, strErr));
         }
         editor.refreshParams();   // 20261026 ZJH P2-c3 评审 S1：图像源页的像素当量跟上（新标定在重装后的运行器里）
         if (!bRecordCalib || !bOldReadable) return;   // 20261025 ZJH 生产态 / 没接会话：不登记（20261026 ZJH 原来的读不开：也不登记）
@@ -1854,8 +1865,8 @@ int main(int argc, char* argv[]) {
             }
             window.setImageSetStats(strStation, {});
             setup.dropImageSetStats(strStation);
-            if (!lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
-                                   quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::Calibration, false), true, &strPutErr) && pWhy) {
+            // 20261029 ZJH 审核 A6-1：经 reassembleFromUi——产线忙时记成欠装、忙完补做（原来忙时被拒、不记欠装，撤回去的标定不生效）
+            if (!quartz::app::reassembleFromUi(lineRt, quartz::app::ReassemblePath::Calibration, &strPutErr) && pWhy) {
                 *pWhy = QCoreApplication::translate("quartz::app::main", "标定已换回，但重装工位失败：%1").arg(strPutErr);   // 20261025 ZJH 文件与路径换回了：照样算撤成
             }
             return true;
@@ -1930,7 +1941,8 @@ int main(int argc, char* argv[]) {
         return QStringLiteral("Connected");
     };
     // 20260929 ZJH M9 C6d：IO 页的三个钩子（读状态、手动写输出、手动设光源；后两个记审计），实现在 DeviceIoHooks.cpp（抽出来好测）
-    quartz::app::installIoHooks(&devHooks, &assembler);
+    // 20261029 ZJH 审核 A6-6：带上当前方案——产线在跑时手动写被占用的输出线（结果线、同步线、塔灯、装配握手线）拒并点名
+    quartz::app::installIoHooks(&devHooks, &assembler, &solution);
     // 20261014 ZJH Q11b-T5：运动页的四个钩子（读状态、点动经装配工位的中枢借用、停止并中止在跑的动作、复位故障；点动 / 停止 / 复位记审计），
     // 实现在 DeviceMotionHooks.cpp（抽出来好测）。asmAsm 在 deviceWin 之前建、之后拆
     quartz::app::installMotionHooks(&devHooks, &assembler, &asmAsm);
@@ -2162,8 +2174,8 @@ int main(int argc, char* argv[]) {
             // 20261010 ZJH 全量重装：与设备窗口 fnRebuild 同一套（停链路 → 停装配器 → 装配），重装之后起不起按改表之前的运行态
             tableHooks.fnReassemble = [&](QString* pErrRb) {
                 // 20261015 ZJH Q13a：经产线运行时重装（保持原运行态；编辑器欠的重装由运行时在装配成功后作废）
-                return lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
-                                         quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::AsmTable, false), true, pErrRb);
+                // 20261029 ZJH 审核 A6-1：经 reassembleFromUi——产线忙时记成欠装、忙完补做（原来忙时被拒、不记欠装，表进了方案、运行还是旧表）
+                return quartz::app::reassembleFromUi(lineRt, quartz::app::ReassemblePath::AsmTable, pErrRb);
             };
             // 20261010 ZJH 运行画面重铺（新的位置工位上网格、阶段板按新表重排），留在这个装配工位上
             tableHooks.fnAfter = [&window, strSt] {
@@ -2177,8 +2189,8 @@ int main(int argc, char* argv[]) {
             quartz::app::AsmTableApplyHooks slotHooks;
             slotHooks.fnReassemble = [&](QString* pErrRb) {
                 // 20261015 ZJH Q13a：经产线运行时重装（同改位置表）
-                return lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
-                                         quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::AsmTable, false), true, pErrRb);
+                // 20261029 ZJH 审核 A6-1：经 reassembleFromUi——产线忙时记成欠装、忙完补做（同改位置表）
+                return quartz::app::reassembleFromUi(lineRt, quartz::app::ReassemblePath::AsmTable, pErrRb);
             };
             slotHooks.fnAfter = [&window, strSt] {
                 window.reloadStations(QCoreApplication::translate("quartz::app::main", "卡槽改了：位置工位 / 记录工位已按卡槽表挂好，编辑区重读"), strSt);
@@ -2259,8 +2271,8 @@ int main(int argc, char* argv[]) {
         // 本块里的局部 lambda 一律按值捕获进钩子（块结束它就没了）；其余按引用捕获的都是 main 作用域里活到退出的对象
         const std::function<bool(QString*)> fnReassembleAll = [&](QString* pErrRb) {
             // 20261015 ZJH Q13a：经产线运行时重装（保持原运行态）
-            return lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
-                                     quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::AsmTable, false), true, pErrRb);
+            // 20261029 ZJH 审核 A6-1：经 reassembleFromUi——产线忙时记成欠装、忙完补做（原来忙时被拒、不记欠装，新建 / 删除的工位进了方案、运行还是旧的）
+            return quartz::app::reassembleFromUi(lineRt, quartz::app::ReassemblePath::AsmTable, pErrRb);
         };
         quartz::ui::AsmWizardHooks wizHooks;   // 20261011 ZJH 钩子
         wizHooks.fnCreate = [&window, &solution, fnReassembleAll](const QString& strName, const quartz::assembly::AssemblyDef& def, QString* pErr) {

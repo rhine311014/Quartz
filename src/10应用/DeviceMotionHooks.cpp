@@ -1,4 +1,6 @@
 #include "DeviceMotionHooks.h"
+#include "AlignOutput.h"         // 20261029 ZJH 审核 A6-5：align::isAxisMoveOverRun（单次移动防撞限位）
+#include "AlignStage.h"          // 20261029 ZJH 审核 A6-5：stageAxisIsAngle / stageAxisAlongX（这根实轴是转角、沿 X 还是沿 Y）
 #include "AssemblyAssembler.h"   // 20261014 ZJH 装配工位（点动借中枢、停止中止在跑的动作）
 #include "AssemblyDef.h"         // 20261014 ZJH AsmMotionKind / asmPluginAxisMap（哪个工位用到哪根轴）
 #include "AsmRuntime.h"          // 20261014 ZJH 运行时手里的定义
@@ -58,6 +60,51 @@ QStringList stationsOn(AssemblyAssembler* pAsm, const QString& strDev, int nAxis
     return lst;
 }
 
+// 20261029 ZJH 审核 A6-5：点动这一步过不过限位（空 = 过）。用到这根轴的装配工位按它定义的单次移动防撞限位核（同精度体检走位的 isAxisMoveOverRun(def.limits)）：
+// 20261029 ZJH 这根设备轴是工位平台的第几根实轴 → 转角轴核转角限位、沿 X 的直线轴核 X、其余核 Y；平台 / 物理轴的正负号与 XDPY 翻 Y 这里不换算，
+// 20261029 ZJH 正反两个方向都核、按紧的那一边算（保守：点动只该小步走）。直线驱动 D 轴的读数是推杆行程（mm），照样按度数限位核（更严）。
+// 20261029 ZJH 限位是 UVWR 管控（BV 原样：恒不超限）的工位不算给了限位；没有任何工位给这根轴定限位时单步最多 dFreeMax（mm 或 °）
+QString jogLimitProblem(AssemblyAssembler* pAsm, const QString& strDev, int nAxis, double dStep, double dFreeMax) {
+    bool bLimited = false;   // 20261029 ZJH 有没有工位给这根轴定了限位
+    const auto fnN = [](double d) { return QString::number(d, 'f', 3); };   // 20261029 ZJH 数字写法（三位小数）
+    for (const QString& strSt : stationsOn(pAsm, strDev, nAxis)) {   // 20261029 ZJH 用到这根轴的装配工位（stationsOn 已按轴映射筛过）
+        const std::shared_ptr<assembly::AsmRuntime> pRt = pAsm->runtime(strSt);   // 20261029 ZJH 运行时（定义以它手里的为准）
+        if (!pRt) continue;   // 20261029 ZJH 没运行时：跳过
+        const assembly::AssemblyDef def = pRt->def();   // 20261029 ZJH 拷贝
+        // 20261029 ZJH UVWR 管控（isAxisMoveOverRun 恒不超限）不算给了限位、按单步上限。装配定义眼下不存这个模式（读出来恒按上下限判），留着防以后加上
+        if (def.limits.eMode == align::MoveLimitJudgeMode::Uvwr) continue;
+        const int nIdx = static_cast<int>(assembly::asmPluginAxisMap(def).indexOf(nAxis));   // 20261029 ZJH 第几根实轴
+        if (nIdx < 0) continue;   // 20261029 ZJH 映射里没有（stationsOn 已筛，兜底）
+        bLimited = true;          // 20261029 ZJH 这个工位给了限位
+        const bool bAngle = align::stageAxisIsAngle(def.stage, nIdx);               // 20261029 ZJH 转角轴
+        const bool bAlongX = !bAngle && align::stageAxisAlongX(def.stage, nIdx);   // 20261029 ZJH 沿 X 的直线轴
+        for (const double dSigned : {dStep, -dStep}) {   // 20261029 ZJH 正反两个方向
+            align::Pose pose;   // 20261029 ZJH 只在这根轴的方向上有量
+            if (bAngle) pose.dDeg = dSigned;          // 20261029 ZJH 转角
+            else if (bAlongX) pose.dX = dSigned;      // 20261029 ZJH 沿 X
+            else pose.dY = dSigned;                   // 20261029 ZJH 沿 Y
+            if (!align::isAxisMoveOverRun(pose, def.limits)) continue;   // 20261029 ZJH 这个方向不超
+            // 20261029 ZJH 超了：点名工位与哪条限位（三句分开写全，英文里语序不同）
+            if (bAngle) {
+                return QCoreApplication::translate("quartz::app::DeviceMotionHooks", "点动 %1° 超出装配工位「%2」的转角单次移动限位（%3～%4°）：这根轴是它的转角轴")
+                    .arg(fnN(dStep), strSt, fnN(def.limits.dMinD), fnN(def.limits.dMaxD));
+            }
+            if (bAlongX) {
+                return QCoreApplication::translate("quartz::app::DeviceMotionHooks", "点动 %1 mm 超出装配工位「%2」的 X 单次移动限位（%3～%4 mm）：这根轴是它沿 X 的轴")
+                    .arg(fnN(dStep), strSt, fnN(def.limits.dMinX), fnN(def.limits.dMaxX));
+            }
+            return QCoreApplication::translate("quartz::app::DeviceMotionHooks", "点动 %1 mm 超出装配工位「%2」的 Y 单次移动限位（%3～%4 mm）：这根轴是它沿 Y 的轴")
+                .arg(fnN(dStep), strSt, fnN(def.limits.dMinY), fnN(def.limits.dMaxY));
+        }
+    }
+    // 20261029 ZJH 没有工位定限位：按单步上限
+    if (!bLimited && std::fabs(dStep) > dFreeMax) {
+        return QCoreApplication::translate("quartz::app::DeviceMotionHooks", "没有装配工位给运动设备「%1」轴 %2 定单次移动限位：点动单步最多 %3（mm 或 °），这一步 %4 太大")
+            .arg(strDev, QString::number(nAxis), QString::number(dFreeMax), QString::number(dStep));
+    }
+    return QString();   // 20261029 ZJH 过
+}
+
 // 20261014 ZJH 审计里的位置（读不出写 NaN）
 QString posText(double d) {
     return std::isfinite(d) ? QString::number(d, 'f', 4) : QStringLiteral("NaN");
@@ -75,8 +122,8 @@ QString jogBorrower() {
 // ============================================================================
 class MotionJogDriver : public QObject {
 public:
-    MotionJogDriver(SolutionAssembler* pSa, AssemblyAssembler* pAsm, int nWaitMs)
-        : m_pSa(pSa), m_pAsm(pAsm), m_nWaitMs(nWaitMs < 1 ? 1 : nWaitMs),
+    MotionJogDriver(SolutionAssembler* pSa, AssemblyAssembler* pAsm, int nWaitMs, double dFreeJogMaxStep)
+        : m_pSa(pSa), m_pAsm(pAsm), m_nWaitMs(nWaitMs < 1 ? 1 : nWaitMs), m_dFreeJogMaxStep(dFreeJogMaxStep),   // 20261029 ZJH 审核 A6-5：没定限位的轴的单步上限
           m_strHookKey(QStringLiteral("0-motion-jog-%1").arg(s_nNextDriverId.fetch_add(1))) {   // 20261014 ZJH 键排在体检「0-precision」与装配「assembly」之前
         m_timer.setInterval(s_nJogPollMs);   // 20261014 ZJH 20 ms 读一次
         QObject::connect(&m_timer, &QTimer::timeout, this, [this] { poll(); });   // 20261014 ZJH 定时推进
@@ -114,6 +161,12 @@ public:
         if (!std::isfinite(dStep) || dStep == 0.0) {
             if (pErr) *pErr = QCoreApplication::translate("quartz::app::DeviceMotionHooks", "点动步长 %1 不对：要非零的有限数").arg(dStep);
             return false;
+        }
+        // 20261029 ZJH 审核 A6-5：核限位（用到这根轴的装配工位的单次移动限位；没有就按单步上限）——过不了拒并点名，这一步还没碰设备、不借中枢、不记审计
+        const QString strLimit = jogLimitProblem(m_pAsm, strDev, nAxis, dStep, m_dFreeJogMaxStep);   // 20261029 ZJH 空 = 过
+        if (!strLimit.isEmpty()) {
+            if (pErr) *pErr = strLimit;   // 20261029 ZJH 交回原因
+            return false;                 // 20261029 ZJH 没点动
         }
         // 20261014 ZJH 被「停止」锁着：先解除（这一步还没碰设备，不记审计）
         if (pDev->isHeld()) {
@@ -291,6 +344,7 @@ private:
     SolutionAssembler*      m_pSa;          // 20261014 ZJH 装配器（设备、代次、拆工位钩子）
     AssemblyAssembler*      m_pAsm;         // 20261014 ZJH 装配组合根（中枢；可空）
     int                     m_nWaitMs;      // 20261014 ZJH 等到位的上限
+    double                  m_dFreeJogMaxStep;   // 20261029 ZJH 审核 A6-5：没有工位定限位的轴点动单步上限
     QString                 m_strHookKey;   // 20261014 ZJH 拆工位钩子的键
     QTimer                  m_timer;        // 20261014 ZJH 推进的定时器
     std::optional<Session>  m_session;      // 20261014 ZJH 在走的一笔
@@ -299,10 +353,10 @@ private:
 
 }   // namespace
 
-void installMotionHooks(ui::DeviceHooks* pHooks, SolutionAssembler* pAssembler, AssemblyAssembler* pAsm, int nJogWaitMs) {
+void installMotionHooks(ui::DeviceHooks* pHooks, SolutionAssembler* pAssembler, AssemblyAssembler* pAsm, int nJogWaitMs, double dFreeJogMaxStep) {
     if (!pHooks) return;
-    // 20261014 ZJH 点动驱动：随钩子的拷贝共享，最后一份拷贝析构时摘钩子、收掉在途点动
-    auto pDriver = std::make_shared<MotionJogDriver>(pAssembler, pAsm, nJogWaitMs);
+    // 20261014 ZJH 点动驱动：随钩子的拷贝共享，最后一份拷贝析构时摘钩子、收掉在途点动（20261029 ZJH 审核 A6-5：带上没定限位的轴的单步上限）
+    auto pDriver = std::make_shared<MotionJogDriver>(pAssembler, pAsm, nJogWaitMs, dFreeJogMaxStep);
     // 20261014 ZJH 读设备此刻的样子：品牌、连没连着、锁没锁、能不能复位、各轴位置与各轴状态（合起来的状态由各轴合成）；bNames 才取轴名。
     // 位置 / 状态读不出时照样交回（位置 NaN、状态位 0）并带原因——页上能看出是读不出而不是「没就绪」
     pHooks->fnMotionSnapshot = [pAssembler](const QString& strDev, bool bNames, ui::MotionSnapshot* pOut, QString* pErr) {

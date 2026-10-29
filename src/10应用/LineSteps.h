@@ -70,6 +70,10 @@ enum class ReassemblePath {
 };
 // 20261015 ZJH 策略表：bRunAfter 只对「照传入」的两条路有意义
 vision::ReassemblePolicy reassemblePolicyFor(ReassemblePath ePath, bool bRunAfter);
+// 20261029 ZJH 审核 A6-1：界面来源的重装（标定保存 / 标定撤销重做、改拍照位置表 / 卡槽、新建 / 删除 / 改装配工位）都经这一个入口。
+// 20261029 ZJH 产线正忙（停止在等动作 / 单次运行做完、换型、别的重装）时不拒，记成欠装、忙完补做——原来直接拒、不记欠装，方案已改、工位一直用旧标定 / 旧表；
+// 20261029 ZJH 策略按 reassemblePolicyFor(ePath, false)、要起对位。真 = 已装上或已记下；假 = 当场没装成（受 PLC 控制没接管时运行时已记成欠装），*pErr 写原因
+bool reassembleFromUi(vision::LineRuntime& rt, ReassemblePath ePath, QString* pErr);
 
 // 20261015 ZJH 按依赖造一套生命周期步骤（LineRuntime::setSteps 用）
 vision::LineSteps makeLineSteps(const LineStepDeps& deps);

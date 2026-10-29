@@ -81,5 +81,8 @@ bool asmCheckTextChannelClaims(const QVector<QPair<QString, AssemblyDef>>& vecDe
 // 塔灯、普通工位的结果输出线同一根）；数字 I/O 的动作输入线只许一个读者（不能与别的装配工位的动作线、普通工位的 IO 触发线同一根）。
 // 不涉及数字 I/O 的共用（普通工位之间、塔灯与结果线之间）照旧不管——那是老方案里就有的写法。撞了返回 false 并点名设备、线号与双方
 bool asmCheckIoLineClaims(const vision::Solution& sol, const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr);
+// 20261029 ZJH 审核 A6-6：同一套占用口径里，IO 设备 strDevice 的输出线 nLine 被谁占着（给人看的占用方，如「工位「X」的 OK 输出」「塔灯（黄）」
+// 「装配工位「X」的数字 I/O「忙」」「装配工位「X」的相机同步线」；按收集顺序；没人占 = 空）。设备窗口手动写输出前用（产线在跑时拒写被占用的线）
+QStringList asmIoOutputClaimants(const vision::Solution& sol, const QVector<QPair<QString, AssemblyDef>>& vecDefs, const QString& strDevice, int nLine);
 
 }   // namespace quartz::assembly

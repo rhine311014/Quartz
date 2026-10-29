@@ -2,6 +2,7 @@
 #include <QCoreApplication>   // 20260930 ZJH P6f：界面文字的翻译
 #include "Logger.h"
 #include "PersistPolicy.h"
+#include "ResponsiveWait.h"   // 20261029 ZJH 审核 A6-4：装配前等写图队列清空的纯等待离开界面线程
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
@@ -178,9 +179,16 @@ QString PersistService::dbPath() const {
 
 void PersistService::beginAssembly(const QString& strRecipe) {
     // 20260927 ZJH 等写图队列清空（评审 v2 R9）：工位已停，不会再有新图；在途令牌全还回来 = 队列里没有旧相机的帧了
-    QElapsedTimer t;
-    t.start();
-    while (m_pInFlightTotal->load() > 0 && t.elapsed() < m_nQuiesceMs) QThread::msleep(10);
+    // 20261029 ZJH 审核 A6-4（HC13 设计 R2-4「停线 / 装配里的纯等待离开界面线程」）：这段只读一个原子量的纯等待包进 ResponsiveWait——
+    // 20261029 ZJH 界面模式下放临时线程、界面线程局部循环里照常重画与走定时器（原来在界面线程上 msleep 轮询最长 m_nQuiesceMs = 5 s，窗口「未响应」）；
+    // 20261029 ZJH 无头、用例、工作线程上就地等，与原来逐字相同。改登记表的那几行（下面）留在调用线程
+    const std::shared_ptr<std::atomic<int>> pInFlight = m_pInFlightTotal;   // 20261029 ZJH 在途总数（按值带进临时线程，不碰 this 的别的成员）
+    const int nQuiesceMs = m_nQuiesceMs;                                    // 20261029 ZJH 最长等多久
+    foundation::ResponsiveWait::run([pInFlight, nQuiesceMs] {
+        QElapsedTimer t;   // 20260927 ZJH 计时
+        t.start();
+        while (pInFlight->load() > 0 && t.elapsed() < nQuiesceMs) QThread::msleep(10);   // 20260927 ZJH 每 10 ms 看一次在途还剩多少
+    });
     if (m_pInFlightTotal->load() > 0) {
         QZ_LOGW("Persist", QStringLiteral("装配前等写图队列清空超时（%1 ms，还有 %2 张在写）：旧相机的池会晚一点放掉")
                                .arg(m_nQuiesceMs).arg(m_pInFlightTotal->load()));
