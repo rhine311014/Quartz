@@ -35,6 +35,11 @@ QVector<abi::FieldDesc> RectifyTool::outputFields() const {
 
 abi::ToolStatus RectifyTool::run(abi::ToolContext& ctx) {
     abi::ResultTable& table = ctx.table();
+    // 20261029 ZJH 全仓审核 A5「违反模块规定」第 1 条（README 新增算子清单第 12 条）：输出图也是声明的输出，每轮开头要清成缺省（不在表里）。
+    // 原先没清：裁剪框被基准推出图外时返回 Ok 但不写 image，单跑沿用上一轮的结果表时下游拿到上一帧的裁剪图还当是这一帧的。
+    // ResultTable 没有单删一个图键的接口，只有 removeNode（删本节点的全部键：标量 / 坐标系 / 图 / 点云）——表里挂着上一轮的输出图时
+    // 整个清掉，紧接着下面再把声明的标量写成缺省。只在有旧图时才清：产线每帧新表，这一句从不触发，不多花一次遍历
+    if (table.hasImage(abi::ResultTable::keyOf(ctx.strNode, QStringLiteral("image")))) table.removeNode(ctx.strNode);   // 20261029 ZJH 清掉上一轮的输出图
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});

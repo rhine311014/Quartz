@@ -40,7 +40,8 @@ private:
     bool                         m_bHasModel = false;
     bool                         m_bParamsEverSet = false;
     QString                      m_strModelMode;                       // 当前这份模型是按哪种模式训的
-    double                       m_dRefRow = 0.0, m_dRefCol = 0.0;     // 训练时模型区域中心的快照 = 模型原点在参考图上的位置
+    double                       m_dRefRow = 0.0, m_dRefCol = 0.0;     // 20261029 ZJH 模型原点在参考图上的位置（发 base 用）：训练域重心的快照；老元数据没有重心时是框中点
+    double                       m_dRoiMidRow = 0.0, m_dRoiMidCol = 0.0;   // 20261029 ZJH 模型框端点中点：.model.json 的 refRow/refCol（模板窗格画框用）
     double                       m_dRefLen1 = 0.0, m_dRefLen2 = 0.0;   // 模型区域半宽/半高：透视四角、叠加框用
     QString                      m_strNoModelReason;
 };

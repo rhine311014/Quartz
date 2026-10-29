@@ -1608,3 +1608,63 @@ TEST_CASE("S-TL-04 / S-TL-14 BV 样例模板（本机有 VSConfig 才跑）：16
     CHECK(n101 == 16);                                                                   // 20261005 ZJH 现场 16 份 101
     CHECK(nRejected == 2);                                                               // 20261005 ZJH 2 份 301
 }
+
+// 20261029 ZJH 全仓审核 P2d1 遗留核实：粗定位建 base 时把 HALCON 匹配给的行列 +0.5 再 VectorAngleToRigid（BvRoughLocateTool.cpp run 写结果段）。
+// P2d1 实测灰度匹配：find_ncc_model 报的位姿本身就是「vector_angle_to_rigid(参考点, 0, 位姿) 再按像素口径变换」的口径，+0.5 反而在 180° 偏 1.41 px。
+// 粗定位的坐标来源同类：区域方式 find_ncc_model、几何方式 find_scaled_shape_model，参考点 slot.dCogRow/Col 是训练域 area_center。
+// 上面两条自搜用例只到 ±10°，(R(θ)−I)·(0.5, 0.5) 在 10° 内每轴不到 0.09 px，落在 0.1 px 容差里照不出口径差；这里用 178° 姿态
+// （口径差约 1.41 px）照：当前图由像素口径的 affine_trans_image 生成（moved()：点 p 精确映到 R(θ)(p−C)+C+t），
+// 主点 x/y 与 base 把参考点 O 映到的位置都必须落在真值 movedPoint(O) 上
+TEST_CASE("A5 核实 粗定位 178° 姿态：区域（NCC）/ 几何（形状）两种方式的主点与 base 都按像素口径落到真值") {
+    ToolRegistry registry;                                                               // 20261029 ZJH 本用例独占的注册表
+    loadPlugins(registry);                                                               // 20261029 ZJH 装插件
+    const QString strDir = tempDir("pixel");                                             // 20261029 ZJH 临时目录
+    DirGuard guard{strDir};                                                              // 20261029 ZJH 用完删
+    const HalconCpp::HImage ref = mainScene();                                           // 20261029 ZJH 训练图
+    const QString strRef = writePng(ref, strDir, "ref.png");                             // 20261029 ZJH 落盘
+    const QPointF ptO(300.3, 241.7), ptA(380.0, 320.5), ptC(310.0, 240.0);               // 20261029 ZJH 参考点、第二点、旋转中心（块中心）
+    const double dTheta = 178.0, dDx = 6.5, dDy = -4.25;                                 // 20261029 ZJH 姿态：屏幕顺时针 178°、平移 (6.5, −4.25)
+    const QPointF ptE = movedPoint(ptC, dTheta, dDx, dDy, ptO);                          // 20261029 ZJH 参考点的真值
+    const QPointF ptEA = movedPoint(ptC, dTheta, dDx, dDy, ptA);                         // 20261029 ZJH 第二点的真值
+    // 20261029 ZJH 两种方式各跑一遍：同一个姿态、同一组真值
+    for (const char* szMode : {"region", "geometry"}) {
+        const std::string strMode(szMode);                                               // 20261029 ZJH doctest 把 const char* 打成地址，转 string 再报
+        CAPTURE(strMode);
+        std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("BvRoughLocate"));   // 20261029 ZJH 被测实例
+        REQUIRE(pTool);
+        ParamSet ps;                                                                     // 20261029 ZJH 参数
+        if (QLatin1String(szMode) == QLatin1String("region")) {
+            ps = regionParams(strRef);                                                   // 20261029 ZJH 主用例的区域模板
+            ps.set("trainAngleLow", 170.0); ps.set("trainAngleHigh", 180.0);             // 20261029 ZJH 训练角罩住 178°
+        } else {
+            ps.set("mode", QStringLiteral("geometry"));                                  // 20261029 ZJH 几何（与几何自搜用例同一组）
+            ps.set("refImage", strRef);
+            ps.set("geoRoi", QVariantMap{{"row", kBlkRow + kBlkH / 2.0}, {"col", kBlkCol + kBlkW / 2.0}, {"phi", 0.0},
+                                         {"len1", kBlkW / 2.0 + 4.0}, {"len2", kBlkH / 2.0 + 4.0}});
+            ps.set("modelPointMode", QStringLiteral("custom"));
+            ps.set("modelPointX", ptO.x()); ps.set("modelPointY", ptO.y());
+            ps.set("secondPoint", true);
+            ps.set("secondPointX", ptA.x()); ps.set("secondPointY", ptA.y());
+            ps.set("searchAngleLow", 170.0); ps.set("searchAngleHigh", 180.0);           // 20261029 ZJH 搜索角罩住 178°
+            ps.set("acceptScore", 0.6);
+        }
+        QString strErr;                                                                  // 20261029 ZJH 错误
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), s8(strErr));
+        Rig rig(moved(ref, ptC, dTheta, dDx, dDy), "粗定位");                            // 20261029 ZJH 当前图 = 转 178° 再平移
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, s8(rig.ctx.strError));
+        REQUIRE_MESSAGE(rig.b("found"), s8(rig.ctx.strError));
+        CHECK(std::abs(rig.d("angle") - dTheta) <= 0.1);                                 // 20261029 ZJH 前提：角度找对了
+        // 20261029 ZJH ① 主点 / 第二点（BV 输出 x / y、aux0）：由 HALCON 报的重心位置推出
+        const double dDevMain = std::hypot(rig.d("x") - ptE.x(), rig.d("y") - ptE.y());          // 20261029 ZJH 主点偏差
+        const double dDevAux = std::hypot(rig.d("aux0x") - ptEA.x(), rig.d("aux0y") - ptEA.y()); // 20261029 ZJH 第二点偏差
+        // 20261029 ZJH ② base：参考图上的 O 按像素口径（transformBasePoint）映到哪
+        REQUIRE(rig.table.hasFrameMat(QStringLiteral("粗定位.base")));
+        const BasePoint bp = transformBasePoint(rig.table.frameMat(QStringLiteral("粗定位.base")), ptO.y(), ptO.x());
+        const double dDevBase = std::hypot(bp.dCol - ptE.x(), bp.dRow - ptE.y());        // 20261029 ZJH base 偏差
+        MESSAGE(strMode << "：主点 (" << rig.d("x") << ", " << rig.d("y") << ") 真值 (" << ptE.x() << ", " << ptE.y() << ") 偏 " << dDevMain
+                       << " px；第二点偏 " << dDevAux << " px；base 映 O 到 (" << bp.dCol << ", " << bp.dRow << ") 偏 " << dDevBase << " px");
+        CHECK(dDevMain < 0.3);                                                           // 20261029 ZJH 口径差就是 1.41 px
+        CHECK(dDevAux < 0.3);
+        CHECK(dDevBase < 0.3);
+    }
+}

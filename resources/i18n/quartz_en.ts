@@ -10788,6 +10788,10 @@
             <source>没有输入图：%1</source>
             <translation>No input image: %1</translation>
         </message>
+        <message>
+            <source>成像质量只收 8 位图（这张是 %1）：削顶 / 压黑电平按 0–255 定，16 位图里装的是 10 / 12 / 16 位不可知、判不出过曝——上游先用预处理第⑥段「按灰度区间缩放到 8 位」按相机量程（例如 12 位填 0–4095）转 8 位</source>
+            <translation>Image quality only accepts 8-bit images (this one is %1): the clipping / crushing levels are on the 0–255 scale, and a 16-bit image may hold 10, 12 or 16 bits, so overexposure cannot be judged. Convert to 8 bit upstream with stage ⑥ of Preprocess, "Scale gray range to 8 bit", using the camera's range (e.g. 0–4095 for 12 bit)</translation>
+        </message>
     </context>
     <context>
         <name>ImageSourceTool</name>
@@ -13791,6 +13795,10 @@
         <message>
             <source>帧平均只支持 byte 图，当前是 %1：请在上游转成 8 位灰度，或把帧平均关掉</source>
             <translation>Frame averaging only supports byte images, but this one is %1: convert it to 8-bit grayscale upstream, or turn frame averaging off</translation>
+        </message>
+        <message>
+            <source>帧平均只支持单通道图，当前是 %1 通道：请在图像源打开「转灰度」，或把帧平均关掉</source>
+            <translation>Frame averaging only supports single-channel images, this one has %1 channels: turn on "Convert to grayscale" in the Image Source, or turn frame averaging off</translation>
         </message>
         <message>
             <source>量区间的区域整个在图外：把框画到图里，或改成整幅里量</source>

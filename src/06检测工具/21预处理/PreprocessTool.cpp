@@ -74,6 +74,15 @@ abi::ToolStatus PreprocessTool::run(abi::ToolContext& ctx) {
                 ctx.strError = QCoreApplication::translate("PreprocessTool", "帧平均只支持 byte 图，当前是 %1：请在上游转成 8 位灰度，或把帧平均关掉").arg(strType);
                 return abi::ToolStatus::ConfigError;
             }
+            // 20261029 ZJH 全仓审核 A5 第 10 条：多通道同样拒绝。GetImagePointer1 只取第 1 通道（R），彩色相机关了「转灰度」时
+            // 前 N−1 帧出原彩图、攒满那一帧起悄悄变成单通道 R 平均图——下游颜色工具从第 N 帧起报「要彩色图」，灰度算子突然改看 R。
+            // 选拒绝不选逐通道累加：改动最小，且与上面「悄悄跳过不如明确拒绝」同一条原则；累加器一字未动，下一帧换回灰度图照常攒
+            const Hlong nChannels = img.CountChannels().L();   // 20261029 ZJH 通道数
+            if (nChannels > 1) {
+                // 20261029 ZJH 彩图：说清是通道数的问题与两种出路
+                ctx.strError = QCoreApplication::translate("PreprocessTool", "帧平均只支持单通道图，当前是 %1 通道：请在图像源打开「转灰度」，或把帧平均关掉").arg(nChannels);
+                return abi::ToolStatus::ConfigError;   // 20261029 ZJH 配置问题，不出图
+            }
             const std::size_t nPixels = static_cast<std::size_t>(nW) * static_cast<std::size_t>(nH);
             // 图幅一变，攒到一半的那组就没有意义了（不同尺寸的帧根本没法逐像素相加）
             if (nW != m_nAccW || nH != m_nAccH || m_vecAcc.size() != nPixels) {

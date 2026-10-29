@@ -2,6 +2,12 @@
 
 ## [2026-10-29]
 
+### 18:45 - 审核修 P2d2：差分比对、成像质量、条件 NaN、帧平均、清输出、粗定位口径
+- **修改文件**: `src/06检测工具/29差分比对/VariationCompareTool.h/.cpp`, `30成像质量/ImageQualityTool.cpp`, `43条件/ConditionTool.cpp`, `21预处理/PreprocessTool.cpp`, `04找圆/FindCircleTool.cpp`, `12拟合直线/FitLineTool.cpp`, `22几何校正/RectifyTool.cpp`, `00公共/DlNode.h`, `48粗定位/BvRoughLocateTool.h/.cpp`（cogPixelOf）, `34形变匹配/DeformableMatchTool.h/.cpp`, `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`, 用例 `TestVariationCompare`、`TestImageQuality`、`TestCondition`、`TestPreprocess`、`TestFindCircle`、`TestFitLine`、`TestRectify`、`TestDlClassify`、`TestBvRoughLocate`、`TestDeformableMatch`
+- **修改类型**: 修改
+- **修改内容**: A5-4 差分比对 applyParams 发现模型基名变了就作废模型下一帧重装；A5-5 run 比对前核 alignByBase 与训练时一致，不一致 ConfigError；A5-7 成像质量非 8 位图 ConfigError（帧不带有效位深，按 65535 换算对 Mono10/12 照样数不到削顶）；A5-9 条件节点数值源非有限值静默不放行；A5-10 帧平均多通道 ConfigError；06 规定 找圆 / 拟合直线 / 几何校正每轮开头清输出、DL 节点 prevModelDir 补 read / toJson；核实粗定位：错不在 +0.5、在坐标来源——HALCON 报的是位姿口径，searchSlot 先把重心换算成实际像素位置（178° 偏差 1.42 px → 修后；±10° 自搜误差 0.07 / 0.09 → 0.018 / 0.014 px）；相邻 形变匹配参考点改训练域重心（老文件兼容）。先红后绿；相邻 18 个用例文件 197 例全绿
+- **关联功能**: 差分比对、成像质量、条件、预处理、找圆、拟合直线、几何校正、DL、粗定位、形变匹配
+
 ### 18:15 - 审核修 P2d1：位置修正角度、灰度匹配参考点、形变匹配第 0 个
 - **修改文件**: `src/06检测工具/17位置修正/FixtureTool.cpp`、`FixtureParams.cpp`, `33灰度匹配/NccMatchTool.h/.cpp`, `34形变匹配/DeformableMatchTool.cpp`, `48粗定位/BvRoughLocateTool.cpp`, `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, 用例 `TestFixture`（⑤）、`TestNccMatch`（A5-6）、`TestDeformableMatch`（A5-8）
 - **修改类型**: 修改

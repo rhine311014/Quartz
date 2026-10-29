@@ -468,3 +468,41 @@ TEST_CASE("Q16c-P4 preprocess gray map: invert, gain / offset, 8-bit scaled / cl
     CHECK(o1 == o2);
     CHECK(o1.value(QStringLiteral("grayMap")).toString() == QStringLiteral("range8"));
 }
+
+// 20261029 ZJH 全仓审核 A5 第 10 条（先红后绿）：帧平均原先只看像素类型（非 byte 拒绝）、不看通道数——彩色相机（图像源关了「转灰度」）
+// + frameAvg ≥ 2 时 GetImagePointer1 只取第 1 通道（R），前 N−1 帧出原彩图，攒满那一帧起悄悄变成单通道 R 平均图，
+// 下游颜色提取 / 颜色识别从第 N 帧起报「要彩色图」，灰度算子突然改看 R 通道。「悄悄跳过不如明确拒绝」那条原则同样适用
+TEST_CASE("预处理 A5-10: 帧平均遇多通道 byte 图要拒绝——不许攒满后悄悄变成只平均第 1 通道的单通道图") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    std::unique_ptr<ITool> pTool = loadPreprocess(registry);                   // 20261029 ZJH 被测实例
+    REQUIRE(pTool);
+    QString strErr;                                                            // 20261029 ZJH applyParams 的拒绝原因
+    ParamSet ps;                                                               // 20261029 ZJH 只开帧平均
+    ps.set("frameAvg", 2);                                                     // 20261029 ZJH 两帧一组：第 2 帧就攒满
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    // 20261029 ZJH 三通道 byte 彩图：R 40、G 120、B 200（三个通道各不相同，混成一个通道一眼可见）
+    HImage hoR, hoG, hoB;                                                      // 20261029 ZJH 三个通道
+    hoR.GenImageConst("byte", 64, 48); hoR = hoR.ScaleImage(0.0, 40.0);        // 20261029 ZJH R
+    hoG.GenImageConst("byte", 64, 48); hoG = hoG.ScaleImage(0.0, 120.0);       // 20261029 ZJH G
+    hoB.GenImageConst("byte", 64, 48); hoB = hoB.ScaleImage(0.0, 200.0);       // 20261029 ZJH B
+    const HImage hoColor = hoR.Compose3(hoG, hoB);                             // 20261029 ZJH 合成三通道彩图
+    REQUIRE(hoColor.CountChannels().L() == 3);                                 // 20261029 ZJH 前提：真是三通道
+    ResultTable tab;                                                           // 20261029 ZJH 同一张表连跑两帧（攒满那一帧是第 2 帧）
+    for (int nFrame = 1; nFrame <= 2; ++nFrame) {
+        CAPTURE(nFrame);
+        ToolStatus st = ToolStatus::Ok;                                        // 20261029 ZJH 本帧状态
+        QString strRunErr;                                                     // 20261029 ZJH 本帧报文
+        const HImage hoOut = runOnce(pTool.get(), tab, hoColor, &st, &strRunErr);   // 20261029 ZJH 跑一帧
+        INFO("第 " << nFrame << " 帧：状态 " << static_cast<int>(st) << "，报文 " << strRunErr.toStdString()
+             << "，输出通道数 " << (hoOut.IsInitialized() ? hoOut.CountChannels().L() : -1));
+        // 20261029 ZJH 关键判据：两帧都明确拒绝（修前第 1 帧 Ok 出彩图、第 2 帧 Ok 出单通道 R 平均图）
+        CHECK(st == ToolStatus::ConfigError);
+        CHECK(strRunErr.contains(QStringLiteral("通道")));                     // 20261029 ZJH 说清是通道数的问题
+    }
+    // 20261029 ZJH 关掉帧平均：同一张彩图原样放行（拒绝只针对帧平均，不是不收彩图）
+    ps.set("frameAvg", 1);                                                     // 20261029 ZJH 关帧平均
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tabOff;                                                        // 20261029 ZJH 新表
+    const HImage hoOff = runOnce(pTool.get(), tabOff, hoColor);                // 20261029 ZJH 必须 Ok（runOnce 内 REQUIRE）
+    CHECK(hoOff.CountChannels().L() == 3);                                     // 20261029 ZJH 彩图原样出去
+}

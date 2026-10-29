@@ -24,6 +24,7 @@ struct DlCommonParams {
     DlDevice device = DlDevice::Auto;                        // 推理设备
     bool     bWhole = true;                                  // 检测区域 = 全图
     DlRect1  roi;                                            // 矩形检测框（标准件坐标，含两端）
+    QString  strPrevModelDir;                                // 20261029 ZJH 上一版交付包目录（只给界面的部署 / 退回用，推理不读）
 
     // 20260930 ZJH 共用的五个参数规格：交付包、设备（模型组）；检测区域、检测框（区域组）；输入图键（专家档）
     static void appendSpecs(QVector<abi::ParamSpec>& v) {
@@ -52,7 +53,9 @@ struct DlCommonParams {
         v.push_back(roi);
         v.push_back(spec("imageFrom", "输入图键", T::Expert, "输入", P::Text, QStringLiteral("图像源.image")));
         // 20261027 ZJH A4（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md 裁定 A4-5）：部署新模型时记下上一版，「退回上一版」两者互换。
-        // 只给界面的部署 / 退回用，推理不读它（不进 read）
+        // 只给界面的部署 / 退回用，推理不读它
+        // 20261029 ZJH 全仓审核 A5「违反模块规定」第 2 条（README 新增算子清单第 8 条）：原先「不进 read」、toJson 也不写——
+        // 走 ITool::save / load 的存盘一存再打开就退回空。现在 read / toJson 都带上（推理照旧不读它）
         abi::ParamSpec prev = spec("prevModelDir", "上一版模型", T::Expert, "模型", P::Folder, QString());
         prev.strTip = QStringLiteral("部署新模型时自动记下的上一版交付包目录；「样本」页的「退回上一版」把它与「模型交付包」互换。手改没有必要");
         v.push_back(prev);
@@ -67,6 +70,7 @@ struct DlCommonParams {
         const QVariantMap m = c.value(QStringLiteral("roi")).toMap();
         roi.dR1 = m.value(QStringLiteral("r1")).toDouble(); roi.dC1 = m.value(QStringLiteral("c1")).toDouble();
         roi.dR2 = m.value(QStringLiteral("r2")).toDouble(); roi.dC2 = m.value(QStringLiteral("c2")).toDouble();
+        strPrevModelDir = c.value(QStringLiteral("prevModelDir")).toString();   // 20261029 ZJH 上一版模型（规格第 8 条三处之 fromSet）
     }
     void toJson(QJsonObject& o) const {
         o.insert(QStringLiteral("imageFrom"), strImageFrom);
@@ -75,6 +79,7 @@ struct DlCommonParams {
         o.insert(QStringLiteral("region"), bWhole ? QStringLiteral("whole") : QStringLiteral("rect"));
         o.insert(QStringLiteral("roi"), QJsonObject{{QStringLiteral("r1"), roi.dR1}, {QStringLiteral("c1"), roi.dC1},
                                                     {QStringLiteral("r2"), roi.dR2}, {QStringLiteral("c2"), roi.dC2}});
+        o.insert(QStringLiteral("prevModelDir"), strPrevModelDir);   // 20261029 ZJH 上一版模型（规格第 8 条三处之 toJson）
     }
 };
 

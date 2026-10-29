@@ -86,6 +86,9 @@ abi::ToolStatus ConditionTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("sourceText"), {strText});
     // 20260927 ZJH 空文本静默不放行：形状匹配没找到时模板名是空串——「不等于 正面」若因此放行，就会在单位基准上量出一片红
     if (strText.isEmpty()) return abi::ToolStatus::Ok;
+    // 20261029 ZJH 全仓审核 A5 第 9 条：数值型源值是 NaN / ±Inf（这一件没量到，例如「斑点.areaMax」「找圆.diameter」）与空文本同一类——
+    // 静默不放行。原先 toString() 得 "nan" 非空、绕过上一条：「为真」里 NaN != 0 为真、「不等于 X」里 |NaN − X| 的比较为假，两档都放行
+    if (isNumericType(v.typeId()) && !std::isfinite(v.toDouble())) return abi::ToolStatus::Ok;   // 20261029 ZJH 保守值（不放行）开头已写
     bool bPass = false;   // 放不放行
     switch (op) {
     case ConditionOp::IsTrue:

@@ -72,6 +72,18 @@ QPointF moveByCog(const QPointF& ptCogNow, double dThetaDeg, double dScale, cons
     return bv::followPoint(ptCogNow, dThetaDeg, ptCogRef, ptScaled);   // 20261005 ZJH 再刚体搬运（followPoint 不乘尺度）
 }
 
+// 20261029 ZJH 全仓审核 P2d1 遗留核实（178° 实测）：HALCON 匹配报的 (row, col, φ[, s]) 是「vector_angle_to_rigid(参考重心, 0, 位姿)（再绕位姿缩放）」
+// 这个**生成当前图的矩阵**的口径——它把参考重心按 point_2d 搬过去，而参考重心那个像素在当前图上的**物理位置**要按像素口径
+// （affine_trans_pixel，即 abi::transformBasePoint）过同一个矩阵，两者差 (s·R(φ) − I)·(0.5, 0.5)：10° 内每轴不到 0.09 px，180° 约 1.41 px。
+// 主点 / 第二点 / 匹配框都由重心位置经 followPoint 推出、base 也按「像素位置 +0.5」建矩阵，所以在源头换算一次，下游全部对上
+// （换算后 base 恰好等于这个位姿矩阵本身——与 33灰度匹配 P2d1「直接用位姿、不 +0.5」殊途同归）。dPhiRad 是 HALCON 角（逆时针正）
+abi::BasePoint cogPixelOf(double dCogRefRow, double dCogRefCol, double dRow, double dCol, double dPhiRad, double dScale) {
+    HalconCpp::HHomMat2D hoPose;                                                         // 20261029 ZJH HALCON 位姿对应的矩阵
+    hoPose.VectorAngleToRigid(dCogRefRow, dCogRefCol, 0.0, dRow, dCol, dPhiRad);         // 20261029 ZJH 参考重心 → 报的位置、转 φ
+    if (dScale != 1.0) hoPose = hoPose.HomMat2dScale(dScale, dScale, dRow, dCol);        // 20261029 ZJH 几何方式带尺度：绕报的位置缩放
+    return abi::transformBasePoint(hoPose, dCogRefRow, dCogRefCol);                      // 20261029 ZJH 参考重心那个像素的像素口径落点
+}
+
 // 20261005 ZJH 一组点的轴对齐外接框（BV 的 m_MatchRect = 匹配仿射框的外接框，清晰度复核在它上面算）
 bv::BvRect boundingRectOf(const QVector<QPointF>& vecPts) {
     bv::BvRect r;                                                  // 20261005 ZJH 输出
@@ -672,7 +684,9 @@ BvRoughLocateTool::Attempt BvRoughLocateTool::searchSlot(int j, const bv::BvRoug
                     const double dMid = (cfg.dTrainAngleLow + cfg.dTrainAngleHigh) * 0.5;   // 20261005 ZJH 中点
                     dTheta -= dPeriod * std::floor((dTheta - dMid + dPeriod * 0.5) / dPeriod);   // 20261005 ZJH 折进 [mid−p/2, mid+p/2)
                 }
-                h.dCogX = htCol[i].D(); h.dCogY = htRow[i].D();            // 20261005 ZJH 训练域重心在当前图的位置
+                // 20261005 ZJH 训练域重心在当前图的位置。20261029 ZJH 换成像素口径的物理位置（HALCON 报的是矩阵口径，见 cogPixelOf）
+                const abi::BasePoint ptCogPx = cogPixelOf(slot.dCogRow, slot.dCogCol, htRow[i].D(), htCol[i].D(), htAng[i].D(), 1.0);
+                h.dCogX = ptCogPx.dCol; h.dCogY = ptCogPx.dRow;            // 20261029 ZJH x = 列、y = 行
                 const QPointF ptCogNow(h.dCogX, h.dCogY);                  // 20261005 ZJH 同上
                 const QPointF ptMain = bv::followPoint(ptCogNow, dTheta, ptCogRef, ptModel);   // 20261005 ZJH 参考点 P = P_cog + R(θ)(O − cog)
                 h.dX = ptMain.x(); h.dY = ptMain.y();                      // 20261005 ZJH 主点
@@ -703,7 +717,9 @@ BvRoughLocateTool::Attempt BvRoughLocateTool::searchSlot(int j, const bv::BvRoug
                 Hit h;                                                     // 20261005 ZJH 一个候选
                 const double dTheta = -htAng[i].D() * kRadToDeg;           // 20261005 ZJH θ_BV = −φ_HALCON
                 h.dScale = htScale[i].D();                                 // 20261005 ZJH 缩放
-                h.dCogX = htCol[i].D(); h.dCogY = htRow[i].D();            // 20261005 ZJH 重心位置
+                // 20261005 ZJH 重心位置。20261029 ZJH 换成像素口径的物理位置（含尺度，见 cogPixelOf）
+                const abi::BasePoint ptCogPx = cogPixelOf(slot.dCogRow, slot.dCogCol, htRow[i].D(), htCol[i].D(), htAng[i].D(), h.dScale);
+                h.dCogX = ptCogPx.dCol; h.dCogY = ptCogPx.dRow;            // 20261029 ZJH x = 列、y = 行
                 const QPointF ptCogNow(h.dCogX, h.dCogY);                  // 20261005 ZJH 同上
                 const QPointF ptMain = moveByCog(ptCogNow, dTheta, h.dScale, ptCogRef, ptModel);   // 20261005 ZJH 参考点随模型一起缩放
                 h.dX = ptMain.x(); h.dY = ptMain.y();                      // 20261005 ZJH 主点
@@ -1023,6 +1039,8 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
                 HalconCpp::HHomMat2D hoInst;                               // 20261005 ZJH 这个结果的位姿
                 // 20261005 ZJH 匹配方式：参考图 → 当前图的刚体（重心对重心、旋转 φ = −θ），坐标 +0.5 换到像素口径——下游经 transformBasePoint
                 // （affine_trans_pixel）消费，这样参考图上的参考点 O 精确落到输出的 P（位置修正节点同一口径）。不含尺度（BV 子工具随动不乘尺度）。
+                // 20261029 ZJH 全仓审核 P2d1 遗留核实：+0.5 的前提是 dCogX/Y 是重心像素的**物理位置**——searchSlot 已按 cogPixelOf 把 HALCON 报的
+                // 矩阵口径位置换算过来（原先直接用 HALCON 值，主点与 base 在 178° 一起偏 1.42 px，TestBvRoughLocate「A5 核实」）
                 // 固定点：子工具停在训练时画的绝对位置（06 §1.6(f)）= 单位阵
                 // 20261029 ZJH 全仓审核 A5「违反模块规定」第 3 条：README「17位置修正」节要求算子里的 HALCON 调用一律
                 // try/catch (HException&) 转 Failed；原先这里裸在 run() 里（run 整体没有 try），异常会直接冒出插件边界。

@@ -94,7 +94,17 @@ bool VariationCompareTool::applyParams(const abi::ParamSet& params, QString* pEr
     m_nLastFinish = next.finishRequest();
     m_nLastClear = next.clearRequest();
     m_nLastFolder = next.folderTrainRequest();
+    const QString strOldStem = assetStem();   // 20261029 ZJH 改参前的资产基名（此刻 m_params 还是旧的）
     m_params = next;
+    // 20261029 ZJH 全仓审核 A5 第 4 条：同一实例热改 modelFile（属性表改参 → StationRunner::setParam → 原实例 applyParams，不重建实例）。
+    // run() 里的装载条件以 !m_bReady 打头，内存里已有模型时「基名变了才重试」永远到不了——界面显示新路径，节点照旧拿上一份模型比。
+    // 基名变了就作废当前模型（含没完成的训练态：类注释「中途换参数就没了」）并忘掉装载记录，下一帧按新基名走装载
+    // （与灰度匹配 / 形变匹配 applyParams 的 bSourceChanged 同一条裁定）。第一次 apply 时还没有模型，不必作废
+    if (m_bParamsEverSet && assetStem() != strOldStem) {
+        resetModel();               // 20261029 ZJH 旧模型作废：m_bReady / m_bTraining 都回到假
+        m_strLoadedFrom.clear();    // 20261029 ZJH 忘掉「已试过哪个基名」，下一帧必定按新基名试装
+        m_strLoadError.clear();     // 20261029 ZJH 旧基名的装载失败原因不再适用（新基名为空时报「尚未示教」）
+    }
     m_bParamsEverSet = true;
     return true;
 }
@@ -347,6 +357,7 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
         }
         // 20260913 ZJH 没有内存里的模型、又给了模型文件 ⇒ 试着装载。**只试一次**：
         // 失败了每帧重试既慢又刷屏，基名变了才重试（配方换型时正好会变）
+        // 20261029 ZJH 全仓审核 A5 第 4 条：内存里已有模型时基名变了，由 applyParams 先作废模型、清掉 m_strLoadedFrom，这里才走得到
         if (!m_bReady && !m_bTraining && !m_params.modelFile().isEmpty() && m_strLoadedFrom != assetStem()) {
             m_strLoadedFrom = assetStem();
             m_strLoadError.clear();
@@ -362,6 +373,17 @@ abi::ToolStatus VariationCompareTool::run(abi::ToolContext& ctx) {
                                ? m_strLoadError
                                : QCoreApplication::translate("VariationCompareTool", "尚未示教：请先送 OK 件点「训练」，或填训练文件夹");
             return abi::ToolStatus::ConfigError;
+        }
+        // 20261029 ZJH 全仓审核 A5 第 5 条：训练与比对必须在同一个坐标系里。loadAssets 只在首装时核这一条，模型就绪之后再切
+        // 「按基准摆正」，上面已按新开关处理了输入图、而模型还是旧坐标系里的——满屏假差异或校正两次，表现像「零件真的不一样」。
+        // 这里每帧比对前与模型训练 / 落盘时的开关核一次（m_bModelAlignByBase 在完成训练、文件夹训练、装载三处记下），不一致就拒绝；
+        // 不作废模型：切回来即可照常比对。文案与 loadAssets 那句逐字相同（同一条译文）
+        if (m_bModelAlignByBase != m_params.alignByBase()) {
+            ctx.strError = QCoreApplication::translate("VariationCompareTool", "模型是在「按基准摆正 = %1」下训练的，当前设置是 %2："
+                                             "训练与比对必须在同一个坐标系里，请改回来或重新示教")
+                                   .arg(m_bModelAlignByBase ? QCoreApplication::translate("VariationCompareTool", "开") : QCoreApplication::translate("VariationCompareTool", "关"),
+                                        m_params.alignByBase() ? QCoreApplication::translate("VariationCompareTool", "开") : QCoreApplication::translate("VariationCompareTool", "关"));   // 20261029 ZJH 训练时 / 当前的开关
+            return abi::ToolStatus::ConfigError;   // 20261029 ZJH 配置问题：不出读数（开头已写好「没量到」与不通过）
         }
         if (nImgW != m_nModelW || nImgH != m_nModelH) {
             ctx.strError = QCoreApplication::translate("VariationCompareTool", "图幅与模型不符（模型 %1×%2，本帧 %3×%4）：差分模型与图幅死绑，"

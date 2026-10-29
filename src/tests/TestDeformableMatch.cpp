@@ -826,3 +826,112 @@ TEST_CASE("形变匹配·透视 A5-8: 第 0 个实例的四角仿射逼近失败
     REQUIRE(lstPose0.size() == 6);
     for (const QVariant& v : lstPose0) CHECK(std::isnan(v.toDouble()));        // 20261029 ZJH 六个 NaN
 }
+
+// 20261029 ZJH 全仓审核 P2d1 相邻项（A5 第 6 条同款，先红后绿）：形变匹配的参考点原先取模型框的端点中点 (r1+r2)/2——HALCON 形变模型的
+// 原点是**训练域重心**（模型框离散成像素区域后的 area_center），框坐标带小数（界面拖框）时两者差零点几像素，base 整体平移。
+// 灰度匹配在 P2d1 已改成训练域重心（.model.json 新键 cogRow/cogCol，老文件照旧用框中点），这里照同一修法：
+// ① 小数框、件没动 ⇒ base 恒等（局部 / 透视两档；描述符档定位精度约 2 px，分辨不出零点几像素，不在此照）；
+// ② 落盘 cogRow/cogCol = 重心，refRow/refCol 仍是框中点（模板窗格按它 ± refLen 画框）；③ 老元数据没有 cogRow/cogCol 照旧用框中点
+TEST_CASE("形变匹配 A5-6 同款: 参考点 = 训练域重心（小数框件没动时 base 恒等）；落盘 cogRow/cogCol；老 .model.json 照旧用框中点") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    loadPlugins(registry);                                                     // 20261029 ZJH 装插件
+    const QString strDir = tempDir("cog");                                     // 20261029 ZJH 临时目录，DirGuard 收尾删除
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");                // 20261029 ZJH 参考图
+    synthChip().WriteImage("png", 0, strRef.toStdString().c_str());            // 20261029 ZJH 合成芯片落盘
+    // 20261029 ZJH 小数框：HALCON 把它离散成像素区域，模型原点 = 该区域重心，与端点中点不同
+    const double dR1 = 50.4, dC1 = 50.4, dR2 = 160.0, dC2 = 160.0;            // 20261029 ZJH 小数框
+    const double dMidRow = (dR1 + dR2) * 0.5, dMidCol = (dC1 + dC2) * 0.5;    // 20261029 ZJH 端点中点
+    double dCogRow = 0.0, dCogCol = 0.0;                                       // 20261029 ZJH 离散后区域的重心
+    {
+        HRegion hoBox;                                                         // 20261029 ZJH 与算子训练时同一个构造
+        hoBox.GenRectangle1(dR1, dC1, dR2, dC2);
+        hoBox.AreaCenter(&dCogRow, &dCogCol);                                  // 20261029 ZJH 重心
+    }
+    MESSAGE("小数框端点中点 (" << dMidRow << ", " << dMidCol << ")，训练域重心 (" << dCogRow << ", " << dCogCol << ")");
+    // 20261029 ZJH 分辨力自证：两者至少差 0.2 px，否则下面的判据对「取中点还是取重心」没有分辨力
+    REQUIRE(std::hypot(dCogRow - dMidRow, dCogCol - dMidCol) >= 0.2);
+    // 20261029 ZJH 局部、透视两档逐个照（各自一份模型文件）
+    for (const char* szMode : {"local", "planar"}) {
+        const std::string strModeName(szMode);                                 // 20261029 ZJH doctest 把 const char* 打成地址，转 string 再报
+        CAPTURE(strModeName);
+        const QString strStem = strDir + QStringLiteral("/chip_") + QLatin1String(szMode);   // 20261029 ZJH 资产基名
+        const QString strModel = strStem + QStringLiteral(".dfm");             // 20261029 ZJH 模型文件
+        const QString strJson = strStem + QStringLiteral(".model.json");       // 20261029 ZJH 它的元数据
+        ParamSet ps;                                                           // 20261029 ZJH 训练参数
+        ps.set("mode", QString::fromLatin1(szMode));
+        ps.set("refImage", strRef); ps.set("modelFile", strModel);
+        ps.set("modelRoi", roi(dR1, dC1, dR2, dC2));
+        ps.set("angleStart", -20.0); ps.set("angleExtent", 40.0);
+        ps.set("minScore", 0.4);
+        QString strErr;                                                        // 20261029 ZJH applyParams 的拒绝原因
+        double dFoundRow = 0.0, dFoundCol = 0.0;                               // 20261029 ZJH 件没动时找到的位置（③ 要用）
+        {
+            // 20261029 ZJH ① 新训：件没动 ⇒ base 恒等
+            std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("DeformableMatch"));   // 20261029 ZJH 被测实例
+            REQUIRE(pTool);
+            REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());   // 20261029 ZJH 第一次 apply 当场训并落盘
+            Rig rig(synthChip());                                              // 20261029 ZJH 当前图 = 参考图本身（件没动）
+            REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+            REQUIRE(rig.b("found"));
+            dFoundRow = rig.d("row"); dFoundCol = rig.d("col");                // 20261029 ZJH 记下找到的位置
+            // 20261029 ZJH 前提：HALCON 报的位置就是训练域重心（不是端点中点）——修前修后都成立，是下面判据的依据
+            INFO("找到 (" << dFoundRow << ", " << dFoundCol << ")");
+            CHECK(std::hypot(dFoundRow - dCogRow, dFoundCol - dCogCol) < 0.1);
+            // 20261029 ZJH 关键判据：件没动 ⇒ base 应为恒等，参考图上任一点映回自己（原先整体平移「重心 − 中点」）
+            const BasePoint pt = transformBasePoint(rig.table.frameMat(QStringLiteral("形变匹配.base")), 90.0, 130.0);
+            const double dDev = std::hypot(pt.dRow - 90.0, pt.dCol - 130.0);  // 20261029 ZJH 偏差
+            INFO("件没动时 base 把 (90,130) 映到 (" << pt.dRow << ", " << pt.dCol << ")，偏差 " << dDev << " px");
+            CHECK(dDev < 0.1);
+            // 20261029 ZJH 逐实例位姿 bases[0] 同一口径
+            const QVariantList lstBases = rig.lst("bases");                    // 20261029 ZJH 逐实例位姿
+            REQUIRE(lstBases.size() == 1);
+            const BasePoint ptInst = transformBasePoint(homFromTuple(lstBases[0].toList()), 90.0, 130.0);
+            CHECK(std::hypot(ptInst.dRow - 90.0, ptInst.dCol - 130.0) < 0.1);
+        }
+        {
+            // 20261029 ZJH ② 落盘：新键 cogRow/cogCol = 重心；refRow/refCol 语义不变（框中点，模板窗格按它画模型框）
+            QFile f(strJson);
+            REQUIRE(f.open(QIODevice::ReadOnly));
+            const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();   // 20261029 ZJH 元数据
+            CHECK(o.contains(QStringLiteral("cogRow")));
+            CHECK(o.contains(QStringLiteral("cogCol")));
+            CHECK(o.value(QStringLiteral("cogRow")).toDouble() == doctest::Approx(dCogRow));
+            CHECK(o.value(QStringLiteral("cogCol")).toDouble() == doctest::Approx(dCogCol));
+            CHECK(o.value(QStringLiteral("refRow")).toDouble() == doctest::Approx(dMidRow));
+            CHECK(o.value(QStringLiteral("refCol")).toDouble() == doctest::Approx(dMidCol));
+        }
+        {
+            // 20261029 ZJH ③ 兼容：把元数据改回老格式（去掉 cogRow/cogCol，修前训出来的就是这个样子），新实例只给 modelFile 装
+            QJsonObject o;                                                     // 20261029 ZJH 元数据
+            {
+                QFile f(strJson);
+                REQUIRE(f.open(QIODevice::ReadOnly));
+                o = QJsonDocument::fromJson(f.readAll()).object();
+            }
+            o.remove(QStringLiteral("cogRow"));
+            o.remove(QStringLiteral("cogCol"));
+            {
+                QFile f(strJson);
+                REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+                REQUIRE(f.write(QJsonDocument(o).toJson()) > 0);
+            }
+            std::unique_ptr<ITool> pOld = registry.create(QStringLiteral("DeformableMatch"));   // 20261029 ZJH 老元数据的实例
+            REQUIRE(pOld);
+            ParamSet psOld;                                                    // 20261029 ZJH 只给模式与模型文件
+            psOld.set("mode", QString::fromLatin1(szMode));
+            psOld.set("modelFile", strModel);
+            psOld.set("angleStart", -20.0); psOld.set("angleExtent", 40.0);
+            psOld.set("minScore", 0.4);
+            REQUIRE_MESSAGE(pOld->applyParams(psOld, &strErr), strErr.toStdString());
+            Rig rig(synthChip());                                              // 20261029 ZJH 件没动
+            REQUIRE_MESSAGE(pOld->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+            REQUIRE(rig.b("found"));
+            // 20261029 ZJH 老口径：参考点 = 框中点 ⇒ base 把框中点映到找到的位置（与修前逐字相同的平移）
+            const BasePoint pt = transformBasePoint(rig.table.frameMat(QStringLiteral("形变匹配.base")), dMidRow, dMidCol);
+            INFO("老元数据：base 把框中点映到 (" << pt.dRow << ", " << pt.dCol << ")，找到的位置 (" << rig.d("row") << ", " << rig.d("col") << ")");
+            CHECK(std::abs(pt.dRow - rig.d("row")) < 1e-2);                    // 20261029 ZJH 只容浮点噪声与仿射逼近的残差
+            CHECK(std::abs(pt.dCol - rig.d("col")) < 1e-2);
+        }
+    }
+}

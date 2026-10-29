@@ -72,6 +72,18 @@ abi::ToolStatus ImageQualityTool::run(abi::ToolContext& ctx) {
     }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
+        // 20261029 ZJH 全仓审核 A5 第 7 条：只收 8 位图。削顶 / 压黑电平按 0–255 定（highLevel 上限钉在 255），16 位图照样
+        // threshold(highLevel, 255) 时，12 位相机满幅 4095 的削顶像素一个都数不进来——过曝图判成零削顶合格，闸门静默放行。
+        // 不按 uint2 满量程 65535 换算：帧不带有效位深（FrameBuilder 把 Mono10 / 12 / 16 都装进低位对齐的 uint2），
+        // 按 65535 换算对最常见的 Mono10/12 照样数不到削顶。所以明确拒绝（同 51颜色识别），报文说清去预处理第⑥段按相机量程转 8 位
+        const QString strType = QString::fromUtf8(img.GetImageType()[0].S().Text());   // 20261029 ZJH 像素类型（多通道取第 1 个，各通道同型）
+        if (strType != QLatin1String("byte")) {
+            // 20261029 ZJH 非 8 位：配置问题（上游没转位深），开头已把读数写成 NaN、不通过
+            ctx.strError = QCoreApplication::translate("ImageQualityTool", "成像质量只收 8 位图（这张是 %1）：削顶 / 压黑电平按 0–255 定，"
+                                                       "16 位图里装的是 10 / 12 / 16 位不可知、判不出过曝——上游先用预处理第⑥段"
+                                                       "「按灰度区间缩放到 8 位」按相机量程（例如 12 位填 0–4095）转 8 位").arg(strType);
+            return abi::ToolStatus::ConfigError;   // 20261029 ZJH 拒绝，不出读数
+        }
         const double dWidth = static_cast<double>(img.Width()), dHeight = static_cast<double>(img.Height());
         const PlacedRoi p = placeRoi(m_params.roi(), ctx.hoBase);
         // 出图预检在生成区域之前：ROI 完全在图外时不必再算，直接判业务 NG

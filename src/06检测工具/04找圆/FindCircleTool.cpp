@@ -27,6 +27,11 @@ abi::ToolStatus FindCircleTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("diameter"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("roundness"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("rms"), {dNaN});   // 20261012 ZJH Q6-T5：拟合失败 / 内点不足时留 NaN
+    // 20261029 ZJH 全仓审核 A5「违反模块规定」第 1 条（README 新增算子清单第 12 条）：圆心与半径原先没清——BadInput 与 HALCON 异常
+    // 两条早退路径会留下上一轮的圆，单跑沿用上一轮的结果表时下游（位置修正、几何运算）读到的是旧圆
+    table.setScalar(ctx.strNode, QStringLiteral("row"), {dNaN});      // 20261029 ZJH 圆心行：没量到
+    table.setScalar(ctx.strNode, QStringLiteral("col"), {dNaN});      // 20261029 ZJH 圆心列：没量到
+    table.setScalar(ctx.strNode, QStringLiteral("radius"), {dNaN});   // 20261029 ZJH 半径：没量到
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("FindCircleTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());

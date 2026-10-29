@@ -58,6 +58,7 @@ private:
     int   m_nTrainCount = 0;
     Hlong m_nModelW = 0, m_nModelH = 0;
     // 20260913 ZJH 落盘时的 alignByBase：训练与比对必须在同一个坐标系里，装载时不一致就拒绝
+    // 20261029 ZJH 全仓审核 A5 第 5 条：run() 每帧比对前也与它核一次（模型就绪后在属性表里切开关同样拒绝）
     bool    m_bModelAlignByBase = false;
     // 装载只试一次：失败了每帧重试既慢又刷屏。基名变了才重试
     QString m_strLoadedFrom;

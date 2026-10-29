@@ -191,3 +191,38 @@ TEST_CASE("Q6-T5 FindCircle rms: true circle ~0, 6-lobe sine ~A/sqrt2, outliers 
     CHECK(dBumpRoundness > 5.0);                   // 圆度仍按全部检出点：凸起看得见（口径不变）
     CHECK(scalarOf("找圆.radius") == doctest::Approx(40.0).epsilon(0.02));   // 圆本身没被凸起带偏
 }
+
+// 20261029 ZJH 全仓审核 A5「违反模块规定」第 1 条（README 新增算子清单第 12 条，先红后绿）：每轮开头先把声明的输出清成缺省。
+// 找圆开头原先只清了 diameter / roundness / rms，row / col / radius 没清——BadInput（没输入图）与 HALCON 异常两条早退路径会留下
+// 上一轮的圆心 / 半径，单跑沿用上一轮的结果表时，下游位置修正、几何运算读到的是上一轮的圆。用例照「单跑沿用旧表」：
+// 同一张表先成功跑一轮，再让它早退（输入图键指向没有的图 ⇒ BadInput），断言输出已不是上一轮的值
+TEST_CASE("找圆 A5-规定1: 早退路径不留上一轮的圆心 / 半径（单跑沿用旧表）") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    std::unique_ptr<ITool> pTool = loadFindCircle(registry);                   // 20261029 ZJH 被测实例
+    REQUIRE(pTool);
+    ParamSet ps;                                                               // 20261029 ZJH 与第一条用例同一个圆
+    ps.set("circleRoi", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"radius", 42.0}});
+    QString strErr;                                                            // 20261029 ZJH applyParams 的拒绝原因
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable table;                                                         // 20261029 ZJH 两轮共用一张表（单跑沿用旧表）
+    table.setImage("图像源", "image", discImage(100.0, 100.0));
+    RunContext rc; rc.pTable = &table;                                         // 20261029 ZJH 运行上下文
+    ToolContext ctx(rc); ctx.strNode = "找圆";                                 // 20261029 ZJH 节点名
+    // 20261029 ZJH 第一轮成功：圆心、半径都是有限值（前提）
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    REQUIRE(std::isfinite(table.scalar("找圆.row")[0].toDouble()));
+    REQUIRE(std::isfinite(table.scalar("找圆.radius")[0].toDouble()));
+    // 20261029 ZJH 第二轮早退：输入图键改成一张没有的图 ⇒ BadInput
+    ps.set("imageFrom", QStringLiteral("没有.image"));                         // 20261029 ZJH 表里没有这个键
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::BadInput);
+    // 20261029 ZJH 关键判据：声明的输出全是缺省（NaN），不是上一轮的圆
+    for (const char* szKey : {"row", "col", "radius", "diameter", "roundness", "rms"}) {
+        const std::string strKey(szKey);                                       // 20261029 ZJH doctest 把 const char* 打成地址，转 string 再报
+        CAPTURE(strKey);
+        const QVariantList lst = table.scalar(QStringLiteral("找圆.") + QLatin1String(szKey));   // 20261029 ZJH 这一项
+        REQUIRE(lst.size() == 1);                                              // 20261029 ZJH 标量单值
+        CHECK(std::isnan(lst[0].toDouble()));                                  // 20261029 ZJH 没量到
+    }
+    CHECK_FALSE(table.scalar("找圆.ok")[0].toBool());                          // 20261029 ZJH 不通过
+}

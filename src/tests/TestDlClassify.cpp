@@ -273,3 +273,45 @@ TEST_CASE("P7b 深度学习分类: 检测框跟着基准——矩形模式画框
         CHECK(pTool->run(r.ctx) == ToolStatus::Timeout);
     }
 }
+
+// 20261029 ZJH 全仓审核 A5「违反模块规定」第 2 条（README 新增算子清单第 8 条，先红后绿）：参数三处要同时改——specs / fromSet / toJson。
+// prevModelDir（「上一版模型」，部署时自动记下）进了三个 DL 节点共用的 specs（DlNode.h），可 read() 不读、toJson() 不写：
+// 走 ITool::save / load 的存盘一存再打开就退回空。遍历 paramSpecs() 钉住「每个声明过的键都活着回来」，三个 DL 节点逐个跑
+TEST_CASE("A5-规定2 三个深度学习节点: 规格里每个键都进 save()、load(save()) 恒等——含「上一版模型」prevModelDir") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    std::unique_ptr<ITool> pFirst = loadDlClassify(registry);                  // 20261029 ZJH 顺带把全部插件装进注册表
+    REQUIRE(pFirst);
+    // 20261029 ZJH 三个 DL 节点共用 DlCommonParams，逐个照
+    for (const char* szType : {"DlClassify", "DlAnomaly", "DlSegment"}) {
+        const std::string strType(szType);                                     // 20261029 ZJH doctest 把 const char* 打成地址，转 string 再报
+        CAPTURE(strType);
+        std::unique_ptr<ITool> pTool = registry.create(QString::fromLatin1(szType));   // 20261029 ZJH 被测实例
+        REQUIRE(pTool);
+        // 20261029 ZJH 共用参数全给非缺省值：与缺省相同的话，即使 toJson 漏写，读回来也会被填缺省「碰巧相等」
+        ParamSet ps;                                                           // 20261029 ZJH 参数
+        ps.set("modelDir", QStringLiteral("models/v2"));                       // 20261029 ZJH 当前交付包
+        ps.set("prevModelDir", QStringLiteral("models/v1"));                   // 20261029 ZJH 上一版（本条要钉的键）
+        ps.set("device", QStringLiteral("cpu"));
+        ps.set("region", QStringLiteral("rect"));
+        ps.set("roi", rect1(10, 20, 110, 220));
+        ps.set("imageFrom", QStringLiteral("甲.image"));
+        QString strErr;                                                        // 20261029 ZJH applyParams 的拒绝原因
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        QJsonObject oSaved;                                                    // 20261029 ZJH 第一次存
+        pTool->save(oSaved);
+        // 20261029 ZJH 关键判据 1：上一版模型存下来了，值不变
+        CHECK(oSaved.value(QStringLiteral("prevModelDir")).toString() == QStringLiteral("models/v1"));
+        // 20261029 ZJH 存 → 新实例读 → 再存：逐键一致
+        std::unique_ptr<ITool> pBack = registry.create(QString::fromLatin1(szType));   // 20261029 ZJH 新实例
+        REQUIRE(pBack);
+        pBack->load(oSaved);
+        QJsonObject oAgain;                                                    // 20261029 ZJH 第二次存
+        pBack->save(oAgain);
+        CHECK(oAgain == oSaved);
+        // 20261029 ZJH 关键判据 2：规格里每个键都进了存盘（新加参数漏了 toJson 这里就红）
+        for (const ParamSpec& s : pTool->paramSpecs()) {
+            if (s.type == ParamType::Button) continue;                         // 20261029 ZJH 按钮不是值，不落盘
+            CHECK_MESSAGE(oSaved.contains(s.strKey), s.strKey.toStdString());
+        }
+    }
+}

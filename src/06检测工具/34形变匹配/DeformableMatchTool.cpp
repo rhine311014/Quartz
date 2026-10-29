@@ -54,6 +54,11 @@ bool DeformableMatchTool::train(QString* pErr) {
         const DefRect1 r = m_params.modelRoi();
         HalconCpp::HRegion hoRoi; hoRoi.GenRectangle1(r.dR1, r.dC1, r.dR2, r.dC2);
         const HalconCpp::HImage tmpl = ref.ReduceDomain(hoRoi);
+        // 20261029 ZJH 全仓审核 A5 第 6 条同款（P2d1 相邻项）：模型原点 = 训练域（模型框离散成像素区域、再与图像域求交）的重心——
+        // 三种模型的缺省原点都在这里，查找报的位置也是它。原先取框的端点中点：整数框两者相同，界面拖出来的小数框差到零点几像素，
+        // base 整体平移。先算进局部量，建模成功后再一起写成员（失败时模型状态不变）。与灰度匹配 P2d1 的修法逐条相同
+        double dCogRow = 0.0, dCogCol = 0.0;                                   // 20261029 ZJH 训练域重心（行、列）
+        tmpl.GetDomain().AreaCenter(&dCogRow, &dCogCol);                       // 20261029 ZJH 与 HALCON 定模型原点同一个区域
         if (isDescriptor()) {
             // 描述符模型：角点检测器 + 缺省描述符参数；Seed 固定，训练结果可复现
             HalconCpp::HDescriptorModel model;
@@ -83,8 +88,10 @@ bool DeformableMatchTool::train(QString* pErr) {
             }
             m_defModel = model;
         }
-        // 参考点 = 模型区域中心：三种模型的缺省原点都是模板域重心，矩形域即中心
-        m_dRefRow = (r.dR1 + r.dR2) * 0.5; m_dRefCol = (r.dC1 + r.dC2) * 0.5;
+        // 20261029 ZJH 参考点（发 base 用）= 训练域重心，见上（原注释「矩形域即中心」只对整数框成立）
+        m_dRefRow = dCogRow; m_dRefCol = dCogCol;                              // 20261029 ZJH 模型原点 = 训练域重心
+        // 20261029 ZJH 框的端点中点另存一份：写进 .model.json 的 refRow/refCol（模板窗格按「中点 ± 半宽半高」画模型框，语义不变）
+        m_dRoiMidRow = (r.dR1 + r.dR2) * 0.5; m_dRoiMidCol = (r.dC1 + r.dC2) * 0.5;   // 20261029 ZJH 框中点
         m_dRefLen1 = (r.dC2 - r.dC1) * 0.5; m_dRefLen2 = (r.dR2 - r.dR1) * 0.5;
         m_strModelMode = m_params.mode();
         m_bHasModel = true;
@@ -115,8 +122,11 @@ bool DeformableMatchTool::saveAssets(QString* pErr) const {
     }
     QJsonObject o;
     o.insert(QStringLiteral("mode"), m_strModelMode);
-    o.insert(QStringLiteral("refRow"), m_dRefRow); o.insert(QStringLiteral("refCol"), m_dRefCol);
+    // 20261029 ZJH refRow/refCol 仍写框的端点中点（模板窗格 TemplateArtifacts 按它 ± refLen 画模型框，老读者语义不变）
+    o.insert(QStringLiteral("refRow"), m_dRoiMidRow); o.insert(QStringLiteral("refCol"), m_dRoiMidCol);   // 20261029 ZJH 框中点
     o.insert(QStringLiteral("refLen1"), m_dRefLen1); o.insert(QStringLiteral("refLen2"), m_dRefLen2);
+    // 20261029 ZJH 全仓审核 A5 第 6 条同款：新键 = 模型原点（训练域重心），装载时有它就用它发 base
+    o.insert(QStringLiteral("cogRow"), m_dRefRow); o.insert(QStringLiteral("cogCol"), m_dRefCol);   // 20261029 ZJH 训练域重心
     o.insert(QStringLiteral("refImage"), m_params.refImage());
     QFile f(strTmpJson);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(QJsonDocument(o).toJson()) < 0) {
@@ -160,8 +170,19 @@ bool DeformableMatchTool::loadAssets(QString* pErr) {
         if (pErr) *pErr = QCoreApplication::translate("DeformableMatchTool", "读模型失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
-    m_dRefRow = o.value(QStringLiteral("refRow")).toDouble(); m_dRefCol = o.value(QStringLiteral("refCol")).toDouble();
+    m_dRoiMidRow = o.value(QStringLiteral("refRow")).toDouble(); m_dRoiMidCol = o.value(QStringLiteral("refCol")).toDouble();   // 20261029 ZJH 框中点（新老格式都有）
     m_dRefLen1 = o.value(QStringLiteral("refLen1")).toDouble(); m_dRefLen2 = o.value(QStringLiteral("refLen2")).toDouble();
+    // 20261029 ZJH 全仓审核 A5 第 6 条同款：参考点优先取训练域重心 cogRow/cogCol（20261029 起训的模型才有）。
+    // **兼容**：老 .model.json 没有这两个键时照旧用框的端点中点——那批模型现场已按中点示教过下游 ROI，
+    // 升级后若改用重心，整份配方的 ROI 会静默整体平移零点几像素；重训一次就自动换成重心口径
+    const bool bHasCog = o.contains(QStringLiteral("cogRow")) && o.contains(QStringLiteral("cogCol"));   // 20261029 ZJH 新格式？
+    if (bHasCog) {
+        // 20261029 ZJH 新格式：参考点 = 训练域重心
+        m_dRefRow = o.value(QStringLiteral("cogRow")).toDouble(); m_dRefCol = o.value(QStringLiteral("cogCol")).toDouble();
+    } else {
+        // 20261029 ZJH 老格式：参考点 = 框的端点中点（修前口径，逐字不变）
+        m_dRefRow = m_dRoiMidRow; m_dRefCol = m_dRoiMidCol;
+    }
     m_strModelMode = strMode;
     m_bHasModel = true;
     m_strNoModelReason.clear();

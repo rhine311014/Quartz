@@ -71,6 +71,9 @@ abi::ToolStatus FitLineTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("col2"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("phi"), {dNaN});
     table.setScalar(ctx.strNode, QStringLiteral("length"), {dNaN});
+    // 20261029 ZJH 全仓审核 A5「违反模块规定」第 1 条（README 新增算子清单第 12 条）：幅值曲线四项只在「输出幅值曲线」打开时写，
+    // 原先开头不清——关掉之后（或早退时）单跑沿用上一轮的结果表，节点设置窗口照样画出上一轮的剖面。缺省 = 空表（字段注释「缺省是空表」）
+    for (const char* szKey : {"profile", "profileLen", "edgePos", "edgeAmp"}) table.setScalar(ctx.strNode, QLatin1String(szKey), {});   // 20261029 ZJH 四项清空
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("FitLineTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
         const HalconCpp::HImage img = table.image(m_params.imageFrom());
