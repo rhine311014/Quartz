@@ -5,6 +5,8 @@
 // 参考点被搬到哪就是 move(参考点)。渲染器本身的口径由「亮圆灰度重心 = move(圆心)」自证。
 #include <doctest/doctest.h>
 #include "BaseTransform.h"   // 20261029 ZJH transformBasePoint：下游消费 base 的像素口径
+#include "CheckItem.h"       // 20261029 ZJH 审核 P3b1：kFieldOverlay 键名
+#include "Overlay.h"         // 20261029 ZJH 审核 P3b1：overlaysFromList 读四角框
 #include "PluginHost.h"      // 20261029 ZJH 从插件目录装算子
 #include "ResultTable.h"     // 20261029 ZJH 结果表
 #include "ToolRegistry.h"    // 20261029 ZJH 按类型名建算子
@@ -13,6 +15,7 @@
 #include <QUuid>             // 20261029 ZJH 临时目录名去重
 #include <QVariantMap>       // 20261029 ZJH ROI 参数
 #include <HalconCpp.h>       // 20261029 ZJH 生成图像、矩阵
+#include <algorithm>         // 20261029 ZJH 审核 P3b1：std::max 取四角最大偏差
 #include <array>             // 20261029 ZJH 芯片方格灰度表
 #include <cmath>             // 20261029 ZJH hypot / lround / cos / sin
 #include <string>            // 20261029 ZJH MESSAGE 里的工具名（不流式输出 const char*，见 doctest INFO 坑）
@@ -347,11 +350,74 @@ TEST_CASE("P3a 实测 ② 形变匹配：局部 / 透视 / 描述符三档的 ro
         MESSAGE("形变匹配 " << strMode << " " << c.dAngle << "°（位姿口径预测偏差 " << std::hypot(ptPred.dRow, ptPred.dCol) << " px）：角 " << p.dAngle  // 20261029 ZJH 记录本情形的实测数字
                             << "，改前点偏差 " << p.dDevRaw << "，点偏差 " << p.dDevPoint << "，距位姿口径预测 " << p.dDevPose << "，base 参考点 " << p.dDevBase << " / 远点 " << p.dDevBaseFar);  // 20261029 ZJH 续
         // 20261029 ZJH 局部档只记录不判：它只回位置、base 是纯平移（不建模旋转），0° 时位置本身就有约 0.2 px 的精度
+        // 20261029 ZJH 审核 P3b1 实测：局部档 row/col = 向量场在模型原点处的值，偏差随亚像素平移与纹理落在 0.05–0.66 px（0° 也到 0.42），
+        // 与 (A − I)·h 不相关——是算法精度不是口径问题，不改（适用范围写在 06检测工具 README「34形变匹配」节）
         if (strMode == "local") continue;
         CHECK(p.dDevPoint < 0.3);                                                            // 20261029 ZJH 透视 / 描述符：输出点 = 参考点实际像素位置（改前透视 180° 偏 1.46）
-        // 20261029 ZJH 透视档 base 必须对（本次不动）；描述符档的 base 带旋转时偏 (A − I)·(0.5, 0.5)（90° 1.02、180° 1.30 px），
-        // 是另一条缺陷（base 由 point_2d 口径的单应逼近、却按像素口径消费），本批不修，只记录在上面的 MESSAGE 里
-        if (strMode == "planar") CHECK(p.dDevBase < 0.15);
+        // 20261029 ZJH 透视档 base 必须对（P3a 不动）；描述符档的 base 带旋转时曾偏 (A − I)·(0.5, 0.5)（90° 1.02、180° 1.30 px：
+        // base 由 point_2d 口径的单应逼近、却按像素口径消费），审核 P3b1 已修，两档同一条判据（更细的远点 / bases / 四角框见 ④）
+        CHECK(p.dDevBase < 0.15);                                                            // 20261029 ZJH 透视 / 描述符 base 都按像素口径对（改前描述符 90° 1.02、180° 1.30）
+    }
+}
+
+// 20261029 ZJH 审核 P3b1 ④ 形变匹配透视 / 描述符两档：base（参考点 + 远处暗圆心）、bases[0]、叠加四角框都要落在实际像素位置。
+// 改前：描述符档的单应由兴趣点（像素中心口径）对应解出，四角仿射逼近照搬成 base 后、下游却按像素口径（先 +0.5 再套再 −0.5）消费，
+// 带旋转偏 (A − I)·(0.5, 0.5)（90° 1.02、180° 1.30 px），跟随它的所有 ROI 一起偏；透视档四角框按位姿口径画（180° 偏约 1.4 px，只影响显示）
+TEST_CASE("P3b1 ④ 形变匹配透视 / 描述符：base、bases[0] 与四角框都落在实际像素位置（0 / 90 / 180°）") {
+    ToolRegistry registry;                                                                   // 20261029 ZJH 注册表
+    loadPlugins(registry);                                                                   // 20261029 ZJH 装插件
+    const QString strDir = tempDir("dfm4");                                                  // 20261029 ZJH 临时目录
+    DirGuard guard{strDir};                                                                  // 20261029 ZJH 收尾删除
+    const QString strRef = strDir + QStringLiteral("/ref.png");                              // 20261029 ZJH 参考图
+    render(Pattern::Chip, moveOf(0.0, 0.0, 0.0, 0.0, 0.0)).WriteImage("png", 0, strRef.toStdString().c_str());   // 20261029 ZJH 参考图落盘
+    const double dRefRow = 105.0, dRefCol = 105.0;                                           // 20261029 ZJH 框 (50,50,160,160) 的训练域重心
+    // 20261029 ZJH 模型框四个端点（参考图坐标），顺序与算子画框一致：左上、右上、右下、左下
+    const double arrCornerRow[4] = {50.0, 50.0, 160.0, 160.0};                               // 20261029 ZJH 四角的行
+    const double arrCornerCol[4] = {50.0, 160.0, 160.0, 50.0};                               // 20261029 ZJH 四角的列
+    const QString strNode = QStringLiteral("形变匹配");                                      // 20261029 ZJH 节点名
+    QString strErr;                                                                          // 20261029 ZJH 拒绝原因
+    struct Case { const char* szMode; double dAngle; };                                      // 20261029 ZJH 一个情形：模式 + 姿态角
+    const Case arrCases[] = {{"planar", 0.0}, {"planar", 90.0}, {"planar", 180.0},           // 20261029 ZJH 透视 0 / 90 / 180°
+                             {"descriptor", 0.0}, {"descriptor", 90.0}, {"descriptor", 180.0}};  // 20261029 ZJH 描述符 0 / 90 / 180°
+    // 20261029 ZJH 逐个情形
+    for (const Case& c : arrCases) {
+        const std::string strMode = c.szMode;                                                // 20261029 ZJH 模式名（std::string，不流式输出 const char*）
+        std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("DeformableMatch"));   // 20261029 ZJH 每个情形一个新实例（透视档按姿态开角度窗要重训）
+        REQUIRE(pTool);  // 20261029 ZJH 插件里必须有形变匹配
+        ParamSet ps;                                                                         // 20261029 ZJH 训练参数（与 ② 同口径）
+        ps.set("mode", QString::fromStdString(strMode));                                     // 20261029 ZJH 模式
+        ps.set("refImage", strRef);                                                          // 20261029 ZJH 参考图
+        ps.set("modelRoi", roi(50, 50, 160, 160));                                           // 20261029 ZJH 整数框
+        ps.set("minScore", strMode == "descriptor" ? 0.2 : 0.4);                             // 20261029 ZJH 与 TestDeformableMatch 同口径
+        // 20261029 ZJH 透视档：角度窗罩住这个姿态
+        if (strMode == "planar") { ps.set("angleStart", c.dAngle - 20.0); ps.set("angleExtent", 40.0); }
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());  // 20261029 ZJH 训练必须成功
+        const HHomMat2D hoMove = moveOf(c.dAngle, 105.7, 104.2, 4.6, -3.3);                  // 20261029 ZJH 运动：转 + 亚像素平移
+        Rig rig(render(Pattern::Chip, hoMove), strNode);                                     // 20261029 ZJH 当前图上下文
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());   // 20261029 ZJH 必须跑通
+        REQUIRE_MESSAGE(rig.d("found") > 0.5, rig.ctx.strError.toStdString());               // 20261029 ZJH 必须找到
+        const BasePoint ptTrue = movePoint(hoMove, dRefRow, dRefCol);                        // 20261029 ZJH 参考点真值
+        const double dDevBase = distOf(transformBasePoint(rig.base(), dRefRow, dRefCol), ptTrue);   // 20261029 ZJH base（像素口径）在参考点上的偏差
+        const double dDevFar = distOf(transformBasePoint(rig.base(), 45.0, 190.0), movePoint(hoMove, 45.0, 190.0));   // 20261029 ZJH base 在远处暗圆心上的偏差
+        const QVariantList lstBases = rig.table.scalar(strNode + QStringLiteral(".bases"));  // 20261029 ZJH 逐实例位姿
+        REQUIRE(lstBases.size() == 1);                                                       // 20261029 ZJH 只找到一个
+        const double dDevBases0 = distOf(transformBasePoint(homFromTuple(lstBases[0].toList()), dRefRow, dRefCol), ptTrue);   // 20261029 ZJH bases[0] 在参考点上的偏差
+        // 20261029 ZJH 叠加里的四角框：闭合折线（5 个点，首尾相同），x = 列、y = 行
+        const QVector<OverlayItem> vecOv = overlaysFromList(rig.table.scalar(ResultTable::keyOf(strNode, QLatin1String(kFieldOverlay))));
+        REQUIRE(vecOv.size() == 1);                                                          // 20261029 ZJH 只有这一个实例的框（缺省整图找、不画搜索框）
+        REQUIRE(vecOv[0].pts.size() == 5);                                                   // 20261029 ZJH 闭合四边形
+        double dDevCornerMax = 0.0;                                                          // 20261029 ZJH 四角里最大的偏差
+        // 20261029 ZJH 四个角逐个对真值
+        for (int k = 0; k < 4; ++k) {
+            const BasePoint ptCorner{vecOv[0].pts[k].y(), vecOv[0].pts[k].x()};              // 20261029 ZJH 框角（行、列）
+            dDevCornerMax = std::max(dDevCornerMax, distOf(ptCorner, movePoint(hoMove, arrCornerRow[k], arrCornerCol[k])));   // 20261029 ZJH 取最大
+        }
+        MESSAGE("P3b1 ④ " << strMode << " " << c.dAngle << "°：角 " << rig.d("angle") << "，base 参考点 " << dDevBase << " / 远点 " << dDevFar  // 20261029 ZJH 记录本情形的实测数字
+                          << "，bases[0] " << dDevBases0 << "，四角框最大偏差 " << dDevCornerMax << " px");  // 20261029 ZJH 续
+        CHECK(dDevBase < 0.15);                                                              // 20261029 ZJH base 在参考点（改前描述符 90° 1.02、180° 1.30）
+        CHECK(dDevFar < 0.2);                                                                // 20261029 ZJH base 在远点（改前描述符 180° 1.42）
+        CHECK(dDevBases0 < 0.15);                                                            // 20261029 ZJH bases[0] 与 base 同一份（穴位路取的就是它）
+        CHECK(dDevCornerMax < 0.3);                                                          // 20261029 ZJH 四角框（改前透视 180° 约 1.4）
     }
 }
 

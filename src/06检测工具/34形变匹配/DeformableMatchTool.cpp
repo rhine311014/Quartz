@@ -40,6 +40,11 @@ QPointF modelOriginPixel(const HalconCpp::HHomMat2D& hom) {
     const QPointF pt = modelToImage(hom, 0.5, 0.5);                    // 20261029 ZJH 原点像素的左上角口径坐标（w≈0 时 NaN 顺传）
     return QPointF(pt.x() - 0.5, pt.y() - 0.5);                        // 20261029 ZJH 挪回像素中心口径：x = 行、y = 列
 }
+// 20261029 ZJH 审核 P3b1：同一换算推广到模型坐标系里任一点（透视档的四角框也要按实际像素位置画，原先按位姿口径画、180° 偏约 1.4 px）
+QPointF modelPointPixel(const HalconCpp::HHomMat2D& hom, double dRelRow, double dRelCol) {
+    const QPointF pt = modelToImage(hom, dRelRow + 0.5, dRelCol + 0.5);   // 20261029 ZJH 这个点所在像素的左上角口径坐标（w≈0 时 NaN 顺传）
+    return QPointF(pt.x() - 0.5, pt.y() - 0.5);                           // 20261029 ZJH 挪回像素中心口径：x = 行、y = 列
+}
 }   // namespace
 
 QString DeformableMatchTool::modelExt() const { return isDescriptor() ? QStringLiteral(".dsm") : QStringLiteral(".dfm"); }
@@ -382,12 +387,15 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
                 const QPointF ptOrigin = isDescriptor() ? modelToImage(hom, 0.0, 0.0) : modelOriginPixel(hom);   // 20261029 ZJH x = 行、y = 列
                 rows << ptOrigin.x(); cols << ptOrigin.y(); scores << htScore[i].D();
                 HalconCpp::HTuple htImgR, htImgC;
+                abi::OverlayItem it; it.kind = abi::OverlayKind::Polyline;   // 20261029 ZJH 四角框（挪到循环前：角点算一个画一个）
                 for (Hlong k = 0; k < 4; ++k) {
                     const QPointF pt = modelToImage(hom, htRelR[k].D(), htRelC[k].D());
                     htImgR.Append(pt.x()); htImgC.Append(pt.y());
+                    // 20261029 ZJH 审核 P3b1：四角框画在角点的实际像素位置，与输出点同口径——透视档单应是位姿口径，按 modelPointPixel 换算
+                    // （原先直接画上面这组拟合用的点，180° 偏约 1.4 px）；描述符档单应映出来本身就是实际像素位置，原样画
+                    const QPointF ptDraw = isDescriptor() ? pt : modelPointPixel(hom, htRelR[k].D(), htRelC[k].D());   // 20261029 ZJH x = 行、y = 列
+                    it.pts.push_back(QPointF(ptDraw.y(), ptDraw.x()));   // 20261029 ZJH 叠加点是 (列, 行)
                 }
-                abi::OverlayItem it; it.kind = abi::OverlayKind::Polyline;
-                for (Hlong k = 0; k < 4; ++k) it.pts.push_back(QPointF(htImgC[k].D(), htImgR[k].D()));
                 it.pts.push_back(it.pts.front());   // 闭合
                 ov.push_back(it);
                 // 20260928 ZJH ⑤a P5：每个实例都做一遍四角仿射逼近（原先只对第 0 个）；原点投影 w≈0 时 NaN 进 VectorToHomMat2d 会抛——
@@ -400,6 +408,13 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
                     affInst.VectorToHomMat2d(htRelR, htRelC, htImgR, htImgC);
                     double dSyI = 0, dPhiI = 0, dThetaI = 0, dTxI = 0, dTyI = 0;
                     affInst.HomMat2dToAffinePar(&dSyI, &dPhiI, &dThetaI, &dTxI, &dTyI);   // 这个实例的转角（与第 0 个的 angle 同一算法）
+                    // 20261029 ZJH 审核 P3b1：描述符档的单应由兴趣点（像素中心口径）对应解出，上面逼近出的仿射 A 是「直接套矩阵」的 point_2d 口径；
+                    // 下游消费 base 走像素口径 p' = B(p + h) − h（h = (0.5, 0.5)），直接拿 A 当 B 带旋转时偏 (A − I)·h（90° 1.02、180° 1.30 px）。
+                    // 换成 B = T(h)·A·T(−h)，像素口径消费时恰好还原 A(p)；线性部分不变，角度不受影响。
+                    // 透视档不换：它的单应本来就是位姿口径（与形状匹配 hom_mat_2d 同源），逼近出来直接按像素口径消费是对的（P3a 已核）
+                    if (isDescriptor()) {
+                        affInst = affInst.HomMat2dTranslateLocal(-0.5, -0.5).HomMat2dTranslate(0.5, 0.5);   // 20261029 ZJH 先 −h、套 A、再 +h
+                    }
                     HalconCpp::HHomMat2D toModelInst; toModelInst.HomMat2dIdentity();
                     toModelInst = toModelInst.HomMat2dTranslate(-m_dRefRow, -m_dRefCol);
                     varBaseInst = QVariant(abi::homToTuple(affInst.HomMat2dCompose(toModelInst)));
