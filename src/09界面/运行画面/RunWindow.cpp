@@ -5037,13 +5037,20 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     const abi::CheckItem item = itemRef;
     // 20260928 ZJH ⑤b P3c：同一时刻（登录框的嵌套事件循环之前）算好这一项在本件里有几个共用限值、实测范围——之后表会被下一帧换掉
     const ItemSpread spread = itemSpread(m_pChecks->items(), item);
+    // 20261029 ZJH 审核 S9：工位也在**同一时刻**（登录框之前）钉住。原来在 require 之后才取 currentStation()——登录框是嵌套事件循环，
+    // 工程师输口令那十几秒里 PLC 切显示工位（FCPI）/ 换型 / 手动选点都会换掉当前工位，上下限就写进另一个有同名节点的工位
+    const QString strStation = currentStation();   // 20261029 ZJH 双击那一刻检查项表显示的工位（检查项不带工位名）
     // 20260915 ZJH M8-T2：第一道是权限——操作员双击会弹登录框，登上工程师/管理员当场放行，取消就什么都不发生
     if (!PermGuard::instance().require(Capability::EditParams)) return;
-    const QString strStation = currentStation();
     // 20260915 ZJH 节点名优先用打包时填的 strNode；没填（老算子/回放）就从「节点.字段」里取点号前那段
     QString strNode = item.strNode;
     if (strNode.isEmpty()) strNode = item.strSource.section(QLatin1Char('.'), 0, -2);
+    // 20261029 ZJH 审核 S9：登录框关了之后再核一次——钉住的工位此刻还在方案里（登录期间可能被换型换掉了），不在就说清、不写
     const vision::StationDef* pDef = m_solution.station(strStation);
+    if (!pDef) {   // 20261029 ZJH 工位没了
+        m_pFooter->showHint(tr("工位「%1」已不在当前方案里，这一项改不了").arg(strStation), 5000);   // 20261029 ZJH 点名是哪个工位
+        return;   // 20261029 ZJH 不写
+    }
     // 20260925 ZJH A7：**从机工位不在这里改**。这里改的只是主机这份方案，不会下发到从机——
     // 从机照旧按老限值判，底栏却会说「下一件起生效」；下次重新装配时两边指纹对不上还会停线。
     // 与其开一个改了也没用的窗，不如一开始就说清楚去哪改
@@ -5064,6 +5071,7 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
         return;
     }
     LimitEditDialog::Setup setup;
+    setup.strStation = strStation;          // 20261029 ZJH 审核 S9：标题点明改的是哪个工位（同构工位节点同名，光看项名分不出来）
     setup.strItem = trTool(item.strName);   // 20260930 ZJH P6g：对话框里只上屏（取键用上面的 item 原文）
     setup.strUnit = trTool(item.strUnit);
     setup.keys = keys;
@@ -5341,6 +5349,8 @@ void RunWindow::onStationSelected(const QString& strStation) {
     // 顶栏「下一帧」按钮留在可点状态，点下去 onNextFrame 第一句判模式直接 return，按钮看着能用其实是死的。
     // 解冻目标取 m_pGrid->selected()（切换**之前**的那一格）——必须在下面 setSelected 改掉它之前取，取到空串
     // （网格刚建好还没选过任何一格）时 returnToLive 内部跳过解冻
+    // 20261029 ZJH 审核 S8：预览态下切工位，returnToLive 先还预览那台相机。还不回去时它留在预览、底栏说原因，这里**照常切过去**：
+    // 左栏 / PLC 切显示在发这个信号之前已经换了当前工位，拒绝要把左栏掰回去；而 leavePreview 失败时已清掉预览记号，拒了也留不住什么
     returnToLive(m_pGrid->stationOfTile(m_pGrid->selected()));   // 20261026 ZJH P2-e2：选中的可能是副格——解冻它的工位
     // 20260907 ZJH U1-c Task 3：网格的选中外框跟着切。放大态下 StationGrid::setSelected 内部还会顺带换掉
     // 当前可见的那一格（applyZoomVisibility），所以"放大着切工位"看到的是新工位被放大，不是一片空白
@@ -5425,12 +5435,22 @@ void RunWindow::onStationSelected(const QString& strStation) {
     }
 }
 
-void RunWindow::returnToLive(const QString& strStationToUnfreeze) {
+bool RunWindow::returnToLive(const QString& strStationToUnfreeze) {
     // 20260907 ZJH 终审 I-4：「回到实时」这一整套六件事的唯一实现，三处调用（切工位 / 用户点回「实时」/
     // 当前工位流程被整段替换）共用。六件事必须**齐全**才算真的回到实时——少任何一件，界面记着的模式与它
     // 实际的行为就会对不上，操作员看到的是"点了实时但画面还是冻着""按钮能点但没反应"这类说不清的怪象。
     // 顺序有讲究：先停轮询（别让上一次 arm 留下的超时提示在回到实时之后才弹出来说"工位无新帧"），再解冻
     // （否则调用方紧接着的 replayStationFromCache 里 feedTile 的穿透会把格子又冻回去），最后才动模式与顶栏
+    // 20261029 ZJH 审核 S8：预览态先把预览那台相机还回去。原来这里只把闸掰回 Live——切工位 / 流程替换 / 格子重排都走这里，
+    // 相机留在自由出图、那个工位静默停检，顶栏却写「实时」，之后再也进不了、退不出预览。还不回去就**留在预览**（与 applyViewMode
+    // 「退不出预览就绝不显示实时」同一口径），底栏说原因，交回假；调用方照常做它自己那部分（左栏已经换过去了，见 onStationSelected）
+    if (m_stepGate.mode() == StepGate::Mode::Preview) {   // 20261029 ZJH 此刻在预览：先退预览
+        QString strLeave;   // 20261029 ZJH 还相机失败的原因
+        if (!leavePreview(&strLeave)) {   // 20261029 ZJH 还不回去：模式、顶栏一个字都不改
+            m_pFooter->showHint(tr("退出预览失败：%1").arg(strLeave), 6000);   // 20261029 ZJH 如实说（与轮换钮同一句）
+            return false;   // 20261029 ZJH 没回到实时
+        }
+    }
     m_stepTimer.stop();
     // 20260907 ZJH 空串 = 调用方明确知道没有格需要解冻（网格还没选过任何一格）。非空一律解冻，不再判
     // "是不是换了工位"——回实时就意味着这一格不该再冻着，见 onStationSelected 里那段 F3 的推导
@@ -5442,6 +5462,7 @@ void RunWindow::returnToLive(const QString& strStationToUnfreeze) {
     m_pScNextFrameRight->setEnabled(false);
     m_pTopBar->setViewMode(StepGate::Mode::Live);   // 20260914 ZJH 轮换按钮的字掰回「实时」；本方法只摆外观、不发信号
     m_pTopBar->setNextFrameEnabled(false);      // 20260907 ZJH 终审 F4：「下一帧」按钮一起收起来——实时态下它无事可做，留着就是一个按下去没反应的按钮
+    return true;   // 20261029 ZJH 审核 S8：回到了实时
 }
 
 bool RunWindow::replayStationFromCache(const QString& strStation) {
@@ -5687,9 +5708,11 @@ bool RunWindow::leavePreview(QString* pErr) {
 void RunWindow::onPreviewFrame() {
     // 20260914 ZJH 预览帧到达（队列连接，已在界面线程）。桥只留最新一帧，这里取走就画。
     // 取到空指针是正常的——信号可能比取走的动作多发几次（见 PreviewBridge::postFrame 的注释）
-    if (m_stepGate.mode() != StepGate::Mode::Preview) return;   // 已经退出预览了，路上这一帧丢掉
     if (!m_pPreviewBridge) return;
+    // 20261029 ZJH 审核 S8：**先取走再判态**。原来非预览态在取走之前就 return：退出预览时桥只 clear 过一次，
+    // 相机线程在那之后（还相机之前）投进来的一帧就一直压在桥里、钉着一块帧池块。取走后出作用域即还块
     const abi::FramePtr pFrame = m_pPreviewBridge->takeLatest();
+    if (m_stepGate.mode() != StepGate::Mode::Preview) return;   // 已经退出预览了，路上这一帧丢掉（20261029 ZJH 已取走，pFrame 析构即还块）
     if (!pFrame) return;
     // 20260914 ZJH 拼一条**只有图、没有显示包**的记录喂给格子：没有 pDisplay 就没有叠加图元，
     // 画出来是干干净净的相机原图——预览要看的正是"相机此刻看到什么"，把上一次检测的框画上去会误导人
@@ -5933,7 +5956,24 @@ void RunWindow::popOutStation(const QString& strKey) {
     pPop->show();
     const QString strShown = stationShownOn(strKey);   // 20261026 ZJH P2-e2b 评审 I3：合格格此刻是哪个位置工位（照它喂，不把主格重画回键那个位置）
     const auto it = m_mapLatest.constFind(strShown);
-    if (it != m_mapLatest.constEnd()) feedTile(strShown, it.value(), true);   // 先把最近一条摆上去，不等下一件
+    if (it == m_mapLatest.constEnd()) return;   // 20261029 ZJH 这个工位还没出过记录：弹窗空着等下一件
+    // 20261029 ZJH 审核 A7-6：先把最近一条摆上去（不等下一件），但**只喂这个弹窗**。原来走 feedTile(…, true)：穿透冻结把主网格那一格
+    // 也换成最新一条——单帧态下主格停在第 N 件、右栏也是第 N 件，弹出一下主格就变成第 N+k 件的图与迷你判定，与右栏不同源。
+    // 喂哪一份与 feedTile 同口径：副格弹窗喂那台相机拆出来的那份，第一格 / 单相机工位喂主格那份（mainTileView）
+    RecordView vPop = mainTileView(strShown, it.value());   // 20261029 ZJH 缺省：主格那一份（单相机工位原样）
+    const auto itExtra = m_mapExtraTiles.constFind(strShown);   // 20261029 ZJH 这个工位的副格（多相机检测工位）
+    if (itExtra != m_mapExtraTiles.constEnd()) {   // 20261029 ZJH 有副格：看弹的是不是其中一格
+        for (const GridTile& tile : itExtra.value()) {   // 20261029 ZJH 逐个副格对键
+            if (tile.strKey != strKey) continue;   // 20261029 ZJH 不是这一格
+            if (const vision::StationDef* pDef = m_solution.station(strShown)) {   // 20261029 ZJH 按此刻的方案拆（同 feedTile）
+                vPop = recordViewForTile(it.value(), tile, vision::stationTriggerCameras(*pDef), overlayCameraOf(*pDef, m_registry));   // 20261029 ZJH 那台相机那一份
+            }
+            break;   // 20261029 ZJH 找到了
+        }
+    }
+    feedPopOut(pPop, vPop);   // 20261029 ZJH 图、判定、件号（只碰弹窗）
+    const QString strPopTitle = mergedFrameTitle(strKey, strShown);   // 20261029 ZJH 合格格的弹窗标题写这一帧是哪个位置（同 feedTile）
+    if (!strPopTitle.isEmpty() && pPop->tile()->title() != strPopTitle) pPop->tile()->setTitle(strPopTitle);   // 20261029 ZJH 没变不写
 }
 
 // ============================================================================

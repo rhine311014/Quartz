@@ -34,5 +34,9 @@ QString nextGroupName(const Flow& flow);                                        
 bool sanitizeGroups(Flow& flow);                                                   // 修：成员不在的去掉、重复的留第一个组、剩不到 2 个的解散；改了返回真
 void renameInGroups(Flow& flow, const QString& strOld, const QString& strNew);     // 节点改名：成员名跟着改
 void removeFromGroups(Flow& flow, const QString& strNode);                         // 节点删了：从成员里去掉（剩不到 2 个解散）
+// 20261029 ZJH 审核 A8-3：插到群组之后的锚点 = 群组里拓扑序最后一个成员（没有别的成员在它下游，新工具接在它后面群组照样凸）。
+// 工具流程的右键 / 拖放（ToolFlowView::anchorOf）与工具库双击 / 「添加工具」（planToolInsert）共用这一个口径，别各算各的
+QString groupTailMember(const Flow& flow, const QStringList& lstMembers);           // 成员表里拓扑序最后一个（空表 = 空；排不出序退到表里最后一个）
+QString insertAnchorFor(const Flow& flow, const QString& strNode);                  // 节点在群组里 → 那个群组的 groupTailMember；不在 → 原样
 
 }   // namespace quartz::vision

@@ -19,7 +19,7 @@ namespace quartz::ui {
 
 // 20261011 ZJH 插入一个工具的计划（设计 §3）
 struct ToolInsertPlan {
-    QString strAnchor;          // 锚点：新工具接在它后面（选中的工具；没选中 = 拓扑序最后一个；流程空 = 空）
+    QString strAnchor;          // 锚点：新工具接在它后面（选中的工具；20261029 ZJH 选中的在群组里 = 群组拓扑序最后一个成员；没选中 = 拓扑序最后一个；流程空 = 空）
     bool bTakesImage = false;   // 新工具吃不吃图
     QString strImageKey;        // 吃图时的输入图「节点.字段」：从锚点往上游找最近的出图节点（没有 = 空，留规格缺省）
 };

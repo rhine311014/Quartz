@@ -30,8 +30,14 @@ QDoubleSpinBox* makeSpin(QWidget* pParent, double dValue, int nDecimals, const Q
 
 LimitEditDialog::LimitEditDialog(const Setup& setup, QWidget* pParent) : QDialog(pParent), m_setup(setup) {
     // 20260928 ZJH ⑤b P3c：逐个检测时标题点明「N 个共用」——改的是这一项在每一个上的限，不只是被点的那一个
-    setWindowTitle(setup.nShared > 1 ? tr("改上下限：%1（%2 个共用）").arg(setup.strItem).arg(setup.nShared)
-                                     : tr("改上下限：%1").arg(setup.strItem));
+    // 20261029 ZJH 审核 S9：带上工位名（「改上下限：工位 · 项」）——登录框期间当前工位可能被 PLC 换掉，标题让人看得出改的是哪个工位
+    if (!setup.strStation.isEmpty()) {   // 20261029 ZJH 调用方给了工位
+        setWindowTitle(setup.nShared > 1 ? tr("改上下限：%1 · %2（%3 个共用）").arg(setup.strStation, setup.strItem).arg(setup.nShared)   // 20261029 ZJH 逐个检测
+                                         : tr("改上下限：%1 · %2").arg(setup.strStation, setup.strItem));                              // 20261029 ZJH 普通
+    } else {   // 20261029 ZJH 没给工位：老标题
+        setWindowTitle(setup.nShared > 1 ? tr("改上下限：%1（%2 个共用）").arg(setup.strItem).arg(setup.nShared)
+                                         : tr("改上下限：%1").arg(setup.strItem));
+    }
     setModal(true);
     auto* pForm = new QFormLayout(this);
     // 20260915 ZJH 当前实测放最上面：用户改限值就是在拿它当参照

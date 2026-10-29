@@ -610,7 +610,8 @@ private:
     // 黑屏、StepGate 还拦着，用户按「下一帧」也等不到东西（新拓扑的记录被旧模式的闸拦下）。
     // strStationToUnfreeze：要解冻哪一格。空串 = 不解冻任何格（调用方自己知道没有格需要解冻时传空），
     // 非空则一律解冻——不再判"是不是切到了别的工位"，回实时就意味着这一格不该再冻着
-    void returnToLive(const QString& strStationToUnfreeze);
+    // 20261029 ZJH 审核 S8：在预览态时先退预览（还相机）；还不回去就留在预览、底栏说原因、交回假（模式与顶栏不动）。交回真 = 已回到实时
+    bool returnToLive(const QString& strStationToUnfreeze);
     // 20260907 ZJH T5 终审 D4：把"用这个工位最近一条缓存记录，把图像/判定块/检查项表/底栏摊开成它现在该有的
     // 样子"这段逻辑抽出来——onStationSelected 的缓存命中分支与解冻时的追上逻辑，此前是完全相同的一段代码，
     // 只是各自嵌在不同函数里；抽出来共用，以后要改这四处的顺序/字段不会漏改一处。20260907 ZJH U1-c Task 3：

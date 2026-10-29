@@ -38,6 +38,8 @@ public:
         // 20260928 ZJH ⑤b P7c（R13 / Ruling ⑤b-aa）：与 vecRecent 平行的记录号（数「涉及几件」）；固定穴位时几个穴位合计。**尾部追加**
         QVector<quint64> vecRecentRecords;
         int     nCavities = 0;
+        // 20261029 ZJH 审核 S9：改的是哪个工位（标题点名；同构工位节点同名，光看项名分不出来）。空 = 不写（老标题）。**尾部追加**
+        QString strStation;
     };
     explicit LimitEditDialog(const Setup& setup, QWidget* pParent = nullptr);
     // 20260925 ZJH A7：返回**实际要写回的值**——原本不限、用户没动过的那一边返回原来的哨兵，

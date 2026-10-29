@@ -1,6 +1,7 @@
 // 20261011 ZJH Q2b-T2 工具工作区的连接逻辑（见头文件）
 #include "ToolConnect.h"
 #include "CheckItem.h"          // abi::kFieldOk：点名列表只列出「通过」的工具
+#include "FlowGroups.h"         // 20261029 ZJH 审核 A8-3：insertAnchorFor（选中的在群组里 → 插到群组之后）
 #include "ImageBinding.h"       // nodeTakesImageInput / imageKeyForUpstream：插入时自动连图
 #include "ToolFlowGeometry.h"   // toolEdgeKind：断开后边的去留
 
@@ -72,7 +73,9 @@ ToolInsertPlan planToolInsert(const vision::Flow& flow, const vision::ToolRegist
     plan.bTakesImage = nodeTakesImageInput(registry, strType);    // 20261011 ZJH 新工具吃不吃图
     if (flow.nodes.isEmpty()) return plan;                        // 20261011 ZJH 空流程：孤立节点
     if (flow.node(strSelected)) {
-        plan.strAnchor = strSelected;                             // 20261011 ZJH 接在选中的工具下面
+        // 20261029 ZJH 审核 A8-3：选中的在群组里 → 接在整个群组之后（拓扑序最后一个成员，与工具流程右键 / 拖放 anchorOf 同一个函数）。
+        // 原来直接接在选中的成员下面：点群组框时画布选的是「最后一个有图的成员」，10-29 起插入会接管锚点的后继，新工具就夹进两个成员之间、群组收不起来
+        plan.strAnchor = vision::insertAnchorFor(flow, strSelected);   // 20261011 ZJH 接在选中的工具下面
     } else {
         const QStringList lst = orderOf(flow);                    // 20261011 ZJH 没选中：接在最后一个
         plan.strAnchor = lst.isEmpty() ? QString() : lst.last();

@@ -2,6 +2,12 @@
 
 ## [2026-10-29]
 
+### 14:40 - 审核修 P1d：预览切工位、改限钉工位、插删对称
+- **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`、`LimitEditDialog`（Setup 带工位名）, `src/01视觉内核/FlowGroups.h/.cpp`（groupTailMember / insertAnchorFor）, `src/09界面/工具流程/ToolFlowView.cpp`、`ToolConnect.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/09界面/README.md`, `resources/i18n/quartz_en.ts`, 用例 `TestAsmUi.cpp`（场景 previewswitch / limitstation / popoutfreeze）、`TestToolFlowUi.cpp`（场景 groupinsert / unsplice）
+- **修改类型**: 修改
+- **修改内容**: S8 returnToLive 在预览态先 leavePreview 还相机，还不回去就留在预览并提示（原来切工位只掰回「实时」，那个工位静默停检）；onPreviewFrame 先 takeLatest 再判态（不钉帧池块）；S9 改上下限的工位在登录框之前取、之后再核，小窗标题带工位名（原来登录期间换了工位就写进别的工位）；A7-6 单帧态弹出只喂弹窗、不碰冻住的主格；A8-3（10-29 F2 回归）插入锚点按群组取拓扑序最后一个成员，与右键 / 拖放共用 insertAnchorFor；A8-2（用户拍板）删中间工具自动接回：B→C 原位换成首前驱→C（带分支标记），其余前驱追加，条件节点被删不接回，同一撤销宏；README 订正插入 / 删除语义。先红后绿：5 个新场景红灯 5 条，8 个界面用例文件 180 例全绿
+- **关联功能**: 运行画面预览 / 改限 / 弹窗、工具流程插删
+
 ### 14:00 - 审核修 P1c：对位空搜、取样越界、指令在途
 - **修改文件**: `src/01视觉内核/对位/引擎/AlignEngine.h/.cpp`、`AlignEngineSnap.cpp`、`AlignEngineCheck.cpp`, `对位/导入/BvImportJobs.cpp`, `对位/配置/AlignDataStore.h/.cpp`, `取样/TouchSample.cpp`, `模板版本/TemplateVersions.h/.cpp`, `src/09界面/模板制作/TemplatePageController.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestAlignEngineP2b`、`TestAlignEngineCore`、`TestTouchSample`、`TestBvConfigImporter`、`TestAlignDataStore`、`TestTemplateVersions`
 - **修改类型**: 修改

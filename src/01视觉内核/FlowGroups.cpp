@@ -196,4 +196,22 @@ void removeFromGroups(Flow& flow, const QString& strNode) {
     if (bChanged) setFlowGroups(flow, vec);
 }
 
+QString groupTailMember(const Flow& flow, const QStringList& lstMembers) {
+    if (lstMembers.isEmpty()) return QString();   // 20261029 ZJH 不是群组：没有锚点
+    QString strErr;   // 20261029 ZJH 成环时的说明（不用）
+    const QStringList lstTopo = Flow::topoOrder(flow, &strErr);   // 20261029 ZJH 拓扑序
+    for (auto it = lstTopo.crbegin(); it != lstTopo.crend(); ++it) {   // 20261029 ZJH 从下游往上找
+        if (lstMembers.contains(*it)) return *it;   // 20261029 ZJH 第一个碰到的成员：没有别的成员在它下游
+    }
+    return lstMembers.last();   // 20261029 ZJH 拓扑序排不出（成环）/ 成员不在流程里：按组合时的顺序取最后一个
+}
+
+QString insertAnchorFor(const Flow& flow, const QString& strNode) {
+    if (strNode.isEmpty()) return strNode;   // 20261029 ZJH 没选中：原样（调用方按「插到最后」处理）
+    for (const FlowGroup& g : flowGroups(flow)) {   // 20261029 ZJH 它在哪个群组里
+        if (g.lstMembers.contains(strNode)) return groupTailMember(flow, g.lstMembers);   // 20261029 ZJH 在群组里：插到整个群组之后
+    }
+    return strNode;   // 20261029 ZJH 不在群组里：就是它
+}
+
 }   // namespace quartz::vision

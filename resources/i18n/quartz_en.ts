@@ -29111,6 +29111,14 @@ Connection status appears here after starting</translation>
     <context>
         <name>quartz::ui::LimitEditDialog</name>
         <message>
+            <source>改上下限：%1 · %2（%3 个共用）</source>
+            <translation>Change limits: %1 · %2 (shared by %3)</translation>
+        </message>
+        <message>
+            <source>改上下限：%1 · %2</source>
+            <translation>Change limits: %1 · %2</translation>
+        </message>
+        <message>
             <source>改上下限：%1（%2 个共用）</source>
             <translation>Edit Limits: %1 (shared by %2)</translation>
         </message>
@@ -33801,6 +33809,10 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>没接上编辑区</source>
             <translation>The editor is not connected</translation>
+        </message>
+        <message>
+            <source>工位「%1」已不在当前方案里，这一项改不了</source>
+            <translation>Station “%1” is no longer in the current solution; this item cannot be changed</translation>
         </message>
         <message>
             <source>下限</source>

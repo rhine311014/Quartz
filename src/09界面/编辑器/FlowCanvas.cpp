@@ -579,8 +579,61 @@ bool FlowCanvas::removeNodeInternal(const QString& strName, QSet<WireItem*>* pPe
             if (!strNew.isEmpty()) vecRebind.push_back({e.strTo, strNew});
         }
     }
+    // 20261029 ZJH 审核 A8-2（用户拍板：删中间工具自动接回，与插入「接进链里」对称）：删 B 时把 B 的每个普通后继 C 接回 B 的前驱。
+    // 原来只改下游读图、不补边——C 变成链首，丢了定位基准（基准沿首前驱继承，没有前驱就在模板原位量）、读的图也没有先后约束；
+    // 插进去再删掉（不是撤销）还会把原来连着的 A→B 弄断。做法：
+    //   · C 的入边里 B→C 那一条**原位**换成 P1→C（P1 = B 的首前驱）：下标不动 = C 的首前驱位置不变，基准与连图继承照旧；
+    //     P1→B 带分支标记（B 挂在条件的默认支下）新边带同一个标记；
+    //   · B 的其余前驱 Pk 补 Pk→C（追加在后，保持「Pk 先于 C」的先后约束），带 Pk→B 的分支标记；
+    //   · 已有的同端点边不重复加；后继锁着（卡槽、阶段门、定位节点，与 takeOverSuccessors 同口径）不接；
+    //   · B 是条件：它的支不接回（照旧删掉）——支的去向要人在工作区里挑，不替人猜。
+    // 不会成环：Pk → B → C 已在图里，Pk 本来就在 C 上游。必须在删除命令入栈之前按此刻的边算（删完 B 的边就没了）
+    QVector<vision::FlowEdge> vecSpliceOld;   // 20261029 ZJH 要原位换掉的 B→C
+    QVector<vision::FlowEdge> vecSpliceNew;   // 20261029 ZJH 换成的 P1→C（与上一表逐个对应）
+    QVector<vision::FlowEdge> vecSpliceAdd;   // 20261029 ZJH 其余前驱补的 Pk→C（追加在边表末尾）
+    if (const vision::FlowNode* pDying = m_pModel->flow().node(strName); pDying && pDying->strType != QLatin1String("Condition")) {   // i18n: skip（类型名）
+        QVector<vision::FlowEdge> vecIn;   // 20261029 ZJH B 的入边（边表顺序 = 前驱先后；同一前驱的重复边只留第一条）
+        QSet<QString> setPred;             // 20261029 ZJH 已收的前驱
+        for (const vision::FlowEdge& e : m_pModel->flow().edges) {   // 20261029 ZJH 逐条看边
+            if (e.strTo != strName || setPred.contains(e.strFrom)) continue;   // 20261029 ZJH 不是 B 的入边 / 这个前驱收过了
+            setPred.insert(e.strFrom);   // 20261029 ZJH 记下这个前驱
+            vecIn.push_back(e);          // 20261029 ZJH 收这条入边（带分支标记）
+        }
+        QSet<QString> setTo;                        // 20261029 ZJH 已处理的后继（配方可能带重复边：一个后继只接一次）
+        QSet<QPair<QString, QString>> setPlanned;   // 20261029 ZJH 已计划加的边（不重复加）
+        for (const vision::FlowEdge& e : m_pModel->flow().edges) {   // 20261029 ZJH 逐条看 B 的出边
+            // 20261029 ZJH 只接普通出边（条件的支不在这里——B 是条件时上面已整段跳过；防御：带标记的边也跳过）
+            if (vecIn.isEmpty() || e.strFrom != strName || !e.strBranch.isEmpty() || setTo.contains(e.strTo)) continue;
+            if (!nodeLockReason(e.strTo).isEmpty()) continue;   // 20261029 ZJH 后继锁着：不往里多接前驱（锁着的节点不许加前驱，同 connectWithBind）
+            setTo.insert(e.strTo);   // 20261029 ZJH 记下这个后继
+            for (qsizetype k = 0; k < vecIn.size(); ++k) {   // 20261029 ZJH B 的每个前驱
+                const vision::FlowEdge& eIn = vecIn.at(k);   // 20261029 ZJH 前驱 → B 那一条
+                const QPair<QString, QString> pr(eIn.strFrom, e.strTo);   // 20261029 ZJH 要加的边的两端
+                if (m_pModel->edgeIndex(eIn.strFrom, e.strTo) >= 0 || setPlanned.contains(pr)) continue;   // 20261029 ZJH 已有 / 已计划：不重复加
+                setPlanned.insert(pr);   // 20261029 ZJH 记下
+                vision::FlowEdge eNew;              // 20261029 ZJH 前驱 → C
+                eNew.strFrom = eIn.strFrom;         // 20261029 ZJH 源 = B 的前驱
+                eNew.strTo = e.strTo;               // 20261029 ZJH 目标 = B 的后继
+                eNew.strBranch = eIn.strBranch;     // 20261029 ZJH 分支标记照前驱 → B（B 挂在默认支下，C 接回来也在默认支下）
+                if (k == 0) {   // 20261029 ZJH 首前驱：原位换掉 B→C
+                    vecSpliceOld.push_back(e);      // 20261029 ZJH 换掉 B→C
+                    vecSpliceNew.push_back(eNew);   // 20261029 ZJH 换成 P1→C
+                } else {        // 20261029 ZJH 其余前驱：追加
+                    vecSpliceAdd.push_back(eNew);   // 20261029 ZJH 补 Pk→C
+                }
+            }
+        }
+    }
     // 20260918 ZJH 删除与回绑同样打成一个宏：撤销一次把节点、它的边、以及下游那几个参数一起还原
     m_pModel->undoStack()->beginMacro(tr("删除「%1」").arg(strName));
+    // 20261029 ZJH 审核 A8-2：先接回（B 还在，B→C 还在边表里才能原位换），再删 B——删除命令拍快照时 B→C 已经换走，撤销时
+    // 先放回 B 与它其余的边、再把 P1→C 原位换回 B→C、最后撤掉追加的 Pk→C，一次 Ctrl+Z 完全复原
+    for (qsizetype i = 0; i < vecSpliceOld.size(); ++i) m_pModel->pushCommand(new ReplaceEdgeCommand(*m_pModel, vecSpliceOld[i], vecSpliceNew[i]));   // 20261029 ZJH 原位换线
+    for (const vision::FlowEdge& eAdd : vecSpliceAdd) {   // 20261029 ZJH 补其余前驱
+        auto* pConn = new ConnectCommand(*m_pModel, eAdd.strFrom, eAdd.strTo);   // 20261029 ZJH 连线（redo 里真连；会成环 / 已有则自己作废）
+        pConn->setBranch(eAdd.strBranch);   // 20261029 ZJH 分支标记照前驱 → B
+        m_pModel->pushCommand(pConn);       // 20261029 ZJH 进宏
+    }
     m_pModel->pushCommand(new RemoveNodeCommand(*m_pModel, strName));
     // 20260926 ZJH D1-A1：这些下游的旧有效值按构造就是被删节点的图键（草稿名空间），直接传——命令在 redo 里现算会拿到擦过映射之后的方案名
     for (const auto& pr : vecRebind) m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, pr.first, pr.second, strMyImageKey));
@@ -593,6 +646,13 @@ bool FlowCanvas::removeNodeInternal(const QString& strName, QSet<WireItem*>* pPe
         if (pPendingWires) pPendingWires->remove(pWire);   // 它可能同时也在"待删连线"集合里，剔掉防止二次 delete
         m_vecWires.remove(i);
         delete pWire;
+    }
+    // 20261029 ZJH 审核 A8-2：接回的边补上连线图元（调用方不整场重建：多选删除还握着别的节点图元的指针）。
+    // 只补真加进去的——会成环 / 已有的那条命令自己作废了，模型里没有就不画
+    for (const QVector<vision::FlowEdge>* pVec : {&vecSpliceNew, &vecSpliceAdd}) {   // 20261029 ZJH 原位换上的与追加的
+        for (const vision::FlowEdge& eNew : *pVec) {   // 20261029 ZJH 逐条
+            if (m_pModel->edgeIndex(eNew.strFrom, eNew.strTo) >= 0) createWireItem(eNew.strFrom, eNew.strTo);   // 20261029 ZJH 模型里有才画
+        }
     }
     m_mapNodes.remove(strName);
     m_mapBriefs.remove(strName);                       // 运行态缓存同步清掉，免得同名节点重建后顶着旧颜色

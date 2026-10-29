@@ -3842,6 +3842,124 @@ int scenarioSplice(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261029 ZJH 审核 A8-3 场景 groupinsert：组 {卡尺, 斑点, 判定}（判定不吃图不出图）。点群组框（画布选的是有图的成员）后工具库双击插入——
+// 新工具接在群组拓扑序最后一个成员（判定）之后，与右键 / 拖放落在群组框上同口径；成员之间的线不动、群组照样收成一个框
+int scenarioGroupInsert(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261029 ZJH 故意不释放（子进程收尾一把杀）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261029 ZJH 编辑器
+    ToolFlowView* pView = pEd->toolFlowView();       // 20261029 ZJH 工具流程面板
+    const QString strCal = QStringLiteral("卡尺");    // 20261029 ZJH 成员 1（吃图）
+    const QString strBlob = QStringLiteral("斑点");   // 20261029 ZJH 成员 2（吃图）
+    const QString strJudge = QStringLiteral("判定");  // 20261029 ZJH 成员 3（不吃图不出图，拓扑序最后）
+    pump(100);
+    // 20261029 ZJH ① 组合三个
+    expect(pView->clickNode(strCal) && pView->ctrlClickNode(strBlob) && pView->ctrlClickNode(strJudge) && pView->groupSelection(), "group caliper, blob and judge");
+    pump(200);
+    const QString strGroup = qv::groupOf(pRig->live(), strJudge);   // 20261029 ZJH 群组名
+    expect(!strGroup.isEmpty() && pView->isGroup(strGroup), "the group collapses into one box", strGroup);
+    // 20261029 ZJH ② 点群组框：画布选一个有图的成员（不是判定）
+    expect(pView->clickNode(strGroup), "click the group box");
+    pump(100);
+    const QString strFocus = pEd->currentNode();   // 20261029 ZJH 画布此刻选中的成员
+    expect(strFocus == strCal || strFocus == strBlob, "the canvas selects a member with an image", strFocus);
+    // 20261029 ZJH ③ 工具库双击「斑点」：插在群组之后（判定后面），不夹进成员之间
+    auto* pBox = qobject_cast<ToolBox*>(pEd->toolBoxWidget());   // 20261029 ZJH 工具库
+    expect(pBox != nullptr && pBox->activateTool(QStringLiteral("Blob")), "double-click a library tool with the group selected");
+    pump(200);
+    const QString strNew = pEd->currentNode();   // 20261029 ZJH 插入后选中的就是新工具
+    const qv::Flow& flow = pEd->draftModel().flow();   // 20261029 ZJH 草稿流程
+    expect(!strNew.isEmpty() && strNew != strFocus && flow.predecessors(strNew) == QStringList{strJudge}, "the new tool hangs after the group's last member",
+           strNew + QStringLiteral(" <- ") + flow.predecessors(strNew).join(QLatin1Char(',')));
+    expect(pRig->draftEdge(strCal, strJudge) && pRig->draftEdge(strBlob, strJudge), "the members keep their edges to each other");
+    expect(qv::groupOf(pRig->live(), strNew).isEmpty(), "the new tool is not a member");
+    expect(pView->isGroup(strGroup), "the group still collapses into one box", pView->shownNodes().join(QLatin1Char(',')));
+    expect(pView->hasEdge(strGroup, strNew), "the flow draws group box -> new tool");
+    return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
+}
+
+// 20261029 ZJH 审核 A8-2（用户拍板：删中间工具自动接回，与插入对称）场景 unsplice：
+// 台架流程 图像源 → 形状匹配 → 位置修正 → {卡尺, 斑点} → 判定
+int scenarioUnsplice(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261029 ZJH 故意不释放（子进程收尾一把杀）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261029 ZJH 编辑器
+    ToolFlowView* pView = pEd->toolFlowView();       // 20261029 ZJH 工具流程面板
+    const auto draft = [pEd]() -> const qv::Flow& { return pEd->draftModel().flow(); };   // 20261029 ZJH 草稿流程
+    const auto fnBranch = [](const qv::Flow& flow, const QString& a, const QString& b) -> QString {   // 20261029 ZJH 某条边的分支标记（没有边 = "<none>"）
+        for (const qv::FlowEdge& e : flow.edges) {   // 20261029 ZJH 逐条找
+            if (e.strFrom == a && e.strTo == b) return e.strBranch;   // 20261029 ZJH 找到
+        }
+        return QStringLiteral("<none>");   // 20261029 ZJH 没有这条边
+    };
+    QString strWhy;   // 20261029 ZJH 拒绝的原因
+    const QString strSrc = QStringLiteral("图像源");
+    const QString strShape = QStringLiteral("形状匹配");
+    const QString strCal = QStringLiteral("卡尺");
+    const QString strBlob = QStringLiteral("斑点");
+    const QString strJudge = QStringLiteral("判定");
+    // 20261029 ZJH ① 定位链中间插一个预处理再删掉：图像源 → 预处理 → 形状匹配 → 删预处理 → 形状匹配接回图像源（首前驱 = 图像源、读它的图）
+    const QString strPre = pEd->insertTool(QStringLiteral("Preprocess"), QStringLiteral("预处理"), strSrc, &strWhy);   // 20261029 ZJH 插
+    pump(150);
+    expect(!strPre.isEmpty() && draft().predecessors(strShape) == QStringList{strPre}, "preprocess spliced in", strWhy);
+    expect(pEd->deleteNodes({strPre}, &strWhy), "delete the preprocess", strWhy);   // 20261029 ZJH 删
+    pump(200);
+    expect(draft().predecessors(strShape) == QStringList{strSrc}, "the successor is reconnected to the deleted tool's predecessor",
+           draft().predecessors(strShape).join(QLatin1Char(',')));
+    expect(pEd->draftModel().imageInputOf(strShape) == strSrc + QStringLiteral(".image"), "the successor reads the predecessor's image",
+           pEd->draftModel().imageInputOf(strShape));
+    expect(pRig->liveEdge(strSrc, strShape) && pRig->live().node(strPre) == nullptr, "the reconnection reaches the solution");
+    expect(pView->hasEdge(strSrc, strShape), "the flow draws the reconnected edge");
+    // 20261029 ZJH ② 一步撤销完全复原（节点、两条线、输入图），没有多出一条图像源 → 形状匹配；重做再接回
+    pEd->undoRedo(true);
+    pump(200);
+    expect(draft().node(strPre) != nullptr && draft().predecessors(strShape) == QStringList{strPre} && draft().predecessors(strPre) == QStringList{strSrc}
+               && !pRig->draftEdge(strSrc, strShape),
+           "one undo restores the tool and both edges", draft().predecessors(strShape).join(QLatin1Char(',')));
+    expect(pEd->draftModel().imageInputOf(strShape) == strPre + QStringLiteral(".image"), "one undo restores the image input", pEd->draftModel().imageInputOf(strShape));
+    expect(pRig->liveEdge(strPre, strShape) && !pRig->liveEdge(strSrc, strShape), "undo reaches the solution");
+    pEd->undoRedo(false);
+    pump(200);
+    expect(draft().node(strPre) == nullptr && draft().predecessors(strShape) == QStringList{strSrc}, "redo deletes and reconnects again");
+    // 20261029 ZJH ③ 汇合处原位接回：判定的前驱 {卡尺, 斑点}，插在卡尺后面再删——判定的首前驱回到卡尺（不是被追加到末尾）
+    const QString strMid = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strCal, &strWhy);   // 20261029 ZJH 卡尺 → 新 → 判定
+    pump(150);
+    expect(!strMid.isEmpty() && draft().predecessors(strJudge) == (QStringList{strMid, strBlob}), "the new tool sits in the caliper's place", strWhy);
+    expect(pEd->deleteNodes({strMid}, &strWhy), "delete the middle tool", strWhy);
+    pump(200);
+    expect(draft().predecessors(strJudge) == (QStringList{strCal, strBlob}), "the merge gets the caliper back in the same place (first predecessor keeps the base)",
+           draft().predecessors(strJudge).join(QLatin1Char(',')));
+    // 20261029 ZJH ④ 多前驱：判定（前驱 卡尺、斑点）后面接一个工具，删判定——它接回两个前驱，首前驱是卡尺（判定的首前驱）、斑点追加在后
+    const QString strAfter = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strJudge, &strWhy);   // 20261029 ZJH 判定 → 新
+    pump(150);
+    expect(!strAfter.isEmpty() && draft().predecessors(strAfter) == QStringList{strJudge}, "a tool after the judge", strWhy);
+    expect(pEd->deleteNodes({strJudge}, &strWhy), "delete the judge", strWhy);
+    pump(200);
+    expect(draft().predecessors(strAfter) == (QStringList{strCal, strBlob}), "every predecessor of the deleted tool is reconnected, the first one in place",
+           draft().predecessors(strAfter).join(QLatin1Char(',')));
+    pEd->undoRedo(true);   // 20261029 ZJH 撤回删判定
+    pump(200);
+    expect(draft().predecessors(strAfter) == QStringList{strJudge} && draft().predecessors(strJudge) == (QStringList{strCal, strBlob}),
+           "undo restores the judge with its predecessors", draft().predecessors(strAfter).join(QLatin1Char(',')));
+    // 20261029 ZJH ⑤ 条件默认支下挂一条链：条件 →(默认)→ 甲 → 乙，删甲——乙接回条件、仍在默认支上
+    const QString strGate = pEd->insertTool(QStringLiteral("Condition"), QStringLiteral("条件"), strShape, &strWhy, true);   // 20261029 ZJH 条件挂在形状匹配旁边
+    const QString strA = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strGate, &strWhy);                 // 20261029 ZJH 条件 → 甲
+    pump(150);
+    expect(!strGate.isEmpty() && !strA.isEmpty() && pEd->addBranch(strGate, strA, true, &strWhy), "hang a tool on the default branch", strWhy);   // 20261029 ZJH 改挂默认支
+    const QString strB = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strA, &strWhy);   // 20261029 ZJH 甲 → 乙
+    pump(150);
+    expect(!strB.isEmpty() && draft().predecessors(strB) == QStringList{strA}, "a second tool below it", strWhy);
+    expect(pEd->deleteNodes({strA}, &strWhy), "delete the tool on the default branch", strWhy);
+    pump(200);
+    expect(fnBranch(draft(), strGate, strB) == QLatin1String(qv::kBranchElse), "the reconnected edge keeps the default branch label", fnBranch(draft(), strGate, strB));
+    expect(fnBranch(pRig->live(), strGate, strB) == QLatin1String(qv::kBranchElse), "the branch label reaches the solution", fnBranch(pRig->live(), strGate, strB));
+    // 20261029 ZJH ⑥ 删条件本身：它的支不接回（照旧）——乙没有前驱，也没被接到形状匹配上
+    expect(pEd->deleteNodes({strGate}, &strWhy), "delete the condition", strWhy);
+    pump(200);
+    expect(draft().predecessors(strB).isEmpty(), "a deleted condition's branches are not reconnected", draft().predecessors(strB).join(QLatin1Char(',')));
+    return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -3888,6 +4006,8 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("samples")) nRc = scenarioSamples(strRoot);       // 20261027 ZJH A3-a3b 样本库
     else if (strScenario == QStringLiteral("train")) nRc = scenarioTrain(strRoot);           // 20261027 ZJH A4 送去训练 / 部署 / 退回
     else if (strScenario == QStringLiteral("splice")) nRc = scenarioSplice(strRoot);         // 20261029 ZJH P3 终审修 F2 中间插入
+    else if (strScenario == QStringLiteral("groupinsert")) nRc = scenarioGroupInsert(strRoot);   // 20261029 ZJH 审核 A8-3 选中群组插入
+    else if (strScenario == QStringLiteral("unsplice")) nRc = scenarioUnsplice(strRoot);         // 20261029 ZJH 审核 A8-2 删中间工具接回
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -4066,4 +4186,22 @@ TEST_CASE("P3-fix splice insert: inserting below a tool splices into the chain i
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS splice")));
+}
+
+// 20261029 ZJH 审核 A8-3：选中群组框后工具库双击插入——锚点是群组拓扑序最后一个成员（与右键 / 拖放同口径），群组不被拆开
+TEST_CASE("audit A8-3 insert with a group selected: a library double-click anchors on the group's topologically last member, so the new tool hangs after the group and the group still collapses") {
+    QString strOut;   // 20261029 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("groupinsert"), &strOut);   // 20261029 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261029 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS groupinsert")));   // 20261029 ZJH 结论行
+}
+
+// 20261029 ZJH 审核 A8-2：删中间工具把后继接回它的前驱（原位、带分支标记、多前驱追加），一步撤销完全复原；条件被删时它的支不接回
+TEST_CASE("audit A8-2 delete a middle tool: its successors are reconnected to its predecessors in place (first predecessor keeps the base, branch label kept, other predecessors appended), one undo restores everything, and a deleted condition's branches are not reconnected") {
+    QString strOut;   // 20261029 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("unsplice"), &strOut);   // 20261029 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261029 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS unsplice")));   // 20261029 ZJH 结论行
 }

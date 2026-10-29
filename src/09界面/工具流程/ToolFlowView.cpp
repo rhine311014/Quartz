@@ -9,6 +9,7 @@
 #include "Icons.h"         // 20261028 ZJH P3-b：themedIcon / iconImage
 #include "Theme.h"         // 主题令牌
 #include "ToolCatalog.h"   // 类别、显示名、类别色
+#include "FlowGroups.h"    // 20261029 ZJH 审核 A8-3：groupTailMember（插到群组之后的锚点，与 planToolInsert 共用）
 #include "ToolRegistry.h"
 
 #include <QContextMenuEvent>
@@ -771,13 +772,8 @@ QString ToolFlowView::groupRefusal() const {
 
 QString ToolFlowView::anchorOf(const QString& strShown) const {
     if (!isGroup(strShown)) return strShown;   // 20261011 ZJH 工具：就是它
-    const QStringList lstMembers = membersOf(strShown);
-    QString strErr;   // 20261011 ZJH 成环时的说明（不用）
-    const QStringList lstTopo = vision::Flow::topoOrder(m_flow, &strErr);
-    for (auto it = lstTopo.crbegin(); it != lstTopo.crend(); ++it) {
-        if (lstMembers.contains(*it)) return *it;   // 20261011 ZJH 拓扑序里最后一个成员：没有别的成员在它下游
-    }
-    return lstMembers.isEmpty() ? QString() : lstMembers.last();
+    // 20261029 ZJH 审核 A8-3：拓扑序里最后一个成员——收进 FlowGroups 的共用函数（工具库双击 / 「添加工具」走 planToolInsert 用同一个，原来两处各算各的、口径不一）
+    return vision::groupTailMember(m_flow, membersOf(strShown));
 }
 
 bool ToolFlowView::isHighlighted(const QString& strShown) const {

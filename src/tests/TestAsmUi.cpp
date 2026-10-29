@@ -140,6 +140,9 @@
 #include "LineVerdict.h"         // 20261026 ZJH P2-e1：整线判定的结论（场景 lineverdict）
 #include "LineVerdictText.h"     // 20261026 ZJH P2-e1：整线条那一句
 #include "LinkStatusStrip.h"     // 20261026 ZJH P2-e1：主从横栏露着时整线条不露
+#include "PreviewBridge.h"       // 20261029 ZJH 审核 S8：预览帧桥（场景 previewswitch）
+#include "LimitEditDialog.h"     // 20261029 ZJH 审核 S9：改限小窗（场景 limitstation）
+#include "CheckItem.h"           // 20261029 ZJH 审核 S9：检查项（改限的入参）
 #include "StationRunner.h"       // 工位运行器
 #include "Theme.h"               // 主题设置作用域
 #include "ToolRegistry.h"        // 注册表
@@ -9386,6 +9389,226 @@ int scenarioFitScreen() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261029 ZJH 审核 S8 场景 previewswitch：预览态下切工位——先把预览那台相机还回去（注入的预览能力收到「还 A」）、顶栏如实回「实时」；
+// 还不回去就留在预览（顶栏仍写预览、底栏说原因）；退出预览之后路上才到的预览帧也取走丢掉（不在桥里钉着帧池块）
+int scenarioPreviewSwitch() {
+    auto* pReg = new qv::ToolRegistry();   // 20261029 ZJH 注册表（故意不释放：子进程收尾一把杀）
+    auto* pHost = new qv::PluginHost();    // 20261029 ZJH 插件宿主（同上）
+    pHost->loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), *pReg);   // 20261029 ZJH 真插件（检测工位的缺省流程要认得）
+    auto* pSol = new qv::Solution(qv::Solution::makeEmpty(QStringLiteral("preview-switch")));            // 20261029 ZJH 内存方案
+    pSol->stations.push_back(qv::Solution::makeInspectionStation(QStringLiteral("A"), {QStringLiteral("CamA")}));   // 20261029 ZJH 工位 A（相机 CamA）
+    pSol->stations.push_back(qv::Solution::makeInspectionStation(QStringLiteral("B"), {QStringLiteral("CamB")}));   // 20261029 ZJH 工位 B（相机 CamB）
+    auto* pWin = new RunWindow(*pSol, *pReg, QVector<qv::PluginRecord>());   // 20261029 ZJH 被测：运行画面
+    pWin->resize(1400, 900);   // 20261029 ZJH 宽一点：顶栏按钮带字（按字认模式）
+    pWin->show();              // 20261029 ZJH 露面
+    pump(400);                 // 20261029 ZJH 等布局排完
+    auto* pBridge = new PreviewBridge();   // 20261029 ZJH 预览帧桥（故意不释放）
+    auto* pCalls = new QStringList();      // 20261029 ZJH 预览能力收到的调用：「A+」= 进 A 的预览，「A-」= 还 A 的相机
+    auto* pbLeaveOk = new bool(true);      // 20261029 ZJH 还相机成不成（第 ④ 段改成失败）
+    pWin->setPreviewControl([pCalls, pbLeaveOk](const QString& strStation, bool bEnter, QString* pErr) {   // 20261029 ZJH 假的预览能力（组合根注入的那一个）
+        *pCalls << strStation + (bEnter ? QStringLiteral("+") : QStringLiteral("-"));   // 20261029 ZJH 记下这一次调用
+        if (!bEnter && !*pbLeaveOk) {   // 20261029 ZJH 还相机失败的情形
+            if (pErr) *pErr = QStringLiteral("fake camera cannot go back");   // 20261029 ZJH 失败原因
+            return false;   // 20261029 ZJH 失败
+        }
+        return true;   // 20261029 ZJH 进 / 出都成
+    }, pBridge);
+    StationGrid* pGrid = pWin->findChild<StationGrid*>();     // 20261029 ZJH 网格（点格子 = 切工位）
+    TopBar* pTop = pWin->findChild<TopBar*>();                // 20261029 ZJH 顶栏（视图模式轮换钮）
+    StatusFooter* pFoot = pWin->findChild<StatusFooter*>();   // 20261029 ZJH 底栏（提示）
+    expect(pGrid && pTop && pFoot, "grid, top bar and footer found");   // 20261029 ZJH 三样都在
+    if (!pGrid || !pTop || !pFoot) return g_nFails;   // 20261029 ZJH 缺一样就做不下去
+    const auto fnModeShown = [pTop](StepGate::Mode mode) {   // 20261029 ZJH 顶栏模式钮此刻写的是不是这一态
+        for (QPushButton* pBtn : pTop->findChildren<QPushButton*>()) {   // 20261029 ZJH 逐个按钮看字
+            if (pBtn->text() == TopBar::viewModeLabel(mode)) return true;   // 20261029 ZJH 对上
+        }
+        return false;   // 20261029 ZJH 没有写着这一态的按钮
+    };
+    // 20261029 ZJH ① 选 A、轮换两次（实时 → 单帧 → 预览）：预览能力收到「进 A」
+    emit pGrid->tileClicked(QStringLiteral("A"));   // 20261029 ZJH 选 A
+    pump(100);
+    emit pTop->viewModeCycleClicked();   // 20261029 ZJH 实时 → 单帧
+    emit pTop->viewModeCycleClicked();   // 20261029 ZJH 单帧 → 预览
+    pump(100);
+    expect(*pCalls == QStringList{QStringLiteral("A+")} && fnModeShown(StepGate::Mode::Preview), "entering preview takes A's camera", pCalls->join(QLatin1Char(',')));
+    // 20261029 ZJH ② 预览态下点 B 那一格：先还 A 的相机、顶栏回实时、切过去
+    emit pGrid->tileClicked(QStringLiteral("B"));   // 20261029 ZJH 切工位
+    pump(100);
+    expect(*pCalls == (QStringList{QStringLiteral("A+"), QStringLiteral("A-")}), "switching station in preview gives A's camera back", pCalls->join(QLatin1Char(',')));
+    expect(fnModeShown(StepGate::Mode::Live) && pWin->currentStation() == QStringLiteral("B"), "after the switch the top bar says live and B is selected", pWin->currentStation());
+    // 20261029 ZJH ③ 退出预览之后才到的一帧（相机线程在还相机之前投的）：取走丢掉，不留在桥里钉着帧池块
+    auto pLate = std::make_shared<quartz::abi::Frame>();   // 20261029 ZJH 迟到的预览帧
+    pLate->strCamera = QStringLiteral("CamA");              // 20261029 ZJH A 的相机
+    pBridge->postFrame(pLate);                              // 20261029 ZJH 投进桥（发 framePosted，排队到界面线程）
+    pump(100);
+    expect(!pBridge->takeLatest(), "a preview frame arriving after leaving preview is taken and dropped");   // 20261029 ZJH 桥里应已空
+    // 20261029 ZJH ④ 在 B 上再进预览，这次还不回去：切到 A 时留在预览、底栏说原因（与轮换钮「退不出预览就绝不显示实时」同口径）
+    emit pTop->viewModeCycleClicked();   // 20261029 ZJH 实时 → 单帧
+    emit pTop->viewModeCycleClicked();   // 20261029 ZJH 单帧 → 预览
+    pump(100);
+    expect(!pCalls->isEmpty() && pCalls->last() == QStringLiteral("B+") && fnModeShown(StepGate::Mode::Preview), "preview on B", pCalls->join(QLatin1Char(',')));
+    *pbLeaveOk = false;                              // 20261029 ZJH 还相机会失败
+    emit pGrid->tileClicked(QStringLiteral("A"));   // 20261029 ZJH 切回 A
+    pump(100);
+    expect(!pCalls->isEmpty() && pCalls->last() == QStringLiteral("B-"), "the switch tries to give B's camera back", pCalls->join(QLatin1Char(',')));
+    expect(fnModeShown(StepGate::Mode::Preview) && !fnModeShown(StepGate::Mode::Live), "a failed give-back stays in preview, never shows live");
+    expect(pFoot->hintText().contains(QStringLiteral("退出预览失败")), "the footer says leaving preview failed", pFoot->hintText());
+    // 20261029 ZJH ⑤ 再按一次轮换钮：照常回实时（记号已清，不重复还同一台）
+    *pbLeaveOk = true;                   // 20261029 ZJH 之后都成
+    const qsizetype nCalls = pCalls->size();   // 20261029 ZJH 此刻的调用数
+    emit pTop->viewModeCycleClicked();   // 20261029 ZJH 预览 → 实时
+    pump(100);
+    expect(fnModeShown(StepGate::Mode::Live) && pCalls->size() == nCalls, "the next cycle goes live without giving the same camera back twice", pCalls->join(QLatin1Char(',')));
+    return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
+}
+
+// 20261029 ZJH 审核 S9 场景 limitstation：操作员双击「工位甲」的检查项改上下限——登录框开着时（嵌套事件循环）PLC 切显示到「工位乙」
+// （两个工位都有同名节点「卡尺」）。改限小窗必须仍是工位甲的（标题带工位名），写进工位甲、工位乙不动
+int scenarioLimitStation() {
+    auto* pReg = new qv::ToolRegistry();   // 20261029 ZJH 注册表（故意不释放）
+    auto* pHost = new qv::PluginHost();    // 20261029 ZJH 插件宿主（同上）
+    pHost->loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), *pReg);   // 20261029 ZJH 真插件（卡尺的判定档参数规格）
+    auto* pSol = new qv::Solution(qv::Solution::makeEmpty(QStringLiteral("limit-station")));            // 20261029 ZJH 内存方案
+    const QString strA = QStringLiteral("工位甲");   // 20261029 ZJH 双击时的工位
+    const QString strB = QStringLiteral("工位乙");   // 20261029 ZJH 登录期间被切过去的工位
+    for (const QString& strName : {strA, strB}) {   // 20261029 ZJH 两个同构工位：图像源 → 卡尺（节点同名）
+        qv::StationDef st;                                   // 20261029 ZJH 工位
+        st.strName = strName;                                // 20261029 ZJH 工位名
+        st.trigger = qv::TriggerMode::Software;              // 20261029 ZJH 软触发
+        st.lstCameras = {strName == strA ? QStringLiteral("CamA") : QStringLiteral("CamB")};   // 20261029 ZJH 各一台相机
+        qv::FlowNode nSrc;                                   // 20261029 ZJH 图像源
+        nSrc.strName = QStringLiteral("图像源");
+        nSrc.strType = QStringLiteral("ImageSource");
+        qv::FlowNode nCal;                                   // 20261029 ZJH 卡尺（判定档 min / max）
+        nCal.strName = QStringLiteral("卡尺");
+        nCal.strType = QStringLiteral("Caliper");
+        nCal.params.set(QStringLiteral("min"), 10.0);        // 20261029 ZJH 现在的下限
+        nCal.params.set(QStringLiteral("max"), 20.0);        // 20261029 ZJH 现在的上限
+        st.flow.nodes << nSrc << nCal;                       // 20261029 ZJH 两个节点
+        st.flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("卡尺")};   // 20261029 ZJH 连上
+        pSol->stations.push_back(st);                        // 20261029 ZJH 进方案
+    }
+    auto* pWin = new RunWindow(*pSol, *pReg, QVector<qv::PluginRecord>());   // 20261029 ZJH 被测：运行画面
+    pWin->resize(1400, 900);
+    pWin->show();
+    pump(400);
+    StationGrid* pGrid = pWin->findChild<StationGrid*>();   // 20261029 ZJH 网格（PLC 切显示 / 点格子都走选格这条路）
+    expect(pGrid != nullptr, "grid found");
+    if (!pGrid) return g_nFails;   // 20261029 ZJH 没有网格做不下去
+    emit pGrid->tileClicked(strA);   // 20261029 ZJH 选工位甲
+    pump(100);
+    expect(pWin->currentStation() == strA, "station A selected", pWin->currentStation());
+    // 20261029 ZJH 操作员：改限要提权。提权函数里模拟「登录框开着时 PLC 切显示到工位乙」，再登上工程师
+    PermGuard::instance().logout();   // 20261029 ZJH 操作员
+    PermGuard::instance().setElevateFn([pGrid, strB](Capability) {   // 20261029 ZJH 假登录框
+        emit pGrid->tileClicked(strB);   // 20261029 ZJH 登录期间当前工位被换掉
+        PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);   // 20261029 ZJH 登上工程师
+        return true;   // 20261029 ZJH 登录成功
+    });
+    // 20261029 ZJH 改限小窗弹出来时：记下标题、把上限改成 25、写入
+    auto* pTitle = new QString();      // 20261029 ZJH 小窗标题
+    auto* pbSeen = new bool(false);    // 20261029 ZJH 小窗弹出来过
+    auto* pPoll = new QTimer();        // 20261029 ZJH 轮询模态框（exec 期间照样跑）
+    pPoll->setInterval(20);            // 20261029 ZJH 每 20 ms 看一次
+    QObject::connect(pPoll, &QTimer::timeout, [pPoll, pTitle, pbSeen] {
+        auto* pDlg = qobject_cast<LimitEditDialog*>(QApplication::activeModalWidget());   // 20261029 ZJH 此刻的模态框是不是改限小窗
+        if (!pDlg) return;   // 20261029 ZJH 还没弹出来
+        pPoll->stop();       // 20261029 ZJH 只处理一次
+        *pbSeen = true;      // 20261029 ZJH 弹出来了
+        *pTitle = pDlg->windowTitle();   // 20261029 ZJH 记标题
+        const QList<QDoubleSpinBox*> lstSpin = pDlg->findChildren<QDoubleSpinBox*>();   // 20261029 ZJH 下限、上限两个数字框（建的先后）
+        if (lstSpin.size() >= 2) lstSpin.at(1)->setValue(25.0);   // 20261029 ZJH 上限改成 25
+        QMetaObject::invokeMethod(pDlg, "accept");   // 20261029 ZJH 写入
+    });
+    pPoll->start();
+    quartz::abi::CheckItem item;                          // 20261029 ZJH 工位甲那一项（卡尺的量测值）
+    item.strNode = QStringLiteral("卡尺");                // 20261029 ZJH 打包时填的节点名
+    item.strName = QStringLiteral("distance");            // 20261029 ZJH 显示名
+    item.strSource = QStringLiteral("卡尺.distance");     // 20261029 ZJH 节点.字段
+    item.dValue = 15.0;                                   // 20261029 ZJH 实测
+    item.dMin = 10.0;                                     // 20261029 ZJH 现在的下限
+    item.dMax = 20.0;                                     // 20261029 ZJH 现在的上限
+    const bool bInvoked = QMetaObject::invokeMethod(pWin, "onLimitEditRequested", Qt::DirectConnection, Q_ARG(quartz::abi::CheckItem, item));   // 20261029 ZJH 等于检查项表双击了这一行
+    pPoll->stop();   // 20261029 ZJH 收工
+    pump(100);
+    expect(bInvoked, "the limit edit slot was invoked");
+    expect(*pbSeen, "the limit dialog opened");
+    expect(pTitle->contains(strA), "the dialog title names the station being edited", *pTitle);
+    const auto fnMax = [pSol](const QString& strSt) {   // 20261029 ZJH 方案里某工位卡尺的上限
+        const qv::StationDef* pDef = pSol->station(strSt);   // 20261029 ZJH 工位
+        const qv::FlowNode* pNode = pDef ? pDef->flow.node(QStringLiteral("卡尺")) : nullptr;   // 20261029 ZJH 卡尺
+        return pNode ? pNode->params.value(QStringLiteral("max")).toDouble() : -1.0;   // 20261029 ZJH 没有 = -1
+    };
+    expect(fnMax(strA) == 25.0, "the new limit is written into the station that was double-clicked", QString::number(fnMax(strA)));
+    expect(fnMax(strB) == 20.0, "the station switched to during login is untouched", QString::number(fnMax(strB)));
+    PermGuard::instance().setElevateFn({});   // 20261029 ZJH 拆掉假登录框
+    return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
+}
+
+// 20261029 ZJH 审核 A7-6 场景 popoutfreeze：单帧态停在第 1 件（格子冻着、右栏是第 1 件），期间第 2 件到了只进缓存；
+// 这时把这一格弹出来——弹窗首帧是最新的第 2 件，主网格那一格仍停在第 1 件（不被穿透冻结换掉，与右栏同源）
+int scenarioPopOutFreeze() {
+    auto* pReg = new qv::ToolRegistry();   // 20261029 ZJH 注册表（故意不释放）
+    auto* pSol = new qv::Solution(qv::Solution::makeEmpty(QStringLiteral("popout-freeze")));   // 20261029 ZJH 内存方案
+    qv::StationDef st;                                   // 20261029 ZJH 单相机工位 A
+    st.strName = QStringLiteral("A");
+    st.trigger = qv::TriggerMode::Software;
+    st.lstCameras = {QStringLiteral("CamA")};
+    qv::FlowNode nSrc;                                   // 20261029 ZJH 只有图像源
+    nSrc.strName = QStringLiteral("图像源");
+    nSrc.strType = QStringLiteral("ImageSource");
+    st.flow.nodes << nSrc;
+    pSol->stations.push_back(st);
+    auto* pWin = new RunWindow(*pSol, *pReg, QVector<qv::PluginRecord>());   // 20261029 ZJH 被测：运行画面
+    pWin->resize(1400, 900);
+    pWin->show();
+    pump(400);
+    StationGrid* pGrid = pWin->findChild<StationGrid*>();   // 20261029 ZJH 网格
+    TopBar* pTop = pWin->findChild<TopBar*>();              // 20261029 ZJH 顶栏（单帧开关）
+    expect(pGrid && pTop, "grid and top bar found");
+    if (!pGrid || !pTop) return g_nFails;   // 20261029 ZJH 缺一样做不下去
+    emit pGrid->tileClicked(QStringLiteral("A"));   // 20261029 ZJH 选 A
+    pump(100);
+    const auto fnRecord = [](int nPartNo, int nGray) {   // 20261029 ZJH 造一条带帧的记录（件号、灰度）
+        auto pFrame = std::make_shared<quartz::abi::Frame>();   // 20261029 ZJH 帧
+        pFrame->strCamera = QStringLiteral("CamA");             // 20261029 ZJH 相机
+        pFrame->hoImage = tplGrayImage(nGray);                  // 20261029 ZJH 图
+        pFrame->nPartNo = static_cast<quint64>(nPartNo);        // 20261029 ZJH 件号
+        RecordView rv;                                          // 20261029 ZJH 记录
+        rv.strStation = QStringLiteral("A");
+        rv.bOk = true;
+        rv.bHasFrame = true;
+        rv.pFrame = pFrame;
+        rv.nPartNo = static_cast<quint64>(nPartNo);
+        rv.pDisplay = std::make_shared<qv::DisplayPack>();      // 20261029 ZJH 空显示包（节点名闸放行）
+        return rv;   // 20261029 ZJH 交回
+    };
+    const RecordView rv1 = fnRecord(1, 60);    // 20261029 ZJH 第 1 件
+    const RecordView rv2 = fnRecord(2, 160);   // 20261029 ZJH 第 2 件
+    pWin->onFlushed(QStringLiteral("A"), rv1, StationCounters());   // 20261029 ZJH 第 1 件上格
+    pump(200);
+    emit pTop->viewModeCycleClicked();   // 20261029 ZJH 实时 → 单帧（冻住 A 那一格）
+    pump(100);
+    expect(pGrid->frozen(QStringLiteral("A")), "single-frame mode freezes the tile");
+    pWin->onFlushed(QStringLiteral("A"), rv2, StationCounters());   // 20261029 ZJH 第 2 件到了：只进缓存，格子冻着不动
+    pump(200);
+    const auto fnTileFrame = [pGrid] {   // 20261029 ZJH 主网格 A 那一格此刻画的帧
+        ImageViewPort* pView = pGrid->view(QStringLiteral("A"));   // 20261029 ZJH 那一格的视图
+        return pView ? pView->currentFrame() : quartz::abi::FramePtr();   // 20261029 ZJH 没有视图 = 空
+    };
+    expect(fnTileFrame() == quartz::abi::FramePtr(rv1.pFrame), "the frozen tile still shows part 1 before the pop-out");
+    emit pGrid->tilePopOutRequested(QStringLiteral("A"));   // 20261029 ZJH 右键「弹出」这一格
+    pump(200);
+    StationPopOut* pPop = pWin->findChild<StationPopOut*>();   // 20261029 ZJH 弹窗
+    const quartz::abi::FramePtr pPopFrame = pPop ? pPop->tile()->view()->currentFrame() : quartz::abi::FramePtr();   // 20261029 ZJH 弹窗画的帧
+    expect(pPopFrame == quartz::abi::FramePtr(rv2.pFrame), "the pop-out starts with the latest part");
+    expect(fnTileFrame() == quartz::abi::FramePtr(rv1.pFrame), "popping out does not replace the frozen main tile (it stays with the right panel)");
+    expect(pGrid->frozen(QStringLiteral("A")), "the main tile stays frozen");
+    if (pPop) pPop->close();   // 20261029 ZJH 收起弹窗
+    pump(100);
+    return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
+}
+
 int runAsmUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -9484,6 +9707,9 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("exitcode")) nRc = scenarioExitCode();           // 20261026 ZJH 收尾自测：非零退出码
     else if (strScenario == QStringLiteral("exitrace")) nRc = scenarioExitRace();           // 20261026 ZJH 收尾自测：放大 10-26 的卡死条件
     else if (strScenario == QStringLiteral("fitscreen")) nRc = scenarioFitScreen();         // 20261029 ZJH P3 终审修 F1：顶栏与窗口不出屏
+    else if (strScenario == QStringLiteral("previewswitch")) nRc = scenarioPreviewSwitch(); // 20261029 ZJH 审核 S8：预览态切工位先还相机
+    else if (strScenario == QStringLiteral("limitstation")) nRc = scenarioLimitStation();   // 20261029 ZJH 审核 S9：改限的工位在登录框之前钉住
+    else if (strScenario == QStringLiteral("popoutfreeze")) nRc = scenarioPopOutFreeze();   // 20261029 ZJH 审核 A7-6：单帧态弹出不动主网格
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（不走 std::_Exit，见 UiChildSupport.h）
 }
@@ -10074,4 +10300,32 @@ TEST_CASE("P3-fix fit screen: with the global style sheet the setup top bar fits
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS fitscreen")));
+}
+
+// 20261029 ZJH 审核 S8：预览态下切工位（左栏 / 点格子 / PLC 切显示 / 流程替换 / 格子重排都走回实时那条路）——先还预览那台相机再回实时；还不回去留在预览、底栏说原因；
+// 退出预览后迟到的预览帧也取走丢掉
+TEST_CASE("audit S8 preview then switch station: the preview camera is given back before going live, a failed give-back stays in preview, and a late preview frame is dropped") {
+    QString strOut;   // 20261029 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("previewswitch"), &strOut);   // 20261029 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261029 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS previewswitch")));   // 20261029 ZJH 结论行
+}
+
+// 20261029 ZJH 审核 S9：双击检查项改上下限——工位在登录框之前钉住，登录期间换了当前工位也写回原工位；小窗标题带工位名
+TEST_CASE("audit S9 limit edit: the station is pinned before the login prompt, so a station switch during login neither redirects the write nor hides which station is edited") {
+    QString strOut;   // 20261029 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("limitstation"), &strOut);   // 20261029 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261029 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS limitstation")));   // 20261029 ZJH 结论行
+}
+
+// 20261029 ZJH 审核 A7-6：单帧态下弹出工位独立窗口，首帧只喂弹窗，主网格冻住的那一格不动
+TEST_CASE("audit A7-6 pop-out in single-frame mode: the pop-out starts with the latest part while the frozen main tile keeps the part the right panel shows") {
+    QString strOut;   // 20261029 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("popoutfreeze"), &strOut);   // 20261029 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261029 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS popoutfreeze")));   // 20261029 ZJH 结论行
 }
