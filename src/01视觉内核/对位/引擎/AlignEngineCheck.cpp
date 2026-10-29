@@ -589,6 +589,11 @@ ManualPickState AlignEngine::waitManualPick(const ManualPickRequest& req, Manual
 }
 
 bool AlignEngine::manualPickFailed(const SnapSpec& spec, SnapOutcome* pOut) {
+    // 20261029 ZJH 全仓审核 A1-1（S5）：结果表为空 = 这次一个位置都没搜，不是「都选成了」——按没选成返回假
+    //（不弹框、不写手动搜索标志；原因由调用方记过）。修前空表时循环一次不进、bAllPicked 保持真，拿槽里上一次的像点回 OK
+    if (pOut->results.isEmpty()) {
+        return false;   // 20261029 ZJH 没选成
+    }
     const bool bTarget = (spec.eSide == MarkSide::Target);   // 20261006 ZJH 侧
     // 20261006 ZJH 「通知 PLC」：弹框前写 B+56 = 1（单字 B+23）；内部指令（固定目标验证）期间 PLC 不在轮询，不写
     const bool bNotify = m_ws.options.bSetVisionManualSearchToPlc && !m_bInternalCmd;

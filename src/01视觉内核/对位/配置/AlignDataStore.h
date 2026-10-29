@@ -55,6 +55,7 @@
 #include <functional>           // std::function：品种表编辑回调
 #include <memory>               // std::shared_ptr：不可变快照
 #include <mutex>                // std::mutex：状态锁与写锁
+#include <utility>              // 20261029 ZJH std::move：用例钩子的移交
 
 namespace quartz::align {
 
@@ -125,6 +126,10 @@ public:
     // 调用方负责先停掉使用这个目录的引擎，写完再对已有的 AlignDataStore 调 load()（不 load 的旧实例写会被指纹比对拒绝）
     static bool writeAll(const QString& strRootDir, const AlignStoreShape& shape, const AlignStoreData& data, QString* pErr);
 
+    // 20261029 ZJH 全仓审核 A1-5：只给用例——editProducts 里品种表落盘成功之后、重算指纹之前调（在写锁里、调用写接口的线程上），
+    // 用来模拟「刚写完的那一刻文件被别的程序短暂独占（杀毒软件）」；生产代码不设。不能在里面调本类的写接口或 load（写锁不可重入）
+    void setAfterProductsWriteForTest(std::function<void()> fn) { m_fnAfterProductsWriteForTest = std::move(fn); }
+
 private:
     // 20261005 ZJH 加载状态（只在写锁里读写）
     enum class LoadState {
@@ -162,6 +167,7 @@ private:
     QString m_strLoadError;                          // 20261005 ZJH 上次加载失败的原因（写接口拒绝时带上它）
     QByteArray m_baProductsPrint;                    // 20261005 ZJH 上次加载 / 写入后 products.json 的指纹（空 = 当时没有文件）
     std::atomic<bool> m_bLoaded{false};              // 20261005 ZJH 「已成功加载」的无锁镜像：isLoaded() 读它，不等写锁里的磁盘 IO
+    std::function<void()> m_fnAfterProductsWriteForTest;   // 20261029 ZJH 全仓审核 A1-5：见 setAfterProductsWriteForTest（只给用例，生产为空）
 };
 
 }  // namespace quartz::align

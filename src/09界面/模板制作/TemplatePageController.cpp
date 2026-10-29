@@ -152,7 +152,7 @@ void TemplatePageController::refresh() {
         QVector<vision::TemplateVersion> vec;
         QJsonObject last;
         QString strErr;
-        if (st.load(e.strStation, e.fileKey(), &vec, &last, &strErr)) {
+        if (st.load(e.strStation, e.fileKey(), &vec, &last, &strErr, e.key())) {   // 20261029 ZJH 全仓审核 A1-6：带条目键，撞名的清单不当自己的
             m_mapOnline.insert(e.key(), vision::onlineVersion(vec, readEntryModel(m_solution, m_registry, e)));
             // 20261011 ZJH Q2c 评审 F23：最近一次回测没过（停止不算）——清单状态字「回测未过」
             if (!last.isEmpty() && !last.value(QStringLiteral("pass")).toBool() && !last.value(QStringLiteral("stopped")).toBool()) {
@@ -273,7 +273,8 @@ void TemplatePageController::loadSelection() {
     if (pE->eKind != TrainKind::Template && pE->eKind != TrainKind::BvSlot) return;   // 20261011 ZJH 训练集 / 交付包：没有版本
     m_onlineModel = readEntryModel(m_solution, m_registry, *pE);
     QString strErr;
-    if (!store(*pE).load(pE->strStation, pE->fileKey(), &m_vecVersions, &m_lastBacktest, &strErr)) emit message(strErr, 3);
+    // 20261029 ZJH 全仓审核 A1-6：带条目键读——撞名的清单（记的是别的节点）不列出来、不给撤回，红字说原因
+    if (!store(*pE).load(pE->strStation, pE->fileKey(), &m_vecVersions, &m_lastBacktest, &strErr, pE->key())) emit message(strErr, 3);
     m_nOnline = vision::onlineVersion(m_vecVersions, m_onlineModel);
     m_mapOnline.insert(pE->key(), m_nOnline);
     loadSelectionFailedMark();   // 20261011 ZJH Q2c 评审 F23
@@ -1275,7 +1276,7 @@ bool TemplatePageController::copyToProducts() {
                 if (!isTrained(mNow)) continue;
                 QVector<vision::TemplateVersion> vecNow;
                 QJsonObject lastNow;
-                if (!st.load(eq.strStation, eq.fileKey(), &vecNow, &lastNow, &strErr)) {
+                if (!st.load(eq.strStation, eq.fileKey(), &vecNow, &lastNow, &strErr, eq.key())) {   // 20261029 ZJH 全仓审核 A1-6：带条目键
                     emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "品种 %1 的版本清单打不开，没有拷：%2").arg(lstNames.value(q), strErr), 3);
                     return false;
                 }

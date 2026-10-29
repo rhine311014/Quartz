@@ -2,6 +2,12 @@
 
 ## [2026-10-29]
 
+### 14:00 - 审核修 P1c：对位空搜、取样越界、指令在途
+- **修改文件**: `src/01视觉内核/对位/引擎/AlignEngine.h/.cpp`、`AlignEngineSnap.cpp`、`AlignEngineCheck.cpp`, `对位/导入/BvImportJobs.cpp`, `对位/配置/AlignDataStore.h/.cpp`, `取样/TouchSample.cpp`, `模板版本/TemplateVersions.h/.cpp`, `src/09界面/模板制作/TemplatePageController.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestAlignEngineP2b`、`TestAlignEngineCore`、`TestTouchSample`、`TestBvConfigImporter`、`TestAlignDataStore`、`TestTemplateVersions`
+- **修改类型**: 修改
+- **修改内容**: S5 成对同步候补一次没搜时记 2032（点名起点与启用表）、不进手动选点，manualPickFailed 遇空表返回假（原来空表当「全部选成」回 OK、旧像点驱动 MMVA）；A1-2 一键调优 nBest<0 跳过噪声循环（原来读 vec[-1]，Debug 断言崩溃；触发条件实为亮盘 + positive）；A1-3 对位引擎在 hold 判断与 pollCommand 之前置 m_bInCommand、非指令立即清（原来读指令清 B+0 之后才置，重装漏等、PLC 收不到回复）；A1-4 BV 导入跳过缺失 ChdJob 后 LastChdIndex 按剩余条目重编号并钳范围；A1-5 品种表写后指纹读不到重试 10 次 × 50 ms，仍失败保留旧指纹并告警；A1-6 模板版本清单 load / append / setLastBacktest 核 entry 键（不改文件名规则，旧清单照常）。先红后绿；对位 / 模板相关回归全绿
+- **关联功能**: 对位引擎、一键调优、BV 导入、模板版本
+
 ### 13:30 - 审核修 P1b：主从时钟、从站崩溃、PLC 写格式
 - **修改文件**: `src/05主从/PartAggregator.h/.cpp`, `src/10应用/LinkAssembler.cpp`, `src/04通信/SlaveChannel.cpp`, `src/06检测工具/00公共/PlcWordCodec.h`, `src/06检测工具/08PLC写/PlcWriteParams.cpp`、`PlcWriteTool.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestPartAggregator.cpp`、`TestLinkAssembler.cpp`（审核 S4 接线两例）、`TestSlaveChannel.cpp`、`TestCommTools.cpp`
 - **修改类型**: 修改

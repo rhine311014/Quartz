@@ -86,7 +86,9 @@ public:
     // 不等的话 stop() 置的停止标志会让执行体走「停机中不回复」，PLC 收不到任何回复只能干等自己的超时。
     // 控制线程调（每 ≤5 ms 看一次标志，不碰引擎的运行状态）；没在跑直接返回真
     bool waitIdle(int nMaxMs) const;
-    bool inCommand() const { return m_bInCommand.load(); }      // 20261006 ZJH P1-4D：引擎线程此刻是否在执行一条指令（任意线程读）
+    // 20261006 ZJH P1-4D：引擎线程此刻是否在执行一条指令（任意线程读）。
+    // 20261029 ZJH 全仓审核 A1-3：也含「正在轮询读指令块」那一段（轮询读到触发会当场清 B+0，指令从那一刻起已被收下）
+    bool inCommand() const { return m_bInCommand.load(); }
     // 20261006 ZJH 评审 F7：只置停止标志、不等线程（控制线程调）。组合根停多个引擎时先对全部引擎调它、再逐个 stop() 收线程——
     // 各引擎同时开始收尾，总等待 ≈ 最慢的那一个，而不是逐个相加。没在跑是空操作；之后必须再调 stop() 才算停完
     void requestStop(bool bExit = false);
@@ -543,7 +545,7 @@ private:
     std::atomic<bool> m_bExitOnStop{false};              // 20261005 ZJH 这次停止写「软件退出」而不是「挂起」
     std::atomic<bool> m_bRunning{false};                 // 20261005 ZJH 线程在跑
     std::atomic<bool> m_bPoisoned{false};                // 20261005 ZJH 上次停止被强杀：协议层状态不可信，拒绝再启动
-    std::atomic<bool> m_bInCommand{false};               // 20261006 ZJH P1-4D：引擎线程正在执行一条指令（轮询交出指令到 finishCommand，waitIdle 看它）
+    std::atomic<bool> m_bInCommand{false};               // 20261006 ZJH P1-4D：引擎线程正在执行一条指令（waitIdle 看它）；20261029 ZJH A1-3：从轮询之前到 finishCommand
     std::atomic<bool> m_bStartupDelayDone{false};        // 20261006 ZJH P1-4D：启动延时（S-HSK-02）已经等过一次：之后的重启 = BV 的恢复运行，不再等
     std::atomic<bool> m_bHoldCommands{false};            // 20261006 ZJH 评审 F7：暂停接收新指令（holdCommands 置、start 清；tick 看它）
     std::atomic<bool> m_bFixTargetCheck{false};          // 20261006 ZJH P2-2a：固定目标验证中（setFixTargetCheckActive 置；tick 与 FACO 看它）

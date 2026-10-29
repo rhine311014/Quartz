@@ -484,6 +484,11 @@ Samples sampleBoxes(const HalconCpp::HImage& img, Hlong nW, Hlong nH, const std:
             if (nBest < 0 || std::fabs(dA) > std::fabs(vec[static_cast<std::size_t>(nBest)].dAmp)) nBest = i;
         }
         s.vecStrong.push_back(nBest >= 0 ? vec[static_cast<std::size_t>(nBest)].dAmp : 0.0);
+        // 20261029 ZJH 全仓审核 A1-2：指定了极性而框里只有反号的边（nBest 停在 −1）——没有「本框最强」可比，跳过噪声统计
+        //（修前照样进下面的循环读 vec[−1]：Debug 断言崩溃，Release 读越界内存、噪声分位随机偏）
+        if (nBest < 0) {
+            continue;   // 20261029 ZJH 下一个框
+        }
         for (int i = 0; i < static_cast<int>(vec.size()); ++i) {   // 20261012 ZJH 低于本框最强 25% 的才算噪声
             if (i != nBest && std::fabs(vec[static_cast<std::size_t>(i)].dAmp) < kNoiseFrac * std::fabs(vec[static_cast<std::size_t>(nBest)].dAmp)) {
                 s.vecOthers.push_back(std::fabs(vec[static_cast<std::size_t>(i)].dAmp));

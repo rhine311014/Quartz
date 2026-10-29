@@ -1163,3 +1163,36 @@ TEST_CASE("P1-7 D-103 核 BV 源码：没有模板的品种照 BV 照常读轴�
         CHECK(st.vecLastErrorPositions == QVector<int>{0});              // 20261006 ZJH 点名位置 1（下标 0）
     }
 }
+
+// 20261029 ZJH 全仓审核 A1-3：引擎 tick 原来在 pollCommand（读指令块、读到触发就清 B+0）**之后**才置「在执行指令」。
+// 组合根重装前的「暂停接收 → 等在途指令回完 → 停」正撞在轮询读里时，看到的是「闲着」、立刻停机；轮询随后交出指令，
+// 执行体按「停机中不回复」收场——PLC 的触发已被清掉却收不到任何回复，只能干等自己的超时
+TEST_CASE("A1-3 审核 重装前暂停接收撞上正在进行的轮询读：holdCommands + waitIdle 要等这条已被收下的指令回完，PLC 收得到回复") {
+    std::atomic<bool> bArmed{false};     // 20261029 ZJH 读前钩子：下一笔读 B+0（轮询读指令块）时卡住一次（先于 rig 声明：钩子活不过它们）
+    std::atomic<bool> bEntered{false};   // 20261029 ZJH 引擎线程已经进到这一笔轮询读里
+    AlignEngineRig rig;                  // 20261029 ZJH 缺省台架：双字分体、B = 100、2 个位置
+    startRig(rig);                       // 20261029 ZJH 起引擎（空闲每 5 ms 轮询一次）
+    // 20261029 ZJH 在 PLC 锁里一次做完：清结果区、装钩子、上膛、写 FTGT 指令块——引擎的下一笔 B+0 读必卡在钩子里、随后读到这条指令
+    rig.io.with([&](BvMemoryIo& m) {
+        m.pokeDwords(kB + 50, {0, 0, 0, 0, 0});   // 20261029 ZJH 清视觉触发与上次的结果
+        m.setReadHook([&](BvMemoryIo&, int nAddr, int) {
+            // 20261029 ZJH 只卡轮询读指令块的那一笔、只卡一次
+            if (nAddr == kB && bArmed.exchange(false)) {
+                bEntered.store(true);    // 20261029 ZJH 告诉用例线程：引擎已在轮询读里（已过暂停接收的检查）
+                QThread::msleep(300);    // 20261029 ZJH 模拟一笔慢读（钩子在 PLC 锁里；用例线程这期间不碰 PLC）
+            }
+        });
+        bArmed.store(true);                            // 20261029 ZJH 上膛
+        m.pokeDwords(kB, {1, 20, 5, 0, 0, 0, 0});      // 20261029 ZJH PLC 发 FTGT（位置码 5 = 全部位置）
+        return 0;                                      // 20261029 ZJH with 要个返回值
+    });
+    REQUIRE(AlignEngineRig::waitUntil([&] { return bEntered.load(); }));   // 20261029 ZJH 等引擎卡进这笔轮询读
+    rig.engine->holdCommands(true);                    // 20261029 ZJH 组合根重装第一步：暂停接收
+    const bool bIdle = rig.engine->waitIdle(3000);     // 20261029 ZJH 共同截止内等在途指令回完（修前此刻看到「闲着」立刻返回）
+    rig.engine->stop();                                // 20261029 ZJH 停（修前在途指令按「停机中不回复」收场）
+    CHECK(bIdle);                                      // 20261029 ZJH 截止内等到了
+    const std::vector<std::int32_t> vecRes = rig.io.with([](BvMemoryIo& m) { return m.peekDwords(kB + 50, 3); });   // 20261029 ZJH 结果区 B+50 起
+    CHECK(vecRes[0] == 1);                             // 20261029 ZJH 视觉触发：回过了（修前 0）
+    CHECK(vecRes[1] == 20);                            // 20261029 ZJH 回显 FTGT
+    CHECK(vecRes[2] == 0);                             // 20261029 ZJH 结果 OK
+}

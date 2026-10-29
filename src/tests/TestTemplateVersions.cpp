@@ -95,6 +95,62 @@ TEST_CASE("Q2c-T4 版本库：清单不在 = 空表；坏了报错不当空表�
     CHECK(f.readAll() == QByteArray("{ 坏了"));   // 20261011 ZJH 坏文件原样留着，给人查
 }
 
+// 20261029 ZJH 全仓审核 A1-6：清单文件名经净化后会撞名（空白与 \/:*?"<>| 都换成下划线，Windows 又不分大小写）——
+// 同一工位的「形状匹配 2」与「形状匹配_2」落到同一份清单。修前读写都不核清单里记的条目键：两个节点的版本号交错，
+// 撤回时可能把另一节点那一版的建模参数写进本节点。现在按条目键核：不是自己的清单拒绝追加 / 记回测并说原因
+TEST_CASE("A1-6 审核 两个模板条目的清单文件名净化后撞名：后来的条目追加 / 记回测时认出清单不是自己的，拒绝并说原因；原清单不动、同一条目照常") {
+    VersionsDir d;                                                                       // 20261029 ZJH 临时 recipes 目录
+    TemplateVersionStore store(d.strDir, QStringLiteral("assets/P1"));                   // 20261029 ZJH 版本库
+    const QString strStation = QStringLiteral("工位1");                                  // 20261029 ZJH 同一工位
+    const QString strFileA = versionStoreSegment(QStringLiteral("形状匹配 2"));          // 20261029 ZJH 节点「形状匹配 2」的文件键
+    const QString strFileB = versionStoreSegment(QStringLiteral("形状匹配_2"));          // 20261029 ZJH 节点「形状匹配_2」的文件键
+    REQUIRE(strFileA == strFileB);                                                       // 20261029 ZJH 前提：净化后撞名
+    const QString strEntryA = QStringLiteral("工位1/形状匹配 2");                        // 20261029 ZJH 条目 A 的逻辑键
+    const QString strEntryB = QStringLiteral("工位1/形状匹配_2");                        // 20261029 ZJH 条目 B 的逻辑键
+    QString strErr;                                                                      // 20261029 ZJH 原因
+    TemplateVersion vA = mkVersion(QStringLiteral("assets/P1/工位1/a.v1.ref.png"), verRoi(1, 2, 3, 4));   // 20261029 ZJH A 的第一版
+    REQUIRE_MESSAGE(store.append(strStation, strFileA, strEntryA, &vA, &strErr), strErr.toStdString());   // 20261029 ZJH A 先建清单
+    // 20261029 ZJH B 往同一份清单追加：清单记的是 A，拒绝（修前成功、版本号接着 A 的往下排）
+    TemplateVersion vB = mkVersion(QStringLiteral("assets/P1/工位1/b.v1.ref.png"), verRoi(5, 6, 7, 8));
+    strErr.clear();
+    CHECK_FALSE(store.append(strStation, strFileB, strEntryB, &vB, &strErr));
+    CHECK(strErr.contains(strEntryA));                                                   // 20261029 ZJH 原因点名清单真正属于的条目
+    // 20261029 ZJH B 记最近一次回测：同样拒绝（不让 B 的回测盖到 A 的清单上）
+    strErr.clear();
+    CHECK_FALSE(store.setLastBacktest(strStation, strFileB, strEntryB, QJsonObject{{QStringLiteral("pass"), false}}, &strErr));
+    CHECK(strErr.contains(strEntryA));
+    // 20261029 ZJH 原清单不动：只有 A 的一版、条目键仍是 A、没有最近回测
+    QVector<TemplateVersion> vec;
+    QJsonObject last;
+    REQUIRE(store.load(strStation, strFileA, &vec, &last, &strErr));
+    REQUIRE(vec.size() == 1);
+    CHECK(vec[0].params.value(QStringLiteral("refImage")).toString() == QStringLiteral("assets/P1/工位1/a.v1.ref.png"));
+    CHECK(last.isEmpty());
+    // 20261029 ZJH 带条目键的读：B 读不到 A 的版本（不列出、不给撤回），A 照常读
+    strErr.clear();
+    CHECK_FALSE(store.load(strStation, strFileB, &vec, &last, &strErr, strEntryB));
+    CHECK(strErr.contains(strEntryA));
+    CHECK(vec.isEmpty());                                                                // 20261029 ZJH 不把别人的版本交出来
+    REQUIRE_MESSAGE(store.load(strStation, strFileA, &vec, &last, &strErr, strEntryA), strErr.toStdString());
+    CHECK(vec.size() == 1);
+#ifdef Q_OS_WIN
+    // 20261029 ZJH 只差大小写的条目键（Windows 上是同一个文件名：节点只改了大小写）仍认作同一条目，历史不丢
+    TemplateVersion vS = mkVersion(QStringLiteral("assets/P1/工位1/s.v1.ref.png"), verRoi(2, 2, 2, 2));   // 20261029 ZJH 节点 Shape 的第一版
+    REQUIRE_MESSAGE(store.append(strStation, QStringLiteral("Shape"), QStringLiteral("工位1/Shape"), &vS, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(store.load(strStation, QStringLiteral("shape"), &vec, &last, &strErr, QStringLiteral("工位1/shape")), strErr.toStdString());
+    CHECK(vec.size() == 1);
+#endif
+    // 20261029 ZJH 同一条目照常追加（号 = 2）
+    TemplateVersion vA2 = mkVersion(QStringLiteral("assets/P1/工位1/a.v2.ref.png"), verRoi(9, 9, 9, 9));
+    REQUIRE_MESSAGE(store.append(strStation, strFileA, strEntryA, &vA2, &strErr), strErr.toStdString());
+    CHECK(vA2.nVersion == 2);
+    // 20261029 ZJH 兼容：没写条目键的清单（手写 / 更早的格式）照常追加，不因核对而「丢失」
+    writeFile(store.manifestPath(strStation, QStringLiteral("老清单")), QByteArray(R"({"versions":[{"v":1,"params":{"x":1}}]})"));
+    TemplateVersion vOld = mkVersion(QStringLiteral("assets/P1/工位1/old.v2.ref.png"), verRoi(1, 1, 1, 1));
+    REQUIRE_MESSAGE(store.append(strStation, QStringLiteral("老清单"), QStringLiteral("工位1/老清单"), &vOld, &strErr), strErr.toStdString());
+    CHECK(vOld.nVersion == 2);
+}
+
 TEST_CASE("Q2c-T4 版本库：线上 = 与当前相同的最新一版；数按值比、对象键序无关、键集不同不算") {
     QVector<TemplateVersion> vec;
     TemplateVersion a = mkVersion(QStringLiteral("a.png"), verRoi(805, 2, 900, 4));

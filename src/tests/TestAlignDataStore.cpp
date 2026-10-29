@@ -23,6 +23,10 @@
 #include <string>             // INFO 打印 QString
 #include <thread>             // 并发读写
 #include <vector>             // 读线程表
+#include <chrono>             // 20261029 ZJH std::chrono::milliseconds：A1-5 独占多久
+#ifdef _WIN32
+#include <windows.h>          // 20261029 ZJH CreateFileW：A1-5 以「不共享」打开文件，模拟别的程序短暂独占
+#endif
 
 using namespace quartz::align;
 
@@ -967,3 +971,44 @@ TEST_CASE("S-CFG-15 形状: 标定 / SearchData 组数与工位形状不一致�
     CHECK_FALSE(store.saveSearchData(0, AlignSearchData::makeDefault(AlignStoreShape{3, 0}), &strErr));
     CHECK_FALSE(store.saveCalib(1, AlignCalibRecord::makeDefault(shape), &strErr));   // 20261005 ZJH 没有这个品种：不能有孤儿标定
 }
+
+#ifdef _WIN32
+// 20261029 ZJH 全仓审核 A1-5：品种表原子提交之后紧接着重算指纹，那一刻文件被别的程序短暂独占（如杀毒软件扫新文件）时读不到——
+// 修前指纹被置空，此后盘上指纹恒不为空、和空值比不上，本实例之后的每一次写（FOFS / FSPC / 尺寸复核落盘 / 拍照后存 SearchData）
+// 都报「在本程序之外被改过」，直到重新 load；而盘上与内存其实都是本实例刚写的那一份
+TEST_CASE("A1-5 审核 品种表写完、重算指纹那一刻文件被别的程序短暂独占：指纹不置空，之后的写照常放行") {
+    QTemporaryDir tmp;                                          // 20261029 ZJH 一次性目录
+    REQUIRE(tmp.isValid());
+    const AlignStoreShape shape{2, 0};                          // 20261029 ZJH 2 个位置、无扩展
+    AlignDataStore store(tmp.path() + QStringLiteral("/WS0"), shape);   // 20261029 ZJH 新仓库
+    QString strErr;                                             // 20261029 ZJH 原因
+    REQUIRE_MESSAGE(store.load(&strErr), strErr.toStdString()); // 20261029 ZJH 空目录 = 空表
+    REQUIRE_MESSAGE(store.ensureProductCount(2, &strErr), strErr.toStdString());   // 20261029 ZJH 先有一份品种表（指纹正常记下）
+    const std::wstring wstrPath = QDir::toNativeSeparators(store.productsPath()).toStdWString();   // 20261029 ZJH products.json 的本地路径
+    std::thread thRelease;                                      // 20261029 ZJH 稍后放手的线程（模拟杀毒软件扫完放开）
+    bool bLocked = false;                                       // 20261029 ZJH 钩子里真独占到了（前提成立）
+    // 20261029 ZJH 钩子：落盘刚完成就以「不共享」打开 products.json（别人读写删都打不开），60 ms 后由另一条线程关掉
+    store.setAfterProductsWriteForTest([&] {
+        const HANDLE hFile = CreateFileW(wstrPath.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        bLocked = (hFile != INVALID_HANDLE_VALUE);              // 20261029 ZJH 拿到了独占句柄
+        // 20261029 ZJH 拿到了才安排放手
+        if (bLocked) {
+            thRelease = std::thread([hFile] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(60));   // 20261029 ZJH 占 60 ms
+                CloseHandle(hFile);                                            // 20261029 ZJH 放手
+            });
+        }
+    });
+    const bool bFirst = store.setCurrentIndex(1, &strErr);      // 20261029 ZJH 这一次写在提交后撞上独占
+    // 20261029 ZJH 等放手线程收尾（句柄一定关掉，免得下面的写与临时目录清理被它挡住）
+    if (thRelease.joinable()) {
+        thRelease.join();
+    }
+    store.setAfterProductsWriteForTest({});                     // 20261029 ZJH 摘掉钩子
+    REQUIRE(bLocked);                                           // 20261029 ZJH 前提：确实独占到了
+    REQUIRE_MESSAGE(bFirst, strErr.toStdString());              // 20261029 ZJH 写本身成功（落盘在独占之前）
+    // 20261029 ZJH 之后的写：盘上与内存都是本实例刚写的那份，必须放行（修前指纹被置空，这里报「在本程序之外被改过」）
+    CHECK_MESSAGE(store.setCurrentIndex(0, &strErr), strErr.toStdString());
+    CHECK(store.currentIndex() == 0);                           // 20261029 ZJH 改成了
+}
+#endif

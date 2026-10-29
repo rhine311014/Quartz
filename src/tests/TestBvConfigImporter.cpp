@@ -550,6 +550,53 @@ TEST_CASE("X-96 / 07 §2.4 BV 导入：假缺省（Tip、NewTargetDis、PlatTMH 
     CHECK(hasItemAt(res.report, BvImportItemKind::FakeDefault, QStringLiteral("FaJob2/ChdJobList/ChdJob1")));
 }
 
+// 20261029 ZJH 全仓审核 A1-4：大小品种模式下 ChdJob 映射缺一条时导入按假缺省跳过它（不建映射），修前 LastChdIndex 却按原序号存——
+// 跳过的在它前面时序号静默错位（指向下一个小品种），越出剩下的个数时回读自检判越界、整份导入被拒（报「BV 配置值越界」，而不是本意的「告警后继续」）
+TEST_CASE("A1-4 审核 大小品种 ChdJob 映射缺一条：LastChdIndex 随跳过的条目前移；正指向被跳过的那条时钳进有效范围并告警") {
+    // 20261029 ZJH 一种缺法：大品种 1 有 3 个小品种（ChdJob1..3 → 品种 0 / 0 / 1），去掉其中一条映射，LastChdIndex 指定
+    struct Case {
+        const char* szName;     // 20261029 ZJH 情形说明
+        int nMissing;           // 20261029 ZJH 缺的是第几条（1 起）
+        int nLast;              // 20261029 ZJH 文件里的 LastChdIndex（0 起，按原序号）
+        int nExpectLast;        // 20261029 ZJH 导入后期望的上次小品种（在剩下的里面，0 起）
+        bool bWarnLast;         // 20261029 ZJH 期望对 LastChdIndex 告警（指向被跳过的那条）
+    };
+    const Case aCases[] = {
+        {"缺第 1 条、指向第 3 条：前移一位（修前 2 越界、整份导入被拒）", 1, 2, 1, false},
+        {"缺第 1 条、指向第 2 条：前移一位（修前静默指向第 3 条）", 1, 1, 0, false},
+        {"缺第 2 条、正指向它：钳到剩下的下一条并告警（修前不告警）", 2, 1, 1, true},
+    };
+    for (const Case& c : aCases) {
+        INFO("情形：", std::string(c.szName));
+        Fixture fx;                                                                   // 20261029 ZJH 每种情形一份副本
+        // 20261029 ZJH 开大小品种模式（大品种才进品种表）
+        replaceAll(fx.p(QStringLiteral("UserCustomPlatformInfo.xml")), QStringLiteral("<EnableProductFaChd>0</EnableProductFaChd>"),
+                   QStringLiteral("<EnableProductFaChd>1</EnableProductFaChd>"));
+        // 20261029 ZJH 大品种 1 改成 3 个小品种，逐条写映射，缺的那条整条不写
+        QString strList;                                                              // 20261029 ZJH ChdJobList 的内容
+        const int aMap[] = {0, 0, 1};                                                 // 20261029 ZJH 3 个小品种映射的全局品种下标
+        for (int j = 1; j <= 3; ++j) {
+            if (j == c.nMissing) continue;                                            // 20261029 ZJH 这条映射缺失
+            strList += QStringLiteral("<ChdJob%1>%2</ChdJob%1>\n<ChdJobName%1>小%1</ChdJobName%1>\n").arg(j).arg(aMap[j - 1]);
+        }
+        replaceAll(fx.p(QStringLiteral("WS0/Jobs/Jobs.xml")),
+                   QStringLiteral("<ChdJobNum>1</ChdJobNum>\n<LastChdIndex>0</LastChdIndex>\n<ChdJobList>\n<ChdJob1>0</ChdJob1>\n<ChdJobName1>品种甲</ChdJobName1>\n</ChdJobList>"),
+                   QStringLiteral("<ChdJobNum>3</ChdJobNum>\n<LastChdIndex>%1</LastChdIndex>\n<ChdJobList>\n%2</ChdJobList>").arg(c.nLast).arg(strList));
+        BvImportResult res;
+        QString strErr;
+        const bool bOk = runImport(fx.strRoot, &res, &strErr);                       // 20261029 ZJH 导入
+        INFO("报错：", s(strErr));
+        REQUIRE(bOk);                                                                 // 20261029 ZJH 缺一条映射只告警、不拒绝整份
+        REQUIRE(res.vecData.size() == 1);
+        const QVector<AlignProductFamily>& vecFam = res.vecData.at(0).products.vecFamilies;   // 20261029 ZJH 大品种表
+        REQUIRE(vecFam.size() == 2);                                                  // 20261029 ZJH 两个大品种都进了表
+        CHECK(vecFam.at(0).vecChildren.size() == 2);                                  // 20261029 ZJH 缺的那条没建映射
+        CHECK(vecFam.at(0).nLastChild == c.nExpectLast);                              // 20261029 ZJH 上次小品种在剩下的里面
+        CHECK(hasItemAt(res.report, BvImportItemKind::FakeDefault, QStringLiteral("FaJob1/ChdJobList/ChdJob%1").arg(c.nMissing)));   // 20261029 ZJH 缺失照常报
+        CHECK(hasItemAt(res.report, BvImportItemKind::Warning, QStringLiteral("FaJob1/LastChdIndex")) == c.bWarnLast);              // 20261029 ZJH 只有指向被跳过的那条才告警
+    }
+}
+
 TEST_CASE("X-97 BV 导入：标定参数与结果跨位置 / 跨槽复用，缺键沿用上一位置 / 上一槽并在报告里注明；BV 显式给缺省的键不沿用") {
     Fixture fx;                                                                  // 20261005 ZJH 夹具：CalibParam1 只写了延时、槽 1 没写 PlatRefineOffset
     BvImportResult res;

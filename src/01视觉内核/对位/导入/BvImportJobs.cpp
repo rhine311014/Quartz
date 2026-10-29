@@ -11,7 +11,7 @@
 #include <QFileInfo>            // 文件是否存在
 #include <QJsonArray>           // 模板记录数组
 #include <QRegularExpression>   // 模板子目录名 Pos<k>_M<j>
-#include <algorithm>            // std::max
+#include <algorithm>            // std::max；20261029 ZJH std::clamp：修正 LastChdIndex
 #include <climits>              // INT_MIN / INT_MAX
 
 namespace quartz::align::bvimport {
@@ -790,11 +790,19 @@ bool readJobTable(Ctx& ctx, const PlatformRow& row, JobTableInfo* pOut, QString*
         BvXmlIn inC(nullptr, strRel, QString(), ctx.pReport);                         // 20261005 ZJH 小品种列表读取器
         if (!inF.subRequired(QStringLiteral("ChdJobList"), &inC, pErr)) return false; // 20261005 ZJH 必需
         if (!inF.readString(QStringLiteral("FaJobName"), BvKeyRule::Required, &f.strName, pErr)) return false;   // 20261005 ZJH 必需（与顺序无关：在 ChdJobList 之后找它，C-01）
+        int nSkippedBeforeLast = 0;                                                   // 20261029 ZJH 全仓审核 A1-4：跳过的映射里排在 LastChdIndex 前面的条数
+        bool bLastSkipped = false;                                                    // 20261029 ZJH LastChdIndex 正指向被跳过的那条
         for (int j = 0; j < nChd; ++j) {                                              // 20261005 ZJH 逐个小品种
             const QString strIdxKey = QStringLiteral("ChdJob%1").arg(j + 1);          // 20261005 ZJH 全局下标键
             if (!inC.exists(strIdxKey)) {                                             // 20261005 ZJH 缺：BV 不查 FindElem 结果直接取「当前元素」，值未定义
                 ctx.pReport->add(BvImportItemKind::FakeDefault, inC.where(strIdxKey),
                                  QCoreApplication::translate("BvImport", "缺失：BV 不查找结果直接读当前元素，映射的品种未定义（X-96），这个小品种不建映射"));
+                // 20261029 ZJH 记下它与 LastChdIndex 的相对位置（跳过后剩下的序号要跟着修正）
+                if (j < nLast) {
+                    ++nSkippedBeforeLast;                                             // 20261029 ZJH 在前面：上次小品种要前移一位
+                } else if (j == nLast) {
+                    bLastSkipped = true;                                              // 20261029 ZJH 正是它：上次小品种指向了不存在的映射
+                }
                 continue;                                                             // 20261005 ZJH 跳过
             }
             int nIdx = 0;                                                             // 20261005 ZJH 全局品种下标
@@ -815,6 +823,17 @@ bool readJobTable(Ctx& ctx, const PlatformRow& row, JobTableInfo* pOut, QString*
                 t.lstFamilyNames[nIdx] = f.strName;                                   // 20261005 ZJH 所属大品种名
             }
         }
+        // 20261029 ZJH 全仓审核 A1-4：跳过了映射时 LastChdIndex 按剩下的条目重新编号——前面每跳过一条前移一位；
+        // 正指向被跳过的那条时落到它后面第一条剩下的（后面没有就落到最后一条），钳进 [0, 剩下条数 − 1] 并告警。
+        // 修前按原序号存：越出剩下的条数时回读自检判越界、整份导入被拒；没越出时静默指向别的小品种
+        const int nKept = static_cast<int>(f.vecChildren.size());                     // 20261029 ZJH 剩下的小品种数
+        const int nFixedLast = std::clamp(nLast - nSkippedBeforeLast, 0, std::max(0, nKept - 1));   // 20261029 ZJH 修正后的上次小品种
+        // 20261029 ZJH 指向的那条被跳过了：告警点名（前移的情形是确定的对应，不告警）
+        if (bLastSkipped) {
+            ctx.pReport->add(BvImportItemKind::Warning, inF.where(QStringLiteral("LastChdIndex")),
+                             QCoreApplication::translate("BvImport", "指向的小品种 ChdJob%1 映射缺失，上次小品种改指剩下的第 %2 个").arg(nLast + 1).arg(nFixedLast + 1));
+        }
+        f.nLastChild = nFixedLast;                                                    // 20261029 ZJH 写入修正后的值
         f.extra = inF.rest();                                                         // 20261005 ZJH 未知键原样
         BvXmlIn::keepRest(&f.extra, QStringLiteral("ChdJobList"), inC);               // 20261005 ZJH 多出来的小品种原样
         t.vecFamilies.push_back(f);                                                   // 20261005 ZJH 收下

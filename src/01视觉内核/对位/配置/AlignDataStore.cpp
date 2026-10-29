@@ -4,11 +4,18 @@
 #include <QDir>               // 目录改名、建立、列文件
 #include <QFileInfo>          // 路径拼接、是否存在
 #include <QJsonArray>         // BV 导入对换日志的工位表
+#include <chrono>             // 20261029 ZJH std::chrono::milliseconds：重算指纹的重试间隔
+#include <thread>             // 20261029 ZJH std::this_thread::sleep_for：重算指纹的重试间隔
 #include <utility>            // std::move
+#include "Logger.h"           // 20261029 ZJH QZ_LOGW：重算指纹一直读不到时告警
 
 namespace quartz::align {
 
 namespace {
+
+constexpr const char* kLogTag = "AlignData";   // 20261029 ZJH 日志模块名
+constexpr int kPrintAttempts = 10;             // 20261029 ZJH 全仓审核 A1-5：写后重算指纹最多取几次（文件被短暂独占时）
+constexpr int kPrintRetryGapMs = 50;           // 20261029 ZJH 两次之间等多久（ms）：总共最多多等约 0.45 s，只在读不到时才付
 
 // 20261005 ZJH 写报错（pErr 可空），统一返回假
 bool fail(QString* pErr, const QString& strMsg) {
@@ -319,7 +326,26 @@ bool AlignDataStore::editProducts(const ProductEditFn& fnEdit, QString* pErr) {
     if (!writeProducts(table, pErr)) {                         // 20261005 ZJH 校验或落盘失败：内存不动
         return false;                                          // 20261005 ZJH 原因已写
     }
-    m_baProductsPrint = alignFileFingerprint(productsPath());  // 20261005 ZJH 自己刚写的品种表：更新指纹（下次写前比对的基准）
+    // 20261029 ZJH 全仓审核 A1-5：用例钩子（生产为空）——模拟落盘刚完成、文件被别的程序短暂独占
+    if (m_fnAfterProductsWriteForTest) {
+        m_fnAfterProductsWriteForTest();
+    }
+    // 20261005 ZJH 自己刚写的品种表：更新指纹（下次写前比对的基准）。
+    // 20261029 ZJH 全仓审核 A1-5：文件刚提交、可能正被别的程序短暂独占（杀毒软件扫新文件）——读不到就隔一会儿再试；
+    // 仍读不到时保留旧指纹并告警，不置空（修前置空：此后盘上指纹恒不为空、永远比不上，本实例之后的写全被拒到重新 load）
+    QByteArray baPrint = alignFileFingerprint(productsPath());   // 20261029 ZJH 第一次取
+    // 20261029 ZJH 取不到（空）且还有次数：等一小段再取，边界 = kPrintAttempts
+    for (int nTry = 1; baPrint.isEmpty() && nTry < kPrintAttempts; ++nTry) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(kPrintRetryGapMs));   // 20261029 ZJH 让占用方放手
+        baPrint = alignFileFingerprint(productsPath());                              // 20261029 ZJH 再取
+    }
+    // 20261029 ZJH 取到了：换上新指纹；仍取不到：旧指纹不动、记一笔告警（之后的写若被拒，重新加载即可）
+    if (!baPrint.isEmpty()) {
+        m_baProductsPrint = baPrint;
+    } else {
+        QZ_LOGW(kLogTag, QStringLiteral("对位数据 %1：品种表已写入，但重算指纹时连试 %2 次都读不到 %3（被别的程序占用？），保留旧指纹；之后的写若被拒请重新加载")
+                             .arg(m_strRootDir).arg(kPrintAttempts).arg(productsPath()));
+    }
     State next = cur;                                          // 20261005 ZJH 新状态从当前拷（只拷指针）
     next.pProducts = std::make_shared<const AlignProductTable>(std::move(table));   // 20261005 ZJH 换上新品种表
     padRecords(&next, nNewCount);                              // 20261005 ZJH 新增品种配上缺省标定与 SearchData

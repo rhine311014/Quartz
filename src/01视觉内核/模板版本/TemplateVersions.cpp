@@ -145,14 +145,15 @@ QString TemplateVersionStore::manifestPath(const QString& strStation, const QStr
 }
 
 bool TemplateVersionStore::load(const QString& strStation, const QString& strFileKey, QVector<TemplateVersion>* pOut, QJsonObject* pLastBacktest,
-                                QString* pErr) const {
+                                QString* pErr, const QString& strEntryKey) const {
     const QString strPath = manifestPath(strStation, strFileKey);   // 20261015 ZJH 清单路径
     const std::shared_ptr<ManifestSlot> pSlot = manifestSlotFor(strPath);   // 20261015 ZJH Q12c-T2 这份清单的登记项（锁在里面）
     const std::lock_guard<std::mutex> guard(pSlot->mtx);                     // 20261015 ZJH 读期间别人不许提交写
-    return loadUnlocked(strPath, pOut, pLastBacktest, pErr);                // 20261015 ZJH 锁内读
+    return loadUnlocked(strPath, strEntryKey, pOut, pLastBacktest, pErr);   // 20261015 ZJH 锁内读（20261029 ZJH A1-6 带上要核的条目键）
 }
 
-bool TemplateVersionStore::loadUnlocked(const QString& strPath, QVector<TemplateVersion>* pOut, QJsonObject* pLastBacktest, QString* pErr) const {
+bool TemplateVersionStore::loadUnlocked(const QString& strPath, const QString& strEntryKey, QVector<TemplateVersion>* pOut, QJsonObject* pLastBacktest,
+                                        QString* pErr) const {
     if (pOut) pOut->clear();
     if (pLastBacktest) *pLastBacktest = QJsonObject();
     QFile f(strPath);
@@ -169,6 +170,24 @@ bool TemplateVersionStore::loadUnlocked(const QString& strPath, QVector<Template
         return false;
     }
     const QJsonObject root = doc.object();
+    // 20261029 ZJH 全仓审核 A1-6：核清单记的条目键。文件名净化（空白与 \/:*?"<>| 换下划线）后会撞名，Windows 又不分大小写——
+    // 「形状匹配 2」与「形状匹配_2」落到同一份清单；不核的话两边版本号交错、撤回会拿到另一个节点的建模参数。
+    // 条目键比较的大小写口径同文件名（Windows 不分）：只差大小写的改名落在同一份清单上，仍认作同一条目，历史不丢。
+    // 清单没记条目键（更早的格式 / 手写）照读；调用方没给条目键（只看状态的读）不核
+    const QString strOwner = root.value(QStringLiteral("entry")).toString();   // 20261029 ZJH 清单记的条目键
+#ifdef Q_OS_WIN
+    const Qt::CaseSensitivity eCase = Qt::CaseInsensitive;   // 20261029 ZJH Windows：同文件名口径，大小写不敏感
+#else
+    const Qt::CaseSensitivity eCase = Qt::CaseSensitive;     // 20261029 ZJH 类 Unix：大小写敏感
+#endif
+    // 20261029 ZJH 两边都有、对不上：不是自己的清单，拒绝（读 / 追加 / 记回测都不往下走）
+    if (!strEntryKey.isEmpty() && !strOwner.isEmpty() && strOwner.compare(strEntryKey, eCase) != 0) {
+        if (pErr) {
+            *pErr = QCoreApplication::translate("TemplateVersions", "版本清单 %1 属于模板「%2」，不是「%3」（两个名字换掉特殊字符后撞成了同一个文件名）；请给其中一个节点改名")
+                        .arg(strPath, strOwner, strEntryKey);
+        }
+        return false;   // 20261029 ZJH 不读、不写
+    }
     for (const QJsonValue& v : root.value(QStringLiteral("versions")).toArray()) {
         TemplateVersion one;
         if (!TemplateVersion::fromJson(v.toObject(), &one, pErr)) return false;
@@ -207,7 +226,7 @@ bool TemplateVersionStore::append(const QString& strStation, const QString& strF
     const std::lock_guard<std::mutex> guard(pSlot->mtx);                   // 20261015 ZJH 读、改、写在同一把锁里（两个追加方也不会互相丢版）
     QVector<TemplateVersion> vec;
     QJsonObject last;
-    if (!loadUnlocked(strPath, &vec, &last, pErr)) return false;   // 20261011 ZJH 清单坏了：拒绝追加
+    if (!loadUnlocked(strPath, strEntryKey, &vec, &last, pErr)) return false;   // 20261011 ZJH 清单坏了：拒绝追加（20261029 ZJH A1-6 清单不是本条目的同样拒绝）
     int nMax = 0;
     for (const TemplateVersion& v : vec) nMax = std::max(nMax, v.nVersion);
     pV->nVersion = nMax + 1;   // 20261011 ZJH 号 = 最大号 + 1
@@ -224,7 +243,7 @@ bool TemplateVersionStore::setLastBacktest(const QString& strStation, const QStr
     const std::lock_guard<std::mutex> guard(pSlot->mtx);                   // 20261015 ZJH 读、改、写在同一把锁里
     QVector<TemplateVersion> vec;
     QJsonObject last;
-    if (!loadUnlocked(strPath, &vec, &last, pErr)) return false;
+    if (!loadUnlocked(strPath, strEntryKey, &vec, &last, pErr)) return false;   // 20261029 ZJH A1-6：清单坏了或不是本条目的：拒绝
     const bool bSaved = save(strPath, strEntryKey, vec, o, pErr);   // 20261015 ZJH 提交写
     pSlot->nWrites.fetch_add(1);   // 20261015 ZJH Q12c-T3 写序号加一（同 append）
     return bSaved;   // 20261015 ZJH 写成没有

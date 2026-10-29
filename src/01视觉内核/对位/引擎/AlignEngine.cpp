@@ -424,14 +424,24 @@ int AlignEngine::tick() {
     if (m_pLink->heartbeat(nNowMs, &repBeat) == BvStatusWrite::Failed) {
         noteIoError(repBeat);   // 20261005 ZJH 只记通信状态
     }
+    // 20261029 ZJH 全仓审核 A1-3：先置「在执行指令」、再看暂停接收，最后才轮询。轮询读到触发会当场清 B+0（这条指令已被收下），
+    // 原来置位晚于轮询：重装前的 waitIdle / 共同截止正撞在轮询读里时看到「闲着」、立刻停机，这条指令随后按「停机中不回复」收场，PLC 收不到回复。
+    // 先后关系（两边都是顺序一致的原子操作）：引擎「置在执行 → 读暂停」，控制线程「置暂停 → 读在执行」——两边至少有一边看得到对方：
+    // 要么引擎看到暂停、不轮询（马上落下）；要么控制线程看到在执行、等它连同回复一起做完
+    m_bInCommand.store(true);
     // 20261006 ZJH 评审 F7：组合根要重装，已暂停接收——不读指令块（PLC 的触发留在 B+0 上，恢复运行后再收，同 BV 挂起先停接收）
     if (m_bHoldCommands.load()) {
+        m_bInCommand.store(false);   // 20261029 ZJH 不轮询：马上落下
         return m_opts.nPollIdleMs;   // 20261006 ZJH 按空闲节拍再看（停止标志一来下一拍就退出）
     }
     BvCommand cmd;          // 20261005 ZJH 收到的指令
     BvIoReport repPoll;     // 20261005 ZJH 轮询读写的结果
     // 20261005 ZJH ② 轮询：读到触发下一帧一定是写 B+0=0（S-HSK-01），清零失败本轮作废
     const BvPollStatus ePoll = m_pLink->pollCommand(&cmd, &repPoll);
+    // 20261029 ZJH 全仓审核 A1-3：没收下指令（没触发 / 读失败 / 清零失败）：立即落下「在执行」
+    if (ePoll != BvPollStatus::Command) {
+        m_bInCommand.store(false);
+    }
     // 20261005 ZJH 按轮询结果处置
     switch (ePoll) {
         case BvPollStatus::NoTrigger:
@@ -449,7 +459,7 @@ int AlignEngine::tick() {
             noteIoError(repPoll);   // 20261005 ZJH 记通信失败（按未触发处理，下一拍再读）
             break;
         case BvPollStatus::Command:
-            m_bInCommand.store(true);   // 20261006 ZJH P1-4D：进指令（组合根重装前 waitIdle 等它落下）
+            // 20261006 ZJH P1-4D：进指令（组合根重装前 waitIdle 等它落下）。20261029 ZJH 全仓审核 A1-3：「在执行」已在轮询之前置上，这里不再置
             // 20261005 ZJH ③ 执行：执行体抛出的异常在这里兜住，引擎线程不能因一条指令死掉
             try {
                 executeCommand(cmd);

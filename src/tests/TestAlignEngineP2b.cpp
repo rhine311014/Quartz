@@ -1302,6 +1302,39 @@ TEST_CASE("04 §4.6 开了手动选点但没接界面端口：按「没选成」
     CHECK(rig.status().eLastError == AlignErrCode::ManualPickFailed);
 }
 
+// 20261029 ZJH 全仓审核 A1-1（S5）：成对同步的起始候补越过全部已启用模板时，同步循环把每个模板号都跳过、一次没搜（结果表空）。
+// 修前：开着手动选点时 manualPickFailed 遍历空表、当成「全部选成」回 OK（槽里是上一次的像点，闭环里旧像点配新轴位驱动 MMVA）；
+// 没开手动选点时只回失败、全程不记错误码（指令开头已清成 Ok，现场看不出原因）
+TEST_CASE("A1-1 审核 S5 FTGC 成对同步、起始候补越过全部已启用模板（启用 0..2、P2 = 4 即起点 3）：一次没搜——不弹手动选点、回失败、记 2032 点名起点与启用表") {
+    // 20261029 ZJH 两种开关各跑一遍：开着手动选点（修前回 OK）与没开（修前不记错误码）
+    for (const bool bManual : {true, false}) {
+        INFO("开着手动选点 = ", bManual);
+        FakeManualPickPort pick;                              // 20261029 ZJH 先建后毁（rig 先析构、先停引擎）
+        pick.setPoint(321.5, 654.25);                         // 20261029 ZJH 要是被问到，会「选成」——修前正是这样把空表当成全部选成
+        AlignEngineRig rig;                                   // 20261029 ZJH 缺省 2 个位置、目标节点 T
+        rig.ws.options.bManualAfTarSearchFail = bManual;      // 20261029 ZJH 目标定位失败弹手动选点（按本轮开关）
+        // 20261029 ZJH 品种 0 的目标侧：开候补与成对同步，只启用模板 0..2（模板 0 恒参与）
+        REQUIRE(rig.editProduct(0, [](AlignProduct& p) {
+            p.target.bCandidateEnable = true;                 // 20261029 ZJH 产品开关（FTGC 只看它）
+            p.target.bCandidateSync = true;                   // 20261029 ZJH 成对同步
+            p.target.arrCandidateValid[1] = true;             // 20261029 ZJH 候补 1 启用
+            p.target.arrCandidateValid[2] = true;             // 20261029 ZJH 候补 2 启用；3、4 不启用
+        }));
+        startWithPick(rig, &pick);                            // 20261029 ZJH 建引擎、接上手动选点替身、启动
+        const PlcReply r = rig.runCommand(21, {5, 4});        // 20261029 ZJH FTGC：位置码 5（全部位置）、P2 = 4（起始候补 3）
+        REQUIRE(r.bDone);                                     // 20261029 ZJH 引擎处理完
+        const AlignEngineStatus s = rig.status();             // 20261029 ZJH 处理完的快照
+        INFO(s.strLastError.toStdString());                   // 20261029 ZJH 失败时把引擎记下的原因打出来
+        CHECK(r.nCode == 21);                                 // 20261029 ZJH 回显 FTGC
+        CHECK(r.nR == -1);                                    // 20261029 ZJH 一次没搜：回失败（修前开着手动选点时回 0）
+        CHECK(pick.requests().empty());                       // 20261029 ZJH 没有失败的帧可选：不弹手动选点
+        CHECK(rig.port.calls().isEmpty());                    // 20261029 ZJH 确实一次没采图（前提成立）
+        CHECK_FALSE(s.bTargetSucceed);                        // 20261029 ZJH 「已拍好」= 假
+        CHECK(s.eLastError == AlignErrCode::SearchToolSearchFailed);    // 20261029 ZJH 记 2032（修前没开手动选点时是 Ok）
+        CHECK(s.strLastError.contains(QStringLiteral("起始候补 4")));  // 20261029 ZJH 点名起点（1 起，同 PLC 的 P2）
+    }
+}
+
 // ============================================================================
 // 20261006 ZJH P2-2b 评审修正（差异登记表「P2-2b 评审修正」：D-145 起、R-083 起）
 // ============================================================================

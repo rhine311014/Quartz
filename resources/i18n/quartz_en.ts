@@ -747,6 +747,10 @@
             <translation>Failed to get the current platform axis position: %1</translation>
         </message>
         <message>
+            <source>成对同步的起始候补 %1 及之后没有启用的模板（已启用：%2），一次也没搜</source>
+            <translation>Paired sync: no enabled template at or after start candidate %1 (enabled: %2); nothing was searched</translation>
+        </message>
+        <message>
             <source>读跨 PC 目标（临时区 %1）失败：%2</source>
             <translation>Failed to read the cross-PC target (temp area %1): %2</translation>
         </message>
@@ -7466,6 +7470,10 @@
         <message>
             <source>品种 %1 被多个小品种映射，名字取第一个</source>
             <translation>Product %1 is mapped by several child products; the first name is used</translation>
+        </message>
+        <message>
+            <source>指向的小品种 ChdJob%1 映射缺失，上次小品种改指剩下的第 %2 个</source>
+            <translation>The referenced sub-product ChdJob%1 has no mapping; the last sub-product now points to remaining entry %2</translation>
         </message>
         <message>
             <source>不是 Pos&lt;k&gt;_M&lt;j&gt; 形式的模板目录，跳过</source>
@@ -15155,6 +15163,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>版本清单坏了（%1）：%2</source>
             <translation>The version list is corrupt (%1): %2</translation>
+        </message>
+        <message>
+            <source>版本清单 %1 属于模板「%2」，不是「%3」（两个名字换掉特殊字符后撞成了同一个文件名）；请给其中一个节点改名</source>
+            <translation>Version manifest %1 belongs to template "%2", not "%3" (both names map to the same file name once special characters are replaced); rename one of the nodes</translation>
         </message>
         <message>
             <source>版本清单写不了：%1</source>

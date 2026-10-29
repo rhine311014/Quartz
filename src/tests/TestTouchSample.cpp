@@ -662,6 +662,20 @@ TEST_CASE("Q5R-A3 一键调优尊重当前极性：指定了就只在那个极�
     CHECK(rv(s.params, "threshold") < 70.0);
 }
 
+// 20261029 ZJH 全仓审核 A1-2：找圆 / 拟合直线的一键调优指定了极性、量测框里只有反号的边时，该框 nBest 停在 −1，
+// 修前噪声循环照样读 vec[−1]（Debug 断言 "vector subscript out of range" 后进程终止；Release 读越界内存，阈值随机偏）
+TEST_CASE("A1-2 审核 找圆一键调优：指定暗→亮、亮盘每个量测框里只有亮→暗的边——不越界读，不改并说出极性") {
+    // 20261029 ZJH 亮盘暗底、不加噪：由内向外每个径向框里只有一条亮→暗（negative）的边、没有任何正号候选
+    const HalconCpp::HImage imgDisc = quartz::testing::renderDisc(320, 300, 150.3, 160.7, 60.4, 0.8, 0.0, 5);
+    // 20261029 ZJH 工具参数：圆 ROI 与真值一致、阈值偏高、极性指定 positive（暗→亮，与盘的边反号）
+    const QVariantMap curC{{QStringLiteral("circleRoi"), QVariantMap{{QStringLiteral("row"), 150.3}, {QStringLiteral("col"), 160.7}, {QStringLiteral("radius"), 60.4}}},
+                           {QStringLiteral("threshold"), 200.0}, {QStringLiteral("transition"), QStringLiteral("positive")}, {QStringLiteral("minScore"), 0.5}};
+    const TouchProposal p = touchTune(imgDisc, TouchTool::Circle, QVariantMap(), curC);   // 20261029 ZJH 修前在这里越界
+    INFO(p.strWhy.toStdString());                                                       // 20261029 ZJH 失败时打出原因
+    CHECK_FALSE(p.bOk);                                                                 // 20261029 ZJH 指定的极性一条都没有：不改
+    CHECK(p.strWhy.contains(QStringLiteral("暗→亮")));                                  // 20261029 ZJH 原因里点名指定的极性
+}
+
 TEST_CASE("Q5R-A7 拟合直线的明暗口径不随 φ 归一跳号：89.7° 与 90.3° 两条同样左亮右暗的边 nPolarity 相同") {
     const HalconCpp::HImage a = renderSlant(240, 240, 120.0, 120.0, 89.7);
     const HalconCpp::HImage b = renderSlant(240, 240, 120.0, 120.0, 90.3);

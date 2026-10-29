@@ -19,6 +19,7 @@
 #include "AlignEngine.h"
 #include "AlignSolve.h"       // 20261006 ZJH isRestructRequired：2v2 方式 7/8 要辅助点（评审 F1）
 #include <QCoreApplication>   // QCoreApplication::translate：报错在产生处翻译
+#include <QStringList>        // 20261029 ZJH 全仓审核 A1-1：一次没搜时列出已启用的候补号
 #include <algorithm>          // std::clamp
 
 namespace quartz::align {
@@ -558,6 +559,23 @@ bool AlignEngine::searchWithRule(const SnapSpec& spec, const QHash<int, double>&
                 break;
             }
         }
+        // 20261029 ZJH 全仓审核 A1-1（S5）：起点越过全部已启用模板（起点 ≥ 1 而它及之后都没启用）时每个 j 都被跳过、一次没搜，结果表是空的。
+        // 这不是「搜过没找到」：记 2032 点名起点与启用表（指令开头已清成 Ok，不记的话现场看不出原因）；bSearched 留假，调用方据此不进手动选点
+        if (!pOut->bSearched) {
+            QStringList lstEnabled;   // 20261029 ZJH 已启用的候补号（1 起，与 PLC 的 P2 同口径）
+            // 20261029 ZJH 逐个候补看启用位（模板 0 恒参与）
+            for (int j = 0; j < kPosCandidateSlots; ++j) {
+                // 20261029 ZJH 启用的才列
+                if (j == 0 || ts.arrCandidateValid[static_cast<std::size_t>(j)]) {
+                    lstEnabled << QString::number(j + 1);
+                }
+            }
+            const QVector<int> vecPos(spec.vecPos.begin(), spec.vecPos.end());   // 20261029 ZJH 这次要拍的位置（点名进报警）
+            setError(AlignErrCode::SearchToolSearchFailed, vecPos,
+                     QCoreApplication::translate("AlignEngine", "成对同步的起始候补 %1 及之后没有启用的模板（已启用：%2），一次也没搜")
+                         .arg(nStart + 1)
+                         .arg(lstEnabled.join(QStringLiteral(", "))));
+        }
         return true;   // 20261005 ZJH 采图都成功（一个模板都没启用时 bSearched 为假、bSearchOk 为假）
     }
     // 20261005 ZJH 不同步：每位置 [S, 4]（FTGT 类 S = 0），一次搜完，线程层在区间里逐个试
@@ -670,8 +688,9 @@ AlignEngine::SnapOutcome AlignEngine::captureAndSearch(const SnapSpec& spec) {
             }
         }
     }
-    // 20261006 ZJH P2-2b ⑧ 手动选点（03 §1.5 第 8 步、04 §4.6）：重试之后仍失败、对应侧开了手动选点时，逐个请界面选点；选成按成功处理
-    if (out.bSnapOk && !out.bSearchOk && spec.bManualPick) {
+    // 20261006 ZJH P2-2b ⑧ 手动选点（03 §1.5 第 8 步、04 §4.6）：重试之后仍失败、对应侧开了手动选点时，逐个请界面选点；选成按成功处理。
+    // 20261029 ZJH 全仓审核 A1-1（S5）：一次没搜（bSearched 假：成对同步起点越过全部已启用模板）时没有失败的帧可选，不进手动选点（错误码已记）
+    if (out.bSnapOk && out.bSearched && !out.bSearchOk && spec.bManualPick) {
         const bool bEnabled = (spec.eSide == MarkSide::Target) ? m_ws.options.bManualAfTarSearchFail : m_ws.options.bManualAfObjSearchFail;   // 20261006 ZJH 该侧开关
         // 20261006 ZJH 开着才弹
         if (bEnabled) {
