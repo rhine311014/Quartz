@@ -14755,6 +14755,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Station %1: unknown trigger mode %2</translation>
         </message>
         <message>
+            <source>工位 %1：触发超时 trigger.timeoutMs 至少 1 ms（当前 %2）</source>
+            <translation>Station %1: the trigger timeout trigger.timeoutMs must be at least 1 ms (currently %2)</translation>
+        </message>
+        <message>
             <source>工位 %1：触发边沿只认 RisingEdge / FallingEdge（当前 %2）</source>
             <translation>Station %1: the trigger edge must be RisingEdge / FallingEdge (currently %2)</translation>
         </message>

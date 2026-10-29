@@ -67,6 +67,12 @@ bool StationDef::fromJson(const QJsonObject& o, QString* pErr) {
     const QString strMode = trig.value(QStringLiteral("mode")).toString(QStringLiteral("Continuous"));
     if (!triggerModeFromName(strMode, &trigger)) { if (pErr) *pErr = QCoreApplication::translate("Station", "工位 %1：未知触发模式 %2").arg(strName, strMode); return false; }
     nTriggerTimeoutMs = trig.value(QStringLiteral("timeoutMs")).toInt(500);
+    // 20261029 ZJH 审核 A2-9：等帧超时 < 1 拒绝并点名（与界面入口 Solution::setStationTrigger 同口径），不钳位——
+    // 0 / 负数时截止就是当下或已过，软触发每件一次 pop(50) 落空就判超时（无帧 NG）
+    if (nTriggerTimeoutMs < 1) {   // 20261029 ZJH 手改或导入写成 0 / 负数
+        if (pErr) *pErr = QCoreApplication::translate("Station", "工位 %1：触发超时 trigger.timeoutMs 至少 1 ms（当前 %2）").arg(strName).arg(nTriggerTimeoutMs);   // 20261029 ZJH 点名工位与键
+        return false;   // 20261029 ZJH 拒收这个工位
+    }   // 20261029 ZJH 等帧超时校验到此
     // 20260929 ZJH M9 C4：硬触发边沿与触发延时（缺键 = 上升沿、不延时：老方案语义不变）。非法值拒绝而不是钳位——
     // 边沿写错了，现场表现是「硬触发时有时无」，悄悄改成上升沿只会把配置错误变成一桩查不出来的悬案
     strTriggerActivation = trig.value(QStringLiteral("activation")).toString(QStringLiteral("RisingEdge"));

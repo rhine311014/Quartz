@@ -2,6 +2,12 @@
 
 ## [2026-10-29]
 
+### 15:35 - 审核修 P2a1：单次中重装、超时校验、交还审计
+- **修改文件**: `src/01视觉内核/运行时/LineRuntime.cpp`、`LineIoControl.cpp`（注释）, `src/01视觉内核/Station.cpp`, `docs/reference/line-io.md`（§5 写明例外）, `resources/i18n/quartz_en.ts`, 用例 `TestLineRuntime.cpp`（Audit A2-5 / A2-10）、`TestDeviceConfig.cpp`（A2-9）、`TestLineIoControl.cpp`（A2-11）
+- **修改类型**: 修改
+- **修改内容**: A2-5 单次运行期间的 Run 重装先降成 KeepState 再记欠装（原来单次做完补装时直接起了连续运行）；A2-9 方案 JSON trigger.timeoutMs < 1 拒绝并点名（与 setStationTrigger 同口径）；A2-10 受控来源全撤清接管时补「交还控制」审计（到：原控制方（受控来源全撤））；A2-11 IO 控制线接管期间「已在目标状态」算做成——代码保持 line-io §3，§5 写明这一例外，补用例钉住。先红后绿（A2-11 钉现有行为、无红）；相关 244 例全绿
+- **关联功能**: 产线运行时、工位定义、IO 控制线
+
 ### 14:40 - 审核修 P1d：预览切工位、改限钉工位、插删对称
 - **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`、`LimitEditDialog`（Setup 带工位名）, `src/01视觉内核/FlowGroups.h/.cpp`（groupTailMember / insertAnchorFor）, `src/09界面/工具流程/ToolFlowView.cpp`、`ToolConnect.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/09界面/README.md`, `resources/i18n/quartz_en.ts`, 用例 `TestAsmUi.cpp`（场景 previewswitch / limitstation / popoutfreeze）、`TestToolFlowUi.cpp`（场景 groupinsert / unsplice）
 - **修改类型**: 修改

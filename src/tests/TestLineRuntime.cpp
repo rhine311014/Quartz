@@ -1615,6 +1615,29 @@ TEST_CASE("Q13d-T3 runtime: during a single job reassembly is owed until it ends
     CHECK_FALSE(rig.rt.singleRunning());
 }
 
+// 20261029 ZJH 审核 A2-5：单次运行中收到「装完就起」（Run）的重装——设备页绑相机 / BV 导入时调用方拿 assembler.started() 判「在跑」，单次运行里它为真，
+// 于是传进来 Run。记成欠装时要降成「保持原运行态」，这一单做完补装那一刻按当时的运行态重判：没人按启动，补装完停在就绪、不起连续运行
+TEST_CASE("Audit A2-5 runtime: a Run reassembly owed during a single job is re-judged when it is flushed and does not start continuous running") {
+    SingleRig rig;   // 20261029 ZJH 带汇集器的一套
+    bringTo(rig, LineState::Ready);   // 20261029 ZJH 走到就绪
+    REQUIRE(rig.run(LineCommand::StartSingleJob).bOk);   // 20261029 ZJH 起一单（装配器此刻在跑）
+    REQUIRE(rig.line.bStarted);   // 20261029 ZJH 前提：调用方看到的「在跑」为真
+    const int nAsmBefore = rig.line.nAssemble;   // 20261029 ZJH 重装前的装配次数
+    QString strErr;   // 20261029 ZJH 重装失败原因（这里不该失败）
+    // 20261029 ZJH 这段测：单次中来的 Run 重装只记欠装、不当场装
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::Run, true, &strErr));   // 20261029 ZJH 设备页 / BV 导入的「装完就起」：收下（推迟做）
+    CHECK(rig.line.nAssemble == nAsmBefore);   // 20261029 ZJH 没当场装（不打断这一单）
+    CHECK(rig.rt.reassemblyOwed());            // 20261029 ZJH 记成欠装
+    rig.feed(QStringLiteral("甲"), true);   // 20261029 ZJH 甲交
+    rig.feed(QStringLiteral("乙"), true);   // 20261029 ZJH 乙交：这一单做完 → 收尾 → 下一拍补装
+    REQUIRE(pumpUntil([&rig, nAsmBefore] { return rig.line.nAssemble == nAsmBefore + 1; }, 3000));   // 20261029 ZJH 等补装（补装与起线在同一拍里做完）
+    // 20261029 ZJH 这段测：补装完停在就绪——没起整条线、没开连续作业、欠装已还
+    CHECK(rig.rt.state() == LineState::Ready);   // 20261029 ZJH 停在就绪（原来进了运行中 136）
+    CHECK(rig.line.nStart == 0);                 // 20261029 ZJH 整条线的起一次都没调
+    CHECK(rig.rt.runningJobId() == 0);           // 20261029 ZJH 没开连续作业
+    CHECK_FALSE(rig.rt.reassemblyOwed());        // 20261029 ZJH 欠装已还
+}
+
 // 20261015 ZJH 作业号：进运行中分配（开机自动运行、启动、重装后自动恢复都是新作业），离开归 0；汇集器同步
 TEST_CASE("Q13d-T3 runtime: every entry into Running opens a new continuous job and leaving ends it") {
     SingleRig rig;   // 20261015 ZJH 带汇集器的一套
@@ -1939,6 +1962,34 @@ TEST_CASE("Q13e-T1 runtime: remote control is merged per source; withdrawing one
     rig.rt.setRemoteControlled(LineSource::Boot, true);
     CHECK_FALSE(rig.rt.remoteControlled());
     CHECK(nChanged == nBefore);
+}
+
+// 20261029 ZJH 审核 A2-10（ADR 0027 成对审计）：接管期间最后一份受控来源被撤，接管随之结束——要记一条「交还控制」，原因写明「受控来源全撤」；
+// 撤的不是最后一份不记；没接管时撤最后一份也不记（没有可交还的接管）
+TEST_CASE("Audit A2-10 runtime: withdrawing the last controlled source while taken over audits the hand-back with its reason") {
+    Rig rig;   // 20261029 ZJH 假产线 + 运行时 + 审计记录
+    bringTo(rig, LineState::Ready);   // 20261029 ZJH 走到就绪
+    QString strWhy;   // 20261029 ZJH 接管被拒的原因（这里不该被拒）
+    rig.rt.setRemoteControlled(LineSource::Plc, true);   // 20261029 ZJH 产线控制块那一份
+    rig.rt.setRemoteControlled(LineSource::Io, true);    // 20261029 ZJH IO 控制线那一份
+    REQUIRE(rig.rt.takeOver(QStringLiteral("eng"), TakeOverOrigin::Manual, &strWhy));   // 20261029 ZJH 界面接管（记一条「接管产线」）
+    REQUIRE(rig.auditCount(QStringLiteral("接管产线")) == 1);   // 20261029 ZJH 前提：接管那一条已记
+    // 20261029 ZJH 这段测：先撤 PLC 那一份——IO 还在，接管照旧、不记交还
+    rig.rt.setRemoteControlled(LineSource::Plc, false);   // 20261029 ZJH 撤 PLC 那一份
+    CHECK(rig.rt.takenOver());                                  // 20261029 ZJH IO 还在：接管照旧
+    CHECK(rig.auditCount(QStringLiteral("交还控制")) == 0);   // 20261029 ZJH 没交还就不记
+    // 20261029 ZJH 这段测：再撤 IO 那一份（最后一份）——接管结束，并成对记一条「交还控制」：记在接管人头上、从接管人、到原控制方（写明原因）
+    rig.rt.setRemoteControlled(LineSource::Io, false);   // 20261029 ZJH 撤最后一份
+    CHECK_FALSE(rig.rt.takenOver());                              // 20261029 ZJH 接管随之结束
+    REQUIRE(rig.auditCount(QStringLiteral("交还控制")) == 1);   // 20261029 ZJH 成对记了一条（原来 0 条）
+    CHECK(rig.vecAudit.last().strWhat == QStringLiteral("交还控制"));            // 20261029 ZJH 最近一条就是它
+    CHECK(rig.vecAudit.last().strUser == QStringLiteral("eng"));                 // 20261029 ZJH 记在接管人头上
+    CHECK(rig.vecAudit.last().strFrom == QStringLiteral("eng"));                 // 20261029 ZJH 从接管人
+    CHECK(rig.vecAudit.last().strTo == QStringLiteral("IO（受控来源全撤）"));   // 20261029 ZJH 到原控制方、写明原因
+    // 20261029 ZJH 这段测：没接管时撤最后一份——没有可交还的接管，不记
+    rig.rt.setRemoteControlled(LineSource::Plc, true);    // 20261029 ZJH 再受控
+    rig.rt.setRemoteControlled(LineSource::Plc, false);   // 20261029 ZJH 不接管直接撤
+    CHECK(rig.auditCount(QStringLiteral("交还控制")) == 1);   // 20261029 ZJH 仍只有那一条
 }
 
 TEST_CASE("Q13e-T1 runtime: the bool overload is the PLC share; booting while only the IO line controls does not auto-start") {

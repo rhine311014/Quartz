@@ -206,13 +206,20 @@ void LineRuntime::setRemoteControlled(LineSource eSource, bool bOn) {
     if (nBit == 0) return;                      // 20261018 ZJH 只认 PLC / IO / 主机
     const quint8 nMask = bOn ? quint8(m_nRemoteMask | nBit) : quint8(m_nRemoteMask & ~nBit);   // 20261018 ZJH 只动自己那一份
     if (nMask == m_nRemoteMask) return;   // 20261015 ZJH 没变
+    const quint8 nOldMask = m_nRemoteMask;   // 20261029 ZJH 审核 A2-10：改之前的受控来源（全撤时审计与日志写「原来受谁控制」）
     m_nRemoteMask = nMask;                // 20261018 ZJH 记下此刻的受控来源
     // 20261015 ZJH 控制块停用了：接管随之结束（没有 PLC 可交还，本机直接控制）。
     // Q13e-T1：要一份都不剩才结束——PLC 控制块停了、IO 控制线还在，接管照旧（原来一停就把整条线的受控与接管都撤了）
     if (m_nRemoteMask == 0 && m_bTakenOver) {
+        const QString strBy = m_strTakenBy;   // 20261029 ZJH 审核 A2-10：原接管人（审计记在他头上，同 release）
         m_bTakenOver = false;
         m_strTakenBy.clear();
         m_eOrigin = TakeOverOrigin::Manual;
+        // 20261029 ZJH 审核 A2-10（ADR 0027 成对审计）：原来静默清掉，审计里只剩一条孤立的「接管产线」。照 release() 的写法记「交还控制」：
+        // 从接管人、到原来的控制方，原因写明「受控来源全撤」（不调 release：此刻掩码已是 0，它写不出原来的控制方）
+        audit(LineCaller{LineSource::Ui, strBy}, QStringLiteral("交还控制"), strBy,
+              QStringLiteral("%1（%2）").arg(remoteSourcesOf(nOldMask, false), QStringLiteral("受控来源全撤")));   // i18n: skip（20261029 ZJH 审计取原文，同 release）
+        QZ_LOGI("产线", QStringLiteral("受控来源全撤（原来受 %1 控制）：接管随之结束，本机直接控制").arg(remoteSourcesOf(nOldMask, false)));   // 20261029 ZJH 日志写明撤的是哪一方
     }
     emit stateChanged();   // 20261015 ZJH 控制方变了
 }
@@ -1027,7 +1034,10 @@ bool LineRuntime::reassemble(const LineCaller& caller, ReassemblePolicy ePolicy,
     }
     // 20261015 ZJH Q13d：单次运行中不重装（会把这一单打断）——记成欠装，这一单做完补（同优雅停止在等时）
     if (m_bSingle) {   // 20261015 ZJH 单次运行中：不装，记欠
-        owe(effCaller, ePolicy, bStartAlign, true);   // 20261015 ZJH 记下欠装（调用者、起不起策略、要不要对位、做完自动补）
+        // 20261029 ZJH 审核 A2-5：「装完就起」（Run）降成「保持原运行态」再记——设备页 / BV 导入拿装配器 started() 判「在跑」，单次运行里它为真，
+        // 原样留着 Run 的话这一单做完补装时会直接起连续运行（没人按启动）。保持原运行态在补做那一刻按当时的运行态重判（见头文件 reassembleWhenIdle）
+        const ReassemblePolicy eOwedPolicy = ePolicy == ReassemblePolicy::Run ? ReassemblePolicy::KeepState : ePolicy;   // 20261029 ZJH 只降 Run，停着 / 保持原样
+        owe(effCaller, eOwedPolicy, bStartAlign, true);   // 20261015 ZJH 记下欠装（调用者、起不起策略、要不要对位、做完自动补）
         QZ_LOGI("产线", QStringLiteral("单次运行中：重装（%1）记下，这一单做完补做").arg(lineActorOf(effCaller)));   // 20261015 ZJH 记日志
         return true;   // 20261015 ZJH 收下（推迟做）算成功
     }
