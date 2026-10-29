@@ -4,6 +4,7 @@
 #include "Expr.h"   // 20260929 ZJH P5c：计算规则的写法检查（编译表达式、引用在不在列表处）
 #include "CalcRules.h"   // 20260929 ZJH P5e-1：计算规则的解析与计算节点同一份（裁定 P5-r）
 #include "InstanceRegions.h"   // 20260928 ZJH ⑤b：逐个检测区（执行顺序、读者视图、区的问题）
+#include "PlcWordNames.h"   // 20261029 ZJH 全仓审核：PLC 写分配表的 format / wordOrder 白名单与 scale 规则（与运行期同一份）
 
 #include "NodeRefs.h"
 #include "ToolRegistry.h"
@@ -620,6 +621,7 @@ struct Checker {
     }
 
     // PLC 写分配表本身的写法（与 PlcWriteParams 的 parseRows 同口径）；坏了返回 false
+    // 20261029 ZJH 全仓审核相邻问题：原来只核 key，「同口径」名不副实——format / wordOrder / scale 写错编辑期查不出；现在三栏一起核
     bool checkRows(const QString& strHolder, const QString& strKey, const QString& strValue) {
         QJsonParseError err;
         const QJsonDocument doc = QJsonDocument::fromJson(strValue.toUtf8(), &err);
@@ -639,7 +641,8 @@ struct Checker {
                 bOk = false;
                 continue;
             }
-            const QString strRowKey = arr.at(i).toObject().value(QStringLiteral("key")).toString().trimmed();
+            const QJsonObject oRow = arr.at(i).toObject();   // 20261029 ZJH 这一行（下面 format / wordOrder / scale 也要读）
+            const QString strRowKey = oRow.value(QStringLiteral("key")).toString().trimmed();
             if (strRowKey.isEmpty()) {
                 add(strHolder, strKey, RefIssueCode::BadRows, QCoreApplication::translate("NodeRefCheck", "PLC 分配表第 %1 行没有填 key").arg(i + 1));
                 bOk = false;
@@ -648,8 +651,38 @@ struct Checker {
                 add(strHolder, strKey, RefIssueCode::BadShape, QCoreApplication::translate("NodeRefCheck", "PLC 分配表第 %1 行的 key「%2」不是「节点.字段」的写法").arg(i + 1).arg(strRowKey),
                     QString(), QString(), RefIssueLevel::Error, strRowKey);
             }
+            // 20261029 ZJH 全仓审核相邻问题：与运行期 PlcWriteParams::parseRows 同口径（白名单与乘数规则是 abi/PlcWordNames.h 同一份）——
+            // 缺键取缺省（u16 / highFirst / 1）；有键但不是字符串或不在白名单里、乘数为 0 或非有限，运行期整表拒绝（ConfigError），这里当场报。
+            // 身份带「key + 哪一栏 + 原文」（不用行号，同上）
+            const QJsonValue valFormat = oRow.value(QStringLiteral("format"));   // 20261029 ZJH 这一行写的 format（可能缺）
+            if (!valFormat.isUndefined()) {   // 20261029 ZJH 写了：原文必须在白名单里
+                const QString strFormat = valFormat.isString() ? valFormat.toString() : valFormat.toVariant().toString();   // 20261029 ZJH 原文（非字符串按文字形式点名）
+                if (!valFormat.isString() || !abi::plcFormatKnown(strFormat)) {   // 20261029 ZJH 不是字符串或不认识：运行期整表拒绝
+                    add(strHolder, strKey, RefIssueCode::BadRows,
+                        QCoreApplication::translate("NodeRefCheck", "PLC 分配表第 %1 行的 format「%2」不认识，只认 u16 / s16 / u32 / s32 / f32（区分大小写）").arg(i + 1).arg(strFormat),
+                        QString(), QString(), RefIssueLevel::Error, strRowKey + QStringLiteral("|format|") + strFormat);
+                    bOk = false;   // 20261029 ZJH 表坏了（运行期一个字都不写）
+                }
+            }
+            const QJsonValue valOrder = oRow.value(QStringLiteral("wordOrder"));   // 20261029 ZJH 这一行写的字序（可能缺）
+            if (!valOrder.isUndefined()) {   // 20261029 ZJH 写了：原文必须在白名单里
+                const QString strOrder = valOrder.isString() ? valOrder.toString() : valOrder.toVariant().toString();   // 20261029 ZJH 原文
+                if (!valOrder.isString() || !abi::plcOrderKnown(strOrder)) {   // 20261029 ZJH 不是字符串或不认识：运行期整表拒绝
+                    add(strHolder, strKey, RefIssueCode::BadRows,
+                        QCoreApplication::translate("NodeRefCheck", "PLC 分配表第 %1 行的 wordOrder「%2」不认识，只认 highFirst / lowFirst（区分大小写）").arg(i + 1).arg(strOrder),
+                        QString(), QString(), RefIssueLevel::Error, strRowKey + QStringLiteral("|wordOrder|") + strOrder);
+                    bOk = false;   // 20261029 ZJH 表坏了
+                }
+            }
+            const double dScale = oRow.value(QStringLiteral("scale")).toDouble(1.0);   // 20261029 ZJH 乘数（缺键 / 不是数按 1，同运行期）
+            if (!abi::plcScaleUsable(dScale)) {   // 20261029 ZJH 0 或非有限：运行期整表拒绝
+                add(strHolder, strKey, RefIssueCode::BadRows,
+                    QCoreApplication::translate("NodeRefCheck", "PLC 分配表第 %1 行的 scale 为 %2，必须是非零有限值").arg(i + 1).arg(dScale),
+                    QString(), QString(), RefIssueLevel::Error, strRowKey + QStringLiteral("|scale|") + QString::number(dScale));
+                bOk = false;   // 20261029 ZJH 表坏了
+            }
         }
-        return bOk;
+        return bOk;   // 20261029 ZJH 表能不能用（坏了调用方不再往下查引用）
     }
 
     // ---- 20260927 ZJH ④ 条件跳过的编辑期体检（设计修订 v2 R13）----
@@ -797,7 +830,8 @@ struct Checker {
             const int nCav = cavityCountOf(effectiveRefValue(f.strType, f.params, QStringLiteral("cavities"), &registry));   // 示教的穴位数（20260928 ZJH ⑤b P6：与示教页同一个函数）
             // 20260928 ZJH ⑤b P6（R11）：穴位是按旧模型示教的——示教时存的模型指纹与现值对不上（重训、换模型区域 / 原点 / 模板之后件落点会变）
             const QString strFp = effectiveRefValue(f.strType, f.params, QStringLiteral("cavityFp"), &registry).trimmed();
-            if (nCav > 0 && !strFp.isEmpty() && strFp != cavityModelFingerprint(f.strType, f.params, &registry)) {
+            // 20261029 ZJH 全仓审核 A2-8：判定改走 cavityFingerprintMatches（新算法含模型区域；10-29 之前存的老指纹按老算法认）
+            if (nCav > 0 && !strFp.isEmpty() && !cavityFingerprintMatches(strFp, f.strType, f.params, &registry)) {
                 add(f.strName, QStringLiteral("cavities"), RefIssueCode::Cavity,
                     QCoreApplication::translate("NodeRefCheck", "模型改过，穴位是按旧模型示教的——到「穴位」页核对，或按新模型重新归位"),
                     QString(), QString(), RefIssueLevel::Warning);

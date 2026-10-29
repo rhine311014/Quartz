@@ -278,6 +278,13 @@ TEST_CASE("采点会话 ④: 共线立刻报退化，点挤成一团报覆盖不
             if (s.contains(QStringLiteral("覆盖"))) { bMentionsCoverage = true; break; }
         }
         CHECK(bMentionsCoverage);
+        // 20261029 ZJH 全仓审核 A2-16：覆盖不足那条带百分数——只许一个 %（原来写成 %1%%，界面上显示两个）
+        for (const QString& s : st.lstAdvice) {
+            if (!s.contains(QStringLiteral("盖住画面"))) continue;   // 20261029 ZJH 只看覆盖那一条
+            INFO("建议：", s.toStdString());                         // 20261029 ZJH 失败时看得到原文
+            CHECK(s.contains(QLatin1Char('%')));                     // 20261029 ZJH 有百分号
+            CHECK_FALSE(s.contains(QStringLiteral("%%")));           // 20261029 ZJH 只许一个
+        }
     }
 }
 

@@ -7,6 +7,7 @@
 // 【位宽与字序】u16/s16 一个值占一个字；u32/s32/f32 一个值占两个字。
 // highFirst = 高位字在低地址。字序弄反在真机上是**天文数字级**的错值，所以它是显式参数，不猜。
 // f32 按 IEEE 754 **位模式重解释**，不是「整数转浮点」——后者会把 0x3FC00000 读成 10 亿多。
+#include "PlcWordNames.h"   // 20261029 ZJH 全仓审核：format / wordOrder 白名单与 scale 规则（abi，体检同一份）
 #include <QLatin1String>
 #include <QString>
 #include <QVector>
@@ -38,15 +39,15 @@ inline PlcWordOrder plcOrderFromText(const QString& s) {
 // 20261029 ZJH 审核 S7：上面两个转换「认不出就回落缺省档」只对**读**成立（PLC 读的 format / 字序是枚举参数，宿主已校验过）。
 // PLC 写的分配表是手敲的自由文本，回落等于悄悄改了寄存器布局（32 位的一行只占 1 个字，后面每行前移一个寄存器）。
 // 写侧先用下面两个白名单判「认不认识」，不认识就拒绝；回落语义本身不动
+// 20261029 ZJH 全仓审核相邻问题：白名单本体下沉到 abi/PlcWordNames.h（编辑期体检在视觉内核里，不许包含本目录），这里转过去，调用处不动
 // 参数：s - format 原文；返回：是不是 u16 / s16 / u32 / s32 / f32 之一（区分大小写，与 plcFormatFromText 同口径）
 inline bool plcFormatKnown(const QString& s) {
-    return s == QLatin1String("u16") || s == QLatin1String("s16") || s == QLatin1String("u32")
-        || s == QLatin1String("s32") || s == QLatin1String("f32");   // 20261029 ZJH 五档之一才算认识
+    return abi::plcFormatKnown(s);   // 20261029 ZJH 与体检同一份白名单
 }
 
 // 20261029 ZJH 审核 S7：字序白名单。参数：s - wordOrder 原文；返回：是不是 highFirst / lowFirst 之一（区分大小写）
 inline bool plcOrderKnown(const QString& s) {
-    return s == QLatin1String("highFirst") || s == QLatin1String("lowFirst");   // 20261029 ZJH 两档之一才算认识
+    return abi::plcOrderKnown(s);   // 20261029 ZJH 与体检同一份白名单
 }
 
 // 20260929 ZJH 一个值占几个字：16 位格式 1 个，32 位格式 2 个

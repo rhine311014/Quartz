@@ -262,7 +262,8 @@ void CalibPointSession::refresh() const {
         for (int i : vecEnabledIdx) vecPx.push_back(QPointF(m_vecPoints[i].dCol, m_vecPoints[i].dRow));
         m_status.dHullRatio = convexHullArea(vecPx) / (static_cast<double>(m_nImageWidth) * m_nImageHeight);
         if (m_status.dHullRatio < kHullRatioLow) {
-            m_status.lstAdvice << QCoreApplication::translate("CalibPointSession", "这些点只盖住画面的 %1%%：标定在这一小块内准，"
+            // 20261029 ZJH 全仓审核 A2-16：百分号只写一个——arg / translate 都不处理 %%，原来界面上显示「0.1%%」
+            m_status.lstAdvice << QCoreApplication::translate("CalibPointSession", "这些点只盖住画面的 %1%：标定在这一小块内准，"
                                                  "一外插到画面别处就废——把平台走开，覆盖到四角")
                                       .arg(m_status.dHullRatio * 100.0, 0, 'f', 1);
         }

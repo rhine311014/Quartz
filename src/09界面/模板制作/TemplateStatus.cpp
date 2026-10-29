@@ -79,6 +79,7 @@ TemplateStatusSnapshot templateStatusSnapshot(const vision::Solution& sol, const
             item.bReadStore = true;                           // 20261015 ZJH 要读版本库
             item.model = readEntryModel(sol, registry, e);    // 20261011 ZJH 方案此刻的建模键（只读方案）
             item.strFileKey = e.fileKey();                    // 20261015 ZJH 版本清单文件键
+            item.strEntryKey = e.key();                       // 20261029 ZJH 全仓审核：条目逻辑键（读清单时核，撞名的清单不当自己的）
         }
         snap.vecItems.push_back(item);   // 20261015 ZJH 收进快照
     }
@@ -102,9 +103,10 @@ QVector<TemplateStatusRow> templateStatusRead(const TemplateStatusSnapshot& snap
             bool bLoaded = false;   // 20261015 ZJH 版本库读成没有（坏文件交回假，不当空表）
             if (pCache) {   // 20261015 ZJH Q12c-T3 带缓存：戳没变就用记下的
                 setSeen.insert(store.manifestPath(r.strStation, item.strFileKey));   // 20261015 ZJH 本轮见过（读完丢掉没见过的）
-                bLoaded = pCache->load(store, r.strStation, item.strFileKey, &vecVersions, &last, &strErr);
+                // 20261029 ZJH 全仓审核相邻问题（A1-6）：带条目键——撞名的清单读成「版本库读不出」，不把别人的版本当线上
+                bLoaded = pCache->load(store, r.strStation, item.strFileKey, &vecVersions, &last, &strErr, item.strEntryKey);
             } else {        // 20261015 ZJH 不带缓存：照旧整份读
-                bLoaded = store.load(r.strStation, item.strFileKey, &vecVersions, &last, &strErr);
+                bLoaded = store.load(r.strStation, item.strFileKey, &vecVersions, &last, &strErr, item.strEntryKey);   // 20261029 ZJH 同上，带条目键
             }
             const bool bTrained = isModelTrained(item.model, snap.strRecipesDir);   // 20261015 ZJH 只给模型文件的要看文件在不在（读盘）
             if (cancelled()) return vecRows;   // 20261015 ZJH 读盘回来先看收没收手
@@ -127,7 +129,7 @@ QVector<TemplateStatusRow> templateStatusRead(const TemplateStatusSnapshot& snap
 }
 
 bool TemplateManifestCache::load(const vision::TemplateVersionStore& store, const QString& strStation, const QString& strFileKey,
-                                 QVector<vision::TemplateVersion>* pOut, QJsonObject* pLast, QString* pErr) {
+                                 QVector<vision::TemplateVersion>* pOut, QJsonObject* pLast, QString* pErr, const QString& strEntryKey) {
     const QString strPath = store.manifestPath(strStation, strFileKey);   // 20261015 ZJH 缓存键 = 清单绝对路径
     // 20261015 ZJH 次序要紧：先取写序号、再看文件戳、最后读——中间被写了，记下的序号或戳一定比文件旧，下一轮一定重读（只会多读一次，不会一直旧）
     const quint64 nSerial = vision::manifestWriteSerial(strPath);   // 20261015 ZJH 本进程对它写过几次
@@ -137,8 +139,9 @@ bool TemplateManifestCache::load(const vision::TemplateVersionStore& store, cons
     const qint64 nMtimeMs = bExists ? fi.lastModified(QTimeZone::UTC).toMSecsSinceEpoch() : 0;   // 20261015 ZJH 修改时间（UTC，省掉本地时区换算）
     const auto itHit = m_hash.find(strPath);                        // 20261015 ZJH 记过没有（命中要数次数：非常量迭代器）
     // 20261015 ZJH 命中 = 四样都没变、记下时不「太近」、上次读成了（读失败不信：B-I1）、还没连续命中满 kMaxHits 次（A-M5）
+    // 20261029 ZJH 全仓审核：另要求条目键相同——撞名的两个条目共用这个路径，A 读成的结果不能交给 B（两条交替读时各自重读，撞名少见，不另开缓存位）
     if (itHit != m_hash.end() && !itHit->bRacy && itHit->bOk && itHit->nHits < kMaxHits && itHit->nSerial == nSerial && itHit->bExists == bExists
-        && itHit->nSize == nSize && itHit->nMtimeMs == nMtimeMs) {
+        && itHit->nSize == nSize && itHit->nMtimeMs == nMtimeMs && itHit->strEntryKey == strEntryKey) {
         ++itHit->nHits;   // 20261015 ZJH 又命中一次
         if (pOut) *pOut = itHit->vecVersions;   // 20261015 ZJH 用记下的（不读、不解析）
         if (pLast) *pLast = itHit->last;
@@ -151,7 +154,8 @@ bool TemplateManifestCache::load(const vision::TemplateVersionStore& store, cons
     item.nMtimeMs = nMtimeMs;
     // 20261015 ZJH 修改时间离现在不到 kRacyMs（含时钟往回的负数）：同一个时钟跳内可能还会再写一次而戳不变，不信，下一轮照读
     item.bRacy = bExists && (QDateTime::currentMSecsSinceEpoch() - nMtimeMs) < kRacyMs;
-    item.bOk = store.load(strStation, strFileKey, &item.vecVersions, &item.last, &item.strErr);   // 20261015 ZJH 真读（取那份清单的锁）
+    item.strEntryKey = strEntryKey;   // 20261029 ZJH 全仓审核：记下这次核的条目键（命中要求相同）
+    item.bOk = store.load(strStation, strFileKey, &item.vecVersions, &item.last, &item.strErr, strEntryKey);   // 20261015 ZJH 真读（取那份清单的锁）；20261029 ZJH 带条目键
     ++m_nParses;   // 20261015 ZJH 记一次解析（用例数命中用）
     if (pOut) *pOut = item.vecVersions;
     if (pLast) *pLast = item.last;

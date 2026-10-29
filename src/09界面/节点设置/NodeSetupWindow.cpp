@@ -1501,8 +1501,9 @@ void NodeSetupWindow::refreshCavityPage() {
     view.dTol = pNode->params.value(QStringLiteral("cavityTol")).toDouble();
     // 20260928 ZJH 模型改过：与体检同一判据（示教了、存了指纹、指纹与现在的对不上）
     const QString strFp = pNode->params.value(QStringLiteral("cavityFp")).toString();
+    // 20261029 ZJH 全仓审核 A2-8：与体检同一个判定函数（新算法含模型区域；10-29 之前存的老指纹按老算法认）
     view.bStale = !view.vecCavities.isEmpty() && !strFp.isEmpty()
-                  && strFp != vision::cavityModelFingerprint(pNode->strType, pNode->params, &m_registry);
+                  && !vision::cavityFingerprintMatches(strFp, pNode->strType, pNode->params, &m_registry);
     view.bHasRefImage = !pNode->params.value(QStringLiteral("refImage")).toString().isEmpty();
     view.strVerify = m_strCavityVerify;
     m_pCavity->setView(view);

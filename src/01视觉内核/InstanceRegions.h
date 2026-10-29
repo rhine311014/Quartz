@@ -108,7 +108,15 @@ class ToolRegistry;
 int cavityCountOf(const QString& strJson);
 // 20260928 ZJH ⑤b P6（R11）：模型指纹——决定「找到的件落在哪」的参数（参考图、模型文件、模型区域、训练计数；形状匹配另加模板列表与原点偏移；
 // 形变匹配另加模式）的有效值摘要。示教穴位时存进 cavityFp；与现值对不上 = 穴位是按旧模型示教的（体检提醒）。不是三个匹配返回空
+// 20261029 ZJH 全仓审核 A2-8：模型区域是 QVariantMap，原来取 toString 得空串、拖了区域指纹不变——复合值改为紧凑 JSON（键序稳定）再拼
 QString cavityModelFingerprint(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry);
+// 20261029 ZJH 全仓审核 A2-8：存的指纹 strStored 与现值对不对得上（体检与「穴位」页的过期判定都走它，不再直接比 cavityModelFingerprint）。
+// 新算法对得上，或 10-29 之前的老算法（复合值取空串）对得上，都算没过期——老指纹里模型区域那一段本来就是空的，比不了它，
+// 不能因为换了算法把已示教的穴位一次性全报「模型改过」
+bool cavityFingerprintMatches(const QString& strStored, const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry);
+// 20261029 ZJH 全仓审核 A2-8：把流程里按老算法存的穴位指纹（老算法对得上、新算法对不上）换成新算法的，返回换了几个。
+// 装载方案 / 配方时调（loadSolutionFile）：以装载这一刻的模型区域为准，之后再拖区域就查得出。老算法也对不上的（真过期）不碰，留给体检报
+int upgradeLegacyCavityFingerprints(Flow& flow, const ToolRegistry* pRegistry);
 // 20260928 ZJH ⑤b P6（R11）：穴位改动的审计摘要——「6 个穴」→「5 个穴（删 3 号）」；示教 / 清空 / 加 / 改位置各有说法（整段 JSON 进审计看不懂）
 struct CavityChange {
     QString strFrom;   // 改之前（「6 个穴」）

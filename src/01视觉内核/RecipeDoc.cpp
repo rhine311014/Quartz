@@ -6,6 +6,7 @@
 #include "Logger.h"       // 20261021 ZJH HC13-P1：退回备份时记日志
 #include "NodeRefs.h"     // 20261024 ZJH P2-a5：连线键（connectionKeysFor）——连线归方案
 #include "FlowGroups.h"   // 20261029 ZJH 全仓审核 A2-6：拓扑比较也比群组
+#include "InstanceRegions.h"   // 20261029 ZJH 全仓审核 A2-8：装载时把老算法的穴位指纹换成新算法的
 
 #include <QFile>
 #include <QFileInfo>
@@ -415,6 +416,14 @@ LoadOutcome loadSolutionFileOnce(const QString& strReadPath, bool bFromBak, cons
     return LoadOutcome::Ok;
 }
 
+// 20261029 ZJH 全仓审核 A2-8：装成的方案里，按老算法存的穴位指纹换成新算法的（见 upgradeLegacyCavityFingerprints）。
+// 不置脏：只是同一份判定换个写法，盘上不改也照样认（cavityFingerprintMatches 认老指纹）；之后因别的改动存盘时一并写下去。
+// 两种格式、主文件与备份都从这里过：编辑器打开、比对盘上内容读到的与运行中的那份是同一种写法，不会多出一处「差异」
+void upgradeCavityFingerprints(Solution* pSol, const ToolRegistry& registry) {
+    // 20261029 ZJH 逐个工位的流程
+    for (StationDef& st : pSol->stations) upgradeLegacyCavityFingerprints(st.flow, &registry);
+}
+
 }   // namespace
 
 bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
@@ -426,6 +435,7 @@ bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const T
     const LoadOutcome eMain = loadSolutionFileOnce(strPath, false, strFlowDir, registry, pOut, &strMainErr, pWarn, pRecovered, pConn);
     if (eMain == LoadOutcome::Ok) {   // 20261021 ZJH 主文件好好的（或只有流程退了备份）
         if (pConnConflicts) *pConnConflicts << lstConn;   // 20261024 ZJH 交出连线说明
+        upgradeCavityFingerprints(pOut, registry);   // 20261029 ZJH 全仓审核 A2-8：老算法的穴位指纹换成新算法的
         return true;
     }
     // 20261021 ZJH HC13-P1（设计 R1-3）：不允许退备份（调用方没给 pRecovered：编辑器打开、比对盘上内容这类人在场的读）、
@@ -446,6 +456,7 @@ bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const T
     }
     *pOut = fromBak;      // 20261021 ZJH 交出备份读到的方案
     pOut->markDirty();    // 20261021 ZJH 置脏：下次存盘把主文件修好
+    upgradeCavityFingerprints(pOut, registry);   // 20261029 ZJH 全仓审核 A2-8：老算法的穴位指纹换成新算法的（同主文件那条路）
     if (pWarn) *pWarn << lstBakWarn;   // 20261021 ZJH 合成告警照常交出去
     if (pConnConflicts) *pConnConflicts << lstConn;   // 20261024 ZJH 连线说明也交出去
     *pRecovered << QCoreApplication::translate("RecipeDoc", "方案文件「%1」读不了（%2），已从备份载入").arg(QFileInfo(strPath).fileName(), strMainErr);   // 20261021 ZJH 调用方报警 / 审计用
@@ -516,6 +527,31 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
         }
     }
     if (fnRefuseNewer(strFlowPath) || fnRefuseNewer(strPath)) return false;   // 20261029 ZJH 任一目标是更新版本存的：拒（原有判断，流程路径改用上面算好的）
+    // 20261029 ZJH 全仓审核相邻问题（与 A2-6 同类）：**老的整份方案**（不是合成产物）存到 .recipe.json 路径上会走到这里，原来盘上已有同名流程就直接覆盖——
+    // 那份流程可能是这份方案以前的拓扑，也可能是另一份同名方案写的（资源管理器里拷一份就同名），挂在它上面的配方全被换成这份的拓扑。
+    // 同 RecipeManager 另存为配方的口径（sameFlowTopology：工位、节点名与类型、连线、群组）：一致才写；不一致、或读不出没法比，都拒绝并说明，一个字节都不写。
+    // 合成产物引用的流程就是它自己的那条（流程改了就该所有配方一起跟着改），不比。
+    // 目标配方文件本来就挂在这条流程上的也不比：内容是老格式的 .recipe.json（手改过名）第一次存盘就写出了这条流程、把文件写成了配方，
+    // 而内存里的方案仍是老格式——之后改了拓扑再存，比的是它自己上一次写的流程，拒绝就成了误拦（与合成产物存盘同一种「自己的流程」）
+    bool bTargetOnThisFlow = false;   // 20261029 ZJH 目标配方文件是不是已经挂在这条流程上
+    if (!bComposed && bFlowExisted) {   // 20261029 ZJH 只有要比的时候才读目标文件
+        RecipeDoc docTarget;          // 20261029 ZJH 目标配方文件（读不出 / 是老格式内容 = 不算）
+        QString strTargetErr;         // 20261029 ZJH 读不出的原因（不用：读不出就照常比拓扑）
+        bTargetOnThisFlow = docTarget.load(strPath, &strTargetErr) && docTarget.strFlow == strFlowName;   // 20261029 ZJH 读得出且引用的就是这条流程
+    }
+    if (!bComposed && bFlowExisted && !bTargetOnThisFlow) {   // 20261029 ZJH 老的整份方案 + 盘上已有同名流程（且不是目标自己的）：先比拓扑
+        Solution flowOnDisk;   // 20261029 ZJH 盘上那份流程
+        QString strLoadErr;    // 20261029 ZJH 读不出的原因
+        if (!flowOnDisk.load(strFlowPath, &strLoadErr)) {   // 20261029 ZJH 读不出（坏了）：没法确认它是不是这份方案的
+            if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "盘上已有同名流程文件 %1，但读不了（%2），没法确认它是不是这份方案的，没有存盘：先给当前方案改个名再存").arg(strFlowPath, strLoadErr);   // 20261029 ZJH 说清原因与出路
+            return false;   // 20261029 ZJH 一个字节都没写
+        }
+        if (!sameFlowTopology(flowOnDisk, sol)) {   // 20261029 ZJH 拓扑对不上：旧版的或别的方案的
+            if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "盘上已有同名流程「%1」，但它的结构（工位、节点、连线、群组）与当前方案不同——可能是这份方案以前的拓扑，或是另一份同名方案的。"
+                                                                       "覆盖会改掉挂在它上面的配方，所以没有存盘：先给当前方案改个名再存").arg(strFlowName);   // 20261029 ZJH 说清原因与出路
+            return false;   // 20261029 ZJH 一个字节都没写
+        }
+    }
 
     // 20260922 ZJH ① 拓扑写回流程文件。**流程改了就该所有配方一起跟着改**——这正是配方层的本意
     //（用户原话：「流程动的也很少，但配方对应不同尺寸的产品会变化」）。

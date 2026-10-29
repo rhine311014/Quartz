@@ -8428,8 +8428,8 @@
             <translation>Point %1 was probably captured wrongly (residual %2 mm; excluding it improves the total residual by a factor of %3): pixels from %4, machine coordinates from %5 — first check whether the machine coordinates were mistyped, then recapture this one point</translation>
         </message>
         <message>
-            <source>这些点只盖住画面的 %1%%：标定在这一小块内准，一外插到画面别处就废——把平台走开，覆盖到四角</source>
-            <translation>These points cover only %1%% of the image: the calibration is accurate inside this small area but useless once extrapolated to the rest of the image — move the stage further out so the points cover the four corners</translation>
+            <source>这些点只盖住画面的 %1%：标定在这一小块内准，一外插到画面别处就废——把平台走开，覆盖到四角</source>
+            <translation>These points cover only %1% of the image: the calibration is accurate inside this small area but useless once extrapolated to the rest of the image — move the stage further out so the points cover the four corners</translation>
         </message>
         <message>
             <source>%1 个点，残差 RMS %2 mm、最大 %3 mm，可以保存</source>
@@ -8571,24 +8571,24 @@
             <translation>Image %1 is not an 8-bit image: contrast, overexposure and uniformity were not checked (MVTec's thresholds are given for 8-bit images)</translation>
         </message>
         <message>
-            <source>观测只盖住画面的 %1%%、四个角覆盖到 %2 个：把板挪到画面四角与边缘各拍一张，边缘的畸变现在是外插出来的，没有观测支撑</source>
-            <translation>Observations cover only %1%% of the image and reach %2 of the four corners: move the plate to each corner and edge of the image and take one image at each; the distortion at the edges is currently extrapolated, with no observations to support it</translation>
+            <source>观测只盖住画面的 %1%、四个角覆盖到 %2 个：把板挪到画面四角与边缘各拍一张，边缘的畸变现在是外插出来的，没有观测支撑</source>
+            <translation>Observations cover only %1% of the image and reach %2 of the four corners: move the plate to each corner and edge of the image and take one image at each; the distortion at the edges is currently extrapolated, with no observations to support it</translation>
         </message>
         <message>
-            <source>焦距/放大倍率的相对不确定度 %1%%：它直接乘进每一个读数，增加姿态数与倾角差异是唯一有效的办法</source>
-            <translation>Relative uncertainty of focal length / magnification is %1%%: it multiplies directly into every reading, and adding poses with more varied tilts is the only effective remedy</translation>
+            <source>焦距/放大倍率的相对不确定度 %1%：它直接乘进每一个读数，增加姿态数与倾角差异是唯一有效的办法</source>
+            <translation>Relative uncertainty of focal length / magnification is %1%: it multiplies directly into every reading, and adding poses with more varied tilts is the only effective remedy</translation>
         </message>
         <message>
-            <source>标定可用：重投影 %1 px，%2 个姿态，覆盖 %3%%，倾角跨度 %4°</source>
-            <translation>Calibration usable: reprojection %1 px, %2 poses, coverage %3%%, tilt span %4°</translation>
+            <source>标定可用：重投影 %1 px，%2 个姿态，覆盖 %3%，倾角跨度 %4°</source>
+            <translation>Calibration usable: reprojection %1 px, %2 poses, coverage %3%, tilt span %4°</translation>
         </message>
         <message>
             <source>；另有 %1 条采图建议，见下方</source>
             <translation>; %1 more image-acquisition suggestions below</translation>
         </message>
         <message>
-            <source>标定不达标：重投影 %1 px，%2 个姿态，覆盖 %3%%，倾角跨度 %4°；见下方 %5 条建议</source>
-            <translation>Calibration below standard: reprojection %1 px, %2 poses, coverage %3%%, tilt span %4°; see the %5 suggestions below</translation>
+            <source>标定不达标：重投影 %1 px，%2 个姿态，覆盖 %3%，倾角跨度 %4°；见下方 %5 条建议</source>
+            <translation>Calibration below standard: reprojection %1 px, %2 poses, coverage %3%, tilt span %4°; see the %5 suggestions below</translation>
         </message>
         <message>
             <source>质量评估失败：%1</source>
@@ -12341,6 +12341,18 @@
             <translation>The key "%2" in row %1 of the PLC assignment table is not in the form "node.field"</translation>
         </message>
         <message>
+            <source>PLC 分配表第 %1 行的 format「%2」不认识，只认 u16 / s16 / u32 / s32 / f32（区分大小写）</source>
+            <translation>Row %1 of the PLC assignment table has format "%2", which is not recognized; only u16 / s16 / u32 / s32 / f32 are accepted (case-sensitive)</translation>
+        </message>
+        <message>
+            <source>PLC 分配表第 %1 行的 wordOrder「%2」不认识，只认 highFirst / lowFirst（区分大小写）</source>
+            <translation>Row %1 of the PLC assignment table has wordOrder "%2", which is not recognized; only highFirst / lowFirst are accepted (case-sensitive)</translation>
+        </message>
+        <message>
+            <source>PLC 分配表第 %1 行的 scale 为 %2，必须是非零有限值</source>
+            <translation>Row %1 of the PLC assignment table has scale %2; it must be a finite non-zero value</translation>
+        </message>
+        <message>
             <source>找全部</source>
             <translation>find all</translation>
         </message>
@@ -13893,6 +13905,14 @@
         <message>
             <source>当前是临时空方案（开机配方没装上，或还没有打开方案），不存盘（存下去会盖掉 %1）：先换到一份配方或新建方案再改</source>
             <translation>This is a temporary empty solution (the startup recipe could not be loaded, or no solution is open yet) and is not saved (saving would overwrite %1): switch to a recipe or create a new solution first</translation>
+        </message>
+        <message>
+            <source>盘上已有同名流程文件 %1，但读不了（%2），没法确认它是不是这份方案的，没有存盘：先给当前方案改个名再存</source>
+            <translation>A flow file with the same name already exists (%1) but cannot be read (%2), so there is no way to tell whether it belongs to this solution. Nothing was saved: rename the current solution first, then save again</translation>
+        </message>
+        <message>
+            <source>盘上已有同名流程「%1」，但它的结构（工位、节点、连线、群组）与当前方案不同——可能是这份方案以前的拓扑，或是另一份同名方案的。覆盖会改掉挂在它上面的配方，所以没有存盘：先给当前方案改个名再存</source>
+            <translation>A flow named "%1" already exists, but its structure (stations, nodes, links, groups) differs from the current solution: it may be an earlier topology of this solution, or belong to another solution with the same name. Overwriting it would change the recipes built on it, so nothing was saved: rename the current solution first, then save again</translation>
         </message>
         <message>
             <source>%1；刚写好的流程文件没能退回（%2），流程与配方可能对不上，排除原因后请再存一次</source>

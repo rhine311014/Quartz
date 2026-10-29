@@ -382,13 +382,15 @@ CalibQualityReport calibAssessQuality(const HCalibData& calibData, const QString
                                  .arg(rep.nSlantOkPoses).arg(rep.nPanOkPoses);
         }
         if (rep.coverage.dHullRatio < kHullUsable || rep.coverage.nCornerQuadrantsHit < 3) {
-            rep.lstAdvice << QCoreApplication::translate("CalibQuality", "观测只盖住画面的 %1%%、四个角覆盖到 %2 个：把板挪到画面四角与边缘"
+            // 20261029 ZJH 全仓审核 A2-16：百分号只写一个——arg / translate 都不处理 %%，原来界面上显示「35.0%%」（本文件另三处同改）
+            rep.lstAdvice << QCoreApplication::translate("CalibQuality", "观测只盖住画面的 %1%、四个角覆盖到 %2 个：把板挪到画面四角与边缘"
                                             "各拍一张，边缘的畸变现在是外插出来的，没有观测支撑")
                                  .arg(rep.coverage.dHullRatio * 100.0, 0, 'f', 1)
                                  .arg(rep.coverage.nCornerQuadrantsHit);
         }
         if (std::isfinite(dFocusRel) && dFocusRel > kFocusRelUsable) {
-            rep.lstAdvice << QCoreApplication::translate("CalibQuality", "焦距/放大倍率的相对不确定度 %1%%：它直接乘进每一个读数，"
+            // 20261029 ZJH 全仓审核 A2-16：百分号只写一个（同上）
+            rep.lstAdvice << QCoreApplication::translate("CalibQuality", "焦距/放大倍率的相对不确定度 %1%：它直接乘进每一个读数，"
                                             "增加姿态数与倾角差异是唯一有效的办法")
                                  .arg(dFocusRel * 100.0, 0, 'f', 2);
         }
@@ -470,14 +472,15 @@ CalibQualityReport calibAssessQuality(const HCalibData& calibData, const QString
         // 20260913 ZJH 结论里**必须带上重投影误差这个数**：现场会把它抄进验收单，
         // 只给「可用/不可用」没法留档
         // 20260929 ZJH 可用但仍有采图建议时在结论里点一句：采图门槛不进 bUsable，别让绿灯把建议藏起来
+        // 20261029 ZJH 全仓审核 A2-16：两句结论里的覆盖率百分号只写一个（同上）
         rep.strVerdict = rep.bUsable
-            ? QCoreApplication::translate("CalibQuality", "标定可用：重投影 %1 px，%2 个姿态，覆盖 %3%%，倾角跨度 %4°")
+            ? QCoreApplication::translate("CalibQuality", "标定可用：重投影 %1 px，%2 个姿态，覆盖 %3%，倾角跨度 %4°")
                   .arg(rep.dReprojectionPx, 0, 'g', 3).arg(rep.coverage.nPoseCount)
                   .arg(rep.coverage.dHullRatio * 100.0, 0, 'f', 1)
                   .arg(rep.coverage.dTiltSpreadDeg, 0, 'g', 3)
               + (rep.lstAdvice.isEmpty() ? QString()
                                          : QCoreApplication::translate("CalibQuality", "；另有 %1 条采图建议，见下方").arg(rep.lstAdvice.size()))
-            : QCoreApplication::translate("CalibQuality", "标定不达标：重投影 %1 px，%2 个姿态，覆盖 %3%%，倾角跨度 %4°；见下方 %5 条建议")
+            : QCoreApplication::translate("CalibQuality", "标定不达标：重投影 %1 px，%2 个姿态，覆盖 %3%，倾角跨度 %4°；见下方 %5 条建议")
                   .arg(rep.dReprojectionPx, 0, 'g', 3).arg(rep.coverage.nPoseCount)
                   .arg(rep.coverage.dHullRatio * 100.0, 0, 'f', 1)
                   .arg(rep.coverage.dTiltSpreadDeg, 0, 'g', 3)

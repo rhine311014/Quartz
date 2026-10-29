@@ -9,6 +9,8 @@
 #include "Overlay.h"
 #include "ParamSet.h"
 #include "ResultTable.h"
+#include <QCryptographicHash>   // 20261029 ZJH 全仓审核 A2-8：用例里逐字钉老指纹算法
+#include <QVariantMap>          // 20261029 ZJH 全仓审核 A2-8：模型区域的值
 #include <cmath>
 #include <limits>
 
@@ -191,4 +193,72 @@ TEST_CASE("⑤b P6 穴位数 / 模型指纹 / 改动摘要") {
     CHECK(cavityChangeSummary(strThree, strThree).strTo == QStringLiteral("3 个穴（没变）"));
     CHECK(cavityChangeSummary(strThree, QStringLiteral(R"js([{"r":1,"c":1},{"r":1,"c":100},{"r":1,"c":300}])js")).strTo
           == QStringLiteral("3 个穴（删 3 号，加 1 个）"));
+}
+
+// 20261029 ZJH 全仓审核 A2-8：模型区域（P::Roi）的值是 QVariantMap，原来指纹按 toString 取值——Qt 6 里得空串，
+// 指纹那一段恒为「modelRoi=」：只拖了模型区域（算子按新区域重训、模型原点跟着走、件落点整体偏），穴位过期提醒永远不出
+TEST_CASE("A2-8 审核 穴位模型指纹：只改模型区域（QVariantMap 参数）指纹要变；同值不同写法（整数 / 小数）不变") {
+    using namespace quartz::vision;
+    ParamSet ps;   // 20261029 ZJH 示教那一刻的参数
+    ps.set(QStringLiteral("refImage"), QStringLiteral("a.png"));   // 20261029 ZJH 训过
+    ps.set(QStringLiteral("trainRequest"), 1);                     // 20261029 ZJH 训练计数
+    ps.set(QStringLiteral("modelRoi"), QVariantMap{{QStringLiteral("r1"), 10.0}, {QStringLiteral("c1"), 20.0},
+                                                   {QStringLiteral("r2"), 110.0}, {QStringLiteral("c2"), 120.0}});   // 20261029 ZJH 示教时的模型区域
+    ParamSet psMoved = ps;   // 20261029 ZJH 之后只在属性表里拖了模型区域
+    psMoved.set(QStringLiteral("modelRoi"), QVariantMap{{QStringLiteral("r1"), 30.0}, {QStringLiteral("c1"), 20.0},
+                                                        {QStringLiteral("r2"), 130.0}, {QStringLiteral("c2"), 120.0}});
+    // 20261029 ZJH 三个匹配都一样：模型区域进指纹
+    for (const QString& strType : {QStringLiteral("ShapeMatch"), QStringLiteral("NccMatch"), QStringLiteral("DeformableMatch")}) {
+        INFO("类型 ", strType.toStdString());   // 20261029 ZJH 失败时点名哪一种
+        CHECK(cavityModelFingerprint(strType, psMoved, nullptr) != cavityModelFingerprint(strType, ps, nullptr));   // 20261029 ZJH 区域挪了：指纹变
+    }
+    // 20261029 ZJH 同一个框换种写法（方案 JSON 往返后整数变小数）：不算改过
+    ParamSet psSame = ps;   // 20261029 ZJH 整数写法的同一个框
+    psSame.set(QStringLiteral("modelRoi"), QVariantMap{{QStringLiteral("r1"), 10}, {QStringLiteral("c1"), 20},
+                                                       {QStringLiteral("r2"), 110}, {QStringLiteral("c2"), 120}});
+    CHECK(cavityModelFingerprint(QStringLiteral("NccMatch"), psSame, nullptr) == cavityModelFingerprint(QStringLiteral("NccMatch"), ps, nullptr));
+}
+
+// 20261029 ZJH 全仓审核 A2-8 兼容：10-29 之前示教存下的老指纹（模型区域那一段是空串）换了算法后不能一次性全判过期——
+// 老算法对得上就认；装载时换成新算法的指纹（以此刻的区域为准），之后再拖区域就查得出。老算法也对不上的是真过期，不碰
+TEST_CASE("A2-8 审核 穴位老指纹：老算法对得上不算过期；升级成新算法后拖区域查得出；真过期的不升级") {
+    using namespace quartz::vision;
+    ParamSet ps;   // 20261029 ZJH 示教那一刻的参数（灰度匹配）
+    ps.set(QStringLiteral("refImage"), QStringLiteral("a.png"));
+    ps.set(QStringLiteral("trainRequest"), 1);
+    ps.set(QStringLiteral("modelRoi"), QVariantMap{{QStringLiteral("r1"), 10.0}, {QStringLiteral("c1"), 20.0},
+                                                   {QStringLiteral("r2"), 110.0}, {QStringLiteral("c2"), 120.0}});
+    // 20261029 ZJH 老算法逐字钉死：键 = toString 的值，0x1F 连接，MD5 前 16 位；模型区域（QVariantMap）那一段是空串
+    const QString strLegacy = QString::fromLatin1(QCryptographicHash::hash(
+        QStringLiteral("refImage=a.png\x1f" "modelFile=\x1f" "modelRoi=\x1f" "trainRequest=1").toUtf8(), QCryptographicHash::Md5).toHex().left(16));
+    REQUIRE(strLegacy != cavityModelFingerprint(QStringLiteral("NccMatch"), ps, nullptr));   // 20261029 ZJH 前提：两种算法确实不同
+    CHECK(cavityFingerprintMatches(strLegacy, QStringLiteral("NccMatch"), ps, nullptr));      // 20261029 ZJH 老指纹认得（不一次性全报过期）
+    CHECK(cavityFingerprintMatches(cavityModelFingerprint(QStringLiteral("NccMatch"), ps, nullptr), QStringLiteral("NccMatch"), ps, nullptr));   // 20261029 ZJH 新指纹认得
+    ParamSet psRetrain = ps;   // 20261029 ZJH 老指纹示教后又重训过：真过期
+    psRetrain.set(QStringLiteral("trainRequest"), 2);
+    CHECK_FALSE(cavityFingerprintMatches(strLegacy, QStringLiteral("NccMatch"), psRetrain, nullptr));   // 20261029 ZJH 老算法也对不上：过期
+    // 20261029 ZJH 装载时升级：老算法对得上的换成新算法的；真过期的与没存指纹的不碰
+    Flow flow;
+    FlowNode nOld;   // 20261029 ZJH 老指纹、没改过
+    nOld.strName = QStringLiteral("老");
+    nOld.strType = QStringLiteral("NccMatch");
+    nOld.params = ps;
+    nOld.params.set(QStringLiteral("cavityFp"), strLegacy);
+    FlowNode nStale = nOld;   // 20261029 ZJH 老指纹、之后重训过
+    nStale.strName = QStringLiteral("过期");
+    nStale.params.set(QStringLiteral("trainRequest"), 2);
+    FlowNode nNone = nOld;    // 20261029 ZJH 没存指纹
+    nNone.strName = QStringLiteral("没存");
+    nNone.params.set(QStringLiteral("cavityFp"), QString());
+    flow.nodes << nOld << nStale << nNone;
+    CHECK(upgradeLegacyCavityFingerprints(flow, nullptr) == 1);   // 20261029 ZJH 只换了一个
+    CHECK(flow.nodes[0].params.value(QStringLiteral("cavityFp")).toString() == cavityModelFingerprint(QStringLiteral("NccMatch"), ps, nullptr));   // 20261029 ZJH 换成新算法
+    CHECK(flow.nodes[1].params.value(QStringLiteral("cavityFp")).toString() == strLegacy);   // 20261029 ZJH 真过期的留着给体检报
+    CHECK(flow.nodes[2].params.value(QStringLiteral("cavityFp")).toString().isEmpty());     // 20261029 ZJH 没存的不碰
+    CHECK(upgradeLegacyCavityFingerprints(flow, nullptr) == 0);   // 20261029 ZJH 再来一次：没有可换的（幂等）
+    // 20261029 ZJH 升级之后只拖区域：查得出了
+    flow.nodes[0].params.set(QStringLiteral("modelRoi"), QVariantMap{{QStringLiteral("r1"), 40.0}, {QStringLiteral("c1"), 20.0},
+                                                                     {QStringLiteral("r2"), 140.0}, {QStringLiteral("c2"), 120.0}});
+    CHECK_FALSE(cavityFingerprintMatches(flow.nodes[0].params.value(QStringLiteral("cavityFp")).toString(), QStringLiteral("NccMatch"),
+                                         flow.nodes[0].params, nullptr));   // 20261029 ZJH 过期
 }

@@ -1172,6 +1172,68 @@ TEST_CASE("⑤b P6 体检: 模型指纹对不上提醒「模型改过」，对�
     CHECK(stale(checkNodeRefs(f, reg())) == 0);
 }
 
+// 20261029 ZJH 全仓审核 A2-8：示教之后只拖了「模型区域」——算子按新区域重训、件落点整体偏移，体检要提醒「模型改过」。
+// 原来指纹里模型区域那一段取 QVariantMap 的 toString（空串），拖了区域指纹不变，提醒永远不出
+TEST_CASE("A2-8 体检: 示教后只改了模型区域，提醒「模型改过」") {
+    Flow f;
+    FlowNode src;   // 20261029 ZJH 一个示教了穴位的灰度匹配
+    src.strName = QStringLiteral("匹配");
+    src.strType = QStringLiteral("NccMatch");
+    src.params.set(QStringLiteral("cavities"), QStringLiteral(R"js([{"r":1,"c":2},{"r":3,"c":4}])js"));   // 20261029 ZJH 两个穴
+    src.params.set(QStringLiteral("numMatches"), 3);   // 20261029 ZJH 查找个数大于穴位数
+    src.params.set(QStringLiteral("modelRoi"), QVariantMap{{QStringLiteral("r1"), 10.0}, {QStringLiteral("c1"), 20.0},
+                                                           {QStringLiteral("r2"), 110.0}, {QStringLiteral("c2"), 120.0}});   // 20261029 ZJH 示教时的区域
+    f.nodes << src;
+    f.nodes[0].params.set(QStringLiteral("cavityFp"), cavityModelFingerprint(QStringLiteral("NccMatch"), f.nodes[0].params, &reg()));   // 20261029 ZJH 示教时存的指纹
+    const auto stale = [](const QVector<RefIssue>& vec) {   // 20261029 ZJH 「模型改过」那条的条数
+        int n = 0;
+        for (const RefIssue& is : vec) {
+            if (is.code == RefIssueCode::Cavity && is.strKey == QStringLiteral("cavities") && is.strText.startsWith(QStringLiteral("模型改过"))) ++n;
+        }
+        return n;
+    };
+    CHECK(stale(checkNodeRefs(f, reg())) == 0);   // 20261029 ZJH 刚示教：不提醒
+    f.nodes[0].params.set(QStringLiteral("modelRoi"), QVariantMap{{QStringLiteral("r1"), 40.0}, {QStringLiteral("c1"), 20.0},
+                                                                  {QStringLiteral("r2"), 140.0}, {QStringLiteral("c2"), 120.0}});   // 20261029 ZJH 只拖了区域
+    CHECK(stale(checkNodeRefs(f, reg())) == 1);   // 20261029 ZJH 要提醒（修前 0）
+}
+
+// 20261029 ZJH 全仓审核相邻问题（审核 S7 的编辑期一侧）：PLC 写运行期 parseRows 对 format / wordOrder 写错（大小写、别名、不是字符串）、
+// scale 为 0 整表拒绝（ConfigError）；体检原来只核 key，编辑期一条都查不出，要到产线跑起来才报。两边必须同口径：缺键取缺省不报
+TEST_CASE("审核 S7 体检: PLC 分配表 format / wordOrder 写错、scale 为 0 当场报 BadRows 并点名行与原文；缺键与合法写法不报") {
+    Flow f = basic();                                                    // 20261029 ZJH 图像源 → 卡尺
+    f.nodes << mk(QStringLiteral("PLC写"), QStringLiteral("PlcWrite"));  // 20261029 ZJH 再接一个 PLC 写
+    link(f, QStringLiteral("卡尺"), QStringLiteral("PLC写"));
+    struct Case { const char* szRows; const char* szWord; int nRow; };   // 20261029 ZJH 分配表原文、报错里要点名的原文、第几行
+    const Case arrCases[] = {   // 20261029 ZJH 与 TestCommTools「审核 S7 PLC 写」运行期那组同一批写法
+        {R"([{"key":"卡尺.width","format":"u16"},{"key":"卡尺.width","format":"S32"}])", "S32", 2},          // 20261029 ZJH 大小写
+        {R"([{"key":"卡尺.width","format":"int32"}])", "int32", 1},                                           // 20261029 ZJH 别名
+        {R"([{"key":"卡尺.width","format":"float"}])", "float", 1},                                           // 20261029 ZJH 别名
+        {R"([{"key":"卡尺.width","format":"s32","wordOrder":"LowFirst"}])", "LowFirst", 1},                   // 20261029 ZJH 字序大小写
+        {R"([{"key":"卡尺.width","format":"s32","wordOrder":"little"}])", "little", 1},                       // 20261029 ZJH 字序别名
+        {R"([{"key":"卡尺.width","format":32}])", "32", 1},                                                   // 20261029 ZJH 不是字符串
+        {R"([{"key":"卡尺.width"},{"key":"卡尺.width","scale":0}])", "scale", 2},                              // 20261029 ZJH 乘数为 0
+    };
+    // 20261029 ZJH 逐组：每组恰好一条 BadRows，点名第几行与写的是什么
+    for (const Case& c : arrCases) {
+        const std::string strCase = std::string("rows ") + c.szRows;   // 20261029 ZJH 先拼成 std::string 再交 INFO（裸 const char* 会被打成地址）
+        INFO(strCase);
+        f.node(QStringLiteral("PLC写"))->params.set(QStringLiteral("rows"), QString::fromUtf8(c.szRows));   // 20261029 ZJH 写进分配表
+        const QVector<RefIssue> vec = checkNodeRefs(f, reg());   // 20261029 ZJH 体检
+        INFO(dump(vec).toStdString());   // 20261029 ZJH 失败时看全部问题
+        REQUIRE(countOf(vec, QStringLiteral("PLC写"), QStringLiteral("rows"), RefIssueCode::BadRows) == 1);   // 20261029 ZJH 报了（修前 0）
+        const RefIssue* pBad = find(vec, QStringLiteral("PLC写"), QStringLiteral("rows"), RefIssueCode::BadRows);   // 20261029 ZJH 那一条
+        CHECK(pBad->level == RefIssueLevel::Error);                                        // 20261029 ZJH 运行期整表拒绝：是错误
+        CHECK(pBad->strText.contains(QStringLiteral("第 %1 行").arg(c.nRow)));             // 20261029 ZJH 点名第几行
+        CHECK(pBad->strText.contains(QString::fromUtf8(c.szWord)));                        // 20261029 ZJH 点名写的是什么
+    }
+    // 20261029 ZJH 对照：缺 format / wordOrder / scale 取缺省、合法写法、scale 不是数（运行期按缺省 1 取）——运行期都照常写，体检也不报
+    f.node(QStringLiteral("PLC写"))->params.set(QStringLiteral("rows"),
+        QStringLiteral(R"([{"key":"卡尺.width"},{"key":"卡尺.width","format":"u32","wordOrder":"lowFirst","scale":0.5},{"key":"卡尺.width","format":"f32","wordOrder":"highFirst","scale":"x"}])"));
+    const QVector<RefIssue> vecOk = checkNodeRefs(f, reg());   // 20261029 ZJH 体检
+    CHECK_MESSAGE(countOf(vecOk, QStringLiteral("PLC写"), QStringLiteral("rows"), RefIssueCode::BadRows) == 0, dump(vecOk).toStdString());
+}
+
 TEST_CASE("P5c 体检: 计算节点的规则——写法（JSON / 名字 / 表达式语法带行列）、标量处接多值字段报错（[k] 与汇总不报）、结构列表报种类不对、缺字段；汇合后读分支不报") {
     Flow f = basic();                                                    // 图像源 → 卡尺
     f.nodes << mk(QStringLiteral("计算"), QStringLiteral("Calc"));

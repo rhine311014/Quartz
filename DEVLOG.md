@@ -2,6 +2,12 @@
 
 ## [2026-10-29]
 
+### 16:40 - 审核修 P2a3：穴位指纹、百分号、编码板、体检 PLC 写
+- **修改文件**: `src/01视觉内核/InstanceRegions.h/.cpp`（Map/List 转紧凑 JSON、cavityFingerprintMatches、upgradeLegacyCavityFingerprints）、`NodeRefCheck.cpp`、`RecipeDoc.cpp`、`CalibCodedBoard.h/.cpp`、`CalibQuality.cpp`、`CalibPointSession.cpp`、新增 `abi/PlcWordNames.h`（+ abi CMakeLists）, `src/06检测工具/00公共/PlcWordCodec.h`、`08PLC写/PlcWriteParams.cpp`, `src/09界面/模板制作/TemplateStatus.h/.cpp`、`节点设置/NodeSetupWindow.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestCavityAssign`、`TestNodeRefCheck`、`TestRecipeDoc`、`TestCalibQuality`、`TestCalibPointSession`、`TestCalibCodedBoard`、`TestTemplateStatus`
+- **修改类型**: 修改
+- **修改内容**: A2-8 穴位模型指纹对 Map / List 参数（modelRoi）序列化成紧凑 JSON 再拼（原来 toString 恒空，只改模型区域永不提醒过期），体检与穴位页共用同一判定，装载时老指纹按老算法对得上就升级、不算过期；A2-16 五处 `%1%%` 改单个 %；A2-17 编码板码文存 double 原值（0.5 mm 格距不再错认格位）；相邻（P1b 报）体检 checkRows 核 PLC 写 format / wordOrder / scale，白名单下沉 abi/PlcWordNames.h 两边共用；相邻（P1c 报）模板状态读版本清单带条目键、缓存命中也要条目键相同；相邻（P2a2 报）saveSolutionFile 老格式方案写 .recipe.json 路径时同样核同名流程拓扑。先红后绿；相邻 15 个用例文件全绿
+- **关联功能**: 穴位指纹、标定质量、编码板、节点体检、模板状态
+
 ### 16:10 - 审核修 P2a2：配方与流程文件六条
 - **修改文件**: `src/01视觉内核/RecipeManager.h/.cpp`、`RecipeDoc.h/.cpp`（sameFlowTopology、flowNameProblem 下沉）、`FlowGroups.h/.cpp`（objRaw）, `src/09界面/系统页/NewSolution.cpp`（改调内核的 flowNameProblem）, `resources/i18n/quartz_en.ts`, 用例 `TestRecipeManager.cpp`、`TestRecipeDoc.cpp`、`TestFlowGroups.cpp`
 - **修改类型**: 修改

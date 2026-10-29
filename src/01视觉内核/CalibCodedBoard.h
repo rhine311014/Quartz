@@ -76,13 +76,24 @@ struct CalibBoardCode {
     double  dRow = 0.0, dCol = 0.0;      // 码中心像素
     // 20260913 ZJH 码内容里那对数字的原值。**单位看 bUnitFromCode**：
     // 为假时是「格」，为真时是 strUnit 所写的物理单位（目前只见过 MM）
+    // 20261029 ZJH 全仓审核 A2-17：这一对是取整后的（给界面显示）；折算格坐标用下面不取整的原值
     int     nCellX = 0, nCellY = 0;
+    // 20261029 ZJH 全仓审核 A2-17：码文里那对数字的原值（不取整）。小数毫米格距的板（0.5 mm 板写「2.5,5 … MM」）先取整就错格：
+    // lround(2.5) = 3 → 6 格，真值 5 格。折成格坐标一律用它（calibBoardCodeCell）
+    double  dCodeX = 0.0, dCodeY = 0.0;
     // 20260913 ZJH 内容里带了单位字段（如 MM）时为 true。此时上面那对数字是**毫米**，
     // 检测器会先除以格距把它折成「格」再去拟板→像素映射——折在入口一处，
     // 下游的吸附、去重、物理坐标就只有一条路径，不必到处判这个标志
     bool    bUnitFromCode = false;
     QString strUnit;                     // 内容里写的单位，没有则空
 };
+
+// 20261029 ZJH 全仓审核 A2-17：码文本 → CalibBoardCode（检测器内部原来的 parseCodeText，公开出来给用例直接钉）。
+// 参数：strText - 码原文；strSep - X 与 Y 之间的分隔符；pOut - 解析结果。返回：对得上约定（两段数字，可带 V/P/单位字段）
+bool calibParseBoardCode(const QString& strText, const QString& strSep, CalibBoardCode* pOut);
+// 20261029 ZJH 全仓审核 A2-17：一个码在板上的格坐标（拟板→像素映射用的那一对数）。码带单位（MM）时按格距折成格，简式就是格本身。
+// 参数：code - 解析好的码；dCellPitchMm - 格距（mm，> 0）；pCellX / pCellY - 回写格坐标
+void calibBoardCodeCell(const CalibBoardCode& code, double dCellPitchMm, double* pCellX, double* pCellY);
 
 struct CalibBoardDetection {
     bool                      bOk = false;

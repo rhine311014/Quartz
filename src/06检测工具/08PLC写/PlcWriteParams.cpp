@@ -72,7 +72,8 @@ bool PlcWriteParams::parseRows(const QString& strJson, QVector<PlcWriteRow>* pOu
         }
         row.order  = plcOrderFromText(valOrder.toString(QStringLiteral("highFirst")));   // 20261029 ZJH 缺键取 highFirst，有键必认识
         row.dScale = o.value(QStringLiteral("scale")).toDouble(1.0);
-        if (!std::isfinite(row.dScale) || row.dScale == 0.0) {
+        // 20261029 ZJH 全仓审核相邻问题：判定改走 abi::plcScaleUsable（编辑期体检同一份）
+        if (!abi::plcScaleUsable(row.dScale)) {
             // 20260913 ZJH 乘数为 0 会把每个读数都压成 0 写进 PLC——那是「看着成功的错」，必须拦
             if (pErr) *pErr = QCoreApplication::translate("PlcWriteParams", "映射表第 %1 行的 scale 为 %2，必须是非零有限值").arg(i + 1).arg(row.dScale);
             return false;

@@ -51,6 +51,9 @@ struct TemplateStatusItem {
     bool bReadStore = false;   // 要读版本库（模板类 / BV 槽）；假 = row 已是最终的
     QVariantMap model;         // 方案此刻的建模键（readEntryModel；隐式共享，拷到别的线程只读是安全的）
     QString strFileKey;        // 版本清单文件键（TemplateEntry::fileKey）
+    // 20261029 ZJH 全仓审核相邻问题（A1-6 的状态页一侧）：条目逻辑键（TemplateEntry::key）。文件键净化后会撞名（「形状匹配 2」与「形状匹配_2」），
+    // 读清单时带上它核清单里记的条目，撞名的清单不当自己的（同模板制作页）
+    QString strEntryKey;
 };
 
 // 20261015 ZJH Q12c-T3 全方案模板状态的快照（界面线程拍，不碰盘）
@@ -73,8 +76,10 @@ public:
     static constexpr qint64 kRacyMs = 3000;   // 修改时间离「现在」多近算不可信（覆盖 FAT 的 2 s 分辨率与小的时钟偏差）
     static constexpr int kMaxHits = 12;       // 20261015 ZJH 连续命中多少次后强制重读一次（面板每 5 s 要一次 → 约 1 分钟）
     // 20261015 ZJH 读一份清单：语义同 TemplateVersionStore::load（不在 = 空表、返回真；坏了返回假并说原因——读失败不记成可信，下一轮照读）
+    // 20261029 ZJH 全仓审核相邻问题：strEntryKey 同 TemplateVersionStore::load（给了就核清单记的条目键）。缓存按清单路径记，
+    // 命中还要求记下时用的条目键相同——撞名的两个条目共用一个路径，不能拿 A 读成的结果交给 B
     bool load(const vision::TemplateVersionStore& store, const QString& strStation, const QString& strFileKey,
-              QVector<vision::TemplateVersion>* pOut, QJsonObject* pLast, QString* pErr);
+              QVector<vision::TemplateVersion>* pOut, QJsonObject* pLast, QString* pErr, const QString& strEntryKey = QString());
     void retainOnly(const QSet<QString>& setPaths);   // 20261015 ZJH 只留这些清单路径（一轮读完丢掉方案里已经没有的条目）
     int size() const { return static_cast<int>(m_hash.size()); }   // 20261015 ZJH 记着几份（用例读）
     int parseCount() const { return m_nParses; }                   // 20261015 ZJH 累计真读盘解析了几次（命中不加；用例读）
@@ -89,6 +94,7 @@ private:
         bool bRacy = false;                          // 记下时修改时间离现在太近：下次照读
         bool bOk = true;                             // 读成没有（坏文件 / 打不开 = 假：下次照读）
         int nHits = 0;                               // 20261015 ZJH 记下之后连续命中几次（满 kMaxHits 强制重读）
+        QString strEntryKey;                         // 20261029 ZJH 全仓审核：读时核的条目键（命中要求相同）
         QVector<vision::TemplateVersion> vecVersions; // 读出的版本表
         QJsonObject last;                            // 读出的最近一次回测
         QString strErr;                              // 读坏时的原因

@@ -55,6 +55,8 @@ bool parseCodeText(const QString& strText, const QString& strSep, CalibBoardCode
     if (!bOkY) return false;
     pOut->nCellX = static_cast<int>(std::lround(dX));
     pOut->nCellY = static_cast<int>(std::lround(dY));
+    pOut->dCodeX = dX;   // 20261029 ZJH 全仓审核 A2-17：原值留着（带单位时先除格距再用，不先按整毫米取整）
+    pOut->dCodeY = dY;   // 20261029 ZJH 同上
     // 附加字段里找单位：不是 V…/P… 开头、且不是纯数字的那一段就是单位（实测是 "MM"）
     for (int i = 1; i < lstTail.size(); ++i) {
         const QString t = lstTail[i];
@@ -169,6 +171,25 @@ int snapCount(const BoardMap& mapInv, const HalconCpp::HTuple& htRow, const Halc
 
 }   // namespace
 
+// 20261029 ZJH 全仓审核 A2-17：见头文件（原样转给本文件的 parseCodeText，检测器与用例走同一份）
+bool calibParseBoardCode(const QString& strText, const QString& strSep, CalibBoardCode* pOut) {
+    return parseCodeText(strText, strSep, pOut);   // 20261029 ZJH 解析成没成原样交回
+}
+
+// 20261029 ZJH 全仓审核 A2-17：见头文件
+void calibBoardCodeCell(const CalibBoardCode& code, double dCellPitchMm, double* pCellX, double* pCellY) {
+    // 20260913 ZJH 码内容自带单位（如 MM）时那对数字是**毫米**，要先折成「格」才能与棋盘格对齐；简式内容本来就是格
+    if (code.bUnitFromCode) {   // 20261029 ZJH 全仓审核 A2-17：带单位——用不取整的原值除格距（原来先按整毫米取整，0.5 mm 板错一格）
+        // 20261029 ZJH 除完不再取整：格距填错时（1 mm 板填 2 mm）商本来就是半格，取整会把几个码拉向不同方向、拟出歪的起步映射，
+        // 格距自检（半格 / 双格收成比）就量不准了；填对时商本身就是整数，取不取整一样
+        *pCellX = code.dCodeX / dCellPitchMm;   // 20261029 ZJH 格坐标 X
+        *pCellY = code.dCodeY / dCellPitchMm;   // 20261029 ZJH 格坐标 Y
+        return;                                 // 20261029 ZJH 折好了
+    }
+    *pCellX = code.nCellX;   // 20261029 ZJH 简式：数字本身就是格（整数格号，与原来同口径）
+    *pCellY = code.nCellY;   // 20261029 ZJH 同上
+}
+
 CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const CalibCodedBoardSpec& spec) {
     CalibBoardDetection out;
     if (!(spec.dCellPitchMm > 0.0)) {
@@ -218,8 +239,10 @@ CalibBoardDetection CalibCodedBoardDetector::detect(const HImage& hoImage, const
                 out.vecCodes.push_back(code);
                 // 20260913 ZJH 码内容自带单位（如 MM）时那对数字是**毫米**，要先折成「格」才能与棋盘格对齐；
                 // 简式内容本来就是格。折在这一处，下游的吸附、去重、实测格距、物理坐标就只认一个坐标系
-                const double dToCell = code.bUnitFromCode ? 1.0 / spec.dCellPitchMm : 1.0;
-                vecCodeCell.push_back(Vec2{code.nCellX * dToCell, code.nCellY * dToCell});
+                // 20261029 ZJH 全仓审核 A2-17：折算收进 calibBoardCodeCell（用例同一份）
+                Vec2 cell;   // 20261029 ZJH 这个码的格坐标
+                calibBoardCodeCell(code, spec.dCellPitchMm, &cell.x, &cell.y);   // 20261029 ZJH 码坐标 → 格坐标
+                vecCodeCell.push_back(cell);   // 20261029 ZJH 收进拟映射用的点对
                 vecCodePx.push_back(Vec2{code.dRow, code.dCol});
             }
             if (out.vecCodes.size() >= 2) { out.nModuleWindowUsed = nWin; break; }
