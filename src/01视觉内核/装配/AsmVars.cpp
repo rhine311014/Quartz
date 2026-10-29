@@ -158,7 +158,8 @@ bool getMark(const QJsonObject& o, const QString& strPath, AsmMark* pOut, QStrin
     if (!getTriple(o, QStringLiteral("axis"), strPath, &m.axis.dX, &m.axis.dY, &m.axis.dD, pErr)) return false;
     double dTs = 0.0;   // 20261010 ZJH 时刻
     if (!getNum(o, QStringLiteral("tsMs"), strPath, &dTs, pErr)) return false;
-    m.nTsMs = static_cast<qint64>(dTs);   // 20261010 ZJH 整毫秒
+    // 20261029 ZJH 审核 A3-7：先判 0–2^53 的整数再转（同 msOf；原来直接 static_cast，手改成 1e30 是未定义行为）——越界按文件坏了
+    if (!msOf(dTs, strPath + QStringLiteral(".tsMs"), &m.nTsMs, pErr)) return false;   // 20261010 ZJH 整毫秒
     const QJsonValue vPos = o.value(QStringLiteral("position"));   // 20261010 ZJH 位置名
     if (!vPos.isUndefined() && !vPos.isString()) {
         return fail(pErr, QCoreApplication::translate("AsmVars", "引擎变量「%1」应当是文字").arg(strPath + QStringLiteral(".position")));

@@ -9,6 +9,7 @@
 // `dispatch(frame)` 由拥有者逐个问过去，而不是各自去抢会话那个唯一的 frameSink。
 #include "IStationExecutor.h"
 #include "LinkSession.h"
+#include "TimeSync.h"   // 20261029 ZJH 审核 A3（README ⑧）：上报记录的完成时刻按对时偏移折算成主机时钟
 #include <atomic>
 
 namespace quartz::link {
@@ -57,6 +58,10 @@ public:
     // trigger 在件号源线程上调，闸要线程安全
     using TriggerGate = std::function<bool(QString* pErr)>;
     void    setTriggerGate(TriggerGate fn) { m_triggerGate = std::move(fn); }  // 20261019 ZJH 装配期接（主机侧装配器按链路名判）
+    // 20261029 ZJH 审核 A3（README ⑧「对时只报偏移……消费者自己加偏移」）：这台从机那条链路的对时（借用，装配期接、活得比本对象久）。
+    // 接了之后上报记录的完成时刻 nDoneTsUs 按它折算成主机时钟再交出（还没对上时 toMasterUs 原样返回）；没接 = 原样交出。
+    // 线程：dispatch 与对时的 tick / dispatch 都在同一条链路线程上，不加锁
+    void    setTimeSync(const TimeSync* pSync) { m_pTimeSync = pSync; }
 
 private:
     QString                  m_strStation;
@@ -67,6 +72,7 @@ private:
     std::atomic<quint64>     m_nStale{0};
     PushGate                 m_pushGate;
     TriggerGate              m_triggerGate;   // 20261018 ZJH Q13f-T4：触发前的闸（见 setTriggerGate）
+    const TimeSync*          m_pTimeSync = nullptr;   // 20261029 ZJH 审核 A3：对时（借用；空 = 不折算，见 setTimeSync）
 };
 
 }

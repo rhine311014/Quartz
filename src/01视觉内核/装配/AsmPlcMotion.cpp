@@ -143,7 +143,25 @@ bool AsmPlcMotion::moveAxes(const align::AxisVec& target, int nTimeoutMs, const 
         return false;
     }
     // 20261010 ZJH ② 请求 1
-    if (!writeOne(plcmap::kMoveReq, 1, pErr)) return false;
+    {
+        QString strReqErr;   // 20261029 ZJH 抬请求失败的原因
+        if (!writeOne(plcmap::kMoveReq, 1, &strReqErr)) {
+            // 20261029 ZJH 审核 A3-3（同周期交换 A-I3、插件驱动 A-I1；ADR 0022）：应答超时不等于没送到——PLC 可能已收下请求、在走。
+            // 尽力把请求撤回 0：不撤的话请求字悬在 1，PLC 置的到位 1 一直不清，之后每一笔都卡在第 0 相「上一次的到位信号没清」
+            QString strResetErr;                                                 // 20261029 ZJH 撤请求失败的原因
+            const bool bReset = writeOne(plcmap::kMoveReq, 0, &strResetErr);     // 20261029 ZJH 尽力写一次请求 0
+            if (pErr) {   // 20261029 ZJH 调用方要原因才写
+                if (bReset) {   // 20261029 ZJH 撤回写进去了：仍说清可能已送到、撤请求不等于停轴
+                    *pErr = QCoreApplication::translate("AsmPlcMotion", "抬运动请求失败：%1（可能已送到，PLC 可能在走）；已撤回运动请求（PLC 是否停轴由 PLC 程序定），等平台停稳再操作")
+                                .arg(strReqErr);
+                } else {        // 20261029 ZJH 撤回也没写进去：两个原因都说
+                    *pErr = QCoreApplication::translate("AsmPlcMotion", "抬运动请求失败：%1（可能已送到，PLC 可能在走）；撤回运动请求也失败：%2")
+                                .arg(strReqErr, strResetErr);
+                }
+            }
+            return false;   // 20261029 ZJH 这一笔算失败（不等到位：PLC 走没走不知道）
+        }
+    }
     // 20261010 ZJH ③ 等到位 1；失败（超时 / 中止 / 读失败）也要把请求撤回 0，不留一个悬着的运动请求
     QString strWaitErr;   // 20261010 ZJH 等待的失败原因
     const bool bArrived = waitInPos(1, nDeadlineMs, pStop, pbTimeout, &strWaitErr);

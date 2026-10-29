@@ -128,6 +128,7 @@ private:
     bool m_bLastOffsetOk = false;          // 最近一次改格子成没成（用例读）
     bool m_bOffsetsSized = false;          // 名称列宽量过了（只量一次）
     bool m_bOffsetBlockedNote = false;     // 表下现在写的是「改不了」的原因（改得了之后要清掉）
+    QString m_strOffsetProduct;            // 20261029 ZJH 审核 A3-2：表上这份补偿量是哪个品种的（改格子时交给运行时核，PLC 刚换了品种就拒）
     QLabel* m_pBiasHead = nullptr;         // 20261012 ZJH Q7-T5 EWMA 偏置段的标题（只在补偿节点页上屏）
     QLabel* m_pBiasText = nullptr;         // 20261012 ZJH Q7-T5 EWMA 偏置一行（开没开、B 与件数）
     QPushButton* m_pBtnClearBias = nullptr;   // 20261012 ZJH Q7-T5 清零

@@ -160,7 +160,10 @@ bool entryFromJson(const QJsonObject& o, align::CalibInfo* pInfo, AsmCalibExtra*
     if (!readList(o, QStringLiteral("residual"), 1, &e.vecResidual)) return false;
     if (!o.value(QStringLiteral("maxResidual")).isDouble() || !o.value(QStringLiteral("ts")).isDouble() || !o.value(QStringLiteral("position")).isString()) return false;
     e.dMaxResidual = o.value(QStringLiteral("maxResidual")).toDouble();
-    e.nTsMs = static_cast<qint64>(o.value(QStringLiteral("ts")).toDouble());
+    // 20261029 ZJH 审核 A3-7：时刻先判 0–2^53 的整数再转（同 AsmVars 的 msOf；原来直接 static_cast，手改成 1e30 是未定义行为）——越界按文件坏了
+    const double dTs = o.value(QStringLiteral("ts")).toDouble();          // 20261029 ZJH 原值
+    if (!(dTs >= 0.0 && dTs <= 9007199254740992.0) || dTs != std::floor(dTs)) return false;   // 20261029 ZJH 不是范围内的整数：坏
+    e.nTsMs = static_cast<qint64>(dTs);                                    // 20261029 ZJH 范围内：精确
     e.strPosition = o.value(QStringLiteral("position")).toString();
     // 20261012 ZJH Q8 图幅（可选键）：两个 [1, 1e6] 里的整数才收。
     // 20261012 ZJH Q8 评审 A-M2：写坏了只当「不知道」（0）——图幅只管画视野框，不能连坐整份标定（同 EWMA 段读坏只丢那一段）

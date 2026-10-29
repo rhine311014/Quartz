@@ -478,6 +478,7 @@ void AsmInspector::refreshOffsets() {
         if (bInt) nGroup = n;
     }
     const int nRows = 2 + assembly::kAsmOffsetGroups;   // 20261011 ZJH 基础、目标、25 组
+    m_strOffsetProduct = st.strProduct;                  // 20261029 ZJH 审核 A3-2：下面填的是这个品种的补偿量（改格子时带它，运行时核）
     m_bFillingOffsets = true;                            // 20261011 ZJH 下面的 setText / setFlags 都会发 itemChanged：不当用户改动
     m_pOffsets->setRowCount(nRows);                      // 20261011 ZJH 行数不变时是空操作
     for (int i = 0; i < nRows; ++i) {
@@ -787,7 +788,8 @@ void AsmInspector::onOffsetEdited(QTableWidgetItem* pItem) {
     m_bLastOffsetOk = false;
     if (!bNum) strErr = tr("「%1」不是数").arg(strTyped);
     else if (!m_hooks.fnSetOffset) strErr = tr("改补偿量没接上（无头或测试宿主）");
-    else m_bLastOffsetOk = m_hooks.fnSetOffset(m_strStation, nEngineRow, nAxis, dValue, &strErr);   // 20261011 ZJH 改引擎变量、落盘、记审计
+    // 20261029 ZJH 审核 A3-2：带上表上显示的那个品种（PLC 刚换了品种、表还没刷时运行时拒，不往别的品种里写）
+    else m_bLastOffsetOk = m_hooks.fnSetOffset(m_strStation, m_strOffsetProduct, nEngineRow, nAxis, dValue, &strErr);   // 20261011 ZJH 改引擎变量、落盘、记审计
     const QString strAxis = nAxis == 0 ? QStringLiteral("X") : (nAxis == 1 ? QStringLiteral("Y") : QStringLiteral("D"));   // i18n: skip（轴名）
     m_bOffsetBlockedNote = false;   // 20261011 ZJH 下面写的是这次改动的结论
     if (m_bLastOffsetOk) {

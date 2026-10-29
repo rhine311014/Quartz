@@ -2,6 +2,12 @@
 
 ## [2026-10-29]
 
+### 17:20 - 审核修 P2b：装配与主从七条
+- **修改文件**: `src/01视觉内核/装配/AsmRuntime.h/.cpp`、`AsmPlcMotion.cpp`、`AsmPlcPoller.cpp`、`AsmRobotListener.h/.cpp`、`AsmTriggerHub.h/.cpp`、`AsmVars.cpp`、`AsmCalibStore.cpp`, `src/05主从/LinkMessage.cpp`、`LinkSession.cpp`、`LinkWorker.h/.cpp`、`RemoteExecutor.h/.cpp`, `src/09界面/装配/AsmInspector.h/.cpp`、`AssemblyHooks.h`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/LinkAssembler.cpp`、`main.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestAsmVars`、`TestAsmVarsUndo`、`TestAsmUi`、`TestAsmMotion`、`TestAsmTrigger`、`TestLinkSession`、`TestLinkWorker`、`TestLinkMessage`、`TestStationExecutor`
+- **修改类型**: 修改
+- **修改内容**: A3-2 改补偿量带品种、updateForProduct 核对，对不上拒绝（检查器传表上显示的品种）；A3-3 PLC 运动「请求 1」写失败时尽力补写请求 0，报「可能已送到，PLC 可能在走」；A3-4 中枢加「正在交出」序号与「待中止」标志（交出前看到就不交、交出途中来的交完补一次中止），PLC 轮询与机器人监听照 IO 监听 fire 后再看 quiesce；A3-5 主从退避在 goOnline 归位、握手被拒先翻倍再等；A3-6 链路报出队丢弃数，停线等 Stop 应答时期间有丢弃不算应答；A3-7 报文 / 引擎变量 / 标定库里的大数先判整数范围再转（越界按坏报文 / 坏文件拒收）；相邻：远程完成时刻按对时偏移折成主机时钟（RemoteExecutor 注入 TimeSync）。先红后绿；相关用例全绿
+- **关联功能**: 装配运行时、PLC 运动、触发中枢、主从链路
+
 ### 16:40 - 审核修 P2a3：穴位指纹、百分号、编码板、体检 PLC 写
 - **修改文件**: `src/01视觉内核/InstanceRegions.h/.cpp`（Map/List 转紧凑 JSON、cavityFingerprintMatches、upgradeLegacyCavityFingerprints）、`NodeRefCheck.cpp`、`RecipeDoc.cpp`、`CalibCodedBoard.h/.cpp`、`CalibQuality.cpp`、`CalibPointSession.cpp`、新增 `abi/PlcWordNames.h`（+ abi CMakeLists）, `src/06检测工具/00公共/PlcWordCodec.h`、`08PLC写/PlcWriteParams.cpp`, `src/09界面/模板制作/TemplateStatus.h/.cpp`、`节点设置/NodeSetupWindow.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestCavityAssign`、`TestNodeRefCheck`、`TestRecipeDoc`、`TestCalibQuality`、`TestCalibPointSession`、`TestCalibCodedBoard`、`TestTemplateStatus`
 - **修改类型**: 修改

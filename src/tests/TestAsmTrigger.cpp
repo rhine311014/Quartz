@@ -2030,3 +2030,107 @@ TEST_CASE("P2-g1 hub: a compute, full or recheck with a target+object position l
     REQUIRE(hub.fire(AsmRequest{AsmAction::Object, AsmSource::Plc, 1, 0}, &nReq, &eErr, &strMsg));   // 20261026 ZJH 拍对象照发
     CHECK(port.requests() == 2);
 }
+
+// ============================================================================
+// 20261029 ZJH 审核 A3-4：拆工位时间窗——中枢在「抢到忙 → 交给工位」之间 abort 不落空；PLC 命令字轮询、机器人请求监听交出动作后再看一眼 quiesce
+// ============================================================================
+
+namespace {
+
+// 20261029 ZJH 交给工位的那一下里来了中止：此刻工位还没登记这个请求号（StationRunner 对不认识的号什么都不做）——
+// 用例的假口照这个口径：只认已经登记过的号
+class AbortInsideRequestPort final : public FakeRunPort {
+public:
+    std::function<void()> fnInside;   // 20261029 ZJH 登记之前调一下（造「交给工位途中来了中止」）
+    bool requestRun(const RunRequest& req, RunReplyFn fn, QString* pErr) override {
+        if (fnInside) fnInside();                                    // 20261029 ZJH 还没登记就来了中止
+        return FakeRunPort::requestRun(req, std::move(fn), pErr);    // 20261029 ZJH 再登记
+    }
+    void abortRequest(quint64 nReqId) override {
+        if (requests() > 0 && lastRequest().nReqId == nReqId) FakeRunPort::abortRequest(nReqId);   // 20261029 ZJH 认得的号才记
+    }
+};
+
+}   // namespace
+
+TEST_CASE("audit A3-4 hub: an abort between taking busy and handing the request over (product switch in between) is not lost") {
+    HubRig rig;
+    // 20261029 ZJH 换品种（读写引擎变量文件）就夹在抢到忙与交给工位之间：拆工位的人恰好此刻中止中枢
+    rig.pRt->setProductChangedFn([&rig](int, const QString&, const QString&, AsmSource) { rig.pHub->abort(); });
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    const bool bFired = rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, 1, 0}, &nReq, &eErr, &strMsg);
+    CHECK_FALSE(bFired);                         // 20261029 ZJH 中止不落空：这一单不交给工位（原来照常下发）
+    CHECK(eErr == AsmErr::Aborted);              // 20261029 ZJH 回「被中止」（PLC 回 4 / 12）
+    CHECK(rig.port.requests() == 0);
+    CHECK_FALSE(rig.pHub->busy());               // 20261029 ZJH 忙放开了
+    // 20261029 ZJH 待中止只管那一单：下一个动作照常下发、不被中止
+    rig.pRt->setProductChangedFn({});
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK(rig.port.requests() == 1);
+    CHECK(rig.port.aborted().isEmpty());
+}
+
+TEST_CASE("audit A3-4 hub: an abort arriving while the request is being handed to the station is applied once it is registered") {
+    QTemporaryDir tmp;
+    AssemblyDef def;
+    def.lstProducts = {QStringLiteral("A")};
+    auto pRt = std::make_shared<AsmRuntime>(QStringLiteral("装配1"), def, tmp.path() + QStringLiteral("/装配1"));
+    QStringList lstWarn;
+    pRt->open(&lstWarn);
+    AbortInsideRequestPort port;
+    AsmTriggerHub hub(pRt, &port);
+    port.fnInside = [&hub] { hub.abort(); };     // 20261029 ZJH 交给工位途中（工位还没登记这个号）来了中止
+    quint64 nReq = 0;
+    AsmErr eErr = AsmErr::None;
+    QString strMsg;
+    REQUIRE(hub.fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
+    CHECK(port.aborted() == QVector<quint64>{nReq});   // 20261029 ZJH 登记之后补了一次中止（原来中止落空、照跑）
+    port.fnInside = nullptr;
+    port.reply(RunOutcome::Aborted);
+    CHECK(hub.last().eErr == AsmErr::Aborted);
+    REQUIRE(hub.fire(AsmRequest{AsmAction::Target, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));   // 20261029 ZJH 下一单不受影响
+    CHECK(port.aborted().size() == 1);
+}
+
+TEST_CASE("audit A3-4 PLC poller: an action fired inside the quiesce window is aborted at once (same as the io trigger A-M7)") {
+    HubRig rig;
+    AsmMemoryIo io;
+    AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
+    poller.pollOnce();                           // 20261029 ZJH 第一拍：命令字 0，进空闲
+    // 20261029 ZJH 过了「拆工位中」检查、写「忙」（一次 PLC 往返，最长 2 s）的时候，拆工位的人 quiesce + 中止中枢——那一刻还没有在跑的请求
+    io.setHook([&poller, &rig](AsmMemoryIo&, int nAddr, const QVector<quint16>& vec) {
+        if (nAddr != kB + plcmap::kStatus || vec.value(0) != plcmap::kStatusBusy) return;   // 20261029 ZJH 只看写「忙」那一笔
+        poller.quiesce();
+        rig.pHub->abort();
+    });
+    io.poke(kB + plcmap::kCmd, {3});             // 20261029 ZJH 计算
+    poller.pollOnce();
+    REQUIRE(rig.port.requests() == 1);           // 20261029 ZJH 交出去了
+    CHECK_FALSE(rig.port.aborted().isEmpty());   // 20261029 ZJH 交出去之后看见在拆：当场中止（原来照跑）
+    rig.port.reply(RunOutcome::Aborted);
+    poller.pollOnce();
+    CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusError);                 // 20261029 ZJH 回 4
+    CHECK(io.peek(kB + plcmap::kErr) == static_cast<quint16>(AsmErr::Aborted));   // 20261029 ZJH 被中止
+}
+
+TEST_CASE("audit A3-4 robot request listener: a request fired inside the quiesce window is aborted at once (same as the io trigger A-M7)") {
+    HubRig rig;
+    quartz::test::AsmMemoryLineIo io;
+    AsmRobotListener lis(rig.pHub.get(), &io, AsmRobotReqDef{});
+    lis.pollOnce();                              // 20261029 ZJH 第一拍：队列空 → 空闲
+    // 20261029 ZJH 只给用例的钩子：过了 quiesce 检查、交中枢之前，拆工位的人恰好 quiesce + 中止中枢
+    lis.setBeforeFireForTest([&lis, &rig] {
+        lis.quiesce();
+        rig.pHub->abort();
+    });
+    io.push(0, "REQ 3");
+    lis.pollOnce();
+    REQUIRE(rig.port.requests() == 1);           // 20261029 ZJH 交出去了
+    CHECK_FALSE(rig.port.aborted().isEmpty());   // 20261029 ZJH 当场中止（原来照跑）
+    rig.port.reply(RunOutcome::Aborted);
+    lis.pollOnce();
+    REQUIRE(io.sent().size() == 1);
+    CHECK(io.sent().at(0) == QByteArrayLiteral("NG 3 12"));   // 20261029 ZJH 回被中止
+}

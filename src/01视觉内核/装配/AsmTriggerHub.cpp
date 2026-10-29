@@ -80,12 +80,33 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
     }
     // 20261010 ZJH ② 同一时刻只跑一个动作：原子抢占
     bool bExpected = false;
-    if (!m_bBusy.compare_exchange_strong(bExpected, true)) {
-        QString strBorrower;   // 20261012 ZJH Q6：被借走了就点名借用者
-        {
-            QMutexLocker lock(&m_mutex);
-            strBorrower = m_strBorrower;
+    bool bWon = false;          // 20261029 ZJH 抢到了忙
+    quint64 nFireSeq = 0;       // 20261029 ZJH 审核 A3-4：这一次 fire 的序号（「正在交出」认它）
+    QString strBorrower;        // 20261012 ZJH Q6：被借走了就点名借用者
+    {
+        // 20261029 ZJH 审核 A3-4：抢忙与登记「正在交出」在同一把锁里——abort 要么在抢之前（这时还没有可中止的），要么看得见这一次
+        QMutexLocker lock(&m_mutex);                                // 20261029 ZJH 与 abort 互斥
+        bWon = m_bBusy.compare_exchange_strong(bExpected, true);    // 20261029 ZJH 原子抢占（与 borrow / selectProduct 抢同一个忙）
+        if (bWon) {   // 20261029 ZJH 抢到了：登记「正在交出」，上一次留下的待中止作废
+            nFireSeq = ++m_nFireSeq;      // 20261029 ZJH 这一次的序号
+            m_nFiring = nFireSeq;         // 20261029 ZJH 正在交出的是这一次
+            m_bAbortPending = false;      // 20261029 ZJH 旧的待中止不算到这一次头上
+        } else {      // 20261029 ZJH 没抢到：顺手取借用者（回忙时点名）
+            strBorrower = m_strBorrower;  // 20261029 ZJH 借用者（空 = 有动作在跑）
         }
+    }
+    // 20261029 ZJH 审核 A3-4：抢到忙之后的失败出口——撤掉「正在交出」（还是这一次时）、放开忙
+    auto release = [this, nFireSeq]() {
+        {
+            QMutexLocker lock(&m_mutex);   // 20261029 ZJH 与 abort 互斥
+            if (m_nFiring == nFireSeq) {   // 20261029 ZJH 还是这一次
+                m_nFiring = 0;             // 20261029 ZJH 交出结束
+                m_bAbortPending = false;   // 20261029 ZJH 没交出去：待中止作废
+            }
+        }
+        m_bBusy.store(false);   // 20261029 ZJH 放开
+    };
+    if (!bWon) {
         if (!strBorrower.isEmpty()) {
             return fail(AsmErr::Busy, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正被「%2」占用，这期间不接动作").arg(m_pRuntime->station(), strBorrower));
         }
@@ -95,7 +116,7 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
     if (req.nProduct >= 0 && req.nProduct != m_pRuntime->def().nProduct) {
         QString strErr;   // 20261010 ZJH 换不了的原因
         if (!m_pRuntime->selectProduct(req.nProduct, &strErr, req.eSource)) {   // 20261010 ZJH 评审 I2：带上来源（审计记谁换的）
-            m_bBusy.store(false);   // 20261010 ZJH 放开
+            release();   // 20261029 ZJH 审核 A3-4：撤「正在交出」、放开忙
             return fail(AsmErr::ProductOutOfRange, strErr);
         }
     }
@@ -104,7 +125,7 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
     if (eAction == AsmAction::Compute || eAction == AsmAction::Full || eAction == AsmAction::Recheck) {
         const QString strNoRef = asmMissingReference(m_pRuntime->def(), m_pRuntime->vars().snapshot());
         if (!strNoRef.isEmpty()) {
-            m_bBusy.store(false);   // 20261026 ZJH 放开
+            release();   // 20261029 ZJH 审核 A3-4：撤「正在交出」、放开忙
             return fail(AsmErr::NoReference, QCoreApplication::translate("AsmTriggerHub", "位置「%1」还没设基准：在向导第 4 步（产品 Mark）设为基准").arg(strNoRef));
         }
     }
@@ -117,18 +138,50 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
     rr.lstCaptureNodes = resultNodesOf(m_pRuntime->def());   // 20261011 ZJH Q2a-T3：主干全部非门工步（按执行顺序）
     rr.nTimeoutMs = 2000;   // 20261010 ZJH 等节拍帧（节拍器当场出帧，2 s 只防工位卡死）
     rr.bFire = true;        // 20261010 ZJH 上膛即触发
+    bool bAbortedEarly = false;   // 20261029 ZJH 审核 A3-4：交给工位之前已来了中止
     {
         QMutexLocker lock(&m_mutex);   // 20261010 ZJH 记下在跑的请求（回复时配对）
-        m_reqRunning = req;
-        m_reqRunning.eAction = eAction;
-        m_nReqRunning = rr.nReqId;
+        // 20261029 ZJH 审核 A3-4：抢到忙之后（换品种读写引擎变量文件那一段）来了中止——那一刻 m_nReqRunning 还是 0，abort 原来是空操作、
+        // 这一单照常交给工位（拆工位时平台还被带着动一轮）。这里看见待中止就不交
+        if (m_bAbortPending) {
+            bAbortedEarly = true;      // 20261029 ZJH 不交了
+            m_nFiring = 0;             // 20261029 ZJH 这一次交出结束
+            m_bAbortPending = false;   // 20261029 ZJH 待中止用掉
+        } else {   // 20261029 ZJH 没有待中止：照常记下在跑的请求
+            m_reqRunning = req;
+            m_reqRunning.eAction = eAction;
+            m_nReqRunning = rr.nReqId;
+        }
+    }
+    if (bAbortedEarly) {   // 20261029 ZJH 不交：放开忙、回被中止（PLC 回 4 / 12，IO 回出错 + 完成，机器人回 NG 12）
+        m_bBusy.store(false);   // 20261029 ZJH 放开
+        return fail(AsmErr::Aborted, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」的动作还没下发就被中止了（拆工位或停止）").arg(m_pRuntime->station()));
     }
     QString strErr;   // 20261010 ZJH 上膛失败的原因
     if (!m_pPort->requestRun(rr, [this](const vision::RunReply& r) { onReply(r); }, &strErr)) {
-        { QMutexLocker lock(&m_mutex); m_nReqRunning = 0; }
+        {
+            QMutexLocker lock(&m_mutex);       // 20261029 ZJH 与 abort 互斥
+            m_nReqRunning = 0;                 // 20261010 ZJH 没有在跑的
+            if (m_nFiring == nFireSeq) {       // 20261029 ZJH 审核 A3-4：撤「正在交出」（待中止也作废：没交出去，没得中止）
+                m_nFiring = 0;                 // 20261029 ZJH 交出结束
+                m_bAbortPending = false;       // 20261029 ZJH 待中止作废
+            }
+        }
         m_bBusy.store(false);   // 20261010 ZJH 放开
         return fail(AsmErr::Config, QCoreApplication::translate("AsmTriggerHub", "装配工位没接这一下：%1").arg(strErr));
     }
+    // 20261029 ZJH 审核 A3-4：交给工位的途中来了中止——那一刻工位可能还没登记这个请求号（StationRunner 对不认识的号什么都不做），中止落空。
+    // 交完了再看一眼：有待中止就补一次（工位已登记，这一次认得；回复先到了的话是空操作）
+    bool bAbortNow = false;   // 20261029 ZJH 要补一次中止
+    {
+        QMutexLocker lock(&m_mutex);   // 20261029 ZJH 与 abort 互斥
+        if (m_nFiring == nFireSeq) {   // 20261029 ZJH 还是这一次（别的 fire 没有接手）
+            bAbortNow = m_bAbortPending;   // 20261029 ZJH 交的途中来过中止
+            m_nFiring = 0;             // 20261029 ZJH 交出结束
+            m_bAbortPending = false;   // 20261029 ZJH 待中止用掉
+        }
+    }
+    if (bAbortNow) m_pPort->abortRequest(rr.nReqId);   // 20261029 ZJH 锁外调：abortRequest 可能当场回复（回复要取 m_mutex）
     if (pReqId) *pReqId = rr.nReqId;   // 20261010 ZJH 交回请求号
     if (pErr) *pErr = AsmErr::None;
     return true;   // 20261010 ZJH 已下发
@@ -263,7 +316,13 @@ bool AsmTriggerHub::selectProduct(int nProduct, AsmErr* pErr, QString* pMsg) {
 
 void AsmTriggerHub::abort() {
     quint64 nReq = 0;   // 20261010 ZJH 在跑的请求号
-    { QMutexLocker lock(&m_mutex); nReq = m_nReqRunning; }
+    {
+        QMutexLocker lock(&m_mutex);   // 20261029 ZJH 与 fire 的登记互斥
+        nReq = m_nReqRunning;          // 20261029 ZJH 已交给工位的那一单（0 = 没有）
+        // 20261029 ZJH 审核 A3-4：有一单抢到了忙、还没交完工位——记下待中止（交之前看见就不交，交的途中来的交完补一次）。
+        // 原来只看 m_nReqRunning：拆工位 quiesce → abort 时正撞上换品种，这里是 0，abort 什么都不做
+        if (m_nFiring != 0) m_bAbortPending = true;
+    }
     // 20261010 ZJH 锁外调：abortRequest 可能当场在本线程上回复（回复要取 m_mutex），持锁调会自锁
     if (nReq != 0 && m_pPort) m_pPort->abortRequest(nReq);
 }

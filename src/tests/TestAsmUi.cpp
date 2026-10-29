@@ -436,9 +436,10 @@ struct AsmUiRig {
             return strSt == kAsm ? pRtCopy->nodeParams(strNode) : quartz::abi::ParamSet();
         };
         // 20261011 ZJH Q2a 评审 I3：改补偿量（与组合根同一个运行时函数：改引擎变量、落盘、记审计）
-        hooks.fnSetOffset = [pRtCopy](const QString& strSt, int nRow, int nAxis, double dValue, QString* pErr) {
+        // 20261029 ZJH 审核 A3-2：多带界面上看到的品种（运行时核）
+        hooks.fnSetOffset = [pRtCopy](const QString& strSt, const QString& strProduct, int nRow, int nAxis, double dValue, QString* pErr) {
             if (strSt != kAsm) { if (pErr) *pErr = QStringLiteral("no runtime"); return false; }
-            return pRtCopy->setOffset(nRow, nAxis, dValue, pErr);
+            return pRtCopy->setOffset(strProduct, nRow, nAxis, dValue, pErr);
         };
         // 20261012 ZJH Q7-T5：清零 EWMA 偏置（与组合根同一个运行时函数：归零、落盘、记审计）
         hooks.fnClearBias = [pRtCopy](const QString& strSt, const QString& strProduct, QString* pErr) {
@@ -1251,6 +1252,15 @@ int scenarioInspector() {
     expect(pumpUntil([pRig] { return pRig->pRt->vars().snapshot().offsetGroup(4).dX == 0.125; }, 2000), "group 4 X written to engine variables");
     expect(auditCount(QStringLiteral("补偿量")) >= 1, "offset edit audited");
     expect(!pInsp->setOffsetCell(1, 2, 1.0), "target offset has no angle cell");
+    // 20261029 ZJH 审核 A3-2：PLC 刚换了品种、补偿量表还没刷——改格子带的是表上那个品种，运行时拒，品种 2 的补偿表不动
+    {
+        QString strProdErr0;   // 20261029 ZJH 换品种的原因
+        expect(pRig->pRt->selectProduct(1, &strProdErr0), "switch to product 2 behind the table", strProdErr0);
+        expect(!pInsp->setOffsetCell(2 + 4, 1, 0.5), "an offset edit after a product change is refused");
+        expect(pRig->pRt->vars().snapshot().offsetGroup(4).dY == 0.0, "product 2's table is not written");
+        expect(pRig->pRt->selectProduct(0, &strProdErr0), "back to product 1", strProdErr0);
+        expect(pRig->pRt->vars().snapshot().offsetGroup(4).dX == 0.125, "product 1 keeps its edit");
+    }
     // 20261012 ZJH Q7-T5（设计 §6、§8）：补偿节点页有「EWMA 偏置」一行与清零——缺省没开；开着学过显示 B 与件数；清零后归零、记审计、按钮灰掉
     expect(pumpUntil([pInsp] { return pInsp->biasText().contains(QStringLiteral("没开")); }, 3000), "EWMA off by default", pInsp->biasText());
     expect(!pInsp->clickClearBias(), "nothing to clear yet: button greyed");
@@ -7262,7 +7272,7 @@ int scenarioVarsUndo() {
     bool bOk = false;
     QString strMsg;
     // 20261025 ZJH ① 改补偿量：一步；撤销补偿回到零、重做回来
-    expect(h.fnSetOffset(kAsm, 0, 0, 0.25, &strErr), "offset set", strErr);
+    expect(h.fnSetOffset(kAsm, pRt->vars().product(), 0, 0, 0.25, &strErr), "offset set", strErr);   // 20261029 ZJH 审核 A3-2：带当前品种
     expect(pSession->stack()->count() == 1 && pSession->undoText().contains(QStringLiteral("补偿")), "offset edit is one step", pSession->undoText());
     strMsg = pRig->pWin->undoRedo(true, &bOk);
     pump(200);
@@ -7274,7 +7284,7 @@ int scenarioVarsUndo() {
     AppMode::instance().setMode(AppMode::Mode::Run);
     pump(100);
     const int nIndex = pSession->stack()->index();
-    expect(h.fnSetOffset(kAsm, 0, 1, 0.5, &strErr), "offset set in run mode", strErr);
+    expect(h.fnSetOffset(kAsm, pRt->vars().product(), 0, 1, 0.5, &strErr), "offset set in run mode", strErr);   // 20261029 ZJH 审核 A3-2：带当前品种
     expect(pSession->stack()->index() == nIndex, "run mode: nothing recorded");
     AppMode::instance().setMode(AppMode::Mode::Setup);
     pump(100);

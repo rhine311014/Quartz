@@ -55,6 +55,9 @@ public:
         quint64 nSentQueued     = 0;   // 别的线程发起，入队后由链路线程代发
         quint64 nOutboxRejected = 0;   // 队列满而被拒
         int     nOutboxPeak     = 0;
+        // 20261029 ZJH 审核 A3-6：入了队、链路线程取出来却没发出去（没上线）而丢掉的累计条数（start() 不清零）。
+        // 等应答的一方入队前后各取一次：变了就说明排在队里的有一条没送出去（lastQueuedSeq 不会为它动，不能拿应答序号判「收下了」）
+        quint64 nOutboxDropped  = 0;
     };
 
     LinkWorker(const Config& cfg, TransportFactory factory);

@@ -411,3 +411,57 @@ TEST_CASE("Q13f-T1 heartbeat line section: round trip, missing means unknown, wr
     CHECK(back.nLineCode == 264);
     CHECK(back.nLineBits == 0xFFFF);
 }
+
+// 20261029 ZJH 审核 A3-7：线上来的整数字段原来直接 static_cast（超出目标类型是未定义行为，MSVC 上成 0x8000…；负的件号静默变 0）——
+// 现在先判是不是范围内的整数（无符号 0–2^53 / 32 位的按 32 位；有符号的时间戳按 ±2^53），越界、不是整数按坏报文拒收并点名字段
+TEST_CASE("audit A3-7 messages: integer fields out of range or not whole are refused and named; in-range edges are accepted") {
+    QString strErr;
+    // 20261029 ZJH 拒收的：返回假且原因里点名那个字段
+    const auto refused = [&strErr](bool bOk, const char* szKey) {
+        INFO(szKey << " -> " << strErr.toStdString());
+        CHECK_FALSE(bOk);
+        CHECK(strErr.contains(QLatin1String(szKey)));
+    };
+    TriggerMsg t;
+    refused(TriggerMsg::fromPayload(QByteArray(R"({"station":"A","partNo":1e20})"), &t, &strErr), "partNo");
+    refused(TriggerMsg::fromPayload(QByteArray(R"({"station":"A","partNo":-1})"), &t, &strErr), "partNo");
+    refused(TriggerMsg::fromPayload(QByteArray(R"({"station":"A","partNo":2.5})"), &t, &strErr), "partNo");
+    refused(TriggerMsg::fromPayload(QByteArray(R"({"station":"A","masterTsUs":1e19})"), &t, &strErr), "masterTsUs");
+    RunRecordMsg r;
+    refused(RunRecordMsg::fromPayload(QByteArray(R"({"station":"A","doneTsUs":1e30})"), &r, &strErr), "doneTsUs");
+    refused(RunRecordMsg::fromPayload(QByteArray(R"({"station":"A","totalUs":-1e30})"), &r, &strErr), "totalUs");
+    refused(RunRecordMsg::fromPayload(QByteArray(R"({"station":"A","runSeq":1e300})"), &r, &strErr), "runSeq");
+    refused(RunRecordMsg::fromPayload(QByteArray(R"({"station":"A","flowVersion":4294967296})"), &r, &strErr), "flowVersion");
+    PushFlowMsg pf;
+    refused(PushFlowMsg::fromPayload(QByteArray(R"({"station":"A","flow":"{}","flowVersion":5e9})"), &pf, &strErr), "flowVersion");
+    PartBaseMsg pb;
+    refused(PartBaseMsg::fromPayload(QByteArray(R"({"station":"A","nextPartNo":1e19})"), &pb, &strErr), "nextPartNo");
+    RequestImageMsg ri;
+    refused(RequestImageMsg::fromPayload(QByteArray(R"({"station":"A","frameId":-3})"), &ri, &strErr), "frameId");
+    refused(RequestImageMsg::fromPayload(QByteArray(R"({"station":"A","quality":1e12})"), &ri, &strErr), "quality");
+    HeartbeatMsg hb;
+    refused(HeartbeatMsg::fromPayload(QByteArray(R"({"flowVersion":1e10})"), &hb, &strErr), "flowVersion");
+    refused(HeartbeatMsg::fromPayload(QByteArray(R"({"frames":1e300})"), &hb, &strErr), "frames");
+    refused(HeartbeatMsg::fromPayload(QByteArray(R"({"lastPartNo":{"A":-1}})"), &hb, &strErr), "lastPartNo.A");
+    refused(HeartbeatMsg::fromPayload(QByteArray(R"({"flowVersions":{"A":1e12}})"), &hb, &strErr), "flowVersions.A");
+    TimeSyncMsg ts;
+    refused(TimeSyncMsg::fromPayload(QByteArray(R"({"t1Us":1e19})"), &ts, &strErr), "t1Us");
+    TimeSyncAckMsg ta;
+    refused(TimeSyncAckMsg::fromPayload(QByteArray(R"({"t1Us":1,"t2Us":1e30,"t3Us":3})"), &ta, &strErr), "t2Us");
+    AckMsg ack;
+    refused(AckMsg::fromPayload(QByteArray(R"({"ackSeq":4294967296})"), &ack, &strErr), "ackSeq");
+    refused(AckMsg::fromPayload(QByteArray(R"({"ackSeq":-1})"), &ack, &strErr), "ackSeq");
+    HelloMsg h;
+    refused(HelloMsg::fromPayload(QByteArray(R"({"protocol":1e30,"software":"x","halcon":"y"})"), &h, &strErr), "protocol");
+    // 20261029 ZJH 边界照收：2^53 的件号、32 位满的应答序号、负的对时时刻（从机钟比主机慢时 t2 / t3 可以是负数）
+    REQUIRE_MESSAGE(TriggerMsg::fromPayload(QByteArray(R"({"station":"A","partNo":9007199254740992})"), &t, &strErr), strErr.toStdString());
+    CHECK(t.nPartNo == 9007199254740992ull);
+    REQUIRE_MESSAGE(AckMsg::fromPayload(QByteArray(R"({"ackSeq":4294967295})"), &ack, &strErr), strErr.toStdString());
+    CHECK(ack.nAckSeq == 4294967295u);
+    REQUIRE_MESSAGE(TimeSyncAckMsg::fromPayload(QByteArray(R"({"t1Us":1000,"t2Us":-5000000,"t3Us":-4999000})"), &ta, &strErr), strErr.toStdString());
+    CHECK(ta.nT2Us == -5000000);
+    // 20261029 ZJH 缺键照旧取缺省（可选字段）
+    REQUIRE_MESSAGE(RunRecordMsg::fromPayload(QByteArray(R"({"station":"A"})"), &r, &strErr), strErr.toStdString());
+    CHECK(r.nDoneTsUs == 0);
+    CHECK(r.nFlowVersion == 0u);
+}

@@ -122,6 +122,8 @@ private:
                 // 而命令类消息本来就不该补发——补发的触发到达时现场早已换了件。
                 // 上报方向的补发归 SlaveAgent 的失联缓冲管，那里有丢弃计数
                 ++m_pOwner->m_stats.nOutboxRejected;
+                // 20261029 ZJH 审核 A3-6：另计「从队列里丢掉的」——lastQueuedSeq 不为它动，等应答的一方要靠这个数分辨出「排的那条没发出去」
+                ++m_pOwner->m_stats.nOutboxDropped;
                 continue;
             }
             ++m_pOwner->m_stats.nSentQueued;

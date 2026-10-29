@@ -55,9 +55,8 @@ void LinkSession::tryConnect(qint64 nNowUs) {
     ++m_stats.nReconnectAttempts;
     QString strErr;
     if (m_pTransport && m_pTransport->open(&strErr)) {
-        // 20260913 ZJH 连上了，退避**归位**。不归位的话，一次长时间断网之后即使网络已经恢复，
-        // 下一次抖动也要等满封顶时长才重连——那是现场最容易骂人的那种「明明网好了还不通」
-        m_nBackoffMs = m_cfg.nBackoffStartMs;
+        // 20261029 ZJH 审核 A3-5（README ⑨）：TCP 打开**不算**重连成功，退避不在这里归位——口令 / 版本配错时 TCP 每次都通、握手每次被拒，
+        // 在这里归位的话被拒之后永远 100 ms 重连一次（两端每秒十几行日志）。归位挪到 goOnline（握手成了才算成功）
         m_state = SessionState::Handshaking;
         m_parser = FrameParser();
         m_lstRemoteTools.clear();
@@ -97,6 +96,10 @@ bool LinkSession::send(LinkMsgType type, const QByteArray& payload, QString* pEr
 void LinkSession::goOnline(qint64 nNowUs) {
     m_state = SessionState::Online;
     m_strLastError.clear();
+    // 20260913 ZJH 连上了，退避**归位**。不归位的话，一次长时间断网之后即使网络已经恢复，
+    // 下一次抖动也要等满封顶时长才重连——那是现场最容易骂人的那种「明明网好了还不通」。
+    // 20261029 ZJH 审核 A3-5：从 tryConnect 的「TCP 打开」挪到这里——握手成了才算重连成功（README ⑨）
+    m_nBackoffMs = m_cfg.nBackoffStartMs;
     // 20260913 ZJH 上线这一刻就给两个心跳时刻盖戳。拿 0 当「还没发过/收过」的哨兵是不行的：
     // 调用方的时钟可以正好是 0（用例里就是），那会让从机每次 poll 都补发一次心跳，
     // 也会让主机在刚上线的那一拍就把对方判失联
@@ -121,6 +124,8 @@ void LinkSession::rejectHandshake(qint64 nNowUs, const QString& strWhy, bool bNo
     // 20260913 ZJH **主动断开**而不是挂在半握手状态：挂着的话对端会一直等，
     // 现场看到的是「连上了但什么都不动」，比干脆断开难查得多。
     // 断开后照常进退避重连——对端可能正在升级，升完就通了
+    // 20261029 ZJH 审核 A3-5（README「退避 100 ms 起，翻倍，封顶 5 s」）：被拒算一次失败的重连——翻倍（封顶）再等，同连不上
+    m_nBackoffMs = qMin(m_nBackoffMs * 2, m_cfg.nBackoffMaxMs);
     enterConnecting(nNowUs, strWhy);
 }
 

@@ -5,6 +5,7 @@
 #include <QJsonParseError>
 #include <QSet>
 #include <cmath>   // 20261019 ZJH Q13f 评审 B-M8：心跳 line 段核整数（std::floor）
+#include <limits>  // 20261029 ZJH 审核 A3-7：quiet_NaN（取整数字段时的「缺键」哨兵）
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::link {
@@ -74,7 +75,42 @@ bool takeBool(const QJsonObject& o, const char* szKey, bool* pOut, QString* pErr
 
 // 20260913 ZJH JSON 的数字是 double，53 位以内的整数精确。件号/帧号用 quint64 声明是为了
 // 与内核类型一致；真要超过 2^53 才会失真，那等于连续跑十几年不重启且每微秒一件，不现实
-quint64 toU64(double d) { return d < 0.0 ? 0u : static_cast<quint64>(d); }
+// 20261029 ZJH 审核 A3-7：原来 toU64 只判了负数（负的静默变 0）、其余字段直接 static_cast——浮点转整数超出目标类型是未定义行为
+//（MSVC 上成 0x8000…：件号变成另一件、ackSeq 让 Stop 的应答判断失真）。改成先判「范围内的整数」再转（同 AsmVars 的 msOf），越界按报文坏了拒收
+constexpr double kExactIntMax = 9007199254740992.0;   // 20261029 ZJH 2^53：double 能精确表示的整数上界
+constexpr double kU32Max = 4294967295.0;              // 20261029 ZJH 32 位无符号上界
+
+// 20261029 ZJH 一个数是不是 [dMin, dMax] 里的整数；不是就点名字段、写原因
+bool wholeIn(double d, double dMin, double dMax, const QString& strKey, QString* pErr) {
+    if (d >= dMin && d <= dMax && d == std::floor(d)) return true;   // 20261029 ZJH 范围内的整数（NaN 两个比较都假，落到下面）
+    if (pErr) {   // 20261029 ZJH 调用方要原因才写
+        *pErr = QCoreApplication::translate("LinkMessage", "字段 %1 应为 %2 到 %3 之间的整数")
+                    .arg(strKey, QString::number(dMin, 'f', 0), QString::number(dMax, 'f', 0));
+    }
+    return false;   // 20261029 ZJH 越界 / 不是整数：按坏报文
+}
+
+// 20261029 ZJH 取一个整数字段：缺键 / 类型不对同 takeNumber（缺键时 *pOut 保持缺省）；有值就先判 [dMin, dMax] 的整数，范围内才转
+template <class T>
+bool takeWhole(const QJsonObject& o, const char* szKey, double dMin, double dMax, T* pOut, QString* pErr, bool bRequired) {
+    double d = std::numeric_limits<double>::quiet_NaN();   // 20261029 ZJH 哨兵：JSON 里没有 NaN，取完还是它 = 缺键
+    if (!takeNumber(o, szKey, &d, pErr, bRequired)) return false;   // 20261029 ZJH 缺必填 / 不是数
+    if (std::isnan(d)) return true;                                  // 20261029 ZJH 可选字段缺键：保持缺省
+    if (!wholeIn(d, dMin, dMax, QLatin1String(szKey), pErr)) return false;   // 20261029 ZJH 越界 / 不是整数：拒
+    *pOut = static_cast<T>(d);   // 20261029 ZJH 范围内：精确
+    return true;                 // 20261029 ZJH 取到了
+}
+
+// 20261029 ZJH 三种常用的：无符号 64 位（件号、帧号、计数）、32 位无符号（方案指纹、应答序号）、有符号时刻（单调时钟微秒，可以为负：对时里从机钟慢时）
+bool takeU64(const QJsonObject& o, const char* szKey, quint64* pOut, QString* pErr, bool bRequired) {
+    return takeWhole(o, szKey, 0.0, kExactIntMax, pOut, pErr, bRequired);   // 20261029 ZJH [0, 2^53]
+}
+bool takeU32(const QJsonObject& o, const char* szKey, quint32* pOut, QString* pErr, bool bRequired) {
+    return takeWhole(o, szKey, 0.0, kU32Max, pOut, pErr, bRequired);        // 20261029 ZJH [0, 2^32−1]
+}
+bool takeI64(const QJsonObject& o, const char* szKey, qint64* pOut, QString* pErr, bool bRequired) {
+    return takeWhole(o, szKey, -kExactIntMax, kExactIntMax, pOut, pErr, bRequired);   // 20261029 ZJH [−2^53, 2^53]
+}
 
 // ImageChunk 的定长头：站名长度(2) + 帧号(8) + 片序(4) + 片数(4) + **像素字节数(4)**，大端，
 // 随后是站名字节与裸像素。
@@ -121,9 +157,7 @@ bool HelloMsg::fromPayload(const QByteArray& payload, HelloMsg* pOut, QString* p
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     HelloMsg m;
-    double d = 0;
-    if (!takeNumber(o, "protocol", &d, pErr, true)) return false;
-    m.nProtocolVersion = static_cast<quint16>(d);
+    if (!takeWhole(o, "protocol", 0.0, 65535.0, &m.nProtocolVersion, pErr, true)) return false;   // 20261029 ZJH 审核 A3-7：16 位范围内的整数才收
     if (!takeString(o, "software", &m.strSoftwareVersion, pErr, true)) return false;
     if (!takeString(o, "halcon", &m.strHalconVersion, pErr, true)) return false;
     if (!takeString(o, "password", &m.strPassword, pErr, false)) return false;
@@ -156,9 +190,7 @@ bool HelloAckMsg::fromPayload(const QByteArray& payload, HelloAckMsg* pOut, QStr
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     HelloAckMsg m;
-    double d = 0;
-    if (!takeNumber(o, "protocol", &d, pErr, true)) return false;
-    m.nProtocolVersion = static_cast<quint16>(d);
+    if (!takeWhole(o, "protocol", 0.0, 65535.0, &m.nProtocolVersion, pErr, true)) return false;   // 20261029 ZJH 审核 A3-7：16 位范围内的整数才收
     if (!takeString(o, "software", &m.strSoftwareVersion, pErr, true)) return false;
     if (!takeString(o, "halcon", &m.strHalconVersion, pErr, true)) return false;
     const QJsonValue vTools = o.value(QStringLiteral("tools"));
@@ -276,9 +308,7 @@ bool PushFlowMsg::fromPayload(const QByteArray& payload, PushFlowMsg* pOut, QStr
     QString strFlow;
     if (!takeString(o, "flow", &strFlow, pErr, true)) return false;
     m.flowJson = strFlow.toUtf8();
-    double d = 0;
-    if (!takeNumber(o, "flowVersion", &d, pErr, false)) return false;
-    m.nFlowVersion = static_cast<quint32>(d);
+    if (!takeU32(o, "flowVersion", &m.nFlowVersion, pErr, false)) return false;   // 20261029 ZJH 审核 A3-7：32 位范围内的整数才收（缺 = 0）
     *pOut = m;
     return true;
 }
@@ -319,12 +349,8 @@ bool TriggerMsg::fromPayload(const QByteArray& payload, TriggerMsg* pOut, QStrin
     if (!parseObject(payload, &o, pErr)) return false;
     TriggerMsg m;
     if (!takeString(o, "station", &m.strStation, pErr, true)) return false;
-    double d = 0;
-    if (!takeNumber(o, "partNo", &d, pErr, false)) return false;
-    m.nPartNo = toU64(d);
-    d = 0;
-    if (!takeNumber(o, "masterTsUs", &d, pErr, false)) return false;
-    m.nMasterTsUs = static_cast<qint64>(d);
+    if (!takeU64(o, "partNo", &m.nPartNo, pErr, false)) return false;          // 20261029 ZJH 审核 A3-7：[0, 2^53] 的整数才收（负的不再静默变 0）
+    if (!takeI64(o, "masterTsUs", &m.nMasterTsUs, pErr, false)) return false;  // 20261029 ZJH 审核 A3-7：±2^53 的整数才收
     *pOut = m;
     return true;
 }
@@ -360,11 +386,9 @@ bool PartBaseMsg::fromPayload(const QByteArray& payload, PartBaseMsg* pOut, QStr
     if (!parseObject(payload, &o, pErr)) return false;
     PartBaseMsg m;
     if (!takeString(o, "station", &m.strStation, pErr, true)) return false;
-    double d = 0;
     // 20260914 ZJH nextPartNo 是**必填**：缺了它就成了「撤销对齐」，而那与「主机想对齐
     // 但漏写了一个键」在线上长得一模一样。对齐这件事不该有默认值
-    if (!takeNumber(o, "nextPartNo", &d, pErr, true)) return false;
-    m.nNextPartNo = toU64(d);
+    if (!takeU64(o, "nextPartNo", &m.nNextPartNo, pErr, true)) return false;   // 20261029 ZJH 审核 A3-7：[0, 2^53] 的整数才收
     *pOut = m;
     return true;
 }
@@ -383,12 +407,9 @@ bool RequestImageMsg::fromPayload(const QByteArray& payload, RequestImageMsg* pO
     if (!parseObject(payload, &o, pErr)) return false;
     RequestImageMsg m;
     if (!takeString(o, "station", &m.strStation, pErr, true)) return false;
-    double d = 0;
-    if (!takeNumber(o, "frameId", &d, pErr, false)) return false;
-    m.nFrameId = toU64(d);
-    d = 80;
-    if (!takeNumber(o, "quality", &d, pErr, false)) return false;
-    m.nQuality = static_cast<int>(d);
+    if (!takeU64(o, "frameId", &m.nFrameId, pErr, false)) return false;   // 20261029 ZJH 审核 A3-7：[0, 2^53] 的整数才收
+    m.nQuality = 80;                                                       // 20261029 ZJH 缺键时的缺省（同原来）
+    if (!takeWhole(o, "quality", -2147483648.0, 2147483647.0, &m.nQuality, pErr, false)) return false;   // 20261029 ZJH 审核 A3-7：int 范围内的整数才收
     *pOut = m;
     return true;
 }
@@ -414,26 +435,16 @@ bool RunRecordMsg::fromPayload(const QByteArray& payload, RunRecordMsg* pOut, QS
     if (!parseObject(payload, &o, pErr)) return false;
     RunRecordMsg m;
     if (!takeString(o, "station", &m.strStation, pErr, true)) return false;
-    double d = 0;
-    if (!takeNumber(o, "partNo", &d, pErr, false)) return false;
-    m.nPartNo = toU64(d);
-    d = 0;
-    if (!takeNumber(o, "runSeq", &d, pErr, false)) return false;
-    m.nRunSeq = toU64(d);
+    if (!takeU64(o, "partNo", &m.nPartNo, pErr, false)) return false;   // 20261029 ZJH 审核 A3-7：[0, 2^53] 的整数才收
+    if (!takeU64(o, "runSeq", &m.nRunSeq, pErr, false)) return false;   // 20261029 ZJH 审核 A3-7：同上
     if (!takeBool(o, "ok", &m.bOk, pErr)) return false;
-    d = 0;
-    if (!takeNumber(o, "totalUs", &d, pErr, false)) return false;
-    m.nTotalUs = static_cast<qint64>(d);
-    d = 0;
-    if (!takeNumber(o, "doneTsUs", &d, pErr, false)) return false;
-    m.nDoneTsUs = static_cast<qint64>(d);
+    if (!takeI64(o, "totalUs", &m.nTotalUs, pErr, false)) return false;     // 20261029 ZJH 审核 A3-7：±2^53 的整数才收
+    if (!takeI64(o, "doneTsUs", &m.nDoneTsUs, pErr, false)) return false;   // 20261029 ZJH 审核 A3-7：同上（从机单调时钟）
     // 20260913 ZJH 缺这个键时 m.bHasFrame 保持结构体缺省的 true（takeBool 缺字段不改写）——
     // 老版本发来的报文没有它，而那些绝大多数是正常记录，见 LinkMessage.h 的字段注释
     if (!takeBool(o, "hasFrame", &m.bHasFrame, pErr)) return false;
     // 20260914 ZJH HC10：可选。缺键时保持 0（= 未知），主机对 0 不判——老版本从机的记录照收
-    d = 0;
-    if (!takeNumber(o, "flowVersion", &d, pErr, false)) return false;
-    m.nFlowVersion = static_cast<quint32>(d);
+    if (!takeU32(o, "flowVersion", &m.nFlowVersion, pErr, false)) return false;   // 20261029 ZJH 审核 A3-7：32 位范围内的整数才收
     *pOut = m;
     return true;
 }
@@ -476,25 +487,22 @@ bool HeartbeatMsg::fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QS
     if (!parseObject(payload, &o, pErr)) return false;
     HeartbeatMsg m;
     double d = 0;
-    if (!takeNumber(o, "frames", &d, pErr, false)) return false;  m.nFrames = toU64(d);
-    d = 0;
-    if (!takeNumber(o, "queueDropped", &d, pErr, false)) return false;  m.nQueueDropped = toU64(d);
-    d = 0;
+    if (!takeU64(o, "frames", &m.nFrames, pErr, false)) return false;               // 20261029 ZJH 审核 A3-7：[0, 2^53] 的整数才收
+    if (!takeU64(o, "queueDropped", &m.nQueueDropped, pErr, false)) return false;   // 20261029 ZJH 审核 A3-7：同上
     if (!takeNumber(o, "fps", &d, pErr, false)) return false;  m.dFps = d;
     if (!takeBool(o, "cameraOnline", &m.bCameraOnline, pErr)) return false;
-    d = 0;
-    if (!takeNumber(o, "flowVersion", &d, pErr, false)) return false;  m.nFlowVersion = static_cast<quint32>(d);
-    d = 0;
-    if (!takeNumber(o, "triggerCount", &d, pErr, false)) return false;  m.nTriggerCount = toU64(d);
-    d = 0;
-    if (!takeNumber(o, "uplinkDropped", &d, pErr, false)) return false;  m.nUplinkDropped = toU64(d);
+    if (!takeU32(o, "flowVersion", &m.nFlowVersion, pErr, false)) return false;     // 20261029 ZJH 审核 A3-7：32 位范围内的整数才收
+    if (!takeU64(o, "triggerCount", &m.nTriggerCount, pErr, false)) return false;   // 20261029 ZJH 审核 A3-7：[0, 2^53] 的整数才收
+    if (!takeU64(o, "uplinkDropped", &m.nUplinkDropped, pErr, false)) return false; // 20261029 ZJH 审核 A3-7：同上
     const QJsonValue vLp = o.value(QStringLiteral("lastPartNo"));
     if (!vLp.isUndefined() && !vLp.isNull()) {
         if (!vLp.isObject()) { if (pErr) *pErr = QStringLiteral("字段 lastPartNo 应为对象"); return false; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
         const QJsonObject lp = vLp.toObject();
         for (auto it = lp.constBegin(); it != lp.constEnd(); ++it) {
             if (!it.value().isDouble()) { if (pErr) *pErr = QStringLiteral("lastPartNo.%1 应为数字").arg(it.key()); return false; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
-            m.mapLastPartNo.insert(it.key(), toU64(it.value().toDouble()));
+            const double dPart = it.value().toDouble();   // 20261029 ZJH 审核 A3-7：先判 [0, 2^53] 的整数再转
+            if (!wholeIn(dPart, 0.0, kExactIntMax, QStringLiteral("lastPartNo.") + it.key(), pErr)) return false;   // 20261029 ZJH 越界 / 不是整数：拒、点名哪一站
+            m.mapLastPartNo.insert(it.key(), static_cast<quint64>(dPart));   // 20261029 ZJH 范围内：精确
         }
     }
     const QJsonValue vFv = o.value(QStringLiteral("flowVersions"));
@@ -503,7 +511,9 @@ bool HeartbeatMsg::fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QS
         const QJsonObject fv = vFv.toObject();
         for (auto it = fv.constBegin(); it != fv.constEnd(); ++it) {
             if (!it.value().isDouble()) { if (pErr) *pErr = QStringLiteral("flowVersions.%1 应为数字").arg(it.key()); return false; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）
-            m.mapFlowVersion.insert(it.key(), static_cast<quint32>(it.value().toDouble()));
+            const double dFv = it.value().toDouble();   // 20261029 ZJH 审核 A3-7：先判 32 位范围内的整数再转
+            if (!wholeIn(dFv, 0.0, kU32Max, QStringLiteral("flowVersions.") + it.key(), pErr)) return false;   // 20261029 ZJH 越界 / 不是整数：拒、点名哪一站
+            m.mapFlowVersion.insert(it.key(), static_cast<quint32>(dFv));   // 20261029 ZJH 范围内：精确
         }
     }
     // 20261018 ZJH Q13f-T1：产线状态段。缺 = 不知道（老版本从机）；写了就要是对象、code / bits 是数、error（可缺）是字符串
@@ -603,9 +613,9 @@ bool TimeSyncMsg::fromPayload(const QByteArray& payload, TimeSyncMsg* pOut, QStr
     if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("LinkMessage", "输出指针为空"); return false; }
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
-    double d = 0;
-    if (!takeNumber(o, "t1Us", &d, pErr, true)) return false;
-    pOut->nT1Us = static_cast<qint64>(d);
+    qint64 nT1 = 0;   // 20261029 ZJH 审核 A3-7：先取进局部（坏了 *pOut 不动），±2^53 的整数才收
+    if (!takeI64(o, "t1Us", &nT1, pErr, true)) return false;
+    pOut->nT1Us = nT1;   // 20261029 ZJH 取到了才写出
     return true;
 }
 
@@ -622,12 +632,10 @@ bool TimeSyncAckMsg::fromPayload(const QByteArray& payload, TimeSyncAckMsg* pOut
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     TimeSyncAckMsg m;
-    double d = 0;
-    if (!takeNumber(o, "t1Us", &d, pErr, true)) return false;  m.nT1Us = static_cast<qint64>(d);
-    d = 0;
-    if (!takeNumber(o, "t2Us", &d, pErr, true)) return false;  m.nT2Us = static_cast<qint64>(d);
-    d = 0;
-    if (!takeNumber(o, "t3Us", &d, pErr, true)) return false;  m.nT3Us = static_cast<qint64>(d);
+    // 20261029 ZJH 审核 A3-7：三个时刻都是 ±2^53 的整数才收（对时里从机钟慢时 t2 / t3 可以是负数）
+    if (!takeI64(o, "t1Us", &m.nT1Us, pErr, true)) return false;
+    if (!takeI64(o, "t2Us", &m.nT2Us, pErr, true)) return false;
+    if (!takeI64(o, "t3Us", &m.nT3Us, pErr, true)) return false;
     *pOut = m;
     return true;
 }
@@ -645,9 +653,7 @@ bool AckMsg::fromPayload(const QByteArray& payload, AckMsg* pOut, QString* pErr)
     QJsonObject o;
     if (!parseObject(payload, &o, pErr)) return false;
     AckMsg m;
-    double d = 0;
-    if (!takeNumber(o, "ackSeq", &d, pErr, true)) return false;
-    m.nAckSeq = static_cast<quint32>(d);
+    if (!takeU32(o, "ackSeq", &m.nAckSeq, pErr, true)) return false;   // 20261029 ZJH 审核 A3-7：32 位范围内的整数才收（错号会让 Stop 的应答判断失真）
     if (!takeBool(o, "ok", &m.bOk, pErr)) return false;
     if (!takeString(o, "error", &m.strError, pErr, false)) return false;
     *pOut = m;

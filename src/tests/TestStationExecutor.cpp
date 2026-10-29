@@ -340,6 +340,52 @@ TEST_CASE("执行器 ⑧: 从机上报的记录变回 RunRecord，不是自己�
     CHECK_FALSE(vecA[1].bHasFrame);
 }
 
+// 20261029 ZJH 审核 A3（05主从 README ⑧「对时只报偏移……消费者自己加偏移」）：从机上报记录的完成时刻是从机自己的单调时钟——
+// 接了对时就按偏移折算成主机时钟再交出（原来原样交给判定回调与记录视图，TimeSync::toMasterUs 生产代码里没有一处调用）；
+// 还没对上时原样交出（TestTimeSync ⑨）；0 = 老版本没给，照留 0
+TEST_CASE("执行器 ⑧b: 远程记录的完成时刻按对时偏移折算成主机时钟；没对上时原样") {
+    LinkPair link;
+    link.handshake();
+    TimeSync sync(TimeSync::Config{}, *link.pMaster);   // 20261029 ZJH 这条链路的对时
+    RemoteExecutor ex(QStringLiteral("工位RT"), *link.pMaster);
+    ex.setTimeSync(&sync);
+    std::vector<RunRecord> vec;
+    ex.setRecordSink([&vec](const RunRecord& r) { vec.push_back(r); });
+    RunRecordMsg m;
+    m.strStation = QStringLiteral("工位RT");
+    m.nPartNo = 9;
+    m.nDoneTsUs = 9'000'000;                             // 20261029 ZJH 从机钟上的完成时刻
+    LinkFrame f;
+    f.type = LinkMsgType::RunRecord;
+    f.nSeq = 1;
+    f.payload = m.toPayload();
+    // 20261029 ZJH ① 还没对上：原样
+    REQUIRE(ex.dispatch(f));
+    REQUIRE(vec.size() == 1);
+    CHECK(vec[0].nDoneTsUs == 9'000'000);
+    // 20261029 ZJH ② 对上了：从机钟比主机快 5 s（往返对称 2 ms）
+    sync.tick(1'000'000);                                // 20261029 ZJH t1：主机发对时
+    TimeSyncAckMsg a;
+    a.nT1Us = 1'000'000;
+    a.nT2Us = 1'000'000 + 1'000 + 5'000'000;             // 20261029 ZJH 从机收到（从机钟）
+    a.nT3Us = a.nT2Us;                                   // 20261029 ZJH 从机当场回
+    LinkFrame fAck;
+    fAck.type = LinkMsgType::TimeSyncAck;
+    fAck.nSeq = 2;
+    fAck.payload = a.toPayload();
+    REQUIRE(sync.dispatch(fAck, 1'002'000));             // 20261029 ZJH t4：主机收到
+    REQUIRE(sync.offsetUs() == 5'000'000);
+    REQUIRE(ex.dispatch(f));
+    REQUIRE(vec.size() == 2);
+    CHECK(vec[1].nDoneTsUs == 4'000'000);                // 20261029 ZJH 折成主机时钟（原来照搬从机钟的 9 s）
+    // 20261029 ZJH ③ 老版本从机没给完成时刻（0）：照留 0，不折出一个负的时刻
+    m.nDoneTsUs = 0;
+    f.payload = m.toPayload();
+    REQUIRE(ex.dispatch(f));
+    REQUIRE(vec.size() == 3);
+    CHECK(vec[2].nDoneTsUs == 0);
+}
+
 TEST_CASE("执行器 ⑨: 同一段主机侧代码驱动本地与远程两者") {
     // 20260913 ZJH 这一条就是「单机是主从的特例」的可执行形式：driveOne 只认 IStationExecutor
     REQUIRE(HalconEngine::init(nullptr));

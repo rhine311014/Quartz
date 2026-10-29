@@ -79,7 +79,9 @@ bool RemoteExecutor::dispatch(const LinkFrame& frame) {
     rec.nRunSeq = m.nRunSeq;
     rec.nPartNo = m.nPartNo;
     rec.bOk = m.bOk;
-    rec.nDoneTsUs = m.nDoneTsUs;
+    // 20261029 ZJH 审核 A3（README ⑧「对时只报偏移……消费者自己加偏移」）：完成时刻是从机自己的单调时钟，两台机开机时刻不同、差多少是随机的——
+    // 接了对时就折成主机时钟再交出（还没对上时 toMasterUs 原样返回）；原来原样交给判定回调与记录视图。0 = 老版本没给，照留 0（不折出一个负的时刻）
+    rec.nDoneTsUs = (m_pTimeSync && m.nDoneTsUs != 0) ? m_pTimeSync->toMasterUs(m.nDoneTsUs) : m.nDoneTsUs;
     rec.report.nTotalUs = m.nTotalUs;
     rec.report.bOk = m.bOk;
     // 20260913 ZJH 像素不上线（LinkMessage.h 的明文），所以 pFrame / pDisplay 恒为空，

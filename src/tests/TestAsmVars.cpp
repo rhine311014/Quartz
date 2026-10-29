@@ -602,9 +602,10 @@ TEST_CASE("Q2a 评审 I3 改补偿量（设计 §3.2：在检查器里改、记�
     QStringList lstWarn;
     REQUIRE(rt.open(&lstWarn));
     QString strErr;
-    REQUIRE_MESSAGE(rt.setOffset(3, 1, 0.25, &strErr), strErr.toStdString());                      // 20261011 ZJH 组 3 的 Y
-    REQUIRE_MESSAGE(rt.setOffset(kAsmOffsetRowBase, 2, -0.5, &strErr), strErr.toStdString());     // 20261011 ZJH 基础补偿的 D
-    REQUIRE_MESSAGE(rt.setOffset(kAsmOffsetRowTarget, 0, 0.125, &strErr), strErr.toStdString());  // 20261011 ZJH 目标补偿的 X
+    const QString strProd = rt.vars().product();   // 20261029 ZJH 审核 A3-2：界面上看到的品种（就是当前这个）
+    REQUIRE_MESSAGE(rt.setOffset(strProd, 3, 1, 0.25, &strErr), strErr.toStdString());                      // 20261011 ZJH 组 3 的 Y
+    REQUIRE_MESSAGE(rt.setOffset(strProd, kAsmOffsetRowBase, 2, -0.5, &strErr), strErr.toStdString());     // 20261011 ZJH 基础补偿的 D
+    REQUIRE_MESSAGE(rt.setOffset(strProd, kAsmOffsetRowTarget, 0, 0.125, &strErr), strErr.toStdString());  // 20261011 ZJH 目标补偿的 X
     const AsmVarsData v = rt.vars().snapshot();
     CHECK(v.offsetGroup(3).dY == 0.25);
     CHECK(v.baseOffset.dD == -0.5);
@@ -617,11 +618,44 @@ TEST_CASE("Q2a 评审 I3 改补偿量（设计 §3.2：在检查器里改、记�
     CHECK(again.snapshot().baseOffset.dD == -0.5);
     // 20261011 ZJH 拒绝的几种：组号越界、轴越界、非有限数、目标补偿没有角度——都不改
     const quint64 nRev = rt.vars().revision();
-    CHECK_FALSE(rt.setOffset(kAsmOffsetGroups, 0, 1.0, &strErr));
-    CHECK_FALSE(rt.setOffset(0, 3, 1.0, &strErr));
-    CHECK_FALSE(rt.setOffset(0, 0, std::numeric_limits<double>::quiet_NaN(), &strErr));
-    CHECK_FALSE(rt.setOffset(kAsmOffsetRowTarget, 2, 1.0, &strErr));
+    CHECK_FALSE(rt.setOffset(strProd, kAsmOffsetGroups, 0, 1.0, &strErr));
+    CHECK_FALSE(rt.setOffset(strProd, 0, 3, 1.0, &strErr));
+    CHECK_FALSE(rt.setOffset(strProd, 0, 0, std::numeric_limits<double>::quiet_NaN(), &strErr));
+    CHECK_FALSE(rt.setOffset(strProd, kAsmOffsetRowTarget, 2, 1.0, &strErr));
     CHECK(rt.vars().revision() == nRev);
+}
+
+// 20261029 ZJH 审核 A3-2：改补偿量要认品种——检查器上看的是品种 P1，PLC 刚把引擎变量换成 P2（表还没刷）：拒、说明品种刚换了，
+// P2 的补偿表不动、不落盘（原来 setOffset 不带品种，直接写进 P2 并落盘、审计记在 P2 名下）
+TEST_CASE("audit A3-2 offset edit: refused when the product shown is no longer the current one; the other product's table is not written") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    AssemblyDef def;                                                   // 20261029 ZJH 两个品种
+    def.lstProducts = {QStringLiteral("P1"), QStringLiteral("P2")};
+    def.nProduct = 0;                                                  // 20261029 ZJH 起在 P1
+    def.vecPositions = {position(QStringLiteral("目标1"), QStringLiteral("相机1"), AsmRole::Target, 1),
+                        position(QStringLiteral("对象1"), QStringLiteral("相机1"), AsmRole::Object, 1)};
+    const QString strData = dir.path() + QStringLiteral("/装配1");   // 20261029 ZJH 数据目录
+    AsmRuntime rt(QStringLiteral("装配1"), def, strData);
+    QStringList lstWarn;
+    REQUIRE(rt.open(&lstWarn));
+    QString strErr;
+    REQUIRE(rt.selectProduct(1, &strErr));                             // 20261029 ZJH PLC 刚换成 P2（检查器还停在 P1）
+    const quint64 nRev = rt.vars().revision();                         // 20261029 ZJH 改动计数（拒了就不该涨）
+    CHECK_FALSE(rt.setOffset(QStringLiteral("P1"), 0, 0, 0.25, &strErr));   // 20261029 ZJH 界面带的是 P1
+    CHECK(strErr.contains(QStringLiteral("品种刚换了")));               // 20261029 ZJH 说明原因（口径同 clearBias）
+    CHECK(rt.vars().snapshot().offsetGroup(0).dX == 0.0);              // 20261029 ZJH P2 的补偿表没被写
+    CHECK(rt.vars().revision() == nRev);                               // 20261029 ZJH 一点没动
+    AsmVarsStore disk(strData);                                        // 20261029 ZJH 盘上 P2 那份也没有
+    QString strWarn;
+    REQUIRE(disk.load(QStringLiteral("P2"), &strWarn));
+    CHECK(disk.snapshot().offsetGroup(0).dX == 0.0);
+    // 20261029 ZJH 界面跟上了（带 P2）：照改、落盘
+    REQUIRE_MESSAGE(rt.setOffset(QStringLiteral("P2"), 0, 0, 0.25, &strErr), strErr.toStdString());
+    CHECK(rt.vars().snapshot().offsetGroup(0).dX == 0.25);
+    AsmVarsStore disk2(strData);                                       // 20261029 ZJH 再读盘：已落
+    REQUIRE(disk2.load(QStringLiteral("P2"), &strWarn));
+    CHECK(disk2.snapshot().offsetGroup(0).dX == 0.25);
 }
 
 TEST_CASE("Q1-3 标定: 坏文件按空起并告警，原文件另存 .bad") {
@@ -703,4 +737,62 @@ TEST_CASE("Q9b-T2 标定: 迁 v1 旧标定时跳过标定点——同名旧条�
     CHECK_FALSE(store.calibFor(QStringLiteral("相机3"), AsmRole::Target, nullptr));
     REQUIRE(lstWarn.size() == 1);
     CHECK(lstWarn.at(0).contains(QStringLiteral("标定1")));
+}
+
+// 20261029 ZJH 审核 A3-7：引擎变量里 Mark 的时刻原来直接 static_cast（手改成 1e30 是未定义行为）——照 msOf 判 0–2^53 的整数，越界按坏文件（告警、按空起、留 .bad）
+TEST_CASE("audit A3-7 engine vars: a Mark time stamp out of range is a bad file (warned, started empty), not cast blindly") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strDir = dir.path() + QStringLiteral("/装配1");   // 20261029 ZJH 数据目录
+    QString strWarn, strErr;
+    {
+        AsmVarsStore store(strDir);                                  // 20261029 ZJH 先落一份好的
+        REQUIRE(store.load(QStringLiteral("品种1"), &strWarn));
+        store.update([](AsmVarsData& d) { d.mapTargets.insert(1, mark(1.0, 2.0, 0.0)); });
+        REQUIRE_MESSAGE(store.save(&strErr), strErr.toStdString());
+    }
+    const QString strFile = strDir + QStringLiteral("/品种1.vars.json");
+    const QJsonObject oGood = readJsonFile(strFile);                 // 20261029 ZJH 好的那份（每轮从它改）
+    REQUIRE_FALSE(oGood.isEmpty());
+    for (const double dBad : {1e30, -5.0, 2.5}) {                    // 20261029 ZJH 超出范围 / 负的 / 不是整数
+        INFO(dBad);
+        QJsonObject o = oGood;                                       // 20261029 ZJH 拷一份好的
+        QJsonObject oTargets = o.value(QStringLiteral("targets")).toObject();
+        QJsonObject oMark = oTargets.value(QStringLiteral("1")).toObject();
+        oMark.insert(QStringLiteral("tsMs"), dBad);                   // 20261029 ZJH 手改坏
+        oTargets.insert(QStringLiteral("1"), oMark);
+        o.insert(QStringLiteral("targets"), oTargets);
+        writeText(strFile, QJsonDocument(o).toJson());
+        AsmVarsStore again(strDir);
+        CHECK(again.load(QStringLiteral("品种1"), &strWarn));         // 20261029 ZJH 读坏不算失败：按空起
+        CHECK(strWarn.contains(QStringLiteral("tsMs")));             // 20261029 ZJH 点名字段
+        CHECK(again.snapshot().mapTargets.isEmpty());                // 20261029 ZJH 没有拿一个瞎转的时刻用
+    }
+}
+
+// 20261029 ZJH 审核 A3-7：标定文件里一份的时刻 ts 原来直接 static_cast——判 0–2^53 的整数，越界按坏文件（告警、另存 .bad、按空起）
+TEST_CASE("audit A3-7 calibration: an entry time stamp out of range is a bad file (warned, kept as .bad), not cast blindly") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strFile = dir.path() + QStringLiteral("/装配1/calib.json");
+    QString strWarn, strErr;
+    {
+        AsmCalibStore store(strFile);                                // 20261029 ZJH 先落一份好的
+        REQUIRE(store.load(&strWarn));
+        store.setCalibFor(QStringLiteral("相机1"), AsmRole::Object, sampleCalib(0.0), sampleExtra());
+        REQUIRE_MESSAGE(store.save(&strErr), strErr.toStdString());
+    }
+    QJsonObject o = readJsonFile(strFile);
+    QJsonObject oCalibs = o.value(QStringLiteral("calibs")).toObject();
+    QJsonObject oEntry = oCalibs.value(QStringLiteral("相机1/object")).toObject();
+    REQUIRE(oEntry.contains(QStringLiteral("ts")));
+    oEntry.insert(QStringLiteral("ts"), 1e30);                        // 20261029 ZJH 手改坏
+    oCalibs.insert(QStringLiteral("相机1/object"), oEntry);
+    o.insert(QStringLiteral("calibs"), oCalibs);
+    writeText(strFile, QJsonDocument(o).toJson());
+    AsmCalibStore again(strFile);
+    CHECK(again.load(&strWarn));                                      // 20261029 ZJH 读坏不算失败：按空起
+    CHECK_FALSE(strWarn.isEmpty());                                   // 20261029 ZJH 告警
+    CHECK(QFile::exists(strFile + QStringLiteral(".bad")));           // 20261029 ZJH 坏文件留证据
+    CHECK_FALSE(again.calibFor(QStringLiteral("相机1"), AsmRole::Object, nullptr));   // 20261029 ZJH 没有拿瞎转的时刻用
 }

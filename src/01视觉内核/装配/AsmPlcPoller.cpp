@@ -225,6 +225,13 @@ void AsmPlcPoller::pollOnce() {
         }
         m_nReqId = nReq;          // 20261010 ZJH 等这一个
         m_phase = Phase::Busy;
+        // 20261029 ZJH 审核 A3-4（同数字 I/O 触发 Q13e 评审 A-M7）：过了「拆工位中」检查之后要先写「忙」（一次 PLC 往返，最长 2 s）才交中枢——
+        // 拆工位的人恰好在这段里 quiesce + 中止了中枢（那一刻还没有在跑的请求，中止落空），这一单就会照跑、拆工位最多等 3 s 照拆。
+        // 交出去之后再看一次：已在拆就当场中止它（完成会回「被中止」，照常回 4 / 12）
+        if (m_bQuiesce.load()) {
+            QZ_LOGW("Assembly", QStringLiteral("PLC 命令 %1 刚交出去就遇上拆工位：当场中止（基址 %2）").arg(nCmd).arg(m_nBase));   // i18n: skip（日志）
+            m_pHub->abort();      // 20261029 ZJH 中止在跑的这一单
+        }
         return;
     }
     case Phase::Busy: {

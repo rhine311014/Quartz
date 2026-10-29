@@ -192,3 +192,53 @@ TEST_CASE("会话 ⑧: 收到的帧派发给回调，序号自增不重复") {
     }
     CHECK(setSeq.size() == 4);   // 序号不重复
 }
+
+// 20261029 ZJH 审核 A3-5（README ⑨ 与「退避 100 ms 起，翻倍，封顶 5 s」）：口令 / 版本配错时 TCP 每次都连得上、握手每次都被拒——
+// 原来 TCP 一打开退避就归位，被拒之后永远 100 ms 重连一次（两端每秒十几行日志）。现在被拒走翻倍后的退避，上线才归位
+TEST_CASE("审核 A3-5 会话：握手被拒后的重连也退避——翻倍、封顶 5 s，上线才归位") {
+    FakeWire wire;
+    LinkSession::Config cfg = masterCfg();
+    cfg.nBackoffStartMs = 100;
+    cfg.nBackoffMaxMs = 5000;
+    LinkSession master(cfg, std::make_unique<FakeTransport>(&wire, true));   // 20261029 ZJH TCP 每次都连得上
+    REQUIRE(master.start(0, nullptr));           // 20261029 ZJH 连上、发出 Hello
+    AckMsg nak;                                  // 20261029 ZJH 对端每次都回「拒绝握手」
+    nak.bOk = false;
+    nak.strError = QStringLiteral("口令不对");
+    LinkFrame fNak;
+    fNak.type = LinkMsgType::Ack;
+    fNak.nSeq = 1;
+    fNak.payload = nak.toPayload();
+    QVector<qint64> vecGaps;                     // 20261029 ZJH 每次被拒之后等多久才重连
+    qint64 nNow = 0;                             // 20261029 ZJH 用例时钟
+    for (int i = 0; i < 8; ++i) {
+        wire.toA.append(encodeFrame(fNak));      // 20261029 ZJH 对端的拒绝到了
+        master.poll(nNow);                       // 20261029 ZJH 照办断开、进退避
+        REQUIRE(master.state() == SessionState::Connecting);
+        const qint64 nNext = master.nextAttemptUs();
+        vecGaps.push_back(nNext - nNow);
+        nNow = nNext;
+        wire.toB.clear();                        // 20261029 ZJH 主机发过去的 Hello 不管
+        master.poll(nNow);                       // 20261029 ZJH 到点重连：TCP 又通了，重新握手
+        REQUIRE(master.state() == SessionState::Handshaking);
+    }
+    INFO(vecGaps[0] << " " << vecGaps[1] << " " << vecGaps[2]);
+    CHECK(vecGaps[0] == 200'000);                // 20261029 ZJH 被拒一次就翻倍（原来永远 100 ms）
+    CHECK(vecGaps[1] == 400'000);
+    CHECK(vecGaps[2] == 800'000);
+    CHECK(vecGaps.last() == 5'000'000);          // 20261029 ZJH 封顶
+    CHECK(master.stats().nHandshakeRejects == 8);
+    // 20261029 ZJH 终于握手成了（对端改好了配置）：上线这一刻退避归位
+    HelloAckMsg ack;
+    ack.nProtocolVersion = cfg.hello.nProtocolVersion;
+    ack.strSoftwareVersion = cfg.hello.strSoftwareVersion;
+    ack.strHalconVersion = cfg.hello.strHalconVersion;
+    LinkFrame fAck;
+    fAck.type = LinkMsgType::HelloAck;
+    fAck.nSeq = 2;
+    fAck.payload = ack.toPayload();
+    wire.toA.append(encodeFrame(fAck));
+    master.poll(nNow);
+    REQUIRE(master.state() == SessionState::Online);
+    CHECK(master.backoffMs() == cfg.nBackoffStartMs);
+}

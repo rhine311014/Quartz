@@ -87,7 +87,8 @@ public:
     // 20261011 ZJH Q2a 评审 I3（设计 §3.2：补偿量在检查器里改、记审计）：改当前品种的一个补偿量并立即落盘。
     // nRow = 组号 0–24 / kAsmOffsetRowBase（基础补偿）/ kAsmOffsetRowTarget（目标补偿，只有 X / Y）；nAxis 0 X / 1 Y / 2 D。
     // 越界、非有限数返回 false 且不改；落盘失败时改动保留、返回 false 并说明（下一轮收尾再落）。界面线程上调
-    bool setOffset(int nRow, int nAxis, double dValue, QString* pErr);
+    // 20261029 ZJH 审核 A3-2：strProduct = 界面上看到的品种（同 clearBias：与运行时当前品种在同一把锁里核，PLC 刚换了品种就拒——不能改进别的品种的补偿表）
+    bool setOffset(const QString& strProduct, int nRow, int nAxis, double dValue, QString* pErr);
     // 20261013 ZJH Q9c-T4 记抓取位：写进当前品种的引擎变量（示教「记下的抓取位」用它，用掉就清）；当场落盘、记审计。非有限数拒。
     // 20261013 ZJH Q9c 评审 A-M5：没有拾取段拒（*pCode = SectionAbsent；非有限数 Config）
     bool recordGrip(const align::Axis3& axis, QString* pErr, AsmErr* pCode = nullptr);

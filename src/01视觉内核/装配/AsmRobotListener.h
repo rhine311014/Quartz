@@ -18,6 +18,7 @@
 #include <QMutex>
 #include <QString>
 #include <atomic>
+#include <functional>   // 20261029 ZJH 审核 A3-4：用例钩子
 #include <thread>
 
 namespace quartz::assembly {
@@ -50,6 +51,8 @@ public:
 
     QString lastRequestText() const;   // 最近一次请求与回复（阶段板悬停用；没有 = 空）
     bool busy() const;                 // 手上有一单在等完成
+    // 20261029 ZJH 审核 A3-4：只给用例——过了「拆工位中」检查、交中枢之前调一下（在这个窗口里造拆工位的时序；同 AsmIoListener）。生产不接
+    void setBeforeFireForTest(std::function<void()> fn) { m_fnBeforeFire = std::move(fn); }
 
 private:
     enum class Phase { Init, Idle, Busy };   // 20261012 ZJH 起监听第一拍 / 空闲 / 动作在跑
@@ -77,6 +80,7 @@ private:
     std::thread        m_thread;               // 20261012 ZJH 监听线程
     std::atomic<bool>  m_bStop{false};         // 20261012 ZJH 停止旗
     std::atomic<bool>  m_bQuiesce{false};      // 20261012 ZJH 拆工位中，不接新请求
+    std::function<void()> m_fnBeforeFire;      // 20261029 ZJH 审核 A3-4：用例钩子（空 = 不调；见 setBeforeFireForTest）
 };
 
 }   // namespace quartz::assembly

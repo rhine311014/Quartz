@@ -583,7 +583,7 @@ bool AsmRuntime::clearPickSlot(const QString& strProduct, int nSlot, QString* pE
     return true;
 }
 
-bool AsmRuntime::setOffset(int nRow, int nAxis, double dValue, QString* pErr) {
+bool AsmRuntime::setOffset(const QString& strProduct, int nRow, int nAxis, double dValue, QString* pErr) {
     // 20261011 ZJH 行：组 0–24 / 基础补偿 / 目标补偿；目标补偿只有 X / Y（平台坐标系平移，角度不用）
     const bool bGroup = nRow >= 0 && nRow < kAsmOffsetGroups;   // 20261011 ZJH 是不是一个补偿组
     if (!bGroup && nRow != kAsmOffsetRowBase && nRow != kAsmOffsetRowTarget) {
@@ -599,7 +599,9 @@ bool AsmRuntime::setOffset(int nRow, int nAxis, double dValue, QString* pErr) {
         return false;
     }
     double dOld = 0.0;   // 20261011 ZJH 改前（审计用）
-    m_vars.update([&](AsmVarsData& d) {
+    // 20261029 ZJH 审核 A3-2：认品种与改在同一把锁里（同 clearBias / clearPickSlot / setReference）——PLC 刚换了品种、界面上看的还是旧品种时拒。
+    // 原来用 update 不认品种：改动写进新品种的补偿表、立即落盘、审计也记在新品种名下，那个品种之后的对位整体偏
+    const bool bSame = m_vars.updateForProduct(strProduct, [&](AsmVarsData& d) {
         // 20261011 ZJH 取要改的那一份（组号越界前面已拒；旧文件只有几组时补足到 25 组）
         if (d.vecOffsetGroups.size() < kAsmOffsetGroups) d.vecOffsetGroups.resize(kAsmOffsetGroups);
         align::OffsetEntry& e = bGroup ? d.vecOffsetGroups[nRow] : (nRow == kAsmOffsetRowBase ? d.baseOffset : d.targetOffset);
@@ -607,10 +609,15 @@ bool AsmRuntime::setOffset(int nRow, int nAxis, double dValue, QString* pErr) {
         dOld = dRef;
         dRef = dValue;
     });
+    if (!bSame) {   // 20261029 ZJH 品种对不上：一点不改、不落盘、不记审计
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "品种刚换了（界面上是「%1」，现在是「%2」），没有改：看一眼再改").arg(strProduct, m_vars.product());
+        return false;   // 20261029 ZJH 拒：品种对不上
+    }
     // 20261011 ZJH 记审计（照旧中文）：哪一行哪一轴、改前 → 改后
     const QString strRow = bGroup ? QStringLiteral("组%1").arg(nRow) : (nRow == kAsmOffsetRowBase ? QStringLiteral("基础补偿") : QStringLiteral("目标补偿"));   // i18n: skip（审计）
     const QString strAxis = nAxis == 0 ? QStringLiteral("X") : (nAxis == 1 ? QStringLiteral("Y") : QStringLiteral("D"));   // i18n: skip（审计）
-    foundation::Audit::record(QStringLiteral("补偿量 %1/%2/%3.%4").arg(m_strStation, m_vars.product(), strRow, strAxis),   // i18n: skip（审计）
+    // 20261029 ZJH 审核 A3-2：审计记改的那个品种（锁里核过的 strProduct；原来取此刻的 m_vars.product()，两步之间换了会记错）
+    foundation::Audit::record(QStringLiteral("补偿量 %1/%2/%3.%4").arg(m_strStation, strProduct, strRow, strAxis),   // i18n: skip（审计）
                               QString::number(dOld, 'g', 12), QString::number(dValue, 'g', 12));
     // 20261011 ZJH 立即落盘（不等一轮收尾：调机时改了就要留下）；落盘失败改动保留，说明交回
     QString strSaveErr;

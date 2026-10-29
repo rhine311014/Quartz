@@ -1889,9 +1889,10 @@ void RunWindow::setAssemblyHooks(AssemblyHooks hooks) {
     }
     // 20261025 ZJH P2-b5c：改引擎变量的四个钩子各一步（只换回这一段；运行时按工位现取）
     if (hooks.fnSetOffset) {
-        hooks.fnSetOffset = [this, fn = hooks.fnSetOffset](const QString& strSt, int nRow, int nAxis, double dValue, QString* pErr) {
+        // 20261029 ZJH 审核 A3-2：多带一个界面上看到的品种，原样转给组合根（运行时核）
+        hooks.fnSetOffset = [this, fn = hooks.fnSetOffset](const QString& strSt, const QString& strProduct, int nRow, int nAxis, double dValue, QString* pErr) {
             return runAsmVarsStep(varsUndoSession(), tr("改「%1」的补偿量").arg(strSt), strSt, m_asmHooks.fnRuntime, AsmVarsPart::Offsets,
-                                  [&] { return fn(strSt, nRow, nAxis, dValue, pErr); });   // 20261025 ZJH 补偿表
+                                  [&] { return fn(strSt, strProduct, nRow, nAxis, dValue, pErr); });   // 20261025 ZJH 补偿表
         };
     }
     if (hooks.fnClearBias) {

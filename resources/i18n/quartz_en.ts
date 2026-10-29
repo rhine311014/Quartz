@@ -3914,6 +3914,14 @@
             <translation>Writing the motion target of the 4th physical axis failed: %1</translation>
         </message>
         <message>
+            <source>抬运动请求失败：%1（可能已送到，PLC 可能在走）；已撤回运动请求（PLC 是否停轴由 PLC 程序定），等平台停稳再操作</source>
+            <translation>Raising the motion request failed: %1 (it may have arrived, so the PLC may be moving); the motion request was withdrawn (whether the axes stop is up to the PLC program); wait for the stage to settle before operating</translation>
+        </message>
+        <message>
+            <source>抬运动请求失败：%1（可能已送到，PLC 可能在走）；撤回运动请求也失败：%2</source>
+            <translation>Raising the motion request failed: %1 (it may have arrived, so the PLC may be moving); withdrawing the motion request also failed: %2</translation>
+        </message>
+        <message>
             <source>运动被中止：已撤回运动请求（PLC 是否停轴由 PLC 程序定），等平台停稳再操作</source>
             <translation>Motion aborted: the motion request was withdrawn (whether the axes stop is up to the PLC program); wait for the stage to settle before operating</translation>
         </message>
@@ -4397,6 +4405,10 @@
         <message>
             <source>补偿量必须是有限数</source>
             <translation>The offset must be a finite number</translation>
+        </message>
+        <message>
+            <source>品种刚换了（界面上是「%1」，现在是「%2」），没有改：看一眼再改</source>
+            <translation>The product just changed (the screen shows "%1", it is now "%2"); not changed: take a look and change it again</translation>
         </message>
         <message>
             <source>补偿量已改，但落盘失败（%1）：下一轮收尾再落</source>
@@ -5033,6 +5045,10 @@
         <message>
             <source>位置「%1」还没设基准：在向导第 4 步（产品 Mark）设为基准</source>
             <translation>Position "%1" has no reference yet: set it on wizard step 4 (product Mark)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的动作还没下发就被中止了（拆工位或停止）</source>
+            <translation>The action of assembly station "%1" was aborted before it was dispatched (station teardown or stop)</translation>
         </message>
         <message>
             <source>装配工位没接这一下：%1</source>
@@ -11650,6 +11666,10 @@
         <message>
             <source>字段 %1 应为布尔</source>
             <translation>Field %1 must be a boolean</translation>
+        </message>
+        <message>
+            <source>字段 %1 应为 %2 到 %3 之间的整数</source>
+            <translation>Field %1 must be an integer between %2 and %3</translation>
         </message>
         <message>
             <source>输出指针为空</source>

@@ -2187,13 +2187,14 @@ int main(int argc, char* argv[]) {
         };
         // 20261011 ZJH Q2a 评审 I3（设计 §3.2）：检查器补偿节点页改一个补偿量——改当前品种的引擎变量、落盘、记审计都在运行时里做；
         // 现取运行时（换型 / 重装之后是新的），没装配上就说清楚
-        asmHooks.fnSetOffset = [](const QString& strSt, int nRow, int nAxis, double dValue, QString* pErr) {
+        asmHooks.fnSetOffset = [](const QString& strSt, const QString& strProduct, int nRow, int nAxis, double dValue, QString* pErr) {
             const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
             if (!pRt) {
                 if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没装配上（启动一次或重装之后再试）").arg(strSt);
                 return false;   // 20261011 ZJH 没装配上：改不了
             }
-            return pRt->setOffset(nRow, nAxis, dValue, pErr);   // 20261011 ZJH 行 / 轴 / 有限数 / 落盘由运行时判
+            // 20261029 ZJH 审核 A3-2：带上界面上看到的品种——认品种 / 行 / 轴 / 有限数 / 落盘由运行时判
+            return pRt->setOffset(strProduct, nRow, nAxis, dValue, pErr);   // 20261029 ZJH 交回改没改成（品种刚换了也拒）
         };
         // 20261012 ZJH Q7-T5：检查器补偿节点页「EWMA 偏置」清零——归零、落盘、记审计都在运行时里做；现取运行时，没装配上就说清楚
         asmHooks.fnClearBias = [](const QString& strSt, const QString& strProduct, QString* pErr) {

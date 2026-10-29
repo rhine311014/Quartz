@@ -74,6 +74,7 @@ public:
     // 换成了运行时会通知品种出口（组合根写回方案、记审计）
     bool selectProduct(int nProduct, AsmErr* pErr, QString* pMsg);
     void abort();                           // 中止在跑的动作（协作退出，回复「被中止」）
+    // 20261029 ZJH 审核 A3-4：fire 抢到忙、还没交完工位的那一单也中止——交之前看见就不交（fire 回「被中止」），交的途中来的交完补一次
 
     using CompletionFn = std::function<void(const AsmCompletion&)>;
     int addListener(CompletionFn fn);       // 返回登记号
@@ -95,6 +96,9 @@ private:
     QString                       m_strBorrower;       // 20261012 ZJH Q6：借用者（空 = 没借出；借出时 m_bBusy 一直为真）
     AsmRequest                    m_reqRunning;        // 在跑的请求
     quint64                       m_nReqRunning = 0;   // 在跑的请求号（0 = 没有）
+    quint64                       m_nFireSeq = 0;      // 20261029 ZJH 审核 A3-4：fire 抢到忙的次数（认「正在交出」的是哪一次）
+    quint64                       m_nFiring = 0;       // 20261029 ZJH 审核 A3-4：抢到了忙、还没交完工位的那一次（0 = 没有）
+    bool                          m_bAbortPending = false;   // 20261029 ZJH 审核 A3-4：那一次交完之前来了中止（待中止）
     AsmCompletion                 m_last;              // 最近一次完成
     QVector<align::Pose>          m_vecResiduals;      // 20261011 ZJH Q3-T1：最近成功的复检 / 全流程的残差（最旧在前，至多 kResidualHistory）
     QHash<int, CompletionFn>      m_mapListeners;      // 监听者

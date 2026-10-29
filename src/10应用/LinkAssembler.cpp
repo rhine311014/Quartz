@@ -244,6 +244,8 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
             return false;
         }
         auto pExec = std::make_unique<link::RemoteExecutor>(def.strName, *pSlot->pWorker);
+        // 20261029 ZJH 审核 A3（README ⑧）：上报记录的完成时刻按这台从机那条链路的对时折成主机时钟（对时与执行器的 dispatch 都在这条链路线程上）
+        pExec->setTimeSync(pSlot->pTimeSync.get());
         // 20260914 ZJH HC10：主机从**自己那份**方案算这一站的指纹。从机那头从它自己那份算，
         // 心跳与记录上报上来，这里比——两边都不需要谁先推一次方案。
         // 记录上对不上就地丢弃（RemoteExecutor 里），丢了一条就走 noteFlowVersion 报一次
@@ -1229,12 +1231,18 @@ int LinkAssembler::sendControlToSlaves(const QString& strAction, int nMaxWaitMs)
     if (bStop) m_bReconcile = false;
     const qint64 nNowUs = foundation::nowUs();   // 20261019 ZJH Q13f 评审 B-M9：判「刚发过 Start」（与 tick 同一个时钟）
     std::vector<LinkSlot*> vecSent;               // 20261019 ZJH Q13f 评审 A-M8：发给了哪几条（第二轮只等它们，不再重判在线）
+    std::vector<quint64> vecDropBefore;           // 20261029 ZJH 审核 A3-6：与 vecSent 一一对应——入队前那条链路从待发队列里丢掉过几条
     for (auto& pSlot : m_vecLinks) {   // 20261018 ZJH 先全部入队（各链路线程并行送）
         if (!pSlot->pWorker || pSlot->pWorker->state() != link::SessionState::Online) continue;   // 20261018 ZJH 离线的不发（不补）
         if (bStop && slaveKnownIdle(pSlot->strName, nNowUs)) continue;   // 20261019 ZJH Q13f 评审 B-M9：已知停着、近来没发过 Start：不发
+        const quint64 nDrop0 = pSlot->pWorker->stats().nOutboxDropped;   // 20261029 ZJH 审核 A3-6：入队之前取一次（之后变了 = 队里有一条没发出去）
         QString strErr;   // 20261018 ZJH 发不出去的原因
-        if (sendControl(pSlot.get(), strAction, &strErr)) vecSent.push_back(pSlot.get());   // 20261018 ZJH 入队了
-        else QZ_LOGW("LinkAssembler", QStringLiteral("给从机 %1 发 %2 没发出去：%3").arg(pSlot->strName, strAction, strErr));   // i18n: skip（日志）
+        if (sendControl(pSlot.get(), strAction, &strErr)) {   // 20261018 ZJH 入队了
+            vecSent.push_back(pSlot.get());    // 20261029 ZJH 第二轮要等它
+            vecDropBefore.push_back(nDrop0);   // 20261029 ZJH 审核 A3-6：记下入队前的丢弃数
+        } else {   // 20261029 ZJH 入不了队（队列满 / 链路没起）：记一句
+            QZ_LOGW("LinkAssembler", QStringLiteral("给从机 %1 发 %2 没发出去：%3").arg(pSlot->strName, strAction, strErr));   // i18n: skip（日志）
+        }
     }
     if (vecSent.empty()) return 0;   // 20261018 ZJH 一台都没发：不用等
     QElapsedTimer t;            // 20261018 ZJH 共用一个截止
@@ -1242,9 +1250,16 @@ int LinkAssembler::sendControlToSlaves(const QString& strAction, int nMaxWaitMs)
     int nAcked = 0;             // 20261019 ZJH 应答了几台
     // 20261018 ZJH 再等各链路：出站队列送完、从机的应答追上最后发出去的那一帧（应答按序回，追上就说明 Stop 已经被收下）——
     // 只等到出站队列空还不够：停链路用 abort，对端还没读走的数据会被 RST 冲掉
-    for (LinkSlot* pSlot : vecSent) {   // 20261019 ZJH Q13f 评审 A-M8：只等第一轮发给了的
+    for (size_t i = 0; i < vecSent.size(); ++i) {   // 20261019 ZJH Q13f 评审 A-M8：只等第一轮发给了的
+        LinkSlot* pSlot = vecSent[i];                  // 20261029 ZJH 审核 A3-6：按下标取（要对上入队前的丢弃数）
         const int nLeft = qMax(0, nMaxWaitMs - static_cast<int>(t.elapsed()));   // 20261018 ZJH 还剩多少
         bool bDone = pSlot->pWorker->waitOutboxEmpty(nLeft);   // 20261018 ZJH 先等送出（Q13f 评审 A-I1：发完、序号记好才出队）
+        // 20261029 ZJH 审核 A3-6：队列空了不等于发出去了——其间有一条被链路线程丢掉（链路掉线），那可能就是这一条控制：lastQueuedSeq 不为它动，
+        // 再拿应答序号比会把没发出去的算成「收下了」。丢过就不算（宁可少算：被丢的也可能是排在它前面的别的命令）
+        if (bDone && pSlot->pWorker->stats().nOutboxDropped != vecDropBefore[i]) {
+            bDone = false;   // 20261029 ZJH 不算送到
+            QZ_LOGW("LinkAssembler", QStringLiteral("给从机 %1 的 %2 可能没发出去：链路掉线，待发队列里有命令被丢掉").arg(pSlot->strName, strAction));   // i18n: skip（日志）
+        }
         const quint32 nSeq = pSlot->pWorker->lastQueuedSeq();   // 20261018 ZJH 最后发出去的那一帧（Stop 或排在它后面的命令）
         while (bDone && pSlot->nLastAckSeq.load() < nSeq) {      // 20261018 ZJH 再等应答追上
             if (t.elapsed() >= nMaxWaitMs) {                     // 20261018 ZJH 到时限了

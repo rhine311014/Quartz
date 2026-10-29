@@ -267,6 +267,7 @@ void AsmRobotListener::handleLine(const QByteArray& line) {
     }
     quint64 nReq = 0;                 // 20261012 ZJH 请求号
     AsmErr eErr = AsmErr::None;       // 20261012 ZJH 没接的原因码
+    if (m_fnBeforeFire) m_fnBeforeFire();   // 20261029 ZJH 审核 A3-4：只给用例（在这个窗口里造拆工位的时序）
     if (!m_pHub->fire(req, &nReq, &eErr, &strWhy)) {
         QZ_LOGW("Assembly", QStringLiteral("机器人请求没接：%1（%2）").arg(strWhat, strWhy));   // i18n: skip（日志）
         replyNg(strCmd, eErr == AsmErr::None ? AsmErr::Config : eErr, req.nPartNo, strWhat);   // 20261012 ZJH 忙 / 品种越界 / 配置错
@@ -278,6 +279,12 @@ void AsmRobotListener::handleLine(const QByteArray& line) {
     m_nPart = req.nPartNo;
     m_phase = Phase::Busy;
     m_bBusy.store(true);
+    // 20261029 ZJH 审核 A3-4（同数字 I/O 触发 Q13e 评审 A-M7）：过了「拆工位中」检查之后、交中枢之前，拆工位的人恰好 quiesce + 中止了中枢——
+    // 那一刻还没有在跑的请求，中止落空，这一单会照跑。交出去之后再看一次：已在拆就当场中止它（完成会回「被中止」，照常回 NG 12）
+    if (m_bQuiesce.load()) {
+        QZ_LOGW("Assembly", QStringLiteral("机器人请求刚交出去就遇上拆工位：当场中止（%1）").arg(strWhat));   // i18n: skip（日志）
+        m_pHub->abort();      // 20261029 ZJH 中止在跑的这一单
+    }
     QMutexLocker lock(&m_mutex);
     m_strLast = QCoreApplication::translate("AsmRobotListener", "%1 %2 → 在做").arg(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")), strWhat);
 }
