@@ -18,6 +18,7 @@
 #include "ButtonTone.h"   // 20260925 ZJH B4：按钮语气（预览琥珀 / 单帧主色）
 #include <QStyle>             // 20260907 ZJH U1-c Task 2：refreshViewModeStyle() 里 style()->unpolish/polish 触发 QSS [primary] 选择器重新匹配
 #include <QTimer>             // 20260913 ZJH H2 P2：showSpcHint() 的 8 秒自动消失用成员定时器 m_pTimerSpcHint（非 QTimer::singleShot，见下方构造处注释）
+#include <QResizeEvent>       // 20261029 ZJH P3 终审修 F1：宽度变了重选收字级别
 
 namespace quartz::ui {
 
@@ -42,6 +43,9 @@ void makeIconOnly(QPushButton* pBtn, const char* szIcon, const QString& strName,
     if (pBtn->toolTip().isEmpty()) pBtn->setToolTip(strName);    // 20261028 ZJH 已有更长的说明就留着
     pBtn->setProperty("ghost", true);                            // 20261028 ZJH 样式表 [ghost="true"]：透明底
 }
+
+constexpr int kMaxCompact = 2;        // 20261029 ZJH P3 终审修 F1：收字最多两级（见头文件 compactLevel）
+constexpr int kChipComfortPx = 160;   // 20261029 ZJH 会让路的条先省略到这么宽（逻辑像素），再收按钮上的字
 
 // 20261028 ZJH 图标加字的按钮
 void setTextIcon(QPushButton* pBtn, const char* szIcon, IconTone tone = IconTone::Text) {
@@ -430,6 +434,107 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     refreshRunChip();
     refreshThemeGlyph();
     refreshViewModeStyle();   // 20260907 ZJH 缺省选中「实时」段也要立刻上 primary 色，不等第一次点击
+
+    // 20261029 ZJH P3 终审修 F1：登记能收字的按钮。1 级 = 调机态页面入口与「编辑流程」「模板设置」（调机态最占宽的一批，先收）；
+    // 2 级 = 其余字样固定的带字按钮。启停（启动 / 停止）与视图模式（实时 / 单帧 / 预览）字样会变、又是最常按的，不收
+    for (QPushButton* pB : {m_pBtnPageWork, m_pBtnPageTpl, m_pBtnDevice, m_pBtnAlign, m_pBtnCalib, m_pBtnUiEdit, m_pBtnEditFlow, m_pBtnNodeSetup})
+        addCollapsible(pB, 1);   // 20261029 ZJH 第 1 级
+    for (QPushButton* pB : {m_pBtnRunMode, m_pBtnSetupMode, m_pBtnSingle, m_pBtnNextFrame, m_pBtnNewSolution})
+        addCollapsible(pB, 2);   // 20261029 ZJH 第 2 级
+}
+
+// ---- 20261029 ZJH P3 终审修 F1：按宽度收字（见头文件） ----
+
+void TopBar::addCollapsible(QPushButton* pBtn, int nStage) {
+    Collapsible c;                // 20261029 ZJH 这一颗
+    c.pBtn = pBtn;                // 20261029 ZJH 按钮
+    c.strName = pBtn->text();     // 20261029 ZJH 名字 = 此刻按钮上的字（构造时都带字）
+    c.nStage = nStage;            // 20261029 ZJH 第几级收
+    pBtn->setAccessibleName(c.strName);                     // 20261029 ZJH 无障碍名一直是名字（收了字读屏、用例照样按它找）
+    if (pBtn->toolTip().isEmpty()) pBtn->setToolTip(c.strName);   // 20261029 ZJH 没有更长的说明：悬停至少写名字
+    m_vecCollapsible.push_back(c);   // 20261029 ZJH 登记
+}
+
+int TopBar::textSaving(const Collapsible& c) const {
+    // 20261029 ZJH 字宽：QPushButton::sizeHint 带字时比只留图标多出的正好是这串字的宽（图标与字的间隔算在图标那头）
+    const int nTextOnly = c.pBtn->fontMetrics().size(Qt::TextShowMnemonic, c.strName).width();
+    // 20261029 ZJH 两头都量过：用实测（底层样式给带字按钮设了最小宽时，实测比字宽大）
+    if (c.nTextW > 0 && c.nIconW > 0) return qMax(0, c.nTextW - c.nIconW);
+    return nTextOnly;   // 20261029 ZJH 只量过一头：按字宽估（套了全局样式表时就是准的）
+}
+
+int TopBar::comfortWidth() const {
+    const QLayout* pLay = layout();   // 20261029 ZJH 顶栏的横排
+    if (!pLay) return 0;              // 20261029 ZJH 防御：没有布局
+    const QMargins m = pLay->contentsMargins();   // 20261029 ZJH 左右边距
+    int nW = m.left() + m.right();   // 20261029 ZJH 累计宽（从边距起）
+    int nCount = 0;                  // 20261029 ZJH 露面的项数（算间隔用）
+    for (int i = 0; i < pLay->count(); ++i) {
+        QLayoutItem* pItem = pLay->itemAt(i);
+        if (!pItem || pItem->isEmpty()) continue;   // 20261029 ZJH 藏着的部件、弹簧都不占宽
+        int nItemW = pItem->minimumSize().width();  // 20261029 ZJH 这一项最窄能到多少
+        // 20261029 ZJH 会让路的条：不让到 kChipComfortPx 以下（本来就比它短的按本来的宽）——先收按钮上的字，再让条省略
+        if (dynamic_cast<ElidedChip*>(pItem->widget())) nItemW = qMax(nItemW, qMin(pItem->sizeHint().width(), kChipComfortPx));
+        nW += nItemW;   // 20261029 ZJH 累计
+        ++nCount;       // 20261029 ZJH 多一项
+    }
+    return nW + pLay->spacing() * qMax(0, nCount - 1);   // 20261029 ZJH 加上项与项之间的间隔
+}
+
+void TopBar::updateCompact() {
+    if (m_bApplyingCompact || !layout()) return;   // 20261029 ZJH 换字引起的重排不重选；没有布局不管
+    // 20261029 ZJH 先记下各按钮此刻那一头的实测宽（带字的记带字宽、收了字的记图标宽）——之后放字 / 收字用实测，不靠估，不会来回跳
+    for (Collapsible& c : m_vecCollapsible) {
+        const int nW = c.pBtn->sizeHint().width();   // 20261029 ZJH 此刻的宽（藏着也量得出）
+        if (c.pBtn->text().isEmpty()) c.nIconW = nW;  // 20261029 ZJH 收着字：图标宽
+        else c.nTextW = nW;                           // 20261029 ZJH 带着字：带字宽
+    }
+    // 20261029 ZJH 全带字时要的宽 = 此刻要的宽 + 已经收掉的那些（露面的）字宽——与此刻在第几级无关，所以选出来的级别不会来回跳
+    int nFull = comfortWidth();
+    for (const Collapsible& c : m_vecCollapsible) {
+        if (c.nStage <= m_nCompact && c.pBtn->isVisibleTo(this)) nFull += textSaving(c);   // 20261029 ZJH 已收的加回去
+    }
+    // 20261029 ZJH 从 0 级起往上收，收到放得下（或收满）为止
+    int nLevel = 0;   // 20261029 ZJH 选中的级别
+    int nNeed = nFull;   // 20261029 ZJH 这一级要的宽
+    while (nNeed > width() && nLevel < kMaxCompact) {
+        ++nLevel;   // 20261029 ZJH 再收一级
+        for (const Collapsible& c : m_vecCollapsible) {
+            if (c.nStage == nLevel && c.pBtn->isVisibleTo(this)) nNeed -= textSaving(c);   // 20261029 ZJH 这一级收掉的字宽
+        }
+    }
+    if (nLevel != m_nCompact) applyCompact(nLevel);   // 20261029 ZJH 级别变了才换字
+}
+
+void TopBar::applyCompact(int nLevel) {
+    m_bApplyingCompact = true;   // 20261029 ZJH 换字期间不重选（setText 会排一次重排）
+    for (const Collapsible& c : m_vecCollapsible) {
+        const QString strWant = c.nStage <= nLevel ? QString() : c.strName;   // 20261029 ZJH 这一级收它就不写字
+        if (c.pBtn->text() != strWant) c.pBtn->setText(strWant);              // 20261029 ZJH 变了才写
+    }
+    m_nCompact = nLevel;          // 20261029 ZJH 记下级别
+    m_bApplyingCompact = false;   // 20261029 ZJH 换完
+}
+
+QSize TopBar::minimumSizeHint() const {
+    QSize sz = QWidget::minimumSizeHint();   // 20261029 ZJH 此刻这一级的布局最小值（会让路的条按最短算）
+    int nSave = 0;                           // 20261029 ZJH 还能收掉的字宽
+    for (const Collapsible& c : m_vecCollapsible) {
+        if (c.nStage > m_nCompact && c.pBtn->isVisibleTo(this)) nSave += textSaving(c);   // 20261029 ZJH 露面、还带着字的
+    }
+    sz.setWidth(qMax(0, sz.width() - nSave));   // 20261029 ZJH 全收之后的宽
+    return sz;   // 20261029 ZJH 交回顶栏能让到的最窄
+}
+
+bool TopBar::event(QEvent* pEvent) {
+    const bool bHandled = QWidget::event(pEvent);   // 20261029 ZJH 先照常处理（LayoutRequest 到这里时布局已重算）
+    if (pEvent->type() == QEvent::LayoutRequest) updateCompact();   // 20261029 ZJH 按钮显隐 / 条换字之后重选级别
+    return bHandled;   // 20261029 ZJH 交回基类的处理结果
+}
+
+void TopBar::resizeEvent(QResizeEvent* pEvent) {
+    QWidget::resizeEvent(pEvent);   // 20261029 ZJH 先照常处理
+    updateCompact();                // 20261029 ZJH 宽度变了重选级别
 }
 
 void TopBar::setVersionText(const QString& strText) {

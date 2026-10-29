@@ -429,6 +429,13 @@ public slots:   // 20261007 ZJH 回到原来的槽段
 
 protected:
     void closeEvent(QCloseEvent* pEvent) override;   // 20260904 ZJH 关窗自动存（设计 §6.5）
+    // 20261029 ZJH P3 终审修 F1（用户 10-29「退出键出屏幕了」）：上面那道兜底 09-22 起**从没生效**——顶层窗口的最小尺寸由 Qt 的
+    // QLayout::activate 按布局自己的 totalMinimumSize() 写进去，不调本类重写的 minimumSizeHint()。改成：主布局不再自己定最小尺寸
+    // （SetNoConstraint），本类在布局重算（LayoutRequest）与露面（Show）之后把钳过的最小尺寸写回去；超出屏幕的行在自己那一行里挤 / 截
+    bool event(QEvent* pEvent) override;
+
+private:
+    void applyWindowMinimum();   // 20261029 ZJH P3 终审修 F1：把钳过（不超过所在屏可用区）的最小尺寸写回窗口；没变不写
 
 private slots:
     void onStationSelected(const QString& strStation);

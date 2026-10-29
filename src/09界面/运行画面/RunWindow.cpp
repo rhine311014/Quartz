@@ -456,6 +456,9 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     pMainLayout->addWidget(m_pLinkStrip, 0);
     pMainLayout->addWidget(m_pFooter, 0);
     setCentralWidget(pCentral);
+    // 20261029 ZJH P3 终审修 F1：主布局不再自己定窗口最小尺寸（缺省 SetDefaultConstraint 会把布局的最小宽原样写进窗口、绕过下面的屏幕钳）——
+    // 改由 event() 在每次布局重算之后写钳过的那份（见 applyWindowMinimum）
+    layout()->setSizeConstraint(QLayout::SetNoConstraint);   // 20261029 ZJH 布局不自己写窗口最小尺寸
     // 20260907 ZJH 本类不调 statusBar()：QMainWindow::statusBar() 首次调用即懒建一条原生状态栏，五区布局已经有
     // StatusFooter 专职做这件事，绝不能让两条"状态栏"同时存在——干脆一次都不调，这条原生状态栏全程不会被创建
 
@@ -2828,6 +2831,20 @@ QSize RunWindow::minimumSizeHint() const {
     // 且要 availableGeometry 而不是 geometry——后者不扣任务栏，钳出来的窗口下沿会被任务栏盖住
     const QScreen* pScr = screen();
     return clampWindowMinimum(szWant, pScr ? pScr->availableGeometry().size() : QSize());
+}
+
+// 20261029 ZJH P3 终审修 F1：见头文件。LayoutRequest 到这里时主布局已经重算过（QApplication 先交给布局再交给 event），
+// 此刻读 minimumSizeHint 拿到的是新的布局最小值再钳过；Show 那一刻补一次（第一次露面的布局走 setVisible 里的 activate，不经事件）
+bool RunWindow::event(QEvent* pEvent) {
+    const bool bHandled = QMainWindow::event(pEvent);   // 20261029 ZJH 先照常处理
+    // 20261029 ZJH 布局重算或露面之后：写回钳过的最小尺寸
+    if (pEvent->type() == QEvent::LayoutRequest || pEvent->type() == QEvent::Show) applyWindowMinimum();
+    return bHandled;   // 20261029 ZJH 交回基类的处理结果
+}
+
+void RunWindow::applyWindowMinimum() {
+    const QSize szMin = minimumSizeHint();            // 20261029 ZJH 布局最小值，已按所在屏可用区钳过
+    if (minimumSize() != szMin) setMinimumSize(szMin);   // 20261029 ZJH 变了才写（setMinimumSize 会再排一次布局）
 }
 
 void RunWindow::applyPanels() {

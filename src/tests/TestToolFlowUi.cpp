@@ -18,6 +18,7 @@
 #include "RecordView.h"          // 修正轮：喂一条在线记录
 #include "ToolConnect.h"         // 修正轮：取候选字段
 #include "FlowEditController.h"  // 被测：编辑器
+#include "ImageBinding.h"        // 20261029 ZJH P3 终审修 F2：比有效输入图（effectiveImageFrom）
 #include "Logger.h"              // 子进程日志写临时目录
 #include "Paths.h"               // 子进程根目录
 #include "PermGuard.h"           // 工程师登录
@@ -186,7 +187,8 @@ int scenarioEdit(const QString& strRoot) {
     FlowEditController* pEd = pRig->pEditor.get();
     QString strWhy;
     // 20261011 ZJH ① 插入：接在位置修正下面、自动连图、选中、进方案
-    const QString strNew = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("位置修正"), &strWhy);
+    // 20261029 ZJH P3 终审修 F2 起插入缺省接进链里；本场景要一把与卡尺、斑点并排的新卡尺（④⑧ 靠它不在判定上游），走并列分支（接链见场景 splice）
+    const QString strNew = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("位置修正"), &strWhy, true);
     pump(100);
     expect(!strNew.isEmpty(), "insert returns the new name", strWhy);
     std::printf("info inserted=%s\n", qPrintable(strNew));
@@ -506,7 +508,7 @@ int scenarioFixes(const QString& strRoot) {
     pump(100);
     QString strWhy;
     // 20261011 ZJH ── I1：插入之后视图马上画出锚点那条边，工作区马上有基准卡片
-    const QString strBlob2 = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), QStringLiteral("位置修正"), &strWhy);
+    const QString strBlob2 = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), QStringLiteral("位置修正"), &strWhy, true);   // 20261029 ZJH 并列（与卡尺、斑点并排）
     expect(!strBlob2.isEmpty(), "insert a second blob", strWhy);
     expect(pView->hasEdge(QStringLiteral("位置修正"), strBlob2), "view shows the anchor edge right after insert");
     expect(pWs->cardNodes(0).contains(QStringLiteral("位置修正")), "workspace shows the base card right after insert", pWs->cardNodes(0).join(QLatin1Char(',')));
@@ -572,7 +574,7 @@ int scenarioFixes(const QString& strRoot) {
     pWs->cancelNumberEdit();
     pump(50);
     // 20261011 ZJH ── I2：源已在上游时改接输入图，改动进方案
-    const QString strPre = pEd->insertTool(QStringLiteral("Preprocess"), QStringLiteral("预处理"), QStringLiteral("图像源"), &strWhy);
+    const QString strPre = pEd->insertTool(QStringLiteral("Preprocess"), QStringLiteral("预处理"), QStringLiteral("图像源"), &strWhy, true);   // 20261029 ZJH 并列（下一句才让它到卡尺上游）
     pump(100);
     expect(pEd->addTrigger(strPre, QStringLiteral("卡尺"), &strWhy), "make preprocess upstream of the caliper", strWhy);
     pump(100);
@@ -642,7 +644,7 @@ int scenarioBranch(const QString& strRoot) {
     FlowEditController* pEd = pRig->pEditor.get();
     QString strWhy;
     // 20261011 ZJH ① 插一个条件到形状匹配下面
-    const QString strGate = pEd->insertTool(QStringLiteral("Condition"), QStringLiteral("条件"), QStringLiteral("形状匹配"), &strWhy);
+    const QString strGate = pEd->insertTool(QStringLiteral("Condition"), QStringLiteral("条件"), QStringLiteral("形状匹配"), &strWhy, true);   // 20261029 ZJH 并列（条件挂在旁边，两支下面再接）
     pump(100);
     expect(!strGate.isEmpty(), "insert a condition", strWhy);
     const auto fnLiveBranch = [pRig](const QString& a, const QString& b) -> QString {   // 20261011 ZJH 方案里这条边的分支（没有边 = "<none>"）
@@ -1214,7 +1216,7 @@ int scenarioTouch(const QString& strRoot) {
     auto fnEff = [pRig](const QString& strNode, const char* szKey) { return effParam(pRig, strNode, szKey); };   // 20261012 ZJH 实际用的值
     QString strWhy;
     // 20261012 ZJH Q5 评审 A-5：取样用的卡尺接在图像源下（首前驱链上没有发基准的节点，没试跑也能取样）；原来那把「卡尺」接在位置修正下、跟着基准走
-    const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy);
+    const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy, true);   // 20261029 ZJH 并列（不进主链）
     pump(100);
     expect(!strCal.isEmpty() && pRig->live().node(strCal) != nullptr, "a caliper under the image source", strCal + QStringLiteral(" ") + strWhy);
     // 20261012 ZJH ① 不支持的工具：按钮灰、说原因、开不了（20261021 ZJH Q16b：斑点能取样了，换成判定）
@@ -1401,9 +1403,9 @@ int scenarioTouch(const QString& strRoot) {
         pump(50);
     }
     // 20261012 ZJH ⑫ Q5 评审 A-4：读派生图（预处理输出）的卡尺——没试跑过开不了取样（画面上的底图不是它读的那张，阈值与极性会量错），说要先试跑
-    const QString strPre = pEd->insertTool(QStringLiteral("Preprocess"), QStringLiteral("预处理"), QStringLiteral("图像源"), &strWhy);
+    const QString strPre = pEd->insertTool(QStringLiteral("Preprocess"), QStringLiteral("预处理"), QStringLiteral("图像源"), &strWhy, true);   // 20261029 ZJH 并列（不进主链）
     pump(100);
-    const QString strCalPre = strPre.isEmpty() ? QString() : pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strPre, &strWhy);
+    const QString strCalPre = strPre.isEmpty() ? QString() : pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strPre, &strWhy, true);   // 20261029 ZJH 挂在预处理下面
     pump(100);
     expect(!strPre.isEmpty() && !strCalPre.isEmpty(), "a caliper below a preprocess", strPre + QStringLiteral(" / ") + strCalPre + QStringLiteral(" ") + strWhy);
     const QString strPreKey = strPre + QStringLiteral(".image");   // 20261012 ZJH 预处理的输出图键
@@ -1590,7 +1592,7 @@ int scenarioRoiBase(const QString& strRoot) {
     expect(std::fabs(fnCol(kCal) - 150.0) < 1e-3, "again in the reference frame (250 − 100)", QString::number(fnCol(kCal)));
     // 20261026 ZJH ④ 接在图像源下的卡尺不跟定位：画在哪写哪
     QString strWhy;
-    const QString strPlain = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy);
+    const QString strPlain = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy, true);   // 20261029 ZJH 并列（不进主链、不跟定位）
     pump(150);
     expect(!strPlain.isEmpty(), "a caliper under the image source", strWhy);
     pEd->focusNode(QString::fromLatin1(kSt), strPlain);
@@ -3753,6 +3755,93 @@ int scenarioTrain(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261029 ZJH P3 终审修 F2（用户 10-29「新加工具只能在末尾，不能在中插入」）场景 splice：
+// 台架流程 图像源 → 形状匹配 → 位置修正 → {卡尺, 斑点} → 判定
+int scenarioSplice(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261029 ZJH 故意不释放（子进程收尾一把杀）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261029 ZJH 编辑器
+    const auto draft = [pEd]() -> const qv::Flow& { return pEd->draftModel().flow(); };   // 20261029 ZJH 草稿流程
+    QString strWhy;   // 20261029 ZJH 拒绝的原因
+    const QString strSrc = QStringLiteral("图像源");
+    const QString strShape = QStringLiteral("形状匹配");
+    const QString strFix = QStringLiteral("位置修正");
+    const QString strCal = QStringLiteral("卡尺");
+    const QString strBlob = QStringLiteral("斑点");
+    // 20261029 ZJH ① 插在一条链中间（出图的预处理）：图像源 → 预处理 → 形状匹配，原位换线（形状匹配的前驱只有它）、形状匹配改读预处理的图
+    // 20261029 ZJH 形状匹配原来读的图（有效值：没写按规格缺省——跨过一次应用再撤销时命令把旧有效值显式写回，比字面会误报）
+    const auto fnEffImg = [pRig, pEd](const QString& strNode) {
+        const qv::FlowNode* p = pEd->draftModel().flow().node(strNode);   // 20261029 ZJH 草稿里的节点
+        return p ? quartz::ui::effectiveImageFrom(pRig->registry, *p) : QString();
+    };
+    const QString strShapeImg0 = fnEffImg(strShape);
+    const QString strPre = pEd->insertTool(QStringLiteral("Preprocess"), QStringLiteral("预处理"), strSrc, &strWhy);
+    pump(150);
+    expect(!strPre.isEmpty(), "preprocess inserted", strWhy);
+    expect(draft().predecessors(strShape) == QStringList{strPre}, "the old successor now hangs below the new tool (in place)",
+           draft().predecessors(strShape).join(QLatin1Char(',')));
+    expect(draft().predecessors(strPre) == QStringList{strSrc} && !pRig->draftEdge(strSrc, strShape), "anchor -> new, the old anchor -> successor edge is gone");
+    expect(pEd->draftModel().imageInputOf(strShape) == strPre + QStringLiteral(".image"), "the successor reads the new tool's output image",
+           pEd->draftModel().imageInputOf(strShape));
+    expect(pRig->liveEdge(strSrc, strPre) && pRig->liveEdge(strPre, strShape) && !pRig->liveEdge(strSrc, strShape), "the splice reaches the solution");
+    // 20261029 ZJH ② 一步撤销全回去（线、图）；重做再来
+    pEd->undoRedo(true);
+    pump(150);
+    expect(draft().node(strPre) == nullptr && pRig->draftEdge(strSrc, strShape) && fnEffImg(strShape) == strShapeImg0,
+           "one undo restores the edge and the image input", fnEffImg(strShape) + QStringLiteral(" vs ") + strShapeImg0);
+    expect(pRig->liveEdge(strSrc, strShape) && pRig->live().node(strPre) == nullptr, "undo reaches the solution");
+    pEd->undoRedo(false);
+    pump(150);
+    expect(pRig->draftEdge(strPre, strShape) && !pRig->draftEdge(strSrc, strShape), "redo splices again");
+    // 20261029 ZJH ③ 锚点分了两支：新工具（不出图的卡尺）接管两个后继；后继读的图不变
+    const QString strCalImg0 = fnEffImg(strCal);   // 20261029 ZJH 卡尺原来读的图（有效值）
+    const QString strCal2 = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strFix, &strWhy);
+    pump(150);
+    expect(!strCal2.isEmpty(), "caliper inserted below a fan-out", strWhy);
+    expect(draft().predecessors(strCal) == QStringList{strCal2} && draft().predecessors(strBlob) == QStringList{strCal2},
+           "the new tool takes over both successors");
+    expect(!pRig->draftEdge(strFix, strCal) && !pRig->draftEdge(strFix, strBlob) && draft().predecessors(strCal2) == QStringList{strFix}, "anchor keeps only the new tool");
+    expect(fnEffImg(strCal) == strCalImg0, "a tool without an output image leaves the successor's image alone", fnEffImg(strCal));
+    // 20261029 ZJH ③b 汇合处原位换线：判定的前驱是 {卡尺, 斑点}，插在卡尺后面——新工具占卡尺原来的下标（首前驱定基准与连图继承，追加到末尾就换了首前驱）
+    const QString strJudge = QStringLiteral("判定");
+    expect(draft().predecessors(strJudge).first() == strCal, "judge's first predecessor is the caliper before the insert", draft().predecessors(strJudge).join(QLatin1Char(',')));
+    const QString strMid = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strCal, &strWhy);
+    pump(150);
+    expect(!strMid.isEmpty() && draft().predecessors(strJudge) == QStringList{strMid, strBlob}, "the new tool takes the caliper's place among judge's predecessors",
+           draft().predecessors(strJudge).join(QLatin1Char(',')));
+    // 20261029 ZJH ④ 并列分支（右键「插入并列分支」那条路）：不接管
+    const QString strSide = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strShape, &strWhy, true);
+    pump(150);
+    expect(!strSide.isEmpty() && draft().predecessors(strSide) == QStringList{strShape} && draft().predecessors(strFix) == QStringList{strShape},
+           "a branch insert hangs beside the old successor", strWhy);
+    // 20261029 ZJH ⑤ 条件后面：新开一支（条件的支由工作区挑，不接管）
+    const QString strCond = pEd->insertTool(QStringLiteral("Condition"), QStringLiteral("条件"), QStringLiteral("判定"), &strWhy);
+    const QString strSendA = pEd->insertTool(QStringLiteral("SendResult"), QStringLiteral("发送结果"), strCond, &strWhy);
+    const QString strSendB = pEd->insertTool(QStringLiteral("SendResult"), QStringLiteral("发送结果"), strCond, &strWhy);
+    pump(150);
+    expect(!strSendB.isEmpty() && draft().predecessors(strSendA) == QStringList{strCond} && draft().predecessors(strSendB) == QStringList{strCond},
+           "inserting after a condition opens another branch", strWhy);
+    // 20261029 ZJH ⑥ 拖放落点：方框上 = 它；两个方框之间的空隙 = 上面那个；上方没有方框的空白 = 空（插到最后）
+    ToolFlowView* pView = pEd->toolFlowView();   // 20261029 ZJH 工具流程面板
+    const QRectF rcPre = pView->boxOf(strPre);     // 20261029 ZJH 预处理的方框
+    const QRectF rcShape = pView->boxOf(strShape); // 20261029 ZJH 形状匹配的方框（在它正下方）
+    expect(!rcPre.isEmpty() && rcShape.top() > rcPre.bottom(), "preprocess sits above shape match");
+    const QPointF ptGap(rcPre.center().x(), (rcPre.bottom() + rcShape.top()) / 2.0);   // 20261029 ZJH 两者之间的空隙
+    expect(pView->insertAnchorAt(rcShape.center()) == strShape, "a drop on a box anchors on it", pView->insertAnchorAt(rcShape.center()));
+    expect(pView->insertAnchorAt(ptGap) == strPre, "a drop in the gap anchors on the box above", pView->insertAnchorAt(ptGap));
+    const QRectF rcSrc = pView->boxOf(strSrc);     // 20261029 ZJH 图像源（最上面那个）
+    expect(pView->insertAnchorAt(QPointF(rcSrc.center().x(), rcSrc.top() - 10.0)).isEmpty(), "above the first box: no anchor (append)");
+    // 20261029 ZJH 流程侧面远处的空白（上方没有方框压着）：也是插到最后
+    expect(pView->insertAnchorAt(QPointF(rcShape.right() + 3000.0, rcShape.center().y())).isEmpty(), "far to the side: no anchor (append)");
+    // 20261029 ZJH 拖进空隙落下：插在预处理与形状匹配之间
+    pView->dropToolAt(QStringLiteral("Blob"), ptGap);
+    pump(150);
+    const QStringList lstPredShape = draft().predecessors(strShape);   // 20261029 ZJH 形状匹配此刻的前驱
+    expect(lstPredShape.size() == 1 && lstPredShape.first() != strPre && draft().predecessors(lstPredShape.first()) == QStringList{strPre},
+           "a drop in the gap lands between the two boxes", lstPredShape.join(QLatin1Char(',')));
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -3798,6 +3887,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("roibase")) nRc = scenarioRoiBase(strRoot);       // 20261026 ZJH P2-d2 画框按定位基准换算
     else if (strScenario == QStringLiteral("samples")) nRc = scenarioSamples(strRoot);       // 20261027 ZJH A3-a3b 样本库
     else if (strScenario == QStringLiteral("train")) nRc = scenarioTrain(strRoot);           // 20261027 ZJH A4 送去训练 / 部署 / 退回
+    else if (strScenario == QStringLiteral("splice")) nRc = scenarioSplice(strRoot);         // 20261029 ZJH P3 终审修 F2 中间插入
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -3967,4 +4057,13 @@ TEST_CASE("A4-a4c train section: greyed below the gate, while the line runs (loc
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS train")));
+}
+
+// 20261029 ZJH P3 终审修 F2：插在中间接进链里（原位换线、出图的新工具让后继改读它的图、一步撤销）；分两支时接管全部后继；并列分支与条件后面不接管；拖进两个方框之间的空隙插在两者之间
+TEST_CASE("P3-fix splice insert: inserting below a tool splices into the chain in place with the successor reading a new output image and one undo; a fan-out is taken over; a branch insert and a condition do not take over; a drop in the gap between two boxes lands between them") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("splice"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS splice")));
 }

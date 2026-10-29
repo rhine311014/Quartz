@@ -2,6 +2,19 @@
 
 ## [2026-10-29]
 
+### 09:25 - 终审修 F2：工具可插在中间
+- **修改文件**: `src/09界面/编辑器/FlowCanvas.h/.cpp`（新增 takeOverSuccessors）, `编辑器/FlowEditController.h/.cpp`（insertTool 接链 + bBranch、顶栏提示、并列分支接线）, `工具流程/ToolFlowView.h/.cpp`（拖进空隙定锚点、拖动插入线、右键「插入并列分支」）, `resources/i18n/quartz_en.ts`, 用例 `TestToolFlowUi.cpp`（新场景 splice；edit / fixes / touch 等原意并排的插入改走并列分支）、`TestAsmUi.cpp`（扇出 / 并排的插入改走并列分支）
+- **修改类型**: 修改
+- **修改内容**: 用户终审「新加工具只能在末尾，不能在中插入」。原来插在 A 后面只是从 A 再拉一支（A→B 旁边多一个 A→新），拖到两个卡片之间的空隙算空白、插到最后。改成：插在 A 后面接进链里——A 的普通出线原位换成 新→B（B 的前驱下标不动：首前驱定基准与连图继承），后继的输入图按上移 / 下移同一规则跟上（用户 10-29 裁定：新工具出图就改读它的，不出图不动）；A 分了几支就全接管；A 是条件时照旧新开一支（条件的支在工作区挑）；连进锁着节点的线留在 A 上；同一个撤销宏，一次 Ctrl+Z 全撤，顶栏说插在谁前面、几个后继改读了图。拖放：落在方框上 = 插在它后面，落在两个方框之间 = 插在两者之间，正上方没有方框的空白 = 最后；拖动中在落点通道画主色插入线。右键多一项「插入并列分支」保留原来那种并排挂法（方案外的小补充：不然接链之后没有办法再并排挂工具）
+- **关联功能**: 调机态工具流程（检测工位两栏免连线）
+- **闸门（F1 + F2 一起）**: 全目标构建 0 警告；全量 4678 例 ×2 全绿；变异 18 处 17 红（a2「主布局不设 SetNoConstraint」等价：第一次露面后窗口已有显式最小尺寸，缺省约束本来就保留显式值；留着是为第一次排布就不撑）；i18n 未译 0 漏包 0；节点健康 PASS。F1、F2 的用例改在同一个文件里（TestAsmUi 既有 fitscreen 又有并列分支改写），合成一个本地提交
+
+### 09:20 - 终审修 F1：窗口与顶栏不出屏
+- **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`（event + applyWindowMinimum、主布局 SetNoConstraint）, `运行画面/TopBar.h/.cpp`（按宽度两级收字、minimumSizeHint、event / resizeEvent）, 用例 `TestAsmUi.cpp`（新场景 fitscreen）
+- **修改类型**: 修改
+- **修改内容**: 用户终审「尺寸格式不对，退出键出屏幕了」。实测开机窗口 = 屏幕（2560×1600），进调机后顶栏多出六个图标加字的页面入口 + 撤销重做（离屏量 1310 逻辑像素，真机字体样式下更宽），窗口被最小宽撑出屏幕、切回生产也不缩。根因两层：① 09-22 那道「最小尺寸不超过屏幕」写在重写的 minimumSizeHint 里，而顶层窗口的最小尺寸是 QLayout::activate 按布局 totalMinimumSize 写的、不调它——从没生效；② P3 顶栏加字后调机态顶栏超过 150% 屏的 1706。修：主布局 SetNoConstraint，RunWindow 在 LayoutRequest / Show 后写钳过的最小尺寸（任何一行撑宽都不再撑出窗口）；顶栏按宽度让路——先让会让路的条省略到 160，再 1 级收页面入口与「编辑流程」「模板设置」的字、2 级收其余字样固定的带字按钮（名字留在悬停与无障碍名），宽度够时照旧图标加字；收字级别按「全带字要的宽」选，量过的用实测，不来回跳。顶栏最窄 1069（原 1310），1280 宽退出键整颗可见；调机选中卡尺时中央区最小宽 1144 < 1706
+- **关联功能**: 运行画面顶栏、窗口兜底
+
 ### 02:15 - P3-z 终审评审与收尾
 - **修改文件**: `src/09界面/主题/`（Theme.cpp、QuartzStyle.h/.cpp、Icons.h/.cpp、IconNames.h、UiMetrics.h、ThemedWidgets.h/.cpp、ThemeTokens.h、ThemedStyle.h）, `运行画面/`（RunWindow.cpp、TopBar.cpp、LineStateView.h/.cpp、ElidedChip.h/.cpp、StationTile.cpp、CheckItemRows.h/.cpp、CheckItemTable.cpp、ViewGeometry.h/.cpp、HalconView.cpp、StatusFooter.cpp 等）, `编辑器/`（ToolBox.h/.cpp、FlowListView.cpp、PreviewStrip.cpp）, `工具目录/ToolCatalog.h/.cpp`, `统计/SpcChart.h/.cpp`, `节点设置/NodeSetupBar.cpp`, `布局/UiDesignerPage.h/.cpp`, `标定页/CalibWizard.h/.cpp`, `工具流程/ToolWorkspace.cpp`, `图像视图/ViewToolBar.cpp`, `src/09界面/README.md`, `resources/i18n/quartz_en.ts`, 用例 `TestUiDesignerUi.cpp`（场景 p3z）、`TestTheme.cpp`、`TestIcons.cpp`、`TestSpcMath.cpp`、`TestViewGeometry.cpp`、`TestLineStateView.cpp`、`TestCheckItemRows.cpp`、`TestSourceRules.cpp`、`TestUiP1.cpp` 等
 - **修改类型**: 修改

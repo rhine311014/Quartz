@@ -1609,6 +1609,45 @@ bool FlowCanvas::reorderInChain(const QString& strName, bool bUp) {
     return true;
 }
 
+// 20261029 ZJH P3 终审修 F2：见头文件
+int FlowCanvas::takeOverSuccessors(const QString& strFrom, const QString& strNew, int* pRebound) {
+    if (pRebound) *pRebound = 0;   // 20261029 ZJH 先当没改绑
+    if (!m_pModel) return 0;       // 20261029 ZJH 防御：没有模型
+    const vision::FlowNode* pFrom = m_pModel->flow().node(strFrom);   // 20261029 ZJH 锚点
+    // 20261029 ZJH 锚点不在 / 是条件：不接管（条件后面新开一支，接哪一支在工作区里挑）
+    if (!pFrom || pFrom->strType == QLatin1String("Condition")) return 0;   // i18n: skip（类型名）
+    QVector<vision::FlowEdge> vecRemove;   // 20261029 ZJH 要换掉的 A→B
+    QVector<vision::FlowEdge> vecAdd;      // 20261029 ZJH 换成的 新→B（与上一表逐个对应）
+    QSet<QString> setTo;                   // 20261029 ZJH 已收的后继（配方可能带重复边：一个后继只接管一次）
+    for (const vision::FlowEdge& e : m_pModel->flow().edges) {   // 20261029 ZJH 逐条看边
+        // 20261029 ZJH 只要锚点的普通出线；新工具自己那条、条件的支不算
+        if (e.strFrom != strFrom || e.strTo == strNew || !e.strBranch.isEmpty() || setTo.contains(e.strTo)) continue;
+        if (!nodeLockReason(e.strTo).isEmpty()) continue;   // 20261029 ZJH 连进锁着的节点（卡槽、阶段门、定位节点）：留在锚点上
+        setTo.insert(e.strTo);   // 20261029 ZJH 记下这个后继
+        vecRemove.push_back(e);  // 20261029 ZJH 换掉 A→B
+        vision::FlowEdge eNew;   // 20261029 ZJH 新→B
+        eNew.strFrom = strNew;   // 20261029 ZJH 源 = 新工具
+        eNew.strTo = e.strTo;    // 20261029 ZJH 目标 = 原来的后继
+        vecAdd.push_back(eNew);  // 20261029 ZJH 记下要换成的边
+    }
+    if (vecRemove.isEmpty()) return 0;   // 20261029 ZJH 锚点没有可接管的后继（插在末尾）
+    // 20261029 ZJH 后继的输入图：换线之前按有效流程算好（与上移 / 下移同一函数）；旧有效值此刻取好传进命令（跨一次应用再撤销时写回它）
+    QVector<QPair<QString, QString>> vecRebind;   // 20261029 ZJH <节点, 新图键>
+    QHash<QString, QVariant> mapOldEff;           // 20261029 ZJH 节点 → 改绑前的有效输入图
+    if (m_pRegistry) {   // 20261029 ZJH 有注册表才算得出谁吃图、谁出图
+        const vision::Flow flowEff = m_pModel->effectiveFlow();   // 20261029 ZJH 草稿拓扑 + 方案参数（新工具与 A→新 已在里面）
+        vecRebind = rebindAfterReorder(flowEff, *m_pRegistry, vecRemove, vecAdd);   // 20261029 ZJH 换线之后谁的输入图要改、改成什么
+        for (const auto& pr : vecRebind) {   // 20261029 ZJH 每个要改的：取它此刻的有效输入图
+            if (const vision::FlowNode* pNode = flowEff.node(pr.first)) mapOldEff.insert(pr.first, effectiveImageFrom(*m_pRegistry, *pNode));   // 20261029 ZJH 记旧值
+        }
+    }
+    // 20261029 ZJH 逐条原位换线（后继的前驱下标不动），再改绑输入图——都进调用方的宏，一次 Ctrl+Z 连插入一起撤
+    for (qsizetype i = 0; i < vecRemove.size(); ++i) m_pModel->pushCommand(new ReplaceEdgeCommand(*m_pModel, vecRemove[i], vecAdd[i]));   // 20261029 ZJH 换线
+    for (const auto& pr : vecRebind) m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, pr.first, pr.second, mapOldEff.value(pr.first)));   // 20261029 ZJH 改绑
+    if (pRebound) *pRebound = static_cast<int>(vecRebind.size());   // 20261029 ZJH 改了几个后继的输入图
+    return static_cast<int>(vecRemove.size());                       // 20261029 ZJH 接管了几条
+}
+
 bool FlowCanvas::connectWithBind(const QString& strFrom, const QString& strTo) {
     if (!m_pModel) return false;
     // 20261011 ZJH Q2a 评审（次要 10 升重要）：连进锁着的节点（卡槽、阶段门、定位节点）多一个前驱——「或」汇合下门就管不住它了

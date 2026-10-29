@@ -193,13 +193,28 @@ protected:
         if (pEvent->mimeData() && pEvent->mimeData()->hasFormat(QLatin1String(FlowCanvas::kMimeToolType))) pEvent->acceptProposedAction();
     }
     void dragMoveEvent(QDragMoveEvent* pEvent) override {
-        if (pEvent->mimeData() && pEvent->mimeData()->hasFormat(QLatin1String(FlowCanvas::kMimeToolType))) pEvent->acceptProposedAction();
+        if (!pEvent->mimeData() || !pEvent->mimeData()->hasFormat(QLatin1String(FlowCanvas::kMimeToolType))) return;   // 20261029 ZJH 不是工具库拖来的：不接
+        pEvent->acceptProposedAction();   // 20261029 ZJH 接受（光标显示能放）
+        // 20261029 ZJH P3 终审修 F2：跟着鼠标画插入线——松手会插在哪个方框下面（没有 = 插到最后：线画在最后一个下面）
+        QString strAnchor = m_pView->insertAnchorAt(m_pView->sceneOf(pEvent->position()));   // 20261029 ZJH 落点对应的锚点
+        if (strAnchor.isEmpty() && !m_pView->m_layout.lstOrder.isEmpty()) strAnchor = m_pView->m_layout.lstOrder.last();   // 20261029 ZJH 插到最后：线画在最后一个下面
+        if (strAnchor != m_pView->m_strDropAnchor) {   // 20261029 ZJH 换了位置才重画
+            m_pView->m_strDropAnchor = strAnchor;   // 20261029 ZJH 记下画线的位置
+            update();                               // 20261029 ZJH 重画
+        }
+    }
+    void dragLeaveEvent(QDragLeaveEvent*) override {   // 20261029 ZJH 拖出画布
+        m_pView->m_strDropAnchor.clear();   // 20261029 ZJH 拖出画布：收掉插入线
+        update();                           // 20261029 ZJH 重画
     }
     void dropEvent(QDropEvent* pEvent) override {
+        m_pView->m_strDropAnchor.clear();   // 20261029 ZJH 松手：收掉插入线
+        update();                           // 20261029 ZJH 重画
         if (!pEvent->mimeData() || !pEvent->mimeData()->hasFormat(QLatin1String(FlowCanvas::kMimeToolType))) return;
         const QString strType = QString::fromUtf8(pEvent->mimeData()->data(QLatin1String(FlowCanvas::kMimeToolType)));
         if (strType.isEmpty()) return;   // 20261011 ZJH 负载坏了：安静忽略
-        m_pView->dropTool(strType, m_pView->nodeAt(pEvent->position()));   // 20261011 ZJH 落在工具上 = 插到它下方；空白 = 最后
+        // 20261011 ZJH 落在工具上 = 插到它下方；空白 = 最后（20261029 ZJH P3 终审修 F2：两个工具之间的空隙 = 插在两者之间）
+        m_pView->dropToolAt(strType, m_pView->sceneOf(pEvent->position()));   // 20261029 ZJH 按落点插（画布坐标换成场景坐标）
         pEvent->acceptProposedAction();
     }
 
@@ -260,6 +275,21 @@ void ToolFlowCanvas::paintEvent(QPaintEvent*) {
     for (const QString& strNode : m_pView->m_layout.lstOrder) {
         if (m_pView->isGroup(strNode)) drawGroupBox(p, strNode, t);   // 20261011 ZJH Q2d-T10：群组框
         else drawBox(p, strNode, t);
+    }
+    // 20261029 ZJH P3 终审修 F2：拖工具进来时的插入线——画在落点那个方框下方的通道正中（主色粗线、两头圆点），松手就插在这里
+    if (!m_pView->m_strDropAnchor.isEmpty()) {   // 20261029 ZJH 正在拖：有插入位置才画
+        const QRectF rc = toolBoxRect(m_pView->m_layout, m_pView->m_strDropAnchor, m_pView->m_metrics);   // 20261029 ZJH 落点那个方框
+        if (!rc.isEmpty()) {   // 20261029 ZJH 方框还在排布里
+            const double dY = rc.bottom() + m_pView->m_metrics.dGapY / 2.0;   // 20261029 ZJH 通道正中
+            const QPointF ptL(rc.left() - 6.0, dY);                           // 20261029 ZJH 左端（比方框略宽）
+            const QPointF ptR(rc.right() + 6.0, dY);                          // 20261029 ZJH 右端
+            p.setPen(QPen(t.colorPrimary, 3.0, Qt::SolidLine, Qt::RoundCap));   // 20261029 ZJH 主色粗线
+            p.drawLine(ptL, ptR);         // 20261029 ZJH 画插入线
+            p.setPen(Qt::NoPen);          // 20261029 ZJH 两头圆点不描边
+            p.setBrush(t.colorPrimary);   // 20261029 ZJH 主色实心
+            p.drawEllipse(ptL, 4.0, 4.0);   // 20261029 ZJH 左端圆点
+            p.drawEllipse(ptR, 4.0, 4.0);   // 20261029 ZJH 右端圆点
+        }
     }
 }
 
@@ -801,6 +831,39 @@ void ToolFlowView::dropTool(const QString& strType, const QString& strAnchor) {
     emit insertRequested(strType, ToolCatalog::info(strType).strDisplay, anchorOf(strAnchor));   // 20261011 ZJH 显示名从目录取（同画布的拖放）；Q2d-T10：落在群组上 = 插到群组之后
 }
 
+// 20261029 ZJH P3 终审修 F2：见头文件
+QString ToolFlowView::insertAnchorAt(const QPointF& ptScene) const {
+    if (!m_layout.bValid) return QString();   // 20261029 ZJH 空流程：插到最后（也就是第一个）
+    for (const QString& n : m_layout.lstOrder) {   // 20261029 ZJH 先看落在哪个方框上
+        if (toolBoxRect(m_layout, n, m_metrics).contains(ptScene)) return n;   // 20261029 ZJH 落在方框上：就是它
+    }
+    // 20261029 ZJH 落在空白：找正上方离得最近的方框（横向算上半个间隔，空隙里偏一点也认）——落在它与下一个之间
+    const double dSlackX = m_metrics.dGapX / 2.0;   // 20261029 ZJH 横向放宽
+    QString strBest;                                 // 20261029 ZJH 目前最近的
+    double dBestBottom = 0.0;                        // 20261029 ZJH 它的底边
+    for (const QString& n : m_layout.lstOrder) {   // 20261029 ZJH 逐个方框比
+        const QRectF rc = toolBoxRect(m_layout, n, m_metrics);   // 20261029 ZJH 这个方框
+        const bool bAbove = rc.bottom() <= ptScene.y();          // 20261029 ZJH 在落点上方
+        const bool bOverX = ptScene.x() >= rc.left() - dSlackX && ptScene.x() <= rc.right() + dSlackX;   // 20261029 ZJH 横向压着落点
+        if (bAbove && bOverX && (strBest.isEmpty() || rc.bottom() > dBestBottom)) {   // 20261029 ZJH 比目前最近的还近
+            strBest = n;                  // 20261029 ZJH 更近的
+            dBestBottom = rc.bottom();    // 20261029 ZJH 记下它的底边
+        }
+    }
+    return strBest;   // 20261029 ZJH 空 = 上方没有方框（插到最后）
+}
+
+// 20261029 ZJH P3 终审修 F2：用例口（与松手落下同一条路）
+void ToolFlowView::dropToolAt(const QString& strType, const QPointF& ptScene) {
+    dropTool(strType, insertAnchorAt(ptScene));   // 20261029 ZJH 落点换成锚点，再走原来那条路（群组换成它最下游的成员）
+}
+
+// 20261029 ZJH P3 终审修 F2：画布坐标 → 场景坐标
+QPointF ToolFlowView::sceneOf(const QPointF& ptWidget) const {
+    if (m_dZoom <= 0.0) return ptWidget;                   // 20261029 ZJH 防御：缩放坏了不换
+    return ptWidget / m_dZoom + m_rcBounds.topLeft();      // 20261029 ZJH 画布坐标 → 场景坐标（同 nodeAt）
+}
+
 bool ToolFlowView::search(const QString& strQuery) {
     openFindBar(true);
     m_pFindEdit->setText(strQuery);   // 20261011 ZJH textChanged → runSearch
@@ -962,19 +1025,29 @@ void ToolFlowView::showContextMenu(const QString& strNode, const QPoint& ptGloba
     }
     const QString strAnchor = anchorOf(strNode);   // 20261011 ZJH Q2d-T10：右键在群组上 = 插到群组之后（它最下游的成员下面）
     // 20261011 ZJH 「插入工具 ▸ 类别 ▸ 工具」：只列这台机器装了的、缺省不藏的；插到右键的那个工具下方（空白 = 最后）
-    QMenu* pIns = menu.addMenu(tr("插入工具"));
-    QMap<int, QMenu*> mapCat;   // 20261011 ZJH 类别 → 子菜单（按类别枚举顺序）
-    for (const ToolInfo& info : ToolCatalog::all()) {
-        if (info.bHiddenByDefault) continue;
-        if (m_pRegistry && !m_pRegistry->has(info.strType)) continue;
-        QMenu*& pCat = mapCat[static_cast<int>(info.category)];
-        if (!pCat) pCat = new QMenu(ToolCatalog::categoryName(info.category), pIns);
-        const QString strType = info.strType;
-        const QString strDisplay = info.strDisplay;
-        pCat->addAction(trTool(info.strDisplay), this, [this, strType, strDisplay, strAnchor] { emit insertRequested(strType, strDisplay, strAnchor); });
-    }
-    for (QMenu* pCat : mapCat) pIns->addMenu(pCat);
-    pIns->setEnabled(!mapCat.isEmpty());
+    // 20261029 ZJH P3 终审修 F2：「插入工具」接进链里（原来的后继改接在新工具后面）；「插入并列分支」保留原来的做法（从它再拉一支，与原后继并排）
+    auto fnToolMenu = [this, &menu, strAnchor](const QString& strTitle, bool bBranch) {   // 20261029 ZJH 建一项「类别 ▸ 工具」子菜单
+        QMenu* pIns = menu.addMenu(strTitle);   // 20261029 ZJH 这一项的子菜单
+        QMap<int, QMenu*> mapCat;   // 20261011 ZJH 类别 → 子菜单（按类别枚举顺序）
+        for (const ToolInfo& info : ToolCatalog::all()) {                    // 20261029 ZJH 目录里每个工具
+            if (info.bHiddenByDefault) continue;                             // 20261029 ZJH 缺省藏着的不列
+            if (m_pRegistry && !m_pRegistry->has(info.strType)) continue;    // 20261029 ZJH 这台机器没装的不列
+            QMenu*& pCat = mapCat[static_cast<int>(info.category)];          // 20261029 ZJH 它那个类别的子菜单
+            if (!pCat) pCat = new QMenu(ToolCatalog::categoryName(info.category), pIns);   // 20261029 ZJH 第一次遇到这个类别：建子菜单
+            const QString strType = info.strType;         // 20261029 ZJH 类型（捕获进槽）
+            const QString strDisplay = info.strDisplay;   // 20261029 ZJH 显示名（捕获进槽）
+            pCat->addAction(trTool(info.strDisplay), this, [this, strType, strDisplay, strAnchor, bBranch] {   // 20261029 ZJH 点了这个工具
+                if (bBranch) emit insertBranchRequested(strType, strDisplay, strAnchor);   // 20261029 ZJH 并列分支
+                else emit insertRequested(strType, strDisplay, strAnchor);                 // 20261029 ZJH 接进链里
+            });
+        }
+        for (QMenu* pCat : mapCat) pIns->addMenu(pCat);   // 20261029 ZJH 按类别顺序挂上
+        pIns->setEnabled(!mapCat.isEmpty());              // 20261029 ZJH 一个工具都没有就灰掉
+        return pIns;   // 20261029 ZJH 交回子菜单（调用方按需灰掉）
+    };
+    fnToolMenu(tr("插入工具"), false);   // 20261029 ZJH 接进链里
+    // 20261029 ZJH 并列分支要有锚点（右键在空白上 = 插到最后，没有「并列」可言）
+    fnToolMenu(tr("插入并列分支"), true)->setEnabled(!strAnchor.isEmpty());
     // 20261011 ZJH Q2d-T10：群组框：取消组合、改群组名、删群组（删全部成员，一步撤回）；有成员锁着就不许删
     if (isGroup(strNode)) {
         QString strLock;   // 20261011 ZJH 第一个锁着的成员的原因

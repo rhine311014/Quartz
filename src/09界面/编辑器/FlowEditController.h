@@ -247,7 +247,9 @@ public:
 
     // 20261011 ZJH Q2b-T3 工具流程 / 工具工作区的写入口（设计 §3、§4.3）：名字一律是草稿名；每个都是一步撤销的宏、经现有守卫
     // （结构锁、节点锁、参数锁、权限）；失败返回假 / 空并在 *pWhy 说原因（同时写顶栏提示），草稿与方案原样
-    QString insertTool(const QString& strType, const QString& strDisplay, const QString& strAnchor, QString* pWhy);   // 插到 strAnchor 下方（空 = 最后），自动连图与基准；返回新节点名
+    // 插到 strAnchor 下方（空 = 最后），自动连图与基准；返回新节点名。
+    // 20261029 ZJH P3 终审修 F2：缺省接进链里（锚点原来的后继改接在新工具后面，见 FlowCanvas::takeOverSuccessors）；bBranch 真 = 并列分支（不接管）
+    QString insertTool(const QString& strType, const QString& strDisplay, const QString& strAnchor, QString* pWhy, bool bBranch = false);
     bool connectParam(const QString& strNode, const QString& strKey, const QString& strSrc, const QString& strField, QString* pWhy);   // 参数接到 源.字段（不在上游先加边）
     bool disconnectParam(const QString& strNode, const QString& strKey, const QString& strSrc, QString* pWhy);   // 参数不再读这个源；因此不带数据的边一起删
     bool addTrigger(const QString& strSrc, const QString& strNode, QString* pWhy);      // 加一条只定先后的边

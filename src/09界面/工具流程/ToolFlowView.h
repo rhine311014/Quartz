@@ -79,6 +79,11 @@ public:
     bool deleteSelection();                       // 20261011 ZJH Q2d 评审 B-I3：Del（多选着 = 全删；否则删单选的）
     bool doubleClickNode(const QString& strNode);   // 20261011 ZJH Q2c-T10 双击一个工具（同鼠标：先选中再发双击；不在 = 假）
     void dropTool(const QString& strType, const QString& strAnchor);   // 从工具库拖来落在 strAnchor 上（空 = 空白处）
+    // 20261029 ZJH P3 终审修 F2（用户 10-29「新加工具只能在末尾，不能在中插入」）：拖放落点（场景坐标，100% 缩放）→ 插到哪个工具下面。
+    // 落在工具上 = 它；落在两个工具之间的空隙 = 上面那个（MERLIC 那样插在两者之间）；上方没有工具的空白（最上面、旁边）= 空（插到最后）
+    QString insertAnchorAt(const QPointF& ptScene) const;
+    void dropToolAt(const QString& strType, const QPointF& ptScene);   // 20261029 ZJH 用例口：与松手落下同一条路（场景坐标）
+    QString dropIndicatorAnchor() const { return m_strDropAnchor; }   // 20261029 ZJH 用例：拖动中插入线画在哪个方框下面（空 = 没在拖）
     bool search(const QString& strQuery);        // 搜索（展开搜索条、填词）；有命中选中第一个
     bool searchStep(int nDelta);                 // ↑ / ↓：上一个 / 下一个命中（循环）
     QString searchCountText() const;             // 「n/m」计数
@@ -90,7 +95,8 @@ signals:
     void pageShown(QWidget* pPage);                                                                  // 20261021 ZJH Q17 评审 A-2：切到了这一页（宿主挂的页露出来时重建内容）
     void nodeClicked(const QString& strNode);                                                        // 用户点了一个工具（空 = 点了空白）
     void nodeDoubleClicked(const QString& strNode);                                                  // 20261011 ZJH Q2c-T10 用户双击了一个工具（编辑器按卡片双击处理）
-    void insertRequested(const QString& strType, const QString& strDisplay, const QString& strAnchor);   // 右键插入 / 拖放：插到 strAnchor 下方（空 = 最后）
+    void insertRequested(const QString& strType, const QString& strDisplay, const QString& strAnchor);   // 右键插入 / 拖放：插到 strAnchor 下方（空 = 最后）；20261029 ZJH P3 终审修 F2 起接进链里
+    void insertBranchRequested(const QString& strType, const QString& strDisplay, const QString& strAnchor);   // 20261029 ZJH 右键「插入并列分支」：从 strAnchor 再拉一支（不接管它原来的后继）
     void renameRequested(const QString& strNode);                                                    // F2 / 右键「重命名」
     void deleteRequested(const QString& strNode);                                                    // Del / 右键「删除」
     void enableRequested(const QString& strNode, bool bEnabled);                                     // 右键「停用 / 启用」
@@ -142,6 +148,8 @@ private:
     double m_dZoom = 1.0;                                   // 缩放
     QStringList m_lstHits;                                  // 搜索命中
     int m_nHit = -1;                                        // 当前命中下标
+    QString m_strDropAnchor;                                // 20261029 ZJH P3 终审修 F2：拖动中插入线画在哪个方框下面（空 = 没在拖）
+    QPointF sceneOf(const QPointF& ptWidget) const;         // 20261029 ZJH 画布坐标 → 场景坐标（nodeAt / 拖放共用）
 
     QVector<QPair<QString, QString>> m_vecIncoming;   // 20261011 ZJH Q2d-T8：触发本工位的（工位, 节点）
     QLabel* m_pIncoming = nullptr;                    // 20261011 ZJH Q2d-T8：顶上「由…触发」那行（没有来源时藏起来）

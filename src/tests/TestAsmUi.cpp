@@ -172,6 +172,7 @@
 #include <QCheckBox>      // 20261012 ZJH Q8 评审 B-I4：机台页的勾选（点真控件）
 #include <QToolButton>    // 20261012 ZJH Q8 评审 B-I4：阶段板「工步 | 机台」切页按钮
 #include <QSettings>
+#include <QScreen>        // 20261029 ZJH P3 终审修 F1：所在屏的可用区（窗口兜底）
 #include <QShortcut>   // 20261021 ZJH Q16b-P3：模板页取样的 Esc
 #include <QSignalSpy>
 #include <QStandardItemModel>   // 20261026 ZJH P2-f2c：标定方式下拉的灰项
@@ -1890,7 +1891,7 @@ int scenarioLayout2b() {
     {
         QString strWhy;
         const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
-        for (int i = 0; i < 12; ++i) pRig->pEditor->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strSrc, &strWhy);
+        for (int i = 0; i < 12; ++i) pRig->pEditor->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strSrc, &strWhy, true);   // 20261029 ZJH 并列（扇出）：插入缺省接进链里
         pump(300);
         pRig->pEditor->focusNode(kPlain, strSrc);
         pump(300);
@@ -1910,7 +1911,7 @@ int scenarioLayout2b() {
                                                                  : pView->shownNodes().first();
             const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
             const QString strCal = pRig->pEditor->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strShape, &strWhy);
-            const QString strBlob = pRig->pEditor->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strShape, &strWhy);
+            const QString strBlob = pRig->pEditor->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strShape, &strWhy, true);   // 20261029 ZJH 与卡尺并列
             const QString strJudge = pRig->pEditor->insertTool(QStringLiteral("Judge"), QStringLiteral("判定"), strCal, &strWhy);
             pump(200);
             pRig->pEditor->connectParam(strJudge, QStringLiteral("useNodes"), strCal, QStringLiteral("ok"), &strWhy);
@@ -2366,9 +2367,10 @@ int scenarioTplEntry() {
     QString strWhy;
     const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
     const QString strA = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
-    const QString strB = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
-    const QString strC = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
-    const QString strD = pRig->pEditor->insertTool(QStringLiteral("VariationCompare"), QStringLiteral("差分比对"), strSrc, &strWhy);
+    // 20261029 ZJH P3 终审修 F2 起插入缺省接进链里：B / C / D 要与 A 并排挂在图像源下面，走并列分支
+    const QString strB = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy, true);
+    const QString strC = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy, true);
+    const QString strD = pRig->pEditor->insertTool(QStringLiteral("VariationCompare"), QStringLiteral("差分比对"), strSrc, &strWhy, true);
     pump(300);
     expect(!strA.isEmpty() && !strB.isEmpty() && !strC.isEmpty() && !strD.isEmpty(), "four nodes inserted", strWhy);
     if (strA.isEmpty() || strB.isEmpty() || strC.isEmpty() || strD.isEmpty()) return 1;
@@ -6806,8 +6808,8 @@ int scenarioTplUndo() {
     QString strWhy;
     const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
     const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
-    // 20261025 ZJH 第二个形状匹配：一个框都没有（框工具在它上面本来就是画框态）
-    const QString strShape2 = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
+    // 20261025 ZJH 第二个形状匹配：一个框都没有（框工具在它上面本来就是画框态）（20261029 ZJH 并列挂在图像源下面）
+    const QString strShape2 = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy, true);
     pump(200);
     expect(!strShape.isEmpty() && !strShape2.isEmpty(), "two shape matches inserted", strWhy);
     if (strShape.isEmpty() || strShape2.isEmpty()) return 1;
@@ -6950,7 +6952,7 @@ int scenarioNsUndo() {
     QString strWhy;
     const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
     const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
-    const QString strShape2 = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);   // 20261025 ZJH 开着换到它
+    const QString strShape2 = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy, true);   // 20261025 ZJH 开着换到它（20261029 ZJH 并列挂在图像源下面）
     pump(200);
     expect(!strShape.isEmpty() && !strShape2.isEmpty(), "two shape matches inserted", strWhy);
     if (strShape.isEmpty() || strShape2.isEmpty()) return 1;
@@ -9284,6 +9286,106 @@ int scenarioCommUndo() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261029 ZJH P3 终审修 F1（用户 10-29「尺寸格式不对，退出键出屏幕了」）：套上全局样式表（真程序开机就套）、进调机、六个页面入口与撤销都露面——
+// ① 顶栏最小宽不超过 1280（窗口只有 1280 宽也排得下：带字按钮让成只留图标）；② 1280 / 1706（用户屏 2560×1600@150%）宽时窗口就是给的宽、退出键整颗在窗口里；
+// ③ 2400 宽时页面入口带字（宽度够就保持用户选的「图标加字」），窄了只留图标、名字还在悬停与无障碍名里；
+// ④ 窗口兜底：某一行要 5000 宽时窗口最小宽不超过所在屏的可用宽、窗口不被撑宽（09-22 那道兜底写在 Qt 不调用的 minimumSizeHint 里，从没生效）
+int scenarioFitScreen() {
+    auto* pRig = new AsmUiRig();   // 20261029 ZJH 故意不释放（子进程收尾一把杀）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    Theme::instance().apply(ThemeKind::Dark);   // 20261029 ZJH 套上全局样式表（设置已指到临时目录，见 runAsmUiChild）
+    pRig->selectStation(kPlain);                // 20261029 ZJH 选检测工位
+    pRig->enterSetup();                         // 20261029 ZJH 进调机态（页面入口露面）
+    RunWindow* pWin = pRig->pWin.get();          // 20261029 ZJH 运行画面
+    TopBar* pTop = pWin->findChild<TopBar*>();   // 20261029 ZJH 顶栏
+    expect(pTop != nullptr, "top bar exists");
+    if (!pTop) return 1;
+    pTop->setSetupPagesAvailable(true);   // 20261029 ZJH 组合根接了模板制作页时的样子：工作台、模板制作也露面（六个入口全在）
+    pTop->setUndoAvailable(true);         // 20261029 ZJH 有方案会话：撤销 / 重做露面
+    pump(250);
+    auto* pExit = pTop->findChild<QPushButton*>(QStringLiteral("tbExit"));   // 20261029 ZJH 退出键
+    expect(pExit != nullptr, "exit button exists");
+    if (!pExit) return 1;
+    // 20261029 ZJH 按名字找页面入口：带字时看字，只留图标时看无障碍名（字没了名字还在）
+    auto fnPageBtn = [pTop](const QString& strName) -> QPushButton* {
+        for (QPushButton* p : pTop->findChildren<QPushButton*>()) {
+            if (p->accessibleName() == strName || p->text() == strName) return p;   // 20261029 ZJH 名字对上
+        }
+        return nullptr;   // 20261029 ZJH 没有这颗
+    };
+    QPushButton* pDevice = fnPageBtn(QStringLiteral("设备"));   // 20261029 ZJH 拿「设备」入口当代表
+    expect(pDevice != nullptr && pDevice->isVisible(), "device entry shown in setup");
+    if (!pDevice) return 1;
+    // 20261029 ZJH 退出键整颗在窗口里（窗口坐标）
+    auto fnExitInside = [pWin, pExit](const char* szWhat) {
+        const QRect rc(pExit->mapTo(pWin, QPoint(0, 0)), pExit->size());   // 20261029 ZJH 退出键在窗口里的矩形
+        expect(pExit->isVisible() && pWin->rect().contains(rc), szWhat,
+               QStringLiteral("exit %1,%2 %3x%4 in window %5").arg(rc.x()).arg(rc.y()).arg(rc.width()).arg(rc.height()).arg(pWin->width()));
+    };
+    // 20261029 ZJH ① 顶栏最小宽（诊断行顺带打中央区最小宽）
+    const int nTopMin = pTop->minimumSizeHint().width();
+    std::printf("info fit top-min=%d top-hint=%d central-min=%d screen=%d\n", nTopMin, pTop->sizeHint().width(),
+                pWin->centralWidget()->minimumSizeHint().width(), pWin->screen()->availableGeometry().width());
+    expect(nTopMin <= 1280, "top bar fits 1280 in setup with every entry shown", QString::number(nTopMin));
+    // 20261029 ZJH 用户截图那一刻的调机态：搭「图像源 → 形状匹配 → 卡尺 → 判定 → 卡尺 2」、选中卡尺 2（工作区摆着卡尺的参数）——中央区最小宽不超过用户屏可用宽 1706
+    {
+        QString strWhy;   // 20261029 ZJH 插不进的原因
+        QString strPrev = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+        for (const char* szType : {"ShapeMatch", "Caliper", "Judge", "Caliper"}) {
+            const QString strType = QString::fromLatin1(szType);   // 20261029 ZJH 工具类型
+            strPrev = pRig->pEditor->insertTool(strType, strType, strPrev, &strWhy);   // 20261029 ZJH 接在上一个后面
+        }
+        expect(!strPrev.isEmpty(), "five tools inserted", strWhy);
+        pRig->pEditor->focusNode(kPlain, strPrev);   // 20261029 ZJH 选中最后那个卡尺
+        pump(400);
+        const int nCentralMin = pWin->centralWidget()->minimumSizeHint().width();   // 20261029 ZJH 中央区最小宽
+        std::printf("info fit caliper-selected central-min=%d\n", nCentralMin);
+        expect(nCentralMin <= 1706, "setup with a caliper selected fits the user's 1706 wide screen", QString::number(nCentralMin));
+    }
+    // 20261029 ZJH ② 两种宽：窗口就是给的宽、退出键整颗可见；1280 时页面入口只留图标、悬停仍有名字
+    for (int nW : {1280, 1706}) {
+        pWin->resize(nW, 800);   // 20261029 ZJH 摆成这么宽
+        pump(250);
+        expect(pWin->width() == nW, "the window takes the width it is given", QStringLiteral("%1 -> %2").arg(nW).arg(pWin->width()));
+        fnExitInside(nW == 1280 ? "exit fully visible at 1280" : "exit fully visible at 1706");
+    }
+    pWin->resize(1280, 800);
+    pump(250);
+    expect(pDevice->text().isEmpty() && pDevice->accessibleName() == QStringLiteral("设备") && !pDevice->toolTip().isEmpty(),
+           "narrow: page entries keep only the icon, the name stays in the tooltip and accessible name", pDevice->text());
+    // 20261029 ZJH ③ 宽度够：页面入口带字
+    pWin->resize(2400, 900);
+    pump(250);
+    expect(pDevice->text() == QStringLiteral("设备"), "wide: page entries show icon and text", pDevice->text());
+    fnExitInside("exit fully visible at 2400");
+    // 20261029 ZJH 生产态 1280 宽也一样
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pWin->resize(1280, 800);
+    pump(300);
+    fnExitInside("exit fully visible at 1280 in production");
+    // 20261029 ZJH 宽度不变、页面入口露面（生产 → 调机，不改窗口大小）：顶栏照样收字（走布局重算那条路，不靠改宽）
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(300);
+    expect(pDevice->isVisible() && pDevice->text().isEmpty(), "entries appearing without a resize still collapse", pDevice->text());
+    fnExitInside("exit fully visible after switching to setup at 1280");
+    // 20261029 ZJH ④ 窗口兜底：底栏要 5000 宽（模拟任何一处撑宽的部件），窗口最小宽钳在屏幕可用宽以内、窗口不被撑宽
+    StatusFooter* pFoot = pWin->findChild<StatusFooter*>();   // 20261029 ZJH 底栏
+    expect(pFoot != nullptr, "footer exists");
+    if (!pFoot) return 1;
+    const int nAvail = pWin->screen()->availableGeometry().width();   // 20261029 ZJH 所在屏的可用宽
+    // 20261029 ZJH 兜底不是把最小尺寸整个拿掉：平时窗口有真的最小宽（布局最小值，不超过屏）
+    expect(pWin->minimumWidth() > 0 && pWin->minimumWidth() == std::min(pWin->minimumSizeHint().width(), nAvail), "the window keeps a real minimum",
+           QString::number(pWin->minimumWidth()));
+    pFoot->setMinimumWidth(5000);   // 20261029 ZJH 撑宽
+    pump(300);
+    expect(pWin->minimumWidth() == nAvail, "the window minimum is clamped to the screen", QStringLiteral("%1 vs %2").arg(pWin->minimumWidth()).arg(nAvail));
+    expect(pWin->width() == 1280, "a row that wants 5000 does not push the window wider", QString::number(pWin->width()));
+    pFoot->setMinimumWidth(0);   // 20261029 ZJH 还原
+    pump(200);
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int runAsmUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -9381,6 +9483,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("verdictthenmore")) nRc = scenarioVerdictThenMore();   // 20261026 ZJH 两段等待自测：撞名的行之后还有输出
     else if (strScenario == QStringLiteral("exitcode")) nRc = scenarioExitCode();           // 20261026 ZJH 收尾自测：非零退出码
     else if (strScenario == QStringLiteral("exitrace")) nRc = scenarioExitRace();           // 20261026 ZJH 收尾自测：放大 10-26 的卡死条件
+    else if (strScenario == QStringLiteral("fitscreen")) nRc = scenarioFitScreen();         // 20261029 ZJH P3 终审修 F1：顶栏与窗口不出屏
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（不走 std::_Exit，见 UiChildSupport.h）
 }
@@ -9962,4 +10065,13 @@ TEST_CASE("A2-a2b position table locator: the locator column switches a row to f
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tablecorner")));
+}
+
+// 20261029 ZJH P3 终审修 F1：顶栏 1280 宽排得下（带字按钮让成图标）、退出键始终整颗可见、宽度够时保持图标加字；任何一行撑宽都不把窗口撑出屏幕
+TEST_CASE("P3-fix fit screen: with the global style sheet the setup top bar fits 1280, the exit button stays fully visible at 1280 / 1706 / 2400 and in production, page entries drop to icons only when narrow, and a row wanting 5000 px neither raises the window minimum past the screen nor widens the window") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("fitscreen"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS fitscreen")));
 }

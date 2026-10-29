@@ -92,6 +92,11 @@ public:
     // 20260927 ZJH P4：经命令连一根线，并按连线绑定下游输入图（一步宏，与手拖连线同一规则）。不建图元——调用方随后 rebuildScene。
     // 被拒（成环 / 重复）时提示并返回 false，草稿不变
     bool    connectWithBind(const QString& strFrom, const QString& strTo);
+    // 20261029 ZJH P3 终审修 F2（用户 10-29「新加工具只能在末尾，不能在中插入」）：strNew 接管 strFrom 的普通出线——A→B 原位换成 新→B
+    // （B 的前驱下标不动：首前驱定基准与连图继承）；后继的输入图按换位同一规则跟上（新工具出图就改读它的、不出图读的图不变）。
+    // 不接管：strFrom 是条件（条件后面的支由工作区挑）、条件的支、连进锁着的节点、strNew 自己。不开宏：调用方（插入工具）在自己的宏里调。
+    // 返回接管了几条（0 = 没有可接管的）；pRebound 非空时写回改了输入图的后继个数
+    int     takeOverSuccessors(const QString& strFrom, const QString& strNew, int* pRebound = nullptr);
     // 20261011 ZJH Q2b-T3 工具流程 / 工具工作区的写入口（编辑器拼撤销宏时用）：
     QString nodeLockReasonOf(const QString& strNode) const { return nodeLockReason(strNode); }   // 节点锁的原因（空 = 没锁）
     bool    connectPlain(const QString& strFrom, const QString& strTo, std::function<bool()> fnKeepOnUndo = {});   // 只连线、不改绑输入图（触发连接、工作区的引用连接）；锁 / 成环拒绝并发 rejected；fnKeepOnUndo 见 ConnectCommand::setKeepOnUndo

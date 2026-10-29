@@ -2,6 +2,7 @@
 #include "LineStateView.h"   // 20261015 ZJH Q13a-T5：运行态 chip 与启停按钮的显示（setLineView 的参数类型）
 #include <QString>
 #include "StepGate.h"   // 20260914 ZJH 三态轮换：setViewMode 的参数类型
+#include <QVector>      // 20261029 ZJH P3 终审修 F1：能收字的按钮表
 #include <QWidget>
 
 class QLabel;
@@ -113,6 +114,15 @@ public:
     void setUndoState(bool bCanUndo, const QString& strUndoText, bool bCanRedo, const QString& strRedoText);
     QPushButton* undoButton() const { return m_pBtnUndo; }   // 20261025 ZJH 用例
     QPushButton* redoButton() const { return m_pBtnRedo; }   // 20261025 ZJH 用例
+    // 20261029 ZJH P3 终审修 F1（用户 10-29「退出键出屏幕了」）：顶栏按宽度让路。宽度够时保持「图标加字」（用户 10-28 选的原型 A）；
+    // 不够时先让会让路的条（方案 / 工位 / 用户…）省略到 kChipComfortPx，还不够再按级收字：1 级 = 调机态页面入口与「编辑流程」「模板设置」只留图标，
+    // 2 级 = 其余带字按钮（生产 / 调机 / 单次 / 下一帧 / 新建方案）也只留图标。收了字的名字一直在悬停提示与无障碍名里
+    QSize minimumSizeHint() const override;   // 顶栏能让到的最窄：各条省略到最短、能收的字全收（窗口最小宽按它算，不按「全带字」）
+    int compactLevel() const { return m_nCompact; }   // 20261029 ZJH 用例：此刻收到第几级（0 = 全带字）
+
+protected:
+    bool event(QEvent* pEvent) override;               // 20261029 ZJH 布局重算之后重选收字级别（按钮显隐、条换字都会走到这里）
+    void resizeEvent(QResizeEvent* pEvent) override;   // 20261029 ZJH 宽度变了重选收字级别
 
 signals:
     void runToggleClicked();
@@ -239,6 +249,23 @@ private:
     QPushButton* m_pBtnSettings  = nullptr;   // 20260909 ZJH 「设置」，摆在主题键旁（都是"与画面无关的全局开关"）
     ElidedChip*  m_pUserChip     = nullptr;   // 20260915 ZJH M8-T1：当前用户（20261028 ZJH P3-c：改 ElidedChip，左边挂用户图标）
     QPushButton* m_pBtnLogin     = nullptr;   // 20260915 ZJH M8-T1：「登录 / 注销」
+
+    // ---- 20261029 ZJH P3 终审修 F1：按宽度收字 ----
+    struct Collapsible {
+        QPushButton* pBtn = nullptr;   // 能收字的按钮（图标加字）
+        QString strName;               // 按钮上的字（收了以后进悬停与无障碍名）
+        int nStage = 1;                // 第几级收它（1 = 页面入口那一批，2 = 其余带字按钮）
+        int nTextW = -1;               // 带字时实测的宽（-1 = 还没量过）
+        int nIconW = -1;               // 只留图标时实测的宽（-1 = 还没量过）
+    };
+    QVector<Collapsible> m_vecCollapsible;   // 能收字的按钮（构造末尾登记）
+    int  m_nCompact = 0;                     // 此刻收到第几级（0 = 全带字，最多 kMaxCompact）
+    bool m_bApplyingCompact = false;         // 正在换字（换字引起的重排不再重选，防重入）
+    void addCollapsible(QPushButton* pBtn, int nStage);   // 登记一颗（名字取此刻按钮上的字）
+    int  textSaving(const Collapsible& c) const;           // 这颗收字省下的宽（量过的用实测，没量过的按字宽估）
+    int  comfortWidth() const;                             // 此刻这一级下，会让路的条不让到 kChipComfortPx 以下要的宽
+    void updateCompact();                                  // 按此刻的宽重选级别（宽够就放字、不够就收）
+    void applyCompact(int nLevel);                         // 摆成第 nLevel 级（换字）
 
     bool    m_bRunning   = false;   // 20260907 ZJH 缺省已停止：与「进程刚起来、还没调 setRunning 之前」这个真实状态一致，不编造"运行中"
     bool          m_bHasLineView = false;   // 20261015 ZJH Q13a-T5 设过产线显示（之后按它摆，不按 m_bRunning）

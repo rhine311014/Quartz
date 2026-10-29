@@ -454,6 +454,10 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pToolFlow, &ToolFlowView::insertRequested, this, [this](const QString& strType, const QString& strDisplay, const QString& strAnchor) {
         insertTool(strType, strDisplay, strAnchor, nullptr);   // 20261011 ZJH 失败原因在顶栏
     });
+    // 20261029 ZJH P3 终审修 F2：右键「插入并列分支」——从锚点再拉一支（不接管它原来的后继）
+    connect(m_pToolFlow, &ToolFlowView::insertBranchRequested, this, [this](const QString& strType, const QString& strDisplay, const QString& strAnchor) {   // 20261029 ZJH 收右键请求
+        insertTool(strType, strDisplay, strAnchor, nullptr, true);   // 20261029 ZJH 失败原因在顶栏
+    });   // 20261029 ZJH 接线完
     connect(m_pToolFlow, &ToolFlowView::renameRequested, this, [this](const QString& strNode) {
         if (refuseIfStructLocked()) return;
         if (!groupMembers(strNode).isEmpty()) promptRenameGroup(strNode);   // 20261011 ZJH Q2d-T10：群组框：改群组名
@@ -2091,7 +2095,7 @@ LiveParamsCommand* FlowEditController::makeLiveParamsCommand(const QString& strC
     return pCmd;   // 20261011 ZJH 调用方 push（push 立刻 redo）
 }
 
-QString FlowEditController::insertTool(const QString& strType, const QString& strDisplay, const QString& strAnchor, QString* pWhy) {
+QString FlowEditController::insertTool(const QString& strType, const QString& strDisplay, const QString& strAnchor, QString* pWhy, bool bBranch) {
     if (m_strStation.isEmpty()) { failEdit(tr("没有打开工位"), pWhy); return QString(); }
     if (refuseIfStructLocked()) { if (pWhy) *pWhy = m_strStructLock; return QString(); }   // 20261011 ZJH 装配主干：顶栏已说原因
     if (!m_registry.has(strType)) { failEdit(tr("这台机器没装「%1」").arg(strDisplay), pWhy); return QString(); }
@@ -2104,6 +2108,11 @@ QString FlowEditController::insertTool(const QString& strType, const QString& st
     const QString strName = m_pCanvas->addNodeAt(strType, strDisplay, pt, false);   // 20261011 ZJH 建节点（Q2b 评审 I1：先不选中——选中会同步，把还没连上的半截写进方案）
     bool bOk = !strName.isEmpty();
     if (bOk && !plan.strAnchor.isEmpty()) bOk = m_pCanvas->connectWithBind(plan.strAnchor, strName);   // 20261011 ZJH 接上锚点 + 自动连图（基准沿第一个前驱）
+    // 20261029 ZJH P3 终审修 F2（用户 10-29「新加工具只能在末尾，不能在中插入」）：接进链里——锚点原来的后继改接在新工具后面（A→B 变 A→新→B），
+    // 后继的输入图按换位同一规则跟上（用户 10-29 裁定：新工具出图就改读它的）。锚点是条件时不接管（新开一支）。同一个宏：一次 Ctrl+Z 全撤
+    int nTaken = 0;     // 20261029 ZJH 接管了几条后继
+    int nRebound = 0;   // 20261029 ZJH 改了几个后继的输入图
+    if (bOk && !bBranch && !plan.strAnchor.isEmpty()) nTaken = m_pCanvas->takeOverSuccessors(plan.strAnchor, strName, &nRebound);   // 20261029 ZJH 接进链里（并列分支不接管）
     pStack->endMacro();
     if (!bOk) {
         pStack->undo();              // 20261011 ZJH 整宏撤回：不留半截
@@ -2121,6 +2130,17 @@ QString FlowEditController::insertTool(const QString& strType, const QString& st
     if (plan.strAnchor.isEmpty()) strHint = tr("已加「%1」（流程原来是空的）").arg(strName);
     else if (strImg.isEmpty()) strHint = tr("已插入「%1」：接在「%2」后面，基准沿它走").arg(strName, plan.strAnchor);
     else strHint = tr("已插入「%1」：接在「%2」后面，基准沿它走；输入图 ← %3").arg(strName, plan.strAnchor, strImg);
+    // 20261029 ZJH P3 终审修 F2：接进了链里——说清插在谁前面、几个后继改读了它的图（改了参数要说出来，同上移 / 下移）
+    if (nTaken == 1) {   // 20261029 ZJH 接管了一个后继：点名
+        QString strNext;   // 20261029 ZJH 新工具此刻的后继（就是接管来的那一个）
+        for (const vision::FlowEdge& e : m_model.flow().edges) {   // 20261029 ZJH 找新工具的出线
+            if (e.strFrom == strName) { strNext = e.strTo; break; }   // 20261029 ZJH 新工具的第一条出线
+        }
+        if (!strNext.isEmpty()) strHint += tr("；原来的「%1」改接在它后面").arg(strNext);   // 20261029 ZJH 说插在谁前面
+    } else if (nTaken > 1) {   // 20261029 ZJH 接管了好几个：说个数
+        strHint += tr("；原来的 %1 个后继改接在它后面").arg(nTaken);
+    }
+    if (nRebound > 0) strHint += tr("，%1 个后继改读它的输出图").arg(nRebound);   // 20261029 ZJH 改了参数要说出来
     m_pToolBar->setHint(strHint, false);
     return strName;   // 20261011 ZJH 新节点名
 }

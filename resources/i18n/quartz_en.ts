@@ -26941,6 +26941,18 @@ Rename anyway?</translation>
             <translation>Inserted "%1": below "%2", following its base; input image ← %3</translation>
         </message>
         <message>
+            <source>；原来的「%1」改接在它后面</source>
+            <translation>; "%1" now follows it</translation>
+        </message>
+        <message>
+            <source>；原来的 %1 个后继改接在它后面</source>
+            <translation>; its %1 former successors now follow it</translation>
+        </message>
+        <message>
+            <source>，%1 个后继改读它的输出图</source>
+            <translation>, %1 successor(s) now read its output image</translation>
+        </message>
+        <message>
             <source>「%1」或「%2」不在流程里</source>
             <translation>"%1" or "%2" is not in the flow</translation>
         </message>
@@ -38117,6 +38129,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>插入工具</source>
             <translation>Insert tool</translation>
+        </message>
+        <message>
+            <source>插入并列分支</source>
+            <translation>Insert as Parallel Branch</translation>
         </message>
         <message>
             <source>取消组合</source>
