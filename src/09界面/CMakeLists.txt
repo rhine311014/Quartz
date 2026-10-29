@@ -710,6 +710,9 @@ add_library(quartz_ui STATIC
     ${CMAKE_SOURCE_DIR}/src/08权限/IdleLogout.cpp
     ${CMAKE_SOURCE_DIR}/src/08权限/PasswordPolicy.h
     ${CMAKE_SOURCE_DIR}/src/08权限/PasswordPolicy.cpp
+    # 20261029 ZJH 审核 A8-7：账户登录连错的递增延时（登录框与进调机框共用；纯逻辑，TestPermissions.cpp）
+    ${CMAKE_SOURCE_DIR}/src/08权限/LoginThrottle.h
+    ${CMAKE_SOURCE_DIR}/src/08权限/LoginThrottle.cpp
     # 20261011 ZJH Q2c-T11 方案保护（口令锁：PBKDF2 + 常量时间比较 + 本会话解锁表；纯逻辑，TestSolutionLock.cpp；ADR 0009）
     ${CMAKE_SOURCE_DIR}/src/08权限/SolutionLock.h
     ${CMAKE_SOURCE_DIR}/src/08权限/SolutionLock.cpp

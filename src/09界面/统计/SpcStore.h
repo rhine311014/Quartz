@@ -48,6 +48,9 @@ struct SpcSeries {
     QString   strUnit;
     SpcLimits limits;                     // 基线冻结后的限线
     bool      bFrozen = false;
+    // 20261029 ZJH 审核 A7-3（用户拍板）：基线点数够了但全同值（σ̂ = 0）——不冻结（冻住之后任何偏离都算 0σ，八条规则永不报），
+    // 限线不留、接着攒（攒满之后滚动取最近 N 点），等基线里出现波动再算；面板据此写「基线没有波动，暂不判异」
+    bool      bFlatBaseline = false;
     int       nInvalid = 0;               // NaN 点计数（不进缓冲，但要让人知道有多少件没量到）
 
     // 20260913 ZJH 本序列**历来**追加过的点总数（不是当前缓冲里的个数）。环形缓冲会丢最旧的点，

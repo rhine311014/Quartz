@@ -36,7 +36,8 @@ public:
 
 private:
     void rebuild();
-    bool persist(const QString& strWhat, const QString& strFrom, const QString& strTo);   // 写文件 + 审计
+    // 写文件 + 审计。20261029 ZJH 审核 A8-5：storeBefore = 改之前的整份用户表——写盘失败时内存整份还原成它、表格重列、提示没改成
+    bool persist(const QString& strWhat, const QString& strFrom, const QString& strTo, const UserStore& storeBefore);
     bool mayEdit();   // 20261027 ZJH 每个动作开头再判一次管理员（按钮置灰不是唯一的闸）
     QString selectedUser() const;
     void onAdd();

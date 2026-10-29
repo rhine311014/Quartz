@@ -195,6 +195,7 @@
 #include <QFile>
 #include <QHelpEvent>          // 20261019 ZJH Q14b 评审补：合成悬停提示事件
 #include <QTableWidget>        // 20261019 ZJH Q14b 评审补：报警面板的确认格
+#include <QHeaderView>         // 20261029 ZJH 审核 A7-5：检查项表各列的宽度模式
 #include <QToolTip>            // 20261019 ZJH Q14b 评审补：核悬停提示的字
 #include <QPointer>
 #include <QProcess>
@@ -7498,6 +7499,71 @@ int scenarioSpecGapsP3z() {
     return g_nFails;
 }
 
+// ============================================================================
+// 20261029 ZJH 审核 A7-5 场景 checkcols：检查项表的列宽不再是 ResizeToContents——那种模式下每改一格表头就重量整列，
+// 一件上百个检查项时主线程每 100 ms 整表重量一次（同 HistoryPanel 实测 200 行 15.6 s 的那条）。
+// 改成：序号 / 实测 / 合格范围 / 判定四列 Interactive、「检查项」列吃剩余；填完量一次（只在行数 / 内容宽度变了时量）；
+// 列宽照样按内容量出来，内容变宽时列跟着变宽
+// ============================================================================
+int scenarioCheckTableColumns() {
+    auto* pChecks = new CheckItemTable();   // 20261029 ZJH 故意不释放（进程收尾一把杀）
+    pChecks->resize(560, 400);
+    pChecks->show();
+    pump(50);
+    auto* pTable = pChecks->findChild<QTableWidget*>();   // 20261029 ZJH 表格本体
+    expect(pTable != nullptr, "the check table is found");
+    if (!pTable) return g_nFails;   // 20261029 ZJH 找不到表做不下去
+    QHeaderView* pHeader = pTable->horizontalHeader();   // 20261029 ZJH 横表头
+    for (int c : {0, 2, 3, 4}) {   // 20261029 ZJH 四列内容定长的列
+        expect(pHeader->sectionResizeMode(c) != QHeaderView::ResizeToContents, "a short column is not ResizeToContents (that re-measures the whole column on every cell write)",
+               QString::number(c));
+    }
+    expect(pHeader->sectionResizeMode(1) == QHeaderView::Stretch, "the check item column takes the remaining width");
+    // 20261029 ZJH 一件 200 个检查项（逐个检测 / 固定穴位那种），每轮实测值都变一点（每条记录逐格改字）
+    const auto fnItems = [](int nRound, double dBase) {
+        QVector<quartz::abi::CheckItem> vec;   // 20261029 ZJH 这一轮的检查项
+        for (int i = 0; i < 200; ++i) {        // 20261029 ZJH 200 项
+            quartz::abi::CheckItem ci;
+            ci.strName = QStringLiteral("宽度%1").arg(i);
+            ci.strSource = QStringLiteral("卡尺.width");
+            ci.dValue = dBase + 0.001 * (i + nRound);   // 20261029 ZJH 每轮都不一样
+            ci.dMin = 4.0;
+            ci.dMax = dBase * 2.0;
+            ci.bOk = true;
+            vec.push_back(ci);
+        }
+        return vec;
+    };
+    QElapsedTimer tCost;   // 20261029 ZJH 10 轮重摆（相当于 10 Hz 刷一秒）的耗时
+    tCost.start();
+    for (int nRound = 0; nRound < 10; ++nRound) {   // 20261029 ZJH 10 轮
+        pChecks->setContent(fnItems(nRound, 5.0), {});
+        QCoreApplication::processEvents();   // 20261029 ZJH 让推迟的表头重摆跑掉（自动列宽在这里量）
+    }
+    const qint64 nCostMs = tCost.elapsed();
+    std::printf("info 10 rebuilds of 200 check rows took %lld ms\n", static_cast<long long>(nCostMs));
+    std::fflush(stdout);
+    expect(nCostMs < 4000, "ten rebuilds of 200 rows stay well under the limit", QString::number(nCostMs));   // 20261029 ZJH 阈值放宽（Debug、离屏、机器忙也不偶发红）
+    expect(pTable->rowCount() == 200, "200 rows shown", QString::number(pTable->rowCount()));
+    // 20261029 ZJH 列宽照样按内容量出来：实测列不窄于最长的实测字
+    const auto fnMaxText = [pTable](int nCol) {
+        const QFontMetrics fm(pTable->font());   // 20261029 ZJH 表格字体
+        int nMax = 0;                            // 20261029 ZJH 最宽的字
+        for (int r = 0; r < pTable->rowCount(); ++r) {
+            if (pTable->item(r, nCol)) nMax = std::max(nMax, fm.horizontalAdvance(pTable->item(r, nCol)->text()));
+        }
+        return nMax;
+    };
+    const int nW0 = pHeader->sectionSize(2);   // 20261029 ZJH 实测列此刻的宽
+    expect(nW0 >= fnMaxText(2), "the value column is measured to its contents", QString::number(nW0) + QStringLiteral(" vs ") + QString::number(fnMaxText(2)));
+    // 20261029 ZJH 实测值变宽（123456.xxx）：列跟着变宽（内容宽度变了就重量）
+    pChecks->setContent(fnItems(0, 123456.0), {});
+    QCoreApplication::processEvents();
+    const int nW1 = pHeader->sectionSize(2);
+    expect(nW1 > nW0 && nW1 >= fnMaxText(2), "a wider value widens the column", QString::number(nW0) + QStringLiteral(" -> ") + QString::number(nW1));
+    return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
+}
+
 // 20261019 ZJH 子进程入口（TestMain 见到 --uidesign-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
 int runUiDesignUiChild(int argc, char** argv) {
 #ifdef _WIN32
@@ -7544,6 +7610,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("p3h")) nRc = scenarioInfoTipsP3h();              // 20261028 ZJH P3-h 常驻说明收进 ⓘ
     else if (strScenario == QStringLiteral("p3z")) nRc = scenarioSpecGapsP3z();              // 20261028 ZJH P3-z 终审规范轴补缺
     else if (strScenario == QStringLiteral("p3e")) nRc = scenarioStatusColorsP3e();          // 20261028 ZJH P3-e 状态色、胶囊、危险语气、跟主题的行内样式
+    else if (strScenario == QStringLiteral("checkcols")) nRc = scenarioCheckTableColumns();  // 20261029 ZJH 审核 A7-5 检查项表列宽不再逐格重量
     else if (strScenario == QStringLiteral("p3gi")) nRc = scenarioEmptyRegionP3gi(strRoot);  // 20261028 ZJH P3-g / i 空状态、判定块待机、区块标题条与缝
     else if (strScenario == QStringLiteral("newsol")) nRc = scenarioNewSolution(strRoot);    // 20261024 ZJH P2-a2 新建方案
     else if (strScenario == QStringLiteral("stlist")) nRc = scenarioStationList(strRoot);    // 20261024 ZJH P2-a3 左栏工位列表
@@ -7687,6 +7754,14 @@ TEST_CASE("P3-e ui: check table pills and stripes, danger tone on delete, link b
     const int nRc = runDesignUiChildProcess(QStringLiteral("p3e"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
+}
+
+// 20261029 ZJH 审核 A7-5：检查项表四列不再 ResizeToContents（逐格写字时整列重量），填完量一次；200 行十轮重摆在阈值内；列宽照样跟内容
+TEST_CASE("audit A7-5 check table columns: the short columns are not ResizeToContents, ten rebuilds of 200 rows stay under the limit, and the columns still fit and follow their contents") {
+    QString strOut;   // 20261029 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("checkcols"), &strOut);   // 20261029 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261029 ZJH 场景全过
 }
 
 // 20261028 ZJH P3-d 原生控件补主题（设计 §4）

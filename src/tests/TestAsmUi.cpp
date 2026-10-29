@@ -160,6 +160,8 @@
 #include "StorageSettingsPanel.h" // 20261027 ZJH P2-h2：存储一节
 #include "UserManagerPanel.h"     // 20261027 ZJH P2-h2：用户一节
 #include "UserStore.h"            // 20261027 ZJH P2-h2：用户一节的用户表
+#include "LoginDialog.h"          // 20261029 ZJH 审核 A8-7 被测：登录框失败记审计、连错递增延时
+#include <QDialogButtonBox>       // 20261029 ZJH 审核 A8-4 / A8-7：点小框里的「确定」（与人点同一条路）
 #include <QCheckBox>              // 20261027 ZJH P2-h2：常规一节的勾选
 #include <QDialog>                // 20261027 ZJH P2-h2：加用户的小框
 #include <QSpinBox>               // 20261027 ZJH P2-h2：保留天数
@@ -8401,6 +8403,8 @@ int scenarioSettings() {
         bSawAdd = true;
         pName->setText(QStringLiteral("zhang"));
         pPwd->setText(QStringLiteral("zhang-pass-1"));
+        // 20261029 ZJH 审核 A8-4：添加框要输两次口令（第二格对不上就不加）
+        if (auto* pConfirm = pDlg->findChild<QLineEdit*>(QStringLiteral("newUserConfirm"))) pConfirm->setText(QStringLiteral("zhang-pass-1"));
         pDlg->accept();
     });
     pUm->btnAdd()->click();
@@ -9620,6 +9624,307 @@ int scenarioPopOutFreeze() {
     return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
 }
 
+// 20261029 ZJH 审核 A7-4 场景 deviceio：IO 页点一路输出时设备恰好没了（写失败 → 回读也失败 → 要收起右栏）——
+// 右栏不在被点按钮自己的 clicked 里当场删（推迟一拍），之后照样收起并说明；设备好着时点输出照常写、照常回读
+int scenarioDeviceIo() {
+    auto* pSol = new qv::Solution();   // 20261029 ZJH 故意不释放（窗口引用它）
+    QString strErr;                    // 20261029 ZJH 读方案的错误
+    expect(pSol->fromJson(QJsonDocument::fromJson(R"({"version": 1, "name": "io", "stations": [],
+        "io": {"devices": {"IO1": {"brand": "Fake", "device": "sim"}}}})").object(), &strErr), "solution loaded", strErr);
+    auto* pbAlive = new bool(true);          // 20261029 ZJH 设备还在不在（故意不释放：钩子引用它）
+    auto* pbDropOnWrite = new bool(false);   // 20261029 ZJH 下一次写输出时把设备拆掉（模拟停机 Halt / 重装中拆了 IO）
+    auto* pvecOut = new QVector<bool>(4, false);   // 20261029 ZJH 4 路输出的状态
+    DeviceHooks dh;   // 20261029 ZJH 假的 IO 钩子
+    dh.fnIoSnapshot = [pbAlive, pvecOut](const QString& strDev, IoSnapshot* pOut, QString* pErr) {
+        if (!*pbAlive || strDev != QStringLiteral("IO1")) {   // 20261029 ZJH 设备没了：读不到
+            if (pErr) *pErr = QStringLiteral("设备不在");
+            return false;
+        }
+        pOut->strBrand = QStringLiteral("Fake");      // 20261029 ZJH 品牌
+        pOut->bConnected = true;                      // 20261029 ZJH 连着
+        pOut->vecInputs = QVector<bool>(4, false);    // 20261029 ZJH 4 路输入
+        pOut->vecOutputs = *pvecOut;                  // 20261029 ZJH 4 路输出
+        return true;
+    };
+    dh.fnIoWrite = [pbAlive, pbDropOnWrite, pvecOut](const QString&, int nLine, bool bOn, QString* pErr) {
+        if (*pbDropOnWrite) {   // 20261029 ZJH 这一下写的时候设备被拆了
+            *pbDropOnWrite = false;
+            *pbAlive = false;
+            if (pErr) *pErr = QStringLiteral("设备不在");
+            return false;
+        }
+        if (!*pbAlive) return false;                                // 20261029 ZJH 已经没了
+        if (nLine >= 0 && nLine < pvecOut->size()) (*pvecOut)[nLine] = bOn;   // 20261029 ZJH 写进去
+        return true;
+    };
+    auto* pWin = new DeviceWindow(*pSol, dh, nullptr);   // 20261029 ZJH 故意不释放
+    pWin->open();
+    pump(200);
+    expect(pWin->showIoPageForTest(), "device window has the IO page");
+    pump(200);
+    expect(pWin->ioOutputCountForTest() == 4, "four output buttons", QString::number(pWin->ioOutputCountForTest()));
+    // 20261029 ZJH 设备好着：点第 2 路照常写进去
+    expect(pWin->clickIoOutputForTest(2), "click output 2");
+    pump(100);
+    expect(pvecOut->value(2) && pWin->ioStatusText().contains(QStringLiteral("2")), "output 2 written", pWin->ioStatusText());
+    // 20261029 ZJH 点第 1 路的时候设备没了：写失败 → 回读失败 → 要收起右栏——不能在这颗按钮自己的 clicked 里当场删
+    *pbDropOnWrite = true;
+    expect(pWin->clickIoOutputForTest(1), "click output 1 while the device goes away");
+    expect(pWin->ioOutputCountForTest() == 4, "the panel is not rebuilt inside the button's own click", QString::number(pWin->ioOutputCountForTest()));
+    expect(pumpUntil([pWin] { return pWin->ioOutputCountForTest() == 0; }, 3000), "the panel collapses a moment later",
+           QString::number(pWin->ioOutputCountForTest()));
+    expect(pWin->ioStatusText().contains(QStringLiteral("读不到")), "footer says it cannot be read", pWin->ioStatusText());
+    // 20261029 ZJH 设备回来了：定时回读重建右栏
+    *pbAlive = true;
+    expect(pumpUntil([pWin] { return pWin->ioOutputCountForTest() == 4; }, 3000), "the poll rebuilds the panel when the device is back",
+           QString::number(pWin->ioOutputCountForTest()));
+    return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
+}
+
+// 20261029 ZJH 审核 A8-4 / A8-5 / A8-6 场景 usermgr：用户管理——
+// ④ 添加 / 重置口令照口令规矩核（至少 4 位、不与用户名相同、输两次一致），不合格不写；
+// ⑤ 存盘失败时内存里的用户表整份还原、表格重列、提示说清没改成；
+// ⑥ 管理员把自己降级 / 删掉：当前会话当场按新角色走（降级重新登录成新角色、删除退回操作员），用户一节跟着置灰
+int scenarioUserMgr() {
+    auto* pTmp = new QTemporaryDir();   // 20261029 ZJH 用户表文件放这里（故意不释放）
+    auto* pStore = new UserStore();     // 20261029 ZJH 用户表（故意不释放：面板引用它）
+    pStore->ensureDefaults();           // 20261029 ZJH admin / engineer / operator
+    QString strErr;                     // 20261029 ZJH 用户表的错误
+    expect(pStore->addUser(QStringLiteral("boss2"), Role::Admin, QStringLiteral("boss2-pass"), &strErr), "a second admin", strErr);
+    expect(pStore->addUser(QStringLiteral("boss3"), Role::Admin, QStringLiteral("boss3-pass"), &strErr), "a third admin", strErr);
+    const QString strPath = pTmp->path() + QStringLiteral("/users.json");   // 20261029 ZJH 好的路径
+    auto* pPanel = new UserManagerPanel();   // 20261029 ZJH 被测（故意不释放）
+    pPanel->setStore(pStore, strPath);
+    PermGuard::instance().login(QStringLiteral("admin"), Role::Admin);   // 20261029 ZJH 管理员 admin 在用
+    pPanel->reload();
+    pPanel->resize(640, 420);
+    pPanel->show();
+    pump(50);
+    // 20261029 ZJH 在表里选中某个用户（与人点同一条路）
+    const auto fnSelect = [pPanel](const QString& strName) {
+        for (int r = 0; r < pPanel->table()->rowCount(); ++r) {   // 20261029 ZJH 按名字找行
+            if (pPanel->table()->item(r, 0) && pPanel->table()->item(r, 0)->text() == strName) {
+                pPanel->table()->setCurrentCell(r, 0);
+                return true;
+            }
+        }
+        return false;   // 20261029 ZJH 表里没有
+    };
+    const auto fnListed = [pPanel](const QString& strName) {   // 20261029 ZJH 表里列着没有
+        for (int r = 0; r < pPanel->table()->rowCount(); ++r) {
+            if (pPanel->table()->item(r, 0) && pPanel->table()->item(r, 0)->text() == strName) return true;
+        }
+        return false;
+    };
+    // 20261029 ZJH 弹出来的口令小框：名字框（有就填）+ 所有口令框按顺序填 lstPw（少给的照最后一个填）、点「确定」；还开着（被拒）就取消。返回是否被拒（框还开着）
+    const auto fnAnswerPasswordBox = [](const QString& strName, const QStringList& lstPw, bool* pStayed) {
+        QTimer::singleShot(150, [strName, lstPw, pStayed] {
+            auto* pDlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());   // 20261029 ZJH 此刻的模态框
+            if (!pDlg) return;
+            if (auto* pName = pDlg->findChild<QLineEdit*>(QStringLiteral("newUserName"))) pName->setText(strName);   // 20261029 ZJH 添加框才有名字
+            int k = 0;   // 20261029 ZJH 第几个口令框
+            for (QLineEdit* pEdit : pDlg->findChildren<QLineEdit*>()) {   // 20261029 ZJH 按构造顺序
+                if (pEdit->echoMode() != QLineEdit::Password) continue;   // 20261029 ZJH 只填口令框
+                pEdit->setText(lstPw.value(k, lstPw.last()));
+                ++k;
+            }
+            if (auto* pBox = pDlg->findChild<QDialogButtonBox*>()) {   // 20261029 ZJH 点「确定」（与人点同一条路：框自己核）
+                if (QPushButton* pOk = pBox->button(QDialogButtonBox::Ok)) pOk->click();
+            }
+            if (pStayed) *pStayed = pDlg->isVisible();   // 20261029 ZJH 被拒 = 框还开着
+            if (pDlg->isVisible()) pDlg->reject();       // 20261029 ZJH 收掉
+        });
+    };
+    // 20261029 ZJH 改角色的下拉小框：选 strRoleText、点确定
+    const auto fnAnswerRoleBox = [](const QString& strRoleText) {
+        QTimer::singleShot(150, [strRoleText] {
+            if (auto* pDlg = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                pDlg->setTextValue(strRoleText);   // 20261029 ZJH 选这一项
+                pDlg->accept();
+            }
+        });
+    };
+    // ---- ④ 添加：口令只有 1 位 → 框不收、不加 ----
+    bool bStayed = false;   // 20261029 ZJH 框被拒、还开着
+    fnAnswerPasswordBox(QStringLiteral("wang"), {QStringLiteral("1")}, &bStayed);
+    pPanel->btnAdd()->click();
+    pump(100);
+    expect(!pStore->contains(QStringLiteral("wang")), "adding a user with a one-character password is refused");
+    // ---- ④ 添加：两次不一致 → 不加 ----
+    fnAnswerPasswordBox(QStringLiteral("wang"), {QStringLiteral("wang-pass-1"), QStringLiteral("wang-pass-2")}, &bStayed);
+    pPanel->btnAdd()->click();
+    pump(100);
+    expect(!pStore->contains(QStringLiteral("wang")), "adding a user whose password is typed differently twice is refused");
+    // ---- ④ 添加：合格 → 加上 ----
+    fnAnswerPasswordBox(QStringLiteral("wang"), {QStringLiteral("wang-pass-1")}, &bStayed);
+    pPanel->btnAdd()->click();
+    pump(100);
+    expect(pStore->contains(QStringLiteral("wang")) && fnListed(QStringLiteral("wang")), "a user with a good password typed twice is added", pPanel->hint());
+    // ---- ④ 重置口令：与用户名相同 → 不改 ----
+    expect(fnSelect(QStringLiteral("engineer")), "select engineer");
+    fnAnswerPasswordBox(QString(), {QStringLiteral("engineer")}, &bStayed);
+    pPanel->btnPassword()->click();
+    pump(100);
+    Role roleV = Role::Operator;   // 20261029 ZJH verify 的出参
+    expect(pStore->verify(QStringLiteral("engineer"), QStringLiteral("engineer"), &roleV), "resetting a password to the user name is refused (old one still works)");
+    fnAnswerPasswordBox(QString(), {QStringLiteral("1")}, &bStayed);
+    pPanel->btnPassword()->click();
+    pump(100);
+    expect(!pStore->verify(QStringLiteral("engineer"), QStringLiteral("1"), &roleV), "resetting a password to '1' is refused");
+    // ---- ④ 重置口令：合格、输两次 → 改上 ----
+    fnAnswerPasswordBox(QString(), {QStringLiteral("eng-new-pass")}, &bStayed);
+    pPanel->btnPassword()->click();
+    pump(100);
+    expect(pStore->verify(QStringLiteral("engineer"), QStringLiteral("eng-new-pass"), &roleV), "a good password typed twice resets it", pPanel->hint());
+    // ---- ⑤ 存盘失败：内存整份还原 ----
+    QFile fileBlock(pTmp->path() + QStringLiteral("/blocker"));   // 20261029 ZJH 占住一个同名文件：在它下面建目录必然失败 → save 失败
+    expect(fileBlock.open(QIODevice::WriteOnly) && fileBlock.write("x") == 1, "a blocking file");
+    fileBlock.close();
+    pPanel->setStore(pStore, pTmp->path() + QStringLiteral("/blocker/users.json"));   // 20261029 ZJH 换成写不进去的路径
+    pump(20);
+    expect(fnSelect(QStringLiteral("operator")), "select operator");
+    pPanel->btnRemove()->click();   // 20261029 ZJH 删 operator：存盘失败
+    pump(50);
+    expect(pStore->contains(QStringLiteral("operator")), "a failed save puts the removed user back in memory", pPanel->hint());
+    expect(fnListed(QStringLiteral("operator")), "the table still lists the user");
+    expect(pPanel->hint().contains(QStringLiteral("没改成")), "the hint says nothing was changed", pPanel->hint());
+    expect(fnSelect(QStringLiteral("operator")), "select operator again");
+    fnAnswerRoleBox(roleDisplayName(Role::Engineer));
+    pPanel->btnRole()->click();   // 20261029 ZJH 改角色：存盘失败
+    pump(300);
+    Role roleOp = Role::Admin;   // 20261029 ZJH operator 此刻的角色
+    for (const UserRecord& r : pStore->users()) if (r.strName == QStringLiteral("operator")) roleOp = r.role;
+    expect(roleOp == Role::Operator, "a failed save puts the old role back in memory");
+    expect(fnSelect(QStringLiteral("operator")), "select operator for a password reset");
+    fnAnswerPasswordBox(QString(), {QStringLiteral("op-new-pass")}, &bStayed);
+    pPanel->btnPassword()->click();   // 20261029 ZJH 重置口令：存盘失败
+    pump(100);
+    expect(pStore->verify(QStringLiteral("operator"), QStringLiteral("operator"), &roleV) && !pStore->verify(QStringLiteral("operator"), QStringLiteral("op-new-pass"), &roleV),
+           "a failed save puts the old password back in memory");
+    fnAnswerPasswordBox(QStringLiteral("zhao"), {QStringLiteral("zhao-pass-1")}, &bStayed);
+    pPanel->btnAdd()->click();   // 20261029 ZJH 添加：存盘失败
+    pump(100);
+    expect(!pStore->contains(QStringLiteral("zhao")) && !fnListed(QStringLiteral("zhao")), "a failed save drops the added user from memory and the table");
+    pPanel->setStore(pStore, strPath);   // 20261029 ZJH 换回好的路径
+    pump(20);
+    // ---- ⑥ 管理员把自己降级：会话当场变成新角色、用户一节置灰 ----
+    expect(fnSelect(QStringLiteral("admin")), "select admin (self)");
+    fnAnswerRoleBox(roleDisplayName(Role::Operator));
+    pPanel->btnRole()->click();
+    pump(300);
+    expect(PermGuard::instance().user() == QStringLiteral("admin") && PermGuard::instance().role() == Role::Operator,
+           "demoting yourself logs you in again with the new role", PermGuard::instance().user());
+    expect(!pPanel->btnAdd()->isEnabled() && !pPanel->table()->isVisible(), "the users section greys out right after demoting yourself");
+    // ---- ⑥ 管理员把自己删了：退回操作员 ----
+    PermGuard::instance().login(QStringLiteral("boss2"), Role::Admin);   // 20261029 ZJH 换另一个管理员
+    pPanel->refreshAccess();
+    pump(20);
+    expect(fnSelect(QStringLiteral("boss2")), "select boss2 (self)");
+    pPanel->btnRemove()->click();
+    pump(100);
+    expect(!pStore->contains(QStringLiteral("boss2")), "boss2 removed");
+    expect(PermGuard::instance().user() != QStringLiteral("boss2") && PermGuard::instance().role() == Role::Operator,
+           "deleting yourself logs you out to the operator", PermGuard::instance().user());
+    expect(!pPanel->btnAdd()->isEnabled(), "the users section greys out right after deleting yourself");
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261029 ZJH 还原
+    return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
+}
+
+// 20261029 ZJH 审核 A8-7 场景 loginfail：账户登录失败记审计（用户名、不记口令）；同一账户连错 5 次起每次递增延时（1 s、2 s…），
+// 延时期间「登录」键置灰倒计时、回车也不核（对的口令也不放）；别的账户不受牵连；成功一次清零；进调机框同一套
+int scenarioLoginFail() {
+    auto* pStore = new UserStore();   // 20261029 ZJH 内存用户表（故意不释放：框引用它）
+    pStore->ensureDefaults();         // 20261029 ZJH admin / engineer / operator，口令 = 用户名
+    auto* pDlg = new LoginDialog(*pStore, QString(), nullptr);   // 20261029 ZJH 被测（故意不释放）
+    pDlg->show();
+    pump(50);
+    auto* pUser = pDlg->findChild<QComboBox*>();   // 20261029 ZJH 用户下拉
+    QLineEdit* pPwd = nullptr;                     // 20261029 ZJH 口令框（下拉可编辑，自己也带一个输入框——按口令回显认）
+    for (QLineEdit* p : pDlg->findChildren<QLineEdit*>()) if (p->echoMode() == QLineEdit::Password) pPwd = p;
+    QPushButton* pOk = pDlg->findChild<QDialogButtonBox*>() ? pDlg->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok) : nullptr;   // 20261029 ZJH 「登录」键
+    expect(pUser && pPwd && pOk, "login dialog parts found");
+    if (!pUser || !pPwd || !pOk) return g_nFails;   // 20261029 ZJH 找不到部件做不下去
+    const QString strOkText = pOk->text();          // 20261029 ZJH 平时的键上字
+    pUser->setCurrentIndex(pUser->findData(QStringLiteral("engineer")));   // 20261029 ZJH 选 engineer
+    pump(20);
+    const int nAudit0 = auditCount(QStringLiteral("登录失败"));   // 20261029 ZJH 起始审计条数
+    for (int i = 0; i < 5; ++i) {   // 20261029 ZJH 连错 5 次
+        pPwd->setText(QStringLiteral("wrong-pw-%1").arg(i));
+        pOk->click();
+        pump(20);
+        if (i < 4) expect(pOk->isEnabled(), "no delay before the fifth failure");   // 20261029 ZJH 前 4 次不延时
+    }
+    expect(auditCount(QStringLiteral("登录失败")) == nAudit0 + 5, "every failed login is audited",
+           QString::number(auditCount(QStringLiteral("登录失败")) - nAudit0));
+    expect(auditCount(QStringLiteral("wrong-pw-")) == 0, "the audit never carries the typed password");
+    expect(auditCount(QStringLiteral("engineer")) >= 5, "the audit names the account");
+    expect(!pOk->isEnabled() && pOk->text() != strOkText, "the fifth failure greys the login button with a countdown", pOk->text());
+    pPwd->setText(QStringLiteral("engineer"));   // 20261029 ZJH 延时期间敲对的口令按回车：照样不核
+    emit pPwd->returnPressed();
+    pump(20);
+    expect(pDlg->isVisible() && pDlg->result() != QDialog::Accepted, "Enter during the delay does not log in even with the right password");
+    // 20261029 ZJH 别的账户不受牵连
+    pUser->setCurrentIndex(pUser->findData(QStringLiteral("admin")));
+    pump(400);
+    expect(pOk->isEnabled(), "another account is not held up");
+    pUser->setCurrentIndex(pUser->findData(QStringLiteral("engineer")));
+    pump(50);
+    QElapsedTimer tWait;   // 20261029 ZJH 等第一次延时（1 s）过去
+    tWait.start();
+    expect(pumpUntil([pOk] { return pOk->isEnabled(); }, 3000), "the login button comes back after the delay");
+    expect(pOk->text() == strOkText, "the countdown text is gone", pOk->text());
+    // 20261029 ZJH 第 6 次：延时翻倍（2 s）
+    pPwd->setText(QStringLiteral("wrong-pw-6"));
+    pOk->click();
+    pump(20);
+    expect(!pOk->isEnabled(), "the sixth failure greys the button again");
+    tWait.restart();
+    expect(pumpUntil([pOk] { return pOk->isEnabled(); }, 5000), "the button comes back after the second delay");
+    expect(tWait.elapsed() >= 1500, "the second delay is longer (about 2 s)", QString::number(tWait.elapsed()));
+    // 20261029 ZJH 对的口令：登上
+    pPwd->setText(QStringLiteral("engineer"));
+    pOk->click();
+    pump(20);
+    expect(pDlg->result() == QDialog::Accepted, "the right password logs in after the delay");
+    // 20261029 ZJH 成功一次清零：新框里再错一次不延时
+    auto* pDlg2 = new LoginDialog(*pStore, QString(), nullptr);   // 20261029 ZJH 故意不释放
+    pDlg2->show();
+    pump(50);
+    auto* pUser2 = pDlg2->findChild<QComboBox*>();
+    QLineEdit* pPwd2 = nullptr;
+    for (QLineEdit* p : pDlg2->findChildren<QLineEdit*>()) if (p->echoMode() == QLineEdit::Password) pPwd2 = p;
+    QPushButton* pOk2 = pDlg2->findChild<QDialogButtonBox*>() ? pDlg2->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok) : nullptr;
+    if (pUser2 && pPwd2 && pOk2) {
+        pUser2->setCurrentIndex(pUser2->findData(QStringLiteral("engineer")));
+        pPwd2->setText(QStringLiteral("wrong-again"));
+        pOk2->click();
+        pump(50);
+        expect(pOk2->isEnabled(), "a success clears the count: one more failure is not delayed");
+    }
+    pDlg2->reject();
+    // ---- 进调机框：同一套 ----
+    SetupGatePlan plan;                     // 20261029 ZJH 只问身份
+    plan.strWhat = QStringLiteral("进调机态");
+    plan.bLogin = true;
+    SetupGateHooks hooks;                   // 20261029 ZJH 只给用户表
+    hooks.pStore = pStore;
+    auto* pGate = new SetupGateDialog(plan, hooks, nullptr, nullptr);   // 20261029 ZJH 故意不释放
+    pGate->show();
+    pump(50);
+    pGate->userBox()->setCurrentIndex(pGate->userBox()->findData(QStringLiteral("admin")));
+    const int nAuditG = auditCount(QStringLiteral("登录失败"));
+    for (int i = 0; i < 5; ++i) {   // 20261029 ZJH 连错 5 次
+        pGate->passwordEdit()->setText(QStringLiteral("bad-%1").arg(i));
+        pGate->enterButton()->click();
+        pump(20);
+    }
+    expect(auditCount(QStringLiteral("登录失败")) == nAuditG + 5, "the setup gate audits failed logins too",
+           QString::number(auditCount(QStringLiteral("登录失败")) - nAuditG));
+    expect(!pGate->enterButton()->isEnabled(), "the setup gate greys its button after five failures");
+    pGate->reject();
+    return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
+}
+
 int runAsmUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -9721,6 +10026,9 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("previewswitch")) nRc = scenarioPreviewSwitch(); // 20261029 ZJH 审核 S8：预览态切工位先还相机
     else if (strScenario == QStringLiteral("limitstation")) nRc = scenarioLimitStation();   // 20261029 ZJH 审核 S9：改限的工位在登录框之前钉住
     else if (strScenario == QStringLiteral("popoutfreeze")) nRc = scenarioPopOutFreeze();   // 20261029 ZJH 审核 A7-6：单帧态弹出不动主网格
+    else if (strScenario == QStringLiteral("deviceio")) nRc = scenarioDeviceIo();           // 20261029 ZJH 审核 A7-4：IO 输出按钮的槽里不当场删右栏
+    else if (strScenario == QStringLiteral("usermgr")) nRc = scenarioUserMgr();             // 20261029 ZJH 审核 A8-4/5/6：用户管理口令规矩、存盘失败还原、改自己
+    else if (strScenario == QStringLiteral("loginfail")) nRc = scenarioLoginFail();         // 20261029 ZJH 审核 A8-7：登录失败记审计、连错递增延时
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（不走 std::_Exit，见 UiChildSupport.h）
 }
@@ -10339,4 +10647,31 @@ TEST_CASE("audit A7-6 pop-out in single-frame mode: the pop-out starts with the 
     INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261029 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS popoutfreeze")));   // 20261029 ZJH 结论行
+}
+
+// 20261029 ZJH 审核 A7-4：IO 页点输出时设备没了——右栏不在被点按钮自己的 clicked 里当场删，推迟一拍再收起；设备回来照样重建
+TEST_CASE("audit A7-4 device IO page: when the device goes away during an output click the panel is not deleted inside the button's own click, it collapses a moment later and comes back with the device") {
+    QString strOut;   // 20261029 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("deviceio"), &strOut);   // 20261029 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261029 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS deviceio")));   // 20261029 ZJH 结论行
+}
+
+// 20261029 ZJH 审核 A8-4 / A8-5 / A8-6：用户管理——添加 / 重置口令照口令规矩、输两次；存盘失败整份还原；管理员降级 / 删除自己当场按新角色走
+TEST_CASE("audit A8-4/5/6 user manager: add and reset follow the password rules and ask twice, a failed save restores the whole table in memory, and demoting or deleting yourself takes effect on the session at once") {
+    QString strOut;   // 20261029 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("usermgr"), &strOut);   // 20261029 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261029 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS usermgr")));   // 20261029 ZJH 结论行
+}
+
+// 20261029 ZJH 审核 A8-7：登录失败记审计（不记口令）；同一账户连错 5 次起递增延时，延时期间按钮置灰倒计时、回车也不核；别的账户不受牵连；成功清零；进调机框同一套
+TEST_CASE("audit A8-7 login failures: each failure is audited without the password, five in a row start a growing delay with a greyed counting-down button that Enter cannot bypass, other accounts are unaffected, a success clears it, and the setup gate does the same") {
+    QString strOut;   // 20261029 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("loginfail"), &strOut);   // 20261029 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261029 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS loginfail")));   // 20261029 ZJH 结论行
 }

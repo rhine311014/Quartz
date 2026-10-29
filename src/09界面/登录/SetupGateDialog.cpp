@@ -1,5 +1,7 @@
 // 20261027 ZJH P2-h5：进调机的闸门框（见头文件）
 #include "SetupGateDialog.h"
+#include "Audit.h"             // 20261029 ZJH 审核 A8-7：身份段口令错记审计
+#include "LoginThrottle.h"     // 20261029 ZJH 审核 A8-7：连错递增延时（与登录框共用一份）
 #include "PasswordPolicy.h"    // 20261027 ZJH 弱口令判据与新口令规矩（同登录框、改口令框）
 #include "PermGuard.h"
 #include "ProtectionDialogs.h" // 20261027 ZJH 方案闸：按框里输的口令解锁
@@ -15,6 +17,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QTimer>              // 20261029 ZJH 审核 A8-7：倒计时
 #include <QVBoxLayout>
 
 namespace quartz::ui {
@@ -115,9 +118,34 @@ SetupGateDialog::SetupGateDialog(const SetupGatePlan& plan, SetupGateHooks hooks
     if (m_plan.bLogin && (!m_hooks.pStore || m_hooks.pStore->users().isEmpty())) {
         setNote(tr("用户表不可用（与备份都读不出），暂时无法登录，产线照常以操作员运行。请联系管理员处理（见报警与日志）"));
         m_pBtnEnter->setEnabled(false);
+        m_bNoUsers = true;   // 20261029 ZJH 审核 A8-7：倒计时刷新不放开这颗键
     }
     if (m_plan.bLogin) m_pPassword->setFocus();
     else if (m_plan.bSolution) m_pSolution->setFocus();
+    // 20261029 ZJH 审核 A8-7：要问身份时才起倒计时（同登录框：定时刷键，不阻塞界面线程；换了账户当场刷）
+    if (m_plan.bLogin) {   // 20261029 ZJH 要问身份才有连错延时
+        m_pThrottleTimer = new QTimer(this);   // 20261029 ZJH 归本框所有，关框随之销毁
+        m_pThrottleTimer->setInterval(200);    // 20261029 ZJH 200 ms 一刷
+        connect(m_pThrottleTimer, &QTimer::timeout, this, &SetupGateDialog::updateThrottle);        // 20261029 ZJH 到点刷键
+        connect(m_pUser, &QComboBox::currentTextChanged, this, &SetupGateDialog::updateThrottle);   // 20261029 ZJH 换了账户当场刷
+        m_pThrottleTimer->start();             // 20261029 ZJH 开框就起
+        updateThrottle();   // 20261029 ZJH 开框时就按选中的账户刷
+    }
+}
+
+void SetupGateDialog::updateThrottle() {
+    if (m_bNoUsers) return;   // 20261029 ZJH 用户表不可用：键一直灰着，不动它
+    // 20261029 ZJH 身份段已过（或这次不问身份）：键归后面几段用，不受连错延时管；键上的字写回原样
+    if (!m_plan.bLogin || m_bLoggedIn) {
+        m_pBtnEnter->setEnabled(true);           // 20261029 ZJH 放开
+        m_pBtnEnter->setText(tr("进入调机"));     // 20261029 ZJH 写回原样
+        if (m_pThrottleTimer) m_pThrottleTimer->stop();   // 20261029 ZJH 不再需要刷
+        return;   // 20261029 ZJH 不再按账户管
+    }
+    const qint64 nWaitMs = LoginThrottle::instance().remainingMs(userName(), LoginThrottle::nowMs());   // 20261029 ZJH 这个账户还要等多久
+    m_pBtnEnter->setEnabled(nWaitMs <= 0);   // 20261029 ZJH 还在等：置灰
+    // 20261029 ZJH 键上倒计时（向上取整到秒）；不用等就写回原样
+    m_pBtnEnter->setText(nWaitMs > 0 ? tr("进入调机（%1 s）").arg((nWaitMs + 999) / 1000) : tr("进入调机"));
 }
 
 bool SetupGateDialog::takeOverAgreed() const { return m_plan.bTakeOver && m_pTakeOver->isChecked(); }
@@ -162,12 +190,25 @@ bool SetupGateDialog::stepLogin() {
     if (!m_plan.bLogin || m_bLoggedIn) return true;
     Role role = Role::Operator;
     const QString strUser = userName();
-    if (!m_hooks.pStore || !m_hooks.pStore->verify(strUser, m_pPassword->text(), &role)) {
-        setNote(tr("用户名或口令不对"));
+    // 20261029 ZJH 审核 A8-7：还在连错延时里——不核（回车点的是缺省键，键灰着时 Qt 不点它；这里再挡一道）
+    const qint64 nWaitMs = LoginThrottle::instance().remainingMs(strUser, LoginThrottle::nowMs());   // 20261029 ZJH 还要等多久
+    if (nWaitMs > 0) {   // 20261029 ZJH 还在等
+        setNote(tr("口令连错太多次，%1 秒后再试").arg((nWaitMs + 999) / 1000));   // 20261029 ZJH 说清等多久
+        return false;   // 20261029 ZJH 不核、不计数
+    }
+    if (!m_hooks.pStore || !m_hooks.pStore->verify(strUser, m_pPassword->text(), &role)) {   // 20261029 ZJH 口令不对（或没有这个账户）
+        // 20261029 ZJH 审核 A8-7：失败记审计（用户名、要干什么；绝不记口令），再计一次连错（与登录框同一份计数）
+        foundation::Audit::record(QStringLiteral("登录失败"), strUser, m_plan.strWhat);   // i18n: skip（审计的键与值照旧中文）
+        const qint64 nDelayMs = LoginThrottle::instance().recordFailure(strUser, LoginThrottle::nowMs());   // 20261029 ZJH 此后要等多久
+        // 20261029 ZJH 开始延时了就把连错几次、等几秒一起说；还没到 5 次照原来那句
+        setNote(nDelayMs > 0 ? tr("用户名或口令不对；连错 %1 次，%2 秒后再试").arg(LoginThrottle::instance().failures(strUser)).arg((nDelayMs + 999) / 1000)
+                             : tr("用户名或口令不对"));
         m_pPassword->selectAll();
         m_pPassword->setFocus();
+        updateThrottle();   // 20261029 ZJH 当场置灰（不等下一拍定时器）
         return false;
     }
+    LoginThrottle::instance().recordSuccess(strUser);   // 20261029 ZJH 审核 A8-7：口令对了，连错清零（是不是操作员账号另说）
     if (!roleHas(role, Capability::EnterSetup)) {   // 20261027 ZJH 操作员账号登上来也进不了调机：不换人，说清楚
         setNote(tr("「%1」是操作员账号，不能进调机：用工程师或管理员账号").arg(strUser));
         return false;

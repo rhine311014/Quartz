@@ -168,13 +168,16 @@ CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
     // 定长，用 ResizeToContents 按内容收紧；「检查项」文字长度不定，唯独它用 Stretch 吃掉表格减去其余四列
     // 之后剩下的全部宽度。关掉水平滚动条：五列改成这样分配后正常情况下不会再溢出，出现滚动条反而说明布局
     // 又出问题了，不如让它消失更容易第一时间被发现
+    // 20261029 ZJH 审核 A7-5：四列短列原来是 ResizeToContents——那种模式下每改一格表头就重量整列，一件上百个检查项时
+    // 主线程每 100 ms 整表重量一次（同 HistoryPanel 实测 200 行 15.6 s 那条，记忆 qt-tablewidget-resize-to-contents-hang）。
+    // 改成 Interactive，rebuild 填完量一次（只在行数 / 内容宽度变了时量，见 fitColumns）；「检查项」仍 Stretch 吃剩余（Stretch 不按内容量）
     QHeaderView* pHeader = m_pTable->horizontalHeader();
     pHeader->setStretchLastSection(false);
-    pHeader->setSectionResizeMode(0, QHeaderView::ResizeToContents);   // 序号
-    pHeader->setSectionResizeMode(1, QHeaderView::Stretch);            // 检查项吃掉剩余宽度
-    pHeader->setSectionResizeMode(2, QHeaderView::ResizeToContents);   // 实测
-    pHeader->setSectionResizeMode(3, QHeaderView::ResizeToContents);   // 合格范围
-    pHeader->setSectionResizeMode(4, QHeaderView::ResizeToContents);   // 判定
+    pHeader->setSectionResizeMode(0, QHeaderView::Interactive);   // 序号（20261029 ZJH 填完量一次）
+    pHeader->setSectionResizeMode(1, QHeaderView::Stretch);       // 检查项吃掉剩余宽度
+    pHeader->setSectionResizeMode(2, QHeaderView::Interactive);   // 实测（20261029 ZJH 填完量一次）
+    pHeader->setSectionResizeMode(3, QHeaderView::Interactive);   // 合格范围（20261029 ZJH 填完量一次）
+    pHeader->setSectionResizeMode(4, QHeaderView::Interactive);   // 判定（20261029 ZJH 填完量一次）
     m_pTable->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_pTable->verticalHeader()->setVisible(false);                  // 20260907 ZJH 不需要行号列，省出横向空间给正文
     m_pTable->verticalHeader()->setDefaultSectionSize(28);          // 20260907 ZJH 简报硬指标：行高 28
@@ -234,6 +237,8 @@ void CheckItemTable::rebuild() {
     QVector<CheckItemRow> vecRows = checkTableRows(m_vecItems, m_vecNodeErrors, m_strNodeFilter);
     m_vecRows = vecRows;   // 20260915 ZJH M8-T2：留一份，双击时按行号找回检查项
     const ThemeTokens& t = Theme::instance().tokens();
+    // 20261029 ZJH 审核 A7-5：逐格写字期间不重画（填完在 fitColumns 里量一次列宽、再放开）
+    m_pTable->setUpdatesEnabled(false);
 
     // 20260907 ZJH 行数变化才 setRowCount，行数不变时复用已有 QTableWidgetItem 只改文字/底色——理由与
     // 旧版检查项表同款：几十行 × 5 列每 100 ms 整表重建的分配成本没必要付
@@ -285,6 +290,36 @@ void CheckItemTable::rebuild() {
         // 20260915 ZJH M8-T2：可改时在「合格范围」格挂一句提示——这是运行画面里唯一一个双击有反应的格子，不提示没人知道
         m_pTable->item(i, 3)->setToolTip((m_bLimitEditable && row.nItemIndex >= 0) ? tr("双击改这一项的上下限（需工程师权限）") : QString());
     }
+    fitColumns(false);                  // 20261029 ZJH 审核 A7-5：填完量一次（行数 / 内容宽度没变就不量）
+    m_pTable->setUpdatesEnabled(true);  // 20261029 ZJH 放开重画
+}
+
+// 20261029 ZJH 审核 A7-5：四列短列按内容量宽（原来 ResizeToContents 每写一格就重量整列）。
+// 只在「行数 / 各列最宽的字」变了时量——100 ms 一次的刷新里实测值多半只是数字变了、宽度不变，不必每次都过一遍委托的理想尺寸。
+// 参数: bForce - 真 = 不看指纹、照量（刚上屏：样式表的字体这时才生效）
+void CheckItemTable::fitColumns(bool bForce) {
+    const QFontMetrics fm(m_pTable->font());            // 20261029 ZJH 格子字体
+    const QFontMetrics fmPill(pillFont(m_pTable->font()));   // 20261029 ZJH 判定列胶囊用粗体（委托的理想尺寸按它算）
+    const int nRows = m_pTable->rowCount();              // 20261029 ZJH 行数
+    QVector<int> vecSig{nRows, 0, 0, 0, 0};              // 20261029 ZJH 指纹：行数 + 序号 / 实测 / 合格范围 / 判定四列最宽的字
+    for (int r = 0; r < nRows; ++r) {                    // 20261029 ZJH 逐行看四列的字宽
+        const int arrCols[4] = {0, 2, 3, 4};             // 20261029 ZJH 要量的四列
+        for (int k = 0; k < 4; ++k) {                    // 20261029 ZJH 逐列
+            const QTableWidgetItem* pCell = m_pTable->item(r, arrCols[k]);   // 20261029 ZJH 这一格
+            if (!pCell) continue;                        // 20261029 ZJH 还没建（不会发生，防御）
+            const int nW = (k == 3 ? fmPill : fm).horizontalAdvance(pCell->text());   // 20261029 ZJH 判定列按粗体量
+            vecSig[k + 1] = std::max(vecSig[k + 1], nW); // 20261029 ZJH 记最宽的
+        }
+    }
+    if (!bForce && vecSig == m_vecColumnSig) return;     // 20261029 ZJH 行数与各列最宽的字都没变：列宽不用动
+    m_vecColumnSig = vecSig;                             // 20261029 ZJH 记下这次的指纹
+    for (int c : {0, 2, 3, 4}) m_pTable->resizeColumnToContents(c);   // 20261029 ZJH 一次性量（O(行数)），「检查项」列 Stretch 吃剩余、不量
+}
+
+// 20261029 ZJH 审核 A7-5：上屏时样式表的字体才生效（之前量的可能是缺省字体）——照量一次
+void CheckItemTable::showEvent(QShowEvent* pEvent) {
+    QWidget::showEvent(pEvent);   // 20261029 ZJH 先走基类
+    fitColumns(true);             // 20261029 ZJH 按此刻的字体重量
 }
 
 }

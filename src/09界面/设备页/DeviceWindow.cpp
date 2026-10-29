@@ -1187,6 +1187,7 @@ QString DeviceWindow::currentIoDevice() const {
 
 void DeviceWindow::onIoSelected() {
     // 右栏整块重建：路数随设备变。直接删旧内容——这里不在它自己的事件处理里（按钮的槽只写设备、不重建）
+    // 20261029 ZJH 审核 A7-4：输出按钮的槽里回读发现要重建时走 refreshIo(true) 推迟一拍到这里，上面那句才成立
     delete m_pIoInner;
     m_pIoInner = nullptr;
     m_pLblIoState = nullptr;   // 跟着右栏内容一起没了
@@ -1274,15 +1275,24 @@ void DeviceWindow::applyIoSnapshot(const IoSnapshot& snap) {
 }
 
 void DeviceWindow::pollIo() {
+    refreshIo(false);   // 20261029 ZJH 审核 A7-4：定时器那条路——不在右栏控件的信号里，可以当场重建
+}
+
+void DeviceWindow::refreshIo(bool bDeferRebuild) {
     if (!isVisible() || m_pTabs->currentWidget() != m_pIoPage) return;
     const QString strDev = currentIoDevice();
     if (strDev.isEmpty()) return;
-    if (strDev != m_strIoShown) { onIoSelected(); return; }   // 先前没装配、现在可能有了
+    // 20261029 ZJH 审核 A7-4：要重建右栏时，从输出按钮的槽里来的推迟一拍——onIoSelected 当场 delete 右栏，被点的按钮就在里面、还在自己的 clicked 里
+    const auto fnRebuild = [this, bDeferRebuild] {   // 20261029 ZJH 重建右栏（按来路决定当场还是推迟一拍）
+        if (bDeferRebuild) QTimer::singleShot(0, this, [this] { onIoSelected(); });   // 20261029 ZJH 按钮的槽：等这一拍处理完再重建
+        else onIoSelected();                                                          // 20261029 ZJH 定时器：当场重建
+    };
+    if (strDev != m_strIoShown) { fnRebuild(); return; }   // 先前没装配、现在可能有了（20261029 ZJH 经 fnRebuild）
     IoSnapshot snap;
     QString strErr;
-    if (!m_hooks.fnIoSnapshot || !m_hooks.fnIoSnapshot(strDev, &snap, &strErr)) { onIoSelected(); return; }   // 设备没了（重建 / 换型）：收起右栏并说明
+    if (!m_hooks.fnIoSnapshot || !m_hooks.fnIoSnapshot(strDev, &snap, &strErr)) { fnRebuild(); return; }   // 设备没了（重建 / 换型）：收起右栏并说明（20261029 ZJH 经 fnRebuild）
     if (snap.vecInputs.size() != m_vecInLamps.size() || snap.vecOutputs.size() != m_vecOutBtns.size() || snap.vecLights.size() != m_vecLightSpins.size()) {
-        onIoSelected();   // 路数变了（重建后换了设备）：按新的路数重建
+        fnRebuild();   // 路数变了（重建后换了设备）：按新的路数重建（20261029 ZJH 经 fnRebuild）
         return;
     }
     applyIoSnapshot(snap);
@@ -1295,13 +1305,13 @@ void DeviceWindow::onIoOutputClicked(const QString& strDevice, int nLine, bool b
         QString strErr;
         if (!m_hooks.fnIoWrite || !m_hooks.fnIoWrite(strDevice, nLine, bOn, &strErr)) {
             setStatus(m_pLblIo, tr("输出 %1 没写进：%2").arg(nLine).arg(strErr.isEmpty() ? tr("没接 IO 钩子") : strErr), true);
-            pollIo();   // 以设备回读为准：写不进时按钮弹回去
+            refreshIo(true);   // 以设备回读为准：写不进时按钮弹回去（20261029 ZJH 审核 A7-4：在按钮自己的 clicked 里，要重建就推迟一拍）
             return;
         }
         // 20260930 ZJH P6f：两句写全（不拼「已」+「开 / 关」）——英文里开关词的位置与中文不同
         setStatus(m_pLblIo, (bOn ? tr("输出 %1 已开") : tr("输出 %1 已关")).arg(nLine), false);
     }
-    pollIo();
+    refreshIo(true);   // 20261029 ZJH 审核 A7-4：同上，从按钮的槽里来
 }
 
 void DeviceWindow::onIoLightSet(const QString& strDevice, int nChannel, int nLevel) {
@@ -1669,6 +1679,24 @@ bool DeviceWindow::resetMotionForTest() {
     m_pBtnMotionReset->click();
     return true;
 }
+
+// 20261029 ZJH 审核 A7-4 IO 页的用例口子
+bool DeviceWindow::showIoPageForTest() {
+    if (!m_pIoPage) return false;               // 20261029 ZJH 没有这一页
+    m_pTabs->setCurrentWidget(m_pIoPage);       // 20261029 ZJH 与点页签同一条路（currentChanged 里重建右栏、起回读）
+    return m_pTabs->currentWidget() == m_pIoPage;   // 20261029 ZJH 切过去了没有
+}
+
+int DeviceWindow::ioOutputCountForTest() const { return static_cast<int>(m_vecOutBtns.size()); }   // 20261029 ZJH 右栏输出按钮个数
+
+bool DeviceWindow::clickIoOutputForTest(int nLine) {
+    if (nLine < 0 || nLine >= m_vecOutBtns.size() || !m_vecOutBtns.at(nLine)->isEnabled()) return false;   // 20261029 ZJH 没有这一路 / 灰着点不了
+    QPointer<QPushButton> pBtn = m_vecOutBtns.at(nLine);   // 20261029 ZJH 守卫：点下去之后它可能被删（正是要测的那一条）
+    pBtn->click();                                         // 20261029 ZJH 与用户点同一条路
+    return true;                                           // 20261029 ZJH 点了（之后不再碰 pBtn）
+}
+
+QString DeviceWindow::ioStatusText() const { return m_pLblIo ? m_pLblIo->text() : QString(); }   // 20261029 ZJH IO 页页脚
 
 // ======================= 20261014 ZJH Q10c-T4 采集序列页 =======================
 QWidget* DeviceWindow::buildAcqPage() {

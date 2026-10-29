@@ -3960,6 +3960,93 @@ int scenarioUnsplice(const QString& strRoot) {
     return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
 }
 
+// 20261029 ZJH 审核 A8-1 场景 wsswitch：工作区行内输入框开着时换了工具——
+// ① 敲了数没回车就换工具：输入框当场关掉（半截值不提交）、工作区马上换成新工具；之后的回车不把给旧工具的值写进新工具；
+// ② 输入框里是非法文字（空）失焦——Qt 不发 editingFinished、框一直开着——再换工具，工作区照样换成新工具（不卡在旧页签上）
+int scenarioWsSwitch(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261029 ZJH 故意不释放（子进程收尾一把杀）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261029 ZJH 编辑器
+    ToolWorkspace* pWs = pEd->toolWorkspace();       // 20261029 ZJH 被测：工具工作区
+    if (!pWs) return g_nFails + 1;                   // 20261029 ZJH 没有工作区做不下去
+    QWidget* pWsW = pEd->workspaceWidget();          // 20261029 ZJH 工作区做成可见顶层窗口（numberEditing 按可见算，不上屏恒假）
+    pWsW->setParent(nullptr);
+    pWsW->resize(900, 640);
+    pWsW->show();
+    pump(100);
+    QString strWhy;   // 20261029 ZJH 拒绝原因
+    const QString strCal1 = QStringLiteral("卡尺");   // 20261029 ZJH 旧工具
+    // 20261029 ZJH 第二把卡尺：与第一把同类型、页签同名同键（缺陷正是「按新工具找到同名页签就写进去」）
+    const QString strCal2 = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("位置修正"), &strWhy, true);
+    expect(!strCal2.isEmpty() && strCal2 != strCal1, "insert a second caliper", strWhy);
+    pump(100);
+    pEd->focusNode(QString::fromLatin1(kSt), strCal1);   // 20261029 ZJH 选中第一把卡尺
+    pump(80);
+    expect(pWs->model().strNode == strCal1 && pWs->nameText().contains(strCal1), "the workspace shows caliper 1", pWs->nameText());
+    // 20261029 ZJH 第一个数值页签：取它的键、步长、范围，造一个与两把卡尺现值都不同的新值
+    QString strTab, strKey;   // 20261029 ZJH 页签标识、参数键
+    double dNew = 0.0;        // 20261029 ZJH 要敲进去的值
+    for (const WsParamTab& t : pWs->model().vecParams) {   // 20261029 ZJH 找第一个数值页签
+        if (t.eKind != WsTabKind::Number || !strTab.isEmpty()) continue;   // 20261029 ZJH 只要第一个
+        strTab = t.tabId();
+        strKey = t.strKey;
+        const double dStep = t.dStep > 0.0 ? t.dStep : 1.0;   // 20261029 ZJH 步长（没给按 1）
+        dNew = t.dValue + dStep;                               // 20261029 ZJH 往上一步
+        if (t.bHasRange && dNew > t.dMax) dNew = t.dValue - dStep;   // 20261029 ZJH 顶到上限就往下一步
+    }
+    expect(!strTab.isEmpty(), "caliper 1 has a numeric tab");
+    if (strTab.isEmpty()) return g_nFails;   // 20261029 ZJH 没有数值页签做不下去
+    const QString strBefore1 = pRig->liveParam(strCal1, strKey);   // 20261029 ZJH 两把卡尺此刻的值
+    const QString strBefore2 = pRig->liveParam(strCal2, strKey);
+    // ---- ① 敲了数没回车就换工具 ----
+    expect(pWs->beginNumberEdit(strTab, QString::number(dNew, 'g', 12)), "open the inline editor on caliper 1 with a new value typed");
+    expect(pWs->numberEditing(), "the inline editor is open");
+    pEd->focusNode(QString::fromLatin1(kSt), strCal2);   // 20261029 ZJH 没回车就换到第二把卡尺（双击卡片 / 点工具流程同一条路）
+    pump(80);
+    expect(pWs->nameText().contains(strCal2), "switching tools while typing shows the new tool right away (not the old tabs)", pWs->nameText());
+    expect(pWs->inlineEditor() == nullptr, "the inline editor of the old tool is closed on the switch", pWs->inlineEditor() ? QStringLiteral("still open") : QString());
+    if (QWidget* pInline = pWs->inlineEditor()) {   // 20261029 ZJH 修好之前框还开着：照用户那样按回车，看值写到哪
+        QKeyEvent evRet(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);   // 20261029 ZJH 回车
+        QCoreApplication::sendEvent(pInline, &evRet);
+    }
+    pump(100);
+    expect(pRig->liveParam(strCal2, strKey) == strBefore2, "the new tool is not written with the value typed for the old one",
+           strBefore2 + QStringLiteral(" -> ") + pRig->liveParam(strCal2, strKey));
+    expect(pRig->liveParam(strCal1, strKey) == strBefore1, "the old tool is not written with the half-typed value",
+           strBefore1 + QStringLiteral(" -> ") + pRig->liveParam(strCal1, strKey));
+    // ---- ② 非法文字失焦后换工具 ----
+    pEd->focusNode(QString::fromLatin1(kSt), strCal1);   // 20261029 ZJH 回到第一把卡尺
+    pump(80);
+    expect(pWs->nameText().contains(strCal1) && !pWs->nameText().contains(strCal2), "back on caliper 1", pWs->nameText());
+    expect(pWs->beginNumberEdit(strTab, QString()), "open the inline editor with nothing in it");
+    if (QWidget* pInline = pWs->inlineEditor()) pInline->clearFocus();   // 20261029 ZJH 失焦：空串过不了校验器，Qt 不发 editingFinished
+    pump(50);
+    expect(pWs->numberEditing(), "an empty inline editor stays open after losing focus (precondition)");
+    pEd->focusNode(QString::fromLatin1(kSt), strCal2);   // 20261029 ZJH 换到第二把卡尺
+    pump(80);
+    expect(pWs->nameText().contains(strCal2), "after an invalid edit lost focus, switching tools still shows the new tool", pWs->nameText());
+    expect(pWs->inlineEditor() == nullptr, "the stuck inline editor is closed on the switch");
+    expect(pRig->liveParam(strCal1, strKey) == strBefore1 && pRig->liveParam(strCal2, strKey) == strBefore2, "neither caliper is written",
+           pRig->liveParam(strCal1, strKey) + QStringLiteral(" / ") + pRig->liveParam(strCal2, strKey));
+    // ---- ③ 同一工具刷新时输入框照旧存活（C2 不回退）、回车写进开框时的那把卡尺 ----
+    expect(pWs->beginNumberEdit(strTab, QString::number(dNew, 'g', 12)), "open the inline editor on caliper 2");
+    const QString strBlobKey = firstFieldDouble(pRig->registry, QStringLiteral("Blob"));   // 20261029 ZJH 别处改一个参数 = 一次刷新
+    if (!strBlobKey.isEmpty()) {
+        const qv::FlowNode* pB = pRig->live().node(QStringLiteral("斑点"));
+        pEd->setParamValue(QStringLiteral("斑点"), strBlobKey, (pB ? pB->params.value(strBlobKey).toDouble() : 0.0) + 1.0, &strWhy);
+    }
+    pump(100);
+    expect(pWs->numberEditing(), "the inline editor survives a refresh of the same tool");
+    if (QWidget* pInline = pWs->inlineEditor()) {   // 20261029 ZJH 回车交值
+        QKeyEvent evRet(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QCoreApplication::sendEvent(pInline, &evRet);
+    }
+    pump(150);
+    expect(pRig->liveParam(strCal2, strKey) != strBefore2, "Enter commits to the tool the editor was opened on", pRig->liveParam(strCal2, strKey));
+    expect(pRig->liveParam(strCal1, strKey) == strBefore1, "the other caliper is untouched", pRig->liveParam(strCal1, strKey));
+    return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -4008,6 +4095,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("splice")) nRc = scenarioSplice(strRoot);         // 20261029 ZJH P3 终审修 F2 中间插入
     else if (strScenario == QStringLiteral("groupinsert")) nRc = scenarioGroupInsert(strRoot);   // 20261029 ZJH 审核 A8-3 选中群组插入
     else if (strScenario == QStringLiteral("unsplice")) nRc = scenarioUnsplice(strRoot);         // 20261029 ZJH 审核 A8-2 删中间工具接回
+    else if (strScenario == QStringLiteral("wsswitch")) nRc = scenarioWsSwitch(strRoot);         // 20261029 ZJH 审核 A8-1 行内输入期间换工具
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -4204,4 +4292,13 @@ TEST_CASE("audit A8-2 delete a middle tool: its successors are reconnected to it
     INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261029 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS unsplice")));   // 20261029 ZJH 结论行
+}
+
+// 20261029 ZJH 审核 A8-1：行内输入框开着时换了工具——框当场关、半截值不提交、工作区马上换成新工具；回车不把给旧工具的值写进新工具；非法文字失焦后换工具也不卡在旧页签
+TEST_CASE("audit A8-1 inline edit then switch tool: the editor closes without committing, the workspace shows the new tool at once, Enter never writes the old tool's value into the new one, and an invalid edit that lost focus does not pin the old tabs") {
+    QString strOut;   // 20261029 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("wsswitch"), &strOut);   // 20261029 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261029 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS wsswitch")));   // 20261029 ZJH 结论行
 }

@@ -183,6 +183,9 @@ private:
     void onIoSelected();                      // 换了设备：按它的路数重建右栏（输入灯、输出开关、光源行）
     void applyIoSnapshot(const IoSnapshot& snap);   // 把回读的状态画到右栏（光源框不跟：免得冲掉正在输的数）
     void pollIo();                            // IO 页可见时定时回读；设备没了 / 路数变了就重建右栏
+    // 20261029 ZJH 审核 A7-4：回读并刷右栏。bDeferRebuild = 从右栏自己的输出按钮来（clicked 的槽里）——要重建时推迟一拍，
+    // 不当场删掉正在发 clicked 的按钮（同运动页 refreshMotion）；定时器那条路当场重建
+    void refreshIo(bool bDeferRebuild);
     void onIoOutputClicked(const QString& strDevice, int nLine, bool bOn);
     void onIoLightSet(const QString& strDevice, int nChannel, int nLevel);
     QString currentIoDevice() const;
@@ -232,6 +235,11 @@ public:
     QStringList motionAxisStatesForTest() const;             // 20261014 ZJH 评审 A-M3 右栏各轴的状态格
     bool selectMotionDeviceForTest(const QString& strDevice);   // 20261014 ZJH 在左列选一台（有这一项返回真）
     bool motionJogActiveForTest() const;                     // 20261014 ZJH 评审 A-S1 有没有一笔点动在走
+    // 20261029 ZJH 审核 A7-4 IO 页的用例口子（与点按钮同一条路）
+    bool showIoPageForTest();                                // 20261029 ZJH 切到 IO 页（有这一页返回真）
+    int ioOutputCountForTest() const;                        // 20261029 ZJH 右栏输出按钮个数（右栏收起 = 0）
+    bool clickIoOutputForTest(int nLine);                    // 20261029 ZJH 点第 nLine 路输出（没有这一路 / 灰着 = 假）
+    QString ioStatusText() const;                            // 20261029 ZJH 页脚（操作反馈）
 private:
     // 20261014 ZJH 导入的实际一步。fnAskOverwrite(问话) = 重名时问要不要覆盖（问话里点名正在用它的装配工位）
     bool importAcqFile(const QString& strPath, const std::function<bool(const QString&)>& fnAskOverwrite);

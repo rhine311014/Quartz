@@ -2,12 +2,41 @@
 // 不同盐不同结果、缺省账户、验证、最后一个管理员不许删/降级、存读往返）、权限门（放行/提权/拒绝、注入假登录框）
 #include <doctest/doctest.h>
 #include "Capability.h"
+#include "LoginThrottle.h"   // 20261029 ZJH 审核 A8-7：登录连错的递增延时
 #include "PermGuard.h"
 #include "UserStore.h"
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 using namespace quartz::ui;
+
+// 20261029 ZJH 审核 A8-7：登录连错的递增延时——不到 5 次不延时；第 5 次 1 s、之后翻倍、封顶 30 s；按账户各记各的；成功清零；时刻注入
+TEST_CASE("audit A8-7 LoginThrottle: no delay below five failures, then 1 s doubling up to 30 s, per account, cleared by a success") {
+    CHECK(loginDelayAfterFailures(0) == 0);        // 20261029 ZJH 没错
+    CHECK(loginDelayAfterFailures(4) == 0);        // 20261029 ZJH 错 4 次：不延时
+    CHECK(loginDelayAfterFailures(5) == 1000);     // 20261029 ZJH 第 5 次：1 s
+    CHECK(loginDelayAfterFailures(6) == 2000);     // 20261029 ZJH 翻倍
+    CHECK(loginDelayAfterFailures(7) == 4000);
+    CHECK(loginDelayAfterFailures(9) == 16000);
+    CHECK(loginDelayAfterFailures(10) == 30000);   // 20261029 ZJH 32 s 封顶到 30 s
+    CHECK(loginDelayAfterFailures(1000) == 30000); // 20261029 ZJH 很大的次数不溢出
+    LoginThrottle th;                              // 20261029 ZJH 独立的一份（不碰进程单例）
+    for (int i = 0; i < 4; ++i) CHECK(th.recordFailure(QStringLiteral("eng"), 100) == 0);   // 20261029 ZJH 前 4 次不用等
+    CHECK(th.remainingMs(QStringLiteral("eng"), 100) == 0);
+    CHECK(th.recordFailure(QStringLiteral("eng"), 100) == 1000);     // 20261029 ZJH 第 5 次：等 1 s
+    CHECK(th.remainingMs(QStringLiteral("eng"), 600) == 500);        // 20261029 ZJH 过了 0.5 s 还剩 0.5 s
+    CHECK(th.remainingMs(QStringLiteral(" eng "), 600) == 500);      // 20261029 ZJH 首尾空白不算另一个账户
+    CHECK(th.remainingMs(QStringLiteral("eng"), 1100) == 0);         // 20261029 ZJH 到点
+    CHECK(th.remainingMs(QStringLiteral("adm"), 600) == 0);          // 20261029 ZJH 别的账户不受牵连
+    CHECK(th.recordFailure(QStringLiteral("eng"), 2000) == 2000);    // 20261029 ZJH 第 6 次：翻倍
+    CHECK(th.remainingMs(QStringLiteral("eng"), 2000) == 2000);
+    CHECK(th.failures(QStringLiteral("eng")) == 6);
+    th.recordSuccess(QStringLiteral("eng"));                         // 20261029 ZJH 登上一次
+    CHECK(th.failures(QStringLiteral("eng")) == 0);                  // 20261029 ZJH 清零
+    CHECK(th.remainingMs(QStringLiteral("eng"), 2000) == 0);         // 20261029 ZJH 等待也清掉
+    CHECK(th.recordFailure(QStringLiteral("eng"), 3000) == 0);       // 20261029 ZJH 清零后再错一次不延时
+    CHECK(LoginThrottle::nowMs() >= 0);                              // 20261029 ZJH 单调钟可取
+}
 
 // 20260929 ZJH M9 C4（裁定 M9-j，先红后绿）：设备设置——工程师、管理员有，操作员没有；有中文名、进全量清单
 TEST_CASE("Capability: 设备设置（M9 C4）") {

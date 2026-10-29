@@ -2,6 +2,12 @@
 
 ## [2026-10-29]
 
+### 20:20 - 审核修 P2f：SPC 平基线、工作区换工具、IO 按钮、检查项表列宽、用户管理、登录失败
+- **修改文件**: `src/09界面/统计/SpcStore.h/.cpp`、`SpcPanel.cpp`, `工具流程/ToolWorkspace.cpp`, `设备页/DeviceWindow.h/.cpp`, `运行画面/CheckItemTable.h/.cpp`, `登录/UserManagerPanel.h/.cpp`、`LoginDialog.h/.cpp`、`SetupGateDialog.h/.cpp`, 新增 `src/08权限/LoginThrottle.h/.cpp`（编进 quartz_ui，同 08 其余文件）, `src/09界面/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, 用例 `TestSpcStore`、`TestToolFlowUi`（wsswitch）、`TestAsmUi`（deviceio / usermgr / loginfail）、`TestUiDesignerUi`（checkcols）、`TestPermissions`、`TestSourceRules`（Q13a 规则把 reassembleFromUi 计入并核其实现）
+- **修改类型**: 修改
+- **修改内容**: A7-3（用户拍板）SPC 基线 σ̂=0 不冻结、继续攒（满了滚动取最近 50 点），出现波动才冻结，面板写「基线没有波动，暂不判异」；A8-1 工作区开输入框时抓下目标节点与键，提交只写抓下的目标，setModel 换工具先 cancelNumberEdit 再立即重建，模态框返回后的三条写路同样按打开时的目标；A7-4 IO 输出按钮槽里推迟一拍重建（不在自己的 clicked 里删自己）；A7-5 检查项表四列改 Interactive、填完量一次（只在行数 / 最宽字变化时量）；A8-4 添加用户输两次并核口令规则、重置口令改用 ChangePasswordDialog；A8-5 用户管理每个操作前拷一份用户表，存盘失败整份还原；A8-6 管理员改自己：降级按新角色重新登录、删除则注销，refreshAccess；A8-7 登录失败记审计（不记口令），同一用户连错 5 次起递增延时（1 s 起翻倍封顶 30 s，按钮倒计时、不阻塞界面）。订正 Q13a 源码规则（P2e 把 main 的五条界面重装改走 reassembleFromUi）。先红后绿；相关 97 + 74 + 21 例全绿
+- **关联功能**: SPC、工具工作区、设备页、检查项表、用户管理、登录
+
 ### 19:25 - 审核修 P2e：忙时重装、联接点、线程预算、写图等待、点动限位、IO 占用
 - **修改文件**: `src/10应用/LineSteps.h/.cpp`（reassembleFromUi）、`main.cpp`、`SolutionAssembler.h/.cpp`（setHalconReservedThreads）、`StationRename.cpp`、新增 `TreeNoFollow.h/.cpp`（removeTreeNoFollow 挪自 AlignImport + firstLinkInTree）、`AlignImport.cpp`、`DeviceMotionHooks.h/.cpp`、`DeviceIoHooks.h/.cpp`、`存储/PersistService.cpp`、`CMakeLists.txt`, `src/01视觉内核/运行时/LineRuntime.h/.cpp`, `装配/AsmCreate.h/.cpp`（asmIoOutputClaimants）, `src/02引擎/HalconEngine.h/.cpp`, `docs/跨线协调-HALCON线程预算.md`, `resources/i18n/quartz_en.ts`, 用例 `TestLineSteps`、`TestLineRuntime`、`TestStationRename`、`TestHalconMemCache`、`TestSolutionAssembler`、`TestPersistService`、`TestDeviceMotionHooks`、`TestIoAssembly`、`TestAsmUi`（+ tests CMakeLists）
 - **修改类型**: 修改

@@ -597,8 +597,15 @@ void ToolWorkspace::setModel(const WsModel& model, const vision::Flow& flowEff, 
     m_flow = flowEff;     // 20261011 ZJH 候选按它算（流程参数可能变了，模型没变也换）
     m_pRegistry = pRegistry;
     if (model == m_model && m_nRebuilds > 0) return;   // 20261011 ZJH Q2b 评审 C2：模型没变不重建（页签与正在用的控件都留着）
+    const bool bToolChanged = model.strNode != m_model.strNode;   // 20261029 ZJH 审核 A8-1：换了工具（不是同一工具刷新）
     m_model = model;      // 20261011 ZJH 显示模型
-    if (numberEditing()) {
+    if (bToolChanged && !m_pNumberEdit.isNull()) {
+        // 20261029 ZJH 审核 A8-1：换了工具——行内输入框里的值是给旧工具的：当场关掉、不提交，并且**立即**按新工具重建。
+        // 原来只推迟重建：画面停在旧工具的页签上、m_model 却已是新工具，回车 / 旧页签上的开关与 ‹ › 都按新工具解析、写到别的工具上；
+        // 框里是非法文字失焦时 Qt 不发 editingFinished，框一直「开着」，工作区就一直卡在旧页签。不看可见与否：藏着的框被删时失焦也会交值
+        m_bRebuildPending = false;   // 20261029 ZJH 下面当场重建，cancelNumberEdit 里不用再补
+        cancelNumberEdit();          // 20261029 ZJH 关框、不提交半截值
+    } else if (numberEditing()) {
         m_bRebuildPending = true;   // 20261011 ZJH Q2b 评审 C2：正在行内输入——重建会把输入框连同页签删掉、半截提交；等输入收尾再重建
         return;
     }
@@ -1198,6 +1205,9 @@ void ToolWorkspace::showMoreParamsMenu(const QPoint& ptGlobal) {
 void ToolWorkspace::editTextValue(const WsParamTab& tIn, QWidget* pAnchor) {
     const WsParamTab t = tIn;   // 20261021 ZJH Q17 评审 A-1：拷一份——对话框的嵌套事件循环里模型可能被重给，引用会悬空
     const QString strKey = t.tabId();
+    // 20261029 ZJH 审核 A8-1：打开这一刻把目标抓下来（工具 / 成员名、参数键）——框关了之后只写它，不按那时的模型重新解析（期间可能换了工具）
+    const QString strNodeT = ownerOrSelf(m_model, t.strOwner);   // 20261029 ZJH 写到哪个工具（群组里是成员）
+    const QString strKeyT = t.strKey;                             // 20261029 ZJH 写哪个参数键
     if (t.bMultiLine) {
         QDialog dlg(this);
         dlg.setWindowTitle(trTool(t.strLabel));
@@ -1211,7 +1221,8 @@ void ToolWorkspace::editTextValue(const WsParamTab& tIn, QWidget* pAnchor) {
         connect(pBtns, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
         connect(pBtns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
         pL->addWidget(pBtns);
-        if (dlg.exec() == QDialog::Accepted && pEdit->toPlainText() != t.varValue.toString()) setParam(strKey, pEdit->toPlainText());   // 20261021 ZJH 没改不发（不推空撤销）
+        // 20261021 ZJH 没改不发（不推空撤销）；20261029 ZJH 审核 A8-1：写打开时抓下的目标（同 setParam 文字页签那一支）
+        if (dlg.exec() == QDialog::Accepted && pEdit->toPlainText() != t.varValue.toString()) emit paramEdited(strNodeT, strKeyT, pEdit->toPlainText());
         return;
     }
     QWidget* pTab = pAnchor ? pAnchor : tabWidgetFor(strKey, true);
@@ -1225,13 +1236,14 @@ void ToolWorkspace::editTextValue(const WsParamTab& tIn, QWidget* pAnchor) {
     pEdit->show();
     pEdit->setFocus(Qt::OtherFocusReason);
     m_pNumberEdit = pEdit;
-    connect(pEdit, &QLineEdit::editingFinished, this, [this, pEdit, strKey, strOld] {
+    connect(pEdit, &QLineEdit::editingFinished, this, [this, pEdit, strNodeT, strKeyT, strOld] {
         if (pEdit->property("done").toBool()) return;   // 20261021 ZJH 回车之后失焦还会再来一次
         pEdit->setProperty("done", true);
         const QString strText = pEdit->text();
         pEdit->hide();
         pEdit->deleteLater();
-        if (strText != strOld) setParam(strKey, strText);   // 20261021 ZJH Q17 评审 B-F13：没改不发（不推一条空撤销）
+        // 20261021 ZJH Q17 评审 B-F13：没改不发（不推一条空撤销）；20261029 ZJH 审核 A8-1：写开框时抓下的目标
+        if (strText != strOld) emit paramEdited(strNodeT, strKeyT, strText);
         finishNumberEditing();
     });
 }
@@ -1239,20 +1251,22 @@ void ToolWorkspace::editTextValue(const WsParamTab& tIn, QWidget* pAnchor) {
 // 20261021 ZJH Q17-P1：路径页签——弹选文件 / 选文件夹框，选了才写
 void ToolWorkspace::choosePath(const WsParamTab& tIn) {
     const WsParamTab t = tIn;   // 20261021 ZJH Q17 评审 A-1：拷一份——文件框的嵌套事件循环里模型可能被重给（自动重跑、调优作业、模板页写参数），原引用会悬空
+    const QString strNodeT = ownerOrSelf(m_model, t.strOwner);   // 20261029 ZJH 审核 A8-1：打开这一刻抓下写到哪个工具（框里期间可能换了工具）
     const QString strNow = t.varValue.toString();
     const QString strTitle = tr("选择%1").arg(trTool(t.strLabel));   // 20261021 ZJH Q17 评审 B-F18
     const QString strPicked = t.bFolder ? QFileDialog::getExistingDirectory(this, strTitle, strNow)
                                         : QFileDialog::getOpenFileName(this, strTitle, strNow, trTool(t.strFileFilter));
-    if (!strPicked.isEmpty() && strPicked != strNow) setParam(t.tabId(), strPicked);   // 20261021 ZJH 只用拷贝；没改不发
+    if (!strPicked.isEmpty() && strPicked != strNow) emit paramEdited(strNodeT, t.strKey, strPicked);   // 20261021 ZJH 只用拷贝；没改不发；20261029 ZJH 写抓下的目标
 }
 
 void ToolWorkspace::typePath(const QString& strTabId) {
     const WsParamTab* pTab = paramTab(strTabId);
     if (!pTab || pTab->eKind != WsTabKind::Path) return;
     const WsParamTab t = *pTab;   // 20261021 ZJH 拷一份（输入框的嵌套事件循环）
+    const QString strNodeT = ownerOrSelf(m_model, t.strOwner);   // 20261029 ZJH 审核 A8-1：打开这一刻抓下写到哪个工具（框里期间可能换了工具）
     bool bOk = false;
     const QString strNew = QInputDialog::getText(this, trTool(t.strLabel), tr("路径（可写 ${变量}；相对路径按方案目录解释）"), QLineEdit::Normal, t.varValue.toString(), &bOk);
-    if (bOk && strNew != t.varValue.toString()) setParam(strTabId, strNew.trimmed());   // 20261021 ZJH 取消 / 没改：不发
+    if (bOk && strNew != t.varValue.toString()) emit paramEdited(strNodeT, t.strKey, strNew.trimmed());   // 20261021 ZJH 取消 / 没改：不发；20261029 ZJH 写抓下的目标
 }
 
 void ToolWorkspace::pickRef(const QString& strTabId) {
@@ -1913,7 +1927,18 @@ bool ToolWorkspace::beginNumberEdit(const QString& strKey, const QString& strTex
     QWidget* pTab = tabWidgetFor(strKey, true);   // 20261011 ZJH 那个数值页签
     if (!pTab) return false;
     bool bNumber = false;
-    for (const WsParamTab& t : m_model.vecParams) bNumber = bNumber || (t.tabId() == strKey && t.eKind == WsTabKind::Number);
+    // 20261029 ZJH 审核 A8-1：开框这一刻就把目标抓下来（工具 / 成员名、参数键、要不要取整）——提交只认抓下的目标，
+    // 不在回车那一刻按「此刻的模型」重新解析（那时可能已换了工具，同名页签会把值写到别的工具上）
+    QString strNodeT;     // 20261029 ZJH 写到哪个工具（群组里是成员）
+    QString strKeyT;      // 20261029 ZJH 写哪个参数键
+    bool bIntT = false;   // 20261029 ZJH 整数参数：提交前取整
+    for (const WsParamTab& t : m_model.vecParams) {   // 20261029 ZJH 找这个数值页签
+        if (t.tabId() != strKey || t.eKind != WsTabKind::Number) continue;   // 20261029 ZJH 不是它
+        bNumber = true;                                 // 20261029 ZJH 是数值页签
+        strNodeT = ownerOrSelf(m_model, t.strOwner);   // 20261029 ZJH 群组写到成员（同 editNumber）
+        strKeyT = t.strKey;                             // 20261029 ZJH 参数键（群组里页签标识是「成员.键」，写入用键本身）
+        bIntT = t.bInt;                                 // 20261029 ZJH 整数参数提交时取整
+    }
     if (!bNumber) return false;
     cancelNumberEdit();                           // 20261011 ZJH 同时只开一个
     auto* pEdit = new WsInlineEdit(strText, pTab);   // 20261011 ZJH 盖在页签身上（20261021 ZJH Q17 评审：Esc 不提交）
@@ -1924,14 +1949,15 @@ bool ToolWorkspace::beginNumberEdit(const QString& strKey, const QString& strTex
     pEdit->show();
     pEdit->setFocus(Qt::OtherFocusReason);
     m_pNumberEdit = pEdit;
-    connect(pEdit, &QLineEdit::editingFinished, this, [this, pEdit, strKey] {
+    connect(pEdit, &QLineEdit::editingFinished, this, [this, pEdit, strNodeT, strKeyT, bIntT] {
         if (pEdit->property("done").toBool()) return;   // 20261011 ZJH 回车之后失焦还会再来一次
         pEdit->setProperty("done", true);
         bool bOk = false;
         const double dValue = QLocale::c().toDouble(pEdit->text().trimmed(), &bOk);
         pEdit->hide();
         pEdit->deleteLater();
-        if (bOk) editNumber(strKey, dValue);
+        // 20261029 ZJH 审核 A8-1：只写开框时抓下的目标（同 editNumber：范围由方案钳，整数参数取整）
+        if (bOk) emit valueEdited(strNodeT, strKeyT, bIntT ? std::round(dValue) : dValue);
         finishNumberEditing();   // 20261011 ZJH Q2b 评审 C2：输入收尾，补做推迟的重建
     });
     return true;

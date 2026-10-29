@@ -9,6 +9,7 @@
 #include <QWidget>
 
 class QFontMetrics;   // 20261028 ZJH checkPillRect 的参数（只用引用，不必引全头）
+class QShowEvent;     // 20261029 ZJH 审核 A7-5：showEvent 的参数
 class QTableWidget;
 
 namespace quartz::ui {
@@ -64,7 +65,13 @@ signals:
     // 用 dMin/dMax/dValue/strUnit 预填对话框
     void limitEditRequested(const quartz::abi::CheckItem& item);
 
+protected:
+    void showEvent(QShowEvent* pEvent) override;   // 20261029 ZJH 审核 A7-5：上屏时样式表字体才生效，照量一次列宽
+
 private:
+    // 20261029 ZJH 审核 A7-5：四列短列按内容量宽，只在行数 / 各列最宽的字变了时量（bForce = 照量）
+    void fitColumns(bool bForce);
+
     QTableWidget*             m_pTable = nullptr;
     RegionHeader*             m_pHeader = nullptr;   // 20261028 ZJH P3-i：「检查项」区块标题条
     QVector<abi::CheckItem>   m_vecItems;
@@ -72,6 +79,7 @@ private:
     QString                   m_strNodeFilter;
     QVector<CheckItemRow>     m_vecRows;               // 20260915 ZJH M8-T2：本次 rebuild 摆出来的行，双击按行号找回检查项
     bool                      m_bLimitEditable = false;
+    QVector<int>              m_vecColumnSig;          // 20261029 ZJH 审核 A7-5：上次量列宽时的指纹（行数 + 四列最宽的字），没变不重量
 };
 
 }

@@ -291,6 +291,8 @@ void SpcPanel::refresh() {
     QString strState = pS->bFrozen
         ? tr("n %1　基线 %2 点（已冻结）").arg(pS->vecPoints.size()).arg(m_pStore->baseline())
         : tr("基线中 %1/%2").arg(pS->vecPoints.size()).arg(m_pStore->baseline());
+    // 20261029 ZJH 审核 A7-3（用户拍板）：点数够了但全同值（σ̂ = 0）——不冻结、接着攒，这期间写明不判异（免得人以为图上没红点就是稳）
+    if (!pS->bFrozen && pS->bFlatBaseline) strState = tr("n %1　基线没有波动，暂不判异").arg(pS->vecPoints.size());   // 20261029 ZJH 换掉「基线中 N/M」（点数早够了，不是还在攒）
     if (cap.bOneSided) strState += tr("　规格单边");
     if (pS->nInvalid > 0) strState += tr("　无效点 %1").arg(pS->nInvalid);
     // 20260913 ZJH 设计 §9 的「工位/节点被删 → 下拉里标注已停更」：不另存状态，

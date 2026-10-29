@@ -406,8 +406,25 @@ TEST_CASE("source rule Q13a: main builds the line steps with makeLineSteps and s
     CHECK(strSrc.contains(QStringLiteral("attachRecipeManager(")));
     // 20261015 ZJH 每条重装路都按策略表（B-V32）取策略
     const qsizetype nCalls = strSrc.count(QStringLiteral("lineRt.reassemble(")) + strSrc.count(QStringLiteral("lineRt.reassembleWhenIdle("));
-    CHECK(nCalls >= 8);
-    CHECK(strSrc.count(QStringLiteral("reassemblePolicyFor(")) == nCalls);
+    // 20261029 ZJH 全仓审核 A6-1：界面来源的五条重装（标定保存 / 撤销重做、改拍照位置表、改卡槽、fnReassembleAll）改走 LineSteps 的 reassembleFromUi，
+    // 它在内部按路径查策略表——这几条也算按策略表取策略的重装路，一起计数（总数下限照旧 8）
+    const qsizetype nUiCalls = strSrc.count(QStringLiteral("reassembleFromUi("));   // 20261029 ZJH main 里经 reassembleFromUi 的重装路
+    CHECK(nCalls + nUiCalls >= 8);
+    CHECK(strSrc.count(QStringLiteral("reassemblePolicyFor(")) == nCalls);   // 20261029 ZJH 直接调运行时的那几条各自查表（reassembleFromUi 的在 LineSteps 里查）
+    {
+        // 20261029 ZJH reassembleFromUi 本身必须按策略表取策略、走「忙就记欠装」的 reassembleWhenIdle——不许在里面手写策略或直接 reassemble
+        QFile fSteps(srcRoot() + QStringLiteral("/10应用/LineSteps.cpp"));   // 20261029 ZJH 它的实现所在
+        REQUIRE(fSteps.open(QIODevice::ReadOnly));
+        const QString strSteps = lex(QString::fromUtf8(fSteps.readAll())).codeNoStrings;   // 20261029 ZJH 只扫代码
+        const qsizetype nAt = strSteps.indexOf(QStringLiteral("bool reassembleFromUi("));    // 20261029 ZJH 函数定义起点
+        REQUIRE(nAt >= 0);
+        const qsizetype nEnd = strSteps.indexOf(QStringLiteral("makeLineSteps("), nAt);   // 20261029 ZJH 紧跟其后的下一个函数（体内的 LineCaller{…} 自带右花括号，不能按第一个 } 截）
+        REQUIRE(nEnd > nAt);
+        const QString strBody = strSteps.mid(nAt, nEnd - nAt);   // 20261029 ZJH 函数体
+        CHECK(strBody.contains(QStringLiteral("reassemblePolicyFor(")));     // 20261029 ZJH 按策略表
+        CHECK(strBody.contains(QStringLiteral("reassembleWhenIdle(")));      // 20261029 ZJH 忙时记欠装
+        CHECK_FALSE(strBody.contains(QStringLiteral("ReassemblePolicy::")));  // 20261029 ZJH 不手写策略
+    }
     CHECK_FALSE(strSrc.contains(QStringLiteral("ReassemblePolicy::")));         // 20261015 ZJH 不在 main 里手写策略
     // 20261015 ZJH 出错进报警台账
     CHECK(strSrc.contains(QStringLiteral("LineRuntime::errorRaised, &alarmCenter")));

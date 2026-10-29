@@ -9,6 +9,18 @@
 
 namespace quartz::ui {
 
+namespace {
+// 20261029 ZJH 审核 A7-3（用户拍板）：把算出来的基线限线落到序列上。σ̂ > 0 才冻结；
+// 全同值（点数够、σ̂ = 0）不冻结、限线不留（之后接着攒，攒满了滚动取最近 N 点），记「基线没有波动」给面板说；点数不足两样都不是。
+// 参数: s - 要落的序列; lim - computeLimits 的结果
+void applyBaseline(SpcSeries& s, const SpcLimits& lim) {
+    const bool bFlat = lim.bValid && !(lim.dSigmaWithin > 0.0);   // 20261029 ZJH 点数够但没有波动（σ̂ = 0）
+    s.bFlatBaseline = bFlat;                                         // 20261029 ZJH 面板据此写「基线没有波动，暂不判异」
+    s.limits = bFlat ? SpcLimits() : lim;                            // 20261029 ZJH 没有波动不留限线（保持「没冻结 ⇒ 限线无效」，面板与判异都不用另判）
+    s.bFrozen = s.limits.bValid;                                     // 20261029 ZJH 有波动的有效限线才冻结
+}
+}   // namespace
+
 SpcStore::SpcStore(int nBaseline, int nCapacity, QObject* pParent)
     : QObject(pParent)
     , m_nBaseline(nBaseline < 2 ? 2 : nBaseline)      // 20260913 ZJH 少于 2 点算不出移动极差
@@ -69,8 +81,8 @@ void SpcStore::recomputeBaseline(const SpcKey& key) {
     QVector<double> vecVals;
     const int nFrom = std::max(0, static_cast<int>(s.vecPoints.size()) - m_nBaseline);
     for (int i = nFrom; i < s.vecPoints.size(); ++i) vecVals.push_back(s.vecPoints[i].dValue);
-    s.limits = computeLimits(vecVals);
-    s.bFrozen = s.limits.bValid;
+    // 20261029 ZJH 审核 A7-3：按钮语义不变（拿最近的点重算）；最近这些点全同值时同样不冻结——接着攒，出现波动再冻（见 applyBaseline）
+    applyBaseline(s, computeLimits(vecVals));
     m_mapActiveRules[key] = 0;   // 20260913 ZJH 限线换了，旧的"已成立"状态作废，下次命中重新发信号
 }
 
@@ -103,6 +115,7 @@ void SpcStore::appendPoint(const SpcKey& key, SpcSeries& s, const abi::CheckItem
         s.nInvalid = 0;
         s.limits = SpcLimits();
         s.bFrozen = false;
+        s.bFlatBaseline = false;   // 20261029 ZJH 审核 A7-3：换了尺，「基线没有波动」也跟着作废、从头攒
         s.dLsl = item.dMin;
         s.dUsl = item.dMax;
         m_mapActiveRules[key] = 0;
@@ -135,12 +148,14 @@ void SpcStore::appendPoint(const SpcKey& key, SpcSeries& s, const abi::CheckItem
     while (s.vecPoints.size() > m_nCapacity) s.vecPoints.removeFirst();
 
     // 20260913 ZJH 基线：攒够 m_nBaseline 件算一次限线，此后**冻住**（设计 D-2）
+    // 20261029 ZJH 审核 A7-3（用户拍板）：全同值（σ̂ = 0）不冻结、接着攒——攒满之后每来一点都按**最近** m_nBaseline 点重算（滚动窗口），
+    // 直到窗口里出现波动才冻结。第一次攒满时最近 N 点就是最早的 N 点，与原来取前 N 点一致
     if (!s.bFrozen && s.vecPoints.size() >= m_nBaseline) {
         QVector<double> vecVals;
         vecVals.reserve(m_nBaseline);
-        for (int i = 0; i < m_nBaseline; ++i) vecVals.push_back(s.vecPoints[i].dValue);
-        s.limits = computeLimits(vecVals);
-        s.bFrozen = s.limits.bValid;
+        const int nFrom = static_cast<int>(s.vecPoints.size()) - m_nBaseline;   // 20261029 ZJH 最近 N 点的起点
+        for (int i = nFrom; i < s.vecPoints.size(); ++i) vecVals.push_back(s.vecPoints[i].dValue);   // 20261029 ZJH 取最近 N 点
+        applyBaseline(s, computeLimits(vecVals));   // 20261029 ZJH 有波动才冻结；全同值记「基线没有波动」、接着攒
     }
     if (!s.bFrozen) return;   // 基线还没冻结就不判异——那是假警
 

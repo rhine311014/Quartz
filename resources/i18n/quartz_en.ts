@@ -29971,6 +29971,18 @@ This is not a fault and usually needs no action</translation>
             <translation>The user table is unavailable (neither it nor its backup can be read), so login is unavailable for now; the line keeps running as operator. Contact an administrator (see alarms and the log)</translation>
         </message>
         <message>
+            <source>登录（%1 s）</source>
+            <translation>Log In (%1 s)</translation>
+        </message>
+        <message>
+            <source>口令连错太多次，%1 秒后再试</source>
+            <translation>Too many wrong passwords. Try again in %1 s</translation>
+        </message>
+        <message>
+            <source>用户名或口令不对；连错 %1 次，%2 秒后再试</source>
+            <translation>Wrong user name or password; %1 failures in a row, try again in %2 s</translation>
+        </message>
+        <message>
             <source>用户名或口令不对</source>
             <translation>Wrong user name or password</translation>
         </message>
@@ -34332,8 +34344,20 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>The user table is unavailable (neither it nor its backup can be read), so login is unavailable for now; the line keeps running as operator. Contact an administrator (see alarms and the log)</translation>
         </message>
         <message>
+            <source>进入调机（%1 s）</source>
+            <translation>Enter Setup (%1 s)</translation>
+        </message>
+        <message>
             <source>账户「%1」的口令还是与用户名相同，谁都猜得到——系统设置 › 用户里改</source>
             <translation>The password of account "%1" still equals the user name, anyone can guess it - change it in System Settings › Users</translation>
+        </message>
+        <message>
+            <source>口令连错太多次，%1 秒后再试</source>
+            <translation>Too many wrong passwords. Try again in %1 s</translation>
+        </message>
+        <message>
+            <source>用户名或口令不对；连错 %1 次，%2 秒后再试</source>
+            <translation>Wrong user name or password; %1 failures in a row, try again in %2 s</translation>
         </message>
         <message>
             <source>用户名或口令不对</source>
@@ -34725,6 +34749,10 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>基线中 %1/%2</source>
             <translation>Building baseline %1/%2</translation>
+        </message>
+        <message>
+            <source>n %1　基线没有波动，暂不判异</source>
+            <translation>n %1  Baseline shows no variation; rules not evaluated yet</translation>
         </message>
         <message>
             <source>　规格单边</source>
@@ -40469,6 +40497,14 @@ Click → back to Live</translation>
             <translation>Password</translation>
         </message>
         <message>
+            <source>再输一次</source>
+            <translation>Enter again</translation>
+        </message>
+        <message>
+            <source>口令至少 %1 位，不能与用户名相同</source>
+            <translation>Password: at least %1 characters, not the same as the user name</translation>
+        </message>
+        <message>
             <source>添加</source>
             <translation>Add</translation>
         </message>
@@ -40513,8 +40549,8 @@ Click → back to Live</translation>
             <translation>Only an administrator can manage users</translation>
         </message>
         <message>
-            <source>写用户表失败：%1</source>
-            <translation>Failed to write the user table: %1</translation>
+            <source>写用户表失败，这次没改成：%1</source>
+            <translation>Could not write the user table; nothing was changed: %1</translation>
         </message>
         <message>
             <source>已添加 %1</source>
@@ -40543,10 +40579,6 @@ Click → back to Live</translation>
         <message>
             <source>重置口令</source>
             <translation>Reset Password</translation>
-        </message>
-        <message>
-            <source>%1 的新口令：</source>
-            <translation>New password for %1:</translation>
         </message>
         <message>
             <source>%1 的口令已重置</source>

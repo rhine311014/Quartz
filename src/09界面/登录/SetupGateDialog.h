@@ -21,6 +21,7 @@ class QGroupBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QTimer;   // 20261029 ZJH 审核 A8-7：连错延时的倒计时
 
 namespace quartz::ui {
 
@@ -77,6 +78,8 @@ private:
     bool stepTakeOver();   // 20261027 ZJH 接管段：要勾上
     void setNote(const QString& strText);
     QString userName() const;
+    // 20261029 ZJH 审核 A8-7：身份段还没过时，按当前选的账户刷「进入调机」键——还在连错延时里就置灰、键上倒计时（同登录框，共用 LoginThrottle）
+    void updateThrottle();
     void done(int nResult) override;   // 20261027 ZJH 评审：改口令段露着就被取消 / 关掉——底栏照旧提醒一句（同原来「口令太弱」框被关）
 
     SetupGatePlan  m_plan;
@@ -100,6 +103,8 @@ private:
     QCheckBox*     m_pTakeOver = nullptr;
     QLabel*        m_pNote = nullptr;
     QPushButton*   m_pBtnEnter = nullptr;
+    QTimer*        m_pThrottleTimer = nullptr;   // 20261029 ZJH 审核 A8-7：倒计时刷新
+    bool           m_bNoUsers = false;           // 20261029 ZJH 审核 A8-7：用户表不可用（键一直灰着，倒计时不放开它）
 };
 
 }
