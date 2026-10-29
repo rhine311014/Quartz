@@ -43,7 +43,7 @@ PartVerdict PartAggregator::settleLocked(quint64 nPartKey, Pending& p, bool bTim
     return v;
 }
 
-void PartAggregator::submit(const vision::RunRecord& rec) {
+void PartAggregator::submit(const vision::RunRecord& rec, qint64 nArrivedUs) {
     // 20260913 ZJH 件号 0 = 未知（abi::Frame 的约定）。这种记录无从判断哪几条属于同一件，
     // 不进汇总、单独计数——现场看到这个数在涨说明件号源没配，那是个该被看见的配置问题
     if (rec.nPartNo == 0) {
@@ -67,7 +67,8 @@ void PartAggregator::submit(const vision::RunRecord& rec) {
 
         Pending& p = m_mapPending[rec.nPartNo];
         if (p.mapOk.isEmpty()) {
-            p.nFirstUs = rec.nDoneTsUs;
+            // 20261029 ZJH 审核 S4：第一条的到达时刻取主机时钟上的 nArrivedUs，不取 rec.nDoneTsUs（远程记录那是从机的时钟）
+            p.nFirstUs = nArrivedUs;   // 20261029 ZJH 超时与跨度的起点
             ++m_stats.nParts;
         }
         p.mapOk.insert(rec.strStation, rec.bOk);
@@ -77,7 +78,7 @@ void PartAggregator::submit(const vision::RunRecord& rec) {
 
         // 凑齐了就地结算
         if (p.mapOk.size() >= m_cfg.lstStations.size()) {
-            vecEmit.push_back(settleLocked(rec.nPartNo, p, false, rec.nDoneTsUs));
+            vecEmit.push_back(settleLocked(rec.nPartNo, p, false, nArrivedUs));   // 20261029 ZJH 审核 S4：跨度的终点同样按主机时钟
             noteSettledLocked(rec.nPartNo);
         } else if (nPending > m_cfg.nMaxPending) {
             // 20260913 ZJH 待汇总表满：淘汰**最旧**的那一件（按第一条到达时刻）。
@@ -96,7 +97,7 @@ void PartAggregator::submit(const vision::RunRecord& rec) {
             }
             const auto itOld = m_mapPending.find(nOldest);
             if (itOld != m_mapPending.end()) {
-                vecEmit.push_back(settleLocked(nOldest, itOld.value(), true, rec.nDoneTsUs));
+                vecEmit.push_back(settleLocked(nOldest, itOld.value(), true, nArrivedUs));   // 20261029 ZJH 审核 S4：淘汰时的跨度也按主机时钟
                 noteSettledLocked(nOldest);
                 ++m_stats.nEvicted;
             }

@@ -992,6 +992,116 @@ TEST_CASE("接线 ⑯: 规格一致时什么都不报、照推、记录照进汇
     rig.stop();
 }
 
+// ======================= 审核 S4：件号汇总不混用两台机的单调时钟 =======================
+
+namespace {
+
+// 20261029 ZJH 审核 S4（A3 第 1 条）：一台主机 + 一台裸从机，主机方案里两个远程工位（工位甲、工位乙）都派给这台从机。
+// 记录由用例手工上送，完成时刻 nDoneTsUs 用例指定——模拟从机自己的 steady_clock（两台机开机时刻不同，差值可以是任意数）
+struct ClockRig {
+    quint16 nPort = 0;                                    // 20261029 ZJH 裸从机监听端口
+    // 20261029 ZJH 与 SpecRig 同一条纪律：回调的写入目标声明在 linkMaster 之前，比链路线程活得久
+    QMutex mutexVerdict;                                  // 20261029 ZJH 护 vecVerdicts（判定在 tick 线程上回调）
+    std::vector<quartz::link::PartVerdict> vecVerdicts;   // 20261029 ZJH 收到的全线判定
+    RawSlave slave;                                       // 20261029 ZJH 裸从机
+    SolutionAssembler asmbMaster{registry()};             // 20261029 ZJH 主机装配器
+    LinkAssembler linkMaster;                             // 20261029 ZJH 主机链路装配
+
+    // 20261029 ZJH 起主从并等到握手上线。nWindowMs = 汇总窗口（毫秒）
+    void start(int nWindowMs) {
+        nPort = freePort();                               // 20261029 ZJH 挑一个空闲端口
+        slave.start(nPort, localSpecs());                 // 20261029 ZJH 从机算子规格与主机一致：两站都可信
+        QString strErr;                                   // 20261029 ZJH 装配错误文案
+        Solution sol = solutionFrom(QStringLiteral(R"({
+            "version":1, "name":"主机",
+            "stations":[
+                {"name":"工位甲","executor":"slave:从机A","cameras":[],"trigger":{"mode":"Software"},"flow":%3},
+                {"name":"工位乙","executor":"slave:从机A","cameras":[],"trigger":{"mode":"Software"},"flow":%3}
+            ],
+            "link":{"role":"master","aggregateWindowMs":%2,
+                    "slaves":[{"name":"从机A","host":"127.0.0.1","port":%1}]}
+        })").arg(nPort).arg(nWindowMs).arg(QString::fromUtf8(kSpecFlow)).toUtf8().constData());
+        REQUIRE_MESSAGE(asmbMaster.build(sol, camTemplate(), &strErr), strErr.toStdString());   // 20261029 ZJH 装配主机方案
+        REQUIRE_MESSAGE(linkMaster.build(sol, asmbMaster, &strErr), strErr.toStdString());      // 20261029 ZJH 装配主从
+        // 20261029 ZJH 收判定：拷一份进表
+        linkMaster.setVerdictSink([this](const quartz::link::PartVerdict& v) {
+            QMutexLocker l(&mutexVerdict);
+            vecVerdicts.push_back(v);
+        });
+        REQUIRE(linkMaster.start(&strErr));               // 20261029 ZJH 起链路
+        quartz::link::IStationExecutor* pRemote = linkMaster.executor(QStringLiteral("工位甲"));   // 20261029 ZJH 任一远程工位
+        REQUIRE(pRemote != nullptr);
+        REQUIRE_MESSAGE(waitFor([&] { linkMaster.tick(foundation::nowUs()); return pRemote->isReady(); }), "主从没能握手上线");
+    }
+    // 20261029 ZJH 裸从机上送一条记录：工位、件号、从机时钟上的完成时刻；指纹与主机那份流程一致（HC10 那道门放行）
+    void sendRecord(const QString& strStation, quint64 nPartNo, qint64 nDoneTsUs) {
+        quartz::link::RunRecordMsg m;                     // 20261029 ZJH 上报报文
+        m.strStation = strStation;
+        m.nPartNo = nPartNo; m.nRunSeq = nPartNo; m.bOk = true; m.nTotalUs = 100;
+        m.nDoneTsUs = nDoneTsUs;                          // 20261029 ZJH 从机自己的单调时钟
+        m.nFlowVersion = quartz::link::flowFingerprint(QByteArray(kSpecFlow));
+        QString strErr;                                   // 20261029 ZJH 发送错误文案
+        REQUIRE_MESSAGE(slave.pWorker->send(quartz::link::LinkMsgType::RunRecord, m.toPayload(), &strErr), strErr.toStdString());
+    }
+    // 20261029 ZJH 已收到几条判定
+    int verdictCount() { QMutexLocker l(&mutexVerdict); return static_cast<int>(vecVerdicts.size()); }
+    // 20261029 ZJH 第 i 条判定（拷贝）
+    quartz::link::PartVerdict verdictAt(int i) { QMutexLocker l(&mutexVerdict); return vecVerdicts.at(static_cast<size_t>(i)); }
+    void stop() { linkMaster.stop(); slave.stop(); }
+    ~ClockRig() { stop(); }   // 20261029 ZJH 与 SpecRig 同款兜底：REQUIRE 抛出时也先停线程
+};
+
+constexpr qint64 kOneHourUs = 3600LL * 1000 * 1000;   // 20261029 ZJH 两台机开机时刻相差一小时（现场任意值都可能）
+
+}   // namespace
+
+TEST_CASE("审核 S4 接线: 从机时钟比主机慢一小时——远程工位先到的件不当场判超时，另一站到了凑齐出判定") {
+    // 20261029 ZJH 原实现拿从机时钟上的 nDoneTsUs 当「第一条到达时刻」、再用主机时钟 tick：差出一小时，下一拍就按超时结算，
+    // 缺席的工位乙判 NG；工位乙随后到达被当成迟到丢掉——只要远程先到，整件就判 NG
+    REQUIRE(HalconEngine::init(nullptr));
+    ClockRig rig;
+    rig.start(30'000);                                                         // 20261029 ZJH 30 s 窗口：用例全程不该有超时
+    rig.sendRecord(QStringLiteral("工位甲"), 5, foundation::nowUs() - kOneHourUs);   // 20261029 ZJH 从机开机比主机晚一小时
+    // 20261029 ZJH 推进 300 ms（回环上记录早到了）：这期间不许出判定
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 300) { rig.linkMaster.tick(foundation::nowUs()); QThread::msleep(5); }
+    CHECK_MESSAGE(rig.verdictCount() == 0, "只到了一站、窗口 30 s，却已经出了判定");
+    // 20261029 ZJH 工位乙到达：凑齐，出一条「凑齐」的判定
+    rig.sendRecord(QStringLiteral("工位乙"), 5, foundation::nowUs() - kOneHourUs);
+    REQUIRE_MESSAGE(waitFor([&] { rig.linkMaster.tick(foundation::nowUs()); return rig.verdictCount() >= 1; }), "两站都到了却没有判定");
+    const quartz::link::PartVerdict v = rig.verdictAt(0);                     // 20261029 ZJH 第一条判定
+    CHECK(v.nPartKey == 5);
+    CHECK_FALSE(v.bTimedOut);                                                  // 20261029 ZJH 凑齐出的，不是超时
+    CHECK(v.lstMissing.isEmpty());
+    CHECK(v.bOk);
+    // 20261029 ZJH 跨度按主机时钟算：两站间隔 300 ms 出头，绝不是一小时量级
+    CHECK(v.nSpanUs >= 0);
+    CHECK(v.nSpanUs < 10'000'000);
+    rig.stop();
+}
+
+TEST_CASE("审核 S4 接线: 从机时钟比主机快一小时——远程工位先到、另一站不来，照样按主机时钟超时出判定") {
+    // 20261029 ZJH 原实现：nNowUs − nFirstUs 是负数，永远到不了超时，只能等汇总表攒满 256 件才被淘汰——缺席判定晚出 256 件
+    REQUIRE(HalconEngine::init(nullptr));
+    ClockRig rig;
+    rig.start(300);                                                            // 20261029 ZJH 300 ms 窗口
+    rig.sendRecord(QStringLiteral("工位甲"), 6, foundation::nowUs() + kOneHourUs);   // 20261029 ZJH 从机开机比主机早一小时
+    // 20261029 ZJH 3 s 内必须按超时出判定（窗口 300 ms，留足余量）
+    REQUIRE_MESSAGE(waitFor([&] { rig.linkMaster.tick(foundation::nowUs()); return rig.verdictCount() >= 1; }, 3000),
+                    "从机时钟比主机快时，缺一站的件永远不超时");
+    const quartz::link::PartVerdict v = rig.verdictAt(0);                     // 20261029 ZJH 第一条判定
+    CHECK(v.nPartKey == 6);
+    CHECK(v.bTimedOut);                                                        // 20261029 ZJH 超时出的
+    REQUIRE(v.lstMissing.size() == 1);
+    CHECK(v.lstMissing.first() == QStringLiteral("工位乙"));                  // 20261029 ZJH 点名没到的那一站
+    CHECK_FALSE(v.bOk);                                                        // 20261029 ZJH 缺席按 NG
+    // 20261029 ZJH 跨度按主机时钟算：至少一个窗口、至多几秒
+    CHECK(v.nSpanUs >= 300'000);
+    CHECK(v.nSpanUs < 10'000'000);
+    rig.stop();
+}
+
 // ======================= HC12：停线闸 =======================
 
 TEST_CASE("接线 ⑰: 件号错位 ⇒ 停线：件号源不再驱动、PLC 收到停线字、推给界面；人工复位才放行") {

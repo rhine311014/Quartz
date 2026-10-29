@@ -2,6 +2,12 @@
 
 ## [2026-10-29]
 
+### 13:30 - 审核修 P1b：主从时钟、从站崩溃、PLC 写格式
+- **修改文件**: `src/05主从/PartAggregator.h/.cpp`, `src/10应用/LinkAssembler.cpp`, `src/04通信/SlaveChannel.cpp`, `src/06检测工具/00公共/PlcWordCodec.h`, `src/06检测工具/08PLC写/PlcWriteParams.cpp`、`PlcWriteTool.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestPartAggregator.cpp`、`TestLinkAssembler.cpp`（审核 S4 接线两例）、`TestSlaveChannel.cpp`、`TestCommTools.cpp`
+- **修改类型**: 修改
+- **修改内容**: S4 件号汇总 submit 改收主机时钟上的到达时刻（超时、跨度、淘汰最旧都按它；原来拿从机单调时钟的 nDoneTsUs 与主机 tick 比，远程先到的件当场判 NG 或永不超时）；S6 Modbus 从站新踢旧先取局部量、断开回调再 abort / deleteLater（原来 abort 同步发 disconnected 把 m_pSock 置空后对空指针 deleteLater 崩溃），断开的连接一律 deleteLater（原来只置空、7×24 逐条累积）；A4-5 FC03 数量 1–125、FC16 数量 1–123 且字节计数 = 2×数量，否则异常码 3；S7 PLC 写映射表 format / wordOrder 有键但不认识就拒绝并点名行号与原文（plcFormatFromText 读侧的保守档语义不动）；A5 规定 PLC 写每轮开头清 wordCount。先红后绿（S6 红 = SIGSEGV），相关 55 + 95 例全绿
+- **关联功能**: 主从汇总、Modbus 从站、PLC 写
+
 ### 13:10 - 审核修 P1a：陈帧、残留帧、件号、换型清脏
 - **修改文件**: `src/01视觉内核/StationRunner.h/.cpp`, `src/01视觉内核/RecipeManager.cpp`, 用例 `TestStationRunner.cpp`（Audit A2-1 / A2-3 / A2-4）、`TestRecipeConnections.cpp`（Audit A2-2）、`TestHc13Missed.cpp`（注释订正）
 - **修改类型**: 修改

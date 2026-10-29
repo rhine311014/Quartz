@@ -313,7 +313,9 @@ bool LinkAssembler::buildMaster(const vision::Solution& solution, SolutionAssemb
                 QMutexLocker locker(&m_alignMutex);
                 if (!stationTrustedLocked(rec.strStation)) { ++m_flowStats.nStaleRecords; return; }
             }
-            pAgg->submit(rec);
+            // 20261029 ZJH 审核 S4：到达时刻由这里按主机时钟盖（与 tick 喂的 foundation::nowUs() 同一个时钟）。
+            // 远程记录的 nDoneTsUs 是从机自己的单调时钟，两台机开机时刻不同，拿它当到达时刻会让超时判定失真
+            pAgg->submit(rec, foundation::nowUs());   // 20261029 ZJH 本机、远程记录都在交进来这一刻按主机时钟盖到达时刻
         });
 
     // 20260914 ZJH HC9：要盯件号的是**主机驱动不了的那些远程工位**——`Hardware` 被 Line0

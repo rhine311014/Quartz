@@ -16,6 +16,10 @@ QVector<abi::FieldDesc> PlcWriteTool::outputFields() const {
 }
 
 abi::ToolStatus PlcWriteTool::run(abi::ToolContext& ctx) {
+    // 20261029 ZJH 审核 A5（06检测工具 README 检查清单第 12 条）：每轮开头先把声明的输出 wordCount 清成缺省（空列表）。
+    // 单跑沿用上一轮的结果表，下面每条失败路径都提前返回——不清的话表里挂着上一轮的字数，下游读到的是一次没发生的写。
+    // 清成空列表、不写 0：0 是「空表合法、写了零个字」的成功结果，失败时不该与它混在一起（与 PLC 读清 values 同一口径）
+    ctx.table().setScalar(ctx.strNode, QStringLiteral("wordCount"), {});   // 20261029 ZJH 先清成空列表，成功路径再覆盖
     if (!ctx.pRun->pComm) {
         ctx.strError = QCoreApplication::translate("PlcWriteTool", "本方案未配置通信（comm 段为空），无法使用 PLC 写节点");
         return abi::ToolStatus::Failed;

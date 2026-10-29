@@ -19,6 +19,11 @@ quint16 readBe16(const QByteArray& b, int nAt) {
     return static_cast<quint16>((static_cast<quint8>(b[nAt]) << 8) | static_cast<quint8>(b[nAt + 1]));
 }
 
+// 20261029 ZJH 审核 A4-5：Modbus 规范的单次数量上限。FC03 读保持寄存器 1–125（应答字节计数 2×125=250 正好一个字节放得下）；
+// FC16 写多个寄存器 1–123（请求帧受 PDU 最大 253 字节所限）。超出一律回异常码 3（非法数据值）
+constexpr int kMaxReadRegs  = 125;   // 20261029 ZJH FC03 一次最多读几个字
+constexpr int kMaxWriteRegs = 123;   // 20261029 ZJH FC16 一次最多写几个字
+
 }   // namespace
 
 // ---------------------------------------------------------------------------
@@ -99,17 +104,30 @@ void SlaveChannel::Worker::onNewConnection() {
         if (m_pSock) {
             // 20260913 ZJH 单活动连接、新踢旧，与 TcpServerTransport 同款语义（架构设计 §7.2 明文）
             QZ_LOGW("Comm", QStringLiteral("从站通道 %1：新连接顶掉旧连接").arg(m_strName));
-            m_pSock->abort();
-            m_pSock->deleteLater();
+            // 20261029 ZJH 审核 S6：先取局部量再动它。abort() 对已连上的 socket 会**同步**发 disconnected，
+            // 原来接在上面的回调当场把 m_pSock 置空，随后对空指针 deleteLater → 通道线程访问违例、整个进程退出
+            QTcpSocket* pOld = m_pSock;   // 20261029 ZJH 被顶掉的旧连接
+            m_pSock = nullptr;            // 20261029 ZJH 当前连接先摘掉，下面马上换成新的
+            pOld->disconnect(this);       // 20261029 ZJH 断开旧连接上接到本 Worker 的回调：它的断开不许改通道状态、不许再收数据
+            pOld->abort();                // 20261029 ZJH 立即关掉旧连接（不等发送缓冲排空）
+            pOld->deleteLater();          // 20261029 ZJH 回到事件循环再删：此刻可能还在它自己的信号栈里
         }
-        m_pSock = pNew;
-        m_rx.clear();
+        m_pSock = pNew;                   // 20261029 ZJH 新连接成为当前连接
+        m_rx.clear();                     // 20261029 ZJH 旧连接没收完的半帧作废
         m_pState->store(LinkState::Connected, std::memory_order_relaxed);
-        QObject::connect(m_pSock, &QTcpSocket::readyRead, m_pSock, [this] { onData(); });
-        QObject::connect(m_pSock, &QTcpSocket::disconnected, m_pSock, [this] {
-            m_pState->store(LinkState::Offline, std::memory_order_relaxed);
-            m_pSock = nullptr;
-            m_rx.clear();
+        // 20261029 ZJH 审核 S6：回调的上下文对象由 socket 改成本 Worker（同一线程，仍是直连）——
+        // 这样踢旧时 pOld->disconnect(this) 能一把断干净；socket 析构时 Qt 也会自动断开它发出的连接
+        QObject::connect(pNew, &QTcpSocket::readyRead, this, [this] { onData(); });   // 20261029 ZJH 有数据到：按当前连接收帧应答
+        QObject::connect(pNew, &QTcpSocket::disconnected, this, [this, pNew] {   // 20261029 ZJH 这条连接断开：捕获它自己，不读 m_pSock 当身份
+            // 20261029 ZJH 只有断开的正是当前连接时才改状态：别的连接（已被顶掉的）断开与通道状态无关
+            if (m_pSock == pNew) {
+                m_pState->store(LinkState::Offline, std::memory_order_relaxed);   // 20261029 ZJH 没人连了 = 离线
+                m_pSock = nullptr;                                                // 20261029 ZJH 当前没有连接
+                m_rx.clear();                                                     // 20261029 ZJH 半帧作废
+            }
+            // 20261029 ZJH 审核 S6：断开的连接交给事件循环删掉。原来只置空不删，对每次轮询都重连的 HMI / PLC，
+            // 连接对象挂在 m_pServer 名下直到通道停，7×24 下逐条累积
+            pNew->deleteLater();   // 20261029 ZJH 断开的连接一律删（顶掉的那条在踢旧处已删，这里不会再来）
         });
     }
 }
@@ -161,6 +179,9 @@ QByteArray SlaveChannel::Worker::handle(const QByteArray& req) {
     if (nFc == 0x03 && pdu.size() >= 5) {
         const int nAddr = readBe16(pdu, 1);
         const int nQty  = readBe16(pdu, 3);
+        // 20261029 ZJH 审核 A4-5：数量必须在规范的 1–125 内，否则回异常码 3（非法数据值）。
+        // 超过 125 时应答的字节计数（2×数量）一个字节装不下，原来被截断成畸形帧，主站按字节数解就错位
+        if (nQty < 1 || nQty > kMaxReadRegs) return exception(3);   // 20261029 ZJH 数量不在 1–125：非法数据值
         QVector<quint16> vals;
         if (!m_pImage->read(nAddr, nQty, &vals, &strErr)) return exception(2);
         QByteArray p;
@@ -179,6 +200,9 @@ QByteArray SlaveChannel::Worker::handle(const QByteArray& req) {
         const int nAddr = readBe16(pdu, 1);
         const int nQty  = readBe16(pdu, 3);
         if (nQty <= 0 || pdu.size() < 6 + nQty * 2) return exception(3);   // 非法数据值
+        // 20261029 ZJH 审核 A4-5：数量超过规范上限 123，或字节计数（pdu[5]）不等于 2×数量，都是非法数据值——
+        // 原来只看数据够不够长，字节计数写错的畸形帧照样落进映像
+        if (nQty > kMaxWriteRegs || static_cast<quint8>(pdu[5]) != nQty * 2) return exception(3);   // 20261029 ZJH 超 123 或字节计数不符：非法数据值
         QVector<quint16> vals;
         vals.reserve(nQty);
         for (int i = 0; i < nQty; ++i) vals.append(readBe16(pdu, 6 + i * 2));

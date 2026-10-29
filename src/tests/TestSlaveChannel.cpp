@@ -13,12 +13,76 @@
 #include "TcpClientTransport.h"
 #include "协议/ModbusTcp.h"
 #include <QElapsedTimer>
+#include <QHostAddress>   // 20261029 ZJH 审核 S6 / A4-5：裸 TCP 主站连本机回环地址
+#include <QTcpSocket>     // 20261029 ZJH 审核 S6 / A4-5：裸 TCP 主站（不自动重连、能发畸形 / 超规范报文）
 #include <QThread>
 #include <atomic>
 
 using namespace quartz::comm;
 
 namespace {
+
+// 20261029 ZJH 审核 S6 / A4-5：用裸 TCP 发一条 Modbus 请求，等到一整帧应答，交回应答的 PDU。
+// 自家主站通道会在客户端就把超规范数量挡掉（FC03 > 125 直接不发），要验从站自己的边界只能绕开它。
+// 参数：sock - 已连上从站的裸 socket；nTrans - 事务号；pdu - 功能码 + 数据；nWaitMs - 等应答的上限
+// 返回：应答的 PDU（功能码 + 数据）；超时 / 连接断了 / 帧解不开时返回空
+QByteArray rawTransact(QTcpSocket& sock, quint16 nTrans, const QByteArray& pdu, int nWaitMs = 2000) {
+    sock.write(ModbusTcp::buildMbap(nTrans, 1, pdu));   // 20261029 ZJH 单元号 1 与 slaveOpts 缺省一致
+    sock.flush();                                        // 20261029 ZJH 立即推到网络上，不等事件循环
+    QByteArray rx;                                       // 20261029 ZJH 累积收到的字节
+    QElapsedTimer t;                                     // 20261029 ZJH 总等待计时
+    t.start();                                           // 20261029 ZJH 从发完开始计
+    // 20261029 ZJH 循环收，直到凑够 MBAP 长度字段声明的整帧，或超时
+    while (t.elapsed() < nWaitMs) {
+        // 20261029 ZJH 已有 6 字节头：按长度字段判断整帧是否到齐
+        if (rx.size() >= 6) {
+            const int nTotal = 6 + ((static_cast<quint8>(rx[4]) << 8) | static_cast<quint8>(rx[5]));   // 20261029 ZJH 头 6 字节 + 长度字段
+            // 20261029 ZJH 到齐了：拆出 PDU 交回
+            if (rx.size() >= nTotal) {
+                quint16 nGotTrans = 0;   // 20261029 ZJH 应答事务号（这里不核）
+                quint8  nGotUnit = 0;    // 20261029 ZJH 应答单元号（这里不核）
+                QByteArray pduOut;       // 20261029 ZJH 应答 PDU
+                QString strErr;          // 20261029 ZJH 拆帧错误文案（不用）
+                // 20261029 ZJH 拆不开就当没收到，交回空让用例断言失败
+                if (!ModbusTcp::parseMbap(rx.left(nTotal), &nGotTrans, &nGotUnit, &pduOut, &strErr)) return QByteArray();
+                return pduOut;   // 20261029 ZJH 交回应答 PDU
+            }
+        }
+        // 20261029 ZJH 还没到齐：最多再等 50 ms 一小段，连接断了就别等了
+        if (!sock.waitForReadyRead(50) && sock.state() != QAbstractSocket::ConnectedState) break;
+        rx += sock.readAll();   // 20261029 ZJH 收下这一段
+    }
+    return QByteArray();   // 20261029 ZJH 超时或断开：空
+}
+
+// 20261029 ZJH 审核 A4-5：拼一条 FC03 读保持寄存器的 PDU（地址、数量都是大端 16 位）
+QByteArray pduRead(int nAddr, int nQty) {
+    QByteArray p;                                                // 20261029 ZJH PDU 缓冲
+    p.append(static_cast<char>(0x03));                           // 20261029 ZJH 功能码 03
+    p.append(static_cast<char>((nAddr >> 8) & 0xFF));            // 20261029 ZJH 起始地址高字节
+    p.append(static_cast<char>(nAddr & 0xFF));                   // 20261029 ZJH 起始地址低字节
+    p.append(static_cast<char>((nQty >> 8) & 0xFF));             // 20261029 ZJH 数量高字节
+    p.append(static_cast<char>(nQty & 0xFF));                    // 20261029 ZJH 数量低字节
+    return p;                                                    // 20261029 ZJH 交回拼好的 PDU
+}
+
+// 20261029 ZJH 审核 A4-5：拼一条 FC16 写多个寄存器的 PDU。nByteCount 单独给，好拼「字节计数与数量不符」的畸形帧；
+// 数据区按 nDataWords 个字填 0x1111
+QByteArray pduWriteMulti(int nAddr, int nQty, int nByteCount, int nDataWords) {
+    QByteArray p;                                                // 20261029 ZJH PDU 缓冲
+    p.append(static_cast<char>(0x10));                           // 20261029 ZJH 功能码 16
+    p.append(static_cast<char>((nAddr >> 8) & 0xFF));            // 20261029 ZJH 起始地址高字节
+    p.append(static_cast<char>(nAddr & 0xFF));                   // 20261029 ZJH 起始地址低字节
+    p.append(static_cast<char>((nQty >> 8) & 0xFF));             // 20261029 ZJH 数量高字节
+    p.append(static_cast<char>(nQty & 0xFF));                    // 20261029 ZJH 数量低字节
+    p.append(static_cast<char>(nByteCount & 0xFF));              // 20261029 ZJH 字节计数（一个字节）
+    // 20261029 ZJH 填数据区：每个字两字节
+    for (int i = 0; i < nDataWords; ++i) {
+        p.append(static_cast<char>(0x11));                       // 20261029 ZJH 高字节
+        p.append(static_cast<char>(0x11));                       // 20261029 ZJH 低字节
+    }
+    return p;                                                    // 20261029 ZJH 交回拼好的 PDU
+}
 
 std::unique_ptr<MasterChannel> masterTo(quint16 nPort, int nTimeoutMs = 1000) {
     MasterChannelOptions o;
@@ -254,6 +318,98 @@ TEST_CASE("从站通道：端口被占用时 start 失败并给原因") {
     CHECK(strErr2.contains(QString::number(nPort)));
 
     first.stop();
+}
+
+// 20261029 ZJH 审核 S6（A4 第 1 条）：「新踢旧」时旧 socket 的 abort() 同步发 disconnected，
+// 原实现的 lambda 当场把 m_pSock 置空，随后对空指针 deleteLater → 通道线程访问违例、整个进程退出。
+// 现场形态：PLC 掉电 / 拔网线后旧 TCP 半开，PLC 重启后重连；或两台主站同时来连
+TEST_CASE("审核 S6 从站通道：第二条主站连接顶掉第一条——进程不崩、旧连接被关、新连接照常读写" * doctest::timeout(60)) {
+    SlaveChannel slave(QStringLiteral("s"), slaveOpts());   // 20261029 ZJH 128 个寄存器的从站
+    QString strErr;                                          // 20261029 ZJH 各步的错误文案
+    REQUIRE_MESSAGE(slave.start(&strErr), strErr.toStdString());   // 20261029 ZJH 起监听
+    REQUIRE(slave.writeWords(3, {0x0102}, &strErr));         // 20261029 ZJH 算子侧预置一个值，新连接读它
+
+    // 20261029 ZJH 第一条连接用裸 TCP：自家主站通道被顶掉后会自动重连、回头再顶第二条，用例就成了乒乓
+    QTcpSocket sockOld;
+    sockOld.connectToHost(QHostAddress::LocalHost, slave.boundPort());   // 20261029 ZJH 连从站
+    REQUIRE(sockOld.waitForConnected(2000));                             // 20261029 ZJH 等连上
+    // 20261029 ZJH 先问一条正常的 FC03：拿到应答说明从站已把它认作「当前连接」（m_pSock 指着它）
+    const QByteArray pduFirst = rawTransact(sockOld, 1, pduRead(3, 1));
+    REQUIRE(pduFirst.size() == 4);                           // 20261029 ZJH 功能码 + 字节计数 + 一个字
+    CHECK(static_cast<quint8>(pduFirst[0]) == 0x03);         // 20261029 ZJH 正常应答
+
+    // 20261029 ZJH 第二条连接：自家主站通道。它一连上，从站就要「新踢旧」——原实现在这里崩
+    auto pM = masterTo(slave.boundPort());
+    REQUIRE(pM->start(&strErr));                             // 20261029 ZJH 起主站（连接在它的线程上建）
+    QVector<quint16> out;                                    // 20261029 ZJH 读回值
+    REQUIRE_MESSAGE(pM->readWords(3, 1, &out, &strErr), strErr.toStdString());   // 20261029 ZJH 新连接能读
+    REQUIRE(out.size() == 1);
+    CHECK(out[0] == 0x0102);                                 // 20261029 ZJH 读到算子预置的值
+    REQUIRE_MESSAGE(pM->writeWords(4, {77}, &strErr), strErr.toStdString());     // 20261029 ZJH 新连接能写
+    out.clear();                                             // 20261029 ZJH 清掉上一次读数
+    REQUIRE(slave.readWords(4, 1, &out, &strErr));           // 20261029 ZJH 算子侧读回
+    CHECK(out[0] == 77);                                     // 20261029 ZJH 写进了映像
+    CHECK(slave.state() == LinkState::Connected);            // 20261029 ZJH 顶旧之后仍是「已连」，不被旧连接的断开改成离线
+
+    // 20261029 ZJH 旧连接要被从站关掉：要么已经是未连接，要么在 2 s 内收到断开
+    const bool bOldClosed = sockOld.state() == QAbstractSocket::UnconnectedState || sockOld.waitForDisconnected(2000);
+    CHECK_MESSAGE(bOldClosed, "被顶掉的旧连接没有被从站关掉");
+
+    pM->stop();     // 20261029 ZJH 停主站
+    slave.stop();   // 20261029 ZJH 停从站
+}
+
+// 20261029 ZJH 审核 A4-5：FC03 数量规范上限 125、FC16 上限 123 且字节计数必须等于 2×数量，超出回异常码 3（非法数据值）。
+// 原实现只核映像边界：FC03 读 200 字时字节计数 400 被截成一个字节 144、后面却跟 400 字节数据——主站按字节数解就错位
+TEST_CASE("审核 A4-5 从站通道：FC03 / FC16 数量超规范或字节计数不符回异常码 3，规范边界照常应答" * doctest::timeout(60)) {
+    SlaveChannel slave(QStringLiteral("s"), slaveOpts(512));   // 20261029 ZJH 512 字映像：超规范的数量仍在映像范围内，排除「越界回 2」的干扰
+    QString strErr;                                             // 20261029 ZJH 各步的错误文案
+    REQUIRE_MESSAGE(slave.start(&strErr), strErr.toStdString());   // 20261029 ZJH 起监听
+    QTcpSocket sock;                                            // 20261029 ZJH 裸 TCP 主站：自家主站会在客户端就挡掉超规范数量
+    sock.connectToHost(QHostAddress::LocalHost, slave.boundPort());   // 20261029 ZJH 连从站
+    REQUIRE(sock.waitForConnected(2000));                       // 20261029 ZJH 等连上
+
+    // 20261029 ZJH 判「回了异常码 3」：PDU 正好两字节，功能码带 0x80，异常码 3
+    auto isExc3 = [](const QByteArray& pdu, quint8 nFc) {
+        return pdu.size() == 2 && static_cast<quint8>(pdu[0]) == (nFc | 0x80) && static_cast<quint8>(pdu[1]) == 3;
+    };
+
+    // 20261029 ZJH FC03 读 200 字（规范上限 125）：必须拒
+    const QByteArray pdu200 = rawTransact(sock, 10, pduRead(0, 200));
+    CHECK_MESSAGE(isExc3(pdu200, 0x03), "FC03 读 200 字没回异常码 3，应答 PDU 长 " << pdu200.size()
+                                         << "，功能码 " << (pdu200.isEmpty() ? -1 : static_cast<int>(static_cast<quint8>(pdu200[0]))));
+    // 20261029 ZJH FC03 读 126 字：刚过上限，同样拒
+    CHECK(isExc3(rawTransact(sock, 11, pduRead(0, 126)), 0x03));
+    // 20261029 ZJH FC03 读 0 字：数量不在 1–125，是「非法数据值」（3）而不是「非法地址」（2）
+    CHECK(isExc3(rawTransact(sock, 12, pduRead(0, 0)), 0x03));
+    // 20261029 ZJH FC03 读 125 字：规范上限，照常应答，字节计数 250 正好一个字节放得下
+    const QByteArray pdu125 = rawTransact(sock, 13, pduRead(0, 125));
+    REQUIRE(pdu125.size() == 2 + 250);                          // 20261029 ZJH 功能码 + 字节计数 + 250 字节数据
+    CHECK(static_cast<quint8>(pdu125[0]) == 0x03);              // 20261029 ZJH 正常应答
+    CHECK(static_cast<quint8>(pdu125[1]) == 250);               // 20261029 ZJH 字节计数没被截
+
+    // 20261029 ZJH FC16 写 124 字（规范上限 123）：必须拒，映像一个字都不许落
+    CHECK(isExc3(rawTransact(sock, 20, pduWriteMulti(100, 124, 248, 124)), 0x10));
+    QVector<quint16> out;                                       // 20261029 ZJH 读回映像
+    REQUIRE(slave.readWords(100, 1, &out, &strErr));            // 20261029 ZJH 被拒的写不许落
+    CHECK(out[0] == 0);
+    // 20261029 ZJH FC16 字节计数与数量不符（数量 2、字节计数 5、数据 4 字节）：畸形帧，拒
+    CHECK(isExc3(rawTransact(sock, 21, pduWriteMulti(200, 2, 5, 2)), 0x10));
+    out.clear();                                                // 20261029 ZJH 清掉上一次读数
+    REQUIRE(slave.readWords(200, 1, &out, &strErr));            // 20261029 ZJH 被拒的写不许落
+    CHECK(out[0] == 0);
+    // 20261029 ZJH FC16 写 0 字：数量不在 1–123，拒（原实现也拒，钉住口径不回退）
+    CHECK(isExc3(rawTransact(sock, 22, pduWriteMulti(300, 0, 0, 0)), 0x10));
+    // 20261029 ZJH FC16 写 123 字：规范上限、字节计数正确，照常应答（回显地址与数量）
+    const QByteArray pdu123 = rawTransact(sock, 23, pduWriteMulti(300, 123, 246, 123));
+    REQUIRE(pdu123.size() == 5);                                // 20261029 ZJH 功能码 + 地址 + 数量
+    CHECK(static_cast<quint8>(pdu123[0]) == 0x10);              // 20261029 ZJH 正常应答
+    out.clear();                                                // 20261029 ZJH 清掉上一次读数
+    REQUIRE(slave.readWords(300, 1, &out, &strErr));            // 20261029 ZJH 写进了映像
+    CHECK(out[0] == 0x1111);
+
+    sock.disconnectFromHost();   // 20261029 ZJH 断开裸主站
+    slave.stop();                // 20261029 ZJH 停从站
 }
 
 TEST_CASE("从站通道：反复起停不泄漏" * doctest::timeout(60)) {

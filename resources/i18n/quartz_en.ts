@@ -12647,6 +12647,14 @@
             <translation>Row %1 of the assignment table has no key</translation>
         </message>
         <message>
+            <source>映射表第 %1 行的 format「%2」不认识，只认 u16 / s16 / u32 / s32 / f32（区分大小写）</source>
+            <translation>Row %1 of the assignment table has format "%2", which is not recognized; only u16 / s16 / u32 / s32 / f32 are accepted (case-sensitive)</translation>
+        </message>
+        <message>
+            <source>映射表第 %1 行的 wordOrder「%2」不认识，只认 highFirst / lowFirst（区分大小写）</source>
+            <translation>Row %1 of the assignment table has wordOrder "%2", which is not recognized; only highFirst / lowFirst are accepted (case-sensitive)</translation>
+        </message>
+        <message>
             <source>映射表第 %1 行的 scale 为 %2，必须是非零有限值</source>
             <translation>Row %1 of the assignment table has scale %2; it must be a finite non-zero value</translation>
         </message>

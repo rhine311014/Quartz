@@ -35,6 +35,20 @@ inline PlcWordOrder plcOrderFromText(const QString& s) {
     return s == QLatin1String("lowFirst") ? PlcWordOrder::LowFirst : PlcWordOrder::HighFirst;
 }
 
+// 20261029 ZJH 审核 S7：上面两个转换「认不出就回落缺省档」只对**读**成立（PLC 读的 format / 字序是枚举参数，宿主已校验过）。
+// PLC 写的分配表是手敲的自由文本，回落等于悄悄改了寄存器布局（32 位的一行只占 1 个字，后面每行前移一个寄存器）。
+// 写侧先用下面两个白名单判「认不认识」，不认识就拒绝；回落语义本身不动
+// 参数：s - format 原文；返回：是不是 u16 / s16 / u32 / s32 / f32 之一（区分大小写，与 plcFormatFromText 同口径）
+inline bool plcFormatKnown(const QString& s) {
+    return s == QLatin1String("u16") || s == QLatin1String("s16") || s == QLatin1String("u32")
+        || s == QLatin1String("s32") || s == QLatin1String("f32");   // 20261029 ZJH 五档之一才算认识
+}
+
+// 20261029 ZJH 审核 S7：字序白名单。参数：s - wordOrder 原文；返回：是不是 highFirst / lowFirst 之一（区分大小写）
+inline bool plcOrderKnown(const QString& s) {
+    return s == QLatin1String("highFirst") || s == QLatin1String("lowFirst");   // 20261029 ZJH 两档之一才算认识
+}
+
 // 20260929 ZJH 一个值占几个字：16 位格式 1 个，32 位格式 2 个
 inline int plcWordsPerValue(PlcWordFormat fmt) {
     return (fmt == PlcWordFormat::U16 || fmt == PlcWordFormat::S16) ? 1 : 2;

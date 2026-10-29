@@ -47,8 +47,30 @@ bool PlcWriteParams::parseRows(const QString& strJson, QVector<PlcWriteRow>* pOu
             if (pErr) *pErr = QCoreApplication::translate("PlcWriteParams", "映射表第 %1 行缺少 key").arg(i + 1);
             return false;
         }
-        row.format = plcFormatFromText(o.value(QStringLiteral("format")).toString(QStringLiteral("u16")));
-        row.order  = plcOrderFromText(o.value(QStringLiteral("wordOrder")).toString(QStringLiteral("highFirst")));
+        // 20261029 ZJH 审核 S7：缺键才取缺省（u16 / highFirst）；有键但不认识（大小写、别名、不是字符串）整表拒绝并点名。
+        // 原来认不出就静默回落成 u16——32 位的一行只占 1 个字，这一行之后每一行整体前移一个寄存器写进 PLC，而状态还是 Ok
+        const QJsonValue valFormat = o.value(QStringLiteral("format"));   // 20261029 ZJH 这一行写的 format（可能缺）
+        // 20261029 ZJH 有这个键：原文必须在白名单里（非字符串的值按它的文字形式点名）
+        if (!valFormat.isUndefined()) {
+            const QString strFormat = valFormat.isString() ? valFormat.toString() : valFormat.toVariant().toString();   // 20261029 ZJH 原文
+            // 20261029 ZJH 不是字符串或不认识：拒绝，文案点名第几行、写的是什么、只认哪几个
+            if (!valFormat.isString() || !plcFormatKnown(strFormat)) {
+                if (pErr) *pErr = QCoreApplication::translate("PlcWriteParams", "映射表第 %1 行的 format「%2」不认识，只认 u16 / s16 / u32 / s32 / f32（区分大小写）").arg(i + 1).arg(strFormat);
+                return false;   // 20261029 ZJH 配置错：一个字都不写
+            }
+        }
+        row.format = plcFormatFromText(valFormat.toString(QStringLiteral("u16")));   // 20261029 ZJH 走到这里：缺键取 u16，有键必认识
+        const QJsonValue valOrder = o.value(QStringLiteral("wordOrder"));   // 20261029 ZJH 这一行写的字序（可能缺）
+        // 20261029 ZJH 有这个键：原文必须在白名单里
+        if (!valOrder.isUndefined()) {
+            const QString strOrder = valOrder.isString() ? valOrder.toString() : valOrder.toVariant().toString();   // 20261029 ZJH 原文
+            // 20261029 ZJH 不是字符串或不认识：拒绝并点名
+            if (!valOrder.isString() || !plcOrderKnown(strOrder)) {
+                if (pErr) *pErr = QCoreApplication::translate("PlcWriteParams", "映射表第 %1 行的 wordOrder「%2」不认识，只认 highFirst / lowFirst（区分大小写）").arg(i + 1).arg(strOrder);
+                return false;   // 20261029 ZJH 配置错：一个字都不写
+            }
+        }
+        row.order  = plcOrderFromText(valOrder.toString(QStringLiteral("highFirst")));   // 20261029 ZJH 缺键取 highFirst，有键必认识
         row.dScale = o.value(QStringLiteral("scale")).toDouble(1.0);
         if (!std::isfinite(row.dScale) || row.dScale == 0.0) {
             // 20260913 ZJH 乘数为 0 会把每个读数都压成 0 写进 PLC——那是「看着成功的错」，必须拦

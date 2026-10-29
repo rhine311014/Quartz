@@ -58,7 +58,7 @@ struct PartVerdict {
     QStringList lstNotOk;           // 判不合格的工位
     int         nReported = 0;      // 到了几个工位
     int         nExpected = 0;      // 该到几个
-    qint64      nSpanUs   = 0;      // 第一条到出判定的跨度
+    qint64      nSpanUs   = 0;      // 第一条到出判定的跨度（20261029 ZJH 审核 S4：两端都是主机时钟，不再混从机时钟）
 };
 
 class PartAggregator {
@@ -88,7 +88,10 @@ public:
 
     // 20260913 ZJH 喂一条工位记录。**任意线程可调**（各工位线程都会调）。
     // 凑齐时就地出判定（在调用线程上回调）
-    void submit(const vision::RunRecord& rec);
+    // 20261029 ZJH 审核 S4：nArrivedUs = 这条记录交进汇总的时刻，**必须与 tick() 用同一个时钟**（主机的 foundation::nowUs()）。
+    // 超时、跨度、淘汰最旧都按它算，不看 rec.nDoneTsUs——远程记录的 nDoneTsUs 是从机自己的单调时钟，
+    // 两台机开机时刻不同，差值可以是任意数：原来拿它当第一条到达时刻，从机开机晚则下一拍就超时判 NG，开机早则永不超时
+    void submit(const vision::RunRecord& rec, qint64 nArrivedUs);   // 20261029 ZJH 审核 S4：到达时刻由调用方按主机时钟给
 
     // 20260913 ZJH 推进时钟，出超时判定。由调用方按节拍调（无头循环 / 界面定时器 / 将来的主机主循环）。
     // **本类不自己起线程**：再起一条就多一处生命周期与停机顺序要管，而调用方本来就有节拍；
@@ -101,7 +104,7 @@ public:
 
 private:
     struct Pending {
-        qint64                  nFirstUs = 0;      // 第一条到的时刻，超时与跨度都从它算
+        qint64                  nFirstUs = 0;      // 第一条到的时刻，超时与跨度都从它算（20261029 ZJH 审核 S4：主机时钟上的到达时刻，与 tick 同一个时钟）
         QHash<QString, bool>    mapOk;             // 工位 → 它的判定
     };
     // 20260913 ZJH 出判定并把这一件从待汇总表里摘掉。调用方必须已持锁；回调在**锁外**发
