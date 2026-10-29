@@ -42,7 +42,11 @@ abi::ToolStatus GrayTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QStringLiteral("histogram"), {});
     if (!table.hasImage(m_params.imageFrom())) { ctx.strError = QCoreApplication::translate("GrayTool", "没有输入图：%1").arg(m_params.imageFrom()); return abi::ToolStatus::BadInput; }
     try {
-        const HalconCpp::HImage img = table.image(m_params.imageFrom());
+        HalconCpp::HImage img = table.image(m_params.imageFrom());   // 20261029 ZJH 审核 P3b2：去掉 const——彩图要换成灰度图
+        // 20261029 ZJH 审核 P3b2：多通道（彩图）先转成亮度灰度图再统计，照二值化的做法（Rgb1ToGray）。原来 intensity / min_max_gray /
+        // entropy_gray / gray_histo 对多通道图都只看第 1 通道（实测：底 100 的红通道配恒 30 的绿、恒 220 的蓝，读出均值 100），绿 / 蓝上的浓淡看不见。
+        // 不拒收（现场彩色相机直连本节点时升级后不至于整站停判）；也不把各通道样本合起来统计（颜色差会被当成浓淡）。单通道图原样，读数逐位不变
+        if (img.CountChannels().I() > 1) img = img.Rgb1ToGray();   // 20261029 ZJH 多通道：转亮度灰度
         const double dWidth = static_cast<double>(img.Width()), dHeight = static_cast<double>(img.Height());
         const PlacedRoi p = placeRoi(m_params.roi(), ctx.hoBase);
         // 20260905 ZJH 出图预检在生成区域之前：ROI 完全在图外时不必再算统计量，直接判业务 NG

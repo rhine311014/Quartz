@@ -84,6 +84,23 @@ abi::ToolStatus ImageQualityTool::run(abi::ToolContext& ctx) {
                                                        "「按灰度区间缩放到 8 位」按相机量程（例如 12 位填 0–4095）转 8 位").arg(strType);
             return abi::ToolStatus::ConfigError;   // 20261029 ZJH 拒绝，不出读数
         }
+        // 20261029 ZJH 审核 P3b2：多通道（彩图）的口径。原来 intensity / min_max_gray / threshold / sobel 之后的 intensity 全只看第 1 通道
+        //（实测：蓝通道满屏 255 的彩图读出削顶 0%、亮度 = 红通道，过曝判合格）。不拒收（现场彩色相机直连本节点时升级后不至于整站停判），改成：
+        // ① 削顶按「像素任一通道 ≥ highLevel」、压黑按「像素所有通道 ≤ lowLevel」——任一 ≥ 高 ⇔ 各通道最大 ≥ 高，全部 ≤ 低 ⇔ 各通道最大 ≤ 低，
+        //    所以两条都在「各通道逐像素取最大」合成的一张上阈值（压黑若取最小会变成「任一通道 ≤ 低」，与口径不符）；
+        // ② 亮度 / 标准差 / 对比度 / 清晰度按 Rgb1ToGray 的亮度灰度图算（照二值化的做法），不把各通道样本合起来（颜色差会被当成反差）。
+        // 单通道图两张都是原图本身，读数逐位不变
+        HalconCpp::HImage imgGray = img;   // 20261029 ZJH 亮度 / 标准差 / 对比度 / 清晰度用的图
+        HalconCpp::HImage imgClip = img;   // 20261029 ZJH 削顶 / 压黑用的图（多通道时是各通道逐像素最大）
+        const Hlong nChannels = img.CountChannels().L();   // 20261029 ZJH 通道数
+        if (nChannels > 1) {
+            imgGray = img.Rgb1ToGray();          // 20261029 ZJH 亮度灰度（同二值化、图像源「转灰度」的口径）
+            imgClip = img.AccessChannel(1);      // 20261029 ZJH 从第 1 通道起
+            // 20261029 ZJH 第 2 通道起逐个取逐像素最大（HALCON 通道号 1 起）
+            for (Hlong k = 2; k <= nChannels; ++k) {
+                imgClip = imgClip.MaxImage(img.AccessChannel(k));   // 20261029 ZJH 并进这一通道
+            }
+        }
         const double dWidth = static_cast<double>(img.Width()), dHeight = static_cast<double>(img.Height());
         const PlacedRoi p = placeRoi(m_params.roi(), ctx.hoBase);
         // 出图预检在生成区域之前：ROI 完全在图外时不必再算，直接判业务 NG
@@ -100,14 +117,14 @@ abi::ToolStatus ImageQualityTool::run(abi::ToolContext& ctx) {
             const double dRoiArea = htArea.Length() > 0 ? htArea[0].D() : 0.0;
             if (dRoiArea > 0.0) {
                 HalconCpp::HTuple htDev;
-                const HalconCpp::HTuple htMean = reg.Intensity(img, &htDev);
+                const HalconCpp::HTuple htMean = reg.Intensity(imgGray, &htDev);   // 20261029 ZJH 审核 P3b2：亮度灰度图（单通道即原图）
                 if (htMean.Length() > 0) { dMean = htMean[0].D(); dDev = htDev[0].D(); }
                 // 削顶与压黑：**两条各出各的**，不合成一个「曝光分」——
                 // 一个分数说不清该把光调大还是调小，而这两条的处理方向正好相反
                 // 20260928 ZJH HALCON 优化段 6（「ROI 裁剪」同一思路）：此前是整幅阈值两次再与 ROI 求交，现在先 reduce_domain 到 ROI 再阈值。
                 // 两者结果逐像素相同：reduce_domain 的新 domain = 原 domain ∩ ROI，threshold 只在 domain 内取点。
                 // 20 MP、1/16 区域：0.97 ms → 0.13 ms（会话基准 B4，面积逐位相同）
-                const HalconCpp::HImage imgRoi = img.ReduceDomain(reg);
+                const HalconCpp::HImage imgRoi = imgClip.ReduceDomain(reg);   // 20261029 ZJH 审核 P3b2：各通道逐像素最大（单通道即原图）
                 const HalconCpp::HRegion hoHi = imgRoi.Threshold(static_cast<double>(m_params.highLevel()), 255.0);
                 const HalconCpp::HRegion hoLo = imgRoi.Threshold(0.0, static_cast<double>(m_params.lowLevel()));
                 HalconCpp::HTuple htR, htC;
@@ -118,14 +135,14 @@ abi::ToolStatus ImageQualityTool::run(abi::ToolContext& ctx) {
                 // 对比度 = (高百分位 − 低百分位) ÷ 均值。取百分位不取真极值，
                 // 是为了不让几个坏点或一粒反光决定整幅的读数
                 HalconCpp::HTuple htMin, htMax, htRange;
-                reg.MinMaxGray(img, m_params.contrastPercent(), &htMin, &htMax, &htRange);
+                reg.MinMaxGray(imgGray, m_params.contrastPercent(), &htMin, &htMax, &htRange);   // 20261029 ZJH 审核 P3b2：亮度灰度图
                 if (htRange.Length() > 0 && dMean > 1e-9) dContrast = htRange[0].D() / dMean;
                 // 清晰度：两档都已对亮度归一（见 sharpnessTenengrad 的注释）。
                 // **换档必须重新示教下限**：两种算法的量纲本来就不同，数值不可比
                 if (m_params.sharpMetric() == QLatin1String("variance"))
                     dSharp = (dMean > 1e-9) ? 1000.0 * (dDev * dDev) / (dMean * dMean) : dNaN;
                 else
-                    dSharp = sharpnessTenengrad(img, reg, dMean);
+                    dSharp = sharpnessTenengrad(imgGray, reg, dMean);   // 20261029 ZJH 审核 P3b2：亮度灰度图
             }
         }
         // 四条判定各管一种成因。**恒定四行**（不判时上限显示「不限」）：检查项的行数与顺序
