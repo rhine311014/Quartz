@@ -2,6 +2,7 @@
 #include "UserStore.h"
 
 #include "Logger.h"   // 20260929 ZJH 规范审查 P0-1：备份没刷新时记警告
+#include "SolutionLock.h"   // 20261029 ZJH 全仓审核 A4-8：constantTimeEquals（方案口令那份，同一个常量时间比较，不另抄一份）
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -14,10 +15,16 @@
 #include <QRandomGenerator>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 #include <QSaveFile>
+#include <cmath>   // 20261029 ZJH 全仓审核 A4-8：std::floor（迭代次数必须是整数）
 
 namespace quartz::ui {
 
 namespace {
+
+// 20261029 ZJH 全仓审核 A4-8：用户表认的迭代次数范围，与方案口令（SolutionLock.cpp 的 kMinIter / kMaxIter）同一口径。
+// 下限：再少等于没哈希；上限：一份改坏的文件不能把登录拖成几分钟（登录在界面线程上算，卡住时停止按钮也按不下）
+constexpr int kMinIterations = 1000;       // 20261029 ZJH 下限
+constexpr int kMaxIterations = 10000000;   // 20261029 ZJH 上限（1000 万）
 
 // 20260929 ZJH 规范审查 P0-1：原子写一份文件。QSaveFile 先写同目录的临时文件，commit 时才原子替换目标——
 // 任何一步失败，目标文件原样不动。原写法 QFile + Truncate 是先把旧表截成 0 字节再写，写到一半断电就只剩半截
@@ -114,7 +121,9 @@ bool UserStore::verify(const QString& strName, const QString& strPassword, Role*
     if (!pRec) return false;
     const QByteArray baSalt = QByteArray::fromHex(pRec->strSaltHex.toLatin1());
     const QByteArray baHash = pbkdf2(strPassword.toUtf8(), baSalt, pRec->nIterations);
-    if (QString::fromLatin1(baHash.toHex()) != pRec->strHashHex) return false;
+    // 20261029 ZJH 全仓审核 A4-8：常量时间比较（同方案口令 verifyProtection）——按字节比到较长那段末尾、不在第一个不同处提前返回；
+    // 原来 QString != 比十六进制串，耗时随相同前缀的长度变
+    if (!constantTimeEquals(baHash, QByteArray::fromHex(pRec->strHashHex.toLatin1()))) return false;
     if (pRole) *pRole = pRec->role;
     return true;
 }
@@ -179,7 +188,21 @@ bool UserStore::fromJson(const QJsonObject& o, QString* pErr) {
         if (!roleFromKey(u.value(QStringLiteral("role")).toString(), &r.role)) { if (pErr) *pErr = QStringLiteral("用户 %1 的角色不认识").arg(r.strName); return false; }   // 20260930 ZJH P6f：只进日志（i18n: skip）
         r.strSaltHex = u.value(QStringLiteral("salt")).toString();
         r.strHashHex = u.value(QStringLiteral("hash")).toString();
-        r.nIterations = u.value(QStringLiteral("iterations")).toInt(10000);
+        // 20261029 ZJH 全仓审核 A4-8：原来只做 toInt(10000)——写成 20 亿登录一按就在界面线程算二十亿次 HMAC，写成 0 / 负数退化成单次。
+        // 缺这个键照旧按 10000（toJson 一直写它，缺了不算坏）；写了却不是 1000–1000 万的整数（含字符串、小数），按坏表处理——
+        // 交给 bootstrap 既有的「主文件读坏 → 退到备份、坏文件改名留证」那条路
+        const QJsonValue vIter = u.value(QStringLiteral("iterations"));   // 20261029 ZJH 写的迭代次数
+        if (vIter.isUndefined()) {
+            r.nIterations = 10000;   // 20261029 ZJH 缺键：同原缺省
+        } else {
+            const double dIter = vIter.toDouble(-1.0);   // 20261029 ZJH 不是数时得 -1，落进下面的越界
+            // 20261029 ZJH 不是数 / 越界 / 不是整数：坏表
+            if (!vIter.isDouble() || dIter < kMinIterations || dIter > kMaxIterations || dIter != std::floor(dIter)) {
+                if (pErr) *pErr = QStringLiteral("用户 %1 的迭代次数不合法（要 %2–%3 的整数）").arg(r.strName).arg(kMinIterations).arg(kMaxIterations);   // 20261029 ZJH 只进日志（i18n: skip）
+                return false;   // 20261029 ZJH 整张表不收
+            }
+            r.nIterations = static_cast<int>(dIter);   // 20261029 ZJH 合法：收下
+        }
         if (r.strSaltHex.isEmpty() || r.strHashHex.isEmpty()) { if (pErr) *pErr = QStringLiteral("用户 %1 没有口令哈希").arg(r.strName); return false; }   // 20260930 ZJH P6f：只进日志（i18n: skip）
         vec.push_back(r);
     }

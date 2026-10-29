@@ -30,6 +30,9 @@ constexpr const char* kName = "tcptext";   // 20261020 ZJH 插件名
 constexpr const char* kVersion = "1.0.0";  // 20261020 ZJH 插件版本
 constexpr int kSelectMs = 10;              // 20261020 ZJH 一次 select 最多等多久（取舍 C-i）
 constexpr ULONGLONG kRejectGraceMs = 500;  // 20261020 ZJH 满员拒绝：发完那一行后最多等对端关多久，过了强关（评审 A-M1）
+constexpr std::size_t kMaxClosing = 64;    // 20261029 ZJH 全仓审核 A4-6：正在关的连接最多留多少个，再多的直接 RST（照 REST 评审 A-I2；连接洪泛时不无限攒）
+constexpr ULONGLONG kRejectLogMs = 10000;  // 20261029 ZJH 全仓审核 A4-6：满员拒绝的日志多久汇总一条（照 REST；原来每拒一个记一条，洪泛时每秒上千行）
+constexpr ULONGLONG kEvictIdleMs = 5000;   // 20261029 ZJH 全仓审核 A4-6：满员时可踢的空闲连接至少这么久没说话（TCP 文本是长连接：正在对话的不能被一个新来的顶掉）
 
 // 20261020 ZJH 一个连接
 struct Conn {
@@ -41,6 +44,7 @@ struct Conn {
     bool        bDiscard = false;         // 20261020 ZJH 正在丢一行超长的（丢到下一个行结束）
     bool        bPeerClosed = false;      // 20261020 ZJH 对端关了发送方向（半关）：不再读，发完积压、等完它的在途动作再关（评审 A-I1）
     bool        bDead = false;            // 20261020 ZJH 要关了（这一轮末尾立即关）
+    ULONGLONG   nLastHeardMs = 0;         // 20261029 ZJH 全仓审核 A4-6：对端最近一次发来字节（或连上）的时刻——满员踢空闲时挑最久没说话的
 };
 
 // 20261020 ZJH 一个在途动作：等 ActionDone 再回给发命令的那个连接（取舍 C-c）
@@ -70,6 +74,8 @@ struct TcpInst {
     bool                     bConnectWarned = false;   // 20261020 ZJH 连不上已经报过（不刷屏，连上过再报）
     std::vector<Conn>        vecConns;            // 20261020 ZJH 连接
     std::vector<Closing>     vecClosing;          // 20261020 ZJH 满员被拒、正在关的
+    unsigned                 nRejected = 0;       // 20261029 ZJH 全仓审核 A4-6：满员拒绝了几个还没报（10 s 汇总一条）
+    ULONGLONG                nRejectLogMs = 0;    // 20261029 ZJH 全仓审核 A4-6：上一次报满员的时刻（0 = 还没报过：第一次当场报）
     unsigned                 nNextSerial = 1;     // 20261020 ZJH 下一个连接序号
     unsigned long long       nNextCmd = 1;        // 20261020 ZJH 下一个命令序号（userId 用）
     std::map<std::string, Pending> mapPending;    // 20261020 ZJH userId → 在途动作
@@ -308,6 +314,38 @@ bool openListen(TcpInst* p, std::string* pErr) {
     return true;
 }
 
+// 20261029 ZJH 全仓审核 A4-6：一个要关的套接字转去等对端关（发 FIN；读掉对端还在发的、超时强关，见 reapClosing）。
+// 正在关的已经攒满 kMaxClosing 个（连接洪泛）就直接 RST，不无限攒（照 REST 的 beginClose）
+void beginClose(TcpInst* p, SOCKET s) {
+    // 20261029 ZJH 正在关的满了：直接 RST（那一行错误可能送不到，洪泛时顾不上）
+    if (p->vecClosing.size() >= kMaxClosing) {
+        closeAbort(s);
+        return;   // 20261029 ZJH 已关
+    }
+    shutdown(s, SD_SEND);                                                     // 20261020 ZJH 发 FIN：对端读完那一行就看到关了
+    p->vecClosing.push_back(Closing{s, GetTickCount64() + kRejectGraceMs});   // 20261020 ZJH 等对端关；超时强关（不留 FIN_WAIT_2 挡重绑，评审 A-M1）
+}
+
+// 20261029 ZJH 全仓审核 A4-6：满员时腾一个名额——踢掉最久没说话的空闲连接（照 REST 的 evictIdle）。空闲 = 没有在途动作、
+// 没有收了半截的行、没有积压、对端没半关，且至少 kEvictIdleMs 没发来过字节：TCP 文本是长连接，正在对话的（刚发过命令 / PING）
+// 不能被一个新来的顶掉。原来没有踢除：几个只连不发的客户端就能长期占满名额，真 PLC 重连只收到 ERR。踢不出来返回假
+bool evictIdle(TcpInst* p) {
+    const ULONGLONG nNow = GetTickCount64();   // 20261029 ZJH 此刻
+    Conn* pOldest = nullptr;                   // 20261029 ZJH 最久没说话的空闲连接
+    // 20261029 ZJH 挑一个：够空闲、且比已挑中的更久没说话
+    for (Conn& c : p->vecConns) {
+        const bool bIdle = !c.bDead && !c.bPeerClosed && c.strIn.empty() && c.strOut.empty() && !hasPending(p, c.nSerial)
+                           && nNow > c.nLastHeardMs && nNow - c.nLastHeardMs >= kEvictIdleMs;   // 20261029 ZJH 先判大小再相减：不下溢
+        if (bIdle && (!pOldest || c.nLastHeardMs < pOldest->nLastHeardMs)) pOldest = &c;
+    }
+    if (!pOldest) return false;   // 20261029 ZJH 一个可踢的都没有
+    logInfo(p, "连接满了：踢掉最久没说话的空闲连接 " + pOldest->strPeer);
+    beginClose(p, pOldest->hSock);     // 20261029 ZJH 发 FIN、交给正在关的表
+    pOldest->hSock = INVALID_SOCKET;   // 20261029 ZJH 已交出去：这一轮末尾只摘掉、不再关（closeAbort 见空即返回）
+    pOldest->bDead = true;             // 20261029 ZJH 不再算活着的连接、不再读写
+    return true;                       // 20261029 ZJH 腾出一个名额
+}
+
 // 20261020 ZJH 服务端：收新连接（满了回一行错误、等对端关或超时强关）；一轮最多收 kMaxAcceptsPerRound 个
 void acceptAll(TcpInst* p) {
     for (int k = 0; k < tt::kMaxAcceptsPerRound; ++k) {
@@ -318,18 +356,19 @@ void acceptAll(TcpInst* p) {
         tune(s);
         int nLive = 0;   // 20261020 ZJH 活着的连接数
         for (const Conn& c : p->vecConns) nLive += c.bDead ? 0 : 1;
-        if (nLive >= p->set.nMaxClients) {
+        // 20261029 ZJH 全仓审核 A4-6：满了先踢最久没说话的空闲连接；踢不出来才拒
+        if (nLive >= p->set.nMaxClients && !evictIdle(p)) {
             const std::string strLine = tt::errReply("", "0", "too many clients") + p->set.strTerm;
             send(s, strLine.data(), static_cast<int>(strLine.size()), 0);   // 20261020 ZJH 尽力发一行（新连接的发送缓冲是空的）
-            shutdown(s, SD_SEND);                                            // 20261020 ZJH 发 FIN：对端读完那一行就看到关了
-            p->vecClosing.push_back(Closing{s, GetTickCount64() + kRejectGraceMs});   // 20261020 ZJH 等对端关；超时强关（不留 FIN_WAIT_2 挡重绑，评审 A-M1）
-            logWarn(p, "连接满了（" + std::to_string(p->set.nMaxClients) + " 个）：拒了 " + peerText(a));
+            beginClose(p, s);   // 20261029 ZJH 全仓审核 A4-6：发 FIN 等对端关；正在关的满了直接 RST（原来无上限地攒）
+            ++p->nRejected;     // 20261029 ZJH 全仓审核 A4-6：记一笔，flushAndReap 里 10 s 汇总报一条（原来每拒一个记一条 Warn）
             continue;
         }
         Conn c;   // 20261020 ZJH 新连接
         c.hSock = s;
         c.nSerial = p->nNextSerial++;
         c.strPeer = peerText(a);
+        c.nLastHeardMs = GetTickCount64();   // 20261029 ZJH 全仓审核 A4-6：连上算说过一次话（刚连上的不会被马上踢）
         logInfo(p, "连上：" + c.strPeer);
         p->vecConns.push_back(std::move(c));
     }
@@ -408,6 +447,7 @@ void connectDone(TcpInst* p, bool bOk, int nErrKnown) {
     c.hSock = s;
     c.nSerial = p->nNextSerial++;
     c.strPeer = strPeer;
+    c.nLastHeardMs = GetTickCount64();   // 20261029 ZJH 全仓审核 A4-6：连上算说过一次话（客户端只有这一条，不参与踢除，填上免得留 0）
     p->bConnectWarned = false;
     logInfo(p, "连上：" + strPeer);
     p->vecConns.push_back(std::move(c));
@@ -419,6 +459,7 @@ void readConn(TcpInst* p, Conn& c) {
     for (int k = 0; k < tt::kMaxReadsPerRound; ++k) {
         const int n = recv(c.hSock, buf, static_cast<int>(sizeof(buf)), 0);
         if (n > 0) {
+            c.nLastHeardMs = GetTickCount64();   // 20261029 ZJH 全仓审核 A4-6：对端说话了（满员踢空闲时不挑它）
             c.strIn.append(buf, static_cast<size_t>(n));
             splitLines(p, c);
             if (c.bDead) return;
@@ -499,6 +540,13 @@ void flushAndReap(TcpInst* p) {
         p->vecConns.erase(p->vecConns.begin() + static_cast<std::ptrdiff_t>(i - 1));
     }
     reapClosing(p);
+    // 20261029 ZJH 全仓审核 A4-6：满员拒绝的日志 10 s 汇总一条（照 REST 评审 A-I2）。第一次当场报，之后攒着到点再报
+    const ULONGLONG nNow = GetTickCount64();   // 20261029 ZJH 此刻（nRejectLogMs 只会是更早取的，相减不下溢）
+    if (p->nRejected > 0 && (p->nRejectLogMs == 0 || nNow - p->nRejectLogMs >= kRejectLogMs)) {
+        logWarn(p, "连接满了（" + std::to_string(p->set.nMaxClients) + " 个）：拒了 " + std::to_string(p->nRejected) + " 个新连接");
+        p->nRejected = 0;          // 20261029 ZJH 报过的清零
+        p->nRejectLogMs = nNow;    // 20261029 ZJH 记下这次报的时刻
+    }
 }
 
 // 20261020 ZJH 关全部套接字（停实例：一律 RST，端口马上能再绑）

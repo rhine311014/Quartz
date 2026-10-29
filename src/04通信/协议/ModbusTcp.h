@@ -26,6 +26,10 @@ public:
     int  maxWordsPerRequest() const override { return 123; }
     // 20261005 ZJH BV 复刻 P1-2（错误分类）：功能码最高位置 1 的异常应答 = PLC 明确拒绝
     bool isRejectFrame(const QByteArray& frame) const override;
+    // 20261029 ZJH 全仓审核 A4-2：应答的事务号等于最近一次编出的请求的才算本笔的；不等 = 上一笔超时后迟到的应答，通道丢掉接着收
+    bool answersLastRequest(const QByteArray& frame) const override;
+    // 20261029 ZJH 主控收窄影响面：事务号与写回显只在开了防护（通道 keepLinkOnTimeout）时核，缺省不核（同原行为）
+    void setLateReplyGuard(bool bOn) override { m_bLateReplyGuard = bOn; }
 
     quint8 unitId() const { return m_nUnitId; }
 
@@ -43,7 +47,19 @@ private:
     const bool      m_bForceFc16;
     // 20260913 ZJH 事务号是本协议**唯一**的状态。每次编码自增并回绕，用 mutable 让接口保持 const。
     // 解码时**不校验**它：通道是严格串行的一问一答，校验只会在半包恢复后制造假失败
+    // 20261029 ZJH 全仓审核 A4-2：上一句的前提在「超时不断链」口径（10-05 BV 复刻加的）下不成立了——上一笔超时后迟到的应答可能落在
+    // 本笔发出之后。解码仍不核它，改由 answersLastRequest 在**分帧之后**核：不等的那一帧通道丢掉接着收（不是当场判本笔失败），
+    // 所以不会制造假失败
     mutable quint16 m_nTransId = 0;
+    // 20261029 ZJH 全仓审核 A4-2：最近一次编出的写请求。写应答要回显它的功能码、起址与「数量（FC16）/ 值（FC06）」，
+    // 对不上就是别的写的应答。只在通道线程里碰（同 m_nTransId）；没编过写的对象（用例直接解码）只核功能码，同原行为
+    mutable bool    m_bHasLastWrite = false;   // 20261029 ZJH 编过写请求没有
+    mutable quint8  m_nLastWriteFc = 0;        // 20261029 ZJH 功能码 0x06 / 0x10
+    mutable quint16 m_nLastWriteAddr = 0;      // 20261029 ZJH 起址
+    mutable quint16 m_nLastWriteArg = 0;       // 20261029 ZJH FC16 的数量 / FC06 的值
+    // 20261029 ZJH 主控收窄影响面：迟到应答防护开没开（通道在工作线程起来之前设一次，之后只在通道线程里读）。
+    // 关（缺省）：answersLastRequest 恒真、写应答只核功能码，与 10-29 之前逐字相同
+    bool            m_bLateReplyGuard = false;
 };
 
 }   // namespace quartz::comm

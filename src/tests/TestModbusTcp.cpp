@@ -156,3 +156,49 @@ TEST_CASE("Modbus TCP：MBAP 工具函数往返") {
     CHECK_FALSE(ModbusTcp::parseMbap(hx("0001 0000 00"), nullptr, nullptr, nullptr, &strErr));
     CHECK_FALSE(ModbusTcp::parseMbap(hx("0001 0000 00FF 01 03"), nullptr, nullptr, nullptr, &strErr));
 }
+
+// 20261029 ZJH 审核 A4-2：写应答原来只核功能码——迟到的别的写应答（起址 / 数量不同）会冒充本笔写成功。
+// 编过一笔写之后，应答的功能码、起址与「数量（FC16）/ 值（FC06）」都要与这一笔对得上
+TEST_CASE("审核 A4-2 Modbus TCP：写应答要回显本笔的功能码、起址与数量，别的写的应答不认") {
+    QString strErr;   // 20261029 ZJH 失败原因
+    ModbusTcp p(1);   // 20261029 ZJH FC16：起址 100、2 个字
+    p.setLateReplyGuard(true);   // 20261029 ZJH 主控收窄：回显只在开了防护（通道 keepLink 口径）时核
+    REQUIRE_FALSE(p.encodeWriteWords(QStringLiteral("100"), {0x1234, 0x5678}).isEmpty());
+    CHECK(p.decodeWriteAck(hx("0001 0000 0006 01 10 0064 0002"), &strErr));         // 20261029 ZJH 本笔的应答
+    CHECK_FALSE(p.decodeWriteAck(hx("0001 0000 0006 01 10 00C8 0002"), &strErr));   // 20261029 ZJH 起址 200：别的写
+    CHECK_FALSE(strErr.isEmpty());
+    CHECK_FALSE(p.decodeWriteAck(hx("0001 0000 0006 01 10 0064 0003"), &strErr));   // 20261029 ZJH 数量 3：别的写
+    CHECK_FALSE(p.decodeWriteAck(hx("0001 0000 0006 01 06 0064 0002"), &strErr));   // 20261029 ZJH 功能码 06：别的写
+    ModbusTcp q(1);   // 20261029 ZJH FC06：起址 100、值 0x00FF（应答原样回显）
+    q.setLateReplyGuard(true);   // 20261029 ZJH 同上
+    REQUIRE_FALSE(q.encodeWriteWords(QStringLiteral("100"), {0x00FF}).isEmpty());
+    CHECK(q.decodeWriteAck(hx("0001 0000 0006 01 06 0064 00FF"), &strErr));         // 20261029 ZJH 本笔的回显
+    CHECK_FALSE(q.decodeWriteAck(hx("0001 0000 0006 01 06 0064 0001"), &strErr));   // 20261029 ZJH 值不同：别的写
+    CHECK_FALSE(q.decodeWriteAck(hx("0001 0000 0006 01 06 0065 00FF"), &strErr));   // 20261029 ZJH 起址不同：别的写
+    // 20261029 ZJH 主控收窄：没开防护（缺省口径）照旧只核功能码——回显不符照收（钉住兼容，原行为逐字不变）
+    ModbusTcp r(1);   // 20261029 ZJH 缺省：防护关
+    REQUIRE_FALSE(r.encodeWriteWords(QStringLiteral("100"), {0x1234, 0x5678}).isEmpty());
+    CHECK(r.decodeWriteAck(hx("0001 0000 0006 01 10 00C8 0003"), &strErr));         // 20261029 ZJH 起址、数量都不符也照收
+    CHECK_FALSE(r.decodeWriteAck(hx("0001 0000 0003 01 90 02"), &strErr));          // 20261029 ZJH 异常应答照旧拒
+}
+
+// 20261029 ZJH 审核 A4-2：事务号在分帧之后核（通道据此丢掉迟到帧、接着收）：等于最近一次编出的请求才算本笔的。
+// 拆不开 MBAP 的不在这里拦——交给解码报格式错，免得一帧坏报文变成「一直等到超时」、原因看不见
+TEST_CASE("审核 A4-2 Modbus TCP：应答的事务号等于最近一次请求的才算本笔的，上一笔的迟到帧认得出") {
+    ModbusTcp p(1);   // 20261029 ZJH 被测协议
+    p.setLateReplyGuard(true);                                                    // 20261029 ZJH 主控收窄：事务号只在开了防护时核
+    REQUIRE_FALSE(p.encodeReadWords(QStringLiteral("100"), 1).isEmpty());        // 20261029 ZJH 事务号 1
+    CHECK(p.answersLastRequest(hx("0001 0000 0005 01 03 02 1111")));             // 20261029 ZJH 本笔的应答
+    REQUIRE_FALSE(p.encodeReadWords(QStringLiteral("200"), 1).isEmpty());        // 20261029 ZJH 事务号 2
+    CHECK_FALSE(p.answersLastRequest(hx("0001 0000 0005 01 03 02 1111")));       // 20261029 ZJH 上一笔超时后迟到的应答
+    CHECK(p.answersLastRequest(hx("0002 0000 0005 01 03 02 2222")));             // 20261029 ZJH 本笔的应答
+    CHECK(p.answersLastRequest(hx("0002 0000 0003 01 83 02")));                  // 20261029 ZJH 异常应答同样回显事务号
+    REQUIRE_FALSE(p.encodeWriteWords(QStringLiteral("100"), {1}).isEmpty());     // 20261029 ZJH 写也占事务号（3）
+    CHECK_FALSE(p.answersLastRequest(hx("0002 0000 0005 01 03 02 2222")));       // 20261029 ZJH 读的迟到应答不冒充写的
+    CHECK(p.answersLastRequest(hx("0003 0000 0006 01 06 0064 0001")));           // 20261029 ZJH 写的应答
+    CHECK(p.answersLastRequest(hx("0001 00")));                                  // 20261029 ZJH 拆不开：放给解码报格式错
+    // 20261029 ZJH 主控收窄：没开防护（缺省口径）任何事务号都当本笔的——不回显事务号（恒回 0）的网关照常通
+    ModbusTcp q(1);   // 20261029 ZJH 缺省：防护关
+    REQUIRE_FALSE(q.encodeReadWords(QStringLiteral("100"), 1).isEmpty());        // 20261029 ZJH 事务号 1
+    CHECK(q.answersLastRequest(hx("0000 0000 0005 01 03 02 1111")));             // 20261029 ZJH 事务号 0 也收
+}

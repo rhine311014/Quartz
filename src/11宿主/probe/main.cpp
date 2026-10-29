@@ -1,5 +1,6 @@
 // 20260913 ZJH quartz_host_probe：宿主接口的 C++ 示例，同时是自动化用例的载体。
-// 用法：quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N] [--image raw|display|both] [--use-after-release] [--param-flip] [--param-bad]
+// 用法：quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N] [--image raw|display|both] [--use-after-release] [--param-flip] [--param-bad] [--raw-lock]
+// 20261029 ZJH 审核 A4-4：加 --raw-lock（量取原图时结果队列锁被占多久，用例专用）
 // 每个动作打一行 KEY=VALUE 到 stdout，供 TestHostApi.cpp 断言。
 //
 // **本程序有意不创建任何 Qt 对象、不 include 任何 Qt 头**——它模拟的是真实上位机：
@@ -9,6 +10,8 @@
 // 控制台代码页对不对不影响被重定向时的字节内容。
 #include "quartz_host.h"
 
+#include <algorithm>   // 20261029 ZJH 审核 A4-4：--raw-lock 给等待时长排序取中位数
+#include <atomic>      // 20261029 ZJH 审核 A4-4：--raw-lock 两个线程之间的停止标志与计数
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -107,6 +110,63 @@ void printResultAndRelease(QzInstance* h, const QzResult& r, bool bImage, bool b
     }
 }
 
+// 20261029 ZJH 审核 A4-4：取原图时结果队列的锁被占多久。拷图线程不停地整幅取原图（QZ_IMAGE_RAW），主线程同时反复调 qz_item——
+// 它只拿一下同一把队列锁——量每次等了多久。工位线程发布结果（入队）拿的也是这把锁，qz_item 的等待就是它的替身。
+// 修复前 RAW 在队列锁里整幅拷像素，qz_item 每次都要等上大半次拷图；修复后锁里只取帧指针，几乎不等。
+// 打一行 RAWLOCK=ok copies=<拷了几次> copy_avg_us=<一次拷图平均微秒> wait_median_us=<qz_item 等待中位数> wait_max_us=<最大> probes=<量了几次>。
+// 这一段是用例专用，不是给客户看的用法
+void rawLockProbe(QzInstance* h, long long nRunId) {
+    QzImage info;   // 20261029 ZJH 原图的形状（定缓冲大小）
+    // 20261029 ZJH 先问形状：问不到就没法往下量
+    if (qz_image_info(h, nRunId, QZ_IMAGE_RAW, &info) != QZ_OK) {
+        std::printf("RAWLOCK=fail info\n");
+        return;   // 20261029 ZJH 用例看到 fail 当场红
+    }
+    std::vector<unsigned char> buf(static_cast<size_t>(info.bytes));   // 20261029 ZJH 拷图线程的目标缓冲（只它一个线程写）
+    std::atomic<bool>      bStop{false};       // 20261029 ZJH 主线程量完置真，拷图线程看到就退
+    std::atomic<bool>      bCopyFailed{false}; // 20261029 ZJH 拷图失败过（用例据此红，不当成「不等」）
+    std::atomic<long long> nCopies{0};         // 20261029 ZJH 拷了几次
+    std::atomic<long long> nCopyUs{0};         // 20261029 ZJH 拷图总耗时（微秒）
+    // 20261029 ZJH 拷图线程：一刻不停地整幅取原图，让队列锁（修复前）几乎一直被它占着
+    std::thread thr([&] {
+        // 20261029 ZJH 一直拷到主线程量完
+        while (!bStop.load()) {
+            const auto t0 = std::chrono::steady_clock::now();   // 20261029 ZJH 这一次拷图的起点
+            const int nRc = qz_image_copy(h, nRunId, QZ_IMAGE_RAW, buf.data(), static_cast<int>(buf.size()));
+            // 20261029 ZJH 拷出的字节数不对：记失败并停
+            if (nRc != info.bytes) {
+                bCopyFailed.store(true);
+                bStop.store(true);
+                break;   // 20261029 ZJH 不再拷
+            }
+            nCopyUs.fetch_add(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
+            nCopies.fetch_add(1);   // 20261029 ZJH 又拷完一次
+        }
+    });
+    // 20261029 ZJH 等拷图线程拷完两次（进入稳态）再量；它失败了就别等
+    while (nCopies.load() < 2 && !bStop.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    std::vector<long long> vecWaitUs;   // 20261029 ZJH 每次 qz_item 的耗时（微秒）
+    // 20261029 ZJH 量 100 次，每次之间歇 2 ms（让拷图线程重新占住锁）
+    for (int i = 0; i < 100 && !bStop.load(); ++i) {
+        QzItem it;   // 20261029 ZJH 出参（结果不看：只量它在锁上等了多久）
+        const auto t0 = std::chrono::steady_clock::now();   // 20261029 ZJH 这一次的起点
+        (void)qz_item(h, nRunId, 0, &it);
+        vecWaitUs.push_back(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    bStop.store(true);   // 20261029 ZJH 量完：叫拷图线程停
+    thr.join();
+    // 20261029 ZJH 拷图失败或一次都没量到：照实报失败
+    if (bCopyFailed.load() || vecWaitUs.empty() || nCopies.load() == 0) {
+        std::printf("RAWLOCK=fail copy copies=%lld probes=%d\n", nCopies.load(), static_cast<int>(vecWaitUs.size()));
+        return;   // 20261029 ZJH 用例看到 fail 当场红
+    }
+    std::sort(vecWaitUs.begin(), vecWaitUs.end());   // 20261029 ZJH 排序取中位数与最大值（中位数不受偶发调度抖动影响）
+    std::printf("RAWLOCK=ok copies=%lld copy_avg_us=%lld wait_median_us=%lld wait_max_us=%lld probes=%d\n",
+                nCopies.load(), nCopyUs.load() / nCopies.load(), vecWaitUs[vecWaitUs.size() / 2], vecWaitUs.back(),
+                static_cast<int>(vecWaitUs.size()));
+}
+
 // 20260929 ZJH 规范审查 P0-7：宿主 DLL 不该改上位机进程的环境变量（上位机后面起的子进程、它自己若也用 Qt 都会被带偏）。
 // 两层都查：C 运行库那份（_dupenv_s；std::getenv 在 MSVC 下报 C4996）与系统那份（GetEnvironmentVariableA），没设就打 <unset>
 void printQpaEnv(const char* szName) {
@@ -159,7 +219,7 @@ int retryAfterTimeout(const char* szRoot) {
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::printf("usage: quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N] [--image raw|display|both] [--use-after-release] [--param-flip] [--param-bad]\n");
+        std::printf("usage: quartz_host_probe <root> <recipe.json> [--trigger N] [--flood N] [--image raw|display|both] [--use-after-release] [--param-flip] [--param-bad] [--raw-lock]\n");   // 20261029 ZJH 审核 A4-4：加 --raw-lock
         return 2;
     }
 
@@ -172,6 +232,7 @@ int main(int argc, char** argv) {
     bool bParamFlip      = false;
     bool bParamBad       = false;
     bool bPrintQpaEnv    = false;   // 20260929 ZJH 规范审查 P0-7
+    bool bRawLock        = false;   // 20261029 ZJH 审核 A4-4：量取原图时队列锁被占多久
     for (int i = 3; i < argc; ++i) {
         // 20260929 ZJH 规范审查 P0-2：这个模式不走下面的建实例 → 开方案流程，单独跑完就退
         if (std::strcmp(argv[i], "--retry-after-timeout") == 0) return retryAfterTimeout(argv[1]);
@@ -190,6 +251,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--use-after-release") == 0) bUseAfterRelease = true;
         else if (std::strcmp(argv[i], "--param-flip") == 0) bParamFlip = true;
         else if (std::strcmp(argv[i], "--param-bad") == 0) bParamBad = true;
+        else if (std::strcmp(argv[i], "--raw-lock") == 0) bRawLock = true;   // 20261029 ZJH 审核 A4-4
     }
 
     // 20260913 ZJH 错误缓冲给 1 KB。接口保证「宁可截断也写进去」，且不会从汉字中间劈开
@@ -252,6 +314,18 @@ int main(int argc, char** argv) {
             return 7;
         }
         printResultAndRelease(h, r, bImageRaw, bImageDisplay, bUseAfterRelease);
+    }
+
+    // 20261029 ZJH 审核 A4-4：取一条结果，量取原图时队列锁被占多久（见 rawLockProbe），量完放掉
+    if (bRawLock) {
+        QzResult r;   // 20261029 ZJH 这一轮的结果
+        // 20261029 ZJH 触发并取到结果才量；任何一步不成照实打 fail
+        if (qz_trigger(h, strStation.c_str(), err, sizeof(err)) == QZ_OK && qz_poll_result(h, &r, 5000) == 1) {
+            rawLockProbe(h, r.run_id);
+            qz_release_result(h, r.run_id);   // 20261029 ZJH 放掉钉着的帧池块
+        } else {
+            std::printf("RAWLOCK=fail trigger %s\n", err);
+        }
     }
 
     // 20260913 ZJH ⑤ 在线改参：不停机改一个判定上限，下一轮就生效。

@@ -500,3 +500,75 @@ TEST_CASE("宿主接口：改不存在的工位、节点或参数键一律报找
     CHECK(r.strOut.contains(QStringLiteral("PARAM_BAD_STATION=-4")));
     CHECK(r.strOut.contains(QStringLiteral("PARAM_GET_BAD_KEY=-4")));
 }
+
+namespace {
+
+// 20261029 ZJH 审核 A4-4：一台 4096×4096 合成图的仿真相机 + 图像源 + 软触发。图要大：一次整幅拷 16 MB 才量得出锁被占了多久；
+// poolBlocks 显式给 2（池块数 = 2 + 公式加数），免得 16 MB 的块按缺省数目白占几百 MB
+QString writeBigImageRecipe(const QString& strDir) {
+    QJsonObject cam;                                       // 20261029 ZJH 不写 folder 即合成图案模式
+    cam.insert(QStringLiteral("fps"), 20);
+    cam.insert(QStringLiteral("width"), 4096);
+    cam.insert(QStringLiteral("height"), 4096);
+    cam.insert(QStringLiteral("poolBlocks"), 2);
+    QJsonObject cameras;                                   // 20261029 ZJH 相机段
+    cameras.insert(QStringLiteral("Sim1"), cam);
+
+    QJsonObject nodeSrc;                                   // 20261029 ZJH 只装一个图像源：本用例只量取原图
+    nodeSrc.insert(QStringLiteral("name"), QString::fromUtf8("图像源"));
+    nodeSrc.insert(QStringLiteral("type"), QStringLiteral("ImageSource"));
+    nodeSrc.insert(QStringLiteral("params"), QJsonObject{});
+
+    QJsonObject flow;                                      // 20261029 ZJH 流程
+    flow.insert(QStringLiteral("nodes"), QJsonArray{nodeSrc});
+    flow.insert(QStringLiteral("edges"), QJsonArray{});
+
+    QJsonObject trigger;                                   // 20261029 ZJH 软触发
+    trigger.insert(QStringLiteral("mode"), QStringLiteral("Software"));
+    trigger.insert(QStringLiteral("timeoutMs"), 2000);
+
+    QJsonObject station;                                   // 20261029 ZJH 一个工位
+    station.insert(QStringLiteral("name"), QString::fromUtf8("工位1"));
+    station.insert(QStringLiteral("executor"), QStringLiteral("local"));
+    station.insert(QStringLiteral("cameras"), QJsonArray{QStringLiteral("Sim1")});
+    station.insert(QStringLiteral("trigger"), trigger);
+    station.insert(QStringLiteral("flow"), flow);
+
+    QJsonObject sol;                                       // 20261029 ZJH 整份方案
+    sol.insert(QStringLiteral("version"), 1);
+    sol.insert(QStringLiteral("name"), QStringLiteral("probeBig"));
+    sol.insert(QStringLiteral("cameras"), cameras);
+    sol.insert(QStringLiteral("stations"), QJsonArray{station});
+    sol.insert(QStringLiteral("comm"), QJsonObject{});
+    sol.insert(QStringLiteral("assets"), QJsonObject{});
+
+    const QString strPath = strDir + QStringLiteral("/big.json");   // 20261029 ZJH 方案文件
+    QFile         f(strPath);
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write(QJsonDocument(sol).toJson());
+    return strPath;   // 20261029 ZJH 交回路径
+}
+
+}   // namespace
+
+// 20261029 ZJH 审核 A4-4：qz_image_copy(RAW) 原来在结果队列锁里整幅拷像素——工位线程发布结果（入队）拿的是同一把锁，
+// 被挡几毫秒到几十毫秒，节拍抖动。探针让一个线程不停取原图、主线程同时反复调 qz_item（同一把锁，替工位线程入队量等待）。
+// 修复后锁里只取帧指针：qz_item 等待的中位数应远小于一次拷图；修复前它约等于大半次拷图
+TEST_CASE("审核 A4-4 宿主接口：取原图不在结果队列锁里整幅拷像素——同时来的 qz_item（同一把锁）几乎不等") {
+    REQUIRE(QFile::exists(probeExe()));
+    TempDir       dir;                                     // 20261029 ZJH 本用例的临时目录
+    const QString strRecipe = writeBigImageRecipe(dir.str);
+    const Run r = runProbe({testRoot(), strRecipe, QStringLiteral("--raw-lock")});
+    INFO(r.strOut.toStdString());
+    REQUIRE(r.nExit == 0);
+    const QRegularExpression re(QStringLiteral("RAWLOCK=ok copies=(\\d+) copy_avg_us=(\\d+) wait_median_us=(\\d+) wait_max_us=(\\d+)"));
+    const QRegularExpressionMatch m = re.match(r.strOut);   // 20261029 ZJH 探针打的那一行
+    REQUIRE(m.hasMatch());
+    const long long nCopyAvgUs = m.captured(2).toLongLong();   // 20261029 ZJH 一次整幅拷图平均多久
+    const long long nMedianUs = m.captured(3).toLongLong();    // 20261029 ZJH qz_item 等待的中位数
+    INFO("copy_avg_us = ", nCopyAvgUs, ", wait_median_us = ", nMedianUs);
+    // 20261029 ZJH 一次拷图至少 0.2 ms，下面的比较才有意义（本机 Debug 实测 16 MB 一次约 830 µs，要 80 GB/s 才拷得进 0.2 ms）
+    REQUIRE(nCopyAvgUs >= 200);
+    // 20261029 ZJH 修复前实测：中位数 15825 µs（拷图线程几乎一直占着锁，qz_item 常被饿上好几次拷图）；修复后约 10 µs
+    CHECK(nMedianUs * 4 < nCopyAvgUs);
+}

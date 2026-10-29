@@ -11801,8 +11801,12 @@
             <translation>Channel %1 is not running or is stopping</translation>
         </message>
         <message>
-            <source>通道 %1 请求超时（等待 %2 ms 无应答，通道线程未在时限内回话）</source>
-            <translation>Channel %1 request timed out (no reply within %2 ms; the channel thread did not answer in time)</translation>
+            <source>通道 %1 请求超时（等待 %2 ms 通道线程没轮到这一笔，没有发出）</source>
+            <translation>Channel %1 request timed out (waited %2 ms; the channel thread never got to this request, nothing was sent)</translation>
+        </message>
+        <message>
+            <source>通道 %1 的通道线程卡住了（这一笔可能已经发出）</source>
+            <translation>The thread of channel %1 is stuck (this request may already have been sent)</translation>
         </message>
         <message>
             <source>协议 %1 无法编码写请求（地址 %2 数量 %3）</source>
@@ -11944,6 +11948,18 @@
         <message>
             <source>Modbus 写应答功能码 0x%1，期望 0x06 或 0x10</source>
             <translation>Modbus write response function code 0x%1, expected 0x06 or 0x10</translation>
+        </message>
+        <message>
+            <source>Modbus 写应答功能码 0x%1，本笔请求是 0x%2</source>
+            <translation>Modbus write reply has function code 0x%1, but this request was 0x%2</translation>
+        </message>
+        <message>
+            <source>Modbus 写应答缺起址 / 数量字段</source>
+            <translation>Modbus write reply is missing the start address / quantity fields</translation>
+        </message>
+        <message>
+            <source>Modbus 写应答回显 起址 %1 / %2，与本笔请求（起址 %3 / %4）不符</source>
+            <translation>Modbus write reply echoes start address %1 / %2, which does not match this request (start address %3 / %4)</translation>
         </message>
     </context>
     <context>

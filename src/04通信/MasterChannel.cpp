@@ -39,7 +39,11 @@ struct MasterChannel::Exchange {
     QSemaphore       done{0};
     // 20260913 ZJH 调用方超时放弃后置真。通道线程回来发现它为真就只丢弃结果、不 release——
     // 那时调用方早已返回，release 一个没人取的信号量没有意义，而写 out 更是白写
-    std::atomic_bool bAbandoned{false};
+    // 20261029 ZJH 全仓审核 A4-3：布尔弃置换成三态 CAS（照同模块 TextChannel 的 Job）。原来通道线程只在 service 开头看一眼弃置，
+    // 调用方到点置弃置时这一笔可能已经发到 PLC——调用方报「没写成」，PLC 却已执行。状态只往前走：
+    // 0 等着 → 1 在做（通道线程抢到）或 2 弃置（调用方等不及抢到）。调用方抢到弃置 = 这一笔**一定没发**；
+    // 通道线程抢到在做 = 调用方接着等它给真结论
+    std::atomic<int> nState{0};
 };
 
 // ---------------------------------------------------------------------------
@@ -63,7 +67,11 @@ public:
         , m_pState(pState)
         , m_pRetry(pRetry)
         , m_pMonitor(pMonitor)
-        , m_pReady(pReady) {}
+        , m_pReady(pReady) {
+        // 20261029 ZJH 全仓审核 A4-2（主控收窄影响面）：迟到应答防护只在 keepLinkOnTimeout 下开（核事务号、写回显）。
+        // 在这里设（工作线程起来之前，线程启动给出先后），之后协议只在通道线程里用。重启时工厂现造的协议同样走这里
+        m_pProtocol->setLateReplyGuard(m_opts.bKeepLinkOnTimeout);
+    }
 
     void onStarted() override;
     void onStopping() override;
@@ -174,6 +182,8 @@ void MasterChannel::Worker::onExchangeTimeout(const QString& strWhy) {
     // 记下「上一笔超时」：下一笔收全一帧即清；心跳时仍在就由 reopenIfFaulted 关掉重开（BV 的 ReOpenComm）
     m_bFaulted = true;
     m_rxBuf.clear();   // 20261005 ZJH 半截的迟到应答不留；还在路上的部分由下一笔发送前的 discardInput 清
+    // 20261029 ZJH 全仓审核 A4-2：discardInput 只清得到「下一笔发送之前」已到的。下一笔发出之后才到的迟到应答，
+    // 有序号的协议（Modbus TCP）在 exchangeFrame 里按 answersLastRequest 认出来丢掉；没有序号的协议是残余风险（见 04 README）
     QZ_LOGW("Comm", QStringLiteral("通道 %1 本笔超时，链路保持：%2").arg(m_strName, strWhy));
 }
 
@@ -242,7 +252,12 @@ bool MasterChannel::Worker::exchangeFrame(const QByteArray& request, const IProt
         // 20261005 ZJH 只记调试级：迟到帧本身是上一笔超时或 PLC 重发的后果，那边已经各自记过
         QZ_LOGD("Comm", QStringLiteral("通道 %1 发送前丢弃 %2 字节迟到数据").arg(m_strName).arg(nStale));
     }
-    if (!m_pTransport->writeAll(request, m_opts.nRequestTimeoutMs, &strErr)) {
+    // 20261029 ZJH 全仓审核 A4-9：写与读共用一个截止。计时从发送之前起算，nTimeoutMs 是调用方从 service 开始剩下的预算；
+    // 原来写给满一个请求时限、读再从写完起给满一个，写阶段卡住（串口 CTS 拉低、TCP 对端零窗口）时一笔最坏 2T，
+    // 越过 WorkerHost::stop 的停机预算，通道线程被强杀、通道置毒（README「requestTimeoutMs 上限」那条的前提就是一笔 ≤ T）
+    QElapsedTimer t;
+    t.start();
+    if (!m_pTransport->writeAll(request, nTimeoutMs, &strErr)) {
         if (pErr) *pErr = strErr;
         *pKind = CommErrorKind::LinkDown;   // 20261005 ZJH 写不出去：链路层面的失败（随后断连进退避）
         onLinkBroken(strErr);
@@ -255,8 +270,6 @@ bool MasterChannel::Worker::exchangeFrame(const QByteArray& request, const IProt
     // 结果对错位——那种错最难查，因为读数看着「像是对的」，只是晚了一拍
     m_rxBuf.clear();
 
-    QElapsedTimer t;
-    t.start();
     int nFrameLen = -1;
     while (true) {
         const int nLeft = nTimeoutMs - static_cast<int>(t.elapsed());   // 20261005 ZJH 本次交换剩下的时限
@@ -284,6 +297,19 @@ bool MasterChannel::Worker::exchangeFrame(const QByteArray& request, const IProt
             return false;
         }
         nFrameLen = m_pProtocol->frameLength(m_rxBuf, pending);
+        // 20261029 ZJH 全仓审核 A4-2：凑出的一帧若不是在应答本笔（Modbus TCP 事务号对不上 = 上一笔超时后迟到的应答，
+        // 在本笔发出之后才到，发送前的 discardInput 清不到它），丢掉这一帧、接着看余下的字节；余下的不够一帧再回去收，
+        // 时限照旧是本笔剩下的。不丢的话读数错位一拍、迟到的写应答冒充本笔写成功
+        // 20261029 ZJH 主控收窄影响面：只在 keepLinkOnTimeout 下核——缺省口径超时即断链，迟到应答到不了新连接；
+        // 不开时照旧收下，现场不回显事务号的网关升级后不会整条通讯变超时
+        while (m_opts.bKeepLinkOnTimeout && nFrameLen > 0 && nFrameLen <= m_rxBuf.size()
+               && !m_pProtocol->answersLastRequest(m_rxBuf.left(nFrameLen))) {
+            // 20261029 ZJH 只记调试级：迟到帧本身是上一笔超时的后果，那边已经记过 Warn（同发送前丢弃那条）
+            QZ_LOGD("Comm", QStringLiteral("通道 %1 丢弃一帧不属于本笔的应答（%2 字节，上一笔超时后迟到）").arg(m_strName).arg(nFrameLen));
+            m_rxBuf.remove(0, nFrameLen);   // 20261029 ZJH 丢掉迟到帧
+            // 20261029 ZJH 余下的字节可能已经是本笔的应答（粘在一起到的）：先看够不够一帧，不够（-1）再回去收
+            nFrameLen = m_rxBuf.isEmpty() ? -1 : m_pProtocol->frameLength(m_rxBuf, pending);
+        }
         if (nFrameLen > 0) break;      // 够一整帧了
         // 20260913 ZJH nFrameLen == -1：还不够，继续读。协议契约保证它绝不返回 0，
         // 否则这里就是死循环
@@ -342,11 +368,16 @@ void MasterChannel::Worker::openLinkIfAsked(const QByteArray& rejectFrame, Excha
 }
 
 void MasterChannel::Worker::service(const std::shared_ptr<Exchange>& pEx) {
-    if (pEx->bAbandoned.load(std::memory_order_relaxed)) return;   // 调用方已超时走人
+    // 20261029 ZJH 全仓审核 A4-3：先抢「在做」（只从「等着」抢）。抢不到 = 调用方已弃置走人：一个字节都不发。
+    // 抢到之后调用方再也弃置不了，它会一直等到下面的 release 拿真结论
+    int nExpected = 0;   // 20261029 ZJH 只从「等着」抢
+    if (!pEx->nState.compare_exchange_strong(nExpected, 1)) return;   // 调用方已超时走人
 
     QElapsedTimer t;
     t.start();
     QString strErr;
+    // 20261029 ZJH 全仓审核 A4-9：一笔交换（写 + 读）共用的预算——从 service 开始算，剩多少给多少（编码、查链路只花微秒；下限 1 ms）
+    const auto budgetMs = [this, &t] { return std::max(1, m_opts.nRequestTimeoutMs - static_cast<int>(t.elapsed())); };
 
     if (!ensureLink(&strErr)) {
         pEx->bOk = false;
@@ -376,7 +407,8 @@ void MasterChannel::Worker::service(const std::shared_ptr<Exchange>& pEx) {
         } else {
             const IProtocol::Pending pending{IProtocol::Pending::Kind::Read, pEx->nCount};
             QByteArray frame;
-            if (!exchangeFrame(req, pending, m_opts.nRequestTimeoutMs, &frame, &strErr, &pEx->eKind)) {
+            // 20261029 ZJH 审核 A4-9：给的是 service 起剩下的预算，写读共用（原来给满一个时限）
+            if (!exchangeFrame(req, pending, budgetMs(), &frame, &strErr, &pEx->eKind)) {
                 pEx->bOk = false;
                 pEx->strErr = strErr;
             } else {
@@ -405,7 +437,8 @@ void MasterChannel::Worker::service(const std::shared_ptr<Exchange>& pEx) {
         } else {
             const IProtocol::Pending pending{IProtocol::Pending::Kind::Write, static_cast<int>(pEx->in.size())};
             QByteArray frame;
-            if (!exchangeFrame(req, pending, m_opts.nRequestTimeoutMs, &frame, &strErr, &pEx->eKind)) {
+            // 20261029 ZJH 审核 A4-9：同读方向，写读共用 service 起剩下的预算
+            if (!exchangeFrame(req, pending, budgetMs(), &frame, &strErr, &pEx->eKind)) {
                 pEx->bOk = false;
                 pEx->strErr = strErr;
             } else {
@@ -423,7 +456,8 @@ void MasterChannel::Worker::service(const std::shared_ptr<Exchange>& pEx) {
 
     // 20260913 ZJH 先查弃置再 release：调用方超时返回后，那个 Exchange 只剩本线程一个引用，
     // release 没人取，白占一次信号量操作
-    if (!pEx->bAbandoned.load(std::memory_order_relaxed)) pEx->done.release();
+    // 20261029 ZJH 全仓审核 A4-3：开头已抢到「在做」，调用方再也弃置不了，它一定在等（或马上来等）这个结论——无条件放行
+    pEx->done.release();
 }
 
 // ---------------------------------------------------------------------------
@@ -555,16 +589,25 @@ bool MasterChannel::submit(const std::shared_ptr<Exchange>& pEx, QString* pErr, 
     if (!pEx->done.tryAcquire(1, m_opts.nRequestTimeoutMs + 250)) {
         // 20260913 ZJH 先置弃置再补一次零等待的 tryAcquire：通道线程可能恰好在我们超时的
         // 那一瞬间 release 了。不补这一下，一次本已成功的交换会被报成超时
-        pEx->bAbandoned.store(true, std::memory_order_relaxed);
-        if (!pEx->done.tryAcquire(1, 0)) {
+        // 20261029 ZJH 全仓审核 A4-3：等待从投递算起、含排队（别的调用方的交换占着通道线程时，这一笔可能临到点才开始发）。
+        // 改成三态 CAS（照 TextChannel::runOnWorker）：先抢弃置（只从「等着」抢）——抢到 = 通道线程还没轮到它、以后也不会做，
+        // 明确「没发出去」；抢不到 = 通道线程已在做（或刚做完），接着等它给真结论。原来到点就报超时，写其实可能已经发到 PLC 并被执行
+        int nExpected = 0;   // 20261029 ZJH 只从「等着」抢
+        if (pEx->nState.compare_exchange_strong(nExpected, 2)) {
             if (pErr) {
-                *pErr = QCoreApplication::translate("MasterChannel", "通道 %1 请求超时（等待 %2 ms 无应答，通道线程未在时限内回话）")
+                *pErr = QCoreApplication::translate("MasterChannel", "通道 %1 请求超时（等待 %2 ms 通道线程没轮到这一笔，没有发出）")
                             .arg(m_strName).arg(m_opts.nRequestTimeoutMs + 250);
             }
             if (pKind) *pKind = CommErrorKind::Timeout;   // 20261005 ZJH 调用方这一侧等满了：归超时
             return false;
         }
-        pEx->bAbandoned.store(false, std::memory_order_relaxed);   // 其实成了，撤回弃置
+        // 20261029 ZJH 通道线程已在做：一笔交换（写读共用截止，评审 A4-9）不超过一个请求时限，开始做又早于我们的时限——
+        // 再等一个时限加余量一定等得到；再等不到只能是通道线程卡死（被强杀之前），这一笔可能已经发出，照实说
+        if (!pEx->done.tryAcquire(1, m_opts.nRequestTimeoutMs + 250)) {
+            if (pErr) *pErr = QCoreApplication::translate("MasterChannel", "通道 %1 的通道线程卡住了（这一笔可能已经发出）").arg(m_strName);
+            if (pKind) *pKind = CommErrorKind::Timeout;   // 20261029 ZJH 等不到结论：归超时
+            return false;
+        }
     }
     if (!pEx->bOk && pErr) *pErr = pEx->strErr;
     // 20261005 ZJH 信号量 acquire 之后读通道线程写的分类是安全的；成功一律报 None（不信任残值）

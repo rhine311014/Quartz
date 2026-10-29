@@ -389,7 +389,8 @@ inline const char* paramSpecsJson() {
            R"({"key":"resultTemplate","title":"结果行","category":"协议","type":"text","default":"RESULT {resultId} {judge} {values}",)"
            R"("hint":"占位 {resultId} {jobId} {recipeNo} {state} {judge} {station} {time} {jobStart} {measId} {partId} {values} {v:名字}，{{ }} 是花括号；空 = 不推结果"},)"
            R"({"key":"stateTemplate","title":"状态行","category":"协议","type":"text","default":"","hint":"占位 {from} {to} {stateCode}；空 = 不推状态"},)"
-           R"({"key":"sendErrors","title":"推错误","category":"协议","type":"bool","default":true,"hint":"产线出错时推一行 ERROR <码> <原因>"}])";
+           // 20261029 ZJH 全仓审核 A4-7：提示跟上评审 B-M9 的改名——实际推的是 FAULT（faultLine），不是 ERROR
+           R"({"key":"sendErrors","title":"推错误","category":"协议","type":"bool","default":true,"hint":"产线出错时推一行 FAULT <码> <原因>"}])";
 }
 
 // 20261020 ZJH 校验：{messages, fields, disabled}（每改一项页面就调一次：只看配置本身，不碰网络）
@@ -412,6 +413,12 @@ inline std::string validateJson(const kit::InstanceConfig& cfg) {
     if (s.bServer && !isIpv4(s.strBind)) {
         vecMsg.emplace_back("error", "监听地址要写 IPv4 地址（0.0.0.0 = 全部网卡）");
         vecFields.emplace_back("bind", "error");
+    } else if (s.bServer && s.strBind != "127.0.0.1") {
+        // 20261029 ZJH 全仓审核 A4-6：对外开放给黄色提醒（照 REST / OPC UA 的校验）。本协议没有认证、不加密，授予了控制时
+        // 同网段任何主机连上发 START / ABORT / HALT 就执行。缺省 0.0.0.0 **不改**：实例配置没写 bind 键时宿主按声明的缺省补
+        // （CommPluginModel 的 tidyCommParams），改缺省会把现场对外监听的实例悄悄改成只许本机、PLC 连不上
+        vecMsg.emplace_back("warning", "对其他电脑开放：TCP 文本没有认证、不加密，授予了控制时同网段任何主机连上就能启停产线；只放在可信网段，或改成 127.0.0.1");
+        vecFields.emplace_back("bind", "warning");
     }
     if (s.nPort < 1024) {
         vecMsg.emplace_back("warning", "端口小于 1024：可能要管理员权限、或与系统服务冲突");

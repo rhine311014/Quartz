@@ -304,6 +304,17 @@ int ensureDisplay(QzInstance* h, long long nRunId, std::shared_ptr<const QImage>
     return QZ_OK;
 }
 
+// 20261029 ZJH 全仓审核 A4-4：取这一条的原图帧。与 ensureDisplay 同一条规矩——**锁内只取出 FramePtr 的拷贝**（廉价），
+// 调 HALCON（describeImage）与整幅拷像素都放到锁外做。原来 qz_image_info / qz_image_copy 的 RAW 档在 withEntry 里做这两件事，
+// 12 MP 单通道约 12 MB 逐行拷、三通道 36 MB 逐像素交错，期间工位线程的结果发布（入队）等同一把锁，节拍跟着抖。
+// FramePtr 是 shared_ptr：放锁之后这一条哪怕被 release，帧照样活到用完。找不到这一条、或它没有帧（超时记录）都回 QZ_ERR_NOT_FOUND（同原行为）
+int rawFrameOf(QzInstance* h, long long nRunId, quartz::abi::FramePtr* pOut) {
+    const bool bFound = h->core.queue().withEntry(
+        nRunId, [&](quartz::host::HostResultQueue::Entry& e) { *pOut = e.record.pFrame; });   // 20261029 ZJH 锁内只拷指针
+    if (!bFound || !*pOut) return QZ_ERR_NOT_FOUND;   // 20261029 ZJH 没有这一条 / 没有帧
+    return QZ_OK;   // 20261029 ZJH 取到了
+}
+
 }   // namespace
 
 QZ_API int qz_image_info(QzInstance* h, long long run_id, int kind, QzImage* out) {
@@ -322,23 +333,19 @@ QZ_API int qz_image_info(QzInstance* h, long long run_id, int kind, QzImage* out
         }
         if (kind != QZ_IMAGE_RAW) return QZ_ERR_ARG;
 
-        int nRc = QZ_ERR_NOT_FOUND;
-        h->core.queue().withEntry(run_id, [&](quartz::host::HostResultQueue::Entry& e) {
-            if (!e.record.pFrame) { nRc = QZ_ERR_NOT_FOUND; return; }
-            quartz::host::RawImageView view;
-            QString                    strErr;
-            if (!quartz::host::describeImage(e.record.pFrame->hoImage, &view, &strErr)) {
-                nRc = QZ_ERR_FAILED;
-                return;
-            }
-            out->width    = view.nWidth;
-            out->height   = view.nHeight;
-            out->channels = view.nChannels;
-            out->stride   = view.nStride;
-            out->bytes    = view.bytes();
-            nRc           = QZ_OK;
-        });
-        return nRc;
+        // 20261029 ZJH 全仓审核 A4-4：锁内只取帧指针，describeImage（调 HALCON）放到锁外（见 rawFrameOf）
+        quartz::abi::FramePtr pFrame;                         // 20261029 ZJH 这一条的帧（放锁后照样活着）
+        const int nFound = rawFrameOf(h, run_id, &pFrame);    // 20261029 ZJH 取不到就是 QZ_ERR_NOT_FOUND
+        if (nFound != QZ_OK) return nFound;
+        quartz::host::RawImageView view;
+        QString                    strErr;
+        if (!quartz::host::describeImage(pFrame->hoImage, &view, &strErr)) return QZ_ERR_FAILED;   // 20261029 ZJH 描述不出（通道数不支持等）
+        out->width    = view.nWidth;
+        out->height   = view.nHeight;
+        out->channels = view.nChannels;
+        out->stride   = view.nStride;
+        out->bytes    = view.bytes();
+        return QZ_OK;   // 20261029 ZJH 形状已填好
     } catch (...) { noteCaught(__func__); return QZ_ERR_INTERNAL; }
 }
 
@@ -372,21 +379,17 @@ QZ_API int qz_image_copy(QzInstance* h, long long run_id, int kind, unsigned cha
         }
         if (kind != QZ_IMAGE_RAW) return QZ_ERR_ARG;
 
-        int nRc = QZ_ERR_NOT_FOUND;
-        h->core.queue().withEntry(run_id, [&](quartz::host::HostResultQueue::Entry& e) {
-            if (!e.record.pFrame) { nRc = QZ_ERR_NOT_FOUND; return; }
-            quartz::host::RawImageView view;
-            QString                    strErr;
-            if (!quartz::host::describeImage(e.record.pFrame->hoImage, &view, &strErr)) {
-                nRc = QZ_ERR_FAILED;
-                return;
-            }
-            // 20260913 ZJH 与字符串出参同一套约定：缓冲不够时**一个字节都不写**，
-            // 但返回的是所需字节数（正数），调用方按它重开缓冲再来一次
-            if (cap < view.bytes()) { nRc = view.bytes(); return; }
-            nRc = quartz::host::copyImage(view, buf, cap, &strErr) ? view.bytes() : QZ_ERR_FAILED;
-        });
-        return nRc;
+        // 20261029 ZJH 全仓审核 A4-4：锁内只取帧指针，describe 与整幅拷像素都在锁外做（原来在 withEntry 里拷，挡住工位线程入队）
+        quartz::abi::FramePtr pFrame;                         // 20261029 ZJH 这一条的帧（放锁后照样活着）
+        const int nFound = rawFrameOf(h, run_id, &pFrame);    // 20261029 ZJH 取不到就是 QZ_ERR_NOT_FOUND
+        if (nFound != QZ_OK) return nFound;
+        quartz::host::RawImageView view;
+        QString                    strErr;
+        if (!quartz::host::describeImage(pFrame->hoImage, &view, &strErr)) return QZ_ERR_FAILED;   // 20261029 ZJH 描述不出
+        // 20260913 ZJH 与字符串出参同一套约定：缓冲不够时**一个字节都不写**，
+        // 但返回的是所需字节数（正数），调用方按它重开缓冲再来一次
+        if (cap < view.bytes()) return view.bytes();
+        return quartz::host::copyImage(view, buf, cap, &strErr) ? view.bytes() : QZ_ERR_FAILED;   // 20261029 ZJH 拷成交回字节数
     } catch (...) { noteCaught(__func__); return QZ_ERR_INTERNAL; }
 }
 

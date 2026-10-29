@@ -2,6 +2,12 @@
 
 ## [2026-10-29]
 
+### 17:55 - 审核修 P2c：主站迟到应答、弃置抢占、宿主取图锁、TCP 文本、用户表
+- **修改文件**: `src/04通信/IProtocol.h`、`MasterChannel.cpp`、`协议/ModbusTcp.h/.cpp`、`README.md`, `src/11宿主/HostApi.cpp`、`probe/main.cpp`, `src/12通讯插件/插件/TCP文本/TcpText.cpp`、`TcpTextProtocol.h`, `src/08权限/UserStore.cpp`, `docs/通讯插件-TCP文本.md`, `resources/i18n/quartz_en.ts`, 用例 `TestMasterChannelBv`、`TestModbusTcp`、`TestHostApi`、`TestCommPluginKit`、`TestShippedCommPlugins`、`TestPermissions`
+- **修改类型**: 修改
+- **修改内容**: A4-2 keepLinkOnTimeout 口径下 Modbus TCP 核事务号（不等丢弃、剩余时限接着收）、写应答核回显功能码 / 起址 / 数量——只在 keepLink 下做，缺省口径行为逐字不变（不回显事务号的网关照常能通；README 写明 keepLink 要求从站回显事务号、PC-Link 类无序号协议的残余风险）；A4-3 主站照 TextChannel 改三态 CAS（调用方抢到弃置 = 一定没发，抢不到就等真结论）；A4-9 一笔交换写读共用一个截止；A4-4 宿主 RAW 取图锁内只取 FramePtr、锁外 describe / copy（等锁中位数 15.8 ms → 约 10 µs）；A4-6 TCP 文本保留 0.0.0.0 缺省（缺键时宿主按声明缺省补，改缺省会改现场行为）、校验加黄色提醒，正在关的连接上限 64、满员拒绝 10 s 汇总一条日志、满员踢 5 s 以上没说话的最久空闲连接；A4-7 提示 ERROR → FAULT；A4-8 用户表 iterations 不在 1000–1e7 按坏表走备份恢复、口令比较改常量时间。先红后绿；通信相关 185 例与相关 293 例全绿
+- **关联功能**: 主站通道、宿主 SDK、TCP 文本插件、用户表
+
 ### 17:20 - 审核修 P2b：装配与主从七条
 - **修改文件**: `src/01视觉内核/装配/AsmRuntime.h/.cpp`、`AsmPlcMotion.cpp`、`AsmPlcPoller.cpp`、`AsmRobotListener.h/.cpp`、`AsmTriggerHub.h/.cpp`、`AsmVars.cpp`、`AsmCalibStore.cpp`, `src/05主从/LinkMessage.cpp`、`LinkSession.cpp`、`LinkWorker.h/.cpp`、`RemoteExecutor.h/.cpp`, `src/09界面/装配/AsmInspector.h/.cpp`、`AssemblyHooks.h`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/LinkAssembler.cpp`、`main.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestAsmVars`、`TestAsmVarsUndo`、`TestAsmUi`、`TestAsmMotion`、`TestAsmTrigger`、`TestLinkSession`、`TestLinkWorker`、`TestLinkMessage`、`TestStationExecutor`
 - **修改类型**: 修改

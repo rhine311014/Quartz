@@ -23,6 +23,7 @@
 #include <QThread>
 #include <memory>
 #include <string>
+#include <thread>            // 20261029 ZJH 审核 A4-3：两个调用方共用一个通道（另一个调用方在自己的线程里投递）
 #include <utility>           // 20261005 ZJH std::pair：带延时的脚本应答
 
 using namespace quartz::comm;
@@ -97,6 +98,7 @@ struct DelayShared {
     QMutex                              mtx;       // 护住下面两项
     QList<std::pair<int, QByteArray>>   replies;   // 脚本应答
     QStringList                         events;    // write:<报文> / read
+    int                                 nWriteDelayMs = 0;   // 20261029 ZJH 审核 A4-9：每次写阻塞多久（串口 CTS 拉低 / TCP 对端零窗口）；超过本次给的时限按写超时失败
 };
 class DelayTransport final : public ITransport {
 public:
@@ -105,10 +107,22 @@ public:
     void close() override { m_bOpen = false; }
     bool isOpen() const override { return m_bOpen; }
     LinkState state() const override { return m_bOpen ? LinkState::Connected : LinkState::Offline; }
-    bool writeAll(const QByteArray& data, int, QString*) override {
-        QMutexLocker lk(&m_p->mtx);
-        m_p->events << (QStringLiteral("write:") + QString::fromLatin1(data.trimmed()));
-        return true;
+    bool writeAll(const QByteArray& data, int nTimeoutMs, QString* pErr) override {
+        int nDelayMs = 0;   // 20261029 ZJH 审核 A4-9：这一次写要阻塞多久
+        {
+            QMutexLocker lk(&m_p->mtx);
+            m_p->events << (QStringLiteral("write:") + QString::fromLatin1(data.trimmed()));
+            nDelayMs = m_p->nWriteDelayMs;   // 20261029 ZJH 在锁里取，锁外睡（读方向的用例线程不被挡）
+        }
+        // 20261029 ZJH 阻塞比给的时限还长：等满时限按写超时失败（与真传输 waitForBytesWritten 到点同形）
+        if (nDelayMs > nTimeoutMs) {
+            QThread::msleep(static_cast<unsigned long>(nTimeoutMs > 0 ? nTimeoutMs : 0));   // 20261029 ZJH 等满时限
+            if (pErr) *pErr = QStringLiteral("写超时");   // 20261029 ZJH 替身的原因文字（用例不判它）
+            return false;   // 20261029 ZJH 写不出去
+        }
+        // 20261029 ZJH 时限内写得完：阻塞这么久再算写完
+        if (nDelayMs > 0) QThread::msleep(static_cast<unsigned long>(nDelayMs));
+        return true;   // 20261029 ZJH 写完
     }
     bool readAvailable(QByteArray* pBuf, int nTimeoutMs, QString* pErr) override {
         std::pair<int, QByteArray> next{-1, QByteArray()};   // 这一次的脚本应答；-1 = 没有
@@ -645,5 +659,154 @@ TEST_CASE("S-FRM-02 评审 F2：开链路那一问一答只用读交换剩下的
     }
     INFO("实际顺序：", events.join(QStringLiteral(" | ")).toStdString());
     CHECK(events.contains(QStringLiteral("write:CR")));   // 20261005 ZJH 时限还剩，CR 照发
+    ch.stop();
+}
+
+// ============================================================================
+// 20261029 ZJH 全仓审核 A4（通信）第 2、3、9 条
+// ============================================================================
+
+// 20261029 ZJH 审核 A4-2：超时不断链口径下，上一笔的迟到应答落在「下一笔已经发出、它自己的应答还没到」这段窗口里。
+// 发送前的 discardInput 清不到它（那一刻它还在路上）；Modbus TCP 有事务号，必须认出它不是本笔的、丢掉接着收。
+// 时间线（时限 400 ms）：第 1 笔 0 ms 发出、应答 600 ms 才到 → 400 ms 超时（链路保持）→ 第 2 笔约 400 ms 发出、应答 300 ms 后（约 700 ms）到；
+// 第 1 笔的迟到应答约 600 ms 到 —— 正好落在第 2 笔发出之后、它自己的应答之前（原用例 msleep(400) 让迟到帧在下一笔之前到，照不出这一段）
+TEST_CASE("审核 A4-2：超时不断链下，上一笔的迟到应答落在下一笔发出之后——Modbus TCP 核事务号丢掉它，读数不错位") {
+    FakePlc plc(FakePlc::Dialect::ModbusTcp);   // 20261029 ZJH Modbus TCP 方言（应答回显事务号）
+    QString strErr;                              // 20261029 ZJH 失败原因
+    REQUIRE(plc.listen(&strErr));
+    plc.poke(100, {0x1111});                     // 20261029 ZJH 第 1 笔读的地址
+    plc.poke(200, {0x2222});                     // 20261029 ZJH 第 2 笔读的地址：两笔的值不同，错位一眼看得出
+    plc.setResponseDelayMs(600);                 // 20261029 ZJH 第 1 笔的应答 600 ms 后才到（比 400 ms 的时限晚）
+    auto pCh = channelTo(plc, std::make_unique<ModbusTcp>(1), QString(), 400, 1500, true);   // 20261029 ZJH 超时不断链
+    REQUIRE(pCh->start(&strErr));
+    QVector<quint16> out;                        // 20261029 ZJH 读出的字
+    CommErrorKind eKind = CommErrorKind::None;   // 20261029 ZJH 失败分类
+    CHECK_FALSE(pCh->readWords(100, 1, &out, &strErr, &eKind));   // 20261029 ZJH 第 1 笔超时
+    CHECK(kindName(eKind) == "Timeout");
+    CHECK(pCh->state() == LinkState::Connected);  // 20261029 ZJH 链路保持
+    plc.setResponseDelayMs(300);                 // 20261029 ZJH 第 2 笔的应答 300 ms 后到（第 1 笔的迟到应答已排在约 600 ms 处）
+    out.clear();
+    eKind = CommErrorKind::Timeout;
+    REQUIRE_MESSAGE(pCh->readWords(200, 1, &out, &strErr, &eKind), strErr.toStdString());
+    CHECK(kindName(eKind) == "None");
+    REQUIRE(out.size() == 1);
+    CHECK(out[0] == 0x2222);                     // 20261029 ZJH 修复前这里读到的是第 1 笔迟到的 0x1111
+    CHECK(plc.connectionCount() == 1);           // 20261029 ZJH 从头到尾一条连接
+    pCh->stop();
+    plc.stop();
+}
+
+// 20261029 ZJH 审核 A4-2（主控收窄影响面）：事务号与写回显只在 keepLinkOnTimeout 下核。缺陷只存在于这个口径——
+// 不开时超时即断链，迟到应答到不了新连接；现场有不回显事务号（恒回 0）的网关，缺省口径下升级后不许整条通讯变超时。
+// 回放夹具按字节比请求、回固定应答：事务号恒 0、FC06 回显的值也不对
+TEST_CASE("审核 A4-2 兼容：keepLinkOnTimeout 关时事务号 / 写回显不一致照收；开时事务号不一致的被丢弃、写回显不符报 Decode") {
+    ModbusTcp ref(1);   // 20261029 ZJH 照通道的编码算期望请求（事务号从 1 起，两个通道各自从 1 起）
+    const QByteArray reqRead = ref.encodeReadWords(QStringLiteral("100"), 1);         // 20261029 ZJH 事务号 1
+    const QByteArray reqWrite = ref.encodeWriteWords(QStringLiteral("100"), {7});     // 20261029 ZJH 事务号 2（FC06）
+    const QByteArray rspRead0 = ModbusTcp::buildMbap(0, 1, QByteArray::fromHex("03021234"));      // 20261029 ZJH 事务号恒 0 的读应答
+    const QByteArray rspWrite0 = ModbusTcp::buildMbap(0, 1, QByteArray::fromHex("0600640008"));   // 20261029 ZJH 事务号 0、回显值 8（不是 7）
+    const QByteArray rspWrite2 = ModbusTcp::buildMbap(2, 1, QByteArray::fromHex("0600640008"));   // 20261029 ZJH 事务号对、回显值不对
+    QString strErr;   // 20261029 ZJH 失败原因
+    {
+        // 20261029 ZJH 缺省口径（keepLink 关）：照旧不核，两笔都成
+        FakePlc plc(FakePlc::Dialect::ModbusTcp);
+        REQUIRE(plc.listen(&strErr));
+        plc.setReplay({{reqRead, rspRead0}, {reqWrite, rspWrite0}});
+        auto pCh = channelTo(plc, std::make_unique<ModbusTcp>(1), QString(), 300, 1500, false);
+        REQUIRE(pCh->start(&strErr));
+        QVector<quint16> out;                        // 20261029 ZJH 读出的字
+        CommErrorKind eKind = CommErrorKind::Timeout;   // 20261029 ZJH 失败分类
+        REQUIRE_MESSAGE(pCh->readWords(100, 1, &out, &strErr, &eKind), strErr.toStdString());   // 20261029 ZJH 事务号 0 照收
+        REQUIRE(out.size() == 1);
+        CHECK(out[0] == 0x1234);
+        eKind = CommErrorKind::Timeout;
+        CHECK_MESSAGE(pCh->writeWords(100, {7}, &strErr, &eKind), strErr.toStdString());   // 20261029 ZJH 事务号 0、回显不符照收
+        CHECK(kindName(eKind) == "None");
+        INFO("回放不符：", plc.replayErrors().join(QStringLiteral(" | ")).toStdString());
+        CHECK(plc.replayErrors().isEmpty());
+        pCh->stop();
+        plc.stop();
+    }
+    {
+        // 20261029 ZJH keepLink 口径：事务号不一致的是迟到帧，丢掉等到超时；写回显不符报 Decode（不冒充写成功）
+        FakePlc plc(FakePlc::Dialect::ModbusTcp);
+        REQUIRE(plc.listen(&strErr));
+        plc.setReplay({{reqRead, rspRead0}, {reqWrite, rspWrite2}});
+        auto pCh = channelTo(plc, std::make_unique<ModbusTcp>(1), QString(), 300, 1500, true);
+        REQUIRE(pCh->start(&strErr));
+        QVector<quint16> out;                        // 20261029 ZJH 读出的字
+        CommErrorKind eKind = CommErrorKind::None;   // 20261029 ZJH 失败分类
+        CHECK_FALSE(pCh->readWords(100, 1, &out, &strErr, &eKind));
+        CHECK(kindName(eKind) == "Timeout");         // 20261029 ZJH 事务号 0 ≠ 1：被丢弃，等满时限
+        eKind = CommErrorKind::None;
+        CHECK_FALSE(pCh->writeWords(100, {7}, &strErr, &eKind));
+        CHECK(kindName(eKind) == "Decode");          // 20261029 ZJH 回显值 8 ≠ 7：不是本笔写的应答
+        INFO("回放不符：", plc.replayErrors().join(QStringLiteral(" | ")).toStdString());
+        CHECK(plc.replayErrors().isEmpty());
+        pCh->stop();
+        plc.stop();
+    }
+}
+
+// 20261029 ZJH 审核 A4-3：两个调用方共用一个主站通道。甲的读把通道线程占满一个时限，乙的写排在后面；
+// 乙开始发的时候离它自己投递已经过了约一个时限，再等应答 450 ms 就越过了调用方「投递起 T + 250 ms」的等待。
+// 修复前：调用方到点置弃置就返回「没写成」，通道线程却照样把写发完、PLC 执行了；
+// 修复后（三态 CAS）：调用方抢弃置抢不到（通道线程已在做）就接着等，拿到真结论「写成了」
+TEST_CASE("审核 A4-3：调用方等不及时这一笔已经在发——不报「没写成」，接着等通道线程给真结论") {
+    auto pShared = std::make_shared<DelayShared>();   // 20261029 ZJH 替身传输的脚本与记录
+    // 20261029 ZJH 第 1 条（甲的读）：永远不来，通道线程等满 500 ms；第 2 条（乙的写）：450 ms 后回 OK
+    pShared->replies = {{100000, QByteArray()}, {450, QByteArrayLiteral("OK\r")}};
+    MasterChannelOptions o;                          // 20261029 ZJH 通道选项
+    o.strAddrPrefix = QStringLiteral("DM");
+    o.nRequestTimeoutMs = 500;
+    o.bKeepLinkOnTimeout = true;                     // 20261029 ZJH 甲超时后链路保持，乙才走得到发送那一步
+    MasterChannel ch(QStringLiteral("shared"), std::make_unique<DelayTransport>(pShared),
+                     std::make_unique<KeyencePcLinkBv>(), o);
+    QString strErr;                                  // 20261029 ZJH 失败原因
+    REQUIRE(ch.start(&strErr));
+    // 20261029 ZJH 甲在自己的线程里读（先投递）
+    std::thread thA([&ch] {
+        QVector<quint16> outA;   // 20261029 ZJH 甲读出的字（不判：甲注定超时）
+        QString strErrA;         // 20261029 ZJH 甲的原因
+        (void)ch.readWords(100, 1, &outA, &strErrA);
+    });
+    QThread::msleep(50);                             // 20261029 ZJH 让甲先投递、先占住通道线程
+    CommErrorKind eKind = CommErrorKind::Timeout;    // 20261029 ZJH 乙的失败分类
+    const bool bOk = ch.writeWords(100, {7}, &strErr, &eKind);   // 20261029 ZJH 乙写
+    thA.join();
+    CHECK_MESSAGE(bOk, strErr.toStdString());        // 20261029 ZJH 修复前：报「请求超时」，而写其实已经发出、PLC 回了 OK
+    CHECK(kindName(eKind) == "None");
+    QStringList events;                              // 20261029 ZJH 替身记下的调用
+    {
+        QMutexLocker lk(&pShared->mtx);
+        events = pShared->events;
+    }
+    INFO("实际顺序：", events.join(QStringLiteral(" | ")).toStdString());
+    CHECK(events.contains(QStringLiteral("write:WRS DM00100.H 0001 0007")));   // 20261029 ZJH 写确实发出去了
+    ch.stop();
+}
+
+// 20261029 ZJH 审核 A4-9：写阶段卡住（串口 CTS 拉低、TCP 对端零窗口）时，写与读各给满一个时限 → 一笔最坏 2T，越过停机预算。
+// 修复后写与读共用一个截止：写卡了 250 ms，读只剩约 50 ms，整笔约 300 ms
+TEST_CASE("审核 A4-9：写阶段阻塞时写与读共用一个截止，一笔交换不超过一个请求时限") {
+    auto pShared = std::make_shared<DelayShared>();   // 20261029 ZJH 替身传输的脚本与记录
+    pShared->nWriteDelayMs = 250;                    // 20261029 ZJH 每次写阻塞 250 ms；没有脚本应答 = PLC 不回
+    MasterChannelOptions o;                          // 20261029 ZJH 通道选项
+    o.strAddrPrefix = QStringLiteral("DM");
+    o.nRequestTimeoutMs = 300;
+    MasterChannel ch(QStringLiteral("slowwrite"), std::make_unique<DelayTransport>(pShared),
+                     std::make_unique<KeyencePcLinkBv>(), o);
+    QString strErr;                                  // 20261029 ZJH 失败原因
+    REQUIRE(ch.start(&strErr));
+    QVector<quint16> out;                            // 20261029 ZJH 读出的字（注定读不到）
+    CommErrorKind eKind = CommErrorKind::None;       // 20261029 ZJH 失败分类
+    QElapsedTimer t;                                 // 20261029 ZJH 整次投递的耗时
+    t.start();
+    CHECK_FALSE(ch.readWords(100, 1, &out, &strErr, &eKind));
+    const qint64 nMs = t.elapsed();                  // 20261029 ZJH 整次投递用了多久
+    INFO("耗时 ms：", nMs);
+    // 20261029 ZJH 修复前：写 250 + 读给满 300 ≈ 550 ms；修复后 ≈ 300 ms。上限留 120 ms 调度余量（同评审 F2 那条）
+    CHECK(nMs < 420);
+    CHECK(kindName(eKind) == "Timeout");             // 20261029 ZJH 读应答超时（不是调用方放弃）
     ch.stop();
 }
