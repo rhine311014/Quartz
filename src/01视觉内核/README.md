@@ -41,3 +41,38 @@
 | `LogThrottle.h` | 日志节流器（S1-a 已落地） |
 | `Solution.h/.cpp` | 方案文件读写、`setParam` 热更新、脏标记（S0-b3） |
 | `CalibTable.h/.cpp` | 工位标定结果（mm/px、坐标系），对位扩展的落点（S5） |
+
+## 装配/（quartz_assembly，静态库；Q1 起的装配工艺引擎）
+
+> 20261029 ZJH 全仓审核补写（A3 审核：原来本文件没有这一节，约定只散在各头文件里）。设计 `docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md`，各 Q 的取舍在 `docs/superpowers/specs/*-q*-rulings.md`，ADR 0011–0023。
+
+**分层**：可含 00、01abi、02、03、05，**不可含 04**（用到通信通道的实现放组合根 `src/10应用`）；与本模块其余部分一样禁止 QtGui / QtWidgets（`装配/CMakeLists.txt` 第 2 行）。
+
+**几条硬约定**（审核时逐条核过，改代码别破）：
+- **运动命令只发一次、从不重发**；到位与超时一律用单调时钟；写失败时「可能已送到」要按设备可能在走处置（周期交换置停止位、插件补发中止、PLC 寄存器补写请求 0）。
+- **按品种写的东西都在同一把锁里核品种**：改补偿量、清偏置、清示教槽、设基准都走 `AsmVars::updateForProduct`，PLC 刚切了品种就拒绝，不写进另一个品种。
+- **触发入口拆工位时要能被叫停**：PLC 命令字轮询、IO 四相握手、机器人请求监听都在交出动作之后再看一眼 quiesce，看到就 `AsmTriggerHub::abort()`；中枢在「抢到忙 → 交出」之间有待中止标志。
+- **偏置 EWMA 用增量写法** `B_k = B_{k−1} + λE_k`（ADR 0014），复检算残差要剔掉 B；单次限幅与总量限幅都在。
+- **出站 / 待发队列先看不摘**：处理完连同结果一起摘，失败放回队头。
+- **引擎变量与标定库原子写**（QSaveFile）；从文件读的时刻、件号等大数先判整数范围再转。
+
+| 文件 | 内容 |
+|---|---|
+| `AsmTypes.h/.cpp` | 公共枚举与文字：动作、来源、用途、安装方式、运动方式、错误码 |
+| `AssemblyDef.h/.cpp` | 装配工位定义（方案 JSON 的装配段：基址、轮询周期、超时、限位） |
+| `AsmVars.h/.cpp` | 引擎变量（按品种的补偿量 / 偏置 / 示教槽 / Mark，`updateForProduct` 锁内核品种，QSaveFile 原子写） |
+| `AsmTrunk.h/.cpp` `AsmSlots.h/.cpp` | 主干工步规格（引导 / 拾取 / 贴装 / 复检）、门与段、卡槽 |
+| `AsmStepCore.h/.cpp` `AsmTools*.h/.cpp` `AsmToolRegistry.h/.cpp` `AsmToolHelpers.h` `AsmCapsule.h` | 工步节点的实现与登记（拍照、计算、判定、运动输出、标定、拾取、卡槽、动作） |
+| `AsmRuntime.h/.cpp` | 装配运行时：品种切换、补偿量 / 偏置 / 示教槽 / 基准的读写（按品种核） |
+| `AsmTriggerHub.h/.cpp` | 触发中枢：品种切换与动作共用一个「忙」，abort 与待中止 |
+| `AsmPlcPoller.h/.cpp` `AsmPlcCodec.h/.cpp` | PLC 命令字轮询与编解码（写序：结果 → 错误码 → 状态 / 完成） |
+| `AsmIoListener.h/.cpp` `AsmLineIo.h` | 数字 I/O 四相握手 |
+| `AsmRobotListener.h/.cpp` `AsmRobotProtocol.h/.cpp` `AsmRobotDrive.h/.cpp` | 机器人请求监听、文本协议、机械手作为运控平台（MOVE 不重发） |
+| `AsmMotion.h` `AsmStageMotion.h/.cpp` `AsmPlcMotion.h/.cpp` `AsmCyclicMotion.h/.cpp` `AsmCyclicMap.h/.cpp` `AsmPluginMotion.h/.cpp` `AsmSimStage.h/.cpp` | 运动输出适配：平台运动学、PLC 寄存器、周期交换（序号 + 回显 + 停止位）、运动插件、仿真平台 |
+| `AsmEwma.h/.cpp` | 贴后复检闭环的 EWMA 偏置 |
+| `AsmCalibCore.h/.cpp` `AsmCalibStore.h/.cpp` | 装配标定计算与标定库 |
+| `AsmPick.h/.cpp` | 拾取 / 贴装（抓取位、朝向分槽） |
+| `AsmCompute.h/.cpp` `AsmPipeline.h/.cpp` | 对位计算与工步流水 |
+| `AsmCreate.h/.cpp` | 新建 / 删除装配工位，IO 线占用核对（`asmCheckIoLineClaims`、`asmIoOutputClaimants`，设备页手动写输出共用同一口径） |
+| `AsmMachine.h/.cpp` `AsmDxf.h/.cpp` `AsmSceneRenderer.h/.cpp` | 机台示意（机台系、DXF 工件外形、场景渲染） |
+| `AsmAutoTune.h/.cpp` `AsmReplay.h/.cpp` `AsmTrace.h/.cpp` | 一键调优、单步重放、追踪 |
