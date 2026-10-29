@@ -2,6 +2,12 @@
 
 ## [2026-10-29]
 
+### 11:52 - P3 终审通过，准备合 main
+- **修改文件**: `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 10-29 试用终审修 F1 / F2 后「可以，合并到 main」。P3 分支（e12b86c9 … 6d17be8e 共 9 个提交）连同本条交接提交 `--no-ff` 本地合进 main：main 2c45e46d 是分支祖先、无冲突，合并树与分支尖相同（全目标构建 0 警告、全量 4678 例 ×2 全绿已在 6d17be8e 上验过，本条只改文档）；不推送。桌面会话的钩子不许在主检出里跑 git，合并命令交给用户在主检出点 Run。试用快照 `.tmp_test/p3/run` 已删
+- **关联功能**: P3 视觉体系
+
 ### 09:25 - 终审修 F2：工具可插在中间
 - **修改文件**: `src/09界面/编辑器/FlowCanvas.h/.cpp`（新增 takeOverSuccessors）, `编辑器/FlowEditController.h/.cpp`（insertTool 接链 + bBranch、顶栏提示、并列分支接线）, `工具流程/ToolFlowView.h/.cpp`（拖进空隙定锚点、拖动插入线、右键「插入并列分支」）, `resources/i18n/quartz_en.ts`, 用例 `TestToolFlowUi.cpp`（新场景 splice；edit / fixes / touch 等原意并排的插入改走并列分支）、`TestAsmUi.cpp`（扇出 / 并排的插入改走并列分支）
 - **修改类型**: 修改
