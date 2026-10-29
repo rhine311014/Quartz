@@ -318,6 +318,9 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
         QVector<abi::OverlayItem> ov = ovPre;
         HalconCpp::HHomMat2D base;
         double dRow0 = dNaN, dCol0 = dNaN, dAngle0 = dNaN;
+        // 20261029 ZJH 全仓审核 A5 第 8 条：第 0 个实例的位姿是否可用（局部档纯平移恒可用；透视 / 描述符档看四角仿射逼近是否全有限）。
+        // 不可用时不发 base、标量按「未找到」处理，节点不通过——不发 base 的那一帧必须让判定收走（与位置修正同一条约定）
+        bool bPose0Ok = true;                                                  // 20261029 ZJH 缺省可用（局部档不改它）
         if (bLocal) {
             for (Hlong i = 0; i < nCount; ++i) {
                 rows << htRow[i].D(); cols << htCol[i].D(); scores << htScore[i].D();
@@ -379,29 +382,42 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
                 angles << dAngleInst;
                 bases << varBaseInst;
                 if (i == 0) {
-                    dRow0 = ptOrigin.x(); dCol0 = ptOrigin.y();
-                    for (Hlong k = 0; k < 9; ++k) homList << htHom[9 * i + k].D();
-                    HalconCpp::HHomMat2D aff;
-                    aff.VectorToHomMat2d(htRelR, htRelC, htImgR, htImgC);   // 相对坐标 → 当前图 的仿射逼近
-                    double dSy = 0, dPhi = 0, dTheta = 0, dTx = 0, dTy = 0;
-                    aff.HomMat2dToAffinePar(&dSy, &dPhi, &dTheta, &dTx, &dTy);
-                    dAngle0 = dPhi * 180.0 / kPi;
-                    HalconCpp::HHomMat2D toModel; toModel.HomMat2dIdentity();
-                    toModel = toModel.HomMat2dTranslate(-m_dRefRow, -m_dRefCol);
-                    base = aff.HomMat2dCompose(toModel);   // 参考图坐标 → 相对坐标 → 当前图
+                    // 20261029 ZJH 全仓审核 A5 第 8 条：第 0 个**直接复用**上面逐实例算出的位姿与角度。原先在 try 之外对同一组点
+                    // 再调一遍 VectorToHomMat2d——逐实例那次被接住的退化（四角里有 NaN / 共点），在这里抛出来冒到外层 catch，
+                    // 整节点 Failed、其余好实例的结果全丢；HALCON 不抛而给 NaN 矩阵时则会发一个含 NaN 的 base
+                    const QVariantList lstPose0 = varBaseInst.toList();       // 20261029 ZJH 第 0 个的六元组（坏的是六个 NaN）
+                    // 20261029 ZJH 六个数、角度、原点投影全有限才算可用（原点投影 w≈0 时 ptOrigin 是 NaN）
+                    bPose0Ok = lstPose0.size() == 6
+                               && std::all_of(lstPose0.cbegin(), lstPose0.cend(), [](const QVariant& v) { return std::isfinite(v.toDouble()); })
+                               && std::isfinite(dAngleInst) && std::isfinite(ptOrigin.x()) && std::isfinite(ptOrigin.y());
+                    if (bPose0Ok) {
+                        // 20261029 ZJH 可用：标量与 base 都取它（参考图坐标 → 相对坐标 → 当前图，与 bases[0] 同一个变换）
+                        dRow0 = ptOrigin.x(); dCol0 = ptOrigin.y();            // 20261029 ZJH 位置 = 单应把模型原点映到图上
+                        dAngle0 = dAngleInst;                                  // 20261029 ZJH 角度 = 这个实例四角逼近的转角
+                        for (Hlong k = 0; k < 9; ++k) homList << htHom[9 * i + k].D();   // 20261029 ZJH 单应载荷只给可用的第 0 个
+                        base = abi::homFromTuple(lstPose0);                    // 20261029 ZJH 基准 = bases[0]，不再另算一遍
+                    }
+                    // 20261029 ZJH 不可用：dRow0 / dCol0 / dAngle0 留 NaN、homList 留空，下面不发 base
                 }
             }
         }
         // 20260928 ZJH ⑤b P5b：按穴归位（标量、base、载荷改取第一个有料的穴）
         if (!vecCavRef.isEmpty()) return runCavities(ctx, table, vecCavRef, rows, cols, angles, scores, bases, htHom, bLocal, ov);
         const double dScore0 = htScore[0].D();
-        table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), base);
-        table.setScalar(ctx.strNode, QStringLiteral("row"), {dRow0});
-        table.setScalar(ctx.strNode, QStringLiteral("col"), {dCol0});
-        table.setScalar(ctx.strNode, QStringLiteral("angle"), {dAngle0});
-        table.setScalar(ctx.strNode, QStringLiteral("score"), {dScore0});
-        table.setScalar(ctx.strNode, QStringLiteral("count"), {static_cast<int>(nCount)});
-        table.setScalar(ctx.strNode, QStringLiteral("found"), {true});
+        // 20261029 ZJH 全仓审核 A5 第 8 条：第 0 个位姿可用才发 base 与它的标量；不可用 = 第 0 个按「未找到」处理——
+        // 不发 base（ResultTable::frameMat 对缺键给单位阵，下游 ROI 停在参考位置），row/col/angle 留开头清好的 NaN、score 留 0、found 假
+        if (bPose0Ok) {
+            table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), base);   // 20261029 ZJH 基准 = 第 0 个的位姿
+            table.setScalar(ctx.strNode, QStringLiteral("row"), {dRow0});         // 20261029 ZJH 第 0 个的行
+            table.setScalar(ctx.strNode, QStringLiteral("col"), {dCol0});         // 20261029 ZJH 第 0 个的列
+            table.setScalar(ctx.strNode, QStringLiteral("angle"), {dAngle0});     // 20261029 ZJH 第 0 个的角度（局部档 NaN）
+            table.setScalar(ctx.strNode, QStringLiteral("score"), {dScore0});     // 20261029 ZJH 第 0 个的分数
+            table.setScalar(ctx.strNode, QStringLiteral("found"), {true});        // 20261029 ZJH 第 0 个可用 = 找到
+        } else {
+            // 20261029 ZJH 说清这一帧为什么没有基准（状态仍 Ok：查找本身成功了，是第 0 个的位姿逼近不出来）
+            ctx.strError = QCoreApplication::translate("DeformableMatchTool", "第 1 个实例的位姿逼近失败（单应在模型区域四角上退化）：基准未发布，下游 ROI 停在参考位置");
+        }
+        table.setScalar(ctx.strNode, QStringLiteral("count"), {static_cast<int>(nCount)});   // 20261029 ZJH 个数照实写 HALCON 找到的
         table.setScalar(ctx.strNode, QStringLiteral("rows"), rows); table.setScalar(ctx.strNode, QStringLiteral("cols"), cols);
         table.setScalar(ctx.strNode, QStringLiteral("scores"), scores); table.setScalar(ctx.strNode, QStringLiteral("hom"), homList);
         table.setScalar(ctx.strNode, QStringLiteral("bases"), bases);   // 20260928 ZJH ⑤a P5
@@ -412,7 +428,8 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
         for (Hlong i = 0; i < nCount; ++i) dMinScore = std::min(dMinScore, htScore[i].D());
         const bool bScoreOk = abi::CheckItem::inRange(dMinScore, m_params.scoreMin(), 1e9);
         const bool bCountOk = m_params.countMin() <= 0 || nCount >= m_params.countMin();
-        const bool bOk = bScoreOk && bCountOk;
+        // 20261029 ZJH 全仓审核 A5 第 8 条：第 0 个位姿不可用时没发 base，节点判不通过（否则下游停在参考位置量出来的数会被当真）
+        const bool bOk = bScoreOk && bCountOk && bPose0Ok;
         for (abi::OverlayItem& it : ov) it.color = bOk ? abi::OverlayColor::Ok : abi::OverlayColor::Ng;
         // 20260928 ZJH ⑤a P3：形变轮廓与实例不是一一对应（局部档按轮廓段画），整体仍按节点结论着色；找到不止一个时在每个实例原点标序号，
         // 序号按**自己的分数**着色——不合格的那一个在图上找得到

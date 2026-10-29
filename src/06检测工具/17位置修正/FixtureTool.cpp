@@ -141,8 +141,18 @@ abi::ToolStatus FixtureTool::run(abi::ToolContext& ctx) {
     Pose ref;
     ref.dRow = m_params.refRow();
     ref.dCol = m_params.refCol();
-    ref.dAngleDeg = bTwoPoints ? angleOfTwoPointsDeg(ref.dRow, ref.dCol, m_params.refRow2(), m_params.refCol2())
-                               : m_params.refAngleDeg();
+    // 20261029 ZJH 全仓审核 A5 第 2 条：单点来源「只跟平移」，参考角强制为 0——refAngle 在单点下被隐藏但值还留着
+    // （先按点+角度示教过再切回单点），原先照样进 VectorAngleToRigid，基准带着一个看不见的旋转发出去
+    if (bTwoPoints) {
+        // 20261029 ZJH 两点：参考角由两个参考点的连线定
+        ref.dAngleDeg = angleOfTwoPointsDeg(ref.dRow, ref.dCol, m_params.refRow2(), m_params.refCol2());
+    } else if (bWithAngle) {
+        // 20261029 ZJH 点+角度：参考角就是示教值
+        ref.dAngleDeg = m_params.refAngleDeg();
+    } else {
+        // 20261029 ZJH 单点：不校正旋转，参考角恒 0（与当前角恒 0 配对，基准的旋转分量为 0）
+        ref.dAngleDeg = 0.0;
+    }
     if (bTwoPoints && m_params.useScale()) {
         // 20260913 ZJH 尺度 = 当前两点距离 / 参考两点距离。参考距离为零已在参数层拒绝（fromSet 校验 3），
         // 所以这里除法安全；当前两点重合（上游两个孔量到同一处）则是**业务异常**，
@@ -156,7 +166,9 @@ abi::ToolStatus FixtureTool::run(abi::ToolContext& ctx) {
     // ---- 3. 偏移加在**当前位姿**上（当前图坐标，所见即所得）----
     cur.dRow += m_params.offsetRow();
     cur.dCol += m_params.offsetCol();
-    cur.dAngleDeg += m_params.offsetAngleDeg();
+    // 20261029 ZJH 全仓审核 A5 第 2 条：偏移角只在真校正旋转的来源里生效。单点来源当前角恒 0，加上偏移角
+    // 就等于让基准绕当前点转 offsetAngle——与「只跟平移」矛盾，且单点不出旋转量检查项、不画方向线，现场看不出来
+    if (bWithAngle) cur.dAngleDeg += m_params.offsetAngleDeg();
 
     // ---- 4. 上游没量到（NaN 顺传到这里）：业务 NG，状态仍 Ok ----
     if (!finitePose(cur)) {
@@ -183,6 +195,11 @@ abi::ToolStatus FixtureTool::run(abi::ToolContext& ctx) {
             htQx.Append(cur.dRow + kPixelShift);                    htQx.Append(dCurRow2 + m_params.offsetRow() + kPixelShift);
             htQy.Append(cur.dCol + kPixelShift);                    htQy.Append(dCurCol2 + m_params.offsetCol() + kPixelShift);
             hoBase.VectorToSimilarity(htPx, htPy, htQx, htQy);
+            // 20261029 ZJH 全仓审核 A5 第 3 条：vector_to_similarity 只吃两对点，偏移角进不去；原先 offsetAngle 只进了
+            // curAngle / rotation（判定与输出），矩阵里没有——同一组参数开关一个「校正尺度」，下游 ROI 的旋转差一个偏移角。
+            // 这里在相似变换之后再绕**当前第一点**转 offsetAngle（与刚体分支「当前角 + 偏移角」同一语义：参考第一点仍精确落到当前点）。
+            // 绕的中心与上面喂给原语的坐标同一口径（+kPixelShift），否则又会在带旋转时差出 (R−I)·h
+            hoBase = hoBase.HomMat2dRotate(m_params.offsetAngleDeg() * kDegToRad, cur.dRow + kPixelShift, cur.dCol + kPixelShift);
         } else {
             // 20260913 ZJH 刚体：vector_angle_to_rigid 正是「一对点 + 一对角度 → 刚体变换」，
             // 与本节点要做的事一一对应，不必自己按 平移→旋转→平移 拼矩阵（那样还要赌 HALCON 的

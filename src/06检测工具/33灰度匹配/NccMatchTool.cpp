@@ -53,6 +53,11 @@ bool NccMatchTool::train(QString* pErr) {
         // 模板 = 参考图上模型区域这一块。NCC 用的是整块灰度（不是边缘），所以裁的是图不是轮廓
         const HalconCpp::HRegion hoRoi = [&] { HalconCpp::HRegion h; h.GenRectangle1(r.dR1, r.dC1, r.dR2, r.dC2); return h; }();
         const HalconCpp::HImage tmpl = ref.ReduceDomain(hoRoi);
+        // 20261029 ZJH 全仓审核 A5 第 6 条：模型原点 = 训练域（模型框离散成像素区域、再与图像域求交）的重心——
+        // HALCON NCC 模型的缺省原点就在这里，find_ncc_model 报的位置也是它。原先取框的端点中点：整数框两者相同，
+        // 界面拖出来的小数框差到零点几像素，base 整体平移。先算进局部量，建模成功后再一起写成员（失败时模型状态不变）
+        double dCogRow = 0.0, dCogCol = 0.0;                                   // 20261029 ZJH 训练域重心（行、列）
+        tmpl.GetDomain().AreaCenter(&dCogRow, &dCogCol);                       // 20261029 ZJH 与 HALCON 定模型原点同一个区域
         // create_ncc_model：NumLevels/AngleStep 用 'auto'（HTuple 字符串）或数值；角度是弧度
         const HalconCpp::HTuple htLevels = m_params.numLevels() > 0 ? HalconCpp::HTuple(static_cast<Hlong>(m_params.numLevels())) : HalconCpp::HTuple("auto");
         const HalconCpp::HTuple htStep = m_params.angleStepDeg() > 0.0 ? HalconCpp::HTuple(m_params.angleStepDeg() * kPi / 180.0) : HalconCpp::HTuple("auto");
@@ -60,8 +65,10 @@ bool NccMatchTool::train(QString* pErr) {
         model.CreateNccModel(tmpl, htLevels, m_params.angleStartDeg() * kPi / 180.0, m_params.angleExtentDeg() * kPi / 180.0,
                              htStep, HalconCpp::HString(m_params.metric().toUtf8().constData()));
         m_model = model;
-        // 参考点 = 模型区域中心（HALCON NCC 模型的缺省原点就在模板重心，对矩形域即中心）
-        m_dRefRow = (r.dR1 + r.dR2) * 0.5; m_dRefCol = (r.dC1 + r.dC2) * 0.5;
+        // 20261029 ZJH 参考点（发 base 用）= 训练域重心，见上
+        m_dRefRow = dCogRow; m_dRefCol = dCogCol;                              // 20261029 ZJH 模型原点 = 训练域重心
+        // 20261029 ZJH 框的端点中点另存一份：写进 .model.json 的 refRow/refCol（模板窗格按「中点 ± 半宽半高」画模型框，语义不变）
+        m_dRoiMidRow = (r.dR1 + r.dR2) * 0.5; m_dRoiMidCol = (r.dC1 + r.dC2) * 0.5;   // 20261029 ZJH 框中点
         m_dRefLen1 = (r.dC2 - r.dC1) * 0.5; m_dRefLen2 = (r.dR2 - r.dR1) * 0.5;
         m_bHasModel = true;
         m_strNoModelReason.clear();
@@ -89,8 +96,11 @@ bool NccMatchTool::saveAssets(QString* pErr) const {
         return false;
     }
     QJsonObject o;
-    o.insert(QStringLiteral("refRow"), m_dRefRow); o.insert(QStringLiteral("refCol"), m_dRefCol);
+    // 20261029 ZJH refRow/refCol 仍写框的端点中点（模板窗格 TemplateArtifacts 按它 ± refLen 画模型框，老读者语义不变）
+    o.insert(QStringLiteral("refRow"), m_dRoiMidRow); o.insert(QStringLiteral("refCol"), m_dRoiMidCol);   // 20261029 ZJH 框中点
     o.insert(QStringLiteral("refLen1"), m_dRefLen1); o.insert(QStringLiteral("refLen2"), m_dRefLen2);
+    // 20261029 ZJH 全仓审核 A5 第 6 条：新键 = 模型原点（训练域重心），装载时有它就用它发 base
+    o.insert(QStringLiteral("cogRow"), m_dRefRow); o.insert(QStringLiteral("cogCol"), m_dRefCol);   // 20261029 ZJH 训练域重心
     o.insert(QStringLiteral("refImage"), m_params.refImage());
     QFile f(strTmpJson);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(QJsonDocument(o).toJson()) < 0) {
@@ -129,8 +139,19 @@ bool NccMatchTool::loadAssets(QString* pErr) {
         if (pErr) *pErr = QCoreApplication::translate("NccMatchTool", "读模型失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;
     }
-    m_dRefRow = o.value(QStringLiteral("refRow")).toDouble(); m_dRefCol = o.value(QStringLiteral("refCol")).toDouble();
+    m_dRoiMidRow = o.value(QStringLiteral("refRow")).toDouble(); m_dRoiMidCol = o.value(QStringLiteral("refCol")).toDouble();   // 20261029 ZJH 框中点（新老格式都有）
     m_dRefLen1 = o.value(QStringLiteral("refLen1")).toDouble(); m_dRefLen2 = o.value(QStringLiteral("refLen2")).toDouble();
+    // 20261029 ZJH 全仓审核 A5 第 6 条：参考点优先取训练域重心 cogRow/cogCol（20261029 起训的模型才有）。
+    // **兼容**：老 .model.json 没有这两个键时照旧用框的端点中点——那批模型现场已按中点示教过下游 ROI，
+    // 升级后若改用重心，整份配方的 ROI 会静默整体平移零点几像素；重训一次就自动换成重心口径
+    const bool bHasCog = o.contains(QStringLiteral("cogRow")) && o.contains(QStringLiteral("cogCol"));   // 20261029 ZJH 新格式？
+    if (bHasCog) {
+        // 20261029 ZJH 新格式：参考点 = 训练域重心
+        m_dRefRow = o.value(QStringLiteral("cogRow")).toDouble(); m_dRefCol = o.value(QStringLiteral("cogCol")).toDouble();
+    } else {
+        // 20261029 ZJH 老格式：参考点 = 框的端点中点（修前口径，逐字不变）
+        m_dRefRow = m_dRoiMidRow; m_dRefCol = m_dRoiMidCol;
+    }
     m_bHasModel = true;
     m_strNoModelReason.clear();
     return true;
@@ -270,7 +291,10 @@ abi::ToolStatus NccMatchTool::run(abi::ToolContext& ctx) {
             ov.push_back(it);
         }
         const double dRow = htRow[0].D(), dCol = htCol[0].D(), dAngle = htAngle[0].D(), dScore = htScore[0].D();
-        // base：参考图坐标 → 当前图坐标的刚体变换。参考点是训练时模型区域中心的快照
+        // base：参考图坐标 → 当前图坐标的刚体变换。参考点是训练时训练域重心的快照（老模型是框中点，见 loadAssets）
+        // 20261029 ZJH 全仓审核 A5 第 6 条核实：这里**不** +0.5。位置修正 / 找顶点喂的是几何量测点（point_2d 口径），要 +0.5 才对上
+        // 下游的像素口径；find_ncc_model 报的 (row, col, angle) 本身就按「vector_angle_to_rigid(参考点, 0, 位姿) 再按像素口径变换」定义
+        // （HALCON 文档的标准用法；形状匹配直接拿 hom_mat_2d 也不加）。180° 实测：不加偏差 0，加了偏 1.41 px（TestNccMatch「A5-6」①）
         HalconCpp::HHomMat2D base;
         base.VectorAngleToRigid(m_dRefRow, m_dRefCol, 0.0, dRow, dCol, dAngle);
         table.setFrameMat(ctx.strNode, QLatin1String(abi::kFieldBase), base);

@@ -2,6 +2,12 @@
 
 ## [2026-10-29]
 
+### 18:15 - 审核修 P2d1：位置修正角度、灰度匹配参考点、形变匹配第 0 个
+- **修改文件**: `src/06检测工具/17位置修正/FixtureTool.cpp`、`FixtureParams.cpp`, `33灰度匹配/NccMatchTool.h/.cpp`, `34形变匹配/DeformableMatchTool.cpp`, `48粗定位/BvRoughLocateTool.cpp`, `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, 用例 `TestFixture`（⑤）、`TestNccMatch`（A5-6）、`TestDeformableMatch`（A5-8）
+- **修改类型**: 修改
+- **修改内容**: A5-2 位置修正单点来源参考角与偏移角都强制 0、只发纯平移基准，offsetAngle 加显隐依赖与提示；A5-3 两点 + 校正尺度时相似变换后再绕当前点转 offsetAngle（base 与输出角一致）；A5-6 灰度匹配参考点改训练域重心（.model.json 新键 cogRow/cogCol，老文件照旧用框中点）——「+0.5 像素」**实测判为误报**（find_ncc_model 位姿本就是像素口径，180° 不加偏差 0、加了偏 1.41 px），用例①留作护栏、README 写明；A5-8 形变匹配第 0 个实例复用逐实例结果，位姿不有限时不发 base、按未找到；06 规定 粗定位 VectorAngleToRigid / setFrameMat 补 try（输入恒有限，无红灯）。先红后绿；相关用例全绿
+- **关联功能**: 位置修正、灰度匹配、形变匹配、粗定位
+
 ### 17:55 - 审核修 P2c：主站迟到应答、弃置抢占、宿主取图锁、TCP 文本、用户表
 - **修改文件**: `src/04通信/IProtocol.h`、`MasterChannel.cpp`、`协议/ModbusTcp.h/.cpp`、`README.md`, `src/11宿主/HostApi.cpp`、`probe/main.cpp`, `src/12通讯插件/插件/TCP文本/TcpText.cpp`、`TcpTextProtocol.h`, `src/08权限/UserStore.cpp`, `docs/通讯插件-TCP文本.md`, `resources/i18n/quartz_en.ts`, 用例 `TestMasterChannelBv`、`TestModbusTcp`、`TestHostApi`、`TestCommPluginKit`、`TestShippedCommPlugins`、`TestPermissions`
 - **修改类型**: 修改

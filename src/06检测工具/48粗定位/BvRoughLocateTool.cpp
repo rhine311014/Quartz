@@ -1010,6 +1010,7 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
             QVariantList lstX, lstY, lstA, lstS, lstBases;                 // 20261005 ZJH 列表
             std::array<QVariantList, 4> arrLstAx, arrLstAy;                // 20261007 ZJH P2-4a 辅助点 0..3 的列表
             QVector<abi::OverlayItem> ov;                                  // 20261005 ZJH 叠加
+            HalconCpp::HHomMat2D hoBase0;                                  // 20261029 ZJH 第 1 个结果的位姿：逐个算完、一个没抛才发（见循环后）
             // 20261005 ZJH 逐个结果：列表、位姿、叠加
             for (int i = 0; i < at.vecHits.size(); ++i) {
                 const Hit& h = at.vecHits[i];                              // 20261005 ZJH 第 i 个
@@ -1023,11 +1024,20 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
                 // 20261005 ZJH 匹配方式：参考图 → 当前图的刚体（重心对重心、旋转 φ = −θ），坐标 +0.5 换到像素口径——下游经 transformBasePoint
                 // （affine_trans_pixel）消费，这样参考图上的参考点 O 精确落到输出的 P（位置修正节点同一口径）。不含尺度（BV 子工具随动不乘尺度）。
                 // 固定点：子工具停在训练时画的绝对位置（06 §1.6(f)）= 单位阵
-                if (mode == bv::BvRoughMode::Fixed) hoInst.HomMat2dIdentity();
-                // 20261007 ZJH P2-4a 角度取粗定位角（精定位会把 dAngle 换成线角等）
-                else hoInst.VectorAngleToRigid(ptCogRef.y() + 0.5, ptCogRef.x() + 0.5, 0.0, h.dCogY + 0.5, h.dCogX + 0.5, -h.dRoughAngle * kDegToRad);
-                lstBases << QVariant(abi::homToTuple(hoInst));            // 20261005 ZJH 位姿六元组
-                if (i == 0) table.setFrameMat(strNode, QLatin1String(abi::kFieldBase), hoInst);   // 20261005 ZJH 基准 = 第 1 个
+                // 20261029 ZJH 全仓审核 A5「违反模块规定」第 3 条：README「17位置修正」节要求算子里的 HALCON 调用一律
+                // try/catch (HException&) 转 Failed；原先这里裸在 run() 里（run 整体没有 try），异常会直接冒出插件边界。
+                // 有限输入下这两步不会抛（匹配结果都是有限数），补上是守规定；基准挪到循环后再发——中途某个结果抛了时
+                // 不留下第 1 个结果已发出的 base（ResultTable 没有删键的接口）
+                try {
+                    if (mode == bv::BvRoughMode::Fixed) hoInst.HomMat2dIdentity();   // 20261029 ZJH 固定点：单位阵
+                    // 20261007 ZJH P2-4a 角度取粗定位角（精定位会把 dAngle 换成线角等）
+                    else hoInst.VectorAngleToRigid(ptCogRef.y() + 0.5, ptCogRef.x() + 0.5, 0.0, h.dCogY + 0.5, h.dCogX + 0.5, -h.dRoughAngle * kDegToRad);
+                    lstBases << QVariant(abi::homToTuple(hoInst));        // 20261005 ZJH 位姿六元组
+                } catch (HalconCpp::HException& e) {
+                    nFailType = cfg.nToolType;                             // 20261029 ZJH 报错文本按成功模板的工具类型取表
+                    return fail(nErrLocate, halconErrorText(e), abi::ToolStatus::Failed);   // 20261029 ZJH HALCON 异常 = 运行失败，原文后补算子名
+                }
+                if (i == 0) hoBase0 = hoInst;                              // 20261029 ZJH 基准 = 第 1 个（循环后再发）
                 // 20261005 ZJH 叠加：匹配框（闭合折线）、主点十字、第二点十字、标签（BV 格式 "%d X:%.1f;Y:%.1f;D:%.3f;S:%.2f"）
                 if (!h.vecBox.isEmpty()) {
                     abi::OverlayItem box;                                  // 20261005 ZJH 匹配框
@@ -1052,6 +1062,7 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
                                   .arg(h.dAngle, 0, 'f', 3).arg(h.dScore, 0, 'f', 2);   // 20261005 ZJH BV 结果标签格式
                 ov.push_back(tag);                                         // 20261005 ZJH 加标签
             }
+            table.setFrameMat(strNode, QLatin1String(abi::kFieldBase), hoBase0);   // 20261029 ZJH 全部位姿都建成了：发第 1 个的基准
             table.setScalar(strNode, QStringLiteral("x"), {first.dX});          // 20261005 ZJH 主点 x
             table.setScalar(strNode, QStringLiteral("y"), {first.dY});          // 20261005 ZJH 主点 y
             table.setScalar(strNode, QStringLiteral("angle"), {first.dAngle});  // 20261005 ZJH 角度

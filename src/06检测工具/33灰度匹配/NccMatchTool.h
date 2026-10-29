@@ -7,8 +7,8 @@
 namespace quartz::tools {
 // 20260916 ZJH M6e P4 灰度相关匹配（书 11.1.2 / 11.4.2，缺口存档 A-07）。设计理由见 Params.h 头注。
 // 与形状匹配同一条契约：run() 发布 base = 参考图坐标 → 当前图坐标的刚体变换（VectorAngleToRigid），
-// 参考点是**建这份模型时**模型区域的中心快照（m_dRefRow/Col），随模型同生同死——参数随时可能被改成另一个区域，
-// 模型还是老的，现算就是「旧模型 + 新原点」的静默平移
+// 参考点是**建这份模型时**训练域重心的快照（m_dRefRow/Col；20261029 起，老 .model.json 没有 cogRow/cogCol 时是框中点），
+// 随模型同生同死——参数随时可能被改成另一个区域，模型还是老的，现算就是「旧模型 + 新原点」的静默平移
 class NccMatchTool : public abi::ITool {
 public:
     static QString staticTypeName() { return QStringLiteral("NccMatch"); }
@@ -35,7 +35,8 @@ private:
     HalconCpp::HNCCModel    m_model;
     bool                    m_bHasModel = false;
     bool                    m_bParamsEverSet = false;
-    double                  m_dRefRow = 0.0, m_dRefCol = 0.0;   // 训练时模型区域中心的快照
+    double                  m_dRefRow = 0.0, m_dRefCol = 0.0;   // 20261029 ZJH 模型原点（发 base 用）：训练域重心的快照；老元数据没有重心时是框中点
+    double                  m_dRoiMidRow = 0.0, m_dRoiMidCol = 0.0;   // 20261029 ZJH 模型框端点中点：.model.json 的 refRow/refCol（模板窗格画框用）
     double                  m_dRefLen1 = 0.0, m_dRefLen2 = 0.0; // 模型区域半宽/半高，画叠加框用
     QString                 m_strLoadedFrom;                     // 装载只试一次：失败了每帧重试既慢又刷屏
     QString                 m_strNoModelReason;

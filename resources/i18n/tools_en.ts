@@ -2832,6 +2832,10 @@
             <translation>Shifts the base origin a little in current-image coordinates; for fine-tuning after teaching.</translation>
         </message>
         <message>
+            <source>在当前角上再加这么多度，基准绕当前点多转这个角（两点 + 校正尺度时同样生效）。单点来源不校正旋转，这一项不起作用</source>
+            <translation>Adds this many degrees to the current angle, so the base rotates that much more about the current point (also applies to two points with scale correction). Single-point source does not correct rotation, so this has no effect there.</translation>
+        </message>
+        <message>
             <source>在训练图上画要忽略的区域（BV 的「设置掩模」），画完点编辑条上的「完成」保存并重训</source>
             <translation>Draw the area to ignore on the training image (BV "Set mask"); click "Done" on the edit bar to save and retrain</translation>
         </message>

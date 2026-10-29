@@ -13,6 +13,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QJsonDocument>   // 20261029 ZJH A5-6：读写 .model.json（新键 cogRow/cogCol 与老格式兼容）
 #include <QJsonObject>
 #include <QUuid>
 #include <QVariantMap>
@@ -632,4 +633,155 @@ TEST_CASE("灰度匹配: 搜索区域只找框内、框在图外按未找到、�
     CHECK_FALSE(rigSlow.b("found"));
     CHECK(rigSlow.ctx.strError.contains(QStringLiteral("超时")));
     CHECK(rigSlow.ctx.strError.contains(QStringLiteral("角度范围")));
+}
+
+// 20261029 ZJH 全仓审核 A5 第 6 条：报告说灰度匹配发的 base 两处口径错，实测结论一半成立——
+// ① 「没 +0.5」**不成立**：位置修正 / 找顶点喂给 vector_angle_to_rigid 的是几何量测点（圆心、交点），那里必须 +0.5；
+//    而 find_ncc_model 报的 (row, col, angle) 本身就是按「vector_angle_to_rigid(参考点, 0, 位姿) + 像素口径的图元变换」定义的
+//    （HALCON 文档的标准用法，形状匹配发 base 也是直接拿 hom_mat_2d、不加 0.5）。180° 姿态实测：不加 0.5 时偏差 0，
+//    加了反而偏 √2 ≈ 1.41 px（20261029 变异实测：四处都加 0.5 后本用例 ① 的四条判据全红、各偏 1.41408 px）。
+//    所以 ① 是**护栏**：钉住「不许加 0.5」，判据用像素口径（transformBasePoint 对 AffineTransImage 生成的真值）、绝对偏差 0.3 px——
+//    原用例用 AffineTransPoint2d（point_2d 口径）加 1% 相对容差（约 1.5 px），加没加都照不出来；
+// ② 参考点取模型框端点中点**成立**：HALCON NCC 模型的原点是**训练域重心**，框坐标带小数（界面拖框）时两者差到零点几像素，base 整体平移
+TEST_CASE("灰度匹配 A5-6: base 已是像素口径（180° 姿态不许加 0.5）；参考点 = 训练域重心，老 .model.json 照旧用框中点") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    loadPlugins(registry);                                                     // 20261029 ZJH 装插件
+    const QString strDir = tempDir("pixel");                                   // 20261029 ZJH 临时目录，DirGuard 收尾删除
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");                // 20261029 ZJH 参考图
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());            // 20261029 ZJH 合成件落盘当参考图
+    QString strErr;                                                            // 20261029 ZJH applyParams 的拒绝原因
+
+    // 20261029 ZJH ① 整数框（端点中点 = 训练域重心 = (115,120)），只照坐标口径：件绕 (115,120) 转 180° 再平移 (20,15)
+    SUBCASE("① 180° 姿态：变长与穴位两条路的 base / bases 都把参考图上的点按像素口径映到真值") {
+        std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("NccMatch"));   // 20261029 ZJH 被测实例
+        REQUIRE(pTool);
+        ParamSet ps;                                                           // 20261029 ZJH 训练参数
+        ps.set("refImage", strRef);                                            // 20261029 ZJH 有参考图：第一次 apply 当场训
+        ps.set("modelRoi", roi(60, 60, 170, 180));                             // 20261029 ZJH 整数框
+        ps.set("angleStart", 160.0); ps.set("angleExtent", 40.0);              // 20261029 ZJH 角度窗罩住 180°
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        const HHomMat2D hoMove = moveMat(20.0, 15.0, 180.0);                   // 20261029 ZJH 生成当前图的矩阵 = 真值
+        Rig rig(moved(synthPart(), 20.0, 15.0, 180.0), "灰度匹配");            // 20261029 ZJH 当前图
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        REQUIRE(rig.b("found"));                                               // 20261029 ZJH 必须找到
+        // 20261029 ZJH 真值：参考图上暗圆心 (75,150) 被同一个矩阵按像素口径搬到哪（AffineTransImage 与 transformBasePoint 同属像素口径）
+        const BasePoint ptTrue = transformBasePoint(hoMove, 75.0, 150.0);
+        // 20261029 ZJH 实测记录：find_ncc_model 在这一帧报 (135,135, 180°)，而训练域重心那个像素物理上落在 (134,134)——
+        // HALCON 报的位姿本身就是「按像素口径套 vector_angle_to_rigid(参考点, 0, 位姿)」的口径，所以这里不 +0.5 才对
+        // 20261029 ZJH 变长路：标量 base
+        const BasePoint ptBase = transformBasePoint(rig.table.frameMat(QStringLiteral("灰度匹配.base")), 75.0, 150.0);
+        const double dDevBase = std::hypot(ptBase.dRow - ptTrue.dRow, ptBase.dCol - ptTrue.dCol);   // 20261029 ZJH 偏差
+        INFO("变长 base：真值 (" << ptTrue.dRow << ", " << ptTrue.dCol << ")，base 给 (" << ptBase.dRow << ", " << ptBase.dCol << ")，偏差 " << dDevBase << " px");
+        CHECK(dDevBase < 0.3);                                                 // 20261029 ZJH 关键判据（加 0.5 就是 1.41 px）
+        // 20261029 ZJH 变长路：逐实例 bases[0]（另一处 VectorAngleToRigid）
+        const QVariantList lstBases = rig.lst("bases");                        // 20261029 ZJH 逐实例位姿
+        REQUIRE(lstBases.size() == 1);                                         // 20261029 ZJH 只找一个
+        const BasePoint ptInst = transformBasePoint(homFromTuple(lstBases[0].toList()), 75.0, 150.0);
+        const double dDevInst = std::hypot(ptInst.dRow - ptTrue.dRow, ptInst.dCol - ptTrue.dCol);   // 20261029 ZJH 偏差
+        INFO("变长 bases[0] 偏差 " << dDevInst << " px");
+        CHECK(dDevInst < 0.3);                                                 // 20261029 ZJH 与 base 同一口径
+        // 20261029 ZJH 穴位路（runCavities 里的两处 VectorAngleToRigid）：一个穴示教在件被搬到的位置 (134,134)
+        ps.set("cavities", QStringLiteral(R"js([{"r":134,"c":134}])js"));
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        REQUIRE(rig.lst("cavityFilled") == QVariantList{true});               // 20261029 ZJH 件归进了这个穴
+        const BasePoint ptCav = transformBasePoint(rig.table.frameMat(QStringLiteral("灰度匹配.base")), 75.0, 150.0);
+        const double dDevCav = std::hypot(ptCav.dRow - ptTrue.dRow, ptCav.dCol - ptTrue.dCol);   // 20261029 ZJH 偏差
+        INFO("穴位 base 偏差 " << dDevCav << " px");
+        CHECK(dDevCav < 0.3);                                                  // 20261029 ZJH 穴位路的 base
+        const QVariantList lstCavBases = rig.lst("bases");                     // 20261029 ZJH 按穴对齐的位姿
+        REQUIRE(lstCavBases.size() == 1);                                      // 20261029 ZJH 一个穴
+        const BasePoint ptCavInst = transformBasePoint(homFromTuple(lstCavBases[0].toList()), 75.0, 150.0);
+        const double dDevCavInst = std::hypot(ptCavInst.dRow - ptTrue.dRow, ptCavInst.dCol - ptTrue.dCol);   // 20261029 ZJH 偏差
+        INFO("穴位 bases[0] 偏差 " << dDevCavInst << " px");
+        CHECK(dDevCavInst < 0.3);                                              // 20261029 ZJH 穴位路的逐穴位姿
+    }
+
+    // 20261029 ZJH ② 小数框（界面拖出来的框常带小数）：HALCON 把它离散成像素区域，模型原点 = 该区域重心，与端点中点不同
+    const double dR1 = 60.4, dC1 = 60.4, dR2 = 170.0, dC2 = 180.0;            // 20261029 ZJH 小数框
+    const double dMidRow = (dR1 + dR2) * 0.5, dMidCol = (dC1 + dC2) * 0.5;    // 20261029 ZJH 端点中点 (115.2, 120.2)
+    double dCogRow = 0.0, dCogCol = 0.0;                                       // 20261029 ZJH 离散后区域的重心
+    {
+        HRegion hoBox;                                                         // 20261029 ZJH 与算子训练时同一个构造
+        hoBox.GenRectangle1(dR1, dC1, dR2, dC2);
+        hoBox.AreaCenter(&dCogRow, &dCogCol);                                  // 20261029 ZJH 重心
+    }
+    MESSAGE("小数框端点中点 (" << dMidRow << ", " << dMidCol << ")，训练域重心 (" << dCogRow << ", " << dCogCol << ")");
+    // 20261029 ZJH 分辨力自证：两者至少差 0.2 px，否则下面的判据对「取中点还是取重心」没有分辨力
+    REQUIRE(std::hypot(dCogRow - dMidRow, dCogCol - dMidCol) >= 0.2);
+    const QString strModel = strDir + QStringLiteral("/frac.ncm");             // 20261029 ZJH 小数框模型的落盘路径
+    const QString strJson = strDir + QStringLiteral("/frac.model.json");       // 20261029 ZJH 它的元数据
+
+    SUBCASE("② 小数框：参考点 = 训练域重心（原图上 base 为恒等）；落盘 cogRow/cogCol，refRow/refCol 仍是框中点") {
+        std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("NccMatch"));   // 20261029 ZJH 被测实例
+        REQUIRE(pTool);
+        ParamSet ps;                                                           // 20261029 ZJH 训练参数
+        ps.set("refImage", strRef);
+        ps.set("modelFile", strModel);
+        ps.set("modelRoi", roi(dR1, dC1, dR2, dC2));
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        Rig rig(synthPart(), "灰度匹配");                                       // 20261029 ZJH 当前图 = 参考图本身（件没动）
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        REQUIRE(rig.b("found"));
+        // 20261029 ZJH 前提：HALCON 报的位置就是训练域重心（不是端点中点）——这条修前修后都成立，是下面判据的依据
+        CHECK(std::fabs(rig.d("row") - dCogRow) < 0.05);
+        CHECK(std::fabs(rig.d("col") - dCogCol) < 0.05);
+        // 20261029 ZJH 关键判据：件没动 ⇒ base 应为恒等，参考图上任一点映回自己（原先整体平移「重心 − 中点」）
+        const BasePoint pt = transformBasePoint(rig.table.frameMat(QStringLiteral("灰度匹配.base")), 75.0, 150.0);
+        const double dDev = std::hypot(pt.dRow - 75.0, pt.dCol - 150.0);      // 20261029 ZJH 偏差
+        INFO("件没动时 base 把 (75,150) 映到 (" << pt.dRow << ", " << pt.dCol << ")，偏差 " << dDev << " px");
+        CHECK(dDev < 0.08);
+        // 20261029 ZJH 落盘：新键 cogRow/cogCol = 重心；refRow/refCol 语义不变（框中点，模板窗格按它画模型框）
+        QFile f(strJson);
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();   // 20261029 ZJH 元数据
+        f.close();
+        CHECK(o.contains(QStringLiteral("cogRow")));
+        CHECK(o.contains(QStringLiteral("cogCol")));
+        CHECK(o.value(QStringLiteral("cogRow")).toDouble() == doctest::Approx(dCogRow));
+        CHECK(o.value(QStringLiteral("cogCol")).toDouble() == doctest::Approx(dCogCol));
+        CHECK(o.value(QStringLiteral("refRow")).toDouble() == doctest::Approx(dMidRow));
+        CHECK(o.value(QStringLiteral("refCol")).toDouble() == doctest::Approx(dMidCol));
+    }
+
+    SUBCASE("③ 兼容：老 .model.json 没有 cogRow/cogCol 时照旧用框中点（老模型升级后不整体平移）") {
+        {
+            std::unique_ptr<ITool> pTrain = registry.create(QStringLiteral("NccMatch"));   // 20261029 ZJH 先训一份落盘
+            REQUIRE(pTrain);
+            ParamSet ps;
+            ps.set("refImage", strRef);
+            ps.set("modelFile", strModel);
+            ps.set("modelRoi", roi(dR1, dC1, dR2, dC2));
+            REQUIRE_MESSAGE(pTrain->applyParams(ps, &strErr), strErr.toStdString());
+        }
+        // 20261029 ZJH 把元数据改回老格式：去掉 cogRow/cogCol（修前训出来的就是这个样子）
+        QJsonObject o;                                                         // 20261029 ZJH 元数据
+        {
+            QFile f(strJson);
+            REQUIRE(f.open(QIODevice::ReadOnly));
+            o = QJsonDocument::fromJson(f.readAll()).object();
+        }
+        o.remove(QStringLiteral("cogRow"));
+        o.remove(QStringLiteral("cogCol"));
+        {
+            QFile f(strJson);
+            REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            REQUIRE(f.write(QJsonDocument(o).toJson()) > 0);
+        }
+        // 20261029 ZJH 第二个实例只给 modelFile：从老元数据装
+        std::unique_ptr<ITool> pOld = registry.create(QStringLiteral("NccMatch"));
+        REQUIRE(pOld);
+        ParamSet ps;
+        ps.set("modelFile", strModel);
+        REQUIRE_MESSAGE(pOld->applyParams(ps, &strErr), strErr.toStdString());
+        Rig rig(synthPart(), "灰度匹配");                                       // 20261029 ZJH 件没动
+        REQUIRE_MESSAGE(pOld->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        REQUIRE(rig.b("found"));
+        // 20261029 ZJH 老口径：参考点 = 框中点 ⇒ base 把框中点映到找到的位置（即与修前逐字相同的平移）
+        const BasePoint pt = transformBasePoint(rig.table.frameMat(QStringLiteral("灰度匹配.base")), dMidRow, dMidCol);
+        INFO("老元数据：base 把框中点映到 (" << pt.dRow << ", " << pt.dCol << ")，找到的位置 (" << rig.d("row") << ", " << rig.d("col") << ")");
+        CHECK(std::fabs(pt.dRow - rig.d("row")) < 1e-3);                      // 20261029 ZJH 只容浮点噪声与近零角度的残差
+        CHECK(std::fabs(pt.dCol - rig.d("col")) < 1e-3);
+    }
 }

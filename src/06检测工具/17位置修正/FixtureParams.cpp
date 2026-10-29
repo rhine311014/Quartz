@@ -76,6 +76,12 @@ const QVector<abi::ParamSpec>& FixtureParams::specs() {
         v.push_back(oc);
         abi::ParamSpec oa = spec("offsetAngle", "偏移角", T::Expert, "偏移", P::Double, 0.0);
         oa.varMin = -180.0; oa.varMax = 180.0; oa.nDecimals = 3; oa.strSuffix = QStringLiteral("°");
+        // 20261029 ZJH 全仓审核 A5 第 2 条：偏移角只在校正旋转的来源里进基准（单点来源只跟平移，算子里不加它），
+        // 显隐与 refAngle 同一条依赖——单点下藏起来，免得现场以为它起作用
+        oa.strDependKey = QStringLiteral("sourceKind");                                         // 20261029 ZJH 依赖基准来源
+        oa.lstShowWhen = {QStringLiteral("pointAngle"), QStringLiteral("twoPoints")};           // 20261029 ZJH 点+角度 / 两点才显示
+        oa.strTip = QStringLiteral("在当前角上再加这么多度，基准绕当前点多转这个角（两点 + 校正尺度时同样生效）。"
+                                   "单点来源不校正旋转，这一项不起作用");                       // 20261029 ZJH 提示写清生效范围
         v.push_back(oa);
 
         // ---- 判定 ----

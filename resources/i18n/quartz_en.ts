@@ -9626,6 +9626,10 @@
             <translation>No input image: %1</translation>
         </message>
         <message>
+            <source>第 1 个实例的位姿逼近失败（单应在模型区域四角上退化）：基准未发布，下游 ROI 停在参考位置</source>
+            <translation>Pose approximation failed for instance 1 (the homography degenerates on the four corners of the model region): base not published, downstream ROIs stay at the reference position</translation>
+        </message>
+        <message>
             <source>穴位容差 %1 大于相邻穴间距的一半，按 %2 算</source>
             <translation>Cavity tolerance %1 is more than half the spacing between neighbouring cavities; using %2</translation>
         </message>

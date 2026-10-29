@@ -754,3 +754,75 @@ TEST_CASE("⑤b P5b 形变匹配·穴位: 局部档按穴对齐、base 取第一
         CHECK(ptOrigin.y() == doctest::Approx(cols[1].toDouble()).epsilon(0.001));
     }
 }
+
+// 20261029 ZJH 全仓审核 A5 第 8 条（先红后绿）：透视 / 描述符档逐实例的四角仿射逼近有 try 接住（坏的写六个 NaN），
+// 可第 0 个实例又在 try 之外**再算一遍**给标量 base——同一组退化的点在那里抛出来，冒到外层 catch 把整个节点打成 Failed，
+// 其余结果全丢；HALCON 不抛而给出 NaN 矩阵时则会发一个含 NaN 的 base（下游每个 ROI 都变 NaN）。
+// 真实查找给不出可控的退化单应（原点投影 w≈0 那种），这里改走另一条能稳定触发同一段代码的路：把元数据里的模型半宽 / 半高
+// 改成 0（手改坏的 / 残缺的 .model.json），四角退化成同一个点，四角仿射逼近必然失败——逐实例那次被接住，第 0 个那次原先没人接
+TEST_CASE("形变匹配·透视 A5-8: 第 0 个实例的四角仿射逼近失败时不把整节点打成 Failed、不发 base，第 0 个按未找到处理") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    loadPlugins(registry);                                                     // 20261029 ZJH 装插件
+    const QString strDir = tempDir("degenerate");                              // 20261029 ZJH 临时目录，DirGuard 收尾删除
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");                // 20261029 ZJH 参考图
+    const QString strModel = strDir + QStringLiteral("/chip.dfm");             // 20261029 ZJH 模型文件
+    const QString strJson = strDir + QStringLiteral("/chip.model.json");       // 20261029 ZJH 它的元数据
+    synthChip().WriteImage("png", 0, strRef.toStdString().c_str());            // 20261029 ZJH 合成芯片落盘
+    QString strErr;                                                            // 20261029 ZJH applyParams 的拒绝原因
+    ParamSet ps;                                                               // 20261029 ZJH 透视档参数（与「形变匹配·透视」用例同一组）
+    ps.set("mode", QStringLiteral("planar"));
+    ps.set("modelFile", strModel);
+    ps.set("modelRoi", roi(50, 50, 160, 160));
+    ps.set("angleStart", -20.0); ps.set("angleExtent", 40.0);
+    ps.set("minScore", 0.4);
+    {
+        std::unique_ptr<ITool> pTrain = registry.create(QStringLiteral("DeformableMatch"));   // 20261029 ZJH 先训一份落盘
+        REQUIRE(pTrain);
+        ParamSet psTrain = ps;                                                 // 20261029 ZJH 训练时带参考图
+        psTrain.set("refImage", strRef);
+        REQUIRE_MESSAGE(pTrain->applyParams(psTrain, &strErr), strErr.toStdString());
+    }
+    // 20261029 ZJH 元数据里的模型半宽 / 半高改成 0：四角全落在模型原点上
+    QJsonObject o;                                                             // 20261029 ZJH 元数据
+    {
+        QFile f(strJson);
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        o = QJsonDocument::fromJson(f.readAll()).object();
+    }
+    o.insert(QStringLiteral("refLen1"), 0.0);
+    o.insert(QStringLiteral("refLen2"), 0.0);
+    {
+        QFile f(strJson);
+        REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        REQUIRE(f.write(QJsonDocument(o).toJson()) > 0);
+    }
+    // 20261029 ZJH 新实例只给模型文件（不给参考图）：从改坏的元数据装
+    std::unique_ptr<ITool> pTool = registry.create(QStringLiteral("DeformableMatch"));
+    REQUIRE(pTool);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    Rig rig(synthChip().ProjectiveTransImage(perspMat(), "bilinear", "false", "false"));   // 20261029 ZJH 带透视的当前图
+    const ToolStatus st = pTool->run(rig.ctx);                                 // 20261029 ZJH 跑一帧
+    INFO("状态 " << static_cast<int>(st) << "，报文：" << rig.ctx.strError.toStdString());
+    // 20261029 ZJH 关键判据 1：查找本身成功了，一个实例位姿逼近不出来不是设备故障——不许整节点 Failed
+    REQUIRE(st == ToolStatus::Ok);
+    // 20261029 ZJH 关键判据 2：不发 base（发含 NaN 的矩阵会让下游每个 ROI 都变 NaN；缺键时下游拿单位阵、停在参考位置）
+    CHECK_FALSE(rig.table.hasFrameMat(QStringLiteral("形变匹配.base")));
+    // 20261029 ZJH 第 0 个按未找到处理：标量 found 假、row/col/angle 留 NaN，节点判不通过（不发 base 的那一帧必须让判定收走）
+    CHECK_FALSE(rig.b("found"));
+    CHECK(std::isnan(rig.d("row")));
+    CHECK(std::isnan(rig.d("col")));
+    CHECK(std::isnan(rig.d("angle")));
+    CHECK_FALSE(rig.b("ok"));
+    CHECK(rig.ctx.strError.contains(QStringLiteral("基准未发布")));
+    // 20261029 ZJH 逐实例的结果照旧保留：HALCON 找到的个数、各自位置与分数，坏的那个位姿是六个 NaN
+    CHECK(rig.n("count") >= 1);
+    const QVariantList rows = rig.lst("rows");                                 // 20261029 ZJH 逐实例位置
+    REQUIRE_FALSE(rows.isEmpty());
+    CHECK(std::isfinite(rows[0].toDouble()));                                  // 20261029 ZJH 模型原点的投影本身没坏
+    const QVariantList bases = rig.lst("bases");                               // 20261029 ZJH 逐实例位姿
+    REQUIRE(bases.size() == rows.size());
+    const QVariantList lstPose0 = bases[0].toList();                           // 20261029 ZJH 第 0 个的位姿
+    REQUIRE(lstPose0.size() == 6);
+    for (const QVariant& v : lstPose0) CHECK(std::isnan(v.toDouble()));        // 20261029 ZJH 六个 NaN
+}

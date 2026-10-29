@@ -15,6 +15,7 @@
 #include "ToolRegistry.h"
 #include <QCoreApplication>
 #include <QJsonObject>
+#include <QPointF>       // 20261029 ZJH ⑤：逐点比对两种基准时用的参考点
 #include <QVariantMap>
 #include <HalconCpp.h>
 #include <cmath>
@@ -222,6 +223,98 @@ TEST_CASE("位置修正 ②: 三种来源、尺度校正、偏移量与旋转量
         const BasePoint pt = transformBasePoint(table.frameMat(QStringLiteral("位置修正.base")), 100.0, 100.0);
         CHECK(pt.dRow == doctest::Approx(107.0).epsilon(1e-9));
         CHECK(pt.dCol == doctest::Approx(97.0).epsilon(1e-9));
+    }
+}
+
+// ============================================================================
+// ⑤ 20261029 ZJH 全仓审核 A5 第 2、3 条：角度只在「真校正旋转」的来源里进基准，且进了就同时进判定、输出与矩阵
+// ============================================================================
+// 20261029 ZJH 第 2 条：单点来源「只跟平移」，可 refAngle（先按点+角度示教过再切回单点，值还留着）与专家档 offsetAngle
+// 原先照样进 VectorAngleToRigid，基准带着 offsetAngle − refAngle 的旋转发出去，下游 ROI 绕当前点转走；单点不出「旋转量」项、
+// 不画方向线，现场看不出来。判据：单点来源下基准的旋转分量恒为 0，参考点精确平移到当前点，curAngle / rotation 都是 0。
+// 20261029 ZJH 第 3 条：两点 + 校正尺度时 offsetAngle 只进了 curAngle / rotation，矩阵走 VectorToSimilarity 只吃两对点，
+// 偏移角完全没进去——同一组参数开关一个「校正尺度」，下游 ROI 的旋转差一个偏移角。判据：尺度分支的基准旋转 = rotation 输出，
+// 且尺度为 1 时与不开尺度的刚体基准逐点相同
+TEST_CASE("位置修正 ⑤: 单点来源基准不带 refAngle / offsetAngle 的旋转；两点 + 校正尺度时偏移角进基准矩阵") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    std::unique_ptr<ITool> pTool = loadTool(registry, QStringLiteral("Fixture"));   // 20261029 ZJH 从插件目录建位置修正实例
+    REQUIRE(pTool);                                                            // 20261029 ZJH 插件没装上就没得测
+    ResultTable table;                                                         // 20261029 ZJH 手工喂上游标量的结果表
+    RunContext rc; rc.pTable = &table;                                         // 20261029 ZJH 运行上下文指向这张表
+    ToolContext ctx(rc); ctx.strNode = QStringLiteral("位置修正");              // 20261029 ZJH 本节点名 = 输出键前缀
+    QString strErr;                                                            // 20261029 ZJH applyParams 的拒绝原因
+
+    // 20261029 ZJH 第 2 条：单点来源 + 残留 refAngle 30° + 偏移角 10°
+    SUBCASE("单点来源：refAngle 与 offsetAngle 都不进基准，只发纯平移") {
+        ParamSet ps;                                                           // 20261029 ZJH 单点来源参数
+        ps.set("sourceKind", QStringLiteral("point"));                         // 20261029 ZJH 只跟平移
+        ps.set("nodeA", QStringLiteral("找圆"));                                // 20261029 ZJH 位置来源
+        ps.set("refRow", 100.0); ps.set("refCol", 100.0);                      // 20261029 ZJH 参考点
+        ps.set("refAngle", 30.0);                                              // 20261029 ZJH 先按点+角度示教过留下的参考角（单点下被隐藏，值还在）
+        ps.set("offsetAngle", 10.0);                                           // 20261029 ZJH 专家档偏移角
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());   // 20261029 ZJH 参数合法，必须收下
+        putPoint(table, "找圆", 130.0, 140.0);                                  // 20261029 ZJH 当前点偏 (+30, +40)
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);                            // 20261029 ZJH 正常量到
+        const HHomMat2D hoBase = table.frameMat(QStringLiteral("位置修正.base"));   // 20261029 ZJH 发出去的基准
+        INFO("单点来源基准的旋转 = " << rotationOfBase(hoBase) * 180.0 / kPi << "°（应为 0）");
+        CHECK(std::fabs(rotationOfBase(hoBase)) < 1e-9);                       // 20261029 ZJH 关键判据：单点不校正旋转
+        // 20261029 ZJH 参考点精确平移到当前点，参考系里离参考点远的点也只平移（带旋转的话这一点会被甩开几十 px）
+        const BasePoint ptRef = transformBasePoint(hoBase, 100.0, 100.0);      // 20261029 ZJH 参考点经基准
+        CHECK(std::fabs(ptRef.dRow - 130.0) < 1e-6);                           // 20261029 ZJH 落到当前行
+        CHECK(std::fabs(ptRef.dCol - 140.0) < 1e-6);                           // 20261029 ZJH 落到当前列
+        const BasePoint ptFar = transformBasePoint(hoBase, 0.0, 300.0);        // 20261029 ZJH 离参考点约 224 px 的点
+        CHECK(std::fabs(ptFar.dRow - 30.0) < 1e-6);                            // 20261029 ZJH 纯平移 +30
+        CHECK(std::fabs(ptFar.dCol - 340.0) < 1e-6);                           // 20261029 ZJH 纯平移 +40
+        // 20261029 ZJH 诊断输出与矩阵同一口径：单点来源的当前角与旋转量都是 0（不再是偏移角、也不再是 offset − ref）
+        CHECK(table.scalar("位置修正.curAngle")[0].toDouble() == doctest::Approx(0.0).scale(1.0));
+        CHECK(table.scalar("位置修正.rotation")[0].toDouble() == doctest::Approx(0.0).scale(1.0));
+    }
+
+    // 20261029 ZJH 第 3 条：两点来源，参考沿列方向长 100（参考角 0°）、当前沿行方向（当前角 −90°），偏移角 20°
+    SUBCASE("两点 + 校正尺度：偏移角进基准，旋转与 rotation 输出一致、尺度为 1 时与刚体基准逐点相同") {
+        ParamSet ps;                                                           // 20261029 ZJH 两点来源参数
+        ps.set("sourceKind", QStringLiteral("twoPoints"));                     // 20261029 ZJH 角度由 A→B 连线定
+        ps.set("nodeA", QStringLiteral("孔1"));                                 // 20261029 ZJH 第一点来源
+        ps.set("nodeB", QStringLiteral("孔2"));                                 // 20261029 ZJH 第二点来源
+        ps.set("refRow", 100.0); ps.set("refCol", 100.0);                      // 20261029 ZJH 参考第一点
+        ps.set("refRow2", 100.0); ps.set("refCol2", 200.0);                    // 20261029 ZJH 参考第二点：沿列、长 100 ⇒ 参考角 0°
+        ps.set("offsetAngle", 20.0);                                           // 20261029 ZJH 偏移角 20°
+        putPoint(table, "孔1", 100.0, 100.0);                                   // 20261029 ZJH 当前第一点
+        putPoint(table, "孔2", 200.0, 100.0);                                   // 20261029 ZJH 当前第二点：沿行、长 100 ⇒ 当前角 −90°、尺度 1
+        // 20261029 ZJH 先不开尺度：刚体分支（VectorAngleToRigid 本来就带偏移角），作对照
+        ps.set("useScale", false);                                             // 20261029 ZJH 关尺度
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);                            // 20261029 ZJH 量到
+        const HHomMat2D hoRigid = table.frameMat(QStringLiteral("位置修正.base"));   // 20261029 ZJH 刚体基准
+        CHECK(table.scalar("位置修正.rotation")[0].toDouble() == doctest::Approx(-70.0));   // 20261029 ZJH −90 + 20
+        // 20261029 ZJH 再开尺度：同一组点、尺度恰为 1，基准必须与刚体分支一样
+        ps.set("useScale", true);                                              // 20261029 ZJH 开尺度
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);                            // 20261029 ZJH 量到
+        const double dRotOutDeg = table.scalar("位置修正.rotation")[0].toDouble();   // 20261029 ZJH 节点自己报的旋转量
+        CHECK(dRotOutDeg == doctest::Approx(-70.0));                           // 20261029 ZJH 输出本来就带偏移角（原先也对）
+        CHECK(table.scalar("位置修正.curAngle")[0].toDouble() == doctest::Approx(-70.0));   // 20261029 ZJH 当前角同上
+        const HHomMat2D hoScale = table.frameMat(QStringLiteral("位置修正.base"));   // 20261029 ZJH 尺度分支的基准
+        INFO("尺度分支基准旋转 = " << rotationOfBase(hoScale) * 180.0 / kPi << "°，rotation 输出 = " << dRotOutDeg << "°");
+        CHECK(rotationOfBase(hoScale) == doctest::Approx(dRotOutDeg * kPi / 180.0).epsilon(1e-9));   // 20261029 ZJH 关键判据：矩阵与输出一致
+        CHECK(radiusScaleOfBase(hoScale) == doctest::Approx(1.0).epsilon(1e-9));   // 20261029 ZJH 尺度恰为 1
+        // 20261029 ZJH 逐点与刚体基准相同：参考第一点、参考第二点、一个远处的点
+        for (const QPointF& pt : {QPointF(100.0, 100.0), QPointF(200.0, 100.0), QPointF(-50.0, 300.0)}) {   // 20261029 ZJH x = 列、y = 行
+            const BasePoint a = transformBasePoint(hoRigid, pt.y(), pt.x());   // 20261029 ZJH 刚体基准的落点
+            const BasePoint b = transformBasePoint(hoScale, pt.y(), pt.x());   // 20261029 ZJH 尺度基准的落点
+            INFO("参考点 (" << pt.y() << ", " << pt.x() << ")：刚体 (" << a.dRow << ", " << a.dCol << ")，尺度 (" << b.dRow << ", " << b.dCol << ")");
+            CHECK(std::fabs(a.dRow - b.dRow) < 1e-6);                          // 20261029 ZJH 行一致
+            CHECK(std::fabs(a.dCol - b.dCol) < 1e-6);                          // 20261029 ZJH 列一致
+        }
+        // 20261029 ZJH 尺度不为 1 时：旋转仍等于输出、参考第一点仍精确落到当前第一点（偏移角绕当前点转，不挪它）
+        putPoint(table, "孔2", 250.0, 100.0);                                   // 20261029 ZJH 当前第二点：沿行、长 150 ⇒ 尺度 1.5
+        REQUIRE(pTool->run(ctx) == ToolStatus::Ok);                            // 20261029 ZJH 量到
+        const HHomMat2D hoScale15 = table.frameMat(QStringLiteral("位置修正.base"));   // 20261029 ZJH 尺度 1.5 的基准
+        CHECK(radiusScaleOfBase(hoScale15) == doctest::Approx(1.5).epsilon(1e-6));   // 20261029 ZJH 尺度照旧
+        CHECK(rotationOfBase(hoScale15) == doctest::Approx(-70.0 * kPi / 180.0).epsilon(1e-9));   // 20261029 ZJH 旋转带偏移角
+        const BasePoint pt1 = transformBasePoint(hoScale15, 100.0, 100.0);     // 20261029 ZJH 参考第一点经基准
+        CHECK(std::fabs(pt1.dRow - 100.0) < 1e-6);                             // 20261029 ZJH 落到当前第一点（行）
+        CHECK(std::fabs(pt1.dCol - 100.0) < 1e-6);                             // 20261029 ZJH 落到当前第一点（列）
     }
 }
 
