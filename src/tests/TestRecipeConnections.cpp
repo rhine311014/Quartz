@@ -627,3 +627,62 @@ TEST_CASE("P2-a5 recipe diff: a differing connection row is not offered for push
     CHECK(bConnRow);
     CHECK(bValueRow);
 }
+
+// 20261029 ZJH 全仓审核 A2 第 2 条（严重）：换型（界面下拉 / PLC 准备配方都走 switchToPath）在换内容之后 clearDirty()，
+// 抹掉了装载器置的「要存盘」——老配方沿用的连线不会随「照抄当前新建配方」写进流程（新配方判定规则左字段空、判得偏松、没有告警），
+// 从 .bak 载入的主文件也不会被修好。正常配方换型后照旧不脏（不能把不该脏的弄脏：换型确认窗会谎称「有未存的改动」）
+TEST_CASE("Audit A2-2 switching recipes keeps the loader's dirty flag: an old recipe that adopted a connection and a recipe read from its backup stay dirty after the switch, so 'new recipe from current' carries the connection; a normal recipe is clean") {
+    QTemporaryDir tmp;            // 20261029 ZJH 配方目录（临时）
+    REQUIRE(tmp.isValid());
+    const QString strFlowDir = flowDirOf(tmp.path());   // 20261029 ZJH 流程目录
+    writeOldProgramFlow(strFlowDir);                    // 20261029 ZJH 老程序留下的流程：定位被重置成缺省
+    const QString strOld = writeOldProgramRecipe(tmp.path(), QStringLiteral("老配方"));   // 20261029 ZJH 老程序存的配方：定位接的是 预处理.image
+    QString strErr;   // 20261029 ZJH 失败原因
+    // 20261029 ZJH 两份新格式的正常配方（设定了判定、没设定定位）：甲开机用，乙换型用
+    abi::ParamSet psJudge;                     // 20261029 ZJH 判定节点的一个值
+    psJudge.set(QStringLiteral("rule1Min"), 0.9);
+    RecipeDoc docA = recipeOf(QStringLiteral("甲"), kRecipeFormatVersion);   // 20261029 ZJH 甲
+    docA.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("S"), QStringLiteral("判定")), psJudge);
+    const QString strA = tmp.path() + QStringLiteral("/甲.recipe.json");
+    REQUIRE_MESSAGE(docA.save(strA, &strErr), strErr.toStdString());
+    RecipeDoc docB = recipeOf(QStringLiteral("乙"), kRecipeFormatVersion);   // 20261029 ZJH 乙
+    docB.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("S"), QStringLiteral("判定")), psJudge);
+    const QString strB = tmp.path() + QStringLiteral("/乙.recipe.json");
+    REQUIRE_MESSAGE(docB.save(strB, &strErr), strErr.toStdString());
+    ToolRegistry reg;   // 20261029 ZJH 空注册表（没写的节点缺省为空，同上面几条）
+    // 20261029 ZJH 装载器与组合根同口径：认配方、允许退备份
+    const auto fnLoad = [&reg, strFlowDir](const QString& strPath, Solution* pOut, QString* pErr) {
+        QStringList lstRecovered;   // 20261029 ZJH 退了备份的说明（组合根报警用；这里不看）
+        return loadSolutionFile(strPath, strFlowDir, reg, pOut, pErr, nullptr, &lstRecovered);   // 20261029 ZJH 读并合成
+    };
+    Solution live;   // 20261029 ZJH 运行中的那一份（开机装甲）
+    REQUIRE_MESSAGE(fnLoad(strA, &live, &strErr), strErr.toStdString());
+    REQUIRE_FALSE(live.isDirty());   // 20261029 ZJH 正常配方：不脏
+    RecipeManager mgr(live, strA);   // 20261029 ZJH 被测
+    mgr.setLoader(fnLoad);           // 20261029 ZJH 装载器
+    mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });   // 20261029 ZJH 不真装配
+    mgr.rescan(tmp.path());          // 20261029 ZJH 认识方案目录（另存为要它）
+    // 20261029 ZJH 正常配方换型：换完不脏
+    REQUIRE_MESSAGE(mgr.openPath(strB, &strErr), strErr.toStdString());
+    CHECK_FALSE(live.isDirty());
+    // 20261029 ZJH 换到老配方：沿用了它的连线（只在内存里），换完必须还是脏的
+    REQUIRE_MESSAGE(mgr.openPath(strOld, &strErr), strErr.toStdString());
+    CHECK(nodeOf(live, QStringLiteral("定位"))->params.value(QStringLiteral("imageFrom")).toString() == QStringLiteral("预处理.image"));   // 20261029 ZJH 沿用了
+    CHECK(live.isDirty());   // 20261029 ZJH 修复前：换型把它清成了「不脏」
+    // 20261029 ZJH 后果：马上「照抄当前」新建配方——流程要跟着写，新配方装回来连线还在
+    QString strNew;   // 20261029 ZJH 新配方的路径
+    REQUIRE_MESSAGE(mgr.saveAsRecipe(QStringLiteral("新配方"), &strErr, RecipeManager::RecipeStart::CopyCurrent, &strNew), strErr.toStdString());
+    Solution back;   // 20261029 ZJH 新配方装回来
+    REQUIRE_MESSAGE(fnLoad(strNew, &back, &strErr), strErr.toStdString());
+    CHECK(nodeOf(back, QStringLiteral("定位"))->params.value(QStringLiteral("imageFrom")).toString() == QStringLiteral("预处理.image"));   // 20261029 ZJH 修复前：图像源.image（流程里重置出来的缺省）
+    // 20261029 ZJH 乙的主文件坏了、有备份：换过去从备份载入，换完必须还是脏的（下次存盘把主文件修好）
+    QFile::remove(foundation::backupPathOf(strB));                  // 20261029 ZJH 先清掉可能有的旧备份
+    REQUIRE(QFile::copy(strB, foundation::backupPathOf(strB)));     // 20261029 ZJH 备份 = 现在这份好的
+    {
+        QFile f(strB);   // 20261029 ZJH 把主文件写坏
+        REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("{ not json");
+    }
+    REQUIRE_MESSAGE(mgr.openPath(strB, &strErr, RecipeManager::UnsavedPolicy::AlreadyForked), strErr.toStdString());   // 20261029 ZJH 不存当前这份（只看换过去之后的脏标记）
+    CHECK(live.isDirty());   // 20261029 ZJH 修复前：换型把「从备份载入、要修主文件」的脏标记抹掉了
+}

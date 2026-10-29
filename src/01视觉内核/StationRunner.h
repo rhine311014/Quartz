@@ -62,6 +62,7 @@ struct StationStats {
     // 20261005 ZJH BV 对位 P1-4A：按请求运行时被判成陈帧丢掉的帧数（帧的时刻早于上膛时刻：上膛之前就已到达主机、还在队列 / 流水线里的帧）。
     // 20261006 ZJH 评审 F4：真相机的帧时刻是回调到达主机的时刻，「上一轮超时之后、本次上膛之后才到的迟到帧」不会被计在这里、会被收下（同 BV，S-RT-03）。
     // 现场「请求老是超时」时先看它：涨个不停说明相机出帧的时刻总在上膛之前（连续模式、或触发线被别人抢先按了）。尾部追加
+    // 20261029 ZJH 全仓审核 A2-1：普通上膛（softTrigger / armTrigger：软触发、IO、硬触发同步）判出的陈帧也计在这里
     quint64 nStaleDropped = 0;
     // 20261021 ZJH HC13-P3（设计 R3-2）：发出的漏检记录条数（硬触发工位的帧在队列里被挤掉 / 过期丢掉，一帧一件 = 这一件没检）。尾部追加
     quint64 nMissed = 0;
@@ -178,6 +179,8 @@ public:
     // 否则 PartAggregator 按件号汇总就落空了。而件号平时是 FrameClock/相机打在帧上的，
     // 软触发这条路上没有任何人打——主机触发的工位于是永远报 0 号件。
     // 缺省 0 = 不挂号，既有调用方一个字不用改
+    // 20261029 ZJH 全仓审核 A2-1：上膛（softTrigger / armTrigger 同）与 requestRun 同口径——清空本工位帧队列、记上膛时刻，
+    // 工位线程只认到达时刻不早于上膛时刻的帧（早于的按陈帧丢、计 StationStats::nStaleDropped）
     bool softTrigger(quint64 nPartNo = 0);            // 20260903 ZJH 非 Software 模式或未运行返回 false
     // 20261015 ZJH Q13d 评审 B-I1：只上膛、不戳（闸门与判忙同 softTrigger）。单次运行先给参与工位全部上膛、再按触发源（同一台相机 / 同一根同步线）
     // 只让一个工位 fireTrigger 一次：一帧扇给全部已上膛的工位，不多曝光、不在同步线上连打脉冲（第二个会撞最小间隔被拒）
@@ -265,10 +268,13 @@ private:
     void loopOnce();                                  // 工作线程：一轮
     bool armImpl(quint64 nPartNo, bool bFire);        // 20261015 ZJH Q13d 评审 B-I1：softTrigger / armTrigger 共用（bFire = 上膛后戳不戳）
     void applyPendingParams();                        // 工作线程
-    void runOne(const abi::FramePtr& pFrame);         // 工作线程
+    // 工作线程。20261029 ZJH 全仓审核 A2-4：nTriggerPartNo = 这一轮触发挂的件号，由调用方在放等帧位的请求锁里取走后传进来
+    //（claimFrame / runCaptureSequence；连续 / 硬触发传 0）；帧上有号以帧为准、请求那一轮用请求自己的号
+    void runOne(const abi::FramePtr& pFrame, quint64 nTriggerPartNo);
     // 工作线程：软触发超时。20261026 ZJH P2-c1：strMissing = 多相机工位没凑齐时缺的相机（日志与请求回复点名）；
-    // nPartNoHint = 连续 / 硬触发的不齐组带组里帧上的件号（软触发挂的号优先）
-    void publishTimeout(const QString& strMissing = QString(), quint64 nPartNoHint = 0);
+    // 20261029 ZJH 全仓审核 A2-4：nPartNo = 这一条超时记录的件号（原 nPartNoHint）——软触发类由调用方在判超时 / 放等帧位的请求锁里取走后传进来，
+    // 连续 / 硬触发的不齐组传组里帧上的件号；请求超时仍以请求自己的号为准。放第一个参数、不给缺省：每个调用点都得想清楚件号从哪来
+    void publishTimeout(quint64 nPartNo, const QString& strMissing = QString());
     void runCaptureSequence();                        // 20260929 ZJH M9 C6c 工作线程：多帧采集按步改参 → 触发 → 收帧，收齐拼组跑一轮，否则记超时
     void publish(const RunRecord& rec);
     void notifyRunDone(const RunRecord& rec);         // 20261010 ZJH Q1 装配：一轮结束钩子（回复与发布之前）
@@ -315,6 +321,8 @@ private:
     // 20260913 ZJH HC6-T5：本次软触发挂的件号，被随后那一轮取走（exchange 成 0，只用一次）。
     // 与 m_nWaitDeadlineUs 一样在置等帧位**之前**写：工作线程只有看到 waiting=true 才会去读它
     // （20261011 ZJH Q2d 评审 A-C1：softTrigger 在请求锁里判忙再写——忙的时候一个字节都不写）
+    // 20261029 ZJH 全仓审核 A2-4：「取走」也在请求锁里、放等帧位**之前**做（claimFrame 认领帧、loopOnce 判超时、runCaptureSequence 收组），
+    // 随帧 / 随超时传下去——原来放位之后才在 runOne / publishTimeout 里取，中间来的下一次触发会改写它
     std::atomic<quint64>                       m_nPendingPartNo{0};
     // 20260905 ZJH S2-b Task 3：软触发超时 Warn 节流，键="timeout:"+工位名，窗口 1 s（见 publishTimeout()/runOne()
     // 用法）。LogThrottle 类注释「不加锁」要求单线程独占访问——publishTimeout()/runOne() 都只在工作线程调用
@@ -339,7 +347,9 @@ private:
     };
     // 20261005 ZJH 工作线程：认领刚弹出的一帧（软触发类工位：核对等帧位与陈帧、把上膛的请求挪成「正在跑」；所有工位：在请求锁里复位本轮中止标志）。
     // 返回假 = 这一帧不跑（陈帧 / 等待已被取消），调用方丢掉它
-    bool claimFrame(const abi::FramePtr& pFrame, bool bSoftware);
+    // 20261029 ZJH 全仓审核 A2-1 / A2-4：陈帧判定对普通上膛（softTrigger / armTrigger）也做（按 m_nArmTsUs）；认领成功时把软触发挂的件号
+    // 在锁里取走写进 *pPartNo（没有 / 不是软触发类 = 0），调用方随帧传给 runOne
+    bool claimFrame(const abi::FramePtr& pFrame, bool bSoftware, quint64* pPartNo);
     void resetRunAbort();                                   // 20261005 ZJH 工作线程：请求锁里把本轮中止标志复位成「工位是否在停」
     void finishRunningRequest();                            // 20261005 ZJH 工作线程：一轮（或一次超时）收尾，放掉「正在跑」的请求
     // 20261005 ZJH 临时参数：按节点合并成「镜像值 + 覆盖键」整套，依次应用；pApplied 记下已经应用过的节点（失败时也要恢复它们）
@@ -405,7 +415,7 @@ private:
     int                                        m_nGroupHave = 0;       // 20261026 ZJH 组里已有几台（工作线程独占）
     qint64                                     m_nGroupFirstUs = 0;    // 20261026 ZJH 组里第一帧放进来的时刻（nowUs；0 = 组空；工作线程独占）
     qint64                                     m_nGroupArmUs = 0;      // 20261026 ZJH 组属于哪一膛（上膛时刻；工作线程独占）
-    std::atomic<qint64>                        m_nArmTsUs{0};          // 20261026 ZJH 最近一次上膛时刻（armImpl / requestRun 在请求锁里写，工作线程读）
+    std::atomic<qint64>                        m_nArmTsUs{0};          // 20261026 ZJH 最近一次上膛时刻（armImpl / requestRun 在请求锁里写，工作线程读；20261029 ZJH 普通上膛的陈帧判定也按它）
 };
 
 }

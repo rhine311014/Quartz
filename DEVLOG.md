@@ -2,6 +2,12 @@
 
 ## [2026-10-29]
 
+### 13:10 - 审核修 P1a：陈帧、残留帧、件号、换型清脏
+- **修改文件**: `src/01视觉内核/StationRunner.h/.cpp`, `src/01视觉内核/RecipeManager.cpp`, 用例 `TestStationRunner.cpp`（Audit A2-1 / A2-3 / A2-4）、`TestRecipeConnections.cpp`（Audit A2-2）、`TestHc13Missed.cpp`（注释订正）
+- **修改类型**: 修改
+- **修改内容**: 全仓审核 S1（A2-1）普通软触发 / IO / HwSync 上膛照 requestRun 在请求锁里先清队列再记上膛时刻，claimFrame 的陈帧判定扩到普通上膛（原来上一件超时后才到的帧被下一件认领、永久错一帧）；S3（A2-3）start() 先 clear 再 restart（停机残留帧不再在下一段运行开头按旧件号发布，按丢弃计数、记一行 LOGI；过时的「maxAgeMs 兜底」注释改写）；A2-4 软触发件号在认领 / 判超时 / 多帧采集放等帧位的请求锁里取走、随帧传给 runOne / publishTimeout（原来放位后才取，下一次触发会改写）；S2（A2-2）换型不再 clearDirty（老配方沿用连线、.bak 载入要存盘的脏标记被抹掉）。每条先红后绿：相关用例 118 + 187 + 31 例全绿
+- **关联功能**: 工位线程、换型
+
 ### 12:35 - 全仓代码审核报告
 - **修改文件**: `docs/全仓审核-2026-10-29.md`（汇总）, `docs/全仓审核-2026-10-29/`（A1–A8 八份分区报告 + S-standards 规范扫描）
 - **修改类型**: 新增

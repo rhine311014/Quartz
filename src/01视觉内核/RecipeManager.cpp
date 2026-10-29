@@ -573,7 +573,11 @@ bool RecipeManager::switchToPath(const QString& strPath, QString* pErr, UnsavedP
 
     m_solution.replaceContent(std::move(loaded));   // 20261025 ZJH P2-b2b：换内容、保留回调（原来 move 赋值把回调一起换成空的）
     m_strCurrentPath = strPath;
-    m_solution.clearDirty();   // 20260914 ZJH 刚从盘上读进来的，没有未存改动
+    // 20260914 ZJH 刚从盘上读进来的，没有未存改动（原来这里 clearDirty()）
+    // 20261029 ZJH 全仓审核 A2-2（严重）：不再清脏——replaceContent 已把装载结果的脏标记原样带过来，而它只在装载器明确要求存盘时才是脏的：
+    // 老配方沿用的连线只在内存里（RecipeDoc composeSolution「评审第二轮严重 1」）、流程 / 方案从 .bak 载入要把主文件修好（HC13 R1-3）。
+    // 这里一清，「照抄当前新建配方 / 另存为」就不写流程（RecipeManager::saveAsRecipe 判「流程文件已在且不脏」），新配方拿到重置出来的缺省连线；
+    // .bak 那份也永远不会被写回。正常装载（Solution::load / 合成）本来就不脏，换型后照旧不脏
     // 20261015 ZJH Q13b-T2：「切换方案」挪到换型真正成功（装上、该起的起了）之后才记——原来这里就记了，之后失败回滚也不补，审计里留一条假的「切换方案」
 
     // 20261015 ZJH Q13b-T2：失败回滚之后记一条「换型失败」，写明回滚成没成（原来回滚不留痕）
