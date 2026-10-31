@@ -35,7 +35,7 @@ constexpr const char* kName = "mqtt";          // 20261020 ZJH 插件名
 constexpr const char* kVersion = "1.0.0";      // 20261020 ZJH 插件版本
 constexpr int kSelectMs = 10;                  // 20261020 ZJH 一次 select 最多等多久
 constexpr int kConnectTimeoutMs = 3000;        // 20261020 ZJH TCP 连接最多等多久（同 TCP 文本插件）
-constexpr ULONGLONG kConnackTimeoutMs = 10000; // 20261020 ZJH 发了 CONNECT 等 CONNACK 最多多久
+constexpr ULONGLONG kConnackTimeoutMs = 10000;  // 20261020 ZJH 发了 CONNECT 等 CONNACK 最多多久
 constexpr std::size_t kMaxInFlight = 64;       // 20261020 ZJH QoS 1 / 2 在途窗口（取舍 D-j）
 constexpr std::size_t kMaxQueued = 1024;       // 20261020 ZJH 窗口满时排着的 QoS ≥ 1 消息上限（取舍 D-j / D-p）
 constexpr std::size_t kMaxOutBytes = 4 * 1024 * 1024;     // 20261020 ZJH 套接字发送积压硬上限（broker 不收：断开重连）
@@ -58,7 +58,7 @@ struct Outgoing {
 struct InFlight {
     std::uint16_t nId = 0;    // 20261020 ZJH 包号
     Outgoing      msg;        // 20261020 ZJH 消息
-    int           nStage = 1; // 20261020 ZJH 1 = 等 PUBACK（QoS 1）/ PUBREC（QoS 2），2 = 等 PUBCOMP（QoS 2）
+    int           nStage = 1;  // 20261020 ZJH 1 = 等 PUBACK（QoS 1）/ PUBREC（QoS 2），2 = 等 PUBCOMP（QoS 2）
 };
 
 // 20261020 ZJH 一个在等结论的动作
@@ -88,7 +88,7 @@ struct MqttInst {
     ULONGLONG                nPingSentMs = 0;     // 20261020 ZJH 那个 PINGREQ 什么时候发的
     std::string              strLastProblem;      // 20261020 ZJH 上一次报的连不上的原因（原因变了再报，评审 A-M9）
     int                      nFlaps = 0;          // 20261020 ZJH 连着几次「连上就被断开」
-    bool                     bFlapWarned = false; // 20261020 ZJH 闪断已经提示过
+    bool                     bFlapWarned = false;  // 20261020 ZJH 闪断已经提示过
     bool                     bQos0Dropping = false;   // 20261020 ZJH 正在因积压丢 QoS 0（一段只报一次）
     std::string              strIn;               // 20261020 ZJH 收到还没成包的字节
     std::string              strOut;              // 20261020 ZJH 等着发出去的字节
@@ -97,7 +97,7 @@ struct MqttInst {
     std::deque<Outgoing>     deqQueue;            // 20261020 ZJH 窗口满时排着的 QoS ≥ 1 消息
     std::set<std::uint16_t>  setInQos2;           // 20261020 ZJH 收到的 QoS 2 动作、等 PUBREL 的包号（去重）
     std::map<std::string, Outgoing> mapRetainWant;    // 20261020 ZJH retained 主题 → 此刻该是的消息
-    std::map<std::string, std::string> mapRetainSent; // 20261020 ZJH retained 主题 → 这一次连接里发过的载荷（值没变不重发；重连清空 = 全部重发）
+    std::map<std::string, std::string> mapRetainSent;  // 20261020 ZJH retained 主题 → 这一次连接里发过的载荷（值没变不重发；重连清空 = 全部重发）
     std::set<std::string>    setRecipeIds;        // 20261020 ZJH 上一次发过 isPrepared 的配方号（删掉的要清，评审 A-M2 / B-I3）
     std::map<std::string, PendingAction> mapPending;  // 20261020 ZJH userId → 在等结论的动作
     mp::OfflineResults       offline;             // 20261021 ZJH HC13-P5：断线期间攒的结果（连上后补发）

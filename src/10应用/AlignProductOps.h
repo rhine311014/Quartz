@@ -82,7 +82,7 @@ public:
 private:
     std::mutex m_mutex;                     // 20261007 ZJH 几个引擎的事件串行
     vision::Solution& m_solution;           // 20261007 ZJH 方案（借用）
-    const vision::ToolRegistry& m_registry; // 20261007 ZJH 注册表（借用）
+    const vision::ToolRegistry& m_registry;  // 20261007 ZJH 注册表（借用）
     SolutionAssembler& m_assembler;         // 20261007 ZJH 装配器（借用）
     StoreFn m_fnStore;                      // 20261007 ZJH 运行数据来源
 };

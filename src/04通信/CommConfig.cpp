@@ -60,7 +60,7 @@ bool parsePcLinkBv(const QJsonObject& proto, KeyencePcLinkBvOptions* pOut, QStri
     const QString strTerm = proto.value(QStringLiteral("terminator")).toString(QStringLiteral("CR")).trimmed().toUpper();   // 结束符字面量
     if (strTerm == QLatin1String("CR")) {          // 只有回车
         pOut->bCrLf = false;                       // 20261031 ZJH 记为只有回车
-    } else if (strTerm == QLatin1String("CRLF")) { // 回车换行
+    } else if (strTerm == QLatin1String("CRLF")) {  // 回车换行
         pOut->bCrLf = true;                        // 20261031 ZJH 记为回车换行
     } else {                                       // 20261005 ZJH 别的写法在装配期就拒：结束符错的现场表现是一直超时，比一句配置错难查
         if (pErr) {  // 20261031 ZJH 调用方要原因时才写

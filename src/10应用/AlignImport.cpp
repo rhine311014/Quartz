@@ -6,7 +6,7 @@
 #include "AlignProduct.h"       // align::AlignProduct：品种的求解方式（2v2 方式 7/8 的告警）
 #include "BvConfigImporter.h"   // align::BvConfigImporter：读 BV 目录、落盘运行数据
 #include "BvRoughModel.h"       // tools::bv：Model.xml → 模板 → 节点参数（06检测工具/00公共，只用 QtCore）
-#include "BvImageTransferModel.h" // 20261007 ZJH P2-4b tools::bv：位置的取图变换参数（CamDisp → 定位节点的节点级参数；评审 Minor 6：只用 QtCore 的那一半）
+#include "BvImageTransferModel.h"  // 20261007 ZJH P2-4b tools::bv：位置的取图变换参数（CamDisp → 定位节点的节点级参数；评审 Minor 6：只用 QtCore 的那一半）
 #include "ITool.h"              // abi::ITool：造节点做重训校验
 #include "Logger.h"             // QZ_LOG*
 #include "Paths.h"              // foundation::Paths::recipes：运行数据与资产的缺省根
@@ -39,7 +39,7 @@ namespace {
 
 namespace bv = quartz::tools::bv;                     // 20261006 ZJH BV 粗定位模板模型（20261007 ZJH P2-4a 起含 102 / 103 / 104 / 105 / 302 的精定位段）
 constexpr const char* kLogTag = "AlignImport";        // 20261006 ZJH 日志模块名
-constexpr const char* kBvRoughType = "BvRoughLocate"; // 20261006 ZJH BV 粗定位节点类型名（插件 staticTypeName，定了不改）
+constexpr const char* kBvRoughType = "BvRoughLocate";  // 20261006 ZJH BV 粗定位节点类型名（插件 staticTypeName，定了不改）
 constexpr const char* kImageSourceType = "ImageSource";   // 20261006 ZJH 图像源节点类型名
 // 20261006 ZJH 画布上的摆放（像素）：图像源在左、几个定位节点在右竖排
 constexpr double kNodeLeftX = 60.0;     // 20261006 ZJH 图像源 x
@@ -295,7 +295,7 @@ struct PosTransfer {
     bv::BvImageTransfer t;   // 20261007 ZJH 旋转 / 镜像 / 预处理（Bayer 配置里没有：BV 按相机像素格式定，导入一律「不解」）
     bool bGammaOn = false;   // 20261007 ZJH GammaCorrectionEnable 非 0
     double dGamma = 1.0;     // 20261007 ZJH Gamma 原值（读不出按 1；BV 比 |Δγ| 用）
-    double dNodeGamma = 1.0; // 20261007 ZJH P2-4b 评审 M2：写进节点参数 gamma 的值（关 = 1；开着而越出 [0, 10] 按 1 并已告警）
+    double dNodeGamma = 1.0;  // 20261007 ZJH P2-4b 评审 M2：写进节点参数 gamma 的值（关 = 1；开着而越出 [0, 10] 按 1 并已告警）
     // 20261007 ZJH P2-4b 评审 M2：预处理五项原值（UsePreProcessParam / MorphType / MorphStructType / CustomCoreWidth / CustomCoreHeight）——
     // BV ImgPreProcessParam::operator!=（vsVisionAlignDef.h:665-674）逐项比原值，没开预处理时处理方式不同也算不同
     std::array<int, 5> arrPreRaw{0, 0, 0, 1, 1};

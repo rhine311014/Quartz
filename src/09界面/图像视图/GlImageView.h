@@ -183,7 +183,7 @@ private:
     // 20260913 ZJH 画一块瓦片。纹理坐标恒为 0..1（一块瓦片一张纹理、不做图集），所以不需要知道纹理尺寸
     void drawTile(const TileKey& key, quint32 nTexId, bool bNearest);
     void touchLru(const TileKey& key);                // 标记最近使用（移到表头）
-    void evictIfNeeded(const QList<TileKey>& lstKeep);// 按预算淘汰，但不淘汰本帧要用的
+    void evictIfNeeded(const QList<TileKey>& lstKeep);  // 按预算淘汰，但不淘汰本帧要用的
     void dropAllTextures();                           // 删掉全部纹理（必须在当前上下文里调）
     void resetViewToFit();                            // 换图后重置可视矩形
     // 20260913 ZJH H1 P2：叠加层/十字线/测距的绘制。收**逻辑**尺寸而不是物理尺寸——QPainter 在

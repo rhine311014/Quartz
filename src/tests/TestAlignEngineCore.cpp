@@ -908,7 +908,7 @@ TEST_CASE("S-RT-05 QZ-23 切曝光后丢一帧（选项，缺省关 = 同 BV）�
         REQUIRE(calls.size() == 2);
         CHECK(calls[0].vecReq[0].bDropFirstFrame);       // 20261005 ZJH 切过曝光后的第一次采图丢一帧
         CHECK(calls[0].vecReq[1].bDropFirstFrame);
-        CHECK_FALSE(calls[1].vecReq[0].bDropFirstFrame); // 20261005 ZJH 重拍不再丢
+        CHECK_FALSE(calls[1].vecReq[0].bDropFirstFrame);  // 20261005 ZJH 重拍不再丢
         FakePositionPort::Station st;
         st.bExposureOk = false;                          // 20261005 ZJH 位置 1 切曝光失败
         rig.port.setStation(QStringLiteral("S1"), st);
@@ -917,7 +917,7 @@ TEST_CASE("S-RT-05 QZ-23 切曝光后丢一帧（选项，缺省关 = 同 BV）�
         calls = rig.port.calls();
         REQUIRE(calls.size() == 1);
         CHECK(calls[0].vecReq[0].bDropFirstFrame);
-        CHECK_FALSE(calls[0].vecReq[1].bDropFirstFrame); // 20261005 ZJH 没切成功的位置不丢
+        CHECK_FALSE(calls[0].vecReq[1].bDropFirstFrame);  // 20261005 ZJH 没切成功的位置不丢
     }
 }
 

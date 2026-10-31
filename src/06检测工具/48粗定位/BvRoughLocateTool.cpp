@@ -279,7 +279,7 @@ bool BvRoughLocateTool::trainSlot(const bv::BvRoughTemplate& cfg, BvSlotState* p
                 if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateTool", "区域训练框落在训练图外（或被掩模全部挡掉）");
                 return false;                                              // 20261005 ZJH 失败
             }
-            const HalconCpp::HImage hoTpl = hoGray.ReduceDomain(hoDomain); // 20261005 ZJH 模板 = 训练域里的灰度
+            const HalconCpp::HImage hoTpl = hoGray.ReduceDomain(hoDomain);  // 20261005 ZJH 模板 = 训练域里的灰度
             // 20261005 ZJH create_ncc_model：金字塔层数 = CoarseScale（太大时 HALCON 自动减层，实测 7→6）；角度在训练时固化：
             // BV [lo, hi]（顺时针正）→ HALCON 起始 −hi、跨度 hi−lo（逆时针正）；lo == hi 时跨度 0 即单角度（= SetDofNominalRotate）。
             // 角度步长取 auto：实测比手给更细的步长插值更准（200×200 纹理模板 auto 0.007°，0.2° 步长反而 0.06°）
@@ -302,7 +302,7 @@ bool BvRoughLocateTool::trainSlot(const bv::BvRoughTemplate& cfg, BvSlotState* p
                 if (pErr) *pErr = QCoreApplication::translate("BvRoughLocateTool", "几何训练框落在训练图外（或被掩模全部挡掉）");
                 return false;                                              // 20261005 ZJH 失败
             }
-            const HalconCpp::HImage hoTpl = hoGray.ReduceDomain(hoDomain); // 20261005 ZJH 模板
+            const HalconCpp::HImage hoTpl = hoGray.ReduceDomain(hoDomain);  // 20261005 ZJH 模板
             // 20261005 ZJH 近似映射（D-063）：NoiseThre → Contrast 上下阈值、LengthThre → min_size；MinContrast 取一半（须 < Contrast）；
             // Grau 不映射（金字塔层数 auto）。角度全周、尺度 [0.8,1.2] 建模，搜索时按 BV 的搜索角 / 缩放下发
             const Hlong nNoise = static_cast<Hlong>(cfg.nNoiseThre);        // 20261005 ZJH 对比度
@@ -787,7 +787,7 @@ BvRoughLocateTool::Attempt BvRoughLocateTool::searchSlot(int j, const bv::BvRoug
     // 20261031 ZJH 开了坐标排序且是匹配方式
     if (cfg.bSortEnable && mode != bv::BvRoughMode::Fixed) {
         QVector<QPointF> vecPts;                                           // 20261005 ZJH 主点
-        for (const Hit& h : vecRaw) vecPts.push_back(QPointF(h.dX, h.dY)); // 20261005 ZJH 按主点排（BV 排的是 GetPosition）
+        for (const Hit& h : vecRaw) vecPts.push_back(QPointF(h.dX, h.dY));  // 20261005 ZJH 按主点排（BV 排的是 GetPosition）
         vecOrder = bv::sortByCoord(vecPts, cfg.sortMethod, cfg.sortOrderX, cfg.sortOrderY, cfg.dSortGap);   // 20261005 ZJH 排序
     }
     // ---- 20261005 ZJH ⑨ 前 min(N,50) 个：清晰度复核、第二点随动（BaseRoughSearchTool.cpp:2269-2339）----
@@ -881,7 +881,7 @@ abi::ToolStatus BvRoughLocateTool::run(abi::ToolContext& ctx) {
     const bool bRange = nStart >= 0;                                       // 20261006 ZJH 走候补区间（对位引擎下发）
     // ---- 20261006 ZJH P1-7 这一拍用哪一套模板：product ≥ 0 且有品种模板 → 该品种的那一套（没有 = pSet 空，下面报未训练）；否则顶层 ----
     const int nProductReq = m_params.product();                            // 20261006 ZJH 请求的品种（−1 = 顶层）
-    const bool bByProduct = nProductReq >= 0 && m_params.hasProductSets(); // 20261006 ZJH 按品种取模板
+    const bool bByProduct = nProductReq >= 0 && m_params.hasProductSets();  // 20261006 ZJH 按品种取模板
     const BvTemplateSet* pSet = bByProduct ? m_params.productSet(nProductReq) : nullptr;   // 20261006 ZJH 该品种的模板集
     const int nSetOut = bByProduct ? nProductReq : bv::kBvProductTop;      // 20261006 ZJH 输出 product（这一拍用的模板集）
     // 20261006 ZJH 模板 j 配置了没有（顶层看训练状态里的标记，与原来逐字相同；品种看它的模板集）

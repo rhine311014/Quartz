@@ -327,7 +327,7 @@ TEST_CASE("M9 C3 RGB 平面帧：三个通道的引用都放掉块才归还—�
     HalconCpp::HImage hoGreen = pRgb->hoImage.AccessChannel(2);   // 单独留住绿色通道
     pRgb.reset();                                                 // 帧放掉：红、蓝两个通道随之释放
     CHECK(pPool->stats().nUsed == 1);                             // 绿色通道还在用：块不能还
-    CHECK(hoGreen.GetGrayval(3, 3).D() == doctest::Approx(20.0)); // 且像素还是对的（没被下一帧覆盖）
+    CHECK(hoGreen.GetGrayval(3, 3).D() == doctest::Approx(20.0));  // 且像素还是对的（没被下一帧覆盖）
     hoGreen.Clear();
     CHECK(pPool->stats().nUsed == 0);                             // 三个通道都放掉：块归还
 }

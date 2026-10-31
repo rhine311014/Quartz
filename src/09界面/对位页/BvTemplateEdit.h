@@ -98,7 +98,7 @@ bool operator==(const BvSlotRef& a, const BvSlotRef& b);   // 20261007 ZJH 两�
 bool operator!=(const BvSlotRef& a, const BvSlotRef& b);   // 20261007 ZJH 有一项不同
 
 QString bvSlotText(const BvSlotRef& r);                      // 20261007 ZJH editSlot 的值："品种下标/槽号"（顶层 "-1/0"）
-bool bvSlotFromText(const QString& strText, BvSlotRef* pOut); // 20261007 ZJH 解析 editSlot；格式不对 / 越界返回假
+bool bvSlotFromText(const QString& strText, BvSlotRef* pOut);  // 20261007 ZJH 解析 editSlot；格式不对 / 越界返回假
 QString bvSlotFileTag(const BvSlotRef& r);                   // 20261007 ZJH 训练图 / 掩模文件名里的片段 "p<品种>c<槽>"；顶层空串（老文件名一字不变）
 QString bvSlotLabel(int nSlot);                              // 20261007 ZJH 「模板 0」/「候补 k」
 
@@ -114,7 +114,7 @@ bool bvClearSlot(BvProductSets* pSets, const BvSlotRef& r, QString* pErr);      
 
 // ---- 20261007 ZJH 精定位 JSON 的路径读写与给人看的行（路径形如 "lines[0].caliperNum"、"corner.angleCheck"）----
 QJsonValue bvJsonAt(const QJsonObject& o, const QString& strPath);                  // 20261007 ZJH 取；路径不在交回 Undefined
-bool bvJsonSet(QJsonObject* pObj, const QString& strPath, const QJsonValue& value); // 20261007 ZJH 写（路径必须已在：只改值、不长新键）
+bool bvJsonSet(QJsonObject* pObj, const QString& strPath, const QJsonValue& value);  // 20261007 ZJH 写（路径必须已在：只改值、不长新键）
 QString bvFineLabel(const QString& strKey);                                         // 20261007 ZJH 键 → 中文标签（不认识的原样）
 // 20261007 ZJH 精定位编辑器的一行：组（对象 / 数组项）或叶子（数 / 布尔 / 布尔数组）
 struct BvFineRow {

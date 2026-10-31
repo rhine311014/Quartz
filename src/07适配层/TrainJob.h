@@ -101,7 +101,7 @@ struct TrainProgressView {
     int     nPercent = -1;     // 训练进度
     QString strText;           // 「训练中 35%（第 7 / 20 轮）」/「排队中（训练机上的姊妹项目还没拉起）」/…
     bool    bStalled = false;  // 心跳超过 nHeartbeatTimeoutS 秒没动（训练机上的作业停了）
-    bool    bFinished = false; // 姊妹那边训完了
+    bool    bFinished = false;  // 姊妹那边训完了
     bool    bFailed = false;   // 姊妹那边失败 / 被停了（strText 带原因）
 };
 // 20261027 ZJH 评审次要项：bShared 决定文案（训练机 / 本机）

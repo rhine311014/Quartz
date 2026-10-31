@@ -195,7 +195,7 @@ AlignWindow::AlignWindow(AlignHooks hooks, QWidget* pParent) : QWidget(pParent, 
     });
     m_pRunTimer = new QTimer(this);                                             // 20261005 ZJH 运行页定时刷新（窗口可见才跑）
     m_pRunTimer->setInterval(kRunRefreshMs);                                    // 20261005 ZJH 500 ms
-    connect(m_pRunTimer, &QTimer::timeout, this, [this] { refreshRunPage(); }); // 20261005 ZJH 到点刷一次
+    connect(m_pRunTimer, &QTimer::timeout, this, [this] { refreshRunPage(); });  // 20261005 ZJH 到点刷一次
     m_pTeachTimer = new QTimer(this);                                           // 20261007 ZJH P2-5b 示教等结果的轮询（只在等时跑）
     m_pTeachTimer->setInterval(150);                                            // 20261007 ZJH 150 ms
     connect(m_pTeachTimer, &QTimer::timeout, this, [this] { pollTeach(); });    // 20261007 ZJH 到点看一次
@@ -446,7 +446,7 @@ QWidget* AlignWindow::makeFieldEditor(const AlignFieldSpec& spec, const QJsonVal
             auto* pCombo = new QComboBox(this);                                                  // 20261005 ZJH 新下拉
             pCombo->setMinimumContentsLength(10);                                                // 20261005 ZJH 宽度下限
             pCombo->addItem(tr("（无）"), QString());                                            // 20261005 ZJH 不指通道
-            for (const QString& strCh : m_pModel->channelNames()) pCombo->addItem(strCh, strCh); // 20261005 ZJH 方案里的通道
+            for (const QString& strCh : m_pModel->channelNames()) pCombo->addItem(strCh, strCh);  // 20261005 ZJH 方案里的通道
             const QString strCur = value.toString();            // 20261005 ZJH 当前通道名
             if (!strCur.isEmpty() && pCombo->findData(strCur) < 0) pCombo->addItem(tr("%1（方案里没有）").arg(strCur), strCur);   // 20261005 ZJH 照原样列出
             pCombo->setCurrentIndex(std::max(0, pCombo->findData(strCur)));   // 20261005 ZJH 选中当前
@@ -486,7 +486,7 @@ QWidget* AlignWindow::buildStructurePage() {
     pLay->addLayout(pBtns);                   // 20261005 ZJH 进页
     connect(m_pBtnAddWs, &QPushButton::clicked, this, [this] { onAddWorkstation(); });        // 20261005 ZJH 点了加
     connect(m_pBtnRemoveWs, &QPushButton::clicked, this, [this] { onRemoveWorkstation(); });  // 20261005 ZJH 点了删
-    m_pStructScroll = new QScrollArea(pPage); // 20261005 ZJH 字段区（内容随工位重建）
+    m_pStructScroll = new QScrollArea(pPage);  // 20261005 ZJH 字段区（内容随工位重建）
     m_pStructScroll->setWidgetResizable(true);   // 20261005 ZJH 内容随宽度伸缩
     m_pStructScroll->setWidget(new QWidget());   // 20261005 ZJH 先放个空的（第一次重建时换掉）
     pLay->addWidget(m_pStructScroll, 1);      // 20261005 ZJH 吃满剩余高度
@@ -585,7 +585,7 @@ void AlignWindow::rebuildPositionTable() {
     QStringList lstHeaders{tr("位置")};                          // 20261005 ZJH 表头第一列
     for (int c = 0; c < static_cast<int>(AlignPosCol::Count); ++c) lstHeaders << alignPositionColumnTitle(static_cast<AlignPosCol>(c));   // 20261005 ZJH 各列表头
     lstHeaders << tr("模板");                                    // 20261007 ZJH P2-5a 末列：「改模板 ▾」
-    const int nTplCol = static_cast<int>(lstHeaders.size()) - 1; // 20261007 ZJH 末列下标
+    const int nTplCol = static_cast<int>(lstHeaders.size()) - 1;  // 20261007 ZJH 末列下标
     m_pPosTable->clearContents();                               // 20261005 ZJH 清掉旧格子（含格子里的控件）
     m_pPosTable->setColumnCount(static_cast<int>(lstHeaders.size()));   // 20261005 ZJH 列数
     m_pPosTable->setHorizontalHeaderLabels(lstHeaders);         // 20261005 ZJH 表头
@@ -682,7 +682,7 @@ void AlignWindow::rebuildPositionTable() {
 // 20261031 ZJH 结构字段被改：写草稿，被拒就退回，有连带的排重建
 void AlignWindow::onStructureCommit(const QString& strPath, const QJsonValue& value, bool bSystem) {
     if (m_bRebuilding) return;   // 20261005 ZJH 建编辑器期间的信号不算
-    const int nWs = currentWs(); // 20261005 ZJH 选中的工位
+    const int nWs = currentWs();  // 20261005 ZJH 选中的工位
     if (bSystem) {               // 20261005 ZJH 系统级
         if (!m_pModel->setSystemValue(strPath, value)) {   // 20261005 ZJH 被拒：编辑器退回原值
             scheduleStructureRebuild();                    // 20261031 ZJH 推迟一拍重建，编辑器退回原值
@@ -1166,7 +1166,7 @@ void AlignWindow::onRunImport() {
     m_pImportReport->setPlainText(lstHead.join(QLatin1Char('\n')) + QStringLiteral("\n\n") + out.report.toText());   // 20261005 ZJH 摘要 + 报告全文
     m_strImportText = lstHead.first();                       // 20261005 ZJH 结论一句（lstHead 至少一条）
     m_eImportTone = bOk ? AlignTone::Ok : AlignTone::Ng;     // 20261005 ZJH 成功绿 / 失败红
-    setStatus(m_pLblImport, m_strImportText, m_eImportTone); // 20261005 ZJH 显示
+    setStatus(m_pLblImport, m_strImportText, m_eImportTone);  // 20261005 ZJH 显示
     m_pTabs->setCurrentIndex(kTabImport);                    // 20261005 ZJH 停在导入页（报告在这里）
 }
 
@@ -1369,7 +1369,7 @@ void AlignWindow::refreshTeachPage() {
     ctx.vecVirtualOk = m_vecTeachVirFound;                        // 20261007 ZJH 评审 m2：本页搜成功过的虚拟对象位置
     ctx.bHasOffsets = m_bTeachHasOffsets;                         // 20261007 ZJH 算过没有
     const int nTeach = alignTeachPositionCount(ctx.nPositionNum, ctx.bSeparate);   // 20261007 ZJH 示教用的位置个数
-    const bool bManualOk = alignTeachManualAllowed(ctx.nPositionNum, ctx.bSeparate); // 20261007 ZJH 能不能手输
+    const bool bManualOk = alignTeachManualAllowed(ctx.nPositionNum, ctx.bSeparate);  // 20261007 ZJH 能不能手输
     if (!bManualOk && m_pTeachManual->isChecked()) m_pTeachOnline->setChecked(true);   // 20261007 ZJH 不能手输：退回在线
     m_pTeachManual->setEnabled(bManualOk);                        // 20261007 ZJH 只不分离 2 位置能手输
     const bool bManual = m_pTeachManual->isChecked();             // 20261007 ZJH 当前模式
@@ -1384,7 +1384,7 @@ void AlignWindow::refreshTeachPage() {
     // 20261007 ZJH 扩展号下拉（1..扩展数+1）
     {
         const QSignalBlocker blocker(m_pTeachEx);                 // 20261007 ZJH 重填不触发
-        const int nOld = std::max(0, m_pTeachEx->currentIndex()); // 20261007 ZJH 原来选的
+        const int nOld = std::max(0, m_pTeachEx->currentIndex());  // 20261007 ZJH 原来选的
         m_pTeachEx->clear();  // 20261031 ZJH 清空重填
         for (int e = 0; e <= std::max(0, ctx.nExtensionNum); ++e) m_pTeachEx->addItem(QString::number(e + 1), e);   // 20261007 ZJH 一项
         m_pTeachEx->setCurrentIndex(std::min(nOld, m_pTeachEx->count() - 1));   // 20261007 ZJH 选回

@@ -1222,7 +1222,7 @@ TEST_CASE("S-HSK-12 04 §4.6 05 §7.7 FTGT 全部找不到、开手动选点与�
     CHECK(s.bTargetSucceed);
     const int nOn = firstWriteIndex(r, kB + 56, 1);     // 20261006 ZJH 弹框前写 1
     const int nOff = firstWriteIndex(r, kB + 56, 0);    // 20261006 ZJH 结束写 0
-    const int nReply = firstWriteIndex(r, kB + 52, 20); // 20261006 ZJH 回复 [20, 0]
+    const int nReply = firstWriteIndex(r, kB + 52, 20);  // 20261006 ZJH 回复 [20, 0]
     CHECK(nOn >= 0);
     CHECK(nOff > nOn);
     CHECK(nReply > nOff);

@@ -103,7 +103,7 @@ private:
     AsmCompletion                 m_last;              // 最近一次完成
     QVector<align::Pose>          m_vecResiduals;      // 20261011 ZJH Q3-T1：最近成功的复检 / 全流程的残差（最旧在前，至多 kResidualHistory）
     QHash<int, CompletionFn>      m_mapListeners;      // 监听者
-    int                           m_nNextListener = 0; // 登记号计数
+    int                           m_nNextListener = 0;  // 登记号计数
 };
 
 // 20261010 ZJH 把一个 StationRunner 包成运行口

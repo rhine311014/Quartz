@@ -105,7 +105,7 @@ public:
     QString progressText() const { return m_strProgress; }   // 20261027 ZJH 在途那单的进度一句
     int progressPercent() const { return m_nPercent; }       // 20261027 ZJH -1 = 说不出
     void pollNow();                                    // 20261027 ZJH 读一次作业状态（后台读、界面线程收尾；上一次还没回来就不再排）
-    bool pollIdle() const { return !m_bPollInFlight; } // 20261027 ZJH 用例：读回来了
+    bool pollIdle() const { return !m_bPollInFlight; }  // 20261027 ZJH 用例：读回来了
     bool ioIdle() const;                               // 20261027 ZJH 用例：后台的拷图 / 读状态都收尾了
     TrainJobStore& store() { return m_store; }         // 20261031 ZJH 作业记录存储
 

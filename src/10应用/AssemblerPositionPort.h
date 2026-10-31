@@ -216,7 +216,7 @@ private:
 
     mutable QMutex m_mutexOpts;                 // 20261006 ZJH 护 m_opts 与 m_mapMarkNodes
     AlignPortOptions m_opts;                    // 20261006 ZJH 选项
-    QHash<QString, QStringList> m_mapMarkNodes; // 20261006 ZJH P1-5b 位置工位 → 登记的定位节点（不在这一拍请求里的发「待命」）
+    QHash<QString, QStringList> m_mapMarkNodes;  // 20261006 ZJH P1-5b 位置工位 → 登记的定位节点（不在这一拍请求里的发「待命」）
 
     QMutex m_mutexInflight;                     // 20261006 ZJH 护 m_mapInflight
     QHash<quint64, vision::StationRunner*> m_mapInflight;   // 20261006 ZJH 在途请求号 → 工位（close 据此 abortRequest；只在门开着时有效）

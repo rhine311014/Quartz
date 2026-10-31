@@ -147,7 +147,7 @@ bool readPosition(const QJsonObject& o, const QString& strPath, const AlignWorks
     }
     if (!in.optInt("index", &pos.nIndex, 0, ws.nPositionNum - 1, pErr)) return false;     // 20261005 ZJH 位置号 ∈ [0, N)
     if (!in.optString("station", &pos.strStation, pErr)) return false;                    // 20261005 ZJH Quartz 工位名
-    if (!in.optInt("camIndex", &pos.nCamIndex, 0, ws.nCameraNum - 1, pErr)) return false; // 20261005 ZJH 相机号 ∈ [0, CamNum)
+    if (!in.optInt("camIndex", &pos.nCamIndex, 0, ws.nCameraNum - 1, pErr)) return false;  // 20261005 ZJH 相机号 ∈ [0, CamNum)
     if (!in.optBool("enabled", &pos.bEnabled, pErr)) return false;                        // 20261005 ZJH 位置使能
     if (!readMarkRef(in, "target", &pos.target, pErr)) return false;                      // 20261005 ZJH 目标 Mark
     if (!readMarkRef(in, "object", &pos.object, pErr)) return false;                      // 20261005 ZJH 对象 Mark
@@ -314,7 +314,7 @@ bool readOptions(const QJsonObject& o, const QString& strPath, AlignPlatformOpti
     if (!in.optBool("alignAfterSearch", &p.bAlignAfterSearch, pErr)) return false;           // 20261005 ZJH 拍完即对位
     if (!in.optBool("oneAlignPrecision", &p.bOneAlignPrecision, pErr)) return false;         // 20261005 ZJH 一次对位精度
     if (!in.optBool("autoCopyCalibData", &p.bAutoCopyCalibData, pErr)) return false;         // 20261005 ZJH 标定自动复制
-    if (!in.optBool("calibSendRelativePos", &p.calibMove.bSendRelative, pErr)) return false; // 20261005 ZJH 标定发相对量
+    if (!in.optBool("calibSendRelativePos", &p.calibMove.bSendRelative, pErr)) return false;  // 20261005 ZJH 标定发相对量
     if (!in.optBool("calibChangeX", &p.calibMove.bChangeX, pErr)) return false;              // 20261005 ZJH 标定 X 取反
     if (!in.optBool("calibChangeY", &p.calibMove.bChangeY, pErr)) return false;              // 20261005 ZJH 标定 Y 取反
     if (!in.optBool("calibChangeD", &p.calibMove.bChangeD, pErr)) return false;              // 20261005 ZJH 标定 D 取反
@@ -337,8 +337,8 @@ bool readOptions(const QJsonObject& o, const QString& strPath, AlignPlatformOpti
     if (!in.optDouble("calibCheckRangeX", &p.calibCheckRange.dX, pErr)) return false;        // 20261005 ZJH 移动轴验证标定范围 X（mm，缺省 2）
     if (!in.optDouble("calibCheckRangeY", &p.calibCheckRange.dY, pErr)) return false;        // 20261005 ZJH 范围 Y（mm，缺省 2）
     if (!in.optDouble("calibCheckRangeD", &p.calibCheckRange.dD, pErr)) return false;        // 20261005 ZJH 范围 D（度，缺省 2）
-    if (!in.optBool("objectSearchExProduct", &p.bObjectSearchExProduct, pErr)) return false; // 20261005 ZJH 对象拍照序号当扩展号（缺省真）
-    if (!in.optBool("targetSearchExProduct", &p.bTargetSearchExProduct, pErr)) return false; // 20261005 ZJH 目标拍照序号当扩展号（缺省真）
+    if (!in.optBool("objectSearchExProduct", &p.bObjectSearchExProduct, pErr)) return false;  // 20261005 ZJH 对象拍照序号当扩展号（缺省真）
+    if (!in.optBool("targetSearchExProduct", &p.bTargetSearchExProduct, pErr)) return false;  // 20261005 ZJH 目标拍照序号当扩展号（缺省真）
     if (!in.optBool("alignExProduct", &p.bAlignExProduct, pErr)) return false;               // 20261005 ZJH 对位指令序号当扩展号（缺省真）
     if (!in.optBool("multiTarget", &p.bEnableMultiTarget, pErr)) return false;               // 20261006 ZJH P2-2a 多目标对位
     if (!in.optBool("alignBenchCenter", &p.bEnableAlignBenchCenter, pErr)) return false;     // 20261006 ZJH P2-2a 居中基准对位

@@ -161,7 +161,7 @@ TEST_CASE("Audit A2-18 HalconEngine::setThreadNum reads tsp_thread_num back: a t
     std::condition_variable cv;     // 20261029 ZJH 放线程走 / 等线程设完
     bool bRelease = false;          // 20261029 ZJH 放它们结束（之前一直活着：专属预留随线程活着）
     int nSet = 0;                   // 20261029 ZJH 设完了几条
-    std::vector<std::thread> vecTh; // 20261029 ZJH 线程
+    std::vector<std::thread> vecTh;  // 20261029 ZJH 线程
     for (int i = 0; i < nThreads; ++i) {   // 20261029 ZJH 逐条起
         vecTh.emplace_back([&, i] {
             Row& r = vecRows[static_cast<size_t>(i)];                  // 20261029 ZJH 本线程那一行

@@ -50,7 +50,7 @@ struct AsmRobotReqDef {
     QString strChannel;                               // 20261012 ZJH 文本通道（不许与机械手运动输出同一条，裁定 Q9a-R5）
     QString strRequest = QStringLiteral("REQ");       // 20261012 ZJH 请求关键字（行首，不分大小写）
     QString strOk = QStringLiteral("OK {cmd} {x},{y},{rz},{dx},{dy},{dd},{loops}");   // 20261012 ZJH 成功回复：占位 {cmd} {x} {y} {rz} {dx} {dy} {dd} {loops} {part}
-    QString strNg = QStringLiteral("NG {cmd} {err}"); // 20261012 ZJH 判 NG / 出错回复：占位 {cmd} {err} {part}
+    QString strNg = QStringLiteral("NG {cmd} {err}");  // 20261012 ZJH 判 NG / 出错回复：占位 {cmd} {err} {part}
     int     nDecimals = 3;                            // 20261012 ZJH 回复里数的小数位（0–6）
 
     bool operator==(const AsmRobotReqDef&) const = default;   // 20261012 ZJH 逐字段相等（向导「没变不重装」）

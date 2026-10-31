@@ -5,7 +5,7 @@
 #include "BvRoughModel.h"       // 20261007 ZJH P2-4a tools::bv::auxCapabilityOfNodeParams：BV 粗定位节点按品种实际能出的辅助点（末尾带进 BvFineModel.h）
 #include "BvImageTransferModel.h"   // 20261007 ZJH P2 收口 M4 tools::bv::transferFromParams / transferToParams：位置级取图变换一致性
 #include "Clock.h"              // 20261006 ZJH foundation::nowUs：重装前共同截止（评审 F7）
-#include "StationFrameSource.h" // 20261006 ZJH vision::frameSourceOf：工位的图是不是相机来的（评审 F5 共用相机检查）
+#include "StationFrameSource.h"  // 20261006 ZJH vision::frameSourceOf：工位的图是不是相机来的（评审 F5 共用相机检查）
 #include <QThread>              // 20261006 ZJH QThread::msleep：共同截止内轮询（评审 F7）
 #include "CommPool.h"           // comm::CommPool：通道池
 #include "ICommChannel.h"       // comm::ICommChannel：通道
@@ -146,7 +146,7 @@ AlignAssembler::AlignAssembler() = default;
 // 20261031 ZJH 析构：停引擎、关端口、摘钩子
 AlignAssembler::~AlignAssembler() {
     clearAll();     // 20261006 ZJH 停并拆掉全部引擎（按「软件退出」停：析构只发生在退出路径）
-    m_port.close(); // 20261006 ZJH 关端口（此时已无引擎在用）
+    m_port.close();  // 20261006 ZJH 关端口（此时已无引擎在用）
     detachHook();   // 20261006 ZJH 装配器还活着（声明顺序保证）：摘掉钩子，它析构时调 stopAll 不会回调到已死的本对象
 }
 

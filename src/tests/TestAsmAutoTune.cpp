@@ -9,7 +9,7 @@
 #include "AsmAutoTune.h"   // 被测
 #include "AsmSlots.h"      // 20261012 ZJH Q5 评审：recordStationName（记录工位）
 #include "AsmTuneJob.h"    // 20261012 ZJH Q5 评审 A-4：被测——一键调优的作业（真执行器）
-#include "BaseTransform.h" // 20261012 ZJH Q5 评审 A-5：试跑记下的输入基准（位姿六元组）
+#include "BaseTransform.h"  // 20261012 ZJH Q5 评审 A-5：试跑记下的输入基准（位姿六元组）
 #include "AsmCreate.h"     // createAssemblyStation / defaultAssemblyDef
 #include "AsmTrunk.h"      // positionStationName
 #include "AssemblyDef.h"

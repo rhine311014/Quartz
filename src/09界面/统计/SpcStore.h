@@ -112,7 +112,7 @@ private:
 
     QHash<SpcKey, SpcSeries> m_mapSeries;     // 20261031 ZJH 全部序列，按 SpcKey 查
     QVector<SpcKey>          m_vecOrder;      // keys() 的稳定顺序（QHash 的遍历序不稳定，下拉框会乱跳）
-    QHash<SpcKey, quint32>   m_mapActiveRules;// 每条序列当前已成立的规则位，用于 D-10 的跳变判定
+    QHash<SpcKey, quint32>   m_mapActiveRules;  // 每条序列当前已成立的规则位，用于 D-10 的跳变判定
     int      m_nBaseline = 50;                // 20261031 ZJH 攒够多少点冻结基线
     int      m_nCapacity = 2000;              // 20261031 ZJH 每条序列环形缓冲的容量
     quint32  m_nRuleMask = kSpcDefaultRuleMask;  // 20261031 ZJH 启用的判异规则，缺省四条

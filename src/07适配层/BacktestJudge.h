@@ -29,7 +29,7 @@ struct EvalOutcome {
     double     dAngleDeg = std::numeric_limits<double>::quiet_NaN();   // 20261026 ZJH P2-t2：这一件的角度（度；找到第一个的；没有为 NaN）
     int        nCount = 0;       // 20261026 ZJH P2-t2：找到几个
     qint64     nUs = 0;          // 20261026 ZJH P2-t2：目标节点这一跑的耗时（微秒；评估时下限放宽过，比产线慢）
-    double     dThreshold = 0.0; // 20261026 ZJH P2-t2 评审 I4：这次判「找到」用的门限（最低分数与相似度取大的那个）
+    double     dThreshold = 0.0;  // 20261026 ZJH P2-t2 评审 I4：这次判「找到」用的门限（最低分数与相似度取大的那个）
     QString    strError;         // 没跑成的原因
     RecordView view;             // 那一轮的显示数据（叠加、检查项）
 };

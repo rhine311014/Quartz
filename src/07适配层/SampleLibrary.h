@@ -12,7 +12,7 @@ namespace quartz::ui {
 // 20261027 ZJH 一张样本
 struct SampleItem {
     QString strFile;     // 相对样本目录（「OK/OK_20261027_061200_123.png」）
-    bool    bOk = false; // OK / NG
+    bool    bOk = false;  // OK / NG
     QString strSource;   // 来源整图（绝对路径；当前图没有来源时为空）
     qint64  nTsMs = 0;   // 加进来的时刻（墙钟毫秒；人手拷进来的为 0）
 };

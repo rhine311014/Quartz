@@ -313,7 +313,7 @@ struct AlignEngineRig {
         ws.comm.nRegAddress = kB;
         sys.unitExp.nXY = 3;   // 20261005 ZJH 现场生效 3/3（C-11）：1 mm → 1000
         sys.unitExp.nD = 3;
-        sys.nMaxFaJobNums = 3; // 20261005 ZJH 3 个品种
+        sys.nMaxFaJobNums = 3;  // 20261005 ZJH 3 个品种
         opts.nStartupDelayMs = 0;
         opts.nPollIdleMs = 5;
         opts.nAfterCommandMs = 1;

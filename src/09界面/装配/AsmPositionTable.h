@@ -68,7 +68,7 @@ public:
     QString lookAtOf(int nRow) const;                     // 20261026 ZJH P2-g3 「看哪个 Mark」格此刻的字
     bool setTargetEvery(int nRow, bool bEvery);           // 20261026 ZJH P2-g3 选「目标从哪来」（只目标行能选）
     bool fromEditable(int nRow) const;                    // 20261026 ZJH P2-g3 「目标从哪来」能不能选（目标行）
-    bool setLocator(int nRow, const QString& strLocator); // 20261027 ZJH A2-a2b 选定位方式（空 = Mark 模板，corner = 找顶点）
+    bool setLocator(int nRow, const QString& strLocator);  // 20261027 ZJH A2-a2b 选定位方式（空 = Mark 模板，corner = 找顶点）
     QWidget* cellWidgetForTest(int nRow, int nCol) const;  // 20261014 ZJH Q10b 评审 B-I3 用例口子：某一格的控件（发合成滚轮）
     QString followTip(int nRow) const;                 // 「随动」的悬停说明
     QString stationOf(int nRow) const;                 // 位置工位列的文字

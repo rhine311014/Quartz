@@ -4,7 +4,7 @@
 #include "AsmCalibCore.h"   // 20261014 ZJH Q10b-T6 asmCalibSourceIndex：标定来源（与走位同一规则）
 #include <QCoreApplication>   // QCoreApplication::translate：文字在产生处翻译
 #include <QDateTime>          // 标定时刻
-#include <QRegularExpression> // 20261013 ZJH Q9b 评审 B-I4：认缺省位置名
+#include <QRegularExpression>  // 20261013 ZJH Q9b 评审 B-I4：认缺省位置名
 #include <algorithm>          // std::clamp、std::any_of、std::max
 #include <cmath>              // std::abs
 
@@ -210,7 +210,7 @@ void AsmWizardModel::rememberPlatform() {
     case align::StageKind::Xyd: m_signXyd = m_def.platform.sign; break;   // 20261012 ZJH XYθ 的逻辑轴向
     case align::StageKind::Uvw: m_uvwMemo = m_def.stage.uvw; break;       // 20261012 ZJH UVW 构型、滑块、连接点、σ、允许转角、门限
     case align::StageKind::Dxy: m_dxyMemo = m_def.stage.dxySign; break;   // 20261012 ZJH θXY 的物理轴向
-    case align::StageKind::Robot: m_robotMemo = m_def.stage.robot; break; // 20261012 ZJH Q9a 机械手轴向、基座、工作范围
+    case align::StageKind::Robot: m_robotMemo = m_def.stage.robot; break;  // 20261012 ZJH Q9a 机械手轴向、基座、工作范围
     }
 }
 
@@ -1523,7 +1523,7 @@ assembly::AsmPosition AsmWizardModel::newRow(int nIndex) const {
     }
     assembly::AsmPosition p;                                                           // 20261011 ZJH 新行
     p.nPoint = std::min(nPaired / 2 + 1, assembly::kAsmMaxPoints);                      // 20261011 ZJH 两行一个点
-    p.eRole = nPaired % 2 == 0 ? assembly::AsmRole::Target : assembly::AsmRole::Object; // 20261011 ZJH 先目标后对象
+    p.eRole = nPaired % 2 == 0 ? assembly::AsmRole::Target : assembly::AsmRole::Object;  // 20261011 ZJH 先目标后对象
     // 20261011 ZJH 名字：「目标N」/「对象N」；表里已有（用户改过名）就用「位置k」第一个空着的
     auto taken = [this](const QString& str) {
         // 20261031 ZJH 表里有同名的行

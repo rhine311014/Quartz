@@ -12,7 +12,7 @@
 #include <QCoreApplication>   // 20261007 ZJH 界面文字的翻译（本文件不是 QObject：一律 QCoreApplication::translate，上下文 quartz::ui::BvTemplateEdit）
 #include <QHash>              // 20261007 ZJH 精定位标签表
 #include <QJsonArray>         // 20261007 ZJH 候补数组
-#include <QRegularExpression> // 20261007 ZJH 掩模格的分隔符
+#include <QRegularExpression>  // 20261007 ZJH 掩模格的分隔符
 #include <QJsonDocument>      // 20261007 ZJH 文本 ↔ JSON
 #include <QSet>               // 20261007 ZJH 选择项去重
 #include <algorithm>          // 20261007 ZJH std::sort
@@ -158,7 +158,7 @@ void flattenFine(const QJsonObject& o, const QString& strPrefix, int nDepth, QVe
         if (v.isArray() && isObjectArray(v.toArray())) {   // 20261007 ZJH 对象数组：每项一个组行
             const QJsonArray arr = v.toArray();                                  // 20261007 ZJH 数组
             for (int i = 0; i < arr.size(); ++i) {                               // 20261007 ZJH 逐项
-                const QString strItem = strPath + QStringLiteral("[%1]").arg(i); // 20261007 ZJH 项路径
+                const QString strItem = strPath + QStringLiteral("[%1]").arg(i);  // 20261007 ZJH 项路径
                 const QString strLabel = QStringLiteral("%1 %2").arg(bvFineLabel(strKey)).arg(i + 1);   // 20261007 ZJH 「找线 1」
                 pOut->push_back(BvFineRow{strItem, strLabel, nDepth, true, QJsonValue()});          // 20261007 ZJH 这一项的组行
                 flattenFine(arr.at(i).toObject(), strItem, nDepth + 1, pOut);                       // 20261007 ZJH 下一层
@@ -960,7 +960,7 @@ bool BvTemplateEditor::createSlot(const QString& strStation, const QString& strN
 QVector<int> BvTemplateEditor::productsForConvert(const QString& strStation, const QString& strNode, int nRequested) const {
     if (!isBvNode(strStation, strNode) || perProduct(strStation, strNode)) return {};   // 20261007 ZJH 已经按品种（或不是 BV）：不是转换
     QVector<int> vec = alignProducts(strStation, strNode);                      // 20261007 ZJH 运行数据品种表里的全部品种
-    if (nRequested >= 0 && !vec.contains(nRequested)) vec.push_back(nRequested); // 20261007 ZJH 点名建的那个（运行数据里没有也建）
+    if (nRequested >= 0 && !vec.contains(nRequested)) vec.push_back(nRequested);  // 20261007 ZJH 点名建的那个（运行数据里没有也建）
     std::sort(vec.begin(), vec.end());                                           // 20261007 ZJH 按下标
     return vec;                                                                  // 20261007 ZJH 交回
 }
@@ -974,7 +974,7 @@ bool BvTemplateEditor::clearSlot(const QString& strStation, const QString& strNo
     BvSlotRef rec;                                                               // 20261007 ZJH 评审 C1：缓冲载入的那一份
     const bool bRecorded = writeTarget(strStation, strNode, &rec);               // 20261007 ZJH 记过账没有
     const bool bEditing = bRecorded && rec == r;                                 // 20261007 ZJH 正在编辑它吗
-    if (!bEditing && !mirrorIfRecorded(strStation, strNode, pErr)) return false; // 20261007 ZJH 手上的改动先写回（编辑的就是它：要清掉的，不写）
+    if (!bEditing && !mirrorIfRecorded(strStation, strNode, pErr)) return false;  // 20261007 ZJH 手上的改动先写回（编辑的就是它：要清掉的，不写）
     BvProductSets sets = productSets(strStation, strNode);                       // 20261007 ZJH 品种模板
     if (!bvClearSlot(&sets, r, pErr)) return false;                              // 20261007 ZJH 清（模板 0 / 本来就没有：拒）
     if (!writeProducts(strStation, strNode, sets, pErr)) return false;           // 20261007 ZJH 写进节点
@@ -992,7 +992,7 @@ bool BvTemplateEditor::removeProduct(const QString& strStation, const QString& s
     BvSlotRef rec;                                                               // 20261007 ZJH 评审 C1：缓冲载入的那一份
     const bool bRecorded = writeTarget(strStation, strNode, &rec);               // 20261007 ZJH 记过账没有
     const bool bEditing = bRecorded && rec.nProduct == nProduct;                 // 20261007 ZJH 正在编辑它吗
-    if (!bEditing && !mirrorIfRecorded(strStation, strNode, pErr)) return false; // 20261007 ZJH 手上的改动先写回
+    if (!bEditing && !mirrorIfRecorded(strStation, strNode, pErr)) return false;  // 20261007 ZJH 手上的改动先写回
     sets.remove(nProduct);                                                       // 20261007 ZJH 删整套
     if (!writeProducts(strStation, strNode, sets, pErr)) return false;           // 20261007 ZJH 写进节点（删光 = 空串 = 不分品种）
     if (sets.isEmpty()) {   // 20261007 ZJH 删光了：节点不分品种，缓冲就是本体，记账清掉
@@ -1013,7 +1013,7 @@ bool BvTemplateEditor::resetProductUntrained(const QString& strStation, const QS
     BvSlotRef rec;                                                               // 20261007 ZJH 缓冲载入的那一份
     const bool bRecorded = writeTarget(strStation, strNode, &rec);               // 20261007 ZJH 记过账没有
     const bool bEditing = bRecorded && rec.nProduct == nProduct;                 // 20261007 ZJH 正在编辑它吗
-    if (!bEditing && !mirrorIfRecorded(strStation, strNode, pErr)) return false; // 20261007 ZJH 手上的改动先写回（编辑的就是它：要作废的，不写）
+    if (!bEditing && !mirrorIfRecorded(strStation, strNode, pErr)) return false;  // 20261007 ZJH 手上的改动先写回（编辑的就是它：要作废的，不写）
     sets = productSets(strStation, strNode);                                     // 20261007 ZJH 写回之后重读
     QJsonObject oTpl = bvSlotTemplate(sets, BvSlotRef{nProduct, 0});             // 20261007 ZJH 模板 0 的参数（不含 candidates）
     oTpl.insert(QStringLiteral("refImage"), QString());                          // 20261007 ZJH 训练图清空 = 未训练（BV 删的就是模板目录里的训练产物）

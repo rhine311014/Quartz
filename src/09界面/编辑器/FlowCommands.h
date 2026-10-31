@@ -221,7 +221,7 @@ private:
     QString  m_strName, m_strKey;      // 20261031 ZJH 目标节点名与新的输入图键
     QVariant m_varEffOld;              // 本命令之前的有效值（跨世代撤销用）
     QVariant m_varDraftBefore;         // 每次 redo 前草稿里的原值（同世代撤销用；invalid = 没有这个键）
-    bool     m_bPendingBefore = false; // 每次 redo 前是否已登记
+    bool     m_bPendingBefore = false;  // 每次 redo 前是否已登记
     int      m_nDropSeqAtRedo = 0;     // 每次 redo 时它被方案侧撤销过几次
     int      m_nGenAtRedo = 0;         // 每次 redo 时的应用世代
 };

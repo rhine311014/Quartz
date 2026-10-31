@@ -2,7 +2,7 @@
 #include <doctest/doctest.h>
 #include "CrashGuard.h"    // 20260929 ZJH 规范审查 P0-6：异常描述钩子
 #include "DisplayPack.h"   // 20260918 ZJH 停用节点的显示包口径（Skipped 算通过）
-#include "ExceptionText.h" // 20260929 ZJH 规范审查 P0-6
+#include "ExceptionText.h"  // 20260929 ZJH 规范审查 P0-6
 #include "FlowEngine.h"
 #include "Frame.h"        // 20260918 ZJH 图转发用例要给 RunContext 一个占位帧
 #include "HalconEngine.h"

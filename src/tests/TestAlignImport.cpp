@@ -1688,7 +1688,7 @@ TEST_CASE("P1-6b fnImport 端到端：导入 → 全量重装 → 运行画面�
     int nAfterImport = 0;       // 20261006 ZJH 导入后通知几次
     bool bLastRebuilt = false;  // 20261006 ZJH 评审 m9：最近一次通知带的「按新方案重装成功了没有」
     int nSave = 0;              // 20261006 ZJH 评审 m8：导入后立即存盘被调几次
-    int nReassembleAtSave = -1; // 20261006 ZJH 评审 m8：存盘那一刻全量重装已经调过几次（要在重装之前存）
+    int nReassembleAtSave = -1;  // 20261006 ZJH 评审 m8：存盘那一刻全量重装已经调过几次（要在重装之前存）
     int nBeforeImport = 0;      // 20261006 ZJH 评审 m9：导入前的编辑器草稿了断被调几次
     QString strRefuseImport;    // 20261006 ZJH 评审 m9：非空 = 编辑器那边选了「取消」（原因）
     // 20261006 ZJH 全量重装（组合根的 assembleOnly / assembleAndStart 的用例版，逐步照抄：bRunAlign 时起对位，起不来整条产线回滚）：
@@ -1779,7 +1779,7 @@ TEST_CASE("P1-6b fnImport 端到端：导入 → 全量重装 → 运行画面�
     CHECK(nAfterImport == 1);
     CHECK(bLastRebuilt);           // 20261006 ZJH 评审 m9：重装成功 → 组合根据此让编辑器作废欠着的那次重装
     CHECK(nSave == 1);             // 20261006 ZJH 评审 m8：导入成功立即存盘
-    CHECK(nReassembleAtSave == 0); // 20261006 ZJH 评审 m8：先存后装（装配崩了盘上的方案也已与运行数据一致）
+    CHECK(nReassembleAtSave == 0);  // 20261006 ZJH 评审 m8：先存后装（装配崩了盘上的方案也已与运行数据一致）
     CHECK_FALSE(warnHas(out, QStringLiteral("重装失败")));
     REQUIRE(assembler.runner(QString::fromUtf8(kStation0)) != nullptr);
     CHECK(assembler.runner(QString::fromUtf8(kStation0))->isRunning());   // 20261006 ZJH 新位置工位在跑

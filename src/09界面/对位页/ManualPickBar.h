@@ -49,7 +49,7 @@ private:
     ElidedChip* m_pRemain = nullptr;   // 20261007 ZJH 倒计时
     ElidedChip* m_pQueued = nullptr;   // 20261007 ZJH 排队数
     QPushButton* m_pBtnOk = nullptr;      // 20261007 ZJH 确认
-    QPushButton* m_pBtnAbandon = nullptr; // 20261007 ZJH 放弃
+    QPushButton* m_pBtnAbandon = nullptr;  // 20261007 ZJH 放弃
     QString m_strWhere;                // 20261007 ZJH 「在哪一格点」那句（点过之后换成坐标，放弃之前留着）
 };
 

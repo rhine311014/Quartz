@@ -394,7 +394,7 @@ bool AlignPageModel::setWorkstationValue(int nWs, const QString& strPath, const 
         oWs.insert(QStringLiteral("positions"), arrPos);                         // 20261005 ZJH 写回
     }
     arrWs.replace(nWs, oWs);                                 // 20261005 ZJH 写回工位
-    m_joDraft.insert(QStringLiteral("workstations"), arrWs); // 20261005 ZJH 写回草稿
+    m_joDraft.insert(QStringLiteral("workstations"), arrWs);  // 20261005 ZJH 写回草稿
     markPending();                                           // 20261005 ZJH 计时
     return true;                                             // 20261005 ZJH 成功
 }
@@ -437,7 +437,7 @@ bool AlignPageModel::setPositionValue(int nWs, int nPos, const QString& strPath,
     }
     oWs.insert(QStringLiteral("positions"), arrPos);         // 20261005 ZJH 写回工位
     arrWs.replace(nWs, oWs);                                 // 20261005 ZJH 写回工位数组
-    m_joDraft.insert(QStringLiteral("workstations"), arrWs); // 20261005 ZJH 写回草稿
+    m_joDraft.insert(QStringLiteral("workstations"), arrWs);  // 20261005 ZJH 写回草稿
     markPending();                                           // 20261005 ZJH 计时
     return true;                                             // 20261005 ZJH 成功
 }
@@ -497,7 +497,7 @@ bool AlignPageModel::removeWorkstation(int nWs, QString* pErr) {
         return false;   // 20261005 ZJH 失败
     }
     arrWs.removeAt(nWs);                                     // 20261005 ZJH 删掉
-    m_joDraft.insert(QStringLiteral("workstations"), arrWs); // 20261005 ZJH 写回草稿
+    m_joDraft.insert(QStringLiteral("workstations"), arrWs);  // 20261005 ZJH 写回草稿
     emit structureReloaded();                                // 20261005 ZJH 工位表变了：界面重建
     markPending();                                           // 20261005 ZJH 计时
     return true;                                             // 20261005 ZJH 成功
@@ -541,7 +541,7 @@ void AlignPageModel::revertStructure(const QString& strWhy) {
     m_joDraft = m_joApplied;                     // 20261005 ZJH 草稿退回方案里的样子
     m_bPending = false;                          // 20261005 ZJH 没有攒着的了
     emit structureReloaded();                    // 20261005 ZJH 界面把编辑器的值退回去
-    emit structureStatus(strWhy, AlignTone::Ng); // 20261005 ZJH 标红说明
+    emit structureStatus(strWhy, AlignTone::Ng);  // 20261005 ZJH 标红说明
 }
 
 // 20261031 ZJH 把攒着的结构改动校验后写进方案，按需重装对位，并登记为撤销栈里的一步
@@ -976,7 +976,7 @@ bool AlignPageModel::setCurrentProduct(int nWs, int nProduct, QString* pErr) {
         // 20261031 ZJH 登记一步：撤销切回原来的品种，重做再切过去
         m_pUndoSession->recordNeutralAction(tr("对位 %1 切到品种 %2").arg(strWs, productStem(nProduct)),
                                             [fnSwitch, nOld](QString* pWhy) { return fnSwitch(nOld, pWhy); },          // 20261025 ZJH 撤销：切回原来的
-                                            [fnSwitch, nProduct](QString* pWhy) { return fnSwitch(nProduct, pWhy); }); // 20261025 ZJH 重做：再切过去
+                                            [fnSwitch, nProduct](QString* pWhy) { return fnSwitch(nProduct, pWhy); });  // 20261025 ZJH 重做：再切过去
     }
     audit(QStringLiteral("对位品种切换 %1").arg(workstationName(nWs)), productStem(nOld), productStem(nProduct));   // i18n: skip
     emit productStatus(tr("当前品种切到 %1（标定同号；下次启动对位时下发这个品种的曝光）").arg(productStem(nProduct)), AlignTone::Ok);   // 20261005 ZJH 绿：写入成功
@@ -1030,8 +1030,8 @@ bool AlignPageModel::runImport(const QString& strDir, const AlignImportChoice& c
     audit(QStringLiteral("导入 BetterVision"), strDir, strTo);   // i18n: skip
     reload();                 // 20261005 ZJH 方案的 align 段换了：重读
     emit solutionEdited();    // 20261005 ZJH 告诉组合根方案改了
-    emit productsChanged(-1); // 20261005 ZJH 全部工位的品种表都换了（−1 = 全部）
-    emit engineStateChanged();// 20261005 ZJH 导入会停 / 重装引擎
+    emit productsChanged(-1);  // 20261005 ZJH 全部工位的品种表都换了（−1 = 全部）
+    emit engineStateChanged();  // 20261005 ZJH 导入会停 / 重装引擎
     emit structureStatus(tr("导入完成：%1 个对位工位").arg(out.lstWorkstations.size()), AlignTone::Ok);   // 20261005 ZJH 绿：导入完成
     if (pOut) *pOut = out;    // 20261005 ZJH 交回结果
     return true;              // 20261005 ZJH 成功

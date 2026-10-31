@@ -76,8 +76,8 @@ qa::CalibInfo makeCalibratedInfo() {
     info.vBenchImage = qa::Vec2{500.0, 400.0};            // 20261005 ZJH 基准像点
     info.vBenchPlatform = qa::Vec2{12.5, -3.25};          // 20261005 ZJH 旋转中心
     info.axisBench = qa::Axis3{10.0, 20.0, 0.5};          // 20261005 ZJH 标定轴位
-    const double adX[9] = {0, 1, 1, 1, 0, -1, -1, -1, 0}; // 20261005 ZJH 九宫格 X 步（走位 0..8）
-    const double adY[9] = {0, 1, 0, -1, -1, -1, 0, 1, 1}; // 20261005 ZJH 九宫格 Y 步
+    const double adX[9] = {0, 1, 1, 1, 0, -1, -1, -1, 0};  // 20261005 ZJH 九宫格 X 步（走位 0..8）
+    const double adY[9] = {0, 1, 0, -1, -1, -1, 0, 1, 1};  // 20261005 ZJH 九宫格 Y 步
     for (int k = 0; k < 9; ++k) {                         // 20261005 ZJH 九宫格九点
         info.arrObjectImg[static_cast<std::size_t>(k)] = qa::Vec2{500.0 + 20.0 * adX[k], 400.0 + 20.0 * adY[k]};
     }

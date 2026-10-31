@@ -97,7 +97,7 @@ TEST_CASE("MC 3E：分帧靠长度前缀") {
     CHECK(p.frameLength(resp.left(8), pend) == -1);              // 不足 9 字节，读不出长度
     CHECK(p.frameLength(resp, pend) == resp.size());
     CHECK(p.frameLength(resp + resp, pend) == resp.size());      // 粘包只切第一帧
-    CHECK(p.frameLength(resp.left(resp.size() - 1), pend) == -1);// 半包
+    CHECK(p.frameLength(resp.left(resp.size() - 1), pend) == -1);  // 半包
 }
 
 TEST_CASE("MC 3E：读应答解码，值是小端") {

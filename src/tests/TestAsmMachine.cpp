@@ -6,7 +6,7 @@
 #include "AsmCalibStore.h"    // 被测：图幅入标定
 #include "AsmDxf.h"           // 20261012 ZJH T3 被测：DXF 读入、缓存、摆放
 #include "AsmMachine.h"       // 被测：机台示意
-#include "AsmMachineWiring.h" // 20261012 ZJH T4 被测：组合根接线
+#include "AsmMachineWiring.h"  // 20261012 ZJH T4 被测：组合根接线
 #include "AsmRuntime.h"       // 20261012 ZJH T4 装配上了的那条取数路
 #include "Logger.h"           // 20261012 ZJH T4 收审计行
 #include "AsmTestSupport.h"   // 虚拟场景、工步夹具

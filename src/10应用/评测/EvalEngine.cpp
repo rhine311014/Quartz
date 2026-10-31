@@ -239,7 +239,7 @@ public:
             // 经典引擎（find_shape_model 原值）都是 HALCON 位姿口径，两者差 (A − I)·(0.5, 0.5)（±30° 时最多约 0.37 px）。
             // 换回位姿口径再比，两条引擎才同口径；差值由 base 自己给出：同一个原点按像素口径与按 point_2d 口径的落点之差
             const HalconCpp::HHomMat2D hoBase = table.frameMat(QStringLiteral("形状匹配.base"));   // 20261029 ZJH 第 1 个实例的位姿（含尺度）
-            const quartz::abi::BasePoint ptPx = quartz::abi::transformBasePoint(hoBase, 0.0, 0.0); // 20261029 ZJH 原点：像素口径落点
+            const quartz::abi::BasePoint ptPx = quartz::abi::transformBasePoint(hoBase, 0.0, 0.0);  // 20261029 ZJH 原点：像素口径落点
             double dPtCol = 0.0;                                                                     // 20261029 ZJH 原点：point_2d 口径落点的列
             const double dPtRow = hoBase.AffineTransPoint2d(0.0, 0.0, &dPtCol);                      // 20261029 ZJH 原点：point_2d 口径落点的行
             hit.dRow -= ptPx.dRow - dPtRow;                                                          // 20261029 ZJH 减掉 (A − I)·h 的行分量

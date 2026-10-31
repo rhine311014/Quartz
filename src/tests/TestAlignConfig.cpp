@@ -80,7 +80,7 @@ TEST_CASE("S-CFG-10 07-R-17: 平台本体缺键取 BV 结构缺省（X=+1 Y=-1 D
     // 20261005 ZJH 只写一个名字的工位：其余全部走缺省（删掉 RLength 导入得 100，就是这里）
     const AlignConfig cfg = parseOk(obj(R"({ "workstations": [ { "name": "WS0" } ] })"));
     REQUIRE(cfg.vecWorkstations.size() == 1);                     // 20261005 ZJH 取下标前先确认长度
-    const AlignWorkstationConfig& ws = cfg.vecWorkstations.at(0); // 20261005 ZJH 唯一的工位
+    const AlignWorkstationConfig& ws = cfg.vecWorkstations.at(0);  // 20261005 ZJH 唯一的工位
     CHECK(ws.nBvIndex == 0);                                      // 20261005 ZJH bvIndex 缺省取数组下标
     CHECK(ws.platform.eType == PlatformType::XYD);                // 20261005 ZJH 平台类型 XYD
     CHECK(ws.platform.sign.nX == 1);                              // 20261005 ZJH X 同向

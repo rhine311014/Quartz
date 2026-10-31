@@ -7,7 +7,7 @@
 #include "Paths.h"
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile
 #include "Audit.h"       // 20260925 ZJH A2：进出调机态、启停工位补审计
-#include "AppSettings.h" // 20260925 ZJH B6：闲置降权的开关与分钟数（每次检查现读，改了立即生效）
+#include "AppSettings.h"  // 20260925 ZJH B6：闲置降权的开关与分钟数（每次检查现读，改了立即生效）
 #include "IdleLogout.h"  // 20260925 ZJH B6：闲置时长与该做什么
 #include "RecipeDiffPanel.h"    // 20260925 ZJH B7：配方对比（只读）；20261027 ZJH P2-h1：配方管理页右栏里的一块
 #include "RecipePushPanel.h"    // 20260926 ZJH B7 后半：把勾选的参数写进其它配方文件；20261027 ZJH P2-h1：页右栏里的一块
@@ -106,7 +106,7 @@
 #include "AsmDashboard.h"          // 20261011 ZJH Q3-T5：装配看板（内建面板 asmBoard）
 #include "TemplateStatusPanel.h"   // 20261011 ZJH Q3-T5：模板状态（内建面板 tplStatus）
 #include "SideTabsPanel.h"         // 20261022 ZJH 界面 P1-b：右栏页签（内建面板 sideTabs）
-#include "TemplateStatusService.h" // 20261015 ZJH Q12c-T3：模板状态服务（后台读版本库）
+#include "TemplateStatusService.h"  // 20261015 ZJH Q12c-T3：模板状态服务（后台读版本库）
 #include "AsmDashboardRows.h"        // 20261011 ZJH Q3-T5：看板跟随的工位、生产网格摆不摆（纯函数）
 #include "AsmSlots.h"                // 20261011 ZJH Q3-T5：assembly::kRecordForKey（记录工位跟的位置工位）
 #include "TemplateEntries.h"         // 20261011 ZJH Q3-T5：连续失败计数关注的节点 = 模板条目
@@ -252,7 +252,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pAlarmPanel = new AlarmPanel(this);
     m_pLogPanel = new LogPanel(this);           // 20261031 ZJH 日志面板
     m_pHistoryPanel = new HistoryPanel(this);   // 20260915 ZJH M3-T4：同样缺省不上屏
-    m_pAlignPanel = new AlignStatusPanel(this); // 20261005 ZJH BV 对位 P1-6a：对位面板，同样缺省不上屏（数据源由组合根 setAlignStatusFn 注入）
+    m_pAlignPanel = new AlignStatusPanel(this);  // 20261005 ZJH BV 对位 P1-6a：对位面板，同样缺省不上屏（数据源由组合根 setAlignStatusFn 注入）
     // 20261010 ZJH Q1-13：装配工位的阶段板与工步追踪面板。只在调机态 + 当前工位是装配工位时摆（applyPanels），
     // 平时与其余面板一样摘下藏起；阶段板取到的追踪同一份喂给追踪面板
     m_pAsmBoard = new AsmStageBoard(this);
@@ -1911,7 +1911,7 @@ QWidget* RunWindow::panelWidget(const QString& strId) const {
     if (strId == QLatin1String(PanelId::kRail))    return m_pRail;         // 20261031 ZJH 工位节点栏
     if (strId == QLatin1String(PanelId::kAlarm))   return m_pAlarmPanel;   // 20260915 ZJH M3-T5
     if (strId == QLatin1String(PanelId::kLog))     return m_pLogPanel;     // 20260915 ZJH M3-T5
-    if (strId == QLatin1String(PanelId::kHistory)) return m_pHistoryPanel; // 20260915 ZJH M3-T4
+    if (strId == QLatin1String(PanelId::kHistory)) return m_pHistoryPanel;  // 20260915 ZJH M3-T4
     if (strId == QLatin1String(PanelId::kAlign))   return m_pAlignPanel;   // 20261005 ZJH BV 对位 P1-6a
     if (strId == QLatin1String(PanelId::kAsmBoard))  return m_pAsmDashboard;   // 20261011 ZJH Q3-T5
     if (strId == QLatin1String(PanelId::kTplStatus)) return m_pTplStatus;      // 20261011 ZJH Q3-T5
@@ -6310,7 +6310,7 @@ void RunWindow::disarmManualPick() {
         pView->setPickSink(nullptr);                             // 20261007 ZJH 摘掉点选
         pView->setPickMarker(false, 0.0, 0.0);                   // 20261007 ZJH 去掉十字
     }
-    if (m_bPickFroze) m_pGrid->setFrozen(m_strPickArmed, false); // 20261007 ZJH 本窗口冻的才解冻（单帧态本来冻着的不动）
+    if (m_bPickFroze) m_pGrid->setFrozen(m_strPickArmed, false);  // 20261007 ZJH 本窗口冻的才解冻（单帧态本来冻着的不动）
     m_bPickFroze = false;                                        // 20261007 ZJH 复位
     m_strPickArmed.clear();                                      // 20261007 ZJH 没接了
 }
@@ -6521,7 +6521,7 @@ void RunWindow::refreshTemplateWatch() {
 // 20261031 ZJH 模板增删后刷新关注集合、格子按钮，并让后台服务重读状态
 void RunWindow::notifyTemplatesChanged() {
     refreshTemplateWatch();   // 20261011 ZJH 模板条目可能变了（新增 / 删掉一份模板）
-    refreshTemplateButtons(); // 20261011 ZJH Q3-T6 格子上的「改模板」跟着
+    refreshTemplateButtons();  // 20261011 ZJH Q3-T6 格子上的「改模板」跟着
     // 20261015 ZJH Q12c-T3：向服务要一份（后台读；没上屏也读——读在后台、带缓存，上屏时直接是新的），两块面板收到 rowsReady 再重涂。
     // 原来是上着屏的面板当场在界面线程读版本库
     if (m_pTplService) m_pTplService->request();

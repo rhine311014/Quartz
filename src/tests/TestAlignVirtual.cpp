@@ -95,7 +95,7 @@ TEST_CASE("S-PIX-09 02 §2.5.6 求偏移带 sgn(cos θ)：不分离 N=4 的 x �
     REQUIRE(calcVirtualObjectOffsets(vecM, vecV, AlignLayout{4, false}, &vecOff) == AlignStatus::Ok);
     REQUIRE(vecOff.size() == 4);
     const double arrX[4] = {10.992652731207075, -2.624135593465585, 10.92574988218756, -2.5536302833450115};   // 20261006 ZJH 期望 off_x
-    const double arrY[4] = {-2.676113960780749, -11.078082523032002, -2.9509302790609224, -11.386350265821932}; // 20261006 ZJH 期望 off_y
+    const double arrY[4] = {-2.676113960780749, -11.078082523032002, -2.9509302790609224, -11.386350265821932};  // 20261006 ZJH 期望 off_y
     for (int i = 0; i < 4; ++i) {
         INFO("pos ", i);
         ALIGN_CHECK_NEAR(vecOff[static_cast<std::size_t>(i)].dX, arrX[i], 1e-12);
@@ -292,7 +292,7 @@ TEST_CASE("S-PIX-06 02 §2.5.3 Case3 目标轴修正（BAT:36021-36114）：对�
           "目标轴位由调用方给；平台规则、手动标定清零与目标固定补偿同 Case2") {
     const std::vector<Axis3> vecObjAxis = {Axis3{1, 10, 0}, Axis3{2, 20, 0}, Axis3{3, 30, 0}, Axis3{4, 40, 0}, Axis3{}, Axis3{}, Axis3{}, Axis3{}};   // 20261006 ZJH 对象轴位
     const AxisSign sign{1, -1, -1};   // 20261006 ZJH s
-    const Axis3 axisTar{0.5, 1.5, 0}; // 20261006 ZJH 目标轴位（调用方选好的）
+    const Axis3 axisTar{0.5, 1.5, 0};  // 20261006 ZJH 目标轴位（调用方选好的）
     TargetAxisRule rule;              // 20261006 ZJH 规则
     rule.eCase = AlignCase::SeparateVirtual;
     rule.eTargetMove = TargetMoveType::NoMove;

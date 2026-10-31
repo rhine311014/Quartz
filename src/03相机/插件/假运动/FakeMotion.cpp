@@ -46,10 +46,10 @@ struct Axis {
 // 20261014 ZJH 一台假控制器
 struct FakeMotion {
     std::mutex          mutex;         // 20261014 ZJH 护下面全部状态（宿主会从多条线程同时调进来）
-    bool                bOpen = false; // 20261014 ZJH 开着没有
+    bool                bOpen = false;  // 20261014 ZJH 开着没有
     QuartzMotionHostApi api{};         // 20261014 ZJH 宿主回调（open 时拷一份）
     std::vector<Axis>   vecAxes;       // 20261014 ZJH 各轴（open 时按设备建）
-    std::vector<std::string> vecNames; // 20261014 ZJH 轴名
+    std::vector<std::string> vecNames;  // 20261014 ZJH 轴名
 #ifdef QUARTZ_FAKE_MOTION_TEST_DEVICES     // 20261031 ZJH 编译条件：带用例设备的演示插件（骨架里剥掉）
     bool                bBroken = false;   // 20261014 ZJH Q11b 评审 B-I5 用例设备 broken：读位置 / 读状态必失败（核「读不出」那条路）
 #endif

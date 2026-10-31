@@ -5,7 +5,7 @@
 #include "CameraSupervisor.h"   // 20260905 ZJH S2-b Task 2：m_pSupervisor 的完整类型；StateFn 出现在 setCameraLinkCallback 的公开签名里，也需要完整类型
 #include "Frame.h"   // 20260903 ZJH Ruling 15：FanoutTarget 直接点名 abi::TriggerSource，不指望靠 RunRecord.h 传递可见
 #include "FrameClock.h"        // 20260909 ZJH U1-e A：m_mapClocks 里 unique_ptr 的被指类型，析构点在本头文件的隐式析构里，需要完整类型
-#include "FrameArrivalBoard.h" // 20261014 ZJH Q10c-T2：帧到达通知（m_pArrivals 的被指类型）
+#include "FrameArrivalBoard.h"  // 20261014 ZJH Q10c-T2：帧到达通知（m_pArrivals 的被指类型）
 #include "ICamera.h"            // 20260904 ZJH Task 6：m_mapCameras/camera() 现在认接口，不再认 SimCamera 具体类型
 #include "IRunPersist.h"        // 20260927 ZJH ① 结果落库：落盘出口的纯虚接口（实现在 10应用/存储，宿主不注入）
 #include "IoDevice.h"           // 20260929 ZJH M9 C6b：m_mapIo 里 unique_ptr 的被指类型
@@ -437,7 +437,7 @@ private:
     bool                                                         m_bInTeardownHook = false;  // 20261031 ZJH 正在调拆工位钩子（重入闸）
     quint64                                                      m_nBuildGeneration = 0;   // 20261006 ZJH BV 对位评审 F2：装配代次（build 开头加一，只在控制线程读写）
     int                                                          m_nHalconReserved = 0;    // 20261029 ZJH 审核 A6-3：非工位 HALCON 线程预留（组合根设；只在控制线程读写）
-    int                                                          m_nLastHalconThreads = 0; // 20261029 ZJH 审核 A6-3：上一次 build 给每条工位线程的预算
+    int                                                          m_nLastHalconThreads = 0;  // 20261029 ZJH 审核 A6-3：上一次 build 给每条工位线程的预算
 };
 
 }

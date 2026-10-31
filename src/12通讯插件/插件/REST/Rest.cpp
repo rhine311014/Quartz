@@ -38,7 +38,7 @@ constexpr ULONGLONG kSendStallMs = 30000;        // 20261020 ZJH 评审 A-I2：�
 constexpr ULONGLONG kCloseGraceMs = 2000;        // 20261020 ZJH 发完最后一个应答后等对端关多久，过了强关
 constexpr std::size_t kMaxClosing = 64;          // 20261020 ZJH 评审 A-I2：正在关的连接最多留多少个（再多的直接 RST）
 constexpr ULONGLONG kRejectLogMs = 10000;        // 20261020 ZJH 评审 A-I2：满员拒绝的日志多久汇总一条
-constexpr std::size_t kMaxInBytes = 1024 * 1024; // 20261020 ZJH 一个连接收到还没处理的字节上限（挂起时对端还在灌：断开）
+constexpr std::size_t kMaxInBytes = 1024 * 1024;  // 20261020 ZJH 一个连接收到还没处理的字节上限（挂起时对端还在灌：断开）
 constexpr std::size_t kSoftOutBytes = 1024 * 1024;   // 20261020 ZJH 评审 A-I4：应答积压超过这个先不处理后面的请求（背压；断开只交给发送停滞时限）
 constexpr int kMaxRequestsPerRound = 32;         // 20261020 ZJH 评审 A-M1：一个连接一轮最多处理多少个请求（剩下的下一轮接着）
 constexpr int kMaxReadsPerRound = 16;            // 20261020 ZJH 一个连接一轮最多读几次（对端一直灌也出得来）
@@ -63,7 +63,7 @@ struct Conn {
     bool               bWaitKeepAlive = true;    // 20261020 ZJH 挂起的那个请求要不要留连接
     bool               bWaitHead = false;        // 20261020 ZJH 挂起的那个请求是不是 HEAD
     bool               bContinueSent = false;    // 20261020 ZJH 正在收的这个请求已经回过 100 Continue
-    bool               bCloseAfterFlush = false; // 20261020 ZJH 发完就关（Connection: close / 坏请求）
+    bool               bCloseAfterFlush = false;  // 20261020 ZJH 发完就关（Connection: close / 坏请求）
     bool               bPeerClosed = false;      // 20261020 ZJH 对端关了发送方向：不再读，处理完收到的、发完就关
     bool               bDead = false;            // 20261020 ZJH 要关了（这一轮末尾 RST）
 };
@@ -80,7 +80,7 @@ struct RestInst {
     kit::InstanceConfig      cfg;                 // 20261020 ZJH 这一次起的配置
     ra::Settings             set;                 // 20261020 ZJH 设置
     ULONGLONG                nIdleMs = 60000;     // 20261020 ZJH 连接空闲多久关（参数 idleTimeoutSec）
-    ULONGLONG                nStartWaitMs = 3000; // 20261020 ZJH 开始作业的 POST 最多等多久的结论（参数 startWaitSec，取舍 E-e）
+    ULONGLONG                nStartWaitMs = 3000;  // 20261020 ZJH 开始作业的 POST 最多等多久的结论（参数 startWaitSec，取舍 E-e）
     bool                     bControl = false;    // 20261020 ZJH 授予了控制（没有：动作回 403）
     bool                     bWsa = false;        // 20261020 ZJH WSAStartup 过
     SOCKET                   hListen = INVALID_SOCKET;   // 20261020 ZJH 监听
@@ -167,7 +167,7 @@ void processRequests(RestInst* p, Conn& c) {
         // 20261031 ZJH 要关、在挂起、没数据、或积压太多时都先停下
         if (c.bDead || c.bCloseAfterFlush || c.nWaitAction != 0 || c.strIn.empty() || c.strOut.size() > kSoftOutBytes) return;
         rh::Request req;       // 20261020 ZJH 一个请求
-        std::size_t nUsed = 0; // 20261020 ZJH 它占的字节
+        std::size_t nUsed = 0;  // 20261020 ZJH 它占的字节
         int nStatus = 0;       // 20261020 ZJH 坏请求该回的状态码
         std::string strWhy;    // 20261020 ZJH 坏在哪
         bool bContinue = false;   // 20261020 ZJH 头收全了、带 Expect: 100-continue、体还没到

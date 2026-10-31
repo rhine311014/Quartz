@@ -244,7 +244,7 @@ CommBanner commBannerOf(const CommUiValidation& v, const QString& strApplyError)
     // 20261031 ZJH 消息条的一行加它的严重程度
     struct Line {
         int     nRank;   // 20261020 ZJH 严重程度
-        QString strText; // 20261020 ZJH 一行
+        QString strText;  // 20261020 ZJH 一行
     };
     QVector<Line> vec;   // 20261020 ZJH 全部行
     if (!strApplyError.isEmpty()) vec.push_back({3, strApplyError});   // 20261020 ZJH 写回被拒：放第一行

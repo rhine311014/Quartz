@@ -821,7 +821,7 @@ void configSep4ObjectVirtual(AlignEngineRig& rig, int nObjMode) {
     REQUIRE(rig.prepareStore());
     REQUIRE(rig.editProduct(0, [nObjMode](AlignProduct& p) {
         p.positionVirtual.bObjectEnable = true;   // 20261007 ZJH 对象侧开
-        p.positionVirtual.nObjectMode = nObjMode; // 20261007 ZJH 模式
+        p.positionVirtual.nObjectMode = nObjMode;  // 20261007 ZJH 模式
         p.size.dObjectL1 = 100.0;                 // 20261007 ZJH 尺寸为正（Case3 参数校验不先拦）
         p.size.dObjectW1 = 50.0;                  // 20261007 ZJH 对象宽
         p.size.dTargetL2 = 100.0;                 // 20261007 ZJH 目标长

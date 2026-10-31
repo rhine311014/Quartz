@@ -1220,7 +1220,7 @@ TouchOptions touchOptionsFrom(const QVariantMap& curParams, double dPickRadiusPx
     TouchOptions opt;                                          // 20261012 ZJH 缺省：边对、σ 1
     opt.dPickRadiusPx = dPickRadiusPx;                         // 20261012 ZJH 宿主按缩放换算好的拾取半径
     opt.dSearchHalfPx = dSearchHalfPx;                         // 20261012 ZJH 宿主给的局部窗口半宽
-    opt.strCaliperMode = curParams.value(kKeyMode).toString(); // 20261012 ZJH 卡尺模式（别的工具没有这个键：空串 = 缺省）
+    opt.strCaliperMode = curParams.value(kKeyMode).toString();  // 20261012 ZJH 卡尺模式（别的工具没有这个键：空串 = 缺省）
     bool bOk = false;                                          // 20261012 ZJH σ 读得出数
     const double dSigma = curParams.value(kKeySigma).toDouble(&bOk);         // 20261031 ZJH 读工具当前的 σ
     if (bOk && std::isfinite(dSigma) && dSigma > 0.0) opt.dSigma = dSigma;   // 20261012 ZJH 合法才用（量测时还会夹到工具的取值范围）
@@ -1406,7 +1406,7 @@ TouchProposal touchPropose(const HalconCpp::HImage& hoImage, TouchTool eTool, do
         case TouchTool::ShapeMatch:  // 20261031 ZJH 形状匹配
         case TouchTool::NccMatch:    // 20261031 ZJH 灰度匹配
         case TouchTool::DeformMatch: return detail::proposeMatch(img, eTool, dRow, dCol, opt);   // 20261021 ZJH 三个匹配
-        case TouchTool::BarCode: return detail::proposeBarCode(img, dRow, dCol, opt); // 20261021 ZJH 一维码
+        case TouchTool::BarCode: return detail::proposeBarCode(img, dRow, dCol, opt);  // 20261021 ZJH 一维码
         case TouchTool::DataCode: return detail::proposeDataCode(img, dRow, dCol, opt);   // 20261021 ZJH 二维码
         case TouchTool::Ocr: return detail::proposeOcr(img, dRow, dCol, opt);         // 20261021 ZJH OCR
         case TouchTool::ColorClass:                                                   // 20261021 ZJH Q16c 上面已按整张彩图分派

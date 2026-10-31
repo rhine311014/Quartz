@@ -1,7 +1,7 @@
 // 20261005 ZJH 由 scripts/new_tool.ps1 从 00模板 生成（粗定位 / BvRoughLocate），对位 P1-5a 改写为 BV 粗定位的参数类
 #pragma once
 #include "BvRoughModel.h"   // 20261005 ZJH 模板数据模型与参数互转（06检测工具/00公共）
-#include "BvImageTransferModel.h" // 20261007 ZJH P2-4b 位置的取图变换参数（06检测工具/00公共；评审 Minor 6：参数头只用 QtCore 那一半）
+#include "BvImageTransferModel.h"  // 20261007 ZJH P2-4b 位置的取图变换参数（06检测工具/00公共；评审 Minor 6：参数头只用 QtCore 那一半）
 #include "ParamSet.h"
 #include "ParamSpec.h"
 #include <QJsonObject>

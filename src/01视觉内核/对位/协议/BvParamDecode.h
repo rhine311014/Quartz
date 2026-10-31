@@ -114,7 +114,7 @@ struct BvAlignFamilyParams {
     int nExProductIndex = 0;         // 20261005 ZJH 扩展号（缺省 0）
     int nTarFixOffsetIndex = 0;      // 20261005 ZJH 目标固定补偿号（缺省 0）
     int nStartCandidate = 0;         // 20261005 ZJH 起始候补 = P2−1（只有 FAAC / FXYA 有；规则 S 由执行体再套）
-    bool bBenchAndTarFixUsed = true; // 20261005 ZJH FXYA 把下料补偿号与目标固定补偿号丢弃（03 §2.20）
+    bool bBenchAndTarFixUsed = true;  // 20261005 ZJH FXYA 把下料补偿号与目标固定补偿号丢弃（03 §2.20）
 };
 // 20261005 ZJH eCmd ∈ {FACO, FALG, FAAL, FVAL, FAAC, FXYA}；其它指令返回 false
 bool bvDecodeAlignFamily(BvCmd eCmd, const std::array<int, 5>& anP, const BvAlignFamilyOptions& opts, BvAlignFamilyParams* pOut);

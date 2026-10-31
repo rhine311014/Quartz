@@ -32,7 +32,7 @@ struct RegionView {
     QString               strShapeKey;      // 形状枚举参数的键；空 = 这个算子不给选形状（下拉整行隐藏）
     QStringList           lstShapeText;     // 下拉的显示文字（算子给的中文名）
     QVariantList          lstShapeValue;    // 与上面一一对应的存储值（形状名）
-    int                   nShapeIndex = -1; // 当前值在 lstShapeValue 里的下标；-1 = 当前值不在表里（方案手改坏了）
+    int                   nShapeIndex = -1;  // 当前值在 lstShapeValue 里的下标；-1 = 当前值不在表里（方案手改坏了）
     QVector<RegionRoiRow> vecRois;          // 当前可见的 Roi 行，保持算子声明的顺序
 };
 

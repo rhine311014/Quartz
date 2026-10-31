@@ -1,7 +1,7 @@
 // 20261005 ZJH BetterVision 对位复刻 P1-3（A 阶段）：对位运行数据文件的文件头与原子读写（约定见 AlignDataFile.h）
 #include "AlignDataFile.h"
 #include <QCoreApplication>   // QCoreApplication::translate：报错原因在产生处翻译
-#include <QCryptographicHash> // 文件指纹的内容哈希
+#include <QCryptographicHash>  // 文件指纹的内容哈希
 #include <QDateTime>          // 文件指纹的修改时间
 #include <QDir>               // QDir::mkpath：建父目录；目录逐项删除
 #include <QFile>              // 读文件
@@ -172,7 +172,7 @@ bool alignRemoveTree(const QString& strPath, QString* pErr) {
         if (QFile::remove(strPath)) {                                         // 20261005 ZJH 直接删
             return true;                                                      // 20261005 ZJH 成功
         }
-        QFile::setPermissions(strPath, QFile::ReadOwner | QFile::WriteOwner); // 20261005 ZJH 只读文件先去掉只读再试一次
+        QFile::setPermissions(strPath, QFile::ReadOwner | QFile::WriteOwner);  // 20261005 ZJH 只读文件先去掉只读再试一次
         if (QFile::remove(strPath)) {                                         // 20261005 ZJH 再删
             return true;                                                      // 20261005 ZJH 成功
         }

@@ -21,7 +21,7 @@ bool alignDisplayStationsOf(const QJsonObject& alignSegment, int nIndex, QString
         const QJsonObject oPos = arrPos.at(i).toObject();                          // 20261007 ZJH 一个位置
         const QString strStation = oPos.value(QStringLiteral("station")).toString();   // 20261007 ZJH 它的工位
         if (strStation.isEmpty()) continue;                                        // 20261007 ZJH 没映射
-        mapByPos.insert(oPos.value(QStringLiteral("index")).toInt(i), strStation); // 20261007 ZJH 缺 index 按数组下标
+        mapByPos.insert(oPos.value(QStringLiteral("index")).toInt(i), strStation);  // 20261007 ZJH 缺 index 按数组下标
     }
     QStringList lst;   // 20261007 ZJH 去重后的工位（共用一个工位的几个位置只列一次）
     // 20261031 ZJH 按位置号顺序去重收工位

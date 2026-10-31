@@ -15,7 +15,7 @@
 #include <algorithm>     // 20260929 ZJH P5e-3：规则页放宽右栏（std::min / std::max）
 #include <limits>        // 20260928 ZJH ⑤b P6b：重新归位定不出间距时容差给无穷大
 #include <utility>       // 20260928 ZJH ⑤b P6b：std::exchange（取走在途的穴位派工）
-#include "ProfileChart.h" // 20260915 ZJH U-06：设定页下方的幅值曲线
+#include "ProfileChart.h"  // 20260915 ZJH U-06：设定页下方的幅值曲线
 #include <QHBoxLayout>   // 20260925 ZJH A6：底部一行（胶囊 + 提示行）
 #include <QJsonArray>    // 20260914 ZJH M1-T4：extra["outputs"] 是字段名数组
 #include "AppSettings.h"   // 20260914 ZJH M1-T4（D3）：改参后是否自动运行到此
@@ -54,15 +54,15 @@
 #include <QTabWidget>   // 20260914 ZJH M1-T5：右栏「设定 | 判定」两页
 #include "ModelPage.h"     // 20260919 ZJH 用户 09-19：建模主线页
 #include "NodeRail.h"      // 20260921 ZJH 用户 09-21：左侧节点栏，换节点不关窗
-#include "TemplateList.h" // 20260920 ZJH 用户 09-20：多模板清单的纯逻辑（解析/规范序列化/校验）
+#include "TemplateList.h"  // 20260920 ZJH 用户 09-20：多模板清单的纯逻辑（解析/规范序列化/校验）
 
 #include <QInputDialog>   // 20260920 ZJH 多模板：重命名用的小输入框
 #include <QLineEdit>      // 20260920 ZJH QInputDialog::getText 的 EchoMode 参数要它的完整定义
 #include "ModelSetup.h"    // 20260919 ZJH 主线的纯逻辑（哪一步做完了、默认框多大）
 #include "ModelSuggest.h"  // 20260919 ZJH P3 自动建议（对标 MERLIC easyTouch）
 #include "ModelHealth.h"   // 20260919 ZJH 模型区体检（大恒 QShapeModelTeachWidget 那一手的加强版）
-#include "StandardShape.h" // 20260919 ZJH 标准形状建模（对标创科「标准形状…」）
-#include "TemplateBundle.h"// 20260919 ZJH 模板存/装载（三家都有）
+#include "StandardShape.h"  // 20260919 ZJH 标准形状建模（对标创科「标准形状…」）
+#include "TemplateBundle.h"  // 20260919 ZJH 模板存/装载（三家都有）
 #include <QCheckBox>    // 20260914 ZJH M1-T4：设定页「显示专家参数」
 #include <QTimer>       // 20260914 ZJH M1-T4：改参去抖自动运行到此
 #include <QVBoxLayout>

@@ -270,7 +270,7 @@ bool AlignEngine::applyTemplateExposure(MarkSide eSide, int nPos, int nCand, boo
     }
     PosExposure exp;                        // 20261005 ZJH 下发内容
     exp.nPosition = nPos;                   // 20261005 ZJH 位置
-    exp.strStation = positionStation(nPos); // 20261005 ZJH 工位
+    exp.strStation = positionStation(nPos);  // 20261005 ZJH 工位
     exp.bShutter = sh.bShutterEnable;       // 20261005 ZJH 开 = 表值；关 = 相机基准
     exp.dShutterMs = sh.dShutterMs;         // 20261005 ZJH 曝光（ms）
     exp.bGain = sh.bGainEnable;             // 20261005 ZJH 开 = 表值；关 = 相机基准

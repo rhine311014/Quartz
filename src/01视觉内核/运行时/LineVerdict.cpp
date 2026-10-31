@@ -12,7 +12,7 @@ namespace quartz::vision {
 // 20261031 ZJH 开新的一段：换参与工位与时限，清空在等的、已判的与累计，锁外通知界面
 void LineVerdictHub::reset(const QStringList& lstStations, qint64 nTimeoutUs) {
     ResetFn fn;              // 20261026 ZJH 换段回调（锁内拷）
-    quint64 nGeneration = 0; // 20261026 ZJH 交出去的段号
+    quint64 nGeneration = 0;  // 20261026 ZJH 交出去的段号
     {
         QMutexLocker lock(&m_mutex);     // 20261026 ZJH 与工位线程的交记录互斥
         m_lstStations = lstStations;     // 20261026 ZJH 新的参与工位
@@ -106,7 +106,7 @@ LineVerdict LineVerdictHub::finishLocked(const Pending& p) {
     v.nPartNo = p.nPartNo;         // 20261026 ZJH 件号（按件号时）
     v.nCount = p.nCount;           // 20261026 ZJH 第几件（按计数时）
     v.bByCount = p.bByCount;       // 20261026 ZJH 按什么对的
-    v.nGeneration = m_nGeneration; // 20261026 ZJH 这一段
+    v.nGeneration = m_nGeneration;  // 20261026 ZJH 这一段
     for (const QString& strSt : m_lstStations) {   // 20261026 ZJH 按参与工位的顺序点名
         const auto it = p.mapOk.constFind(strSt);          // 20261026 ZJH 这个工位交了没有
         if (it == p.mapOk.cend()) v.lstMissing << strSt;   // 20261026 ZJH 没来

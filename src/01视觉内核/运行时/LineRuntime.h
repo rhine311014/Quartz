@@ -123,7 +123,7 @@ public:
     QString remoteSourcesText() const;
     bool    takenOver() const { return m_bTakenOver; }          // 20261015 ZJH 界面接管着
     QString takenOverBy() const { return m_strTakenBy; }        // 20261015 ZJH 谁接管的
-    TakeOverOrigin takeOverOrigin() const { return m_eOrigin; } // 20261015 ZJH 接管从哪来
+    TakeOverOrigin takeOverOrigin() const { return m_eOrigin; }  // 20261015 ZJH 接管从哪来
     // 20261015 ZJH 界面此刻能不能管生命周期（不受控，或已接管）；不能时 *pWhy 写原因
     bool    uiMayControl(QString* pWhy) const;
     // 20261015 ZJH 接管：要受控、不忙；已接管时直接成功（不改接管人）。成功记审计「接管产线」

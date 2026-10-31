@@ -73,7 +73,7 @@ private:
     std::shared_ptr<const Snapshot> m_pSnap;               // 20261012 ZJH 快照（prepare 换、拆工位清）
     std::atomic_bool m_bClosing{false};                    // 20261012 ZJH 正在拆工位：作业线程上的等待每片都看，看到就收场
     std::atomic_bool m_bNeverStop{false};                  // 20261012 ZJH 回起点那一下用的停止旗：恒假（拆工位时也要走完回起点）
-    std::atomic<quint64> m_nNextReqId{(quint64(1) << 48)}; // 20261012 ZJH 请求号（高位起，日志里一眼认出是体检发的）
+    std::atomic<quint64> m_nNextReqId{(quint64(1) << 48)};  // 20261012 ZJH 请求号（高位起，日志里一眼认出是体检发的）
 };
 
 }   // 20261012 ZJH namespace quartz::app

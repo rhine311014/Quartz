@@ -48,7 +48,7 @@ TEST_CASE("FlowCanvasModel: 连线写边、成环拒绝并给出环上节点、�
     CHECK_FALSE(m.connect(b, b, &strErr));            // 自环
     CHECK_FALSE(m.connect(a, b, &strErr));            // 重复
     QStringList lstCycle;
-    CHECK_FALSE(m.connect(c, a, &strErr, &lstCycle)); // 成环
+    CHECK_FALSE(m.connect(c, a, &strErr, &lstCycle));  // 成环
     CHECK(m.flow().edges.size() == 2);                // 未写入
     CHECK(lstCycle.contains(a)); CHECK(lstCycle.contains(b)); CHECK(lstCycle.contains(c));
     REQUIRE(m.removeNode(b));

@@ -179,7 +179,7 @@ int AlignEngine::positionVirtualMode(MarkSide eSide) const {
         return -1;  // 20261031 ZJH 按没开
     }
     bool bOk = false;                                                // 20261006 ZJH 当前品种取到没有
-    const AlignProduct product = effectiveProduct(m_nProduct, &bOk); // 20261006 ZJH 现取（BV 读 pCurProductData / 对位工具参数，FVPC 两边同写）
+    const AlignProduct product = effectiveProduct(m_nProduct, &bOk);  // 20261006 ZJH 现取（BV 读 pCurProductData / 对位工具参数，FVPC 两边同写）
     // 20261006 ZJH 取不到品种：按没开
     if (!bOk) {
         return -1;  // 20261031 ZJH 按没开
@@ -410,7 +410,7 @@ bool AlignEngine::teachSnapOne(int nPos, bool bVirtual, QString* pWhy) {
     // 20261006 ZJH FVOJ（VA:38390-38404）：当前品种没开虚拟对象就返回失败——读的是品种数据（现取），不受 D-149 锁存影响
     if (bVirtual) {
         bool bProdOk = false;                                                // 20261006 ZJH 取到没有
-        const AlignProduct product = effectiveProduct(m_nProduct, &bProdOk); // 20261006 ZJH 品种（存档 + 内存改动）
+        const AlignProduct product = effectiveProduct(m_nProduct, &bProdOk);  // 20261006 ZJH 品种（存档 + 内存改动）
         if (!bProdOk || !product.bVirtualObjectEnable) {                     // 20261031 ZJH 取不到品种或没开虚拟对象
             // 20261031 ZJH 记虚拟 Mark 设置失败
             return failWith(AlignErrCode::SetVirtualAlnFail, QCoreApplication::translate("AlignEngine", "当前品种没有开启虚拟对象 Mark"));
@@ -734,7 +734,7 @@ bool AlignEngine::teachSave(int nEx, const QVector<Vec2>& vecOffsets, QString* p
         return false;             // 20261031 ZJH 失败
     }
     bool bProdOk = false;                                                // 20261006 ZJH 取到没有
-    const AlignProduct product = effectiveProduct(m_nProduct, &bProdOk); // 20261006 ZJH 品种数据（现取，不受 D-149 锁存影响）
+    const AlignProduct product = effectiveProduct(m_nProduct, &bProdOk);  // 20261006 ZJH 品种数据（现取，不受 D-149 锁存影响）
     // 20261006 ZJH 品种没开虚拟对象：什么都不改、返回成功（VA:38772「if (TRUE == m_bVirtualObjectMarkEnable)」之外直接 return TRUE）
     if (!bProdOk || !product.bVirtualObjectEnable) {
         // 20261031 ZJH 日志说明没开虚拟对象，不改品种

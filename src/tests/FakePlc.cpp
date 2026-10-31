@@ -374,7 +374,7 @@ private:
             switch (eFail) {
                 case FailKind::Silent: break;                         // 不回
                 case FailKind::Drop:   out.bDrop = true; break;       // 断开
-                case FailKind::Nak:    out.resp = nakFor(req); break; // 拒绝应答
+                case FailKind::Nak:    out.resp = nakFor(req); break;  // 拒绝应答
             }
         }
         if (!bHandled && bSilent.load()) bHandled = true;   // 20260913 ZJH 收下不回：造超时

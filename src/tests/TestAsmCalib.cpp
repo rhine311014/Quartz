@@ -8,7 +8,7 @@
 //   ④ 定位噪声 σ = 0.05 px（D 步长 2°）：基准 Mark 的世界位置误差 ≤ 0.05 mm；
 //   ⑤ 镜像标定：像素 → 世界把图里的角度取反再加 φ（单点求解的角度靠它）。
 #include <doctest/doctest.h>
-#include "AlignHomography.h" // align::projectH：用标定把像素换世界
+#include "AlignHomography.h"  // align::projectH：用标定把像素换世界
 #include "AsmCalibCore.h"    // 被测：标定纯函数
 #include "AsmCapsule.h"      // 20261012 ZJH Q9b-T4 胶囊里的每台相机基准
 #include "AsmPipeline.h"     // 被测：像素 → 世界的镜像角度

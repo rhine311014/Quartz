@@ -56,7 +56,7 @@ struct ChannelConfig {
     int                  nConnectTimeoutMs = 1000;                  // 20261031 ZJH 单次连接尝试的超时，解析时钳到 50 到 2000
     // 20261005 ZJH BV 复刻 P1-2：多一种 "pcLinkBv"（基恩士上位链路 BV 口径，协议号 62 / 65）
     // 20261012 ZJH Q9a：多一种 "text"（机械手控制器的通用 TCP 文本协议，走 TextChannel，不走协议对象）
-    QString              strProtocol = QStringLiteral("modbusTcp"); // modbusTcp | modbusRtu | mc3e | pcLink | pcLinkBv | ascii | text
+    QString              strProtocol = QStringLiteral("modbusTcp");  // modbusTcp | modbusRtu | mc3e | pcLink | pcLinkBv | ascii | text
     int                  nRequestTimeoutMs = 1000;                  // 20261031 ZJH 一笔请求的超时，解析时钳到 50 到 2000
     QString              strAddrPrefix;  // 20261031 ZJH 地址前缀，整数地址补上它再交给协议
     quint8               nUnitId = 1;    // 20261031 ZJH Modbus 单元号（RTU 下就是从站地址）

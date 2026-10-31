@@ -103,7 +103,7 @@ private:
     QString                                         m_strRoot;    // 配方根
     AssemblerPositionPort                           m_port;       // 位置端口（全部装配工位共用）
     std::vector<std::unique_ptr<Slot>>              m_vecSlots;   // 在用的接线
-    std::vector<std::unique_ptr<Slot>>              m_vecRetired; // 拆下来的接线：留到下一次 build（上一代运行器拆掉之后）才放，防在跑的工步拿着悬空指针
+    std::vector<std::unique_ptr<Slot>>              m_vecRetired;  // 拆下来的接线：留到下一次 build（上一代运行器拆掉之后）才放，防在跑的工步拿着悬空指针
     QHash<QString, std::shared_ptr<assembly::AsmSceneRenderer>> m_mapScenes;   // prepare 建的虚拟场景（build 接给仿真平台）
     SolutionAssembler*                              m_pSa = nullptr;   // 挂了钩子的装配器
     QStringList                                     m_lstWarn;    // 告警（读坏的引擎变量 / 标定等）

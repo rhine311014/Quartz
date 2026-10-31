@@ -159,7 +159,7 @@
 #include "RecipeDiffPanel.h"     // 20261027 ZJH P2-h1：页右栏的对比表
 #include "WindowDepthProbe.h"    // 20261027 ZJH P2-h1：窗口层级量尺
 #include "SystemSettingsPage.h"   // 20261027 ZJH P2-h2 被测：系统设置页
-#include "StorageSettingsPanel.h" // 20261027 ZJH P2-h2：存储一节
+#include "StorageSettingsPanel.h"  // 20261027 ZJH P2-h2：存储一节
 #include "UserManagerPanel.h"     // 20261027 ZJH P2-h2：用户一节
 #include "UserStore.h"            // 20261027 ZJH P2-h2：用户一节的用户表
 #include "LoginDialog.h"          // 20261029 ZJH 审核 A8-7 被测：登录框失败记审计、连错递增延时
@@ -660,7 +660,7 @@ void typeIntoLine(QLineEdit* pEdit, const QString& strText) {
     for (const QChar ch : strText) {
         QKeyEvent evPress(QEvent::KeyPress, Qt::Key_unknown, Qt::NoModifier, QString(ch));     // 20261012 ZJH 按下：带这个字
         QCoreApplication::sendEvent(pEdit, &evPress);
-        QKeyEvent evRelease(QEvent::KeyRelease, Qt::Key_unknown, Qt::NoModifier, QString(ch)); // 20261012 ZJH 抬起
+        QKeyEvent evRelease(QEvent::KeyRelease, Qt::Key_unknown, Qt::NoModifier, QString(ch));  // 20261012 ZJH 抬起
         QCoreApplication::sendEvent(pEdit, &evRelease);
     }
 }
@@ -9966,7 +9966,7 @@ int scenarioSpcCompare() {
     const QTableWidgetItem* pFlat = pTable->item(0, 5);     // 20261029 ZJH 1 号穴（全同值）的判异格
     const QTableWidgetItem* pVaried = pTable->item(1, 5);   // 20261029 ZJH 2 号穴（有波动、已冻结）的判异格
     const QString strFlat = pFlat ? pFlat->text() : QString();       // 20261029 ZJH 全同值那一穴写的
-    const QString strVaried = pVaried ? pVaried->text() : QString(); // 20261029 ZJH 有波动那一穴写的
+    const QString strVaried = pVaried ? pVaried->text() : QString();  // 20261029 ZJH 有波动那一穴写的
     expect(strFlat.contains(QStringLiteral("基线没有波动")) && strFlat.contains(QStringLiteral("暂不判异")),
            "a cavity whose baseline has no variation says so in the rule column", strFlat);
     expect(strVaried == QStringLiteral("—"), "a frozen cavity with no rule firing still shows a dash", strVaried);
@@ -10071,7 +10071,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("exitcode")) nRc = scenarioExitCode();           // 20261026 ZJH 收尾自测：非零退出码
     else if (strScenario == QStringLiteral("exitrace")) nRc = scenarioExitRace();           // 20261026 ZJH 收尾自测：放大 10-26 的卡死条件
     else if (strScenario == QStringLiteral("fitscreen")) nRc = scenarioFitScreen();         // 20261029 ZJH P3 终审修 F1：顶栏与窗口不出屏
-    else if (strScenario == QStringLiteral("previewswitch")) nRc = scenarioPreviewSwitch(); // 20261029 ZJH 审核 S8：预览态切工位先还相机
+    else if (strScenario == QStringLiteral("previewswitch")) nRc = scenarioPreviewSwitch();  // 20261029 ZJH 审核 S8：预览态切工位先还相机
     else if (strScenario == QStringLiteral("limitstation")) nRc = scenarioLimitStation();   // 20261029 ZJH 审核 S9：改限的工位在登录框之前钉住
     else if (strScenario == QStringLiteral("popoutfreeze")) nRc = scenarioPopOutFreeze();   // 20261029 ZJH 审核 A7-6：单帧态弹出不动主网格
     else if (strScenario == QStringLiteral("deviceio")) nRc = scenarioDeviceIo();           // 20261029 ZJH 审核 A7-4：IO 输出按钮的槽里不当场删右栏

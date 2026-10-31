@@ -166,7 +166,7 @@ private:
     int                           m_nLastRecipeNo = 0;       // 20261020 ZJH 上一次看到的准备配方号（发 RecipePrepared / Unprepared 用）
     QString                       m_strRecipeKey;            // 20261020 ZJH Q15d：上一次的配方号与名字（变了发 RecipesChanged；准备着没有不算）
     int                           m_nRemoteHold = 0;         // 20261020 ZJH 改实例途中：受控位先不算
-    bool                          m_bChangedPending = false; // 20261020 ZJH 排着一个 instancesChanged
+    bool                          m_bChangedPending = false;  // 20261020 ZJH 排着一个 instancesChanged
     quint64                       m_nActionsArrived = 0;     // 20261020 ZJH 到了界面线程的动作数（只给用例）
 };
 

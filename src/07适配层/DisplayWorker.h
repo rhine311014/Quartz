@@ -33,7 +33,7 @@ struct DisplayOutletStats {
     quint64 nIn = 0;          // 收到多少条
     quint64 nOut = 0;         // 产出多少条
     quint64 nDropped = 0;     // 被后来者覆盖掉、根本没轮到处理的
-    quint64 nPassThrough = 0; // 没帧可缩（桥丢了像素）或出口关着，原样放行
+    quint64 nPassThrough = 0;  // 没帧可缩（桥丢了像素）或出口关着，原样放行
     quint64 nFailed = 0;      // 降采样失败
     qint64  nP50Us = 0, nP95Us = 0, nP99Us = 0, nMaxUs = 0;   // 降采样耗时
 };

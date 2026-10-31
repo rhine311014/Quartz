@@ -26,7 +26,7 @@ enum class AlignFieldKind {
     Enum,     // 20261005 ZJH 下拉（vecEnum：值 → 显示名）
     Text,     // 20261005 ZJH 文本框
     Channel,  // 20261005 ZJH PLC 通道下拉（方案 comm 段里的通道名，可手填）
-    ReadOnly, // 20261005 ZJH 只读显示（工位名、BV 序号这类改了会让数据目录对不上的键）
+    ReadOnly,  // 20261005 ZJH 只读显示（工位名、BV 序号这类改了会让数据目录对不上的键）
 };
 
 // 20261005 ZJH 一个字段怎么摆

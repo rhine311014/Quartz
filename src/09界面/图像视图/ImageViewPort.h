@@ -31,7 +31,7 @@ public:
 
     virtual void showRecord(const RecordView& view) = 0;   // 节流器每 100 ms 一条
     virtual void clear() = 0;                               // 切到没出过记录的工位时清屏（终审 C2）
-    virtual void setNodeFilter(const QString& strNode) = 0; // 空串 = 画全部节点的图元
+    virtual void setNodeFilter(const QString& strNode) = 0;  // 空串 = 画全部节点的图元
     virtual void setFrozen(bool bFrozen) = 0;               // 单帧步进
     virtual bool frozen() const = 0;                        // 20261031 ZJH 当前是否冻结在单帧上
     virtual void fitToWindow() = 0;  // 20261031 ZJH 缩放到整幅图正好装进控件

@@ -4,7 +4,7 @@
 #include "LoginThrottle.h"     // 20261029 ZJH 审核 A8-7：连错递增延时（与登录框共用一份）
 #include "PasswordPolicy.h"    // 20261027 ZJH 弱口令判据与新口令规矩（同登录框、改口令框）
 #include "PermGuard.h"
-#include "ProtectionDialogs.h" // 20261027 ZJH 方案闸：按框里输的口令解锁
+#include "ProtectionDialogs.h"  // 20261027 ZJH 方案闸：按框里输的口令解锁
 #include "Theme.h"             // 20261027 ZJH 坏消息红字
 #include "ThemedWidgets.h"     // 20261028 ZJH P3-h：接管的说明收进 ⓘ（withInfoTip）
 #include "UserStore.h"

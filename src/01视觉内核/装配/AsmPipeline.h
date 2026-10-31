@@ -4,7 +4,7 @@
 //   闭环对位、复检、重放都调这同一套；computeAssembly 是五步的组合（Q1 的用例与性能闸门照用）。
 // 数据在步与步之间用结构体传：点号升序、目标对象等长；a0（输出基准轴位）显式放在世界点里（Q1 是隐式取「最后一个对象」）。
 #include "AsmCompute.h"   // AsmPointIn、AsmComputeIn、AsmComputeOut、AsmErr
-#include "AsmCalibCore.h" // 20261011 ZJH Q2a-T5 本轮上下文里的标定走位与求解结果
+#include "AsmCalibCore.h"  // 20261011 ZJH Q2a-T5 本轮上下文里的标定走位与求解结果
 #include "AsmPick.h"      // 20261013 ZJH Q9c-T3 本轮上下文里的料坐标系与示教
 #include "AlignIterate.h"  // align::AlignPrecision
 #include "AlignSpecialOffset.h"  // align::EightShapeParam
@@ -128,8 +128,8 @@ AsmErr asmStageOut(const align::StageParam& stage, const align::Axis3& axisA, co
 struct AsmLoopReplyAxes {
     align::Axis3 axis;              // 回复的虚拟轴位
     AsmStageOut  stage;             // 实轴目标（bHasStage 真时有效）
-    bool         bHasStage = false; // 有实轴目标
-    bool         bFellBack = false; // 收敛在允许转角边上：退回了最后一次下发的目标
+    bool         bHasStage = false;  // 有实轴目标
+    bool         bFellBack = false;  // 收敛在允许转角边上：退回了最后一次下发的目标
 };
 // 参数: axisLast - 最后一次算出的目标 A；bConverged - 闭环收敛了；bHaveSent / axisSent - 下发过没有、最后一次下发的目标
 AsmLoopReplyAxes asmLoopReplyAxes(const align::StageParam& stage, const align::Axis3& axisLast, bool bConverged, bool bHaveSent, const align::Axis3& axisSent);

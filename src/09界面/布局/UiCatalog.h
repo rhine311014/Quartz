@@ -63,7 +63,7 @@ struct UiKindSpec {
     QString     strIcon;            // 20261019 ZJH 图标键（设计页按它画小图标；运行时不用）
     QSize       szDefault;          // 20261019 ZJH 从控件库插入时的尺寸（设计像素）
     QSize       szMin;              // 20261019 ZJH 编辑时不许小于它（读文件不按它拒，见取舍 T1-c）
-    bool        bSingleton = false; // 20261019 ZJH 内建面板：每个视图至多一个，编号 = 种类
+    bool        bSingleton = false;  // 20261019 ZJH 内建面板：每个视图至多一个，编号 = 种类
     bool        bImage = false;     // 20261019 ZJH 图像类：里面是原生 HALCON 窗口，盖在上面的控件运行时被挡（R2 ②）
     bool        bData = false;      // 20261019 ZJH 数据类：被上面的控件压住要提示（R2 ①）
     QVector<UiPropSpec> vecProps;   // 20261019 ZJH 属性表（顺序即属性面板里的顺序）

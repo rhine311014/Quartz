@@ -95,7 +95,7 @@ private:
         bool bOk = true;                             // 读成没有（坏文件 / 打不开 = 假：下次照读）
         int nHits = 0;                               // 20261015 ZJH 记下之后连续命中几次（满 kMaxHits 强制重读）
         QString strEntryKey;                         // 20261029 ZJH 全仓审核：读时核的条目键（命中要求相同）
-        QVector<vision::TemplateVersion> vecVersions; // 读出的版本表
+        QVector<vision::TemplateVersion> vecVersions;  // 读出的版本表
         QJsonObject last;                            // 读出的最近一次回测
         QString strErr;                              // 读坏时的原因
     };

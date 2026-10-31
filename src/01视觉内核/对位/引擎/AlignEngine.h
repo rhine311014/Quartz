@@ -36,7 +36,7 @@
 #include "AlignConfig.h"        // AlignWorkstationConfig、AlignSystemConfig
 #include "AlignDataStore.h"     // 运行数据的唯一读写方
 #include "AlignEngineTypes.h"   // 错误码、选项、状态快照
-#include "AlignSpecialOffset.h" // 20261006 ZJH P2-2a BenchOffsetSource：居中基准偏差取 C 还是 O
+#include "AlignSpecialOffset.h"  // 20261006 ZJH P2-2a BenchOffsetSource：居中基准偏差取 C 还是 O
 #include "BvLink.h"             // 协议语义层
 #include "BvParamDecode.h"      // P 参数解码
 #include "IManualPickPort.h"    // 20261006 ZJH P2-2b 手动选点端口
@@ -238,7 +238,7 @@ private:
     void executeCommand(const BvCommand& cmd);       // 20261005 ZJH 一条指令：日志 → 分派 → 收尾复位 → 状态
     void dispatchNormal(const BvCommand& cmd);       // 20261005 ZJH 表内 PLC 指令分派
     void handleSilentClass(const BvCommand& cmd);    // 20261005 ZJH 未知 / 已注释 / 视觉主动 / 握手前：只清触发（已清）、按类报警
-    void handleNotImplemented(const BvCommand& cmd); // 20261005 ZJH 未实现的表内指令：按未知处理并注明
+    void handleNotImplemented(const BvCommand& cmd);  // 20261005 ZJH 未实现的表内指令：按未知处理并注明
 
     // ---------------------------------------------------------------- 管理族（AlignEngineManage.cpp）
     // 20261005 ZJH 执行体签名一律 (const BvCommand&)：分派走成员函数指针表，不用写全 70 多个枚举值的 switch
@@ -526,8 +526,8 @@ private:
     static QString signedText(qint64 n);                  // 20261005 ZJH 译文日志里的带号整数（"+5000" / "-5000" / "+0"，S-LOG-02）
     void publishStatus();                                 // 20261005 ZJH 刷新状态快照并通知监听
     QString positionStation(int nPos) const;              // 20261005 ZJH 位置 → Quartz 工位名（没映射为空）
-    QString positionNode(int nPos, MarkSide eSide) const; // 20261005 ZJH 位置 → 目标 / 对象节点名（没映射为空）
-    int positionNum() const { return m_ws.nPositionNum; } // 20261005 ZJH 位置数 N
+    QString positionNode(int nPos, MarkSide eSide) const;  // 20261005 ZJH 位置 → 目标 / 对象节点名（没映射为空）
+    int positionNum() const { return m_ws.nPositionNum; }  // 20261005 ZJH 位置数 N
 
     // ---------------------------------------------------------------- 依赖与配置（构造后不变）
     const AlignWorkstationConfig m_ws;     // 20261005 ZJH 结构配置
@@ -585,7 +585,7 @@ private:
     int m_nMultiTargetIndex = 0;             // 20261005 ZJH 粘滞：多目标号（20261006 ZJH P2-2a 起按指令设，[0,8)）
     // 20261006 ZJH P2-2a：扩展槽（1 + 扩展数 组；没开扩展为空）与多目标槽（8 组；没开多目标为空），落盘进 SearchData（S-SNP-13）
     QVector<AlignSearchExSlots> m_vecEx;              // 20261006 ZJH 扩展槽（对象槽 axisPlatform = 每轮交给对位库的轴位）
-    QVector<AlignSearchMultiTarget> m_vecMultiTarget; // 20261006 ZJH 多目标槽
+    QVector<AlignSearchMultiTarget> m_vecMultiTarget;  // 20261006 ZJH 多目标槽
     QVector<AlignSearchSlot> m_vecCrossBench;         // 20261006 ZJH 居中十字（BV m_mpCrossBenchMarkImagePos：对象拍照附带图像中心，不落盘）
     QVector<Vec2> m_vecLastImageSize;                 // 20261006 ZJH 各位置最近一次取到的图像宽高（0 = 还没取过；分离时十字用，BV m_vImageSearch）
     bool m_bInternalCmd = false;                      // 20261006 ZJH 当前在执行的是内部指令（一律不回复，S-SNP-09）
@@ -612,7 +612,7 @@ private:
     quint64 m_nMmvaCount = 0;                // 20261005 ZJH 累计下发的 MMVA 次数（状态快照，用例数动作）
     int m_nLastReportTimes = 0;              // 20261005 ZJH 最近一次对位记下的「次数」（过程信息口径）
     int m_nCheckTargetDistanceIndex = 0;     // 20261005 ZJH 码 19 / 20 时置的目标距离索引（影响分离时的缺省填充）
-    QHash<int, ProductOverlay> m_mapOverlay; // 20261005 ZJH 品种在内存里还没存盘的改动（FALL / FALC）
+    QHash<int, ProductOverlay> m_mapOverlay;  // 20261005 ZJH 品种在内存里还没存盘的改动（FALL / FALC）
     CommandCtx m_cmd;                        // 20261005 ZJH 当前指令的执行记录
     AlignProduct m_prodCmd;                  // 20261005 ZJH 本条指令开始时的当前品种（含未存盘改动；productAvailable 写）
     QSet<int> m_setDropFrame;                // 20261005 ZJH 下一次采图要先丢一帧的位置（QZ-23 选项；searchOnce 用掉即清）

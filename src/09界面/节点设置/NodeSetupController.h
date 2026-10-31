@@ -199,7 +199,7 @@ private:
     // ---- 掩模/负区域编辑会话 + 检视模式的进行中状态 ----
     RegionEditSession m_session;         // active()==false 时没有进行中的区域会话
     HalconCpp::HImage m_hoSessionRef;    // 会话底图（算初始图形的中心/半径用）
-    QString           m_strSessionShape; // 「新图形」时选的形状，「加入」时按它转区域
+    QString           m_strSessionShape;  // 「新图形」时选的形状，「加入」时按它转区域
     // 20260919 ZJH 「这一笔是加还是擦」。onRegionErase 置位 → endRoiEdit(true) 同步走到 onRoiEdited
     // 的会话分支 → 那里按它选模式并**立刻复位**。为什么用一个一次性标志而不是给 onRoiEdited 加参数：
     // 那个槽接的是视图的 roiEdited 信号（签名固定，且同一个槽还服务普通 ROI 编辑那条路），

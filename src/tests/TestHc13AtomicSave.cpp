@@ -49,7 +49,7 @@ void clobber(const QString& strPath, const QByteArray& bytes) {
 void truncateHalf(const QString& strPath) {
     const QByteArray ba = readAll(strPath);   // 20261021 ZJH 原内容
     REQUIRE(ba.size() > 10);                  // 20261021 ZJH 夹具前提：有内容
-    clobber(strPath, ba.left(ba.size() / 2)); // 20261021 ZJH 留前一半
+    clobber(strPath, ba.left(ba.size() / 2));  // 20261021 ZJH 留前一半
 }
 
 // 20261021 ZJH 一份最小流程骨架（一个工位、两个真算子节点），同 TestRecipeDoc 的夹具

@@ -19,7 +19,7 @@ struct SupervisedCamera {
     QString                        strName;            // 20261031 ZJH 相机名（方案里的键）
     std::function<bool()>          fnIsConnected;      // 20261031 ZJH 问相机连着没有
     std::function<qint64()>        fnLastFrameUs;      // 0 = 还没出过帧
-    qint64                         nSilenceLimitUs = 0; // 0 = 不用无帧判据（触发模式）；连续模式 = max(3×帧周期, 3 s)
+    qint64                         nSilenceLimitUs = 0;  // 0 = 不用无帧判据（触发模式）；连续模式 = max(3×帧周期, 3 s)
     std::function<bool(QString*)>  fnRestart;          // 装配器的 restartCamera
 };
 

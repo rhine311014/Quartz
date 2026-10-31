@@ -25,7 +25,7 @@ namespace quartz::align {
 struct EightShapeParam {
     bool bEnable = false;   // 20261006 ZJH EnableEightShapeAlign：是否启用
     int nMode = 0;          // 20261006 ZJH EightShapeAlignMode：0 顺八字，其它值一律按逆八字（BV 只判 ==0）
-    double dAngleDeg = 0.0; // 20261006 ZJH EightShapeAngle（度）：精确为 0 时不补
+    double dAngleDeg = 0.0;  // 20261006 ZJH EightShapeAngle（度）：精确为 0 时不补
 };
 
 // 20261006 ZJH 八字用的两 Mark 平台距离（GetTargetMarkPlatformDistance BAT:19365-19416、GetObjectMarkPlatformDistance BAT:22743-22796）：

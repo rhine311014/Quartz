@@ -29,7 +29,7 @@ struct LineControlConfig {
     comm::ChannelConfig channel;            // 20261015 ZJH channel：与方案 comm 段的通道同一个格式（主站 / 从站、TCP / 串口 / UDP）
     int                 nBase = 0;          // 20261015 ZJH base：控制块基址（字地址）
     int                 nPollMs = 20;       // 20261015 ZJH pollMs：轮询周期（钳到 [5, 1000]）
-    int                 nHeartbeatMs = 500; // 20261015 ZJH heartbeatMs：心跳周期（钳到 [100, 10000]）
+    int                 nHeartbeatMs = 500;  // 20261015 ZJH heartbeatMs：心跳周期（钳到 [100, 10000]）
     // 20261015 ZJH Q13a 评审 B-M3：不拦启用、但现场该知道的事（拼错 / 认不得的键、类型不对用了缺省、被钳过的周期、心跳比轮询还快、缺 enabled）——组合根写进日志
     QStringList         lstWarnings;
     // 20261015 ZJH Q13d-T6（设计 docs/superpowers/specs/2026-10-15-quartz-q13d-single-job-results-design.md §3）：

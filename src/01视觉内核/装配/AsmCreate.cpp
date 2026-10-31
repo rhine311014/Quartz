@@ -667,7 +667,7 @@ namespace {
 // 20261029 ZJH 审核 A6-6：从 asmCheckIoLineClaims 里提出来——设备窗口手动写输出前查「这根线被谁占着」用同一套口径（asmIoOutputClaimants）
 struct IoLineClaim {
     QString strWho;      // 20261018 ZJH 给人看的占用方
-    bool    bIo = false; // 20261018 ZJH 是数字 I/O 的线
+    bool    bIo = false;  // 20261018 ZJH 是数字 I/O 的线
 };
 using IoLineClaimMap = QHash<QString, QVector<IoLineClaim>>;   // 20261029 ZJH 「设备 + 线号」→ 这根线上的占用
 const QChar kIoLineKeySep(0x1F);   // 20261018 ZJH 键里设备名与线号之间的分隔（设备名里不会有）

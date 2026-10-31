@@ -272,7 +272,7 @@ public:
     ManualPickState pollPick(quint64, ManualPickResult* pOut) override {
         pOut->dX = 321.5;      // 20261006 ZJH 点的 x
         pOut->dY = 654.25;     // 20261006 ZJH 点的 y
-        pOut->dAngleDeg = 0.0; // 20261006 ZJH 角度
+        pOut->dAngleDeg = 0.0;  // 20261006 ZJH 角度
         return ManualPickState::Picked;   // 20261006 ZJH 立即点好
     }
     void cancelPick(quint64) override {}   // 20261006 ZJH 不会被撤

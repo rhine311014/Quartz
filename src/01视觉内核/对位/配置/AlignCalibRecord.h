@@ -39,7 +39,7 @@ struct AlignCalibSlot {
 // 20261005 ZJH 一个品种的标定（calib/NNN.json 整个文件）
 struct AlignCalibRecord {
     QString strName;                                                       // 20261005 ZJH 标定方案名（JobCalibs.xml 里的名字）
-    CalibMarkPatternMode eMarkPattern = CalibMarkPatternMode::Traditional; // 20261005 ZJH JobCalibConfig.CalibMarkPatternMode（P1 只做 0）
+    CalibMarkPatternMode eMarkPattern = CalibMarkPatternMode::Traditional;  // 20261005 ZJH JobCalibConfig.CalibMarkPatternMode（P1 只做 0）
     HomographyDof eDof = HomographyDof::Auto;                              // 20261005 ZJH CalibHomographyDOF
     int nWholeCalibPos = 0;                                                // 20261005 ZJH WholeCalibCacuPos：全局靶标算旋转中心的位置号（P6）
     bool bWholeCalibPosEnable = false;                                     // 20261005 ZJH WholeCalibCacuPosEnable

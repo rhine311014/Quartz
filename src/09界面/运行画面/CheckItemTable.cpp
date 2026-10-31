@@ -314,7 +314,7 @@ void CheckItemTable::fitColumns(bool bForce) {
             const QTableWidgetItem* pCell = m_pTable->item(r, arrCols[k]);   // 20261029 ZJH 这一格
             if (!pCell) continue;                        // 20261029 ZJH 还没建（不会发生，防御）
             const int nW = (k == 3 ? fmPill : fm).horizontalAdvance(pCell->text());   // 20261029 ZJH 判定列按粗体量
-            vecSig[k + 1] = std::max(vecSig[k + 1], nW); // 20261029 ZJH 记最宽的
+            vecSig[k + 1] = std::max(vecSig[k + 1], nW);  // 20261029 ZJH 记最宽的
         }
     }
     if (!bForce && vecSig == m_vecColumnSig) return;     // 20261029 ZJH 行数与各列最宽的字都没变：列宽不用动

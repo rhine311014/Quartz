@@ -90,14 +90,14 @@ struct Pending {
     unsigned long long nHard = ~0ULL;      // 20261020 ZJH 库那一侧的截止换算过来再提前 2 s（Q15g 评审 A-S1：赶在库超时之前回）
     long long          nWaitMs = 0;        // 20261020 ZJH Sync：ActionDone 之后等结果多久（Q15g 评审 A-I5 / B-S1：两段分开计时）
     bool               bWaitResult = false;   // 20261020 ZJH 在等结果（出队 / Sync）
-    std::vector<op::LayoutItem> vecLayout; // 20261020 ZJH Sync：发起时的结果区清单（出参个数与次序按它，Q15g 评审 A-M3）
+    std::vector<op::LayoutItem> vecLayout;  // 20261020 ZJH Sync：发起时的结果区清单（出参个数与次序按它，Q15g 评审 A-M3）
 };
 
 // 20261020 ZJH 配方表的一项
 struct RecipeEntry {
     long long   nNo = 0;           // 20261020 ZJH 配方号
     std::string strName;           // 20261020 ZJH 名字
-    bool        bPrepared = false; // 20261020 ZJH 准备着
+    bool        bPrepared = false;  // 20261020 ZJH 准备着
 };
 
 // 20261020 ZJH 宿主状态快照里插件要用的几项（getStatus）
@@ -115,7 +115,7 @@ struct OpcInst {
     kit::InstanceConfig      cfg;              // 20261020 ZJH 这一次起的配置
     op::Settings             set;              // 20261020 ZJH 设置
     UA_Server*               pServer = nullptr;   // 20261020 ZJH open62541 服务器
-    bool                     bStarted = false; // 20261020 ZJH run_startup 成了（Q15g 评审 A-M7：没起来就不 run_shutdown）
+    bool                     bStarted = false;  // 20261020 ZJH run_startup 成了（Q15g 评审 A-M7：没起来就不 run_shutdown）
     UA_Logger                logger{};         // 20261020 ZJH 把库的警告 / 错误转进实例日志
     UA_UInt16                nNsMv = 2;        // 20261020 ZJH 标准 BrowseName 的命名空间号
     UA_UInt16                nNsVc = 3;        // 20261020 ZJH VisionCompanion 的命名空间号
@@ -127,7 +127,7 @@ struct OpcInst {
     std::string              strLatestResult;  // 20261020 ZJH 最近的结果号
     std::vector<RecipeEntry> vecHostRecipes;   // 20261020 ZJH 宿主的配方表
     std::vector<RecipeEntry> vecRecipes;       // 20261020 ZJH 对外的配方表（宿主的 + 0 号，取舍 G-q）
-    std::map<long long, std::string> mapBuilt; // 20261020 ZJH 已经建了 Recipe.<号> / JobExecutor.<号> 的配方号 → 名字（增量同步用）
+    std::map<long long, std::string> mapBuilt;  // 20261020 ZJH 已经建了 Recipe.<号> / JobExecutor.<号> 的配方号 → 名字（增量同步用）
     long long                nPrepared = -1;   // 20261020 ZJH 地址空间里此刻写着的准备着的配方号（-1 = 没有）
     std::vector<op::LayoutItem> vecLayout;     // 20261020 ZJH 结果区清单（R1；所有执行器共用，取舍 G-r）
     std::map<long long, std::vector<op::LayoutItem>> mapJeLayout;   // 20261020 ZJH 每个执行器按哪份清单建的（Result.<i> / Sync 出参）
@@ -448,7 +448,7 @@ void updateJeLayout(OpcInst* p, long long nRecipe) {
 // 20261020 ZJH 一个配方对象（Recipes 文件夹里）
 void buildRecipeObject(OpcInst* p, const RecipeEntry& r) {
     const std::string strId = recipeNodeOf(r.nNo);   // 20261020 ZJH 号
-    const std::string strNo = std::to_string(r.nNo); // 20261020 ZJH 配方号的文字
+    const std::string strNo = std::to_string(r.nNo);  // 20261020 ZJH 配方号的文字
     op::addObject(p->pServer, strId, kRecipes, 1, "Recipe." + strNo, "Recipe." + strNo, false);        // 20261031 ZJH 建配方对象，挂在 Recipes 文件夹下
     // 20261031 ZJH 内部号：配方号文字
     op::addStringVar(p->pServer, strId + ".InternalId", strId, p->nNsMv, "InternalId", strNo);

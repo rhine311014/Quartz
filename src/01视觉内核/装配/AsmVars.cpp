@@ -726,7 +726,7 @@ void AsmVarsStore::update(const std::function<void(AsmVarsData&)>& fn) {
 bool AsmVarsStore::updateForProduct(const QString& strProduct, const std::function<void(AsmVarsData&)>& fn) {
     {
         QMutexLocker lock(&m_mutex);                  // 20261012 ZJH 品种与数据在同一把锁里核
-        if (m_strProduct != strProduct) return false; // 20261012 ZJH 品种刚换了：不改
+        if (m_strProduct != strProduct) return false;  // 20261012 ZJH 品种刚换了：不改
         if (fn) fn(m_data);                           // 20261012 ZJH 调用方的改动
     }
     m_nRevision.fetch_add(1);   // 20261012 ZJH 改动计数

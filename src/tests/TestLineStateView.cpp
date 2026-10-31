@@ -25,7 +25,7 @@ TEST_CASE("Q13a-T5 line view: each state maps to its dot, tone, text, button lab
         const char* szText;   // 20261015 ZJH 文字
         const char* szBtn;    // 20261015 ZJH 按钮字样
         LineCommand eCmd;     // 20261015 ZJH 按下去的命令
-        bool        bEnabled; // 20261015 ZJH 能不能按
+        bool        bEnabled;  // 20261015 ZJH 能不能按
     };
     const Row arr[] = {
         {LineState::Ready, "circle", LineTone::Neutral, "就绪", "启动", LineCommand::StartContinuous, true},

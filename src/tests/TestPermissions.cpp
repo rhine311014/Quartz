@@ -19,7 +19,7 @@ TEST_CASE("audit A8-7 LoginThrottle: no delay below five failures, then 1 s doub
     CHECK(loginDelayAfterFailures(7) == 4000);
     CHECK(loginDelayAfterFailures(9) == 16000);
     CHECK(loginDelayAfterFailures(10) == 30000);   // 20261029 ZJH 32 s 封顶到 30 s
-    CHECK(loginDelayAfterFailures(1000) == 30000); // 20261029 ZJH 很大的次数不溢出
+    CHECK(loginDelayAfterFailures(1000) == 30000);  // 20261029 ZJH 很大的次数不溢出
     LoginThrottle th;                              // 20261029 ZJH 独立的一份（不碰进程单例）
     for (int i = 0; i < 4; ++i) CHECK(th.recordFailure(QStringLiteral("eng"), 100) == 0);   // 20261029 ZJH 前 4 次不用等
     CHECK(th.remainingMs(QStringLiteral("eng"), 100) == 0);

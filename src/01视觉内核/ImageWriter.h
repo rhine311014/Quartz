@@ -36,7 +36,7 @@ struct ImageWriteJob {
     // 20260927 ZJH ① P0：扩展名以**实际落盘**为准——没带或带的与格式不符时补上格式的标准扩展名
     // （tiff → .tif、jpeg → .jpg，HALCON 自己就是这么落盘的）；带了本格式认可的扩展名（.tif/.tiff、.jpg/.jpeg）则原样用
     QString           strPath;
-    QString           strFormat = QStringLiteral("png"); // png / bmp / tiff / tiff lzw（20260927 ① P0 加）/ jpeg
+    QString           strFormat = QStringLiteral("png");  // png / bmp / tiff / tiff lzw（20260927 ① P0 加）/ jpeg
     // 20260927 ZJH ① P0：JPEG 质量 1–100（HALCON 写法是 'jpeg 90'，空格分隔——HC3 头注写的 'jpeg:<n>' 从来不认）。
     // 0 = HALCON 缺省；只对 jpeg 有效
     int               nJpegQuality = 0;

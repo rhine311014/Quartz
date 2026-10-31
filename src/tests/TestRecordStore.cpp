@@ -399,7 +399,7 @@ TEST_CASE("⑤b 写库: 逐个的检查项带 k / cv / nt / r / c，不是逐个
     nbNone.skipReason = quartz::vision::SkipReason::NoInstance;
     nbNone.bOk = true;
     nbNone.strError = QStringLiteral("没有可测：「形状匹配」一个都没找到");
-    quartz::vision::NodeBrief nbOnly = nbNone; // 沿用上次：单跑的操作状态，不记
+    quartz::vision::NodeBrief nbOnly = nbNone;  // 沿用上次：单跑的操作状态，不记
     nbOnly.strNode = QStringLiteral("判定");
     nbOnly.skipReason = quartz::vision::SkipReason::OnlyOther;
     r.nodes = {nbNone, nbOnly};

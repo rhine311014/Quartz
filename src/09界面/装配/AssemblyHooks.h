@@ -41,7 +41,7 @@ struct AsmStatusView {
     assembly::AsmVarsData vars;        // 引擎变量快照（目标 / 对象 Mark、最近输出、残差）
     QStringList lstWarnings;           // 20261011 ZJH Q2a-T8 装配告警（读坏的引擎变量 / 标定、旧标定迁移等；Q1 M2：显示在动作条下）
     QStringList lstLive;               // 20261011 ZJH Q2a-T8 本轮还没收尾时已开跑的节点（开跑顺序；Q1 M5：卡片逐段亮起）
-    QVector<align::Pose> vecResiduals; // 20261011 ZJH Q3-T1 最近成功的复检 / 全流程的残差（最旧在前，至多 50；A 面看板的贴合残差散点）
+    QVector<align::Pose> vecResiduals;  // 20261011 ZJH Q3-T1 最近成功的复检 / 全流程的残差（最旧在前，至多 50；A 面看板的贴合残差散点）
     bool bRobotLink = false;           // 20261012 ZJH Q9a-T4 有机械手运动输出或机器人请求（阶段板「机器人」按钮可点）
     QString strRobotLink;              // 20261012 ZJH Q9a-T4 机械手链路一句话（文本通道连没连、最近一次请求；一段一行）
 };

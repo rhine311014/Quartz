@@ -37,15 +37,15 @@
 #include "StatsPanel.h"
 #include "AlarmPanel.h"   // 20260915 ZJH M3-T5：报警面板（带来 AlarmCenter 的完整类型）
 #include "LogPanel.h"     // 20260915 ZJH M3-T5：日志面板
-#include "HistoryPanel.h" // 20260915 ZJH M3-T4：历史与 NG 墙
-#include "AlignStatusPanel.h" // 20261005 ZJH BV 对位 P1-6a：对位面板（PanelId::kAlign，缺省不上屏）
+#include "HistoryPanel.h"  // 20260915 ZJH M3-T4：历史与 NG 墙
+#include "AlignStatusPanel.h"  // 20261005 ZJH BV 对位 P1-6a：对位面板（PanelId::kAlign，缺省不上屏）
 #include "AlignManualPick.h"    // 20261007 ZJH BV 对位 P2-5b：就地手动选点的队列（按值持有）
-#include "AlignDisplaySwitch.h" // 20261007 ZJH BV 对位 P2-5b：FCPI 切显示工位（按值持有）
+#include "AlignDisplaySwitch.h"  // 20261007 ZJH BV 对位 P2-5b：FCPI 切显示工位（按值持有）
 #include "AssemblyHooks.h"      // 20261010 ZJH Q1-13：装配界面的钩子（按值持有，setAssemblyHooks 的参数类型）
 #include "LineVerdict.h"        // 20261026 ZJH P2-e1：整线判定的结论（setLineVerdict 的参数类型）
 #include "TemplateStatus.h"     // 20261011 ZJH Q3-T5：模板状态行与连续定位失败计数（按值持有一份计数器）
-#include "ImageSetPanel.h" // 20260915 ZJH M3-T3：图集 / 模拟运行（调机态第 ② 步的面板）
-#include "ImageSetStats.h" // 20260925 ZJH B8：图集统计按工位留一份，「④ 判定」总表的实测列用
+#include "ImageSetPanel.h"  // 20260915 ZJH M3-T3：图集 / 模拟运行（调机态第 ② 步的面板）
+#include "ImageSetStats.h"  // 20260925 ZJH B8：图集统计按工位留一份，「④ 判定」总表的实测列用
 #include "LimitSheet.h"    // 20260928 ZJH ⑤b P7c：LineValues（判定总表快照的值类型）
 #include "StatusFooter.h"
 #include "ToolRegistry.h"
@@ -80,7 +80,7 @@ class ViewLayer;        // 20261027 ZJH P2-h6：生产画面里打开的视图�
 class TableWidget;          // 20261019 ZJH Q14e：表格（只在 .cpp 里 new）
 class FunctionPlotWidget;   // 20261019 ZJH Q14e：函数图（只在 .cpp 里 new）
 class UiDesignerPage;   // 20261019 ZJH Q14a：调机态第 4 号子页「界面设计」（本窗口建、只摆）
-struct UiDesignContext; // 20261019 ZJH Q14a：打开设计页时组合根给的东西
+struct UiDesignContext;  // 20261019 ZJH Q14a：打开设计页时组合根给的东西
 class AsmStageBoard;    // 20261010 ZJH Q1-13：阶段板（装配工位在调机态时换掉编辑器的图像格）
 class AsmTracePanel;    // 20261010 ZJH Q1-13：工步追踪面板（换掉编辑器的画布格）
 class AsmInspector;     // 20261011 ZJH Q2a-T8：检查器（装配工位时右栏页签多一页）
@@ -95,7 +95,7 @@ class TemplateStatusPanel;   // 20261011 ZJH Q3-T5：模板状态（内建面板
 class SideTabsPanel;         // 20261022 ZJH 界面 P1-b：右栏页签（内建面板 sideTabs）
 class SetupStationList;      // 20261024 ZJH P2-a3：调机态左栏工位列表（只在 .cpp 里 new）
 struct NewStationRow;        // 20261024 ZJH P2-a3：「加工位」框交来的一行（NewSolution.h）
-class TemplateStatusService; // 20261015 ZJH Q12c-T3：模板状态服务（后台读版本库，两块面板共用一份）
+class TemplateStatusService;  // 20261015 ZJH Q12c-T3：模板状态服务（后台读版本库，两块面板共用一份）
 
 class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
 class SpcPanel;          // 20261031 ZJH 前向声明：SPC 页签面板
@@ -893,13 +893,13 @@ private:
     StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）
     VerdictBlock*                  m_pVerdict = nullptr;       // 20261031 ZJH 判定块
     VerdictBlock*                  m_pVerdictChip = nullptr;   // 20261021 ZJH Q17-P3：编辑器顶栏右侧的判定小块（m_pVerdict 的镜像；没接编辑器 = 空）
-    bool                           m_bStepPagesInTabs = false; // 20261021 ZJH Q17-P3：图集 / 上下限已挪进工具流程区页签（露不露归页签管）
+    bool                           m_bStepPagesInTabs = false;  // 20261021 ZJH Q17-P3：图集 / 上下限已挪进工具流程区页签（露不露归页签管）
     CheckItemTable*                m_pChecks = nullptr;   // 20261031 ZJH 检查项表
     StatsPanel*                    m_pStats = nullptr;    // 20260905 ZJH S2-b Task 4：统计面板；U1-a Task 4 起改嵌「统计」页签，不再悬浮
     PropertyPanel*                 m_pProps = nullptr;    // 20260907 ZJH U1-a Task 4：「参数」页签，构造后立刻 setReadOnly(true)——运行画面只看不改
     StatusFooter*                  m_pFooter = nullptr;   // 20261031 ZJH 底栏
     QElapsedTimer                  m_uptime;              // 20260925 ZJH A8：底栏「已运行」的起点
-    void                           refreshFooterHealth(); // 20260925 ZJH A8：已运行 / 内存 / 时钟 / 停用 N，1 秒心跳里调
+    void                           refreshFooterHealth();  // 20260925 ZJH A8：已运行 / 内存 / 时钟 / 停用 N，1 秒心跳里调
     void                           refreshCommLinks();    // 20260925 ZJH B3：通信那一格 + 断开超过 10 秒报警
     void                           refreshPersist();      // 20260927 ZJH ① 「存图」那一格 + 按段报警
     // 20260925 ZJH B6：闲置自动退回操作员（缺省关，见 08权限/IdleLogout.h）。10 秒一查：到预警线底栏倒数，到点降权
@@ -955,7 +955,7 @@ private:
     };
     HostedPage                     m_devicePage;         // 20261031 ZJH 挂进来的设备页（第 6 号子页）
     SetupGateHooks                 m_gateHooks;          // 20261027 ZJH P2-h5：闸门框的钩子
-    bool                           m_bGateHooks = false; // 20261027 ZJH P2-h5：注入过（用闸门框）
+    bool                           m_bGateHooks = false;  // 20261027 ZJH P2-h5：注入过（用闸门框）
     HostedPage                     m_alignPage;          // 20261031 ZJH 挂进来的对位页（第 7 号子页）
     void adoptHostedPage(HostedPage& page, QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave);  // 20261031 ZJH 把一整页挂进中央区，记下进 / 离钩子（设备页与对位页共用）
     PersistAlarmState              m_persistAlarm;       // 20261031 ZJH 结果落库的报警记账
@@ -985,7 +985,7 @@ private:
     AlarmPanel* m_pAlarmPanel = nullptr;   // 20260915 ZJH M3-T5：布局面板 "alarm"（缺省隐藏）
     LogPanel*   m_pLogPanel = nullptr;     // 20260915 ZJH M3-T5：布局面板 "log"（缺省隐藏）
     HistoryPanel* m_pHistoryPanel = nullptr;   // 20260915 ZJH M3-T4：布局面板 "history"（缺省隐藏）
-    AlignStatusPanel* m_pAlignPanel = nullptr; // 20261005 ZJH BV 对位 P1-6a：布局面板 "align"（缺省隐藏）
+    AlignStatusPanel* m_pAlignPanel = nullptr;  // 20261005 ZJH BV 对位 P1-6a：布局面板 "align"（缺省隐藏）
     // ---- 20261010 ZJH Q1-13 装配工位 ----
     AsmStageBoard* m_pAsmBoard = nullptr;      // 20261010 ZJH 阶段板（只在调机态 + 装配工位时摆，占编辑器图像那一格）
     AsmTracePanel* m_pAsmTrace = nullptr;      // 20261010 ZJH 工步追踪面板（同上，占画布那一格）
@@ -1013,7 +1013,7 @@ private:
     void disarmManualPick();                                           // 20261007 ZJH 摘掉点选回调与标记、解冻本窗口冻住的那一格
     void onManualPickClicked(const QString& strStation, double dX, double dY);   // 20261007 ZJH 点了图（原图像素）
     void onManualPickTick();                                           // 20261007 ZJH 250 ms 一次：到期出队并回答放弃、刷倒计时
-    void answerManualPick(const quartz::ui::AlignManualPickAnswer& a); // 20261007 ZJH 交给组合根
+    void answerManualPick(const quartz::ui::AlignManualPickAnswer& a);  // 20261007 ZJH 交给组合根
     // 20261007 ZJH P2-5b 评审 M1：这条记录是不是正在点的那一格等着的「定位失败那一帧」（请求带了帧时刻且相等）——是就穿透冻结摆上
     bool isManualPickFrame(const QString& strStation, const RecordView& v) const;
     // 20261007 ZJH P2-5b 评审 M1：失败那一帧摆上了——落在别的帧上的点作废（十字去掉、「确认」灰）、提醒收起

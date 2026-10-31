@@ -95,7 +95,7 @@ private:
     void deferRebuildRight();                          // 20261020 ZJH 推迟一拍重建（从右栏自己的控件的槽里来）
     void buildInstancePanel(QWidget* pInner);          // 20261020 ZJH 实例的滚动区内容
     void buildBuiltinPanel(QWidget* pInner, const CommUiBuiltin& b);   // 20261020 ZJH 内置条目的滚动区内容
-    QWidget* buildEditor(const CommUiParamSpec& spec, bool bEditable); // 20261020 ZJH 一项参数的编辑器
+    QWidget* buildEditor(const CommUiParamSpec& spec, bool bEditable);  // 20261020 ZJH 一项参数的编辑器
     void onParamCommitted(const QString& strKey, const QVariant& vEditor);   // 20261020 ZJH 一项参数交值
     void onSettingsCommitted();                        // 20261020 ZJH 名字 / 访问等级 / 日志级别交值
     void validateAndSchedule();                        // 20261020 ZJH 校验、着色；没错：停手 0.3 s（停着）/ 1.5 s（运行中）生效
@@ -116,7 +116,7 @@ private:
 
     CommHooks                    m_hooks;                    // 20261020 ZJH 组合根给的钩子
     QTreeWidget*                 m_pList = nullptr;          // 20261020 ZJH 左栏实例表
-    QLabel*                      m_pLblConfigNote = nullptr; // 20261020 ZJH 配置读坏过的提示（评审 B-I4）
+    QLabel*                      m_pLblConfigNote = nullptr;  // 20261020 ZJH 配置读坏过的提示（评审 B-I4）
     QPushButton*                 m_pBtnRescan = nullptr;     // 20261020 ZJH 刷新
     QPushButton*                 m_pBtnAdd = nullptr;        // 20261020 ZJH ＋ 添加插件实例
     QScrollArea*                 m_pScroll = nullptr;        // 20261020 ZJH 右栏滚动区（参数段）
@@ -124,7 +124,7 @@ private:
     QWidget*                     m_pBottom = nullptr;        // 20261020 ZJH 右栏底部（固定；只有选中实例时显示）
     InlineBanner*                m_pBanner = nullptr;        // 20261020 ZJH 消息条（20261028 ZJH P3-e：QLabel + 手拼底色 → 行内横幅三档）
     QString                      m_strBannerLevel;           // 20261028 ZJH P3-e：消息条的级别原样（info / warning / error，用例读；横幅自己的属性是 info / warn / error）
-    QLabel*                      m_pLblRunningHint = nullptr;// 20261020 ZJH 提示行
+    QLabel*                      m_pLblRunningHint = nullptr;  // 20261020 ZJH 提示行
     QPushButton*                 m_pBtnStart = nullptr;      // 20261020 ZJH 启动
     QPushButton*                 m_pBtnStop = nullptr;       // 20261020 ZJH 停止
     QPushButton*                 m_pBtnRemove = nullptr;     // 20261020 ZJH 删除
@@ -155,7 +155,7 @@ private:
     bool                         m_bDirty = false;           // 20261020 ZJH m_applyCfg 有没交给钩子的改动
     bool                         m_bRebuildQueued = false;   // 20261020 ZJH 已排了一次推迟重建
     std::function<bool()>        m_fnUndoRecording;          // 20261025 ZJH P2-b3b：此刻要不要登记
-    std::function<void(const CommUndoStep&)> m_fnUndoRecord; // 20261025 ZJH P2-b3b：登记一步
+    std::function<void(const CommUndoStep&)> m_fnUndoRecord;  // 20261025 ZJH P2-b3b：登记一步
     bool                         m_bEditInSetup = false;     // 20261025 ZJH P2-b3b：等着生效的改动是调机态改的
     bool undoRecordingNow() const;                           // 20261025 ZJH P2-b3b：接了登记且此刻要登记
 };

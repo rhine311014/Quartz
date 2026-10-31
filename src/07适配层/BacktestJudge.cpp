@@ -114,7 +114,7 @@ BacktestResult judgeCore(const BacktestInputs& in) {
     r.bApplicable = true;       // 20261026 ZJH P2-t3：训练图上找得到：模型成立（调机态变差也照用）
     double dSum = 0.0;          // 20261011 ZJH 候选找到的分数和
     double dMin = 0.0;          // 20261011 ZJH 候选找到的最低分
-    double dWorstRegress = 1.0; // 20261011 ZJH 退步样本里候选的最高分（原因里给「最低 x」用：退步的分数都 < 门限）
+    double dWorstRegress = 1.0;  // 20261011 ZJH 退步样本里候选的最高分（原因里给「最低 x」用：退步的分数都 < 门限）
     int nBoth = 0;              // 20261026 ZJH P2-t3：线上找到、候选跑成的张数（比最低分用同一批）
     // 20261031 ZJH 逐张样本累计
     for (const BacktestSample& s : in.samples) {

@@ -58,7 +58,7 @@ struct PanelPlacement {
     int  nRow = 0;        // 左上角所在行（0 起）
     int  nColSpan = 1;    // 占几列
     int  nRowSpan = 1;    // 占几行
-    bool bVisible = true; // 20260914 ZJH 隐藏而不是删除：现场关掉「统计」之后还要找得回来，删了就找不回来了
+    bool bVisible = true;  // 20260914 ZJH 隐藏而不是删除：现场关掉「统计」之后还要找得回来，删了就找不回来了
     // 20260915 ZJH M8-T3 第三刀（U-01 控件库）：种类与绑定。内建面板 strKind 为空（种类就是 id 本身）；可多实例的控件
     // （数值 / 指示灯 / 按钮 / 单工位画面）id 形如 "numeric#3"、strKind="numeric"，config 是它绑到哪（工位 / 结果键 / 动作 / 标题）
     QString     strKind;

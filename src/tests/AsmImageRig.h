@@ -41,7 +41,7 @@ struct AsmImageRig {
     quartz::vision::ToolRegistry registry;               // 20261010 ZJH 插件 + 内置工具
     quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("图像级装配"));
     quartz::assembly::AssemblyDef def;                   // 20261010 ZJH 装配定义
-    std::unique_ptr<quartz::app::SolutionAssembler> pSa; // 20261010 ZJH 装配器（先建后拆：组合根在它之后析构）
+    std::unique_ptr<quartz::app::SolutionAssembler> pSa;  // 20261010 ZJH 装配器（先建后拆：组合根在它之后析构）
     std::unique_ptr<quartz::app::AssemblyAssembler> pAsm;   // 20261010 ZJH 组合根
     const quartz::vision::MotionPluginHost* pMotionHost = nullptr;   // 20261014 ZJH Q11b-T3 运动插件宿主（方案有 motion.devices 时 start 之前设）
     const quartz::vision::IoPluginHost* pIoHost = nullptr;           // 20261018 ZJH Q13e-T4 IO 插件宿主（方案有 io.devices 时 start 之前设）

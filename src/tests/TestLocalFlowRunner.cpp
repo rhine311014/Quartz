@@ -153,7 +153,7 @@ TEST_CASE("LocalFlowRunner 09-18: 单个节点运行——只跑那一个，上�
     REQUIRE_MESSAGE(only.bOk, only.strError.toStdString());
     CHECK(only.strRanOnly == "下游");
     CHECK(statusOf(only, "下游") == abi::ToolStatus::Ok);       // 它真跑了
-    CHECK(statusOf(only, "图像源") == abi::ToolStatus::Skipped); // 上游没重跑
+    CHECK(statusOf(only, "图像源") == abi::ToolStatus::Skipped);  // 上游没重跑
     CHECK(statusOf(only, "预处理") == abi::ToolStatus::Skipped);
     // 单跑出来的结果是真结果，不是空壳：下游这一轮确实产出了自己的图
     CHECK(only.scalars.contains("下游.mean"));

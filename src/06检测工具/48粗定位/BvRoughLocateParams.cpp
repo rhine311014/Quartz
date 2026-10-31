@@ -538,7 +538,7 @@ bool BvRoughLocateParams::fromSet(const abi::ParamSet& params, QString* pErr, co
     m_arrSlots = top.arrSlots;                                                     // 20261005 ZJH 五个模板
     m_arrConfigured = top.arrConfigured;                                            // 20261005 ZJH 五个是否配置
     m_nProduct = checked.value(QStringLiteral("product")).toInt();                 // 20261006 ZJH P1-7 这一拍的品种（已钳到 −1..9998）
-    m_nProductCacheMax = checked.value(QStringLiteral("productCacheMax")).toInt(); // 20261006 ZJH P1-7 缓存上限（已钳到 1..64）
+    m_nProductCacheMax = checked.value(QStringLiteral("productCacheMax")).toInt();  // 20261006 ZJH P1-7 缓存上限（已钳到 1..64）
     m_strProductsText = strProducts;                                                // 20261006 ZJH P1-7 品种模板原文
     m_pProducts = pProducts;                                                        // 20261006 ZJH P1-7 品种模板解析结果
     m_setChecked = checked;                                                         // 20261005 ZJH 校验过的整份

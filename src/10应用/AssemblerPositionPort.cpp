@@ -79,7 +79,7 @@ QString AlignPortKeys::auxX(int k) const {
         case 1: return strAux1X;   // 20261006 ZJH 辅助点 1
         case 2: return strAux2X;   // 20261006 ZJH 辅助点 2
         case 3: return strAux3X;   // 20261006 ZJH 辅助点 3
-        default: return QString(); // 20261006 ZJH 越界（int 的 switch，不是 enum class）
+        default: return QString();  // 20261006 ZJH 越界（int 的 switch，不是 enum class）
     }
 }
 
@@ -91,7 +91,7 @@ QString AlignPortKeys::auxY(int k) const {
         case 1: return strAux1Y;   // 20261006 ZJH 辅助点 1
         case 2: return strAux2Y;   // 20261006 ZJH 辅助点 2
         case 3: return strAux3Y;   // 20261006 ZJH 辅助点 3
-        default: return QString(); // 20261006 ZJH 越界
+        default: return QString();  // 20261006 ZJH 越界
     }
 }
 
@@ -140,7 +140,7 @@ struct AssemblerPositionPort::Group {
     bool bFailed = false;                                    // 20261006 ZJH 预检 / 上膛 / 触发失败
     align::PosSnapStatus eFail = align::PosSnapStatus::Rejected;   // 20261006 ZJH 失败结局
     QString strFailErr;                                      // 20261006 ZJH 失败原因
-    QVector<QPair<vision::StationRunner*, quint64>> vecSide; // 20261011 ZJH Q2a-T10 顺带上膛了的工位与请求号（相机没戳出去 / 被截断时撤膛）
+    QVector<QPair<vision::StationRunner*, quint64>> vecSide;  // 20261011 ZJH Q2a-T10 顺带上膛了的工位与请求号（相机没戳出去 / 被截断时撤膛）
     qint64 nTrigUs = 0;                                      // 20261013 ZJH Q10a-T3 这一组的相机被戳的时刻（0 = 没戳）
 };
 
@@ -1336,7 +1336,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                     return false;   // 20261006 ZJH 节点没写
                 }
                 bool bNum = false;                                 // 20261006 ZJH 能不能转成数
-                const double dValue = lst.first().toDouble(&bNum); // 20261006 ZJH 取第一个元素（单值输出）
+                const double dValue = lst.first().toDouble(&bNum);  // 20261006 ZJH 取第一个元素（单值输出）
                 if (!bNum || !std::isfinite(dValue)) {             // 20261031 ZJH 不是数或不是有限数
                     return false;   // 20261006 ZJH 不是有限数
                 }
@@ -1363,7 +1363,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                 // 20261006 ZJH x / y 都有才写（只有一半按没有：不拿半个点去重构）
                 if (fnNum(opts.keys.auxX(k), &dAx) && fnNum(opts.keys.auxY(k), &dAy)) {
                     double dAa = 0.0;                                   // 20261006 ZJH 辅助点角度
-                    if (!fnNum(opts.keys.auxAngle(k), &dAa)) dAa = 0.0; // 20261006 ZJH 没给按 0
+                    if (!fnNum(opts.keys.auxAngle(k), &dAa)) dAa = 0.0;  // 20261006 ZJH 没给按 0
                     res.arrAux[static_cast<std::size_t>(k)] = align::PosAux{dAx, dAy, dAa};   // 20261006 ZJH 写这个辅助点
                 }
             }

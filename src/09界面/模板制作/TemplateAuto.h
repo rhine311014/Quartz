@@ -20,7 +20,7 @@ namespace quartz::ui {
 inline constexpr double kAutoScoreMargin = 0.05;   // 20261026 ZJH 最弱实例往下留的余量
 inline constexpr double kAutoScoreFloor = 0.30;    // 20261026 ZJH 自动最低分数的托底
 inline constexpr double kAutoScoreCeil = 0.80;     // 20261026 ZJH 自动最低分数的封顶
-inline constexpr double kAutoAngleMarginDeg = 5.0; // 20261026 ZJH 实拍最大角往外留的余量（度）
+inline constexpr double kAutoAngleMarginDeg = 5.0;  // 20261026 ZJH 实拍最大角往外留的余量（度）
 inline constexpr double kAutoAngleMinHalfDeg = 10.0;   // 20261026 ZJH 角度半宽至少（单图 ±10°）
 
 // 20261026 ZJH 节点附加键里的自动标志名

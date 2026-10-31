@@ -69,7 +69,7 @@ struct TcpInst {
     bool                     bWsa = false;        // 20261020 ZJH WSAStartup 过（stop 里配对 WSACleanup）
     SOCKET                   hListen = INVALID_SOCKET;       // 20261020 ZJH 监听（服务端）
     SOCKET                   hConnecting = INVALID_SOCKET;   // 20261020 ZJH 正在连（客户端）
-    ULONGLONG                nConnectStartMs = 0; // 20261020 ZJH 这一次连接从什么时候开始（超时用）
+    ULONGLONG                nConnectStartMs = 0;  // 20261020 ZJH 这一次连接从什么时候开始（超时用）
     ULONGLONG                nNextConnectMs = 0;  // 20261020 ZJH 下一次去连的时刻（客户端）
     bool                     bConnectWarned = false;   // 20261020 ZJH 连不上已经报过（不刷屏，连上过再报）
     std::vector<Conn>        vecConns;            // 20261020 ZJH 连接

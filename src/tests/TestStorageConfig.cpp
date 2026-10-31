@@ -63,7 +63,7 @@ TEST_CASE("落盘配置 ②: 越界钳位、认不出的退回缺省，都有警
     CHECK(c.images.mode == ImageSaveMode::NgOnly);       // 认不出 → 缺省
     CHECK(c.images.nSampleEvery == 1);
     CHECK(c.images.nJpegQuality == 100);
-    CHECK(c.images.strFormatNg == QStringLiteral("bmp")); // gif 不支持 → 缺省，绝不留一个写盘时才炸的格式名
+    CHECK(c.images.strFormatNg == QStringLiteral("bmp"));  // gif 不支持 → 缺省，绝不留一个写盘时才炸的格式名
     CHECK(c.images.strFormatOk == QStringLiteral("tiff lzw"));   // 大小写与空格归一
     CHECK(c.disk.dMaxGB == 0.0);
     CHECK(c.disk.whenFull == DiskFullAction::Roll);

@@ -982,7 +982,7 @@ TEST_CASE("A1-5 审核 品种表写完、重算指纹那一刻文件被别的程
     const AlignStoreShape shape{2, 0};                          // 20261029 ZJH 2 个位置、无扩展
     AlignDataStore store(tmp.path() + QStringLiteral("/WS0"), shape);   // 20261029 ZJH 新仓库
     QString strErr;                                             // 20261029 ZJH 原因
-    REQUIRE_MESSAGE(store.load(&strErr), strErr.toStdString()); // 20261029 ZJH 空目录 = 空表
+    REQUIRE_MESSAGE(store.load(&strErr), strErr.toStdString());  // 20261029 ZJH 空目录 = 空表
     REQUIRE_MESSAGE(store.ensureProductCount(2, &strErr), strErr.toStdString());   // 20261029 ZJH 先有一份品种表（指纹正常记下）
     const std::wstring wstrPath = QDir::toNativeSeparators(store.productsPath()).toStdWString();   // 20261029 ZJH products.json 的本地路径
     std::thread thRelease;                                      // 20261029 ZJH 稍后放手的线程（模拟杀毒软件扫完放开）

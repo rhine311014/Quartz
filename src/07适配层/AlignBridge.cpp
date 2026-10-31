@@ -102,7 +102,7 @@ void AlignBridge::drain() {
     // 20261006 ZJH 逐工位并进缓存。先把要发的信号算好再发：槽里可能调 retain 改缓存表，发信号之后不再碰缓存项的引用
     for (auto it = mapBatch.cbegin(); it != mapBatch.cend(); ++it) {
         const QString& strWs = it.key();     // 20261006 ZJH 工位名
-        const Pending& pending = it.value(); // 20261006 ZJH 这个工位这一批攒着的
+        const Pending& pending = it.value();  // 20261006 ZJH 这个工位这一批攒着的
         AlignBridgeEntry& entry = m_mapLatest[strWs];   // 20261006 ZJH 缓存项（没有就新建）
         // 20261006 ZJH 当前品种号变了也算运行数据变了（品种可能是别处切的；第一次收到不算——之前界面根本没显示过引擎侧的值）
         const bool bProductChanged = (entry.nSeq > 0 && entry.status.nCurrentProduct != pending.status.nCurrentProduct);
@@ -124,7 +124,7 @@ void AlignBridge::drain() {
 // 20261031 ZJH 按工位名取缓存项，没有返回空指针
 const AlignBridgeEntry* AlignBridge::find(const QString& strWorkstation) const {
     const auto it = m_mapLatest.constFind(strWorkstation);   // 20261006 ZJH 按名找（名字取自结构配置，与引擎快照里的一致，逐字比较）
-    return it == m_mapLatest.cend() ? nullptr : &it.value(); // 20261006 ZJH 没有返回空指针，有则返回缓存项地址
+    return it == m_mapLatest.cend() ? nullptr : &it.value();  // 20261006 ZJH 没有返回空指针，有则返回缓存项地址
 }
 
 // 20261031 ZJH 缓存里的全部工位名，按名排序

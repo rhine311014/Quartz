@@ -13,7 +13,7 @@
 // 单独包含它也行（先展开 BvRoughModel.h，#pragma once 防重入）。
 #include "BvCaliper.h"      // 20261007 ZJH 卡尺内核（找线 / 找圆规格结构与极性枚举）
 #include "BvRoughModel.h"   // 20261007 ZJH 粗定位模板、几何小件、BV XML 读取器
-#include <QCoreApplication> // 20261007 ZJH 报错文字走 translate（06 是 ERROR_DIRS）
+#include <QCoreApplication>  // 20261007 ZJH 报错文字走 translate（06 是 ERROR_DIRS）
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -114,7 +114,7 @@ struct BvCircleOpt {
     double dRadiusY = 0.0;         // 20261007 ZJH 半径倍偏移 y
     double dAngle = 0.0;           // 20261007 ZJH 极坐标角（度，y 向下 α>0 屏幕顺时针）
     double dRadius = 0.0;          // 20261007 ZJH 极坐标半径倍
-    bool   bRadiusInspect = false; // 20261007 ZJH 半径检测开关
+    bool   bRadiusInspect = false;  // 20261007 ZJH 半径检测开关
     double dRadiusMin = 0.0;       // 20261007 ZJH 半径下限（像素）
     double dRadiusMax = 0.0;       // 20261007 ZJH 半径上限（像素；Min = Max = 0 开启必 NG，照抄）
 };
@@ -470,7 +470,7 @@ inline void validateFine(const BvFineConfig& f, int nToolType, const QVector<int
         if (nToolType == kBvToolType103 && l.judge.bEnable) {
             fnRange(l.judge.nLow, 0, 65535, strP + QStringLiteral(".judgeGray.low"));       // 20261007 ZJH 下限
             fnRange(l.judge.nHigh, l.judge.nLow, 65535, strP + QStringLiteral(".judgeGray.high"));   // 20261007 ZJH 上限 ≥ 下限
-            fnRange(l.judge.nLength, 0, 100000, strP + QStringLiteral(".judgeGray.length")); // 20261007 ZJH 跨度
+            fnRange(l.judge.nLength, 0, 100000, strP + QStringLiteral(".judgeGray.length"));  // 20261007 ZJH 跨度
         }
     }
     // 20261007 ZJH 找圆
@@ -938,7 +938,7 @@ inline BvLineSpec followedLineSpec(const BvLineTool& l, const QPointF& ptP, doub
 // 20261007 ZJH 找圆工具随动（圆心 c' = P + R(θ)(c − O)、起始角 + θ，半径与张角不变，06 §1.9）
 inline BvCircleSpec followedCircleSpec(const BvCircleTool& c, const QPointF& ptP, double dThetaDeg, const QPointF& ptO) {
     BvCircleSpec s;                                                                         // 20261007 ZJH 输出
-    s.ptCenter = toBvPt(followPoint(ptP, dThetaDeg, ptO, QPointF(c.dCenterX, c.dCenterY))); // 20261007 ZJH 圆心随动
+    s.ptCenter = toBvPt(followPoint(ptP, dThetaDeg, ptO, QPointF(c.dCenterX, c.dCenterY)));  // 20261007 ZJH 圆心随动
     s.dRadius = c.dRadius;                                                                  // 20261007 ZJH 半径
     s.dArcStart = dThetaDeg * kBvPi / 180.0 + c.dArcStart;                                  // 20261007 ZJH 起始角 + θ
     s.dArcSpan = c.dArcSpan;                                                                // 20261007 ZJH 张角

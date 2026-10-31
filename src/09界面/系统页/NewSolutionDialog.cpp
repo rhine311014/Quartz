@@ -7,7 +7,7 @@
 #include "Theme.h"         // 红字、次要色、提醒色
 #include "IconNames.h"     // 20261028 ZJH P3-b：按钮图标名（加一行、去掉一行）
 #include "Icons.h"         // 20261028 ZJH P3-b：themedIcon
-#include "ThemedWidgets.h" // 20261028 ZJH P3-h：说明收进 ⓘ（withInfoTip）
+#include "ThemedWidgets.h"  // 20261028 ZJH P3-h：说明收进 ⓘ（withInfoTip）
 
 #include <QComboBox>
 #include <QDir>

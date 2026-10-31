@@ -141,7 +141,7 @@ struct StateView {
     std::string strAutomatic;     // 20261020 ZJH AutomaticModeStateMachine.CurrentState（空 = 不活动：状态码 BadStateNotActive）
     bool        bFrontend = false;   // 20261020 ZJH FrontendAccessModeStateMachine 活动（界面接管）
     std::string strCompanion;     // 20261020 ZJH SystemInfo.CurrentState.Name
-    int         nCompanionId = 0; // 20261020 ZJH SystemInfo.CurrentState.Id（台账 §4.3 的号表）
+    int         nCompanionId = 0;  // 20261020 ZJH SystemInfo.CurrentState.Id（台账 §4.3 的号表）
 };
 
 // 20261020 ZJH 宿主状态名（getStatus / StateChanged 的 to）+ 是否接管 → 各状态机的值
@@ -356,7 +356,7 @@ public:
 private:
     std::size_t                m_nCap;         // 20261020 ZJH 长度
     std::deque<kit::JsonValue> m_q;            // 20261020 ZJH 排着的
-    unsigned                   m_nDropped = 0; // 20261020 ZJH 丢了几条
+    unsigned                   m_nDropped = 0;  // 20261020 ZJH 丢了几条
 };
 
 // ===========================================================================

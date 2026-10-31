@@ -39,8 +39,8 @@ constexpr int    kPoseCountUsable = 6;       // 20261031 ZJH 判可用所需的�
 
 // ---- 20260929 ZJH 官方采图门槛（26.05 toc_calibration 原文；只出建议，不进 bUsable）----
 constexpr double kMarkDiameterMinPx = 20.0;  // 「at least 20 pixels in each image … essential」
-constexpr double kContrastMin       = 100.0; // 「at least 100 gray values (regarding byte images)」
-constexpr double kLightMaxGray      = 240.0; // 「do not exceed 240 … especially not in the neighborhood of the marks」
+constexpr double kContrastMin       = 100.0;  // 「at least 100 gray values (regarding byte images)」
+constexpr double kLightMaxGray      = 240.0;  // 「do not exceed 240 … especially not in the neighborhood of the marks」
 constexpr double kLightRangeMax     = 45.0;  // 「range of gray values of the light parts … should not exceed 45」
 // 20260929 ZJH 倾角推荐段：文档写 30–45°；官方例程的计分在 29–46° 内 > 0.9，这里用例程的边界
 constexpr double kTiltRecMinDeg     = 29.0;

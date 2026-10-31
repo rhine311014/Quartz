@@ -163,7 +163,7 @@ private:
     QWidget* makeResultTab(const WsResultTab& r);                         // 一个结果页签
     QWidget* makeCard(const WsCard& c, bool bPred);                       // 一张卡片
     void showSourceMenu(const QString& strKey, const QPoint& ptGlobal);   // 参数页签右键菜单
-    void showTargetMenu(const QString& strField, const QPoint& ptGlobal); // 结果页签右键菜单 / 放置区弹出
+    void showTargetMenu(const QString& strField, const QPoint& ptGlobal);  // 结果页签右键菜单 / 放置区弹出
     void showTriggerInMenu(const QPoint& ptGlobal);                       // 输入触发「+」与断开
     void showTriggerOutMenu(const QPoint& ptGlobal);                      // 输出触发：连接至与断开（条件工具 = 「条件」支）
     void showBranchMenu(bool bElse, const QPoint& ptGlobal);              // 20261011 ZJH Q2d：条件工具的分支页签菜单（连到谁 / 断开）
@@ -216,7 +216,7 @@ private:
     QStringList m_lstExtraInfo;              // 20261021 ZJH Q17-P4：快速信息末尾的几行
     QToolButton* m_pBtnInfo = nullptr;      // 快速信息 › / ‹
     QHBoxLayout* m_pResultL = nullptr;      // 结果页签行
-    QToolButton* m_pBtnAddResult = nullptr; // 结果「+」
+    QToolButton* m_pBtnAddResult = nullptr;  // 结果「+」
     QWidget* m_pTrigOutTab = nullptr;       // 「默认 触发器 ⚡」/「条件 ⚡」
     QHBoxLayout* m_pSuccL = nullptr;        // 后续卡片（左）
     QHBoxLayout* m_pTrigOutL = nullptr;     // 输出触发卡片（右）

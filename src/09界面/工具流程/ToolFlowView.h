@@ -40,7 +40,7 @@ public:
 
     void setRegistry(const vision::ToolRegistry* pRegistry);                    // 注册表（连线分类、插入菜单只列装了的工具）
     void setFlow(const vision::Flow& flow);                                     // 换流程（每次都重排：便宜）
-    void setBriefs(const QVector<vision::NodeBrief>& vecBriefs, bool bHaveRun); // 上次的结果（状态角标、斜纹）；bHaveRun 假 = 还没跑过
+    void setBriefs(const QVector<vision::NodeBrief>& vecBriefs, bool bHaveRun);  // 上次的结果（状态角标、斜纹）；bHaveRun 假 = 还没跑过
     void setRunFooter(const QString& strText, const QColor& color);              // 20261021 ZJH Q17 评审 B-F9：底部那句本地试跑合计（空 = 收掉）
     // 20261026 ZJH P2-c2：多相机工位里各工具读哪台相机（节点 → 相机；空表 = 单相机工位不写）——框上第二行写「读 CamB」
     void setNodeCameras(const QHash<QString, QString>& mapNodeCam);

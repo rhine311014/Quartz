@@ -19,7 +19,7 @@ namespace quartz::vision {
 // 20260928 ZJH 区内一个节点在第 i 个里留下的东西（跑完那一个就从隔离表里快照出来）
 struct InstanceSnap {
     QHash<QString, QVariantList> mapScalars;                   // 这一个里真写过的标量：字段名 → 值（开跑前区内节点的旧键已清掉，在的都是这一个写的）
-    abi::ToolStatus              status = abi::ToolStatus::Ok; // 这一个的状态
+    abi::ToolStatus              status = abi::ToolStatus::Ok;  // 这一个的状态
     QString                      strErr;                       // 这一个的原因（补 NaN 检查项时写进 note）
 };
 

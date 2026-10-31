@@ -86,7 +86,7 @@ private:
         std::array<QPointF, 4> arrAux{};
         std::array<double, 4>  arrAuxAngle{};   // 20261007 ZJH P2-4a 辅助角 0..3（度）
         int    nAuxMask = 0;   // 20261007 ZJH P2-4a 实际写了哪几个辅助点（位 k = aux k）
-        double dRoughAngle = 0.0; // 20261007 ZJH P2-4a 粗定位角（精定位会改写 dAngle；base 仍按粗定位的刚体建）
+        double dRoughAngle = 0.0;  // 20261007 ZJH P2-4a 粗定位角（精定位会改写 dAngle；base 仍按粗定位的刚体建）
         double dCogX = 0.0;       // 20261005 ZJH HALCON 返回的训练域重心位置 x（建 base 用）；20261029 ZJH 已换算成像素口径的物理位置（cogPixelOf）
         double dCogY = 0.0;       // 20261005 ZJH 同上 y
         double dScale = 1.0;      // 20261005 ZJH 几何方式的缩放（区域 / 固定点恒 1）

@@ -346,7 +346,7 @@ TEST_CASE("Q12b branch parallel bench: two branches serially versus on a helper 
         int nReadMin = 1 << 30, nReadMax = -1;                     // 20261015 ZJH 工位线程与助手线程上读回的 tsp 范围
         BenchGate gate(nStations + 1);                             // 20261015 ZJH 各工位预热完 + 主线程到齐才起跑
         std::vector<std::thread> vecThreads;                       // 20261015 ZJH 工位线程
-        for (int nStation = 0; nStation < nStations; ++nStation) { // 20261015 ZJH 每个工位一条
+        for (int nStation = 0; nStation < nStations; ++nStation) {  // 20261015 ZJH 每个工位一条
             vecThreads.emplace_back([&, nStation] {
                 bool bArrived = false;   // 20261015 ZJH 到过栅栏没有（出错时也要恰好到一次，不然别的线程永远等）
                 try {

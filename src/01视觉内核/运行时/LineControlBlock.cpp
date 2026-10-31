@@ -570,7 +570,7 @@ void LineControlBlock::pollOnce() {
     }
     case Phase::Busy: {      // 20261031 ZJH 执行中：看结果到了没有
         LineResult res;      // 20261015 ZJH 结果
-        bool bReady = false; // 20261015 ZJH 到了没有
+        bool bReady = false;  // 20261015 ZJH 到了没有
         {
             QMutexLocker lockBox(&m_pBox->mutex);  // 20261031 ZJH 交接箱有自己的锁
             bReady = m_pBox->bReady;               // 20261031 ZJH 到了没有

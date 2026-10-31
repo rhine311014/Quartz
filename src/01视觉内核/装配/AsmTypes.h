@@ -13,9 +13,9 @@ enum class AsmAction : int {
     Compute = 3,   // 20261010 ZJH 计算
     Recheck = 4,   // 20261010 ZJH 复检
     Full = 5,      // 20261010 ZJH 全流程：拍目标 → 闭环对位 → 复检
-    Calibrate = 6, // 20261011 ZJH Q2a-T5 标定：平台走位 → 九点求解 → 存标定（设计 §4、§7）
+    Calibrate = 6,  // 20261011 ZJH Q2a-T5 标定：平台走位 → 九点求解 → 存标定（设计 §4、§7）
     // 20261013 ZJH Q9c-T3 拾取段两个动作（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §4、裁定 Q9c-R6）
-    PickTeach = 7, // 20261013 ZJH 拾取示教：拍料 → 料坐标系 + 抓取位 → 写进当前朝向那一槽
+    PickTeach = 7,  // 20261013 ZJH 拾取示教：拍料 → 料坐标系 + 抓取位 → 写进当前朝向那一槽
     Pick = 8,      // 20261013 ZJH 拾取：拍料 → 选槽 → 求抓取位姿（只算不走，同「计算」）
 };
 // 20261013 ZJH Q9c-T3 可下发动作的上限（actionFromInt、头节点参数枚举、主干清单的动作循环共用一处，裁定 Q9c-R20）
@@ -65,8 +65,8 @@ enum class AsmMotionKind : int {
     Sim = 1,    // 20261010 ZJH 仿真平台（内存里的 XYD 轴位）
     Plc = 2,    // 20261010 ZJH PLC 寄存器（通用映射 B+40..47）
     Robot = 3,  // 20261012 ZJH Q9a 机械手控制器（通用 TCP 文本协议，motion.robot 段；只配机械手平台）
-    Cyclic = 4, // 20261014 ZJH Q11a 周期交换（现场总线 / 网关式寄存器映射，motion.cyclic 段；任何平台，物理平台包换算）
-    Plugin = 5, // 20261014 ZJH Q11b 运动插件（厂商运动控制器经 C 边界插件；motion.device + motion.axisMap；任何平台，物理平台包换算）
+    Cyclic = 4,  // 20261014 ZJH Q11a 周期交换（现场总线 / 网关式寄存器映射，motion.cyclic 段；任何平台，物理平台包换算）
+    Plugin = 5,  // 20261014 ZJH Q11b 运动插件（厂商运动控制器经 C 边界插件；motion.device + motion.axisMap；任何平台，物理平台包换算）
 };
 
 // 20261010 ZJH 装配错误码（设计 §5.6）；整数值 = PLC 通用映射 B+11 的错误码

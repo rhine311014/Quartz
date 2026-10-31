@@ -1044,7 +1044,7 @@ TEST_CASE("P2-2a 评审 m1 FALG 开居中基准、居中算成而主对位失败
     sim.vecTarget[1] = Vec2{std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
     REQUIRE(rig.runCommand(20, {5}).nR == 0);   // 20261006 ZJH FTGT
     REQUIRE(rig.runCommand(25, {5}).nR == 0);   // 20261006 ZJH FOBJ（平台在 0）
-    const PlcReply r = rig.runCommand(31, {1}); // 20261006 ZJH FALG
+    const PlcReply r = rig.runCommand(31, {1});  // 20261006 ZJH FALG
     REQUIRE(r.bDone);
     const AlignEngineStatus s = rig.status();
     INFO(s.strLastError.toStdString());
@@ -1202,7 +1202,7 @@ TEST_CASE("P2-2a 评审 m6 K-11 旧值是重构之后的点（BV 在 m_ObjectMar
     startP(rig);
     REQUIRE(rig.runCommand(20, {12}).nR == 0);      // 20261006 ZJH FTGT 后半
     REQUIRE(rig.runCommand(25, {12}).nR == 0);      // 20261006 ZJH FOBJ 前半
-    const PlcReply rOrig = rig.runCommand(30, {1}); // 20261006 ZJH 全部新算（公共边水平）；旧值表里留下这一次的对象点
+    const PlcReply rOrig = rig.runCommand(30, {1});  // 20261006 ZJH 全部新算（公共边水平）；旧值表里留下这一次的对象点
     REQUIRE(rOrig.bDone);
     REQUIRE(rOrig.vecMovePos.size() == 3);
     setDistortion(rig, 1, 1);                       // 20261006 ZJH 位置 2 换算报不支持 → K-11

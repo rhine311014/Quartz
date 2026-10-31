@@ -534,7 +534,7 @@ bool HeartbeatMsg::fromPayload(const QByteArray& payload, HeartbeatMsg* pOut, QS
     if (!takeBool(o, "cameraOnline", &m.bCameraOnline, pErr)) return false;         // 20261031 ZJH 相机在线标志
     if (!takeU32(o, "flowVersion", &m.nFlowVersion, pErr, false)) return false;     // 20261029 ZJH 审核 A3-7：32 位范围内的整数才收
     if (!takeU64(o, "triggerCount", &m.nTriggerCount, pErr, false)) return false;   // 20261029 ZJH 审核 A3-7：[0, 2^53] 的整数才收
-    if (!takeU64(o, "uplinkDropped", &m.nUplinkDropped, pErr, false)) return false; // 20261029 ZJH 审核 A3-7：同上
+    if (!takeU64(o, "uplinkDropped", &m.nUplinkDropped, pErr, false)) return false;  // 20261029 ZJH 审核 A3-7：同上
     const QJsonValue vLp = o.value(QStringLiteral("lastPartNo"));                   // 20261031 ZJH 每站件号键
     if (!vLp.isUndefined() && !vLp.isNull()) {  // 20261031 ZJH 写了才解析
         if (!vLp.isObject()) { if (pErr) *pErr = QStringLiteral("字段 lastPartNo 应为对象"); return false; }   // 20260930 ZJH P6h：只进日志 / 无头标准输出，句子留中文（P6-j）（i18n: skip）

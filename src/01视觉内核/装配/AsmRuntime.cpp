@@ -6,7 +6,7 @@
 #include "Clock.h"            // foundation::nowUs：节点开始时刻
 #include "Logger.h"           // QZ_LOGW：读坏 / 落盘失败只记日志
 #include <QCoreApplication>   // QCoreApplication::translate
-#include <QCryptographicHash> // 20261012 ZJH Q7 评审 A-I3：标定指纹
+#include <QCryptographicHash>  // 20261012 ZJH Q7 评审 A-I3：标定指纹
 #include <QDateTime>          // 20261012 ZJH Q7 评审 A-M7：归零时刻
 #include <QMutexLocker>
 #include <atomic>             // 20261010 ZJH 评审 C1：实例编号计数
@@ -237,7 +237,7 @@ void AsmRuntime::finishRun(const vision::RunRecord& rec) {
     // 20261010 ZJH 评审 C1：这一轮收尾了（运行器在执行线程上调）：本线程登记的生产标记作废，之后同线程上不经钩子的调用认不上
     if (t_prodMark.nInstance == m_nInstance) t_prodMark = ProdMark();
     Pending p;          // 20261010 ZJH 这一轮攒下的（没有就是缺省：一个节点都没跑，例如等帧超时）
-    QString strProduct; // 20261010 ZJH 当前品种
+    QString strProduct;  // 20261010 ZJH 当前品种
     {
         QMutexLocker lock(&m_mutex);              // 20261010 ZJH 锁
         p = m_mapPending.take(rec.nRunSeq);       // 20261010 ZJH 取走（成条后不再留）

@@ -133,8 +133,8 @@ private:
     void   applyRecord(const LineResultRecord& rec, bool bResultLinesOnly);
     void   clearResults();                          // 20261018 ZJH 结果线、ResultState、OK 清零
     void   writeOutputs(const LineIoStatus& st, qint64 nNow, bool bReadOk);   // 20261018 ZJH 按写序写变了的输出
-    bool   put(int nLine, bool bOn, QString* pErr); // 20261018 ZJH 写一根（变了才写；失败把它记成「不知道」，下一拍必写）
-    void   setLink(bool bOk, const QString& strMsg); // 20261018 ZJH 记通断（失败限频写日志）
+    bool   put(int nLine, bool bOn, QString* pErr);  // 20261018 ZJH 写一根（变了才写；失败把它记成「不知道」，下一拍必写）
+    void   setLink(bool bOk, const QString& strMsg);  // 20261018 ZJH 记通断（失败限频写日志）
     int    recipeNo() const;                        // 20261018 ZJH 号位此刻的值（Bit0 最低）
 
     IoDevice*     m_pDevice;                  // 20261018 ZJH IO 设备（借用）
@@ -161,13 +161,13 @@ private:
     bool               m_bResultState = false;   // 20261018 ZJH ResultState 该写的值
     bool               m_bOkOut = false;      // 20261018 ZJH OK 该写的值
     QVector<bool>      m_vecResultOut;        // 20261018 ZJH Result0…n 该写的值
-    bool               m_bLastSingle = false; // 20261018 ZJH 上一拍是不是单次运行中（判「进单次运行」）
+    bool               m_bLastSingle = false;  // 20261018 ZJH 上一拍是不是单次运行中（判「进单次运行」）
     quint32            m_nLastJobId = 0;      // 20261018 ZJH Q13e 评审 A-M5：上一拍的作业号（单次运行里变了 = 新的一单）
-    qint64             m_nReadFailSince = -1; // 20261018 ZJH Q13e 评审 B-M6：从哪一刻起连续读不到输入（-1 = 读得到）
+    qint64             m_nReadFailSince = -1;  // 20261018 ZJH Q13e 评审 B-M6：从哪一刻起连续读不到输入（-1 = 读得到）
     quint64            m_nInboxSeen = 0;      // 20261018 ZJH 收件箱里处理过的那一条的序号
     QHash<int, bool>   m_hashWritten;         // 20261018 ZJH 写成了的输出（线号 → 值；不在 = 不知道，下一拍必写）
     bool               m_bReadyOnWire = false;   // 20261018 ZJH 线上的 Ready 此刻是 1（上一拍写成了 1）
-    int                m_nLinkFailLogged = 0; // 20261018 ZJH 连续失败已记的日志条数（限频）
+    int                m_nLinkFailLogged = 0;  // 20261018 ZJH 连续失败已记的日志条数（限频）
     std::shared_ptr<ResultBox> m_pBox = std::make_shared<ResultBox>();   // 20261018 ZJH 结果交接箱
     std::shared_ptr<Inbox>     m_pInbox;      // 20261018 ZJH 结果收件箱（汇集器弱持有它）
     // ---- 跨线程 ----

@@ -160,7 +160,7 @@ public:
     // 被方案侧撤销过几次。20260926 ZJH D1-R1：按**方案名**计（同一应用世代里方案名不变），草稿名会随改名、删了又拖入同名而串到别的节点上
     int  imageDropSeq(const QString& strCur) const;
     void markImagePending(const QString& strCur) { m_setImagePending.insert(strCur); }   // 命令用
-    void unmarkImagePending(const QString& strCur) { m_setImagePending.remove(strCur); } // 命令用（不计撤销次数）
+    void unmarkImagePending(const QString& strCur) { m_setImagePending.remove(strCur); }  // 命令用（不计撤销次数）
     // 方案侧后写了方案节点 strLive 的输入图键（面板 / 设置窗口 / 运行画面的信号带的是方案名）：撤掉对应草稿节点的登记并计一次。
     // 草稿里叫 curNameOf(strLive) 的若不是它（它被删了、名字被别的节点占了），不碰那个节点，只计数
     void dropImagePendingLive(const QString& strLive);
@@ -195,7 +195,7 @@ public:
     // 为什么不是"再 addNode/connect 一次"：Flow::predecessors 按 edges 出现顺序给前驱，双输入算子靠它分 A/B，
     // 追加到末尾就把 A/B 换了位；节点顺序也进方案文件，撤销后 JSON 该逐字等于撤销前
     int  nodeIndex(const QString& strName) const;                       // 不在返回 -1
-    int  edgeIndex(const QString& strFrom, const QString& strTo) const; // 不在返回 -1
+    int  edgeIndex(const QString& strFrom, const QString& strTo) const;  // 不在返回 -1
     // 20261011 ZJH Q2d：群组（Flow.extra["groups"]：显示与编辑的单位）。setGroups 整份换、不校验（命令与撤销用；规则由 FlowGroups 的纯函数管）
     QVector<vision::FlowGroup> groups() const;
     void setGroups(const QVector<vision::FlowGroup>& vecGroups);        // 20261031 ZJH 整份替换群组表

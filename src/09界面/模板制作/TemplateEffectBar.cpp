@@ -52,7 +52,7 @@ void TemplateEffectBar::paintEvent(QPaintEvent*) {
     const int nLine = fm.height();                    // 20261026 ZJH 行高
     const int nW = width();                           // 20261026 ZJH 宽
     const int nBarW = std::clamp(nW / 3, 80, 220);    // 20261026 ZJH 右侧两条（分数条 / 角度刻度）的宽
-    const int nTextW = std::max(40, nW - nBarW - 16); // 20261026 ZJH 左侧文字区宽
+    const int nTextW = std::max(40, nW - nBarW - 16);  // 20261026 ZJH 左侧文字区宽
     const QRect rcRow1(4, 4, nW - 8, nLine);                      // 20261026 ZJH 第一行
     const QRect rcRow2(4, 8 + nLine, nW - 8, nLine);              // 20261026 ZJH 第二行
     if (!m_effect.bShown) {   // 20261026 ZJH 还没评估过：只写信息

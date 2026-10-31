@@ -31,7 +31,7 @@ TEST_CASE("S-IN-04 尺寸复核 4 点（左上、右上、左下、右下）：[
     CHECK(e.arrValue[0] == doctest::Approx(10.0));            // 20261006 ZJH |01| 上边
     CHECK(e.arrValue[1] == doctest::Approx(12.0));            // 20261006 ZJH |23| 下边
     CHECK(e.arrValue[2] == doctest::Approx(5.0));             // 20261006 ZJH |02| 左边
-    CHECK(e.arrValue[3] == doctest::Approx(std::sqrt(29.0))); // 20261006 ZJH |13| 右边（(2,5)）
+    CHECK(e.arrValue[3] == doctest::Approx(std::sqrt(29.0)));  // 20261006 ZJH |13| 右边（(2,5)）
 }
 
 TEST_CASE("S-IN-04 尺寸复核 5 点：不分离只用前 4 点；分离去掉圆位置后按原序排成矩形，圆位置越出 0..4 按不支持") {

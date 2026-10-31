@@ -822,7 +822,7 @@ TEST_CASE("S-CFG-17 / 07-R-35 BV 导入：必需键缺失、文件缺失、坏 X
         const char* szFile;   // 20261005 ZJH 改哪个文件（相对 VSConfig）
         const char* szFrom;   // 20261005 ZJH 原文（空 = 删文件；"TRUNCATE" = 截断一半）
         const char* szTo;     // 20261005 ZJH 新文
-        const char* szNeedle; // 20261005 ZJH 报错里必须出现的点名
+        const char* szNeedle;  // 20261005 ZJH 报错里必须出现的点名
     } aCases[] = {
         {"WS0/Jobs/001/Job.xml", "<AlignMaxTime>3</AlignMaxTime>", "", "WS0/Jobs/001/Job.xml#JobConfig/AlignParam/AlignMaxTime"},
         {"WS0/Jobs/001/Job.xml", "<AlignMaxTime>3</AlignMaxTime>", "<AlignMaxTime>51</AlignMaxTime>", "AlignMaxTime"},
@@ -1352,7 +1352,7 @@ void addSecondWorkstation(const Fixture& fx) {
     copyTree(fx.p(QStringLiteral("WS0")), fx.p(QStringLiteral("WS1")));          // 20261005 ZJH 工位目录照抄
     replaceAll(fx.p(QStringLiteral("WS1/WorkStationConfig.xml")), QStringLiteral("<RegAddress>500</RegAddress>"),
                QStringLiteral("<RegAddress>900</RegAddress>"));                 // 20261005 ZJH WS1 基址 900
-    const QString strTable = fx.p(QStringLiteral("UserCustomPlatformInfo.xml")); // 20261005 ZJH 平台表加一行
+    const QString strTable = fx.p(QStringLiteral("UserCustomPlatformInfo.xml"));  // 20261005 ZJH 平台表加一行
     QString strText = readText(strTable);
     const qsizetype nBegin = strText.indexOf(QStringLiteral("<Platform0>"));
     const qsizetype nEnd = strText.indexOf(QStringLiteral("</Platform0>")) + QStringLiteral("</Platform0>").size();
@@ -1390,7 +1390,7 @@ TEST_CASE("S-CFG-11 / QZ-14 BV 导入：两个工位基址独立；缺省每工�
         CHECK(res.config.vecWorkstations.at(1).strName == QStringLiteral("WS1"));
         CHECK(res.config.vecWorkstations.at(1).strDisplayName == QStringLiteral("工位2"));
         CHECK(res.config.vecWorkstations.at(1).nBvIndex == 1);
-        CHECK(res.comm.value(QStringLiteral("channels")).toArray().size() == 2); // 20261005 ZJH 每工位一条
+        CHECK(res.comm.value(QStringLiteral("channels")).toArray().size() == 2);  // 20261005 ZJH 每工位一条
         CHECK(res.config.vecWorkstations.at(0).comm.strChannel == QStringLiteral("bv_plc1"));
         CHECK(res.config.vecWorkstations.at(1).comm.strChannel == QStringLiteral("bv_plc2"));
         CHECK(hasOverlapWarning(res.report));                                    // 20261005 ZJH 通道不同、端点相同：重叠照样报（QZ-14、07-Q-03）
@@ -1421,7 +1421,7 @@ TEST_CASE("S-CFG-11 BV 导入：平台表 ShareCommEnable 同组的工位在 BV 
         QString strErr;
         INFO("报错：", s(strErr));
         REQUIRE(runImport(fx.strRoot, &res, &strErr));
-        CHECK(res.comm.value(QStringLiteral("channels")).toArray().size() == 1); // 20261005 ZJH 共享组：一条
+        CHECK(res.comm.value(QStringLiteral("channels")).toArray().size() == 1);  // 20261005 ZJH 共享组：一条
         REQUIRE(res.config.vecWorkstations.size() == 2);
         CHECK(res.config.vecWorkstations.at(0).comm.strChannel == res.config.vecWorkstations.at(1).comm.strChannel);
         CHECK(hasItemAt(res.report, BvImportItemKind::Imported, QStringLiteral("bv_plc1")));   // 20261005 ZJH 说明与 BV 一致（不是告警）

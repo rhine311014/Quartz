@@ -77,7 +77,7 @@ QJsonObject catalog() {
 // 20261024 ZJH 读一份 JSON 文件的顶层对象（读不了交回空对象）
 QJsonObject readJson(const QString& strPath) {
     QFile f(strPath);                                       // 20261024 ZJH 文件
-    if (!f.open(QIODevice::ReadOnly)) return QJsonObject(); // 20261024 ZJH 打不开：空
+    if (!f.open(QIODevice::ReadOnly)) return QJsonObject();  // 20261024 ZJH 打不开：空
     return QJsonDocument::fromJson(f.readAll()).object();   // 20261024 ZJH 顶层对象
 }
 

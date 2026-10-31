@@ -22,7 +22,7 @@ private:
     QString    m_strUser;             // 给谁改（校验「不能与用户名相同」要用）
     QLineEdit* m_pPassword = nullptr;  // 20261031 ZJH 新口令输入框（掩码显示）
     QLineEdit* m_pConfirm  = nullptr;  // 20261031 ZJH 再输一次的确认框（掩码显示）
-    QLabel*    m_pHint     = nullptr; // 校验不通过的原因
+    QLabel*    m_pHint     = nullptr;  // 校验不通过的原因
 };
 
 }

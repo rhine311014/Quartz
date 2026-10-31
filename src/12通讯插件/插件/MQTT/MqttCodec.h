@@ -101,10 +101,10 @@ inline std::string packet(PacketType e, std::uint8_t nFlags, const std::string& 
 struct ConnectOptions {
     std::string   strClientId;          // 20261020 ZJH 客户端 ID
     std::uint16_t nKeepAliveSec = 30;   // 20261020 ZJH 保活秒数（0 = 不保活）
-    bool          bCleanSession = true; // 20261020 ZJH 清会话（取舍：每次重做订阅）
+    bool          bCleanSession = true;  // 20261020 ZJH 清会话（取舍：每次重做订阅）
     bool          bHasUser = false;     // 20261020 ZJH 带用户名
     std::string   strUser;              // 20261020 ZJH 用户名
-    bool          bHasPassword = false; // 20261020 ZJH 带密码（标准：带密码必须带用户名）
+    bool          bHasPassword = false;  // 20261020 ZJH 带密码（标准：带密码必须带用户名）
     std::string   strPassword;          // 20261020 ZJH 密码
 };
 
@@ -226,7 +226,7 @@ struct PublishInfo {
     std::string   strTopic;        // 20261020 ZJH 主题
     std::string   strPayload;      // 20261020 ZJH 载荷
     int           nQos = 0;        // 20261020 ZJH QoS
-    bool          bRetain = false; // 20261020 ZJH retain
+    bool          bRetain = false;  // 20261020 ZJH retain
     bool          bDup = false;    // 20261020 ZJH 重发
     std::uint16_t nPacketId = 0;   // 20261020 ZJH 包号（QoS > 0）
 };

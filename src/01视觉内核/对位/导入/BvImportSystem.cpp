@@ -43,7 +43,7 @@ bool readPlatformRow(Ctx& ctx, BvXmlIn& in, int nInSystem, int nGlobal, Platform
     if (!in.readBool(QStringLiteral("ShareCamSystem"), BvKeyRule::Optional, &row.bShareCam, pErr)) return false;             // 20261005 ZJH 共享相机
     if (!in.readInt(QStringLiteral("AlignerTargetMoveType"), BvKeyRule::Optional, 0, 1, &row.nTargetMove, pErr)) return false;   // 20261005 ZJH 目标随平台
     if (!in.readBool(QStringLiteral("TargetObjectCamSeparate"), BvKeyRule::Optional, &row.bSeparate, pErr)) return false;    // 20261005 ZJH 分离
-    if (!in.readBool(QStringLiteral("EnableMultiCalibExtension"), BvKeyRule::Optional, &row.bExtEnable, pErr)) return false; // 20261005 ZJH 多标定扩展
+    if (!in.readBool(QStringLiteral("EnableMultiCalibExtension"), BvKeyRule::Optional, &row.bExtEnable, pErr)) return false;  // 20261005 ZJH 多标定扩展
     if (!in.readInt(QStringLiteral("MultiCalibExtensionMaxNum"), BvKeyRule::Optional, 0, kAlignMaxCalibExtension, &row.nExtNum, pErr)) return false;   // 20261005 ZJH 扩展数
     if (!in.readBool(QStringLiteral("EnableProductFaChd"), BvKeyRule::Optional, &row.bFaChd, pErr)) return false;           // 20261005 ZJH 大小品种
     row.bMultiComm = in.peekInt(QStringLiteral("EnableMultiComm"), 0) != 0;   // 20261005 ZJH 第二通信口（只看不登记：原值留在 raw 里）

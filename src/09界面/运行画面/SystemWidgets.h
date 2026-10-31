@@ -99,7 +99,7 @@ public:
     void configure(const QVariantMap& mapProps);   // 20261019 ZJH bgOn / bgOff / handle
     void setLineState(const LineWidgetState& stLine);   // 20261019 ZJH 换上此刻的产线状态（开合跟着运行时，不跟着鼠标）
     bool isOn() const { return m_state.bTakeOverOn; }               // 20261019 ZJH 开 = 已接管
-    bool switchEnabled() const { return m_state.bTakeOverEnabled; } // 20261019 ZJH 能不能拨
+    bool switchEnabled() const { return m_state.bTakeOverEnabled; }  // 20261019 ZJH 能不能拨
     QRect trackRect() const;                                        // 20261019 ZJH 开关轨道所在矩形（用例点它）
     QColor trackColor() const;                                      // 20261019 ZJH 此刻轨道的颜色（用例核对开合）
     QRectF handleRect() const;                                      // 20261019 ZJH Q14b 评审 B-T6：句柄的圆（关在左、开在右；画与用例同一个）

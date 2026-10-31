@@ -244,10 +244,10 @@ private:
         std::shared_ptr<CandidateWrite> pWrite;   // 20261015 ZJH Q12c-T5 在写候选（非空 = 还在写；写完回界面线程时清掉）
         TemplateDraft  draft;            // 20261015 ZJH Q12c-T5 点训练那一刻的草稿（回测请求的掩模用）
         QVariantMap    roi;              // 20261015 ZJH Q12c-T5 点训练那一刻的模型框（草稿里的，否则线上的；之后选中可能换了，不能回头再取）
-        bool           bTrained = false; // 20261015 ZJH Q12c-T5 点训练时线上有没有模型（回测要不要跑线上那一批）
+        bool           bTrained = false;  // 20261015 ZJH Q12c-T5 点训练时线上有没有模型（回测要不要跑线上那一批）
         HalconCpp::HImage hoTrain;       // 20261015 ZJH Q12c-T5 训练图（回测先跑它）
         QString        strTrainFile;     // 20261015 ZJH Q12c-T5 训练图来自哪个文件（样本里去掉它）
-        QHash<QString, QString> hashMd5; // 20261015 ZJH Q12c-T5 写候选时预算的指纹（相对路径 → MD5；登记版本时不再在界面线程现算）
+        QHash<QString, QString> hashMd5;  // 20261015 ZJH Q12c-T5 写候选时预算的指纹（相对路径 → MD5；登记版本时不再在界面线程现算）
         QString        strTrainLabel;    // 训练图来源（界面那份，随语言）
         QString        strTrainNote;     // 20261011 ZJH Q2c 评审 F15：训练图来源的中文说法（版本说明用，数据照旧中文）
         int            nVersion = 0;     // 生效后的版本号
@@ -276,7 +276,7 @@ private:
     bool permitFor(const TemplateEntry& e);
     bool isTrained(const QVariantMap& model) const;   // 线上有没有模型（参考图非空，或指定的模型文件读得到）
     QVariantMap withOriginCleared(const TemplateEntry& e, QVariantMap model) const;   // 20261011 ZJH Q2c 评审 F4：多模板快照缺原点补空
-    QString entryTitle(const TemplateEntry& e) const; // 审计里的「工位/节点[·模板][·品种 k 槽 j]」
+    QString entryTitle(const TemplateEntry& e) const;  // 审计里的「工位/节点[·模板][·品种 k 槽 j]」
     QString assetPrefix() const;                      // 资产前缀
     // 20261026 ZJH P2-f2a 评审次要 5：版本库跟条目的资产前缀走（方案级工位用共享 assets：版本历史、撤回、回测参照不按配方分开）
     vision::TemplateVersionStore store(const TemplateEntry& e) const;
@@ -287,7 +287,7 @@ private:
     // 20261025 ZJH P2-b4b：训练生效这一步——撤销 = 方案对齐回训练前、训练用掉的草稿放回；重做 = 对齐到训练后、草稿清掉
     void undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsed);
     UndoSession*          m_pUndoSession = nullptr;   // 20261025 ZJH P2-b4b：方案会话的撤销栈（没接 = 不登记）
-    UndoSession*          m_pHookedSession = nullptr; // 20261025 ZJH P2-b4b：闸与还原监听挂在哪个会话上了（只挂一次）
+    UndoSession*          m_pHookedSession = nullptr;  // 20261025 ZJH P2-b4b：闸与还原监听挂在哪个会话上了（只挂一次）
     // 20261025 ZJH P2-b4b2：草稿改了一下——登记成不碰方案的反向命令（撤销把这一条的草稿换回改之前；strMergeKey 非空：同键 1 s 内合成一步）
     void recordDraftStep(const QString& strText, const QString& strKey, bool bHadBefore, const TemplateDraft& before, const QString& strMergeKey = QString());
     std::function<bool()> m_fnUndoRecording;          // 20261025 ZJH P2-b4b：此刻要不要登记
@@ -301,7 +301,7 @@ private:
     QStringList modelFiles(const TemplateEntry& e, const QVariantMap& model) const;   // 建模键里的文件
     QString whatOf(const TemplateEntry& e) const;     // 找的是什么（Mark / 工件）
     QString ownerAssemblyOf(const QString& strStation) const;    // 工位属于哪个装配工位（本身就是 / 位置工位 / 记录工位；都不是空串）
-    QStringList productNamesOf(const QString& strStation) const; // 这个工位所在装配工位的品种表（不在装配里：清单的品种名）
+    QStringList productNamesOf(const QString& strStation) const;  // 这个工位所在装配工位的品种表（不在装配里：清单的品种名）
     int currentProductOf(const QString& strStation) const;      // 产线当前品种
 
     vision::Solution&                    m_solution;            // 20261031 ZJH 当前方案，组合根那一份
@@ -309,7 +309,7 @@ private:
     TemplatePageHooks                    m_hooks;         // 20261031 ZJH 组合根注入的服务
     std::unique_ptr<TemplateBacktestJob> m_pJob;          // 回测作业（自带线程）
     TemplateEntryList                    m_list;          // 清单
-    int                                  m_nProduct = -1; // 品种下拉（−1 = 跟产线）
+    int                                  m_nProduct = -1;  // 品种下拉（−1 = 跟产线）
     QString                              m_strSelected;   // 选中条目的键
     QString                              m_strStationFilter;   // 20261011 ZJH Q3-T6 只列这个工位（空 = 全部）
     bool                                 m_bCurrentFrameOnly = false;   // 20261011 ZJH Q3-T6 图像只用当前帧
@@ -323,12 +323,12 @@ private:
     TplImageSource                       m_eSource = TplImageSource::Train;  // 20261031 ZJH 当前图像来源，缺省训练图
     TplTool                              m_eTool = TplTool::Box;             // 20261031 ZJH 当前图上工具，缺省模型框
     HalconCpp::HImage                    m_hoImage;       // 当前显示的图
-    QString                              m_strImageLabel; // 图的来源说明
+    QString                              m_strImageLabel;  // 图的来源说明
     QString                              m_strImageFile;  // 图来自盘上哪个文件（空 = 内存帧）
     EvalOutcome                          m_lastEval;      // 线上版本在当前图上的结果
     bool                                 m_bGateWorse = true;  // 20261026 ZJH P2-t3：变差不生效（缺省 = 门；页面调机态关掉）
     bool                                 m_bLiveRetrain = false;   // 20261026 ZJH P2-t4：改了马上重训（页面调机态开）
-    bool                                 m_bTrainFromLive = false; // 20261026 ZJH P2-t4 评审 I6：这次 train() 是防抖到点发的
+    bool                                 m_bTrainFromLive = false;  // 20261026 ZJH P2-t4 评审 I6：这次 train() 是防抖到点发的
     int                                  m_nRecentCount = 0;       // 20261026 ZJH P2-t3 评审 I5：最近生产图张数（选条目 / 重列时问一次，告警用；不在每次重建右栏时开库）
     QTimer                               m_retrainTimer;           // 20261026 ZJH P2-t4：防抖（单发）
     QString                              m_strRetrainKey;          // 20261026 ZJH P2-t4：排着重训的那条（换了条目就不训）

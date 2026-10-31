@@ -18,7 +18,7 @@ namespace {
 struct FakeComm {
     QMap<int, CommUiInstance> map;
     int nStarts = 0;          // 20261025 ZJH fnStart 叫过几次
-    bool bStartFails = false; // 20261025 ZJH 起不来
+    bool bStartFails = false;  // 20261025 ZJH 起不来
     bool bRestoreFails = false;   // 20261025 ZJH 加回被宿主拒（重名之类）
 };
 

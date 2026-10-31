@@ -478,7 +478,7 @@ bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const T
         return false;                  // 20261031 ZJH 没装成
     }
     QString strBakErr;      // 20261021 ZJH 备份那一次的原因（只进日志）
-    QStringList lstBakWarn; // 20261021 ZJH 备份合成的告警（成功才交出去）
+    QStringList lstBakWarn;  // 20261021 ZJH 备份合成的告警（成功才交出去）
     Solution fromBak;       // 20261021 ZJH 先读进临时的：备份也读不了时 *pOut 不留半成品
     lstConn.clear();        // 20261024 ZJH 主文件那次（没装成）的不算
     // 20261031 ZJH 再读备份，读不成就两份都坏
@@ -607,7 +607,7 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
     QString strFlowReadErr;                      // 20261029 ZJH 原来在却读不出时的原因（退不回时报给人）
     if (bFlowExisted) {   // 20261029 ZJH 原来在：读下原字节
         QFile fBefore(strFlowPath);              // 20261029 ZJH 盘上那份
-        if (fBefore.open(QIODevice::ReadOnly)) { // 20261029 ZJH 读得出：记下原字节
+        if (fBefore.open(QIODevice::ReadOnly)) {  // 20261029 ZJH 读得出：记下原字节
             baFlowBefore = fBefore.readAll();   // 20261029 ZJH 原字节
             bFlowBeforeRead = true;             // 20261029 ZJH 退得回
         } else {   // 20261029 ZJH 读不出：退不回，记下原因

@@ -257,7 +257,7 @@ private:
         QString       strDev;        // 20261014 ZJH 设备
         int           nAxis = -1;    // 20261014 ZJH 轴
         double        dOld = 0.0;    // 20261014 ZJH 点动前的位置
-        double        dTarget = 0.0; // 20261014 ZJH 目标
+        double        dTarget = 0.0;  // 20261014 ZJH 目标
         QStringList   lstStations;   // 20261014 ZJH 借了中枢的工位（按名字还）
         quint64       nGen = 0;      // 20261014 ZJH 借的时候是第几代装配
         QElapsedTimer timer;         // 20261014 ZJH 下发之后过了多久

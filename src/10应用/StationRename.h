@@ -82,7 +82,7 @@ struct RenameDiskPlan {
         QByteArray baNew;     // 改后的内容
     };
     QVector<DirStep> vecDirs;     // 先做
-    StationRenameNames dropNames; // 20261025 ZJH P2-b2：收回源退回时把版本清单改写回源的名字用（新名 → 旧名）
+    StationRenameNames dropNames;  // 20261025 ZJH P2-b2：收回源退回时把版本清单改写回源的名字用（新名 → 旧名）
     QVector<FileStep> vecFiles;   // 后做
     QStringList lstTouched;       // 给人看的：改了哪些（相对 recipes 的路径），审计与确认框用
     QString strNewCalibration;    // 20261024 ZJH 评审 8：标定文件跟着改了名——工位的 calibration 要换成它（空 = 没动）

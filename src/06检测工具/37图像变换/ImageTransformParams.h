@@ -43,7 +43,7 @@ public:
     int     outWidth() const { return m_nOutWidth; }              // 20261031 ZJH 输出图宽（缩放与四点透视用）
     int     outHeight() const { return m_nOutHeight; }       // 20261031 ZJH 输出图高（缩放与四点透视用）
     QString imageFromB() const { return m_strImageFromB; }   // 20261021 ZJH Q16c-P4：拼接的第二张图
-    bool    tileVertical() const { return m_bTileVertical; } // 20261021 ZJH 上下拼（假 = 左右）
+    bool    tileVertical() const { return m_bTileVertical; }  // 20261021 ZJH 上下拼（假 = 左右）
     // 20260918 ZJH 四点透视的源四边形：**左上 → 右上 → 右下 → 左下**，与输出矩形的四角一一对应。
     // 顺序是本节点唯一的隐含约定，参数标签里写死了序号，界面上照着点就不会错
     double  srcRow(int nIdx) const { return m_arrSrcRow[nIdx]; }

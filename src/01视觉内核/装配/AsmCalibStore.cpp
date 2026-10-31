@@ -30,7 +30,7 @@ bool readArray(const QJsonObject& o, const QString& strKey, int nCount, double* 
     const QJsonValue v = o.value(strKey);   // 20261010 ZJH 原值
     if (!v.isArray()) return false;         // 20261010 ZJH 不是数组
     const QJsonArray arr = v.toArray();     // 20261010 ZJH 数组
-    if (arr.size() != nCount) return false; // 20261010 ZJH 长度不对
+    if (arr.size() != nCount) return false;  // 20261010 ZJH 长度不对
     for (int i = 0; i < nCount; ++i) {             // 20261031 ZJH 逐个元素，边界为 nCount
         if (!arr.at(i).isDouble()) return false;   // 20261010 ZJH 有非数
         pOut[i] = arr.at(i).toDouble();            // 20261010 ZJH 写出
@@ -390,7 +390,7 @@ int AsmCalibStore::migrateLegacy(const AssemblyDef& def, QStringList* pWarnings)
             setKnown.insert(p.strName);                // 20261031 ZJH 登记定义里有的位置名
             const auto it = m_mapLegacy.constFind(p.strName);   // 20261011 ZJH 这个位置的旧条目
             if (it == m_mapLegacy.cend()) continue;             // 20261011 ZJH 旧文件里没有它
-            const QString strKey = keyOf(p.strCamera, p.eRole); // 20261011 ZJH 新键
+            const QString strKey = keyOf(p.strCamera, p.eRole);  // 20261011 ZJH 新键
             if (mapFrom.contains(strKey)) {                     // 20261031 ZJH 这个新键已被前面的位置占了
                 // 20261011 ZJH 同一键已由前面的位置给过：一样就算了，不一样告警（留前面那份）
                 if (!sameCore(m_map.value(strKey).info, it.value().info)) {

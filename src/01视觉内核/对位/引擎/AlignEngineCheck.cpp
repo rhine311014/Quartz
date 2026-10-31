@@ -697,7 +697,7 @@ bool AlignEngine::manualPickFailed(const SnapSpec& spec, SnapOutcome* pOut) {
         r.bOk = true;                // 20261006 ZJH 本次结果：成功
         r.dX = res.dX;               // 20261006 ZJH 主点 x
         r.dY = res.dY;               // 20261006 ZJH 主点 y
-        r.dAngleDeg = res.dAngleDeg; // 20261006 ZJH 角度
+        r.dAngleDeg = res.dAngleDeg;  // 20261006 ZJH 角度
         r.arrAux = res.arrAux;       // 20261006 ZJH 评审 m8：辅助点同步（对话框给的）
         // 20261031 ZJH 过程日志记下选出的点
         logProcess(QCoreApplication::translate("AlignEngine", "[位置%1]手动选点 (%2, %3)").arg(p + 1).arg(res.dX, 0, 'f', 3).arg(res.dY, 0, 'f', 3));

@@ -127,7 +127,7 @@ TEST_CASE("S-FRM-02 应答格式不对要拒绝（十进制五位、非十六进
     CHECK(strErr.contains(QStringLiteral("00123")));
     CHECK_FALSE(p.decodeReadWords(QByteArrayLiteral("00G1\r"), 1, &out, &strErr));      // 非十六进制字符
     CHECK_FALSE(p.decodeReadWords(QByteArrayLiteral("0001\r"), 2, &out, &strErr));      // 点数少
-    CHECK_FALSE(p.decodeReadWords(QByteArrayLiteral("0001 0002\r"), 1, &out, &strErr)); // 点数多
+    CHECK_FALSE(p.decodeReadWords(QByteArrayLiteral("0001 0002\r"), 1, &out, &strErr));  // 点数多
     CHECK_FALSE(p.decodeReadWords(QByteArrayLiteral("\r\n"), 1, &out, &strErr));        // 空
     CHECK(out.isEmpty());                                                                // 失败不留半截结果
     // 20261005 ZJH 这些都是格式问题，不是 PLC 拒绝（错误分类 Decode）
@@ -188,7 +188,7 @@ TEST_CASE("S-FRM-02 区只认 DM / EM，地址补零到 5 位，认不出就编�
     CHECK(p.encodeReadWords(QStringLiteral("EM200"), 2) == QByteArrayLiteral("RDS EM00200.H 0002\r"));   // 区序号 1
     CHECK(p.encodeReadWords(QStringLiteral("100"), 2) == QByteArrayLiteral("RDS DM00100.H 0002\r"));     // 无前缀按 DM
     CHECK(p.encodeReadWords(QStringLiteral("dm5"), 2) == QByteArrayLiteral("RDS DM00005.H 0002\r"));     // 小写前缀归一
-    CHECK(p.encodeReadWords(QStringLiteral("DM99999"), 1) == QByteArrayLiteral("RDS DM99999.H 0001\r")); // 5 位上限
+    CHECK(p.encodeReadWords(QStringLiteral("DM99999"), 1) == QByteArrayLiteral("RDS DM99999.H 0001\r"));  // 5 位上限
     CHECK(p.encodeReadWords(QStringLiteral("DM100000"), 1).isEmpty());   // 6 位：编不出 BV 帧
     CHECK(p.encodeReadWords(QStringLiteral("R100"), 1).isEmpty());       // 别的区：绝不按 DM 猜
     CHECK(p.encodeReadWords(QStringLiteral("ZF100"), 1).isEmpty());

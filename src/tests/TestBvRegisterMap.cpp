@@ -45,7 +45,7 @@ TEST_CASE("S-REG-01 双字模式地址集合严格等于 05 §3.1（每项 2 个
     CHECK(m.addr(BvReg::CurPosX) == 114);          // 20261005 ZJH G1 #5 读 DM114
     CHECK(m.addr(BvReg::CurPosXBackup) == 122);
     CHECK(m.addr(BvReg::VisionStatus) == 148);
-    CHECK(m.addr(BvReg::VisionCmdTrigger) == 150); // 20261005 ZJH G1 #9 写 DM150
+    CHECK(m.addr(BvReg::VisionCmdTrigger) == 150);  // 20261005 ZJH G1 #9 写 DM150
     CHECK(m.addr(BvReg::VisionCmdData) == 152);    // 20261005 ZJH G1 #8 写 DM152
     CHECK(m.addr(BvReg::VisionP1) == 154);         // 20261005 ZJH 结果码 R
     CHECK(m.addr(BvReg::MovePosX) == 164);         // 20261005 ZJH G1 #7 写 DM164
@@ -83,7 +83,7 @@ TEST_CASE("S-REG-01 单字模式地址集合严格等于 05 §3.2（没有 P5、
     CHECK_FALSE(m.has(BvReg::VisionPlatformTempPos));
     CHECK(m.addr(BvReg::PlcCmdP5) == -1);          // 20261005 ZJH 没有就是 −1，绝不落到 B 上
     CHECK(m.words(BvReg::PlcCmdP5) == 0);
-    CHECK(m.addr(BvReg::VisionCmdTrigger) == 120); // 20261005 ZJH B+20
+    CHECK(m.addr(BvReg::VisionCmdTrigger) == 120);  // 20261005 ZJH B+20
     CHECK(m.addr(BvReg::MovePosX) == 126);         // 20261005 ZJH B+26（G4 / MMVA 单字）
     CHECK(m.scalarWords() == 1);
 }

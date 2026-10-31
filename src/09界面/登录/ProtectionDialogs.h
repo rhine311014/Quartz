@@ -59,7 +59,7 @@ private:
     bool checkPassword(const vision::Solution& sol, const QString& strPassword, const QString& strWhat);   // 20261027 ZJH 核口令、解锁、审计（require / unlockWith 共用）
     const vision::Solution& m_solution;   // 当前方案（组合根那一份，换型时内容整体换掉）
     SolutionUnlocks         m_unlocks;    // 本会话解过的锁
-    ProtectionPasswordFn    m_fnPassword; // 口令从哪来
+    ProtectionPasswordFn    m_fnPassword;  // 口令从哪来
     QString                 m_strLastError;  // 20261031 ZJH 上一次核口令没过的原因
 };
 

@@ -36,7 +36,7 @@
 #include "EditorToolBar.h"       // 20261012 ZJH Q5-T5：顶栏提示
 #include "Theme.h"               // 20261012 ZJH Q5-T5：截图示意按视图同样的强调色
 #include "PropertyPanel.h"       // 20261012 ZJH Q5-T6：调过的参数高亮
-#include "NodeSetupController.h" // 20261026 ZJH P2-d 评审 6：写参数钩子的缝（commitRoi）
+#include "NodeSetupController.h"  // 20261026 ZJH P2-d 评审 6：写参数钩子的缝（commitRoi）
 #include "RoiBase.h"             // 20261026 ZJH P2-d 评审 6：控制器层用例的期望值（换算几何由 TestRoiBase 独立核）
 #include "AppSettings.h"         // 20261012 ZJH Q5 评审：改参不自动重跑（注入的试跑结果不被真跑冲掉）
 #include "BaseTransform.h"       // 20261012 ZJH Q5 评审 A-5：注入的输入基准（位姿六元组）
@@ -3827,7 +3827,7 @@ int scenarioSplice(const QString& strRoot) {
     // 20261029 ZJH ⑥ 拖放落点：方框上 = 它；两个方框之间的空隙 = 上面那个；上方没有方框的空白 = 空（插到最后）
     ToolFlowView* pView = pEd->toolFlowView();   // 20261029 ZJH 工具流程面板
     const QRectF rcPre = pView->boxOf(strPre);     // 20261029 ZJH 预处理的方框
-    const QRectF rcShape = pView->boxOf(strShape); // 20261029 ZJH 形状匹配的方框（在它正下方）
+    const QRectF rcShape = pView->boxOf(strShape);  // 20261029 ZJH 形状匹配的方框（在它正下方）
     expect(!rcPre.isEmpty() && rcShape.top() > rcPre.bottom(), "preprocess sits above shape match");
     const QPointF ptGap(rcPre.center().x(), (rcPre.bottom() + rcShape.top()) / 2.0);   // 20261029 ZJH 两者之间的空隙
     expect(pView->insertAnchorAt(rcShape.center()) == strShape, "a drop on a box anchors on it", pView->insertAnchorAt(rcShape.center()));
@@ -4281,8 +4281,8 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("expose")) nRc = scenarioExpose(strRoot);   // 20261015 ZJH Q13c-T3 / T4 开放参数与结果
     else if (strScenario == QStringLiteral("expose2")) nRc = scenarioExpose2(strRoot);   // 20261015 ZJH Q13c 评审：别的工位、锁定、改类型、删除、格里改名
     else if (strScenario == QStringLiteral("scopetags")) nRc = scenarioScopeTags(strRoot);   // 20261024 ZJH P2-a5 参数页签的方案 / 配方小标
-    else if (strScenario == QStringLiteral("undoinline")) nRc = scenarioUndoInline(strRoot); // 20261025 ZJH P2-b4a 就地框选 / 训练 / 掩模进栈
-    else if (strScenario == QStringLiteral("sourcecams")) nRc = scenarioSourceCams(strRoot); // 20261026 ZJH P2-c3 图像源页就地改相机
+    else if (strScenario == QStringLiteral("undoinline")) nRc = scenarioUndoInline(strRoot);  // 20261025 ZJH P2-b4a 就地框选 / 训练 / 掩模进栈
+    else if (strScenario == QStringLiteral("sourcecams")) nRc = scenarioSourceCams(strRoot);  // 20261026 ZJH P2-c3 图像源页就地改相机
     else if (strScenario == QStringLiteral("roibase")) nRc = scenarioRoiBase(strRoot);       // 20261026 ZJH P2-d2 画框按定位基准换算
     else if (strScenario == QStringLiteral("samples")) nRc = scenarioSamples(strRoot);       // 20261027 ZJH A3-a3b 样本库
     else if (strScenario == QStringLiteral("train")) nRc = scenarioTrain(strRoot);           // 20261027 ZJH A4 送去训练 / 部署 / 退回

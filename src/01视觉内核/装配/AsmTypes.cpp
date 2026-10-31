@@ -41,7 +41,7 @@ QString errText(AsmErr eErr) {
     case AsmErr::None: return QCoreApplication::translate("AsmTypes", "无错误");                  // 20261010 ZJH 0
     case AsmErr::Busy: return QCoreApplication::translate("AsmTypes", "忙");                      // 20261010 ZJH 1
     case AsmErr::UnknownCommand: return QCoreApplication::translate("AsmTypes", "未知命令");      // 20261010 ZJH 2
-    case AsmErr::ProductOutOfRange: return QCoreApplication::translate("AsmTypes", "品种号越界"); // 20261010 ZJH 3
+    case AsmErr::ProductOutOfRange: return QCoreApplication::translate("AsmTypes", "品种号越界");  // 20261010 ZJH 3
     case AsmErr::CaptureFailed: return QCoreApplication::translate("AsmTypes", "拍照失败");       // 20261010 ZJH 4
     case AsmErr::NoCalib: return QCoreApplication::translate("AsmTypes", "没有标定");             // 20261010 ZJH 5
     case AsmErr::MissingMarks: return QCoreApplication::translate("AsmTypes", "缺目标或对象");    // 20261010 ZJH 6

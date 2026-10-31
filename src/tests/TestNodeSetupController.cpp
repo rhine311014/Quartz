@@ -601,7 +601,7 @@ TEST_CASE("NodeSetupController P2-5a 评审 M2：训练图按内容命名、不�
     QString strErr, strRefPath;                                                          // 20261007 ZJH 原因 / 绝对路径
     REQUIRE_MESSAGE(ctl.trainCurrentNode(&strErr, &strRefPath), strErr.toStdString());   // 20261007 ZJH 训品种 0（内容 A）
     REQUIRE_MESSAGE(ed.mirror(strSt, strNd, nullptr, &strErr), strErr.toStdString());    // 20261007 ZJH 写回品种 0
-    const QString strRelA = paramOf(sol, strNd, QStringLiteral("refImage")).toString(); // 20261007 ZJH 品种 0 的训练图
+    const QString strRelA = paramOf(sol, strNd, QStringLiteral("refImage")).toString();  // 20261007 ZJH 品种 0 的训练图
     const QString strFullA = foundation::Paths::recipes() + QLatin1Char('/') + strRelA;  // 20261007 ZJH 绝对路径
     const QString strMd5A = fileMd5(strFullA);                                           // 20261007 ZJH 内容 A 的摘要
     REQUIRE_FALSE(strMd5A.isEmpty());

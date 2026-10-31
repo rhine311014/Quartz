@@ -38,7 +38,7 @@ public:
     int changedCount() const { return m_nChanged; }
     QString resultText() const;                       // 20261027 ZJH 用例口子：结果那一段
     QListWidget* targetList() const { return m_pTargets; }   // 20261027 ZJH 用例口子
-    QPushButton* writeButton() const { return m_pBtnWrite; } // 20261027 ZJH 用例口子
+    QPushButton* writeButton() const { return m_pBtnWrite; }  // 20261027 ZJH 用例口子
     QPushButton* backButton() const { return m_pBtnBack; }   // 20261027 ZJH 用例口子
 
 signals:

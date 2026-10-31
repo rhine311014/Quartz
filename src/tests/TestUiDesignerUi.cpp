@@ -58,7 +58,7 @@
 
 #include "AppMode.h"            // 生产态 / 调机态
 #include "BuiltinTools.h"       // 内置流程工具（编辑器接管调机态要它）
-#include "FlowEditController.h" // 编辑器（调机态盖页要接管了编辑器才摆）
+#include "FlowEditController.h"  // 编辑器（调机态盖页要接管了编辑器才摆）
 #include "PluginHost.h"         // 插件注册表
 #include "UiDesignCanvas.h"     // 被测：设计页工作区
 #include "UiDesignerPage.h"     // 被测：设计页
@@ -7440,7 +7440,7 @@ int scenarioSpecGapsP3z() {
     pump(80);
     const QStyleOptionSpinBox optSpin = pSpin->option();   // 20261028 ZJH 此刻的选项
     const QRect rcUp = pSpin->style()->subControlRect(QStyle::CC_SpinBox, &optSpin, QStyle::SC_SpinBoxUp, pSpin);     // 20261028 ZJH 上钮
-    const QRect rcDown = pSpin->style()->subControlRect(QStyle::CC_SpinBox, &optSpin, QStyle::SC_SpinBoxDown, pSpin); // 20261028 ZJH 下钮
+    const QRect rcDown = pSpin->style()->subControlRect(QStyle::CC_SpinBox, &optSpin, QStyle::SC_SpinBoxDown, pSpin);  // 20261028 ZJH 下钮
     expect(rcUp.isValid() && rcDown.isValid(), "the spin box has up and down buttons");
     // 20261028 ZJH 一块区域里比底色亮出一截的像素有几个（1 倍屏上 10 px 箭头线宽不到 1 px，像素全是与底的混色，按「比底亮」数）
     const auto fnBrighter = [](const QImage& img, const QRect& rc, const QColor& colorBg, int nMinDiff) {

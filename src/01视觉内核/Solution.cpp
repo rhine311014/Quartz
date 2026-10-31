@@ -143,7 +143,7 @@ ProductsChange productsChangeSummary(const QString& strOldJson, const QString& s
             if (!bA && !bB) continue;                                                    // 20261007 ZJH 两边都空
             if (!bA) { lstItems << strWhere + QStringLiteral("：新建"); continue; }      // 20261007 ZJH 新建候补 i18n: skip
             if (!bB) { lstItems << strWhere + QStringLiteral("：清掉"); continue; }      // 20261007 ZJH 清掉候补 i18n: skip
-            diffTemplate(strWhere, ca.at(i).toObject(), cb.at(i).toObject(), &lstItems); // 20261007 ZJH 逐键
+            diffTemplate(strWhere, ca.at(i).toObject(), cb.at(i).toObject(), &lstItems);  // 20261007 ZJH 逐键
         }
     }
     if (lstItems.isEmpty()) {   // 20261007 ZJH 文本变了、内容没变（键序 / 数的写法）
@@ -1127,7 +1127,7 @@ QJsonObject structureJsonOf(const Solution& sol) {
 // 20261031 ZJH 套一条撤销 / 重做快照：只差参数时只写改过的键并热更新，否则按工位粒度换内容
 bool Solution::applySnapshotStep(const QJsonObject& from, const QJsonObject& to, bool* pbStructural, QString* pErr) {
     Solution solFrom = *this;                        // 20261025 ZJH 这一步的起点（从自己拷：fromJson 只换内容）
-    if (!solFrom.fromJson(from, pErr)) return false; // 20261025 ZJH 快照读不了：方案不动
+    if (!solFrom.fromJson(from, pErr)) return false;  // 20261025 ZJH 快照读不了：方案不动
     Solution solTo = *this;                          // 20261025 ZJH 这一步的终点（回调跟着拷，整份换时也就不丢）
     if (!solTo.fromJson(to, pErr)) return false;     // 20261031 ZJH 终点快照读不了：方案不动
     bool bStructural = structureJsonOf(solFrom) != structureJsonOf(solTo);   // 20261025 ZJH 这一步改了参数以外的东西没有

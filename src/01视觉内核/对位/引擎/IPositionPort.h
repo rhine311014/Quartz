@@ -43,7 +43,7 @@ struct PosOverride {
 // 20261011 ZJH Q2a-T10 顺带上膛的工位（装配的记录工位）：与这个位置的工位用同一台相机、吃同一帧，端口不等它的结果（结果只进记录库与 NG 图）
 struct PosSideRun {
     QString strStation;                // 20261011 ZJH 工位名
-    QVector<PosOverride> vecOverrides; // 20261011 ZJH 它这一轮的临时参数（拍照阶段）
+    QVector<PosOverride> vecOverrides;  // 20261011 ZJH 它这一轮的临时参数（拍照阶段）
 };
 
 // 20261005 ZJH 一个位置的一次「拍照 + 定位」请求

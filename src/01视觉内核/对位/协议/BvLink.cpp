@@ -443,7 +443,7 @@ BvPollStatus BvLink::pollCommand(BvCommand* pOut, BvIoReport* pReport) {
     BvCommand cmd;                                   // 20261005 ZJH 新指令
     cmd.vecBlock = vecVals;                          // 20261005 ZJH 整块留底
     cmd.nTrigger = vecVals[0];                       // 20261005 ZJH 触发值
-    cmd.nCode = vecVals.size() > 1 ? vecVals[1] : 0; // 20261005 ZJH 指令码
+    cmd.nCode = vecVals.size() > 1 ? vecVals[1] : 0;  // 20261005 ZJH 指令码
     cmd.nParamCount = (m_opts.eMode == BvRegMode::DoubleWord) ? 5 : 4;   // 20261005 ZJH 单字没有 P5
     // 20261005 ZJH P 参数：v[2..]（PLC 侧不用的位填 0）
     for (int k = 0; k < cmd.nParamCount; ++k) {

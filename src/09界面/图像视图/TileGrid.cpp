@@ -13,7 +13,7 @@ int pyramidLevels(int nImgW, int nImgH, int nMinSide) {
     int nLevels = 1;                                             // 层 0 总是有的
     // 20261031 ZJH 逐层往上建，直到顶层够小或碰到防御上界
     while (nLevels < 32) {
-        const QSize szTop = levelSize(nImgW, nImgH, nLevels - 1); // 当前最顶层的尺寸
+        const QSize szTop = levelSize(nImgW, nImgH, nLevels - 1);  // 当前最顶层的尺寸
         if (std::min(szTop.width(), szTop.height()) <= nMin) break;  // 已经够小，不再往上建
         ++nLevels;                                               // 还大，再加一层（尺寸减半）
     }

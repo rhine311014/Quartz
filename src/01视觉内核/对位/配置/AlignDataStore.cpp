@@ -491,7 +491,7 @@ bool AlignDataStore::writeAll(const QString& strRootDir, const AlignStoreShape& 
     }
     for (int i = 0; i < nCount; ++i) {                                // 20261005 ZJH 逐品种核形状，边界 = 品种数
         QString strShapeErr;                                          // 20261005 ZJH 形状原因
-        if (!data.vecCalib.at(i).matchesShape(shape, &strShapeErr)) { // 20261005 ZJH 标定组数不对
+        if (!data.vecCalib.at(i).matchesShape(shape, &strShapeErr)) {  // 20261005 ZJH 标定组数不对
             return fail(pErr, withPath(calibPathIn(strRoot, i), strShapeErr));  // 20261031 ZJH 报出标定文件路径与原因
         }
         if (!data.vecSearch.at(i).matchesShape(shape, &strShapeErr)) {   // 20261005 ZJH SearchData 槽数不对
@@ -503,7 +503,7 @@ bool AlignDataStore::writeAll(const QString& strRootDir, const AlignStoreShape& 
         return fail(pErr, QCoreApplication::translate("AlignData", "对位数据目录 %1 是符号链接或联接点：整套替换会破坏链接指向的目录，拒绝；请改成实目录后再写")
                               .arg(strRoot));
     }
-    if (!QFileInfo(strRoot).exists() && QFileInfo(strOld).isDir()) { // 20261005 ZJH 上次整套写中断还没恢复：现在写会让旧整套永远留在 .old
+    if (!QFileInfo(strRoot).exists() && QFileInfo(strOld).isDir()) {  // 20261005 ZJH 上次整套写中断还没恢复：现在写会让旧整套永远留在 .old
         // 20261031 ZJH 报出正式目录与旧数据所在
         return fail(pErr, QCoreApplication::translate("AlignData", "对位数据目录 %1 上次整套写入中断，旧数据还在 %2：先加载一次让它恢复，再整套写")
                               .arg(strRoot, strOld));

@@ -60,7 +60,7 @@ struct CavityPt;   // 20260928 ZJH ⑤b P6b：一个穴（CavityTeach.h）
 class ModelPage;   // 20260919 ZJH 用户 09-19「制作模板的过程有点反人类了」：建模主线页
 struct TemplateItem;   // 20260920 ZJH 多模板清单的一份（TemplateList.h）
 class NodeRail;        // 20260921 ZJH 左侧节点栏（本目录 NodeRail.h）
-class ProfileChart; // 20260915 ZJH U-06
+class ProfileChart;  // 20260915 ZJH U-06
 class OutputPage;  // 20260914 ZJH M1-T4：「输出」页
 class ElidedChip;  // 20260925 ZJH A6：左下角「本节点」胶囊（运行画面目录的 ElidedChip.h）
 

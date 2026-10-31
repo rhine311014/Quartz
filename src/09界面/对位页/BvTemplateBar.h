@@ -109,7 +109,7 @@ private:
     QString      m_strArmed;               // 20261007 ZJH 已按过一次、等确认的动作（空 = 没有）
     BvBarState   m_state;                  // 20261007 ZJH 上一次摆的事实
     QVector<BvFineRow> m_vecShownRows;     // 20261007 ZJH 评审 m7：精定位表此刻摆着的行（判形状变没变）
-    bool         m_bShownEditable = false; // 20261007 ZJH 评审 m7：摆的时候能不能改（变了要重建：格子的可编辑标志跟着变）
+    bool         m_bShownEditable = false;  // 20261007 ZJH 评审 m7：摆的时候能不能改（变了要重建：格子的可编辑标志跟着变）
     QString      m_strShownFineError;      // 20261007 ZJH 评审 m7：摆的时候「读不出」那一行的原因
     bool         m_bFilling = false;       // 20261007 ZJH 程序化重摆中（控件信号不算用户动作）
     bool         m_bStatusError = false;   // 20261007 ZJH 状态行此刻是不是错误（红）

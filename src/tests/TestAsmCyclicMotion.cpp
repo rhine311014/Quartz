@@ -133,7 +133,7 @@ struct Actuator {
 
     Actuator(AsmMemoryIo& ioIn, int nAxesIn) : io(ioIn), nAxes(nAxesIn) {
         nEcho = io.peek(kO + cm::kSeq);                   // 20261014 ZJH 上电：回显取当前序号、不执行
-        vecActual = io.peek(kI + cm::kActual, 2 * nAxes); // 20261014 ZJH 实际位置（用例可先放好）
+        vecActual = io.peek(kI + cm::kActual, 2 * nAxes);  // 20261014 ZJH 实际位置（用例可先放好）
         publish();                                        // 20261014 ZJH 上电的输入块
         th = std::thread([this] { loop(); });
     }

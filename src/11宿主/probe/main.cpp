@@ -134,7 +134,7 @@ void rawLockProbe(QzInstance* h, long long nRunId) {
     }
     std::vector<unsigned char> buf(static_cast<size_t>(info.bytes));   // 20261029 ZJH 拷图线程的目标缓冲（只它一个线程写）
     std::atomic<bool>      bStop{false};       // 20261029 ZJH 主线程量完置真，拷图线程看到就退
-    std::atomic<bool>      bCopyFailed{false}; // 20261029 ZJH 拷图失败过（用例据此红，不当成「不等」）
+    std::atomic<bool>      bCopyFailed{false};  // 20261029 ZJH 拷图失败过（用例据此红，不当成「不等」）
     std::atomic<long long> nCopies{0};         // 20261029 ZJH 拷了几次
     std::atomic<long long> nCopyUs{0};         // 20261029 ZJH 拷图总耗时（微秒）
     // 20261029 ZJH 拷图线程：一刻不停地整幅取原图，让队列锁（修复前）几乎一直被它占着

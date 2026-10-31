@@ -19,7 +19,7 @@
 // 线程：只在界面线程用。AlignDataStore::editProducts 的回调在写锁里执行，回调里只改副本、不调 store 的任何写接口。
 // ============================================================================
 #include "AlignHooks.h"   // AlignHooks、AlignTone、AlignStationStatus、AlignImportOutcome
-#include "AlignTeachFlow.h" // 20261007 ZJH P2-5b AlignTeachContext（虚拟对象示教页的前置校验上下文）
+#include "AlignTeachFlow.h"  // 20261007 ZJH P2-5b AlignTeachContext（虚拟对象示教页的前置校验上下文）
 
 #include <QJsonObject>    // 草稿与已写入的 align 段
 #include <QObject>        // 信号
@@ -97,7 +97,7 @@ public:
 
     // ---------------- 方案里的候选（下拉用）----------------
     QStringList stationNames() const;                       // 20261005 ZJH 方案里的 Quartz 工位名
-    QStringList nodeNames(const QString& strStation) const; // 20261005 ZJH 某 Quartz 工位流程里的节点名
+    QStringList nodeNames(const QString& strStation) const;  // 20261005 ZJH 某 Quartz 工位流程里的节点名
     QStringList channelNames() const;                       // 20261005 ZJH 方案 comm 段里的通道名
 
     // ---------------- 品种（即时写 AlignDataStore）----------------

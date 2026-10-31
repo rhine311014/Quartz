@@ -1230,7 +1230,7 @@ bool ShapeMatchTool::loadModel(QString* pErr) {
     try {                      // 20261031 ZJH 读模型要碰 HALCON
         double dCentRow = 0, dCentCol = 0;                      // 20261031 ZJH 训练域重心（摘要里记的）
         QString strDigest;     // 摘要文件里记的建模输入 MD5；缺键时是空串
-        QString strTrainedRef; // 摘要文件里记的参考图（训练这份模型时用的那张）；缺键时是空串
+        QString strTrainedRef;  // 摘要文件里记的参考图（训练这份模型时用的那张）；缺键时是空串
         int nSmoothApplied = 0;   // 20260917 ZJH 训练时对参考图做过的平滑尺寸，查找侧照做
         if (!readModelJson(&dCentRow, &dCentCol, &strDigest, &strTrainedRef, &nSmoothApplied, pErr)) return false;   // 没有摘要就不知道原点在参考图哪里，不能拿 ROI 中心冒充
         // 20260909 ZJH U1-d 终审 C2：**盘上这份模型是不是按当前这组建模参数训的**——不是就不认。

@@ -445,7 +445,7 @@ void LineRuntime::submit(LineCommand eCmd, const LineCaller& caller, const LineA
     // 20261015 ZJH 执行
     switch (eCmd) {
         case LineCommand::StartContinuous: doStart(caller, args, fnDone); return;    // 20261015 ZJH 启动（Q13d：带迭代参数）
-        case LineCommand::StartSingleJob:  doSingleJob(caller, args, fnDone); return; // 20261015 ZJH Q13d：单次运行
+        case LineCommand::StartSingleJob:  doSingleJob(caller, args, fnDone); return;  // 20261015 ZJH Q13d：单次运行
         case LineCommand::Stop:            doStop(caller, true, fnDone); return;     // 20261015 ZJH 优雅停止
         case LineCommand::Abort:           doStop(caller, false, fnDone); return;    // 20261015 ZJH 中止
         case LineCommand::Halt:            doHalt(caller, fnDone); return;           // 20261015 ZJH 停机

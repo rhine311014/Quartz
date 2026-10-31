@@ -54,7 +54,7 @@ private:
         QString       strNode;      // ……哪个节点
         QString       strType;      // 取快照时的算子类型；回滚时对不上就跳过
         abi::ParamSet params;       // 那一刻的参数（原样，可能是稀疏的；回滚时再按规格补齐）
-        bool          bRecipeUnset; // 那一刻是否带 A3c 的「本配方尚未设定」标记；回滚后要恢复
+        bool          bRecipeUnset;  // 那一刻是否带 A3c 的「本配方尚未设定」标记；回滚后要恢复
     };
     QVector<Snap> m_vecSnaps;   // 开窗以来碰过的节点，按首次碰到的先后排
 };

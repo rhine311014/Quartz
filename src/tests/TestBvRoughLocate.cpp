@@ -767,7 +767,7 @@ TEST_CASE("S-TL-08 清晰度复核：糊图上候选的清晰度比值 < 阈值�
     const HalconCpp::HImage blurred = ref.MeanImage(9, 9).MeanImage(9, 9);               // 20261005 ZJH 糊图
     // 20261005 ZJH 清晰度量单调：糊图的值明显小
     double dSharp0 = 0.0, dSharp1 = 0.0;
-    const bv::BvPixelRect pr = bv::pixelize(bv::BvRect{kBlkCol, kBlkRow, kBlkW, kBlkH}); // 20261005 ZJH 纹理块
+    const bv::BvPixelRect pr = bv::pixelize(bv::BvRect{kBlkCol, kBlkRow, kBlkW, kBlkH});  // 20261005 ZJH 纹理块
     REQUIRE(bv::sharpnessOf(ref, pr, &dSharp0));
     REQUIRE(bv::sharpnessOf(blurred, pr, &dSharp1));
     INFO("清晰度 原图 " << dSharp0 << "，糊图 " << dSharp1);
@@ -1656,7 +1656,7 @@ TEST_CASE("A5 核实 粗定位 178° 姿态：区域（NCC）/ 几何（形状�
         CHECK(std::abs(rig.d("angle") - dTheta) <= 0.1);                                 // 20261029 ZJH 前提：角度找对了
         // 20261029 ZJH ① 主点 / 第二点（BV 输出 x / y、aux0）：由 HALCON 报的重心位置推出
         const double dDevMain = std::hypot(rig.d("x") - ptE.x(), rig.d("y") - ptE.y());          // 20261029 ZJH 主点偏差
-        const double dDevAux = std::hypot(rig.d("aux0x") - ptEA.x(), rig.d("aux0y") - ptEA.y()); // 20261029 ZJH 第二点偏差
+        const double dDevAux = std::hypot(rig.d("aux0x") - ptEA.x(), rig.d("aux0y") - ptEA.y());  // 20261029 ZJH 第二点偏差
         // 20261029 ZJH ② base：参考图上的 O 按像素口径（transformBasePoint）映到哪
         REQUIRE(rig.table.hasFrameMat(QStringLiteral("粗定位.base")));
         const BasePoint bp = transformBasePoint(rig.table.frameMat(QStringLiteral("粗定位.base")), ptO.y(), ptO.x());

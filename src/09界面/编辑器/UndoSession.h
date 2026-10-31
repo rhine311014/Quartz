@@ -35,7 +35,7 @@ struct FileSnap {
     QByteArray baBefore;      // 20261025 ZJH 改前的字节
     bool bAfter = false;      // 20261025 ZJH 改后在不在
     QByteArray baAfter;       // 20261025 ZJH 改后的字节
-    bool bUnreadable = false; // 20261025 ZJH 评审 4：在、但读不开（杀毒占用、共享冲突）——不记它（finishFiles 丢掉、交给宿主说），不当成「原来没有」
+    bool bUnreadable = false;  // 20261025 ZJH 评审 4：在、但读不开（杀毒占用、共享冲突）——不记它（finishFiles 丢掉、交给宿主说），不当成「原来没有」
     // 20261025 ZJH P2-b4a 评审 5：大文件（参考图动辄十几 MB）的字节落在会话的临时目录里（按内容哈希命名，同内容只存一份）；空 = 在上面的 ba 里
     QString strBeforeBlob;
     QString strAfterBlob;     // 20261031 ZJH 改后字节落在临时目录里的名字，空表示在内存里

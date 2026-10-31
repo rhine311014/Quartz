@@ -15,11 +15,11 @@ namespace {
 // 20261012 ZJH 截到 [−dMax, dMax]；截了置 *pbClamped
 double clampAbs(double dValue, double dMax, bool* pbClamped) {
     if (dValue > dMax) {   // 20261012 ZJH 超上限
-        *pbClamped = true; // 20261012 ZJH 记下截了
+        *pbClamped = true;  // 20261012 ZJH 记下截了
         return dMax;       // 20261012 ZJH 返回上限
     }
     if (dValue < -dMax) {  // 20261012 ZJH 超下限
-        *pbClamped = true; // 20261012 ZJH 记下截了
+        *pbClamped = true;  // 20261012 ZJH 记下截了
         return -dMax;      // 20261012 ZJH 返回下限
     }
     return dValue;         // 20261012 ZJH 返回原值：没截

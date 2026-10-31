@@ -169,9 +169,9 @@ TEST_CASE("② 引用体检: 判定规则——字段不在、种类、只填一
     j.params.set(QStringLiteral("rule1Right"), QStringLiteral("预处理.image"));   // 图：要数值
     j.params.set(QStringLiteral("rule2Left"), QStringLiteral("码.text"));         // 文本：提醒
     j.params.set(QStringLiteral("rule2Right"), QStringLiteral("阵列.values"));    // 多值：错误（⑤a 起；原先提醒、运行期取第一个）
-    j.params.set(QStringLiteral("rule3Left"), QStringLiteral("判定.rule1Value")); // 读前面规则的值：放行
+    j.params.set(QStringLiteral("rule3Left"), QStringLiteral("判定.rule1Value"));  // 读前面规则的值：放行
     j.params.set(QStringLiteral("rule3Right"), QStringLiteral("12.5"));           // 填了数字
-    j.params.set(QStringLiteral("rule4Left"), QStringLiteral("判定.rule4Value")); // 读自己这一条：读不到
+    j.params.set(QStringLiteral("rule4Left"), QStringLiteral("判定.rule4Value"));  // 读自己这一条：读不到
     const QVector<RefIssue> vec = checkNodeRefs(f, reg());
     CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule1Left"), RefIssueCode::FieldMissing) == 1);
     CHECK(countOf(vec, QStringLiteral("判定"), QStringLiteral("rule1Right"), RefIssueCode::KindMismatch) == 1);

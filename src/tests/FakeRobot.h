@@ -39,7 +39,7 @@ public:
     void setSilent(bool b);                             // 20261012 ZJH 收下不回
     QList<QByteArray> received() const;                 // 20261012 ZJH 收到的每一行
     QByteArray rawReceived() const;                     // 20261012 ZJH 收到的原始字节（核结束符）
-    int  countReceived(const QByteArray& prefix) const; // 20261012 ZJH 收到几行以 prefix 开头的
+    int  countReceived(const QByteArray& prefix) const;  // 20261012 ZJH 收到几行以 prefix 开头的
     bool connected() const;                             // 20261012 ZJH 有客户端连着
     int  connections() const;                           // 20261012 ZJH 一共连进来过几次
 

@@ -41,7 +41,7 @@ vision::RecordPublisher SignalBridge::publisher() {
         v.pDisplay = rec.pDisplay;       // 20261031 ZJH 显示包只加引用，不拷贝
         v.vecExposed = rec.vecExposed;   // 20261015 ZJH Q13c-T2：开放结果的值（隐式共享，拷贝便宜）
         v.bMissed = rec.bMissed;         // 20261021 ZJH HC13-P3：漏检记录
-        v.nMissedKind = rec.nMissedKind; // 20261021 ZJH 漏检原因
+        v.nMissedKind = rec.nMissedKind;  // 20261021 ZJH 漏检原因
         v.nPartNo = rec.nPartNo;         // 20261021 ZJH 件号（无帧记录也有）
         // 20260904 ZJH 终审 I4：在途上限。先占位再决定带不带帧——fetch_add 的返回值是**占位前**的值，
         // 所以「占位后的在途数」= 它 + 1；超过 kMaxInFlight 就不把 pFrame 挂上去，这一条只带计数与显示包。

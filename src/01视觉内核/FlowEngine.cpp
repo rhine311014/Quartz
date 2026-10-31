@@ -282,7 +282,7 @@ private:
     // 最后一个处理完才能说「都没放行」。组 = 条件源（去空白）相同、启用的比较类条件（20260928 ZJH ④-o：停用的不进组，只关门）
     struct GateGroup {
         QString strLastMember;       // 拓扑序最后一个组员（到它才判落空）
-        bool    bAllAllowNone = true;// 组员都勾了「落空也算合格」
+        bool    bAllAllowNone = true;  // 组员都勾了「落空也算合格」
         bool    bHasElse = false;    // 20261011 ZJH Q2d：组员里有连出默认支的——默认支就是写明了的「都不对时走这里」，不判落空
         int     nEvaluated = 0;      // 求过值的组员（真跑了的；没轮到的不适用组员不算）
         int     nOpen = 0;           // 放行的
@@ -1156,7 +1156,7 @@ void FlowRun::runInstances(int nFirst, const InstanceRegion& reg, const RegionPl
     const int nOnlyK = plan.nOnlyK;                 // 只跑第几个（-1 = 全部）
     const bool bCav = plan.bCav;                    // 穴位模式
     QHash<QString, QVector<NodeReport>>& mapPer = rr.mapPer;     // 成员 → 逐个的报告
-    QHash<QString, QVector<InstanceSnap>>& mapSnap = rr.mapSnap; // 成员 → 逐个的快照
+    QHash<QString, QVector<InstanceSnap>>& mapSnap = rr.mapSnap;  // 成员 → 逐个的快照
     // ④ 逐个跑：每一个一张隔离表（主表的浅拷贝，去掉区内节点的键，写上源的第 i 个视图）、一份换过位姿的基准表
     // 20260928 ZJH ⑤b P5a：这一个区内整个不跑（个级跳过：只跑别的个 / 空穴）——逐成员记一条跳过与一个空快照，不拷表不调节点体。
     // 写回时跳过的个不进 ok、oks 写占位、不补项、不标序号（Ruling ⑤b-ae）

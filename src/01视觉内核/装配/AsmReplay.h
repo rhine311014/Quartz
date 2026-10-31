@@ -64,7 +64,7 @@ private:
     AsmRuntime&             m_rt;          // 运行时（交胶囊的地方）
     abi::ToolContext&       m_ctx;         // 本节点的上下文（收尾时从它的结果表抄）
     QVector<abi::FieldDesc> m_vecFields;   // 本节点声明的输出字段
-    QString                 m_strNoReplay; // 本来就不能重放的原因（空 = 计算工步）
+    QString                 m_strNoReplay;  // 本来就不能重放的原因（空 = 计算工步）
     bool                    m_bReplay = false;   // 调过 setReplay
     AsmCapsule              m_cap;         // 攒着的胶囊
 };

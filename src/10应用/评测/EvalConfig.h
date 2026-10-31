@@ -16,7 +16,7 @@ struct SynthSpec {
     double   dScaleMin = 1, dScaleMax = 1;   // 缩放范围
     double   dShiftMin = 0, dShiftMax = 0;   // 平移范围（像素，行/列各自独立采样）
     double   dOcclMin = 0, dOcclMax = 0;     // 遮挡比例范围 [0,1]
-    double   dBrightMin = 0, dBrightMax = 0; // 亮度偏移范围
+    double   dBrightMin = 0, dBrightMax = 0;  // 亮度偏移范围
     double   dNoiseMin = 0, dNoiseMax = 0;   // 高斯噪声 sigma 范围
     // 20260908 ZJH SM 后续波 W1-2：多种子多轮。第 r 轮（r 从 0 起）用种子 nSeed + r 重新采样 nCount 个样本，
     // 全部拼成一个向量 ⇒ 总样本数 = nCount × nSeedRounds。为的是把样本量拉上去而不必手改 count：

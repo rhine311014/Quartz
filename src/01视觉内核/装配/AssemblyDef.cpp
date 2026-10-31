@@ -163,7 +163,7 @@ QString motionKey(AsmMotionKind e) {
     case AsmMotionKind::None: return QStringLiteral("none");   // 20261010 ZJH 没有
     case AsmMotionKind::Sim: return QStringLiteral("sim");     // 20261010 ZJH 仿真平台
     case AsmMotionKind::Plc: return QStringLiteral("plc");     // 20261010 ZJH PLC 寄存器
-    case AsmMotionKind::Robot: return QStringLiteral("robot"); // 20261012 ZJH Q9a 机械手文本协议
+    case AsmMotionKind::Robot: return QStringLiteral("robot");  // 20261012 ZJH Q9a 机械手文本协议
     case AsmMotionKind::Cyclic: return QStringLiteral("cyclic");   // 20261014 ZJH Q11a 周期交换
     case AsmMotionKind::Plugin: return QStringLiteral("plugin");   // 20261014 ZJH Q11b 运动插件
     }

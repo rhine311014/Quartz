@@ -241,7 +241,7 @@ private:
     // 20260930 ZJH 方案 G 拖拽画框（beginRoiDraw）：同画笔一样自己收鼠标，不走 drawing object——drawing object 只能拖已有的手柄，
     // 「在空白处按住拖出一个新框」HALCON 没有非阻塞的做法
     bool                                       m_bRoiDrawing = false;   // 在等用户拖出新框
-    bool                                       m_bDrawDragging = false; // 左键按住、正在拖
+    bool                                       m_bDrawDragging = false;  // 左键按住、正在拖
     QString                                    m_strDrawShape;          // 拖出来的是什么形状
     QPointF                                    m_ptDraw0, m_ptDraw1;    // 按下点、当前点（图像坐标：x=行、y=列，同 m_vecFreehand）
     // 20260930 ZJH 方案 G 松手就生效（setRoiLiveReport）：编辑期定时读手柄

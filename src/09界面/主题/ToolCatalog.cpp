@@ -243,7 +243,7 @@ QColor ToolCatalog::categoryColor(ToolCategory c, const ThemeTokens& t) {
         case ToolCategory::Template: return t.colorNodeOther;   // 20261031 ZJH 模板没有单独令牌，用其它色
         case ToolCategory::Other:    return t.colorNodeOther;   // 20261031 ZJH 其它用其它色
         case ToolCategory::Logic:    return t.colorNodeOther;   // 20260927 ZJH ④：同通信 / 模板，不为一个类别加主题令牌
-        case ToolCategory::Ai:       return t.colorNodeMeasure; // 20261027 ZJH A1：沿用测量色（三个 DL 原来在测量；同「匹配」沿用定位色，不加令牌）
+        case ToolCategory::Ai:       return t.colorNodeMeasure;  // 20261027 ZJH A1：沿用测量色（三个 DL 原来在测量；同「匹配」沿用定位色，不加令牌）
     }
     return t.colorNodeOther;   // 20260906 ZJH 兜底，理由同 categoryName
 }

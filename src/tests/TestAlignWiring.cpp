@@ -59,7 +59,7 @@ qa::AlignEngineStatus statusOf(const QString& strWs, quint64 nCount, const QStri
     s.bRunning = true;            // 20261006 ZJH 在跑
     s.nCommandCount = nCount;     // 20261006 ZJH 指令计数
     s.strLastCmd = strCmd;        // 20261006 ZJH 最近指令
-    s.nCurrentProduct = nProduct; // 20261006 ZJH 当前品种
+    s.nCurrentProduct = nProduct;  // 20261006 ZJH 当前品种
     return s;                     // 20261006 ZJH 返回
 }
 

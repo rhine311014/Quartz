@@ -338,7 +338,7 @@ void CommPluginHost::Shared::postLog(int nId, const QString& strName, int nLevel
     QZ_LOG(logLevelOf(nLevel), kLogTag, QStringLiteral("[%1] %2").arg(strName, strText));   // 20261020 ZJH 进程序日志（i18n: skip）
     if (!bPost) return;                // 20261031 ZJH 已排着信号，不再排
     QMutexLocker locker(&mutexLive);   // 20261020 ZJH 护 pReceiver
-    CommPluginHost* pHost = pReceiver; // 20261020 ZJH 排到宿主所在的界面线程上发信号（宿主先没了，Qt 丢掉这个排队调用）
+    CommPluginHost* pHost = pReceiver;  // 20261020 ZJH 排到宿主所在的界面线程上发信号（宿主先没了，Qt 丢掉这个排队调用）
     // 20261020 ZJH 宿主已在析构：不排（排着的标记留着也无所谓：没有人会再发）
     if (!pHost) return;
     Shared* pSelf = this;   // 20261020 ZJH 排过去的调用里清标记（宿主活着 = 共享状态活着）

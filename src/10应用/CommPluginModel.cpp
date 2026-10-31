@@ -257,7 +257,7 @@ bool commLogLevelFromName(const QString& strName, int* pLevel) {
 bool parseCommPluginsConfig(const QJsonObject& o, CommPluginsConfig* pOut, QString* pErr) {
     if (!pOut) return false;      // 20261020 ZJH 没给出参：调用方接错
     *pOut = CommPluginsConfig{};  // 20261020 ZJH 先回空（没有实例）
-    if (o.isEmpty()) return true; // 20261020 ZJH 空对象 = 没有实例
+    if (o.isEmpty()) return true;  // 20261020 ZJH 空对象 = 没有实例
     warnUnknownKeys(o, QString(), {QStringLiteral("instances")}, &pOut->lstWarnings);   // 20261020 ZJH 顶层只认 instances
     const QJsonValue vInst = o.value(QStringLiteral("instances"));   // 20261020 ZJH 实例表
     // 20261020 ZJH 没写 instances：没有实例（提醒一句）
@@ -332,7 +332,7 @@ bool parseCommPluginsConfig(const QJsonObject& o, CommPluginsConfig* pOut, QStri
         if (vPar.isObject()) c.objParams = vPar.toObject();  // 20261031 ZJH 是对象才用
         else if (!vPar.isUndefined()) pOut->lstWarnings << strWhere + QStringLiteral("params 不是对象，按空");   // i18n: skip
         vec.push_back(c);           // 20261020 ZJH 收下
-        vecNeedId.push_back(bNeed); // 20261020 ZJH 记下要不要补号
+        vecNeedId.push_back(bNeed);  // 20261020 ZJH 记下要不要补号
     }
     // 20261020 ZJH 第二遍：编号去重（先到先得；后来重号的与没写的一起补在最大号之后）
     QSet<int> setUsed;   // 20261020 ZJH 已占的号
@@ -397,7 +397,7 @@ bool loadCommPluginsConfig(const QString& strPath, CommPluginsConfig* pOut, QStr
     if (!pOut) return false;      // 20261020 ZJH 没给出参
     *pOut = CommPluginsConfig{};  // 20261020 ZJH 先回空
     QFile f(strPath);             // 20261020 ZJH 配置文件
-    if (!f.exists()) return true; // 20261020 ZJH 没有文件 = 没有实例（今天的行为）
+    if (!f.exists()) return true;  // 20261020 ZJH 没有文件 = 没有实例（今天的行为）
     // 20261020 ZJH 打不开：拒（带系统给的原因）
     if (!f.open(QIODevice::ReadOnly)) return fail(pErr, QCoreApplication::translate("CommPluginModel", "通讯插件配置读不了：%1").arg(f.errorString()));
     QJsonParseError je;   // 20261020 ZJH 解析错误
@@ -627,7 +627,7 @@ bool parseCommValidation(const QByteArray& json, CommValidation* pOut) {
     QJsonParseError je;                 // 20261020 ZJH 解析错误
     const QJsonDocument doc = QJsonDocument::fromJson(json, &je);                // 20261031 ZJH 解析
     if (je.error != QJsonParseError::NoError || !doc.isObject()) return false;   // 20261020 ZJH 不是对象
-    const QJsonObject o = doc.object(); // 20261020 ZJH 校验结论
+    const QJsonObject o = doc.object();  // 20261020 ZJH 校验结论
     // 20261020 ZJH 整体消息：{level, text} 或直接一句话（当 info）
     for (const QJsonValue& v : o.value(QStringLiteral("messages")).toArray()) {
         CommValidateMessage m;   // 20261020 ZJH 一条

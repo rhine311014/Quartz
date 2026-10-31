@@ -104,7 +104,7 @@ public:
     void  stop();                   // 排空、提交、关连接；析构自动调用
     bool  submit(RecordOp op);      // 任意线程；**绝不阻塞**；false = 没收下。插行走普通格，回报走预留格
     Stats stats() const;            // 20261031 ZJH 任意线程取一份统计快照
-    void  setRecordDays(int nDays); // 任意线程；下一次修剪起生效
+    void  setRecordDays(int nDays);  // 任意线程；下一次修剪起生效
 
     static const int kSchemaVersion = 1;  // 20261031 ZJH 库结构版本号，写进 meta 表，旧版遇到更新的版本就不写
 

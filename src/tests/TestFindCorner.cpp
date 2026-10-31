@@ -98,7 +98,7 @@ TEST_CASE("找顶点 ①: 矩形左上角落在 (99.5, 99.5)，夹角 90°") {
     CHECK(std::abs(res(tab, "col") - 99.5) < 0.1);
     CHECK(res(tab, "angle") == doctest::Approx(90.0).epsilon(0.003));
     CHECK(std::abs(res(tab, "angle1")) < 0.3);                 // 上边水平 ⇒ 0°
-    CHECK(std::abs(std::abs(res(tab, "angle2")) - 90.0) < 0.3); // 左边竖直 ⇒ ±90°（无向直线，两者等价）
+    CHECK(std::abs(std::abs(res(tab, "angle2")) - 90.0) < 0.3);  // 左边竖直 ⇒ ±90°（无向直线，两者等价）
 
     // 叠加：两条拟合线段 + 顶点十字（两条）+ 两个搜索框
     const QVector<OverlayItem> ov = overlaysFromList(tab.scalar("顶点.overlay"));

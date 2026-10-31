@@ -4,7 +4,7 @@
 #include <QCoreApplication>   // QCoreApplication::translate：字段显示名与说明的翻译
 #include <QJsonArray>         // 路径上的数组
 #include <QJsonDocument>      // 对象 / 数组的紧凑文本
-#include <QRegularExpression> // 路径段解析
+#include <QRegularExpression>  // 路径段解析
 #include <QStringList>        // 路径段
 
 namespace quartz::ui {
@@ -564,7 +564,7 @@ QString alignPositionColumnTitle(AlignPosCol eCol) {
 // 20261031 ZJH 补偿表一格的路径：表的键名加组号与轴号
 QString alignOffsetPath(AlignOffsetTable eTable, int nGroup, int nAxis) {
     QString strKey;   // 20261005 ZJH 表的键名
-    switch (eTable) { // 20261005 ZJH 三张表各自的键
+    switch (eTable) {  // 20261005 ZJH 三张表各自的键
         case AlignOffsetTable::Offset: strKey = QStringLiteral("offsets"); break;              // 20261005 ZJH 补偿值 1..25
         case AlignOffsetTable::Bench: strKey = QStringLiteral("benchOffsets"); break;          // 20261005 ZJH 下料补偿
         case AlignOffsetTable::TargetFix: strKey = QStringLiteral("targetFixOffsets"); break;  // 20261005 ZJH 目标固定补偿
@@ -661,7 +661,7 @@ AlignFieldSpec alignFieldForDisplay(const AlignFieldSpec& spec, bool bUm) {
 QJsonValue alignJsonGet(const QJsonObject& root, const QString& strPath) {
     QVector<PathSeg> vecSegs;                     // 20261005 ZJH 路径段
     if (!parsePath(strPath, &vecSegs)) {          // 20261005 ZJH 路径写错
-        return QJsonValue(QJsonValue::Undefined); // 20261005 ZJH 不通
+        return QJsonValue(QJsonValue::Undefined);  // 20261005 ZJH 不通
     }
     QJsonValue cur(root);                         // 20261005 ZJH 从根出发
     for (const PathStep& step : stepsOf(vecSegs)) {   // 20261005 ZJH 逐步走

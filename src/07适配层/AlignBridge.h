@@ -21,7 +21,7 @@
 #include <QHash>       // 工位名 → 状态
 #include <QObject>     // 信号
 #include <QString>     // 工位名
-#include <QStringList> // 工位名表
+#include <QStringList>  // 工位名表
 #include <memory>      // 20261007 ZJH P2 收口 M2：品种动作回执
 #include <mutex>       // 合并区的锁（只护几次哈希表操作）
 

@@ -155,7 +155,7 @@ private:
     QLabel* m_pMotionNote = nullptr;          // 运动输出脚注（折行）
     QTreeWidget* m_pTplTree = nullptr;        // 当前品种的模板（条目 / 版本与状态；双击 = 改模板）
     QLabel* m_pTplHint = nullptr;             // 模板段没有行 / 没接上时的说明
-    AsmResidualScatter* m_pScatter = nullptr; // 贴合残差散点
+    AsmResidualScatter* m_pScatter = nullptr;  // 贴合残差散点
     QLabel* m_pResidualText = nullptr;        // 残差摘要（折行）
     QLabel* m_pEwma = nullptr;                // 20261012 ZJH Q7-T5 EWMA 偏置一行（折行）
     QTreeWidget* m_pRecent = nullptr;         // 最近触发

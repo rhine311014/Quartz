@@ -92,7 +92,7 @@ public:
         bool    bActive = true;     // 假 = 同组的另一种形状（此刻没在用，选它会先把形状切过去再框）
     };
     void setRoiBarEnabled(bool bEnabled);               // 真 = 标题行出缩放与 ROI 工具（常驻）
-    void setRoiTools(const QVector<RoiTool>& vecTools); // 换一组可框的区域（换节点 / 参数变了时宿主重给）；空 = ROI 按钮置灰
+    void setRoiTools(const QVector<RoiTool>& vecTools);  // 换一组可框的区域（换节点 / 参数变了时宿主重给）；空 = ROI 按钮置灰
     void setRoiToolEditing(const QString& strKey);      // 正在框哪个：ROI 按钮按下、完成 / 取消出现；空串 = 没在框
     QStringList roiToolKeys() const;                    // 20261011 ZJH Q2c-T10 用例：此刻这组可框区域的键
     // 20260930 ZJH 暂时锁住 ROI 按钮（掩模 / 负区域会话占着大图时）。只灰这一颗、提示写原因，缩放那组照常可用、
@@ -119,7 +119,7 @@ public:
 
 signals:
     void roiToolClicked(const QString& strKey);   // 20260930 ZJH 选了某个区域参数（宿主据此进入画框）
-    void roiFieldsEdited(const QVariantMap& roi); // 20260930 ZJH 用户在数值框里改了数（已换成 ROI；坏值不发）
+    void roiFieldsEdited(const QVariantMap& roi);  // 20260930 ZJH 用户在数值框里改了数（已换成 ROI；坏值不发）
     void roiAccept();               // 「确定」按钮：直接转发，不自己调 endRoiEdit——由 FlowEditController 统一收尾（同 S1-b）
     void roiCancel();               // 「取消」按钮：同上
     void touchToggled(bool bOn);    // 20261012 ZJH Q5：点了「取样」（真开没开由宿主随后 setTouchState 摆正）
@@ -143,7 +143,7 @@ signals:
 
 private:
     void refreshTitle();   // 按 m_strNode 刷新顶部「预览 · <节点>」标签；节点名为空时只显示「预览」
-    void refreshSummary(); // 20260926 ZJH P3 复查 R13：按 m_strNode 从最近一次记录的检查项里筛出摘要（showRecord 与 setNode 共用）
+    void refreshSummary();  // 20260926 ZJH P3 复查 R13：按 m_strNode 从最近一次记录的检查项里筛出摘要（showRecord 与 setNode 共用）
     void emitImageViewChosen();   // 20260925 ZJH B5：按当前按钮与下拉发 imageViewChosen，并刷新标题
     // 20261012 ZJH Q5 评审 B-11：标题行让位。框选期间（数值框或完成 / 取消露着）切换器（框选期间本来灰着、画面固定底图）与取样 / 调优
     // （框选期间用不了）藏起来，收尾按「有没有可切的图」摆回——两样同时露，检测工位调机态的中央会被撑过 1600、无边框全屏的主窗口不缩回

@@ -18,7 +18,7 @@ constexpr double kColorRadiusMin = 4.0;      // 20261021 ZJH 夹到 4–30 px：
 constexpr double kColorRadiusMax = 30.0;     // 20261031 ZJH 取样圆半径上限
 constexpr double kMaxSpread = 12.0;          // 20261021 ZJH 圆里 U / V 的较大标准差超过它 = 混了几种颜色（均匀色块只有几个灰度级）
 const QString kKeyClasses = QStringLiteral("classes");     // 20261021 ZJH 颜色类（照插件 ColorRecognizeParams）
-const QString kKeyTeachName = QStringLiteral("teachName"); // 20261021 ZJH 教的颜色名
+const QString kKeyTeachName = QStringLiteral("teachName");  // 20261021 ZJH 教的颜色名
 
 // 20261021 ZJH 圆的预览折线（36 段闭合）
 abi::OverlayItem circleOutline(double dRow, double dCol, double dRadius) {

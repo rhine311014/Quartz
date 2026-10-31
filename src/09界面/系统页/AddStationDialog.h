@@ -60,7 +60,7 @@ private:
     QString     m_strWarning;        // 20261024 ZJH 加成了的附带告警
     QComboBox*   m_pKind = nullptr;        // 20261024 ZJH 检测 / 对位
     QLineEdit*   m_pName = nullptr;        // 20261024 ZJH 名字
-    QLabel*      m_pCameraLabel = nullptr; // 20261024 ZJH 「相机」标签（对位时藏）
+    QLabel*      m_pCameraLabel = nullptr;  // 20261024 ZJH 「相机」标签（对位时藏）
     QComboBox*   m_pCamera = nullptr;      // 20261024 ZJH 检测：相机
     QLabel*      m_pPosLabel = nullptr;    // 20261024 ZJH 「拍照位置」标签（检测时藏）
     QSpinBox*    m_pPositions = nullptr;   // 20261024 ZJH 对位：拍照位置数

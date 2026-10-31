@@ -38,7 +38,7 @@ namespace {
 BvIoError toBvError(CommErrorKind eKind) {
     switch (eKind) {                                              // 20261005 ZJH 枚举全覆盖、不写 default
         case CommErrorKind::None:     return BvIoError::None;     // 20261005 ZJH 成功
-        case CommErrorKind::LinkDown: return BvIoError::LinkDown; // 20261005 ZJH 链路不通
+        case CommErrorKind::LinkDown: return BvIoError::LinkDown;  // 20261005 ZJH 链路不通
         case CommErrorKind::Timeout:  return BvIoError::Timeout;  // 20261005 ZJH 超时
         case CommErrorKind::PlcNak:   return BvIoError::PlcNak;   // 20261005 ZJH PLC 拒绝
         case CommErrorKind::Encode:   return BvIoError::Encode;   // 20261005 ZJH 编码失败

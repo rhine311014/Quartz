@@ -25,7 +25,7 @@ struct Request {
     std::string strPath;                                     // 20261020 ZJH 解码后的路径（不含查询串）
     std::vector<std::pair<std::string, std::string>> vecQuery;   // 20261020 ZJH 解码后的查询参数（按出现次序）
     int         nMinor = 1;                                  // 20261020 ZJH HTTP/1.x 的 x
-    std::vector<std::pair<std::string, std::string>> vecHeaders; // 20261020 ZJH 头（名字转小写、值去掉两头空白）
+    std::vector<std::pair<std::string, std::string>> vecHeaders;  // 20261020 ZJH 头（名字转小写、值去掉两头空白）
     std::string strBody;                                     // 20261020 ZJH 体
     bool        bKeepAlive = true;                           // 20261020 ZJH 应答后连接留着
 

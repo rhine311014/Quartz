@@ -2,7 +2,7 @@
 
 #include "RecipeDoc.h"   // 20260922 ZJH 配方层 P2：资产前缀的唯一出处 vision::assetPrefixOf
 #include "BvTemplateEdit.h"   // 20261007 ZJH P2-5a：BV 粗定位按品种节点的训练图文件名（editSlot → p1c2）
-#include <QCryptographicHash> // 20261007 ZJH P2-5a 评审 M2：资产按内容命名（MD5 前 12 位）
+#include <QCryptographicHash>  // 20261007 ZJH P2-5a 评审 M2：资产按内容命名（MD5 前 12 位）
 #include <QUuid>              // 20261007 ZJH P2-5a 评审 M2：临时文件名里的随机串
 
 #include "Logger.h"

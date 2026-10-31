@@ -201,7 +201,7 @@ private:
     void refreshMotion(bool bDeferRebuild);
     void onMotionJog(const QString& strDevice, int nAxis, int nSign);   // 20261014 ZJH 点动（要「设备设置」权限）
     void onMotionHalt(const QString& strDevice);    // 20261014 ZJH 停止（页面上不另查权限：设备窗口本身只给调机态、有「设备设置」权限的人开）
-    void onMotionRelease(const QString& strDevice); // 20261014 ZJH 评审 A-S2 解除停止（要「设备设置」权限）
+    void onMotionRelease(const QString& strDevice);  // 20261014 ZJH 评审 A-S2 解除停止（要「设备设置」权限）
     void updateMotionButtons();                     // 20261014 ZJH 按权限、锁存、有没有点动在走刷按钮（停止总能按）
     // 20261014 ZJH 有新收尾的一笔点动就把结论写进页脚（回读与各按钮的槽开头都先收：按钮自己的反馈写在后面，不被回读盖掉）
     void absorbJogResult();
@@ -286,7 +286,7 @@ private:
     // 工位页
     QTableWidget*                m_pStationTable = nullptr;
     QVector<StationBindingRow>   m_vecBindRows;             // 与绑定表行一一对应（隐藏字段从这里带）
-    QTimer*                      m_pStationTimer = nullptr; // 20261004 ZJH 工位表改了停手 1.5 s 自动应用并重装（原「应用」按钮删了）
+    QTimer*                      m_pStationTimer = nullptr;  // 20261004 ZJH 工位表改了停手 1.5 s 自动应用并重装（原「应用」按钮删了）
     QLabel*                      m_pLblStation = nullptr;   // 20261031 ZJH 工位页页脚
     // IO 页（M9 C6d）
     QWidget*                     m_pIoPage = nullptr;       // 页本身（判断当前页是不是它）
@@ -302,7 +302,7 @@ private:
     QString                      m_strIoShown;              // 右栏当前按哪台设备建的（空 = 没建）
     // 20261014 ZJH Q10c-T4 采集序列页
     QTableWidget*                m_pAcqTable = nullptr;     // 列表：名字 / 通道 / 图像 / 状态
-    QPushButton*                 m_pBtnAcqImport = nullptr; // 「导入 .seq 文件…」
+    QPushButton*                 m_pBtnAcqImport = nullptr;  // 「导入 .seq 文件…」
     QLabel*                      m_pLblAcq = nullptr;       // 页脚（导入结果、出错）
     QTableWidget*                m_pParamSetTable = nullptr;   // 20261014 ZJH Q10c 评审 B-I5：相机参数集（只读：相机 / 参数集 / 参数）
     // 20261014 ZJH Q11b-T5 运动页

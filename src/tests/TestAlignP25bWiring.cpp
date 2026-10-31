@@ -10,7 +10,7 @@
 
 #include "AlignBridge.h"            // 被测：FCPI / 品种动作投递
 #include "AlignConfig.h"            // 造 align 段
-#include "AlignEngineTestSupport.h" // 真引擎台架（AlignEngineRig、PLC 内存、假位置端口）
+#include "AlignEngineTestSupport.h"  // 真引擎台架（AlignEngineRig、PLC 内存、假位置端口）
 #include "AlignImport.h"            // 被测：alignTransferSources
 #include "AlignProductOps.h"        // 被测：品种动作同步
 #include "BvTemplateEdit.h"         // 品种模板读写

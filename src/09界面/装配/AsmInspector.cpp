@@ -342,7 +342,7 @@ void AsmInspector::refresh() {
         bindThemedStyle(m_pHead, [eTone](const ThemeTokens&) { return colorCss(toneColor(eTone)); });   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     }
     refreshOffsets();   // 20261011 ZJH Q2a 评审 I3：补偿量表（不是补偿节点就藏起来）
-    refreshPickSlots(); // 20261013 ZJH Q9c-T6 示教槽表（不是拾取求解就藏起来）
+    refreshPickSlots();  // 20261013 ZJH Q9c-T6 示教槽表（不是拾取求解就藏起来）
     refreshParams();    // 20261031 ZJH 参数表
     QVector<AsmFieldRow> vecIn = asmFieldRows(m_cap.inputs);    // 20261021 ZJH Q17-P4：键名换中文再上表
     labelRows(&vecIn, 1);  // 20261031 ZJH 输入表贴名字
@@ -721,7 +721,7 @@ void AsmInspector::refreshPickSlots() {
                 m_pPickSlots->setItem(i, c, pItem);  // 20261031 ZJH 放进表里
             }
             pItem->setText(arrText[c]);    // 20261013 ZJH 同值不发信号、不重画
-            pItem->setToolTip(arrText[c]); // 20261013 ZJH 窄栏里截断时悬停看全
+            pItem->setToolTip(arrText[c]);  // 20261013 ZJH 窄栏里截断时悬停看全
         }
     }
     // 20261031 ZJH 列宽只量一次（有行才量）

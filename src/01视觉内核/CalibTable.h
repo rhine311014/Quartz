@@ -65,7 +65,7 @@ enum class CamParSlot {
     Kappa,          // 除式畸变系数
     K1, K2, K3,     // 多项式径向畸变
     P1, P2,         // 多项式切向畸变
-    ImagePlaneDist, // 像面到透镜的距离（米）。倾斜型号用，起始值取焦距
+    ImagePlaneDist,  // 像面到透镜的距离（米）。倾斜型号用，起始值取焦距
     Tilt, Rot,      // 像面倾斜角与旋转角（度）
     Sx, Sy,         // 像元尺寸（米）
     Cx, Cy,         // 主点（像素）

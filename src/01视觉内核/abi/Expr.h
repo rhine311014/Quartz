@@ -78,7 +78,7 @@ private:
     friend class Parser;             // 20261031 ZJH 只有解析器能往里填节点
     QString            m_strText;    // 原文
     std::vector<Node>  m_vecNodes;   // 扁平节点表（子节点用下标互指）
-    int                m_nRoot = -1; // 根节点下标
+    int                m_nRoot = -1;  // 根节点下标
     QVector<Reference> m_vecRefs;    // 引用（Ref 节点按下标指这里）
 };
 using ProgramPtr = std::shared_ptr<const Program>;  // 20261031 ZJH 编译好的程序用只读共享指针传，多线程共用

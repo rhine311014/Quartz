@@ -47,7 +47,7 @@ public:
     QStringList tilesOfStation(const QString& strStation) const;   // 20261026 ZJH 这个工位的几格（网格顺序；没有 = 空）
     // 20261026 ZJH P2-e2b 装配按相机合格：别名工位（同一台相机的其余位置工位）的记录送进合格格。下面各个按名字的接口都先经它认格子
     QString tileOfStation(const QString& strName) const;               // 20261026 ZJH 名字 → 格子键（别名 → 合格格的键；其余原样）
-    void setTileTitle(const QString& strKey, const QString& strTitle); // 20261026 ZJH 换标题条整句
+    void setTileTitle(const QString& strKey, const QString& strTitle);  // 20261026 ZJH 换标题条整句
     QString tileTitle(const QString& strKey) const;                    // 20261026 ZJH 标题条全文（用例看）
     // 20261026 ZJH P2-e2b 评审 M1：这一格「改模板」改谁——想改的那个（strPreferred）有模板条目就是它，否则格子键、再否则第一个有条目的别名；都没有交回 strPreferred
     QString templateStationOf(const QString& strKey, const QString& strPreferred) const;

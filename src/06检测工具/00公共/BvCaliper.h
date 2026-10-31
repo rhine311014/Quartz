@@ -372,7 +372,7 @@ struct BvLineResult {
     bool                    bOk = false;    // 20261007 ZJH 拟合成功
     BvPt                    ptP1;           // 20261007 ZJH 线段端点 1（首个参与点在线上的投影）
     BvPt                    ptP2;           // 20261007 ZJH 线段端点 2（末个参与点在线上的投影）
-    BvPt                    vDir{1.0, 0.0}; // 20261007 ZJH 单位方向（与起→止同向）
+    BvPt                    vDir{1.0, 0.0};  // 20261007 ZJH 单位方向（与起→止同向）
     double                  dRms = 0.0;     // 20261007 ZJH 参与点到线的均方根距离（BV 也算但不用）
     std::vector<BvFitPoint> vecPts;         // 20261007 ZJH 拟合点
 };

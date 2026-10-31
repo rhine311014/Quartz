@@ -393,7 +393,7 @@ private:
     static constexpr int                       kMaxPendingMissed = 256;   // 20261021 ZJH 待发上限（超了只计数：采集侧在洪水里，不让它攒内存）
     QMutex                                     m_missedMutex;         // 20261021 ZJH 护下面两项（推帧线程写、工作线程取）
     std::deque<MissedFrame>                    m_deqMissed;           // 20261021 ZJH 待发的漏检
-    quint64                                    m_nMissedOverflow = 0; // 20261021 ZJH 超了上限没记下身份的条数
+    quint64                                    m_nMissedOverflow = 0;  // 20261021 ZJH 超了上限没记下身份的条数
     std::atomic<bool>                          m_bMissedRecords{false};   // 20261021 ZJH 漏检记录开没开（已按触发方式过滤）
 
     // ---------------- 20261026 ZJH P2-c1：多相机凑组（设计 docs/superpowers/specs/2026-10-26-quartz-p2c-multicam-design.md 裁定 P2c-2，尾部追加） ----------------

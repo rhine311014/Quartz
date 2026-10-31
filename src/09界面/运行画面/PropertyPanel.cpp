@@ -441,7 +441,7 @@ void PropertyPanel::rebuild() {
         }
     }
     fitNameColumn();   // 20260930 ZJH P6g：换了节点，标签长短跟着变——参数名列重新定宽
-    applyTunedMarks(); // 20261012 ZJH Q5-T6：期内重建照亮刚调过的参数
+    applyTunedMarks();  // 20261012 ZJH Q5-T6：期内重建照亮刚调过的参数
 }
 
 // 20261031 ZJH 给刚取样或调优过的键挂一段时间的强调高亮

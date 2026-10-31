@@ -49,7 +49,7 @@ public:
     QString grayMap() const { return m_strGrayMap; }         // off / invert / gainOffset / byteScaled / byteClipped / range8
     double  gain() const { return m_dGain; }                 // 增益（0.2–5）
     double  offset() const { return m_dOffset; }             // 偏移（−255–255）
-    QString rangeSource() const { return m_strRangeSource; } // 20261021 ZJH Q16c 评审 B-4：image（整幅里量，缺省）/ roi（区域里量）/ fixed（指定）
+    QString rangeSource() const { return m_strRangeSource; }  // 20261021 ZJH Q16c 评审 B-4：image（整幅里量，缺省）/ roi（区域里量）/ fixed（指定）
     double  rangeR1() const { return m_dRangeR1; }           // 量区间的区域（rect1）
     double  rangeC1() const { return m_dRangeC1; }           // 20261031 ZJH 区域左上角列
     double  rangeR2() const { return m_dRangeR2; }           // 20261031 ZJH 区域右下角行

@@ -67,7 +67,7 @@ struct HooksRig {
     QTemporaryDir   dir;    // 20261020 ZJH 配置目录
     CommPluginHost  host{nullptr, nullptr};
     quartz::ui::CommHooks hooks;
-    QString         strCfg; // 20261020 ZJH 配置文件
+    QString         strCfg;  // 20261020 ZJH 配置文件
     quartz::ui::LineControlInfo lineInfo;   // 20261020 ZJH 内置条目的来源（用例可改）
 
     explicit HooksRig(const QByteArray& baInitialConfig = QByteArray()) {

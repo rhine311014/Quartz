@@ -98,11 +98,11 @@ public:
     bool pressTrainMark(const QString& strPosition);       // 按某个位置的「去训练 Mark」
     // 20261026 ZJH P2-g3 第 4 步基准行的用例口子（与点按钮同一条路）
     QString refRowText(const QString& strPosition) const;  // 那一行的说法（没有这一行 = 空）
-    bool pressRefUi(const QString& strPosition, int nMode); // 按「设为基准（当前这件）」0 /「用图像中心」1 /「填入」2（灰着或没有 = 假）
+    bool pressRefUi(const QString& strPosition, int nMode);  // 按「设为基准（当前这件）」0 /「用图像中心」1 /「填入」2（灰着或没有 = 假）
     bool setRefSpinsUi(const QString& strPosition, double dX, double dY, double dDeg);   // 在那一行三个数框里填数
     bool setLookAtUi(int nRow, const QString& strLookAt);  // 20261026 ZJH P2-g3 第 1 步某一行「看哪个 Mark」格里打字
     bool setTargetEveryUi(int nRow, bool bEvery);          // 20261026 ZJH P2-g3 第 1 步某一行「目标从哪来」（只目标行能选）
-    bool setLocatorUi(int nRow, const QString& strLocator); // 20261027 ZJH A2-a2b 第 1 步某一行「定位方式」（空 = Mark 模板，corner = 找顶点）
+    bool setLocatorUi(int nRow, const QString& strLocator);  // 20261027 ZJH A2-a2b 第 1 步某一行「定位方式」（空 = Mark 模板，corner = 找顶点）
     QStringList calibMarkPositions() const;                // 20261023 ZJH P2-f1 第 3 步「训练标定要拍的 Mark」按钮对应的位置名（行露着时）
     bool pressCalibMark(const QString& strPosition);       // 20261023 ZJH P2-f1 按第 3 步某个位置的「训练」
     bool pressDelete();                                    // 按「删除这个工位」（第一下待确认、3 秒内再按才删）
@@ -110,7 +110,7 @@ public:
     bool pressLeave();                                     // 按「回工作台」
     // 20261011 ZJH Q2e 评审修正的用例口子
     bool pressStep(int nStep);                             // 点一个步骤签
-    QWidget* positionCellWidget(int nRow, int nCol) const; // 拍照位置表某一格的部件（相机 / 用途 / 点号；用例核「没整张重摆」）
+    QWidget* positionCellWidget(int nRow, int nCol) const;  // 拍照位置表某一格的部件（相机 / 用途 / 点号；用例核「没整张重摆」）
     bool setNameUi(const QString& strName);                // 在工位名框里打字
     bool setTrialCountUi(int n);                           // 改试跑次数
     bool pressTrial();                                     // 按「试跑」
@@ -291,8 +291,8 @@ private:
     // ---- 20261012 ZJH Q9a-T1 机械手参数区（只在机械手时露）：基座（控制器坐标）、工作范围（TCP 到基座的平面距离）----
     QLabel* m_pRobotLbl = nullptr;           // 20261012 ZJH 行标签「机械手参数」
     QWidget* m_pRobotBox = nullptr;          // 20261012 ZJH 参数区
-    QDoubleSpinBox* m_pRobotBaseX = nullptr; // 20261012 ZJH 基座 X（mm）
-    QDoubleSpinBox* m_pRobotBaseY = nullptr; // 20261012 ZJH 基座 Y（mm）
+    QDoubleSpinBox* m_pRobotBaseX = nullptr;  // 20261012 ZJH 基座 X（mm）
+    QDoubleSpinBox* m_pRobotBaseY = nullptr;  // 20261012 ZJH 基座 Y（mm）
     QDoubleSpinBox* m_pRobotRMin = nullptr;  // 20261012 ZJH 内半径（mm）
     QDoubleSpinBox* m_pRobotRMax = nullptr;  // 20261012 ZJH 外半径（mm）
     QSlider* m_pCount = nullptr;             // 位置数

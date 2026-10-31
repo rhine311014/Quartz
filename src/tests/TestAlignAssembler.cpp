@@ -2489,8 +2489,8 @@ TEST_CASE("P2 收口 m4「品种模板」外层三处实现统一到 abi：界�
     REQUIRE(quartz::ui::bvParseProducts(QStringLiteral("  "), &back, &strErr));                // 20261007 ZJH 空白 = 空表
     CHECK(back.isEmpty());
     CHECK_FALSE(quartz::ui::bvParseProducts(QStringLiteral("{\"01\":{}}"), &back, &strErr));   // 20261007 ZJH 不规范的键拒
-    CHECK_FALSE(quartz::ui::bvParseProducts(QStringLiteral("{\"9999\":{}}"), &back, &strErr)); // 20261007 ZJH 越上限拒
-    CHECK(quartz::tools::bv::kBvMaxProductIndex == quartz::abi::bvproducts::kMaxProductIndex); // 20261007 ZJH 一处定义
+    CHECK_FALSE(quartz::ui::bvParseProducts(QStringLiteral("{\"9999\":{}}"), &back, &strErr));  // 20261007 ZJH 越上限拒
+    CHECK(quartz::tools::bv::kBvMaxProductIndex == quartz::abi::bvproducts::kMaxProductIndex);  // 20261007 ZJH 一处定义
     CHECK(quartz::abi::bvproducts::kMaxProductIndex == 9998);
 }
 

@@ -38,7 +38,7 @@ private:
     QLineEdit*       m_pPassword = nullptr;      // 20261031 ZJH 口令输入框（掩码显示）
     QLabel*          m_pHint = nullptr;          // 20261031 ZJH 提示标签：口令不对、连错延时、用户表不可用等原因
     QPushButton*     m_pBtnLogin = nullptr;      // 20261029 ZJH 审核 A8-7：「登录」键
-    QTimer*          m_pThrottleTimer = nullptr; // 20261029 ZJH 审核 A8-7：倒计时刷新
+    QTimer*          m_pThrottleTimer = nullptr;  // 20261029 ZJH 审核 A8-7：倒计时刷新
     bool             m_bNoUsers = false;         // 20261029 ZJH 审核 A8-7：用户表不可用（键一直灰着，倒计时不放开它）
     Role             m_role = Role::Operator;    // 20261031 ZJH 验证通过后记下的角色，缺省按操作员
     bool             m_bWeak = false;   // 20260925 ZJH B6：验证通过时顺手判的——明文只在这一刻手里有，过后就没了

@@ -164,8 +164,8 @@ private:
     bool m_bPosRebuildQueued = false;        // 20261005 ZJH 位置表重建已排队
     // 20261005 ZJH 品种页
     QListWidget* m_pProductList = nullptr;   // 20261005 ZJH 品种列表（data = 品种下标）
-    QPushButton* m_pBtnSetCurrent = nullptr; // 20261005 ZJH 设为当前品种
-    QScrollArea* m_pProductScroll = nullptr; // 20261005 ZJH 字段区滚动容器
+    QPushButton* m_pBtnSetCurrent = nullptr;  // 20261005 ZJH 设为当前品种
+    QScrollArea* m_pProductScroll = nullptr;  // 20261005 ZJH 字段区滚动容器
     QTableWidget* m_pOffsetTable = nullptr;  // 20261005 ZJH 补偿值 0（基础）+ 1..25
     QTableWidget* m_pBenchTable = nullptr;   // 20261005 ZJH 下料补偿 1..25
     QTableWidget* m_pFixTable = nullptr;     // 20261005 ZJH 目标固定补偿 1..25

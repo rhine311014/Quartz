@@ -63,7 +63,7 @@ private:
     int                 m_nReadFailLogged = 0;   // 20261018 ZJH 连续读失败已记的日志条数（限频）
     // ---- 跨线程 ----
     QMutex              m_mutex;             // 20261018 ZJH 保护 m_bHaveDone / m_done
-    bool                m_bHaveDone = false; // 20261018 ZJH 中枢已完成、还没写线
+    bool                m_bHaveDone = false;  // 20261018 ZJH 中枢已完成、还没写线
     AsmCompletion       m_done;              // 20261018 ZJH 那一次完成
     std::thread         m_thread;            // 20261018 ZJH 轮询线程
     std::atomic<bool>   m_bStop{false};      // 20261018 ZJH 停止旗

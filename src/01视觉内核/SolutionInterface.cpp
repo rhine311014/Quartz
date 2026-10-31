@@ -12,7 +12,7 @@
 #include <QMetaType>
 #include <QSet>
 
-#include <algorithm> // 20261019 ZJH Q14e：std::clamp / std::min（多值转换）
+#include <algorithm>  // 20261019 ZJH Q14e：std::clamp / std::min（多值转换）
 #include <cfloat>    // 20261015 ZJH FLT_MAX（REAL 的范围）
 #include <cmath>     // 20261015 ZJH std::llround、std::isfinite
 #include <cstdint>   // 20261015 ZJH INT32_MIN / INT32_MAX

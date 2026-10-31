@@ -22,7 +22,7 @@ struct AsmMachineViewport {
 
 inline constexpr double kAsmMachineMinSpanMm = 20.0;     // 20261012 ZJH 适配时的最小跨度（只有原点 / 一个点时不至于放到无穷大）
 inline constexpr double kAsmMachineMarginFrac = 0.08;    // 20261012 ZJH 适配留边（每边占画区的比例）
-inline constexpr double kAsmMachineDefaultHalfMm = 50.0; // 20261012 ZJH 示意什么都没有时看原点 ±50 mm
+inline constexpr double kAsmMachineDefaultHalfMm = 50.0;  // 20261012 ZJH 示意什么都没有时看原点 ±50 mm
 inline constexpr double kAsmMachineZoomOutMax = 20.0;    // 20261012 ZJH 最多缩到适配的 1/20
 inline constexpr double kAsmMachineZoomInMax = 200.0;    // 20261012 ZJH 最多放到适配的 200 倍
 inline constexpr int kAsmMachineSpinDecimals = 3;        // 20261012 ZJH Q8 评审 B：机台页数值框的小数位（mm / 度）；预填值按它取整

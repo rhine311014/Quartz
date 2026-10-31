@@ -19,7 +19,7 @@ constexpr int  kSaltBytes = 16;          // 20261011 ZJH 盐长
 constexpr int  kHashBytes = 32;          // 20261011 ZJH 哈希长（SHA-256）
 constexpr int  kMinIter = 1000;          // 20261011 ZJH 认的迭代次数下限（再少等于没哈希）
 constexpr int  kMaxIter = 10000000;      // 20261011 ZJH 上限：一份改坏的文件不能把校验拖成几分钟
-constexpr char kAlg[] = "pbkdf2-sha256"; // 20261011 ZJH 唯一认的算法名
+constexpr char kAlg[] = "pbkdf2-sha256";  // 20261011 ZJH 唯一认的算法名
 
 // 20261011 ZJH 16 字节系统随机盐
 QByteArray randomSalt() {

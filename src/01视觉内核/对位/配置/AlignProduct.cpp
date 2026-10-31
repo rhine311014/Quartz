@@ -255,7 +255,7 @@ bool readOptInt(AlignJsonIn& in, const char* szKey, int nMin, int nMax, std::opt
         return true;                  // 20261005 ZJH 不算错
     }
     int nValue = 0;                                                 // 20261005 ZJH 读出的值
-    if (!in.optInt(szKey, &nValue, nMin, nMax, pErr)) return false; // 20261005 ZJH 类型或范围不对
+    if (!in.optInt(szKey, &nValue, nMin, nMax, pErr)) return false;  // 20261005 ZJH 类型或范围不对
     *pOut = nValue;                                                 // 20261005 ZJH 设上
     return true;                                                    // 20261005 ZJH 成功
 }

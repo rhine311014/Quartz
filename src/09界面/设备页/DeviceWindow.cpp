@@ -584,7 +584,7 @@ void setEditorValue(QWidget* pEditor, const QString& strValue) {
 void DeviceWindow::onFeatureEdited(int nRow, bool bNow) {
     m_setFeatDirty.insert(nRow);   // 记下这一行，写的时候以编辑器此刻的值为准
     if (undoRecording()) m_bFeatEditInSetup = true;   // 20261025 ZJH P2-b3 评审 5：调机态改的——落盘时已切到生产态也照样登记
-    if (bNow) flushFeatureEdits(); // 回车 / 失焦 / 下拉选中：当场写
+    if (bNow) flushFeatureEdits();  // 回车 / 失焦 / 下拉选中：当场写
     else m_pFeatTimer->start();    // 拖箭头、滚轮：停手 0.3 s 再写（每次都重新计时）
 }
 

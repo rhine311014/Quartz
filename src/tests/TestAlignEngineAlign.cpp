@@ -560,7 +560,7 @@ TEST_CASE("S-RT-07 多条拍照指令分批拍、结果在槽里累积：FOBJ P1
     worldA(rig, sim);
     REQUIRE(rig.runCommand(20, {5}).nR == 0);     // 20261006 ZJH FTGT 全部位置
     REQUIRE(rig.runCommand(25, {5}).nR == 0);     // 20261006 ZJH FOBJ 全部位置（参考）
-    const PlcReply rRef = rig.runCommand(30, {1}); // 20261006 ZJH 参考偏差（对象随之被消耗）
+    const PlcReply rRef = rig.runCommand(30, {1});  // 20261006 ZJH 参考偏差（对象随之被消耗）
     REQUIRE(rRef.nR == 0);
     REQUIRE(rig.runCommand(25, {1}).nR == 0);     // 20261006 ZJH 只拍位置 0
     AlignEngineStatus s = rig.status();

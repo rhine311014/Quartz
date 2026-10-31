@@ -322,7 +322,7 @@ QStringList lineJobStations(const LineStepDeps& deps) {
         if (vision::isAssemblyStation(*pDef)) continue;                 // 20261015 ZJH 装配工位（节拍器来源，PLC / 机器人命令驱动）
         if (pDef->extra.contains(QLatin1String(assembly::kRecordOwnerKey))) continue;   // 20261015 ZJH 记录工位（跟着拍照位置）
         if (setDriven.contains(strName)) continue;                      // 20261015 ZJH 拍照位置工位
-        if (deps.pAlign && deps.pAlign->usesStation(strName)) continue; // 20261015 ZJH 对位位置工位
+        if (deps.pAlign && deps.pAlign->usesStation(strName)) continue;  // 20261015 ZJH 对位位置工位
         lst << strName;   // 20261015 ZJH 收下
     }
     return lst;   // 20261015 ZJH 交回

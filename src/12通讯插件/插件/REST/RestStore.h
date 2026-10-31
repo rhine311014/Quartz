@@ -30,7 +30,7 @@ struct PageQuery {
     int                nLimit = 0;         // 20261020 ZJH 最多多少条（1–1000）
     bool               bHasAfter = false;  // 20261020 ZJH 给了 after
     unsigned long long nAfter = 0;         // 20261020 ZJH 只要号 > after 的
-    bool               bHasBefore = false; // 20261020 ZJH 给了 before
+    bool               bHasBefore = false;  // 20261020 ZJH 给了 before
     unsigned long long nBefore = 0;        // 20261020 ZJH 只要号 < before 的
     bool               bOldToNew = false;  // 20261020 ZJH 真 = 从最旧的取、从旧到新排；假（缺省 new_to_old）= 从最新的取、从新到旧排
 };

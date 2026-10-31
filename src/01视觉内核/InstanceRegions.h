@@ -49,7 +49,7 @@ enum class InstanceIssueCode {
 struct InstanceIssue {
     QString           strNode;       // 挂在哪个节点上
     QString           strKey;        // 哪个参数键（没有就空）
-    bool              bError = true; // 错误（区本轮不展开）/ 提醒
+    bool              bError = true;  // 错误（区本轮不展开）/ 提醒
     InstanceIssueCode code = InstanceIssueCode::Nested;  // 20261031 ZJH 问题种类
     QString           strText;       // 给人看的话（含「怎么改」；不含持有者名，调用方自己拼——与 RefIssue 同约定，持有者自称「本节点」）
     QString           strSource;     // 相关的源节点

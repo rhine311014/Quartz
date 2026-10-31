@@ -129,7 +129,7 @@ private:
     mutable QMutex        m_mutex;        // 保护下面两项
     QString               m_strProduct;   // 当前品种
     AsmVarsData           m_data;         // 当前品种的变量
-    std::atomic<quint64>  m_nRevision{0}; // 改动计数
+    std::atomic<quint64>  m_nRevision{0};  // 改动计数
     QMutex                m_saveMutex;    // 20261012 ZJH Q7 评审 B-Q1：落盘一个一个来（拷贝与写盘在同一段里：后拷的后写，盘上不会被旧的一份盖回去）
 };
 

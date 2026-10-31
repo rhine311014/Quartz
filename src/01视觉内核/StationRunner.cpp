@@ -1064,7 +1064,7 @@ void StationRunner::runCaptureSequence() {
     quint64 nGroupPartNo = 0;   // 20261029 ZJH 这一组挂的件号
     {
         QMutexLocker reqLock(&m_reqMutex);           // 20261029 ZJH 请求锁（与上膛互斥）
-        nGroupPartNo = m_nPendingPartNo.exchange(0); // 20261029 ZJH 取走即清
+        nGroupPartNo = m_nPendingPartNo.exchange(0);  // 20261029 ZJH 取走即清
         m_bWaitingFrame.store(false);                // 20261029 ZJH 再放等帧位：之后的触发可以上膛下一组
     }
     if (m_bStop.load()) return;   // 停机：这一组作废，不发记录

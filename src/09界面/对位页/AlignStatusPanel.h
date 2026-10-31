@@ -53,7 +53,7 @@ private:
     QTimer* m_pTimer = nullptr;           // 20261005 ZJH 上屏时每秒刷新
     EntriesFn m_fnEntries;                // 20261007 ZJH P2-5a「改模板」入口（组合根注入）
     QStringList m_lstRowWs;               // 20261007 ZJH 各行对应的 BV 工位名（右键时按行认工位）
-    void onContextMenu(const QPoint& pt); // 20261007 ZJH 右键菜单
+    void onContextMenu(const QPoint& pt);  // 20261007 ZJH 右键菜单
 };
 
 }  // namespace quartz::ui

@@ -62,7 +62,7 @@ struct LineControlInfo {
     QString strProblem;     // 20261015 ZJH 配置坏了 / 起不来的原因（没启用成）
     // 20261018 ZJH Q13e-T1：IO 控制线的同四项（没启用 = 空）
     QString strIoSummary;      // 20261018 ZJH 一句话（设备、线）
-    bool    bIoLinkOk = false; // 20261018 ZJH 最近一拍读写成没成
+    bool    bIoLinkOk = false;  // 20261018 ZJH 最近一拍读写成没成
     QString strIoLinkError;    // 20261018 ZJH 最近一次读写失败原文
     QString strIoProblem;      // 20261018 ZJH 配置坏了 / 起不来的原因（没启用成）
 };

@@ -93,7 +93,7 @@ int countRampMismatches(ImagePyramid& pyramid, QString* pFirst) {
     QByteArray arrTile;   // 瓦片像素（显示层恒 8 位：每像素 1 字节）
     QSize szTile;         // 瓦片尺寸
     if (!pyramid.tilePixels(TileKey{0, 0, 0}, &arrTile, &szTile, nullptr)) return -1;   // 取不到：当作全错
-    if (szTile != QSize(kRampW, kRampH) || arrTile.size() != kRampW * kRampH) return -1; // 尺寸或字节数不对（比如按 2 字节交出）
+    if (szTile != QSize(kRampW, kRampH) || arrTile.size() != kRampW * kRampH) return -1;  // 尺寸或字节数不对（比如按 2 字节交出）
     int nBad = 0;                                                   // 对不上的像素个数
     for (int k = 0; k < kRampW * kRampH; ++k) {                     // 逐像素比
         const int nShown = static_cast<quint8>(arrTile.at(k));      // 显示值

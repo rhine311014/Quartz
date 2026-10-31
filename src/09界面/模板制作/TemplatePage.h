@@ -105,7 +105,7 @@ private:
     void endRoiUi();             // 收起模型框手柄
     void beginRegionSession(RegionEditSession::Kind eKind);   // 进区域会话（掩模 / 负区域；20261011 ZJH Q2c-T10 泛化）
     void endRegionSession();     // 出区域会话（不提交）
-    void refreshRegionOverlay(); // 会话里的累计区域
+    void refreshRegionOverlay();  // 会话里的累计区域
     QString roiShapeOf() const;  // 选中条目的模型框形状（rect1 / rect2）
     // 掩模会话的几颗按钮
     void onRegionNewShape();
@@ -134,7 +134,7 @@ private:
     QButtonGroup* m_pToolGroup = nullptr;  // 模型框 / 掩模 / 负区域 / 原点（编号 = TplTool 的值）
     QPushButton*  m_pBtnBox = nullptr;     // 20261031 ZJH 「模型框」工具按钮
     QPushButton*  m_pBtnMask = nullptr;    // 20261031 ZJH 「掩模」工具按钮
-    QPushButton*  m_pBtnClutter = nullptr; // 20261011 ZJH Q2c-T10 负区域（只有形状匹配有）
+    QPushButton*  m_pBtnClutter = nullptr;  // 20261011 ZJH Q2c-T10 负区域（只有形状匹配有）
     QPushButton*  m_pBtnOrigin = nullptr;  // 20261031 ZJH 「原点」工具按钮
     QPushButton*  m_pBtnErase = nullptr;   // 20261026 ZJH P2-t5：擦边（点模型轮廓去掉那一段）
     QPushButton*  m_pBtnRedraw = nullptr;  // 重新框（拖一个新框）
@@ -174,7 +174,7 @@ private:
     RegionEditSession m_session;           // 掩模会话
     QString       m_strSessionShape;       // 这一笔的形状
     RegionEditSession::StrokeMode m_eNextStroke = RegionEditSession::StrokeMode::Add;   // 下一笔加还是擦
-    bool          m_bStaticPushed = false; // 会话铺了静态底图
+    bool          m_bStaticPushed = false;  // 会话铺了静态底图
 };
 
 }   // namespace quartz::ui

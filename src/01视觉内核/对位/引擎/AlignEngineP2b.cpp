@@ -100,7 +100,7 @@ AlignEngine::CrossPcResult AlignEngine::loadCrossPcTarget(AlignInput* pIn, Align
         return CrossPcResult::Local;  // 20261031 ZJH 本机目标
     }
     const bool bImage = (nMode == 2);                                        // 20261006 ZJH 模式 2：图像坐标
-    const int nDwords = bImage ? kCrossPcImageBlock : kCrossPcPlatformBlock; // 20261006 ZJH 读多少个双字
+    const int nDwords = bImage ? kCrossPcImageBlock : kCrossPcPlatformBlock;  // 20261006 ZJH 读多少个双字
     const int nTemp = m_pLink->options().areas.nTempAddr;                    // 20261006 ZJH 临时区 T
     std::vector<std::int32_t> vecRaw;                                        // 20261006 ZJH 读回的整数
     BvIoReport rep;                                                          // 20261006 ZJH 读结果
@@ -487,7 +487,7 @@ void AlignEngine::imageCenterSnap(const BvCommand& cmd, MarkSide eSide) {
     const PosResult& r = out.results.front();   // 20261006 ZJH 这个位置的结果（手动选点已写回）
     const int nCx = r.nImageWidth / 2;          // 20261006 ZJH ⌊W/2⌋（LONG 整除）
     const int nCy = r.nImageHeight / 2;         // 20261006 ZJH ⌊H/2⌋
-    const Axis3 d{r.dX - nCx, r.dY - nCy, 0.0}; // 20261006 ZJH dX、dY、dD = 0
+    const Axis3 d{r.dX - nCx, r.dY - nCy, 0.0};  // 20261006 ZJH dX、dY、dD = 0
     // 20261006 ZJH 偏差超出图像：|dX| > 2⌊W/2⌋ 或 |dY| > 2⌊H/2⌋ → 2028（FGAP）/ 2030（FGTC），B+64 照写算出的偏差
     if (std::abs(d.dX) > 2.0 * nCx || std::abs(d.dY) > 2.0 * nCy) {
         // 20261031 ZJH 按侧记超出图像并带偏差

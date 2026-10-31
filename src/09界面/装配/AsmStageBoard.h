@@ -71,7 +71,7 @@ public:
     AsmMachinePanel* machinePanel() const { return m_pMachine; }  // 20261012 ZJH 机台页（用例）
     // 20261012 ZJH Q8 评审 B-I4：用例点真按钮（对按钮的连接与藏起有判别力）
     QToolButton* cardsTabButton() const { return m_pTabCards; }     // 20261012 ZJH 「工步」
-    QToolButton* machineTabButton() const { return m_pTabMachine; } // 20261012 ZJH 「机台」
+    QToolButton* machineTabButton() const { return m_pTabMachine; }  // 20261012 ZJH 「机台」
     QPushButton* robotButton() const { return m_pBtnRobot; }        // 20261012 ZJH Q9a-T4 「机器人」
     // 20261013 ZJH Q9c-T6 拾取行
     bool pickRowShown() const;                                      // 拾取行露着（有拾取段）

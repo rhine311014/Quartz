@@ -184,7 +184,7 @@ private:
     QStringList                     m_lstStuckBuckets;   // 本轮一个都删不掉的桶（relDir），下一轮再试
     // 20260927 ZJH 时钟前跳识别
     QString                         m_strLastSeenDay;    // 上次见到的日期（持久化在 <数据根>/db/janitor_state.json）
-    qint64                          m_nAnchorWallMs = 0; // 启动 / 恢复时的墙钟与单调时钟锚点
+    qint64                          m_nAnchorWallMs = 0;  // 启动 / 恢复时的墙钟与单调时钟锚点
     qint64                          m_nAnchorSteadyMs = 0;  // 20261031 ZJH 单调时钟锚点
     std::atomic<bool>               m_bOkOpen{true};        // 20261031 ZJH OK 闸门的原子副本，工位线程无锁读
     std::atomic<bool>               m_bNgOpen{true};        // 20261031 ZJH NG 闸门的原子副本，工位线程无锁读

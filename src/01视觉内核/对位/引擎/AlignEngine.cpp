@@ -39,12 +39,12 @@ QString commandName(const BvCommand& cmd) {
 // 20261005 ZJH 读失败的分类 → BV 通信错误码（只进状态，S-HSK-11）
 AlignErrCode AlignEngine::ioErrorCode(BvIoError eError) {
     switch (eError) {                                                                  // 20261005 ZJH 枚举全覆盖、不写 default
-        case BvIoError::None:     return AlignErrCode::CommProRegAnalysizeReadDataErr; // 20261005 ZJH 不该出现：按解析失败记
+        case BvIoError::None:     return AlignErrCode::CommProRegAnalysizeReadDataErr;  // 20261005 ZJH 不该出现：按解析失败记
         case BvIoError::LinkDown: return AlignErrCode::CommSendDataErr;                // 20261005 ZJH 发不出去
         case BvIoError::Timeout:  return AlignErrCode::CommRecvDataTimeOut;            // 20261005 ZJH 接收超时
-        case BvIoError::PlcNak:   return AlignErrCode::CommProRegAnalysizeReadDataErr; // 20261005 ZJH PLC 拒绝
+        case BvIoError::PlcNak:   return AlignErrCode::CommProRegAnalysizeReadDataErr;  // 20261005 ZJH PLC 拒绝
         case BvIoError::Encode:   return AlignErrCode::CommProRegPackErr;              // 20261005 ZJH 打包失败
-        case BvIoError::Decode:   return AlignErrCode::CommProRegAnalysizeReadDataErr; // 20261005 ZJH 应答不对
+        case BvIoError::Decode:   return AlignErrCode::CommProRegAnalysizeReadDataErr;  // 20261005 ZJH 应答不对
     }
     return AlignErrCode::CommProRegAnalysizeReadDataErr;   // 20261005 ZJH 兜底（已全覆盖）
 }
@@ -930,7 +930,7 @@ bool AlignEngine::noteUntrained(const QVector<PosResult>& vecResults, AlignErrCo
     for (const PosResult& r : vecResults) {
         if (!r.bOk && posToolUntrained(r.nToolErr)) {  // 20261031 ZJH 定位失败且是未训练码
             vecPos << r.nPosition;                  // 20261006 ZJH 记位置
-            nErr = (nErr == 0) ? r.nToolErr : nErr; // 20261006 ZJH 记第一个码
+            nErr = (nErr == 0) ? r.nToolErr : nErr;  // 20261006 ZJH 记第一个码
         }
     }
     // 20261006 ZJH 没有：调用方照常按定位失败记

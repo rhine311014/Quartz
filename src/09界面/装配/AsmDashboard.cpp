@@ -746,7 +746,7 @@ int AsmDashboard::residualPointCount() const { return m_pScatter->pointCount(); 
 QString AsmDashboard::residualText() const { return m_pResidualText->text(); }     // 20261031 ZJH 残差摘要（用例读）
 QString AsmDashboard::ewmaText() const { return m_pEwma->text(); }                 // 20261012 ZJH Q7-T5 EWMA 偏置一行
 bool AsmDashboard::biasMarkerShown() const { return m_pScatter->biasShown(); }     // 20261012 ZJH Q7-T5 散点上画着十字
-align::Pose AsmDashboard::biasMarkerPose() const { return m_pScatter->biasPose(); } // 20261012 ZJH Q7 评审 B-T3：十字位置
+align::Pose AsmDashboard::biasMarkerPose() const { return m_pScatter->biasPose(); }  // 20261012 ZJH Q7 评审 B-T3：十字位置
 bool AsmDashboard::biasMarkerPinned() const { return m_pScatter->biasPinned(); }   // 20261012 ZJH Q7 评审 B-I1：钉在边上
 
 // 20261031 ZJH 最近触发各行「时刻 动作 结果 耗时」（用例读）

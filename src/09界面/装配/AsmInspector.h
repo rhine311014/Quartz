@@ -143,7 +143,7 @@ private:
     QPushButton* m_pBtnClearSlot = nullptr;   // 20261013 ZJH Q9c-T6 清这一槽
     QLabel* m_pPickNote = nullptr;         // 20261013 ZJH Q9c-T6 最近一次清槽的结论 / 「再点一次」
     QTimer* m_pSlotArm = nullptr;          // 20261013 ZJH Q9c-T6 「再点一次」的倒计时（3 秒）
-    QVector<AsmPickSlotRow> m_vecPickRows; // 20261013 ZJH Q9c-T6 表上这一份（选中行是不是示教过）
+    QVector<AsmPickSlotRow> m_vecPickRows;  // 20261013 ZJH Q9c-T6 表上这一份（选中行是不是示教过）
     int m_nArmedSlot = -1;                 // 20261013 ZJH Q9c-T6 上膛的槽（−1 = 没上膛）
     bool m_bLastClearSlotOk = false;       // 20261013 ZJH Q9c-T6 最近一次清槽成没成（用例读）
     bool m_bPickSized = false;             // 20261013 ZJH Q9c-T6 列宽量过了（只量一次）

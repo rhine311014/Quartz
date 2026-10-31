@@ -76,7 +76,7 @@ private:
 
     void addRow();                           // 20261024 ZJH 加一行（缺省检测、名字与相机取空着的）
     void removeRow(QWidget* pRowWidget);     // 20261024 ZJH 去掉 pRowWidget 那一行（至少留一行）
-    void onKindChanged(QWidget* pRowWidget); // 20261024 ZJH 换类型：切相机 / 拍照位置格，缺省名跟着换
+    void onKindChanged(QWidget* pRowWidget);  // 20261024 ZJH 换类型：切相机 / 拍照位置格，缺省名跟着换
     void syncRows();                         // 20261024 ZJH 各行按类型显隐、对位行重分相机、「去掉」只剩一行时禁用、Tab 顺序
     QStringList rowNames(const QWidget* pExcept) const;   // 20261024 ZJH 别的行的名字（缺省名避开）
     QStringList inspectionCameras() const;                // 20261024 ZJH 检测行占的相机（对位行避开）

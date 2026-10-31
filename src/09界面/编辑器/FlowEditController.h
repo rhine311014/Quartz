@@ -293,7 +293,7 @@ public:
     // 图集批跑完要喂统计）。两样都给了「从生产里挑」才能按
     struct SampleSource {
         QString strPath;     // 整图（绝对路径）
-        bool    bOk = false; // 那一轮的判定
+        bool    bOk = false;  // 那一轮的判定
     };
     // 20261027 ZJH 评审 I8：bNgOnly 真 = 只要 NG（挑 NG 按库里的 NG 取，NG 率低也取得到）；仿真来源的图组合根不交（不是真来料）
     using SampleSourcesFn = std::function<QVector<SampleSource>(const QString& strStation, int nMax, bool bNgOnly, QString* pWhy)>;
@@ -635,7 +635,7 @@ private:
     QTabWidget*      m_pPropsTabs = nullptr;
     ToolFlowView*    m_pToolFlow = nullptr;   // 20261011 ZJH Q2b-T4：工具流程视图（运行画面接管后摆进左栏上半）
     ToolWorkspace*   m_pWorkspace = nullptr;  // 20261011 ZJH Q2b-T5：工具工作区（运行画面接管后摆在中间）
-    ExposePage*      m_pExposePage = nullptr; // 20261015 ZJH Q13c-T4：「配方参数和结果」页（挂在工具流程面板的页签上）
+    ExposePage*      m_pExposePage = nullptr;  // 20261015 ZJH Q13c-T4：「配方参数和结果」页（挂在工具流程面板的页签上）
     QHash<QString, QVector<vision::ExposedValue>> m_mapLastExposed;   // 20261015 ZJH Q13c-T4：工位 → 产线最近一轮的开放结果值（换型清空）
     QHash<QString, QStringList> m_mapWsExtraParams;    // 20261011 ZJH Q2b-T5：工作区「+」加的参数页签（节点 → 键；会话内）
     QHash<QString, QStringList> m_mapWsExtraResults;   // 20261011 ZJH Q2b-T5：工作区「+」加的结果页签（节点 → 字段；会话内）
@@ -656,7 +656,7 @@ private:
     SamplePanel*    m_pSamplePanel = nullptr;  // 工作区说明栏「样本」页
     SampleSourcesFn m_fnSampleSources;         // 最近的生产图（组合根给）
     SampleRunnerFn  m_fnSampleRunner;          // 挑图用的专用批跑器（组合根给；第一次挑时才要）
-    BatchRunner*    m_pSampleRunner = nullptr; // 要来的那个（不拥有）
+    BatchRunner*    m_pSampleRunner = nullptr;  // 要来的那个（不拥有）
     struct SamplePick;                         // 在挑的那一批（定义在 .cpp：开始时记下的、逐张落盘的）
     std::unique_ptr<SamplePick> m_pPick;       // 空 = 没在挑
     QString         m_strSampleMsg;            // 最近一次动作的结果（给「样本」页）

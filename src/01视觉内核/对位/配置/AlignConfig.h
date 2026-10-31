@@ -73,7 +73,7 @@ struct AlignSystemConfig {
     int nCommDelayMs = 0;        // 20261005 ZJH CommDelay：发送延时（ms）
     int nMaxFaJobNums = 10;      // 20261005 ZJH nMaxFAJobNums：每工位大品种数（单层模式下就是品种数）
     int nMaxChildJobNums = 5;    // 20261005 ZJH MaxChildJobNums：每个大品种的小品种数（只在大小品种模式生效）
-    bool bCheckModeOnly = false; // 20261005 ZJH CheckModeOnly：导入时 BV 文件里有这个键即视为真（C-10，S-CFG-07）
+    bool bCheckModeOnly = false;  // 20261005 ZJH CheckModeOnly：导入时 BV 文件里有这个键即视为真（C-10，S-CFG-07）
     // 20261007 ZJH P2-5b Change2um（SystemOptionConfig 第 21 项，结构缺省 0）：品种界面的精度、基础补偿、补偿 1..25 的 X / Y 以 μm 显示（2 位小数），
     // θ 仍为度 4 位小数；存储始终是 mm（07 §8.4、R-39、UI-17）。只影响界面显示与输入换算，引擎不读
     bool bChange2um = false;
@@ -111,7 +111,7 @@ struct AlignCommConfig {
     QString strChannel;                         // 20261005 ZJH 方案 comm 段里的通道名（传输与帧在那里定义）
     int nProtocol = 65;                         // 20261005 ZJH BV ProtocolType（记录来源）。BV 结构缺省 0 是文本协议（P7），
                                                 //              Quartz 新建工位取 65（基恩士上位链路，P1 首期协议）
-    BvRegMode eRegMode = BvRegMode::DoubleWord; // 20261005 ZJH RegiterType：1 双字（缺省）/ 0 单字（20261006 ZJH P2-2c 起执行）
+    BvRegMode eRegMode = BvRegMode::DoubleWord;  // 20261005 ZJH RegiterType：1 双字（缺省）/ 0 单字（20261006 ZJH P2-2c 起执行）
     bool bCombined = false;                     // 20261005 ZJH 平台选项 ReadWriteAxisPosWithCmd：合帧
     bool bOrderYxd = false;                     // 20261005 ZJH CmdParamOrderType=1：参数槽 YXD 顺序
     int nRegAddress = 0;                        // 20261005 ZJH 基址 B（SocketCommInfo / SerialCommInfo 的 RegAddress）
@@ -166,7 +166,7 @@ struct AlignPlatformOptions {
     bool bBenchObject = false;                  // 20261005 ZJH BenchObject：对位完成后保留对象拍照结果（缺省 0）
     // 20261005 ZJH 以下几项 P1 不执行（P2 / P3 才用），但 07-R-20 / S-CFG-12 列了结构缺省：做成有类型字段，缺键取结构缺省
     Vec2 vRePickOffsetMax{10.0, 10.0};          // 20261005 ZJH RePickOffsetMaxX / Y：重复拾取判定偏差（px，P3 拾取；DEF 结构缺省 10）
-    OffsetEntry calibCheckRange{2.0, 2.0, 2.0}; // 20261005 ZJH CalibrateCheckAxisMoveRangeX / Y / D：移动轴验证标定的范围（mm / mm / 度，P2；缺省 2.0）
+    OffsetEntry calibCheckRange{2.0, 2.0, 2.0};  // 20261005 ZJH CalibrateCheckAxisMoveRangeX / Y / D：移动轴验证标定的范围（mm / mm / 度，P2；缺省 2.0）
     bool bObjectSearchExProduct = true;         // 20261005 ZJH ObjectSearchExProduct：对象拍照指令的产品序号当扩展序号（P2，缺省 1）
     bool bTargetSearchExProduct = true;         // 20261005 ZJH TargetSearchExProduct：目标拍照指令同上（P2，缺省 1）
     bool bAlignExProduct = true;                // 20261005 ZJH AlignExProduct：对位指令同上（P2，缺省 1）

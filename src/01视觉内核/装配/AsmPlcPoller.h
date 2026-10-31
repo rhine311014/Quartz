@@ -44,7 +44,7 @@ private:
     quint64             m_nReqId = 0;        // 在等的请求号
     int                 m_nEcho = 0;         // 在回复的命令字
     QMutex              m_mutex;             // 保护 m_bHaveDone / m_done
-    bool                m_bHaveDone = false; // 中枢已完成、还没写回 PLC
+    bool                m_bHaveDone = false;  // 中枢已完成、还没写回 PLC
     AsmCompletion       m_done;              // 那一次完成
     std::thread         m_thread;            // 轮询线程
     std::atomic<bool>   m_bStop{false};      // 停止旗

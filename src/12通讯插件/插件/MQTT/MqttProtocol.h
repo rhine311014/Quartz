@@ -390,7 +390,7 @@ inline std::string processingTimesJson(const kit::JsonValue& t) {
 struct ResultTopics {
     std::string strRecipeId;                                    // 20261020 ZJH 配方号（主题里用）
     std::string strResult;                                      // 20261020 ZJH result 的载荷（紧凑 JSON）
-    std::vector<std::pair<std::string, std::string>> vecValues; // 20261020 ZJH (content/{序号}/value 的相对主题, 载荷)
+    std::vector<std::pair<std::string, std::string>> vecValues;  // 20261020 ZJH (content/{序号}/value 的相对主题, 载荷)
 };
 
 // 20261031 ZJH 由宿主的一条结果记录算出 result 整条与每个值的主题和载荷

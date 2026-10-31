@@ -100,7 +100,7 @@ bool putValue(QVector<quint16>* pWords, int nOff, double dValue, AsmWordFormat e
     const quint16 nLow = static_cast<quint16>(u & 0xFFFFu);                 // 20261014 ZJH 低字
     const quint16 nHigh = static_cast<quint16>((u >> 16) & 0xFFFFu);        // 20261014 ZJH 高字
     (*pWords)[nOff] = eOrder == AsmWordOrder::HighFirst ? nHigh : nLow;     // 20261014 ZJH 前一个字
-    (*pWords)[nOff + 1] = eOrder == AsmWordOrder::HighFirst ? nLow : nHigh; // 20261014 ZJH 后一个字
+    (*pWords)[nOff + 1] = eOrder == AsmWordOrder::HighFirst ? nLow : nHigh;  // 20261014 ZJH 后一个字
     return true;                                                            // 20261014 ZJH 写成
 }
 

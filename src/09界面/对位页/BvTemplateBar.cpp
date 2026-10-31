@@ -53,7 +53,7 @@ BvTemplateBar::BvTemplateBar(QWidget* pParent) : QWidget(pParent) {             
     m_pBtnNew->setPopupMode(QToolButton::InstantPopup);                          // 20261007 ZJH 点就出菜单
     auto* pMenuNew = new QMenu(m_pBtnNew);                                       // 20261007 ZJH 新建的两种
     QAction* pNewCopy = pMenuNew->addAction(tr("拷当前这份"));                   // 20261007 ZJH 新品种拷整套、新候补拷模板 0
-    QAction* pNewDefault = pMenuNew->addAction(tr("BV 新建缺省（没有训练图）")); // 20261007 ZJH 缺省
+    QAction* pNewDefault = pMenuNew->addAction(tr("BV 新建缺省（没有训练图）"));  // 20261007 ZJH 缺省
     m_pBtnNew->setMenu(pMenuNew);                                                                   // 20261007 ZJH 挂菜单
     m_pBtnNew->setToolTip(tr("下拉选中的那一份还没有模板时建它：新品种拷当前品种的整套、新候补拷本品种的模板 0；或从 BV 新建缺省起"));  // 20261007 ZJH 悬停说明
     pRowBtn->addWidget(m_pBtnNew);                                                                  // 20261007 ZJH 摆上

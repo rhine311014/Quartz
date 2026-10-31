@@ -21,7 +21,7 @@ struct PropertyRow {
     QVariantList     lstShowWhen;    // 20261031 ZJH 依赖键取这些值之一时才显示
     bool             bOddOnly = false;   // 20261031 ZJH 只接受奇数（如滤波核尺寸）
     QString          strRoiShape;   // 20260904 ZJH 仅 Roi 类型有效：rect1 / rect2 / circle
-    QString          strFileFilter; // 20260918 ZJH P2：仅 File 类型有效，文件框的过滤器
+    QString          strFileFilter;  // 20260918 ZJH P2：仅 File 类型有效，文件框的过滤器
     bool             bMultiKey = false;  // 20260923 ZJH 本行装的是一串逗号分隔的值（见 abi::ParamSpec::bMultiKey）
     // 20260925 ZJH B2：本行是对别的节点的引用（nodeA、useNodes、判定规则字段、发送模板）——面板给一颗「选…」。
     // 值是 vision::NodeRefFormat 的整数；-1 = 不是引用（或已有别的编辑器，如输入图键的下拉）

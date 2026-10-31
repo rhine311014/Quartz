@@ -13,7 +13,7 @@
 #include "AsmPlcPoller.h"     // 被测：PLC 命令字轮询
 #include "IoDevice.h"         // 20261018 ZJH Q13e-T4 监听器借的设备
 #include "MemIo.h"            // 20261018 ZJH Q13e-T4 内存 IO 函数表（用例直接设输入）
-#include "AsmRobotListener.h" // 20261012 ZJH Q9a-T4 被测：机器人请求
+#include "AsmRobotListener.h"  // 20261012 ZJH Q9a-T4 被测：机器人请求
 #include "AsmTestSupport.h"   // 内存寄存器
 #include "AsmTriggerHub.h"    // 被测：触发中枢
 #include "AsmTrunk.h"         // 主干节点名

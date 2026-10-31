@@ -50,7 +50,7 @@ struct FakeArm {
     int    nDoneMs = 5;                      // 20261012 ZJH 到位行的延迟
     bool   bMoveInstantly = true;            // 20261012 ZJH 真 = 收到 MOVE 立刻到目标；假 = 每被 GETPOS 一次走一半
     bool   bDelta = false;                   // 20261012 ZJH Q9b-T6 真 = MOVE 的 x / y / rz 是增量（按偏置走的机器人程序）
-    double dTX = 0.0, dTY = 0.0, dTRz = 0.0; // 20261012 ZJH 目标
+    double dTX = 0.0, dTY = 0.0, dTRz = 0.0;  // 20261012 ZJH 目标
     QVector<AsmScriptLine> respond(const QByteArray& sent) {
         if (sent.startsWith("MOVE")) {
             const QVector<double> v = numbersOf(sent);   // 20261012 ZJH x y z rx ry rz

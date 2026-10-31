@@ -6,7 +6,7 @@
 #include "SolutionInterface.h"   // vision::kWsTabsKey：工作区页签不进栈
 
 #include <QCoreApplication>   // 界面文字翻译
-#include <QCryptographicHash> // 20261025 ZJH P2-b4a 评审 5：大文件按内容哈希落临时目录
+#include <QCryptographicHash>  // 20261025 ZJH P2-b4a 评审 5：大文件按内容哈希落临时目录
 #include <QDir>
 #include <QTemporaryDir>      // 20261025 ZJH P2-b4a 评审 5：会话的临时目录（进程退出时删掉）
 #include <QFile>              // 20261025 ZJH P2-b2：文件快照

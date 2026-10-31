@@ -14,7 +14,7 @@ namespace quartz::ui {
 struct ImageSetEntry {
     QString strPath;    // 绝对路径
     QString strName;    // 相对图集目录的名字（子目录带前缀，如 "NG/b.png"）
-    int     nHint = -1; // 原判定：-1 不知道，0 NG，1 OK
+    int     nHint = -1;  // 原判定：-1 不知道，0 NG，1 OK
     quint64 nPartNo = 0;  // 20261031 ZJH 件号（index.json 给的，没有为 0）
 };
 

@@ -2,7 +2,7 @@
 #include "AlignProductOps.h"
 
 #include "BvTemplateEdit.h"   // ui::BvTemplateEditor / bvTemplateEntries：按品种模板的读写（先写回缓冲、改完按需重载）
-#include "BvTemplateWiring.h" // 20261007 ZJH P2 收口 M2：makeBvTemplateHooks（同步器的编辑器钩子）
+#include "BvTemplateWiring.h"  // 20261007 ZJH P2 收口 M2：makeBvTemplateHooks（同步器的编辑器钩子）
 #include "Logger.h"           // 20261007 ZJH QZ_LOGI / QZ_LOGW：同步留痕
 #include "SolutionAssembler.h"   // 20261007 ZJH 按工位名找运行实例
 #include "StationRunner.h"    // 20261007 ZJH 参数入队水位

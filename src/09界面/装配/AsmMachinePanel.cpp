@@ -39,7 +39,7 @@ QDoubleSpinBox* makeSpin(QWidget* pParent, double dMin, double dMax, const QStri
     pSpin->setSuffix(strSuffix);                      // 20261012 ZJH 单位
     pSpin->setKeyboardTracking(false);                // 20261012 ZJH 只在回车 / 离开 / 点箭头时发 valueChanged（边输边写方案会写出半截数）
     pSpin->setFocusPolicy(Qt::StrongFocus);           // 20261012 ZJH Q8 评审 B-I2：滚轮不给焦点（缺省 WheelFocus 时守卫拦不住）
-    pSpin->installEventFilter(new WheelGuard(pSpin)); // 20261012 ZJH 没焦点不吃滚轮，交给设置栏滚动
+    pSpin->installEventFilter(new WheelGuard(pSpin));  // 20261012 ZJH 没焦点不吃滚轮，交给设置栏滚动
     pSpin->setToolTip(strTip);                        // 20261012 ZJH 说清是什么
     return pSpin;                                     // 20261012 ZJH 交回
 }

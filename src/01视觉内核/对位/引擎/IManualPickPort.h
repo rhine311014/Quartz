@@ -41,7 +41,7 @@ struct ManualPickRequest {
 struct ManualPickResult {
     double dX = 0.0;        // 20261006 ZJH 主点 x
     double dY = 0.0;        // 20261006 ZJH 主点 y
-    double dAngleDeg = 0.0; // 20261006 ZJH 角度（对话框给不出就 0）
+    double dAngleDeg = 0.0;  // 20261006 ZJH 角度（对话框给不出就 0）
     // 20261006 ZJH P2-2b 评审 m8：辅助点 0..3（BV 对话框把整个 CCoordPos 赋进结果槽，含辅助点，B:53729-53730 / 53771-53772）。
     // 对话框给不出就保持全 0——引擎照写进结果槽，失败那一拍残留的辅助点不会被带进重构
     std::array<PosAux, 4> arrAux{};

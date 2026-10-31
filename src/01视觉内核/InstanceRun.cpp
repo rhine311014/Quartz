@@ -241,7 +241,7 @@ void writeBackInstances(abi::ResultTable& table, const QString& strNode, const Q
     // ---- 20260928 ZJH ① ok / oks（Ruling ⑤b-h：ok 保持单值——显示包、④ 的 anyNgSoFar、判定、{result} 都只取 first()）----
     bool bAnyWroteOk = false;        // 有哪一个写了 ok
     bool bAllOkOrSkipped = true;     // 每一个都是 Ok 或跳过
-    QVector<bool> vecOkI(nN, false); // 逐个的结论：状态 Ok 且写了 ok 且为真（缺了算假）
+    QVector<bool> vecOkI(nN, false);  // 逐个的结论：状态 Ok 且写了 ok 且为真（缺了算假）
     for (int i = 0; i < nN; ++i) {   // 20261031 ZJH 逐个汇总合格结论
         const QVariantList lstOk = vecSnap[i].mapScalars.value(strOk);  // 20261031 ZJH 这一个写的合格值
         if (!lstOk.isEmpty()) bAnyWroteOk = true;                       // 20261031 ZJH 写了 ok 就记下

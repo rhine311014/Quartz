@@ -179,7 +179,7 @@ LineWidgetState lineWidgetStateWithoutLine() {
 LineWidgetState lineWidgetStatePreview() {
     LineViewInput in;                          // 20261019 ZJH 不受控、就绪
     in.eState = vision::LineState::Ready;      // 20261019 ZJH 就绪：「连续」那颗是启动、单次可按、字块是停止那套
-    LineWidgetState s = lineWidgetStateOf(in); // 20261019 ZJH 与真产线同一份规则算
+    LineWidgetState s = lineWidgetStateOf(in);  // 20261019 ZJH 与真产线同一份规则算
     s.bTakeOverEnabled = true;                 // 20261019 ZJH 开关画成可拨的关（不受控时本来是灰的，预览要看得出它的样子）
     return s;   // 20261019 ZJH 交回
 }

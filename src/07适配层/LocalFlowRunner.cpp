@@ -5,8 +5,8 @@
 #include "ITool.h"
 #include "CalibTable.h"   // 20260927 ZJH ③ P4：试跑注入本工位标定
 #include "CrashGuard.h"   // 20260929 ZJH 规范审查 P0-8：试跑线程装崩溃守卫
-#include "ExceptionText.h" // 20260929 ZJH 规范审查 P0-6：试跑兜底取异常文本（认得 HALCON）
-#include "HalconEngine.h" // 20260928 ZJH HALCON 优化段 3：工作线程起跑时设 HALCON 线程预算
+#include "ExceptionText.h"  // 20260929 ZJH 规范审查 P0-6：试跑兜底取异常文本（认得 HALCON）
+#include "HalconEngine.h"  // 20260928 ZJH HALCON 优化段 3：工作线程起跑时设 HALCON 线程预算
 #include "Logger.h"       // 20260927 ZJH ③ P4：标定装不上时留一条警告
 #include "PathExpand.h"   // 20260927 ZJH ③ P4：缓存键按解析后的路径算（与 CalibTable::load 同一规则）
 #include <QDateTime>      // 20260927 ZJH ③ P4：缓存键带文件修改时间
@@ -75,7 +75,7 @@ private:
     std::unique_ptr<vision::CalibTable>   m_pCalib;       // 缓存的标定；装不上 / 没标定时为空
     QString                               m_strCalibKey;  // m_pCalib 对应的键；空 = 还没问过
     const abi::ICalibView* calibFor(const QString& strCalibration);   // 取（必要时装）这个工位的标定；没有返回空
-    std::atomic_bool                      m_bStop{false}; // 20260909 ZJH 修复轮1 I3：喂给 RunContext::pStop；一旦置位（只会被 requestStop() 置位一次，析构专用，不重置）就再也不会跑第二个节点
+    std::atomic_bool                      m_bStop{false};  // 20260909 ZJH 修复轮1 I3：喂给 RunContext::pStop；一旦置位（只会被 requestStop() 置位一次，析构专用，不重置）就再也不会跑第二个节点
 };
 
 // 20261031 ZJH 取这个工位的标定：文件没变就用缓存，变了重新装，装不上交回空

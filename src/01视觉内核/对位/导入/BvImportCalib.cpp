@@ -102,7 +102,7 @@ bool readCalibParam(Ctx& ctx, BvXmlIn& in, int nPos, CalibParam* pParam, QString
         BvXmlIn inDis = in.sub(QStringLiteral("DistorCorrParam"));   // 20261005 ZJH 畸变校正参数（P1 只往返）
         if (!inDis.readDouble(QStringLiteral("TileX"), BvKeyRule::Quiet, &p.dTileX, pErr)) return false;            // 20261005 ZJH 格 X
         if (!inDis.readDouble(QStringLiteral("TileY"), BvKeyRule::Quiet, &p.dTileY, pErr)) return false;            // 20261005 ZJH 格 Y
-        if (!inDis.readBool(QStringLiteral("EnableOutPoints"), BvKeyRule::Quiet, &p.bOutPoints, pErr)) return false; // 20261005 ZJH 外围点
+        if (!inDis.readBool(QStringLiteral("EnableOutPoints"), BvKeyRule::Quiet, &p.bOutPoints, pErr)) return false;  // 20261005 ZJH 外围点
         if (!inDis.readInt(QStringLiteral("Thre"), BvKeyRule::Quiet, -1000000, 1000000, &p.nThre, pErr)) return false;   // 20261005 ZJH 阈值
         if (!inDis.readInt(QStringLiteral("IsEnableDisCor"), BvKeyRule::Quiet, 0, 1, &p.nEnableDisCor, pErr)) return false;   // 20261005 ZJH 启用
         if (p.nEnableDisCor != 0) {   // 20261005 ZJH 畸变校正启用：P1 不支持（S-CAL-13、QZ-12）

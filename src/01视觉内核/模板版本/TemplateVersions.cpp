@@ -236,7 +236,7 @@ bool TemplateVersionStore::save(const QString& strPath, const QString& strEntryK
 bool TemplateVersionStore::append(const QString& strStation, const QString& strFileKey, const QString& strEntryKey, TemplateVersion* pV, QString* pErr) {
     if (!pV) return false;  // 20261031 ZJH 没给版本对象
     const QString strPath = manifestPath(strStation, strFileKey);         // 20261015 ZJH 清单路径
-    const std::shared_ptr<ManifestSlot> pSlot = manifestSlotFor(strPath); // 20261015 ZJH Q12c-T2 这份清单的登记项（锁在里面）
+    const std::shared_ptr<ManifestSlot> pSlot = manifestSlotFor(strPath);  // 20261015 ZJH Q12c-T2 这份清单的登记项（锁在里面）
     const std::lock_guard<std::mutex> guard(pSlot->mtx);                   // 20261015 ZJH 读、改、写在同一把锁里（两个追加方也不会互相丢版）
     QVector<TemplateVersion> vec;  // 20261031 ZJH 已有版本
     QJsonObject last;              // 20261031 ZJH 最近一次回测，原样保留
@@ -254,7 +254,7 @@ bool TemplateVersionStore::append(const QString& strStation, const QString& strF
 bool TemplateVersionStore::setLastBacktest(const QString& strStation, const QString& strFileKey, const QString& strEntryKey, const QJsonObject& o,
                                            QString* pErr) {
     const QString strPath = manifestPath(strStation, strFileKey);         // 20261015 ZJH 清单路径
-    const std::shared_ptr<ManifestSlot> pSlot = manifestSlotFor(strPath); // 20261015 ZJH Q12c-T2 这份清单的登记项（锁在里面）
+    const std::shared_ptr<ManifestSlot> pSlot = manifestSlotFor(strPath);  // 20261015 ZJH Q12c-T2 这份清单的登记项（锁在里面）
     const std::lock_guard<std::mutex> guard(pSlot->mtx);                   // 20261015 ZJH 读、改、写在同一把锁里
     QVector<TemplateVersion> vec;  // 20261031 ZJH 已有版本，原样保留
     QJsonObject last;              // 20261031 ZJH 旧的回测，被新的替换

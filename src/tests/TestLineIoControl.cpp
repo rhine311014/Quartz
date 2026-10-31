@@ -105,7 +105,7 @@ struct IoRig {
     std::deque<Call> dqCalls;            // 20261018 ZJH 交出去、还没回的命令
     QVector<LineCommand> vecFailedCmd;   // 20261018 ZJH 报「没做成」的命令
     QStringList    lstFailed;            // 20261018 ZJH 报「没做成」的原因
-    std::unique_ptr<LineIoControl> pCtl; // 20261018 ZJH 被测
+    std::unique_ptr<LineIoControl> pCtl;  // 20261018 ZJH 被测
 
     explicit IoRig(const LineIoMap& map = fullMap(), LineIoOptions opt = LineIoOptions{}) : board(memIoFresh("lio")) {
         REQUIRE(dev.open(QStringLiteral("lio"), nullptr));

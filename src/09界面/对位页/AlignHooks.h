@@ -12,7 +12,7 @@
 #include <QDateTime>   // 最近指令的时间
 #include <QPointF>     // 20261007 ZJH P2-5b 示教偏移（Mark 坐标系 mm）
 #include <QString>     // 名字与说明
-#include <QStringList> // 工位名表、告警表
+#include <QStringList>  // 工位名表、告警表
 #include <QVector>     // 状态表
 #include <functional>  // std::function：钩子
 
@@ -81,7 +81,7 @@ struct AlignStationStatus {
 struct AlignImportOutcome {
     bool bOk = false;                     // 20261005 ZJH 导入成功没有（失败 = 方案与运行数据一个字都没动）
     QString strError;                     // 20261005 ZJH 失败原因摘要（成功时空）
-    quartz::align::BvImportReport report; // 20261005 ZJH 导入报告：导入了什么 / 补了什么缺省 / 假缺省 / P1 不执行 / 不支持 / 告警
+    quartz::align::BvImportReport report;  // 20261005 ZJH 导入报告：导入了什么 / 补了什么缺省 / 假缺省 / P1 不执行 / 不支持 / 告警
     QStringList lstWorkstations;          // 20261005 ZJH 导入的 BV 工位名
     QStringList lstReplaced;              // 20261005 ZJH 被替换掉的现有工位数据目录（工位名）
     QStringList lstCreated;               // 20261005 ZJH 新建的工位数据目录（工位名）

@@ -15,7 +15,7 @@ namespace quartz::app {
 // 20261011 ZJH 一张生产图
 struct RecentImage {
     QString strPath;     // 绝对路径
-    bool    bOk = false; // 那一轮的判定
+    bool    bOk = false;  // 那一轮的判定
     qint64  nTsMs = 0;   // 那一轮的时刻
     QString strOrigin;   // 来源（camera / sim / file）
 };

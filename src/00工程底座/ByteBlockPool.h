@@ -42,7 +42,7 @@ public:
     bool init(size_t nBlockBytes, int nBlockCount, QString* pErr);
 
     ByteBlock* acquire();             // 池空返回 nullptr 并计 nFailed
-    bool       release(ByteBlock* p); // 外来块、重复归还返回 false
+    bool       release(ByteBlock* p);  // 外来块、重复归还返回 false
     bool       owns(const void* pData) const;  // 20261031 ZJH 指针是否落在本池的整块内存里
     // 20260902 ZJH HALCON GenImage1Extern 的清理回调只拿到像素指针，靠它反查块描述符后归还；
     // 指向块内任意位置都算该块；不属于本池返回 nullptr。不检查是否借出中，release() 自己会查

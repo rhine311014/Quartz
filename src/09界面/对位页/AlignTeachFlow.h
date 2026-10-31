@@ -31,7 +31,7 @@ struct AlignTeachContext {
     QVector<bool> vecVirtualOk;       // 20261007 ZJH 各位置虚拟对象本页搜成功过（N 个）
     bool bHasOffsets = false;         // 20261007 ZJH 本页算过偏移（保存要先算）
     int nProduct = -1;                // 20261007 ZJH P2-5b 评审 m2：当前品种（0 起；不知道 −1）——换了品种本页的搜索标志与偏移作废
-    int nManualPickTimeoutMs = 60000; // 20261007 ZJH P2-5b 评审 m3：这个工位的手动选点上限（已写进方案的；示教一步的等待上限要比它长）
+    int nManualPickTimeoutMs = 60000;  // 20261007 ZJH P2-5b 评审 m3：这个工位的手动选点上限（已写进方案的；示教一步的等待上限要比它长）
 };
 
 // 20261007 ZJH 示教用到的位置个数：分离时只用对象侧（前 N/2 个），否则 N 个（BV 2 位版就是位置 1、2）

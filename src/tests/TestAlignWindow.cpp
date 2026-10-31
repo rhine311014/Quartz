@@ -436,7 +436,7 @@ TEST_CASE("AlignPageModel P1-6a 品种项：补偿超上限、次数 0、品种�
     CHECK_FALSE(rig.pModel->setProductValue(0, 0, alignBaseOffsetPath(2), QJsonValue(-0.6)));   // 20261005 ZJH 基础补偿 θ 超 0.5
     CHECK(rig.pModel->setProductValue(0, 0, alignBaseOffsetPath(2), QJsonValue(-0.5)));         // 20261005 ZJH 等于上限可以（|v| ≤ 上限）
     CHECK_FALSE(rig.pModel->setProductValue(0, 0, QStringLiteral("maxTimes"), QJsonValue(0)));   // 20261005 ZJH 界面只收 1..50
-    CHECK_FALSE(rig.pModel->setProductValue(0, 0, QStringLiteral("maxTimes"), QJsonValue(51))); // 20261005 ZJH fromJson 拒（上限 50）
+    CHECK_FALSE(rig.pModel->setProductValue(0, 0, QStringLiteral("maxTimes"), QJsonValue(51)));  // 20261005 ZJH fromJson 拒（上限 50）
     CHECK_FALSE(rig.pModel->setProductValue(0, 0, QStringLiteral("name"), QJsonValue(QStringLiteral("   "))));   // 20261005 ZJH 空名
     CHECK_FALSE(rig.pModel->setProductValue(0, 0, QStringLiteral("precision[1]"), QJsonValue(-0.01), &strErr));   // 20261005 ZJH 精度只收非负
     CHECK(strErr.contains(QStringLiteral("precision")));

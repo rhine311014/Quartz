@@ -179,7 +179,7 @@ QString workstationSummary(const AlignWorkstationConfig& ws, const AlignSystemCo
 // 20261005 ZJH 一份运行数据的自检：照 AlignDataStore 的口径，toJson 再 fromJson（能写出的就一定读得回）+ 形状 + 非有限数
 bool validateStoreData(const AlignWorkstationConfig& ws, const AlignStoreData& data, QString* pErr) {
     const AlignStoreShape shape = ws.storeShape();                         // 20261005 ZJH 形状
-    const int nCount = static_cast<int>(data.products.vecProducts.size()); // 20261005 ZJH 品种数
+    const int nCount = static_cast<int>(data.products.vecProducts.size());  // 20261005 ZJH 品种数
     if (data.vecCalib.size() != nCount || data.vecSearch.size() != nCount) {   // 20261005 ZJH 必须一一对应
         // 20261031 ZJH 品种、标定、SearchData 三者份数不一致：失败
         return fail(pErr, QCoreApplication::translate("BvImport", "工位 %1：品种 %2 个、标定 %3 份、SearchData %4 份，没有一一对应")
@@ -595,7 +595,7 @@ bool BvConfigImporter::commit(const BvImportResult& result, const QString& strRe
     };
     for (const JournalEntry& e : vecEntries) {                                       // 20261005 ZJH 逐个工位
         const QString strTarget = AlignDataStore::dirFor(strRecipes, e.strName);     // 20261005 ZJH 正式目录
-        const QString strStaged = paths.strStageRoot + QLatin1Char('/') + e.strName; // 20261005 ZJH 旁路里的新整套
+        const QString strStaged = paths.strStageRoot + QLatin1Char('/') + e.strName;  // 20261005 ZJH 旁路里的新整套
         if (e.bHadOld && !QDir().rename(strTarget, strBackupDir + QLatin1Char('/') + e.strName)) {   // 20261005 ZJH 旧整套挪不进备份（被占用）
             // 20261031 ZJH 中止对换并整批回滚
             return fnAbortSwap(QCoreApplication::translate("BvImport", "导入未落盘：对位数据目录 %1 改名失败（是否被别的程序占用？）").arg(strTarget));

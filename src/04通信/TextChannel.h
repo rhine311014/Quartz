@@ -78,7 +78,7 @@ public:
     bool takeLine(QByteArray* pLine, int nWaitMs);          // 20261012 ZJH 取一行对端主动来的（最多等 nWaitMs；没在跑立刻返回假）
     void discardLines();                                    // 20261012 ZJH 丢掉队列里的行
     int  queuedLines() const;                               // 20261012 ZJH 队列里几行（用例）
-    int  droppedLines() const { return m_nDropped.load(); } // 20261012 ZJH 队列满丢掉的行数（用例与诊断）
+    int  droppedLines() const { return m_nDropped.load(); }  // 20261012 ZJH 队列满丢掉的行数（用例与诊断）
 
     static QByteArray terminatorBytes(TextTerminator e);    // 20261012 ZJH 结束符的字节
     static QString    wordsRefusedText(const QString& strName);   // 20261012 ZJH 「文本通道不读写字」（通道与试跑校验件同一句）

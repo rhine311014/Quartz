@@ -27,7 +27,7 @@ namespace quartz::align {
 inline constexpr int kStageAxisMax = 4;          // 20261011 ZJH 实轴最多 4 根（X1X2Y1Y2）
 inline constexpr double kPiBv = 3.14159265;      // 20261011 ZJH BV vsUVW 用的截断 π（UVW:134-144、406），正逆一致；只用于 UVW
 inline constexpr double kUvwMaxDegLimit = 45.0;  // 20261011 ZJH 允许转角的上限（再大就贴近 tan / sec 的奇点了）
-inline constexpr double kUvwAgreeMmLimit = 10.0; // 20261011 ZJH 四轴一致性门限的上限（mm）
+inline constexpr double kUvwAgreeMmLimit = 10.0;  // 20261011 ZJH 四轴一致性门限的上限（mm）
 // 20261012 ZJH Q4 评审 A-3：读回来的位姿（正解、拍照时位姿算增量的那次逆解）比允许转角多收的余量（度）。
 // PLC 读数 1 µm 量化与伺服跟随误差在缺省几何下约合 5e-4°，留一个数量级；下发的目标照旧严格按允许转角
 inline constexpr double kStageReadSlackDeg = 0.01;
@@ -96,7 +96,7 @@ struct RobotParam {
     AxisSign sign;          // 20261012 ZJH 控制器 (X, Y, Rz) = sign ⊙ 平台 (x, y, d)；缺省 (+1, −1, −1)：基座右手系 Z 向上看下来，Y 向上 = 平台 −y、Rz 逆时针 = 平台 −d
     Vec2     vBase;         // 20261012 ZJH 基座在控制器坐标里的位置（mm；用基座坐标系时就是原点）
     double   dRMin = 0.0;   // 20261012 ZJH 工作范围内半径（mm）：TCP 到基座的平面距离不能小于它
-    double   dRMax = 600.0; // 20261012 ZJH 工作范围外半径（mm）：不能大于它
+    double   dRMax = 600.0;  // 20261012 ZJH 工作范围外半径（mm）：不能大于它
 };
 
 // 20261011 ZJH 运控平台的物理参数（装配工位定义里的 stage）

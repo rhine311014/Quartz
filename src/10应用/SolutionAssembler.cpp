@@ -11,7 +11,7 @@
 #include "PluginCamera.h"   // 20260904 ZJH Task 6：非 Sim 相机走这个类
 #include "HalconAcqCamera.h"   // 20260929 ZJH M9 C5：品牌 GenICam 走内置通用 GenICam 相机（HALCON 采集接口），不找插件
 #include "ProcMemory.h"     // 20260913 ZJH HC1-T3/T4：collectStats 采进程内存；defaultMemoryBudgetBytes 问物理内存
-#include "ResponsiveWait.h" // 20261021 ZJH HC13-P2：停线、开相机的慢等待离开界面线程
+#include "ResponsiveWait.h"  // 20261021 ZJH HC13-P2：停线、开相机的慢等待离开界面线程
 #include <thread>           // 20261021 ZJH HC13-P2：各台相机并行 stopGrab
 #include "StationFrameSource.h"   // 20260909 ZJH U1-e A：build() 按"流程里的图像源节点"决定这一站开不开相机
 #include <QByteArray>   // 20260913 ZJH HC1-T4：qgetenv 读 QUARTZ_MEM_BUDGET_MB
@@ -984,7 +984,7 @@ void SolutionAssembler::stopAllLocked() {
         // 20261031 ZJH 每台起一条临时线程去停
         for (auto& kv : m_mapCameras) {
             vision::ICamera* pCam = kv.second.get();             // 20261021 ZJH 这台（容器此刻不变：本函数只在 stopAll 里、持着相机控制锁调）
-            vecStops.emplace_back([pCam] { pCam->stopGrab(); }); // 20261021 ZJH stopGrab 自己不抛（接口约定）
+            vecStops.emplace_back([pCam] { pCam->stopGrab(); });  // 20261021 ZJH stopGrab 自己不抛（接口约定）
         }
         for (std::thread& t : vecStops) t.join();   // 20261021 ZJH 全部停完再往下（预览表、工位停止都排在它之后）
     }

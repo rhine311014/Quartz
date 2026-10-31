@@ -5,7 +5,7 @@
 #include <QCoreApplication>   // QCoreApplication::translate：报错与报告在产生处翻译
 #include <QJsonArray>         // 原样保留
 #include <QJsonDocument>      // 通道签名
-#include <QRegularExpression> // IP 地址格式
+#include <QRegularExpression>  // IP 地址格式
 #include <algorithm>          // std::max / std::clamp
 #include <climits>            // INT_MIN / INT_MAX
 
@@ -176,7 +176,7 @@ bool readCommParam(Ctx& ctx, BvXmlIn& in, CommRead* pOut, QStringList* pUnsuppor
         BvAbsoluteAreas& a = c.areas;                        // 20261005 ZJH 简写
         if (!inCim.readInt(QStringLiteral("PlatformXYDAddr"), BvKeyRule::Quiet, 0, kMaxRegAddress, &a.nCimPlatformXydAddr, pErr)) return false;   // 20261005 ZJH 运动量
         if (!inCim.readInt(QStringLiteral("OffsetAddr"), BvKeyRule::Quiet, 0, kMaxRegAddress, &a.nCimOffsetAddr, pErr)) return false;             // 20261005 ZJH 补偿
-        if (!inCim.readInt(QStringLiteral("XYDPrecisionAddr"), BvKeyRule::Quiet, 0, kMaxRegAddress, &a.nCimXydPrecisionAddr, pErr)) return false; // 20261005 ZJH 精度
+        if (!inCim.readInt(QStringLiteral("XYDPrecisionAddr"), BvKeyRule::Quiet, 0, kMaxRegAddress, &a.nCimXydPrecisionAddr, pErr)) return false;  // 20261005 ZJH 精度
         if (!inCim.readInt(QStringLiteral("ProductTOLAddr"), BvKeyRule::Quiet, 0, kMaxRegAddress, &a.nCimProductTolAddr, pErr)) return false;     // 20261005 ZJH 标准差
         if (!inCim.readInt(QStringLiteral("CamExporseAddr"), BvKeyRule::Quiet, 0, kMaxRegAddress, &a.nCimCamExposureAddr, pErr)) return false;    // 20261005 ZJH 曝光（原拼写 Exporse）
         if (!inCim.readInt(QStringLiteral("ModelAngleLimitAddr"), BvKeyRule::Quiet, 0, kMaxRegAddress, &a.nCimModelAngleLimitAddr, pErr)) return false;   // 20261005 ZJH 夹角
@@ -389,7 +389,7 @@ bool readOptions(Ctx& ctx, BvXmlIn& in, AlignPlatformOptions* pOpt, AlignCommCon
     }
     // 20261005 ZJH 对位与标定开关
     if (!in.readBool(QStringLiteral("AlignOneTime"), BvKeyRule::Optional, &o.bAlignOneTime, pErr)) return false;               // 20261005 ZJH 一次对位
-    if (!in.readBool(QStringLiteral("EnableAlignAfterSearch"), BvKeyRule::Optional, &o.bAlignAfterSearch, pErr)) return false; // 20261005 ZJH 拍完即对位
+    if (!in.readBool(QStringLiteral("EnableAlignAfterSearch"), BvKeyRule::Optional, &o.bAlignAfterSearch, pErr)) return false;  // 20261005 ZJH 拍完即对位
     if (!in.readBool(QStringLiteral("OneAlignPrecision"), BvKeyRule::Optional, &o.bOneAlignPrecision, pErr)) return false;     // 20261005 ZJH 一次对位精度
     if (!in.readBool(QStringLiteral("AutoCopyCalibData"), BvKeyRule::Optional, &o.bAutoCopyCalibData, pErr)) return false;     // 20261005 ZJH 标定自动复制
     if (!in.readBool(QStringLiteral("CalibSendRelativePos"), BvKeyRule::Optional, &o.calibMove.bSendRelative, pErr)) return false;   // 20261005 ZJH 标定发相对量
@@ -400,7 +400,7 @@ bool readOptions(Ctx& ctx, BvXmlIn& in, AlignPlatformOptions* pOpt, AlignCommCon
     if (!in.readInt(QStringLiteral("TargetAutoCalibAlignMode"), BvKeyRule::Optional, 0, 2, &nAutoCalib, pErr)) return false;   // 20261005 ZJH 0..2
     o.eTargetAutoCalib = static_cast<TargetAutoCalibAlignMode>(nAutoCalib);   // 20261005 ZJH 范围已核
     // 20261005 ZJH 拍照设置
-    if (!in.readBool(QStringLiteral("AskStagePosEachMove"), BvKeyRule::Optional, &o.bAskStagePosEachMove, pErr)) return false; // 20261005 ZJH 移动前读轴位（缺省 1）
+    if (!in.readBool(QStringLiteral("AskStagePosEachMove"), BvKeyRule::Optional, &o.bAskStagePosEachMove, pErr)) return false;  // 20261005 ZJH 移动前读轴位（缺省 1）
     if (!in.readBool(QStringLiteral("TargetPosSame"), BvKeyRule::Optional, &o.bTargetPosSame, pErr)) return false;             // 20261005 ZJH 目标位置一致
     if (!in.readBool(QStringLiteral("ObjectPosSame"), BvKeyRule::Optional, &o.bObjectPosSame, pErr)) return false;             // 20261005 ZJH 对象位置一致
     if (!in.readBool(QStringLiteral("EnableSearchShutter"), BvKeyRule::Optional, &o.bSearchShutter, pErr)) return false;       // 20261005 ZJH 按模板切曝光

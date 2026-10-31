@@ -34,7 +34,7 @@ TEST_CASE("ASCII 模板：分帧靠结束符，多字节结束符也要对") {
     const IProtocol::Pending pend{};
     CHECK(p.frameLength(QByteArrayLiteral("AB\r"), pend) == -1);        // 只有半个结束符
     CHECK(p.frameLength(QByteArrayLiteral("AB\r\n"), pend) == 4);       // 帧长含整个结束符
-    CHECK(p.frameLength(QByteArrayLiteral("AB\r\nCD\r\n"), pend) == 4); // 粘包只切第一帧
+    CHECK(p.frameLength(QByteArrayLiteral("AB\r\nCD\r\n"), pend) == 4);  // 粘包只切第一帧
     CHECK(p.frameLength(QByteArray(), pend) == -1);
 }
 

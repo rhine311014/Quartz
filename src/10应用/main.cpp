@@ -8,7 +8,7 @@
 #include "HistoryStore.h"  // 20260915 ZJH M3-T4：历史台账（内存版）
 #include "BatchRunner.h"   // 20260915 ZJH M3-T3：图集批跑（持一个 LocalFlowRunner）
 #include "TrainRunner.h"   // 20261027 ZJH A4：送去训练（姊妹项目命令行 + 作业记录）
-#include "ImageSetStats.h" // 20260915 ZJH M3-T3：批跑结果 → 判定页「按图集」的统计
+#include "ImageSetStats.h"  // 20260915 ZJH M3-T3：批跑结果 → 判定页「按图集」的统计
 #include "CalibWizard.h"   // 20260915 ZJH M5-T2：标定向导
 #include "CalibWizardLogic.h"   // 20261025 ZJH P2-b5c：calibFileFor（标定向导写的那个文件，撤销记字节）
 #include "AtomicFile.h"         // 20261025 ZJH P2-b5c：foundation::writeFileAtomic（撤销写回标定文件）
@@ -22,7 +22,7 @@
 #include "ResponsiveWait.h"   // 20261021 ZJH HC13-P2：界面模式下停线 / 装配的慢等待离开界面线程
 #include "AppMode.h"          // 20260925 ZJH 开发夹具登录后按存下的偏好恢复态（仅 Debug）
 #include "PermGuard.h"        // 20260915 ZJH M8-T1：权限门
-#include "ScopedAuditActor.h" // 20260925 ZJH P1 复查 R3：降权回滚的审计记在「系统」头上
+#include "ScopedAuditActor.h"  // 20260925 ZJH P1 复查 R3：降权回滚的审计记在「系统」头上
 #include "UserStore.h"        // 20260915 ZJH M8-T1：本地用户表
 #include "LoginDialog.h"      // 20260915 ZJH M8-T1：登录框
 #include "ChangePasswordDialog.h"   // 20260925 ZJH B6：弱口令「现在修改」
@@ -53,7 +53,7 @@
 #include "HalconView.h"   // 20260925 ZJH B1：Debug 夹具 QUARTZ_DEV_HOVER 给图像视图送鼠标移动
 #include <QMouseEvent>    // 20260925 ZJH 同上
 #include <QPushButton>    // 20260925 ZJH B2：Debug 夹具 QUARTZ_DEV_CLICK 按文字找按钮
-#include <QAbstractButton> // 20260930 ZJH 方案 G：同一夹具也点 QToolButton（预览条的 ROI 按钮）
+#include <QAbstractButton>  // 20260930 ZJH 方案 G：同一夹具也点 QToolButton（预览条的 ROI 按钮）
 #include <QTabBar>        // 20260927 ZJH ①：同一夹具按文字切标签页
 #include <QComboBox>       // 20260928 ZJH ⑤b P8：QUARTZ_DEV_PICK 选下拉项
 #include <QListWidget>     // 20260930 ZJH P2：QUARTZ_DEV_ACTIVATE_NODE 激活左栏节点行
@@ -97,7 +97,7 @@
 #include "BuiltinTools.h"   // 20261011 ZJH Q2d：内核自带的流程工具（触发工位）
 #include "AsmToolRegistry.h"   // 20261010 ZJH Q1 装配：主干内置工步的注册
 #include "AsmTrunk.h"          // 20261010 ZJH Q1-14 装配：改拍照位置表（applyPositionTable / AsmTableChange）
-#include "AssemblyAssembler.h" // 20261010 ZJH Q1 装配：装配工位的组合根接线
+#include "AssemblyAssembler.h"  // 20261010 ZJH Q1 装配：装配工位的组合根接线
 #include "StationEdit.h"       // 20261024 ZJH P2-a3：调机态左栏增删工位的组合根那一跳
 #include "AsmCalibStore.h"     // 20261011 ZJH Q2e-T7 向导第 3 步：没装配上时读盘上的标定库
 #include "AsmVars.h"           // 20261011 ZJH Q2e-T7 asmSafeDirName：工位名做目录名（与装配器同一个口径）
@@ -107,9 +107,9 @@
 #include "AlignWiring.h"     // 20261006 ZJH BV 对位 P1-6b：对位界面钩子的组合根实现
 #include "AlignWindow.h"     // 20261006 ZJH BV 对位 P1-6b：对位窗口（栈上单例，照设备窗口）
 #include "AlignPageModel.h"  // 20261006 ZJH BV 对位 P1-6b：窗口的逻辑层（运行数据改动的落点、Debug 夹具走「导入」同一条路）
-#include "BvConfigImporter.h" // 20261006 ZJH BV 对位 P1-6b：Debug 夹具 QUARTZ_DEV_ALIGN_CAMERA 只读预读 BV 目录列出（工位, 相机号）
-#include "BvTemplateWiring.h" // 20261007 ZJH BV 对位 P2-5a：按品种编辑模板的组合根钩子（模板缺省 / 跨键校验 / 精定位规范化 / 取图变换）
-#include "ManualPickBroker.h" // 20261007 ZJH BV 对位 P2-5b：手动选点端口（引擎线程 ↔ 运行画面就地点选）
+#include "BvConfigImporter.h"  // 20261006 ZJH BV 对位 P1-6b：Debug 夹具 QUARTZ_DEV_ALIGN_CAMERA 只读预读 BV 目录列出（工位, 相机号）
+#include "BvTemplateWiring.h"  // 20261007 ZJH BV 对位 P2-5a：按品种编辑模板的组合根钩子（模板缺省 / 跨键校验 / 精定位规范化 / 取图变换）
+#include "ManualPickBroker.h"  // 20261007 ZJH BV 对位 P2-5b：手动选点端口（引擎线程 ↔ 运行画面就地点选）
 #include "AlignProductOps.h"  // 20261007 ZJH BV 对位 P2-5b：PLC 品种动作（FPEP / FPCP）→ 定位模板跟着清 / 拷
 #include <QTabWidget>        // 20261006 ZJH BV 对位 P1-6b：Debug 夹具 QUARTZ_DEV_ALIGN_TAB 切对位窗口页签
 #include "Clock.h"          // 20260914 ZJH HC7：件号汇总的节拍要 nowUs()

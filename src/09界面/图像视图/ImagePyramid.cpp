@@ -275,7 +275,7 @@ bool ImagePyramid::tilePixels(const TileKey& key, QByteArray* pOut, QSize* pOutS
     const int nTileW = rect.width();                             // 本块真实列数（边缘块会不足 512）
     const int nTileH = rect.height();                            // 本块真实行数
     const int nCh = m_nChannels;  // 20261031 ZJH 通道数，决定交织步长
-    pOut->resize(static_cast<qsizetype>(nTileW) * nTileH * nCh); // 交织后的总字节数
+    pOut->resize(static_cast<qsizetype>(nTileW) * nTileH * nCh);  // 交织后的总字节数
     quint8* pDst = reinterpret_cast<quint8*>(pOut->data());      // 20261031 ZJH 输出缓冲区的写入起点
 
     try {  // 20261031 ZJH 取像素指针可能抛 HALCON 异常

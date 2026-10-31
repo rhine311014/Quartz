@@ -129,7 +129,7 @@ private:
     AlignAssembler& m_alignAsm;                // 20261006 ZJH 对位接线（借用）
     ui::AlignBridge& m_bridge;                 // 20261006 ZJH 状态桥（借用）
     ReassembleFn m_fnReassemble;               // 20261006 ZJH 全量重装
-    std::function<void(bool)> m_fnAfterImport; // 20261006 ZJH 导入成功之后的通知（参数 = 全量重装成功没有）
+    std::function<void(bool)> m_fnAfterImport;  // 20261006 ZJH 导入成功之后的通知（参数 = 全量重装成功没有）
     std::function<bool(QString*)> m_fnSave;    // 20261006 ZJH 评审 m8：导入成功后立即存方案
     std::function<bool(QString*)> m_fnBeforeImport;   // 20261006 ZJH 评审 m9：导入前的草稿了断（假 = 不导入）
     AlignImportOptions m_importBase;           // 20261006 ZJH 导入的基础选项

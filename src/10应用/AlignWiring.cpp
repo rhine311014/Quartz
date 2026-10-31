@@ -54,7 +54,7 @@ ui::AlignHooks AlignWiring::makeHooks() {
     ui::AlignHooks hooks;   // 20261006 ZJH 一整套钩子（全部捕获 this，只在界面线程上调）
     hooks.fnSolution = [this] { return solution(); };                                            // 20261006 ZJH 方案
     hooks.fnStore = [this](const QString& strWs) { return store(strWs); };                       // 20261006 ZJH 运行数据
-    hooks.fnRebuild = [this](bool bRunAfter, QString* pErr) { return rebuild(bRunAfter, pErr); }; // 20261006 ZJH 只重装对位
+    hooks.fnRebuild = [this](bool bRunAfter, QString* pErr) { return rebuild(bRunAfter, pErr); };  // 20261006 ZJH 只重装对位
     hooks.fnImport = [this](const QString& strDir, const ui::AlignImportChoice& choice, ui::AlignImportOutcome* pOut) {   // 20261006 ZJH BV 导入
         return importDir(strDir, choice, pOut);   // 20261006 ZJH 转给本体
     };

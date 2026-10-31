@@ -1955,7 +1955,7 @@ TEST_CASE("Audit P3c save as: an asset that really cannot be copied fails the wh
     CHECK_MESSAGE(strErr.contains(QStringLiteral("a.ref.png")), strErr.toStdString());   // 20261029 ZJH 原因点名拷不动的那份
     CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/φ12_大件.recipe.json")));   // 20261029 ZJH 配方文件没写
     CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/assets/φ12_大件")));        // 20261029 ZJH 新配方的资产目录（连同先拷过去的掩模）删掉了
-    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/flows/AA区圆角.flow.json"))); // 20261029 ZJH 这次新写的流程文件删掉了
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/flows/AA区圆角.flow.json")));  // 20261029 ZJH 这次新写的流程文件删掉了
     CHECK(mgrFileBytes(dir.path() + QStringLiteral("/assets/工位1/a.mask.hobj")) == QByteArrayLiteral("old mask"));   // 20261029 ZJH 旧配方的资产原样
     CHECK(QFileInfo::exists(strLocked));                              // 20261029 ZJH 被独占的那份也原样在
 }

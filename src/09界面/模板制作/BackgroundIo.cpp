@@ -107,7 +107,7 @@ void runLoop(std::shared_ptr<BackgroundIoState> pState) {
 // 20261031 ZJH 构造：建共享状态并立刻起线程
 BackgroundIo::BackgroundIo(const QString& strName) : m_pState(std::make_shared<BackgroundIoState>()), m_strName(strName) {
     m_pState->strName = strName;               // 20261015 ZJH 日志里认得是哪一条
-    m_thread = std::thread(runLoop, m_pState); // 20261015 ZJH 线程持一份共享状态
+    m_thread = std::thread(runLoop, m_pState);  // 20261015 ZJH 线程持一份共享状态
 }
 
 // 20261031 ZJH 析构：限时停线程

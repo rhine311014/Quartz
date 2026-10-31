@@ -144,7 +144,7 @@ private:
     int                m_nHeartbeatMs;        // 20261015 ZJH 心跳周期
     ExecuteFn          m_fnExecute;           // 20261015 ZJH 执行器
     // ---- 轮询线程独占（线程停了以后 stop 独占）----
-    Phase              m_phase = Phase::Init; // 20261015 ZJH 状态机
+    Phase              m_phase = Phase::Init;  // 20261015 ZJH 状态机
     int                m_nAck = 0;            // 20261015 ZJH 要写的回显
     quint16            m_nHeartbeat = 0;      // 20261015 ZJH 心跳计数（0 = 还没写过）
     QElapsedTimer      m_hbClock;             // 20261015 ZJH 心跳计时

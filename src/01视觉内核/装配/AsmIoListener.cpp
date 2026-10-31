@@ -184,7 +184,7 @@ void AsmIoListener::pollOnce() {
     // 20261018 ZJH Q13e 评审 A-M3：起监听第一拍先把握手输出清 0——读不到输入也清（上次停线留在线上的完成 / OK 不能一直挂着让 PLC 误读）
     if (m_phase == Phase::Init) m_bBusyOut = m_bDoneOut = m_bOkOut = m_bNgOut = m_bErrOut = false;
     bool bAny = false;                   // 20261018 ZJH 有没有动作输入为 1
-    AsmAction eAction = AsmAction::None; // 20261018 ZJH 为 1 的里动作码最小的
+    AsmAction eAction = AsmAction::None;  // 20261018 ZJH 为 1 的里动作码最小的
     QString strErr;                      // 20261018 ZJH 读不到的原因
     if (!readActions(&bAny, &eAction, &strErr)) {   // 20261018 ZJH 读动作线；读不到：
         // 20261018 ZJH 读不到：这一拍不判断（不能凭旧值），上一拍没写成的输出照样重写

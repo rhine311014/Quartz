@@ -89,7 +89,7 @@ TEST_CASE("Q1-13 阶段板五列（20261011 ZJH Q2a-T5 加「标定」列）：�
     CHECK(cols[0].nStage == 1);
     CHECK(cols[0].strTitle.contains(QStringLiteral("来料预检")));
     CHECK(cols[0].vecItems.isEmpty());          // 20261010 ZJH Q1 主干没有来料预检的工步
-    CHECK_FALSE(cols[0].strSlotNote.isEmpty()); // 20261010 ZJH 只摆卡槽占位（Q2）
+    CHECK_FALSE(cols[0].strSlotNote.isEmpty());  // 20261010 ZJH 只摆卡槽占位（Q2）
     CHECK(cols[1].strTitle.contains(QStringLiteral("核心装配引导")));
     // 20261011 ZJH Q2a-T3：计算段五个工步跟在「门·计算」后面
     const QStringList lstCol2 = {qa::trunk::kGateTarget, qa::trunk::kCapTarget, qa::trunk::kGateObject, qa::trunk::kCapObject, qa::trunk::kGateCompute,

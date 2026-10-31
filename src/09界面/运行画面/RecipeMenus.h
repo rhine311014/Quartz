@@ -19,7 +19,7 @@ QString recipeGroupKey(const vision::RecipeInfo& info);
 struct RecipeMenus {
     QStringList lstSolutionKeys;                 // 20261024 ZJH 方案组（按方案库里第一次出现的先后）
     int nCurrentSolution = -1;                   // 20261024 ZJH 开着的那个组（-1 = 没打开方案）
-    QVector<vision::RecipeInfo> vecShownRecipes; // 20261024 ZJH 配方下拉列的（开着的组的；没打开方案时全部）
+    QVector<vision::RecipeInfo> vecShownRecipes;  // 20261024 ZJH 配方下拉列的（开着的组的；没打开方案时全部）
     int nCurrentRecipe = -1;                     // 20261024 ZJH 开着的那份在 vecShownRecipes 里的下标（-1 = 不在）
 };
 

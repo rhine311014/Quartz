@@ -19,7 +19,7 @@
 #include "Audit.h"              // 20261027 ZJH A3-a3b：加样本记审计
 #include <QDesktopServices>     // 20261027 ZJH A3-a3b：打开样本文件夹
 #include <QUrl>
-#include "StationFrameSource.h" // 20261026 ZJH P2-c3：stationTriggerCameras（页上列哪几台相机）
+#include "StationFrameSource.h"  // 20261026 ZJH P2-c3：stationTriggerCameras（页上列哪几台相机）
 #include "ScopedAuditActor.h"   // 20260927 ZJH ③ P3：系统复位「试跑真发」时审计记在「系统」名下
 #include "Audit.h"              // 20260927 ZJH ③ P3：开关的开 / 关留痕；派工时抄操作人
 #include <QElapsedTimer>        // 20260927 ZJH ③ P3：退出前等在途真发做完
@@ -50,7 +50,7 @@
 #include "ToolFlowView.h"      // 20261011 ZJH Q2b-T4：工具流程视图
 #include "ToolWorkspace.h"     // 20261011 ZJH Q2b-T5：工具工作区
 #include <QLabel>              // 20261011 ZJH Q2b-T6：「图像源」页
-#include "ToolWorkspaceRows.h" // 20261011 ZJH Q2b-T5：工作区显示模型
+#include "ToolWorkspaceRows.h"  // 20261011 ZJH Q2b-T5：工作区显示模型
 #include "UndoSession.h"       // 20261025 ZJH P2-b：方案会话的撤销栈
 #include "RecipeDiff.h"    // 20260926 ZJH D1-A2：paramPushable——粘贴参数到已应用节点时哪些键能搬
 
@@ -59,7 +59,7 @@
 #include "HalconView.h"
 #include "TouchSample.h"   // 20261012 ZJH Q5 easyTouch：取样与一键调优的算法
 #include "RoiBase.h"       // 20261026 ZJH P2-d2：画框 / 摆柄按定位基准换算（roiFromBase / roiToBase）
-#include "BaseTransform.h" // 20261012 ZJH Q5 评审 A-5：试跑记下的基准六元组 → 矩阵
+#include "BaseTransform.h"  // 20261012 ZJH Q5 评审 A-5：试跑记下的基准六元组 → 矩阵
 #include "CheckItem.h"     // 20261012 ZJH Q5 评审 A-5：abi::kFieldBase（谁发基准）
 #include <algorithm>       // 20261012 ZJH Q5：std::clamp（拾取半径按缩放换算）
 #include <cmath>           // 20261012 ZJH Q5：std::hypot（单击与悬停是不是同一处）
@@ -170,7 +170,7 @@ struct FlowEditController::SamplePick {
     SampleLibrary    lib;          // 样本库（开始时读一次，逐张加；目录 = 开始时的）
     QStringList      lstNew;       // 这一批写下的图
     QStringList      lstFailed;    // 写不进去的原因
-    int              nSkipped = 0; // 开始前筛掉的（已在库里 / 批内重复 / 文件没了）
+    int              nSkipped = 0;  // 开始前筛掉的（已在库里 / 批内重复 / 文件没了）
     QString          strMissWhy;   // 第一张取不到图的原因
     QString          strDrift;     // 非空 = 中途变了（或提交时没了调机态 / 权限），整批作废
     explicit SamplePick(const QString& strDir) : lib(strDir) {}  // 20261031 ZJH 构造：样本库指向这个目录
@@ -1239,7 +1239,7 @@ void FlowEditController::refreshParams() {
     m_pProps->refresh();
     refreshRoiTools();   // 20260930 ZJH 设置窗口若切了形状枚举，框选条的那组按钮跟着变
     refreshSourcePageIfChanged();   // 20261026 ZJH P2-c3 评审 S1：设备窗口改了相机参数 / 标定换了像素当量：「图像源」页跟上
-    refreshBvBar(false); // 20261007 ZJH P2-5a：「BV 模板」条跟着重摆（不对齐缓冲：只是刷新）
+    refreshBvBar(false);  // 20261007 ZJH P2-5a：「BV 模板」条跟着重摆（不对齐缓冲：只是刷新）
 }
 
 // 20261031 ZJH 别的窗口提交了参数：输入图待应用撤掉、角标与图像源页跟上，BV 模板级键写回，再重摆面板与工作区
@@ -2270,7 +2270,7 @@ void FlowEditController::undoRedo(bool bUndo) {
 // 20261031 ZJH 编辑失败的统一出口：原因交给调用方并在顶栏红字说，返回假
 bool FlowEditController::failEdit(const QString& strWhy, QString* pWhy) {
     if (pWhy) *pWhy = strWhy;          // 20261011 ZJH 交给调用方（工作区写在自己的提示里）
-    m_pToolBar->setHint(strWhy, true); // 20261011 ZJH 顶栏红字（不弹框）
+    m_pToolBar->setHint(strWhy, true);  // 20261011 ZJH 顶栏红字（不弹框）
     return false;                      // 20261011 ZJH 一律返回假
 }
 
@@ -3294,7 +3294,7 @@ bool FlowEditController::reloadStationForNewSolution(const QString& strStation) 
         // 20261031 ZJH 逐笔作废，记下名字顶栏点名
         for (const BvDebtKey& key : lstKeys) {
             lstVoided << bvDebtLabel(key, m_mapBvDebts.value(key));              // 20261007 ZJH 点名
-            voidBvDebt(key, QStringLiteral("换型 / 重导入后作废，不写进新方案")); // 20261007 ZJH 留痕（i18n: skip）
+            voidBvDebt(key, QStringLiteral("换型 / 重导入后作废，不写进新方案"));  // 20261007 ZJH 留痕（i18n: skip）
         }
         m_pBvMirrorTimer->stop();                                                // 20261007 ZJH 不再轮询
         m_pToolBar->setHint(tr("方案已换：推迟着的按品种模板改动作废（没写进新方案，已记审计）：%1").arg(lstVoided.join(tr("；"))), true, true);   // 20261007 ZJH 顶栏说
@@ -6312,7 +6312,7 @@ void FlowEditController::refreshBvBarState(bool bSyncFlat) {
     }
     s.bPerProduct = m_pBvEdit->perProduct(strStation, strNode);                  // 20261007 ZJH 按品种
     BvSlotRef rWrite;                                                            // 20261007 ZJH 评审 C1：写回目标（缓冲载入的那一份）
-    const bool bRecorded = m_pBvEdit->writeTarget(strStation, strNode, &rWrite); // 20261007 ZJH 记过账没有
+    const bool bRecorded = m_pBvEdit->writeTarget(strStation, strNode, &rWrite);  // 20261007 ZJH 记过账没有
     s.current = bRecorded ? rWrite : m_pBvEdit->currentTarget(strStation, strNode);   // 20261007 ZJH 下拉停在写回目标上（没记过账停在缺省目标）
     if (s.bPerProduct) {   // 20261007 ZJH 品种下拉与这个品种的槽
         s.vecProducts = m_pBvEdit->productChoices(strStation, strNode);                             // 20261007 ZJH 品种下拉

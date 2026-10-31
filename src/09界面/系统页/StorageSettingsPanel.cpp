@@ -681,7 +681,7 @@ void StorageSettingsPanel::startExport(const QDate& dFrom, const QDate& dTo, con
     m_threadExport = std::thread([fn, dFrom, dTo, strStation, strFile, pSelf] {
         QString strErr;   // 20261021 ZJH 失败原因
         int nRows = 0;    // 20261021 ZJH 导出行数
-        bool bOk = false; // 20261021 ZJH 成没成
+        bool bOk = false;  // 20261021 ZJH 成没成
         try {             // 20261031 ZJH 导出函数可能抛异常，兜住不让线程崩
             bOk = fn(dFrom, dTo, strStation, strFile, &strErr, &nRows);  // 20261031 ZJH 调组合根的导出：读库、写文件
         } catch (...) {   // 20261031 ZJH 任何异常都当失败

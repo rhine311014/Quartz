@@ -1412,7 +1412,7 @@ void FlowCanvas::contextMenuEvent(QContextMenuEvent* pEvent) {
     QAction* pActLayout = nullptr;  // 20261031 ZJH 自动布局
     QAction* pActRunTo = nullptr;   // 20260909 ZJH U1-d Task 3：节点分支的「运行到此」（20260918 起 ▶ 归了单跑，这项只在菜单里）
     QAction* pActRunOnly = nullptr;      // 20260918 ZJH 用户 09-18：「只运行本节点」，与卡片 ▶ 同一条出口
-    QAction* pActToggleEnable = nullptr; // 20260918 ZJH 用户 09-18：「停用/启用本节点」
+    QAction* pActToggleEnable = nullptr;  // 20260918 ZJH 用户 09-18：「停用/启用本节点」
     // 20260914 ZJH M1-T7b：节点整体复制/粘贴 + 多选对齐/分布
     QAction* pActCopyNodes = nullptr;
     QAction* pActPasteNodes = nullptr;                       // 20261031 ZJH 粘贴节点

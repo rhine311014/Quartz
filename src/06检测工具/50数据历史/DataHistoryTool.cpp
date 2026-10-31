@@ -15,7 +15,7 @@ namespace quartz::tools {
 
 namespace {
 constexpr std::size_t kStoreMax = 100000;   // 20261021 ZJH 内部最多存几个样本（= bufferSize 的规格上限；统计取最新的 bufferSize 个）
-constexpr std::size_t kBufferOutMax = 5000; // 20261021 ZJH 输出的缓冲最多几个（同斑点列表的上限，取舍 A-b / A-j）
+constexpr std::size_t kBufferOutMax = 5000;  // 20261021 ZJH 输出的缓冲最多几个（同斑点列表的上限，取舍 A-b / A-j）
 }
 
 // 20261031 ZJH 本节点输出的字段：本次值、样本数、各统计量、缓冲，以及判定、检查项、叠加

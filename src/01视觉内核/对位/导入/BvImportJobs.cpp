@@ -849,7 +849,7 @@ bool readJobTable(Ctx& ctx, const PlatformRow& row, JobTableInfo* pOut, QString*
         if (!inF.readInt(QStringLiteral("LastChdIndex"), BvKeyRule::Required, 0, std::max(0, nChd - 1), &nLast, pErr)) return false;   // 20261005 ZJH 必需
         f.nLastChild = nLast;                                                         // 20261005 ZJH 写入
         BvXmlIn inC(nullptr, strRel, QString(), ctx.pReport);                         // 20261005 ZJH 小品种列表读取器
-        if (!inF.subRequired(QStringLiteral("ChdJobList"), &inC, pErr)) return false; // 20261005 ZJH 必需
+        if (!inF.subRequired(QStringLiteral("ChdJobList"), &inC, pErr)) return false;  // 20261005 ZJH 必需
         if (!inF.readString(QStringLiteral("FaJobName"), BvKeyRule::Required, &f.strName, pErr)) return false;   // 20261005 ZJH 必需（与顺序无关：在 ChdJobList 之后找它，C-01）
         int nSkippedBeforeLast = 0;                                                   // 20261029 ZJH 全仓审核 A1-4：跳过的映射里排在 LastChdIndex 前面的条数
         bool bLastSkipped = false;                                                    // 20261029 ZJH LastChdIndex 正指向被跳过的那条
