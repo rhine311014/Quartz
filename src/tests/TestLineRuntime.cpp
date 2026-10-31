@@ -8,6 +8,7 @@
 #include "Solution.h"        // 空方案（换型的假装载器）
 #include "Audit.h"           // 20261015 ZJH Q13b 评审 B-I5：换型期间的审计执行者
 #include "LineResults.h"     // 20261015 ZJH Q13d-T3：结果汇集器（单次运行等它说齐了）
+#include "ResponsiveWait.h"  // 20261029 ZJH 审核 P3c：只因局部等待而忙时的欠装
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -1662,6 +1663,40 @@ TEST_CASE("Audit A6-1 runtime: a Run reassembly owed while a graceful stop waits
     CHECK(rig.line.nAssemble == nAsm0 + 1);       // 20261029 ZJH 补装了
     CHECK(rig.line.nStart == nStart0);            // 20261029 ZJH 没起线
     CHECK(rig.rt.state() == LineState::Ready);    // 20261029 ZJH 停在就绪
+}
+
+// 20261029 ZJH 审核 P3c（P2e 报）：「忙」只因外部的局部等待（ResponsiveWait：界面线程在局部循环里等装配器收尾 / 开相机 / 写图队列清空，
+// 20261029 ZJH 这一段不在运行时自己的忙标记里）时来的 reassembleWhenIdle 记成欠装——原来等待结束时什么通知都没有（不发 stateChanged），
+// 20261029 ZJH 欠装要等下一次状态变化才补，方案已改、运行还是旧的；现在等待结束后一个查询间隔内就补
+TEST_CASE("Audit P3c runtime: a reassembly owed only because of an outside responsive wait is done once the wait ends, without another state change") {
+    // 20261029 ZJH 用例里开局部等待的作用域守卫（不论怎么出去都关掉，别漏给后面的用例；同 TestHc13Lifecycle 的 EnableWait）
+    struct WaitOn {
+        WaitOn() { quartz::foundation::ResponsiveWait::setEnabled(true); }     // 20261029 ZJH 开：主线程上的等待走局部循环
+        ~WaitOn() { quartz::foundation::ResponsiveWait::setEnabled(false); }   // 20261029 ZJH 关：恢复缺省
+    };
+    Rig rig;                                      // 20261029 ZJH 假产线 + 运行时
+    rig.rt.setBusyPollMs(5);                      // 20261029 ZJH 欠装重查得勤一点（用例快）
+    bringTo(rig, LineState::Ready);               // 20261029 ZJH 开机、停在就绪（运行时自己不忙）
+    const int nAsm0 = rig.line.nAssemble;         // 20261029 ZJH 之前的装配次数
+    WaitOn on;                                    // 20261029 ZJH 开局部等待
+    bool bBusyInWait = false;                     // 20261029 ZJH 等的时候运行时说不说忙
+    bool bAccepted = false;                       // 20261029 ZJH 重装收下了没有
+    bool bOwedInWait = false;                     // 20261029 ZJH 等的时候记成欠装没有
+    QString strErr;                               // 20261029 ZJH 失败原因（这里不该失败）
+    // 20261029 ZJH 等的时候（局部循环里定时器照走）来一次 reassembleWhenIdle：只因局部等待而忙，记成欠装
+    QTimer::singleShot(30, &rig.rt, [&] {
+        bBusyInWait = rig.rt.busy();              // 20261029 ZJH 前提：局部等待算忙
+        bAccepted = rig.rt.reassembleWhenIdle(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, &strErr);   // 20261029 ZJH 收下（推迟做）
+        bOwedInWait = rig.rt.reassemblyOwed();    // 20261029 ZJH 记成欠装
+    });
+    quartz::foundation::ResponsiveWait::run([] { QThread::msleep(150); });   // 20261029 ZJH 一段 150 ms 的纯等待（界面线程进局部循环）
+    REQUIRE(bBusyInWait);                         // 20261029 ZJH 前提成立：定时器在等待里跑了、看到忙
+    CHECK(bAccepted);                             // 20261029 ZJH 收下了
+    CHECK(bOwedInWait);                           // 20261029 ZJH 当时记成欠装
+    // 20261029 ZJH 这段测：等待结束了、运行时的状态没变过——欠装照样补上（修复前一直欠着，要等下一次状态变化）
+    CHECK(pumpUntil([&rig] { return !rig.rt.reassemblyOwed(); }, 1000));   // 20261029 ZJH 欠装还掉
+    CHECK(rig.line.nAssemble == nAsm0 + 1);       // 20261029 ZJH 补装了一次
+    CHECK(rig.rt.state() == LineState::Ready);    // 20261029 ZJH 保持原运行态：停在就绪
 }
 
 // 20261015 ZJH 作业号：进运行中分配（开机自动运行、启动、重装后自动恢复都是新作业），离开归 0；汇集器同步

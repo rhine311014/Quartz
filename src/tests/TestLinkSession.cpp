@@ -242,3 +242,90 @@ TEST_CASE("审核 A3-5 会话：握手被拒后的重连也退避——翻倍、
     REQUIRE(master.state() == SessionState::Online);
     CHECK(master.backoffMs() == cfg.nBackoffStartMs);
 }
+
+// 20261029 ZJH 审核 P3c（P2b 报）：A3-5 只让「握手被拒」翻倍；握手阶段的其它断开（发 Hello 失败、刚连上就被对端断开、从机回 HelloAck 时断了）
+// 20261029 ZJH 原来按当前间隔重连——对端「一连就断」时（上线归位后）永远 100 ms 一次，两端日志刷屏。现在凡没走到 goOnline 就断都算一次失败：翻倍、封顶 5 s；
+// 20261029 ZJH 上线之后的断开不翻倍（退避在 goOnline 已归位，断网恢复后要快重连）
+TEST_CASE("审核 P3c 会话：握手阶段的其它断开也翻倍退避——发 Hello 失败、刚连上就被断开、从机回 HelloAck 失败；上线后断开照旧快重连") {
+    LinkSession::Config cfg = masterCfg();   // 20261029 ZJH 主机配置
+    cfg.nBackoffStartMs = 100;               // 20261029 ZJH 退避起点
+    cfg.nBackoffMaxMs = 5000;                // 20261029 ZJH 封顶
+    SUBCASE("主机：TCP 每次都通，Hello 一写就断") {
+        FakeWire wire;                       // 20261029 ZJH 一条线
+        wire.bBreakOnWrite = true;           // 20261029 ZJH 每次一写就断
+        LinkSession master(cfg, std::make_unique<FakeTransport>(&wire, true));   // 20261029 ZJH TCP 每次都打得开
+        CHECK_FALSE(master.start(0, nullptr));   // 20261029 ZJH 连上了、Hello 发不出去
+        REQUIRE(master.state() == SessionState::Connecting);
+        QVector<qint64> vecGaps;             // 20261029 ZJH 每次失败之后等多久才重连
+        qint64 nNow = 0;                     // 20261029 ZJH 用例时钟
+        // 20261029 ZJH 连着失败 8 次，记下每次的间隔
+        for (int i = 0; i < 8; ++i) {
+            const qint64 nNext = master.nextAttemptUs();   // 20261029 ZJH 下一次尝试的时刻
+            vecGaps.push_back(nNext - nNow);               // 20261029 ZJH 这一次等了多久
+            nNow = nNext;                                  // 20261029 ZJH 到点
+            master.poll(nNow);                             // 20261029 ZJH 重连：TCP 又通了、Hello 又发不出去
+            REQUIRE(master.state() == SessionState::Connecting);
+        }
+        INFO(vecGaps[0] << " " << vecGaps[1] << " " << vecGaps[2]);
+        CHECK(vecGaps[0] == 200'000);        // 20261029 ZJH 失败一次就翻倍（原来永远 100 ms）
+        CHECK(vecGaps[1] == 400'000);
+        CHECK(vecGaps[2] == 800'000);
+        CHECK(vecGaps.last() == 5'000'000);  // 20261029 ZJH 封顶
+    }
+    SUBCASE("主机：刚连上、对端还没回 HelloAck 就断了；握手成了之后再断照旧快重连") {
+        FakeWire wire;                       // 20261029 ZJH 一条线
+        auto pOwned = std::make_unique<FakeTransport>(&wire, true);   // 20261029 ZJH 主机这端的传输
+        FakeTransport* pT = pOwned.get();    // 20261029 ZJH 用例留个手柄：替对端把连接断掉（会话持有它，比这个指针活得久）
+        LinkSession master(cfg, std::move(pOwned));
+        REQUIRE(master.start(0, nullptr));   // 20261029 ZJH 连上、发出 Hello
+        QVector<qint64> vecGaps;             // 20261029 ZJH 每次被断之后等多久才重连
+        qint64 nNow = 0;                     // 20261029 ZJH 用例时钟
+        // 20261029 ZJH 连着 8 次「一连就断」
+        for (int i = 0; i < 8; ++i) {
+            pT->close();                     // 20261029 ZJH 对端还没回 HelloAck 就断了
+            master.poll(nNow);               // 20261029 ZJH 看到断了：进退避
+            REQUIRE(master.state() == SessionState::Connecting);
+            const qint64 nNext = master.nextAttemptUs();   // 20261029 ZJH 下一次尝试的时刻
+            vecGaps.push_back(nNext - nNow);               // 20261029 ZJH 这一次等了多久
+            nNow = nNext;                                  // 20261029 ZJH 到点
+            wire.toB.clear();                // 20261029 ZJH 主机发过去的 Hello 不管
+            master.poll(nNow);               // 20261029 ZJH 重连：TCP 又通了，重发 Hello
+            REQUIRE(master.state() == SessionState::Handshaking);
+        }
+        INFO(vecGaps[0] << " " << vecGaps[1] << " " << vecGaps[2]);
+        CHECK(vecGaps[0] == 200'000);        // 20261029 ZJH 断一次就翻倍（原来永远 100 ms）
+        CHECK(vecGaps[1] == 400'000);
+        CHECK(vecGaps[2] == 800'000);
+        CHECK(vecGaps.last() == 5'000'000);  // 20261029 ZJH 封顶
+        // 20261029 ZJH 终于握手成了：退避归位；之后再断（在线时断开）不翻倍，起点 100 ms 后就重连
+        HelloAckMsg ack;                     // 20261029 ZJH 对端的握手应答（版本与本端一致）
+        ack.nProtocolVersion = cfg.hello.nProtocolVersion;
+        ack.strSoftwareVersion = cfg.hello.strSoftwareVersion;
+        ack.strHalconVersion = cfg.hello.strHalconVersion;
+        LinkFrame fAck;                      // 20261029 ZJH 装成一帧
+        fAck.type = LinkMsgType::HelloAck;
+        fAck.nSeq = 1;
+        fAck.payload = ack.toPayload();
+        wire.toA.append(encodeFrame(fAck));  // 20261029 ZJH 应答到了
+        master.poll(nNow);                   // 20261029 ZJH 上线
+        REQUIRE(master.state() == SessionState::Online);
+        pT->close();                         // 20261029 ZJH 在线时断了（网线抖一下）
+        master.poll(nNow);                   // 20261029 ZJH 看到断了：进退避
+        REQUIRE(master.state() == SessionState::Connecting);
+        CHECK(master.nextAttemptUs() - nNow == 100'000);   // 20261029 ZJH 在线后断开：照起点快重连，不翻倍
+    }
+    SUBCASE("从机：收到 Hello、回 HelloAck 时断了") {
+        FakeWire wire;                       // 20261029 ZJH 一条线
+        LinkSession slave(slaveCfg(), std::make_unique<FakeTransport>(&wire, false));   // 20261029 ZJH 从机（退避同缺省：100 ms 起）
+        REQUIRE(slave.start(0, nullptr));    // 20261029 ZJH 开着等主机的 Hello
+        LinkFrame fHello;                    // 20261029 ZJH 主机的 Hello（版本、口令都对得上）
+        fHello.type = LinkMsgType::Hello;
+        fHello.nSeq = 1;
+        fHello.payload = masterCfg().hello.toPayload();
+        wire.toB.append(encodeFrame(fHello));   // 20261029 ZJH Hello 到了
+        wire.bBreakOnWrite = true;           // 20261029 ZJH 回 HelloAck 时断了
+        slave.poll(0);                       // 20261029 ZJH 收 Hello、回 HelloAck 失败
+        REQUIRE(slave.state() == SessionState::Connecting);
+        CHECK(slave.nextAttemptUs() == 200'000);   // 20261029 ZJH 翻倍（原来 100 ms）
+    }
+}

@@ -142,6 +142,8 @@ public:
     // 当前是老的整份方案、盘上已有同名流程而拓扑不同或读不出（sameFlowTopology）——都请用户先给方案改名。
     // 新配方的资产目录 assets/<名>：还有别的配方 / 流程 / 当前方案引用它就拒绝另存为（请换名）；没人引用而目录已在（删掉的同名配方留下的）
     // 不删，整个挪成 assets/<名>.残留-<时间>，挪不动也拒绝，挪了记日志与审计。目标配方文件的残留 .bak 清掉
+    // 20261029 ZJH 审核 P3c：同一份资产被引用多次（多模板的平键与清单、共用的掩模）只拷一次、都指新拷的；资产文件真拷不成 = 整次另存为失败并退回
+    // 20261029 ZJH （删这一次拷出的文件与建的目录、这一次新写的流程文件，配方文件不写）；引用的是目录的照旧不拷、指着原目录，*pErr 写提醒
     enum class RecipeStart { CopyCurrent, AllDefaults };
     bool saveAsRecipe(const QString& strNewName, QString* pErr, RecipeStart eStart = RecipeStart::CopyCurrent, QString* pNewPath = nullptr);
 

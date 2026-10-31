@@ -2001,8 +2001,9 @@ int main(int argc, char* argv[]) {
     alignWiring.setReassembleFn([&](bool bRunLine, bool bRunAlign, QString* pErrRa) {
         // 20261006 ZJH 原来产线停着：只装配（对位当然也不起）；原来产线在跑：起产线，对位按导入前的运行态起不起
         // 20261015 ZJH Q13a：经产线运行时重装（停 → 装配 → 按传入起）
-        return lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
-                                 quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::BvImport, bRunLine), bRunAlign, pErrRa);
+        // 20261029 ZJH 审核 P3c（P2e 报）：经 reassembleFromUi——BV 导入前没有忙闸，原来直接 reassemble：产线忙（停止在等动作 / 单次运行做完、换型、别的重装）时
+        // 20261029 ZJH 被拒、不记欠装，导入已写进方案、运行还是旧的，只在导入报告里告警；现在记成欠装、忙完补做。起不起产线、起不起对位照传入
+        return quartz::app::reassembleFromUi(lineRt, quartz::app::ReassemblePath::BvImport, pErrRa, bRunLine, bRunAlign);
     });
     quartz::ui::AlignWindow alignWin(alignWiring.makeHooks());
     // 20261027 ZJH P2-h3：对位窗口挂成第 7 号子页（同设备窗口）
@@ -3162,8 +3163,10 @@ int main(int argc, char* argv[]) {
             return true;
         }
         QString strErr;   // 20261025 ZJH 重装没成的原因
-        const bool bOk = lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
-                                           quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::ApplyTopology, false), true, &strErr);
+        // 20261029 ZJH 审核 P3c（P2e 报）：经 reassembleFromUi（策略同编辑器应用：保持原运行态、起对位）——撤销闸在前面判过忙，但闸之后切工位可能弹
+        // 20261029 ZJH 「没应用的改动」三选一，模态框里产线照常推进（PLC 的停止 / 换型会让它变忙）；原来直接 reassemble 这时被拒、不记欠装，
+        // 20261029 ZJH 方案已经换回去、运行还是旧的。现在忙就记成欠装、忙完补做（真 = 已装上或已记下）
+        const bool bOk = quartz::app::reassembleFromUi(lineRt, quartz::app::ReassemblePath::ApplyTopology, &strErr);
         window.reloadStations(QCoreApplication::translate("quartz::app::main", "撤销 / 重做换回了方案结构：编辑区已按方案重读"), editor.currentStation());
         // 20261025 ZJH P2-b3：设备窗口按方案重读（相机、工位表、采集序列）——放在重装之后：「相机」一列读的是新装上的相机此刻的值；排着的结构重装作废
         deviceWin.refreshAfterUndo(true);

@@ -31,6 +31,10 @@
 
 #include <memory>
 
+#ifdef _WIN32
+#include <windows.h>   // 20261029 ZJH 审核 P3c：不共享地独占打开一份资产（造「源在、拷不了」）；NOMINMAX / WIN32_LEAN_AND_MEAN 由顶层 CMake 全局定义
+#endif
+
 using namespace quartz::vision;
 
 namespace {
@@ -1864,4 +1868,94 @@ TEST_CASE("A2-14 save as: an unreferenced leftover assets/<name> is moved aside,
     const QStringList lstAudit = cap.auditLines(QStringLiteral("挪走残留资产"));   // 20261029 ZJH 审计
     REQUIRE(lstAudit.size() == 1);                                    // 20261029 ZJH 记了一条
     CHECK(lstAudit.first().contains(lstMoved.first()));               // 20261029 ZJH 写明挪到哪了
+}
+
+// 20261029 ZJH 审核 P3c（P2a2 报）：另存为的资产「源在、目标已在」——A2-14 挪开残留之后照样走得到：同一份资产被引用两次（多模板节点的平键 refImage / maskFile
+// 20261029 ZJH 就是它所属那份模板的镜像，清单串里还有一份；两个节点共用一张掩模也是）。参数键按名字排，平键先搬、拷了过去；清单里那份再拷，QFile::copy 见目标已在失败，
+// 20261029 ZJH 照旧指着旧配方的文件、只给一句「没拷过去」——在旧配方上重训模板，新配方跟着变。现在同一个源只搬一次，再遇到给同一个新路径
+TEST_CASE("Audit P3c save as: an asset referenced twice (a multi-template node's flat keys mirror its template) is copied once and every reference points at the new copy") {
+    QTemporaryDir dir;                                                // 20261029 ZJH 临时方案目录
+    REQUIRE(dir.isValid());                                           // 20261029 ZJH 临时目录建成了（前提）
+    Solution sol;                                                     // 20261029 ZJH 老的整份方案
+    sol.strName = QStringLiteral("AA区圆角");                          // 20261029 ZJH 方案名 = 流程名
+    StationDef st;                                                    // 20261029 ZJH 一个工位
+    st.strName = QStringLiteral("工位1");                              // 20261029 ZJH 工位名
+    FlowNode node;                                                    // 20261029 ZJH 一个多模板的轮廓匹配节点
+    node.strName = QStringLiteral("轮廓匹配");                         // 20261029 ZJH 节点名
+    node.strType = QStringLiteral("ShapeMatch");                      // 20261029 ZJH 类型
+    // 20261029 ZJH 平键属于模板 A（TemplateAccess 写模板 A 时连平键一起写：路径与清单里 A 的一模一样）
+    node.params.set(QStringLiteral("refImage"), QStringLiteral("assets/工位1/轮廓匹配.A.ref.png"));
+    node.params.set(QStringLiteral("maskFile"), QStringLiteral("assets/工位1/轮廓匹配.A.mask.hobj"));
+    node.params.set(QStringLiteral("templates"), QStringLiteral(   // 20261029 ZJH 清单：A（与平键同一批文件）+ B
+        R"([{"name":"A","on":true,"refImage":"assets/工位1/轮廓匹配.A.ref.png","maskFile":"assets/工位1/轮廓匹配.A.mask.hobj"},)"
+        R"({"name":"B","on":true,"refImage":"assets/工位1/轮廓匹配.B.ref.png"}])"));
+    st.flow.nodes << node;                                            // 20261029 ZJH 节点进工位
+    sol.stations << st;                                               // 20261029 ZJH 工位进方案
+    REQUIRE(QDir().mkpath(dir.path() + QStringLiteral("/assets/工位1")));   // 20261029 ZJH 旧配方的资产目录
+    // 20261029 ZJH 真造出这三个文件，才测得到拷没拷过去
+    for (const char* sz : {"轮廓匹配.A.ref.png", "轮廓匹配.A.mask.hobj", "轮廓匹配.B.ref.png"}) {
+        mgrWriteFile(dir.path() + QStringLiteral("/assets/工位1/") + QString::fromUtf8(sz), QByteArrayLiteral("old asset"));   // 20261029 ZJH 旧配方的资产
+    }
+    RecipeManager mgr(sol, QString());                                // 20261029 ZJH 管理器：当前方案没有文件路径
+    installNoopAssembler(mgr);                                        // 20261029 ZJH 装配器三件事放行
+    mgr.rescan(dir.path());                                           // 20261029 ZJH 扫方案目录
+    QString strErr;                                                   // 20261029 ZJH 原因 / 告警
+    REQUIRE_MESSAGE(mgr.saveAsRecipe(QStringLiteral("φ12 大件"), &strErr), strErr.toStdString());   // 20261029 ZJH 另存为
+    CHECK_MESSAGE(strErr.isEmpty(), strErr.toStdString());           // 20261029 ZJH 没有「没拷过去」的告警（修复前：A 的两份文件都报没拷过去）
+    RecipeDoc doc;                                                    // 20261029 ZJH 新配方
+    REQUIRE(doc.load(dir.path() + QStringLiteral("/φ12_大件.recipe.json"), &strErr));   // 20261029 ZJH 读回新配方
+    const quartz::abi::ParamSet ps = doc.mapParams.value(QStringLiteral("工位1/轮廓匹配"));   // 20261029 ZJH 节点参数
+    CHECK(ps.value(QStringLiteral("refImage")).toString() == QStringLiteral("assets/φ12_大件/工位1/轮廓匹配.A.ref.png"));   // 20261029 ZJH 平键指着新拷的
+    CHECK(ps.value(QStringLiteral("maskFile")).toString() == QStringLiteral("assets/φ12_大件/工位1/轮廓匹配.A.mask.hobj"));
+    const QString strTpl = ps.value(QStringLiteral("templates")).toString();   // 20261029 ZJH 清单原文
+    INFO(strTpl.toStdString());                                       // 20261029 ZJH 失败时看清单
+    CHECK(strTpl.contains(QStringLiteral("assets/φ12_大件/工位1/轮廓匹配.A.ref.png")));   // 20261029 ZJH 清单里的 A 也指着新拷的
+    CHECK(strTpl.contains(QStringLiteral("assets/φ12_大件/工位1/轮廓匹配.A.mask.hobj")));
+    CHECK(strTpl.contains(QStringLiteral("assets/φ12_大件/工位1/轮廓匹配.B.ref.png")));
+    CHECK_FALSE(strTpl.contains(QStringLiteral("\"assets/工位1/")));   // 20261029 ZJH 一条旧路径都不剩（修复前：清单里 A 的两条指回旧配方）
+    // 20261029 ZJH 文件真拷过去了，旧的原样在
+    for (const char* sz : {"轮廓匹配.A.ref.png", "轮廓匹配.A.mask.hobj", "轮廓匹配.B.ref.png"}) {
+        CHECK(mgrFileBytes(dir.path() + QStringLiteral("/assets/φ12_大件/工位1/") + QString::fromUtf8(sz)) == QByteArrayLiteral("old asset"));   // 20261029 ZJH 新的一份
+        CHECK(QFileInfo::exists(dir.path() + QStringLiteral("/assets/工位1/") + QString::fromUtf8(sz)));   // 20261029 ZJH 旧的一份
+    }
+}
+
+// 20261029 ZJH 审核 P3c（P2a2 报）：资产真拷不成（源被别的程序独占、磁盘满）时原来照旧存配方、那几处指着旧文件、只给提醒——新配方与旧配方共用文件。
+// 20261029 ZJH 现在整次另存为失败并退回：这次拷出来的文件与建出来的目录删掉、这次新写的流程文件删掉、配方文件不写（不留半个新配方），原因点名
+TEST_CASE("Audit P3c save as: an asset that really cannot be copied fails the whole save and leaves no half recipe behind") {
+    QTemporaryDir dir;                                                // 20261029 ZJH 临时方案目录
+    REQUIRE(dir.isValid());                                           // 20261029 ZJH 临时目录建成了（前提）
+    Solution sol;                                                     // 20261029 ZJH 老的整份方案（盘上还没有它的流程文件）
+    sol.strName = QStringLiteral("AA区圆角");                          // 20261029 ZJH 方案名 = 流程名
+    StationDef st;                                                    // 20261029 ZJH 一个工位
+    st.strName = QStringLiteral("工位1");                              // 20261029 ZJH 工位名
+    FlowNode node;                                                    // 20261029 ZJH 一个节点两份资产
+    node.strName = QStringLiteral("轮廓匹配");                         // 20261029 ZJH 节点名
+    node.strType = QStringLiteral("ShapeMatch");                      // 20261029 ZJH 类型
+    node.params.set(QStringLiteral("maskFile"), QStringLiteral("assets/工位1/a.mask.hobj"));   // 20261029 ZJH 拷得动的（键名排在前面：先拷过去，退回时要删掉）
+    node.params.set(QStringLiteral("refImage"), QStringLiteral("assets/工位1/a.ref.png"));     // 20261029 ZJH 被独占、拷不动的
+    st.flow.nodes << node;                                            // 20261029 ZJH 节点进工位
+    sol.stations << st;                                               // 20261029 ZJH 工位进方案
+    REQUIRE(QDir().mkpath(dir.path() + QStringLiteral("/assets/工位1")));   // 20261029 ZJH 旧配方的资产目录
+    mgrWriteFile(dir.path() + QStringLiteral("/assets/工位1/a.mask.hobj"), QByteArrayLiteral("old mask"));   // 20261029 ZJH 旧掩模
+    const QString strLocked = dir.path() + QStringLiteral("/assets/工位1/a.ref.png");   // 20261029 ZJH 要被独占的那份
+    mgrWriteFile(strLocked, QByteArrayLiteral("old model"));          // 20261029 ZJH 旧模板图
+    // 20261029 ZJH 别的程序（杀毒 / 备份 / 看图软件）不共享地独占着它：属性照样取得到（「源在」），读不了（拷不动）
+    struct LockGuard {
+        HANDLE h = INVALID_HANDLE_VALUE;                              // 20261029 ZJH 独占的句柄
+        ~LockGuard() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); }   // 20261029 ZJH 不论怎么出去都放开（QTemporaryDir 才删得掉）
+    } lock;
+    lock.h = CreateFileW(reinterpret_cast<LPCWSTR>(strLocked.utf16()), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);   // 20261029 ZJH 不共享
+    REQUIRE(lock.h != INVALID_HANDLE_VALUE);                          // 20261029 ZJH 前提：独占上了
+    RecipeManager mgr(sol, QString());                                // 20261029 ZJH 管理器：当前方案没有文件路径
+    installNoopAssembler(mgr);                                        // 20261029 ZJH 装配器三件事放行
+    mgr.rescan(dir.path());                                           // 20261029 ZJH 扫方案目录
+    QString strErr;                                                   // 20261029 ZJH 原因
+    CHECK_FALSE(mgr.saveAsRecipe(QStringLiteral("φ12 大件"), &strErr));   // 20261029 ZJH 整次另存为失败（修复前：存成了、只带一句提醒）
+    CHECK_MESSAGE(strErr.contains(QStringLiteral("a.ref.png")), strErr.toStdString());   // 20261029 ZJH 原因点名拷不动的那份
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/φ12_大件.recipe.json")));   // 20261029 ZJH 配方文件没写
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/assets/φ12_大件")));        // 20261029 ZJH 新配方的资产目录（连同先拷过去的掩模）删掉了
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/flows/AA区圆角.flow.json"))); // 20261029 ZJH 这次新写的流程文件删掉了
+    CHECK(mgrFileBytes(dir.path() + QStringLiteral("/assets/工位1/a.mask.hobj")) == QByteArrayLiteral("old mask"));   // 20261029 ZJH 旧配方的资产原样
+    CHECK(QFileInfo::exists(strLocked));                              // 20261029 ZJH 被独占的那份也原样在
 }

@@ -130,6 +130,7 @@ public:
     int          backoffMs() const { return m_nBackoffMs; }
 
 private:
+    // 20261029 ZJH 断开、进退避重连。审核 P3c：从握手阶段进来（还没走到 goOnline）算一次失败的重连，退避先翻倍（封顶）；从在线进来不翻倍（归位过）
     void enterConnecting(qint64 nNowUs, const QString& strWhy);
     void tryConnect(qint64 nNowUs);
     bool sendFrame(LinkMsgType type, const QByteArray& payload, QString* pErr);

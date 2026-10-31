@@ -45,6 +45,10 @@ void LinkSession::stop() {
 
 void LinkSession::enterConnecting(qint64 nNowUs, const QString& strWhy) {
     if (!strWhy.isEmpty()) m_strLastError = strWhy;
+    // 20261029 ZJH 审核 P3c（P2b 报；README ⑨「退避 100 ms 起，翻倍，封顶 5 s」）：从握手阶段进来 = 连上了、还没走到 goOnline 就断——算一次失败的重连，
+    // 20261029 ZJH 翻倍（封顶）再等，同连不上、握手被拒。原来只有 rejectHandshake 翻倍：发 Hello / HelloAck 失败、刚连上就被对端断开都按当前间隔重连，
+    // 20261029 ZJH 对端「一连就断」时（上线归位后）永远 100 ms 一次、两端日志刷屏。从在线进来不翻倍：退避在 goOnline 已归位，断网恢复后要快重连
+    if (m_state == SessionState::Handshaking) m_nBackoffMs = qMin(m_nBackoffMs * 2, m_cfg.nBackoffMaxMs);
     if (m_pTransport) m_pTransport->close();
     m_state = m_bStarted ? SessionState::Connecting : SessionState::Offline;
     m_parser = FrameParser();
@@ -125,7 +129,9 @@ void LinkSession::rejectHandshake(qint64 nNowUs, const QString& strWhy, bool bNo
     // 现场看到的是「连上了但什么都不动」，比干脆断开难查得多。
     // 断开后照常进退避重连——对端可能正在升级，升完就通了
     // 20261029 ZJH 审核 A3-5（README「退避 100 ms 起，翻倍，封顶 5 s」）：被拒算一次失败的重连——翻倍（封顶）再等，同连不上
-    m_nBackoffMs = qMin(m_nBackoffMs * 2, m_cfg.nBackoffMaxMs);
+    // 20261029 ZJH 审核 P3c：握手阶段被拒的翻倍挪进 enterConnecting（凡没走到 goOnline 就断都在那里翻一次，这里再翻就成了 ×4）；
+    // 20261029 ZJH 这里只补「在线时又被拒」那一种——从机在线时新主机连进来、口令 / 版本不对（Hello / HelloAck 不论状态都会处理）
+    if (m_state != SessionState::Handshaking) m_nBackoffMs = qMin(m_nBackoffMs * 2, m_cfg.nBackoffMaxMs);
     enterConnecting(nNowUs, strWhy);
 }
 

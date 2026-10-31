@@ -16,6 +16,7 @@
 #include "AtomicFile.h"   // 20261029 ZJH 全仓审核 A2-14：backupPathOf（删配方一并删 .bak、另存为清残留 .bak）
 #include <QDateTime>      // 20261029 ZJH 全仓审核 A2-14：挪开残留资产的目录名带时间
 #include <QDir>           // 20261029 ZJH 全仓审核 A2-14：列配方 / 流程文件、挪开残留资产目录
+#include <QHash>          // 20261029 ZJH 审核 P3c：另存为时同一个资产源只搬一次
 
 #include <algorithm>   // 20261015 ZJH std::remove_if
 
@@ -431,27 +432,55 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
     // abi::resolveRecipePath 消费的正是它。漏判的代价只是少拷一个文件（新配方仍指着老文件），
     // 误判的代价是多拷一个文件，两边都不致命；而拖进整个注册表会让这一层没法单测
     QStringList lstCopyFailed;
+    // 20261029 ZJH 审核 P3c（P2a2 报）：「源在、目标已在」挪开残留之后照样走得到——同一份资产被引用两次（多模板节点的平键 refImage / maskFile 就是它所属那份模板的镜像，
+    // 20261029 ZJH 清单串里还有一份；两个节点共用一张掩模也是）：第一次拷了过去，第二次 QFile::copy 见目标已在就失败，那一处照旧指着旧配方的文件、只给一句提醒
+    // 20261029 ZJH （参数键按名字排：平键先改写对，清单里那份指回旧文件——正是下面「最阴」那条缺陷换了个样子）。现在：
+    // 20261029 ZJH   ① 同一个源（规范化、不分大小写：Windows 文件名不分）只搬一次，再遇到给第一次的结果；
+    // 20261029 ZJH   ② 真拷不成（源被别的程序独占、磁盘满）= 整次另存为失败并退回：删这次拷出来的文件与建出来的目录、这次新写的流程文件，配方文件不写；
+    // 20261029 ZJH   ③ 源是目录：本函数只拷文件——照旧不拷、指着原目录，结尾提醒（参数面板「浏览…」写的是绝对路径，assets 下的相对目录只有手敲才会出现）
+    QHash<QString, QString> mapRelocated;   // 20261029 ZJH 这一次已经搬过的源（规范化小写）→ 交回过的路径
+    QStringList lstMadeFiles;               // 20261029 ZJH 这一次（可能）写出来的资产文件：退回时删
+    QStringList lstMadeDirs;                // 20261029 ZJH 这一次给资产建过的目录：退回时空了就删
+    QStringList lstDirsNotCopied;           // 20261029 ZJH 源是目录、没拷的（只提醒）
 
     // 20260922 ZJH 把一条 `assets/...` 相对路径搬到新配方目录下，并返回新路径。
     // 搬不动时返回**原路径**并记进 lstCopyFailed——宁可让新配方继续指着老文件（还能跑），
     // 也不能改成一个不存在的新路径（那一跑就报文件缺失）
-    auto relocate = [&](const QString& strOldRel) -> QString {
+    // 20261029 ZJH 审核 P3c：搬不动的现在整次另存为失败（见上 ②），返回原路径只是让这一轮走完、好一次报全
+    auto relocateOnce = [&](const QString& strOldRel) -> QString {
         const QString strTail = strOldRel.mid(static_cast<int>(qstrlen("assets/")));
         const QString strNewRel = strAssetRel + QLatin1Char('/') + strTail;
         const QString strSrc = m_strRecipeDir + QLatin1Char('/') + strOldRel;
         const QString strDst = m_strRecipeDir + QLatin1Char('/') + strNewRel;
+        // 20261029 ZJH 审核 P3c ③：源是目录——本函数只会拷文件：照旧不拷、指着原目录，结尾提醒
+        if (QFileInfo(strSrc).isDir()) {
+            lstDirsNotCopied << strTail;   // 20261029 ZJH 记下（结尾提醒）
+            return strOldRel;              // 20261029 ZJH 照旧指着原目录
+        }
         // 源文件不在就只改路径不拷（还没训练过的节点很正常，参数里先写着路径而已）。
         // 这时新配方指向一个同样不存在的新路径，训练时会自己建出来——比指回老路径安全
         if (QFileInfo::exists(strSrc)) {
             QString strMkErr;
-            if (!foundation::Paths::ensureDir(QFileInfo(strDst).absolutePath(), &strMkErr)) {
+            const QString strDstDir = QFileInfo(strDst).absolutePath();   // 20261029 ZJH 目标所在目录
+            lstMadeDirs << strDstDir;   // 20261029 ZJH 审核 P3c：先记（建了一半失败也要收；不在的 rmdir 什么都不做）
+            if (!foundation::Paths::ensureDir(strDstDir, &strMkErr)) {   // 20261029 ZJH 建不了目标目录：算拷不成
                 lstCopyFailed << strTail;
                 return strOldRel;
             }
+            lstMadeFiles << strDst;     // 20261029 ZJH 审核 P3c：拷之前就记（拷了一半失败也要删；它此前一定不在：资产目录是这次新建的、同一个源只搬一次）
             if (!QFile::copy(strSrc, strDst)) { lstCopyFailed << strTail; return strOldRel; }
         }
         // 20261029 ZJH 全仓审核 A2-14：「源不在、目标已在」不会再出现——新配方的资产目录里原有的残留，上面写流程之前已整个挪开（或因被引用拒绝了另存为）
         return strNewRel;
+    };
+    // 20261029 ZJH 审核 P3c ①：同一个源只搬一次——再遇到直接给第一次的结果（第二次拷必撞「目标已在」）
+    auto relocate = [&](const QString& strOldRel) -> QString {
+        const QString strKey = QDir::cleanPath(strOldRel).toCaseFolded();   // 20261029 ZJH 同一个源的认法（规范化、不分大小写）
+        const auto it = mapRelocated.constFind(strKey);                      // 20261029 ZJH 搬过没有
+        if (it != mapRelocated.constEnd()) return it.value();                // 20261029 ZJH 搬过：给同一个结果
+        const QString strRet = relocateOnce(strOldRel);                      // 20261029 ZJH 第一次：真搬
+        mapRelocated.insert(strKey, strRet);                                 // 20261029 ZJH 记下
+        return strRet;                                                       // 20261029 ZJH 交回
     };
 
     // 20260922 ZJH **递归走进 JSON 里去找资产路径**（复审查出来的真缺陷）。
@@ -528,6 +557,33 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
         }
     }
 
+    // 20261029 ZJH 审核 P3c ②：有资产真拷不成——整次另存为失败、退回（不留半个新配方）。新配方的资产目录在拷之前一定不在（残留上面已挪开），
+    // 20261029 ZJH 它与它下面的都是这一次建的：文件逐个删、目录由深到浅 rmdir（只删空的，不进链接）；流程文件是这一次新写的也删（原来就在、因有未存改动写回的那份
+    // 20261029 ZJH 是正常存盘，留着）；配方文件还没写
+    if (!lstCopyFailed.isEmpty()) {
+        // 20261029 ZJH 这一次写出来的资产文件（拷了一半的也在里面）
+        for (const QString& strFile : lstMadeFiles) QFile::remove(strFile);
+        const QString strRootDir = QDir::cleanPath(QFileInfo(strAssetAbs).absoluteFilePath());   // 20261029 ZJH 新配方的资产目录（同 absolutePath 的口径：绝对、规范化）
+        QStringList lstDirs;   // 20261029 ZJH 要收的目录：建过的各个目录，连同它们到资产目录为止的各级上级
+        // 20261029 ZJH 逐个往上走，走到资产目录本身为止（只收它下面的：别处的目录一个都不碰）
+        for (const QString& strMade : lstMadeDirs) {
+            // 20261029 ZJH 从建过的那一级起，每次上一级
+            for (QString strAt = QDir::cleanPath(strMade); strAt.compare(strRootDir, Qt::CaseInsensitive) == 0 || strAt.startsWith(strRootDir + QLatin1Char('/'), Qt::CaseInsensitive);
+                 strAt = QFileInfo(strAt).absolutePath()) {
+                lstDirs << strAt;   // 20261029 ZJH 记下这一级
+                if (strAt.compare(strRootDir, Qt::CaseInsensitive) == 0) break;   // 20261029 ZJH 到资产目录本身：停
+            }
+        }
+        lstDirs.removeDuplicates();   // 20261029 ZJH 去重（同一个工位目录被记过几次）
+        std::sort(lstDirs.begin(), lstDirs.end(), [](const QString& a, const QString& b) { return a.size() > b.size(); });   // 20261029 ZJH 深的先删（路径长的在下面）
+        // 20261029 ZJH 由深到浅删空目录
+        for (const QString& strDirPath : lstDirs) QDir().rmdir(strDirPath);
+        if (!bFlowExists) QFile::remove(strFlowPath);   // 20261029 ZJH 流程文件是这一次新写的：一并删
+        if (pErr) *pErr = tr("没有另存为配方：这几份资产拷不过去：%1（可能正被别的程序占用，或磁盘满了）。已退回，新配方的文件一个都没留下")
+                              .arg(lstCopyFailed.join(tr("、")));   // 20261029 ZJH 点名拷不动的那几份、给原因与结果
+        return false;   // 20261029 ZJH 整次另存为失败
+    }
+
     // 20261029 ZJH 全仓审核 A2-14：目标配方文件不在、它的 .bak 却在——删掉的同名配方留下的（本版删配方一并删 .bak，这里清升级前 / 资源管理器里删留下的）。
     // 留着的话新文件第一次写盘不刷新 .bak（目标原来不在），这期间主文件一坏，装载就退到被删配方的备份上
     const QString strStaleBak = foundation::backupPathOf(strTargetPath);   // 20261029 ZJH 目标的备份位置
@@ -547,10 +603,11 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
 
     // 20260922 ZJH 拷贝失败**不算整体失败**（配方本身已经存好了、也能跑），但必须说出来：
     // 用户以为新配方是独立的，而某几个模板其实还指着老文件，在新配方上重训就会弄坏旧配方
-    if (!lstCopyFailed.isEmpty() && pErr) {
+    // 20261029 ZJH 审核 P3c：文件拷不成的现在上面整次失败了；走到这里还要提醒的只剩引用目录的那几处（本函数不拷目录，见上 ③）
+    if (!lstDirsNotCopied.isEmpty() && pErr) {
         *pErr = tr("配方已存好，但这几份资产没拷过去：%1。在新配方上重新训练这些节点之前，"
                                "它们与旧配方共用同一批文件")
-                    .arg(lstCopyFailed.join(tr("、")));
+                    .arg(lstDirsNotCopied.join(tr("、")));
     }
     return true;
 }

@@ -559,15 +559,16 @@ bool applyStationRenamePlan(const RenameDiskPlan& plan, QString* pErr, std::func
             const bool bOk = d.bFile ? QFile::copy(d.strFrom, d.strTo) : copyDirRecursive(d.strFrom, d.strTo, &strErr);
             if (!bOk) {
                 if (d.bFile) QFile::remove(d.strTo);
-                else QDir(d.strTo).removeRecursively();   // 20261024 ZJH 拷了一半的删掉
+                // 20261029 ZJH 审核 P3c（P2e 报）：目录改用 removeTreeNoFollow（链接 / 联接点只删它自己），与仓库「不用 removeRecursively」的约定一致
+                else removeTreeNoFollow(d.strTo);   // 20261024 ZJH 拷了一半的删掉
                 fnRollback();
                 return fail(pErr, QCoreApplication::translate("StationRename", "资产目录没拷成（%1），已退回").arg(strErr.isEmpty() ? d.strFrom : strErr));
             }
             const QString strTo = d.strTo;
             const bool bFile = d.bFile;
             vecUndo.push_back([strTo, bFile] {   // 20261024 ZJH 退：删掉拷出来的
-                if (bFile) QFile::remove(strTo);
-                else QDir(strTo).removeRecursively();
+                if (bFile) QFile::remove(strTo);   // 20261029 ZJH 文件：删掉
+                else removeTreeNoFollow(strTo);    // 20261029 ZJH 审核 P3c：目录用 removeTreeNoFollow（同上，不钻链接 / 联接点）
             });
         } else {
             if (!moveEntry(d.strFrom, d.strTo)) {

@@ -5,6 +5,7 @@
 // 20261020 ZJH Q15e 评审修正（取舍 E-i…E-n）：请求收不全 10 s 回 408、发不出去 30 s 断开（慢连接占名额）；满员先踢最久没动的空闲连接、拒绝的日志 10 s 汇总一条；
 // 正在关的连接每轮最多读 32 KiB、最多留 64 个；应答积压超 1 MiB 先不处理后面的请求（背压，不再直接断开）；每个连接每轮最多处理 32 个请求；
 // 逐个请求 / 事件接异常；accept 资源耗尽时歇 100 ms；起实例按宿主快照对齐模型；Expect: 100-continue 先回一行
+// 20261029 ZJH 审核 P3c：满员时只踢至少 5 s 没有收发的空闲连接（同 TCP 文本 A4-6）——正在轮询的客户端不被一个新来的顶掉，没有可踢的照旧回 503
 #include "RestApi.h"
 
 #include <winsock2.h>   // 20261020 ZJH 先于 windows.h（全局定义了 WIN32_LEAN_AND_MEAN）
@@ -44,6 +45,9 @@ constexpr int kMaxReadsPerRound = 16;            // 20261020 ZJH 一个连接一
 constexpr int kMaxClosingReads = 8;              // 20261020 ZJH 评审 A-I3：正在关的连接一轮最多读几次（4 KiB 一次）
 constexpr int kMaxAcceptsPerRound = 16;          // 20261020 ZJH 一轮最多收几个新连接
 constexpr ULONGLONG kAcceptPauseMs = 100;        // 20261020 ZJH 评审 A-M10：accept 资源耗尽时歇多久不收
+// 20261029 ZJH 审核 P3c：满员时可踢的空闲连接至少这么久没有收发——同 TCP 文本（审核 A4-6）的口径；内置网页每 0.5–3 s 轮询一次、
+// 20261029 ZJH MERLIC 式的客户端按秒轮询事件，5 s 内有过往来的算正在用（踢了它，那个客户端这一问就断在半路）
+constexpr ULONGLONG kEvictIdleMs = 5000;         // 20261029 ZJH 审核 P3c：满员时可踢的空闲连接最少空闲多久（毫秒）
 
 // 20261020 ZJH 一个连接
 struct Conn {
@@ -265,10 +269,15 @@ bool openListen(RestInst* p, std::string* pErr) {
 }
 
 // 20261020 ZJH 满员时腾一个名额：踢掉最久没动的空闲连接（没有半截请求、没有积压、没挂起）；踢不出来返回假（评审 A-I2）
+// 20261029 ZJH 审核 P3c（P2c 报）：原来没有最短空闲门槛——满员时新来的一个连接就把最久没动的那个顶掉，哪怕它半秒前刚问过。
+// 20261029 ZJH 照 TCP 文本（审核 A4-6）：还得至少 kEvictIdleMs 没有收发才算可踢；一个都不够格就返回假，由调用方按满员回 503（新来的可以重试）
 bool evictIdle(RestInst* p) {
+    const ULONGLONG nNow = GetTickCount64();   // 20261029 ZJH 此刻（判空闲了多久）
     Conn* pOldest = nullptr;   // 20261020 ZJH 最久没动的空闲连接
+    // 20261029 ZJH 挑一个：够空闲、且比已挑中的更久没动
     for (Conn& c : p->vecConns) {
-        const bool bIdle = !c.bDead && !c.bCloseAfterFlush && c.nWaitAction == 0 && c.strIn.empty() && c.strOut.empty();
+        const bool bIdle = !c.bDead && !c.bCloseAfterFlush && c.nWaitAction == 0 && c.strIn.empty() && c.strOut.empty()
+                           && nNow > c.nLastActiveMs && nNow - c.nLastActiveMs >= kEvictIdleMs;   // 20261029 ZJH 审核 P3c：够久没收发（先判大小再相减：不下溢）
         if (bIdle && (!pOldest || c.nLastActiveMs < pOldest->nLastActiveMs)) pOldest = &c;
     }
     if (!pOldest) return false;

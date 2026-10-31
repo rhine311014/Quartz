@@ -41130,6 +41130,10 @@ Click → back to Live</translation>
             <translation>A flow named "%1" already exists, but its structure (stations, nodes, links, groups) differs from the current solution: it may be an earlier topology of this solution, or belong to another solution with the same name. Reusing it would leave nodes out of the new recipe, and overwriting it would change the recipes built on it, so the recipe was not saved: rename the current solution first, then save again</translation>
         </message>
         <message>
+            <source>没有另存为配方：这几份资产拷不过去：%1（可能正被别的程序占用，或磁盘满了）。已退回，新配方的文件一个都没留下</source>
+            <translation>Recipe not saved: these assets could not be copied: %1 (possibly locked by another program, or the disk is full). Rolled back; none of the new recipe's files were left behind</translation>
+        </message>
+        <message>
             <source>删不掉 %1：%2</source>
             <translation>Cannot delete %1: %2</translation>
         </message>

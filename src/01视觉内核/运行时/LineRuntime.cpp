@@ -1119,7 +1119,23 @@ void LineRuntime::owe(const LineCaller& caller, ReassemblePolicy ePolicy, bool b
 
 void LineRuntime::maybeFlushOwed() {
     // 20261015 ZJH 只补「忙完自动补」的那种；排过了不重复排；还忙、已退出不排
-    if (!m_bOwed || !m_bOwedAuto || m_bFlushQueued || busy() || m_bSingle || m_bShutdown) return;   // 20261015 ZJH Q13d：单次运行中也不补（做完再补）
+    // 20261029 ZJH 审核 P3c：「还忙」挪到下面单判（只因局部等待而忙时要排一次重查）
+    if (!m_bOwed || !m_bOwedAuto || m_bFlushQueued || m_bSingle || m_bShutdown) return;   // 20261015 ZJH Q13d：单次运行中也不补（做完再补）
+    if (busy()) {   // 20261029 ZJH 还忙：等它结束
+        // 20261029 ZJH 审核 P3c（P2e 报）：「忙」的五个来源里，同步动作（BusyScope 收尾的 setState / enterError / flushBusyEnded）、优雅停止（finishGracefulStop）、
+        // 20261029 ZJH 换型（onSwitching 结束）、停止等单次做完（finishSingle / abandonSingle 之后的状态推送）结束时都发 stateChanged、会再进这里；
+        // 20261029 ZJH 只有外部的局部等待（ResponsiveWait：不在运行时自己的忙标记里）结束时什么都不发——只因它而忙时记下的欠装原来要等下一次状态变化才补。
+        // 20261029 ZJH 局部等待期间就按查询间隔再看一次（局部循环里定时器照走），直到它结束
+        if (foundation::ResponsiveWait::active() && !m_bWaitPollQueued) {
+            m_bWaitPollQueued = true;   // 20261029 ZJH 排上了（不重复排）
+            // 20261029 ZJH 隔一个查询间隔再看（定时器上下文是自己：运行时先没了就不响）
+            QTimer::singleShot(m_nBusyPollMs, this, [this] {
+                m_bWaitPollQueued = false;   // 20261029 ZJH 到点了
+                maybeFlushOwed();            // 20261029 ZJH 再看一次（还在等就再排一拍；别的忙由它们结束时的 stateChanged 接）
+            });
+        }
+        return;   // 20261029 ZJH 还忙：这一次不补
+    }
     m_bFlushQueued = true;
     // 20261015 ZJH 排到下一拍做：此刻可能还在某个动作的收尾里（回调、信号链），不在这里重入
     QTimer::singleShot(0, this, [this] {

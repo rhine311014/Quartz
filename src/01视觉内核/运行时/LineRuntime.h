@@ -85,7 +85,7 @@ public:
     void setSteps(LineSteps steps);                // 20261015 ZJH 注入生命周期的各步（构造后、boot 前调）
     void setAuditFn(AuditFn fn);                   // 20261015 ZJH 换审计出口（用例）
     void setGracefulStopLimitMs(int nMs);          // 20261015 ZJH 优雅停止最多等多久（缺省 10000 ms；用例压短）
-    void setBusyPollMs(int nMs);                   // 20261015 ZJH 优雅停止查动作做完没有的间隔（缺省 50 ms）
+    void setBusyPollMs(int nMs);                   // 20261015 ZJH 优雅停止查动作做完没有的间隔（缺省 50 ms；20261029 ZJH 审核 P3c：只因局部等待而忙时欠装重查也用它）
 
     // ---- 状态（设计 §2）----
     LineState state() const { return m_eState; }                // 20261015 ZJH 当前状态
@@ -144,6 +144,7 @@ public:
     // 真 = 已装上或已记下；假 = 当场装失败（*pErr 写原因）
     // 20261029 ZJH 审核 A6-1：界面来源里方案已经改了的那几条（标定保存 / 撤销重做、改表 / 卡槽、新建 / 删除装配工位）也走它（LineSteps 的 reassembleFromUi）；
     // 20261029 ZJH 忙时记欠装把「装完就起」（Run）降成「保持原运行态」——补做时不会把忙期间停下的线又起起来
+    // 20261029 ZJH 审核 P3c：只因外部的局部等待（ResponsiveWait）而忙时记下的，等待结束后一个查询间隔内就补（等待结束不发 stateChanged，按间隔重查）
     bool reassembleWhenIdle(const LineCaller& caller, ReassemblePolicy ePolicy, bool bStartAlign, QString* pErr);
     // 20261015 ZJH 欠着一次重装（方案改了、运行还是旧的）：启动命令先补装再起；任何一次装配成功都算还了
     bool reassemblyOwed() const { return m_bOwed; }
@@ -257,6 +258,7 @@ private:
     LineCaller       m_owedCaller;                        // 20261015 ZJH 欠的那次的调用者
     ReassemblePolicy m_eOwedPolicy = ReassemblePolicy::KeepState;   // 20261015 ZJH 欠的那次的策略（补做那一刻按当时的运行态判）
     bool             m_bOwedAlign = true;                 // 20261015 ZJH 欠的那次起不起对位
+    bool             m_bWaitPollQueued = false;           // 20261029 ZJH 审核 P3c：只因局部等待（ResponsiveWait）而忙时，欠装的重查已排上（不重复排）
     // ---- 配方（Q13b）----
     // 20261015 ZJH 换型管理器（借用，attachRecipeManager 记下）。QPointer：组合根里管理器比运行时后建先死，退出途中控制块推状态时问不到就报 0，不悬空
     QPointer<RecipeManager> m_pRecipeMgr;

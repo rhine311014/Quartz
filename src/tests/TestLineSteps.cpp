@@ -300,6 +300,38 @@ TEST_CASE("Audit A6-1 line steps: a UI reassembly (calibration, table) while the
     CHECK(rt.state() == LineState::Ready);   // 20261029 ZJH 停在就绪
 }
 
+// 20261029 ZJH 审核 P3c（P2e 报）：BV 导入的重装改走 reassembleFromUi，它得照传入——导入前产线在跑就装完起产线、停着就停着，对位不在全量重装里起（bStartAlign 假）
+TEST_CASE("Audit P3c line steps: reassembleFromUi carries the BV import's run-after and align choice") {
+    using quartz::app::ReassemblePath;
+    LineRuntime rt;                 // 20261029 ZJH 被测运行时（假步骤，不接真装配器）
+    int nStart = 0;                 // 20261029 ZJH 起线了几次
+    bool bStarted = false;          // 20261029 ZJH 假装配器在不在跑
+    bool bLastAlign = true;         // 20261029 ZJH 最近一次起线要不要起对位
+    quartz::vision::LineSteps steps;   // 20261029 ZJH 假步骤：只记次数、维护「在跑」
+    steps.fnAssemble = [&](QString*) { bStarted = false; return true; };                          // 20261029 ZJH 装配：总是成、装完停着
+    steps.fnStart = [&](bool bAlign, QString*) { ++nStart; bLastAlign = bAlign; bStarted = true; return true; };   // 20261029 ZJH 起：记下对位起不起
+    steps.fnStop = [&] { bStarted = false; };                                                    // 20261029 ZJH 停
+    steps.fnStopForRebuild = [&] { bStarted = false; };                                          // 20261029 ZJH 重装前的停
+    steps.fnRelease = [&] { bStarted = false; };                                                 // 20261029 ZJH 停机
+    steps.fnStarted = [&] { return bStarted; };                                                  // 20261029 ZJH 在不在跑
+    steps.fnHasStations = [] { return true; };                                                   // 20261029 ZJH 有工位
+    steps.fnBusyAction = [] { return QString(); };                                               // 20261029 ZJH 没有在跑的动作
+    steps.fnQuiesce = [] {};                                                                     // 20261029 ZJH 不接新命令（无事可做）
+    rt.setSteps(steps);
+    REQUIRE(rt.boot(false, nullptr));   // 20261029 ZJH 开机、停在就绪
+    REQUIRE(rt.state() == LineState::Ready);
+    QString strErr;                 // 20261029 ZJH 失败原因（这里不该失败）
+    // 20261029 ZJH 这段测：导入前产线在跑（bRunAfter 真）——装完就起（此刻停着也起），对位留着停
+    CHECK(quartz::app::reassembleFromUi(rt, ReassemblePath::BvImport, &strErr, true, false));
+    CHECK(rt.state() == LineState::Running);   // 20261029 ZJH 起来了
+    CHECK(nStart == 1);             // 20261029 ZJH 起了一次
+    CHECK_FALSE(bLastAlign);        // 20261029 ZJH 对位没起
+    // 20261029 ZJH 这段测：导入前产线停着（bRunAfter 假）——装完停着（此刻在跑也不再起）
+    CHECK(quartz::app::reassembleFromUi(rt, ReassemblePath::BvImport, &strErr, false, false));
+    CHECK(rt.state() == LineState::Ready);     // 20261029 ZJH 停在就绪
+    CHECK(nStart == 1);             // 20261029 ZJH 没再起
+}
+
 TEST_CASE("Q13a review A-I4: the line steps wire a rebuild stop that is not the plain stop") {
     // 20261015 ZJH 重装 / 复位要用不急停对位的停（对位交给拆工位钩子）。用例夹具里没有对位引擎，两种停法的效果分不出来，
     // 这里只钉「接上了」——没接上时运行时退回普通的停（对位急停，在途 BV 指令不回复）

@@ -408,9 +408,17 @@ TEST_CASE("source rule Q13a: main builds the line steps with makeLineSteps and s
     const qsizetype nCalls = strSrc.count(QStringLiteral("lineRt.reassemble(")) + strSrc.count(QStringLiteral("lineRt.reassembleWhenIdle("));
     // 20261029 ZJH 全仓审核 A6-1：界面来源的五条重装（标定保存 / 撤销重做、改拍照位置表、改卡槽、fnReassembleAll）改走 LineSteps 的 reassembleFromUi，
     // 它在内部按路径查策略表——这几条也算按策略表取策略的重装路，一起计数（总数下限照旧 8）
+    // 20261029 ZJH 审核 P3c（P2e 报）：BV 导入、撤销 / 重做的结构还原也改走 reassembleFromUi（共七条）——直调运行时重装的只剩自带欠装或闸的三条
     const qsizetype nUiCalls = strSrc.count(QStringLiteral("reassembleFromUi("));   // 20261029 ZJH main 里经 reassembleFromUi 的重装路
     CHECK(nCalls + nUiCalls >= 8);
     CHECK(strSrc.count(QStringLiteral("reassemblePolicyFor(")) == nCalls);   // 20261029 ZJH 直接调运行时的那几条各自查表（reassembleFromUi 的在 LineSteps 里查）
+    // 20261029 ZJH 审核 P3c：直调 lineRt.reassemble 的只许这三条——编辑器应用（被拒时编辑器自己欠着，下一笔改动 / 回生产态 / 启动时再切）、
+    // 20261029 ZJH 设备窗口重建（失败时退回原绑定再装，方案与运行对得上）、增删 / 改名工位（fnLineGate 先判忙，闸到重装之间没有事件循环）。
+    // 20261029 ZJH BV 导入原来没有忙闸：导入写进方案后重装被「忙」拒、不记欠装，只在导入报告里告警；撤销的闸在切工位之前，切工位可能弹「没应用的改动」三选一，
+    // 20261029 ZJH 模态框里产线照常推进（PLC 停止 / 换型让它变忙），之后的重装同样被拒、不记欠装
+    CHECK(strSrc.count(QStringLiteral("lineRt.reassemble(")) == 3);   // 20261029 ZJH 直调的条数（修复前 5）
+    CHECK(strSrc.contains(QStringLiteral("reassembleFromUi(lineRt, quartz::app::ReassemblePath::BvImport, pErrRa, bRunLine, bRunAlign)")));   // 20261029 ZJH BV 导入：照传入起产线 / 起对位
+    CHECK(strSrc.count(QStringLiteral("reassembleFromUi(lineRt, quartz::app::ReassemblePath::ApplyTopology, &strErr)")) == 1);   // 20261029 ZJH 撤销 / 重做的结构还原（同编辑器应用的策略）
     {
         // 20261029 ZJH reassembleFromUi 本身必须按策略表取策略、走「忙就记欠装」的 reassembleWhenIdle——不许在里面手写策略或直接 reassemble
         QFile fSteps(srcRoot() + QStringLiteral("/10应用/LineSteps.cpp"));   // 20261029 ZJH 它的实现所在
@@ -428,6 +436,27 @@ TEST_CASE("source rule Q13a: main builds the line steps with makeLineSteps and s
     CHECK_FALSE(strSrc.contains(QStringLiteral("ReassemblePolicy::")));         // 20261015 ZJH 不在 main 里手写策略
     // 20261015 ZJH 出错进报警台账
     CHECK(strSrc.contains(QStringLiteral("LineRuntime::errorRaised, &alarmCenter")));
+}
+
+// 20261029 ZJH 审核 P3c（P2e 报）：10应用 与 01视觉内核 的产品代码删目录树一律用 TreeNoFollow.h 的 removeTreeNoFollow，不许用 QDir::removeRecursively——
+// 20261029 ZJH Windows 上它会钻进联接点（mklink /J），把链接指向的别处一并删掉（现场常把大目录挪到别的盘再链回来；审核 A6-2、DiskJanitor 同一条）。
+// 20261029 ZJH 扫剥掉注释与字符串之后的代码（注释里讲历史会提到它）；键 =「文件 ×次数」，例外逐条写理由，消掉一条删一条
+TEST_CASE("source rule audit P3c: product code in 10应用 and 01视觉内核 removes directory trees with removeTreeNoFollow, not QDir::removeRecursively") {
+    const QVector<SrcFile> vecSrc = loadSources(false);   // 20261029 ZJH 产品源码（不含 src/tests）
+    REQUIRE(vecSrc.size() > 500);                         // 20261029 ZJH 读到了整棵源码树
+    QSet<QString> setFound;                               // 20261029 ZJH 用了 removeRecursively 的「文件 ×次数」
+    // 20261029 ZJH 逐个文件数
+    for (const SrcFile& f : vecSrc) {
+        // 20261029 ZJH 只扫这两个模块（界面层的几处另记，见审核报告）
+        if (!f.strRel.startsWith(QStringLiteral("10应用/")) && !f.strRel.startsWith(QStringLiteral("01视觉内核/"))) continue;
+        const qsizetype nUses = f.lexed.codeNoStrings.count(QStringLiteral("removeRecursively("));   // 20261029 ZJH 代码里调了几次
+        if (nUses > 0) setFound.insert(QStringLiteral("%1 ×%2").arg(f.strRel).arg(nUses));   // 20261029 ZJH 有就记下
+    }
+    const QSet<QString> setAllowed = {
+        // 20261029 ZJH AlignImport 的旁路守卫 DirGuard：旁路是本次导入新建的（名字带 UUID），里面只有本函数 QFile::copy 进去的普通文件，没有链接可钻
+        QStringLiteral("10应用/AlignImport.cpp ×1"),
+    };
+    checkAgainstExceptions(setFound, setAllowed, "removeRecursively");   // 20261029 ZJH 多出来的是新违例、少了的是已消掉的例外
 }
 
 // 20261015 ZJH Q13b 评审 B-I6：组合根的 Q13b 接线没有用例跑得到，靠源码核——开机候选顺序、装不上退回临时空方案（打标记、清路径、一步进出错 0x2202）、

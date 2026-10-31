@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-10-31]
+
+### 22:00 - 审核修 P3c：REST 踢空闲门槛、握手断开退避、欠装补做、重装入口、removeRecursively、另存为资产
+- **修改文件**: `src/12通讯插件/插件/REST/Rest.cpp`, `src/05主从/LinkSession.h/.cpp`、`README.md`（⑨）, `src/01视觉内核/运行时/LineRuntime.h/.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/10应用/LineSteps.h/.cpp`、`main.cpp`、`StationRename.cpp`, 用例 `TestRestPlugin`、`TestLinkSession`、`TestLineRuntime`、`TestLineSteps`、`TestSourceRules`（Q13a 计数 + 新规则：10应用 / 01视觉内核 禁 removeRecursively，白名单 AlignImport ×1）、`TestRecipeManager`
+- **修改类型**: 修改
+- **修改内容**: 各批相邻报告：REST 只踢至少 5 s 没收发的空闲连接（同 TCP 文本）；主从握手阶段的各种断开（Hello 写失败、刚连上被断、回 HelloAck 失败）都翻倍退避；只因外部 ResponsiveWait 而忙时，maybeFlushOwed 按查询间隔排重查直到等待结束（欠装不再等下一次状态变化）；BV 导入、撤销结构还原改走 reassembleFromUi（加缺省参数 bRunAfter / bStartAlign），fnStationEditHooks 核实不改；StationRename 两处 removeRecursively 改 removeTreeNoFollow；另存为同源资产只搬一次（多模板平键与清单指同一文件时不再假报「没拷过去」），真拷不成整次失败并回滚。先红后绿；相关用例全绿；全目标构建 0 警告
+- **关联功能**: REST 插件、主从链路、产线运行时、重装入口、工位改名、配方另存为
+
 ## [2026-10-29]
 
 ### 23:00 - 审核 P3d（部分）：内核 README 补装配节、Q14d 裁定订正；用户暂停
