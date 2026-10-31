@@ -12,12 +12,13 @@
 
 namespace quartz::host {
 
+// 20261031 ZJH 宿主核心：持有 DLL 自己的 Qt 线程、应用实例与整套内核，各个动词都编组到那条线程上执行
 class HostCore {
 public:
-    HostCore();
-    ~HostCore();
-    HostCore(const HostCore&)            = delete;
-    HostCore& operator=(const HostCore&) = delete;
+    HostCore();  // 20261031 ZJH 构造：只建内部状态，Qt 线程要等 start 才起
+    ~HostCore();  // 20261031 ZJH 析构：同步停掉 Qt 线程
+    HostCore(const HostCore&)            = delete;  // 20261031 ZJH 禁止拷贝：线程与内核只能有一份
+    HostCore& operator=(const HostCore&) = delete;  // 20261031 ZJH 禁止拷贝赋值，原因同上
 
     // 20260913 ZJH 起线程、在那条线程上建应用实例与内核，等它就绪后返回。
     // strRoot 为空时用**本 DLL 所在目录**（不是 applicationDirPath——那是宿主 EXE 的目录）。
@@ -41,11 +42,11 @@ public:
     // 20260913 ZJH 开方案 / 换型。**换型的失败语义分两段，见 .cpp 里的注释**：
     // 装载失败旧方案原封不动；装配失败旧方案已被拆掉，此后视为「没有方案」
     bool        openRecipe(const QString& strPath, QString* pErr);
-    QString     recipePath();
-    QStringList stationNames();
+    QString     recipePath();  // 20261031 ZJH 当前方案文件路径，没打开方案时为空串
+    QStringList stationNames();  // 20261031 ZJH 已装配的工位名列表
 
-    bool        startAll(QString* pErr);
-    void        stopAll();
+    bool        startAll(QString* pErr);  // 20261031 ZJH 启动方案：相机开始取流、工位线程开始跑
+    void        stopAll();                // 20261031 ZJH 停止方案运行（相机与工位）
     // 20260913 ZJH 方案有没有在跑。qz_running 报的是这个，不是 isRunning()
     bool        isStarted();
 
@@ -58,8 +59,10 @@ public:
     //   kNotFound  工位/节点/参数键**不存在**——是上位机写错了名字，重试没用
     //   kFailed    存在但值不合法（枚举值不在表内之类），原因在 pErr 里
     enum class ParamRc { Ok, NotFound, Failed };
+    // 20261031 ZJH 读一个参数的当前值写进 pOut。返回值区分成功、找不到（名字写错）和失败（含宿主没起），原因写进 pErr
     ParamRc paramGet(const QString& strStation, const QString& strNode, const QString& strKey,
                      QString* pOut, QString* pErr);
+    // 20261031 ZJH 改一个参数的值（字符串交内核校验并钳制）。返回值含义同上
     ParamRc paramSet(const QString& strStation, const QString& strNode, const QString& strKey,
                      const QString& strValue, QString* pErr);
 
@@ -67,7 +70,7 @@ public:
     // 队列自己是线程安全的，而 poll 要按调用方给的超时阻塞，
     // 拿 BlockingQueuedConnection 去阻塞 Qt 线程会把整个内核卡住那么久
     bool             pollResult(HostResultQueue::Entry* pOut, int nTimeoutMs);
-    HostResultQueue& queue();
+    HostResultQueue& queue();  // 20261031 ZJH 取结果队列本身（队列自带锁，所以不经编组）
 
     // 20260913 ZJH 本 DLL 所在目录。root 缺省与 Qt 插件搜索路径都靠它
     static QString dllDirectory();
@@ -77,7 +80,7 @@ public:
     static int abandonedStartsAlive();
 
 private:
-    struct Impl;
+    struct Impl;  // 20261031 ZJH 内部实现体，这里只前置声明，定义在实现文件里
     // 20260929 ZJH 规范审查 P0-2：unique_ptr 改 shared_ptr——Qt 线程自己也持一份。启动超时时线程被 detach、
     // 本对象随即析构，原来 Impl 跟着释放，线程若只是慢，醒来就写已释放的内存；现在 Impl 活到线程退出
     std::shared_ptr<Impl> m_pImpl;
