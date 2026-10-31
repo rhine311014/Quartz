@@ -2,6 +2,12 @@
 
 ## [2026-10-31]
 
+### 23:55 - 全仓审核修复完工，写终审报告
+- **修改文件**: `docs/全仓审核-2026-10-29-修复报告.md`（新增）, `HANDOFF.md`
+- **修改类型**: 新增
+- **修改内容**: 审核 68 条全部处理（66 修、1 误报、1 改文档）+ 相邻约 40 条；P4 老代码注释 1,114 文件约 8.3 万条（覆盖 51.1% → 99.8%，复核改正 849 条，代码零改动）；行尾两空格 486 处。最终闸门：全目标构建 0 警告、全量 4803 例 ×2 全绿、节点健康 PASS、i18n 未译 0 漏包 0。3 个改测量值的提交（19478dd3 / a49a9f79 / 1a2f2fae）、合 main、推送待用户终审。临时目录 .tmp_test 已删
+- **关联功能**: 全仓
+
 ### 23:05 - 审核修 P3e：09界面不钻联接点、另存为配方写失败回滚、⑮ 竞态
 - **修改文件**: 新增 `src/00工程底座/TreeNoFollow.h/.cpp`（从 10应用 下沉，命名空间 quartz::foundation；普通文件删不掉时照 Qt 补写权限再删）, 删除 `src/10应用/TreeNoFollow.h/.cpp`, `src/00工程底座/CMakeLists.txt`、`src/10应用/CMakeLists.txt`、`AlignImport.cpp`、`StationRename.cpp`, `src/09界面/编辑器/FlowEditController.cpp`（两处）、`模板制作/TemplatePageController.cpp`（一处）, `src/01视觉内核/RecipeManager.cpp`（rollBackSaveAs）, 用例 `TestSourceRules`（禁 removeRecursively 扩到 09界面）、`TestTemplatePageController`、`TestRecipeManager`、`TestLinkAssembler`（⑮ 与 ①⑤ 改等回调本身，加 nTrustDelayMs 钩子）、新增 `TestTreeNoFollow.cpp`（+ tests CMakeLists）
 - **修改类型**: 修改 / 新增 / 删除
