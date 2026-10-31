@@ -60,7 +60,7 @@ struct BvImageTransfer {
 
 // 20261007 ZJH BV CamDisp<k>.R（整数）→ 旋转：0..3 原样，其它值按 0°（B:29928-29956 的 switch default，照抄、不算差异）
 inline BvRotation rotationFromBv(int nR) {
-    switch (nR) {
+    switch (nR) {                      // 20261031 ZJH 按 BV 的整数旋转码分派
     case 1: return BvRotation::R90;    // 20261007 ZJH 90°
     case 2: return BvRotation::R180;   // 20261007 ZJH 180°
     case 3: return BvRotation::R270;   // 20261007 ZJH 270°
@@ -83,20 +83,26 @@ inline const QStringList& rotationParamValues() {
     static const QStringList s_lst{QStringLiteral("0"), QStringLiteral("90"), QStringLiteral("180"), QStringLiteral("270")};   // 20261007 ZJH 旋转
     return s_lst;   // 20261007 ZJH 交回
 }
+// 20261031 ZJH 镜像参数的取值表，下标对应 BvMirror 的数值
 inline const QStringList& mirrorParamValues() {
     static const QStringList s_lst{QStringLiteral("none"), QStringLiteral("h"), QStringLiteral("v"), QStringLiteral("hv")};   // 20261007 ZJH 镜像
     return s_lst;   // 20261007 ZJH 交回
 }
+// 20261031 ZJH Bayer 参数的取值表，下标对应 BvBayer 的数值
 inline const QStringList& bayerParamValues() {
     static const QStringList s_lst{QStringLiteral("none"), QStringLiteral("rg"), QStringLiteral("gb"), QStringLiteral("gr"), QStringLiteral("bg")};   // 20261007 ZJH Bayer
     return s_lst;   // 20261007 ZJH 交回
 }
+// 20261031 ZJH 形态学类型的取值表，下标对应 BvMorphType 的数值
 inline const QStringList& morphTypeParamValues() {
+    // 20261031 ZJH 八种类型的键名，次序与枚举 0..7 一一对应
     static const QStringList s_lst{QStringLiteral("erode"), QStringLiteral("dilate"), QStringLiteral("open"), QStringLiteral("close"),
                                    QStringLiteral("whiteTophat"), QStringLiteral("blackTophat"), QStringLiteral("gradient"), QStringLiteral("median")};   // 20261007 ZJH 形态学类型
     return s_lst;   // 20261007 ZJH 交回
 }
+// 20261031 ZJH 结构元的取值表，下标对应 BvMorphStruct 的数值
 inline const QStringList& morphStructParamValues() {
+    // 20261031 ZJH 七种结构元的键名，次序与枚举 0..6 一一对应
     static const QStringList s_lst{QStringLiteral("hline"), QStringLiteral("vline"), QStringLiteral("diag45"), QStringLiteral("diag135"),
                                    QStringLiteral("diamond"), QStringLiteral("square"), QStringLiteral("custom")};   // 20261007 ZJH 结构元
     return s_lst;   // 20261007 ZJH 交回

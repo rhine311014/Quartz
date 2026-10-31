@@ -9,23 +9,23 @@ namespace quartz::tools {
 // 本工具不吃图、不碰 HALCON，没有 imageFrom、没有 ROI
 class GeoCalcParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
-    QString nodeA() const { return m_strNodeA; }
-    QString kindA() const { return m_strKindA; }
-    QString nodeB() const { return m_strNodeB; }
-    QString kindB() const { return m_strKindB; }
-    QString measure() const { return m_strMeasure; }
-    double  valueMin() const { return m_dValueMin; }
-    double  valueMax() const { return m_dValueMax; }
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表，全进程共用一份
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 校验参数集后写进成员，校验不过返回假
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 全部参数写进配方 JSON
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从配方 JSON 恢复，走同一条校验
+    QString nodeA() const { return m_strNodeA; }    // 20261031 ZJH 元素 A 所在的上游节点名
+    QString kindA() const { return m_strKindA; }    // 20261031 ZJH 元素 A 的类型：point / line / circle
+    QString nodeB() const { return m_strNodeB; }    // 20261031 ZJH 元素 B 所在的上游节点名
+    QString kindB() const { return m_strKindB; }    // 20261031 ZJH 元素 B 的类型
+    QString measure() const { return m_strMeasure; }  // 20261031 ZJH 度量或构造的种类
+    double  valueMin() const { return m_dValueMin; }  // 20261031 ZJH 度量值下限（交点与构造不看它）
+    double  valueMax() const { return m_dValueMax; }  // 20261031 ZJH 度量值上限（交点与构造不看它）
 private:
-    QString m_strNodeA;
-    QString m_strKindA = QStringLiteral("point");
-    QString m_strNodeB;
-    QString m_strKindB = QStringLiteral("line");
-    QString m_strMeasure = QStringLiteral("distance");
+    QString m_strNodeA;  // 20261031 ZJH 元素 A 的节点名，缺省为空
+    QString m_strKindA = QStringLiteral("point");     // 20261031 ZJH 元素 A 缺省是点
+    QString m_strNodeB;  // 20261031 ZJH 元素 B 的节点名，缺省为空
+    QString m_strKindB = QStringLiteral("line");      // 20261031 ZJH 元素 B 缺省是线
+    QString m_strMeasure = QStringLiteral("distance");  // 20261031 ZJH 缺省度量距离
     // 20260905 ZJH 哨兵参数：∓1e9 视为「不限」，见 CheckItem::unlimited；varMin/varMax 必须与哨兵值本身相等，
     // 不能钳成「合理」的较小值——否则 FlowEngine 的两级 validate() 会把哨兵静默钳掉（Task 3 踩过的坑）
     double  m_dValueMin = -1e9, m_dValueMax = 1e9;

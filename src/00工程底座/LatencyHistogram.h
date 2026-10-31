@@ -37,29 +37,32 @@ public:
     // 20260913 ZJH 负值当 0：调用方算时间差时偶尔会拿到负数（时钟回拨、两个纪元相减），
     // 不做这一步就会被 bit_width 当成巨大的无符号数，落进顶桶把 P99 彻底污染
     void record(qint64 nValueUs) {
-        const qint64 nValue = nValueUs > 0 ? nValueUs : 0;
+        const qint64 nValue = nValueUs > 0 ? nValueUs : 0;       // 20261031 ZJH 负值当 0
         if (m_nCount == 0 || nValue < m_nMin) m_nMin = nValue;   // 首条要同时定 min 与 max，不能只比大小
-        if (nValue > m_nMax) m_nMax = nValue;
+        if (nValue > m_nMax) m_nMax = nValue;                     // 20261031 ZJH 更新精确最大值
         if (nValue > kMaxTrackedUs) ++m_nOverflow;                // 封顶的是分桶；m_nMax 上面已经记了精确值
-        ++m_arrCounts[static_cast<size_t>(bucketOf(nValue))];
-        ++m_nCount;
+        ++m_arrCounts[static_cast<size_t>(bucketOf(nValue))];     // 20261031 ZJH 对应桶的计数加一
+        ++m_nCount;  // 20261031 ZJH 总条数加一
     }
 
     // 20260913 ZJH dP 夹到 [0,1]；秩取 ceil(dP×N) 再夹到 [1,N]，与 TestLatencyHistogram 里的离线算法
     // 用同一个秩定义——秩定义不同的话，比对出的误差里会混进「差一个样本」的噪声。
     // 返回命中桶的中点：低段桶宽为 1，中点就是值本身，因此低段完全精确
     qint64 quantile(double dP) const {
-        if (m_nCount == 0) return 0;
-        const double dClamped = dP < 0.0 ? 0.0 : (dP > 1.0 ? 1.0 : dP);
+        if (m_nCount == 0) return 0;  // 20261031 ZJH 还没有样本：返回 0
+        const double dClamped = dP < 0.0 ? 0.0 : (dP > 1.0 ? 1.0 : dP);  // 20261031 ZJH dP 夹到 [0,1]
+        // 20261031 ZJH 秩取 ceil(dP×N)：要找的是从小到大第几个样本
         quint64 nRank = static_cast<quint64>(std::ceil(dClamped * static_cast<double>(m_nCount)));
-        if (nRank < 1) nRank = 1;
-        if (nRank > m_nCount) nRank = m_nCount;
-        quint64 nSeen = 0;
+        if (nRank < 1) nRank = 1;     // 20261031 ZJH 秩下限夹到 1
+        if (nRank > m_nCount) nRank = m_nCount;  // 20261031 ZJH 秩上限夹到 N
+        quint64 nSeen = 0;                       // 20261031 ZJH 已累计扫过的样本数
+        // 20261031 ZJH 从小到大逐桶累加，找第 nRank 个样本落在哪一桶
         for (int i = 0; i < kBucketCount; ++i) {
-            nSeen += m_arrCounts[static_cast<size_t>(i)];
+            nSeen += m_arrCounts[static_cast<size_t>(i)];  // 20261031 ZJH 累加这一桶的样本数
+            // 20261031 ZJH 第 nRank 个样本落在这一桶
             if (nSeen >= nRank) {
-                const qint64 nLo = bucketLow(i);
-                const qint64 nHi = bucketHigh(i);
+                const qint64 nLo = bucketLow(i);             // 20261031 ZJH 该桶下界
+                const qint64 nHi = bucketHigh(i);            // 20261031 ZJH 该桶上界
                 const qint64 nMid = nLo + (nHi - nLo) / 2;   // 桶中点：误差居中，不一边倒
                 // 20260913 ZJH 夹回**实测**区间。桶中点是对「落在这个桶里的那些值」的估计，
                 // 实测值却可能贴着桶的某一端：单条样本 320 落进桶 [320,323]，中点 321 就比实测最大值还大，
@@ -73,16 +76,17 @@ public:
         return m_nMax;   // 不可达（秩已夹进总数之内），留作纵深防御
     }
 
-    qint64  max() const { return m_nMax; }
-    qint64  min() const { return m_nMin; }
-    quint64 count() const { return m_nCount; }
-    quint64 overflow() const { return m_nOverflow; }
+    qint64  max() const { return m_nMax; }  // 20261031 ZJH 精确最大值
+    qint64  min() const { return m_nMin; }  // 20261031 ZJH 精确最小值
+    quint64 count() const { return m_nCount; }  // 20261031 ZJH 累计记录条数
+    quint64 overflow() const { return m_nOverflow; }  // 20261031 ZJH 超出封顶的条数
+    // 20261031 ZJH 清空：全部桶与统计量归零
     void    reset() {
-        m_arrCounts.fill(0);
-        m_nCount = 0;
-        m_nOverflow = 0;
-        m_nMax = 0;
-        m_nMin = 0;
+        m_arrCounts.fill(0);                    // 20261031 ZJH 全部桶计数清零
+        m_nCount = 0;  // 20261031 ZJH 条数清零
+        m_nOverflow = 0;                        // 20261031 ZJH 溢出计数清零
+        m_nMax = 0;    // 20261031 ZJH 最大值清零
+        m_nMin = 0;    // 20261031 ZJH 最小值清零（下一条首样本会重新定）
     }
 
     // 20260913 ZJH 下标换算三件套做成静态：测试要能脱开实例直接钉住布局本身（相邻桶首尾相接、
@@ -94,20 +98,22 @@ public:
         const int nExp = std::bit_width(static_cast<quint64>(nValue)) - 1;                 // 最高位序号，≥7
         const int nShift = nExp - (kSubBucketBits - 1);                                    // = e-6，≥1
         const int nSub = static_cast<int>((nValue >> nShift) & (kSubHalfCount - 1));       // 去掉隐含首位后的高 6 位
-        return kSubBucketCount + (nExp - kSubBucketBits) * kSubHalfCount + nSub;
+        return kSubBucketCount + (nExp - kSubBucketBits) * kSubHalfCount + nSub;           // 20261031 ZJH 高段：低段之后，按段号与段内子桶号算下标
     }
+    // 20261031 ZJH 桶下标 → 该桶能装的最小值
     static qint64 bucketLow(int nIdx) {
-        if (nIdx < kSubBucketCount) return nIdx;
-        const int nOff = nIdx - kSubBucketCount;
+        if (nIdx < kSubBucketCount) return nIdx;                  // 20261031 ZJH 低段：下界就是下标本身
+        const int nOff = nIdx - kSubBucketCount;                  // 20261031 ZJH 在高段里的偏移
         const int nExp = kSubBucketBits + nOff / kSubHalfCount;   // 该桶所属的 2 的幂次
-        const int nSub = nOff % kSubHalfCount;
+        const int nSub = nOff % kSubHalfCount;                    // 20261031 ZJH 段内第几个子桶
         return (static_cast<qint64>(kSubHalfCount) + nSub) << (nExp - (kSubBucketBits - 1));   // 补回隐含首位
     }
+    // 20261031 ZJH 桶下标 → 该桶能装的最大值
     static qint64 bucketHigh(int nIdx) {
         if (nIdx < kSubBucketCount) return nIdx;   // 低段桶宽为 1，上下界相同
-        const int nOff = nIdx - kSubBucketCount;
-        const int nExp = kSubBucketBits + nOff / kSubHalfCount;
-        return bucketLow(nIdx) + (qint64{1} << (nExp - (kSubBucketBits - 1))) - 1;
+        const int nOff = nIdx - kSubBucketCount;   // 20261031 ZJH 在高段里的偏移
+        const int nExp = kSubBucketBits + nOff / kSubHalfCount;  // 20261031 ZJH 该桶所属的 2 的幂次
+        return bucketLow(nIdx) + (qint64{1} << (nExp - (kSubBucketBits - 1))) - 1;  // 20261031 ZJH 下界加桶宽再减 1，桶宽是 2 的 (e-6) 次方
     }
 
 private:

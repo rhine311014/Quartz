@@ -17,17 +17,19 @@
 
 namespace quartz::comm {
 
+// 20261031 ZJH 通信通道共同面：按整数地址读写字、发字节，主站与从站各自实现
 class ICommChannel {
 public:
-    virtual ~ICommChannel() = default;
+    virtual ~ICommChannel() = default;  // 20261031 ZJH 虚析构：通道池经基类指针持有并销毁通道
 
-    virtual QString   name() const = 0;
-    virtual LinkState state() const = 0;
+    virtual QString   name() const = 0;  // 20261031 ZJH 通道名，算子按它找通道
+    virtual LinkState state() const = 0;  // 20261031 ZJH 链路当前状态
 
     // 20261005 ZJH BV 复刻 P1-2：读写多一个**可选**出参 pKind——失败时写失败分类、成功时写 None，传空不写。
     // 带缺省实参，原有四参数的调用点（通道池、算子经 abi 的那一层）一行不用改；覆盖方必须写同样的缺省值
     virtual bool readWords(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr,
                            CommErrorKind* pKind = nullptr) = 0;
+    // 20261031 ZJH 从 nAddr 起连续写 words：失败返回假并写 pErr，pKind 非空时回失败分类
     virtual bool writeWords(int nAddr, const QVector<quint16>& words, QString* pErr,
                             CommErrorKind* pKind = nullptr) = 0;
 

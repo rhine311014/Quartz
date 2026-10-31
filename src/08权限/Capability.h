@@ -8,6 +8,7 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 界面上受控的各项能力，新能力一律追加在末尾（理由见下面的追加说明）
 enum class Capability {
     SwitchRecipe,     // 切方案（操作员的日常）
     AckAlarm,         // 确认报警
@@ -39,6 +40,6 @@ enum class Capability {
 
 QString capabilityName(Capability cap);                 // 中文名（登录框里"需要「XX」权限"）
 bool    roleHas(Role role, Capability cap);             // 唯一的映射表
-QVector<Capability> allCapabilities();
+QVector<Capability> allCapabilities();                  // 20261031 ZJH 全部能力的清单（按枚举顺序）
 
 }

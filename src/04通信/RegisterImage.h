@@ -17,20 +17,21 @@
 
 namespace quartz::comm {
 
+// 20261031 ZJH 从站保持寄存器映像：定长字数组，读写锁保护，越界一律拒绝
 class RegisterImage {
 public:
-    explicit RegisterImage(int nSize);
+    explicit RegisterImage(int nSize);  // 20261031 ZJH 构造：映像字数，钳到 1 到 65536，全部清零
 
-    int size() const { return static_cast<int>(m_words.size()); }
+    int size() const { return static_cast<int>(m_words.size()); }  // 20261031 ZJH 映像字数，构造后不再变
 
-    bool read(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr) const;
+    bool read(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr) const;  // 20261031 ZJH 读从 nAddr 起 nCount 个字，越界返回假且清空 pOut
     // 20260913 ZJH 一次 write 的 N 个字在**一把写锁内**完成：PLC 侧读到的要么全是旧值要么全是新值。
     // 逐字加锁写会让对方读到半新半旧的一组数——对「X 坐标 + Y 坐标」这类成对的量是致命的
     bool write(int nAddr, const QVector<quint16>& words, QString* pErr);
 
 private:
-    mutable QReadWriteLock m_lock;
-    QVector<quint16>       m_words;
+    mutable QReadWriteLock m_lock;  // 20261031 ZJH 读写锁，const 的 read 也要加锁，故用「mutable」
+    QVector<quint16>       m_words;  // 20261031 ZJH 寄存器字数组，下标即寄存器地址
 };
 
 }   // namespace quartz::comm

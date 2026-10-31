@@ -31,11 +31,11 @@ class LocalFlowRunnerWorker;
 // pFrame 非空时把它当这一轮的帧（相机来源必须给，否则报错不执行）；为空时文件/文件夹来源自己从盘上读，帧只当节拍；
 // strStopAfter 非空即「运行到此」，命中 flow 里某节点名就跑完它（含）收尾，其后节点不跑也不进报告
 struct LocalRunRequest {
-    vision::Flow  flow;
-    QString       strStation;
-    QString       strStopAfter;
-    abi::FramePtr pFrame;
-    qint64        nBudgetMs = 0;
+    vision::Flow  flow;  // 20261031 ZJH 草稿流程快照（可能还没存盘）
+    QString       strStation;  // 20261031 ZJH 工位名
+    QString       strStopAfter;  // 20261031 ZJH 非空即运行到此：跑完这个节点（含）收尾
+    abi::FramePtr pFrame;        // 20261031 ZJH 这一轮的帧，相机来源必须给
+    qint64        nBudgetMs = 0;  // 20261031 ZJH 时间预算（毫秒），0 表示不设截止
     // 20260918 ZJH 用户 09-18「单个节点运行」（参考 XXVision 卡片上的 ▶）：非空即"只跑这一个节点"，
     // 上游用**上一轮留下的结果表**（本执行器自己缓存着），其余节点记 Skipped。
     // 退化规则见 runImpl：拓扑变了、或上一轮压根没跑过、或这个节点上一轮没跑到，都自动退回"运行到此"——
@@ -57,12 +57,12 @@ struct LocalRunRequest {
 // strSourceFile 是流程里第一个 ImageSource 节点这一轮的 sourceFile 标量（文件/文件夹来源有值，相机来源为空）——
 // 结果表本身不进 RecordView，文件夹逐张前进这件事只能靠这个字段回填出来对外证明，测试断言用它
 struct LocalRunResult {
-    bool              bOk = false;
-    QString           strError;
-    vision::RunReport report;
-    RecordView        view;
-    qint64            nTotalUs = 0;
-    QString           strSourceFile;
+    bool              bOk = false;  // 20261031 ZJH 流程走完了（不代表判定合格）
+    QString           strError;     // 20261031 ZJH 没走完时的原因
+    vision::RunReport report;       // 20261031 ZJH 引擎的运行报告
+    RecordView        view;         // 20261031 ZJH 打包好的显示视图，判定看它的 bOk
+    qint64            nTotalUs = 0;  // 20261031 ZJH 这一轮引擎总耗时（微秒）
+    QString           strSourceFile;  // 20261031 ZJH 第一个图像源这一轮读的文件（相机来源为空）
     // 20260915 ZJH U-06 调参辅助：这一轮结果表里的**全部标量**（键 = 节点.字段，值 = QVariantList），如卡尺的
     // profile / edgePos / edgeAmp。RecordView 只带检查项（标量），曲线这种数组进不了它；本地试跑是给人看的，
     // 把标量表整份拷过来代价可忽略（图像不拷——那些仍只在 view.pFrame 里）
@@ -95,7 +95,7 @@ struct LocalRunResult {
 class LocalFlowRunner : public QObject {
     Q_OBJECT
 public:
-    explicit LocalFlowRunner(const vision::ToolRegistry& registry, QObject* pParent = nullptr);
+    explicit LocalFlowRunner(const vision::ToolRegistry& registry, QObject* pParent = nullptr);  // 20261031 ZJH registry 是算子注册表，构造时起工作线程
     ~LocalFlowRunner() override;                 // 20260908 ZJH 等工作线程收尾：quit()+wait()，绝不能线程还活着时删工作对象
 
     bool busy() const;                        // 20260908 ZJH 上一次 start() 的请求还没跑完（worker 与主线程都可能读它）
@@ -125,13 +125,13 @@ public:
     static QSet<QString> liveScope(const vision::Flow& flow, const QString& strStopAfter, const QString& strOnly);
 
 signals:
-    void finished(const quartz::ui::LocalRunResult& result);
+    void finished(const quartz::ui::LocalRunResult& result);  // 20261031 ZJH 一次试跑完成（主线程），带这一轮的结果
 
 private:
     LocalFlowRunnerWorker* m_pWorker = nullptr;   // 20260908 ZJH moveToThread 到 m_pThread；构造时无父对象（moveToThread 的前提）
-    QThread*                m_pThread = nullptr;
+    QThread*                m_pThread = nullptr;   // 20261031 ZJH 工作线程（构造时建，析构时收尾）
     std::atomic_bool        m_bBusy{false};        // 20260908 ZJH start()/finished 之间为真；worker 线程与主线程都可能碰，故用原子量
 };
 
 }
-Q_DECLARE_METATYPE(quartz::ui::LocalRunResult)
+Q_DECLARE_METATYPE(quartz::ui::LocalRunResult)  // 20261031 ZJH 让 LocalRunResult 能装进排队信号

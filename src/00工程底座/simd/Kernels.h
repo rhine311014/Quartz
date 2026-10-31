@@ -46,6 +46,7 @@ struct SumSq {
 //
 // 累加上界：u8 累加到 uint32，最多 2^32/255 ≈ 1684 万帧才溢出；帧平均实际用 2–64 帧，远远够。
 struct KernelTable {
+    // 20261031 ZJH 求一段 u8 缓冲的和与平方和，算均值与标准差用
     SumSq (*pfnSumSqU8)(const std::uint8_t* pData, std::size_t nCount) = nullptr;
     // pAcc[i] += pSrc[i]，逐元素累加一帧
     void (*pfnAccumulateU8)(std::uint32_t* pAcc, const std::uint8_t* pSrc, std::size_t nCount) = nullptr;
@@ -55,16 +56,18 @@ struct KernelTable {
 };
 
 // 20260913 ZJH 三档各自的表，由对应的 Kernels_*.cpp 定义（extern 声明放在这里，绑定在 Dispatch.cpp）
-QUARTZ_FOUNDATION_API const KernelTable& tableSse2();
-QUARTZ_FOUNDATION_API const KernelTable& tableAvx2();
-QUARTZ_FOUNDATION_API const KernelTable& tableAvx512();
+QUARTZ_FOUNDATION_API const KernelTable& tableSse2();  // 20261031 ZJH SSE2 基线档的表
+QUARTZ_FOUNDATION_API const KernelTable& tableAvx2();  // 20261031 ZJH AVX2 档的表
+QUARTZ_FOUNDATION_API const KernelTable& tableAvx512();  // 20261031 ZJH AVX-512 档的表
 
 // 20260913 ZJH 按 activeTier() 绑好的那一张。首次调用时绑定，之后只是返回引用
 QUARTZ_FOUNDATION_API const KernelTable& kernels();
 
 // 20260913 ZJH 便捷入口：生产代码调这个，不必知道表的存在
 inline SumSq sumSqU8(const std::uint8_t* pData, std::size_t nCount) { return kernels().pfnSumSqU8(pData, nCount); }
+// 20261031 ZJH 逐元素把一帧 u8 加进 uint32 累加器（帧平均的累加半段）
 inline void accumulateU8(std::uint32_t* pAcc, const std::uint8_t* pSrc, std::size_t nCount) { kernels().pfnAccumulateU8(pAcc, pSrc, nCount); }
+// 20261031 ZJH 累加器按帧数四舍五入取回 u8（帧平均的取回半段）
 inline void averageToU8(std::uint8_t* pDst, const std::uint32_t* pAcc, std::size_t nCount, std::uint32_t nFrames) { kernels().pfnAverageToU8(pDst, pAcc, nCount, nFrames); }
 
 }   // namespace quartz::foundation::simd

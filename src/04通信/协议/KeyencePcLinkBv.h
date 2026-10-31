@@ -30,6 +30,7 @@ struct KeyencePcLinkBvOptions {
     bool bOpenLinkOnE1 = false;         // 读应答为 E1 时先发 CR 开链路（只有串口 62 打开）
 };
 
+// 20261031 ZJH 基恩士 KV 上位链路的 BV 口径方言：RDS / WRS 带 .H 后缀，数据是 4 位大写十六进制
 class KeyencePcLinkBv final : public IProtocol {
 public:
     // 20261005 ZJH KV 的 RDS / WRS 对 .H 格式一次最多 1000 个字（KV 上位链路手册），再大 PLC 直接回错
@@ -37,15 +38,17 @@ public:
     // 20261005 ZJH 地址只有 5 位十进制的位置（DM00000…DM99999），再大编不出 BV 帧
     static constexpr int kMaxAddress = 99999;
 
-    explicit KeyencePcLinkBv(KeyencePcLinkBvOptions opts = KeyencePcLinkBvOptions());
+    explicit KeyencePcLinkBv(KeyencePcLinkBvOptions opts = KeyencePcLinkBvOptions());  // 20261031 ZJH 构造：收下选项并钳单帧上限
 
-    QString name() const override { return QStringLiteral("pcLinkBv"); }
-    int  frameLength(const QByteArray& buf, const Pending& req) const override;
-    QByteArray encodeReadWords(const QString& strAddr, int nCount) const override;
+    QString name() const override { return QStringLiteral("pcLinkBv"); }               // 20261031 ZJH 协议代号，与方案配置里的协议类型同名
+    int  frameLength(const QByteArray& buf, const Pending& req) const override;        // 20261031 ZJH 按配置的结束符分帧
+    QByteArray encodeReadWords(const QString& strAddr, int nCount) const override;     // 20261031 ZJH 编 RDS 读请求，字数越界或地址认不出返回空
+    // 20261031 ZJH 解读应答：每字 4 位十六进制，点数须与请求一致
     bool decodeReadWords(const QByteArray& frame, int nCount, QVector<quint16>* pOut, QString* pErr) const override;
+    // 20261031 ZJH 编 WRS 写请求，字数为 1 也走 WRS
     QByteArray encodeWriteWords(const QString& strAddr, const QVector<quint16>& data) const override;
-    bool decodeWriteAck(const QByteArray& frame, QString* pErr) const override;
-    int  maxWordsPerRequest() const override { return m_opts.nMaxWordsPerRequest; }
+    bool decodeWriteAck(const QByteArray& frame, QString* pErr) const override;        // 20261031 ZJH 解写应答：OK 为成功，E 码为 PLC 拒绝
+    int  maxWordsPerRequest() const override { return m_opts.nMaxWordsPerRequest; }    // 20261031 ZJH 单帧上限，取已钳位的选项值
     // 20261005 ZJH E 码行 = PLC 明确拒绝（错误分类 PlcNak）
     bool isRejectFrame(const QByteArray& frame) const override;
     // 20261005 ZJH 开链路：选项打开且应答恰为 E1（BV 用 strInfo == "E1" 比较，VA.cpp:6858）时返回 "CR"+结束符，否则空

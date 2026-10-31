@@ -44,9 +44,9 @@ namespace quartz::tools {
 // 20260909 ZJH 路径的规范形式（见文件头 Minor 3 与修复轮 2）：同一份资产的不同写法压成同一个键
 inline QString normalizePathKey(const QString& strPath) {
     const QString strClean = QDir::cleanPath(strPath);   // 归一 `.`/`..`/重复分隔符，并把 '\\' 统一成 '/'
-#ifdef Q_OS_WIN
+#ifdef Q_OS_WIN                  // 20261031 ZJH 编译条件：Windows 平台，NTFS 大小写不敏感
     return strClean.toLower();   // Windows：文件系统大小写不敏感，键也必须大小写不敏感
-#else
+#else  // 20261031 ZJH 其余平台：类 Unix 文件系统大小写敏感
     return strClean;             // 类 Unix：大小写敏感，原样返回
 #endif
 }

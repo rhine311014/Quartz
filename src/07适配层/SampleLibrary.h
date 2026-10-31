@@ -28,21 +28,22 @@ struct SampleGate {
     bool    bReady = false;  // 够了
     QString strText;         // 一句话（「送去训练要 OK ≥ 20（还差 3 张）」/「样本够了」）
 };
-SampleGate sampleGate(SampleKind eKind, int nOk, int nNg);
+SampleGate sampleGate(SampleKind eKind, int nOk, int nNg);  // 20261031 ZJH 按工具种类与现有 OK、NG 张数算训练门槛
 
 // 20261027 ZJH 样本目录（绝对路径）：strRecipesDir/strAssetPrefix/工位/samples/节点（前缀空 = assets，同 assetPrefixOf 的退路）
 QString sampleDirOf(const QString& strRecipesDir, const QString& strAssetPrefix, const QString& strStation, const QString& strNode);
 QString sampleNodeSegment(const QString& strNode);   // 20261027 ZJH 节点名 → 能当目录名的一段（非法字符换下划线、去结尾点与空格、.. 换掉）
 
+// 20261031 ZJH 一个 AI 节点的样本库：OK、NG 两个子目录放图，index.json 记来源与时刻
 class SampleLibrary {
 public:
-    explicit SampleLibrary(const QString& strDir);
-    QString dir() const { return m_strDir; }
+    explicit SampleLibrary(const QString& strDir);  // 20261031 ZJH strDir 是这个节点的样本目录（绝对路径）
+    QString dir() const { return m_strDir; }        // 20261031 ZJH 样本目录
     QString indexPath() const;   // 20261027 ZJH index.json
     // 20261027 ZJH 读索引并与盘上对账（目录不在 = 空库、不算错）；索引读坏了交回假、*pErr 说原因（库照样按盘上的图交回）。只读不写
     bool load(QString* pErr);
-    const QVector<SampleItem>& items() const { return m_vecItems; }
-    int count(bool bOk) const;
+    const QVector<SampleItem>& items() const { return m_vecItems; }  // 20261031 ZJH 库里的全部样本
+    int count(bool bOk) const;                        // 20261031 ZJH 数 OK（bOk 为真）或 NG 的张数
     bool hasSource(const QString& strSource) const;   // 20261027 ZJH 这张来源整图已经在库里（从生产里挑时跳过）
     // 20261027 ZJH 下一张的落盘路径（绝对；不撞已有文件与库里的名字）。撤销要在写之前记下改前的样子，所以先给路径
     QString nextPath(bool bOk) const;
@@ -52,8 +53,8 @@ public:
     bool save(QString* pErr) const;   // 20261027 ZJH index.json（QSaveFile：写完才换）
 
 private:
-    QString             m_strDir;
-    QVector<SampleItem> m_vecItems;
+    QString             m_strDir;     // 20261031 ZJH 样本目录（绝对路径）
+    QVector<SampleItem> m_vecItems;   // 20261031 ZJH 库里的样本：load 读入，add 追加
 };
 
 }   // namespace quartz::ui

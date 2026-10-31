@@ -9,16 +9,18 @@
 
 namespace quartz::foundation::simd {
 
+// 20261031 ZJH SSE2 基线档的内核表：本单元不带任何 arch 选项，所有 x86-64 都能跑
 const KernelTable& tableSse2() {
+    // 20261031 ZJH 函数内静态：首次调用时填一次，C++11 起保证线程安全
     static const KernelTable s_table = [] {
-        KernelTable t;
-        t.pfnSumSqU8 = &sumSqU8Impl;
-        t.pfnAccumulateU8 = &accumulateU8Impl;
-        t.pfnAverageToU8 = &averageToU8Impl;
-        t.szTier = "sse2";
-        return t;
+        KernelTable t;  // 20261031 ZJH 从全空的表开始填
+        t.pfnSumSqU8 = &sumSqU8Impl;  // 20261031 ZJH 和与平方和
+        t.pfnAccumulateU8 = &accumulateU8Impl;  // 20261031 ZJH 帧平均的累加半段
+        t.pfnAverageToU8 = &averageToU8Impl;    // 20261031 ZJH 帧平均的取回半段
+        t.szTier = "sse2";                      // 20261031 ZJH 标明档位，诊断与用例用
+        return t;  // 20261031 ZJH 填好的表拷进静态变量
     }();
-    return s_table;
+    return s_table;  // 20261031 ZJH 返回本档的表，进程内一直有效
 }
 
 }   // namespace quartz::foundation::simd

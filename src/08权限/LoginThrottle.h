@@ -16,6 +16,7 @@ constexpr qint64 kLoginMaxDelayMs = 30000;     // 20261029 ZJH 延时封顶 30 s
 // 20261029 ZJH 连续失败 nFailures 次之后要等多久（毫秒）：不到 5 次 = 0；第 5 次 1 s，之后每多错一次翻倍，封顶 30 s
 qint64 loginDelayAfterFailures(int nFailures);
 
+// 20261031 ZJH 登录失败节流：按用户名记连续失败次数与可再试的时刻，登录框与进调机框共用
 class LoginThrottle {
 public:
     static LoginThrottle& instance();   // 20261029 ZJH 进程内一份（关框重开、换一个框都不清零）
@@ -31,6 +32,7 @@ public:
     int failures(const QString& strUser) const;
 
 private:
+    // 20261031 ZJH 一个账户的节流记录
     struct Entry {
         int    nFailures = 0;   // 20261029 ZJH 连续失败次数
         qint64 nUntilMs = 0;    // 20261029 ZJH 等到这一刻（单调钟毫秒）才能再试

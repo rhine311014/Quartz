@@ -48,26 +48,26 @@ struct PluginCameraStats {
 // CrashGuard，见 onFrame() 实现里的注释
 class PluginCamera : public ICamera {
 public:
-    PluginCamera(const QuartzCameraVTable* pVt, const CameraSpec& spec);
-    ~PluginCamera() override;
+    PluginCamera(const QuartzCameraVTable* pVt, const CameraSpec& spec);  // 20261031 ZJH 构造：记下函数表与规格，并建插件实例（池等 open 时再建）
+    ~PluginCamera() override;  // 20261031 ZJH 析构：先关相机，再销毁插件实例
     // 20260904 ZJH 显式删除拷贝（Task 4 评审 M8）：m_hostApi.pUser 在 open() 里被设成 this 并整份拷给插件，
     // 一旦拷贝出第二个 PluginCamera 对象，插件那份 pUser 仍指向原对象——原对象析构后插件回调再进来就是悬垂指针。
     // 不显式删也会被编译器隐式删（QMutex 成员不可拷贝），但写明比等编译器报一条不知所云的错误更直接
     PluginCamera(const PluginCamera&) = delete;
-    PluginCamera& operator=(const PluginCamera&) = delete;
-    QString brand() const override;
-    QVector<CameraInfo> enumerate() override;
-    bool open(const QString& strSerial, QString* pErr) override;
-    void close() override;
-    bool setFeature(const QString& strName, const QVariant& v, QString* pErr) override;
-    bool getFeature(const QString& strName, QVariant* pOut, QString* pErr) override;
+    PluginCamera& operator=(const PluginCamera&) = delete;  // 20261031 ZJH 禁止拷贝赋值，理由同上
+    QString brand() const override;  // 20261031 ZJH 插件自报的品牌名
+    QVector<CameraInfo> enumerate() override;               // 20261031 ZJH 经插件枚举这一品牌的相机
+    bool open(const QString& strSerial, QString* pErr) override;  // 20261031 ZJH 打开相机：下发参数、建池，失败不留半开状态
+    void close() override;           // 20261031 ZJH 停取流并让插件关相机，插件实例保留到析构
+    bool setFeature(const QString& strName, const QVariant& v, QString* pErr) override;  // 20261031 ZJH 值转成文本后下发给插件
+    bool getFeature(const QString& strName, QVariant* pOut, QString* pErr) override;     // 20261031 ZJH 从插件读回文本值
     bool startGrab(FrameHandler handler, QString* pErr) override;    // handler 非空才起 AcquisitionWorker；为空时帧留在 SPSC 里等 popRaw
-    void stopGrab() override;
-    bool softTrigger() override;
-    std::shared_ptr<foundation::ByteBlockPool> pool() const override;
+    void stopGrab() override;  // 20261031 ZJH 停取流，剩在 SPSC 里的帧归还池
+    bool softTrigger() override;  // 20261031 ZJH 转发给插件，只在取流期间有效
+    std::shared_ptr<foundation::ByteBlockPool> pool() const override;  // 20261031 ZJH 块池，首次 open 成功后才有
     bool featureInfo(const QString& strName, FeatureInfo* pOut, QString* pErr) const override;   // 20260929 ZJH M9 C3
     void rememberFeature(const QString& strName, const QString& strValue) override;              // 20260929 ZJH M9 C4
-    PluginCameraStats stats() const;
+    PluginCameraStats stats() const;     // 20261031 ZJH 运行计数快照
     bool runCounters(CameraRunCounters* pOut) const override;   // 20260929 ZJH M9 C5：同 stats() 的一组原子量，走接口给装配层
     bool isConnected() const override;   // 20260929 ZJH M9 C5：上提成 ICamera 的虚函数，行为不变（问插件句柄）
     // 20260904 ZJH 单消费者约束（Task 4 评审 M1）：AcquisitionWorker 运行期间只有它可以调 popRaw；
@@ -83,14 +83,14 @@ private:
     // 20260904 ZJH C-ABI 只认裸函数指针，不认成员函数指针；四个静态转发函数把 pUser（=this）转回来后
     // 各自调同名的私有成员函数，真正的逻辑都写在成员函数里，静态函数只做「转发」这一件事
     static unsigned char* sAcquireBlock(void* pUser, unsigned long long* pnBytes);
-    static void           sReleaseBlock(void* pUser, unsigned char* pBlock);
-    static void           sOnFrame(void* pUser, const QuartzRawFrameC* pFrame);
-    static void           sLog(void* pUser, int nLevel, const char* szMsg);
+    static void           sReleaseBlock(void* pUser, unsigned char* pBlock);  // 20261031 ZJH 静态转发：还块
+    static void           sOnFrame(void* pUser, const QuartzRawFrameC* pFrame);  // 20261031 ZJH 静态转发：交帧
+    static void           sLog(void* pUser, int nLevel, const char* szMsg);      // 20261031 ZJH 静态转发：插件日志
 
-    unsigned char* acquireBlock(unsigned long long* pnBytes);
-    void           releaseBlock(unsigned char* pBlock);
-    void           onFrame(const QuartzRawFrameC* pFrame);
-    void           log(int nLevel, const char* szMsg);
+    unsigned char* acquireBlock(unsigned long long* pnBytes);                    // 20261031 ZJH 从池里借一块，容量经 pnBytes 交回
+    void           releaseBlock(unsigned char* pBlock);  // 20261031 ZJH 把插件没用上的块还回池
+    void           onFrame(const QuartzRawFrameC* pFrame);                       // 20261031 ZJH 组 RawFrame 推进 SPSC，再敲门叫醒采集线程
+    void           log(int nLevel, const char* szMsg);   // 20261031 ZJH 插件日志转进 Logger（告警与错误节流）
 
     // 20260904 ZJH setFeature() 与 open() 步骤③都要把一条特征下发给插件，区别只是 setFeature() 多一步
     // QVariant→QString 的转换；转换完之后走的是同一条路，抽出来避免两处各写一遍 vtable->setFeature 的调用样板
@@ -111,12 +111,12 @@ private:
     void drainSpscToPool();
 
     const QuartzCameraVTable*                  m_pVt;        // 20260904 ZJH 插件那侧的函数表，不拥有它的生命周期（CameraPluginHost 常驻持有，绝不 FreeLibrary）
-    CameraSpec                                  m_spec;
+    CameraSpec                                  m_spec;                // 20261031 ZJH 相机规格：方案里这台相机的配置副本
     void*                                       m_h = nullptr;         // 插件实例句柄，来自 m_pVt->create()
     QuartzCameraHostApi                         m_hostApi{};           // 20260904 ZJH open() 时填好交给插件；插件在 open() 内部会把它整份拷走，之后我们这份不再被插件读
     std::shared_ptr<foundation::ByteBlockPool>  m_pPool;               // 20260904 ZJH 首次 open() 成功才创建；一旦创建，close() 也不清空——帧可能持着池活得比相机久（Frame::pKeepAlive 同款道理）
     foundation::SpscRingQueue<RawFrame>         m_spsc;                // 容量在构造时按 spec.nPoolBlocks 定，见 .cpp 的 spscCapacityFor
-    std::atomic<bool>                           m_bOpen{false};
+    std::atomic<bool>                           m_bOpen{false};        // 20261031 ZJH 是否已成功打开
     // 20260929 ZJH M9 C3（裁定 M9-b）：插件按 1.1 头编译（函数表 ≥ 1.1 大小）——帧结构带像素格式两字段、函数表有 getFeatureInfo。
     // 1.0 插件的帧只按 Mono8 读，绝不碰它帧结构的尾部（那里是插件栈上的填充字节）
     bool                                        m_bV11 = false;
@@ -130,11 +130,11 @@ private:
     // 判断（见 applyFeatureString 里 TriggerMode 分支），拆开后两件事各自独立复位，互不牵连
     std::atomic<bool>                           m_bCbGuardInstalled{false};      // 回调线程第一次进 onFrame 时装 CrashGuard 的门闩，见 onFrame() 实现注释
     std::atomic<bool>                           m_bCbWatchdogRegistered{false};  // 看门狗是否已登记（仅连续模式登记），见 onFrame()/applyFeatureString() 实现注释
-    std::atomic<quint64>                        m_nFrames{0};
-    std::atomic<quint64>                        m_nLostPacket{0};
-    std::atomic<quint64>                        m_nPoolStarved{0};
-    std::atomic<quint64>                        m_nSpscDropped{0};
-    std::atomic<qint64>                         m_nLastFrameUs{0};
+    std::atomic<quint64>                        m_nFrames{0};                    // 20261031 ZJH 交出来的帧数
+    std::atomic<quint64>                        m_nLostPacket{0};                // 20261031 ZJH 累计丢包
+    std::atomic<quint64>                        m_nPoolStarved{0};               // 20261031 ZJH 借不到块而丢的帧数
+    std::atomic<quint64>                        m_nSpscDropped{0};               // 20261031 ZJH SPSC 满而丢的帧数
+    std::atomic<qint64>                         m_nLastFrameUs{0};           // 20261031 ZJH 最近一帧的主机时刻，0 = 还没出过帧
     std::atomic<int>                            m_nWatchdogPeriodMs{3000};   // 20260929 ZJH M9 C4：startGrab 时按 m_spec 算好，采集回调只读它（不碰 m_spec）
     QString                                      m_strWatchdogName;     // 20260904 ZJH 构造函数里算一次并缓存（Task 4 评审 M4），onFrame() 每帧直接用这个成员，见 watchdogName() 注释
     std::unique_ptr<foundation::WorkerHost>      m_pHost;               // 20260904 ZJH 采集线程宿主：startGrab 里 handler 非空才建，stopGrab 里停并清空；宿主一次性，每次 startGrab 都新建（与 SimCamera 同款约定）

@@ -45,23 +45,24 @@
 
 namespace quartz::comm {
 
+// 20261031 ZJH 一条通道的强类型配置，对应 comm.channels 里的一项：名字、形态、传输、协议与通道级参数
 struct ChannelConfig {
-    QString              strName;
+    QString              strName;  // 20261031 ZJH 通道名，算子按它寻址，全表唯一
     bool                 bSlave = false;                          // kind: "master" | "slave"
     // 20261005 ZJH BV 复刻 P1-2：多一种 "udp"（BV 协议号 35 / 36 强制走 UDP）
     QString              strTransport = QStringLiteral("tcpClient");   // "tcpClient" | "tcpServer" | "serial" | "udp"
-    QString              strHost;
-    quint16              nPort = 0;
-    int                  nConnectTimeoutMs = 1000;
+    QString              strHost;  // 20261031 ZJH 对端主机，tcpClient 与 udp 必填
+    quint16              nPort = 0;  // 20261031 ZJH TCP / UDP 端口，从站可为 0 让系统挑
+    int                  nConnectTimeoutMs = 1000;                  // 20261031 ZJH 单次连接尝试的超时，解析时钳到 50 到 2000
     // 20261005 ZJH BV 复刻 P1-2：多一种 "pcLinkBv"（基恩士上位链路 BV 口径，协议号 62 / 65）
     // 20261012 ZJH Q9a：多一种 "text"（机械手控制器的通用 TCP 文本协议，走 TextChannel，不走协议对象）
     QString              strProtocol = QStringLiteral("modbusTcp"); // modbusTcp | modbusRtu | mc3e | pcLink | pcLinkBv | ascii | text
-    int                  nRequestTimeoutMs = 1000;
-    QString              strAddrPrefix;
-    quint8               nUnitId = 1;
-    bool                 bForceFc16 = false;
-    int                  nRegisterSize = 512;
-    AsciiTemplateOptions ascii;
+    int                  nRequestTimeoutMs = 1000;                  // 20261031 ZJH 一笔请求的超时，解析时钳到 50 到 2000
+    QString              strAddrPrefix;  // 20261031 ZJH 地址前缀，整数地址补上它再交给协议
+    quint8               nUnitId = 1;    // 20261031 ZJH Modbus 单元号（RTU 下就是从站地址）
+    bool                 bForceFc16 = false;                        // 20261031 ZJH 单字写也走 FC16
+    int                  nRegisterSize = 512;                       // 20261031 ZJH 从站寄存器映像的字数
+    AsciiTemplateOptions ascii;          // 20261031 ZJH ASCII 模板协议的外壳选项
     // 20260913 ZJH 串口参数。transport.type 为 "serial" 时才有意义；TCP 通道这一份留缺省不用
     SerialPortSettings   serial;
     // 20261005 ZJH BV 复刻 P1-2：pcLinkBv 方言的三项（protocol 段的 terminator / maxWords / openLinkOnE1）。
@@ -80,11 +81,12 @@ struct ChannelConfig {
     QJsonObject          extra;
 };
 
+// 20261031 ZJH 方案 comm 段：通道表，空段合法
 struct CommConfig {
-    QVector<ChannelConfig> channels;
+    QVector<ChannelConfig> channels;  // 20261031 ZJH 通道表，按配置里的顺序
 
-    static bool fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr);
-    QJsonObject toJson() const;
+    static bool fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr);  // 20261031 ZJH 解析 comm 段，坏配置返回假并写明通道与键
+    QJsonObject toJson() const;       // 20261031 ZJH 写回 comm 段，未知键原样带回
 };
 
 }   // namespace quartz::comm

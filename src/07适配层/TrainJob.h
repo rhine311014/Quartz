@@ -37,7 +37,7 @@ struct TrainEval {
     double dThreshold = 0.0;       // 推荐线（异常分数）
     double dAuc = -1.0;            // AUC（-1 = 没有）
     int    nOkImages = -1;         // 20261027 ZJH 评审 I7：评估里几张 OK、几张 NG（-1 = 报告里没有）——没有 NG 时漏检无从谈起
-    int    nNgImages = -1;
+    int    nNgImages = -1;         // 20261031 ZJH 评估里几张 NG（-1 = 报告里没有）
 };
 
 // 20261027 ZJH 一单作业的记录（不随配方，换配方不丢在途作业；部署时核配方 / 工位 / 节点对不对得上，裁定 A4-6）
@@ -61,17 +61,17 @@ struct TrainJobRecord {
     qint64        nCreatedMs = 0;  // 投递时刻（墙钟毫秒）
     qint64        nUpdatedMs = 0;  // 最后一次改记录的时刻
 
-    QJsonObject toJson() const;
+    QJsonObject toJson() const;    // 20261031 ZJH 转成存盘的 JSON（可选项没有就不写）
     static bool fromJson(const QJsonObject& o, TrainJobRecord* pOut, QString* pErr);   // 20261027 ZJH 缺键 / 状态不认识交回假
 };
 
 // 20261027 ZJH 作业记录的目录（一单一个 json，QSaveFile 写完才换）
 class TrainJobStore {
 public:
-    explicit TrainJobStore(const QString& strDir);
-    QString dir() const { return m_strDir; }
-    bool save(const TrainJobRecord& rec, QString* pErr) const;
-    bool load(const QString& strId, TrainJobRecord* pOut, QString* pErr) const;
+    explicit TrainJobStore(const QString& strDir);  // 20261031 ZJH 作业记录目录（构造时规整路径写法）
+    QString dir() const { return m_strDir; }        // 20261031 ZJH 记录所在目录（已规整）
+    bool save(const TrainJobRecord& rec, QString* pErr) const;  // 20261031 ZJH 存一单（按作业号命名，写完才换），失败写原因
+    bool load(const QString& strId, TrainJobRecord* pOut, QString* pErr) const;  // 20261031 ZJH 按作业号读一单，读不到或不认识交回假
     QVector<TrainJobRecord> list() const;   // 20261027 ZJH 全部（新到旧；读坏的跳过）
     // 20261027 ZJH 这个工位 / 节点最近一单（不论状态；没有 = 交回假）
     bool latestFor(const QString& strStation, const QString& strNode, TrainJobRecord* pOut) const;
@@ -79,7 +79,7 @@ public:
     QString newJobId(qint64 nNowMs, const QStringList& lstTaken = {}) const;
 
 private:
-    QString m_strDir;
+    QString m_strDir;  // 20261031 ZJH 作业记录目录（规整过的路径）
 };
 
 // 20261027 ZJH 姊妹作业目录的 status.json（键见设计 §0；读不到 = bReadable 假，训练机断开或还没建）
@@ -91,7 +91,7 @@ struct SisterStatus {
     qint64  nHeartbeatMs = 0;    // 最后一次心跳（墙钟毫秒；0 = 没有）
     QString strMessage;          // 失败原因
 };
-SisterStatus readSisterStatus(const QString& strJobDir);
+SisterStatus readSisterStatus(const QString& strJobDir);  // 20261031 ZJH 读姊妹作业目录下的 status.json
 // 20261027 ZJH 评估读回：<作业>/评估/<子目录>/report.json 里最新那份的 anomaly 段（escape / overkill / auc / threshold）；
 // 推荐线以 ckpt/best.anomaly.json 的 threshold 为准（训完按训练 + 验证集算的那条）。都没有 = bHas 假
 TrainEval readSisterEval(const QString& strJobDir);

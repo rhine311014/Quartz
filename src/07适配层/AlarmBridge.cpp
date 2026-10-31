@@ -7,6 +7,7 @@ namespace quartz::ui {
 // 但构造函数留 pParent 形参是和 SignalBridge 一样的常规写法，测试/以后想挂到某个对象树下都不用改签名
 AlarmBridge::AlarmBridge(QObject* pParent) : QObject(pParent) {}
 
+// 20261031 ZJH 看门狗状态变化：任意线程调，状态换成整数后投递到主线程再发「watchdogAlarm」
 void AlarmBridge::postWatchdog(const QString& strWorker, foundation::Watchdog::State state, qint64 nSilentMs) {
     // 20260905 ZJH state 先转成 int：watchdogAlarm 信号的参数类型是 int（类头注释已经说明原因），
     // 转换放在投递之前做完，lambda 里只管拷贝好的值，不用在主线程里重新认识 Watchdog::State 这个类型
@@ -21,6 +22,7 @@ void AlarmBridge::postWatchdog(const QString& strWorker, foundation::Watchdog::S
         Qt::QueuedConnection);   // 20260905 ZJH 排到桥所在线程（主线程）的事件队列，emit 真正发生时已经在主线程上
 }
 
+// 20261031 ZJH 相机通断变化：相机监视线程调，换算成通没通后投递到主线程再发「cameraLinkChanged」
 void AlarmBridge::postCameraLink(const QString& strCam, vision::CameraLink link, int nAttempt, int nReconnects, const QString& strDetail) {
     // 20260905 ZJH cameraLinkChanged 信号带的是 bool bConnected，不是 CameraLink 这个枚举——界面只关心「通没通」，
     // 不必认识 vision::CameraLink 这个类型（分层：07适配层往上不该再暴露内核的枚举）。这里就近换算好再投递

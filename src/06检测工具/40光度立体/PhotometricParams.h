@@ -36,32 +36,33 @@ namespace quartz::tools {
 // 没有这个模块的授权时算子会抛异常，本节点把它翻译成一句人话而不是让异常穿出去。
 class PhotometricParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表（静态，全部实例共用一份）
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 解析值集并写进成员，失败时带回原因
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 全部参数写进 JSON（存盘用）
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从 JSON 读回参数（同样走解析与校验）
 
-    QString     imageFrom() const { return m_strImageFrom; }
+    QString     imageFrom() const { return m_strImageFrom; }  // 20261031 ZJH 输入图键原串（逗号分隔）
     // 20260923 ZJH 逗号分隔的图键拆好的表（fromSet 里拆一次，run 里直接用）。
     // 为什么用"一个 Text 键装一串"而不是 imageFrom1..N 多个键：本架构的 `Solution::setParam`
     // 有键白名单，**不在静态 specs 里的键当场被拒**，所以 imageFrom#0/#1/… 这种动态键走不通；
     // 而固定开 8 个键又会让界面上常年摆着一排空框。一个键装一串是这两者之外唯一干净的解
     const QStringList& imageKeys() const { return m_lstImageKeys; }
-    const QVector<double>& slants() const { return m_vecSlants; }
-    const QVector<double>& tilts() const { return m_vecTilts; }
-    QString     resultType() const { return m_strResultType; }
-    QString     reconMethod() const { return m_strReconMethod; }
-    bool        uncalibrated() const { return m_bUncalibrated; }
+    const QVector<double>& slants() const { return m_vecSlants; }  // 20261031 ZJH 各光源的天顶角（度），与图键同序
+    const QVector<double>& tilts() const { return m_vecTilts; }    // 20261031 ZJH 各光源的方位角（度），与图键同序
+    QString     resultType() const { return m_strResultType; }     // 20261031 ZJH 产出哪些结果：all / albedo / height_field / gradient
+    QString     reconMethod() const { return m_strReconMethod; }   // 20261031 ZJH 高度重建方法：poisson / fft_cyclic / rft_cyclic
+    bool        uncalibrated() const { return m_bUncalibrated; }   // 20261031 ZJH 免标定档：不用光向，从图像本身估
 
 private:
+    // 20261031 ZJH 输入图键原串，缺省四张：光1 到光4 的输出图
     QString         m_strImageFrom = QStringLiteral("光1.image,光2.image,光3.image,光4.image");
-    QStringList     m_lstImageKeys;
-    QString         m_strSlants = QStringLiteral("45,45,45,45");
-    QString         m_strTilts  = QStringLiteral("0,90,180,270");
-    QVector<double> m_vecSlants, m_vecTilts;
-    QString         m_strResultType   = QStringLiteral("all");
-    QString         m_strReconMethod  = QStringLiteral("poisson");
-    bool            m_bUncalibrated   = false;
+    QStringList     m_lstImageKeys;  // 20261031 ZJH 拆好的图键表
+    QString         m_strSlants = QStringLiteral("45,45,45,45");  // 20261031 ZJH 天顶角原串，缺省四个 45°
+    QString         m_strTilts  = QStringLiteral("0,90,180,270");  // 20261031 ZJH 方位角原串，缺省环形四向
+    QVector<double> m_vecSlants, m_vecTilts;                       // 20261031 ZJH 解析后的天顶角、方位角
+    QString         m_strResultType   = QStringLiteral("all");     // 20261031 ZJH 缺省全部产出
+    QString         m_strReconMethod  = QStringLiteral("poisson");  // 20261031 ZJH 缺省泊松重建
+    bool            m_bUncalibrated   = false;                      // 20261031 ZJH 缺省按光向计算（不免标定）
 };
 
 }   // namespace quartz::tools

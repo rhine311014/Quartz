@@ -30,36 +30,36 @@ namespace quartz::tools {
 // 由界面层按 M1-T5「以当前值生成」那套 setParam 做成按钮。
 class FixtureParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表（静态，只建一次）
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 校验后写进成员，拒绝时一个字都不改
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 参数写成方案文件的 JSON
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从方案 JSON 装回（走 fromSet 校验）
 
-    QString sourceKind() const { return m_strSourceKind; }
-    QString nodeA() const { return m_strNodeA; }
-    QString nodeB() const { return m_strNodeB; }
+    QString sourceKind() const { return m_strSourceKind; }  // 20261031 ZJH 基准来源：point / pointAngle / twoPoints
+    QString nodeA() const { return m_strNodeA; }            // 20261031 ZJH 位置来源节点名（取它的 row/col）
+    QString nodeB() const { return m_strNodeB; }            // 20261031 ZJH 角度或第二点来源节点名
     // 20260913 ZJH B 节点上取角度的字段名。缺省 phi（拟合直线），形状匹配是 angle；两者都是**度**
     QString angleField() const { return m_strAngleField; }
-    double  refRow() const { return m_dRefRow; }
-    double  refCol() const { return m_dRefCol; }
-    double  refAngleDeg() const { return m_dRefAngleDeg; }
-    double  refRow2() const { return m_dRefRow2; }
-    double  refCol2() const { return m_dRefCol2; }
-    bool    useScale() const { return m_bUseScale; }
-    double  offsetRow() const { return m_dOffsetRow; }
-    double  offsetCol() const { return m_dOffsetCol; }
-    double  offsetAngleDeg() const { return m_dOffsetAngleDeg; }
-    double  shiftMax() const { return m_dShiftMax; }
-    double  rotTolDeg() const { return m_dRotTolDeg; }
+    double  refRow() const { return m_dRefRow; }            // 20261031 ZJH 参考点行（示教结果）
+    double  refCol() const { return m_dRefCol; }            // 20261031 ZJH 参考点列（示教结果）
+    double  refAngleDeg() const { return m_dRefAngleDeg; }  // 20261031 ZJH 参考角（度）
+    double  refRow2() const { return m_dRefRow2; }          // 20261031 ZJH 两点来源的第二个参考点行
+    double  refCol2() const { return m_dRefCol2; }          // 20261031 ZJH 两点来源的第二个参考点列
+    bool    useScale() const { return m_bUseScale; }        // 20261031 ZJH 两点来源是否一并校正尺度
+    double  offsetRow() const { return m_dOffsetRow; }      // 20261031 ZJH 偏移行（加在当前位姿上）
+    double  offsetCol() const { return m_dOffsetCol; }      // 20261031 ZJH 偏移列（加在当前位姿上）
+    double  offsetAngleDeg() const { return m_dOffsetAngleDeg; }  // 20261031 ZJH 偏移角（度，只在校正旋转的来源里生效）
+    double  shiftMax() const { return m_dShiftMax; }              // 20261031 ZJH 偏移量上限（px，1e9 = 不判）
+    double  rotTolDeg() const { return m_dRotTolDeg; }            // 20261031 ZJH 旋转量上限（度，1e9 = 不判）
 
 private:
-    QString m_strSourceKind = QStringLiteral("point");
-    QString m_strNodeA, m_strNodeB;
-    QString m_strAngleField = QStringLiteral("phi");
-    double  m_dRefRow = 0.0, m_dRefCol = 0.0, m_dRefAngleDeg = 0.0;
-    double  m_dRefRow2 = 0.0, m_dRefCol2 = 100.0;
-    bool    m_bUseScale = false;
-    double  m_dOffsetRow = 0.0, m_dOffsetCol = 0.0, m_dOffsetAngleDeg = 0.0;
+    QString m_strSourceKind = QStringLiteral("point");            // 20261031 ZJH 缺省单点来源（只跟平移）
+    QString m_strNodeA, m_strNodeB;  // 20261031 ZJH A / B 来源节点名，缺省空（fromSet 要求 A 必填）
+    QString m_strAngleField = QStringLiteral("phi");              // 20261031 ZJH 角度字段缺省 phi（拟合直线）
+    double  m_dRefRow = 0.0, m_dRefCol = 0.0, m_dRefAngleDeg = 0.0;  // 20261031 ZJH 参考位姿，缺省原点、0 度
+    double  m_dRefRow2 = 0.0, m_dRefCol2 = 100.0;                    // 20261031 ZJH 第二个参考点缺省 (0, 100)，与第一点不重合
+    bool    m_bUseScale = false;  // 20261031 ZJH 缺省不校正尺度
+    double  m_dOffsetRow = 0.0, m_dOffsetCol = 0.0, m_dOffsetAngleDeg = 0.0;  // 20261031 ZJH 三项偏移缺省 0
     // 20260913 ZJH 哨兵纪律（全仓库一致）：varDefault 是 ∓1e9 时 varMin/varMax 必须原样等于哨兵，
     // 否则 FlowEngine 两级 validate 级联会把它静默钳成 varMax（Ruling 18 的坑）
     double  m_dShiftMax = 1e9, m_dRotTolDeg = 1e9;

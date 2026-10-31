@@ -16,18 +16,21 @@
 
 namespace quartz::comm {
 
+// 20261031 ZJH 三菱 MC 3E 二进制协议：按应答头里的数据长分帧，副头之后的多字节字段一律小端
 class MitsubishiMc3e final : public IProtocol {
 public:
     // 20260913 ZJH nMonitorTimer 单位是 250 ms，0x0010 = 16 即 4 秒。这是 PLC 侧等待的上限，
     // 与我方的 requestTimeoutMs 是两回事：那个是我方等应答的上限
     explicit MitsubishiMc3e(quint8 nNetwork = 0x00, quint8 nPcNo = 0xFF, quint16 nMonitorTimer = 0x0010);
 
-    QString name() const override { return QStringLiteral("mc3e"); }
-    int  frameLength(const QByteArray& buf, const Pending& req) const override;
-    QByteArray encodeReadWords(const QString& strAddr, int nCount) const override;
+    QString name() const override { return QStringLiteral("mc3e"); }  // 20261031 ZJH 协议代号，与方案配置里的协议类型同名
+    int  frameLength(const QByteArray& buf, const Pending& req) const override;  // 20261031 ZJH 按应答头的数据长分帧，读写同一规则
+    QByteArray encodeReadWords(const QString& strAddr, int nCount) const override;  // 20261031 ZJH 编成批读字请求，软元件认不出、点数越界或编号超三字节返回空
+    // 20261031 ZJH 解成批读应答：结束代码非 0 报出原码，数据字节数须等于点数的两倍
     bool decodeReadWords(const QByteArray& frame, int nCount, QVector<quint16>* pOut, QString* pErr) const override;
+    // 20261031 ZJH 编成批写字请求，软元件认不出、点数越界或编号超三字节返回空
     QByteArray encodeWriteWords(const QString& strAddr, const QVector<quint16>& data) const override;
-    bool decodeWriteAck(const QByteArray& frame, QString* pErr) const override;
+    bool decodeWriteAck(const QByteArray& frame, QString* pErr) const override;     // 20261031 ZJH 解写应答：只核头长与结束代码
     int  maxWordsPerRequest() const override { return 960; }   // 成批读写字的协议上限
     // 20261005 ZJH BV 复刻 P1-2（错误分类）：头完整、结束代码非 0 = PLC 明确拒绝（如 0xC059）
     bool isRejectFrame(const QByteArray& frame) const override;
@@ -37,9 +40,9 @@ public:
     static bool parseDevice(const QString& strAddr, quint8* pCode, quint32* pNumber);
 
 private:
-    const quint8  m_nNetwork;
-    const quint8  m_nPcNo;
-    const quint16 m_nMonitorTimer;
+    const quint8  m_nNetwork;  // 20261031 ZJH 网络号
+    const quint8  m_nPcNo;     // 20261031 ZJH PC 号
+    const quint16 m_nMonitorTimer;  // 20261031 ZJH 监视定时器，单位 250 ms，PLC 侧的等待上限
 };
 
 }   // namespace quartz::comm

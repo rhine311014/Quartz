@@ -9,10 +9,11 @@
 
 namespace quartz::foundation {
 
+// 20261031 ZJH 审计上下文：记住当前登录的用户，内核改东西记审计时由它补上「谁」
 class Audit {
 public:
     QUARTZ_FOUNDATION_API static void    setUser(const QString& strUser);   // 登录/注销时调；空串 = 未登录
-    QUARTZ_FOUNDATION_API static QString user();
+    QUARTZ_FOUNDATION_API static QString user();  // 20261031 ZJH 当前登录用户名，空串 = 未登录
     // 20260915 ZJH 记一条审计：走 Logger::audit（不受级别阈值过滤，AuditFileSink 单独落盘）。用户名为空时写「未登录」
     QUARTZ_FOUNDATION_API static void    record(const QString& strWhat, const QString& strFrom, const QString& strTo);
     // 20261015 ZJH Q12c 评审：记一条审计、用户名由调用方给（不读也不改进程内那份「当前用户」）——后台线程上做完的事（存图）
@@ -27,8 +28,8 @@ class ScopedAuditMute {
 public:
     QUARTZ_FOUNDATION_API ScopedAuditMute();    // 20261024 ZJH 本线程暂停层数 +1
     QUARTZ_FOUNDATION_API ~ScopedAuditMute();   // 20261024 ZJH 本线程暂停层数 −1（到 0 恢复记审计）
-    ScopedAuditMute(const ScopedAuditMute&) = delete;
-    ScopedAuditMute& operator=(const ScopedAuditMute&) = delete;
+    ScopedAuditMute(const ScopedAuditMute&) = delete;  // 20261031 ZJH 禁止拷贝：暂停层数靠构造与析构一一配对
+    ScopedAuditMute& operator=(const ScopedAuditMute&) = delete;  // 20261031 ZJH 禁止拷贝赋值，理由同上
 };
 
 }

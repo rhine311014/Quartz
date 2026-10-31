@@ -22,25 +22,25 @@ struct ShapeRoi {
 // statistic 选中的那一个同时写进 value，判定只认 value 这一个键
 class GrayParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
-    QString  imageFrom() const { return m_strImageFrom; }
-    ShapeRoi roi() const { return m_roi; }
-    QString  statistic() const { return m_strStatistic; }
-    double   percent() const { return m_dPercent; }
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表，全进程共用一份
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 校验并钳位参数集，再写进成员，校验不过返回假
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 全部参数写进配方 JSON（三组 ROI 各写各的）
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从配方 JSON 恢复，走同一条校验
+    QString  imageFrom() const { return m_strImageFrom; }      // 20261031 ZJH 输入图键，形如「节点.image」
+    ShapeRoi roi() const { return m_roi; }                     // 20261031 ZJH 统计区域（三种形状各存一份）
+    QString  statistic() const { return m_strStatistic; }      // 20261031 ZJH 写进 value 的统计量：mean / deviation / min / max / range
+    double   percent() const { return m_dPercent; }                   // 20261031 ZJH 取极值时排除的百分位，只影响 min / max / range
     bool     outputHistogram() const { return m_bOutputHistogram; }   // 20260913 ZJH M6c A-24
-    double   valueMin() const { return m_dValueMin; }
-    double   valueMax() const { return m_dValueMax; }
+    double   valueMin() const { return m_dValueMin; }                 // 20261031 ZJH value 的下限
+    double   valueMax() const { return m_dValueMax; }                 // 20261031 ZJH value 的上限
 private:
-    QString  m_strImageFrom = QStringLiteral("图像源.image");
-    ShapeRoi m_roi;
-    QString  m_strStatistic = QStringLiteral("mean");
-    double   m_dPercent = 0.0;
+    QString  m_strImageFrom = QStringLiteral("图像源.image");            // 20261031 ZJH 输入图键，缺省接图像源
+    ShapeRoi m_roi;  // 20261031 ZJH 统计区域
+    QString  m_strStatistic = QStringLiteral("mean");                 // 20261031 ZJH 缺省统计均值
+    double   m_dPercent = 0.0;  // 20261031 ZJH 缺省 0，取真正的极值
     // 20260913 ZJH M6c A-24：直方图开关。缺省关——256 个数逐帧进结果表，产线跑起来没人看，
     // 白占带宽；调参时打开看分布。熵只有一个数，恒算，不设开关
     bool     m_bOutputHistogram = false;
-    double   m_dValueMin = -1e9, m_dValueMax = 1e9;
+    double   m_dValueMin = -1e9, m_dValueMax = 1e9;  // 20261031 ZJH 判定上下限，正负 1e9 表示不限
 };
 }

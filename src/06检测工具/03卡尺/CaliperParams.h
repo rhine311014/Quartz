@@ -5,20 +5,21 @@
 #include <QString>
 #include <QVector>
 namespace quartz::tools {
+// 20261031 ZJH 量测矩形：中心行列、角度 phi（弧度）、沿量测方向的半长 len1 与垂直方向的半长 len2，缺省与规格表一致
 struct Rect2 { double dRow = 256, dCol = 320, dPhi = 0, dLen1 = 100, dLen2 = 10; };
 // 20260903 ZJH 卡尺参数（S1 设计 §3.3）：量测矩形（参考图坐标）、边提取参数、取对方式、限值
 class CaliperParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
-    QString imageFrom() const { return m_strImageFrom; }
-    Rect2   roi() const { return m_roi; }
-    double  sigma() const { return m_dSigma; }
-    double  threshold() const { return m_dThreshold; }
-    QString transition() const { return m_strTransition; }
-    QString pairSelect() const { return m_strPairSelect; }
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表：属性表的行、量程与缺省，全进程一份
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 校验后写进成员，被拒时成员一个不改
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 全部参数按键名写进 JSON，存配方用
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从配方 JSON 读回，缺键取缺省
+    QString imageFrom() const { return m_strImageFrom; }       // 20261031 ZJH 输入图键，形如「节点名.image」
+    Rect2   roi() const { return m_roi; }                      // 20261031 ZJH 量测矩形（基准坐标系下）
+    double  sigma() const { return m_dSigma; }                 // 20261031 ZJH 边提取的高斯平滑 σ
+    double  threshold() const { return m_dThreshold; }         // 20261031 ZJH 边幅值阈值，幅值不到它的边不算
+    QString transition() const { return m_strTransition; }     // 20261031 ZJH 边极性：all / positive / negative 与三个最强档
+    QString pairSelect() const { return m_strPairSelect; }     // 20261031 ZJH 取对方式：first / last / widest / all
     // 20260910 ZJH T2 P1：量测模式 pairs=边对量宽（measure_pairs）/ pos=单边找位（measure_pos）
     QString mode() const { return m_strMode; }
     // 20260910 ZJH 单边模式的取边方式 first/last/strongest；strongest 是本项目自己挑的（HALCON 的 Select 没有这一档）
@@ -27,22 +28,22 @@ public:
     QString interpolation() const { return m_strInterpolation; }
     // 20260913 ZJH M6b / U-06 调参辅助：是否输出灰度剖面与边候选列表（缺省关）。口径见 .cpp 的 op 注释
     bool    outputProfile() const { return m_bOutputProfile; }
-    double  min() const { return m_dMin; }
-    double  max() const { return m_dMax; }
+    double  min() const { return m_dMin; }  // 20261031 ZJH 量测值下限，缺省 -1e9 即不判
+    double  max() const { return m_dMax; }  // 20261031 ZJH 量测值上限，缺省 1e9 即不判
     // 20261021 ZJH Q16a-P2：节距判定（最小节距 ≥ pitchMinMin、最大节距 ≤ pitchMaxMax；缺省 ∓1e9 = 不判）
     double  pitchMinMin() const { return m_dPitchMinMin; }
-    double  pitchMaxMax() const { return m_dPitchMaxMax; }
+    double  pitchMaxMax() const { return m_dPitchMaxMax; }  // 20261031 ZJH 最大节距上限，缺省 1e9 即不判
 private:
-    QString m_strImageFrom = QStringLiteral("图像源.image");
-    Rect2   m_roi;
-    double  m_dSigma = 1.0, m_dThreshold = 20.0;
-    QString m_strTransition = QStringLiteral("all"), m_strPairSelect = QStringLiteral("widest");
+    QString m_strImageFrom = QStringLiteral("图像源.image");   // 20261031 ZJH 缺省读「图像源」节点的输出图
+    Rect2   m_roi;  // 20261031 ZJH 量测矩形，缺省值见 Rect2
+    double  m_dSigma = 1.0, m_dThreshold = 20.0;            // 20261031 ZJH 平滑 σ 与边幅值阈值的缺省
+    QString m_strTransition = QStringLiteral("all"), m_strPairSelect = QStringLiteral("widest");  // 20261031 ZJH 缺省两种极性都要、取最宽的一对
     // 20260910 ZJH 缺省：边对量宽 + 首边。20260912 ZJH A2-T3：插值缺省由最近邻改双线性（精度依据见 .cpp）
     QString m_strMode = QStringLiteral("pairs"), m_strEdgeSelect = QStringLiteral("first");
     // 20260912 ZJH A2-T3：成员缺省与 specs() 的 varDefault 同步改成 bilinear（理由见 CaliperParams.cpp 的 ip 注释）
     QString m_strInterpolation = QStringLiteral("bilinear");
     bool    m_bOutputProfile = false;   // 20260913 ZJH U-06：缺省关，产线上没人看、白占结果表
-    double  m_dMin = -1e9, m_dMax = 1e9;
+    double  m_dMin = -1e9, m_dMax = 1e9;                   // 20261031 ZJH 量测值上下限，缺省 ∓1e9 即不判
     double  m_dPitchMinMin = -1e9, m_dPitchMaxMax = 1e9;   // 20261021 ZJH Q16a-P2：与 specs() 缺省一致（不判）
 };
 }

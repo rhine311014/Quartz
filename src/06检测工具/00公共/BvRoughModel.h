@@ -64,7 +64,7 @@ inline constexpr double kBvRegionAcceptK   = 0.9;   // 20261005 ZJH 区域定位
 // 用例 TestBvRoughLocate / TestAlignImport 钉住）：−1 = 不走区间（画布手动按 candidate 选一个模板），−2 = 待命（这一拍对位请求的是
 // 同一位置工位里的另一个定位节点，本节点不搜、判通过，免得一拍跑三遍匹配、把工位记录记成 NG）
 inline constexpr int    kBvCandRangeOff    = -1;
-inline constexpr int    kBvCandIdle        = -2;
+inline constexpr int    kBvCandIdle        = -2;    // 20261031 ZJH 哨兵：待命，这一拍本节点不搜、判通过
 inline constexpr int    kBvCandMaskAll     = 31;    // 20261006 ZJH 候补启用位图「全启用」（位 0..4）
 // 20261006 ZJH P1-7 按品种切模板（用户 10-06 裁定，差异登记表 D-102）：节点参数 product 的取值。
 // −1 = 用顶层模板（画布手动编辑的那一套）；0..kBvMaxProductIndex = 用「品种模板」（参数 products）里这个品种的模板集
@@ -78,7 +78,7 @@ inline constexpr int    kBvMaxProductIndex = abi::bvproducts::kMaxProductIndex;
 // 4 位置、每品种模板 0 + 一个候补、每个模型 3–5 MB 时，上限 16 最坏约 1.5 GB，8 约减半；淘汰的品种再用到时重训一次（BV 样例尺寸 ≤10 ms，
 // 计入单帧上限），代价小。现场常切的品种超过 8 个时在画布上调大（差异登记表 R-036）
 inline constexpr int    kBvProductCacheDefault = 8;
-inline constexpr int    kBvProductCacheMax     = 64;
+inline constexpr int    kBvProductCacheMax     = 64;  // 20261031 ZJH 参数「productCacheMax」（已训练品种上限）允许填的最大值
 
 // 20261005 ZJH 错误号（BaseRoughSearchTool.cpp:3464-3547），数值原样复刻
 inline constexpr int kErrNone            = 0;     // 20261005 ZJH 无错
@@ -91,7 +91,7 @@ inline constexpr int kErrFixUntrained    = -22;   // 20261005 ZJH 固定位置�
 
 // 20261005 ZJH 「定位失败」错误号：按粗定位方式取（转灰失败、执行失败、0 结果都记它）
 inline int locateErrorOf(BvRoughMode mode) {
-    switch (mode) {
+    switch (mode) {  // 20261031 ZJH 三种方式各有自己的定位失败码
     case BvRoughMode::Geometry: return kErrGeoLocate;      // 20261005 ZJH 几何 −1
     case BvRoughMode::Region:   return kErrRegionLocate;   // 20261005 ZJH 区域 −11
     case BvRoughMode::Fixed:    return kErrFixLocate;      // 20261005 ZJH 固定点 −21
@@ -101,7 +101,7 @@ inline int locateErrorOf(BvRoughMode mode) {
 
 // 20261005 ZJH 「训练未成功」错误号：按粗定位方式取
 inline int untrainedErrorOf(BvRoughMode mode) {
-    switch (mode) {
+    switch (mode) {  // 20261031 ZJH 三种方式各有自己的训练未成功码
     case BvRoughMode::Geometry: return kErrGeoUntrained;      // 20261005 ZJH 几何 −2
     case BvRoughMode::Region:   return kErrRegionUntrained;   // 20261005 ZJH 区域 −12
     case BvRoughMode::Fixed:    return kErrFixUntrained;      // 20261005 ZJH 固定点 −22
@@ -112,7 +112,7 @@ inline int untrainedErrorOf(BvRoughMode mode) {
 // 20261005 ZJH 错误号的说明文字（BV 语言 1 的中文原文；英文界面经 resources/i18n/quartz_en.ts 给 BV 语言 0 的英文原文）。
 // 未知码拼一个空格（与 BV default 分支一致）
 inline QString errorTextOf(int nErr) {
-    switch (nErr) {
+    switch (nErr) {  // 20261031 ZJH 六个已知错误号各配一句说明
     case kErrGeoLocate:       return QCoreApplication::translate("BvRoughModel", "几何工具定位失败");         // 20261005 ZJH −1
     case kErrGeoUntrained:    return QCoreApplication::translate("BvRoughModel", "几何工具训练未成功");       // 20261005 ZJH −2
     case kErrRegionLocate:    return QCoreApplication::translate("BvRoughModel", "区域工具定位失败");         // 20261005 ZJH −11
@@ -313,6 +313,7 @@ inline QVector<int> sortByCoord(const QVector<QPointF>& vecPts, BvSortMethod met
     std::iota(vecIdx.begin(), vecIdx.end(), 0);             // 20261005 ZJH 0,1,2,…（原序）
     // 20261005 ZJH 按某一轴、某一方向比较两个下标：bX 真比 x、假比 y；升序 a<b，降序 a>b
     auto lessOn = [&vecPts](bool bX, BvSortOrder order) {
+        // 20261031 ZJH 交回比较器：按选定的轴与方向比两个下标所指的点
         return [&vecPts, bX, order](int a, int b) {
             const double dA = bX ? vecPts[a].x() : vecPts[a].y();   // 20261005 ZJH a 的坐标
             const double dB = bX ? vecPts[b].x() : vecPts[b].y();   // 20261005 ZJH b 的坐标
@@ -339,7 +340,7 @@ inline QVector<int> sortByCoord(const QVector<QPointF>& vecPts, BvSortMethod met
             nStart = nEnd;                                                                   // 20261005 ZJH 下一组
         }
     };
-    switch (method) {
+    switch (method) {  // 20261031 ZJH 按排序方法分派
     case BvSortMethod::XOnly:  std::stable_sort(vecIdx.begin(), vecIdx.end(), lessOn(true, orderX)); break;    // 20261005 ZJH 仅 X
     case BvSortMethod::YOnly:  std::stable_sort(vecIdx.begin(), vecIdx.end(), lessOn(false, orderY)); break;   // 20261005 ZJH 仅 Y
     case BvSortMethod::XThenY: twoLevel(true, orderX, orderY); break;                                           // 20261005 ZJH 先 X 后 Y
@@ -355,7 +356,7 @@ inline QVector<int> sortByCoord(const QVector<QPointF>& vecPts, BvSortMethod met
 // 20261005 ZJH 枚举 ↔ 参数里的字符串值。用字符串而不是 BV 的整数：方案 JSON 往返后整数会变成 double，
 // 枚举校验按 QVariant 相等比，字符串最稳（ParamSet::validate 的 Enum 分支）
 inline QString modeText(BvRoughMode m) {
-    switch (m) {
+    switch (m) {  // 20261031 ZJH 枚举换成参数里的字符串
     case BvRoughMode::Geometry: return QStringLiteral("geometry");   // 20261005 ZJH 几何
     case BvRoughMode::Region:   return QStringLiteral("region");     // 20261005 ZJH 区域
     case BvRoughMode::Fixed:    return QStringLiteral("fixed");      // 20261005 ZJH 固定点
@@ -371,7 +372,7 @@ inline bool modeFromText(const QString& s, BvRoughMode* pOut) {
 }
 // 20261005 ZJH 通道 → 字符串
 inline QString channelText(BvImageChannel c) {
-    switch (c) {
+    switch (c) {  // 20261031 ZJH 枚举换成参数里的字符串
     case BvImageChannel::Gray:  return QStringLiteral("gray");   // 20261005 ZJH 灰度公式
     case BvImageChannel::Red:   return QStringLiteral("r");      // 20261005 ZJH R
     case BvImageChannel::Green: return QStringLiteral("g");      // 20261005 ZJH G
@@ -404,7 +405,7 @@ inline int accuracyFromText(const QString& s) {
 inline QString fixedText(BvFixedPosMode m) { return m == BvFixedPosMode::ImageCenter ? QStringLiteral("center") : QStringLiteral("point"); }
 // 20261005 ZJH 排序方法 ↔ 字符串
 inline QString sortMethodText(BvSortMethod m) {
-    switch (m) {
+    switch (m) {  // 20261031 ZJH 枚举换成参数里的字符串
     case BvSortMethod::XOnly:  return QStringLiteral("x");    // 20261005 ZJH 仅 X
     case BvSortMethod::YOnly:  return QStringLiteral("y");    // 20261005 ZJH 仅 Y
     case BvSortMethod::XThenY: return QStringLiteral("xy");   // 20261005 ZJH 先 X 后 Y
@@ -417,6 +418,7 @@ inline QString sortOrderText(BvSortOrder o) { return o == BvSortOrder::Ascending
 
 // 20261005 ZJH 轴对齐框 ↔ 参数里的 rect1 {r1,c1,r2,c2}（与形状 / 灰度匹配同一种 ROI 写法，界面的框选编辑器认它）
 inline QVariantMap rectToRoi(const BvRect& r) {
+    // 20261031 ZJH 交回参数里的 rect1 写法：行对应 y、列对应 x
     return QVariantMap{{QStringLiteral("r1"), r.dY}, {QStringLiteral("c1"), r.dX},
                        {QStringLiteral("r2"), r.dY + r.dH}, {QStringLiteral("c2"), r.dX + r.dW}};   // 20261005 ZJH 左上 + 右下
 }
@@ -431,6 +433,7 @@ inline BvRect rectFromRoi(const QVariantMap& m) {
 }
 // 20261005 ZJH 仿射框 ↔ 参数里的 rect2 {row,col,phi,len1,len2}：phi = −XRotation（HALCON 逆时针为正）、半长 = 全长 / 2；斜切另存
 inline QVariantMap affineToRoi(const BvAffineRect& a) {
+    // 20261031 ZJH 交回参数里的 rect2 写法：BV 的 XRotation 取反成 HALCON 角、全长折成半长
     return QVariantMap{{QStringLiteral("row"), a.dCenterY}, {QStringLiteral("col"), a.dCenterX},
                        {QStringLiteral("phi"), -a.dXRotation},
                        {QStringLiteral("len1"), a.dXLength * 0.5}, {QStringLiteral("len2"), a.dYLength * 0.5}};   // 20261005 ZJH 中心、角、半长
@@ -499,10 +502,13 @@ inline bool templateFromParams(const QVariantMap& m, BvRoughTemplate* pOut, QStr
     BvRoughTemplate t;                                                                          // 20261005 ZJH 先填在局部，全部通过才交出
     // 20261005 ZJH 枚举键：值不在表内时 validate 已拒绝，这里认不出只可能是规格与本函数不同步——照样拒绝并点名
     if (!modeFromText(m.value(QStringLiteral("mode")).toString(), &t.mode)) {
+        // 20261031 ZJH 点名认不出的方式原文，调用方据此拒绝这次参数
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "粗定位方式认不出：%1").arg(m.value(QStringLiteral("mode")).toString());
         return false;                                                                           // 20261005 ZJH 拒绝
     }
+    // 20261031 ZJH 通道键同理：认不出就拒绝并点名
     if (!channelFromText(m.value(QStringLiteral("imageChannel")).toString(), &t.channel)) {
+        // 20261031 ZJH 点名认不出的通道原文
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "彩色转灰通道认不出：%1").arg(m.value(QStringLiteral("imageChannel")).toString());
         return false;                                                                           // 20261005 ZJH 拒绝
     }
@@ -518,11 +524,13 @@ inline bool templateFromParams(const QVariantMap& m, BvRoughTemplate* pOut, QStr
     t.dSecondY = m.value(QStringLiteral("secondPointY")).toDouble();                            // 20261005 ZJH 第二点 y
     // 20261005 ZJH 固定点两种模式：center = 图像中心，其余（point）= 任意点
     t.fixedPosMode = m.value(QStringLiteral("fixedPosMode")).toString() == QLatin1String("center") ? BvFixedPosMode::ImageCenter : BvFixedPosMode::AnyPoint;
+    // 20261031 ZJH 固定点第二点的模式，取值规则与上一行相同
     t.fixedPosMode2 = m.value(QStringLiteral("fixedPosMode2")).toString() == QLatin1String("center") ? BvFixedPosMode::ImageCenter : BvFixedPosMode::AnyPoint;
     t.nCoarseScale = m.value(QStringLiteral("coarseScale")).toInt();                            // 20261005 ZJH 最粗层
     t.nAccuracy = accuracyFromText(m.value(QStringLiteral("accuracy")).toString());             // 20261005 ZJH 精度
     // 20261005 ZJH 精度只认 1/2/4
     if (t.nAccuracy == 0) {
+        // 20261031 ZJH 点名认不出的精度原文
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "区域精度认不出：%1").arg(m.value(QStringLiteral("accuracy")).toString());
         return false;                                                                           // 20261005 ZJH 拒绝
     }
@@ -563,27 +571,32 @@ inline bool templateFromParams(const QVariantMap& m, BvRoughTemplate* pOut, QStr
     // ---- 20261005 ZJH 跨键校验（单键范围交给规格的 varMin/varMax 钳位；这里只拦组合不合法的）----
     // 20261005 ZJH 训练角：BV 界面「low>high → ±5」；Quartz 不静默改，直接拒绝并点名（F4：导入越界旧值要提示）
     if (t.dTrainAngleLow > t.dTrainAngleHigh) {
+        // 20261031 ZJH 写出两个角的原值，便于对照导入的旧配置
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "训练角下限 %1° 大于上限 %2°").arg(t.dTrainAngleLow).arg(t.dTrainAngleHigh);
         return false;                                                                           // 20261005 ZJH 拒绝
     }
     // 20261005 ZJH 几何搜索角同理
     if (t.dSearchAngleLow > t.dSearchAngleHigh) {
+        // 20261031 ZJH 写出搜索角上下限的原值
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "搜索角下限 %1° 大于上限 %2°").arg(t.dSearchAngleLow).arg(t.dSearchAngleHigh);
         return false;                                                                           // 20261005 ZJH 拒绝
     }
     // 20261005 ZJH 缩放下限不能大于上限
     if (t.dSizeLow > t.dSizeHigh) {
+        // 20261031 ZJH 写出缩放上下限的原值
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "缩放下限 %1 大于上限 %2").arg(t.dSizeLow).arg(t.dSizeHigh);
         return false;                                                                           // 20261005 ZJH 拒绝
     }
     // 20261005 ZJH 区域方式的训练框至少 4×4 像素（再小 HALCON 建不起相关模板，提前说清）
     if (t.mode == BvRoughMode::Region && (pixelize(t.patternRect).width() < 4 || pixelize(t.patternRect).height() < 4)) {
+        // 20261031 ZJH 写出像素化之后的宽高，即 HALCON 实际建模用的框
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "区域训练框太小（%1×%2）：至少 4×4 像素")
                               .arg(pixelize(t.patternRect).width()).arg(pixelize(t.patternRect).height());
         return false;                                                                           // 20261005 ZJH 拒绝
     }
     // 20261005 ZJH 几何方式的仿射框两个全长都要 ≥ 4
     if (t.mode == BvRoughMode::Geometry && (t.quickRect.dXLength < 4.0 || t.quickRect.dYLength < 4.0)) {
+        // 20261031 ZJH 写出两个全长，保留一位小数
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "几何训练框太小（%1×%2）：至少 4×4 像素")
                               .arg(t.quickRect.dXLength, 0, 'f', 1).arg(t.quickRect.dYLength, 0, 'f', 1);
         return false;                                                                           // 20261005 ZJH 拒绝
@@ -656,13 +669,13 @@ inline bool parseXmlTree(const QByteArray& baXml, BvXmlNode* pRoot, QString* pEr
     // 20261005 ZJH 逐个记号读到底。用 if 链不用 switch：TokenType 枚举项多，switch 漏项会触发 /w44062
     while (!xml.atEnd()) {
         const QXmlStreamReader::TokenType tok = xml.readNext();   // 20261005 ZJH 下一个记号
-        if (tok == QXmlStreamReader::StartElement) {
+        if (tok == QXmlStreamReader::StartElement) {               // 20261031 ZJH 开始标签：新建一个元素压栈
             BvXmlNode n;                                           // 20261005 ZJH 新元素
             n.strName = xml.name().toString();                     // 20261005 ZJH 元素名
             vecStack.push_back(n);                                 // 20261005 ZJH 入栈
-        } else if (tok == QXmlStreamReader::Characters) {
+        } else if (tok == QXmlStreamReader::Characters) {          // 20261031 ZJH 文本记号：累加到当前打开的元素
             if (!vecStack.isEmpty()) vecStack.last().strText += xml.text().toString();   // 20261005 ZJH 文本累加到栈顶元素
-        } else if (tok == QXmlStreamReader::EndElement) {
+        } else if (tok == QXmlStreamReader::EndElement) {          // 20261031 ZJH 结束标签：出栈，作根或挂到父元素下
             if (vecStack.isEmpty()) break;                         // 20261005 ZJH 不配对（语法错会在下面报）
             BvXmlNode n = vecStack.takeLast();                     // 20261005 ZJH 出栈
             n.strText = n.strText.trimmed();                       // 20261005 ZJH 去首尾空白
@@ -670,19 +683,20 @@ inline bool parseXmlTree(const QByteArray& baXml, BvXmlNode* pRoot, QString* pEr
             if (vecStack.isEmpty()) {
                 *pRoot = n;                                        // 20261005 ZJH 根
                 bHaveRoot = true;                                  // 20261005 ZJH 收齐
-            } else {
+            } else {  // 20261031 ZJH 栈里还有父元素
                 vecStack.last().vecKids.push_back(n);              // 20261005 ZJH 挂到父元素
             }
         }
     }
     // 20261005 ZJH XML 语法错：带行号报出来
     if (xml.hasError()) {
+        // 20261031 ZJH 带行号与解析器给的原因报出语法错
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "Model.xml 语法错（第 %1 行）：%2").arg(xml.lineNumber()).arg(xml.errorString());
         return false;                                              // 20261005 ZJH 失败
     }
     // 20261005 ZJH 没有任何元素
     if (!bHaveRoot) {
-        if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "Model.xml 没有根元素");
+        if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "Model.xml 没有根元素");  // 20261031 ZJH 空文档同样按失败报出
         return false;                                              // 20261005 ZJH 失败
     }
     return true;                                                   // 20261005 ZJH 成功
@@ -716,6 +730,7 @@ public:
         const double d = p->strText.toDouble(&bOk);                            // 20261005 ZJH 解析
         // 20261005 ZJH 不是数，或是 NaN / Inf：都不收
         if (!bOk || !std::isfinite(d)) {
+            // 20261031 ZJH 点名键路径与原文，攒进错误表、不在第一处就停
             lstErr << QCoreApplication::translate("BvRoughModel", "%1/%2 不是有限数值：「%3」").arg(strPath, QLatin1String(szName), p->strText);
             return 0.0;                                                        // 20261005 ZJH 记过错
         }
@@ -731,6 +746,7 @@ public:
         const double d = p->strText.toDouble(&bOk);                            // 20261005 ZJH 再按浮点读
         // 20261005 ZJH 浮点也不是、或超出 int：报错
         if (!bOk || !std::isfinite(d) || d > 2147483647.0 || d < -2147483648.0) {
+            // 20261031 ZJH 点名键路径与原文，攒进错误表
             lstErr << QCoreApplication::translate("BvRoughModel", "%1/%2 不是整数：「%3」").arg(strPath, QLatin1String(szName), p->strText);
             return 0;                                                          // 20261005 ZJH 记过错
         }
@@ -738,7 +754,7 @@ public:
     }
     // 20261005 ZJH 范围检查：越界记「BV 配置值越界」（不静默钳位，F4 / D-022 同口径）
     void range(double dValue, double dMin, double dMax, const QString& strKey) {
-        if (dValue < dMin || dValue > dMax)
+        if (dValue < dMin || dValue > dMax)  // 20261031 ZJH 超出闭区间才记一条，界内不作声
             lstErr << QCoreApplication::translate("BvRoughModel", "BV 配置值越界：%1 = %2，应在 [%3, %4]").arg(strKey).arg(dValue).arg(dMin).arg(dMax);
     }
 };
@@ -763,6 +779,7 @@ inline bool parseModelXml(const QByteArray& baXml, BvRoughTemplate* pOut, BvMode
     if (!parseXmlTree(baXml, &root, pErr)) return false;                       // 20261005 ZJH XML 本身坏了
     // 20261005 ZJH 根必须是 Config
     if (root.strName != QLatin1String("Config")) {
+        // 20261031 ZJH 报出实际的根元素名
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "Model.xml 的根元素是「%1」，应为 Config").arg(root.strName);
         return false;                                                          // 20261005 ZJH 失败
     }
@@ -774,7 +791,8 @@ inline bool parseModelXml(const QByteArray& baXml, BvRoughTemplate* pOut, BvMode
     // 20261005 ZJH 类型不对就别往下读了：键表各工具不同，读下去只会报一串无关的缺键
     // 20261007 ZJH P2-4a 支持的类型从 101 扩到 101 / 102 / 103 / 104 / 105 / 302
     if (rd.lstErr.isEmpty() && !isSupportedToolType(info.nToolType)) {
-        if (pErr) {
+        if (pErr) {  // 20261031 ZJH 调用方要原因才拼说明
+            // 20261031 ZJH 107 单独说明是 BV 的死代码，其余类型说明支持范围
             *pErr = info.nToolType == kBvToolType107
                 ? QCoreApplication::translate("BvRoughModel", "不支持的工具类型 107（二次粗定位，BV 里是死代码，QZ-05 拒绝加载）")
                 : QCoreApplication::translate("BvRoughModel", "不支持的工具类型 %1：BV 粗定位节点复刻 101 / 102 / 103 / 104 / 105 / 302，"
@@ -920,7 +938,7 @@ inline bool parseModelXml(const QByteArray& baXml, BvRoughTemplate* pOut, BvMode
         rd.lstErr << QCoreApplication::translate("BvRoughModel", "掩模模板（MaskEnable=1）暂不支持导入：Mask.bmp 的取值语义待现场样例核实（QF-08）");
     // 20261005 ZJH 有任何一条错误：一次全部报出
     if (!rd.lstErr.isEmpty()) {
-        if (pErr) *pErr = rd.lstErr.join(QCoreApplication::translate("BvRoughModel", "；"));
+        if (pErr) *pErr = rd.lstErr.join(QCoreApplication::translate("BvRoughModel", "；"));  // 20261031 ZJH 各条错误连成一条说明交给调用方
         return false;                                                          // 20261005 ZJH 加载失败
     }
     // ---- 20261005 ZJH 全部合法：枚举落位 ----
@@ -935,10 +953,10 @@ inline bool parseModelXml(const QByteArray& baXml, BvRoughTemplate* pOut, BvMode
     // 20261005 ZJH 几何 / 区域的搜索用的是训练结果 ModelX/Y（= GetPatternOrigin = 训练时的 ModelPoint）与 SecondModelX/Y（训练时存的界面第二点，
     // BaseRoughSearchTool.cpp:1735-1738、2303-2309）；固定点用的是正式界面参数 ModelPoint 与 SecondModelPoint（:2395-2396、:2418-2419）
     t.bModelPointCustom = true;                                                // 20261005 ZJH 导入一律用指定点
-    if (t.mode == BvRoughMode::Fixed) {
+    if (t.mode == BvRoughMode::Fixed) {  // 20261031 ZJH 固定点方式：取正式界面参数
         t.dModelX = dGuiModelX; t.dModelY = dGuiModelY;                        // 20261005 ZJH 固定点：界面参考点
         t.dSecondX = dGuiSecondX; t.dSecondY = dGuiSecondY;                    // 20261005 ZJH 固定点：界面第二点
-    } else {
+    } else {  // 20261031 ZJH 几何 / 区域方式：取训练结果里存的点
         t.dModelX = dResModelX; t.dModelY = dResModelY;                        // 20261005 ZJH 匹配：训练结果原点
         t.dSecondX = dResSecondX; t.dSecondY = dResSecondY;                    // 20261005 ZJH 匹配：训练时存的第二点
     }
@@ -948,6 +966,7 @@ inline bool parseModelXml(const QByteArray& baXml, BvRoughTemplate* pOut, BvMode
     if (pNotes && t.mode != BvRoughMode::Fixed
         && (std::abs(dGuiModelX - dResModelX) > 1e-6 || std::abs(dGuiModelY - dResModelY) > 1e-6
             || std::abs(dGuiSecondX - dResSecondX) > 1e-6 || std::abs(dGuiSecondY - dResSecondY) > 1e-6)) {
+        // 20261031 ZJH 照导，但提示运行时按训练结果取点
         *pNotes << QCoreApplication::translate("BvRoughModel", "界面参考点 / 第二点与训练结果不一致（拖过点没重训）：按 BV 运行态取训练结果的值");
     }
     // 20261005 ZJH 搜索框恰好是整幅相机图 = 整幅搜索（界面上不必画框）；否则只在框内搜索
@@ -955,13 +974,13 @@ inline bool parseModelXml(const QByteArray& baXml, BvRoughTemplate* pOut, BvMode
                     && std::abs(t.searchRect.dW - info.nCamWidth) < 1e-9 && std::abs(t.searchRect.dH - info.nCamHeight) < 1e-9;
     // 20261005 ZJH 需要告知的近似处（不阻止导入）
     if (pNotes) {
-        if (t.mode == BvRoughMode::Geometry)
+        if (t.mode == BvRoughMode::Geometry)  // 20261031 ZJH 几何方式：提示这是近似实现
             *pNotes << QCoreApplication::translate("BvRoughModel", "几何定位按 HALCON 形状模型近似实现（Grau / NoiseThre / LengthThre 近似映射），须用现场图回归（S-TL-14）");
-        if (t.mode == BvRoughMode::Geometry && std::abs(t.quickRect.dSkew) > 1e-9)
+        if (t.mode == BvRoughMode::Geometry && std::abs(t.quickRect.dSkew) > 1e-9)  // 20261031 ZJH 几何训练框带斜切：提示按 0 近似
             *pNotes << QCoreApplication::translate("BvRoughModel", "几何训练框斜切 %1 rad 按 0 近似").arg(t.quickRect.dSkew);
-        if (t.mode == BvRoughMode::Region && t.nCycleNumber != 1)
+        if (t.mode == BvRoughMode::Region && t.nCycleNumber != 1)                   // 20261031 ZJH 区域方式且对称周期不是 1：提示按结果角折叠近似
             *pNotes << QCoreApplication::translate("BvRoughModel", "区域旋转对称周期 %1：按结果角折叠近似（HALCON 无对应项）").arg(t.nCycleNumber);
-        if (t.bSharpEnable)
+        if (t.bSharpEnable)  // 20261031 ZJH 开了清晰度复核：提示比值阈值要按现场图重标
             *pNotes << QCoreApplication::translate("BvRoughModel", "清晰度复核已开：Quartz 自写清晰度量（Sobel 均值），比值阈值 %1 须按现场图重标（QZ-10）").arg(t.dSharpThre);
     }
     *pOut = t;                                                                 // 20261005 ZJH 交出模板
@@ -977,18 +996,21 @@ inline bool loadModelDir(const QString& strDir, BvRoughTemplate* pOut, BvModelXm
     const QDir dir(strDir);                                                    // 20261005 ZJH 模板目录
     // 20261005 ZJH 目录不存在（BV GetSearchToolTypeFromFile 同样返回 −1）
     if (!dir.exists()) {
+        // 20261031 ZJH 点名不存在的目录，按本机分隔符写
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "模板目录不存在：%1").arg(QDir::toNativeSeparators(strDir));
         return false;                                                          // 20261005 ZJH 失败
     }
     QFile fXml(dir.filePath(QStringLiteral("Model.xml")));                     // 20261005 ZJH Model.xml
     // 20261005 ZJH 读不了
     if (!fXml.open(QIODevice::ReadOnly)) {
+        // 20261031 ZJH 点名打不开的 Model.xml
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "读不了 Model.xml：%1").arg(QDir::toNativeSeparators(fXml.fileName()));
         return false;                                                          // 20261005 ZJH 失败
     }
     const QString strBmp = dir.filePath(QStringLiteral("Model.bmp"));          // 20261005 ZJH 训练图
     // 20261005 ZJH Model.bmp 必需（BaseRoughSearchTool.cpp:2831-2840：读不到即加载失败，固定点也要）
     if (!QFileInfo::exists(strBmp)) {
+        // 20261031 ZJH 点名缺的 Model.bmp
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "缺 Model.bmp：%1").arg(QDir::toNativeSeparators(strBmp));
         return false;                                                          // 20261005 ZJH 失败
     }
@@ -996,6 +1018,7 @@ inline bool loadModelDir(const QString& strDir, BvRoughTemplate* pOut, BvModelXm
     QString strErr;                                                            // 20261005 ZJH 解析错误
     // 20261005 ZJH 解析 XML，错误前面带上文件名
     if (!parseModelXml(fXml.readAll(), &t, pInfo, pNotes, &strErr)) {
+        // 20261031 ZJH 文件名在前、解析失败的原因在后
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "%1：%2").arg(QDir::toNativeSeparators(fXml.fileName()), strErr);
         return false;                                                          // 20261005 ZJH 失败
     }
@@ -1003,7 +1026,9 @@ inline bool loadModelDir(const QString& strDir, BvRoughTemplate* pOut, BvModelXm
     //（BaseRoughRectSearchTool.cpp:9236-9265，检查训练标志只在这里置真）。内容是 sv 私有格式，Quartz 不读——检查模型照样由 Model.bmp 重训
     //（BV 训检查模型用的也是这张训练图，没有 Model1.bmp，同文件 3382 / 3530 行）；这里只照 BV 要求它在，缺了按不可用、点名（差异登记表 D-181）
     const QString strCheckFile = requiredCheckModelFile(t);                    // 20261007 ZJH 要不要检查模型文件
+    // 20261031 ZJH 要检查模型文件却不在：整份模板按不可用拒绝
     if (!strCheckFile.isEmpty() && !QFileInfo::exists(dir.filePath(strCheckFile))) {
+        // 20261031 ZJH 拼出缺哪个文件、它应在的完整路径
         if (pErr) *pErr = QCoreApplication::translate("BvRoughModel", "105 检查工具开着而缺 %1（BV 加载此模板会失败）：%2")
                               .arg(strCheckFile, QDir::toNativeSeparators(dir.filePath(strCheckFile)));   // 20261007 ZJH 点名文件
         return false;                                                          // 20261007 ZJH 失败

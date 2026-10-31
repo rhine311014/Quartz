@@ -17,9 +17,10 @@ enum class LinkState { Offline, Connecting, Connected };
 // 20260913 ZJH 状态名，日志与界面共用一份，避免两处各写一套中文对不上
 const char* linkStateName(LinkState state);
 
+// 20261031 ZJH 传输接口：只管把字节送出去、收回来，不认识报文格式，实现类的 socket 只在通道线程里用
 class ITransport {
 public:
-    virtual ~ITransport() = default;
+    virtual ~ITransport() = default;  // 20261031 ZJH 虚析构：通道经基类指针持有并销毁具体传输
 
     // 20260913 ZJH 同步连。已经开着时必须幂等返回 true；失败必须写 pErr（调用方要把原因上屏）
     virtual bool open(QString* pErr) = 0;
@@ -27,9 +28,9 @@ public:
     // 20260913 ZJH 幂等：没开过、开过又关过，都不许崩
     virtual void close() = 0;
 
-    virtual bool isOpen() const = 0;
+    virtual bool isOpen() const = 0;  // 20261031 ZJH 链路此刻是否打开可用
 
-    virtual LinkState state() const = 0;
+    virtual LinkState state() const = 0;  // 20261031 ZJH 当前链路状态，三档含义见上面的枚举说明
 
     // 20260913 ZJH 把 data 全部写出去才算成功。部分写出后超时算失败——半条报文比不发更糟，
     // PLC 那边会拿它去凑下一帧的头

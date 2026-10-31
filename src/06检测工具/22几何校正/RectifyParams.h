@@ -26,42 +26,43 @@ namespace quartz::tools {
 // 同一套像素口径），于是圆环中心会跟着零件走，裁剪框也会跟着走。
 class RectifyParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表（静态，只建一次）
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 校验后写进成员，拒绝时一个字都不改
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 参数写成方案文件的 JSON
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从方案 JSON 装回（走 fromSet 校验）
 
-    QString imageFrom() const { return m_strImageFrom; }
-    QString mode() const { return m_strMode; }
-    QString interpolation() const { return m_strInterpolation; }
+    QString imageFrom() const { return m_strImageFrom; }  // 20261031 ZJH 输入图键（节点名.字段）
+    QString mode() const { return m_strMode; }            // 20261031 ZJH 校正方式：align / polar / crop / calib
+    QString interpolation() const { return m_strInterpolation; }  // 20261031 ZJH 重采样插值方式
     // polar
     double  centerRow() const { return m_dCenterRow; }
-    double  centerCol() const { return m_dCenterCol; }
-    double  radiusStart() const { return m_dRadiusStart; }
-    double  radiusEnd() const { return m_dRadiusEnd; }
-    double  angleStartDeg() const { return m_dAngleStartDeg; }
-    double  angleEndDeg() const { return m_dAngleEndDeg; }
-    int     outWidth() const { return m_nOutWidth; }
-    int     outHeight() const { return m_nOutHeight; }
+    double  centerCol() const { return m_dCenterCol; }            // 20261031 ZJH 圆心列（参考坐标系）
+    double  radiusStart() const { return m_dRadiusStart; }        // 20261031 ZJH 展开带内半径（px）
+    double  radiusEnd() const { return m_dRadiusEnd; }            // 20261031 ZJH 展开带外半径（px）
+    double  angleStartDeg() const { return m_dAngleStartDeg; }    // 20261031 ZJH 起始角（度）
+    double  angleEndDeg() const { return m_dAngleEndDeg; }        // 20261031 ZJH 终止角（度）
+    int     outWidth() const { return m_nOutWidth; }              // 20261031 ZJH 展开图宽（横轴是角度）
+    int     outHeight() const { return m_nOutHeight; }            // 20261031 ZJH 展开图高（纵轴是半径）
     // crop
     double  cropR1() const { return m_dCropR1; }
-    double  cropC1() const { return m_dCropC1; }
-    double  cropR2() const { return m_dCropR2; }
-    double  cropC2() const { return m_dCropC2; }
+    double  cropC1() const { return m_dCropC1; }                  // 20261031 ZJH 裁剪框左上角列
+    double  cropR2() const { return m_dCropR2; }                  // 20261031 ZJH 裁剪框右下角行
+    double  cropC2() const { return m_dCropC2; }                  // 20261031 ZJH 裁剪框右下角列
     // 20260913 ZJH 裁剪后是否再缩放到 outWidth×outHeight；0 = 不缩放，保持裁出来的原尺寸
     int     cropOutWidth() const { return m_nCropOutWidth; }
-    int     cropOutHeight() const { return m_nCropOutHeight; }
+    int     cropOutHeight() const { return m_nCropOutHeight; }    // 20261031 ZJH 缩放输出高（0 = 不缩放）
 
 private:
-    QString m_strImageFrom = QStringLiteral("图像源.image");
-    QString m_strMode = QStringLiteral("align");
-    QString m_strInterpolation = QStringLiteral("bilinear");
-    double  m_dCenterRow = 256.0, m_dCenterCol = 256.0;
-    double  m_dRadiusStart = 40.0, m_dRadiusEnd = 100.0;
-    double  m_dAngleStartDeg = 0.0, m_dAngleEndDeg = 360.0;
-    int     m_nOutWidth = 720, m_nOutHeight = 120;
+    QString m_strImageFrom = QStringLiteral("图像源.image");         // 20261031 ZJH 缺省读图像源节点的图
+    QString m_strMode = QStringLiteral("align");                  // 20261031 ZJH 缺省摆正
+    QString m_strInterpolation = QStringLiteral("bilinear");      // 20261031 ZJH 缺省双线性插值
+    double  m_dCenterRow = 256.0, m_dCenterCol = 256.0;           // 20261031 ZJH 圆心缺省 (256, 256)
+    double  m_dRadiusStart = 40.0, m_dRadiusEnd = 100.0;          // 20261031 ZJH 展开带缺省 40–100 px
+    double  m_dAngleStartDeg = 0.0, m_dAngleEndDeg = 360.0;       // 20261031 ZJH 缺省整圈 0–360 度
+    int     m_nOutWidth = 720, m_nOutHeight = 120;                // 20261031 ZJH 展开图缺省 720×120（每 0.5 度一列）
+    // 20261031 ZJH 裁剪框缺省 (0,0)–(200,200)
     double  m_dCropR1 = 0.0, m_dCropC1 = 0.0, m_dCropR2 = 200.0, m_dCropC2 = 200.0;
-    int     m_nCropOutWidth = 0, m_nCropOutHeight = 0;
+    int     m_nCropOutWidth = 0, m_nCropOutHeight = 0;            // 20261031 ZJH 缺省不缩放
 };
 
 }   // namespace quartz::tools

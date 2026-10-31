@@ -60,15 +60,15 @@ struct BvProductCache {
 class BvRoughLocateTool : public abi::ITool {
 public:
     static QString staticTypeName() { return QStringLiteral("BvRoughLocate"); }   // 20261005 ZJH 进方案与参数签名，定了不改
-    QString typeName() const override { return staticTypeName(); }
+    QString typeName() const override { return staticTypeName(); }                // 20261031 ZJH 实例上取类型名，与静态的同值
     // 20261005 ZJH 显示名带「BV」：复刻件，与 Quartz 自己的轮廓 / 灰度匹配区分开（脚手架按「粗定位」起的目录名 48粗定位，见 ToolCatalog 登记处注释）
     QString displayName() const override { return QStringLiteral("BV 粗定位"); }
-    QString category() const override { return QStringLiteral("定位"); }
-    const QVector<abi::ParamSpec>& paramSpecs() const override { return BvRoughLocateParams::specs(); }
-    QVector<abi::FieldDesc> outputFields() const override;
-    bool applyParams(const abi::ParamSet& params, QString* pErr) override;
-    abi::ToolStatus run(abi::ToolContext& ctx) override;
-    void save(QJsonObject& o) const override { m_params.toJson(o); }
+    QString category() const override { return QStringLiteral("定位"); }            // 20261031 ZJH 分类串，左栏分组由工具目录另定
+    const QVector<abi::ParamSpec>& paramSpecs() const override { return BvRoughLocateParams::specs(); }  // 20261031 ZJH 参数规格表，界面按它生成编辑控件
+    QVector<abi::FieldDesc> outputFields() const override;                        // 20261031 ZJH 声明输出字段
+    bool applyParams(const abi::ParamSet& params, QString* pErr) override;        // 20261031 ZJH 装参数：只重训训练输入变了的模板
+    abi::ToolStatus run(abi::ToolContext& ctx) override;  // 20261031 ZJH 每帧运行：按候补逐个找，写出结果
+    void save(QJsonObject& o) const override { m_params.toJson(o); }              // 20261031 ZJH 存盘：参数写成 JSON
     // 20261006 ZJH P1-7 读回参数时品种缓存一并作废（品种模板可能整份换了；下次用到时按需重训）
     void load(const QJsonObject& o) override {
         m_params.fromJson(o);        // 20261005 ZJH 读回参数

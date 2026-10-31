@@ -66,7 +66,7 @@ inline bool applyRotateMirror(const HalconCpp::HImage& hoIn, BvRotation rotation
         *pOut = hoIn;                        // 20261007 ZJH 引用计数共享
         return true;                         // 20261007 ZJH 成功
     }
-    try {
+    try {  // 20261031 ZJH 旋转 / 镜像算子可能抛 HALCON 异常，统一在下面接住
         // 20261007 ZJH 不转置：只有翻转（两种都翻 = 转 180）
         if (!d.bTranspose) {
             if (d.bFlipRows && d.bFlipCols) *pOut = hoIn.RotateImage(180.0, "constant");   // 20261007 ZJH 上下 + 左右 = 转 180（一遍）
@@ -77,15 +77,15 @@ inline bool applyRotateMirror(const HalconCpp::HImage& hoIn, BvRotation rotation
         // 20261007 ZJH 转置之后上下翻 = 逆时针转 90（BV 90°）；转置之后左右翻 = 转 270
         if (d.bFlipRows && !d.bFlipCols) {
             *pOut = hoIn.RotateImage(90.0, "constant");                                   // 20261007 ZJH 转 90（一遍）
-        } else if (!d.bFlipRows && d.bFlipCols) {
+        } else if (!d.bFlipRows && d.bFlipCols) {  // 20261031 ZJH 转置后只左右翻 = 转 270
             *pOut = hoIn.RotateImage(270.0, "constant");                                  // 20261007 ZJH 转 270（一遍）
-        } else if (d.bFlipRows && d.bFlipCols) {
+        } else if (d.bFlipRows && d.bFlipCols) {  // 20261031 ZJH 转置后上下、左右都翻 = 反转置
             *pOut = hoIn.RotateImage(90.0, "constant").MirrorImage("column");             // 20261007 ZJH 反转置 = 转 90 再左右翻（两遍）
-        } else {
+        } else {  // 20261031 ZJH 只转置、不翻
             *pOut = hoIn.RotateImage(90.0, "constant").MirrorImage("row");                // 20261007 ZJH 纯转置 = 转 90 再上下翻（两遍，比 diagonal 快）
         }
         return true;                                                                      // 20261007 ZJH 成功
-    } catch (HalconCpp::HException& e) {
+    } catch (HalconCpp::HException& e) {                     // 20261031 ZJH 旋转或镜像算子抛了异常
         // 20261007 ZJH HALCON 异常不外抛：转成说明
         if (pErr) *pErr = QCoreApplication::translate("BvImageTransfer", "图像旋转 / 镜像失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;                                        // 20261007 ZJH 失败
@@ -94,7 +94,7 @@ inline bool applyRotateMirror(const HalconCpp::HImage& hoIn, BvRotation rotation
 
 // 20261007 ZJH HALCON cfa_to_rgb 的排列名（= 首行前两个像素，与 BV epBayerType 同义）
 inline const char* cfaTypeOf(BvBayer b) {
-    switch (b) {
+    switch (b) {  // 20261031 ZJH 按排列枚举换成 HALCON 的排列名
     case BvBayer::RG: return "bayer_rg";   // 20261007 ZJH 首行 R G
     case BvBayer::GB: return "bayer_gb";   // 20261007 ZJH 首行 G B
     case BvBayer::GR: return "bayer_gr";   // 20261007 ZJH 首行 G R
@@ -116,7 +116,7 @@ inline bool applyBayer(const HalconCpp::HImage& hoIn, BvBayer bayer, HalconCpp::
         *pOut = hoIn;                    // 20261007 ZJH 共享
         return true;                     // 20261007 ZJH 成功
     }
-    try {
+    try {  // 20261031 ZJH 读通道数、像素类型与去马赛克都可能抛 HALCON 异常
         const Hlong nChannels = hoIn.CountChannels()[0].L();   // 20261007 ZJH 通道数
         // 20261007 ZJH 已是彩色：上游解过了，原样
         if (nChannels != 1) {
@@ -126,13 +126,14 @@ inline bool applyBayer(const HalconCpp::HImage& hoIn, BvBayer bayer, HalconCpp::
         const QString strType = QString::fromUtf8(hoIn.GetImageType()[0].S().Text());   // 20261007 ZJH 像素类型
         // 20261007 ZJH 只收 8 位
         if (strType != QLatin1String("byte")) {
+            // 20261031 ZJH 报出这张图的实际像素类型，便于现场核对相机像素格式
             if (pErr) *pErr = QCoreApplication::translate("BvImageTransfer", "Bayer 去马赛克只收 8 位单通道图，这张是 %1").arg(strType);
             return false;                                      // 20261007 ZJH 失败
         }
         *pOut = hoIn.CfaToRgb(cfaTypeOf(bayer), "bilinear");   // 20261007 ZJH 双线性插值去马赛克
         if (pbApplied) *pbApplied = true;                      // 20261007 ZJH 解了
         return true;                                           // 20261007 ZJH 成功
-    } catch (HalconCpp::HException& e) {
+    } catch (HalconCpp::HException& e) {                       // 20261031 ZJH 读图属性或去马赛克抛了异常
         // 20261007 ZJH HALCON 异常不外抛
         if (pErr) *pErr = QCoreApplication::translate("BvImageTransfer", "Bayer 去马赛克失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;                                          // 20261007 ZJH 失败
@@ -144,22 +145,22 @@ inline bool applyBayer(const HalconCpp::HImage& hoIn, BvBayer bayer, HalconCpp::
 // 对角线方向约定（BV 闭源，【近似】）：45° = 屏幕上的「/」（右上—左下），135° = 「\」（左上—右下）
 inline HalconCpp::HImage structElementOf(BvMorphStruct st, int nCoreWidth, int nCoreHeight) {
     HalconCpp::HImage hoSe;                                  // 20261007 ZJH 结构元图
-    switch (st) {
-    case BvMorphStruct::HLine:
+    switch (st) {  // 20261031 ZJH 按结构元种类生成，前四种直接交回
+    case BvMorphStruct::HLine:  // 20261031 ZJH 横线结构元
         hoSe.GenImageConst("byte", 3, 1);                    // 20261007 ZJH 1 行 3 列横线
         return hoSe;                                         // 20261007 ZJH 交回
-    case BvMorphStruct::VLine:
+    case BvMorphStruct::VLine:  // 20261031 ZJH 竖线结构元
         hoSe.GenImageConst("byte", 1, 3);                    // 20261007 ZJH 3 行 1 列竖线
         return hoSe;                                         // 20261007 ZJH 交回
-    case BvMorphStruct::Square:
+    case BvMorphStruct::Square:  // 20261031 ZJH 3×3 方形结构元
         hoSe.GenImageConst("byte", 3, 3);                    // 20261007 ZJH 3×3 正方形
         return hoSe;                                         // 20261007 ZJH 交回
-    case BvMorphStruct::Custom:
+    case BvMorphStruct::Custom:  // 20261031 ZJH 自定义宽高的满矩形结构元
         hoSe.GenImageConst("byte", static_cast<Hlong>(nCoreWidth), static_cast<Hlong>(nCoreHeight));   // 20261007 ZJH 自定义 W×H 全集（BV 全 255 掩模）
         return hoSe;                                         // 20261007 ZJH 交回
-    case BvMorphStruct::Diag45:
-    case BvMorphStruct::Diag135:
-    case BvMorphStruct::Diamond:
+    case BvMorphStruct::Diag45:  // 20261031 ZJH 45 度对角线（右上到左下）
+    case BvMorphStruct::Diag135:  // 20261031 ZJH 135 度对角线（左上到右下）
+    case BvMorphStruct::Diamond:  // 20261031 ZJH 菱形（中心加上下左右四邻）
         break;                                               // 20261007 ZJH 这三种要在 3×3 上削定义域：往下做
     }
     hoSe.GenImageConst("byte", 3, 3);                        // 20261007 ZJH 3×3 底图（原点 (1,1)）
@@ -170,11 +171,11 @@ inline HalconCpp::HImage structElementOf(BvMorphStruct st, int nCoreWidth, int n
     static const Hlong s_anDiamondRows[] = {0, 1, 1, 1, 2};  // 20261007 ZJH 菱形（十字）的行：中心 + 4 邻
     static const Hlong s_anDiamondCols[] = {1, 0, 1, 2, 1};  // 20261007 ZJH 菱形的列
     HalconCpp::HRegion hoDom;                                // 20261007 ZJH 定义域
-    if (st == BvMorphStruct::Diag45) {
+    if (st == BvMorphStruct::Diag45) {                       // 20261031 ZJH 45 度对角线：只留「/」上的三个点
         hoDom.GenRegionPoints(HalconCpp::HTuple(s_anDiag45Rows, 3), HalconCpp::HTuple(s_anDiag45Cols, 3));     // 20261007 ZJH 「/」
-    } else if (st == BvMorphStruct::Diag135) {
+    } else if (st == BvMorphStruct::Diag135) {               // 20261031 ZJH 135 度对角线：只留主对角线上的三个点
         hoDom.GenRegionPoints(HalconCpp::HTuple(s_anDiag135Rows, 3), HalconCpp::HTuple(s_anDiag135Cols, 3));   // 20261007 ZJH 「\」
-    } else {
+    } else {  // 20261031 ZJH 余下只有菱形：中心加四邻五个点
         hoDom.GenRegionPoints(HalconCpp::HTuple(s_anDiamondRows, 5), HalconCpp::HTuple(s_anDiamondCols, 5));   // 20261007 ZJH 菱形
     }
     return hoSe.ReduceDomain(hoDom);                         // 20261007 ZJH 交回削过定义域的结构元
@@ -193,7 +194,7 @@ inline bool applyMorph(const HalconCpp::HImage& hoIn, const BvImageTransfer& t, 
         *pOut = hoIn;                    // 20261007 ZJH 共享
         return true;                     // 20261007 ZJH 成功
     }
-    try {
+    try {  // 20261031 ZJH 读图属性与形态学算子都可能抛 HALCON 异常
         const Hlong nChannels = hoIn.CountChannels()[0].L();                              // 20261007 ZJH 通道数
         const QString strType = QString::fromUtf8(hoIn.GetImageType()[0].S().Text());     // 20261007 ZJH 像素类型
         // 20261007 ZJH 不是 8 位单通道：跳过（BV 同样不报错）
@@ -233,33 +234,33 @@ inline bool applyMorph(const HalconCpp::HImage& hoIn, const BvImageTransfer& t, 
         // 差值（顶帽、梯度）按 8 位截断到 [0, 255]：对角线结构元的开 / 闭在图边不保证 ≤ / ≥ 原图，负值截成 0（sub_image 的 byte 语义）
         switch (t.morphType) {
         case BvMorphType::Erode:                                                            // 20261007 ZJH 0 腐蚀 = 窗口最小
-            *pOut = hoIn.GrayErosion(hoSe);
+            *pOut = hoIn.GrayErosion(hoSe);  // 20261031 ZJH 按结构元做灰度腐蚀
             break;
         case BvMorphType::Dilate:                                                           // 20261007 ZJH 1 膨胀 = 窗口最大
-            *pOut = hoIn.GrayDilation(hoSe);
+            *pOut = hoIn.GrayDilation(hoSe);  // 20261031 ZJH 按结构元做灰度膨胀
             break;
         case BvMorphType::Open:                                                             // 20261007 ZJH 2 开 = 先腐蚀后膨胀
-            *pOut = hoIn.GrayErosion(hoSe).GrayDilation(hoSe);
+            *pOut = hoIn.GrayErosion(hoSe).GrayDilation(hoSe);  // 20261031 ZJH 先腐蚀再膨胀，逐步搭出开运算
             break;
         case BvMorphType::Close:                                                            // 20261007 ZJH 3 闭 = 先膨胀后腐蚀
-            *pOut = hoIn.GrayDilation(hoSe).GrayErosion(hoSe);
+            *pOut = hoIn.GrayDilation(hoSe).GrayErosion(hoSe);  // 20261031 ZJH 先膨胀再腐蚀，逐步搭出闭运算
             break;
         case BvMorphType::WhiteTophat:                                                      // 20261007 ZJH 4 白顶帽 = 原图 − 开（截到 ≥0）
-            *pOut = hoIn.SubImage(hoIn.GrayErosion(hoSe).GrayDilation(hoSe), 1.0, 0.0);
+            *pOut = hoIn.SubImage(hoIn.GrayErosion(hoSe).GrayDilation(hoSe), 1.0, 0.0);     // 20261031 ZJH 原图减开运算结果，比例 1、偏移 0
             break;
         case BvMorphType::BlackTophat:                                                      // 20261007 ZJH 5 黑顶帽 = 闭 − 原图（截到 ≥0）
-            *pOut = hoIn.GrayDilation(hoSe).GrayErosion(hoSe).SubImage(hoIn, 1.0, 0.0);
+            *pOut = hoIn.GrayDilation(hoSe).GrayErosion(hoSe).SubImage(hoIn, 1.0, 0.0);     // 20261031 ZJH 闭运算结果减原图，比例 1、偏移 0
             break;
         case BvMorphType::Gradient:                                                         // 20261007 ZJH 6 形态梯度 = 膨胀 − 腐蚀（恒 ≥0）
-            *pOut = hoIn.GrayDilation(hoSe).SubImage(hoIn.GrayErosion(hoSe), 1.0, 0.0);
+            *pOut = hoIn.GrayDilation(hoSe).SubImage(hoIn.GrayErosion(hoSe), 1.0, 0.0);     // 20261031 ZJH 膨胀图减腐蚀图，比例 1、偏移 0
             break;
         case BvMorphType::Median:                                                           // 20261007 ZJH 7 中值：上面已处理，这里不可达
-            *pOut = hoIn;
+            *pOut = hoIn;  // 20261031 ZJH 防御性兜底：原样交回
             break;
         }
         if (pbApplied) *pbApplied = true;                                                  // 20261007 ZJH 做了
         return true;                                                                       // 20261007 ZJH 成功
-    } catch (HalconCpp::HException& e) {
+    } catch (HalconCpp::HException& e) {  // 20261031 ZJH 形态学算子或读图属性抛了异常
         // 20261007 ZJH HALCON 异常不外抛
         if (pErr) *pErr = QCoreApplication::translate("BvImageTransfer", "形态学预处理失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;                                                                      // 20261007 ZJH 失败
@@ -271,12 +272,12 @@ inline bool applyMorph(const HalconCpp::HImage& hoIn, const BvImageTransfer& t, 
 // pSrcSize（可空）写原图图幅（叠加回映用）。失败返回假并写原因（Gamma 非 8 位、Bayer 非 8 位、HALCON 异常）
 inline bool applyImageTransfer(const HalconCpp::HImage& hoIn, const BvImageTransfer& t, double dGamma, HalconCpp::HImage* pOut, QSize* pSrcSize,
                                QString* pErr) {
-    try {
+    try {  // 20261031 ZJH 只包住读图幅：未初始化的图会在这里抛
         Hlong nW = 0;                                           // 20261007 ZJH 原图宽
         Hlong nH = 0;                                           // 20261007 ZJH 原图高
         hoIn.GetImageSize(&nW, &nH);                            // 20261007 ZJH 读图幅（未初始化的图在这里抛）
         if (pSrcSize) *pSrcSize = QSize(static_cast<int>(nW), static_cast<int>(nH));   // 20261007 ZJH 图幅远小于 2^31，收窄安全
-    } catch (HalconCpp::HException& e) {
+    } catch (HalconCpp::HException& e) {                        // 20261031 ZJH 读图幅失败：这张图没有像素
         // 20261007 ZJH 没有像素的图
         if (pErr) *pErr = QCoreApplication::translate("BvImageTransfer", "输入图读不出图幅：%1").arg(QString::fromUtf8(e.ErrorMessage().Text()));
         return false;                                           // 20261007 ZJH 失败

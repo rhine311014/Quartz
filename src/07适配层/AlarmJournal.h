@@ -19,13 +19,14 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 报警台账落盘：按天的 JSON 行文件，后台线程写，开机可恢复未确认的报警
 class AlarmJournal {
 public:
     // 20261021 ZJH strDir = 文件目录（组合根给 <logs>/alarms）；nRetainDays = 文件留几天（缺省 90）
     explicit AlarmJournal(const QString& strDir, int nRetainDays = 90);
-    ~AlarmJournal();
-    AlarmJournal(const AlarmJournal&) = delete;
-    AlarmJournal& operator=(const AlarmJournal&) = delete;
+    ~AlarmJournal();  // 20261031 ZJH 析构：排空写完再停写线程
+    AlarmJournal(const AlarmJournal&) = delete;  // 20261031 ZJH 持有写线程，禁止拷贝
+    AlarmJournal& operator=(const AlarmJournal&) = delete;  // 20261031 ZJH 禁止拷贝赋值
 
     // 20261021 ZJH 建目录、删过期文件、起写线程。失败（目录建不了）返回假并写原因——报警照常进内存台账，只是不落盘
     bool start(QString* pErr);
@@ -50,6 +51,7 @@ public:
 private:
     void pruneOld(const QDate& dateToday);   // 20261021 ZJH 删超过保留天数的文件（开机一次、之后每跨一天一次）
     QDate m_dateLastPrune;                    // 20261021 ZJH 上一次删过期文件是哪一天（只在调 record 的那条线程上读写：主线程）
+    // 20261031 ZJH 交给写线程的一行：写到哪个文件、写什么
     struct Line {
         QString    strFile;    // 20261021 ZJH 写进哪个文件
         QByteArray baLine;     // 20261021 ZJH 一行（不含换行）

@@ -27,6 +27,7 @@ namespace {
 // 多参数 arg 一次替换：相机名里就算带「%2」也不会被下一个 arg 吃掉
 QString frameIdentity(const abi::Frame* pFrame) {
     if (!pFrame) return QStringLiteral("|0|0|0");   // 与全零元数据那一串相同
+    // 20261031 ZJH 相机名、帧号、时间戳、件号用竖线连成一串
     return QStringLiteral("%1|%2|%3|%4").arg(pFrame->strCamera, QString::number(pFrame->nFrameId), QString::number(pFrame->nTsUs),
                                              QString::number(pFrame->nPartNo));
 }
@@ -40,6 +41,7 @@ QString frameIdentity(const abi::Frame* pFrame) {
 class LocalFlowRunnerWorker : public QObject {
     Q_OBJECT
 public:
+    // 20261031 ZJH 构造：只记住算子注册表，实例等第一次跑时再建
     explicit LocalFlowRunnerWorker(const vision::ToolRegistry& registry) : m_registry(registry) {}
     LocalRunResult runImpl(const LocalRunRequest& req);   // 20260908 ZJH 真正干活：runSync 与 start() 的异步路径共用同一份实现
     // 20260909 ZJH 修复轮1 M4：跑 + 上报都收在这个成员函数里自己做——runImpl 算完（含异常兜底，见 .cpp 实现）
@@ -52,9 +54,9 @@ public:
     // 但能让"这个节点跑完之后"的剩余节点不再继续跑，把析构 wait() 的等待上限从"整条流程剩余部分"缩到"当前这一个节点"
     void requestStop() { m_bStop.store(true); }
 signals:
-    void done(const quartz::ui::LocalRunResult& result);
+    void done(const quartz::ui::LocalRunResult& result);  // 20261031 ZJH 一轮跑完（含失败），带这一轮的结果
 private:
-    const vision::ToolRegistry&           m_registry;
+    const vision::ToolRegistry&           m_registry;     // 20261031 ZJH 算子注册表（建实例用）
     std::unique_ptr<vision::FlowInstance> m_pInst;        // 20260908 ZJH 当前缓存的实例；拓扑变了整份换掉，不修修补补
     QString                               m_strInstKey;   // 20260908 ZJH m_pInst 对应的拓扑键（topologyKey 的结果），判断要不要重建
     // 20260918 ZJH 用户 09-18「单个节点运行」：上一轮的结果表整份留着，单跑时当上游的输入。
@@ -64,7 +66,7 @@ private:
     // m_strTableKey 记的是这张表属于哪个拓扑：拓扑一变，表里那些键描述的就是另一份流程，必须整份丢掉
     // 20260929 ZJH ③ 修复（P4-3）：还记哪个工位、哪份标定、哪张输入帧（见 runImpl 的 strTableKey）
     abi::ResultTable                      m_tablePrev;
-    QString                               m_strTableKey;
+    QString                               m_strTableKey;  // 20261031 ZJH 上一轮那张表属于哪个拓扑、工位、标定与输入帧
     QSet<QString>                         m_setRanPrev;   // 上一轮真正跑过（非 Skipped）的节点名：单跑要靠它判断上游有没有结果
     quint64                               m_nRunSeq = 0;  // 20260908 ZJH 本执行器累计运行序号，单调递增，不跨 LocalFlowRunner 实例共享
     // 20260927 ZJH ③ P4：试跑注入本工位标定。按「解析后的绝对路径 + 修改时间 + 大小」缓存——重新标定后产线重装就拿到新的，
@@ -76,34 +78,39 @@ private:
     std::atomic_bool                      m_bStop{false}; // 20260909 ZJH 修复轮1 I3：喂给 RunContext::pStop；一旦置位（只会被 requestStop() 置位一次，析构专用，不重置）就再也不会跑第二个节点
 };
 
+// 20261031 ZJH 取这个工位的标定：文件没变就用缓存，变了重新装，装不上交回空
 const abi::ICalibView* LocalFlowRunnerWorker::calibFor(const QString& strCalibration) {
     if (strCalibration.isEmpty()) return nullptr;   // 工位没标定：与产线一样不注入，像素转物理报「没有标定」
     // 缓存键：解析后的绝对路径（相对路径按 recipes/ 解析，与 CalibTable::load 同一条规则）+ 修改时间 + 大小
     const QFileInfo fi(abi::resolveRecipePath(strCalibration));
+    // 20261031 ZJH 缓存键：绝对路径、修改时间、大小，文件不存在的记 -1
     const QString strKey = QStringLiteral("%1|%2|%3")
                                .arg(fi.absoluteFilePath())
                                .arg(fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : -1)
                                .arg(fi.exists() ? fi.size() : -1);
     if (strKey == m_strCalibKey) return m_pCalib.get();   // 文件没变：用缓存（装不上的也不重试，不重复警告）
-    m_strCalibKey = strKey;
-    auto pCalib = std::make_unique<vision::CalibTable>();
-    QString strErr;
-    if (pCalib->load(strCalibration, &strErr)) {
-        m_pCalib = std::move(pCalib);
-    } else {
+    m_strCalibKey = strKey;  // 20261031 ZJH 记下这次的键（装不上也记，免得重复警告）
+    auto pCalib = std::make_unique<vision::CalibTable>();  // 20261031 ZJH 新的标定表
+    QString strErr;          // 20261031 ZJH 装不上的原因
+    if (pCalib->load(strCalibration, &strErr)) {           // 20261031 ZJH 装上了
+        m_pCalib = std::move(pCalib);                      // 20261031 ZJH 换上新标定
+    } else {                // 20261031 ZJH 装不上
         m_pCalib.reset();   // 装不上：不注入（绝不给一个 1 mm/px 的假标定），节点照产线口径报「没有标定」
+        // 20261031 ZJH 记警告：哪个标定文件装不上、原因是什么
         QZ_LOGW("LocalFlowRunner", QStringLiteral("试跑装不上工位标定 %1，像素转物理将报没有标定：%2").arg(strCalibration, strErr));
     }
-    return m_pCalib.get();
+    return m_pCalib.get();  // 20261031 ZJH 交回缓存的标定，可能为空
 }
 
+// 20261031 ZJH 拓扑键：节点名加类型排序后，接上按原始顺序的边，分号连接
 QString LocalFlowRunner::topologyKey(const vision::Flow& flow) {
     // 20260908 ZJH 只认拓扑：节点名+类型、连线的 from/to，不含参数与画布坐标——改参数不该让缓存的
     // FlowInstance 作废（applyParams 热更新更便宜，尤其形状匹配训练很贵），改连线/增删节点必须重建
     QStringList lstParts;
+    // 20261031 ZJH 每个节点记成「名字:类型」
     for (const vision::FlowNode& n : flow.nodes) lstParts << (n.strName + QLatin1Char(':') + n.strType);
     lstParts.sort();   // 节点按名字排序：字典序即整串 "name:type" 的排序结果一致（name 是前缀）——节点顺序本身不影响运行语义
-    QStringList lstEdges;
+    QStringList lstEdges;  // 20261031 ZJH 边的部分，按原始顺序
     // 20260909 ZJH 修复轮1 I1：边**不排序**，按 flow.edges 原始数组顺序拼——Flow::predecessors() 按
     // "edges 里出现的顺序"返回前驱（Flow.h 类注释原话），FlowEngine::run 在算基准坐标系时用 lstPreds.first()
     // 取第一个前驱（FlowEngine.cpp 里查 preds.at(strName) 那段）。若两条边的端点集合相同、只是数组顺序不同，
@@ -112,14 +119,16 @@ QString LocalFlowRunner::topologyKey(const vision::Flow& flow) {
     // 缓存的 preds 停留在旧顺序上，运行期悄悄用错基准坐标系（见 TestLocalFlowRunner.cpp 的边序回归用例）
     // 20261011 ZJH Q2d：默认支带上标记——条件支改挂默认支是拓扑变化，缓存的实例（前驱的默认支表、支配点）必须重建
     for (const vision::FlowEdge& e : flow.edges) lstEdges << (e.strFrom + QStringLiteral(">") + e.strTo + (e.isElse() ? QStringLiteral("#else") : QString()));
-    lstParts += lstEdges;
+    lstParts += lstEdges;                     // 20261031 ZJH 节点在前、边在后
     return lstParts.join(QLatin1Char(';'));   // 稳定序（节点名字典序 + 边原始序）+ 固定分隔符：同一拓扑任何时候都算出同一个键
 }
 
+// 20261031 ZJH 找第一个需要相机帧却没帧的图像源节点，交回它的名字，没有交回空串
 QString LocalFlowRunner::cameraSourceNodeWithoutFrame(const vision::Flow& flow, bool bHasFrame) {
+    // 20261031 ZJH 逐个节点看
     for (const vision::FlowNode& n : flow.nodes) {
-        if (n.strType != QStringLiteral("ImageSource")) continue;
-        const QString strSource = n.params.value(QStringLiteral("source")).toString();
+        if (n.strType != QStringLiteral("ImageSource")) continue;  // 20261031 ZJH 只看图像源节点
+        const QString strSource = n.params.value(QStringLiteral("source")).toString();  // 20261031 ZJH 它的来源参数原值
         // 20260908 ZJH 与 ImageSourceParams.cpp::sourceFromKey 同一口径：空串（老方案缺键）或显式 "camera" 都是
         // 相机来源；这里只看 flow 节点的原始参数快照（还没经过 ParamSet::validate 的枚举钳制），在 instantiate
         // 之前就能判断，早失败、错误信息直给节点名
@@ -128,22 +137,24 @@ QString LocalFlowRunner::cameraSourceNodeWithoutFrame(const vision::Flow& flow, 
     return QString();   // 20260908 ZJH 没有这样的节点：不需要帧也能跑（纯文件/文件夹来源，或相机来源已经给了帧）
 }
 
+// 20261031 ZJH 这次请求可以真发的节点：只运行就是它自己，运行到此是它和上游，整条不限
 QSet<QString> LocalFlowRunner::liveScope(const vision::Flow& flow, const QString& strStopAfter, const QString& strOnly) {
     if (!strOnly.isEmpty()) return QSet<QString>{strOnly};   // 只运行本节点：只它自己
     if (strStopAfter.isEmpty()) return QSet<QString>();       // 整条：不限
     QSet<QString> set = flow.ancestorsOf(strStopAfter);        // 运行到此：上游（按连线）……
     set.insert(strStopAfter);                                  // ……加它自己；拓扑序顺带跑到的并行支路不在里面
-    return set;
+    return set;  // 20261031 ZJH 交回运行到此的范围
 }
 
+// 20261031 ZJH 构造：注册结果类型，建工作对象与工作线程，接好完成信号，起线程
 LocalFlowRunner::LocalFlowRunner(const vision::ToolRegistry& registry, QObject* pParent)
     : QObject(pParent) {
     // 20260908 ZJH finished 信号跨线程排队要传 LocalRunResult：Qt 的队列连接靠 QMetaType 拷贝/析构排队里的参数，
     // 不注册的话运行期只会打一条 "Cannot queue arguments" 警告然后把这次调用悄悄丢掉——构造期注册一次，全程有效
     qRegisterMetaType<quartz::ui::LocalRunResult>();
     m_pWorker = new LocalFlowRunnerWorker(registry);   // 20260908 ZJH 无父对象：moveToThread 要求对象转移前没有父
-    m_pThread = new QThread();
-    m_pWorker->moveToThread(m_pThread);
+    m_pThread = new QThread();  // 20261031 ZJH 工作线程（无父对象，析构里手动删）
+    m_pWorker->moveToThread(m_pThread);                // 20261031 ZJH 工作对象移到工作线程上
     // 20260929 ZJH 规范审查 P0-8：MSVC 的 set_terminate 按线程生效——这条试跑线程跑的是真算子，原来没装崩溃守卫，
     // 出事时既没 dump 也没遗言。与 WorkerHost.cpp 同一写法：线程一起来（started，直连）就在它自己身上装
     connect(m_pThread, &QThread::started, m_pWorker, [] { foundation::CrashGuard::installForCurrentThread(); }, Qt::DirectConnection);
@@ -155,9 +166,9 @@ LocalFlowRunner::LocalFlowRunner(const vision::ToolRegistry& registry, QObject* 
     // start() 用例：QCoreApplication::processEvents 排到这个 lambda 时就是这个次序）。别把 m_bBusy.store(false)
     // 搬进 Worker 那一侧——那样会让 busy() 在结果还没真正送达这个线程之前就先变假
     connect(m_pWorker, &LocalFlowRunnerWorker::done, this, [this](const LocalRunResult& res) {
-        m_bBusy.store(false);
-        emit finished(res);
-    }, Qt::QueuedConnection);
+        m_bBusy.store(false);  // 20261031 ZJH 先清忙标志，槽里看 busy 才是假
+        emit finished(res);    // 20261031 ZJH 再把结果交给调用方
+    }, Qt::QueuedConnection);  // 20261031 ZJH 排队：在本对象所在线程上执行
     // 20260928 ZJH HALCON 优化段 3（docs/跨线协调-HALCON线程预算.md 缺口①、方案 B；「超大图像形状匹配提速」一文避坑建议 4「多相机并行注意线程隔离」）：
     // 试跑、运行到此、批量跑图（BatchRunner 也走本执行器的 start()）都在这条工作线程上跑**真算子**，此前没设线程预算、吃全局 16——
     // 产线在跑时工程师点一次批量跑图，两边各自以为独占全部核。tsp_thread_num 是**线程专属**的，且 HALCON 会为本线程**独占预留**这么多个
@@ -166,26 +177,29 @@ LocalFlowRunner::LocalFlowRunner(const vision::ToolRegistry& registry, QObject* 
     // runSync() 在调用方线程上跑，不受这条约束（测试 / 脚本自己决定）。Qt::DirectConnection：started 由新线程发出，槽就在新线程里执行
     connect(m_pThread, &QThread::started, m_pWorker, [] {
         QString strErr;   // HALCON 报错文本（设不上时写进日志）
-        if (!vision::HalconEngine::setThreadNum(kHalconThreadBudget, &strErr))
+        if (!vision::HalconEngine::setThreadNum(kHalconThreadBudget, &strErr))  // 20261031 ZJH 设本线程的 HALCON 线程预算，失败记警告
             QZ_LOGW("LocalFlowRunner", QStringLiteral("工作线程设 HALCON 线程预算 %1 失败：%2").arg(kHalconThreadBudget).arg(strErr));
-    }, Qt::DirectConnection);
-    m_pThread->start();
+    }, Qt::DirectConnection);  // 20261031 ZJH 直连：槽在新线程里执行
+    m_pThread->start();  // 20261031 ZJH 起工作线程
 }
 
 // 20260928 ZJH HALCON 优化段 3：到工作线程上读 tsp_thread_num。BlockingQueuedConnection 让调用方等工作线程答完；
 // lambda 按引用写回局部变量是安全的——阻塞调用保证 lambda 执行完之前本函数不会返回
 int LocalFlowRunner::workerHalconThreads() const {
     int nThreads = 0;   // 读不到时的返回值（合法值不会是 0）
+    // 20261031 ZJH 投递到工作线程上读，阻塞到它答完
     QMetaObject::invokeMethod(m_pWorker, [&nThreads] {
-        try {
+        try {           // 20261031 ZJH 读不到会抛异常
+            // 20261031 ZJH 读本线程生效的 tsp_thread_num
             nThreads = static_cast<int>(HalconCpp::HSystem::GetSystem("tsp_thread_num")[0].L());
-        } catch (HalconCpp::HException&) {
-            nThreads = 0;
+        } catch (HalconCpp::HException&) {  // 20261031 ZJH 读不到
+            nThreads = 0;  // 20261031 ZJH 读不到记 0
         }
-    }, Qt::BlockingQueuedConnection);
+    }, Qt::BlockingQueuedConnection);  // 20261031 ZJH 阻塞投递：调用方等工作线程答完
     return nThreads;   // 工作线程上生效的 HALCON 自动并行线程数
 }
 
+// 20261031 ZJH 析构：先请求停，再退出事件循环并等线程收尾，最后删工作对象与线程
 LocalFlowRunner::~LocalFlowRunner() {
     // 20260909 ZJH 修复轮1 I3：先请求停，再 quit()+wait()——FlowEngine::run 只在节点之间查停止标志，
     // 不能打断正在执行中的单个节点，所以 wait() 仍会等"当前这一个节点"跑完，但不会再无限期等它之后剩下
@@ -194,19 +208,21 @@ LocalFlowRunner::~LocalFlowRunner() {
     // 20260908 ZJH 再 quit 工作线程的事件循环、wait 它真正退出，确认线程不再跑了才能安全删工作对象——
     // 反过来（先删对象）会让还没处理完的排队调用访问已经释放的内存
     m_pThread->quit();
-    m_pThread->wait();
-    delete m_pWorker;
-    delete m_pThread;
+    m_pThread->wait();  // 20261031 ZJH 等线程真正退出
+    delete m_pWorker;   // 20261031 ZJH 线程已停，安全删工作对象
+    delete m_pThread;   // 20261031 ZJH 删线程对象
 }
 
+// 20261031 ZJH 有请求在跑（主线程与工作线程都可能读）
 bool LocalFlowRunner::busy() const { return m_bBusy.load(); }
 
+// 20261031 ZJH 异步跑一轮（界面线程用）：忙则忽略，完成后发「finished」
 void LocalFlowRunner::start(const LocalRunRequest& req) {
     // 20260908 ZJH 忙则忽略：compare_exchange 原子地把 false 换成 true，只有第一个赶上的调用者能真正派工作线程去跑，
     // 后面在它跑完之前再调 start() 的，直接原样返回（不排队、不报错，界面按钮忙态期间本来就该禁用）
     bool bExpected = false;
-    if (!m_bBusy.compare_exchange_strong(bExpected, true)) return;
-    LocalFlowRunnerWorker* pWorker = m_pWorker;
+    if (!m_bBusy.compare_exchange_strong(bExpected, true)) return;  // 20261031 ZJH 原子地占住忙标志，占不到就忽略
+    LocalFlowRunnerWorker* pWorker = m_pWorker;                     // 20261031 ZJH 拷出工作对象指针给闭包
     // 20260908 ZJH invokeMethod 的仿函数重载按值把 req 整体搬进工作线程执行：这条路径不走 QMetaType 参数封送
     // （只有当参数要跨线程当"信号参数"传递时才需要 Q_DECLARE_METATYPE/qRegisterMetaType），LocalRunRequest 不必注册元类型
     // 20260909 ZJH 修复轮1 M4：这里只负责把"跑一次"的调用投进工作线程的事件队列，真正干活 + 上报（含异常兜底，
@@ -215,6 +231,7 @@ void LocalFlowRunner::start(const LocalRunRequest& req) {
     QMetaObject::invokeMethod(pWorker, [pWorker, req]() { pWorker->runAndReport(req); }, Qt::QueuedConnection);
 }
 
+// 20261031 ZJH 同步跑一轮（测试、脚本用）：占不到忙标志就交回忙的错误，界面线程不要调
 LocalRunResult LocalFlowRunner::runSync(const LocalRunRequest& req) {
     // 20260909 ZJH 修复轮1 M2：改用 compare_exchange_strong 原子地占住 m_bBusy，不是"先 load 判断、再跑"的
     // 写法——旧写法在 busy() 检查与 runImpl() 真正开始之间有一条 TOCTOU 窗口，另一线程恰好在这中间调 start()
@@ -226,49 +243,56 @@ LocalRunResult LocalFlowRunner::runSync(const LocalRunRequest& req) {
     // 明确不介意阻塞调用线程的场景才该走这条路，异常直接抛给这样的调用方处理），都不会漏掉复位，不会把执行器
     // 锁成永久忙
     bool bExpected = false;
-    if (!m_bBusy.compare_exchange_strong(bExpected, true)) {
-        LocalRunResult res;
+    if (!m_bBusy.compare_exchange_strong(bExpected, true)) {  // 20261031 ZJH 原子地占住忙标志
+        LocalRunResult res;  // 20261031 ZJH 交回的失败结果
+        // 20261031 ZJH 说明执行器忙
         res.strError = tr("本地执行器忙：上一次请求还没跑完，不能在此期间调用 runSync");
-        return res;
+        return res;          // 20261031 ZJH 没跑
     }
+    // 20261031 ZJH 离开作用域时把忙标志放回假（正常返回、提前返回或抛异常都放）
     struct BusyGuard {
-        std::atomic_bool& flag;
-        explicit BusyGuard(std::atomic_bool& f) : flag(f) {}
-        ~BusyGuard() { flag.store(false); }
-    } guard(m_bBusy);
+        std::atomic_bool& flag;  // 20261031 ZJH 要复位的忙标志
+        explicit BusyGuard(std::atomic_bool& f) : flag(f) {}  // 20261031 ZJH 构造：记下标志
+        ~BusyGuard() { flag.store(false); }                   // 20261031 ZJH 析构：放回假
+    } guard(m_bBusy);            // 20261031 ZJH 守卫对象，绑定本执行器的忙标志
     // 20260908 ZJH 直接同步转调工作对象的实现（占住 m_bBusy 之后，这段时间跟 start() 派出去的异步请求互斥）
     return m_pWorker->runImpl(req);
 }
 
+// 20261031 ZJH 真正干活：帧规则、实例缓存、单跑判定、跑引擎、打包显示、源图回填、收图
 LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
-    LocalRunResult res;
+    LocalRunResult res;  // 20261031 ZJH 要交回的结果
     // 20260908 ZJH 帧规则最先查：相机来源没帧是「参数/环境没配对」，不该走到 instantiate/run 才暴露
     const QString strNeedFrame = LocalFlowRunner::cameraSourceNodeWithoutFrame(req.flow, req.pFrame != nullptr);
-    if (!strNeedFrame.isEmpty()) {
+    if (!strNeedFrame.isEmpty()) {  // 20261031 ZJH 有相机来源节点却没帧
+        // 20261031 ZJH 报哪个节点需要一帧、该怎么办
         res.strError = tr("节点「%1」是相机来源，需要一帧：先让产线跑起来，或把图像来源改成单张图片/图片文件夹").arg(strNeedFrame);
         return res;   // 20260908 ZJH bOk 保持默认 false：这不是一次跑失败的结果，是压根没跑
     }
     // 20260908 ZJH 实例缓存：拓扑键没变就复用旧实例只 applyParams（便宜）；变了整份重建（instantiate 可能很贵，
     // 比如形状匹配要重新训练模板）
     const QString strKey = LocalFlowRunner::topologyKey(req.flow);
-    QString strErr;
+    QString strErr;  // 20261031 ZJH 建实例或应用参数失败的原因
+    // 20261031 ZJH 没有缓存实例或拓扑变了：整份重建
     if (!m_pInst || strKey != m_strInstKey) {
-        auto pInst = std::make_unique<vision::FlowInstance>();
+        auto pInst = std::make_unique<vision::FlowInstance>();  // 20261031 ZJH 新实例
+        // 20261031 ZJH 按草稿流程建实例，失败就交回原因
         if (!vision::FlowEngine::instantiate(req.flow, m_registry, *pInst, &strErr)) {
-            res.strError = strErr;
+            res.strError = strErr;  // 20261031 ZJH 交回实例化失败的原因
             m_pInst.reset();       // 20260908 ZJH 实例化失败：缓存清空而不是留半成品，下一轮强制重建，不会拿着坏实例硬跑
-            m_strInstKey.clear();
-            return res;
+            m_strInstKey.clear();  // 20261031 ZJH 拓扑键也清掉
+            return res;            // 20261031 ZJH 没跑
         }
-        m_pInst = std::move(pInst);
-        m_strInstKey = strKey;
-    } else {
+        m_pInst = std::move(pInst);  // 20261031 ZJH 换上新实例
+        m_strInstKey = strKey;       // 20261031 ZJH 记下它的拓扑键
+    } else {  // 20261031 ZJH 拓扑没变：只热更新参数
         // 20260908 ZJH 拓扑不变：把 flow 里每个节点当前的参数值集热更新进已有实例（属性面板可能在两次试跑之间
         // 改过参数；即使没改，applyParams 重放一遍也是幂等的，代价可忽略）
         for (const vision::FlowNode& n : req.flow.nodes) {
+            // 20261031 ZJH 热更新这个节点的参数，失败交回原因
             if (!vision::FlowEngine::applyParams(*m_pInst, n.strName, n.params, &strErr)) {
-                res.strError = tr("节点 %1 参数应用失败：%2").arg(n.strName, strErr);
-                return res;
+                res.strError = tr("节点 %1 参数应用失败：%2").arg(n.strName, strErr);  // 20261031 ZJH 点名哪个节点、什么原因
+                return res;  // 20261031 ZJH 没跑
             }
             // 20260927 ZJH ④ P0（先红后绿）：停用状态也要跟上。拓扑键不含它（勾一下就重建实例太贵，形状匹配要重训），
             // 而引擎读的是实例快照里的 bEnabled——原先缓存命中时它停在建实例那一刻，画布上勾掉节点再试跑照跑不误
@@ -287,14 +311,15 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 同一份标定（解析后的路径 + 修改时间 + 大小；没标定为空）、同一张输入帧（frameIdentity），任一不同就退回运行到此
     const QString strTableKey = QStringList{strKey, req.strStation, req.strCalibration.isEmpty() ? QString() : m_strCalibKey,
                                             frameIdentity(req.pFrame.get())}.join(QChar(0x1F));
-    QString strOnly;
+    QString strOnly;  // 20261031 ZJH 这一轮真要单跑的节点，空表示不单跑
     // 20260927 ZJH ④：目标上一轮是「不适用」（条件没放行，表里有 branch 标记）也允许单跑——引擎照上一轮的结论直接记「不适用、换一张图再调」，
     // 不必为了告诉用户「这张图不走这一支」每次改参都整条重跑
     const bool bOnlyTargetKnown = m_setRanPrev.contains(req.strOnly) || abi::isBranchSkipped(m_tablePrev, req.strOnly);
     if (!req.strOnly.isEmpty() && m_strTableKey == strTableKey && bOnlyTargetKnown) {   // 20260929 ZJH ③ 修复（P4-3）：不只比拓扑
-        bool bPredsReady = true;
+        bool bPredsReady = true;  // 20261031 ZJH 前驱是否都有上一轮的结果
+        // 20261031 ZJH 逐个前驱核对
         for (const QString& strPred : req.flow.predecessors(req.strOnly)) {
-            if (m_setRanPrev.contains(strPred)) continue;
+            if (m_setRanPrev.contains(strPred)) continue;  // 20261031 ZJH 上一轮真跑过：就绪
             // 20260927 ZJH ④：**不适用的前驱也算就绪**（同停用）：上一轮它没走，表里有它的 branch 标记，引擎单跑时照标记处理
             if (abi::isBranchSkipped(m_tablePrev, strPred)) continue;
             // 20260918 ZJH **停用的前驱也算"有结果"**：它上一轮就是被跳过的（所以不在 m_setRanPrev 里），
@@ -302,15 +327,15 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
             // 不加这一条的话"勾掉预处理 → 调下游的参数"这条最常见的路径每次都退化成整条重跑，勾选框与单跑
             // 两个功能凑在一起反而更慢了
             const vision::FlowNode* pPredNode = req.flow.node(strPred);
-            if (pPredNode && !pPredNode->bEnabled) continue;
-            bPredsReady = false;
+            if (pPredNode && !pPredNode->bEnabled) continue;  // 20261031 ZJH 停用的前驱：就绪
+            bPredsReady = false;  // 20261031 ZJH 这个前驱上一轮没有结果
             break;
         }
-        if (bPredsReady) strOnly = req.strOnly;
+        if (bPredsReady) strOnly = req.strOnly;  // 20261031 ZJH 前驱都就绪才答应单跑
     }
     // 20260918 ZJH 单跑时从上一轮那张表接着用（上游的图与标量都在里面）；否则从空表开始，与既有行为逐位一致
     abi::ResultTable table = strOnly.isEmpty() ? abi::ResultTable() : m_tablePrev;
-    abi::RunContext  rc;
+    abi::RunContext  rc;  // 20261031 ZJH 这一轮的运行上下文
     // 20260908 ZJH 文件/文件夹来源不看帧——rc.frame 只当这一轮的节拍（ImageSourceTool::run 里 source!=camera 时
     // 根本不读 pFrame->hoImage）；没有外部帧时给个空白 Frame 占位，避免下游任何访问 rc.frame 的代码碰空指针
     rc.frame = req.pFrame ? req.pFrame : std::make_shared<abi::Frame>();
@@ -318,45 +343,51 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 带着最后一个回放计数），发送结果的 {partNo} 展开后真发出去就是一个冒名的产线件号。只换引擎用的那份（拷贝带着 pKeepAlive），
     // 结果里的显示帧与单跑表身份仍按请求帧；只拦截时照旧（给人看这一帧产线会发什么）
     if (req.comm.pLive && rc.frame->nPartNo != 0) {
-        auto pNoPart = std::make_shared<abi::Frame>(*rc.frame);
-        pNoPart->nPartNo = 0;
-        rc.frame = pNoPart;
+        auto pNoPart = std::make_shared<abi::Frame>(*rc.frame);  // 20261031 ZJH 拷一份帧（带着保活）
+        pNoPart->nPartNo = 0;  // 20261031 ZJH 件号清零，免得真发出去冒名
+        rc.frame = pNoPart;    // 20261031 ZJH 引擎用清了件号的这份
     }
-    rc.pTable = &table;
+    rc.pTable = &table;        // 20261031 ZJH 结果表
     // 20260909 ZJH 修复轮1 I3：喂给 FlowEngine::run 的停止标志指向本 Worker 的 m_bStop——正常同步/异步跑到底
     // 它一直是 false（只有 LocalFlowRunner 析构时的 requestStop() 会把它置位），不影响这里的常规执行路径；
     // 只在"Worker 即将被析构"这一种场景下起作用，见 requestStop() 声明处注释
     rc.pStop = &m_bStop;
-    rc.strStation = req.strStation;
+    rc.strStation = req.strStation;  // 20261031 ZJH 工位名
     rc.nRunSeq = ++m_nRunSeq;   // 20260908 ZJH 本执行器实例内单调递增，不跨 LocalFlowRunner 实例共享
+    // 20261031 ZJH 设了时间预算就算出截止时刻，否则不设截止
     rc.nDeadlineUs = req.nBudgetMs > 0 ? foundation::nowUs() + req.nBudgetMs * 1000 : 0;
     // 20260927 ZJH ③：试跑通信替身。请求带了校验件才注入（没带 = 单测 / 旧路径，rc.pComm 照旧留空）；
     // 每轮在栈上新建一个，记录只属于这一轮。引擎的节点开始回调给它标节点名（算子调通信时不报自己是谁）
     // 20260929 ZJH ③ 修复（TRIAL-LIVE-01 / 02）：真发范围按**请求**定（上面的退化规则可能把只运行改成运行到此 / 整条）——
     // 请求方自己给了就用它的；只在真发时才有意义（拦截模式下范围不起作用）
     TrialCommPlan plan = req.comm;
+    // 20261031 ZJH 要真发且请求方没给范围：按请求算真发范围
     if (plan.pLive && plan.setLiveNodes.isEmpty()) plan.setLiveNodes = LocalFlowRunner::liveScope(req.flow, req.strStopAfter, req.strOnly);
-    TrialCommAccess commAccess(plan, req.strStation);
-    if (req.comm.pDryRun) rc.pComm = &commAccess;
+    TrialCommAccess commAccess(plan, req.strStation);  // 20261031 ZJH 这一轮的通信替身（栈上，只属于这一轮）
+    if (req.comm.pDryRun) rc.pComm = &commAccess;      // 20261031 ZJH 带了校验件才注入
     rc.pCalib = pCalib;   // 20260927 ZJH ③ P4：本工位标定（与产线同一个文件）；没有 / 装不上时为空。20260929 ZJH ③ 修复（P4-3）：上面提前取好
     // 20260928 ZJH ⑤b P4（R14）：只跑第几个原样交给引擎——引擎只在单跑且目标在区里时认它（退化成运行到此时 strOnly 为空，自然不看）；
     // 每一个跑完从隔离表收区内节点的图（逐个的图不写回主表）
     vision::InstanceRunOpts instOpts;
-    instOpts.nOnly = req.nOnlyInstance;
+    instOpts.nOnly = req.nOnlyInstance;  // 20261031 ZJH 只跑第几个，-1 表示全部
     instOpts.bRecordInputBases = true;   // 20260928 ZJH ⑤b P6：穴位示教要各节点看到的输入基准（report.inputBases）
+    // 20261031 ZJH 逐个检测区里每一个跑完时收它的图
     instOpts.fnInstanceDone = [this, &res](int nInst, const abi::ResultTable& ti, const QStringList& lstRan) {
-        if (nInst < 0) return;
-        if (res.instImages.size() <= nInst) res.instImages.resize(nInst + 1);
-        QHash<QString, HalconCpp::HImage>& mapMine = res.instImages[nInst];
+        if (nInst < 0) return;           // 20261031 ZJH 下标无效不收
+        if (res.instImages.size() <= nInst) res.instImages.resize(nInst + 1);  // 20261031 ZJH 按下标扩容
+        QHash<QString, HalconCpp::HImage>& mapMine = res.instImages[nInst];    // 20261031 ZJH 这一个的图表
+        // 20261031 ZJH 逐个这一个里跑过的节点
         for (const QString& strNode : lstRan) {
-            const auto itTool = m_pInst->tools.find(strNode);
-            if (itTool == m_pInst->tools.end() || !itTool->second) continue;
+            const auto itTool = m_pInst->tools.find(strNode);                  // 20261031 ZJH 找它的算子实例
+            if (itTool == m_pInst->tools.end() || !itTool->second) continue;   // 20261031 ZJH 找不到或空位：跳过
+            // 20261031 ZJH 它声明的每个输出字段
             for (const abi::FieldDesc& fd : itTool->second->outputFields()) {
-                const QString strKey = abi::ResultTable::keyOf(strNode, fd.strName);
+                const QString strKey = abi::ResultTable::keyOf(strNode, fd.strName);  // 20261031 ZJH 结果表里的键（节点.字段）
                 if (ti.hasImage(strKey)) mapMine.insert(strKey, ti.image(strKey));   // 只拷句柄
             }
         }
     };
+    // 20261031 ZJH 跑引擎：带运行到此、单跑目标、节点开始回调（给通信替身标节点名）与逐个选项
     res.report = vision::FlowEngine::run(*m_pInst, rc, req.strStopAfter, strOnly,
                                          [&commAccess](const QString& strNode) { commAccess.setNode(strNode); }, instOpts);
     res.outputs = commAccess.outputs();   // 20260927 ZJH ③：通信记录带回界面（拦下 / 真发 / 没读）
@@ -364,9 +395,12 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 20260908 ZJH 判定节点名字表：只有本地才知道哪些节点是 Judge（typeName() 要碰工具实例），buildDisplayPack
     // 本身不认识 FlowInstance，收好名字表传给它就行（Task 1 定的口径，见 DisplayPack.h/.cpp 注释）
     QStringList lstJudge;
+    // 20261031 ZJH 收所有判定节点的名字
     for (const auto& kv : m_pInst->tools) {
+        // 20261031 ZJH 类型是 Judge 的记下
         if (kv.second && kv.second->typeName() == QStringLiteral("Judge")) lstJudge << kv.first;
     }
+    // 20261031 ZJH 把报告与结果表打成显示包
     auto pPack = std::make_shared<vision::DisplayPack>(vision::buildDisplayPack(res.report, table, lstJudge));
 
     // 20260908 ZJH 源图回填：找流程里第一个 ImageSource 节点，把它写进结果表 <节点>.image 的图取出来当这次的显示帧——
@@ -385,16 +419,19 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 引用计数 +1，池块因此多活一份引用），连带 nFrameId/nTsUs/nPartNo/strCamera/source 这些元数据也原样继承
     // （文件/文件夹来源下这些字段本就该是"空白"或"这一路都没意义"，不影响正确性；下面循环只会覆盖 hoImage 一个字段）
     auto pFrameLocal = req.pFrame ? std::make_shared<abi::Frame>(*req.pFrame) : std::make_shared<abi::Frame>();
-    bool bImg = false;
+    bool bImg = false;  // 20261031 ZJH 回填到图没有
+    // 20261031 ZJH 找第一个图像源节点
     for (const vision::FlowNode& n : req.flow.nodes) {
-        if (n.strType != QStringLiteral("ImageSource")) continue;
-        const QString strImgKey = abi::ResultTable::keyOf(n.strName, QStringLiteral("image"));
+        if (n.strType != QStringLiteral("ImageSource")) continue;  // 20261031 ZJH 不是图像源：跳过
+        const QString strImgKey = abi::ResultTable::keyOf(n.strName, QStringLiteral("image"));  // 20261031 ZJH 它的输出图键
+        // 20261031 ZJH 表里有图就回填进显示帧
         if (table.hasImage(strImgKey)) { pFrameLocal->hoImage = table.image(strImgKey); bImg = true; }
-        const QString strSrcKey = abi::ResultTable::keyOf(n.strName, QStringLiteral("sourceFile"));
+        const QString strSrcKey = abi::ResultTable::keyOf(n.strName, QStringLiteral("sourceFile"));  // 20261031 ZJH 它读的文件名键
+        // 20261031 ZJH 有就记下这一轮读的文件
         if (table.hasScalar(strSrcKey) && !table.scalar(strSrcKey).isEmpty()) res.strSourceFile = table.scalar(strSrcKey).first().toString();
         break;   // 20260908 ZJH 只认第一个 ImageSource 节点：多头节点的流程不在 S1 范围内
     }
-    abi::FramePtr pFrameOut;
+    abi::FramePtr pFrameOut;                        // 20261031 ZJH 最终交给界面的显示帧
     if (bImg) pFrameOut = pFrameLocal;              // 回填成功：界面看到的就是算子看到的那张文件图
     else if (req.pFrame) pFrameOut = req.pFrame;    // 没回填到（没有 ImageSource 节点，或它这轮没写出 image）但有外部帧：退回原始帧
     else pFrameOut = pFrameLocal;                   // 两者都没有：给个空白 Frame 占位，不让 view.pFrame 是空指针
@@ -404,20 +441,23 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 出图节点转发了上游那张（FlowEngine.cpp::forwardImageOfSkipped），下游读的正是它，看得见才对得上
     {
         QHash<QString, abi::ToolStatus> mapStatus;   // 节点名 → 这一轮的状态（报告里没有的不收，见下）
+        // 20261031 ZJH 把报告里每个节点的状态记下
         for (const vision::NodeReport& nrImg : res.report.nodes) mapStatus.insert(nrImg.strName, nrImg.status);
+        // 20261031 ZJH 逐个算子实例收图
         for (const auto& kv : m_pInst->tools) {
             if (!kv.second) continue;   // 实例化失败的空位（理论上 instantiate 失败早已整条返回，防一手）
             // 20260925 ZJH P3 复查 R10：**报告里没有的节点不收**。单跑时表是上一轮留下的，单跑节点下游那些这一轮根本没跑
             // （引擎跑完单跑节点就停，不进报告），表里是按旧上游算出来的图；原先缺席按 Skipped 算、照收。
             // 整条跑与运行到此从空表开始，缺席节点本来就没图，这条对它们没有影响
             const auto itSt = mapStatus.constFind(kv.first);
-            if (itSt == mapStatus.constEnd()) continue;
-            const abi::ToolStatus st = itSt.value();
+            if (itSt == mapStatus.constEnd()) continue;  // 20261031 ZJH 报告里没有：不收
+            const abi::ToolStatus st = itSt.value();     // 20261031 ZJH 这一轮的状态
             // 只收「跑成了」（Ok / NotFound = 跑完判 NG）与「没跑」（Skipped：上游缓存、停用转发）的；失败的一律不收
             const bool bUsable = st == abi::ToolStatus::Ok || st == abi::ToolStatus::NotFound || st == abi::ToolStatus::Skipped;
-            if (!bUsable) continue;
+            if (!bUsable) continue;                      // 20261031 ZJH 失败的不收
+            // 20261031 ZJH 它声明的每个输出字段
             for (const abi::FieldDesc& fd : kv.second->outputFields()) {
-                const QString strImgKeyOut = abi::ResultTable::keyOf(kv.first, fd.strName);
+                const QString strImgKeyOut = abi::ResultTable::keyOf(kv.first, fd.strName);                     // 20261031 ZJH 结果表里的键
                 if (table.hasImage(strImgKeyOut)) res.images.insert(strImgKeyOut, table.image(strImgKeyOut));   // 只拷句柄
             }
         }
@@ -429,24 +469,26 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     m_tablePrev = table;
     m_strTableKey = strTableKey;   // 20260929 ZJH ③ 修复（P4-3）：拓扑 + 工位 + 标定 + 输入帧
     if (strOnly.isEmpty()) m_setRanPrev.clear();   // 整条/运行到此：这一轮的报告就是全部事实，旧记录作废
+    // 20261031 ZJH 收这一轮真跑过的节点名
     for (const vision::NodeReport& nrPrev : res.report.nodes) {
-        if (nrPrev.status != abi::ToolStatus::Skipped) m_setRanPrev.insert(nrPrev.strName);
+        if (nrPrev.status != abi::ToolStatus::Skipped) m_setRanPrev.insert(nrPrev.strName);  // 20261031 ZJH 不是跳过的才收
     }
 
-    res.view.strStation = req.strStation;
-    res.view.nRunSeq    = rc.nRunSeq;
-    res.view.bHasFrame  = true;
-    res.view.pFrame      = pFrameOut;
-    res.view.pDisplay    = pPack;
-    res.view.bOk         = pPack->bOk;
-    res.view.bEngineOk   = res.report.bOk;
-    res.view.bAborted    = res.report.bAborted;
-    res.view.nTotalUs    = res.report.nTotalUs;
-    res.nTotalUs          = res.report.nTotalUs;
+    res.view.strStation = req.strStation;  // 20261031 ZJH 工位名
+    res.view.nRunSeq    = rc.nRunSeq;      // 20261031 ZJH 本执行器的运行序号
+    res.view.bHasFrame  = true;            // 20261031 ZJH 试跑总有帧（至少是占位帧）
+    res.view.pFrame      = pFrameOut;      // 20261031 ZJH 回填后的显示帧
+    res.view.pDisplay    = pPack;          // 20261031 ZJH 显示包
+    res.view.bOk         = pPack->bOk;     // 20261031 ZJH 工位判定口径的合格
+    res.view.bEngineOk   = res.report.bOk;  // 20261031 ZJH 引擎全部节点 Ok
+    res.view.bAborted    = res.report.bAborted;  // 20261031 ZJH 是否被停止
+    res.view.nTotalUs    = res.report.nTotalUs;  // 20261031 ZJH 引擎耗时
+    res.nTotalUs          = res.report.nTotalUs;  // 20261031 ZJH 结果里也带一份耗时
     res.bOk = true;   // 20260908 ZJH 跑到这里就是「流程走完了」，不代表判定合格——合格与否看 res.view.bOk（§2 原则 3）
-    return res;
+    return res;       // 20261031 ZJH 交回结果
 }
 
+// 20261031 ZJH 异步路径的一轮：跑完连同异常兜底一起发「done」
 void LocalFlowRunnerWorker::runAndReport(const LocalRunRequest& req) {
     // 20260909 ZJH 修复轮1 M3+M4：异步路径的异常兜底，且只在这里（Worker 自己的成员函数）emit 自己的信号。
     // runImpl 内部——含它调用的 FlowEngine::instantiate/applyParams——没有全程 try/catch 保护：FlowEngine::run
@@ -458,13 +500,13 @@ void LocalFlowRunnerWorker::runAndReport(const LocalRunRequest& req) {
     // 的这条异步路径没有"调用方的栈"可以传，必须在这里截住，转成 LocalRunResult::strError 发出去，绝不能让
     // 一次算子/插件的异常带崩整个界面进程
     LocalRunResult res;
-    try {
-        res = runImpl(req);
-    } catch (...) {
+    try {  // 20261031 ZJH 插件抛出的异常在这里截住
+        res = runImpl(req);  // 20261031 ZJH 跑一轮
+    } catch (...) {          // 20261031 ZJH 任何异常
         // 20260929 ZJH 规范审查 P0-6：原来分 std::exception / 其余两支，HALCON 异常只剩「未知异常类型」。统一取文本
         res.strError = tr("本地试跑异常：%1").arg(vision::describeCurrentException());
     }
-    emit done(res);
+    emit done(res);  // 20261031 ZJH 交回结果（经排队连接到主线程）
 }
 
 }

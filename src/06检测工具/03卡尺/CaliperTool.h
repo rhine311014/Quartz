@@ -15,16 +15,18 @@ namespace quartz::tools {
 // 复用之后单个卡尺 7.9 μs，比原先最近邻那条路径（6.9 + 2.9 = 9.8 μs）**还快**，精度白拿。
 class CaliperTool : public abi::ITool {
 public:
-    static QString staticTypeName() { return QStringLiteral("Caliper"); }
-    QString typeName() const override { return staticTypeName(); }
-    QString displayName() const override { return QStringLiteral("卡尺"); }
-    QString category() const override { return QStringLiteral("测量"); }
+    static QString staticTypeName() { return QStringLiteral("Caliper"); }  // 20261031 ZJH 类型名：配方与注册表按它认，不能改
+    QString typeName() const override { return staticTypeName(); }         // 20261031 ZJH 本实例的类型名，同上
+    QString displayName() const override { return QStringLiteral("卡尺"); }  // 20261031 ZJH 界面显示名
+    QString category() const override { return QStringLiteral("测量"); }     // 20261031 ZJH 分类串（界面左栏分组另按工具目录定）
+    // 20261031 ZJH 参数规格表：界面按它渲染属性表
     const QVector<abi::ParamSpec>& paramSpecs() const override { return CaliperParams::specs(); }
-    QVector<abi::FieldDesc> outputFields() const override;
+    QVector<abi::FieldDesc> outputFields() const override;                 // 20261031 ZJH 声明本节点写进结果表的输出字段
+    // 20261031 ZJH 应用一组参数：校验通过才写进成员，被拒时原因写进 pErr、成员不变
     bool applyParams(const abi::ParamSet& params, QString* pErr) override { return m_params.fromSet(params, pErr); }
-    abi::ToolStatus run(abi::ToolContext& ctx) override;
-    void save(QJsonObject& o) const override { m_params.toJson(o); }
-    void load(const QJsonObject& o) override { m_params.fromJson(o); }
+    abi::ToolStatus run(abi::ToolContext& ctx) override;                   // 20261031 ZJH 跑一帧：量边、判上下限、写结果表与叠加
+    void save(QJsonObject& o) const override { m_params.toJson(o); }       // 20261031 ZJH 参数存进配方 JSON
+    void load(const QJsonObject& o) override { m_params.fromJson(o); }     // 20261031 ZJH 从配方 JSON 读回参数
 private:
     // 20260912 ZJH A2-T2：按「量测框几何 + 图幅 + 插值档」缓存 HMeasure。缓存键**不含中心坐标**——
     // 中心随基准系每帧都在动，正是 translate_measure 要解决的那一维；其余任何一项变了就必须重建，
@@ -35,14 +37,14 @@ private:
     // 所以不需要锁——translate_measure 文档说「该算子会修改 MeasureHandle 的状态，跨线程共用需自行同步」，
     // 我们不跨线程共用。
     struct MeasureCache {
-        bool    bReady = false;
+        bool    bReady = false;  // 20261031 ZJH 句柄是否已建好、可以复用
         double  dPhi = 0.0, dLen1 = 0.0, dLen2 = 0.0;   // 框的形状（不含中心）
         double  dRow = 0.0, dCol = 0.0;                 // 当前句柄的参考点，用来判断要不要 translate
         Hlong   nWidth = 0, nHeight = 0;                // 图幅：换了尺寸必须重建
         QString strInterp;                              // 插值档位
     };
-    CaliperParams        m_params;
-    HalconCpp::HMeasure  m_measure;
-    MeasureCache         m_cache;
+    CaliperParams        m_params;                      // 20261031 ZJH 当前生效的参数
+    HalconCpp::HMeasure  m_measure;                     // 20261031 ZJH 缓存的量测句柄，跨帧复用
+    MeasureCache         m_cache;                       // 20261031 ZJH 句柄对应的框形状、参考点、图幅与插值档
 };
 }

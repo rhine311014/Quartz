@@ -14,17 +14,18 @@
 
 namespace quartz::comm {
 
+// 20261031 ZJH 协议接口：管报文编解码与分帧，地址字符串由各协议自己解析
 class IProtocol {
 public:
     // 20260913 ZJH 当前正在等哪种应答。有些协议的读写应答长度规则不同，分帧要靠它区分
     struct Pending {
-        enum class Kind { Read, Write } kind = Kind::Read;
+        enum class Kind { Read, Write } kind = Kind::Read;  // 20261031 ZJH 等的是读应答还是写应答，缺省读
         int nWordCount = 0;   // 读方向：问了几个字。应答长度往往由它推出
     };
 
-    virtual ~IProtocol() = default;
+    virtual ~IProtocol() = default;  // 20261031 ZJH 虚析构：通道经基类指针持有并销毁协议对象
 
-    virtual QString name() const = 0;
+    virtual QString name() const = 0;  // 20261031 ZJH 协议代号（如 modbusTcp），编码报错的文案里带上它
 
     // 20260913 ZJH 缓冲里够不够一整帧。返回 -1 = 还不够，继续读；返回 >0 = 本帧总字节数。
     // **绝不返回 0**：那会让调用方的读循环空转成死循环
@@ -38,8 +39,9 @@ public:
     // 只写「解码失败」的话，现场拿着日志也没法查手册
     virtual bool decodeReadWords(const QByteArray& frame, int nCount, QVector<quint16>* pOut, QString* pErr) const = 0;
 
+    // 20261031 ZJH 把「从 strAddr 起连续写 data」编成一帧请求，编不了（地址不认、字数越界）返回空报文
     virtual QByteArray encodeWriteWords(const QString& strAddr, const QVector<quint16>& data) const = 0;
-    virtual bool       decodeWriteAck(const QByteArray& frame, QString* pErr) const = 0;
+    virtual bool       decodeWriteAck(const QByteArray& frame, QString* pErr) const = 0;  // 20261031 ZJH 解写应答：PLC 拒绝或格式不对返回假，并写 pErr
 
     // 20260913 ZJH 一次请求最多几个字。读写上限不同的协议（Modbus 读 125 写 123）一律返回**较小**的：
     // 这个值是给调用方拆分长请求用的，取小才对两个方向都安全

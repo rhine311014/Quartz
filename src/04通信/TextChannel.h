@@ -34,6 +34,7 @@
 
 namespace quartz::comm {
 
+// 20261031 ZJH 文本通道选项：结束符、是否服务端、各项时限、队列上限、重连间隔
 struct TextChannelOptions {
     TextTerminator eTerminator = TextTerminator::CrLf;   // 20261012 ZJH 结束符
     bool bServer = false;            // 20261012 ZJH 传输是服务端（对端连进来）：start 时开始监听，监听失败 start 报错
@@ -44,25 +45,28 @@ struct TextChannelOptions {
     int  nStopTimeoutMs = 3000;      // 20261012 ZJH 停机时等通道线程收尾的上限
 };
 
+// 20261031 ZJH 文本通道：一行一问一答加对端主动来的行，独占一条通道线程，不读写字
 class TextChannel final : public ICommChannel {
 public:
     using TransportFactory = std::function<std::unique_ptr<ITransport>()>;   // 20261012 ZJH 每次 start 在通道线程上调一次
 
-    TextChannel(QString strName, TransportFactory fnMakeTransport, TextChannelOptions opts);
-    ~TextChannel() override;
-    TextChannel(const TextChannel&) = delete;
-    TextChannel& operator=(const TextChannel&) = delete;
+    TextChannel(QString strName, TransportFactory fnMakeTransport, TextChannelOptions opts);  // 20261031 ZJH 构造：通道名、传输工厂与选项（选项在这里钳位）
+    ~TextChannel() override;  // 20261031 ZJH 析构时停通道线程
+    TextChannel(const TextChannel&) = delete;  // 20261031 ZJH 不可拷贝：持有线程与队列
+    TextChannel& operator=(const TextChannel&) = delete;  // 20261031 ZJH 不可拷贝赋值，理由同上
 
     // 20261012 ZJH 起通道线程（等第一拍做完再返回）。客户端首连不上不算失败（进退避重连，同主站）；服务端监听失败返回 false（我方配置问题，同从站）
     bool start(QString* pErr);
     void stop();                 // 20261012 ZJH 停并等线程收尾（幂等）；叫醒正在 takeLine / request 里等的人
-    bool isRunning() const;
+    bool isRunning() const;      // 20261031 ZJH 通道线程是否在跑
     bool isServer() const { return m_opts.bServer; }   // 20261012 ZJH Q9a 评审 B-5：对端连进来（界面说「等机械手连进来」）
 
     // ---- ICommChannel ----
     QString   name() const override { return m_strName; }
-    LinkState state() const override { return m_eState.load(); }
+    LinkState state() const override { return m_eState.load(); }  // 20261031 ZJH 链路状态：通道线程写，任意线程读
+    // 20261031 ZJH 不读写字：恒返回假并说明原因
     bool readWords(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr, CommErrorKind* pKind = nullptr) override;
+    // 20261031 ZJH 不读写字：恒返回假并说明原因
     bool writeWords(int nAddr, const QVector<quint16>& words, QString* pErr, CommErrorKind* pKind = nullptr) override;
     int  maxWordsPerRequest() const override { return 0; }   // 20261012 ZJH 不读写字
     bool sendBytes(const QByteArray& data, QString* pErr) override;   // 20261012 ZJH 原样发（不加结束符）
@@ -80,8 +84,8 @@ public:
     static QString    wordsRefusedText(const QString& strName);   // 20261012 ZJH 「文本通道不读写字」（通道与试跑校验件同一句）
 
 private:
-    class Worker;
-    friend class Worker;
+    class Worker;  // 20261031 ZJH 活在通道线程上的那一半：持有传输，跑读循环与重连
+    friend class Worker;                     // 20261031 ZJH 让它直接读写本类的选项、状态与队列
     // 20261012 ZJH 在通道线程上跑 fn 并等它做完（最多 nWaitMs + 一截余量）；线程没起 / 停了返回 false
     bool runOnWorker(const std::function<bool(Worker*, QString*)>& fn, int nWaitMs, QString* pErr);
     void pushLine(const QByteArray& line);   // 20261012 ZJH 通道线程收到一行：进队列（满了丢最旧）

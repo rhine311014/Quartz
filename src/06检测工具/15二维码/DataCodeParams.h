@@ -24,46 +24,46 @@ inline constexpr const char* kDataCodePreset = "preset";
 // status/symbol_rows/symbol_cols 等，没有「判别出的实际符号类型」这个结果，所以 codeType 输出只能回显参数）
 class DataCodeParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
-    QString     imageFrom() const { return m_strImageFrom; }
-    DataCodeRoi roi() const { return m_roi; }
-    QString     codeType() const { return m_strCodeType; }
-    QString     preset() const { return m_strPreset; }
-    QString     polarity() const { return m_strPolarity; }
-    int         timeoutMs() const { return m_nTimeoutMs; }
-    QString     expectText() const { return m_strExpectText; }
-    double      countMin() const { return m_dCountMin; }
-    double      countMax() const { return m_dCountMax; }
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表，全进程共用一份
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 校验参数集并做跨键检查，通过后写进成员
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 全部参数写进配方 JSON
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从配方 JSON 恢复，走同一条校验
+    QString     imageFrom() const { return m_strImageFrom; }   // 20261031 ZJH 输入图键
+    DataCodeRoi roi() const { return m_roi; }                  // 20261031 ZJH 读码区域（轴对齐矩形）
+    QString     codeType() const { return m_strCodeType; }     // 20261031 ZJH 单选符号类型
+    QString     preset() const { return m_strPreset; }         // 20261031 ZJH 识别档位（default_parameters）
+    QString     polarity() const { return m_strPolarity; }     // 20261031 ZJH 极性：any / dark_on_light / light_on_dark
+    int         timeoutMs() const { return m_nTimeoutMs; }     // 20261031 ZJH 解码超时（毫秒）
+    QString     expectText() const { return m_strExpectText; }  // 20261031 ZJH 比对文本，空串表示不比对
+    double      countMin() const { return m_dCountMin; }        // 20261031 ZJH 个数下限
+    double      countMax() const { return m_dCountMax; }        // 20261031 ZJH 个数上限
     // 20260910 ZJH T2 P1 Task 7 八个新键的访问器。除 stopAfterResultNum（走 find_data_code_2d 的 GenParam）外，
     // 其余七个都是 set_data_code_2d_param 的模型参数，取 0/preset 时一律不下发（见 DataCodeTool.cpp configureModel）
     int         stopAfterResultNum() const { return m_nStopAfterResultNum; }
-    int         moduleSizeMin() const { return m_nModuleSizeMin; }
-    int         moduleSizeMax() const { return m_nModuleSizeMax; }
-    int         symbolSizeMin() const { return m_nSymbolSizeMin; }
-    int         symbolSizeMax() const { return m_nSymbolSizeMax; }
-    int         contrastMin() const { return m_nContrastMin; }
-    QString     contrastTolerance() const { return m_strContrastTolerance; }
-    QString     deformationTolerance() const { return m_strDeformationTolerance; }
+    int         moduleSizeMin() const { return m_nModuleSizeMin; }  // 20261031 ZJH 模块尺寸下限（px），0 不下发
+    int         moduleSizeMax() const { return m_nModuleSizeMax; }  // 20261031 ZJH 模块尺寸上限（px），0 不下发
+    int         symbolSizeMin() const { return m_nSymbolSizeMin; }  // 20261031 ZJH 符号尺寸下限（模块数），0 不下发
+    int         symbolSizeMax() const { return m_nSymbolSizeMax; }  // 20261031 ZJH 符号尺寸上限（模块数），0 不下发
+    int         contrastMin() const { return m_nContrastMin; }      // 20261031 ZJH 最小对比度，0 不下发
+    QString     contrastTolerance() const { return m_strContrastTolerance; }  // 20261031 ZJH 对比度容差，preset 不下发
+    QString     deformationTolerance() const { return m_strDeformationTolerance; }  // 20261031 ZJH 形变容差，preset 不下发
     // 20260913 ZJH M6d / A-28
     QString     codeTypes() const { return m_strCodeTypes; }
-    const QStringList& codeTypeList() const { return m_lstCodeTypeList; }
-    QString     mirrored() const { return m_strMirrored; }
-    bool        gradeIso15415() const { return m_bGradeIso15415; }
-    double      gradeMin() const { return m_dGradeMin; }
-    QString     pattern() const { return m_strPattern; }
-    const QRegularExpression& patternRe() const { return m_rePattern; }
+    const QStringList& codeTypeList() const { return m_lstCodeTypeList; }           // 20261031 ZJH 已核对过的多类型清单
+    QString     mirrored() const { return m_strMirrored; }  // 20261031 ZJH 镜像：any / no / yes
+    bool        gradeIso15415() const { return m_bGradeIso15415; }                  // 20261031 ZJH 是否开 ISO 15415 分级
+    double      gradeMin() const { return m_dGradeMin; }    // 20261031 ZJH 质量等级下限
+    QString     pattern() const { return m_strPattern; }    // 20261031 ZJH 码文正则原文
+    const QRegularExpression& patternRe() const { return m_rePattern; }             // 20261031 ZJH 编译好的锚定式正则
 private:
-    QString     m_strImageFrom = QStringLiteral("图像源.image");
-    DataCodeRoi m_roi;
-    QString     m_strCodeType = QStringLiteral("Data Matrix ECC 200");
-    QString     m_strPreset = QStringLiteral("standard_recognition");
-    QString     m_strPolarity = QStringLiteral("any");
-    int         m_nTimeoutMs = 200;
-    QString     m_strExpectText;
-    double      m_dCountMin = 1.0, m_dCountMax = 1e9;
+    QString     m_strImageFrom = QStringLiteral("图像源.image");                       // 20261031 ZJH 输入图键，缺省接图像源
+    DataCodeRoi m_roi;  // 20261031 ZJH 读码区域
+    QString     m_strCodeType = QStringLiteral("Data Matrix ECC 200");              // 20261031 ZJH 缺省读 Data Matrix ECC 200
+    QString     m_strPreset = QStringLiteral("standard_recognition");               // 20261031 ZJH 缺省标准识别档
+    QString     m_strPolarity = QStringLiteral("any");  // 20261031 ZJH 缺省极性不限
+    int         m_nTimeoutMs = 200;                     // 20261031 ZJH 解码超时缺省 200 ms
+    QString     m_strExpectText;                        // 20261031 ZJH 比对文本，缺省为空
+    double      m_dCountMin = 1.0, m_dCountMax = 1e9;   // 20261031 ZJH 个数缺省至少 1 个、上限不限
     // 20260910 ZJH T2 P1 Task 7：缺省全是「不下发」（0 / preset），保证老配方（JSON 里没有这八个键）
     // 载入后与 Task 6 的行为逐字节一致——新参数不许在用户毫无察觉的情况下改变既有方案的解码结果
     int         m_nStopAfterResultNum = 0;               // 0=不限，FindDataCode2d 沿用 kMaxSearchSymbols(1000)
@@ -76,11 +76,11 @@ private:
     // 是 const HString&（头文件确认，单值），类型在建模时定死。所谓「自动」只能是「建 N 个模型依次试」，
     // 所以这里存的是一张清单，run() 里按清单顺序试、**第一个读到就收手**
     QString     m_strCodeTypes;
-    QStringList m_lstCodeTypeList;
-    QString     m_strMirrored = QStringLiteral("any");
-    bool        m_bGradeIso15415 = false;
-    double      m_dGradeMin = -1e9;
-    QString     m_strPattern;
-    QRegularExpression m_rePattern;
+    QStringList m_lstCodeTypeList;  // 20261031 ZJH 解析好的多类型清单
+    QString     m_strMirrored = QStringLiteral("any");  // 20261031 ZJH 镜像缺省不限
+    bool        m_bGradeIso15415 = false;               // 20261031 ZJH 分级缺省关
+    double      m_dGradeMin = -1e9;                     // 20261031 ZJH 等级下限缺省不判
+    QString     m_strPattern;  // 20261031 ZJH 码文正则原文，缺省为空
+    QRegularExpression m_rePattern;                     // 20261031 ZJH 编译好的正则
 };
 }

@@ -31,6 +31,7 @@ bool isErrorLine(const QByteArray& line, QString* pErr) {
     }
     // 20261005 ZJH 文案带**原始 E 码**：现场查手册靠的是这个码，不是我们的中文转述
     if (pErr) {
+        // 20261031 ZJH 报错误应答，带原始 E 码
         *pErr = QCoreApplication::translate("KeyencePcLinkBv", "PC-Link(BV) 错误应答 %1").arg(QString::fromLatin1(t));
     }
     return true;   // 20261005 ZJH 是错误行
@@ -74,16 +75,19 @@ bool parseHex4(const QByteArray& tok, quint16* pOut) {
 
 }   // namespace
 
+// 20261031 ZJH 构造：收下方言选项，并把单帧上限钳到 1 到 1000
 KeyencePcLinkBv::KeyencePcLinkBv(KeyencePcLinkBvOptions opts) : m_opts(opts) {
     // 20261005 ZJH 上限钳到 [1, 1000]：0 或负数会让每次请求都编码失败，超过 1000 KV 会回错
     m_opts.nMaxWordsPerRequest = std::clamp(m_opts.nMaxWordsPerRequest, 1, kMaxWordsHardLimit);
 }
 
+// 20261031 ZJH 当前结束符字节：CR 或 CR LF
 QByteArray KeyencePcLinkBv::terminator() const {
     // 20261005 ZJH BV 配置的字面量 "CR" / "CRLF" 在打开端口时才换成字节（05 §2.2），这里就是那一步
     return m_opts.bCrLf ? QByteArrayLiteral("\r\n") : QByteArrayLiteral("\r");
 }
 
+// 20261031 ZJH 解析地址：区名加编号，区只认 DM / EM，无前缀按 DM，编号 0 到 99999
 bool KeyencePcLinkBv::parseDevice(const QString& strAddr, QString* pZone, int* pNumber) {
     // 20261005 ZJH 切成「字母前缀 + 十进制编号」，前后空白容忍；不认后缀（.H 由本方言自己加）
     static const QRegularExpression re(QStringLiteral("^\\s*([A-Za-z]*)\\s*(\\d+)\\s*$"));
@@ -112,6 +116,7 @@ bool KeyencePcLinkBv::parseDevice(const QString& strAddr, QString* pZone, int* p
     return true;                                            // 解析成功
 }
 
+// 20261031 ZJH 拼帧里的软元件字段：区名、5 位补零编号、后缀 .H，地址认不出返回空
 QByteArray KeyencePcLinkBv::deviceField(const QString& strAddr) const {
     QString strZone;   // 区名 DM / EM
     int nNum = 0;      // 编号
@@ -123,6 +128,7 @@ QByteArray KeyencePcLinkBv::deviceField(const QString& strAddr) const {
     return strZone.toLatin1() + QByteArray::number(nNum).rightJustified(5, '0') + QByteArrayLiteral(".H");
 }
 
+// 20261031 ZJH 按结束符分帧：CRLF 口径找 CR LF，CR 口径见 CR 即一帧并顺带切走紧跟的 LF
 int KeyencePcLinkBv::frameLength(const QByteArray& buf, const Pending&) const {
     // 20261005 ZJH CRLF 口径：应答以 CR LF 收尾才算一帧（BV 按配置的终止符切帧，05 §2.3.3）
     if (m_opts.bCrLf) {
@@ -137,6 +143,7 @@ int KeyencePcLinkBv::frameLength(const QByteArray& buf, const Pending&) const {
     return static_cast<int>(nIdx + 1);         // 只到 CR：帧长含 CR 本身（≥1，绝不返回 0）
 }
 
+// 20261031 ZJH 编读请求：RDS、软元件字段、4 位字数、结束符，字数越界或地址认不出返回空
 QByteArray KeyencePcLinkBv::encodeReadWords(const QString& strAddr, int nCount) const {
     // 20261005 ZJH 字数越界：空报文，通道报编码失败
     if (nCount <= 0 || nCount > m_opts.nMaxWordsPerRequest) {
@@ -151,6 +158,7 @@ QByteArray KeyencePcLinkBv::encodeReadWords(const QString& strAddr, int nCount) 
     return QByteArrayLiteral("RDS ") + dev + ' ' + QByteArray::number(nCount).rightJustified(4, '0') + terminator();
 }
 
+// 20261031 ZJH 解读应答：E 码报 PLC 拒绝，点数须与请求一致，每个字须是 4 位十六进制
 bool KeyencePcLinkBv::decodeReadWords(const QByteArray& frame, int nCount, QVector<quint16>* pOut, QString* pErr) const {
     const QByteArray body = frame.trimmed();       // 去掉结束符（CR / CRLF）与前导的残余 LF
     // 20261005 ZJH E 码（恰好两个字符）：PLC 拒绝，文案已写
@@ -168,6 +176,7 @@ bool KeyencePcLinkBv::decodeReadWords(const QByteArray& frame, int nCount, QVect
     if (parts.size() != nCount) {
         // 20261005 ZJH 写原因（可空）
         if (pErr) {
+            // 20261031 ZJH 报点数不符，带实收与请求的点数
             *pErr = QCoreApplication::translate("KeyencePcLinkBv", "PC-Link(BV) 读应答点数 %1，请求的是 %2")
                         .arg(parts.size()).arg(nCount);
         }
@@ -182,6 +191,7 @@ bool KeyencePcLinkBv::decodeReadWords(const QByteArray& frame, int nCount, QVect
         if (!parseHex4(p, &nWord)) {
             // 20261005 ZJH 写原因（可空）
             if (pErr) {
+                // 20261031 ZJH 报含非法十六进制字，带出那一段原文
                 *pErr = QCoreApplication::translate("KeyencePcLinkBv", "PC-Link(BV) 读应答含非法十六进制字：%1（应为 4 位十六进制）")
                             .arg(QString::fromLatin1(p));
             }
@@ -193,6 +203,7 @@ bool KeyencePcLinkBv::decodeReadWords(const QByteArray& frame, int nCount, QVect
     return true;       // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 编写请求：WRS、软元件字段、4 位字数，再逐字接 4 位大写十六进制与结束符
 QByteArray KeyencePcLinkBv::encodeWriteWords(const QString& strAddr, const QVector<quint16>& data) const {
     // 20261005 ZJH 字数越界（含空数组）：空报文。通道层写零个字时不会走到这里（直接成功）
     if (data.isEmpty() || data.size() > m_opts.nMaxWordsPerRequest) {
@@ -215,6 +226,7 @@ QByteArray KeyencePcLinkBv::encodeWriteWords(const QString& strAddr, const QVect
     return out;                                    // 20261005 ZJH 整帧
 }
 
+// 20261031 ZJH 解写应答：E 码报 PLC 拒绝，OK 为成功，其余算格式错
 bool KeyencePcLinkBv::decodeWriteAck(const QByteArray& frame, QString* pErr) const {
     const QByteArray body = frame.trimmed();       // 去掉结束符
     // 20261005 ZJH E 码：PLC 拒绝
@@ -227,15 +239,18 @@ bool KeyencePcLinkBv::decodeWriteAck(const QByteArray& frame, QString* pErr) con
     }
     // 20261005 ZJH 写原因（可空）
     if (pErr) {
+        // 20261031 ZJH 报写应答不是 OK，带出原文
         *pErr = QCoreApplication::translate("KeyencePcLinkBv", "PC-Link(BV) 写应答不是 OK：%1").arg(QString::fromLatin1(body));
     }
     return false;   // 20261005 ZJH 认不出的应答：格式错
 }
 
+// 20261031 ZJH 是否 PLC 明确拒绝：恰为两个字符的 E 码行
 bool KeyencePcLinkBv::isRejectFrame(const QByteArray& frame) const {
     return isErrorLine(frame, nullptr);   // 20261005 ZJH 与解码同一个判据；不要文案
 }
 
+// 20261031 ZJH 开链路报文：选项打开且应答恰为 E1 时给「CR」加结束符，否则返回空
 QByteArray KeyencePcLinkBv::linkOpenRequest(const QByteArray& rejectFrame) const {
     // 20261005 ZJH 只有串口 62 打开；65 网口与别的协议一概不补
     if (!m_opts.bOpenLinkOnE1) {

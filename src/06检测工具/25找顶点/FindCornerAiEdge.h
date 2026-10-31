@@ -18,8 +18,8 @@ struct AiEdgeBox {
 
 // 20261027 ZJH 拟合出的一条边（整图坐标线段两端；bOk 假 = 这个框里没拟合出来）
 struct AiEdgeLine {
-    bool   bOk = false;
-    double dR1 = 0.0, dC1 = 0.0, dR2 = 0.0, dC2 = 0.0;
+    bool   bOk = false;   // 20261031 ZJH 拟合成功与否
+    double dR1 = 0.0, dC1 = 0.0, dR2 = 0.0, dC2 = 0.0;  // 20261031 ZJH 线段起点行列、终点行列
     int    nPoints = 0;   // 参与拟合的边像素数
 };
 
@@ -46,7 +46,7 @@ public:
     QString deviceText() const { return m_strDeviceText; }   // 20261027 ZJH 用的哪个设备（节点说明看）
 
 private:
-    bool ensure(const QString& strDevice, int nW, int nH, QString* pWhy);
+    bool ensure(const QString& strDevice, int nW, int nH, QString* pWhy);  // 20261031 ZJH 按设备与推理尺寸备好模型，都没变就直接用缓存
 
     HalconCpp::HTuple m_hvModel;        // 模型句柄（空 = 没读）
     QString           m_strDevice;      // 缓存时的设备选项

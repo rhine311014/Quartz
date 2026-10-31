@@ -12,13 +12,13 @@ namespace quartz::tools {
 // 完全一致，无头 pass=20 不受影响
 class ImageSourceParams {
 public:
-    enum class Source { Camera, File, Folder };
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
-    bool    toGray() const { return m_bToGray; }
-    Source  source() const { return m_source; }
+    enum class Source { Camera, File, Folder };  // 20261031 ZJH 来源：相机采集 / 单张图片 / 图片文件夹
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表（界面按它渲染）
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 校验并读进成员，失败时写原因
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 成员写回 JSON（存盘）
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从 JSON 读回成员（加载）
+    bool    toGray() const { return m_bToGray; }    // 20261031 ZJH 多通道图是否转成灰度
+    Source  source() const { return m_source; }            // 20261031 ZJH 当前来源
     QString imageFile() const { return m_strImageFile; }   // 未展开 ${VAR} 的原样字符串；展开交给读图的一方
     // 20260909 ZJH U1-e A（设计 §3.2）：文件/文件夹来源时**工位内部节拍器**的出帧频率。算子自己一个字节都不用它——
     // 消费者是装配层（SolutionAssembler 经 frameSourceOf 读出来建 FrameClock）。放在算子参数里而不是工位配置里，
@@ -30,10 +30,10 @@ public:
     // 20261026 ZJH P2-c1（裁定 P2c-4）：多相机工位里这个图像源读哪台相机的帧；空 = 主帧（工位第一台）
     QString camera() const { return m_strCamera; }
 private:
-    bool    m_bToGray = true;
-    Source  m_source = Source::Camera;
-    QString m_strImageFile;
-    double  m_dFps = 10.0;
+    bool    m_bToGray = true;  // 20261031 ZJH 转灰度开关，缺省开
+    Source  m_source = Source::Camera;  // 20261031 ZJH 来源，缺省相机采集
+    QString m_strImageFile;             // 20261031 ZJH 图片路径：单张是文件、文件夹是目录（原样存，读时才展开环境变量）
+    double  m_dFps = 10.0;       // 20261031 ZJH 文件 / 文件夹来源的出帧频率，缺省 10
     int     m_nFrameIndex = 0;   // 20260929 ZJH M9 C6c
     QString m_strCamera;         // 20261026 ZJH P2-c1：读哪台相机（空 = 主帧）
 };

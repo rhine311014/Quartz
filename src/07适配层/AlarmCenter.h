@@ -17,16 +17,17 @@
 
 namespace quartz::ui {
 
-enum class AlarmLevel { Warn, Error };
+enum class AlarmLevel { Warn, Error };  // 20261031 ZJH 报警级别：警告、错误
 
+// 20261031 ZJH 台账里的一条报警
 struct AlarmRecord {
     quint64    nId = 0;         // 从 1 起，进程内唯一
     qint64     nTsMs = 0;       // 发生时刻（epoch ms）
-    AlarmLevel level = AlarmLevel::Warn;
+    AlarmLevel level = AlarmLevel::Warn;  // 20261031 ZJH 报警级别
     QString    strSource;       // 来源（"相机 Sim1" / "工位 工位1" / "SPC 工位1/找圆/直径" / "看门狗 xxx"）
     QString    strText;         // 一句人话
-    bool       bAcked = false;
-    qint64     nAckTsMs = 0;
+    bool       bAcked = false;  // 20261031 ZJH 是否已被确认
+    qint64     nAckTsMs = 0;    // 20261031 ZJH 确认时刻（epoch ms），未确认为 0
     // 20260915 ZJH 真机 12 工位复现的报警洪水：SPC 每件都报、文案里带件号，谁都不与谁"同文"，台账每秒进几十条，
     // 面板每条都整表重摆，主线程 25 s 后就再也回不来。去重命中的那条改成**计次 + 记最近件号**，文案里不再带件号
     int        nRepeat = 1;     // 同源同文未确认期间又来了几次（含第一次）
@@ -39,23 +40,24 @@ struct AlarmRecord {
 // 20260915 ZJH 两条按记录流算的规则。nNgStreak：连续 NG 达到这么多件报一次；nYieldWindow/dYieldMin：最近 M 件的
 // 良率低于阈值报一次（回升到阈值之上后再跌破才会再报，不会每件都报）
 struct AlarmRules {
-    int    nNgStreak   = 3;
-    int    nYieldWindow = 50;
-    double dYieldMin   = 0.90;
+    int    nNgStreak   = 3;  // 20261031 ZJH 连续 NG 达到这么多件报一次
+    int    nYieldWindow = 50;  // 20261031 ZJH 良率滑窗的件数（最近 M 件）
+    double dYieldMin   = 0.90;  // 20261031 ZJH 良率下限，滑窗良率低于它报一次
 };
 
+// 20261031 ZJH 报警中心：进程内的报警台账加按记录流算的规则，只在主线程用
 class AlarmCenter : public QObject {
     Q_OBJECT
 public:
-    explicit AlarmCenter(int nCapacity = 500, QObject* pParent = nullptr);
+    explicit AlarmCenter(int nCapacity = 500, QObject* pParent = nullptr);  // 20261031 ZJH nCapacity 是台账最多留几条，满了丢最旧
 
-    void       setRules(const AlarmRules& rules) { m_rules = rules; }
-    AlarmRules rules() const { return m_rules; }
+    void       setRules(const AlarmRules& rules) { m_rules = rules; }       // 20261031 ZJH 换一套报警规则
+    AlarmRules rules() const { return m_rules; }  // 20261031 ZJH 当前的报警规则
 
     // 20261021 ZJH HC13-P5（设计 R5-5）：落盘出口（组合根接 AlarmJournal::record）。strEvent = "raise"（新增）/ "repeat"（去重计次）/ "ack"（确认）；
     // 在调用 raise / ack 的线程上同步调（主线程），实现方不许阻塞。空 = 不落盘（用例）
     using JournalFn = std::function<void(const QString& strEvent, const AlarmRecord& rec)>;
-    void setJournal(JournalFn fn) { m_fnJournal = std::move(fn); }
+    void setJournal(JournalFn fn) { m_fnJournal = std::move(fn); }  // 20261031 ZJH 接落盘出口，空函数表示不落盘
     // 20261021 ZJH HC13-P5：开机恢复上一次运行留下的未确认报警（AlarmJournal::loadUnacked 的结果）：按原样入账（身份号、时刻、计次不变，
     // 进程内号重新分配），不再写一遍日志出口；同源同文已经有一条未确认的就跳过。返回恢复了几条
     int restore(const QVector<AlarmRecord>& vecRecords);
@@ -68,7 +70,7 @@ public:
     void    clear();               // 清空台账与规则的滑窗状态（换方案/停机）
     int     activeCount() const;   // 未确认条数
     QVector<AlarmRecord> records() const;   // 最新在前
-    const AlarmRecord*   find(quint64 nId) const;
+    const AlarmRecord*   find(quint64 nId) const;  // 20261031 ZJH 按进程内号找一条，找不到返回空指针
 
 public slots:
     // 20260915 ZJH 记录流（接桥的 recordReady，与 SpcStore 同一条：节流器会漏件，连续 NG 计数漏一件就错）
@@ -90,9 +92,9 @@ signals:
 
 private:
     QVector<AlarmRecord>            m_vecRecords;     // 最旧在前
-    quint64                         m_nNextId = 1;
-    int                             m_nCapacity;
-    AlarmRules                      m_rules;
+    quint64                         m_nNextId = 1;    // 20261031 ZJH 下一条报警要用的进程内号，从 1 起
+    int                             m_nCapacity;      // 20261031 ZJH 台账容量，满了丢最旧
+    AlarmRules                      m_rules;          // 20261031 ZJH 当前的报警规则
     QHash<QString, int>             m_mapNgStreak;    // 工位 → 当前连续 NG 件数
     QHash<QString, QVector<bool>>   m_mapRecent;      // 工位 → 最近 M 件的 OK/NG（滑窗）
     QHash<QString, bool>            m_mapYieldLow;    // 工位 → 是否已处于"良率低"态（回升后清）
@@ -103,4 +105,4 @@ private:
 
 }
 
-Q_DECLARE_METATYPE(quartz::ui::AlarmRecord)
+Q_DECLARE_METATYPE(quartz::ui::AlarmRecord)  // 20261031 ZJH 让 AlarmRecord 能装进 QVariant 与排队信号

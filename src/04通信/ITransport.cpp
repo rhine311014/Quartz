@@ -4,11 +4,12 @@
 
 namespace quartz::comm {
 
+// 20261031 ZJH 把链路状态枚举转成英文状态名，日志与界面共用这一份
 const char* linkStateName(LinkState state) {
-    switch (state) {
-        case LinkState::Offline:    return "Offline";
-        case LinkState::Connecting: return "Connecting";
-        case LinkState::Connected:  return "Connected";
+    switch (state) {  // 20261031 ZJH 三种状态逐一给名字
+        case LinkState::Offline:    return "Offline";  // 20261031 ZJH 没连上，也不在重连
+        case LinkState::Connecting: return "Connecting";  // 20261031 ZJH 正在退避重连
+        case LinkState::Connected:  return "Connected";   // 20261031 ZJH 已连通
     }
     return "Offline";   // 20260913 ZJH 兜底：三个枚举值上面已全覆盖，这行只为消掉 /W4 的「不是所有路径都返回值」
 }

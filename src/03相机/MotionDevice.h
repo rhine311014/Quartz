@@ -16,12 +16,13 @@
 
 namespace quartz::vision {
 
+// 20261031 ZJH 一台运动控制器：对插件函数表的薄封装，带在途计数与手动停止锁存
 class MotionDevice {
 public:
     MotionDevice(const QuartzMotionVTable* pVt, const QString& strName);   // 20261014 ZJH 构造时 create 插件句柄
     ~MotionDevice();                                                       // 20261014 ZJH 关设备、毁插件句柄；中毒了两样都跳过
-    MotionDevice(const MotionDevice&) = delete;
-    MotionDevice& operator=(const MotionDevice&) = delete;
+    MotionDevice(const MotionDevice&) = delete;      // 20261031 ZJH 禁止拷贝：插件存着本对象的指针
+    MotionDevice& operator=(const MotionDevice&) = delete;                 // 20261031 ZJH 禁止拷贝赋值，理由同上
 
     QString     name() const { return m_strName; }   // 20261014 ZJH 方案里 motion.devices 的键
     QString     brand() const;                        // 20261014 ZJH 插件自报的品牌
@@ -36,7 +37,7 @@ public:
 
     // 20261014 ZJH 评审 A-S2 手动停止锁存（见文件头）
     void setHeld(bool bHeld) { m_bHeld.store(bHeld); }
-    bool isHeld() const { return m_bHeld.load(); }
+    bool isHeld() const { return m_bHeld.load(); }  // 20261031 ZJH 手动停止是否锁着
 
     int     axisCount() const;           // 20261014 ZJH 轴数（没打开 = 0）
     QString axisName(int nAxis) const;   // 20261014 ZJH 轴名（插件不给或失败 = 空串）
@@ -56,10 +57,10 @@ private:
     // 20261014 ZJH 评审 A-I3 在途调用的守卫：进得去（没在关、没中毒）才调插件，出作用域减计数
     class CallGuard {
     public:
-        explicit CallGuard(const MotionDevice* pDev);
-        ~CallGuard();
-        CallGuard(const CallGuard&) = delete;
-        CallGuard& operator=(const CallGuard&) = delete;
+        explicit CallGuard(const MotionDevice* pDev);  // 20261031 ZJH 构造：先记在途，在关或中毒就不进（计数还回去）
+        ~CallGuard();                       // 20261031 ZJH 析构：进来过就减在途计数
+        CallGuard(const CallGuard&) = delete;          // 20261031 ZJH 禁止拷贝：拷出来会多减一次计数
+        CallGuard& operator=(const CallGuard&) = delete;  // 20261031 ZJH 禁止拷贝赋值，理由同上
         bool ok() const { return m_bOk; }   // 20261014 ZJH 进来了
     private:
         const MotionDevice* m_pDev;   // 20261014 ZJH 哪台

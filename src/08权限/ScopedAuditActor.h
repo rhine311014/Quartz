@@ -17,17 +17,18 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 作用域守卫：构造时把审计用户换成指定名字，析构时换回原来的
 class ScopedAuditActor {
 public:
     // 20260925 ZJH strActor —— 本作用域内审计记在谁头上，例如「系统（降权回滚）」
     explicit ScopedAuditActor(const QString& strActor)
         : m_strPrev(foundation::Audit::user()) {   // 记下原来是谁，出作用域换回去
-        foundation::Audit::setUser(strActor);
+        foundation::Audit::setUser(strActor);      // 20261031 ZJH 本作用域内的审计记在 strActor 头上
     }
     ~ScopedAuditActor() { foundation::Audit::setUser(m_strPrev); }   // 换回原来的用户（哪怕中途别处又改过）
 
-    ScopedAuditActor(const ScopedAuditActor&) = delete;
-    ScopedAuditActor& operator=(const ScopedAuditActor&) = delete;
+    ScopedAuditActor(const ScopedAuditActor&) = delete;              // 20261031 ZJH 不许拷贝，免得两份守卫各换回一次
+    ScopedAuditActor& operator=(const ScopedAuditActor&) = delete;   // 20261031 ZJH 不许赋值，理由同上
 
 private:
     QString m_strPrev;   // 进作用域前的审计用户

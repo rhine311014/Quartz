@@ -19,25 +19,26 @@
 #include <mutex>
 #include <thread>
 
-namespace HalconCpp { class HFramegrabber; class HImage; }
+namespace HalconCpp { class HFramegrabber; class HImage; }  // 20261031 ZJH 前置声明：头文件不必包含 HALCON 头
 
 namespace quartz::vision {
 
+// 20261031 ZJH 通用 GenICam 相机：走 HALCON 采集接口取图，拷进池块后交给处理器
 class HalconAcqCamera : public ICamera {
 public:
-    explicit HalconAcqCamera(const CameraSpec& spec);
+    explicit HalconAcqCamera(const CameraSpec& spec);  // 20261031 ZJH 构造：存配置副本，此时不开句柄
     ~HalconAcqCamera() override;   // 先停取图线程再关句柄
 
-    QString brand() const override { return QStringLiteral("GenICam"); }
+    QString brand() const override { return QStringLiteral("GenICam"); }                    // 20261031 ZJH 品牌恒为 GenICam
     QVector<CameraInfo> enumerate() override;                                               // info_framegrabber(接口, 'device')；接口没装返回空
     bool open(const QString& strSerial, QString* pErr) override;                            // strSerial 作 Device（方案没写 device 时）
-    void close() override;
+    void close() override;  // 20261031 ZJH 停取图线程、关句柄（池保留）
     bool setFeature(const QString& strName, const QVariant& v, QString* pErr) override;     // 透传 set_framegrabber_param；文件接口的触发键与帧率本类模拟
     bool getFeature(const QString& strName, QVariant* pOut, QString* pErr) override;        // 透传；"Model" = 型号（文件接口 = 接口名）
-    bool startGrab(FrameHandler handler, QString* pErr) override;
-    void stopGrab() override;
+    bool startGrab(FrameHandler handler, QString* pErr) override;  // 20261031 ZJH 起取图线程，每帧在该线程上交给 handler
+    void stopGrab() override;  // 20261031 ZJH 停取图线程（先打断挂着的取图）
     bool softTrigger() override;                                                            // 文件接口：放一帧；其余：执行命令节点 TriggerSoftware
-    std::shared_ptr<foundation::ByteBlockPool> pool() const override { return m_pPool; }
+    std::shared_ptr<foundation::ByteBlockPool> pool() const override { return m_pPool; }   // 20261031 ZJH 块池，第一次成功打开后才有
     void rememberFeature(const QString& strName, const QString& strValue) override;        // 在线改参后记进副本，重开照副本重放
     bool featureInfo(const QString& strName, FeatureInfo* pOut, QString* pErr) const override;   // <名>_range / <名>_values / <名>_access
     bool runCounters(CameraRunCounters* pOut) const override;                               // 原子量，任意线程可读
@@ -74,25 +75,25 @@ private:
     std::shared_ptr<foundation::ByteBlockPool>  m_pPool;            // 第一次成功打开时建，close 不清（帧可能还持着池）
     FrameHandler                                m_handler;          // startGrab 时设、取图线程只读
     std::thread                                 m_thread;           // 取图线程
-    std::atomic<bool>                           m_bStop{false};
-    std::atomic<bool>                           m_bOpen{false};
-    std::atomic<bool>                           m_bGrabbing{false};
-    std::atomic<bool>                           m_bDeviceLost{false};
+    std::atomic<bool>                           m_bStop{false};     // 20261031 ZJH 请取图线程退出
+    std::atomic<bool>                           m_bOpen{false};     // 20261031 ZJH 是否已打开
+    std::atomic<bool>                           m_bGrabbing{false};  // 20261031 ZJH 是否正在取流
+    std::atomic<bool>                           m_bDeviceLost{false};  // 20261031 ZJH 取图报过设备丢失（重开时清掉）
     // 文件接口的模拟触发与节拍（m_waitMutex 护 m_nPendingTriggers；其余原子量）
     std::mutex                                  m_waitMutex;
-    std::condition_variable                     m_cvWake;
-    int                                         m_nPendingTriggers = 0;
-    std::atomic<bool>                           m_bTriggerMode{false};
-    std::atomic<double>                         m_dFps{10.0};
-    QString                                     m_strTriggerSource = QStringLiteral("Software");
-    QString                                     m_strTriggerActivation = QStringLiteral("RisingEdge");
-    QString                                     m_strTriggerDelay = QStringLiteral("0");
+    std::condition_variable                     m_cvWake;              // 20261031 ZJH 叫醒在等节拍或等软触发的取图线程
+    int                                         m_nPendingTriggers = 0;  // 20261031 ZJH 还没用掉的软触发次数
+    std::atomic<bool>                           m_bTriggerMode{false};   // 20261031 ZJH 模拟的触发模式：真 = 等软触发
+    std::atomic<double>                         m_dFps{10.0};            // 20261031 ZJH 模拟的帧率，定连续模式的节拍
+    QString                                     m_strTriggerSource = QStringLiteral("Software");  // 20261031 ZJH 模拟的触发源，只记下供回读
+    QString                                     m_strTriggerActivation = QStringLiteral("RisingEdge");  // 20261031 ZJH 模拟的触发边沿，只记下供回读
+    QString                                     m_strTriggerDelay = QStringLiteral("0");                // 20261031 ZJH 模拟的触发延时，只记下供回读
     // 运行计数
     std::atomic<quint64>                        m_nFrameId{0};
-    std::atomic<quint64>                        m_nFrames{0};
-    std::atomic<quint64>                        m_nPoolStarved{0};
-    std::atomic<quint64>                        m_nRejected{0};
-    std::atomic<qint64>                         m_nLastFrameUs{0};
+    std::atomic<quint64>                        m_nFrames{0};  // 20261031 ZJH 交出的帧数
+    std::atomic<quint64>                        m_nPoolStarved{0};  // 20261031 ZJH 取不到池块而丢的帧数
+    std::atomic<quint64>                        m_nRejected{0};     // 20261031 ZJH 经 reject 记下的次数：尺寸超块、类型不支持，也含取图出错与设备丢失
+    std::atomic<qint64>                         m_nLastFrameUs{0};  // 20261031 ZJH 最近一帧的主机时刻，0 = 还没出过帧
     QSet<QString>                               m_setWarned;        // 同一种丢帧原因只警告一次（取图线程独占）
 };
 
