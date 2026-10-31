@@ -28,7 +28,7 @@ bool isRefineAngleUsable(double dRefineDeg) {
 
 // 20261005 ZJH 九宫格平台位移的符号表（BAT:5835-5853）：(0,0)(+,+)(+,0)(+,−)(0,−)(−,−)(−,0)(−,+)(0,+)
 inline constexpr std::array<std::array<int, 2>, kCalibFitPointCount> kNineGridSign = {{
-    {0, 0}, {1, 1}, {1, 0}, {1, -1}, {0, -1}, {-1, -1}, {-1, 0}, {-1, 1}, {0, 1},
+    {0, 0}, {1, 1}, {1, 0}, {1, -1}, {0, -1}, {-1, -1}, {-1, 0}, {-1, 1}, {0, 1},  // 20261031 ZJH 依次是基准点与周围八格
 }};
 
 // 20261005 ZJH 乘轴符号：BV 只认「eDirectNegative → 取负」，所以符号 <0 取负、其余原样
@@ -163,7 +163,7 @@ AlignStatus lineDriveDelta(double dDeltaDeg, double dD0, const PlatformParam& pl
         const double dStartDeg = radToDeg(std::asin(dRatio));  // 20261005 ZJH θ0 = asin(D0/L)（度）
         // 20261005 ZJH δd = L·[sin(θ0+δ) − sinθ0]
         dOut = (std::sin(degToRad(dStartDeg + dDeltaDeg)) - std::sin(degToRad(dStartDeg))) * dL;
-    } else {
+    } else {  // 20261031 ZJH 固定型：按 atan 与 tan 换算
         const double dStartDeg = radToDeg(std::atan(dRatio));  // 20261005 ZJH θ0 = atan(D0/L)（度）
         // 20261005 ZJH 固定型：θ0+δ 到 ±90° 时 tan 发散，BV 无防护（X-05【修】）
         if (!(std::fabs(dStartDeg + dDeltaDeg) < 90.0)) {
@@ -254,6 +254,7 @@ AlignStatus calcBenchMarkPlatformPos(const Vec2& vStartImg, const Vec2& vRotated
     return calcBenchMarkPlatformPosShifted(vStartImg, vRotatedImg, dRotateDeg, Vec2{}, h, vBenchImg, pvBench);
 }
 
+// 20261031 ZJH 由一次转动前后的两张像求基准 Mark 的平台坐标，先扣掉转动那一步的平移残量
 AlignStatus calcBenchMarkPlatformPosShifted(const Vec2& vStartImg, const Vec2& vRotatedImg, double dRotateDeg, const Vec2& vShift,
                                             const Homography& h, const Vec2& vBenchImg, Vec2* pvBench) {
     // 20261005 ZJH 输出指针校验
@@ -286,6 +287,7 @@ AlignStatus calcBenchMarkPlatformPosShifted(const Vec2& vStartImg, const Vec2& v
     return AlignStatus::Ok;  // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 九点标定按命令步长：九宫格拟合单应，再用正反两步转动求基准 Mark 平台坐标
 AlignStatus calibrateNinePoint(const std::vector<Vec2>& vecImage, const CalibParam& param, const Axis3& axisBase,
                                HomographyDof eDof, CalibInfo* pInfo) {
     // 20261005 ZJH 输出指针校验
@@ -350,33 +352,35 @@ AlignStatus calibrateNinePoint(const std::vector<Vec2>& vecImage, const CalibPar
     return AlignStatus::Ok;            // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 相机随平台走时，把读回的走位换成等效的相机固定口径
 MeasuredNinePoint followEquivalentWalk(const MeasuredNinePoint& raw, CamPlatformType eCam) {
     MeasuredNinePoint w = raw;   // 20261014 ZJH 固定相机（及其余）原样
     // 20261014 ZJH 九宫格第 k 点的读回转角（空 = 0）
     auto gridDeg = [&raw](std::size_t k) { return k < raw.vecGridDeg.size() ? raw.vecGridDeg[k] : 0.0; };
-    if (eCam == CamPlatformType::ShareXYD) {
+    if (eCam == CamPlatformType::ShareXYD) {  // 20261031 ZJH 眼在手上
         // 20261014 ZJH 眼在手上：相机随平台平移且转，世界里固定的 Mark 相对相机反着走、反着转
         w.vecGridDeg.assign(raw.vecGrid.size(), 0.0);
-        for (std::size_t k = 0; k < raw.vecGrid.size(); ++k) {
+        for (std::size_t k = 0; k < raw.vecGrid.size(); ++k) {      // 20261031 ZJH 九宫格逐点换算
             const double dDeg = gridDeg(k);                         // 20261014 ZJH 这一点读回的转角
             w.vecGrid[k] = -rotateDeg(raw.vecGrid[k], -dDeg);       // 20261014 ZJH δ′ = −R(−θ)·δ
             w.vecGridDeg[k] = -dDeg;                                // 20261014 ZJH θ′ = −θ
         }
-        w.vShiftPlus = -rotateDeg(raw.vShiftPlus, -raw.dDegPlus);
-        w.dDegPlus = -raw.dDegPlus;
-        w.vShiftMinus = -rotateDeg(raw.vShiftMinus, -raw.dDegMinus);
-        w.dDegMinus = -raw.dDegMinus;
-    } else if (eCam == CamPlatformType::ShareXY) {
+        w.vShiftPlus = -rotateDeg(raw.vShiftPlus, -raw.dDegPlus);   // 20261031 ZJH 正转一步的平移残量反着走、反着转
+        w.dDegPlus = -raw.dDegPlus;  // 20261031 ZJH 正转角取负
+        w.vShiftMinus = -rotateDeg(raw.vShiftMinus, -raw.dDegMinus);  // 20261031 ZJH 反转一步同样处理
+        w.dDegMinus = -raw.dDegMinus;  // 20261031 ZJH 反转角取负
+    } else if (eCam == CamPlatformType::ShareXY) {                    // 20261031 ZJH 随 XY 的相机
         // 20261014 ZJH 随 XY：九宫格看世界里固定的 Mark——相机只平移不转，Mark 反着走、不转
         w.vecGridDeg.assign(raw.vecGrid.size(), 0.0);
         for (std::size_t k = 0; k < raw.vecGrid.size(); ++k) w.vecGrid[k] = -raw.vecGrid[k];   // 20261014 ZJH δ′ = −δ、θ′ = 0
         // 20261014 ZJH D± 看随平台走的 Mark——相机与中心一起平移（平移残量抵掉），Mark 绕中心转
         w.vShiftPlus = Vec2{};
-        w.vShiftMinus = Vec2{};
+        w.vShiftMinus = Vec2{};  // 20261031 ZJH 反转一步的平移残量同样清零
     }
     return w;   // 20261014 ZJH 交回等效走位
 }
 
+// 20261031 ZJH 九点标定按读回的实际走位：九宫格有转角时迭代补绕中心的位移，直到基准点收敛
 AlignStatus calibrateNinePointMeasured(const std::vector<Vec2>& vecImage, const MeasuredNinePoint& walk, const Axis3& axisBench,
                                        HomographyDof eDof, CalibInfo* pInfo, std::vector<Vec2>* pvecFitDst, bool* pbNotConverged,
                                        const Vec2* pvStartImgD) {
@@ -399,14 +403,15 @@ AlignStatus calibrateNinePointMeasured(const std::vector<Vec2>& vecImage, const 
     }
     // 20261012 ZJH 前 12 个像点、两步转动的转角与平移残量都必须有限（九宫格读回位移与转角的 NaN 落到拟合点对里，由 fitHomography 报 NonFinite）
     for (std::size_t k = 0; k < static_cast<std::size_t>(kCalibMovePointCount); ++k) {
-        if (!std::isfinite(vecImage[k].dX) || !std::isfinite(vecImage[k].dY)) {
+        if (!std::isfinite(vecImage[k].dX) || !std::isfinite(vecImage[k].dY)) {  // 20261031 ZJH 任一分量 NaN 或 Inf 就拒绝
             return AlignStatus::NonFinite;  // 20261012 ZJH 非有限像点
         }
     }
     bool bGridTurn = false;   // 20261012 ZJH 九宫格有没有哪一点读回转角不为 0（要补绕中心的那一截；NaN 也算，补出来的 NaN 由拟合报出）
-    for (const double d : walk.vecGridDeg) {
-        if (d != 0.0) bGridTurn = true;
+    for (const double d : walk.vecGridDeg) {  // 20261031 ZJH 逐点看九宫格读回转角
+        if (d != 0.0) bGridTurn = true;       // 20261031 ZJH 有一点转了就要迭代补量
     }
+    // 20261031 ZJH 两步转动的转角与平移残量任一非有限就拒绝
     if (!std::isfinite(walk.dDegPlus) || !std::isfinite(walk.dDegMinus) || !std::isfinite(walk.vShiftPlus.dX) || !std::isfinite(walk.vShiftPlus.dY) ||
         !std::isfinite(walk.vShiftMinus.dX) || !std::isfinite(walk.vShiftMinus.dY)) {
         return AlignStatus::NonFinite;  // 20261012 ZJH 非有限转角 / 平移残量
@@ -414,7 +419,7 @@ AlignStatus calibrateNinePointMeasured(const std::vector<Vec2>& vecImage, const 
     const Vec2 vM0 = vecImage[0];  // 20261012 ZJH 基准像 m0（同时是起点）
     // 20261014 ZJH Q10b-T2 D± 两步的起点（随 XY 的相机看随平台走的 Mark：它在基准位的像；缺省 = m0）
     const Vec2 vStartD = pvStartImgD ? *pvStartImgD : vM0;
-    if (!std::isfinite(vStartD.dX) || !std::isfinite(vStartD.dY)) {
+    if (!std::isfinite(vStartD.dX) || !std::isfinite(vStartD.dY)) {  // 20261031 ZJH 起点非有限就拒绝
         return AlignStatus::NonFinite;  // 20261014 ZJH 非有限起点
     }
     std::vector<Vec2> vecSrc;      // 20261012 ZJH 像素偏移 Δu_k
@@ -437,8 +442,8 @@ AlignStatus calibrateNinePointMeasured(const std::vector<Vec2>& vecImage, const 
     for (int nP = 0;; ++nP) {
         // 20261012 ZJH 第 2 遍起补绕中心的那一截（第 0 点转角 0，补量 0）
         if (nP > 0) {
-            for (std::size_t k = 0; k < static_cast<std::size_t>(kCalibFitPointCount); ++k) {
-                vecDst[k] = walk.vecGrid[k] + (rotateDeg(vBench, walk.vecGridDeg[k]) - vBench);
+            for (std::size_t k = 0; k < static_cast<std::size_t>(kCalibFitPointCount); ++k) {  // 20261031 ZJH 逐点补绕中心的那一截位移
+                vecDst[k] = walk.vecGrid[k] + (rotateDeg(vBench, walk.vecGridDeg[k]) - vBench);  // 20261031 ZJH 读回平移加上绕上一遍基准点转出的位移
             }
         }
         const AlignStatus eFit = fitHomography(vecSrc, vecDst, eUse, &h);  // 20261012 ZJH 线性最小二乘
@@ -505,6 +510,7 @@ bool isRefineApplicable(int nMarkType, PlatformType eType, bool bAllPositionsAtO
     return (eType == PlatformType::X1X2Y1Y2) && !bAllPositionsAtOnce;
 }
 
+// 20261031 ZJH 生成求精要走的 3 个轴位：正转、反转、回基准，按需改成相对量
 AlignStatus generateRefineMovePositions(const Axis3& axisBase, const Vec2& vBenchEstimate, double dRefineDeg,
                                         const PlatformParam& plat, const CalibMoveOption& opt, std::vector<Axis3>* pvecOut) {
     // 20261005 ZJH 输出指针校验；求精角必须在 (0°, 180°) 且远离两端（K-15：负角与 >180° 会让 |sin| 分母方向反、
@@ -553,6 +559,7 @@ AlignStatus generateRefineMovePositions(const Axis3& axisBase, const Vec2& vBenc
     return AlignStatus::Ok;  // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 求精时把像点换成平台坐标，按旧基准点加像素偏移的投影
 AlignStatus refineMeasurePlatformPos(const CalibInfo& info, const Vec2& vImg, Vec2* pvPlat) {
     // 20261005 ZJH 输出指针校验
     if (pvPlat == nullptr) {
@@ -567,6 +574,7 @@ AlignStatus refineMeasurePlatformPos(const CalibInfo& info, const Vec2& vImg, Ve
     return AlignStatus::Ok;                  // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 由正反两次求精的平台坐标算新的基准 Mark 位置
 AlignStatus refineBenchMark(const Vec2& vPlatPositive, const Vec2& vPlatNegative, double dRefineDeg, const Vec2& vOldBench,
                             Vec2* pvNewBench) {
     // 20261005 ZJH 输出指针校验；求精角必须在 (0°, 180°) 且 |sinθ| > 1e-9。180° 的整数倍不能用「分母 > 0」判：
@@ -581,6 +589,7 @@ AlignStatus refineBenchMark(const Vec2& vPlatPositive, const Vec2& vPlatNegative
     return AlignStatus::Ok;                         // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 执行求精：两张像换平台坐标、套公式更新基准点并记下修正量
 AlignStatus executeRefine(const std::vector<Vec2>& vecImage, double dRefineDeg, CalibInfo* pInfo) {
     // 20261005 ZJH 输出指针校验
     if (pInfo == nullptr) {
@@ -635,12 +644,12 @@ int objectCalibBenchSlot(const ObjectBenchContext& ctx, int nCalibSlot) {
             if (nRem < nHalf) {
                 return -1;  // 20261005 ZJH 不处理
             }
-        } else if (ctx.eTarAutoCalib != TargetAutoCalibAlignMode::Default) {
+        } else if (ctx.eTarAutoCalib != TargetAutoCalibAlignMode::Default) {  // 20261031 ZJH 非 XYPD 且目标自标定
             // 20261005 ZJH 目标自标定：前一半用基准号，后一半用基准号 + N/2
             if (nRem >= nHalf) {
                 nBench = ctx.nBenchIndex + nHalf;  // 20261005 ZJH 目标侧基准
             }
-        } else if (nRem >= nHalf) {
+        } else if (nRem >= nHalf) {                // 20261031 ZJH 不自标定且属于目标侧
             return -1;  // 20261005 ZJH 不自标定时目标侧不处理
         }
     }
@@ -652,6 +661,7 @@ int objectCalibBenchSlot(const ObjectBenchContext& ctx, int nCalibSlot) {
     return nBenchSlot;  // 20261005 ZJH 返回基准槽
 }
 
+// 20261031 ZJH 用基准槽的标定结果改写本槽：基准点按两槽标定轴位之差平移，轴位换成基准槽的
 AlignStatus applyObjectCalibBench(const CalibInfo& bench, const AxisSign& sign, CalibInfo* pCur) {
     // 20261005 ZJH 输出指针校验
     if (pCur == nullptr) {
@@ -668,6 +678,7 @@ AlignStatus applyObjectCalibBench(const CalibInfo& bench, const AxisSign& sign, 
     return AlignStatus::Ok;                                         // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 单相机标定后要复制到的槽：同一扩展块内除本槽外全部
 std::vector<int> singleCameraCopySlots(int nCalibSlot, int nPosNum) {
     std::vector<int> vecSlots;  // 20261005 ZJH 目标槽列表
     // 20261005 ZJH 位置数或槽号非法：空列表
@@ -685,6 +696,7 @@ std::vector<int> singleCameraCopySlots(int nCalibSlot, int nPosNum) {
     return vecSlots;  // 20261005 ZJH 返回目标槽
 }
 
+// 20261031 ZJH 自动复制标定的源槽与目标槽：分离时按类型取前半或后半
 AlignStatus autoCopySlots(int nType, bool bSeparate, int nPosNum, int nExIndex, int* pnSrc, std::vector<int>* pvecDst) {
     // 20261005 ZJH 参数校验
     if (pnSrc == nullptr || pvecDst == nullptr || nPosNum <= 0 || nExIndex < 0) {
@@ -698,13 +710,13 @@ AlignStatus autoCopySlots(int nType, bool bSeparate, int nPosNum, int nExIndex, 
         if (nType == 1) {
             nSrc = nExIndex * nPosNum;                // 20261005 ZJH 前半首槽
             nEnd = nExIndex * nPosNum + nPosNum / 2;  // 20261005 ZJH 前半尾
-        } else if (nType == 2) {
+        } else if (nType == 2) {                      // 20261031 ZJH 类型 2：目标（后半）
             nSrc = nExIndex * nPosNum + nPosNum / 2;  // 20261005 ZJH 后半首槽
             nEnd = nExIndex * nPosNum + nPosNum;      // 20261005 ZJH 后半尾
-        } else {
+        } else {  // 20261031 ZJH 其它类型
             return AlignStatus::InvalidArgument;  // 20261005 ZJH BV 此时源槽号未初始化（UB），这里拒绝
         }
-    } else {
+    } else {  // 20261031 ZJH 不分离：整块
         nSrc = nExIndex * nPosNum;            // 20261005 ZJH 不分离：块首槽
         nEnd = nExIndex * nPosNum + nPosNum;  // 20261005 ZJH 块尾
     }
@@ -720,6 +732,7 @@ AlignStatus autoCopySlots(int nType, bool bSeparate, int nPosNum, int nExIndex, 
     return AlignStatus::Ok;  // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 把源槽标定整份拷到各目标槽，先全量校验再拷，不会只拷一半
 AlignStatus copyCalibInfo(int nSrc, const std::vector<int>& vecDst, std::vector<CalibInfo>* pvecInfo) {
     // 20261005 ZJH 容器指针校验
     if (pvecInfo == nullptr) {
@@ -755,6 +768,7 @@ bool calibEvaluationAllOk(const CalibEvaluation& eval) {
            eval.bStartEndOk && eval.bRatioOk && eval.bScaleOk && eval.bRefineOk;
 }
 
+// 20261031 ZJH XYD 九点标定评价：逐项算 OK 或 NG，供界面显示
 AlignStatus evaluateCalibXyd(const CalibInfo& info, const Pose& poseStep, const Vec2* pImageSize, CalibEvaluation* pOut) {
     // 20261005 ZJH 输出指针校验
     if (pOut == nullptr) {
@@ -815,7 +829,7 @@ AlignStatus evaluateCalibXyd(const CalibInfo& info, const Pose& poseStep, const 
         eval.dImageRatio = d02 / d12;                       // 20261005 ZJH 图像比
         eval.dStepRatio = poseStep.dX / poseStep.dY;        // 20261005 ZJH 步长比
         eval.bRatioOk = (std::fabs(eval.dStepRatio - eval.dImageRatio) <= kEvalRatioLimit);  // 20261005 ZJH 差 ≤ 0.05
-    } else {
+    } else {                       // 20261031 ZJH 分母为 0：不可算
         eval.bRatioValid = false;  // 20261005 ZJH 不可算
         eval.bRatioOk = false;     // 20261005 ZJH NG
     }
@@ -833,9 +847,11 @@ AlignStatus evaluateCalibXyd(const CalibInfo& info, const Pose& poseStep, const 
     eval.dRangeY = rangeOf(std::begin(arrAllY), std::end(arrAllY), &dTmpMax, &dTmpMin);  // 20261005 ZJH Y 极差
     // 20261005 ZJH 行 9：h0/h4 ∈ [0.95, 1.05]（NaN 判 NG，BV 判 OK——只影响显示的【修】）
     eval.dH0OverH4 = arrH[0] / arrH[4];
+    // 20261031 ZJH 比值有限且落在上下限之间才算 OK
     eval.bScaleOk = std::isfinite(eval.dH0OverH4) && eval.dH0OverH4 >= kEvalScaleLow && eval.dH0OverH4 <= kEvalScaleHigh;
     // 20261005 ZJH 行 13：旋转中心误差 |x| ≤ 5|h0| 且 |y| ≤ 5|h4|（约 5 px，DCE:1327）
     eval.vRefineOffset = info.vRefineOffset;
+    // 20261031 ZJH 求精修正量任一轴超过约 5 像素对应的平台距离就判 NG
     eval.bRefineOk = !(std::fabs(info.vRefineOffset.dX) > kEvalRefineFactor * std::fabs(arrH[0]) ||
                        std::fabs(info.vRefineOffset.dY) > kEvalRefineFactor * std::fabs(arrH[4]));
     // 20261005 ZJH 行 14：像素分辨率 ½(√(h0²+h1²) + √(h3²+h4²))
@@ -852,6 +868,7 @@ AlignStatus evaluateCalibXyd(const CalibInfo& info, const Pose& poseStep, const 
     return AlignStatus::Ok;  // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH XYD 九点标定诊断：方向、范围、首尾、步长、转角五项，汇总异常数
 AlignStatus diagnoseCalibXyd(const CalibInfo& info, double dStepDeg, const Vec2* pTrainImageSize, bool bPickShareXY,
                              CalibDiagnosis* pOut) {
     // 20261005 ZJH 输出指针校验
@@ -866,7 +883,7 @@ AlignStatus diagnoseCalibXyd(const CalibInfo& info, double dStepDeg, const Vec2*
     if (vDir.dX == 0.0 && vDir.dY == 0.0) {
         diag.bHasStartDirection = false;  // 20261005 ZJH 无方向
         diag.bStartDirectionErr = true;   // 20261005 ZJH 记一项异常
-    } else {
+    } else {  // 20261031 ZJH 有方向时再判角度范围
         diag.bHasStartDirection = true;                         // 20261005 ZJH 有方向
         diag.dStartDirectionDeg = lineAngleDeg(arrP[0], arrP[1]);     // 20261005 ZJH θ0（度）
         // 20261005 ZJH ≤0 或 ≥90 为「九宫格移动方向错误」
@@ -899,6 +916,7 @@ AlignStatus diagnoseCalibXyd(const CalibInfo& info, double dStepDeg, const Vec2*
     // 20261005 ZJH ④ 九宫格步长：X 组 {|x1−x8|, |x4−x3|, |x5−x4|, |x8−x7|}、Y 组 {|y2−y1|, |y3−y2|, |y6−y5|, |y7−y6|}
     const double arrGx[] = {std::fabs(arrP[1].dX - arrP[8].dX), std::fabs(arrP[4].dX - arrP[3].dX), std::fabs(arrP[5].dX - arrP[4].dX),
                             std::fabs(arrP[8].dX - arrP[7].dX)};
+    // 20261031 ZJH Y 组四个步长的绝对值
     const double arrGy[] = {std::fabs(arrP[2].dY - arrP[1].dY), std::fabs(arrP[3].dY - arrP[2].dY), std::fabs(arrP[6].dY - arrP[5].dY),
                             std::fabs(arrP[7].dY - arrP[6].dY)};
     double dGMax = 0.0;  // 20261005 ZJH 占位
@@ -915,12 +933,12 @@ AlignStatus diagnoseCalibXyd(const CalibInfo& info, double dStepDeg, const Vec2*
         const Vec2 vLine0 = arrP[11] - vCenter;  // 20261005 ZJH c → P11
         // 20261005 ZJH 有向角再 SignedNorm 到 [−180, 180)（scDegree(…).SignedNorm()）
         diag.dAngle1Deg = signedNormDeg(angleBetweenDeg(vLine0, arrP[9] - vCenter));
-        diag.dAngle2Deg = signedNormDeg(angleBetweenDeg(vLine0, arrP[10] - vCenter));
+        diag.dAngle2Deg = signedNormDeg(angleBetweenDeg(vLine0, arrP[10] - vCenter));  // 20261031 ZJH a2：P11 到 P10 的转角
         const double dParam = std::fabs(dStepDeg);  // 20261005 ZJH 设定旋转角取绝对值
         // 20261005 ZJH a1 < −1° 或 a2 > 1°：旋转方向有误或角度过小
         if (diag.dAngle1Deg < -kDiagRotateDirDeg || diag.dAngle2Deg > kDiagRotateDirDeg) {
             diag.bRotateDirectionErr = true;  // 20261005 ZJH 方向错误
-        } else if (std::fabs(std::fabs(diag.dAngle1Deg) - dParam) > kDiagRotateAngleDeg ||
+        } else if (std::fabs(std::fabs(diag.dAngle1Deg) - dParam) > kDiagRotateAngleDeg ||  // 20261031 ZJH 方向对，再看转角与设定差多少
                    std::fabs(std::fabs(diag.dAngle2Deg) - dParam) > kDiagRotateAngleDeg) {
             diag.bRotateAngleErr = true;  // 20261005 ZJH 「与标定参数差异超过 0.2°」
         }

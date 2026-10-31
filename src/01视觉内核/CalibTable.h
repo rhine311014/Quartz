@@ -33,8 +33,8 @@ namespace quartz::vision {
 // 20260913 ZJH 模式枚举。None = 没有标定，此时 hasScale() 为 false、所有换算返回 NaN
 enum class CalibMode { None, Scale, NPoint, Plate };
 
-QString   calibModeToString(CalibMode mode);
-CalibMode calibModeFromString(const QString& strMode, bool* pOk = nullptr);
+QString   calibModeToString(CalibMode mode);  // 20261031 ZJH 模式枚举转成文件里的字符串
+CalibMode calibModeFromString(const QString& strMode, bool* pOk = nullptr);  // 20261031 ZJH 字符串转回模式枚举，认不出时 pOk 置假
 
 // 20260913 ZJH 一对「像素点 ↔ 世界点」：九点标定采到的一行。世界坐标单位 mm
 struct CalibPointPair {
@@ -45,12 +45,12 @@ struct CalibPointPair {
 // 20260913 ZJH 残差报告。**两个方向都留**：像素残差用来跟「<0.05 px」这类通用门槛比，
 // 物理残差才是现场关心的「这套标定能保证多少 µm」。nCount = 0 表示没有残差信息（例如手填的比例标定）
 struct CalibResidual {
-    int    nCount = 0;
-    double dRmsPx = 0.0, dMaxPx = 0.0;
-    double dRmsMm = 0.0, dMaxMm = 0.0;
-    bool valid() const { return nCount > 0; }
-    QJsonObject toJson() const;
-    void        fromJson(const QJsonObject& o);
+    int    nCount = 0;  // 20261031 ZJH 参与回算的点数，0 表示没有残差信息
+    double dRmsPx = 0.0, dMaxPx = 0.0;  // 20261031 ZJH 像素残差的均方根与最大值
+    double dRmsMm = 0.0, dMaxMm = 0.0;  // 20261031 ZJH 物理残差的均方根与最大值（mm）
+    bool valid() const { return nCount > 0; }  // 20261031 ZJH 有没有残差信息
+    QJsonObject toJson() const;                // 20261031 ZJH 写成 JSON
+    void        fromJson(const QJsonObject& o);  // 20261031 ZJH 从 JSON 读回
 };
 
 // 20260913 ZJH 内参 tuple 里的一个位置。**为什么要有这张表**：HALCON 的内参排布随镜头型号变
@@ -83,12 +83,12 @@ const QVector<CamParSlot>& calibCamParSlots(const QString& strCameraType);
 // 型号是一个可读的名字；而且 8 个数的 division 与 8 个数的 telecentric_division 长度相同，
 // 只靠数值分不出是哪种——型号必须显式带着走
 struct CalibPlateData {
-    QString         strCameraType = QStringLiteral("area_scan_division");
+    QString         strCameraType = QStringLiteral("area_scan_division");  // 20261031 ZJH 镜头型号名
     QVector<double> vecCamPar;          // 内参数值部分（不含型号字符串）
     QVector<double> vecPose;            // 世界平面在相机坐标系下的位姿，7 元（含表示码）
     QString         strPlateDescr;      // 用的哪块板（.descr / .cpd），只作记录，运行期不再读
-    int             nImageWidth = 0;
-    int             nImageHeight = 0;
+    int             nImageWidth = 0;    // 20261031 ZJH 标定时的图幅宽
+    int             nImageHeight = 0;   // 20261031 ZJH 标定时的图幅高
     int             nPoseCount = 0;     // 参与标定的姿态张数，判断标定是否够扎实
 };
 
@@ -101,14 +101,15 @@ bool calibSplitCamParTuple(const HalconCpp::HTuple& tup, QString* pType, QVector
 // 解出的内参/位姿装进 CalibPlateData，承载方再装回 HALCON），所以放这里而不是各自的匿名命名空间里各写一份。
 // calibTupleToVec 先过 TupleReal()：位姿 tuple 的第 7 元是**整数**表示码，直接取 double 数组会失败
 QVector<double>   calibTupleToVec(const HalconCpp::HTuple& tup);
-HalconCpp::HTuple calibVecToTuple(const QVector<double>& vec);
+HalconCpp::HTuple calibVecToTuple(const QVector<double>& vec);  // 20261031 ZJH 数值数组转成 HALCON 的 HTuple
 
 // 20260913 ZJH 支持的镜头型号：HALCON 26.05 的**面阵型号全集，14 种**（线扫的 4 种不在本阶段，
 // 它与面阵不同构，另立切片）。其中 tilt_object_side_telecentric / tilt_bilateral_telecentric
 // 就是「物侧远心 + 像面倾斜」，半导体高精度测量最常用的那一档
 const QStringList& calibCameraTypes();
-bool               calibCameraTypeValid(const QString& strType);
+bool               calibCameraTypeValid(const QString& strType);  // 20261031 ZJH 型号名是否在支持的列表里
 
+// 20261031 ZJH 工位标定表：抽象标定视图的唯一实现，也是标定 JSON 文件的唯一读写方
 class CalibTable final : public abi::ICalibView {
 public:
     // 20260913 ZJH 缺省即 None：没有标定的工位就注入这么一个，算子不必判空指针。
@@ -122,45 +123,45 @@ public:
     bool setNPoint(const QVector<CalibPointPair>& vecPoints, bool bProjective, QString* pErr);
     // 20260913 ZJH plate 的残差算不出来（重投影误差在解算时才有全部观测），由 CalibSolver 调 setResidual 补
     bool setPlate(const CalibPlateData& plate, QString* pErr);
-    void clear();
+    void clear();  // 20261031 ZJH 回到没有标定的状态
 
     // ---- abi::ICalibView ----
     bool                 hasScale() const override { return m_mode != CalibMode::None; }
-    double               mmPerPixel() const override;
+    double               mmPerPixel() const override;  // 20261031 ZJH 标称比例（mm 每像素），按锚点处取
     // 20260913 ZJH 交出去的**始终是仿射矩阵**：Scale 与 NPoint(仿射) 下它就是模型本身（精确），
     // NPoint(投影) 与 Plate 下它是整幅图上的最小二乘一阶近似。调用方用 nonlinear() 问得出是哪一种
     HalconCpp::HHomMat2D worldFromPixel() const override { return m_hoAffine; }
-    bool                 nonlinear() const override;
-    bool                 pixelToWorldMm(double dRow, double dCol, double* pXMm, double* pYMm) const override;
-    bool                 worldMmToPixel(double dXMm, double dYMm, double* pRow, double* pCol) const override;
-    double               lengthMmAt(double dRow, double dCol, double dLenPx, double dDirRad) const override;
-    double               areaMm2At(double dRow, double dCol, double dAreaPx2) const override;
+    bool                 nonlinear() const override;  // 20261031 ZJH 是否有非线性成分（投影或标定板模式）
+    bool                 pixelToWorldMm(double dRow, double dCol, double* pXMm, double* pYMm) const override;  // 20261031 ZJH 像素坐标精确换到世界坐标（mm）
+    bool                 worldMmToPixel(double dXMm, double dYMm, double* pRow, double* pCol) const override;  // 20261031 ZJH 世界坐标（mm）精确换回像素坐标
+    double               lengthMmAt(double dRow, double dCol, double dLenPx, double dDirRad) const override;   // 20261031 ZJH 某点处某方向一段像素长度换成毫米
+    double               areaMm2At(double dRow, double dCol, double dAreaPx2) const override;                  // 20261031 ZJH 某点处一块像素面积换成平方毫米
     // 20261021 ZJH Q16c（设计 R3）：标定板模式下算「原图 → 校正图」映射；按图幅缓存，模型一改就作废（见 m_pRectCache）
     bool                 rectifyMap(int nImgW, int nImgH, abi::RectifyMap* pOut, QString* pWhy) const override;
 
     // ---- 查询 ----
     CalibMode                      mode() const { return m_mode; }
-    const CalibResidual&           residual() const { return m_residual; }
-    void                           setResidual(const CalibResidual& r) { m_residual = r; }
-    const QVector<CalibPointPair>& points() const { return m_vecPoints; }
-    bool                           projective() const { return m_bProjective; }
-    const CalibPlateData&          plate() const { return m_plate; }
-    QString                        note() const { return m_strNote; }
-    void                           setNote(const QString& s) { m_strNote = s; }
+    const CalibResidual&           residual() const { return m_residual; }  // 20261031 ZJH 残差报告
+    void                           setResidual(const CalibResidual& r) { m_residual = r; }  // 20261031 ZJH 求解器补写残差用
+    const QVector<CalibPointPair>& points() const { return m_vecPoints; }                   // 20261031 ZJH 九点模式的点对
+    bool                           projective() const { return m_bProjective; }             // 20261031 ZJH 九点模式是否按投影变换
+    const CalibPlateData&          plate() const { return m_plate; }                        // 20261031 ZJH 标定板模式的模型数据
+    QString                        note() const { return m_strNote; }                       // 20261031 ZJH 备注
+    void                           setNote(const QString& s) { m_strNote = s; }             // 20261031 ZJH 改备注
 
     // ---- 文件 ----
     // 20260913 ZJH toJson 只写**当前模式**那一块 + residual：写全三块会让人以为另外两块也生效。
     // load(save()) 恒等由单测钉住（derived 的矩阵一律不入文件，读回来现算，避免文件与模型不一致）
     QJsonObject toJson() const;
-    bool        fromJson(const QJsonObject& o, QString* pErr);
+    bool        fromJson(const QJsonObject& o, QString* pErr);  // 20261031 ZJH 从 JSON 读回，失败时原状态不变
     // 20260913 ZJH 相对路径按 abi::resolveRecipePath 相对 recipes/ 解析（与模板/模型同一条规矩）
     bool        load(const QString& strPath, QString* pErr);
-    bool        save(const QString& strPath, QString* pErr) const;
+    bool        save(const QString& strPath, QString* pErr) const;  // 20261031 ZJH 存成标定 JSON 文件
 
     // ---- 单位。ABI 与文件一律 mm，µm 只在最外层出现（设计规格 §0 ③）----
     static bool   unitValid(const QString& strUnit);          // "mm" / "um"
-    static double mmToUnit(double dMm, const QString& strUnit);
-    static double unitToMm(double dValue, const QString& strUnit);
+    static double mmToUnit(double dMm, const QString& strUnit);  // 20261031 ZJH 毫米换成指定单位
+    static double unitToMm(double dValue, const QString& strUnit);  // 20261031 ZJH 指定单位换回毫米
 
 private:
     // 20260913 ZJH 由模型数据重算派生量（正/逆矩阵、锚点、标称比例）。三个 setXxx 末尾各调一次
@@ -173,38 +174,38 @@ private:
     // 20260913 ZJH 按当前模型回算点对残差（正反两个方向）。NPoint 用；Plate 的重投影残差由求解器给
     CalibResidual computePointResidual() const;
 
-    CalibMode               m_mode = CalibMode::None;
+    CalibMode               m_mode = CalibMode::None;  // 20261031 ZJH 当前模式
     double                  m_dMmPerPixel = 0.0;      // Scale 模式的模型本身；其余模式是标称值（锚点处）
-    bool                    m_bProjective = false;
-    QVector<CalibPointPair> m_vecPoints;
-    CalibPlateData          m_plate;
-    CalibResidual           m_residual;
-    QString                 m_strNote;
+    bool                    m_bProjective = false;    // 20261031 ZJH 九点模式是否按投影变换
+    QVector<CalibPointPair> m_vecPoints;              // 20261031 ZJH 九点模式的点对
+    CalibPlateData          m_plate;                  // 20261031 ZJH 标定板模式的模型数据
+    CalibResidual           m_residual;               // 20261031 ZJH 残差报告
+    QString                 m_strNote;                // 20261031 ZJH 备注
 
     // ---- 派生量（一律不入文件：文件只存模型输入，读回来现算，避免文件与模型互相矛盾）----
     // 20260913 ZJH 仿射一对：Scale / NPoint(仿射) 下精确，NPoint(投影) / Plate 下是一阶近似
     HalconCpp::HHomMat2D m_hoAffine;
-    HalconCpp::HHomMat2D m_hoAffineInv;
+    HalconCpp::HHomMat2D m_hoAffineInv;  // 20261031 ZJH 仿射的逆，世界到像素
     // 20260913 ZJH 投影一对（仅 NPoint 且 projective）。逆矩阵不用 hom_mat2d_invert——那个只认 6 元仿射，
     // 投影是 9 元；改用**把点对反过来再拟一次**，同一套 DLT，数值上也更稳
     HalconCpp::HHomMat2D m_hoProj;
-    HalconCpp::HHomMat2D m_hoProjInv;
+    HalconCpp::HHomMat2D m_hoProjInv;  // 20261031 ZJH 投影的逆，世界到像素
     // 20260913 ZJH Plate 模式三件套。m_hoWorldToCam 由位姿现算，worldMmToPixel 要用
     HalconCpp::HCamPar   m_hoCamPar;
-    HalconCpp::HPose     m_hoPose;
-    HalconCpp::HHomMat3D m_hoWorldToCam;
+    HalconCpp::HPose     m_hoPose;             // 20261031 ZJH 世界平面在相机系下的位姿
+    HalconCpp::HHomMat3D m_hoWorldToCam;       // 20261031 ZJH 世界到相机的变换，由位姿现算
     double               m_dAnchorRow = 0.0;   // 标称比例（mmPerPixel）在哪一点上取
-    double               m_dAnchorCol = 0.0;
+    double               m_dAnchorCol = 0.0;   // 20261031 ZJH 锚点列坐标
     // 20261021 ZJH Q16c：校正映射缓存。rectifyMap 是 const（ICalibView 的只读口），缓存带锁、放在共享的小对象里：
     // 拷贝的标定表（方案副本）共用它也对——缓存跟着「模型」走，模型一改（rebuildDerived / clear）就换一份新的
     struct RectifyCache {
         std::mutex       mtx;              // 工位线程与界面线程可能同时要
         bool             bValid = false;   // 有没有算过
         int              nW = 0;           // 算的时候的图幅
-        int              nH = 0;
+        int              nH = 0;           // 20261031 ZJH 算的时候的图幅高
         abi::RectifyMap  map;              // 结果
     };
-    std::shared_ptr<RectifyCache> m_pRectCache = std::make_shared<RectifyCache>();
+    std::shared_ptr<RectifyCache> m_pRectCache = std::make_shared<RectifyCache>();  // 20261031 ZJH 校正映射缓存，模型一改就换一份新的
 };
 
 }   // namespace quartz::vision

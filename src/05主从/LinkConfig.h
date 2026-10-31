@@ -30,17 +30,20 @@
 
 namespace quartz::link {
 
+// 20261031 ZJH 本机在链路里的身份，决定装配时起不起链路、起哪一端
 enum class LinkRole {
     Standalone,   // 没有 link 段，或显式写了 standalone：不起任何链路
     Master,
     Slave,
 };
 
+// 20261031 ZJH 身份的英文名，即 link 段 role 键的取值，toJson 写回时用
 const char* linkRoleName(LinkRole role);
 
+// 20261031 ZJH 主机侧配置里的一台从机：名字、地址、端口
 struct SlaveEndpoint {
     QString strName;          // 与 `executor: "slave:<名字>"` 对应
-    QString strHost;
+    QString strHost;          // 20261031 ZJH 从机的 IP 地址或主机名
     quint16 nPort = 7300;     // 架构文档 §8.4 的缺省
 };
 
@@ -49,12 +52,13 @@ struct SlaveEndpoint {
 // 触发计数漂移——留一个认得出名字但明确拒绝的取值，好过悄悄回落成另一种行为
 enum class PartSourceKind { None, Plc };
 
+// 20261031 ZJH 方案里件号源的配置，解析后交给 PlcPartSource
 struct PartSourceConfig {
-    PartSourceKind kind = PartSourceKind::None;
+    PartSourceKind kind = PartSourceKind::None;  // 20261031 ZJH 缺省没有件号源，配了 plc 才读寄存器
     QString strChannel;              // 通道名，与方案 comm 段里的一致
-    int     nAddress = 0;
+    int     nAddress = 0;            // 20261031 ZJH 件号寄存器地址
     int     nWords = 1;              // 1 = 16 位，2 = 32 位
-    bool    bHighWordFirst = true;
+    bool    bHighWordFirst = true;   // 20261031 ZJH 32 位件号时高字在前还是低字在前
     int     nPollMs = 20;            // 架构文档 §7：边沿轮询缺省 20 ms
     quint64 nIdleValue = 0;          // 这个值表示「当前没有件」
 };
@@ -64,18 +68,19 @@ struct PartSourceConfig {
 // 写在**件号源那条线程**上（一次 PLC 往返最长 2 s，不能挂链路线程或界面线程），
 // 所以**配了它就必须配 partSource**——装配期就拒，不留到运行期
 struct HoldOutputConfig {
-    QString strChannel;
+    QString strChannel;        // 20261031 ZJH 停线字所在的通道名
     int     nAddress   = -1;   // < 0 = 没配
     int     nHoldValue = 1;    // 停线时写的值
     int     nRunValue  = 0;    // 人工复位放行时写的值
-    bool    configured() const { return nAddress >= 0; }
+    bool    configured() const { return nAddress >= 0; }  // 20261031 ZJH 地址非负才算配了停线字
 };
 
+// 20261031 ZJH 方案 link 段解析后的全部内容，单机时只有 role 有意义
 struct LinkConfig {
-    LinkRole               role = LinkRole::Standalone;
+    LinkRole               role = LinkRole::Standalone;  // 20261031 ZJH 缺省单机，没有 link 段就停在这里
     // 20260914 ZJH 只有主机侧有意义：全线的件号由主机定，从机跟着走（§8.2「PLC 全线唯一出口」）
     PartSourceConfig       partSource;
-    QString                strPassword;
+    QString                strPassword;           // 20261031 ZJH 两端比对的口令，空表示本端不校验
     quint16                nListenPort = 7300;    // 从机侧
     QVector<SlaveEndpoint> vecSlaves;             // 主机侧
 
@@ -83,19 +88,19 @@ struct LinkConfig {
     // §8.4 心跳 500 ms / 连续 3 次判失联 / 退避 100 ms 起翻倍封顶 5 s / 对时每 10 s；
     // §8.6 汇总窗口 2 s；§8.7 失联缓冲 1000 条
     int nHeartbeatMs          = 500;
-    int nMissesToLose         = 3;
-    int nBackoffStartMs       = 100;
-    int nBackoffMaxMs         = 5000;
-    int nTimeSyncMs           = 10'000;
-    int nUplinkBufferRecords  = 1000;
-    int nAggregateWindowMs    = 2000;
-    int nAggregateMaxPending  = 256;
+    int nMissesToLose         = 3;  // 20261031 ZJH 连续漏几次心跳判失联
+    int nBackoffStartMs       = 100;  // 20261031 ZJH 重连退避的起点，毫秒
+    int nBackoffMaxMs         = 5000;  // 20261031 ZJH 重连退避的封顶，毫秒
+    int nTimeSyncMs           = 10'000;  // 20261031 ZJH 多久对一次时，毫秒
+    int nUplinkBufferRecords  = 1000;    // 20261031 ZJH 从机失联缓冲最多攒几条记录
+    int nAggregateWindowMs    = 2000;    // 20261031 ZJH 件号汇总等齐各工位的窗口，毫秒
+    int nAggregateMaxPending  = 256;     // 20261031 ZJH 件号汇总同时挂着的件数上限
     MissingPolicy missing     = MissingPolicy::MissingIsNg;   // 架构文档 §16-4，用户裁定
     // 20260914 ZJH HC12：停线闸（用户 2026-09-14 裁定「错数据 ⇒ **默认**停线 + 人工复位」）。
     // 「默认」是用户的原话，所以留一个开关；关掉之后件号错位 / 方案不一致 / 规格不一致
     // 照样报警、照样丢那一站的记录，只是不停线——关它得是有意的，不是缺省
     bool             bStopLineOnError = true;
-    HoldOutputConfig holdOutput;
+    HoldOutputConfig holdOutput;  // 20261031 ZJH 停线时写给 PLC 的那个字，可不配
 
     // 20260914 ZJH 解析失败**返回 false 并给原因**，不静默回落。
     // 这与界面那边「认不出的图像引擎名一律回落 halcon」是**有意不同**的两套规矩：
@@ -103,8 +108,10 @@ struct LinkConfig {
     // 一台本该当主机的机器悄悄以单机身份起来，整条线的从机全部没人管，
     // 而界面上看不出任何异常。这种错必须当场炸出来
     static bool fromJson(const QJsonObject& o, LinkConfig* pOut, QString* pErr);
+    // 20261031 ZJH 按方案 link 段的格式写回 JSON，与 fromJson 互逆
     QJsonObject toJson() const;
 
+    // 20261031 ZJH 按名字找从机端点，找不到返回空指针
     const SlaveEndpoint* slave(const QString& strName) const;
 };
 
@@ -112,6 +119,7 @@ struct LinkConfig {
 // 判「是不是本机」用 isLocalExecutor 而不是自己比字符串——全仓已经有六处在比 `== "local"`，
 // 再多一处就再多一处将来会漏改的地方
 QString slaveNameOf(const QString& strExecutor);
+// 20261031 ZJH 执行器串是不是指本机，空串也算本机
 bool    isLocalExecutor(const QString& strExecutor);
 
 // 20260914 ZJH HC10：这个算子类型是不是「只许主机用」的那一类。
@@ -156,6 +164,7 @@ quint32 flowFingerprint(const QByteArray& flowJson);
 //   * **从机没报（remote 为空）不判**——老版本从机，未知不算错。
 // 不一致时 pWhy **点名算子与键**，两边的签名都带上：现场拿着这句话能直接对照两台机的插件版本
 QSet<QString> toolTypesOf(const QByteArray& flowJson);
+// 20261031 ZJH 比对两端算子参数规格，只看本方案用到的算子，不一致时在 pWhy 里点名
 bool toolSpecsCompatible(const ToolSpecMap& local, const ToolSpecMap& remote, const QSet<QString>& setTools,
                          QString* pWhy, QStringList* pUnverifiable = nullptr);
 

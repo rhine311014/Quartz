@@ -21,8 +21,8 @@ namespace quartz::vision {
 
 // 20260913 ZJH 谁、占几块。名字是给现场看的，报告里会原样打印——"未命名的 3 块"毫无用处
 struct FrameHolder {
-    QString strName;
-    int     nBlocks = 0;
+    QString strName;  // 20261031 ZJH 持帧方名字，报告里原样打印
+    int     nBlocks = 0;  // 20261031 ZJH 这一方占几块池
     // 20260913 ZJH 硬需求 vs 软预留，这个区分是本结构最要紧的一点：
     //   **硬需求**（工位队列、正在跑的那一轮、已启用的出口队列）——不够就一定会饿死采集侧，装配期必须拒绝；
     //   **软预留**（界面的那几个持帧方）——它们只在界面真的开着时才存在，无头跑一个都没有。
@@ -32,6 +32,7 @@ struct FrameHolder {
     bool    bHard = true;
 };
 
+// 20261031 ZJH 算池块账的输入：队列容量、消费工位数与各出口是否启用
 struct FramePoolInputs {
     int  nQueueCapacity   = 4;      // 每工位帧队列容量
     int  nConsumers       = 1;      // 真正消费这台相机的工位数（文件/文件夹来源的工位不算）
@@ -47,6 +48,7 @@ struct FramePoolInputs {
     int  nCaptureHold     = 0;
 };
 
+// 20261031 ZJH 算出来的帧持有者账：逐项、合计与实配
 struct FramePoolPlan {
     QVector<FrameHolder> vecHolders;    // 逐项，顺序即报告顺序
     int  nRequired     = 0;             // 各项之和（含软预留）

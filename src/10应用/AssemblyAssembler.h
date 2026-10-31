@@ -25,14 +25,15 @@
 
 namespace quartz::app {
 
-class SolutionAssembler;
+class SolutionAssembler;  // 20261031 ZJH 前置声明，装配器只借用
 
+// 20261031 ZJH 装配工位的组合根接线：按方案的装配工位建运行时、触发中枢、PLC 轮询与机器人监听
 class AssemblyAssembler {
 public:
-    explicit AssemblyAssembler(std::shared_ptr<assembly::AsmRuntimeDirectory> pDir);
-    ~AssemblyAssembler();
-    AssemblyAssembler(const AssemblyAssembler&) = delete;
-    AssemblyAssembler& operator=(const AssemblyAssembler&) = delete;
+    explicit AssemblyAssembler(std::shared_ptr<assembly::AsmRuntimeDirectory> pDir);  // 20261031 ZJH pDir 是运行时目录，与工具注册共用一份
+    ~AssemblyAssembler();  // 20261031 ZJH 停轮询、拆接线后再释放
+    AssemblyAssembler(const AssemblyAssembler&) = delete;  // 20261031 ZJH 不可拷贝：持运行时与通道接线
+    AssemblyAssembler& operator=(const AssemblyAssembler&) = delete;                  // 20261031 ZJH 不可赋值
 
     // 20261010 ZJH 配方根（引擎变量、标定、虚拟场景的相对路径都相对它）；缺省 Paths::recipes()
     void setDataRoot(const QString& strRecipesDir);
@@ -56,15 +57,15 @@ public:
     // 20261010 ZJH 拆工位之前：停轮询、中止在跑的动作并等收尾、运行时出目录、关端口
     void beforeTeardown();
 
-    bool isActive() const { return !m_vecSlots.empty(); }
+    bool isActive() const { return !m_vecSlots.empty(); }                     // 20261031 ZJH 有在用的接线（装配过且没被拆）就为真，不代表轮询已起
     QStringList stations() const;                                             // 装配工位名
     QStringList positionStations() const;                                     // 全部装配工位用到的位置工位
     assembly::AsmTriggerHub* hub(const QString& strStation) const;            // 触发中枢（没有 = 空）
     QString busyStation() const;                                              // 20261011 ZJH Q2e-T4 动作进行中的第一个装配工位（没有 = 空）
-    std::shared_ptr<assembly::AsmRuntime> runtime(const QString& strStation) const;
+    std::shared_ptr<assembly::AsmRuntime> runtime(const QString& strStation) const;     // 20261031 ZJH 某个装配工位的运行时（没有 = 空）
     std::shared_ptr<assembly::AsmSimStage> simStage(const QString& strStation) const;   // 仿真平台（不是仿真 = 空）
     std::shared_ptr<assembly::AsmSceneRenderer> scene(const QString& strStation) const;  // 虚拟场景（没有 = 空）
-    QStringList warnings() const { return m_lstWarn; }
+    QStringList warnings() const { return m_lstWarn; }  // 20261031 ZJH 全部告警的拷贝
     // 20261011 ZJH Q2a-T8 某个装配工位的告警（阶段板动作条下面显示，Q1 M2）
     QStringList warningsOf(const QString& strStation) const { return m_mapWarn.value(strStation); }
     // 20261014 ZJH Q10c-T3 已交给位置端口的采集序列名（拍照阶段引用的、装配期核过可用的；用例与诊断）
@@ -75,7 +76,7 @@ public:
     // 20261010 ZJH 评审 I2：品种出口——任一装配工位的运行时真换了品种（界面经中枢、PLC 带品种号）时调（在换品种的那条线程上；
     // main 据此投回界面线程写回方案、记审计）。随时可设：已装配的工位当场接上，之后的装配照接
     using ProductSinkFn = std::function<void(const QString& strStation, int nProduct, const QString& strOld, const QString& strNew, assembly::AsmSource eSource)>;
-    void setProductSink(ProductSinkFn fn);
+    void setProductSink(ProductSinkFn fn);  // 20261031 ZJH 设品种出口，已装配的工位当场接上
 
 private:
     // 20261010 ZJH 一个装配工位的全部接线
@@ -95,7 +96,7 @@ private:
         std::unique_ptr<assembly::AsmRobotListener> pListener;    // 20261012 ZJH Q9a-T4 机器人请求监听（声明在中枢、读写之后：先于它们析构）
         std::unique_ptr<assembly::AsmIoListener>    pIoListener;  // 20261018 ZJH Q13e-T4 数字 I/O 触发（借装配器这一代的 IO 设备；声明在中枢之后：先于它析构）
     };
-    Slot* slotOf(const QString& strStation) const;
+    Slot* slotOf(const QString& strStation) const;        // 20261031 ZJH 按工位名找在用的接线，没有返回空
     QString dataDirOf(const QString& strStation) const;   // recipes/assembly/<工位>
 
     std::shared_ptr<assembly::AsmRuntimeDirectory>  m_pDir;       // 运行时目录（与工具注册共用一份）
@@ -117,6 +118,7 @@ struct AsmTableApplyHooks {
     std::function<bool(QString* pErr)> fnReassemble;   // 全量重装（停链路 → 停装配器 → 装配；原来在跑的再起）
     std::function<void()>               fnAfter;        // 重装之后（运行画面重铺、留在这个装配工位上）
 };
+// 20261031 ZJH 改拍照位置表：忙时拒，改完全量重装再回调，返回真表示已进方案
 bool applyAssemblyTable(vision::Solution* pSol, const QString& strStation, const QVector<assembly::AsmPosition>& vecRows,
                         assembly::AsmTriggerHub* pHub, const AsmTableApplyHooks& hooks, QString* pErr);
 // 20261011 ZJH Q2a-T11 改卡槽表的组合根那一跳（main 与用例共用一份；同改位置表）：忙时拒（方案不动）→ applySlotTable（改卡槽表、挂进位置工位 /
@@ -128,8 +130,8 @@ bool applyAssemblySlots(vision::Solution* pSol, const QString& strStation, const
 // pAsm 为空 = 没在跑（不查忙）。返回真 = 已进方案（*pErr 非空时是附带的告警：重装没成、卡槽跟着位置去掉了）；返回假 = 没改成、方案原样
 bool createAssembly(vision::Solution* pSol, const QString& strName, const assembly::AssemblyDef& def, const AssemblyAssembler* pAsm,
                     const AsmTableApplyHooks& hooks, QString* pErr);
-bool removeAssembly(vision::Solution* pSol, const QString& strName, const AssemblyAssembler* pAsm, const AsmTableApplyHooks& hooks, QString* pErr);
-bool applyAssemblyDef(vision::Solution* pSol, const QString& strName, const assembly::AssemblyDef& def, const AssemblyAssembler* pAsm,
+bool removeAssembly(vision::Solution* pSol, const QString& strName, const AssemblyAssembler* pAsm, const AsmTableApplyHooks& hooks, QString* pErr);  // 20261031 ZJH 删除装配工位，删完全量重装
+bool applyAssemblyDef(vision::Solution* pSol, const QString& strName, const assembly::AssemblyDef& def, const AssemblyAssembler* pAsm,               // 20261031 ZJH 改装配工位设置，改完全量重装
                       const AsmTableApplyHooks& hooks, QString* pErr);
 // 20261011 ZJH Q2e 评审 I2：方案 comm 段里能做字读写的通道名（向导「PLC · 通用映射」触发与「PLC」运动输出的候选）。
 // ASCII 模板协议只收发文本、不能读写寄存器，不列；没写协议按缺省 modbusTcp；名字去首尾空白、空名跳过（同 CommConfig）。

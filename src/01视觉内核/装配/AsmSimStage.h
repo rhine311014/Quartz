@@ -11,6 +11,7 @@
 
 namespace quartz::assembly {
 
+// 20261031 ZJH 仿真平台：内存里的实轴，下发按走到率走过去，同时当两种运动接口
 class AsmSimStage : public IAsmMotion, public IAsmAxisDrive {
 public:
     // 20261010 ZJH XYθ：3 根实轴，起点 = def.axisStart
@@ -27,18 +28,18 @@ public:
     void setDelayMs(int nDelayMs);             // 每次运动的耗时
     // 20261011 ZJH Q4-T3 到位后调（锁外），交实轴（XYθ 时就是 X / Y / D）
     using MovedFn = std::function<void(const align::AxisVec&)>;
-    void setMovedFn(MovedFn fn);
+    void setMovedFn(MovedFn fn);               // 20261031 ZJH 设「已移动」回调（虚拟场景据此重画）
     int moveCount() const;                     // 下发次数
     align::StageKind stageKind() const { return m_eKind; }   // 20261014 ZJH Q11a-T1 接的构型（构造时定）
 
     // ---- IAsmMotion（XYθ：实轴 = 虚拟轴；接的不是 XYθ（20261014 ZJH Q11a-T1）或轴数不是 3 时拒——要经平台换算） ----
     bool moveAbsolute(const align::Axis3& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;
-    bool currentAxis(align::Axis3* pOut, QString* pErr) override;
+    bool currentAxis(align::Axis3* pOut, QString* pErr) override;  // 20261031 ZJH 读当前轴位（XYθ 且 3 根实轴才收）
     AsmDriveInfo driveInfo() const override;   // 20261014 ZJH Q11a-T1 仿真平台、停得住（被停就不动）
     // ---- IAsmAxisDrive ----
     int axisCount() const override;
-    bool moveAxes(const align::AxisVec& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;
-    bool readAxes(align::AxisVec* pOut, QString* pErr) override;
+    bool moveAxes(const align::AxisVec& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;  // 20261031 ZJH 下发实轴目标：按耗时等、按走到率插值，被停就不动
+    bool readAxes(align::AxisVec* pOut, QString* pErr) override;  // 20261031 ZJH 读当前实轴
 
 private:
     mutable QMutex  m_mutex;     // 保护下面全部

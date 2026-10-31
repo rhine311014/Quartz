@@ -22,19 +22,19 @@ using Row = std::array<BvParamKind, 5>;   // 20261005 ZJH 一条指令 P1..P5 �
 // 20261005 ZJH 每条指令 P1..P5 的解码方式。依据：05 §4.1「PLC 参数」列、03 §1.3.1 不减 1 的例外清单、03 §2 各节。
 // P1 范围的指令逐条回源码分发器核过；P2 以后期次的指令按规格表填，标 kSp 的到对应期次再展开
 Row rowOf(BvCmd eCmd) {
-    switch (eCmd) {
+    switch (eCmd) {  // 20261031 ZJH 按指令分派各参数槽的解码方式
         // 20261005 ZJH ---- 不是 PLC 指令 / 已注释：参数一律不用 ----
         case BvCmd::Unknown:
-        case BvCmd::MNPS:
-        case BvCmd::MMVA:
-        case BvCmd::MMVR:
-        case BvCmd::MPSB:
-        case BvCmd::FOBS:
-        case BvCmd::FAHL:
-        case BvCmd::FABO:
-        case BvCmd::FOLC:
-        case BvCmd::FAAO:
-        case BvCmd::FBIS:
+        case BvCmd::MNPS:  // 20261031 ZJH 视觉主动：读 B+14
+        case BvCmd::MMVA:  // 20261031 ZJH 视觉主动：下发轴位
+        case BvCmd::MMVR:  // 20261031 ZJH 视觉主动：没有打包函数
+        case BvCmd::MPSB:  // 20261031 ZJH 视觉主动：读备用轴位
+        case BvCmd::FOBS:  // 20261031 ZJH 无解析分支、单字表也没有，按未知处理
+        case BvCmd::FAHL:  // 20261031 ZJH 解析分支已注释
+        case BvCmd::FABO:  // 20261031 ZJH 解析分支已注释
+        case BvCmd::FOLC:  // 20261031 ZJH 解析分支已注释
+        case BvCmd::FAAO:  // 20261031 ZJH 解析分支已注释
+        case BvCmd::FBIS:  // 20261031 ZJH 解析分支已注释
             return Row{kUn, kUn, kUn, kUn, kUn};   // 20261005 ZJH 全不用
         // 20261005 ZJH ---- 标定 / 关联 ----
         case BvCmd::FCLB: return Row{kRw, kIx, kUn, kUn, kUn};   // 20261005 ZJH P1 Mark 类型（不减 1），P2 标定号
@@ -60,17 +60,17 @@ Row rowOf(BvCmd eCmd) {
         case BvCmd::FTOC: return Row{kSp, kSp, kUn, kUn, kUn};   // 20261005 ZJH 独立编码（03 §2.48）
         // 20261005 ZJH ---- 对位计算 ----
         case BvCmd::FACO:
-        case BvCmd::FALG:
-        case BvCmd::FAAL:
-        case BvCmd::FVAL:
+        case BvCmd::FALG:  // 20261031 ZJH 与 FACO 同一套参数解法
+        case BvCmd::FAAL:  // 20261031 ZJH 与 FACO 同一套参数解法
+        case BvCmd::FVAL:  // 20261031 ZJH 与 FACO 同一套参数解法
             return Row{kIx, kIx, kIx, kUn, kUn};   // 20261005 ZJH 补偿号、多目标号或下料补偿号、扩展号或目标固定补偿号（bvDecodeAlignFamily）
-        case BvCmd::FAAC:
-        case BvCmd::FXYA:
+        case BvCmd::FAAC:  // 20261031 ZJH 带起始候补的对位
+        case BvCmd::FXYA:  // 20261031 ZJH 与 FAAC 同一套参数解法
             return Row{kIx, kCs, kIx, kIx, kUn};   // 20261005 ZJH 补偿号、起始候补、多目标 / 下料、扩展 / 目标固定
         case BvCmd::FMCO: return Row{kRw, kUn, kUn, kUn, kUn};   // 20261005 ZJH 补偿个数（不减 1，<1 取绝对值）
         case BvCmd::FALP: return Row{kIx, kSp, kUn, kUn, kUn};   // 20261005 ZJH 补偿号；P2 <100 扩展号、≥100 多吸头模式（05 §5.4）
-        case BvCmd::FWEL:
-        case BvCmd::FSOL:
+        case BvCmd::FWEL:  // 20261031 ZJH 与 FSOL 同一套参数解法
+        case BvCmd::FSOL:  // 20261031 ZJH 补偿号加起始模板
             return Row{kIx, kIx, kUn, kUn, kUn};   // 20261005 ZJH 补偿号、起始模板
         case BvCmd::FGLU: return Row{kIx, kSp, kSp, kUn, kUn};   // 20261005 ZJH 胶路补偿号；P2≤0→1、P3∉1..5→3 后再用
         case BvCmd::FBPF: return Row{kIx, kRw, kIx, kSp, kUn};   // 20261005 ZJH 起始模板、模式 0..3、补偿号、折弯平台号
@@ -102,9 +102,9 @@ Row rowOf(BvCmd eCmd) {
         case BvCmd::FOFS: return Row{kIx, kUn, kUn, kUn, kUn};   // 20261005 ZJH 补偿号（寄存器版只读 P1）
         case BvCmd::FGPO: return Row{kUn, kUn, kUn, kUn, kUn};   // 20261005 ZJH 无参数
         case BvCmd::FVAS: return Row{kRw, kUn, kUn, kUn, kUn};   // 20261005 ZJH 开关 0 / 1（不减 1）
-        case BvCmd::FPEP:
-        case BvCmd::FPCP:
-        case BvCmd::FPRN:
+        case BvCmd::FPEP:  // 20261031 ZJH 产品管理类，参数各自独立编码
+        case BvCmd::FPCP:  // 20261031 ZJH 产品管理类，参数各自独立编码
+        case BvCmd::FPRN:  // 20261031 ZJH 产品管理类，参数各自独立编码
             return Row{kSp, kSp, kSp, kSp, kUn};   // 20261005 ZJH 产品管理（P2 期次）
         case BvCmd::FCCI: return Row{kIx, kIx, kUn, kUn, kUn};   // 20261005 ZJH 源、目的
         case BvCmd::FVPC: return Row{kRw, kRw, kUn, kUn, kUn};   // 20261005 ZJH 对象模式、目标模式 0..4（越界钳 0）
@@ -146,6 +146,7 @@ bool virtualPair(int nMode, int nBase, std::vector<int>* pVec) {
 
 }  // namespace
 
+// 20261031 ZJH 查某条指令第 nSlot 个参数（1 到 5）的解码方式
 BvParamKind bvParamKind(BvCmd eCmd, int nSlot) {
     // 20261005 ZJH 槽号只有 1..5
     if (nSlot < 1 || nSlot > 5) {
@@ -154,43 +155,50 @@ BvParamKind bvParamKind(BvCmd eCmd, int nSlot) {
     return rowOf(eCmd)[static_cast<std::size_t>(nSlot - 1)];   // 20261005 ZJH 查表
 }
 
+// 20261031 ZJH 多目标号钳到合法范围
 int bvClampMultiTarget(int nIndex) {
     // 20261005 ZJH 越出 [0, 8) 归 0（VA.cpp:1955-1958 / 3198-3201）
     return (nIndex < 0 || nIndex >= kBvMultiTargetMax) ? 0 : nIndex;
 }
 
+// 20261031 ZJH 扩展号钳到 0 到 nMaxNum
 int bvClampExtension(int nIndex, int nMaxNum) {
     // 20261005 ZJH 越出 [0, MaxNum] 归 0（FDRP / FDRS / FGTH）
     return (nIndex < 0 || nIndex > nMaxNum) ? 0 : nIndex;
 }
 
+// 20261031 ZJH 虚拟位置模式钳到 0 到 4
 int bvClampFvpcMode(int nMode) {
     // 20261005 ZJH 越出 0..4 归 0
     return (nMode < 0 || nMode > 4) ? 0 : nMode;
 }
 
+// 20261031 ZJH FGLU 的 P2 规整
 int bvFgluP2(int nRaw) {
     // 20261005 ZJH P2 ≤ 0 改为 1
     return nRaw <= 0 ? 1 : nRaw;
 }
 
+// 20261031 ZJH FGLU 的 P3 规整
 int bvFgluP3(int nRaw) {
     // 20261005 ZJH P3 不在 1..5 改为 3
     return (nRaw < 1 || nRaw > 5) ? 3 : nRaw;
 }
 
+// 20261031 ZJH FMCO 的补偿个数规整
 int bvFmcoCount(int nRaw) {
     // 20261005 ZJH P1 < 1 取绝对值（P1=0 仍是 0：BV 回「成功、0 组」，X-51 照抄）
     return nRaw < 1 ? std::abs(nRaw) : nRaw;
 }
 
+// 20261031 ZJH 起始候补按规则 S 解码
 BvCandidateStart bvDecodeCandidateStart(int nRaw) {
     BvCandidateStart out;           // 20261005 ZJH 结果，缺省从 0 起
     const int nIdx = nRaw - 1;      // 20261005 ZJH P−1
     // 20261005 ZJH [0,5) 取它本身
     if (nIdx >= 0 && nIdx < kBvCandidateNum) {
         out.nIndex = nIdx;          // 20261005 ZJH 指定起始候补
-    } else if (nIdx == 9) {
+    } else if (nIdx == 9) {         // 20261031 ZJH P−1 等于 9（PLC 发 10）
         // 20261005 ZJH PLC 发 10：用该位置上次成功的模板号
         out.bUseLastSuccess = true;   // 20261005 ZJH 交引擎查
     }
@@ -198,6 +206,7 @@ BvCandidateStart bvDecodeCandidateStart(int nRaw) {
     return out;   // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 拍完即对位的参数解码：按取值区间分绝对 / 相对 / 不对位
 BvAlignAfterSearch bvDecodeAlignAfterSearch(int v, bool bEnabled) {
     BvAlignAfterSearch out;   // 20261005 ZJH 缺省不对位
     // 20261005 ZJH 选项关：不论 v 是多少都不对位（VA.cpp:1852-1867 包在 EnableAlignAfterSearch 里）
@@ -208,7 +217,7 @@ BvAlignAfterSearch bvDecodeAlignAfterSearch(int v, bool bEnabled) {
     if (v >= 1 && v <= 99) {
         out.eType = BvAlignAfterSearchType::Absolute;   // 20261005 ZJH m_nAlignType = 1
         out.nOffsetIndex = v - 1;                       // 20261005 ZJH 补偿号
-    } else if (v > 100) {
+    } else if (v > 100) {  // 20261031 ZJH 大于 100 走相对偏差
         // 20261005 ZJH >100：相对偏差，补偿号 v−101
         out.eType = BvAlignAfterSearchType::Relative;   // 20261005 ZJH m_nAlignType = 2
         out.nOffsetIndex = v - 101;                     // 20261005 ZJH 补偿号
@@ -217,6 +226,7 @@ BvAlignAfterSearch bvDecodeAlignAfterSearch(int v, bool bEnabled) {
     return out;   // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 位置码展开成位置下标集合，按指令族与选项取法不同
 BvPositionError bvDecodePositionCode(BvCmd eCmd, int nP1, const BvPositionOptions& opts, BvPositionSet* pOut) {
     // 20261005 ZJH 输出指针校验
     if (pOut == nullptr) {
@@ -230,7 +240,7 @@ BvPositionError bvDecodePositionCode(BvCmd eCmd, int nP1, const BvPositionOption
     const int nQuarter = nN / 4;                  // 20261005 ZJH N/4（整除）
     // 20261005 ZJH 目标族与对象族（码 11 / 19 / 20 / 21 / 22 的取法按族不同）
     const bool bTargetFamily = isOneOf(eCmd, {BvCmd::FTGT, BvCmd::FTGC, BvCmd::FCNO, BvCmd::FGTW, BvCmd::FGTP});
-    const bool bObjectFamily = isOneOf(eCmd, {BvCmd::FOBJ, BvCmd::FOBC});
+    const bool bObjectFamily = isOneOf(eCmd, {BvCmd::FOBJ, BvCmd::FOBC});  // 20261031 ZJH 对象拍照族
 
     // 20261005 ZJH 码 0–3：单个位置 {码}
     if (nCode >= 0 && nCode <= 3) {
@@ -304,7 +314,7 @@ BvPositionError bvDecodePositionCode(BvCmd eCmd, int nP1, const BvPositionOption
             // 20261005 ZJH 按步骤取半
             if (opts.bFafoTargetStep) {
                 appendRange(&pOut->vecPos, nHalf, nN - nHalf);   // 20261005 ZJH 后半
-            } else {
+            } else {                      // 20261031 ZJH 对象步取前半
                 appendRange(&pOut->vecPos, 0, nHalf);            // 20261005 ZJH 前半
             }
             return BvPositionError::Ok;   // 20261005 ZJH 成功
@@ -351,7 +361,7 @@ BvPositionError bvDecodePositionCode(BvCmd eCmd, int nP1, const BvPositionOption
                 appendRange(&pOut->vecPos, nHalf, nN - nHalf);   // 20261005 ZJH 后半（目标）
                 return BvPositionError::Ok;                      // 20261005 ZJH 成功
             }
-            if (opts.nFspeType == 1) {
+            if (opts.nFspeType == 1) {  // 20261031 ZJH 类型 1 取前半
                 appendRange(&pOut->vecPos, 0, nHalf);            // 20261005 ZJH 前半（对象）
                 return BvPositionError::Ok;                      // 20261005 ZJH 成功
             }
@@ -410,6 +420,7 @@ BvPositionError bvDecodePositionCode(BvCmd eCmd, int nP1, const BvPositionOption
     return BvPositionError::NotSupported;   // 20261005 ZJH 其它码：eCmdParamIsError（BV 多数不回复）
 }
 
+// 20261031 ZJH 对位族指令的参数解码：按系统与平台选项决定各槽的含义
 bool bvDecodeAlignFamily(BvCmd eCmd, const std::array<int, 5>& anP, const BvAlignFamilyOptions& opts, BvAlignFamilyParams* pOut) {
     // 20261005 ZJH 输出指针校验
     if (pOut == nullptr) {
@@ -423,7 +434,7 @@ bool bvDecodeAlignFamily(BvCmd eCmd, const std::array<int, 5>& anP, const BvAlig
         // 20261005 ZJH P2：多目标开 → 多目标号；否则 → 下料补偿号
         if (opts.bMultiTarget) {
             out.nMultiTargetIndex = bvParamIndex(anP[1]);   // 20261005 ZJH 多目标号（下面统一钳位）
-        } else {
+        } else {  // 20261031 ZJH 多目标关：P2 是下料补偿号
             out.nBenchOffsetIndex = bvParamIndex(anP[1]);   // 20261005 ZJH 下料补偿号
         }
         // 20261005 ZJH P3：多扩展开 → 扩展号（FAAL / FVAL 还要 AlignExProduct）；否则 → 目标固定补偿号
@@ -433,17 +444,17 @@ bool bvDecodeAlignFamily(BvCmd eCmd, const std::array<int, 5>& anP, const BvAlig
             if (!bNeedExProduct || opts.bAlignExProduct) {
                 out.nExProductIndex = bvParamIndex(anP[2]);   // 20261005 ZJH 扩展号
             }
-        } else {
+        } else {  // 20261031 ZJH 多扩展关：P3 是目标固定补偿号
             out.nTarFixOffsetIndex = bvParamIndex(anP[2]);    // 20261005 ZJH 目标固定补偿号
         }
-    } else if (eCmd == BvCmd::FAAC || eCmd == BvCmd::FXYA) {
+    } else if (eCmd == BvCmd::FAAC || eCmd == BvCmd::FXYA) {  // 20261031 ZJH 带起始候补的两条对位指令
         // 20261005 ZJH FAAC / FXYA：P2 起始候补，P3 多目标或下料（下料缺省 −1），P4 扩展或目标固定
         out.nStartCandidate = bvParamIndex(anP[1]);   // 20261005 ZJH 起始候补 = P2−1
         out.nBenchOffsetIndex = -1;                   // 20261005 ZJH 下料补偿缺省 −1（VA.cpp:3582）
         // 20261005 ZJH P3：多目标开 → 多目标号；否则 → 下料补偿号
         if (opts.bMultiTarget) {
             out.nMultiTargetIndex = bvParamIndex(anP[2]);   // 20261005 ZJH 多目标号
-        } else {
+        } else {  // 20261031 ZJH 多目标关：P3 是下料补偿号
             out.nBenchOffsetIndex = bvParamIndex(anP[2]);   // 20261005 ZJH 下料补偿号
         }
         // 20261005 ZJH P4：多扩展开 → 扩展号（两种协议都要 AlignExProduct）；否则 → 目标固定补偿号
@@ -452,14 +463,14 @@ bool bvDecodeAlignFamily(BvCmd eCmd, const std::array<int, 5>& anP, const BvAlig
             if (opts.bAlignExProduct) {
                 out.nExProductIndex = bvParamIndex(anP[3]);   // 20261005 ZJH 扩展号
             }
-        } else {
+        } else {  // 20261031 ZJH 多扩展关：P4 是目标固定补偿号
             out.nTarFixOffsetIndex = bvParamIndex(anP[3]);    // 20261005 ZJH 目标固定补偿号
         }
         // 20261005 ZJH FXYA：解析出的下料补偿号与目标固定补偿号被丢弃（03 §2.20、VA.cpp:3902）
         if (eCmd == BvCmd::FXYA) {
             out.bBenchAndTarFixUsed = false;   // 20261005 ZJH 执行体不用这两个号
         }
-    } else {
+    } else {            // 20261031 ZJH 其它指令不属于对位族
         return false;   // 20261005 ZJH 不是对位族
     }
     out.nMultiTargetIndex = bvClampMultiTarget(out.nMultiTargetIndex);   // 20261005 ZJH 无论开没开，都对当前值钳 [0,8)

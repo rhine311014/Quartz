@@ -43,6 +43,7 @@ bool readMatrix9(BvXmlIn& in, const QString& strPrefix, Homography* pOut, QStrin
     for (int j = 0; j < 9; ++j) {        // 20261005 ZJH 9 个元素，边界 = 9
         double& dElem = pOut->arrH[static_cast<std::size_t>(j)];   // 20261005 ZJH 简写
         dElem = 0.0;                                               // 20261005 ZJH BV 先赋的 h[j]=0.0（缺键时就是它，不是上一槽的值）
+        // 20261031 ZJH 读第 j 个元素，键名为 h 加前缀加下标，读错即失败
         if (!in.readDouble(QStringLiteral("h%1%2").arg(strPrefix).arg(j), BvKeyRule::FakeDefault, &dElem, pErr)) return false;
     }
     return true;   // 20261005 ZJH 成功
@@ -55,6 +56,7 @@ bool readMatrix4(BvXmlIn& in, std::array<double, 4>* pOut, QString* pErr) {
     for (int j = 0; j < 4; ++j) {                                  // 20261005 ZJH 4 个元素
         double& dElem = (*pOut)[static_cast<std::size_t>(j)];      // 20261005 ZJH 简写
         dElem = 0.0;                                               // 20261005 ZJH 假缺省取 0.0（不沿用上一槽）
+        // 20261031 ZJH 读第 j 个元素，缺键取 0，读错即失败
         if (!in.readDouble(QString::fromLatin1(aszKeys[j]), BvKeyRule::FakeDefault, &dElem, pErr)) return false;
     }
     return true;   // 20261005 ZJH 成功
@@ -88,7 +90,9 @@ bool readCalibParam(Ctx& ctx, BvXmlIn& in, int nPos, CalibParam* pParam, QString
     }
     {
         BvXmlIn inCam = in.sub(QStringLiteral("CamMove"));     // 20261005 ZJH 相机轴步长（死代码，只为往返）
+        // 20261031 ZJH 相机轴 X 步长，缺键不提示
         if (!inCam.readDouble(QStringLiteral("DX"), BvKeyRule::Quiet, &p.vCameraStep.dX, pErr)) return false;
+        // 20261031 ZJH 相机轴 Y 步长，缺键不提示
         if (!inCam.readDouble(QStringLiteral("DY"), BvKeyRule::Quiet, &p.vCameraStep.dY, pErr)) return false;
     }
     if (!in.readInt(QStringLiteral("PlatCalibRefineTime"), BvKeyRule::Optional, 0, kMaxRefineTimes, &p.nRefineTimes, pErr)) return false;   // 20261005 ZJH 求精次数
@@ -102,6 +106,7 @@ bool readCalibParam(Ctx& ctx, BvXmlIn& in, int nPos, CalibParam* pParam, QString
         if (!inDis.readInt(QStringLiteral("Thre"), BvKeyRule::Quiet, -1000000, 1000000, &p.nThre, pErr)) return false;   // 20261005 ZJH 阈值
         if (!inDis.readInt(QStringLiteral("IsEnableDisCor"), BvKeyRule::Quiet, 0, 1, &p.nEnableDisCor, pErr)) return false;   // 20261005 ZJH 启用
         if (p.nEnableDisCor != 0) {   // 20261005 ZJH 畸变校正启用：P1 不支持（S-CAL-13、QZ-12）
+            // 20261031 ZJH 记为不支持项，报告里写明是哪个位置
             flagUnsupported(ctx, inDis.where(QStringLiteral("IsEnableDisCor")), QStringLiteral("IsEnableDisCor"),
                             QCoreApplication::translate("BvImport", "位置 %1 启用了畸变校正，暂不支持（S-CAL-13，P6）").arg(nPos), pUnsupported);
         }
@@ -111,18 +116,21 @@ bool readCalibParam(Ctx& ctx, BvXmlIn& in, int nPos, CalibParam* pParam, QString
     if (in.exists(QStringLiteral("CalibMarkPatternMode"))) {           // 20261005 ZJH 写了：照读
         if (!in.readInt(QStringLiteral("CalibMarkPatternMode"), BvKeyRule::Required, 0, 4, &nMark, pErr)) return false;   // 20261005 ZJH 0..4
     } else {                                                           // 20261005 ZJH 缺键：记一条（说明不是沿用）
+        // 20261031 ZJH 报告记一条缺省说明
         ctx.pReport->add(BvImportItemKind::Defaulted, in.where(QStringLiteral("CalibMarkPatternMode")),
                          QCoreApplication::translate("BvImport", "缺失，BV 显式取 0（传统模板标定），不沿用上一位置"));
     }
     p.eMarkPattern = static_cast<CalibMarkPatternMode>(nMark);   // 20261005 ZJH 范围已核
     if (nMark != 0) {   // 20261005 ZJH 二维码 / 靶标 / 手动：P6
+        // 20261031 ZJH 记为不支持项，写明位置与标定方式
         flagUnsupported(ctx, in.where(QStringLiteral("CalibMarkPatternMode")), QStringLiteral("CalibMarkPatternMode"),
                         QCoreApplication::translate("BvImport", "位置 %1 的标定方式 %2 不是模板标定，暂不支持（P6）").arg(nPos).arg(nMark), pUnsupported);
     }
     // 20261005 ZJH 重新标定时会被数学库拒绝的参数（不影响已有标定结果，只提示）：负步长、求精角不在 (0, 180)（D-003、QZ-04）
     const bool bBadStep = p.poseStep.dX < 0.0 || p.poseStep.dY < 0.0 || p.poseStep.dDeg < 0.0;   // 20261005 ZJH 步长为负
     const bool bBadRefine = p.nRefineTimes > 0 && !(p.dRefineMoveDeg > 0.0 && p.dRefineMoveDeg < 180.0);   // 20261005 ZJH 求精角不可用
-    if (bBadStep || bBadRefine) {
+    if (bBadStep || bBadRefine) {  // 20261031 ZJH 步长为负或求精角不可用
+        // 20261031 ZJH 只记一条告警，不拒绝导入
         ctx.pReport->add(BvImportItemKind::Warning, in.whereSelf(),
                          QCoreApplication::translate("BvImport", "步长（%1, %2, %3）或求精角 %4 在重新标定时会被拒绝（D-003 / QZ-04）；已有标定结果照用")
                                  .arg(p.poseStep.dX).arg(p.poseStep.dY).arg(p.poseStep.dDeg).arg(p.dRefineMoveDeg));
@@ -145,7 +153,7 @@ bool readCalibSlot(BvXmlIn& in, int nCamPlatType, CalibInfo* pInfo, QJsonObject*
         BvXmlIn inH(nullptr, in.file(), QString(), in.report());                       // 20261005 ZJH 像素偏移 → 平台偏移的单应 H
         if (!in.subRequired(QStringLiteral("PlatTMH"), &inH, pErr)) return false;      // 20261005 ZJH 必需
         if (!readMatrix9(inH, QString(), &c.h, pErr)) return false;                    // 20261005 ZJH h0..h8（按读到的 6 位小数原样，S-CFG-04）
-        BvXmlIn::keepRest(pExtra, QStringLiteral("PlatTMH"), inH);
+        BvXmlIn::keepRest(pExtra, QStringLiteral("PlatTMH"), inH);                     // 20261031 ZJH 段里没认出的键原样留进 extra
     }
     {
         bool bFound = false;                                                           // 20261005 ZJH 段在不在
@@ -164,6 +172,7 @@ bool readCalibSlot(BvXmlIn& in, int nCamPlatType, CalibInfo* pInfo, QJsonObject*
             for (int j = 0; j < kDistortionParamCount; ++j) {                          // 20261005 ZJH 15 个参数
                 double& dElem = c.distortion.arrP[static_cast<std::size_t>(j)];        // 20261005 ZJH 简写
                 dElem = 0.0;                                                           // 20261005 ZJH BV 先赋的 p[j]=0.0
+                // 20261031 ZJH 读第 j 个畸变参数，缺键取 0
                 if (!inDis.readDouble(QStringLiteral("p%1").arg(j), BvKeyRule::FakeDefault, &dElem, pErr)) return false;
             }
             c.distortion.dRms = 0.0;                                                   // 20261005 ZJH 假缺省取 0.0
@@ -177,13 +186,13 @@ bool readCalibSlot(BvXmlIn& in, int nCamPlatType, CalibInfo* pInfo, QJsonObject*
         BvXmlIn inRef = in.sub(QStringLiteral("PlatRefineOffset"));                    // 20261005 ZJH 求精增量 g
         inRef.setDefaultHint(strZeroHint);                                             // 20261005 ZJH 换掉「沿用上一槽」提示
         c.vRefineOffset = Vec2{};                                                      // 20261005 ZJH BV 显式缺省 (0, 0)
-        if (!readXY(inRef, BvKeyRule::Optional, &c.vRefineOffset, pErr)) return false;
+        if (!readXY(inRef, BvKeyRule::Optional, &c.vRefineOffset, pErr)) return false;  // 20261031 ZJH 读求精增量，读错即失败
         BvXmlIn inRef1 = in.sub(QStringLiteral("PlatRefineOffsetH1"));                // 20261005 ZJH 全局靶标 H1 最大误差（P6）
         c.vRefineOffsetH1 = Vec2{};                                                    // 20261005 ZJH BV 显式缺省 (0, 0)
-        if (!readXY(inRef1, BvKeyRule::Quiet, &c.vRefineOffsetH1, pErr)) return false;
+        if (!readXY(inRef1, BvKeyRule::Quiet, &c.vRefineOffsetH1, pErr)) return false;  // 20261031 ZJH 读 H1 最大误差，缺键不提示
         BvXmlIn inRef2 = in.sub(QStringLiteral("PlatRefineOffsetH2"));                // 20261005 ZJH 全局靶标 H2 最大误差（P6）
         c.vRefineOffsetH2 = Vec2{};                                                    // 20261005 ZJH BV 显式缺省 (0, 0)
-        if (!readXY(inRef2, BvKeyRule::Quiet, &c.vRefineOffsetH2, pErr)) return false;
+        if (!readXY(inRef2, BvKeyRule::Quiet, &c.vRefineOffsetH2, pErr)) return false;  // 20261031 ZJH 读 H2 最大误差，缺键不提示
     }
     {
         BvXmlIn inB(nullptr, in.file(), QString(), in.report());                       // 20261005 ZJH 基准 Mark 平台坐标 B
@@ -195,9 +204,9 @@ bool readCalibSlot(BvXmlIn& in, int nCamPlatType, CalibInfo* pInfo, QJsonObject*
     }
     {
         BvXmlIn inObj = in.sub(QStringLiteral("ObjectMarkImgCoord"));                  // 20261005 ZJH 12 个走位像点（评价 / 诊断用）
-        if (!readMovePoints(inObj, &c.arrObjectImg, pErr)) return false;
+        if (!readMovePoints(inObj, &c.arrObjectImg, pErr)) return false;               // 20261031 ZJH 读对象侧 12 个像点
         BvXmlIn inTar = in.sub(QStringLiteral("TargetMarkImgCoord"));                  // 20261005 ZJH 目标平面像点（P6）
-        if (!readMovePoints(inTar, &c.arrTargetImg, pErr)) return false;
+        if (!readMovePoints(inTar, &c.arrTargetImg, pErr)) return false;               // 20261031 ZJH 读目标侧 12 个像点
     }
     {
         BvXmlIn inQ(nullptr, in.file(), QString(), in.report());                       // 20261005 ZJH 标定基准轴位 Q
@@ -218,20 +227,26 @@ bool readCalibSlot(BvXmlIn& in, int nCamPlatType, CalibInfo* pInfo, QJsonObject*
         int nType = 0;                                                                 // 20261005 ZJH 写入时的相机安装方式
         if (!inCp.readInt(QStringLiteral("CamPlatType"), BvKeyRule::Required, INT_MIN, INT_MAX, &nType, pErr)) return false;   // 20261005 ZJH 必需
         if (nType != nCamPlatType) {   // 20261005 ZJH 与平台表不一致：BV「存得进、读不出」（07 §7.2）
+            // 20261031 ZJH 返回失败并写明两边的安装方式
             return fail(pErr, QCoreApplication::translate("BvImport", "%1 = %2 与平台表的相机安装方式 %3 不一致：BV 加载失败（S-CFG-15），不导入")
                                   .arg(inCp.where(QStringLiteral("CamPlatType"))).arg(nType).arg(nCamPlatType));
         }
         if (nType == 3) {              // 20261005 ZJH ShareX：BV 走 goto LoadFailed
+            // 20261031 ZJH 返回失败，ShareX 不导入
             return fail(pErr, QCoreApplication::translate("BvImport", "%1 = 3（ShareX）：BV 加载失败，不导入").arg(inCp.where(QStringLiteral("CamPlatType"))));
         }
         if (nType == 1 || nType == 2) {   // 20261005 ZJH SepX / SepXY：X 必需、Y 可选（P6，往返）
+            // 20261031 ZJH 相机随轴的 X 基准位，必需
             if (!inCp.readDouble(QStringLiteral("X"), BvKeyRule::Required, &c.vCamAxisBench.dX, pErr)) return false;
+            // 20261031 ZJH 相机随轴的 Y 基准位，可缺
             if (!inCp.readDouble(QStringLiteral("Y"), BvKeyRule::Quiet, &c.vCamAxisBench.dY, pErr)) return false;
         }
         bool bFound = false;                                                           // 20261005 ZJH 段在不在
         BvXmlIn inCap = in.sub(QStringLiteral("CamAxisPlatformAxisPos"), &bFound);     // 20261005 ZJH 相机所在轴基准位（可选）
         if (bFound && (nType == 1 || nType == 2)) {                                    // 20261005 ZJH 只有相机随轴时有内容
+            // 20261031 ZJH 相机所在轴的 X 基准位，必需
             if (!inCap.readDouble(QStringLiteral("X"), BvKeyRule::Required, &c.vCamAxisPlatformBench.dX, pErr)) return false;
+            // 20261031 ZJH 相机所在轴的 Y 基准位，可缺
             if (!inCap.readDouble(QStringLiteral("Y"), BvKeyRule::Quiet, &c.vCamAxisPlatformBench.dY, pErr)) return false;
         }
     }
@@ -249,6 +264,7 @@ void readImageSizes(Ctx& ctx, const QString& strRel, AlignCalibRecord* pRec) {
     bool bExists = false;                                             // 20261005 ZJH 在不在
     QString strErr;                                                   // 20261005 ZJH 原因
     if (!bvLoadXmlFile(ctx.abs(strRel), &root, &bExists, &strErr)) {  // 20261005 ZJH 坏文件：只影响离线显示，告警
+        // 20261031 ZJH 报告记一条告警，带上读不了的原因
         ctx.pReport->add(BvImportItemKind::Warning, strRel, QCoreApplication::translate("BvImport", "读不了，图像尺寸按未知（%1）").arg(strErr));
         return;                                                       // 20261005 ZJH 不改
     }
@@ -263,9 +279,10 @@ void readImageSizes(Ctx& ctx, const QString& strRel, AlignCalibRecord* pRec) {
             continue;                                                 // 20261005 ZJH 下一个
         }
         Vec2 v;                                                       // 20261005 ZJH 尺寸
+        // 20261031 ZJH 宽高任一读坏就整条按未知
         if (!inSize.readDouble(QStringLiteral("SizeX"), BvKeyRule::Quiet, 0.0, 1.0e6, &v.dX, &strErr) ||
             !inSize.readDouble(QStringLiteral("SizeY"), BvKeyRule::Quiet, 0.0, 1.0e6, &v.dY, &strErr)) {   // 20261005 ZJH 值坏了：告警、按未知
-            ctx.pReport->add(BvImportItemKind::Warning, strRel, strErr);
+            ctx.pReport->add(BvImportItemKind::Warning, strRel, strErr);  // 20261031 ZJH 报告记一条告警
             continue;                                                 // 20261005 ZJH 下一个
         }
         pRec->vecPositions[k].vImageSize = v;                         // 20261005 ZJH 写入
@@ -278,15 +295,18 @@ void readImageSizes(Ctx& ctx, const QString& strRel, AlignCalibRecord* pRec) {
 
 }  // namespace
 
+// 20261031 ZJH 读标定总表 JobCalibs.xml：方案数、当前方案、各方案名
 bool readCalibTable(Ctx& ctx, const PlatformRow& row, CalibTableInfo* pOut, QString* pErr) {
     const QString strRel = row.wsDir() + QStringLiteral("/JobCalibs/JobCalibs.xml");   // 20261005 ZJH 标定总表
     BvXmlNode root;                                                                     // 20261005 ZJH 元素树
     bool bExists = false;                                                               // 20261005 ZJH 在不在
     if (!bvLoadXmlFile(ctx.abs(strRel), &root, &bExists, pErr)) return false;           // 20261005 ZJH 坏文件报错
     if (!bExists) {                                                                     // 20261005 ZJH 没有：BV 静默重建全部标定（X-15），不导入
+        // 20261031 ZJH 没有总表就拒绝导入
         return fail(pErr, QCoreApplication::translate("BvImport", "%1 不存在（BV 读不到标定总表会静默用缺省重建全部标定，X-15），不导入").arg(strRel));
     }
     if (root.strTag != QStringLiteral("JobCalibs")) {                                   // 20261005 ZJH 根元素不对
+        // 20261031 ZJH 根元素不对就拒绝导入
         return fail(pErr, QCoreApplication::translate("BvImport", "%1：根元素是 %2，应为 JobCalibs").arg(strRel, root.strTag));
     }
     BvXmlIn in(&root, strRel, QStringLiteral("JobCalibs"), ctx.pReport);                // 20261005 ZJH 读取器
@@ -294,6 +314,7 @@ bool readCalibTable(Ctx& ctx, const PlatformRow& row, CalibTableInfo* pOut, QStr
     int nPlatType = 0;                                                                  // 20261005 ZJH 平台类型
     if (!in.readInt(QStringLiteral("PlatType"), BvKeyRule::Required, INT_MIN, INT_MAX, &nPlatType, pErr)) return false;   // 20261005 ZJH 必需
     if (nPlatType != 0) {                                                               // 20261005 ZJH 必须是 XYD
+        // 20261031 ZJH 平台类型不是 XYD 就拒绝导入
         return fail(pErr, QCoreApplication::translate("BvImport", "%1 = %2 与逻辑平台 XYD（0）不符：BV 加载失败，不导入")
                               .arg(in.where(QStringLiteral("PlatType"))).arg(nPlatType));
     }
@@ -324,6 +345,7 @@ bool readCalibTable(Ctx& ctx, const PlatformRow& row, CalibTableInfo* pOut, QStr
         for (int j = 0; j < nChd; ++j) {                                                // 20261005 ZJH 逐个小方案
             const QString strIdxKey = QStringLiteral("ChdJobCalib%1").arg(j + 1);       // 20261005 ZJH 全局下标键
             if (!inC.exists(strIdxKey)) {                                               // 20261005 ZJH 缺：BV 值未定义
+                // 20261031 ZJH 报告记一条假缺省，这一项不建映射
                 ctx.pReport->add(BvImportItemKind::FakeDefault, inC.where(strIdxKey),
                                  QCoreApplication::translate("BvImport", "缺失：BV 不查找结果直接读当前元素，映射的品种未定义（X-96），这个小品种不建映射"));
                 continue;                                                               // 20261005 ZJH 跳过
@@ -331,9 +353,11 @@ bool readCalibTable(Ctx& ctx, const PlatformRow& row, CalibTableInfo* pOut, QStr
             int nIdx = 0;                                                               // 20261005 ZJH 全局方案下标
             if (!inC.readInt(strIdxKey, BvKeyRule::Required, 0, std::max(0, t.nCount - 1), &nIdx, pErr)) return false;   // 20261005 ZJH 范围
             if (t.nCount == 0) {                                                        // 20261005 ZJH 空表却有映射
+                // 20261031 ZJH 品种表为空却有映射：数据矛盾，拒绝导入
                 return fail(pErr, QCoreApplication::translate("BvImport", "%1：品种表为空却有小品种映射").arg(inC.where(strIdxKey)));
             }
             QString strName = alignDefaultProductName();                                // 20261005 ZJH 名字（假缺省）
+            // 20261031 ZJH 读小方案名，缺键取缺省名
             if (!inC.readString(QStringLiteral("ChdJobCalibName%1").arg(j + 1), BvKeyRule::FakeDefault, &strName, pErr)) return false;
             if (!vecNamed.at(nIdx)) {                                                   // 20261005 ZJH 第一次映射定名
                 vecNamed[nIdx] = true;                                                  // 20261005 ZJH 记一下
@@ -345,6 +369,7 @@ bool readCalibTable(Ctx& ctx, const PlatformRow& row, CalibTableInfo* pOut, QStr
     return true;   // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 读一个标定方案 JobCalib.xml：标定方式、各位置参数、各结果槽
 bool readCalibRecord(Ctx& ctx, const PlatformRow& row, const AlignWorkstationConfig& ws, int nIndex, const QString& strName,
                      AlignCalibRecord* pOut, QVector<BvTemplateRef>* pTemplates, QString* pErr) {
     const QString strDir = row.wsDir() + QStringLiteral("/JobCalibs/") + alignProductFileStem(nIndex);   // 20261005 ZJH 方案目录
@@ -353,9 +378,11 @@ bool readCalibRecord(Ctx& ctx, const PlatformRow& row, const AlignWorkstationCon
     bool bExists = false;                                                                                   // 20261005 ZJH 在不在
     if (!bvLoadXmlFile(ctx.abs(strRel), &root, &bExists, pErr)) return false;                               // 20261005 ZJH 坏文件报错（X-15）
     if (!bExists) {                                                                                         // 20261005 ZJH 总表列了、文件却没有
+        // 20261031 ZJH 总表列了文件却没有就拒绝导入
         return fail(pErr, QCoreApplication::translate("BvImport", "%1 不存在（JobCalibs.xml 列了这个方案；BV 会让整张标定表加载失败并静默重建，X-15），不导入").arg(strRel));
     }
     if (root.strTag != QStringLiteral("JobCalibConfig")) {                                                  // 20261005 ZJH 根元素不对
+        // 20261031 ZJH 根元素不对就拒绝导入
         return fail(pErr, QCoreApplication::translate("BvImport", "%1：根元素是 %2，应为 JobCalibConfig").arg(strRel, root.strTag));
     }
     BvXmlIn in(&root, strRel, QStringLiteral("JobCalibConfig"), ctx.pReport);                               // 20261005 ZJH 读取器
@@ -367,6 +394,7 @@ bool readCalibRecord(Ctx& ctx, const PlatformRow& row, const AlignWorkstationCon
     if (!in.readInt(QStringLiteral("CalibMarkPatternMode"), BvKeyRule::Required, 0, 4, &nMark, pErr)) return false;   // 20261005 ZJH 必需 0..4
     rec.eMarkPattern = static_cast<CalibMarkPatternMode>(nMark);                                            // 20261005 ZJH 范围已核
     if (nMark != 0) {                                                                                       // 20261005 ZJH 二维码 / 靶标 / 手动：P6
+        // 20261031 ZJH 记为不支持项
         flagUnsupported(ctx, in.where(QStringLiteral("CalibMarkPatternMode")), QStringLiteral("CalibMarkPatternMode"),
                         QCoreApplication::translate("BvImport", "标定方式 %1 不是模板标定，暂不支持（P6）").arg(nMark), &lstUnsupported);
     }
@@ -375,12 +403,14 @@ bool readCalibRecord(Ctx& ctx, const PlatformRow& row, const AlignWorkstationCon
     bool bDofWrong = false;                                                                                 // 20261005 ZJH 是否被清洗成 Auto
     rec.eDof = sanitizeHomographyDof(nDofRaw, &bDofWrong);                                                  // 20261005 ZJH 0..3 原样、其余 Auto（BV 设值时同样改，S-CAL-01）
     if (bDofWrong) {                                                                                        // 20261005 ZJH 记一笔
+        // 20261031 ZJH 报告记一条缺省说明，带上原值
         ctx.pReport->add(BvImportItemKind::Defaulted, in.where(QStringLiteral("CalibHomographyDOF")),
                          QCoreApplication::translate("BvImport", "值 %1 不是 0..3，按 BV 改成 Auto（S-CAL-01）").arg(nDofRaw));
     }
     if (!in.readInt(QStringLiteral("WholeCalibCacuPos"), BvKeyRule::Required, 0, kMaxSlots, &rec.nWholeCalibPos, pErr)) return false;   // 20261005 ZJH 必需
     if (!in.readBool(QStringLiteral("WholeCalibCacuPosEnable"), BvKeyRule::Required, &rec.bWholeCalibPosEnable, pErr)) return false;     // 20261005 ZJH 必需
     if (rec.bWholeCalibPosEnable) {                                                                         // 20261005 ZJH 全局靶标旋转中心（P6）
+        // 20261031 ZJH 记为已标记项，原样保留不执行
         flagMarked(ctx, in.where(QStringLiteral("WholeCalibCacuPosEnable")), QStringLiteral("WholeCalibCacuPosEnable"),
                    QCoreApplication::translate("BvImport", "全局靶标旋转中心位置已启用：原样保留，暂不执行（P6）"));
     }
@@ -394,6 +424,7 @@ bool readCalibRecord(Ctx& ctx, const PlatformRow& row, const AlignWorkstationCon
             BvXmlIn inOne(nullptr, strRel, QString(), ctx.pReport);                                         // 20261005 ZJH 读取器
             if (!inParams.subRequired(strKey, &inOne, pErr)) return false;                                  // 20261005 ZJH 缺一组即失败
             if (k > 0) {                                                                                    // 20261005 ZJH 位置 1 起：缺键沿用上一位置（X-97）
+                // 20261031 ZJH 换成「沿用上一位置」的提示
                 inOne.setDefaultHint(QCoreApplication::translate("BvImport", "沿用上一位置的值（X-97：BV 读标定参数时对象跨位置复用）"));
             }
             if (!readCalibParam(ctx, inOne, k, &carried, &lstUnsupported, pErr)) return false;              // 20261005 ZJH 读（carried 被更新）
@@ -414,6 +445,7 @@ bool readCalibRecord(Ctx& ctx, const PlatformRow& row, const AlignWorkstationCon
             BvXmlIn inOne(nullptr, strRel, QString(), ctx.pReport);                                         // 20261005 ZJH 读取器
             if (!inResults.subRequired(strKey, &inOne, pErr)) return false;                                 // 20261005 ZJH 缺一槽即失败
             if (c > 0) {                                                                                    // 20261005 ZJH 槽 1 起：缺键沿用上一槽（X-97）
+                // 20261031 ZJH 换成「沿用上一槽」的提示
                 inOne.setDefaultHint(QCoreApplication::translate("BvImport", "沿用上一槽的值（X-97：BV 读标定结果时对象跨槽复用）"));
             }
             AlignCalibSlot& slot = rec.vecSlots[c];                                                         // 20261005 ZJH 第 c 槽（makeDefault 建满）

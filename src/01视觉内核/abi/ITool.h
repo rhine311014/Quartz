@@ -16,17 +16,17 @@ namespace quartz::abi {
 // 与跨 DLL 结构的尺寸，一变就编不过或红——那时改快照的同一个提交里必须同时升版
 class ITool {
 public:
-    virtual ~ITool() = default;
-    virtual QString typeName() const = 0;
-    virtual QString displayName() const = 0;
+    virtual ~ITool() = default;  // 20261031 ZJH 虚析构：宿主经基类指针销毁插件里的实现类
+    virtual QString typeName() const = 0;                       // 20261031 ZJH 类型名，注册表与方案文件按它找工厂，全局唯一
+    virtual QString displayName() const = 0;                    // 20261031 ZJH 给用户看的工具名
     virtual QString category() const = 0;                       // 采集 / 定位 / 测量 / 判定 / 通信 / 输出
     virtual const QVector<ParamSpec>& paramSpecs() const = 0;   // 静态声明，不跑也能问
-    virtual QVector<FieldDesc> outputFields() const = 0;
+    virtual QVector<FieldDesc> outputFields() const = 0;        // 20261031 ZJH 本算子输出哪些字段（自描述），下游按它挑字段
     // 20260903 ZJH 收到的是宿主（Solution::setParam）已按 ParamSpec 校验并修正过的值集；算子可防御性再校验，
     // 但回显修正是宿主的事，算子不得依赖这里报错来提示用户（abi v2 契约）
     virtual bool applyParams(const ParamSet& params, QString* pErr) = 0;
     virtual ToolStatus run(ToolContext& ctx) = 0;              // 绝不抛异常
-    virtual void save(QJsonObject& o) const = 0;
-    virtual void load(const QJsonObject& o) = 0;
+    virtual void save(QJsonObject& o) const = 0;               // 20261031 ZJH 把算子自己的状态写进方案 JSON
+    virtual void load(const QJsonObject& o) = 0;               // 20261031 ZJH 从方案 JSON 读回算子自己的状态
 };
 }

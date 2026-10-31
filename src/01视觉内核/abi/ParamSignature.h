@@ -25,19 +25,19 @@ namespace quartz::abi {
 // 20260914 ZJH 类型按**名字**签而不是按枚举值：枚举末尾追加新类型时旧类型的名字不变，
 // 两端一老一新也不会因此把每个算子都判成不一致
 inline QString paramTypeName(ParamType t) {
-    switch (t) {
-        case ParamType::Bool:   return QStringLiteral("Bool");
-        case ParamType::Int:    return QStringLiteral("Int");
-        case ParamType::Double: return QStringLiteral("Double");
-        case ParamType::Text:   return QStringLiteral("Text");
-        case ParamType::Enum:   return QStringLiteral("Enum");
-        case ParamType::Button: return QStringLiteral("Button");
-        case ParamType::Roi:    return QStringLiteral("Roi");
+    switch (t) {  // 20261031 ZJH 枚举逐个映射成固定名字
+        case ParamType::Bool:   return QStringLiteral("Bool");  // 20261031 ZJH 布尔
+        case ParamType::Int:    return QStringLiteral("Int");   // 20261031 ZJH 整数
+        case ParamType::Double: return QStringLiteral("Double");  // 20261031 ZJH 浮点
+        case ParamType::Text:   return QStringLiteral("Text");    // 20261031 ZJH 文本
+        case ParamType::Enum:   return QStringLiteral("Enum");    // 20261031 ZJH 枚举
+        case ParamType::Button: return QStringLiteral("Button");  // 20261031 ZJH 按钮
+        case ParamType::Roi:    return QStringLiteral("Roi");     // 20261031 ZJH 区域
         // 20260918 ZJH P2：新档同样按名字签。注意 File/Folder 与 Text 的**签名不同**——
         // 主机把某个参数从 Text 改成 File 时，从机若还是老版本，签名会判不一致并停线。这是对的：
         // 两端对同一个参数的理解确实不同了（一边弹文件框、一边是文本框），该让人知道
         case ParamType::File:   return QStringLiteral("File");
-        case ParamType::Folder: return QStringLiteral("Folder");
+        case ParamType::Folder: return QStringLiteral("Folder");  // 20261031 ZJH 文件夹
     }
     return QStringLiteral("?%1").arg(static_cast<int>(t));   // 本版本不认识的类型：照实说不认识
 }
@@ -45,19 +45,19 @@ inline QString paramTypeName(ParamType t) {
 // 20260914 ZJH 界值：无效 = 无界，写 "~"；有效一律按 double 打满 17 位有效数字，
 // 两端算出来的字节才一样（Int 的 QVariant 与 Double 的 QVariant 装同一个数时也一样）
 inline QString paramBoundText(const QVariant& v) {
-    return v.isValid() ? QString::number(v.toDouble(), 'g', 17) : QStringLiteral("~");
+    return v.isValid() ? QString::number(v.toDouble(), 'g', 17) : QStringLiteral("~");  // 20261031 ZJH 有界按 17 位有效数字写，无界写波浪号
 }
 
 // 一个参数的签名："类型|下界|上界"，如 "Double|0|100"、"Enum|~|~"
 inline QString paramSignature(const ParamSpec& s) {
-    return paramTypeName(s.type) + QLatin1Char('|') + paramBoundText(s.varMin) + QLatin1Char('|') + paramBoundText(s.varMax);
+    return paramTypeName(s.type) + QLatin1Char('|') + paramBoundText(s.varMin) + QLatin1Char('|') + paramBoundText(s.varMax);  // 20261031 ZJH 拼成「类型|下界|上界」
 }
 
 // 一个算子全部参数的签名表：key → 签名，按 key 有序
 inline QMap<QString, QString> paramSignatures(const QVector<ParamSpec>& specs) {
-    QMap<QString, QString> map;
-    for (const ParamSpec& s : specs) map.insert(s.strKey, paramSignature(s));
-    return map;
+    QMap<QString, QString> map;  // 20261031 ZJH 键 → 签名，QMap 按键天然有序
+    for (const ParamSpec& s : specs) map.insert(s.strKey, paramSignature(s));  // 20261031 ZJH 每个参数算一条签名
+    return map;                  // 20261031 ZJH 返回整份签名表
 }
 
 }

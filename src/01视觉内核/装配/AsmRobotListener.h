@@ -35,14 +35,15 @@ QByteArray asmRobotFormatOk(const AsmRobotReqDef& def, const QString& strCmd, co
 // 20261012 ZJH NG 回复：{err} = 错误码数字（同 PLC）、{part} = 件号
 QByteArray asmRobotFormatNg(const AsmRobotReqDef& def, const QString& strCmd, AsmErr eErr, quint64 nPartNo);
 
+// 20261031 ZJH 机器人请求监听器：自己一条线程取请求行、交中枢、在本线程回结果
 class AsmRobotListener {
 public:
     // 20261012 ZJH pHub / pIo 借用（组合根保证活得比监听器久）
     // 20261012 ZJH Q9a 评审 A-I4：devSign = 回复里偏差 / 残差的轴向（机械手平台传控制器轴向，见 asmControllerSign）
     AsmRobotListener(AsmTriggerHub* pHub, IAsmLineIo* pIo, AsmRobotReqDef def, align::AxisSign devSign = align::AxisSign{1, 1, 1});
-    ~AsmRobotListener();
-    AsmRobotListener(const AsmRobotListener&) = delete;
-    AsmRobotListener& operator=(const AsmRobotListener&) = delete;
+    ~AsmRobotListener();  // 20261031 ZJH 析构时停监听线程并等它退出，再摘掉中枢监听
+    AsmRobotListener(const AsmRobotListener&) = delete;  // 20261031 ZJH 禁止拷贝：持有线程与中枢登记号
+    AsmRobotListener& operator=(const AsmRobotListener&) = delete;  // 20261031 ZJH 禁止拷贝赋值
 
     bool start(QString* pErr);   // 起监听线程（已起返回 false）；起线程之前先把队列里启动期间到的请求回「被中止」（同步做完）
     void stop();                 // 停并等线程退出（幂等）；动作在跑时不一走了之（同 AsmPlcPoller::stop）

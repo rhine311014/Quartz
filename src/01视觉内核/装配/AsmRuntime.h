@@ -22,11 +22,12 @@
 #include <memory>
 
 namespace quartz::align {
-class IPositionPort;
+class IPositionPort;  // 20261031 ZJH 前置声明：运行时只存位置端口的借用指针
 }
 
 namespace quartz::assembly {
 
+// 20261031 ZJH 装配运行时：一个装配工位的定义、引擎变量、标定、追踪与服务指针
 class AsmRuntime {
 public:
     // 20261010 ZJH strDataDir = recipes/assembly/<工位>（引擎变量与标定都在这里）
@@ -35,7 +36,7 @@ public:
     // 20261010 ZJH 读引擎变量（当前品种）与标定；读坏的只告警（工位照常能用），总返回 true
     bool open(QStringList* pWarnings);
 
-    const QString& station() const { return m_strStation; }
+    const QString& station() const { return m_strStation; }   // 20261031 ZJH 工位名（构造时定）
     AssemblyDef def() const;                                  // 定义（拷贝）
     // 换定义（超限、品种等非结构改动即时生效）。拍照位置表、运控平台（构型 / UVW 参数 / 逻辑轴向）改了要重装，组合根负责——
     // 20261012 ZJH Q4 评审 B-13：运动输出层的平台换算、实轴根数、轮询器第 4 根都在装配时定；这里换了 stage 只记一条告警
@@ -44,16 +45,16 @@ public:
     bool selectProduct(int nIndex, QString* pErr, AsmSource eSource = AsmSource::Manual);
     // 20261010 ZJH 评审 I2：品种出口——真换了品种时调（任意线程；组合根据此把当前品种写回方案、记审计。不许阻塞、不许碰界面）
     using ProductChangedFn = std::function<void(int nProduct, const QString& strOld, const QString& strNew, AsmSource eSource)>;
-    void setProductChangedFn(ProductChangedFn fn);
-    AsmVarsStore& vars() { return m_vars; }
-    AsmCalibStore& calib() { return m_calib; }
-    AsmTraceRing& trace() { return m_trace; }
+    void setProductChangedFn(ProductChangedFn fn);  // 20261031 ZJH 设品种出口（换品种后回调）
+    AsmVarsStore& vars() { return m_vars; }         // 20261031 ZJH 引擎变量库（按品种的补偿量、偏置、示教槽）
+    AsmCalibStore& calib() { return m_calib; }      // 20261031 ZJH 标定库
+    AsmTraceRing& trace() { return m_trace; }       // 20261031 ZJH 追踪环（最近几轮的记录）
 
     // 20261010 ZJH 服务：工位启动之前设，之后只读（端口与运动输出的寿命由组合根保证长于运行时的使用）
     void setPositionPort(align::IPositionPort* pPort);
-    align::IPositionPort* positionPort() const;
-    void setMotion(std::shared_ptr<IAsmMotion> pMotion);
-    IAsmMotion* motion() const;
+    align::IPositionPort* positionPort() const;  // 20261031 ZJH 取位置端口（借用，可能为空）
+    void setMotion(std::shared_ptr<IAsmMotion> pMotion);  // 20261031 ZJH 设运动输出（运行时共同持有）
+    IAsmMotion* motion() const;                  // 20261031 ZJH 取运动输出（裸指针，可能为空）
 
     // 20261010 ZJH 追踪钩子（工位线程上调）
     // 动作节点调：这一轮是哪个动作、谁触发的。20261012 ZJH Q7 评审 A-I1：计算 / 全流程开跑时作废 EWMA 的瞄准令牌（这一轮成了再记新的）
@@ -148,11 +149,11 @@ private:
 // 20261010 ZJH 运行时目录：工位名 → 运行时。组合根装配时加、拆时删；工步按工位名取
 class AsmRuntimeDirectory {
 public:
-    void add(std::shared_ptr<AsmRuntime> pRuntime);
-    void remove(const QString& strStation);
-    std::shared_ptr<AsmRuntime> runtime(const QString& strStation) const;
-    QStringList stations() const;
-    void clear();
+    void add(std::shared_ptr<AsmRuntime> pRuntime);  // 20261031 ZJH 登记一个运行时（同名工位覆盖）
+    void remove(const QString& strStation);          // 20261031 ZJH 按工位名删掉
+    std::shared_ptr<AsmRuntime> runtime(const QString& strStation) const;  // 20261031 ZJH 按工位名取运行时，没有返回空
+    QStringList stations() const;                    // 20261031 ZJH 已登记的全部工位名
+    void clear();  // 20261031 ZJH 清空目录，一个运行时都不留
 
 private:
     mutable QMutex                                    m_mutex;   // 保护 m_map

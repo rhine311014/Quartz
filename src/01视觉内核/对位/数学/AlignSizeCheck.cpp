@@ -18,51 +18,54 @@ void edgesOfFour(const Vec2& a, const Vec2& b, const Vec2& c, const Vec2& d, Siz
 
 }  // namespace
 
+// 20261031 ZJH 按本侧点数算尺寸复核要比的各条边长，点数不在支持表时返回假
 bool sizeCheckEdges(const std::vector<Vec2>& vecPts, bool bSeparate, int nCirclePos, SizeCheckEdges* pOut) {
     // 20261006 ZJH 输出为空：无处写
     if (pOut == nullptr) {
-        return false;
+        return false;  // 20261031 ZJH 输出指针为空，返回失败
     }
-    SizeCheckEdges e;                            // 20261006 ZJH 结果（多余项保持 0，BV 把 NewDis 的多余项写 0）
+    SizeCheckEdges e;                          // 20261006 ZJH 结果（多余项保持 0，BV 把 NewDis 的多余项写 0）
     const std::size_t n = vecPts.size();         // 20261006 ZJH 本侧点数
     // 20261006 ZJH 2 点：一条边 |01|（C:131 case 2）
     if (n == 2) {
-        e.nCount = 1;
-        e.arrValue[0] = distance(vecPts[0], vecPts[1]);
-    } else if (n == 3) {
+        e.nCount = 1;  // 20261031 ZJH 一条边
+        e.arrValue[0] = distance(vecPts[0], vecPts[1]);  // 20261031 ZJH 两点距离
+    } else if (n == 3) {  // 20261031 ZJH 点数为 3
         // 20261006 ZJH 3 点：[|01|, |02|, |12|]（C:266-268）
         e.nCount = 3;
-        e.arrValue[0] = distance(vecPts[0], vecPts[1]);
-        e.arrValue[1] = distance(vecPts[0], vecPts[2]);
-        e.arrValue[2] = distance(vecPts[1], vecPts[2]);
-    } else if (n == 4) {
+        e.arrValue[0] = distance(vecPts[0], vecPts[1]);  // 20261031 ZJH 边 01
+        e.arrValue[1] = distance(vecPts[0], vecPts[2]);  // 20261031 ZJH 边 02
+        e.arrValue[2] = distance(vecPts[1], vecPts[2]);  // 20261031 ZJH 边 12
+    } else if (n == 4) {  // 20261031 ZJH 点数为 4
         // 20261006 ZJH 4 点：矩形四边
         edgesOfFour(vecPts[0], vecPts[1], vecPts[2], vecPts[3], &e);
-    } else if (n == 5) {
+    } else if (n == 5) {  // 20261031 ZJH 点数为 5
         // 20261006 ZJH 5 点：不分离（N = 5）只用前 4 点；分离（N = 10，每侧 5 点）去掉圆位置后按原序排成矩形（C:2012-2324）
         if (!bSeparate) {
-            edgesOfFour(vecPts[0], vecPts[1], vecPts[2], vecPts[3], &e);
-        } else {
+            edgesOfFour(vecPts[0], vecPts[1], vecPts[2], vecPts[3], &e);  // 20261031 ZJH 取前 4 点的四条边
+        } else {  // 20261031 ZJH 分离的情形
             // 20261006 ZJH 圆位置不在 0..4：BV 的 switch(nPos) 没有这一分支，什么都不写——按不支持
             if (nCirclePos < 0 || nCirclePos > 4) {
-                return false;
+                return false;            // 20261031 ZJH 圆位置非法，按不支持
             }
             std::vector<Vec2> vecRect;   // 20261006 ZJH 去掉圆之后的 4 点（保持原序）
+            // 20261031 ZJH 遍历 5 个点，跳过圆位置收集其余 4 点
             for (std::size_t i = 0; i < n; ++i) {
                 // 20261006 ZJH 跳过圆位置
                 if (static_cast<int>(i) != nCirclePos) {
-                    vecRect.push_back(vecPts[i]);
+                    vecRect.push_back(vecPts[i]);  // 20261031 ZJH 保持原序收集
                 }
             }
-            edgesOfFour(vecRect[0], vecRect[1], vecRect[2], vecRect[3], &e);
+            edgesOfFour(vecRect[0], vecRect[1], vecRect[2], vecRect[3], &e);  // 20261031 ZJH 剩余 4 点按矩形取四边
         }
-    } else {
+    } else {            // 20261031 ZJH 点数不在 2 到 5 之间
         return false;   // 20261006 ZJH 其它点数：不在支持表（K-24 视为通过）
     }
     *pOut = e;     // 20261006 ZJH 写出
     return true;   // 20261006 ZJH 算出了
 }
 
+// 20261031 ZJH 逐项比测量边长与标准值，差的绝对值都不超过阈值才算通过
 bool sizeCheckPass(const SizeCheckEdges& meas, const std::array<double, kSizeCheckMaxEdges>& arrStd, double dThr, int nOnlyEdge,
                    std::array<bool, kSizeCheckMaxEdges>* pEach) {
     std::array<bool, kSizeCheckMaxEdges> arrEach{};   // 20261006 ZJH 逐项结果
@@ -81,15 +84,16 @@ bool sizeCheckPass(const SizeCheckEdges& meas, const std::array<double, kSizeChe
     }
     // 20261006 ZJH 输出逐项结果（可空）
     if (pEach != nullptr) {
-        *pEach = arrEach;
+        *pEach = arrEach;  // 20261031 ZJH 写出逐项结果
     }
     return bAll;   // 20261006 ZJH 全部在阈值内
 }
 
+// 20261031 ZJH 算 4 点矩形四个角的夹角差，用于角度复核
 bool sizeCheckAngles(const std::vector<Vec2>& vecPts, SizeCheckEdges* pOut) {
     // 20261006 ZJH 只支持 4 点（C:4746 case 4 不分离、case 8 分离）；输出为空也按不支持
     if (vecPts.size() != 4 || pOut == nullptr) {
-        return false;
+        return false;  // 20261031 ZJH 不支持
     }
     // 20261006 ZJH 四条边的方向角（C:4769-4772）：∠(P1−P0)、∠(P3−P1)、∠(P3−P2)、∠(P2−P0)
     const double a0 = lineAngleDeg(vecPts[0], vecPts[1]);   // 20261006 ZJH 上边 01
@@ -106,6 +110,7 @@ bool sizeCheckAngles(const std::vector<Vec2>& vecPts, SizeCheckEdges* pOut) {
     return true;   // 20261006 ZJH 算出了
 }
 
+// 20261031 ZJH 两点连线的方向角，规范到正负 180 度
 double sizeCheckTwoPosAngle(const Vec2& p0, const Vec2& p1) {
     return signedNormDeg(lineAngleDeg(p0, p1));   // 20261006 ZJH ∠(P1 − P0) 规范到 [−180,180)（C:6382-6383）
 }

@@ -16,8 +16,8 @@
 
 namespace quartz::app {
 
-class AssemblyAssembler;
-class SolutionAssembler;
+class AssemblyAssembler;  // 20261031 ZJH 前置声明：装配工位的装配器（钩子里借用）
+class SolutionAssembler;  // 20261031 ZJH 前置声明：方案装配器（钩子里借用）
 
 // 20261014 ZJH 点动等到位的缺省上限（一步很短；等不到就中止这根轴并说明）
 inline constexpr int kMotionJogWaitMs = 5000;

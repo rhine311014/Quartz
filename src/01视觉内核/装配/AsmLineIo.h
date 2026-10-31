@@ -16,9 +16,10 @@
 
 namespace quartz::assembly {
 
+// 20261031 ZJH 一行一问一答的文本接口：机械手驱动与机器人请求监听都只认它
 class IAsmLineIo {
 public:
-    virtual ~IAsmLineIo() = default;
+    virtual ~IAsmLineIo() = default;  // 20261031 ZJH 虚析构：经接口指针删除实现时能完整析构
     // 20261012 ZJH 发一行等一行（发前丢掉之前到的行；不重发）。成功写 *pReply；超时写 *pbTimeout = true（可空）；失败写原因
     virtual bool request(const QByteArray& line, QByteArray* pReply, int nTimeoutMs, bool* pbTimeout, QString* pErr) = 0;
     // 20261012 ZJH 只发一行（回机器人请求的结果用）

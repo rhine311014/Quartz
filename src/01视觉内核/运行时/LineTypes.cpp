@@ -7,6 +7,7 @@
 
 namespace quartz::vision {
 
+// 20261031 ZJH 产线状态转成 MERLIC 状态码（按位拼的整数），供 PLC 读
 int lineStateCode(LineState eState, bool bTakenOver) {
     // 20261015 ZJH 接管时照 MERLIC 报 OperationalFrontendAccessMode（第 3、8 位），取代自动模式下的子状态
     if (bTakenOver) return 264;
@@ -22,6 +23,7 @@ int lineStateCode(LineState eState, bool bTakenOver) {
     return 4;   // 20261015 ZJH 兜底：上面已全覆盖，这行只为消掉「不是所有路径都返回值」
 }
 
+// 20261031 ZJH 产线状态转成本软件自定义的状态位字，供 PLC 与界面按位读
 quint16 lineStatusBits(LineState eState, bool bBusy, bool bTakenOver) {
     quint16 nBits = 0;   // 20261015 ZJH 逐位拼
     // 20261015 ZJH 就绪位 = 此刻收得下「启动」：就绪、不忙、没被界面接管
@@ -50,6 +52,7 @@ QString lineBitsWord(quint16 nBits) {
     return QCoreApplication::translate("LineTypes", "状态未知");                                       // 20261018 ZJH 一位都没有（不该出现）
 }
 
+// 20261031 ZJH 产线状态的中文原名，写审计与日志用，不翻译
 QString lineStateName(LineState eState) {
     // 20261015 ZJH 审计与日志用的中文原文（i18n: skip）
     switch (eState) {
@@ -64,20 +67,29 @@ QString lineStateName(LineState eState) {
     return QStringLiteral("出错");   // 20261015 ZJH 兜底（i18n: skip）
 }
 
+// 20261031 ZJH 产线状态的界面文字，随界面语言翻译
 QString lineStateText(LineState eState) {
     // 20261015 ZJH 界面文字（翻译）
     switch (eState) {
+        // 20261031 ZJH 启动中：开机或复位途中
         case LineState::Preoperational:  return QCoreApplication::translate("quartz::vision::LineRuntime", "启动中");
+        // 20261031 ZJH 未装配：没有可运行的工位或已卸载
         case LineState::Initialized:     return QCoreApplication::translate("quartz::vision::LineRuntime", "未装配");
+        // 20261031 ZJH 就绪：停着、收得下启动
         case LineState::Ready:           return QCoreApplication::translate("quartz::vision::LineRuntime", "就绪");
+        // 20261031 ZJH 单次运行：只跑一件
         case LineState::SingleExecution: return QCoreApplication::translate("quartz::vision::LineRuntime", "单次运行");
+        // 20261031 ZJH 运行中：连续执行
         case LineState::Running:         return QCoreApplication::translate("quartz::vision::LineRuntime", "运行中");
+        // 20261031 ZJH 出错：要确认错误才能继续
         case LineState::Error:           return QCoreApplication::translate("quartz::vision::LineRuntime", "出错");
+        // 20261031 ZJH 停机：要复位才能再起
         case LineState::Halted:          return QCoreApplication::translate("quartz::vision::LineRuntime", "停机");
     }
     return QCoreApplication::translate("quartz::vision::LineRuntime", "出错");   // 20261015 ZJH 兜底
 }
 
+// 20261031 ZJH 把 PLC 送来的整数命令码转成命令枚举，认不得返回假
 bool lineCommandFromCode(int nCode, LineCommand* pOut) {
     // 20261015 ZJH 只认 MERLIC 定义的 0..11；其余（含负数）一律不认，交给调用方回「命令码不认识」
     if (nCode < 0 || nCode > static_cast<int>(LineCommand::AcknowledgeError)) return false;
@@ -85,6 +97,7 @@ bool lineCommandFromCode(int nCode, LineCommand* pOut) {
     return true;   // 20261015 ZJH 认得
 }
 
+// 20261031 ZJH 命令的中文原名，写审计与日志用，不翻译
 QString lineCommandName(LineCommand eCmd) {
     // 20261015 ZJH 审计与日志用的中文原文（i18n: skip）
     switch (eCmd) {
@@ -104,9 +117,10 @@ QString lineCommandName(LineCommand eCmd) {
     return QStringLiteral("无命令");   // 20261015 ZJH 兜底（i18n: skip）
 }
 
+// 20261031 ZJH 算出这条命令记在谁头上，审计的操作者一栏用
 QString lineActorOf(const LineCaller& caller) {
     if (!caller.strUser.isEmpty()) return caller.strUser;   // 20261015 ZJH 调用方点了名就用它
-    switch (caller.eSource) {
+    switch (caller.eSource) {  // 20261031 ZJH 没点名时按命令来源给一个固定称呼
         case LineSource::Ui:         return foundation::Audit::user();   // 20261015 ZJH 界面：当前登录用户（空时审计写「未登录」）
         case LineSource::Plc:        return QStringLiteral("PLC");      // i18n: skip
         case LineSource::Io:         return QStringLiteral("IO");       // i18n: skip

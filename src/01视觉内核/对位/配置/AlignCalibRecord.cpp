@@ -34,6 +34,7 @@ bool readPoints(AlignJsonIn& in, const char* szKey, std::array<Vec2, N>* pOut, Q
     }
     const QString strPath = in.pathOf(QString::fromLatin1(szKey));    // 20261005 ZJH 报错路径
     if (arr.size() != static_cast<qsizetype>(N)) {                    // 20261005 ZJH 恰好 N 个
+        // 20261031 ZJH 个数不对：报出路径、应有个数与实际个数
         return fail(pErr, QCoreApplication::translate("AlignCalib", "%1 应为 %2 个点，当前 %3 个").arg(strPath).arg(N).arg(arr.size()));
     }
     std::array<Vec2, N> tmp{};                                        // 20261005 ZJH 临时表
@@ -132,12 +133,15 @@ bool readEvaluation(const QJsonObject& o, const QString& strPath, CalibEvaluatio
     CalibEvaluation e;            // 20261005 ZJH 从缺省起
     // 20261005 ZJH 行 0–1：九宫格与旋转方向
     if (!readEvalDouble(in, "gridCross", &e.dGridCross, pErr) || !in.optBool("gridOk", &e.bGridOk, pErr)) return false;
+    // 20261031 ZJH 旋转方向检查的叉积与是否通过
     if (!readEvalDouble(in, "rotateCross", &e.dRotateCross, pErr) || !in.optBool("rotateOk", &e.bRotateOk, pErr)) return false;
     // 20261005 ZJH 行 2–4：X / Y 步长、对角
     if (!readEvalDouble(in, "xStepMax", &e.dXStepMax, pErr) || !readEvalDouble(in, "xStepMin", &e.dXStepMin, pErr) ||
         !in.optBool("xStepOk", &e.bXStepOk, pErr)) return false;
+    // 20261031 ZJH Y 步长的最大、最小值与是否通过
     if (!readEvalDouble(in, "yStepMax", &e.dYStepMax, pErr) || !readEvalDouble(in, "yStepMin", &e.dYStepMin, pErr) ||
         !in.optBool("yStepOk", &e.bYStepOk, pErr)) return false;
+    // 20261031 ZJH 对角步长的最大、最小值与是否通过
     if (!readEvalDouble(in, "diagMax", &e.dDiagMax, pErr) || !readEvalDouble(in, "diagMin", &e.dDiagMin, pErr) ||
         !in.optBool("diagOk", &e.bDiagOk, pErr)) return false;
     // 20261005 ZJH 行 5：旋转弦
@@ -151,10 +155,13 @@ bool readEvaluation(const QJsonObject& o, const QString& strPath, CalibEvaluatio
         !readEvalDouble(in, "stepRatio", &e.dStepRatio, pErr) || !in.optBool("ratioOk", &e.bRatioOk, pErr)) return false;
     // 20261005 ZJH 行 8–9：极差与 h0/h4
     if (!readEvalDouble(in, "rangeX", &e.dRangeX, pErr) || !readEvalDouble(in, "rangeY", &e.dRangeY, pErr)) return false;
+    // 20261031 ZJH h0 与 h4 之比与尺度检查是否通过
     if (!readEvalDouble(in, "h0OverH4", &e.dH0OverH4, pErr) || !in.optBool("scaleOk", &e.bScaleOk, pErr)) return false;
     // 20261005 ZJH 行 13–16：求精、分辨率、轴夹角、视野
     if (!in.optVec2("refineOffset", &e.vRefineOffset, pErr) || !in.optBool("refineOk", &e.bRefineOk, pErr)) return false;
+    // 20261031 ZJH 标定分辨率与两轴夹角（弧度）
     if (!readEvalDouble(in, "resolution", &e.dResolution, pErr) || !readEvalDouble(in, "axisAngleRad", &e.dAxisAngleRad, pErr)) return false;
+    // 20261031 ZJH 是否算出视野，以及视野的 X、Y 尺寸
     if (!in.optBool("hasFov", &e.bHasFov, pErr) || !readEvalDouble(in, "fovX", &e.dFovX, pErr) ||
         !readEvalDouble(in, "fovY", &e.dFovY, pErr)) return false;
     *pOut = e;               // 20261005 ZJH 输出
@@ -271,6 +278,7 @@ QJsonObject slotJson(const AlignCalibSlot& s) {
 
 }  // namespace
 
+// 20261031 ZJH 按工位形状造一份全未标定的缺省记录
 AlignCalibRecord AlignCalibRecord::makeDefault(const AlignStoreShape& shape) {
     AlignCalibRecord rec;                                                 // 20261005 ZJH 结果
     rec.vecPositions.resize(std::max(0, shape.nPositionNum));            // 20261005 ZJH 每位置一组缺省参数
@@ -278,9 +286,10 @@ AlignCalibRecord AlignCalibRecord::makeDefault(const AlignStoreShape& shape) {
     return rec;                                                           // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 从标定文件的 JSON 读出标定记录，任一项不合法就返回假并说明路径与原因，输出不动
 bool AlignCalibRecord::fromJson(const QJsonObject& o, AlignCalibRecord* pOut, QString* pErr) {
     if (pOut == nullptr) {   // 20261005 ZJH 防御：调用方写错
-        return fail(pErr, QCoreApplication::translate("AlignCalib", "AlignCalibRecord::fromJson：输出指针为空"));
+        return fail(pErr, QCoreApplication::translate("AlignCalib", "AlignCalibRecord::fromJson：输出指针为空"));  // 20261031 ZJH 输出指针为空时直接报错
     }
     AlignJsonIn in(o, QStringLiteral("calib"));                                     // 20261005 ZJH 顶层读取器
     if (!alignReadEnvelope(in, kAlignKindCalib, nullptr, pErr)) return false;       // 20261005 ZJH 文件头
@@ -293,6 +302,7 @@ bool AlignCalibRecord::fromJson(const QJsonObject& o, AlignCalibRecord* pOut, QS
     QJsonArray arrPos;                                                              // 20261005 ZJH 位置参数
     if (!in.optArray("positions", &arrPos, nullptr, pErr)) return false;            // 20261005 ZJH 取数组
     if (arrPos.size() > kMaxSlots) {                                                // 20261005 ZJH 越界
+        // 20261031 ZJH 位置组数超上限，报出路径与实际组数
         return fail(pErr, QCoreApplication::translate("AlignCalib", "%1 最多 %2 组，当前 %3 组").arg(in.pathOf(QStringLiteral("positions"))).arg(kMaxSlots).arg(arrPos.size()));
     }
     for (int k = 0; k < arrPos.size(); ++k) {                                       // 20261005 ZJH 逐个位置，边界 = 数组长度
@@ -306,6 +316,7 @@ bool AlignCalibRecord::fromJson(const QJsonObject& o, AlignCalibRecord* pOut, QS
     QJsonArray arrSlots;                                                            // 20261005 ZJH 结果槽
     if (!in.optArray("slots", &arrSlots, nullptr, pErr)) return false;              // 20261005 ZJH 取数组
     if (arrSlots.size() > kMaxSlots) {                                              // 20261005 ZJH 越界
+        // 20261031 ZJH 结果槽数超上限，报出路径与实际组数
         return fail(pErr, QCoreApplication::translate("AlignCalib", "%1 最多 %2 组，当前 %3 组").arg(in.pathOf(QStringLiteral("slots"))).arg(kMaxSlots).arg(arrSlots.size()));
     }
     for (int c = 0; c < arrSlots.size(); ++c) {                                     // 20261005 ZJH 逐槽，边界 = 数组长度
@@ -321,6 +332,7 @@ bool AlignCalibRecord::fromJson(const QJsonObject& o, AlignCalibRecord* pOut, QS
     return true;              // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 把标定记录写成 JSON，读时保留的未知键原样带回
 QJsonObject AlignCalibRecord::toJson() const {
     QJsonObject o = extra;                                              // 20261005 ZJH 先铺未知键
     alignWriteEnvelope(&o, kAlignKindCalib);                            // 20261005 ZJH 文件头
@@ -342,18 +354,20 @@ QJsonObject AlignCalibRecord::toJson() const {
     return o;   // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 核对记录的组数与工位此刻的位置数、扩展数是否一致，对不上返回假并说原因
 bool AlignCalibRecord::matchesShape(const AlignStoreShape& shape, QString* pErr) const {
     if (vecPositions.size() != shape.nPositionNum) {   // 20261005 ZJH 参数组数 ≠ 位置数：位置数改过，标定作废
-        return fail(pErr, QCoreApplication::translate("AlignCalib", "标定参数有 %1 组，工位位置数是 %2（位置数改过的话要重新标定）")
+        return fail(pErr, QCoreApplication::translate("AlignCalib", "标定参数有 %1 组，工位位置数是 %2（位置数改过的话要重新标定）")  // 20261031 ZJH 位置参数组数与位置数不一致
                               .arg(vecPositions.size()).arg(shape.nPositionNum));
     }
     if (vecSlots.size() != shape.calibSlotCount()) {   // 20261005 ZJH 结果槽数 ≠ N ×（1 + 扩展数）（S-CFG-15）
-        return fail(pErr, QCoreApplication::translate("AlignCalib", "标定结果有 %1 组，应为 %2 组（位置数 %3 ×（1 + 扩展数 %4））")
+        return fail(pErr, QCoreApplication::translate("AlignCalib", "标定结果有 %1 组，应为 %2 组（位置数 %3 ×（1 + 扩展数 %4））")  // 20261031 ZJH 结果槽数与应有槽数不一致
                               .arg(vecSlots.size()).arg(shape.calibSlotCount()).arg(shape.nPositionNum).arg(shape.nExtensionNum));
     }
     return true;   // 20261005 ZJH 形状一致
 }
 
+// 20261031 ZJH 是否标定过：任一结果槽有效即算
 bool AlignCalibRecord::isCalibrated() const {
     for (const AlignCalibSlot& s : vecSlots) {   // 20261005 ZJH 逐槽看
         if (s.info.bValid) {                     // 20261005 ZJH 有一个有效就算标过

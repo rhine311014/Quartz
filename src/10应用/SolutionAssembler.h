@@ -46,10 +46,11 @@ public:
     // 20260904 ZJH Task 6：pCamHost 缺省空指针——只测 Sim 路径的既有调用方不用为每处构造都现造一个宿主；
     // build() 遇到非 Sim 相机时才会用到它（找不到就报错失败，见 build() 实现）
     explicit SolutionAssembler(vision::ToolRegistry& registry, const vision::CameraPluginHost* pCamHost = nullptr);
-    ~SolutionAssembler();
-    SolutionAssembler(const SolutionAssembler&) = delete;
-    SolutionAssembler& operator=(const SolutionAssembler&) = delete;
+    ~SolutionAssembler();  // 20261031 ZJH 析构：先停全部、关 IO 与运动设备，再按声明逆序拆成员
+    SolutionAssembler(const SolutionAssembler&) = delete;  // 20261031 ZJH 不可拷贝：独占相机、工位等对象，好几处回调裸捕获 this
+    SolutionAssembler& operator=(const SolutionAssembler&) = delete;  // 20261031 ZJH 不可赋值
 
+    // 20261031 ZJH 按方案装配：开相机、建工位、接扇出与触发、建通道池，失败整体回滚
     bool build(const vision::Solution& solution, const vision::SimCameraConfig& camTemplate, QString* pErr);
     // 20260903 ZJH 终审 I4：§5.6 热更新链的中间一跳。方案侧 setParam 校验修正过之后要有人把值转给对应工位的运行实例，
     // 否则「属性表改值 → 下一轮生效」这条链在装配层断掉，界面只能自己去持 StationRunner*，绕过分层。
@@ -89,14 +90,14 @@ public:
     // 20261014 ZJH Q11b 评审 A-S2（裁定 Q11b-R10）：手动停止锁存（按设备名）。置位期间这台设备的下发一律拒（装配工位、精度体检回起点、点动、PLC 重发），
     // 设备窗口「解除停止」才清；跨重装保留（重装后同名设备照样锁着）。只在控制线程读写
     void setMotionHeld(const QString& strName, bool bHeld);
-    bool isMotionHeld(const QString& strName) const { return m_setMotionHeld.contains(strName); }
-    vision::TowerLight* towerLight() { return m_pTower.get(); }
+    bool isMotionHeld(const QString& strName) const { return m_setMotionHeld.contains(strName); }  // 20261031 ZJH 这台设备此刻是否被手动停止锁住
+    vision::TowerLight* towerLight() { return m_pTower.get(); }  // 20261031 ZJH 装配好的塔灯（没配为空）
     void setTowerAlarm(const QString& strSource, bool bOn);    // 组合根转来的报警（报警中心有未确认的）；没配塔灯什么都不做
     // 20260913 ZJH M4-P4：本方案的通道池（`RunContext::pComm` 的生产来源）。build() 按 Solution::comm
     // 段建好，每个本地工位在 build() 里拿到它的指针；startAll/stopAll 按「通道先起、后停」的顺序管它。
     // 界面（设备页）也从这里取通道名与链路状态
     comm::CommPool&       commPool() { return m_commPool; }
-    const comm::CommPool& commPool() const { return m_commPool; }
+    const comm::CommPool& commPool() const { return m_commPool; }  // 20261031 ZJH 只读版本
     // 20260914 ZJH HC7：从机握手时要在 HelloAck 里回报**本机已加载的算子类型名**，
     // 主机推方案前逐节点比对（架构文档 §8.4）。注册表是这份清单的唯一出处
     const vision::ToolRegistry& registry() const { return m_registry; }
@@ -106,9 +107,9 @@ public:
     // 回调时完全一样）。在**相机回调线程**上被调，实现方必须线程安全。
     // 装配层自己不知道件号从哪来（硬触发从机靠主机对齐，单机靠 PLC），所以做成注入
     using PartStampFn = std::function<quint64(const QString& strCamera)>;
-    void setPartStamp(PartStampFn fn) { m_partStamp = std::move(fn); }
-    QStringList stationNames() const;
-    vision::StationRunner* runner(const QString& strStation);
+    void setPartStamp(PartStampFn fn) { m_partStamp = std::move(fn); }  // 20261031 ZJH 组合根注入，build 之前调
+    QStringList stationNames() const;                    // 20261031 ZJH 本地工位名清单
+    vision::StationRunner* runner(const QString& strStation);               // 20261031 ZJH 按名取工位运行器（没有返回空）
     vision::ICamera* camera(const QString& strCamera);   // 20260904 ZJH Task 6：返回类型从 SimCamera* 放宽成 ICamera*——要具体类型的调用方自己 dynamic_cast
     static int halconThreadsPerStation(int nStations, int nReserved = 0);   // 20260903 ZJH 核数 / 工位数，最小 1（spec §9 预算）。20261015 ZJH Q12b 评审 A：实现取的是逻辑处理器数（QThread::idealThreadCount），不是物理核数
     // 20261029 ZJH 审核 A6-3 / A2-18：nReserved = 先扣掉的非工位 HALCON 线程预留（常驻试跑线程各自设的 tsp_thread_num 之和）；扣完再按工位数分，最小 1。
@@ -145,8 +146,8 @@ public:
     // 超限当场失败、作用域守卫回滚，报文点名相机并说清楚该调哪个旋钮：
     // 在装配期说「装不下」，远好过在凌晨三点被系统杀掉进程
     void           setMemoryBudgetBytes(quint64 nBytes) { m_nMemoryBudgetBytes = nBytes; }
-    quint64        memoryBudgetBytes() const { return m_nMemoryBudgetBytes; }
-    static quint64 defaultMemoryBudgetBytes();
+    quint64        memoryBudgetBytes() const { return m_nMemoryBudgetBytes; }  // 20261031 ZJH 当前内存闸门上限（字节）
+    static quint64 defaultMemoryBudgetBytes();  // 20261031 ZJH 缺省上限：环境变量优先，否则物理内存的 60%
 
     // 20260913 ZJH HC4-T1：帧持有者账的三个开关（HC4 设计 §2）。装配层自己不知道界面在不在跑、
     // 出口有没有接，得由组合根告诉它。缺省值刻意是「界面在跑、两条出口都没启用」——
@@ -156,7 +157,7 @@ public:
     // 20260927 ZJH ① 结果落库：原来的 setPersistCapacity（生产代码从没调过）去掉——落盘出口的份额改由 setPersist 注入的
     // IRunPersist::inFlightReserve() 给，按相机算（帧账里一行「落盘出口在途（本相机上限）」）
     void setGuiHolders(bool bOn) { m_bGuiHolders = bOn; }
-    void setDisplayOutlet(bool bOn) { m_bDisplayOutlet = bOn; }
+    void setDisplayOutlet(bool bOn) { m_bDisplayOutlet = bOn; }  // 20261031 ZJH 显示出口开了，帧账多算显示那几块
 
     // 20260905 ZJH S2-b：相机级启停，startAll/stopAll 与监视器的重连共用；四个函数都在 m_cameraCtrlMutex 内执行整段，
     // 保证 ICamera 契约要求的「控制调用串行」在主线程与监视线程之间也成立
@@ -185,9 +186,9 @@ public:
     // endPreview：停预览取流，**产线在跑才**按工位触发接回检测，停着就留停着（原来退预览总会把相机拉起来、帧推进没人消费的队列）。
     // 帧由本类建好（带池保活）再交给回调，回调在相机采集线程上跑
     using PreviewFrameFn = std::function<void(const abi::FramePtr&)>;
-    bool beginPreview(const QString& strCamera, PreviewFrameFn fnFrame, QString* pErr);
-    bool endPreview(const QString& strCamera, QString* pErr);
-    bool isPreviewing(const QString& strCamera);
+    bool beginPreview(const QString& strCamera, PreviewFrameFn fnFrame, QString* pErr);  // 20261031 ZJH 起预览：停检测取流，按预览回调取流
+    bool endPreview(const QString& strCamera, QString* pErr);  // 20261031 ZJH 退预览：产线在跑才接回检测
+    bool isPreviewing(const QString& strCamera);               // 20261031 ZJH 这台相机是否在预览（死等控制锁）
 
     // ---------------- 20261005 ZJH BV 对位 P1-4A：对位引擎用的三样（尾部追加） ----------------
     // 控制锁的缺省等待：引擎线程上的调用不能被重连（restartCamera 持锁可达数秒）无限期卡住（S-RT-02：所有等待都有上限）
@@ -220,7 +221,7 @@ public:
     // 20261013 ZJH Q10a-T4（设计 §2、裁定 Q10a-R2 / R3）：在硬触发同步的输出线上打一个脉冲（接在这根线上的相机同一刻曝光）。缺省调方案里那台 IO 设备的
     // pulseOutput（不阻塞；IO 设备自身线程安全，不进相机控制锁）；用例用 setSyncPulseFn 换成「给接在这根线上的假相机各戳一下」（一根假线）。失败返回假并写 *pErr
     bool pulseSyncLine(const QString& strDevice, int nLine, int nPulseMs, QString* pErr);
-    using SyncPulseFn = std::function<bool(const QString& strDevice, int nLine, int nPulseMs, QString* pErr)>;
+    using SyncPulseFn = std::function<bool(const QString& strDevice, int nLine, int nPulseMs, QString* pErr)>;  // 20261031 ZJH 打同步脉冲的函数形状（用例可换成假线）
     void setSyncPulseFn(SyncPulseFn fn) { m_fnSyncPulse = std::move(fn); }   // 20261013 ZJH 空 = 用 IO 设备（缺省）
     // 20261014 ZJH Q10a 评审 A-S1：同一根同步线两个脉冲之间至少要有的低电平时间（微秒）——线还是高电平时再置位没有新上升沿，相机不出帧
     static constexpr qint64 kSyncLowGapUs = 1000;
@@ -233,7 +234,7 @@ public:
     //（采集序列的执行器戳完一张后等它；陈帧时刻早于戳前时刻，不算）。帧时刻 = abi::Frame::nTsUs（主机单调时钟），在扇出给工位之后记。
     // 到了返回真并写 *pnTsUs；nTimeoutMs 到了或 *pStop 为真返回假。任意线程可调，不进控制锁；重装配不清（相机名同则时刻只往大里记）
     bool waitCameraFrameSince(const QString& strCamera, qint64 nSinceUs, int nTimeoutMs, const std::atomic<bool>* pStop, qint64* pnTsUs) {
-        return m_pArrivals->waitSince(strCamera, nSinceUs, nTimeoutMs, pStop, pnTsUs);
+        return m_pArrivals->waitSince(strCamera, nSinceUs, nTimeoutMs, pStop, pnTsUs);  // 20261031 ZJH 交给帧到达板去等
     }
     // 20261014 ZJH Q10c-T2：这台相机最近一帧到主机的时刻（没来过 = 0）
     qint64 cameraLastFrameUs(const QString& strCamera) const { return m_pArrivals->lastUs(strCamera); }
@@ -257,16 +258,17 @@ public:
     // 20261010 ZJH Q1 装配：再挂几个拆工位钩子（按键区分，与上面对位引擎那个并存；同键覆盖、空函数 = 摘掉）。
     // 调用时机与契约同上：先调上面那个，再按键序调这些
     void setExtraTeardownHook(const QString& strKey, std::function<void()> fn) {
-        if (fn) m_mapExtraTeardown.insert(strKey, std::move(fn));
-        else m_mapExtraTeardown.remove(strKey);
+        if (fn) m_mapExtraTeardown.insert(strKey, std::move(fn));  // 20261031 ZJH 有函数就按键挂上（同键覆盖）
+        else m_mapExtraTeardown.remove(strKey);                    // 20261031 ZJH 空函数就摘掉
     }
     // 20261011 ZJH Q2a-T3 额外的改参监听（按键区分，同键覆盖、空函数 = 摘掉）：bindSolution 接的方案改参回调把值转给工位之后，
     // 再按键序通知它们（逐键改与批量改都转成「一组键值」）。在改参的线程（界面 / 控制线程）上同步调，不许阻塞。
     // 装配组合根用它把装配工位主干节点的改动同步进运行时的参数镜像；捕获的对象先于本装配器析构时必须先摘掉
     using ParamListenerFn = std::function<void(const QString& strStation, const QString& strNode, const QVariantMap& values)>;
+    // 20261031 ZJH 按键挂上或摘掉一个改参监听
     void setExtraParamListener(const QString& strKey, ParamListenerFn fn) {
-        if (fn) m_mapParamListeners.insert(strKey, std::move(fn));
-        else m_mapParamListeners.remove(strKey);
+        if (fn) m_mapParamListeners.insert(strKey, std::move(fn));  // 20261031 ZJH 有函数就按键挂上（同键覆盖）
+        else m_mapParamListeners.remove(strKey);                    // 20261031 ZJH 空函数就摘掉
     }
     // 20261006 ZJH BV 对位评审 F2：装配代次（尾部追加）。每次 build() 开头（拆工位钩子之后、清容器之前）加一，成败都加——
     // 上一代的工位、相机、通道对象此刻起都可能已被析构。借用它们的组合根部件在自己 build 时记下代次，启动前核对，不一致就拒绝
@@ -287,7 +289,7 @@ private:
     // startCameraLocked 时不必（也不能）再对同一把非递归锁加第二次，见五个公开函数各自的实现注释
     bool startCameraLocked(const QString& strCamera, QString* pErr);
     bool startPreviewLocked(const QString& strCamera, QString* pErr);   // 20260929 ZJH M9 C4：按 m_mapPreview 里的回调起预览取流（TriggerMode=Off）
-    void stopCameraLocked(const QString& strCamera);
+    void stopCameraLocked(const QString& strCamera);                    // 20261031 ZJH 停一台相机的取流（调用方已持控制锁）
     void stopAllLocked();   // 只停相机（相机控制段）；工位停止不在这把锁的保护范围内，见 stopAll() 实现注释
     // 20261021 ZJH HC13-P2（设计 R2-2 / R2-4）：stopAll 里的纯等待段——停节拍器、停监视器、停相机（各台并行）、工位全部先喊停再逐个 join。
     // 只做等待、不改任何容器的结构，所以可以经 ResponsiveWait 放到临时线程上跑（界面线程在局部循环里等）；监视器对象的销毁留给调用线程
@@ -295,14 +297,14 @@ private:
     // 20261021 ZJH HC13-P2（设计 R2-5）：生命周期动作（build / stopAll / releaseAll）进行中的层数。局部循环里有人来要统计时
     // （运行画面的统计定时器），collectStats 回上一份快照、不碰正在停 / 正在开的对象。原子：collectStats 任意线程可调
     struct LifecycleScope {
-        explicit LifecycleScope(SolutionAssembler* p) : pSa(p) { ++pSa->m_nLifecycleDepth; }
-        ~LifecycleScope() { --pSa->m_nLifecycleDepth; }
-        SolutionAssembler* pSa;
+        explicit LifecycleScope(SolutionAssembler* p) : pSa(p) { ++pSa->m_nLifecycleDepth; }  // 20261031 ZJH 进入生命周期动作，层数加一
+        ~LifecycleScope() { --pSa->m_nLifecycleDepth; }  // 20261031 ZJH 离开时层数减一
+        SolutionAssembler* pSa;  // 20261031 ZJH 被计层的装配器
     };
     // 20261021 ZJH HC13-P2（设计 R2-5）：这一调是不是从「本装配器正在等」的局部循环里重入进来的（排队的命令、定时器）。
     // 是 = build / startAll 拒、stopAll / releaseAll 什么都不做（外层那一次正在停）——不让容器在临时线程遍历它的时候被拆
     bool reenteredDuringWait() const;
-    std::atomic<int>     m_nLifecycleDepth{0};
+    std::atomic<int>     m_nLifecycleDepth{0};  // 20261031 ZJH 生命周期动作的嵌套层数
     vision::RuntimeStats m_lastStats;        // 20261021 ZJH 上一份统计（生命周期动作中回它）
     QMutex               m_lastStatsMutex;   // 20261021 ZJH 护 m_lastStats
     // 20261013 ZJH Q10a-T2：triggerCamera / triggerCameras 共用的预检（调用方已持控制锁）：相机在、不在预览、有消费工位、是等触发的模式。
@@ -320,12 +322,12 @@ private:
     // （关会等插件回调线程退出——析构与重装配都要先于清工位调它）；onIoEdge 在插件线程上把沿转成等它的工位的软触发；
     // wrapPublisher 给一个工位包发布回调：先落盘、再打结果脉冲、最后交原回调
     bool buildIoDevices(const vision::Solution& solution, QString* pErr);
-    void closeIoDevices();
+    void closeIoDevices();  // 20261031 ZJH 摘掉沿处理器并关全部 IO 设备
     // 20261014 ZJH Q11b-T2：运动设备。buildMotionDevices 按方案 motion 段开设备（build() 里先于工位）；closeMotionDevices 关设备（插件 close 先中止全部轴）
     bool buildMotionDevices(const vision::Solution& solution, QString* pErr);
-    void closeMotionDevices();
-    void onIoEdge(const QString& strDevice, int nLine, bool bRising);
-    vision::RecordPublisher wrapPublisher(const vision::StationDef& def, vision::RecordPublisher fn);
+    void closeMotionDevices();  // 20261031 ZJH 关全部运动设备
+    void onIoEdge(const QString& strDevice, int nLine, bool bRising);  // 20261031 ZJH IO 输入沿回调：转成等这一路沿的工位的软触发
+    vision::RecordPublisher wrapPublisher(const vision::StationDef& def, vision::RecordPublisher fn);  // 20261031 ZJH 给一个工位包发布回调
     // 20260929 ZJH M9 C6c：多帧采集的一步——相机控制锁里改参（不记进副本：断线重连照方案值重放，不留最后一步的值）、设光源。在工位线程上调
     bool applyCaptureStep(const QString& strCamera, const vision::CaptureStep& step, QString* pErr);
     // 20260903 ZJH Ruling 15：扇出目标带上这一站自己的触发源标签，build() 时按 def().trigger 算好存进来，
@@ -335,9 +337,9 @@ private:
     // 属性，跟着扇出条目走最省事，startAll() 组 triggerFeatureSequence 时直接从这里取，不用另开一张
     // 「相机名 → 触发线」的表；同一台相机的多个扇出条目里这个值必然相同（都来自同一次 CameraSpec::fromJson）
     struct FanoutTarget {
-        vision::StationRunner* pRunner;
-        abi::TriggerSource     source;
-        QString                strTriggerLine;
+        vision::StationRunner* pRunner;  // 20261031 ZJH 消费这台相机的工位
+        abi::TriggerSource     source;   // 20261031 ZJH 这个工位的触发源标签
+        QString                strTriggerLine;  // 20261031 ZJH 这台相机的硬触发线
     };
     // 20260929 ZJH M9 C4：例外——spec.mapFeatures 会被在线改参（setCameraFeature，相机控制锁内）写；collectStats 只读 spec 的品牌 / 序列号，
     // 与 mapFeatures 是不同成员，不冲突。下面原注释对 spec 的其余字段仍成立
@@ -347,22 +349,22 @@ private:
     // strState/nAttempt/nReconnects/vecFpsWindow 会被监视器（S2-b Task 2 的 CameraSupervisor 线程）与
     // collectStats() 并发读写，受 m_statsMutex 保护，见 collectStats()/setCameraState() 实现
     struct CameraRuntime {
-        vision::CameraSpec spec;
-        bool                bIsSim = false;
+        vision::CameraSpec spec;  // 20261031 ZJH 方案里这台相机的配置（运行期副本）
+        bool                bIsSim = false;  // 20261031 ZJH 是不是模拟相机
         // 20260905 ZJH 折叠 S2-b Task 1 评审 minor ②：build() 里 open() 成功后问一次 getFeature("Model") 填这里
         // （失败留空，QString 默认就是空），collectStats() 的插件分支拿它填 CameraStats::strModel；
         // Sim 分支不用这个字段，collectStats() 对 Sim 仍然硬编码 "SimCamera"（与 bIsSim 一样，只在 build() 写一次、此后终身只读）
         QString             strModel;
-        QString             strState = QStringLiteral("Connected");
-        int                 nAttempt = 0, nReconnects = 0;
+        QString             strState = QStringLiteral("Connected");  // 20261031 ZJH 链路状态（监视器写）
+        int                 nAttempt = 0, nReconnects = 0;           // 20261031 ZJH 本轮重连第几次、累计重连次数
         QVector<QPair<qint64, quint64>> vecFpsWindow;   // (采样时刻us, 当时累计帧数)；collectStats() 用它算 dFps，只保留最近 10 秒
     };
-    PartStampFn                                                  m_partStamp;
+    PartStampFn                                                  m_partStamp;       // 20261031 ZJH 盖件号回调（组合根注入，可空）
     // 20261014 ZJH Q10c-T2：帧到达通知。取帧回调按值捕获这份 shared_ptr（不捕获 this），装配器析构后在途的回调照样摸得到它
     std::shared_ptr<FrameArrivalBoard>                           m_pArrivals = std::make_shared<FrameArrivalBoard>();
     std::function<void()>                                        m_fnBeforeStart;   // 20260927 ZJH ③ P2：真启动之前的钩子（试跑真发复位）
     std::function<void()>                                        m_fnExposesListener;   // 20261015 ZJH Q13d-T4：开放标记改了之后（重算结果区清单）
-    vision::ToolRegistry&                                        m_registry;
+    vision::ToolRegistry&                                        m_registry;            // 20261031 ZJH 工具注册表（引用，组合根持有）
     // 20260913 ZJH M4-P4：通道池。**声明在工位容器之前**——成员按声明逆序析构，于是工位先死、池后死。
     // 顺序反了的话，一个还在收尾的工位线程可能拿着已析构的 ICommAccess* 去读写（与 m_mapClocks
     // 那条「节拍器裸捕获工位队列」是同一类生命周期约束）
@@ -380,8 +382,8 @@ private:
     // 20260929 ZJH M9 C6b：IO 设备与塔灯。**声明在工位容器之前**：工位的发布包装裸捕获设备指针、塔灯引用设备，成员逆序析构 ⇒ 工位先死、
     // 塔灯随后、设备最后。另一个方向（设备的沿回调摸工位）不靠声明顺序：析构与重装配都先关设备（关会等插件回调线程退出），见 closeIoDevices
     std::map<QString, std::unique_ptr<vision::IoDevice>>          m_mapIo;
-    std::unique_ptr<vision::TowerLight>                           m_pTower;
-    std::map<QString, std::unique_ptr<vision::ICamera>>          m_mapCameras;
+    std::unique_ptr<vision::TowerLight>                           m_pTower;  // 20261031 ZJH 塔灯（没配为空）
+    std::map<QString, std::unique_ptr<vision::ICamera>>          m_mapCameras;  // 20261031 ZJH 相机名到相机对象
     // 20260909 ZJH U1-e A（设计 §3.4）：工位名 → 该工位的内部节拍器。只有**文件/文件夹来源**的工位有一份
     // （相机来源的工位不建，见 build() 里 frameSourceOf 那一段）。
     // 20260909 ZJH 修复轮 1（M1）：**安全性由显式停止保证，不是由声明顺序保证**——~SolutionAssembler 先调
@@ -393,11 +395,11 @@ private:
     // 反过来的方向（节拍器推帧函数裸捕获工位队列）不靠声明顺序，只靠上面那两条显式 stop——把它写成"靠顺序"
     // 是反的：真要靠顺序，就该让节拍器先死，与本行的排法正好相反
     std::map<QString, std::unique_ptr<vision::FrameClock>>       m_mapClocks;
-    std::vector<std::unique_ptr<vision::StationRunner>>          m_vecRunners;
+    std::vector<std::unique_ptr<vision::StationRunner>>          m_vecRunners;   // 20261031 ZJH 本地工位运行器
     std::map<QString, std::vector<FanoutTarget>>                  m_mapFanout;   // 相机名 → 消费它的工位（各自带触发源标签与触发线）
     // 20260929 ZJH M9 C6b：（IO 设备, 输入线）→ 等这一路沿的工位（各自认上升还是下降沿）。build() 写、之后只读（沿回调在插件线程上读）
     struct IoTrigger { vision::StationRunner* pRunner; bool bRising; };
-    std::map<QPair<QString, int>, std::vector<IoTrigger>>        m_mapIoTriggers;
+    std::map<QPair<QString, int>, std::vector<IoTrigger>>        m_mapIoTriggers;    // 20261031 ZJH （设备, 输入线）到等这一路沿的工位
     QSet<QString>                                                m_setTowerAlarms;   // 组合根转来的报警来源（重建塔灯时重新点上）；只在控制线程读写
     std::map<QString, CameraRuntime>                              m_mapRuntime;   // 相机名 → 运行期状态；build() 时与 m_mapCameras 同步填入
     QMutex                                                        m_cameraCtrlMutex;   // 20260905 ZJH 护相机控制段：startCamera/stopCamera/restartCamera/startAll/stopAll，见各自实现注释
@@ -410,17 +412,17 @@ private:
         qint64 nLastPulseUs = 0;   // 上一次脉冲的起点（0 = 没打过）
         qint64 nFreeAtUs = 0;      // 这一刻之后才能再打（起点 + 脉宽 + 低电平间隔）
     };
-    mutable QMutex                                                m_syncLineMutex;
-    QMap<QPair<QString, int>, SyncLineState>                      m_mapSyncLine;
+    mutable QMutex                                                m_syncLineMutex;  // 20261031 ZJH 护下面的同步线状态表
+    QMap<QPair<QString, int>, SyncLineState>                      m_mapSyncLine;    // 20261031 ZJH （设备, 线号）到这根线的脉冲状态
     // 20260929 ZJH M9 C4：正在预览的相机 → 预览回调（受 m_cameraCtrlMutex 保护）。重连时照它接预览；停机 / 重装配清空（预览随之结束）
     std::map<QString, PreviewFrameFn>                             m_mapPreview;
     QMutex                                                        m_statsMutex;        // 20260905 ZJH 护 CameraRuntime 的状态字段与 fps 滑窗；与相机控制锁分开，统计读不该被重连卡住
-    bool                                                         m_bStarted = false;
+    bool                                                         m_bStarted = false;   // 20261031 ZJH startAll 成功后为真，stopAll 后为假
     // 20260913 ZJH HC1-T4：装配期内存闸门的当前上限，见 setMemoryBudgetBytes/defaultMemoryBudgetBytes
     quint64                                                      m_nMemoryBudgetBytes = defaultMemoryBudgetBytes();
     // 20260913 ZJH HC4-T1：帧持有者账的开关，见上面三个 setter。缺省 = HC1 既有的记账口径
     bool                                                         m_bGuiHolders = true;
-    bool                                                         m_bDisplayOutlet = false;
+    bool                                                         m_bDisplayOutlet = false;  // 20261031 ZJH 显示出口开没开，缺省没开
     IRunPersist*                                                 m_pPersist = nullptr;   // 20260927 ZJH ① 结果落库：不拥有，见 setPersist
     // 20260905 ZJH S2-b Task 2：相机掉线监视器。每次 startAll() 成功都在 attachSupervisor() 里新建一个
     // （WorkerHost 宿主一次性，见 CameraSupervisor 内部对 WorkerHost 的既有约定），stopAll() 先停它、再重置指针，
@@ -429,10 +431,10 @@ private:
     vision::CameraSupervisor::StateFn                            m_fnCameraLink;   // 外部（Task 3 AlarmBridge）转发目标，见 setCameraLinkCallback()
     // 20261005 ZJH BV 对位 P1-4A：拆工位前的钩子与它的重入闸（都只在控制线程读写，同 m_fnBeforeStart）
     void runBeforeTeardownHook();                    // 20261005 ZJH 调钩子：没挂就什么都不做；钩子里重入 stopAll / build 时跳过
-    std::function<void()>                                        m_fnBeforeTeardown;
+    std::function<void()>                                        m_fnBeforeTeardown;   // 20261031 ZJH 对位引擎的拆工位钩子
     QMap<QString, std::function<void()>>                         m_mapExtraTeardown;   // 20261010 ZJH Q1 装配：按键挂的拆工位钩子（只在控制线程读写）
     QMap<QString, ParamListenerFn>                               m_mapParamListeners;  // 20261011 ZJH Q2a-T3：按键挂的改参监听（只在控制线程读写）
-    bool                                                         m_bInTeardownHook = false;
+    bool                                                         m_bInTeardownHook = false;  // 20261031 ZJH 正在调拆工位钩子（重入闸）
     quint64                                                      m_nBuildGeneration = 0;   // 20261006 ZJH BV 对位评审 F2：装配代次（build 开头加一，只在控制线程读写）
     int                                                          m_nHalconReserved = 0;    // 20261029 ZJH 审核 A6-3：非工位 HALCON 线程预留（组合根设；只在控制线程读写）
     int                                                          m_nLastHalconThreads = 0; // 20261029 ZJH 审核 A6-3：上一次 build 给每条工位线程的预算

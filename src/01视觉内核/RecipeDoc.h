@@ -60,11 +60,11 @@ struct RecipeDoc {
 
     QJsonObject extra;              // 未知键原样往返，与 Solution::extra 同一约定
 
-    bool        fromJson(const QJsonObject& o, QString* pErr);
-    QJsonObject toJson() const;
+    bool        fromJson(const QJsonObject& o, QString* pErr);  // 20261031 ZJH 从 JSON 读一份配方，结构不对返回假并写原因
+    QJsonObject toJson() const;     // 20261031 ZJH 写成 JSON（读进来的老配方原样写回时保留它的版本）
 
-    bool        load(const QString& strPath, QString* pErr);
-    bool        save(const QString& strPath, QString* pErr) const;
+    bool        load(const QString& strPath, QString* pErr);    // 20261031 ZJH 从文件读配方
+    bool        save(const QString& strPath, QString* pErr) const;  // 20261031 ZJH 写到文件，失败返回假并写原因
 
     // 20260922 ZJH 该去哪个文件找它引用的流程：<流程目录>/<strFlow>.flow.json
     static QString flowFileName(const QString& strFlowName);
@@ -170,7 +170,7 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
 // 而那里很可能就是一份好配方（或正是那份没装上的）——盖上去就是用空方案覆盖了它。带这个标记的方案 saveSolutionFile 一律拒存；
 // 标记放在 extra 里，换型失败回滚（toJson / fromJson 往返）也带着。换到一份真配方之后自然没有了
 void markBootFallback(Solution& sol);
-bool isBootFallback(const Solution& sol);
+bool isBootFallback(const Solution& sol);  // 20261031 ZJH 方案是否带开机退回标记（带则拒存）
 
 // 20261015 ZJH Q13b 评审 A-M8：不装载、只看一眼方案文件里的 link 段（主从角色）。整份方案读顶层 link；配方读它引用的流程文件里的 link。
 // 开机配方装不上时组合根靠它认「本机是不是从机」——退回的空方案没有 link 段，从机会被当成单机（给出换型入口、收 PLC 准备配方）。

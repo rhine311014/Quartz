@@ -22,15 +22,16 @@ bool removeTreeNoFollow(const QString& strDir) {
         // 20261006 ZJH 链接 / 联接点：只删它自己
         if (fi.isSymLink() || fi.isJunction()) {
             if (!QDir().rmdir(strPath)) QFile::remove(strPath);   // 20261006 ZJH 目录联接点 rmdir 不掉再当文件链接删
-        } else if (fi.isDir()) {
+        } else if (fi.isDir()) {           // 20261031 ZJH 普通目录（不是链接）
             removeTreeNoFollow(strPath);   // 20261006 ZJH 普通目录：递归
-        } else {
+        } else {  // 20261031 ZJH 其余都按普通文件删
             QFile::remove(strPath);        // 20261006 ZJH 普通文件
         }
     }
     return QDir().rmdir(strDir);   // 20261006 ZJH 最后删自己（还有删不掉的东西就失败）
 }
 
+// 20261031 ZJH 找目录树里第一个链接或联接点（不钻进去），没有就交回空串
 QString firstLinkInTree(const QString& strDir) {
     const QFileInfo fiRoot(strDir);   // 20261029 ZJH 根本身
     // 20261029 ZJH 根就是链接 / 联接点：交回它（不进去看）

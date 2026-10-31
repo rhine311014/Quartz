@@ -55,7 +55,7 @@ struct BvCandidateStart {
     bool bUseLastSuccess = false;   // 20261005 ZJH 用上次成功的模板号（引擎按位置查 m_vnXxxSearchSuccessPatIndex）
     int nIndex = 0;                 // 20261005 ZJH 起始候补下标（bUseLastSuccess 时无意义）
 };
-BvCandidateStart bvDecodeCandidateStart(int nRaw);
+BvCandidateStart bvDecodeCandidateStart(int nRaw);  // 20261031 ZJH 按规则 S 解出起始候补
 
 // 20261005 ZJH 拍完即对位（05 §5.3、03 §1.3.4、S-REG-07）
 enum class BvAlignAfterSearchType {
@@ -63,6 +63,7 @@ enum class BvAlignAfterSearchType {
     Absolute,   // 20261005 ZJH 1 ≤ v ≤ 99：补偿号 v−1，回绝对目标轴位（GetAlignPlatformMovementResults）
     Relative    // 20261005 ZJH v > 100：补偿号 v−101，回相对偏差（GetAlignPlatformPosOffset）
 };
+// 20261031 ZJH 拍完即对位的解码结果
 struct BvAlignAfterSearch {
     BvAlignAfterSearchType eType = BvAlignAfterSearchType::None;   // 20261005 ZJH 对位方式（BV m_nAlignType 1 / 2 / −1）
     int nOffsetIndex = -1;                                         // 20261005 ZJH 补偿号（None 时 −1）
@@ -105,6 +106,7 @@ struct BvAlignFamilyOptions {
     bool bAlignExProduct = false;       // 20261005 ZJH 平台选项 m_bAlignExProduct（FAAL/FVAL/FAAC/FXYA 取扩展号还要它）
     int nPrevMultiTargetIndex = 0;      // 20261005 ZJH 上一次的多目标号（多目标关时 BV 不改这个成员，沿用旧值）
 };
+// 20261031 ZJH 对位族指令解出来的各个号
 struct BvAlignFamilyParams {
     int nOffsetIndex = 0;            // 20261005 ZJH 对位补偿号 = P1−1（−1 = 只用基础补偿）
     int nBenchOffsetIndex = 0;       // 20261005 ZJH 下料补偿号（FACO/FALG/FAAL 缺省 0；FAAC/FXYA 缺省 −1）

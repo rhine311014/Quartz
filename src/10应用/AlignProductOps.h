@@ -57,7 +57,7 @@ bool applyAlignProductOp(ui::BvTemplateEditor& editor, const QJsonObject& alignS
 
 // 20261007 ZJH P2 收口 M2：一个 BV 工位映射的位置工位在同步之前的参数入队水位
 struct AlignRunnerMarks {
-    struct Item {
+    struct Item {  // 20261031 ZJH 一个位置工位的水位记录
         vision::StationRunner* pRunner = nullptr;   // 20261007 ZJH 运行实例（借用：引擎停之前装配器不拆它，见 alignAppliedProbe）
         QString strStation;                         // 20261007 ZJH 工位名（报错点名）
         quint64 nBefore = 0;                        // 20261007 ZJH 同步之前的入队水位
@@ -75,7 +75,7 @@ std::function<int(QString*)> alignAppliedProbe(const AlignRunnerMarks& marks);
 class AlignProductOpSyncer {
 public:
     using StoreFn = std::function<align::AlignDataStore*(const QString& strWorkstation)>;   // 20261007 ZJH BV 工位 → 运行数据
-    AlignProductOpSyncer(vision::Solution& solution, const vision::ToolRegistry& registry, SolutionAssembler& assembler, StoreFn fnStore);
+    AlignProductOpSyncer(vision::Solution& solution, const vision::ToolRegistry& registry, SolutionAssembler& assembler, StoreFn fnStore);  // 20261031 ZJH 构造：借用方案、注册表、装配器，运行数据按 BV 工位名取
     // 20261007 ZJH 处理一个事件：改节点参数、记日志、回执 complete（成功带应用探针；有节点没改成按失败、原因点名）。pOut 可空
     void apply(const QString& strWorkstation, const align::AlignProductOpEvent& ev, AlignProductOpOutcome* pOut = nullptr);
 

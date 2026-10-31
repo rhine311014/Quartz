@@ -80,6 +80,7 @@ const RegRow* findRow(BvReg eReg) {
 
 }  // namespace
 
+// 20261031 ZJH 查一个寄存器在给定模式下的偏移、宽度、方向与宏名
 bool bvRegSpec(BvReg eReg, BvRegMode eMode, BvRegSpec* pOut) {
     const RegRow* pRow = findRow(eReg);   // 20261005 ZJH 表行
     // 20261005 ZJH 表里没有或输出指针为空：不写
@@ -88,11 +89,11 @@ bool bvRegSpec(BvReg eReg, BvRegMode eMode, BvRegSpec* pOut) {
     }
     // 20261005 ZJH 按模式取规格
     switch (eMode) {
-        case BvRegMode::DoubleWord:
+        case BvRegMode::DoubleWord:            // 20261031 ZJH 双字模式：每项固定占 2 个字
             pOut->nOffset = pRow->nDwOffset;   // 20261005 ZJH 双字偏移
             pOut->nWords = 2;                  // 20261005 ZJH 双字模式每项 2 个字
             break;
-        case BvRegMode::SingleWord:
+        case BvRegMode::SingleWord:            // 20261031 ZJH 单字模式：先看单字表有没有这一项
             // 20261005 ZJH 单字表没有这项（P5、第 4 轴备用、第二组、B+100）
             if (!pRow->bSingle) {
                 return false;   // 20261005 ZJH 该模式无此寄存器
@@ -106,6 +107,7 @@ bool bvRegSpec(BvReg eReg, BvRegMode eMode, BvRegSpec* pOut) {
     return true;                       // 20261005 ZJH 查到
 }
 
+// 20261031 ZJH 全部寄存器的枚举列表，按表序
 const std::vector<BvReg>& bvAllRegs() {
     // 20261005 ZJH 由表生成一次（函数内静态，线程安全初始化）
     static const std::vector<BvReg> s_vecAll = [] {
@@ -120,6 +122,7 @@ const std::vector<BvReg>& bvAllRegs() {
     return s_vecAll;   // 20261005 ZJH 返回常量引用
 }
 
+// 20261031 ZJH 读块里有几个值：按模式与合帧 / 分体取
 int bvReadBlockValues(BvRegMode eMode, bool bCombined) {
     // 20261005 ZJH XYD.cpp:45797-45821 原样
     switch (eMode) {
@@ -129,20 +132,24 @@ int bvReadBlockValues(BvRegMode eMode, bool bCombined) {
     return 7;   // 20261005 ZJH 兜底（已全覆盖）
 }
 
+// 20261031 ZJH 读块占几个字：值数按模式换成字数
 int bvReadBlockWords(BvRegMode eMode, bool bCombined) {
     const int nValues = bvReadBlockValues(eMode, bCombined);   // 20261005 ZJH 值数
     // 20261005 ZJH 双字每值 2 个字，单字每值 1 个字
     return eMode == BvRegMode::DoubleWord ? nValues * 2 : nValues;   // 20261005 ZJH 字数
 }
 
+// 20261031 ZJH 构造：记下基址、模式、合帧与否、绝对地址区
 BvRegisterMap::BvRegisterMap(int nBaseAddr, BvRegMode eMode, bool bCombined, const BvAbsoluteAreas& areas)
     : m_nBaseAddr(nBaseAddr), m_eMode(eMode), m_bCombined(bCombined), m_areas(areas) {}   // 20261005 ZJH 只存配置，地址按需算
 
+// 20261031 ZJH 当前模式下有没有这个寄存器
 bool BvRegisterMap::has(BvReg eReg) const {
     BvRegSpec spec;                              // 20261005 ZJH 规格占位
     return bvRegSpec(eReg, m_eMode, &spec);      // 20261005 ZJH 该模式查得到即有
 }
 
+// 20261031 ZJH 这个寄存器的绝对地址，没有时为 −1
 int BvRegisterMap::addr(BvReg eReg) const {
     BvRegSpec spec;   // 20261005 ZJH 规格
     // 20261005 ZJH 该模式没有：−1（调用方据此拒绝编帧，绝不写到 B 上）
@@ -152,6 +159,7 @@ int BvRegisterMap::addr(BvReg eReg) const {
     return m_nBaseAddr + spec.nOffset;   // 20261005 ZJH 绝对地址 = B + 偏移
 }
 
+// 20261031 ZJH 这个寄存器占几个字，没有时为 0
 int BvRegisterMap::words(BvReg eReg) const {
     BvRegSpec spec;   // 20261005 ZJH 规格
     // 20261005 ZJH 该模式没有：0 个字

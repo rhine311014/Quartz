@@ -25,7 +25,7 @@ namespace quartz::vision {
 // 其余槽位由 startCamPar() 按型号补：畸变系数起始取 0、主点起始取图心、
 // 像面距起始取焦距、倾斜角起始取 0——这些都是 HALCON 文档推荐的起始值。
 struct CalibCameraSetup {
-    QString strCameraType = QStringLiteral("area_scan_division");
+    QString strCameraType = QStringLiteral("area_scan_division");  // 20261031 ZJH 镜头型号（HALCON 的面阵型号名）
     // 20260913 ZJH 焦距（mm）。投影型号的首参就是它；**远心型号的首参是放大倍率不是焦距**，
     // 但带倾斜的远心型号仍有 ImagePlaneDist 这一槽，其起始值还是取焦距，所以两个字段都留着
     double  dFocusMm = 8.0;
@@ -40,13 +40,13 @@ struct CalibPlateInput {
     QString                    strPlateDescr;
     // 20260929 ZJH 推荐张数改按 26.05 文档：矩形点阵板（.descr）至少 15 张，六边形点阵板（.cpd）至少 6 张、其中至少 4 张倾斜
     QVector<HalconCpp::HImage> vecImages;      // 多姿态图，**至少 3 张**（求解下限）
-    CalibCameraSetup           setup;
+    CalibCameraSetup           setup;          // 20261031 ZJH 相机与镜头的起始参数
     // 20260913 ZJH 拿哪一张的板位姿当「世界平面」。缺省第 0 张。
     // 这一张就定义了生产时的工件平面——现场应当把板**平放在工件所在的那个平面上**再拍这一张
     int    nRefPoseIndex = 0;
     // 20260913 ZJH 世界原点相对板原点的平移（mm）。板原点在板中心，而现场往往要以某个角或某个基准孔为原点
     double dOriginDxMm = 0.0;
-    double dOriginDyMm = 0.0;
+    double dOriginDyMm = 0.0;  // 20261031 ZJH 世界原点相对板原点的 Y 向平移（mm）
     // 20260929 ZJH 测量面高度补偿（讲义精读 P1 段 2，7 门课交叉印证；HALCON 的做法是
     // set_origin_pose(板位姿, 0, 0, 板厚 − 工件高)，板 z 轴朝板里）。
     // 标定解出的平面是**板面**（标志点那一面），生产要量的却是**工件被测面**。板与工件平放在同一个放置面上时，
@@ -60,8 +60,8 @@ struct CalibPlateInput {
 // 20260913 ZJH 求解报告。**失败也要能说清为什么**：标定失败在现场是家常便饭（板没拍全、反光、
 // 姿态太单一），只回一个 false 会让人无从下手，所以逐张记下哪几张没检出
 struct CalibSolveReport {
-    bool         bOk = false;
-    QString      strError;
+    bool         bOk = false;           // 20261031 ZJH 求解是否成功
+    QString      strError;              // 20261031 ZJH 失败原因，成功时为空
     int          nUsedPoses = 0;        // 成功检出标定板的张数
     QVector<int> vecFailedImages;       // 没检出的图序号（0 基），给向导逐张标红用
     // 20260929 ZJH 与 vecFailedImages 一一对应：每张没检出的原因——「第 N 张：中文原因与动作（HALCON #码）」。
@@ -98,28 +98,29 @@ struct CalibSolveReport {
 // 再往后 CalibTable / 质量评估 / 留出法校验全部原样复用
 struct CalibCodedBoardInput {
     QVector<HalconCpp::HImage> vecImages;     // 多姿态图，**至少 3 张**
-    CalibCodedBoardSpec        board;
-    CalibCameraSetup           setup;
-    int    nRefPoseIndex = 0;
-    double dOriginDxMm = 0.0;
-    double dOriginDyMm = 0.0;
+    CalibCodedBoardSpec        board;         // 20261031 ZJH 编码板规格（格距、分隔符、检测门槛）
+    CalibCameraSetup           setup;         // 20261031 ZJH 相机与镜头的起始参数
+    int    nRefPoseIndex = 0;                 // 20261031 ZJH 哪一张的板位姿当世界平面，缺省第 0 张
+    double dOriginDxMm = 0.0;                 // 20261031 ZJH 世界原点相对板原点的 X 向平移（mm）
+    double dOriginDyMm = 0.0;                 // 20261031 ZJH 世界原点相对板原点的 Y 向平移（mm）
     // 20260929 ZJH 测量面高度补偿，含义与 CalibPlateInput 同名字段完全一致（见那边的说明）。
     // 编码板的 x/y 方向由板上印的码决定，z 轴朝不朝相机不一定——求解器按位姿自己判朝向，这里只管填高度
     double dPlateThicknessMm = 0.0;   // 标定板厚度（mm），不能为负
     double dPartHeightMm = 0.0;       // 工件被测面高度（mm），从放置面量起
 };
 
+// 20261031 ZJH 留出法校验结果
 struct CalibHoldoutResult {
-    bool    bOk = false;
-    QString strError;
-    int     nTrainPoses = 0;
-    int     nTestPoses = 0;
-    int     nTestPoints = 0;
+    bool    bOk = false;  // 20261031 ZJH 校验是否成功
+    QString strError;     // 20261031 ZJH 失败原因
+    int     nTrainPoses = 0;        // 20261031 ZJH 参与解算的姿态张数
+    int     nTestPoses = 0;         // 20261031 ZJH 留出当测试的姿态张数
+    int     nTestPoints = 0;        // 20261031 ZJH 测试集上参与换算的标记点数
     double  dFitRmsPx = 0.0;        // 训练集上 calibrate_cameras 给的重投影（拟合残差）
     double  dHoldoutRmsPx = 0.0;    // 留出集上的重投影误差（**这才是精度**）
-    double  dHoldoutMaxPx = 0.0;
+    double  dHoldoutMaxPx = 0.0;    // 20261031 ZJH 留出集上的重投影误差最大值
     double  dHoldoutRmsMm = 0.0;    // 留出集上的世界坐标误差
-    double  dHoldoutMaxMm = 0.0;
+    double  dHoldoutMaxMm = 0.0;    // 20261031 ZJH 留出集上世界坐标误差最大值
 };
 
 // 20261012 ZJH Q6-T5 精度体检第 5 步（畸变与内参）：一张新拍的板图，按工位**已有的内参**现解这一张的位姿再回算。
@@ -127,8 +128,8 @@ struct CalibHoldoutResult {
 // 内参没变时读数落在噪声水平（多项式型号在 HALCON 自带图上约 0.02 px）；镜头被碰过、调过焦、换过镜头时
 // 畸变对不上，读数成倍变大——那就该重标了
 struct CalibPlateReprojection {
-    bool    bOk = false;
-    QString strError;
+    bool    bOk = false;        // 20261031 ZJH 换算是否成功
+    QString strError;           // 20261031 ZJH 失败原因
     int     nPoints = 0;        // 参与换算的标记点数
     double  dRmsPx = 0.0;       // 像素重投影 RMS（体检门槛比的就是它）
     double  dMaxPx = 0.0;       // 像素重投影最大值
@@ -138,14 +139,15 @@ struct CalibPlateReprojection {
 
 // 20260913 ZJH 实物校验：一段**已知**物理长度量出来偏多少。这是现场验收签字用的那个数
 struct CalibLengthCheck {
-    bool    bOk = false;
-    QString strError;
-    double  dNominalMm = 0.0;
-    double  dMeasuredMm = 0.0;
+    bool    bOk = false;  // 20261031 ZJH 校验是否成功
+    QString strError;     // 20261031 ZJH 失败原因
+    double  dNominalMm = 0.0;       // 20261031 ZJH 标称长度（mm）
+    double  dMeasuredMm = 0.0;      // 20261031 ZJH 实测长度（mm）
     double  dDeviationMm = 0.0;     // 实测 − 标称，带符号（偏大还是偏小是两种不同的问题）
     double  dRelative = 0.0;        // 偏差 / 标称
 };
 
+// 20261031 ZJH 标定求解器：只有静态函数，不持有状态，输入进去、一个标定表加一份报告出来
 class CalibSolver {
 public:
     // 20260913 ZJH 比例标定：已知长度 / 它的像素长度。放在这里而不是让调用方自己除，

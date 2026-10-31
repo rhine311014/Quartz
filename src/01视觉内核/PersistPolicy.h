@@ -19,9 +19,9 @@ namespace quartz::vision {
 
 // 20260927 ZJH 一条记录的存图决定
 struct ImageDecision {
-    bool    bSave = false;
+    bool    bSave = false;      // 20261031 ZJH 这条记录要不要存图
     QString strFormat;          // ImageWriter 的格式名
-    int     nJpegQuality = 0;
+    int     nJpegQuality = 0;   // 20261031 ZJH JPEG 压缩质量，只在格式是 jpeg 时有意义
 };
 
 // 20260927 ZJH 存不存。bHasFrame=false（软触发超时）一律不存；NG = !bOk（含中止）。
@@ -33,7 +33,7 @@ ImageDecision decideImage(const ImagePolicy& policy, bool bOk, bool bHasFrame, b
 
 // 20260927 ZJH 评审 v2（R1）：图的两棵子树。生产来源进 images，模拟 / 回放 / 文件来源进 images_replay
 inline const char* kImageTreeProd   = "images";
-inline const char* kImageTreeReplay = "images_replay";
+inline const char* kImageTreeReplay = "images_replay";  // 20261031 ZJH 模拟 / 回放 / 文件来源的图放这棵子树
 
 // 20260927 ZJH 工位名做目录名：Windows 不许的字符 \/:*?"<>| 与控制字符换成 _；去掉尾部的点与空格（Windows 会悄悄吃掉，
 // 库里的路径就与盘上对不上）；保留设备名（CON / NUL / COM1…）前面加 _；空串给 _

@@ -19,6 +19,7 @@ constexpr BvImportItemKind kAllKinds[] = {
 
 }  // namespace
 
+// 20261031 ZJH 追加一条报告条目：种类、出处、说明，以及供用例与界面查找的稳定标识
 void BvImportReport::add(BvImportItemKind eKind, const QString& strWhere, const QString& strMessage, const QString& strCode) {
     BvImportItem item;              // 20261005 ZJH 新条目
     item.eKind = eKind;             // 20261005 ZJH 种类
@@ -28,6 +29,7 @@ void BvImportReport::add(BvImportItemKind eKind, const QString& strWhere, const 
     vecItems.push_back(item);       // 20261005 ZJH 追加（保持产生顺序，便于对照导入流程）
 }
 
+// 20261031 ZJH 数某一种类的条目有多少条
 int BvImportReport::count(BvImportItemKind eKind) const {
     int nCount = 0;                               // 20261005 ZJH 计数
     for (const BvImportItem& item : vecItems) {   // 20261005 ZJH 逐条
@@ -38,6 +40,7 @@ int BvImportReport::count(BvImportItemKind eKind) const {
     return nCount;   // 20261005 ZJH 返回条数
 }
 
+// 20261031 ZJH 取出某一种类的全部条目，保持产生顺序
 QVector<BvImportItem> BvImportReport::items(BvImportItemKind eKind) const {
     QVector<BvImportItem> vec;                    // 20261005 ZJH 结果
     for (const BvImportItem& item : vecItems) {   // 20261005 ZJH 逐条
@@ -48,6 +51,7 @@ QVector<BvImportItem> BvImportReport::items(BvImportItemKind eKind) const {
     return vec;   // 20261005 ZJH 返回这一类
 }
 
+// 20261031 ZJH 查有没有指定种类与标识的条目，出处关键字为空时不限出处
 bool BvImportReport::hasCode(BvImportItemKind eKind, const QString& strCode, const QString& strWhereContains) const {
     for (const BvImportItem& item : vecItems) {                                          // 20261005 ZJH 逐条
         if (item.eKind != eKind || item.strCode != strCode) {                            // 20261005 ZJH 种类或标识不对
@@ -60,6 +64,7 @@ bool BvImportReport::hasCode(BvImportItemKind eKind, const QString& strCode, con
     return false;   // 20261005 ZJH 没有
 }
 
+// 20261031 ZJH 种类转固定英文键，供 JSON 报告使用
 QString BvImportReport::kindKey(BvImportItemKind eKind) {
     switch (eKind) {   // 20261005 ZJH 每个种类一个固定英文键（JSON 用，不翻译；不写 default，漏枚举值由 /w44062 报出来）
         case BvImportItemKind::Imported: return QStringLiteral("imported");          // 20261005 ZJH 导入了什么
@@ -72,18 +77,26 @@ QString BvImportReport::kindKey(BvImportItemKind eKind) {
     return QStringLiteral("unknown");   // 20261005 ZJH 越界的枚举值（只在内存被写坏时出现）
 }
 
+// 20261031 ZJH 种类转界面上显示的分节标题，已按当前语言翻译
 QString BvImportReport::kindTitle(BvImportItemKind eKind) {
     switch (eKind) {   // 20261005 ZJH 分节标题（界面与报告文本用，已翻译）
+        // 20261031 ZJH 导入成功的条目
         case BvImportItemKind::Imported: return QCoreApplication::translate("BvImport", "导入了什么");
+        // 20261031 ZJH BV 配置缺这个键、按 BV 同样的缺省值补上
         case BvImportItemKind::Defaulted: return QCoreApplication::translate("BvImport", "缺键取缺省（与 BV 同口径）");
+        // 20261031 ZJH BV 的缺省值本身未定义、只能猜一个值，需人工核对
         case BvImportItemKind::FakeDefault: return QCoreApplication::translate("BvImport", "假缺省（BV 实际值未定义，请对照 BV 核对）");
+        // 20261031 ZJH 原样保存进方案但当前版本不执行
         case BvImportItemKind::Marked: return QCoreApplication::translate("BvImport", "已原样保留、暂不执行");
+        // 20261031 ZJH 当前版本完全不支持、没有导入
         case BvImportItemKind::Unsupported: return QCoreApplication::translate("BvImport", "暂不支持");
+        // 20261031 ZJH 需要人工核对的告警
         case BvImportItemKind::Warning: return QCoreApplication::translate("BvImport", "告警（请核对）");
     }
     return QString();   // 20261005 ZJH 越界的枚举值：空标题
 }
 
+// 20261031 ZJH 生成给人看的纯文本报告：按种类分节，每条一行
 QString BvImportReport::toText() const {
     QString strText;                                       // 20261005 ZJH 结果
     for (const BvImportItemKind eKind : kAllKinds) {       // 20261005 ZJH 逐个种类分节
@@ -95,8 +108,10 @@ QString BvImportReport::toText() const {
         strText += QStringLiteral("[%1] %2\n").arg(kindTitle(eKind)).arg(vec.size());
         for (const BvImportItem& item : vec) {             // 20261005 ZJH 逐条一行
             if (item.strWhere.isEmpty()) {                 // 20261005 ZJH 没有出处：只写说明
+                // 20261031 ZJH 只写说明，前面加缩进与短横
                 strText += QStringLiteral("  - %1\n").arg(item.strMessage);
             } else {                                       // 20261005 ZJH 有出处：「出处: 说明」
+                // 20261031 ZJH 写成「出处: 说明」
                 strText += QStringLiteral("  - %1: %2\n").arg(item.strWhere, item.strMessage);
             }
         }
@@ -104,6 +119,7 @@ QString BvImportReport::toText() const {
     return strText;   // 20261005 ZJH 返回整份文本
 }
 
+// 20261031 ZJH 生成 JSON 报告：各类条数加全部条目，供界面与用例读取
 QJsonObject BvImportReport::toJson() const {
     QJsonObject oCounts;                                      // 20261005 ZJH 各类条数
     for (const BvImportItemKind eKind : kAllKinds) {          // 20261005 ZJH 逐个种类

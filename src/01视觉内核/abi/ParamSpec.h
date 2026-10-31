@@ -34,20 +34,20 @@ enum class ParamType { Bool, Int, Double, Text, Enum, Button, Roi, File, Folder 
 // 20260902 ZJH 算子静态声明参数（spec §2 原则 4）：界面按它渲染，没有手写的算子对话框；
 // Roi 由界面层的在图编辑器处理，值以 JSON 存
 struct ParamSpec {
-    QString      strKey;
-    QString      strLabel;
-    ParamTier    tier = ParamTier::Field;
-    QString      strGroup;
-    ParamType    type = ParamType::Double;
-    QVariant     varDefault, varMin, varMax;
-    int          nDecimals = 2;
-    QStringList  lstEnumText;
-    QVariantList lstEnumValue;
-    QString      strSuffix;
-    QString      strTip;
-    QString      strDependKey;
-    QVariantList lstShowWhen;
-    bool         bOddOnly = false;
+    QString      strKey;  // 20261031 ZJH 参数键，方案 JSON 与算子都按它读写
+    QString      strLabel;  // 20261031 ZJH 属性表上显示的参数名
+    ParamTier    tier = ParamTier::Field;  // 20261031 ZJH 显示档位，缺省「现场」
+    QString      strGroup;                 // 20261031 ZJH 属性表里的分组名
+    ParamType    type = ParamType::Double;  // 20261031 ZJH 值类型，决定界面用哪种编辑器
+    QVariant     varDefault, varMin, varMax;  // 20261031 ZJH 缺省值、下界、上界（无效表示不限）
+    int          nDecimals = 2;               // 20261031 ZJH 浮点显示几位小数
+    QStringList  lstEnumText;                 // 20261031 ZJH 枚举的显示文字（区域类型时第一项写形状）
+    QVariantList lstEnumValue;                // 20261031 ZJH 枚举的取值，与显示文字一一对应
+    QString      strSuffix;                   // 20261031 ZJH 数值后面显示的单位后缀
+    QString      strTip;                      // 20261031 ZJH 悬停提示
+    QString      strDependKey;                // 20261031 ZJH 显示条件依赖的另一个参数键
+    QVariantList lstShowWhen;                 // 20261031 ZJH 依赖键取这些值之一时才显示本参数
+    bool         bOddOnly = false;            // 20261031 ZJH 真 = 整数只能取奇数（如滤波核尺寸）
     // 20260918 ZJH P2：File 类型的文件框过滤器，形如「图像文件 (*.png *.bmp);;所有文件 (*)」。
     // 空串 = 不过滤（所有文件）。只对 File 有意义，Folder 用不上（目录框没有类型过滤这回事）
     QString      strFileFilter;

@@ -17,7 +17,7 @@ constexpr BvCmdKind kCmt = BvCmdKind::Commented;         // 20261005 ZJH 简写�
 
 // 20261005 ZJH 全表构造：函数内静态，首次调用时建一次（线程安全初始化）
 std::vector<BvCommandInfo> buildTable() {
-    return {
+    return {  // 20261031 ZJH 逐行列出全部指令，返回整张表
         // 20261005 ZJH 指令             名字    双字 单字  大类  带轴   合帧分支 P1
         // 20261005 ZJH ---- 视觉主动 ----
         {BvCmd::MNPS, "MNPS",   2,   9, kVis, false, false, true},    // 20261005 ZJH 寄存器版 MNPS = 读 B+14
@@ -103,11 +103,13 @@ std::vector<BvCommandInfo> buildTable() {
 
 }  // namespace
 
+// 20261031 ZJH 整张指令码表，进程内只建一次
 const std::vector<BvCommandInfo>& bvCommandTable() {
     static const std::vector<BvCommandInfo> s_vecTable = buildTable();   // 20261005 ZJH 首次调用时建一次
     return s_vecTable;                                                   // 20261005 ZJH 返回常量引用
 }
 
+// 20261031 ZJH 按指令枚举查表项，查不到返回空指针
 const BvCommandInfo* bvCommandInfo(BvCmd eCmd) {
     // 20261005 ZJH 未知指令没有表项
     if (eCmd == BvCmd::Unknown) {
@@ -123,16 +125,17 @@ const BvCommandInfo* bvCommandInfo(BvCmd eCmd) {
     return nullptr;   // 20261005 ZJH 表外（不应发生）
 }
 
+// 20261031 ZJH 按 PLC 发来的码与寄存器模式反查指令
 const BvCommandInfo* bvFindCommandByCode(int nCode, BvRegMode eMode, bool bCompatSingleFgtcDwordCode) {
     // 20261005 ZJH 逐行比对（BV 也是按固定顺序逐条比 m_nCmdVal / m_nVCmdValue；两表各自无重码，先后不影响结果）
     for (const BvCommandInfo& info : bvCommandTable()) {
         int nTableCode = -1;   // 20261005 ZJH 本行在该模式下用来比的码
         // 20261005 ZJH 按模式取码
         switch (eMode) {
-            case BvRegMode::DoubleWord:
+            case BvRegMode::DoubleWord:         // 20261031 ZJH 双字模式
                 nTableCode = info.nDwordCode;   // 20261005 ZJH 双字比 m_nCmdVal
                 break;
-            case BvRegMode::SingleWord:
+            case BvRegMode::SingleWord:         // 20261031 ZJH 单字模式
                 nTableCode = info.nWordCode;    // 20261005 ZJH 单字比 m_nVCmdValue
                 // 20261005 ZJH X-39 兼容开关：BV 单字解析把 FGTC 拿双字码 63 比（XYD.cpp:12349）
                 if (info.eCmd == BvCmd::FGTC && bCompatSingleFgtcDwordCode) {
@@ -152,6 +155,7 @@ const BvCommandInfo* bvFindCommandByCode(int nCode, BvRegMode eMode, bool bCompa
     return nullptr;   // 20261005 ZJH 未知码（如日志里出现过的 230）
 }
 
+// 20261031 ZJH 指令完成后要回写的回显码，未知指令或单字表没有时为 −1
 int bvEchoCode(BvCmd eCmd, BvRegMode eMode) {
     const BvCommandInfo* pInfo = bvCommandInfo(eCmd);   // 20261005 ZJH 表项
     // 20261005 ZJH 未知指令没有回显码
@@ -162,6 +166,7 @@ int bvEchoCode(BvCmd eCmd, BvRegMode eMode) {
     return eMode == BvRegMode::DoubleWord ? pInfo->nDwordCode : pInfo->nWordCode;
 }
 
+// 20261031 ZJH 指令的 4 字母名，用于日志与界面
 const char* bvCommandName(BvCmd eCmd) {
     const BvCommandInfo* pInfo = bvCommandInfo(eCmd);   // 20261005 ZJH 表项
     // 20261005 ZJH 未知 → 固定字样

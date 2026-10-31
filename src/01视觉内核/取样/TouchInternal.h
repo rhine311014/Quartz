@@ -65,7 +65,7 @@ bool rect1Valid(const QVariantMap& roi);
 
 // ---- 斑点、三个匹配（TouchObjects.cpp）----
 TouchProposal proposeBlob(const HalconCpp::HImage& img, double dRow, double dCol, const TouchOptions& opt);
-TouchProposal proposeMatch(const HalconCpp::HImage& img, TouchTool eTool, double dRow, double dCol, const TouchOptions& opt);
+TouchProposal proposeMatch(const HalconCpp::HImage& img, TouchTool eTool, double dRow, double dCol, const TouchOptions& opt);  // 20261031 ZJH 点一下给匹配工具出建议，eTool 区分三种匹配
 // 20261021 ZJH 斑点放宽（Ctrl 单击，Q16-R2）：新建议叠在当前参数上取并集；明暗相反时返回失败（取舍 B-i）
 TouchProposal widenBlob(const TouchProposal& p, const QVariantMap& curParams);
 // 20261021 ZJH 斑点 / 匹配的预检（merged = 当前参数叠上建议；roi 空 = 核 merged 里的 ROI）
@@ -73,9 +73,9 @@ bool validateObjects(TouchTool eTool, const QVariantMap& roi, const QVariantMap&
 
 // ---- 一维码、二维码、OCR（TouchReaders.cpp）----
 TouchProposal proposeBarCode(const HalconCpp::HImage& img, double dRow, double dCol, const TouchOptions& opt);
-TouchProposal proposeDataCode(const HalconCpp::HImage& img, double dRow, double dCol, const TouchOptions& opt);
-TouchProposal proposeOcr(const HalconCpp::HImage& img, double dRow, double dCol, const TouchOptions& opt);
-bool validateReaders(TouchTool eTool, const QVariantMap& roi, const QVariantMap& merged, QString* pWhy);
+TouchProposal proposeDataCode(const HalconCpp::HImage& img, double dRow, double dCol, const TouchOptions& opt);  // 20261031 ZJH 点一下给二维码工具出建议
+TouchProposal proposeOcr(const HalconCpp::HImage& img, double dRow, double dCol, const TouchOptions& opt);       // 20261031 ZJH 点一下给 OCR 工具出建议
+bool validateReaders(TouchTool eTool, const QVariantMap& roi, const QVariantMap& merged, QString* pWhy);         // 20261031 ZJH 读码与 OCR 的预检，不过时写原因
 
 // ---- 教颜色（TouchColor.cpp，20261021 ZJH Q16c-P2）----
 // 20261021 ZJH img = 工具读的彩图（三通道，不取第一通道）；按 opt.mapCur 的 teachName 写 classes（同名替换）
@@ -86,6 +86,6 @@ bool validateColor(const QVariantMap& merged, QString* pWhy);                   
 // 20261021 ZJH rect1 跟随基准的换算（读码 / OCR，取舍 B-g）：工具按 placeRect1Roi 把参考系的轴对齐框摆成旋转框；
 // ToBase：这一帧的轴对齐框 → 参考系里能盖住它的轴对齐框（旋转系里的外接，再除以缩放）；FromBase：参考系 → 这一帧摆正后的外接框
 QVariantMap rect1ToBase(const QVariantMap& roiImg, const HalconCpp::HHomMat2D& hoBase);
-QVariantMap rect1FromBase(const QVariantMap& roiRef, const HalconCpp::HHomMat2D& hoBase);
+QVariantMap rect1FromBase(const QVariantMap& roiRef, const HalconCpp::HHomMat2D& hoBase);  // 20261031 ZJH 参考系的框换回这一帧摆正后的外接框
 
 }   // namespace quartz::vision::touch::detail

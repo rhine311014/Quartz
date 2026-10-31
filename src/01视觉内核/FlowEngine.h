@@ -20,10 +20,10 @@ namespace quartz::vision {
 // 20260903 ZJH 一次运行的报告（spec §5.4）：bOk 只是「全部节点 Ok」的汇总，不是产品判定（判定归判定算子，§2 原则 3）；
 // bAborted 与 bOk 分开：被停止不是失败
 struct NodeReport {
-    QString         strName;
-    abi::ToolStatus status = abi::ToolStatus::Ok;
-    qint64          nUs = 0;
-    QString         strErr;
+    QString         strName;  // 20261031 ZJH 节点名
+    abi::ToolStatus status = abi::ToolStatus::Ok;  // 20261031 ZJH 这一轮的状态码，缺省 Ok
+    qint64          nUs = 0;                       // 20261031 ZJH 这个节点耗时（微秒）
+    QString         strErr;                        // 20261031 ZJH 出错说明，Ok 时为空
     // 20260927 ZJH ④：status 为 Skipped 时是哪一种跳过（其余状态恒为 None）。**尾部追加**，既有字段顺序不动
     SkipReason      skipReason = SkipReason::None;
     // 20260928 ZJH ⑤b P3a：逐个检测的个数——区内节点 = 这一件逐个跑了几个；源 = 这一件找到几个；-1 = 不是逐个的。
@@ -32,11 +32,12 @@ struct NodeReport {
     // 20260928 ZJH ⑤b P5a（R9）：逐个检测的源这一件是固定穴位模式（出了 cavityFilled）——源与区内节点置真，界面「第几个」写成「k 号穴」。**尾部追加**
     bool            bCavity = false;
 };
+// 20261031 ZJH 整条流程一轮的报告：汇总标志、总耗时与逐节点报告
 struct RunReport {
-    bool                bOk = false;
-    bool                bAborted = false;
-    qint64              nTotalUs = 0;
-    QVector<NodeReport> nodes;
+    bool                bOk = false;  // 20261031 ZJH 全部节点都 Ok 才为真（不是产品判定）
+    bool                bAborted = false;  // 20261031 ZJH 本轮被停止标志打断
+    qint64              nTotalUs = 0;      // 20261031 ZJH 整轮耗时（微秒）
+    QVector<NodeReport> nodes;             // 20261031 ZJH 逐节点报告，按执行顺序
     // 20260928 ZJH ⑤b P4（R14）：这一轮真的只跑了区内第几个（0 起）；-1 = 没有（整条跑、单跑全部个、请求的个数越界退回全跑）。
     // 界面据此写「（只跑了 #3）」——照请求说话会在退回全跑时说假话。**尾部追加**（宿主内部结构，不跨 DLL）
     int                 nOnlyInstance = -1;
@@ -63,7 +64,7 @@ struct InstanceRunOpts {
 // 加节点、删节点、改连线之后必须重新 instantiate，否则 run() 按老的 order 走、在 tools/preds 里查不到新名字
 // （查不到会抛 std::out_of_range，被 run() 自己接住转成 Failed）。热更新参数走 applyParams，那条路才会同步快照
 struct FlowInstance {
-    Flow                                              flow;
+    Flow                                              flow;    // 20261031 ZJH 实例化那一刻的流程快照（参数热更新会同步）
     QStringList                                       order;   // 拓扑序
     std::map<QString, std::unique_ptr<abi::ITool>>    tools;   // 20260903 ZJH std::map：QHash 要求值可拷贝，unique_ptr 不行
     std::map<QString, QStringList>                    preds;   // 每节点的前驱（按连线顺序）

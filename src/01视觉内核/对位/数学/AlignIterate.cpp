@@ -35,9 +35,9 @@ AlignFinishState isAlignFinished(int nTimes, bool bMul, PlatformType eType, cons
     // 20261005 ZJH bMul 只对 XYPD 生效：比平台偏差 D、Y、X（BAT:26444-26488）
     if (bMul && eType == PlatformType::XYPD) {
         bOk = withinXyd(posePlatform, prec);  // 20261005 ZJH 平台三轴
-    } else if (judgesPlatformXy(eType)) {
+    } else if (judgesPlatformXy(eType)) {     // 20261031 ZJH XY 类平台：只按平台偏差 X、Y 判
         bOk = withinXy(posePlatform, prec);   // 20261005 ZJH XYPD / XY / X / Y：平台 X、Y（不看角）
-    } else {
+    } else {                 // 20261031 ZJH 其余平台：按产品偏差三轴判
         bOk = withinXyd(poseProduct, prec);   // 20261005 ZJH XYD、UVW 等：产品偏差三轴
     }
     AlignFinishState state;  // 20261005 ZJH 结果
@@ -47,6 +47,7 @@ AlignFinishState isAlignFinished(int nTimes, bool bMul, PlatformType eType, cons
     return state;  // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 按精度类型判单次是否达标：产品偏差或平台偏差三轴
 bool isAlignPrecisionFinished(const Pose& poseProduct, const Pose& posePlatform, const AlignPrecision& prec) {
     // 20261005 ZJH 类型 0：产品偏差三轴
     if (prec.eType == PrecisionType::Product) {
@@ -59,6 +60,7 @@ bool isAlignPrecisionFinished(const Pose& poseProduct, const Pose& posePlatform,
     return false;  // 20261005 ZJH 其它值（导入越界）：switch default 恒 FALSE
 }
 
+// 20261031 ZJH 判对位次数是否已用尽
 bool isAlignTimeFinished(int nTimes, int nMaxTimes) {
     return nTimes > nMaxTimes;  // 20261005 ZJH n > M 即次数用尽
 }
@@ -113,13 +115,13 @@ AlignStatus decideIterateRound(const IterateConfig& cfg, int nRound, const Pose&
                     dec.bOverRunAddsTargetOffset = true;                    // 20261005 ZJH C + 原始补偿
                     dec.bMove = true;                                       // 20261005 ZJH 下发
                     dec.bMoveAddsTargetOffset = true;                       // 20261005 ZJH A + 补偿
-                } else {
+                } else {  // 20261031 ZJH 补偿不开或发 PLC：不再走一步
                     dec.eAction = IterateAction::ReplySuccess;  // 20261005 ZJH 直接回成功
                     dec.bCheckOverRun = bOffsetSend;            // 20261005 ZJH 发 PLC 时先判 C + 补偿超限
                     dec.bOverRunAddsTargetOffset = bOffsetSend;  // 20261005 ZJH 同上
                     dec.bReplyWithBackupAbs = bOffsetSend;      // 20261005 ZJH 补偿后绝对位写 B+72
                 }
-            } else {
+            } else {  // 20261031 ZJH 次数用尽仍未达标
                 dec.eAction = IterateAction::ReplyFailNumOver;  // 20261005 ZJH 次数用尽仍不达标
                 dec.bReplySuccess = false;                      // 20261005 ZJH 回失败（eMulAlignNumOver）
             }
@@ -144,6 +146,7 @@ AlignStatus decideIterateRound(const IterateConfig& cfg, int nRound, const Pose&
     return AlignStatus::Ok;  // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 用给定的逐轮偏差模拟整段迭代，统计拍照、下发次数与最终结果
 AlignStatus simulateIterate(const IterateConfig& cfg, const std::vector<IterateRoundOffsets>& vecRounds, IterateTrace* pTrace) {
     // 20261005 ZJH 输出指针校验与 M 校验
     if (pTrace == nullptr || cfg.prec.nMaxTimes < 0) {
@@ -206,6 +209,7 @@ ObjectAxisSource selectObjectAxisSource(const ObjectAxisSourceInput& in) {
     return ObjectAxisSource::ReadPlc;  // 20261005 ZJH ④ 其余一律通信读 PLC（XVA:20384）
 }
 
+// 20261031 ZJH 算下发到位后平台的当前轴位
 Axis3 currentAxisAfterMove(const Axis3& axisSent, const Axis3& axisObjectSnap, PlatformType eType) {
     // 20261005 ZJH XYPD：D 装在目标侧，「D 角度不累加」——X、Y 取下发值，D 保持对象拍照时的读数（XVA:58337-58357）
     if (eType == PlatformType::XYPD) {

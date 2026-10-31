@@ -63,6 +63,7 @@ struct AlignPortKeys;
 // 20261027 ZJH A2-a2b 这一拍取角度的键：请求给了就用它（找顶点 = dir），没给用端口缺省
 QString alignAngleKeyFor(const align::PosRequest& rq, const AlignPortKeys& keys);
 
+// 20261031 ZJH 位置端口读定位节点输出与下发临时参数时用的键名表
 struct AlignPortKeys {
     QString strX = QStringLiteral("x");                   // 20261006 ZJH 主点 x（列，像素）
     QString strY = QStringLiteral("y");                   // 20261006 ZJH 主点 y（行，像素）
@@ -92,7 +93,7 @@ struct AlignPortKeys {
     // PosResult 的图像尺寸并记进缓存（BV 把变换后的图幅交给对位库，B:35186-35192），没给按帧的宽高（原图，变换恒等时两者相同；
     // 20261007 ZJH 评审 M1：定位节点的旋转参数是 90 / 270 时互换后再用，同 imageSize() 没拍过时的规则）
     QString strImageWidth = QStringLiteral("imageWidth");
-    QString strImageHeight = QStringLiteral("imageHeight");
+    QString strImageHeight = QStringLiteral("imageHeight");  // 20261031 ZJH 定位图的高（像素），配合上一行的宽
     QString strErr = QStringLiteral("err");               // 20261006 ZJH BV 错误号（0 = 成功；非 0 = 没找到，文本「Err:%d」）
     QString strOk = QStringLiteral("ok");                 // 20261006 ZJH 节点自己的判定（有这一项且为假 = 没找到）
     // ---- 临时参数（PosRequest → 定位节点参数，只对这一轮生效；节点类型没声明这个键就不下发）----
@@ -111,8 +112,8 @@ struct AlignPortKeys {
 
     // 20261006 ZJH 辅助点 k（0..3）的 x / y / 角度键（越界给空串 = 不用）
     QString auxX(int k) const;
-    QString auxY(int k) const;
-    QString auxAngle(int k) const;
+    QString auxY(int k) const;  // 20261031 ZJH 辅助点 k 的 y 键，越界给空串
+    QString auxAngle(int k) const;  // 20261031 ZJH 辅助点 k 的角度键，越界给空串
 };
 
 // 20261006 ZJH 端口选项
@@ -127,10 +128,11 @@ struct AlignPortOptions {
     bool bSerialTrigger = false;
 };
 
+// 20261031 ZJH 对位引擎的位置端口：让位置工位拍一帧、跑流程、取回定位节点的原值
 class AssemblerPositionPort final : public align::IPositionPort {
 public:
-    explicit AssemblerPositionPort(const AlignPortOptions& opts = AlignPortOptions());
-    ~AssemblerPositionPort() override;
+    explicit AssemblerPositionPort(const AlignPortOptions& opts = AlignPortOptions());  // 20261031 ZJH 构造：记下选项，门关着，open 之后请求才会真的发出去
+    ~AssemblerPositionPort() override;  // 20261031 ZJH 析构时自己关门，还有在途请求就中止
     AssemblerPositionPort(const AssemblerPositionPort&) = delete;              // 20261006 ZJH 不可拷贝：持锁与在途请求
     AssemblerPositionPort& operator=(const AssemblerPositionPort&) = delete;   // 20261006 ZJH 不可赋值
 
@@ -172,10 +174,11 @@ public:
 
     // ---- align::IPositionPort（对位引擎线程）----
     bool isReady(const QString& strStation, const std::atomic<bool>& bStop, QString* pErr) override;
+    // 20261031 ZJH 一拍：按请求让各位置工位拍照搜索，结果按请求顺序写进 pOut，超时或停止旗立起就收场
     bool snapAndSearch(const QVector<align::PosRequest>& vecReq, QVector<align::PosResult>* pOut, const std::atomic<bool>& bStop,
                        int nTimeoutMs, QString* pErr) override;
-    bool setExposure(const align::PosExposure& exp, const std::atomic<bool>& bStop, QString* pErr) override;
-    bool imageSize(const QString& strStation, int* pnWidth, int* pnHeight, const std::atomic<bool>& bStop, QString* pErr) override;
+    bool setExposure(const align::PosExposure& exp, const std::atomic<bool>& bStop, QString* pErr) override;  // 20261031 ZJH 切曝光与增益：只写相机，不进重连回放副本
+    bool imageSize(const QString& strStation, int* pnWidth, int* pnHeight, const std::atomic<bool>& bStop, QString* pErr) override;  // 20261031 ZJH 取位置工位定位图的宽高，没拍过时问相机并按旋转互换
     // 20261006 ZJH P1-7 定位节点的品种模板（工位定义里的参数 products）非空且没有这个品种的键 → 假；其余（不分品种、节点不在、门关着）→ 真
     bool hasProductTemplate(const QString& strStation, const QString& strMarkNode, int nProduct, const std::atomic<bool>& bStop, QString* pErr) override;
 

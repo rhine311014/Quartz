@@ -24,10 +24,10 @@ struct RunReport;
 // 而「跑通了但判 NG」与「跑通了且合格」的 status 都是 Ok，两者只能靠 bOk 区分；从 items 反推也不行——
 // 图像源这类节点一条检查项都没有。工位线程本来就算出了这个值（拿去推工位结果），顺手存下来，别让 S1-b 半路回头改内核
 struct NodeBrief {
-    QString         strNode;
-    abi::ToolStatus status = abi::ToolStatus::Ok;
-    qint64          nUs = 0;
-    bool            bOk = false;
+    QString         strNode;  // 20261031 ZJH 节点名
+    abi::ToolStatus status = abi::ToolStatus::Ok;  // 20261031 ZJH 本轮的运行状态，缺省按跑通算
+    qint64          nUs = 0;                       // 20261031 ZJH 本节点耗时，单位微秒
+    bool            bOk = false;                   // 20261031 ZJH 本节点自己的判定（合格为真）
     // 20260914 ZJH M0-T2（缺口存档 U-07）：算子这一轮失败的原因，原样来自 NodeReport::strErr
     // （更上游是算子写的 ctx.strError，FlowEngine.cpp 已经存好，只是从前没往界面送）。
     // **尾部追加**，既有字段顺序一个不动。空串 = 没有错误可报（正常跑完，或算子没写原因）。
@@ -44,7 +44,7 @@ struct NodeBrief {
     // 20260928 ZJH ⑤b P3a：逐个检测。nInstances 原样来自 NodeReport（区内节点 = 逐个跑了几个；源 = 找到几个；-1 = 不是逐个的）；
     // nFirstNg = 第一个不合格的个（0 起，从结果表的 <节点>.oks 算；没有 = -1）——卡片写「NG（#3）」。**尾部追加**
     int             nInstances = -1;
-    int             nFirstNg = -1;
+    int             nFirstNg = -1;  // 20261031 ZJH 第一个不合格的个，0 起，没有为 -1
     // 20260928 ZJH ⑤b P5a：原样来自 NodeReport::bCavity（固定穴位模式：卡片、清单写「NG（3 号穴）」）。**尾部追加**
     bool            bCavity = false;
 };
@@ -53,16 +53,16 @@ struct NodeBrief {
 // 它就是本件 NG 的原因，画布卡片、流程清单、窄栏、检查项表、试跑提示一律按不合格（红）摆，不能只有窄栏是红的、卡片是灰的。
 // 「沿用上次」（单跑时别的节点）不在此列：它的 ok 是上一轮留在表里的，这一轮没有新结论——算进来会让单跑一次就把上游染红
 inline bool skippedButNg(abi::ToolStatus status, bool bOk, SkipReason reason) {
-    return status == abi::ToolStatus::Skipped && !bOk && reason != SkipReason::OnlyOther;
+    return status == abi::ToolStatus::Skipped && !bOk && reason != SkipReason::OnlyOther;  // 20261031 ZJH 被引擎跳过、没判合格、又不是「沿用上次」，才算不合格
 }
 
 // 20260903 ZJH 显示包（S1 设计 §5.2）：一次运行给界面看的全部非像素内容。像素不在这里——帧本身随 RunRecord::pFrame 走，
 // 界面直接把 HImage 交给 HALCON 窗口（用户决策 6）。按拓扑序打包，每项带 strNode，界面可按选中节点过滤。
 // 工位线程建、之后只读，所以不加锁；用 shared_ptr<const> 传，桥与节流器零拷贝
 struct DisplayPack {
-    QVector<abi::OverlayItem> overlays;
-    QVector<abi::CheckItem>   items;
-    QVector<NodeBrief>        nodes;
+    QVector<abi::OverlayItem> overlays;  // 20261031 ZJH 各节点的叠加图元，按拓扑序
+    QVector<abi::CheckItem>   items;     // 20261031 ZJH 各节点的检查项，按拓扑序
+    QVector<NodeBrief>        nodes;     // 20261031 ZJH 各节点的简报，按拓扑序
     // 20260904 ZJH 工位结果（终审 I1 收紧）：!bAborted && 各节点 ok 的 AND && (有判定节点 ? 该判定的 ok : true)。
     // 故障维度（bAll）与判据维度（判定）是两条正交的闸门，缺一条就可能把真故障读成合格，理由见 buildDisplayPack
     // 实现（DisplayPack.cpp；20260908 ZJH U1-d 从 StationRunner::runOne 抽出，原位置改调用本函数）

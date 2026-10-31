@@ -43,11 +43,12 @@ struct AsmCompletion {
 // 20261010 ZJH 运行口：中枢要的那一点运行器能力（生产里是 StationRunner，用例里是假的）
 class IAsmRunPort {
 public:
-    virtual ~IAsmRunPort() = default;
-    virtual bool requestRun(const vision::RunRequest& req, vision::RunReplyFn fn, QString* pErr) = 0;
-    virtual void abortRequest(quint64 nReqId) = 0;
+    virtual ~IAsmRunPort() = default;  // 20261031 ZJH 虚析构：经接口指针删除实现时能完整析构
+    virtual bool requestRun(const vision::RunRequest& req, vision::RunReplyFn fn, QString* pErr) = 0;  // 20261031 ZJH 带临时参数请求跑一次工位，回复经 fn 在工位线程送回
+    virtual void abortRequest(quint64 nReqId) = 0;  // 20261031 ZJH 中止指定请求号的那一次运行
 };
 
+// 20261031 ZJH 触发中枢：一个装配工位一个，统管发动作、借用、换品种与完成通知
 class AsmTriggerHub {
 public:
     // 20261010 ZJH pPort 借用（组合根保证活得比中枢久）
@@ -78,12 +79,12 @@ public:
 
     using CompletionFn = std::function<void(const AsmCompletion&)>;
     int addListener(CompletionFn fn);       // 返回登记号
-    void removeListener(int nId);
+    void removeListener(int nId);           // 20261031 ZJH 按登记号注销监听者
     AsmCompletion last() const;             // 最近一次完成
     // 20261011 ZJH Q3-T1：最近成功的复检 / 全流程的残差（最旧在前，最多 kResidualHistory 个；A 面看板的贴合残差散点）
     static constexpr int kResidualHistory = 50;
-    QVector<align::Pose> residualHistory() const;
-    std::shared_ptr<AsmRuntime> runtime() const { return m_pRuntime; }
+    QVector<align::Pose> residualHistory() const;  // 20261031 ZJH 返回残差环的拷贝
+    std::shared_ptr<AsmRuntime> runtime() const { return m_pRuntime; }  // 20261031 ZJH 运行时（共享）
 
 private:
     void onReply(const vision::RunReply& reply);   // 工位线程：整理完成、放开忙、通知监听者
@@ -108,9 +109,9 @@ private:
 // 20261010 ZJH 把一个 StationRunner 包成运行口
 class AsmRunnerPort : public IAsmRunPort {
 public:
-    explicit AsmRunnerPort(vision::StationRunner* pRunner) : m_pRunner(pRunner) {}
-    bool requestRun(const vision::RunRequest& req, vision::RunReplyFn fn, QString* pErr) override;
-    void abortRequest(quint64 nReqId) override;
+    explicit AsmRunnerPort(vision::StationRunner* pRunner) : m_pRunner(pRunner) {}  // 20261031 ZJH pRunner 借用，由组合根保证寿命
+    bool requestRun(const vision::RunRequest& req, vision::RunReplyFn fn, QString* pErr) override;  // 20261031 ZJH 转交运行器的 requestRun
+    void abortRequest(quint64 nReqId) override;  // 20261031 ZJH 转交运行器的中止
 private:
     vision::StationRunner* m_pRunner;   // 借用
 };

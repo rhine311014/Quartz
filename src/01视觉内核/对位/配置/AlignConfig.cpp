@@ -46,6 +46,7 @@ bool isValidDirName(const QString& strName) {
             return false;                                                      // 20261005 ZJH 不合法
         }
     }
+    // 20261031 ZJH 名字以 .old 或 .staging 结尾（不分大小写）
     if (strName.endsWith(QStringLiteral(".old"), Qt::CaseInsensitive) ||
         strName.endsWith(QStringLiteral(".staging"), Qt::CaseInsensitive)) {   // 20261005 ZJH 整套写的旁路后缀：会与别的工位的旁路目录撞名
         return false;                                                         // 20261005 ZJH 不合法
@@ -55,6 +56,7 @@ bool isValidDirName(const QString& strName) {
     if (s_lstReserved.contains(strBase)) {                                    // 20261005 ZJH 命中固定设备名
         return false;                                                         // 20261005 ZJH 不合法
     }
+    // 20261031 ZJH COM1 到 COM9、LPT1 到 LPT9 这类带号的设备名
     if (strBase.size() == 4 && (strBase.startsWith(QStringLiteral("COM")) || strBase.startsWith(QStringLiteral("LPT"))) &&
         strBase.at(3) >= QLatin1Char('1') && strBase.at(3) <= QLatin1Char('9')) {   // 20261005 ZJH COM1..9 / LPT1..9
         return false;                                                         // 20261005 ZJH 不合法
@@ -69,6 +71,7 @@ bool readDir(AlignJsonIn& in, const char* szKey, int* pnOut, QString* pErr) {
         return false;                                            // 20261005 ZJH 类型不对
     }
     if (nValue != 1 && nValue != -1) {                           // 20261005 ZJH 0 无意义、2 不适用于平台轴
+        // 20261031 ZJH 报出路径与读到的值
         return fail(pErr, QCoreApplication::translate("AlignConfig", "%1 只认 +1 / -1（平台轴不能是「不动」），当前 %2")
                               .arg(in.pathOf(QString::fromLatin1(szKey))).arg(nValue));
     }
@@ -139,6 +142,7 @@ bool readPosition(const QJsonObject& o, const QString& strPath, const AlignWorks
     AlignJsonIn in(o, strPath);   // 20261005 ZJH 读取器
     AlignPositionConfig pos;      // 20261005 ZJH 结果
     if (!in.has("index")) {       // 20261005 ZJH 位置号必填：缺了就不知道这一条映射给谁
+        // 20261031 ZJH 报出缺位置号的那一条
         return fail(pErr, QCoreApplication::translate("AlignConfig", "%1 缺 index（位置号）").arg(strPath));
     }
     if (!in.optInt("index", &pos.nIndex, 0, ws.nPositionNum - 1, pErr)) return false;     // 20261005 ZJH 位置号 ∈ [0, N)
@@ -152,7 +156,9 @@ bool readPosition(const QJsonObject& o, const QString& strPath, const AlignWorks
     // 20261005 ZJH 配了节点却没说在哪个工位：装配期就拒（否则运行时这一位置静默不拍）
     const bool bAnyNode = !pos.target.strNode.isEmpty() || !pos.object.strNode.isEmpty() || !pos.calib.strNode.isEmpty()
                           || !pos.virtualObject.strNode.isEmpty();   // 20261006 ZJH P2-3 虚拟对象节点同样要有工位
+    // 20261031 ZJH 有任一 Mark 节点却没写所在工位
     if (bAnyNode && pos.strStation.isEmpty()) {
+        // 20261031 ZJH 报出这一条的路径
         return fail(pErr, QCoreApplication::translate("AlignConfig", "%1 配了定位节点但缺 station（Quartz 工位名）").arg(strPath));
     }
     pos.extra = in.extra();   // 20261005 ZJH 未知键
@@ -172,7 +178,7 @@ QJsonObject positionJson(const AlignPositionConfig& pos) {
     o.insert(QStringLiteral("calib"), markRefJson(pos.calib));       // 20261005 ZJH 标定 Mark
     // 20261006 ZJH P2-3 虚拟对象 Mark：配了才写（没配的位置不多出一个空键，P2-3 之前的方案存一次逐字不变）
     if (!pos.virtualObject.strNode.isEmpty() || pos.virtualObject.nCandidateCount != 0 || !pos.virtualObject.extra.isEmpty()) {
-        o.insert(QStringLiteral("virtualObject"), markRefJson(pos.virtualObject));
+        o.insert(QStringLiteral("virtualObject"), markRefJson(pos.virtualObject));  // 20261031 ZJH 写虚拟对象 Mark
     }
     return o;   // 20261005 ZJH 返回
 }
@@ -281,6 +287,7 @@ bool readMoveLimitAxis(AlignJsonIn& in, const char* szMax, const char* szMin, do
     if (!in.optDouble(szMax, &dMax, pErr)) return false;   // 20261005 ZJH 上限
     if (!in.optDouble(szMin, &dMin, pErr)) return false;   // 20261005 ZJH 下限
     if (!(dMax > dMin)) {                                  // 20261005 ZJH 上限不大于下限：任何移动都会判超限
+        // 20261031 ZJH 报出两个键的路径与各自的值
         return fail(pErr, QCoreApplication::translate("AlignConfig", "%1（%2）必须大于 %3（%4）")
                               .arg(in.pathOf(QString::fromLatin1(szMax))).arg(dMax)
                               .arg(in.pathOf(QString::fromLatin1(szMin))).arg(dMin));
@@ -408,19 +415,23 @@ QJsonObject optionsJson(const AlignPlatformOptions& p) {
 // 位置 ≥ 相机；分离时相机 ≥ 2 且位置 ∈ {4,6,…,16}；不分离时位置 ≤ 8。扩展数范围已在读的时候核过
 bool checkTopology(const AlignWorkstationConfig& ws, const QString& strPath, QString* pErr) {
     if (ws.nPositionNum < ws.nCameraNum) {   // 20261005 ZJH 相机比位置还多
+        // 20261031 ZJH 报出工位路径、位置数与相机数
         return fail(pErr, QCoreApplication::translate("AlignConfig", "%1：位置数 %2 不能少于相机数 %3")
                               .arg(strPath).arg(ws.nPositionNum).arg(ws.nCameraNum));
     }
     if (ws.bTargetObjectSeparate) {   // 20261005 ZJH 目标 / 对象分离
         if (ws.nCameraNum < 2) {      // 20261005 ZJH 分离至少两台相机
+            // 20261031 ZJH 报出工位路径与相机数
             return fail(pErr, QCoreApplication::translate("AlignConfig", "%1：目标 / 对象分离时相机数至少 2，当前 %2")
                                   .arg(strPath).arg(ws.nCameraNum));
         }
         if (ws.nPositionNum < 4 || (ws.nPositionNum % 2) != 0) {   // 20261005 ZJH 分离时位置数只能是 4、6、…、16
+            // 20261031 ZJH 报出工位路径与位置数
             return fail(pErr, QCoreApplication::translate("AlignConfig", "%1：目标 / 对象分离时位置数只能是 4、6、…、16，当前 %2")
                                   .arg(strPath).arg(ws.nPositionNum));
         }
     } else if (ws.nPositionNum > 8) {   // 20261005 ZJH 不分离时位置数 ≤ 8（C-06）
+        // 20261031 ZJH 报出工位路径与位置数
         return fail(pErr, QCoreApplication::translate("AlignConfig", "%1：目标 / 对象不分离时位置数不能超过 8，当前 %2")
                               .arg(strPath).arg(ws.nPositionNum));
     }
@@ -434,6 +445,7 @@ bool readWorkstation(const QJsonObject& o, int nArrayIndex, AlignWorkstationConf
     QString strName;                                   // 20261005 ZJH 工位标识
     if (!in0.optString("name", &strName, pErr)) return false;   // 20261005 ZJH 类型不对
     if (!isValidDirName(strName)) {                    // 20261005 ZJH 它也是运行数据目录名
+        // 20261031 ZJH 名字不合法：报出路径与当前名字，并列出全部规则
         return fail(pErr, QCoreApplication::translate("AlignConfig", "%1.name 不能为空、不能含 \\ / : * ? \" < > | 与首尾空白、不能以「.」开头或结尾、"
                                                                      "不能以 .old / .staging 结尾、不能是 CON / NUL / COM1 这类设备名（它是运行数据目录名），当前「%2」")
                               .arg(strBase, strName));
@@ -469,6 +481,7 @@ bool readWorkstation(const QJsonObject& o, int nArrayIndex, AlignWorkstationConf
         AlignPositionConfig pos;                                                                  // 20261005 ZJH 一条映射
         if (!readPosition(oPos, strPosPath, ws, &pos, pErr)) return false;                        // 20261005 ZJH 读
         if (setIndex.contains(pos.nIndex)) {                                                      // 20261005 ZJH 同一位置号映射两次：取哪条全看遍历顺序
+            // 20261031 ZJH 报出这一条的路径与重复的位置号
             return fail(pErr, QCoreApplication::translate("AlignConfig", "%1：位置号 %2 重复").arg(strPosPath).arg(pos.nIndex));
         }
         setIndex.insert(pos.nIndex);                                                              // 20261005 ZJH 登记
@@ -565,6 +578,7 @@ const AlignPositionConfig* AlignWorkstationConfig::position(int nIndex) const {
     return nullptr;   // 20261005 ZJH 没映射
 }
 
+// 20261031 ZJH 把本工位的通信设置与系统级单位指数组装成 PLC 链路协议层的选项
 BvLinkOptions AlignWorkstationConfig::linkOptions(const AlignSystemConfig& sys) const {
     BvLinkOptions o;                                                   // 20261005 ZJH 从协议层缺省起（等待时长等常量不动）
     o.nBaseAddr = comm.nRegAddress;                                    // 20261005 ZJH 基址 B
@@ -586,23 +600,28 @@ BvLinkOptions AlignWorkstationConfig::linkOptions(const AlignSystemConfig& sys) 
     return o;   // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 本工位的品种总数：大品种数乘小品种数
 int AlignWorkstationConfig::productCount(const AlignSystemConfig& sys) const {
     const int nFa = std::max(1, sys.nMaxFaJobNums);                          // 20261005 ZJH 大品种数至少按 1 计（VBA:54782-54791）
     const int nChd = bProductFaChd ? std::max(1, sys.nMaxChildJobNums) : 1;  // 20261005 ZJH 单层模式小品种按 1 计
     return nFa * nChd;                                                       // 20261005 ZJH 返回品种数（S-CFG-08）
 }
 
+// 20261031 ZJH 列出本工位用到、但当前版本还不支持的功能，每条一句原因，空表表示全部支持
 QStringList AlignWorkstationConfig::unsupportedReasons() const {
     QStringList lst;   // 20261005 ZJH 收集全部原因（一次说全，免得改一条再撞下一条）
     if (platform.eType != PlatformType::XYD) {   // 20261005 ZJH P1 只做 XYD
+        // 20261031 ZJH 报出工位名与平台类型值
         lst << QCoreApplication::translate("AlignConfig", "对位工位 %1：平台类型 %2 不在 P1 范围（只支持 0 = XYD）")
                    .arg(strName).arg(static_cast<int>(platform.eType));
     }
     if (midPlatform.eType != PlatformType::XYD) {   // 20261005 ZJH 中间平台只实现 XYD（UVW 归 P6）
+        // 20261031 ZJH 报出工位名与中间平台类型值
         lst << QCoreApplication::translate("AlignConfig", "对位工位 %1：中间平台类型 %2 不在 P1 范围（只支持 0 = XYD）")
                    .arg(strName).arg(static_cast<int>(midPlatform.eType));
     }
     if (platform.eCam != CamPlatformType::SepFix) {   // 20261005 ZJH P1 只做相机固定
+        // 20261031 ZJH 报出工位名与相机安装方式值
         lst << QCoreApplication::translate("AlignConfig", "对位工位 %1：相机安装方式 %2 不在 P1 范围（只支持 0 = 独立固定）")
                    .arg(strName).arg(static_cast<int>(platform.eCam));
     }
@@ -611,6 +630,7 @@ QStringList AlignWorkstationConfig::unsupportedReasons() const {
     // 20261006 ZJH P2-2a：3v3 / 4v4 / 5v5 已接进引擎；只剩「位置数与分离的组合没有对应的 NvsN」（BV 分派 default 返回 FALSE，
     // 如不分离 6..8 位、分离 12..16 位）仍不支持——BV 在这种工位上每次对位都失败
     if (nPairs < 1) {
+        // 20261031 ZJH 报出工位名、位置数与是否分离
         lst << QCoreApplication::translate("AlignConfig", "对位工位 %1：位置数 %2（%3）没有对应的对位方式（只有每侧 1..5 个点的 1v1…5v5）")
                    .arg(strName).arg(nPositionNum)
                    .arg(bTargetObjectSeparate ? QCoreApplication::translate("AlignConfig", "目标对象分离")
@@ -618,7 +638,9 @@ QStringList AlignWorkstationConfig::unsupportedReasons() const {
     }
     // 20261005 ZJH P1 的 PLC 协议：基恩士上位链路 65（网口）/ 62（串口）、三菱 MC 3E 二进制 34（网口）/ 36（UDP）/ 64（基恩士走 MC）
     const int nProto = comm.nProtocol;   // 20261005 ZJH 协议号
+    // 20261031 ZJH 协议号不在支持的五种之内
     if (nProto != 65 && nProto != 62 && nProto != 34 && nProto != 36 && nProto != 64) {
+        // 20261031 ZJH 报出工位名与协议号
         lst << QCoreApplication::translate("AlignConfig", "对位工位 %1：PLC 协议号 %2 不在 P1 范围（只支持 62 / 65 / 34 / 36 / 64）")
                    .arg(strName).arg(nProto);
     }
@@ -631,6 +653,7 @@ QStringList AlignWorkstationConfig::unsupportedReasons() const {
 
 bool AlignConfig::fromJson(const QJsonObject& o, AlignConfig* pOut, QString* pErr) {
     if (pOut == nullptr) {   // 20261005 ZJH 防御：调用方写错
+        // 20261031 ZJH 输出指针为空时直接报错
         return fail(pErr, QCoreApplication::translate("AlignConfig", "AlignConfig::fromJson：输出指针为空"));
     }
     AlignConfig cfg;          // 20261005 ZJH 先在局部读，全部合法才整体改写 *pOut
@@ -641,6 +664,7 @@ bool AlignConfig::fromJson(const QJsonObject& o, AlignConfig* pOut, QString* pEr
     AlignJsonIn in(o, QStringLiteral("align"));   // 20261005 ZJH 顶层读取器
     if (!in.optInt("version", &cfg.nVersion, 1, 1000000, pErr)) return false;   // 20261005 ZJH 段格式版本（缺键按 1）
     if (cfg.nVersion > kAlignConfigVersion) {   // 20261005 ZJH 比本程序新：新语义会被静默丢掉照跑，必须拒绝（同 FileFormat 的规矩）
+        // 20261031 ZJH 报出段版本与本程序认得的版本
         return fail(pErr, QCoreApplication::translate("AlignConfig", "align 段的格式版本 %1 比本程序认得的 %2 新，请用更新版本的程序打开")
                               .arg(cfg.nVersion).arg(kAlignConfigVersion));
     }
@@ -650,6 +674,7 @@ bool AlignConfig::fromJson(const QJsonObject& o, AlignConfig* pOut, QString* pEr
     QJsonArray arrWs;                                                // 20261005 ZJH 工位数组
     if (!in.optArray("workstations", &arrWs, nullptr, pErr)) return false;   // 20261005 ZJH 取数组
     if (arrWs.size() > kAlignMaxWorkstations) {                      // 20261005 ZJH 每系统平台 ≤ 6（S-CFG-09）
+        // 20261031 ZJH 报出上限与实际工位数
         return fail(pErr, QCoreApplication::translate("AlignConfig", "align.workstations 最多 %1 个工位，当前 %2")
                               .arg(kAlignMaxWorkstations).arg(arrWs.size()));
     }
@@ -663,9 +688,11 @@ bool AlignConfig::fromJson(const QJsonObject& o, AlignConfig* pOut, QString* pEr
         if (!readWorkstation(oWs, i, &ws, pErr)) return false;                               // 20261005 ZJH 读
         const QString strKey = ws.strName.toLower();                                         // 20261005 ZJH 查重键
         if (setNames.contains(strKey)) {   // 20261005 ZJH 重名：两个工位会写进同一个运行数据目录
+            // 20261031 ZJH 报出重名的工位
             return fail(pErr, QCoreApplication::translate("AlignConfig", "align.workstations 里工位名重复（不分大小写）：%1").arg(ws.strName));
         }
         if (setBvIndex.contains(ws.nBvIndex)) {   // 20261005 ZJH 同一个 WS<g> 配两次
+            // 20261031 ZJH 报出重复的序号与工位名
             return fail(pErr, QCoreApplication::translate("AlignConfig", "align.workstations 里 bvIndex 重复：%1（工位 %2）")
                                   .arg(ws.nBvIndex).arg(ws.strName));
         }
@@ -678,6 +705,7 @@ bool AlignConfig::fromJson(const QJsonObject& o, AlignConfig* pOut, QString* pEr
     return true;              // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 把对位配置写成方案 JSON 的 align 段，什么都没配时写空对象
 QJsonObject AlignConfig::toJson() const {
     const QJsonObject oSys = systemJson(system);   // 20261005 ZJH 系统级
     // 20261005 ZJH 与 fromJson(空对象) 对称：什么都没配时写空对象，方案据此不写 align 段
@@ -695,6 +723,7 @@ QJsonObject AlignConfig::toJson() const {
     return o;   // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 按名字找工位，不分大小写，找不到返回空指针
 const AlignWorkstationConfig* AlignConfig::workstation(const QString& strName) const {
     for (const AlignWorkstationConfig& ws : vecWorkstations) {                // 20261005 ZJH 线性找（≤ 6 个）
         if (ws.strName.compare(strName, Qt::CaseInsensitive) == 0) {          // 20261005 ZJH 不分大小写
@@ -704,13 +733,16 @@ const AlignWorkstationConfig* AlignConfig::workstation(const QString& strName) c
     return nullptr;   // 20261005 ZJH 没有
 }
 
+// 20261031 ZJH 核对各工位引用的 PLC 通道与 Mark 节点在方案里都存在，第一处对不上就返回假并说原因
 bool AlignConfig::checkReferences(const QHash<QString, QSet<QString>>& mapStationNodes, const QSet<QString>& setChannels,
                                   QString* pErr) const {
     for (const AlignWorkstationConfig& ws : vecWorkstations) {   // 20261005 ZJH 逐个工位
         if (ws.comm.strChannel.isEmpty()) {                      // 20261005 ZJH 没配通道：引擎起不来
+            // 20261031 ZJH 报出工位名
             return fail(pErr, QCoreApplication::translate("AlignConfig", "对位工位 %1 没有配 PLC 通道（comm.channel）").arg(ws.strName));
         }
         if (!setChannels.contains(ws.comm.strChannel)) {         // 20261005 ZJH 通道名对不上方案 comm 段
+            // 20261031 ZJH 报出工位名与引用的通道名
             return fail(pErr, QCoreApplication::translate("AlignConfig", "对位工位 %1 引用的 PLC 通道「%2」在方案的 comm 段里不存在")
                                   .arg(ws.strName, ws.comm.strChannel));
         }
@@ -723,10 +755,12 @@ bool AlignConfig::checkReferences(const QHash<QString, QSet<QString>>& mapStatio
                 }
                 const auto it = mapStationNodes.constFind(pos.strStation);             // 20261005 ZJH 找工位
                 if (it == mapStationNodes.constEnd()) {                                // 20261005 ZJH 工位不存在（被改名 / 删除）
+                    // 20261031 ZJH 报出工位、位置、Mark 类别、节点与工位名
                     return fail(pErr, QCoreApplication::translate("AlignConfig", "对位工位 %1 位置 %2 的%3节点「%4」所在的工位「%5」在方案里不存在")
                                           .arg(ws.strName).arg(pos.nIndex).arg(roleName(nRole), strNode, pos.strStation));
                 }
                 if (!it.value().contains(strNode)) {                                   // 20261005 ZJH 节点不存在
+                    // 20261031 ZJH 报出工位、位置、Mark 类别、节点与工位名
                     return fail(pErr, QCoreApplication::translate("AlignConfig", "对位工位 %1 位置 %2 的%3节点「%4」在工位「%5」里不存在")
                                           .arg(ws.strName).arg(pos.nIndex).arg(roleName(nRole), strNode, pos.strStation));
                 }
@@ -736,6 +770,7 @@ bool AlignConfig::checkReferences(const QHash<QString, QSet<QString>>& mapStatio
     return true;   // 20261005 ZJH 全部引用都对得上
 }
 
+// 20261031 ZJH 两两检查同一 PLC 上各工位的寄存器块与临时区是否互相踩到，返回告警文字表
 QStringList AlignConfig::overlapWarnings(const QStringList& lstEndpointKeys) const {
     QStringList lst;                                   // 20261005 ZJH 告警表
     const int nCount = static_cast<int>(vecWorkstations.size());   // 20261005 ZJH 工位数
@@ -758,17 +793,20 @@ QStringList AlignConfig::overlapWarnings(const QStringList& lstEndpointKeys) con
             const int nBb = b.comm.nRegAddress;        // 20261005 ZJH b 的基址
             // 20261005 ZJH 基址块重叠（无向：只在 i<j 时报一次）
             if (i < j && nBa < nBb + kBvMinStationWords && nBb < nBa + kBvMinStationWords) {
+                // 20261031 ZJH 报出两个工位名与各自的基址块范围
                 lst << QCoreApplication::translate("AlignConfig", "对位工位 %1 与 %2 的寄存器基址块重叠：[%3, %4) 与 [%5, %6)")
                            .arg(a.strName, b.strName).arg(nBa).arg(nBa + kBvMinStationWords).arg(nBb).arg(nBb + kBvMinStationWords);
             }
             // 20261005 ZJH a 的临时区 T 落进 b 的基址块（样例 WS0 T=200 与 WS1 B=200，07-Q-03）
             const int nTa = a.comm.areas.nTempAddr;    // 20261005 ZJH a 的临时区
-            if (nTa >= nBb && nTa < nBb + kBvMinStationWords) {
+            if (nTa >= nBb && nTa < nBb + kBvMinStationWords) {  // 20261031 ZJH a 的临时区地址在 b 的基址块范围内
+                // 20261031 ZJH 报出 a 的临时区与 b 的基址块范围
                 lst << QCoreApplication::translate("AlignConfig", "对位工位 %1 的临时区 %2 落在工位 %3 的基址块 [%4, %5) 里")
                            .arg(a.strName).arg(nTa).arg(b.strName).arg(nBb).arg(nBb + kBvMinStationWords);
             }
             // 20261005 ZJH 两个工位共用同一个临时区（样例 WS1 / WS2 都是 1000，07-Q-03；可能是有意的跨工位传数，只提示）
             if (i < j && nTa == b.comm.areas.nTempAddr) {
+                // 20261031 ZJH 报出两个工位名与共用的临时区地址
                 lst << QCoreApplication::translate("AlignConfig", "对位工位 %1 与 %2 共用临时区 %3").arg(a.strName, b.strName).arg(nTa);
             }
         }

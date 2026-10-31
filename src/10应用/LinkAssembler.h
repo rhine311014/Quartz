@@ -43,12 +43,13 @@
 
 namespace quartz::app {
 
+// 20261031 ZJH 主从接线：把方案的 link 段变成链路、执行器、件号源与汇总等活对象，单机什么都不建
 class LinkAssembler {
 public:
-    LinkAssembler();
-    ~LinkAssembler();
-    LinkAssembler(const LinkAssembler&) = delete;
-    LinkAssembler& operator=(const LinkAssembler&) = delete;
+    LinkAssembler();  // 20261031 ZJH 空的，build 时才按方案建
+    ~LinkAssembler();  // 20261031 ZJH 停链路、拆执行器
+    LinkAssembler(const LinkAssembler&) = delete;  // 20261031 ZJH 持有线程与回调，不许拷贝
+    LinkAssembler& operator=(const LinkAssembler&) = delete;  // 20261031 ZJH 同上，不许拷贝赋值
 
     // 20260914 ZJH 按方案的 link 段装配。装配器必须**已经 build 过**——本机工位的运行实例
     // 要从它那里取。失败时内部回到「什么都没建」的状态，与 SolutionAssembler 的回滚同款
@@ -57,7 +58,7 @@ public:
     // 20261019 ZJH Q13f 评审 B-I2：bOpenStations = 起完就开从机的工位门（缺省；无头、用例）。产线起线（lineStart）传假、全部起来之后再 openStations()——
     // 门在装配器、装配工位、对位起来之前就开，主机的触发、改参会派到正在起（起不来时正在停）的工位上
     bool start(QString* pErr, bool bOpenStations = true);
-    void stop();
+    void stop();  // 20261031 ZJH 停链路线程与件号源，幂等
     // ======================= 20261018 ZJH Q13f-T3（设计 2026-10-18-quartz-q13f-master-slave-design R1、R2）=======================
     // 【从机侧】链路随装配起、随拆停：build() 之后调——起链路线程（监听），工位门关着（起线 start() 才开）。主机 / 单机什么都不做、回真。
     // 已经在跑的不重起（幂等）
@@ -89,9 +90,9 @@ public:
     // 20260914 ZJH 本机工位发布记录时，由组合根在扇出链上调进来。**任意线程**
     void onRecord(const vision::RunRecord& rec);
 
-    link::LinkRole          role() const { return m_cfg.role; }
-    const link::LinkConfig& config() const { return m_cfg; }
-    bool                    isActive() const { return m_cfg.role != link::LinkRole::Standalone; }
+    link::LinkRole          role() const { return m_cfg.role; }  // 20261031 ZJH 本机角色：主机、从机或单机
+    const link::LinkConfig& config() const { return m_cfg; }     // 20261031 ZJH 当前装配用的 link 段配置
+    bool                    isActive() const { return m_cfg.role != link::LinkRole::Standalone; }  // 20261031 ZJH 不是单机才算主从在用
     // 20261015 ZJH Q13a 评审 A-I1：【主机侧】有没有派给从机的工位——本机零工位、工位全派给从机的纯主机，装配器里一个工位都没有，
     // 产线运行时要据此判「有工位」（否则停在未装配、整条主从线起不来）。从机 / 单机恒假
     bool                    hasRemoteStations() const;
@@ -107,20 +108,20 @@ public:
     //   ③ 回调里**别做耗时的事**——它跑在链路线程上，堵住了心跳就跟着晚。
     //      界面那边照 `SignalBridge` / `AlarmBridge` 的老路子转投主线程即可（那一半归界面线）。
     using LinkStateFn = std::function<void(const QString& strLink, link::SessionState state)>;
-    void setLinkStateFn(LinkStateFn fn) { m_linkStateFn = std::move(fn); }
+    void setLinkStateFn(LinkStateFn fn) { m_linkStateFn = std::move(fn); }  // 20261031 ZJH start 之前接上
 
     // 20260914 ZJH 件号错位。**这是本模块最要紧的一条推送**：件号一旦错位，每条记录看着
     // 都正常、汇总照样凑齐，只是凑的是别的件的数据——它能安安静静流一整班。
     // bAligned=false 是出事，true 是复位对齐之后恢复
     using PartAlignFn = std::function<void(const QString& strStation, bool bAligned, const QString& strWhy)>;
-    void setPartAlignFn(PartAlignFn fn) { m_partAlignFn = std::move(fn); }
+    void setPartAlignFn(PartAlignFn fn) { m_partAlignFn = std::move(fn); }  // 20261031 ZJH start 之前接上
 
     // 20260914 ZJH HC10：**两台机方案不一致**。bMatched=false 是出事（从机跑的不是主机以为的
     // 那份方案，那一站的记录从此被丢弃、汇总按缺席判），true 是从机换回同一份之后恢复。
     // 与件号错位不同，这条**不需要人工复位**：恢复的依据是从机报上来的指纹本身变了，
     // 没有任何故障被抹平。任意线程（收心跳/收记录的那条链路线程）
     using FlowMatchFn = std::function<void(const QString& strStation, bool bMatched, const QString& strWhy)>;
-    void setFlowMatchFn(FlowMatchFn fn) { m_flowMatchFn = std::move(fn); }
+    void setFlowMatchFn(FlowMatchFn fn) { m_flowMatchFn = std::move(fn); }  // 20261031 ZJH start 之前接上
 
     // 20260914 ZJH 主机侧：全线判定出来时回调。**在汇总线程上被调**（谁 tick 谁的线程），
     // 界面那边必须像 SignalBridge 那样转投主线程，不能直接动部件。
@@ -128,7 +129,7 @@ public:
     // 一件的全线结论是这一整套的最终产物，算出来却谁也看不见是不可接受的
     void setVerdictSink(link::PartAggregator::VerdictFn fn);
 
-    link::IStationExecutor* executor(const QString& strStation);
+    link::IStationExecutor* executor(const QString& strStation);  // 20261031 ZJH 按工位名取执行器，没有返回空
 
     // ================= 20260922 ZJH 配方层 P4：从机跟着主机换配方 =================
     // 用户 09-22 追加的要求：「**从机也要用配方切换**」。
@@ -149,7 +150,7 @@ public:
     // 与 `LocalExecutor::FlowApplyFn` 同一个签名，build() 时逐个装到各工位的 LocalExecutor 上。
     // **必须在 build() 之前调**：build() 才是把它装下去的时刻
     using FlowApplyFn = link::LocalExecutor::FlowApplyFn;
-    void setFlowApply(FlowApplyFn fn) { m_fnFlowApply = std::move(fn); }
+    void setFlowApply(FlowApplyFn fn) { m_fnFlowApply = std::move(fn); }  // 20261031 ZJH build 之前接上
 
     // 20260922 ZJH 【主机侧】把当前方案里**每个远程工位**的流程推给对应从机。
     // 换配方成功之后调一次，从机上线那一刻也调一次（新连上来的从机要立刻对齐）。
@@ -170,8 +171,8 @@ public:
     void requestFlowPush();
     // 20261015 ZJH 上线补推失败（PLC 算子不许下放、参数规格不兼容、链路断）：那一站还在按旧配方跑——组合根进报警台账（主线程调）
     using FlowPushFailedFn = std::function<void(const QString& strStation, const QString& strWhy)>;
-    void setFlowPushFailedFn(FlowPushFailedFn fn) { m_fnFlowPushFailed = std::move(fn); }
-    int  flowSwitchGraceMs() const { return m_nFlowSwitchGraceMs; }
+    void setFlowPushFailedFn(FlowPushFailedFn fn) { m_fnFlowPushFailed = std::move(fn); }  // 20261031 ZJH 主线程上接
+    int  flowSwitchGraceMs() const { return m_nFlowSwitchGraceMs; }                        // 20261031 ZJH 换型窗口长度（毫秒）
     // ============================================================================
     QStringList             executorNames() const;
     // 20260914 ZJH 诊断用：每条链路当前在不在线。界面的「从机离线」红点靠它
@@ -199,12 +200,13 @@ public:
     // 以及从机报的产线变成连续运行的那一拍（见 .cpp 的 onSlaveHeartbeat）。偏差超限时照旧绝不自动重发
     void realignParts();
 
+    // 20261031 ZJH 件号对齐的累计统计
     struct PartAlignStats {
         quint64 nBasesSent   = 0;   // 发出去过几次对齐
         quint64 nDriftAlarms = 0;   // 偏差超限报过几次警
         quint64 nMisaligned  = 0;   // 当前有几个工位处在失准状态
     };
-    PartAlignStats alignStats() const;
+    PartAlignStats alignStats() const;  // 20261031 ZJH 件号对齐统计的快照，任意线程
     // 20260914 ZJH 这个工位的件号现在可不可信。失准之后**照常收结果**（不擅自改判定语义），
     // 但这个标志与告警日志会让人知道那一段的数据是可疑的
     bool partAligned(const QString& strStation) const;
@@ -216,7 +218,7 @@ public:
         quint64 nMismatched         = 0;   // 当前有几个远程工位不可信（方案或规格任一不一致）
         quint64 nStaleRecords       = 0;   // 被丢掉的记录条数（两种原因合计）
     };
-    FlowMatchStats flowStats() const;
+    FlowMatchStats flowStats() const;      // 20261031 ZJH 方案一致性统计的快照，任意线程
     // 20260914 ZJH 这个远程工位跑的是不是主机以为的那份方案、**而且**算子参数规格也一致。
     // 两者任一不成立都为假——对界面来说是同一件事：这一站的结果现在不可信。不是远程工位 ⇒ 恒真
     bool flowMatched(const QString& strStation) const;
@@ -240,10 +242,10 @@ public:
     };
     bool      lineHeld() const { return m_bHeld.load(); }   // 任意线程
     QString   holdReason() const;                           // 当前全部原因，一句话
-    HoldStats holdStats() const;
+    HoldStats holdStats() const;  // 20261031 ZJH 停线统计的快照
     // 20260914 ZJH 停线 / 放行时推。任意线程（收心跳的链路线程、件号源线程、调 resetLine 的那条线程）
     using LineHoldFn = std::function<void(bool bHeld, const QString& strWhy)>;
-    void setLineHoldFn(LineHoldFn fn) { m_lineHoldFn = std::move(fn); }
+    void setLineHoldFn(LineHoldFn fn) { m_lineHoldFn = std::move(fn); }  // 20261031 ZJH start 之前接上
     // ======================= 20261018 ZJH Q13f-T4（设计 2026-10-18-quartz-q13f-master-slave-design R5–R7、R9）=======================
     // 【主机侧】从机最近一份心跳里的产线状态。老版本从机不带、离线、刚上线还没心跳 = 不知道
     struct SlaveLine {
@@ -275,9 +277,9 @@ public:
     bool resetLine(QString* pErr);
 
 private:
-    void clearAll();
-    bool buildMaster(const vision::Solution& solution, SolutionAssembler& assembler, QString* pErr);
-    bool buildSlave(const vision::Solution& solution, SolutionAssembler& assembler, QString* pErr);
+    void clearAll();  // 20261031 ZJH 拆掉本代建的全部对象，回到什么都没建
+    bool buildMaster(const vision::Solution& solution, SolutionAssembler& assembler, QString* pErr);  // 20261031 ZJH 主机侧装配：远程执行器、链路、件号源与汇总
+    bool buildSlave(const vision::Solution& solution, SolutionAssembler& assembler, QString* pErr);   // 20261031 ZJH 从机侧装配：本机执行器、代理与发号器
     // 20260914 ZJH 本机工位建一个 LocalExecutor 并登记。两侧共用：主机的本机工位与
     // 从机的本机工位走的是同一段代码，这正是 T5 那个接口存在的意义
     bool addLocalStation(const vision::StationDef& def, SolutionAssembler& assembler, QString* pErr);
@@ -285,12 +287,12 @@ private:
     // 20260914 ZJH 一条链路连着的全部东西。远程执行器与对时都归它，因为它们的
     // `dispatch`/`tick` 必须跑在那条链路自己的线程上
     struct LinkSlot {
-        QString                                        strName;
+        QString                                        strName;  // 20261031 ZJH 链路名
         // 20260914 ZJH HC9：上一拍看到的状态，用来认出「刚上线」这个瞬间——
         // 那是唯一一处自动发件号对齐的地方
         link::SessionState                             lastState = link::SessionState::Offline;
-        std::unique_ptr<link::LinkWorker>              pWorker;
-        std::unique_ptr<link::TimeSync>                pTimeSync;
+        std::unique_ptr<link::LinkWorker>              pWorker;      // 20261031 ZJH 这条链路的收发线程
+        std::unique_ptr<link::TimeSync>                pTimeSync;    // 20261031 ZJH 这条链路的对时
         std::vector<link::RemoteExecutor*>             vecRemotes;   // 指向 m_vecExecutors 里的那些
         // 20261018 ZJH Q13f-T4：从机回来的应答里最大的序号（链路线程写；链路状态一变清零——新会话序号从头数）。
         // 主机停线前发 Stop 要等它追上 Stop 那一帧的序号：链路关连接用 abort，对端还没读走的数据会被 RST 冲掉
@@ -309,13 +311,13 @@ private:
     static void logVerdict(const link::PartVerdict& v);
     class PartWorker;   // 件号源自己那条线程，定义在 .cpp 里
 
-    link::LinkConfig                                    m_cfg;
-    std::unique_ptr<link::PartAggregator>               m_pAggregator;
-    std::unique_ptr<link::PlcPartSource>                m_pPartSource;
-    std::unique_ptr<foundation::WorkerHost>             m_pPartHost;
+    link::LinkConfig                                    m_cfg;  // 20261031 ZJH 本代方案的 link 段
+    std::unique_ptr<link::PartAggregator>               m_pAggregator;  // 20261031 ZJH 主机侧的件号汇总
+    std::unique_ptr<link::PlcPartSource>                m_pPartSource;  // 20261031 ZJH 主机侧的 PLC 件号源
+    std::unique_ptr<foundation::WorkerHost>             m_pPartHost;    // 20261031 ZJH 件号源所在的线程宿主
     // 20260914 ZJH 主机驱动型工位（触发模式是 Software / Comm 的那些），本机与远程都在里面
     std::vector<link::IStationExecutor*>                m_vecMasterDriven;
-    std::atomic<quint64>                                m_nTriggerFailures{0};
+    std::atomic<quint64>                                m_nTriggerFailures{0};  // 20261031 ZJH 触发失败累计次数
 
     // ---- HC9：硬触发件号对齐 ----
     void onSlaveHeartbeat(LinkSlot* pSlot, const link::HeartbeatMsg& hb);   // 20261019 ZJH Q13f 评审：带链路槽（件号基准认这条链路的上升沿）
@@ -334,7 +336,7 @@ private:
     QHash<QString, qint64>                              m_mapLastStartUs;  // 20261018 ZJH 链路名 → 上次对账发 Start 的时刻（主线程）
     SlaveLineFn                                         m_fnSlaveLine;     // 20261018 ZJH 见 setSlaveLineFn
     int                                                 m_nStartRetryMs = 2000;   // 20261018 ZJH 见 setStartRetryMs
-    void sendPartBase(const QString& strStation, quint64 nNextPartNo);
+    void sendPartBase(const QString& strStation, quint64 nNextPartNo);            // 20261031 ZJH 给一个工位发件号对齐基准
     // ---- HC10：方案版本戳 ----
     // 20260914 ZJH 从机报来（心跳或记录上）某工位的方案指纹，与主机自己那份比，
     // 只在**变化**时记日志与推送——一个工位只报一次，直到它变回来
@@ -354,8 +356,8 @@ private:
     // 各自只在**变化**时报；推给界面的 bMatched 是**合起来**的结论（两者都一致才为真），
     // 否则一边恢复了、另一边还坏着，界面会先看到一句「恢复」
     enum class TrustKind { Flow, Spec };
-    void noteTrust(const QString& strStation, const QString& strLink, TrustKind kind, bool bMatched, const QString& strDetail);
-    bool stationTrustedLocked(const QString& strStation) const;
+    void noteTrust(const QString& strStation, const QString& strLink, TrustKind kind, bool bMatched, const QString& strDetail);  // 20261031 ZJH 记一次可信与否的变化，变了才报
+    bool stationTrustedLocked(const QString& strStation) const;  // 20261031 ZJH 这个工位此刻可不可信，调用方已持锁
     // 20260914 ZJH 主机侧：本机装着的每个算子的参数签名表（装配期从算子表算一次，之后只读）
     link::ToolSpecMap                                   m_mapLocalToolSpecs;
     // 20260914 ZJH 主机侧：远程工位 → 它的流程用到的算子类型（只比交集）
@@ -369,15 +371,15 @@ private:
     void addHoldReason(const QString& strKey, const QString& strWhy, bool bForce = false);
     // 20260914 ZJH 只清原因，**不放行**——放行只走 resetLine
     void dropHoldReason(const QString& strKey);
-    QString joinHoldReasonsLocked() const;
+    QString joinHoldReasonsLocked() const;  // 20261031 ZJH 拼全部停线原因，调用方已持锁
     // 20260914 ZJH 件号源线程上每拍调一次：有待写的停线信号就写给 PLC。写失败下一拍重试并计数
     void flushHoldOutput();
-    mutable QMutex                                      m_holdMutex;
-    QHash<QString, QString>                             m_mapHoldReasons;
-    std::atomic<bool>                                   m_bHeld{false};
+    mutable QMutex                                      m_holdMutex;               // 20261031 ZJH 护停线原因与统计
+    QHash<QString, QString>                             m_mapHoldReasons;          // 20261031 ZJH 原因键到原因文字
+    std::atomic<bool>                                   m_bHeld{false};            // 20261031 ZJH 此刻停没停线
     std::atomic<int>                                    m_nHoldOutputPending{0};   // 0 无 / 1 写停 / 2 写行
-    HoldStats                                           m_holdStats;
-    LineHoldFn                                          m_lineHoldFn;
+    HoldStats                                           m_holdStats;               // 20261031 ZJH 停线统计
+    LineHoldFn                                          m_lineHoldFn;              // 20261031 ZJH 停线推送回调
     comm::CommPool*                                     m_pCommPool = nullptr;     // 归 SolutionAssembler 所有，与件号源同一条借用关系
     // 20260914 ZJH 主机侧：工位 → 主机方案里这一站的指纹。装配期写、之后只读，不用锁
     QHash<QString, quint32>                             m_mapFlowExpected;
@@ -398,8 +400,8 @@ private:
     int                                                 m_nFlowSwitchGraceMs = 20000;   // 20260922 ZJH 见 setFlowSwitchGraceMs
     // 20260914 ZJH 主机侧：远程工位 → 现在跑的是不是同一份。受 m_alignMutex 保护
     QHash<QString, bool>                                m_mapFlowMatched;
-    FlowMatchStats                                      m_flowStats;
-    FlowMatchFn                                         m_flowMatchFn;
+    FlowMatchStats                                      m_flowStats;                    // 20261031 ZJH 方案一致性统计
+    FlowMatchFn                                         m_flowMatchFn;                  // 20261031 ZJH 方案一致性推送回调
     // 20260914 ZJH 从机侧：相机名 → 发号器。按**相机**分而不是按工位——一次触发一件，
     // 一台相机喂几个工位时那几个工位拿同一个号
     QHash<QString, std::shared_ptr<link::PartSequencer>> m_mapSequencers;
@@ -407,11 +409,11 @@ private:
     QHash<QString, QStringList>                         m_mapStationCameras;
     // 20260914 ZJH 主机侧：哪些工位要盯件号（硬触发的远程工位），以及它们现在准不准
     QHash<QString, bool>                                m_mapPartAligned;
-    mutable QMutex                                      m_alignMutex;
-    PartAlignStats                                      m_alignStats;
-    std::atomic<quint64>                                m_nCurrentPartNo{0};
-    LinkStateFn                                         m_linkStateFn;
-    PartAlignFn                                         m_partAlignFn;
+    mutable QMutex                                      m_alignMutex;  // 20261031 ZJH 护件号对齐与一致性的几张表
+    PartAlignStats                                      m_alignStats;  // 20261031 ZJH 件号对齐统计
+    std::atomic<quint64>                                m_nCurrentPartNo{0};  // 20261031 ZJH 主机侧最近一个件号
+    LinkStateFn                                         m_linkStateFn;        // 20261031 ZJH 链路状态推送回调
+    PartAlignFn                                         m_partAlignFn;   // 20261031 ZJH 件号错位推送回调
     std::unique_ptr<link::SlaveAgent>                   m_pAgent;        // 只有从机侧有
     // ---- 20261018 ZJH Q13f-T3：从机侧跨重装保留的东西（不随 clearAll 清）----
     ControlFn                                           m_fnControl;     // 20261018 ZJH 主机的 Control 怎么办（见 setControl）
@@ -420,13 +422,13 @@ private:
     int                                                 m_nLineCode = 0;            // 20261018 ZJH 状态码
     quint16                                             m_nLineBits = 0;            // 20261018 ZJH 状态位
     QString                                             m_strLineError;             // 20261018 ZJH 出错原因
-    std::vector<std::unique_ptr<link::IStationExecutor>> m_vecExecutors;
+    std::vector<std::unique_ptr<link::IStationExecutor>> m_vecExecutors;            // 20261031 ZJH 全部执行器，本机与远程都在
     QHash<QString, link::IStationExecutor*>             m_mapExecutors;  // 工位名 → 执行器
     // 20260914 ZJH 本机那些单独再存一份：onRecord 要把记录喂回给它们，而那是
     // LocalExecutor 才有的入口。另存一张表比 dynamic_cast 便宜，也少一处要想「这是不是本机的」
     QHash<QString, link::LocalExecutor*>               m_mapLocals;
-    std::vector<std::unique_ptr<LinkSlot>>              m_vecLinks;
-    bool                                                m_bStarted = false;
+    std::vector<std::unique_ptr<LinkSlot>>              m_vecLinks;  // 20261031 ZJH 本代的全部链路槽
+    bool                                                m_bStarted = false;  // 20261031 ZJH 起了没有
     // 20261019 ZJH Q13f 评审 A-C1 / B-C2：【主机侧】对账开着没有——起线开；发过 Stop、停链路、重装就关，直到下一次 start()。
     // 不能只看 m_bStarted：优雅停止等动作的那几秒链路还在、m_bStarted 还真，从机停下报就绪就又被对账拉起来
     bool                                                m_bReconcile = false;

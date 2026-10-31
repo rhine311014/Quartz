@@ -21,13 +21,14 @@
 #include <memory>
 
 namespace quartz::vision {
-class Solution;
+class Solution;  // 20261031 ZJH 方案（前置声明，本头只存引用）
 }
 namespace quartz::app {
 
-class AssemblyAssembler;
-class SolutionAssembler;
+class AssemblyAssembler;  // 20261031 ZJH 装配组合根（前置声明，本头只存指针）
+class SolutionAssembler;  // 20261031 ZJH 装配器（前置声明，本头只存引用）
 
+// 20261031 ZJH 精度体检的组合根接线：给页面钩子与作业钩子，拆工位前先停体检
 class PrecisionWiring {
 public:
     // 20261012 ZJH 参数: sa - 装配器（活得比本对象久）；pAsm - 装配组合根（可空：没有装配工位的程序）；sol - 方案（界面线程读）；

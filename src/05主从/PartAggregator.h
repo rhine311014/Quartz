@@ -50,6 +50,7 @@ enum class MissingPolicy {
     MissingIsIgnored,
 };
 
+// 20261031 ZJH 一件的全线判定，经回调交给下游
 struct PartVerdict {
     quint64     nPartKey  = 0;      // 件号；卷材时是段序号。本类不解释它的含义
     bool        bOk       = false;  // 全线判定
@@ -61,17 +62,20 @@ struct PartVerdict {
     qint64      nSpanUs   = 0;      // 第一条到出判定的跨度（20261029 ZJH 审核 S4：两端都是主机时钟，不再混从机时钟）
 };
 
+// 20261031 ZJH 件号汇总：按件号把各工位的结果凑齐，凑齐或超时时出一个全线判定
 class PartAggregator {
 public:
+    // 20261031 ZJH 汇总参数
     struct Config {
         QStringList   lstStations;                          // 参与汇总的工位，顺序即报告顺序
         int           nTimeoutMs  = 2000;                   // 汇总窗口（架构文档 §8.6 的缺省）
-        MissingPolicy missing     = MissingPolicy::MissingIsNg;
+        MissingPolicy missing     = MissingPolicy::MissingIsNg;  // 20261031 ZJH 缺席工位按什么处理，缺省判不合格
         // 20260913 ZJH 待汇总件数上界。一个工位卡死之后它那一路的件永远凑不齐，
         // 无界的话内存就一直涨——与本项目其它每一跳一样，这里也必须有界
         int           nMaxPending = 256;
     };
 
+    // 20261031 ZJH 汇总的累计计数，排查用
     struct Stats {
         quint64 nParts     = 0;   // 见过多少个不同的件
         quint64 nComplete  = 0;   // 凑齐出的判定
@@ -79,12 +83,12 @@ public:
         quint64 nLate      = 0;   // 判定发出之后才到的记录——迟到率高说明窗口配短了
         quint64 nEvicted   = 0;   // 因为待汇总表满而被提前结算的件
         quint64 nNoPartNo  = 0;   // 件号为 0（未知）的记录，不进汇总
-        int     nPeakPending = 0;
+        int     nPeakPending = 0;  // 20261031 ZJH 待汇总件数出现过的最大值
     };
 
-    using VerdictFn = std::function<void(const PartVerdict&)>;
+    using VerdictFn = std::function<void(const PartVerdict&)>;  // 20261031 ZJH 判定回调的类型，在锁外被调
 
-    explicit PartAggregator(const Config& cfg);
+    explicit PartAggregator(const Config& cfg);                 // 20261031 ZJH cfg 是汇总参数，不合理的值在构造时夹回
 
     // 20260913 ZJH 喂一条工位记录。**任意线程可调**（各工位线程都会调）。
     // 凑齐时就地出判定（在调用线程上回调）
@@ -98,11 +102,12 @@ public:
     // 把时间作为入参还顺带让超时行为**完全可测**——用例不必真睡两秒
     void tick(qint64 nNowUs);
 
-    void  setVerdictSink(VerdictFn fn);
-    Stats stats() const;
-    int   pendingCount() const;
+    void  setVerdictSink(VerdictFn fn);  // 20261031 ZJH 记下判定回调，任意线程可调
+    Stats stats() const;                 // 20261031 ZJH 计数的快照，加锁读
+    int   pendingCount() const;          // 20261031 ZJH 当前还在等齐的件数
 
 private:
+    // 20261031 ZJH 一件还在等齐时的状态
     struct Pending {
         qint64                  nFirstUs = 0;      // 第一条到的时刻，超时与跨度都从它算（20261029 ZJH 审核 S4：主机时钟上的到达时刻，与 tick 同一个时钟）
         QHash<QString, bool>    mapOk;             // 工位 → 它的判定
@@ -113,15 +118,15 @@ private:
     // 20260913 ZJH 把刚结算的件号记进定长环，供认「迟到」用。调用方必须已持锁
     void        noteSettledLocked(quint64 nPartKey);
 
-    Config             m_cfg;
-    mutable QMutex     m_mutex;
-    QHash<quint64, Pending> m_mapPending;
-    Stats              m_stats;
-    VerdictFn          m_sink;
+    Config             m_cfg;  // 20261031 ZJH 汇总参数，构造时已夹过一次
+    mutable QMutex     m_mutex;  // 20261031 ZJH 护下面全部状态，const 查询也要加锁所以是 mutable
+    QHash<quint64, Pending> m_mapPending;  // 20261031 ZJH 件号到它的等齐状态
+    Stats              m_stats;            // 20261031 ZJH 累计计数
+    VerdictFn          m_sink;             // 20261031 ZJH 判定回调
     // 20260913 ZJH 「刚结算过」的定长环：认迟到只需要最近这些件。记住全部历史件号会无界增长，
     // 而那正是本类到处都在避免的事。环长 = 待汇总上界的两倍，理由见 .cpp 的 noteSettledLocked
     QSet<quint64>      m_setRecentlySettled;
-    QList<quint64>     m_vecSettledOrder;
+    QList<quint64>     m_vecSettledOrder;  // 20261031 ZJH 刚结算件号的先后次序，环满时从最旧的删
 };
 
 }

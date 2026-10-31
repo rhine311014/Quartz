@@ -46,7 +46,7 @@ QString versionStoreSegment(const QString& strText);
 // 20261011 ZJH 版本库：管一个资产前缀下全部条目的清单
 class TemplateVersionStore {
 public:
-    TemplateVersionStore(const QString& strRecipesDir, const QString& strAssetPrefix);
+    TemplateVersionStore(const QString& strRecipesDir, const QString& strAssetPrefix);  // 20261031 ZJH strRecipesDir 是 recipes 目录，strAssetPrefix 是资产前缀
     // 20261011 ZJH 某条目的清单文件（绝对路径）
     QString manifestPath(const QString& strStation, const QString& strFileKey) const;
     // 20261011 ZJH 读清单。文件不在 = 空表、返回真；文件坏了返回假并说原因（**不当空表**——当空会让下一次追加把历史整份冲掉）
@@ -65,7 +65,7 @@ private:
     // （Windows 上读的一方开着文件，QSaveFile 提交的改名替换就失败）。公开的 load / append / setLastBacktest 各取一次锁，下面两个不取锁、只在锁内调
     // 20261029 ZJH 全仓审核 A1-6：strEntryKey 非空时核清单里记的条目键（见 load）
     bool loadUnlocked(const QString& strPath, const QString& strEntryKey, QVector<TemplateVersion>* pOut, QJsonObject* pLastBacktest, QString* pErr) const;
-    bool save(const QString& strPath, const QString& strEntryKey, const QVector<TemplateVersion>& vec, const QJsonObject& last, QString* pErr) const;
+    bool save(const QString& strPath, const QString& strEntryKey, const QVector<TemplateVersion>& vec, const QJsonObject& last, QString* pErr) const;  // 20261031 ZJH 把整份清单原子写回文件（不取锁，只在锁内调）
     QString m_strRecipesDir;    // recipes 目录
     QString m_strAssetPrefix;   // 资产前缀（assetPrefixOf）
 };

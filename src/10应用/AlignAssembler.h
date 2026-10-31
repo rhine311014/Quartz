@@ -67,9 +67,9 @@ public:
 
     // ---- align::IBvWordIo ----
     bool readWords(int nAddr, int nCount, QVector<quint16>* pOut, align::BvIoError* pError, QString* pMsg) override;
-    bool writeWords(int nAddr, const QVector<quint16>& vecWords, align::BvIoError* pError, QString* pMsg) override;
-    bool readWordsOpenLinkOnReject(int nAddr, int nCount, QVector<quint16>* pOut, align::BvIoError* pError, QString* pMsg) override;
-    void reopenIfFaulted() override;
+    bool writeWords(int nAddr, const QVector<quint16>& vecWords, align::BvIoError* pError, QString* pMsg) override;  // 20261031 ZJH 把一串字写到 PLC 起始地址，失败按分类回报
+    bool readWordsOpenLinkOnReject(int nAddr, int nCount, QVector<quint16>* pOut, align::BvIoError* pError, QString* pMsg) override;  // 20261031 ZJH 读字，PLC 拒绝时让通道按协议补发开链路，本笔仍算失败
+    void reopenIfFaulted() override;  // 20261031 ZJH 心跳发现上一笔超时后一直没恢复时，让通道重开（只投递不等）
 
     static align::BvIoError toBvError(comm::CommErrorKind eKind);   // 20261006 ZJH 04 的失败分类 → 01 的失败分类（逐值同名）
 
@@ -86,7 +86,7 @@ private:
 // ----------------------------------------------------------------------------
 class AlignAssembler {
 public:
-    AlignAssembler();
+    AlignAssembler();    // 20261031 ZJH 构造：此时什么都不建，build 时才建引擎
     ~AlignAssembler();   // 20261006 ZJH 停引擎、关端口、摘掉挂在装配器上的钩子——所以**必须先于装配器析构**（声明在装配器之后）
     AlignAssembler(const AlignAssembler&) = delete;              // 20261006 ZJH 不可拷贝：持线程
     AlignAssembler& operator=(const AlignAssembler&) = delete;   // 20261006 ZJH 不可赋值
@@ -101,13 +101,13 @@ public:
     // 20261007 ZJH P2-5b 手动选点端口的来源（S-HSK-12、QU-10）：按 BV 工位名给一个端口（组合根的 ManualPickBroker::portFor；端口由它持有、长于引擎）。
     // 每次 build 给全部引擎重设（引擎此时都停着）；不给 = 不接（开着手动选点时按「界面没接上」失败）
     using ManualPickPortFn = std::function<align::IManualPickPort*(const QString& strWorkstation)>;
-    void setManualPickPortProvider(ManualPickPortFn fn);
+    void setManualPickPortProvider(ManualPickPortFn fn);  // 20261031 ZJH 设手动选点端口来源，下次 build 时给全部引擎重设
     // 20261007 ZJH P2-5b FCPI 切显示工位的监听（S-CMD-17 / UI-14）：参数 = BV 工位名、P1 原值。挂到现有与之后新建的每个引擎上（引擎线程上调，不得阻塞）
     using DisplaySwitchFn = std::function<void(const QString& strWorkstation, int nIndex)>;
-    void setDisplaySwitchListener(DisplaySwitchFn fn);
+    void setDisplaySwitchListener(DisplaySwitchFn fn);    // 20261031 ZJH 设切显示工位的监听，现有与新建的引擎都挂上
     // 20261007 ZJH P2-5b FPEP / FPCP 品种动作的监听：参数 = BV 工位名、事件。挂法同上（引擎线程上调，不得阻塞）
     using ProductOpFn = std::function<void(const QString& strWorkstation, const align::AlignProductOpEvent& ev)>;
-    void setProductOpListener(ProductOpFn fn);
+    void setProductOpListener(ProductOpFn fn);            // 20261031 ZJH 设品种动作的监听，现有与新建的引擎都挂上
 
     // 20261006 ZJH 按方案的 align 段装配。装配器必须**已经 build 过**（位置工位与 PLC 通道要从它那里取）。
     // 第一次调时把拆工位钩子挂到装配器上。失败时内部回到「什么都没建」，与 SolutionAssembler / LinkAssembler 的回滚同款

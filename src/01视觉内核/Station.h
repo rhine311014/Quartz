@@ -14,8 +14,8 @@ namespace quartz::vision {
 // 20261013 ZJH Q10a-T4 加 HwSync（硬触发同步，设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §2、裁定 Q10a-R2）：
 // 工位侧同软触发（等上膛、带超时等上膛之后的第一帧），相机侧同硬触发（触发源 = 相机的触发线），谁来按那一下 = 视觉自己的 IO 输出打一个脉冲。只追加在末尾
 enum class TriggerMode { Continuous, Hardware, Software, Comm, Io, HwSync };
-const char* triggerModeName(TriggerMode mode);
-bool        triggerModeFromName(const QString& strName, TriggerMode* pOut);
+const char* triggerModeName(TriggerMode mode);  // 20261031 ZJH 触发模式 → 方案 JSON 里的名字
+bool        triggerModeFromName(const QString& strName, TriggerMode* pOut);  // 20261031 ZJH 方案 JSON 里的名字 → 触发模式，不认识返回假
 // 20260903 ZJH 工位配的触发模式（vision::TriggerMode）→ 帧上要写的触发来源标签（abi::TriggerSource）。
 // 两个枚举分属不同层（工位配置 vs 帧元数据），故意不合并成一个类型——任一层以后各自演化（比如 abi 给回放/调试帧
 // 加一个新来源）都不牵连另一层；写成显式 switch 而不是 static_cast，多出来的枚举值忘了改这里时不会「数值凑巧对上」。
@@ -30,7 +30,7 @@ bool waitsForTrigger(TriggerMode mode);
 // 装配工位的定义放在工位 extra 的这个键下（StationDef 把未知键原样往返，不改序列化）。识别放在内核这一层，
 // 因为帧源判定（frameSourceOf）与装配器都要问「这是不是装配工位」，而内核不能反过来依赖装配库
 inline constexpr const char* kAssemblyKey = "assembly";
-struct StationDef;
+struct StationDef;  // 20261031 ZJH 前向声明：下面两个函数只收它的引用
 // 20261010 ZJH extra 里有 assembly 段（对象）即装配工位
 bool isAssemblyStation(const StationDef& def);
 // 20261023 ZJH P2-a1 位置工位 / 记录工位属于哪个装配工位（extra 的 assemblyOwner / assemblyRecordOwner，与装配库 kPositionOwnerKey / kRecordOwnerKey 同名，
@@ -46,11 +46,11 @@ struct CaptureStep {
 
 // 20260903 ZJH 工位定义（spec §5.5）：名字、执行器（local 或 slave:<名字>）、相机列表、触发、队列、标定引用、流程；未知键保留
 struct StationDef {
-    QString     strName;
-    QString     strExecutor = QStringLiteral("local");
-    QStringList lstCameras;
-    TriggerMode trigger = TriggerMode::Continuous;
-    int         nTriggerTimeoutMs = 500;
+    QString     strName;  // 20261031 ZJH 工位名，全方案唯一
+    QString     strExecutor = QStringLiteral("local");  // 20261031 ZJH 执行器：本机或「slave:从机名」
+    QStringList lstCameras;  // 20261031 ZJH 本工位用的相机名，第一台是主帧
+    TriggerMode trigger = TriggerMode::Continuous;      // 20261031 ZJH 触发模式，缺省连续采集
+    int         nTriggerTimeoutMs = 500;                // 20261031 ZJH 软触发后等帧的超时毫秒
     // 20260929 ZJH M9 C4（设备窗口「工位」页）：硬触发的边沿与触发延时（JSON trigger.activation / trigger.delayUs；缺键 = 上升沿、不延时，老方案语义不变）。
     // 原来边沿在装配层写死上升沿、没有延时；且 toJson 只写 mode / timeoutMs，trigger 下别的键一存盘就丢
     QString     strTriggerActivation = QStringLiteral("RisingEdge");   // RisingEdge / FallingEdge
@@ -67,8 +67,8 @@ struct StationDef {
     // 20260929 ZJH M9 C6b：结果信号（JSON outputs: {device, okLine, ngLine, pulseMs}；没配 device 就不写这个键）——每条记录按 OK / NG 打一个脉冲
     QString     strOutputDevice;                                        // 空 = 不出结果信号
     int         nOkLine = -1;                                           // -1 = 不接
-    int         nNgLine = -1;
-    int         nOutputPulseMs = 50;
+    int         nNgLine = -1;  // 20261031 ZJH NG 信号的输出线，-1 = 不接
+    int         nOutputPulseMs = 50;  // 20261031 ZJH 结果信号的脉宽毫秒
     // 20260929 ZJH M9 C6c：多帧采集（JSON capture.steps；空 = 普通单帧，没配就不写这个键）
     QVector<CaptureStep> vecCaptureSteps;
     // 20260903 ZJH 终审 I5：工位线程喂看门狗的期望周期（JSON 可选键 heartbeatMs，工位级）。喂狗间隔 = 一轮流程
@@ -80,14 +80,14 @@ struct StationDef {
     // nowUs + budgetMs，引擎在节点间查、算子在长循环里查 deadlinePassed()。S0-b3 终审 M2 指出这个 abi 字段没有生产写入方，
     // 这里就是那个写入方。与 heartbeatMs 的关系：预算是「一轮该多快」，心跳是「多久没喂狗算失联」，前者应明显小于后者
     int         nBudgetMs = 0;
-    int         nQueueCapacity = kDefaultFrameQueueCapacity;
-    qint64      nQueueMaxAgeMs = kDefaultFrameMaxAgeMs;
-    QString     strCalibration;
-    Flow        flow;
-    QJsonObject extra;
+    int         nQueueCapacity = kDefaultFrameQueueCapacity;  // 20261031 ZJH 帧队列容量，满了丢最旧的
+    qint64      nQueueMaxAgeMs = kDefaultFrameMaxAgeMs;       // 20261031 ZJH 帧在队列里最多放多久（毫秒），过期丢掉
+    QString     strCalibration;  // 20261031 ZJH 引用的标定名，空 = 不用标定
+    Flow        flow;            // 20261031 ZJH 本工位的流程（节点与连线）
+    QJsonObject extra;           // 20261031 ZJH 未知键原样保留，存盘时写回
 
     bool        fromJson(const QJsonObject& o, QString* pErr);   // 20260903 ZJH queue.policy 只认 DropOldest（v1）
-    QJsonObject toJson() const;
+    QJsonObject toJson() const;  // 20261031 ZJH 写回方案 JSON，未知键一并写出
 };
 
 }

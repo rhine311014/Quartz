@@ -15,10 +15,10 @@
 #include <memory>
 
 namespace quartz::vision {
-class Solution;
+class Solution;  // 20261031 ZJH 前置声明，免得头文件拉进整个方案定义
 }
 namespace quartz::assembly {
-class AsmRuntime;
+class AsmRuntime;  // 20261031 ZJH 前置声明，示意取运行时手里的标定与变量
 }
 
 namespace quartz::app {

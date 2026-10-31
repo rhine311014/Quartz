@@ -35,10 +35,11 @@ enum class NodeRefFormat {
     JsonRowsExpr,   // 20260929 ZJH P5c：JSON 数组，每个对象的 "expr" 是表达式，里面的 {名.字段} 是引用（计算节点的规则；文字里的花括号不算）
 };
 
+// 20261031 ZJH 一条引用槽登记：哪种算子的哪个参数键存的是引用、按什么格式写
 struct NodeRefSlot {
     QString       strType;   // 算子类型名；空串 = 所有类型都有这个键（输入图键）
     QString       strKey;    // 参数键
-    NodeRefFormat format;
+    NodeRefFormat format;    // 20261031 ZJH 这个键的值怎么解析（裸名 / 名单 / 字段 / 模板 / 表）
 };
 
 // 20260925 ZJH 全部登记。见头注：新算子带引用参数必须加在这里
@@ -110,6 +111,7 @@ struct NodeRefHit {
     NodeRefFormat format;   // 这个槽的格式
     NodeRefTarget target;   // 引用目标；整节点引用（BareName / NameList）时 strField 为空
 };
+// 20261031 ZJH 带槽位键与格式的引用目标清单，逐个检测区据此分辨读的是逐个字段还是节点级字段
 QVector<NodeRefHit> referencedTargets(const QString& strType, const abi::ParamSet& params, const QVector<abi::ParamSpec>& vecSpecs);
 
 // 20260926 ZJH P3 复查 R14：结果表的键「节点.字段」（ResultTable::keyOf）在节点改名后的新键。与 renameFieldRef 同口径：
@@ -127,7 +129,7 @@ struct BaseFollowSpec {
     QString     strDependKey;   // 读不读基准取决于哪个参数；空 = 一直读
     QStringList lstWhen;        // 依赖键取这些值时才读；空（且依赖键不空）= 依赖键「有内容」就读（非空、不是空数组 []——cavities 这类列表参数）
 };
-const QVector<BaseFollowSpec>& baseFollowerSpecs();
+const QVector<BaseFollowSpec>& baseFollowerSpecs();  // 20261031 ZJH 全部读基准的算子登记表（进程内只建一次）
 // 这个节点此刻读不读基准（参数没写的键按规格缺省；pRegistry 为空时没写的键当空串）
 bool followsBase(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry);
 // 20260928 ZJH ⑤a：实例源（形状 / 灰度 / 形变匹配）此刻会不会找到多个——numMatches 有效值 ≠ 1（0 = 找全部）。

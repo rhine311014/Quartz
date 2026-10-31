@@ -50,14 +50,15 @@ struct AsmScenePoint {
     align::Vec2 vTarget;              // 目标 Mark 中心（世界，mm）
 };
 
+// 20261031 ZJH 虚拟场景渲染器：按平台轴位把各相机看到的 Mark 画成图
 class AsmSceneRenderer {
 public:
     // 20261010 ZJH 读场景定义：路径相对配方根（strRecipesRoot）；轴向取工位平台的
     static bool fromJson(const QJsonObject& scene, const QString& strRecipesRoot, const align::AxisSign& sign, AsmSceneRenderer* pOut, QString* pErr);
 
-    AsmSceneRenderer() = default;
-    AsmSceneRenderer(const AsmSceneRenderer& o);
-    AsmSceneRenderer& operator=(const AsmSceneRenderer& o);
+    AsmSceneRenderer() = default;  // 20261031 ZJH 缺省构造：空场景
+    AsmSceneRenderer(const AsmSceneRenderer& o);  // 20261031 ZJH 拷贝构造：互斥锁不能拷，逐项拷数据
+    AsmSceneRenderer& operator=(const AsmSceneRenderer& o);  // 20261031 ZJH 拷贝赋值：同上，逐项拷数据
 
     // 20261010 ZJH 参考图（粗定位训练用）：每个点一张只有目标方框、一张只有对象方块，都在「对好」的位姿上
     bool writeReferences(QString* pErr) const;
@@ -65,13 +66,13 @@ public:
     bool renderAt(const align::Axis3& axis, QString* pErr) const;
     // 20261010 ZJH 换一件：设这一件放偏的量（演示「换件」与用例造偏差）
     void setPartError(const align::Pose& err);
-    align::Pose partError() const;
+    align::Pose partError() const;  // 20261031 ZJH 读这一件放偏的量
 
     // 20261013 ZJH Q9c-T5 料盘：有没有、长什么样、此刻在哪、抓走没有
     bool hasTray() const { return m_bHasTray; }
-    const AsmSceneTray& tray() const { return m_tray; }
-    align::Pose trayPose() const;
-    bool trayHeld() const;
+    const AsmSceneTray& tray() const { return m_tray; }  // 20261031 ZJH 料盘几何（场景给的，构造后不变）
+    align::Pose trayPose() const;                        // 20261031 ZJH 料此刻的位姿
+    bool trayHeld() const;  // 20261031 ZJH 料已被抓走没有
     // 20261013 ZJH Q9c-T5 换一颗料：放回料盘、新位姿（演示「换料」与用例造偏差）
     void setTrayPose(const align::Pose& w);
     // 20261013 ZJH Q9c-T5 平台在轴位 a 抓走料：partError 换成抓到手里的放偏量（H0 = F(a)⁻¹ ∘ 料位姿：e.d = 料角 − s_D·a_d，e.xy = H0(rc0) − rc0），
@@ -79,12 +80,12 @@ public:
     bool graspTray(const align::Axis3& a, QString* pErr);
     // 20261013 ZJH Q9c-T5 料盘里那颗料的第 nMark 个顶面 Mark 的世界位置（此刻位姿）与角度
     align::Vec2 trayMarkWorld(int nMark) const;
-    double trayMarkDeg() const;
+    double trayMarkDeg() const;  // 20261031 ZJH 料此刻的角度（度）
     // 20261013 ZJH Q9c-T5 料 Mark 的参考图几何（按起始位姿画）：外框（含 4 px 余量）、中心、路径
     QRectF trayMarkRect(int nMark) const;
-    align::Vec2 trayMarkCenterPx(int nMark) const;
-    QString trayRefImagePath(int nMark) const;
-    QString trayRefImageRel(int nMark) const;
+    align::Vec2 trayMarkCenterPx(int nMark) const;  // 20261031 ZJH 料 Mark 参考图里的中心（像素）
+    QString trayRefImagePath(int nMark) const;      // 20261031 ZJH 料 Mark 参考图的绝对路径
+    QString trayRefImageRel(int nMark) const;       // 20261031 ZJH 料 Mark 参考图相对配方根的路径
 
     // 20261010 ZJH 真标定（相机 strCamera、标定轴位 q）
     bool trueCalib(const QString& strCamera, const align::Axis3& q, align::CalibInfo* pOut) const;
@@ -92,26 +93,26 @@ public:
     bool setCameraMount(const QString& strCamera, AsmMount eMount);
     // 20261010 ZJH 模板几何：参考图里 Mark 的外框（像素，含 4 px 余量）与中心
     QRectF markRect(int nPoint, bool bTarget) const;
-    align::Vec2 markCenterPx(int nPoint, bool bTarget) const;
+    align::Vec2 markCenterPx(int nPoint, bool bTarget) const;  // 20261031 ZJH 参考图里 Mark 的中心（像素）
     // 20261010 ZJH 参考图路径：绝对与相对配方根两种写法（方案里写相对的，换机器不用改）
     QString refImagePath(int nPoint, bool bTarget) const;
-    QString refImageRel(int nPoint, bool bTarget) const;
+    QString refImageRel(int nPoint, bool bTarget) const;       // 20261031 ZJH 参考图相对配方根的路径
 
-    const QVector<AsmSceneCamera>& cameras() const { return m_vecCam; }
-    const QVector<AsmScenePoint>& points() const { return m_vecPoint; }
+    const QVector<AsmSceneCamera>& cameras() const { return m_vecCam; }  // 20261031 ZJH 场景里的全部相机
+    const QVector<AsmScenePoint>& points() const { return m_vecPoint; }  // 20261031 ZJH 场景里的全部点
     // 20261010 ZJH 世界（用例与界面的「对得准不准」）
     align::Vec2 objectWorld(int nPoint, const align::Axis3& a) const;
-    double objectDeg(int nPoint, const align::Axis3& a) const;
+    double objectDeg(int nPoint, const align::Axis3& a) const;           // 20261031 ZJH 对象 Mark 在轴位 a 时的世界角度（度）
     align::Vec2 worldToPixel(const AsmSceneCamera& cam, const align::Vec2& w) const;   // 轴位 0 时（参考图、固定相机）
     // 20261014 ZJH Q10b-T5 轴位 a 时世界点 w 在相机里的像素；相机此刻跟着轴转了多少度（眼在手上 s_D·a_D，其余 0）
     align::Vec2 worldToPixelAt(const AsmSceneCamera& cam, const align::Vec2& w, const align::Axis3& a) const;
-    double camTurnDeg(const AsmSceneCamera& cam, const align::Axis3& a) const;
+    double camTurnDeg(const AsmSceneCamera& cam, const align::Axis3& a) const;   // 20261031 ZJH 相机此刻跟着轴转了多少度
     double residualMm(const align::Axis3& a, double* pMaxDeg = nullptr) const;   // 对象与目标的最大偏差
 
 private:
-    const AsmSceneCamera* camera(const QString& strName) const;
-    const AsmScenePoint* point(int nPoint) const;
-    bool writePng(const QVector<unsigned char>& buf, int nW, int nH, const QString& strPath, QString* pErr) const;
+    const AsmSceneCamera* camera(const QString& strName) const;                  // 20261031 ZJH 按名字找相机，没有返回空
+    const AsmScenePoint* point(int nPoint) const;  // 20261031 ZJH 按点号找点，没有返回空
+    bool writePng(const QVector<unsigned char>& buf, int nW, int nH, const QString& strPath, QString* pErr) const;  // 20261031 ZJH 把灰度缓冲写成 PNG 文件
 
     mutable QMutex           m_mutex;          // 保护 m_partError（渲染在工位线程、换件在界面线程）
     QVector<AsmSceneCamera>  m_vecCam;         // 相机

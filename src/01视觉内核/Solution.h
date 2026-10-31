@@ -20,14 +20,15 @@ namespace quartz::vision {
 // 界面/无头都走它，不要在界面层自己去持 StationRunner*——那会绕过「内核到界面只有一条通道」的分层约束
 class Solution {
 public:
+    // 20261031 ZJH 单键参数改动的回调：工位、节点、参数键、校验后的值
     using ParamChangedFn = std::function<void(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value)>;
 
     // 20260927 ZJH ②-V1：读进来时文件的格式版本（比本程序新的在 fromJson 就被拒绝）；写出写内容要的最低版本（20261011 ZJH Q2d：requiredFormatVersion）
     int                 nVersion = 1;
     // 20261024 ZJH P2-a5（评审第二轮重要 4）：写出时至少写这一版（缺省 1 = 照旧按内容定）。只有流程文件那一份（flowDocOf）设成 3；不读不存，不进指纹
     int                 nMinWriteVersion = 1;
-    QString             strName;
-    QVector<StationDef> stations;
+    QString             strName;  // 20261031 ZJH 方案名，界面标题与另存为时用
+    QVector<StationDef> stations;  // 20261031 ZJH 全部工位定义，按方案文件里的顺序
     // 20260903 ZJH S1：相机段（设计 §3.6 / §4.1），相机名 → {folder, loop, fps, width, height, startIndex, poolBlocks}，键都可选；
     // 装配器按它配每台 SimCamera，缺的键用命令行/缺省模板补。S2 真相机时再加品牌与序列号
     QJsonObject         cameras;
@@ -51,10 +52,10 @@ public:
     QJsonObject         motion;
     QStringList ioDeviceNames() const;   // 20260929 ZJH M9 C6b：io.devices 里的设备名（绑定校验、设备窗口下拉用）
     QStringList motionDeviceNames() const;   // 20261014 ZJH Q11b-T2：motion.devices 里的设备名（向导候选、设备窗口运动页用）
-    QJsonObject         extra;
+    QJsonObject         extra;               // 20261031 ZJH 未知键原样存，写出时原样带回（前向兼容）
 
-    bool        fromJson(const QJsonObject& o, QString* pErr);
-    QJsonObject toJson() const;
+    bool        fromJson(const QJsonObject& o, QString* pErr);        // 20261031 ZJH 从 JSON 读方案，结构错返回假并写原因
+    QJsonObject toJson() const;              // 20261031 ZJH 写成 JSON，未知键原样带回
     bool        load(const QString& strPath, QString* pErr);          // 20260903 ZJH 文件不存在、JSON 坏、结构错都返回 false 并给原因
     // 20260903 ZJH 建父目录、缩进写出，成功后清脏。20261021 ZJH HC13-P1（设计 R1-1）：原子写（先写临时文件、commit 才替换），替换前把上一版留成 <路径>.bak
     bool        save(const QString& strPath, QString* pErr);
@@ -62,27 +63,29 @@ public:
     // 退了 bak：返回真、*pbUsedBak = 真、*pErr 写**主文件**坏的原因（调用方报警用）、方案置脏（下次存盘就把主文件修好）。
     // 主文件是更新版本的程序存的（格式太新）不退——那不是损坏，退回旧备份会静默丢掉新内容。bak 也读不了：返回假，原因写主文件的
     bool        loadWithBackup(const QString& strPath, bool* pbUsedBak, QString* pErr);
-    StationDef*       station(const QString& strStation);
-    const StationDef* station(const QString& strStation) const;
+    StationDef*       station(const QString& strStation);  // 20261031 ZJH 按名字找工位，找不到返回空指针
+    const StationDef* station(const QString& strStation) const;  // 20261031 ZJH 只读版本
 
+    // 20261031 ZJH 改一个节点参数：按规格校验与修正，写进方案、置脏、回调，修正说明进 pCorrections
     bool setParam(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value,
                   const ToolRegistry& registry, QString* pErr, QStringList* pCorrections = nullptr);
-    void setParamChanged(ParamChangedFn fn) { m_paramChanged = std::move(fn); }
+    void setParamChanged(ParamChangedFn fn) { m_paramChanged = std::move(fn); }  // 20261031 ZJH 挂单键参数改动的回调
     // 20261007 ZJH BV 对位复刻 P2-5a 评审 M1：一次写一个节点的多个键——整批校验（一个不过一个字不写）、置脏、审计、**一次**回调。
     // 为什么要它：按品种编辑模板换编辑目标时要把十几个模板级键载入编辑缓冲，逐键 setParam 等于往工位线程入队十几份整套参数、
     // 工位两拍之间逐份 applyParams；批量写只入队一份。strAuditTo 非空 = 整批记一条审计（strAuditFrom → strAuditTo，如「编辑目标切到 品种 2·候补 1」），
     // 空 = 逐键记（同 setParam）。批量回调没接时退回逐键调 ParamChangedFn（老接法照样工作）
     using ParamsChangedFn = std::function<void(const QString& strStation, const QString& strNode, const QVariantMap& values)>;
+    // 20261031 ZJH 一次写一个节点的多个键，整批校验，审计口径见上
     bool setParams(const QString& strStation, const QString& strNode, const QVariantMap& values, const ToolRegistry& registry, QString* pErr,
                    const QString& strAuditFrom = QString(), const QString& strAuditTo = QString());
-    void setParamsChanged(ParamsChangedFn fn) { m_paramsChanged = std::move(fn); }
+    void setParamsChanged(ParamsChangedFn fn) { m_paramsChanged = std::move(fn); }  // 20261031 ZJH 挂批量参数改动的回调
     // 20260907 ZJH U1-b（设计 §7）：整段替换某工位的流程——编辑器改的是本地草稿，「应用到运行」时整体提交。
     // 只查结构与类型（Flow::validate 带注册表），通过才替换、置脏、回调；参数值不在这里校验（节点参数
     // 仍走 setParam 的逐键校验，草稿里新节点带的是规格缺省值，本就合法）。回调与 ParamChangedFn 同款：
     // 谁调 replaceFlow 谁负责把重装配接上（组合根 main.cpp 的 fnApplyTopology），本类不认识装配器
     using FlowChangedFn = std::function<void(const QString& strStation)>;
-    bool replaceFlow(const QString& strStation, const Flow& flow, const ToolRegistry& registry, QString* pErr);
-    void setFlowChanged(FlowChangedFn fn) { m_flowChanged = std::move(fn); }
+    bool replaceFlow(const QString& strStation, const Flow& flow, const ToolRegistry& registry, QString* pErr);  // 20261031 ZJH 整段替换工位流程，结构不过就拒绝
+    void setFlowChanged(FlowChangedFn fn) { m_flowChanged = std::move(fn); }  // 20261031 ZJH 挂流程替换后的回调
     // 20261004 ZJH 用户 10-04「拖到节点图后直接可以编辑，删除应用到运行按钮」：画布改了就自动同步进方案。
     // 只挪了卡片位置时走这一条：把 flow 里同名节点的坐标（dPosX/dPosY）抄进方案并置脏（关窗照常存盘），
     // 别的一概不动（参数、边、启用、extra）。**不记审计、不发 flowChanged**——坐标不参与运行，拖一下卡片记一条审计、
@@ -114,8 +117,11 @@ public:
     // 20261025 ZJH P2-b3：撤销用——把一个相机参数放回原来的 JSON 值（数还是数、文本还是文本；Undefined = 原来没设，删掉这个键）。
     // 没变不置脏不审计；变了置脏、记审计。相机不在方案里交回假
     bool restoreCameraFeature(const QString& strCamera, const QString& strKey, const QJsonValue& value, QString* pErr);
+    // 20261031 ZJH 写相机的触发线，置脏、记审计
     bool setCameraTriggerLine(const QString& strCamera, const QString& strLine, QString* pErr);
+    // 20261031 ZJH 写工位的触发方式、超时、激活沿与延时
     bool setStationTrigger(const QString& strStation, TriggerMode mode, int nTimeoutMs, const QString& strActivation, int nDelayUs, QString* pErr);
+    // 20261031 ZJH 改工位绑定的相机列表
     bool setStationCameras(const QString& strStation, const QStringList& lstCameras, QString* pErr);
     // 20261004 ZJH 用户 10-04「相机加入方案显示未装配」：设备窗口「加入方案」时直接绑到工位，工位的图像源若是文件 / 文件夹，
     // 要一并改成相机取图（不改的话绑了也不开相机，还是「未装配」）。把工位流程里**第一个**图像源节点（与 frameSourceOf 同一口径）
@@ -128,6 +134,7 @@ public:
     // 20260929 ZJH M9 C6d（设备窗口工位页）：工位的 IO 触发（设备、输入线、沿）与结果输出（设备、OK / NG 线、脉冲宽度）写回方案，同上：置脏、记审计、没变不动。
     // 只查单字段（线号不为负 / 结果线只认 -1 或非负、沿只认两种、脉冲 > 0）；设备在不在由绑定预检（bindingProblem）查，线号超没超路数到装配期才知道（要开设备）
     bool setStationIoTrigger(const QString& strStation, const QString& strDevice, int nLine, const QString& strEdge, QString* pErr);
+    // 20261031 ZJH 写工位结果输出：设备、OK / NG 线号、脉冲毫秒
     bool setStationOutputs(const QString& strStation, const QString& strDevice, int nOkLine, int nNgLine, int nPulseMs, QString* pErr);
     // 20260929 ZJH M9 C4：工位与相机的绑定能不能装配——设备窗口「应用」前预检，口径与 SolutionAssembler::build 的拒绝条件一致
     // （文件 / 文件夹来源不能硬触发、共用一台相机的工位触发模式必须一致、通信触发还没接上），另加一条 build 不拦的：
@@ -174,8 +181,8 @@ public:
     // 20261025 ZJH P2-b2b：换成另一份方案的内容（换型读进来的、回滚的快照），**保留本对象的回调**（逐键 / 批量参数、流程变了、开放项变了）——
     // 原来换型整对象 move 赋值，回调一起被换成空的：组合根只在开机挂过一次的「流程变了」从第一次换型起就没了（编辑器改流程、运行画面与节点设置窗不再收到）
     void replaceContent(Solution other);
-    bool isDirty() const { return m_bDirty; }
-    void clearDirty() { m_bDirty = false; }
+    bool isDirty() const { return m_bDirty; }  // 20261031 ZJH 方案有没有未存的改动
+    void clearDirty() { m_bDirty = false; }    // 20261031 ZJH 存盘成功后清脏
     // 20260925 ZJH P1 复查 R2：换型失败回滚时恢复"换型前是脏的"。fromJson 会把脏标记清零，
     // 回滚后内存里还是那份没存的改动，却不再算脏——关窗与之后的换型都不会存它，进程一退就丢
     void markDirty() { m_bDirty = true; }
@@ -189,11 +196,11 @@ private:
     bool triggerParamsAcceptable(const QString& strStation, const QString& strNode, const abi::ParamSet& params, QString* pErr) const;
     // 20261023 ZJH P2-a1 工位表换成 vecAfter 会不会带进新问题（触发工位按身份键；bCheckBinding 时相机绑定比全部问题的差集）：有交回说明，没有交回空
     QString stationsChangeProblem(const QVector<StationDef>& vecAfter, bool bCheckBinding) const;
-    ParamChangedFn m_paramChanged;
+    ParamChangedFn m_paramChanged;     // 20261031 ZJH 单键参数改动的回调
     ParamsChangedFn m_paramsChanged;   // 20261007 ZJH P2-5a 评审 M1：批量写的回调（见 setParams）
-    FlowChangedFn  m_flowChanged;
+    FlowChangedFn  m_flowChanged;        // 20261031 ZJH 流程替换后的回调
     ExposesChangedFn m_exposesChanged;   // 20261015 ZJH Q13c-T2：开放标记改了（见 setNodeExposes）
-    bool           m_bDirty = false;
+    bool           m_bDirty = false;     // 20261031 ZJH 有没有未存的改动
 };
 
 // 20260930 ZJH 审计栏里的参数值文本（Solution::setParam 用）。QVariant::toString 对 QVariantMap / QVariantList
@@ -208,6 +215,6 @@ struct ProductsChange {
     QString strFrom;   // 20261007 ZJH 改前一栏
     QString strTo;     // 20261007 ZJH 改后一栏（差异）
 };
-ProductsChange productsChangeSummary(const QString& strOldJson, const QString& strNewJson);
+ProductsChange productsChangeSummary(const QString& strOldJson, const QString& strNewJson);  // 20261031 ZJH 生成品种模板改动的审计摘要（前后两栏）
 
 }

@@ -20,7 +20,7 @@ constexpr const char* kLogTag = "AlignWiring";   // 20261006 ZJH 日志模块名
 bool fail(QString* pErr, const QString& strMsg) {
     // 20261006 ZJH 调用方要原因才写
     if (pErr != nullptr) {
-        *pErr = strMsg;
+        *pErr = strMsg;  // 20261031 ZJH 交出原因
     }
     return false;   // 20261006 ZJH 恒假
 }
@@ -37,16 +37,19 @@ ui::AlignAxisTriple tripleOf(const align::Axis3& axis) {
 
 }  // namespace
 
+// 20261031 ZJH 构造：只记下方案、注册表、装配器、对位接线与状态桥的引用
 AlignWiring::AlignWiring(vision::Solution& solution, const vision::ToolRegistry& registry, SolutionAssembler& assembler,
                          AlignAssembler& alignAsm, ui::AlignBridge& bridge)
     : m_solution(solution), m_registry(registry), m_assembler(assembler), m_alignAsm(alignAsm), m_bridge(bridge) {}   // 20261006 ZJH 只记引用
 
+// 20261031 ZJH 把引擎状态监听挂到对位接线上，状态经桥投回主线程
 void AlignWiring::attachStatusListener() {
     ui::AlignBridge* pBridge = &m_bridge;   // 20261006 ZJH 按指针捕获：监听在引擎线程上调，只碰桥的线程安全入口
     // 20261006 ZJH 挂到对位接线上：它给现有引擎挂上，之后每次 build 新建的引擎也挂（AlignAssembler::setStatusListener）
     m_alignAsm.setStatusListener([pBridge](const align::AlignEngineStatus& status) { pBridge->postStatus(status); });
 }
 
+// 20261031 ZJH 组装对位窗口要的整套界面钩子
 ui::AlignHooks AlignWiring::makeHooks() {
     ui::AlignHooks hooks;   // 20261006 ZJH 一整套钩子（全部捕获 this，只在界面线程上调）
     hooks.fnSolution = [this] { return solution(); };                                            // 20261006 ZJH 方案
@@ -64,20 +67,23 @@ ui::AlignHooks AlignWiring::makeHooks() {
     return hooks;   // 20261006 ZJH 交给窗口
 }
 
+// 20261031 ZJH 对位工具参数改了：让这个工位的引擎下一条指令前重新锁存
 void AlignWiring::reloadToolParams(const QString& strWorkstation) {
     align::AlignEngine* pEngine = m_alignAsm.engine(strWorkstation);   // 20261007 ZJH 这个工位装配好的引擎（没有为空）
     // 20261007 ZJH 没装配好：什么都不做（下次装配启动时引擎按品种装）
     if (pEngine == nullptr) {
-        return;
+        return;                    // 20261031 ZJH 没有引擎，无事可做
     }
     pEngine->reloadToolParams();   // 20261007 ZJH 只置旗：引擎下一条指令前按当前品种重新锁存（没在跑时等下次启动）
 }
 
+// 20261031 ZJH 这个工位的引擎是不是正在处理一条指令
 bool AlignWiring::engineBusy(const QString& strWorkstation) const {
     const align::AlignEngine* pEngine = m_alignAsm.engine(strWorkstation);       // 20261007 ZJH 这个工位装配好的引擎（没有为空）
     return pEngine != nullptr && pEngine->isRunning() && pEngine->inCommand();   // 20261007 ZJH 在跑且手上有一条指令
 }
 
+// 20261031 ZJH 界面的示教请求转成引擎的示教请求
 align::AlignVirtualTeachRequest AlignWiring::toEngineTeach(const ui::AlignTeachRequest& req) {
     align::AlignVirtualTeachRequest r;   // 20261007 ZJH 引擎那一份
     switch (req.eStep) {                 // 20261007 ZJH 五步逐个对应（枚举全覆盖、不写 default）
@@ -94,6 +100,7 @@ align::AlignVirtualTeachRequest AlignWiring::toEngineTeach(const ui::AlignTeachR
     return r;   // 20261007 ZJH 交回
 }
 
+// 20261031 ZJH 引擎的示教状态转成界面的示教状态
 ui::AlignTeachState AlignWiring::fromEngineTeach(const align::AlignVirtualTeachState& st) {
     ui::AlignTeachState s;               // 20261007 ZJH 界面那一份
     s.nSeq = st.nSeq;                    // 20261007 ZJH 步数
@@ -106,16 +113,19 @@ ui::AlignTeachState AlignWiring::fromEngineTeach(const align::AlignVirtualTeachS
     return s;   // 20261007 ZJH 交回
 }
 
+// 20261031 ZJH 投一步虚拟对象示教给这个工位的引擎，请求号经 pnRequestId 交回
 bool AlignWiring::virtualTeach(const QString& strWorkstation, const ui::AlignTeachRequest& req, quint64* pnRequestId, QString* pErr) {
     align::AlignEngine* pEngine = m_alignAsm.engine(strWorkstation);   // 20261007 ZJH 这个工位装配好的引擎
     // 20261007 ZJH 没装配好：说原因
     if (pEngine == nullptr) {
+        // 20261031 ZJH 交出没装配好的原因
         if (pErr != nullptr) *pErr = QCoreApplication::translate("quartz::app::AlignWiring", "对位工位 %1 没有装配好（方案里没有它，或装配失败）").arg(strWorkstation);
-        return false;
+        return false;  // 20261031 ZJH 没有引擎，投不了
     }
     return pEngine->postVirtualTeach(toEngineTeach(req), pErr, pnRequestId);   // 20261007 ZJH 投（没在跑 / 排队满引擎自己说原因；评审 m3 交回请求号）
 }
 
+// 20261031 ZJH 取这个工位引擎快照里的示教状态，没有引擎时返回假
 bool AlignWiring::virtualTeachState(const QString& strWorkstation, ui::AlignTeachState* pOut) const {
     const align::AlignEngine* pEngine = m_alignAsm.engine(strWorkstation);   // 20261007 ZJH 这个工位装配好的引擎
     if (pEngine == nullptr || pOut == nullptr) return false;                 // 20261007 ZJH 没有
@@ -123,14 +133,17 @@ bool AlignWiring::virtualTeachState(const QString& strWorkstation, ui::AlignTeac
     return true;                                                             // 20261007 ZJH 取到了
 }
 
+// 20261031 ZJH 取这个工位的运行数据，没装配好的为空
 align::AlignDataStore* AlignWiring::store(const QString& strWorkstation) {
     return m_alignAsm.store(strWorkstation);   // 20261006 ZJH 对位接线持有、已 load 的那份（没装配好的工位为空）
 }
 
+// 20261031 ZJH 对位有没有在跑
 bool AlignWiring::running() const {
     return m_alignAsm.isRunning();   // 20261006 ZJH 任一引擎在跑即真
 }
 
+// 20261031 ZJH 逐个工位把运行数据的品种数补到结构配置要求的个数，只补不删
 bool AlignWiring::ensureProductCounts(QString* pErr) {
     const align::AlignConfig& cfg = m_alignAsm.config();   // 20261006 ZJH 刚装配好的结构配置
     // 20261006 ZJH 逐个工位
@@ -148,6 +161,7 @@ bool AlignWiring::ensureProductCounts(QString* pErr) {
         QString strErr;   // 20261006 ZJH 补齐失败原因
         // 20261006 ZJH 补齐（写时复制 + 原子落盘；引擎此刻停着，唯一写方就是这里）
         if (!pStore->ensureProductCount(nNeed, &strErr)) {
+            // 20261031 ZJH 点名工位与目标品种数，交出补齐失败的原因
             return fail(pErr, QCoreApplication::translate("quartz::app::AlignWiring", "对位工位 %1 补齐品种到 %2 个失败：%3")
                                   .arg(ws.strName).arg(nNeed).arg(strErr));
         }
@@ -156,19 +170,21 @@ bool AlignWiring::ensureProductCounts(QString* pErr) {
     return true;   // 20261006 ZJH 都够了
 }
 
+// 20261031 ZJH 只重装对位：收尾、按方案重装、补品种数，原来在跑且产线在跑才起
 bool AlignWiring::rebuild(bool bRunAfter, QString* pErr) {
     // 20261006 ZJH ① 停：与拆工位钩子同一套收尾——暂停接收新指令 → 关位置端口（在途拍照立刻回失败）→ 共同截止内等在途指令把失败
     // 回给 PLC → 停引擎（写一次挂起）→ PLC 适配器解绑。不用 stop()：那条是急停语义（停机中不回复），结构改动不该让 PLC 干等自己的超时
     m_alignAsm.beforeTeardown();
     // 20261006 ZJH ② 按方案 align 段重装（结构没变的工位沿用原引擎，只把适配器重新绑到通道上；装配器不动，产线不停）
     QString strErr;   // 20261006 ZJH 失败原因
-    if (!m_alignAsm.build(m_solution, m_assembler, &strErr)) {
+    if (!m_alignAsm.build(m_solution, m_assembler, &strErr)) {       // 20261031 ZJH 按方案的 align 段重装，失败原因写进 strErr
         QZ_LOGW(kLogTag, QStringLiteral("对位重装失败：%1").arg(strErr));   // 20261006 ZJH 留痕（界面标红显示同一句）
         return fail(pErr, strErr);   // 20261006 ZJH 对位此刻什么都没装（build 失败内部回到「什么都没建」）
     }
     m_bridge.retain(m_alignAsm.workstationNames());   // 20261006 ZJH 删掉的工位不再显示旧状态
     // 20261007 ZJH P2 收口 M3：只拒了某几个 BV 工位（别的照常装好）——照常往下走（起别的），最后如实回失败并点名，界面标红
     QStringList lstRejected;   // 20261007 ZJH 被拒的工位与原因
+    // 20261031 ZJH 逐个结构配置里的工位，收集被拒的原因
     for (const align::AlignWorkstationConfig& ws : m_alignAsm.config().vecWorkstations) {
         const QString strReject = m_alignAsm.rejectionOf(ws.strName);   // 20261007 ZJH 原因
         if (!strReject.isEmpty()) lstRejected << QCoreApplication::translate("quartz::app::AlignWiring", "对位工位 %1 没有装配：%2").arg(ws.strName, strReject);   // 20261007 ZJH 被拒才收
@@ -190,7 +206,7 @@ bool AlignWiring::rebuild(bool bRunAfter, QString* pErr) {
     // 20261006 ZJH 产线停着：对位引擎随产线起停，这里不起（位置工位与 PLC 通道都没在跑，起了也拍不了照、收不到指令）
     if (!m_assembler.started()) {
         QZ_LOGI(kLogTag, QStringLiteral("对位重装完成；产线没在运行，对位引擎随产线启动时一起起"));   // 20261006 ZJH 留痕
-        return fnDone(pErr);
+        return fnDone(pErr);  // 20261031 ZJH 产线不在跑，按被拒情况回结果
     }
     // 20261006 ZJH 起（start 会把 PLC 适配器按当前一代通道池重新绑上、开位置端口）
     if (!m_alignAsm.start(&strErr)) {
@@ -200,6 +216,7 @@ bool AlignWiring::rebuild(bool bRunAfter, QString* pErr) {
     return fnDone(pErr);   // 20261006 ZJH 重装并起好（20261007 ZJH 有被拒的工位如实回失败）
 }
 
+// 20261031 ZJH BV 导入：先了断草稿，导入、存盘、全量重装，原来对位在跑再单独起
 bool AlignWiring::importDir(const QString& strDir, const ui::AlignImportChoice& choice, ui::AlignImportOutcome* pOut) {
     ui::AlignImportOutcome out;                                // 20261006 ZJH 结果（失败也带报告）
     const bool bLineWasRunning = m_assembler.started();        // 20261006 ZJH 导入前产线在不在跑（导入完按它决定起不起产线）
@@ -210,13 +227,13 @@ bool AlignWiring::importDir(const QString& strDir, const ui::AlignImportChoice& 
     // 20261006 ZJH ⓪ 评审 m9：导入会整批换工位、强制重读编辑区——别处没了断的草稿先问一声（应用 / 丢弃 / 取消），取消就不导入、什么都不动
     if (m_fnBeforeImport) {
         QString strWhy;   // 20261006 ZJH 不导入的原因
-        if (!m_fnBeforeImport(&strWhy)) {
+        if (!m_fnBeforeImport(&strWhy)) {  // 20261031 ZJH 草稿那边说不导入（取消或别的原因）
             out.bOk = false;   // 20261006 ZJH 没导入
             out.strError = strWhy.isEmpty() ? QCoreApplication::translate("quartz::app::AlignWiring", "取消了导入") : strWhy;   // 20261006 ZJH 原因
             QZ_LOGI(kLogTag, QStringLiteral("BV 导入没做（方案与运行数据都没动）：%1").arg(out.strError));   // 20261006 ZJH 留痕
             // 20261006 ZJH 调用方要结果才交回
             if (pOut != nullptr) {
-                *pOut = out;
+                *pOut = out;   // 20261031 ZJH 交回没导入的结果
             }
             return false;      // 20261006 ZJH 失败（没动）
         }
@@ -227,7 +244,7 @@ bool AlignWiring::importDir(const QString& strDir, const ui::AlignImportChoice& 
         out.bOk = false;          // 20261006 ZJH 以返回值为准
         // 20261006 ZJH 调用方要结果才交回
         if (pOut != nullptr) {
-            *pOut = out;
+            *pOut = out;          // 20261031 ZJH 交回导入失败的报告
         }
         return false;             // 20261006 ZJH 失败
     }
@@ -236,24 +253,26 @@ bool AlignWiring::importDir(const QString& strDir, const ui::AlignImportChoice& 
     // 20261006 ZJH ①' 评审 m8：立即存方案（运行数据与资产已经在盘上，方案文件跟上；装配崩了重启读到的也是一致的一份）。
     // 失败只告警：方案已置脏，关窗时脏则存兜底
     if (m_fnSave && !m_fnSave(&strErr)) {
+        // 20261031 ZJH 存盘失败只进告警，导入照样算生效
         out.lstWarnings << QCoreApplication::translate("quartz::app::AlignWiring", "导入已生效，但方案没能立即存进文件：%1（关窗时会再存一次）").arg(strErr);
         QZ_LOGW(kLogTag, QStringLiteral("BV 导入后立即存盘失败：%1").arg(strErr));   // 20261006 ZJH 留痕
     }
     // 20261006 ZJH ② 方案的工位 / 相机 / 通道 / align 段都换了：按全量重装路径装配一次（与设备窗口重建、编辑器应用同一套）。
     // 评审 m2：对位不在这里起（bRunAlign 恒假）——全量重装里对位起不来会把整条产线回滚停掉，而「不支持的项只标记」导入时对位必然起不来
     bool bRebuilt = false;        // 20261006 ZJH 按新方案全量重装成功没有
-    if (!m_fnReassemble) {
+    if (!m_fnReassemble) {        // 20261031 ZJH 没接全量重装
         // 20261006 ZJH 没接全量重装（不该发生：组合根总会给）：方案已换，只能等重启
         out.lstWarnings << QCoreApplication::translate("quartz::app::AlignWiring", "导入已写进方案，但没接重装：重启程序后生效");
-    } else if (!m_fnReassemble(bLineWasRunning, false, &strErr)) {
+    } else if (!m_fnReassemble(bLineWasRunning, false, &strErr)) {  // 20261031 ZJH 全量重装失败
         // 20261006 ZJH 重装失败不算导入失败（方案与运行数据已经换了、不能装作什么都没动），原因摆进告警
         out.lstWarnings << QCoreApplication::translate("quartz::app::AlignWiring", "导入已写进方案，但按新方案重装失败：%1（改正后在编辑器里应用一次或重启程序）")
                                .arg(strErr);
         QZ_LOGE(kLogTag, QStringLiteral("BV 导入后重装失败：%1").arg(strErr));   // 20261006 ZJH ERROR：产线可能因此停了
-    } else {
+    } else {                      // 20261031 ZJH 全量重装成功
         bRebuilt = true;          // 20261006 ZJH 运行已按新方案装好（产线原来在跑的已经起来了）
         // 20261006 ZJH ③ 原来对位在跑、产线也起来了：单独起对位。起不来只告警（点名原因），产线照跑——对位引擎随后可在对位窗口运行页再起
         if (bAlignWasRunning && m_assembler.started() && !m_alignAsm.start(&strErr)) {
+            // 20261031 ZJH 起不来只告警，产线照跑
             out.lstWarnings << QCoreApplication::translate("quartz::app::AlignWiring", "导入后对位引擎没能起来（产线照常运行）：%1").arg(strErr);
             QZ_LOGW(kLogTag, QStringLiteral("BV 导入后对位引擎没能起来（产线照常运行）：%1").arg(strErr));   // 20261006 ZJH 留痕
         }
@@ -265,40 +284,44 @@ bool AlignWiring::importDir(const QString& strDir, const ui::AlignImportChoice& 
     }
     // 20261006 ZJH 方案的工位整批换过：通知组合根（运行画面重铺工位网格与左栏、作废别处的旧快照；重装成功了编辑器欠的那次重装也作废）
     if (m_fnAfterImport) {
-        m_fnAfterImport(bRebuilt);
+        m_fnAfterImport(bRebuilt);  // 20261031 ZJH 告诉组合根重装成功没有
     }
     // 20261006 ZJH 调用方要结果才交回
     if (pOut != nullptr) {
-        *pOut = out;
+        *pOut = out;  // 20261031 ZJH 交回导入报告
     }
     return true;   // 20261006 ZJH 导入成功（重装失败已进告警）
 }
 
+// 20261031 ZJH 对位起停：停总能停，起要求有装配好的工位且产线在跑
 bool AlignWiring::startStop(bool bStart, QString* pErr) {
     // 20261006 ZJH 停：写一次挂起 2（S-HSK-08，选项开时），产线照常跑（位置工位没人软触发，自然不出图）
     if (!bStart) {
-        m_alignAsm.stop(false);
+        m_alignAsm.stop(false);  // 20261031 ZJH 按普通停止停，不按软件退出
         return true;   // 20261006 ZJH 停没有失败这一说
     }
     // 20261006 ZJH 起：方案里没有装配好的对位工位
     if (!m_alignAsm.isActive()) {
+        // 20261031 ZJH 交出原因：没有装配好的对位工位
         return fail(pErr, QCoreApplication::translate("quartz::app::AlignWiring", "没有装配好的对位工位：先在「工位」页配好（或导入 BV 配置），看结构页与日志里的装配原因"));
     }
     // 20261006 ZJH 起：产线没在跑（位置工位与 PLC 通道是产线的一部分）
     if (!m_assembler.started()) {
+        // 20261031 ZJH 交出原因：产线没在运行
         return fail(pErr, QCoreApplication::translate("quartz::app::AlignWiring", "产线没有在运行：对位引擎随产线起停，先在顶栏启动产线"));
     }
     return m_alignAsm.start(pErr);   // 20261006 ZJH 起（失败原因点名工位）
 }
 
+// 20261031 ZJH 状态表按哪份结构配置列工位，没有可列的返回空
 const align::AlignConfig* AlignWiring::statusConfig() const {
     // 20261006 ZJH 装配好了：用装配时那份（与在跑的引擎一致）
     if (m_alignAsm.isActive()) {
-        return &m_alignAsm.config();
+        return &m_alignAsm.config();  // 20261031 ZJH 装配时那份结构配置
     }
     // 20261006 ZJH 方案没有对位段：没有工位可列
     if (m_solution.align.isEmpty()) {
-        return nullptr;
+        return nullptr;  // 20261031 ZJH 不列任何工位
     }
     // 20261006 ZJH 方案有对位段但没装配好（装配失败、或还没装配）：解析方案里的段，原文没变就用上次的结果（界面每 500 ms 取一次）
     if (!m_bCfgCacheValid || m_solution.align != m_joCfgCache) {
@@ -310,6 +333,7 @@ const align::AlignConfig* AlignWiring::statusConfig() const {
     return m_bCfgCacheOk ? &m_cfgCache : nullptr;   // 20261006 ZJH 解析失败：没有工位可列
 }
 
+// 20261031 ZJH 把一个工位的配置、桥里的引擎快照、通道状态映射成状态表的一行
 ui::AlignStationStatus AlignWiring::stationStatusOf(const align::AlignWorkstationConfig& ws, const ui::AlignBridgeEntry* pEntry,
                                                     bool bAssembled, bool bRunning, const comm::ICommChannel* pChannel) {
     ui::AlignStationStatus s;                       // 20261006 ZJH 这一行
@@ -320,8 +344,9 @@ ui::AlignStationStatus AlignWiring::stationStatusOf(const align::AlignWorkstatio
     if (pChannel == nullptr) {
         // 20261006 ZJH 通道不在当前装配里（方案 comm 段没有它、或装配失败）
         s.eLink = ui::AlignLinkState::Unknown;
+        // 20261031 ZJH 点名不在装配里的通道
         s.strLinkText = QCoreApplication::translate("quartz::app::AlignWiring", "通道「%1」不在当前装配里").arg(ws.comm.strChannel);
-    } else {
+    } else {  // 20261031 ZJH 通道在：映射链路状态
         // 20261006 ZJH 三档逐值映射（switch 不写 default，漏值由 /w44062 报）
         switch (pChannel->state()) {
             case comm::LinkState::Connected:  s.eLink = ui::AlignLinkState::Online; break;       // 20261006 ZJH 连着
@@ -353,7 +378,7 @@ ui::AlignStationStatus AlignWiring::stationStatusOf(const align::AlignWorkstatio
     s.nResultCode = es.nLastResultCode;                    // 20261006 ZJH 结果码 R
     // 20261006 ZJH 成功码：双字 0 / 单字 1（05 §7.3；FACO 精度未达、失败都不算成功）；帧都写出去了才算
     const int nOkCode = (ws.comm.eRegMode == align::BvRegMode::DoubleWord) ? 0 : 1;
-    s.bResultOk = s.bHasResult && es.bLastReplyOk && es.nLastResultCode == nOkCode;
+    s.bResultOk = s.bHasResult && es.bLastReplyOk && es.nLastResultCode == nOkCode;  // 20261031 ZJH 有结果码、帧都写出去了、码等于成功码才算成功
     // 20261006 ZJH 内部错误（S-HSK-11：只进状态与日志）：「[码] 说明」，与引擎日志同一格式
     if (es.eLastError != align::AlignErrCode::Ok) {
         const QString strText = es.strLastError.isEmpty() ? align::alignErrCodeText(es.eLastError) : es.strLastError;   // 20261006 ZJH 说明
@@ -369,27 +394,29 @@ ui::AlignStationStatus AlignWiring::stationStatusOf(const align::AlignWorkstatio
     s.platformPos = tripleOf(es.axisCurrentPlatform);                // 20261006 ZJH 当前平台位
     // 20261006 ZJH 没装配好：「没有装配」压过上一代引擎留下的错误
     if (!strNotAssembled.isEmpty()) {
-        s.strError = strNotAssembled;
+        s.strError = strNotAssembled;  // 20261031 ZJH 用没装配的说明替换旧错误
     }
     return s;   // 20261006 ZJH 返回这一行
 }
 
+// 20261031 ZJH 现算对位状态表：每个工位一行，只读原子量与桥的主线程缓存
 QVector<ui::AlignStationStatus> AlignWiring::status() const {
     QVector<ui::AlignStationStatus> vec;                  // 20261006 ZJH 状态表
     const align::AlignConfig* pCfg = statusConfig();      // 20261006 ZJH 按哪份结构配置列工位
     // 20261006 ZJH 没有对位工位：空表（面板 / 运行页自己说「没有对位工位」）
     if (pCfg == nullptr) {
-        return vec;
+        return vec;  // 20261031 ZJH 空表
     }
     const comm::CommPool& pool = m_assembler.commPool();  // 20261006 ZJH 通道池（只在界面线程重建，与这里不并发）
     // 20261006 ZJH 逐个工位一行：只读三样不加锁的东西——引擎在不在跑（原子量）、通道状态（原子量）、桥的主线程缓存
     for (const align::AlignWorkstationConfig& ws : pCfg->vecWorkstations) {
         const align::AlignEngine* pEngine = m_alignAsm.engine(ws.strName);   // 20261006 ZJH 这个工位的引擎（没装配好为空）
+        // 20261031 ZJH 用工位配置、桥缓存、引擎在不在跑与通道映射这一行
         ui::AlignStationStatus s = stationStatusOf(ws, m_bridge.find(ws.strName), pEngine != nullptr, pEngine != nullptr && pEngine->isRunning(),
                                                    pool.channel(ws.comm.strChannel));   // 20261006 ZJH 映射一行
         // 20261007 ZJH P2 收口 M3：只拒了这个工位（别的照常）——「没有装配」后面跟上被拒的原因；装配期告警进悬停说明
         const QString strReject = m_alignAsm.rejectionOf(ws.strName);       // 20261007 ZJH 被拒的原因（空 = 没被拒）
-        if (pEngine == nullptr && !strReject.isEmpty()) {
+        if (pEngine == nullptr && !strReject.isEmpty()) {                   // 20261031 ZJH 没有引擎而且被点名拒了
             s.strError = QCoreApplication::translate("quartz::app::AlignWiring", "没有装配（配置错误，别的工位照常）：%1").arg(strReject);   // 20261007 ZJH 压过「没有装配」的笼统说法
         }
         s.lstConfigWarnings = m_alignAsm.warningsOf(ws.strName);           // 20261007 ZJH 告警

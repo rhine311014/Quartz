@@ -25,6 +25,7 @@ bool isOffset2v2ModeValid(Align2v2Mode e2v2) {
 
 // 20261005 ZJH 平台坐标系补偿是否搬辅助点（BAT:31517-31520）：BV 条件写的是「3 || 3 || 5 || 6」，方式 4 漏掉了——照抄
 bool platformOffsetMovesAux(Align2v2Mode e2v2) {
+    // 20261031 ZJH 方式 3、5、6 才搬辅助点，方式 4 按 BV 原样漏掉
     return e2v2 == Align2v2Mode::MainPosP1AuxL2 || e2v2 == Align2v2Mode::AuxL12L1 ||
            e2v2 == Align2v2Mode::AuxL12L2;  // 20261005 ZJH 返回是否搬辅助点
 }
@@ -104,27 +105,27 @@ AlignStatus offsetPose2v2(const std::vector<CoordPos>& vecObject, Align2v2Mode e
     const std::array<Vec2, kAuxPointCount>& arrAux1 = vecObject[1].arrAux;  // 20261005 ZJH 位置 2 的辅助点
     // 20261005 ZJH 按方式取位置与角（02 §2.6.2 表）
     switch (e2v2) {
-        case Align2v2Mode::MainPosCenter:
-        case Align2v2Mode::AuxPosCenter:
-        case Align2v2Mode::AuxPosVerticalCenter: {
+        case Align2v2Mode::MainPosCenter:                      // 20261031 ZJH 方式 0：主点中心
+        case Align2v2Mode::AuxPosCenter:                       // 20261031 ZJH 方式 7：辅助点中心
+        case Align2v2Mode::AuxPosVerticalCenter: {             // 20261031 ZJH 方式 8：辅助点垂直中心
             const Vec2 vMid = (vP0 + vP1) * 0.5;               // 20261005 ZJH 方式 0/7/8：中点
             *pPose = Pose{vMid.dX, vMid.dY, dMainDeg};          // 20261005 ZJH 角 = 主点连线角
             return AlignStatus::Ok;                             // 20261005 ZJH 成功
         }
-        case Align2v2Mode::MainPosC1:
+        case Align2v2Mode::MainPosC1:                 // 20261031 ZJH 方式 1：取位置 1 主点
             *pPose = Pose{vP0.dX, vP0.dY, dMainDeg};  // 20261005 ZJH 方式 1：P0
             return AlignStatus::Ok;                    // 20261005 ZJH 成功
-        case Align2v2Mode::MainPosC2:
+        case Align2v2Mode::MainPosC2:                 // 20261031 ZJH 方式 2：取位置 2 主点
             *pPose = Pose{vP1.dX, vP1.dY, dMainDeg};  // 20261005 ZJH 方式 2：P1
             return AlignStatus::Ok;                    // 20261005 ZJH 成功
-        case Align2v2Mode::MainPosP1AuxL2:
+        case Align2v2Mode::MainPosP1AuxL2:             // 20261031 ZJH 方式 3：位置 1 主点配位置 2 的辅助边
             *pPose = Pose{vP0.dX, vP0.dY, lineAngleDeg(arrAux1[0], arrAux1[1])};  // 20261005 ZJH 方式 3：P0 + 位置 2 的边
             return AlignStatus::Ok;                                                // 20261005 ZJH 成功
-        case Align2v2Mode::AuxL1MainPosP2:
+        case Align2v2Mode::AuxL1MainPosP2:             // 20261031 ZJH 方式 4：位置 2 主点配位置 1 的辅助边
             *pPose = Pose{vP1.dX, vP1.dY, lineAngleDeg(arrAux0[0], arrAux0[1])};  // 20261005 ZJH 方式 4：P1 + 位置 1 的边
             return AlignStatus::Ok;                                                // 20261005 ZJH 成功
-        case Align2v2Mode::AuxL12L1:
-        case Align2v2Mode::AuxL12L2: {
+        case Align2v2Mode::AuxL12L1:                   // 20261031 ZJH 方式 5：两辅助边交点，取线 0 的角
+        case Align2v2Mode::AuxL12L2: {                 // 20261031 ZJH 方式 6：两辅助边交点，取线 1 的角
             Vec2 vCross;  // 20261005 ZJH 两条辅助边的交点
             // 20261005 ZJH 平行或退化：BV 返回 FALSE
             if (!intersectLines(arrAux0[0], arrAux0[1], arrAux1[0], arrAux1[1], &vCross)) {
@@ -148,18 +149,18 @@ AlignStatus offsetPose3v3(const std::vector<CoordPos>& vecObject, Align3v3Mode e
     const double dDeg = orientRuleDeg(vP0, vP1, vP0, vP2);  // 20261006 ZJH 取向角
     // 20261006 ZJH 按方式取位置
     switch (e3v3) {
-        case Align3v3Mode::MainPosOptimize: {
+        case Align3v3Mode::MainPosOptimize: {                   // 20261031 ZJH 方式 0：三点质心
             const Vec2 vSum = vP0 + vP1 + vP2;                  // 20261006 ZJH 三点和
             *pPose = Pose{vSum.dX / 3.0, vSum.dY / 3.0, dDeg};  // 20261006 ZJH 方式 0：质心
             return AlignStatus::Ok;                             // 20261006 ZJH 成功
         }
-        case Align3v3Mode::MainPos123C1:
+        case Align3v3Mode::MainPos123C1:          // 20261031 ZJH 方式 1：取第 1 点
             *pPose = Pose{vP0.dX, vP0.dY, dDeg};  // 20261006 ZJH 方式 1：P0
             return AlignStatus::Ok;                // 20261006 ZJH 成功
-        case Align3v3Mode::MainPos123C2:
+        case Align3v3Mode::MainPos123C2:          // 20261031 ZJH 方式 2：取第 2 点
             *pPose = Pose{vP1.dX, vP1.dY, dDeg};  // 20261006 ZJH 方式 2：P1
             return AlignStatus::Ok;                // 20261006 ZJH 成功
-        case Align3v3Mode::MainPos123C3:
+        case Align3v3Mode::MainPos123C3:          // 20261031 ZJH 方式 3：取第 3 点
             *pPose = Pose{vP2.dX, vP2.dY, dDeg};  // 20261006 ZJH 方式 3：P2
             return AlignStatus::Ok;                // 20261006 ZJH 成功
     }
@@ -243,10 +244,10 @@ AlignStatus offsetPose5v5(const std::vector<CoordPos>& vecObject, const AlignSol
         // 20261006 ZJH 圆位置 4：BV 写成 bCH0
         if (nCircle == 4) {
             nCircle = solve.bFix5v5OffsetCirclePos4 ? 4 : 0;  // 20261006 ZJH 修正开关打开才按 4
-        } else if (nCircle < 0 || nCircle > 4) {
+        } else if (nCircle < 0 || nCircle > 4) {  // 20261031 ZJH 圆位置越出 0 到 4
             return AlignStatus::InvalidArgument;  // 20261006 ZJH BV default 返回 FALSE（BAT:28219-28221）
         }
-    } else if (nCircle < 0 || nCircle > 4) {
+    } else if (nCircle < 0 || nCircle > 4) {      // 20261031 ZJH 权重不为 1 且圆位置越界
         nCircle = 0;  // 20261006 ZJH 权重不为 1：越界按 0（BAT:28543-28545）
     }
     const std::array<std::size_t, 4> arrIdx = offsetRectIndices(nCircle);  // 20261006 ZJH 其余四点 a b / c d
@@ -411,7 +412,7 @@ AlignStatus diagonalCompensation(const std::vector<CoordPos>& vecHead, const Ali
     const bool bType4 = (param.eCoord == OffsetCoordType::MarkCoordDiagonal2);  // 20261006 ZJH 类型 4
     // 20261006 ZJH 方向参考点：类型 3 用原始点；类型 4 用原始点绕同一中心只转 D（BAT:32936-32941）
     const Vec2 vDir0 = bType4 ? rotateShiftDeg(vP0, dRotD, Vec2{}, vCenter) : vP0;
-    const Vec2 vDir1 = bType4 ? rotateShiftDeg(vP1, dRotD, Vec2{}, vCenter) : vP1;
+    const Vec2 vDir1 = bType4 ? rotateShiftDeg(vP1, dRotD, Vec2{}, vCenter) : vP1;  // 20261031 ZJH 类型 4 时 P1 也只转 D
     // 20261006 ZJH 平移量：当前组 + 基础的 XY 经取反、对调（与 composeOffset 同序：先取反后对调）
     const OffsetEntry sum = composeOffset(param.cur, param.base, param.bench, false, param.flags);
     Vec2 vShift{sum.dX, sum.dY};  // 20261006 ZJH (dx, dy)
@@ -448,6 +449,7 @@ int plcCodeToIndex(int nPlcCode) {
     return nPlcCode - 1;  // 20261005 ZJH 1 起编号转 0 起，PLC 写 0 得 −1
 }
 
+// 20261031 ZJH 设当前补偿号：负 1 按规则决定粘滞或接受，其余越界一律拒收保持旧号
 bool setCurOffsetIndex(int nNew, int nGroupCount, int* pnCur, MinusOneOffsetIndexRule eRule) {
     // 20261005 ZJH 输出指针校验
     if (pnCur == nullptr) {
@@ -471,6 +473,7 @@ bool setCurOffsetIndex(int nNew, int nGroupCount, int* pnCur, MinusOneOffsetInde
     return true;    // 20261005 ZJH 已接受
 }
 
+// 20261031 ZJH 设当前目标固定补偿号：只收组内有效号，其余保持旧号
 bool setCurTarFixOffsetIndex(int nNew, int nGroupCount, int* pnCur) {
     // 20261005 ZJH 输出指针校验
     if (pnCur == nullptr) {
@@ -484,6 +487,7 @@ bool setCurTarFixOffsetIndex(int nNew, int nGroupCount, int* pnCur) {
     return true;    // 20261005 ZJH 已接受
 }
 
+// 20261031 ZJH 按号取补偿组，越界时给零补偿
 OffsetEntry offsetEntryAt(const std::vector<OffsetEntry>& vecGroups, int nIndex) {
     // 20261005 ZJH 号越界（含 −1）：BV 返回缺省构造的零补偿（AP:4346-4356）
     if (nIndex < 0 || static_cast<std::size_t>(nIndex) >= vecGroups.size()) {
@@ -502,6 +506,7 @@ bool isOffsetCompensationNeeded(const OffsetEntry& cur, const OffsetEntry& base)
            std::fabs(cur.dX) > kOffsetApplyEps || std::fabs(cur.dY) > kOffsetApplyEps || std::fabs(cur.dD) > kOffsetApplyEps;
 }
 
+// 20261031 ZJH 合成实际要用的补偿量：先取和，再逐轴取反，最后 XY 对调
 OffsetEntry composeOffset(const OffsetEntry& cur, const OffsetEntry& base, const OffsetEntry& bench, bool bUseBench,
                           const OffsetDirectionFlags& flags) {
     // 20261005 ZJH ① 取和：内部基准用基准补偿组，否则 当前组 + 基础补偿
@@ -565,6 +570,7 @@ AlignStatus offsetProductPose(const std::vector<CoordPos>& vecObject, const Alig
     return offsetPose5v5(vecObject, param, pPose);  // 20261006 ZJH 5v5
 }
 
+// 20261031 ZJH 只给 2v2 方式的简化重载，其余方式取缺省
 AlignStatus offsetProductPose(const std::vector<CoordPos>& vecObject, const AlignLayout& layout, Align2v2Mode e2v2, Pose* pPose) {
     AlignSolveParam param;  // 20261006 ZJH 其余方式取缺省
     param.e2v2 = e2v2;      // 20261006 ZJH 只设 2v2 方式
@@ -642,14 +648,14 @@ AlignStatus applyOffsetCompensation(const std::vector<CoordPos>& vecObject, cons
         if (eDiag != AlignStatus::Ok) {
             return eDiag;  // 20261006 ZJH 透传
         }
-    } else {
+    } else {               // 20261031 ZJH 类型 0、1、2
         const OffsetEntry sum = composeOffset(param.cur, param.base, param.bench, false, param.flags);  // 20261005 ZJH 当前组 + 基础，取反后对调
         const Vec2 vShift{sum.dX, sum.dY};  // 20261005 ZJH 平移量 (dx, dy)
         // 20261005 ZJH 类型 1：平台坐标系——绕原点转、直接平移
         if (param.eCoord == OffsetCoordType::PlatformCoord) {
             const std::vector<CoordPos> vecRot = platformCoordRotate(vecHead, layout, solve, nCount, sum.dD);  // 20261005 ZJH 旋转
             vecOut = platformCoordShift(vecRot, layout, solve, nCount, vShift);                               // 20261005 ZJH 平移
-        } else {
+        } else {  // 20261031 ZJH 类型 0 或 2
             // 20261005 ZJH 类型 0 与 2 都先做 Mark 坐标系旋转
             const std::vector<CoordPos> vecRot = markCoordRotate(vecHead, layout, solve, nCount, sum.dD);
             // 20261005 ZJH 类型 0：Mark 坐标系平移（沿转后产品角）
@@ -659,7 +665,7 @@ AlignStatus applyOffsetCompensation(const std::vector<CoordPos>& vecObject, cons
                 if (eShift != AlignStatus::Ok) {
                     return eShift;  // 20261005 ZJH 透传
                 }
-            } else {
+            } else {                // 20261031 ZJH 类型 2
                 vecOut = platformCoordShift(vecRot, layout, solve, nCount, vShift);  // 20261005 ZJH 类型 2：平台坐标系平移
             }
         }
@@ -672,6 +678,7 @@ AlignStatus applyOffsetCompensation(const std::vector<CoordPos>& vecObject, cons
     return AlignStatus::Ok;  // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 只给 2v2 方式的补偿重载，其余求解方式取缺省
 AlignStatus applyOffsetCompensation(const std::vector<CoordPos>& vecObject, const AlignLayout& layout, Align2v2Mode e2v2,
                                     const OffsetCompensationParam& param, std::vector<CoordPos>* pvecOut, bool* pbApplied) {
     AlignSolveParam solve;  // 20261006 ZJH 其余方式取缺省
@@ -679,6 +686,7 @@ AlignStatus applyOffsetCompensation(const std::vector<CoordPos>& vecObject, cons
     return applyOffsetCompensation(vecObject, layout, solve, param, pvecOut, pbApplied);  // 20261006 ZJH 委托完整重载
 }
 
+// 20261031 ZJH 配置期核补偿坐标系类型与点数是否搭得上
 AlignStatus validateOffsetCoordConfig(OffsetCoordType eCoord, const AlignLayout& layout) {
     const int nCoord = static_cast<int>(eCoord);  // 20261005 ZJH 类型整数值
     // 20261005 ZJH 0/1/2：任意点数都有定义
@@ -746,6 +754,7 @@ std::vector<CoordPos> applyTargetOffsetToTargets(const std::vector<CoordPos>& ve
     return vecOut;  // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 把目标补偿叠到对位增量上，按开关决定是否随轴向取反
 Pose addTargetOffsetToDelta(const Pose& poseDelta, double dOffsetX, double dOffsetY, TargetOffsetSign eSign, const AxisSign& sign) {
     double dAddX = dOffsetX;  // 20261005 ZJH 实际叠加的 X
     double dAddY = dOffsetY;  // 20261005 ZJH 实际叠加的 Y
@@ -757,6 +766,7 @@ Pose addTargetOffsetToDelta(const Pose& poseDelta, double dOffsetX, double dOffs
     return Pose{poseDelta.dX + dAddX, poseDelta.dY + dAddY, poseDelta.dDeg};  // 20261005 ZJH 角度不动
 }
 
+// 20261031 ZJH 把目标补偿叠到下发的绝对轴位上，按轴向取反，XDPY 类再翻 Y
 Axis3 addTargetOffsetToAbsolute(const Axis3& axisAbs, double dOffsetX, double dOffsetY, const AxisSign& sign, PlatformType eType) {
     const double dAddX = (sign.nX < 0) ? -dOffsetX : dOffsetX;  // 20261005 ZJH X 轴反向则取负（XVA:63849-63852）
     double dAddY = (sign.nY < 0) ? -dOffsetY : dOffsetY;  // 20261005 ZJH Y 轴反向则取负

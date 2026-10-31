@@ -4,6 +4,7 @@
 
 namespace quartz::assembly {
 
+// 20261031 ZJH 动作的界面文字
 QString actionText(AsmAction eAction) {
     // 20261010 ZJH 按动作给界面文字；枚举 switch 不写 default（漏枚举值由 /w44062 报出来）
     switch (eAction) {
@@ -20,6 +21,7 @@ QString actionText(AsmAction eAction) {
     return QString::number(static_cast<int>(eAction));   // 20261010 ZJH 越界整数（从 PLC 读来的坏值）：原样给数字
 }
 
+// 20261031 ZJH 来源的界面文字
 QString sourceText(AsmSource eSource) {
     // 20261010 ZJH 按来源给界面文字
     switch (eSource) {
@@ -32,6 +34,7 @@ QString sourceText(AsmSource eSource) {
     return QString::number(static_cast<int>(eSource));   // 20261010 ZJH 越界整数：原样给数字
 }
 
+// 20261031 ZJH 错误码的界面文字
 QString errText(AsmErr eErr) {
     // 20261010 ZJH 按错误码给界面文字（设计 §5.6）
     switch (eErr) {
@@ -59,6 +62,7 @@ QString errText(AsmErr eErr) {
     return QString::number(static_cast<int>(eErr));   // 20261010 ZJH 越界整数：原样给数字
 }
 
+// 20261031 ZJH 拍照阶段的界面文字
 QString shotText(AsmShot eShot) {
     // 20261011 ZJH Q2a-T9 拍照阶段文字（拍照阶段节点的输出与界面共用）
     switch (eShot) {
@@ -73,7 +77,7 @@ QString shotText(AsmShot eShot) {
 
 // 20261014 ZJH Q10c-T3 拍照阶段的写法（方案格式，改名 = 改格式）
 QString asmShotKey(AsmShot eShot) {
-    switch (eShot) {
+    switch (eShot) {  // 20261031 ZJH 按阶段给方案写法
     case AsmShot::Target: return QStringLiteral("target");     // 20261014 ZJH 0   i18n: skip（方案里的写法）
     case AsmShot::Object: return QStringLiteral("object");     // 20261014 ZJH 1   i18n: skip
     case AsmShot::Recheck: return QStringLiteral("recheck");   // 20261014 ZJH 2   i18n: skip
@@ -86,11 +90,12 @@ QString asmShotKey(AsmShot eShot) {
 // 20261014 ZJH Q10c-T3 写法 → 拍照阶段（认不得 -1）
 int asmShotOfKey(const QString& strKey) {
     for (int n = 0; n <= kAsmMaxShot; ++n) {                     // 20261014 ZJH 逐个阶段比写法
-        if (asmShotKey(static_cast<AsmShot>(n)) == strKey) return n;
+        if (asmShotKey(static_cast<AsmShot>(n)) == strKey) return n;  // 20261031 ZJH 写法对上就返回阶段号
     }
     return -1;                                                   // 20261014 ZJH 认不得
 }
 
+// 20261031 ZJH 安装方式的界面文字
 QString mountText(AsmMount eMount) {
     // 20261014 ZJH Q10b-T3 安装方式文字（校验报错与界面共用）
     switch (eMount) {
@@ -101,22 +106,26 @@ QString mountText(AsmMount eMount) {
     return QString::number(static_cast<int>(eMount));   // 20261014 ZJH 越界整数：原样给数字
 }
 
+// 20261031 ZJH 安装方式的悬停说明
 QString mountTip(AsmMount eMount) {
     // 20261014 ZJH Q10b-T6 安装方式说明（向导与装配页的安装下拉共用）
     switch (eMount) {
-    case AsmMount::Fixed:
+    case AsmMount::Fixed:  // 20261031 ZJH 固定安装
+        // 20261031 ZJH 固定安装的说明
         return QCoreApplication::translate("AsmTypes", "固定：相机装在机架上，平台带着对象 Mark 走；标定看对象位置（或标定点）");
-    case AsmMount::Follow:
+    case AsmMount::Follow:  // 20261031 ZJH 随动安装
         // 20261014 ZJH Q10b 评审 A-I4 / B-M1：两个 Mark 要同一高度；拍照位姿不归视觉
         return QCoreApplication::translate("AsmTypes", "随动：相机装在 XY 运动部件上（随平台平移、不随转角，只用于 XYθ 平台）；标定九宫格看世界里固定的 Mark（标定点 / 目标 / 料），"
                                                        "D± 看随平台走的对象 Mark——两个 Mark 要在同一高度（或用远心镜头），否则旋转中心偏出去；拍照位姿由 PLC / 机器人程序走到，视觉只读拍照那一刻的轴位");
-    case AsmMount::FollowRot:
+    case AsmMount::FollowRot:  // 20261031 ZJH 眼在手上
+        // 20261031 ZJH 眼在手上的说明
         return QCoreApplication::translate("AsmTypes", "眼在手上：相机装在转台或机械手法兰上（随平台平移也随转角）；标定看世界里固定的 Mark（标定点 / 目标 / 料）；"
                                                        "拍照位姿由 PLC / 机器人程序走到，视觉只读拍照那一刻的轴位");
     }
     return QString();   // 20261014 ZJH 越界整数
 }
 
+// 20261031 ZJH 安装方式转成方案写法
 QString asmMountKey(AsmMount eMount) {
     // 20261014 ZJH Q10b-T3 方案 / 标定文件里的写法（改名 = 改格式）
     switch (eMount) {
@@ -127,17 +136,19 @@ QString asmMountKey(AsmMount eMount) {
     return QStringLiteral("fixed");   // 20261014 ZJH 越界整数（读入只认三种，到不了这里）
 }
 
+// 20261031 ZJH 方案写法转成安装方式，认不得返回假且不写输出
 bool asmMountFromKey(const QString& strKey, AsmMount* pOut) {
     AsmMount e = AsmMount::Fixed;   // 20261014 ZJH 认出来的安装方式
     // 20261014 ZJH 逐个比写法（大小写照原样：方案只由本程序写）
     if (strKey == QStringLiteral("fixed")) e = AsmMount::Fixed;
-    else if (strKey == QStringLiteral("follow")) e = AsmMount::Follow;
-    else if (strKey == QStringLiteral("followRot")) e = AsmMount::FollowRot;
+    else if (strKey == QStringLiteral("follow")) e = AsmMount::Follow;  // 20261031 ZJH 随动
+    else if (strKey == QStringLiteral("followRot")) e = AsmMount::FollowRot;  // 20261031 ZJH 眼在手上
     else return false;              // 20261014 ZJH 认不得：不写输出
     if (pOut) *pOut = e;            // 20261014 ZJH 写出
     return true;                    // 20261014 ZJH 认得
 }
 
+// 20261031 ZJH 位置用途的界面文字
 QString roleText(AsmRole eRole) {
     // 20261010 ZJH 用途文字（校验报错与界面共用）
     switch (eRole) {
@@ -155,6 +166,7 @@ bool asmIsNgError(AsmErr eErr) {   // 20261018 ZJH 见头文件（原在 AsmPlcP
     return eErr == AsmErr::OverRun || eErr == AsmErr::NotConverged || eErr == AsmErr::RecheckOutOfTol || eErr == AsmErr::SlotNg;
 }
 
+// 20261031 ZJH 整数转动作：只认 1 到上限，认不得返回假
 bool actionFromInt(int nValue, AsmAction* pOut) {
     // 20261010 ZJH 只认 1–5：0 是「无」、不是一个可以下发的动作；越界是 PLC 写错了。20261011 ZJH Q2a-T5 加 6 标定
     if (nValue < static_cast<int>(AsmAction::Target) || nValue > kAsmMaxAction) {   // 20261013 ZJH Q9c-T3 上限一处定
@@ -164,6 +176,7 @@ bool actionFromInt(int nValue, AsmAction* pOut) {
     return true;   // 20261010 ZJH 认得
 }
 
+// 20261031 ZJH 整数转来源：0 到 4 合法
 bool sourceFromInt(int nValue, AsmSource* pOut) {
     // 20261010 ZJH 0–4 都合法（0 = 不明）
     if (nValue < static_cast<int>(AsmSource::Unknown) || nValue > static_cast<int>(AsmSource::Robot)) {

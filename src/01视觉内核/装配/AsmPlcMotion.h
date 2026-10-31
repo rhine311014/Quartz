@@ -10,6 +10,7 @@
 
 namespace quartz::assembly {
 
+// 20261031 ZJH PLC 寄存器运动输出：既当虚拟接口（XYθ）又当实轴驱动，四相握手下发
 class AsmPlcMotion : public IAsmMotion, public IAsmAxisDrive {
 public:
     // 20261010 ZJH pIo 借用（组合根保证活得比本对象久）；nPollMs 等到位的轮询周期；20261011 ZJH Q4-T3 nAxes 实轴根数（3 或 4）。
@@ -21,12 +22,12 @@ public:
 
     // ---- IAsmMotion（XYθ：3 根实轴 = X / Y / D；四轴或接的不是 XYθ（20261014 ZJH Q11a-T1）时拒——要经平台换算） ----
     bool moveAbsolute(const align::Axis3& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;
-    bool currentAxis(align::Axis3* pOut, QString* pErr) override;
+    bool currentAxis(align::Axis3* pOut, QString* pErr) override;  // 20261031 ZJH 读 PLC 维护的当前轴位（XYθ 才收）
     AsmDriveInfo driveInfo() const override;   // 20261014 ZJH Q11a-T1 PLC 寄存器、停不住（被停只撤运动请求，PLC 停不停轴由 PLC 程序定）
     // ---- IAsmAxisDrive ----
     int axisCount() const override { return m_nAxes; }
-    bool moveAxes(const align::AxisVec& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;
-    bool readAxes(align::AxisVec* pOut, QString* pErr) override;
+    bool moveAxes(const align::AxisVec& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;  // 20261031 ZJH 下发实轴目标，走四相握手等到位（不重发）
+    bool readAxes(align::AxisVec* pOut, QString* pErr) override;  // 20261031 ZJH 读当前实轴（B+4 起，四轴多读扩展字）
 
     // 20261014 ZJH 评审 A-M6：单笔最多读写的字数（三轴 6：目标 / 当前轴位各 6 个字；四轴 46：当前轴位一次读完 B+4..49）——组合根拿它核通道上限
     static int requestWords(int nAxes);

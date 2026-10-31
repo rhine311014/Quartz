@@ -9,8 +9,8 @@
 #include <QVector>
 
 namespace quartz::vision {
-class Solution;
-struct StationDef;
+class Solution;  // 20261031 ZJH 前置声明：只用指针与引用
+struct StationDef;  // 20261031 ZJH 前置声明：工位定义
 }
 
 namespace quartz::assembly {
@@ -46,19 +46,19 @@ inline const QString kPickSolve = QStringLiteral("拾取求解");          // i1
 
 // 20261010 ZJH 主干节点类型（内置工具的注册名 + 条件插件）
 inline constexpr const char* kTypeAction = "AsmAction";
-inline constexpr const char* kTypeCapture = "AsmCapture";
+inline constexpr const char* kTypeCapture = "AsmCapture";             // 20261031 ZJH 拍照定位工步
 inline constexpr const char* kTypePixelToWorld = "AsmPixelToWorld";   // 20261011 ZJH Q2a-T3 计算段五个工步
-inline constexpr const char* kTypeCompensate = "AsmCompensate";
-inline constexpr const char* kTypeAlignSolve = "AsmAlignSolve";
-inline constexpr const char* kTypeJudge = "AsmJudge";
-inline constexpr const char* kTypeMotionOut = "AsmMotionOut";
-inline constexpr const char* kTypeLoop = "AsmClosedLoop";
-inline constexpr const char* kTypeRecheck = "AsmRecheck";
+inline constexpr const char* kTypeCompensate = "AsmCompensate";       // 20261031 ZJH 补偿工步
+inline constexpr const char* kTypeAlignSolve = "AsmAlignSolve";       // 20261031 ZJH 对位求解工步
+inline constexpr const char* kTypeJudge = "AsmJudge";                 // 20261031 ZJH 超限与精度判定工步
+inline constexpr const char* kTypeMotionOut = "AsmMotionOut";         // 20261031 ZJH 运动输出工步
+inline constexpr const char* kTypeLoop = "AsmClosedLoop";             // 20261031 ZJH 闭环对位工步
+inline constexpr const char* kTypeRecheck = "AsmRecheck";         // 20261031 ZJH 复检工步
 inline constexpr const char* kTypeCalibWalk = "AsmCalibWalk";     // 20261011 ZJH Q2a-T5 标定段三个工步
-inline constexpr const char* kTypeCalibSolve = "AsmCalibSolve";
-inline constexpr const char* kTypeCalibSave = "AsmCalibSave";
+inline constexpr const char* kTypeCalibSolve = "AsmCalibSolve";   // 20261031 ZJH 标定求解工步
+inline constexpr const char* kTypeCalibSave = "AsmCalibSave";   // 20261031 ZJH 存标定工步
 inline constexpr const char* kTypePick = "AsmPick";             // 20261013 ZJH Q9c-T3 拾取求解
-inline constexpr const char* kTypeCondition = "Condition";
+inline constexpr const char* kTypeCondition = "Condition";      // 20261031 ZJH 段门用的条件插件类型名
 
 // 20261010 ZJH 主干的段（每段一个门）；20261011 ZJH Q2a-T5 加标定段
 enum class AsmSection : int {

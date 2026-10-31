@@ -9,12 +9,15 @@
 
 namespace quartz::app {
 
+// 20261031 ZJH 构造：参数原样交给 QApplication
 QuartzApplication::QuartzApplication(int& argc, char** argv) : QApplication(argc, argv) {}
 
+// 20261031 ZJH 组合根注入「异常漏到事件循环」时的报警出口
 void QuartzApplication::setEscapedHandler(std::function<void(const QString&)> fnHandler) {
     m_fnEscaped = std::move(fnHandler);   // 组合根注入：通常是往报警中心记一条
 }
 
+// 20261031 ZJH 覆写事件分发：基类分发里漏出的异常在此接住，不让它穿过 Qt 事件循环
 bool QuartzApplication::notify(QObject* pReceiver, QEvent* pEvent) {
     bool bHandled = false;   // 基类分发的返回值（事件有没有被处理）
     QString strWhat;         // 漏出来的异常说成的人话
@@ -32,14 +35,15 @@ bool QuartzApplication::notify(QObject* pReceiver, QEvent* pEvent) {
                                    .arg(strWho)
                                    .arg(nEventType)
                                    .arg(strWhat.isEmpty() ? QStringLiteral("未知异常") : strWhat);   // i18n: skip
-        QZ_LOGE("App", strMsg);
+        QZ_LOGE("App", strMsg);  // 20261031 ZJH 错误日志记中文原文
         if (m_fnEscaped) {   // 报警出口：同一件事的译文
+            // 20261031 ZJH 报警那一份走翻译，参数与日志那份相同
             m_fnEscaped(QCoreApplication::translate("quartz::app::QuartzApplication", "界面事件处理漏出异常（%1，事件类型 %2）：%3")
                             .arg(strWho)
                             .arg(nEventType)
                             .arg(strWhat.isEmpty() ? QCoreApplication::translate("quartz::app::QuartzApplication", "未知异常") : strWhat));
         }
-    } catch (...) {
+    } catch (...) {  // 20261031 ZJH 记日志或报警本身抛出的任何异常都在这里吞掉
         // 20260929 ZJH 记日志 / 报警本身又抛了：到此为止，不能让它从 notify 冒出去
     }
     return false;   // 这一个事件当作没处理，进程继续跑

@@ -42,17 +42,18 @@ namespace quartz::vision {
 // 还是通信读回来的机械坐标本身不对，处置完全不同
 enum class CalibCoordSource { Manual, Upstream, Comm };
 
-QString calibCoordSourceName(CalibCoordSource src);
+QString calibCoordSourceName(CalibCoordSource src);  // 20261031 ZJH 坐标来源的中文名，界面显示用
 
+// 20261031 ZJH 采点会话里的一个点：像素坐标、机械坐标、来源、是否启用，及回填的诊断
 struct CalibSessionPoint {
     double           dRow = 0.0, dCol = 0.0;      // 像素坐标
     double           dXMm = 0.0, dYMm = 0.0;      // 机械/世界坐标（mm）
-    CalibCoordSource pixelSource = CalibCoordSource::Manual;
-    CalibCoordSource worldSource = CalibCoordSource::Manual;
+    CalibCoordSource pixelSource = CalibCoordSource::Manual;  // 20261031 ZJH 像素坐标的来源
+    CalibCoordSource worldSource = CalibCoordSource::Manual;  // 20261031 ZJH 机械坐标的来源
     // 20260913 ZJH 「先留着看看」：现场怀疑某个点不对时，第一反应是把它排除掉再看看残差，
     // 而不是直接删——万一排除后更差，还要能加回来。所以是 enabled 而不是 remove
     bool             bEnabled = true;
-    QString          strNote;
+    QString          strNote;    // 20261031 ZJH 备注
 
     // ---- 以下由 status() 回填，调用方不要自己写 ----
     double dResidualMm = 0.0;    // 本点在当前拟合下的残差
@@ -62,17 +63,17 @@ struct CalibSessionPoint {
 // 20260913 ZJH 会话的当前诊断。bSolvable 是给界面一个「现在能不能保存」的红绿灯，
 // 其余几个数是给操作员看「下一步该干什么」的
 struct CalibSessionStatus {
-    bool        bSolvable = false;
-    int         nEnabled = 0;
+    bool        bSolvable = false;    // 20261031 ZJH 当前能不能解出标定
+    int         nEnabled = 0;         // 20261031 ZJH 启用的点数
     int         nNeeded = 0;          // 还差几个点才解得动（已够时为 0）
-    double      dRmsMm = 0.0;
-    double      dMaxMm = 0.0;
+    double      dRmsMm = 0.0;         // 20261031 ZJH 启用点残差的均方根（mm）
+    double      dMaxMm = 0.0;         // 20261031 ZJH 启用点残差的最大值（mm）
     int         nWorstIndex = -1;     // 残差最大的那个点（在 points() 里的下标）
 
     // 20260913 ZJH 留一法的结论。nOutlierIndex >= 0 表示「把这个点重采一下，总残差能好 dOutlierGain 倍」。
     // **只报一个**：一次让操作员重采一个点，重采完再看——同时点出三个点只会让人不知道先动哪个
     int         nOutlierIndex = -1;
-    double      dOutlierGain = 1.0;
+    double      dOutlierGain = 1.0;   // 20261031 ZJH 排除离群点后总残差变好的倍数
 
     bool        bDegenerate = false;  // 共线或聚成一团，数学上解不出
     double      dHullRatio = 0.0;     // 点的凸包占图面积的比例（没给图幅时恒 0）
@@ -80,24 +81,25 @@ struct CalibSessionStatus {
     QStringList lstAdvice;            // 可执行的下一步，可能为空
 };
 
+// 20261031 ZJH 九点（N 点）标定的采点会话：管点的增删改与启用，并给出残差、离群点、退化与覆盖诊断
 class CalibPointSession {
 public:
     // 20260913 ZJH 图幅只用来算覆盖度。不给（0）时跳过覆盖度那一项诊断，不影响其余功能——
     // 有些场合（机械手带着标记走，相机看到的只是一小片）本来就没有「整幅图」这个概念
     void setImageSize(int nWidth, int nHeight);
-    int  imageWidth() const { return m_nImageWidth; }
-    int  imageHeight() const { return m_nImageHeight; }
+    int  imageWidth() const { return m_nImageWidth; }  // 20261031 ZJH 图幅宽（像素），0 表示没给
+    int  imageHeight() const { return m_nImageHeight; }  // 20261031 ZJH 图幅高（像素），0 表示没给
 
     // 20260913 ZJH 投影要 4 点、仿射要 3 点。切换会让诊断整体重算
     void setProjective(bool bProjective);
-    bool projective() const { return m_bProjective; }
+    bool projective() const { return m_bProjective; }                 // 20261031 ZJH 当前是否按投影变换解
 
     // ---- 增删改。任何一个都会把诊断置脏，下次 status() 重算 ----
     int  addPoint(const CalibSessionPoint& pt);                       // 返回下标；非有限数的点直接拒收返回 -1
-    bool updatePoint(int nIndex, const CalibSessionPoint& pt, QString* pErr);
-    bool removePoint(int nIndex, QString* pErr);
-    bool setEnabled(int nIndex, bool bEnabled, QString* pErr);
-    void clear();
+    bool updatePoint(int nIndex, const CalibSessionPoint& pt, QString* pErr);  // 20261031 ZJH 改第 nIndex 个点，下标越界或数不合法时返回假
+    bool removePoint(int nIndex, QString* pErr);                      // 20261031 ZJH 删第 nIndex 个点
+    bool setEnabled(int nIndex, bool bEnabled, QString* pErr);        // 20261031 ZJH 启用或排除第 nIndex 个点
+    void clear();  // 20261031 ZJH 清空全部点
 
     const QVector<CalibSessionPoint>& points() const;                 // 残差与离群标记已回填
     int  count() const { return static_cast<int>(m_vecPoints.size()); }   // 20260929 ZJH 点数（百级以内，int 足够）
@@ -114,14 +116,14 @@ private:
     void refresh() const;                                             // 重算诊断，填残差与离群标记
     QVector<CalibPointPair> enabledPairs(int nSkipIndex = -1) const;  // nSkipIndex：留一法用
 
-    QVector<CalibSessionPoint>  m_vecPoints;
-    bool                        m_bProjective = false;
-    int                         m_nImageWidth = 0;
-    int                         m_nImageHeight = 0;
+    QVector<CalibSessionPoint>  m_vecPoints;  // 20261031 ZJH 全部点，含已排除的
+    bool                        m_bProjective = false;                // 20261031 ZJH 真为投影变换，假为仿射
+    int                         m_nImageWidth = 0;                    // 20261031 ZJH 图幅宽，算覆盖度用
+    int                         m_nImageHeight = 0;                   // 20261031 ZJH 图幅高，算覆盖度用
     // 20260913 ZJH 惰性重算的两个可变量。status() 与 points() 是 const 的（界面会在 const 引用上调），
     // 所以这两个得是 mutable
     mutable bool                m_bDirty = true;
-    mutable CalibSessionStatus  m_status;
+    mutable CalibSessionStatus  m_status;  // 20261031 ZJH 缓存的诊断结果
 };
 
 }   // namespace quartz::vision

@@ -4,12 +4,13 @@
 
 namespace quartz::app {
 
+// 20261031 ZJH 无头模式的运行参数，由命令行解析结果填
 struct HeadlessOptions {
-    int     nFrames = 50;
-    double  dFps    = 30.0;
-    int     nWidth  = 640;
-    int     nHeight = 480;
-    QString strRoot;
+    int     nFrames = 50;  // 20261031 ZJH 计数模式下累计收到多少条记录后退出
+    double  dFps    = 30.0;  // 20261031 ZJH 模拟相机出帧帧率
+    int     nWidth  = 640;   // 20261031 ZJH 模拟相机图宽（像素）
+    int     nHeight = 480;   // 20261031 ZJH 模拟相机图高（像素）
+    QString strRoot;       // 20261031 ZJH 运行根目录，空 = exe 所在目录
     QString strSolution;   // 20260903 ZJH 空 = recipes/default.json（存在时）或内建空方案
     // 20260905 ZJH S2-b Task 5：0 = 未给，走既有的 nFrames 计数退出路径；>0 = soak 连跑分钟数，忽略 nFrames
     int     nSoakMinutes = 0;

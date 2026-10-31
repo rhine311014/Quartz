@@ -49,10 +49,11 @@ QString lineControlConfigPath();
 // bConfigured = 配置里启用了；bStarted = 起来了（strProblem 是没起来的原因）；没启用时指出配置文件、并提一句数字 I/O 控制线
 QString recipeSwitchHowText(bool bConfigured, bool bStarted, int nBase, const QString& strConfigPath, const QString& strProblem);
 
+// 20261031 ZJH PLC 控制块服务：按配置开通道、跑控制块线程，让 PLC 启停换型
 class LineControlService : public QObject {
     Q_OBJECT
 public:
-    explicit LineControlService(vision::LineRuntime* pRuntime, QObject* pParent = nullptr);
+    explicit LineControlService(vision::LineRuntime* pRuntime, QObject* pParent = nullptr);  // 20261031 ZJH pRuntime 为借用的产线运行时
     ~LineControlService() override;   // 20261015 ZJH 停（同 stop）
 
     // 20261015 ZJH 按配置起：不启用的配置什么都不做、返回真。起来之后运行时置「受 PLC 控制」（界面启停换型要先接管）
@@ -81,7 +82,7 @@ public:
 signals:
     // 20261015 ZJH Q13a 评审 B-I6：读写断开连续超过 3 s（PLC 掉线、网线、配置的地址不通）——组合根记一条报警；恢复时撤
     void linkLost(const QString& strWhy);
-    void linkRestored();
+    void linkRestored();  // 20261031 ZJH 断开后读写又恢复时发，组合根撤掉那条报警
     // 20261015 ZJH Q13d-T6：有开放结果的位号超出结果区预留（PLC 读不到）——组合根进报警台账；清单变了重核，同一份只报一次
     void resultAreaShort(const QString& strWhy);
 

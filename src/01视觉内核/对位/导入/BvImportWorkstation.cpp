@@ -42,6 +42,7 @@ struct SwitchItem {
 // SetVisionManualSearchToPLC）已接进引擎，同样移出本表、读成有类型字段
 // 20261006 ZJH P2-3：目标与对象位置虚拟模式（EnableTargetAndObjectPositionVirtualMode）已接进引擎，移出本表、读成有类型字段
 const SwitchItem kUnsupportedOptions[] = {
+    // 20261031 ZJH 每项是一个 BV 键名与报告说明，开着即报不支持
     {"EnablePlatformFit", QT_TRANSLATE_NOOP("BvImport", "贴合轴（P6）")},
     {"SendMulAlignResult", QT_TRANSLATE_NOOP("BvImport", "对位一次发送多个结果（拾取多结果，P3）")},
     {"AlignAccordingToPickEnable", QT_TRANSLATE_NOOP("BvImport", "拾取按上料对位（P3）")},
@@ -55,6 +56,7 @@ const SwitchItem kUnsupportedOptions[] = {
 // 20261007 ZJH P2 收口 m2：EnableAlignOffsetMarkByAera 移出本表——核过 BV 源码，它只控制对位信息页「分区域补偿设置」按钮的显隐
 //（DlgVisionRunAlignInfo），运行期分区域补偿只看品种的 AlignOffsetByArea.Enable（vsXYDVisionAlign 对位计算处），Quartz 同此执行（D-216）
 const SwitchItem kMarkedOptions[] = {
+    // 20261031 ZJH 每项是一个 BV 键名与报告说明，开着只标记、原样保留不执行
     {"EnableOnlineOffset", QT_TRANSLATE_NOOP("BvImport", "实时在线补偿总开关（P5）")},
     {"FVALOnlineGrab", QT_TRANSLATE_NOOP("BvImport", "FVAL 对位中在线抓图（P5）")},
     {"BendDataTransmit", QT_TRANSLATE_NOOP("BvImport", "折弯坐标传递（P5）")},
@@ -74,6 +76,7 @@ bool readAxisDir(BvXmlIn& in, const QString& strKey, int* pnOut, QString* pErr) 
     int nValue = *pnOut;                                                                  // 20261005 ZJH 缺键保留结构缺省
     if (!in.readInt(strKey, BvKeyRule::Optional, INT_MIN, INT_MAX, &nValue, pErr)) return false;   // 20261005 ZJH 先按整数读
     if (nValue != 1 && nValue != -1) {                                                    // 20261005 ZJH 0、2 或别的值
+        // 20261031 ZJH 报出出处与读到的值，说明平台轴只认正负 1
         return fail(pErr, QCoreApplication::translate("BvImport", "BV 配置值越界：%1 = %2（平台轴方向只认 1 / -1；2 = 不动只用于相机轴与贴合轴，BV 会把它当 +1）")
                               .arg(in.where(strKey)).arg(nValue));
     }
@@ -85,8 +88,10 @@ bool readAxisDir(BvXmlIn& in, const QString& strKey, int* pnOut, QString* pErr) 
 bool readPlatformParam(Ctx& ctx, BvXmlIn& in, PlatformParam* pOut, QString* pErr) {
     PlatformParam p = *pOut;                                       // 20261005 ZJH 从调用方给的缺省起（类型、相机安装由平台表定）
     int nIgnoredType = 0;                                          // 20261005 ZJH PlatType：启动内联解析不校验它（C-17），逻辑平台恒 XYD
+    // 20261031 ZJH 读进 PlatType 只为登记成已读，值只用来判要不要提示
     if (!in.readInt(QStringLiteral("PlatType"), BvKeyRule::Quiet, INT_MIN, INT_MAX, &nIgnoredType, pErr)) return false;
     if (nIgnoredType != 0) {                                       // 20261005 ZJH 文件里写了别的类型：BV 照样按 XYD 跑，提示一下
+        // 20261031 ZJH 报告记一条告警，说明这个类型 BV 不认
         ctx.pReport->add(BvImportItemKind::Warning, in.where(QStringLiteral("PlatType")),
                          QCoreApplication::translate("BvImport", "PlatType = %1 被 BV 忽略（逻辑平台恒为 XYD，C-17）").arg(nIgnoredType));
     }
@@ -155,6 +160,7 @@ bool readCommParam(Ctx& ctx, BvXmlIn& in, CommRead* pOut, QStringList* pUnsuppor
     if (!in.readInt(QStringLiteral("ProtocolType"), BvKeyRule::Optional, 0, 9999, &c.nProtocol, pErr)) return false;   // 20261005 ZJH 协议号
     if (!in.readInt(QStringLiteral("RegDataTypeIndex"), BvKeyRule::Optional, 0, 2, &r.nRegArea, pErr)) return false;   // 20261005 ZJH 区序号 0..2
     bool bDouble = true;                           // 20261005 ZJH RegiterType（原拼写）：1 双字（缺省）
+    // 20261031 ZJH 读字宽开关，缺键按双字并记报告
     if (!in.readBool(QStringLiteral("RegiterType"), BvKeyRule::Optional, &bDouble, pErr)) return false;
     c.eRegMode = bDouble ? BvRegMode::DoubleWord : BvRegMode::SingleWord;   // 20261005 ZJH 字宽
     if (!in.readBool(QStringLiteral("UseSpecialComm"), BvKeyRule::Optional, &c.bUseSpecialComm, pErr)) return false;   // 20261005 ZJH FCHK 特殊握手
@@ -177,6 +183,7 @@ bool readCommParam(Ctx& ctx, BvXmlIn& in, CommRead* pOut, QStringList* pUnsuppor
         if (!inCim.readInt(QStringLiteral("ProductIndexAddr"), BvKeyRule::Quiet, 0, kMaxRegAddress, &a.nCimProductIndexAddr, pErr)) return false;       // 20261005 ZJH 产品序号
         if (!inCim.readInt(QStringLiteral("SoftwareVersionAddr"), BvKeyRule::Quiet, 0, kMaxRegAddress, &a.nCimSoftwareVersionAddr, pErr)) return false;   // 20261005 ZJH 软件版本
         if (inCim.peekInt(QStringLiteral("EnableCimDataSend"), 0) != 0) {   // 20261005 ZJH CIM 上传开着：PLC 能看到数据区不再更新（P7）
+            // 20261031 ZJH 报告点名 CIM 上传不支持，并记进工位的不支持标识
             flagUnsupported(ctx, inCim.where(QStringLiteral("EnableCimDataSend")), QStringLiteral("CimData/EnableCimDataSend"),
                             QCoreApplication::translate("BvImport", "CIM 数据上传已启用，暂不支持（P7）"), pUnsupported);
         }
@@ -196,6 +203,7 @@ bool readCommParam(Ctx& ctx, BvXmlIn& in, CommRead* pOut, QStringList* pUnsuppor
         QString strIpRaw = r.strIp;                                  // 20261005 ZJH IP 原文
         if (!inSock.readString(QStringLiteral("IP"), BvKeyRule::Optional, &strIpRaw, pErr)) return false;   // 20261005 ZJH IP
         if (!parseIpv4(strIpRaw, &r.strIp)) {                        // 20261005 ZJH 不是 a.b.c.d
+            // 20261031 ZJH 报出出处与读到的原文
             return fail(pErr, QCoreApplication::translate("BvImport", "%1 的值「%2」不是 IPv4 地址（a.b.c.d）").arg(inSock.where(QStringLiteral("IP")), strIpRaw));
         }
         if (!inSock.readInt(QStringLiteral("IPPort"), BvKeyRule::Optional, 0, 65535, &r.nPort, pErr)) return false;   // 20261005 ZJH 端口
@@ -231,6 +239,7 @@ ChannelDraft makeChannel(Ctx& ctx, const QString& strWhere, const CommRead& r, Q
     const bool bPcLink = (nProto == 65 || nProto == 62);   // 20261005 ZJH 基恩士上位链路（BV 口径方言 pcLinkBv）
     const bool bMc3e = (nProto == 34 || nProto == 36 || nProto == 64);   // 20261005 ZJH 三菱 MC 3E 二进制（64 = 基恩士走 MC 3E 二进制，QU-02）
     if (!bPcLink && !bMc3e) {                        // 20261005 ZJH 其余协议号（文本协议、Modbus、松下、横河、富士、CC-Link…）
+        // 20261031 ZJH 报告点名协议号不支持，并记标识
         flagUnsupported(ctx, strWhere + QStringLiteral("/ProtocolType"), QStringLiteral("ProtocolType"),
                         QCoreApplication::translate("BvImport", "PLC 协议号 %1 不在 P1 范围（只支持 62 / 65 基恩士上位链路、34 / 36 / 64 MC 3E 二进制）").arg(nProto),
                         pUnsupported);
@@ -238,16 +247,19 @@ ChannelDraft makeChannel(Ctx& ctx, const QString& strWhere, const CommRead& r, Q
     }
     const bool bNeedSerial = (nProto == 62);         // 20261005 ZJH 62 是串口上位链路，其余是网口
     if (bNeedSerial && r.nCommType != 0) {           // 20261005 ZJH 协议与通信类型对不上：BV 按 CommType 开端口、按协议拼帧，行为未定义
+        // 20261031 ZJH 报告点名串口协议配了非串口通信类型
         flagUnsupported(ctx, strWhere + QStringLiteral("/CommType"), QStringLiteral("CommType"),
                         QCoreApplication::translate("BvImport", "协议 62 是串口协议，通信类型却是 %1（应为 0 串口）").arg(r.nCommType), pUnsupported);
         return d;                                    // 20261005 ZJH 无通道
     }
     if (!bNeedSerial && r.nCommType != 1) {          // 20261005 ZJH 网口协议却不是网口（CC-Link 2 也在这里，X-44）
+        // 20261031 ZJH 报告点名网口协议配了非网口通信类型
         flagUnsupported(ctx, strWhere + QStringLiteral("/CommType"), QStringLiteral("CommType"),
                         QCoreApplication::translate("BvImport", "协议 %1 是网口协议，通信类型却是 %2（应为 1 网口）").arg(nProto).arg(r.nCommType), pUnsupported);
         return d;                                    // 20261005 ZJH 无通道
     }
     if (!bNeedSerial && r.nSocketType != 1) {        // 20261005 ZJH 视觉当服务端（PLC 来连）或类型未知：Quartz 的主站通道只做客户端
+        // 20261031 ZJH 报告点名套接字类型不是客户端
         flagUnsupported(ctx, strWhere + QStringLiteral("/SocketCommInfo/SocketType"), QStringLiteral("SocketType"),
                         QCoreApplication::translate("BvImport", "网口套接字类型 %1 不是客户端（1）：视觉当服务端或类型未知，暂不支持").arg(r.nSocketType),
                         pUnsupported);
@@ -262,6 +274,7 @@ ChannelDraft makeChannel(Ctx& ctx, const QString& strWhere, const CommRead& r, Q
         strPrefix = QStringLiteral("D");             // 20261005 ZJH D 区（34：0:D→A8；64：0:D→空串）
     }
     if (strPrefix.isEmpty()) {                       // 20261005 ZJH ZF（62/65 的 2）、ZR（34 的 1）或 36/64 的非 0：R-008 样例没用到，不补映射
+        // 20261031 ZJH 报告点名寄存器区序号不支持
         flagUnsupported(ctx, strWhere + QStringLiteral("/RegDataTypeIndex"), QStringLiteral("RegDataTypeIndex"),
                         QCoreApplication::translate("BvImport", "协议 %1 的寄存器区序号 %2（ZF / ZR 区）暂不支持（R-008）").arg(nProto).arg(r.nRegArea), pUnsupported);
         return d;                                    // 20261005 ZJH 无通道
@@ -270,6 +283,7 @@ ChannelDraft makeChannel(Ctx& ctx, const QString& strWhere, const CommRead& r, Q
         static const char* const s_aszParity[] = {"none", "odd", "even"};   // 20261005 ZJH BV 0/1/2 → Quartz 名字（3 标记 / 4 空格 Quartz 串口不支持）
         static const char* const s_aszStop[] = {"1", "1.5", "2"};           // 20261005 ZJH BV 0/1/2 → 1 / 1.5 / 2 位
         if (r.nParity > 2) {                         // 20261005 ZJH 标记 / 空格校验
+            // 20261031 ZJH 报告点名校验方式不支持
             flagUnsupported(ctx, strWhere + QStringLiteral("/SerialCommInfo/Parity"), QStringLiteral("Parity"),
                             QCoreApplication::translate("BvImport", "串口校验 %1（标记 / 空格校验）暂不支持").arg(r.nParity), pUnsupported);
             return d;                                // 20261005 ZJH 无通道
@@ -289,6 +303,7 @@ ChannelDraft makeChannel(Ctx& ctx, const QString& strWhere, const CommRead& r, Q
         d.transport.insert(QStringLiteral("port"), r.nPort);   // 20261005 ZJH 对端端口
         d.strDescribe = QStringLiteral("%1 %2:%3").arg(bUdp ? QStringLiteral("udp") : QStringLiteral("tcpClient"), r.strIp).arg(r.nPort);   // 20261005 ZJH 描述
         if (r.strIp == QStringLiteral("0.0.0.0")) {   // 20261005 ZJH IP 缺失或全 0：BV 同样连不上
+            // 20261031 ZJH 报告记一条告警，提醒把通道地址改成实际 PLC 地址
             ctx.pReport->add(BvImportItemKind::Warning, strWhere + QStringLiteral("/SocketCommInfo/IP"),
                              QCoreApplication::translate("BvImport", "PLC 地址是 0.0.0.0（缺失或未配置），BV 同样连不上，请在通道里改成实际地址"));
         }
@@ -296,12 +311,15 @@ ChannelDraft makeChannel(Ctx& ctx, const QString& strWhere, const CommRead& r, Q
     if (bPcLink) {                                   // 20261005 ZJH 基恩士上位链路 BV 口径方言
         // 20261005 ZJH 结束符：CommEnd 写 CRLF 用 CRLF，其余（空 / CR）按 CR（R-007，待 QF-05 抓包确认）
         const bool bCrLf = (r.strCommEnd.trimmed().compare(QStringLiteral("CRLF"), Qt::CaseInsensitive) == 0);
+        // 20261031 ZJH 结束符写了、却既不是 CR 也不是 CRLF：按 CR 并告警
         if (!r.strCommEnd.trimmed().isEmpty() && !bCrLf && r.strCommEnd.trimmed().compare(QStringLiteral("CR"), Qt::CaseInsensitive) != 0) {
+            // 20261031 ZJH 报告记一条告警，带上读到的结束符原文
             ctx.pReport->add(BvImportItemKind::Warning, strWhere,
                              QCoreApplication::translate("BvImport", "通信结束符「%1」不认识，按 CR").arg(r.strCommEnd));
         }
         const int nWords = std::max(r.comm.nMaxReadRegs, r.comm.nMaxWriteRegs);   // 20261005 ZJH 单帧上限：读写上限取大（写由协议层按写上限分包）
         if (nWords > kPcLinkBvMaxWords) {            // 20261005 ZJH 超过 KV 硬上限
+            // 20261031 ZJH 报告记一条告警，说明通道按协议上限截断
             ctx.pReport->add(BvImportItemKind::Warning, strWhere,
                              QCoreApplication::translate("BvImport", "单次读写上限 %1 超过基恩士上位链路的 %2 字，通道按 %2").arg(nWords).arg(kPcLinkBvMaxWords));
         }
@@ -326,11 +344,14 @@ bool readOptions(Ctx& ctx, BvXmlIn& in, AlignPlatformOptions* pOpt, AlignCommCon
     // BV 界面只把 X 限为正数（IsStringPositiveNumerical），Y / D 用 IsStringNumerical 允许负数——负的 Y / D 是 BV 正规界面存得出来的，
     // 照原值导入（FOFS 照 BV 恒失败，PLC 看到的行为一致）并告警；X 为负界面存不出来，按「BV 配置值越界」拒绝（A 阶段裁定）
     if (!in.readDouble(QStringLiteral("OffsetMaxX"), BvKeyRule::Optional, 0.0, kMaxLength, &o.offsetMax.dX, pErr)) return false;
+    // 20261031 ZJH Y 补偿上限，允许负值，缺键按缺省并记报告
     if (!in.readDouble(QStringLiteral("OffsetMaxY"), BvKeyRule::Optional, -kMaxLength, kMaxLength, &o.offsetMax.dY, pErr)) return false;
+    // 20261031 ZJH D 补偿上限，允许负值，缺键按缺省并记报告
     if (!in.readDouble(QStringLiteral("OffsetMaxD"), BvKeyRule::Optional, -kMaxLength, kMaxLength, &o.offsetMax.dD, pErr)) return false;
     const struct { const char* szKey; double dValue; } aOffsetMax[] = {{"OffsetMaxY", o.offsetMax.dY}, {"OffsetMaxD", o.offsetMax.dD}};   // 20261005 ZJH 可负的两项
     for (const auto& item : aOffsetMax) {                                            // 20261005 ZJH 逐项看符号
         if (item.dValue < 0.0) {                                                     // 20261005 ZJH 负数：FOFS 恒失败
+            // 20261031 ZJH 报告记一条告警，说明负的补偿上限会让 FOFS 恒失败
             ctx.pReport->add(BvImportItemKind::Warning, in.where(QString::fromLatin1(item.szKey)),
                              QCoreApplication::translate("BvImport", "补偿上限为负（%1）：BV 界面允许这样存，但 FOFS 判定 |值| > 上限恒成立，FOFS 恒回失败；照 BV 原值导入，请核对是否误填")
                                      .arg(item.dValue));
@@ -338,16 +359,22 @@ bool readOptions(Ctx& ctx, BvXmlIn& in, AlignPlatformOptions* pOpt, AlignCommCon
     }
     // 20261005 ZJH 防撞上下限（缺省 ±5）：上限必须严格大于下限
     if (!in.readDouble(QStringLiteral("AxisMoveMaxX"), BvKeyRule::Optional, &o.moveLimit.dMaxX, pErr)) return false;
+    // 20261031 ZJH Y 轴防撞上限
     if (!in.readDouble(QStringLiteral("AxisMoveMaxY"), BvKeyRule::Optional, &o.moveLimit.dMaxY, pErr)) return false;
+    // 20261031 ZJH D 轴防撞上限
     if (!in.readDouble(QStringLiteral("AxisMoveMaxD"), BvKeyRule::Optional, &o.moveLimit.dMaxD, pErr)) return false;
+    // 20261031 ZJH X 轴防撞下限
     if (!in.readDouble(QStringLiteral("AxisMoveMaxXLowerLimit"), BvKeyRule::Optional, &o.moveLimit.dMinX, pErr)) return false;
+    // 20261031 ZJH Y 轴防撞下限
     if (!in.readDouble(QStringLiteral("AxisMoveMaxYLowerLimit"), BvKeyRule::Optional, &o.moveLimit.dMinY, pErr)) return false;
+    // 20261031 ZJH D 轴防撞下限
     if (!in.readDouble(QStringLiteral("AxisMoveMaxDLowerLimit"), BvKeyRule::Optional, &o.moveLimit.dMinD, pErr)) return false;
     const double adMax[3] = {o.moveLimit.dMaxX, o.moveLimit.dMaxY, o.moveLimit.dMaxD};   // 20261005 ZJH 三轴上限
     const double adMin[3] = {o.moveLimit.dMinX, o.moveLimit.dMinY, o.moveLimit.dMinD};   // 20261005 ZJH 三轴下限
     const char* const aszAxis[3] = {"X", "Y", "D"};                                      // 20261005 ZJH 轴名
     for (int i = 0; i < 3; ++i) {                                                        // 20261005 ZJH 逐轴，边界 = 3 轴
         if (!(adMax[i] > adMin[i])) {                                                    // 20261005 ZJH 上限不大于下限：任何移动都判超限
+            // 20261031 ZJH 报出出处与这一轴的上下限
             return fail(pErr, QCoreApplication::translate("BvImport", "BV 配置值越界：%1 的防撞上限 %2 必须大于下限 %3")
                                   .arg(in.where(QStringLiteral("AxisMoveMax%1").arg(QLatin1String(aszAxis[i])))).arg(adMax[i]).arg(adMin[i]));
         }
@@ -356,6 +383,7 @@ bool readOptions(Ctx& ctx, BvXmlIn& in, AlignPlatformOptions* pOpt, AlignCommCon
     if (!in.readInt(QStringLiteral("MoveLimitJudgeMode"), BvKeyRule::Optional, 0, 1, &nJudge, pErr)) return false;   // 20261005 ZJH 0 上下限 / 1 UVWR
     o.moveLimit.eMode = static_cast<MoveLimitJudgeMode>(nJudge);   // 20261005 ZJH 范围已核
     if (nJudge == 1) {   // 20261005 ZJH UVWR 管控：BV 函数体整段注释、恒判不超限（X-50【兼】），照抄并明示
+        // 20261031 ZJH 报告记一条告警，说明防撞形同关闭
         ctx.pReport->add(BvImportItemKind::Warning, in.where(QStringLiteral("MoveLimitJudgeMode")),
                          QCoreApplication::translate("BvImport", "MoveLimitJudgeMode = 1（UVWR 管控）：BV 恒判不超限（X-50），照抄，防撞形同关闭"));
     }
@@ -391,7 +419,9 @@ bool readOptions(Ctx& ctx, BvXmlIn& in, AlignPlatformOptions* pOpt, AlignCommCon
     if (!in.readDouble(QStringLiteral("CalibrateCheckAxisMoveRangeY"), BvKeyRule::Optional, &o.calibCheckRange.dY, pErr)) return false;   // 20261005 ZJH 范围 Y
     if (!in.readDouble(QStringLiteral("CalibrateCheckAxisMoveRangeD"), BvKeyRule::Optional, &o.calibCheckRange.dD, pErr)) return false;   // 20261005 ZJH 范围 D
     if (!in.readBool(QStringLiteral("ObjectSearchExProduct"), BvKeyRule::Optional, &o.bObjectSearchExProduct, pErr)) return false;   // 20261005 ZJH 扩展三项（缺省 1）
+    // 20261031 ZJH 目标拍照扩展品种
     if (!in.readBool(QStringLiteral("TargetSearchExProduct"), BvKeyRule::Optional, &o.bTargetSearchExProduct, pErr)) return false;
+    // 20261031 ZJH 对位扩展品种
     if (!in.readBool(QStringLiteral("AlignExProduct"), BvKeyRule::Optional, &o.bAlignExProduct, pErr)) return false;
     // 20261006 ZJH P2-2a 接线的两项（结构缺省 0；DEF:1137 起，「if (FindElem) 读」）
     if (!in.readBool(QStringLiteral("EnableMutiTarget"), BvKeyRule::Optional, &o.bEnableMultiTarget, pErr)) return false;            // 20261006 ZJH 多目标对位（原拼写）
@@ -416,6 +446,7 @@ bool readOptions(Ctx& ctx, BvXmlIn& in, AlignPlatformOptions* pOpt, AlignCommCon
     for (const SwitchItem& sw : kUnsupportedOptions) {                         // 20261005 ZJH 不支持表
         const QString strKey = QString::fromLatin1(sw.szKey);                  // 20261005 ZJH 键名
         if (in.peekInt(strKey, 0) != 0) {                                      // 20261005 ZJH 开着
+            // 20261031 ZJH 报告点名开关不支持，并记进工位的不支持标识
             flagUnsupported(ctx, in.where(strKey), strKey,
                             QCoreApplication::translate("BvImport", "%1已启用，暂不支持").arg(QCoreApplication::translate("BvImport", sw.szWhat)), pUnsupported);
         }
@@ -423,6 +454,7 @@ bool readOptions(Ctx& ctx, BvXmlIn& in, AlignPlatformOptions* pOpt, AlignCommCon
     for (const SwitchItem& sw : kMarkedOptions) {                              // 20261005 ZJH 标记表
         const QString strKey = QString::fromLatin1(sw.szKey);                  // 20261005 ZJH 键名
         if (in.peekInt(strKey, 0) != 0) {                                      // 20261005 ZJH 开着
+            // 20261031 ZJH 报告记一条已原样保留、暂不执行
             flagMarked(ctx, in.where(strKey), strKey,
                        QCoreApplication::translate("BvImport", "%1已启用：原样保留，暂不执行").arg(QCoreApplication::translate("BvImport", sw.szWhat)));
         }
@@ -432,6 +464,7 @@ bool readOptions(Ctx& ctx, BvXmlIn& in, AlignPlatformOptions* pOpt, AlignCommCon
     {
         const QString strKey = QStringLiteral("EnableAlignOffsetMarkByAera");   // 20261007 ZJH 键名（原拼写）
         if (in.peekInt(strKey, 0) != 0) {                                        // 20261007 ZJH 开着
+            // 20261031 ZJH 报告记一条已保留，说明它不影响运行
             flagMarked(ctx, in.where(strKey), strKey,
                        QCoreApplication::translate("BvImport", "分区域补偿设置按钮开关已启用：BV 里它只控制对位信息页「分区域补偿设置」按钮显不显示，"
                                                                "运行期分区域补偿只看品种的分区域补偿开关（Quartz 同此执行）；原样保留"));
@@ -444,6 +477,7 @@ bool readOptions(Ctx& ctx, BvXmlIn& in, AlignPlatformOptions* pOpt, AlignCommCon
 
 }  // namespace
 
+// 20261031 ZJH 通道草稿的签名：传输、帧、区三者相同的草稿签名相同，编排层据此合并共用通道
 QString ChannelDraft::signature() const {
     QJsonObject o;                                              // 20261005 ZJH 签名对象：传输 + 帧 + 区
     o.insert(QStringLiteral("t"), transport);                   // 20261005 ZJH 传输
@@ -452,6 +486,7 @@ QString ChannelDraft::signature() const {
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));   // 20261005 ZJH 紧凑 JSON（键有序，同内容同签名）
 }
 
+// 20261031 ZJH 读一个工位的 WorkStationConfig.xml：平台、中间平台、位置、通信、平台选项，并生成通道草稿
 bool readWorkstation(Ctx& ctx, const SystemInfo& sys, const PlatformRow& row, AlignWorkstationConfig* pWs, ChannelDraft* pChannel,
                      QString* pErr) {
     const QString strRel = row.wsDir() + QStringLiteral("/WorkStationConfig.xml");   // 20261005 ZJH 工位配置文件
@@ -459,9 +494,11 @@ bool readWorkstation(Ctx& ctx, const SystemInfo& sys, const PlatformRow& row, Al
     bool bExists = false;                                                              // 20261005 ZJH 在不在
     if (!bvLoadXmlFile(ctx.abs(strRel), &root, &bExists, pErr)) return false;          // 20261005 ZJH 坏文件报错
     if (!bExists) {   // 20261005 ZJH 没有工位配置：BV 会弹框问是否新建缺省配置（选否就退出），不导入
+        // 20261031 ZJH 报出缺失的工位配置文件
         return fail(pErr, QCoreApplication::translate("BvImport", "%1 不存在（平台表里有这个工位；BV 此时会弹框问是否新建缺省工位配置），不导入").arg(strRel));
     }
     if (root.strTag != QStringLiteral("WorkStationConfig")) {   // 20261005 ZJH 根元素不对：BV 同样按「文件不在」处理
+        // 20261031 ZJH 报出根元素名不对
         return fail(pErr, QCoreApplication::translate("BvImport", "%1：根元素是 %2，应为 WorkStationConfig").arg(strRel, root.strTag));
     }
     BvXmlIn in(&root, strRel, QStringLiteral("WorkStationConfig"), ctx.pReport);   // 20261005 ZJH 读取器
@@ -495,6 +532,7 @@ bool readWorkstation(Ctx& ctx, const SystemInfo& sys, const PlatformRow& row, Al
         ws.midPlatformExtra = inMid.rest();                                          // 20261005 ZJH 未知键原样
     } else {                                                                         // 20261005 ZJH UVW 等：对应的 Plat*Info 段整段原样（P6 才解析）
         for (const BvXmlNode& child : root.vecChildren) {                            // 20261005 ZJH 找 Plat…Info 段
+            // 20261031 ZJH 名字形如 Plat…Info、且不是平台本体与 XYD 中间平台那两段
             if (child.strTag.startsWith(QStringLiteral("Plat")) && child.strTag.endsWith(QStringLiteral("Info"))
                 && child.strTag != QStringLiteral("PlatInfo") && child.strTag != QStringLiteral("PlatXYDInfo")) {
                 in.find(child.strTag);                                               // 20261005 ZJH 登记为已读（不再进工位 extra）
@@ -513,6 +551,7 @@ bool readWorkstation(Ctx& ctx, const SystemInfo& sys, const PlatformRow& row, Al
         BvXmlIn inDisp = in.sub(QStringLiteral("CamDisp"));                          // 20261005 ZJH 显示 / 预处理段
         int nCarriedCam = 0;                                                         // 20261005 ZJH BV 复用对象 posInfo 的相机号（构造缺省 0）
         QJsonObject oDispCarry;                                                      // 20261005 ZJH BV 复用对象 imageROI 里会被沿用的键（读到过才有）
+        // 20261031 ZJH 跨位置沿用的显示与预处理键
         static const char* const s_aszCarriedDispKeys[] = {"MH", "MV", "R", "CrossVisible", "CrossX", "CrossY", "UsePreProcessParam",
                                                           "MorphType", "MorphStructType", "CustomCoreWidth", "CustomCoreHeight"};   // 20261005 ZJH 「if (FindElem) 读」形式的键
         for (int k = 0; k < ws.nPositionNum; ++k) {                                  // 20261005 ZJH 逐个位置，边界 = 位置数
@@ -522,6 +561,7 @@ bool readWorkstation(Ctx& ctx, const SystemInfo& sys, const PlatformRow& row, Al
             BvXmlIn inOne = inPos.sub(QStringLiteral("PosInfo%1").arg(k), &bPosFound);   // 20261005 ZJH PosInfo<k>
             if (!inOne.readBool(QStringLiteral("PosEnable"), BvKeyRule::Optional, &pos.bEnabled, pErr)) return false;   // 20261005 ZJH 位置使能（BV 运行时不用；Quartz 缺省 1）
             if (bPosFound) {                                                         // 20261005 ZJH 段在：缺 CamIndex 沿用上一位置
+                // 20261031 ZJH 本位置缺相机号时，报告里注明是沿用上一位置
                 inOne.setDefaultHint(QCoreApplication::translate("BvImport", "沿用上一位置的相机号（BV 读 PosInfo 时 posInfo 跨位置复用）"));
                 pos.nCamIndex = nCarriedCam;                                         // 20261005 ZJH 从复用对象的值起
                 if (!inOne.readInt(QStringLiteral("CamIndex"), BvKeyRule::Optional, 0, ws.nCameraNum - 1, &pos.nCamIndex, pErr)) return false;   // 20261005 ZJH 相机号
@@ -538,13 +578,14 @@ bool readWorkstation(Ctx& ctx, const SystemInfo& sys, const PlatformRow& row, Al
                 for (const char* szKey : s_aszCarriedDispKeys) {                     // 20261005 ZJH 逐个会被沿用的键
                     const QString strKey = QString::fromLatin1(szKey);               // 20261005 ZJH 键名
                     if (oDisp.contains(strKey)) {                                    // 20261005 ZJH 本位置写了：更新复用对象
-                        oDispCarry.insert(strKey, oDisp.value(strKey));
+                        oDispCarry.insert(strKey, oDisp.value(strKey));              // 20261031 ZJH 记下最新值，供后面缺这个键的位置沿用
                     } else if (oDispCarry.contains(strKey)) {                        // 20261005 ZJH 没写、前面读到过：BV 的生效值是沿用来的
                         oDisp.insert(strKey, oDispCarry.value(strKey));              // 20261005 ZJH 补上生效值
                         lstFilled << strKey;                                         // 20261005 ZJH 记一笔
                     }
                 }
                 if (!lstFilled.isEmpty()) {                                          // 20261005 ZJH 有沿用：报告里说清楚
+                    // 20261031 ZJH 报告记一条缺省，列出沿用补上的键
                     ctx.pReport->add(BvImportItemKind::Defaulted, strDispWhere,
                                      QCoreApplication::translate("BvImport", "缺 %1：沿用上一位置的值（BV 读 CamDisp 时 imageROI 跨位置复用），已补进 bvCamDisp")
                                              .arg(lstFilled.join(QStringLiteral(", "))));
@@ -573,23 +614,27 @@ bool readWorkstation(Ctx& ctx, const SystemInfo& sys, const PlatformRow& row, Al
     }
     // 20261005 ZJH 生效发送延时：UsePlatformComm=0 取系统值，=1 取工位值（VBA:32107-32139）；>0 不支持（R-008：P1-2 未实现发送前 Sleep）
     const int nEffDelay = cr.comm.bUsePlatformComm ? cr.nDelayMs : sys.sys.nCommDelayMs;   // 20261005 ZJH 生效值
-    if (nEffDelay > 0) {
+    if (nEffDelay > 0) {  // 20261031 ZJH 生效延时大于 0 就判不支持
+        // 20261031 ZJH 出处按生效值来自工位还是系统分别取
         flagUnsupported(ctx, cr.comm.bUsePlatformComm ? in.where(QStringLiteral("CommOptionInfo/CommDelay")) : QStringLiteral("Config.xml#Config/CommDelay"),
                         QStringLiteral("CommDelay"),
                         QCoreApplication::translate("BvImport", "生效的发送延时 %1 ms：P1 未实现发送前延时（R-008）").arg(nEffDelay), &lstUnsupported);
     }
     // 20261006 ZJH P2-2c：单字寄存器模式（RegiterType=0）已执行（05 §3.2 地址表、16 位码与结果、32 位数据区），照导为单字、正常装配，不再记「P1 不执行」
     if (cr.comm.bEnableRwObj) {   // 20261005 ZJH 跨工位对象区（FVAL 折弯链路，P5）
+        // 20261031 ZJH 报告记一条已保留，说明读写方向与地址
         flagMarked(ctx, in.where(QStringLiteral("CommParamInfo0/EnableRWObj")), QStringLiteral("EnableRWObj"),
                    QCoreApplication::translate("BvImport", "跨工位对象区（RWObj，%1 DM%2）已启用：原样保留，暂不执行（P5 FVAL）")
                            .arg(cr.comm.nRwObjMode == 0 ? QCoreApplication::translate("BvImport", "写") : QCoreApplication::translate("BvImport", "读"))
                            .arg(cr.comm.areas.nRwObjAddr));
     }
     if (cr.comm.bEnableReadCamAxis) {   // 20261005 ZJH 读相机轴（相机随轴，P6）
+        // 20261031 ZJH 报告记一条已保留不执行
         flagMarked(ctx, in.where(QStringLiteral("CommParamInfo0/EnableReadCamAxis")), QStringLiteral("EnableReadCamAxis"),
                    QCoreApplication::translate("BvImport", "读相机轴已启用：原样保留，暂不执行（P6）"));
     }
     if (cr.comm.nQrDataAddrNum > 0 || cr.comm.bHighLowerChange) {   // 20261005 ZJH 二维码区（读码，P5）
+        // 20261031 ZJH 报告记一条已保留不执行
         flagMarked(ctx, in.where(QStringLiteral("CommParamInfo0/QrDataRegAddrNum")), QStringLiteral("QrDataRegAddrNum"),
                    QCoreApplication::translate("BvImport", "二维码数据区已配置：原样保留，暂不执行（P5 读码）"));
     }
@@ -602,9 +647,11 @@ bool readWorkstation(Ctx& ctx, const SystemInfo& sys, const PlatformRow& row, Al
         // 20261007 ZJH 评审 m5：补一句后果——Quartz 在非 8 位时把位置虚拟两侧都按没开（拍照 / 已拍好 / 闭环 / FAFO 求取按普通口径，标定后不做虚拟拷贝），
         // BV 则会用对象模板拍目标相机、把对象标定盖到目标标定槽
         if (ws.options.bPositionVirtualMode && !ws.bTargetObjectSeparate) {
+            // 20261031 ZJH 报告记一条告警，说明不分离时位置虚拟每次对位都失败
             ctx.pReport->add(BvImportItemKind::Warning, inOpt.where(QStringLiteral("EnableTargetAndObjectPositionVirtualMode")),
                              QCoreApplication::translate("BvImport", "位置虚拟总开关开着，但工位不是目标对象分离：BV 对位分派没有对应情形、每次对位都失败（02 §2.5.1），照导"));
-        } else if (ws.options.bPositionVirtualMode && ws.nPositionNum != 8) {
+        } else if (ws.options.bPositionVirtualMode && ws.nPositionNum != 8) {  // 20261031 ZJH 分离但不是 8 位置
+            // 20261031 ZJH 报告记一条告警，说明非 8 位置时位置虚拟按没开处理及与 BV 的差别
             ctx.pReport->add(BvImportItemKind::Warning, inOpt.where(QStringLiteral("EnableTargetAndObjectPositionVirtualMode")),
                              QCoreApplication::translate("BvImport", "位置虚拟总开关开着，但工位是分离 %1 位（只支持分离 8 位）：品种开了位置虚拟时对位回失败；"
                                                                      "Quartz 在这里把位置虚拟两侧都按没开（拍照、已拍好、闭环拍对象、FAFO 求取都按普通口径，标定后不做虚拟位置拷贝），"
@@ -617,6 +664,7 @@ bool readWorkstation(Ctx& ctx, const SystemInfo& sys, const PlatformRow& row, Al
     ws.comm = cr.comm;   // 20261005 ZJH 通信形态（通道名在编排层合并后再填）
     // 20261005 ZJH 权限树不导入（QU-09：沿用 Quartz 用户体系）；登记为已读即丢掉
     if (in.find(QStringLiteral("AuthorizeManagement")) != nullptr) {
+        // 20261031 ZJH 报告记一条，说明权限树为何没导入
         ctx.pReport->add(BvImportItemKind::Imported, in.where(QStringLiteral("AuthorizeManagement")),
                          QCoreApplication::translate("BvImport", "权限树不导入（QU-09：沿用 Quartz 用户体系）"));
     }

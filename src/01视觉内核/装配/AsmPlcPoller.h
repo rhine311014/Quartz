@@ -10,13 +10,14 @@
 
 namespace quartz::assembly {
 
+// 20261031 ZJH PLC 命令字轮询器：自己一条线程读命令字、交中枢、按序写回结果
 class AsmPlcPoller {
 public:
     // 20261010 ZJH pHub / pIo 借用（组合根保证活得比轮询器久）；20261011 ZJH Q4-T4 nStageAxes 实轴根数（4 = 四轴 UVW，回复多写第 4 根 B+50..51）
     AsmPlcPoller(AsmTriggerHub* pHub, align::IBvWordIo* pIo, int nBase, int nPollMs, int nStageAxes = 3);
-    ~AsmPlcPoller();
-    AsmPlcPoller(const AsmPlcPoller&) = delete;
-    AsmPlcPoller& operator=(const AsmPlcPoller&) = delete;
+    ~AsmPlcPoller();  // 20261031 ZJH 析构时停轮询线程并等它退出，再摘掉中枢监听
+    AsmPlcPoller(const AsmPlcPoller&) = delete;  // 20261031 ZJH 禁止拷贝：持有线程与中枢登记号
+    AsmPlcPoller& operator=(const AsmPlcPoller&) = delete;  // 20261031 ZJH 禁止拷贝赋值
     // 20261014 ZJH Q11a 评审 A-M6：单笔最多读写的字数（回复一次写 B+20..32 共 13 个字）——组合根拿它核通道上限
     static int requestWords();
 

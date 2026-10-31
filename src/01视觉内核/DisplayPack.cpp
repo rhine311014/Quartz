@@ -14,8 +14,8 @@ DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table
     DisplayPack pack;                 // 20260908 ZJH 局部值对象；原 StationRunner::runOne 里是 shared_ptr<DisplayPack>（pPack），调用方按需自己包一层
     bool bAll = true;                 // 20260908 ZJH 故障维度累计：任一节点不合格就永久置假
     bool bHasJudge = false, bJudgeOk = false;   // 20260908 ZJH 判据维度：是否存在判定节点、该判定节点自己的 ok
-    for (const NodeReport& nr : rep.nodes) {
-        const QString strOkKey = abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldOk));
+    for (const NodeReport& nr : rep.nodes) {    // 20261031 ZJH 按拓扑序逐个节点收集
+        const QString strOkKey = abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldOk));  // 20261031 ZJH 本节点在结果表里的「ok」键
         // 20260918 ZJH 用户 09-18 节点勾选：**停用的节点算通过**。它是用户主动勾掉的处置，不是故障——
         // 当成 NG 会让"勾掉一个暂时不用的检查项"直接把整条流程判废，那就没人敢用这个勾选框了。
         // 与 Timeout/Failed 的分别正在这里：那两个是"本该跑却没跑成"，这个是"本就不该跑"。
@@ -23,6 +23,7 @@ DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table
         // 20260927 ZJH ④ J1 例外：**停用的判定**由引擎写了 ok=false（FlowEngine.cpp 跳过出口），下面那句照常把它读成不合格——
         // 口径只在引擎一处定，这里不另加判定特例（加了反而会与发送结果 {result} 读表的口径分叉）
         bool bNodeOk = nr.status == abi::ToolStatus::Ok || nr.status == abi::ToolStatus::Skipped;
+        // 20261031 ZJH 算子写了 ok 键就再与它取与：键值为空或为假都算不合格
         if (table.hasScalar(strOkKey)) { const QVariantList lst = table.scalar(strOkKey); bNodeOk = bNodeOk && !lst.isEmpty() && lst.first().toBool(); }
         // 20260904 ZJH 终审 I3：bNodeOk 提到 push 之前算，随 NodeBrief 一起存给界面（RailBar 要靠它区分「NG」与「合格」）
         // 20260914 ZJH M0-T2（U-07）：把 nr.strErr 一起带上。这一跳从前是断的——错误原因一路捕获到
@@ -30,34 +31,36 @@ DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table
         // 20260927 ZJH ④：改成按字段名赋值。原来的位置初始化 {名, 状态, 耗时, ok, 错误} 在尾部加了 skipReason 之后照样编得过，
         // 只是它会静默停在 None——评审点名的坑，用例 TestDisplayPack「跳过原因原样送进简报」钉住
         NodeBrief brief;
-        brief.strNode = nr.strName;
-        brief.status = nr.status;
-        brief.nUs = nr.nUs;
-        brief.bOk = bNodeOk;
-        brief.strError = nr.strErr;
-        brief.skipReason = nr.skipReason;
+        brief.strNode = nr.strName;  // 20261031 ZJH 节点名
+        brief.status = nr.status;    // 20261031 ZJH 运行状态
+        brief.nUs = nr.nUs;          // 20261031 ZJH 耗时（微秒）
+        brief.bOk = bNodeOk;         // 20261031 ZJH 本节点自己的判定
+        brief.strError = nr.strErr;  // 20261031 ZJH 失败原因原样带给界面
+        brief.skipReason = nr.skipReason;   // 20261031 ZJH 跳过的种类原样带给界面
         brief.nInstances = nr.nInstances;   // 20260928 ZJH ⑤b P3a
         brief.bCavity = nr.bCavity;         // 20260928 ZJH ⑤b P5a：穴位模式（「k 号穴」）
         // 20260928 ZJH ⑤b P3a：第一个不合格的个（oks 里第一个有值且为假的）；空穴占位是无效值，不算（空穴的 NG 由源节点报，R9）
         const QVariantList lstOks = table.scalar(abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldOks)));
-        for (int k = 0; k < lstOks.size(); ++k) {
-            if (lstOks.at(k).isValid() && !lstOks.at(k).toBool()) { brief.nFirstNg = k; break; }
+        for (int k = 0; k < lstOks.size(); ++k) {  // 20261031 ZJH 逐个找第一个不合格的
+            if (lstOks.at(k).isValid() && !lstOks.at(k).toBool()) { brief.nFirstNg = k; break; }  // 20261031 ZJH 有值且为假才算不合格，找到就记下并停
         }
         // 20260927 ZJH ④：条件节点（表里有 <节点>.branch，保留字段名，只有条件输出它）带上放行结论与读到的值
         const QString strBranchKey = abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldBranch));
-        if (nr.status != abi::ToolStatus::Skipped && table.hasScalar(strBranchKey)) {
-            const QVariantList lstBranch = table.scalar(strBranchKey);
-            brief.nGate = (!lstBranch.isEmpty() && lstBranch.first().toBool()) ? 1 : 2;
-            const QVariantList lstText = table.scalar(abi::ResultTable::keyOf(nr.strName, QStringLiteral("sourceText")));
-            brief.strGateValue = lstText.isEmpty() ? QString() : lstText.first().toString();
+        if (nr.status != abi::ToolStatus::Skipped && table.hasScalar(strBranchKey)) {  // 20261031 ZJH 条件节点且这一轮真跑了：带上放行结论
+            const QVariantList lstBranch = table.scalar(strBranchKey);                 // 20261031 ZJH 条件节点写下的放行结果
+            brief.nGate = (!lstBranch.isEmpty() && lstBranch.first().toBool()) ? 1 : 2;  // 20261031 ZJH 读到真为放行（1），否则不放行（2）
+            const QVariantList lstText = table.scalar(abi::ResultTable::keyOf(nr.strName, QStringLiteral("sourceText")));  // 20261031 ZJH 条件读到的原始值文字
+            brief.strGateValue = lstText.isEmpty() ? QString() : lstText.first().toString();  // 20261031 ZJH 没读到就留空
         }
-        pack.nodes.push_back(brief);
+        pack.nodes.push_back(brief);  // 20261031 ZJH 简报存进显示包
+        // 20261031 ZJH 收本节点的检查项，每项标上所属节点名后存进显示包
         for (abi::CheckItem it : abi::checkItemsFromList(table.scalar(abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldItems))))) { it.strNode = nr.strName; pack.items.push_back(it); }
+        // 20261031 ZJH 收本节点的叠加图元，每项标上所属节点名后存进显示包
         for (abi::OverlayItem ov : abi::overlaysFromList(table.scalar(abi::ResultTable::keyOf(nr.strName, QLatin1String(abi::kFieldOverlay))))) { ov.strNode = nr.strName; pack.overlays.push_back(ov); }
         // 20260908 ZJH 判定节点识别原来靠 m_pFlow->tools.find(...)->typeName()=="Judge"（需要工具实例）；
         // 抽成公开函数后调用方只给名字表，这里改成按名字查表，语义不变（调用方负责按 typeName()=="Judge" 收集名字）
         if (lstJudgeNodes.contains(nr.strName)) { bHasJudge = true; bJudgeOk = bNodeOk; }
-        bAll = bAll && bNodeOk;
+        bAll = bAll && bNodeOk;  // 20261031 ZJH 故障维度累计：任一节点不合格就整轮不合格
     }
     // 20260904 ZJH 终审 I1：三道闸门缺一不可，尤其 bAll 不能像原来那样在有判定节点时被整个丢掉。
     // ① !bAborted：本轮被停止，结论无效；
@@ -73,19 +76,20 @@ DisplayPack buildDisplayPack(const RunReport& rep, const abi::ResultTable& table
 }
 
 
+// 20261031 ZJH 挑出给界面显示的帧：图像源是文件来源时换成算子实际读到的图，否则用相机帧（帧里没像素时交空）
 abi::FramePtr displayFrameFor(const abi::ResultTable& table, const QStringList& lstImageSourceNodes, const abi::FramePtr& pCamera) {
-    for (const QString& strNode : lstImageSourceNodes) {
-        const QString strFileKey = abi::ResultTable::keyOf(strNode, QStringLiteral("sourceFile"));
-        if (!table.hasScalar(strFileKey)) continue;
-        const QVariantList lst = table.scalar(strFileKey);
+    for (const QString& strNode : lstImageSourceNodes) {  // 20261031 ZJH 逐个看图像源节点，用第一个交出文件图的
+        const QString strFileKey = abi::ResultTable::keyOf(strNode, QStringLiteral("sourceFile"));  // 20261031 ZJH 该节点记录来源文件路径的键
+        if (!table.hasScalar(strFileKey)) continue;                        // 20261031 ZJH 没有这个键：不是图像源输出，看下一个
+        const QVariantList lst = table.scalar(strFileKey);                 // 20261031 ZJH 来源文件路径
         if (lst.isEmpty() || lst.first().toString().isEmpty()) continue;   // 相机来源：sourceFile 为空串
-        const QString strImgKey = abi::ResultTable::keyOf(strNode, QStringLiteral("image"));
-        if (!table.hasImage(strImgKey)) continue;
+        const QString strImgKey = abi::ResultTable::keyOf(strNode, QStringLiteral("image"));  // 20261031 ZJH 该节点交出的图像键
+        if (!table.hasImage(strImgKey)) continue;  // 20261031 ZJH 表里没有这张图：看下一个
         // 20260909 ZJH 拷贝构造继承 nFrameId/nTsUs/nPartNo/strCamera/source/pKeepAlive（同 LocalFlowRunner 的源图回填做法，
         // Frame.h 契约：跨 FramePtr 生命周期持图必须带 pKeepAlive），只把像素换成算子实际读到的文件图
         auto pShown = pCamera ? std::make_shared<abi::Frame>(*pCamera) : std::make_shared<abi::Frame>();
-        pShown->hoImage = table.image(strImgKey);
-        return pShown;
+        pShown->hoImage = table.image(strImgKey);  // 20261031 ZJH 只把像素换成算子读到的文件图
+        return pShown;  // 20261031 ZJH 返回换过像素的帧
     }
     // 20260909 ZJH U1-e A 修复轮 1（I1）：走到这里说明**没有**任何图像源节点交出可用的图（相机来源正常路径，
     // 或者文件/文件夹来源读图失败——路径写错、文件被删、格式不认）。前者 pCamera 是相机帧，像素齐全，原样返回；
@@ -97,6 +101,6 @@ abi::FramePtr displayFrameFor(const abi::ResultTable& table, const QStringList& 
     // 用 `if (view.pFrame)` 守住、redraw() 有 `!m_bStatic && !m_pFrame` 的清屏分支，StationTile/DisplayThrottle/
     // SignalBridge 传的都是 shared_ptr 本身不解引用，RunRecord::pFrame 本来就允许为空（超时记录一直是空的）
     if (pCamera && !pCamera->hoImage.IsInitialized()) return abi::FramePtr();
-    return pCamera;
+    return pCamera;  // 20261031 ZJH 相机帧原样返回（可能为空）
 }
 }

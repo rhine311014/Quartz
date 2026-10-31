@@ -13,6 +13,7 @@
 
 namespace quartz::app {
 
+// 20261031 ZJH PLC 品种动作落到各定位节点：复制就把源品种模板拷给目的品种，清空就删目的品种模板，全部写成才返回真
 bool applyAlignProductOp(ui::BvTemplateEditor& editor, const QJsonObject& alignSegment, const QString& strWorkstation,
                          int nOp, int nSrc, int nDst, AlignProductOpOutcome* pOut) {
     AlignProductOpOutcome out;   // 20261007 ZJH 结果
@@ -27,11 +28,13 @@ bool applyAlignProductOp(ui::BvTemplateEditor& editor, const QJsonObject& alignS
         const QString strName = QCoreApplication::translate("quartz::app::AlignProductOps", "%1 / %2").arg(e.strStation, e.strNode);   // 20261007 ZJH 说明里的点名
         // 20261007 ZJH 不是 BV 粗定位节点：模板不在 products 里，没有可动的（别的定位工具不分品种）
         if (!editor.isBvNode(e.strStation, e.strNode)) {
+            // 20261031 ZJH 记一条说明，不算失败
             out.lstNotes << QCoreApplication::translate("quartz::app::AlignProductOps", "%1 不是 BV 粗定位节点，模板不分品种，没动").arg(strName);
             continue;
         }
         // 20261007 ZJH 不分品种（products 空）：各品种共用顶层那一套，清 / 拷都不适用
         if (!editor.perProduct(e.strStation, e.strNode)) {
+            // 20261031 ZJH 记一条说明，不算失败
             out.lstNotes << QCoreApplication::translate("quartz::app::AlignProductOps", "%1 不分品种（各品种共用一套模板），没动").arg(strName);
             continue;
         }
@@ -40,8 +43,10 @@ bool applyAlignProductOp(ui::BvTemplateEditor& editor, const QJsonObject& alignS
         // 20261007 ZJH 复制且源品种有模板：目的品种整套换成源的
         if (bCopy && sets.contains(nSrc)) {
             if (nSrc == nDst) continue;                                              // 20261007 ZJH 拷给自己：什么都不用做
+            // 20261031 ZJH 把源品种的整套模板拷成目的品种的，没拷成就记失败
             if (!editor.copyProduct(e.strStation, e.strNode, nSrc, nDst, &strErr)) {
                 bAllOk = false;                                                      // 20261007 ZJH 记失败
+                // 20261031 ZJH 点名节点与品种，交出失败原因
                 out.lstNotes << QCoreApplication::translate("quartz::app::AlignProductOps", "%1：品种 %2 → %3 的模板没拷成：%4").arg(strName).arg(nSrc + 1).arg(nDst + 1).arg(strErr);
                 continue;
             }
@@ -53,18 +58,23 @@ bool applyAlignProductOp(ui::BvTemplateEditor& editor, const QJsonObject& alignS
         // 20261007 ZJH 它是唯一的品种模板：删光会让节点退回「不分品种」、所有品种共用顶层那一套——被清的品种反而找得到 Mark。
         // 20261007 ZJH P2-5b 评审 m6：改成写一份没训练的占位（节点仍按品种，这个品种报未训练，与 BV 删模板后搜索失败一致）
         if (sets.size() == 1) {
+            // 20261031 ZJH 写一份没训练的占位，没写成就记失败
             if (!editor.resetProductUntrained(e.strStation, e.strNode, nDst, &strErr)) {
                 bAllOk = false;                                                      // 20261007 ZJH 记失败
+                // 20261031 ZJH 点名节点与品种，交出失败原因
                 out.lstNotes << QCoreApplication::translate("quartz::app::AlignProductOps", "%1：品种 %2 的模板没清成：%3").arg(strName).arg(nDst + 1).arg(strErr);
                 continue;
             }
             ++out.nNodesChanged;                                                     // 20261007 ZJH 改了一个
+            // 20261031 ZJH 记一条说明：唯一模板被换成未训练的占位
             out.lstNotes << QCoreApplication::translate("quartz::app::AlignProductOps", "%1：品种 %2 是这个节点唯一的品种模板，换成了一份没有训练图的占位"
                                                                                        "（节点仍按品种；这个品种之后报未训练，同 BV 删模板）").arg(strName).arg(nDst + 1);
             continue;
         }
+        // 20261031 ZJH 不是唯一模板：直接删掉目的品种那一份，没删成就记失败
         if (!editor.removeProduct(e.strStation, e.strNode, nDst, &strErr)) {
             bAllOk = false;                                                          // 20261007 ZJH 记失败
+            // 20261031 ZJH 点名节点与品种，交出失败原因
             out.lstNotes << QCoreApplication::translate("quartz::app::AlignProductOps", "%1：品种 %2 的模板没删成：%3").arg(strName).arg(nDst + 1).arg(strErr);
             continue;
         }
@@ -74,6 +84,7 @@ bool applyAlignProductOp(ui::BvTemplateEditor& editor, const QJsonObject& alignS
     return bAllOk;                      // 20261007 ZJH 全部写成没有
 }
 
+// 20261031 ZJH 同步之前记下这个 BV 工位所用各位置工位的参数入队水位
 AlignRunnerMarks markAlignRunners(SolutionAssembler& assembler, const QJsonObject& alignSegment, const QString& strWorkstation) {
     AlignRunnerMarks marks;   // 20261007 ZJH 输出
     QSet<QString> setSeen;    // 20261007 ZJH 已记的工位（几类 Mark 在同一工位只记一次）
@@ -88,9 +99,11 @@ AlignRunnerMarks markAlignRunners(SolutionAssembler& assembler, const QJsonObjec
     return marks;   // 20261007 ZJH 交回
 }
 
+// 20261031 ZJH 根据同步前后的水位做一个应用探针，交给引擎轮询
 std::function<int(QString*)> alignAppliedProbe(const AlignRunnerMarks& marks) {
     // 20261007 ZJH 每个工位同步之后的水位（这一刻之前入队的都要应用）
     QVector<std::pair<AlignRunnerMarks::Item, quint64>> vecWait;   // 20261007 ZJH （同步前, 同步后）
+    // 20261031 ZJH 逐个位置工位比较同步前后的水位
     for (const AlignRunnerMarks::Item& it : marks.vecItems) {
         const quint64 nAfter = it.pRunner->paramsQueuedSeq();         // 20261007 ZJH 同步之后的水位
         if (nAfter > it.nBefore) vecWait.push_back({it, nAfter});     // 20261007 ZJH 同步期间真入过队才要等
@@ -98,13 +111,15 @@ std::function<int(QString*)> alignAppliedProbe(const AlignRunnerMarks& marks) {
     // 20261007 ZJH 探针：逐个工位问（引擎线程上调）
     return [vecWait](QString* pWhy) -> int {
         bool bAll = true;   // 20261007 ZJH 全都应用了
+        // 20261031 ZJH 逐个要等的工位问它这一段入队的参数应用了没有
         for (const auto& [it, nAfter] : vecWait) {
             QString strWhy;                                                          // 20261007 ZJH 原因
             const int n = it.pRunner->paramsAppliedState(it.nBefore, nAfter, &strWhy);   // 20261007 ZJH 这一段应用了没有
             // 20261007 ZJH 有应用失败的：点名工位交回失败
             if (n < 0) {
+                // 20261031 ZJH 把失败原因交给调用方
                 if (pWhy != nullptr) *pWhy = QCoreApplication::translate("quartz::app::AlignProductOps", "工位 %1 没应用上：%2").arg(it.strStation, strWhy);
-                return -1;
+                return -1;  // 20261031 ZJH 有应用失败，探针回 −1
             }
             if (n == 0) bAll = false;                                                // 20261007 ZJH 还在队里
         }
@@ -112,9 +127,11 @@ std::function<int(QString*)> alignAppliedProbe(const AlignRunnerMarks& marks) {
     };
 }
 
+// 20261031 ZJH 构造同步器：只记下借用的对象与运行数据来源
 AlignProductOpSyncer::AlignProductOpSyncer(vision::Solution& solution, const vision::ToolRegistry& registry, SolutionAssembler& assembler, StoreFn fnStore)
     : m_solution(solution), m_registry(registry), m_assembler(assembler), m_fnStore(std::move(fnStore)) {}   // 20261007 ZJH 全部借用
 
+// 20261031 ZJH 处理一个品种动作事件：改节点模板、留痕、在回执上 complete
 void AlignProductOpSyncer::apply(const QString& strWorkstation, const align::AlignProductOpEvent& ev, AlignProductOpOutcome* pOut) {
     std::lock_guard<std::mutex> lock(m_mutex);                                             // 20261007 ZJH 几个引擎的事件串行
     const AlignRunnerMarks marks = markAlignRunners(m_assembler, m_solution.align, strWorkstation);   // 20261007 ZJH 同步之前的水位

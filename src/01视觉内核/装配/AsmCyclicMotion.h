@@ -22,14 +22,15 @@
 
 namespace quartz::assembly {
 
+// 20261031 ZJH 周期交换实轴驱动：按序号、回显、停止位握手下发目标，读输入块拿实际位置
 class AsmCyclicMotion : public IAsmAxisDrive {
 public:
     // 20261014 ZJH pIo 借用（组合根保证活得比本对象久）；def 是方案里的设置（组合根已校验）；nAxes 实轴根数（3 或 4）；nPollMs 轮询周期
     AsmCyclicMotion(align::IBvWordIo* pIo, const AsmCyclicDef& def, int nAxes, int nPollMs);
 
     int axisCount() const override { return m_nAxes; }   // 20261014 ZJH 实轴根数
-    bool moveAxes(const align::AxisVec& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;
-    bool readAxes(align::AxisVec* pOut, QString* pErr) override;
+    bool moveAxes(const align::AxisVec& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;  // 20261031 ZJH 下发实轴目标并等到位（序号握手，不重发）
+    bool readAxes(align::AxisVec* pOut, QString* pErr) override;  // 20261031 ZJH 一次读完输入块，解出各轴实际位置
     // 20261014 ZJH 周期交换；停得住（停止位）——最近一次置停止位失败时如实报停不住（评审 A-I4：标定走位被停的说法跟着它）
     AsmDriveInfo driveInfo() const override;
 

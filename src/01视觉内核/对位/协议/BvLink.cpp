@@ -59,6 +59,7 @@ int bvPollDelayMs(BvPollStatus eStatus) {
     return kBvPollIdleMs;   // 20261005 ZJH 兜底（已全覆盖）
 }
 
+// 20261031 ZJH 这一类指令要不要报警
 bool bvCommandClassAlarms(BvCommandClass eClass) {
     // 20261005 ZJH 报警的：未知 / 已注释 / 换算失败（报警 5001）、握手失败；不报警的：正常、视觉主动、握手前 P1≠10 的 FCHK
     switch (eClass) {
@@ -73,6 +74,7 @@ bool bvCommandClassAlarms(BvCommandClass eClass) {
     return true;   // 20261005 ZJH 兜底（已全覆盖）
 }
 
+// 20261031 ZJH 指令分类的英文名，供日志用
 const char* bvCommandClassName(BvCommandClass eClass) {
     // 20261005 ZJH 日志用英文名
     switch (eClass) {
@@ -87,6 +89,7 @@ const char* bvCommandClassName(BvCommandClass eClass) {
     return "Unknown";   // 20261005 ZJH 兜底（已全覆盖）
 }
 
+// 20261031 ZJH MMVA 等待状态的英文名，供日志用
 const char* bvMmvaStateName(BvMmvaState eState) {
     // 20261005 ZJH 日志用英文名
     switch (eState) {
@@ -112,10 +115,12 @@ BvLink::BvLink(IBvWordIo* pIo, const BvLinkOptions& opts)
       m_opts(opts),                                                      // 20261005 ZJH 存配置
       m_map(opts.nBaseAddr, opts.eMode, opts.bCombined, opts.areas) {}   // 20261005 ZJH 由配置建寄存器地图
 
+// 20261031 ZJH 指令的回显码，按当前寄存器模式取
 int BvLink::echoCode(BvCmd eCmd) const {
     return bvEchoCode(eCmd, m_opts.eMode);   // 20261005 ZJH 按模式取码
 }
 
+// 20261031 ZJH 结果种类换成写给 PLC 的结果码，双字与单字取值不同
 int BvLink::resultCode(BvResultKind eKind) const {
     const bool bDword = (m_opts.eMode == BvRegMode::DoubleWord);   // 20261005 ZJH 双字模式
     // 20261005 ZJH 05 §7.3 表逐行
@@ -131,6 +136,7 @@ int BvLink::resultCode(BvResultKind eKind) const {
     return bDword ? -1 : 2;   // 20261005 ZJH 兜底（已全覆盖）
 }
 
+// 20261031 ZJH 把一串整数按当前模式拆成字追加到 pWords，单字越界返回假
 bool BvLink::appendScalars(const std::vector<int>& vecValues, QVector<quint16>* pWords) const {
     // 20261005 ZJH 逐值追加
     for (int nValue : vecValues) {
@@ -148,6 +154,7 @@ bool BvLink::appendScalars(const std::vector<int>& vecValues, QVector<quint16>* 
     return true;   // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 从寄存器 eStart 起编一帧整数值，该模式没有这个寄存器或越界返回假
 bool BvLink::frameScalars(BvReg eStart, const std::vector<int>& vecValues, BvFrame* pOut) const {
     const int nAddr = m_map.addr(eStart);   // 20261005 ZJH 起址
     // 20261005 ZJH 该模式没有这个寄存器
@@ -164,16 +171,19 @@ bool BvLink::frameScalars(BvReg eStart, const std::vector<int>& vecValues, BvFra
     return true;     // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 编视觉触发帧
 bool BvLink::frameTrigger(BvFrame* pOut) const {
     // 20261005 ZJH 视觉触发只写 1（VISION_CMD_VAL_TRIGGERED）；本类没有任何写 0 的路径（S-HSK-05）
     return frameScalars(BvReg::VisionCmdTrigger, {1}, pOut);
 }
 
+// 20261031 ZJH 编清 PLC 触发帧
 bool BvLink::frameClearPlcTrigger(BvFrame* pOut) const {
     // 20261005 ZJH 清 PLC 触发：B+0 = 0（双字写 1 个双字 = 2 个字，单字写 1 个字；G1 #3 `WRS DM00100.H 0002 0000 0000`）
     return frameScalars(BvReg::PlcCmdTrigger, {0}, pOut);
 }
 
+// 20261031 ZJH 三轴物理量按倍率整数化，可按 YXD 交换前两个槽位
 bool BvLink::packXyd(const Axis3& v, bool bApplyYxd, std::array<std::int32_t, 3>* pOut, AlignStatus* pStatus) const {
     std::int32_t nX = 0;   // 20261005 ZJH X 整数
     std::int32_t nY = 0;   // 20261005 ZJH Y 整数
@@ -181,11 +191,11 @@ bool BvLink::packXyd(const Axis3& v, bool bApplyYxd, std::array<std::int32_t, 3>
     AlignStatus eSt = bvPackDouble(v.dX, m_opts.exp.nX, &nX);   // 20261005 ZJH X 用 e_X
     // 20261005 ZJH Y 用 e_Y（前一步成功才继续）
     if (eSt == AlignStatus::Ok) {
-        eSt = bvPackDouble(v.dY, m_opts.exp.nY, &nY);
+        eSt = bvPackDouble(v.dY, m_opts.exp.nY, &nY);           // 20261031 ZJH Y 整数化
     }
     // 20261005 ZJH D 用 e_D
     if (eSt == AlignStatus::Ok) {
-        eSt = bvPackDouble(v.dD, m_opts.exp.nD, &nD);
+        eSt = bvPackDouble(v.dD, m_opts.exp.nD, &nD);  // 20261031 ZJH D 整数化
     }
     // 20261005 ZJH 回报状态（可空）
     if (pStatus != nullptr) {
@@ -198,19 +208,20 @@ bool BvLink::packXyd(const Axis3& v, bool bApplyYxd, std::array<std::int32_t, 3>
     // 20261005 ZJH YXD：只交换前两个槽位，指数仍跟物理轴（S-REG-10、AC-15）
     if (bApplyYxd && m_opts.bYxd) {
         *pOut = {nY, nX, nD};   // 20261005 ZJH [Y, X, D]
-    } else {
+    } else {                    // 20261031 ZJH 不交换：按 X、Y、D 顺序
         *pOut = {nX, nY, nD};   // 20261005 ZJH [X, Y, D]
     }
     return true;   // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 三个整数按倍率还原成物理轴位，可按 YXD 交换
 Axis3 BvLink::unpackXyd(const std::array<std::int32_t, 3>& anRaw, bool bApplyYxd) const {
     Axis3 axis;   // 20261005 ZJH 结果
     // 20261005 ZJH YXD：X 取 v[1]、Y 取 v[0]，D 仍取 v[2]（XYD.cpp:7080-7097）
     if (bApplyYxd && m_opts.bYxd) {
         axis.dX = bvUnpack(anRaw[1], m_opts.exp.nX);   // 20261005 ZJH X
         axis.dY = bvUnpack(anRaw[0], m_opts.exp.nY);   // 20261005 ZJH Y
-    } else {
+    } else {  // 20261031 ZJH 不交换：v0 是 X、v1 是 Y
         axis.dX = bvUnpack(anRaw[0], m_opts.exp.nX);   // 20261005 ZJH X
         axis.dY = bvUnpack(anRaw[1], m_opts.exp.nY);   // 20261005 ZJH Y
     }
@@ -218,6 +229,7 @@ Axis3 BvLink::unpackXyd(const std::array<std::int32_t, 3>& anRaw, bool bApplyYxd
     return axis;                                       // 20261005 ZJH 返回物理量
 }
 
+// 20261031 ZJH 从寄存器 eStart 起编一帧双字值
 bool BvLink::frameDwords(BvReg eStart, const std::vector<std::int32_t>& vecValues, BvFrame* pOut) const {
     const int nAddr = m_map.addr(eStart);   // 20261005 ZJH 起址（B + 偏移）
     // 20261005 ZJH 该模式没有这个寄存器，或输出为空
@@ -227,6 +239,7 @@ bool BvLink::frameDwords(BvReg eStart, const std::vector<std::int32_t>& vecValue
     return frameAbsoluteDwords(nAddr, vecValues, pOut);   // 20261005 ZJH 起址已是绝对地址
 }
 
+// 20261031 ZJH 编目标轴位帧：三轴整数化后写到 MOVE_POS
 bool BvLink::frameMovePos(const Axis3& v, bool bApplyYxd, BvFrame* pOut) const {
     std::array<std::int32_t, 3> anVals{};   // 20261005 ZJH 三个整数
     // 20261005 ZJH 整数化
@@ -236,6 +249,7 @@ bool BvLink::frameMovePos(const Axis3& v, bool bApplyYxd, BvFrame* pOut) const {
     return frameDwords(BvReg::MovePosX, {anVals[0], anVals[1], anVals[2]}, pOut);   // 20261005 ZJH B+64（单字 B+26）
 }
 
+// 20261031 ZJH 编备用轴位帧：三轴整数化后写到 MOVE_POS 备用区
 bool BvLink::frameBackup(const Axis3& v, bool bApplyYxd, BvFrame* pOut) const {
     std::array<std::int32_t, 3> anVals{};   // 20261005 ZJH 三个整数
     // 20261005 ZJH 整数化
@@ -245,6 +259,7 @@ bool BvLink::frameBackup(const Axis3& v, bool bApplyYxd, BvFrame* pOut) const {
     return frameDwords(BvReg::MovePosXBackup, {anVals[0], anVals[1], anVals[2]}, pOut);   // 20261005 ZJH B+72（单字 B+34）
 }
 
+// 20261031 ZJH 从绝对地址起编一帧双字值，不加基址
 bool BvLink::frameAbsoluteDwords(int nAddr, const std::vector<std::int32_t>& vecValues, BvFrame* pOut) const {
     // 20261005 ZJH 地址为负或输出为空
     if (nAddr < 0 || pOut == nullptr) {
@@ -261,6 +276,7 @@ bool BvLink::frameAbsoluteDwords(int nAddr, const std::vector<std::int32_t>& vec
     return true;     // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 一串双字按每包上限切成多帧，各帧地址顺延
 std::vector<BvFrame> BvLink::splitAbsoluteDwords(int nAddr, const std::vector<std::int32_t>& vecValues) const {
     std::vector<BvFrame> vecFrames;   // 20261005 ZJH 结果
     const int nMaxValues = std::max(1, m_opts.nMaxWriteRegAddrNum / 2);   // 20261005 ZJH 每包最多几个双字（缺省 200/2 = 100）
@@ -278,6 +294,7 @@ std::vector<BvFrame> BvLink::splitAbsoluteDwords(int nAddr, const std::vector<st
     return vecFrames;   // 20261005 ZJH 全部包
 }
 
+// 20261031 ZJH 编合帧结果块：触发、码、结果码与三个轴位一帧写完
 bool BvLink::frameCombinedBlock(int nCode, int nResult, const std::array<std::int32_t, 3>& anAxis, int nValues, BvFrame* pOut) const {
     const int nAddr = m_map.addr(BvReg::VisionCmdTrigger);   // 20261005 ZJH 起址 B+50（单字 B+20）
     // 20261005 ZJH 块至少要放得下 [1, 码, R] 与 3 个轴值
@@ -326,6 +343,7 @@ bool BvLink::frameCombinedBlock(int nCode, int nResult, const std::array<std::in
     return true;     // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 读块的字按当前模式还原成值
 std::vector<std::int32_t> BvLink::blockValues(const QVector<quint16>& vecWords) const {
     std::vector<std::int32_t> vecVals;   // 20261005 ZJH 结果
     // 20261005 ZJH 双字：两两拼（低字在前）
@@ -343,6 +361,7 @@ std::vector<std::int32_t> BvLink::blockValues(const QVector<quint16>& vecWords) 
     return vecVals;   // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 读一笔字，不重试，把成败归类写进报告
 bool BvLink::readOnce(int nAddr, int nCount, QVector<quint16>* pWords, BvIoReport* pReport, bool bOpenLinkOnReject) {
     BvIoReport rep;                          // 20261005 ZJH 本次报告
     BvIoError eErr = BvIoError::None;        // 20261005 ZJH 失败分类
@@ -350,6 +369,7 @@ bool BvLink::readOnce(int nAddr, int nCount, QVector<quint16>* pWords, BvIoRepor
     bool bRead = false;                      // 20261005 ZJH 这一笔读成没成
     // 20261005 ZJH 有字读写接口才读：轮询读指令块允许被拒后补发开链路，其余读不允许（评审 R3，VA.cpp:6856-6883 只在轮询里）
     if (m_pIo != nullptr) {
+        // 20261031 ZJH 按调用方要求选补发开链路或普通读
         bRead = bOpenLinkOnReject ? m_pIo->readWordsOpenLinkOnReject(nAddr, nCount, pWords, &eErr, &strMsg)
                                   : m_pIo->readWords(nAddr, nCount, pWords, &eErr, &strMsg);   // 20261005 ZJH 一笔读（不重发）
     }
@@ -358,12 +378,12 @@ bool BvLink::readOnce(int nAddr, int nCount, QVector<quint16>* pWords, BvIoRepor
         rep.bOk = false;                     // 20261005 ZJH 失败
         rep.eError = BvIoError::LinkDown;    // 20261005 ZJH 无链路
         rep.nFailedFrame = 0;                // 20261005 ZJH 第 0 帧
-    } else if (!bRead) {
+    } else if (!bRead) {                     // 20261031 ZJH 读失败：按接口给的分类记下
         rep.bOk = false;                     // 20261005 ZJH 读失败（不重试）
         rep.eError = eErr;                   // 20261005 ZJH 分类
         rep.strMsg = strMsg;                 // 20261005 ZJH 原文
         rep.nFailedFrame = 0;                // 20261005 ZJH 第 0 帧
-    } else {
+    } else {  // 20261031 ZJH 读成功
         rep.nFramesDone = 1;                 // 20261005 ZJH 一帧读成功
     }
     // 20261005 ZJH 回报（可空）
@@ -373,6 +393,7 @@ bool BvLink::readOnce(int nAddr, int nCount, QVector<quint16>* pWords, BvIoRepor
     return rep.bOk;   // 20261005 ZJH 结果
 }
 
+// 20261031 ZJH 轮询一次 PLC 指令块：读、清触发、解码分类，握手门在这里把关
 BvPollStatus BvLink::pollCommand(BvCommand* pOut, BvIoReport* pReport) {
     // 20261005 ZJH 评审 R8：新的一轮轮询意味着上一条指令已经结束（BV 主循环执行完指令才回到循环头）；
     // 引擎忘了调 finishCommand 时在这里兜底，心跳最多耽误一拍
@@ -433,7 +454,7 @@ BvPollStatus BvLink::pollCommand(BvCommand* pOut, BvIoReport* pReport) {
     // 20261005 ZJH 分类
     if (pInfo == nullptr) {
         cmd.eClass = BvCommandClass::Unknown;   // 20261005 ZJH 表外值（230 等）
-    } else {
+    } else {                      // 20261031 ZJH 查到了：按表项分类
         cmd.eCmd = pInfo->eCmd;   // 20261005 ZJH 指令
         // 20261005 ZJH 按大类
         switch (pInfo->eKind) {
@@ -448,7 +469,7 @@ BvPollStatus BvLink::pollCommand(BvCommand* pOut, BvIoReport* pReport) {
             if (m_opts.eMode == BvRegMode::DoubleWord) {
                 const std::size_t n = vecVals.size();   // 20261005 ZJH 值数（= 10）
                 anRaw = {vecVals[n - 3], vecVals[n - 2], vecVals[n - 1]};   // 20261005 ZJH 最后 3 个值
-            } else {
+            } else {  // 20261031 ZJH 单字：最后 6 个字两两拼成 3 个值
                 const qsizetype n = vecWords.size();    // 20261005 ZJH 字数（= 12）
                 // 20261005 ZJH 最后 6 个字：(L,H) × 3（WordToDoubleWord）
                 for (int a = 0; a < 3; ++a) {
@@ -461,7 +482,7 @@ BvPollStatus BvLink::pollCommand(BvCommand* pOut, BvIoReport* pReport) {
             if (m_opts.ePlatform == PlatformType::XYD) {
                 cmd.axis = unpackXyd(anRaw, true);   // 20261005 ZJH 按 YXD 槽位与倍率换算
                 cmd.bHasAxis = true;                 // 20261005 ZJH 指令自带轴位
-            } else {
+            } else {  // 20261031 ZJH 非 XYD 平台
                 cmd.eClass = BvCommandClass::AxisConvertFailed;   // 20261005 ZJH 按未知处理
             }
         }
@@ -472,9 +493,9 @@ BvPollStatus BvLink::pollCommand(BvCommand* pOut, BvIoReport* pReport) {
         // 20261005 ZJH 握手前的分流
         if (bFchk10) {
             cmd.eClass = BvCommandClass::Normal;   // 20261005 ZJH 放行（引擎调 handleFchk 回复）
-        } else if (cmd.eCmd == BvCmd::FCHK) {
+        } else if (cmd.eCmd == BvCmd::FCHK) {                 // 20261031 ZJH 握手前 P1 不是 10 的 FCHK
             cmd.eClass = BvCommandClass::HandshakeIgnored;    // 20261005 ZJH P1≠10 的 FCHK：静默
-        } else {
+        } else {  // 20261031 ZJH 握手前的其它指令
             cmd.eClass = BvCommandClass::HandshakeRejected;   // 20261005 ZJH 其它：报「握手失败」
         }
     }
@@ -486,6 +507,7 @@ BvPollStatus BvLink::pollCommand(BvCommand* pOut, BvIoReport* pReport) {
     return BvPollStatus::Command;   // 20261005 ZJH 已受理
 }
 
+// 20261031 ZJH 读当前平台轴位，按 YXD 设置决定槽位
 bool BvLink::readCurrentAxis(Axis3* pOut, BvIoReport* pReport) {
     QVector<quint16> vecWords;   // 20261005 ZJH 读回的字
     // 20261005 ZJH B+14（单字 B+6）起 3 个双字 = 6 个字（G1 #5 `RDS DM00114.H 0006`）；不重试
@@ -513,6 +535,7 @@ bool BvLink::readCurrentAxis(Axis3* pOut, BvIoReport* pReport) {
     return true;   // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 读备用轴位，不做 YXD 交换
 bool BvLink::readBackupAxis(Axis3* pOut, BvIoReport* pReport) {
     QVector<quint16> vecWords;   // 20261005 ZJH 读回的字
     // 20261005 ZJH B+22（单字 B+14）起 3 个双字
@@ -540,6 +563,7 @@ bool BvLink::readBackupAxis(Axis3* pOut, BvIoReport* pReport) {
     return true;   // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 读两组相机轴位，双字与单字的布局不同
 bool BvLink::readCamAxisPair(std::array<Vec2, 2>* pOut, BvIoReport* pReport) {
     const bool bWord = (m_opts.eMode == BvRegMode::SingleWord);   // 20261006 ZJH 单字模式
     const int nDwords = bWord ? 4 : 6;                             // 20261006 ZJH 双字读 6 个、单字读 4 个（XYD.cpp:20868 / 20880）
@@ -560,18 +584,21 @@ bool BvLink::readCamAxisPair(std::array<Vec2, 2>* pOut, BvIoReport* pReport) {
     std::vector<std::int32_t> vecRaw;   // 20261006 ZJH 拼好的 int32
     // 20261006 ZJH 两两拼（低字在前）
     for (int a = 0; a < nDwords; ++a) {
+        // 20261031 ZJH 第 a 个值由低字、高字拼成
         vecRaw.push_back(bvJoinDWord(fromWord(vecWords[2 * a]), fromWord(vecWords[2 * a + 1])));
     }
     const int nSecond = bWord ? 2 : 3;   // 20261006 ZJH 第 2 组的起点：双字 v3、单字 v2（双字隔一个值，照 BV）
     // 20261006 ZJH 输出（可空）：X 用 e_X、Y 用 e_Y，不做 YXD 交换
     if (pOut != nullptr) {
         (*pOut)[0] = Vec2{bvUnpack(vecRaw[0], m_opts.exp.nX), bvUnpack(vecRaw[1], m_opts.exp.nY)};   // 20261006 ZJH 第 1 组 (v0, v1)
+        // 20261031 ZJH 第 2 组：从 nSecond 起取 X、Y
         (*pOut)[1] = Vec2{bvUnpack(vecRaw[static_cast<std::size_t>(nSecond)], m_opts.exp.nX),
                           bvUnpack(vecRaw[static_cast<std::size_t>(nSecond + 1)], m_opts.exp.nY)};       // 20261006 ZJH 第 2 组
     }
     return true;   // 20261006 ZJH 成功
 }
 
+// 20261031 ZJH 从绝对地址读 nCount 个双字
 bool BvLink::readAbsoluteDwords(int nAddr, int nCount, std::vector<std::int32_t>* pOut, BvIoReport* pReport) {
     // 20261005 ZJH 数量非正或地址为负：编不出
     if (nCount <= 0 || nAddr < 0) {
@@ -606,6 +633,7 @@ bool BvLink::readAbsoluteDwords(int nAddr, int nCount, std::vector<std::int32_t>
     return true;   // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 从绝对地址读 nCount 个字，原样给出
 bool BvLink::readAbsoluteWords(int nAddr, int nCount, QVector<quint16>* pOut, BvIoReport* pReport) {
     // 20261006 ZJH 数量非正或地址为负：编不出
     if (nCount <= 0 || nAddr < 0) {
@@ -631,11 +659,12 @@ bool BvLink::readAbsoluteWords(int nAddr, int nCount, QVector<quint16>* pOut, Bv
     }
     // 20261006 ZJH 输出（可空）
     if (pOut != nullptr) {
-        *pOut = vecWords;
+        *pOut = vecWords;  // 20261031 ZJH 原样给出
     }
     return true;   // 20261006 ZJH 成功
 }
 
+// 20261031 ZJH 写手动选点标志：告诉 PLC 视觉弹没弹出手动选点框
 BvIoReport BvLink::writeManualSearchFlag(bool bShow) {
     BvFrame frame;   // 20261006 ZJH B+56（单字 B+23）一个整数值
     // 20261006 ZJH 编帧：1 = 视觉弹出了手动选点框（PLC_CMD_VAL_TRIGGERED），0 = 关了
@@ -645,6 +674,7 @@ BvIoReport BvLink::writeManualSearchFlag(bool bShow) {
     return writeFrames({frame});   // 20261006 ZJH 一帧，不补触发
 }
 
+// 20261031 ZJH 逐帧写，任一帧失败就停，不重试
 BvIoReport BvLink::writeFrames(const std::vector<BvFrame>& vecFrames) {
     BvIoReport rep;   // 20261005 ZJH 报告（缺省成功）
     // 20261005 ZJH 逐帧写
@@ -666,6 +696,7 @@ BvIoReport BvLink::writeFrames(const std::vector<BvFrame>& vecFrames) {
     return rep;   // 20261005 ZJH 全部成功
 }
 
+// 20261031 ZJH 只回显码再补触发，不带结果码
 BvIoReport BvLink::replyCodeOnly(BvCmd eCmd) {
     const int nCode = echoCode(eCmd);   // 20261005 ZJH 回显码
     BvFrame frameCode;                  // 20261005 ZJH [码] 帧
@@ -677,6 +708,7 @@ BvIoReport BvLink::replyCodeOnly(BvCmd eCmd) {
     return writeFrames({frameCode, frameTrig});   // 20261005 ZJH [码] → 触发（总是补写）
 }
 
+// 20261031 ZJH 按指令回结果：单字 FACO 精度未达与合帧分支单独处理，其余走分体
 BvIoReport BvLink::replyResult(BvCmd eCmd, BvResultKind eKind, const std::vector<BvFrame>& vecPreData,
                                const std::vector<std::int32_t>& vecExtras) {
     const BvCommandInfo* pInfo = bvCommandInfo(eCmd);   // 20261005 ZJH 表项
@@ -723,6 +755,7 @@ BvIoReport BvLink::replyResult(BvCmd eCmd, BvResultKind eKind, const std::vector
     return replySplit(nCode, nResult, vecPreData, vecExtras);
 }
 
+// 20261031 ZJH 分体回复：数据块、结果块、触发依次写
 BvIoReport BvLink::replySplit(int nCode, int nResult, const std::vector<BvFrame>& vecPreData,
                               const std::vector<std::int32_t>& vecExtras) {
     std::vector<BvFrame> vecFrames = vecPreData;   // 20261005 ZJH 先写数据块（调用方给定顺序）
@@ -742,6 +775,7 @@ BvIoReport BvLink::replySplit(int nCode, int nResult, const std::vector<BvFrame>
     return writeFrames(vecFrames);   // 20261005 ZJH 依次写，失败即停
 }
 
+// 20261031 ZJH FALP 按结果号回复：只有 1 特判，其余同失败
 BvIoReport BvLink::replyFalpResultNumber(int nResultNumber, const std::vector<BvFrame>& vecPreData) {
     const int nCode = echoCode(BvCmd::FALP);   // 20261005 ZJH 双字 38 / 单字 29
     // 20261005 ZJH 结果号只特判 1（末颗），其它一律与失败同码（空盘 2 也是，X-30 照抄）
@@ -749,11 +783,13 @@ BvIoReport BvLink::replyFalpResultNumber(int nResultNumber, const std::vector<Bv
     return replySplit(nCode, resultCode(eKind), vecPreData, {});   // 20261005 ZJH 没有合帧分支：任何模式都分体写再补触发
 }
 
+// 20261031 ZJH 用原始码回复结果，没有合帧分支
 BvIoReport BvLink::replyRawResult(int nRawCode, BvResultKind eKind, const std::vector<BvFrame>& vecPreData,
                                   const std::vector<std::int32_t>& vecExtras) {
     return replySplit(nRawCode, resultCode(eKind), vecPreData, vecExtras);   // 20261005 ZJH 原码 + R，无合帧分支
 }
 
+// 20261031 ZJH 设计内不回复的几类指令，修正开关开时改回失败
 BvIoReport BvLink::replySilentAsFailure(const BvCommand& cmd, bool* pbReplied) {
     // 20261005 ZJH 缺省没回复
     if (pbReplied != nullptr) {
@@ -786,6 +822,7 @@ BvIoReport BvLink::replySilentAsFailure(const BvCommand& cmd, bool* pbReplied) {
     return rep;   // 20261005 ZJH 写结果
 }
 
+// 20261031 ZJH 回结果并带轴位：合帧一帧写完，分体则轴位、结果、触发三帧
 BvIoReport BvLink::replyResultWithAxis(BvCmd eCmd, BvResultKind eKind, const Axis3& axis,
                                        const std::vector<BvFrame>& vecPreData) {
     const int nCode = echoCode(eCmd);   // 20261005 ZJH 回显码
@@ -829,6 +866,7 @@ BvIoReport BvLink::replyResultWithAxis(BvCmd eCmd, BvResultKind eKind, const Axi
     return writeFrames(vecFrames);    // 20261005 ZJH 依次写，失败即停
 }
 
+// 20261031 ZJH 处理 FCHK 握手：P1 为 10 才回码并置握手成功，否则按修正开关决定回失败还是不回
 BvIoReport BvLink::handleFchk(const BvCommand& cmd, bool* pbReplied) {
     // 20261005 ZJH 缺省没回复
     if (pbReplied != nullptr) {
@@ -860,6 +898,7 @@ BvIoReport BvLink::handleFchk(const BvCommand& cmd, bool* pbReplied) {
     return rep;   // 20261005 ZJH 返回写结果
 }
 
+// 20261031 ZJH MMVA 载荷：没给前一位置就是绝对目标，给了就是逐轴差值
 Axis3 BvLink::mmvaPayload(const Axis3& axisAbs, const Axis3* pPrev) {
     // 20261005 ZJH 没给前一位置：绝对目标
     if (pPrev == nullptr) {
@@ -873,6 +912,7 @@ Axis3 BvLink::mmvaPayload(const Axis3& axisAbs, const Axis3* pPrev) {
     return delta;                             // 20261005 ZJH 相对量
 }
 
+// 20261031 ZJH 下发 MMVA：编帧写出并进入等待，失败时置下发失败
 bool BvLink::startMmva(const Axis3& axisAbs, const Axis3* pPrev, BvMmvaWait* pWait) {
     // 20261005 ZJH 上下文为空：无处记录
     if (pWait == nullptr) {
@@ -889,11 +929,12 @@ bool BvLink::startMmva(const Axis3& axisAbs, const Axis3* pPrev, BvMmvaWait* pWa
         BvFrame frame;   // 20261005 ZJH 合帧块
         bBuilt = frameCombinedBlock(nMmvaCode, 0, pWait->anPayload, m_map.readBlockValues(), &frame);   // 20261005 ZJH 编帧
         vecFrames.push_back(frame);   // 20261005 ZJH 一帧
-    } else if (bBuilt) {
+    } else if (bBuilt) {              // 20261031 ZJH 分体模式
         // 20261005 ZJH 分体：B+64 写 3 个双字（单字 B+26，同样 32 位）→ B+52 写 1 个值 3（单字 B+21 写 10）→ B+50=1
         BvFrame frameAxis;   // 20261005 ZJH 轴位帧
         BvFrame frameCode;   // 20261005 ZJH 码帧
         BvFrame frameTrig;   // 20261005 ZJH 触发帧
+        // 20261031 ZJH 编三帧，任一编不出整体为假
         bBuilt = frameDwords(BvReg::MovePosX, {pWait->anPayload[0], pWait->anPayload[1], pWait->anPayload[2]}, &frameAxis) &&
                  frameScalars(BvReg::VisionCmdData, {nMmvaCode}, &frameCode) && frameTrigger(&frameTrig);   // 20261005 ZJH 编三帧
         vecFrames = {frameAxis, frameCode, frameTrig};   // 20261005 ZJH 顺序固定：轴位 → 指令 → 触发（G1 验收要点）
@@ -915,12 +956,13 @@ bool BvLink::startMmva(const Axis3& axisAbs, const Axis3* pPrev, BvMmvaWait* pWa
     return true;                                          // 20261005 ZJH 已下发
 }
 
+// 20261031 ZJH MMVA 等到位的一轮：读块判定、查超时，正常判定结束才清 PLC 触发（超时与断链不清）
 BvMmvaState BvLink::stepMmva(BvMmvaWait* pWait) {
     // 20261005 ZJH 上下文为空或不在等待：原样返回
     if (pWait == nullptr) {
         return BvMmvaState::Idle;   // 20261005 ZJH 无
     }
-    if (pWait->eState != BvMmvaState::Waiting) {
+    if (pWait->eState != BvMmvaState::Waiting) {   // 20261031 ZJH 已不在等待：直接返回结论
         return pWait->eState;   // 20261005 ZJH 已结束
     }
     const int nWords = m_map.readBlockWords();     // 20261005 ZJH 读块字数（与轮询同长，S-REG-02）
@@ -947,9 +989,9 @@ BvMmvaState BvLink::stepMmva(BvMmvaWait* pWait) {
             // 20261005 ZJH v1 ≠ MMVA 码：PLC 回了别的指令 → 判失败（这条新指令随之丢失，X-61 照抄）
             if (vecVals[1] != nMmvaCode) {
                 eVerdict = BvMmvaState::Rejected;   // 20261005 ZJH 失败
-            } else if (vecVals[2] == nOkCode) {
+            } else if (vecVals[2] == nOkCode) {     // 20261031 ZJH 回的是 MMVA 码且结果为成功码
                 eVerdict = BvMmvaState::Arrived;    // 20261005 ZJH 到位成功
-            } else {
+            } else {  // 20261031 ZJH 回的是 MMVA 码但结果不是成功码
                 eVerdict = BvMmvaState::Rejected;   // 20261005 ZJH 其它值一律失败（K-23：源码 `=` 写成比较，结果等价）
             }
         }
@@ -981,6 +1023,7 @@ BvMmvaState BvLink::stepMmva(BvMmvaWait* pWait) {
     return pWait->eState;       // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 在一个时间分片内反复轮询 MMVA，到位、失败、被停或分片用完才返回
 BvMmvaState BvLink::waitMmva(BvMmvaWait* pWait, const std::atomic<bool>* pStop, int nSliceMs) {
     // 20261005 ZJH 上下文为空
     if (pWait == nullptr) {
@@ -1012,14 +1055,17 @@ BvMmvaState BvLink::waitMmva(BvMmvaWait* pWait, const std::atomic<bool>* pStop, 
     return pWait->eState;   // 20261005 ZJH 当前状态
 }
 
+// 20261031 ZJH 重置心跳计时起点
 void BvLink::resetHeartbeatClock(std::int64_t nNowMs) {
     m_nLastBeatMs = nNowMs;   // 20261005 ZJH 计时起点（BV 在启动延时之后取 GetTickCount，VA.cpp:1152）
 }
 
+// 20261031 ZJH 心跳是否到期
 bool BvLink::heartbeatDue(std::int64_t nNowMs) const {
     return nNowMs - m_nLastBeatMs > m_opts.nHeartbeatPeriodMs;   // 20261005 ZJH 严格大于（VA.cpp:1213）
 }
 
+// 20261031 ZJH 心跳一拍：指令中推迟，到期则先重开故障链路再写在线状态
 BvStatusWrite BvLink::heartbeat(std::int64_t nNowMs, BvIoReport* pReport) {
     // 20261005 ZJH 评审 R8：指令进行中（含 MMVA 等待）一帧 B+48 都不写、也不重新计时——BV 的心跳只在主循环头部（VA.cpp:1207-1245），
     // 指令执行与 MMVA 循环（VA.cpp:40062-40151）里没有心跳；指令结束后的下一拍到期照写
@@ -1043,6 +1089,7 @@ BvStatusWrite BvLink::heartbeat(std::int64_t nNowMs, BvIoReport* pReport) {
     return writeStatus(BvVisionStatus::Online, pReport);   // 20261005 ZJH 每次都写 1，不翻转（VA.cpp:1225-1239）
 }
 
+// 20261031 ZJH 写挂起状态，每次挂起只写一次
 BvStatusWrite BvLink::writeSuspended(BvIoReport* pReport) {
     // 20261005 ZJH 选项关：不写
     if (!m_opts.bVisionOnlineStatus) {
@@ -1060,6 +1107,7 @@ BvStatusWrite BvLink::writeSuspended(BvIoReport* pReport) {
     return writeStatus(BvVisionStatus::Suspended, pReport);   // 20261005 ZJH 写 2
 }
 
+// 20261031 ZJH 写软件退出状态
 BvStatusWrite BvLink::writeExit(BvIoReport* pReport) {
     // 20261005 ZJH 选项关：不写
     if (!m_opts.bVisionOnlineStatus) {
@@ -1068,6 +1116,7 @@ BvStatusWrite BvLink::writeExit(BvIoReport* pReport) {
     return writeStatus(BvVisionStatus::SoftExit, pReport);   // 20261005 ZJH 写 3（VA.cpp:5693-5739）
 }
 
+// 20261031 ZJH 把视觉状态写到状态寄存器
 BvStatusWrite BvLink::writeStatus(BvVisionStatus eStatus, BvIoReport* pReport) {
     BvFrame frame;   // 20261005 ZJH 状态帧：B+48 写 1 个值（双字 2 个字、单字 1 个字）
     // 20261005 ZJH 编帧

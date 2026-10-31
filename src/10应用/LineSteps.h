@@ -14,23 +14,23 @@
 #include <functional>
 
 namespace quartz::vision {
-class Solution;
-struct SimCameraConfig;
+class Solution;        // 20261031 ZJH 前置声明：方案
+struct SimCameraConfig;  // 20261031 ZJH 前置声明：模拟相机模板配置
 class LineResultHub;   // 20261015 ZJH Q13d-T4：结果汇集器
 class LineVerdictHub;  // 20261026 ZJH P2-e1：单机整线判定
 }
 namespace quartz::ui {
-class SignalBridge;
-class AlarmBridge;
-class LinkBridge;
+class SignalBridge;    // 20261031 ZJH 前置声明：信号桥（界面侧）
+class AlarmBridge;     // 20261031 ZJH 前置声明：报警桥（界面侧）
+class LinkBridge;      // 20261031 ZJH 前置声明：主从链路桥（界面侧）
 }
 
 namespace quartz::app {
 
-class SolutionAssembler;
-class LinkAssembler;
-class AlignAssembler;
-class AssemblyAssembler;
+class SolutionAssembler;  // 20261031 ZJH 前置声明：方案装配器
+class LinkAssembler;      // 20261031 ZJH 前置声明：主从装配器
+class AlignAssembler;     // 20261031 ZJH 前置声明：对位装配器
+class AssemblyAssembler;  // 20261031 ZJH 前置声明：装配工位装配器
 
 // 20261015 ZJH 造步骤要的东西（全是借用：组合根保证都比运行时活得久）
 struct LineStepDeps {

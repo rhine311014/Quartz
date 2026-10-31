@@ -27,10 +27,11 @@
 
 namespace quartz::app {
 
+// 20261031 ZJH 手动选点中转：引擎线程登记请求，主线程交给界面，界面的回答再交回引擎
 class ManualPickBroker {
 public:
-    ManualPickBroker();
-    ~ManualPickBroker();
+    ManualPickBroker();  // 20261031 ZJH 构造：投递上下文对象建在当前（主）线程
+    ~ManualPickBroker();  // 20261031 ZJH 析构：端口与还没执行的投递随之作废
     ManualPickBroker(const ManualPickBroker&) = delete;              // 20261007 ZJH 不可拷贝：端口指针交给了引擎
     ManualPickBroker& operator=(const ManualPickBroker&) = delete;   // 20261007 ZJH 不可赋值
 
@@ -40,7 +41,7 @@ public:
     void setAvailable(bool bAvailable) { m_bAvailable.store(bAvailable); }
     // 20261007 ZJH 原图上的点 → 定位节点坐标系（参数：工位、节点、原图宽高、点）。不给 = 原样（不换算）
     using PointMapFn = std::function<QPointF(const QString& strStation, const QString& strNode, int nWidth, int nHeight, const QPointF& ptRaw)>;
-    void setPointMapper(PointMapFn fn) { m_fnMap = std::move(fn); }
+    void setPointMapper(PointMapFn fn) { m_fnMap = std::move(fn); }  // 20261031 ZJH 组合根在主线程注入，不给就不换算
     // 20261007 ZJH 控制线程：BV 工位 strWorkstation 的端口（第一次要时建，之后同一个；本对象持有）。AlignAssembler::setManualPickPortProvider 用
     align::IManualPickPort* portFor(const QString& strWorkstation);
     // 20261007 ZJH 主线程：界面回答了一次请求（确认 / 放弃 / 倒计时到期）。不认识的号（已撤销、已回答）忽略。确认时按换算后的点交给引擎。
@@ -50,7 +51,7 @@ public:
 
 private:
     class Port;                // 20261007 ZJH 一个 BV 工位的端口（IManualPickPort 的实现，转回本对象）
-    friend class Port;
+    friend class Port;         // 20261031 ZJH 端口要转调本类私有的 begin / poll / cancel
 
     // 20261007 ZJH 一次请求的记录
     struct Entry {

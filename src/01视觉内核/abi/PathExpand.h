@@ -13,29 +13,30 @@ inline QString expandEnv(const QString& strIn) {
     // 20261015 ZJH Q12c 评审 A-M1：只建不毁（new 出来、不析构）——界面层后台读写线程退出时可能被放手（网络盘卡住），
     // 它回来接着展开路径时程序可能已在跑静态析构；用一个已析构的正则就是访问违例。进程退出时由系统收回
     static const QRegularExpression& s_re = *new QRegularExpression(QStringLiteral("\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}"));
-    QString strOut = strIn;
+    QString strOut = strIn;  // 20261031 ZJH 在副本上逐个替换
     qsizetype nOffset = 0;   // 20260929 ZJH 下一次匹配的起点；与 QString 下标同型，不做收窄
-    QRegularExpressionMatch m = s_re.match(strOut, nOffset);
+    QRegularExpressionMatch m = s_re.match(strOut, nOffset);  // 20261031 ZJH 从头找第一个变量占位
+    // 20261031 ZJH 逐个占位处理，直到再找不到
     while (m.hasMatch()) {
-        const QByteArray baName = m.captured(1).toUtf8();
-        if (qEnvironmentVariableIsSet(baName.constData())) {
-            const QString strVal = qEnvironmentVariable(baName.constData());
-            strOut.replace(m.capturedStart(0), m.capturedLength(0), strVal);
-            nOffset = m.capturedStart(0) + strVal.size();
-        } else {
-            nOffset = m.capturedEnd(0);
+        const QByteArray baName = m.captured(1).toUtf8();     // 20261031 ZJH 变量名，转成 UTF-8 字节串查环境
+        if (qEnvironmentVariableIsSet(baName.constData())) {  // 20261031 ZJH 环境里设了这个变量才替换
+            const QString strVal = qEnvironmentVariable(baName.constData());  // 20261031 ZJH 变量的值
+            strOut.replace(m.capturedStart(0), m.capturedLength(0), strVal);  // 20261031 ZJH 把整个占位换成变量值
+            nOffset = m.capturedStart(0) + strVal.size();                     // 20261031 ZJH 下次从替换后的文字后面接着找，防止值里的占位被再展开
+        } else {  // 20261031 ZJH 变量没设：占位原样保留
+            nOffset = m.capturedEnd(0);  // 20261031 ZJH 跳过这个占位接着找
         }
-        m = s_re.match(strOut, nOffset);
+        m = s_re.match(strOut, nOffset);  // 20261031 ZJH 找下一个占位
     }
-    return strOut;
+    return strOut;                        // 20261031 ZJH 返回展开后的路径
 }
 
 // 20260903 ZJH 方案里的相对路径一律相对 recipes 目录（spec §5.6「模板/标定/模型只存相对路径」）：算子拿到 modelFile
 // 这类参数先过这里；绝对路径与空串原样返回
 inline QString resolveRecipePath(const QString& strIn) {
-    const QString strExpanded = expandEnv(strIn);
-    if (strExpanded.isEmpty() || !QDir::isRelativePath(strExpanded)) return strExpanded;
-    return quartz::foundation::Paths::recipes() + QLatin1Char('/') + strExpanded;
+    const QString strExpanded = expandEnv(strIn);  // 20261031 ZJH 先展开环境变量
+    if (strExpanded.isEmpty() || !QDir::isRelativePath(strExpanded)) return strExpanded;  // 20261031 ZJH 空串或绝对路径原样返回
+    return quartz::foundation::Paths::recipes() + QLatin1Char('/') + strExpanded;         // 20261031 ZJH 相对路径一律接在 recipes 目录下
 }
 
 }

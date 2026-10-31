@@ -107,19 +107,19 @@ inline constexpr int kAsmMaxShot = static_cast<int>(AsmShot::Pick);
 
 // 20261010 ZJH 拍照位置表的上限：16 个位置、8 个点（每点一对目标 / 对象）
 inline constexpr int kAsmMaxPositions = 16;
-inline constexpr int kAsmMaxPoints = 8;
+inline constexpr int kAsmMaxPoints = 8;  // 20261031 ZJH 点数上限 8（每点一对目标与对象）
 // 20261013 ZJH Q9c-T2 料的 Mark 至多 2 个（一个带角度，或两个连线定朝向）
 inline constexpr int kAsmMaxPartMarks = 2;
 
 // 20261010 ZJH 界面文字（已过翻译）
 QString actionText(AsmAction eAction);
-QString sourceText(AsmSource eSource);
-QString errText(AsmErr eErr);
-QString roleText(AsmRole eRole);
+QString sourceText(AsmSource eSource);  // 20261031 ZJH 触发来源的显示文字
+QString errText(AsmErr eErr);           // 20261031 ZJH 错误码的显示文字
+QString roleText(AsmRole eRole);   // 20261031 ZJH 位置用途的显示文字
 QString shotText(AsmShot eShot);   // 20261011 ZJH Q2a-T9 拍照阶段
 // 20261014 ZJH Q10c-T3 拍照阶段在方案里的写法（target / object / recheck / calib / pick；装配定义 acqSequences 的键）与反查（认不得返回 -1）
 QString asmShotKey(AsmShot eShot);
-int asmShotOfKey(const QString& strKey);
+int asmShotOfKey(const QString& strKey);  // 20261031 ZJH 方案写法反查拍照阶段，认不得返回 -1
 QString mountText(AsmMount eMount);   // 20261014 ZJH Q10b-T3 安装方式（固定 / 随动 / 眼在手上）
 QString mountTip(AsmMount eMount);    // 20261014 ZJH Q10b-T6 安装方式的悬停说明（装在哪、标定看什么 Mark）
 
