@@ -10,11 +10,12 @@
 
 namespace quartz::ui {
 
-class PreviewStrip;
+class PreviewStrip;  // 20261031 ZJH 前置声明，头文件里只用到指针
 
+// 20261031 ZJH ISetupView 的界面实现：把调用转给预览条与它里面的图像视图
 class PreviewStripSetupView : public QObject, public ISetupView {
 public:
-    explicit PreviewStripSetupView(PreviewStrip* pStrip, QObject* pParent = nullptr);
+    explicit PreviewStripSetupView(PreviewStrip* pStrip, QObject* pParent = nullptr);  // 20261031 ZJH 构造：记下要转发的预览条，父对象管生命期
 
     // 20260909 ZJH U1-d Task 5：静态工作图模式。节点设置窗口的画面不是"实时帧流"——它有一张**自己的**工作图
     // （打开时由调用方给的那一帧深拷贝、或「换图…」读的文件图、或本地试跑回填的算子实际看到的图），
@@ -31,24 +32,24 @@ public:
     // 不钉相机池块，满足 ISetupView 的跨帧持有契约，不必再拷一次）
     HalconCpp::HImage workingImage() const override;
 
-    void beginStaticImage(const HalconCpp::HImage& hoImage) override;
-    void endStaticImage() override;
-    void pushStaticImage(const HalconCpp::HImage& hoImage) override;
-    void popStaticImage() override;
-    void setStaticOverlays(const QVector<abi::OverlayItem>& vec) override;
-    void setEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor) override;
-    void clearEditRegion() override;
-    void beginRoiEdit(const QString& strShape, const QVariantMap& roi) override;
-    void endRoiEdit(bool bAccept) override;
-    bool roiEditing() const override;
-    void setRegionBarMode(int nMode, const QString& strTitle) override;
-    void setRegionInfo(const QString& strText) override;
-    QString regionShape() const override;
-    int     regionVertexCount() const override;
-    int     regionBrushSize() const override;
-    void setRoiButtonsVisible(bool bVisible) override;
-    void setFrozen(bool bFrozen) override;
-    bool frozen() const override;
+    void beginStaticImage(const HalconCpp::HImage& hoImage) override;  // 20261031 ZJH 进入静态图模式，以这张图为底
+    void endStaticImage() override;  // 20261031 ZJH 退出静态图模式
+    void pushStaticImage(const HalconCpp::HImage& hoImage) override;   // 20261031 ZJH 在宿主底图之上再铺一层
+    void popStaticImage() override;  // 20261031 ZJH 弹回宿主那一层
+    void setStaticOverlays(const QVector<abi::OverlayItem>& vec) override;  // 20261031 ZJH 设静态叠加图形
+    void setEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor) override;  // 20261031 ZJH 铺半透明的编辑区域
+    void clearEditRegion() override;  // 20261031 ZJH 撤掉编辑区域
+    void beginRoiEdit(const QString& strShape, const QVariantMap& roi) override;               // 20261031 ZJH 开始在图上编辑 ROI
+    void endRoiEdit(bool bAccept) override;  // 20261031 ZJH 结束 ROI 编辑，参数说采纳还是放弃
+    bool roiEditing() const override;        // 20261031 ZJH 是否正在编辑 ROI
+    void setRegionBarMode(int nMode, const QString& strTitle) override;                        // 20261031 ZJH 设区域编辑条的模式与标题
+    void setRegionInfo(const QString& strText) override;  // 20261031 ZJH 设区域编辑条的说明文字
+    QString regionShape() const override;                 // 20261031 ZJH 区域编辑条当前形状
+    int     regionVertexCount() const override;           // 20261031 ZJH 多边形顶点数
+    int     regionBrushSize() const override;             // 20261031 ZJH 自由路径画笔直径
+    void setRoiButtonsVisible(bool bVisible) override;    // 20261031 ZJH 显示或隐藏确定与取消按钮
+    void setFrozen(bool bFrozen) override;                // 20261031 ZJH 冻结或解冻画面
+    bool frozen() const override;       // 20261031 ZJH 画面是否冻结
 
 private:
     PreviewStrip* m_pStrip = nullptr;   // 不持有：预览条由宿主窗口的版面拥有，本适配器只借用

@@ -10,10 +10,10 @@
 #include <QWidget>
 #include <functional>
 
-class QLabel;
-class QListWidget;
-class QPlainTextEdit;
-class QPushButton;
+class QLabel;  // 20261031 ZJH 前置声明：表头与结果
+class QListWidget;  // 20261031 ZJH 前置声明：目标配方清单
+class QPlainTextEdit;  // 20261031 ZJH 前置声明：预览文本
+class QPushButton;     // 20261031 ZJH 前置声明：「写入」与「回到对比」按钮
 
 namespace quartz::ui {
 
@@ -23,10 +23,11 @@ struct PushTarget {
     QString strPath;   // 绝对路径（.recipe.json）
 };
 
+// 20261031 ZJH 配方管理页右栏的「写入其它配方」块：勾目标、看预览、再写
 class RecipePushPanel : public QWidget {
     Q_OBJECT
 public:
-    RecipePushPanel(const vision::ToolRegistry& registry, QWidget* pParent = nullptr);
+    RecipePushPanel(const vision::ToolRegistry& registry, QWidget* pParent = nullptr);  // 20261031 ZJH 构造：持算子注册表引用，规划时按规格钳位
     // 20261027 ZJH 换一批要推的参数与目标（目标缺省全勾）
     void setPush(const QVector<PushItem>& vecItems, const QVector<PushTarget>& vecTargets);
     // 20261027 ZJH P2-h1 评审 2：此刻正在跑的配方文件（写之前再核：页开着时可能换过型，正在跑的那份写盘会被内存那份存盘盖掉）
@@ -48,20 +49,20 @@ private:
     void refreshPreview();   // 按勾选的目标现读文件、规划、显示
     void onWrite();          // 逐份：重读 → 规划 → 备份 → 存 → 审计；汇总结果写在块里
 
-    QVector<PushItem>            m_vecItems;
-    QVector<PushTarget>          m_vecTargets;
-    const vision::ToolRegistry&  m_registry;
-    int                          m_nWritten = 0;
+    QVector<PushItem>            m_vecItems;  // 20261031 ZJH 要推的参数项
+    QVector<PushTarget>          m_vecTargets;     // 20261031 ZJH 可写的目标配方
+    const vision::ToolRegistry&  m_registry;       // 20261031 ZJH 算子注册表引用：规划时查参数规格
+    int                          m_nWritten = 0;   // 20261031 ZJH 「写入」之后真写了几份配方
     int                          m_nChanged = 0;   // 20260926 ZJH R14：写成的各份 vecChanges 之和
     bool                         m_bArmed = true;  // 20261027 ZJH 评审 1：「写入」可以点了（setPush 后 kArmMs 才置真）
     quint64                      m_nArmGen = 0;    // 20261027 ZJH 第几次 setPush（旧的定时器不认）
     std::function<QString()>     m_fnRunningPath;  // 20261027 ZJH 评审 2
-    QLabel*                      m_pHead = nullptr;
-    QListWidget*                 m_pTargets = nullptr;
-    QPlainTextEdit*              m_pPreview = nullptr;
+    QLabel*                      m_pHead = nullptr;     // 20261031 ZJH 表头：推几项、往哪推
+    QListWidget*                 m_pTargets = nullptr;  // 20261031 ZJH 目标配方清单，可勾选
+    QPlainTextEdit*              m_pPreview = nullptr;  // 20261031 ZJH 预览：每份写几项、old → new、跳过的与原因
     QLabel*                      m_pResult = nullptr;   // 20261027 ZJH 写完的结果
-    QPushButton*                 m_pBtnWrite = nullptr;
-    QPushButton*                 m_pBtnBack = nullptr;
+    QPushButton*                 m_pBtnWrite = nullptr;  // 20261031 ZJH 「写入」按钮
+    QPushButton*                 m_pBtnBack = nullptr;   // 20261031 ZJH 「‹ 回到对比」按钮
 };
 
 }

@@ -13,21 +13,22 @@
 #include <QWidget>        // 面板
 #include <functional>     // 状态函数
 
-class QShowEvent;
-class QHideEvent;
-class QTableWidget;
-class QTimer;
+class QShowEvent;         // 20261031 ZJH 前向声明：上屏事件
+class QHideEvent;         // 20261031 ZJH 前向声明：下屏事件
+class QTableWidget;       // 20261031 ZJH 前向声明：简表部件
+class QTimer;             // 20261031 ZJH 前向声明：每秒刷新的定时器
 
 namespace quartz::ui {
 
-class ElidedChip;
+class ElidedChip;  // 20261031 ZJH 前向声明：会让路的摘要标签
 
+// 20261031 ZJH 运行画面的对位面板：每个对位工位一行简表，顶上一行摘要
 class AlignStatusPanel : public QWidget {
     Q_OBJECT
 public:
     using StatusFn = std::function<QVector<AlignStationStatus>()>;   // 20261005 ZJH 取各工位状态
 
-    explicit AlignStatusPanel(QWidget* pParent = nullptr);
+    explicit AlignStatusPanel(QWidget* pParent = nullptr);           // 20261031 ZJH 构造：建摘要、简表与定时器，没接源时显示说明
     void setSource(StatusFn fn);   // 20261005 ZJH 组合根注入状态函数（空 = 没接对位：面板只显示一句说明）
     void refreshNow();             // 20261005 ZJH 立刻取一次并重摆
     // ---- 20261007 ZJH P2-5a「改模板」（BV UI-24 视图右键改模板的 Quartz 形态）：右键某个工位行 → 菜单列出它每个位置的目标 / 对象 / 标定 / 虚拟对象节点 ----

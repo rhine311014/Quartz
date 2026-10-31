@@ -12,7 +12,7 @@
 
 namespace quartz::ui {
 
-class NodeItem;
+class NodeItem;  // 20261031 ZJH 前置声明：端口要回指所属卡片
 
 // 20260907 ZJH 连接端口：节点左右各一个的小圆点，用户从右（输出）端口按下拖出连线、在左（输入）端口松手成边。
 // 做成 NodeItem 的子图元而不是在 NodeItem::paint 里画两个圆——子图元自带独立的命中测试与悬停事件，
@@ -22,21 +22,21 @@ public:
     // 20260907 ZJH 常规直径 10、悬停放大到 14（设计给的手感值）：放大是给用户的"这里可以拖"提示，
     // 同时也真的把命中区域变大，拖到附近就能吸住，不必像素级对准
     static constexpr double kDiameter = 10.0;
-    static constexpr double kHoverDiameter = 14.0;
+    static constexpr double kHoverDiameter = 14.0;  // 20261031 ZJH 悬停时的直径，单位场景像素
     // 20260907 ZJH 自定义图元类型号：FlowCanvas 命中测试时用 qgraphicsitem_cast<PortItem*> 区分点到的
     // 是端口、卡片还是连线。用 type() 而非 dynamic_cast——Qt 场景图的标准做法，不依赖 RTTI 也更快
     enum { Type = UserType + 1 };
 
-    PortItem(NodeItem* pNode, bool bOutput);
-    int  type() const override { return Type; }
+    PortItem(NodeItem* pNode, bool bOutput);           // 20261031 ZJH 建在卡片下当子图元，bOutput 为真是右侧输出端口
+    int  type() const override { return Type; }        // 20261031 ZJH 返回自定义类型号，供 qgraphicsitem_cast 区分
     bool isOutput() const { return m_bOutput; }        // 真 = 右侧输出端口（连线的起点），假 = 左侧输入端口（终点）
     NodeItem* nodeItem() const { return m_pNode; }     // 所属卡片；连线两端要靠它反查节点名
     QPointF centerScenePos() const { return scenePos(); }   // 圆心的场景坐标：rect 以原点为中心，故 scenePos() 就是圆心
 
 protected:
-    void paint(QPainter* pPainter, const QStyleOptionGraphicsItem* pOption, QWidget* pWidget) override;
-    void hoverEnterEvent(QGraphicsSceneHoverEvent* pEvent) override;
-    void hoverLeaveEvent(QGraphicsSceneHoverEvent* pEvent) override;
+    void paint(QPainter* pPainter, const QStyleOptionGraphicsItem* pOption, QWidget* pWidget) override;  // 20261031 ZJH 自己画圆点，颜色从主题现取
+    void hoverEnterEvent(QGraphicsSceneHoverEvent* pEvent) override;  // 20261031 ZJH 鼠标进入：放大
+    void hoverLeaveEvent(QGraphicsSceneHoverEvent* pEvent) override;  // 20261031 ZJH 鼠标离开：复原
 
 private:
     void setDiameter(double dDiameter);   // 20260907 ZJH 以原点为圆心重设外接矩形；setRect 内部会 prepareGeometryChange
@@ -53,9 +53,9 @@ public:
     // 20260907 ZJH 卡片尺寸（设计给定）：总高 = kHeadH + kBodyH = 68，宽 150。写成 static constexpr 而不是
     // 宏或成员变量——编译期常量，FlowCanvas 计算端口/落点偏移时可以直接引用同一份定义，不会两边各写一个魔数
     static constexpr int kNodeW = 150;
-    static constexpr int kHeadH = 24;
-    static constexpr int kBodyH = 44;
-    enum { Type = UserType + 2 };
+    static constexpr int kHeadH = 24;  // 20261031 ZJH 标题条高度，也是两个小热区的边长
+    static constexpr int kBodyH = 44;  // 20261031 ZJH 体内两行文字区的高度
+    enum { Type = UserType + 2 };      // 20261031 ZJH 卡片的自定义图元类型号，与端口、连线区分
 
     // 20260907 ZJH 运行态四档，决定边框颜色与体内第一行文字。与 RailBar::nodeColor() 同一套规则：
     // Timeout 单独给琥珀（超时是"没跑完"，既不是通过也不是判废），status==Ok && bOk 才给绿，其余一律红
@@ -87,11 +87,11 @@ public:
     // 见 TestNodeItemHitZone.cpp 头注里对同一处权衡的记录），行为因而可被回归用例钉住
     static QPainterPath cardShape();
 
-    NodeItem(const QString& strName, const QString& strType, QGraphicsItem* pParent = nullptr);
+    NodeItem(const QString& strName, const QString& strType, QGraphicsItem* pParent = nullptr);  // 20261031 ZJH 名字与类型在构造时定下，同时建出两个端口
 
-    int     type() const override { return Type; }
-    QString nodeName() const { return m_strName; }
-    QString nodeType() const { return m_strType; }
+    int     type() const override { return Type; }  // 20261031 ZJH 返回卡片的类型号
+    QString nodeName() const { return m_strName; }  // 20261031 ZJH 节点名，也是标题文字
+    QString nodeType() const { return m_strType; }  // 20261031 ZJH 算子类型名
     // 20260909 ZJH U1-d Task 3：当前运行态档位（只读）。本地试跑之后要能在图元之外回答"这张卡片上色了没有"——
     // 一次性驱动程序按它断言「试跑后全部节点非 Unrun」「运行到此后只有前缀节点非 Unrun」。只读不改状态，
     // 不给外部开任何写入口（配色仍只能经 setBrief/clearBrief 变）
@@ -106,7 +106,7 @@ public:
     // 签名相同、却是非虚函数——经 NodeItem* 调走的是这个（只改外观），经 QGraphicsItem* 调（如遍历 scene()->items()）
     // 会悄悄走 Qt 那个（禁止选中与拖动）。改名与 nodeEnabled() 配对，两个意思不再共用一个名字
     void    setNodeEnabled(bool bEnabled);
-    bool    nodeEnabled() const { return m_bEnabled; }
+    bool    nodeEnabled() const { return m_bEnabled; }  // 20261031 ZJH 当前是否启用
     // 20260925 ZJH A3c：「本配方尚未设定这个节点」——参数是换型合成时补的规格缺省，从没人调过。
     // 卡片右上角挂一个琥珀色角标、tooltip 说清怎么消掉（改任一参数即确认）。只改外观
     void    setRecipeUnset(bool bUnset);
@@ -115,22 +115,22 @@ public:
     // 20260928 ZJH ⑤b P3e（设计修订 v2 R12）：这张卡片在逐个检测里的角色（画布按草稿流程算区，改参即刷）。
     // 区内节点卡片左缘画一条色带、第二行写「6 个 · 72.0 ms」；源卡片体内右上角挂「逐个 ×6」。bValid = 所在区体检没有错误（有错时色带改琥珀）
     enum class InstanceRole { None, Source, Member };
-    void    setInstanceRole(InstanceRole role, bool bValid);
+    void    setInstanceRole(InstanceRole role, bool bValid);  // 20261031 ZJH 设逐个检测里的角色，bValid 表示所在区体检没有错误
     // 20260907 ZJH 修复轮 1（I2/M9）：主题换了要重算字体与省略后的文字，不能只靠 QGraphicsItem::update()——
     // 那只重画不重排版，换主题后字号/字族变了，缓存下来的省略结果就按旧字体算，宽的字会溢出卡片。
     // FlowCanvas::repaintTheme() 对每个 NodeItem 调它，其余图元仍走普通 update()
     void    refreshTheme();
-    PortItem* inputPort() const { return m_pPortIn; }
-    PortItem* outputPort() const { return m_pPortOut; }
+    PortItem* inputPort() const { return m_pPortIn; }  // 20261031 ZJH 左侧输入端口
+    PortItem* outputPort() const { return m_pPortOut; }  // 20261031 ZJH 右侧输出端口
 
-    QRectF boundingRect() const override;
+    QRectF boundingRect() const override;                // 20261031 ZJH 比卡片四周多留一圈，容下选中外框与抗锯齿
     // 20260914 ZJH M0-T5：命中区域 = 卡片本体那个**圆角**矩形。不重写的话基类 QGraphicsItem::shape() 返回的是
     // boundingRect()，而 boundingRect() 为了容下选中外框在四周各多留了 2px——于是卡片外那一圈 2px 的空白、
     // 连同四个圆角切掉的角落，全都是可点中的。后果不只是"点歪了也能选中"：卡片在画布上密排时，相邻两张卡
     // 的这圈余量会**互相重叠**，落在重叠区的那一下由 Z 序决定归谁，用户看着自己点的是 A 却选中了 B；橡皮筋
     // 框选与连线的碰撞检测走的也是 shape()，一并受影响。返回圆角路径让"点得中的"与"看得见的"重新对齐
     QPainterPath shape() const override;
-    void   paint(QPainter* pPainter, const QStyleOptionGraphicsItem* pOption, QWidget* pWidget) override;
+    void   paint(QPainter* pPainter, const QStyleOptionGraphicsItem* pOption, QWidget* pWidget) override;  // 20261031 ZJH 画卡片全部内容
 
 signals:
     // 20260907 ZJH 拖动过程中每变一次位置就发一次（itemChange 里）：FlowCanvas 接住后同步 model->moveNode
@@ -151,8 +151,8 @@ signals:
     void enableToggleRequested(bool bEnabled);
 
 protected:
-    QVariant itemChange(GraphicsItemChange change, const QVariant& value) override;
-    void     mouseDoubleClickEvent(QGraphicsSceneMouseEvent* pEvent) override;
+    QVariant itemChange(GraphicsItemChange change, const QVariant& value) override;  // 20261031 ZJH 位置变完后发 moved
+    void     mouseDoubleClickEvent(QGraphicsSceneMouseEvent* pEvent) override;       // 20261031 ZJH 双击：运行键补跑、标题条改名、卡片体打开设置
     // 20260909 ZJH U1-d Task 3：▶ 热区的按下与悬停。mousePressEvent 必须自己重写——基类那一版会把按下当成
     // "选中 + 开始拖动"，点 ▶ 就会顺带改变选中（设计明确要求"点击不改变选中"）；hoverMoveEvent 只负责把光标
     // 换成手型，让用户看得出那一小块是可点的
@@ -162,8 +162,8 @@ protected:
     // setSelected(true)（这样拖动过程中才不会边拖边改选中）。press 被我们 accept 之后本图元成了鼠标捕获者，
     // release 照样送到这里、照样走基类那一支，选中还是被挪过来了。故必须成对重写 release
     void     mouseReleaseEvent(QGraphicsSceneMouseEvent* pEvent) override;
-    void     hoverMoveEvent(QGraphicsSceneHoverEvent* pEvent) override;
-    void     hoverLeaveEvent(QGraphicsSceneHoverEvent* pEvent) override;
+    void     hoverMoveEvent(QGraphicsSceneHoverEvent* pEvent) override;  // 20261031 ZJH 鼠标移动：进出小热区时换光标
+    void     hoverLeaveEvent(QGraphicsSceneHoverEvent* pEvent) override;  // 20261031 ZJH 鼠标离开卡片：复位光标
 
 private:
     // 20260907 ZJH 修复轮 1（M9）：重算字体与三段省略后的文字并 update()。原来 paint() 每帧都新建两个 QFont、

@@ -35,10 +35,10 @@ inline QKeySequence runOnly()   { return QKeySequence(Qt::Key_F7); }            
 inline QKeySequence remove()    { return QKeySequence(Qt::Key_Delete); }                // 删除
 inline QKeySequence copyNodes() { return QKeySequence(Qt::CTRL | Qt::Key_C); }          // 复制节点
 inline QKeySequence pasteNodes(){ return QKeySequence(Qt::CTRL | Qt::Key_V); }          // 粘贴节点
-inline QKeySequence undo()      { return QKeySequence(Qt::CTRL | Qt::Key_Z); }
-inline QKeySequence redo()      { return QKeySequence(Qt::CTRL | Qt::Key_Y); }
+inline QKeySequence undo()      { return QKeySequence(Qt::CTRL | Qt::Key_Z); }          // 20261031 ZJH 撤销
+inline QKeySequence redo()      { return QKeySequence(Qt::CTRL | Qt::Key_Y); }               // 20261031 ZJH 重做
 inline QKeySequence redoAlt()   { return QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z); }   // 另一半人的肌肉记忆
-inline QKeySequence selectAll() { return QKeySequence(Qt::CTRL | Qt::Key_A); }
+inline QKeySequence selectAll() { return QKeySequence(Qt::CTRL | Qt::Key_A); }          // 20261031 ZJH 全选
 inline QKeySequence group()     { return QKeySequence(Qt::CTRL | Qt::Key_G); }          // 20261011 ZJH Q2d-T10：组合（工具流程里多选的）
 inline QKeySequence ungroup()   { return QKeySequence(Qt::CTRL | Qt::Key_U); }          // 20261011 ZJH Q2d-T10：取消组合（选中的群组）
 
@@ -52,7 +52,7 @@ inline QKeySequence setupRunTo()  { return QKeySequence(Qt::Key_F6); }   // 运�
 
 // ---- 运行画面：单帧态「下一帧」，只在单帧态由 RunWindow 打开 ----
 inline QKeySequence nextFrame()    { return QKeySequence(Qt::Key_N); }
-inline QKeySequence nextFrameAlt() { return QKeySequence(Qt::Key_Right); }
+inline QKeySequence nextFrameAlt() { return QKeySequence(Qt::Key_Right); }  // 20261031 ZJH 下一帧的另一个键：右方向键
 
 // 20260925 ZJH 按键的显示文字。NativeText：Windows 上是「Ctrl+S」「Del」，与系统菜单一致
 inline QString keyText(const QKeySequence& key) { return key.toString(QKeySequence::NativeText); }
@@ -60,26 +60,29 @@ inline QString keyText(const QKeySequence& key) { return key.toString(QKeySequen
 // 20260925 ZJH 菜单项文字：「动作\t按键」。QMenu 把 \t 之后的部分右对齐显示成快捷键列——
 // 只是显示，**不在 QAction 上登记快捷键**：真正生效的那一份在部件/按钮上，登记两份会让 Qt 判成歧义键、两边都不触发
 inline QString menuText(const QString& strAction, const QKeySequence& key) {
-    return strAction + QLatin1Char('\t') + keyText(key);
+    return strAction + QLatin1Char('\t') + keyText(key);  // 20261031 ZJH 动作名、制表符、按键文字连成一串
 }
 
 // 20260925 ZJH 按钮悬停提示：「原提示（F5）」
 inline QString tipText(const QString& strTip, const QKeySequence& key) {
+    // 20261031 ZJH 原提示后面加括号写上按键
     return QCoreApplication::translate("quartz::ui::EditorKeys", "%1（%2）").arg(strTip, keyText(key));
 }
 
 // 20260925 ZJH 生效范围。**同一范围内不许撞键**；Editor 与 RunScreen 同在主窗口里，也要合起来查
 enum class Scope { Editor, NodeSetup, RunScreen };
 
+// 20261031 ZJH 一条快捷键登记：生效范围、动作名、按键
 struct Binding {
-    Scope        scope;
-    QString      strAction;
-    QKeySequence key;
+    Scope        scope;  // 20261031 ZJH 生效范围，同一范围内不许撞键
+    QString      strAction;  // 20261031 ZJH 动作名，界面文字
+    QKeySequence key;        // 20261031 ZJH 按键
 };
 
 // 20260925 ZJH 全部登记。新加快捷键**必须**加在这里——用例靠它查撞键
 inline QVector<Binding> allBindings() {
-    return {
+    return {  // 20261031 ZJH 按范围逐条列出全部快捷键
+        // 20261031 ZJH 编辑器范围：画布、流程清单与顶栏的键
         {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "重命名"), rename()},
         {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "运行到此"), runTo()},
         {Scope::Editor, QCoreApplication::translate("quartz::ui::EditorKeys", "只运行本节点"), runOnly()},

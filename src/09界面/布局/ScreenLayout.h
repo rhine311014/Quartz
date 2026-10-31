@@ -47,7 +47,7 @@ QSize clampWindowMinimum(QSize szWant, QSize szAvail);
 // 20260914 ZJH 网格尺寸。12 列是抄 CSS 栅格的老习惯（能被 2/3/4/6 整除，二等分三等分四等分都不留零头）；
 // 8 行配 16:10 的屏幕，每格接近正方形，拖起来的手感与看到的比例一致
 constexpr int kLayoutCols = 12;
-constexpr int kLayoutRows = 8;
+constexpr int kLayoutRows = 8;  // 20261031 ZJH 网格行数
 
 // 20260914 ZJH 一块面板占的格子矩形 + 显不显示。
 // **用格子不用像素**：换一台分辨率不同的机器，像素坐标全废，格子比例照样成立——
@@ -62,9 +62,9 @@ struct PanelPlacement {
     // 20260915 ZJH M8-T3 第三刀（U-01 控件库）：种类与绑定。内建面板 strKind 为空（种类就是 id 本身）；可多实例的控件
     // （数值 / 指示灯 / 按钮 / 单工位画面）id 形如 "numeric#3"、strKind="numeric"，config 是它绑到哪（工位 / 结果键 / 动作 / 标题）
     QString     strKind;
-    QVariantMap config;
+    QVariantMap config;  // 20261031 ZJH 控件绑定的参数，如工位、结果键、动作、标题
 
-    bool operator==(const PanelPlacement& o) const;
+    bool operator==(const PanelPlacement& o) const;  // 20261031 ZJH 逐字段比较，含种类与绑定
     // 20260914 ZJH 两块面板占的格子有没有重叠。矩形相交的标准判法，单独成函数是因为 canPlace 与
     // 用例都要用，且"边挨着不算重叠"这条边界很容易写错（用 < 还是 <=）
     bool overlaps(const PanelPlacement& o) const;
@@ -97,9 +97,10 @@ constexpr const char* kView      = "view";       // 单工位画面：只盯一�
 // 20260915 ZJH M8-T3 第三刀：id → 种类（"numeric#3" → "numeric"；内建 id 原样）；是不是控件实例（带 #）；种类中文名；
 // 一块面板的显示名（内建：面板名；实例：种类 · 绑定，如「数值 · 工位1/找圆.diameter」）；可添加的种类表
 QString     kindOf(const QString& strId);
+// 20261031 ZJH 带井号的 id 是控件实例，内建面板不带
 bool        isInstanceId(const QString& strId);
-QString     kindTitle(const QString& strKind);
-QString     panelTitleOf(const PanelPlacement& p);
+QString     kindTitle(const QString& strKind);  // 20261031 ZJH 种类的中文名，认不出时按面板名取
+QString     panelTitleOf(const PanelPlacement& p);  // 20261031 ZJH 一块面板的显示名，实例带上绑定
 
 // 20260914 ZJH 面板的中文名（编辑器里显示）。认不出的 id 返回它自己——布局文件可能来自更新版本，
 // 里面有本版还不认识的面板；显示原始 id 也比显示空白强，至少用户知道"这里有个我不认识的东西"
@@ -115,15 +116,15 @@ public:
     // 面板集合与检测出厂一样（换来换去不丢面板）。方案里有装配工位时用它（20261019 ZJH Q14a：现在经 UiDoc::factoryDoc / adaptUiDocToSolution 换算成像素视图用；原来的 adaptLayoutSetToSolution 与旧编辑器「恢复出厂布局」已删）
     static ScreenLayout defaultAssemblyLayout();
 
-    const QVector<PanelPlacement>& panels() const { return m_vecPanels; }
+    const QVector<PanelPlacement>& panels() const { return m_vecPanels; }  // 20261031 ZJH 全部面板，按存盘顺序
     // 20260914 ZJH 按 id 找。返回指针而不是下标：调用方拿到就改，不必再回头 operator[] 一次
     PanelPlacement* find(const QString& strId);
-    const PanelPlacement* find(const QString& strId) const;
+    const PanelPlacement* find(const QString& strId) const;                // 20261031 ZJH 只读版本，找不到返回空指针
 
 
-    void setVisible(const QString& strId, bool bVisible);
+    void setVisible(const QString& strId, bool bVisible);                  // 20261031 ZJH 按 id 显示或隐藏一块面板，找不到时不做事
 
-    QJsonObject toJson() const;
+    QJsonObject toJson() const;  // 20261031 ZJH 写成旧格式 JSON，带网格尺寸
     // 20260914 ZJH 读回来。**坏布局不许上屏**：任何一条不合法（越界/零尺寸/重叠）就整份拒绝并回落出厂布局，
     // 而不是"能读几条算几条"——半份布局比出厂布局更难让人看懂发生了什么
     static ScreenLayout fromJson(const QJsonObject& obj, QString* pErr = nullptr);
@@ -132,7 +133,7 @@ public:
     bool validate(QString* pErr) const;
 
 private:
-    QVector<PanelPlacement> m_vecPanels;
+    QVector<PanelPlacement> m_vecPanels;  // 20261031 ZJH 全部面板的摆放，含隐藏的
 };
 
 }

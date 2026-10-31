@@ -21,31 +21,32 @@
 #include <QWidget>
 #include <functional>   // editPosition 的改法
 
-class QButtonGroup;
-class QCheckBox;
-class QComboBox;
+class QButtonGroup;     // 20261031 ZJH 前置声明：只用指针的 Qt 控件类，免得头文件拖进整套部件头
+class QCheckBox;        // 20261031 ZJH 勾选框（闭环对位、复检、单独基准位）
+class QComboBox;        // 20261031 ZJH 下拉框（触发来源、运动输出、相机等）
 class QDoubleSpinBox;   // 20261011 ZJH Q4-T6 UVW 参数
-class QLabel;
-class QLineEdit;
-class QPushButton;
-class QSlider;
-class QSpinBox;
-class QStackedWidget;
-class QTableWidget;
-class QTimer;
-class QVBoxLayout;
+class QLabel;           // 20261031 ZJH 文字标签（行标签、汇总）
+class QLineEdit;        // 20261031 ZJH 单行输入框（工位名、MOVE 模板）
+class QPushButton;      // 20261031 ZJH 按钮（步骤签、下一步、删除等）
+class QSlider;          // 20261031 ZJH 滑块（拍照位置数）
+class QSpinBox;         // 20261031 ZJH 整数框（试跑次数、线号、基址）
+class QStackedWidget;   // 20261031 ZJH 各步页面的翻页容器
+class QTableWidget;     // 20261031 ZJH 表格（拍照位置表、标定表）
+class QTimer;           // 20261031 ZJH 定时器（停手应用、轮询、待确认自清）
+class QVBoxLayout;      // 20261031 ZJH 竖排布局（训练按钮、基准行）
 
 namespace quartz::ui {
 
-class AsmStageBoard;
-class ElidedChip;
+class AsmStageBoard;  // 20261031 ZJH 第 2 步的阶段板，只用指针故前置声明
+class ElidedChip;     // 20261031 ZJH 会让路的提示行，只用指针故前置声明
 class InfoTip;   // 20261028 ZJH P3-h：口径说明收进 ⓘ
 
+// 20261031 ZJH 新建装配工位的分步向导页：只管摆控件与接线，判断全在 AsmWizardModel
 class AsmWizardPage : public QWidget {
     Q_OBJECT
 public:
-    explicit AsmWizardPage(QWidget* pParent = nullptr);
-    ~AsmWizardPage() override;
+    explicit AsmWizardPage(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建好各步页面与停手、自清、轮询定时器
+    ~AsmWizardPage() override;  // 20261031 ZJH 析构：子控件与定时器都挂在本页下，随本页一起删
 
     // 20261011 ZJH 组合根的钩子（为空的功能如实说「没接上」）
     void setHooks(AsmWizardHooks hooks);
@@ -62,7 +63,7 @@ public:
     void contextChanged();
     bool inProgress() const;            // 建了、还没完成 / 删除
     QString progressName() const;       // 进行中的工位名（没有为空）
-    const AsmWizardModel& model() const { return m_model; }
+    const AsmWizardModel& model() const { return m_model; }  // 20261031 ZJH 只读交出向导模型（界面用例核草稿状态用）
 
     // ---- 20261011 ZJH 用例与截图夹具（与用户点控件同一条路）----
     int step() const { return m_model.step(); }
@@ -88,11 +89,11 @@ public:
     bool pressReadPoseUi();                                // 按「读当前」（灰着 = 假）
     QString baseWhyText() const;                           // 基准位编辑区的说明 / 原因
     bool autoTuneEnabled() const;                          // 第 4 步「一键调优」
-    QString autoTuneTip() const;
+    QString autoTuneTip() const;  // 20261031 ZJH 「一键调优」的悬停说明（不能按的原因或出处）
     bool pressAutoTune();                                  // 20261012 ZJH Q5-T7：按「一键调优」（灰着 = 假）
     QString autoTuneResultText() const;                    // 20261012 ZJH Q5-T7：按完之后的汇总（按钮下面那段）
     bool trialEnabled() const;                             // 第 4 步「试跑」
-    QString trialTip() const;
+    QString trialTip() const;  // 20261031 ZJH 「试跑」不能按的原因或进度
     bool finishEnabled() const;                            // 「完成，出现在工作台」
     bool pressTrainMark(const QString& strPosition);       // 按某个位置的「去训练 Mark」
     // 20261026 ZJH P2-g3 第 4 步基准行的用例口子（与点按钮同一条路）
@@ -177,11 +178,11 @@ signals:
     void pageMessage(const QString& strText, int nLevel);                         // 提示（也进底栏；0 普通 / 1 成功 / 2 警告 / 3 错误）
 
 private:
-    void buildUi();
-    QWidget* buildStep1();
-    QWidget* buildStep2();
-    QWidget* buildStep3();
-    QWidget* buildStep4();
+    void buildUi();  // 20261031 ZJH 建整页：头部步骤签、提示行、各步页栈、底部删除条
+    QWidget* buildStep1();  // 20261031 ZJH 建第 1 步「选模板与平台」那一页
+    QWidget* buildStep2();  // 20261031 ZJH 建第 2 步「生成主干」那一页
+    QWidget* buildStep3();  // 20261031 ZJH 建第 3 步「标定」那一页
+    QWidget* buildStep4();   // 20261031 ZJH 建第 4 步「产品 Mark」那一页（一键调优、去训练、基准行）
     QWidget* buildStep5();   // 20261026 ZJH P2-f2c：第 5 步试跑（原第 4 步的下半：拾取示教、试跑、完成）
     void startNew();                         // 开一张空白（钩子取工位名、相机、通道）
     void goToStep(int nStep);                // 换页（模型说能去才去）

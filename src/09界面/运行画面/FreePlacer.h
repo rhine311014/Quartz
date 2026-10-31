@@ -11,10 +11,11 @@
 #include <QSize>
 #include <QVector>
 
-class QWidget;
+class QWidget;  // 20261031 ZJH 前置声明：宿主与被摆部件只用指针
 
 namespace quartz::ui {
 
+// 20261031 ZJH 自由摆放器：按设计矩形比例摆部件，宿主改尺寸时重算
 class FreePlacer : public QObject {
     Q_OBJECT
 public:

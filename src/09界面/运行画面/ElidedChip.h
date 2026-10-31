@@ -19,14 +19,15 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 宽度不够时自动省略文字的 chip，全文放在悬停提示里
 class ElidedChip : public QLabel {
 public:
-    explicit ElidedChip(QWidget* pParent = nullptr);
+    explicit ElidedChip(QWidget* pParent = nullptr);  // 20261031 ZJH 建 chip，父对象可空
 
     // 20260920 ZJH 设文字一律走这里，不要直接调 QLabel::setText——
     // 基类那个不会记住全文，一旦被省略过一次，原文就再也找不回来了（下次变宽只能显示省略后的残句）
     void setChipText(const QString& strText);
-    QString chipText() const { return m_strFull; }
+    QString chipText() const { return m_strFull; }  // 20261031 ZJH 完整文字（不是省略后显示的那段）
 
     // 20260929 ZJH 从哪头省略，缺省 Qt::ElideRight（截尾，顶栏 / 底栏 / 预览条等既有用法不变）。
     // 最要紧的信息在**句尾**时改 Qt::ElideLeft：工位格读数「底图 W×H · x 列 y 行 · 灰度 v」的灰度值在最后，
@@ -52,11 +53,11 @@ public:
     QSize sizeHint() const override;
 
 protected:
-    void resizeEvent(QResizeEvent* pEvent) override;
+    void resizeEvent(QResizeEvent* pEvent) override;  // 20261031 ZJH 宽度变了按新宽度重新省略
     void paintEvent(QPaintEvent* pEvent) override;   // 20261028 ZJH P3-c：文字照基类画，再在左边距里画图标
 
 private:
-    void relayoutText();
+    void relayoutText();   // 20261031 ZJH 按当前可用宽度与省略方向重算显示的文字（悬停不在这里挂）
     int iconPad() const;   // 20261028 ZJH 图标占的左边距（没图标 0）
     int trailPad() const;  // 20261028 ZJH P3-z：右边图标占的宽度（含与文字之间的空；没图标 0）
     int textIndentPx() const;   // 20261028 ZJH P3-z1 评审重要 1：字的左缩进（同 QLabel 的算法；有左图标时 = iconPad）

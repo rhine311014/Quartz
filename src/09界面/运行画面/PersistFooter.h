@@ -11,6 +11,7 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 底栏「存图」格：文字、色调、悬停明细
 struct PersistChip {
     QString strText;     // 空 = 藏起来
     int     nTone = 0;   // 0 不显示 / 1 正常（次要色）/ 2 要注意（琥珀）/ 3 出事了（红）
@@ -19,6 +20,7 @@ struct PersistChip {
 // 20260927 ZJH 优先级：不落盘 / 库打不开 / NG 也停存（红）> OK 停存 / 暂停按天清理 / 被拒 / 写失败 / 写库丢过（琥珀）> 正常
 PersistChip persistChipOf(const vision::PersistStatus& st);
 
+// 20261031 ZJH 要报的一条存图报警
 struct PersistAlarm {
     bool    bError = false;   // 真 = Error；假 = Warn
     QString strSource;        // 「存图」/「写库」/「清盘」
@@ -26,22 +28,22 @@ struct PersistAlarm {
 };
 // 20260927 ZJH 报警记账：上一秒看到的计数与状态、各类计数报警上次报的时刻（单调时钟毫秒）
 struct PersistAlarmState {
-    bool    bInit = false;
-    quint64 nRejected = 0;
-    quint64 nFailed = 0;
-    quint64 nRowsBad = 0;
-    quint64 nNgDeleted = 0;
-    quint64 nStuck = 0;
-    bool    bActive = true;
-    bool    bOkGate = true;
-    bool    bNgGate = true;
-    bool    bPaused = false;
-    bool    bDbOpen = true;
-    qint64  nLastRejectMs = -1;
-    qint64  nLastFailMs = -1;
-    qint64  nLastRowsMs = -1;
-    qint64  nLastNgDeletedMs = -1;
-    qint64  nLastStuckMs = -1;
+    bool    bInit = false;  // 20261031 ZJH 已记下基线（头一秒只记现状）
+    quint64 nRejected = 0;  // 20261031 ZJH 上一秒没存成的张数（被拒加停存）
+    quint64 nFailed = 0;    // 20261031 ZJH 上一秒的写失败张数
+    quint64 nRowsBad = 0;   // 20261031 ZJH 上一秒的写库丢行数
+    quint64 nNgDeleted = 0;  // 20261031 ZJH 上一秒因容量删掉的 NG 图张数
+    quint64 nStuck = 0;      // 20261031 ZJH 上一秒删不掉的文件数
+    bool    bActive = true;  // 20261031 ZJH 上一秒出口在不在工作
+    bool    bOkGate = true;  // 20261031 ZJH 上一秒 OK 存图闸门开着
+    bool    bNgGate = true;  // 20261031 ZJH 上一秒 NG 存图闸门开着
+    bool    bPaused = false;  // 20261031 ZJH 上一秒按天清理是否暂停
+    bool    bDbOpen = true;   // 20261031 ZJH 上一秒写库正常（写库关着也算正常）
+    qint64  nLastRejectMs = -1;  // 20261031 ZJH 被拒类上次报的时刻，-1 = 没报过
+    qint64  nLastFailMs = -1;    // 20261031 ZJH 写失败类上次报的时刻
+    qint64  nLastRowsMs = -1;    // 20261031 ZJH 写库丢行类上次报的时刻
+    qint64  nLastNgDeletedMs = -1;  // 20261031 ZJH 删 NG 类上次报的时刻
+    qint64  nLastStuckMs = -1;      // 20261031 ZJH 删不掉类上次报的时刻
 };
 // 20260927 ZJH 每秒调一次，返回这一秒该报的：
 //   计数类（被拒 / 写失败 / 写库丢行 / 按容量删了 NG / 删不掉）：比上一秒多了、且同一类 10 分钟内没报过才报——张数在格子里；

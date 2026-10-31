@@ -26,20 +26,20 @@
 #include <memory>
 
 class QDoubleSpinBox;   // 20261014 ZJH Q11b-T5 运动页点动步长
-class QLabel;
-class QListWidget;
-class QPushButton;
-class QSpinBox;
-class QTableWidget;
-class QTabWidget;
-class QTimer;
+class QLabel;           // 20261031 ZJH 前置声明：各页的标签与页脚
+class QListWidget;      // 20261031 ZJH 前置声明：相机、IO、运动设备列表
+class QPushButton;      // 20261031 ZJH 前置声明：按钮
+class QSpinBox;         // 20261031 ZJH 前置声明：光源亮度框
+class QTableWidget;     // 20261031 ZJH 前置声明：参数表、工位表、采集序列表
+class QTabWidget;       // 20261031 ZJH 前置声明：页签容器
+class QTimer;           // 20261031 ZJH 前置声明：防抖与回读计时器
 
 namespace quartz::ui {
 
 class CommPage;   // 20261020 ZJH Q15b-P2 通讯页
 class EmptyState;   // 20261028 ZJH P3-g：空状态
-class ImageViewPort;
-class PreviewBridge;
+class ImageViewPort;  // 20261031 ZJH 前置声明：预览视图
+class PreviewBridge;  // 20261031 ZJH 前置声明：预览桥（相机帧送到界面线程）
 
 // 20260929 ZJH M9 C6d：IO 设备此刻的样子（IO 页轮询用；组合根从装配层的设备读来填）
 struct IoSnapshot {
@@ -91,8 +91,8 @@ struct DeviceHooks {
     std::function<QString(const QString& strCamera)> fnCameraState;                                                                   // 相机名 → 状态文字；空 = 没装配
     // 20260929 ZJH M9 C6d：IO 页——读设备此刻的样子（没装配返回假）、手动写一路输出、手动设一路光源（后两个由组合根记审计）
     std::function<bool(const QString& strDevice, IoSnapshot* pOut, QString* pErr)> fnIoSnapshot;
-    std::function<bool(const QString& strDevice, int nLine, bool bOn, QString* pErr)> fnIoWrite;
-    std::function<bool(const QString& strDevice, int nChannel, int nLevel, QString* pErr)> fnIoLight;
+    std::function<bool(const QString& strDevice, int nLine, bool bOn, QString* pErr)> fnIoWrite;  // 20261031 ZJH 手动写一路输出（组合根记审计）
+    std::function<bool(const QString& strDevice, int nChannel, int nLevel, QString* pErr)> fnIoLight;  // 20261031 ZJH 手动设一路光源亮度（组合根记审计）
     // 20261014 ZJH Q10c 评审 B-I3b：动作进行中的装配工位（空 = 没有）——导入被装配工位引用的采集序列要重装，动作进行中不导（重装会中止它）
     std::function<QString()> fnAsmBusy;
     // 20261014 ZJH Q10c 评审 B-I4：装配好的 IO 设备 → 光源路数（采集序列列表核光源通道上限；不知道 = 不在表里或 −1）
@@ -101,11 +101,11 @@ struct DeviceHooks {
     // 点动一根轴（步长带正负；起一笔就返回：经装配工位的触发中枢借用、下发，之后组合根在界面线程上读状态收尾——fnMotionJogState 看进度与结论）、
     // 停止（锁住这台设备、中止全部轴、收掉在途点动、中止在跑的动作；页面上不另查权限）、解除停止、复位报故障的轴；都由组合根记审计
     std::function<bool(const QString& strDevice, bool bNames, MotionSnapshot* pOut, QString* pErr)> fnMotionSnapshot;
-    std::function<bool(const QString& strDevice, int nAxis, double dStep, QString* pErr)> fnMotionJog;
-    std::function<MotionJogState()> fnMotionJogState;
-    std::function<bool(const QString& strDevice, QString* pErr)> fnMotionHalt;
-    std::function<bool(const QString& strDevice, QString* pErr)> fnMotionRelease;
-    std::function<bool(const QString& strDevice, QString* pErr)> fnMotionReset;
+    std::function<bool(const QString& strDevice, int nAxis, double dStep, QString* pErr)> fnMotionJog;  // 20261031 ZJH 点动一根轴，步长带正负，起一笔就返回
+    std::function<MotionJogState()> fnMotionJogState;  // 20261031 ZJH 点动的进度与最近一笔的结论
+    std::function<bool(const QString& strDevice, QString* pErr)> fnMotionHalt;  // 20261031 ZJH 停止：锁住设备并中止全部轴
+    std::function<bool(const QString& strDevice, QString* pErr)> fnMotionRelease;                       // 20261031 ZJH 解除停止锁
+    std::function<bool(const QString& strDevice, QString* pErr)> fnMotionReset;  // 20261031 ZJH 复位报故障的轴
     // 20261020 ZJH Q15b-P1：「通讯」页的钩子（组合根的 installCommHooks 装；各成员为空 = 对应功能做不了）
     CommHooks comm;
 };
@@ -113,17 +113,18 @@ struct DeviceHooks {
 class UndoSession;   // 20261025 ZJH P2-b3：方案会话的撤销栈
 struct CommUndoStep;  // 20261025 ZJH P2-b3b：通讯页登记的一步
 
+// 20261031 ZJH 设备窗口：相机、工位、IO、运动、采集序列、通讯六页，只读写方案，其余都走组合根的钩子
 class DeviceWindow : public QWidget {
     Q_OBJECT
 public:
-    DeviceWindow(vision::Solution& solution, DeviceHooks hooks, PreviewBridge* pBridge, QWidget* pParent = nullptr);
-    ~DeviceWindow() override;
+    DeviceWindow(vision::Solution& solution, DeviceHooks hooks, PreviewBridge* pBridge, QWidget* pParent = nullptr);  // 20261031 ZJH 方案引用、钩子与预览桥都由组合根给
+    ~DeviceWindow() override;  // 20261031 ZJH 缺省析构，定义放在源文件里，那里预览视图是完整类型
 
     void open();      // 两页都按方案现况刷新，显示并置前
     // 20261027 ZJH P2-h3（设计 docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md）：挂成主窗口调机态的一页时用这两个——
     // enterPage = open 去掉显示 / 置前（主窗口按页号摆它）；leavePage = 原来关窗做的事（防抖中的改动写掉、退预览、停回读、通讯页交改动）
     void enterPage();
-    void leavePage();
+    void leavePage();  // 20261031 ZJH 离开这一页：写掉防抖中的改动、退预览、停回读
     void refresh();   // 只刷新不弹窗（换型之后窗口开着时用）
     // 20261025 ZJH P2-b3（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md「b3 细则」）：方案会话的撤销栈——调机态改的相机参数、
     // 工位绑定 / 触发 / IO / 输出、加相机、导入采集序列登记进去；撤 / 重做之前先把还在防抖的改动写掉。nullptr = 不登记
@@ -139,7 +140,7 @@ public:
     void setUndoRedoFn(std::function<QString(bool bUndo, bool* pOk)> fn);
     // 20261020 ZJH Q15b-P2：通讯插件宿主的两条推送（09 收不到 10 的信号类型，组合根 connect 过来）——实例变了 / 某实例日志多了
     void commInstancesChanged();
-    void commLogChanged(int nId);
+    void commLogChanged(int nId);  // 20261031 ZJH 某个通讯实例的日志多了（带实例编号）
     CommPage* commPageForTest() const { return m_pCommPage; }   // 20261020 ZJH 只给用例：通讯页本身
     bool showCommPageForTest();                                 // 20261020 ZJH 只给用例：切到通讯页（与点页签同一条路）
 
@@ -156,7 +157,7 @@ private:
     void flushPendingForUndo();   // 20261025 ZJH P2-b3：撤 / 重做之前——相机参数、工位表还在防抖的当场写掉
     // 20261025 ZJH P2-b3：撤 / 重做一组即时相机参数：逐个下发给相机、方案里放回（方案值 Undefined = 原来没设）；下发失败交回假
     struct LiveFeatureChange { QString strKey; QString strCamValue; QJsonValue jvPlan; };
-    bool applyLiveFeaturesForUndo(const QString& strCam, const QVector<LiveFeatureChange>& vecChanges, QString* pWhy);
+    bool applyLiveFeaturesForUndo(const QString& strCam, const QVector<LiveFeatureChange>& vecChanges, QString* pWhy);  // 20261031 ZJH 逐个下发并放回方案，失败时 pWhy 说原因
     // ---- 相机页 ----
     QWidget* buildCameraPage();
     void refreshCameraList();                 // 方案里的相机
@@ -172,10 +173,10 @@ private:
     void onPreviewFrame();                    // 预览桥来帧（界面线程）
     void stopPreviewIfAny();                  // 有预览就退掉（关窗、换相机、重建前）
     void pollPreview();                       // 预览中每秒问一次还在不在预览：别处重装配会把预览清掉，窗口要跟着收回
-    QString currentCamera() const;
+    QString currentCamera() const;            // 20261031 ZJH 相机列表此刻选中的相机名（没选为空）
     // ---- 工位页 ----
     QWidget* buildStationPage();
-    void refreshStationTable();
+    void refreshStationTable();               // 20261031 ZJH 按方案重摆绑定表
     void onApplyStations();                   // 20261004 ZJH 不再挂在「应用」按钮上：工位表改了停手 1.5 s 自动调（m_pStationTimer）
     // ---- IO 页（M9 C6d） ----
     QWidget* buildIoPage();
@@ -186,9 +187,9 @@ private:
     // 20261029 ZJH 审核 A7-4：回读并刷右栏。bDeferRebuild = 从右栏自己的输出按钮来（clicked 的槽里）——要重建时推迟一拍，
     // 不当场删掉正在发 clicked 的按钮（同运动页 refreshMotion）；定时器那条路当场重建
     void refreshIo(bool bDeferRebuild);
-    void onIoOutputClicked(const QString& strDevice, int nLine, bool bOn);
-    void onIoLightSet(const QString& strDevice, int nChannel, int nLevel);
-    QString currentIoDevice() const;
+    void onIoOutputClicked(const QString& strDevice, int nLine, bool bOn);  // 20261031 ZJH 点了某一路输出开关
+    void onIoLightSet(const QString& strDevice, int nChannel, int nLevel);  // 20261031 ZJH 某一路光源亮度改了
+    QString currentIoDevice() const;          // 20261031 ZJH IO 列表此刻选中的设备名
     // ---- 20261014 ZJH Q11b-T5 运动页（设计 §5，裁定 Q11b-R7）----
     QWidget* buildMotionPage();
     void refreshMotionList();                 // 20261014 ZJH 方案里的运动设备（选回原来那台）
@@ -205,7 +206,7 @@ private:
     // 20261014 ZJH 有新收尾的一笔点动就把结论写进页脚（回读与各按钮的槽开头都先收：按钮自己的反馈写在后面，不被回读盖掉）
     void absorbJogResult();
     void onMotionReset(const QString& strDevice);   // 20261014 ZJH 复位故障（要「设备设置」权限）
-    QString currentMotionDevice() const;
+    QString currentMotionDevice() const;            // 20261031 ZJH 运动列表此刻选中的设备名
     // ---- 20261014 ZJH Q10c-T4 采集序列页（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §6、裁定 Q10c-R11）----
     QWidget* buildAcqPage();
     void refreshAcqList();                    // 方案里的序列（名字、通道数、图像名、可用 / 问题）
@@ -215,10 +216,10 @@ public:
     bool importAcqFileForTest(const QString& strPath, bool bConfirmOverwrite);
     // 20261025 ZJH P2-b3 用例口子：相机页的参数表 / 相机列表 / 发现列表、工位表、「加入方案」（与点按钮同一条路）
     QTableWidget* featureTableForTest() const { return m_pFeatTable; }
-    QListWidget* cameraListForTest() const { return m_pListCams; }
-    QListWidget* foundListForTest() const { return m_pListFound; }
-    QTableWidget* stationTableForTest() const { return m_pStationTable; }
-    void addFoundCameraForTest() { onAddFoundCamera(); }
+    QListWidget* cameraListForTest() const { return m_pListCams; }  // 20261031 ZJH 只给用例：方案相机列表
+    QListWidget* foundListForTest() const { return m_pListFound; }  // 20261031 ZJH 只给用例：发现的相机列表
+    QTableWidget* stationTableForTest() const { return m_pStationTable; }  // 20261031 ZJH 只给用例：工位绑定表
+    void addFoundCameraForTest() { onAddFoundCamera(); }     // 20261031 ZJH 只给用例：按「加入方案」
     QTableWidget* acqTable() const { return m_pAcqTable; }   // 20261014 ZJH 列表（用例读行）
     QString acqStatusText() const;                           // 20261014 ZJH 页脚的字（用例核导入结果）
     QStringList acqParamSetRowsForTest() const;              // 20261014 ZJH 评审 B-I5：参数集表的行（「相机|集|参数」）
@@ -250,27 +251,27 @@ private:
     // 20261004 ZJH 指定装完起不起、失败弹不弹框；pErr 回传失败原因。rebuildNow = rebuildWith(产线在跑, true, nullptr)
     bool rebuildWith(bool bRunAfter, bool bWarnOnFail, QString* pErr);
     bool productionRunning() const;   // 20261004 ZJH 产线此刻在不在跑（没接钩子按停着算）
-    void setStatus(QLabel* pLabel, const QString& strText, bool bError);
+    void setStatus(QLabel* pLabel, const QString& strText, bool bError);  // 20261031 ZJH 写一页的页脚，出错时用错误色
 
-    vision::Solution&            m_solution;
-    DeviceHooks                  m_hooks;
+    vision::Solution&            m_solution;                   // 20261031 ZJH 方案（组合根所有，本窗口只读写）
+    DeviceHooks                  m_hooks;                      // 20261031 ZJH 组合根给的钩子
     UndoSession*                 m_pUndoSession = nullptr;     // 20261025 ZJH P2-b3：方案会话的撤销栈（没接 = 不登记）
     bool                         m_bFlushRegistered = false;   // 20261025 ZJH P2-b3 评审 12：落盘回调只挂一次
     // 20261025 ZJH P2-b3 评审 5：防抖中的改动是不是在调机态改的——登记与否按改的那一刻（切生产态时 main 先切模式再关窗，关窗那次落盘已是生产态）
     bool                         m_bFeatEditInSetup = false;
-    bool                         m_bStationEditInSetup = false;
+    bool                         m_bStationEditInSetup = false;  // 20261031 ZJH 工位表防抖中的改动是不是在调机态改的
     std::function<QString(bool, bool*)> m_fnUndoRedo;          // 20261025 ZJH P2-b3 评审 13：窗口里的 Ctrl+Z / Ctrl+Y 走这里
-    PreviewBridge*               m_pBridge = nullptr;
-    QTabWidget*                  m_pTabs = nullptr;
+    PreviewBridge*               m_pBridge = nullptr;          // 20261031 ZJH 预览桥（不拥有）
+    QTabWidget*                  m_pTabs = nullptr;            // 20261031 ZJH 六个页签的容器
     // 相机页
     QListWidget*                 m_pListCams = nullptr;     // 方案里的相机（每项 data = 相机名）
     QListWidget*                 m_pListFound = nullptr;    // 发现的相机（每项 data = 品牌 \t 序列号）
-    QPushButton*                 m_pBtnAddFound = nullptr;
+    QPushButton*                 m_pBtnAddFound = nullptr;  // 20261031 ZJH 「加入方案」按钮
     QPushButton*                 m_pBtnPreview = nullptr;   // 可勾选：勾上 = 预览中
-    QLabel*                      m_pLblPreview = nullptr;
+    QLabel*                      m_pLblPreview = nullptr;     // 20261031 ZJH 预览状态文字（预览中、已停、出错原因）
     EmptyState*                  m_pPreviewEmpty = nullptr;   // 20261028 ZJH P3-g：第一次开预览之前代替图位
     std::unique_ptr<ImageViewPort> m_pView;                 // 预览视图（引擎按系统设置）
-    QTableWidget*                m_pFeatTable = nullptr;
+    QTableWidget*                m_pFeatTable = nullptr;    // 20261031 ZJH 相机参数表
     QVector<DeviceFeatureRow>    m_vecFeatRows;             // 与参数表行一一对应
     QMap<int, QString>           m_mapInitial;              // 行号 → 编辑器初始值（判断用户改没改）；20261004 起写成功后更新成新值
     QString                      m_strFeatCam;              // 20261004 ZJH 参数表此刻对应的相机（换相机时排着的改动要写给原来那台，不能用 currentCamera）
@@ -278,7 +279,7 @@ private:
     QStringList                  m_lstStructPending;        // 20261004 ZJH 已写进方案、等重装的结构参数（中文名，状态行说）
     QTimer*                      m_pFeatTimer = nullptr;    // 20261004 ZJH 即时参数 0.3 s 防抖（拖数值框箭头时不逐个值都写相机）
     QTimer*                      m_pStructTimer = nullptr;  // 20261004 ZJH 结构参数停手 1.5 s 再重装（连续改宽、高只重装一次）
-    QLabel*                      m_pLblFeat = nullptr;
+    QLabel*                      m_pLblFeat = nullptr;      // 20261031 ZJH 相机页页脚
     QString                      m_strPreviewCam;           // 正在预览的相机（空 = 没在预览）
     bool                         m_bFirstPreviewFrame = true;   // 新一轮预览的第一帧要适配窗口
     QTimer*                      m_pPollTimer = nullptr;        // 预览中每秒一次 pollPreview
@@ -286,7 +287,7 @@ private:
     QTableWidget*                m_pStationTable = nullptr;
     QVector<StationBindingRow>   m_vecBindRows;             // 与绑定表行一一对应（隐藏字段从这里带）
     QTimer*                      m_pStationTimer = nullptr; // 20261004 ZJH 工位表改了停手 1.5 s 自动应用并重装（原「应用」按钮删了）
-    QLabel*                      m_pLblStation = nullptr;
+    QLabel*                      m_pLblStation = nullptr;   // 20261031 ZJH 工位页页脚
     // IO 页（M9 C6d）
     QWidget*                     m_pIoPage = nullptr;       // 页本身（判断当前页是不是它）
     QListWidget*                 m_pListIo = nullptr;       // 方案里的 IO 设备（每项 data = 设备名）

@@ -13,21 +13,22 @@
 class QDoubleSpinBox;   // 20260930 ZJH 方案 G：数值框
 class QMenu;            // 20260930 ZJH 方案 G：ROI 按钮的 ▾ 表
 class QToolButton;      // 20260930 ZJH 方案 G：ROI 按钮（主体 + ▾）
-class QLabel;
-class QPushButton;
-class QComboBox;
-class QSpinBox;
-class QButtonGroup;
+class QLabel;           // 20261031 ZJH 前置声明：标题、读数、信息等文字
+class QPushButton;      // 20261031 ZJH 前置声明：各个按钮
+class QComboBox;        // 20261031 ZJH 前置声明：形状与输出图下拉
+class QSpinBox;         // 20261031 ZJH 前置声明：顶点数与画笔直径框
+class QButtonGroup;     // 20261031 ZJH 前置声明：底图、输入、输出三键互斥组
 
 namespace quartz::ui {
 
-class HalconView;
+class HalconView;   // 20261031 ZJH 前置声明：本类拥有的图像视图
 class ElidedChip;   // 20260925 ZJH 摘要行（会让路的标签）
 
+// 20261031 ZJH 预览条：一个图像视图加标题行工具、区域编辑条与检查项摘要
 class PreviewStrip : public QWidget {
     Q_OBJECT
 public:
-    explicit PreviewStrip(QWidget* pParent = nullptr);
+    explicit PreviewStrip(QWidget* pParent = nullptr);  // 20261031 ZJH 建标题行、图像视图、区域编辑条与摘要行，并接好按钮信号
 
     // 20260907 ZJH SM Task 7：区域编辑条的三态——Hidden 缺省不占高度；Edit 供 Task 8 的掩模/负区域编辑会话
     // 全部控件现身；Inspect 供 Task 9「检视」模式只看标题+信息、按钮收敛成一个「关闭」
@@ -45,7 +46,7 @@ public:
     void setNode(const QString& strNode);
     void setRoiButtonsVisible(bool bVisible);   // 确定/取消：只在 ROI 编辑期可见，缺省隐藏
     void setFrozen(bool bFrozen);               // 20260916 ZJH 「冻结」按钮已删（用户指令）：只转发到 view，供 ROI 编辑期与本地试跑结果态用
-    bool frozen() const;
+    bool frozen() const;                        // 20261031 ZJH 视图此刻是否冻住
     // 20260907 ZJH 评审修复轮 1（I3 / Ruling 13）：冻结键的可用性。为什么需要这个方法——本类的冻结键是
     // 也拦不住它换帧；而 FlowEditController 在 ROI 编辑期必须堵死这个入口，否则用户能在 ROI 手柄底下把底图换成
     // 下一帧，画好的框落在另一张图上。原先 FlowEditController 靠 findChildren + isCheckable 从外面摸这个按钮，
@@ -54,7 +55,7 @@ public:
     // 20260907 ZJH SM Task 7：区域编辑条对外接口，Task 8/9 消费。setRegionBarMode 切三态并按模式收放控件与
     // 「取消/关闭」文案；setRegionInfo 只改右侧信息文本；regionShape/regionVertexCount 读当前形状选择与顶点数
     void setRegionBarMode(RegionBarMode mode, const QString& strTitle);
-    void setRegionInfo(const QString& strText);
+    void setRegionInfo(const QString& strText);  // 20261031 ZJH 只改区域编辑条右侧的信息文字
     QString regionShape() const;          // "rect1" / "rect2" / "circle" / "polygon"
     int     regionVertexCount() const;    // polygon 的顶点数：4 / 6 / 8 / 12
     // 20260921 ZJH 自由路径的**画笔直径**（px，缺省 30）。用户 09-21：「像画笔一样直接画，
@@ -153,9 +154,9 @@ private:
     ImageView currentImageView() const;   // 20260925 ZJH B5：三颗按钮里此刻选中的是哪个
 
     ElidedChip*  m_pTitle     = nullptr;   // 20260930 ZJH 标题行也改会让路的 chip：每轮都变的长标题不许撑宽调机态中央列
-    QPushButton* m_pBtnAccept = nullptr;
-    QPushButton* m_pBtnCancel = nullptr;
-    HalconView*  m_pView      = nullptr;
+    QPushButton* m_pBtnAccept = nullptr;   // 20261031 ZJH ROI 编辑期的「确定」
+    QPushButton* m_pBtnCancel = nullptr;   // 20261031 ZJH ROI 编辑期的「取消」
+    HalconView*  m_pView      = nullptr;   // 20261031 ZJH 本类拥有的图像视图
     QLabel*      m_pReadout   = nullptr;   // 20260925 ZJH B1：顶行右侧常驻的像素读数（HalconView::cursorReadout）
     // 「名 实测 判定 · 名 实测 判定 · …」，该节点无检查项时显示「—」。
     // 20260925 ZJH 改用会让路的 ElidedChip：普通 QLabel 的最小宽度就是整句话的宽度，检查项一多（aa_corner 那条 AA 区圆角流程
@@ -168,9 +169,9 @@ private:
     QWidget*      m_pViewBar     = nullptr;   // 整组的容器：没有可切的图时整组隐藏
     bool          m_bViewBarWanted = false;   // 20261012 ZJH Q5 评审 B-11：有可切的图（框选期间藏着时记着，收尾按它摆回）
     QButtonGroup* m_pViewGroup   = nullptr;   // 三颗按钮互斥
-    QPushButton*  m_pBtnViewBase   = nullptr;
-    QPushButton*  m_pBtnViewInput  = nullptr;
-    QPushButton*  m_pBtnViewOutput = nullptr;
+    QPushButton*  m_pBtnViewBase   = nullptr;  // 20261031 ZJH 「底图」
+    QPushButton*  m_pBtnViewInput  = nullptr;  // 20261031 ZJH 「输入」
+    QPushButton*  m_pBtnViewOutput = nullptr;  // 20261031 ZJH 「输出」
     QComboBox*    m_pOutputBox   = nullptr;   // 输出图多于一张时才出现，选哪张
     QString       m_strInputName;             // 「输入」那张的键名，标题后缀用
 
@@ -200,19 +201,19 @@ private:
     void          refreshRoiButton();           // 按「正在框谁 / 有没有可框的」刷新 ROI 按钮的字、勾与可用
 
     QWidget*     m_pRegionBar    = nullptr;   // 20260907 ZJH 区域编辑条：掩模/负区域会话与检视共用，缺省隐藏
-    QLabel*      m_pRegionTitle  = nullptr;
-    QComboBox*   m_pShapeBox     = nullptr;
+    QLabel*      m_pRegionTitle  = nullptr;   // 20261031 ZJH 区域编辑条的标题
+    QComboBox*   m_pShapeBox     = nullptr;   // 20261031 ZJH 形状下拉
     QSpinBox*    m_pVertexBox    = nullptr;   // 只在 polygon 时可见（裁定 R6）
     QSpinBox*    m_pBrushBox  = nullptr;   // 20260921 ZJH 自由路径的画笔直径
-    QPushButton* m_pBtnNewShape  = nullptr;
-    QPushButton* m_pBtnAdd       = nullptr;
+    QPushButton* m_pBtnNewShape  = nullptr;   // 20261031 ZJH 「新图形」
+    QPushButton* m_pBtnAdd       = nullptr;   // 20261031 ZJH 「加入」
     QPushButton* m_pBtnErase     = nullptr;   // 20260919 ZJH 擦除一笔
-    QPushButton* m_pBtnUndo      = nullptr;
+    QPushButton* m_pBtnUndo      = nullptr;   // 20261031 ZJH 「撤销」
     QPushButton* m_pBtnRestore   = nullptr;   // 20260919 ZJH 还原成刚进来的样子
-    QPushButton* m_pBtnClear     = nullptr;
-    QPushButton* m_pBtnFinish    = nullptr;
+    QPushButton* m_pBtnClear     = nullptr;   // 20261031 ZJH 「清空」
+    QPushButton* m_pBtnFinish    = nullptr;      // 20261031 ZJH 「完成」
     QPushButton* m_pBtnRegionCancel = nullptr;   // Edit 模式文案「取消」，Inspect 模式「关闭」
-    QLabel*      m_pRegionInfo   = nullptr;
+    QLabel*      m_pRegionInfo   = nullptr;      // 20261031 ZJH 区域编辑条右侧的信息文字
 };
 
 }

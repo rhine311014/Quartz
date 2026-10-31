@@ -7,10 +7,11 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 关于框：可选中的版本信息正文，加「复制」「关闭」两颗按钮
 class AboutDialog : public QDialog {
     Q_OBJECT
 public:
-    explicit AboutDialog(const AboutInfo& info, QWidget* pParent = nullptr);
+    explicit AboutDialog(const AboutInfo& info, QWidget* pParent = nullptr);  // 20261031 ZJH 构造：按传入的版本信息摆好正文与按钮
 };
 
 }

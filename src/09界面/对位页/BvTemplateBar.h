@@ -21,18 +21,18 @@
 #include <array>
 #include <functional>   // 二次确认的动作
 
-class QComboBox;
-class QLabel;
-class QMenu;
-class QPushButton;
-class QTimer;
-class QToolButton;
-class QTreeWidget;
-class QTreeWidgetItem;
+class QComboBox;        // 20261031 ZJH 前向声明：品种与模板槽下拉
+class QLabel;           // 20261031 ZJH 前向声明：文字标签（本头文件里没有直接用到）
+class QMenu;            // 20261031 ZJH 前向声明：「新建」「清掉」按钮挂的菜单
+class QPushButton;      // 20261031 ZJH 前向声明：「预览卡尺」按钮
+class QTimer;           // 20261031 ZJH 前向声明：二次确认时窗的定时器
+class QToolButton;      // 20261031 ZJH 前向声明：带下拉菜单的工具按钮
+class QTreeWidget;      // 20261031 ZJH 前向声明：精定位表
+class QTreeWidgetItem;  // 20261031 ZJH 前向声明：精定位表的一行
 
 namespace quartz::ui {
 
-class ElidedChip;
+class ElidedChip;  // 20261031 ZJH 前向声明：会让路的文字标签
 
 // 20261007 ZJH 条上要摆的全部事实（宿主按方案现算一份交进来，本类不读方案）
 struct BvBarState {
@@ -54,10 +54,11 @@ struct BvBarState {
     int nConvertRequested = -1;
 };
 
+// 20261031 ZJH 「BV 模板」条：只摆控件、转发意图，判断与写回在宿主那边
 class BvTemplateBar : public QWidget {
     Q_OBJECT
 public:
-    explicit BvTemplateBar(QWidget* pParent = nullptr);
+    explicit BvTemplateBar(QWidget* pParent = nullptr);     // 20261031 ZJH 构造：建两个下拉、按钮、状态行与精定位表
     void setState(const BvBarState& state);                 // 20261007 ZJH 按事实重摆（下拉 / 按钮 / 表），不发任何信号
     void showMessage(const QString& strText, bool bError);  // 20261007 ZJH 状态行临时说一句（下一次 setState 之前一直在）
     // 20261007 ZJH 用户选了一份还没有模板的：下拉停在它上面（槽下拉按那个品种的配置重填）、说怎么建，缓冲不动——「新建」建的就是它
@@ -72,7 +73,7 @@ public:
     QTreeWidget* fineTree() const { return m_pFine; }       // 20261007 ZJH P2-5a 评审 m7：精定位表本身（驱动程序核滚动位置用）
     // 20261007 ZJH P2-5a 评审 M4 / m6：等于用户点了「新建 ▾」里的一项 / 「清掉 ▾」里的「删除本品种模板」（就地二次确认同一条路）
     void triggerCreate(bool bCopy);
-    void triggerRemoveProduct();
+    void triggerRemoveProduct();  // 20261031 ZJH 等于点了「清掉」菜单里的「删除本品种模板」
 
 signals:
     void targetChosen(int nProduct, int nSlot);             // 20261007 ZJH 用户换了编辑目标（宿主判有没有模板）

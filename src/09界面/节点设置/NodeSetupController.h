@@ -30,6 +30,7 @@ class QWidget;
 
 namespace quartz::ui {
 
+// 20261031 ZJH 节点设置控制器：训练、区域会话、ROI 在图编辑三条链，画面只经 ISetupView
 class NodeSetupController : public QObject {
     Q_OBJECT
 public:
@@ -54,9 +55,11 @@ public:
     // 存一个快照必然过期
     using ParentWidgetFn = std::function<QWidget*()>;
 
+    // 20261031 ZJH 构造：方案与注册表按引用借用，视图由宿主提供
     NodeSetupController(vision::Solution& solution, const vision::ToolRegistry& registry,
                         ISetupView& view, QObject* pParent = nullptr);
 
+    // 20261031 ZJH 设宿主的三个钩子，各自可空
     void setHooks(LockUiFn fnLock, ApplyRoiFn fnApplyRoi, HintFn fnHint);
     // 20260909 ZJH 修复轮 1（I2）：单独一个 setter 而不是给 setHooks 加第四参——三个钩子是"控制器要宿主
     // 替它做的事"，弹框父窗口是"宿主的身份"，两类东西分开设，宿主不需要弹框归属时也不必写一个空的占位实参。
@@ -66,12 +69,12 @@ public:
     // 框选 = 区域参数键、区域会话 = 它写的文件键）。交回非空 = 不能写的原因（提示区红字、什么都不写）。模板设置窗口对按品种的 BV 节点装它：
     // 那里没有 R-119 取图变换、也不知道缓冲属于哪个品种的哪一份，按品种的模板只在主界面「BV 模板」条上改。不设 = 一律放行（编辑器）
     using WriteGuardFn = std::function<QString(const QString& strStation, const QString& strNode, const QString& strKey)>;
-    void setWriteGuard(WriteGuardFn fn) { m_fnWriteGuard = std::move(fn); }
+    void setWriteGuard(WriteGuardFn fn) { m_fnWriteGuard = std::move(fn); }  // 20261031 ZJH 存下写闸，空表示一律放行
     // 20260909 ZJH 当前作用的工位/节点（编辑器：属性面板此刻显示的那个）。会话进行中换目标会先把进行中的
     // 一切取消（cancelAll）——否则会话按旧节点收尾、界面却已经指着新节点，两边说的不是同一件事
     void setTarget(const QString& strStation, const QString& strNode);
-    QString targetStation() const { return m_strTargetStation; }
-    QString targetNode() const { return m_strTargetNode; }
+    QString targetStation() const { return m_strTargetStation; }  // 20261031 ZJH 当前作用的工位
+    QString targetNode() const { return m_strTargetNode; }        // 20261031 ZJH 当前作用的节点
 
     // 20260909 ZJH 「有图上交互正在进行」：区域会话 / 检视 / ROI 编辑任一为真。宿主据此挡住会抢同一个
     // drawing object 或静态底图的动作，以及判断"画面此刻不该被换"
@@ -103,14 +106,15 @@ public:
     // 摘要只算参数不算图像内容，新实例按路径与摘要会认下按新内容建的那份模型
     static QString modelCacheOf(const QString& strAssetPath);
 
+    // 20261031 ZJH 把当前工作图存成参考图并登记 refImage，不递增训练计数
     bool saveWorkingImageAsReference(const QString& strStation, const QString& strNode, QString* pErr, QString* pRefPath);
-    bool bumpTrainRequest(const QString& strStation, const QString& strNode, QString* pErr);
-    QString nodeParam(const QString& strStation, const QString& strNode, const QString& strKey) const;
-    bool loadRefImage(const QString& strStation, const QString& strNode, HalconCpp::HImage* pOut, QString* pErr) const;
+    bool bumpTrainRequest(const QString& strStation, const QString& strNode, QString* pErr);  // 20261031 ZJH 训练计数加一并提交，触发重建模型
+    QString nodeParam(const QString& strStation, const QString& strNode, const QString& strKey) const;  // 20261031 ZJH 读节点某个参数的字符串值
+    bool loadRefImage(const QString& strStation, const QString& strNode, HalconCpp::HImage* pOut, QString* pErr) const;  // 20261031 ZJH 读节点的参考图，失败原因写进 pErr
 
     // ---- 掩模/负区域编辑会话 ----
     bool beginRegionSession(RegionEditSession::Kind kind);
-    void endRegionSession();
+    void endRegionSession();  // 20261031 ZJH 结束区域会话并收回界面，本身不写盘
 
     // ---- 检视模式 ----
 
@@ -124,17 +128,17 @@ public slots:
     void onRoiEditRequested(const QString& strKey, const QString& strShape, const QVariantMap& roi);   // 属性面板「在图上编辑」
     void onRoiEdited(const QVariantMap& roi);      // 视图「确定」：会话期=加入一笔，否则=按钉住的三元组提交
     void onRoiEditCancelled();                     // 视图「取消」/ beginRoiEdit 同步失败
-    void onRegionNewShape();
-    void onRegionAdd();
+    void onRegionNewShape();                       // 20261031 ZJH 编辑条「新图形」：按当前形状摆一个初始图形
+    void onRegionAdd();  // 20261031 ZJH 编辑条「加入」：手上这一笔并进累计区域
     // 20260919 ZJH 用户 09-19 点名看创科：擦除一笔（创科「恢复」笔 / 奥普特「擦除屏蔽」）。
     // 与 onRegionAdd 共用一条路——都是 endRoiEdit(true) 同步触发 onRoiEdited 的会话分支，
     // 区别只在那一笔按哪个模式折进累计区域
     void onRegionErase();
     void onRegionRestore();   // 20260919 ZJH 丢掉这一轮的全部笔，保留盘上原有那份
     bool onRegionUndo();   // 20261025 ZJH P2-b4a：交回撤没撤成（一笔都没有 = 假；编辑器的 Ctrl+Z 按它说话）
-    void onRegionClear();
-    void onRegionFinish();
-    void onRegionCancel();
+    void onRegionClear();  // 20261031 ZJH 编辑条「清空」：连同载入的原有区域一起清成空白
+    void onRegionFinish();    // 20261031 ZJH 编辑条「完成」：裁剪、写盘、登记并提交重训
+    void onRegionCancel();    // 20261031 ZJH 编辑条「取消」：结束会话不保存
 
 signals:
     // 20260909 ZJH 「图上交互开始/结束」。宿主据此禁启别的按钮；编辑器还靠它接上「解冻 = 退出本地结果态」
@@ -170,13 +174,13 @@ private:
     QString writeGuard(const QString& strKey) const;  // 20261007 ZJH P2-5a 评审 M3：问写闸（没设 = 放行，空串）
     QWidget* dialogParent() const;                    // 20260909 ZJH 修复轮 1（I2）：九处 QMessageBox 的父窗口，钩子没设就是 nullptr
 
-    vision::Solution&           m_solution;
-    const vision::ToolRegistry& m_registry;
-    ISetupView&                 m_view;
+    vision::Solution&           m_solution;           // 20261031 ZJH 被编辑的方案，按引用借用
+    const vision::ToolRegistry& m_registry;           // 20261031 ZJH 算子注册表，查参数规格用
+    ISetupView&                 m_view;               // 20261031 ZJH 画面接口，宿主提供
 
-    LockUiFn       m_fnLock;
-    ApplyRoiFn     m_fnApplyRoi;
-    HintFn         m_fnHint;
+    LockUiFn       m_fnLock;           // 20261031 ZJH 锁或解宿主界面的钩子，可空
+    ApplyRoiFn     m_fnApplyRoi;       // 20261031 ZJH 提交 ROI 的钩子，可空
+    HintFn         m_fnHint;           // 20261031 ZJH 写提示区的钩子，可空
     ParentWidgetFn m_fnParentWidget;   // 20260909 ZJH 修复轮 1（I2）：空 = 弹框仍走顶层窗口（原行为）
     WriteGuardFn   m_fnWriteGuard;     // 20261007 ZJH P2-5a 评审 M3：写闸（空 = 放行）
 

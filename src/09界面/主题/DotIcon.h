@@ -35,22 +35,22 @@ namespace quartz::ui {
 // 手动 painter.scale()。缓存键从单一 QRgb 扩成 QPair<QRgb,int>，dpr 量化到百分位取整再做键（127% 与 128%
 // 这类几乎不可分辨的差异合并成同一份缓存，不为浮点精度差异无限生成新图标）
 inline QIcon dotIcon(const QColor& color, qreal dpr) {
-    static QHash<QPair<QRgb, int>, QIcon> s_mapCache;
+    static QHash<QPair<QRgb, int>, QIcon> s_mapCache;              // 20261031 ZJH 全程序唯一一份缓存，键是颜色加 dpr 百分位
     const QPair<QRgb, int> key(color.rgba(), qRound(dpr * 100));   // 颜色（含 alpha）+ dpr 百分位一起做键
-    const auto it = s_mapCache.constFind(key);
-    if (it != s_mapCache.constEnd()) return it.value();
+    const auto it = s_mapCache.constFind(key);                     // 20261031 ZJH 先查缓存里有没有同色同 dpr 的那一枚
+    if (it != s_mapCache.constEnd()) return it.value();            // 20261031 ZJH 命中就直接交回，不再重画
     QPixmap pix(qRound(12 * dpr), qRound(12 * dpr));   // 物理像素按 dpr 放大，逻辑尺寸仍是 12×12
     pix.setDevicePixelRatio(dpr);                       // 之后 QPainter 用逻辑坐标作画，Qt 自动按 dpr 缩放到物理像素
-    pix.fill(Qt::transparent);
-    QPainter painter(&pix);
+    pix.fill(Qt::transparent);                       // 20261031 ZJH 先铺成全透明底
+    QPainter painter(&pix);  // 20261031 ZJH 在这张图上作画
     painter.setRenderHint(QPainter::Antialiasing);   // 12px 的圆没有抗锯齿会很粗糙，同判定块/RailBar 其余自绘一致
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(color);
+    painter.setPen(Qt::NoPen);                       // 20261031 ZJH 实心圆不描边
+    painter.setBrush(color);                 // 20261031 ZJH 填充色就是传入的状态色
     painter.drawEllipse(1, 1, 10, 10);       // 留 1px 边距：抗锯齿的边缘像素需要一点余量，贴满 12×12 会被裁切
-    painter.end();
-    const QIcon icon(pix);
-    s_mapCache.insert(key, icon);
-    return icon;
+    painter.end();  // 20261031 ZJH 画完结束绘制，图才能拿去建图标
+    const QIcon icon(pix);                   // 20261031 ZJH 用画好的图建图标
+    s_mapCache.insert(key, icon);            // 20261031 ZJH 存进缓存，下次同色同 dpr 直接复用
+    return icon;    // 20261031 ZJH 交回这枚圆点图标
 }
 
 }

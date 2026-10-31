@@ -15,51 +15,52 @@
 #include <QString>
 #include <QWidget>
 
-class QButtonGroup;
-class QComboBox;
-class QFormLayout;
+class QButtonGroup;  // 20261031 ZJH 前置声明：工具按钮组（几种图上工具互斥）
+class QComboBox;     // 20261031 ZJH 前置声明：品种 / 图像来源下拉、枚举参数编辑器
+class QFormLayout;   // 20261031 ZJH 前置声明：右栏键值表单
 class QGridLayout;   // 20261026 ZJH P2-t1：建模参数网格
-class QLabel;
-class QProgressBar;
-class QPushButton;
-class QScrollArea;
-class QShortcut;
-class QTreeWidget;
-class QTreeWidgetItem;
-class QVBoxLayout;
+class QLabel;        // 20261031 ZJH 前置声明：状态行、提示、右栏标题
+class QProgressBar;  // 20261031 ZJH 前置声明：回测进度条
+class QPushButton;   // 20261031 ZJH 前置声明：各按钮
+class QScrollArea;   // 20261031 ZJH 前置声明：右栏滚动区
+class QShortcut;     // 20261031 ZJH 前置声明：取样时的 Esc 快捷键
+class QTreeWidget;   // 20261031 ZJH 前置声明：左栏模板清单
+class QTreeWidgetItem;  // 20261031 ZJH 前置声明：清单里的一行
+class QVBoxLayout;      // 20261031 ZJH 前置声明：竖排布局
 
 namespace quartz::ui {
 
-class ElidedChip;
-class PreviewStrip;
+class ElidedChip;          // 20261031 ZJH 前置声明：会省略的文字条（图的来历、精简态标题）
+class PreviewStrip;        // 20261031 ZJH 前置声明：中栏自己的预览条（内含 HALCON 视图）
 class TemplateEffectBar;   // 20261026 ZJH P2-t2
 
+// 20261031 ZJH 模板制作页部件：三栏只摆控件、只转发，决策都交给 TemplatePageController
 class TemplatePage : public QWidget {
     Q_OBJECT
 public:
-    explicit TemplatePage(TemplatePageController* pCtl, QWidget* pParent = nullptr);
-    ~TemplatePage() override;
+    explicit TemplatePage(TemplatePageController* pCtl, QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建三栏、连控制器信号（控制器由宿主持有）
+    ~TemplatePage() override;  // 20261031 ZJH 析构：控件都挂在本页下，随父子关系回收
 
-    TemplatePageController* controller() const { return m_pCtl; }
+    TemplatePageController* controller() const { return m_pCtl; }                     // 20261031 ZJH 取控制器（已被销毁时为空）
     void activate();   // 页面露面：重列清单；没选中就选第一条
     // 20261011 ZJH 统一入口（工作台的「训练 / 编辑掩模」、没建模卡片双击）：选中这个节点的条目（多模板选平键那份），按下对应工具
     bool focusEntry(const QString& strStation, const QString& strNode, TplTool eTool);
     // 20261011 ZJH Q3-T6 现场改模板（设计 §2.3）：生产精简态——清单只列这个工位、工具只留模型框、图像固定当前帧、训练叫「用当前帧重训」、页顶「收起」。
     // 关掉回到调机态那一页的样子（过滤清掉）
     void setProductionMode(bool bOn, const QString& strStation);
-    bool productionMode() const { return m_bProduction; }
-    QPushButton* collapseButton() const { return m_pBtnCollapse; }
+    bool productionMode() const { return m_bProduction; }  // 20261031 ZJH 此刻是不是生产精简态（现场改模板）
+    QPushButton* collapseButton() const { return m_pBtnCollapse; }  // 20261031 ZJH 「收起」按钮（用例点它）
     bool toolButtonShown(TplTool eTool) const;   // 20261011 ZJH 用例读：这颗工具按钮露没露
 
     // ---- 测试口（界面子进程用例读）----
     QTreeWidget* listWidget() const { return m_pTree; }
-    PreviewStrip* strip() const { return m_pStrip; }
+    PreviewStrip* strip() const { return m_pStrip; }         // 20261031 ZJH 中栏预览条（用例读图上状态）
     QString statusShown() const;                     // 中栏状态行此刻的字
     QString imageShown() const;                      // 中栏「图：…」此刻的字（看的是哪张图）
     int versionRowCount() const { return m_nVersionRows; }   // 右栏版本行数
-    QPushButton* trainButton() const { return m_pBtnTrain; }
-    QPushButton* discardButton() const { return m_pBtnDiscard; }
-    QComboBox* sourceCombo() const { return m_pSource; }
+    QPushButton* trainButton() const { return m_pBtnTrain; }   // 20261031 ZJH 「训练」按钮（用例读字与可用性）
+    QPushButton* discardButton() const { return m_pBtnDiscard; }  // 20261031 ZJH 「放弃改动」按钮
+    QComboBox* sourceCombo() const { return m_pSource; }       // 20261031 ZJH 图像来源下拉
     QPushButton* eraseButton() const { return m_pBtnErase; }   // 20261026 ZJH P2-t5
     TemplateEffectBar* effectBar() const { return m_pEffect; }   // 20261026 ZJH P2-t2：图下沿效果条（用例看结论）
     bool referenceContoursShown() const { return m_bRefContoursShown; }   // 20261026 ZJH P2-t2：此刻画着「没找到」的红色参考轮廓
@@ -73,8 +74,8 @@ public:
     // 20261025 ZJH P2-b4b2：撤 / 重做那头（运行窗口）用——
     // 掩模 / 负区域会话开着没有、开着但一笔都没画（这时撤销放行到栈）、撤会话里的一笔（一笔都没有交回假）
     bool regionSessionActive() const { return m_session.active(); }
-    bool regionSessionEmpty() const { return m_session.active() && m_session.shapeCount() == 0; }
-    bool undoStroke();
+    bool regionSessionEmpty() const { return m_session.active() && m_session.shapeCount() == 0; }  // 20261031 ZJH 会话开着但一笔都没画（此时撤销放行到撤销栈）
+    bool undoStroke();                  // 20261031 ZJH 撤会话里最近的一笔，没有笔可撤交回假
     void closeRegionSessionForUndo();   // 20261025 ZJH 收掉一笔没画的会话（不提交；撤完 reapplyToolAfterUndo 按工具重开）
     void reapplyToolAfterUndo();        // 20261025 ZJH 撤 / 重做之后按当前工具重进图上编辑、重画叠加
     // 20261025 ZJH 点了「重新框」还没拖出来——退出画框态、手柄按草稿 / 线上那份重挂（真退了交回真；没在画 / 没有框交回假）
@@ -88,14 +89,14 @@ protected:
     void hideEvent(QHideEvent* pEvent) override;   // 20261021 ZJH Q16b 评审 A-9 / B-6：离页收取样
 
 private:
-    void buildUi();
+    void buildUi();              // 20261031 ZJH 建三栏控件与页内接线（控制器信号在构造函数里另接，构造时调一次）
     void rebuildList();          // 清单（按签名，不变不重建）
     void syncCenter();           // 中栏按钮与状态行
     void rebuildSide();          // 右栏（按签名，不变不重建）
     // 20261011 ZJH Q2c 评审 F2：清单与右栏推到下一轮重建（合并多次 changed），绝不在控件自己的信号里把它删掉；
     // 只是值变了不重建，原地把编辑器刷成新值（正在敲的那个不动）
     void scheduleRefresh();
-    void syncLiveEditors();
+    void syncLiveEditors();      // 20261031 ZJH 把右栏查找期参数编辑器原地刷成当前值
     // 20261026 ZJH P2-t1：右栏「建模参数」的一行（名称 | 值或自动值 | ☑自动）摆进网格第 nRow 行；bEditable = 能进草稿
     void addModelRow(QGridLayout* pGrid, int nRow, const TplParamRow& row, bool bEditable, bool bBusy);
     void disarmRemove();         // 20261011 ZJH Q2c 评审 F22：「删除模板」回到没按过的样子
@@ -108,9 +109,9 @@ private:
     QString roiShapeOf() const;  // 选中条目的模型框形状（rect1 / rect2）
     // 掩模会话的几颗按钮
     void onRegionNewShape();
-    void onRegionStroke(RegionEditSession::StrokeMode eMode);
-    void onRegionFinish();
-    void onRoiEdited(const QVariantMap& roi);
+    void onRegionStroke(RegionEditSession::StrokeMode eMode);  // 20261031 ZJH 「加入 / 擦除」：按模式把挂着的一笔折进会话（画笔只换笔模式）
+    void onRegionFinish();  // 20261031 ZJH 「完成」：累计区域交控制器进草稿、收会话
+    void onRoiEdited(const QVariantMap& roi);                 // 20261031 ZJH 视图交回一笔图形（只收掩模 / 负区域会话里的）
     // 20261021 ZJH Q16b-P3 取样（设计 §3、取舍 B-b）：匹配条目、模型框工具下，鼠标停在件上看模型框建议，单击 = 手拖了一个草稿框（训练仍由用户点）
     bool touchable() const;                                   // 此刻能不能取样（匹配条目、模型框工具、rect1 的 modelRoi、有图、不忙）
     void startTouch();                                        // 开取样（先收模型框手柄：视图的取样与 ROI 编辑互斥）
@@ -131,10 +132,10 @@ private:
     ElidedChip*   m_pProdTitle = nullptr;     // 20261011 ZJH Q3-T6「现场改模板 · 工位」（只在精简态露；工位名是运行时文字，会让路）
     // 中栏
     QButtonGroup* m_pToolGroup = nullptr;  // 模型框 / 掩模 / 负区域 / 原点（编号 = TplTool 的值）
-    QPushButton*  m_pBtnBox = nullptr;
-    QPushButton*  m_pBtnMask = nullptr;
+    QPushButton*  m_pBtnBox = nullptr;     // 20261031 ZJH 「模型框」工具按钮
+    QPushButton*  m_pBtnMask = nullptr;    // 20261031 ZJH 「掩模」工具按钮
     QPushButton*  m_pBtnClutter = nullptr; // 20261011 ZJH Q2c-T10 负区域（只有形状匹配有）
-    QPushButton*  m_pBtnOrigin = nullptr;
+    QPushButton*  m_pBtnOrigin = nullptr;  // 20261031 ZJH 「原点」工具按钮
     QPushButton*  m_pBtnErase = nullptr;   // 20261026 ZJH P2-t5：擦边（点模型轮廓去掉那一段）
     QPushButton*  m_pBtnRedraw = nullptr;  // 重新框（拖一个新框）
     QPushButton*  m_pBtnTouch = nullptr;   // 20261021 ZJH Q16b-P3「取样」开关（匹配条目才可点）
@@ -145,9 +146,9 @@ private:
     double        m_dTouchRow = 0.0;       // 20261021 ZJH 最近一次悬停的行
     double        m_dTouchCol = 0.0;       // 20261021 ZJH 列
     QComboBox*    m_pSource = nullptr;     // 图像来源
-    QPushButton*  m_pBtnTrain = nullptr;
-    QPushButton*  m_pBtnDiscard = nullptr;
-    QPushButton*  m_pBtnStop = nullptr;
+    QPushButton*  m_pBtnTrain = nullptr;   // 20261031 ZJH 「训练」（精简态叫「用当前帧重训」）
+    QPushButton*  m_pBtnDiscard = nullptr;     // 20261031 ZJH 「放弃改动」：丢掉这一条的草稿
+    QPushButton*  m_pBtnStop = nullptr;        // 20261031 ZJH 「停止」：忙时才露，停掉这次训练
     ElidedChip*   m_pImageCaption = nullptr;   // 看的是哪张图（训练图 vN / 当前帧 / 最近一张 NG 图；会让路，不撑宽中栏）
     PreviewStrip* m_pStrip = nullptr;      // 自己的预览条（原生 HALCON 窗口，只建一次、不换父）
     TemplateEffectBar* m_pEffect = nullptr;   // 20261026 ZJH P2-t2：图下沿效果条
@@ -158,8 +159,8 @@ private:
     // 右栏
     QScrollArea*  m_pSideScroll = nullptr;
     QWidget*      m_pSide = nullptr;       // 右栏内容（按签名重建）
-    QLabel*       m_pSideTitle = nullptr;
-    int           m_nVersionRows = 0;
+    QLabel*       m_pSideTitle = nullptr;  // 20261031 ZJH 右栏标题（选中条目的名字）
+    int           m_nVersionRows = 0;                     // 20261031 ZJH 右栏版本表的行数（用例读）
     QHash<QString, QPointer<QWidget>> m_mapLiveEditors;   // 20261011 ZJH Q2c 评审 F2：查找期参数的编辑器（值变了原地刷）
     bool          m_bAdvancedOpen = false;    // 20261026 ZJH P2-t1：建模参数的「高级」展开着（重建右栏时保持）
     bool          m_bRefreshQueued = false;   // 20261011 ZJH Q2c 评审 F2：下一轮重建已排上

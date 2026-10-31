@@ -17,7 +17,7 @@
 #include <functional>
 
 namespace quartz::vision {
-class ToolRegistry;
+class ToolRegistry;  // 20261031 ZJH 前向声明：算子注册表（判连线种类要查参数规格）
 }
 
 namespace quartz::ui {
@@ -81,6 +81,7 @@ QVector<RoutedEdge> routeToolFlow(const vision::Flow& flow, const vision::ToolRe
 
 // 20261011 ZJH Q2d：群组在工具流程里收成一个点（MERLIC：群组显示成一摞，不管里面有几个工具都一样）
 inline constexpr const char* kToolGroupType = "__ToolGroup__";   // 收起后群组那个点的类型名（不是算子，只在视图里用）
+// 20261031 ZJH 群组收起之后的流程，以及成员与群组、边与种类的对照表
 struct CollapsedFlow {
     vision::Flow flow;                          // 收起后的流程：组外节点照旧，每个群组一个点（放在第一个成员的位置）
     QHash<QString, QString> mapMemberToGroup;   // 成员 → 群组名

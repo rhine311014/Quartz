@@ -29,7 +29,7 @@
 #include <functional>     // 审计注入
 #include <memory>         // 快照指针
 
-class QTimer;
+class QTimer;             // 20261031 ZJH 前置声明：结构改动的停手计时器
 
 namespace quartz::align {
 struct AlignProductTable;   // 20261005 ZJH 品种表快照
@@ -40,14 +40,15 @@ namespace quartz::ui {
 
 class UndoSession;   // 20261025 ZJH P2-b5b：方案会话的撤销栈
 
+// 20261031 ZJH 对位页的界面模型：结构草稿停手写方案、品种即时写运行数据、标定只读、导入与启停，界面只摆与转发
 class AlignPageModel : public QObject {
     Q_OBJECT
 public:
     // 20261005 ZJH 审计写法（what, from, to）。缺省 = foundation::Audit::record；测试注入假的收集
     using AuditFn = std::function<void(const QString& strWhat, const QString& strFrom, const QString& strTo)>;
 
-    explicit AlignPageModel(AlignHooks hooks, QObject* pParent = nullptr);
-    ~AlignPageModel() override;
+    explicit AlignPageModel(AlignHooks hooks, QObject* pParent = nullptr);  // 20261031 ZJH 构造：存好钩子，建停手计时器，缺省审计写进审计日志
+    ~AlignPageModel() override;            // 20261031 ZJH 析构：计时器是子对象，随本对象销毁
 
     void setAuditFn(AuditFn fn);           // 20261005 ZJH 换审计写法（测试用）
     // 20261025 ZJH P2-b5b：接方案会话的撤销栈——结构项（停手写进方案那一下）、品种项、切当前品种各一步；品种表按文件快照撤，撤完从盘上重读运行数据。
@@ -81,7 +82,9 @@ public:
     QJsonObject appliedAlign() const;
     // 20261005 ZJH 改草稿（值没变返回真、什么都不做；改了就重新计时）。路径见 AlignFieldSpec；工位名 / BV 序号不让改
     bool setSystemValue(const QString& strPath, const QJsonValue& value, QString* pErr = nullptr);
+    // 20261031 ZJH 改某个对位工位的草稿字段，工位标识与 BV 序号不让改
     bool setWorkstationValue(int nWs, const QString& strPath, const QJsonValue& value, QString* pErr = nullptr);
+    // 20261031 ZJH 改某个工位某个位置映射的草稿字段，还没映射的位置先按缺省建一条
     bool setPositionValue(int nWs, int nPos, const QString& strPath, const QJsonValue& value, QString* pErr = nullptr);
     bool addWorkstation(QString* pErr = nullptr);              // 20261005 ZJH 加一个缺省工位（名字 WS<g>，g 取没用过的最小序号）
     bool removeWorkstation(int nWs, QString* pErr = nullptr);  // 20261005 ZJH 删一个工位（运行数据目录不删，留在盘上）
@@ -101,6 +104,7 @@ public:
     QString storeProblem(int nWs) const;   // 20261005 ZJH 这个工位的运行数据能不能用：空 = 能用；否则说明
     std::shared_ptr<const quartz::align::AlignProductTable> products(int nWs) const;   // 20261005 ZJH 品种表快照（不能用时空指针）
     QJsonObject productJson(int nWs, int nProduct) const;   // 20261005 ZJH 一个品种的 JSON（字段按路径取值；没有返回空对象）
+    // 20261031 ZJH 改某个品种的一个字段：校验后即时写进运行数据并记审计
     bool setProductValue(int nWs, int nProduct, const QString& strPath, const QJsonValue& value, QString* pErr = nullptr);
     bool setCurrentProduct(int nWs, int nProduct, QString* pErr = nullptr);   // 20261005 ZJH 切当前品种（只在引擎停着时）
 

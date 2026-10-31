@@ -20,9 +20,10 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 一组上下限，由「±公差」现算得到
 struct ToleranceRange {
-    double dMin = 0.0;
-    double dMax = 0.0;
+    double dMin = 0.0;  // 20261031 ZJH 下限
+    double dMax = 0.0;  // 20261031 ZJH 上限
 };
 
 // 20260914 ZJH dTol：绝对公差（单位同 dValue）或百分比（bPercent 时 2 表示 ±2%）。
@@ -30,14 +31,15 @@ struct ToleranceRange {
 // 是 78.69，用户会以为改没生效。负公差按绝对值处理：±(-2) 没有意义，写它的人想表达的就是 ±2
 ToleranceRange toleranceRange(double dValue, double dTol, bool bPercent, int nDecimals);
 
+// 20261031 ZJH 一条检查项的上下限存在哪两个参数键里
 struct LimitKeys {
     QString strMinKey;   // 空 = 这一项没有下限参数（单边）
     QString strMaxKey;   // 空 = 没有上限参数
-    bool found() const { return !strMinKey.isEmpty() || !strMaxKey.isEmpty(); }
+    bool found() const { return !strMinKey.isEmpty() || !strMaxKey.isEmpty(); }  // 20261031 ZJH 至少有一边的键就算找到了
     // 20260929 ZJH P5e-4（表达式判定）：非空 = 计算节点的检查项——上下限在它的 rules 原文里「这一条」（按检查项名找）；
     // 这时两个键都是 rules（改限窗两边都给改），写回走 limitWrites（只写一次 rules）
     QString strRuleItem;
-    bool isRule() const { return !strRuleItem.isEmpty(); }
+    bool isRule() const { return !strRuleItem.isEmpty(); }  // 20261031 ZJH 是不是计算节点的规则项（上下限在规则原文里）
 };
 
 // 20260914 ZJH strField 是 CheckItem::strSource 里点号后面那一段（「找圆.diameter」→ "diameter"）。
@@ -74,10 +76,10 @@ double effectiveLimit(bool bWasOpen, bool bTouched, double dShown, double dOrigi
 struct LimitImpact {
     int    n = 0;                      // 参与统计的件数（NaN 由调用方另计，不在 vecValues 里）
     int    nNg = 0;                    // 在给定上下限下判 NG 的件数
-    double dMin = 0.0, dMax = 0.0, dMean = 0.0;
+    double dMin = 0.0, dMax = 0.0, dMean = 0.0;  // 20261031 ZJH 样本的最小、最大与平均值
     // 20260928 ZJH ⑤b P7c（Ruling ⑤b-aa）：给了记录号时——这些样本来自几件、NG 的样本涉及几件（同号算一件）。**尾部追加**
     int    nRecords = 0;
-    int    nNgRecords = 0;
+    int    nNgRecords = 0;                       // 20261031 ZJH 涉及 NG 的件数（同一记录号算一件）
 };
 // 20260928 ZJH ⑤b P7c：vecRecords 与 vecValues 平行（每个样本来自第几条记录）；空或长度对不上 = 不数件（nRecords / nNgRecords 为 0）
 LimitImpact limitImpact(const QVector<double>& vecValues, double dMin, double dMax, const QVector<quint64>& vecRecords = {});
@@ -86,8 +88,8 @@ LimitImpact limitImpact(const QVector<double>& vecValues, double dMin, double dM
 // 标红的门槛是「新增 NG ≥ max(1, n/10)」——专门用来拦住上面那种"预填的一边被连带写入"：
 // 那种误操作的表现正是一下子多出一大片 NG
 struct LimitImpactLine {
-    QString strText;
-    int     nLevel = 0;
+    QString strText;  // 20261031 ZJH 给用户看的依据文字
+    int     nLevel = 0;  // 20261031 ZJH 严重程度：0 普通，1 样本少标黄，2 新增 NG 多标红
 };
 // 20260928 ZJH ⑤b P3d：strWord = 样本的量词。逐个检测的项一件有 N 个样本，写「次」（「最近 300 次」「多 12 次」）；缺省「件」与原来逐字相同
 // 20260928 ZJH ⑤b P7c（R12 / R13）：vecRecords 非空（逐个检测的项才给）时括号里补件数「最近 300 次（50 件）」、改限增减补「多 12 次，涉及 3 件」；
@@ -108,6 +110,6 @@ struct JudgeRowView {
     double  dTolBase = 0.0;     // 「±」的基准：逐个 = 本件有值的中位数；不是逐个的 = 这一项的值；没有值 = NaN（不给定公差）
     QString strTolNote;    // 「±」对话框写明基准：「本件 6 个的中位数」；不是逐个的空
 };
-JudgeRowView judgeRowView(const QVector<abi::CheckItem>& vecItems, const CheckItemGroup& g);
+JudgeRowView judgeRowView(const QVector<abi::CheckItem>& vecItems, const CheckItemGroup& g);  // 20261031 ZJH 把一组检查项合成判定页的一行显示
 
 }

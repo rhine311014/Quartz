@@ -29,8 +29,8 @@ namespace quartz::ui {
 // 20260913 ZJH 多级分辨率金字塔。线程：只在一个线程里用（实际是主线程/渲染线程），内部无锁
 class ImagePyramid {
 public:
-    ImagePyramid();
-    ~ImagePyramid();
+    ImagePyramid();  // 20261031 ZJH 构造：空金字塔，无图
+    ~ImagePyramid();  // 20261031 ZJH 析构：各层 HImage 随之放掉引用
 
     // 20260913 ZJH 换底图：只记下层 0 与图幅，**不立刻**降采样（各层在第一次被取瓦片时才建）。
     // 只接受 8 位、1 或 3 通道的图；其余类型明确返回 false 并写 pErr——设计 §7 第四条：
@@ -75,7 +75,7 @@ public:
 
     // 20260913 ZJH 统计（bench 用）：已经真正降采样出来的层数与它们合计占的字节数
     int builtLevelCount() const;
-    quint64 builtBytes() const { return m_nBuiltBytes; }
+    quint64 builtBytes() const { return m_nBuiltBytes; }  // 20261031 ZJH 已建各层合计占的字节数
 
 private:
     // 20260913 ZJH 确保第 nLevel 层已建好：递归保证 nLevel-1 在手，再从它降采样一级

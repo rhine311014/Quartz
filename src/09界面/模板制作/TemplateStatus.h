@@ -20,8 +20,8 @@
 #include <atomic>
 
 namespace quartz::vision {
-class Solution;
-class ToolRegistry;
+class Solution;  // 20261031 ZJH 前置声明：方案（拍快照时只读）
+class ToolRegistry;  // 20261031 ZJH 前置声明：工具注册表（列清单时查规格）
 }
 
 namespace quartz::ui {
@@ -110,11 +110,11 @@ QVector<TemplateStatusRow> templateStatusRead(const TemplateStatusSnapshot& snap
 class TemplateFailTracker {
 public:
     static constexpr int kAlarmStreak = 3;   // 门限：连续 3 件（同报警中心「连续 NG 3 件」口径）
-    static QString keyOf(const QString& strStation, const QString& strNode);
+    static QString keyOf(const QString& strStation, const QString& strNode);  // 20261031 ZJH 计数键：工位与节点用斜杠连起来
     void setWatched(const QSet<QString>& setKeys);   // 换关注集：不再关注的计数丢掉
     // 一件记录的节点简报。返回真 = 关注节点的计数变了（20261011 ZJH Q3-T5：宿主据此决定要不要叫面板重涂，产线一直好时不被每件叫醒）
     bool onNodes(const QString& strStation, const QVector<vision::NodeBrief>& vecNodes);
-    int streak(const QString& strStation, const QString& strNode) const;
+    int streak(const QString& strStation, const QString& strNode) const;  // 20261031 ZJH 某节点当前连续没找到的件数，没记过为 0
     void clear();   // 全清（换型）
 
 private:

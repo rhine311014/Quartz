@@ -20,15 +20,16 @@
 #include <QStringList>
 #include <QWidget>
 
-class QMenu;
+class QMenu;  // 20261031 ZJH 右键菜单类型前置声明，头文件只用指针
 
 namespace quartz::ui {
 
-class UiEditSession;
+class UiEditSession;  // 20261031 ZJH 编辑会话前置声明，本类只持有指针不持有对象
 
 // 20261019 ZJH 从控件库拖出来的 MIME 类型（数据 = 种类键 UTF-8）
 inline constexpr const char* kUiKindMime = "application/x-quartz-ui-kind";
 
+// 20261031 ZJH 设计页的工作区：画会话当前视图，把鼠标按键翻译成会话调用
 class UiDesignCanvas : public QWidget {
     Q_OBJECT
 public:
@@ -44,7 +45,7 @@ public:
     double scale() const { return m_dScale; }
     // 20261019 ZJH Q14g（R8）：缩放档位——假 = 适应窗口（只缩不放）；真 = 100%（设计像素 1:1，本部件按工作区撑大、放不下由外面的滚动区出滚动条）
     void setActualSize(bool bActual);
-    bool actualSize() const { return m_bActualSize; }
+    bool actualSize() const { return m_bActualSize; }  // 20261031 ZJH 真为百分之百档，假为适应窗口档
     QRect toScreen(const QRect& rcDesign) const;   // 20261019 ZJH 设计矩形 → 本部件像素（按边映射）
     QPoint toDesign(const QPoint& ptScreen) const;   // 20261019 ZJH 本部件像素 → 设计坐标
     QRect workspaceRect() const;   // 20261019 ZJH 工作区在本部件里的矩形

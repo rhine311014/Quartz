@@ -20,11 +20,11 @@ namespace quartz::ui {
 
 // 20260914 ZJH 「区域」页上的一行 ROI：键、标签、形状（rect1/rect2/circle/polygon/ellipse/annulus）、提示、当前值
 struct RegionRoiRow {
-    QString     strKey;
-    QString     strLabel;
-    QString     strShape;
-    QString     strTip;
-    QVariantMap roi;
+    QString     strKey;  // 20261031 ZJH 参数键
+    QString     strLabel;  // 20261031 ZJH 显示标签
+    QString     strShape;  // 20261031 ZJH 区域形状名
+    QString     strTip;    // 20261031 ZJH 算子写的提示，可能为空
+    QVariantMap roi;       // 20261031 ZJH 当前区域值
 };
 
 // 20260914 ZJH 「区域」页要显示的全部内容

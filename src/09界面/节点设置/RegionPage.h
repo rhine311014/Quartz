@@ -15,21 +15,22 @@
 #include <QWidget>
 #include <functional>
 
-class QComboBox;
-class QLabel;
-class QVBoxLayout;
+class QComboBox;  // 20261031 ZJH 前置声明，头文件里只用到指针
+class QLabel;     // 20261031 ZJH 前置声明，头文件里只用到指针
+class QVBoxLayout;  // 20261031 ZJH 前置声明，头文件里只用到指针
 
 namespace quartz::ui {
 
+// 20261031 ZJH 节点设置窗口的区域页：形状下拉加每个可见 ROI 一行
 class RegionPage : public QWidget {
     Q_OBJECT
 public:
     // 20260914 ZJH 写回一个参数（改形状用）。返回成不成，失败原因写进 pErr（Solution::setParam 的口径）。由窗口注入
     using SetParamFn = std::function<bool(const QString& strKey, const QVariant& value, QString* pErr)>;
 
-    explicit RegionPage(QWidget* pParent = nullptr);
+    explicit RegionPage(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建形状行、ROI 容器与底部说明
 
-    void setSetParamFn(SetParamFn fn) { m_fnSetParam = std::move(fn); }
+    void setSetParamFn(SetParamFn fn) { m_fnSetParam = std::move(fn); }  // 20261031 ZJH 窗口注入写回参数的回调
     // 20260914 ZJH 全量刷新页面内容。换节点、改形状、ROI 在图编辑完、设定页改了参数——窗口都重新喂一份
     void setView(const RegionView& view);
 
@@ -40,16 +41,16 @@ signals:
     void shapeChanged(const QString& strKey);
 
 private:
-    void rebuild();
+    void rebuild();                      // 20261031 ZJH 按当前内容重摆整页
     void onShapeActivated(int nIndex);   // 下拉被用户选了一项（activated：只有用户操作才发，程序设值不发）
 
     QWidget*     m_pShapeRow   = nullptr;   // 「形状」整行（无形状枚举时整行隐藏）
-    QComboBox*   m_pShapeCombo = nullptr;
+    QComboBox*   m_pShapeCombo = nullptr;   // 20261031 ZJH 形状下拉
     QWidget*     m_pRoiHost    = nullptr;   // ROI 行的容器
-    QVBoxLayout* m_pRoiLayout  = nullptr;
+    QVBoxLayout* m_pRoiLayout  = nullptr;   // 20261031 ZJH ROI 行容器的布局，重摆时清空再加
     QLabel*      m_pHint       = nullptr;   // 底部一句说明 / 最近一次失败原因
-    RegionView   m_view;
-    SetParamFn   m_fnSetParam;
+    RegionView   m_view;                    // 20261031 ZJH 当前显示的内容，改形状时按它查键与值
+    SetParamFn   m_fnSetParam;              // 20261031 ZJH 写回参数的回调，未注入时只读展示
 };
 
 }

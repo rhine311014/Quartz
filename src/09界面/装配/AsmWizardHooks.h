@@ -45,8 +45,8 @@ struct AsmWizardHooks {
     std::function<bool(const QString& strName, assembly::AssemblyDef* pOut)> fnDefOf;
     // 20261011 ZJH 方案里的工位名（起缺省名、查撞名）、相机名、通信通道名
     std::function<QStringList()> fnStations;
-    std::function<QStringList()> fnCameras;
-    std::function<QStringList()> fnChannels;
+    std::function<QStringList()> fnCameras;  // 20261031 ZJH 方案里的相机名
+    std::function<QStringList()> fnChannels;  // 20261031 ZJH 方案里的通信通道名
     // 20261012 ZJH Q9a-T3 方案 comm 段里的文本通道名（「机械手」运动输出与机器人请求的候选；没给 = 没有）
     std::function<QStringList()> fnTextChannels;
     // 20261014 ZJH Q11b-T4 方案 motion 段里的运动设备名（「运动插件」运动输出的候选；没给 = 没有）
@@ -62,7 +62,7 @@ struct AsmWizardHooks {
     // 20261011 ZJH 发一个动作（标定、试跑的拍目标 / 拍对象 / 计算；来源 = 手动）、取状态（产线在不在跑、忙不忙、最近一次完成）。
     // 20261011 ZJH Q2e 评审 B-M5：交回请求号——等完成按「最近一次完成的请求号 == 它」认，不靠「请求号变了 + 动作种类」猜
     std::function<bool(const QString& strStation, assembly::AsmAction eAction, quint64* pReqId, QString* pErr)> fnFire;
-    std::function<AsmStatusView(const QString& strStation)> fnStatus;
+    std::function<AsmStatusView(const QString& strStation)> fnStatus;  // 20261031 ZJH 取这个装配工位此刻的状态（在不在跑、忙不忙、最近一次完成）
     // 20261011 ZJH 这个装配工位有标定的「相机/用途」
     std::function<QVector<AsmWizardCalibKey>(const QString& strStation)> fnCalibKeys;
     // 20261011 ZJH 任一装配工位动作进行中（改设置被拒时据此判断是「忙」——忙就把改动留着、跑完自己生效；别的原因才报错）

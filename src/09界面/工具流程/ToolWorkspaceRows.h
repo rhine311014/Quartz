@@ -89,8 +89,9 @@ struct WsMoreItem {
     QString strTier;    // 档：现场 / 判定 / 专家 / 显示（分组）
     QString strValue;   // 此刻的值（文字；菜单里写在名字右边）
 };
+// 20261031 ZJH 加号候选项逐字段相等，模型比较时用
 inline bool operator==(const WsMoreItem& a, const WsMoreItem& b) {
-    return a.strKey == b.strKey && a.strLabel == b.strLabel && a.strTier == b.strTier && a.strValue == b.strValue;
+    return a.strKey == b.strKey && a.strLabel == b.strLabel && a.strTier == b.strTier && a.strValue == b.strValue;  // 20261031 ZJH 键、显示名、档与此刻的值全部相同才相等
 }
 
 // 20261011 ZJH 一个结果页签
@@ -139,6 +140,7 @@ struct WsModel {
 
 // 20261011 ZJH Q2b 评审 C2：逐字段相等（工作区拿它判「模型没变就不重建」）
 inline bool operator==(const WsParamTab& a, const WsParamTab& b) {
+    // 20261031 ZJH 逐字段比较参数页签，任何一项变了都要重建
     return a.strKey == b.strKey && a.strLabel == b.strLabel && a.eKind == b.eKind && a.format == b.format && a.strValue == b.strValue && a.bUnset == b.bUnset
         && a.dValue == b.dValue && a.dStep == b.dStep && a.bHasRange == b.bHasRange && a.dMin == b.dMin && a.dMax == b.dMax && a.nDecimals == b.nDecimals
         && a.bInt == b.bInt && a.bExtra == b.bExtra && a.strOwner == b.strOwner && a.strExposed == b.strExposed   // 20261015 ZJH Q13c-T3：开放了 / 改名要重建
@@ -148,15 +150,21 @@ inline bool operator==(const WsParamTab& a, const WsParamTab& b) {
         && a.lstEnumRaw == b.lstEnumRaw && a.strHover == b.strHover && a.nRefFormat == b.nRefFormat && a.bOddOnly == b.bOddOnly   // 20261021 ZJH Q17 评审
         && a.eScope == b.eScope;   // 20261024 ZJH P2-a5：小标变了要重建
 }
+// 20261031 ZJH 结果页签逐字段相等
 inline bool operator==(const WsResultTab& a, const WsResultTab& b) {
+    // 20261031 ZJH 字段、显示名、是否图像、值、是否加号加的、成员与开放名全部相同才相等
     return a.strField == b.strField && a.strLabel == b.strLabel && a.bImage == b.bImage && a.strValue == b.strValue && a.bExtra == b.bExtra
         && a.strOwner == b.strOwner && a.strExposed == b.strExposed;   // 20261015 ZJH Q13c-T3：同参数页签
 }
+// 20261031 ZJH 卡片逐字段相等
 inline bool operator==(const WsCard& a, const WsCard& b) {
+    // 20261031 ZJH 另一头的工具、类型、显示名、页签键、连线种类、另一头键与成员全部相同才相等
     return a.strNode == b.strNode && a.strType == b.strType && a.strLabel == b.strLabel && a.strTabKey == b.strTabKey && a.eKind == b.eKind
         && a.strOtherKey == b.strOtherKey && a.strOwner == b.strOwner;
 }
+// 20261031 ZJH 整个工作区模型逐字段相等，相等时面板不重建
 inline bool operator==(const WsModel& a, const WsModel& b) {
+    // 20261031 ZJH 选中工具的各项属性与所有页签、卡片、加号候选全部相同才相等
     return a.bValid == b.bValid && a.strNode == b.strNode && a.strType == b.strType && a.bCondition == b.bCondition && a.bEnabled == b.bEnabled
         && a.vecParams == b.vecParams && a.vecResults == b.vecResults && a.vecPred == b.vecPred && a.vecSucc == b.vecSucc && a.vecTrigIn == b.vecTrigIn
         && a.vecTrigOut == b.vecTrigOut && a.vecElseOut == b.vecElseOut && a.lstMoreParams == b.lstMoreParams && a.lstMoreResults == b.lstMoreResults

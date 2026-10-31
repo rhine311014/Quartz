@@ -5,12 +5,12 @@
 #include <QCoreApplication>
 #include <QEvent>       // 20261022 ZJH 界面 P1-f：顶层窗口显示时套标题栏深浅
 #include <QWidget>
-#ifdef Q_OS_WIN
-#ifndef NOMINMAX
+#ifdef Q_OS_WIN         // 20261031 ZJH 只在 Windows 上编译：标题栏深浅要用系统窗口接口
+#ifndef NOMINMAX        // 20261031 ZJH 别处没定义过才定义，免得重复定义告警
 #define NOMINMAX        // 20261022 ZJH 不让 windows.h 的 min / max 宏撞 std::min / std::max
 #endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
+#ifndef WIN32_LEAN_AND_MEAN  // 20261031 ZJH 同上，别处没定义过才定义
+#define WIN32_LEAN_AND_MEAN  // 20261031 ZJH 精简 windows.h，少拉不用的系统头
 #endif
 #include <windows.h>    // 20261022 ZJH 界面 P1-f：DwmSetWindowAttribute（运行时从 dwmapi.dll 取，不加链接库）
 #endif
@@ -22,15 +22,15 @@ namespace quartz::ui {
 // 20260906 ZJH 缺省作用域 "Quartz"/"Quartz"：正式运行时的用户设置落在这里；测试用 setSettingsScope 换成
 // 临时作用域，避免每次跑测试都把开发机上真实用户的主题选择改掉
 QString Theme::s_strOrg = QStringLiteral("Quartz");
-QString Theme::s_strApp = QStringLiteral("Quartz");
+QString Theme::s_strApp = QStringLiteral("Quartz");  // 20261031 ZJH 缺省的应用名，与组织名一起定设置的落点
 
 namespace {
 
 // 20260906 ZJH ui/theme 设置键存的字符串值只有这两个合法取值；两个方向（枚举<->字符串）的转换都收在这一处，
 // 避免同一个拼写在多个文件里各写一遍、以后改名漏改
 constexpr const char* kThemeNameDark = "dark";
-constexpr const char* kThemeNameLight = "light";
-constexpr const char* kSettingsKeyTheme = "ui/theme";
+constexpr const char* kThemeNameLight = "light";  // 20261031 ZJH 浅色主题在设置里存的名字
+constexpr const char* kSettingsKeyTheme = "ui/theme";  // 20261031 ZJH 主题选择在设置里的键
 
 }   // namespace
 
@@ -41,8 +41,8 @@ constexpr const char* kSettingsKeyTheme = "ui/theme";
 // ============================================================================
 
 ThemeTokens darkTokens() {
-    ThemeTokens t;
-    t.kind = ThemeKind::Dark;
+    ThemeTokens t;  // 20261031 ZJH 待填的深色令牌，尺寸字段沿用结构体缺省值
+    t.kind = ThemeKind::Dark;  // 20261031 ZJH 标记为深色这一套
     // 20261028 ZJH P3-a（用户选原型 A 蓝灰层次）：页面 #151922 → #0B0E13、面板 #1C2230 → #1A212E、边框 #2A3140 → #465267——
     // 原来面板对页面 1.11、边框对面板 1.22，整屏像一块平板；实算边框对面板 2.05、对页面 2.45
     t.colorBg = QColor(QStringLiteral("#0B0E13"));         // 20261028 ZJH 页面底（P3-a 加深，与面板拉开层次）
@@ -50,38 +50,38 @@ ThemeTokens darkTokens() {
     t.colorBorder = QColor(QStringLiteral("#465267"));     // 20261028 ZJH 边框（对面板 2.05）
     t.colorText = QColor(QStringLiteral("#DDE3EE"));       // 20261028 ZJH P3-a：#D6DBE6 → #DDE3EE，对面板 12.5
     t.colorTextDim = QColor(QStringLiteral("#97A6BC"));    // 20261028 ZJH P3-a：#8FA4BF → #97A6BC，对面板 6.5、对凸起 5.4
-    t.colorPrimary = QColor(QStringLiteral("#2B5FA8"));
-    t.colorAccent = QColor(QStringLiteral("#4DA3FF"));
-    t.colorOk = QColor(QStringLiteral("#0F7A3A"));
+    t.colorPrimary = QColor(QStringLiteral("#2B5FA8"));    // 20261031 ZJH 主色：主按钮与选中行底
+    t.colorAccent = QColor(QStringLiteral("#4DA3FF"));     // 20261031 ZJH 强调色：选中、拉框、悬停描边
+    t.colorOk = QColor(QStringLiteral("#0F7A3A"));         // 20261031 ZJH 合格填充色，上面压白字
     t.colorNg = QColor(QStringLiteral("#B42332"));         // 20261028 ZJH P3-a：#A11F2B → #B42332，页面更深后红块要亮一点才压得住（白字 6.5）
-    t.colorMissing = QColor(QStringLiteral("#B8860B"));
+    t.colorMissing = QColor(QStringLiteral("#B8860B"));    // 20261031 ZJH 缺值填充色
     // 20261022 ZJH 界面 P1-e（审核 V8）：选中改蓝（原 #FFB84D 琥珀）——原来选中与「超时 / 刚出了超时」共用这一种琥珀，两者对比 1.04、根本分不开；
     // 琥珀从此只表示警示（超时那几处改用 colorWarnText）。取强调色同值：选中、拉框、悬停描边都是「我正在看 / 正在动的这一个」
     t.colorSelected = QColor(QStringLiteral("#4DA3FF"));
-    t.colorNodeAcquire = QColor(QStringLiteral("#2B5FA8"));
-    t.colorNodeLocate = QColor(QStringLiteral("#6B46C1"));
-    t.colorNodeMeasure = QColor(QStringLiteral("#0E8A8A"));
-    t.colorNodeCode = QColor(QStringLiteral("#3B7A57"));
-    t.colorNodeJudge = QColor(QStringLiteral("#C46A12"));
-    t.colorNodeOther = QColor(QStringLiteral("#5B6B80"));
-    t.colorImageBg = QColor(QStringLiteral("#0B0D12"));
+    t.colorNodeAcquire = QColor(QStringLiteral("#2B5FA8"));  // 20261031 ZJH 采集类节点色
+    t.colorNodeLocate = QColor(QStringLiteral("#6B46C1"));   // 20261031 ZJH 定位类节点色，匹配类也借它
+    t.colorNodeMeasure = QColor(QStringLiteral("#0E8A8A"));  // 20261031 ZJH 测量类节点色
+    t.colorNodeCode = QColor(QStringLiteral("#3B7A57"));     // 20261031 ZJH 读码类节点色
+    t.colorNodeJudge = QColor(QStringLiteral("#C46A12"));    // 20261031 ZJH 判定类节点色
+    t.colorNodeOther = QColor(QStringLiteral("#5B6B80"));    // 20261031 ZJH 其它类节点色，模板、通信、逻辑都借它
+    t.colorImageBg = QColor(QStringLiteral("#0B0D12"));      // 20261031 ZJH 图像视图底色，深色主题近黑
     // 20261004 ZJH 画布：深色主题取原值（原来借图像区底色 + colorBorder 画网点），视觉不变
     t.colorCanvasBg = QColor(QStringLiteral("#0B0D12"));
-    t.colorCanvasLine = QColor(QStringLiteral("#2A3140"));
+    t.colorCanvasLine = QColor(QStringLiteral("#2A3140"));   // 20261031 ZJH 画布网点与节点卡片描边
     // 20261004 ZJH 图边描边：深色主题不画（全透明），深底与图像天然分得开；端口描边取原来借的图像区底色，视觉不变
     t.colorImageEdge = QColor(0, 0, 0, 0);
-    t.colorPortStroke = QColor(QStringLiteral("#0B0D12"));
+    t.colorPortStroke = QColor(QStringLiteral("#0B0D12"));      // 20261031 ZJH 画布端口圆点的描边
     t.colorScopeSolution = QColor(QStringLiteral("#8E99AD"));   // 20261024 ZJH P2-a5：小标「方案」（原型 --scope-p）
     t.colorScopeRecipe = QColor(QStringLiteral("#C79BFF"));     // 20261024 ZJH P2-a5：小标「配方」（原型 --scope-r）
     t.colorOnAccent = QColor(QStringLiteral("#FFFFFF"));   // 20260907 ZJH U1-b Task 2：彩底之上的文字色，深色主题也是纯白
     // 20260925 ZJH A5a：面板上的状态文字/细线。实算对面板 #1C2230：OK 7.97、NG 5.73、警示 8.88（均 ≥ 4.5）
     // （20261028 ZJH P3-a 面板改 #1A212E 后：OK 8.09、NG 5.82、警示 9.02）
     t.colorOkText = QColor(QStringLiteral("#3FCF8E"));
-    t.colorNgText = QColor(QStringLiteral("#FF6B6B"));
-    t.colorWarnText = QColor(QStringLiteral("#F2B84B"));
+    t.colorNgText = QColor(QStringLiteral("#FF6B6B"));  // 20261031 ZJH 面板上的不合格文字与细线
+    t.colorWarnText = QColor(QStringLiteral("#F2B84B"));  // 20261031 ZJH 面板上的警示文字与细线
     // 20260925 ZJH B4：琥珀实心按钮。深色字压琥珀约 9:1
     t.colorWarnFill = QColor(QStringLiteral("#F2B84B"));
-    t.colorOnWarn = QColor(QStringLiteral("#151922"));
+    t.colorOnWarn = QColor(QStringLiteral("#151922"));   // 20261031 ZJH 压在琥珀按钮上的深色字
     // 20261028 ZJH P3-a：凸起（按钮 / 表头 / 区块标题条，对面板 1.20）、凹陷（输入框，比面板深）、禁用字（对面板 3.0）
     t.colorRaised = QColor(QStringLiteral("#262F40"));   // 20261028 ZJH 凸起底（按钮 / 表头 / 区块标题条）
     t.colorSunken = QColor(QStringLiteral("#0E1219"));   // 20261028 ZJH 凹陷底（输入框，比面板深）
@@ -103,49 +103,50 @@ ThemeTokens darkTokens() {
     return t;
 }
 
+// 20261031 ZJH 浅色主题的整套令牌，字段与深色一一对应
 ThemeTokens lightTokens() {
-    ThemeTokens t;
-    t.kind = ThemeKind::Light;
+    ThemeTokens t;  // 20261031 ZJH 待填的浅色令牌
+    t.kind = ThemeKind::Light;  // 20261031 ZJH 标记为浅色这一套
     // 20261028 ZJH P3-a（原型 A 浅色）：页面 #F4F6FA → #E8ECF1（白面板对它 1.19，原来 1.08）、边框 #D9DFE8 → #98A4B5（对白面板 2.53，原来 1.34）。
     // 页面再深一点状态文字压在页面上就掉到 4.5 以下（#E3E8EF 时 OK 只有 4.40），#E8ECF1 是卡住的值
     t.colorBg = QColor(QStringLiteral("#E8ECF1"));        // 20261028 ZJH 页面底（P3-a 加深一档）
-    t.colorPanel = QColor(QStringLiteral("#FFFFFF"));
+    t.colorPanel = QColor(QStringLiteral("#FFFFFF"));     // 20261031 ZJH 面板底：纯白
     t.colorBorder = QColor(QStringLiteral("#98A4B5"));    // 20261028 ZJH 边框（对白面板 2.53）
     t.colorText = QColor(QStringLiteral("#16202E"));      // 20261028 ZJH P3-a：#1C2230 → #16202E
     t.colorTextDim = QColor(QStringLiteral("#55657B"));   // 20261028 ZJH P3-a：#5B6B80 → #55657B（对页面 5.0）
     t.colorPrimary = QColor(QStringLiteral("#2B5FA8"));   // 20260906 ZJH 主色两套同值（设计 §4），故意和深色写一样的字面量
     t.colorAccent = QColor(QStringLiteral("#1F7FE0"));    // 20261028 ZJH P3-a 曾试 #1F6FD1（对白 4.9），但画布端口圆点的深描边 #2A2F3A 压它只剩 2.7、不到 3——保持原值（对白 3.9）
     t.colorOk = QColor(QStringLiteral("#137A3B"));   // 20260925 ZJH A5a：原 #1A9B4B 上压白字只有 3.60:1，压暗到 5.42
-    t.colorNg = QColor(QStringLiteral("#C62839"));
-    t.colorMissing = QColor(QStringLiteral("#D9A300"));
+    t.colorNg = QColor(QStringLiteral("#C62839"));   // 20261031 ZJH 不合格填充色，上面压白字
+    t.colorMissing = QColor(QStringLiteral("#D9A300"));    // 20261031 ZJH 缺值填充色
     t.colorSelected = QColor(QStringLiteral("#1F7FE0"));   // 20261022 ZJH 界面 P1-e：选中改蓝（原 #E69A1A 琥珀），同深色主题那条的理由；取浅色强调色同值
-    t.colorNodeAcquire = QColor(QStringLiteral("#2B5FA8"));
-    t.colorNodeLocate = QColor(QStringLiteral("#6B46C1"));
-    t.colorNodeMeasure = QColor(QStringLiteral("#0E8A8A"));
-    t.colorNodeCode = QColor(QStringLiteral("#3B7A57"));
-    t.colorNodeJudge = QColor(QStringLiteral("#C46A12"));
-    t.colorNodeOther = QColor(QStringLiteral("#5B6B80"));
+    t.colorNodeAcquire = QColor(QStringLiteral("#2B5FA8"));  // 20261031 ZJH 采集类节点色，两套同值
+    t.colorNodeLocate = QColor(QStringLiteral("#6B46C1"));   // 20261031 ZJH 定位类节点色
+    t.colorNodeMeasure = QColor(QStringLiteral("#0E8A8A"));  // 20261031 ZJH 测量类节点色
+    t.colorNodeCode = QColor(QStringLiteral("#3B7A57"));     // 20261031 ZJH 读码类节点色
+    t.colorNodeJudge = QColor(QStringLiteral("#C46A12"));    // 20261031 ZJH 判定类节点色
+    t.colorNodeOther = QColor(QStringLiteral("#5B6B80"));    // 20261031 ZJH 其它类节点色
     // 20261004 ZJH 用户 10-04「要变浅」：原 #2A2F3A 深灰 → 浅灰。取值实算（WCAG）：对白面板 1.33、对页面底色 1.23
     // （空视图不至于看成一片空白）；叠加 OK 4.07、NG 4.19、强调色 3.05（HALCON 写字没有底衬）。
     // 两头都卡着：再深强调色掉到 3 以下（#D8DEE4 实算 2.996），再浅与白面板 / 页面底色分不开（低于用例门槛 1.3 / 1.2）
     t.colorImageBg = QColor(QStringLiteral("#DAE0E6"));
     // 20261004 ZJH 画布：浅灰底 + 灰网点 / 卡片描边。实算描边对画布 1.56、对白卡片 1.78；连线蓝对画布 3.59
     t.colorCanvasBg = QColor(QStringLiteral("#EDF0F4"));
-    t.colorCanvasLine = QColor(QStringLiteral("#BAC3CF"));
+    t.colorCanvasLine = QColor(QStringLiteral("#BAC3CF"));  // 20261031 ZJH 画布网点与节点卡片描边
     // 20261004 ZJH 图边描边（浅色主题才画）：对留白带 2.31、对白图 3.07——白底 / 背光图也看得出图到哪为止。
     // 端口描边取原来借的图像区底色 #2A2F3A，画布上的端口视觉不变
     t.colorImageEdge = QColor(QStringLiteral("#8A94A3"));
-    t.colorPortStroke = QColor(QStringLiteral("#2A2F3A"));
+    t.colorPortStroke = QColor(QStringLiteral("#2A2F3A"));      // 20261031 ZJH 画布端口圆点的描边
     t.colorScopeSolution = QColor(QStringLiteral("#5F6B7E"));   // 20261024 ZJH P2-a5：小标「方案」（浅底上加深）
     t.colorScopeRecipe = QColor(QStringLiteral("#7B3FD6"));     // 20261024 ZJH P2-a5：小标「配方」（浅底上加深）
     t.colorOnAccent = QColor(QStringLiteral("#FFFFFF"));   // 20260907 ZJH U1-b Task 2：浅色主题下也是纯白（两套同值，见字段注释）
     // 20260925 ZJH A5a：面板上的状态文字/细线。实算对白底：OK 5.42、NG 5.58、警示 5.54（均 ≥ 4.5）
     t.colorOkText = QColor(QStringLiteral("#137A3B"));
-    t.colorNgText = QColor(QStringLiteral("#C62839"));
-    t.colorWarnText = QColor(QStringLiteral("#8A6100"));
+    t.colorNgText = QColor(QStringLiteral("#C62839"));     // 20261031 ZJH 面板上的不合格文字与细线
+    t.colorWarnText = QColor(QStringLiteral("#8A6100"));   // 20261031 ZJH 面板上的警示文字与细线
     // 20260925 ZJH B4：琥珀实心按钮。近黑字压琥珀约 7:1
     t.colorWarnFill = QColor(QStringLiteral("#E6A21E"));
-    t.colorOnWarn = QColor(QStringLiteral("#1C2230"));
+    t.colorOnWarn = QColor(QStringLiteral("#1C2230"));      // 20261031 ZJH 压在琥珀按钮上的近黑字
     // 20261028 ZJH P3-a：浅色里「凸起」是比白面板略灰的按钮底、「凹陷」是近白的输入框底（靠描边与内阴影分）
     t.colorRaised = QColor(QStringLiteral("#F1F4F8"));      // 20261028 ZJH 凸起底（比白面板略灰的按钮底）
     t.colorSunken = QColor(QStringLiteral("#F8FAFC"));      // 20261028 ZJH 凹陷底（近白的输入框底）
@@ -162,25 +163,27 @@ ThemeTokens lightTokens() {
     t.colorOverlayEdit = QColor(QStringLiteral("#29B6F6"));    // 20261028 ZJH 叠加编辑图形：亮蓝
     t.colorOverlayHalo = QColor(QStringLiteral("#000000"));    // 20261028 ZJH 叠加衬边：黑
     t.colorRowAlt = QColor(QStringLiteral("#F5F7FA"));   // 20261028 ZJH P3-a：隔行底色，比白面板略灰一点
-    return t;
+    return t;  // 20261031 ZJH 交回浅色这一套令牌
 }
 
+// 20261031 ZJH 主题种类到设置里存的名字
 const char* themeKindName(ThemeKind kind) {
     // 20260906 ZJH 只有两个取值，三目直接返回；返回的是字符串字面量的地址（静态存储期，程序全程有效），
     // 调用方不用管释放，也不该把它当可写内存改
     return (kind == ThemeKind::Dark) ? kThemeNameDark : kThemeNameLight;
 }
 
+// 20261031 ZJH 设置里的名字认回主题种类，认不出返回假且不写输出
 bool themeKindFromName(const QString& strName, ThemeKind* pOut) {
     // 20260906 ZJH 忽略大小写：QSettings 里可能是历史版本写的、或用户手改配置文件，大小写不保证统一
     const QString strLower = strName.toLower();
-    if (strLower == QLatin1String(kThemeNameDark)) {
+    if (strLower == QLatin1String(kThemeNameDark)) {  // 20261031 ZJH 是深色的名字
         if (pOut) *pOut = ThemeKind::Dark;   // 20260906 ZJH pOut 判空：调用方传 nullptr 时只想问"合不合法"，不必强制要输出
-        return true;
+        return true;  // 20261031 ZJH 认出来了
     }
-    if (strLower == QLatin1String(kThemeNameLight)) {
-        if (pOut) *pOut = ThemeKind::Light;
-        return true;
+    if (strLower == QLatin1String(kThemeNameLight)) {  // 20261031 ZJH 是浅色的名字
+        if (pOut) *pOut = ThemeKind::Light;            // 20261031 ZJH 输出浅色，调用方只问合不合法时可传空
+        return true;  // 20261031 ZJH 认出来了
     }
     // 20260906 ZJH 非法名：不碰 *pOut，调用方必须按返回值 false 判断，不能假设输出参数被写过
     return false;
@@ -194,9 +197,10 @@ Theme& Theme::instance() {
     // 20260906 ZJH Meyers 单例：函数内 static 局部对象，C++11 起标准保证首次调用时的初始化线程安全；
     // 类头注释已写明本类只在主线程用，这里不需要再加锁
     static Theme s_instance;
-    return s_instance;
+    return s_instance;  // 20261031 ZJH 交回全程序唯一的主题对象
 }
 
+// 20261031 ZJH 切到指定主题：换令牌、清图标缓存、给应用设字体样式表调色板、记进设置、发通知
 void Theme::apply(ThemeKind kind) {
     // 20260906 ZJH kind 和当前相同也要重新生成并应用：调用方可能是在新建了一批控件之后想统一刷一遍样式，
     // 不能因为枚举值没变就提前 return 短路掉，那样新控件会停在 Qt 默认外观上
@@ -211,7 +215,7 @@ void Theme::apply(ThemeKind kind) {
         // 不用 QStyleHints::setColorScheme：实机看过，它把 Windows 原生样式整个切到深色变体，勾选框画成「_|」、树的展开符号也变了
         // （这两样走原生样式、与我们的样式表叠在一起画坏）。只给顶层窗口设 DWM 的深色标题栏属性，控件的画法一点不动
         installTitleBarFollower();
-        applyTitleBars(kind == ThemeKind::Dark);
+        applyTitleBars(kind == ThemeKind::Dark);  // 20261031 ZJH 已显示的顶层窗口标题栏按新主题换深浅
         // 20261028 ZJH P3-d（审核 V11）：代理样式按令牌画勾选框、单选框、树箭头、下拉箭头。只装一次；装样式会重置调色板，
         // 所以排在下面设字体、样式表、调色板之前
         QuartzStyle::installOnApplication();
@@ -224,24 +228,24 @@ void Theme::apply(ThemeKind kind) {
         // 20260906 ZJH QPalette 兜底：部分原生绘制的控件片段（如某些系统对话框按钮、未命中 QSS 选择器的角色）
         // 仍然读 QPalette 取色，两条腿走路才不会露出没换肤的 Qt 默认灰
         QPalette pal = pApp->palette();
-        pal.setColor(QPalette::Window, m_tokens.colorBg);
-        pal.setColor(QPalette::WindowText, m_tokens.colorText);
-        pal.setColor(QPalette::Base, m_tokens.colorPanel);
+        pal.setColor(QPalette::Window, m_tokens.colorBg);  // 20261031 ZJH 窗口底色取页面色
+        pal.setColor(QPalette::WindowText, m_tokens.colorText);  // 20261031 ZJH 窗口文字取正文字色
+        pal.setColor(QPalette::Base, m_tokens.colorPanel);       // 20261031 ZJH 输入框等底色取面板色
         // 20260907 ZJH 终审 Ruling 23：交替行底色。这一句只管**没被样式表接管**的原生绘制路径；被 QSS 设过
         // background-color 的那些表（PropertyPanel/StatsPanel 都开了 setAlternatingRowColors）另需 QSS 里的
         // alternate-background-color，见 buildStyleSheet 的 QTableWidget/QTreeWidget/QListWidget 段。两处取值同源
         pal.setColor(QPalette::AlternateBase, m_tokens.colorRowAlt);   // 20261028 ZJH P3-a：原 colorBg，页面加深后隔行太重，改专用令牌（与 QSS 同源）
-        pal.setColor(QPalette::Text, m_tokens.colorText);
+        pal.setColor(QPalette::Text, m_tokens.colorText);              // 20261031 ZJH 普通文字取正文字色
         pal.setColor(QPalette::Button, m_tokens.colorRaised);          // 20261028 ZJH P3-a：按钮凸起底（与 QSS 同源）
-        pal.setColor(QPalette::ButtonText, m_tokens.colorText);
-        pal.setColor(QPalette::Highlight, m_tokens.colorPrimary);
+        pal.setColor(QPalette::ButtonText, m_tokens.colorText);        // 20261031 ZJH 按钮文字取正文字色
+        pal.setColor(QPalette::Highlight, m_tokens.colorPrimary);      // 20261031 ZJH 选中底色取主色
         // 20260907 ZJH T5 终审 I1：原 m_tokens.colorText 在浅色主题下是近黑字（约 #1C2230），压在 colorPrimary
         // 这块中等亮度蓝底（两套主题同值 #2B5FA8）上对比度约 2.4:1，选中行文字几乎读不出来。两套主题选中底色
         // 相同，白色是唯一在深浅两套主题下都读得清的写法——同 QTabBar::tab:selected（本文件靠下一带）与
         // RailBar.cpp 告警行白字同一条道理。U1-b Task 2：这三处字面量收拢进 colorOnAccent 令牌，改引它
         pal.setColor(QPalette::HighlightedText, m_tokens.colorOnAccent);
         pal.setColor(QPalette::ToolTipBase, m_tokens.colorRaised);     // 20261028 ZJH P3-a：浮层用凸起底（与 QSS QToolTip 同源）
-        pal.setColor(QPalette::ToolTipText, m_tokens.colorText);
+        pal.setColor(QPalette::ToolTipText, m_tokens.colorText);            // 20261031 ZJH 浮层文字取正文字色
         pal.setColor(QPalette::PlaceholderText, m_tokens.colorTextFaint);   // 20261028 ZJH P3-a：占位字取禁用字那一档
         // 20260906 ZJH Disabled 组：禁用态三个最常显形的角色（窗口文字/普通文字/按钮文字）统一用次要文字色，
         // 只设一个很容易漏掉另外两个在某个控件上仍显示成默认黑/白的情况
@@ -249,7 +253,7 @@ void Theme::apply(ThemeKind kind) {
         pal.setColor(QPalette::Disabled, QPalette::WindowText, m_tokens.colorTextFaint);   // 20261028 ZJH 禁用窗口字：禁用字令牌
         pal.setColor(QPalette::Disabled, QPalette::Text, m_tokens.colorTextFaint);         // 20261028 ZJH 禁用普通字：禁用字令牌
         pal.setColor(QPalette::Disabled, QPalette::ButtonText, m_tokens.colorTextFaint);   // 20261028 ZJH 禁用按钮字：禁用字令牌
-        pApp->setPalette(pal);
+        pApp->setPalette(pal);  // 20261031 ZJH 调色板整份交给应用
     }
 
     // 20260906 ZJH 设置持久化：不管有没有 QApplication 都要写——headless/测试进程一样需要"记住上次选择"，
@@ -262,32 +266,35 @@ void Theme::apply(ThemeKind kind) {
     QSettings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp)
         .setValue(QLatin1String(kSettingsKeyTheme), QString::fromLatin1(themeKindName(kind)));
 
-    emit changed(m_tokens);
+    emit changed(m_tokens);  // 20261031 ZJH 通知自绘控件按新令牌重画
 }
 
+// 20261031 ZJH 启动时按设置里记的主题应用，没记或认不出就用深色
 void Theme::applyFromSettings() {
     // 20260906 ZJH 缺省 Dark：键不存在（第一次启动、从没 apply 过）或值非法（配置文件被手改成认不出的名字）
     // 都要落到这一支，不能让界面因为一个坏配置值而起不来
     // 20260914 ZJH M0（U-09）：四参构造，理由同 apply() 里那一处——两参构造写死 NativeFormat，测试隔离不了
     const QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, s_strOrg, s_strApp);
-    const QString strValue = settings.value(QLatin1String(kSettingsKeyTheme)).toString();
-    ThemeKind kind = ThemeKind::Dark;
-    if (!themeKindFromName(strValue, &kind)) {
-        kind = ThemeKind::Dark;
+    const QString strValue = settings.value(QLatin1String(kSettingsKeyTheme)).toString();  // 20261031 ZJH 读出记着的主题名
+    ThemeKind kind = ThemeKind::Dark;  // 20261031 ZJH 缺省深色
+    if (!themeKindFromName(strValue, &kind)) {  // 20261031 ZJH 名字认不出时
+        kind = ThemeKind::Dark;                 // 20261031 ZJH 退回深色
     }
-    apply(kind);
+    apply(kind);  // 20261031 ZJH 应用选定的主题
 }
 
+// 20261031 ZJH 深浅互换，并经 apply 记住、发通知
 void Theme::toggle() {
     // 20260906 ZJH 只有两个取值，直接取反；apply 内部会重新写设置、发 changed 信号，这里不用重复做
     apply((m_tokens.kind == ThemeKind::Dark) ? ThemeKind::Light : ThemeKind::Dark);
 }
 
+// 20261031 ZJH 换设置的组织名与应用名，测试用来隔离真实用户设置
 void Theme::setSettingsScope(const QString& strOrg, const QString& strApp) {
     // 20260906 ZJH 测试专用：把后续 QSettings 的组织名/应用名换成调用方指定的作用域（通常是临时目录+专用组织名），
     // 不影响开发机上真实的 "Quartz"/"Quartz" 用户设置
     s_strOrg = strOrg;
-    s_strApp = strApp;
+    s_strApp = strApp;  // 20261031 ZJH 应用名也换掉
 }
 
 // ============================================================================
@@ -296,11 +303,12 @@ namespace {
 
 // 20261022 ZJH 给一个顶层窗口设 DWM 深色标题栏属性（Windows 10 20H1 起是 20 号属性，更早的 Windows 10 是 19 号）；非 Windows 什么都不做
 void setTitleBarDark(QWidget* pWindow, bool bDark) {
-#ifdef Q_OS_WIN
+#ifdef Q_OS_WIN  // 20261031 ZJH 只在 Windows 上编译：调系统的标题栏深色属性
     using DwmSetFn = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);   // 20261022 ZJH DwmSetWindowAttribute 的签名
     // 20261022 ZJH 运行时取一次（dwmapi.dll 是系统自带的，取不到就当没有这个功能、什么都不做）
     static const DwmSetFn s_fnSet = [] {
         HMODULE hDwm = ::LoadLibraryW(L"dwmapi.dll");   // 20261022 ZJH 进程内常驻（系统 DLL，不卸）
+        // 20261031 ZJH 拿到 DLL 就取函数地址，拿不到给空
         return hDwm ? reinterpret_cast<DwmSetFn>(::GetProcAddress(hDwm, "DwmSetWindowAttribute")) : nullptr;
     }();
     if (!s_fnSet || !pWindow || !pWindow->isWindow()) return;          // 20261022 ZJH 没有这个函数 / 不是顶层窗口：不做
@@ -308,22 +316,23 @@ void setTitleBarDark(QWidget* pWindow, bool bDark) {
     const BOOL bValue = bDark ? TRUE : FALSE;                          // 20261022 ZJH 深 / 浅
     HWND hWnd = reinterpret_cast<HWND>(pWindow->winId());              // 20261022 ZJH 原生句柄（已建，不会触发新建）
     if (FAILED(s_fnSet(hWnd, 20, &bValue, sizeof(bValue)))) s_fnSet(hWnd, 19, &bValue, sizeof(bValue));   // 20261022 ZJH 20 号不认（老 Windows 10）退 19 号
-#else
-    Q_UNUSED(pWindow);
-    Q_UNUSED(bDark);
+#else  // 20261031 ZJH 非 Windows 平台：没有这项功能
+    Q_UNUSED(pWindow);  // 20261031 ZJH 不用的参数，免得未使用告警
+    Q_UNUSED(bDark);    // 20261031 ZJH 同上
 #endif
 }
 
 // 20261022 ZJH 应用级事件过滤：任何顶层窗口显示的那一刻，按当前主题套一次标题栏深浅（对话框都是用到时才建、才显示）
 class TitleBarFollower : public QObject {
 public:
-    using QObject::QObject;
+    using QObject::QObject;  // 20261031 ZJH 沿用 QObject 的构造函数
 protected:
+    // 20261031 ZJH 顶层窗口建好原生句柄或显示时，按当前主题套标题栏深浅
     bool eventFilter(QObject* pObj, QEvent* pEvent) override {
         // 20261022 ZJH 先比事件类型（最便宜）：原生窗口刚建好（WinIdChange，显示之前，标题栏一出来就是对的）与显示的那一刻（兜底）
         const QEvent::Type eType = pEvent->type();
-        if ((eType == QEvent::WinIdChange || eType == QEvent::Show) && pObj->isWidgetType()) {
-            auto* pWidget = static_cast<QWidget*>(pObj);
+        if ((eType == QEvent::WinIdChange || eType == QEvent::Show) && pObj->isWidgetType()) {                   // 20261031 ZJH 只看原生窗口建好与显示两种事件，且只看控件
+            auto* pWidget = static_cast<QWidget*>(pObj);  // 20261031 ZJH 已确认是控件，转成控件指针
             if (pWidget->isWindow()) setTitleBarDark(pWidget, Theme::instance().current() == ThemeKind::Dark);   // 20261022 ZJH 顶层窗口
         }
         return false;   // 20261022 ZJH 不吞事件
@@ -332,19 +341,21 @@ protected:
 
 }  // namespace
 
+// 20261031 ZJH 装一次应用级事件过滤，让之后显示的顶层窗口标题栏跟主题走
 void Theme::installTitleBarFollower() {
     static bool s_bInstalled = false;   // 20261022 ZJH 只装一次（apply 每次切主题都会调）
-    if (s_bInstalled) return;
-    auto* pApp = qobject_cast<QApplication*>(QCoreApplication::instance());
+    if (s_bInstalled) return;           // 20261031 ZJH 装过就不再装
+    auto* pApp = qobject_cast<QApplication*>(QCoreApplication::instance());  // 20261031 ZJH 取应用对象，测试进程里为空
     if (!pApp) return;   // 20261022 ZJH 没有 QApplication（测试进程）：不装
     pApp->installEventFilter(new TitleBarFollower(pApp));   // 20261022 ZJH 以应用为父，随应用析构
-    s_bInstalled = true;
+    s_bInstalled = true;  // 20261031 ZJH 记下已装
 }
 
+// 20261031 ZJH 此刻已显示的顶层窗口按深浅换标题栏
 void Theme::applyTitleBars(bool bDark) {
     if (!qobject_cast<QApplication*>(QCoreApplication::instance())) return;   // 20261022 ZJH 测试进程：没有顶层窗口
     for (QWidget* pTop : QApplication::topLevelWidgets()) {   // 20261022 ZJH 此刻已有的顶层窗口（切主题时开着的对话框跟着变）
-        if (pTop->isVisible()) setTitleBarDark(pTop, bDark);
+        if (pTop->isVisible()) setTitleBarDark(pTop, bDark);  // 20261031 ZJH 只处理看得见的窗口，没显示的到显示时再套
     }
 }
 
@@ -373,8 +384,9 @@ QFont Theme::fontFor(const ThemeTokens& t, FontRole role) {
 // 深浅切换只靠传入不同的 t，这个函数本身对深浅无感知
 // ============================================================================
 
+// 20261031 ZJH 按令牌拼出整份应用样式表，纯函数
 QString Theme::buildStyleSheet(const ThemeTokens& t) {
-    QString str;
+    QString str;  // 20261031 ZJH 逐段往里追加的样式表文本
 
     // ---- QWidget 基底：整个界面默认的底色、文字色，其余控件段都是在此之上叠加差异 ----
     // 20261022 ZJH 界面 P1-a（审核 V1）：这里**不再写 font-family / font-size**。样式表里的字体属性一旦命中控件，
@@ -982,7 +994,7 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "}"
     ).arg(t.nTitleFontPt).arg(t.colorText.name());
 
-    return str;
+    return str;  // 20261031 ZJH 交回拼好的样式表
 }
 
 }

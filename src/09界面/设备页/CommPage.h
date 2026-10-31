@@ -19,24 +19,25 @@
 #include <QVariant>
 #include <QWidget>
 
-class QComboBox;
-class QLabel;
-class QLineEdit;
-class QPlainTextEdit;
-class QPushButton;
-class QScrollArea;
-class QTimer;
-class QTreeWidget;
-class QTreeWidgetItem;
+class QComboBox;  // 20261031 ZJH 前置声明：头里只用指针，实现文件再 include
+class QLabel;     // 20261031 ZJH 前置声明，同上
+class QLineEdit;  // 20261031 ZJH 前置声明，同上
+class QPlainTextEdit;  // 20261031 ZJH 前置声明，同上
+class QPushButton;     // 20261031 ZJH 前置声明，同上
+class QScrollArea;     // 20261031 ZJH 前置声明，同上
+class QTimer;          // 20261031 ZJH 前置声明，同上
+class QTreeWidget;     // 20261031 ZJH 前置声明，同上
+class QTreeWidgetItem;  // 20261031 ZJH 前置声明，同上
 
 namespace quartz::ui {
 
 class InlineBanner;   // 20261028 ZJH P3-e：消息条换成统一的行内横幅（ThemedWidgets.h）
 
+// 20261031 ZJH 设备窗口「通讯」页：左栏实例列表，右栏参数编辑与日志
 class CommPage : public QWidget {
     Q_OBJECT
 public:
-    explicit CommPage(CommHooks hooks, QWidget* pParent = nullptr);
+    explicit CommPage(CommHooks hooks, QWidget* pParent = nullptr);  // 20261031 ZJH hooks 是组合根给的后端钩子，页只通过它读写实例
 
     void refresh();                    // 20261020 ZJH 重读实例与内置条目、重建右栏（选回原来那一项；先交掉防抖中的改动）
     void onInstancesChanged();         // 20261020 ZJH 宿主说实例变了（组合根接）：刷列表与状态，不打断正在编辑的

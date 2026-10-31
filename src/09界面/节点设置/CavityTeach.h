@@ -38,11 +38,11 @@ bool sameCavities(const QVector<CavityPt>& a, const QVector<CavityPt>& b);
 
 // 20260928 ZJH 解析 / 生成穴位 JSON。解析：缺 r / c 的元素不认、坏 JSON 得空；生成：坐标保留两位小数（只为认件，不是测量值）
 QVector<CavityPt> parseCavityJson(const QString& strJson);
-QString cavityJson(const QVector<CavityPt>& vec);
+QString cavityJson(const QVector<CavityPt>& vec);  // 20261031 ZJH 把穴位列表生成 JSON 字符串
 
 // 20260928 ZJH 位姿六元组：正投影（参考系 → 当前图）与求逆。六元组坏（不是 6 个有限数）或不可逆时求逆返回假
 CavityPt applyPose(const QVariantList& lstPose, const CavityPt& pt);
-bool invertPose(const QVariantList& lstPose, QVariantList* pInv);
+bool invertPose(const QVariantList& lstPose, QVariantList* pInv);  // 20261031 ZJH 求位姿的逆，结果写到「pInv」
 // 20260928 ZJH 反投影（R11）：当前图上的位置按 inv(输入基准) 换回参考系。基准缺 / 坏 / 不可逆按单位阵（没有上游基准时就是这样）
 QVector<CavityPt> toReference(const QVector<CavityPt>& vecImage, const QVariantList& lstInputBase);
 

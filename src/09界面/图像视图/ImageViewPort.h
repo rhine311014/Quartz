@@ -15,15 +15,16 @@
 #include <QString>
 #include <functional>
 
-class QWidget;
+class QWidget;  // 20261031 ZJH 前置声明：widget 的返回类型
 
 namespace quartz::ui {
 
-struct RecordView;
+struct RecordView;  // 20261031 ZJH 前置声明：一条运行记录的显示视图
 
+// 20261031 ZJH 工位格图像视图的窄接口，两个引擎各有一个适配器实现
 class ImageViewPort {
 public:
-    virtual ~ImageViewPort() = default;
+    virtual ~ImageViewPort() = default;  // 20261031 ZJH 经基类指针删除时调到派生类析构
 
     // 20260913 ZJH 装进布局用的那个部件。返回裸指针不转移所有权：部件的父子关系由适配器构造时定好
     virtual QWidget* widget() = 0;
@@ -32,8 +33,8 @@ public:
     virtual void clear() = 0;                               // 切到没出过记录的工位时清屏（终审 C2）
     virtual void setNodeFilter(const QString& strNode) = 0; // 空串 = 画全部节点的图元
     virtual void setFrozen(bool bFrozen) = 0;               // 单帧步进
-    virtual bool frozen() const = 0;
-    virtual void fitToWindow() = 0;
+    virtual bool frozen() const = 0;                        // 20261031 ZJH 当前是否冻结在单帧上
+    virtual void fitToWindow() = 0;  // 20261031 ZJH 缩放到整幅图正好装进控件
     virtual abi::FramePtr currentFrame() const = 0;         // 「抓当前帧」与设置窗口取工作图用
     // 20260929 ZJH 工位格读数：设收「整句读数文字」的回调。鼠标在图上报「底图 W×H · x 列 y 行 · 灰度 v」（原图真值），
     // 离开控件 / 落在图外只报尺寸，无图为空串——两个引擎同一写法（pixelReadoutText）。HalconView 转发它现成的 cursorReadout
@@ -45,7 +46,7 @@ public:
     // setPickSink：左键在图上点一下（拖动不算）就回调一次，参数 = 画面那一帧的原图像素（x 列、y 行）；nullptr = 关。再调一次换掉上一个，不叠加。
     // setPickMarker：在图上标出点过的位置（十字 + 小圈，画在叠加之上）；bShow 假 = 去掉。两个引擎同一写法
     virtual void setPickSink(std::function<void(double dX, double dY)> fnSink) = 0;
-    virtual void setPickMarker(bool bShow, double dX, double dY) = 0;
+    virtual void setPickMarker(bool bShow, double dX, double dY) = 0;  // 20261031 ZJH 在原图像素坐标处标出或去掉点选标记
 };
 
 }

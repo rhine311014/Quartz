@@ -6,6 +6,7 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 关于框与版本 chip 共用的一份信息快照，各字段都是显示用的文字
 struct AboutInfo {
     QString strVersion;    // "0.1"（Foundation.h 的 kVersionMajor.kVersionMinor，与 CMake project VERSION 同步）
     QString strGitHash;    // 短哈希（configure 时取，见 BuildInfo.h.in）
@@ -20,7 +21,7 @@ struct AboutInfo {
     QString strRoot;       // 程序根目录（配置 / 方案 / 日志都在它下面）
 };
 
-AboutInfo collectAboutInfo();
+AboutInfo collectAboutInfo();                       // 20261031 ZJH 从版本常量、构建信息、Qt、HALCON 与根目录各取一次，拼成快照
 QString   versionChipText(const AboutInfo& info);   // 「v0.1 · 13e8deb」
 QString   aboutText(const AboutInfo& info);         // 多行正文（关于框显示与「复制」共用同一份）
 

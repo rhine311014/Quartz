@@ -142,8 +142,9 @@ QRect checkPillRect(const QRect& rcCell, const QFontMetrics& fm, const QString& 
     return rc;                                                                // 20261028 ZJH 交回
 }
 
+// 20261031 ZJH 建检查项表：上面区块标题条，下面五列只读表格，接主题与双击改限
 CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
-    auto* pLayout = new QVBoxLayout(this);
+    auto* pLayout = new QVBoxLayout(this);     // 20261031 ZJH 竖排：标题条在上、表格在下
     pLayout->setContentsMargins(0, 0, 0, 0);   // 20260907 ZJH 整块表嵌进右栏 QTabWidget 的「判定」页签，留白交给页签自己的边距，这里不重复留
     pLayout->setSpacing(0);                    // 20261028 ZJH P3-i：标题条与表格之间不留缝（标题条自带下边线）
     // 20261028 ZJH P3-i（设计 §9，原型 A）：生产画面上的检查项面板顶上一条 28 px 区块标题条「检查项」（在面板里面，不另包一层父部件——
@@ -153,6 +154,7 @@ CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
 
     // 20260907 ZJH 5 列起手行数为 0：真正的行数由 rebuild() 按 checkItemRows() 的过滤结果动态调整
     m_pTable = new QTableWidget(0, 5, this);
+    // 20261031 ZJH 五列表头：序号、检查项、实测、合格范围、判定
     m_pTable->setHorizontalHeaderLabels({
         tr("序号"), tr("检查项"), tr("实测"),
         tr("合格范围"), tr("判定")});
@@ -161,7 +163,7 @@ CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
     // 的红/黄底白字——本表只读展示，从不需要"选中"这个交互语义。NoSelection 连点击高亮都不产生，NoFocus 连
     // Tab 焦点框都不会落在表格上，两者一起才能保证点哪一行屏幕都不变
     m_pTable->setSelectionMode(QAbstractItemView::NoSelection);
-    m_pTable->setFocusPolicy(Qt::NoFocus);
+    m_pTable->setFocusPolicy(Qt::NoFocus);  // 20261031 ZJH 不让焦点框落在表格上
     // 20260907 ZJH 评审修复轮 1 I2：原来只有 setStretchLastSection(true)，其余四列吃 QHeaderView 默认列宽
     // 100px，五列合计 500px，超过右栏页签实际可用宽度（分割器 M1 修复后初始约 330px）——表格横向被裁掉两列多，
     // 只剩三列可见（评审截图现象）。改成显式给每列指定 resize mode：序号/实测/合格范围/判定四列内容短且
@@ -172,13 +174,13 @@ CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
     // 主线程每 100 ms 整表重量一次（同 HistoryPanel 实测 200 行 15.6 s 那条，记忆 qt-tablewidget-resize-to-contents-hang）。
     // 改成 Interactive，rebuild 填完量一次（只在行数 / 内容宽度变了时量，见 fitColumns）；「检查项」仍 Stretch 吃剩余（Stretch 不按内容量）
     QHeaderView* pHeader = m_pTable->horizontalHeader();
-    pHeader->setStretchLastSection(false);
+    pHeader->setStretchLastSection(false);                        // 20261031 ZJH 最后一列不自动拉伸，改由检查项列吃剩余
     pHeader->setSectionResizeMode(0, QHeaderView::Interactive);   // 序号（20261029 ZJH 填完量一次）
     pHeader->setSectionResizeMode(1, QHeaderView::Stretch);       // 检查项吃掉剩余宽度
     pHeader->setSectionResizeMode(2, QHeaderView::Interactive);   // 实测（20261029 ZJH 填完量一次）
     pHeader->setSectionResizeMode(3, QHeaderView::Interactive);   // 合格范围（20261029 ZJH 填完量一次）
     pHeader->setSectionResizeMode(4, QHeaderView::Interactive);   // 判定（20261029 ZJH 填完量一次）
-    m_pTable->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_pTable->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);  // 20261031 ZJH 永久关掉横向滚动条，溢出就是布局出错了
     m_pTable->verticalHeader()->setVisible(false);                  // 20260907 ZJH 不需要行号列，省出横向空间给正文
     m_pTable->verticalHeader()->setDefaultSectionSize(28);          // 20260907 ZJH 简报硬指标：行高 28
     // 20261028 ZJH P3-e（原型 A）：判定列胶囊 + 首格左侧色条由委托画（委托归表格所有，随表格析构）
@@ -193,11 +195,11 @@ CheckItemTable::CheckItemTable(QWidget* pParent) : QWidget(pParent) {
     // 20260915 ZJH M8-T2（U-17）：双击一行 → 喊出那条检查项。NoSelection/NoFocus 不影响 cellDoubleClicked（它来自
     // mouseDoubleClickEvent 的 index 命中，与选中态无关）。失败节点行 nItemIndex 是 -1，不发——没有检查项可改
     connect(m_pTable, &QTableWidget::cellDoubleClicked, this, [this](int nRow, int) {
-        if (!m_bLimitEditable) return;
-        if (nRow < 0 || nRow >= m_vecRows.size()) return;
-        const int nItem = m_vecRows[nRow].nItemIndex;
-        if (nItem < 0 || nItem >= m_vecItems.size()) return;
-        emit limitEditRequested(m_vecItems[nItem]);
+        if (!m_bLimitEditable) return;  // 20261031 ZJH 窗口没开放改限：不响应
+        if (nRow < 0 || nRow >= m_vecRows.size()) return;  // 20261031 ZJH 行号越界：不响应
+        const int nItem = m_vecRows[nRow].nItemIndex;      // 20261031 ZJH 这一行对应输入表里的原始下标
+        if (nItem < 0 || nItem >= m_vecItems.size()) return;  // 20261031 ZJH 失败节点行（-1）或下标越界：没有检查项可改
+        emit limitEditRequested(m_vecItems[nItem]);           // 20261031 ZJH 喊出这条检查项，由窗口去弹改限框
     });
 }
 
@@ -206,28 +208,32 @@ void CheckItemTable::setHeaderShown(bool bShown) {   // 20261028 ZJH bShown：�
     m_pHeader->setVisible(bShown);   // 20261028 ZJH 藏起来不占高度
 }
 
+// 20261031 ZJH 开关双击改限入口，变了才重摆
 void CheckItemTable::setLimitEditable(bool bOn) {
-    if (m_bLimitEditable == bOn) return;
-    m_bLimitEditable = bOn;
+    if (m_bLimitEditable == bOn) return;  // 20261031 ZJH 没变不重摆
+    m_bLimitEditable = bOn;               // 20261031 ZJH 记下新开关
     rebuild();   // 「合格范围」列的 tooltip 随之出现/消失
 }
 
+// 20261031 ZJH 一次给齐本轮检查项与失败节点原因（全量快照），整表重摆
 void CheckItemTable::setContent(const QVector<abi::CheckItem>& vecItems, const QVector<NodeError>& vecErrors) {
     // 20260907 ZJH 与旧版检查项表同一约定：调用方（节流器）每次给的是全量快照不是增量，整份存下来，
     // rebuild() 里按当前过滤器与 checkItemRows() 重新格式化一遍
     // 20260914 ZJH M0-T2（U-07）：失败原因从前只到内核就断了（NodeReport::strErr），界面上只剩一个红点、
     // 看不到"为什么"，现场只能去翻日志文件。两份快照一起换、只重建一次表
     m_vecItems = vecItems;
-    m_vecNodeErrors = vecErrors;
-    rebuild();
+    m_vecNodeErrors = vecErrors;  // 20261031 ZJH 本轮失败节点原因
+    rebuild();                    // 20261031 ZJH 按新快照重摆
 }
 
+// 20261031 ZJH 换节点过滤，变了才重摆
 void CheckItemTable::setNodeFilter(const QString& strNode) {
     if (m_strNodeFilter == strNode) return;   // 20260907 ZJH 没变化就不用重建
-    m_strNodeFilter = strNode;
-    rebuild();
+    m_strNodeFilter = strNode;                // 20261031 ZJH 记下新过滤名
+    rebuild();  // 20261031 ZJH 按新过滤重摆
 }
 
+// 20261031 ZJH 按快照与过滤重新出行，逐格写字并记行状态，委托据此画胶囊与色条
 void CheckItemTable::rebuild() {
     // 20260907 ZJH 唯一的格式化入口：序号/范围/缺值破折号这些格式规则全在 checkItemRows()（Task 2），本类
     // 只管拿到手的五列文本往表格里摆、按 state 上色，不再自己拼数值字符串（这是与旧版检查项表的关键差异）
@@ -236,14 +242,14 @@ void CheckItemTable::rebuild() {
     // 20260929 ZJH 一个根因一行红：两段合成改由 checkTableRows 一处出（跑成了的节点原因挂到它解释的那一行、连带的缺值项收进同一行）
     QVector<CheckItemRow> vecRows = checkTableRows(m_vecItems, m_vecNodeErrors, m_strNodeFilter);
     m_vecRows = vecRows;   // 20260915 ZJH M8-T2：留一份，双击时按行号找回检查项
-    const ThemeTokens& t = Theme::instance().tokens();
+    const ThemeTokens& t = Theme::instance().tokens();  // 20261031 ZJH 当前主题的颜色令牌
     // 20261029 ZJH 审核 A7-5：逐格写字期间不重画（填完在 fitColumns 里量一次列宽、再放开）
     m_pTable->setUpdatesEnabled(false);
 
     // 20260907 ZJH 行数变化才 setRowCount，行数不变时复用已有 QTableWidgetItem 只改文字/底色——理由与
     // 旧版检查项表同款：几十行 × 5 列每 100 ms 整表重建的分配成本没必要付
     if (m_pTable->rowCount() != vecRows.size()) {
-        m_pTable->setRowCount(static_cast<int>(vecRows.size()));
+        m_pTable->setRowCount(static_cast<int>(vecRows.size()));  // 20261031 ZJH 行数变了才改行数，格子尽量复用
     }
 
     // 20261028 ZJH P3-e（原型 A，审核 V8）：整行淡化底色（NG 淡红、缺值更淡的红、提示淡琥珀）整段删掉——一张表半屏是红底、
@@ -253,24 +259,24 @@ void CheckItemTable::rebuild() {
     // QTableWidget 默认色），避免以后某个选中态/焦点态的 QSS 规则改了前景色而这张表没跟着变
     // 20261028 ZJH P3-e：第四个参数从「行底画刷」换成行状态（记进格子，委托按它画首格色条）
     auto setCell = [this, &t](int nRow, int nCol, const QString& strText, CheckRowState eState) {
-        QTableWidgetItem* pCell = m_pTable->item(nRow, nCol);
-        if (!pCell) {
-            pCell = new QTableWidgetItem();
-            m_pTable->setItem(nRow, nCol, pCell);
+        QTableWidgetItem* pCell = m_pTable->item(nRow, nCol);  // 20261031 ZJH 这一格已有的单元格
+        if (!pCell) {  // 20261031 ZJH 没有就新建
+            pCell = new QTableWidgetItem();                    // 20261031 ZJH 新建空单元格
+            m_pTable->setItem(nRow, nCol, pCell);              // 20261031 ZJH 放进表格
         }
-        pCell->setText(strText);
+        pCell->setText(strText);          // 20261031 ZJH 写文字
         pCell->setBackground(QBrush());   // 20261028 ZJH P3-e：不涂行底（显式清空：复用的格子可能来自老版本涂过的那一轮——同旧版的老教训）
         pCell->setData(kRoleRowState, static_cast<int>(eState));   // 20261028 ZJH P3-e：行状态（首格色条）
         pCell->setData(kRolePill, static_cast<int>(CheckPill::None));   // 20261028 ZJH P3-e：缺省不是胶囊格（判定格下面单独改）
-        pCell->setForeground(QBrush(t.colorText));
+        pCell->setForeground(QBrush(t.colorText));                      // 20261031 ZJH 前景色每次显式写主题文字色
         // 20260914 ZJH 同一份文字挂成 tooltip：第 1 列是 Stretch 列，放不下时 Qt 用省略号收尾，被截掉的
         // 部分只有鼠标停上去才看得到。失败行的原因与长检查项名都靠这一条兜底（短文本 tooltip 与正文
         // 一模一样，不产生额外噪音）。其余四列内容定长不会被截，不挂
         if (nCol == 1) pCell->setToolTip(strText);
     };
 
-    for (int i = 0; i < vecRows.size(); ++i) {
-        const CheckItemRow& row = vecRows[i];
+    for (int i = 0; i < vecRows.size(); ++i) {    // 20261031 ZJH 逐行写五列
+        const CheckItemRow& row = vecRows[i];     // 20261031 ZJH 这一行的显示数据
         // 20261028 ZJH P3-e：原来这里按状态四选一挑整行底色画刷；现在每格只记行状态（setCell 里），颜色交给委托
         setCell(i, 0, row.strIndex, row.state);   // 20261028 ZJH 序号
         setCell(i, 1, row.strName, row.state);    // 20261028 ZJH 检查项名
@@ -278,9 +284,9 @@ void CheckItemTable::rebuild() {
         // 20260929 ZJH 一个根因一行红：每次都写（空也写）——单元格是复用的，原先只在有提示时写，上一轮那行的提示会留在换了内容的行上；
         // 节点行（下标 -1）的全文就在名字里，省略号截掉的部分悬停看全
         QString strCellTip;
-        if (!row.strTip.isEmpty()) strCellTip = row.strName + tr("：") + row.strTip;
-        else if (row.nItemIndex < 0) strCellTip = row.strName;
-        m_pTable->item(i, 1)->setToolTip(strCellTip);
+        if (!row.strTip.isEmpty()) strCellTip = row.strName + tr("：") + row.strTip;  // 20261031 ZJH 有补充提示：名字加原因
+        else if (row.nItemIndex < 0) strCellTip = row.strName;                       // 20261031 ZJH 失败节点行：全文就是名字
+        m_pTable->item(i, 1)->setToolTip(strCellTip);  // 20261031 ZJH 每次都写，空也写，清掉复用格子上一轮的提示
         setCell(i, 2, row.strValue, row.state);     // 20261028 ZJH 实测值
         setCell(i, 3, row.strRange, row.state);     // 20261028 ZJH 合格范围
         const CheckPill ePill = checkPillOf(row);   // 20261028 ZJH P3-e：判定格画不画胶囊、画哪一种

@@ -17,10 +17,10 @@ namespace quartz::ui {
 // （trigger.mode 字段，StationDef::fromJson/toJson 直接拿它转到/来自枚举，即 Station.cpp 的 triggerModeName / triggerModeFromName），改了英文名
 // 等于改了文件格式，旧方案文件会读不回来
 inline QString triggerModeText(vision::TriggerMode mode) {
-    if (mode == vision::TriggerMode::Continuous) return QCoreApplication::translate("quartz::ui::TriggerModeText", "连续");
-    if (mode == vision::TriggerMode::Hardware)   return QCoreApplication::translate("quartz::ui::TriggerModeText", "硬触发");
-    if (mode == vision::TriggerMode::Software)   return QCoreApplication::translate("quartz::ui::TriggerModeText", "软触发");
-    if (mode == vision::TriggerMode::Comm)       return QCoreApplication::translate("quartz::ui::TriggerModeText", "通信");
+    if (mode == vision::TriggerMode::Continuous) return QCoreApplication::translate("quartz::ui::TriggerModeText", "连续");  // 20261031 ZJH 连续采集
+    if (mode == vision::TriggerMode::Hardware)   return QCoreApplication::translate("quartz::ui::TriggerModeText", "硬触发");     // 20261031 ZJH 外部硬件信号触发
+    if (mode == vision::TriggerMode::Software)   return QCoreApplication::translate("quartz::ui::TriggerModeText", "软触发");     // 20261031 ZJH 软件命令触发
+    if (mode == vision::TriggerMode::Comm)       return QCoreApplication::translate("quartz::ui::TriggerModeText", "通信");      // 20261031 ZJH 通讯报文触发
     if (mode == vision::TriggerMode::Io)         return QCoreApplication::translate("quartz::ui::TriggerModeText", "IO 触发");   // 20260929 ZJH M9 C6b
     if (mode == vision::TriggerMode::HwSync)     return QCoreApplication::translate("quartz::ui::TriggerModeText", "硬触发同步");   // 20261013 ZJH Q10a-T4
     return QString::fromLatin1(vision::triggerModeName(mode));   // 未知：原样回退英文，不猜一个可能更误导人的中文词

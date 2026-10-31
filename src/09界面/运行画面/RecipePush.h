@@ -24,20 +24,20 @@ namespace quartz::ui {
 
 // 20260926 ZJH 要推的一项：来自对比表里勾选的行（值 = A，正在跑那份的现值）
 struct PushItem {
-    QString  strStation, strNode, strType, strKey, strLabel;
-    QVariant varValue;
+    QString  strStation, strNode, strType, strKey, strLabel;  // 20261031 ZJH 来源位置、算子类型、参数键与中文名
+    QVariant varValue;  // 20261031 ZJH 要写的值，取正在跑那份的现值
 };
 
 // 20260926 ZJH 对一份目标配方真正会写的一处改动
 struct PushChange {
-    QString  strStation, strNode, strKey, strLabel;
+    QString  strStation, strNode, strKey, strLabel;  // 20261031 ZJH 改在哪个工位、节点、键，及中文名
     QVariant varOld, varNew;   // varOld 无效 = 配方里原先没写这个键（按规格缺省跑）
     QString  strNote;          // 非空 = 超出范围、已按规格钳到 varNew
 };
 
 // 20260926 ZJH 一份目标配方的写入计划
 struct PushPlan {
-    QString             strRecipeName, strPath;
+    QString             strRecipeName, strPath;  // 20261031 ZJH 目标配方的名字与文件路径
     QVector<PushChange> vecChanges;   // 会改的（原值与新值不同的）
     QStringList         lstSkipped;   // 没写的与原因（配方没设定过这个节点 / 规格拒绝 / 算子未注册）
 };

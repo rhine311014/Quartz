@@ -13,9 +13,9 @@ namespace quartz::ui {
 
 // 20260928 ZJH 一个检查项（第一级下拉的一项）
 struct SpcItemGroup {
-    QString      strStation;
-    QString      strNode;
-    QString      strItem;
+    QString      strStation;    // 20261031 ZJH 工位名，分组键之一
+    QString      strNode;       // 20261031 ZJH 节点名，分组键之一
+    QString      strItem;       // 20261031 ZJH 检查项名，原文，分组键之一
     QVector<int> vecCavities;   // 这一项有的序列的穴位号，升序；不分穴的那条记 -1（排在最前）
     bool isCavity() const { return !vecCavities.isEmpty() && vecCavities.last() >= 0; }   // 有分穴的序列
 };
@@ -31,13 +31,13 @@ QString spcRulesText(quint32 nRules);
 
 // 20260928 ZJH 各穴对比表的一行
 struct SpcCavityRow {
-    int     nCavity = -1;
+    int     nCavity = -1;          // 20261031 ZJH 穴位号，-1 表示不分穴
     int     n = 0;                 // 缓冲里的点数
     double  dMean = 0.0;           // 当前整体均值（n = 0 时无意义）
     bool    bHasSigma = false;     // 基线冻结后才有组内 σ
-    double  dSigma = 0.0;
-    bool    bHasCpk = false;
-    double  dCpk = 0.0;
+    double  dSigma = 0.0;          // 20261031 ZJH 组内 σ̂，bHasSigma 为假时不显示
+    bool    bHasCpk = false;       // 20261031 ZJH 能算出 Cpk 才为真
+    double  dCpk = 0.0;            // 20261031 ZJH Cpk 值，bHasCpk 为假时不显示
     quint32 nActiveRules = 0;      // 眼下成立的判异规则
     bool    bWorst = false;        // Cpk 最低的那一穴
     bool    bFlatBaseline = false; // 20261029 ZJH 审核 P3b2：点数够了但全同值（σ̂ = 0，不冻结、接着攒）——对比表在判异列写明「基线没有波动，暂不判异」

@@ -9,27 +9,28 @@
 #include <QWidget>
 #include <functional>   // 20261021 ZJH Q17-P1：提示区的动作按钮
 
-class QComboBox;
-class QLabel;
-class QPushButton;
-class QTimer;
+class QComboBox;        // 20261031 ZJH 前置声明，工位下拉
+class QLabel;           // 20261031 ZJH 前置声明，产品名与芯片
+class QPushButton;      // 20261031 ZJH 前置声明，各动作按钮
+class QTimer;        // 20261031 ZJH 前置声明，提示区自清计时器
 class QToolButton;   // 20261021 ZJH Q17-P1：提示区动作按钮
 
 namespace quartz::ui {
 
 class ElidedChip;   // 20260930 ZJH 提示区改用会让路的 chip（见 m_pHint）
 
+// 20261031 ZJH 流程编辑器顶栏：方案名、工位下拉、动作按钮与提示区，只摆部件和转发信号
 class EditorToolBar : public QWidget {
     Q_OBJECT
 public:
-    explicit EditorToolBar(QWidget* pParent = nullptr);
+    explicit EditorToolBar(QWidget* pParent = nullptr);  // 20261031 ZJH 构造时摆好全部部件并按当前主题上色
 
     // 20260907 ZJH 工位下拉；单工位时禁用（简报原话——只有一个选项的下拉点了也换不出别的工位，禁用比留着
     // 一个"看起来能点、点了却什么都不会发生"的控件更诚实，同 TopBar::setRunControlAvailable 的既有取舍思路）。
     // 清空重建期间信号阻塞，重建完成后若非空显式补发一次 stationChanged（首项）——做法与 RailBar::setStations
     // 对首项的处理一致：调用方须先连好 stationChanged 再调本方法，否则这一次补发会被错过
     void setStations(const QStringList& lstStations);
-    QString currentStation() const;
+    QString currentStation() const;  // 20261031 ZJH 下拉当前选中的工位名
     // 20261007 ZJH P1-收尾 B7：方案换过（换型 / BV 导入 / 增删工位）之后重填工位表并定位到 strSelect，**不**发 stationChanged——
     // 与 setStations 的差别就在这：那个是构造时用的，重建完补发一次首项；这里是宿主已经决定好看哪个工位，只把下拉掰过去
     void replaceStations(const QStringList& lstStations, const QString& strSelect);
@@ -112,13 +113,13 @@ public:
     void setPrecisionEntry(bool bVisible);
 
 signals:
-    void stationChanged(const QString& strStation);
+    void stationChanged(const QString& strStation);  // 20261031 ZJH 用户在下拉里换了工位、或 setStations 补发首项时发，带工位名
     // 20260914 ZJH M1-T3（学基恩士 K3）：「添加工具」——按目的选工具的对话框入口。工具箱树照旧可拖，
     // 这颗按钮是给不知道该拖哪个的人用的
     void addToolClicked();
-    void trialRunClicked();
-    void saveClicked();
-    void themeClicked();
+    void trialRunClicked();                 // 20261031 ZJH 点「试跑一帧」或按快捷键时发
+    void saveClicked();                     // 20261031 ZJH 点「保存」或按快捷键时发
+    void themeClicked();                    // 20261031 ZJH 点「主题」按钮时发，是否切换由宿主决定
     void liveToggleRequested(bool bWant);   // 20260927 ZJH ③ P3：用户点了「试跑真发」：想打开（真）/ 想关闭（假）
     void newAssemblyRequested();            // 20261011 ZJH Q2e-T6：用户点了「＋ 新建装配工位」/「装配向导：<名>」
     void precisionCheckRequested();         // 20261012 ZJH Q6-T7：用户点了「精度体检」
@@ -136,21 +137,21 @@ private:
     // 公开方法"，但修复轮 1（M3）已经把 setSolutionName 补上了（见上方公开区），FlowEditController 构造时就会调它。
     // 与代码脱节的旧措辞在此订正：本 chip 现在由 setSolutionName 填写，占位文案只在没人调过它时才看得到
     ElidedChip*  m_pSolutionChip = nullptr;   // 20261011 ZJH Q2c 评审 F19：方案名长度不可控（还带「（已保护）」）——会让路，不撑宽窗口
-    QComboBox*   m_pStations     = nullptr;
+    QComboBox*   m_pStations     = nullptr;   // 20261031 ZJH 工位下拉
     // 20260907 ZJH 外部（FlowEditController）最近一次 setStationEnabled 的意愿；与「工位数 > 1」取与才是下拉的
     // 真实可用性。缺省真：没人调过 setStationEnabled 时行为与本方法加进来之前完全一致
     bool         m_bStationUserEnabled = true;
     QPushButton* m_pBtnNewAsm    = nullptr;   // 20261011 ZJH Q2e-T6：工位下拉旁「＋ 新建装配工位」（缺省藏）
     QPushButton* m_pBtnPrecision = nullptr;   // 20261012 ZJH Q6-T7：「精度体检」入口（缺省藏）
     QPushButton* m_pBtnAddTool   = nullptr;   // 20260914 ZJH M1-T3：「添加工具」，摆在「试跑一帧」左边
-    QPushButton* m_pBtnTrial     = nullptr;
-    QPushButton* m_pBtnSave      = nullptr;
-    QPushButton* m_pBtnTheme     = nullptr;
+    QPushButton* m_pBtnTrial     = nullptr;   // 20261031 ZJH 「试跑一帧」按钮
+    QPushButton* m_pBtnSave      = nullptr;   // 20261031 ZJH 「保存」按钮
+    QPushButton* m_pBtnTheme     = nullptr;   // 20261031 ZJH 「主题」按钮，嵌入主窗口时藏起
     ElidedChip*  m_pHint         = nullptr;   // 20260930 ZJH 提示区：住在工位下拉与按钮之间吃伸缩空间，长句省略，不撑宽工具条
     QTimer*      m_pHintTimer    = nullptr;   // 提示区 5 秒自清（单次触发）
     QToolButton* m_pHintAction = nullptr;   // 20261021 ZJH Q17-P1：提示区右边的动作按钮（没有动作时藏着）
     std::function<void()> m_fnHintAction;         // 20261021 ZJH Q17-P1：动作
-    bool         m_bHintError    = false;
+    bool         m_bHintError    = false;   // 20261031 ZJH 当前提示是否按错误色显示
     bool         m_bHintSticky   = false;   // 20260926 ZJH R16：当前提示是 sticky 版写的（见 hintSticky）
     QPushButton* m_pBtnLive      = nullptr;   // 20260927 ZJH ③ P3：「试跑真发」开关（可按下，按下态只由 setLiveState 改）
     QLabel*      m_pLiveChip     = nullptr;   // 20260927 ZJH ③ P3：开着时的红色芯片（ElidedChip，这里只存基类指针）

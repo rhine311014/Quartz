@@ -13,18 +13,19 @@
 #include <QVector>
 #include <QWidget>
 
-class QDoubleSpinBox;
-class QGridLayout;
-class QLabel;
-class QPushButton;
-class QTimer;
+class QDoubleSpinBox;  // 20261031 ZJH 前置声明：曝光与增益数值框
+class QGridLayout;     // 20261031 ZJH 前置声明：各行的网格布局
+class QLabel;          // 20261031 ZJH 前置声明：标签与页脚
+class QPushButton;     // 20261031 ZJH 前置声明：「去标定」按钮
+class QTimer;          // 20261031 ZJH 前置声明：停手计时器
 
 namespace quartz::vision {
-class Solution;
+class Solution;        // 20261031 ZJH 前置声明：只读方案里的相机参数
 }
 
 namespace quartz::ui {
 
+// 20261031 ZJH 图像源页的相机区：每台相机一行曝光与增益，加像素当量与图像源读哪台
 class SourceCameraPanel : public QWidget {
     Q_OBJECT
 public:

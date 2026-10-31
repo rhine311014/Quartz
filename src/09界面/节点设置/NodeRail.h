@@ -14,14 +14,15 @@
 #include <QStringList>
 #include <QWidget>
 
-class QListWidget;
+class QListWidget;  // 20261031 ZJH 前置声明，头文件里只用到指针
 
 namespace quartz::ui {
 
+// 20261031 ZJH 节点设置窗口左侧的节点栏，只摆节点与转发点选
 class NodeRail : public QWidget {
     Q_OBJECT
 public:
-    explicit NodeRail(QWidget* pParent = nullptr);
+    explicit NodeRail(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建标题与列表并接好点选信号
 
     // 20260921 ZJH 重摆整条链。strCurrent 是此刻在调的那个节点（选中它）。
     // 重摆期间内部会挡住 currentRowChanged：不挡的话，一次刷新会被当成"用户点了一下"，
@@ -37,7 +38,7 @@ signals:
     void nodePicked(const QString& strNode);   // 用户点了某个节点；重摆期间不发
 
 private:
-    QListWidget* m_pList   = nullptr;
+    QListWidget* m_pList   = nullptr;  // 20261031 ZJH 节点列表控件，由本部件持有
     bool         m_bFilling = false;   // 重摆期间置位，currentRowChanged 一律早退
 };
 

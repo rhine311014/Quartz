@@ -20,19 +20,20 @@
 #include <QWidget>
 #include <functional>
 
-class QCheckBox;
-class QDoubleSpinBox;
-class QLabel;
-class QPushButton;
+class QCheckBox;  // 20261031 ZJH 「跟随」与「显示」两个勾选框
+class QDoubleSpinBox;  // 20261031 ZJH 摆放与机械手范围的数值框
+class QLabel;          // 20261031 ZJH 状态行、说明等文字
+class QPushButton;     // 20261031 ZJH 「导入 DXF…」「清除」「适配」按钮
 
 namespace quartz::ui {
 
-class AsmMachineView;
-class ElidedChip;
+class AsmMachineView;  // 20261031 ZJH 示意视图（自画机台系）
+class ElidedChip;      // 20261031 ZJH 会让路的摘要 / 悬停坐标 / 文件名
 
+// 20261031 ZJH 阶段板的机台页：左示意、右设置栏，改了就经钩子写方案
 class AsmMachinePanel : public QWidget {
 public:
-    explicit AsmMachinePanel(QWidget* pParent = nullptr);
+    explicit AsmMachinePanel(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：搭示意与设置栏，接各控件的改动
 
     void setHooks(const AssemblyHooks& hooks);                                      // 20261012 ZJH 换钩子（阶段板转交）
     void setStation(const QString& strStation, const assembly::AssemblyDef& def);   // 20261012 ZJH 换工位：设置栏按定义回填、在屏上就立刻取一次示意

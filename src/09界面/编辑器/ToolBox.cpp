@@ -29,46 +29,50 @@ namespace quartz::ui {
 // 把它当子部件持有。列宽/表头/图标尺寸等在 ToolBox 构造函数里统一设置，本类只管拖拽这一件事
 class ToolBoxTree : public QTreeWidget {
 public:
-    explicit ToolBoxTree(QWidget* pParent = nullptr) : QTreeWidget(pParent) {}
+    explicit ToolBoxTree(QWidget* pParent = nullptr) : QTreeWidget(pParent) {}  // 20261031 ZJH 只转交父对象，其余设置由 ToolBox 构造时统一做
     std::function<void(QTreeWidgetItem*)> fnActivate;   // 20261011 ZJH Q2b-T4：回车 / 空格在工具项上 = 加进流程（ToolBox 装上）
 
 protected:
     // 20261011 ZJH Q2b-T4（MERLIC：选中后按 Enter 或空格插到焦点工具下方）：回车 / 空格交给 ToolBox；其余键照旧（方向键走树）
     void keyPressEvent(QKeyEvent* pEvent) override {
+        // 20261031 ZJH 回车、小键盘回车与空格都算「加进流程」
         const bool bActivateKey = pEvent->key() == Qt::Key_Return || pEvent->key() == Qt::Key_Enter || pEvent->key() == Qt::Key_Space;
+        // 20261031 ZJH 当前项是工具项（类别项没有类型名）且宿主装了回调
         if (bActivateKey && currentItem() && !currentItem()->data(0, Qt::UserRole).toString().isEmpty() && fnActivate) {
-            fnActivate(currentItem());
-            pEvent->accept();
-            return;
+            fnActivate(currentItem());  // 20261031 ZJH 交给 ToolBox 加进流程
+            pEvent->accept();           // 20261031 ZJH 吃掉按键，树不再处理
+            return;                     // 20261031 ZJH 不再交给基类
         }
-        QTreeWidget::keyPressEvent(pEvent);
+        QTreeWidget::keyPressEvent(pEvent);  // 20261031 ZJH 其余按键照旧（方向键在树里移动）
     }
 
     // 20260907 ZJH 只对二级（工具）项生效：一级类别项从不 setData(0, Qt::UserRole, ...)，取到的是无效
     // QVariant，toString() 退化成空串——用这一点区分"这是类别项还是工具项"，不需要另外维护一个标志位
     QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override {
-        if (items.isEmpty()) return nullptr;
-        const QString strType = items.first()->data(0, Qt::UserRole).toString();
+        if (items.isEmpty()) return nullptr;     // 20261031 ZJH 没有选中项：不产生拖拽数据
+        const QString strType = items.first()->data(0, Qt::UserRole).toString();  // 20261031 ZJH 取第一项的类型名，类别项取到空串
         if (strType.isEmpty()) return nullptr;   // 类别项（一级）：没有类型名，不允许拖出去
-        auto* pMimeData = new QMimeData();
+        auto* pMimeData = new QMimeData();       // 20261031 ZJH 拖拽数据对象，挂到拖拽对象上之后由拖拽对象负责释放
         // 20260907 ZJH MIME 类型与负载编码跟 FlowCanvas::dropEvent 严格对称（那边用
         // QString::fromUtf8 解码），两边共享同一个常量字面量，不会因为拼错一个字符而"拖不进去且毫无提示"
         pMimeData->setData(QLatin1String(FlowCanvas::kMimeToolType), strType.toUtf8());
-        return pMimeData;
+        return pMimeData;  // 20261031 ZJH 返回装好类型名的拖拽数据
     }
 
+    // 20261031 ZJH 开始拖拽：固定按拷贝动作拖出当前选中的工具
     void startDrag(Qt::DropActions supportedActions) override {
         Q_UNUSED(supportedActions);   // 20260907 ZJH 简报明确 startDrag 固定用 Qt::CopyAction，不采纳调用方建议的动作集合
-        const QList<QTreeWidgetItem*> items = selectedItems();
-        if (items.isEmpty()) return;
-        QMimeData* pMimeData = mimeData(items);
+        const QList<QTreeWidgetItem*> items = selectedItems();  // 20261031 ZJH 当前选中的项
+        if (items.isEmpty()) return;  // 20261031 ZJH 没选中就不拖
+        QMimeData* pMimeData = mimeData(items);                 // 20261031 ZJH 按选中项生成拖拽数据
         if (!pMimeData) return;   // 当前选中的是类别项：mimeData() 已经判过，这次拖拽直接放弃
-        auto* pDrag = new QDrag(this);
-        pDrag->setMimeData(pMimeData);
-        pDrag->exec(Qt::CopyAction);
+        auto* pDrag = new QDrag(this);  // 20261031 ZJH 拖拽对象，父对象是树
+        pDrag->setMimeData(pMimeData);  // 20261031 ZJH 交出拖拽数据
+        pDrag->exec(Qt::CopyAction);    // 20261031 ZJH 阻塞到松手为止，只允许拷贝
     }
 };
 
+// 20261031 ZJH 构造：标题条在上，下面是搜索框与工具树
 ToolBox::ToolBox(QWidget* pParent) : QWidget(pParent) {
     // 20261028 ZJH P3-i（设计 §9，用户选原型 A「要标题条」）：顶上一条 28 px「工具库」标题条贴边，搜索框与树另起一层留 4 px 边
     auto* pOuter = new QVBoxLayout(this);   // 20261028 ZJH 外层：标题条 + 内容，不留边、不留缝
@@ -81,55 +85,61 @@ ToolBox::ToolBox(QWidget* pParent) : QWidget(pParent) {
     pLayout->setSpacing(uiTokens().nSpace1);                           // 20261028 ZJH P3-i：搜索框与树之间 4 px（刻度令牌）
     pOuter->addLayout(pLayout, 1);   // 20261028 ZJH 内容层吃掉其余高度
 
-    m_pSearch = new QLineEdit(this);
-    m_pSearch->setPlaceholderText(tr("搜索工具…"));
-    pLayout->addWidget(m_pSearch);
-    connect(m_pSearch, &QLineEdit::textChanged, this, &ToolBox::applyFilter);
+    m_pSearch = new QLineEdit(this);  // 20261031 ZJH 搜索框
+    m_pSearch->setPlaceholderText(tr("搜索工具…"));  // 20261031 ZJH 空时的灰色提示字
+    pLayout->addWidget(m_pSearch);               // 20261031 ZJH 搜索框在内容层最上面
+    connect(m_pSearch, &QLineEdit::textChanged, this, &ToolBox::applyFilter);  // 20261031 ZJH 每改一个字就重新过滤
 
-    m_pTree = new ToolBoxTree(this);
-    m_pTree->setHeaderHidden(true);
-    m_pTree->setDragEnabled(true);
+    m_pTree = new ToolBoxTree(this);             // 20261031 ZJH 工具树
+    m_pTree->setHeaderHidden(true);              // 20261031 ZJH 不要列标题
+    m_pTree->setDragEnabled(true);               // 20261031 ZJH 允许从树里拖出工具项
     m_pTree->setDragDropMode(QAbstractItemView::DragOnly);   // 简报：只拖出，不接受拖入（本控件不是拖放目标）
     // 20261028 ZJH P3-z（设计 §2，原型 A）：图标只挂在类别行上（彩底方块 + 白色线性图标），18 逻辑像素（原型 .catico 18 px 色块压 12 px 图标；
     // 16 px 时图标只剩 11 px、线宽不到 1 px 发虚）；图标引擎按缩放比渲染、不发糊。原来是工具行上 12 px 的类别色点（同 RailBar 的既有约定：与 dotIcon() 画布尺寸一致）
     m_pTree->setIconSize(QSize(18, 18));   // 20261028 ZJH 类别色块 18 × 18 逻辑像素
-    pLayout->addWidget(m_pTree, 1);
+    pLayout->addWidget(m_pTree, 1);        // 20261031 ZJH 树占满剩余高度
     // 20261011 ZJH Q2b-T4：双击 / 回车 / 空格工具项 = 加进流程（插到选中工具下方，由编辑器决定插哪）
     m_pTree->fnActivate = [this](QTreeWidgetItem* pItem) { activateItem(pItem); };
-    connect(m_pTree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* pItem, int) { activateItem(pItem); });
+    connect(m_pTree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* pItem, int) { activateItem(pItem); });  // 20261031 ZJH 双击工具项也加进流程
 
-    rebuildTree();
+    rebuildTree();  // 20261031 ZJH 按目录填树
 }
 
+// 20261031 ZJH 工具项被激活：发出类型名与显示名，类别项不响应
 void ToolBox::activateItem(QTreeWidgetItem* pItem) {
-    if (!pItem) return;
+    if (!pItem) return;  // 20261031 ZJH 空项不处理
     const QString strType = pItem->data(0, Qt::UserRole).toString();   // 20261011 ZJH 类别项没有类型名
-    if (strType.isEmpty()) return;
+    if (strType.isEmpty()) return;  // 20261031 ZJH 类别项：不发
     emit toolActivated(strType, ToolCatalog::info(strType).strDisplay);  // 20261011 ZJH 显示名从目录取（同拖放）
 }
 
+// 20261031 ZJH 按类型名找到工具项并激活它，找不到返回假
 bool ToolBox::activateTool(const QString& strType) {
     // 20261011 ZJH 用例：找到这个工具项，走与双击同一条路
     for (int i = 0; i < m_pTree->topLevelItemCount(); ++i) {
-        QTreeWidgetItem* pCat = m_pTree->topLevelItem(i);
+        QTreeWidgetItem* pCat = m_pTree->topLevelItem(i);  // 20261031 ZJH 第 i 个类别项
+        // 20261031 ZJH 在这个类别下逐个工具项比类型名
         for (int k = 0; k < pCat->childCount(); ++k) {
+            // 20261031 ZJH 类型名对上了
             if (pCat->child(k)->data(0, Qt::UserRole).toString() == strType) {
-                activateItem(pCat->child(k));
-                return true;
+                activateItem(pCat->child(k));              // 20261031 ZJH 走与双击同一条路
+                return true;  // 20261031 ZJH 找到并已激活
             }
         }
     }
     return false;   // 20261011 ZJH 树里没有（藏着或没登记）
 }
 
+// 20261031 ZJH 切换是否显示缺省隐藏的工具
 void ToolBox::setHiddenTypesShown(bool bShown) {
     if (m_bShowHidden == bShown) return;   // 20260907 ZJH 值未变化：不必重建一遍树，避免无意义地丢弃当前展开/滚动状态
-    m_bShowHidden = bShown;
-    rebuildTree();
+    m_bShowHidden = bShown;                // 20261031 ZJH 记下新值
+    rebuildTree();  // 20261031 ZJH 按新值重建树
 }
 
+// 20261031 ZJH 按目录重建全部类别项与工具项，再套上当前搜索词
 void ToolBox::rebuildTree() {
-    m_pTree->clear();
+    m_pTree->clear();  // 20261031 ZJH 清掉旧树
 
     // 20260907 ZJH 类别项按 ToolCatalog::all() 遍历中"首次出现"的顺序创建：目前 all() 本身就是按类别连续
     // 分段返回的（ToolCatalog.cpp 类别表注释原文），但这里不假设这一点——线性查找同样能把同类别的工具正确
@@ -141,16 +151,19 @@ void ToolBox::rebuildTree() {
     for (const ToolInfo& info : ToolCatalog::all()) {
         if (info.bHiddenByDefault && !m_bShowHidden) continue;   // Template 等缺省隐藏项
 
-        QTreeWidgetItem* pCategoryItem = nullptr;
+        QTreeWidgetItem* pCategoryItem = nullptr;                // 20261031 ZJH 这个工具所属的类别项，还没建就为空
+        // 20261031 ZJH 在已建的类别项里线性查找
         for (const auto& pr : vecCategoryItems) {
-            if (pr.first == info.category) { pCategoryItem = pr.second; break; }
+            if (pr.first == info.category) { pCategoryItem = pr.second; break; }  // 20261031 ZJH 找到同类别的项就用它
         }
+        // 20261031 ZJH 这个类别还没有项：新建一个
         if (!pCategoryItem) {
-            pCategoryItem = new QTreeWidgetItem(m_pTree);
-            pCategoryItem->setText(0, ToolCatalog::categoryName(info.category));
+            pCategoryItem = new QTreeWidgetItem(m_pTree);  // 20261031 ZJH 新建类别项挂到树顶层
+            pCategoryItem->setText(0, ToolCatalog::categoryName(info.category));  // 20261031 ZJH 类别项显示类别中文名
             // 20261028 ZJH P3-z（设计 §2「工具库每个类别一个图标……类别色照旧」，原型 A 的类别色块）：类别行挂彩底方块图标——
             // 底色是类别色（画的那一刻按当前主题取，切深浅不用重建树）、上面压这个类别的白色线性图标
             const ToolCategory category = info.category;   // 20261028 ZJH 按值捕获给取色函数（info 是循环变量）
+            // 20261031 ZJH 类别行挂彩底方块图标，底色在绘制时按当前主题取类别色
             pCategoryItem->setIcon(0, themedTileIcon(ToolCatalog::categoryIconName(category),
                                                      [category](const ThemeTokens& t) { return ToolCatalog::categoryColor(category, t); }));   // 20261028 ZJH 类别色
             // 20260907 ZJH 一级类别项不设 Qt::UserRole：ToolBoxTree::mimeData() 靠"这个角色有没有值"区分
@@ -158,7 +171,7 @@ void ToolBox::rebuildTree() {
             vecCategoryItems.push_back({info.category, pCategoryItem});
         }
 
-        auto* pToolItem = new QTreeWidgetItem(pCategoryItem);
+        auto* pToolItem = new QTreeWidgetItem(pCategoryItem);  // 20261031 ZJH 工具项挂在它的类别项下
         // 20261028 ZJH P3-z：工具行不再挂类别色点（原型 A：类别色只在类别行的色块上，工具行只有名字），原来是 dotIcon(类别色, 缩放比)
         pToolItem->setText(0, info.strDisplay);
         // 20260918 ZJH P2（用户 09-18 对照 XXVision，它的算子卡片悬停就有一句功能简述）：把 ToolCatalog 里
@@ -174,24 +187,28 @@ void ToolBox::rebuildTree() {
     applyFilter(m_pSearch->text());     // 20260907 ZJH 重建后按当前搜索词重新应用一次隐藏，避免"切换模板显隐"清空了搜索过滤态
 }
 
+// 20261031 ZJH 按搜索词过滤：不命中的工具项藏起，类别下全藏时类别也藏
 void ToolBox::applyFilter(const QString& strText) {
-    const QString strNeedle = strText.trimmed();
+    const QString strNeedle = strText.trimmed();  // 20261031 ZJH 去掉首尾空白的搜索词
     // 20260925 ZJH A8：**匹配交给 ToolCatalog::search**（中文名 / 类型名 / 别名 / 目的名四个来源，大小写不敏感，
     // 整句还会按别名反向包含再试一遍，有用例钉着）。原先这里只比树上显示的中文名：
     // 「直径」「NCC」「FindLine」这些现场叫法一个都搜不到，而目录里明明早就写好了别名
     QSet<QString> setHitTypes;
+    // 20261031 ZJH 有搜索词才查目录，空串表示全部显示
     if (!strNeedle.isEmpty()) {
-        for (const ToolInfo& ti : ToolCatalog::search(strNeedle)) setHitTypes.insert(ti.strType);
+        for (const ToolInfo& ti : ToolCatalog::search(strNeedle)) setHitTypes.insert(ti.strType);  // 20261031 ZJH 收集全部命中的类型名
     }
+    // 20261031 ZJH 逐个类别项处理
     for (int i = 0; i < m_pTree->topLevelItemCount(); ++i) {
-        QTreeWidgetItem* pCategoryItem = m_pTree->topLevelItem(i);
-        bool bAnyVisibleChild = false;
+        QTreeWidgetItem* pCategoryItem = m_pTree->topLevelItem(i);  // 20261031 ZJH 第 i 个类别项
+        bool bAnyVisibleChild = false;  // 20261031 ZJH 这个类别下是否还有看得见的工具
+        // 20261031 ZJH 逐个工具项判命中
         for (int j = 0; j < pCategoryItem->childCount(); ++j) {
-            QTreeWidgetItem* pToolItem = pCategoryItem->child(j);
+            QTreeWidgetItem* pToolItem = pCategoryItem->child(j);   // 20261031 ZJH 第 j 个工具项
             // 20260925 ZJH 按类型名比（树项的 UserRole 就是它），不按显示文字——显示文字将来可能带后缀
             const bool bMatch = strNeedle.isEmpty() || setHitTypes.contains(pToolItem->data(0, Qt::UserRole).toString());
-            pToolItem->setHidden(!bMatch);
-            bAnyVisibleChild = bAnyVisibleChild || bMatch;
+            pToolItem->setHidden(!bMatch);             // 20261031 ZJH 不命中就藏起
+            bAnyVisibleChild = bAnyVisibleChild || bMatch;  // 20261031 ZJH 有一个命中，类别就要露出来
         }
         pCategoryItem->setHidden(!bAnyVisibleChild);   // 简报：类别项在全部子项隐藏时也隐藏
     }

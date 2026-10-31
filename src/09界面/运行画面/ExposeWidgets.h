@@ -12,10 +12,10 @@
 #include <QVariantMap>
 #include <QWidget>
 
-class QCheckBox;
-class QComboBox;
-class QDoubleSpinBox;
-class QTimer;
+class QCheckBox;  // 20261031 ZJH 前置声明：复选框控件只用指针
+class QComboBox;  // 20261031 ZJH 前置声明：组合框控件只用指针
+class QDoubleSpinBox;  // 20261031 ZJH 前置声明：数字调整框只用指针
+class QTimer;          // 20261031 ZJH 前置声明：箭头停手后延时交值的计时器
 
 namespace quartz::ui {
 

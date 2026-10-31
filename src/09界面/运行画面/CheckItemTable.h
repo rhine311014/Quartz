@@ -10,7 +10,7 @@
 
 class QFontMetrics;   // 20261028 ZJH checkPillRect 的参数（只用引用，不必引全头）
 class QShowEvent;     // 20261029 ZJH 审核 A7-5：showEvent 的参数
-class QTableWidget;
+class QTableWidget;   // 20261031 ZJH 前置声明：内部表格控件只用指针
 
 namespace quartz::ui {
 
@@ -40,14 +40,14 @@ QRect checkPillRect(const QRect& rcCell, const QFontMetrics& fm, const QString& 
 class CheckItemTable : public QWidget {
     Q_OBJECT
 public:
-    explicit CheckItemTable(QWidget* pParent = nullptr);
+    explicit CheckItemTable(QWidget* pParent = nullptr);  // 20261031 ZJH 建表头与表格，连主题切换重画
     // 20260914 ZJH M0-T2（缺口存档 U-07）：检查项与「本轮失败节点的原因」一次给齐（原 setItems 的位置）。
     // 合成一个方法而不是并列两个 setter，有两个理由：① 两者同属一轮的快照，分两次给会让表格白重建一遍；
     // ② 更要紧的是，分两个 setter 就允许"只更新检查项、忘了更新错误"——上一轮的失败原因会挂在新一轮的
     // 表尾继续显示，操作员按着一条早已消失的原因去查一台正常的设备。合成一个方法从签名上就杜绝这件事。
     // 与旧 setItems 同一约定：每次给的都是**全量快照**不是增量（没失败的那一轮第二个参数给空表）
     void setContent(const QVector<abi::CheckItem>& vecItems, const QVector<NodeError>& vecErrors);
-    void setNodeFilter(const QString& strNode);
+    void setNodeFilter(const QString& strNode);  // 20261031 ZJH 只显示某个节点的项（空 = 全部），设完重摆
     // 20260907 ZJH 用 checkItemRows() 重新格式化并重刷整表。构造时已连了 Theme::changed，外部通常不用手动调，仅在需要强制刷一次时用
     // 20261028 ZJH P3-e：不再涂行底——判定列胶囊 + 首格左侧色条（见上面的纯函数），由表格的委托按格子里记的行状态画
     void rebuild();
@@ -72,13 +72,13 @@ private:
     // 20261029 ZJH 审核 A7-5：四列短列按内容量宽，只在行数 / 各列最宽的字变了时量（bForce = 照量）
     void fitColumns(bool bForce);
 
-    QTableWidget*             m_pTable = nullptr;
+    QTableWidget*             m_pTable = nullptr;    // 20261031 ZJH 内部表格，五列
     RegionHeader*             m_pHeader = nullptr;   // 20261028 ZJH P3-i：「检查项」区块标题条
-    QVector<abi::CheckItem>   m_vecItems;
+    QVector<abi::CheckItem>   m_vecItems;        // 20261031 ZJH 这一轮的全部检查项快照（全量，不是增量）
     QVector<NodeError>        m_vecNodeErrors;   // 20260914 ZJH 本轮失败节点的原因，全量快照
-    QString                   m_strNodeFilter;
+    QString                   m_strNodeFilter;         // 20261031 ZJH 节点过滤名（空 = 全部）
     QVector<CheckItemRow>     m_vecRows;               // 20260915 ZJH M8-T2：本次 rebuild 摆出来的行，双击按行号找回检查项
-    bool                      m_bLimitEditable = false;
+    bool                      m_bLimitEditable = false;  // 20261031 ZJH 是否开放双击某行改上下限（提示挂在合格范围格），缺省关
     QVector<int>              m_vecColumnSig;          // 20261029 ZJH 审核 A7-5：上次量列宽时的指纹（行数 + 四列最宽的字），没变不重量
 };
 

@@ -14,9 +14,9 @@
 
 namespace quartz::ui {
 
-class FlowCanvasModel;
+class FlowCanvasModel;  // 20261031 ZJH 前置声明，粘贴函数只收引用
 
-constexpr const char* kMimeFlowNodes = "application/x-quartz-flownodes";
+constexpr const char* kMimeFlowNodes = "application/x-quartz-flownodes";  // 20261031 ZJH 系统剪贴板里节点数据的 MIME 类型
 
 // 20260914 ZJH 选中集编码成字节串。lstNames 里不存在于 flow 的名字跳过；一个都没有返回空字节串
 QByteArray encodeFlowNodes(const vision::Flow& flow, const QStringList& lstNames);

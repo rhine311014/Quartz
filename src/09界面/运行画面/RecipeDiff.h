@@ -37,6 +37,7 @@ enum class RecipeDiffKind {
     NodeUnsetB        // B 同上
 };
 
+// 20261031 ZJH 对比表的一行：一个参数，或整节点一行说明
 struct RecipeDiffRow {
     QString        strStation;       // 工位
     QString        strNode;          // 节点
@@ -44,15 +45,16 @@ struct RecipeDiffRow {
     QString        strLabel;         // 参数中文名（ParamSpec::strLabel）；整节点那几种写一句说明
     int            nTierRank = 0;    // 排序用：-1 整节点 / 0 判定档 / 1 现场档 / 2 专家档 / 3 隐藏档
     QString        strA, strB;       // 两边的显示文本（路径只显示文件名，ROI 写成 键=值）
-    RecipeDiffKind kind = RecipeDiffKind::Same;
+    RecipeDiffKind kind = RecipeDiffKind::Same;  // 20261031 ZJH 这一行的性质，缺省视为两边相同
     // 20260926 ZJH B7 后半：这一行能不能「写入其它配方」。文件 / 目录 / 区域类、模板组、模板清单不推（推了两份配方共用同一份
     // 模板文件，模板走模板包；区域随尺寸不同）；判定档与从机工位的节点能推但缺省不勾。整节点行（strKey 空）不推
     bool           bPushable = false;
-    bool           bPushDefault = false;
+    bool           bPushDefault = false;  // 20261031 ZJH 能推时缺省勾不勾，判定档与从机工位缺省不勾
     QString        strType;          // 节点算子类型：推的时候按它的规格校验
     QVariant       varA;             // A 的原值（推的就是它；strA 只是给人看的）
 };
 
+// 20261031 ZJH 一次对比的结果：排好序的行与几项统计
 struct RecipeDiffResult {
     QVector<RecipeDiffRow> rows;     // 已排序：整节点 → 判定 → 现场 → 专家 → 隐藏；同档内按工位、流程里的节点顺序、规格里的键顺序
     QString strFlowA, strFlowB;      // 两边的流程身份（flowNameOf）；不同时界面要先说一句，免得以为是参数被改了
@@ -88,6 +90,7 @@ struct ParamTransplant {
     QStringList   lstFileLike;     // 挡掉的文件 / 目录 / 区域 / 按钮 / 模板类（给提示用的中文名）
     QStringList   lstRefMismatch;  // 与目标不同的节点引用（中文名：剪贴值 ≠ 目标值）——非空时调用方整次不粘
 };
+// 20261031 ZJH 算出剪贴内容里哪些键能直写进已应用的目标节点，哪些被挡下
 ParamTransplant planParamTransplant(const QString& strType, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& clip,
                                     const abi::ParamSet& targetEffective);
 

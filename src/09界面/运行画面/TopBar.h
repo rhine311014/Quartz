@@ -5,12 +5,12 @@
 #include <QVector>      // 20261029 ZJH P3 终审修 F1：能收字的按钮表
 #include <QWidget>
 
-class QLabel;
+class QLabel;           // 20261031 ZJH 前向声明：产品名标签
 namespace quartz::ui { class ElidedChip; }   // 20260920 ZJH 会让路的 chip（见 ElidedChip.h 的头注）
-class QPushButton;
-class QButtonGroup;
+class QPushButton;      // 20261031 ZJH 前向声明：顶栏各个动作按钮
+class QButtonGroup;     // 20261031 ZJH 前向声明：生产 / 调机两态的互斥分组
 class QComboBox;   // 20260914 ZJH M1-T2：换型下拉，只在 .cpp 里 new
-class QTimer;
+class QTimer;      // 20261031 ZJH 前向声明：本类成员里已没有定时器，留着不影响编译
 
 namespace quartz::ui {
 
@@ -27,7 +27,7 @@ namespace quartz::ui {
 class TopBar : public QWidget {
     Q_OBJECT
 public:
-    explicit TopBar(QWidget* pParent = nullptr);
+    explicit TopBar(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建顶栏全部 chip 与按钮
     // 20260907 ZJH U1-a Task 4：strTooltip 缺省空串——旧版状态栏基串里的"插件 已加载 N 跳过 M"在五区布局里
     // 没有单独的地方摆一整张插件表，改挂在这颗方案 chip 的 tooltip 上（决议原文）。放进 setSolutionName 而不是
     // 另开一个 setSolutionTooltip：名字和提示是同一次"这是哪份方案"更新一起发生的，没有必要拆成两次调用
@@ -35,7 +35,7 @@ public:
     // 20261011 ZJH Q2c-T11 方案保护：方案名后的「已保护」小标签（会让路）；bUnlocked = 本会话解过锁（提示里说）
     void setProtectedMark(bool bProtected, bool bUnlocked);
     QString protectedMarkText() const;   // 用例：此刻露面的小标签文字（藏着交回空）
-    void setStation(const QString& strStation, const QString& strTriggerMode);
+    void setStation(const QString& strStation, const QString& strTriggerMode);  // 20261031 ZJH 工位 chip：「工位名 · 触发模式」
     void setRunning(bool bRunning);                              // 同步「启动/停止」按钮文字与运行态 chip
     // 20261015 ZJH Q13a-T5：按产线运行时的状态摆运行态 chip（圆点、文字、控制方后缀、色调、tooltip）与启停按钮（字样、可用、提示）。
     // 设过之后 setRunning 不再改它们（运行时是唯一事实来源，见 LineStateView）
@@ -111,7 +111,7 @@ public:
     // 20261025 ZJH P2-b（设计 2026-10-25-quartz-p2b-undo-design.md P2b-5 / P2b-7）：「↶ 撤销」「↷ 重做」。露面 = 有方案会话（RunWindow 接上才有）**且** 调机态；
     // 生产态藏起（栈不清，回到调机态还能撤）。能不能按、悬停写哪一步由 RunWindow 按会话给
     void setUndoAvailable(bool bAvailable);
-    void setUndoState(bool bCanUndo, const QString& strUndoText, bool bCanRedo, const QString& strRedoText);
+    void setUndoState(bool bCanUndo, const QString& strUndoText, bool bCanRedo, const QString& strRedoText);  // 20261031 ZJH 两颗按钮能不能按、悬停里写撤销 / 重做的是哪一步
     QPushButton* undoButton() const { return m_pBtnUndo; }   // 20261025 ZJH 用例
     QPushButton* redoButton() const { return m_pBtnRedo; }   // 20261025 ZJH 用例
     // 20261029 ZJH P3 终审修 F1（用户 10-29「退出键出屏幕了」）：顶栏按宽度让路。宽度够时保持「图标加字」（用户 10-28 选的原型 A）；
@@ -125,7 +125,7 @@ protected:
     void resizeEvent(QResizeEvent* pEvent) override;   // 20261029 ZJH 宽度变了重选收字级别
 
 signals:
-    void runToggleClicked();
+    void runToggleClicked();   // 20261031 ZJH 用户点了「启动 / 停止」（启停由 RunWindow 裁决）
     void runChipClicked();   // 20261015 ZJH Q13a-T5：点了运行态 chip（RunWindow 弹接管 / 交还 / 复位 / 停机菜单）
     void singleRunClicked();   // 20261022 ZJH 界面 P1-d：点了「单次」（RunWindow 走 requestSingleRun，与运行态菜单「运行一次」同一条路）
     void alarmChipClicked();   // 20261022 ZJH 界面 P1-b：点了报警徽标（RunWindow 切到右栏报警页 / 弹小菜单）
@@ -148,14 +148,14 @@ signals:
     void newSolutionClicked();   // 20261024 ZJH P2-a2：点了「新建方案…」（RunWindow 过权限闸后开「新建方案」框）；P2-a4 方案下拉的「＋ 新建方案…」也发它
     void solutionIndexSelected(int nIndex);   // 20261024 ZJH P2-a4：用户在方案下拉里亲手选了第 nIndex 个方案（RunWindow 换到它的第一份配方）
     void newRecipeClicked();                  // 20261024 ZJH P2-a4：用户选了配方下拉末尾的「＋ 新建配方…」
-    void nextFrameClicked();
-    void editFlowClicked();
+    void nextFrameClicked();                  // 20261031 ZJH 用户点了「下一帧」（只在单帧态可见）
+    void editFlowClicked();                   // 20261031 ZJH 用户点了「编辑流程」
     // 20260909 ZJH U1-d Task 6：「模板设置」——为当前选中的工位/节点打开独立的节点设置窗口。本类不知道
     // 当前选中的是谁（那是 RailBar 的事实），只喊一声"有人点了"，由 RunWindow 补上工位/节点再转发出去，
     // 同 editFlowClicked 的既有分层
     void nodeSetupClicked();
     void setupPageSelected(int nPage);   // 20261011 ZJH Q2c-T9：用户点了「工作台」(0) /「模板制作」(1)
-    void themeToggleClicked();
+    void themeToggleClicked();           // 20261031 ZJH 用户点了「主题」（深浅切换由外层接线做）
     void exitClicked();       // 20260916 ZJH 用户要求：主窗口去掉系统标题栏、开机全屏，退出改由顶栏这颗按钮发起
     void settingsClicked();   // 20260909 ZJH 「设置」按钮：打开系统设置对话框（启动后自动运行等），RunWindow 转发给 main.cpp
     void loginClicked();      // 20260915 ZJH M8-T1：「登录 / 注销」按钮：RunWindow 转发给 main.cpp（它认识用户表）
@@ -187,7 +187,7 @@ private:
     QLabel*      m_pTitle       = nullptr;   // 产品名「Quartz」
     ElidedChip*  m_pSolutionChip = nullptr;  // 方案名（只读，tooltip 上挂着插件加载明细）
     ElidedChip*  m_pProtectChip = nullptr;   // 20261011 ZJH Q2c-T11「已保护」（方案受口令保护时露面）
-    QComboBox*   m_pRecipeCombo  = nullptr;
+    QComboBox*   m_pRecipeCombo  = nullptr;         // 20261031 ZJH 换型用的配方下拉
     QPushButton*    m_pBtnRecipeManage = nullptr;   // 20260922 ZJH 配方管理入口，调机态才可见
     // 20260922 ZJH 方案库里有没有东西。**不能用 m_pRecipeCombo->isVisible() 代替**：
     // 部件在窗口 show() 之前 isVisible() 一律为假，而 setEditEntriesVisible 在构造期就会被调一次，
@@ -212,7 +212,7 @@ private:
     QWidget*     m_pPageGroup    = nullptr;  // 20261028 ZJH P3-c：调机态页面入口的分段组（工作台 / 模板制作 / 设备 / 对位 / 标定 / 界面，按钮之间无缝）
     int          m_nSetupPage    = 0;        // 20261028 ZJH P3-c：RunWindow 报来的当前调机页（入口按下态以它为准）
     QPushButton* m_pBtnVersion   = nullptr;   // 20260915 ZJH M8-T4：版本 chip（扁平按钮）
-    QPushButton* m_pBtnRun       = nullptr;
+    QPushButton* m_pBtnRun       = nullptr;   // 20261031 ZJH 「启动 / 停止」按钮
     QPushButton* m_pBtnSingle    = nullptr;   // 20261022 ZJH 界面 P1-d：「单次」（启停按钮右边；与它同显隐）
     ElidedChip*  m_pAlarmChip    = nullptr;   // 20261022 ZJH 界面 P1-b：报警徽标（运行态 chip 左边；没有未确认报警时藏起）
     int          m_nAlarmCount   = 0;         // 20261022 ZJH 未确认报警条数（徽标上的 N）
@@ -233,7 +233,7 @@ private:
     void         syncUndoVisible();             // 20261025 ZJH P2-b：两颗的显隐 = 有会话且调机态
     // 20260922 ZJH 窗口收敛第②步：「编辑流程」入口还要不要。缺省真（没接管编辑器时它仍是唯一入口）
     bool         m_bEditFlowEntry = true;
-    QPushButton* m_pBtnEditFlow  = nullptr;
+    QPushButton* m_pBtnEditFlow  = nullptr;   // 20261031 ZJH 「编辑流程」入口
     QPushButton* m_pBtnNodeSetup = nullptr;   // 20260909 ZJH U1-d Task 6：「模板设置」，摆在「编辑流程」旁边（两者都是"从看跳到改"的入口）
     QPushButton* m_pBtnPageWork = nullptr;    // 20261011 ZJH Q2c-T9：调机态子页「工作台」
     QPushButton* m_pBtnPageTpl  = nullptr;    // 20261011 ZJH Q2c-T9：调机态子页「模板制作」
@@ -244,7 +244,7 @@ private:
     QPushButton* m_pBtnCalib     = nullptr;   // 20260915 ZJH M5-T2：「标定」，同上只在调机态出现
     QPushButton* m_pBtnDevice    = nullptr;   // 20260929 ZJH M9 C4b：「设备」，同上只在调机态出现
     QPushButton* m_pBtnAlign     = nullptr;   // 20261005 ZJH BV 对位 P1-6a：「对位」，同上只在调机态出现
-    QPushButton* m_pBtnTheme     = nullptr;
+    QPushButton* m_pBtnTheme     = nullptr;   // 20261031 ZJH 「主题」深浅切换按钮
     QPushButton* m_pBtnExit      = nullptr;   // 20260916 ZJH 「退出」：顶栏最右
     QPushButton* m_pBtnSettings  = nullptr;   // 20260909 ZJH 「设置」，摆在主题键旁（都是"与画面无关的全局开关"）
     ElidedChip*  m_pUserChip     = nullptr;   // 20260915 ZJH M8-T1：当前用户（20261028 ZJH P3-c：改 ElidedChip，左边挂用户图标）

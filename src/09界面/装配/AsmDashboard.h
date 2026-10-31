@@ -19,13 +19,13 @@
 #include <QWidget>
 #include <functional>
 
-class QComboBox;
-class QGridLayout;
-class QLabel;
-class QPushButton;
-class QTimer;
-class QTreeWidget;
-class QVBoxLayout;
+class QComboBox;  // 20261031 ZJH 前向声明：品种下拉
+class QGridLayout;  // 20261031 ZJH 前向声明：引导量与运动输出两张小表
+class QLabel;       // 20261031 ZJH 前向声明：标签
+class QPushButton;  // 20261031 ZJH 前向声明：按钮
+class QTimer;       // 20261031 ZJH 前向声明：取状态、重算模板、提示自清三只定时器
+class QTreeWidget;  // 20261031 ZJH 前向声明：模板行与最近触发两张列表
+class QVBoxLayout;  // 20261031 ZJH 前向声明：竖排
 
 namespace quartz::ui {
 
@@ -33,18 +33,19 @@ class ElidedChip;              // 会让路的 chip
 class AsmResidualScatter;      // 贴合残差散点（本文件自画）
 class TemplateStatusService;   // 20261015 ZJH Q12c-T3 模板状态服务（后台读版本库）
 
+// 20261031 ZJH 生产态右栏的装配看板：运行、本节拍判定、引导量、运动输出、模板、贴合残差、最近触发
 class AsmDashboard : public QWidget {
     Q_OBJECT
 public:
-    explicit AsmDashboard(QWidget* pParent = nullptr);
+    explicit AsmDashboard(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：搭各段，缺省摆成没有装配工位
     void setHooks(AssemblyHooks hooks);   // 20261011 ZJH 组合根的钩子（为空的功能如实说「没接上」）
     using StreakFn = std::function<int(const QString& strStation, const QString& strNode)>;   // 连续定位失败件数
     // 20261015 ZJH Q12c-T3：接上模板状态服务（宿主建、与模板状态面板共用）。只向它要、按本工位过滤它交来的那份；空 = 写「没接上」
     void setTemplateService(TemplateStatusService* pService);
-    void setStreakFn(StreakFn fn);
+    void setStreakFn(StreakFn fn);  // 20261031 ZJH 接上连续失败数来源（模板行要显示连续没找到几件）
     // 20261011 ZJH 看哪个装配工位（宿主按左栏选中算好给）；空 = 方案里没有装配工位（整块写明）
     void setStation(const QString& strStation, const assembly::AssemblyDef& def);
-    QString station() const { return m_strStation; }
+    QString station() const { return m_strStation; }  // 20261031 ZJH 现在看的装配工位（空 = 没有）
     void refreshNow();          // 20261011 ZJH 立刻取一次状态（上屏时每 200 ms 自己取）
     void refreshTemplates();    // 20261011 ZJH 立刻重算模板行（上屏时每 5 s；模板改了宿主调）
     void noteStreaksChanged();  // 20261011 ZJH 连续失败数变了：只重涂模板行（不读盘）
@@ -69,13 +70,13 @@ public:
     QStringList recentTexts() const;     // 最近触发的行
     quint64 recentRunSeq(int nRow) const;   // 第 nRow 行（0 = 最新）的轮次号；越界 0
     bool activateRecent(int nRow);       // 与双击同一条路；越界返回假
-    bool singleTriggerEnabled() const;
-    QString singleTriggerTip() const;
+    bool singleTriggerEnabled() const;   // 20261031 ZJH 单次触发亮不亮（用例读）
+    QString singleTriggerTip() const;    // 20261031 ZJH 单次触发的悬停说明（用例读）
     bool clickSingleTrigger();           // 按钮灰着返回假
-    bool goldenEnabled() const;
-    QString goldenTip() const;
-    bool diagEnabled() const;
-    QString diagTip() const;
+    bool goldenEnabled() const;          // 20261031 ZJH 金标巡检亮不亮（用例读）
+    QString goldenTip() const;           // 20261031 ZJH 金标巡检的悬停说明（用例读）
+    bool diagEnabled() const;            // 20261031 ZJH 精度体检亮不亮（用例读）
+    QString diagTip() const;             // 20261031 ZJH 精度体检的悬停说明（用例读）
     bool clickGolden();                  // 20261012 ZJH Q6-T7：与点「金标巡检」同一条路；灰着返回假
     bool clickDiag();                    // 20261012 ZJH Q6-T7：与点「精度体检」同一条路；灰着返回假
     // 20261012 ZJH Q6-T7：金标巡检的结论（宿主跑完交回；一直留着，直到这个工位的下一次巡检）。
@@ -84,7 +85,7 @@ public:
     // 20261019 ZJH Q14b 评审 A-M5：宿主没接这次巡检（精度体检在跑别的：画面里的绑定巡检按钮、页面上的单步）——
     // 不记结论：按钮回「金标巡检」、结论回到点之前（这个工位上一次的，没有就空）；不是在等的那个工位就什么都不做
     void cancelGoldenRequest(const QString& strStation);
-    QString goldenResultText() const;
+    QString goldenResultText() const;    // 20261031 ZJH 金标巡检的结论（用例读）
     QString goldenButtonText() const;    // 20261012 ZJH 评审 B-I3：「金标巡检」/ 巡检中「中止巡检」
     QString stateText() const;           // 20261012 ZJH 评审 B-I3：状态词（空闲 / 忙 / 「精度体检占用」……）
     QString hintText() const;            // 运行段下面那一行提示

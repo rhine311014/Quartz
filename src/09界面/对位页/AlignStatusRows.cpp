@@ -73,10 +73,12 @@ QString toolTipOf(const AlignStationStatus& s) {
 
 }  // namespace
 
+// 20261031 ZJH 偏差三元组排成「X / Y / D」，各保留 4 位小数，非有限数显示「—」
 QString alignTripleText(const AlignAxisTriple& v) {
     return QStringLiteral("%1 / %2 / %3").arg(alignNumberText(v.dX, 4), alignNumberText(v.dY, 4), alignNumberText(v.dD, 4));   // 20261005 ZJH 返回 X / Y / D
 }
 
+// 20261031 ZJH PLC 通信状态这一格：文字与语气
 AlignStatusCell alignLinkCell(AlignLinkState eLink) {
     switch (eLink) {   // 20261005 ZJH 四种状态各自的文字与语气
         case AlignLinkState::Online: return cell(QCoreApplication::translate("quartz::ui::AlignStatusRows", "在线"), AlignTone::Ok);           // 20261005 ZJH 绿
@@ -87,13 +89,16 @@ AlignStatusCell alignLinkCell(AlignLinkState eLink) {
     return cell(QCoreApplication::translate("quartz::ui::AlignStatusRows", "未知"), AlignTone::Dim);   // 20261005 ZJH 灰
 }
 
+// 20261031 ZJH 表头：简表（运行画面面板）六列，完整表（对位窗口运行页）十三列
 QStringList alignStatusHeaders(bool bCompact) {
     if (bCompact) {   // 20261005 ZJH 运行画面面板：六列
+        // 20261031 ZJH 返回简表六列的表头，列序与下面逐行填格一致
         return {QCoreApplication::translate("quartz::ui::AlignStatusRows", "工位"), QCoreApplication::translate("quartz::ui::AlignStatusRows", "指令"),
                 QCoreApplication::translate("quartz::ui::AlignStatusRows", "结果"),
                 QCoreApplication::translate("quartz::ui::AlignStatusRows", "产品偏差 P（X / Y / θ）"),
                 QCoreApplication::translate("quartz::ui::AlignStatusRows", "轮次"), QCoreApplication::translate("quartz::ui::AlignStatusRows", "通信")};
     }
+    // 20261031 ZJH 返回完整表十三列的表头，列序与下面逐行填格一致
     return {QCoreApplication::translate("quartz::ui::AlignStatusRows", "工位"),
             QCoreApplication::translate("quartz::ui::AlignStatusRows", "引擎"),
             QCoreApplication::translate("quartz::ui::AlignStatusRows", "品种"),
@@ -109,6 +114,7 @@ QStringList alignStatusHeaders(bool bCompact) {
             QCoreApplication::translate("quartz::ui::AlignStatusRows", "通信")};   // 20261005 ZJH 完整表：十三列
 }
 
+// 20261031 ZJH 每个工位一行：简表与完整表各按自己的列序填格
 QVector<AlignStatusRow> alignStatusRows(const QVector<AlignStationStatus>& vecStatus, bool bCompact) {
     QVector<AlignStatusRow> vecRows;   // 20261005 ZJH 结果
     for (const AlignStationStatus& s : vecStatus) {   // 20261005 ZJH 逐个工位，边界 = 工位数
@@ -124,8 +130,10 @@ QVector<AlignStatusRow> alignStatusRows(const QVector<AlignStationStatus>& vecSt
             vecRows.push_back(r);                                          // 20261005 ZJH 收下
             continue;                                                      // 20261005 ZJH 下一个工位
         }
+        // 20261031 ZJH 引擎列：在跑绿字「运行」，停着灰字「停止」
         r.vecCells.push_back(s.bEngineRunning ? cell(QCoreApplication::translate("quartz::ui::AlignStatusRows", "运行"), AlignTone::Ok)
                                               : cell(QCoreApplication::translate("quartz::ui::AlignStatusRows", "停止"), AlignTone::Dim));   // 20261005 ZJH 引擎
+        // 20261031 ZJH 品种列：内部从 0 编号，显示时加 1 并补成三位，没有品种写灰色「—」
         r.vecCells.push_back(s.nProduct >= 0 ? cell(QStringLiteral("%1").arg(s.nProduct + 1, 3, 10, QLatin1Char('0')))
                                              : cell(QStringLiteral("—"), AlignTone::Dim));   // 20261005 ZJH 品种（NNN，与 BV 目录同口径）
         r.vecCells.push_back(commandCell(s));                                                // 20261005 ZJH 最近指令

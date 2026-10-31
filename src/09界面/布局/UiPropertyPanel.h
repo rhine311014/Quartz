@@ -16,15 +16,16 @@
 #include <QVector>
 #include <QWidget>
 
-class QTreeWidget;
+class QTreeWidget;   // 20261031 ZJH 前置声明：两列属性表
 class QListWidget;   // 20261019 ZJH Q14d：视图清单编辑器
-class QTreeWidgetItem;
+class QTreeWidgetItem;  // 20261031 ZJH 前置声明：属性表的一行
 
 namespace quartz::ui {
 
-class UiEditSession;
-struct UiPropSpec;
+class UiEditSession;  // 20261031 ZJH 前置声明：编辑会话，本类不持有
+struct UiPropSpec;    // 20261031 ZJH 前置声明：一条属性的规格，按它建编辑器
 
+// 20261031 ZJH 设计页的属性面板：按选中情况列属性，值一变就交编辑会话
 class UiPropertyPanel : public QWidget {
     Q_OBJECT
 public:

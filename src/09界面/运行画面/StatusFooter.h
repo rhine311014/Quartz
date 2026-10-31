@@ -8,9 +8,9 @@
 
 #include <functional>   // 20261025 ZJH P2-b2：提示后面那颗按钮按下去做的事
 
-class QLabel;
-class QPushButton;
-class QTimer;
+class QLabel;           // 20261031 ZJH 前向声明：计数与提示的文字标签
+class QPushButton;      // 20261031 ZJH 前向声明：提示后面那颗按钮
+class QTimer;           // 20261031 ZJH 前向声明：提示与判异格到点自清用的定时器
 
 namespace quartz::ui {
 
@@ -20,8 +20,8 @@ namespace quartz::ui {
 class StatusFooter : public QWidget {
     Q_OBJECT
 public:
-    explicit StatusFooter(QWidget* pParent = nullptr);
-    void setCounters(quint64 nPartNo, quint64 nOk, quint64 nNg, qint64 nCycleUs, quint64 nDropped);
+    explicit StatusFooter(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建计数 chip 与提示区
+    void setCounters(quint64 nPartNo, quint64 nOk, quint64 nNg, qint64 nCycleUs, quint64 nDropped);  // 20261031 ZJH 一次刷新全部计数：件号、OK、NG、节拍、丢帧
     // 20260907 ZJH T5 终审 D4：冻结期间只有跨帧累计（OK/NG/丢帧）继续走，件号与节拍属于"这一帧"必须随图像
     // 一起冻住——RunWindow::onFlushed 的冻结分支改调这个只碰 OkNg/丢帧两个 chip 的窄接口，不再连带调
     // setCounters()（那会把件号/节拍两个 chip 也刷成新数据，与仍然冻结着的图像不同源）

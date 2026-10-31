@@ -24,37 +24,38 @@
 #include <QWidget>        // 顶层窗口
 #include <functional>     // 编辑器提交回调
 
-class QCheckBox;
-class QComboBox;
-class QLabel;
-class QLineEdit;
-class QListWidget;
-class QPlainTextEdit;
-class QPushButton;
+class QCheckBox;          // 20261031 ZJH 前向声明：各页的勾选框
+class QComboBox;          // 20261031 ZJH 前向声明：工位、品种、槽等下拉
+class QLabel;             // 20261031 ZJH 前向声明：状态行与说明标签
+class QLineEdit;          // 20261031 ZJH 前向声明：导入目录输入框
+class QListWidget;        // 20261031 ZJH 前向声明：品种列表
+class QPlainTextEdit;     // 20261031 ZJH 前向声明：导入报告全文
+class QPushButton;    // 20261031 ZJH 前向声明：各页按钮
 class QRadioButton;   // 20261007 ZJH P2-5b 示教页的模式
-class QScrollArea;
-class QTabWidget;
-class QTableWidget;
-class QTableWidgetItem;
-class QTimer;
-class QGridLayout;
+class QScrollArea;    // 20261031 ZJH 前向声明：字段区滚动容器
+class QTabWidget;     // 20261031 ZJH 前向声明：页签
+class QTableWidget;   // 20261031 ZJH 前向声明：各张表格
+class QTableWidgetItem;  // 20261031 ZJH 前向声明：表格的一格
+class QTimer;            // 20261031 ZJH 前向声明：运行页与示教页的定时器
+class QGridLayout;       // 20261031 ZJH 前向声明：字段编辑器摆放用的网格
 
 namespace quartz::ui {
 
-class AlignPageModel;
-struct AlignFieldSpec;
+class AlignPageModel;  // 20261031 ZJH 前向声明：逻辑层（判断、写回、审计、重装都在它）
+struct AlignFieldSpec;  // 20261031 ZJH 前向声明：字段描述
 
+// 20261031 ZJH 「对位」窗口：只摆控件、转发用户动作、按信号刷新
 class AlignWindow : public QWidget {
     Q_OBJECT
 public:
-    explicit AlignWindow(AlignHooks hooks, QWidget* pParent = nullptr);
-    ~AlignWindow() override;
+    explicit AlignWindow(AlignHooks hooks, QWidget* pParent = nullptr);  // 20261031 ZJH 构造：组合根注入钩子，建逻辑层与各页
+    ~AlignWindow() override;         // 20261031 ZJH 析构：各部件与逻辑层是子对象，随窗口一起销毁
 
     void open();                     // 20261005 ZJH 按方案现况刷新全部页，显示并置前
     // 20261027 ZJH P2-h3（设计 docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md）：挂成主窗口调机态的一页时用这两个——
     // enterPage = open 去掉显示 / 置前；leavePage = 原来关窗做的事（停手中的结构改动当场写掉）
     void enterPage();
-    void leavePage();
+    void leavePage();                // 20261031 ZJH 离开这一页时调：停手中的结构改动当场写掉
     void refresh();                  // 20261005 ZJH 只刷新不弹窗（同一份方案的刷新：攒着的结构改动先写掉）
     // 20261006 ZJH 评审 m3：换了方案（换型）之后的刷新——攒着的结构改动属于旧方案，作废不写（AlignPageModel::reloadForNewSolution），再按新方案重读
     void refreshForNewSolution();
@@ -69,9 +70,9 @@ public:
     // 20261007 ZJH P2-5b 评审 M2 / m3 用例：换顶上的工位下拉（与用户选一项同一条路，下拉灰着也照换——核的是换了之后的收场）、下拉亮没亮、
     // 「保存」亮没亮（= 本页算过偏移）、示教一步最多等多久（缺省按该工位手动选点上限 + 30 s）
     void selectWorkstationForTest(int nIndex);
-    bool workstationComboEnabled() const;
-    bool teachSaveEnabled() const;
-    void setTeachWaitLimitForTest(qint64 nMs) { m_nTeachWaitLimitForTestMs = nMs; }
+    bool workstationComboEnabled() const;                        // 20261031 ZJH 用例：顶上工位下拉亮没亮
+    bool teachSaveEnabled() const;  // 20261031 ZJH 用例：「保存」亮没亮
+    void setTeachWaitLimitForTest(qint64 nMs) { m_nTeachWaitLimitForTestMs = nMs; }  // 20261031 ZJH 用例：设示教一步最多等多久（0 = 按工位配置算）
     QString productCellText(int nRow, int nCol) const;           // 20261007 ZJH 补偿表一格的显示文字（μm 显示用例）
     QStringList offsetHeaders() const;                            // 20261007 ZJH 补偿表表头（μm 显示用例）
     bool importOwnTransferChecked() const;                        // 20261007 ZJH 导入页「各位置用自己的取图变换」勾没勾（缺省不勾）
@@ -98,6 +99,7 @@ private:
     // 20261005 ZJH 按字段描述在网格里摆一组「标签 + 编辑器」（每行两组）；fnCommit 在用户改了值时被调（参数 = 路径、新值）
     void addFieldEditors(QGridLayout* pGrid, int* pnRow, const QVector<AlignFieldSpec>& vecSpecs, const QJsonObject& joValues,
                          bool bEditable, const std::function<void(const QString&, const QJsonValue&)>& fnCommit);
+    // 20261031 ZJH 建一个字段的编辑器：按字段种类挑控件，用户改了值调提交回调
     QWidget* makeFieldEditor(const AlignFieldSpec& spec, const QJsonValue& value, bool bEditable,
                              const std::function<void(const QString&, const QJsonValue&)>& fnCommit);
 

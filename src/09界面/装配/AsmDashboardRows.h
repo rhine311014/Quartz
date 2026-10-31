@@ -25,7 +25,7 @@ struct AsmVerdictLines {
     QString strDetail;      // 「全流程 · 手动 · 请求 #12 · 闭环 2 次」
     QString strReason;      // NG 的原因（OK 时为空）
 };
-AsmVerdictLines asmVerdictLines(const AsmStatusView& v);
+AsmVerdictLines asmVerdictLines(const AsmStatusView& v);  // 20261031 ZJH 由最近一次完成算出本节拍判定的几行字
 
 // 20261011 ZJH 一行「名 · 值」
 struct AsmValueRow {
@@ -54,6 +54,7 @@ struct AsmResidualSummary {
     double dMaxUm = 0.0;  // 最大 |Δ|（µm，取 |ΔX| 与 |ΔY| 的大者）
     QString strText;      // 一句话
 };
+// 20261031 ZJH 残差摘要：件数、门限外件数、最大 |Δ| 与一句话（门限单位 mm）
 AsmResidualSummary asmResidualSummary(const QVector<align::Pose>& vecResiduals, double dLimitMm);
 
 // 20261012 ZJH Q7-T5 EWMA 偏置一行（看板残差散点下、检查器补偿节点页共用）与散点上「不扣 B」的十字（设计 §8）
@@ -76,6 +77,7 @@ struct AsmScatterRange {
     bool bMarkerPinned = false;   // 十字在量程外（钉边画）
     align::Pose poseMarkerShown;  // 十字画的位置（钉过边的；量程内就是原样）
 };
+// 20261031 ZJH 残差散点的量程与十字画的位置（十字不撑大量程，出界钉边）
 AsmScatterRange asmScatterRange(const QVector<align::Pose>& vecPoints, double dLimitMm, bool bMarker, const align::Pose& poseMarker);
 
 // 20261011 ZJH 最近触发一行：轮次号（双击跳 B 面工步追踪）+ 与 B 面追踪列表同一份的文字

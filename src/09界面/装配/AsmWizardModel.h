@@ -62,8 +62,9 @@ struct AsmTrialSummary {
 };
 // 20261011 ZJH 汇总与一句话
 AsmTrialSummary asmTrialSummary(const QVector<AsmTrialRun>& vecRuns);
-QString asmTrialSummaryText(const AsmTrialSummary& s);
+QString asmTrialSummaryText(const AsmTrialSummary& s);  // 20261031 ZJH 汇总成一句话，不过的逐行接在后面
 
+// 20261031 ZJH 新建装配工位向导的模型：草稿定义、步骤走法与各步要显示的行
 class AsmWizardModel {
 public:
     // 20261026 ZJH P2-f2c（设计 docs/superpowers/specs/2026-10-26-quartz-p2f2-calib-first-design.md §1 f2c）：五步——先标定再做产品 Mark
@@ -86,14 +87,14 @@ public:
     // ---- 草稿定义 ----
     const assembly::AssemblyDef& def() const { return m_def; }
     void setDef(const assembly::AssemblyDef& def);   // 建过之后宿主从方案读回来那份
-    int positionCount() const { return static_cast<int>(m_def.vecPositions.size()); }
+    int positionCount() const { return static_cast<int>(m_def.vecPositions.size()); }  // 20261031 ZJH 位置表行数
     void setPositionCount(int n);                                     // 夹到 1–16；加的行按点号起名，减的从尾部减，已填的保留
     void setPosition(int nRow, const assembly::AsmPosition& pos);     // 改一行（下标越界忽略；20261014 ZJH Q10b-T6 换了相机就跟那台相机的安装方式）
     // 20261014 ZJH Q10b-T6 第 nRow 行那台相机的全部位置换成这种安装方式（一台相机只能一种）；交回改了几行（越界 0）
     int setCameraMount(int nRow, assembly::AsmMount eMount);
     // 20261012 ZJH Q9b-T3 标定基准位（挂在位置上，设计 §1.2）：按位置名设 / 清；没有这个位置返回假、不改
     bool setCalibBase(const QString& strPosition, const align::Axis3& axis);
-    bool clearCalibBase(const QString& strPosition);
+    bool clearCalibBase(const QString& strPosition);  // 20261031 ZJH 清基准位，规则同上
     // 20261013 ZJH Q9b 评审 B-I4：第 nRow 行换成 eRole（点号 nPoint）后的缺省名字——现在的名字是缺省的（目标N / 对象N / 标定点k / 位置k）才换，
     // 用户起过的名字不动（交回空）；新名字同 newRow 的规则（标定点按「标定点k」第一个空着的）
     QString defaultNameAfterRole(int nRow, assembly::AsmRole eRole, int nPoint) const;
@@ -120,7 +121,7 @@ public:
     void setRobotRange(double dRMin, double dRMax);                   // 工作范围：TCP 到基座的平面距离（mm；合法与否交给第 1 步的校验）
     // ---- 20261012 ZJH Q9a-T3 机械手运动输出（文本协议）：不走机械手时也照写（换回来还在），合法与否交给第 1 步的校验 ----
     void setTextChannels(const QStringList& lst);                     // 20261012 ZJH 方案里的文本通道（机械手运动输出与机器人请求的候选；reset / setContext 之前给）
-    QStringList textChannels() const { return m_lstTextChannels; }
+    QStringList textChannels() const { return m_lstTextChannels; }    // 20261031 ZJH 文本通道名
     void setRobotMove(const QString& strTemplate);                    // MOVE 模板（去首尾空白）
     void setRobotWaitDone(bool bWaitDone);                            // 20261012 ZJH 真 = 等到位行；假 = 轮询到位
     void setRobotConst(double dZ, double dRx, double dRy);            // 恒定的 Z（mm）/ Rx / Ry（度）
@@ -141,18 +142,21 @@ public:
     void setIoDevices(const QStringList& lst);                          // 方案里的 IO 设备名（reset / setContext 之前给）
     void setMotionDevices(const QStringList& lst);                      // 20261014 ZJH Q11b-T4 方案里的运动设备名（「运动插件」的候选；reset / setContext 之前给）
     QStringList motionDevices() const { return m_lstMotionDevices; }    // 20261014 ZJH Q11b-T4
-    QStringList ioDevices() const { return m_lstIoDevices; }
+    QStringList ioDevices() const { return m_lstIoDevices; }            // 20261031 ZJH IO 设备名
     // 20261014 ZJH Q10a 评审 B-S1：各 IO 设备的输出路数（装配好的才知道；不知道 = 不在表里或 −1，不核线号）
     void setIoOutputCounts(const QHash<QString, int>& map) { m_mapIoOutputs = map; }
+    // 20261031 ZJH 某台 IO 设备的输出路数，不知道交回 -1
     int ioOutputCount(const QString& strDevice) const { return m_mapIoOutputs.value(strDevice, -1); }
     // 20261018 ZJH Q13e 评审 B-M9：各 IO 设备的输入路数（同输出路数：装配好的才知道；不知道 = 不在表里或 −1，不核数字 I/O 的动作线）
     void setIoInputCounts(const QHash<QString, int>& map) { m_mapIoInputs = map; }
+    // 20261031 ZJH 某台 IO 设备的输入路数，不知道交回 -1
     int ioInputCount(const QString& strDevice) const { return m_mapIoInputs.value(strDevice, -1); }
+    // 20261031 ZJH 相机同步：soft / io，io 要设备在方案里、线号不越界、脉宽 1–1000 ms，否则拒并说原因
     bool setSync(const QString& strId, const QString& strDevice, int nLine, int nPulseMs, QString* pWhy);
     QString syncId() const;      // soft / io
     // ---- 20261014 ZJH Q10c-T4 采集序列（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §6、裁定 Q10c-R7 / R11）----
     void setAcqSequences(const QMap<QString, QStringList>& map) { m_mapAcqSeq = map; }   // 方案里的序列 → 问题（空 = 可用；reset / setContext 之前给）
-    QMap<QString, QStringList> acqSequences() const { return m_mapAcqSeq; }
+    QMap<QString, QStringList> acqSequences() const { return m_mapAcqSeq; }              // 20261031 ZJH 方案里的序列与各自的问题
     QVector<assembly::AsmChoice> acqSequenceChoices() const;            // 基本 + 方案里的序列（有问题的 / 硬触发同步时灰）
     QVector<assembly::AsmShot> acqShots() const;                        // 草稿有的拍照阶段
     QString acqSequenceId(assembly::AsmShot eShot) const;               // 这个阶段用的序列（空 = 基本）
@@ -165,25 +169,25 @@ public:
 
     // ---- 选项目录（带能不能选与出处）----
     QVector<assembly::AsmChoice> templateChoices() const;
-    QVector<assembly::AsmChoice> platformChoices() const;
+    QVector<assembly::AsmChoice> platformChoices() const;  // 20261031 ZJH 运控平台目录
     QVector<assembly::AsmChoice> mountChoices() const;   // 20261014 ZJH Q10b 评审 B-M8：工位级按钮删了之后只给用例核目录（安装下拉直接用 mountText / mountTip）
-    QVector<assembly::AsmChoice> triggerChoices() const;
-    QVector<assembly::AsmChoice> motionChoices() const;
+    QVector<assembly::AsmChoice> triggerChoices() const;   // 20261031 ZJH 触发来源目录
+    QVector<assembly::AsmChoice> motionChoices() const;    // 20261031 ZJH 运动输出目录
     QVector<assembly::AsmChoice> syncChoices() const;   // 20261013 ZJH Q10a-T6
     // 20261012 ZJH Q5-T7 第 4 步「一键调优」（裁定 Q5-R8）：lstTunable = 宿主数出来的能调的工具（「工位 · 工具」）；bHooked = 组合根接了钩子。
     // 没接 / 没建 / 一个都没有 → 灰并说原因；能用时 strWhyNot 写调哪几个（按钮提示与旁边那行）
     assembly::AsmChoice autoTuneChoice(const QStringList& lstTunable, bool bHooked) const;
-    QStringList cameras() const { return m_lstCameras; }
-    QStringList channels() const { return m_lstChannels; }
+    QStringList cameras() const { return m_lstCameras; }  // 20261031 ZJH 方案里的相机名
+    QStringList channels() const { return m_lstChannels; }  // 20261031 ZJH 方案里能字读写的通道名
 
     // ---- 建了没有 ----
     bool created() const { return !m_strCreated.isEmpty(); }
-    QString createdName() const { return m_strCreated; }
+    QString createdName() const { return m_strCreated; }  // 20261031 ZJH 已建的名字，空 = 还没建
     void markCreated(const QString& strName);   // fnCreate 成功后（名字锁住）
 
     // ---- 步骤 ----
     int step() const { return m_nStep; }
-    int reachedStep() const { return m_nReached; }
+    int reachedStep() const { return m_nReached; }     // 20261031 ZJH 走到过的最远步骤
     bool canAdvance(int nStep, QString* pWhy) const;   // 从第 nStep 步往下走行不行（第 1 步 = 「下一步：生成主干」能不能按）
     bool goTo(int nStep);                              // 走到过的步骤随时去；下一步要 canAdvance 且（去第 2 步起）已建
 
@@ -198,8 +202,8 @@ public:
 
     // ---- 第 4 步 ----
     void clearTrial() { m_vecTrial.clear(); }
-    void addTrialRun(const AsmTrialRun& run) { m_vecTrial.push_back(run); }
-    QVector<AsmTrialRun> trialRuns() const { return m_vecTrial; }
+    void addTrialRun(const AsmTrialRun& run) { m_vecTrial.push_back(run); }  // 20261031 ZJH 记一次试跑
+    QVector<AsmTrialRun> trialRuns() const { return m_vecTrial; }            // 20261031 ZJH 全部试跑记录
     bool canFinish(QString* pWhy) const;   // 「完成」：试跑过之后才亮
 
 private:

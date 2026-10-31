@@ -9,15 +9,16 @@
 #include <QVector>
 #include <QWidget>
 
-class QLabel;
-class QTreeWidget;
+class QLabel;  // 20261031 ZJH 前置声明：顶部提示行
+class QTreeWidget;  // 20261031 ZJH 前置声明：输出字段表
 
 namespace quartz::ui {
 
+// 20261031 ZJH 编辑器右栏「结果」页：选中节点的全部输出字段与上一次试跑的值
 class NodeResultView : public QWidget {
     Q_OBJECT
 public:
-    explicit NodeResultView(QWidget* pParent = nullptr);
+    explicit NodeResultView(QWidget* pParent = nullptr);  // 20261031 ZJH 建提示行与四列字段表，起始显示「选中一个节点」
     // strNode 空 = 没选中节点；bHasRun = 上一次本地试跑有没有这个工位的结果（决定提示那一句怎么说）
     void showRows(const QString& strNode, const QVector<NodeResultRow>& vecRows, bool bHasRun);
 

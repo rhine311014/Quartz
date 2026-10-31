@@ -40,9 +40,9 @@ void paintUnrun(QListWidgetItem* pItem, const QString& strName, qreal dpr) {
     // 20260907 ZJH 终审修复波轮 2（简报项 6）：新增 dpr 形参，原样转给 dotIcon()——调用方（setNodes/
     // setNodeNames/repaintTheme）各自用自己的 devicePixelRatioF() 传进来，本函数不缓存、不重算
     pItem->setIcon(dotIcon(Theme::instance().tokens().colorTextDim, dpr));
-    pItem->setText(strText);
-    pItem->setForeground(Theme::instance().tokens().colorTextDim);
-    pItem->setToolTip(strText);
+    pItem->setText(strText);  // 20261031 ZJH 显示「名字  未跑」
+    pItem->setForeground(Theme::instance().tokens().colorTextDim);  // 20261031 ZJH 文字也用次要灰
+    pItem->setToolTip(strText);  // 20261031 ZJH 悬停给完整文字
 }
 
 // 20260905 ZJH S2-b Task 4：正常态（非告警）文字/背景的唯一产出点——setStationState 的非告警分支与
@@ -55,22 +55,22 @@ void paintNormal(QListWidgetItem* pItem, const QString& strStation, const Statio
     // 30% 主色淡化，QIcon::Selected，见 DotIcon.h 的 dotIcon() 注释），不再像修复前那样被整体替换成文字色
     // 20260907 ZJH 终审修复波轮 2（简报项 6）：新增 dpr 形参，原样转给 dotIcon()，理由同 paintUnrun()
     const QString strText = QStringLiteral("%1  %2/%3").arg(strStation).arg(counters.nPass).arg(counters.nRuns);
-    pItem->setIcon(dotIcon(colorFg, dpr));
-    pItem->setText(strText);
-    pItem->setForeground(colorFg);
-    pItem->setToolTip(strText);
+    pItem->setIcon(dotIcon(colorFg, dpr));  // 20261031 ZJH 圆点用状态色
+    pItem->setText(strText);                // 20261031 ZJH 显示「名字  通过数/运行数」
+    pItem->setForeground(colorFg);          // 20261031 ZJH 文字用同一状态色
+    pItem->setToolTip(strText);             // 20261031 ZJH 悬停给完整文字，名字可能被窄栏截断
 }
 
 // 20260905 ZJH 告警态红底白字「!」的唯一产出点：setStationState（告警期间又收到一条新计数，不能被正常颜色
 // 盖掉）与 setStationAlarm（告警刚产生的那一刻）都调用它
 void paintAlarm(QListWidgetItem* pItem, const QString& strStation, const QString& strText, qreal dpr) {
-    const ThemeTokens& t = Theme::instance().tokens();
+    const ThemeTokens& t = Theme::instance().tokens();  // 20261031 ZJH 当前主题的令牌
     // 20260907 ZJH 终审修复波轮 2（简报项 4）：告警圆点原引 colorNg（红），但下面 setBackground 用的同样是
     // colorNg 红底——红底红点没有对比度，圆点实际不可见，等于告警行的状态点视觉上消失了。改用 colorOnAccent
     // （彩底之上的通用文字色，两套主题都是白），与下面 setForeground 用的是同一个令牌，红底上清晰可见
     // 20260907 ZJH 同上（简报项 6）：新增 dpr 形参，原样转给 dotIcon()，理由同 paintUnrun()
     pItem->setIcon(dotIcon(t.colorOnAccent, dpr));
-    pItem->setText(QStringLiteral("%1  !").arg(strStation));
+    pItem->setText(QStringLiteral("%1  !").arg(strStation));  // 20261031 ZJH 显示「名字  !」
     // 20260907 ZJH U1-b Task 2：红底之上要保证两套主题都读得清，原来这里是刻意写死的白字面量，
     // 现在改引 colorOnAccent——同 Theme.cpp 里 QTabBar::tab:selected 那处收拢的是同一个令牌，
     // 两套主题取值都还是 #FFFFFF，视觉不变
@@ -84,7 +84,7 @@ void paintAlarm(QListWidgetItem* pItem, const QString& strStation, const QString
 // repaintTheme() 没有"上一轮"可比，固定传 false——退化成灰/绿/红三档，理由见 RailBar.h 里 m_vecLastNodes
 // 旁边那段注释
 QColor stationColor(quint64 nRuns, bool bJustFlagged, bool bLastOk) {
-    const ThemeTokens& t = Theme::instance().tokens();
+    const ThemeTokens& t = Theme::instance().tokens();  // 20261031 ZJH 当前主题的令牌
     if (nRuns == 0) return t.colorTextDim;      // 灰：这个工位还一条记录都没有
     if (bJustFlagged) return t.colorWarnText;   // 琥珀：本次快照比上一次多出了超时或中止计数（20261022 ZJH 界面 P1-e：原借选中色，选中改蓝后改用警示色）
     return bLastOk ? t.colorOkText : t.colorNgText;     // 绿：最近一条通过；红：不通过但不是刚发生的超时/中止
@@ -93,7 +93,7 @@ QColor stationColor(quint64 nRuns, bool bJustFlagged, bool bLastOk) {
 // 20260907 ZJH 节点圆点颜色的唯一产出点，供 setNodes 的主循环与 repaintTheme() 换皮肤共用——两处都要
 // 「不能只看 status，跑通了但判 NG 的 status 也是 Ok，只有 bOk 能区分」（终审 I3）这条既有规则
 QColor nodeColor(const vision::NodeBrief& node) {
-    const ThemeTokens& t = Theme::instance().tokens();
+    const ThemeTokens& t = Theme::instance().tokens();  // 20261031 ZJH 当前主题的令牌
     // 20260918 ZJH 用户 09-18 节点勾选：停用的节点给中性次要色，与"未跑"同一族——它确实没跑，
     // 给绿会让操作员以为这一项验过了，给红更糟（一个自己勾掉的节点凭什么报警）
     // 20260927 ZJH ④ J1 / J3：跳过的节点被引擎判了不合格（停用的判定、一个判定都没参与）就给红——它就是本件 NG 的原因
@@ -101,7 +101,7 @@ QColor nodeColor(const vision::NodeBrief& node) {
     if (node.status == abi::ToolStatus::Skipped) return vision::skippedButNg(node.status, node.bOk, node.skipReason) ? t.colorNgText : t.colorTextDim;
     // 20260927 ZJH ④：条件节点放行 / 不放行给中性色（不写 ok、bOk 恒真，按下面的规则会给绿点，关着的「是反面」被读成「是反面」）；落空才红
     if (node.nGate != 0 && node.status == abi::ToolStatus::Ok) return node.bOk ? t.colorTextDim : t.colorNgText;
-    if (node.status != abi::ToolStatus::Ok) {
+    if (node.status != abi::ToolStatus::Ok) {  // 20261031 ZJH 运行状态不是 Ok：失败、超时、中止等
         // 20260904 ZJH status 非 Ok：Timeout 单独给琥珀，其余失败状态（NotFound/BadInput/ConfigError/Failed/Aborted）统一给红
         return (node.status == abi::ToolStatus::Timeout) ? t.colorWarnText : t.colorNgText;   // 20261022 ZJH 界面 P1-e：超时用警示色（选中已改蓝）
     }
@@ -112,12 +112,13 @@ QColor nodeColor(const vision::NodeBrief& node) {
 // 程序化操作，不能再触发一遍 currentRowChanged（否则就是无穷递归）。找不到这个名字（空串，或该行已不在
 // 表里）时 setCurrentItem(nullptr) 清空选中，不去猜一个别的行：宁可没有选中，也不要选中一个错的
 void restoreCurrentRow(QListWidget* pList, const QString& strName) {
-    const QSignalBlocker blocker(pList);
-    pList->setCurrentItem(findItemByName(pList, strName));
+    const QSignalBlocker blocker(pList);  // 20261031 ZJH 退回期间挡住 currentRowChanged，免得递归
+    pList->setCurrentItem(findItemByName(pList, strName));  // 20261031 ZJH 按名字找回那一行并设为当前，找不到就清空
 }
 
 }   // namespace
 
+// 20261031 ZJH 节点栏一行的文字：跳过的写原因词，条件节点写结论，其余写耗时
 QString railNodeText(const vision::NodeBrief& node) {
     // 20260925 ZJH A5b：**跳过的节点没有耗时可言**。原先一律「名字  %.1f ms」，停用节点就显示「上边  0.0 ms」——
     // 与"跑了、只是很快"长得一模一样，生产态里看不出这个节点其实**没在检查**。
@@ -131,22 +132,23 @@ QString railNodeText(const vision::NodeBrief& node) {
         const QString strWord = node.skipReason == vision::SkipReason::None
                                     ? QCoreApplication::translate("quartz::ui::RailBar", "未运行")
                                     : nodeStatusText(node.status, node.bOk, true, node.skipReason);
-        return QStringLiteral("%1  %2").arg(node.strNode, strWord);
+        return QStringLiteral("%1  %2").arg(node.strNode, strWord);  // 20261031 ZJH 「名字  原因词」
     }
     // 20260927 ZJH ④：条件节点写结论不写耗时（「是反面  不放行 · 正面」），落空写「落空」——同一份映射（gateStatusText）
     if (node.nGate != 0 && node.status == abi::ToolStatus::Ok) {
-        return QStringLiteral("%1  %2").arg(node.strNode, gateStatusText(node.nGate, node.bOk, node.strGateValue));
+        return QStringLiteral("%1  %2").arg(node.strNode, gateStatusText(node.nGate, node.bOk, node.strGateValue));  // 20261031 ZJH 「名字  结论」
     }
-    return QStringLiteral("%1  %2 ms").arg(node.strNode).arg(node.nUs / 1000.0, 0, 'f', 1);
+    return QStringLiteral("%1  %2 ms").arg(node.strNode).arg(node.nUs / 1000.0, 0, 'f', 1);  // 20261031 ZJH 其余：「名字  耗时 ms」，微秒换毫秒保留 1 位
 }
 
+// 20261031 ZJH 构造：上段工位列表、下段节点列表，各带一条区块标题条
 RailBar::RailBar(QWidget* pParent) : QWidget(pParent) {
     // 20260907 ZJH U1-a Task 4：从悬浮期的定宽 150 改为分割器可拖拽的最小宽 140（布局表：RailBar 最小 140，
     // 初始 180，由 RunWindow 的 QSplitter::setSizes 给初始值）——setFixedWidth 会把 minimumSize 与 maximumSize
     // 一起钉死在同一个数，分割器根本没法把它撑到 180，两条约束互相打架，改 setMinimumWidth 只钉住下限
     setMinimumWidth(140);
 
-    auto* pLayout = new QVBoxLayout(this);
+    auto* pLayout = new QVBoxLayout(this);     // 20261031 ZJH 整栏竖排：工位段在上，节点段在下
     // 20260904 ZJH Qt 默认边距在这么窄的栏里占比过大，收紧一点省地方
     // 20261028 ZJH P3-i（设计 §9，原型 A）：两段各有一条贴边的 28 px 区块标题条，外层不留边、不留缝；列表各自另起一层留 4 px 边
     pLayout->setContentsMargins(0, 0, 0, 0);   // 20261028 ZJH 外层不留边（标题条贴边）
@@ -160,7 +162,7 @@ RailBar::RailBar(QWidget* pParent) : QWidget(pParent) {
     // 20261028 ZJH P3-i：「工位」标签改成区块标题条（图标 + 粗字，凸起底 + 下边线）
     m_pStationHeader = new RegionHeader(QString::fromLatin1(icons::kLayers), tr("工位"), this);
     pLayout->addWidget(m_pStationHeader);   // 20261028 ZJH 「工位」标题条
-    m_pStations = new QListWidget(this);
+    m_pStations = new QListWidget(this);       // 20261031 ZJH 工位列表
     m_pStations->setIconSize(QSize(12, 12));   // 20260907 ZJH T5（A）：圆点图标固定 12×12，与 dotIcon() 的画布尺寸一致
     auto* pStationBody = new QVBoxLayout();    // 20261028 ZJH P3-i：列表外留 4 px 边（标题条贴边、列表不贴）
     pStationBody->setContentsMargins(uniformMargins(uiTokens().nSpace1));   // 20261028 ZJH 四周 4 px（刻度令牌）
@@ -171,7 +173,7 @@ RailBar::RailBar(QWidget* pParent) : QWidget(pParent) {
     // 20261028 ZJH P3-i：「节点」标签同样改成区块标题条
     m_pNodeHeader = new RegionHeader(QString::fromLatin1(icons::kListTree), tr("节点"), this);
     pLayout->addWidget(m_pNodeHeader);   // 20261028 ZJH 「节点」标题条
-    m_pNodes = new QListWidget(this);
+    m_pNodes = new QListWidget(this);          // 20261031 ZJH 节点列表
     m_pNodes->setIconSize(QSize(12, 12));      // 20260907 ZJH T5（A）：同上
     auto* pNodeBody = new QVBoxLayout();       // 20261028 ZJH P3-i：同上，列表外留 4 px 边
     pNodeBody->setContentsMargins(uniformMargins(uiTokens().nSpace1));   // 20261028 ZJH 四周 4 px（刻度令牌）
@@ -184,62 +186,65 @@ RailBar::RailBar(QWidget* pParent) : QWidget(pParent) {
     // setNodes 送新数据来）、记下新选中工位、发 stationSelected 换右侧图像叠加与检查项面板整体显示
     connect(m_pStations, &QListWidget::currentRowChanged, this, [this](int nRow) {
         if (nRow < 0) return;   // 20260904 ZJH 防御性跳过：clear() 等操作理论上可能带来的 -1 过渡态，不当成"选中了第 -1 行"处理
-        QListWidgetItem* pItem = m_pStations->item(nRow);
-        if (!pItem) return;
-        if (m_bSelectionLocked) {
+        QListWidgetItem* pItem = m_pStations->item(nRow);  // 20261031 ZJH 新选中的那一行
+        if (!pItem) return;     // 20261031 ZJH 取不到行：不处理
+        if (m_bSelectionLocked) {  // 20261031 ZJH 选中态锁着：拒绝这次换工位
             // 20260904 ZJH 终审 C3(b)：ROI 编辑期间拒绝换工位。必须在下面清 m_strNode/m_pNodes 之前拦下——
             // 那两句是不可逆的（节点列表清掉就得等下一次播种才回来），拦晚了即使不发信号，窄栏也已经被毁了
             restoreCurrentRow(m_pStations, m_strStation);
-            emit selectionRefused();
-            return;
+            emit selectionRefused();  // 20261031 ZJH 告诉窗口这次切换被拒了
+            return;                   // 20261031 ZJH 不往下改任何状态
         }
         m_strStation = pItem->data(Qt::UserRole).toString();   // 原始工位名（不含圆点/计数装饰）
-        m_strNode.clear();
-        m_pNodes->clear();
-        emit stationSelected(m_strStation);
+        m_strNode.clear();            // 20261031 ZJH 换了工位，旧的节点选中作废
+        m_pNodes->clear();            // 20261031 ZJH 清掉旧工位的节点行，等新数据播种
+        emit stationSelected(m_strStation);                    // 20261031 ZJH 通知窗口换工位，带新工位名
     });
 
     // 20260904 ZJH 同上，节点列表版：用户点了别的节点行，记下来并发 nodeSelected 换属性抽屉与图像叠加过滤
     connect(m_pNodes, &QListWidget::currentRowChanged, this, [this](int nRow) {
-        if (nRow < 0) return;
-        QListWidgetItem* pItem = m_pNodes->item(nRow);
-        if (!pItem) return;
-        if (m_bSelectionLocked) {
+        if (nRow < 0) return;  // 20261031 ZJH 没有选中行的过渡态：不处理
+        QListWidgetItem* pItem = m_pNodes->item(nRow);  // 20261031 ZJH 新选中的那一行
+        if (!pItem) return;    // 20261031 ZJH 取不到行：不处理
+        if (m_bSelectionLocked) {                     // 20261031 ZJH 选中态锁着：拒绝这次换节点
             restoreCurrentRow(m_pNodes, m_strNode);   // 20260904 ZJH 终审 C3(b)：同上，ROI 编辑期间拒绝换节点
-            emit selectionRefused();
-            return;
+            emit selectionRefused();                  // 20261031 ZJH 告诉窗口这次切换被拒了
+            return;  // 20261031 ZJH 不往下改任何状态
         }
-        m_strNode = pItem->data(Qt::UserRole).toString();
-        emit nodeSelected(m_strStation, m_strNode);
+        m_strNode = pItem->data(Qt::UserRole).toString();  // 20261031 ZJH 记下新选中的节点，取原始名
+        emit nodeSelected(m_strStation, m_strNode);        // 20261031 ZJH 通知窗口换节点，带工位名与节点名
     });
 
     // 20260930 ZJH P2：激活节点行（Windows 上是双击或回车）→ 喊一声"要改这个节点"。锁定期间（ROI 编辑锁）同样拒绝，
     // 与上面换节点那条同一个理由；名字取行里存的原始名（不含圆点 / 状态装饰），与 nodeSelected 同口径
     connect(m_pNodes, &QListWidget::itemActivated, this, [this](QListWidgetItem* pItem) {
-        if (!pItem || m_bSelectionLocked) return;
+        if (!pItem || m_bSelectionLocked) return;                       // 20261031 ZJH 空行或选中态锁着：不当一次激活
         const QString strNode = pItem->data(Qt::UserRole).toString();   // 这一行的节点名
         if (strNode.isEmpty()) return;   // 没有名字的行（理论上不存在）：不当成一次激活
-        emit nodeActivated(m_strStation, strNode);
+        emit nodeActivated(m_strStation, strNode);                      // 20261031 ZJH 通知窗口要改这个节点，带工位名与节点名
     });
 }
 
+// 20261031 ZJH 换一批工位：重建工位列表、清空节点与缓存，选中第一个并补发 stationSelected
 void RailBar::setStations(const QStringList& lstStations) {
     // 20260904 ZJH 重建过程中的 clear()/setCurrentRow() 是程序自己的操作，不该被上面那个 lambda 当成
     // "用户点了一下"处理（会提前发出带着半建好状态的信号）；整个重建过程阻塞信号，最后由本函数统一显式补发
     const QSignalBlocker blocker(m_pStations);
-    m_pStations->clear();
-    m_pNodes->clear();
-    m_strNode.clear();
+    m_pStations->clear();        // 20261031 ZJH 清掉旧工位行
+    m_pNodes->clear();           // 20261031 ZJH 清掉旧节点行
+    m_strNode.clear();           // 20261031 ZJH 旧的节点选中作废
     m_mapPrevCounters.clear();   // 20260904 ZJH 旧方案各工位的增量比对基线全部作废，换了方案后从零重新累计
     // 20260905 ZJH S2-b Task 4：旧方案各工位的告警与"最近一次 bLastOk"缓存同理作废——新方案的工位名可能与旧的
     // 撞名但语义完全不同，绝不能让上一份方案遗留的红色告警带进新方案
     m_mapAlarm.clear();
-    m_mapLastOk.clear();
+    m_mapLastOk.clear();  // 20261031 ZJH 旧方案的最近判定缓存作废
 
+    // 20261031 ZJH 逐个工位建一行，先只存原始名
     for (const QString& strStation : lstStations) {
         auto* pItem = new QListWidgetItem(m_pStations);       // 追加到 m_pStations 末尾
         pItem->setData(Qt::UserRole, strStation);              // 存原始名字，供 findItemByName 反查
     }
+    // 20261031 ZJH 逐个工位画零计数的灰色占位
     for (const QString& strStation : lstStations) {
         // 20260904 ZJH 零计数占位：复用 setStationState 同一套配色/格式化规则（nRuns==0 分支天然给灰色 + "0/0"
         // 文本），不用在这里再写一遍格式拼接。此刻列表项已经建好（Qt::UserRole 已设），findItemByName 找得到，
@@ -247,15 +252,16 @@ void RailBar::setStations(const QStringList& lstStations) {
         setStationState(strStation, StationCounters(), false);
     }
 
-    if (lstStations.isEmpty()) {
+    if (lstStations.isEmpty()) {  // 20261031 ZJH 空方案
         m_strStation.clear();   // 20260904 ZJH 空方案：没有工位可选，currentStation() 明确返回空串
         return;                 // 没有"第一项"，不发 stationSelected
     }
     m_pStations->setCurrentRow(0);            // 仍在 blocker 作用域内，不会触发上面的 lambda
-    m_strStation = lstStations.first();
+    m_strStation = lstStations.first();       // 20261031 ZJH 记下当前工位为第一个
     emit stationSelected(m_strStation);       // 20260904 ZJH 显式补发：等价于"选中第一项"这件事真正发生时该发的信号
 }
 
+// 20261031 ZJH 程序化选中某个工位行，不发 stationSelected
 void RailBar::selectStation(const QString& strStation) {
     // 20260907 ZJH 终审 F7：锁定期间一律不动。setSelectionLocked(true) 的语义是「ROI 正在图上编辑，选中态
     // 必须钉死」（见头文件那段 C3(b)）——构造函数里两条用户点击路径（工位行/节点行的 currentRowChanged）
@@ -270,22 +276,23 @@ void RailBar::selectStation(const QString& strStation) {
     // 也不要像 restoreCurrentRow 那样把 setCurrentItem(nullptr) 当成"清空选中"用；那条函数是"退回原选中行"
     // 的语义，找不到时清空是对的，本函数是"切到指定工位"，切不过去就该什么都不发生）
     QListWidgetItem* pItem = findItemByName(m_pStations, strStation);
-    if (!pItem) return;
+    if (!pItem) return;  // 20261031 ZJH 找不到这个工位：什么都不做
     // 20260907 ZJH QSignalBlocker 挡住 setCurrentItem 触发的 currentRowChanged：那个 lambda 会把这次程序化
     // 选中当成"用户点了一下"，emit 一条 stationSelected 出去（见构造函数里的连接）——调用方（RunWindow 点格
     // 那条路）紧接着自己就会走一遍 onStationSelected，多绕这一圈只会把同一件事做两遍
     const QSignalBlocker blocker(m_pStations);
-    m_pStations->setCurrentItem(pItem);
+    m_pStations->setCurrentItem(pItem);  // 20261031 ZJH 把这一行设为当前
     // 20260907 ZJH 三行内部状态与用户点击那条路径（构造函数里的 currentRowChanged lambda）逐字一致：
     // 记下新工位名、清空当前节点、清空节点列表。少任何一行，本栏记着的"我在看哪个工位/哪个节点"就会与
     // 屏幕上的高亮行对不上——currentStation() 是 onFlushed 判"这一条要不要上右栏"的唯一依据，绝不能滞后
     m_strStation = strStation;
-    m_strNode.clear();
-    m_pNodes->clear();
+    m_strNode.clear();  // 20261031 ZJH 当前节点清空
+    m_pNodes->clear();  // 20261031 ZJH 节点列表清空，等调用方重新播种
 }
 
+// 20261031 ZJH 按某工位最新计数与判定给它的一行上色，告警态优先
 void RailBar::setStationState(const QString& strStation, const StationCounters& counters, bool bLastOk) {
-    QListWidgetItem* pItem = findItemByName(m_pStations, strStation);
+    QListWidgetItem* pItem = findItemByName(m_pStations, strStation);  // 20261031 ZJH 按原始名找这个工位的行
     if (!pItem) return;   // 20260904 ZJH 不在当前工位列表里（方案已经换过、或调用方传错名字）：不静默插入新行，直接忽略
 
     // 20260904 ZJH 上一次看到的这个工位的快照；QMap 查不到键时 value() 返回默认构造（全零），当成"从未见过"
@@ -301,9 +308,9 @@ void RailBar::setStationState(const QString& strStation, const StationCounters& 
     // 20260905 ZJH S2-b Task 4：告警优先级高于这一整套判定颜色——即使这一条记录本身是"通过"，只要工位挂着
     // 告警（相机离线/看门狗静默），窄栏就该继续显示红底感叹号，不能被这一条正常记录悄悄盖掉
     const auto itAlarm = m_mapAlarm.constFind(strStation);
-    if (itAlarm != m_mapAlarm.constEnd() && !itAlarm.value().isEmpty()) {
-        paintAlarm(pItem, strStation, itAlarm.value(), dpr);
-        return;
+    if (itAlarm != m_mapAlarm.constEnd() && !itAlarm.value().isEmpty()) {  // 20261031 ZJH 这个工位挂着告警
+        paintAlarm(pItem, strStation, itAlarm.value(), dpr);               // 20261031 ZJH 继续画红底感叹号
+        return;  // 20261031 ZJH 不画正常配色
     }
     // 20260907 ZJH 终审修复波轮 2（简报项 5）：订正旧注释——圆点自 Ruling 9（A）起已经不是文本前缀「●」，
     // 改由 paintNormal 内部 setIcon(dotIcon(colorFg, dpr)) 画图标；图标不会像修复前那样被选中态整体替换成
@@ -312,26 +319,28 @@ void RailBar::setStationState(const QString& strStation, const StationCounters& 
     paintNormal(pItem, strStation, counters, colorFg, dpr);
 }
 
+// 20261031 ZJH 设或清某工位的告警，并当场重画这一行
 void RailBar::setStationAlarm(const QString& strStation, const QString& strText) {
-    if (strText.isEmpty()) m_mapAlarm.remove(strStation);
-    else                   m_mapAlarm[strStation] = strText;
+    if (strText.isEmpty()) m_mapAlarm.remove(strStation);  // 20261031 ZJH 空串：清除告警
+    else                   m_mapAlarm[strStation] = strText;  // 20261031 ZJH 非空：记下告警原因
 
-    QListWidgetItem* pItem = findItemByName(m_pStations, strStation);
+    QListWidgetItem* pItem = findItemByName(m_pStations, strStation);  // 20261031 ZJH 按原始名找这个工位的行
     if (!pItem) return;   // 20260905 ZJH 工位不在当前列表里（方案已换/名字打错）：静默忽略，同 setStationState 的既有约定
 
     const qreal dpr = devicePixelRatioF();   // 20260907 ZJH 终审修复波轮 2（简报项 6）：同 setStationState()
-    if (!strText.isEmpty()) {
-        paintAlarm(pItem, strStation, strText, dpr);
-        return;
+    if (!strText.isEmpty()) {                // 20261031 ZJH 新挂上告警
+        paintAlarm(pItem, strStation, strText, dpr);  // 20261031 ZJH 画红底感叹号
+        return;  // 20261031 ZJH 不往下复原
     }
     // 20260905 ZJH 告警解除：立刻用缓存的最近一次计数/判定复原正常配色，不等下一条 onFlushed——相机离线期间
     // 这个工位很可能根本没有新记录进来（帧流本身就断了），干等的话红底会一直留到不知道什么时候。
     // 只算灰/绿/红三档（跳过"刚超时/中止"的琥珀瞬时态）：见 m_mapLastOk 类头注释，告警解除时那多半早已时过境迁
     const StationCounters counters = m_mapPrevCounters.value(strStation);
-    const bool bLastOk = m_mapLastOk.value(strStation, false);
-    paintNormal(pItem, strStation, counters, stationColor(counters.nRuns, false, bLastOk), dpr);
+    const bool bLastOk = m_mapLastOk.value(strStation, false);  // 20261031 ZJH 最近一次判定，没有记录按不通过
+    paintNormal(pItem, strStation, counters, stationColor(counters.nRuns, false, bLastOk), dpr);  // 20261031 ZJH 按缓存的计数与判定复原正常配色，不带琥珀态
 }
 
+// 20261031 ZJH 按一次记录的节点简报合并刷新当前工位的节点行
 void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrief>& vecNodes) {
     if (strStation != m_strStation) return;   // 20260904 ZJH 简报明确：只在这批数据是"当前选中工位"的时候才更新，别的工位的数据直接丢弃
     // 20260907 ZJH U1-a Task 4：缓存这一份原始数据，供 repaintTheme() 在主题切换时不等新数据到达也能重算节点颜色
@@ -348,9 +357,10 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
     // 已有节点的相对顺序不因为合并而改变——操作员靠位置认链条上的第几步，位置不能因为哪一轮报告不全就跳动
     const QSignalBlocker blocker(m_pNodes);   // 下面这些程序化操作不当"用户点选"处理，理由同 setStations
 
+    // 20261031 ZJH 逐个上榜的节点：原地更新或追加
     for (const vision::NodeBrief& node : vecNodes) {
-        QListWidgetItem* pItem = findItemByName(m_pNodes, node.strNode);
-        if (!pItem) {
+        QListWidgetItem* pItem = findItemByName(m_pNodes, node.strNode);  // 20261031 ZJH 按原始节点名找行
+        if (!pItem) {  // 20261031 ZJH 找不到：全新节点
             pItem = new QListWidgetItem(m_pNodes);        // 20260904 ZJH 找不到：全新节点，追加到列表末尾，与 vecNodes 的遍历顺序一致
             pItem->setData(Qt::UserRole, node.strNode);    // 存原始节点名，供 findItemByName 反查
         }
@@ -361,9 +371,9 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
         // colorNode 只算一次，图标与文字色共用同一个值，不重复调 nodeColor()
         const QColor colorNode = nodeColor(node);
         const QString strText = railNodeText(node);   // 20260925 ZJH A5b：停用写「已停用」而不是假的 0.0 ms
-        pItem->setIcon(dotIcon(colorNode, dpr));
-        pItem->setText(strText);
-        pItem->setForeground(colorNode);
+        pItem->setIcon(dotIcon(colorNode, dpr));      // 20261031 ZJH 圆点用节点状态色
+        pItem->setText(strText);                      // 20261031 ZJH 显示节点文字
+        pItem->setForeground(colorNode);              // 20261031 ZJH 文字同色
         // 悬停给完整文字，理由同 setStationState。20260925 ZJH A5b：有原因的（停用/本轮只跑别的/失败）给原因原文
         pItem->setToolTip(node.strError.isEmpty() ? strText : node.strError);
     }
@@ -372,13 +382,15 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
     // 不保留旧的耗时数字——那是上一次真正跑出来的值，跟"未跑"的灰色放在一起会显得自相矛盾；文字与颜色都要
     // 跟"从未跑过"的节点完全一样，操作员不该看出"这行曾经跑过"与"这行从没跑过"有任何视觉区别
     for (int i = 0; i < m_pNodes->count(); ++i) {
+        // 20261031 ZJH 逐行反扫
         QListWidgetItem* pItem = m_pNodes->item(i);
-        const QString strName = pItem->data(Qt::UserRole).toString();
-        bool bInLatest = false;
+        const QString strName = pItem->data(Qt::UserRole).toString();   // 20261031 ZJH 这一行的原始节点名
+        bool bInLatest = false;  // 20261031 ZJH 这一轮报告里有没有它
+        // 20261031 ZJH 在本轮报告里找这个名字
         for (const vision::NodeBrief& node : vecNodes) {
             if (node.strNode == strName) { bInLatest = true; break; }   // 这一轮报告里有它，上面那个循环已经刷新过
         }
-        if (bInLatest) continue;
+        if (bInLatest) continue;           // 20261031 ZJH 本轮有它：上面已经刷新过
         paintUnrun(pItem, strName, dpr);   // 20260904 ZJH 灰「未跑」的唯一产出点，setNodeNames 的显式播种共用同一份（Ruling 11）
     }
 
@@ -388,22 +400,24 @@ void RailBar::setNodes(const QString& strStation, const QVector<vision::NodeBrie
     // 上面 currentRowChanged 的 lambda 里清空了 m_strNode，理论到不了这里），清空选中并通知外部，不留一个
     // "选中了个不存在的节点"的假状态
     if (!m_strNode.isEmpty() && !findItemByName(m_pNodes, m_strNode)) {
-        m_pNodes->setCurrentRow(-1);
-        m_strNode.clear();
-        emit nodeSelected(m_strStation, QString());
+        m_pNodes->setCurrentRow(-1);  // 20261031 ZJH 清掉选中行
+        m_strNode.clear();            // 20261031 ZJH 当前节点作废
+        emit nodeSelected(m_strStation, QString());  // 20261031 ZJH 通知外部当前没有选中节点
     }
 }
 
+// 20261031 ZJH 只清当前选中节点，不动工位选中与列表内容，不发信号
 void RailBar::clearCurrentNode() {
     // 20260907 ZJH 终审 F2：只清"当前选中节点"这一件事，不动工位选中、不动列表内容、不发信号。
     // QSignalBlocker 挡住 clearSelection() 触发的 currentRowChanged——那个 lambda 会把这次程序化清空
     // 当成"用户点了一下"再发一条 nodeSelected 出去，而本方法的契约就是不发信号（头文件声明处注释）
     m_strNode.clear();
-    const QSignalBlocker blocker(m_pNodes);
-    m_pNodes->clearSelection();
+    const QSignalBlocker blocker(m_pNodes);  // 20261031 ZJH 挡住清选中触发的 currentRowChanged
+    m_pNodes->clearSelection();    // 20261031 ZJH 去掉高亮
     m_pNodes->setCurrentRow(-1);   // clearSelection() 只去掉高亮，currentItem 仍指着原来那一行，一并归零态
 }
 
+// 20261031 ZJH 用方案里的节点名单把当前工位的链条摆成全灰「未跑」
 void RailBar::setNodeNames(const QString& strStation, const QStringList& lstNodes) {
     // 20260904 ZJH 只接受当前选中工位的数据，理由同 setNodes：非当前工位此刻没人看这份窄栏，填了也白填
     if (strStation != m_strStation) return;
@@ -420,8 +434,9 @@ void RailBar::setNodeNames(const QString& strStation, const QStringList& lstNode
     // 一次而不是假设调用方已经清过：这个方法的契约是"按给定顺序把这份名单原样摆成灰色"，契约不应该依赖
     // "调用者恰好在空列表上调它"这种没有类型系统保证的隐性前提
     const QSignalBlocker blocker(m_pNodes);   // 程序化重建不当"用户点选"处理，理由同 setStations/setNodes
-    m_pNodes->clear();
+    m_pNodes->clear();                       // 20261031 ZJH 清掉旧节点行，不依赖调用方已清过
     const qreal dpr = devicePixelRatioF();   // 20260907 ZJH 终审修复波轮 2（简报项 6）：同 setStationState()
+    // 20261031 ZJH 按名单顺序逐个建行
     for (const QString& strName : lstNodes) {
         auto* pItem = new QListWidgetItem(m_pNodes);   // 按 lstNodes 的顺序依次追加
         pItem->setData(Qt::UserRole, strName);          // 存原始名字，供 findItemByName 反查
@@ -432,44 +447,48 @@ void RailBar::setNodeNames(const QString& strStation, const QStringList& lstNode
     // 由调用方（切工位的既有两条路径）负责，本方法不越权去动它
 }
 
+// 20261031 ZJH 换主题时按缓存的数据把两段列表重画一遍，不产生新数据
 void RailBar::repaintTheme() {
     // 20260907 ZJH U1-a Task 4：工位列表按缓存的计数/告警重新着色——不产生新数据，只是让已经在屏幕上的每一行
     // 换一遍颜色；逻辑与 setStationState/setStationAlarm 一致（告警优先，其次灰/琥珀/绿/红），琥珀这里固定
     // 传 false（见 RailBar.h m_vecLastNodes 旁的注释）
     const qreal dpr = devicePixelRatioF();   // 20260907 ZJH 终审修复波轮 2（简报项 6）：下面两段循环共用同一个 dpr
+    // 20261031 ZJH 逐个工位行重新上色
     for (int i = 0; i < m_pStations->count(); ++i) {
-        QListWidgetItem* pItem = m_pStations->item(i);
-        const QString strStation = pItem->data(Qt::UserRole).toString();
-        const auto itAlarm = m_mapAlarm.constFind(strStation);
-        if (itAlarm != m_mapAlarm.constEnd() && !itAlarm.value().isEmpty()) {
-            paintAlarm(pItem, strStation, itAlarm.value(), dpr);
+        QListWidgetItem* pItem = m_pStations->item(i);  // 20261031 ZJH 这一行
+        const QString strStation = pItem->data(Qt::UserRole).toString();  // 20261031 ZJH 这一行的原始工位名
+        const auto itAlarm = m_mapAlarm.constFind(strStation);            // 20261031 ZJH 查它有没有告警
+        if (itAlarm != m_mapAlarm.constEnd() && !itAlarm.value().isEmpty()) {  // 20261031 ZJH 挂着告警
+            paintAlarm(pItem, strStation, itAlarm.value(), dpr);               // 20261031 ZJH 画红底感叹号
             continue;
         }
-        const StationCounters counters = m_mapPrevCounters.value(strStation);
-        const bool bLastOk = m_mapLastOk.value(strStation, false);
-        paintNormal(pItem, strStation, counters, stationColor(counters.nRuns, false, bLastOk), dpr);
+        const StationCounters counters = m_mapPrevCounters.value(strStation);  // 20261031 ZJH 最近一次的计数快照
+        const bool bLastOk = m_mapLastOk.value(strStation, false);             // 20261031 ZJH 最近一次判定，没有记录按不通过
+        paintNormal(pItem, strStation, counters, stationColor(counters.nRuns, false, bLastOk), dpr);  // 20261031 ZJH 按灰、绿、红三档画正常配色
     }
 
     // 20260907 ZJH 节点列表：按 m_vecLastNodes（当前选中工位最近一次 setNodes 的原始数据）重算颜色；
     // 不在其中的行——播种占位、或曾经跑过这一轮缺席的行——统一按"未跑"置灰，与 setNodes 反向扫一遍的规则一致
     for (int i = 0; i < m_pNodes->count(); ++i) {
+        // 20261031 ZJH 逐个节点行重新上色
         QListWidgetItem* pItem = m_pNodes->item(i);
-        const QString strName = pItem->data(Qt::UserRole).toString();
-        const vision::NodeBrief* pFound = nullptr;
+        const QString strName = pItem->data(Qt::UserRole).toString();  // 20261031 ZJH 这一行的原始节点名
+        const vision::NodeBrief* pFound = nullptr;                     // 20261031 ZJH 在最近一次简报里找到的条目
+        // 20261031 ZJH 按名字在最近一次简报里找
         for (const vision::NodeBrief& node : m_vecLastNodes) {
-            if (node.strNode == strName) { pFound = &node; break; }
+            if (node.strNode == strName) { pFound = &node; break; }    // 20261031 ZJH 找到就记下并停
         }
-        if (!pFound) {
-            paintUnrun(pItem, strName, dpr);
+        if (!pFound) {  // 20261031 ZJH 简报里没有：按未跑置灰
+            paintUnrun(pItem, strName, dpr);  // 20261031 ZJH 灰「未跑」
             continue;
         }
         // 20260907 ZJH T5（A）：同 setNodes() 的节点主循环，文本去掉「● 」前缀、圆点改 setIcon，两处保持统一
         const QColor colorNode = nodeColor(*pFound);
         const QString strText = railNodeText(*pFound);   // 20260925 ZJH A5b：与 setNodes 同一个函数，换主题后不会变回「0.0 ms」
-        pItem->setIcon(dotIcon(colorNode, dpr));
-        pItem->setText(strText);
-        pItem->setForeground(colorNode);
-        pItem->setToolTip(pFound->strError.isEmpty() ? strText : pFound->strError);
+        pItem->setIcon(dotIcon(colorNode, dpr));         // 20261031 ZJH 圆点用节点状态色
+        pItem->setText(strText);  // 20261031 ZJH 显示节点文字
+        pItem->setForeground(colorNode);                 // 20261031 ZJH 文字同色
+        pItem->setToolTip(pFound->strError.isEmpty() ? strText : pFound->strError);  // 20261031 ZJH 悬停：有原因给原因原文，否则给完整文字
     }
 }
 

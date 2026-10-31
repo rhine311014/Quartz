@@ -5,7 +5,7 @@
 
 namespace quartz::ui {
 
-enum class ThemeKind { Dark, Light };
+enum class ThemeKind { Dark, Light };  // 20261031 ZJH 两套主题：深色与浅色
 
 // 20261028 ZJH P3-a 字号角色：控件要放大缩小时报角色、不报磅数（Theme::fontFor / applyFontRole 换成令牌里的字号）
 enum class FontRole { Caption, Body, Subtitle, Title, BigNumber };
@@ -13,15 +13,15 @@ enum class FontRole { Caption, Body, Subtitle, Title, BigNumber };
 // 20260906 ZJH 主题令牌（U1 设计 §4）：所有界面颜色与尺寸只从这里取，QSS 由它生成，自绘控件订阅它。
 // 两套主题只换值不换字段，所以任何控件写一次就同时支持深浅
 struct ThemeTokens {
-    ThemeKind kind = ThemeKind::Dark;
-    QColor colorBg, colorPanel, colorBorder, colorText, colorTextDim;
-    QColor colorPrimary, colorAccent;
-    QColor colorOk, colorNg, colorMissing, colorSelected;
+    ThemeKind kind = ThemeKind::Dark;  // 20261031 ZJH 这一套属于深色还是浅色
+    QColor colorBg, colorPanel, colorBorder, colorText, colorTextDim;  // 20261031 ZJH 底色、面板色、边框色、正文字色、次要字色
+    QColor colorPrimary, colorAccent;  // 20261031 ZJH 主色与强调色
+    QColor colorOk, colorNg, colorMissing, colorSelected;              // 20261031 ZJH 合格、不合格、缺值、选中四种填充色
     // 20260907 ZJH U1-b Task 2（U1-a 终审建议 2）：彩底（主色/OK/NG 等饱和色块）之上的文字色，两套主题都是纯白——
     // colorText 是"在 colorBg/colorPanel 这类中性背景上保证可读"设计的，压在饱和彩色块上对比度不够。
     // 收拢原来 Theme.cpp/VerdictBlock.cpp/RailBar.cpp 三处各自写的 Qt::white / "color: white" 字面量，改统一引用本字段
     QColor colorOnAccent;
-    QColor colorNodeAcquire, colorNodeLocate, colorNodeMeasure, colorNodeCode, colorNodeJudge, colorNodeOther;
+    QColor colorNodeAcquire, colorNodeLocate, colorNodeMeasure, colorNodeCode, colorNodeJudge, colorNodeOther;  // 20261031 ZJH 流程节点按类别着色：采集、定位、测量、读码、判定、其它
     // 20261004 ZJH 用户 10-04「要变浅」：浅色主题下图像区也是浅底（原来「图像区永远是暗的」，浅色主题取深灰 #2A2F3A）。
     // 深色主题值不变。HalconView（开窗时 + 切主题时）与 GlImageView（每帧）都从这里取
     QColor colorImageBg;          // 图像视图底色（深色近黑、浅色浅灰）
@@ -61,12 +61,12 @@ struct ThemeTokens {
     QColor colorOverlayOk, colorOverlayNg, colorOverlayInfo, colorOverlayWarn, colorOverlayEdit, colorOverlayHalo;
     // 20261028 ZJH 表格 / 列表的隔行底色：原来借 colorBg，页面加深后隔行条纹太重（深色 1.20），单独一个只比面板差一点的令牌
     QColor colorRowAlt;
-    int    nRadiusPx = 6;
-    int    nSpacingPx = 8;
+    int    nRadiusPx = 6;         // 20261031 ZJH 中档圆角，按钮与区块用
+    int    nSpacingPx = 8;        // 20261031 ZJH 老的通用间距，与 nSpace2 同值
     int    nFontPt = 10;          // 正文
     int    nTitleFontPt = 14;     // 面板标题（20261028 ZJH P3-a：12 → 14，字号五档里的「标题」）
     int    nVerdictFontPt = 72;   // 判定块，架构 §10 下限
-    QString strFontFamily = QStringLiteral("Microsoft YaHei UI");
+    QString strFontFamily = QStringLiteral("Microsoft YaHei UI");  // 20261031 ZJH 界面字族
     // 20261028 ZJH P3-a 刻度（审核 V10：圆角出现 2 / 3 / 4 / 6 / 8 五种、边距 25 种组合）：
     // 圆角三档（小 4：输入框 / 小胶囊；中 nRadiusPx 6：按钮 / 区块；大 10：浮层卡片）、间距五档、区块缝与标题条高
     int    nRadiusSm = 4;         // 20261028 ZJH 小：输入框 / 小胶囊
@@ -80,10 +80,11 @@ struct ThemeTokens {
     int    nBigNumberPt = 28;     // 20261028 ZJH 大数：数值面板、节拍
 };
 
+// 20261031 ZJH 深色主题的整套令牌
 ThemeTokens darkTokens();
-ThemeTokens lightTokens();
+ThemeTokens lightTokens();  // 20261031 ZJH 浅色主题的整套令牌
 const char* themeKindName(ThemeKind kind);              // "dark" / "light"
-bool themeKindFromName(const QString& strName, ThemeKind* pOut);
+bool themeKindFromName(const QString& strName, ThemeKind* pOut);  // 20261031 ZJH 从设置里存的名字认回主题种类，认不出返回假
 
 }
 

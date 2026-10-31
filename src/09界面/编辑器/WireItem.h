@@ -8,17 +8,18 @@
 
 namespace quartz::ui {
 
-class PortItem;
+class PortItem;  // 20261031 ZJH 端口图元，这里只用指针，前置声明即可
 
+// 20261031 ZJH 节点之间的连线图元：三次贝塞尔曲线，下游 NG 变红、悬停加粗、可选中删除
 class WireItem : public QGraphicsPathItem {
 public:
-    enum { Type = UserType + 3 };
+    enum { Type = UserType + 3 };  // 20261031 ZJH 自定义图元类型号，场景里据此认出连线
 
     // 20260907 ZJH 正式连线传齐四个参数；临时连线传空名字与 pToPort=nullptr，终点改由 setLooseEnd() 每次鼠标移动给
     WireItem(const QString& strFrom, const QString& strTo, PortItem* pFromPort, PortItem* pToPort,
              QGraphicsItem* pParent = nullptr);
 
-    int     type() const override { return Type; }
+    int     type() const override { return Type; }   // 20261031 ZJH 让「qgraphicsitem_cast」能把图元认成连线
     QString fromNode() const { return m_strFrom; }   // 上游节点名（= FlowEdge::strFrom），删除/断开时要回传给模型
     QString toNode() const { return m_strTo; }       // 下游节点名（= FlowEdge::strTo）
     void    renameEndpoint(const QString& strOld, const QString& strNew);   // 节点改名后同步两端字符串
@@ -29,17 +30,17 @@ public:
     void    setLooseEnd(const QPointF& ptScene);     // 终点跟随鼠标（仅临时连线用；场景坐标）
     void    updatePath();                            // 按两端端口的当前位置重算曲线；节点被拖动后必须调
 
-    QRectF       boundingRect() const override;
-    QPainterPath shape() const override;
+    QRectF       boundingRect() const override;      // 20261031 ZJH 包围盒：按曲线控制点框外扩，盖住描边与命中带
+    QPainterPath shape() const override;             // 20261031 ZJH 命中区：把细线描粗成一条带，方便点选
 
 protected:
-    void paint(QPainter* pPainter, const QStyleOptionGraphicsItem* pOption, QWidget* pWidget) override;
-    void hoverEnterEvent(QGraphicsSceneHoverEvent* pEvent) override;
-    void hoverLeaveEvent(QGraphicsSceneHoverEvent* pEvent) override;
+    void paint(QPainter* pPainter, const QStyleOptionGraphicsItem* pOption, QWidget* pWidget) override;  // 20261031 ZJH 按主题令牌现取颜色画线
+    void hoverEnterEvent(QGraphicsSceneHoverEvent* pEvent) override;  // 20261031 ZJH 悬停时加粗
+    void hoverLeaveEvent(QGraphicsSceneHoverEvent* pEvent) override;  // 20261031 ZJH 离开时恢复常态笔宽
 
 private:
     QString   m_strFrom;                  // 两端节点名。图元不查模型，删除时把这两个字符串原样交回 FlowCanvas 即可
-    QString   m_strTo;
+    QString   m_strTo;                    // 20261031 ZJH 下游节点名
     PortItem* m_pFromPort = nullptr;      // 起点端口（上游节点的输出）。不持有：端口是节点的子图元，随节点一起析构
     PortItem* m_pToPort = nullptr;        // 终点端口（下游节点的输入）；临时连线期间为空，此时用 m_ptLooseEnd
     QPointF   m_ptLooseEnd;               // 临时连线的终点（鼠标当前位置，场景坐标）

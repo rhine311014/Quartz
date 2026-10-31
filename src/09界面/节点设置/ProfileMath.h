@@ -20,18 +20,19 @@ struct ProfileSplit {
     int nLen    = 0;   // 每条多长
     int nCurves = 0;   // 几条
 };
-ProfileSplit profileSplit(int nTotal, int nProfileLen);
+ProfileSplit profileSplit(int nTotal, int nProfileLen);  // 20261031 ZJH 按总长与每条长度切分，非法输入退化成一条
 
+// 20261031 ZJH 幅值曲线的纵轴量程
 struct ProfileScale {
-    double dMin = -1.0;
-    double dMax = 1.0;
+    double dMin = -1.0;  // 20261031 ZJH 下沿对应的值
+    double dMax = 1.0;   // 20261031 ZJH 上沿对应的值
 };
 
 // 20260915 ZJH 纵轴范围：覆盖 profile、edgeAmp、±dThreshold 与 0，再各留 5%；全空或极差为 0 时给 ±1（别除零）
 ProfileScale profileScale(const QVector<double>& vecProfile, const QVector<double>& vecEdgeAmp, double dThreshold);
 // 20260915 ZJH 值 → 像素 y（nTop 是绘图区上沿，nHeight 高；dMax 在上沿、dMin 在下沿）；反向同理
 double valueToY(double dValue, const ProfileScale& scale, int nTop, int nHeight);
-double yToValue(double dY, const ProfileScale& scale, int nTop, int nHeight);
+double yToValue(double dY, const ProfileScale& scale, int nTop, int nHeight);  // 20261031 ZJH 纵坐标换回数值，拖阈值线时用
 // 20260915 ZJH |幅值| ≥ 阈值的候选个数（卡尺的 threshold 判的是绝对值，极性另有 transition 参数管）
 int passingCandidates(const QVector<double>& vecEdgeAmp, double dThreshold);
 // 20260928 ZJH ⑤b P4（R14）：幅值曲线顶部那行。nInst ≥ 0 = 这条曲线是逐个检测里第几个的（0 起，写回时留下的 payloadInst）→

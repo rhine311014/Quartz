@@ -16,26 +16,27 @@
 #include <QWidget>
 #include <functional>
 
-class QLabel;
-class QLineEdit;
-class QScrollArea;
-class QSlider;
-class QStackedWidget;
-class QTabBar;
-class QToolButton;
+class QLabel;  // 20261031 ZJH 前向声明：标签
+class QLineEdit;  // 20261031 ZJH 前向声明：搜索框
+class QScrollArea;  // 20261031 ZJH 前向声明：工具流程的滚动区
+class QSlider;      // 20261031 ZJH 前向声明：缩放滑块
+class QStackedWidget;  // 20261031 ZJH 前向声明：页签内容栈
+class QTabBar;         // 20261031 ZJH 前向声明：顶上页签条
+class QToolButton;     // 20261031 ZJH 前向声明：放大镜与「1:1」这类工具按钮
 
 namespace quartz::vision {
-class ToolRegistry;
+class ToolRegistry;    // 20261031 ZJH 前向声明：算子注册表
 }
 
 namespace quartz::ui {
 
 class ToolFlowCanvas;   // 内部画布（只在 .cpp 里定义）
 
+// 20261031 ZJH 工具流程面板：只读视图，写动作一律发信号交给编辑器
 class ToolFlowView : public QWidget {
     Q_OBJECT
 public:
-    explicit ToolFlowView(QWidget* pParent = nullptr);
+    explicit ToolFlowView(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建页签、搜索条、画布与缩放条
 
     void setRegistry(const vision::ToolRegistry* pRegistry);                    // 注册表（连线分类、插入菜单只列装了的工具）
     void setFlow(const vision::Flow& flow);                                     // 换流程（每次都重排：便宜）
@@ -57,7 +58,7 @@ public:
 
     // ---- 20261011 ZJH 用例（与用户操作同一条路）----
     QStringList shownNodes() const;              // 画着的工具（排布顺序）
-    QString selectedNode() const { return m_strSelected; }
+    QString selectedNode() const { return m_strSelected; }  // 20261031 ZJH 用例：当前选中的工具（没有 = 空）
     QRectF boxOf(const QString& strNode) const;  // 某工具的方框（场景坐标，100% 缩放）
     bool notExecuted(const QString& strNode) const;   // 这个工具画了斜纹没有
     QString timeText(const QString& strNode) const;   // 20261021 ZJH Q17-P2：框上写的本轮耗时（没跑 / 跳过 / 群组 = 空）
@@ -87,7 +88,7 @@ public:
     bool search(const QString& strQuery);        // 搜索（展开搜索条、填词）；有命中选中第一个
     bool searchStep(int nDelta);                 // ↑ / ↓：上一个 / 下一个命中（循环）
     QString searchCountText() const;             // 「n/m」计数
-    double zoom() const { return m_dZoom; }
+    double zoom() const { return m_dZoom; }      // 20261031 ZJH 当前缩放（1.0 = 100%）
     void setZoom(double dZoom);                  // 缩放（钳到 50%–200%）
     void resetZoom();                            // 「1:1」
 
@@ -110,7 +111,7 @@ signals:
     void deleteManyRequested(const QStringList& lstNodes);                                           // 20261011 ZJH Q2d 评审 B-I3：多选着按 Del / 右键「删除选中的」
 
 private:
-    friend class ToolFlowCanvas;
+    friend class ToolFlowCanvas;                       // 20261031 ZJH 内部画布要读排布与状态，开放私有成员给它
     void relayout();                                   // 重算排布、连线、外接矩形，画布改尺寸并重画
     void applyZoom();                                  // 缩放变了：画布改尺寸、读数跟上
     void openFindBar(bool bOpen);                      // 展开 / 收起搜索条
@@ -120,7 +121,7 @@ private:
     void ensureVisible(const QString& strNode);        // 把某工具滚到可见
     QString nodeAt(const QPointF& ptWidget) const;     // 画布坐标下的工具（没有 = 空）
     void showContextMenu(const QString& strNode, const QPoint& ptGlobal);   // 右键菜单
-    QString lockOf(const QString& strNode) const { return m_fnLock ? m_fnLock(strNode) : QString(); }
+    QString lockOf(const QString& strNode) const { return m_fnLock ? m_fnLock(strNode) : QString(); }                    // 20261031 ZJH 这个工具锁着的原因（空 = 没锁）
     // ---- 20261011 ZJH Q2d-T10：群组 ----
     QString shownNameOf(const QString& strNode) const { return m_collapsed.mapMemberToGroup.value(strNode, strNode); }   // 收在群组里的成员 = 它的群组框
     QStringList membersOf(const QString& strGroup) const { return m_collapsed.mapGroupMembers.value(strGroup); }       // 群组的成员（不是群组 = 空）

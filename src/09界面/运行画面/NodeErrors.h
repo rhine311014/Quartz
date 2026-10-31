@@ -10,10 +10,11 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 从显示包挑出带原因的节点，排成检查项表的「失败节点 + 原因」行
 inline QVector<NodeError> nodeErrorsOf(const vision::DisplayPack* pDisplay) {
-    QVector<NodeError> vecErrors;
-    if (!pDisplay) return vecErrors;
-    for (const vision::NodeBrief& nb : pDisplay->nodes) {
+    QVector<NodeError> vecErrors;              // 20261031 ZJH 要交回的行
+    if (!pDisplay) return vecErrors;           // 20261031 ZJH 没有显示包：空表
+    for (const vision::NodeBrief& nb : pDisplay->nodes) {  // 20261031 ZJH 按显示包里的节点顺序逐个看
         if (nb.strError.isEmpty()) continue;   // 正常跑完的节点不占行
         // 20260925 ZJH A5b：**Skipped 不是故障**，口径同 buildDisplayPack（DisplayPack.cpp，`Ok || Skipped` 算通过）。
         // 引擎给跳过的节点也写了一句原因（「已停用（未运行）」/「本轮只跑「X」，未运行」），那是说明不是报错。
@@ -30,7 +31,7 @@ inline QVector<NodeError> nodeErrorsOf(const vision::DisplayPack* pDisplay) {
         // 20260929 ZJH 一个根因一行红：带上节点状态与结论——检查项表据此分「跑成了（原因是解释）/ 真失败」与「NG / 说明」
         vecErrors.push_back({nb.strNode, nb.strError, nb.nGate != 0 && nb.status == abi::ToolStatus::Ok, nb.status, nb.bOk});
     }
-    return vecErrors;
+    return vecErrors;  // 20261031 ZJH 交回挑出的行
 }
 
 }

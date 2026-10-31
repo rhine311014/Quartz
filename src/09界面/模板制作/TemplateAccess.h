@@ -20,8 +20,8 @@
 #include <QVariantMap>
 
 namespace quartz::vision {
-class Solution;
-class ToolRegistry;
+class Solution;  // 20261031 ZJH 方案（工位、流程、节点参数），这里只用前置声明
+class ToolRegistry;  // 20261031 ZJH 算子注册表（查参数规格与缺省值），只用前置声明
 }
 
 namespace quartz::ui {

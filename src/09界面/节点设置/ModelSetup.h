@@ -66,10 +66,11 @@ enum class ModelStepState {
     NotApply    // 这个算子没有这一步（灰度/形变匹配没有搜索区）
 };
 
+// 20261031 ZJH 建模主线里的一步：键、显示文字、状态与一句原因，界面按它摆一行
 struct ModelStep {
     QString   strKey;     // "image" / "model" / "search" / "mask" / "commit"
     QString   strLabel;   // 「② 框模型区」
-    ModelStepState state = ModelStepState::Todo;
+    ModelStepState state = ModelStepState::Todo;  // 20261031 ZJH 这一步的状态，缺省按「待做」算
     QString   strWhy;     // 一句话说明：没做的原因，或做过之后的摘要
 };
 

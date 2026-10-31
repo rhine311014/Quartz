@@ -20,13 +20,13 @@
 #include <QWidget>      // 阶段板
 #include <functional>   // 20261011 ZJH Q2a-T11 取记录简报的函数
 
-class QComboBox;
-class QLabel;
-class QPushButton;
-class QScrollArea;
+class QComboBox;        // 20261031 ZJH 品种下拉
+class QLabel;           // 20261031 ZJH 状态、门段标题等文字
+class QPushButton;      // 20261031 ZJH 动作按钮、「＋」等
+class QScrollArea;      // 20261031 ZJH 头节点与各列阶段放在滚动区里
 class QStackedWidget;   // 20261012 ZJH Q8 工步页 | 机台页
 class QToolButton;      // 20261012 ZJH Q8 切页按钮
-class QTimer;
+class QTimer;        // 20261031 ZJH 提示自清、状态轮询、「摘」待确认的计时器
 class QVBoxLayout;   // 20261011 ZJH Q2a-T11 卡槽区摆进列的竖排里
 
 namespace quartz::ui {
@@ -39,20 +39,21 @@ class AsmTracePanel;      // 工步追踪面板
 class AsmMachinePanel;    // 20261012 ZJH Q8 机台页
 class ElidedChip;      // 会让路的 chip
 
+// 20261031 ZJH 阶段板：装配工位调机态的动作条、各阶段工步卡片与卡槽区
 class AsmStageBoard : public QWidget {
     Q_OBJECT
 public:
-    explicit AsmStageBoard(QWidget* pParent = nullptr);
+    explicit AsmStageBoard(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：搭动作条、提示行、滚动区、机台页与位置表
     // 20261010 ZJH 组合根的钩子（为空的功能如实说「没接上」）
     void setHooks(AssemblyHooks hooks);
     // 20261010 ZJH 喂追踪的面板（不拥有；空 = 不喂）
     void setTracePanel(AsmTracePanel* pPanel);
     // 20261010 ZJH 换工位 / 定义：重排卡片，清掉上一个工位的追踪与选中
     void setStation(const QString& strStation, const assembly::AssemblyDef& def);
-    QString station() const { return m_strStation; }
+    QString station() const { return m_strStation; }  // 20261031 ZJH 当前装配工位名
     // 20261010 ZJH 高亮卡片（编辑器的选中变了时宿主调；空 = 不高亮）
     void setSelectedNode(const QString& strNode);
-    QString selectedNode() const { return m_strSelected; }
+    QString selectedNode() const { return m_strSelected; }  // 20261031 ZJH 当前高亮的节点名（空 = 没有）
     // 20261010 ZJH 立刻取一次状态（上屏时每 200 ms 自己取）
     void refreshNow();
     // 20261010 ZJH Q1-14：拍照位置表的相机候选（方案 cameras 段的名字；宿主在换工位时给）
@@ -97,7 +98,7 @@ public:
     // ---- 20261011 ZJH Q2a-T11 卡槽区（设计 §6）：阶段 1 / 4 两列下面各有一块——卡槽卡片 + 「＋」挂卡槽（就地一行：工具 / 位置 / 挂法 / 挂上）----
     // 20261011 ZJH 卡槽卡片的状态取「挂载处工位最近一条记录里这个节点」的简报：运行画面手上有各工位最近一条（宿主给这个函数）
     using BriefFn = std::function<bool(const QString& strStation, const QString& strNode, vision::NodeBrief* pOut)>;
-    void setBriefFn(BriefFn fn);
+    void setBriefFn(BriefFn fn);  // 20261031 ZJH 宿主给取记录简报的函数（卡槽卡片的状态由它来）
     // 20261011 ZJH 挂卡槽能选的工具只列注册表里真有的（插件没装上的工具挂上去，整个方案就装不起来）；空 = 不筛（宿主没给）
     void setAvailableTools(const QStringList& lstTypes);
     bool canAddSlot(int nStage) const;                           // 这一列有没有「＋」（只阶段 1 / 4）

@@ -16,20 +16,21 @@
 
 #include <functional>
 
-class QComboBox;
-class QLabel;
-class QLineEdit;
-class QPushButton;
-class QScrollArea;
-class QSpinBox;
-class QVBoxLayout;
+class QComboBox;  // 20261031 ZJH 前置声明：下拉框
+class QLabel;     // 20261031 ZJH 前置声明：标签
+class QLineEdit;  // 20261031 ZJH 前置声明：单行输入框
+class QPushButton;  // 20261031 ZJH 前置声明：按钮
+class QScrollArea;  // 20261031 ZJH 前置声明：滚动区
+class QSpinBox;     // 20261031 ZJH 前置声明：整数调整框
+class QVBoxLayout;  // 20261031 ZJH 前置声明：竖排布局
 
 namespace quartz::vision {
-class Solution;
+class Solution;     // 20261031 ZJH 前置声明：内核的方案，交给落盘回调时只用引用
 }
 
 namespace quartz::ui {
 
+// 20261031 ZJH 「新建方案」框：填方案名、第一个配方名和工位表，搭好交给开框的人落盘，落了盘才关框
 class NewSolutionDialog : public QDialog {
     Q_OBJECT
 public:
@@ -46,13 +47,13 @@ public:
 
     // 20261024 ZJH 用例入口（界面场景 newsol 直接摆弄控件）
     QLineEdit*   solutionEdit() const { return m_pSolution; }
-    QLineEdit*   recipeEdit() const { return m_pRecipe; }
-    QPushButton* addRowButton() const { return m_pAddRow; }
-    QPushButton* cancelButton() const { return m_pCancel; }
-    QPushButton* createButton() const { return m_pCreate; }
-    QLabel*      errorLabel() const { return m_pError; }
-    QLabel*      runningLabel() const { return m_pRunning; }
-    int          rowCount() const { return static_cast<int>(m_vecRows.size()); }
+    QLineEdit*   recipeEdit() const { return m_pRecipe; }  // 20261031 ZJH 第一个配方名输入框
+    QPushButton* addRowButton() const { return m_pAddRow; }  // 20261031 ZJH 「再加一个工位」按钮
+    QPushButton* cancelButton() const { return m_pCancel; }  // 20261031 ZJH 「取消」按钮
+    QPushButton* createButton() const { return m_pCreate; }  // 20261031 ZJH 「新建」按钮
+    QLabel*      errorLabel() const { return m_pError; }     // 20261031 ZJH 拒绝原因的红字标签
+    QLabel*      runningLabel() const { return m_pRunning; }  // 20261031 ZJH 产线在跑的提醒标签
+    int          rowCount() const { return static_cast<int>(m_vecRows.size()); }  // 20261031 ZJH 工位表当前有几行
     QComboBox*   rowKind(int nRow) const;        // 20261024 ZJH 第 nRow 行（0 起）的类型下拉（0 检测 / 1 对位）
     QLineEdit*   rowName(int nRow) const;        // 20261024 ZJH 名字
     QComboBox*   rowCamera(int nRow) const;      // 20261024 ZJH 检测行的相机（可输入新名字）

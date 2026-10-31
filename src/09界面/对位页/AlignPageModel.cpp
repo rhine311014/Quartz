@@ -64,6 +64,7 @@ QString productStem(int nProduct) {
 
 }  // namespace
 
+// 20261031 ZJH 构造：存好钩子，设缺省审计写法，建单发的结构停手计时器
 AlignPageModel::AlignPageModel(AlignHooks hooks, QObject* pParent)
     : QObject(pParent), m_hooks(std::move(hooks)) {
     // 20261005 ZJH 缺省审计写法：记进 audit.log（用户名由审计上下文补）
@@ -76,14 +77,17 @@ AlignPageModel::AlignPageModel(AlignHooks hooks, QObject* pParent)
 
 AlignPageModel::~AlignPageModel() = default;   // 20261005 ZJH 计时器是子对象，随父对象销毁
 
+// 20261031 ZJH 换审计写法，测试注入假的收集
 void AlignPageModel::setAuditFn(AuditFn fn) {
     m_fnAudit = std::move(fn);   // 20261005 ZJH 换审计写法
 }
 
+// 20261031 ZJH 改结构改动的停手时间
 void AlignPageModel::setStructureDelayMs(int nMs) {
     m_pStructTimer->setInterval(std::max(0, nMs));   // 20261005 ZJH 负数按 0（立刻）
 }
 
+// 20261031 ZJH 当前的停手时间，单位毫秒
 int AlignPageModel::structureDelayMs() const {
     return m_pStructTimer->interval();   // 20261005 ZJH 返回当前停手时间
 }
@@ -110,11 +114,13 @@ void AlignPageModel::reload() {
         emit structureStatus(tr("没有方案：对位配置只读"), AlignTone::Warn);   // 20261005 ZJH 琥珀
     } else {                                                    // 20261005 ZJH 正常：把现有告警说出来（没有就清空状态行）
         const QStringList lstWarn = warningsOf(m_joApplied);   // 20261005 ZJH 现有告警
+        // 20261031 ZJH 有告警时说出来并标琥珀，没告警清空状态行
         emit structureStatus(lstWarn.isEmpty() ? QString() : tr("告警：%1").arg(lstWarn.join(tr("；"))),
                              lstWarn.isEmpty() ? AlignTone::Normal : AlignTone::Warn);   // 20261005 ZJH 有告警琥珀，否则清空
     }
 }
 
+// 20261031 ZJH 收齐某个对位工位示教要用的事实：引擎在不在跑、位置数、当前品种、各位置有没有对象与虚拟对象节点
 AlignTeachContext AlignPageModel::teachContext(int nWs) const {
     AlignTeachContext c;                                                         // 20261007 ZJH 输出
     c.bEngineRunning = engineRunning();                                          // 20261007 ZJH 引擎在不在跑
@@ -134,7 +140,7 @@ AlignTeachContext AlignPageModel::teachContext(int nWs) const {
     // 20261007 ZJH 当前品种与它开没开虚拟对象（运行数据；不能用 = 不知道）
     if (const auto pTable = products(nWs)) {
         const int nCur = pTable->nCurrentIndex;                                  // 20261007 ZJH 当前品种
-        if (nCur >= 0 && nCur < pTable->vecProducts.size()) {
+        if (nCur >= 0 && nCur < pTable->vecProducts.size()) {                    // 20261031 ZJH 当前品种号在品种表范围内才算知道
             c.bProductKnown = true;                                              // 20261007 ZJH 知道
             c.nProduct = nCur;                                                   // 20261007 ZJH P2-5b 评审 m2：当前品种
             c.bProductVirtual = pTable->vecProducts.at(nCur).bVirtualObjectEnable;   // 20261007 ZJH 开没开
@@ -142,9 +148,10 @@ AlignTeachContext AlignPageModel::teachContext(int nWs) const {
     }
     // 20261007 ZJH 各位置映射的对象 / 虚拟对象节点：按**已写进方案**的映射（引擎按它装的）
     c.vecObjectNode = QVector<bool>(std::max(0, c.nPositionNum), false);
-    c.vecVirtualNode = QVector<bool>(std::max(0, c.nPositionNum), false);
+    c.vecVirtualNode = QVector<bool>(std::max(0, c.nPositionNum), false);        // 20261031 ZJH 各位置有没有虚拟对象节点，先全置假
     {
         const QJsonObject& o = oWs;                                              // 20261007 ZJH 上面找到的已写入工位
+        // 20261031 ZJH 逐个已写入的位置映射看节点
         for (const QJsonValue& vPos : o.value(QStringLiteral("positions")).toArray()) {
             const QJsonObject oPos = vPos.toObject();                                        // 20261007 ZJH 一个位置
             const int k = oPos.value(QStringLiteral("index")).toInt(-1);                     // 20261007 ZJH 位置号
@@ -156,10 +163,11 @@ AlignTeachContext AlignPageModel::teachContext(int nWs) const {
     return c;   // 20261007 ZJH 交回
 }
 
+// 20261031 ZJH 投一次虚拟对象示教给引擎，交回请求号，投不进去说明原因
 bool AlignPageModel::postTeach(int nWs, const AlignTeachRequest& req, QString* pErr, quint64* pnRequestId) {
     const auto fnFail = [pErr](const QString& strWhy) {   // 20261007 ZJH 统一的失败出口
-        if (pErr) *pErr = strWhy;
-        return false;
+        if (pErr) *pErr = strWhy;  // 20261031 ZJH 调用方要原因才写
+        return false;              // 20261031 ZJH 失败
     };
     if (!canEdit()) return fnFail(tr("需要「对位设置」权限"));                         // 20261007 ZJH 权限（示教改品种数据）
     if (!m_hooks.fnVirtualTeach) return fnFail(tr("虚拟对象示教没接上（组合根还没接）"));   // 20261007 ZJH 没接钩子
@@ -173,6 +181,7 @@ bool AlignPageModel::postTeach(int nWs, const AlignTeachRequest& req, QString* p
     return true;   // 20261007 ZJH 投进去了（结果看示教状态：按请求号认）
 }
 
+// 20261031 ZJH 示教保存成功后记一条审计，带各偏移值
 void AlignPageModel::auditTeachSaved(const QString& strWorkstation, const AlignTeachRequest& req) {
     QStringList lst;                                                              // 20261007 ZJH 偏移文字
     // 20261007 ZJH 逐个偏移写成「(x, y)」（mm，6 位小数）
@@ -180,11 +189,13 @@ void AlignPageModel::auditTeachSaved(const QString& strWorkstation, const AlignT
     audit(QStringLiteral("对位 %1 虚拟对象偏移（扩展 %2）").arg(strWorkstation).arg(req.nEx + 1), QString(), lst.join(QStringLiteral(" ")));   // i18n: skip
 }
 
+// 20261031 ZJH 按工位名问引擎的示教状态，没接钩子或没名字返回假
 bool AlignPageModel::teachStateOf(const QString& strWorkstation, AlignTeachState* pOut) const {
     if (!m_hooks.fnVirtualTeachState || strWorkstation.isEmpty()) return false;   // 20261007 ZJH 没接 / 没有工位名
     return m_hooks.fnVirtualTeachState(strWorkstation, pOut);                      // 20261007 ZJH 引擎那一份
 }
 
+// 20261031 ZJH 按工位下标问引擎的示教状态
 bool AlignPageModel::teachState(int nWs, AlignTeachState* pOut) const {
     if (!m_hooks.fnVirtualTeachState) return false;                // 20261007 ZJH 没接
     const QString strWs = workstationName(nWs);                    // 20261007 ZJH 工位名
@@ -192,30 +203,37 @@ bool AlignPageModel::teachState(int nWs, AlignTeachState* pOut) const {
     return m_hooks.fnVirtualTeachState(strWs, pOut);               // 20261007 ZJH 引擎那一份
 }
 
+// 20261031 ZJH 草稿里开没开 μm 显示
 bool AlignPageModel::umDisplay() const {
     return m_joDraft.value(QStringLiteral("system")).toObject().value(QStringLiteral("change2um")).toBool();   // 20261007 ZJH 草稿里的开关
 }
 
+// 20261031 ZJH 已写进方案的对位段，不是草稿
 QJsonObject AlignPageModel::appliedAlign() const {
     return m_joApplied;   // 20261007 ZJH P2-5a 评审 m4：上次重读 / 写入方案时的那份
 }
 
+// 20261031 ZJH 有没有方案
 bool AlignPageModel::hasSolution() const {
     return m_hooks.fnSolution && m_hooks.fnSolution() != nullptr;   // 20261005 ZJH 钩子接了且给了方案
 }
 
+// 20261031 ZJH 方案的对位段能不能解析
 bool AlignPageModel::configValid() const {
     return m_bConfigValid;   // 20261005 ZJH 上次重读时的解析结果
 }
 
+// 20261031 ZJH 解析失败的原因
 QString AlignPageModel::configError() const {
     return m_strConfigError;   // 20261005 ZJH 解析失败原因
 }
 
+// 20261031 ZJH 当前用户有没有「对位设置」权限
 bool AlignPageModel::canEdit() const {
     return PermGuard::instance().can(Capability::EditAlign);   // 20261005 ZJH 有「对位设置」权限
 }
 
+// 20261031 ZJH 对位引擎在不在跑
 bool AlignPageModel::engineRunning() const {
     return m_hooks.fnRunning && m_hooks.fnRunning();   // 20261005 ZJH 没接钩子按停着算
 }
@@ -228,10 +246,12 @@ int AlignPageModel::workstationCount() const {
     return static_cast<int>(m_joDraft.value(QStringLiteral("workstations")).toArray().size());   // 20261005 ZJH 草稿里的工位数
 }
 
+// 20261031 ZJH 草稿里第 nWs 个工位的名字，越界为空串
 QString AlignPageModel::workstationName(int nWs) const {
     return draftWorkstation(nWs).value(QStringLiteral("name")).toString();   // 20261005 ZJH 越界时空对象取出空串
 }
 
+// 20261031 ZJH 工位标题：工位名，有显示名时接在后面
 QString AlignPageModel::workstationTitle(int nWs) const {
     const QJsonObject oWs = draftWorkstation(nWs);                                  // 20261005 ZJH 工位对象
     const QString strName = oWs.value(QStringLiteral("name")).toString();           // 20261005 ZJH 工位名
@@ -239,14 +259,17 @@ QString AlignPageModel::workstationTitle(int nWs) const {
     return strShow.isEmpty() ? strName : QStringLiteral("%1 %2").arg(strName, strShow);   // 20261005 ZJH 返回 名 + 显示名
 }
 
+// 20261031 ZJH 草稿里的位置数，越界为 0
 int AlignPageModel::workstationPosNum(int nWs) const {
     return draftWorkstation(nWs).value(QStringLiteral("posNum")).toInt(0);   // 20261005 ZJH 越界 0
 }
 
+// 20261031 ZJH 草稿里的相机数，越界为 1
 int AlignPageModel::workstationCamNum(int nWs) const {
     return draftWorkstation(nWs).value(QStringLiteral("camNum")).toInt(1);   // 20261005 ZJH 越界 1
 }
 
+// 20261031 ZJH 草稿的 system 对象，老方案没有对位段时给结构缺省
 QJsonObject AlignPageModel::draftSystem() const {
     const QJsonObject oSys = m_joDraft.value(QStringLiteral("system")).toObject();   // 20261005 ZJH 草稿的 system
     if (!oSys.isEmpty()) {   // 20261005 ZJH 有就用
@@ -259,6 +282,7 @@ QJsonObject AlignPageModel::draftSystem() const {
     return cfg.toJson().value(QStringLiteral("system")).toObject();        // 20261005 ZJH 返回缺省 system
 }
 
+// 20261031 ZJH 草稿的第 nWs 个工位对象，越界为空对象
 QJsonObject AlignPageModel::draftWorkstation(int nWs) const {
     const QJsonArray arr = m_joDraft.value(QStringLiteral("workstations")).toArray();   // 20261005 ZJH 工位数组
     if (nWs < 0 || nWs >= arr.size()) {   // 20261005 ZJH 越界
@@ -267,6 +291,7 @@ QJsonObject AlignPageModel::draftWorkstation(int nWs) const {
     return arr.at(nWs).toObject();        // 20261005 ZJH 返回工位对象
 }
 
+// 20261031 ZJH 草稿里某工位位置 nPos 的映射对象，没映射为空对象
 QJsonObject AlignPageModel::draftPosition(int nWs, int nPos) const {
     const QJsonArray arr = draftWorkstation(nWs).value(QStringLiteral("positions")).toArray();   // 20261005 ZJH 位置映射数组
     for (const QJsonValue& v : arr) {                                       // 20261005 ZJH 逐条找（≤ 16 条）
@@ -276,6 +301,7 @@ QJsonObject AlignPageModel::draftPosition(int nWs, int nPos) const {
     return QJsonObject();   // 20261005 ZJH 没映射：空对象
 }
 
+// 20261031 ZJH 结构现在能不能改：要有方案、对位段能解析、有权限
 bool AlignPageModel::checkEditable(QString* pErr) const {
     if (!hasSolution()) {   // 20261005 ZJH 没有方案
         if (pErr) *pErr = tr("没有方案，改不了对位配置");   // 20261005 ZJH 调用方要原因才写
@@ -292,12 +318,14 @@ bool AlignPageModel::checkEditable(QString* pErr) const {
     return true;            // 20261005 ZJH 能改
 }
 
+// 20261031 ZJH 记下有攒着的结构改动并重新计时
 void AlignPageModel::markPending() {
     m_bPending = true;                                                    // 20261005 ZJH 有攒着的改动
     m_pStructTimer->start();                                              // 20261005 ZJH 重新计时（连着改只写一次、只重装一次）
     emit structureStatus(tr("停手片刻就写进方案并重装…"), AlignTone::Normal);   // 20261005 ZJH 提示
 }
 
+// 20261031 ZJH 改草稿 system 段的一个字段，值没变什么都不做
 bool AlignPageModel::setSystemValue(const QString& strPath, const QJsonValue& value, QString* pErr) {
     QString strErr;                         // 20261005 ZJH 失败原因
     if (!checkEditable(&strErr)) {          // 20261005 ZJH 能不能改
@@ -322,6 +350,7 @@ bool AlignPageModel::setSystemValue(const QString& strPath, const QJsonValue& va
     return true;                            // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 改草稿某个工位的一个字段，调小位置数或相机数时顺带收拾位置映射
 bool AlignPageModel::setWorkstationValue(int nWs, const QString& strPath, const QJsonValue& value, QString* pErr) {
     QString strErr;                         // 20261005 ZJH 失败原因
     const auto fnFail = [&](const QString& strWhy) {   // 20261005 ZJH 统一的失败出口：标红、回传
@@ -370,6 +399,7 @@ bool AlignPageModel::setWorkstationValue(int nWs, const QString& strPath, const 
     return true;                                             // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 改草稿某工位某个位置映射的一个字段，没映射的先按缺省建一条
 bool AlignPageModel::setPositionValue(int nWs, int nPos, const QString& strPath, const QJsonValue& value, QString* pErr) {
     QString strErr;                         // 20261005 ZJH 失败原因
     const auto fnFail = [&](const QString& strWhy) {   // 20261005 ZJH 统一的失败出口
@@ -412,6 +442,7 @@ bool AlignPageModel::setPositionValue(int nWs, int nPos, const QString& strPath,
     return true;                                             // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 加一个缺省工位，名字取没用过的最小序号
 bool AlignPageModel::addWorkstation(QString* pErr) {
     QString strErr;                         // 20261005 ZJH 失败原因
     if (!checkEditable(&strErr)) {          // 20261005 ZJH 能不能改
@@ -450,6 +481,7 @@ bool AlignPageModel::addWorkstation(QString* pErr) {
     return true;                                                                 // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 删一个工位，运行数据目录留在盘上
 bool AlignPageModel::removeWorkstation(int nWs, QString* pErr) {
     QString strErr;                         // 20261005 ZJH 失败原因
     if (!checkEditable(&strErr)) {          // 20261005 ZJH 能不能改
@@ -471,16 +503,19 @@ bool AlignPageModel::removeWorkstation(int nWs, QString* pErr) {
     return true;                                             // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 有没有攒着、还没写进方案的结构改动
 bool AlignPageModel::hasPendingStructure() const {
     return m_bPending;   // 20261005 ZJH 有没有攒着的改动
 }
 
+// 20261031 ZJH 有攒着的结构改动就当场写并重装
 void AlignPageModel::flushStructure() {
     if (m_bPending) {        // 20261005 ZJH 有攒着的
         applyStructure(true);   // 20261005 ZJH 当场写并重装（applyStructure 自己停计时器）
     }
 }
 
+// 20261031 ZJH 程序退出前的当场写：只写方案、不重装
 void AlignPageModel::flushStructureForExit() {
     // 20261006 ZJH 评审 M1：有攒着的就当场写进方案（置脏、审计），但不重装——程序要退出了，组合根接着让主窗口按脏则存
     if (m_bPending) {
@@ -488,6 +523,7 @@ void AlignPageModel::flushStructureForExit() {
     }
 }
 
+// 20261031 ZJH 换了方案后的重读：攒着的旧方案改动作废，按新方案重读
 void AlignPageModel::reloadForNewSolution() {
     m_pStructTimer->stop();               // 20261006 ZJH 评审 m3：计时器别再到点把旧配方的草稿写进新配方
     const bool bDropped = m_bPending;     // 20261006 ZJH 有没有作废攒着的改动（说给人听）
@@ -495,10 +531,12 @@ void AlignPageModel::reloadForNewSolution() {
     reload();                             // 20261006 ZJH 按新方案重读（发 structureReloaded、状态行按新方案的告警重写）
     // 20261006 ZJH 丢了改动：状态行说清楚（琥珀，压过 reload 写的那句）
     if (bDropped) {
+        // 20261031 ZJH 丢了改动时在状态行标琥珀说明
         emit structureStatus(tr("换了配方：没来得及写进方案的结构改动属于换型前的配方，已作废（新配方里没有写入）"), AlignTone::Warn);
     }
 }
 
+// 20261031 ZJH 整批退回：草稿回到方案里的样子并标红说明原因
 void AlignPageModel::revertStructure(const QString& strWhy) {
     m_joDraft = m_joApplied;                     // 20261005 ZJH 草稿退回方案里的样子
     m_bPending = false;                          // 20261005 ZJH 没有攒着的了
@@ -506,6 +544,7 @@ void AlignPageModel::revertStructure(const QString& strWhy) {
     emit structureStatus(strWhy, AlignTone::Ng); // 20261005 ZJH 标红说明
 }
 
+// 20261031 ZJH 把攒着的结构改动校验后写进方案，按需重装对位，并登记为撤销栈里的一步
 void AlignPageModel::applyStructure(bool bRebuild) {
     m_pStructTimer->stop();   // 20261005 ZJH 关窗 / 导入时的当场写：计时器别再到点写第二次
     if (!m_bPending) {        // 20261005 ZJH 没有攒着的改动
@@ -536,8 +575,9 @@ void AlignPageModel::applyStructure(bool bRebuild) {
     if (bUndoStep) m_pUndoSession->checkUntouched();         // 20261025 ZJH 之前的栈外写入：清栈（不并进这一步）
     const QByteArray baUndo = bUndoStep ? m_pUndoSession->stepSnapshot() : QByteArray();   // 20261025 ZJH 改前
     QVector<FileSnap> vecUndoFiles;                          // 20261025 ZJH 各工位品种表改前的字节
-    if (bUndoStep) {
+    if (bUndoStep) {  // 20261031 ZJH 要登记撤销时才快照各工位品种表
         QStringList lstProducts;                             // 20261025 ZJH 各工位的 products.json
+        // 20261031 ZJH 收齐有运行数据的各工位品种表路径
         for (int i = 0; i < workstationCount(); ++i) {
             if (quartz::align::AlignDataStore* pStore = storeOf(i)) lstProducts << pStore->productsPath();   // 20261025 ZJH 有运行数据的工位
         }
@@ -579,6 +619,7 @@ void AlignPageModel::applyStructure(bool bRebuild) {
     emit engineStateChanged();                // 20261005 ZJH 重装后引擎换了一个
 }
 
+// 20261031 ZJH 对位段的工位表转成「工位名 → 工位对象」
 QJsonObject AlignPageModel::workstationsMap(const QJsonObject& joAlign) const {
     QJsonObject oMap;   // 20261005 ZJH 工位名 → 工位对象
     for (const QJsonValue& v : joAlign.value(QStringLiteral("workstations")).toArray()) {   // 20261005 ZJH 逐个工位
@@ -588,6 +629,7 @@ QJsonObject AlignPageModel::workstationsMap(const QJsonObject& joAlign) const {
     return oMap;   // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 结构改动写审计：系统级逐叶比，工位按名对齐后逐叶比，超出上限的合成一条
 void AlignPageModel::auditStructure(const QJsonObject& joOld, const QJsonObject& joNew) {
     QVector<QString> vecWhat;   // 20261005 ZJH 审计 what
     QVector<QString> vecFrom;   // 20261005 ZJH 旧值
@@ -634,6 +676,7 @@ void AlignPageModel::auditStructure(const QJsonObject& joOld, const QJsonObject&
     }
 }
 
+// 20261031 ZJH 一份对位段的告警：不支持的组合、引用对不上、寄存器区重叠
 QStringList AlignPageModel::warningsOf(const QJsonObject& joAlign) const {
     QStringList lst;                                   // 20261005 ZJH 告警
     quartz::align::AlignConfig cfg;                    // 20261005 ZJH 解析
@@ -659,6 +702,7 @@ QStringList AlignPageModel::warningsOf(const QJsonObject& joAlign) const {
     return lst;                                        // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 方案里现在这份配置的告警，解析不了时为空
 QStringList AlignPageModel::structureWarnings() const {
     return m_bConfigValid ? warningsOf(m_joApplied) : QStringList();   // 20261005 ZJH 方案里现在这份的告警（解析不了另报）
 }
@@ -675,6 +719,7 @@ QStringList AlignPageModel::stationNames() const {
     return lst;        // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 某 Quartz 工位流程里的节点名
 QStringList AlignPageModel::nodeNames(const QString& strStation) const {
     QStringList lst;   // 20261005 ZJH 结果
     const quartz::vision::Solution* pSol = m_hooks.fnSolution ? m_hooks.fnSolution() : nullptr;   // 20261005 ZJH 方案
@@ -685,6 +730,7 @@ QStringList AlignPageModel::nodeNames(const QString& strStation) const {
     return lst;        // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 方案 comm 段里的通道名
 QStringList AlignPageModel::channelNames() const {
     QStringList lst;   // 20261005 ZJH 结果
     const quartz::vision::Solution* pSol = m_hooks.fnSolution ? m_hooks.fnSolution() : nullptr;   // 20261005 ZJH 方案
@@ -707,6 +753,7 @@ quartz::align::AlignDataStore* AlignPageModel::storeOf(int nWs) const {
     return m_hooks.fnStore(strName);                        // 20261005 ZJH 问组合根要
 }
 
+// 20261031 ZJH 某工位运行数据能不能用：能用为空串，否则说明原因
 QString AlignPageModel::storeProblem(int nWs) const {
     if (!m_hooks.fnStore) {   // 20261005 ZJH 没接钩子
         return tr("没接对位运行数据（组合根还没接上）");   // 20261005 ZJH 返回说明
@@ -725,12 +772,14 @@ QString AlignPageModel::storeProblem(int nWs) const {
     return QString();         // 20261005 ZJH 能用
 }
 
+// 20261031 ZJH 某工位的品种表快照，不能用时为空指针
 std::shared_ptr<const quartz::align::AlignProductTable> AlignPageModel::products(int nWs) const {
     quartz::align::AlignDataStore* pStore = storeOf(nWs);   // 20261005 ZJH 运行数据
     if (!pStore || !pStore->isLoaded()) return nullptr;     // 20261005 ZJH 不能用：空指针
     return pStore->products();                              // 20261005 ZJH 品种表快照（只拷指针、不碰磁盘）
 }
 
+// 20261031 ZJH 某工位一个品种的 JSON，没有为空对象
 QJsonObject AlignPageModel::productJson(int nWs, int nProduct) const {
     const std::shared_ptr<const quartz::align::AlignProductTable> pTable = products(nWs);   // 20261005 ZJH 快照
     if (!pTable) return QJsonObject();                                                     // 20261005 ZJH 没有：空对象
@@ -739,7 +788,9 @@ QJsonObject AlignPageModel::productJson(int nWs, int nProduct) const {
     return arr.at(nProduct).toObject();                                                    // 20261005 ZJH 返回这个品种
 }
 
+// 20261031 ZJH 某工位某轴的补偿上限，取已写进方案的平台选项，缺键用结构缺省
 double AlignPageModel::offsetLimit(int nWs, int nAxis) const {
+    // 20261031 ZJH 已写入方案的这个工位的平台选项
     const QJsonObject oOpt = workstationsMap(m_joApplied).value(workstationName(nWs)).toObject()
                                  .value(QStringLiteral("options")).toObject();   // 20261005 ZJH 方案里已写入的平台选项
     static const char* const s_aszKeys[3] = {"offsetMaxX", "offsetMaxY", "offsetMaxD"};   // 20261005 ZJH 三轴的键
@@ -749,6 +800,7 @@ double AlignPageModel::offsetLimit(int nWs, int nAxis) const {
     return oOpt.value(QString::fromLatin1(s_aszKeys[nIdx])).toDouble(adDefault[nIdx]);   // 20261005 ZJH 返回上限（缺键取结构缺省）
 }
 
+// 20261031 ZJH 改一个品种字段：权限、运行数据、界面规矩逐项把关，再在写锁里改副本、校验、原子落盘
 bool AlignPageModel::setProductValue(int nWs, int nProduct, const QString& strPath, const QJsonValue& value, QString* pErr) {
     const auto fnFail = [&](const QString& strWhy) {   // 20261005 ZJH 统一的失败出口：标红、回传
         emit productStatus(strWhy, AlignTone::Ng);   // 20261005 ZJH 标红说明
@@ -784,7 +836,9 @@ bool AlignPageModel::setProductValue(int nWs, int nProduct, const QString& strPa
     // 20261005 ZJH ---- 写：在副本上按路径改 → 整表 fromJson 校验 → 原子落盘 → 发布（回调在写锁里，只改副本、不调 store 的写接口）----
     QString strErr;   // 20261005 ZJH 失败原因
     bool bOk = false;   // 20261025 ZJH P2-b5b：写成没有（品种表写一下包成撤销栈里的一步）
+    // 20261031 ZJH 品种表写一下包成撤销栈里的一步
     undoFileStep(tr("改对位 %1 品种 %2 的「%3」").arg(workstationName(nWs), productStem(nProduct), strPath), pStore->productsPath(), [&]() {
+        // 20261031 ZJH 在写锁里改品种表副本，校验通过才换进去
         bOk = pStore->editProducts(
             [nProduct, &strPath, &value](quartz::align::AlignProductTable* pTable, QString* pEditErr) {   // 20261005 ZJH 编辑回调（写锁里执行）
                 QJsonObject jo = pTable->toJson();                                        // 20261005 ZJH 当前表（锁里拿到的最新那份）
@@ -818,6 +872,7 @@ bool AlignPageModel::setProductValue(int nWs, int nProduct, const QString& strPa
     return true;                 // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 接方案会话的撤销栈，同一个会话只挂一次落盘与还原回调
 void AlignPageModel::setUndoSession(UndoSession* pSession, std::function<bool()> fnRecording) {
     m_pUndoSession = pSession;                    // 20261025 ZJH 会话（空 = 不登记）
     m_fnUndoRecording = std::move(fnRecording);   // 20261025 ZJH 调机态才登记
@@ -834,10 +889,12 @@ void AlignPageModel::setUndoSession(UndoSession* pSession, std::function<bool()>
     });
 }
 
+// 20261031 ZJH 此刻要不要往撤销栈里登记
 bool AlignPageModel::undoRecording() const {
     return m_pUndoSession && (!m_fnUndoRecording || m_fnUndoRecording()) && !m_pUndoSession->stepping();   // 20261025 ZJH 撤 / 重做途中不登记
 }
 
+// 20261031 ZJH 把一次品种表文件写入包成撤销栈里的一步，不登记时直接写
 bool AlignPageModel::undoFileStep(const QString& strText, const QString& strFile, const std::function<bool()>& fnWrite) {
     if (!undoRecording()) return fnWrite();                          // 20261025 ZJH 不登记：直接写
     m_pUndoSession->checkUntouched();                                // 20261025 ZJH 之前的栈外写入：清栈（不并进这一步）
@@ -850,11 +907,13 @@ bool AlignPageModel::undoFileStep(const QString& strText, const QString& strFile
     return bOk;                                                      // 20261025 ZJH 交回写成没有
 }
 
+// 20261031 ZJH 撤销或重做还原之后：对位段变了才重读结构，写回了的品种表从盘上重读
 void AlignPageModel::afterUndoRestored() {
     // 20261025 ZJH 评审 1：任何一次撤 / 重做都会叫到这里——对位段规范化之后与模型认得的不同才重读（重读会让对位窗口整个重建）
     const quartz::vision::Solution* pSol = m_hooks.fnSolution ? m_hooks.fnSolution() : nullptr;   // 20261025 ZJH 方案
     QJsonObject joNow;   // 20261025 ZJH 方案里此刻的对位段（规范化）
     QString strNormErr;  // 20261025 ZJH 解析不了的原因（解析不了也重读：让结构页标红）
+    // 20261031 ZJH 对位段解析不了或与模型认得的不同，都算变了
     const bool bAlignChanged = pSol && (!normalizeAlign(pSol->align, &joNow, &strNormErr) || joNow != m_joApplied);
     if (bAlignChanged && !m_bPending) reload();   // 20261025 ZJH 结构按此刻的方案重读（攒着的改动撤之前已经落了；还攒着就别重读盖掉草稿）
     const QStringList lstWritten = m_pUndoSession ? m_pUndoSession->lastWrittenFiles() : QStringList();   // 20261025 ZJH 这一步写回了哪些文件
@@ -874,6 +933,7 @@ void AlignPageModel::afterUndoRestored() {
     }
 }
 
+// 20261031 ZJH 切当前品种：只在引擎停着时切，切成功登记为撤销栈里的一步
 bool AlignPageModel::setCurrentProduct(int nWs, int nProduct, QString* pErr) {
     const auto fnFail = [&](const QString& strWhy) {   // 20261005 ZJH 统一的失败出口
         emit productStatus(strWhy, AlignTone::Ng);   // 20261005 ZJH 标红说明
@@ -893,23 +953,27 @@ bool AlignPageModel::setCurrentProduct(int nWs, int nProduct, QString* pErr) {
     if (undoRecording()) {
         const QPointer<AlignPageModel> pSelf(this);   // 20261025 ZJH 模型先没了：撤不了
         const QString strWs = workstationName(nWs);   // 20261025 ZJH 按工位名找（结构撤 / 重做之后下标可能变）
+        // 20261031 ZJH 撤销或重做时按工位名切到指定品种
         const auto fnSwitch = [pSelf, strWs](int nTo, QString* pWhy) {
             if (!pSelf) return false;                                                   // 20261025 ZJH 模型没了
             if (pSelf->engineRunning()) {                                               // 20261025 ZJH 引擎在跑：不在指令中途换品种
+                // 20261031 ZJH 引擎在跑时不许切
                 if (pWhy) *pWhy = AlignPageModel::tr("对位引擎在跑：先停止再撤销 / 重做切品种");
-                return false;
+                return false;  // 20261031 ZJH 不切
             }
             quartz::align::AlignDataStore* pSt = pSelf->m_hooks.fnStore ? pSelf->m_hooks.fnStore(strWs) : nullptr;   // 20261025 ZJH 这个工位的运行数据
             QString strSwitchErr;                                                       // 20261025 ZJH 失败原因
             if (!pSt || !pSt->setCurrentIndex(nTo, &strSwitchErr)) {                    // 20261025 ZJH 切回去（落盘）
+                // 20261031 ZJH 运行数据不能用或切失败时说明原因
                 if (pWhy) *pWhy = pSt ? strSwitchErr : AlignPageModel::tr("对位工位 %1 的运行数据不能用").arg(strWs);
-                return false;
+                return false;  // 20261031 ZJH 没切成
             }
             for (int i = 0; i < pSelf->workstationCount(); ++i) {                       // 20261025 ZJH 界面刷新
-                if (pSelf->workstationName(i) == strWs) emit pSelf->productsChanged(i);
+                if (pSelf->workstationName(i) == strWs) emit pSelf->productsChanged(i);  // 20261031 ZJH 同名的工位刷新品种页
             }
             return true;                                                                // 20261025 ZJH 切回去了
         };
+        // 20261031 ZJH 登记一步：撤销切回原来的品种，重做再切过去
         m_pUndoSession->recordNeutralAction(tr("对位 %1 切到品种 %2").arg(strWs, productStem(nProduct)),
                                             [fnSwitch, nOld](QString* pWhy) { return fnSwitch(nOld, pWhy); },          // 20261025 ZJH 撤销：切回原来的
                                             [fnSwitch, nProduct](QString* pWhy) { return fnSwitch(nProduct, pWhy); }); // 20261025 ZJH 重做：再切过去
@@ -960,7 +1024,7 @@ bool AlignPageModel::runImport(const QString& strDir, const AlignImportChoice& c
     }
     // 20261006 ZJH 评审 m7：一次导入只记这一条（组合根不另记）：目录、导入的 BV 工位；生成了位置工位时再带上位置工位数与模板份数
     QString strTo = out.lstWorkstations.join(QStringLiteral(", "));   // 20261006 ZJH 导入的 BV 工位
-    if (!out.lstStations.isEmpty()) {
+    if (!out.lstStations.isEmpty()) {  // 20261031 ZJH 生成了位置工位时
         strTo += QStringLiteral("（位置工位 %1 个、模板 %2 份）").arg(out.lstStations.size()).arg(out.nTemplates);   // i18n: skip
     }
     audit(QStringLiteral("导入 BetterVision"), strDir, strTo);   // i18n: skip
@@ -981,6 +1045,7 @@ QVector<AlignStationStatus> AlignPageModel::status() const {
     return m_hooks.fnStatus ? m_hooks.fnStatus() : QVector<AlignStationStatus>();   // 20261005 ZJH 没接钩子：空表
 }
 
+// 20261031 ZJH 起停对位引擎：要权限与钩子，已是这个状态什么都不做，成功记审计
 bool AlignPageModel::startStop(bool bStart, QString* pErr) {
     QString strErr;   // 20261005 ZJH 失败原因
     if (!canEdit()) {   // 20261005 ZJH 权限
@@ -1000,6 +1065,7 @@ bool AlignPageModel::startStop(bool bStart, QString* pErr) {
     return false;                             // 20261005 ZJH 失败
 }
 
+// 20261031 ZJH 外部改了某工位的运行数据：通知界面刷新那个工位
 void AlignPageModel::noteRuntimeDataChanged(const QString& strWorkstation) {
     // 20261006 ZJH 草稿里逐个工位找同名的（工位名也是目录名，不分大小写，与 AlignConfig::workstation 同口径）
     for (int nWs = 0; nWs < workstationCount(); ++nWs) {
@@ -1010,6 +1076,7 @@ void AlignPageModel::noteRuntimeDataChanged(const QString& strWorkstation) {
     }
 }
 
+// 20261031 ZJH 记一条审计，有写法才记
 void AlignPageModel::audit(const QString& strWhat, const QString& strFrom, const QString& strTo) const {
     if (m_fnAudit) m_fnAudit(strWhat, strFrom, strTo);   // 20261005 ZJH 有写法才记
 }

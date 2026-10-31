@@ -39,19 +39,19 @@
 #include <memory>
 
 namespace quartz::vision {
-class Solution;
-class ToolRegistry;
+class Solution;  // 20261031 ZJH 前置声明：方案（控制器读写它的节点参数）
+class ToolRegistry;  // 20261031 ZJH 前置声明：工具注册表（查参数规格）
 }
 
 namespace quartz::ui {
 
-class BvTemplateEditor;
+class BvTemplateEditor;  // 20261031 ZJH 前置声明：BV 按品种模板编辑器
 class UndoSession;   // 20261025 ZJH P2-b4b：方案会话的撤销栈
-class ITemplateEvaluator;
-class TemplateBacktestJob;
-struct BacktestInputs;
-struct BacktestRequest;
-struct EvalTarget;
+class ITemplateEvaluator;  // 20261031 ZJH 前置声明：评估器接口（作业线程上跑）
+class TemplateBacktestJob;  // 20261031 ZJH 前置声明：回测作业
+struct BacktestInputs;      // 20261031 ZJH 前置声明：一次回测回来的输入与结果
+struct BacktestRequest;     // 20261031 ZJH 前置声明：一次回测请求
+struct EvalTarget;          // 20261031 ZJH 前置声明：一次评估目标
 
 // 20261011 ZJH 图像来源
 enum class TplImageSource { Train, Current, LatestNg };
@@ -65,6 +65,7 @@ struct RecentSamples {
     QString     strProblem;   // 取不到的原因（记录库没开 / 打不开）；空 = 没问题
 };
 
+// 20261031 ZJH 组合根注入给模板页控制器的外部服务
 struct TemplatePageHooks {
     std::function<RecentSamples(const QString& strStation, int nMax, bool bNgOnly)> fnRecentImages;   // 最近的生产图（绝对路径，新到旧；带来历）
     std::function<abi::FramePtr(const QString& strStation)>                       fnCurrentFrame;   // 工位当前帧（没有给空）
@@ -87,16 +88,17 @@ struct TplVersionRow {
     bool    bOnline = false;   // 是不是线上那一版
 };
 
+// 20261031 ZJH 模板制作页的控制器：清单与选中、取图评估、草稿、训练回测、版本撤回，全部决策在这里
 class TemplatePageController : public QObject {
     Q_OBJECT
 public:
-    TemplatePageController(vision::Solution& solution, const vision::ToolRegistry& registry, TemplatePageHooks hooks, QObject* pParent = nullptr);
-    ~TemplatePageController() override;
+    TemplatePageController(vision::Solution& solution, const vision::ToolRegistry& registry, TemplatePageHooks hooks, QObject* pParent = nullptr);  // 20261031 ZJH 构造：绑定方案与注册表，接上注入的服务
+    ~TemplatePageController() override;              // 20261031 ZJH 析构：作废在写的候选、停 IO 线程与回测作业，删掉没生效的候选文件
 
     // ---- 清单与选中 ----
     void refresh();                                  // 重列清单（方案变了 / 换型后调）；选中按键保留
     void reset();                                    // 换方案：草稿清空、重列
-    const TemplateEntryList& entries() const { return m_list; }
+    const TemplateEntryList& entries() const { return m_list; }  // 20261031 ZJH 当前清单
     void setProduct(int nProduct);                   // 品种下拉（−1 = 跟产线当前品种）
     bool select(const QString& strKey);              // 选中一条（键不在返回假）
     const TemplateEntry* current() const;            // 选中的那条（没有空）
@@ -104,12 +106,12 @@ public:
 
     // ---- 图像 ----
     void setImageSource(TplImageSource eSource);     // 换图：取图并用线上版本评估一遍
-    TplImageSource imageSource() const { return m_eSource; }
+    TplImageSource imageSource() const { return m_eSource; }       // 20261031 ZJH 当前图像来源
     const HalconCpp::HImage& image() const { return m_hoImage; }   // 当前显示的图（可能未初始化）
     QString imageLabel() const { return m_strImageLabel; }         // 「训练图 v3」「当前帧」「最近一张 NG 图 NG_…」
     const EvalOutcome& lastEval() const { return m_lastEval; }      // 线上版本在这张图上的结果
-    void setTool(TplTool eTool) { m_eTool = eTool; emit changed(); }
-    TplTool tool() const { return m_eTool; }
+    void setTool(TplTool eTool) { m_eTool = eTool; emit changed(); }  // 20261031 ZJH 换图上工具并通知页面刷新
+    TplTool tool() const { return m_eTool; }                        // 20261031 ZJH 当前图上工具
 
     // ---- 草稿（图上编辑）----
     void onRoiDrawn(const QVariantMap& roi);         // 模型框画好 / 改好
@@ -161,7 +163,7 @@ public:
     // 20261015 ZJH 用例：写的那一段多睡这么久（开写之后睡——模拟编 PNG 那半秒；bIgnoreCancel = 不看取消，模拟编码中途停不下来）；存图同样适用
     void setWriteDelayForTest(int nMs, bool bIgnoreCancel = false) { m_nTestWriteDelayMs = nMs; m_bTestWriteDelayIgnoresCancel = bIgnoreCancel; }
     enum class TestWriteFault { None, Fail, Throw };   // 20261015 ZJH 用例：写候选照常 / 当没写成交回 / 抛异常
-    void setWriteFaultForTest(TestWriteFault eFault) { m_eTestWriteFault = eFault; }
+    void setWriteFaultForTest(TestWriteFault eFault) { m_eTestWriteFault = eFault; }  // 20261031 ZJH 用例：设写候选的故障方式
     bool candidateLandedForTest() const;   // 20261015 ZJH 用例：IO 线程已交回写候选的结果（收尾可能还排着）
     bool queuedBacktestForTest() const { return m_pQueuedBacktest != nullptr; }   // 20261015 ZJH 用例：回测排在评估后面
 
@@ -170,10 +172,10 @@ public:
     bool canFocus(const QString& strStation, const QString& strNode) const;   // 20261011 ZJH Q2c 评审 F21：清单里有没有这个节点（按方案现算）
     // 20261011 ZJH Q3-T6 现场改模板：清单只列这个工位的条目（空 = 全部）。选中的被滤掉就清掉；重列清单
     void setStationFilter(const QString& strStation);
-    QString stationFilter() const { return m_strStationFilter; }
+    QString stationFilter() const { return m_strStationFilter; }              // 20261031 ZJH 当前只列的工位，空表示全部
     // 20261011 ZJH Q3-T6 现场改模板：图像只用当前帧（选中时也看当前帧、换来源不理）；关掉回到缺省（有训练图看训练图）
     void setCurrentFrameOnly(bool bOn);
-    bool currentFrameOnly() const { return m_bCurrentFrameOnly; }
+    bool currentFrameOnly() const { return m_bCurrentFrameOnly; }             // 20261031 ZJH 图像是否只用当前帧
     QStringList draftModelKeys() const;              // 20261011 ZJH Q2c 评审 F23：右栏能进草稿的建模键（灰度匹配的角度窗）
     QStringList modelSummaryKeys() const;            // 20261011 ZJH Q2c 评审 F23：右栏「建模参数」列哪些键（文件、框、原点这类另有地方说的不列）
     // 20261026 ZJH P2-t1：线上这份模型的训练摘要（<stem>.model.json；没训练过 / 不是形状匹配交回空对象；按文件戳缓存）
@@ -189,14 +191,14 @@ public:
     // 20261026 ZJH P2-t4（D-p，裁定 P2t-6）：建模参数改了马上重训（调机态开；生产态关，留「用当前帧重训」）。
     // 改了 → 防抖 kRetrainDebounceMs → 训练（同「训练」那条路：候选 → 回测 → 版本）；忙时等；草稿没改动（值回到线上）不训
     static constexpr int kRetrainDebounceMs = 600;
-    void setLiveRetrain(bool bOn);
-    bool liveRetrain() const { return m_bLiveRetrain; }
+    void setLiveRetrain(bool bOn);  // 20261031 ZJH 开关改了马上重训
+    bool liveRetrain() const { return m_bLiveRetrain; }                   // 20261031 ZJH 改了马上重训开着没有
     bool retrainScheduled() const { return m_retrainTimer.isActive(); }   // 20261026 ZJH 用例：防抖排着
-    bool gateWorse() const { return m_bGateWorse; }
+    bool gateWorse() const { return m_bGateWorse; }                       // 20261031 ZJH 回测变差时是否不生效
     // 20261026 ZJH P2-t3（裁定 P2t-3）：查找期的「自动」（kTplAutoScore 最低分数 / kTplAutoAngle 角度）——这条能不能开、开着没有、开 / 关（存节点附加键 tplAuto，进撤销栈）
     bool liveAutoCapable(const QString& strFlag) const;
-    bool liveAuto(const QString& strFlag) const;
-    bool setLiveAuto(const QString& strFlag, bool bOn);
+    bool liveAuto(const QString& strFlag) const;  // 20261031 ZJH 这一条查找期自动标志此刻开着没有
+    bool setLiveAuto(const QString& strFlag, bool bOn);                        // 20261031 ZJH 开或关这一条自动标志，存进节点附加键并登记撤销，返回是否写成
 private:
     bool nodeLiveAuto(const TemplateEntry& e, const QString& strFlag) const;   // 20261026 ZJH 某条目的节点附加键里这个标志开着没有
 public:
@@ -236,7 +238,7 @@ private:
     struct CandidateWrite;
     // 20261011 ZJH 一次在途的训练
     struct Pending {
-        bool           bActive = false;
+        bool           bActive = false;  // 20261031 ZJH 这次训练在途
         TemplateEntry  entry;            // 训练的是哪条（选中可能已换）
         CandidateBuild build;            // 候选（20261015 ZJH 写候选那一段还没有）
         std::shared_ptr<CandidateWrite> pWrite;   // 20261015 ZJH Q12c-T5 在写候选（非空 = 还在写；写完回界面线程时清掉）
@@ -258,9 +260,9 @@ private:
     };
     // 20261011 ZJH 一次在途的撤回
     struct PendingRevert {
-        bool                   bActive = false;
-        TemplateEntry          entry;
-        vision::TemplateVersion version;
+        bool                   bActive = false;     // 20261031 ZJH 这次撤回在途
+        TemplateEntry          entry;               // 20261031 ZJH 撤回的是哪条
+        vision::TemplateVersion version;            // 20261031 ZJH 要撤回到的那一版
         int                    nGeneration = 0;     // 20261011 ZJH Q2c 评审 F1：发起时的方案代号
         bool                   bCancelled = false;  // 20261011 ZJH Q2c 评审 F3：点了停止——回来的结果作废
         QString                strUser;             // 20261011 ZJH Q2c 评审 F14：点「撤回」的人
@@ -281,7 +283,7 @@ private:
     QString assetPrefixFor(const TemplateEntry& e) const;   // 20261026 ZJH 条目的资产前缀（方案级 = assets，否则配方的）
     // 20261025 ZJH P2-b4b：撤销登记——写之前取改前（先核栈外写入；不登记时交回空），写完登记一步（空 = 不登记、方案没变不压）
     QByteArray undoBegin();
-    void undoCommit(const QString& strText, const QByteArray& baBefore);
+    void undoCommit(const QString& strText, const QByteArray& baBefore);  // 20261031 ZJH 写完登记一步：strText 是撤销栈上的说法，baBefore 是改前快照
     // 20261025 ZJH P2-b4b：训练生效这一步——撤销 = 方案对齐回训练前、训练用掉的草稿放回；重做 = 对齐到训练后、草稿清掉
     void undoCommitTrain(const QString& strText, const QByteArray& baBefore, const QString& strKey, const TemplateDraft& draftUsed);
     UndoSession*          m_pUndoSession = nullptr;   // 20261025 ZJH P2-b4b：方案会话的撤销栈（没接 = 不登记）
@@ -293,8 +295,8 @@ private:
     void onCandidateWritten(const std::shared_ptr<CandidateWrite>& pWrite);   // 20261015 ZJH Q12c-T5 写候选回来（界面线程）：开始 / 排着回测，或按没生效收尾
     void discardWrite(const std::shared_ptr<CandidateWrite>& pWrite);         // 20261015 ZJH Q12c-T5 作废在写的候选（已写完就当场删文件，没写完由 IO 线程写完后删）
     void onImageSaved(bool bOk, const QString& strErr, const QString& strFile);   // 20261015 ZJH Q12c-T5 存图回来（审计已在 IO 线程上记了）
-    void onEvalFinished(int nToken, const EvalOutcome& o);
-    void finishRevert(const EvalOutcome& o);
+    void onEvalFinished(int nToken, const EvalOutcome& o);                        // 20261031 ZJH 评估作业回来：撤回那次去写回，最新那次记下，更早的丢掉
+    void finishRevert(const EvalOutcome& o);          // 20261031 ZJH 撤回那次评估回来：没作废且跑成了就一批写回那一版并记审计
     void startQueued();                               // 作业空了：先开排着的回测 / 撤回，再补欠着的评估
     QStringList modelFiles(const TemplateEntry& e, const QVariantMap& model) const;   // 建模键里的文件
     QString whatOf(const TemplateEntry& e) const;     // 找的是什么（Mark / 工件）
@@ -302,9 +304,9 @@ private:
     QStringList productNamesOf(const QString& strStation) const; // 这个工位所在装配工位的品种表（不在装配里：清单的品种名）
     int currentProductOf(const QString& strStation) const;      // 产线当前品种
 
-    vision::Solution&                    m_solution;
-    const vision::ToolRegistry&          m_registry;
-    TemplatePageHooks                    m_hooks;
+    vision::Solution&                    m_solution;            // 20261031 ZJH 当前方案，组合根那一份
+    const vision::ToolRegistry&          m_registry;            // 20261031 ZJH 工具注册表，只读
+    TemplatePageHooks                    m_hooks;         // 20261031 ZJH 组合根注入的服务
     std::unique_ptr<TemplateBacktestJob> m_pJob;          // 回测作业（自带线程）
     TemplateEntryList                    m_list;          // 清单
     int                                  m_nProduct = -1; // 品种下拉（−1 = 跟产线）
@@ -318,8 +320,8 @@ private:
     QVector<vision::TemplateVersion>     m_vecVersions;   // 选中条目的版本
     QJsonObject                          m_lastBacktest;  // 选中条目的最近一次回测
     int                                  m_nOnline = 0;   // 选中条目的线上版本号
-    TplImageSource                       m_eSource = TplImageSource::Train;
-    TplTool                              m_eTool = TplTool::Box;
+    TplImageSource                       m_eSource = TplImageSource::Train;  // 20261031 ZJH 当前图像来源，缺省训练图
+    TplTool                              m_eTool = TplTool::Box;             // 20261031 ZJH 当前图上工具，缺省模型框
     HalconCpp::HImage                    m_hoImage;       // 当前显示的图
     QString                              m_strImageLabel; // 图的来源说明
     QString                              m_strImageFile;  // 图来自盘上哪个文件（空 = 内存帧）

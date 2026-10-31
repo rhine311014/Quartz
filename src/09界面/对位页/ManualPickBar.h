@@ -11,16 +11,17 @@
 #include <QFrame>    // 提示条底板
 #include <QPointF>   // 已点的坐标
 
-class QPushButton;
+class QPushButton;   // 20261031 ZJH 前向声明：确认与放弃两个按钮
 
 namespace quartz::ui {
 
-class ElidedChip;
+class ElidedChip;  // 20261031 ZJH 前向声明：会让路的文字标签
 
+// 20261031 ZJH 就地手动选点的顶部提示条：只管摆与转发按钮
 class ManualPickBar : public QFrame {
     Q_OBJECT
 public:
-    explicit ManualPickBar(QWidget* pParent = nullptr);
+    explicit ManualPickBar(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：摆好一行部件，缺省藏起
 
     // 20261007 ZJH 摆上一次请求：标题、在哪一格点（strWhere）、后面还排着几个（nQueued）；清掉已点状态
     void showPrompt(const AlignManualPickPrompt& prompt, const QString& strWhere, int nQueued);

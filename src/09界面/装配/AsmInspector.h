@@ -16,11 +16,11 @@
 #include <QStringList>
 #include <QWidget>
 
-class QLabel;
-class QPushButton;
-class QTableWidget;
-class QTableWidgetItem;
-class QTimer;
+class QLabel;  // 20261031 ZJH 抬头、名称、说明等文字段
+class QPushButton;  // 20261031 ZJH 重放、清零、清这一槽按钮
+class QTableWidget;  // 20261031 ZJH 参数 / 输入 / 输出 / 补偿量 / 示教槽各表
+class QTableWidgetItem;  // 20261031 ZJH 补偿量表的一格（用户改格子时带进来）
+class QTimer;            // 20261031 ZJH 每秒看胶囊与「再点一次」的倒计时
 
 namespace quartz::vision {
 class ToolRegistry;   // 20261021 ZJH Q17-P4：键名换中文（只用指针）
@@ -28,16 +28,17 @@ class ToolRegistry;   // 20261021 ZJH Q17-P4：键名换中文（只用指针）
 
 namespace quartz::ui {
 
+// 20261031 ZJH 检查器页：看装配主干工步上次用的参数、输入输出与重放差异
 class AsmInspector : public QWidget {
     Q_OBJECT
 public:
-    explicit AsmInspector(QWidget* pParent = nullptr);
+    explicit AsmInspector(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：搭好各段控件、接按钮与定时器
     void setHooks(const AssemblyHooks& hooks);                                     // 组合根的钩子（为空的段如实说「没接上」）
     void setStation(const QString& strStation, const assembly::AssemblyDef& def);  // 换装配工位（定义给附加内容的超限值）
     void setNode(const QString& strNode);                                          // 换工步（空 = 没选）
     void setRegistry(const vision::ToolRegistry* pRegistry);                       // 20261021 ZJH Q17-P4：参数 / 输出的显示名、单位、枚举文字从这里查（不给 = 原键）
     QStringList shownKeys(int nTable) const;                                       // 20261021 ZJH Q17-P4 用例：一张表第 0 列的字（0 参数 / 1 输入 / 2 输出）
-    QString node() const { return m_strNode; }
+    QString node() const { return m_strNode; }  // 20261031 ZJH 当前工步名（空 = 没选）
     void refresh();                                                                // 立刻重取（胶囊、参数、审计）
 
     // ---- 20261011 ZJH 用例（与用户点按钮同一条路）----

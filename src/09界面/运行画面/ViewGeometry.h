@@ -19,9 +19,9 @@ namespace quartz::ui {
 // 20260904 ZJH HALCON 窗口的可视矩形（set_part 的四个数，图像坐标，含端点）。行在前列在后，与 HALCON 一致；
 // 允许越出图像边界——HALCON 会用背景色填，缩小到比图像还大时正是这种情况
 struct ViewRect {
-    double dRow1 = 0.0, dCol1 = 0.0, dRow2 = 0.0, dCol2 = 0.0;
-    double height() const { return dRow2 - dRow1; }
-    double width() const { return dCol2 - dCol1; }
+    double dRow1 = 0.0, dCol1 = 0.0, dRow2 = 0.0, dCol2 = 0.0;  // 20261031 ZJH 左上角行列与右下角行列（图像坐标）
+    double height() const { return dRow2 - dRow1; }             // 20261031 ZJH 可视矩形的行跨度
+    double width() const { return dCol2 - dCol1; }              // 20261031 ZJH 可视矩形的列跨度
 };
 
 // 20260904 ZJH 适配：整幅图完整落进视图且居中，长边贴边、短边留白（保持像素不变形）
@@ -166,7 +166,7 @@ struct RoiField {
     double  dValue = 0.0;    // 当前值
     int     nDecimals = 1;   // 显示几位小数（角度 2 位，像素 1 位）
 };
-QVector<RoiField> roiFields(const QString& strShape, const QVariantMap& roi);
+QVector<RoiField> roiFields(const QString& strShape, const QVariantMap& roi);  // 20261031 ZJH 按形状把 ROI 拆成数值框要显示的几个数
 // 逆：按 roiFields 的顺序把几个数换回 ROI。个数不对、宽高 / 半径不为正、内径不小于外径时返回空表（调用方不写）
 QVariantMap roiFromFields(const QString& strShape, const QVector<double>& vecValues);
 

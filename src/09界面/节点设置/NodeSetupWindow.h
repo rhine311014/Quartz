@@ -39,19 +39,19 @@
 #include <memory>       // 20261007 ZJH P2-5a 评审 M3：m_pBvEdit
 #include <QString>
 
-class QCloseEvent;
-class QLabel;
-class QSplitter;
-class QTabWidget;
+class QCloseEvent;      // 20261031 ZJH 前置声明，头文件里只用到指针
+class QLabel;           // 20261031 ZJH 前置声明，头文件里只用到指针
+class QSplitter;        // 20261031 ZJH 前置声明，头文件里只用到指针
+class QTabWidget;       // 20261031 ZJH 前置声明，头文件里只用到指针
 
 namespace quartz::ui {
 
-class NodeSetupBar;
-class NodeSetupController;
-class PreviewStrip;
-class PreviewStripSetupView;
-class PropertyPanel;
-class TemplatePane;
+class NodeSetupBar;  // 20261031 ZJH 顶栏
+class NodeSetupController;  // 20261031 ZJH 训练、区域会话与 ROI 编辑的控制器
+class PreviewStrip;         // 20261031 ZJH 左侧画面预览条
+class PreviewStripSetupView;  // 20261031 ZJH 预览条到控制器视图接口的适配器
+class PropertyPanel;          // 20261031 ZJH 参数表
+class TemplatePane;           // 20261031 ZJH 模板浏览窗格
 class JudgePage;   // 20260914 ZJH M1-T5
 class RegionPage;  // 20260914 ZJH M1-T6
 class CavityPage;  // 20260928 ZJH ⑤b P6b：「穴位」页
@@ -64,10 +64,11 @@ class ProfileChart; // 20260915 ZJH U-06
 class OutputPage;  // 20260914 ZJH M1-T4：「输出」页
 class ElidedChip;  // 20260925 ZJH A6：左下角「本节点」胶囊（运行画面目录的 ElidedChip.h）
 
+// 20261031 ZJH 独立的单节点设置窗口：静态工作图加可编辑参数，改了即时生效
 class NodeSetupWindow : public QMainWindow {
     Q_OBJECT
 public:
-    NodeSetupWindow(vision::Solution& solution, const vision::ToolRegistry& registry, QWidget* pParent = nullptr);
+    NodeSetupWindow(vision::Solution& solution, const vision::ToolRegistry& registry, QWidget* pParent = nullptr);  // 20261031 ZJH 构造：搭版面、接线，方案与注册表按引用借用
 
     // 20260909 ZJH 打开（或换目标后重新打开）设置窗口。
     //   strAction ∈ {"", "train", "editMask", "editClutter", "inspect", "roi"}——调用方（编辑器的属性面板
@@ -92,7 +93,7 @@ public:
     // 为什么不让本窗口直接持 FlowEditController*：那会让 09界面 里两个平级窗口互相 include，
     // 而本窗口对编辑器的全部需求就是这一件事，一个 std::function 足够
     using ApplyDraftFn = std::function<bool(const QString& strStation, QString* pErr)>;
-    void setApplyDraftFn(ApplyDraftFn fn) { m_fnApplyDraft = std::move(fn); }
+    void setApplyDraftFn(ApplyDraftFn fn) { m_fnApplyDraft = std::move(fn); }  // 20261031 ZJH 存下一键应用草稿的回调
 
     // 20261007 ZJH BV 对位复刻 P2-5a 评审 M3：组合根注入按品种编辑模板的钩子（与编辑器同一份）。按品种的 BV 粗定位节点在本窗口里：
     // 模板级键、品种模板、训练 / 掩模只读（本窗口没有 R-119 取图变换、也不知道缓冲属于哪个品种的哪一份）并就地提示去主界面「BV 模板」条改；
@@ -156,7 +157,7 @@ signals:
     void paramCommitted(const QString& strStation, const QString& strNode, const QString& strKey);
 
 protected:
-    void closeEvent(QCloseEvent*) override;
+    void closeEvent(QCloseEvent*) override;  // 20261031 ZJH 关窗：收掉交互、作废在途试跑、隐藏
     // 20260922 ZJH 把参数退回快照。返回回滚了几个键（0 = 没改过）。
     // 走 Solution::setParam 逐键写，所以工位那边也会跟着热更新回去——
     // 不能直接改 FlowNode::params：那会绕过校验、审计与热更新回调，
@@ -229,7 +230,7 @@ private:
     void switchTarget(const QString& strStation, const QString& strNode);   // 收会话 / 换成员 / 换标题
     void refreshForTarget();     // 按新目标重喂各页与模板窗格；**要求窗口已显示**（原生 HalconView 要 HWindow）
     void refreshNodeRail();      // 把本工位的节点链重摆一遍，并选中当前目标
-    void onNodeRailPicked(const QString& strNode);
+    void onNodeRailPicked(const QString& strNode);  // 20261031 ZJH 左侧节点栏点了某个节点：换设置目标
     // ---- 20260920 ZJH 多模板（用户 09-20「把多模板一起做进来」）----
     //
     // 设计要点（整段接线只有**一个咽喉**，别再加第二个）：
@@ -242,12 +243,12 @@ private:
     bool tplActive() const;                          // 配了模板清单没有
     void tplLoadCurrentIntoFlatKeys();               // 选中项 → 平键（编辑缓冲）
     void tplMirrorFlatKeysBack();                    // 平键 → 选中项（串没变就不写）
-    bool tplWriteList(const QVector<TemplateItem>& vecItems, QString* pErr);
-    void onTplSelected(int nIndex);
-    void onTplToggled(int nIndex, bool bOn);
-    void onTplAdd();
-    void onTplRemove(int nIndex);
-    void onTplRename(int nIndex);
+    bool tplWriteList(const QVector<TemplateItem>& vecItems, QString* pErr);  // 20261031 ZJH 把整份模板清单写回 templates 参数
+    void onTplSelected(int nIndex);                  // 20261031 ZJH 模板清单里选中了第几份
+    void onTplToggled(int nIndex, bool bOn);         // 20261031 ZJH 某一份模板的启用勾选变了
+    void onTplAdd();  // 20261031 ZJH 加一份模板
+    void onTplRemove(int nIndex);              // 20261031 ZJH 删一份模板
+    void onTplRename(int nIndex);              // 20261031 ZJH 改一份模板的名字
     void onModelStep(const QString& strKey);   // 建模页某一步的「去做」/「重做」
     void onModelSuggest();                     // 建模页的「自动建议模型区」
     void onStandardShape();                    // 建模页的「用标准形状建模」
@@ -268,11 +269,11 @@ private:
     // 直接读 params 会把「没写过的 searchMode」当成空串，而它的实际行为是规格里的 full
     QVariant effParamOf(const QString& strKey) const;
 
-    vision::Solution&           m_solution;
-    const vision::ToolRegistry& m_registry;
+    vision::Solution&           m_solution;  // 20261031 ZJH 被编辑的方案，按引用借用
+    const vision::ToolRegistry& m_registry;  // 20261031 ZJH 算子注册表，查规格用
 
-    NodeSetupBar*  m_pBar     = nullptr;
-    PreviewStrip*  m_pPreview = nullptr;
+    NodeSetupBar*  m_pBar     = nullptr;   // 20261031 ZJH 顶栏
+    PreviewStrip*  m_pPreview = nullptr;   // 20261031 ZJH 左侧画面预览条
     PropertyPanel* m_pProps   = nullptr;   // 20260909 ZJH 可编辑模式（**不调** setReadOnly）：本窗口就是改配方的地方
     // 20260909 ZJH U1-e B：右栏下半的「模板」浏览窗（只读，常驻）。非 ShapeMatch 节点整块隐藏，见 refreshTemplatePane
     TemplatePane*  m_pTemplate  = nullptr;
@@ -302,7 +303,7 @@ private:
     // 20260914 ZJH M1-T4（D3）：改参后 300 ms 去抖再「运行到此」。去抖而不是立刻跑：拖一个 spinbox 会连发
     // 几十次 paramCommitted，每次都跑一遍等于把界面线程按在地上；停手 0.3 秒才跑，手感上就是"松手即刷新"
     QTimer*        m_pAutoRunTimer = nullptr;
-    void           scheduleAutoRun();
+    void           scheduleAutoRun();        // 20261031 ZJH 改参后启动去抖计时，停手后自动运行到此
     QSplitter*     m_pSplit     = nullptr;   // 水平：{ 画面 | 右栏 }
     QSplitter*     m_pRightSplit = nullptr;  // 20260909 ZJH 垂直：{ 属性面板 | 模板浏览窗 }，整块作为上面那个分割器的第二栏
     QLabel*        m_pHint    = nullptr;   // 底部提示行（PlainText）
@@ -312,7 +313,7 @@ private:
     // 析构期一律不得触碰视图（Qt 正序 delete children，先建的适配器先死，控制器持的 ISetupView& 那时已悬垂）。
     // 要在关窗时收干净走 closeEvent 里的 cancelAll()，不要挪进析构（FlowEditController.h 同处注释有完整推导）
     PreviewStripSetupView* m_pSetupView = nullptr;
-    NodeSetupController*   m_pSetup     = nullptr;
+    NodeSetupController*   m_pSetup     = nullptr;  // 20261031 ZJH 控制器，视图接口与钩子由本窗口提供
 
     LocalFlowRunner* m_pLocalRunner = nullptr;   // 20260909 ZJH 界面线程一律只调 start()，绝不调 runSync()（LocalFlowRunner.h 的 I2 硬性约定）
     TrialDryRunFn    m_fnTrialDryRun;             // 20260927 ZJH ③ P3：试跑校验件的取法；空 = 不注入（试跑照旧不碰通信）
@@ -368,9 +369,9 @@ private:
     // m_nInstViewed = 正看第几个（0 起，-1 = 还没跑出个数）；m_bInstPicked = 用户在这个窗口里亲手选过（换目标节点时清）；
     // m_lstInstOks = 各个的结论（整条跑回来整份换、只跑一个回来只改那一位），选项上的「NG」照它标
     QString      m_strInstSource;
-    int          m_nInstViewed = -1;
-    bool         m_bInstPicked = false;
-    QVariantList m_lstInstOks;
+    int          m_nInstViewed = -1;      // 20261031 ZJH 正看第几个，0 起，负 1 表示还没跑出个数
+    bool         m_bInstPicked = false;   // 20261031 ZJH 用户是否在本窗口亲手选过
+    QVariantList m_lstInstOks;            // 20261031 ZJH 各个的结论，选项上标 NG 用
     bool         m_bInstCavity = false;   // 20260928 ZJH ⑤b P5a：源这一轮是固定穴位模式（选项、幅值曲线写「k 号穴」）
     void refreshInstanceChoices(const LocalRunResult& result);   // 试跑回来：按这一轮更新选项与正看哪一个
     void dropLastImages();             // 上一轮的图不再对应画面（换了工作图 / 关窗）：扔掉，画面回底图
@@ -417,7 +418,7 @@ private:
     // 20260909 ZJH 本地运行的「世代号」，防陈旧结果落到已经换了目标/已经关掉的窗口上（同 FlowEditController 的
     // m_nLocalEpoch/m_nPendingEpoch，理由逐字相同）。任何一次"结果作废"的事件（换目标节点 / 关窗）都 ++Epoch
     int m_nLocalEpoch   = 0;
-    int m_nPendingEpoch = 0;
+    int m_nPendingEpoch = 0;    // 20261031 ZJH 在途那一轮本地运行发出时的世代号
 
     QString m_strLastPickDir;   // 20260909 ZJH 「换图…」上次选图的目录：连着换几张时不必每次从头找
 };

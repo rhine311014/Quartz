@@ -31,15 +31,16 @@ inline QString buttonToneName(ButtonTone tone) {
     }
 }
 
+// 20261031 ZJH 给按钮套一种语气：写 primary 与 tone 两个动态属性，再让样式表重新匹配
 inline void setButtonTone(QAbstractButton* pBtn, ButtonTone tone) {
-    if (!pBtn) return;
+    if (!pBtn) return;  // 20261031 ZJH 空指针直接不处理
     // 两个属性都显式写：上一次的语气不能残留（Warn → Primary 时 tone 属性要清掉）
     pBtn->setProperty("primary", tone == ButtonTone::Primary);
     pBtn->setProperty("tone", buttonToneName(tone));   // 20261028 ZJH P3-a：名字表收在 buttonToneName
     // 属性选择器只在控件重新走一遍样式匹配时才生效
     pBtn->style()->unpolish(pBtn);
-    pBtn->style()->polish(pBtn);
-    pBtn->update();
+    pBtn->style()->polish(pBtn);                       // 20261031 ZJH 重新套一遍样式，新属性才命中选择器
+    pBtn->update();  // 20261031 ZJH 请求重画，立刻显出新配色
 }
 
 }

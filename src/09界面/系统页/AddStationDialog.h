@@ -15,14 +15,15 @@
 
 #include <functional>
 
-class QComboBox;
-class QLabel;
-class QLineEdit;
-class QPushButton;
-class QSpinBox;
+class QComboBox;  // 20261031 ZJH 前置声明：只用指针，免得头文件拖进整套控件头
+class QLabel;     // 20261031 ZJH 前置声明：标签
+class QLineEdit;  // 20261031 ZJH 前置声明：单行输入框
+class QPushButton;  // 20261031 ZJH 前置声明：按钮
+class QSpinBox;     // 20261031 ZJH 前置声明：整数调整框
 
 namespace quartz::ui {
 
+// 20261031 ZJH 「加工位」小框：选检测或对位、填名字与相机或拍照位置数，落进方案交给开框的人
 class AddStationDialog : public QDialog {
     Q_OBJECT
 public:
@@ -37,13 +38,13 @@ public:
 
     // 20261024 ZJH 用例入口
     QComboBox*   kindCombo() const { return m_pKind; }
-    QLineEdit*   nameEdit() const { return m_pName; }
-    QComboBox*   cameraCombo() const { return m_pCamera; }
-    QSpinBox*    positionsSpin() const { return m_pPositions; }
-    QLabel*      alignCamerasLabel() const { return m_pAlignCams; }
-    QLabel*      errorLabel() const { return m_pError; }
-    QPushButton* createButton() const { return m_pCreate; }
-    QPushButton* cancelButton() const { return m_pCancel; }
+    QLineEdit*   nameEdit() const { return m_pName; }  // 20261031 ZJH 名字输入框
+    QComboBox*   cameraCombo() const { return m_pCamera; }  // 20261031 ZJH 检测工位的相机下拉框
+    QSpinBox*    positionsSpin() const { return m_pPositions; }  // 20261031 ZJH 对位工位的拍照位置数
+    QLabel*      alignCamerasLabel() const { return m_pAlignCams; }  // 20261031 ZJH 对位工位按点分到的相机那行字
+    QLabel*      errorLabel() const { return m_pError; }             // 20261031 ZJH 拒绝原因的红字标签
+    QPushButton* createButton() const { return m_pCreate; }          // 20261031 ZJH 「加工位」按钮
+    QPushButton* cancelButton() const { return m_pCancel; }          // 20261031 ZJH 「取消」按钮
 
 private:
     void onKindChanged();   // 20261024 ZJH 切检测 / 对位：格子显隐、没改过的缺省名跟着换

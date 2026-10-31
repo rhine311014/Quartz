@@ -12,216 +12,222 @@ namespace {
 
 // 20260925 ZJH 数字按小数位写，去掉无意义的尾零（「12.50」写成「12.5」，整数不带小数点）
 QString numberText(double d, int nDecimals) {
-    QString s = QString::number(d, 'f', qBound(0, nDecimals, 10));
-    if (s.contains(QLatin1Char('.'))) {
-        while (s.endsWith(QLatin1Char('0'))) s.chop(1);
-        if (s.endsWith(QLatin1Char('.'))) s.chop(1);
+    QString s = QString::number(d, 'f', qBound(0, nDecimals, 10));  // 20261031 ZJH 先按小数位写（位数夹在 0 到 10）
+    if (s.contains(QLatin1Char('.'))) {  // 20261031 ZJH 带小数点才去尾零
+        while (s.endsWith(QLatin1Char('0'))) s.chop(1);             // 20261031 ZJH 一个个去掉末尾的 0
+        if (s.endsWith(QLatin1Char('.'))) s.chop(1);                // 20261031 ZJH 全去光了连小数点也去掉
     }
-    return s;
+    return s;  // 20261031 ZJH 交回写好的数
 }
 
 // 20260925 ZJH 一项的节点名：打包时填的 strNode 优先；没填（老算子 / 回放）就从「节点.字段」里取点号前那段（与改限小窗同一口径）
 QString nodeOf(const QString& strNode, const QString& strSource) {
-    return strNode.isEmpty() ? strSource.section(QLatin1Char('.'), 0, -2) : strNode;
+    return strNode.isEmpty() ? strSource.section(QLatin1Char('.'), 0, -2) : strNode;  // 20261031 ZJH 有节点名用它，否则取最后一个点号前那段
 }
 
 // 20260925 ZJH 从检查项起一行：找判定档的键、读方案里的现值。找不到键返回假（不列）
 bool makeRow(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strNodeIn,
              const QString& strItem, const QString& strSource, const QString& strUnit, LimitSheetRow* pRow) {
-    const QString strNode = nodeOf(strNodeIn, strSource);
-    const vision::FlowNode* pNode = flow.node(strNode);
+    const QString strNode = nodeOf(strNodeIn, strSource);  // 20261031 ZJH 定出这一项属于哪个节点
+    const vision::FlowNode* pNode = flow.node(strNode);    // 20261031 ZJH 在流程里找这个节点
     if (!pNode) return false;   // 流程里已经没有这个节点了（记录是改流程之前的）
-    const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(pNode->strType);
-    const LimitKeys keys = limitKeysFor(vecSpecs, fieldOfSource(strSource));
+    const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(pNode->strType);  // 20261031 ZJH 这个节点算子的参数规格
+    const LimitKeys keys = limitKeysFor(vecSpecs, fieldOfSource(strSource));       // 20261031 ZJH 按字段名找判定档的上下限键
     if (!keys.found()) return false;   // 不是判定参数（只能在流程里改），这张表不列
-    LimitSheetRow row;
-    row.strNode = strNode;
-    row.strItem = strItem;
-    row.strSource = strSource;
-    row.strUnit = strUnit;
-    row.keys = keys;
-    for (const abi::ParamSpec& spec : vecSpecs) {
+    LimitSheetRow row;                 // 20261031 ZJH 要交回的行
+    row.strNode = strNode;             // 20261031 ZJH 节点名
+    row.strItem = strItem;             // 20261031 ZJH 检查项显示名
+    row.strSource = strSource;         // 20261031 ZJH 节点.字段
+    row.strUnit = strUnit;             // 20261031 ZJH 单位
+    row.keys = keys;                   // 20261031 ZJH 限值存在哪两个键
+    for (const abi::ParamSpec& spec : vecSpecs) {  // 20261031 ZJH 在规格里找这两个键，读现值与小数位
         // 现值：方案里写了用写的，没写按规格缺省（参数可以是稀疏的）；小数位跟规格
         if (spec.strKey == keys.strMinKey) {
-            row.dMin = pNode->params.value(spec.strKey, spec.varDefault).toDouble();
-            row.nDecimals = spec.nDecimals;
-        } else if (spec.strKey == keys.strMaxKey) {
-            row.dMax = pNode->params.value(spec.strKey, spec.varDefault).toDouble();
-            row.nDecimals = spec.nDecimals;
+            row.dMin = pNode->params.value(spec.strKey, spec.varDefault).toDouble();  // 20261031 ZJH 下限现值
+            row.nDecimals = spec.nDecimals;  // 20261031 ZJH 小数位跟下限键的规格
+        } else if (spec.strKey == keys.strMaxKey) {  // 20261031 ZJH 是上限键
+            row.dMax = pNode->params.value(spec.strKey, spec.varDefault).toDouble();  // 20261031 ZJH 上限现值
+            row.nDecimals = spec.nDecimals;  // 20261031 ZJH 小数位跟上限键的规格
         }
     }
-    *pRow = row;
-    return true;
+    *pRow = row;  // 20261031 ZJH 交出建好的行
+    return true;  // 20261031 ZJH 这一项能列
 }
 
 // 20261027 ZJH A1-a1c：这个节点是不是「判定在工具里」的 AI 工具（阈值是工具参数，这张表不套上下限）：深度学习三个；
 // OCR 只在深度引擎下算（评审重要 2：传统字体的字符数 / 置信度照旧在表里改、按图集定限）
 bool isAiNode(const vision::Flow& flow, const QString& strNode) {
-    const vision::FlowNode* pNode = flow.node(strNode);
-    if (!pNode || ToolCatalog::info(pNode->strType).category != ToolCategory::Ai) return false;
-    if (pNode->strType == QLatin1String("Ocr")) return pNode->params.value(QStringLiteral("engine")).toString() == QLatin1String("deep");
-    return true;
+    const vision::FlowNode* pNode = flow.node(strNode);  // 20261031 ZJH 在流程里找这个节点
+    if (!pNode || ToolCatalog::info(pNode->strType).category != ToolCategory::Ai) return false;  // 20261031 ZJH 找不到或不是 AI 类工具：不算
+    if (pNode->strType == QLatin1String("Ocr")) return pNode->params.value(QStringLiteral("engine")).toString() == QLatin1String("deep");  // 20261031 ZJH OCR 只在深度引擎下才算
+    return true;  // 20261031 ZJH 深度学习类：算
 }
 
 // 20261027 ZJH A1-a1c：AI 节点的那一行说明
 LimitSheetRow selfJudgedRow(const QString& strNode) {
-    LimitSheetRow row;
-    row.strNode = strNode;
-    row.strItem = QCoreApplication::translate("quartz::ui::LimitSheet", "自带判定（阈值在工具里）");
-    row.bSelfJudged = true;
-    return row;
+    LimitSheetRow row;  // 20261031 ZJH 说明行
+    row.strNode = strNode;  // 20261031 ZJH 只写节点名
+    row.strItem = QCoreApplication::translate("quartz::ui::LimitSheet", "自带判定（阈值在工具里）");  // 20261031 ZJH 检查项一格写「自带判定」
+    row.bSelfJudged = true;  // 20261031 ZJH 标成说明行：不可改、不配实测
+    return row;              // 20261031 ZJH 交回说明行
 }
 
 // 20260925 ZJH 实测极值是否越出当前限值（不限的一边不算）
 bool outside(double dSeenMin, double dSeenMax, double dMin, double dMax) {
-    if (!abi::CheckItem::unlimited(dMin) && dSeenMin < dMin) return true;
-    if (!abi::CheckItem::unlimited(dMax) && dSeenMax > dMax) return true;
-    return false;
+    if (!abi::CheckItem::unlimited(dMin) && dSeenMin < dMin) return true;  // 20261031 ZJH 下限有限且实测最小低于它：越限
+    if (!abi::CheckItem::unlimited(dMax) && dSeenMax > dMax) return true;  // 20261031 ZJH 上限有限且实测最大高于它：越限
+    return false;  // 20261031 ZJH 两边都没越
 }
 
 }   // namespace
 
+// 20261031 ZJH 建判定上下限总表：先最近记录、再图集补漏，最后给每行配实测
 QVector<LimitSheetRow> buildLimitSheet(const vision::Flow& flow, const vision::ToolRegistry& registry,
                                        const QVector<abi::CheckItem>& vecLatest, const QVector<ItemStats>& vecImageSet,
                                        const LineValuesFn& fnLineValues) {
-    QVector<LimitSheetRow> vecRows;
+    QVector<LimitSheetRow> vecRows;  // 20261031 ZJH 要交回的行
     QSet<QString> setSeen;   // 「节点|来源|名称」：同一项只出一行（最近一条记录与图集里都有它）
     // 20260928 ZJH ⑤b P3d：键加名称（R12）——逐个检测的 N 条同名同源照样并成一行；读码的「码文比对」「码文正则」来源同为 .text，只按来源会并错
     auto keyOf = [](const QString& strNode, const QString& strSource, const QString& strItem) {
-        return strNode + QLatin1Char('|') + strSource + QLatin1Char('|') + strItem;
+        return strNode + QLatin1Char('|') + strSource + QLatin1Char('|') + strItem;  // 20261031 ZJH 拼「节点|来源|名称」
     };
     QSet<QString> setAiNodes;   // 20261027 ZJH A1-a1c：已出过说明行的 AI 节点
     // 20261027 ZJH A1-a1c：AI 节点的项一律不列，节点第一次出现的地方放一行说明（不管有没有判定档的键：「类别」这种找不到键的项也算）
     auto fnAi = [&](const QString& strNodeIn, const QString& strSource) {
-        const QString strNode = nodeOf(strNodeIn, strSource);
-        if (!isAiNode(flow, strNode)) return false;
-        if (!setAiNodes.contains(strNode)) {
-            setAiNodes.insert(strNode);
-            vecRows.push_back(selfJudgedRow(strNode));
+        const QString strNode = nodeOf(strNodeIn, strSource);  // 20261031 ZJH 定出这一项的节点名
+        if (!isAiNode(flow, strNode)) return false;            // 20261031 ZJH 不是 AI 节点：交给后面照常建行
+        if (!setAiNodes.contains(strNode)) {                   // 20261031 ZJH 这个 AI 节点还没出过说明行
+            setAiNodes.insert(strNode);                        // 20261031 ZJH 记下已出过
+            vecRows.push_back(selfJudgedRow(strNode));         // 20261031 ZJH 在它第一次出现的位置放一行说明
         }
-        return true;
+        return true;  // 20261031 ZJH 是 AI 节点：调用方跳过这一项
     };
     // 20260925 ZJH ① 最近一条记录里的检查项（顺序就是它们在记录里的顺序，大致是流程顺序）
     for (const abi::CheckItem& ci : vecLatest) {
         if (fnAi(ci.strNode, ci.strSource)) continue;   // 20261027 ZJH A1-a1c
-        LimitSheetRow row;
-        if (!makeRow(flow, registry, ci.strNode, ci.strName, ci.strSource, ci.strUnit, &row)) continue;
-        if (setSeen.contains(keyOf(row.strNode, row.strSource, row.strItem))) continue;
-        setSeen.insert(keyOf(row.strNode, row.strSource, row.strItem));
+        LimitSheetRow row;  // 20261031 ZJH 这一项的行
+        if (!makeRow(flow, registry, ci.strNode, ci.strName, ci.strSource, ci.strUnit, &row)) continue;  // 20261031 ZJH 找不到判定档键的项不列
+        if (setSeen.contains(keyOf(row.strNode, row.strSource, row.strItem))) continue;                  // 20261031 ZJH 已经有这一项：不重复
+        setSeen.insert(keyOf(row.strNode, row.strSource, row.strItem));  // 20261031 ZJH 记下已列
         row.bPerInstance = ci.nInstance >= 0;   // 20260928 ZJH ⑤b P3d：逐个检测的项
-        vecRows.push_back(row);
+        vecRows.push_back(row);                 // 20261031 ZJH 列进表
     }
     // 20260925 ZJH ② 图集里出现过、最近一条记录里没有的项（比如产线还没跑、只对图集模拟运行过）
     for (const ItemStats& st : vecImageSet) {
         if (fnAi(st.strNode, st.strSource)) continue;   // 20261027 ZJH A1-a1c
-        LimitSheetRow row;
-        if (!makeRow(flow, registry, st.strNode, st.strName, st.strSource, st.strUnit, &row)) continue;
-        if (setSeen.contains(keyOf(row.strNode, row.strSource, row.strItem))) continue;
-        setSeen.insert(keyOf(row.strNode, row.strSource, row.strItem));
+        LimitSheetRow row;  // 20261031 ZJH 这一项的行
+        if (!makeRow(flow, registry, st.strNode, st.strName, st.strSource, st.strUnit, &row)) continue;  // 20261031 ZJH 找不到判定档键的项不列
+        if (setSeen.contains(keyOf(row.strNode, row.strSource, row.strItem))) continue;                  // 20261031 ZJH 最近记录里已经有：不重复
+        setSeen.insert(keyOf(row.strNode, row.strSource, row.strItem));  // 20261031 ZJH 记下已列
         vecRows.push_back(row);   // 20260928 ZJH ⑤b P3d：是不是逐个的由下面 ③ 配图集时一并定（图集统计的项至少有一个样本，必配得上）
     }
     // 20260925 ZJH ③ 给每行配实测：图集优先，没有才用产线近期（逐件值留在行里，改限后重算要用）
     for (LimitSheetRow& row : vecRows) {
         if (row.bSelfJudged) continue;   // 20261027 ZJH A1-a1c 说明行不配实测
-        for (const ItemStats& st : vecImageSet) {
-            if (nodeOf(st.strNode, st.strSource) != row.strNode || st.strSource != row.strSource || st.strName != row.strItem || st.n <= 0) continue;
-            row.bHasImageSet = true;
-            row.imageSet = st;
+        for (const ItemStats& st : vecImageSet) {  // 20261031 ZJH 在图集统计里找同节点、同来源、同名、有样本的那份
+            if (nodeOf(st.strNode, st.strSource) != row.strNode || st.strSource != row.strSource || st.strName != row.strItem || st.n <= 0) continue;  // 20261031 ZJH 不是这一项或没样本：看下一份
+            row.bHasImageSet = true;                        // 20261031 ZJH 有图集统计
+            row.imageSet = st;                     // 20261031 ZJH 留下这份统计，「按图集定限」要用
             if (st.bPerInstance) row.bPerInstance = true;   // 20260928 ZJH ⑤b P3d：图集里是逐个的也算
             break;
         }
-        if (!row.bHasImageSet && fnLineValues) {
-            const LineValues lv = fnLineValues(row.strNode, row.strItem);
-            row.vecLine = lv.vecValues;
+        if (!row.bHasImageSet && fnLineValues) {  // 20261031 ZJH 没图集且注入了产线数据：取产线近期实测
+            const LineValues lv = fnLineValues(row.strNode, row.strItem);  // 20261031 ZJH 按节点与项名取最近的值
+            row.vecLine = lv.vecValues;           // 20261031 ZJH 逐件值留在行里，改限后重算要用
             row.vecLineRecords = lv.vecRecords;   // 20260928 ZJH ⑤b P7c：数件用
-            row.nCavities = lv.nCavities;
+            row.nCavities = lv.nCavities;         // 20261031 ZJH 几个穴位合计
         }
-        recomputeSeen(row);
+        recomputeSeen(row);                       // 20261031 ZJH 按现限值算实测那几格
     }
-    return vecRows;
+    return vecRows;  // 20261031 ZJH 交回整张表
 }
 
+// 20261031 ZJH 按行里现在的限值重算实测：图集优先，其次产线近期，都没有是未运行
 void recomputeSeen(LimitSheetRow& row) {
-    if (row.bHasImageSet) {
+    if (row.bHasImageSet) {  // 20261031 ZJH 有图集统计
         // 图集：只有汇总（极值 / 均值 / σ），越限按极值判
         row.seen = LimitSheetRow::Seen::ImageSet;
-        row.n = row.imageSet.n;
-        row.dSeenMin = row.imageSet.dMin;
-        row.dSeenMax = row.imageSet.dMax;
-        row.dMean = row.imageSet.dMean;
-        row.dSigma = row.imageSet.dSigma;
-        row.nNg = -1;
-        row.bOutside = outside(row.dSeenMin, row.dSeenMax, row.dMin, row.dMax);
-        return;
+        row.n = row.imageSet.n;  // 20261031 ZJH 样本数
+        row.dSeenMin = row.imageSet.dMin;  // 20261031 ZJH 图集里的最小值
+        row.dSeenMax = row.imageSet.dMax;  // 20261031 ZJH 图集里的最大值
+        row.dMean = row.imageSet.dMean;    // 20261031 ZJH 图集均值
+        row.dSigma = row.imageSet.dSigma;  // 20261031 ZJH 图集标准差
+        row.nNg = -1;                      // 20261031 ZJH 图集只知道极值，不数超限件数
+        row.bOutside = outside(row.dSeenMin, row.dSeenMax, row.dMin, row.dMax);  // 20261031 ZJH 极值越出现限值就标越限
+        return;  // 20261031 ZJH 图集算完，不再看产线
     }
     // 20260928 ZJH ⑤b P7c：逐个检测的项才数件（记录号只在这时给）
     const LimitImpact impact = limitImpact(row.vecLine, row.dMin, row.dMax, row.bPerInstance ? row.vecLineRecords : QVector<quint64>{});   // 与运行时判定同一个 inRange
     if (impact.n <= 0) {   // 一个有效值都没有：「未运行」
-        row.seen = LimitSheetRow::Seen::None;
-        row.n = 0;
-        row.nNg = -1;
-        row.bOutside = false;
-        return;
+        row.seen = LimitSheetRow::Seen::None;  // 20261031 ZJH 来源：没有
+        row.n = 0;         // 20261031 ZJH 样本数 0
+        row.nNg = -1;      // 20261031 ZJH 不数超限
+        row.bOutside = false;                  // 20261031 ZJH 不标越限
+        return;            // 20261031 ZJH 未运行，到此为止
     }
-    row.seen = LimitSheetRow::Seen::Line;
-    row.n = impact.n;
-    row.dSeenMin = impact.dMin;
-    row.dSeenMax = impact.dMax;
-    row.dMean = impact.dMean;
-    row.nNg = impact.nNg;
-    row.bOutside = impact.nNg > 0;
+    row.seen = LimitSheetRow::Seen::Line;      // 20261031 ZJH 来源：产线近期
+    row.n = impact.n;      // 20261031 ZJH 有效样本数
+    row.dSeenMin = impact.dMin;                // 20261031 ZJH 实测最小
+    row.dSeenMax = impact.dMax;                // 20261031 ZJH 实测最大
+    row.dMean = impact.dMean;                  // 20261031 ZJH 实测均值
+    row.nNg = impact.nNg;                      // 20261031 ZJH 按现限值超限的个数
+    row.bOutside = impact.nNg > 0;        // 20261031 ZJH 有超限就标越限
     row.nRecords = impact.nRecords;       // 20260928 ZJH ⑤b P7c
-    row.nNgRecords = impact.nNgRecords;
+    row.nNgRecords = impact.nNgRecords;   // 20261031 ZJH 超限涉及几件
 }
 
+// 20261031 ZJH 限值格子的文字：没这一边的键写横线，哨兵写「不限」，否则写数
 QString limitCellText(double dValue, bool bHasKey, int nDecimals) {
     if (!bHasKey) return QStringLiteral("—");                                  // 这一项没有这一边的限（单边限）
     if (abi::CheckItem::unlimited(dValue)) return QCoreApplication::translate("quartz::ui::LimitSheet", "不限");      // 有键、值是哨兵
-    return numberText(dValue, nDecimals);
+    return numberText(dValue, nDecimals);  // 20261031 ZJH 按小数位写数，去尾零
 }
 
+// 20261031 ZJH 把用户在限值格里敲的字换成值，敲的不是数返回假
 bool parseLimitCell(const QString& strText, bool bLower, double* pOut) {
-    const QString s = strText.trimmed();
+    const QString s = strText.trimmed();  // 20261031 ZJH 去掉首尾空白
     // 20260930 ZJH P6b：格子里显示的是当前界面语言的「不限」——两种写法都认（中文原文照认；英文不分大小写）
     const QString strUnlimited = QCoreApplication::translate("quartz::ui::LimitSheet", "不限");
     if (s.isEmpty() || s == QStringLiteral("不限") || s.compare(strUnlimited, Qt::CaseInsensitive) == 0) {   // 清空或写「不限」= 放开这一边（i18n: skip）
-        *pOut = bLower ? -1e9 : 1e9;
-        return true;
+        *pOut = bLower ? -1e9 : 1e9;  // 20261031 ZJH 下限放开写负哨兵、上限写正哨兵
+        return true;                  // 20261031 ZJH 收下
     }
-    bool bOk = false;
-    const double d = s.toDouble(&bOk);
+    bool bOk = false;                 // 20261031 ZJH 能不能转成数
+    const double d = s.toDouble(&bOk);             // 20261031 ZJH 按数解析
     if (!bOk || !std::isfinite(d)) return false;   // 字母、「—」、NaN、inf 都不收
-    *pOut = d;
-    return true;
+    *pOut = d;                        // 20261031 ZJH 交出敲的数
+    return true;                      // 20261031 ZJH 收下
 }
 
+// 20261031 ZJH 实测一格的文字：区间加来源，超限补件数
 QString seenCellText(const LimitSheetRow& row) {
     if (row.bSelfJudged) return QStringLiteral("—");   // 20261027 ZJH A1-a1c 说明行：不是「未运行」
-    const QString strRange = QStringLiteral("%1~%2").arg(numberText(row.dSeenMin, row.nDecimals), numberText(row.dSeenMax, row.nDecimals));
+    const QString strRange = QStringLiteral("%1~%2").arg(numberText(row.dSeenMin, row.nDecimals), numberText(row.dSeenMax, row.nDecimals));  // 20261031 ZJH 实测区间「最小~最大」
     // 20260928 ZJH ⑤b P3d（R12）：逐个检测的项一件 N 个样本——图集写「20 张 · 测量 120 次」，产线写「次」不写「件」
     const QString strWord = row.bPerInstance ? QCoreApplication::translate("quartz::ui::LimitSheet", "次") : QCoreApplication::translate("quartz::ui::LimitSheet", "件");
-    switch (row.seen) {
-    case LimitSheetRow::Seen::ImageSet:
-        if (row.bPerInstance) {
-            return QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 图集 %2 张 · 测量 %3 次%4").arg(strRange).arg(row.imageSet.nImages).arg(row.n)
+    switch (row.seen) {  // 20261031 ZJH 按数据来源写
+    case LimitSheetRow::Seen::ImageSet:  // 20261031 ZJH 来自图集
+        if (row.bPerInstance) {          // 20261031 ZJH 逐个检测：张数与测量次数分开写
+            return QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 图集 %2 张 · 测量 %3 次%4").arg(strRange).arg(row.imageSet.nImages).arg(row.n)  // 20261031 ZJH 区间、图集张数、测量次数，越限补一句
                 .arg(row.bOutside ? QCoreApplication::translate("quartz::ui::LimitSheet", "，越限") : QString());
         }
-        return QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 图集 %2 张%3").arg(strRange).arg(row.n).arg(row.bOutside ? QCoreApplication::translate("quartz::ui::LimitSheet", "，越限") : QString());
-    case LimitSheetRow::Seen::Line: {
+        return QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 图集 %2 张%3").arg(strRange).arg(row.n).arg(row.bOutside ? QCoreApplication::translate("quartz::ui::LimitSheet", "，越限") : QString());  // 20261031 ZJH 普通项：区间、图集张数，越限补一句
+    case LimitSheetRow::Seen::Line: {  // 20261031 ZJH 来自产线近期
         // 20260928 ZJH ⑤b P7c（R12 / R13）：括号里补件数（逐个的项）与几个穴位合计；超限补涉及几件
         QStringList lstParts;
-        if (row.bPerInstance && row.nRecords > 0) lstParts << QCoreApplication::translate("quartz::ui::LimitSheet", "%1 件").arg(row.nRecords);
-        if (row.nCavities > 1) lstParts << QCoreApplication::translate("quartz::ui::LimitSheet", "%1 个穴位合计").arg(row.nCavities);
-        QString strNg;
-        if (row.nNg > 0) {
-            strNg = QCoreApplication::translate("quartz::ui::LimitSheet", "，%1 %2超限").arg(row.nNg).arg(strWord);
-            if (row.bPerInstance && row.nNgRecords > 0) strNg += QCoreApplication::translate("quartz::ui::LimitSheet", "（涉及 %1 件）").arg(row.nNgRecords);
+        if (row.bPerInstance && row.nRecords > 0) lstParts << QCoreApplication::translate("quartz::ui::LimitSheet", "%1 件").arg(row.nRecords);  // 20261031 ZJH 逐个检测且数过件：补件数
+        if (row.nCavities > 1) lstParts << QCoreApplication::translate("quartz::ui::LimitSheet", "%1 个穴位合计").arg(row.nCavities);                // 20261031 ZJH 多个穴位合计：补穴位数
+        QString strNg;  // 20261031 ZJH 超限那半句，没超限为空
+        if (row.nNg > 0) {  // 20261031 ZJH 有超限
+            strNg = QCoreApplication::translate("quartz::ui::LimitSheet", "，%1 %2超限").arg(row.nNg).arg(strWord);  // 20261031 ZJH 写超限几件（或几次）
+            if (row.bPerInstance && row.nNgRecords > 0) strNg += QCoreApplication::translate("quartz::ui::LimitSheet", "（涉及 %1 件）").arg(row.nNgRecords);  // 20261031 ZJH 逐个检测且数过件：补涉及几件
         }
+        // 20261031 ZJH 区间、样本数、括号里的补充、超限那半句
         return QCoreApplication::translate("quartz::ui::LimitSheet", "%1 · 产线近 %2 %3%4%5").arg(strRange).arg(row.n).arg(strWord)
             .arg(lstParts.isEmpty() ? QString() : QCoreApplication::translate("quartz::ui::LimitSheet", "（%1）").arg(lstParts.join(QStringLiteral(" · "))), strNg);
     }
-    default:
-        return QCoreApplication::translate("quartz::ui::LimitSheet", "未运行");
+    default:  // 20261031 ZJH 没有数据
+        return QCoreApplication::translate("quartz::ui::LimitSheet", "未运行");  // 20261031 ZJH 写「未运行」
     }
 }
 

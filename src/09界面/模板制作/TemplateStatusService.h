@@ -22,16 +22,17 @@
 #include <functional>
 #include <memory>
 
-class QTimer;
+class QTimer;  // 20261031 ZJH 前置声明：下一拍与读得慢提醒用的定时器
 
 namespace quartz::ui {
 
+// 20261031 ZJH 模板状态服务：界面线程拍快照，后台线程读版本库，结果投回界面线程供两块面板共用
 class TemplateStatusService : public QObject {
     Q_OBJECT
 public:
     using SnapshotFn = std::function<TemplateStatusSnapshot()>;   // 20261015 ZJH 界面线程上拍快照（组合根给：templateStatusSnapshot(方案, 注册表, recipes, -1)）
     static constexpr int kSlowReadMs = 15000;                     // 20261015 ZJH 一次读超过这么久还没回来算「读得慢」（毫秒）
-    explicit TemplateStatusService(SnapshotFn fnSnapshot, QObject* pParent = nullptr);
+    explicit TemplateStatusService(SnapshotFn fnSnapshot, QObject* pParent = nullptr);  // 20261031 ZJH 构造：fnSnapshot 是界面线程上拍快照的函数
     ~TemplateStatusService() override;   // 20261015 ZJH 限时停读盘线程（BackgroundIo::kStopWaitMs；网络盘卡住不无限等）
 
     void setSnapshotFn(SnapshotFn fn);   // 20261015 ZJH 换快照来源（等于换了方案：作废在读的那次）

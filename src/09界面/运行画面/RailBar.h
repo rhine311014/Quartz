@@ -7,8 +7,8 @@
 #include <QVector>
 #include <QWidget>
 
-class QListWidget;
-class QListWidgetItem;
+class QListWidget;  // 20261031 ZJH 前置声明：工位列表与节点列表的控件
+class QListWidgetItem;  // 20261031 ZJH 前置声明：列表里的一行
 
 namespace quartz::ui {
 
@@ -24,15 +24,15 @@ QString railNodeText(const vision::NodeBrief& node);
 class RailBar : public QWidget {
     Q_OBJECT
 public:
-    explicit RailBar(QWidget* pParent = nullptr);
-    void setStations(const QStringList& lstStations);
-    void setStationState(const QString& strStation, const StationCounters& counters, bool bLastOk);
-    void setNodes(const QString& strStation, const QVector<vision::NodeBrief>& vecNodes);
+    explicit RailBar(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建上下两段列表并订阅主题变化
+    void setStations(const QStringList& lstStations);  // 20261031 ZJH 换一批工位，重建工位列表
+    void setStationState(const QString& strStation, const StationCounters& counters, bool bLastOk);  // 20261031 ZJH 按某工位最新计数与判定给它的圆点上色
+    void setNodes(const QString& strStation, const QVector<vision::NodeBrief>& vecNodes);            // 20261031 ZJH 按一次记录的节点简报刷新当前工位的节点行
     // 20260904 ZJH 工位刚被选中、还没有任何记录时，用方案里的完整节点表把链条先摆出来（全灰「未跑」）。
     // 没有它就只能靠 setNodes 的「缺席置灰」side effect 变相播种，那是取巧：读代码的人无法从签名看出意图
     void setNodeNames(const QString& strStation, const QStringList& lstNodes);
-    QString currentStation() const { return m_strStation; }
-    QString currentNode() const { return m_strNode; }
+    QString currentStation() const { return m_strStation; }  // 20261031 ZJH 当前选中的工位名，未选中为空
+    QString currentNode() const { return m_strNode; }        // 20261031 ZJH 当前选中的节点名，未选中为空
     // 20260907 ZJH U1-c Task 3：程序化选中某个工位行——**不发** stationSelected。运行画面点网格里的格子时，
     // 选中态要从格子同步回本栏；若这里再发一次 stationSelected，RunWindow::onStationSelected 会被同一次点击
     // 触发两遍（点格那条路已经直接调过它一次），第二遍还会把刚建好的状态再推倒重来一次。同 setStations 内部
@@ -70,11 +70,11 @@ signals:
     void selectionRefused();                                                  // 20260904 ZJH 锁定期间用户点了另一行：这一次切换被拒绝
 
 private:
-    QListWidget* m_pStations = nullptr;
+    QListWidget* m_pStations = nullptr;         // 20261031 ZJH 上段：工位列表
     RegionHeader* m_pStationHeader = nullptr;   // 20261028 ZJH P3-i：「工位」区块标题条
     RegionHeader* m_pNodeHeader = nullptr;      // 20261028 ZJH P3-i：「节点」区块标题条
-    QListWidget* m_pNodes = nullptr;
-    QString      m_strStation, m_strNode;
+    QListWidget* m_pNodes = nullptr;            // 20261031 ZJH 下段：当前工位的节点列表
+    QString      m_strStation, m_strNode;       // 20261031 ZJH 当前选中的工位名与节点名
     // 20260904 ZJH 简报头文件缺口（同 Task 2 Ruling 7 的 m_ptPressPos 那类缺口，不是对 public 接口的偏离）：
     // setStationState 的黄色判据要求「nTimeouts 或 nAborted 是不是刚涨的」，但 StationCounters 只是单次累计快照，
     // 没有历史；不跟"上一次收到的快照"比对增量，这条着色规则根本算不出来。补一个私有成员记住每工位最近一次的快照

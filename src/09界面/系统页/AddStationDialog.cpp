@@ -15,6 +15,7 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 构造：摆表单（类型、名字、相机或拍照位置）、红字行与按钮行，起始按检测工位显示
 AddStationDialog::AddStationDialog(const QJsonObject& oCameraCatalog, const QStringList& lstTakenNames, const QStringList& lstTakenCameras, CreateFn fnCreate,
                                    QWidget* pParent)
     : QDialog(pParent), m_lstKnownCameras(oCameraCatalog.keys()), m_lstTakenNames(lstTakenNames), m_lstTakenCameras(lstTakenCameras), m_fnCreate(std::move(fnCreate)) {
@@ -31,9 +32,9 @@ AddStationDialog::AddStationDialog(const QJsonObject& oCameraCatalog, const QStr
                   m_pKind);
     m_strAutoName = nextFreeName(tr("工位"), m_lstTakenNames);   // 20261024 ZJH 缺省名：工位N 里没被占的
     m_pName = new QLineEdit(m_strAutoName, this);                // 20261024 ZJH 名字
-    pForm->addRow(tr("名字"), m_pName);
+    pForm->addRow(tr("名字"), m_pName);                    // 20261031 ZJH 名字一行
     m_pCameraLabel = new QLabel(tr("相机"), this);         // 20261024 ZJH 检测：相机
-    m_pCamera = new QComboBox(this);
+    m_pCamera = new QComboBox(this);                       // 20261031 ZJH 相机下拉框（检测工位才露）
     m_pCamera->setEditable(true);                          // 20261024 ZJH 可以直接输新名字（落成模拟相机）
     m_pCamera->setInsertPolicy(QComboBox::NoInsert);       // 20261024 ZJH 键入的名字回车不塞进列表
     m_pCamera->addItems(m_lstKnownCameras);                // 20261024 ZJH 可选的 = 方案里的相机
@@ -42,75 +43,79 @@ AddStationDialog::AddStationDialog(const QJsonObject& oCameraCatalog, const QStr
         if (!m_lstTakenCameras.contains(strKnown)) { strCam = strKnown; break; }   // 20261024 ZJH 空着的：就它
     }
     if (strCam.isEmpty()) strCam = nextFreeName(tr("相机"), m_lstTakenCameras + m_lstKnownCameras);   // 20261024 ZJH 都占了：新名字
-    m_pCamera->setCurrentText(strCam);
+    m_pCamera->setCurrentText(strCam);                  // 20261031 ZJH 摆上缺省相机
     m_pCamera->setToolTip(tr("这个检测工位用的相机；多台相机用顿号、逗号或分号隔开（例：相机1、相机2，一次触发每台各拍一张）；方案里没有的名字先记成模拟相机"));   // 20261026 ZJH P2-c4
-    pForm->addRow(m_pCameraLabel, m_pCamera);
+    pForm->addRow(m_pCameraLabel, m_pCamera);           // 20261031 ZJH 相机一行
     m_pPosLabel = new QLabel(tr("拍照位置"), this);         // 20261024 ZJH 对位：拍照位置数
-    m_pPositions = new QSpinBox(this);
+    m_pPositions = new QSpinBox(this);                  // 20261031 ZJH 拍照位置数调整框（对位工位才露）
     m_pPositions->setRange(1, 16);   // 20261027 ZJH P2-g4：1 = 上料定位（一行目标+对象）                         // 20261024 ZJH 2–16（奇数能键入，「加工位」时红字拒）
     m_pPositions->setSingleStep(2);                        // 20261024 ZJH 一个点 = 目标 + 对象
     m_pPositions->setValue(4);                             // 20261024 ZJH 缺省两个点
-    m_pPositions->setSuffix(tr(" 个拍照位置"));
-    m_pPositions->setToolTip(tr("1 = 上料定位（固定相机一次拍、目标是设好的基准）；2–16 的偶数 = 每个点目标 + 对象两个位置"));
+    m_pPositions->setSuffix(tr(" 个拍照位置"));                 // 20261031 ZJH 数字后面带单位说明
+    m_pPositions->setToolTip(tr("1 = 上料定位（固定相机一次拍、目标是设好的基准）；2–16 的偶数 = 每个点目标 + 对象两个位置"));  // 20261031 ZJH 悬停说明 1 与偶数两种取值各是什么
     // 20261027 ZJH P2-g4：步进 2 从 1 往上会到 3（奇数）——落到奇数（1 以外）时往离开的方向补齐成偶数
     connect(m_pPositions, qOverload<int>(&QSpinBox::valueChanged), this, [this](int n) {
         const int nPrev = m_pPositions->property("prev").toInt();   // 20261027 ZJH 上一次的值
-        m_pPositions->setProperty("prev", n);
-        if (n > 1 && n % 2 != 0) m_pPositions->setValue(n > nPrev ? n - 1 : n + 1);
+        m_pPositions->setProperty("prev", n);                       // 20261031 ZJH 记下这次的值，供下次判断往哪个方向补齐
+        if (n > 1 && n % 2 != 0) m_pPositions->setValue(n > nPrev ? n - 1 : n + 1);  // 20261031 ZJH 落到 1 以外的奇数：往上走就退一，往下走就进一，补成偶数
     });
-    m_pPositions->setProperty("prev", m_pPositions->value());
-    pForm->addRow(m_pPosLabel, m_pPositions);
+    m_pPositions->setProperty("prev", m_pPositions->value());                        // 20261031 ZJH 起始值也记一下，第一次变化时才有上一次可比
+    pForm->addRow(m_pPosLabel, m_pPositions);              // 20261031 ZJH 拍照位置一行
     m_pAlignCams = new QLabel(this);                       // 20261024 ZJH 对位：按点分到的相机
-    m_pAlignCams->setTextFormat(Qt::PlainText);
-    m_pAlignCams->setWordWrap(true);
-    pForm->addRow(QString(), m_pAlignCams);
-    pOuter->addLayout(pForm);
+    m_pAlignCams->setTextFormat(Qt::PlainText);            // 20261031 ZJH 相机名可能带任意字符，按纯文本显示
+    m_pAlignCams->setWordWrap(true);                       // 20261031 ZJH 相机多时折行显示
+    pForm->addRow(QString(), m_pAlignCams);                // 20261031 ZJH 不带字段名，挂在拍照位置下面
+    pOuter->addLayout(pForm);  // 20261031 ZJH 表单放进外层竖排
     // 20261024 ZJH 说明（20261026 ZJH P2-c4：多相机每台一个图像源）——20261028 ZJH P3-h：挪进上面「类型」后面的 ⓘ
     m_pError = new QLabel(this);                           // 20261024 ZJH 拒绝原因
-    m_pError->setTextFormat(Qt::PlainText);
-    m_pError->setWordWrap(true);
+    m_pError->setTextFormat(Qt::PlainText);                // 20261031 ZJH 原因来自方案层，按纯文本显示
+    m_pError->setWordWrap(true);  // 20261031 ZJH 原因长时折行
     m_pError->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorNgText.name()));   // i18n: skip（样式）
     m_pError->hide();                                      // 20261024 ZJH 拒了才露
-    pOuter->addWidget(m_pError);
+    pOuter->addWidget(m_pError);  // 20261031 ZJH 红字行放在表单下面
     auto* pButtons = new QHBoxLayout();                    // 20261024 ZJH 按钮行（靠右；不设默认按钮：回车不等于「加工位」）
-    pButtons->addStretch(1);
-    m_pCancel = new QPushButton(tr("取消"), this);
-    m_pCancel->setAutoDefault(false);
+    pButtons->addStretch(1);      // 20261031 ZJH 弹簧把按钮顶到右边
+    m_pCancel = new QPushButton(tr("取消"), this);           // 20261031 ZJH 「取消」按钮
+    m_pCancel->setAutoDefault(false);                      // 20261031 ZJH 不做自动默认按钮，回车不会误触
     connect(m_pCancel, &QPushButton::clicked, this, &QDialog::reject);   // 20261024 ZJH 取消：什么都不改
-    pButtons->addWidget(m_pCancel);
-    m_pCreate = new QPushButton(tr("加工位"), this);
-    m_pCreate->setAutoDefault(false);
+    pButtons->addWidget(m_pCancel);                        // 20261031 ZJH 「取消」放进按钮行
+    m_pCreate = new QPushButton(tr("加工位"), this);          // 20261031 ZJH 「加工位」按钮
+    m_pCreate->setAutoDefault(false);                      // 20261031 ZJH 同样不做自动默认按钮：回车不等于「加工位」
     connect(m_pCreate, &QPushButton::clicked, this, [this] { onCreate(); });   // 20261024 ZJH 加
-    pButtons->addWidget(m_pCreate);
-    pOuter->addLayout(pButtons);
+    pButtons->addWidget(m_pCreate);                        // 20261031 ZJH 「加工位」放在最右
+    pOuter->addLayout(pButtons);  // 20261031 ZJH 按钮行放到最下面
     connect(m_pKind, &QComboBox::currentIndexChanged, this, [this] { onKindChanged(); });   // 20261024 ZJH 换类型
     connect(m_pPositions, &QSpinBox::valueChanged, this, [this] { syncAlign(); });          // 20261024 ZJH 位置数变了：重分相机
     onKindChanged();   // 20261024 ZJH 起始：检测（藏对位那几格）
 }
 
+// 20261031 ZJH 切检测或对位：没改过的缺省名换成新类型的，相机格与拍照位置格互换显隐
 void AddStationDialog::onKindChanged() {
     const bool bAlign = m_pKind->currentIndex() == 1;   // 20261024 ZJH 对位
     if (m_pName->text() == m_strAutoName) {             // 20261024 ZJH 名字没改过：换成新类型的缺省名
-        m_strAutoName = nextFreeName(bAlign ? tr("对位") : tr("工位"), m_lstTakenNames);
-        m_pName->setText(m_strAutoName);
+        m_strAutoName = nextFreeName(bAlign ? tr("对位") : tr("工位"), m_lstTakenNames);  // 20261031 ZJH 按新类型重算一个没被占的缺省名
+        m_pName->setText(m_strAutoName);   // 20261031 ZJH 写进名字框，并记作新的缺省名
     }
     m_pCameraLabel->setVisible(!bAlign);   // 20261024 ZJH 检测：相机
-    m_pCamera->setVisible(!bAlign);
+    m_pCamera->setVisible(!bAlign);        // 20261031 ZJH 检测才露相机下拉框
     m_pPosLabel->setVisible(bAlign);       // 20261024 ZJH 对位：拍照位置与分到的相机
-    m_pPositions->setVisible(bAlign);
-    m_pAlignCams->setVisible(bAlign);
-    syncAlign();
+    m_pPositions->setVisible(bAlign);      // 20261031 ZJH 对位才露拍照位置数
+    m_pAlignCams->setVisible(bAlign);      // 20261031 ZJH 对位才露按点分到的相机
+    syncAlign();  // 20261031 ZJH 刷新按点分到的相机那行字
 }
 
+// 20261031 ZJH 对位工位按点分到的相机：每个点一台，先挑方案里空着的
 QStringList AddStationDialog::alignCameras() const {
     // 20261024 ZJH 一个点一台（先挑空着的）；20261027 ZJH P2-g4：1 个位置（上料定位）也要一台
     return autoAlignCameras(std::max(1, m_pPositions->value() / 2), m_lstKnownCameras, m_lstTakenCameras, tr("相机"));
 }
 
+// 20261031 ZJH 把按点分到的相机写成一行说明
 void AddStationDialog::syncAlign() {
     m_pAlignCams->setText(tr("相机按点分：%1（建好后在拍照位置表里逐行改）").arg(alignCameras().join(tr("、"))));   // 20261024 ZJH 分隔符也译
 }
 
+// 20261031 ZJH 点「加工位」：拼好一行交给开框的人，拒了写红字不关框，成了记下告警再关框
 void AddStationDialog::onCreate() {
     NewStationRow row;                                  // 20261024 ZJH 交出去的一行
     row.bAlign = m_pKind->currentIndex() == 1;          // 20261024 ZJH 对位？
@@ -119,9 +124,9 @@ void AddStationDialog::onCreate() {
     row.lstCameras = row.bAlign ? alignCameras() : splitCameraNames(m_pCamera->currentText(), m_lstKnownCameras);   // 20261024 ZJH 相机（20261026 ZJH P2-c4：一格可填多台；目录名不切）
     QString strErr;                                     // 20261024 ZJH 拒绝原因 / 告警
     if (!m_fnCreate || !m_fnCreate(row, &strErr)) {     // 20261024 ZJH 拒了（没给落盘的也算拒）：写红字、框不关
-        m_pError->setText(strErr.isEmpty() ? tr("加不了这个工位") : strErr);
-        m_pError->show();
-        return;
+        m_pError->setText(strErr.isEmpty() ? tr("加不了这个工位") : strErr);  // 20261031 ZJH 没给原因时给一句通用的
+        m_pError->show();    // 20261031 ZJH 露出红字行
+        return;              // 20261031 ZJH 拒了：框不关，等用户改了再点
     }
     m_strWarning = strErr;   // 20261024 ZJH 加成了：告警（重装没成）交给开框的人
     accept();                // 20261024 ZJH 关框

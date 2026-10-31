@@ -8,7 +8,7 @@
 #include <QString>
 #include <QWidget>
 
-class QLineEdit;
+class QLineEdit;         // 20261031 ZJH 前置声明：搜索框
 class QTreeWidgetItem;   // 20261011 ZJH Q2b-T4：activateItem 的形参
 
 namespace quartz::ui {
@@ -31,7 +31,7 @@ class RegionHeader;   // 20261028 ZJH P3-i：区块标题条
 class ToolBox : public QWidget {
     Q_OBJECT
 public:
-    explicit ToolBox(QWidget* pParent = nullptr);
+    explicit ToolBox(QWidget* pParent = nullptr);  // 20261031 ZJH 建标题条、搜索框与工具树，并按目录填好树
 
     // 20260907 ZJH Template 类算子（ToolInfo::bHiddenByDefault）缺省不进工具箱——它是给"录制模板"这类内部
     // 流程用的，摆在正常工具箱里容易被误当成一个可以随手拖进流程的普通算子。bShown 为真时连它一起列出来
@@ -50,9 +50,9 @@ private:
     void applyFilter(const QString& strText);  // 搜索框 textChanged：逐项按中文名过滤，类别项在全部子项隐藏时也隐藏
 
     RegionHeader* m_pHeader   = nullptr;   // 20261028 ZJH P3-i：「工具库」区块标题条
-    QLineEdit*   m_pSearch    = nullptr;
-    ToolBoxTree* m_pTree      = nullptr;
-    bool         m_bShowHidden = false;
+    QLineEdit*   m_pSearch    = nullptr;   // 20261031 ZJH 顶部搜索框
+    ToolBoxTree* m_pTree      = nullptr;   // 20261031 ZJH 工具树（自定义子类，负责拖出）
+    bool         m_bShowHidden = false;    // 20261031 ZJH 是否连缺省隐藏的工具也列出
 };
 
 }

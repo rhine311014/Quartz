@@ -136,12 +136,14 @@ AlignFieldSpec enumField(const char* szPath, const QString& strGroup, const QStr
 
 // 20261005 ZJH 平台轴方向的两个取值（平台轴只认 ±1，07 §5.3）
 QVector<QPair<int, QString>> dirItems() {
+    // 20261031 ZJH 两项：正一为与平台坐标同向，负一为反向
     return {{1, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "+1（与平台坐标同向）")},
             {-1, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "−1（与平台坐标反向）")}};   // 20261005 ZJH 返回两项
 }
 
 // 20261005 ZJH 平台类型 0..14（BV PlatformType 原值；P1 只实现 0 = XYD）
 QVector<QPair<int, QString>> platformTypeItems() {
+    // 20261031 ZJH 平台类型 0 到 14 的显示名，序号照 BV 原值
     return {{0, QStringLiteral("XYD")}, {1, QStringLiteral("X1X2Y (UVW)")}, {2, QStringLiteral("XY1Y2 (UVW)")}, {3, QStringLiteral("XY")},
             {4, QStringLiteral("YX1X2PD")}, {5, QStringLiteral("YDPX1X2")}, {6, QStringLiteral("DXY")}, {7, QStringLiteral("XD")},
             {8, QStringLiteral("YD")}, {9, QStringLiteral("XDPY")}, {10, QStringLiteral("XDPY1")}, {11, QStringLiteral("XYPD")},
@@ -150,12 +152,14 @@ QVector<QPair<int, QString>> platformTypeItems() {
 
 // 20261005 ZJH D 轴驱动方式
 QVector<QPair<int, QString>> dDriveItems() {
+    // 20261031 ZJH 两项：直接驱动与直线驱动
     return {{0, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "直接驱动（读数即角度）")},
             {1, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "直线驱动（读数是推杆行程 mm）")}};   // 20261005 ZJH 返回两项
 }
 
 // 20261005 ZJH 直线驱动形式
 QVector<QPair<int, QString>> dLineItems() {
+    // 20261031 ZJH 两项：固定型与滑动型
     return {{0, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "固定型（tan）")},
             {1, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "滑动型（sin）")}};   // 20261005 ZJH 返回两项
 }
@@ -233,6 +237,7 @@ QVector<AlignFieldSpec> alignSystemFieldSpecs() {
     return vec;   // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 一个对位工位的结构字段：工位、平台与中间平台、位置与相机、PLC 通信、兼容修正开关、平台选项
 QVector<AlignFieldSpec> alignWorkstationFieldSpecs() {
     QVector<AlignFieldSpec> vec;   // 20261005 ZJH 结果
     // 20261005 ZJH ---- 工位 ----
@@ -245,7 +250,7 @@ QVector<AlignFieldSpec> alignWorkstationFieldSpecs() {
                              QCoreApplication::translate("quartz::ui::AlignFieldSpec", "BV 的 PlatformCustomName，如「预对位」")));
     // 20261005 ZJH ---- 平台本体与中间平台 ----
     appendPlatformFields(&vec, "platform", QCoreApplication::translate("quartz::ui::AlignFieldSpec", "平台"), true);
-    appendPlatformFields(&vec, "midPlatform", QCoreApplication::translate("quartz::ui::AlignFieldSpec", "中间平台（通信换算用）"), false);
+    appendPlatformFields(&vec, "midPlatform", QCoreApplication::translate("quartz::ui::AlignFieldSpec", "中间平台（通信换算用）"), false);  // 20261031 ZJH 中间平台同一套键，不带相机安装
     // 20261005 ZJH ---- 位置与相机 ----
     const QString strGrpPos = QCoreApplication::translate("quartz::ui::AlignFieldSpec", "位置与相机");   // 20261005 ZJH 分组
     vec.push_back(numField("posNum", strGrpPos, QCoreApplication::translate("quartz::ui::AlignFieldSpec", "位置数"), AlignFieldKind::Int, 1, 16, 0, QString(),   // 20261005 ZJH 字段 posNum
@@ -404,10 +409,11 @@ QVector<AlignFieldSpec> alignWorkstationFieldSpecs() {
                                         QCoreApplication::translate("quartz::ui::AlignFieldSpec", "D-149 修正开关（BV 没有）：PLC 的 FVAS 改的虚拟对象使能、FVPC 读入的产品尺寸，"
                                                                     "下一条指令就进对位计算。不勾 = 照 BV：要到切品种 / 重启 / 界面改品种参数才生效"));
     specNow.bExpert = true;   // 20261007 ZJH 专家级：勾「显示专家项」才摆
-    vec.push_back(specNow);
+    vec.push_back(specNow);   // 20261031 ZJH 收进字段表
     return vec;   // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 一个品种的即时字段：品种名、精度与次数、拍照延时、求解方式、补偿方式、目标补偿、候补模板
 QVector<AlignFieldSpec> alignProductFieldSpecs() {
     QVector<AlignFieldSpec> vec;   // 20261005 ZJH 结果
     // 20261005 ZJH ---- 品种 ----
@@ -521,6 +527,7 @@ QVector<AlignFieldSpec> alignProductFieldSpecs() {
     return vec;   // 20261005 ZJH 返回
 }
 
+// 20261031 ZJH 位置映射表某一列在位置对象里的路径，不是一列返回空串
 QString alignPositionColumnPath(AlignPosCol eCol) {
     switch (eCol) {   // 20261005 ZJH 列 → 位置对象里的路径
         case AlignPosCol::Station: return QStringLiteral("station");             // 20261005 ZJH Quartz 工位名
@@ -537,6 +544,7 @@ QString alignPositionColumnPath(AlignPosCol eCol) {
     return QString();   // 20261005 ZJH 不是一列：空路径
 }
 
+// 20261031 ZJH 位置映射表某一列的表头，已翻译
 QString alignPositionColumnTitle(AlignPosCol eCol) {
     switch (eCol) {   // 20261005 ZJH 列 → 表头
         case AlignPosCol::Station: return QCoreApplication::translate("quartz::ui::AlignFieldSpec", "Quartz 工位");     // 20261005 ZJH 工位
@@ -553,6 +561,7 @@ QString alignPositionColumnTitle(AlignPosCol eCol) {
     return QString();   // 20261005 ZJH 不是一列：空表头
 }
 
+// 20261031 ZJH 补偿表一格的路径：表的键名加组号与轴号
 QString alignOffsetPath(AlignOffsetTable eTable, int nGroup, int nAxis) {
     QString strKey;   // 20261005 ZJH 表的键名
     switch (eTable) { // 20261005 ZJH 三张表各自的键
@@ -563,10 +572,12 @@ QString alignOffsetPath(AlignOffsetTable eTable, int nGroup, int nAxis) {
     return QStringLiteral("%1[%2][%3]").arg(strKey).arg(nGroup).arg(nAxis);   // 20261005 ZJH 返回 键[组][轴]
 }
 
+// 20261031 ZJH 基础补偿一格的路径
 QString alignBaseOffsetPath(int nAxis) {
     return QStringLiteral("baseOffset[%1]").arg(nAxis);   // 20261005 ZJH 返回 baseOffset[轴]
 }
 
+// 20261031 ZJH 路径是不是受补偿上限约束的补偿值，是则给出轴号
 bool alignIsLimitedOffsetPath(const QString& strPath, int* pnAxis) {
     static const QRegularExpression s_reOffset(QStringLiteral(R"re(^offsets\[\d+\]\[(\d)\]$)re"));   // 20261005 ZJH 补偿值 1..25 的一格
     static const QRegularExpression s_reBase(QStringLiteral(R"re(^baseOffset\[(\d)\]$)re"));          // 20261005 ZJH 基础补偿的一格
@@ -592,28 +603,32 @@ bool alignIsLimitedOffsetPath(const QString& strPath, int* pnAxis) {
 bool alignUmScaledPath(const QString& strPath) {
     // 20261007 ZJH 精度 X / Y（BV 对位参数页精度框；θ 不换）
     if (strPath == QStringLiteral("precision[0]") || strPath == QStringLiteral("precision[1]")) {
-        return true;
+        return true;  // 20261031 ZJH 精度的 X 与 Y 要换算
     }
     int nAxis = -1;   // 20261007 ZJH 补偿的轴号
     // 20261007 ZJH 基础补偿与补偿 1..25（受补偿上限约束的那几张）的 X / Y；下料 / 目标固定补偿不换（07 §8.4）
     return alignIsLimitedOffsetPath(strPath, &nAxis) && nAxis <= 1;
 }
 
+// 20261031 ZJH 路径是不是品种级相机表的曝光
 bool alignShutterPath(const QString& strPath) {
     static const QRegularExpression s_re(QStringLiteral(R"re(^cameras\[\d+\]\.shutter$)re"));   // 20261026 ZJH 品种级相机表的曝光
     return s_re.match(strPath).hasMatch();   // 20261026 ZJH 整串匹配
 }
 
+// 20261031 ZJH 存储值换成显示值：曝光一律毫秒换微秒，μm 模式下要换算的乘 1000
 double alignToDisplay(const QString& strPath, double dStore, bool bUm) {
     if (alignShutterPath(strPath)) return dStore * 1000.0;   // 20261026 ZJH P2-c4：曝光 ms → µs（与设备窗口、图像源页同一个单位；不看 μm 开关）
     return (bUm && alignUmScaledPath(strPath)) ? dStore * 1000.0 : dStore;   // 20261007 ZJH mm → μm（PRECISIONXYUNIT = 1000）
 }
 
+// 20261031 ZJH 显示值换回存储值：与上面互逆
 double alignFromDisplay(const QString& strPath, double dDisplay, bool bUm) {
     if (alignShutterPath(strPath)) return dDisplay / 1000.0;   // 20261026 ZJH P2-c4：µs → ms（存盘照 BV 的 ms）
     return (bUm && alignUmScaledPath(strPath)) ? dDisplay / 1000.0 : dDisplay;   // 20261007 ZJH μm → mm
 }
 
+// 20261031 ZJH 某路径显示几位小数
 int alignDisplayDecimals(const QString& strPath, bool bUm, int nDefault) {
     if (alignShutterPath(strPath)) return 1;      // 20261026 ZJH P2-c4：曝光 µs 一位小数（BV 曝光分辨率 0.01 ms = 10 µs，一位足够）
     if (!bUm) return nDefault;                    // 20261007 ZJH mm 模式：照原来的
@@ -624,6 +639,7 @@ int alignDisplayDecimals(const QString& strPath, bool bUm, int nDefault) {
     return nDefault;                              // 20261007 ZJH 其余（下料 / 目标固定补偿…）不变
 }
 
+// 20261031 ZJH 把字段规格换成当前单位下显示用的一份：上下限、小数位与单位
 AlignFieldSpec alignFieldForDisplay(const AlignFieldSpec& spec, bool bUm) {
     AlignFieldSpec s = spec;                                       // 20261007 ZJH 拷一份改
     if (!bUm) return s;                                            // 20261007 ZJH mm 模式：原样
@@ -665,6 +681,7 @@ QJsonValue alignJsonGet(const QJsonObject& root, const QString& strPath) {
     return cur;   // 20261005 ZJH 返回走到的值
 }
 
+// 20261031 ZJH 按路径往 JSON 对象里写一个值，在副本上写，成功才整体换掉
 bool alignJsonSet(QJsonObject* pRoot, const QString& strPath, const QJsonValue& value, QString* pErr) {
     if (pRoot == nullptr) {   // 20261005 ZJH 防御：调用方写错
         if (pErr) *pErr = QCoreApplication::translate("quartz::ui::AlignFieldSpec", "没有要改的对象");   // 20261005 ZJH 调用方要原因才写
@@ -685,6 +702,7 @@ bool alignJsonSet(QJsonObject* pRoot, const QString& strPath, const QJsonValue& 
     return true;                // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH JSON 值的审计与比对文本
 QString alignJsonValueText(const QJsonValue& value) {
     switch (value.type()) {   // 20261005 ZJH 按类型出文本
         case QJsonValue::Undefined: return QStringLiteral("（未设）");   // 20261005 ZJH 不存在（审计原文，不翻译） i18n: skip
@@ -693,13 +711,14 @@ QString alignJsonValueText(const QJsonValue& value) {
         case QJsonValue::Double: return QString::number(value.toDouble(), 'g', 10);   // 20261005 ZJH 数字：10 位有效（整数照原样）
         case QJsonValue::String: return value.toString();                // 20261005 ZJH 串原样
         case QJsonValue::Array:                                          // 20261005 ZJH 数组：紧凑 JSON
-            return QString::fromUtf8(QJsonDocument(value.toArray()).toJson(QJsonDocument::Compact));
+            return QString::fromUtf8(QJsonDocument(value.toArray()).toJson(QJsonDocument::Compact));  // 20261031 ZJH 数组转紧凑 JSON 文本
         case QJsonValue::Object:                                         // 20261005 ZJH 对象：紧凑 JSON
-            return QString::fromUtf8(QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact));
+            return QString::fromUtf8(QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact));  // 20261031 ZJH 对象转紧凑 JSON 文本
     }
     return QString();   // 20261005 ZJH 不会到这里
 }
 
+// 20261031 ZJH 两个 JSON 值逐叶比较，列出不同的叶子路径
 QVector<QString> alignJsonDiffPaths(const QJsonValue& a, const QJsonValue& b, const QString& strBase) {
     QVector<QString> vecOut;   // 20261005 ZJH 不同的叶子路径
     if (a == b) {              // 20261005 ZJH 整个相等：没有不同

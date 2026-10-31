@@ -13,9 +13,11 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 滚轮守卫：装在控件上，控件没焦点时把滚轮让给外层滚动区
 class WheelGuard : public QObject {
 public:
-    using QObject::QObject;
+    using QObject::QObject;  // 20261031 ZJH 沿用 QObject 的构造，父对象即被守卫的控件
+    // 20261031 ZJH 事件过滤：没焦点时吞掉滚轮并标成 ignore，返回真表示这条事件到此为止
     bool eventFilter(QObject* pObj, QEvent* pEvent) override {
         // 20261012 ZJH 只管滚轮
         if (pEvent->type() == QEvent::Wheel) {

@@ -12,6 +12,7 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 构造：一行排开标题、说明、提醒、倒计时、排队数和两个按钮，缺省藏起
 ManualPickBar::ManualPickBar(QWidget* pParent) : QFrame(pParent) {
     setObjectName(QStringLiteral("manualPickBar"));   // 20261007 ZJH 样式表与用例按名找
     setFrameShape(QFrame::StyledPanel);               // 20261007 ZJH 有边框的一条
@@ -20,8 +21,8 @@ ManualPickBar::ManualPickBar(QWidget* pParent) : QFrame(pParent) {
     pLay->setSpacing(uiTokens().nSpace3);                             // 20261007 ZJH 间距（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(10)）
     m_pTitle = new ElidedChip(this);                  // 20261007 ZJH 标题
     QFont fontTitle = m_pTitle->font();               // 20261007 ZJH 标题加粗
-    fontTitle.setBold(true);
-    m_pTitle->setFont(fontTitle);
+    fontTitle.setBold(true);  // 20261031 ZJH 标题字加粗
+    m_pTitle->setFont(fontTitle);                     // 20261031 ZJH 设回标题
     m_pHint = new ElidedChip(this);                   // 20261007 ZJH 说明
     m_pNote = new ElidedChip(this);                   // 20261007 ZJH 附加提醒
     m_pRemain = new ElidedChip(this);                 // 20261007 ZJH 倒计时
@@ -48,6 +49,7 @@ ManualPickBar::ManualPickBar(QWidget* pParent) : QFrame(pParent) {
     hide();                                           // 20261007 ZJH 没有请求时不占地方
 }
 
+// 20261031 ZJH 按当前主题设琥珀底条与条上文字色
 void ManualPickBar::applyTheme() {
     const ThemeTokens& t = Theme::instance().tokens();   // 20261007 ZJH 当前令牌
     // 20261007 ZJH 琥珀底条：这是要人立刻处理的事（产线在等），与普通提示区分开
@@ -57,6 +59,7 @@ void ManualPickBar::applyTheme() {
     for (ElidedChip* p : {m_pTitle, m_pHint, m_pNote, m_pRemain, m_pQueued}) p->setStyleSheet(strText);       // 20261007 ZJH 逐个上色
 }
 
+// 20261031 ZJH 摆上一次新的选点请求：标题、在哪点、排队数，确认先灰着
 void ManualPickBar::showPrompt(const AlignManualPickPrompt& prompt, const QString& strWhere, int nQueued) {
     m_pTitle->setChipText(alignManualPickTitle(prompt));   // 20261007 ZJH 标题
     m_strWhere = strWhere;                                 // 20261007 ZJH 在哪一格点
@@ -67,21 +70,25 @@ void ManualPickBar::showPrompt(const AlignManualPickPrompt& prompt, const QStrin
     show();                                                // 20261007 ZJH 露面
 }
 
+// 20261031 ZJH 显示后面还排着几个，没有排队就藏起
 void ManualPickBar::setQueued(int nQueued) {
     m_pQueued->setChipText(nQueued > 0 ? tr("还有 %1 个排队").arg(nQueued) : QString());   // 20261007 ZJH 排队数
     m_pQueued->setVisible(nQueued > 0);                                                    // 20261007 ZJH 没排队不占地方
 }
 
+// 20261031 ZJH 倒计时只显示，到期出队由运行画面负责
 void ManualPickBar::setRemaining(int nRemainMs) {
     m_pRemain->setChipText(alignManualPickRemainText(nRemainMs));   // 20261007 ZJH 「剩 N s」
 }
 
+// 20261031 ZJH 记点过没有：点过显示坐标，确认按钮按能否确认亮灭
 void ManualPickBar::setPicked(bool bPicked, const QPointF& pt, bool bCanConfirm) {
     m_pBtnOk->setEnabled(bPicked && bCanConfirm);   // 20261007 ZJH 点过才能确认；20261007 ZJH 评审 M1：画面不是失败那一帧时不能确认
     // 20261007 ZJH 点过：说明换成坐标（原图像素），提醒可再点改；没点：回到「在哪一格点」
     m_pHint->setChipText(bPicked ? tr("已点：列 %1 · 行 %2（可再点改，点「确认」交出）").arg(pt.x(), 0, 'f', 1).arg(pt.y(), 0, 'f', 1) : m_strWhere);
 }
 
+// 20261031 ZJH 附加提醒：空串就藏起
 void ManualPickBar::setNote(const QString& strNote) {
     m_pNote->setChipText(strNote);        // 20261007 ZJH 提醒
     m_pNote->setVisible(!strNote.isEmpty());   // 20261007 ZJH 没有不占地方

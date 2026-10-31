@@ -7,60 +7,70 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 由评估结果、查找期角度窗、线上版本和训练摘要算出效果条要画的数
 TemplateEffect templateEffectOf(const EvalOutcome& eval, double dMinScore, double dAngleStartDeg, double dAngleExtentDeg, int nVersion,
                                 const QJsonObject& modelJson) {
     TemplateEffect e;   // 20261026 ZJH 交回的效果
     e.dMinScore = eval.dThreshold > 0.0 ? eval.dThreshold : dMinScore;   // 20261026 ZJH 评审 I4：判定线用评估时那个门限（与图上着色、红轮廓同一个判断）
     e.bHasBand = std::isfinite(dAngleStartDeg) && std::isfinite(dAngleExtentDeg);   // 20261026 ZJH 有角度窗
+    // 20261031 ZJH 有角度窗才算蓝带上下沿（范围可为负，所以两端取小的作下沿）
     if (e.bHasBand) {
         e.dBandLowDeg = std::min(dAngleStartDeg, dAngleStartDeg + dAngleExtentDeg);    // 20261026 ZJH 查找范围（angle_end = start + extent，Q9）
-        e.dBandHighDeg = std::max(dAngleStartDeg, dAngleStartDeg + dAngleExtentDeg);
+        e.dBandHighDeg = std::max(dAngleStartDeg, dAngleStartDeg + dAngleExtentDeg);   // 20261031 ZJH 查找范围上沿（两端取大的）
     }
     // 20261026 ZJH 信息行：版本 / 点数 / 金字塔 / 耗时（有哪项写哪项）
     QStringList lstInfo;
+    // 20261031 ZJH 第一项是线上版本号，没登记过写「未登记」
     lstInfo << (nVersion > 0 ? QStringLiteral("v%1").arg(nVersion) : QCoreApplication::translate("quartz::ui::TemplateEffect", "未登记"));
-    if (modelJson.contains(QStringLiteral("pointsBottom")))
+    if (modelJson.contains(QStringLiteral("pointsBottom")))  // 20261031 ZJH 训练摘要带模型点数才写底层与顶层点数
         lstInfo << QCoreApplication::translate("quartz::ui::TemplateEffect", "%1 点 / 顶层 %2")
                        .arg(modelJson.value(QStringLiteral("pointsBottom")).toInteger())
                        .arg(modelJson.value(QStringLiteral("pointsTop")).toInteger());
-    if (modelJson.contains(QStringLiteral("numLevels")))
+    if (modelJson.contains(QStringLiteral("numLevels")))  // 20261031 ZJH 训练摘要带金字塔层数才写
         lstInfo << QCoreApplication::translate("quartz::ui::TemplateEffect", "金字塔 %1 层").arg(modelJson.value(QStringLiteral("numLevels")).toInt());
     if (eval.bRan && eval.nUs > 0)   // 20261026 ZJH 评审 I5：评估时下限放宽过，叫「评估」不叫「查找」（比产线那一下慢）
         lstInfo << QCoreApplication::translate("quartz::ui::TemplateEffect", "评估 %1 ms").arg(static_cast<double>(eval.nUs) / 1000.0, 0, 'f', 1);
-    e.strInfo = lstInfo.join(QStringLiteral(" · "));
+    e.strInfo = lstInfo.join(QStringLiteral(" · "));       // 20261031 ZJH 各项用间隔点连成一行
     if (!eval.bRan && eval.strError.isEmpty()) return e;   // 20261026 ZJH 还没评估过：不画
-    e.bShown = true;
-    e.bRan = eval.bRan;
+    e.bShown = true;    // 20261031 ZJH 走到这里说明评估跑过或报过错，要画
+    e.bRan = eval.bRan;  // 20261031 ZJH 跑没跑成照评估结果抄
     if (!eval.bRan) {   // 20261026 ZJH 没跑成：写原因
+        // 20261031 ZJH 结论写没跑成的原因
         e.strVerdict = QCoreApplication::translate("quartz::ui::TemplateEffect", "没跑成：%1").arg(eval.strError);
-        return e;
+        return e;       // 20261031 ZJH 没跑成就没有分数与角度可画，交回
     }
-    e.dScore = std::clamp(eval.dScore, 0.0, 1.0);
+    e.dScore = std::clamp(eval.dScore, 0.0, 1.0);  // 20261031 ZJH 分数钳进 0 到 1，分数条按它画填充比例
     e.bFound = eval.bFound;   // 20261026 ZJH 评审 I4：评估自己的结论（红色参考轮廓按同一个）
-    e.bHasAngle = e.bFound && std::isfinite(eval.dAngleDeg);
-    e.dAngleDeg = e.bHasAngle ? eval.dAngleDeg : 0.0;
+    e.bHasAngle = e.bFound && std::isfinite(eval.dAngleDeg);  // 20261031 ZJH 找到了且角度是有效数才画针
+    e.dAngleDeg = e.bHasAngle ? eval.dAngleDeg : 0.0;         // 20261031 ZJH 没有针时角度归零
     // 20261026 ZJH 刻度半宽：盖住蓝带两端与针、留 20% 余量，至少 ±10°、至多 ±180°
     double dHalf = std::max({e.bHasBand ? std::abs(e.dBandLowDeg) : 0.0, e.bHasBand ? std::abs(e.dBandHighDeg) : 0.0, e.bHasAngle ? std::abs(e.dAngleDeg) : 0.0});
-    e.dScaleHalfDeg = std::clamp(dHalf * 1.2, 10.0, 180.0);
+    e.dScaleHalfDeg = std::clamp(dHalf * 1.2, 10.0, 180.0);   // 20261031 ZJH 留两成余量，再钳进 10 到 180 度
+    // 20261031 ZJH 结论三选一：找到 / 一个像样的都没有 / 有但分数没过判定线
     if (e.bFound) {
+        // 20261031 ZJH 找到：写分数、判定线和这一件的角度
         e.strVerdict = QCoreApplication::translate("quartz::ui::TemplateEffect", "找到 · 分数 %1 ≥ 判定线 %2 · 角度 %3°")
                            .arg(eval.dScore, 0, 'f', 2).arg(e.dMinScore, 0, 'f', 2).arg(e.dAngleDeg, 0, 'f', 1);
     } else if (eval.nCount <= 0 && eval.dScore <= 0.0) {   // 20261026 ZJH 评审 I5：一个像样的实例都没有（分数 0 不是「最高 0.00」）
+        // 20261031 ZJH 没有候选实例：明说图上没有像它的东西
         e.strVerdict = QCoreApplication::translate("quartz::ui::TemplateEffect", "没找到：这张图上没有像它的东西（判定线 %1）").arg(e.dMinScore, 0, 'f', 2);
-    } else {
+    } else {  // 20261031 ZJH 有实例但最高分没过判定线
+        // 20261031 ZJH 结论写最高分与判定线，看得出差多少
         e.strVerdict = QCoreApplication::translate("quartz::ui::TemplateEffect", "没找到：最高 %1 < 判定线 %2")
                            .arg(eval.dScore, 0, 'f', 2).arg(e.dMinScore, 0, 'f', 2);
     }
     return e;   // 20261026 ZJH 交回
 }
 
+// 20261031 ZJH 把效果标成「变差也照用」：置标记、记差在哪、结论后接一句
 void markEffectWorse(TemplateEffect* pE, const QString& strWorse) {
     if (!pE || strWorse.isEmpty()) return;   // 20261026 ZJH 没差
-    pE->bWorse = true;
-    pE->strWorse = strWorse;
+    pE->bWorse = true;                       // 20261031 ZJH 效果条据此把结论标红
+    pE->strWorse = strWorse;                 // 20261031 ZJH 记下差在哪
     if (pE->bShown) pE->strVerdict += QCoreApplication::translate("quartz::ui::TemplateEffect", " · 比调之前差：%1").arg(strWorse);   // 20261026 ZJH 接在结论后
 }
 
+// 20261031 ZJH 角度换成刻度上的相对位置（0 到 1）
 double effectAngleFrac(const TemplateEffect& e, double dDeg) {
     const double dHalf = std::max(1e-9, e.dScaleHalfDeg);   // 20261026 ZJH 半宽
     return std::clamp((dDeg + dHalf) / (2.0 * dHalf), 0.0, 1.0);   // 20261026 ZJH −半宽 → 0、+半宽 → 1

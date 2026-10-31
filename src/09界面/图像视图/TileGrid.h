@@ -24,8 +24,9 @@ struct TileKey {
     int nLevel = 0;   // 0 = 原图分辨率，k = 边长缩到 1/2^k
     int nRow = 0;     // 瓦片行号（不是像素行）
     int nCol = 0;     // 瓦片列号（不是像素列）
+    // 20261031 ZJH 三个分量都相等才是同一块瓦片
     bool operator==(const TileKey& other) const {
-        return nLevel == other.nLevel && nRow == other.nRow && nCol == other.nCol;
+        return nLevel == other.nLevel && nRow == other.nRow && nCol == other.nCol;  // 20261031 ZJH 层、行、列逐一比较
     }
 };
 
@@ -36,17 +37,17 @@ inline size_t qHash(const TileKey& key, size_t seed = 0) noexcept {
     const quint64 nMixed = (static_cast<quint64>(static_cast<quint32>(key.nLevel)) << 48)
                          ^ (static_cast<quint64>(static_cast<quint32>(key.nRow)) << 24)
                          ^  static_cast<quint64>(static_cast<quint32>(key.nCol));
-    return ::qHash(nMixed, seed);
+    return ::qHash(nMixed, seed);  // 20261031 ZJH 拼好的整数交给 Qt 的整数哈希
 }
 
 // 20260913 ZJH 瓦片在**它自己那一层**的像素范围：含起始、不含终止（左闭右开），与 C++ 迭代惯例一致。
 // 之所以不用 HALCON 的「含两端」口径：这个矩形要直接当 memcpy 的行数/列数用，左闭右开少一处 +1，
 // 而 +1 漏掉正是瓦片接缝处差一行/一列的经典来源
 struct TileRect {
-    int nRow0 = 0, nCol0 = 0, nRow1 = 0, nCol1 = 0;
+    int nRow0 = 0, nCol0 = 0, nRow1 = 0, nCol1 = 0;  // 20261031 ZJH 起始行列含、终止行列不含
     int height() const { return nRow1 - nRow0; }   // 行数
     int width() const { return nCol1 - nCol0; }    // 列数
-    bool isEmpty() const { return nRow1 <= nRow0 || nCol1 <= nCol0; }
+    bool isEmpty() const { return nRow1 <= nRow0 || nCol1 <= nCol0; }  // 20261031 ZJH 行或列跨度为零即空
 };
 
 // 20260913 ZJH 金字塔层数（含层 0）。逐级减半，直到该层最短边不再大于 nMinSide 就停。

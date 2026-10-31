@@ -31,16 +31,16 @@ struct LimitSheetRow {
     LimitKeys keys;                // 限值存在哪两个参数键；一边可缺（单边限）
     int       nDecimals = 2;       // 写回时取整的小数位（跟参数规格）
     double    dMin = -1e9;         // 方案里的**现值**（不是那一件跑时的）；没有这一边的键时是哨兵
-    double    dMax = 1e9;
+    double    dMax = 1e9;          // 20261031 ZJH 方案里上限的现值；没有这一边的键时是哨兵
 
     // ---- 实测 ----
     enum class Seen { None, ImageSet, Line };
     Seen      seen = Seen::None;   // 数据来自哪里：没有 / 图集 / 产线近期
     int       n = 0;               // 样本数
-    double    dSeenMin = 0.0, dSeenMax = 0.0, dMean = 0.0, dSigma = 0.0;
+    double    dSeenMin = 0.0, dSeenMax = 0.0, dMean = 0.0, dSigma = 0.0;  // 20261031 ZJH 实测的最小、最大、均值、标准差
     int       nNg = -1;            // 产线数据：按**当前**限值会判 NG 几件；图集只知道极值，为 -1
     bool      bOutside = false;    // 实测极值越出了当前限值（图集、产线两种都算）
-    bool      bHasImageSet = false;
+    bool      bHasImageSet = false;  // 20261031 ZJH 有没有这一项的图集统计
     ItemStats imageSet;            // 图集那份统计（「按图集定限」要用）
     // 20260925 ZJH P3 复查 R8：产线近期的逐件值（开表那一刻的快照）。限值一改，超限件数要按它重算——
     // 原先只按极值估（max(1, 旧值)），收紧到 20 件超限还写「1 件超限」
@@ -49,9 +49,9 @@ struct LimitSheetRow {
     bool      bPerInstance = false;
     // 20260928 ZJH ⑤b P7c（R13 / Ruling ⑤b-aa）：与 vecLine 平行的记录号、几个穴位合计；样本来自几件、超限的涉及几件（逐个的项才数）。**尾部追加**
     QVector<quint64> vecLineRecords;
-    int       nCavities = 0;
-    int       nRecords = 0;
-    int       nNgRecords = 0;
+    int       nCavities = 0;  // 20261031 ZJH 产线数据由几个穴位合计
+    int       nRecords = 0;   // 20261031 ZJH 样本来自几件（逐个的项才数）
+    int       nNgRecords = 0;  // 20261031 ZJH 按当前限值超限的涉及几件
     // 20261027 ZJH A1-a1c（裁定 A1-8）：AI 类节点（深度学习分类 / 异常 / 分割、OCR）的一行说明「自带判定（阈值在工具里）」——没有键、不可改、不配实测。**尾部追加**
     bool      bSelfJudged = false;
 };
@@ -63,10 +63,10 @@ void recomputeSeen(LimitSheetRow& row);
 // 20260928 ZJH ⑤b P7c：产线近期实测的一份——值、与值平行的记录号（数件）、几个穴位合计（固定穴位每穴一条序列，这里已并起来）。
 // 能从 QVector<double> 隐式构造（只有值、不数件）：老的只给值的写法照用
 struct LineValues {
-    QVector<double>  vecValues;
-    QVector<quint64> vecRecords;
-    int              nCavities = 0;
-    LineValues() = default;
+    QVector<double>  vecValues;  // 20261031 ZJH 产线近期的值
+    QVector<quint64> vecRecords;  // 20261031 ZJH 与值平行的记录号，用来数件
+    int              nCavities = 0;  // 20261031 ZJH 几个穴位合计，0 = 不是固定穴位
+    LineValues() = default;          // 20261031 ZJH 空的一份：没有产线数据
     LineValues(QVector<double> vec) : vecValues(std::move(vec)) {}   // NOLINT：有意隐式
 };
 // 20260925 ZJH 产线近期实测：给 (节点, 检查项名) 返回这一项最近的值（与 SpcStore 的键口径一致），没有返回空

@@ -12,15 +12,16 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 流程清单的一行：一个节点的序号、名字、类型，加上最近一轮的结论
 struct FlowListRow {
     int             nIndex = 0;        // 从 1 起的序号（拓扑序）
-    QString         strName;
-    QString         strType;
+    QString         strName;           // 20261031 ZJH 节点名（流程内唯一）
+    QString         strType;              // 20261031 ZJH 工具类型名，用来查中文名与类别色
     bool            bHasResult = false;   // 最近一轮有没有这个节点的结论（没跑到 = 没有）
-    bool            bOk = false;
-    abi::ToolStatus status = abi::ToolStatus::Ok;
-    qint64          nUs = 0;
-    QString         strError;
+    bool            bOk = false;          // 20261031 ZJH 最近一轮判合格与否，只在 bHasResult 为真时有意义
+    abi::ToolStatus status = abi::ToolStatus::Ok;  // 20261031 ZJH 最近一轮的执行状态，区分 OK 与各种没量出来
+    qint64          nUs = 0;                       // 20261031 ZJH 最近一轮的耗时，单位微秒
+    QString         strError;                      // 20261031 ZJH 失败时引擎给的错误说明
     // 20260918 ZJH 用户 09-18 节点勾选：这个节点在流程里是不是启用的。状态为 Skipped 时靠它分清两种情形——
     // 勾掉了（「已停用」）还是这一轮只跑了别的节点（「未重跑」，它上一轮的结论仍然作数）
     bool            bEnabled = true;
@@ -30,10 +31,11 @@ struct FlowListRow {
     QString         strGateValue;       // 条件读到的值
     // 20260928 ZJH ⑤b P3e：逐个检测的个数与第一个不合格（原样来自 NodeBrief；-1 = 不是逐个的 / 没有）
     int             nInstances = -1;
-    int             nFirstNg = -1;
+    int             nFirstNg = -1;      // 20261031 ZJH 第一个不合格实例的下标，0 起
     bool            bCavity = false;    // 20260928 ZJH ⑤b P5a：固定穴位模式（「NG（3 号穴）」），原样来自 NodeBrief
 };
 
+// 20261031 ZJH 把草稿流程按拓扑序摊成行表，并按节点名合并最近一轮的简报
 QVector<FlowListRow> flowListRows(const vision::Flow& flow, const QVector<vision::NodeBrief>& vecBriefs);
 // 20260914 ZJH 结果列文字：没结果「—」；跑完且 Ok 档按 bOk 给「OK/NG」；其它状态给中文（未找到/输入错/配置错/失败/超时/已停止）
 // 20260927 ZJH ④：条件节点写「放行 · X」/「不放行 · X」/「落空」；跳过按原因写「已停用 / 沿用上次 / 不适用」
@@ -71,6 +73,7 @@ QString instanceFrameTitle(const QString& strSource, int nMax, bool bValid);
 //   Warn —— 超时：既不算过也不算废，琥珀
 //   Dim  —— 没结果、已停用、未重跑、已停止：没有新结论，次要色
 enum class ResultTone { Dim, Ok, Ng, Warn };
+// 20261031 ZJH 按一行的结论挑结果列的颜色档
 ResultTone flowRowResultTone(const FlowListRow& row);
 
 }

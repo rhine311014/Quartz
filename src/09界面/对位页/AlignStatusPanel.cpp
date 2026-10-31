@@ -36,6 +36,7 @@ QColor panelToneColor(AlignTone eTone) {
 
 }  // namespace
 
+// 20261031 ZJH 构造：上面一行摘要、下面一张简表，定时器只在上屏时走
 AlignStatusPanel::AlignStatusPanel(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);      // 20261005 ZJH 竖排：摘要 + 表
     pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));    // 20261005 ZJH 与报警面板同样的边距（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 6, 6, 6)）
@@ -64,22 +65,26 @@ AlignStatusPanel::AlignStatusPanel(QWidget* pParent) : QWidget(pParent) {
     refreshNow();                                // 20261005 ZJH 先摆一次（没接源时显示说明）
 }
 
+// 20261031 ZJH 接入组合根给的状态函数，换完立刻按新源重摆
 void AlignStatusPanel::setSource(StatusFn fn) {
     m_fnStatus = std::move(fn);   // 20261005 ZJH 换状态函数
     refreshNow();                 // 20261005 ZJH 立刻刷一次
 }
 
+// 20261031 ZJH 上屏：先刷一次再开每秒定时
 void AlignStatusPanel::showEvent(QShowEvent* pEvent) {
     QWidget::showEvent(pEvent);   // 20261005 ZJH 基类
     refreshNow();                 // 20261005 ZJH 上屏先刷一次
     m_pTimer->start();            // 20261005 ZJH 开始定时
 }
 
+// 20261031 ZJH 下屏：停掉定时，不在后台取状态
 void AlignStatusPanel::hideEvent(QHideEvent* pEvent) {
     m_pTimer->stop();             // 20261005 ZJH 下屏不取
     QWidget::hideEvent(pEvent);   // 20261005 ZJH 基类
 }
 
+// 20261031 ZJH 取一次各工位状态，重摆摘要与简表（上屏时由定时器每秒调一次）
 void AlignStatusPanel::refreshNow() {
     if (!m_fnStatus) {   // 20261005 ZJH 没接对位
         m_pSummary->setChipText(tr("对位没有接上（方案里没有对位工位，或组合根还没接）"));   // 20261005 ZJH 说明没接上
@@ -121,6 +126,7 @@ void AlignStatusPanel::refreshNow() {
     if (bRowsChanged) m_pTable->resizeColumnsToContents();   // 20261005 ZJH 行数变了量一次
 }
 
+// 20261031 ZJH 按行号与入口下标发「改模板」请求，等同于在右键菜单里点了这一项
 bool AlignStatusPanel::requestTemplateEdit(int nRow, int nEntry) {
     if (!m_fnEntries || nRow < 0 || nRow >= m_lstRowWs.size()) return false;    // 20261007 ZJH 没接 / 行越界
     const QVector<BvTemplateEntry> vec = m_fnEntries(m_lstRowWs.at(nRow));        // 20261007 ZJH 这个工位的入口
@@ -129,6 +135,7 @@ bool AlignStatusPanel::requestTemplateEdit(int nRow, int nEntry) {
     return true;                                                                                    // 20261007 ZJH 成功
 }
 
+// 20261031 ZJH 右键某个工位行：弹出它全部模板入口的子菜单
 void AlignStatusPanel::onContextMenu(const QPoint& pt) {
     const int nRow = m_pTable->rowAt(pt.y());                                     // 20261007 ZJH 点在哪一行
     if (!m_fnEntries || nRow < 0 || nRow >= m_lstRowWs.size()) return;            // 20261007 ZJH 没接 / 空白处

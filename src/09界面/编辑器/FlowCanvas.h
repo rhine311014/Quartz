@@ -19,7 +19,7 @@
 #include <QStringList>
 #include <QVector>
 
-class QTimer;
+class QTimer;  // 20261031 ZJH 前置声明，成环高亮的定时器
 
 namespace quartz::vision {
 class Flow;   // 20260928 ZJH ⑤b P3e：refreshRegionFrames 的形参（只要引用，前置声明即可，不把 Flow.h 拖进本头）
@@ -27,12 +27,13 @@ class Flow;   // 20260928 ZJH ⑤b P3e：refreshRegionFrames 的形参（只要�
 
 namespace quartz::ui {
 
-class FlowCanvasModel;
-class NodeItem;
+class FlowCanvasModel;     // 20261031 ZJH 前置声明，画布的纯模型层
+class NodeItem;            // 20261031 ZJH 前置声明，节点卡片图元
 class InstanceFrameItem;   // 20260928 ZJH ⑤b P3e：逐个检测区外框图元（定义在 FlowCanvas.cpp，只有画布用）
-class PortItem;
-class WireItem;
+class PortItem;            // 20261031 ZJH 前置声明，卡片上的端口图元
+class WireItem;            // 20261031 ZJH 前置声明，连线图元
 
+// 20261031 ZJH 节点画布：模型之上的场景层，每个用户动作先转成模型调用，模型拒绝就不改图形
 class FlowCanvas : public QGraphicsView {
     Q_OBJECT
 public:
@@ -40,7 +41,7 @@ public:
     // 公开成常量而不是让两边各写一遍字面量——拼错一个字符的后果是"拖不进去且毫无提示"，极难查
     static constexpr const char* kMimeToolType = "application/x-quartz-tooltype";
 
-    explicit FlowCanvas(QWidget* pParent = nullptr);
+    explicit FlowCanvas(QWidget* pParent = nullptr);  // 20261031 ZJH 构造时建场景、设手势与主题订阅
     // 20260908 ZJH 退出断言修复：scene 是本类子对象，会在 ~QObject 阶段（派生部分已析构）才销毁，销毁时删选中图元会
     // emit selectionChanged 打到半析构的 this 上（Qt 断言 "Called object is not of the correct type"）。析构函数里先断连、
     // 屏蔽信号并清空场景，让 ~QObject 删的是一个空场景。见 FlowCanvas.cpp 实现处注释
@@ -88,6 +89,7 @@ public:
     // 原先卡片与画布右键各写了一份（命令 + 重画 + 播报），清单再抄第三份就是三处迟早走岔。
     // 锁定期（ROI 编辑中）拒绝并说明；值没变不做事（不记一条空撤销）
     void    setNodeEnabledInteractive(const QString& strName, bool bEnabled);
+    // 20261031 ZJH 上移或下移：在直线段里与前驱或后继换位，一步宏，不能换时提示并返回假
     bool    reorderInChain(const QString& strName, bool bUp);
     // 20260927 ZJH P4：经命令连一根线，并按连线绑定下游输入图（一步宏，与手拖连线同一规则）。不建图元——调用方随后 rebuildScene。
     // 被拒（成环 / 重复）时提示并返回 false，草稿不变
@@ -138,21 +140,21 @@ signals:
     void nodeSetupRequested(const QString& strNode);
 
 protected:
-    void dragEnterEvent(QDragEnterEvent* pEvent) override;
-    void dragMoveEvent(QDragMoveEvent* pEvent) override;
-    void dropEvent(QDropEvent* pEvent) override;
-    void wheelEvent(QWheelEvent* pEvent) override;
-    void keyPressEvent(QKeyEvent* pEvent) override;
+    void dragEnterEvent(QDragEnterEvent* pEvent) override;  // 20261031 ZJH 工具箱拖进来时判断负载是不是工具类型
+    void dragMoveEvent(QDragMoveEvent* pEvent) override;    // 20261031 ZJH 拖动经过时持续接受工具类型
+    void dropEvent(QDropEvent* pEvent) override;            // 20261031 ZJH 松手：在落点加一个节点
+    void wheelEvent(QWheelEvent* pEvent) override;          // 20261031 ZJH 滚轮缩放
+    void keyPressEvent(QKeyEvent* pEvent) override;     // 20261031 ZJH 裸键 Delete 删选中、F 适配、Esc 放弃拉线、空格进平移
     void keyReleaseEvent(QKeyEvent* pEvent) override;   // 20260907 ZJH 简报没列，但"空格松开退出平移"必须靠它，缺了就永远回不到框选
     // 20260907 ZJH 修复轮 1（I1）：Alt-Tab、改名对话框、Task 5 的 ROI 浮层……任何东西抢走焦点，空格的
     // keyRelease 就再也不会到，m_bSpacePan 永真、dragMode 卡在 ScrollHandDrag，端口拉线被 !m_bSpacePan 挡死，
     // 用户从此连不出线。失焦时把三个瞬时手势态（空格平移、中键平移、临时连线）一次性复位
     void focusOutEvent(QFocusEvent* pEvent) override;
-    void mousePressEvent(QMouseEvent* pEvent) override;
-    void mouseMoveEvent(QMouseEvent* pEvent) override;
-    void mouseReleaseEvent(QMouseEvent* pEvent) override;
-    void contextMenuEvent(QContextMenuEvent* pEvent) override;
-    void drawBackground(QPainter* pPainter, const QRectF& rcExposed) override;
+    void mousePressEvent(QMouseEvent* pEvent) override;  // 20261031 ZJH 按下：端口拉线、中键或空白处平移、卡片选中
+    void mouseMoveEvent(QMouseEvent* pEvent) override;   // 20261031 ZJH 移动：拖临时线或平移
+    void mouseReleaseEvent(QMouseEvent* pEvent) override;  // 20261031 ZJH 松手：落线、结束平移、补记拖动
+    void contextMenuEvent(QContextMenuEvent* pEvent) override;  // 20261031 ZJH 右键菜单：节点、连线或空白处
+    void drawBackground(QPainter* pPainter, const QRectF& rcExposed) override;  // 20261031 ZJH 画背景点阵
 
 private slots:
     void onSelectionChanged();                                      // 场景选中集合变化：去重后转成 nodeSelected，锁定期则原地退回
@@ -162,8 +164,8 @@ private:
     std::function<bool(const QString&, const QString&)> m_fnRenameGuard;   // 20260925 ZJH B2：见 setRenameGuard
     std::function<QString(const QString&)> m_fnNodeLock;                   // 20261011 ZJH Q2a-T11：见 setNodeLockFn
     QString nodeLockReason(const QString& strNode) const { return m_fnNodeLock ? m_fnNodeLock(strNode) : QString(); }   // 20261011 ZJH 空 = 没锁
-    NodeItem* createNodeItem(const QString& strName, const QString& strType, const QPointF& ptScene);
-    WireItem* createWireItem(const QString& strFrom, const QString& strTo);
+    NodeItem* createNodeItem(const QString& strName, const QString& strType, const QPointF& ptScene);                   // 20261031 ZJH 按名字、类型与坐标建卡片图元并挂好信号
+    WireItem* createWireItem(const QString& strFrom, const QString& strTo);  // 20261031 ZJH 按两端节点名建连线图元
     // 20260907 ZJH 删一个节点的全部后果（模型 + 连线 + 图元 + 缓存）收在一处，供 Delete 键与右键菜单共用。
     // pPendingWires 非空时，被顺手删掉的连线会从这个待删集合里剔除，避免调用方随后二次 delete 同一个指针
     // 20260918 ZJH P1「连线即数据」：连线成功后把下游的「输入图键」绑到上游那条链出的图上（经命令，可撤销）
@@ -176,15 +178,15 @@ private:
     // 20260927 ZJH ② 复查 C11：键 = 引用里可能写的名字（草稿名与它的方案名），值 = 给人看的草稿名；删之前调
     // 20260927 ZJH ② 复查 R2（K4）：值是列表（草稿名与另一个节点的方案名撞名时两个都记）
     QHash<QString, QStringList> deletedRefNames(const QSet<QString>& setDraftNames) const;
-    void      reportDanglingAfterDelete(const QHash<QString, QStringList>& mapDeleted);
+    void      reportDanglingAfterDelete(const QHash<QString, QStringList>& mapDeleted);  // 20261031 ZJH 删完一批节点后点名还引用着它们的节点
     QString   nodeTypeOf(const QString& strName) const;             // 20260918 ZJH 查节点类型；不在返回空串
-    bool      removeNodeInternal(const QString& strName, QSet<WireItem*>* pPendingWires);
+    bool      removeNodeInternal(const QString& strName, QSet<WireItem*>* pPendingWires);  // 20261031 ZJH 删一个节点的全部后果，节点不在画布上返回假
     void      deleteSelection();                                    // Delete 键：删掉选中的节点与连线
     void      deleteWire(WireItem* pWire);                          // 右键菜单：删掉这一条连线
     void      promptRename(const QString& strNode);                 // 双击标题 / 右键菜单：弹输入框改名
     void      copyParams(const QString& strNode);                   // 右键菜单「复制参数」
     void      pasteParams(const QString& strNode);                  // 右键菜单「粘贴参数」（仅同类型可用）
-    void      startTempWire(PortItem* pFromPort, const QPointF& ptScene);
+    void      startTempWire(PortItem* pFromPort, const QPointF& ptScene);  // 20261031 ZJH 从输出端口开始拖临时线
     void      finishTempWire(const QPoint& ptView);                 // 松手：命中输入端就调模型 connect，无论成败都收掉临时线
     void      cancelTempWire();                                     // 无条件收掉临时线并清空两个拖拽指针
     void      applyBriefsFromCache();                               // 用 m_mapBriefs 刷一遍全部节点与连线的运行态配色
@@ -225,7 +227,7 @@ private:
         InstanceFrameItem* pItem = nullptr;   // 外框图元
         QStringList        lstMembers;         // 框住哪些节点
     };
-    QVector<RegionFrame>                 m_vecRegionFrames;
+    QVector<RegionFrame>                 m_vecRegionFrames;  // 20261031 ZJH 全部逐个检测区外框
     void refreshRegionFrames(const vision::Flow& flowEff);   // 按有效流程重算区：卡片角色 + 外框（refreshNodeBadges 调）
     void layoutRegionFrames();                                // 外框跟着区内卡片的位置重摆（拖动时每像素一次，只算包围盒）
     QHash<QString, QPointF>              m_mapMoveStart;            // 20260914 ZJH M1-T7：本次按下期间每个动过的节点的起点坐标；松手时按它记 MoveNodeCommand

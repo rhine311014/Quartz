@@ -22,17 +22,18 @@
 #include <QVector>
 #include <QWidget>
 
-class QLabel;
-class QPushButton;
-class QListWidget;
-class QListWidgetItem;
+class QLabel;  // 20261031 ZJH 标签，头文件里只用指针
+class QPushButton;  // 20261031 ZJH 按钮
+class QListWidget;  // 20261031 ZJH 多模板清单
+class QListWidgetItem;  // 20261031 ZJH 清单里的一项
 
 namespace quartz::ui {
 
+// 20261031 ZJH 节点设置窗口的「建模」页：五步主线加几颗按钮，只摆内容与发信号
 class ModelPage : public QWidget {
     Q_OBJECT
 public:
-    explicit ModelPage(QWidget* pParent = nullptr);
+    explicit ModelPage(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建好五行主线、多模板清单与各按钮，信号一次接好
 
     // 20260919 ZJH 全量刷新主线。bBusy = 此刻有图上交互正在进行（画框/掩模/检视），
     // 这时所有「去做」都要禁掉：会话期再开一个 drawing object 会顶掉用户正在画的那个
@@ -61,7 +62,7 @@ signals:
     // 20260919 ZJH 用户 09-19 点名看创科：三家都有的「存模板 / 装模板」。
     // 省掉的是整个重做过程——一个 Mark 点的模板做一次，换节点换方案直接装上
     void exportRequested();
-    void importRequested();
+    void importRequested();  // 20261031 ZJH 「装模板…」：从一个模板文件夹装到这个节点
     void commitRequested();                            // 「完成建模」
     // 20260920 ZJH 多模板清单的五个动作。本页只管发信号，增删改的判断全在控制器与 TemplateList 纯逻辑层
     void templateSelected(int nIndex);                 // 选中第 nIndex 份：下面五步随即作用在它身上
@@ -82,24 +83,24 @@ private:
     };
     // 20261028 ZJH P3-e：按 r.pDotTone 取当前主题的颜色画这一行的实心圆点（setSteps 与切主题共用）
     void paintDot(Row& r);
-    Row          m_arrRows[5];
+    Row          m_arrRows[5];  // 20261031 ZJH 五步主线的五行，下标就是步序
     // 20260919 ZJH 行下标 → 步骤键。按钮的信号在构造时就按**行下标**接死了，点击时要把下标翻回键；
     // 每次 setSteps 重连信号的话，一次点击会发出 N 份（刷新过 N 次就跑 N 遍训练）
     QStringList  m_vecKeys;
-    QPushButton* m_pBtnSuggest = nullptr;
+    QPushButton* m_pBtnSuggest = nullptr;   // 20261031 ZJH 「自动建议模型区」按钮
     QPushButton* m_pBtnShape   = nullptr;   // 20260919 ZJH 用标准形状建模
     QPushButton* m_pBtnExport  = nullptr;   // 20260919 ZJH 存模板到文件夹
     QPushButton* m_pBtnImport  = nullptr;   // 20260919 ZJH 从文件夹装模板
-    QPushButton* m_pBtnCommit  = nullptr;
-    QLabel*      m_pSuggestMsg = nullptr;
+    QPushButton* m_pBtnCommit  = nullptr;   // 20261031 ZJH 「完成建模」按钮，有模型后改称「用当前图重新建模」
+    QLabel*      m_pSuggestMsg = nullptr;   // 20261031 ZJH 自动建议结果的说明行
     QLabel*      m_pHealthMsg  = nullptr;   // 20260919 ZJH 模型区体检判词
     // 20260920 ZJH 多模板清单。整块（标题 + 列表 + 四个按钮）挂在 m_pTplBox 上，
     // 一次 setVisible 收放——分散地 hide 五个控件迟早漏掉一个，在没有 templates 的算子上留下半截界面
     QWidget*     m_pTplBox     = nullptr;
-    QListWidget* m_pTplList    = nullptr;
-    QPushButton* m_pTplAdd     = nullptr;
-    QPushButton* m_pTplRemove  = nullptr;
-    QPushButton* m_pTplRename  = nullptr;
+    QListWidget* m_pTplList    = nullptr;  // 20261031 ZJH 模板列表，每项可勾选是否参与
+    QPushButton* m_pTplAdd     = nullptr;  // 20261031 ZJH 「新增」模板按钮
+    QPushButton* m_pTplRemove  = nullptr;  // 20261031 ZJH 「删除」模板按钮，没选中时灰掉
+    QPushButton* m_pTplRename  = nullptr;  // 20261031 ZJH 「重命名」模板按钮，没选中时灰掉
     // 20260920 ZJH 重填期间置位，itemChanged / currentRowChanged 一律早退。
     // QListWidget 在 addItem 与 setCheckState 时都会发 itemChanged，不挡住的话
     // 「刷新一次」会被当成「用户逐项改了一遍勾选」，每一项都写一次参数

@@ -7,28 +7,29 @@
 #include <QString>
 #include <QWidget>
 
-class QCloseEvent;
+class QCloseEvent;  // 20261031 ZJH 前向声明：关窗事件
 
 namespace quartz::ui {
 
-class StationTile;
+class StationTile;  // 20261031 ZJH 前向声明：弹窗里的那一格
 
+// 20261031 ZJH 单个工位的独立顶层窗口，内容是一个工位格
 class StationPopOut : public QWidget {
     Q_OBJECT
 public:
-    StationPopOut(const QString& strStation, const QString& strTriggerText, QWidget* pParent);
-    StationTile* tile() { return m_pTile; }
-    const QString& station() const { return m_strStation; }
+    StationPopOut(const QString& strStation, const QString& strTriggerText, QWidget* pParent);  // 20261031 ZJH 构造：工位名、触发模式文字、父窗口（主窗口）
+    StationTile* tile() { return m_pTile; }  // 20261031 ZJH 弹窗里的那一格，运行窗口往里喂数据
+    const QString& station() const { return m_strStation; }  // 20261031 ZJH 这个弹窗对应的工位名
 
 signals:
     void closed(const QString& strStation);   // 用户关了这个弹窗（之后对象即销毁，别再碰指针）
 
 protected:
-    void closeEvent(QCloseEvent* pEvent) override;
+    void closeEvent(QCloseEvent* pEvent) override;  // 20261031 ZJH 关窗时先报 closed 再走基类
 
 private:
-    QString      m_strStation;
-    StationTile* m_pTile = nullptr;
+    QString      m_strStation;                      // 20261031 ZJH 对应的工位名
+    StationTile* m_pTile = nullptr;                 // 20261031 ZJH 内嵌的工位格，父对象是本窗口
 };
 
 }

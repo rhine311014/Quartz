@@ -10,10 +10,10 @@
 #include <QVector>
 #include <QWidget>
 
-class QLabel;
-class QListWidget;
-class QListWidgetItem;
-class QPushButton;
+class QLabel;  // 20261031 ZJH 前向声明：标题字标签
+class QListWidget;  // 20261031 ZJH 前向声明：工位列表
+class QListWidgetItem;  // 20261031 ZJH 前向声明：列表的一行
+class QPushButton;      // 20261031 ZJH 前向声明：加 / 改名 / 删除按钮
 
 namespace quartz::ui { class RegionHeader; }   // 20261028 ZJH P3-i：区块标题条
 
@@ -25,10 +25,11 @@ struct SetupStationEntry {
     QString strSubtitle;   // 20261024 ZJH 一句说明（类型 · 相机 / 位置数）
 };
 
+// 20261031 ZJH 调机态左栏工位列表：只摆和报「点了」，切换与增删由运行窗口做
 class SetupStationList : public QWidget {
     Q_OBJECT
 public:
-    explicit SetupStationList(QWidget* pParent = nullptr);
+    explicit SetupStationList(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建标题条、列表与按钮，起始为空表
 
     // 20261024 ZJH 整表重灌并选中 strCurrent（程序化，不发 stationClicked）；strCurrent 不在表里 = 不选
     void setStations(const QVector<SetupStationEntry>& vecEntries, const QString& strCurrent);
@@ -36,10 +37,10 @@ public:
 
     // 20261024 ZJH 用例入口
     QListWidget* listWidget() const { return m_pList; }
-    QPushButton* addButton() const { return m_pAdd; }
-    QPushButton* removeButton() const { return m_pRemove; }
+    QPushButton* addButton() const { return m_pAdd; }         // 20261031 ZJH 用例入口：「加工位」按钮
+    QPushButton* removeButton() const { return m_pRemove; }   // 20261031 ZJH 用例入口：「删除工位」按钮
     QPushButton* renameButton() const { return m_pRename; }   // 20261024 ZJH P2-a5
-    QLabel*      titleLabel() const { return m_pTitle; }
+    QLabel*      titleLabel() const { return m_pTitle; }       // 20261031 ZJH 用例入口：标题条上的字标签
     RegionHeader* regionHeader() const { return m_pHeader; }   // 20261028 ZJH P3-i：顶上的区块标题条（用例看）
 
 signals:

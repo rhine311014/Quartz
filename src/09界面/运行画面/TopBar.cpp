@@ -55,37 +55,38 @@ void setTextIcon(QPushButton* pBtn, const char* szIcon, IconTone tone = IconTone
 
 }  // 20261028 ZJH namespace
 
+// 20261031 ZJH 构造：从左到右依次是产品名、版本、方案、换型、工位、模式两段、撤销重做、产线控制、弹簧、报警、页面入口、用户与系统按钮
 TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
-    auto* pLayout = new QHBoxLayout(this);
+    auto* pLayout = new QHBoxLayout(this);  // 20261031 ZJH 顶栏横排
     pLayout->setContentsMargins(hvMargins(uiTokens().nSpace3, 0));   // 20260907 ZJH 简报硬指标：左右边距 12；上下边距 0——本控件固定高 44（Task 4），交给外层撑满，这里不用再留竖直边距（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(12, 0, 12, 0)）
     pLayout->setSpacing(uiTokens().nSpace2);                       // 20260907 ZJH 简报硬指标：间距 8（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(8)）
 
     // ---- 左侧：产品名 + 方案名 + 工位/触发，贴左排列 ----
     m_pTitle = new QLabel(QStringLiteral("Quartz"), this);
     m_pTitle->setObjectName(QStringLiteral("title"));   // 20260907 ZJH QSS 的 QLabel#title 段给字号（nTitleFontPt）与加粗，颜色本类再叠一层 colorAccent（见 refreshTitleColor）
-    pLayout->addWidget(m_pTitle, 0, Qt::AlignVCenter);
+    pLayout->addWidget(m_pTitle, 0, Qt::AlignVCenter);  // 20261031 ZJH 产品名贴左、竖直居中
     // 20260915 ZJH M8-T4（U-08）：版本 chip 紧贴产品名。扁平按钮而不是标签——点它开关于框，报障时截一张图就说清版本
     m_pBtnVersion = new QPushButton(this);
-    m_pBtnVersion->setFlat(true);
-    m_pBtnVersion->setCursor(Qt::PointingHandCursor);
-    m_pBtnVersion->setToolTip(tr("关于 Quartz：版本、构建、Qt / HALCON、许可"));
-    connect(m_pBtnVersion, &QPushButton::clicked, this, &TopBar::aboutClicked);
-    pLayout->addWidget(m_pBtnVersion, 0, Qt::AlignVCenter);
+    m_pBtnVersion->setFlat(true);                       // 20261031 ZJH 扁平样式，看着像一段可点的字
+    m_pBtnVersion->setCursor(Qt::PointingHandCursor);   // 20261031 ZJH 指上去显示手形
+    m_pBtnVersion->setToolTip(tr("关于 Quartz：版本、构建、Qt / HALCON、许可"));  // 20261031 ZJH 悬停说明点它看什么
+    connect(m_pBtnVersion, &QPushButton::clicked, this, &TopBar::aboutClicked);  // 20261031 ZJH 点了报「关于」，对话框由外层开
+    pLayout->addWidget(m_pBtnVersion, 0, Qt::AlignVCenter);                      // 20261031 ZJH 版本 chip 紧贴产品名
 
-    m_pSolutionChip = new ElidedChip(this);
+    m_pSolutionChip = new ElidedChip(this);                   // 20261031 ZJH 方案名 chip（只读，会让路）
     m_pSolutionChip->setObjectName(QStringLiteral("chip"));   // 20260907 ZJH 纯 QSS 着色，不需要本类再手动上色，主题切换时 qApp 的样式表整体重发即可自动跟着换
     // 20260907 ZJH T3 评审 minor ⑥：三处 chip（本行 + 下面工位 chip + 下方相机 chip）强制 PlainText——文字来自
     // 方案名/工位名/相机名/告警文案，这些字符串源头是配方 JSON 或设备返回的原始文本（不是完全可控），万一恰好
     // 含 '<'/'>' 字符，QLabel 默认 Qt::AutoText 的启发式可能把它当成没写全的 HTML 标签而截断/错渲染——
     // 同 PropertyPanel::m_pTitle 已经踩过并修过的同一类坑（PropertyPanel.cpp 构造函数那处的既有注释）
     m_pSolutionChip->setTextFormat(Qt::PlainText);
-    pLayout->addWidget(m_pSolutionChip, 0, Qt::AlignVCenter);
+    pLayout->addWidget(m_pSolutionChip, 0, Qt::AlignVCenter);  // 20261031 ZJH 方案名 chip 摆进顶栏
     // 20261011 ZJH Q2c-T11：方案受口令保护时，方案名后面挂一枚「已保护」（会让路的 chip，不撑宽顶栏）；缺省藏着
     m_pProtectChip = new ElidedChip(this);
-    m_pProtectChip->setObjectName(QStringLiteral("chip"));
-    m_pProtectChip->setTextFormat(Qt::PlainText);
-    m_pProtectChip->setVisible(false);
-    pLayout->addWidget(m_pProtectChip, 0, Qt::AlignVCenter);
+    m_pProtectChip->setObjectName(QStringLiteral("chip"));     // 20261031 ZJH 对象名：样式表的胶囊外观
+    m_pProtectChip->setTextFormat(Qt::PlainText);              // 20261031 ZJH 按纯文本显示
+    m_pProtectChip->setVisible(false);  // 20261031 ZJH 缺省藏着，方案受保护时才露
+    pLayout->addWidget(m_pProtectChip, 0, Qt::AlignVCenter);   // 20261031 ZJH 摆在方案名后面
 
     // 20260914 ZJH M1-T2（D4）：换型下拉。**两态都在**——换型是生产时的动作（PLC 换型号、人工换批），
     // 不是调机才做的事；把它藏进调机态等于逼着操作员为了换个型号先进一次工程师界面。
@@ -94,32 +95,32 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 20261024 ZJH P2-a4「方案 ▾」（原型 v13 顶栏）：方案库里的方案 + 末尾「＋ 新建方案…」。选别的方案 = 换到它的第一份配方（RunWindow 确认后换）。
     // 同配方下拉的两道闸：不收键盘、吞掉未展开时的滚轮（换方案同样停线）
     m_pSolutionCombo = new QComboBox(this);
-    m_pSolutionCombo->setToolTip(tr("方案 = 工位 + 工具流程 + 相机 + 标定 + PLC：一个项目一份，调好就不动；另起一个项目才新建"));
+    m_pSolutionCombo->setToolTip(tr("方案 = 工位 + 工具流程 + 相机 + 标定 + PLC：一个项目一份，调好就不动；另起一个项目才新建"));  // 20261031 ZJH 悬停说明方案是什么、什么时候新建
     m_pSolutionCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);   // 20261024 ZJH 同配方下拉：按最少字数定宽、硬上限，不撑宽顶栏
-    m_pSolutionCombo->setMinimumContentsLength(8);
-    m_pSolutionCombo->setMaximumWidth(200);
+    m_pSolutionCombo->setMinimumContentsLength(8);         // 20261031 ZJH 最少按 8 个字定宽
+    m_pSolutionCombo->setMaximumWidth(200);                // 20261031 ZJH 硬上限 200 px
     m_pSolutionCombo->setPlaceholderText(tr("（没打开方案）"));   // 20261024 ZJH 没打开方案时不选任何一项（占位字承重：加项不自动选第 0 项）
     m_pSolutionCombo->setVisible(false);                          // 20261024 ZJH 方案库空不摆（setSolutions 给了才显示）
-    m_pSolutionCombo->setFocusPolicy(Qt::NoFocus);
-    m_pSolutionCombo->installEventFilter(this);
+    m_pSolutionCombo->setFocusPolicy(Qt::NoFocus);                // 20261031 ZJH 不收键盘（方向键 / 首字母换方案会停线）
+    m_pSolutionCombo->installEventFilter(this);                   // 20261031 ZJH 装事件过滤：吞掉未展开时的滚轮
     connect(m_pSolutionCombo, &QComboBox::activated, this, [this](int nIndex) {   // 20261024 ZJH 只由用户选择触发
         refillSolutionCombo();   // 20261024 ZJH 先拨回开着的那个（换不换由 RunWindow 定，换成了会重灌）
-        if (nIndex == m_lstSolutionLabels.size()) {
+        if (nIndex == m_lstSolutionLabels.size()) {               // 20261031 ZJH 选的是末尾那一项
             emit newSolutionClicked();   // 20261024 ZJH 末尾「＋ 新建方案…」
-            return;
+            return;                      // 20261031 ZJH 新建不算换方案
         }
         if (nIndex >= 0 && nIndex < m_lstSolutionLabels.size() && nIndex != m_nSolutionCur) emit solutionIndexSelected(nIndex);   // 20261024 ZJH 选了别的方案
     });
-    pLayout->addWidget(m_pSolutionCombo, 0, Qt::AlignVCenter);
+    pLayout->addWidget(m_pSolutionCombo, 0, Qt::AlignVCenter);             // 20261031 ZJH 方案下拉摆进顶栏
 
-    m_pRecipeCombo = new QComboBox(this);
+    m_pRecipeCombo = new QComboBox(this);  // 20261031 ZJH 配方下拉（换型）
     m_pRecipeCombo->setToolTip(tr("换型：选一份配方切过去（配方 = 一个尺寸一份参数、模板、测量框）"));   // 20261024 ZJH P2-a4 评审：有了「方案 ▾」，这里说配方
     // 20260914 ZJH 截图复核改的：缺省的 AdjustToContents 会让下拉宽到**最长的那一项**，方案库里有几个
     // bench_* 长名字，结果一个下拉吃掉顶栏三分之一，把右边的按钮挤出去。改成按"最少显示几个字"定宽、
     // 再加一道硬上限：下拉里选中项被截断没关系（展开时看得全，tooltip 也有），顶栏被挤乱才是真麻烦
     m_pRecipeCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    m_pRecipeCombo->setMinimumContentsLength(12);
-    m_pRecipeCombo->setMaximumWidth(240);
+    m_pRecipeCombo->setMinimumContentsLength(12);  // 20261031 ZJH 最少按 12 个字定宽
+    m_pRecipeCombo->setMaximumWidth(240);          // 20261031 ZJH 硬上限 240 px
     // 20261015 ZJH Q13b 评审 A-M3 / B-M10：当前方案不在方案库里时（下拉不选任何一项）显示的占位字——短，不撑宽顶栏。
     // 这行承重：有占位字时 QComboBox 往空表里加项不自动选第 0 项，setRecipes 靠它在「不在库」时保持不选；删了它「下拉显示乙、实际跑甲」就回来
     m_pRecipeCombo->setPlaceholderText(tr("（不在方案库）"));
@@ -133,16 +134,17 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 两道闸：① 这里让下拉不可能收到键盘（NoFocus）、并吞掉未展开时的滚轮；
     // ② RunWindow 收到 activated 后先弹确认窗（默认按钮是「取消」）
     m_pRecipeCombo->setFocusPolicy(Qt::NoFocus);   // 鼠标点开照样能选；展开的列表自己抢键盘，不受影响
-    m_pRecipeCombo->installEventFilter(this);
+    m_pRecipeCombo->installEventFilter(this);      // 20261031 ZJH 装事件过滤：吞掉未展开时的滚轮
+    // 20261031 ZJH 用户选了一项：末尾那项是新建配方，其余交给 RunWindow 换型
     connect(m_pRecipeCombo, &QComboBox::activated, this, [this](int nIndex) {
         if (nIndex == m_lstRecipeLabels.size()) {   // 20261024 ZJH P2-a4：末尾「＋ 新建配方…」——拨回开着的那份、交给 RunWindow 开框
-            refillRecipeCombo();
-            emit newRecipeClicked();
-            return;
+            refillRecipeCombo();                    // 20261031 ZJH 拨回开着的那份
+            emit newRecipeClicked();                // 20261031 ZJH 交给 RunWindow 开新建配方框
+            return;  // 20261031 ZJH 新建不算换型
         }
         emit recipeIndexSelected(nIndex);   // 20261024 ZJH 选了一份配方（RunWindow 确认后换；不换会拨回）
     });
-    pLayout->addWidget(m_pRecipeCombo, 0, Qt::AlignVCenter);
+    pLayout->addWidget(m_pRecipeCombo, 0, Qt::AlignVCenter);  // 20261031 ZJH 配方下拉摆进顶栏
 
     // 20260922 ZJH **配方管理入口**（用户 09-22：「主界面加载的流程没办法删除」）。
     // 摆在下拉**右边紧挨着**：它管的就是这个下拉里的东西，隔开放会让人找不到。
@@ -151,25 +153,25 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 可见性挂在 setEditEntriesVisible 上（调机态才露出）：增删配方是不可逆的配置变更，
     // 生产态操作员误点删掉一份，那个型号就再也生产不了了
     m_pBtnRecipeManage = new QPushButton(tr("配方…"), this);
-    m_pBtnRecipeManage->setToolTip(tr("配方管理：另存为新配方、重命名、删除"));
+    m_pBtnRecipeManage->setToolTip(tr("配方管理：另存为新配方、重命名、删除"));  // 20261031 ZJH 悬停说明能做什么
     m_pBtnRecipeManage->setObjectName(QStringLiteral("tbRecipeManage"));                 // 20261028 ZJH P3-c：只留图标后按对象名找
     makeIconOnly(m_pBtnRecipeManage, icons::kRecipeManage, tr("配方管理"));               // 20261028 ZJH P3-c（用户选原型 A）：配方管理只留图标
     m_pBtnRecipeManage->setVisible(false);   // 同下拉：没有方案库时不占地方，由 setRecipes + setEditEntriesVisible 决定
-    connect(m_pBtnRecipeManage, &QPushButton::clicked, this, &TopBar::recipeManageClicked);
-    pLayout->addWidget(m_pBtnRecipeManage, 0, Qt::AlignVCenter);
+    connect(m_pBtnRecipeManage, &QPushButton::clicked, this, &TopBar::recipeManageClicked);  // 20261031 ZJH 只报「点了」，权限闸在 RunWindow
+    pLayout->addWidget(m_pBtnRecipeManage, 0, Qt::AlignVCenter);                      // 20261031 ZJH 紧挨着配方下拉
     // 20261024 ZJH P2-a2：「新建方案…」——方案库空时占下拉与「配方…」的位置（那两个此时都藏着，顶栏不变宽）。
     // 开机没有方案时会自己弹「新建方案」框；点了「取消」靠它再开，不然这台机器上就没有路建方案
     m_pBtnNewSolution = new QPushButton(tr("新建方案…"), this);
     setTextIcon(m_pBtnNewSolution, icons::kAdd);   // 20261028 ZJH P3-c
-    m_pBtnNewSolution->setToolTip(tr("这台机器上还没有方案：定工位表（几个工位、检测还是对位、用哪几台相机）和第一个配方"));
+    m_pBtnNewSolution->setToolTip(tr("这台机器上还没有方案：定工位表（几个工位、检测还是对位、用哪几台相机）和第一个配方"));         // 20261031 ZJH 悬停说明新建方案要定什么
     m_pBtnNewSolution->setVisible(false);   // 20261024 ZJH RunWindow 接上方案库、且库是空的才露（syncRecipeManageVisible）
     connect(m_pBtnNewSolution, &QPushButton::clicked, this, &TopBar::newSolutionClicked);   // 20261024 ZJH 只报「点了」，闸与开框在 RunWindow
-    pLayout->addWidget(m_pBtnNewSolution, 0, Qt::AlignVCenter);
+    pLayout->addWidget(m_pBtnNewSolution, 0, Qt::AlignVCenter);  // 20261031 ZJH 摆在配方管理的位置（两者不会同时露）
 
-    m_pStationChip = new ElidedChip(this);
-    m_pStationChip->setObjectName(QStringLiteral("chip"));
+    m_pStationChip = new ElidedChip(this);          // 20261031 ZJH 工位 chip：「工位 · 触发模式」（会让路）
+    m_pStationChip->setObjectName(QStringLiteral("chip"));                // 20261031 ZJH 对象名：样式表的胶囊外观
     m_pStationChip->setTextFormat(Qt::PlainText);   // 20260907 ZJH 同上：工位名同样来自配方 JSON
-    pLayout->addWidget(m_pStationChip, 0, Qt::AlignVCenter);
+    pLayout->addWidget(m_pStationChip, 0, Qt::AlignVCenter);              // 20261031 ZJH 工位 chip 摆进顶栏
     pLayout->addWidget(makeTopBarSeparator(this), 0, Qt::AlignVCenter);   // 20261028 ZJH P3-c：方案一组到此
 
     // 20260914 ZJH M1-T1（D1：三窗口收敛为一主窗口）：「生产 / 调机」两段互斥开关。做法照抄下面
@@ -183,9 +185,9 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 系统设置对话框的按钮**撞名**，顶栏上同时出现两个「设置」。生产/调机是现场本来就在用的说法，
     // 没有歧义，也正好对上下面两句 tooltip 里的「生产态」「调机态」
     m_pBtnRunMode = new QPushButton(tr("生产"), this);
-    m_pBtnRunMode->setCheckable(true);
-    m_pBtnRunMode->setChecked(true);
-    m_pBtnRunMode->setToolTip(tr("生产态：只看不改，所有改参入口都不出现"));
+    m_pBtnRunMode->setCheckable(true);                        // 20261031 ZJH 两段式可按下
+    m_pBtnRunMode->setChecked(true);  // 20261031 ZJH 缺省是生产态
+    m_pBtnRunMode->setToolTip(tr("生产态：只看不改，所有改参入口都不出现"));     // 20261031 ZJH 悬停说明生产态只看不改
     setTextIcon(m_pBtnRunMode, icons::kModeRun);              // 20261028 ZJH P3-c：图标加字
     m_pBtnRunMode->setProperty("segment", QStringLiteral("first"));   // 20261028 ZJH P3-c：两段并成一组（左段只留左圆角）
     // 20261028 ZJH P3-c：两段装进一个间距 0 的小容器——挨在一起才像一个开关（原来隔 8 px，像两颗不相干的按钮）
@@ -196,40 +198,40 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     pModeLayout->addWidget(m_pBtnRunMode);                            // 20261028 ZJH 左段「生产」
     pLayout->addWidget(pModeGroup, 0, Qt::AlignVCenter);              // 20261028 ZJH 小容器摆进顶栏、竖直居中
 
-    m_pBtnSetupMode = new QPushButton(tr("调机"), this);
-    m_pBtnSetupMode->setCheckable(true);
-    m_pBtnSetupMode->setToolTip(tr("调机态：在工具面板上改参数、在工具流程里搭流程"));
+    m_pBtnSetupMode = new QPushButton(tr("调机"), this);                // 20261031 ZJH 「调机」段
+    m_pBtnSetupMode->setCheckable(true);  // 20261031 ZJH 两段式可按下
+    m_pBtnSetupMode->setToolTip(tr("调机态：在工具面板上改参数、在工具流程里搭流程"));       // 20261031 ZJH 悬停说明调机态能做什么
     setTextIcon(m_pBtnSetupMode, icons::kModeSetup);                  // 20261028 ZJH 图标加字（同「生产」）
     m_pBtnSetupMode->setProperty("segment", QStringLiteral("last"));  // 20261028 ZJH 右段只留右圆角
     pModeLayout->addWidget(m_pBtnSetupMode);   // 20261028 ZJH P3-c：进同一个小容器
 
-    m_pAppModeGroup = new QButtonGroup(this);
-    m_pAppModeGroup->setExclusive(true);
-    m_pAppModeGroup->addButton(m_pBtnRunMode);
-    m_pAppModeGroup->addButton(m_pBtnSetupMode);
+    m_pAppModeGroup = new QButtonGroup(this);  // 20261031 ZJH 两段互斥分组
+    m_pAppModeGroup->setExclusive(true);       // 20261031 ZJH 同一时刻只能按下一段
+    m_pAppModeGroup->addButton(m_pBtnRunMode);  // 20261031 ZJH 「生产」段入组
+    m_pAppModeGroup->addButton(m_pBtnSetupMode);  // 20261031 ZJH 「调机」段入组
     // 20260914 ZJH 订阅 buttonClicked 而不是 toggled，与「实时/单帧」同一条理由：buttonClicked 只由**用户
     // 亲手点击**触发，程序化 setChecked 不会走到它。这与 setAppMode() 里的 QSignalBlocker 是两条独立防线
     connect(m_pAppModeGroup, &QButtonGroup::buttonClicked, this, [this](QAbstractButton* pButton) {
-        const bool bSetup = (pButton == m_pBtnSetupMode);
-        refreshAppModeStyle();
-        emit appModeToggled(bSetup);
+        const bool bSetup = (pButton == m_pBtnSetupMode);  // 20261031 ZJH 点的是不是「调机」
+        refreshAppModeStyle();  // 20261031 ZJH 按下的那段换成主色
+        emit appModeToggled(bSetup);                       // 20261031 ZJH 报给 RunWindow，切态由它裁决
     });
     // 20261025 ZJH P2-b（设计 P2b-7）：「↶ 撤销」「↷ 重做」挨着「生产 / 调机」两段——调机每一步都能退回去（用户 10-22「点错了不能回退」）。
     // 缺省藏、灰：RunWindow 接上方案会话、进了调机态才露面，能不能按按会话给
     m_pBtnUndo = new QPushButton(this);
     m_pBtnUndo->setObjectName(QStringLiteral("tbUndo"));          // 20261028 ZJH P3-c：只留图标（原「↶ 撤销」），按对象名找
     makeIconOnly(m_pBtnUndo, icons::kUndo, tr("撤销"));             // 20261028 ZJH 只留图标，名字「撤销」进提示与无障碍名
-    m_pBtnUndo->setEnabled(false);
-    m_pBtnUndo->setVisible(false);
-    connect(m_pBtnUndo, &QPushButton::clicked, this, &TopBar::undoClicked);
-    pLayout->addWidget(m_pBtnUndo, 0, Qt::AlignVCenter);
+    m_pBtnUndo->setEnabled(false);  // 20261031 ZJH 缺省灰着（没有可撤的）
+    m_pBtnUndo->setVisible(false);  // 20261031 ZJH 缺省藏着（接上会话且调机态才露）
+    connect(m_pBtnUndo, &QPushButton::clicked, this, &TopBar::undoClicked);  // 20261031 ZJH 点了报撤销，撤哪一步由 RunWindow 定
+    pLayout->addWidget(m_pBtnUndo, 0, Qt::AlignVCenter);          // 20261031 ZJH 撤销摆在模式两段之后
     m_pBtnRedo = new QPushButton(this);                           // 20261028 ZJH 重做按钮（同撤销）
     m_pBtnRedo->setObjectName(QStringLiteral("tbRedo"));          // 20261028 ZJH P3-c：只留图标（原「↷ 重做」）
     makeIconOnly(m_pBtnRedo, icons::kRedo, tr("重做"));             // 20261028 ZJH 只留图标，名字「重做」进提示与无障碍名
-    m_pBtnRedo->setEnabled(false);
-    m_pBtnRedo->setVisible(false);
-    connect(m_pBtnRedo, &QPushButton::clicked, this, &TopBar::redoClicked);
-    pLayout->addWidget(m_pBtnRedo, 0, Qt::AlignVCenter);
+    m_pBtnRedo->setEnabled(false);  // 20261031 ZJH 缺省灰着
+    m_pBtnRedo->setVisible(false);  // 20261031 ZJH 缺省藏着
+    connect(m_pBtnRedo, &QPushButton::clicked, this, &TopBar::redoClicked);  // 20261031 ZJH 点了报重做
+    pLayout->addWidget(m_pBtnRedo, 0, Qt::AlignVCenter);                     // 20261031 ZJH 重做紧挨撤销
     setUndoState(false, QString(), false, QString());   // 20261025 ZJH 悬停文字先摆上
 
     // 20260907 ZJH 简报只给一处弹簧：左边这一组（产品名/方案名/工位）贴左，右边这一组（运行态起到主题按钮）贴右
@@ -242,14 +244,14 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 20261022 ZJH 界面 P1-b（docs/界面审核-2026-10-22.md）：报警徽标「⚠ 报警 N」——原来报警只在底栏闪 5 秒，出厂画面又没有报警面板，
     // 操作员确认不了、塔灯一直亮。摆在运行态左边（顶栏右组的最前面：最醒目），没有未确认报警时藏起
     m_pAlarmChip = new ElidedChip(this);
-    m_pAlarmChip->setObjectName(QStringLiteral("chip"));
+    m_pAlarmChip->setObjectName(QStringLiteral("chip"));  // 20261031 ZJH 对象名：样式表的胶囊外观
     m_pAlarmChip->setTextFormat(Qt::PlainText);   // 20261022 ZJH 纯文本（文字是程序拼的，防 AutoText 误判）
     m_pAlarmChip->setCursor(Qt::PointingHandCursor);   // 20261022 ZJH 能点
     m_pAlarmChip->installEventFilter(this);       // 20261022 ZJH 点它：RunWindow 切到右栏报警页（见 eventFilter）
     m_pAlarmChip->setVisible(false);              // 20261022 ZJH 缺省没有报警
 
-    m_pRunChip = new ElidedChip(this);
-    m_pRunChip->setObjectName(QStringLiteral("chip"));
+    m_pRunChip = new ElidedChip(this);         // 20261031 ZJH 运行态 chip（会让路）
+    m_pRunChip->setObjectName(QStringLiteral("chip"));  // 20261031 ZJH 对象名：样式表的胶囊外观
     m_pRunChip->installEventFilter(this);      // 20261015 ZJH Q13a-T5：点它弹产线菜单（接管 / 交还 / 复位 / 停机）
 
     // 20261028 ZJH P3-c（设计 §3）：相机来源 chip（「文件回放（不开相机）」、相机离线）与 SPC 判异提示挪到状态栏（StatusFooter），
@@ -262,7 +264,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnRun = new QPushButton(tr("启动"), this);
     m_pBtnRun->setObjectName(QStringLiteral("tbRun"));   // 20261028 ZJH 对象名（样式表、用例按它找）
     m_pBtnRun->setIconSize(QSize(16, 16));   // 20261028 ZJH P3-c：图标与语气随要发的命令换（refreshRunButtonLook）
-    connect(m_pBtnRun, &QPushButton::clicked, this, &TopBar::runToggleClicked);
+    connect(m_pBtnRun, &QPushButton::clicked, this, &TopBar::runToggleClicked);  // 20261031 ZJH 点了只报「点了」，启停由 RunWindow 裁决
 
     // 20261022 ZJH 界面 P1-d（docs/界面审核-2026-10-22.md）：「单次」——调试时每天点很多次，原来只能点开运行态 chip 再挑「运行一次」。
     // 设过产线显示才露面（没有运行时就没有「运行一次」这回事）；能不能按由 RunWindow 按 lineWidgetStateOf 给
@@ -270,7 +272,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     setTextIcon(m_pBtnSingle, icons::kSingle);   // 20261028 ZJH P3-c
     m_pBtnSingle->setEnabled(false);              // 20261022 ZJH 等 RunWindow 给状态
     m_pBtnSingle->setVisible(false);              // 20261022 ZJH 设过产线显示才露面（refreshSingleVisible）
-    connect(m_pBtnSingle, &QPushButton::clicked, this, &TopBar::singleRunClicked);
+    connect(m_pBtnSingle, &QPushButton::clicked, this, &TopBar::singleRunClicked);  // 20261031 ZJH 点了报「单次」，由 RunWindow 走运行一次
 
     // 20260914 ZJH 用户 09-14 反馈重做：原来是「实时/单帧」互斥两段（U1-c Task 2 那版），有两个毛病——
     // ① 占两个按钮位，而顶栏是最挤的地方；② 语义不清：用户读不出"实时"到底是"相机实时"还是"结果实时"。
@@ -284,6 +286,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 而不是"我按下去会怎样"；后者写进 tooltip
     m_pBtnViewMode = new QPushButton(this);
     m_pBtnViewMode->setIconSize(QSize(16, 16));   // 20261028 ZJH P3-c：图标随三态换（setViewMode）
+    // 20261031 ZJH 点了只喊一声，切成哪一态由 RunWindow 裁决后回调
     connect(m_pBtnViewMode, &QPushButton::clicked, this, [this] {
         // 20260914 ZJH 本类**不自己推进状态**：只喊一声"用户要下一态了"，真正切成哪一态、能不能切
         // （预览要抢相机，可能失败）由 RunWindow 裁决，再回头调 setViewMode 把按钮摆成结果的样子。
@@ -291,14 +294,14 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
         emit viewModeCycleClicked();
     });
 
-    m_pBtnNextFrame = new QPushButton(tr("下一帧"), this);
+    m_pBtnNextFrame = new QPushButton(tr("下一帧"), this);  // 20261031 ZJH 「下一帧」按钮
     setTextIcon(m_pBtnNextFrame, icons::kNextFrame);   // 20261028 ZJH P3-c
     m_pBtnNextFrame->setVisible(false);   // 20260907 ZJH 简报硬指标：缺省隐藏，只有单帧态才有意义
-    connect(m_pBtnNextFrame, &QPushButton::clicked, this, &TopBar::nextFrameClicked);
+    connect(m_pBtnNextFrame, &QPushButton::clicked, this, &TopBar::nextFrameClicked);  // 20261031 ZJH 点了报「下一帧」
 
-    m_pBtnEditFlow = new QPushButton(tr("编辑流程"), this);
+    m_pBtnEditFlow = new QPushButton(tr("编辑流程"), this);  // 20261031 ZJH 「编辑流程」按钮
     setTextIcon(m_pBtnEditFlow, icons::kEdit);   // 20261028 ZJH P3-c
-    connect(m_pBtnEditFlow, &QPushButton::clicked, this, &TopBar::editFlowClicked);
+    connect(m_pBtnEditFlow, &QPushButton::clicked, this, &TopBar::editFlowClicked);  // 20261031 ZJH 点了报「编辑流程」
 
     // 20260909 ZJH U1-d Task 6（设计 §5.3）：「模板设置」——为当前选中的节点开独立设置窗口（改模板/ROI/掩模，
     // 产线跑着也能改）。摆在「编辑流程」右边：两者是运行画面上仅有的两个"从看跳到改"的入口，挨着放才好找；
@@ -311,18 +314,18 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnUiEdit = new QPushButton(tr("界面"), this);
     setTextIcon(m_pBtnUiEdit, icons::kUiDesign);   // 20261028 ZJH P3-c：图标加字（用户选原型 A）
     m_pBtnUiEdit->setToolTip(tr("界面设计：从控件库拖控件进来、改位置大小与属性、加视图；改了就生效，随方案存"));   // 20261019 ZJH Q14a：打开调机态的界面设计页
-    connect(m_pBtnUiEdit, &QPushButton::clicked, this, &TopBar::uiEditClicked);
+    connect(m_pBtnUiEdit, &QPushButton::clicked, this, &TopBar::uiEditClicked);  // 20261031 ZJH 点了报「界面」，由 RunWindow 开界面设计页
     // 20260915 ZJH M5-T2：「标定」——为当前工位开标定向导（比例 / 九点 / 标定板）。摆在「界面」与「模板设置」之间：
     // 三者都是调机时"从看跳到改"的入口
     m_pBtnCalib = new QPushButton(tr("标定"), this);
     setTextIcon(m_pBtnCalib, icons::kCalib);   // 20261028 ZJH P3-c
-    m_pBtnCalib->setToolTip(tr("为当前工位做标定：比例 / 九点 / 标定板，五步向导"));
-    connect(m_pBtnCalib, &QPushButton::clicked, this, &TopBar::calibClicked);
+    m_pBtnCalib->setToolTip(tr("为当前工位做标定：比例 / 九点 / 标定板，五步向导"));  // 20261031 ZJH 悬停说明标定做什么
+    connect(m_pBtnCalib, &QPushButton::clicked, this, &TopBar::calibClicked);  // 20261031 ZJH 点了报「标定」
     // 20260929 ZJH M9 C4b：「设备」——看实时画面、调曝光增益与图幅、定每个工位用哪台相机怎么触发。同属调机入口，摆在「标定」之后
     m_pBtnDevice = new QPushButton(tr("设备"), this);
     setTextIcon(m_pBtnDevice, icons::kDevice);   // 20261028 ZJH P3-c
-    m_pBtnDevice->setToolTip(tr("相机：实时画面、曝光 / 增益 / 图幅；工位：每个工位用哪台相机、怎么触发"));
-    connect(m_pBtnDevice, &QPushButton::clicked, this, &TopBar::deviceClicked);
+    m_pBtnDevice->setToolTip(tr("相机：实时画面、曝光 / 增益 / 图幅；工位：每个工位用哪台相机、怎么触发"));  // 20261031 ZJH 悬停说明设备页能做什么
+    connect(m_pBtnDevice, &QPushButton::clicked, this, &TopBar::deviceClicked);  // 20261031 ZJH 点了报「设备」
     // 20261005 ZJH BV 对位 P1-6a：「对位」——BV 工位与平台、PLC 形态、品种补偿与精度、标定结果、导入 BV 配置、起停对位引擎。
     // 同属调机入口，摆在「设备」之后
     m_pBtnAlign = new QPushButton(tr("对位"), this);                                                        // 20261005 ZJH 按钮
@@ -330,34 +333,36 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnAlign->setToolTip(tr("BetterVision 对位：工位与平台、PLC 形态、品种补偿与精度、标定结果、导入 BV 配置、起停对位"));   // 20261005 ZJH 提示
     connect(m_pBtnAlign, &QPushButton::clicked, this, &TopBar::alignClicked);                               // 20261005 ZJH 点了就喊
 
-    m_pBtnNodeSetup = new QPushButton(tr("模板设置"), this);
+    m_pBtnNodeSetup = new QPushButton(tr("模板设置"), this);  // 20261031 ZJH 「模板设置」按钮
     setTextIcon(m_pBtnNodeSetup, icons::kTemplate);   // 20261028 ZJH P3-c
-    m_pBtnNodeSetup->setEnabled(false);
+    m_pBtnNodeSetup->setEnabled(false);               // 20261031 ZJH 缺省禁用：还没选中节点，不知道设置哪一个
     // 20260930 ZJH 调机界面改版 P2（用户 09-30「后期在运行生产界面要能直接改模板」）：这颗按钮两态都在，
     // 不再归 setEditEntriesVisible 管（见那里）。提示语把"产线跑着改"的后果说在前面
     m_pBtnNodeSetup->setToolTip(tr("为选中的节点打开模板设置：建模、ROI、掩模、判定。产线跑着也能改，改动当场生效，「取消」退回；要「改参数」权限"));
-    connect(m_pBtnNodeSetup, &QPushButton::clicked, this, &TopBar::nodeSetupClicked);
+    connect(m_pBtnNodeSetup, &QPushButton::clicked, this, &TopBar::nodeSetupClicked);  // 20261031 ZJH 点了报「模板设置」，RunWindow 补上工位与节点
     // 20261011 ZJH Q2c-T9：调机态子页「工作台 | 模板制作」（原型第 7 版 B 面顶上那排子页签的 Quartz 形态）。
     // 两颗互斥的可按下按钮，摆在「模板设置」原来的位置：调机态有模板制作页时它取代「模板设置」；缺省隐藏，组合根接了页面才露面
     m_pBtnPageWork = new QPushButton(tr("工作台"), this);
     setTextIcon(m_pBtnPageWork, icons::kWorkbench);   // 20261028 ZJH P3-c
-    m_pBtnPageWork->setCheckable(true);
-    m_pBtnPageWork->setChecked(true);
-    m_pBtnPageWork->setToolTip(tr("调机工作台：工具流程、工具库、工具工作区"));
-    m_pBtnPageTpl = new QPushButton(tr("模板制作"), this);
+    m_pBtnPageWork->setCheckable(true);               // 20261031 ZJH 可按下（两段互斥由 setSetupPage 拨）
+    m_pBtnPageWork->setChecked(true);                 // 20261031 ZJH 缺省在工作台
+    m_pBtnPageWork->setToolTip(tr("调机工作台：工具流程、工具库、工具工作区"));  // 20261031 ZJH 悬停说明工作台有什么
+    m_pBtnPageTpl = new QPushButton(tr("模板制作"), this);       // 20261031 ZJH 「模板制作」段
     setTextIcon(m_pBtnPageTpl, icons::kTemplate);   // 20261028 ZJH P3-c
-    m_pBtnPageTpl->setCheckable(true);
-    m_pBtnPageTpl->setToolTip(tr("模板制作：全方案要训练的模板一处做——改框、换图、训练后自动回测，通过才生效，留版本可撤回"));
+    m_pBtnPageTpl->setCheckable(true);              // 20261031 ZJH 可按下
+    m_pBtnPageTpl->setToolTip(tr("模板制作：全方案要训练的模板一处做——改框、换图、训练后自动回测，通过才生效，留版本可撤回"));  // 20261031 ZJH 悬停说明模板制作页做什么
+    // 20261031 ZJH 点「工作台」：先拨按下态，再报子页 0
     connect(m_pBtnPageWork, &QPushButton::clicked, this, [this] {
-        setSetupPage(0);
-        emit setupPageSelected(0);
+        setSetupPage(0);  // 20261031 ZJH 拨到工作台
+        emit setupPageSelected(0);  // 20261031 ZJH 报给 RunWindow
     });
+    // 20261031 ZJH 点「模板制作」：先拨按下态，再报子页 1
     connect(m_pBtnPageTpl, &QPushButton::clicked, this, [this] {
-        setSetupPage(1);
-        emit setupPageSelected(1);
+        setSetupPage(1);            // 20261031 ZJH 拨到模板制作
+        emit setupPageSelected(1);  // 20261031 ZJH 报给 RunWindow
     });
-    m_pBtnPageWork->setVisible(false);
-    m_pBtnPageTpl->setVisible(false);
+    m_pBtnPageWork->setVisible(false);  // 20261031 ZJH 缺省藏着，调机态且接了模板制作页才露
+    m_pBtnPageTpl->setVisible(false);   // 20261031 ZJH 缺省藏着
 
     // 20260907 ZJH 「主题」按钮点击只转发 themeToggleClicked，本类不认识 Theme::toggle()——Task 4 接线时决定
     // 点它到底调不调 Theme::instance().toggle()；本类只负责喊一声"有人点了"，符合裁定 7 的分层原则
@@ -370,26 +375,26 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pUserChip->setChipIcon(QString::fromLatin1(icons::kUser), IconTone::Dim);   // 20261028 ZJH 左边挂用户图标（次要色）
     m_pUserChip->setChipText(tr("操作员"));                    // 20261028 ZJH 缺省角色字（setUser 换成「角色 · 名字」）
     m_pUserChip->setObjectName(QStringLiteral("tbUser"));   // 20261028 ZJH 评审：按对象名找（用例看提示）；样式另给 #tbUser 与 #chip 同一套
-    m_pUserChip->setToolTip(tr("当前用户与角色。操作员只能切方案、看结果、确认报警；进调机要工程师或管理员登录"));
-    m_pBtnLogin = new QPushButton(tr("登录"), this);
+    m_pUserChip->setToolTip(tr("当前用户与角色。操作员只能切方案、看结果、确认报警；进调机要工程师或管理员登录"));       // 20261031 ZJH 悬停说明各角色能做什么
+    m_pBtnLogin = new QPushButton(tr("登录"), this);           // 20261031 ZJH 「登录 / 注销」按钮
     m_pBtnLogin->setObjectName(QStringLiteral("tbLogin"));   // 20261028 ZJH P3-c：只留图标，图标与名字随登录态换（setUser）
     makeIconOnly(m_pBtnLogin, icons::kLogin, tr("登录"));      // 20261028 ZJH 只留图标；缺省是「登录」，登录后 setUser 换成「注销」
-    connect(m_pBtnLogin, &QPushButton::clicked, this, &TopBar::loginClicked);
-    m_pBtnSettings = new QPushButton(tr("系统设置"), this);
+    connect(m_pBtnLogin, &QPushButton::clicked, this, &TopBar::loginClicked);  // 20261031 ZJH 点了报登录（已登录时由外层当注销处理）
+    m_pBtnSettings = new QPushButton(tr("系统设置"), this);                        // 20261031 ZJH 「系统设置」按钮
     // 20260927 ZJH ① 产品评审：原提示「启动后是否自动运行工位」早就只是其中一项，存储与存图、用户、日志、诊断包都在里面
     m_pBtnSettings->setToolTip(tr("系统设置：自动运行、存储与存图（记录库 / 存图条件 / 磁盘清理 / 导出）、用户、日志与诊断包"));
-    connect(m_pBtnSettings, &QPushButton::clicked, this, &TopBar::settingsClicked);
+    connect(m_pBtnSettings, &QPushButton::clicked, this, &TopBar::settingsClicked);  // 20261031 ZJH 点了报「系统设置」
     m_pBtnSettings->setObjectName(QStringLiteral("tbSettings"));  // 20261028 ZJH 对象名（用例按它找）
     makeIconOnly(m_pBtnSettings, icons::kSettings, tr("系统设置"));   // 20261028 ZJH P3-c：只留图标（提示里写全）
-    m_pBtnTheme = new QPushButton(this);
+    m_pBtnTheme = new QPushButton(this);          // 20261031 ZJH 主题按钮（只留图标，见主题图标刷新）
     m_pBtnTheme->setObjectName(QStringLiteral("tbTheme"));        // 20261028 ZJH 对象名（用例按它找）
     m_pBtnTheme->setToolTip(tr("切换深色 / 浅色主题"));   // 20261028 ZJH P3-c：原来只有 ☾ / ☀ 字形、没有提示（图标在 refreshThemeGlyph 里按当前主题换）
-    connect(m_pBtnTheme, &QPushButton::clicked, this, &TopBar::themeToggleClicked);
+    connect(m_pBtnTheme, &QPushButton::clicked, this, &TopBar::themeToggleClicked);  // 20261031 ZJH 点了报「主题」，深浅切换由外层做
     // 20260916 ZJH 用户要求：主窗口无标题栏、全屏，系统的关闭按钮没了，退出入口放顶栏最右。RunWindow 收到后先问一句再 close()，
     // 关窗自动存等收尾照旧走 closeEvent
     m_pBtnExit = new QPushButton(tr("退出"), this);
-    m_pBtnExit->setToolTip(tr("退出 Quartz（会先确认；方案改动按关窗规则自动保存）"));
-    connect(m_pBtnExit, &QPushButton::clicked, this, &TopBar::exitClicked);
+    m_pBtnExit->setToolTip(tr("退出 Quartz（会先确认；方案改动按关窗规则自动保存）"));      // 20261031 ZJH 悬停说明退出会先确认、会自动保存
+    connect(m_pBtnExit, &QPushButton::clicked, this, &TopBar::exitClicked);  // 20261031 ZJH 点了报「退出」，RunWindow 先问再关窗
     m_pBtnExit->setObjectName(QStringLiteral("tbExit"));              // 20261028 ZJH 对象名（用例按它找）
     makeIconOnly(m_pBtnExit, icons::kExit, tr("退出"), IconTone::Ng);   // 20261028 ZJH P3-c（审核 V9）：退出只留图标、红色（危险）
 
@@ -421,25 +426,26 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 20260907 ZJH 四处依赖令牌（或依赖令牌 kind）的展示——标题色、运行态圆点色、相机不 ok 时的红字、主题按钮的
     // ☾/☀ 字样——都不是纯 QSS 选择器能覆盖的（要么是局部富文本着色，要么文字内容本身随 kind 变），必须显式订阅
     // Theme::changed 主动刷新，否则深浅切换那一刻这四处会停在旧配色/旧文字上
+    // 20261031 ZJH 主题切换：重刷四处现算颜色或图标的展示
     connect(&Theme::instance(), &Theme::changed, this, [this] {
-        refreshTitleColor();
-        refreshRunChip();
-        refreshThemeGlyph();
+        refreshTitleColor();  // 20261031 ZJH 标题色
+        refreshRunChip();     // 20261031 ZJH 运行态 chip 的颜色与图标
+        refreshThemeGlyph();  // 20261031 ZJH 主题按钮的图标
         refreshAlarmChip();   // 20261022 ZJH 界面 P1-b：报警徽标的红 / 黄跟主题
     });
 
     // 20260907 ZJH 构造完立刻按当前令牌与缺省状态（m_bRunning=false、m_bCameraOk=true）刷一遍，不等外部第一次
     // setXxx 调用——否则窗口一显示出来，标题是没上色的默认字、主题按钮是空文字，直到第一条业务事件才会补上
     refreshTitleColor();
-    refreshRunChip();
-    refreshThemeGlyph();
+    refreshRunChip();         // 20261031 ZJH 运行态 chip 与启停按钮
+    refreshThemeGlyph();      // 20261031 ZJH 主题按钮的图标
     refreshViewModeStyle();   // 20260907 ZJH 缺省选中「实时」段也要立刻上 primary 色，不等第一次点击
 
     // 20261029 ZJH P3 终审修 F1：登记能收字的按钮。1 级 = 调机态页面入口与「编辑流程」「模板设置」（调机态最占宽的一批，先收）；
     // 2 级 = 其余字样固定的带字按钮。启停（启动 / 停止）与视图模式（实时 / 单帧 / 预览）字样会变、又是最常按的，不收
     for (QPushButton* pB : {m_pBtnPageWork, m_pBtnPageTpl, m_pBtnDevice, m_pBtnAlign, m_pBtnCalib, m_pBtnUiEdit, m_pBtnEditFlow, m_pBtnNodeSetup})
         addCollapsible(pB, 1);   // 20261029 ZJH 第 1 级
-    for (QPushButton* pB : {m_pBtnRunMode, m_pBtnSetupMode, m_pBtnSingle, m_pBtnNextFrame, m_pBtnNewSolution})
+    for (QPushButton* pB : {m_pBtnRunMode, m_pBtnSetupMode, m_pBtnSingle, m_pBtnNextFrame, m_pBtnNewSolution})  // 20261031 ZJH 字样固定的带字按钮
         addCollapsible(pB, 2);   // 20261029 ZJH 第 2 级
 }
 
@@ -455,6 +461,7 @@ void TopBar::addCollapsible(QPushButton* pBtn, int nStage) {
     m_vecCollapsible.push_back(c);   // 20261029 ZJH 登记
 }
 
+// 20261031 ZJH 收掉这一颗的字能省多少宽
 int TopBar::textSaving(const Collapsible& c) const {
     // 20261029 ZJH 字宽：QPushButton::sizeHint 带字时比只留图标多出的正好是这串字的宽（图标与字的间隔算在图标那头）
     const int nTextOnly = c.pBtn->fontMetrics().size(Qt::TextShowMnemonic, c.strName).width();
@@ -463,14 +470,15 @@ int TopBar::textSaving(const Collapsible& c) const {
     return nTextOnly;   // 20261029 ZJH 只量过一头：按字宽估（套了全局样式表时就是准的）
 }
 
+// 20261031 ZJH 全带字（会让路的条不短于舒适宽）时顶栏要的宽
 int TopBar::comfortWidth() const {
     const QLayout* pLay = layout();   // 20261029 ZJH 顶栏的横排
     if (!pLay) return 0;              // 20261029 ZJH 防御：没有布局
     const QMargins m = pLay->contentsMargins();   // 20261029 ZJH 左右边距
     int nW = m.left() + m.right();   // 20261029 ZJH 累计宽（从边距起）
     int nCount = 0;                  // 20261029 ZJH 露面的项数（算间隔用）
-    for (int i = 0; i < pLay->count(); ++i) {
-        QLayoutItem* pItem = pLay->itemAt(i);
+    for (int i = 0; i < pLay->count(); ++i) {       // 20261031 ZJH 逐项累计
+        QLayoutItem* pItem = pLay->itemAt(i);       // 20261031 ZJH 这一项
         if (!pItem || pItem->isEmpty()) continue;   // 20261029 ZJH 藏着的部件、弹簧都不占宽
         int nItemW = pItem->minimumSize().width();  // 20261029 ZJH 这一项最窄能到多少
         // 20261029 ZJH 会让路的条：不让到 kChipComfortPx 以下（本来就比它短的按本来的宽）——先收按钮上的字，再让条省略
@@ -481,6 +489,7 @@ int TopBar::comfortWidth() const {
     return nW + pLay->spacing() * qMax(0, nCount - 1);   // 20261029 ZJH 加上项与项之间的间隔
 }
 
+// 20261031 ZJH 按此刻的宽度选收字级别，级别变了才换字
 void TopBar::updateCompact() {
     if (m_bApplyingCompact || !layout()) return;   // 20261029 ZJH 换字引起的重排不重选；没有布局不管
     // 20261029 ZJH 先记下各按钮此刻那一头的实测宽（带字的记带字宽、收了字的记图标宽）——之后放字 / 收字用实测，不靠估，不会来回跳
@@ -491,24 +500,25 @@ void TopBar::updateCompact() {
     }
     // 20261029 ZJH 全带字时要的宽 = 此刻要的宽 + 已经收掉的那些（露面的）字宽——与此刻在第几级无关，所以选出来的级别不会来回跳
     int nFull = comfortWidth();
-    for (const Collapsible& c : m_vecCollapsible) {
+    for (const Collapsible& c : m_vecCollapsible) {  // 20261031 ZJH 逐颗已登记的按钮
         if (c.nStage <= m_nCompact && c.pBtn->isVisibleTo(this)) nFull += textSaving(c);   // 20261029 ZJH 已收的加回去
     }
     // 20261029 ZJH 从 0 级起往上收，收到放得下（或收满）为止
     int nLevel = 0;   // 20261029 ZJH 选中的级别
     int nNeed = nFull;   // 20261029 ZJH 这一级要的宽
-    while (nNeed > width() && nLevel < kMaxCompact) {
+    while (nNeed > width() && nLevel < kMaxCompact) {  // 20261031 ZJH 还放不下且没收满就再收一级
         ++nLevel;   // 20261029 ZJH 再收一级
-        for (const Collapsible& c : m_vecCollapsible) {
+        for (const Collapsible& c : m_vecCollapsible) {  // 20261031 ZJH 逐颗看是不是这一级收
             if (c.nStage == nLevel && c.pBtn->isVisibleTo(this)) nNeed -= textSaving(c);   // 20261029 ZJH 这一级收掉的字宽
         }
     }
     if (nLevel != m_nCompact) applyCompact(nLevel);   // 20261029 ZJH 级别变了才换字
 }
 
+// 20261031 ZJH 按级别给各颗按钮写字或收字
 void TopBar::applyCompact(int nLevel) {
     m_bApplyingCompact = true;   // 20261029 ZJH 换字期间不重选（setText 会排一次重排）
-    for (const Collapsible& c : m_vecCollapsible) {
+    for (const Collapsible& c : m_vecCollapsible) {  // 20261031 ZJH 逐颗已登记的按钮
         const QString strWant = c.nStage <= nLevel ? QString() : c.strName;   // 20261029 ZJH 这一级收它就不写字
         if (c.pBtn->text() != strWant) c.pBtn->setText(strWant);              // 20261029 ZJH 变了才写
     }
@@ -516,80 +526,90 @@ void TopBar::applyCompact(int nLevel) {
     m_bApplyingCompact = false;   // 20261029 ZJH 换完
 }
 
+// 20261031 ZJH 顶栏能让到的最窄：各条省略到最短、能收的字全收
 QSize TopBar::minimumSizeHint() const {
     QSize sz = QWidget::minimumSizeHint();   // 20261029 ZJH 此刻这一级的布局最小值（会让路的条按最短算）
     int nSave = 0;                           // 20261029 ZJH 还能收掉的字宽
-    for (const Collapsible& c : m_vecCollapsible) {
+    for (const Collapsible& c : m_vecCollapsible) {  // 20261031 ZJH 逐颗已登记的按钮
         if (c.nStage > m_nCompact && c.pBtn->isVisibleTo(this)) nSave += textSaving(c);   // 20261029 ZJH 露面、还带着字的
     }
     sz.setWidth(qMax(0, sz.width() - nSave));   // 20261029 ZJH 全收之后的宽
     return sz;   // 20261029 ZJH 交回顶栏能让到的最窄
 }
 
+// 20261031 ZJH 事件入口：布局重算后重选收字级别
 bool TopBar::event(QEvent* pEvent) {
     const bool bHandled = QWidget::event(pEvent);   // 20261029 ZJH 先照常处理（LayoutRequest 到这里时布局已重算）
     if (pEvent->type() == QEvent::LayoutRequest) updateCompact();   // 20261029 ZJH 按钮显隐 / 条换字之后重选级别
     return bHandled;   // 20261029 ZJH 交回基类的处理结果
 }
 
+// 20261031 ZJH 宽度变了：重选收字级别
 void TopBar::resizeEvent(QResizeEvent* pEvent) {
     QWidget::resizeEvent(pEvent);   // 20261029 ZJH 先照常处理
     updateCompact();                // 20261029 ZJH 宽度变了重选级别
 }
 
+// 20261031 ZJH 版本 chip 上的字
 void TopBar::setVersionText(const QString& strText) {
-    m_pBtnVersion->setText(strText);
+    m_pBtnVersion->setText(strText);  // 20261031 ZJH 写上版本字
 }
 
+// 20261031 ZJH 用户 chip 写「角色 · 名字」，登录按钮的图标与名字随登录态换
 void TopBar::setUser(const QString& strName, const QString& strRole, bool bLoggedIn) {
     m_pUserChip->setChipText(bLoggedIn ? QStringLiteral("%1 · %2").arg(strRole, strName) : strRole);   // 20261028 ZJH P3-c：ElidedChip 走 setChipText
     // 20261028 ZJH 评审 P3-bcd 重要 5：setChipText 会把全文挂成提示——排在它之后重设说明（同 setSolutionName 的手法）
     m_pUserChip->setToolTip(tr("当前用户与角色。操作员只能切方案、看结果、确认报警；进调机要工程师或管理员登录"));
     // 20261028 ZJH P3-c：登录 / 注销只留图标，名字进提示与无障碍名（原来按钮上写字）
-    const QString strLoginName = bLoggedIn ? tr("注销") : tr("登录");
+    const QString strLoginName = bLoggedIn ? tr("注销") : tr("登录");  // 20261031 ZJH 按钮名字：已登录是注销，否则是登录
     m_pBtnLogin->setIcon(themedIcon(QString::fromLatin1(bLoggedIn ? icons::kLogout : icons::kLogin)));   // 20261028 ZJH 图标随登录态换：已登录 = 注销、没登录 = 登录
     m_pBtnLogin->setToolTip(strLoginName);   // 20261028 ZJH 名字进提示
     m_pBtnLogin->setAccessibleName(strLoginName);   // 20261028 ZJH 名字进无障碍名（读屏、用例按它找）
 }
 
+// 20261031 ZJH 方案名 chip 与悬停明细，配方下拉里有同名项就选中它
 void TopBar::setSolutionName(const QString& strName, const QString& strTooltip) {
-    m_pSolutionChip->setChipText(strName);
+    m_pSolutionChip->setChipText(strName);     // 20261031 ZJH 方案名，窄了省略
     // 20260920 ZJH 这一句必须排在 setChipText **之后**：ElidedChip 会把全文挂成 tooltip（被省略后
     // 那是唯一能读到全文的地方），而方案 chip 的 tooltip 另有用处（插件加载明细），以这一句为准
     m_pSolutionChip->setToolTip(strTooltip);   // 20260907 ZJH U1-a Task 4：空串等价于清空 tooltip（QLabel 的既有行为），不需要额外判断
     // 20260914 ZJH M1-T2：方案名变了（换型换过来的），下拉也要跟上。若表里恰好有同名的一项就选中它——
     // 不用 setCurrentText（那会在找不到时把一个不在表里的字塞进去，看上去像是多了一份方案）
     if (m_pRecipeCombo) {
-        const int nIdx = m_pRecipeCombo->findText(strName);
-        if (nIdx >= 0) {
+        const int nIdx = m_pRecipeCombo->findText(strName);  // 20261031 ZJH 按方案名找配方下拉里的项
+        if (nIdx >= 0) {  // 20261031 ZJH 找到才选
             const QSignalBlocker block(m_pRecipeCombo);   // 程序化同步不当成用户换型
-            m_pRecipeCombo->setCurrentIndex(nIdx);
+            m_pRecipeCombo->setCurrentIndex(nIdx);        // 20261031 ZJH 选中同名那一项
         }
     }
 }
 
+// 20261031 ZJH 「已保护」小标签：受保护才露，悬停说本次有没有解过锁
 void TopBar::setProtectedMark(bool bProtected, bool bUnlocked) {
-    if (!m_pProtectChip) return;
-    m_pProtectChip->setVisible(bProtected);
-    if (!bProtected) return;
-    m_pProtectChip->setChipText(tr("（已保护）"));
+    if (!m_pProtectChip) return;  // 20261031 ZJH 小标签还没建：不动
+    m_pProtectChip->setVisible(bProtected);  // 20261031 ZJH 受保护才露面
+    if (!bProtected) return;                 // 20261031 ZJH 不受保护：藏起即可
+    m_pProtectChip->setChipText(tr("（已保护）"));  // 20261031 ZJH 小标签文字
     // 20261011 ZJH 提示写在 setChipText 之后（ElidedChip 会把全文挂成提示）
     m_pProtectChip->setToolTip(bUnlocked ? tr("方案受口令保护；本次已输过口令，可以调机、改模板（换人、换到别的锁后要重输）")
                                          : tr("方案受口令保护：进调机态、改模板、生产态开模板设置、配方对比要先输口令"));
 }
 
+// 20261031 ZJH 「已保护」小标签此刻的文字，藏着交回空
 QString TopBar::protectedMarkText() const {
-    return (m_pProtectChip && !m_pProtectChip->isHidden()) ? m_pProtectChip->chipText() : QString();
+    return (m_pProtectChip && !m_pProtectChip->isHidden()) ? m_pProtectChip->chipText() : QString();  // 20261031 ZJH 露着才交文字
 }
 
+// 20261031 ZJH 工位 chip 写「工位 · 触发模式」
 void TopBar::setStation(const QString& strStation, const QString& strTriggerMode) {
-    m_pStationChip->setChipText(QStringLiteral("%1 · %2").arg(strStation, strTriggerMode));
+    m_pStationChip->setChipText(QStringLiteral("%1 · %2").arg(strStation, strTriggerMode));  // 20261031 ZJH 窄了省略
 }
 
+// 20261031 ZJH 按产线运行时的状态摆运行态 chip 与启停按钮
 void TopBar::setLineView(const LineViewState& view) {
     m_lineView = view;          // 20261015 ZJH 记下（换主题时 refreshRunChip 重摆要用）
     m_bHasLineView = true;      // 20261015 ZJH 之后按它摆
-    refreshRunChip();
+    refreshRunChip();           // 20261031 ZJH 重摆运行态 chip 与启停按钮
     refreshSingleVisible();     // 20261022 ZJH 界面 P1-d：有了产线显示，「单次」露面
 }
 
@@ -601,6 +621,7 @@ void TopBar::setSingleRunState(bool bEnabled, const QString& strTip) {
 
 // 20261022 ZJH 界面 P1-d：有启停能力且设过产线显示才露面
 void TopBar::refreshSingleVisible() {
+    // 20261031 ZJH 「单次」露面：有启停能力且设过产线显示
     m_pBtnSingle->setVisible(m_bRunAvail && m_bHasLineView);
 }
 
@@ -609,58 +630,66 @@ void TopBar::setAlarmState(int nUnacked, bool bError) {
     if (m_nAlarmCount == nUnacked && m_bAlarmError == bError) return;   // 20261022 ZJH 没变：不重摆
     m_nAlarmCount = nUnacked;   // 20261022 ZJH 未确认条数
     m_bAlarmError = bError;     // 20261022 ZJH 有没有错误级
+    // 20261031 ZJH 按新条数与级别重摆徽标
     refreshAlarmChip();
 }
 
+// 20261031 ZJH 报警徽标此刻的文字
 QString TopBar::alarmChipText() const {
     return m_pAlarmChip->isVisibleTo(this) ? m_pAlarmChip->chipText() : QString();   // 20261022 ZJH 藏着交回空（相对顶栏判：顶栏自己没显示也照算）
 }
 
+// 20261031 ZJH 报警徽标部件（RunWindow 按它定位弹菜单）
 QWidget* TopBar::alarmChipWidget() const {
-    return m_pAlarmChip;
+    return m_pAlarmChip;  // 20261031 ZJH 交回徽标部件
 }
 
+// 20261031 ZJH 按未确认条数与级别摆报警徽标
 void TopBar::refreshAlarmChip() {
     if (m_nAlarmCount <= 0) {             // 20261022 ZJH 没有未确认报警：藏起
-        m_pAlarmChip->setVisible(false);
-        return;
+        m_pAlarmChip->setVisible(false);  // 20261031 ZJH 藏起
+        return;  // 20261031 ZJH 不再往下摆
     }
-    const ThemeTokens& t = Theme::instance().tokens();
+    const ThemeTokens& t = Theme::instance().tokens();  // 20261031 ZJH 颜色取主题令牌
     // 20261022 ZJH 错误级红、只有警告黄（与报警面板行色同一套文字色令牌）；本地样式表只追加 color（#chip 的其余属性照旧级联）
     // 20261028 ZJH P3-c（原型 A）：错误级整块红底白字（顶栏右半边最醒目的一块）；只有警告时琥珀字 + 琥珀描边。⚠ 字形换成图标
     if (m_bAlarmError) {
         // 20261028 ZJH 错误级：整块 NG 色底、彩底白字、加粗
         m_pAlarmChip->setStyleSheet(QStringLiteral("color: %1; background-color: %2; border-color: %2; font-weight: bold;").arg(t.colorOnAccent.name(), t.colorNg.name()));
         m_pAlarmChip->setChipIcon(QString::fromLatin1(icons::kAlarm), IconTone::OnAccent);   // 20261028 ZJH 图标也取彩底白
-    } else {
+    } else {  // 20261031 ZJH 只有警告级
         // 20261028 ZJH 只有警告：警示字色 + 同色描边、加粗
         m_pAlarmChip->setStyleSheet(QStringLiteral("color: %1; border-color: %1; font-weight: bold;").arg(t.colorWarnText.name()));
         m_pAlarmChip->setChipIcon(QString::fromLatin1(icons::kAlarm), IconTone::Warn);       // 20261028 ZJH 图标取警示色
     }
     m_pAlarmChip->setChipText(tr("报警 %1").arg(m_nAlarmCount));   // 20261022 ZJH 「报警 3」（20261028 ZJH P3-c：去掉 ⚠，图标在左）
     m_pAlarmChip->setToolTip(tr("%1 条报警没确认：点这里查看并确认").arg(m_nAlarmCount));   // 20261022 ZJH 排在 setChipText 之后（它会挂自己的 tooltip）
-    m_pAlarmChip->setVisible(true);
+    m_pAlarmChip->setVisible(true);  // 20261031 ZJH 露出来
 }
 
+// 20261031 ZJH 运行态 chip 此刻的全文
 QString TopBar::runChipText() const {
     return m_pRunChip->chipText();   // 20261015 ZJH 全文（没被省略的那一份）
 }
 
+// 20261031 ZJH 运行态 chip 部件（RunWindow 按它定位弹菜单）
 QWidget* TopBar::runChipWidget() const {
-    return m_pRunChip;
+    return m_pRunChip;  // 20261031 ZJH 交回 chip 部件
 }
 
+// 20261031 ZJH 设运行态（没接产线显示时用），同步 chip 与启停按钮
 void TopBar::setRunning(bool bRunning) {
-    m_bRunning = bRunning;
+    m_bRunning = bRunning;  // 20261031 ZJH 记下运行态
     refreshRunChip();   // 20260907 ZJH 同一个布尔驱动两处：运行态 chip 的圆点/文字，与「启动/停止」按钮的文字——单一数据源，不会两处说法不一致
 }
 
+// 20261031 ZJH 有没有启停能力：没有就把启停按钮与运行态 chip 一起藏起
 void TopBar::setRunControlAvailable(bool bAvailable) {
     // 20260907 ZJH 隐藏而不是禁用：简报原话"隐藏启动按钮"——这不是"暂时不能点"的禁用态，是"这个场景压根不该有这个动作"
     // （比如某些只读查看器场景），禁用态的灰按钮反而会让人以为点了会有反应、只是暂时不给点
     m_pBtnRun->setVisible(bAvailable);
     m_bRunAvail = bAvailable;   // 20261022 ZJH 界面 P1-d：「单次」与启停按钮同显隐
-    refreshSingleVisible();
+    refreshSingleVisible();     // 20261031 ZJH 「单次」跟着重算显隐
     // 20260907 ZJH 评审修复轮 1 M6：运行态 chip 跟着一起隐藏——没有启停能力时 m_bRunning 永远停在构造时的
     // 缺省值 false（RunWindow::setRunControl 只在三个回调齐全时才调 setRunning），chip 会一直显示「已停止」，
     // 那是一句关于"当前有没有在跑"的断言，但压根没有装配器在背后驱动这套状态，这句断言无从谈起真假；索性
@@ -668,13 +697,14 @@ void TopBar::setRunControlAvailable(bool bAvailable) {
     m_pRunChip->setVisible(bAvailable);
 }
 
+// 20261031 ZJH 把三态按钮摆成某一态的样子（只摆外观，不发信号）
 void TopBar::setViewMode(StepGate::Mode mode) {
     // 20260914 ZJH 用户 09-14 反馈重做：一个按钮轮换三态。按钮上写的是**当前是什么态**——现场随时有人
     // 接手操作，他第一眼要回答的是"现在是什么情况"，而不是"我按下去会怎样"；后者写进 tooltip。
     // 本方法**只摆外观**，不发信号：状态由 RunWindow 裁决之后回头调它（预览要抢相机、可能切不成，
     // 所以"按了"与"切成了"必须分开）
     m_pBtnViewMode->setText(viewModeLabel(mode));
-    m_pBtnViewMode->setToolTip(viewModeHint(mode));
+    m_pBtnViewMode->setToolTip(viewModeHint(mode));  // 20261031 ZJH 悬停写当前态与按下去会变成什么
     // 20261028 ZJH P3-c：图标随态换——实时 = 胶片（画面在走）、单帧 = 暂停、预览 = 眼睛（只看不检）
     const char* szViewIcon = (mode == StepGate::Mode::Step) ? icons::kPause : (mode == StepGate::Mode::Preview ? icons::kView : icons::kLive);
     // 20261028 ZJH 评审 P3-bcd 重要 3：图标色跟按钮语气走——实时普通按钮正文色、单帧主色底白、预览琥珀底深色（原来预览也白，压琥珀约 2:1）
@@ -683,55 +713,61 @@ void TopBar::setViewMode(StepGate::Mode mode) {
     // 20260907 ZJH 「下一帧」按钮：单帧态才有意义显示，其余态整个藏起来——不是禁用，同
     // setRunControlAvailable 隐藏启动按钮那处注释同一条道理，实时/预览态"下一帧"这个动作压根不该存在
     m_pBtnNextFrame->setVisible(mode == StepGate::Mode::Step);
-    m_viewMode = mode;
-    refreshViewModeStyle();
+    m_viewMode = mode;  // 20261031 ZJH 记下当前态
+    refreshViewModeStyle();  // 20261031 ZJH 非常态高亮
 }
 
+// 20261031 ZJH 三态按钮上的字：当前是什么态
 QString TopBar::viewModeLabel(StepGate::Mode mode) {
-    switch (mode) {
-    case StepGate::Mode::Live:    return tr("实时");
-    case StepGate::Mode::Step:    return tr("单帧");
-    case StepGate::Mode::Preview: return tr("预览");
+    switch (mode) {  // 20261031 ZJH 按态取字
+    case StepGate::Mode::Live:    return tr("实时");  // 20261031 ZJH 实时
+    case StepGate::Mode::Step:    return tr("单帧");  // 20261031 ZJH 单帧
+    case StepGate::Mode::Preview: return tr("预览");  // 20261031 ZJH 预览
     }
     return tr("实时");   // 20260914 ZJH 堵 /W4 C4715，不用 default（新增枚举值仍要报警告）
 }
 
+// 20261031 ZJH 三态按钮的悬停说明：当前态与按下去变成什么
 QString TopBar::viewModeHint(StepGate::Mode mode) {
     // 20260914 ZJH 每句话都写清**当前态是什么**加**按下去变成什么**。预览那一句必须把代价说出来：
     // 相机被从检测链上抢走、产线不出结果——那是会停产的动作，不能只写"自由出图"就完了
     switch (mode) {
-    case StepGate::Mode::Live:
-        return tr("实时：每检测一次就刷新画面\n点一下 → 单帧（停在当前这一帧）");
-    case StepGate::Mode::Step:
-        return tr("单帧：停在当前这一帧，按「下一帧」前进一条\n点一下 → 预览（相机自由出图，期间不检测）");
-    case StepGate::Mode::Preview:
-        return tr("预览：相机脱离触发自由出图，期间不做检测、产线不出结果\n点一下 → 回到实时");
+    case StepGate::Mode::Live:  // 20261031 ZJH 实时态
+        return tr("实时：每检测一次就刷新画面\n点一下 → 单帧（停在当前这一帧）");  // 20261031 ZJH 说明实时，并预告下一态是单帧
+    case StepGate::Mode::Step:  // 20261031 ZJH 单帧态
+        return tr("单帧：停在当前这一帧，按「下一帧」前进一条\n点一下 → 预览（相机自由出图，期间不检测）");  // 20261031 ZJH 说明单帧，并预告下一态是预览
+    case StepGate::Mode::Preview:                       // 20261031 ZJH 预览态
+        return tr("预览：相机脱离触发自由出图，期间不做检测、产线不出结果\n点一下 → 回到实时");        // 20261031 ZJH 说明预览的代价，并预告回到实时
     }
-    return QString();
+    return QString();  // 20261031 ZJH 新增枚举值没写说明时为空
 }
 
+// 20261031 ZJH 「下一帧」能不能按
 void TopBar::setNextFrameEnabled(bool bEnabled) {
-    m_pBtnNextFrame->setEnabled(bEnabled);
+    m_pBtnNextFrame->setEnabled(bEnabled);  // 20261031 ZJH 写入可用性
 }
 
+// 20261031 ZJH 「模板设置」能不能按（只翻可用性，不藏）
 void TopBar::setNodeSetupEnabled(bool bEnabled) {
     // 20260909 ZJH U1-d Task 6：只翻可用性，不动可见性——理由见头文件声明处（"没选中节点"是暂时不能点，
     // 不是这个动作不存在）。产线运行中同样可点：设置窗口用的是自己的静态工作图，与产线跑不跑无关（设计 §5.3）
     m_pBtnNodeSetup->setEnabled(bEnabled);
 }
 
+// 20261031 ZJH 标题色：只追加字色一条，其余属性仍吃全局样式表
 void TopBar::refreshTitleColor() {
     // 20260907 ZJH QSS 的 QLabel#title 规则已经给了 font-weight/font-size，这里本地样式表只追加 color 一条属性；
     // Qt 样式表按属性级联，widget 自己的样式表对同名属性优先级最高，未覆盖的属性仍然吃 app 级样式表——
     // 不会因为本地设了 color 就把 #title 规则的字号/加粗一并冲掉
     const ThemeTokens& t = Theme::instance().tokens();
-    m_pTitle->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorAccent.name()));
+    m_pTitle->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorAccent.name()));  // 20261031 ZJH 标题用强调色
 }
 
+// 20261031 ZJH 运行态 chip 与启停按钮：设过产线显示按它摆，否则按运行布尔摆
 void TopBar::refreshRunChip() {
     // 20261015 ZJH Q13a-T5：设过产线显示就照它摆——圆点按色调上色，文字带控制方后缀；启停按钮的字样 / 可用 / 提示也照它
     if (m_bHasLineView) {
-        const ThemeTokens& tk = Theme::instance().tokens();
+        const ThemeTokens& tk = Theme::instance().tokens();  // 20261031 ZJH 颜色取主题令牌
         QString strColor;                                                                    // 20261015 ZJH 停着：不设（沿用 #chip 的次文字色）
         if (m_lineView.eTone == LineTone::Good) strColor = tk.colorOkText.name();            // 20261015 ZJH 运行中：绿
         else if (m_lineView.eTone == LineTone::Bad) strColor = tk.colorNgText.name();        // 20261015 ZJH 出错：红
@@ -753,15 +789,15 @@ void TopBar::refreshRunChip() {
         m_pRunChip->setToolTip(m_lineView.strTooltip);                             // 20261015 ZJH 全文（排在 setChipText 之后：它会挂自己的 tooltip）
         m_pRunChip->setCursor(Qt::PointingHandCursor);                             // 20261015 ZJH 能点（弹菜单）
         m_pBtnRun->setText(m_lineView.strButton);                                  // 20261015 ZJH 启动 / 停止 / 复位
-        m_pBtnRun->setEnabled(m_lineView.bButtonEnabled);
-        m_pBtnRun->setToolTip(m_lineView.strButtonTip);
+        m_pBtnRun->setEnabled(m_lineView.bButtonEnabled);  // 20261031 ZJH 能不能按
+        m_pBtnRun->setToolTip(m_lineView.strButtonTip);    // 20261031 ZJH 悬停写为什么
         refreshRunButtonLook(m_lineView.eButtonCmd);                               // 20261028 ZJH P3-c：图标与语气跟着要发的命令
-        return;
+        return;  // 20261031 ZJH 产线显示这一支摆完
     }
     // 20260907 ZJH 只有圆点字符局部上色（简报原话"圆点字符颜色"），圆点后面的文字沿用 #chip 的默认次文字色——
     // 富文本 span 只包住圆点这一个字符，label 的其余文字走 QLabel 自身颜色（即 QSS #chip 的 color）
     const ThemeTokens& t = Theme::instance().tokens();
-    const QString strLabel = m_bRunning ? tr("运行中") : tr("已停止");
+    const QString strLabel = m_bRunning ? tr("运行中") : tr("已停止");  // 20261031 ZJH 停着与在跑的两种字
     // 20261015 ZJH Q13a 评审 B-I7：ElidedChip 只认纯文字——在跑整段绿，停着沿用 #chip 的次文字色
     m_pRunChip->setStyleSheet(m_bRunning ? QStringLiteral("color: %1;").arg(t.colorOkText.name()) : QString());
     // 20261028 ZJH P3-z（设计 §2）：● / ○ 字换成左边的状态图标（在跑 circle-dot 绿、停着 circle 次要色），与接了产线视图时同一套
@@ -784,6 +820,7 @@ void TopBar::refreshRunButtonLook(vision::LineCommand eCmd) {
     m_pBtnRun->setIcon(themedIcon(QString::fromLatin1(szIcon), (bGo || bStop) ? IconTone::OnAccent : IconTone::Text));   // 20261028 ZJH 图标：实心底上取彩底白，普通按钮取正文色
 }
 
+// 20261031 ZJH 主题按钮的图标：月亮是当前深色，太阳是当前浅色
 void TopBar::refreshThemeGlyph() {
     // 20260907 ZJH 文字含义是"点了会切到哪种主题"还是"当前是哪种主题"，简报没有明说是哪一种；这里选"当前主题"
     // 的图形隐喻（月亮=当前深色、太阳=当前浅色，与很多系统的主题图标语义一致），随 Theme::changed 保持同步，
@@ -793,19 +830,21 @@ void TopBar::refreshThemeGlyph() {
     makeIconOnly(m_pBtnTheme, t.kind == ThemeKind::Dark ? icons::kThemeDark : icons::kThemeLight, tr("切换深色 / 浅色主题"));
 }
 
+// 20261031 ZJH 记下配方表与当前项，重灌配方下拉
 void TopBar::setRecipes(const QStringList& lstLabels, int nCurrentIndex) {
     m_lstRecipeLabels = lstLabels;     // 20261024 ZJH P2-a4：记下（切态 / 开关「＋ 新建配方…」时按它重灌）
-    m_nRecipeCur = nCurrentIndex;
-    refillRecipeCombo();
+    m_nRecipeCur = nCurrentIndex;      // 20261031 ZJH 当前开着的配方下标（-1 = 不在库）
+    refillRecipeCombo();               // 20261031 ZJH 按记下的表重灌
 }
 
+// 20261031 ZJH 整表重灌配方下拉，选中当前项，按有没有下拉收起方案名 chip
 void TopBar::refillRecipeCombo() {
     // 20260914 ZJH 整表重灌。QSignalBlocker 挡住的是 currentIndexChanged——本类订阅的是 activated
     // （程序化改动本来就不触发它），这里仍然挡一道：将来若有人把订阅改成 currentIndexChanged，
     // 这条防线还在，不会静默变成"刷新一次方案列表就换一次型"。那可是会停产线的
     const QSignalBlocker block(m_pRecipeCombo);
-    m_pRecipeCombo->clear();
-    m_pRecipeCombo->addItems(m_lstRecipeLabels);
+    m_pRecipeCombo->clear();  // 20261031 ZJH 清掉旧项
+    m_pRecipeCombo->addItems(m_lstRecipeLabels);  // 20261031 ZJH 按记下的表加回各配方
     // 20261024 ZJH P2-a4：调机态且开着方案时末尾多一项「＋ 新建配方…」（生产态不露：新建配方是调机行为）
     if (m_bNewRecipeAvailable && m_bEditEntriesVisible && !m_lstRecipeLabels.isEmpty()) m_pRecipeCombo->addItem(themedIcon(QString::fromLatin1(icons::kAdd)), tr("新建配方…"));   // 20261028 ZJH P3-b2：「＋」字形换成图标
     // 20261015 ZJH Q13b 评审 A-M3 / B-M10：当前方案不在方案库里（-1）就不选任何一项、显示占位字——没有占位字时 QComboBox 往空表里加项会自动选中第 0 项，
@@ -820,57 +859,64 @@ void TopBar::refillRecipeCombo() {
     // 插件加载明细那条 tooltip 一并挂到下拉上，免得收起 chip 之后那条信息就没处看了
     // 20261024 ZJH P2-a4：方案下拉也算「有下拉」
     m_pSolutionChip->setVisible(m_lstRecipeLabels.isEmpty() && m_lstSolutionLabels.isEmpty());
-    if (!m_lstRecipeLabels.isEmpty() && !m_pSolutionChip->toolTip().isEmpty()) {
-        m_pRecipeCombo->setToolTip(tr("换型：选一份配方切过去\n%1").arg(m_pSolutionChip->toolTip()));
+    if (!m_lstRecipeLabels.isEmpty() && !m_pSolutionChip->toolTip().isEmpty()) {  // 20261031 ZJH 有下拉且方案 chip 带着插件明细
+        m_pRecipeCombo->setToolTip(tr("换型：选一份配方切过去\n%1").arg(m_pSolutionChip->toolTip()));  // 20261031 ZJH 把插件明细挂到配方下拉的悬停上
     }
 }
 
+// 20261031 ZJH 记下方案表与当前项，重灌方案下拉并重算相关按钮
 void TopBar::setSolutions(const QStringList& lstLabels, int nCurrentIndex) {
     m_lstSolutionLabels = lstLabels;     // 20261024 ZJH 记下
-    m_nSolutionCur = nCurrentIndex;
+    m_nSolutionCur = nCurrentIndex;         // 20261031 ZJH 当前开着的方案下标（-1 = 没打开）
     m_bHasRecipes = !lstLabels.isEmpty();   // 20260922 ZJH 方案库空不空（配方管理、新建方案按钮要用；见 syncRecipeManageVisible）；20261024 ZJH P2-a4：改由方案表定
-    refillSolutionCombo();
-    syncRecipeManageVisible();
+    refillSolutionCombo();                  // 20261031 ZJH 重灌方案下拉
+    syncRecipeManageVisible();              // 20261031 ZJH 配方管理与新建方案按钮的显隐
     m_pSolutionChip->setVisible(m_lstRecipeLabels.isEmpty() && m_lstSolutionLabels.isEmpty());   // 20261024 ZJH 有下拉就收起 chip
 }
 
+// 20261031 ZJH 整表重灌方案下拉，末尾加新建方案
 void TopBar::refillSolutionCombo() {
     const QSignalBlocker block(m_pSolutionCombo);   // 20261024 ZJH 程序化重灌不发信号（同配方下拉）
-    m_pSolutionCombo->clear();
-    m_pSolutionCombo->addItems(m_lstSolutionLabels);
+    m_pSolutionCombo->clear();                      // 20261031 ZJH 清掉旧项
+    m_pSolutionCombo->addItems(m_lstSolutionLabels);                // 20261031 ZJH 按记下的表加回各方案
     m_pSolutionCombo->addItem(themedIcon(QString::fromLatin1(icons::kAdd)), tr("新建方案…"));   // 20261024 ZJH 末尾：新建（权限闸在 RunWindow）（20261028 ZJH P3-b2：「＋」换图标）
     if (m_nSolutionCur >= 0 && m_nSolutionCur < m_lstSolutionLabels.size()) m_pSolutionCombo->setCurrentIndex(m_nSolutionCur);   // 20261024 ZJH 开着的那个（-1 = 占位字）
     m_pSolutionCombo->setVisible(!m_lstSolutionLabels.isEmpty());   // 20261024 ZJH 方案库空不摆（a2 的「新建方案…」按钮占这个位置）
 }
 
+// 20261031 ZJH 有没有「新建配方」入口，变了才重灌配方下拉
 void TopBar::setNewRecipeAvailable(bool bAvailable) {
     if (m_bNewRecipeAvailable == bAvailable) return;   // 20261024 ZJH 没变：不重灌
-    m_bNewRecipeAvailable = bAvailable;
-    refillRecipeCombo();
+    m_bNewRecipeAvailable = bAvailable;                // 20261031 ZJH 记下
+    refillRecipeCombo();  // 20261031 ZJH 按新状态重灌配方下拉
 }
 
+// 20261031 ZJH 换型进行中禁掉两个下拉
 void TopBar::setRecipeSwitchEnabled(bool bEnabled) {
     // 20260914 ZJH 换型进行中禁掉它：连点两下会让第二次换型撞进第一次的停机/装配中间
     m_pRecipeCombo->setEnabled(bEnabled);
     m_pSolutionCombo->setEnabled(bEnabled);   // 20261024 ZJH P2-a4 评审：换方案同样是换型，一起禁
 }
 
+// 20261031 ZJH 程序化同步生产 / 调机两段的按下态（不发信号）
 void TopBar::setAppMode(bool bSetup) {
     // 20260914 ZJH 程序化同步两段的按下态。QSignalBlocker 挡住 toggled——虽然上面订阅的是 buttonClicked
     // （程序化 setChecked 本来就不触发它），这里仍然挡一道：将来若有人把订阅改成 toggled，这条防线还在，
     // 不会静默变成"界面同步自己时也发一条用户点击"。同 setViewMode 的既有双保险
     const QSignalBlocker blockRun(m_pBtnRunMode);
-    const QSignalBlocker blockSetup(m_pBtnSetupMode);
-    m_pBtnRunMode->setChecked(!bSetup);
-    m_pBtnSetupMode->setChecked(bSetup);
-    refreshAppModeStyle();
+    const QSignalBlocker blockSetup(m_pBtnSetupMode);  // 20261031 ZJH 挡住「调机」段的信号
+    m_pBtnRunMode->setChecked(!bSetup);                // 20261031 ZJH 生产态按下「生产」
+    m_pBtnSetupMode->setChecked(bSetup);               // 20261031 ZJH 调机态按下「调机」
+    refreshAppModeStyle();  // 20261031 ZJH 按下的那段换成主色
 }
 
+// 20261031 ZJH 有没有模板制作页，重算子页按钮显隐
 void TopBar::setSetupPagesAvailable(bool bAvailable) {
-    m_bSetupPagesAvail = bAvailable;
-    syncSetupPageButtons();
+    m_bSetupPagesAvail = bAvailable;  // 20261031 ZJH 记下
+    syncSetupPageButtons();           // 20261031 ZJH 重算两段与「模板设置」的显隐
 }
 
+// 20261031 ZJH 记下当前调机子页号，重拨入口按下态
 void TopBar::setSetupPage(int nPage) {
     m_nSetupPage = nPage;   // 20261028 ZJH P3-c：记下（入口点了但 RunWindow 没切时按它拨回）
     refreshPageChecks();    // 20261028 ZJH 按新页号重拨入口的按下态
@@ -906,25 +952,27 @@ void TopBar::syncSegments() {
     m_pPageGroup->setVisible(!lstShown.isEmpty());                 // 20261028 ZJH 评审次要 10：一颗都不露时整组藏起（空容器也占一格间距）
 }
 
+// 20261031 ZJH 子页两段与「模板设置」的显隐：调机态且有模板制作页时两段取代「模板设置」
 void TopBar::syncSetupPageButtons() {
     // 20261011 ZJH Q2c-T9：调机态 + 有模板制作页 → 两段露面、「模板设置」藏起（模板制作页取代它）；
     // 其余情况（生产态、无头 / 测试宿主没接页面）→ 两段藏、「模板设置」照 09-30 的规矩两态都在
     if (!m_pBtnPageWork || !m_pBtnPageTpl || !m_pBtnNodeSetup) return;   // 20261011 ZJH 构造期还没建好：不动
-    const bool bPages = m_bSetupMode && m_bSetupPagesAvail;
+    const bool bPages = m_bSetupMode && m_bSetupPagesAvail;              // 20261031 ZJH 是否要露子页两段
     // 20261011 ZJH 先藏后露：先露的话「两段 + 模板设置」三颗同时可见的那一下，布局当场按它们算最小宽、把窗口撑宽，
     // 之后藏掉一颗窗口也不缩回（无边框全屏会被撑出屏幕；界面子进程用例 tplpage 实测 1600 → 1624）
     if (bPages) {
-        m_pBtnNodeSetup->setVisible(false);
-        m_pBtnPageWork->setVisible(true);
-        m_pBtnPageTpl->setVisible(true);
-    } else {
-        m_pBtnPageWork->setVisible(false);
-        m_pBtnPageTpl->setVisible(false);
-        m_pBtnNodeSetup->setVisible(true);
+        m_pBtnNodeSetup->setVisible(false);  // 20261031 ZJH 藏「模板设置」
+        m_pBtnPageWork->setVisible(true);    // 20261031 ZJH 露「工作台」
+        m_pBtnPageTpl->setVisible(true);     // 20261031 ZJH 露「模板制作」
+    } else {  // 20261031 ZJH 生产态或没接模板制作页
+        m_pBtnPageWork->setVisible(false);   // 20261031 ZJH 藏「工作台」
+        m_pBtnPageTpl->setVisible(false);    // 20261031 ZJH 藏「模板制作」
+        m_pBtnNodeSetup->setVisible(true);   // 20261031 ZJH 「模板设置」照常露
     }
     syncSegments();   // 20261028 ZJH P3-c：分段组里露面的变了，重排首尾
 }
 
+// 20261031 ZJH 调机入口的显隐：只在调机态露面（生产态误触会改到产线）
 void TopBar::setEditEntriesVisible(bool bVisible) {
     // 20260914 ZJH M1-T1：Run 态"一个改参入口都没有"那条硬约束的**第一道**闸（设计 §3.3）。
     // 用 setVisible 而不是 setEnabled：禁用的按钮还看得见、还能被程序化 click()，而这条闸要挡的正是
@@ -940,35 +988,39 @@ void TopBar::setEditEntriesVisible(bool bVisible) {
     m_pBtnDevice->setVisible(bVisible);   // 20260929 ZJH M9 C4b：设备同理（改相机参数是调机行为）
     m_pBtnAlign->setVisible(bVisible);    // 20261005 ZJH BV 对位 P1-6a：对位同理（改对位参数是调机行为）
     m_bSetupMode = bVisible;              // 20261011 ZJH Q2c-T9：调机态才有「工作台 | 模板制作」
-    syncSetupPageButtons();
+    syncSetupPageButtons();               // 20261031 ZJH 重算子页两段与「模板设置」
     syncUndoVisible();                    // 20261025 ZJH P2-b：「↶ / ↷」只在调机态
     syncSegments();                       // 20261028 ZJH P3-c：界面 / 标定 / 设备 / 对位跟着显隐，分段首尾重排
     // 20260922 ZJH 配方管理同理，而且更硬：增删配方不可逆——误删一份配方，那个型号要重新调机。
     // 可见性的第二个条件（方案库非空）在 setRecipes 里才确定，两处共用 syncRecipeManageVisible
     m_bEditEntriesVisible = bVisible;
-    syncRecipeManageVisible();
+    syncRecipeManageVisible();  // 20261031 ZJH 重算配方管理与新建方案按钮
     refillRecipeCombo();   // 20261024 ZJH P2-a4：「＋ 新建配方…」只在调机态露
 }
 
+// 20261031 ZJH 有没有撤销会话，重算撤销重做按钮的显隐
 void TopBar::setUndoAvailable(bool bAvailable) {
     m_bUndoAvail = bAvailable;   // 20261025 ZJH 有没有方案会话
-    syncUndoVisible();
+    syncUndoVisible();           // 20261031 ZJH 有会话且调机态才露
 }
 
+// 20261031 ZJH 撤销重做按钮的显隐：有会话且调机态
 void TopBar::syncUndoVisible() {
     // 20261025 ZJH 用两个自己记的布尔量取与（同 syncRecipeManageVisible 的理由：别拿部件的 isVisible 当条件）
     if (m_pBtnUndo) m_pBtnUndo->setVisible(m_bUndoAvail && m_bSetupMode);
-    if (m_pBtnRedo) m_pBtnRedo->setVisible(m_bUndoAvail && m_bSetupMode);
+    if (m_pBtnRedo) m_pBtnRedo->setVisible(m_bUndoAvail && m_bSetupMode);  // 20261031 ZJH 重做与撤销同显隐
 }
 
+// 20261031 ZJH 撤销重做按钮能不能按，悬停写要撤 / 重做的是哪一步
 void TopBar::setUndoState(bool bCanUndo, const QString& strUndoText, bool bCanRedo, const QString& strRedoText) {
-    m_pBtnUndo->setEnabled(bCanUndo);
+    m_pBtnUndo->setEnabled(bCanUndo);  // 20261031 ZJH 有可撤的才能按
     // 20261025 ZJH 悬停写要撤的是哪一步（P2b-7）；快捷键跟着说
     m_pBtnUndo->setToolTip(bCanUndo ? tr("撤销：%1（Ctrl+Z）").arg(strUndoText) : tr("没有可撤销的操作"));
-    m_pBtnRedo->setEnabled(bCanRedo);
-    m_pBtnRedo->setToolTip(bCanRedo ? tr("重做：%1（Ctrl+Y）").arg(strRedoText) : tr("没有可重做的操作"));
+    m_pBtnRedo->setEnabled(bCanRedo);  // 20261031 ZJH 有可重做的才能按
+    m_pBtnRedo->setToolTip(bCanRedo ? tr("重做：%1（Ctrl+Y）").arg(strRedoText) : tr("没有可重做的操作"));  // 20261031 ZJH 悬停写要重做的那一步与快捷键
 }
 
+// 20261031 ZJH 配方管理与新建方案按钮的显隐，只看自己记的布尔量、不看部件此刻显没显示
 void TopBar::syncRecipeManageVisible() {
     // 20260922 ZJH 复审查出来的真缺陷：这里原本写的是
     //   setVisible(bVisible && m_pRecipeCombo && m_pRecipeCombo->isVisible())
@@ -982,23 +1034,26 @@ void TopBar::syncRecipeManageVisible() {
     if (m_pBtnNewSolution) m_pBtnNewSolution->setVisible(m_bNewSolutionAvailable && !m_bHasRecipes);
 }
 
+// 20261031 ZJH 有没有新建方案入口
 void TopBar::setNewSolutionAvailable(bool bAvailable) {
     m_bNewSolutionAvailable = bAvailable;   // 20261024 ZJH 记下（与方案库空不空取与）
     syncRecipeManageVisible();              // 20261024 ZJH 补齐结论
 }
 
+// 20261031 ZJH 生产 / 调机两段：按下的那段钉成主色白字
 void TopBar::refreshAppModeStyle() {
     // 20260914 ZJH 与 refreshViewModeStyle 同一套手法（[primary="true"] 是 U1-b Task 4 就有的 QSS 规则）：
     // QPushButton:checked 会把底色变成 colorPrimary，但文字色不跟着变，浅色主题下 colorText 压在
     // colorPrimary 这种饱和色块上对比度不够；primary 属性额外把文字钉成 colorOnAccent
     for (QPushButton* pBtn : {m_pBtnRunMode, m_pBtnSetupMode}) {
         pBtn->setProperty("primary", pBtn->isChecked());   // 未选中段显式 false，防上一次的属性残留
-        pBtn->style()->unpolish(pBtn);
-        pBtn->style()->polish(pBtn);
-        pBtn->update();
+        pBtn->style()->unpolish(pBtn);                     // 20261031 ZJH 让属性选择器重新匹配
+        pBtn->style()->polish(pBtn);                       // 20261031 ZJH 按新属性重新套样式表
+        pBtn->update();  // 20261031 ZJH 重画
     }
 }
 
+// 20261031 ZJH 三态按钮的语气：预览琥珀、单帧主色、实时普通
 void TopBar::refreshViewModeStyle() {
     // 20260907 ZJH 评审修复轮 1 M6 订正出处：[primary="true"] 是 U1-b Task 4 已有的 QSS 规则（Theme.cpp
     // buildStyleSheet，EditorToolBar「应用到运行」高亮态引入），本任务只是复用，不是新增。
@@ -1008,39 +1063,41 @@ void TopBar::refreshViewModeStyle() {
     // 20260925 ZJH B4（Ruling B4）：两种非常态分开——**预览停检**用琥珀（现在不检测，最该被看见），
     // 单帧不停产，仍用主色；实时是常态，普通按钮
     ButtonTone tone = ButtonTone::Normal;
-    if (m_viewMode == StepGate::Mode::Preview) tone = ButtonTone::Warn;
-    else if (m_viewMode != StepGate::Mode::Live) tone = ButtonTone::Primary;
-    setButtonTone(m_pBtnViewMode, tone);
+    if (m_viewMode == StepGate::Mode::Preview) tone = ButtonTone::Warn;  // 20261031 ZJH 预览停检：琥珀
+    else if (m_viewMode != StepGate::Mode::Live) tone = ButtonTone::Primary;  // 20261031 ZJH 单帧：主色
+    setButtonTone(m_pBtnViewMode, tone);  // 20261031 ZJH 套上语气
 }
 
 // 20260922 ZJH 见头文件。改完要重算一次可见性——本方法可能在 setEditEntriesVisible 之后才被调到，
 // 只记标志不重算的话，这一轮按钮还亮着，要等下一次换态才消失
 void TopBar::setEditFlowEntryVisible(bool bVisible) {
-    if (m_bEditFlowEntry == bVisible) return;
-    m_bEditFlowEntry = bVisible;
-    if (m_pBtnEditFlow) m_pBtnEditFlow->setVisible(m_bEditEntriesVisible && m_bEditFlowEntry);
+    if (m_bEditFlowEntry == bVisible) return;  // 20261031 ZJH 没变：不重算
+    m_bEditFlowEntry = bVisible;               // 20261031 ZJH 记下
+    if (m_pBtnEditFlow) m_pBtnEditFlow->setVisible(m_bEditEntriesVisible && m_bEditFlowEntry);  // 20261031 ZJH 按调机态与入口开关重算显隐
 }
 
+// 20261031 ZJH 事件过滤：点运行态 chip / 报警徽标报点击，吞掉下拉未展开时的滚轮
 bool TopBar::eventFilter(QObject* pWatched, QEvent* pEvent) {
     // 20261015 ZJH Q13a-T5：点运行态 chip（左键松开）→ 交给 RunWindow 弹产线菜单（只在设过产线显示时）
     if (pWatched == m_pRunChip && pEvent->type() == QEvent::MouseButtonRelease && m_bHasLineView) {
-        emit runChipClicked();
-        return true;
+        emit runChipClicked();  // 20261031 ZJH 报运行态 chip 被点
+        return true;            // 20261031 ZJH 吞掉这次点击
     }
     // 20261022 ZJH 界面 P1-b：点报警徽标（左键松开）→ RunWindow 切到右栏报警页 / 弹小菜单
     if (pWatched == m_pAlarmChip && pEvent->type() == QEvent::MouseButtonRelease) {
-        emit alarmChipClicked();
-        return true;
+        emit alarmChipClicked();  // 20261031 ZJH 报报警徽标被点
+        return true;              // 20261031 ZJH 吞掉这次点击
     }
     // 20260925 ZJH 只拦配方下拉上的滚轮。展开后的列表是另一个部件（view），滚轮落在它上面，
     // 这里根本收不到，所以展开时照样能滚着挑；判一下 view 可见只是防某些样式把事件转回下拉本身
     // 20261024 ZJH P2-a4：方案下拉同样拦（换方案同样停线）
     auto* pCombo = qobject_cast<QComboBox*>(pWatched);
+    // 20261031 ZJH 是两个下拉之一、是滚轮、且下拉没展开
     if ((pWatched == m_pRecipeCombo || pWatched == m_pSolutionCombo) && pCombo && pEvent->type() == QEvent::Wheel
         && !(pCombo->view() && pCombo->view()->isVisible())) {
         return true;   // 吞掉：不换项、不发 activated，也不往父控件冒泡（顶栏没有要滚的东西）
     }
-    return QWidget::eventFilter(pWatched, pEvent);
+    return QWidget::eventFilter(pWatched, pEvent);  // 20261031 ZJH 其余交给基类
 }
 
 }

@@ -50,37 +50,38 @@ struct PrecisionPageHooks {
 
 // 20261012 ZJH 参数 ↔ JSON（precision.json 的 "params"；缺键取缺省）
 QJsonObject precisionParamsToJson(const PrecisionParams& p);
-PrecisionParams precisionParamsFromJson(const QJsonObject& o);
+PrecisionParams precisionParamsFromJson(const QJsonObject& o);  // 20261031 ZJH JSON 还原成参数：缺键或类型不对的取缺省
 
+// 20261031 ZJH 精度体检页的控制器：工位与对象、阈值与参数、开跑与中止、金样、手工录入与导出报告，全在界面线程
 class PrecisionPageController : public QObject {
     Q_OBJECT
 public:
-    explicit PrecisionPageController(QObject* pParent = nullptr);
-    ~PrecisionPageController() override;
-    void setHooks(PrecisionPageHooks hooks);
-    const PrecisionPageHooks& hooks() const { return m_hooks; }
+    explicit PrecisionPageController(QObject* pParent = nullptr);  // 20261031 ZJH 构造：建好作业对象（子对象）
+    ~PrecisionPageController() override;  // 20261031 ZJH 析构：作业随子对象析构中止并收尾
+    void setHooks(PrecisionPageHooks hooks);                       // 20261031 ZJH 组合根注入外部服务
+    const PrecisionPageHooks& hooks() const { return m_hooks; }    // 20261031 ZJH 注入的外部服务（只读）
 
     // ---- 工位与对象 ----
     void refreshStations();                                                // 20261012 ZJH 重列工位（尽量保持当前选择）
-    const QVector<PrecisionStationEntry>& stations() const { return m_vecStations; }
+    const QVector<PrecisionStationEntry>& stations() const { return m_vecStations; }  // 20261031 ZJH 当前工位表
     bool selectStation(const QString& strName);                            // 20261012 ZJH 选工位（读它的 precision.json）；不存在返回假
-    QString currentStation() const { return m_strStation; }
+    QString currentStation() const { return m_strStation; }                // 20261031 ZJH 当前工位名
     const PrecisionStationEntry* currentEntry() const;                     // 20261012 ZJH 当前工位（没有 = 空）
     bool selectTarget(int nIndex);                                         // 20261012 ZJH 选对象（越界返回假）
-    int currentTargetIndex() const { return m_nTarget; }
+    int currentTargetIndex() const { return m_nTarget; }                   // 20261031 ZJH 当前对象下标
     const PrecisionTarget* currentTarget() const;                          // 20261012 ZJH 当前对象（没有 = 空）
 
     // ---- 适用性与结果（当前对象）----
     bool applicable(vision::precision::PrecisionStep eStep, QString* pWhy) const;
     bool handEyeWalks() const;   // 20261013 ZJH Q9b 评审 B-M5：当前对象的第 6 步走不走位（不走 = 读残差；不知道工位情况按不走）
-    const vision::precision::PrecisionResult* resultOf(vision::precision::PrecisionStep eStep) const;
-    const vision::precision::PrecisionResult* resultFor(const PrecisionTarget& t, vision::precision::PrecisionStep eStep) const;
+    const vision::precision::PrecisionResult* resultOf(vision::precision::PrecisionStep eStep) const;  // 20261031 ZJH 当前对象这一步的最新结果（没测过为空）
+    const vision::precision::PrecisionResult* resultFor(const PrecisionTarget& t, vision::precision::PrecisionStep eStep) const;  // 20261031 ZJH 指定对象这一步的最新结果（没测过为空）
 
     // ---- 阈值与参数（当前工位；改了就存）----
     const vision::precision::PrecisionThresholds& thresholds() const { return m_thr; }
-    bool setThresholds(const vision::precision::PrecisionThresholds& t, QString* pErr);
-    const PrecisionParams& params() const { return m_params; }
-    bool setParams(const PrecisionParams& p, QString* pErr);
+    bool setThresholds(const vision::precision::PrecisionThresholds& t, QString* pErr);  // 20261031 ZJH 改阈值：都要大于 0，生效后存盘并记审计，没变不存
+    const PrecisionParams& params() const { return m_params; }  // 20261031 ZJH 当前工位的参数
+    bool setParams(const PrecisionParams& p, QString* pErr);    // 20261031 ZJH 改参数：生效后存盘并记审计，没变不存
 
     // ---- 跑 ----
     bool busy() const;
@@ -89,7 +90,7 @@ public:
     // 20261012 ZJH A 面金标巡检：这个工位全部对象跑第 1 步，结论一句话交回（界面线程）。
     // 20261012 ZJH 评审 B-I1：用被巡检工位自己的阈值（读它的 precision.json），不动页面当前选中的工位与阈值
     using PatrolDoneFn = std::function<void(const QString& strSummary, bool bAllPass)>;
-    bool runGoldenPatrol(const QString& strStation, PatrolDoneFn fnDone, QString* pErr);
+    bool runGoldenPatrol(const QString& strStation, PatrolDoneFn fnDone, QString* pErr);  // 20261031 ZJH 开跑金标巡检，做完在界面线程回调结论
     // 20261019 ZJH Q14b 评审 B-D1 / A-S1：生产中（线在跑）巡哪个工位、巡不巡得了——画面里的绑定巡检按钮用。
     // 现取工位表（接了钩子问钩子，没接用页面的表；页面的表只在体检页露面时刷，开机没进过第 4 页时是空的、换型后是旧的），不动页面的表与选择。
     // strStation 空 = 第一个能巡的。能巡 = 有对象，且不是带停线提醒的检测工位（IO / 软触发 / 硬触发同步、共用相机：线在跑时巡检会
@@ -109,7 +110,7 @@ public:
 
     // ---- 报告 ----
     vision::precision::PrecisionSession session() const;                  // 20261012 ZJH 当前工位的结果（按对象、步号排）
-    QString defaultReportDir() const;
+    QString defaultReportDir() const;  // 20261031 ZJH 报告缺省目录（组合根给，没接为空）
     bool exportReport(const QString& strDir, QStringList* pFiles, QString* pErr);   // 20261012 ZJH 写 <工位>_<时刻>.md / .csv，记审计
 
 signals:
@@ -125,9 +126,10 @@ private:
     void readStationConfig(const QString& strStation, vision::precision::PrecisionThresholds* pThr, PrecisionParams* pParams, QString* pWarn) const;
     void loadStationConfig();                                                                  // 20261012 ZJH 读当前工位的阈值与参数
     bool saveStationConfig(QString* pErr);                                                     // 20261012 ZJH 存
+    // 20261031 ZJH 开跑一批任务：先在界面线程算好读方案的几张表，再交作业线程，跑完调 fnAfter
     bool startTasks(const QVector<PrecisionTask>& vecTasks, const vision::precision::PrecisionThresholds& thr, RunOrigin eOrigin,
                     std::function<void(bool bAborted)> fnAfter, QString* pErr);
-    void storeResult(const PrecisionTarget& t, const vision::precision::PrecisionResult& r);
+    void storeResult(const PrecisionTarget& t, const vision::precision::PrecisionResult& r);   // 20261031 ZJH 记下一条结果：同一对象同一步只留最新一次
 
     PrecisionPageHooks m_hooks;                         // 20261012 ZJH 外部服务
     QVector<PrecisionStationEntry> m_vecStations;       // 20261012 ZJH 工位表

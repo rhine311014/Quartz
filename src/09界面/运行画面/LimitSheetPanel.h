@@ -13,26 +13,27 @@
 #include <QWidget>
 #include <functional>
 
-class QDoubleSpinBox;
-class QLabel;
-class QPushButton;
-class QTableWidget;
+class QDoubleSpinBox;  // 20261031 ZJH 前置声明：「按图集」的边距框
+class QLabel;          // 20261031 ZJH 前置声明：表头说明
+class QPushButton;     // 20261031 ZJH 前置声明：「按图集」「撤回」两颗按钮
+class QTableWidget;    // 20261031 ZJH 前置声明：限值总表
 
 namespace quartz::ui {
 
 class EmptyState;   // 20261028 ZJH P3-g：空状态
 
+// 20261031 ZJH 调机态「④ 判定」的上下限总表面板：改一格就写回方案，不单独落盘
 class LimitSheetPanel : public QWidget {
     Q_OBJECT
 public:
-    explicit LimitSheetPanel(QWidget* pParent = nullptr);
+    explicit LimitSheetPanel(QWidget* pParent = nullptr);  // 20261031 ZJH 建表头、表格与底下按钮，父对象管释放
 
     // 20260925 ZJH 写一个限值键：返回真 = 写进去了；假时 pErr 是给人看的原因（规格拒绝）。
     // 20260925 ZJH P3 复查 R8：pWritten 回填**真正写进方案的值**——setParam 会按规格钳位（形状匹配分数下限 [0,1]，
     // 敲 85 实际写 1），原先表上与底栏照样显示 85
     using WriteFn = std::function<bool(const QString& strStation, const QString& strNode, const QString& strKey, double dValue,
                                        double* pWritten, QString* pErr)>;
-    void setWriteFn(WriteFn fn) { m_fnWrite = std::move(fn); }
+    void setWriteFn(WriteFn fn) { m_fnWrite = std::move(fn); }  // 20261031 ZJH 宿主注入写回方案的函数
 
     // 20260925 ZJH 换一批行（进入这一步、换了工位、图集跑完、方案换了）。strNote 非空时整表只读并把原因写在表头。
     // 换了工位时撤回记录作废：那些键属于另一个工位，按钮不能拿它们去写这个工位
@@ -44,7 +45,7 @@ public:
 signals:
     // 20260925 ZJH 写成功一个键之后发（宿主据此刷新参数页签、别的窗口）；strHint 是给底栏的一句话
     void limitWritten(const QString& strStation, const QString& strNode, const QString& strKey);
-    void hintRequested(const QString& strText, int nMs);
+    void hintRequested(const QString& strText, int nMs);  // 20261031 ZJH 要底栏显示一句话：文字与停留毫秒
 
 private:
     void refill();                                   // 按 m_vecRows 重铺表格
@@ -55,11 +56,11 @@ private:
     void onRevert();                                 // 「撤回本页改动」
     void refreshRevertButton();                      // 按撤回记录的条数改按钮文字与可用性
 
-    QString                 m_strStation;
-    QVector<LimitSheetRow>  m_vecRows;
-    bool                    m_bReadOnly = false;
+    QString                 m_strStation;            // 20261031 ZJH 这张表属于哪个工位
+    QVector<LimitSheetRow>  m_vecRows;               // 20261031 ZJH 表里的行，与表格逐行对应
+    bool                    m_bReadOnly = false;     // 20261031 ZJH 只读：给了只读原因时为真（从机工位、没有改参数权限、方案里没这个工位）
     bool                    m_bFilling = false;      // 程序填表期间 cellChanged 不当用户输入
-    WriteFn                 m_fnWrite;
+    WriteFn                 m_fnWrite;               // 20261031 ZJH 注入的写回函数，空 = 不能写
     // 20260925 ZJH 撤回记录：「节点|键」→ 本页第一次改它之前的值。同一个键改了几次，撤回的是最早那个
     QHash<QString, double>  m_mapOriginal;
 
@@ -67,8 +68,8 @@ private:
     QTableWidget*   m_pTable = nullptr;              // 检查项 | 下限 | 实测 | 上限
     EmptyState*     m_pEmpty = nullptr;              // 20261028 ZJH P3-g：没有可改的判定项时代替表格
     QDoubleSpinBox* m_pMargin = nullptr;             // 「按图集」的边距 %
-    QPushButton*    m_pBtnImageSet = nullptr;
-    QPushButton*    m_pBtnRevert = nullptr;
+    QPushButton*    m_pBtnImageSet = nullptr;        // 20261031 ZJH 「全部按图集」按钮
+    QPushButton*    m_pBtnRevert = nullptr;          // 20261031 ZJH 「撤回本页改动」按钮
 };
 
 }

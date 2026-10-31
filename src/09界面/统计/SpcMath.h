@@ -16,12 +16,12 @@ constexpr double kSpcD4 = 3.267;     // MR 图 UCL 系数（n=2 时 D₃=0，LCL
 
 // 20260913 ZJH 一条 I-MR 图的中心线与限线。bValid 为假表示点数不足，界面据此显示「基线中 N/M」
 struct SpcLimits {
-    bool   bValid = false;
+    bool   bValid = false;       // 20261031 ZJH 限线是否已算出，点数不足 2 时为假
     double dCenter = 0.0;        // X̄
     double dMrBar = 0.0;         // MR̄
     double dSigmaWithin = 0.0;   // σ̂ = MR̄/d₂；全同值时为 0（合法，不是错误）
-    double dUclI = 0.0;
-    double dLclI = 0.0;
+    double dUclI = 0.0;          // 20261031 ZJH I 图上控制限 = X̄ + A2·MR̄
+    double dLclI = 0.0;          // 20261031 ZJH I 图下控制限 = X̄ − A2·MR̄
     double dUclMr = 0.0;         // MR 图 LCL 恒为 0，不单独存
     int    nPoints = 0;          // 参与计算的单值点数
 };
@@ -43,10 +43,10 @@ bool specUnlimited(double d);
 // Cpk 存在的全部价值，用错均值等于把这条指标废掉。
 // 每个指标各带一个 bHasXxx：σ=0、规格单边或两侧都不限时**不显示**，而不是给 0 或无穷大
 struct SpcCapability {
-    bool   bHasCp = false;   double dCp = 0.0;
-    bool   bHasCpk = false;  double dCpk = 0.0;
-    bool   bHasPp = false;   double dPp = 0.0;
-    bool   bHasPpk = false;  double dPpk = 0.0;
+    bool   bHasCp = false;   double dCp = 0.0;  // 20261031 ZJH Cp：组内 σ 下的潜在能力，两侧规格都有才算
+    bool   bHasCpk = false;  double dCpk = 0.0;  // 20261031 ZJH Cpk：组内 σ 配基线中心的实际能力
+    bool   bHasPp = false;   double dPp = 0.0;   // 20261031 ZJH Pp：整体 σ 下的潜在性能，两侧规格都有才算
+    bool   bHasPpk = false;  double dPpk = 0.0;  // 20261031 ZJH Ppk：整体 σ 配整体均值的实际性能
     bool   bOneSided = false;          // 只有一侧规格限，Cpk/Ppk 是单边值
     double dMean = 0.0;                // **基线中心线**（= limits.dCenter），供 Cp/Cpk 使用
     // 20260913 ZJH **本缓冲全部点的样本均值**（不是基线中心），供 Pp/Ppk 使用。
@@ -56,6 +56,7 @@ struct SpcCapability {
     double dSigmaOverall = 0.0;        // 样本标准差，n−1 分母，离差相对 dMeanOverall 而非 dMean
 };
 
+// 20261031 ZJH 由单值序列、已冻结的限线和规格上下限算 Cp / Cpk / Pp / Ppk，规格传 ±1e9 表示该侧不限
 SpcCapability computeCapability(const QVector<double>& vecValues, const SpcLimits& limits,
                                 double dLsl, double dUsl);
 
@@ -72,9 +73,11 @@ enum class SpcRule {
     R7FifteenInC,            // 连续 15 点全在 ±1σ 内
     R8EightOutC,             // 连续 8 点全在 ±1σ 外
 };
-constexpr int kSpcRuleCount = 8;
+constexpr int kSpcRuleCount = 8;  // 20261031 ZJH 判异规则总条数，与枚举 R1 到 R8 对应
 
+// 20261031 ZJH 规则在启用掩码里的位：R1 占第 0 位，依次往上
 constexpr quint32 spcRuleBit(SpcRule rule) { return 1u << (static_cast<int>(rule) - 1); }
+// 20261031 ZJH 缺省启用的四条规则 ①②③⑤，其余默认关
 constexpr quint32 kSpcDefaultRuleMask =
     spcRuleBit(SpcRule::R1Beyond3Sigma) | spcRuleBit(SpcRule::R2NineSameSide) |
     spcRuleBit(SpcRule::R3SixTrend) | spcRuleBit(SpcRule::R5TwoOfThree);

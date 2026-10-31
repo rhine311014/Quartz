@@ -21,14 +21,14 @@
 #include <QVector>    // 20261021 ZJH Q17-P4：选择排按钮
 #include <QWidget>
 
-class QFrame;
-class QHBoxLayout;
-class QLabel;
+class QFrame;  // 20261031 ZJH 前置声明：面板与放置区的边框
+class QHBoxLayout;  // 20261031 ZJH 前置声明：页签行与卡片行用的横向布局
+class QLabel;  // 20261031 ZJH 前置声明：快速信息与状态栏的文字
 class QMenu;   // 20261015 ZJH Q13c-T3：addExposeActions 的参数
 class QTabWidget;   // 20261021 ZJH Q17-P2：说明栏
-class QTimer;
-class QToolButton;
-class QVBoxLayout;
+class QTimer;       // 20261031 ZJH 前置声明：调过参数高亮到期的单发计时器
+class QToolButton;  // 20261031 ZJH 前置声明：加号、删除、返回等小按钮
+class QVBoxLayout;  // 20261031 ZJH 前置声明：竖向布局
 
 namespace quartz::ui {
 class EmptyState;     // 20261028 ZJH P3-g：空状态
@@ -36,20 +36,21 @@ class RegionHeader;   // 20261028 ZJH P3-i：区块标题条
 }
 
 namespace quartz::vision {
-class ToolRegistry;
+class ToolRegistry;  // 20261031 ZJH 前置声明：算子注册表，本类只借用不拥有
 }
 
 namespace quartz::ui {
 
+// 20261031 ZJH 工具面板：选中工具四周摆参数与结果页签和前后卡片，只发信号不写方案
 class ToolWorkspace : public QWidget {
     Q_OBJECT
 public:
-    explicit ToolWorkspace(QWidget* pParent = nullptr);
+    explicit ToolWorkspace(QWidget* pParent = nullptr);  // 20261031 ZJH 建面板的各行与说明栏
 
     void setImageWidget(QWidget* pImage);   // 图像（预览条）：放进面板中间（换父一次；之后一直住在这里）
     void setModel(const WsModel& model, const vision::Flow& flowEff, const vision::ToolRegistry* pRegistry);   // 换内容（选中、拓扑、参数变了都重给）
     void setLastRun(const vision::NodeBrief* pBrief);   // 上次在这个工具上的结果（快速信息与状态栏；空 = 没跑过）
-    const WsModel& model() const { return m_model; }
+    const WsModel& model() const { return m_model; }    // 20261031 ZJH 当前显示模型，用例与宿主读
 
     // ---- 20261011 ZJH 用例（与用户在菜单里选 / 点 / 拖同一条路）----
     QStringList paramTabKeys() const;                     // 参数页签的键（顺序）
@@ -106,7 +107,7 @@ public:
     bool sidePageShown(QWidget* pPage) const;                        // 这一页露着没有（没挂 = 假）
     // ---- 20261021 ZJH Q17-P4（设计 R4，方案 A）：装配工位的节点面板 ----
     void setAssemblyMode(bool bOn);                                  // 主干结构锁定：不画前序 / 后续 / 触发卡片、不出 × / 放置区 / 连接菜单
-    bool assemblyMode() const { return m_bAsmMode; }
+    bool assemblyMode() const { return m_bAsmMode; }                 // 20261031 ZJH 是否处于装配工位的节点面板模式
     void setBackButton(const QString& strText);                      // 左上返回按钮（空 = 不露；装配工位写「‹ 阶段板」）
     bool clickBack();                                                // 用例口：点返回（不露 = 假）
     // 20261027 ZJH P2-h4（裁定 h-10）：右上「更多设置…」——只在节点设置窗口里才有的几页（规则表、穴位示教、幅值曲线、标准形状、模板包……）从这里进；

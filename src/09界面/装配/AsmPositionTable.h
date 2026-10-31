@@ -15,15 +15,16 @@
 #include <QWidget>       // 表
 #include <functional>    // 应用回调
 
-class QPushButton;
-class QTableWidget;
-class QTimer;
-class QToolButton;
+class QPushButton;       // 20261031 ZJH 加一行 / 删这一行
+class QTableWidget;      // 20261031 ZJH 位置表本体
+class QTimer;            // 20261031 ZJH 停手定时器与删除待确认的倒计时
+class QToolButton;       // 20261031 ZJH 折叠头（带摘要）
 
 namespace quartz::ui {
 
-class ElidedChip;
+class ElidedChip;  // 20261031 ZJH 状态行（会让路）
 
+// 20261031 ZJH 拍照位置表：增删改行，停手 0.8 秒校验后经钩子应用进方案
 class AsmPositionTable : public QWidget {
     Q_OBJECT
 public:
@@ -34,7 +35,7 @@ public:
     // 20261010 ZJH 应用一份新表：返回真 = 表已进方案（*pErr 非空时是附带的告警，例如重装没成）；返回假 = 没改成、方案原样
     using ApplyFn = std::function<bool(const assembly::AssemblyDef& def, QString* pErr)>;
 
-    explicit AsmPositionTable(QWidget* pParent = nullptr);
+    explicit AsmPositionTable(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：搭折叠头、表、按钮与定时器
     void setApplyFn(ApplyFn fn);                       // 20261010 ZJH 阶段板接到组合根的 fnApplyTable
     // 20261011 ZJH Q2a-T11（Q1 M10）中枢此刻忙不忙：应用被拒时问它——忙就把改动留着、停手定时器重启，动作一结束自己生效
     void setBusyFn(std::function<bool()> fn);

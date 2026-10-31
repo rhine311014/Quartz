@@ -22,8 +22,8 @@ QVector<DeviceFeatureItem> deviceFeatureCatalog();
 
 // 20260929 ZJH 参数表的一行
 struct DeviceFeatureRow {
-    QString             strKey;
-    QString             strLabel;
+    QString             strKey;                // 20261031 ZJH GenICam 语义名，与 DeviceFeatureItem 同义
+    QString             strLabel;              // 20261031 ZJH 界面上显示的中文名
     QString             strPlanValue;          // 方案里写的值（空 = 方案没写）
     bool                bHasInfo = false;      // 相机给了描述（没打开 / 1.0 插件 / 相机没有这个参数 = false）
     vision::FeatureInfo info;                  // 相机给的描述（当前值、范围、步长、枚举项、读写）
@@ -36,6 +36,7 @@ struct FeatureEdits {
     QVector<QPair<QString, QString>> vecLive;         // 即时参数：在线直写 + 写回方案
     QVector<QPair<QString, QString>> vecStructural;   // 结构参数：写回方案后重建相机
 };
+// 20261031 ZJH 把用户填的新值按 rows 分成即时 / 结构两组，mapEdited 是 键→新值
 FeatureEdits splitEdits(const QVector<DeviceFeatureRow>& rows, const QMap<QString, QString>& mapEdited);
 
 // 20260929 ZJH 按描述把输入吸附成合法值：整数钳进范围、按步长取整（以下限为起点）；浮点只钳范围；枚举必须是其中一项；布尔规范成 true / false。
@@ -51,11 +52,12 @@ enum class FeatureEditKind {
     Structural,   // 结构参数（像素格式、宽高、偏移）：写回方案后重装相机
     Invalid,      // 吸附不了（不是数 / 不在枚举里）：不写，strNote 说为什么
 };
-struct FeatureEditPlan {
-    FeatureEditKind kind = FeatureEditKind::NoChange;
+struct FeatureEditPlan {        // 20261031 ZJH 一格改动的生效方式加上要写的值
+    FeatureEditKind kind = FeatureEditKind::NoChange;  // 20261031 ZJH 缺省为什么都不写
     QString         strValue;   // 吸附后的值（要写的就是它）
     QString         strNote;    // 吸附改了值的说明 / 拒绝的原因
 };
+// 20261031 ZJH 按这一行的描述与方案值决定一格新值怎么生效
 FeatureEditPlan planFeatureEdit(const DeviceFeatureRow& row, const QString& strEdited);
 
 }

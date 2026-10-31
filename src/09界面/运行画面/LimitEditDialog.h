@@ -10,14 +10,16 @@
 #include <QString>
 #include <QVector>
 
-class QDoubleSpinBox;
-class QLabel;
+class QDoubleSpinBox;  // 20261031 ZJH 前置声明：上下限两个数字框
+class QLabel;          // 20261031 ZJH 前置声明：提示与依据行
 
 namespace quartz::ui {
 
+// 20261031 ZJH 改一条检查项上下限的小窗：只交两个数出去，权限、写回与审计在窗口
 class LimitEditDialog : public QDialog {
     Q_OBJECT
 public:
+    // 20261031 ZJH 打开小窗要的全部初值，由窗口一次填好交进来
     struct Setup {
         QString strItem;                          // 检查项显示名（标题用）
         QString strUnit;                          // 单位（做数字框后缀）
@@ -37,15 +39,15 @@ public:
         double  dSetLo = 0.0, dSetHi = 0.0;       // 本件有值的最小 / 最大
         // 20260928 ZJH ⑤b P7c（R13 / Ruling ⑤b-aa）：与 vecRecent 平行的记录号（数「涉及几件」）；固定穴位时几个穴位合计。**尾部追加**
         QVector<quint64> vecRecentRecords;
-        int     nCavities = 0;
+        int     nCavities = 0;                    // 20261031 ZJH 几个穴位合计（固定穴位时）
         // 20261029 ZJH 审核 S9：改的是哪个工位（标题点名；同构工位节点同名，光看项名分不出来）。空 = 不写（老标题）。**尾部追加**
         QString strStation;
     };
-    explicit LimitEditDialog(const Setup& setup, QWidget* pParent = nullptr);
+    explicit LimitEditDialog(const Setup& setup, QWidget* pParent = nullptr);  // 20261031 ZJH 按初值建两个数字框与依据行，父对象管释放
     // 20260925 ZJH A7：返回**实际要写回的值**——原本不限、用户没动过的那一边返回原来的哨兵，
     // 不是框里预填的实测值（见 JudgeMath::effectiveLimit 的陷阱说明）
     double minValue() const;
-    double maxValue() const;
+    double maxValue() const;  // 20261031 ZJH 实际要写回的上限（规则同 minValue）
 
 protected:
     void accept() override;   // 「写入」：先过 limitEditError，不合法就留在窗里
@@ -53,10 +55,10 @@ protected:
 private:
     void refreshImpact();   // 20260925 ZJH A7：按当前两个框的值重算依据行
 
-    Setup            m_setup;
-    QDoubleSpinBox*  m_pMin = nullptr;
-    QDoubleSpinBox*  m_pMax = nullptr;
-    QLabel*          m_pHint = nullptr;
+    Setup            m_setup;  // 20261031 ZJH 打开时交进来的初值
+    QDoubleSpinBox*  m_pMin = nullptr;             // 20261031 ZJH 下限数字框（这一边没键时禁用）
+    QDoubleSpinBox*  m_pMax = nullptr;             // 20261031 ZJH 上限数字框（这一边没键时禁用）
+    QLabel*          m_pHint = nullptr;            // 20261031 ZJH 不合法时的原因提示行
     QLabel*          m_pImpact = nullptr;          // 20260925 ZJH A7：「最近 n 件…现限值 NG x → 新限值 NG y」
     bool             m_bMinWasOpen = false, m_bMaxWasOpen = false;   // 打开时这一边是不是不限
     bool             m_bMinTouched = false, m_bMaxTouched = false;   // 用户动没动过这一边的数字框

@@ -36,28 +36,29 @@ enum class ToolPurpose {
     Output,      // 送出去：PLC、上位机
     Count        // 哨兵
 };
-constexpr int kToolPurposeCount = static_cast<int>(ToolPurpose::Count);
+constexpr int kToolPurposeCount = static_cast<int>(ToolPurpose::Count);  // 20261031 ZJH 目的的个数，遍历全部目的时用作上界
 
+// 20261031 ZJH 工具目录里的一条：注册名、显示名、类别、是否缺省隐藏，以及按目的选工具要的三样
 struct ToolInfo {
     QString      strType;         // 注册名，如 "ShapeMatch"
     QString      strDisplay;      // 中文名，如 "形状匹配"
-    ToolCategory category = ToolCategory::Other;
+    ToolCategory category = ToolCategory::Other;  // 20261031 ZJH 所属类别，决定工具箱分组与节点颜色
     bool         bHiddenByDefault = false;   // Template 缺省隐藏
     // 20260914 ZJH M1-T3：按目的选工具要的三样。
     // lstPurposes：这个算子能解决哪几类问题；strHint：一句人话，告诉新人"它是干什么的"（卡片上显示）；
     // lstAliases：搜索用的别名（"直径""圆心"→ 找圆），现场的叫法与算子名常常对不上
     QVector<ToolPurpose> lstPurposes;
-    QString              strHint;
-    QStringList          lstAliases;
+    QString              strHint;  // 20261031 ZJH 卡片上那一句人话说明
+    QStringList          lstAliases;  // 20261031 ZJH 搜索用的别名
 };
 
 // 20260906 ZJH UI 侧静态目录（U1 设计 §8）：类型名以插件 staticTypeName() 为准，13 个已核对。未知类型回退为「其它 + 类型名」
 class ToolCatalog {
 public:
-    static ToolInfo         info(const QString& strType);
+    static ToolInfo         info(const QString& strType);             // 20261031 ZJH 按注册名查一条，查不到回退成「其它」
     static QVector<ToolInfo> all();                                   // 目录顺序 = 工具箱顺序
     static QString          categoryName(ToolCategory c);            // 采集 / 定位 / 测量 / 读码识别 / 判定 / 模板 / 其它
-    static QColor           categoryColor(ToolCategory c, const ThemeTokens& t);
+    static QColor           categoryColor(ToolCategory c, const ThemeTokens& t);  // 20261031 ZJH 类别对应的节点色，取自当前主题令牌
     // 20261028 ZJH P3-z（设计 §2「工具库每个类别一个图标」）：类别的图标名（IconNames.h 里的 kCat* 等，纯函数）。各类别互不相同
     static QString          categoryIconName(ToolCategory c);
 

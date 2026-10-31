@@ -40,7 +40,7 @@ NodePill nodeRunPill(const LocalRunResult& result, const QString& strNode, const
 // 20260925 ZJH 编辑器流程清单底部那一行
 struct FlowFooter {
     QString    strText;                  // 空串 = 不显示
-    ResultTone tone = ResultTone::Dim;
+    ResultTone tone = ResultTone::Dim;   // 20261031 ZJH 底部那一行的字色档位
 };
 
 // 20260925 ZJH 按一次**成功**的本地试跑算清单底部那一行（没跑成的那次不改它：画布也保持上一次的样子）。
@@ -58,11 +58,11 @@ int instanceChoiceDefault(int nCount, const QVariantList& lstOks, int nPicked, c
 
 // 20260925 ZJH 档位 → 字色。清单结果列、清单底部、节点设置胶囊共用，不在三处各写一个 switch
 inline QColor resultToneColor(ResultTone tone, const ThemeTokens& t) {
-    switch (tone) {
-    case ResultTone::Ok:   return t.colorOkText;
-    case ResultTone::Ng:   return t.colorNgText;
-    case ResultTone::Warn: return t.colorWarnText;
-    case ResultTone::Dim:  return t.colorTextDim;
+    switch (tone) {  // 20261031 ZJH 逐档取色
+    case ResultTone::Ok:   return t.colorOkText;  // 20261031 ZJH 合格：绿字
+    case ResultTone::Ng:   return t.colorNgText;  // 20261031 ZJH 要人管：红字
+    case ResultTone::Warn: return t.colorWarnText;  // 20261031 ZJH 超时：琥珀字
+    case ResultTone::Dim:  return t.colorTextDim;   // 20261031 ZJH 没有新结论：次要色
     }
     return t.colorTextDim;   // 兜底：四个档位上面已全覆盖，这行只为消掉"不是所有路径都返回值"
 }
