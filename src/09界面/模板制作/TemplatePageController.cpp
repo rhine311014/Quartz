@@ -17,6 +17,7 @@
 #include "TemplateEval.h"     // TemplateBacktestJob / EvalTarget / BacktestRequest
 #include "TemplateList.h"     // parseTemplates / keyTemplates
 #include "ToolRegistry.h"
+#include "TreeNoFollow.h"     // 20261031 ZJH 审核 P3e：析构删离线评估临时目录不钻联接点（removeTreeNoFollow，00工程底座）
 #include "UndoSession.h"      // 20261025 ZJH P2-b4b：方案会话的撤销栈
 
 #include <QCoreApplication>   // 文字翻译
@@ -138,7 +139,8 @@ TemplatePageController::~TemplatePageController() {
     if (m_pJob) m_pJob->stop();
     m_pJob.reset();  // 20261031 ZJH 析构作业，等它的线程收尾
     if (m_pending.bActive) discardCandidate(m_pending.build, m_hooks.strRecipesDir);  // 20261031 ZJH 在途训练的候选文件删掉
-    QDir(templateEvalTempDir()).removeRecursively();   // 20261011 ZJH Q2c 评审 F6：离线评估的临时模型（作业已停）
+    // 20261031 ZJH 审核 P3e：改用 removeTreeNoFollow——临时目录在系统临时目录下，里面若有联接点，QDir::removeRecursively 会钻进去删到别处
+    foundation::removeTreeNoFollow(templateEvalTempDir());   // 20261011 ZJH Q2c 评审 F6：离线评估的临时模型（作业已停）
 }
 
 // ---------------------------------------------------------------- 清单与选中

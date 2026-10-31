@@ -2,6 +2,12 @@
 
 ## [2026-10-31]
 
+### 23:05 - 审核修 P3e：09界面不钻联接点、另存为配方写失败回滚、⑮ 竞态
+- **修改文件**: 新增 `src/00工程底座/TreeNoFollow.h/.cpp`（从 10应用 下沉，命名空间 quartz::foundation；普通文件删不掉时照 Qt 补写权限再删）, 删除 `src/10应用/TreeNoFollow.h/.cpp`, `src/00工程底座/CMakeLists.txt`、`src/10应用/CMakeLists.txt`、`AlignImport.cpp`、`StationRename.cpp`, `src/09界面/编辑器/FlowEditController.cpp`（两处）、`模板制作/TemplatePageController.cpp`（一处）, `src/01视觉内核/RecipeManager.cpp`（rollBackSaveAs）, 用例 `TestSourceRules`（禁 removeRecursively 扩到 09界面）、`TestTemplatePageController`、`TestRecipeManager`、`TestLinkAssembler`（⑮ 与 ①⑤ 改等回调本身，加 nTrustDelayMs 钩子）、新增 `TestTreeNoFollow.cpp`（+ tests CMakeLists）
+- **修改类型**: 修改 / 新增 / 删除
+- **修改内容**: P3c 相邻报告三项：09界面 3 处 QDir::removeRecursively 改不跟随联接点的 removeTreeNoFollow（下沉到底座供界面用）；另存为配方文件本身写不下时同样回滚已拷资产与新写流程；TestLinkAssembler ⑮ 由「等计数器再读回调结果」改为等回调本身（产品代码出锁后回调是防自锁，非缺陷）。独立复核抓出并修 1 处：removeTreeNoFollow 删不掉只读文件（原 removeRecursively 会补写权限再删），补 TestTreeNoFollow。先红后绿；7 个用例文件 221 例全绿，⑮ 连跑 5 次全绿
+- **关联功能**: 联接点安全删除、配方另存为、主从用例稳定性
+
 ### 22:00 - 审核修 P3c：REST 踢空闲门槛、握手断开退避、欠装补做、重装入口、removeRecursively、另存为资产
 - **修改文件**: `src/12通讯插件/插件/REST/Rest.cpp`, `src/05主从/LinkSession.h/.cpp`、`README.md`（⑨）, `src/01视觉内核/运行时/LineRuntime.h/.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/10应用/LineSteps.h/.cpp`、`main.cpp`、`StationRename.cpp`, 用例 `TestRestPlugin`、`TestLinkSession`、`TestLineRuntime`、`TestLineSteps`、`TestSourceRules`（Q13a 计数 + 新规则：10应用 / 01视觉内核 禁 removeRecursively，白名单 AlignImport ×1）、`TestRecipeManager`
 - **修改类型**: 修改

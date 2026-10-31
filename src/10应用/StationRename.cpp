@@ -6,7 +6,7 @@
 #include "LayoutSet.h"           // ui::LayoutSet::pathForRecipe：每份配方的界面布局文件
 #include "Logger.h"              // QZ_LOGW：退回时某一步没退成
 #include "TemplateVersions.h"    // vision::versionStoreSegment：版本库目录名
-#include "TreeNoFollow.h"        // 20261029 ZJH 审核 A6-2：收回源不钻联接点（removeTreeNoFollow）、拷 / 比对前核链接（firstLinkInTree）
+#include "TreeNoFollow.h"        // 20261029 ZJH 审核 A6-2：收回源不钻联接点（removeTreeNoFollow）、拷 / 比对前核链接（firstLinkInTree）；20261031 ZJH 审核 P3e：已下沉到 00工程底座（foundation::）
 #include "TriggerStationTool.h"  // vision::kTriggerStationType：触发工位节点
 
 #include <QCoreApplication>   // 界面文字翻译
@@ -86,7 +86,7 @@ bool readJsonObject(const QString& strPath, QJsonObject* pOut, QString* pErr) {
 // 20261029 ZJH 审核 A6-2：源里（含根）有链接 / 联接点就整步拒、什么都不建——原来 QDirIterator 跟进联接点，把链接指向的内容（可能在别的盘）拷成一份普通目录，
 // 20261029 ZJH 之后撤销这次改名时按那份比对得上就去收回源，删到链接指向的地方
 bool copyDirRecursive(const QString& strFrom, const QString& strTo, QString* pErr) {
-    const QString strLink = firstLinkInTree(strFrom);   // 20261029 ZJH 源里第一个链接 / 联接点（空 = 没有）
+    const QString strLink = foundation::firstLinkInTree(strFrom);   // 20261029 ZJH 源里第一个链接 / 联接点（空 = 没有）
     if (!strLink.isEmpty()) {   // 20261029 ZJH 有：拒并点名
         // 20261031 ZJH 点名链接所在的路径
         return fail(pErr, QCoreApplication::translate("StationRename", "「%1」是链接 / 联接点：不跟进去拷（拷出来会变成一份普通目录，以后收回时会删到它指向的地方），先把它换成普通目录")
@@ -355,7 +355,7 @@ namespace {
 // 撤销「拷出去的改名」时，新名下那份正是当初从旧名拷来的；之后新名下有人改过（训练了模板）就对不上，不收回（会丢改动）
 // 20261029 ZJH 审核 A6-2：源里（含根）有链接 / 联接点——不比（QDirIterator 会跟进去，比的是链接指向的地方，比上了随后就去删），交回假并在 *pLinkWhy 写原因
 bool treeMatches(const QString& strSrc, const QString& strDst, const StationRenameNames& names, QString* pLinkWhy) {
-    const QString strLink = firstLinkInTree(strSrc);   // 20261029 ZJH 源里第一个链接 / 联接点（空 = 没有）
+    const QString strLink = foundation::firstLinkInTree(strSrc);   // 20261029 ZJH 源里第一个链接 / 联接点（空 = 没有）
     if (!strLink.isEmpty()) {   // 20261029 ZJH 有：不比、说清
         if (pLinkWhy) {         // 20261031 ZJH 调用方要原因才写
             // 20261031 ZJH 点名链接与要收回的源目录
@@ -594,7 +594,7 @@ bool applyStationRenamePlan(const RenameDiskPlan& plan, QString* pErr, std::func
         }
         if (d.bDrop) {   // 20261025 ZJH P2-b2：收回源（目标里已经有这一份）
             // 20261029 ZJH 审核 A6-2：目录用 removeTreeNoFollow（链接 / 联接点只删它自己）——原来 QDir::removeRecursively 钻进联接点，删掉链接指向的别的盘上的真文件
-            const bool bOk = d.bFile ? QFile::remove(d.strFrom) : removeTreeNoFollow(d.strFrom);
+            const bool bOk = d.bFile ? QFile::remove(d.strFrom) : foundation::removeTreeNoFollow(d.strFrom);
             // 20261031 ZJH 删不掉：退回已做的并报原因
             if (!bOk) {
                 fnRollback();  // 20261031 ZJH 倒着退回已做的
@@ -636,7 +636,7 @@ bool applyStationRenamePlan(const RenameDiskPlan& plan, QString* pErr, std::func
             if (!bOk) {      // 20261031 ZJH 没拷成
                 if (d.bFile) QFile::remove(d.strTo);  // 20261031 ZJH 文件：删掉可能拷了一半的
                 // 20261029 ZJH 审核 P3c（P2e 报）：目录改用 removeTreeNoFollow（链接 / 联接点只删它自己），与仓库「不用 removeRecursively」的约定一致
-                else removeTreeNoFollow(d.strTo);   // 20261024 ZJH 拷了一半的删掉
+                else foundation::removeTreeNoFollow(d.strTo);   // 20261024 ZJH 拷了一半的删掉
                 fnRollback();                       // 20261031 ZJH 倒着退回已做的
                 // 20261031 ZJH 告诉调用方没拷成并已退回
                 return fail(pErr, QCoreApplication::translate("StationRename", "资产目录没拷成（%1），已退回").arg(strErr.isEmpty() ? d.strFrom : strErr));
@@ -645,7 +645,7 @@ bool applyStationRenamePlan(const RenameDiskPlan& plan, QString* pErr, std::func
             const bool bFile = d.bFile;          // 20261031 ZJH 退回闭包要的值拷贝
             vecUndo.push_back([strTo, bFile] {   // 20261024 ZJH 退：删掉拷出来的
                 if (bFile) QFile::remove(strTo);   // 20261029 ZJH 文件：删掉
-                else removeTreeNoFollow(strTo);    // 20261029 ZJH 审核 P3c：目录用 removeTreeNoFollow（同上，不钻链接 / 联接点）
+                else foundation::removeTreeNoFollow(strTo);    // 20261029 ZJH 审核 P3c：目录用 removeTreeNoFollow（同上，不钻链接 / 联接点）
             });
         } else {  // 20261031 ZJH 搬
             // 20261031 ZJH 搬不动（可能被占用）

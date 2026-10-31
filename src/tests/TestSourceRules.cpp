@@ -441,14 +441,17 @@ TEST_CASE("source rule Q13a: main builds the line steps with makeLineSteps and s
 // 20261029 ZJH 审核 P3c（P2e 报）：10应用 与 01视觉内核 的产品代码删目录树一律用 TreeNoFollow.h 的 removeTreeNoFollow，不许用 QDir::removeRecursively——
 // 20261029 ZJH Windows 上它会钻进联接点（mklink /J），把链接指向的别处一并删掉（现场常把大目录挪到别的盘再链回来；审核 A6-2、DiskJanitor 同一条）。
 // 20261029 ZJH 扫剥掉注释与字符串之后的代码（注释里讲历史会提到它）；键 =「文件 ×次数」，例外逐条写理由，消掉一条删一条
-TEST_CASE("source rule audit P3c: product code in 10应用 and 01视觉内核 removes directory trees with removeTreeNoFollow, not QDir::removeRecursively") {
+// 20261031 ZJH 审核 P3e：扫描范围扩到 09界面（部署模型拷了一半 / 换不上时删目标、模板页析构删离线评估临时目录，原来三处都用 removeRecursively）；
+// 20261031 ZJH removeTreeNoFollow 随之从 10应用 下沉到 00工程底座（09界面 依赖不到 10应用）
+TEST_CASE("source rule audit P3c: product code in 10应用, 01视觉内核 and 09界面 removes directory trees with removeTreeNoFollow, not QDir::removeRecursively") {
     const QVector<SrcFile> vecSrc = loadSources(false);   // 20261029 ZJH 产品源码（不含 src/tests）
     REQUIRE(vecSrc.size() > 500);                         // 20261029 ZJH 读到了整棵源码树
     QSet<QString> setFound;                               // 20261029 ZJH 用了 removeRecursively 的「文件 ×次数」
     // 20261029 ZJH 逐个文件数
     for (const SrcFile& f : vecSrc) {
-        // 20261029 ZJH 只扫这两个模块（界面层的几处另记，见审核报告）
-        if (!f.strRel.startsWith(QStringLiteral("10应用/")) && !f.strRel.startsWith(QStringLiteral("01视觉内核/"))) continue;
+        // 20261031 ZJH 审核 P3e：只扫这三个模块（10应用、01视觉内核、09界面），别的模块跳过
+        if (!f.strRel.startsWith(QStringLiteral("10应用/")) && !f.strRel.startsWith(QStringLiteral("01视觉内核/"))
+            && !f.strRel.startsWith(QStringLiteral("09界面/"))) continue;
         const qsizetype nUses = f.lexed.codeNoStrings.count(QStringLiteral("removeRecursively("));   // 20261029 ZJH 代码里调了几次
         if (nUses > 0) setFound.insert(QStringLiteral("%1 ×%2").arg(f.strRel).arg(nUses));   // 20261029 ZJH 有就记下
     }

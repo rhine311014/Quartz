@@ -862,6 +862,9 @@ struct SpecRig {
     QMutex mutexPush;
     std::vector<bool> vecTrust;
     QString strWhy;
+    // 20261031 ZJH 审核 P3e：可信回调先睡这么久再记（0 = 不睡）。noteTrust 在锁里加计数、出锁后才回调——
+    // 20261031 ZJH 睡一下把「计数已加、回调还没到」那一拍拉长，等计数器就去读回调结果的写法必红（负载高时本来 8 次红 2 次）
+    std::atomic<int> nTrustDelayMs{0};
     RawSlave slave;
     SolutionAssembler asmbMaster{registry()};
     LinkAssembler linkMaster;
@@ -883,6 +886,8 @@ struct SpecRig {
         REQUIRE_MESSAGE(linkMaster.build(sol, asmbMaster, &strErr), strErr.toStdString());
         linkMaster.setVerdictSink([this](const quartz::link::PartVerdict&) { ++nVerdicts; });
         linkMaster.setFlowMatchFn([this](const QString& strStation, bool bTrusted, const QString& s) {
+            // 20261031 ZJH 审核 P3e：用例要求时先睡一下再记（锁外睡，不挡用例读）
+            if (const int nMs = nTrustDelayMs.load(); nMs > 0) QThread::msleep(static_cast<unsigned long>(nMs));
             QMutexLocker l(&mutexPush);
             CHECK(strStation == QStringLiteral("工位甲"));
             vecTrust.push_back(bTrusted);
@@ -923,10 +928,15 @@ TEST_CASE("接线 ⑮: 从机的算子参数规格与主机不一致——上线
     REQUIRE(strReal != QStringLiteral("Int|0|1"));
 
     SpecRig rig;
+    // 20261031 ZJH 审核 P3e：回调每次先睡 150 ms——钉住「等回调本身、不等计数器」（等计数器的写法在这里必红）
+    rig.nTrustDelayMs.store(150);
     rig.start(slaveSpecs);
     // ① 上线那一刻就判出来了，不用等谁推方案
-    REQUIRE_MESSAGE(waitFor([&] { return rig.linkMaster.flowStats().nSpecMismatchAlarms >= 1; }),
+    // 20261031 ZJH 审核 P3e：等推给界面的那一次（回调）本身，不等计数器——noteTrust 在锁里先加计数、出锁后才回调，
+    // 20261031 ZJH 等到计数就去读回调结果是竞态（机器负载高时 8 次红 2 次）。回调到了，锁里的计数与结论一定已经写好
+    REQUIRE_MESSAGE(waitFor([&] { QMutexLocker l(&rig.mutexPush); return !rig.vecTrust.empty(); }),
                     "从机的算子规格与主机不同，主机上线时却没发现");
+    CHECK(rig.linkMaster.flowStats().nSpecMismatchAlarms == 1);   // 20261031 ZJH 计数也到了（回调之前就加好了）
     CHECK_FALSE(rig.linkMaster.flowMatched(QStringLiteral("工位甲")));
     CHECK(rig.linkMaster.flowStats().nMismatched == 1);
     {
@@ -955,7 +965,9 @@ TEST_CASE("接线 ⑮: 从机的算子参数规格与主机不一致——上线
     // ⑤ 方案文件也不一致了（记录带着别的指纹）⇒ HC10 那路也报一次；两路都坏，仍是一个工位
     const quint32 nRight = quartz::link::flowFingerprint(QByteArray(kSpecFlow));
     rig.sendRecord(9, nRight + 1);
-    REQUIRE(waitFor([&] { rig.linkMaster.tick(foundation::nowUs()); return rig.linkMaster.flowStats().nMismatchAlarms >= 1; }));
+    // 20261031 ZJH 审核 P3e：同 ①，等第二次回调本身（不等 nMismatchAlarms：它在回调之前就加了）
+    REQUIRE(waitFor([&] { rig.linkMaster.tick(foundation::nowUs()); QMutexLocker l(&rig.mutexPush); return rig.vecTrust.size() >= 2; }));
+    CHECK(rig.linkMaster.flowStats().nMismatchAlarms == 1);   // 20261031 ZJH 方案那路报了一次
     CHECK(rig.linkMaster.flowStats().nMismatched == 1);
     { QMutexLocker l(&rig.mutexPush); REQUIRE(rig.vecTrust.size() == 2); CHECK_FALSE(rig.vecTrust[1]); }
     // ⑥ 方案恢复一致（心跳报回正确指纹）而规格仍坏 ⇒ 推给界面的**仍是不可信**，并说明为什么。

@@ -16,6 +16,7 @@
 #include "TrainRunner.h"        // 20261027 ZJH A4：送去训练
 #include "TrainJob.h"           // 20261027 ZJH A4：作业记录、交付包核对
 #include <QDirIterator>         // 20261027 ZJH A4：拷交付包目录
+#include "TreeNoFollow.h"       // 20261031 ZJH 审核 P3e：删拷了一半 / 换不上的模型目录不钻联接点（removeTreeNoFollow，00工程底座）
 #include "Audit.h"              // 20261027 ZJH A3-a3b：加样本记审计
 #include <QDesktopServices>     // 20261027 ZJH A3-a3b：打开样本文件夹
 #include <QUrl>
@@ -6055,7 +6056,8 @@ bool FlowEditController::deployPackage(const QString& strNode, const QString& st
         const QString strDst = strRecipes + QLatin1Char('/') + strRel;  // 20261031 ZJH 拷到的绝对路径
         // 20261031 ZJH 整个目录树拷进去
         if (!copyDirTree(strPkgDir, strDst, &strWhy)) {
-            QDir(strDst).removeRecursively();   // 20261027 ZJH 拷了一半的不留（目标是本次新建的，下面没有别人的东西）
+            // 20261031 ZJH 审核 P3e：改用 removeTreeNoFollow——QDir::removeRecursively 在 Windows 上钻进联接点，删到链接指向的别处（仓库约定一律不用它）
+            foundation::removeTreeNoFollow(strDst);   // 20261027 ZJH 拷了一半的不留（目标是本次新建的，下面没有别人的东西）
             if (pMsg) *pMsg = tr("交付包拷不进配方：%1").arg(strWhy);            // 20261031 ZJH 说拷不进去的原因
             return false;                       // 20261031 ZJH 部署失败
         }
@@ -6069,7 +6071,8 @@ bool FlowEditController::deployPackage(const QString& strNode, const QString& st
     const QVariantMap values{{QStringLiteral("modelDir"), strRel}, {QStringLiteral("prevModelDir"), strOld}};
     // 20261031 ZJH 两个键一起写进方案（校验、热更新）
     if (!m_solution.setParams(m_strStation, strNode, values, m_registry, &strWhy)) {
-        if (bCopied) QDir(strDst).removeRecursively();   // 20261027 ZJH 评审次要项：换不上就别留一份孤儿（本次新拷的）
+        // 20261031 ZJH 审核 P3e：同上改用 removeTreeNoFollow（不钻链接 / 联接点）
+        if (bCopied) foundation::removeTreeNoFollow(strDst);   // 20261027 ZJH 评审次要项：换不上就别留一份孤儿（本次新拷的）
         if (pMsg) *pMsg = tr("模型没换上：%1").arg(strWhy);    // 20261031 ZJH 说没换上的原因
         return false;             // 20261031 ZJH 部署失败
     }

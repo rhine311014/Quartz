@@ -65,8 +65,7 @@ add_executable(quartz
     StationRename.h
     StationRename.cpp
     # 20261029 ZJH 审核 A6-2：不跟随链接 / 联接点的目录树操作（AlignImport 清旁路、StationRename 收回源与拷 / 比对前核共用）
-    TreeNoFollow.h
-    TreeNoFollow.cpp
+    # 20261031 ZJH 审核 P3e：TreeNoFollow.h/.cpp 已下沉到 00工程底座（09界面 也要用），经 quartz_foundation 链接，这里不再列
     # 20261020 ZJH Q15a-T2 通讯插件的纯逻辑（机器级配置 config/comm_plugins.json、声明式参数、动作 / 事件 JSON、事件队列、结果仓库）
     CommPluginModel.h
     CommPluginModel.cpp

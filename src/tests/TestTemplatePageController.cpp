@@ -17,8 +17,10 @@
 #include "TemplatePageController.h"
 #include "ToolRegistry.h"
 #include "UndoSession.h"   // 20261025 ZJH P2-b4b：方案会话的撤销栈
+#include "TemplateAccess.h"   // 20261031 ZJH 审核 P3e：templateEvalTempDir（离线评估临时目录，控制器析构时删）
 
 #include <HalconCpp.h>
+#include <QProcess>   // 20261031 ZJH 审核 P3e：mklink /J 建联接点
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
@@ -804,6 +806,47 @@ TEST_CASE("Q2c 评审 F4 多模板撤回到没原点的一版：那一份的原�
     REQUIRE(waitIdle(rig.pCtl.get()));
     CHECK_FALSE(fnItem0().bHasOrigin);           // 20261011 ZJH 原点撤掉了
     CHECK(rig.pCtl->onlineVersion() == 1);        // 20261011 ZJH 线上认得出是 v1（不是「未登记」）
+}
+
+// 20261031 ZJH 审核 P3e：控制器析构删离线评估临时目录原来用 QDir::removeRecursively——Windows 上它钻进联接点（mklink /J），
+// 20261031 ZJH 把链接指向的别处（别的盘上的真文件）一并删掉。现在用 removeTreeNoFollow：联接点只删它自己，临时目录照样收干净
+TEST_CASE("Audit P3e template page: destroying the controller removes the offline-eval temp dir but never follows a junction inside it") {
+    QTemporaryDir outside;          // 20261031 ZJH 链接指向的地方（模拟别的盘）；先于控制器建、后于控制器拆
+    REQUIRE(outside.isValid());     // 20261031 ZJH 前提：临时目录建成了
+    const QString strGolden = outside.path() + QStringLiteral("/big/金样.bmp");   // 20261031 ZJH 别的盘上的真文件
+    REQUIRE(QDir().mkpath(QFileInfo(strGolden).absolutePath()));                  // 20261031 ZJH 先建它所在的目录
+    {
+        QFile f(strGolden);                         // 20261031 ZJH 写进一点内容
+        REQUIRE(f.open(QIODevice::WriteOnly));      // 20261031 ZJH 前提：写得进
+        f.write("golden");                          // 20261031 ZJH 内容随便，后面核它还在
+    }
+    const QString strEvalDir = templateEvalTempDir();   // 20261031 ZJH 本进程的离线评估临时目录（控制器析构时删的就是它）
+    REQUIRE(QDir().mkpath(strEvalDir));                 // 20261031 ZJH 先建出来（评估写过模型就有）
+    const QString strLink = strEvalDir + QStringLiteral("/big");   // 20261031 ZJH 临时目录里的联接点
+    // 20261031 ZJH 建联接点 strLink → outside/big（同 TestStationRename / TestBvConfigImporter 的建法）
+    const int nMk = QProcess::execute(QStringLiteral("cmd"), {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"),
+                                                              QDir::toNativeSeparators(strLink), QDir::toNativeSeparators(outside.path() + QStringLiteral("/big"))});
+    // 20261031 ZJH 本机建不出联接点：这一条跳过（临时目录收回去）
+    if (nMk != 0 || !QFileInfo(strLink).isJunction()) {
+        MESSAGE("本机建不出联接点（mklink /J 失败），跳过");   // i18n: skip
+        QDir().rmdir(strEvalDir);   // 20261031 ZJH 空目录收回去
+        return;                     // 20261031 ZJH 跳过
+    }
+    {
+        QTemporaryDir tmp;                                                      // 20261031 ZJH 控制器的临时 recipes 根
+        REQUIRE(tmp.isValid());                                                 // 20261031 ZJH 前提
+        Solution sol = Solution::makeEmpty(QStringLiteral("析构"));            // 20261031 ZJH 空方案就够（只测析构那一步）
+        TemplatePageHooks h;                                                    // 20261031 ZJH 钩子：只给必需的
+        h.fnPermitEdit = []() { return true; };                                // 20261031 ZJH 放行
+        h.strRecipesDir = tmp.path() + QStringLiteral("/recipes");              // 20261031 ZJH recipes 根
+        TemplatePageController ctl(sol, ctlReg(), h);                          // 20261031 ZJH 建一个控制器，出了这个块就析构
+        ctl.refresh();                                                          // 20261031 ZJH 列一次清单（空）
+    }
+    // 20261031 ZJH 这段测：临时目录与联接点都收掉了，联接点指向的那份文件还在（修复前被一起删了）
+    CHECK_FALSE(QFileInfo::exists(strEvalDir));                       // 20261031 ZJH 临时目录收干净了
+    CHECK(QFileInfo::exists(strGolden));                              // 20261031 ZJH 链接指向的文件没被删
+    if (QFileInfo(strLink).isJunction()) QDir().rmdir(strLink);       // 20261031 ZJH 收尾：链接还在就先删链接，免得别处钻进去
+    QDir().rmdir(strEvalDir);                                         // 20261031 ZJH 收尾：临时目录还在（空）就删
 }
 
 TEST_CASE("Q2c 评审 F6 灰度匹配离线评估：模型文件一律写到临时目录，不碰产线那份；版本指纹只记源文件") {

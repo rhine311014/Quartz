@@ -583,7 +583,8 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
     // 20261029 ZJH 审核 P3c ②：有资产真拷不成——整次另存为失败、退回（不留半个新配方）。新配方的资产目录在拷之前一定不在（残留上面已挪开），
     // 20261029 ZJH 它与它下面的都是这一次建的：文件逐个删、目录由深到浅 rmdir（只删空的，不进链接）；流程文件是这一次新写的也删（原来就在、因有未存改动写回的那份
     // 20261029 ZJH 是正常存盘，留着）；配方文件还没写
-    if (!lstCopyFailed.isEmpty()) {
+    // 20261031 ZJH 审核 P3e（P3c 报）：这套退回收成一个 lambda——下面「配方文件本身写不下」也走它（原来那条只返回失败，拷过去的资产与新写的流程文件全留在盘上）
+    auto rollBackSaveAs = [&]() {
         // 20261029 ZJH 这一次写出来的资产文件（拷了一半的也在里面）
         for (const QString& strFile : lstMadeFiles) QFile::remove(strFile);
         const QString strRootDir = QDir::cleanPath(QFileInfo(strAssetAbs).absoluteFilePath());   // 20261029 ZJH 新配方的资产目录（同 absolutePath 的口径：绝对、规范化）
@@ -602,6 +603,9 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
         // 20261029 ZJH 由深到浅删空目录
         for (const QString& strDirPath : lstDirs) QDir().rmdir(strDirPath);
         if (!bFlowExists) QFile::remove(strFlowPath);   // 20261029 ZJH 流程文件是这一次新写的：一并删
+    };
+    if (!lstCopyFailed.isEmpty()) {   // 20261031 ZJH 有资产真拷不成：整次退回
+        rollBackSaveAs();             // 20261031 ZJH 审核 P3e：删这次拷出的文件与目录、这次新写的流程文件（原来就写在这里，挪进 lambda 原样不变）
         // 20261031 ZJH 点名拷不动的那几份，并说明已退回
         if (pErr) *pErr = tr("没有另存为配方：这几份资产拷不过去：%1（可能正被别的程序占用，或磁盘满了）。已退回，新配方的文件一个都没留下")
                               .arg(lstCopyFailed.join(tr("、")));   // 20261029 ZJH 点名拷不动的那几份、给原因与结果
@@ -616,6 +620,9 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
     }
     QString strSaveErr;  // 20261031 ZJH 配方写不成的原因
     if (!doc.save(strTargetPath, &strSaveErr)) {  // 20261031 ZJH 写新配方文件
+        // 20261031 ZJH 审核 P3e（P3c 报）：配方文件本身写不下（方案目录没有建文件的权限、磁盘满）——同资产拷不成，整次退回：
+        // 20261031 ZJH 拷过去的资产与目录、这次新写的流程文件都删掉（不留半个新配方占着 assets/<名>）；目标配方文件由原子写保证没写出来
+        rollBackSaveAs();   // 20261031 ZJH 审核 P3e：与资产拷不成同一套退回
         if (pErr) *pErr = tr("配方存不下来：%1").arg(strSaveErr);  // 20261031 ZJH 说清配方为什么存不下来
         return false;    // 20261031 ZJH 没另存成
     }

@@ -42,6 +42,8 @@ add_executable(quartz_tests
     TestRecordStore.cpp
     # 20260927 ZJH ① P3：清盘（保留天数 / 容量 / 剩余的删除顺序、闸门回差、只删自己的文件、不钻联接点、占用与新文件、时钟前跳）
     TestDiskJanitor.cpp
+    # 20261031 ZJH 审核 P3e 复核：00工程底座 TreeNoFollow（不钻联接点的删目录树）替换 removeRecursively 不丢语义（只读文件照删）
+    TestTreeNoFollow.cpp
     # 20260927 ZJH ① P4：落盘出口整条链（真写图 + 真写库 + 真清盘：NG 存 OK 不存、来源分流、在途上限、闸门、数据根独占、清盘回报）
     TestPersistService.cpp
     # 20260927 ZJH ① P5：记录导出 CSV 与底栏「存图」格（纯函数）
@@ -599,7 +601,8 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblyAssembler.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/StationEdit.cpp   # 20261024 ZJH P2-a3：左栏增删工位那一跳（TestStationEdit）
     ${CMAKE_SOURCE_DIR}/src/10应用/StationRename.cpp   # 20261024 ZJH P2-a5：工位改名的盘上那一层（TestStationRename）
-    ${CMAKE_SOURCE_DIR}/src/10应用/TreeNoFollow.cpp    # 20261029 ZJH 审核 A6-2：不跟随联接点的删 / 核（StationRename、AlignImport 共用）
+    # 20261029 ZJH 审核 A6-2：不跟随联接点的删 / 核（StationRename、AlignImport 共用）原在这里编 10应用/TreeNoFollow.cpp；
+    # 20261031 ZJH 审核 P3e：已下沉到 00工程底座（quartz_foundation 静态库，测试目标经链接拿到），这里不再列
     # 20261012 ZJH Q9a-T3 机械手运动输出：01 的一行一问一答 → 04 文本通道，同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/TextLineIo.cpp
     # 20261012 ZJH Q6-T7 精度体检的组合根接线，同理编进测试目标（TestPrecisionWiring 接图像级装配场景测）

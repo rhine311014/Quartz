@@ -33,6 +33,8 @@
 
 #ifdef _WIN32
 #include <windows.h>   // 20261029 ZJH 审核 P3c：不共享地独占打开一份资产（造「源在、拷不了」）；NOMINMAX / WIN32_LEAN_AND_MEAN 由顶层 CMake 全局定义
+#include <aclapi.h>    // 20261031 ZJH 审核 P3e：给方案目录加「不许建文件」的拒绝项（造「配方文件写不下」）
+#include <string>      // 20261031 ZJH 审核 P3e：目录的本机路径（宽字符）
 #endif
 
 using namespace quartz::vision;
@@ -1959,3 +1961,71 @@ TEST_CASE("Audit P3c save as: an asset that really cannot be copied fails the wh
     CHECK(mgrFileBytes(dir.path() + QStringLiteral("/assets/工位1/a.mask.hobj")) == QByteArrayLiteral("old mask"));   // 20261029 ZJH 旧配方的资产原样
     CHECK(QFileInfo::exists(strLocked));                              // 20261029 ZJH 被独占的那份也原样在
 }
+
+#ifdef _WIN32  // 20261031 ZJH 只在 Windows 上编：要动目录的访问控制表
+namespace {   // 20261031 ZJH 本文件内的小工具
+// 20261031 ZJH 审核 P3e：给一个目录**本身**加一条「当前用户不许在里面建文件」的拒绝项（FILE_ADD_FILE，不继承：子目录照建、子目录里照写），
+// 20261031 ZJH 析构时把原来那份 DACL 换回去。造的是「方案目录没有建文件的权限」——配方文件连同 QSaveFile 的临时文件都写不下，流程目录、资产目录照常
+struct DenyAddFileGuard {
+    std::wstring strPath;                    // 20261031 ZJH 目录的本机路径（宽字符，接口要可写的缓冲）
+    PSECURITY_DESCRIPTOR pSd = nullptr;      // 20261031 ZJH 原来的安全描述符（系统分配，析构时 LocalFree）
+    PACL pOldDacl = nullptr;                 // 20261031 ZJH 原来的 DACL（指在 pSd 里面，不单独释放）
+    bool bApplied = false;                   // 20261031 ZJH 拒绝项加上了没有（加上了析构才换回）
+    // 20261031 ZJH 构造即加拒绝项（strDir = 要拒绝建文件的目录）
+    explicit DenyAddFileGuard(const QString& strDir) : strPath(QDir::toNativeSeparators(strDir).toStdWString()) {
+        // 20261031 ZJH 先取原来的 DACL：取不到就不加（bApplied 留假，用例的 REQUIRE 会当场失败）
+        if (GetNamedSecurityInfoW(strPath.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &pOldDacl, nullptr, &pSd) != ERROR_SUCCESS) return;
+        wchar_t szTrustee[] = L"CURRENT_USER";   // 20261031 ZJH 受托人：当前用户（接口要可写的缓冲）
+        EXPLICIT_ACCESSW ea{};                   // 20261031 ZJH 要加的那一条
+        BuildExplicitAccessWithNameW(&ea, szTrustee, FILE_ADD_FILE, DENY_ACCESS, NO_INHERITANCE);   // 20261031 ZJH 拒绝「建文件」，只管目录本身
+        PACL pNewDacl = nullptr;                 // 20261031 ZJH 原来的 + 这一条（系统分配，用完 LocalFree）
+        // 20261031 ZJH 合成新 DACL：合不成就不加
+        if (SetEntriesInAclW(1, &ea, pOldDacl, &pNewDacl) != ERROR_SUCCESS) return;
+        // 20261031 ZJH 写到目录上，写成了才算加上
+        bApplied = SetNamedSecurityInfoW(strPath.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, pNewDacl, nullptr) == ERROR_SUCCESS;
+        LocalFree(pNewDacl);                     // 20261031 ZJH 新 DACL 已写进目录，本地这份释放
+    }
+    // 20261031 ZJH 析构即换回原来的 DACL（用例 REQUIRE 失败跳出也走这里）
+    ~DenyAddFileGuard() {
+        // 20261031 ZJH 加上过：原来那份换回去（临时目录才删得掉、别的用例不受影响）
+        if (bApplied) SetNamedSecurityInfoW(strPath.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, pOldDacl, nullptr);
+        if (pSd) LocalFree(pSd);                 // 20261031 ZJH 原来的安全描述符释放
+    }
+};
+}   // namespace
+
+// 20261031 ZJH 审核 P3e（P3c 报）：资产都拷过去了、配方文件本身却写不下（方案目录没有建文件的权限、磁盘满）——P3c 只在资产拷不成时退回，
+// 20261031 ZJH 这一条原来照旧返回「配方存不下来」、拷过去的资产与这次新写的流程文件全留在盘上：assets/<名> 被半个新配方占着，下次同名另存为还得当残留挪开。
+// 20261031 ZJH 现在与资产拷不成走同一套退回：这次拷出来的文件与建出来的目录删掉、这次新写的流程文件删掉
+TEST_CASE("Audit P3e save as: when the recipe file itself cannot be written the copied assets and the new flow file are rolled back as well") {
+    QTemporaryDir dir;                                                // 20261031 ZJH 临时方案目录
+    REQUIRE(dir.isValid());                                           // 20261031 ZJH 临时目录建成了（前提）
+    Solution sol;                                                     // 20261031 ZJH 老的整份方案（盘上还没有它的流程文件）
+    sol.strName = QStringLiteral("AA区圆角");                          // 20261031 ZJH 方案名 = 流程名
+    StationDef st;                                                    // 20261031 ZJH 一个工位
+    st.strName = QStringLiteral("工位1");                              // 20261031 ZJH 工位名
+    FlowNode node;                                                    // 20261031 ZJH 一个节点两份资产
+    node.strName = QStringLiteral("轮廓匹配");                         // 20261031 ZJH 节点名
+    node.strType = QStringLiteral("ShapeMatch");                      // 20261031 ZJH 类型
+    node.params.set(QStringLiteral("maskFile"), QStringLiteral("assets/工位1/a.mask.hobj"));   // 20261031 ZJH 拷得动的
+    node.params.set(QStringLiteral("refImage"), QStringLiteral("assets/工位1/a.ref.png"));     // 20261031 ZJH 也拷得动的（两份都拷过去，退回时都要删）
+    st.flow.nodes << node;                                            // 20261031 ZJH 节点进工位
+    sol.stations << st;                                               // 20261031 ZJH 工位进方案
+    REQUIRE(QDir().mkpath(dir.path() + QStringLiteral("/assets/工位1")));   // 20261031 ZJH 旧配方的资产目录
+    mgrWriteFile(dir.path() + QStringLiteral("/assets/工位1/a.mask.hobj"), QByteArrayLiteral("old mask"));   // 20261031 ZJH 旧掩模
+    mgrWriteFile(dir.path() + QStringLiteral("/assets/工位1/a.ref.png"), QByteArrayLiteral("old model"));    // 20261031 ZJH 旧模板图
+    RecipeManager mgr(sol, QString());                                // 20261031 ZJH 管理器：当前方案没有文件路径
+    installNoopAssembler(mgr);                                        // 20261031 ZJH 装配器三件事放行
+    mgr.rescan(dir.path());                                           // 20261031 ZJH 扫方案目录（扫描可能写号：在加拒绝项之前扫）
+    DenyAddFileGuard deny(dir.path());                                // 20261031 ZJH 方案目录本身不许建文件：配方文件写不下，flows/ 与 assets/ 下照写
+    REQUIRE(deny.bApplied);                                           // 20261031 ZJH 前提：拒绝项加上了
+    QString strErr;                                                   // 20261031 ZJH 原因
+    CHECK_FALSE(mgr.saveAsRecipe(QStringLiteral("φ12 大件"), &strErr));   // 20261031 ZJH 整次另存为失败
+    CHECK_MESSAGE(strErr.contains(QStringLiteral("配方存不下来")), strErr.toStdString());   // 20261031 ZJH 原因是配方文件写不下（不是资产拷不成）
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/φ12_大件.recipe.json")));   // 20261031 ZJH 配方文件没写出来
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/assets/φ12_大件")));        // 20261031 ZJH 拷过去的资产连同目录删掉了（修复前：两份都留着）
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/flows/AA区圆角.flow.json")));  // 20261031 ZJH 这次新写的流程文件删掉了（修复前：留着）
+    CHECK(mgrFileBytes(dir.path() + QStringLiteral("/assets/工位1/a.mask.hobj")) == QByteArrayLiteral("old mask"));   // 20261031 ZJH 旧配方的资产原样
+    CHECK(mgrFileBytes(dir.path() + QStringLiteral("/assets/工位1/a.ref.png")) == QByteArrayLiteral("old model"));    // 20261031 ZJH 旧模板图原样
+}
+#endif  // 20261031 ZJH _WIN32

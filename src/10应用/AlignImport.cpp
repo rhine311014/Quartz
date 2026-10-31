@@ -13,7 +13,7 @@
 #include "RecipeDoc.h"          // vision::assetPrefixOf：资产前缀的唯一出处
 #include "Solution.h"           // vision::Solution / StationDef / Flow
 #include "ToolRegistry.h"       // vision::ToolRegistry：节点类型
-#include "TreeNoFollow.h"       // 20261029 ZJH 审核 A6-2：removeTreeNoFollow 挪到 10应用 共用处（StationRename 也用）
+#include "TreeNoFollow.h"       // 20261029 ZJH 审核 A6-2：removeTreeNoFollow 挪到 10应用 共用处（StationRename 也用）；20261031 ZJH 审核 P3e：再下沉到 00工程底座（foundation::）
 #include <QCoreApplication>     // QCoreApplication::translate：报错在产生处翻译
 #include <QCryptographicHash>   // 模板文件内容比对（MD5）
 #include <QDir>                 // 建目录、删旁路
@@ -148,6 +148,7 @@ bool mkpathTracked(const QString& strDir, QStringList* pCreated) {
 }
 
 // 20261029 ZJH 审核 A6-2：removeTreeNoFollow（删目录树不钻链接 / 联接点）原样挪到 TreeNoFollow.h/.cpp，StationRename 收回源也用它
+// 20261031 ZJH 审核 P3e：TreeNoFollow.h/.cpp 又下沉到 00工程底座（09界面 也要用），命名空间改成 quartz::foundation
 
 // 20261006 ZJH 文件内容摘要（MD5；读不了给空）。同一个文件只算一次（资产命名与 P1-7 的读模板缓存键反复用到）
 QByteArray fileDigest(const QString& strPath, QHash<QString, QByteArray>* pCache) {
@@ -1221,7 +1222,7 @@ bool importBvAlign(const QString& strVsConfigDir, const AlignImportOptions& opt,
                 continue;
             }
             // 20261006 ZJH 删不掉：说一声（不影响这次导入）
-            if (!removeTreeNoFollow(strPath)) {
+            if (!foundation::removeTreeNoFollow(strPath)) {   // 20261031 ZJH 审核 P3e：调底座那份（不钻链接 / 联接点）
                 // 20261031 ZJH 删不掉只记一条告警
                 out.lstWarnings << QCoreApplication::translate("quartz::app::AlignImport", "上一次导入留下的旁路目录删不掉：%1").arg(QDir::toNativeSeparators(strPath));
             }
