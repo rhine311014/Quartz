@@ -119,6 +119,7 @@
 #include <QTimer>
 #include "SolutionAssembler.h"
 #include "TrialCommAdapter.h"   // 20260927 ZJH ③ P3：试跑校验件与试跑自有真通道池（组合根接线）
+#include "CommConfig.h"         // 20261101 ZJH P2-2：编辑器「新建 PLC 通道」的 comm 段校验（注入 CommConfig::fromJson）
 #include "AppSettings.h"      // 20260909 ZJH 启动后自动运行开关
 #include "SystemSettingsPage.h"   // 20261027 ZJH P2-h2：系统设置页（原来顶栏「设置」打开的系统设置对话框）
 #include "PersistService.h"          // 20260927 ZJH ① 结果落库与按条件存图：落盘出口（写图 / 写库 / 清盘）
@@ -3236,6 +3237,12 @@ int main(int argc, char* argv[]) {
             return handle;  // 20261031 ZJH 返回打开好的句柄
         },
         [&assembler] { return assembler.started(); }, bIsSlave);
+    // 20261101 ZJH P2-2（用户 11-01 现场走查：界面上没有新建 PLC 通道的入口）：编辑器「新建 PLC 通道」写进 comm 段之前，按装配同一份解析校验
+    // （09 不能包含 04 的头，校验经这里注入）；过不了对话框里红字说哪一项
+    editor.setCommCheck([](const QJsonObject& comm, QString* pErr) {
+        quartz::comm::CommConfig cfg;                                 // 20261101 ZJH 解析结果（只要过不过）
+        return quartz::comm::CommConfig::fromJson(comm, &cfg, pErr);  // 20261101 ZJH 与 SolutionAssembler 装配时同一份口径
+    });
     setup.setTrialDryRunProvider(fnTrialDryRun);  // 20261031 ZJH 节点设置窗口试跑也只拿校验件
     batchRunner.setTrialDryRunProvider(fnTrialDryRun);  // 20261031 ZJH 图集批跑也只拿校验件
     fnTrialDryRunForSamples = fnTrialDryRun;   // 20261027 ZJH A3-a3b：挑图逐张试跑同样一律拦下、不真发（批跑器惰性建，建时取它）

@@ -242,6 +242,11 @@ bool TrialCommAccess::writeWords(const QString& strChannel, int nAddress, const 
 }
 
 // 20261031 ZJH 触发工位：试跑从不真触发，只记本来要按哪个件号触发哪个工位
+// 20261101 ZJH P2-4：通道在不在方案的通道表里——问这一轮的校验件（与产线同一张表）；没有校验件（不会发生：执行器只在有校验件时注入本对象）答「在」
+bool TrialCommAccess::hasChannel(const QString& strChannel) {
+    return !m_plan.pDryRun || m_plan.pDryRun->hasChannel(strChannel, nullptr);   // 20261101 ZJH 只要真假、不要原因
+}
+
 bool TrialCommAccess::triggerStation(const QString& strStation, quint64 nPartNo, QString* pErr) {
     TrialOutput out;   // 这一次调用的记录
     out.kind = TrialOutput::Kind::TriggerStation;  // 20261031 ZJH 触发工位

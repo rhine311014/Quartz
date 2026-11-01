@@ -96,6 +96,11 @@
 #include <windows.h>   // SetErrorMode：崩溃不弹 WER 对话框
 #endif
 #include "UiChildSupport.h"   // 20261026 ZJH 子进程收尾（直接终止本进程）与父进程两段等待
+#include "PlcDialogs.h"        // 20261101 ZJH P2：「新建 PLC 通道」「输出分配表」两个对话框
+#include "PlcEdit.h"           // 20261101 ZJH P2：PLC 读 / 写在工具面板上的纯逻辑
+#include "PlcRows.h"           // 20261101 ZJH P2-3：分配表的行模型与写法
+#include "CommConfig.h"        // 20261101 ZJH P2-2：用例里的 comm 段校验 = 组合根注入的 CommConfig::fromJson
+#include "TrialCommAdapter.h"  // 20261101 ZJH P2-4：试跑通信校验件（同组合根注入的那一份）
 
 using namespace quartz::ui;
 namespace qv = quartz::vision;
@@ -4695,6 +4700,348 @@ int scenarioHintWrap(const QString&) {
     return g_nFails == 0 ? 0 : 1;   // 20261101 ZJH 子进程按它退出（expect 只计数）
 }
 
+// ============================================================================
+// 20261101 ZJH P2 场景（用户 11-01 现场走查「输出在界面上能配完」：卡尺后面加「PLC写」，通道要手打、没有通道不知道去哪配、
+// 输出分配表是 JSON 原文、试跑只报「未指定通道名」）。方案带 comm 段：PLC1（Modbus TCP）、arm（文本协议，机械手）、kv（基恩士上位链路）
+// ============================================================================
+
+// 20261101 ZJH comm 段的校验（= 组合根注入的 CommConfig::fromJson）
+bool plcCommCheck(const QJsonObject& comm, QString* pErr) {
+    quartz::comm::CommConfig cfg;                                 // 20261101 ZJH 读出来的（不用）
+    return quartz::comm::CommConfig::fromJson(comm, &cfg, pErr);  // 20261101 ZJH 过不过
+}
+
+// 20261101 ZJH 一条主站网口通道（tcpClient）
+QJsonObject plcNetChannel(const QString& strName, const QString& strProto, const QString& strHost, int nPort) {
+    return QJsonObject{{QStringLiteral("name"), strName},
+                       {QStringLiteral("transport"), QJsonObject{{QStringLiteral("type"), QStringLiteral("tcpClient")}, {QStringLiteral("host"), strHost}, {QStringLiteral("port"), nPort}}},
+                       {QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), strProto}}}};   // 20261101 ZJH 名字、传输、协议
+}
+
+// 20261101 ZJH 场景用的 comm 段：PLC1、arm（文本）、kv
+QJsonObject plcSceneComm() {
+    QJsonArray arr;   // 20261101 ZJH 三条
+    arr << plcNetChannel(QStringLiteral("PLC1"), QStringLiteral("modbusTcp"), QStringLiteral("10.0.0.1"), 502)
+        << plcNetChannel(QStringLiteral("arm"), QStringLiteral("text"), QStringLiteral("10.0.0.3"), 6000)
+        << plcNetChannel(QStringLiteral("kv"), QStringLiteral("pcLink"), QStringLiteral("10.0.0.4"), 8501);
+    return QJsonObject{{QStringLiteral("channels"), arr}};   // 20261101 ZJH comm 段
+}
+
+// 20261101 ZJH 方案 comm 段里的通道名（按顺序）
+QStringList plcLiveChannels(const ToolUiRig* pRig) {
+    QStringList lst;   // 20261101 ZJH 交回
+    for (const QJsonValue& v : pRig->sol.comm.value(QStringLiteral("channels")).toArray()) lst << v.toObject().value(QStringLiteral("name")).toString();   // 20261101 ZJH 逐条
+    return lst;   // 20261101 ZJH 交回
+}
+
+// 20261101 ZJH 场景 plcchannel（P2-1 / P2-2）：
+//   ① 卡尺后插「PLC写」：通道格是下拉，候选只有能读写寄存器的 PLC1、kv（文本通道 arm 不列），没选写「点这里选」；
+//   ② 选 kv 写进方案、一步撤销；③ PLC 读里老方案手填、方案里没有的通道照样显示并标出来；
+//   ④ 下拉最后一项「新建 PLC 通道…」经钩子：缺省名字 PLC2 不撞名，建好进 comm.channels（CommConfig 读得回）、选进这个节点，一步撤销两件一起回去、重做又回来；
+//      取消什么都不动；⑤ 对话框本身：协议只列能读写寄存器的、换协议换缺省端口与露的项、撞名 / 没 IP 红字点名那一项且不关框、填对了关框
+int scenarioPlcChannel(const QString& strRoot) {
+    const QString kSrc = QStringLiteral("图像源"), kCal = QStringLiteral("卡尺"), kRead = QStringLiteral("读PLC");   // 20261101 ZJH 节点名
+    auto* pRig = new ToolUiRig();   // 20261101 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        qv::Flow& flow = sol.stations[0].flow;   // 20261101 ZJH 换掉夹具缺省的流程
+        flow = qv::Flow();                       // 20261101 ZJH 清空
+        // 20261101 ZJH 图像源 → 卡尺；图像源 → 读PLC（老方案手填的通道「老通道」，方案里没有）
+        flow.nodes << mk(kSrc, QStringLiteral("ImageSource")) << mk(kCal, QStringLiteral("Caliper")) << mk(kRead, QStringLiteral("PlcRead"));
+        flow.nodes[2].params.set(QStringLiteral("channel"), QStringLiteral("老通道"));
+        flow.edges << qv::FlowEdge{kSrc, kCal} << qv::FlowEdge{kSrc, kRead};
+        sol.comm = plcSceneComm();               // 20261101 ZJH 三条通道
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261101 ZJH 被测编辑器
+    auto* pWs = qobject_cast<ToolWorkspace*>(pEd->workspaceWidget());      // 20261101 ZJH 工具面板
+    expect(pWs != nullptr, "workspace found");
+    if (!pWs) return 1;                                                     // 20261101 ZJH 没有就测不下去
+    auto* pSession = new UndoSession(pRig->sol);   // 20261101 ZJH 方案会话的撤销栈（同组合根；故意不释放）
+    pEd->setUndoSession(pSession);
+    pEd->setCommCheck(plcCommCheck);               // 20261101 ZJH 同组合根注入的校验
+    AppSettings::setAutoRunOnChange(false);        // 20261101 ZJH 改参不自动重跑
+    QString strWhy;                                // 20261101 ZJH 失败原因
+    // 20261101 ZJH ① 卡尺后插 PLC写
+    const QString strW = pEd->insertTool(QStringLiteral("PlcWrite"), QStringLiteral("PLC写"), kCal, &strWhy);
+    pump(200);                                                              // 20261101 ZJH 同步进方案
+    expect(!strW.isEmpty() && pRig->live().node(strW) != nullptr, "PLC write inserted after the caliper", strWhy);
+    pEd->focusNode(QString::fromLatin1(kSt), strW);                         // 20261101 ZJH 选中它
+    pump(100);                                                              // 20261101 ZJH 工作区跟上
+    expect(pWs->plcChannelChoices() == QStringList({QStringLiteral("PLC1"), QStringLiteral("kv")}), "channel choices are the word-capable channels (not the text channel)",
+           pWs->plcChannelChoices().join(QLatin1Char(',')));
+    expect(pWs->plcChannelText() == QStringLiteral("点这里选"), "an empty channel says pick here", pWs->plcChannelText());
+    // 20261101 ZJH ② 选 kv：写进方案、一步撤销；文本通道点不了
+    expect(pWs->pickPlcChannel(QStringLiteral("channel"), QStringLiteral("kv")), "pick kv in the dropdown");
+    pump(150);                                                              // 20261101 ZJH 写进方案
+    expect(pRig->liveParam(strW, QStringLiteral("channel")) == QStringLiteral("kv"), "the pick is written into the solution", pRig->liveParam(strW, QStringLiteral("channel")));
+    expect(pWs->plcChannelText() == QStringLiteral("kv"), "the tab shows kv", pWs->plcChannelText());
+    expect(!pWs->pickPlcChannel(QStringLiteral("channel"), QStringLiteral("arm")), "the text channel is not offered");
+    pEd->undoRedo(true);                                                    // 20261101 ZJH 撤销这一选
+    pump(150);                                                              // 20261101 ZJH 写回方案
+    expect(pRig->liveParam(strW, QStringLiteral("channel")).isEmpty(), "one undo clears the pick", pRig->liveParam(strW, QStringLiteral("channel")));
+    // 20261101 ZJH ③ PLC 读：方案里没有的老通道照样显示、标出来
+    pEd->focusNode(QString::fromLatin1(kSt), kRead);                        // 20261101 ZJH 选中 PLC 读
+    pump(100);                                                              // 20261101 ZJH 工作区跟上
+    expect(pWs->plcChannelText() == QStringLiteral("老通道（方案里没有这个通道）"), "a channel missing from the solution is shown tagged", pWs->plcChannelText());
+    // 20261101 ZJH ④ 新建 PLC 通道（经钩子，不真弹）
+    QString strDefaultSeen;   // 20261101 ZJH 对话框拿到的缺省名字
+    pEd->setPlcChannelDialogFn([&strDefaultSeen](const QJsonObject&, const QString& strDefault, PlcChannelForm* pForm) {
+        strDefaultSeen = strDefault;                     // 20261101 ZJH 记下缺省名字
+        pForm->strName = strDefault;                     // 20261101 ZJH 名字用缺省的
+        pForm->strProtocol = QStringLiteral("modbusTcp");   // 20261101 ZJH Modbus TCP
+        pForm->strHost = QStringLiteral("192.168.0.10");    // 20261101 ZJH IP
+        pForm->nPort = 502;                              // 20261101 ZJH 端口
+        pForm->nUnitId = 2;                              // 20261101 ZJH 站号
+        return true;                                     // 20261101 ZJH 点了「新建」
+    });
+    pEd->focusNode(QString::fromLatin1(kSt), strW);                         // 20261101 ZJH 回到 PLC写
+    pump(100);                                                              // 20261101 ZJH 工作区跟上
+    const int nIdx0 = pSession->stack()->index();                           // 20261101 ZJH 建之前的栈位置
+    expect(pWs->requestNewPlcChannel(), "the dropdown's last item: new PLC channel");
+    pump(200);                                                              // 20261101 ZJH 写进方案
+    expect(strDefaultSeen == QStringLiteral("PLC2"), "the dialog gets a default name that does not clash", strDefaultSeen);
+    expect(plcLiveChannels(pRig) == QStringList({QStringLiteral("PLC1"), QStringLiteral("arm"), QStringLiteral("kv"), QStringLiteral("PLC2")}),
+           "the new channel is appended to comm.channels", plcLiveChannels(pRig).join(QLatin1Char(',')));
+    QString strCheck;   // 20261101 ZJH CommConfig 的话
+    expect(plcCommCheck(pRig->sol.comm, &strCheck), "the comm section still reads back through CommConfig", strCheck);
+    expect(pRig->liveParam(strW, QStringLiteral("channel")) == QStringLiteral("PLC2"), "the new channel is chosen into the node", pRig->liveParam(strW, QStringLiteral("channel")));
+    expect(pWs->plcChannelChoices().contains(QStringLiteral("PLC2")) && pWs->plcChannelText() == QStringLiteral("PLC2"), "the dropdown offers and shows it", pWs->plcChannelText());
+    expect(pSession->stack()->index() == nIdx0 + 1, "creating the channel and choosing it is one undo step", QString::number(pSession->stack()->index() - nIdx0));
+    pEd->undoRedo(true);                                                    // 20261101 ZJH 一次 Ctrl+Z
+    pump(200);                                                              // 20261101 ZJH 写回方案
+    expect(plcLiveChannels(pRig).size() == 3 && pRig->liveParam(strW, QStringLiteral("channel")).isEmpty(), "one undo takes both the channel and the pick back",
+           plcLiveChannels(pRig).join(QLatin1Char(',')) + QStringLiteral(" / ") + pRig->liveParam(strW, QStringLiteral("channel")));
+    pEd->undoRedo(false);                                                   // 20261101 ZJH 重做
+    pump(200);                                                              // 20261101 ZJH 写回方案
+    expect(plcLiveChannels(pRig).size() == 4 && pRig->liveParam(strW, QStringLiteral("channel")) == QStringLiteral("PLC2"), "redo brings both back",
+           plcLiveChannels(pRig).join(QLatin1Char(',')));
+    // 20261101 ZJH 取消：什么都不动
+    pEd->setPlcChannelDialogFn([](const QJsonObject&, const QString&, PlcChannelForm*) { return false; });
+    const int nIdx1 = pSession->stack()->index();                           // 20261101 ZJH 取消之前的栈位置
+    pWs->requestNewPlcChannel();                                            // 20261101 ZJH 点了又取消
+    pump(100);
+    expect(plcLiveChannels(pRig).size() == 4 && pSession->stack()->index() == nIdx1, "cancelling the dialog changes nothing");
+    // 20261101 ZJH ⑤ 对话框本身
+    PlcChannelDialog dlg(pRig->sol.comm, QStringLiteral("PLC3"), plcCommCheck);   // 20261101 ZJH 不 exec
+    const QStringList lstProtos = dlg.protocolTexts();                      // 20261101 ZJH 协议下拉
+    expect(lstProtos.contains(QStringLiteral("Modbus TCP")) && lstProtos.contains(QStringLiteral("三菱 MC 3E")) && lstProtos.contains(QStringLiteral("Modbus RTU（串口）")),
+           "the dialog lists Modbus TCP / Mitsubishi MC 3E / Modbus RTU", lstProtos.join(QLatin1Char(',')));
+    expect(dlg.form().strName == QStringLiteral("PLC3") && dlg.form().nPort == 502 && dlg.fieldShown(QStringLiteral("unit")), "defaults: the given name, port 502, a unit id");
+    dlg.chooseProtocol(QStringLiteral("mc3e"));                             // 20261101 ZJH 换 MC 3E
+    expect(dlg.form().nPort == 5000 && !dlg.fieldShown(QStringLiteral("unit")) && dlg.fieldShown(QStringLiteral("host")), "MC 3E: its default port, no unit id",
+           QString::number(dlg.form().nPort));
+    dlg.chooseProtocol(QStringLiteral("modbusRtu"));                        // 20261101 ZJH 换 Modbus RTU
+    expect(dlg.fieldShown(QStringLiteral("serial")) && dlg.fieldShown(QStringLiteral("baud")) && !dlg.fieldShown(QStringLiteral("host")), "a serial protocol asks for the port name and baud rate");
+    PlcChannelForm fBad;                                                    // 20261101 ZJH 撞名
+    fBad.strName = QStringLiteral("PLC1");
+    fBad.strHost = QStringLiteral("10.0.0.9");
+    dlg.setForm(fBad);
+    expect(!dlg.tryAccept() && dlg.errorField() == QStringLiteral("name") && dlg.errorText().contains(QStringLiteral("名称")) && dlg.result() != QDialog::Accepted,
+           "a clashing name is refused in red naming the field, the dialog stays open", dlg.errorText());
+    fBad.strName = QStringLiteral("PLC3");                                  // 20261101 ZJH 没写 IP
+    fBad.strHost.clear();
+    dlg.setForm(fBad);
+    expect(!dlg.tryAccept() && dlg.errorField() == QStringLiteral("host") && dlg.errorText().contains(QStringLiteral("IP")), "a missing IP is refused naming the field", dlg.errorText());
+    fBad.strHost = QStringLiteral("10.0.0.9");                              // 20261101 ZJH 填对了
+    dlg.setForm(fBad);
+    expect(dlg.tryAccept() && dlg.errorText().isEmpty() && dlg.result() == QDialog::Accepted, "a good form is accepted", dlg.errorText());
+    return g_nFails == 0 ? 0 : 1;   // 20261101 ZJH 子进程按它退出（expect 只计数）
+}
+
+// 20261101 ZJH 场景 plcrows（P2-3）：图像源 → 卡尺 → 写PLC（起始地址 100）
+//   ① 空表的格上写「点这里选要写的结果」（不露 []）；② 用例口交两行：rows 原文与算子解析的形状一致，格上写「2 项 · D100–D102」，一步撤销；
+//   ③ 点格子开表格（钩子操作对话框，不真弹）：结果写「工具名.字段名」、每行占的地址、16 位不分字序；加一行（先挑字段）、改格式后面的地址跟着挪、
+//      倍率 0 拒绝并说一句、改字序、上移、删除——每交一次值就写回 rows（没有「应用」），关框时方案里就是最后那张表
+int scenarioPlcRows(const QString& strRoot) {
+    const QString kSrc = QStringLiteral("图像源"), kCal = QStringLiteral("卡尺"), kW = QStringLiteral("写PLC");   // 20261101 ZJH 节点名
+    auto* pRig = new ToolUiRig();   // 20261101 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        qv::Flow& flow = sol.stations[0].flow;   // 20261101 ZJH 换掉夹具缺省的流程
+        flow = qv::Flow();                       // 20261101 ZJH 清空
+        flow.nodes << mk(kSrc, QStringLiteral("ImageSource")) << mk(kCal, QStringLiteral("Caliper")) << mk(kW, QStringLiteral("PlcWrite"));   // 20261101 ZJH 三个节点
+        flow.nodes[2].params.set(QStringLiteral("channel"), QStringLiteral("PLC1"));   // 20261101 ZJH 通道已选
+        flow.nodes[2].params.set(QStringLiteral("address"), 100);                      // 20261101 ZJH 起始地址 D100
+        flow.edges << qv::FlowEdge{kSrc, kCal} << qv::FlowEdge{kCal, kW};              // 20261101 ZJH 一条链
+        sol.comm = plcSceneComm();               // 20261101 ZJH 三条通道
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261101 ZJH 被测编辑器
+    auto* pWs = qobject_cast<ToolWorkspace*>(pEd->workspaceWidget());      // 20261101 ZJH 工具面板
+    expect(pWs != nullptr, "workspace found");
+    if (!pWs) return 1;                                                     // 20261101 ZJH 没有就测不下去
+    auto* pSession = new UndoSession(pRig->sol);   // 20261101 ZJH 方案会话的撤销栈（故意不释放）
+    pEd->setUndoSession(pSession);
+    AppSettings::setAutoRunOnChange(false);        // 20261101 ZJH 改参不自动重跑
+    pEd->focusNode(QString::fromLatin1(kSt), kW);  // 20261101 ZJH 选中写PLC
+    pump(100);                                     // 20261101 ZJH 工作区跟上
+    // 20261101 ZJH ① 空表：说点这里选，不露 JSON
+    expect(pWs->plcRowsText() == QStringLiteral("点这里选要写的结果"), "an empty table says pick results here (no JSON)", pWs->plcRowsText());
+    // 20261101 ZJH ② 用例口交两行（与对话框交值同一条路）
+    QVector<quartz::abi::PlcRowSpec> vecTwo(2);
+    vecTwo[0].strKey = QStringLiteral("卡尺.value");   // 20261101 ZJH 量测值
+    vecTwo[0].strFormat = QStringLiteral("s32");       // 20261101 ZJH 32 位整数
+    vecTwo[0].dScale = 100.0;                          // 20261101 ZJH ×100
+    vecTwo[1].strKey = QStringLiteral("卡尺.count");   // 20261101 ZJH 边对数
+    vecTwo[1].strFormat = QStringLiteral("u16");       // 20261101 ZJH 16 位无符号
+    expect(pWs->commitPlcRows(QStringLiteral("rows"), vecTwo), "commit two rows through the table path");
+    pump(150);                                     // 20261101 ZJH 写进方案
+    const QString strTwo = QStringLiteral(R"([{"format":"s32","key":"卡尺.value","scale":100,"wordOrder":"highFirst"},{"format":"u16","key":"卡尺.count","scale":1}])");
+    expect(pRig->liveParam(kW, QStringLiteral("rows")) == strTwo, "rows are written in the tool's JSON shape", pRig->liveParam(kW, QStringLiteral("rows")));
+    expect(pWs->plcRowsText() == QStringLiteral("2 项 · D100–D102"), "the tab shows the summary", pWs->plcRowsText());
+    pEd->undoRedo(true);                           // 20261101 ZJH 撤销
+    pump(150);
+    expect(pWs->plcRowsText() == QStringLiteral("点这里选要写的结果"), "one undo puts the empty table back", pWs->plcRowsText());
+    pEd->undoRedo(false);                          // 20261101 ZJH 重做
+    pump(150);
+    expect(pRig->liveParam(kW, QStringLiteral("rows")) == strTwo, "redo brings the two rows back", pRig->liveParam(kW, QStringLiteral("rows")));
+    // 20261101 ZJH ③ 点格子开表格：钩子操作对话框
+    int nHooked = 0;   // 20261101 ZJH 钩子被叫了几次
+    pWs->setPlcRowsDialogHook([&](PlcRowsDialog& dlg) {
+        ++nHooked;                                                          // 20261101 ZJH 记一次
+        expect(dlg.startText().contains(QStringLiteral("D100")), "the table says where it starts", dlg.startText());
+        expect(dlg.rows().size() == 2 && dlg.fieldText(0) == QStringLiteral("卡尺.量测值"), "the result column shows tool.field", dlg.fieldText(0));
+        expect(dlg.addrText(0) == QStringLiteral("D100–D101") && dlg.addrText(1) == QStringLiteral("D102"), "each row shows the addresses it takes",
+               dlg.addrText(0) + QStringLiteral(" / ") + dlg.addrText(1));
+        expect(dlg.formatText(0) == QStringLiteral("32 位整数"), "the format is written in words", dlg.formatText(0));
+        expect(dlg.orderEnabled(0) && !dlg.orderEnabled(1), "word order only for 32-bit rows");
+        dlg.setPickFn([](const QString&, QString* pOut) { *pOut = QStringLiteral("卡尺.pitchMean"); return true; });   // 20261101 ZJH 挑字段 = 平均节距
+        expect(dlg.addRow() && dlg.rows().size() == 3 && dlg.addrText(2) == QStringLiteral("D103–D104"), "add a row after picking a field", dlg.addrText(2));
+        expect(dlg.setFormat(1, QStringLiteral("s32")) && dlg.addrText(1) == QStringLiteral("D102–D103") && dlg.addrText(2) == QStringLiteral("D104–D105"),
+               "changing a format moves the following addresses", dlg.addrText(2));
+        expect(!dlg.setScale(2, 0.0) && dlg.messageText().contains(QStringLiteral("倍率不能是 0")), "a zero scale is refused with a word", dlg.messageText());
+        expect(dlg.setScale(2, 10.0), "scale 10");
+        expect(dlg.setOrder(0, QStringLiteral("lowFirst")), "low word first on the first row");
+        expect(dlg.moveRow(2, -1) && dlg.rows().at(1).strKey == QStringLiteral("卡尺.pitchMean"), "move up");
+        expect(dlg.removeRow(0) && dlg.rows().size() == 2, "remove a row");
+    });
+    expect(pWs->openPlcRows(), "clicking the summary opens the table");
+    pump(200);                                     // 20261101 ZJH 写进方案
+    expect(nHooked == 1, "the table was opened once", QString::number(nHooked));
+    // 20261101 ZJH 关框时方案里就是最后那张表：平均节距（32 位、×10）、边对数（32 位）
+    QVector<quartz::abi::PlcRowSpec> vecEnd(2);
+    vecEnd[0].strKey = QStringLiteral("卡尺.pitchMean");
+    vecEnd[0].strFormat = QStringLiteral("s32");
+    vecEnd[0].dScale = 10.0;
+    vecEnd[1].strKey = QStringLiteral("卡尺.count");
+    vecEnd[1].strFormat = QStringLiteral("s32");
+    expect(pRig->liveParam(kW, QStringLiteral("rows")) == quartz::abi::plcRowsToJson(vecEnd), "every committed edit reached the solution (no apply button)",
+           pRig->liveParam(kW, QStringLiteral("rows")));
+    expect(pWs->plcRowsText() == QStringLiteral("2 项 · D100–D103"), "the summary follows", pWs->plcRowsText());
+    pEd->undoRedo(true);                           // 20261101 ZJH 撤销最后一下（删行）
+    pump(150);
+    expect(pWs->plcRowsText() == QStringLiteral("3 项 · D100–D105"), "undo takes the last edit back", pWs->plcRowsText());
+    return g_nFails == 0 ? 0 : 1;   // 20261101 ZJH 子进程按它退出（expect 只计数）
+}
+
+// 20261101 ZJH 场景 plctrial（P2-4）：图像源（单张图片）→ {读PLC（没选通道）、读旧（方案里没有的通道）、写PLC（没选通道）}；
+// 试跑一帧（注入试跑通信校验件，同组合根）：没选通道的两个报「还没选 PLC 通道：在工具面板「通道」下拉里选…」，通道不在方案里的报「不在方案里」，都指到「新建 PLC 通道…」
+int scenarioPlcTrial(const QString& strRoot) {
+    const QString strImg = strRoot + QStringLiteral("/part.png");            // 20261101 ZJH 图像源读的图
+    fixturePartImage().WriteImage("png", 0, strImg.toStdString().c_str());   // 20261101 ZJH 写进临时根
+    const QString kSrc = QStringLiteral("图像源"), kRead = QStringLiteral("读PLC"), kOld = QStringLiteral("读旧"), kW = QStringLiteral("写PLC");   // 20261101 ZJH 节点名
+    auto* pRig = new ToolUiRig();   // 20261101 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        qv::Flow& flow = sol.stations[0].flow;   // 20261101 ZJH 换掉夹具缺省的流程
+        flow = qv::Flow();                       // 20261101 ZJH 清空
+        flow.nodes << mk(kSrc, QStringLiteral("ImageSource")) << mk(kRead, QStringLiteral("PlcRead")) << mk(kOld, QStringLiteral("PlcRead"))
+                   << mk(kW, QStringLiteral("PlcWrite"));   // 20261101 ZJH 四个节点
+        flow.nodes[0].params.set(QStringLiteral("source"), QStringLiteral("file"));   // 20261101 ZJH 单张图片：试跑不要相机
+        flow.nodes[0].params.set(QStringLiteral("imageFile"), strImg);                 // 20261101 ZJH 读这张图
+        flow.nodes[2].params.set(QStringLiteral("channel"), QStringLiteral("老通道"));  // 20261101 ZJH 方案里没有
+        flow.edges << qv::FlowEdge{kSrc, kRead} << qv::FlowEdge{kSrc, kOld} << qv::FlowEdge{kSrc, kW};   // 20261101 ZJH 都挂在图像源下
+        sol.comm = plcSceneComm();               // 20261101 ZJH 三条通道
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261101 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());       // 20261101 ZJH 顶栏（试跑一帧）
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                    // 20261101 ZJH 本地试跑的执行器
+    expect(pBar && pRunner, "tool bar and runner found");
+    if (!pBar || !pRunner) return 1;                                        // 20261101 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261101 ZJH 改参不自动重跑
+    // 20261101 ZJH 试跑通信同组合根：每轮按方案此刻的 comm 段造校验件；产线没在跑、不是从机
+    qv::Solution* pSol = &pRig->sol;   // 20261101 ZJH 方案（夹具持有）
+    pEd->setTrialComm([pSol] { return quartz::app::makeCommDryRun(pSol->comm); }, TrialLiveOpenFn(), [] { return false; }, false);
+    quartz::ui::LocalRunResult last;   // 20261101 ZJH 最近一次试跑的结果
+    int nRuns = 0;                     // 20261101 ZJH 试跑回来了几次
+    QObject::connect(pRunner, &LocalFlowRunner::finished, pEd, [&last, &nRuns](const quartz::ui::LocalRunResult& r) { last = r; ++nRuns; });
+    emit pBar->trialRunClicked();                                           // 20261101 ZJH 与用户点「试跑一帧」同一条路
+    for (int i = 0; i < 400 && nRuns == 0; ++i) pump(50);                   // 20261101 ZJH 等回来
+    expect(nRuns > 0, "the trial run comes back", last.strError);
+    const QString strPick = QStringLiteral("工具面板「通道」下拉");          // 20261101 ZJH 都要指到这里
+    const QString strNew = QStringLiteral("新建 PLC 通道…");                 // 20261101 ZJH 没有就建
+    for (const QString& strNode : {kRead, kW}) {   // 20261101 ZJH 没选通道的两个
+        const qv::NodeReport nr = fixtureReportOf(last, strNode);           // 20261101 ZJH 它那一条
+        std::printf("info %s status=%d err=%s\n", qPrintable(strNode), static_cast<int>(nr.status), qPrintable(nr.strErr));   // 20261101 ZJH 打出来（红了好对照）
+        expect(nr.status == quartz::abi::ToolStatus::ConfigError && nr.strErr.startsWith(QStringLiteral("还没选 PLC 通道")) && nr.strErr.contains(strPick) && nr.strErr.contains(strNew),
+               "no channel chosen: the trial says where to pick one and how to create one", nr.strErr);
+    }
+    const qv::NodeReport nrOld = fixtureReportOf(last, kOld);              // 20261101 ZJH 通道不在方案里的那一个
+    std::printf("info %s status=%d err=%s\n", qPrintable(kOld), static_cast<int>(nrOld.status), qPrintable(nrOld.strErr));   // 20261101 ZJH 打出来
+    expect(nrOld.strErr.contains(QStringLiteral("通道「老通道」不在方案里")) && nrOld.strErr.contains(strPick) && nrOld.strErr.contains(strNew),
+           "a channel missing from the solution: the trial says so and where to fix it", nrOld.strErr);
+    return g_nFails == 0 ? 0 : 1;   // 20261101 ZJH 子进程按它退出（expect 只计数）
+}
+
+// 20261101 ZJH P2 追加场景 sendchannel（主控 11-01）：卡尺后插「发送结果」——通道格是下拉，候选只有能发报文的 arm（文本）、up（ASCII），
+// 没选写「点这里选」；选一个写进方案、一步撤销；下拉里没有「新建 PLC 通道…」（对话框不支持这两种协议），改成一句灰项说去哪儿配；
+// 方案里一条这样的通道都没有时也只说去哪儿配
+int scenarioSendChannel(const QString& strRoot) {
+    const QString kSrc = QStringLiteral("图像源"), kCal = QStringLiteral("卡尺");   // 20261101 ZJH 节点名
+    auto* pRig = new ToolUiRig();   // 20261101 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        qv::Flow& flow = sol.stations[0].flow;   // 20261101 ZJH 换掉夹具缺省的流程
+        flow = qv::Flow();                       // 20261101 ZJH 清空
+        flow.nodes << mk(kSrc, QStringLiteral("ImageSource")) << mk(kCal, QStringLiteral("Caliper"));   // 20261101 ZJH 图像源 → 卡尺
+        flow.edges << qv::FlowEdge{kSrc, kCal};
+        QJsonObject comm = plcSceneComm();       // 20261101 ZJH PLC1、arm（文本）、kv
+        QJsonArray arr = comm.value(QStringLiteral("channels")).toArray();
+        arr << plcNetChannel(QStringLiteral("up"), QStringLiteral("ascii"), QStringLiteral("10.0.0.5"), 9000);   // 20261101 ZJH 再加一条 ASCII 通道
+        comm.insert(QStringLiteral("channels"), arr);
+        sol.comm = comm;                         // 20261101 ZJH 四条通道
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261101 ZJH 被测编辑器
+    auto* pWs = qobject_cast<ToolWorkspace*>(pEd->workspaceWidget());      // 20261101 ZJH 工具面板
+    expect(pWs != nullptr, "workspace found");
+    if (!pWs) return 1;                                                     // 20261101 ZJH 没有就测不下去
+    auto* pSession = new UndoSession(pRig->sol);   // 20261101 ZJH 方案会话的撤销栈（故意不释放）
+    pEd->setUndoSession(pSession);
+    pEd->setCommCheck(plcCommCheck);               // 20261101 ZJH 同组合根注入的校验
+    AppSettings::setAutoRunOnChange(false);        // 20261101 ZJH 改参不自动重跑
+    QString strWhy;                                // 20261101 ZJH 失败原因
+    const QString strS = pEd->insertTool(QStringLiteral("SendResult"), QStringLiteral("发送结果"), kCal, &strWhy);   // 20261101 ZJH 卡尺后插发送结果
+    pump(200);                                                              // 20261101 ZJH 同步进方案
+    expect(!strS.isEmpty() && pRig->live().node(strS) != nullptr, "send result inserted after the caliper", strWhy);
+    pEd->focusNode(QString::fromLatin1(kSt), strS);                         // 20261101 ZJH 选中它
+    pump(100);                                                              // 20261101 ZJH 工作区跟上
+    expect(pWs->plcChannelChoices() == QStringList({QStringLiteral("arm"), QStringLiteral("up")}), "send result choices are the text / ascii channels only",
+           pWs->plcChannelChoices().join(QLatin1Char(',')));
+    expect(pWs->plcChannelText() == QStringLiteral("点这里选"), "an empty channel says pick here", pWs->plcChannelText());
+    const QStringList lstMenu = pWs->channelMenuTexts();                    // 20261101 ZJH 点开的下拉里有哪些项
+    expect(!lstMenu.contains(QStringLiteral("新建 PLC 通道…")) && !pWs->requestNewPlcChannel(), "no new PLC channel item for send result", lstMenu.join(QLatin1Char('|')));
+    expect(!lstMenu.isEmpty() && lstMenu.last().contains(QStringLiteral("通信配置")), "the last item says where such channels are configured", lstMenu.join(QLatin1Char('|')));
+    expect(pWs->pickPlcChannel(QStringLiteral("channel"), QStringLiteral("up")), "pick up");
+    pump(150);                                                              // 20261101 ZJH 写进方案
+    expect(pRig->liveParam(strS, QStringLiteral("channel")) == QStringLiteral("up"), "the pick is written into the solution", pRig->liveParam(strS, QStringLiteral("channel")));
+    expect(!pWs->pickPlcChannel(QStringLiteral("channel"), QStringLiteral("PLC1")), "a register channel is not offered");
+    pEd->undoRedo(true);                                                    // 20261101 ZJH 撤销这一选
+    pump(150);                                                              // 20261101 ZJH 写回方案
+    expect(pRig->liveParam(strS, QStringLiteral("channel")).isEmpty(), "one undo clears the pick", pRig->liveParam(strS, QStringLiteral("channel")));
+    // 20261101 ZJH 方案里一条能发报文的通道都没有：只说去哪儿配
+    pRig->sol.comm = plcSceneComm();   // 20261101 ZJH 换成只有 PLC1、arm、kv（arm 还在）——再去掉 arm
+    {
+        QJsonArray arr;   // 20261101 ZJH 只留寄存器通道
+        for (const QJsonValue& v : pRig->sol.comm.value(QStringLiteral("channels")).toArray()) {
+            if (v.toObject().value(QStringLiteral("name")).toString() != QStringLiteral("arm")) arr << v;   // 20261101 ZJH 去掉文本通道
+        }
+        pRig->sol.comm.insert(QStringLiteral("channels"), arr);
+    }
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);                         // 20261101 ZJH 换开再选回来：工作区按新的 comm 段重摆
+    pump(100);
+    pEd->focusNode(QString::fromLatin1(kSt), strS);
+    pump(100);
+    const QStringList lstNone = pWs->channelMenuTexts();                    // 20261101 ZJH 没有候选时的下拉
+    expect(pWs->plcChannelChoices().isEmpty() && lstNone.size() == 2 && lstNone.last().contains(QStringLiteral("通信配置")), "with no such channel the dropdown only says where to configure one",
+           lstNone.join(QLatin1Char('|')));
+    return g_nFails == 0 ? 0 : 1;   // 20261101 ZJH 子进程按它退出（expect 只计数）
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -4751,6 +5098,10 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("drawtrial")) nRc = scenarioDrawTrial(strRoot);         // 20261101 ZJH P1-3 在图上画不再要求先试跑
     else if (strScenario == QStringLiteral("hintwrap")) nRc = scenarioHintWrap(strRoot);           // 20261101 ZJH P1-4 顶栏提示不截断
     else if (strScenario == QStringLiteral("drawstale")) nRc = scenarioDrawStale(strRoot);         // 20261101 ZJH P1-3 后续：流程变了旧基准作废
+    else if (strScenario == QStringLiteral("plcchannel")) nRc = scenarioPlcChannel(strRoot);       // 20261101 ZJH P2-1 / P2-2 通道下拉与新建 PLC 通道
+    else if (strScenario == QStringLiteral("plcrows")) nRc = scenarioPlcRows(strRoot);             // 20261101 ZJH P2-3 输出分配表摘要与表格编辑
+    else if (strScenario == QStringLiteral("plctrial")) nRc = scenarioPlcTrial(strRoot);           // 20261101 ZJH P2-4 试跑报错带去处
+    else if (strScenario == QStringLiteral("sendchannel")) nRc = scenarioSendChannel(strRoot);     // 20261101 ZJH P2 追加：发送结果的通道下拉
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -5019,4 +5370,40 @@ TEST_CASE("P1-4 editor top bar hint: a hint too long for one line wraps onto two
     INFO(strOut.toStdString());   // 20261101 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261101 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS hintwrap")));   // 20261101 ZJH 结论行
+}
+
+// 20261101 ZJH P2-1 / P2-2（用户 11-01 现场走查：PLC写的通道单击没反应、双击才能手打，没有通道时不知道去哪配，界面上没有新建 PLC 通道的入口）
+TEST_CASE("P2-1/P2-2 PLC channel: the channel tab is a dropdown of word-capable channels with a missing one tagged; its last item creates a PLC channel through a dialog (default name, CommConfig check, red field error) into comm.channels and the node in one undo step") {
+    QString strOut;   // 20261101 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("plcchannel"), &strOut);   // 20261101 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261101 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261101 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS plcchannel")));   // 20261101 ZJH 结论行
+}
+
+// 20261101 ZJH P2-3（用户 11-01 现场走查：输出分配表是 JSON 原文，工作区显示 []，单击双击都没反应）
+TEST_CASE("P2-3 PLC rows: the rows tab shows a summary instead of JSON and opens a table (result field, format, scale, word order, addresses; add / remove / move) that writes rows in the tool's shape on every committed edit with undo") {
+    QString strOut;   // 20261101 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("plcrows"), &strOut);   // 20261101 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261101 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261101 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS plcrows")));   // 20261101 ZJH 结论行
+}
+
+// 20261101 ZJH P2-4（用户 11-01 现场走查：试跑报「未指定通道名」、整站 NG，没说去哪里配）
+TEST_CASE("P2-4 PLC trial errors: a trial run with no channel chosen or a channel missing from the solution says where to pick one and how to create one") {
+    QString strOut;   // 20261101 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("plctrial"), &strOut);   // 20261101 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261101 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261101 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS plctrial")));   // 20261101 ZJH 结论行
+}
+
+// 20261101 ZJH P2 追加（主控 11-01）：「发送结果」的通道也是手打文本——改成下拉（只列文本 / ASCII 通道），对话框不支持这两种协议就不给新建项、说去哪儿配
+TEST_CASE("P2-5 send result channel: the channel tab is a dropdown of text / ascii channels with one undo; no new-channel item, it says where such channels are configured") {
+    QString strOut;   // 20261101 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("sendchannel"), &strOut);   // 20261101 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261101 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261101 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS sendchannel")));   // 20261101 ZJH 结论行
 }

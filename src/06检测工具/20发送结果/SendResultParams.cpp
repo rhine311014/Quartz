@@ -157,8 +157,8 @@ const QVector<abi::ParamSpec>& SendResultParams::specs() {
             s.strGroup = QStringLiteral("目标");       // 20261031 ZJH 归在「目标」组
             s.type = abi::ParamType::Text;           // 20261031 ZJH 纯文本，填通道名
             s.varDefault = QString();                // 20261031 ZJH 缺省空（运行时报配置错）
-            // 20261031 ZJH 提示：通道从哪来，起止符与校验归通道
-            s.strTip = QStringLiteral("方案 comm 段里定义的通道名。起止符与校验由该通道的协议设定决定");
+            // 20261101 ZJH P2 追加（主控 11-01）：通道改在工具面板下拉里选——悬停说清选什么、没有去哪儿加；起止符与校验仍归通道
+            s.strTip = QStringLiteral("往哪个通道发：在工具面板的下拉里选能发报文的通道（文本 / ASCII），没有就要在方案文件的通信配置里加。起止符与校验由该通道的协议设定决定");
             v.push_back(s);  // 20261031 ZJH 通道入表
         }
         {

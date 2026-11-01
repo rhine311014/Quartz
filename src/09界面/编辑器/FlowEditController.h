@@ -54,6 +54,7 @@
 #include "Solution.h"
 #include "ToolRegistry.h"
 #include "UndoSession.h"   // 20261025 ZJH P2-b4a：就地会话一步的改前文件快照（FileSnap）
+#include "PlcEdit.h"       // 20261101 ZJH P2：PLC 通道的表单、comm 段校验函数的类型
 #include "SourceCameraEdit.h"   // 20261026 ZJH P2-c3：图像源页就地改相机的钩子（成员按值）
 #include "TouchSample.h"   // 20261012 ZJH Q5 easyTouch：取样会话记着最近一次建议（TouchProposal）
 // 20260909 ZJH U1-d Task 6：原来这里还有 <QList> 与 <QVariantMap>——前者只给 m_lstMidSizesBeforeRoi 用，
@@ -271,6 +272,18 @@ public:
     bool chooseFixtureSource(const QString& strNode, const QString& strKey, const QString& strSrc, QString* pWhy);
     // 黄条「把这一帧设为基准」：本节点最近一次试跑的 cur* 抄进 ref*（两点连第二点），refTaught = 真（abi::fixtureTeachParams）；没量到拒
     bool teachFixtureBase(const QString& strNode, QString* pWhy);
+    // 20261101 ZJH P2（用户 11-01 现场走查「输出在界面上能配完」）：PLC 读 / 写的通道。工作区与用例同一条路；一步撤销，失败在 *pWhy 与顶栏说原因
+    // 通道下拉选了一个：strChannel 必须是方案 comm 段里能读写寄存器的通道（plcWordChannels）
+    bool choosePlcChannel(const QString& strNode, const QString& strChannel, QString* pWhy);
+    // 下拉最后一项「新建 PLC 通道…」：经钩子开一级小对话框（缺省名字 PLC1 起自增），过了校验就把这一条写进方案 comm.channels 并选进 strNode——
+    // 两件事一个宏、一次 Ctrl+Z 一起撤；运行侧按新的 comm 段跟上（同改流程：产线在跑停手 1.5 s 重装，停着等「启动」）。取消 = 假、不报错
+    bool createPlcChannel(const QString& strNode, QString* pWhy);
+    // 组合根注入 comm 段的校验（CommConfig::fromJson；09 不能包含 04 的头）。没接 = 不能新建通道（说一句）
+    void setCommCheck(CommCheckFn fn) { m_fnCommCheck = std::move(fn); }
+    // 开「新建 PLC 通道」对话框的钩子：comm = 方案此刻的 comm 段，strDefaultName = 缺省名字；填好交回真、取消交回假。
+    // 空 = 真弹 PlcChannelDialog；用例注入它，不真弹
+    using PlcChannelDialogFn = std::function<bool(const QJsonObject& comm, const QString& strDefaultName, PlcChannelForm* pForm)>;
+    void setPlcChannelDialogFn(PlcChannelDialogFn fn) { m_fnPlcChannelDialog = std::move(fn); }
     // 20261015 ZJH Q13c-T3 / T4（设计 docs/superpowers/specs/2026-10-15-quartz-q13c-interface-design.md R8）：开放参数 / 结果。工作区页签右键、
     // 「配方参数和结果」页与用例同一条路：直写方案（Solution::setNodeExposes：核对、置脏、审计、热换运行器清单）、一步可撤销（LiveExposesCommand）；
     // 要「编辑流程」权限；失败返回假并在 *pWhy 说原因（同时写顶栏提示）。exposeTool / unexposeTool 收草稿名（工作区），改名 / 改位号收方案名（页面列的是方案里的）
@@ -561,6 +574,8 @@ private:
     QString                     m_strSolutionPath;   // 20260907 ZJH 保存目标；空串 = 内建缺省方案，存回 Solution::defaultPath()（同 RunWindow::closeEvent 的终审 C1 口径）
 
     UndoSession* m_pUndoSession = nullptr;     // 20261025 ZJH P2-b：方案会话的撤销栈（没接 = 编辑器自己的栈）
+    CommCheckFn m_fnCommCheck;                 // 20261101 ZJH P2-2：comm 段的校验（组合根注入 CommConfig::fromJson）
+    PlcChannelDialogFn m_fnPlcChannelDialog;   // 20261101 ZJH P2-2：开「新建 PLC 通道」对话框的钩子（空 = 真弹）
     QVector<QShortcut*> m_vecUndoShortcuts;    // 20261025 ZJH P2-b：编辑器自己挂的撤销 / 重做快捷键（接了会话就停掉）
     FlowCanvasModel m_model;      // 本地草稿：画布的唯一数据源，与 m_solution 里的 flow 只在「应用到运行」时合流
 

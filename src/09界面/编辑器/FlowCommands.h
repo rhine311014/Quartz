@@ -15,6 +15,7 @@
 #include "Flow.h"
 #include "FlowGroups.h"   // 20261011 ZJH Q2d：群组命令
 #include "ParamSet.h"
+#include <QJsonObject>   // 20261101 ZJH P2-2：LiveCommCommand 的 comm 段
 
 #include <QHash>   // 20260925 ZJH B2：改名命令带参数快照
 #include <QPair>
@@ -323,6 +324,26 @@ private:
     QString                     m_strRefused;  // 最近一次 redo 被拒的原因
     QString                     m_strUndoRefused;   // 最近一次 undo 没写回的原因
     bool                        m_bWritten = false;   // 最近一次 redo 写成了（undo 才有东西可还原）
+};
+
+// 20261101 ZJH P2-2（用户 11-01 现场走查：界面上没有新建 PLC 通道的入口）：把方案的 comm 段整段换成另一份——新建 PLC 通道那一步的前一半
+// （后一半是把它选进节点的 LiveParamsCommand，两条放在一个宏里：一次 Ctrl+Z 一起撤）。直写方案（宿主给的写函数：置脏、审计、让运行侧跟上），
+// 进画布撤销栈（接了方案会话就是会话的栈）。
+//   · redo：此刻的 comm 段还是改前那份才写改后（第一次 push 必然是）；之后被别处改过的，后写者胜，不动
+//   · undo：此刻还是本命令写的那份才写回改前；否则不动
+class LiveCommCommand : public QUndoCommand {
+public:
+    using ReadFn = std::function<QJsonObject()>;                  // 20261101 ZJH 方案此刻的 comm 段
+    using WriteFn = std::function<void(const QJsonObject& comm)>;   // 20261101 ZJH 换成这一份（置脏、审计、运行侧跟上）
+    // 20261101 ZJH strText = 撤销栈里的说法；before / after = 改前 / 改后的 comm 段
+    LiveCommCommand(const QString& strText, const QJsonObject& before, const QJsonObject& after, ReadFn fnRead, WriteFn fnWrite, QUndoCommand* pParent = nullptr);
+    void redo() override;   // 20261101 ZJH 写改后
+    void undo() override;   // 20261101 ZJH 写回改前
+private:
+    QJsonObject m_before;   // 20261101 ZJH 改前
+    QJsonObject m_after;    // 20261101 ZJH 改后
+    ReadFn m_fnRead;        // 20261101 ZJH 读
+    WriteFn m_fnWrite;      // 20261101 ZJH 写
 };
 
 }

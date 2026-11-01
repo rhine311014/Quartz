@@ -5,8 +5,12 @@
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：节点上的开放标记
 #include "ToolRegistry.h"
 #include "ToolWorkspaceRows.h"
+#include "PlcEdit.h"             // 20261101 ZJH P2：PLC 读 / 写在工具面板上的纯逻辑
+#include "CommConfig.h"          // 20261101 ZJH P2-2：新建通道写出的 JSON 要被 CommConfig 原样读回（用例直接用它当校验函数）
+#include "AssemblyAssembler.h"   // 20261101 ZJH P2-1：asmWordChannels（通道候选与它同口径）
 
 #include <QCoreApplication>
+#include <QJsonArray>
 
 using namespace quartz;
 using namespace quartz::vision;
@@ -643,4 +647,144 @@ TEST_CASE("P2-a5 workspace scope tags: connection tabs are solution, value tabs 
     clearWsScopes(mClear);
     for (const WsParamTab& t : mClear.vecParams) CHECK(t.eScope == WsScope::None);
     CHECK_FALSE(mClear == mCal);   // 20261024 ZJH 小标变了算模型变了（要重建）
+}
+
+// ============================================================================
+// 20261101 ZJH P2（用户 11-01 现场走查「输出在界面上能配完」）：PLC 读 / 写在工具面板上的纯逻辑
+// ============================================================================
+
+namespace {
+// 20261101 ZJH 一条通道（只写名字与协议类型：候选只看这两个键）
+QJsonObject plcCh(const QString& strName, const QString& strType) {
+    return QJsonObject{{QStringLiteral("name"), strName}, {QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), strType}}}};   // 20261101 ZJH 名字 + 协议
+}
+// 20261101 ZJH 用例里的校验函数 = 组合根注入的那一个（CommConfig::fromJson）
+bool plcCheck(const QJsonObject& comm, QString* pErr) {
+    comm::CommConfig cfg;                                 // 20261101 ZJH 读出来的（不用）
+    return comm::CommConfig::fromJson(comm, &cfg, pErr);  // 20261101 ZJH 过不过
+}
+}   // namespace
+
+// 20261101 ZJH P2-1：通道下拉的候选——comm 段里能读写寄存器的通道，口径与 10应用 asmWordChannels 一字不差（09 不能依赖 10，自己只读名字与协议类型）
+TEST_CASE("P2-1 PLC channel choices: word-capable channels of the comm section in order, the same as asmWordChannels; a value missing from them is shown tagged") {
+    // 20261101 ZJH 七种协议各一条，外加一条空名、一条缺协议（缺省 modbusTcp）
+    QJsonArray arr;
+    arr << plcCh(QStringLiteral("mb"), QStringLiteral("modbusTcp")) << plcCh(QStringLiteral("rtu"), QStringLiteral("modbusRtu"))
+        << plcCh(QStringLiteral("mc"), QStringLiteral("mc3e")) << plcCh(QStringLiteral("kv"), QStringLiteral("pcLink"))
+        << plcCh(QStringLiteral("bv"), QStringLiteral("pcLinkBv")) << plcCh(QStringLiteral("up"), QStringLiteral("ascii"))
+        << plcCh(QStringLiteral("arm"), QStringLiteral("text")) << plcCh(QStringLiteral("  "), QStringLiteral("modbusTcp"))
+        << QJsonObject{{QStringLiteral("name"), QStringLiteral("dflt")}};
+    const QJsonObject comm{{QStringLiteral("channels"), arr}};   // 20261101 ZJH comm 段
+    const QStringList lstWant{QStringLiteral("mb"), QStringLiteral("rtu"), QStringLiteral("mc"), QStringLiteral("kv"), QStringLiteral("bv"), QStringLiteral("dflt")};
+    CHECK(plcWordChannels(comm) == lstWant);                         // 20261101 ZJH 去掉 ascii / text 与空名
+    CHECK(plcWordChannels(comm) == app::asmWordChannels(comm));      // 20261101 ZJH 与装配那一份同口径
+    CHECK(plcWordChannels(QJsonObject()).isEmpty());                 // 20261101 ZJH 没有 comm 段：没有候选
+    CHECK(isPlcTool(QStringLiteral("PlcWrite")));
+    CHECK(isPlcTool(QStringLiteral("PlcRead")));
+    CHECK_FALSE(isPlcTool(QStringLiteral("SendResult")));
+    // 20261101 ZJH 格上的字：空 → 说怎么做；在候选里 → 名字；不在 → 名字 + 标注
+    CHECK(plcChannelShown(QString(), lstWant) == QString::fromUtf8("点这里选"));
+    CHECK(plcChannelShown(QStringLiteral("mc"), lstWant) == QStringLiteral("mc"));
+    CHECK(plcChannelShown(QStringLiteral("old"), lstWant) == QString::fromUtf8("old（方案里没有这个通道）"));
+}
+
+// 20261101 ZJH P2-2：新建 PLC 通道——缺省名字自增不撞名；写出的一条 CommConfig 原样读回；校验先过 CommConfig、不过点名哪一项
+TEST_CASE("P2-2 new PLC channel: default name skips used names, the written channel round-trips through CommConfig unchanged, and a failing check names the field") {
+    QJsonArray arr;   // 20261101 ZJH 方案里已有 PLC1（大写）、plc2（小写）、一条文本通道 arm
+    arr << QJsonObject{{QStringLiteral("name"), QStringLiteral("PLC1")}, {QStringLiteral("transport"), QJsonObject{{QStringLiteral("host"), QStringLiteral("10.0.0.1")}, {QStringLiteral("port"), 502}}}}
+        << QJsonObject{{QStringLiteral("name"), QStringLiteral("plc2")}, {QStringLiteral("transport"), QJsonObject{{QStringLiteral("host"), QStringLiteral("10.0.0.2")}, {QStringLiteral("port"), 502}}}}
+        << QJsonObject{{QStringLiteral("name"), QStringLiteral("arm")}, {QStringLiteral("transport"), QJsonObject{{QStringLiteral("host"), QStringLiteral("10.0.0.3")}, {QStringLiteral("port"), 6000}}},
+                       {QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("text")}}}};
+    const QJsonObject comm{{QStringLiteral("channels"), arr}};   // 20261101 ZJH comm 段
+    REQUIRE(plcCheck(comm, nullptr));                            // 20261101 ZJH 原有的配置是好的
+    CHECK(nextPlcChannelName(QJsonObject()) == QStringLiteral("PLC1"));   // 20261101 ZJH 空方案：PLC1
+    CHECK(nextPlcChannelName(comm) == QStringLiteral("PLC3"));            // 20261101 ZJH PLC1、plc2 都占了（不分大小写）
+    // 20261101 ZJH 协议表：只列能读写寄存器的，显示名有 Modbus TCP / 三菱 MC 3E / Modbus RTU
+    QStringList lstTexts;
+    for (const PlcProtocolInfo& info : plcProtocols()) lstTexts << info.strText;
+    CHECK(lstTexts.contains(QStringLiteral("Modbus TCP")));
+    CHECK(lstTexts.contains(QString::fromUtf8("三菱 MC 3E")));
+    CHECK(lstTexts.contains(QString::fromUtf8("Modbus RTU（串口）")));
+    CHECK(plcProtocolOf(QStringLiteral("modbusTcp")).nDefaultPort == 502);
+    // 20261101 ZJH 网口与串口各写一条：CommConfig 读进去再写出来，与写进去的一字不差
+    PlcChannelForm fNet;                                                  // 20261101 ZJH Modbus TCP
+    fNet.strName = QStringLiteral("PLC3");
+    fNet.strHost = QStringLiteral("192.168.0.10");
+    fNet.nUnitId = 3;
+    PlcChannelForm fSer;                                                  // 20261101 ZJH Modbus RTU
+    fSer.strName = QStringLiteral("RTU1");
+    fSer.strProtocol = QStringLiteral("modbusRtu");
+    fSer.strSerialPort = QStringLiteral("COM3");
+    fSer.nBaud = 19200;
+    for (const PlcChannelForm& f : {fNet, fSer}) {
+        const QJsonObject oCh = plcChannelJson(f);                        // 20261101 ZJH 写出的一条
+        const QJsonObject commNew = commWithChannel(comm, oCh);            // 20261101 ZJH 接在后面
+        comm::CommConfig cfg;
+        QString strErr;
+        REQUIRE_MESSAGE(comm::CommConfig::fromJson(commNew, &cfg, &strErr), strErr.toStdString());
+        REQUIRE(cfg.channels.size() == 4);
+        CHECK(cfg.toJson().value(QStringLiteral("channels")).toArray().at(3).toObject() == oCh);   // 20261101 ZJH 往返不变
+        CHECK(plcChannelProblem(f, comm, plcCheck, nullptr).isEmpty());   // 20261101 ZJH 校验过
+    }
+    CHECK(plcChannelSummary(fNet) == QStringLiteral("Modbus TCP 192.168.0.10:502"));
+    // 20261101 ZJH 校验不过：点名哪一项
+    const auto fnField = [&](const PlcChannelForm& f) {
+        QString strField;                                                 // 20261101 ZJH 哪一项
+        const QString strWhy = plcChannelProblem(f, comm, plcCheck, &strField);   // 20261101 ZJH 原因
+        CHECK_FALSE(strWhy.isEmpty());
+        return strField;                                                  // 20261101 ZJH 交回哪一项
+    };
+    PlcChannelForm f = fNet;
+    f.strName = QStringLiteral("PLC1");   // 20261101 ZJH 撞名
+    CHECK(fnField(f) == QStringLiteral("name"));
+    f = fNet;
+    f.strName.clear();                    // 20261101 ZJH 没名字
+    CHECK(fnField(f) == QStringLiteral("name"));
+    f = fNet;
+    f.strHost.clear();                    // 20261101 ZJH 网口没 IP
+    CHECK(fnField(f) == QStringLiteral("host"));
+    f = fSer;
+    f.strSerialPort.clear();              // 20261101 ZJH 串口没串口名
+    CHECK(fnField(f) == QStringLiteral("serial"));
+    QString strNoCheck;                   // 20261101 ZJH 没接校验：不能建
+    CHECK_FALSE(plcChannelProblem(fNet, comm, CommCheckFn(), &strNoCheck).isEmpty());
+}
+
+// 20261101 ZJH P2-3：分配表在工作区写摘要——「N 项 · D起–D止」/「点这里选要写的结果」，读不了也不露原文；页签不再按 JSON 弹原文编辑框
+TEST_CASE("P2-3 PLC rows summary: N items with the address span from the start address, an empty table says pick results, unreadable text never shows raw JSON, and the workspace tab carries the summary") {
+    CHECK(plcAddrText(100, 1) == QStringLiteral("D100"));
+    CHECK(plcAddrText(101, 2) == QString::fromUtf8("D101–D102"));
+    CHECK(plcRowsSummary(QStringLiteral("[]"), 100) == QString::fromUtf8("点这里选要写的结果"));
+    CHECK(plcRowsSummary(QString(), 100) == QString::fromUtf8("点这里选要写的结果"));
+    const QString strRows = QString::fromUtf8(R"([{"key":"卡尺.a","format":"s32"},{"key":"卡尺.b","format":"u16"},{"key":"卡尺.c","format":"f32"}])");
+    CHECK(plcRowsSummary(strRows, 100) == QString::fromUtf8("3 项 · D100–D104"));
+    CHECK_FALSE(plcRowsSummary(QStringLiteral("[{oops"), 100).contains(QLatin1Char('[')));   // 20261101 ZJH 坏原文不露
+    CHECK(plcFormatText(QStringLiteral("s32")) == QString::fromUtf8("32 位整数"));
+    // 20261101 ZJH 工作区模型：PLC 写的分配表格写摘要、不弹原文编辑框
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("写"), QStringLiteral("PlcWrite"));
+    f.nodes[1].params.set(QStringLiteral("address"), 100);
+    f.nodes[1].params.set(QStringLiteral("rows"), strRows);
+    link(f, QStringLiteral("图像源"), QStringLiteral("写"));
+    const WsModel m = buildWorkspace(f, reg(), QStringLiteral("写"), {}, {}, lastValue);
+    const WsParamTab* pRows = nullptr;   // 20261101 ZJH 分配表格
+    for (const WsParamTab& t : m.vecParams) {
+        if (t.strKey == QStringLiteral("rows")) pRows = &t;
+    }
+    REQUIRE(pRows != nullptr);
+    CHECK(pRows->strValue == QString::fromUtf8("3 项 · D100–D104"));
+    CHECK_FALSE(pRows->bMultiLine);      // 20261101 ZJH 不再按 JSON 弹原文编辑框
+}
+
+// 20261101 ZJH P2 追加：「发送结果」的通道下拉候选——它只往能发报文的通道发：ASCII 模板与文本协议（寄存器协议发出去是乱码，从站不发字节）
+TEST_CASE("P2-5 send result channel choices: only ascii / text channels of the comm section in order") {
+    QJsonArray arr;   // 20261101 ZJH 各种协议各一条
+    arr << plcCh(QStringLiteral("mb"), QStringLiteral("modbusTcp")) << plcCh(QStringLiteral("up"), QStringLiteral("ascii"))
+        << plcCh(QStringLiteral("kv"), QStringLiteral("pcLink")) << plcCh(QStringLiteral("arm"), QStringLiteral("text")) << plcCh(QStringLiteral("  "), QStringLiteral("text"))
+        << QJsonObject{{QStringLiteral("name"), QStringLiteral("dflt")}};
+    const QJsonObject comm{{QStringLiteral("channels"), arr}};   // 20261101 ZJH comm 段
+    CHECK(sendChannels(comm) == QStringList({QStringLiteral("up"), QStringLiteral("arm")}));   // 20261101 ZJH 只要 ascii / text，空名跳过、缺协议（modbusTcp）不算
+    CHECK(sendChannels(QJsonObject()).isEmpty());
+    CHECK(isSendTool(QStringLiteral("SendResult")));
+    CHECK_FALSE(isSendTool(QStringLiteral("PlcWrite")));
 }

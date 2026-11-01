@@ -104,6 +104,12 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2b-T5 工具工作区：显示模型（纯函数，见 TestToolWorkspaceRows.cpp）
     工具流程/ToolWorkspaceRows.h
     工具流程/ToolWorkspaceRows.cpp
+    # 20261101 ZJH P2 PLC 读 / 写在工具面板上：通道候选、新建通道的表单与校验、分配表摘要（纯函数，见 TestToolWorkspaceRows.cpp）；
+    # 「新建 PLC 通道」「输出分配表」两个一级小对话框（界面子进程场景 plcchannel / plcrows 测）
+    工具流程/PlcEdit.h
+    工具流程/PlcEdit.cpp
+    工具流程/PlcDialogs.h
+    工具流程/PlcDialogs.cpp
     # 20261011 ZJH Q2b-T5 工具工作区部件（名称签、连接器页签、前后卡片与弧线、放置区、快速信息、状态栏、图像位；只发信号）
     工具流程/ToolWorkspace.h
     工具流程/ToolWorkspace.cpp

@@ -230,6 +230,11 @@ bool CommPool::writeWords(const QString& strChannel, int nAddress, const QVector
     return p && p->writeWords(nAddress, words, pErr);  // 20261031 ZJH 找到才写，结果以通道的为准
 }
 
+// 20261101 ZJH P2-4：方案的通道表里有没有这条通道（只查索引，不碰通道；PLC 读 / 写失败之后据此换报错的话）
+bool CommPool::hasChannel(const QString& strChannel) {
+    return m_index.contains(strChannel);   // 20261101 ZJH 建池时登记过才算有
+}
+
 // 20261031 ZJH 按通道名发字节：找不到写 pErr，找到交给通道
 bool CommPool::sendBytes(const QString& strChannel, const QByteArray& data, QString* pErr) {
     ICommChannel* p = lookup(strChannel, pErr);  // 20261031 ZJH 按名字找通道

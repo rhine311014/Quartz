@@ -2,6 +2,7 @@
 #include "ToolWorkspace.h"
 #include "EditorKeys.h"     // keys::undo / redo：撤销快捷键
 #include "FixtureRef.h"     // 20261101 ZJH F2：位置修正的类型名（来源格认它）
+#include "PlcDialogs.h"     // 20261101 ZJH P2：PLC 读 / 写的通道下拉候选与字、分配表的表格编辑
 #include "I18n.h"           // trTool / trToolField：插件给的显示串按界面语言
 #include "NodeRefs.h"
 #include "NodeRefCheck.h"     // 20261021 ZJH Q17 评审 B-F3：refNeedOf
@@ -924,6 +925,46 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         // 20261031 ZJH 点了写相反的值
         connect(pVal, &QToolButton::clicked, this, [this, strKey, bNow] { setParam(strKey, !bNow); });
         pBody->setToolTip(fnHover(tr("点一下切换开 / 关")));   // 20261021 ZJH Q17 评审 B-F5
+    } else if (t.eKind == WsTabKind::Text && isPlcChannelTab(t)) {   // 20261101 ZJH P2-1：PLC 读 / 写的「通道」
+        // 20261101 ZJH 用户 11-01 现场走查：原来单击没反应、双击才出文本框手打通道名，没有通道时不知道去哪配——
+        // 改成点一下弹下拉：方案 comm 段里能读写寄存器的通道，最后一项「新建 PLC 通道…」
+        pH->addWidget(wsIconLabel(icons::kSubItem, IconTone::Dim, pBody));   // 20261101 ZJH 子项箭头图标（同别的页签）
+        auto* pPick = new QToolButton(pBody);                                // 20261101 ZJH 值 = 一颗下拉按钮
+        pPick->setObjectName(QStringLiteral("wsPlcChannel"));                // 20261101 ZJH 用例按名字找
+        const QString strShown = plcChannelShown(t.varValue.toString(), channelChoicesFor(t));   // 20261101 ZJH 没选「点这里选」、方案里没有的标出来
+        pPick->setText(fontMetrics().elidedText(strShown, Qt::ElideMiddle, 200));           // 20261101 ZJH 长名字中间省略
+        pPick->setIcon(themedIcon(QString::fromLatin1(icons::kChevronDown)));               // 20261101 ZJH 向下箭头：一看就知道能点开
+        pPick->setIconSize(QSize(kTabIconSide, kTabIconSide));                              // 20261101 ZJH 与页签里的标示图标同大
+        pPick->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);                            // 20261101 ZJH 箭头 + 字
+        pPick->setAutoRaise(true);                                                          // 20261101 ZJH 扁平外观
+        pPick->setAccessibleName(strShown);                                                 // 20261101 ZJH 读屏名（全文，用例也读它）
+        // 20261101 ZJH 点了在按钮正下方弹候选（按此刻的候选现算）
+        connect(pPick, &QToolButton::clicked, this, [this, strKey, pPick] { showPlcChannelMenu(strKey, pPick->mapToGlobal(QPoint(0, pPick->height()))); });
+        pH->addWidget(pPick);   // 20261101 ZJH 放进本体
+        // 20261101 ZJH 悬停：参数说明 + 怎么选、没有怎么建（发送结果的通道界面上建不了：说去哪儿加）
+        pBody->setToolTip(fnHover(isSendChannelTab(t) ? tr("点一下选能发报文的通道（文本 / ASCII）；没有要在方案文件的通信配置里加")
+                                                      : tr("点一下选通道；方案里没有就选「新建 PLC 通道…」")));
+    } else if (t.eKind == WsTabKind::Text && isPlcRowsTab(t)) {   // 20261101 ZJH P2-3：PLC 写的「输出分配表」
+        // 20261101 ZJH 用户 11-01 现场走查：原来显示 JSON 原文 []、单击双击都没反应——改成摘要「N 项 · D起–D止」，点一下开表格编辑
+        pH->addWidget(wsIconLabel(icons::kSubItem, IconTone::Dim, pBody));   // 20261101 ZJH 子项箭头图标
+        auto* pOpen = new QToolButton(pBody);                                // 20261101 ZJH 值 = 一颗按钮（摘要）
+        pOpen->setObjectName(QStringLiteral("wsPlcRows"));                   // 20261101 ZJH 用例按名字找
+        pOpen->setText(fontMetrics().elidedText(t.strValue, Qt::ElideRight, 200));   // 20261101 ZJH 摘要（模型里已换成摘要，不露 JSON）
+        pOpen->setIcon(themedIcon(QString::fromLatin1(icons::kTable)));              // 20261101 ZJH 表格图标：点开是表
+        pOpen->setIconSize(QSize(kTabIconSide, kTabIconSide));                       // 20261101 ZJH 与页签里的标示图标同大
+        pOpen->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);                     // 20261101 ZJH 图标 + 字
+        pOpen->setAutoRaise(true);                                                   // 20261101 ZJH 扁平外观
+        pOpen->setAccessibleName(t.strValue);                                        // 20261101 ZJH 读屏名（全文，用例也读它）
+        // 20261101 ZJH 点了推到这次点击处理之后再开表格（同文字 / 路径页签：模态框的嵌套事件循环里这颗按钮可能被重建删掉）
+        connect(pOpen, &QToolButton::clicked, this, [this, strKey] {
+            const QString strNodeAt = m_model.strNode;   // 20261101 ZJH 点击时显示的工具
+            QTimer::singleShot(0, this, [this, strKey, strNodeAt] {   // 20261101 ZJH 下一拍再开
+                if (!m_model.bValid || m_model.strNode != strNodeAt) return;   // 20261101 ZJH 那一拍之前换了工具：放弃
+                openPlcRows(strKey);                                           // 20261101 ZJH 开表格
+            });
+        });
+        pH->addWidget(pOpen);   // 20261101 ZJH 放进本体
+        pBody->setToolTip(fnHover(tr("点一下打开表格：选要写的结果、格式、倍率")));   // 20261101 ZJH 悬停
     } else if (t.eKind == WsTabKind::Text) {            // 20261031 ZJH 文字页签
         // 20261021 ZJH Q17-P1：文字——双击输入（单行就地；多行 / JSON 表弹编辑框）
         pH->addWidget(wsIconLabel(icons::kSubItem, IconTone::Dim, pBody));   // 20261028 ZJH P3-b：子项箭头图标（原 ↳ 字）
@@ -2358,6 +2399,200 @@ void ToolWorkspace::showFixtureSourceMenu(const QString& strKey, const QPoint& p
     // 20261101 ZJH 一个候选都没有：说清要先在前面加什么（不让人对着空菜单发愣）
     if (lst.isEmpty()) menu.addAction(tr("（上游没有合适的工具：先在它前面加轮廓匹配 / 找圆）"))->setEnabled(false);
     menu.exec(ptGlobal);   // 20261101 ZJH 弹出
+}
+
+// ---- 20261101 ZJH P2（用户 11-01 现场走查「输出在界面上能配完」）：PLC 读 / 写的通道下拉、输出分配表的摘要与表格编辑 ----
+
+// 20261101 ZJH 宿主给通道候选：变了且此刻露着 PLC 通道格就重摆（格上的「方案里没有这个通道」跟着变）
+void ToolWorkspace::setPlcChannels(const QStringList& lstChannels) {
+    if (lstChannels == m_lstPlcChannels) return;   // 20261101 ZJH 没变：不动（记录流每拍都会重给）
+    m_lstPlcChannels = lstChannels;                 // 20261101 ZJH 记下
+    refreshChannelTabs();                           // 20261101 ZJH 露着通道格就重摆
+}
+
+// 20261101 ZJH P2 追加：宿主给「发送结果」能发报文的通道（变了且露着它的通道格就重摆）
+void ToolWorkspace::setSendChannels(const QStringList& lstChannels) {
+    if (lstChannels == m_lstSendChannels) return;   // 20261101 ZJH 没变：不动
+    m_lstSendChannels = lstChannels;                 // 20261101 ZJH 记下
+    refreshChannelTabs();                            // 20261101 ZJH 露着通道格就重摆
+}
+
+// 20261101 ZJH P2 追加：候选变了，此刻露着通道格就重摆（格上的「方案里没有这个通道」跟着变）
+void ToolWorkspace::refreshChannelTabs() {
+    bool bHasTab = false;                           // 20261101 ZJH 此刻有没有通道格
+    for (const WsParamTab& t : m_model.vecParams) bHasTab = bHasTab || isPlcChannelTab(t);   // 20261101 ZJH 逐个看
+    if (!m_model.bValid || !bHasTab) return;        // 20261101 ZJH 没露：不用重摆
+    if (numberEditing()) {                          // 20261101 ZJH 正在行内输入：等输入收尾再重摆（同 setModel）
+        m_bRebuildPending = true;                   // 20261101 ZJH 记下欠着
+        return;                                     // 20261101 ZJH 输入收尾时补做
+    }
+    rebuild();   // 20261101 ZJH 按新候选重摆
+}
+
+// 20261101 ZJH 这一格的工具（群组里是成员）是不是某一种
+static bool wsTabOwnerIs(const vision::Flow& flow, const WsModel& model, const WsParamTab& t, const std::function<bool(const QString&)>& fnType) {
+    const vision::FlowNode* pNode = flow.node(t.strOwner.isEmpty() ? model.strNode : t.strOwner);   // 20261101 ZJH 这一格属于的工具
+    return pNode && fnType(pNode->strType);   // 20261101 ZJH 工具在、类型对
+}
+
+// 20261101 ZJH 这一格是不是 PLC 读 / 写的通道格
+bool ToolWorkspace::isPlcChannelTab(const WsParamTab& t) const {
+    if (!m_model.bValid || t.eKind != WsTabKind::Text || t.strKey != QLatin1String("channel")) return false;   // 20261101 ZJH 不是文字的 channel：不是
+    // 20261101 ZJH 工具是 PLC 读 / 写，或（P2 追加）发送结果
+    return wsTabOwnerIs(m_flow, m_model, t, [](const QString& strType) { return isPlcTool(strType) || isSendTool(strType); });
+}
+
+// 20261101 ZJH P2 追加：这一格是不是发送结果的通道格
+bool ToolWorkspace::isSendChannelTab(const WsParamTab& t) const {
+    if (!isPlcChannelTab(t)) return false;   // 20261101 ZJH 不是通道格：不是
+    return wsTabOwnerIs(m_flow, m_model, t, [](const QString& strType) { return isSendTool(strType); });   // 20261101 ZJH 工具是发送结果
+}
+
+// 20261101 ZJH P2 追加：这一格的候选（不是通道格 = 空）
+QStringList ToolWorkspace::channelChoicesFor(const WsParamTab& t) const {
+    if (!isPlcChannelTab(t)) return {};                               // 20261101 ZJH 不是通道格：没有
+    return isSendChannelTab(t) ? m_lstSendChannels : m_lstPlcChannels;   // 20261101 ZJH 发送结果：文本 / ASCII；PLC：寄存器通道
+}
+
+// 20261101 ZJH 这一格是不是 PLC 写的输出分配表格
+bool ToolWorkspace::isPlcRowsTab(const WsParamTab& t) const {
+    if (!m_model.bValid || t.eKind != WsTabKind::Text || t.strKey != QLatin1String("rows")) return false;   // 20261101 ZJH 不是文字的 rows：不是
+    return wsTabOwnerIs(m_flow, m_model, t, [](const QString& strType) { return strType == QLatin1String(kPlcWriteType); });   // 20261101 ZJH 工具是 PLC 写
+}
+
+// 20261101 ZJH 用例看：通道下拉的候选（此刻没露 PLC 通道格 = 空）
+QStringList ToolWorkspace::plcChannelChoices() const {
+    // 20261101 ZJH 有一格 PLC 通道格才有候选
+    for (const WsParamTab& t : m_model.vecParams) {
+        if (isPlcChannelTab(t)) return channelChoicesFor(t);   // 20261101 ZJH 这一格的候选（PLC / 发送结果各有各的）
+    }
+    return {};   // 20261101 ZJH 没露
+}
+
+// 20261101 ZJH 用例看：通道格上的字（读按钮的读屏名：全文，不受省略影响）
+QString ToolWorkspace::plcChannelText(const QString& strTabId) const {
+    const QFrame* pBody = m_mapTabBodies.value(strTabId);                                               // 20261101 ZJH 这一格的本体
+    const auto* pPick = pBody ? pBody->findChild<QToolButton*>(QStringLiteral("wsPlcChannel")) : nullptr;   // 20261101 ZJH 下拉按钮
+    return pPick ? pPick->accessibleName() : QString();                                                 // 20261101 ZJH 不是通道格 = 空
+}
+
+// 20261101 ZJH 用例口 / 菜单项：下拉里点一个通道（不在候选里 = 假）
+bool ToolWorkspace::pickPlcChannel(const QString& strTabId, const QString& strChannel) {
+    const WsParamTab* pTab = paramTab(strTabId);                                   // 20261101 ZJH 这一格
+    if (!pTab || !isPlcChannelTab(*pTab) || !channelChoicesFor(*pTab).contains(strChannel)) return false;   // 20261101 ZJH 不是通道格 / 不在候选里
+    emit plcChannelChosen(ownerOrSelf(m_model, pTab->strOwner), strChannel);       // 20261101 ZJH 交编辑器写（一步撤销）
+    return true;   // 20261101 ZJH 已交
+}
+
+// 20261101 ZJH 用例口 / 菜单项：「新建 PLC 通道…」（不是通道格 = 假）
+bool ToolWorkspace::requestNewPlcChannel(const QString& strTabId) {
+    const WsParamTab* pTab = paramTab(strTabId);                      // 20261101 ZJH 这一格
+    if (!pTab || !isPlcChannelTab(*pTab)) return false;               // 20261101 ZJH 不是通道格
+    if (isSendChannelTab(*pTab)) return false;                        // 20261101 ZJH P2 追加：发送结果的协议对话框不支持，没有新建项
+    emit plcChannelCreateRequested(ownerOrSelf(m_model, pTab->strOwner));   // 20261101 ZJH 交编辑器开对话框、写 comm 段并选进来
+    return true;   // 20261101 ZJH 已交
+}
+
+// 20261101 ZJH 摆通道下拉的各项：候选（当前的打勾）；PLC 通道格分隔后最后一项「新建 PLC 通道…」（加号图标）；
+// 发送结果的通道格没有新建项（对话框不支持文本 / ASCII），改成一句灰项说去哪儿配。方案里一条候选都没有时先给一句灰项
+void ToolWorkspace::fillChannelMenu(QMenu& menu, const QString& strTabId) const {
+    const WsParamTab* pTab = paramTab(strTabId);          // 20261101 ZJH 这一格
+    if (!pTab || !isPlcChannelTab(*pTab)) return;         // 20261101 ZJH 不是通道格：什么都不摆
+    const QString strCur = pTab->varValue.toString().trimmed();   // 20261101 ZJH 此刻选的
+    const QStringList lstChoices = channelChoicesFor(*pTab);      // 20261101 ZJH 候选
+    const bool bSend = isSendChannelTab(*pTab);                   // 20261101 ZJH 是发送结果
+    auto* pSelf = const_cast<ToolWorkspace*>(this);               // 20261101 ZJH 菜单项的回调要发信号（摆菜单本身不改状态）
+    // 20261101 ZJH 每个候选一项；点了推到菜单收起之后再写（写完工作区重摆会删掉弹出它的按钮）
+    for (const QString& strCh : lstChoices) {
+        QAction* pAct = menu.addAction(strCh, pSelf, [pSelf, strTabId, strCh] { QTimer::singleShot(0, pSelf, [pSelf, strTabId, strCh] { pSelf->pickPlcChannel(strTabId, strCh); }); });
+        pAct->setCheckable(true);           // 20261101 ZJH 能打勾
+        pAct->setChecked(strCh == strCur);  // 20261101 ZJH 当前选的那项打勾
+    }
+    // 20261101 ZJH 方案里还没有候选：说一句（发送结果与 PLC 说法不同）
+    if (lstChoices.isEmpty()) menu.addAction(bSend ? tr("（方案里还没有能发报文的通道）") : tr("（方案里还没有 PLC 通道）"))->setEnabled(false);
+    menu.addSeparator();   // 20261101 ZJH 与候选隔开
+    // 20261101 ZJH 发送结果：没有新建项，说去哪儿配（灰项，点不了）
+    if (bSend) {
+        menu.addAction(tr("文本 / ASCII 通道在方案文件的通信配置里加，界面上还不能新建"))->setEnabled(false);
+        return;   // 20261101 ZJH 摆完
+    }
+    // 20261101 ZJH PLC：最后一项新建（推到菜单收起之后再开对话框）
+    menu.addAction(themedIcon(QString::fromLatin1(icons::kAdd)), tr("新建 PLC 通道…"), pSelf,
+                   [pSelf, strTabId] { QTimer::singleShot(0, pSelf, [pSelf, strTabId] { pSelf->requestNewPlcChannel(strTabId); }); });
+}
+
+// 20261101 ZJH 用例看：通道下拉各项的字（与点开的菜单同一份摆法；分隔线不算）
+QStringList ToolWorkspace::channelMenuTexts(const QString& strTabId) const {
+    QMenu menu;                         // 20261101 ZJH 不弹，只摆
+    fillChannelMenu(menu, strTabId);    // 20261101 ZJH 摆
+    QStringList lst;                    // 20261101 ZJH 交回
+    for (const QAction* pAct : menu.actions()) {   // 20261101 ZJH 逐项
+        if (!pAct->isSeparator()) lst << pAct->text();   // 20261101 ZJH 分隔线不算
+    }
+    return lst;   // 20261101 ZJH 交回
+}
+
+// 20261101 ZJH 通道格点一下：按 fillChannelMenu 摆好弹出
+void ToolWorkspace::showPlcChannelMenu(const QString& strTabId, const QPoint& ptGlobal) {
+    QMenu menu(this);                   // 20261101 ZJH 栈上建菜单
+    fillChannelMenu(menu, strTabId);    // 20261101 ZJH 摆各项
+    if (menu.isEmpty()) return;         // 20261101 ZJH 不是通道格：不弹
+    menu.exec(ptGlobal);                // 20261101 ZJH 弹出
+}
+
+// 20261101 ZJH 用例看：分配表格上的摘要（读按钮的读屏名：全文）
+QString ToolWorkspace::plcRowsText(const QString& strTabId) const {
+    const QFrame* pBody = m_mapTabBodies.value(strTabId);                                             // 20261101 ZJH 这一格的本体
+    const auto* pOpen = pBody ? pBody->findChild<QToolButton*>(QStringLiteral("wsPlcRows")) : nullptr;   // 20261101 ZJH 摘要按钮
+    return pOpen ? pOpen->accessibleName() : QString();                                               // 20261101 ZJH 不是分配表格 = 空
+}
+
+// 20261101 ZJH 用例口 / 表格交值：整张表写回 rows（参数键不改、形状照算子的解析；与别的参数同一条写路：撤销、审计、热更新）
+bool ToolWorkspace::commitPlcRows(const QString& strTabId, const QVector<abi::PlcRowSpec>& vecRows) {
+    const WsParamTab* pTab = paramTab(strTabId);            // 20261101 ZJH 这一格
+    if (!pTab || !isPlcRowsTab(*pTab)) return false;        // 20261101 ZJH 不是分配表格
+    const QString strNode = ownerOrSelf(m_model, pTab->strOwner);   // 20261101 ZJH 写到哪个工具（群组里是成员）
+    emit paramEdited(strNode, pTab->strKey, abi::plcRowsToJson(vecRows));   // 20261101 ZJH 交编辑器写
+    return true;   // 20261101 ZJH 已交
+}
+
+// 20261101 ZJH 点分配表格：开表格编辑（一级弹窗；用例钩子在就交给它、不 exec）
+bool ToolWorkspace::openPlcRows(const QString& strTabId) {
+    const WsParamTab* pTab = paramTab(strTabId);                        // 20261101 ZJH 这一格
+    if (!pTab || !isPlcRowsTab(*pTab) || !m_pRegistry) return false;    // 20261101 ZJH 不是分配表格 / 没注册表
+    const QString strNode = ownerOrSelf(m_model, pTab->strOwner);       // 20261101 ZJH 哪个工具（群组里是成员）
+    const QString strKey = pTab->strKey;                                // 20261101 ZJH 参数键（rows）
+    const vision::FlowNode* pNode = m_flow.node(strNode);               // 20261101 ZJH 那个工具（有效参数）
+    if (!pNode) return false;                                           // 20261101 ZJH 不在：不开
+    const int nStart = pNode->params.value(QStringLiteral("address"), 0).toInt();   // 20261101 ZJH 起始地址（缺了取规格缺省 0）
+    QVector<abi::PlcRowSpec> vecRows;                                   // 20261101 ZJH 此刻的表
+    abi::plcRowsFromJson(pTab->varValue.toString(), &vecRows);          // 20261101 ZJH 读不了（手改坏了）就从空表起
+    // 20261101 ZJH 结果字段的候选：上游输出里「PLC 写这一格要的」（与引用体检同一判据：只列数值单值）
+    const vision::RefNeed eNeed = vision::refNeedOf(pNode->strType, strKey, pNode->params, m_pRegistry);
+    const QVector<FieldCand> vecFields = fieldCandidates(m_flow, *m_pRegistry, strNode, eNeed);   // 20261101 ZJH 候选字段
+    const QStringList lstUp = upstreamNodes(m_flow, strNode);           // 20261101 ZJH 上游工具
+    PlcRowsDialog dlg(tr("输出分配表：%1").arg(strNode), nStart, vecRows, this);   // 20261101 ZJH 一级弹窗
+    // 20261101 ZJH 结果列写「工具名.字段名」（字段取它的显示名；候选里没有的照原键）
+    dlg.setFieldTextFn([vecFields](const QString& strRef) {
+        for (const FieldCand& c : vecFields) {   // 20261101 ZJH 逐个候选比「节点.字段」
+            if (c.strNode + QLatin1Char('.') + c.strField == strRef) return c.strNode + QLatin1Char('.') + trToolField(c.strDisplay.isEmpty() ? c.strField : c.strDisplay);
+        }
+        return strRef;   // 20261101 ZJH 没找到：原键
+    });
+    const QString strTitle = tr("选要写进 PLC 的结果");   // 20261101 ZJH 选择窗标题
+    // 20261101 ZJH 挑字段：同属性面板「选…」的选择窗（单选「节点.字段」）
+    dlg.setPickFn([this, strTitle, lstUp, vecFields](const QString& strCur, QString* pOut) {
+        return pickNodeRef(this, strTitle, static_cast<int>(vision::NodeRefFormat::FieldRef), lstUp, vecFields, {}, strCur, pOut);
+    });
+    // 20261101 ZJH 每交一次值就写回（没有「应用」按钮）：写到打开这一刻抓下的工具（框里期间可能换了选中）
+    dlg.setCommitFn([this, strNode, strKey](const QVector<abi::PlcRowSpec>& vecNow) { emit paramEdited(strNode, strKey, abi::plcRowsToJson(vecNow)); });
+    // 20261101 ZJH 用例：交给钩子操作，不真弹
+    if (m_fnRowsHook) {
+        m_fnRowsHook(dlg);   // 20261101 ZJH 钩子里点 / 选 / 输入
+        return true;         // 20261101 ZJH 已开过
+    }
+    dlg.exec();      // 20261101 ZJH 真弹（关框就完：改的早已写回）
+    return true;     // 20261101 ZJH 已开过
 }
 
 }  // namespace quartz::ui

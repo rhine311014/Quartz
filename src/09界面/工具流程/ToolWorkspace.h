@@ -10,6 +10,9 @@
 #include "DisplayPack.h"         // vision::NodeBrief
 #include "Flow.h"
 #include "ToolWorkspaceRows.h"   // WsModel
+#include "PlcRows.h"             // 20261101 ZJH P2-3：输出分配表的行（用例口 commitPlcRows 的参数）
+
+#include <functional>               // 20261101 ZJH P2-3：开表格的用例钩子
 
 #include <QDeadlineTimer>   // 20261012 ZJH Q5-T6：高亮到期
 #include <QHash>            // 20261012 ZJH Q5-T6：页签本体表
@@ -32,6 +35,7 @@ class QToolButton;  // 20261031 ZJH 前置声明：加号、删除、返回等�
 class QVBoxLayout;  // 20261031 ZJH 前置声明：竖向布局
 
 namespace quartz::ui {
+class PlcRowsDialog;  // 20261101 ZJH P2-3：输出分配表对话框（开表格的用例钩子的参数）
 class EmptyState;     // 20261028 ZJH P3-g：空状态
 class RegionHeader;   // 20261028 ZJH P3-i：区块标题条
 }
@@ -134,6 +138,18 @@ public:
     QString followTip() const;                                       // 用例看：它的悬停
     QStringList fixtureSourceChoices(const QString& strKey) const;   // 用例看：位置修正「位置来源 / 角度来源 / 第二点来源」点开的候选（不是这两格 = 空）
     bool pickFixtureSource(const QString& strKey, const QString& strSrc);   // 用例口：候选里点一项（不在候选里 = 假；与菜单项同一条路）
+    // ---- 20261101 ZJH P2（用户 11-01 现场走查「输出在界面上能配完」）：PLC 读 / 写的「通道」改下拉、「输出分配表」写摘要点开表格 ----
+    void setPlcChannels(const QStringList& lstChannels);             // 宿主给：方案 comm 段里能读写寄存器的通道（变了且选着 PLC 工具就重摆）
+    void setSendChannels(const QStringList& lstChannels);            // 20261101 ZJH P2 追加：宿主给「发送结果」能发报文的通道（文本 / ASCII；变了且选着它就重摆）
+    QStringList plcChannelChoices() const;                           // 用例看：通道下拉的候选（不含最后那项「新建 PLC 通道…」）
+    QString plcChannelText(const QString& strTabId = QStringLiteral("channel")) const;   // 用例看：通道格上的字（不是 PLC 通道格 = 空）
+    bool pickPlcChannel(const QString& strTabId, const QString& strChannel);   // 用例口：下拉里点一个通道（不在候选里 = 假；与菜单项同一条路）
+    bool requestNewPlcChannel(const QString& strTabId = QStringLiteral("channel"));   // 用例口：下拉最后一项「新建 PLC 通道…」（不是通道格 = 假）
+    QStringList channelMenuTexts(const QString& strTabId = QStringLiteral("channel")) const;   // 用例看：通道格点开的下拉里各项的字（分隔线不算；不是通道格 = 空）
+    QString plcRowsText(const QString& strTabId = QStringLiteral("rows")) const;   // 用例看：分配表格上的摘要（不是分配表格 = 空）
+    bool commitPlcRows(const QString& strTabId, const QVector<abi::PlcRowSpec>& vecRows);   // 用例口：表格交值（与对话框交值同一条路：写回 rows）
+    bool openPlcRows(const QString& strTabId = QStringLiteral("rows"));   // 用例口：点分配表格打开表格编辑（与点按钮同一条路）
+    void setPlcRowsDialogHook(std::function<void(PlcRowsDialog&)> fn) { m_fnRowsHook = std::move(fn); }   // 用例注入：开表格时不 exec、交给它操作（空 = 真弹）
     RegionHeader* regionHeader() const { return m_pHeader; }         // 20261028 ZJH P3-i：顶上的「工具面板」区块标题条（用例看）
     EmptyState* runEmptyState() const { return m_pRunEmpty; }        // 20261028 ZJH P3-g：「还没试跑」空状态（用例看）
     EmptyState* emptyState() const { return m_pEmptyHint; }          // 20261028 ZJH P3-g：「还没选工具」空状态（用例看）
@@ -166,6 +182,8 @@ signals:
     void trialRunRequested();                                        // 20261028 ZJH P3-g：点了「还没试跑」空状态上的「试跑一帧」（宿主走编辑器的试跑一帧）
     void teachRequested(const QString& strNode);                     // 20261101 ZJH F2：点了黄条上的「把这一帧设为基准 / 重新设为基准」（宿主写 ref* 与 refTaught，一步撤销）
     void fixtureSourceChosen(const QString& strNode, const QString& strKey, const QString& strSrc);   // 20261101 ZJH F2：位置修正来源下拉选了一项（键 nodeA / nodeB）
+    void plcChannelChosen(const QString& strNode, const QString& strChannel);   // 20261101 ZJH P2-1：PLC 读 / 写的通道下拉选了一个（编辑器写 channel，一步撤销）
+    void plcChannelCreateRequested(const QString& strNode);                     // 20261101 ZJH P2-2：通道下拉最后一项「新建 PLC 通道…」（编辑器开对话框、写 comm 段并选进来，一步撤销）
 
 protected:
     void paintEvent(QPaintEvent* pEvent) override;   // 卡片与页签之间的弧线箭头（画在行与行之间的空隙里）
@@ -179,6 +197,13 @@ private:
     void showSourceMenu(const QString& strKey, const QPoint& ptGlobal);   // 参数页签右键菜单
     void showFixtureSourceMenu(const QString& strKey, const QPoint& ptGlobal);   // 20261101 ZJH F2：位置修正来源格点一下弹的候选
     bool isFixtureSourceTab(const WsParamTab& t) const;                   // 20261101 ZJH F2：这一格是不是位置修正的来源格（nodeA / nodeB）
+    bool isPlcChannelTab(const WsParamTab& t) const;                      // 20261101 ZJH P2-1：这一格是不是通道下拉格（PLC 读 / 写；P2 追加：发送结果）
+    bool isSendChannelTab(const WsParamTab& t) const;                     // 20261101 ZJH P2 追加：这一格是不是发送结果的通道格（候选是文本 / ASCII、没有新建项）
+    QStringList channelChoicesFor(const WsParamTab& t) const;             // 20261101 ZJH P2 追加：这一格的候选（PLC：寄存器通道；发送结果：文本 / ASCII）
+    void fillChannelMenu(QMenu& menu, const QString& strTabId) const;     // 20261101 ZJH P2 追加：摆通道下拉的各项（点开的菜单与用例看的同一份）
+    void refreshChannelTabs();                                            // 20261101 ZJH P2 追加：候选变了且露着通道格就重摆
+    bool isPlcRowsTab(const WsParamTab& t) const;                         // 20261101 ZJH P2-3：这一格是不是 PLC 写的输出分配表格
+    void showPlcChannelMenu(const QString& strTabId, const QPoint& ptGlobal);   // 20261101 ZJH P2-1：通道格点一下弹的候选
     void refreshTeachBar();                                               // 20261101 ZJH F2：按 m_teach 摆黄条
     void refreshFollow();                                                 // 20261101 ZJH F2：按模型摆标题旁的「跟随：X」
     void showTargetMenu(const QString& strField, const QPoint& ptGlobal);  // 结果页签右键菜单 / 放置区弹出
@@ -260,6 +285,10 @@ private:
     QLabel* m_pTeachText = nullptr;           // 黄条上那句话
     QPushButton* m_pTeachBtn = nullptr;       // 「把这一帧设为基准 / 重新设为基准」
     QLabel* m_pFollow = nullptr;              // 标题条右侧的「跟随：X」（不跟随时藏）
+    // ---- 20261101 ZJH P2 ----
+    QStringList m_lstPlcChannels;                         // 方案 comm 段里能读写寄存器的通道（宿主给）
+    QStringList m_lstSendChannels;                        // 20261101 ZJH P2 追加：方案 comm 段里能发报文的通道（文本 / ASCII，宿主给）
+    std::function<void(PlcRowsDialog&)> m_fnRowsHook;     // 用例注入：开表格时交给它（空 = 真弹）
     bool tunedNow(const WsParamTab& t) const;       // 这个页签此刻该不该亮
     void applyTunedMarks();                         // 按高亮表给页签本体贴 / 摘属性 tuned
 };

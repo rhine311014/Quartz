@@ -5,6 +5,7 @@
 #include "NodeRefCheck.h"   // fieldKindOf：结果页签不列多值
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：节点上的开放标记（readNodeExposes）
 #include "ToolConnect.h"    // paramConnectors：图像 / 引用页签与体检同一份
+#include "PlcEdit.h"        // 20261101 ZJH P2-3：PLC 写分配表的摘要（不露 JSON）
 #include "FieldPicker.h"    // 20261021 ZJH Q17 评审 B-F3：pickerFormatOf（文字页签是不是引用）
 #include "I18n.h"           // 20261021 ZJH Q17 评审 B-F5：trTool（悬停说明按界面语言）
 #include "PropertyModel.h"  // 20261021 ZJH Q17 评审 B-F5：paramTooltip（悬停全文与属性面板同一份）
@@ -452,6 +453,22 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         if (t.eKind == WsTabKind::Text) t.nRefFormat = pickerFormatOf(pNode->strType, t.strKey);  // 20261031 ZJH 文字页签记下引用格式，不是引用时为负一
     }
     for (WsParamTab& t : m.vecParams) t.eScope = wsScopeOf(m.strType, t);   // 20261024 ZJH P2-a5：小标「方案 / 配方」
+    // 20261101 ZJH P2-3（用户 11-01 现场走查：输出分配表是 JSON 原文、工作区显示 []）：PLC 写的分配表格写摘要「N 项 · D起–D止」/「点这里选要写的结果」，
+    // 不再按 JSON 弹原文编辑框（部件点它开表格）；「+」右列同样写摘要。地址从起始地址参数起算（有效值，缺了取规格缺省）
+    if (pNode->strType == QLatin1String(kPlcWriteType)) {
+        const int nStart = filled.value(QStringLiteral("address"), 0).toInt();                       // 20261101 ZJH 起始地址
+        const QString strSummary = plcRowsSummary(filled.value(QStringLiteral("rows")).toString(), nStart);   // 20261101 ZJH 摘要
+        // 20261101 ZJH 分配表页签：值文字换成摘要、不按多行弹框
+        for (WsParamTab& t : m.vecParams) {
+            if (t.strKey != QLatin1String("rows") || t.eKind != WsTabKind::Text) continue;   // 20261101 ZJH 只管分配表那一格
+            t.strValue = strSummary;   // 20261101 ZJH 页签上写摘要
+            t.bMultiLine = false;      // 20261101 ZJH 不弹原文编辑框
+        }
+        // 20261101 ZJH 「+」右列：同样写摘要
+        for (WsMoreItem& it : m.vecMoreParams) {
+            if (it.strKey == QLatin1String("rows")) it.strValue = strSummary;   // 20261101 ZJH 只管分配表那一项
+        }
+    }
     return m;   // 20261011 ZJH 返回
 }
 

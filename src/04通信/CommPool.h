@@ -59,6 +59,7 @@ public:
     // 20261031 ZJH 按通道名写字，查不到时写明本方案有哪些通道
     bool writeWords(const QString& strChannel, int nAddress, const QVector<quint16>& words, QString* pErr) override;
     bool sendBytes(const QString& strChannel, const QByteArray& data, QString* pErr) override;  // 20261031 ZJH 按通道名发字节，查不到时写明本方案有哪些通道
+    bool hasChannel(const QString& strChannel) override;   // 20261101 ZJH P2-4：通道表里有没有这条（PLC 读 / 写失败之后据此换报错的话）
 
 private:
     ICommChannel* lookup(const QString& strName, QString* pErr);  // 20261031 ZJH 按名字找通道，找不到写 pErr 并返回空

@@ -36,7 +36,8 @@ const QVector<abi::ParamSpec>& PlcReadParams::specs() {
             s.strGroup = QStringLiteral("目标");     // 20261031 ZJH 归在「目标」分组
             s.type = abi::ParamType::Text;         // 20261031 ZJH 文本输入
             s.varDefault = QString();              // 20261031 ZJH 缺省空，必须填
-            s.strTip = QStringLiteral("方案 comm 段里定义的通道名");  // 20261031 ZJH 悬停提示
+            // 20261101 ZJH P2-1（用户 11-01 现场走查：通道要手打、没有通道时不知道去哪里配）：悬停说清在工具面板下拉里选、没有怎么建
+            s.strTip = QStringLiteral("从哪个 PLC 读：在工具面板的下拉里选方案里的 PLC 通道，没有就选「新建 PLC 通道…」");
             v.push_back(s);                        // 20261031 ZJH 入表
         }
         {

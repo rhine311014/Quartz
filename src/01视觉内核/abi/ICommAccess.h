@@ -27,6 +27,13 @@ public:
         if (pErr) *pErr = QCoreApplication::translate("quartz::abi::ICommAccess", "这个运行环境不支持触发工位");  // 20261031 ZJH 调用方要原因就写上「不支持」
         return false;      // 20261031 ZJH 缺省一律失败：这个宿主不支持触发工位
     }
+    // 20261101 ZJH P2-4（用户 11-01 现场走查：PLC 写报错没说去哪里配）：方案的通道表里有没有这条通道。PLC 读 / 写在读写**失败之后**才问它，
+    // 不在就把通道层那句「通道 X 不存在…」换成说清去哪儿选、没有怎么建的话（读写本身照旧先走：试跑的通信记录、产线的报错口径都不变）。
+    // **尾部追加、带缺省实现**（同 sendBytes / triggerStation 的规矩，kAbiVersion 不动）：缺省答「在」= 不知道，算子保留通道层的原话
+    virtual bool hasChannel(const QString& strChannel) {
+        (void)strChannel;  // 20261101 ZJH 缺省实现用不到参数，显式丢弃以免未用告警
+        return true;       // 20261101 ZJH 缺省一律答「在」：这个宿主不回答，算子不改报错
+    }
     // 新虚函数只准追加在末尾
 };
 }

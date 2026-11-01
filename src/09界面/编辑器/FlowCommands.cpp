@@ -498,4 +498,20 @@ void LiveExposesCommand::undo() {
     if (!m_fnWrite(m_vecBefore, &strErr)) m_strUndoRefused = strErr;   // 20261015 ZJH 写回被拒：留在原样（不写核对不过的一组）
 }
 
+// 20261101 ZJH P2-2：comm 段整段换（见头文件）
+LiveCommCommand::LiveCommCommand(const QString& strText, const QJsonObject& before, const QJsonObject& after, ReadFn fnRead, WriteFn fnWrite, QUndoCommand* pParent)
+    : QUndoCommand(strText, pParent), m_before(before), m_after(after), m_fnRead(std::move(fnRead)), m_fnWrite(std::move(fnWrite)) {}
+
+// 20261101 ZJH 写改后：此刻还是改前那份才写（之后被别处改过的不覆盖）
+void LiveCommCommand::redo() {
+    if (!m_fnRead || !m_fnWrite || m_fnRead() != m_before) return;   // 20261101 ZJH 没接读写 / 已被别处改过：不动
+    m_fnWrite(m_after);   // 20261101 ZJH 换成改后
+}
+
+// 20261101 ZJH 写回改前：此刻还是本命令写的那份才写
+void LiveCommCommand::undo() {
+    if (!m_fnRead || !m_fnWrite || m_fnRead() != m_after) return;    // 20261101 ZJH 没接读写 / 之后又被改过：后写者胜
+    m_fnWrite(m_before);  // 20261101 ZJH 换回改前
+}
+
 }

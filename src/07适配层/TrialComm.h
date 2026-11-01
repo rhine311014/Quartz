@@ -143,6 +143,8 @@ public:
     bool sendBytes(const QString& strChannel, const QByteArray& data, QString* pErr) override;
     // 20261011 ZJH Q2d：触发工位——试跑**绝不**真触发（真发开关也不放行：触发别的工位不在「试跑真发」的范围里），只记「本来要触发谁」
     bool triggerStation(const QString& strStation, quint64 nPartNo, QString* pErr) override;
+    // 20261101 ZJH P2-4：方案的通道表里有没有这条——问校验件（与产线同一张表）；没有校验件答「在」（不知道，算子保留原话）
+    bool hasChannel(const QString& strChannel) override;
 
 private:
     // 这一条通道这一刻能不能走真通道；不能时 pNote 写原因（从站 / 监听型主站 / 真发已关闭 / 不在这次点的范围里），纯拦截模式下为空。

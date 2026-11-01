@@ -12700,8 +12700,12 @@
             <translation>This recipe has no communication configured (the comm section is empty), so the PLC Read node cannot be used</translation>
         </message>
         <message>
-            <source>未指定通道名</source>
-            <translation>No channel name specified</translation>
+            <source>还没选 PLC 通道：在工具面板「通道」下拉里选，没有就选「新建 PLC 通道…」</source>
+            <translation>No PLC channel chosen yet: pick one in the “Channel” dropdown on the tool panel, or choose “New PLC channel…” if there is none</translation>
+        </message>
+        <message>
+            <source>通道「%1」不在方案里：在工具面板「通道」下拉里重选，没有就选「新建 PLC 通道…」</source>
+            <translation>Channel “%1” is not in the solution: pick another one in the “Channel” dropdown on the tool panel, or choose “New PLC channel…” if there is none</translation>
         </message>
         <message>
             <source>通道 %1 返回 %2 个字，期望 %3</source>
@@ -12746,8 +12750,8 @@
             <translation>This recipe has no communication configured (the comm section is empty), so the PLC Write node cannot be used</translation>
         </message>
         <message>
-            <source>未指定通道名</source>
-            <translation>No channel name specified</translation>
+            <source>还没选 PLC 通道：在工具面板「通道」下拉里选，没有就选「新建 PLC 通道…」</source>
+            <translation>No PLC channel chosen yet: pick one in the “Channel” dropdown on the tool panel, or choose “New PLC channel…” if there is none</translation>
         </message>
         <message>
             <source>映射表第 %1 行：字段 %2 这一件有 %3 个值，PLC 一行只写一个——改填单值字段（只是排第 1 的）；逐个写出暂不支持</source>
@@ -12768,6 +12772,10 @@
         <message>
             <source>映射表第 %1 行：字段 %2 的值 %3 乘 %4 后超出目标格式量程</source>
             <translation>Assignment table row %1: value %3 of field %2 times %4 is out of the range of the target format</translation>
+        </message>
+        <message>
+            <source>通道「%1」不在方案里：在工具面板「通道」下拉里重选，没有就选「新建 PLC 通道…」</source>
+            <translation>Channel “%1” is not in the solution: pick another one in the “Channel” dropdown on the tool panel, or choose “New PLC channel…” if there is none</translation>
         </message>
     </context>
     <context>
@@ -14200,8 +14208,12 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>This recipe has no communication configured (the comm section is empty), so the Send Result node cannot be used</translation>
         </message>
         <message>
-            <source>未指定通道名</source>
-            <translation>No channel name specified</translation>
+            <source>还没选通道：在工具面板「通道」下拉里选能发报文的通道（文本 / ASCII），没有就要在方案文件的通信配置里加</source>
+            <translation>No channel chosen yet: pick a channel that sends messages (text / ASCII) in the “Channel” dropdown on the tool panel; if there is none, add one in the comm configuration of the solution file</translation>
+        </message>
+        <message>
+            <source>通道「%1」不在方案里：在工具面板「通道」下拉里重选，没有就要在方案文件的通信配置里加</source>
+            <translation>Channel “%1” is not in the solution: pick another one in the “Channel” dropdown on the tool panel; if there is none, add one in the comm configuration of the solution file</translation>
         </message>
         <message>
             <source>报文模板为空，没有内容可发</source>
@@ -27745,6 +27757,58 @@ Rename anyway?</translation>
             <translation>Set this frame as base "%1"</translation>
         </message>
         <message>
+            <source>「%1」不是 PLC 读 / 写</source>
+            <translation>“%1” is not a PLC read / write</translation>
+        </message>
+        <message>
+            <source>通道「%1」不在方案里，或不能读写寄存器：在下拉里重选，没有就选「新建 PLC 通道…」</source>
+            <translation>Channel “%1” is not in the solution or cannot read / write registers: pick another one in the dropdown, or choose “New PLC channel…”</translation>
+        </message>
+        <message>
+            <source>「%1」不是 PLC 读 / 写或发送结果</source>
+            <translation>“%1” is not a PLC read / write or send result</translation>
+        </message>
+        <message>
+            <source>通道「%1」不在方案里，或不能发报文：在下拉里重选，没有就要在方案文件的通信配置里加</source>
+            <translation>Channel “%1” is not in the solution or cannot send messages: pick another one in the dropdown; if there is none, add one in the comm configuration of the solution file</translation>
+        </message>
+        <message>
+            <source>选通道「%1」</source>
+            <translation>Choose channel “%1”</translation>
+        </message>
+        <message>
+            <source>「%1」的通道改成了「%2」</source>
+            <translation>Channel of “%1” changed to “%2”</translation>
+        </message>
+        <message>
+            <source>当前身份不能新建通道（要「编辑流程」权限）</source>
+            <translation>The current role cannot create channels (needs “Edit flow”)</translation>
+        </message>
+        <message>
+            <source>「%1」的参数「通道」锁定</source>
+            <translation>Parameter “Channel” of “%1” is locked</translation>
+        </message>
+        <message>
+            <source>没接通信校验（组合根还没接上）：现在不能新建通道</source>
+            <translation>No comm check is wired (the composition root is not connected): a channel cannot be created now</translation>
+        </message>
+        <message>
+            <source>没有新建通道：%1</source>
+            <translation>No channel created: %1</translation>
+        </message>
+        <message>
+            <source>画布上的改动没能写进方案（看顶栏上一条提示）：先处理它再新建通道</source>
+            <translation>Changes on the canvas did not reach the solution (see the previous hint in the top bar): deal with that before creating a channel</translation>
+        </message>
+        <message>
+            <source>新建 PLC 通道「%1」</source>
+            <translation>New PLC channel “%1”</translation>
+        </message>
+        <message>
+            <source>已新建 PLC 通道「%1」（%2）并选进「%3」（Ctrl+Z 可撤回）</source>
+            <translation>Created PLC channel “%1” (%2) and chose it for “%3” (Ctrl+Z undoes it)</translation>
+        </message>
+        <message>
             <source>自动接来源「%1」</source>
             <translation>Auto-wire source "%1"</translation>
         </message>
@@ -31607,6 +31671,263 @@ Reference warning: %1</translation>
         <message>
             <source>底图</source>
             <translation>Base image</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::PlcChannelDialog</name>
+        <message>
+            <source>新建 PLC 通道</source>
+            <translation>New PLC channel</translation>
+        </message>
+        <message>
+            <source>名称</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>协议</source>
+            <translation>Protocol</translation>
+        </message>
+        <message>
+            <source>例如 192.168.0.10</source>
+            <translation>e.g. 192.168.0.10</translation>
+        </message>
+        <message>
+            <source>IP 地址</source>
+            <translation>IP address</translation>
+        </message>
+        <message>
+            <source>缺省按协议给；以 PLC 侧以太网设置为准</source>
+            <translation>Defaults by protocol; the PLC's Ethernet settings decide</translation>
+        </message>
+        <message>
+            <source>端口</source>
+            <translation>Port</translation>
+        </message>
+        <message>
+            <source>Modbus 的站号 / 单元号；串口时就是从站地址</source>
+            <translation>Modbus station / unit ID; on a serial line it is the slave address</translation>
+        </message>
+        <message>
+            <source>站号</source>
+            <translation>Station</translation>
+        </message>
+        <message>
+            <source>例如 COM3</source>
+            <translation>e.g. COM3</translation>
+        </message>
+        <message>
+            <source>串口</source>
+            <translation>Serial port</translation>
+        </message>
+        <message>
+            <source>波特率</source>
+            <translation>Baud rate</translation>
+        </message>
+        <message>
+            <source>新建</source>
+            <translation>New</translation>
+        </message>
+        <message>
+            <source>取消</source>
+            <translation>Cancel</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::PlcEdit</name>
+        <message>
+            <source>点这里选</source>
+            <translation>Click to pick</translation>
+        </message>
+        <message>
+            <source>%1（方案里没有这个通道）</source>
+            <translation>%1 (no such channel in the solution)</translation>
+        </message>
+        <message>
+            <source>D%1</source>
+            <translation>D%1</translation>
+        </message>
+        <message>
+            <source>D%1–D%2</source>
+            <translation>D%1–D%2</translation>
+        </message>
+        <message>
+            <source>分配表读不了：点这里重新选要写的结果</source>
+            <translation>The table cannot be read: click here to pick the results again</translation>
+        </message>
+        <message>
+            <source>点这里选要写的结果</source>
+            <translation>Click here to pick the results to write</translation>
+        </message>
+        <message>
+            <source>%1 项 · %2</source>
+            <translation>%1 items · %2</translation>
+        </message>
+        <message>
+            <source>16 位无符号整数</source>
+            <translation>16-bit unsigned integer</translation>
+        </message>
+        <message>
+            <source>16 位整数</source>
+            <translation>16-bit integer</translation>
+        </message>
+        <message>
+            <source>32 位无符号整数</source>
+            <translation>32-bit unsigned integer</translation>
+        </message>
+        <message>
+            <source>32 位整数</source>
+            <translation>32-bit integer</translation>
+        </message>
+        <message>
+            <source>32 位小数</source>
+            <translation>32-bit decimal</translation>
+        </message>
+        <message>
+            <source>不认识的格式：%1</source>
+            <translation>Unknown format: %1</translation>
+        </message>
+        <message>
+            <source>高位字在前</source>
+            <translation>High word first</translation>
+        </message>
+        <message>
+            <source>低位字在前</source>
+            <translation>Low word first</translation>
+        </message>
+        <message>
+            <source>不认识的字序：%1</source>
+            <translation>Unknown word order: %1</translation>
+        </message>
+        <message>
+            <source>Modbus TCP</source>
+            <translation>Modbus TCP</translation>
+        </message>
+        <message>
+            <source>三菱 MC 3E</source>
+            <translation>Mitsubishi MC 3E</translation>
+        </message>
+        <message>
+            <source>基恩士上位链路</source>
+            <translation>Keyence upper link</translation>
+        </message>
+        <message>
+            <source>Modbus RTU（串口）</source>
+            <translation>Modbus RTU (serial)</translation>
+        </message>
+        <message>
+            <source>%1 %2，%3 波特</source>
+            <translation>%1 %2, %3 baud</translation>
+        </message>
+        <message>
+            <source>%1 %2:%3</source>
+            <translation>%1 %2:%3</translation>
+        </message>
+        <message>
+            <source>没接通信校验（组合根还没接上）：现在不能新建通道</source>
+            <translation>No comm check is wired (the composition root is not connected): a channel cannot be created now</translation>
+        </message>
+        <message>
+            <source>「名称」不能空</source>
+            <translation>“Name” cannot be empty</translation>
+        </message>
+        <message>
+            <source>「名称」%1 方案里已经有了，换一个</source>
+            <translation>“Name” %1 is already in the solution: choose another</translation>
+        </message>
+        <message>
+            <source>「串口」不能空（例如 COM3）</source>
+            <translation>“Serial port” cannot be empty (e.g. COM3)</translation>
+        </message>
+        <message>
+            <source>「波特率」要大于 0</source>
+            <translation>“Baud rate” must be greater than 0</translation>
+        </message>
+        <message>
+            <source>「IP 地址」不能空</source>
+            <translation>“IP address” cannot be empty</translation>
+        </message>
+        <message>
+            <source>「端口」要在 1–65535 之间</source>
+            <translation>“Port” must be within 1–65535</translation>
+        </message>
+        <message>
+            <source>「站号」要在 0–255 之间</source>
+            <translation>“Station” must be within 0–255</translation>
+        </message>
+        <message>
+            <source>方案里原有的通信配置读不了：%1</source>
+            <translation>The solution's existing comm configuration cannot be read: %1</translation>
+        </message>
+        <message>
+            <source>这条通道配不起来：%1</source>
+            <translation>This channel cannot be configured: %1</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::PlcRowsDialog</name>
+        <message>
+            <source>从 %1 起按顺序占寄存器：16 位格式占 1 个字，32 位占 2 个</source>
+            <translation>Registers are taken in order from %1: 16-bit formats take 1 word, 32-bit take 2</translation>
+        </message>
+        <message>
+            <source>结果</source>
+            <translation>Results</translation>
+        </message>
+        <message>
+            <source>格式</source>
+            <translation>Format</translation>
+        </message>
+        <message>
+            <source>倍率</source>
+            <translation>Scale</translation>
+        </message>
+        <message>
+            <source>字序</source>
+            <translation>Word order</translation>
+        </message>
+        <message>
+            <source>地址</source>
+            <translation>Address</translation>
+        </message>
+        <message>
+            <source>PLC 只收整数时，×100 可保留两位小数</source>
+            <translation>When the PLC only takes integers, ×100 keeps two decimals</translation>
+        </message>
+        <message>
+            <source>加一行</source>
+            <translation>Add Row</translation>
+        </message>
+        <message>
+            <source>删除这一行</source>
+            <translation>Remove this row</translation>
+        </message>
+        <message>
+            <source>上移</source>
+            <translation>Move Up</translation>
+        </message>
+        <message>
+            <source>下移</source>
+            <translation>Move Down</translation>
+        </message>
+        <message>
+            <source>关闭</source>
+            <translation>Close</translation>
+        </message>
+        <message>
+            <source>点一下重新选（%1）</source>
+            <translation>Click to pick again (%1)</translation>
+        </message>
+        <message>
+            <source>两个字谁在低地址，要与 PLC 程序的读法一致</source>
+            <translation>Which word is at the lower address; must match how the PLC program reads it</translation>
+        </message>
+        <message>
+            <source>16 位格式只占一个字，不分字序</source>
+            <translation>16-bit formats take one word and have no word order</translation>
+        </message>
+        <message>
+            <source>倍率不能是 0：PLC 会收到一串 0</source>
+            <translation>Scale cannot be 0: the PLC would receive a string of zeros</translation>
         </message>
     </context>
     <context>
@@ -38826,6 +39147,18 @@ Recipe result "%2"</translation>
             <translation>Click the arrows to step; click the value to choose</translation>
         </message>
         <message>
+            <source>点一下选能发报文的通道（文本 / ASCII）；没有要在方案文件的通信配置里加</source>
+            <translation>Click to choose a channel that sends messages (text / ASCII); if there is none, add one in the comm configuration of the solution file</translation>
+        </message>
+        <message>
+            <source>点一下选通道；方案里没有就选「新建 PLC 通道…」</source>
+            <translation>Click to choose a channel; choose “New PLC channel…” if the solution has none</translation>
+        </message>
+        <message>
+            <source>点一下打开表格：选要写的结果、格式、倍率</source>
+            <translation>Click to open the table: pick results, formats and scales</translation>
+        </message>
+        <message>
             <source>减一步</source>
             <translation>Step down</translation>
         </message>
@@ -38952,6 +39285,30 @@ Recipe result "%2"</translation>
         <message>
             <source>（上游没有合适的工具：先在它前面加轮廓匹配 / 找圆）</source>
             <translation>(No suitable upstream tool: add a Shape Match / Find Circle before it first)</translation>
+        </message>
+        <message>
+            <source>（方案里还没有 PLC 通道）</source>
+            <translation>(no PLC channel in the solution yet)</translation>
+        </message>
+        <message>
+            <source>（方案里还没有能发报文的通道）</source>
+            <translation>(no channel that sends messages in the solution yet)</translation>
+        </message>
+        <message>
+            <source>文本 / ASCII 通道在方案文件的通信配置里加，界面上还不能新建</source>
+            <translation>Text / ASCII channels are added in the comm configuration of the solution file; they cannot be created here yet</translation>
+        </message>
+        <message>
+            <source>新建 PLC 通道…</source>
+            <translation>New PLC channel…</translation>
+        </message>
+        <message>
+            <source>输出分配表：%1</source>
+            <translation>Output table: %1</translation>
+        </message>
+        <message>
+            <source>选要写进 PLC 的结果</source>
+            <translation>Pick the results to write to the PLC</translation>
         </message>
         <message>
             <source>快速信息</source>

@@ -30,7 +30,8 @@ abi::ToolStatus SendResultTool::run(abi::ToolContext& ctx) {
     }
     // 20261031 ZJH 没填通道名：配置错
     if (m_params.channel().isEmpty()) {
-        ctx.strError = QCoreApplication::translate("SendResultTool", "未指定通道名");  // 20261031 ZJH 原因照写
+        // 20261101 ZJH P2 追加（主控 11-01）：与 PLC 写同一口径说人话——在哪选；界面还不能新建文本 / ASCII 通道，说去方案文件的通信配置里加
+        ctx.strError = QCoreApplication::translate("SendResultTool", "还没选通道：在工具面板「通道」下拉里选能发报文的通道（文本 / ASCII），没有就要在方案文件的通信配置里加");
         return abi::ToolStatus::ConfigError;  // 20261031 ZJH 按配置错返回
     }
     // 20261031 ZJH 模板为空：配置错
@@ -54,6 +55,11 @@ abi::ToolStatus SendResultTool::run(abi::ToolContext& ctx) {
     // 20261031 ZJH 经通道发出，发不出按失败返回
     if (!ctx.pRun->pComm->sendBytes(m_params.channel(), payload, &strErr)) {
         ctx.strError = strErr;  // 20261031 ZJH 原因照写
+        // 20261101 ZJH P2 追加：发失败之后再问通道在不在方案里（发本身照旧先走：试跑的通信记录不变）——不在就换成说清去哪儿选、去哪儿加的话
+        if (!ctx.pRun->pComm->hasChannel(m_params.channel())) {
+            // 20261101 ZJH 点名通道，指到工具面板的下拉与方案文件的通信配置
+            ctx.strError = QCoreApplication::translate("SendResultTool", "通道「%1」不在方案里：在工具面板「通道」下拉里重选，没有就要在方案文件的通信配置里加").arg(m_params.channel());
+        }
         return abi::ToolStatus::Failed;  // 20261031 ZJH 按失败返回
     }
 

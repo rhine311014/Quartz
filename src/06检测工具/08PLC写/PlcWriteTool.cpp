@@ -28,7 +28,8 @@ abi::ToolStatus PlcWriteTool::run(abi::ToolContext& ctx) {
         return abi::ToolStatus::Failed;  // 20261031 ZJH 按运行失败返回
     }
     if (m_params.channel().isEmpty()) {  // 20261031 ZJH 没填通道名，不知道往哪条通道写
-        ctx.strError = QCoreApplication::translate("PlcWriteTool", "未指定通道名");  // 20261031 ZJH 提示用户去填通道
+        // 20261101 ZJH P2-4（用户 11-01 现场走查：试跑报「未指定通道名」、整站 NG，没说去哪里配）：说清在哪选、没有怎么建
+        ctx.strError = QCoreApplication::translate("PlcWriteTool", "还没选 PLC 通道：在工具面板「通道」下拉里选，没有就选「新建 PLC 通道…」");
         return abi::ToolStatus::ConfigError;  // 20261031 ZJH 参数没填全，算配置错误
     }
 
@@ -106,6 +107,11 @@ abi::ToolStatus PlcWriteTool::run(abi::ToolContext& ctx) {
     // 20261031 ZJH 全部行编码成功，才一次性写到通道的起始地址
     if (!ctx.pRun->pComm->writeWords(m_params.channel(), m_params.address(), words, &strErr)) {
         ctx.strError = strErr;  // 20261031 ZJH 通信层给的原因原样上报
+        // 20261101 ZJH P2-4：写失败之后再问通道在不在方案里（写本身照旧先走：试跑的通信记录、产线的报错口径不变）——不在就换成说清去哪儿选、没有怎么建的话
+        if (!ctx.pRun->pComm->hasChannel(m_params.channel())) {
+            // 20261101 ZJH 点名通道，指到工具面板的下拉与「新建 PLC 通道…」
+            ctx.strError = QCoreApplication::translate("PlcWriteTool", "通道「%1」不在方案里：在工具面板「通道」下拉里重选，没有就选「新建 PLC 通道…」").arg(m_params.channel());
+        }
         return abi::ToolStatus::Failed;  // 20261031 ZJH 写失败算运行失败
     }
     ctx.table().setScalar(ctx.strNode, QStringLiteral("wordCount"), {words.size()});  // 20261031 ZJH 写成功才发布写入字数

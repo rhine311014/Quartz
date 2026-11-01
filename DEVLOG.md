@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-11-02]
+
+### 00:10 - 现场走查 P2：输出在界面上能配完
+- **修改文件**: 新增 `src/01视觉内核/abi/PlcRows.h`、`src/09界面/工具流程/PlcEdit.h/.cpp`、`PlcDialogs.h/.cpp`, `src/01视觉内核/abi/ICommAccess.h`（尾部追加 hasChannel）、`abi/CMakeLists.txt`, `src/04通信/CommPool.h/.cpp`, `src/07适配层/TrialComm.h/.cpp`, `src/06检测工具/07PLC读/*`、`08PLC写/*`、`20发送结果/*`, `src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`（LiveCommCommand）、`FlowEditController.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, 用例 `TestCommTools`、`TestToolWorkspaceRows`、`TestToolFlowUi`（plcchannel / plctrial / sendchannel 等）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 走查第 12、13 条。PLC 读 / 写与发送结果的通道改下拉（按协议筛），PLC 类可当场新建通道（校验后写 comm 段，与选进节点一步撤销）；输出分配表显示摘要、点开表格编辑，不再露 JSON；没选通道 / 通道不在方案里报人话说清去哪配
+- **关联功能**: PLC 读写、发送结果、工具工作区、通讯配置
+
 ## [2026-11-01]
 
 ### 22:30 - 现场走查 P1：调机点进去就有图
