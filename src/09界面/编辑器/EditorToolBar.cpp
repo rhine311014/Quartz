@@ -123,6 +123,8 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     // 同上防 HTML 误解析（ElidedChip 构造时已锁 PlainText，这句留着表明意图）
     m_pHint->setTextFormat(Qt::PlainText);
     m_pHint->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);   // 贴着工位下拉往右写，读起来顺
+    // 20261101 ZJH P1-4（用户 11-01：顶栏提示被截断，只看得到半句）：放不下就折成两行（44 px 高放得下两行正文），两行还放不下才省略、悬停看全文
+    m_pHint->setMaxLines(2);
     pLayout->addWidget(m_pHint, 1);                            // 吃掉原先弹簧那份伸缩空间
     m_pHintAction = new QToolButton(this);                     // 20261021 ZJH Q17-P1：提示区的动作按钮（「仍然写入」）
     m_pHintAction->setObjectName(QStringLiteral("hintAction"));  // 20261031 ZJH 对象名，给样式表和用例认
@@ -351,6 +353,11 @@ void EditorToolBar::setHint(const QString& strText, bool bError) {
 // 20261031 ZJH 提示区此刻的全文，没有提示时为空
 QString EditorToolBar::hintText() const {
     return m_pHint ? m_pHint->chipText() : QString();   // 20261010 ZJH 全文（chip 记着没省略的原文）
+}
+
+// 20261101 ZJH P1-4：提示区那个标签（用例读它实际显示的字与尺寸）
+const QLabel* EditorToolBar::hintLabel() const {
+    return m_pHint;   // 20261101 ZJH ElidedChip 就是 QLabel
 }
 
 // 20261031 ZJH 写提示区：摘掉旧动作按钮，记下错误与 sticky，非 sticky 时 5 秒后自清

@@ -18027,6 +18027,14 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Line</translation>
         </message>
         <message>
+            <source>选一张图</source>
+            <translation>Pick an image</translation>
+        </message>
+        <message>
+            <source>图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)</source>
+            <translation>Image files (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;All files (*)</translation>
+        </message>
+        <message>
             <source>IO 控制线</source>
             <translation>IO control line</translation>
         </message>
@@ -26989,6 +26997,26 @@ Rename anyway?</translation>
             <translation>BV template</translation>
         </message>
         <message>
+            <source>「%1」跟着上游的定位走，试跑的这一帧上游没定到，框不了：%2</source>
+            <translation>"%1" follows the upstream locate, which found nothing on the trial frame, so the box cannot be drawn: %2</translation>
+        </message>
+        <message>
+            <source>上游「%1」没出位置基准：%2</source>
+            <translation>Upstream "%1" produced no position base: %2</translation>
+        </message>
+        <message>
+            <source>上游「%1」这一帧没给出位置</source>
+            <translation>Upstream "%1" gave no position on this frame</translation>
+        </message>
+        <message>
+            <source>「%1」跟着上游的定位走：等这一轮试跑回来就进框选</source>
+            <translation>"%1" follows the upstream locate: the box draw starts when this trial run comes back</translation>
+        </message>
+        <message>
+            <source>「%1」跟着上游的定位走：先试跑一帧取这一帧的定位，跑完就进框选；</source>
+            <translation>"%1" follows the upstream locate: running one trial frame to get its position, then the box draw starts; </translation>
+        </message>
+        <message>
             <source>训练图与参数都没变，没有重训（这一份上次若训练失败，节点按同一输入重试一次）；</source>
             <translation>Training image and parameters unchanged; not retrained (if this slot failed to train last time, the node retries once with the same input); </translation>
         </message>
@@ -27763,6 +27791,10 @@ Rename anyway?</translation>
         <message>
             <source>上一次试跑的结果已作废（期间换了工位或流程），需要的话再运行一次</source>
             <translation>The last trial run result was discarded (the station or flow changed meanwhile); run again if needed</translation>
+        </message>
+        <message>
+            <source>「%1」要按这一帧的定位换算才能框，可这一帧试跑没跑成：%2</source>
+            <translation>"%1" needs this frame's locate to draw the box, but the trial run failed: %2</translation>
         </message>
         <message>
             <source>试跑完成，但没有可显示的结果</source>
@@ -34473,6 +34505,29 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::SetupImage</name>
+        <message>
+            <source>图像源「%1」还没填图片路径</source>
+            <translation>Image source "%1" has no image path yet</translation>
+        </message>
+        <message>
+            <source>文件夹里没有图片（png/bmp/jpg/tif）：%1</source>
+            <translation>No images (png/bmp/jpg/tif) in the folder: %1</translation>
+        </message>
+        <message>
+            <source>文件夹不存在：%1</source>
+            <translation>Folder does not exist: %1</translation>
+        </message>
+        <message>
+            <source>图片不存在：%1</source>
+            <translation>Image does not exist: %1</translation>
+        </message>
+        <message>
+            <source>读图失败 %1：%2</source>
+            <translation>Failed to read image %1: %2</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::SetupStationList</name>
         <message>
             <source>工位数现场自己加减（同一方案的所有配方共用）</source>
@@ -36195,6 +36250,34 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>—</translation>
         </message>
         <message>
+            <source>本地文件</source>
+            <translation>Local file</translation>
+        </message>
+        <message>
+            <source>从文件打开…</source>
+            <translation>Open from file…</translation>
+        </message>
+        <message>
+            <source>从盘上选一张图来看、来训练（从图像源的文件夹开始找）</source>
+            <translation>Pick an image on disk to view and train on (starts in the image source folder)</translation>
+        </message>
+        <message>
+            <source>上一张</source>
+            <translation>Previous</translation>
+        </message>
+        <message>
+            <source>同一文件夹里的前一张（按文件名排，到头接着从最后一张来）</source>
+            <translation>Previous image in the same folder (by file name, wraps to the last)</translation>
+        </message>
+        <message>
+            <source>下一张</source>
+            <translation>Next</translation>
+        </message>
+        <message>
+            <source>同一文件夹里的后一张（按文件名排，到头接着从第一张来）</source>
+            <translation>Next image in the same folder (by file name, wraps to the first)</translation>
+        </message>
+        <message>
             <source>取样：鼠标停在件上看模型框建议（浅蓝；红 = 边太少 / 纹理太弱，照样能用），单击当模型框，再点「训练」；Ctrl 单击同单击；Esc 或再点一下退出</source>
             <translation>Sample: rest the mouse on a part to see a model box suggestion (light blue; red = too few edges / weak texture, still usable), click to use it as the model box, then click Train; Ctrl+click works like a click; Esc or click again to exit</translation>
         </message>
@@ -36410,10 +36493,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Current frame</translation>
         </message>
         <message>
-            <source>没有当前帧（工位没在跑）</source>
-            <translation>No current frame (station not running)</translation>
-        </message>
-        <message>
             <source>最近一张 NG 图 %1</source>
             <translation>Latest NG image %1</translation>
         </message>
@@ -36596,6 +36675,42 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>已停止，没有生效</source>
             <translation>Stopped; nothing went live</translation>
+        </message>
+        <message>
+            <source>现场改模板只用当前帧，不从文件打开</source>
+            <translation>On-site template editing uses the current frame only, not files</translation>
+        </message>
+        <message>
+            <source>这里没法选文件（宿主没接选文件框）</source>
+            <translation>Cannot pick a file here (no file dialog is connected)</translation>
+        </message>
+        <message>
+            <source>图像源的图片 %1</source>
+            <translation>Image source picture %1</translation>
+        </message>
+        <message>
+            <source>没有图：启动产线拍到一帧再改</source>
+            <translation>No image: start the line to capture a frame, then edit</translation>
+        </message>
+        <message>
+            <source>没有图：图像源的图片读不出（%1）；也可以「从文件打开…」</source>
+            <translation>No image: the image source picture cannot be read (%1); you can also use "Open from file…"</translation>
+        </message>
+        <message>
+            <source>没有图：相机来源先点「试跑一帧」或启动产线；也可以「从文件打开…」</source>
+            <translation>No image: with a camera source click "Trial Run" or start the line first; you can also use "Open from file…"</translation>
+        </message>
+        <message>
+            <source>还没选图：点「从文件打开…」</source>
+            <translation>No image picked yet: click "Open from file…"</translation>
+        </message>
+        <message>
+            <source>本地文件 %1</source>
+            <translation>Local file %1</translation>
+        </message>
+        <message>
+            <source>读不出这张图：%1</source>
+            <translation>Cannot read this image: %1</translation>
         </message>
         <message>
             <source>没有生效：%1</source>

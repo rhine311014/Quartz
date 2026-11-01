@@ -20,6 +20,7 @@
 #include "BackgroundIo.h"       // 20261015 ZJH Q12c-T5 写候选 / 存图的 IO 线程
 #include "BacktestJudge.h"      // BacktestResult / EvalOutcome
 #include "Frame.h"              // abi::FramePtr
+#include "SetupImage.h"         // 20261101 ZJH P1-1：工位「调机当前图」（编辑器预览帧 / 运行格子帧 / 图像源自己的图）
 #include "TemplateCandidate.h"  // TemplateDraft / CandidateBuild / CandidateImage
 #include "TemplateEntries.h"    // TemplateEntry / TemplateEntryList
 #include "TemplateParamRows.h"  // 20261026 ZJH P2-t1：右栏建模参数行表
@@ -54,7 +55,8 @@ struct BacktestRequest;     // 20261031 ZJH 前置声明：一次回测请求
 struct EvalTarget;          // 20261031 ZJH 前置声明：一次评估目标
 
 // 20261011 ZJH 图像来源
-enum class TplImageSource { Train, Current, LatestNg };
+// 20261101 ZJH P1-2：加「本地文件」（「从文件打开…」选的、或「上一张 / 下一张」翻到的那张）；值 = 页面图像来源下拉的下标，只往后加
+enum class TplImageSource { Train, Current, LatestNg, LocalFile };
 // 20261011 ZJH 图上工具 TplTool 在 TrainKinds.h（Q2c-T10 挪过去：训练统一入口的路由判定也要用）
 
 // 20261011 ZJH 组合根注入的服务（任一为空：对应功能如实说做不了，不崩）
@@ -77,6 +79,11 @@ struct TemplatePageHooks {
     // 20261011 ZJH Q2c-T10：这个 BV 节点开了取图变换没有（旋转 / 镜像 / Bayer / 形态学 / Gamma 会改动图像）。开了的节点模板页只读——
     // 训练图要存变换后的图、评估训练图时又不能再变换一遍，工作台「BV 模板」条已经会（R-119），模板页暂不支持。可空 = 按没开
     std::function<bool(const QString& strStation, const QString& strNode)>        fnBvTransferActive;
+    // 20261101 ZJH P1-1：工位「调机当前图」（setupImageOf：编辑器预览帧与运行格子帧取新的，都没有就读图像源自己的图，带来源与文件名）。
+    // 给了就用它当「当前帧」；没给（老用例）退回 fnCurrentFrame
+    std::function<SetupImage(const QString& strStation)>                          fnSetupImage;
+    // 20261101 ZJH P1-2：「从文件打开…」选一张图（strStartDir = 起始目录）；交回绝对路径，取消交回空。组合根弹文件框，用例注入不弹框
+    std::function<QString(const QString& strStartDir)>                            fnPickImageFile;
 };
 
 // 20261011 ZJH 右栏「版本」一行
@@ -110,6 +117,14 @@ public:
     const HalconCpp::HImage& image() const { return m_hoImage; }   // 当前显示的图（可能未初始化）
     QString imageLabel() const { return m_strImageLabel; }         // 「训练图 v3」「当前帧」「最近一张 NG 图 NG_…」
     const EvalOutcome& lastEval() const { return m_lastEval; }      // 线上版本在这张图上的结果
+    // 20261101 ZJH P1-2：「从文件打开…」——经钩子选一张图（起始目录 = 图像源的文件夹 / 图片所在目录），来源换成本地文件并评估；
+    // 取消 / 没选中条目 / 现场改模板（只用当前帧）/ 没接钩子交回假
+    bool openImageFile();
+    // 20261101 ZJH P1-2：此刻能不能「上一张 / 下一张」——图来自某个文件（本地文件，或当前帧读的是图像源自己的图），且不在现场改模板
+    bool canStepImage() const;
+    // 20261101 ZJH P1-2：在同一目录里按图像源工具同样的排序前后翻（nDelta = −1 上一张、+1 下一张），到头循环；翻到的图按本地文件看。做不了交回假
+    bool stepImage(int nDelta);
+    QString imageFilePath() const { return m_strBrowseFile; }      // 20261101 ZJH P1-2：眼前这张图来自哪个文件（绝对路径；内存帧 / 没图为空）
     void setTool(TplTool eTool) { m_eTool = eTool; emit changed(); }  // 20261031 ZJH 换图上工具并通知页面刷新
     TplTool tool() const { return m_eTool; }                        // 20261031 ZJH 当前图上工具
 
@@ -325,6 +340,10 @@ private:
     HalconCpp::HImage                    m_hoImage;       // 当前显示的图
     QString                              m_strImageLabel;  // 图的来源说明
     QString                              m_strImageFile;  // 图来自盘上哪个文件（空 = 内存帧）
+    // 20261101 ZJH P1-2：眼前这张图来自哪个文件（翻图、来源说明用）。与 m_strImageFile 的差别：转过灰度的图像素与文件不一致，
+    // m_strImageFile 留空（训练时不把原文件当训练图拷），这里照记
+    QString                              m_strBrowseFile;
+    QString                              m_strLocalFile;  // 20261101 ZJH P1-2：「本地文件」来源指的那张（「从文件打开…」选的 / 翻到的；绝对路径）
     EvalOutcome                          m_lastEval;      // 线上版本在当前图上的结果
     bool                                 m_bGateWorse = true;  // 20261026 ZJH P2-t3：变差不生效（缺省 = 门；页面调机态关掉）
     bool                                 m_bLiveRetrain = false;   // 20261026 ZJH P2-t4：改了马上重训（页面调机态开）

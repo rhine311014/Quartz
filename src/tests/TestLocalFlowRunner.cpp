@@ -11,6 +11,8 @@
 #include "PluginHost.h"
 #include "ToolRegistry.h"
 #include "PathExpand.h"
+#include "Clock.h"        // 20261101 ZJH P1-1 后续：foundation::nowUs（帧的采集时刻口径）
+#include "SetupImage.h"   // 20261101 ZJH P1-1 后续：调机当前图（新旧比较）
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QDateTime>        // 20260927 ZJH ③ P4：推后标定文件的修改时间
@@ -72,6 +74,48 @@ TEST_CASE("LocalFlowRunner: 文件来源无帧可跑，源图回填，stopAfter�
     CHECK(resCam.view.pFrame->nPartNo == 7);
     CHECK(resCam.view.pFrame->pKeepAlive == pCamFrame->pKeepAlive);
 }
+// 20261101 ZJH P1-1 后续（主控 11-01）：文件来源试跑现读的那张图要盖上采集时刻（主机单调时钟 nowUs，同 Frame.h 的口径）——
+// 原来没帧时是 0、带着旧预览帧时继承旧时刻，「调机当前图」比新旧时会输给一张更旧的运行格子帧；相机来源照旧继承相机帧的时刻
+TEST_CASE("P1-1 LocalFlowRunner: a file source trial stamps its display frame with the host clock, so the setup image picks it over an older run grid frame; a camera frame keeps its own time") {
+    LocalFlowRunner r(reg());                                   // 20261101 ZJH 执行器
+    auto pRunFrame = std::make_shared<abi::Frame>();            // 20261101 ZJH 运行格子里那一帧（比试跑早）
+    pRunFrame->hoImage.ReadImage(abi::expandEnv(kImg).toStdString().c_str());   // 20261101 ZJH 有像素
+    pRunFrame->nTsUs = foundation::nowUs();                     // 20261101 ZJH 采集时刻：此刻
+    LocalRunRequest q;                                          // 20261101 ZJH 文件来源、没有外部帧
+    q.flow = makeFlow("file", kImg);
+    q.strStation = "工位1";
+    LocalRunResult res = r.runSync(q);
+    REQUIRE(res.bOk);
+    REQUIRE(res.view.pFrame);
+    CHECK(res.view.pFrame->nTsUs > pRunFrame->nTsUs);          // 20261101 ZJH 试跑那张比运行格子的新
+    StationDef def;                                             // 20261101 ZJH 同一个工位
+    def.strName = "工位1";
+    def.flow = q.flow;
+    const SetupImage si = setupImageOf(def, "工位1", res.view.pFrame, pRunFrame);   // 20261101 ZJH 编辑器预览帧 = 试跑那张
+    CHECK(si.eOrigin == SetupImageOrigin::Editor);
+    CHECK(si.pFrame == res.view.pFrame);
+    // 20261101 ZJH 带着一张旧预览帧再试跑（文件来源只拿它当节拍）：显示帧照样是这一刻读的，时刻也是这一刻
+    auto pOldPreview = std::make_shared<abi::Frame>(*res.view.pFrame);   // 20261101 ZJH 上一次的预览帧
+    pOldPreview->nTsUs = 5;                                              // 20261101 ZJH 很旧
+    q.pFrame = pOldPreview;
+    const qint64 nBefore = foundation::nowUs();                          // 20261101 ZJH 试跑之前
+    res = r.runSync(q);
+    REQUIRE(res.bOk);
+    REQUIRE(res.view.pFrame);
+    CHECK(res.view.pFrame->nTsUs >= nBefore);
+    // 20261101 ZJH 相机来源带帧：像素是那一帧的，时刻也照它
+    auto pCam = std::make_shared<abi::Frame>(*pRunFrame);      // 20261101 ZJH 相机帧
+    pCam->nTsUs = 12345;                                       // 20261101 ZJH 相机给的时刻
+    LocalRunRequest qc;                                        // 20261101 ZJH 相机来源
+    qc.flow = makeFlow("camera", "");
+    qc.strStation = "工位1";
+    qc.pFrame = pCam;
+    const LocalRunResult resCam = r.runSync(qc);
+    REQUIRE(resCam.bOk);
+    REQUIRE(resCam.view.pFrame);
+    CHECK(resCam.view.pFrame->nTsUs == 12345);
+}
+
 TEST_CASE("LocalFlowRunner: 文件夹来源连续 runSync 逐张前进；改参数保留实例；改拓扑重建") {
     LocalFlowRunner r(reg());
     LocalRunRequest q; q.flow = makeFlow("folder", kDir); q.strStation = "工位1";

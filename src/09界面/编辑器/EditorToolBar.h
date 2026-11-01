@@ -79,6 +79,8 @@ public:
     bool hintSticky() const { return m_bHintSticky; }
     // 20261010 ZJH Q1-13：提示区此刻的全文（用例核对「装配主干锁定」那句用；没有提示时为空）
     QString hintText() const;
+    bool hintIsError() const { return m_bHintError; }   // 20261101 ZJH P1-3：用例看此刻挂的是不是红字（拒绝 / 失败）
+    const QLabel* hintLabel() const;                    // 20261101 ZJH P1-4：用例看提示区实际摆出来的字（换没换行、省没省略）与尺寸
     // 20261021 ZJH Q17-P1（设计 R1）：提示区右边挂一个动作按钮（如引用闸拦下后的「仍然写入」）。挂上的这条提示不再 5 秒自清；
     // 任何一次 setHint 都会摘掉按钮（按钮只属于它旁边那句话）。点了先摘按钮再调 fn
     void setHintAction(const QString& strText, std::function<void()> fn);

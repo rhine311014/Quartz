@@ -34,6 +34,11 @@ public:
     // 截尾的话 3×3 窄格里连 460 px 宽都只剩「底图 642×480 · x 320 y …」，值全被截掉（离屏驱动程序实测）
     void setElideMode(Qt::TextElideMode mode);
 
+    // 20261101 ZJH P1-4（用户 11-01：编辑器顶栏提示被截断，只看得到半句）：最多摆几行（缺省 1 = 原样单行省略）。
+    // 2 = 一行放不下就折成两行（按词界折，中文按字；全文都在），两行还放不下才在第二行末尾省略；悬停照旧看全文。
+    // 只在调用方的高度放得下两行时开（顶栏 44 px 放得下两行正文）
+    void setMaxLines(int nLines);
+
     // 20261028 ZJH P3-c 视觉体系：文字左边挂一个图标（Lucide 名字 + 语气；名字空 = 不挂）。图标按当前主题取色、
     // 按屏幕缩放比画，切主题跟着变；省略时图标留着、只压文字。原来 chip 里拿 ⚠ ● 这类字符当图标（审核 V6）。
     // 图标位是 QLabel 的缩进（indent），不动内容边距（见 setChipIcon 的注释）
@@ -64,6 +69,8 @@ private:
     int chromeWidthPx() const;  // 20261028 ZJH P3-z1 评审重要 1：样式表边框 + 内边距 + margin 左右合计（字用不到的那一截）
     QString m_strFull;   // 全文。显示的是它按当前宽度省略之后的样子
     Qt::TextElideMode m_elideMode = Qt::ElideRight;   // 20260929 ZJH 从哪头省略（见 setElideMode）
+    int m_nMaxLines = 1;                    // 20261101 ZJH P1-4：最多摆几行（见 setMaxLines）
+    QString twoLineText(int nAvail) const;  // 20261101 ZJH P1-4：全文按 nAvail 宽折成至多两行（第二行放不下省略）
     QString m_strIconName;                  // 20261028 ZJH 图标名（空 = 没有图标）
     IconTone m_iconTone = IconTone::Dim;    // 20261028 ZJH 图标语气
     QString m_strTrailIconName;             // 20261028 ZJH P3-z：右边图标名（空 = 没有）

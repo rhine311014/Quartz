@@ -2,6 +2,12 @@
 
 ## [2026-11-01]
 
+### 22:30 - 现场走查 P1：调机点进去就有图
+- **修改文件**: 新增 `src/09界面/模板制作/SetupImage.h/.cpp`（setupImageOf / sourceFolderImages / frameFromImageFile）, `src/09界面/模板制作/TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`（来源「本地文件」、openImageFile / stepImage、钩子 fnSetupImage / fnPickImageFile）, `src/09界面/编辑器/FlowEditController.h/.cpp`（trialThenDraw / retryPendingDraw / upstreamBaseGap、试跑基准按上游作废）, `src/09界面/编辑器/EditorToolBar.h/.cpp`、`src/09界面/运行画面/ElidedChip.h/.cpp`（setMaxLines 两行）, `src/07适配层/LocalFlowRunner.cpp`（读盘帧盖时刻）, `src/10应用/main.cpp`（模板钩子、标定向导底图）, `src/09界面/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, 用例 `TestTemplatePageController`、`TestToolFlowUi`（drawtrial / hintwrap / drawstale）、`TestLocalFlowRunner`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 走查第 5、8 条。模板页与标定向导的底图改走「调机当前图」：编辑器试跑帧与运行格子帧取较新的，都没有且图像源读盘就直接读那张图；模板页加「从文件打开…」和同目录前后翻图；跟随定位的工具「在图上画」缺试跑结果时自动试跑再进框选，上游变了旧基准作废；顶栏提示折两行不截断
+- **关联功能**: 模板制作、标定、工具工作区、编辑器顶栏
+
 ### 19:50 - 位置修正现场可用 F2：自动接来源、来源下拉、设为基准按钮、跟随看得见
 - **修改文件**: `src/09界面/工具流程/ToolConnect.h/.cpp`（fixtureAutoSource / nodeOutputsPoint / angleFieldOf / fixtureSourceCandidates）、`ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`（WsTeachBar、来源下拉、「跟随：X」）, `src/09界面/编辑器/FlowCanvas.h/.cpp`（setLinkHook）、`FlowEditController.h/.cpp`（autoWireFixtures、chooseFixtureSource、teachFixtureBase）, 新增 `src/01视觉内核/abi/FixtureRef.h`（「已设基准」判据与设基准写哪些键，界面与工具共用）, `src/01视觉内核/NodeRefs.h/.cpp`（baseProducerOf 改用 producesBase）, `src/06检测工具/17位置修正/FixtureParams.h/.cpp`、`FixtureTool.cpp`（nodeB 空改 run 报错）, `34形变匹配/DeformableMatchTool.cpp`（文案）, `src/09界面/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, 用例 `TestToolFlowUi`（场景 fixtureteach / fixturelink）、`TestToolConnect`、`TestFixture`、`TestSourceRules`（ToolWorkspace 折行预算 1 → 2）
 - **修改类型**: 修改 / 新增

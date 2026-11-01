@@ -61,6 +61,9 @@ public:
     QPushButton* trainButton() const { return m_pBtnTrain; }   // 20261031 ZJH 「训练」按钮（用例读字与可用性）
     QPushButton* discardButton() const { return m_pBtnDiscard; }  // 20261031 ZJH 「放弃改动」按钮
     QComboBox* sourceCombo() const { return m_pSource; }       // 20261031 ZJH 图像来源下拉
+    QPushButton* openFileButton() const { return m_pBtnOpenFile; }    // 20261101 ZJH P1-2：「从文件打开…」
+    QPushButton* prevImageButton() const { return m_pBtnPrevImage; }  // 20261101 ZJH P1-2：「上一张」
+    QPushButton* nextImageButton() const { return m_pBtnNextImage; }  // 20261101 ZJH P1-2：「下一张」
     QPushButton* eraseButton() const { return m_pBtnErase; }   // 20261026 ZJH P2-t5
     TemplateEffectBar* effectBar() const { return m_pEffect; }   // 20261026 ZJH P2-t2：图下沿效果条（用例看结论）
     bool referenceContoursShown() const { return m_bRefContoursShown; }   // 20261026 ZJH P2-t2：此刻画着「没找到」的红色参考轮廓
@@ -146,6 +149,9 @@ private:
     double        m_dTouchRow = 0.0;       // 20261021 ZJH 最近一次悬停的行
     double        m_dTouchCol = 0.0;       // 20261021 ZJH 列
     QComboBox*    m_pSource = nullptr;     // 图像来源
+    QPushButton*  m_pBtnOpenFile = nullptr;    // 20261101 ZJH P1-2：「从文件打开…」（精简态灰）
+    QPushButton*  m_pBtnPrevImage = nullptr;   // 20261101 ZJH P1-2：「上一张」（图来自某个文件才可点）
+    QPushButton*  m_pBtnNextImage = nullptr;   // 20261101 ZJH P1-2：「下一张」（同上）
     QPushButton*  m_pBtnTrain = nullptr;   // 20261031 ZJH 「训练」（精简态叫「用当前帧重训」）
     QPushButton*  m_pBtnDiscard = nullptr;     // 20261031 ZJH 「放弃改动」：丢掉这一条的草稿
     QPushButton*  m_pBtnStop = nullptr;        // 20261031 ZJH 「停止」：忙时才露，停掉这次训练

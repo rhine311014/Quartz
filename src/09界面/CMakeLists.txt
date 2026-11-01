@@ -140,6 +140,9 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2c-T8 模板制作页控制器（选中、草稿、换图评估、训练 → 回测 → 生效 / 丢弃、撤回、拷贝、多模板增删；见 TestTemplatePageController.cpp）
     模板制作/TemplatePageController.h
     模板制作/TemplatePageController.cpp
+    # 20261101 ZJH P1-1 工位「调机当前图」的规则（编辑器预览帧 / 运行格子帧取新的，都没有读图像源自己的图；见 TestTemplatePageController.cpp）
+    模板制作/SetupImage.h
+    模板制作/SetupImage.cpp
     # 20261011 ZJH Q2c-T9 模板制作页部件（三栏：清单 / 图上编辑 / 参数 + 回测 + 版本；决策都在控制器）
     模板制作/TemplatePage.h
     模板制作/TemplatePage.cpp

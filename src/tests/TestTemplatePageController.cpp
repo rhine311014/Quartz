@@ -2127,3 +2127,228 @@ TEST_CASE("P2-f2a controller: a solution scoped BV entry is never split by produ
     REQUIRE(rig2.pCtl->current());
     CHECK_FALSE(rig2.pCtl->copyToProducts());
 }
+
+// ============================================================================
+// 20261101 ZJH P1-1 / P1-2（用户 11-01「别人家点进去就有图，不用每次跑一帧」）：工位「调机当前图」的规则、模板页当前帧走它、
+// 「从文件打开…」与「上一张 / 下一张」
+// ============================================================================
+namespace {
+// 20261101 ZJH 一帧：灰度 nGray 的图、采集时刻 nTsUs
+abi::FramePtr p1Frame(int nGray, qint64 nTsUs) {
+    auto p = std::make_shared<abi::Frame>();   // 20261101 ZJH 新帧
+    p->hoImage = grayImage(nGray);             // 20261101 ZJH 像素
+    p->nTsUs = nTsUs;                          // 20261101 ZJH 采集时刻
+    return p;                                  // 20261101 ZJH 交回
+}
+// 20261101 ZJH 一张三通道彩图（三个通道灰度 30 / 60 / 90）
+HImage p1ColorImage() { return grayImage(30).Compose3(grayImage(60), grayImage(90)); }
+// 20261101 ZJH 一个工位：只有图像源（strSource / strImageFile；空 = 不设那个键）
+StationDef p1Station(const QString& strSource, const QString& strImageFile) {
+    StationDef st;                                   // 20261101 ZJH 工位
+    st.strName = QStringLiteral("工位1");             // 20261101 ZJH 名字同 CtlRig
+    FlowNode src;                                    // 20261101 ZJH 图像源
+    src.strName = QStringLiteral("图像源");           // 20261101 ZJH 节点名
+    src.strType = QStringLiteral("ImageSource");     // 20261101 ZJH 类型
+    if (!strSource.isEmpty()) src.params.set(QStringLiteral("source"), strSource);           // 20261101 ZJH 来源
+    if (!strImageFile.isEmpty()) src.params.set(QStringLiteral("imageFile"), strImageFile);  // 20261101 ZJH 图片路径
+    st.flow.nodes << src;                            // 20261101 ZJH 放进流程
+    return st;                                       // 20261101 ZJH 交回
+}
+// 20261101 ZJH 图的通道数（没初始化 = 0）
+Hlong p1Channels(const abi::FramePtr& p) { return (p && p->hoImage.IsInitialized()) ? p->hoImage.CountChannels().L() : 0; }
+// 20261101 ZJH 一个图片文件夹：a_01.png（灰）、b_02.png（彩）、c_03.bmp（灰）、notes.txt（不是图）
+QString p1Folder(const QString& strRoot) {
+    const QString strDir = strRoot + QStringLiteral("/imgs");                                                    // 20261101 ZJH 目录
+    QDir().mkpath(strDir);                                                                                       // 20261101 ZJH 建出来
+    grayImage(40).WriteImage("png", 0, (strDir + QStringLiteral("/a_01.png")).toStdString().c_str());           // 20261101 ZJH 第一张
+    p1ColorImage().WriteImage("png", 0, (strDir + QStringLiteral("/b_02.png")).toStdString().c_str());          // 20261101 ZJH 第二张（彩）
+    grayImage(70).WriteImage("bmp", 0, (strDir + QStringLiteral("/c_03.bmp")).toStdString().c_str());           // 20261101 ZJH 第三张
+    QFile f(strDir + QStringLiteral("/notes.txt"));                                                              // 20261101 ZJH 不是图
+    if (f.open(QIODevice::WriteOnly)) f.write("x");                                                              // 20261101 ZJH 写一个字节
+    return strDir;                                                                                               // 20261101 ZJH 交回目录
+}
+// 20261101 ZJH 两个路径是不是同一个文件
+bool p1Same(const QString& a, const QString& b) { return QFileInfo(a) == QFileInfo(b); }
+}   // namespace
+
+TEST_CASE("P1-1 setup image: the newer of the editor frame and the run grid frame wins, one alone is used, the editor frame counts only on its own station, a camera source with neither gives nothing") {
+    const StationDef def = p1Station(QString(), QString());   // 20261101 ZJH 相机来源（缺键）
+    const abi::FramePtr pOld = p1Frame(10, 100);               // 20261101 ZJH 旧一帧
+    const abi::FramePtr pNew = p1Frame(20, 200);               // 20261101 ZJH 新一帧
+    // 20261101 ZJH 运行格子那帧新：运行格子赢
+    SetupImage si = setupImageOf(def, QStringLiteral("工位1"), pOld, pNew);
+    CHECK(si.pFrame == pNew);
+    CHECK(si.eOrigin == SetupImageOrigin::RunGrid);
+    // 20261101 ZJH 编辑器那帧新：编辑器赢
+    si = setupImageOf(def, QStringLiteral("工位1"), pNew, pOld);
+    CHECK(si.pFrame == pNew);
+    CHECK(si.eOrigin == SetupImageOrigin::Editor);
+    // 20261101 ZJH 只有一张：就用那张
+    CHECK(setupImageOf(def, QStringLiteral("工位1"), pOld, nullptr).pFrame == pOld);
+    CHECK(setupImageOf(def, QStringLiteral("工位1"), nullptr, pOld).pFrame == pOld);
+    // 20261101 ZJH 编辑器在别的工位：它那帧不算；运行格子也没有 → 相机来源给空
+    si = setupImageOf(def, QStringLiteral("工位2"), pNew, nullptr);
+    CHECK(si.pFrame == nullptr);
+    CHECK(si.eOrigin == SetupImageOrigin::None);
+    CHECK(si.strProblem.isEmpty());
+    CHECK(setupImageOf(def, QStringLiteral("工位2"), pNew, pOld).pFrame == pOld);   // 20261101 ZJH 编辑器不算时运行格子照用
+    // 20261101 ZJH 没像素的帧（试跑的占位帧）不算
+    CHECK(setupImageOf(def, QStringLiteral("工位1"), std::make_shared<abi::Frame>(), pOld).pFrame == pOld);
+}
+
+TEST_CASE("P1-1 setup image: with no frame a file source reads its picture, a folder source reads an existing file or the folder's first image by name, ${VAR} expands, color turns gray when toGray is on, problems are told") {
+    QTemporaryDir tmp;                                   // 20261101 ZJH 临时目录
+    REQUIRE(tmp.isValid());
+    const QString strDir = p1Folder(tmp.path());         // 20261101 ZJH 图片文件夹
+    // 20261101 ZJH 单张图片：读 imageFile（彩图、toGray 缺省真 → 转成单通道）
+    SetupImage si = setupImageOf(p1Station(QStringLiteral("file"), strDir + QStringLiteral("/b_02.png")), QString(), nullptr, nullptr);
+    CHECK(si.eOrigin == SetupImageOrigin::SourceFile);
+    CHECK(p1Same(si.strFile, strDir + QStringLiteral("/b_02.png")));
+    CHECK(p1Channels(si.pFrame) == 1);
+    CHECK(si.bConverted);
+    // 20261101 ZJH toGray 关：照原样三通道
+    StationDef defColor = p1Station(QStringLiteral("file"), strDir + QStringLiteral("/b_02.png"));
+    defColor.flow.nodes[0].params.set(QStringLiteral("toGray"), false);
+    si = setupImageOf(defColor, QString(), nullptr, nullptr);
+    CHECK(p1Channels(si.pFrame) == 3);
+    CHECK_FALSE(si.bConverted);
+    CHECK_FALSE(sourceToGray(defColor));
+    // 20261101 ZJH 文件夹（imageFile 是目录）：按名字排第一张 a_01.png
+    const StationDef defFolder = p1Station(QStringLiteral("folder"), strDir);
+    si = setupImageOf(defFolder, QString(), nullptr, nullptr);
+    CHECK(p1Same(si.strFile, strDir + QStringLiteral("/a_01.png")));
+    CHECK(p1Channels(si.pFrame) == 1);
+    CHECK_FALSE(si.bConverted);   // 20261101 ZJH 本来就是灰图
+    // 20261101 ZJH 文件夹（imageFile 是其中一张图）：就用那张
+    si = setupImageOf(p1Station(QStringLiteral("folder"), strDir + QStringLiteral("/c_03.bmp")), QString(), nullptr, nullptr);
+    CHECK(p1Same(si.strFile, strDir + QStringLiteral("/c_03.bmp")));
+    // 20261101 ZJH ${VAR} 照图像源工具展开
+    qputenv("QZ_P1_SETUP_DIR", strDir.toUtf8());
+    si = setupImageOf(p1Station(QStringLiteral("file"), QStringLiteral("${QZ_P1_SETUP_DIR}/c_03.bmp")), QString(), nullptr, nullptr);
+    CHECK(p1Same(si.strFile, strDir + QStringLiteral("/c_03.bmp")));
+    CHECK(p1Channels(si.pFrame) == 1);
+    qunsetenv("QZ_P1_SETUP_DIR");
+    // 20261101 ZJH 有帧时帧优先（不读盘）
+    const abi::FramePtr pRun = p1Frame(20, 5);
+    CHECK(setupImageOf(defFolder, QString(), nullptr, pRun).pFrame == pRun);
+    // 20261101 ZJH 读不出：给空、说原因
+    si = setupImageOf(p1Station(QStringLiteral("file"), strDir + QStringLiteral("/nope.png")), QString(), nullptr, nullptr);
+    CHECK(si.pFrame == nullptr);
+    CHECK_FALSE(si.strProblem.isEmpty());
+    QDir().mkpath(tmp.path() + QStringLiteral("/empty"));   // 20261101 ZJH 空文件夹
+    si = setupImageOf(p1Station(QStringLiteral("folder"), tmp.path() + QStringLiteral("/empty")), QString(), nullptr, nullptr);
+    CHECK(si.pFrame == nullptr);
+    CHECK_FALSE(si.strProblem.isEmpty());
+    si = setupImageOf(p1Station(QStringLiteral("file"), QString()), QString(), nullptr, nullptr);   // 20261101 ZJH 路径没填
+    CHECK(si.pFrame == nullptr);
+    CHECK_FALSE(si.strProblem.isEmpty());
+    // 20261101 ZJH 目录里的图（同图像源工具：名字序、只认图片）与起始目录
+    const QStringList lst = sourceFolderImages(strDir);
+    REQUIRE(lst.size() == 3);
+    CHECK(p1Same(lst.at(0), strDir + QStringLiteral("/a_01.png")));
+    CHECK(p1Same(lst.at(2), strDir + QStringLiteral("/c_03.bmp")));
+    CHECK(QFileInfo(sourceImageDir(defFolder)) == QFileInfo(strDir));
+    CHECK(QFileInfo(sourceImageDir(p1Station(QStringLiteral("file"), strDir + QStringLiteral("/b_02.png")))) == QFileInfo(strDir));
+    CHECK(sourceImageDir(p1Station(QString(), QString())).isEmpty());   // 20261101 ZJH 相机来源没有目录
+}
+
+TEST_CASE("P1-1 template page current image: through the setup image hook the current source shows the image source's own picture by name; with nothing it says how to get one, never 'the station is not running'") {
+    CtlRig rig;                                                   // 20261101 ZJH 方案、recipes、审计
+    const QString strDir = p1Folder(rig.tmp.path());              // 20261101 ZJH 图片文件夹
+    FlowNode* pSrc = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("图像源"));   // 20261101 ZJH 图像源节点
+    REQUIRE(pSrc);
+    pSrc->params.set(QStringLiteral("source"), QStringLiteral("folder"));   // 20261101 ZJH 图片文件夹来源
+    pSrc->params.set(QStringLiteral("imageFile"), strDir);                  // 20261101 ZJH 指着目录
+    TemplatePageHooks h;                                                    // 20261101 ZJH 同组合根：当前帧走调机当前图
+    h.fnSetupImage = [&rig](const QString& strStation) {
+        const StationDef* pDef = rig.sol.station(strStation);              // 20261101 ZJH 工位
+        return pDef ? setupImageOf(*pDef, QString(), nullptr, nullptr) : SetupImage();   // 20261101 ZJH 没开线、编辑器没帧
+    };
+    h.fnPermitEdit = [] { return true; };   // 20261101 ZJH 有权限
+    h.strRecipesDir = rig.strRecipes;       // 20261101 ZJH 资产目录
+    TemplatePageController ctl(rig.sol, ctlReg(), h);
+    ctl.refresh();
+    REQUIRE(ctl.select(rig.strKey));
+    ctl.setImageSource(TplImageSource::Current);
+    CHECK(ctl.image().IsInitialized());                                     // 20261101 ZJH 点进去就有图
+    CHECK(ctl.imageLabel().contains(QStringLiteral("图像源的图片")));
+    CHECK(ctl.imageLabel().contains(QStringLiteral("a_01.png")));
+    CHECK(p1Same(ctl.imageFilePath(), strDir + QStringLiteral("/a_01.png")));
+    // 20261101 ZJH 相机来源、两张帧都没有：没图，说人话（试跑一帧 / 启动产线 / 从文件打开），不说「工位没在跑」
+    pSrc->params.set(QStringLiteral("source"), QStringLiteral("camera"));
+    ctl.setImageSource(TplImageSource::Current);
+    CHECK_FALSE(ctl.image().IsInitialized());
+    CHECK(ctl.imageLabel().contains(QStringLiteral("试跑一帧")));
+    CHECK(ctl.imageLabel().contains(QStringLiteral("从文件打开")));
+    CHECK_FALSE(ctl.imageLabel().contains(QStringLiteral("工位没在跑")));
+}
+
+TEST_CASE("P1-2 template page open from file: the pick hook starts in the image source folder, the pick shows as a local file, previous / next step through the folder by name and wrap, cancel keeps the image, current-frame-only refuses") {
+    CtlRig rig;                                                   // 20261101 ZJH 方案、recipes、审计
+    const QString strDir = p1Folder(rig.tmp.path());              // 20261101 ZJH 图片文件夹
+    FlowNode* pSrc = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("图像源"));   // 20261101 ZJH 图像源节点
+    REQUIRE(pSrc);
+    pSrc->params.set(QStringLiteral("source"), QStringLiteral("folder"));   // 20261101 ZJH 图片文件夹来源
+    pSrc->params.set(QStringLiteral("imageFile"), strDir);                  // 20261101 ZJH 指着目录
+    QString strSeenStart;    // 20261101 ZJH 选文件框收到的起始目录
+    QString strPick;         // 20261101 ZJH 选文件框交回的路径（空 = 取消）
+    int nPicks = 0;          // 20261101 ZJH 弹了几次
+    TemplatePageHooks h;
+    h.fnSetupImage = [&rig](const QString& strStation) {
+        const StationDef* pDef = rig.sol.station(strStation);              // 20261101 ZJH 工位
+        return pDef ? setupImageOf(*pDef, QString(), nullptr, nullptr) : SetupImage();   // 20261101 ZJH 没开线、编辑器没帧
+    };
+    h.fnPickImageFile = [&](const QString& strStart) {
+        strSeenStart = strStart;   // 20261101 ZJH 记下起始目录
+        ++nPicks;                  // 20261101 ZJH 记一次
+        return strPick;            // 20261101 ZJH 交回这一次的选择
+    };
+    h.fnPermitEdit = [] { return true; };   // 20261101 ZJH 有权限
+    h.strRecipesDir = rig.strRecipes;       // 20261101 ZJH 资产目录
+    TemplatePageController ctl(rig.sol, ctlReg(), h);
+    ctl.refresh();
+    REQUIRE(ctl.select(rig.strKey));
+    // 20261101 ZJH ① 从文件打开 b_02.png：起始目录 = 图像源的文件夹；来源换成本地文件；能翻
+    strPick = strDir + QStringLiteral("/b_02.png");
+    CHECK(ctl.openImageFile());
+    CHECK(nPicks == 1);
+    CHECK(QFileInfo(strSeenStart) == QFileInfo(strDir));
+    CHECK(ctl.imageSource() == TplImageSource::LocalFile);
+    REQUIRE(ctl.image().IsInitialized());
+    CHECK(ctl.image().CountChannels().L() == 1);                            // 20261101 ZJH 彩图照图像源的「转灰度」转成灰度
+    CHECK(ctl.imageLabel().contains(QStringLiteral("b_02.png")));
+    CHECK(p1Same(ctl.imageFilePath(), strPick));
+    CHECK(ctl.canStepImage());
+    // 20261101 ZJH ② 下一张 c_03.bmp → 再下一张回到 a_01.png（到头循环）→ 上一张回到 c_03.bmp
+    CHECK(ctl.stepImage(1));
+    CHECK(p1Same(ctl.imageFilePath(), strDir + QStringLiteral("/c_03.bmp")));
+    CHECK(ctl.imageLabel().contains(QStringLiteral("c_03.bmp")));
+    CHECK(ctl.stepImage(1));
+    CHECK(p1Same(ctl.imageFilePath(), strDir + QStringLiteral("/a_01.png")));
+    CHECK(ctl.stepImage(-1));
+    CHECK(p1Same(ctl.imageFilePath(), strDir + QStringLiteral("/c_03.bmp")));
+    // 20261101 ZJH ③ 取消：图不变
+    strPick.clear();
+    CHECK_FALSE(ctl.openImageFile());
+    CHECK(p1Same(ctl.imageFilePath(), strDir + QStringLiteral("/c_03.bmp")));
+    CHECK(ctl.image().IsInitialized());
+    // 20261101 ZJH ④ 当前帧读的是图像源自己的图（a_01.png）：同样能翻，翻到的按本地文件看
+    ctl.setImageSource(TplImageSource::Current);
+    CHECK(p1Same(ctl.imageFilePath(), strDir + QStringLiteral("/a_01.png")));
+    CHECK(ctl.canStepImage());
+    CHECK(ctl.stepImage(1));
+    CHECK(ctl.imageSource() == TplImageSource::LocalFile);
+    CHECK(p1Same(ctl.imageFilePath(), strDir + QStringLiteral("/b_02.png")));
+    // 20261101 ZJH ⑤ 训练图（来自资产文件）不翻
+    ctl.setImageSource(TplImageSource::Train);
+    CHECK_FALSE(ctl.canStepImage());
+    CHECK_FALSE(ctl.stepImage(1));
+    // 20261101 ZJH ⑥ 现场改模板（只用当前帧）：不弹框、不翻
+    ctl.setCurrentFrameOnly(true);
+    strPick = strDir + QStringLiteral("/b_02.png");
+    const int nPicksBefore = nPicks;   // 20261101 ZJH 弹框次数
+    CHECK_FALSE(ctl.openImageFile());
+    CHECK(nPicks == nPicksBefore);
+    CHECK_FALSE(ctl.canStepImage());
+    CHECK(ctl.imageSource() == TplImageSource::Current);
+}

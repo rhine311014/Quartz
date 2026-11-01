@@ -1183,6 +1183,26 @@ void FlowEditController::afterParamWritten(const QString& strStation, const QStr
     else refreshBvBar(false);                                                     // 20261007 ZJH 节点级键：只重摆条
 }
 
+// 20261101 ZJH P1-3 后续（主控 11-01）：strCur 这一路上游此刻与记下试跑基准那一刻是不是同一条——上游节点集合、每一跳的前驱（含先后：首前驱给基准）、
+// 类型、启用、参数都没变才算。插入 / 删除 / 换位 / 改连线 / 改名，或改了上游（定位工具及它读的图）的参数，都会让那一轮记的基准不再是现在这条链给的。
+// 只看 strCur 自己的上游：并列支路上加工具、改自己的参数（画自己的框）不作废
+bool FlowEditController::baseChainSame(const vision::Flow& flowNow, const QString& strCur) const {
+    const QSet<QString> setUp = flowNow.ancestorsOf(strCur);           // 20261101 ZJH 此刻的上游
+    if (setUp != m_flowBases.ancestorsOf(strCur)) return false;        // 20261101 ZJH 上游换了人（插入 / 删除 / 改连线）：不是同一条
+    QSet<QString> setCheck = setUp;                                     // 20261101 ZJH 要逐个核的节点：上游全部……
+    setCheck.insert(strCur);                                           // 20261101 ZJH ……加它自己（前驱、类型、启用；参数不核）
+    // 20261101 ZJH 逐个核
+    for (const QString& strName : setCheck) {
+        const vision::FlowNode* pNow = flowNow.node(strName);         // 20261101 ZJH 此刻的
+        const vision::FlowNode* pThen = m_flowBases.node(strName);    // 20261101 ZJH 记基准那一刻的
+        if (!pNow || !pThen) return false;                            // 20261101 ZJH 有一边没有：不是同一条
+        if (pNow->strType != pThen->strType || pNow->bEnabled != pThen->bEnabled) return false;   // 20261101 ZJH 换了类型 / 停用启用：基准接力变了
+        if (flowNow.predecessors(strName) != m_flowBases.predecessors(strName)) return false;     // 20261101 ZJH 前驱换了或换了先后（首前驱给基准）
+        if (strName != strCur && pNow->params.toJson() != pThen->params.toJson()) return false;   // 20261101 ZJH 上游参数改了：定位可能不一样了
+    }
+    return true;   // 20261101 ZJH 同一条
+}
+
 // 20261031 ZJH 部件交给宿主摆或收回：顶栏收品牌字，BV 条挪进说明栏，流程清单装进右栏页签
 void FlowEditController::setPanelsDetached(bool bDetached) {
     m_bPanelsDetached = bDetached;  // 20261031 ZJH 记下部件归不归宿主
@@ -1275,6 +1295,7 @@ void FlowEditController::onExternalParamCommitted(const QString& strStation, con
 // ============================================================================
 
 void FlowEditController::cancelImageEdits() {
+    m_pendingDraw = PendingDraw();   // 20261101 ZJH P1-3：被打断（换工位 / 关闭 / 切生产态）：挂着的「试跑后框选」一起作废
     endTouch(QString());   // 20261012 ZJH Q5：被打断（换工位 / 关闭 / 切生产态）连取样一起收
     // 20260930 ZJH 方案 G：被打断（换工位 / 关闭 / 切生产态）= 收起，**不退回**——松手就生效，写过的框已经是用户认可的；
     // 只有用户亲手点「取消」才退回开始前的值（onRoiCancelClicked）
@@ -1351,6 +1372,8 @@ void FlowEditController::onRoiToolClicked(const QString& strKey) {
         m_pToolBar->setHint(tr("正在编辑掩模 / 负区域，先点编辑条上的「完成」或「取消」"), true);  // 20261031 ZJH 顶栏红字说先收掉掩模会话
         return;  // 20261031 ZJH 不开始
     }
+    // 20261101 ZJH P1-3：又点了一次框选（别的区域 / 同一个）：挂着的「试跑后框选」作废（这一下自己会重新判要不要试跑）
+    m_pendingDraw = PendingDraw();
     // 20260930 ZJH 方案 G：正在画 / 调着别的框时再选一个区域——先把手上这个按「完成」收掉（它已经写进去了），再画新的
     wrapUpActiveRoi();
     const QString strStation = m_pProps->station();   // 面板此刻指着的工位 / 节点：ROI 表就是按它列的
@@ -1375,9 +1398,12 @@ void FlowEditController::onRoiToolClicked(const QString& strKey) {
     {
         RoiBaseCtx ctxPre;    // 20261026 ZJH 只核不用
         QString strWhyPre;    // 20261026 ZJH 拒的原因
+        bool bNeedTrial = false;   // 20261101 ZJH P1-3：拒的原因是不是「还没有这一帧的试跑结果」
         // 20261031 ZJH 核这一帧有没有能换算的基准，拿不到就拒
-        if (!roiBaseFor(strStation, strNode, strKey, rowRoi.strRoiShape.isEmpty() ? QStringLiteral("rect1") : rowRoi.strRoiShape, &ctxPre, &strWhyPre)) {
-            m_pToolBar->setHint(strWhyPre, true);  // 20261031 ZJH 顶栏红字说原因
+        if (!roiBaseFor(strStation, strNode, strKey, rowRoi.strRoiShape.isEmpty() ? QStringLiteral("rect1") : rowRoi.strRoiShape, &ctxPre, &strWhyPre, &bNeedTrial)) {
+            // 20261101 ZJH P1-3：只是缺试跑结果、且这一下不是「试跑回来再框」那一次：自动试跑一帧，回来再进框选（不拒、不让用户自己去点顶栏）
+            if (bNeedTrial && !m_bDrawRetry && trialThenDraw(strStation, strNode, strKey)) return;
+            m_pToolBar->setHint(strWhyPre, true);  // 20261031 ZJH 顶栏红字说原因（试跑回来仍没基准：上游哪个没定到）
             return;           // 20261031 ZJH 不开始
         }
     }
@@ -1408,6 +1434,7 @@ void FlowEditController::onRoiToolClicked(const QString& strKey) {
 
 // 20261031 ZJH 属性面板「在图上编辑」：给现有的框挂手柄，松手就生效，作为一次可撤销的调框
 void FlowEditController::beginInlineRoiEdit(const QString& strKey, const QString& strShape, const QVariantMap& roi) {
+    m_pendingDraw = PendingDraw();   // 20261101 ZJH P1-3：点了别的（「在图上编辑」）：挂着的「试跑后框选」作废
     endTouch(QString());   // 20261012 ZJH Q5：与取样互斥
     // 属性面板「在图上编辑」：不画新框，直接给现有的框挂手柄（同样松手就生效）
     if (m_pSetup->regionSessionActive()) {   // 20260930 ZJH 掩模会话占着 drawing object：挂上去会顶掉正在画的那一笔
@@ -1526,8 +1553,10 @@ bool FlowEditController::beginRoiLive(const QString& strKey, bool bDrawing) {
 }
 
 // 20261031 ZJH 跟着定位走的工具框选时：取这一帧的基准用来换算。不用换返回真且输出不换，拿不到或换不了返回假并带原因
-bool FlowEditController::roiBaseFor(const QString& strStation, const QString& strNode, const QString& strKey, const QString& strShape, RoiBaseCtx* pOut, QString* pWhy) const {
+bool FlowEditController::roiBaseFor(const QString& strStation, const QString& strNode, const QString& strKey, const QString& strShape, RoiBaseCtx* pOut, QString* pWhy,
+                                    bool* pNeedTrial) const {
     *pOut = RoiBaseCtx();   // 20261026 ZJH 缺省不换
+    if (pNeedTrial) *pNeedTrial = false;   // 20261101 ZJH P1-3：缺省不是「缺试跑」
     if (strKey == keyModelRoi()) return true;   // 20261026 ZJH P2d-2：模型区在参考图坐标里，永不跟定位
     if (strStation != m_strStation) return true;   // 20261026 ZJH 不是编辑器此刻的工位（试跑记下的基准属于它）：不换
     const vision::Flow flowEff = m_model.effectiveFlow();   // 20261026 ZJH 草稿拓扑 + 方案参数（与取样同一口径）
@@ -1547,8 +1576,17 @@ bool FlowEditController::roiBaseFor(const QString& strStation, const QString& st
     if (bValid) bValid = abi::radiusScaleOfBase(hoBase) > 1e-9;   // 20261026 ZJH 评审：奇异的基准求不了逆（会抛），当没定到
     // 20261031 ZJH 没有有效基准
     if (!bValid) {
-        // 20261031 ZJH 说先试跑一次，不换写进去的坐标是错的
-        if (pWhy) *pWhy = tr("「%1」跟着上游的定位走：先试跑一次（顶栏「试跑一帧」）再框——框要按这一帧的定位换算，不换写进去的是错的坐标").arg(strNode);
+        // 20261101 ZJH P1-3：还没有这一帧的试跑结果（没试跑过，或这个工具这一轮没记基准——刚插进来的、上游没出基准时没真跑的）：调用方可以自动试跑一帧再来
+        if (pNeedTrial) *pNeedTrial = !m_bLocalResult || lstBase.isEmpty();
+        // 20261101 ZJH P1-3：试跑过、最近一次结论说得出上游为什么没定到（F1 的「上游「X」没出位置基准：<原因>」）：照实说
+        const QString strGap = m_bLocalResult ? upstreamBaseGap(flowEff, strCur) : QString();
+        if (pWhy && !strGap.isEmpty()) {
+            // 20261101 ZJH 点名上游哪个工具没定到、为什么
+            *pWhy = tr("「%1」跟着上游的定位走，试跑的这一帧上游没定到，框不了：%2").arg(strNode, strGap);
+        } else if (pWhy) {
+            // 20261031 ZJH 说先试跑一次，不换写进去的坐标是错的
+            *pWhy = tr("「%1」跟着上游的定位走：先试跑一次（顶栏「试跑一帧」）再框——框要按这一帧的定位换算，不换写进去的是错的坐标").arg(strNode);
+        }
         return false;   // 20261026 ZJH 拒
     }
     const bool bRotated = std::abs(abi::rotationOfBase(hoBase)) >= vision::kRoiRect1RotTolRad;   // 20261026 ZJH 基准带旋转
@@ -1572,6 +1610,55 @@ bool FlowEditController::roiBaseFor(const QString& strStation, const QString& st
     pOut->strShownShape = strShape;     // 20261026 ZJH 新画先按参数的形状画（摆柄时再换）
     pOut->hoBase = hoBase;              // 20261026 ZJH 参考系 → 这一帧
     return true;   // 20261026 ZJH 要换
+}
+
+// 20261101 ZJH P1-3：这一帧上游为什么没给出位置基准——按最近一次试跑的结论（m_vecLastBriefs，草稿名）
+QString FlowEditController::upstreamBaseGap(const vision::Flow& flow, const QString& strCur) const {
+    // 20261101 ZJH ① 本工具这一轮没跑成且有原因：引擎写的就是「上游「X」没出位置基准：X 的原因」（F1），原样用
+    for (const vision::NodeBrief& b : m_vecLastBriefs) {
+        if (b.strNode == strCur && b.status != abi::ToolStatus::Ok && !b.strError.isEmpty()) return b.strError;   // 20261101 ZJH 找到就交回
+    }
+    // 20261101 ZJH ② 本工具没记（刚插进来、不在那一轮里）：看给它发基准的那个上游
+    const QString strProvider = vision::baseProducerOf(flow, m_registry, strCur);   // 20261101 ZJH 沿首前驱往上第一个发基准的
+    if (strProvider.isEmpty()) return QString();                                     // 20261101 ZJH 链上没有发基准的：说不出
+    // 20261101 ZJH 那个上游这一轮有原因：同引擎的口径点名它
+    for (const vision::NodeBrief& b : m_vecLastBriefs) {
+        if (b.strNode == strProvider && !b.strError.isEmpty()) return tr("上游「%1」没出位置基准：%2").arg(strProvider, b.strError);   // 20261101 ZJH 带它自己的原因
+    }
+    return tr("上游「%1」这一帧没给出位置").arg(strProvider);   // 20261101 ZJH 没原因可带：至少点名是谁
+}
+
+// 20261101 ZJH P1-3：自动试跑一帧并挂上「回来再框」。真 = 已派工（或已有一轮在跑、等它回来），或试跑闸门拒了（原因已在顶栏）——调用方都别再写提示
+bool FlowEditController::trialThenDraw(const QString& strStation, const QString& strNode, const QString& strKey) {
+    if (strStation != m_strStation) return false;   // 20261101 ZJH 不是编辑器此刻的工位：试跑跑的不是它（roiBaseFor 那时也不换，走不到这里；兜底）
+    m_pendingDraw.bActive = true;                   // 20261101 ZJH 挂上
+    m_pendingDraw.strStation = strStation;          // 20261101 ZJH 记下工位
+    m_pendingDraw.strNode = strNode;                // 20261101 ZJH 记下节点（方案名，面板指着的）
+    m_pendingDraw.strKey = strKey;                  // 20261101 ZJH 记下区域键
+    // 20261101 ZJH 已有一轮在跑（用户刚点过试跑 / 改参自动重跑）：不另派，等它回来再框（回来照样只重试一次）
+    if (m_pLocalRunner->busy()) {
+        // 20261101 ZJH 挂着说一句，跑完前不自清
+        m_pToolBar->setHint(tr("「%1」跟着上游的定位走：等这一轮试跑回来就进框选").arg(strNode), false, true);
+        return true;                                // 20261101 ZJH 已挂上
+    }
+    // 20261101 ZJH 与顶栏「试跑一帧」同一条整条本地跑；发起方记成自动（通信一律拦截——点的是「在图上画」，不该因为它真发到 PLC）。
+    // 前缀说清为什么跑、跑完会怎样（跑的期间挂着，结论前也接着它）
+    runLocal(QString(), QString(), false, TrialOrigin::Auto, tr("「%1」跟着上游的定位走：先试跑一帧取这一帧的定位，跑完就进框选；").arg(strNode));
+    if (!m_pLocalRunner->busy()) m_pendingDraw = PendingDraw();   // 20261101 ZJH 被试跑的闸门拒了（装配工位 / 草稿校验不过 / 空流程）：不挂，原因 runLocal 已写在顶栏
+    return true;                                    // 20261101 ZJH 派了，或已说了原因
+}
+
+// 20261101 ZJH P1-3：试跑回来（结果已画好）——挂着的框选还对得上就对同一节点同一个键再进一次（只这一次）
+void FlowEditController::retryPendingDraw() {
+    if (!m_pendingDraw.bActive) return;               // 20261101 ZJH 没挂
+    const PendingDraw pend = m_pendingDraw;           // 20261101 ZJH 拷下来
+    m_pendingDraw = PendingDraw();                    // 20261101 ZJH 先摘掉（不管成不成都只这一次）
+    // 20261101 ZJH 换了工位、面板换了节点、手上正画着 / 编辑着别的（掩模会话、取样）：作废，不打扰
+    if (pend.strStation != m_strStation || m_pProps->station() != pend.strStation || m_pProps->node() != pend.strNode) return;
+    if (imageBusy() || m_pSetup->regionSessionActive() || m_touch.bActive) return;   // 20261101 ZJH 大图被别的编辑占着
+    m_bDrawRetry = true;                              // 20261101 ZJH 这一次再拒就照实说原因，不再试跑
+    onRoiToolClicked(pend.strKey);                    // 20261101 ZJH 与用户再点一次同一条路（切形状、撤销括号、换算都照旧）
+    m_bDrawRetry = false;                             // 20261101 ZJH 还原
 }
 
 // 20261031 ZJH 写进去的框被改过（钳位、外接框）：把手柄与数值框摆回存下的值
@@ -3406,6 +3493,8 @@ FlowEditController::DraftChoice FlowEditController::askDraft() {
 
 // 20261031 ZJH 画布选中变了：面板、预览跟上，工作区换成这个工具
 void FlowEditController::onNodeSelected(const QString& strNode) {
+    // 20261101 ZJH P1-3：换了节点（取消选中也算）：挂着的「试跑后框选」作废；同一个节点被重选不算（草稿名与方案名都认）
+    if (m_pendingDraw.bActive && strNode != m_pendingDraw.strNode && m_model.liveNameOf(strNode) != m_pendingDraw.strNode) m_pendingDraw = PendingDraw();
     showNodeIfApplied(strNode);  // 20261031 ZJH 面板与预览按这个节点
     refreshWorkspace();   // 20261011 ZJH Q2b-T5：工作区换成这个工具（「样本」页在里面跟上）
 }
@@ -4483,6 +4572,7 @@ void FlowEditController::markRuntimeRebuilt() {
 
 // 20261031 ZJH 顶栏「试跑一帧」：本地整条跑
 void FlowEditController::onTrialRunClicked() {
+    m_pendingDraw = PendingDraw();   // 20261101 ZJH P1-3：用户自己点了试跑：挂着的「试跑后框选」作废（点了别的）
     commitPendingEdit();   // 20260925 ZJH P1 复查 R4：F5/F6 按下时焦点可能还在输入框里，先把敲了一半的值提交（见 PendingEdit.h）
     // 20260909 ZJH U1-d Task 3：「试跑一帧」= 本地整条。原来这里有一大段"必须是软触发工位、必须注入过
     // SoftTriggerFn、发一次软触发再等产线把结果送回来"的逻辑，整段删除——用户的诉求是"我改了参数，现在就想
@@ -4492,6 +4582,7 @@ void FlowEditController::onTrialRunClicked() {
 
 // 20261031 ZJH 画布 ▶ 或右键「运行到此」：本地跑到这个节点
 void FlowEditController::onRunToNode(const QString& strNode) {
+    m_pendingDraw = PendingDraw();   // 20261101 ZJH P1-3：用户自己点了运行：挂着的「试跑后框选」作废
     commitPendingEdit();   // 20260925 ZJH P1 复查 R4：F5/F6 按下时焦点可能还在输入框里，先把敲了一半的值提交（见 PendingEdit.h）
     // 20260909 ZJH U1-d Task 3：画布 ▶ / 右键菜单「运行到此」。节点名空串在这里没有意义（那是"整条试跑"的
     // 编码），画布也不会发空串出来；真收到就当无事发生，绝不悄悄退化成整条跑——用户点的是某个节点，
@@ -4504,6 +4595,7 @@ void FlowEditController::onRunToNode(const QString& strNode) {
 
 // 20261031 ZJH 右键「只运行本节点」：只跑这一个，上游用上一轮的结果
 void FlowEditController::onRunOnlyNode(const QString& strNode) {
+    m_pendingDraw = PendingDraw();   // 20261101 ZJH P1-3：用户自己点了运行：挂着的「试跑后框选」作废
     commitPendingEdit();   // 20260925 ZJH P1 复查 R4：F5/F6 按下时焦点可能还在输入框里，先把敲了一半的值提交（见 PendingEdit.h）
     // 20260918 ZJH 用户 09-18「单个节点运行」：只跑这一个，上游用上一轮的结果。空串同 onRunToNode 一样当无事发生——
     // 画布不会发空串，真收到也绝不悄悄退化成整条跑（那会让点一次运行键白等几十秒的重算子）
@@ -4615,6 +4707,9 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 撤防计时按「尝试过」重算（有人在用）
     const QString strLiveSent = trialLiveSentText(result.outputs);
     if (!strLiveSent.isEmpty() && m_pLive) m_pLiveDisarm->start();  // 20261031 ZJH 真发过：自动关闭计时从头算
+    // 20261101 ZJH P1-3：挂着的「试跑后框选」只认画出来的那一种结果——下面任何一条提前返回（作废 / 没跑成 / 没显示包）都不框，先摘下来
+    const PendingDraw pendDraw = m_pendingDraw;   // 20261101 ZJH 拷下来，画完结果再放回去重试
+    m_pendingDraw = PendingDraw();                // 20261101 ZJH 先摘掉（没跑成的那几支照原样说原因，不再进框选）
     // 20260909 ZJH 修复轮 1（I2）：陈旧结果整条丢弃。本地运行是异步的，派工到结果回来之间用户来得及换工位、
     // 点「应用到运行」——那些动作都 ++m_nLocalEpoch。世代对不上说明这次结果描述的是**另一份**拓扑/工位，
     // 画到当前画布上就是假信息，还会把 m_bLocalResult 重新置真、从此永久挡住实时记录。排在恢复按钮之后：
@@ -4643,6 +4738,11 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
         // 20260909 ZJH 执行本身没跑成（相机来源没帧、instantiate 失败、引擎抛异常）：strError 里已经点了节点名
         // 与原因。画布**一个字都不动**——上一次的配色还是当时那次运行的真实结论，用一次失败的运行把它抹成灰色
         // 会让用户以为"刚才那次结果也没了"
+        // 20261101 ZJH P1-3：这一轮是「在图上画」自动发起的：前缀那句「跑完就进框选」不成立了，换成框不了的原因
+        if (pendDraw.bActive) {
+            m_pToolBar->setHint(tr("「%1」要按这一帧的定位换算才能框，可这一帧试跑没跑成：%2").arg(pendDraw.strNode, result.strError), true);   // 20261101 ZJH 红字说原因
+            return;  // 20261101 ZJH 画布不动、不框
+        }
         m_pToolBar->setHint(m_strLocalHintPrefix + result.strError, true);   // 20260930 ZJH 前缀：训练存了参考图这件事照样要说
         return;  // 20261031 ZJH 画布不动
     }
@@ -4709,6 +4809,7 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     m_pLastImagesKeep = result.view.pFrame;       // 20261031 ZJH 留住结果帧，结果表里的图才有效
     m_strLastSourceFile = result.strSourceFile;   // 20261027 ZJH A3-a3b：当前图入库时记来源
     m_lastInputBases = result.report.inputBases;   // 20261012 ZJH Q5 评审 A-5：取样 / 调优跟随基准的工具要用（执行器试跑时记）
+    m_flowBases = m_model.effectiveFlow();         // 20261101 ZJH P1-3 后续：记下这批基准对应的流程（之后上游变了就不认它们，见 baseChainSame）
     syncSamplePage();                             // 20261027 ZJH A3：有了它的输入图（与基准），「当前图加为」能按了
     applyImageView();  // 20261031 ZJH 按用户想看的那张摆画面
     QString strHint = localRunHint(result, m_strLocalNode, vecNodes);  // 20261031 ZJH 按这一轮结果拼出结论一句
@@ -4735,6 +4836,9 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
             endTouch(m_strLocalHintPrefix + strHint + tr("；取样已退出：%1").arg(strWhyFrame));
         }
     }
+    // 20261101 ZJH P1-3：结果画好了——挂着的「试跑后框选」放回去、再进一次（条件对不上就静默作废；只这一次）
+    m_pendingDraw = pendDraw;
+    retryPendingDraw();
 }
 
 // 20261031 ZJH 顶栏「保存」或 Ctrl+S：先让正在输入的编辑框提交，再把方案存回它读进来的那个文件
@@ -6791,7 +6895,9 @@ QVariantList FlowEditController::recordedBase(const vision::Flow& flow, const QS
     QString strCur = strNode;  // 20261031 ZJH 从本节点自己开始往上找
     // 20261031 ZJH 沿首前驱链逐跳上溯，直到找到记录的基准、断链或成环
     for (;;) {
-        if (m_lastInputBases.contains(strCur)) return m_lastInputBases.value(strCur);  // 20261031 ZJH 试跑记下了这一跳的输入基准：直接用
+        // 20261031 ZJH 试跑记下了这一跳的输入基准：直接用
+        // 20261101 ZJH P1-3 后续：这一跳的上游从那一轮之后变过（插入 / 换位 / 改连线 / 改了上游参数）就不算记下了——调用方会自动试跑或要求先试跑
+        if (m_lastInputBases.contains(strCur)) return baseChainSame(flow, strCur) ? m_lastInputBases.value(strCur) : QVariantList();
         const QStringList lstPred = flow.predecessors(strCur);  // 20261031 ZJH 这一跳的前驱列表，第一个是首前驱
         if (lstPred.isEmpty()) return QVariantList();           // 20261031 ZJH 已到链头还没找到记录：借不到，返回空
         const vision::FlowNode* pPred = flow.node(lstPred.first());                    // 20261031 ZJH 取首前驱节点

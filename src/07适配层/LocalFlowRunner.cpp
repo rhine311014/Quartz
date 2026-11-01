@@ -67,6 +67,10 @@ private:
     // 20260929 ZJH ③ 修复（P4-3）：还记哪个工位、哪份标定、哪张输入帧（见 runImpl 的 strTableKey）
     abi::ResultTable                      m_tablePrev;
     QString                               m_strTableKey;  // 20261031 ZJH 上一轮那张表属于哪个拓扑、工位、标定与输入帧
+    // 20261101 ZJH P1-1 后续：上一轮交回的显示帧盖了新的采集时刻（读盘来源），身份与那一轮的输入帧不同了——编辑器下一轮拿它当输入时
+    // 仍要认作同一帧（单跑复用上一轮的表，frameIdentity 头注的契约）。m_strStampedIdentity = 交回那份的身份，m_strStampedFrom = 它代表的输入身份；没盖过为空
+    QString                               m_strStampedIdentity;
+    QString                               m_strStampedFrom;  // 20261101 ZJH 见上
     QSet<QString>                         m_setRanPrev;   // 上一轮真正跑过（非 Skipped）的节点名：单跑要靠它判断上游有没有结果
     quint64                               m_nRunSeq = 0;  // 20260908 ZJH 本执行器累计运行序号，单调递增，不跨 LocalFlowRunner 实例共享
     // 20260927 ZJH ③ P4：试跑注入本工位标定。按「解析后的绝对路径 + 修改时间 + 大小」缓存——重新标定后产线重装就拿到新的，
@@ -309,8 +313,11 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // 20260929 ZJH ③ 修复（P4-3）：上一轮那张表属于谁。原来只认拓扑——执行器建一次用到底，换到同拓扑的另一个工位（跨工位复制粘贴）、
     // 重新标定、换了工作图之后单跑，读的还是上一轮那张表（别的工位 / 旧标定 / 旧图的上游结果）。现在还要同一工位、
     // 同一份标定（解析后的路径 + 修改时间 + 大小；没标定为空）、同一张输入帧（frameIdentity），任一不同就退回运行到此
+    QString strFrameId = frameIdentity(req.pFrame.get());   // 20261101 ZJH 这一轮输入帧的身份
+    // 20261101 ZJH P1-1 后续：拿回来的是上一轮盖过时刻的显示帧：认作那一轮的输入帧（只差这里盖的时刻）
+    if (!m_strStampedIdentity.isEmpty() && strFrameId == m_strStampedIdentity) strFrameId = m_strStampedFrom;
     const QString strTableKey = QStringList{strKey, req.strStation, req.strCalibration.isEmpty() ? QString() : m_strCalibKey,
-                                            frameIdentity(req.pFrame.get())}.join(QChar(0x1F));
+                                            strFrameId}.join(QChar(0x1F));
     QString strOnly;  // 20261031 ZJH 这一轮真要单跑的节点，空表示不单跑
     // 20260927 ZJH ④：目标上一轮是「不适用」（条件没放行，表里有 branch 标记）也允许单跑——引擎照上一轮的结论直接记「不适用、换一张图再调」，
     // 不必为了告诉用户「这张图不走这一支」每次改参都整条重跑
@@ -420,12 +427,23 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     // （文件/文件夹来源下这些字段本就该是"空白"或"这一路都没意义"，不影响正确性；下面循环只会覆盖 hoImage 一个字段）
     auto pFrameLocal = req.pFrame ? std::make_shared<abi::Frame>(*req.pFrame) : std::make_shared<abi::Frame>();
     bool bImg = false;  // 20261031 ZJH 回填到图没有
+    m_strStampedIdentity.clear();   // 20261101 ZJH P1-1 后续：这一轮还没盖时刻（流程里没有图像源时就一直不盖）
+    m_strStampedFrom.clear();       // 20261101 ZJH 同上
     // 20261031 ZJH 找第一个图像源节点
     for (const vision::FlowNode& n : req.flow.nodes) {
         if (n.strType != QStringLiteral("ImageSource")) continue;  // 20261031 ZJH 不是图像源：跳过
         const QString strImgKey = abi::ResultTable::keyOf(n.strName, QStringLiteral("image"));  // 20261031 ZJH 它的输出图键
         // 20261031 ZJH 表里有图就回填进显示帧
         if (table.hasImage(strImgKey)) { pFrameLocal->hoImage = table.image(strImgKey); bImg = true; }
+        // 20261101 ZJH P1-1 后续（主控 11-01）：这张图是这一轮现从盘上读的（文件 / 文件夹来源），或这一帧是这里现做的（没有外部帧）——
+        // 采集时刻盖成此刻（主机单调时钟 nowUs，同 Frame.h 里 nTsUs 的口径：文件来源与相机同源）。原来没帧时是 0、带着旧预览帧时继承旧时刻，
+        // 「调机当前图」按 nTsUs 比新旧会输给一张更旧的运行格子帧。相机来源带帧：像素就是那一帧的，时刻照它不动
+        const QString strSourceKind = n.params.value(QStringLiteral("source")).toString();   // 20261101 ZJH 图像源的来源键
+        const bool bFromDisk = strSourceKind == QStringLiteral("file") || strSourceKind == QStringLiteral("folder");   // 20261101 ZJH 读盘来源
+        if (bImg && (bFromDisk || !req.pFrame)) pFrameLocal->nTsUs = foundation::nowUs();   // 20261101 ZJH 盖上这一刻
+        // 20261101 ZJH 盖过就记下「交回那份的身份 → 这一轮的输入身份」（下一轮拿它当输入照样认得）；没盖时交回的是原样拷贝，不记
+        m_strStampedIdentity = (bImg && (bFromDisk || !req.pFrame)) ? frameIdentity(pFrameLocal.get()) : QString();
+        m_strStampedFrom = m_strStampedIdentity.isEmpty() ? QString() : strFrameId;   // 20261101 ZJH 它代表的输入身份（已按上一轮的别名换过）
         const QString strSrcKey = abi::ResultTable::keyOf(n.strName, QStringLiteral("sourceFile"));  // 20261031 ZJH 它读的文件名键
         // 20261031 ZJH 有就记下这一轮读的文件
         if (table.hasScalar(strSrcKey) && !table.scalar(strSrcKey).isEmpty()) res.strSourceFile = table.scalar(strSrcKey).first().toString();

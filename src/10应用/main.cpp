@@ -35,6 +35,7 @@
 #include "QuartzApplication.h"   // 20260929 ZJH 规范审查 P0-5：覆写 notify 的应用类
 #include "DisplayThrottle.h"
 #include <QPointer>   // 20260922 ZJH 给编辑器注入当前方案路径取法时兜住析构顺序
+#include <QFileDialog>   // 20261101 ZJH P1-2：模板页「从文件打开…」的选文件框
 #include "RecipeDoc.h"   // 20260922 ZJH 配方层：认得两种格式的装载器
 #include "NodeRefCheck.h"   // 20260927 ZJH ②：装载后 / 换型后 / 从机收推送后引用体检留痕
 #include "FlowEditController.h"   // 20260907 ZJH U1-b Task 6：流程编辑控制器，main.cpp 是唯一同时认识它与 SolutionAssembler 的地方
@@ -988,7 +989,20 @@ int main(int argc, char* argv[]) {
         if (vec.isEmpty() && !strErr.isEmpty()) out.strProblem = strErr;   // 20261011 ZJH 库打不开
         return out;  // 20261031 ZJH 交回
     };
-    tplHooks.fnCurrentFrame = [&window](const QString& strStation) { return window.currentFrame(strStation); };   // 20261011 ZJH 工位当前帧
+    // 20261101 ZJH P1-1（用户 11-01「点进去就有图，不用每次跑一帧」）：「当前帧」改问工位的调机当前图——编辑器预览条那一帧（编辑器正看着这个工位时）
+    // 与运行格子的帧取新的，都没有且图像源读盘时直接读图像源的图（不开线、不动相机）。原来只问运行格子，没开过线就是空的
+    tplHooks.fnSetupImage = [&window, &editor, &solution](const QString& strStation) {
+        const quartz::vision::StationDef* pDef = solution.station(strStation);   // 20261101 ZJH 方案里的这个工位
+        if (!pDef) return quartz::ui::SetupImage();                               // 20261101 ZJH 工位没了：没有图
+        // 20261101 ZJH 编辑器是栈对象（先于本钩子的使用者构造、晚于它析构），按引用捕获
+        return quartz::ui::setupImageOf(*pDef, editor.currentStation(), editor.previewFrame(), window.currentFrame(strStation));
+    };
+    // 20261101 ZJH P1-2：「从文件打开…」的选文件框（图片过滤同图像源的「图片路径」）
+    tplHooks.fnPickImageFile = [&window](const QString& strStartDir) {
+        // 20261101 ZJH 模态框，交回绝对路径；取消交回空
+        return QFileDialog::getOpenFileName(&window, QCoreApplication::translate("quartz::app::main", "选一张图"), strStartDir,
+                                            QCoreApplication::translate("quartz::app::main", "图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
+    };
     tplHooks.fnPermitEdit = [] { return quartz::ui::PermGuard::instance().require(quartz::ui::Capability::EditParams); };   // 20261011 ZJH 改参数权限
     tplHooks.fnUser = [] { return quartz::foundation::Audit::user(); };   // 20261011 ZJH 版本里记谁
     tplHooks.fnMakeEvaluator = [&registry] {   // 20261011 ZJH 专用执行器（不与编辑器、图集那两个共用）
@@ -1905,7 +1919,9 @@ int main(int argc, char* argv[]) {
         const QByteArray baOldCalib = (bHadCalib && bOldReadable) ? fOldCalib.readAll() : QByteArray();   // 20261025 ZJH 原来的字节
         fOldCalib.close();  // 20261031 ZJH 读完就关
         if (bRecordCalib && !bOldReadable) QZ_LOGW("main", QStringLiteral("工位「%1」的标定文件读不开（被占用？）：这一次标定不进撤销").arg(strStation));  // 20261031 ZJH 读不开：记一句这次不进撤销
-        quartz::ui::CalibWizard dlg(strStation, window.currentFrame(strStation), pDef->strCalibration, &window);               // 20261031 ZJH 标定向导，底图取这个工位此刻显示的帧
+        // 20261101 ZJH P1-1：底图改取工位的调机当前图（与模板页同一口径：编辑器预览帧 / 运行格子帧取新的，都没有且图像源读盘时读它的图）——原来只取运行格子，没开线就没图
+        const quartz::abi::FramePtr pCalibFrame = quartz::ui::setupImageOf(*pDef, editor.currentStation(), editor.previewFrame(), window.currentFrame(strStation)).pFrame;
+        quartz::ui::CalibWizard dlg(strStation, pCalibFrame, pDef->strCalibration, &window);               // 20261031 ZJH 标定向导，底图取这个工位的调机当前图
         if (dlg.exec() != QDialog::Accepted) return;  // 20261031 ZJH 没保存：什么都不做
         // 20260929 ZJH ③ 修复（P4-2）：向导「保存」写完盘（固定文件名原子替换）才 Accepted——从这一刻起这个工位的标定就换了，
         // 不管下面方案路径写不写得进去。图集批跑在向导的嵌套事件循环里照样往前走：还在跑的这一批前半按旧标定、后半按新标定

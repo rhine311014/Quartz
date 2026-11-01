@@ -1560,9 +1560,19 @@ int scenarioRoiBase(const QString& strRoot) {
     };
     const double dColOrig = fnCol(kCal);   // 20261026 ZJH 原来的列
     // 20261026 ZJH ① 没试跑：点框拒、说先试跑；参数不动
+    // 20261101 ZJH P1-3：没试跑点框改成自动试跑一帧、回来再框——这套方案的上游（没训练的形状匹配 → 位置修正）这一帧定不到：
+    // 等那一轮回来（不等就会和下面注入的结果抢先后），照旧拒（红字、带「试跑」），参数不动
     pEd->focusNode(QString::fromLatin1(kSt), kCal);
     pump(100);
-    expect(!fnDraw(300.0) && pBar->hintText().contains(QStringLiteral("试跑")), "a base-following caliper without a trial run refuses to draw and asks for one", pBar->hintText());
+    {
+        QSignalSpy spyAuto(pRunner, &LocalFlowRunner::finished);   // 20261101 ZJH 自动试跑回来没有
+        const bool bDrawingAtOnce = fnDraw(300.0);                 // 20261101 ZJH 点框（没有基准：不会马上进框选）
+        for (int i = 0; i < 200 && spyAuto.isEmpty(); ++i) pump(50);   // 20261101 ZJH 等自动试跑回来
+        pump(150);                                                 // 20261101 ZJH 让回来之后的再框跟上
+        expect(!bDrawingAtOnce && !spyAuto.isEmpty(), "a base-following caliper without a trial run runs one frame by itself", pBar->hintText());
+        expect(!pView->roiDrawing() && pBar->hintIsError() && pBar->hintText().contains(QStringLiteral("试跑")),
+               "the locate gave no base on that frame: still refused, saying so", pBar->hintText());
+    }
     expect(std::fabs(fnCol(kCal) - dColOrig) < 1e-9, "nothing written while refused");
     // 20261026 ZJH ② 试跑了、但上游这一帧没定到（坏位姿）：同样拒
     {
@@ -4469,6 +4479,222 @@ int scenarioFixtureLink(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;   // 20261101 ZJH 子进程按它退出（expect 只计数）
 }
 
+// ============================================================================
+// 20261101 ZJH P1-3 场景 drawtrial（用户 11-01：刚插进来的卡尺点「在图上画」被拒「先试跑一次」）：
+//   图像源（单张图片）→ 轮廓匹配；① 匹配后插卡尺、不先试跑，点「在图上画」→ 不拒、自动试跑一帧、回来自动进框选；
+//   ② 并列再插一个卡尺，点「在图上画」后马上换选别的节点 → 试跑回来不进框选（挂着的作废）；
+//   ③ 中间插位置修正（没设基准），试跑一帧后点卡尺「在图上画」→ 自动试跑一次（不循环），仍拒，原因点名上游「位置修正」没出位置基准
+// ============================================================================
+int scenarioDrawTrial(const QString& strRoot) {
+    const QString strImg = strRoot + QStringLiteral("/part.png");                // 20261101 ZJH 图像源读的图、也是匹配的参考图
+    fixturePartImage().WriteImage("png", 0, strImg.toStdString().c_str());      // 20261101 ZJH 写进临时根
+    const QString kSrc = QStringLiteral("图像源"), kMatch = QStringLiteral("轮廓匹配");   // 20261101 ZJH 节点名
+    auto* pRig = new ToolUiRig();   // 20261101 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        qv::Flow& flow = sol.stations[0].flow;   // 20261101 ZJH 换掉夹具缺省的流程
+        flow = qv::Flow();                       // 20261101 ZJH 清空
+        flow.nodes << mk(kSrc, QStringLiteral("ImageSource")) << mk(kMatch, QStringLiteral("ShapeMatch"));   // 20261101 ZJH 两个节点
+        flow.nodes[0].params.set(QStringLiteral("source"), QStringLiteral("file"));   // 20261101 ZJH 单张图片：试跑不要相机
+        flow.nodes[0].params.set(QStringLiteral("imageFile"), strImg);                 // 20261101 ZJH 读这张图
+        flow.nodes[1].params.set(QStringLiteral("refImage"), strImg);                  // 20261101 ZJH 参考图
+        flow.nodes[1].params.set(QStringLiteral("modelFile"), strRoot + QStringLiteral("/model.gshm"));   // 20261101 ZJH 模型文件
+        flow.nodes[1].params.set(QStringLiteral("modelRoi"), QVariantMap{{"r1", 60.0}, {"c1", 60.0}, {"r2", 140.0}, {"c2", 160.0}});   // 20261101 ZJH 框住矩形与圆
+        flow.nodes[1].params.set(QStringLiteral("trainRequest"), 1);                   // 20261101 ZJH 试跑实例化时训练
+        flow.nodes[1].params.set(QStringLiteral("minScore"), 0.6);                     // 20261101 ZJH 分数下限
+        flow.edges << qv::FlowEdge{kSrc, kMatch};                                      // 20261101 ZJH 图像源 → 轮廓匹配
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261101 ZJH 被测编辑器
+    auto* pWs = qobject_cast<ToolWorkspace*>(pEd->workspaceWidget());      // 20261101 ZJH 工具面板（「在图上画」从它发）
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());       // 20261101 ZJH 顶栏（提示、试跑一帧）
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());      // 20261101 ZJH 预览条（大图）
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                    // 20261101 ZJH 本地试跑的执行器
+    expect(pWs && pBar && pStrip && pRunner, "workspace, tool bar, preview strip and runner found");
+    if (!pWs || !pBar || !pStrip || !pRunner) return 1;                    // 20261101 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261101 ZJH 改参不自动重跑：试跑只由场景与被测代码发起
+    pStrip->setParent(nullptr);               // 20261101 ZJH 大图要露面（同 roibase 场景）
+    pStrip->resize(1100, 760);                // 20261101 ZJH 给个像样的尺寸
+    pStrip->show();                           // 20261101 ZJH 露面
+    pump(150);                                // 20261101 ZJH 摆好
+    HalconView* pView = pStrip->view();       // 20261101 ZJH 大图（看进没进画框态）
+    int nRuns = 0;                            // 20261101 ZJH 试跑回来了几次
+    QObject::connect(pRunner, &LocalFlowRunner::finished, pEd, [&nRuns](const quartz::ui::LocalRunResult&) { ++nRuns; });   // 20261101 ZJH 只计数
+    const auto fnWaitRuns = [&nRuns](int nWant) {   // 20261101 ZJH 等试跑回来到第 nWant 次（首轮要训练 200×200 的小模型，最多等 20 s；整场限 120 s）
+        for (int i = 0; i < 400 && nRuns < nWant; ++i) pump(50);   // 20261101 ZJH 推事件循环
+        pump(300);                                                  // 20261101 ZJH 让回来之后的「再进框选」跟上
+        return nRuns >= nWant;                                      // 20261101 ZJH 到了没有
+    };
+    QString strWhy;                                                                              // 20261101 ZJH 插入失败的原因
+    // 20261101 ZJH ① 匹配后插卡尺，不先试跑，点「在图上画」
+    const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), kMatch, &strWhy);
+    pump(200);                                                              // 20261101 ZJH 同步进方案
+    expect(!strCal.isEmpty() && pRig->live().node(strCal) != nullptr, "a caliper inserted after the match", strWhy);
+    pEd->focusNode(QString::fromLatin1(kSt), strCal);                       // 20261101 ZJH 选中卡尺
+    pump(100);                                                              // 20261101 ZJH 工作区跟上
+    emit pWs->roiRequested(strCal, QStringLiteral("measureRoi"));           // 20261101 ZJH 与点「在图上画」同一条路
+    pump(30);                                                               // 20261101 ZJH 提示写上
+    expect(!pBar->hintIsError() && !pBar->hintText().contains(QStringLiteral("先试跑一次")), "draw on image without a trial run is not refused", pBar->hintText());
+    expect(fnWaitRuns(1), "an automatic trial run comes back", pBar->hintText());
+    expect(nRuns == 1, "exactly one automatic trial run", QString::number(nRuns));
+    expect(pView->roiDrawing(), "after the automatic trial run the box draw starts by itself", pBar->hintText());
+    expect(pBar->hintText().contains(QStringLiteral("在图上按住拖出")), "the hint says drag the box on the image", pBar->hintText());
+    // 20261101 ZJH 收掉这次框选：点「取消」（离屏手发 roiDrawn 会把视图留在画框态——roibase 场景有同样的注，后面就判不了进没进框选）
+    emit pStrip->roiCancel();
+    pump(150);                                                              // 20261101 ZJH 收尾
+    expect(!pView->roiDrawing(), "the box draw is cancelled", pBar->hintText());
+    // 20261101 ZJH ② 并列再插一个卡尺（不进主链），点「在图上画」后马上换选轮廓匹配：试跑回来不进框选
+    const QString strCal2 = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), kMatch, &strWhy, true);
+    pump(200);                                                              // 20261101 ZJH 同步进方案
+    expect(!strCal2.isEmpty() && pRig->live().node(strCal2) != nullptr, "a second caliper beside the first", strWhy);
+    pEd->focusNode(QString::fromLatin1(kSt), strCal2);                      // 20261101 ZJH 选中它
+    pump(100);                                                              // 20261101 ZJH 工作区跟上
+    const int nRunsBefore2 = nRuns;                                         // 20261101 ZJH 之前回来几次
+    emit pWs->roiRequested(strCal2, QStringLiteral("measureRoi"));          // 20261101 ZJH 点「在图上画」（新节点没记基准：自动试跑）
+    pEd->focusNode(QString::fromLatin1(kSt), kMatch);                       // 20261101 ZJH 马上换选别的节点
+    expect(fnWaitRuns(nRunsBefore2 + 1), "the automatic trial run for the second caliper comes back", pBar->hintText());
+    expect(!pView->roiDrawing() && !pBar->hintText().contains(QStringLiteral("在图上按住拖出")), "after switching to another tool the pending draw is dropped", pBar->hintText());
+    // 20261101 ZJH ③ 匹配下面插位置修正（接管两个卡尺；没设基准），先试跑一帧，再点卡尺「在图上画」
+    const QString strFix = pEd->insertTool(QStringLiteral("Fixture"), QStringLiteral("位置修正"), kMatch, &strWhy);
+    pump(200);                                                              // 20261101 ZJH 同步进方案
+    expect(!strFix.isEmpty() && pRig->liveEdge(strFix, strCal), "a fixture spliced between the match and the caliper", strWhy);
+    const int nRunsBefore3 = nRuns;                                         // 20261101 ZJH 之前回来几次
+    emit pBar->trialRunClicked();                                          // 20261101 ZJH 顶栏「试跑一帧」
+    expect(fnWaitRuns(nRunsBefore3 + 1), "the top bar trial run comes back", pBar->hintText());
+    pEd->focusNode(QString::fromLatin1(kSt), strCal);                       // 20261101 ZJH 选中卡尺
+    pump(100);                                                              // 20261101 ZJH 工作区跟上
+    emit pWs->roiRequested(strCal, QStringLiteral("measureRoi"));           // 20261101 ZJH 点「在图上画」
+    expect(fnWaitRuns(nRunsBefore3 + 2), "one automatic trial run for the caliper under the fixture", pBar->hintText());
+    pump(1500);                                                             // 20261101 ZJH 多等一会：不许再自己试跑
+    expect(nRuns == nRunsBefore3 + 2, "only one automatic trial run, no loop", QString::number(nRuns - nRunsBefore3));
+    expect(!pView->roiDrawing(), "still no base after the run: no box draw", pBar->hintText());
+    expect(pBar->hintIsError() && pBar->hintText().contains(QStringLiteral("上游「%1」没出位置基准").arg(strFix)), "refused, naming the upstream tool that gave no base",
+           pBar->hintText());
+    return g_nFails == 0 ? 0 : 1;   // 20261101 ZJH 子进程按它退出（expect 只计数）
+}
+
+// ============================================================================
+// 20261101 ZJH P1-3 后续场景 drawstale（主控 11-01）：上一轮试跑记的输入基准在流程变了之后作废——「在图上画」走自动试跑，不拿旧基准直接框。
+//   图像源（单张图片）→ 轮廓匹配 → 卡尺；先试跑一帧（卡尺记下了匹配的基准）
+//   ① 改了上游定位工具（轮廓匹配）的参数 → 点卡尺「在图上画」：没有当场进框选、自动试跑了一次、回来才进框选；
+//   ② 匹配下面插一个位置修正（卡尺改跟它，它还没设基准）→ 点「在图上画」：自动试跑一次，仍拒、点名上游「位置修正」——不拿匹配那时的旧基准直接框
+// ============================================================================
+int scenarioDrawStale(const QString& strRoot) {
+    const QString strImg = strRoot + QStringLiteral("/part.png");                // 20261101 ZJH 图像源读的图、也是匹配的参考图
+    fixturePartImage().WriteImage("png", 0, strImg.toStdString().c_str());      // 20261101 ZJH 写进临时根
+    const QString kSrc = QStringLiteral("图像源"), kMatch = QStringLiteral("轮廓匹配"), kCal = QStringLiteral("卡尺");   // 20261101 ZJH 节点名
+    auto* pRig = new ToolUiRig();   // 20261101 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        qv::Flow& flow = sol.stations[0].flow;   // 20261101 ZJH 换掉夹具缺省的流程
+        flow = qv::Flow();                       // 20261101 ZJH 清空
+        // 20261101 ZJH 三个节点：图像源、轮廓匹配、卡尺（卡尺跟着匹配的定位走）
+        flow.nodes << mk(kSrc, QStringLiteral("ImageSource")) << mk(kMatch, QStringLiteral("ShapeMatch")) << mk(kCal, QStringLiteral("Caliper"));
+        flow.nodes[0].params.set(QStringLiteral("source"), QStringLiteral("file"));   // 20261101 ZJH 单张图片：试跑不要相机
+        flow.nodes[0].params.set(QStringLiteral("imageFile"), strImg);                 // 20261101 ZJH 读这张图
+        flow.nodes[1].params.set(QStringLiteral("refImage"), strImg);                  // 20261101 ZJH 参考图
+        flow.nodes[1].params.set(QStringLiteral("modelFile"), strRoot + QStringLiteral("/model.gshm"));   // 20261101 ZJH 模型文件
+        flow.nodes[1].params.set(QStringLiteral("modelRoi"), QVariantMap{{"r1", 60.0}, {"c1", 60.0}, {"r2", 140.0}, {"c2", 160.0}});   // 20261101 ZJH 框住矩形与圆
+        flow.nodes[1].params.set(QStringLiteral("trainRequest"), 1);                   // 20261101 ZJH 试跑实例化时训练
+        flow.nodes[1].params.set(QStringLiteral("minScore"), 0.6);                     // 20261101 ZJH 分数下限
+        flow.nodes[2].params.set(QStringLiteral("measureRoi"), QVariantMap{{"row", 100.0}, {"col", 100.0}, {"phi", 0.0}, {"len1", 50.0}, {"len2", 5.0}});   // 20261101 ZJH 横穿亮矩形
+        flow.edges << qv::FlowEdge{kSrc, kMatch} << qv::FlowEdge{kMatch, kCal};      // 20261101 ZJH 图像源 → 轮廓匹配 → 卡尺
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261101 ZJH 被测编辑器
+    auto* pWs = qobject_cast<ToolWorkspace*>(pEd->workspaceWidget());      // 20261101 ZJH 工具面板（「在图上画」从它发）
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());       // 20261101 ZJH 顶栏
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());      // 20261101 ZJH 预览条（大图）
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                    // 20261101 ZJH 本地试跑的执行器
+    expect(pWs && pBar && pStrip && pRunner, "workspace, tool bar, preview strip and runner found");
+    if (!pWs || !pBar || !pStrip || !pRunner) return 1;                    // 20261101 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261101 ZJH 改参不自动重跑：试跑只由场景与被测代码发起
+    pStrip->setParent(nullptr);               // 20261101 ZJH 大图要露面
+    pStrip->resize(1100, 760);                // 20261101 ZJH 给个像样的尺寸
+    pStrip->show();                           // 20261101 ZJH 露面
+    pump(150);                                // 20261101 ZJH 摆好
+    HalconView* pView = pStrip->view();       // 20261101 ZJH 大图
+    int nRuns = 0;                            // 20261101 ZJH 试跑回来了几次
+    QObject::connect(pRunner, &LocalFlowRunner::finished, pEd, [&nRuns](const quartz::ui::LocalRunResult&) { ++nRuns; });   // 20261101 ZJH 只计数
+    const auto fnWaitRuns = [&nRuns](int nWant) {   // 20261101 ZJH 等试跑回来到第 nWant 次（最多 20 s）
+        for (int i = 0; i < 400 && nRuns < nWant; ++i) pump(50);   // 20261101 ZJH 推事件循环
+        pump(300);                                                  // 20261101 ZJH 让回来之后的「再进框选」跟上
+        return nRuns >= nWant;                                      // 20261101 ZJH 到了没有
+    };
+    QString strWhy;   // 20261101 ZJH 写参数 / 插入失败的原因
+    // 20261101 ZJH 先试跑一帧：卡尺记下匹配给的基准
+    emit pBar->trialRunClicked();
+    expect(fnWaitRuns(1), "the first trial run comes back", pBar->hintText());
+    // 20261101 ZJH ① 改轮廓匹配（发基准的）的参数，再点卡尺「在图上画」
+    expect(pEd->setParamValue(kMatch, QStringLiteral("minScore"), 0.5, &strWhy), "edit the match's min score", strWhy);
+    pump(100);                                                              // 20261101 ZJH 写进方案
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);                         // 20261101 ZJH 选中卡尺
+    pump(100);                                                              // 20261101 ZJH 工作区跟上
+    emit pWs->roiRequested(kCal, QStringLiteral("measureRoi"));             // 20261101 ZJH 点「在图上画」
+    // 20261101 ZJH 当场看（不推事件循环）：拿旧基准框是同步进框选的；自动试跑的结果是排队回来的（模型已训好时一两毫秒就回，推一下就看不出来）
+    expect(!pView->roiDrawing(), "after the locate tool changed the old base is not used to draw at once", pBar->hintText());
+    expect(fnWaitRuns(2), "an automatic trial run was started", QString::number(nRuns));
+    expect(pView->roiDrawing(), "after it the box draw starts", pBar->hintText());
+    emit pStrip->roiCancel();                                               // 20261101 ZJH 收掉这次框选
+    pump(150);                                                              // 20261101 ZJH 收尾
+    // 20261101 ZJH ② 匹配下面插位置修正（接管卡尺；没设基准），再点卡尺「在图上画」
+    const QString strFix = pEd->insertTool(QStringLiteral("Fixture"), QStringLiteral("位置修正"), kMatch, &strWhy);
+    pump(200);                                                              // 20261101 ZJH 同步进方案
+    expect(!strFix.isEmpty() && pRig->liveEdge(strFix, kCal), "a fixture spliced between the match and the caliper", strWhy);
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);                         // 20261101 ZJH 选中卡尺
+    pump(100);                                                              // 20261101 ZJH 工作区跟上
+    const int nRunsBefore = nRuns;                                          // 20261101 ZJH 点之前回来几次
+    emit pWs->roiRequested(kCal, QStringLiteral("measureRoi"));             // 20261101 ZJH 点「在图上画」
+    expect(!pView->roiDrawing(), "after an insert the old base is not used to draw at once", pBar->hintText());   // 20261101 ZJH 当场看（同上）
+    expect(fnWaitRuns(nRunsBefore + 1), "an automatic trial run was started after the insert", QString::number(nRuns - nRunsBefore));
+    pump(1000);                                                             // 20261101 ZJH 多等一会：只跑一次
+    expect(nRuns == nRunsBefore + 1, "exactly one automatic trial run", QString::number(nRuns - nRunsBefore));
+    expect(!pView->roiDrawing() && pBar->hintIsError() && pBar->hintText().contains(QStringLiteral("上游「%1」没出位置基准").arg(strFix)),
+           "the fresh run shows the fixture gives no base: refused, naming it", pBar->hintText());
+    return g_nFails == 0 ? 0 : 1;   // 20261101 ZJH 子进程按它退出（expect 只计数）
+}
+
+// ============================================================================
+// 20261101 ZJH P1-4 场景 hintwrap（用户 11-01：顶栏提示被截断，只看得到半句）：编辑器顶栏放不下的提示换行显示（最多两行、全文），
+// 两行还放不下才在第二行末尾省略、悬停看全文；短的照旧一行
+// ============================================================================
+int scenarioHintWrap(const QString&) {
+    auto* pBar = new EditorToolBar();   // 20261101 ZJH 故意不释放（_Exit 收尾）
+    pBar->setEmbedded(true);            // 20261101 ZJH 同调机态（嵌进运行画面）
+    pBar->resize(900, 44);              // 20261101 ZJH 一个普通宽度
+    pBar->show();                       // 20261101 ZJH 露面才排版
+    pump(150);                          // 20261101 ZJH 排好
+    const QLabel* pHint = pBar->hintLabel();   // 20261101 ZJH 提示区
+    expect(pHint != nullptr, "hint label found");
+    if (!pHint) return 1;               // 20261101 ZJH 没有就测不下去
+    const int nW = pHint->contentsRect().width();   // 20261101 ZJH 提示区一行能放多宽
+    expect(nW > 120, "the hint has room", QString::number(nW));
+    const QFontMetrics fm(pHint->font());           // 20261101 ZJH 提示区的字体
+    const QString strPool = QStringLiteral("「卡尺」跟着上游的定位走：先试跑一帧取这一帧的定位，跑完就进框选，框按这一帧换算写进参数；");   // 20261101 ZJH 拿来拼长句的字
+    const auto fnText = [&](double dTimes) {        // 20261101 ZJH 拼一句宽约 dTimes 行的话（逐字加，不会一下冲过头）
+        QString s;                                  // 20261101 ZJH 拼出来的
+        for (int i = 0; fm.horizontalAdvance(s) < static_cast<int>(nW * dTimes); ++i) s += strPool.at(i % strPool.size());   // 20261101 ZJH 逐字加
+        return s;                                   // 20261101 ZJH 交回
+    };
+    // 20261101 ZJH ① 一行半：换成两行、全文都在
+    const QString strTwo = fnText(1.5);
+    pBar->setHint(strTwo, false);
+    pump(50);
+    const QString strShown = pHint->text();         // 20261101 ZJH 实际摆出来的字
+    expect(pBar->hintText() == strTwo, "the hint keeps the full text");
+    expect(strShown.contains(QLatin1Char('\n')) && QString(strShown).remove(QLatin1Char('\n')) == strTwo, "a hint too long for one line wraps onto two lines in full", strShown);
+    expect(2 * fm.lineSpacing() <= pHint->contentsRect().height(), "two lines fit in the bar height",
+           QString::number(fm.lineSpacing()) + QStringLiteral(" / ") + QString::number(pHint->contentsRect().height()));
+    // 20261101 ZJH ② 四行那么长：两行，第二行末尾省略，悬停看全文
+    const QString strLong = fnText(4.0);
+    pBar->setHint(strLong, true);
+    pump(50);
+    const QString strShownLong = pHint->text();     // 20261101 ZJH 实际摆出来的字
+    expect(strShownLong.count(QLatin1Char('\n')) == 1 && strShownLong.endsWith(QStringLiteral("…")), "beyond two lines the second line ends with an ellipsis", strShownLong);
+    expect(pHint->toolTip() == strLong, "the hover shows the full text");
+    // 20261101 ZJH ③ 短的：一行、不加换行
+    pBar->setHint(QStringLiteral("已保存"), false);
+    pump(30);
+    expect(pHint->text() == QStringLiteral("已保存"), "a short hint stays on one line", pHint->text());
+    return g_nFails == 0 ? 0 : 1;   // 20261101 ZJH 子进程按它退出（expect 只计数）
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -4522,6 +4748,9 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wspathdefer")) nRc = scenarioWsPathDefer(strRoot);   // 20261029 ZJH 审核 P3b2 推迟的选文件框
     else if (strScenario == QStringLiteral("fixtureteach")) nRc = scenarioFixtureTeach(strRoot);   // 20261101 ZJH F2 位置修正现场主线
     else if (strScenario == QStringLiteral("fixturelink")) nRc = scenarioFixtureLink(strRoot);     // 20261101 ZJH F2 换位 / 加触发也自动接来源
+    else if (strScenario == QStringLiteral("drawtrial")) nRc = scenarioDrawTrial(strRoot);         // 20261101 ZJH P1-3 在图上画不再要求先试跑
+    else if (strScenario == QStringLiteral("hintwrap")) nRc = scenarioHintWrap(strRoot);           // 20261101 ZJH P1-4 顶栏提示不截断
+    else if (strScenario == QStringLiteral("drawstale")) nRc = scenarioDrawStale(strRoot);         // 20261101 ZJH P1-3 后续：流程变了旧基准作废
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -4763,4 +4992,31 @@ TEST_CASE("F2 fixture relinked: moving an unwired fixture below a match or trigg
     INFO(strOut.toStdString());   // 20261101 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261101 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS fixturelink")));   // 20261101 ZJH 结论行
+}
+
+// 20261101 ZJH P1-3（用户 11-01：刚插进来的卡尺点「在图上画」被拒）：没试跑就自动试跑一帧、回来自动进框选；换了节点作废；上游真没定到照旧拒并点名上游、只试跑一次
+TEST_CASE("P1-3 draw on image without a trial run: one automatic trial run then the box draw starts; switching tools drops it; no base after the run is refused naming the upstream tool, without looping") {
+    QString strOut;   // 20261101 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("drawtrial"), &strOut);   // 20261101 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261101 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261101 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS drawtrial")));   // 20261101 ZJH 结论行
+}
+
+// 20261101 ZJH P1-3 后续（主控 11-01）：插入工具 / 改了上游定位工具的参数之后，上一轮试跑的输入基准作废，「在图上画」走自动试跑
+TEST_CASE("P1-3 stale base: after a locate tool's parameter changes or a tool is inserted, draw on image runs a fresh trial instead of drawing with the old base") {
+    QString strOut;   // 20261101 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("drawstale"), &strOut);   // 20261101 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261101 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261101 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS drawstale")));   // 20261101 ZJH 结论行
+}
+
+// 20261101 ZJH P1-4（用户 11-01：顶栏提示被截断，只看得到半句）：放不下换行（最多两行、全文），两行还放不下才省略、悬停看全文
+TEST_CASE("P1-4 editor top bar hint: a hint too long for one line wraps onto two lines in full; beyond two lines the second line ends with an ellipsis and the hover shows all; a short one stays on one line") {
+    QString strOut;   // 20261101 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("hintwrap"), &strOut);   // 20261101 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261101 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261101 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS hintwrap")));   // 20261101 ZJH 结论行
 }

@@ -763,8 +763,28 @@ private:
     RoiBaseCtx m_roiBaseCtx;  // 20261031 ZJH 这一次框选的基准换算
     // 20261026 ZJH 这个键要不要按基准换（跟着上游基准走、上游有发基准的、不是模型区）；要换就把这一帧的基准填进 pOut；要换却没有这一帧的基准（没试跑 / 上游没定到）
     // 返回假、*pWhy 说原因（P2d-1：不让画——原来照样能画，写进去的是错的坐标）
-    bool roiBaseFor(const QString& strStation, const QString& strNode, const QString& strKey, const QString& strShape, RoiBaseCtx* pOut, QString* pWhy) const;
+    // 20261101 ZJH P1-3：pNeedTrial（可空）回写「拒的原因是还没有这一帧的试跑结果」（没试跑过 / 这个工具这一轮没记基准）——调用方据此自动试跑一帧
+    bool roiBaseFor(const QString& strStation, const QString& strNode, const QString& strKey, const QString& strShape, RoiBaseCtx* pOut, QString* pWhy,
+                    bool* pNeedTrial = nullptr) const;
     QString roiBaseHintSuffix() const;   // 20261026 ZJH 提示条后面那半句（框跟着定位；按外接框写了也说）
+    // ---- 20261101 ZJH P1-3（用户 11-01：刚插进来的卡尺点「在图上画」被拒「先试跑一次」）：没试跑就自动试跑一帧，回来对同一节点同一个键再进一次框选 ----
+    struct PendingDraw {
+        bool    bActive = false;   // 20261101 ZJH 挂着一次「试跑后框选」
+        QString strStation;        // 20261101 ZJH 发起时的工位
+        QString strNode;           // 20261101 ZJH 发起时面板指着的节点（方案名）
+        QString strKey;            // 20261101 ZJH 要框的区域键
+    };
+    PendingDraw m_pendingDraw;     // 20261101 ZJH 挂着的那一次（换节点 / 换工位 / 点了别的就作废）
+    bool m_bDrawRetry = false;     // 20261101 ZJH 正在做「试跑回来再框」那一次：再拒就照实说原因，不再试跑（防循环）
+    // 20261101 ZJH 自动试跑一帧（同顶栏「试跑一帧」的整条本地跑，通信一律拦截）并挂上框选；真 = 已派工或已说了不能跑的原因（调用方别再写提示）
+    bool trialThenDraw(const QString& strStation, const QString& strNode, const QString& strKey);
+    void retryPendingDraw();       // 20261101 ZJH 试跑回来：挂着的框选还对得上（同工位、面板还指着那个节点、手上没别的编辑）就再进一次
+    // 20261101 ZJH 这一帧上游为什么没给出位置基准（按最近一次试跑的结论：本工具的错误——引擎的「上游「X」没出位置基准：…」——或发基准的那个上游的错误）；说不出空
+    QString upstreamBaseGap(const vision::Flow& flow, const QString& strCur) const;
+    // 20261101 ZJH P1-3 后续：strCur（草稿名）的上游此刻与记下试跑基准那一刻（m_flowBases）是不是同一条（上游集合、每跳前驱及先后、类型、启用、上游参数）；
+    // 不是 = 那一轮记的基准作废（recordedBase 当没记）
+    bool baseChainSame(const vision::Flow& flowNow, const QString& strCur) const;
+    vision::Flow m_flowBases;   // 20261101 ZJH P1-3 后续：记下 m_lastInputBases 那一刻的流程（草稿拓扑 + 方案参数）
     // 20261026 ZJH 评审 3：参数里这个框（参考系）换到这一帧的样子（摆柄、数值框）——画完、拖柄 / 改数字按外接框写了之后共用
     vision::RoiShown storedRoiShown(const QString& strStation, const QString& strNode, const QString& strKey) const;
     // 20261026 ZJH 评审 3：按外接框写了之后柄与数值框摆回存值、顶栏说一句（写参数钩子里用）

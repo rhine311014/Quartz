@@ -6,6 +6,8 @@
 #include <QFontMetrics>
 #include <QPainter>
 #include <QResizeEvent>
+#include <QTextLayout>   // 20261101 ZJH P1-4：两行模式按词界 / 中文按字找折行点
+#include <QTextOption>   // 20261101 ZJH P1-4：折行方式
 
 namespace quartz::ui {
 
@@ -44,6 +46,37 @@ void ElidedChip::setElideMode(Qt::TextElideMode mode) {
     if (m_elideMode == mode) return;   // 20260929 ZJH 没变不重排
     m_elideMode = mode;                // 20261031 ZJH 记下新方向
     relayoutText();                    // 按新方向重新省略当前全文
+}
+
+// 20261101 ZJH P1-4：最多摆几行（钳到 1–2：再多的行数顶栏放不下，也没有调用方要）；没变不重排
+void ElidedChip::setMaxLines(int nLines) {
+    const int nClamped = qBound(1, nLines, 2);   // 20261101 ZJH 只认一行或两行
+    if (m_nMaxLines == nClamped) return;         // 20261101 ZJH 没变：不重排
+    m_nMaxLines = nClamped;                      // 20261101 ZJH 记下
+    relayoutText();                              // 20261101 ZJH 按新行数重摆当前全文
+    updateGeometry();                            // 20261101 ZJH 行数变了高度提示跟着变：让布局重问
+}
+
+// 20261101 ZJH P1-4：全文折成至多两行——第一行按词界（中文按字）放到 nAvail 宽，剩下的放第二行，第二行放不下才截尾省略
+QString ElidedChip::twoLineText(int nAvail) const {
+    QTextLayout layout(m_strFull, font());       // 20261101 ZJH 用控件的字体排版
+    QTextOption opt;                             // 20261101 ZJH 折行方式
+    opt.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);   // 20261101 ZJH 能按词界就按词界，长串（路径）不得已按字
+    layout.setTextOption(opt);                   // 20261101 ZJH 交给排版
+    layout.beginLayout();                        // 20261101 ZJH 开始排
+    QTextLine line = layout.createLine();        // 20261101 ZJH 第一行
+    int nFirstLen = 0;                           // 20261101 ZJH 第一行放下了几个字符
+    if (line.isValid()) {                        // 20261101 ZJH 有字可排
+        line.setLineWidth(nAvail);               // 20261101 ZJH 一行就这么宽
+        nFirstLen = line.textLength();           // 20261101 ZJH 第一行放下的长度（含行尾空白）
+    }
+    layout.endLayout();                          // 20261101 ZJH 收尾
+    // 20261101 ZJH 一个字都放不下（宽度太窄）或第一行就放完了：退回单行省略
+    if (nFirstLen <= 0 || nFirstLen >= m_strFull.size()) return fontMetrics().elidedText(m_strFull, m_elideMode, nAvail);
+    const QString strFirst = m_strFull.left(nFirstLen);   // 20261101 ZJH 第一行原样
+    const QString strRest = m_strFull.mid(nFirstLen);     // 20261101 ZJH 剩下的
+    // 20261101 ZJH 第二行：放得下就整段，放不下截尾加省略号（全文在悬停提示里）
+    return strFirst + QLatin1Char('\n') + fontMetrics().elidedText(strRest, Qt::ElideRight, nAvail);
 }
 
 // 20261031 ZJH 最小宽度压到一个省略号，让布局能把 chip 压窄
@@ -134,7 +167,10 @@ QSize ElidedChip::sizeHint() const {
     // 把「显示文字」那一段换成「全文」那一段，其余原样保留——不自己去猜样式表加了多少
     const QSize base = QLabel::sizeHint();
     const QFontMetrics fm = fontMetrics();  // 20261031 ZJH 当前字体的度量
-    const int nExtra = fm.horizontalAdvance(m_strFull) - fm.horizontalAdvance(text());  // 20261031 ZJH 全文比显示文字多出的那一截宽度
+    // 20261101 ZJH P1-4：两行模式下显示的是两行，基类的宽度是较宽那一行——按最宽那一行扣（单行时就是整段显示文字）
+    int nShownWidth = 0;   // 20261101 ZJH 显示文字最宽那一行的宽度
+    for (const QString& strLine : text().split(QLatin1Char('\n'))) nShownWidth = qMax(nShownWidth, fm.horizontalAdvance(strLine));   // 20261101 ZJH 逐行量
+    const int nExtra = fm.horizontalAdvance(m_strFull) - nShownWidth;  // 20261031 ZJH 全文比显示文字多出的那一截宽度
     // 全文不会比显示的短；钳一下防万一（20261028 ZJH P3-z：再加上右边图标那一截——基类不知道它）
     return QSize(base.width() + qMax(0, nExtra) + trailPad(), base.height());
 }
@@ -154,6 +190,11 @@ void ElidedChip::relayoutText() {
     // 20261028 ZJH P3-z1 评审重要 1：原来按 width() 量，没扣样式表的边框 / 内边距（胶囊左右各约 9 px）——字省略得晚了一截，
     // 被基类在内容区右缘裁掉，加了右边图标后更压在字尾上；改按内容区量、左边按真实缩进扣
     const int nAvail = qMax(0, width() - chromeWidthPx() - textIndentPx() - trailPad());
+    // 20261101 ZJH P1-4：两行模式且一行放不下：折成两行（全文都在，两行还放不下才省略）；否则照旧单行省略
+    if (m_nMaxLines >= 2 && nAvail > 0 && fontMetrics().horizontalAdvance(m_strFull) > nAvail) {
+        QLabel::setText(twoLineText(nAvail));   // 20261101 ZJH 折成两行
+        return;                                 // 20261101 ZJH 摆好了
+    }
     QLabel::setText(fontMetrics().elidedText(m_strFull, m_elideMode, nAvail));   // 20260929 ZJH 方向由 setElideMode 定，缺省截尾
 }
 

@@ -211,12 +211,6 @@ void TemplatePage::buildUi() {
     m_pTouchEsc->setContext(Qt::WidgetWithChildrenShortcut);            // 20261031 ZJH 本页或子控件有焦点时才触发
     m_pTouchEsc->setEnabled(false);                                     // 20261021 ZJH 平时关着
     pBar->addStretch(1);  // 20261031 ZJH 弹簧：后面的靠右
-    pBar->addWidget(new QLabel(tr("图像"), pCenter));                 // 20261031 ZJH 「图像」字样
-    m_pSource = new QComboBox(pCenter);  // 20261031 ZJH 图像来源下拉
-    m_pSource->addItems({tr("训练图"), tr("当前帧"), tr("最近一张 NG 图")});   // 20261011 ZJH 下标 = TplImageSource 的值
-    // 20261031 ZJH 悬停说换图的用处
-    m_pSource->setToolTip(tr("换一张图看模板在别的图上框得准不准；点「训练」就用这一张当训练图"));
-    pBar->addWidget(m_pSource);          // 20261031 ZJH 摆进工具条
     m_pBtnTrain = new QPushButton(tr("训练"), pCenter);               // 20261031 ZJH 「训练」
     m_pBtnTrain->setProperty("primary", true);                      // 20261031 ZJH 标成主按钮（样式表按属性着色）
     // 20261031 ZJH 悬停说训练怎么生效
@@ -228,8 +222,30 @@ void TemplatePage::buildUi() {
     pBar->addWidget(m_pBtnDiscard);              // 20261031 ZJH 摆进工具条
     pBar->addWidget(m_pBtnStop);                 // 20261031 ZJH 摆进工具条
     pCenterLay->addLayout(pBar);                 // 20261031 ZJH 工具条摆进中栏
+    // 20261101 ZJH P1-2：图像来源单独一排（工具条已满，原来下拉挤在训练按钮左边）——「图像 [来源▾] 从文件打开… 上一张 下一张 图：…」
+    auto* pSrcRow = new QHBoxLayout();           // 20261101 ZJH 图像来源这一排
+    pSrcRow->addWidget(new QLabel(tr("图像"), pCenter));                 // 20261031 ZJH 「图像」字样
+    m_pSource = new QComboBox(pCenter);  // 20261031 ZJH 图像来源下拉
+    // 20261011 ZJH 下标 = TplImageSource 的值（20261101 ZJH P1-2：加「本地文件」，只往后加）
+    m_pSource->addItems({tr("训练图"), tr("当前帧"), tr("最近一张 NG 图"), tr("本地文件")});
+    // 20261031 ZJH 悬停说换图的用处
+    m_pSource->setToolTip(tr("换一张图看模板在别的图上框得准不准；点「训练」就用这一张当训练图"));
+    pSrcRow->addWidget(m_pSource);       // 20261101 ZJH 摆进图像来源这一排
+    m_pBtnOpenFile = new QPushButton(tr("从文件打开…"), pCenter);                    // 20261101 ZJH P1-2：选一张盘上的图
+    m_pBtnOpenFile->setIcon(themedIcon(QString::fromLatin1(icons::kFolderOpen)));   // 20261101 ZJH 打开图标 + 字（同节点设置条的写法）
+    m_pBtnOpenFile->setToolTip(tr("从盘上选一张图来看、来训练（从图像源的文件夹开始找）"));   // 20261101 ZJH 悬停说用处
+    m_pBtnPrevImage = new QPushButton(tr("上一张"), pCenter);                         // 20261101 ZJH P1-2：同目录前一张
+    m_pBtnPrevImage->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));  // 20261101 ZJH 左箭头图标 + 字
+    m_pBtnPrevImage->setToolTip(tr("同一文件夹里的前一张（按文件名排，到头接着从最后一张来）"));   // 20261101 ZJH 悬停说怎么翻
+    m_pBtnNextImage = new QPushButton(tr("下一张"), pCenter);                         // 20261101 ZJH P1-2：同目录后一张
+    m_pBtnNextImage->setIcon(themedIcon(QString::fromLatin1(icons::kChevronRight)));  // 20261101 ZJH 右箭头图标 + 字
+    m_pBtnNextImage->setToolTip(tr("同一文件夹里的后一张（按文件名排，到头接着从第一张来）"));   // 20261101 ZJH 悬停说怎么翻
+    pSrcRow->addWidget(m_pBtnOpenFile);   // 20261101 ZJH 紧跟来源下拉
+    pSrcRow->addWidget(m_pBtnPrevImage);  // 20261101 ZJH 上一张
+    pSrcRow->addWidget(m_pBtnNextImage);  // 20261101 ZJH 下一张
     m_pImageCaption = new ElidedChip(pCenter);   // 20261011 ZJH 看的是哪张图（换来源后人要知道眼前是哪张）
-    pCenterLay->addWidget(m_pImageCaption);      // 20261031 ZJH 摆在工具条下
+    pSrcRow->addWidget(m_pImageCaption, 1);      // 20261101 ZJH 吃这一排剩下的宽（会让路，不撑宽中栏）
+    pCenterLay->addLayout(pSrcRow);              // 20261101 ZJH 这一排摆在工具条下
     m_pStrip = new PreviewStrip(pCenter);   // 20261011 ZJH 自己的一份（原生 HALCON 窗口），只建这一次
     pCenterLay->addWidget(m_pStrip, 1);           // 20261031 ZJH 图吃中栏剩下的高
     m_pEffect = new TemplateEffectBar(pCenter);   // 20261026 ZJH P2-t2（D-p）：图下沿分数条 / 角度刻度 / 信息
@@ -313,6 +329,20 @@ void TemplatePage::buildUi() {
         m_strRoiKey.clear();                // 20261031 ZJH 手柄按新图重挂
         applyTool();                        // 20261031 ZJH 按当前工具挂编辑
     });
+    // 20261101 ZJH P1-2：「从文件打开…」/「上一张」/「下一张」——同换来源：收掉区域会话，交控制器换图，手柄按新图重挂
+    const auto fnSwitchImage = [this](const std::function<bool(TemplatePageController*)>& fnDo) {
+        if (!m_pCtl) return;                // 20261101 ZJH 没有控制器：不理
+        endRegionSession();                 // 20261101 ZJH 收掉区域会话（不提交；同换来源下拉）
+        fnDo(m_pCtl);                       // 20261101 ZJH 换图（取消 / 翻不了时图不变，下面照样把编辑按原样挂回去）
+        m_strRoiKey.clear();                // 20261101 ZJH 手柄按眼前的图重挂
+        applyTool();                        // 20261101 ZJH 按当前工具挂编辑
+    };
+    // 20261101 ZJH 「从文件打开…」：控制器经钩子弹文件框
+    connect(m_pBtnOpenFile, &QPushButton::clicked, this, [fnSwitchImage] { fnSwitchImage([](TemplatePageController* p) { return p->openImageFile(); }); });
+    // 20261101 ZJH 「上一张」
+    connect(m_pBtnPrevImage, &QPushButton::clicked, this, [fnSwitchImage] { fnSwitchImage([](TemplatePageController* p) { return p->stepImage(-1); }); });
+    // 20261101 ZJH 「下一张」
+    connect(m_pBtnNextImage, &QPushButton::clicked, this, [fnSwitchImage] { fnSwitchImage([](TemplatePageController* p) { return p->stepImage(1); }); });
     // 20261031 ZJH 「训练」
     connect(m_pBtnTrain, &QPushButton::clicked, this, [this] {
         endTouch();   // 20261021 ZJH Q16b 评审 A-9：开训练先收取样（训练期间不该还按着「取样」）
@@ -601,6 +631,9 @@ void TemplatePage::syncCenter() {
     m_pEffect->setEffect(m_pCtl->currentEffect());   // 20261026 ZJH 评审 M6：查找期参数改了（判定线 / 角度窗）效果条当场跟上，不等重评
     m_pBtnTrain->setText(bBusy ? tr("训练中…") : (m_bProduction ? tr("用当前帧重训") : tr("训练")));   // 20261011 ZJH Q3-T6 精简态改字
     m_pSource->setEnabled(!m_bProduction);   // 20261011 ZJH Q3-T6 精简态：图像固定当前帧
+    m_pBtnOpenFile->setEnabled(!m_bProduction && pE);    // 20261101 ZJH P1-2：选着条目、不在精简态才能从文件打开
+    m_pBtnPrevImage->setEnabled(m_pCtl->canStepImage());  // 20261101 ZJH P1-2：图来自某个文件才能翻（控制器判，精简态也在里面）
+    m_pBtnNextImage->setEnabled(m_pCtl->canStepImage());  // 20261101 ZJH 同上
     m_pBtnDiscard->setEnabled(!bBusy && m_pCtl->draft().dirty());  // 20261031 ZJH 不忙且有草稿才可放弃
     m_pBtnStop->setVisible(bBusy);           // 20261031 ZJH 忙时才露「停止」
     // 20261031 ZJH 新增模板：不忙且选中的是形状匹配
@@ -608,7 +641,9 @@ void TemplatePage::syncCenter() {
     m_pBtnRemove->setEnabled(!bBusy && pE && pE->nTemplate >= 0);  // 20261031 ZJH 删除模板：不忙且是多模板里的一份
     m_pStatus->setText(m_pCtl->statusText());                      // 20261031 ZJH 状态行
     // 20261011 ZJH 图的来历：没有图时说没有（来源下拉选了当前帧却没帧，人要看得出来）
-    m_pImageCaption->setChipText(m_pCtl->image().IsInitialized() ? tr("图：%1").arg(m_pCtl->imageLabel()) : tr("图：（没有）"));
+    // 20261101 ZJH P1-1：没图时也照控制器的说法写（怎么拿到一张图），只有连说法都没有才写「（没有）」
+    const QString strImgLabel = m_pCtl->imageLabel();   // 20261101 ZJH 控制器给的来源说明
+    m_pImageCaption->setChipText((m_pCtl->image().IsInitialized() || !strImgLabel.isEmpty()) ? tr("图：%1").arg(strImgLabel) : tr("图：（没有）"));
     if (!bBusy) m_pProgress->setVisible(false);                    // 20261031 ZJH 不忙时进度条藏起
     m_bSyncing = false;  // 20261031 ZJH 程序化改完
 }

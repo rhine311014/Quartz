@@ -206,6 +206,8 @@ void TemplatePageController::reset() {
     m_hoImage = HalconCpp::HImage();  // 20261031 ZJH 清掉当前图
     m_strImageLabel.clear();          // 20261031 ZJH 清掉图的说法
     m_strImageFile.clear();           // 20261031 ZJH 清掉图的来源文件
+    m_strBrowseFile.clear();          // 20261101 ZJH P1-2：清掉眼前这张来自的文件
+    m_strLocalFile.clear();           // 20261101 ZJH P1-2：换了方案，上一份方案选的本地文件不再沿用
     m_lastEval = EvalOutcome();       // 20261031 ZJH 清掉评估结果
     refresh();              // 20261031 ZJH 按新方案重列清单
     emit solutionReset();   // 20261011 ZJH 页面收掉图上编辑（掩模会话、手柄）
@@ -341,10 +343,69 @@ void TemplatePageController::setImageSource(TplImageSource eSource) {
     emit changed();  // 20261031 ZJH 通知页面刷新
 }
 
+// 20261101 ZJH P1-2：「从文件打开…」——起始目录 = 图像源的文件夹 / 图片所在目录（相机来源退回上次本地文件的目录），选好按本地文件看
+bool TemplatePageController::openImageFile() {
+    if (m_bCurrentFrameOnly) {   // 20261101 ZJH 现场改模板：图像固定当前帧（页面上这颗按钮也灰着）
+        // 20261101 ZJH 警示级提示：说为什么不行
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "现场改模板只用当前帧，不从文件打开"), 2);
+        return false;            // 20261101 ZJH 不弹框
+    }
+    const TemplateEntry* pE = current();   // 20261101 ZJH 选中的条目
+    if (!pE) return false;                 // 20261101 ZJH 没选中：没有图可换
+    if (!m_hooks.fnPickImageFile) {        // 20261101 ZJH 宿主没接选文件（无头 / 老用例）
+        // 20261101 ZJH 错误级提示：如实说做不了
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "这里没法选文件（宿主没接选文件框）"), 3);
+        return false;                      // 20261101 ZJH 做不了
+    }
+    const QString strStation = pE->strStation;                  // 20261101 ZJH 先拷下工位名（选文件框开着时可能重列清单，指针会失效）
+    const vision::StationDef* pDef = m_solution.station(strStation);   // 20261101 ZJH 条目所在工位
+    QString strStart = pDef ? sourceImageDir(*pDef) : QString();       // 20261101 ZJH 图像源的文件夹 / 图片所在目录
+    if (strStart.isEmpty() && !m_strLocalFile.isEmpty()) strStart = QFileInfo(m_strLocalFile).absolutePath();   // 20261101 ZJH 相机来源：上次本地文件的目录
+    const QString strPick = m_hooks.fnPickImageFile(strStart);  // 20261101 ZJH 弹框（用例注入不弹）
+    if (strPick.isEmpty()) return false;                        // 20261101 ZJH 取消：图不变
+    if (!current()) return false;                               // 20261101 ZJH 框开着期间选中没了（换方案 / 重列）：不换
+    m_strLocalFile = QFileInfo(strPick).absoluteFilePath();     // 20261101 ZJH 记下选的那张（绝对路径）
+    m_eSource = TplImageSource::LocalFile;                      // 20261101 ZJH 来源换成本地文件
+    loadImage();                                                // 20261101 ZJH 读图并评估
+    emit changed();                                             // 20261101 ZJH 通知页面刷新（来源下拉、翻图按钮）
+    return m_hoImage.IsInitialized();                           // 20261101 ZJH 读到了才算成
+}
+
+// 20261101 ZJH P1-2：能不能翻图——图来自某个文件（本地文件 / 当前帧读的图像源自己的图），且不在现场改模板
+bool TemplatePageController::canStepImage() const {
+    if (m_bCurrentFrameOnly || m_strBrowseFile.isEmpty()) return false;   // 20261101 ZJH 现场改模板，或眼前不是盘上的某个文件
+    return m_eSource == TplImageSource::LocalFile || m_eSource == TplImageSource::Current;   // 20261101 ZJH 训练图 / NG 图不在这里翻
+}
+
+// 20261101 ZJH P1-2：同一目录里按图像源工具的排序前后翻、到头循环；翻到的按本地文件看
+bool TemplatePageController::stepImage(int nDelta) {
+    if (!canStepImage() || nDelta == 0) return false;   // 20261101 ZJH 翻不了或没说往哪翻
+    const QStringList lst = sourceFolderImages(QFileInfo(m_strBrowseFile).absolutePath());   // 20261101 ZJH 同目录的图（名字序）
+    if (lst.isEmpty()) return false;                    // 20261101 ZJH 目录没了：翻不了
+    const qsizetype nCount = lst.size();                // 20261101 ZJH 张数
+    qsizetype nAt = -1;                                 // 20261101 ZJH 眼前这张在第几（找不到 = −1）
+    // 20261101 ZJH 按文件比（QFileInfo 的相等在 Windows 上不分大小写）
+    for (qsizetype i = 0; i < nCount; ++i) {
+        if (QFileInfo(lst.at(i)) == QFileInfo(m_strBrowseFile)) { nAt = i; break; }   // 20261101 ZJH 找到就停
+    }
+    qsizetype nNext = 0;   // 20261101 ZJH 翻到第几
+    if (nAt < 0) {         // 20261101 ZJH 眼前这张不在表里（扩展名不认 / 被删了）：往后翻从头、往前翻从尾
+        nNext = nDelta > 0 ? 0 : nCount - 1;
+    } else {               // 20261101 ZJH 在表里：前后挪，到头循环（取模结果归到非负）
+        nNext = ((nAt + nDelta) % nCount + nCount) % nCount;
+    }
+    m_strLocalFile = lst.at(nNext);            // 20261101 ZJH 翻到的那张
+    m_eSource = TplImageSource::LocalFile;     // 20261101 ZJH 按本地文件看
+    loadImage();                               // 20261101 ZJH 读图并评估
+    emit changed();                            // 20261101 ZJH 通知页面刷新
+    return true;                               // 20261101 ZJH 翻了
+}
+
 // 20261031 ZJH 按图像来源取图：训练图、当前帧或最近一张 NG 图，取到后用线上版本评估
 void TemplatePageController::loadImage() {
     m_hoImage = HalconCpp::HImage();  // 20261031 ZJH 先清当前图
     m_strImageFile.clear();           // 20261031 ZJH 清图的来源文件
+    m_strBrowseFile.clear();          // 20261101 ZJH P1-2：清眼前这张来自的文件（翻图跟着换）
     m_strImageLabel.clear();          // 20261031 ZJH 清图的说法
     m_lastEval = EvalOutcome();       // 20261031 ZJH 清评估结果
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
@@ -368,15 +429,29 @@ void TemplatePageController::loadImage() {
         break;
     }
     case TplImageSource::Current: {                    // 20261031 ZJH 当前帧
-        // 20261031 ZJH 向宿主要这个工位的当前帧，没接钩子给空
-        const abi::FramePtr pFrame = m_hooks.fnCurrentFrame ? m_hooks.fnCurrentFrame(pE->strStation) : abi::FramePtr();
-        if (pFrame && pFrame->hoImage.IsInitialized()) {  // 20261031 ZJH 有帧且有图
-            m_hoImage = pFrame->hoImage.CopyImage();   // 20261011 ZJH 深拷贝：相机帧的像素在池块上，不能跨帧持有
-            // 20261031 ZJH 说当前帧
-            m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "当前帧");
-        } else {  // 20261031 ZJH 没有帧
-            // 20261031 ZJH 说没有当前帧
-            m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "没有当前帧（工位没在跑）");
+        // 20261101 ZJH P1-1：问工位的「调机当前图」（编辑器预览帧与运行格子帧取新的，都没有读图像源自己的图）；没接这个钩子退回只问当前帧
+        SetupImage si;   // 20261101 ZJH 这一次取到的图与来历
+        if (m_hooks.fnSetupImage) si = m_hooks.fnSetupImage(pE->strStation);                    // 20261101 ZJH 组合根那条
+        else if (m_hooks.fnCurrentFrame) si.pFrame = m_hooks.fnCurrentFrame(pE->strStation);    // 20261031 ZJH 老钩子：只有帧
+        if (si.pFrame && si.pFrame->hoImage.IsInitialized()) {  // 20261031 ZJH 有帧且有图
+            m_hoImage = si.pFrame->hoImage.CopyImage();   // 20261011 ZJH 深拷贝：相机帧的像素在池块上，不能跨帧持有
+            if (si.eOrigin == SetupImageOrigin::SourceFile) {   // 20261101 ZJH 读的是图像源自己的图：图名写进来源说明、能翻
+                m_strBrowseFile = si.strFile;                   // 20261101 ZJH 记下是哪张（翻图用）
+                if (!si.bConverted) m_strImageFile = si.strFile;   // 20261101 ZJH 像素与文件一致才当来源文件（训练时 png 直接拷）
+                // 20261101 ZJH 说是图像源的哪张图
+                m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "图像源的图片 %1").arg(QFileInfo(si.strFile).fileName());
+            } else {   // 20261101 ZJH 编辑器预览帧 / 运行格子帧
+                // 20261031 ZJH 说当前帧
+                m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "当前帧");
+            }
+        } else if (m_bCurrentFrameOnly) {   // 20261101 ZJH 现场改模板（只用当前帧、不能从文件打开）：说等产线拍
+            m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "没有图：启动产线拍到一帧再改");
+        } else if (!si.strProblem.isEmpty()) {   // 20261101 ZJH 图像源读盘却读不出：说原因与别的取图办法
+            // 20261101 ZJH 带上读不出的原因
+            m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "没有图：图像源的图片读不出（%1）；也可以「从文件打开…」").arg(si.strProblem);
+        } else {  // 20261031 ZJH 没有帧（相机来源、没试跑也没开线）
+            // 20261101 ZJH P1-1：说人话——怎么拿到一张图（原来「没有当前帧（工位没在跑）」）
+            m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "没有图：相机来源先点「试跑一帧」或启动产线；也可以「从文件打开…」");
         }
         break;
     }
@@ -395,6 +470,29 @@ void TemplatePageController::loadImage() {
         } else {  // 20261031 ZJH 没取到也没原因
             // 20261031 ZJH 说没有 NG 图
             m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "没有存下来的 NG 图");
+        }
+        break;
+    }
+    case TplImageSource::LocalFile: {   // 20261101 ZJH P1-2：本地文件（「从文件打开…」选的 / 翻到的）
+        if (m_strLocalFile.isEmpty()) {   // 20261101 ZJH 下拉选了「本地文件」却还没选过
+            // 20261101 ZJH 说怎么选
+            m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "还没选图：点「从文件打开…」");
+            break;
+        }
+        const vision::StationDef* pSt = m_solution.station(pE->strStation);   // 20261101 ZJH 条目所在工位
+        bool bConverted = false;   // 20261101 ZJH 转没转灰度
+        QString strErr;            // 20261101 ZJH 读不出的原因
+        // 20261101 ZJH 读成一帧，「转灰度」照这个工位的图像源（模板在图像源输出的那张图上建）
+        const abi::FramePtr pFrame = frameFromImageFile(m_strLocalFile, pSt ? sourceToGray(*pSt) : true, &bConverted, &strErr);
+        if (pFrame) {                                      // 20261101 ZJH 读到了
+            m_hoImage = pFrame->hoImage;                   // 20261101 ZJH 自己读的图（不在池块上），不必再拷
+            m_strBrowseFile = m_strLocalFile;              // 20261101 ZJH 翻图从它起
+            if (!bConverted) m_strImageFile = m_strLocalFile;   // 20261101 ZJH 像素与文件一致才当来源文件
+            // 20261101 ZJH 说是哪张本地文件
+            m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "本地文件 %1").arg(QFileInfo(m_strLocalFile).fileName());
+        } else {                                           // 20261101 ZJH 读不出
+            // 20261101 ZJH 带上原因
+            m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "读不出这张图：%1").arg(strErr);
         }
         break;
     }
@@ -778,8 +876,11 @@ bool TemplatePageController::train() {
     m_pending.strTrainFile = m_strImageFile;   // 20261015 ZJH 样本里去掉它
     m_pending.strTrainLabel = m_strImageLabel;  // 20261031 ZJH 训练图的说法，界面那份随语言
     // 20261011 ZJH Q2c 评审 F15：版本说明与审计照旧中文（裁定 P6-g）——训练图的说法另记一份中文（界面那份随语言）
+    // 20261101 ZJH P1-1 / P1-2：当前帧读的是图像源自己的图、本地文件，各说是哪张
     m_pending.strTrainNote = m_eSource == TplImageSource::Train      ? (m_nOnline > 0 ? QStringLiteral("训练图 v%1").arg(m_nOnline) : QStringLiteral("训练图"))   // i18n: skip
-                             : m_eSource == TplImageSource::Current ? QStringLiteral("当前帧")                                                                // i18n: skip
+                             : m_eSource == TplImageSource::Current ? (m_strBrowseFile.isEmpty() ? QStringLiteral("当前帧")                                      // i18n: skip
+                                                                                                 : QStringLiteral("图像源的图片 %1").arg(QFileInfo(m_strBrowseFile).fileName()))   // i18n: skip
+                             : m_eSource == TplImageSource::LocalFile ? QStringLiteral("本地文件 %1").arg(QFileInfo(m_strBrowseFile).fileName())       // i18n: skip
                                                                      : QStringLiteral("最近一张 NG 图 %1").arg(QFileInfo(m_strImageFile).fileName());       // i18n: skip
     m_pending.nVersion = nVersion;  // 20261031 ZJH 生效后的版本号
     m_pending.bLegacy = bLegacy;    // 20261031 ZJH 生效前是否先登记原有那份
