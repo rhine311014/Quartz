@@ -2,6 +2,12 @@
 
 ## [2026-11-02]
 
+### 01:50 - 现场走查 P3：模板框直接拖、未标定提示、设上下限
+- **修改文件**: `src/09界面/模板制作/TemplatePage.cpp`、`TemplatePageController.h/.cpp`（boxMissing）, `src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`（wsHasPixelResult、fillTargetMenu、未标定横幅）, `src/09界面/编辑器/FlowEditController.h/.cpp`（trialCheckItems、trialFinished、limitSheetRequested）, `src/09界面/运行画面/LimitSheetPanel.h/.cpp`、`RunWindow.h/.cpp`（openLimitSheetFor、节流刷新）, `resources/i18n/quartz_en.ts`, 用例 `TestAsmUi`（tplnewbox）、`TestToolFlowUi`（calibhint）、`TestUiDesignerUi`（limitsheet）
+- **修改类型**: 修改
+- **修改内容**: 走查第 6、9、10、11 条。没训练的模板直接拖就出框；未标定工位的像素结果给横幅与「去标定」；结果页签右键「设上下限…」直达总表那一格；上下限总表认试跑结果、开着时节流刷新
+- **关联功能**: 模板制作、工具工作区、上下限总表
+
 ### 00:10 - 现场走查 P2：输出在界面上能配完
 - **修改文件**: 新增 `src/01视觉内核/abi/PlcRows.h`、`src/09界面/工具流程/PlcEdit.h/.cpp`、`PlcDialogs.h/.cpp`, `src/01视觉内核/abi/ICommAccess.h`（尾部追加 hasChannel）、`abi/CMakeLists.txt`, `src/04通信/CommPool.h/.cpp`, `src/07适配层/TrialComm.h/.cpp`, `src/06检测工具/07PLC读/*`、`08PLC写/*`、`20发送结果/*`, `src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`（LiveCommCommand）、`FlowEditController.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, 用例 `TestCommTools`、`TestToolWorkspaceRows`、`TestToolFlowUi`（plcchannel / plctrial / sendchannel 等）
 - **修改类型**: 新增 / 修改

@@ -150,6 +150,9 @@
 #include "FlowGroups.h"         // 20261025 ZJH P2-b1：场景 undocmds 读组出来的群组名
 #include <QUndoStack>             // 20261025 ZJH P2-b1：场景 undo 往摘下来的会话栈里推一步
 #include "LimitSheetPanel.h"    // 20261025 ZJH P2-b1：上下限总表写了之后登记一步
+#include "ToolFlowView.h"       // 20261102 ZJH P3-3 / P3-4：工具流程区的页签（上下限页）
+#include "RecordView.h"         // 20261102 ZJH P3-4：喂一条产线记录
+#include "DisplayPack.h"        // 20261102 ZJH P3-4：记录里的显示包（检查项）
 #include "PropertyPanel.h"      // 20261025 ZJH P2-b1：编辑器属性面板提交之后登记一步
 #include <QTest>                // 20261025 ZJH P2-b1：按 Ctrl+Z / Ctrl+Y（走快捷键表，看撞没撞键）
 #include <algorithm>            // 20261026 ZJH P2-f2a std::count_if：数标定点
@@ -264,7 +267,8 @@ struct DesignUiRig {
     std::unique_ptr<RunWindow> pWin;                                            // 20261019 ZJH 运行画面（堆上：_Exit 前不析构）
     std::unique_ptr<FlowEditController> pEditor;                               // 20261019 ZJH T4：编辑器（调机态盖页要接管了编辑器才摆）
 
-    bool setUp(bool bEditor = false, const QString& strRoot = QString()) {
+    // 20261102 ZJH P3-3 / P3-4：fnExtra = 场景自己往方案里加的流程（建窗口与编辑器之前；缺省不加）
+    bool setUp(bool bEditor = false, const QString& strRoot = QString(), const std::function<void(qv::Solution&)>& fnExtra = {}) {
         for (const char* sz : {"S1", "S2"}) {   // 20261019 ZJH 两个本机工位（名字 ASCII：日志里好认）
             qv::StationDef st;
             st.strName = QString::fromLatin1(sz);
@@ -272,6 +276,7 @@ struct DesignUiRig {
             st.trigger = qv::TriggerMode::Software;
             sol.stations.push_back(st);
         }
+        if (fnExtra) fnExtra(sol);   // 20261102 ZJH 场景自己加的（工位流程等）
         if (bEditor) {   // 20261019 ZJH 与组合根同口径：真插件 + 内置流程工具
             qv::PluginHost host;
             host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
@@ -7564,6 +7569,168 @@ int scenarioCheckTableColumns() {
     return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
 }
 
+// ============================================================================
+// 20261102 ZJH P3-3 / P3-4 场景 limitsheet（用户 11-01 现场走查第 10、11 条「判定入口难找」「上下限页不认试跑、不刷新」）：
+//   S1 = 图像源（单张图片）→ 卡尺；调机态、选中卡尺——
+//   ① 还没试跑也没产线记录：结果页签右键菜单里有「设上下限…」，点了不切页、顶栏说原因（先试跑一帧）；
+//   ② 切到「上下限」页：空状态说「先点「试跑一帧」，或启动产线跑一轮」；
+//   ③ 页开着点「试跑一帧」：不用切走再切回，表里就出了卡尺这一项（编辑器本地试跑的检查项代替产线记录）；
+//   ④ 回工具流程页再点「设上下限…」：切到上下限页、选中卡尺这一行、直接进下限格编辑；表头下有「怎么改」的小字；
+//   ⑤ 正在编辑时来了一条产线记录：不重建（不冲掉正在敲的格子）；编辑收了（Esc）再刷新，刷出方案里刚换的上限；
+//   ⑥ 节流：半秒里来 5 条记录，最多刷一次；再过 1.2 秒最多两次
+// ============================================================================
+int scenarioLimitSheet(const QString& strRoot) {
+    const QString strImg = strRoot + QStringLiteral("/bar.png");   // 20261102 ZJH 图像源读的图
+    {
+        HalconCpp::HImage img;                              // 20261102 ZJH 底图 640 × 512（卡尺缺省量测框在图内）
+        img.GenImageConst("byte", 640, 512);                 // 20261102 ZJH 全 0
+        img = img.ScaleImage(0.0, 30.0);                     // 20261102 ZJH 暗底 30
+        HalconCpp::HRegion bar;                              // 20261102 ZJH 一条竖亮条（卡尺量它的宽度）
+        bar.GenRectangle1(0.0, 300.0, 511.0, 339.0);         // 20261102 ZJH 列 300–339
+        img = img.PaintRegion(bar, 220.0, "fill");           // 20261102 ZJH 涂亮
+        img.WriteImage("png", 0, strImg.toStdString().c_str());   // 20261102 ZJH 写进临时根
+    }
+    const QString kSrc = QStringLiteral("图像源"), kCal = QStringLiteral("卡尺");   // 20261102 ZJH 节点名
+    auto* pRig = new DesignUiRig();   // 20261102 ZJH 故意不释放（进程收尾一把杀）
+    // 20261102 ZJH 台架：S1 的流程在建窗口与编辑器之前写进方案
+    expect(pRig->setUp(true, strRoot, [&](qv::Solution& sol) {
+        qv::StationDef& st = sol.stations[0];   // 20261102 ZJH S1
+        qv::FlowNode src;                       // 20261102 ZJH 图像源：单张图片（试跑不要相机）
+        src.strName = kSrc;                                                  // 20261102 ZJH 节点名
+        src.strType = QStringLiteral("ImageSource");                         // 20261102 ZJH 类型
+        src.params.set(QStringLiteral("source"), QStringLiteral("file"));    // 20261102 ZJH 来源：单张图片
+        src.params.set(QStringLiteral("imageFile"), strImg);                 // 20261102 ZJH 读这张图
+        qv::FlowNode cal;                       // 20261102 ZJH 卡尺：结果是 px、有上下限
+        cal.strName = kCal;                                                  // 20261102 ZJH 节点名
+        cal.strType = QStringLiteral("Caliper");                             // 20261102 ZJH 类型
+        st.flow.nodes << src << cal;                                         // 20261102 ZJH 两个节点
+        st.flow.edges << qv::FlowEdge{kSrc, kCal};   // 20261102 ZJH 图像源 → 卡尺
+    }), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();             // 20261102 ZJH 运行画面
+    FlowEditController* pEd = pRig->pEditor.get();  // 20261102 ZJH 编辑器
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261102 ZJH 工程师：能进调机态、能改参数
+    AppSettings::setAutoRunOnChange(false);                                   // 20261102 ZJH 改参不自动重跑：试跑只由场景发起
+    AppMode::instance().setMode(AppMode::Mode::Setup);                        // 20261102 ZJH 调机态
+    pump(400);                                                                // 20261102 ZJH 摆好
+    // 20261102 ZJH 等条件成立（最多 nMs 毫秒）
+    const auto fnUntil = [](const std::function<bool()>& fn, int nMs) {
+        QElapsedTimer t;                                   // 20261102 ZJH 计时
+        t.start();                                         // 20261102 ZJH 开始计
+        while (!fn() && t.elapsed() < nMs) pump(50);       // 20261102 ZJH 推事件循环
+        return fn();                                       // 20261102 ZJH 最后再问一次
+    };
+    auto* pView = qobject_cast<ToolFlowView*>(pEd->toolFlowWidget());   // 20261102 ZJH 工具流程区（页签：工具流程 / 图像源 · 图集 / 配方参数和结果 / 上下限）
+    auto* pSheet = pWin->findChild<LimitSheetPanel*>();                  // 20261102 ZJH 上下限总表
+    auto* pTable = pSheet ? pSheet->findChild<QTableWidget*>() : nullptr;   // 20261102 ZJH 总表里的表格
+    ToolWorkspace* pWs = pEd->toolWorkspace();                           // 20261102 ZJH 工具面板
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());     // 20261102 ZJH 编辑器顶栏（提示、试跑一帧）
+    QTabBar* pTabs = pView ? pView->findChild<QTabBar*>() : nullptr;     // 20261102 ZJH 工具流程区的页签条
+    expect(pView && pSheet && pTable && pWs && pBar && pTabs, "tool flow pages, limit sheet, workspace and editor bar found");   // 20261102 ZJH 部件都在
+    if (!pView || !pSheet || !pTable || !pWs || !pBar || !pTabs) return g_nFails;   // 20261102 ZJH 缺一样做不下去
+    // 20261102 ZJH 编辑器与左栏都在 S1
+    expect(pEd->currentStation() == QStringLiteral("S1") && pWin->currentStation() == QStringLiteral("S1"), "editor and window on S1",
+           pEd->currentStation() + QStringLiteral(" / ") + pWin->currentStation());
+    pEd->focusNode(QStringLiteral("S1"), kCal);   // 20261102 ZJH 选中卡尺
+    pump(150);                                    // 20261102 ZJH 工作区跟上
+    // 20261102 ZJH ① 还没有任何结果：右键菜单有「设上下限…」；点了不切页、顶栏说原因
+    const QStringList lstMenu = pWs->targetMenuTexts(QStringLiteral("value"));   // 20261102 ZJH 「量测值」页签的右键菜单
+    expect(lstMenu.contains(QStringLiteral("设上下限…")), "the result tab menu offers set limits", lstMenu.join(QLatin1Char('|')));   // 20261102 ZJH 菜单里有这一项
+    expect(pWs->requestLimits(QStringLiteral("value")), "set limits clicked");   // 20261102 ZJH 点它
+    pump(200);   // 20261102 ZJH 走到运行画面
+    expect(!pSheet->isVisible(), "no row yet: the tool flow page stays");   // 20261102 ZJH 没有这一项：不切页
+    // 20261102 ZJH 顶栏说原因与下一步
+    expect(pBar->hintText().contains(QStringLiteral("试跑一帧")), "the top bar says why there is nothing to set and what to do", pBar->hintText());
+    // 20261102 ZJH ② 切到上下限页：空状态说先试跑一帧或开线
+    expect(pView->showPage(pSheet) && pSheet->isVisible(), "limit page shown");   // 20261102 ZJH 切过去
+    pump(100);                                                                    // 20261102 ZJH 摆好
+    auto* pEmpty = pSheet->findChild<EmptyState*>();   // 20261102 ZJH 总表的空状态
+    // 20261102 ZJH 空状态的下一步说「试跑一帧 / 开线」
+    expect(pEmpty && pEmpty->isVisible() && pEmpty->description() == QStringLiteral("先点「试跑一帧」，或启动产线跑一轮"),
+           "the empty state says run one trial frame or run the line", pEmpty ? pEmpty->description() : QString());
+    // 20261102 ZJH ③ 页开着点「试跑一帧」：表自己出来（认试跑、开着跟着刷新）
+    emit pBar->trialRunClicked();   // 20261102 ZJH 顶栏「试跑一帧」
+    // 20261102 ZJH 不切页就等到表里有行（试跑回来 + 1 秒节流之内）
+    expect(fnUntil([&] { return pTable->isVisible() && pTable->rowCount() > 0; }, 20000), "after a trial run the open sheet fills with its check items, no page switch needed",
+           pBar->hintText());
+    int nRow = -1;   // 20261102 ZJH 卡尺「宽度」那一行
+    for (int i = 0; i < pTable->rowCount(); ++i) {   // 20261102 ZJH 逐行找
+        if (pSheet->rowText(i).contains(kCal) && pSheet->rowText(i).contains(QStringLiteral("宽度"))) nRow = i;   // 20261102 ZJH 找到
+    }
+    expect(nRow >= 0, "the caliper width row comes from the trial run", pSheet->rowText(0));   // 20261102 ZJH 那一项是试跑给的
+    // 20261102 ZJH ④ 回工具流程页，点「设上下限…」：切过来、选中这一行、进下限格编辑
+    pTabs->setCurrentIndex(0);   // 20261102 ZJH 回「工具流程」页
+    pump(150);                   // 20261102 ZJH 切好
+    expect(!pSheet->isVisible(), "back on the tool flow page");                    // 20261102 ZJH 总表藏了
+    expect(pWs->requestLimits(QStringLiteral("value")), "set limits clicked again");   // 20261102 ZJH 再点「设上下限…」
+    pump(250);   // 20261102 ZJH 切页、重建、选中、开输入框
+    // 20261102 ZJH 切到总表、选中卡尺这一行、下限格开着输入框
+    expect(pSheet->isVisible() && pSheet->currentRow() == nRow && pSheet->currentColumn() == 1 && pSheet->editing(),
+           "the limit page opens on the caliper row with the lower limit cell being edited",
+           QStringLiteral("visible=%1 row=%2/%3 col=%4 editing=%5").arg(pSheet->isVisible()).arg(pSheet->currentRow()).arg(nRow).arg(pSheet->currentColumn()).arg(pSheet->editing()));
+    // 20261102 ZJH 表头下那行小字
+    expect(pSheet->editHintText() == QStringLiteral("双击下限 / 上限格子输入，回车生效"), "a small line under the header says how to edit", pSheet->editHintText());
+    // 20261102 ZJH ⑤ 正在编辑时来了一条产线记录：不重建；Esc 收了编辑再刷新（刷出方案里悄悄换掉的上限）
+    int nRuns = 0;   // 20261102 ZJH 喂过几条记录
+    // 20261102 ZJH 喂一条 S1 的产线记录（卡尺「宽度」一项）
+    const auto fnRecord = [pWin, &nRuns, kCal](double dValue) {
+        auto pPack = std::make_shared<qv::DisplayPack>();   // 20261102 ZJH 显示包
+        quartz::abi::CheckItem ci;                           // 20261102 ZJH 卡尺「宽度」
+        ci.strNode = kCal;                                   // 20261102 ZJH 节点
+        ci.strName = QStringLiteral("宽度");                 // 20261102 ZJH 项名（同卡尺算子）
+        ci.strSource = kCal + QStringLiteral(".value");      // 20261102 ZJH 来源「节点.字段」
+        ci.dValue = dValue;                                  // 20261102 ZJH 实测
+        ci.strUnit = QStringLiteral("px");                   // 20261102 ZJH 单位
+        ci.bOk = true;                                       // 20261102 ZJH 合格
+        pPack->items << ci;                                  // 20261102 ZJH 收进显示包
+        pPack->bOk = true;                                   // 20261102 ZJH 工位合格
+        RecordView rv;                       // 20261102 ZJH 一条记录（不带帧：只更新判定与缓存）
+        rv.strStation = QStringLiteral("S1");                // 20261102 ZJH 工位
+        rv.nRunSeq = static_cast<quint64>(++nRuns);          // 20261102 ZJH 运行序号
+        rv.bOk = true;                                       // 20261102 ZJH 判定合格
+        rv.bEngineOk = true;                                 // 20261102 ZJH 引擎全过
+        rv.bHasFrame = true;                                 // 20261102 ZJH 这一轮有帧（只是没带像素）
+        rv.pDisplay = pPack;                                 // 20261102 ZJH 显示包
+        StationCounters c;                   // 20261102 ZJH 计数
+        c.nRuns = static_cast<quint64>(nRuns);               // 20261102 ZJH 轮数
+        c.nPass = static_cast<quint64>(nRuns);               // 20261102 ZJH 合格数
+        pWin->onFlushed(QStringLiteral("S1"), rv, c);   // 20261102 ZJH 与节流器推来同一条路
+    };
+    const int nFills0 = pSheet->fillCount();   // 20261102 ZJH 此刻刷过几回
+    if (qv::StationDef* pSt = pRig->sol.station(QStringLiteral("S1"))) {   // 20261102 ZJH 方案里悄悄换上限（不发信号：只能靠刷新看见）
+        if (qv::FlowNode* pN = pSt->flow.node(kCal)) pN->params.set(QStringLiteral("max"), 42.0);   // 20261102 ZJH 卡尺上限 42
+    }
+    fnRecord(40.0);   // 20261102 ZJH 来一条记录
+    pump(1500);       // 20261102 ZJH 过了节流的 1 秒
+    // 20261102 ZJH 输入框还开着、表没重建
+    expect(pSheet->editing() && pSheet->fillCount() == nFills0, "a record while editing does not rebuild the sheet under the editor",
+           QStringLiteral("editing=%1 fills=%2/%3").arg(pSheet->editing()).arg(pSheet->fillCount()).arg(nFills0));
+    QLineEdit* pEditor = pTable->viewport()->findChild<QLineEdit*>();   // 20261102 ZJH 格子的输入框
+    if (pEditor) {   // 20261102 ZJH 按 Esc 收掉编辑（不提交）
+        QKeyEvent ev(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);   // 20261102 ZJH Esc
+        QCoreApplication::sendEvent(pEditor, &ev);                         // 20261102 ZJH 交给输入框（委托的事件过滤器收掉编辑）
+    }
+    // 20261102 ZJH 收了编辑之后刷新补上
+    expect(fnUntil([&] { return !pSheet->editing() && pSheet->fillCount() > nFills0; }, 3000), "once editing ends the record brings a refresh",
+           QStringLiteral("editing=%1 fills=%2/%3").arg(pSheet->editing()).arg(pSheet->fillCount()).arg(nFills0));
+    // 20261102 ZJH 刷出了方案里换掉的上限
+    expect(nRow < pTable->rowCount() && pSheet->cellText(nRow, 3).startsWith(QStringLiteral("42")), "the refreshed sheet shows the new upper limit",
+           pSheet->cellText(nRow, 3));
+    // 20261102 ZJH ⑥ 节流：最多 1 秒刷一次
+    pump(1100);                                  // 20261102 ZJH 离上次刷新超过 1 秒
+    const int nFills1 = pSheet->fillCount();     // 20261102 ZJH 此刻刷过几回
+    for (int i = 0; i < 5; ++i) {                // 20261102 ZJH 半秒里来 5 条
+        fnRecord(40.0 + i);                      // 20261102 ZJH 一条
+        pump(100);                               // 20261102 ZJH 隔 0.1 秒
+    }
+    expect(pSheet->fillCount() - nFills1 <= 1, "five records within half a second refresh at most once", QString::number(pSheet->fillCount() - nFills1));   // 20261102 ZJH 最多一次
+    pump(1200);   // 20261102 ZJH 再等过一个节流周期
+    // 20261102 ZJH 尾巴那一次补上，总共不超过两次
+    expect(pSheet->fillCount() - nFills1 >= 1 && pSheet->fillCount() - nFills1 <= 2, "and at most twice after another second", QString::number(pSheet->fillCount() - nFills1));
+    AppMode::instance().setMode(AppMode::Mode::Run);   // 20261102 ZJH 回生产态收尾
+    pump(100);                                         // 20261102 ZJH 摆好
+    return g_nFails;   // 20261102 ZJH 失败数（0 = 全过）
+}
+
 // 20261019 ZJH 子进程入口（TestMain 见到 --uidesign-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
 int runUiDesignUiChild(int argc, char** argv) {
 #ifdef _WIN32
@@ -7620,6 +7787,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("undocmds")) nRc = scenarioUndoCmds(strRoot);     // 20261025 ZJH P2-b1 编辑器各种命令跨工位撤 / 重做
     else if (strScenario == QStringLiteral("undostations")) nRc = scenarioUndoStations(strRoot);   // 20261025 ZJH P2-b2a 加 / 删 / 改名工位进栈
     else if (strScenario == QStringLiteral("undorecipes")) nRc = scenarioUndoRecipes(strRoot);     // 20261025 ZJH P2-b2b 配方进栈
+    else if (strScenario == QStringLiteral("limitsheet")) nRc = scenarioLimitSheet(strRoot);       // 20261102 ZJH P3-3 / P3-4 上下限入口、认试跑、开着就刷新
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -7838,4 +8006,12 @@ TEST_CASE("P2-a4 menus ui: the solution menu lists lines and new solution, the r
     const int nRc = runDesignUiChildProcess(QStringLiteral("a4"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
+}
+
+// 20261102 ZJH P3-3 / P3-4（用户 11-01 现场走查第 10、11 条）：结果页签右键「设上下限…」直达总表那一项；总表认编辑器的试跑、开着就跟着记录刷新（1 秒节流、不冲掉正在敲的格子）
+TEST_CASE("P3-3/P3-4 limit sheet: the result tab menu has set limits that opens the sheet on that row editing the lower limit, the open sheet takes the trial run's items and follows new records at most once a second without disturbing an open editor") {
+    QString strOut;   // 20261102 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("limitsheet"), &strOut);   // 20261102 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261102 ZJH 场景全过
 }

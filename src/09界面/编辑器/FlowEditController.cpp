@@ -717,6 +717,15 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pWorkspace, &ToolWorkspace::plcChannelChosen, this, [this](const QString& strNode, const QString& strChannel) { choosePlcChannel(strNode, strChannel, nullptr); });
     // 20261101 ZJH P2-2：通道下拉最后一项「新建 PLC 通道…」（失败原因在顶栏；取消什么都不说）
     connect(m_pWorkspace, &ToolWorkspace::plcChannelCreateRequested, this, [this](const QString& strNode) { createPlcChannel(strNode, nullptr); });
+    // 20261102 ZJH P3-2：「未标定」提示上的「去标定」——与图像源页「去标定…」同一条路（组合根走运行画面标定入口：调机态 + 标定权限两道闸）
+    connect(m_pWorkspace, &ToolWorkspace::calibRequested, this, [this] {
+        if (m_srcHooks.fnOpenCalib) m_srcHooks.fnOpenCalib(m_strStation);   // 20261102 ZJH 这个工位的标定
+    });
+    // 20261102 ZJH P3-3：结果页签右键「设上下限…」——草稿名换成方案名（总表按方案认节点；方案里还没有它就照原名，宿主照实说找不到）再交宿主
+    connect(m_pWorkspace, &ToolWorkspace::limitsRequested, this, [this](const QString& strNode, const QString& strField) {
+        const QString strLive = m_model.liveNameOf(strNode);   // 20261102 ZJH 方案名（空 = 方案里还没有它）
+        emit limitSheetRequested(m_strStation, strLive.isEmpty() ? strNode : strLive, strField);   // 20261102 ZJH 交宿主开上下限页
+    });
     // 20261015 ZJH Q13c-T3：页签右键开放 / 取消开放
     connect(m_pWorkspace, &ToolWorkspace::exposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { exposeTool(strNode, strRef, bParam, nullptr); });
     connect(m_pWorkspace, &ToolWorkspace::unexposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { unexposeTool(strNode, strRef, bParam, nullptr); });  // 20261015 ZJH 取消开放：工作区给的已是草稿名
@@ -1266,6 +1275,25 @@ abi::FramePtr FlowEditController::previewFrame() const {
     return m_pPreview->view()->currentFrame();
 }
 
+// 20261102 ZJH P3-4：这个工位最近一次本地试跑的检查项，节点名与来源换成方案名（上下限总表按方案里的流程认节点）
+QVector<abi::CheckItem> FlowEditController::trialCheckItems(const QString& strStation) const {
+    // 20261102 ZJH 没试跑过、不是那次试跑的工位、或编辑器已不在这个工位：没有
+    if (!m_pTrialDisplay || strStation.isEmpty() || strStation != m_strTrialStation || strStation != m_strStation) return {};
+    QVector<abi::CheckItem> vecOut;   // 20261102 ZJH 交回的检查项
+    // 20261102 ZJH 逐项换名
+    for (abi::CheckItem ci : m_pTrialDisplay->items) {
+        const QString strLive = m_model.liveNameOf(ci.strNode);   // 20261102 ZJH 草稿名 → 方案名（没改过名就是它自己）
+        if (strLive.isEmpty()) continue;                          // 20261102 ZJH 方案里还没有它（刚插、还没同步）：总表认不出，不交
+        if (strLive != ci.strNode) {                              // 20261102 ZJH 改过名：来源「节点.字段」的节点部分跟着换
+            const QString strPrefix = ci.strNode + QLatin1Char('.');   // 20261102 ZJH 来源里的草稿名前缀
+            if (ci.strSource.startsWith(strPrefix)) ci.strSource = strLive + QLatin1Char('.') + ci.strSource.mid(strPrefix.size());   // 20261102 ZJH 换成方案名
+            ci.strNode = strLive;                                 // 20261102 ZJH 节点名换成方案名
+        }
+        vecOut.push_back(ci);   // 20261102 ZJH 收下
+    }
+    return vecOut;   // 20261102 ZJH 交回
+}
+
 // 20261031 ZJH 别处改过参数之后：面板、框选条、图像源页、BV 条重读
 void FlowEditController::refreshParams() {
     // 20260909 ZJH U1-d Task 6：设置窗口改过参数（面板提交 / 训练两连击 / 区域会话写盘）之后，main.cpp 把
@@ -1276,6 +1304,17 @@ void FlowEditController::refreshParams() {
     refreshRoiTools();   // 20260930 ZJH 设置窗口若切了形状枚举，框选条的那组按钮跟着变
     refreshSourcePageIfChanged();   // 20261026 ZJH P2-c3 评审 S1：设备窗口改了相机参数 / 标定换了像素当量：「图像源」页跟上
     refreshBvBar(false);  // 20261007 ZJH P2-5a：「BV 模板」条跟着重摆（不对齐缓冲：只是刷新）
+    refreshWorkspaceCalib();   // 20261102 ZJH P3-2：标定向导写完方案后组合根调这里——工作区「未标定」提示跟上
+}
+
+// 20261102 ZJH P3-2（用户 11-01 现场走查第 9 条「测量只给 px」）：把这个工位标没标定（StationDef::strCalibration 非空 = 标定过）交给工作区——
+// 没标定且选中的工具有像素结果时，工作区在结果说明处露一条「未标定：结果是像素（px）」+「去标定」
+void FlowEditController::refreshWorkspaceCalib() {
+    if (!m_pWorkspace) return;   // 20261102 ZJH 没建工作区：不摆
+    const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261102 ZJH 方案里的这个工位
+    // 20261102 ZJH 装配工位与它的位置 / 记录工位用装配自己的标定（不走 strCalibration）：按标定过，不说「未标定」
+    const bool bAsmCalib = pDef && (vision::isAssemblyStation(*pDef) || !vision::assemblyOwnerOf(*pDef).isEmpty());
+    m_pWorkspace->setStationCalibrated(!pDef || !pDef->strCalibration.isEmpty() || bAsmCalib);   // 20261102 ZJH 工位不在方案里按标定过（不露提示）
 }
 
 // 20261031 ZJH 别的窗口提交了参数：输入图待应用撤掉、角标与图像源页跟上，BV 模板级键写回，再重摆面板与工作区
@@ -3331,6 +3370,8 @@ void FlowEditController::loadStation(const QString& strStation) {
     m_pCanvas->clearBriefs();     // 上一个工位的 OK/NG 配色一律作废，等本工位第一条记录到达再上色
     refreshSourcePage();          // 20261011 ZJH Q2b-T6：「图像源」页换成这个工位
     m_vecLastBriefs.clear();      // 20260914 ZJH M1-T7c：列表的结果列同样作废
+    m_pTrialDisplay.reset();      // 20261102 ZJH P3-4：上一个工位的试跑检查项作废（上下限总表不拿它代替）
+    m_strTrialStation.clear();    // 20261102 ZJH 不再属于任何工位
     refreshFlowList();                      // 20261031 ZJH 流程清单按新草稿重排
     showPanelNode(strStation, QString());   // 20260930 ZJH 改走统一出口：框选条跟着清空
     // 20260909 ZJH U1-d Task 6：Task 4 在这里还有一句 m_pSetup->setTarget(strStation, QString())（换工位时把
@@ -3844,6 +3885,7 @@ void FlowEditController::refreshWorkspace() {
     // 20261101 ZJH P2-1：PLC 读 / 写通道下拉的候选——方案 comm 段里能读写寄存器的通道（先给，模型重摆时按它写格上的字）
     m_pWorkspace->setPlcChannels(plcWordChannels(m_solution.comm));
     m_pWorkspace->setSendChannels(sendChannels(m_solution.comm));   // 20261101 ZJH P2 追加：「发送结果」通道下拉的候选（文本 / ASCII）
+    refreshWorkspaceCalib();   // 20261102 ZJH P3-2：工作区「未标定」提示按这个工位此刻标没标定（先给，模型重摆时按它摆）
     // 20261024 ZJH P2-a5：模型交给工作区的唯一出口（单工具与群组共用）——老的单文件方案不分层，清掉「方案 / 配方」小标
     const auto fnShowModel = [this, &flowEff](WsModel model) {
         if (!vision::isRecipeLayered(m_solution)) clearWsScopes(model);  // 20261031 ZJH 老的单文件方案不分层：清掉作用域小标
@@ -4847,6 +4889,11 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;  // 20261031 ZJH 这一轮各节点的结论
     m_mapLastScalars = result.scalars;   // 20260925 ZJH B2：「选…」窗里的试跑值列
+    // 20261102 ZJH P3-4（用户 11-01 现场走查第 11 条「刚试跑一帧，上下限页还说没有可改的判定项」）：留下这一轮的检查项，
+    // 运行画面的上下限总表在工位没有产线记录时用它代替；发一声让开着的总表刷新（宿主那边按 1 秒节流）
+    m_pTrialDisplay = result.view.pDisplay;   // 20261102 ZJH 显示包（隐式共享，不拷检查项）
+    m_strTrialStation = m_strStation;          // 20261102 ZJH 跑的是这个工位（世代对上了：派工后没换过工位）
+    emit trialFinished(m_strStation);          // 20261102 ZJH 宿主只排一次刷新，不当场重建
     m_vecLastOutputs = result.outputs;   // 20260927 ZJH ③ P3：「结果」页按节点列这一轮的通信记录
     refreshResultView();                 // 20260925 ZJH B2：「结果」页换上这次的值
     m_pCanvas->applyBriefs(vecNodes);   // 没跑到的节点不在表里，applyBriefs 会把它们置灰——正是「运行到此」该有的样子

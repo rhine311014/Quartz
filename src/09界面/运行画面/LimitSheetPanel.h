@@ -42,6 +42,20 @@ public:
     // 不清的话「撤回本页改动」会把旧配方的原值写进新配方的同名节点（节点设置窗口换型作废快照是同一条理由）
     void resetUndo();
 
+    // ---- 20261102 ZJH P3-3 / P3-4（用户 11-01 现场走查第 10、11 条）----
+    bool hasRowsFor(const QString& strNode) const;   // 表里有没有这个工具的判定项（说明行不算）
+    // 选中这个工具这一项并直接进下限格的编辑（没有下限键 / 只读就退到上限格；两边都改不了只选中）。strSource = 「节点.字段」
+    //（右键的那个结果；表里没有这一项就选这个工具的第一项）。表里没有这个工具 = 假
+    bool focusLimit(const QString& strNode, const QString& strSource);
+    bool editing() const;                            // 有格子正开着输入框（宿主据此推迟刷新：别把正在敲的格子冲掉）
+    // ---- 用例口 ----
+    int currentRow() const;                          // 选中的行（没有 = -1）
+    int currentColumn() const;                       // 选中的列（0 检查项、1 下限、2 实测、3 上限；没有 = -1）
+    QString rowText(int nRow) const;                 // 这一行检查项格的字（越界 = 空）
+    QString cellText(int nRow, int nCol) const;      // 这一格的字（越界 = 空）
+    int fillCount() const { return m_nFills; }       // setRows 换过几回（数刷新次数）
+    QString editHintText() const;                    // 表头下那行「怎么改」的小字（没露 = 空）
+
 signals:
     // 20260925 ZJH 写成功一个键之后发（宿主据此刷新参数页签、别的窗口）；strHint 是给底栏的一句话
     void limitWritten(const QString& strStation, const QString& strNode, const QString& strKey);
@@ -64,6 +78,8 @@ private:
     // 20260925 ZJH 撤回记录：「节点|键」→ 本页第一次改它之前的值。同一个键改了几次，撤回的是最早那个
     QHash<QString, double>  m_mapOriginal;
 
+    int             m_nFills = 0;                    // 20261102 ZJH P3-4：setRows 换过几回（用例数刷新次数）
+    QLabel*         m_pEditHint = nullptr;           // 20261102 ZJH P3-3：表头下一行小字「双击下限 / 上限格子输入，回车生效」（有行且可改才露）
     QLabel*         m_pHead = nullptr;               // 表头：工位 + 数据来源 + 只读原因
     QTableWidget*   m_pTable = nullptr;              // 检查项 | 下限 | 实测 | 上限
     EmptyState*     m_pEmpty = nullptr;              // 20261028 ZJH P3-g：没有可改的判定项时代替表格

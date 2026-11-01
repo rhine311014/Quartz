@@ -4,6 +4,7 @@
 #include "Theme.h"   // 越限的实测用 NG 字色、说明用次要字色
 #include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-g：空状态（20261028 ZJH P3-h：口径收进 ⓘ，InfoTip 也在这里）
+#include "UiMetrics.h"       // 20261102 ZJH P3-3：applyFontRole（表头下那行小字报「辅助」字号）
 
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
@@ -34,6 +35,13 @@ double roundTo(double d, int nDecimals) {
     const double dScale = std::pow(10.0, qBound(0, nDecimals, 10));  // 20261031 ZJH 10 的小数位次方（位数夹在 0 到 10）
     return std::round(d * dScale) / dScale;  // 20261031 ZJH 放大、四舍五入、再缩回
 }
+
+// 20261102 ZJH P3-4：总表用的表格——只多一个「此刻有没有格子开着输入框」（QAbstractItemView::state() 是保护成员，宿主推迟刷新要问它）
+class LimitTable : public QTableWidget {
+public:   // 20261102 ZJH 对总表本身公开
+    using QTableWidget::QTableWidget;   // 20261102 ZJH 构造照原样
+    bool editingNow() const { return state() == QAbstractItemView::EditingState; }   // 20261102 ZJH 输入框开着 = 编辑态
+};
 }
 
 // 20261031 ZJH 建表头、限值总表、空状态与底部按钮行
@@ -52,8 +60,19 @@ LimitSheetPanel::LimitSheetPanel(QWidget* pParent) : QWidget(pParent) {
                                 "不单独存盘：用「保存」或 Ctrl+S。改限之后，生产 SPC 这一项会重新计数。"), this);
     pHeadRow->addWidget(pTip, 0, Qt::AlignTop);       // 20261028 ZJH 贴表头第一行
     pRoot->addLayout(pHeadRow);   // 20261028 ZJH 表头一行摆在表格上面
+    // 20261102 ZJH P3-3（用户 11-01 现场走查第 10 条「要双击格子才能改，界面上没有提示」）：表头下一行小字说怎么改（一行、辅助字号、次要字色；不折行）。
+    // 有行且可改才露（setRows 摆）；口径的长说明仍在表头右端的 ⓘ
+    m_pEditHint = new QLabel(tr("双击下限 / 上限格子输入，回车生效"), this);
+    m_pEditHint->setObjectName(QStringLiteral("limitEditHint"));   // 20261102 ZJH 用例 / 样式按名字找
+    applyFontRole(m_pEditHint, FontRole::Caption);                 // 20261102 ZJH 辅助字号（比表头小一号）
+    // 20261102 ZJH 次要字色跟主题（切主题重套）
+    const auto fnHintColor = [this] { m_pEditHint->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorTextDim.name())); };   // i18n: skip（样式表）
+    fnHintColor();   // 20261102 ZJH 先套一次
+    connect(&Theme::instance(), &Theme::changed, m_pEditHint, fnHintColor);   // 20261102 ZJH 主题一换就重套
+    m_pEditHint->hide();              // 20261102 ZJH 起始没有行：不露
+    pRoot->addWidget(m_pEditHint);    // 20261102 ZJH 摆在表头下、表格上
 
-    m_pTable = new QTableWidget(this);                // 20261031 ZJH 限值总表
+    m_pTable = new LimitTable(this);                  // 20261031 ZJH 限值总表（20261102 ZJH P3-4：能问编辑态的那一种）
     m_pTable->setColumnCount(4);                      // 20261031 ZJH 四列：检查项、下限、实测、上限
     m_pTable->setHorizontalHeaderLabels({tr("检查项"), tr("下限"), tr("实测"), tr("上限")});  // 20261031 ZJH 四列表头
     m_pTable->verticalHeader()->setVisible(false);    // 20261031 ZJH 不要行号列
@@ -66,7 +85,8 @@ LimitSheetPanel::LimitSheetPanel(QWidget* pParent) : QWidget(pParent) {
     pRoot->addWidget(m_pTable, 1);     // 20261031 ZJH 表格吃满剩余高度
     // 20261028 ZJH P3-g（审核 V12）：这个工位还没有可改的判定项时，表格位摆空状态（原来只在表头写一长句、下面一张空表）
     m_pEmpty = new EmptyState(this);   // 20261028 ZJH 空状态（归本面板所有）
-    m_pEmpty->setContent(QString::fromLatin1(icons::kListChecks), tr("还没有可改的判定项"), tr("先在「图像源 · 图集」页对图集「模拟运行」，或让流程跑一轮"));   // 20261028 ZJH 图标 + 标题 + 下一步
+    // 20261028 ZJH 图标 + 标题 + 下一步（20261102 ZJH P3-4：下一步改成「试跑一帧 / 开线」——试跑的检查项也算进来了，图集模拟运行仍认）
+    m_pEmpty->setContent(QString::fromLatin1(icons::kListChecks), tr("还没有可改的判定项"), tr("先点「试跑一帧」，或启动产线跑一轮"));
     m_pTable->hide();   // 20261028 ZJH P3-gi 评审 7：起始还没有行——先摆空状态（同报警面板、图集；setRows 按有没有行换），不先露一张空表
     pRoot->addWidget(m_pEmpty, 1);   // 20261028 ZJH 与表格同一格位（两者只露一个）
 
@@ -97,6 +117,7 @@ LimitSheetPanel::LimitSheetPanel(QWidget* pParent) : QWidget(pParent) {
 
 // 20261031 ZJH 换一批行：重写表头、按有没有行换表格或空状态、重铺并刷撤回按钮
 void LimitSheetPanel::setRows(const QString& strStation, const QVector<LimitSheetRow>& vecRows, const QString& strReadOnlyNote) {
+    ++m_nFills;   // 20261102 ZJH P3-4：换过一回（用例数刷新次数）
     if (strStation != m_strStation) m_mapOriginal.clear();   // 换了工位：撤回记录属于另一个工位，作废
     m_strStation = strStation;  // 20261031 ZJH 记下工位
     m_vecRows = vecRows;        // 20261031 ZJH 记下行
@@ -116,6 +137,7 @@ void LimitSheetPanel::setRows(const QString& strStation, const QVector<LimitShee
     m_pTable->setVisible(!m_vecRows.isEmpty());   // 20261028 ZJH 有行才摆表
     if (m_bReadOnly) strHead += tr("\n只读：%1").arg(strReadOnlyNote);  // 20261031 ZJH 只读：表头第二行写原因
     m_pHead->setText(strHead);                    // 20261031 ZJH 写上表头
+    m_pEditHint->setVisible(!m_vecRows.isEmpty() && !m_bReadOnly);   // 20261102 ZJH P3-3：有行且可改才说怎么改（只读时表头已写原因）
     m_pBtnImageSet->setEnabled(!m_bReadOnly && nImageSet > 0);       // 20261031 ZJH 有图集且可改时才能「全部按图集」
     m_pMargin->setEnabled(!m_bReadOnly && nImageSet > 0);            // 20261031 ZJH 边距框跟着同一条件
     refill();  // 20261031 ZJH 按新行重铺表格
@@ -321,6 +343,62 @@ void LimitSheetPanel::resetUndo() {
     m_mapOriginal.clear();   // 20260925 ZJH P3 复查 R8：换了配方，旧配方的原值一个都不能再写（见头文件）
     refreshRevertButton();   // 20261031 ZJH 撤回按钮跟着刷新
 }
+
+// ---- 20261102 ZJH P3-3 / P3-4 ----
+
+// 20261102 ZJH 表里有没有这个工具的判定项（AI 工具的说明行不算：那一行改不了限）
+bool LimitSheetPanel::hasRowsFor(const QString& strNode) const {
+    // 20261102 ZJH 逐行找这个工具
+    for (const LimitSheetRow& row : m_vecRows) {
+        if (row.strNode == strNode && !row.bSelfJudged) return true;   // 20261102 ZJH 有一项就算
+    }
+    return false;   // 20261102 ZJH 一项都没有
+}
+
+// 20261102 ZJH P3-3：选中这个工具这一项（来源对得上的那行，没有就这个工具的第一行），进下限格编辑（改不了退上限格）
+bool LimitSheetPanel::focusLimit(const QString& strNode, const QString& strSource) {
+    int nRow = -1;   // 20261102 ZJH 要选的行
+    // 20261102 ZJH 逐行找：来源完全对上的优先，否则记下这个工具的第一行
+    for (int i = 0; i < m_vecRows.size(); ++i) {
+        const LimitSheetRow& row = m_vecRows.at(i);                    // 20261102 ZJH 这一行
+        if (row.strNode != strNode || row.bSelfJudged) continue;       // 20261102 ZJH 别的工具 / 说明行：跳过
+        if (row.strSource == strSource) { nRow = i; break; }           // 20261102 ZJH 就是右键的那个结果：选它
+        if (nRow < 0) nRow = i;                                        // 20261102 ZJH 先记下这个工具的第一行（没有对上的就选它）
+    }
+    if (nRow < 0 || nRow >= m_pTable->rowCount()) return false;        // 20261102 ZJH 表里没有这个工具
+    // 20261102 ZJH 先挑下限格：能改就进它；不能改（没有下限键 / 只读）换上限格；两边都改不了只选中检查项格
+    int nCol = kColItem;   // 20261102 ZJH 落到哪一格
+    for (const int c : {kColMin, kColMax}) {   // 20261102 ZJH 先下限后上限
+        const QTableWidgetItem* p = m_pTable->item(nRow, c);   // 20261102 ZJH 这一格
+        if (p && (p->flags() & Qt::ItemIsEditable)) { nCol = c; break; }   // 20261102 ZJH 能改：就它
+    }
+    m_pTable->setFocus();   // 20261102 ZJH 焦点先给表格（排在开输入框之前：之后再抢焦点会让输入框失焦、当场交值收起）
+    m_pTable->setCurrentCell(nRow, nCol);   // 20261102 ZJH 选中这一格
+    m_pTable->scrollToItem(m_pTable->item(nRow, nCol));   // 20261102 ZJH 保证看得见
+    if (nCol != kColItem) m_pTable->editItem(m_pTable->item(nRow, nCol));   // 20261102 ZJH 直接开输入框（敲数回车就生效，同双击）
+    return true;            // 20261102 ZJH 选上了
+}
+
+// 20261102 ZJH 有格子正开着输入框
+bool LimitSheetPanel::editing() const { return static_cast<const LimitTable*>(m_pTable)->editingNow(); }   // 20261102 ZJH 表格是构造里建的 LimitTable
+
+// 20261102 ZJH 用例口：选中的行
+int LimitSheetPanel::currentRow() const { return m_pTable->currentRow(); }
+
+// 20261102 ZJH 用例口：选中的列
+int LimitSheetPanel::currentColumn() const { return m_pTable->currentColumn(); }
+
+// 20261102 ZJH 用例口：这一行检查项格的字
+QString LimitSheetPanel::rowText(int nRow) const { return cellText(nRow, kColItem); }
+
+// 20261102 ZJH 用例口：这一格的字
+QString LimitSheetPanel::cellText(int nRow, int nCol) const {
+    const QTableWidgetItem* p = m_pTable->item(nRow, nCol);   // 20261102 ZJH 这一格（越界为空）
+    return p ? p->text() : QString();                         // 20261102 ZJH 有就交回字
+}
+
+// 20261102 ZJH 用例口：表头下那行小字
+QString LimitSheetPanel::editHintText() const { return m_pEditHint->isHidden() ? QString() : m_pEditHint->text(); }   // 20261102 ZJH 藏着交空
 
 // 20261031 ZJH 按撤回记录的条数改按钮文字与可用性
 void LimitSheetPanel::refreshRevertButton() {

@@ -138,6 +138,9 @@ public:
     void discardDraft();                             // 放弃改动
     const TemplateDraft& draft() const;              // 选中条目的草稿（没有给空草稿）
     QVariantMap displayRoi() const;                  // 图上该画的模型框（草稿里的，否则线上的）
+    // 20261102 ZJH P3-1（用户 11-01 现场走查第 6 条）：选中条目还没有能拿去训练的模型框——没训练过、草稿里也没拖过框。
+    // 这时线上那个框只是插进来时的规格缺省值（现场看到的左上角小红点），train() 也不认它；页面据此直接进拖框态，不在它上面挂手柄
+    bool boxMissing() const;
 
     // ---- 训练 / 回测 / 版本 ----
     bool train();                                    // 训练：造候选、开回测（拒绝时 message 说原因）

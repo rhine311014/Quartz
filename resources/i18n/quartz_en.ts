@@ -29565,10 +29565,6 @@ Connection status appears here after starting</translation>
             <translation>No editable judgement items yet</translation>
         </message>
         <message>
-            <source>先在「图像源 · 图集」页对图集「模拟运行」，或让流程跑一轮</source>
-            <translation>Simulate an image set on the Image source · Image set page first, or let the flow run once</translation>
-        </message>
-        <message>
             <source>全部按图集</source>
             <translation>All from Image Set</translation>
         </message>
@@ -29583,6 +29579,14 @@ Connection status appears here after starting</translation>
         <message>
             <source>双击下限 / 上限直接改，改完立即生效（下一件起）；清空或写「不限」= 放开这一边。不单独存盘：用「保存」或 Ctrl+S。改限之后，生产 SPC 这一项会重新计数。</source>
             <translation>Double-click Min / Max to edit; changes take effect immediately (from the next part). Clear the cell or type "Unlimited" to open that side. Not saved separately: use "Save" or Ctrl+S. After a limit change, production SPC for this item restarts counting.</translation>
+        </message>
+        <message>
+            <source>双击下限 / 上限格子输入，回车生效</source>
+            <translation>Double-click a Min / Max cell to type, Enter applies</translation>
+        </message>
+        <message>
+            <source>先点「试跑一帧」，或启动产线跑一轮</source>
+            <translation>Click "Trial Run" first, or start the line for one cycle</translation>
         </message>
         <message>
             <source>工位「%1」</source>
@@ -34372,6 +34376,14 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>The editor is not connected</translation>
         </message>
         <message>
+            <source>上下限总表按左栏选中的工位「%1」建：先在左栏选「%2」</source>
+            <translation>The limits sheet is built for station "%1" selected on the left: select "%2" there first</translation>
+        </message>
+        <message>
+            <source>「%1」还没有可改的判定项：先点「试跑一帧」，或启动产线跑一轮</source>
+            <translation>"%1" has no limits to set yet: click "Trial Run" first, or start the line for one cycle</translation>
+        </message>
+        <message>
             <source>工位「%1」已不在当前方案里，这一项改不了</source>
             <translation>Station “%1” is no longer in the current solution; this item cannot be changed</translation>
         </message>
@@ -39095,6 +39107,10 @@ Recipe result "%2"</translation>
             <translation>Once the preview strip is placed here, the image and this tool's overlay are drawn here</translation>
         </message>
         <message>
+            <source>去标定</source>
+            <translation>Calibrate</translation>
+        </message>
+        <message>
             <source>还没试跑</source>
             <translation>No trial run yet</translation>
         </message>
@@ -39169,6 +39185,10 @@ Recipe result "%2"</translation>
         <message>
             <source>点左右箭头加减；双击值输入</source>
             <translation>Click the arrows to step; double-click the value to type</translation>
+        </message>
+        <message>
+            <source>设上下限…</source>
+            <translation>Set Limits…</translation>
         </message>
         <message>
             <source>输入路径…</source>
@@ -39309,6 +39329,10 @@ Recipe result "%2"</translation>
         <message>
             <source>选要写进 PLC 的结果</source>
             <translation>Pick the results to write to the PLC</translation>
+        </message>
+        <message>
+            <source>未标定：结果是像素（px）</source>
+            <translation>Not calibrated: results are in pixels (px)</translation>
         </message>
         <message>
             <source>快速信息</source>

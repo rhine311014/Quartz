@@ -348,6 +348,15 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         emit paramCommitted(strStation, strNode, strKey);  // 别的窗口（节点设置、编辑器属性表）跟着刷新
     });
     connect(m_pLimitSheet, &LimitSheetPanel::hintRequested, this, [this](const QString& strText, int nMs) { m_pFooter->showHint(strText, nMs); });  // 20261031 ZJH 总表要提示时转到底栏
+    // 20261102 ZJH P3-4：总表开着时跟着新记录 / 试跑刷新的那一次（单发，scheduleLimitSheetRefresh 排）
+    m_pLimitRefreshTimer = new QTimer(this);
+    m_pLimitRefreshTimer->setSingleShot(true);   // 20261102 ZJH 每次只排一次
+    // 20261102 ZJH 到点：总表藏了不刷（切回来 pageShown 自己重建）；有格子开着输入框就再等一会（不冲掉正在敲的）；否则沿用开表时的产线实测快照重建
+    connect(m_pLimitRefreshTimer, &QTimer::timeout, this, [this] {
+        if (!m_pLimitSheet->isVisible()) return;                                // 20261102 ZJH 期间切走了：不刷
+        if (m_pLimitSheet->editing()) { m_pLimitRefreshTimer->start(300); return; }   // 20261102 ZJH 正在敲：300 ms 后再看（收了就刷）
+        refreshLimitSheet(true);                                                // 20261102 ZJH 刷（同别处改了参数的重建口径）
+    });
 
     // 20260914 ZJH M1-T1（D1）：左栏两态——Run 给工位节点链（只读），Setup 给五步导航
     m_pNav = new SetupNavigator(this);
@@ -2441,6 +2450,14 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
             return;  // 20261031 ZJH 不开
         }
         emit nodeSetupRequested(strStation, strNode);  // 20261031 ZJH 请组合根开这个节点的设置
+    });
+    // 20261102 ZJH P3-3 / P3-4：工作区「设上下限…」直达总表那一项；编辑器试跑完，开着的总表跟着刷新（再接一次不叠：先断开）
+    disconnect(pEditor, &FlowEditController::limitSheetRequested, this, nullptr);   // 20261102 ZJH 断开旧的「设上下限…」
+    disconnect(pEditor, &FlowEditController::trialFinished, this, nullptr);         // 20261102 ZJH 断开旧的「试跑完」
+    connect(pEditor, &FlowEditController::limitSheetRequested, this, &RunWindow::openLimitSheetFor);   // 20261102 ZJH 切页、选中、进下限格
+    // 20261102 ZJH 试跑的是左栏这个工位：排一次刷新（总表没开着就什么都不做）
+    connect(pEditor, &FlowEditController::trialFinished, this, [this](const QString& strStation) {
+        if (strStation == currentStation()) scheduleLimitSheetRefresh();   // 20261102 ZJH 1 秒节流
     });
 
     m_pFlowToolBox = pEditor->toolBoxWidget();         // 20261031 ZJH 工具目录
@@ -4607,6 +4624,8 @@ void RunWindow::setImageSetStats(const QString& strStation, const QVector<ItemSt
 
 // 20260925 ZJH B8：按当前工位重建「④ 判定」总表。行 = 最近一条记录的检查项 ∪ 图集统计里的项（逻辑在 LimitSheet.h）
 void RunWindow::refreshLimitSheet(bool bKeepMeasured) {
+    m_tLimitRefresh.start();                                    // 20261102 ZJH P3-4：记下这一回刷新的时刻（节流从这里算）
+    if (m_pLimitRefreshTimer) m_pLimitRefreshTimer->stop();     // 20261102 ZJH 排着的那一次不用了：这一回已按此刻的数据建
     const QString strStation = currentStation();  // 20261031 ZJH 按当前选中的工位建表
     const vision::StationDef* pDef = m_solution.station(strStation);  // 20261031 ZJH 方案里的这个工位
     if (!pDef) {  // 20261031 ZJH 工位不在方案里
@@ -4616,6 +4635,9 @@ void RunWindow::refreshLimitSheet(bool bKeepMeasured) {
     QVector<abi::CheckItem> vecLatest;   // 最近一条记录的检查项（工位没跑过就是空的）
     const auto it = m_mapLatest.constFind(strStation);  // 20261031 ZJH 这个工位缓存的最近一条
     if (it != m_mapLatest.constEnd() && it->pDisplay) vecLatest = it->pDisplay->items;  // 20261031 ZJH 有显示包就取它的检查项
+    // 20261102 ZJH P3-4（用户 11-01 现场走查第 11 条「刚试跑一帧也说还没有可改的判定项」）：工位在产线上没有最近记录——
+    // 用编辑器最近一次本地试跑的检查项代替（节点名已换成方案名；编辑器不在这个工位 / 没试跑过给空）
+    else if (m_pFlowEditor) vecLatest = m_pFlowEditor->trialCheckItems(strStation);
     // 产线近期实测：SPC 序列**当场拷完**——series() 的指针在 SpcStore 插入新序列时会因扩容悬空
     // 20260925 ZJH P3 复查 R8：bKeepMeasured 时沿用开表那一刻的快照（见头文件）；否则现取并记进快照
     const LineValuesFn fnLine = [this, strStation, bKeepMeasured](const QString& strNode, const QString& strItem) {
@@ -4643,6 +4665,35 @@ void RunWindow::refreshLimitSheet(bool bKeepMeasured) {
         strNote = tr("当前身份没有「修改参数」权限");   // 20261019 ZJH Q14c 评审 B：能力名与能力表一致（同开放参数的被拒提示）
     }
     m_pLimitSheet->setRows(strStation, buildLimitSheet(pDef->flow, m_registry, vecLatest, m_mapImageSetStats.value(strStation), fnLine), strNote);  // 20261031 ZJH 按流程、最近检查项、图集统计与产线实测建行，附只读说明
+}
+
+// 20261102 ZJH P3-4：总表开着时排一次刷新（见头文件：最多 1 秒一次，期间来的合进去）
+void RunWindow::scheduleLimitSheetRefresh() {
+    if (!m_pLimitSheet || !m_pLimitSheet->isVisible()) return;   // 20261102 ZJH 总表没开着：不排（切过去时 pageShown 自己重建）
+    if (m_pLimitRefreshTimer->isActive()) return;                // 20261102 ZJH 已排上：合进那一次
+    // 20261102 ZJH 离上次刷新多久（没刷过按已过了一整个间隔）
+    const qint64 nSince = m_tLimitRefresh.isValid() ? m_tLimitRefresh.elapsed() : static_cast<qint64>(kLimitRefreshMs);
+    // 20261102 ZJH 还差多久满 1 秒（已满就下一轮事件循环刷：不在记录 / 试跑的信号里当场重建）
+    m_pLimitRefreshTimer->start(static_cast<int>(std::clamp<qint64>(kLimitRefreshMs - nSince, 0, kLimitRefreshMs)));
+}
+
+// 20261102 ZJH P3-3：结果页签右键「设上下限…」——切到上下限页、选中这一项、进下限格编辑；没有这一项就在编辑器顶栏说原因
+void RunWindow::openLimitSheetFor(const QString& strStation, const QString& strNode, const QString& strField) {
+    auto* pView = qobject_cast<ToolFlowView*>(m_pFlowToolFlow);   // 20261102 ZJH 上下限页挂在工具流程区的页签里
+    auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar);        // 20261102 ZJH 编辑器顶栏（说原因）
+    if (!pView || !m_bStepPagesInTabs || !pBar) return;           // 20261102 ZJH 没接管编辑器（无头 / 老排法）：没有这条入口
+    if (strStation != currentStation()) {                         // 20261102 ZJH 编辑器与左栏不在同一个工位（不该发生：调机态两边同步）
+        pBar->setHint(tr("上下限总表按左栏选中的工位「%1」建：先在左栏选「%2」").arg(currentStation(), strStation), true);   // 20261102 ZJH 照实说
+        return;   // 20261102 ZJH 不切页
+    }
+    refreshLimitSheet();   // 20261102 ZJH 按此刻的产线记录 / 试跑现建（页藏着也建：先看有没有这一项，再决定切不切页）
+    if (!m_pLimitSheet->hasRowsFor(strNode)) {   // 20261102 ZJH 表里没有这个工具（还没跑过 / 它没有判定限）
+        pBar->setHint(tr("「%1」还没有可改的判定项：先点「试跑一帧」，或启动产线跑一轮").arg(strNode), true);   // 20261102 ZJH 说原因与下一步
+        return;   // 20261102 ZJH 不切页（留在工具流程）
+    }
+    pView->showPage(m_pLimitSheet);   // 20261102 ZJH 切到上下限页（第一次切过来会经 pageShown 再按当前工位建一遍）
+    // 20261102 ZJH 选中这一项（来源「节点.字段」，同 ResultTable::keyOf 的拼法）、进下限格编辑
+    m_pLimitSheet->focusLimit(strNode, strNode + QLatin1Char('.') + strField);
 }
 
 // 20261031 ZJH 给图集面板接上批量运行器，以及取当前工位流程与工位名的两个回调
@@ -5411,6 +5462,8 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
     const bool bNodesKnown = nodesKnown(strStation, latest.pDisplay.get());
     if (bNodesKnown) {  // 20261031 ZJH 节点都认得：写缓存
         m_mapLatest[strStation] = latest;       // 20260904 ZJH 留一份"这个工位最近一条"，切工位回来时 onStationSelected 要用
+        // 20261102 ZJH P3-4（用户 11-01 现场走查第 11 条「开线后停在上下限页不刷新」）：当前工位来了新记录、总表开着——排一次刷新（1 秒节流）
+        if (strStation == currentStation()) scheduleLimitSheetRefresh();
         // 20261021 ZJH Q17-P4：装配节点工作区正看着这个位置工位的图 / 这个装配工位的工步——换上这一条、刷摘要
         // 20261021 ZJH Q17 评审 A-9：只在调机态（生产态节点工作区不上屏）；F21：位置工位的记录只换钉的图，装配工位自己的记录才整板取状态刷摘要
         if (m_bAsmNodeView && m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup) {

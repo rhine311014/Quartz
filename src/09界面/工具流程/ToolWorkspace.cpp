@@ -472,6 +472,12 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     m_pEmptyHint->setObjectName(QStringLiteral("wsEmpty"));   // 20261028 ZJH 用例按名字找
     m_pEmptyHint->setContent(QString::fromLatin1(icons::kEmptySelect), tr("还没选工具"), tr("在左边的工具流程里点一个工具：它的参数、结果与前后连接在这里"));   // 20261028 ZJH 图标 + 标题 + 原来那句说明
     pInfoBodyL->addWidget(m_pEmptyHint);   // 20261028 ZJH 没选工具时只有它（快速信息那时是空的）
+    // 20261102 ZJH P3-2（用户 11-01 现场走查第 9 条「测量只给 px」）：工位没标定、选中的工具有像素结果时，快速信息顶上一条行内提示 +「去标定」。
+    // 放在滚动区里（不撑工作区的最小高度：调机态整窗高度贴着 900），缺省藏（refreshCalibHint 按选中的工具与标定摆）
+    m_pCalibBanner = new InlineBanner(pInfoBody);   // 20261102 ZJH 行内横幅（字自带折行，窄说明栏里不撑宽）
+    m_pCalibBanner->setObjectName(QStringLiteral("wsCalibHint"));   // 20261102 ZJH 用例按名字找
+    m_pCalibBanner->setAction(tr("去标定"), [this] { clickCalib(); });   // 20261102 ZJH 右侧按钮：与用例同一条路
+    pInfoBodyL->addWidget(m_pCalibBanner);   // 20261102 ZJH 摆在快速信息上面（结果说明处的第一行）
     pInfoBodyL->addWidget(m_pInfo);   // 20261028 ZJH 快速信息（选了工具才有字）
     m_pRunEmpty = new EmptyState(pInfoBody);   // 20261028 ZJH 「还没试跑」空状态
     m_pRunEmpty->setObjectName(QStringLiteral("wsRunEmpty"));   // 20261028 ZJH 用例按名字找
@@ -573,7 +579,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     // 20261031 ZJH 结果页签放下时的回调：只认本工具的结果，弹连接至候选
     pDrop->fnDropped = [this](const QString& strNode, const QString& strField, const QPoint& ptGlobal) {
         if (strNode != m_model.strNode) return;   // 20261011 ZJH 只认本工具的结果
-        showTargetMenu(strField, ptGlobal);       // 20261011 ZJH 放下 = 弹出候选（工具 ▸ 参数）
+        showTargetMenu(strField, ptGlobal, false);   // 20261011 ZJH 放下 = 弹出候选（工具 ▸ 参数）；20261102 ZJH 只要连接候选，不带「设上下限…」
     };
     m_pDropZone = pDrop;  // 20261031 ZJH 记下放置区，重建时按模式显隐
     pFoot->addWidget(pDrop, 1);        // 20261031 ZJH 放置区占满底行剩余宽度
@@ -800,6 +806,7 @@ void ToolWorkspace::rebuild() {
         }
     }
     refreshInfo();  // 20261031 ZJH 重拼快速信息与状态栏
+    refreshCalibHint();  // 20261102 ZJH P3-2：「未标定」提示跟着选中的工具（有没有像素结果）
     refreshFollow();     // 20261101 ZJH F2：标题旁「跟随：X」跟着选中的工具
     refreshTeachBar();   // 20261101 ZJH F2：黄条跟着选中的工具（换到别的工具时藏起，宿主随后给新内容）
     // 20261011 ZJH Q2b 评审 C3：横向滚动区的高度按内容（加一条横向滚动条的高）——它们横向不报最小宽，纵向要撑出内容
@@ -1321,18 +1328,23 @@ void ToolWorkspace::showSourceMenu(const QString& strKey, const QPoint& ptGlobal
 }
 
 // 20261031 ZJH 结果页签右键菜单：连接至候选、断开后面读它的参数、开放与收起
-void ToolWorkspace::showTargetMenu(const QString& strField, const QPoint& ptGlobal) {
+// 20261102 ZJH P3-3：菜单内容挪进 fillTargetMenu（用例看的与弹出来的是同一份）；bWithLimits = 带「设上下限…」（放置区弹出的连接候选不带）
+void ToolWorkspace::showTargetMenu(const QString& strField, const QPoint& ptGlobal, bool bWithLimits) {
+    QMenu menu(this);                                          // 20261102 ZJH 栈上建菜单
+    if (!fillTargetMenu(menu, strField, bWithLimits)) return;  // 20261102 ZJH 没东西可弹：不弹
+    menu.exec(ptGlobal);  // 20261015 ZJH 在鼠标处模态弹出，选完或点空白才返回
+}
+
+// 20261102 ZJH P3-3：往菜单里摆结果页签的各项（原 showTargetMenu 的菜单内容原样搬来）；弹不出菜单交回假
+bool ToolWorkspace::fillTargetMenu(QMenu& menu, const QString& strField, bool bWithLimits) {
     if (m_bAsmMode) {   // 20261021 ZJH Q17-P4：主干结构锁定，不出连接菜单（Q17 评审 B-F14：「+」加的结果页签照样能收起，同参数页签）
         const WsResultTab* pRes = findResultTab(m_model, strField);  // 20261031 ZJH 按标识找结果页签
-        if (!pRes || !pRes->bExtra || !pRes->strExposed.isEmpty()) return;  // 20261031 ZJH 不是加号加的或开放了的不能收，不弹
-        QMenu menuA(this);  // 20261031 ZJH 栈上建菜单
+        if (!pRes || !pRes->bExtra || !pRes->strExposed.isEmpty()) return false;  // 20261031 ZJH 不是加号加的或开放了的不能收，不弹
         // 20261031 ZJH 唯一一项：收起这个结果页签
-        menuA.addAction(tr("收起这个页签"), this, [this, strField] { collapseTab(strField, false); });
-        menuA.exec(ptGlobal);  // 20261031 ZJH 弹出菜单
-        return;                // 20261031 ZJH 装配模式到此为止
+        menu.addAction(tr("收起这个页签"), this, [this, strField] { collapseTab(strField, false); });
+        return true;           // 20261031 ZJH 装配模式到此为止
     }
-    if (!m_model.bValid || !m_pRegistry) return;  // 20261031 ZJH 没选工具或没有注册表就没有候选
-    QMenu menu(this);               // 20261031 ZJH 栈上建菜单
+    if (!m_model.bValid || !m_pRegistry) return false;  // 20261031 ZJH 没选工具或没有注册表就没有候选
     QMenu* pTo = menu.addMenu(tr("连接至…"));        // 20261031 ZJH 子菜单：按目标工具分组列候选
     QMap<QString, QMenu*> mapSub;   // 20261011 ZJH 目标工具 → 子菜单
     QStringList lstOrder;           // 20261031 ZJH 目标工具的出现顺序
@@ -1358,6 +1370,12 @@ void ToolWorkspace::showTargetMenu(const QString& strField, const QPoint& ptGlob
         // 20261031 ZJH 断开项，点了让那个参数不再读本结果
         menu.addAction(tr("断开「%1」的「%2」").arg(strNode, trTool(c.strLabel)), this, [this, strNode, strKey, strSelf] { emit disconnectRequested(strNode, strKey, strSelf); });
     }
+    // 20261102 ZJH P3-3（用户 11-01 现场走查第 10 条「判定入口难找」）：数值结果直达上下限总表的这一项（切页、选中、进下限格编辑）
+    const WsResultTab* pLimRes = findResultTab(m_model, strField);   // 20261102 ZJH 这个结果页签
+    if (bWithLimits && pLimRes && !pLimRes->bImage) {                 // 20261102 ZJH 图像结果没有上下限；放置区弹出的连接候选不带
+        menu.addSeparator();   // 20261102 ZJH 与连接 / 断开隔开
+        menu.addAction(tr("设上下限…"), this, [this, strField] { requestLimits(strField); });   // 20261102 ZJH 与用例同一条路
+    }
     addExposeActions(menu, strField, false);   // 20261015 ZJH Q13c-T3：「设为配方结果」/「取消开放」
     for (const WsResultTab& r : m_model.vecResults) {   // 20261021 ZJH Q17-P1：「+」加的（没开放的）能收起
         if (r.tabId() != strField || !r.bExtra || !r.strExposed.isEmpty()) continue;  // 20261031 ZJH 只看这个结果页签，且是加号加的没开放的
@@ -1365,7 +1383,7 @@ void ToolWorkspace::showTargetMenu(const QString& strField, const QPoint& ptGlob
         // 20261031 ZJH 点了收起这个结果页签
         menu.addAction(tr("收起这个页签"), this, [this, strField] { collapseTab(strField, false); });
     }
-    menu.exec(ptGlobal);  // 20261015 ZJH 在鼠标处模态弹出，选完或点空白才返回
+    return true;   // 20261102 ZJH 有菜单可弹
 }
 
 // 20261015 ZJH Q13c-T3：数值页签的右键菜单——只有开放 / 取消开放（改值点 ‹ › 或双击）
@@ -1941,6 +1959,7 @@ void ToolWorkspace::setAssemblyMode(bool bOn) {
     m_bAsmMode = bOn;                // 20261031 ZJH 记下新模式
     if (numberEditing()) m_bRebuildPending = true;   // 20261021 ZJH 正在行内输入：收尾后再重摆（同 setModel）
     else rebuild();                  // 20261031 ZJH 没在输入就当场重摆
+    refreshCalibHint();              // 20261102 ZJH P3-2：装配工步不露「未标定」（推迟重摆时也当场跟上）
 }
 
 // 20261031 ZJH 设置左上返回按钮的文字，空串时藏起来
@@ -2593,6 +2612,54 @@ bool ToolWorkspace::openPlcRows(const QString& strTabId) {
     }
     dlg.exec();      // 20261101 ZJH 真弹（关框就完：改的早已写回）
     return true;     // 20261101 ZJH 已开过
+}
+
+// ---- 20261102 ZJH P3-2：「未标定：结果是像素（px）」行内提示 ----
+
+// 20261102 ZJH 宿主给这个工位标定了没有：变了就重摆（模型没变时 setModel 不重建，提示要自己跟上）
+void ToolWorkspace::setStationCalibrated(bool bCalibrated) {
+    if (m_bStationCalibrated == bCalibrated) return;   // 20261102 ZJH 没变：不动
+    m_bStationCalibrated = bCalibrated;                // 20261102 ZJH 记下
+    refreshCalibHint();                                // 20261102 ZJH 提示跟上
+}
+
+// 20261102 ZJH 按选中的工具与标定摆提示：选了工具、不是装配工步（装配有自己的标定）、工位没标定、露着的结果里有像素单位的才露
+void ToolWorkspace::refreshCalibHint() {
+    const bool bShow = m_model.bValid && !m_bAsmMode && !m_bStationCalibrated && wsHasPixelResult(m_model);   // 20261102 ZJH 四条都满足才露
+    // 20261102 ZJH 露：一行字（警示档）；不露：空字 = 藏起整条（InlineBanner 的约定）。字直接写在 tr 里（抽取认得）
+    m_pCalibBanner->setMessage(InlineBanner::Level::Warn, bShow ? tr("未标定：结果是像素（px）") : QString());
+}
+
+// 20261102 ZJH 用例看：提示露着没有（说明栏收着时也按「该不该露」算：横幅自己没被藏）
+bool ToolWorkspace::calibHintShown() const { return !m_pCalibBanner->isHidden(); }
+
+// 20261102 ZJH 用例看：提示那句话（不露 = 空）
+QString ToolWorkspace::calibHintText() const { return calibHintShown() ? m_pCalibBanner->text() : QString(); }
+
+// 20261102 ZJH P3-3 用例看：结果页签右键菜单里各项的字（与弹出来的同一份：fillTargetMenu）
+QStringList ToolWorkspace::targetMenuTexts(const QString& strField) {
+    QMenu menu;                                      // 20261102 ZJH 不弹，只摆
+    if (!fillTargetMenu(menu, strField, true)) return QStringList();   // 20261102 ZJH 弹不出菜单：空
+    QStringList lst;                                 // 20261102 ZJH 交回的字
+    for (QAction* pAct : menu.actions()) {           // 20261102 ZJH 逐项（子菜单是一项，字是它的标题）
+        if (!pAct->isSeparator()) lst << pAct->text();   // 20261102 ZJH 分隔线不算
+    }
+    return lst;   // 20261102 ZJH 交回
+}
+
+// 20261102 ZJH P3-3 用例口：点「设上下限…」——数值结果页签才有；群组里按成员发
+bool ToolWorkspace::requestLimits(const QString& strField) {
+    const WsResultTab* pRes = findResultTab(m_model, strField);   // 20261102 ZJH 按标识找结果页签
+    if (!m_model.bValid || m_bAsmMode || !pRes || pRes->bImage) return false;   // 20261102 ZJH 没选工具 / 装配模式 / 不在 / 图像结果：没有这一项
+    emit limitsRequested(ownerOrSelf(m_model, pRes->strOwner), pRes->strField);  // 20261102 ZJH 工具（群组里是成员）+ 字段
+    return true;   // 20261102 ZJH 发出去了
+}
+
+// 20261102 ZJH 用例口：点「去标定」——不露时不发（与按钮看不见点不着一致）
+bool ToolWorkspace::clickCalib() {
+    if (!calibHintShown()) return false;   // 20261102 ZJH 提示没露：点不着
+    emit calibRequested();                  // 20261102 ZJH 交宿主（编辑器转运行画面的标定入口：调机态 + 标定权限两道闸）
+    return true;                            // 20261102 ZJH 发出去了
 }
 
 }  // namespace quartz::ui

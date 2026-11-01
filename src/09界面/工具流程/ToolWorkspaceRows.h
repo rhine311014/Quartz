@@ -103,6 +103,7 @@ struct WsResultTab {
     bool bExtra = false;   // 「+」加出来的
     QString strOwner;      // 20261011 ZJH Q2d-T11：群组里这个结果属于哪个成员（空 = 本工具）
     QString strExposed;    // 20261015 ZJH Q13c-T3：开放成配方结果时的名字（空 = 没开放；开放了的一律露成页签）
+    QString strUnit;       // 20261102 ZJH P3-2：字段描述里的单位（abi::FieldDesc::strUnit 原样；没有单位 = 空）——「未标定」提示按它认像素结果
     QString tabId() const { return strOwner.isEmpty() ? strField : strOwner + QLatin1Char('.') + strField; }   // 20261011 ZJH Q2d-T11：同参数页签
 };
 
@@ -173,7 +174,8 @@ inline bool operator==(const WsParamTab& a, const WsParamTab& b) {
 inline bool operator==(const WsResultTab& a, const WsResultTab& b) {
     // 20261031 ZJH 字段、显示名、是否图像、值、是否加号加的、成员与开放名全部相同才相等
     return a.strField == b.strField && a.strLabel == b.strLabel && a.bImage == b.bImage && a.strValue == b.strValue && a.bExtra == b.bExtra
-        && a.strOwner == b.strOwner && a.strExposed == b.strExposed;   // 20261015 ZJH Q13c-T3：同参数页签
+        && a.strOwner == b.strOwner && a.strExposed == b.strExposed   // 20261015 ZJH Q13c-T3：同参数页签
+        && a.strUnit == b.strUnit;                                    // 20261102 ZJH P3-2：单位也算
 }
 // 20261031 ZJH 卡片逐字段相等
 inline bool operator==(const WsCard& a, const WsCard& b) {
@@ -200,6 +202,10 @@ QString wsTierName(abi::ParamTier eTier);
 WsScope wsScopeOf(const QString& strType, const WsParamTab& tab);
 // 20261024 ZJH P2-a5：不分层的方案（老的单文件方案：一份文件就是全部）不标——把每个页签清成不标
 void clearWsScopes(WsModel& model);
+
+// 20261102 ZJH P3-2：工作区露着的结果里有没有像素单位的。口径 = 字段描述的单位（abi::FieldDesc::strUnit，插件统一写「px」；面积类写「px²」也算）；
+// 图像结果不算（没有单位）
+bool wsHasPixelResult(const WsModel& model);
 
 // 20261011 ZJH 出工作区模型。flowEff = 草稿拓扑 + 方案参数；lstExtra* = 「+」加过的（会话内）；fnValue(「节点.字段」) 给上次的值文字（空 = 没有）。
 // 20261021 ZJH Q17-P1：节点附加键 wsTabs 里存的页签（取舍 D-b）与 lstExtra* 合起来算（存的在前）

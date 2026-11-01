@@ -38,6 +38,7 @@ namespace quartz::ui {
 class PlcRowsDialog;  // 20261101 ZJH P2-3：输出分配表对话框（开表格的用例钩子的参数）
 class EmptyState;     // 20261028 ZJH P3-g：空状态
 class RegionHeader;   // 20261028 ZJH P3-i：区块标题条
+class InlineBanner;   // 20261102 ZJH P3-2：「未标定」行内提示
 }
 
 namespace quartz::vision {
@@ -150,6 +151,15 @@ public:
     bool commitPlcRows(const QString& strTabId, const QVector<abi::PlcRowSpec>& vecRows);   // 用例口：表格交值（与对话框交值同一条路：写回 rows）
     bool openPlcRows(const QString& strTabId = QStringLiteral("rows"));   // 用例口：点分配表格打开表格编辑（与点按钮同一条路）
     void setPlcRowsDialogHook(std::function<void(PlcRowsDialog&)> fn) { m_fnRowsHook = std::move(fn); }   // 用例注入：开表格时不 exec、交给它操作（空 = 真弹）
+    // ---- 20261102 ZJH P3-2（用户 11-01 现场走查第 9 条「测量只给 px」）：工位没标定、选中的工具有像素单位的结果时，
+    // 快速信息页顶上一条行内提示「未标定：结果是像素（px）」+「去标定」（不弹窗）----
+    void setStationCalibrated(bool bCalibrated);                     // 宿主给：这个工位标定了没有（变了就重摆提示；缺省按标定过，不露）
+    bool calibHintShown() const;                                     // 用例看：提示露着没有
+    QString calibHintText() const;                                   // 用例看：提示那句话（不露 = 空）
+    bool clickCalib();                                               // 用例口：点「去标定」（不露 = 假；与用户点同一条路）
+    // ---- 20261102 ZJH P3-3（用户 11-01 现场走查第 10 条「判定入口难找」）：结果页签右键「设上下限…」----
+    QStringList targetMenuTexts(const QString& strField);            // 用例看：结果页签右键菜单里各项的字（子菜单写标题、分隔线不算；弹不出菜单 = 空）
+    bool requestLimits(const QString& strField);                     // 用例口：点「设上下限…」（不是数值结果页签 = 假；与菜单项同一条路）
     RegionHeader* regionHeader() const { return m_pHeader; }         // 20261028 ZJH P3-i：顶上的「工具面板」区块标题条（用例看）
     EmptyState* runEmptyState() const { return m_pRunEmpty; }        // 20261028 ZJH P3-g：「还没试跑」空状态（用例看）
     EmptyState* emptyState() const { return m_pEmptyHint; }          // 20261028 ZJH P3-g：「还没选工具」空状态（用例看）
@@ -184,6 +194,8 @@ signals:
     void fixtureSourceChosen(const QString& strNode, const QString& strKey, const QString& strSrc);   // 20261101 ZJH F2：位置修正来源下拉选了一项（键 nodeA / nodeB）
     void plcChannelChosen(const QString& strNode, const QString& strChannel);   // 20261101 ZJH P2-1：PLC 读 / 写的通道下拉选了一个（编辑器写 channel，一步撤销）
     void plcChannelCreateRequested(const QString& strNode);                     // 20261101 ZJH P2-2：通道下拉最后一项「新建 PLC 通道…」（编辑器开对话框、写 comm 段并选进来，一步撤销）
+    void calibRequested();                                                      // 20261102 ZJH P3-2：点了「未标定」提示上的「去标定」（编辑器转运行画面的标定入口）
+    void limitsRequested(const QString& strNode, const QString& strField);      // 20261102 ZJH P3-3：结果页签右键「设上下限…」（strNode = 工具，群组里是成员；编辑器转运行画面开上下限页）
 
 protected:
     void paintEvent(QPaintEvent* pEvent) override;   // 卡片与页签之间的弧线箭头（画在行与行之间的空隙里）
@@ -206,7 +218,9 @@ private:
     void showPlcChannelMenu(const QString& strTabId, const QPoint& ptGlobal);   // 20261101 ZJH P2-1：通道格点一下弹的候选
     void refreshTeachBar();                                               // 20261101 ZJH F2：按 m_teach 摆黄条
     void refreshFollow();                                                 // 20261101 ZJH F2：按模型摆标题旁的「跟随：X」
-    void showTargetMenu(const QString& strField, const QPoint& ptGlobal);  // 结果页签右键菜单 / 放置区弹出
+    // 结果页签右键菜单 / 放置区弹出（20261102 ZJH P3-3：bWithLimits = 带「设上下限…」，放置区弹出的连接候选传假）
+    void showTargetMenu(const QString& strField, const QPoint& ptGlobal, bool bWithLimits = true);
+    bool fillTargetMenu(QMenu& menu, const QString& strField, bool bWithLimits);   // 20261102 ZJH P3-3：摆菜单的各项（弹出与用例看同一份；弹不出 = 假）
     void showTriggerInMenu(const QPoint& ptGlobal);                       // 输入触发「+」与断开
     void showTriggerOutMenu(const QPoint& ptGlobal);                      // 输出触发：连接至与断开（条件工具 = 「条件」支）
     void showBranchMenu(bool bElse, const QPoint& ptGlobal);              // 20261011 ZJH Q2d：条件工具的分支页签菜单（连到谁 / 断开）
@@ -289,6 +303,10 @@ private:
     QStringList m_lstPlcChannels;                         // 方案 comm 段里能读写寄存器的通道（宿主给）
     QStringList m_lstSendChannels;                        // 20261101 ZJH P2 追加：方案 comm 段里能发报文的通道（文本 / ASCII，宿主给）
     std::function<void(PlcRowsDialog&)> m_fnRowsHook;     // 用例注入：开表格时交给它（空 = 真弹）
+    // ---- 20261102 ZJH P3-2 ----
+    bool m_bStationCalibrated = true;         // 宿主给的「这个工位标定了」（缺省真：没接宿主的工作区不露提示）
+    InlineBanner* m_pCalibBanner = nullptr;   // 快速信息页顶上的「未标定」行内提示（缺省藏）
+    void refreshCalibHint();                  // 按选中的工具与标定摆提示
     bool tunedNow(const WsParamTab& t) const;       // 这个页签此刻该不该亮
     void applyTunedMarks();                         // 按高亮表给页签本体贴 / 摘属性 tuned
 };

@@ -1130,7 +1130,9 @@ void TemplatePage::applyTool() {
         if (m_strRoiKey == pE->key() && pView->roiEditing()) break;   // 20261011 ZJH 手柄已挂在这一条上：不重挂（会丢掉正在拖的状态）
         endRoiUi();            // 20261031 ZJH 收起旧的手柄 / 拖框
         const QVariantMap roi = m_pCtl->displayRoi();                 // 20261031 ZJH 该画的框：草稿里的，否则线上的
-        if (roi.isEmpty()) {                     // 20261031 ZJH 还没有框
+        // 20261102 ZJH P3-1（用户 11-01 现场走查第 6 条）：没训练过、草稿里也没拖过框——线上那个只是规格缺省值（左上角小红点），
+        // 训练也不认它：同「还没有框」直接进拖框态，等同自动点了「重新框」
+        if (roi.isEmpty() || m_pCtl->boxMissing()) {   // 20261031 ZJH 还没有框（20261102 ZJH 或只有缺省框）
             pView->beginRoiDraw(roiShapeOf());   // 20261011 ZJH 还没有框：直接拖一个
             m_strRoiKey = pE->key() + QStringLiteral("#draw");        // 20261031 ZJH 记成画框态（键带「#draw」后缀）
         } else {  // 20261031 ZJH 有框：挂手柄编辑
@@ -1163,7 +1165,8 @@ bool TemplatePage::cancelRoiDrawForUndo() {
     HalconView* pView = m_pStrip->view();  // 20261031 ZJH 本页的大图视图
     // 20261025 ZJH 没在画（手柄挂着时改动停住就进了草稿，那一步撤销栈里有）、或一个框都没有（没框时框工具本来就是画框态，
     // 退了也会马上重进——再按撤销永远落不到栈上）：不归这里
-    if (!pView->roiDrawing() || !m_pCtl || m_pCtl->displayRoi().isEmpty()) return false;
+    // 20261102 ZJH P3-1：只有缺省框（没训练、草稿没框）同「一个框都没有」——框工具在它上面本来就是画框态，不归这里
+    if (!pView->roiDrawing() || !m_pCtl || m_pCtl->displayRoi().isEmpty() || m_pCtl->boxMissing()) return false;
     pView->cancelRoiDraw();                   // 20261025 ZJH 还没拖出来：退出画框态（什么都没改）
     m_strRoiKey.clear();                      // 20261025 ZJH 手柄要重挂
     applyTool();                              // 20261025 ZJH 手柄按草稿 / 线上那份重挂

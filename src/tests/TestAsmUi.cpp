@@ -6957,6 +6957,81 @@ int scenarioTplUndo() {
     return g_nFails;
 }
 
+// 20261102 ZJH P3-1 场景 tplnewbox（用户 11-01 现场走查第 6 条「新模板拖框没反应」）：模板页选中没训练过的形状匹配（模型框还是插进来时的规格缺省值，
+// 现场看到的就是左上角那个小红点）、工具是模型框——视图当场就在拖框态（不用先点「重新框」，也不在缺省框上挂手柄）；
+// 这时撤销不被「退出画框态」吞掉（没有框可回）；拖出一个框后进草稿、挂手柄；训练过的条目照旧挂手柄、不进拖框态；「重新框」照旧在
+int scenarioTplNewBox() {
+    auto* pRig = new AsmUiRig();   // 20261102 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");   // 20261102 ZJH 台架搭成
+    if (!pRig->bOk) return 1;         // 20261102 ZJH 台架没搭成：做不下去
+    pRig->selectStation(kPlain);      // 20261102 ZJH 检测工位
+    pRig->enterSetup();               // 20261102 ZJH 调机态
+    QString strWhy;                   // 20261102 ZJH 插入 / 写参数失败的原因
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261102 ZJH 图像源
+    const QString strNew = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);     // 20261102 ZJH 新插的：没训练、模型框是缺省值
+    const QString strOld = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy, true);   // 20261102 ZJH 并列一个：下面做成训练过的样子
+    pump(200);   // 20261102 ZJH 同步进方案
+    expect(!strNew.isEmpty() && !strOld.isEmpty(), "two shape matches inserted", strWhy);   // 20261102 ZJH 两个都插进来了
+    if (strNew.isEmpty() || strOld.isEmpty()) return 1;   // 20261102 ZJH 没插进来：做不下去
+    const QString strRel = QStringLiteral("assets/%1/%2.ref.png").arg(kPlain, strOld);   // 20261102 ZJH 训练过那一条的参考图（相对 recipes）
+    const QString strAbs = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel;   // 20261102 ZJH 绝对路径
+    QDir().mkpath(QFileInfo(strAbs).absolutePath());   // 20261102 ZJH 建资产目录
+    tplGrayImage(50).WriteImage("png", 0, strAbs.toStdString().c_str());   // 20261102 ZJH 写参考图（有参考图 = 训练过）
+    expect(pRig->sol.setParam(kPlain, strOld, QStringLiteral("refImage"), strRel, pRig->registry, &strWhy), "refImage set on the trained one", strWhy);   // 20261102 ZJH 参考图进方案
+    const QVariantMap roiOld{{QStringLiteral("r1"), 100.0}, {QStringLiteral("c1"), 100.0}, {QStringLiteral("r2"), 300.0}, {QStringLiteral("c2"), 400.0}};   // 20261102 ZJH 训练过那一条的模型框
+    expect(pRig->sol.setParam(kPlain, strOld, QStringLiteral("modelRoi"), roiOld, pRig->registry, &strWhy), "modelRoi set on the trained one", strWhy);   // 20261102 ZJH 模型框进方案
+    TemplatePageHooks h;   // 20261102 ZJH 钩子同 tplundo（评估器换假的、没有生产图）
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };   // 20261102 ZJH 没有生产图
+    // 20261102 ZJH 当前帧：灰度 80 的一张
+    h.fnCurrentFrame = [](const QString&) {
+        auto p = std::make_shared<quartz::abi::Frame>();   // 20261102 ZJH 一帧
+        p->hoImage = tplGrayImage(80);                      // 20261102 ZJH 灰度 80
+        return p;                                           // 20261102 ZJH 交回
+    };
+    h.fnPermitEdit = [] { return true; };                      // 20261102 ZJH 有权限
+    h.fnUser = [] { return QStringLiteral("uichild"); };       // 20261102 ZJH 操作人
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };   // 20261102 ZJH 假评估器
+    h.strRecipesDir = quartz::foundation::Paths::recipes();   // 20261102 ZJH recipes 目录（临时根下）
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261102 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);                                    // 20261102 ZJH 窗口收下当子部件
+    pRig->pWin->setTemplatePage(pPage);   // 20261102 ZJH 挂进运行画面
+    pump(150);                            // 20261102 ZJH 摆好
+    QPushButton* pBtnTpl = topButton(pRig->pWin.get(), QStringLiteral("模板制作"));   // 20261102 ZJH 顶栏「模板制作」
+    expect(pBtnTpl != nullptr, "template segment found");   // 20261102 ZJH 找到了
+    if (!pBtnTpl) return 1;                                  // 20261102 ZJH 没有就做不下去
+    pBtnTpl->click();   // 20261102 ZJH 切到模板制作页
+    pump(300);          // 20261102 ZJH 页面露面
+    HalconView* pView = pPage->strip()->view();   // 20261102 ZJH 本页的大图视图
+    // 20261102 ZJH ① 选中没训练的那一条、工具是模型框：当场就是拖框态
+    expect(pPage->focusEntry(kPlain, strNew, TplTool::Box), "untrained entry focused with the box tool");
+    expect(pumpUntil([&] { return pCtl->image().IsInitialized(); }, 10000), "untrained entry has an image");   // 20261102 ZJH 有图才进图上编辑
+    pump(200);   // 20261102 ZJH 图上编辑跟上
+    expect(!pCtl->displayRoi().isEmpty(), "the untrained entry still carries the default box (the small red dot in the corner)");   // 20261102 ZJH 前提：缺省框在
+    expect(pView->roiDrawing(), "untrained entry: dragging on the image draws the box straight away (no need to press redraw first)");   // 20261102 ZJH 本条的要害
+    expect(pPage->statusShown().contains(QStringLiteral("拖出模型框")), "the status line says drag a box, matching what the view does", pPage->statusShown());   // 20261102 ZJH 提示与行为一致
+    // 20261102 ZJH 撤销先问页面：没有框可回，「退出画框态」不吞这一下（退了也会马上重进，撤销永远落不到栈上）
+    expect(!pPage->cancelRoiDrawForUndo() && pView->roiDrawing(), "undo is not swallowed by leaving the drawing mode when there is no box to fall back to");
+    // 20261102 ZJH 「重新框」照旧在、可点
+    bool bRedraw = false;   // 20261102 ZJH 找没找到可点的「重新框」
+    for (QPushButton* p : pPage->findChildren<QPushButton*>()) bRedraw = bRedraw || (p->text() == QStringLiteral("重新框") && p->isEnabled());   // 20261102 ZJH 按字找
+    expect(bRedraw, "the redraw button is still there and enabled");   // 20261102 ZJH 「重新框」按钮保留
+    // 20261102 ZJH ② 拖出一个框（视图发 roiDrawn，与松手同一条路）：进草稿、退出拖框态挂手柄
+    emit pView->roiDrawn(QVariantMap{{QStringLiteral("r1"), 20.0}, {QStringLiteral("c1"), 20.0}, {QStringLiteral("r2"), 50.0}, {QStringLiteral("c2"), 60.0}});
+    pump(200);   // 20261102 ZJH 进草稿、重挂手柄
+    expect(pCtl->draft().bRoi && !pView->roiDrawing(), "after dragging a box it is in the draft and gets handles instead of the drawing mode");   // 20261102 ZJH 拖完就有框
+    // 20261102 ZJH ③ 训练过的条目：照旧挂手柄，不进拖框态
+    expect(pPage->focusEntry(kPlain, strOld, TplTool::Box), "trained entry focused with the box tool");
+    // 20261102 ZJH 等它的图（选中换成这一条）
+    expect(pumpUntil([&] { return pCtl->image().IsInitialized() && pCtl->current() && pCtl->current()->strNode == strOld; }, 10000), "trained entry has an image");
+    pump(200);   // 20261102 ZJH 图上编辑跟上
+    expect(!pView->roiDrawing(), "a trained entry keeps its box with handles, no drawing mode");   // 20261102 ZJH 有框的照旧
+    // 20261102 ZJH ④ 回到没训练的那一条：草稿里已有框 → 挂手柄（不是又进拖框态）
+    expect(pPage->focusEntry(kPlain, strNew, TplTool::Box), "back on the untrained entry");
+    pump(300);   // 20261102 ZJH 图上编辑跟上
+    expect(pCtl->draft().bRoi && !pView->roiDrawing(), "an untrained entry whose draft already has a box gets handles");   // 20261102 ZJH 草稿里的框算数
+    return g_nFails;   // 20261102 ZJH 失败数（0 = 全过）
+}
+
 // 20261025 ZJH P2-b4c 场景 nsundo（设计「b4c 细则」）：老节点设置窗口调机态开窗到关窗是一步——开着时撤销被拒（窗口里还能「取消」）、
 // 窗口自己的写入当场认下（别处核对不清栈）；关窗登记一步（连同被原地覆盖的参考图），撤销参数与文件逐字节回去、重做回来；
 // 开窗什么都不改：不压；期间别处登记了一步：这一次开窗不登记
@@ -10051,6 +10126,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("acqimport")) nRc = scenarioAcqImport();         // 20261014 ZJH Q10c-T4
     else if (strScenario == QStringLiteral("deviceundo")) nRc = scenarioDeviceUndo();       // 20261025 ZJH P2-b3a
     else if (strScenario == QStringLiteral("tplundo")) nRc = scenarioTplUndo();             // 20261025 ZJH P2-b4b2
+    else if (strScenario == QStringLiteral("tplnewbox")) nRc = scenarioTplNewBox();         // 20261102 ZJH P3-1 没训练的模板直接拖就能画
     else if (strScenario == QStringLiteral("nsundo")) nRc = scenarioNsUndo();               // 20261025 ZJH P2-b4c
     else if (strScenario == QStringLiteral("asmundo")) nRc = scenarioAsmUndo();             // 20261025 ZJH P2-b5a
     else if (strScenario == QStringLiteral("wizundo")) nRc = scenarioWizUndo();             // 20261025 ZJH P2-b5a
@@ -10537,6 +10613,15 @@ TEST_CASE("P2-b4b2 template page undo: a drawn box is one step and undo moves th
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tplundo")));
+}
+
+// 20261102 ZJH P3-1（用户 11-01 现场走查第 6 条）：没训练的模板选中后直接拖就能画
+TEST_CASE("P3-1 template page: an untrained entry with the default model box starts in the drag-a-box mode, undo is not swallowed, a trained entry keeps its handles") {
+    QString strOut;   // 20261102 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplnewbox"), &strOut);   // 20261102 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261102 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS tplnewbox")));   // 20261102 ZJH 结论行
 }
 
 TEST_CASE("Q11a-T5 wizard cyclic motion: word channels only, the map box shows defaults, edits go into the draft, overlap blocks step 1, the map survives switching, generation and a later edit reach the solution") {

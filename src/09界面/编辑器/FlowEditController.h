@@ -177,6 +177,9 @@ public:
     // 从编辑器打开设置窗口时，用户看着的就是这一帧，窗口该拿同一张图开工，而不是自己再去要一帧。只读访问器，
     // 不改任何状态；帧本身是 shared_ptr，取出来的这一份会把池块多钉住一会儿（设置窗口拿去深拷贝后即释放）
     abi::FramePtr previewFrame() const;
+    // 20261102 ZJH P3-4（用户 11-01 现场走查第 11 条「上下限页不认试跑」）：这个工位最近一次本地试跑的检查项（节点名与来源已换成方案名）。
+    // 编辑器此刻不在这个工位、或换工位后还没试跑过：空。运行画面的上下限总表在工位没有产线记录时用它代替
+    QVector<abi::CheckItem> trialCheckItems(const QString& strStation) const;
 
     // 20260919 ZJH 用户 09-19：替节点设置窗口把**当前工位**的草稿应用掉（它撞上「尚未应用到运行」时一键调这个）。
     // 工位对不上返回假并把原因写进 pErr——不替用户应用他没在看的那个工位的草稿
@@ -425,6 +428,11 @@ signals:
     void templatePageRequested(const QString& strStation, const QString& strNode, int nTool);
     // 20261027 ZJH P2-h4：工作区点了「更多设置…」——宿主过闸后开节点设置窗口（只在窗口里有的那几页）
     void advancedSetupRequested(const QString& strStation, const QString& strNode);
+    // 20261102 ZJH P3-3（用户 11-01 现场走查第 10 条「判定入口难找」）：工作区结果页签右键「设上下限…」——宿主切到上下限页、选中这一项、进下限格编辑。
+    // strNode 是方案名（草稿名已换掉），strField = 结果字段
+    void limitSheetRequested(const QString& strStation, const QString& strNode, const QString& strField);
+    // 20261102 ZJH P3-4（第 11 条「上下限页不认试跑」）：本地试跑跑完、结果画上了（有显示包才发）——宿主开着的上下限总表据此刷新
+    void trialFinished(const QString& strStation);
     void topologyApplied(const QString& strStation);                                              // 20260907 ZJH replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）
     // 20260930 ZJH 原来这里还有 nodeSetupRequested(工位, 节点, 动作, 键)：属性面板的训练 / 编辑掩模 / 编辑负区域与
     // 双击画布卡片都喊它去开节点设置窗口。用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」之后
@@ -584,6 +592,8 @@ private:
     FlowListView*  m_pFlowList = nullptr;   // 20260914 ZJH M1-T7c：左栏下半的向导视图（拓扑序列表，与画布双向同步选中）；20260930 ZJH 部件交出去后改住右栏页签「流程」
     QSplitter*     m_pLeftSplit = nullptr;  // 20260930 ZJH 独立窗口版面的左栏 { 工具箱 | 流程清单 }；留成员是为了 setPanelsDetached(false) 能把清单放回来
     QVector<vision::NodeBrief> m_vecLastBriefs;   // 20260914 ZJH M1-T7c：最近一次喂给画布的结果，模型变了重摆列表时结果列不清空
+    std::shared_ptr<const vision::DisplayPack> m_pTrialDisplay;   // 20261102 ZJH P3-4：最近一次本地试跑的显示包（检查项按草稿名；换工位清掉）
+    QString m_strTrialStation;                                    // 20261102 ZJH P3-4：那一次试跑的是哪个工位
     FlowCanvas*    m_pCanvas   = nullptr;         // 20261031 ZJH 节点画布
     PreviewStrip*  m_pPreview  = nullptr;   // 20261031 ZJH 预览条（大图）
     PropertyPanel* m_pProps    = nullptr;   // 20260907 ZJH 可编辑模式：**不调** setReadOnly(true)（缺省即可编辑），编辑器就是改配方的地方
@@ -674,6 +684,7 @@ private:
     bool ensurePanelOn(const QString& strNode);   // 训练区要的「当前节点」= 属性面板承载的那个（取舍 D-c）：没对上就让面板换过去；节点不在方案 = 假（已报原因）
     void hintCorrection(const QString& strNode, const QString& strKey, const QVariant& requested);   // 写成之后方案里的值与要写的不同（被钳了）：顶栏说改成了多少
     void refreshWorkspace();                  // 20261011 ZJH Q2b-T5：按此刻的选中、草稿、方案参数、上次结果重给工作区
+    void refreshWorkspaceCalib();             // 20261102 ZJH P3-2：工作区「未标定」提示按这个工位此刻标没标定（refreshWorkspace / refreshParams 都调）
     QLabel* m_pSourcePage = nullptr;          // 20261011 ZJH Q2b-T6：工具流程面板的「图像源」页（只读）
     QWidget* m_pSourceHost = nullptr;         // 20261021 ZJH Q17-P3：「图像源」页本身（容器：上说明、下宿主挂的图集）
     bool m_bPreviewPinned = false;            // 20261021 ZJH Q17-P4：预览条钉着宿主给的图

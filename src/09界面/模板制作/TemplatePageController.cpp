@@ -809,6 +809,15 @@ QVariantMap TemplatePageController::displayRoi() const {
     return m_onlineModel.value(bGeo ? keys.strRoiKeyAlt : keys.strRoiKey).toMap();                // 20261031 ZJH 按方式取线上的框
 }
 
+// 20261102 ZJH P3-1：还没有能拿去训练的模型框——口径与 train() 那一道「没训练过又没拖模型框」完全一致（两处说的是同一件事）
+bool TemplatePageController::boxMissing() const {
+    const TemplateEntry* pE = current();   // 20261102 ZJH 选中的条目
+    // 20261102 ZJH 没选中、或不是要模型框的那两类（训练集 / 交付包没有模型框）：谈不上缺框
+    if (!pE || (pE->eKind != TrainKind::Template && pE->eKind != TrainKind::BvSlot)) return false;
+    if (draft().bRoi) return false;          // 20261102 ZJH 草稿里拖过框：有框（挂手柄微调）
+    return !isTrained(m_onlineModel);        // 20261102 ZJH 线上没训练过：线上那个框只是缺省值，算没有；训练过的照旧挂手柄
+}
+
 // ---------------------------------------------------------------- 训练 / 回测 / 版本
 
 // 20261011 ZJH 用户可见的忙 = 有在途（或排着的）训练 / 撤回；作业只是在评估当前图不算——训练 / 撤回排在它后面

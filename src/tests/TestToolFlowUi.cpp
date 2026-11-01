@@ -5042,6 +5042,51 @@ int scenarioSendChannel(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;   // 20261101 ZJH 子进程按它退出（expect 只计数）
 }
 
+// ============================================================================
+// 20261102 ZJH P3-2 场景 calibhint（用户 11-01 现场走查第 9 条「测量只给 px」）：夹具缺省流程（卡尺的结果是 px）、工位没标定——
+//   ① 选中卡尺：快速信息页顶上一条「未标定：结果是像素（px）」+「去标定」，点了经编辑器走标定入口（钩子收到这个工位）；
+//   ② 选中判定（没有像素结果）：不露；③ 方案里给工位写上标定文件（同组合根标定向导完成后 refreshParams）：卡尺也不露了
+// ============================================================================
+int scenarioCalibHint(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261102 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");   // 20261102 ZJH 夹具缺省流程：图像源 → 形状匹配 → 位置修正 → {卡尺, 斑点} → 判定
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261102 ZJH 被测编辑器
+    auto* pWs = qobject_cast<ToolWorkspace*>(pEd->workspaceWidget());      // 20261102 ZJH 工具面板
+    expect(pWs != nullptr, "workspace found");                              // 20261102 ZJH 工具面板在
+    if (!pWs) return 1;                                                     // 20261102 ZJH 没有就测不下去
+    auto* pCalibAsked = new QString();   // 20261102 ZJH 「去标定」带出的工位（故意不释放）
+    SourceCameraHooks hooks;             // 20261102 ZJH 只接「去标定」（同组合根：走运行画面的标定入口）
+    hooks.fnOpenCalib = [pCalibAsked](const QString& strSt) { *pCalibAsked = strSt; };   // 20261102 ZJH 记下工位
+    pEd->setSourceCameraHooks(hooks);   // 20261102 ZJH 交给编辑器
+    pWs->resize(1100, 700);   // 20261102 ZJH 工具面板露面（提示在快速信息页里）
+    pWs->show();              // 20261102 ZJH 露面
+    pump(100);                // 20261102 ZJH 摆好
+    // 20261102 ZJH ① 卡尺：结果是 px、工位没标定
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));   // 20261102 ZJH 选中卡尺
+    pump(100);                                                          // 20261102 ZJH 工作区跟上
+    expect(pWs->calibHintShown(), "uncalibrated station: the caliper (px results) shows the hint");   // 20261102 ZJH 露提示
+    // 20261102 ZJH 那句话说的是像素
+    expect(pWs->calibHintText().contains(QStringLiteral("未标定")) && pWs->calibHintText().contains(QStringLiteral("px")), "the hint says the results are in pixels",
+           pWs->calibHintText());
+    // 20261102 ZJH 「去标定」经编辑器走标定入口、带的是这个工位
+    expect(pWs->clickCalib() && *pCalibAsked == QString::fromLatin1(kSt), "the calibrate button asks for this station's calibration through the editor", *pCalibAsked);
+    // 20261102 ZJH ② 判定：没有像素结果
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));   // 20261102 ZJH 选中判定
+    pump(100);                                                          // 20261102 ZJH 工作区跟上
+    expect(!pWs->calibHintShown() && !pWs->clickCalib(), "a judge has no pixel results: no hint");   // 20261102 ZJH 不露、点不着
+    // 20261102 ZJH ③ 工位标定了：卡尺也不露
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));   // 20261102 ZJH 选回卡尺
+    pump(100);                                                          // 20261102 ZJH 工作区跟上
+    expect(pWs->calibHintShown(), "back on the caliper: the hint again");   // 20261102 ZJH 又露
+    QString strWhy;   // 20261102 ZJH 写标定路径失败的原因
+    // 20261102 ZJH 方案里给工位写上标定文件（同标定向导保存后的那一步）
+    expect(pRig->sol.setStationCalibration(QString::fromLatin1(kSt), QStringLiteral("calib/S1.json"), &strWhy), "station calibration written", strWhy);
+    pEd->refreshParams();   // 20261102 ZJH 同组合根：标定向导写完方案后叫它
+    pump(100);              // 20261102 ZJH 工作区跟上
+    expect(!pWs->calibHintShown(), "calibrated station: no hint on the caliper");   // 20261102 ZJH 标定过不露
+    return g_nFails == 0 ? 0 : 1;   // 20261102 ZJH 子进程按它退出（expect 只计数）
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -5102,6 +5147,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("plcrows")) nRc = scenarioPlcRows(strRoot);             // 20261101 ZJH P2-3 输出分配表摘要与表格编辑
     else if (strScenario == QStringLiteral("plctrial")) nRc = scenarioPlcTrial(strRoot);           // 20261101 ZJH P2-4 试跑报错带去处
     else if (strScenario == QStringLiteral("sendchannel")) nRc = scenarioSendChannel(strRoot);     // 20261101 ZJH P2 追加：发送结果的通道下拉
+    else if (strScenario == QStringLiteral("calibhint")) nRc = scenarioCalibHint(strRoot);         // 20261102 ZJH P3-2 未标定时说清是像素、给去标定入口
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -5406,4 +5452,13 @@ TEST_CASE("P2-5 send result channel: the channel tab is a dropdown of text / asc
     INFO(strOut.toStdString());   // 20261101 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261101 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS sendchannel")));   // 20261101 ZJH 结论行
+}
+
+// 20261102 ZJH P3-2（用户 11-01 现场走查第 9 条「测量只给 px」）：工位没标定、工具有像素结果时行内一条提示 + 去标定
+TEST_CASE("P3-2 uncalibrated hint: a caliper on an uncalibrated station says its results are pixels and offers calibrate through the editor; a judge and a calibrated station show nothing") {
+    QString strOut;   // 20261102 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("calibhint"), &strOut);   // 20261102 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261102 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS calibhint")));   // 20261102 ZJH 结论行
 }

@@ -1043,6 +1043,16 @@ private:
     // 20260925 ZJH P3 复查 R8：bKeepMeasured = 别处改了参数引起的重建——限值取方案现值，产线实测沿用开表时的快照
     // （SPC 一改限就清零，重新取就只剩一两件，开着的表不该跟着缩）
     void refreshLimitSheet(bool bKeepMeasured = false);
+    // 20261102 ZJH P3-4（用户 11-01 现场走查第 11 条「开线后停在这一页不刷新」）：总表开着时当前工位来了新记录 / 编辑器试跑完——排一次刷新。
+    // 最多 1 秒刷一次（离上次刷新不到 1 秒就排到满 1 秒那一刻，期间再来的合进去）；到点时有格子正开着输入框就再等（不冲掉正在敲的格子）；
+    // 刷新沿用 bKeepMeasured（产线实测取开表那一刻的快照，同别处改了参数的重建）
+    void scheduleLimitSheetRefresh();
+    // 20261102 ZJH P3-3（第 10 条「判定入口难找」）：工作区结果页签右键「设上下限…」——按此刻的记录 / 试跑现建总表，有这个工具的项就切到
+    // 「上下限」页、选中那一项、进下限格编辑；一项都没有不切页，编辑器顶栏说原因（先试跑一帧或开线）
+    void openLimitSheetFor(const QString& strStation, const QString& strNode, const QString& strField);
+    static constexpr int kLimitRefreshMs = 1000;   // 20261102 ZJH P3-4：总表跟着刷新的节流间隔（毫秒）
+    QTimer* m_pLimitRefreshTimer = nullptr;        // 20261102 ZJH P3-4：排着的那一次刷新（单发；构造时建）
+    QElapsedTimer m_tLimitRefresh;                 // 20261102 ZJH P3-4：上次刷新总表到现在（没刷过 = 无效）
     QHash<QString, LineValues> m_mapLineSnapshot;   // 20260928 ZJH ⑤b P7c：值 + 记录号 + 穴位数   // 20260925 ZJH P3 复查 R8：「工位|节点|检查项」→ 开表时的产线逐件值
     // 20260925 ZJH B8：接管了编辑器的调机态里，右栏下半摆谁——第 ②「取图」、第 ④「判定」步摆这一步自己的面板
     // （图集 / 上下限总表），其余步摆编辑器那份属性面板。原先一律摆属性面板，于是这两步的面板在真实布局里根本看不到

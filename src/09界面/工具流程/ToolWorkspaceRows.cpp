@@ -215,6 +215,16 @@ void clearWsScopes(WsModel& model) {
     for (WsParamTab& t : model.vecParams) t.eScope = WsScope::None;   // 20261024 ZJH 逐个清
 }
 
+// 20261102 ZJH P3-2：露着的结果里有没有像素单位的（见头文件：按字段描述的单位，「px」「px2」「px²」都以 px 打头）
+bool wsHasPixelResult(const WsModel& model) {
+    // 20261102 ZJH 逐个结果页签看
+    for (const WsResultTab& r : model.vecResults) {
+        if (r.bImage) continue;   // 20261102 ZJH 图像结果没有单位：跳过
+        if (r.strUnit.trimmed().startsWith(QLatin1String("px"), Qt::CaseInsensitive)) return true;   // 20261102 ZJH 单位以 px 打头：像素结果
+    }
+    return false;   // 20261102 ZJH 一个像素结果都没有
+}
+
 // 20261031 ZJH 出单个工具的工作区模型：参数与结果页签、前后卡片、触发卡片与加号候选
 WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strNode,
                        const QStringList& lstExtraParams, const QStringList& lstExtraResults,
@@ -342,6 +352,7 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         r.strValue = (!r.bImage && fnValue) ? fnValue(strNode + QLatin1Char('.') + fd.strName) : QString();
         r.bExtra = bExtra;  // 20261031 ZJH 是否为加号加出来的
         r.strExposed = mapExpResult.value(fd.strName);   // 20261015 ZJH Q13c-T3：开放名（没开放 = 空）
+        r.strUnit = fd.strUnit;   // 20261102 ZJH P3-2：字段描述里的单位（「未标定」提示认像素结果用）
         return r;           // 20261031 ZJH 返回建好的结果页签
     };
     // 20261031 ZJH 缺省露出前四个结果
@@ -556,6 +567,7 @@ WsModel buildGroupWorkspace(const vision::Flow& flowEff, const vision::ToolRegis
             r.strValue = (!r.bImage && fnValue) ? fnValue(strM + QLatin1Char('.') + fd.strName) : QString();
             r.bExtra = (bExtra || bExposed) && !bOut;   // 20261015 ZJH Q13c-T3：开放了的同「+」加的
             r.strExposed = mapExpR.value(fd.strName);   // 20261015 ZJH Q13c-T3：开放名
+            r.strUnit = fd.strUnit;                     // 20261102 ZJH P3-2：字段描述里的单位（「未标定」提示认像素结果用）
             r.strOwner = strM;  // 20261031 ZJH 记下属于哪个成员
             m.vecResults.push_back(r);                  // 20261031 ZJH 收进结果页签
         }
