@@ -3073,6 +3073,16 @@ int main(int argc, char* argv[]) {
         QZ_LOGI("换型", QStringLiteral("本机是从机，按架构 §8.2 不提供换型入口——配方由主机下发"));  // 20261031 ZJH 记一句为什么没有
     } else {         // 20261031 ZJH 主机或单机：给换型入口与增删改工位
         window.setRecipeManager(&recipeMgr, quartz::foundation::Paths::recipes());  // 20261031 ZJH 顶栏挂上换型管理器与方案库目录
+        // 20261102 ZJH P4-2（用户 11-01 现场走查第 2 条）：「新建方案」框的缺省图像来源——本机真相机插件枚举到设备才缺省「相机」，
+        // 否则缺省「图片文件夹」（先用图调）。假相机插件（品牌 Fake 开头）与模拟相机不算；开框时问一次（海康 GigE 发现要一小会儿，只在开框那一刻）
+        window.setRealCameraProbe([fnEnum = devHooks.fnEnumerate] {
+            if (!fnEnum) return false;   // 20261102 ZJH 没有枚举：当没有真相机
+            for (const quartz::vision::CameraInfo& info : fnEnum()) {   // 20261102 ZJH 逐台枚举到的
+                const bool bFake = info.strBrand.startsWith(QStringLiteral("Fake"), Qt::CaseInsensitive) || info.strBrand.compare(QStringLiteral("Sim"), Qt::CaseInsensitive) == 0;   // 20261102 ZJH 假的 / 模拟的
+                if (!bFake) return true;   // 20261102 ZJH 有一台真的：缺省相机
+            }
+            return false;   // 20261102 ZJH 一台真的都没有：缺省图片文件夹
+        });
         // 20261024 ZJH P2-a3：调机态左栏「＋ 加工位 / 删除工位」的组合根那一跳（StationEdit：产线闸 → 改方案 → 清同流程其它配方的参数键 → 重装 → 重铺）。
         // 从机不给（流程由主机推来，本机改了下次推送就被盖掉）
         const auto fnStationEditHooks = [&lineRt, &window](const QString& strHint, const QString& strKeep) {

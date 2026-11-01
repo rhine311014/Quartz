@@ -14051,6 +14051,21 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         </message>
     </context>
     <context>
+        <name>RecipeMenus</name>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>%1、%2 等 %3 个</source>
+            <translation>%1, %2 and %3 more</translation>
+        </message>
+        <message>
+            <source>%1（单文件方案）</source>
+            <translation>%1 (single-file solution)</translation>
+        </message>
+    </context>
+    <context>
         <name>RectifyParams</name>
         <message>
             <source>内外半径相等（都是 %1）：展开带没有厚度，得到的会是一张空图</source>
@@ -30580,6 +30595,50 @@ This is not a fault and usually needs no action</translation>
             <translation>Camera</translation>
         </message>
         <message>
+            <source>图片文件夹</source>
+            <translation>Image folder</translation>
+        </message>
+        <message>
+            <source>单张图片</source>
+            <translation>Single image</translation>
+        </message>
+        <message>
+            <source>检测工位先从哪儿取图：相机；或者先用图片文件夹 / 单张图片调（不用开相机）。建好后在图像源里随时改</source>
+            <translation>Where inspection stations take images from: the camera, or tune with an image folder / a single image first (no camera needed). Change it in the image source any time after creating</translation>
+        </message>
+        <message>
+            <source>图像来源</source>
+            <translation>Image source</translation>
+        </message>
+        <message>
+            <source>对检测工位生效：每个检测工位的图像源都按这里取图。对位工位按拍照位置取图，不受影响。相机下拉里的「模拟相机」是没有真相机时先占位的，到图像源里再选真相机。</source>
+            <translation>Applies to inspection stations: each inspection station's image source takes images this way. Alignment stations take images per capture position and are not affected. A "simulated camera" in the camera list is a placeholder until a real camera is chosen in the image source.</translation>
+        </message>
+        <message>
+            <source>选…</source>
+            <translation>Pick…</translation>
+        </message>
+        <message>
+            <source>（还没选：点「选…」，建好后也能在图像源里选）</source>
+            <translation>(not chosen yet: click "Choose…", or choose it in the image source after creating)</translation>
+        </message>
+        <message>
+            <source>选图片文件夹</source>
+            <translation>Choose image folder</translation>
+        </message>
+        <message>
+            <source>选图片</source>
+            <translation>Pick an image</translation>
+        </message>
+        <message>
+            <source>图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)</source>
+            <translation>Image files (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;All files (*)</translation>
+        </message>
+        <message>
+            <source>模拟相机（%1）</source>
+            <translation>Simulated camera (%1)</translation>
+        </message>
+        <message>
             <source>这个检测工位用的相机；多台相机用顿号、逗号或分号隔开（例：相机1、相机2，一次触发每台各拍一张）；目录里没有的名字先记成模拟相机</source>
             <translation>Cameras of this inspection station; separate several with commas or semicolons (e.g. Camera1, Camera2 - one trigger shoots each once); names not in the catalog become simulated cameras</translation>
         </message>
@@ -34344,10 +34403,6 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Change “%1”</translation>
         </message>
         <message>
-            <source>（老格式方案）</source>
-            <translation>(old-format solutions)</translation>
-        </message>
-        <message>
             <source>装配主干工步没有模板设置：点阶段板上的卡片进它的面板改参数，跑用阶段板上的动作按钮</source>
             <translation>Assembly trunk steps have no template settings: click a card on the stage board to edit its parameters on its panel, and use the action buttons on the stage board to run</translation>
         </message>
@@ -34418,6 +34473,28 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>文件回放（不开相机）</source>
             <translation>File replay (camera not opened)</translation>
+        </message>
+        <message>
+            <source>没有启动：先在「模板制作」里训练这些工具（%1）</source>
+            <translation>Not started: train these tools in "Templates" first (%1)</translation>
+        </message>
+        <message>
+            <source>%1 等 %2 个</source>
+            <translation>%1 … (%2 in total)</translation>
+        </message>
+        <message>
+            <source>启动</source>
+            <translation>Start</translation>
+        </message>
+        <message>
+            <source>这些工具还没训练：%1。
+现在启动会一直判 NG。仍然启动？</source>
+            <translation>These tools are not trained yet: %1.
+Starting now will judge every part NG. Start anyway?</translation>
+        </message>
+        <message>
+            <source>仍然启动</source>
+            <translation>Start anyway</translation>
         </message>
         <message>
             <source>未知原因</source>
@@ -38987,6 +39064,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>(not connected)</translation>
         </message>
         <message>
+            <source>点一下，从全部选项里选</source>
+            <translation>Click to choose from all options</translation>
+        </message>
+        <message>
+            <source>点左右箭头换一项；点值弹出全部选项</source>
+            <translation>Click the arrows to step; click the value to list all options</translation>
+        </message>
+        <message>
             <source>点一下切换开 / 关</source>
             <translation>Click to toggle on / off</translation>
         </message>
@@ -39157,10 +39242,6 @@ Recipe result "%2"</translation>
         <message>
             <source>下一项</source>
             <translation>Next option</translation>
-        </message>
-        <message>
-            <source>点左右箭头换一项；点值选</source>
-            <translation>Click the arrows to step; click the value to choose</translation>
         </message>
         <message>
             <source>点一下选能发报文的通道（文本 / ASCII）；没有要在方案文件的通信配置里加</source>
@@ -39719,6 +39800,10 @@ Click → back to Live</translation>
         <message>
             <source>没有可重做的操作</source>
             <translation>Nothing to redo</translation>
+        </message>
+        <message>
+            <source>新建方案（另起一个项目）：定工位表和第一个配方；来新尺寸不用新建方案，在「配方…」里另存一份</source>
+            <translation>New solution (a new project): set up the station table and the first recipe; for a new size, save another recipe under "Recipes…" instead</translation>
         </message>
     </context>
     <context>

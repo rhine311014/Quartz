@@ -195,6 +195,37 @@ TEST_CASE("P2-a2 buildNewSolution: inspection row + alignment row; used cameras 
     CHECK_FALSE(sol.isDirty());
 }
 
+// 20261102 ZJH P4-2（用户 11-01 现场走查第 2 条）：新建方案框选「图片文件夹 / 单张图片」时，建好的检测工位图像源直接带上来源与路径（不用再进图像源里改）；
+// 相机来源照旧（不写这两个键 = 算子缺省相机采集）；对位工位不碰
+TEST_CASE("P4-2 buildNewSolution: the image source choice lands on every inspection image source (source + imageFile); camera leaves the keys unset") {
+    NewSolutionSpec spec = twoRows();                                    // 20261102 ZJH 一检测一对位
+    spec.vecRows[0].lstCameras = {QStringLiteral("C1"), QStringLiteral("C9")};   // 20261102 ZJH 检测行两台相机：两个图像源
+    spec.strImageSource = QStringLiteral("folder");                      // 20261102 ZJH 图片文件夹
+    spec.strImageFile = QStringLiteral("D:/样图/外壳");                   // 20261102 ZJH 选好的目录
+    Solution sol;   // 20261102 ZJH 搭出来的方案
+    QString strErr;   // 20261102 ZJH 拒绝原因
+    REQUIRE_MESSAGE(buildNewSolution(spec, catalog(), &sol, &strErr), strErr.toStdString());
+    const StationDef* pInsp = sol.station(QStringLiteral("工位1"));   // 20261102 ZJH 检测工位
+    REQUIRE(pInsp != nullptr);
+    REQUIRE(pInsp->flow.nodes.size() == 2);
+    for (const FlowNode& n : pInsp->flow.nodes) {   // 20261102 ZJH 两个图像源都带上
+        CHECK(n.strType == QStringLiteral("ImageSource"));
+        CHECK(n.params.value(QStringLiteral("source")).toString() == QStringLiteral("folder"));
+        CHECK(n.params.value(QStringLiteral("imageFile")).toString() == QStringLiteral("D:/样图/外壳"));
+    }
+    CHECK(pInsp->flow.nodes[1].params.value(QStringLiteral("camera")).toString() == QStringLiteral("C9"));   // 20261102 ZJH 第二个图像源读哪台照旧
+    spec.strImageSource = QStringLiteral("file");                        // 20261102 ZJH 单张图片
+    spec.strImageFile = QStringLiteral("D:/样图/1.png");
+    REQUIRE_MESSAGE(buildNewSolution(spec, catalog(), &sol, &strErr), strErr.toStdString());
+    CHECK(sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.value(QStringLiteral("source")).toString() == QStringLiteral("file"));
+    CHECK(sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.value(QStringLiteral("imageFile")).toString() == QStringLiteral("D:/样图/1.png"));
+    spec.strImageSource = QStringLiteral("camera");                      // 20261102 ZJH 相机：不写这两个键
+    spec.strImageFile = QStringLiteral("D:/样图/1.png");
+    REQUIRE_MESSAGE(buildNewSolution(spec, catalog(), &sol, &strErr), strErr.toStdString());
+    CHECK_FALSE(sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.contains(QStringLiteral("source")));
+    CHECK_FALSE(sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.contains(QStringLiteral("imageFile")));
+}
+
 TEST_CASE("P2-c4 splitCameraNames: one cell takes several cameras separated by the Chinese / English comma, the enumeration comma or semicolon; trimmed, blanks and repeats dropped; a two-camera inspection row builds a station with an image source per camera") {
     CHECK(splitCameraNames(QStringLiteral("C1、C2")) == (QStringList{QStringLiteral("C1"), QStringLiteral("C2")}));
     CHECK(splitCameraNames(QStringLiteral(" C1 , C2，C3;C4；C1、")) == (QStringList{QStringLiteral("C1"), QStringLiteral("C2"), QStringLiteral("C3"), QStringLiteral("C4")}));

@@ -1190,7 +1190,7 @@ int scenarioInspector() {
     // 20261021 ZJH Q17 变异 W12（评审 A-5）：整数枚举（补偿 · 坐标系）按规格原值写——方案里存整数，不是字符串；撤销还原
     if (!pWsA->paramTabKeys().contains(QStringLiteral("coord"))) pWsA->addParamTab(QStringLiteral("coord"));
     pump(150);
-    expect(pWsA->stepParam(QStringLiteral("coord"), 1), "step the coordinate-system enum", pWsA->paramTabKeys().join(QLatin1Char(',')));
+    expect(pWsA->pickEnumOption(QStringLiteral("coord"), QStringLiteral("1")), "pick the next coordinate system in the drop-down", pWsA->paramTabKeys().join(QLatin1Char(',')));   // 20261102 ZJH P4-3：几项的下拉没有 ‹ ›，改在弹出的选项里点
     pump(200);
     {
         const qv::StationDef* pStA = pRig->sol.station(kAsm);
@@ -7560,6 +7560,7 @@ int scenarioDeviceMotion() {
                                "MN": {"brand": "FakeNoReset", "device": "sim"}}}})").object(), &strErr), "solution loaded", strErr);
     auto* pHost = new qv::MotionPluginHost();   // 20261014 ZJH 故意不释放（设备的函数表在它手里）
     pHost->loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/motion"));
+    pHost->loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/testroot/plugins/motion"));   // 20261102 ZJH P4-7：FakeNoReset 只给用例用，落用例目录
     auto* pReg = new qv::ToolRegistry();        // 20261014 ZJH 故意不释放（装配器引用它）
     auto* pSa = new quartz::app::SolutionAssembler(*pReg);   // 20261014 ZJH 故意不释放（钩子引用它；子进程 _Exit 退出）
     pSa->setMotionHost(pHost);
@@ -8109,6 +8110,94 @@ int scenarioLineCtl() {
     // ---- ⑥ 窗口实宽 ----
     expect(pRig->pWin->width() == nWidth0, "window width unchanged at the end");
     return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261102 ZJH P4-6 场景 untrainedstart（用户 11-01 现场走查第 7 条「没训练也能开线」：轮廓匹配没训练就点「启动」，一开就连续 NG 加报警，空跑了 331 件）：
+// ① 顶栏「启动」时方案里有没训练的模板类工具：先弹框点名「工位/节点」、说会一直判 NG，按钮「仍然启动 / 取消」，缺省 = 取消、Esc 也是取消；点取消不开线；
+// ② 点「仍然启动」照开；停线不问；③ PLC 发来的启动不弹框照常开、记一条 WARN 点名工具；④ 训好之后不问
+int scenarioUntrainedStart() {
+    auto* pRig = new AsmUiRig();   // 20261102 ZJH 故意不释放（子进程收尾一把杀）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;   // 20261102 ZJH 台架没搭成：做不下去
+    PermGuard::instance().login(QStringLiteral("eng"), Role::Engineer);   // 20261102 ZJH 工程师
+    qv::StationDef* pPlain = pRig->sol.station(kPlain);                    // 20261102 ZJH 普通检测工位
+    expect(pPlain != nullptr, "plain station exists");
+    if (!pPlain) return 1;   // 20261102 ZJH 没有普通工位：做不下去
+    qv::FlowNode nMatch;                             // 20261102 ZJH 没训练的轮廓匹配
+    nMatch.strName = QStringLiteral("轮廓匹配");   // 20261102 ZJH 节点名
+    nMatch.strType = QStringLiteral("ShapeMatch");   // 20261102 ZJH 形状匹配：模板类，要训练
+    pPlain->flow.nodes << nMatch;   // 20261102 ZJH 挂进普通工位（没有参考图 = 没训练）
+    auto* pFake = new LineCtlFake;          // 20261102 ZJH 假产线（不释放）
+    auto* pRt = new qv::LineRuntime;        // 20261102 ZJH 产线运行时（不释放）
+    pRt->setSteps(pFake->steps());   // 20261102 ZJH 生命周期各步交给假产线
+    expect(pRt->boot(false, nullptr), "runtime boots to ready");
+    pRig->pWin->setLineRuntime(pRt);   // 20261102 ZJH 运行画面接上产线
+    TopBar* pBar = pRig->pWin->findChild<TopBar*>();   // 20261102 ZJH 顶栏
+    expect(pBar != nullptr, "top bar exists");
+    if (!pBar) return 1;   // 20261102 ZJH 没有顶栏：做不下去
+    QPushButton* pRun = pBar->runButton();   // 20261102 ZJH 启停按钮
+    // 20261102 ZJH 确认框口子：记下框里的字、缺省按钮、逃逸按钮、各按钮的字，再点 *pstrAnswer 那一颗
+    auto* pnAsked = new int(0);                              // 20261102 ZJH 弹过几次
+    auto* pstrText = new QString;                            // 20261102 ZJH 框里的字
+    auto* pstrDefault = new QString;                         // 20261102 ZJH 缺省按钮的字
+    auto* pstrEscape = new QString;                          // 20261102 ZJH 逃逸按钮的字
+    auto* pLstButtons = new QStringList;                     // 20261102 ZJH 各按钮的字
+    auto* pstrAnswer = new QString(QStringLiteral("取消"));  // 20261102 ZJH 要点哪一颗
+    pRig->pWin->setStartConfirmHook([=](QMessageBox& box) {   // 20261102 ZJH 注入口子：不弹框
+        ++*pnAsked;                                                                    // 20261102 ZJH 弹了一次
+        *pstrText = box.text();                                                        // 20261102 ZJH 框里的字
+        *pstrDefault = box.defaultButton() ? box.defaultButton()->text() : QString();  // 20261102 ZJH 回车点哪颗
+        *pstrEscape = box.escapeButton() ? box.escapeButton()->text() : QString();     // 20261102 ZJH Esc / × 算哪颗
+        pLstButtons->clear();   // 20261102 ZJH 这一次的
+        for (QAbstractButton* pB : box.buttons()) *pLstButtons << pB->text();         // 20261102 ZJH 各按钮
+        for (QAbstractButton* pB : box.buttons()) {                                    // 20261102 ZJH 点要点的那颗
+            if (pB->text() == *pstrAnswer) { pB->click(); break; }   // 20261102 ZJH 点它（不 exec 也记得点了哪颗）
+        }
+    });
+    // 20261102 ZJH 日志里点名轮廓匹配、说没训练的 WARN 有几条
+    auto fnWarns = [] {   // 20261102 ZJH 数 WARN
+        quartz::foundation::Logger::instance().flush();   // 20261102 ZJH 等写线程排空
+        int n = 0;                                        // 20261102 ZJH 条数
+        for (const QString& strLine : g_pAudit->snapshot()) {   // 20261102 ZJH 逐行日志
+            if (strLine.contains(QStringLiteral("还没训练")) && strLine.contains(QStringLiteral("轮廓匹配"))) ++n;   // 20261102 ZJH 是这一条
+        }
+        return n;   // 20261102 ZJH 交回
+    };
+    // ---- ① 取消 ----
+    pRun->click();   // 20261102 ZJH 点「启动」
+    pump(200);
+    expect(*pnAsked == 1, "starting with an untrained template tool asks first", QString::number(*pnAsked));
+    expect(pstrText->contains(kPlain + QStringLiteral("/轮廓匹配")) && pstrText->contains(QStringLiteral("一直判 NG")), "the box names station/tool and says it will keep failing", *pstrText);
+    expect(pLstButtons->contains(QStringLiteral("仍然启动")) && pLstButtons->contains(QStringLiteral("取消")), "buttons: start anyway / cancel", pLstButtons->join(QLatin1Char(',')));
+    expect(*pstrDefault == QStringLiteral("取消"), "the default button is cancel", *pstrDefault);
+    expect(*pstrEscape == QStringLiteral("取消"), "Esc and the title bar close also cancel", *pstrEscape);
+    expect(pRt->state() == qv::LineState::Ready, "cancel: the line stays ready");
+    // ---- ② 仍然启动；停线不问 ----
+    *pstrAnswer = QStringLiteral("仍然启动");   // 20261102 ZJH 这回点仍然启动
+    pRun->click();   // 20261102 ZJH 点「启动」
+    pump(200);
+    expect(*pnAsked == 2 && pRt->state() == qv::LineState::Running, "start anyway: the line runs", QString::number(*pnAsked));
+    pRun->click();   // 20261102 ZJH 点「停止」
+    pump(200);
+    expect(*pnAsked == 2 && pRt->state() == qv::LineState::Ready, "stopping does not ask", QString::number(*pnAsked));
+    // ---- ③ PLC 发来的启动：不弹框、照常开、记一条 WARN ----
+    const int nWarn0 = fnWarns();   // 20261102 ZJH 之前有几条
+    pRt->submit(qv::LineCommand::StartContinuous, qv::LineCaller{qv::LineSource::Plc, QString()}, qv::LineArgs{}, nullptr);   // 20261102 ZJH PLC 发启动
+    pump(200);
+    expect(pRt->state() == qv::LineState::Running && *pnAsked == 2, "a PLC start runs without asking", QString::number(*pnAsked));
+    expect(fnWarns() == nWarn0 + 1, "a PLC start logs one warning naming the untrained tool", QString::number(fnWarns() - nWarn0));
+    pRt->submit(qv::LineCommand::Abort, qv::LineCaller{qv::LineSource::Plc, QString()}, qv::LineArgs{}, nullptr);   // 20261102 ZJH PLC 停线
+    pump(200);
+    // ---- ④ 训好之后：不问 ----
+    for (qv::FlowNode& n : pRig->sol.station(kPlain)->flow.nodes) {   // 20261102 ZJH 给轮廓匹配一张参考图（= 训过）
+        if (n.strName == QStringLiteral("轮廓匹配")) n.params.set(QStringLiteral("refImage"), QStringLiteral("assets/检测1/轮廓匹配.ref.png"));   // 20261102 ZJH 有参考图 = 训过
+    }
+    pRun->click();   // 20261102 ZJH 点「启动」
+    pump(200);
+    expect(*pnAsked == 2 && pRt->state() == qv::LineState::Running, "all trained: starts without asking", QString::number(*pnAsked));
+    pRun->click();   // 20261102 ZJH 点「停止」收尾
+    pump(200);
+    return g_nFails == 0 ? 0 : 1;   // 20261102 ZJH 失败数归成退出码
 }
 
 // 20261015 ZJH Q13b 场景 recipes：运行画面接上换型管理器——下拉按「号 · 名」列出；换型管理器自己换了型（PLC 准备配方走的就是这条）
@@ -9398,6 +9487,7 @@ int scenarioFitScreen() {
     if (!pTop) return 1;
     pTop->setSetupPagesAvailable(true);   // 20261029 ZJH 组合根接了模板制作页时的样子：工作台、模板制作也露面（六个入口全在）
     pTop->setUndoAvailable(true);         // 20261029 ZJH 有方案会话：撤销 / 重做露面
+    pTop->setNewSolutionEntry(true);      // 20261102 ZJH P4-1：接上方案库时调机态一直露「新建方案…」（顶栏多一颗带字按钮）
     pump(250);
     auto* pExit = pTop->findChild<QPushButton*>(QStringLiteral("tbExit"));   // 20261029 ZJH 退出键
     expect(pExit != nullptr, "exit button exists");
@@ -9447,8 +9537,21 @@ int scenarioFitScreen() {
     }
     pWin->resize(1280, 800);
     pump(250);
-    expect(pDevice->text().isEmpty() && pDevice->accessibleName() == QStringLiteral("设备") && !pDevice->toolTip().isEmpty(),
-           "narrow: page entries keep only the icon, the name stays in the tooltip and accessible name", pDevice->text());
+    // 20261102 ZJH P4-5（用户 11-01 现场走查第 14 条「顶栏页入口只剩图标，不认识图标就点错」）：窄了页面入口照样带字（太长的用省略号缩短），不收成只有图标；
+    // 要让位先收别的带字按钮（生产 / 调机 / 新建方案只留图标）。全名一直在无障碍名与悬停里
+    auto fnKeepsText = [](QPushButton* p, const QString& strName) {   // 20261102 ZJH 带着字：全名，或全名的开头加省略号
+        if (!p || p->text().isEmpty()) return false;                   // 20261102 ZJH 只剩图标
+        return p->text() == strName || (p->text().endsWith(QChar(0x2026)) && strName.startsWith(p->text().chopped(1)));   // 20261102 ZJH 全名或缩短
+    };
+    for (const char* szName : {"工作台", "模板制作", "设备", "对位", "标定", "界面"}) {   // 20261102 ZJH 六个页面入口
+        const QString strName = QString::fromUtf8(szName);   // 20261102 ZJH 入口名
+        QPushButton* p = fnPageBtn(strName);                 // 20261102 ZJH 这颗
+        expect(p && p->isVisible() && fnKeepsText(p, strName) && p->accessibleName() == strName && !p->toolTip().isEmpty(),
+               "narrow: a page entry keeps its text (shortened with an ellipsis at most), not just the icon", strName + QStringLiteral(" -> ") + (p ? p->text() : QString()));
+    }
+    QPushButton* pModeRun = fnPageBtn(QStringLiteral("生产"));   // 20261102 ZJH 「生产」
+    expect(pModeRun && pModeRun->text().isEmpty() && pTop->newSolutionButton()->text().isEmpty(), "narrow: the mode and new-solution buttons gave way first (icon only)",
+           (pModeRun ? pModeRun->text() : QString()) + QStringLiteral(" / ") + pTop->newSolutionButton()->text());
     // 20261029 ZJH ③ 宽度够：页面入口带字
     pWin->resize(2400, 900);
     pump(250);
@@ -9462,7 +9565,8 @@ int scenarioFitScreen() {
     // 20261029 ZJH 宽度不变、页面入口露面（生产 → 调机，不改窗口大小）：顶栏照样收字（走布局重算那条路，不靠改宽）
     AppMode::instance().setMode(AppMode::Mode::Setup);
     pump(300);
-    expect(pDevice->isVisible() && pDevice->text().isEmpty(), "entries appearing without a resize still collapse", pDevice->text());
+    expect(pDevice->isVisible() && pTop->compactLevel() >= 1 && fnKeepsText(pDevice, QStringLiteral("设备")), "entries appearing without a resize still make room (keeping the page text)",
+           QStringLiteral("%1 / level %2").arg(pDevice->text()).arg(pTop->compactLevel()));   // 20261102 ZJH P4-5：让位不再收页面入口的字
     fnExitInside("exit fully visible after switching to setup at 1280");
     // 20261029 ZJH ④ 窗口兜底：底栏要 5000 宽（模拟任何一处撑宽的部件），窗口最小宽钳在屏幕可用宽以内、窗口不被撑宽
     StatusFooter* pFoot = pWin->findChild<StatusFooter*>();   // 20261029 ZJH 底栏
@@ -9478,6 +9582,38 @@ int scenarioFitScreen() {
     expect(pWin->width() == 1280, "a row that wants 5000 does not push the window wider", QString::number(pWin->width()));
     pFoot->setMinimumWidth(0);   // 20261029 ZJH 还原
     pump(200);
+    // 20261102 ZJH P4-5：开着方案（方案 / 配方两个下拉都露、「新建方案…」也在）——用户屏 1706 宽排得下、退出键整颗可见、页面入口带字
+    pTop->setSolutions({QStringLiteral("方案甲")}, 0);        // 20261102 ZJH 方案下拉
+    pTop->setRecipes({QStringLiteral("1 · 配方甲")}, 0);      // 20261102 ZJH 配方下拉
+    pWin->resize(1706, 800);   // 20261102 ZJH 用户屏宽
+    pump(250);
+    const int nTopMinOpen = pTop->minimumSizeHint().width();   // 20261102 ZJH 开着方案时顶栏最窄
+    std::printf("info fit open-solution top-min=%d level=%d\n", nTopMinOpen, pTop->compactLevel());
+    expect(nTopMinOpen <= 1706, "with a solution open the setup top bar fits the user's 1706 wide screen", QString::number(nTopMinOpen));
+    expect(pWin->width() == 1706, "the window keeps 1706 with a solution open", QString::number(pWin->width()));
+    fnExitInside("exit fully visible at 1706 with a solution open");
+    expect(fnKeepsText(pDevice, QStringLiteral("设备")), "with a solution open the page entries keep their text at 1706", pDevice->text());
+    expect(pTop->newSolutionButton()->isVisible(), "wide enough: 新建方案… keeps its own button");   // 20261102 ZJH 宽度够时照旧
+    // 20261102 ZJH P4-5 补（主控 11-02：工控现场 1280×1024、1366×768 常见）：开着方案、调机态，1366 / 1280 宽——顶栏最窄不超过窗口宽、窗口不被撑宽、
+    // 退出键整颗可见、页面入口照样带字；「新建方案」仍然够得着（自己那颗按钮，或「方案 ▾」下拉末尾那一项）
+    for (int nW : {1366, 1280}) {   // 20261102 ZJH 两种常见屏宽
+        pWin->resize(nW, 800);      // 20261102 ZJH 摆成这么宽
+        pump(250);
+        const int nMinOpen = pTop->minimumSizeHint().width();   // 20261102 ZJH 顶栏最窄
+        std::printf("info fit open-solution width=%d top-min=%d level=%d\n", nW, nMinOpen, pTop->compactLevel());
+        expect(nMinOpen <= nW, nW == 1280 ? "with a solution open the setup top bar fits 1280" : "with a solution open the setup top bar fits 1366", QString::number(nMinOpen));
+        expect(pWin->width() == nW, "the window keeps the given width with a solution open", QStringLiteral("%1 -> %2").arg(nW).arg(pWin->width()));
+        fnExitInside(nW == 1280 ? "exit fully visible at 1280 with a solution open" : "exit fully visible at 1366 with a solution open");
+        for (const char* szName : {"工作台", "模板制作", "设备", "对位", "标定", "界面"}) {   // 20261102 ZJH 六个页面入口
+            const QString strName = QString::fromUtf8(szName);   // 20261102 ZJH 入口名
+            QPushButton* p = fnPageBtn(strName);                 // 20261102 ZJH 这颗
+            expect(p && fnKeepsText(p, strName), "with a solution open a page entry keeps its text", QStringLiteral("%1 at %2 -> %3").arg(strName).arg(nW).arg(p ? p->text() : QString()));
+        }
+        QComboBox* pSolCombo = pTop->solutionCombo();   // 20261102 ZJH 方案下拉
+        const bool bNewReachable = pTop->newSolutionButton()->isVisible()
+                                   || (pSolCombo && pSolCombo->isVisible() && pSolCombo->itemText(pSolCombo->count() - 1).contains(QStringLiteral("新建方案")));   // 20261102 ZJH 按钮或下拉末项
+        expect(bNewReachable, "新建方案 stays reachable (its button or the last item of the solution menu)");
+    }
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -10137,6 +10273,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("devicecomm")) nRc = scenarioDeviceComm();       // 20261020 ZJH Q15b-P3
     else if (strScenario == QStringLiteral("commundo")) nRc = scenarioCommUndo();           // 20261025 ZJH P2-b3b
     else if (strScenario == QStringLiteral("linectl")) nRc = scenarioLineCtl();             // 20261015 ZJH Q13a-T5
+    else if (strScenario == QStringLiteral("untrainedstart")) nRc = scenarioUntrainedStart();   // 20261102 ZJH P4-6 开线前检查没训练的模板工具
     else if (strScenario == QStringLiteral("recipes")) nRc = scenarioRecipes();             // 20261015 ZJH Q13b
     else if (strScenario == QStringLiteral("settings")) nRc = scenarioSettings();           // 20261027 ZJH P2-h2
     else if (strScenario == QStringLiteral("hostedpages")) nRc = scenarioHostedPages();     // 20261027 ZJH P2-h3
@@ -10659,6 +10796,15 @@ TEST_CASE("Q13a-T5 run window and line runtime: top bar start/stop, remote contr
     CHECK(strOut.contains(QStringLiteral("PASS linectl")));
 }
 
+// 20261102 ZJH P4-6（用户 11-01 现场走查第 7 条）：没训练的模板工具开线前先问（缺省取消）；PLC 的启动不问只记 WARN；训好不问
+TEST_CASE("P4-6 start with untrained template tools: the top bar start asks first (start anyway / cancel, cancel by default and on Esc), a PLC start runs and logs one warning, all trained starts without asking") {
+    QString strOut;   // 20261102 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("untrainedstart"), &strOut);   // 20261102 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261102 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS untrainedstart")));   // 20261102 ZJH 结论行
+}
+
 // 20261015 ZJH Q13b 场景 recipes：远程换型后配方下拉跟着变
 TEST_CASE("Q13b run window recipes: the recipe combo lists number and name, follows a switch the window did not start and selects nothing for a solution outside the catalog; the recipe manager marks the default") {
     QString strOut;
@@ -10747,7 +10893,7 @@ TEST_CASE("A2-a2b position table locator: the locator column switches a row to f
 }
 
 // 20261029 ZJH P3 终审修 F1：顶栏 1280 宽排得下（带字按钮让成图标）、退出键始终整颗可见、宽度够时保持图标加字；任何一行撑宽都不把窗口撑出屏幕
-TEST_CASE("P3-fix fit screen: with the global style sheet the setup top bar fits 1280, the exit button stays fully visible at 1280 / 1706 / 2400 and in production, page entries drop to icons only when narrow, and a row wanting 5000 px neither raises the window minimum past the screen nor widens the window") {
+TEST_CASE("P3-fix fit screen: with the global style sheet the setup top bar fits 1280, the exit button stays fully visible at 1280 / 1706 / 2400 and in production, page entries keep their text when narrow (P4-5: other buttons give way first), a solution open fits 1706, and a row wanting 5000 px neither raises the window minimum past the screen nor widens the window") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("fitscreen"), &strOut);
     INFO(strOut.toStdString());

@@ -209,6 +209,23 @@ TEST_CASE("P2-f1 isNodeTrained: trained / untrained like the template page; a no
     CHECK(isNodeTrained(sol, statusReg(), QStringLiteral("别的工位"), QStringLiteral("B"), -1, QString()));      // 20261023 ZJH 工位不在：不拦
 }
 
+// 20261102 ZJH P4-6（用户 11-01 现场走查第 7 条「轮廓匹配没训练就点启动，一开就连续 NG」）：开线前要报的「还没训练的模板类工具」——
+// 与模板制作页同一判法；不要训练的节点不报、停用的不报（引擎跳过它，不会判 NG）、同一节点只报一次
+TEST_CASE("P4-6 untrainedTemplateNodes: names untrained template tools as station/node in list order; trained, no-training and disabled nodes are not named") {
+    Solution sol = statusSolution();   // 20261102 ZJH A/C/D/E 训过、B 没训、斑点不要训练
+    CHECK(untrainedTemplateNodes(sol, statusReg(), QString()) == QStringList{QStringLiteral("工位1/B")});
+    FlowNode extra = statusNode(QStringLiteral("轮廓匹配"), QStringLiteral("ShapeMatch"));   // 20261102 ZJH 第二个没训的
+    sol.stations[0].flow.nodes << extra;   // 20261102 ZJH 挂进工位1
+    sol.stations[0].flow.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("轮廓匹配")};
+    CHECK(untrainedTemplateNodes(sol, statusReg(), QString()) == (QStringList{QStringLiteral("工位1/B"), QStringLiteral("工位1/轮廓匹配")}));
+    for (FlowNode& n : sol.stations[0].flow.nodes) {   // 20261102 ZJH 停掉 B
+        if (n.strName == QStringLiteral("B")) n.bEnabled = false;   // 20261102 ZJH 停用
+    }
+    CHECK(untrainedTemplateNodes(sol, statusReg(), QString()) == QStringList{QStringLiteral("工位1/轮廓匹配")});
+    const Solution solEmpty = Solution::makeEmpty(QStringLiteral("空"));   // 20261102 ZJH 没有工位：什么都不报
+    CHECK(untrainedTemplateNodes(solEmpty, statusReg(), QString()).isEmpty());
+}
+
 TEST_CASE("Q3-T2 连续定位失败：只数关注的模板节点，3 件到门限，成功清零，跳过不动，换关注集丢掉不再关注的，clear 全清") {
     TemplateFailTracker t;
     t.setWatched({TemplateFailTracker::keyOf(QStringLiteral("工位1"), QStringLiteral("A"))});

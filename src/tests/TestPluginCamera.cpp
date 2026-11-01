@@ -12,6 +12,7 @@
 #include <doctest/doctest.h>
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QFileInfo>   // 20261102 ZJH P4-7：核插件文件落在哪个目录
 #include <QThread>
 #ifndef NOMINMAX
 #define NOMINMAX              // 20261014 ZJH Q12a-T2：别让 windows.h 的 min / max 宏撞 std::min / std::max
@@ -27,7 +28,11 @@ using namespace quartz::vision;
 static CameraPluginHost& camHost() {
     static CameraPluginHost s_host;
     static bool s_bLoaded = false;
-    if (!s_bLoaded) { s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/cameras")); s_bLoaded = true; }
+    if (!s_bLoaded) {
+        s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/cameras"));            // 20261102 ZJH 程序目录：演示用的假相机
+        s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/testroot/plugins/cameras"));   // 20261102 ZJH P4-7：只给用例用的 1.0 变体 Fake10（不进程序目录）
+        s_bLoaded = true;
+    }
     return s_host;
 }
 
@@ -634,4 +639,13 @@ TEST_CASE("Q12a-T2 fake camera: SimWaitMode=timer delivers delayed frames on tim
     }
     cam.stopGrab();
     cam.close();
+}
+
+// 20261102 ZJH P4-7（用户 11-01 现场走查第 15 条）：按 1.0 口径编的 Fake10 只给用例用，落 testroot/plugins/cameras；程序目录只留演示用的假相机
+TEST_CASE("P4-7 the test-only camera variant Fake10 lives under testroot, not in the program's plugins/cameras; the demo fake stays") {
+    const QString strApp = QCoreApplication::applicationDirPath();   // 20261102 ZJH exe 目录
+    CHECK_FALSE(QFileInfo::exists(strApp + QStringLiteral("/plugins/cameras/quartz_cam_fake10.dll")));      // 20261102 ZJH 程序目录里没有
+    CHECK(QFileInfo::exists(strApp + QStringLiteral("/testroot/plugins/cameras/quartz_cam_fake10.dll")));   // 20261102 ZJH 在用例目录
+    CHECK(QFileInfo::exists(strApp + QStringLiteral("/testroot/plugins/cameras/quartz_cam_fake10.json")));  // 20261102 ZJH 清单跟着 DLL 走
+    CHECK(QFileInfo::exists(strApp + QStringLiteral("/plugins/cameras/quartz_cam_fake.dll")));              // 20261102 ZJH 演示用的照旧在程序目录
 }

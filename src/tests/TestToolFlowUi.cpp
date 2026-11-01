@@ -68,6 +68,8 @@
 #include <QKeyEvent>
 #include <QLineEdit>    // 20261029 ZJH 审核 P3b2：文字行内输入框（敲字回车）
 #include <QDialog>      // 20261029 ZJH 审核 P3b2：盯选文件框（模态框取消）
+#include <QFileDialog>  // 20261102 ZJH P4-4：认选择框是选目录还是选文件
+#include <QMenu>        // 20261102 ZJH P4-3：真点值弹出的菜单
 #include <QTimer>       // 20261029 ZJH 审核 P3b2：盯框的定时器
 #include <QJsonArray>   // 20261015 ZJH Q13c 评审：锁定参数（lockedParams）
 #include <QLabel>       // 20261012 ZJH Q5 评审 B-5：页签与面板里的字色
@@ -2101,7 +2103,7 @@ int scenarioToolboard(const QString& strRoot) {
            "basic editable tabs shown", lstTabs.join(QLatin1Char(',')));
     expect(pWs->trainingTabKeys() == QStringList{QStringLiteral("roi")}, "region in the training area", pWs->trainingTabKeys().join(QLatin1Char(',')));
     // 20261021 ZJH ② 下拉：› 换成「竖排」写进方案；选项之外的值不收；一步撤销回去
-    expect(pWs->stepParam(QStringLiteral("cellAxis"), 1), "step the enum");
+    expect(pWs->pickEnumOption(QStringLiteral("cellAxis"), QStringLiteral("rows")), "pick the enum option");   // 20261102 ZJH P4-3：两项的下拉没有 ‹ ›，改在弹出的选项里点
     pump(80);
     expect(pRig->liveParam(strColor, QStringLiteral("cellAxis")) == QStringLiteral("rows"), "enum written", pRig->liveParam(strColor, QStringLiteral("cellAxis")));
     expect(!pWs->setParam(QStringLiteral("cellAxis"), QStringLiteral("diagonal")), "value outside the options refused");
@@ -4257,6 +4259,191 @@ int scenarioWsPathDefer(const QString& strRoot) {
 }
 
 // ============================================================================
+// 20261102 ZJH P4-3 场景 enumdrop（用户 11-01 现场走查第 3 条「枚举参数看不到选项」）：工作区下拉页签原来是「‹ 值 ›」一格格切、看不出是个列表——
+//   ① 选项不多于 8 个（卡尺「边极性」6 项）：不露 ‹ ›、值上带 ▾；单击值真弹出全部 6 项；在弹出的选项里点一项写进方案；
+//   ② 多于 8 个（几何运算「度量」12 项）：照旧 ‹ ›（点 › 写进方案），值上也带 ▾、弹出 12 项
+// ============================================================================
+int scenarioEnumDrop(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261102 ZJH 故意不释放（子进程收尾一把杀）
+    // 20261102 ZJH 卡尺后面挂一个几何运算（度量 12 项）
+    expect(pRig->setUp(strRoot, [](qv::Solution& sol) {
+        qv::StationDef* pSt = sol.station(QString::fromLatin1(kSt));                          // 20261102 ZJH 唯一的检测工位
+        pSt->flow.nodes << mk(QStringLiteral("几何运算"), QStringLiteral("GeoCalc"));          // 20261102 ZJH 度量 12 项
+        pSt->flow.edges << qv::FlowEdge{QStringLiteral("卡尺"), QStringLiteral("几何运算")};   // 20261102 ZJH 读卡尺
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261102 ZJH 编辑器
+    ToolWorkspace* pWs = pEd->toolWorkspace();       // 20261102 ZJH 被测：工具工作区
+    if (!pWs) return g_nFails + 1;                   // 20261102 ZJH 没有工作区做不下去
+    AppSettings::setAutoRunOnChange(false);          // 20261102 ZJH 改值不触发自动重跑（没有图）
+    QWidget* pWsW = pEd->workspaceWidget();          // 20261102 ZJH 工作区做成可见顶层窗口（真点值要它露着）
+    pWsW->setParent(nullptr);   // 20261102 ZJH 摘下来做顶层窗口
+    pWsW->resize(900, 640);   // 20261102 ZJH 够宽
+    pWsW->show();   // 20261102 ZJH 露面
+    pump(100);
+    // 20261102 ZJH 真点一下某个页签的值，等弹出菜单出来、数它有几项、关掉（-1 = 没弹出来）
+    auto fnClickCount = [pWs](const QString& strKey) -> int {
+        QToolButton* pVal = nullptr;   // 20261102 ZJH 露着的那个值按钮
+        for (QWidget* pTab : pWs->findChildren<QWidget*>(QStringLiteral("param:") + strKey)) {   // 20261102 ZJH 同名页签（新旧都在）
+            if (pTab->isHidden()) continue;                                                        // 20261102 ZJH 藏着的是等删的旧页签
+            pVal = pTab->findChild<QToolButton*>(QStringLiteral("wsValue"));                       // 20261102 ZJH 值按钮
+            if (pVal) break;                                                                       // 20261102 ZJH 找到
+        }
+        if (!pVal) return -1;                      // 20261102 ZJH 没有这个页签
+        auto pnCount = std::make_shared<int>(-1);  // 20261102 ZJH 弹出菜单的项数
+        QTimer::singleShot(150, [pnCount] {        // 20261102 ZJH 菜单在 exec 里：下一段事件循环里看
+            if (auto* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {   // 20261102 ZJH 弹出来了
+                *pnCount = static_cast<int>(pMenu->actions().size());                       // 20261102 ZJH 数项
+                pMenu->close();                                                             // 20261102 ZJH 关掉（不选）
+            }
+        });
+        pVal->click();   // 20261102 ZJH 与人点同一条路（菜单 exec 到关掉为止）
+        pump(50);
+        return *pnCount;   // 20261102 ZJH 交回项数
+    };
+    // ---- ① 不多于 8 项：下拉按钮 ----
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));   // 20261102 ZJH 选中卡尺
+    pump(80);
+    if (!pWs->paramTabKeys().contains(QStringLiteral("transition"))) pWs->addParamTab(QStringLiteral("transition"));   // 20261102 ZJH 没露就加
+    pump(80);
+    expect(pWs->paramTabKeys().contains(QStringLiteral("transition")), "the polarity tab is shown", pWs->paramTabKeys().join(QLatin1Char(',')));
+    expect(!pWs->enumArrowsShown(QStringLiteral("transition")), "six options: no step arrows");
+    expect(pWs->enumHasChevron(QStringLiteral("transition")), "six options: the value carries a drop-down mark");
+    expect(pWs->enumMenuTexts(QStringLiteral("transition")).size() == 6, "the drop-down lists all six options", pWs->enumMenuTexts(QStringLiteral("transition")).join(QLatin1Char(',')));
+    const int nPopup = fnClickCount(QStringLiteral("transition"));   // 20261102 ZJH 真点一下
+    expect(nPopup == 6, "one click on the value pops all six options", QString::number(nPopup));
+    expect(!pWs->stepParam(QStringLiteral("transition"), 1), "a drop-down has no step arrows to press");
+    expect(pWs->pickEnumOption(QStringLiteral("transition"), QStringLiteral("negative")), "pick an option in the drop-down");
+    pump(120);
+    expect(pRig->liveParam(QStringLiteral("卡尺"), QStringLiteral("transition")) == QStringLiteral("negative"), "the picked option is written",
+           pRig->liveParam(QStringLiteral("卡尺"), QStringLiteral("transition")));
+    expect(pWs->enumHasChevron(QStringLiteral("transition")) && !pWs->enumArrowsShown(QStringLiteral("transition")), "still a drop-down after the rebuild");
+    // ---- ② 多于 8 项：照旧 ‹ ›，值上也带 ▾ ----
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("几何运算"));   // 20261102 ZJH 选中几何运算
+    pump(80);
+    if (!pWs->paramTabKeys().contains(QStringLiteral("measure"))) pWs->addParamTab(QStringLiteral("measure"));   // 20261102 ZJH 没露就加
+    pump(80);
+    expect(pWs->enumArrowsShown(QStringLiteral("measure")), "twelve options: the step arrows stay");
+    expect(pWs->enumHasChevron(QStringLiteral("measure")), "twelve options: the value carries a drop-down mark too");
+    const int nPopup12 = fnClickCount(QStringLiteral("measure"));   // 20261102 ZJH 真点一下
+    expect(nPopup12 == 12, "one click on the value pops the list", QString::number(nPopup12));
+    expect(pWs->stepParam(QStringLiteral("measure"), 1), "step to the next option");
+    pump(120);
+    expect(pRig->liveParam(QStringLiteral("几何运算"), QStringLiteral("measure")) == QStringLiteral("angle"), "stepped option written",
+           pRig->liveParam(QStringLiteral("几何运算"), QStringLiteral("measure")));
+    return g_nFails;   // 20261102 ZJH 失败数（0 = 全过）
+}
+
+// ============================================================================
+// 20261102 ZJH P4-4 场景 pathfolder（用户 11-01 现场走查第 4 条「图片文件夹选成了文件」）：图像源「图像来源 = 图片文件夹」时，
+// 工作区「图片路径」页签按选目录摆、点值弹的是选目录框（与属性表同一口径）；改回单张图片，点值弹选文件框
+// ============================================================================
+int scenarioPathFolder(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261102 ZJH 故意不释放（子进程收尾一把杀）
+    // 20261102 ZJH 图像源来源 = 图片文件夹
+    expect(pRig->setUp(strRoot, [](qv::Solution& sol) {
+        sol.station(QString::fromLatin1(kSt))->flow.nodes[0].params.set(QStringLiteral("source"), QStringLiteral("folder"));   // 20261102 ZJH 第一个节点就是图像源
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261102 ZJH 编辑器
+    ToolWorkspace* pWs = pEd->toolWorkspace();       // 20261102 ZJH 被测：工具工作区
+    if (!pWs) return g_nFails + 1;                   // 20261102 ZJH 没有工作区做不下去
+    AppSettings::setAutoRunOnChange(false);          // 20261102 ZJH 改值不触发自动重跑
+    QWidget* pWsW = pEd->workspaceWidget();          // 20261102 ZJH 工作区做成可见顶层窗口
+    pWsW->setParent(nullptr);   // 20261102 ZJH 摘下来做顶层窗口
+    pWsW->resize(900, 640);   // 20261102 ZJH 够宽
+    pWsW->show();   // 20261102 ZJH 露面
+    pump(100);
+    const QString strKey = QStringLiteral("imageFile");   // 20261102 ZJH 「图片路径」
+    // 20261102 ZJH 盯模态框：弹出来就记下它选目录（dir）还是选文件（file）并取消
+    auto* pLstModes = new QStringList();   // 20261102 ZJH 弹过的框（故意不释放：定时器引用它）
+    auto* pWatch = new QTimer();           // 20261102 ZJH 盯框的定时器（故意不释放）
+    pWatch->setInterval(30);   // 20261102 ZJH 30 ms 看一眼
+    QObject::connect(pWatch, &QTimer::timeout, [pLstModes] {   // 20261102 ZJH 有框就记下种类、取消
+        if (auto* pDlg = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {   // 20261102 ZJH 有选择框
+            pLstModes->append(pDlg->fileMode() == QFileDialog::Directory ? QStringLiteral("dir") : QStringLiteral("file"));   // 20261102 ZJH 记下种类
+            pDlg->reject();   // 20261102 ZJH 取消（不写参数）
+        }
+    });
+    pWatch->start();   // 20261102 ZJH 开始盯
+    // 20261102 ZJH 点露着的路径页签的值、等框弹出来（最多 5 s），交回记下的种类
+    auto fnClickMode = [pWs, strKey, pLstModes]() -> QString {
+        pLstModes->clear();   // 20261102 ZJH 这一次的
+        bool bClicked = false;   // 20261102 ZJH 点到了没有
+        for (QWidget* pTab : pWs->findChildren<QWidget*>(QStringLiteral("param:") + strKey)) {   // 20261102 ZJH 同名页签（新旧都在）
+            if (pTab->isHidden()) continue;                                                        // 20261102 ZJH 藏着的是等删的旧页签
+            if (auto* pVal = pTab->findChild<QToolButton*>(QStringLiteral("wsValue"))) { pVal->click(); bClicked = true; break; }   // 20261102 ZJH 点值
+        }
+        if (!bClicked) return QStringLiteral("<no tab>");   // 20261102 ZJH 没有这个页签
+        QElapsedTimer t;   // 20261102 ZJH 等框
+        t.start();   // 20261102 ZJH 开始计时
+        while (pLstModes->isEmpty() && t.elapsed() < 5000) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);   // 20261102 ZJH 推事件直到记下一个框
+        return pLstModes->value(0, QStringLiteral("<no dialog>"));   // 20261102 ZJH 交回种类
+    };
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("图像源"));   // 20261102 ZJH 选中图像源
+    pump(80);
+    expect(pWs->paramTabKeys().contains(strKey), "the image path tab is shown for a folder source", pWs->paramTabKeys().join(QLatin1Char(',')));
+    expect(pWs->pathTabFolder(strKey), "folder source: the path tab picks a folder");
+    const QString strMode1 = fnClickMode();   // 20261102 ZJH 点值
+    expect(strMode1 == QStringLiteral("dir"), "folder source: clicking the value opens a folder picker", strMode1);
+    expect(pWs->setParam(QStringLiteral("source"), QStringLiteral("file")), "switch to a single image");
+    pump(120);
+    expect(!pWs->pathTabFolder(strKey), "single image: the path tab picks a file");
+    const QString strMode2 = fnClickMode();   // 20261102 ZJH 再点
+    expect(strMode2 == QStringLiteral("file"), "single image: clicking the value opens a file picker", strMode2);
+    pWatch->stop();   // 20261102 ZJH 收起盯框的定时器
+    return g_nFails;   // 20261102 ZJH 失败数（0 = 全过）
+}
+
+// ============================================================================
+// 20261102 ZJH P4-8 场景 libdblclick（用户 11-01 现场走查待复核：在左下工具库里双击「卡尺」没插进流程）：选中一个节点，
+// 在工具库的树上真发一串鼠标双击（按下 → 松开 → 双击 → 松开，同人手），流程多了一个卡尺、接在选中的那个下面、选中新的
+// ============================================================================
+int scenarioLibDblClick(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261102 ZJH 故意不释放（子进程收尾一把杀）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();             // 20261102 ZJH 编辑器
+    auto* pBox = qobject_cast<ToolBox*>(pEd->toolBoxWidget());   // 20261102 ZJH 工具库
+    expect(pBox != nullptr, "tool box found");
+    if (!pBox) return g_nFails;                                // 20261102 ZJH 没有工具库做不下去
+    pBox->setParent(nullptr);                                  // 20261102 ZJH 做成可见顶层窗口（真发鼠标要它摆出来）
+    pBox->resize(300, 700);   // 20261102 ZJH 够高，卡尺那一行摆得出
+    pBox->show();   // 20261102 ZJH 露面
+    pump(100);
+    auto* pTree = pBox->findChild<QTreeWidget*>();             // 20261102 ZJH 工具树
+    expect(pTree != nullptr, "tool tree found");
+    if (!pTree) return g_nFails;   // 20261102 ZJH 没有树：做不下去
+    QTreeWidgetItem* pItem = nullptr;                          // 20261102 ZJH 「卡尺」那一行
+    for (int i = 0; i < pTree->topLevelItemCount() && !pItem; ++i) {   // 20261102 ZJH 逐个类别
+        for (int k = 0; k < pTree->topLevelItem(i)->childCount(); ++k) {   // 20261102 ZJH 类别下的工具
+            if (pTree->topLevelItem(i)->child(k)->data(0, Qt::UserRole).toString() == QStringLiteral("Caliper")) { pItem = pTree->topLevelItem(i)->child(k); break; }
+        }
+    }
+    expect(pItem != nullptr, "the caliper is in the library");
+    if (!pItem) return g_nFails;   // 20261102 ZJH 没有卡尺：做不下去
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("斑点"));   // 20261102 ZJH 选中斑点（新工具接在它下面）
+    pump(80);
+    const int nNodes = static_cast<int>(pEd->draftModel().flow().nodes.size());   // 20261102 ZJH 插之前几个节点
+    pTree->scrollToItem(pItem);                                // 20261102 ZJH 滚到它（看得见才点得到）
+    pump(50);
+    const QPoint pt = pTree->visualItemRect(pItem).center();   // 20261102 ZJH 这一行的中心（视口坐标）
+    expect(pTree->itemAt(pt) == pItem, "the click point lands on the caliper row");
+    // 20261102 ZJH Qt 给控件的双击序列：按下 → 松开 → 双击 → 松开（同人手）
+    for (QEvent::Type eType : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease, QEvent::MouseButtonDblClick, QEvent::MouseButtonRelease}) {
+        const bool bDown = eType == QEvent::MouseButtonPress || eType == QEvent::MouseButtonDblClick;   // 20261102 ZJH 这一下按着左键
+        QMouseEvent ev(eType, QPointF(pt), QPointF(pTree->viewport()->mapToGlobal(pt)), Qt::LeftButton, bDown ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(pTree->viewport(), &ev);   // 20261102 ZJH 发给树的视口
+    }
+    pump(200);
+    const qv::Flow& flow = pEd->draftModel().flow();           // 20261102 ZJH 草稿流程
+    const QString strNew = pEd->currentNode();                 // 20261102 ZJH 插入后选中的就是新工具
+    const qv::FlowNode* pNew = flow.node(strNew);              // 20261102 ZJH 新工具
+    expect(static_cast<int>(flow.nodes.size()) == nNodes + 1, "a real double click adds a node", QString::number(flow.nodes.size()));
+    expect(pNew && pNew->strType == QStringLiteral("Caliper") && strNew != QStringLiteral("卡尺"), "the new node is a caliper and is selected", strNew);
+    expect(flow.predecessors(strNew) == QStringList{QStringLiteral("斑点")}, "it hangs below the selected tool", flow.predecessors(strNew).join(QLatin1Char(',')));
+    expect(pRig->live().node(strNew) != nullptr, "it is in the solution");
+    return g_nFails;   // 20261102 ZJH 失败数（0 = 全过）
+}
+
+// ============================================================================
 // 20261101 ZJH F2 场景 fixtureteach：用户 11-01 现场试用「位置修正根本没法用」——按现场主线一步一步走：
 //   图像源 → 轮廓匹配 → 卡尺（另有一个「粗匹配」也在轮廓匹配上游，给来源下拉一个真的备选）
 //   ① 卡尺标题旁写「跟随：轮廓匹配」；② 选中轮廓匹配、工具库双击「位置修正」：来源自动接好（点 + 角度、取轮廓匹配的 angle），
@@ -5148,6 +5335,9 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("plctrial")) nRc = scenarioPlcTrial(strRoot);           // 20261101 ZJH P2-4 试跑报错带去处
     else if (strScenario == QStringLiteral("sendchannel")) nRc = scenarioSendChannel(strRoot);     // 20261101 ZJH P2 追加：发送结果的通道下拉
     else if (strScenario == QStringLiteral("calibhint")) nRc = scenarioCalibHint(strRoot);         // 20261102 ZJH P3-2 未标定时说清是像素、给去标定入口
+    else if (strScenario == QStringLiteral("enumdrop")) nRc = scenarioEnumDrop(strRoot);           // 20261102 ZJH P4-3 下拉页签：不多于 8 项摆下拉按钮
+    else if (strScenario == QStringLiteral("pathfolder")) nRc = scenarioPathFolder(strRoot);       // 20261102 ZJH P4-4 图片文件夹来源选目录
+    else if (strScenario == QStringLiteral("libdblclick")) nRc = scenarioLibDblClick(strRoot);     // 20261102 ZJH P4-8 工具库真双击插入
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -5461,4 +5651,31 @@ TEST_CASE("P3-2 uncalibrated hint: a caliper on an uncalibrated station says its
     INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261102 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS calibhint")));   // 20261102 ZJH 结论行
+}
+
+// 20261102 ZJH P4-3（用户 11-01 现场走查第 3 条）：选项不多于 8 个的下拉页签摆成带 ▾ 的下拉按钮、单击弹出全部选项；多于 8 个的照旧 ‹ › 并带 ▾
+TEST_CASE("P4-3 enum drop-down: up to eight options show a drop-down button whose click pops every option; more than eight keep the step arrows and also carry the drop-down mark") {
+    QString strOut;   // 20261102 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("enumdrop"), &strOut);   // 20261102 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261102 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS enumdrop")));   // 20261102 ZJH 结论行
+}
+
+// 20261102 ZJH P4-4（用户 11-01 现场走查第 4 条）：图片文件夹来源时工作区路径页签选目录（与属性表同一口径）
+TEST_CASE("P4-4 path tab: with the image source set to a folder the image path tab opens a folder picker; a single image opens a file picker") {
+    QString strOut;   // 20261102 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("pathfolder"), &strOut);   // 20261102 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261102 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS pathfolder")));   // 20261102 ZJH 结论行
+}
+
+// 20261102 ZJH P4-8（用户 11-01 现场走查待复核）：选中一个节点后在工具库里真双击「卡尺」，流程多一个卡尺、接在选中的下面
+TEST_CASE("P4-8 tool library double click: a real mouse double click on the caliper row inserts a caliper below the selected tool") {
+    QString strOut;   // 20261102 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("libdblclick"), &strOut);   // 20261102 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261102 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS libdblclick")));   // 20261102 ZJH 结论行
 }

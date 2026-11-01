@@ -1,5 +1,7 @@
 #include "TopBar.h"
 #include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
+#include <QStyle>               // 20261102 ZJH P4-5 补：按样式算按钮宽（sizeFromContents）
+#include <QStyleOptionButton>   // 20261102 ZJH P4-5 补：同上
 #include "Theme.h"
 #include <QAbstractButton>   // 20260907 ZJH U1-c Task 2：QButtonGroup::buttonClicked(QAbstractButton*) 的槽形参类型
 #include <QButtonGroup>       // 20260907 ZJH U1-c Task 2：「实时/单帧」互斥两段开关
@@ -44,7 +46,8 @@ void makeIconOnly(QPushButton* pBtn, const char* szIcon, const QString& strName,
     pBtn->setProperty("ghost", true);                            // 20261028 ZJH 样式表 [ghost="true"]：透明底
 }
 
-constexpr int kMaxCompact = 2;        // 20261029 ZJH P3 终审修 F1：收字最多两级（见头文件 compactLevel）
+constexpr int kMaxCompact = 3;        // 20261029 ZJH P3 终审修 F1：收字最多两级（见头文件 compactLevel）；20261102 ZJH P4-5 补：加第 3 级「挤紧」
+constexpr int kSqueezeLevel = 3;      // 20261102 ZJH P4-5 补：第 3 级——间隔收紧、「新建方案」并进方案下拉、版本只写号、藏产品名
 constexpr int kChipComfortPx = 160;   // 20261029 ZJH 会让路的条先省略到这么宽（逻辑像素），再收按钮上的字
 
 // 20261028 ZJH 图标加字的按钮
@@ -60,6 +63,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QHBoxLayout(this);  // 20261031 ZJH 顶栏横排
     pLayout->setContentsMargins(hvMargins(uiTokens().nSpace3, 0));   // 20260907 ZJH 简报硬指标：左右边距 12；上下边距 0——本控件固定高 44（Task 4），交给外层撑满，这里不用再留竖直边距（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(12, 0, 12, 0)）
     pLayout->setSpacing(uiTokens().nSpace2);                       // 20260907 ZJH 简报硬指标：间距 8（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(8)）
+    m_nSpacingWide = pLayout->spacing();                           // 20261102 ZJH P4-5 补：记下平时的间隔（挤紧后放宽时还原）
 
     // ---- 左侧：产品名 + 方案名 + 工位/触发，贴左排列 ----
     m_pTitle = new QLabel(QStringLiteral("Quartz"), this);
@@ -408,6 +412,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     pLayout->addWidget(makeTopBarSeparator(this), 0, Qt::AlignVCenter);      // 20261028 ZJH 竖线：报警与页面入口分开
     pLayout->addWidget(m_pBtnEditFlow, 0, Qt::AlignVCenter);                 // 20261028 ZJH 「编辑流程」入口（调机态才露）
     m_pPageGroup = new QWidget(this);                                        // 20261028 ZJH 六个页面入口无缝并成一组（原型 A）
+    m_pPageGroup->setObjectName(QStringLiteral("tbPageGroup"));             // 20261102 ZJH P4-5：样式表按它收窄组里按钮的左右内边距（窄了也带字）
     auto* pPageLayout = new QHBoxLayout(m_pPageGroup);                       // 20261028 ZJH 六个入口横排
     pPageLayout->setContentsMargins(0, 0, 0, 0);                             // 20261028 ZJH 不留边
     pPageLayout->setSpacing(0);   // 20261028 ZJH 间距 0（无缝并成一组）
@@ -441,33 +446,49 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     refreshThemeGlyph();      // 20261031 ZJH 主题按钮的图标
     refreshViewModeStyle();   // 20260907 ZJH 缺省选中「实时」段也要立刻上 primary 色，不等第一次点击
 
-    // 20261029 ZJH P3 终审修 F1：登记能收字的按钮。1 级 = 调机态页面入口与「编辑流程」「模板设置」（调机态最占宽的一批，先收）；
-    // 2 级 = 其余字样固定的带字按钮。启停（启动 / 停止）与视图模式（实时 / 单帧 / 预览）字样会变、又是最常按的，不收
-    for (QPushButton* pB : {m_pBtnPageWork, m_pBtnPageTpl, m_pBtnDevice, m_pBtnAlign, m_pBtnCalib, m_pBtnUiEdit, m_pBtnEditFlow, m_pBtnNodeSetup})
-        addCollapsible(pB, 1);   // 20261029 ZJH 第 1 级
+    // 20261029 ZJH P3 终审修 F1：登记能收字的按钮。启停（启动 / 停止）与视图模式（实时 / 单帧 / 预览）字样会变、又是最常按的，不收
+    // 20261102 ZJH P4-5（用户 11-01 现场走查第 14 条「顶栏页入口只剩图标，不认识图标就点错」）：次序倒过来——
+    // 1 级 = 其余字样固定的带字按钮先让（生产 / 调机 / 单次 / 下一帧 / 新建方案只留图标；撤销重做、用户名本来就只有图标或会省略）；
+    // 2 级 = 调机态页面入口与「编辑流程」「模板设置」只缩短字（太长的加省略号），不收成只有图标（原来 1 级就收成图标）
     for (QPushButton* pB : {m_pBtnRunMode, m_pBtnSetupMode, m_pBtnSingle, m_pBtnNextFrame, m_pBtnNewSolution})  // 20261031 ZJH 字样固定的带字按钮
-        addCollapsible(pB, 2);   // 20261029 ZJH 第 2 级
+        addCollapsible(pB, 1, false);   // 20261102 ZJH 第 1 级：只留图标
+    for (QPushButton* pB : {m_pBtnPageWork, m_pBtnPageTpl, m_pBtnDevice, m_pBtnAlign, m_pBtnCalib, m_pBtnUiEdit, m_pBtnEditFlow, m_pBtnNodeSetup})
+        addCollapsible(pB, 2, true);    // 20261102 ZJH 第 2 级：缩短字、留字
 }
 
 // ---- 20261029 ZJH P3 终审修 F1：按宽度收字（见头文件） ----
 
-void TopBar::addCollapsible(QPushButton* pBtn, int nStage) {
+void TopBar::addCollapsible(QPushButton* pBtn, int nStage, bool bKeepText) {
     Collapsible c;                // 20261029 ZJH 这一颗
     c.pBtn = pBtn;                // 20261029 ZJH 按钮
     c.strName = pBtn->text();     // 20261029 ZJH 名字 = 此刻按钮上的字（构造时都带字）
     c.nStage = nStage;            // 20261029 ZJH 第几级收
+    c.bKeepText = bKeepText;      // 20261102 ZJH P4-5：收的时候留不留字（留 = 缩短加省略号）
     pBtn->setAccessibleName(c.strName);                     // 20261029 ZJH 无障碍名一直是名字（收了字读屏、用例照样按它找）
     if (pBtn->toolTip().isEmpty()) pBtn->setToolTip(c.strName);   // 20261029 ZJH 没有更长的说明：悬停至少写名字
     m_vecCollapsible.push_back(c);   // 20261029 ZJH 登记
 }
 
+// 20261102 ZJH P4-5：这一颗收了以后按钮上写什么——只留图标的写空；留字的按三个汉字宽缩短（短名原样，长名截成开头加省略号）
+QString TopBar::compactText(const Collapsible& c) const {
+    if (!c.bKeepText) return QString();   // 20261102 ZJH 只留图标
+    const QFontMetrics fm = c.pBtn->fontMetrics();             // 20261102 ZJH 按钮此刻的字体（套了样式表以后的）
+    const int nBudget = 3 * fm.horizontalAdvance(QChar(0x4E2D));   // 20261102 ZJH 三个汉字宽（「工作台」原样、「模板制作」成「模板…」；英文同宽截）
+    return fm.elidedText(c.strName, Qt::ElideRight, nBudget);  // 20261102 ZJH 放得下原样，放不下开头加省略号
+}
+
 // 20261031 ZJH 收掉这一颗的字能省多少宽
 int TopBar::textSaving(const Collapsible& c) const {
     // 20261029 ZJH 字宽：QPushButton::sizeHint 带字时比只留图标多出的正好是这串字的宽（图标与字的间隔算在图标那头）
-    const int nTextOnly = c.pBtn->fontMetrics().size(Qt::TextShowMnemonic, c.strName).width();
+    // 20261102 ZJH P4-5：留字的按钮省下的是全名与缩短后的字宽之差（多半为 0：短名不缩）
+    const QFontMetrics fm = c.pBtn->fontMetrics();   // 20261102 ZJH 按钮此刻的字体
+    const int nFull = fm.size(Qt::TextShowMnemonic, c.strName).width();   // 20261102 ZJH 全名的字宽
+    const QString strShort = compactText(c);                              // 20261102 ZJH 收了以后的字
+    const int nShort = strShort.isEmpty() ? 0 : fm.size(Qt::TextShowMnemonic, strShort).width();   // 20261102 ZJH 收了以后的字宽
+    if (strShort == c.strName) return 0;   // 20261102 ZJH 收了也一样（短名）：省不下
     // 20261029 ZJH 两头都量过：用实测（底层样式给带字按钮设了最小宽时，实测比字宽大）
     if (c.nTextW > 0 && c.nIconW > 0) return qMax(0, c.nTextW - c.nIconW);
-    return nTextOnly;   // 20261029 ZJH 只量过一头：按字宽估（套了全局样式表时就是准的）
+    return qMax(0, nFull - nShort);   // 20261029 ZJH 只量过一头：按字宽估（套了全局样式表时就是准的）
 }
 
 // 20261031 ZJH 全带字（会让路的条不短于舒适宽）时顶栏要的宽
@@ -495,22 +516,25 @@ void TopBar::updateCompact() {
     // 20261029 ZJH 先记下各按钮此刻那一头的实测宽（带字的记带字宽、收了字的记图标宽）——之后放字 / 收字用实测，不靠估，不会来回跳
     for (Collapsible& c : m_vecCollapsible) {
         const int nW = c.pBtn->sizeHint().width();   // 20261029 ZJH 此刻的宽（藏着也量得出）
-        if (c.pBtn->text().isEmpty()) c.nIconW = nW;  // 20261029 ZJH 收着字：图标宽
-        else c.nTextW = nW;                           // 20261029 ZJH 带着字：带字宽
+        // 20261102 ZJH P4-5：按此刻写的是不是全名分两头（留字的收了写缩短的字，不是空）；nIconW 记的是「收了以后」的宽
+        if (c.pBtn->text() != c.strName) c.nIconW = nW;  // 20261029 ZJH 收着：收了以后的宽
+        else c.nTextW = nW;                              // 20261029 ZJH 带着全名：带字宽
     }
     // 20261029 ZJH 全带字时要的宽 = 此刻要的宽 + 已经收掉的那些（露面的）字宽——与此刻在第几级无关，所以选出来的级别不会来回跳
     int nFull = comfortWidth();
     for (const Collapsible& c : m_vecCollapsible) {  // 20261031 ZJH 逐颗已登记的按钮
-        if (c.nStage <= m_nCompact && c.pBtn->isVisibleTo(this)) nFull += textSaving(c);   // 20261029 ZJH 已收的加回去
+        if (c.nStage <= m_nCompact && collapsibleShown(c)) nFull += textSaving(c);   // 20261029 ZJH 已收的加回去（20261102 ZJH 「新建方案」挤紧时藏着也算）
     }
+    if (m_nCompact >= kSqueezeLevel) nFull += squeezeSaving();   // 20261102 ZJH P4-5 补：已挤紧的加回去（与此刻在第几级无关）
     // 20261029 ZJH 从 0 级起往上收，收到放得下（或收满）为止
     int nLevel = 0;   // 20261029 ZJH 选中的级别
     int nNeed = nFull;   // 20261029 ZJH 这一级要的宽
     while (nNeed > width() && nLevel < kMaxCompact) {  // 20261031 ZJH 还放不下且没收满就再收一级
         ++nLevel;   // 20261029 ZJH 再收一级
         for (const Collapsible& c : m_vecCollapsible) {  // 20261031 ZJH 逐颗看是不是这一级收
-            if (c.nStage == nLevel && c.pBtn->isVisibleTo(this)) nNeed -= textSaving(c);   // 20261029 ZJH 这一级收掉的字宽
+            if (c.nStage == nLevel && collapsibleShown(c)) nNeed -= textSaving(c);   // 20261029 ZJH 这一级收掉的字宽
         }
+        if (nLevel == kSqueezeLevel) nNeed -= squeezeSaving();   // 20261102 ZJH P4-5 补：第 3 级省下的宽
     }
     if (nLevel != m_nCompact) applyCompact(nLevel);   // 20261029 ZJH 级别变了才换字
 }
@@ -519,11 +543,83 @@ void TopBar::updateCompact() {
 void TopBar::applyCompact(int nLevel) {
     m_bApplyingCompact = true;   // 20261029 ZJH 换字期间不重选（setText 会排一次重排）
     for (const Collapsible& c : m_vecCollapsible) {  // 20261031 ZJH 逐颗已登记的按钮
-        const QString strWant = c.nStage <= nLevel ? QString() : c.strName;   // 20261029 ZJH 这一级收它就不写字
+        const QString strWant = c.nStage <= nLevel ? compactText(c) : c.strName;   // 20261029 ZJH 这一级收它就不写字（20261102 ZJH P4-5：留字的写缩短的字）
         if (c.pBtn->text() != strWant) c.pBtn->setText(strWant);              // 20261029 ZJH 变了才写
     }
     m_nCompact = nLevel;          // 20261029 ZJH 记下级别
+    // 20261102 ZJH P4-5 补（主控 11-02：开着方案、1280 / 1366 宽也要排得下）：第 3 级挤紧——都不碰页面入口的字（不收成纯图标）。
+    // 先藏、再收窄（记忆「先藏后露」：先露会让布局当场按多出来的那颗把窗口撑宽）
+    const bool bSqueeze = nLevel >= kSqueezeLevel;   // 20261102 ZJH 这一级挤紧
+    syncRecipeManageVisible();                       // 20261102 ZJH 「新建方案…」挤紧时并进方案下拉（下拉末项就是它），放宽时露回来
+    m_pTitle->setVisible(!bSqueeze);                 // 20261102 ZJH 产品名「Quartz」挤紧时让开（版本号还在，点它看关于）
+    if (layout()) layout()->setSpacing(bSqueeze ? uiTokens().nSpace1 : m_nSpacingWide);   // 20261102 ZJH 项与项的间隔 8 → 4
+    const QString strVersion = bSqueeze ? versionShort() : m_strVersionFull;            // 20261102 ZJH 版本只写号（哈希在关于框里）
+    if (m_pBtnVersion->text() != strVersion) m_pBtnVersion->setText(strVersion);        // 20261102 ZJH 变了才写
     m_bApplyingCompact = false;   // 20261029 ZJH 换完
+}
+
+// 20261102 ZJH P4-5 补：「新建方案…」该不该露（不看挤紧）：调机态接了方案库，或这台机器上还没有方案
+bool TopBar::newSolutionWanted() const {
+    return (m_bNewSolutionEntry && m_bEditEntriesVisible) || (m_bNewSolutionAvailable && !m_bHasRecipes);   // 20261102 ZJH 同 syncRecipeManageVisible 的口径
+}
+
+// 20261102 ZJH P4-5 补：算收字用的「露没露」——「新建方案…」挤紧时藏着、并进下拉，按该不该露算（不然挤紧前后算出的全带字宽不一样，级别来回跳）
+bool TopBar::collapsibleShown(const Collapsible& c) const {
+    if (c.pBtn == m_pBtnNewSolution) return newSolutionWanted();   // 20261102 ZJH 新建方案：按该不该露
+    return c.pBtn->isVisibleTo(this);                               // 20261102 ZJH 其余：此刻露没露
+}
+
+// 20261102 ZJH P4-5 补：版本只写号——「v0.1 · a440eceb」写成「v0.1」（没有分隔就原样）
+QString TopBar::versionShort() const {
+    const QString strShort = m_strVersionFull.section(QStringLiteral(" · "), 0, 0).trimmed();   // 20261102 ZJH 分隔前那一段
+    return strShort.isEmpty() ? m_strVersionFull : strShort;                                    // 20261102 ZJH 取不出就原样
+}
+
+// 20261102 ZJH P4-5 补：按钮写 strText 时要的宽——照 QPushButton::sizeHint 的算法（字宽 + 图标位，再交样式按样式表加内边距与下限），不用真改字去量
+int TopBar::flatButtonW(const QPushButton* pBtn, const QString& strText) const {
+    QStyleOptionButton opt;                    // 20261102 ZJH 样式选项
+    opt.initFrom(pBtn);                        // 20261102 ZJH 字体、状态、方向取自按钮
+    opt.text = strText;                        // 20261102 ZJH 换成要量的字
+    opt.features = pBtn->isFlat() ? QStyleOptionButton::Flat : QStyleOptionButton::None;   // 20261102 ZJH 扁平与否
+    const QFontMetrics fm = pBtn->fontMetrics();                       // 20261102 ZJH 按钮字体
+    const QSize szText = fm.size(Qt::TextShowMnemonic, strText);      // 20261102 ZJH 字的宽高
+    int nW = szText.width();                                           // 20261102 ZJH 内容宽从字宽起
+    int nH = qMax(szText.height(), fm.height());                       // 20261102 ZJH 内容高
+    if (!pBtn->icon().isNull()) {                                      // 20261102 ZJH 有图标：同 QPushButton 加图标位
+        opt.icon = pBtn->icon();                                       // 20261102 ZJH 图标
+        opt.iconSize = pBtn->iconSize();                               // 20261102 ZJH 图标大小
+        nW += opt.iconSize.width() + 4;                                // 20261102 ZJH 图标与字的间隔
+        nH = qMax(nH, opt.iconSize.height());                          // 20261102 ZJH 高取大的
+    }
+    opt.rect.setSize(QSize(nW, nH));                                   // 20261102 ZJH 内容区
+    return pBtn->style()->sizeFromContents(QStyle::CT_PushButton, &opt, QSize(nW, nH), pBtn).width();   // 20261102 ZJH 交样式加边距与下限
+}
+
+// 20261102 ZJH P4-5 补：第 3 级挤紧省下的宽——与此刻挤没挤无关（都按「不挤」与「挤紧」两种样子现算），updateCompact 与 minimumSizeHint 共用
+int TopBar::squeezeSaving() const {
+    const QLayout* pLay = layout();   // 20261102 ZJH 顶栏的横排
+    if (!pLay) return 0;              // 20261102 ZJH 防御：没有布局
+    const bool bSqueezed = m_nCompact >= kSqueezeLevel;   // 20261102 ZJH 此刻挤着没有（挤着时产品名与「新建方案」藏着，按不挤的样子补回来）
+    const bool bMergeNew = newSolutionWanted() && !m_lstSolutionLabels.isEmpty();   // 20261102 ZJH 「新建方案」能并进方案下拉（下拉露着才并）
+    int nCount = 0;   // 20261102 ZJH 不挤时露面的项数
+    for (int i = 0; i < pLay->count(); ++i) {   // 20261102 ZJH 逐项
+        const QLayoutItem* pItem = pLay->itemAt(i);   // 20261102 ZJH 这一项
+        if (pItem && !pItem->isEmpty()) ++nCount;     // 20261102 ZJH 露着的
+    }
+    if (bSqueezed) nCount += 1 + (bMergeNew ? 1 : 0);   // 20261102 ZJH 挤着：补回藏起的产品名（与「新建方案」）
+    const int nTight = uiTokens().nSpace1;               // 20261102 ZJH 挤紧后的间隔
+    int nSave = qMax(0, nCount - 1) * qMax(0, m_nSpacingWide - nTight);   // 20261102 ZJH ① 每个间隔省下的
+    nSave += m_pTitle->sizeHint().width() + nTight;                       // 20261102 ZJH ② 产品名连同它的间隔
+    if (bMergeNew) {   // 20261102 ZJH ③ 「新建方案」那颗（第 1 级已收成只有图标：按图标宽算，字宽在第 1 级里算过）
+        int nNewW = m_pBtnNewSolution->sizeHint().width();   // 20261102 ZJH 此刻的宽（藏着也量得出）
+        for (const Collapsible& c : m_vecCollapsible) {      // 20261102 ZJH 找它的登记
+            if (c.pBtn == m_pBtnNewSolution && c.pBtn->text() == c.strName && !c.strName.isEmpty()) nNewW -= textSaving(c);   // 20261102 ZJH 此刻还带字：扣掉字宽
+        }
+        nSave += qMax(0, nNewW) + nTight;   // 20261102 ZJH 连同它的间隔
+    }
+    // 20261102 ZJH ④ 版本只写号：按样式算两种字的按钮宽（扁平按钮另有内边距与下限，只差字宽会估多）
+    nSave += qMax(0, flatButtonW(m_pBtnVersion, m_strVersionFull) - flatButtonW(m_pBtnVersion, versionShort()));
+    return nSave;   // 20261102 ZJH 交回
 }
 
 // 20261031 ZJH 顶栏能让到的最窄：各条省略到最短、能收的字全收
@@ -531,8 +627,9 @@ QSize TopBar::minimumSizeHint() const {
     QSize sz = QWidget::minimumSizeHint();   // 20261029 ZJH 此刻这一级的布局最小值（会让路的条按最短算）
     int nSave = 0;                           // 20261029 ZJH 还能收掉的字宽
     for (const Collapsible& c : m_vecCollapsible) {  // 20261031 ZJH 逐颗已登记的按钮
-        if (c.nStage > m_nCompact && c.pBtn->isVisibleTo(this)) nSave += textSaving(c);   // 20261029 ZJH 露面、还带着字的
+        if (c.nStage > m_nCompact && collapsibleShown(c)) nSave += textSaving(c);   // 20261029 ZJH 露面、还带着字的
     }
+    if (m_nCompact < kSqueezeLevel) nSave += squeezeSaving();   // 20261102 ZJH P4-5 补：还没挤紧：第 3 级还能省的
     sz.setWidth(qMax(0, sz.width() - nSave));   // 20261029 ZJH 全收之后的宽
     return sz;   // 20261029 ZJH 交回顶栏能让到的最窄
 }
@@ -552,7 +649,8 @@ void TopBar::resizeEvent(QResizeEvent* pEvent) {
 
 // 20261031 ZJH 版本 chip 上的字
 void TopBar::setVersionText(const QString& strText) {
-    m_pBtnVersion->setText(strText);  // 20261031 ZJH 写上版本字
+    m_strVersionFull = strText;   // 20261102 ZJH P4-5 补：记下全文（挤紧时只写号）
+    m_pBtnVersion->setText(m_nCompact >= kSqueezeLevel ? versionShort() : m_strVersionFull);  // 20261031 ZJH 写上版本字（20261102 ZJH 挤紧时只写号）
 }
 
 // 20261031 ZJH 用户 chip 写「角色 · 名字」，登录按钮的图标与名字随登录态换
@@ -1031,7 +1129,23 @@ void TopBar::syncRecipeManageVisible() {
     // 改成用两个**自己记的**布尔量取与，与部件的显示状态无关，也不依赖两个 setter 谁先谁后
     if (m_pBtnRecipeManage) m_pBtnRecipeManage->setVisible(m_bEditEntriesVisible && m_bHasRecipes);
     // 20261024 ZJH P2-a2：「新建方案…」= 有入口且方案库空（两态都露：没有方案时生产态也无事可做，闸在 RunWindow 的权限）
-    if (m_pBtnNewSolution) m_pBtnNewSolution->setVisible(m_bNewSolutionAvailable && !m_bHasRecipes);
+    // 20261102 ZJH P4-1（用户 11-01 现场走查第 1 条「新建方案入口藏着」）：接上了方案库时调机态一直露（开着方案也露，原来只能从「方案 ▾」下拉里找）；
+    // 生产态照旧只在「没打开方案且方案库空」时露
+    if (m_pBtnNewSolution) {   // 20261102 ZJH 构造期还没建好时不动
+        const bool bNoLibrary = m_bNewSolutionAvailable && !m_bHasRecipes;   // 20261102 ZJH 这台机器上还没有方案（两态都露）
+        // 20261102 ZJH 调机态有方案库，或还没有方案；P4-5 补：顶栏挤紧（第 3 级）且方案下拉露着时并进下拉（末项就是「新建方案…」），自己那颗让开
+        const bool bMerged = m_nCompact >= kSqueezeLevel && !m_lstSolutionLabels.isEmpty();   // 20261102 ZJH 并进下拉了
+        m_pBtnNewSolution->setVisible(newSolutionWanted() && !bMerged);
+        // 20261102 ZJH 悬停按场合说：还没有方案时说先建一个；已有方案时说新建是另起一个项目（新尺寸在「配方…」里另存）
+        m_pBtnNewSolution->setToolTip(bNoLibrary ? tr("这台机器上还没有方案：定工位表（几个工位、检测还是对位、用哪几台相机）和第一个配方")
+                                                 : tr("新建方案（另起一个项目）：定工位表和第一个配方；来新尺寸不用新建方案，在「配方…」里另存一份"));
+    }
+}
+
+// 20261102 ZJH P4-1：接没接上方案库（见头文件）
+void TopBar::setNewSolutionEntry(bool bEntry) {
+    m_bNewSolutionEntry = bEntry;   // 20261102 ZJH 记下（与调机态取与）
+    syncRecipeManageVisible();      // 20261102 ZJH 补齐结论
 }
 
 // 20261031 ZJH 有没有新建方案入口

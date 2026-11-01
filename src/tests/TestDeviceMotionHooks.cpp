@@ -28,7 +28,8 @@ const quartz::vision::MotionPluginHost& motionHost() {
     static quartz::vision::MotionPluginHost s_host;   // 20261014 ZJH 宿主
     static bool s_bLoaded = false;                    // 20261014 ZJH 加载过没有
     if (!s_bLoaded) {
-        s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/motion"));
+        s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/motion"));            // 20261102 ZJH 程序目录：演示用的假运动（Fake）
+        s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/testroot/plugins/motion"));   // 20261102 ZJH P4-7：FakeNoReset 只给用例用，落用例目录
         s_bLoaded = true;
     }
     return s_host;

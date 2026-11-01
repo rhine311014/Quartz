@@ -110,6 +110,7 @@
 #include "AsmDashboardRows.h"        // 20261011 ZJH Q3-T5：看板跟随的工位、生产网格摆不摆（纯函数）
 #include "AsmSlots.h"                // 20261011 ZJH Q3-T5：assembly::kRecordForKey（记录工位跟的位置工位）
 #include "TemplateEntries.h"         // 20261011 ZJH Q3-T5：连续失败计数关注的节点 = 模板条目
+#include "TemplateAccess.h"          // 20261102 ZJH P4-6：untrainedTemplateNodes（开线前查没训练的模板工具）
 #include "TemplatePageController.h"  // 20261011 ZJH Q3-T5：模板改了（训练 / 撤回 / 参数写了）→ 两块面板重算
 #include "EditorToolBar.h"   // 20261011 ZJH Q2e-T6：编辑器顶栏的「＋ 新建装配工位」
 #include "ProtectionDialogs.h"   // 20261011 ZJH Q2c-T11：方案保护的界面闸与「保护」三件事
@@ -996,6 +997,7 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
     // 20261024 ZJH P2-a2：有方案库才有「新建方案…」（露不露在 refreshRecipeCombo 里按「没打开方案」定，本函数末尾会调它；
     // 开机没有方案时组合根直接调 showNewSolutionDialog）
     connect(m_pTopBar, &TopBar::newSolutionClicked, this, [this] { showNewSolutionDialog(); });   // 20261024 ZJH 点了：开框
+    m_pTopBar->setNewSolutionEntry(true);   // 20261102 ZJH P4-1：接上了方案库：调机态顶栏一直露「新建方案…」（开着方案时也露）
 
     // 20260914 ZJH 用户在下拉里选了第 nIndex 项 → 换那一份。下标 → 编号的对应在这里查表：
     // 顶栏只知道"用户点了第几个"，编号与路径是方案库的事（TopBar::setRecipes 的分层注释）
@@ -1107,6 +1109,8 @@ bool RunWindow::showNewSolutionDialog() {
     };
     NewSolutionDialog dlg(m_solution.cameras, m_strRecipeDir, fnCreate, this);   // 20261024 ZJH 相机目录 = 当前方案的相机
     dlg.setLineRunning(lineRunning());                                             // 20261024 ZJH 在跑：框里提醒会停线
+    // 20261102 ZJH P4-2：缺省图像来源——本机真相机插件枚举到设备 = 相机，否则 = 图片文件夹（先用图调；组合根没给探测 = 当没有）
+    dlg.setCameraFound(m_fnRealCameraProbe && m_fnRealCameraProbe());
     if (dlg.exec() != QDialog::Accepted) {   // 20261024 ZJH 取消：什么都没写
         if (vision::isBootFallback(m_solution)) m_pFooter->showHint(tr("没有新建方案：顶栏「新建方案…」随时可以再开"), 8000);   // 20261024 ZJH 评审 A-4：没方案时指出路
         return false;                        // 20261031 ZJH 没建
@@ -4059,8 +4063,8 @@ void RunWindow::fillRecipeCombo() {   // 20261015 ZJH 见头文件
     const RecipeMenus menus = buildRecipeMenus(m_pRecipes->recipes(), m_pRecipes->currentRecipeNo());
     m_lstSolutionKeys = menus.lstSolutionKeys;     // 20261024 ZJH 方案下拉的下标对它
     m_vecShownRecipes = menus.vecShownRecipes;     // 20261024 ZJH 配方下拉的下标对它
-    QStringList lstSolutions;   // 20261024 ZJH 方案下拉的字
-    for (const QString& strKey : menus.lstSolutionKeys) lstSolutions << (strKey.isEmpty() ? tr("（老格式方案）") : strKey);  // 20261031 ZJH 空键是老格式单文件方案
+    // 20261024 ZJH 方案下拉的字（20261102 ZJH P4-1：老格式单文件方案那一组写文件名加「（单文件方案）」，原来写「（老格式方案）」看不懂）
+    const QStringList lstSolutions = solutionMenuLabels(menus, m_pRecipes->recipes());
     m_pTopBar->setSolutions(lstSolutions, menus.nCurrentSolution);  // 20261031 ZJH 顶栏方案下拉并选中当前方案
     QStringList lstLabels;      // 20261031 ZJH 配方下拉的字
     for (const vision::RecipeInfo& info : m_vecShownRecipes) {      // 20261031 ZJH 逐个可显示的配方
@@ -5790,12 +5794,37 @@ void RunWindow::onToggleRun() {
     LineViewInput in;
     in.eState = m_pLine->state();            // 20261031 ZJH 现问产线运行时此刻的状态
     const vision::LineCommand eCmd = lineViewOf(in).eButtonCmd;  // 20261031 ZJH 与按钮文字同一份规则选命令
+    // 20261102 ZJH P4-6（用户 11-01 现场走查第 7 条「没训练也能开线」：轮廓匹配没训练就启动，一开就连续 NG 加报警）：
+    // 界面点「启动」时方案里有没训练的模板类工具，先问一句（缺省取消）；PLC / 远程的启动不经这里，照常开、开线时记 WARN（onLineRunningChanged）
+    if (eCmd == vision::LineCommand::StartContinuous) {   // 20261102 ZJH 这一下是启动
+        const QStringList lstUntrained = untrainedTemplateNodes(m_solution, m_registry, m_strRecipeDir);   // 20261102 ZJH 没训练的「工位/节点」
+        if (!lstUntrained.isEmpty() && !confirmStartUntrained(lstUntrained)) {   // 20261102 ZJH 有、且人点了取消（或 Esc / ×）
+            m_pFooter->showHint(tr("没有启动：先在「模板制作」里训练这些工具（%1）").arg(lstUntrained.join(tr("、"))), 8000);   // 20261102 ZJH 底栏说去哪儿训练
+            return;   // 20261102 ZJH 不发命令
+        }
+    }
     const QPointer<RunWindow> pSelf(this);   // 20261015 ZJH 优雅停止的回调晚到：窗口可能已经关了
     // 20261031 ZJH 以界面身份提交命令，做完回调回到本窗口
     m_pLine->submit(eCmd, vision::LineCaller{vision::LineSource::Ui, QString()}, vision::LineArgs{},
                     [pSelf, eCmd](const vision::LineResult& res) {
                         if (pSelf) pSelf->onLineCommandDone(eCmd, res);  // 20261031 ZJH 窗口还在才处理结果
                     });
+}
+
+// 20261102 ZJH P4-6：开线前确认框——点名没训练的工具（多了写前 6 个加「等 N 个」）、说会一直判 NG；「仍然启动 / 取消」，
+// 缺省与 Esc / 标题栏 × 都是取消（显式 setEscapeButton：记忆「QMessageBox 逃逸键陷阱」）。用例给了口子就不 exec、交给口子点
+bool RunWindow::confirmStartUntrained(const QStringList& lstUntrained) {
+    constexpr int kShowMax = 6;   // 20261102 ZJH 框里最多点名几个（多了框被撑高）
+    QString strList = QStringList(lstUntrained.mid(0, kShowMax)).join(tr("、"));   // 20261102 ZJH 点名的几个
+    if (lstUntrained.size() > kShowMax) strList = tr("%1 等 %2 个").arg(strList).arg(lstUntrained.size());   // 20261102 ZJH 多了说一共几个
+    QMessageBox box(QMessageBox::Warning, tr("启动"), tr("这些工具还没训练：%1。\n现在启动会一直判 NG。仍然启动？").arg(strList), QMessageBox::NoButton, this);   // 20261102 ZJH 点名、说后果
+    QPushButton* pGo = box.addButton(tr("仍然启动"), QMessageBox::AcceptRole);   // 20261102 ZJH 「仍然启动」
+    QPushButton* pNo = box.addButton(tr("取消"), QMessageBox::RejectRole);       // 20261102 ZJH 「取消」
+    box.setDefaultButton(pNo);   // 20261102 ZJH 回车 = 取消（误按的代价是空跑一串 NG）
+    box.setEscapeButton(pNo);    // 20261102 ZJH Esc / × = 取消
+    if (m_fnStartConfirmHook) m_fnStartConfirmHook(box);   // 20261102 ZJH 用例口子：它点哪颗算哪颗
+    else box.exec();                                       // 20261102 ZJH 真弹
+    return box.clickedButton() == pGo;   // 20261102 ZJH 只有点了「仍然启动」才开
 }
 
 // 20261031 ZJH 产线命令做完：失败弹框说明原因，成功带警告时底栏说一句，最后刷新运行态显示
@@ -5829,6 +5858,12 @@ void RunWindow::onLineRunningChanged(bool bRunning, bool bKeepVerdict) {
     // stopAll() 一起销毁（见该函数实现），停止之后不会再有任何一次 onCameraLinkChanged("已恢复") 回调，
     // RailBar 红底「!」和 tooltip 只能在这里主动撤，不然会在方案已经停止、相机根本没在跑的情况下永久残留，
     // 误导操作员以为还有工位在告警
+    // 20261102 ZJH P4-6：开线了（不论谁开的：界面点过「仍然启动」、PLC / 远程 / 开机自动）还有没训练的模板工具——记一条 WARN 点名
+    //（PLC 那一路没有人可问，照常开；日志留底，事后查「为什么一直 NG」看得到）
+    if (bRunning) {   // 20261102 ZJH 刚开线
+        const QStringList lstUntrained = untrainedTemplateNodes(m_solution, m_registry, m_strRecipeDir);   // 20261102 ZJH 没训练的「工位/节点」
+        if (!lstUntrained.isEmpty()) QZ_LOGW("RunWindow", QStringLiteral("开线时这些模板工具还没训练（会一直判 NG）：%1").arg(lstUntrained.join(QStringLiteral("、"))));   // 20261102 ZJH 日志照旧中文（裁定 P6-g）
+    }
     if (bWasRunning) {
         if (m_fnStats) {  // 20261031 ZJH 停止后的相机与工位对照表要现取
             const vision::RuntimeStats stats = m_fnStats();  // 20261031 ZJH 取运行统计

@@ -143,7 +143,18 @@ bool buildNewSolution(const NewSolutionSpec& spec, const QJsonObject& oCameraCat
             const assembly::AssemblyDef def = newAlignDef(row.nPositions, lstCams);   // 20261024 ZJH 缺省定义 + 这一行的拍照位置表（运动输出模拟）
             if (!assembly::createAssemblyStation(&sol, row.strName, def, nullptr, &strErr)) return fail(pErr, rowWhy(i + 1, strErr));   // 20261023 ZJH 拒了：点名第几行
         } else {   // 20261023 ZJH 检测行
-            if (!sol.addStation(vision::Solution::makeInspectionStation(row.strName, lstCams), -1, &strErr)) return fail(pErr, rowWhy(i + 1, strErr));   // 20261023 ZJH 拒了：点名第几行
+            vision::StationDef st = vision::Solution::makeInspectionStation(row.strName, lstCams);   // 20261102 ZJH 先搭好（P4-2 要改它的图像源）
+            // 20261102 ZJH P4-2（用户 11-01 现场走查第 2 条）：框里选了图片文件夹 / 单张图片——每个图像源直接带上来源与路径（不用再进图像源里改）；
+            // 相机来源（或没选）不写这两个键 = 算子缺省相机采集，与原来一样
+            const QString strSource = spec.strImageSource.trimmed();   // 20261102 ZJH 来源
+            if (!strSource.isEmpty() && strSource != QLatin1String("camera")) {   // 20261102 ZJH 文件夹 / 单张图片
+                for (vision::FlowNode& n : st.flow.nodes) {                   // 20261102 ZJH 逐个节点（新工位只有图像源）
+                    if (n.strType != QLatin1String("ImageSource")) continue;  // 20261102 ZJH 防御：只改图像源
+                    n.params.set(QStringLiteral("source"), strSource);        // 20261102 ZJH 来源
+                    n.params.set(QStringLiteral("imageFile"), spec.strImageFile);   // 20261102 ZJH 路径（没选 = 空，图像源会说去哪儿填）
+                }
+            }
+            if (!sol.addStation(st, -1, &strErr)) return fail(pErr, rowWhy(i + 1, strErr));   // 20261023 ZJH 拒了：点名第几行
         }
     }
     // 20261024 ZJH 评审 A-5：整表终检——检测行排在对位行之前时，createAssemblyStation 不查相机绑定，共用相机的触发冲突要到装配期才报；

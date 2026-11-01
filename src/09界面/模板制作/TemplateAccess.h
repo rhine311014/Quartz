@@ -38,6 +38,9 @@ bool isModelTrained(const QVariantMap& model, const QString& strRecipesDir);
 // 清单里没有这个节点（不是要训练的节点 / 工位或节点不在）交回真——不拦，找不到由标定走位自己报
 bool isNodeTrained(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strStation, const QString& strNode,
                    int nProduct, const QString& strRecipesDir);
+// 20261102 ZJH P4-6（用户 11-01 现场走查第 7 条「没训练也能开线」）：方案里还没训练的模板类工具（形状 / 灰度 / 形变匹配这一类，TrainKind::Template），
+// 写成「工位/节点」、按清单顺序、同一节点只写一次；一个节点的几份有一份训过就不算；停用的节点不算（引擎跳过它，不会判 NG）
+QStringList untrainedTemplateNodes(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir);
 // 20261011 ZJH 条目的查找期键当前值（BV 按品种 = 那一槽的；其余 = 节点的）
 QVariantMap readEntryLive(const vision::Solution& sol, const vision::ToolRegistry& registry, const TemplateEntry& e);
 // 20261011 ZJH 判「找到」的门限：门限键当前值的最大者（形状匹配 = max(minScore, scoreMin)；BV = 那一槽的 acceptScore）

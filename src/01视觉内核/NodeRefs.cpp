@@ -173,6 +173,17 @@ const QVector<NodeRefSlot>& nodeRefSlots() {
 }
 
 // 20261031 ZJH 这个参数槽此刻用不用：依赖键的有效值在显示条件里才用
+// 20261102 ZJH P4-4：参数此刻在界面上按哪种类型摆（见头文件）
+abi::ParamType effectiveParamType(const abi::ParamSpec& spec, const abi::ParamSet& params) {
+    // 20261102 ZJH 图像源的「图片路径」：规格写 File（单张图片选文件），来源是图片文件夹时按 Folder 摆（选目录）。
+    // 原规则在 PropertyModel::reload 里（20260918 ZJH P2）；工作区路径页签原来按规格摆，选成了文件（用户 11-01 第 4 条）——提到这里两边共用
+    if (spec.type == abi::ParamType::File && spec.strKey == QLatin1String("imageFile")
+        && params.value(QStringLiteral("source")).toString() == QLatin1String("folder")) {
+        return abi::ParamType::Folder;   // 20261102 ZJH 来源是文件夹：选目录
+    }
+    return spec.type;   // 20261102 ZJH 其余照规格
+}
+
 bool refSlotActive(const abi::ParamSpec& spec, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& params) {
     if (spec.strDependKey.isEmpty() || spec.lstShowWhen.isEmpty()) return true;   // 没声明依赖：一直显示、一直读
     QString strDep;   // 依赖键的有效值：写了取写的，没写取规格缺省

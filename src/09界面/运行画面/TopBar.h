@@ -84,6 +84,9 @@ public:
     // 20261024 ZJH P2-a2：「新建方案…」入口有没有（RunWindow 接上方案库才有）。露面 = 有入口 **且** 方案库是空的——
     // 这台机器上还没有方案时它占下拉与「配方…」的位置（两态都露：没有方案时生产态也无事可做）；有了方案库它让开（a4 收进顶栏「方案」菜单）
     void setNewSolutionAvailable(bool bAvailable);
+    // 20261102 ZJH P4-1（用户 11-01 现场走查第 1 条「新建方案入口藏着」）：有没有方案库可落文件（RunWindow 接上方案库才有）。
+    // 有了它，调机态顶栏一直露「新建方案…」（开着方案时也露）；生产态照旧只在「没打开方案且方案库空」时露
+    void setNewSolutionEntry(bool bEntry);
     QPushButton* newSolutionButton() const { return m_pBtnNewSolution; }   // 20261024 ZJH 用例：「新建方案…」（可见、点）
     // 20260914 ZJH Run 态"一个改参入口都没有"那条硬约束的**第一道**闸：把「编辑流程」「模板设置」
     // 整个藏起来（setVisible 而不是 setEnabled——禁用的按钮还看得见、还能被程序化 click()）。
@@ -115,8 +118,11 @@ public:
     QPushButton* undoButton() const { return m_pBtnUndo; }   // 20261025 ZJH 用例
     QPushButton* redoButton() const { return m_pBtnRedo; }   // 20261025 ZJH 用例
     // 20261029 ZJH P3 终审修 F1（用户 10-29「退出键出屏幕了」）：顶栏按宽度让路。宽度够时保持「图标加字」（用户 10-28 选的原型 A）；
-    // 不够时先让会让路的条（方案 / 工位 / 用户…）省略到 kChipComfortPx，还不够再按级收字：1 级 = 调机态页面入口与「编辑流程」「模板设置」只留图标，
-    // 2 级 = 其余带字按钮（生产 / 调机 / 单次 / 下一帧 / 新建方案）也只留图标。收了字的名字一直在悬停提示与无障碍名里
+    // 不够时先让会让路的条（方案 / 工位 / 用户…）省略到 kChipComfortPx，还不够再按级收字：
+    // 20261102 ZJH P4-5（用户 11-01 现场走查第 14 条）：1 级 = 其余带字按钮（生产 / 调机 / 单次 / 下一帧 / 新建方案）只留图标，
+    // 2 级 = 调机态页面入口与「编辑流程」「模板设置」缩短字（长名截成开头加省略号），不收成只有图标（原来 1 级就收成图标，不认识图标就点错）；
+    // 3 级（P4-5 补）= 挤紧：项间隔 8 → 4、「新建方案…」并进「方案 ▾」下拉、版本只写号、藏产品名（页面入口的字不动；两个下拉的宽由样式下限定，收不窄）。
+    // 收了字的名字一直在悬停提示与无障碍名里
     QSize minimumSizeHint() const override;   // 顶栏能让到的最窄：各条省略到最短、能收的字全收（窗口最小宽按它算，不按「全带字」）
     int compactLevel() const { return m_nCompact; }   // 20261029 ZJH 用例：此刻收到第几级（0 = 全带字）
 
@@ -203,6 +209,7 @@ private:
     void refillSolutionCombo();                           // 20261024 ZJH P2-a4：按记下的表重灌方案下拉（不发信号）
     void refillRecipeCombo();                             // 20261024 ZJH P2-a4：按记下的表重灌配方下拉（调机态且开着方案时末尾加「＋ 新建配方…」；不发信号）
     bool            m_bNewSolutionAvailable = false;      // 20261024 ZJH P2-a2：有没有「新建方案」入口（RunWindow 接上方案库才有）
+    bool            m_bNewSolutionEntry = false;          // 20261102 ZJH P4-1：接上了方案库（调机态就一直露「新建方案…」）
     bool            m_bEditEntriesVisible = false;   // 上一次 setEditEntriesVisible 的值，两处共用  // 20260914 ZJH M1-T2：换型下拉，两态都在（换型是生产时的动作）
     ElidedChip*  m_pStationChip  = nullptr;  // 工位 · 触发模式
     // 20260920 ZJH 运行态 chip 留作普通 QLabel：它是富文本（圆点要单独上色），而省略富文本会把
@@ -254,16 +261,26 @@ private:
     struct Collapsible {
         QPushButton* pBtn = nullptr;   // 能收字的按钮（图标加字）
         QString strName;               // 按钮上的字（收了以后进悬停与无障碍名）
-        int nStage = 1;                // 第几级收它（1 = 页面入口那一批，2 = 其余带字按钮）
+        int nStage = 1;                // 第几级收它（20261102 ZJH P4-5：1 = 其余带字按钮，2 = 页面入口那一批）
+        bool bKeepText = false;        // 20261102 ZJH P4-5：收的时候留字（缩短加省略号）还是只留图标
         int nTextW = -1;               // 带字时实测的宽（-1 = 还没量过）
-        int nIconW = -1;               // 只留图标时实测的宽（-1 = 还没量过）
+        int nIconW = -1;               // 收了以后实测的宽（只留图标 / 缩短的字；-1 = 还没量过）
     };
     QVector<Collapsible> m_vecCollapsible;   // 能收字的按钮（构造末尾登记）
     int  m_nCompact = 0;                     // 此刻收到第几级（0 = 全带字，最多 kMaxCompact）
     bool m_bApplyingCompact = false;         // 正在换字（换字引起的重排不再重选，防重入）
-    void addCollapsible(QPushButton* pBtn, int nStage);   // 登记一颗（名字取此刻按钮上的字）
+    void addCollapsible(QPushButton* pBtn, int nStage, bool bKeepText);   // 登记一颗（名字取此刻按钮上的字；bKeepText = 收了也留缩短的字）
+    QString compactText(const Collapsible& c) const;      // 20261102 ZJH P4-5：这一颗收了以后写什么（只留图标 = 空）
     int  textSaving(const Collapsible& c) const;           // 这颗收字省下的宽（量过的用实测，没量过的按字宽估）
     int  comfortWidth() const;                             // 此刻这一级下，会让路的条不让到 kChipComfortPx 以下要的宽
+    // ---- 20261102 ZJH P4-5 补（主控 11-02：开着方案、1280 / 1366 宽也要排得下）：第 3 级「挤紧」，不碰页面入口的字 ----
+    bool newSolutionWanted() const;                        // 「新建方案…」该不该露（不看挤紧）
+    bool collapsibleShown(const Collapsible& c) const;     // 收字计算用的「露没露」（「新建方案」按该不该露算）
+    QString versionShort() const;                          // 版本只写号（「v0.1 · 哈希」→「v0.1」）
+    int  flatButtonW(const QPushButton* pBtn, const QString& strText) const;   // 按钮写这串字时要的宽（照 QPushButton::sizeHint，交样式算）
+    int  squeezeSaving() const;                            // 第 3 级省下的宽（与此刻挤没挤无关）
+    int  m_nSpacingWide = 8;                               // 平时项与项的间隔（构造时记下）
+    QString m_strVersionFull;                              // 版本 chip 的全文
     void updateCompact();                                  // 按此刻的宽重选级别（宽够就放字、不够就收）
     void applyCompact(int nLevel);                         // 摆成第 nLevel 级（换字）
 

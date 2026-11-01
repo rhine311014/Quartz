@@ -2,6 +2,7 @@
 #include "ToolWorkspaceRows.h"
 #include "CheckItem.h"      // abi::kFieldOk：点名列表的卡片写「通过」
 #include "FixtureRef.h"     // 20261101 ZJH F2：位置修正「已设基准」判据与按钮写的键（与算子共用）
+#include "NodeRefs.h"       // 20261102 ZJH P4-4：vision::effectiveParamType（路径页签选目录还是选文件，与属性表共用）
 #include "NodeRefCheck.h"   // fieldKindOf：结果页签不列多值
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：节点上的开放标记（readNodeExposes）
 #include "ToolConnect.h"    // paramConnectors：图像 / 引用页签与体检同一份
@@ -148,7 +149,9 @@ WsParamTab paramTab(const abi::ParamSpec& s, const abi::ParamSet& filled, bool b
     case abi::ParamType::File:      // 20261031 ZJH 文件
     case abi::ParamType::Folder:    // 20261031 ZJH 文件夹
         t.eKind = WsTabKind::Path;  // 20261031 ZJH 种类：路径
-        t.bFolder = s.type == abi::ParamType::Folder;  // 20261031 ZJH 文件夹类型选文件夹，否则选文件
+        // 20261031 ZJH 文件夹类型选文件夹，否则选文件——20261102 ZJH P4-4（用户 11-01 第 4 条）：按此刻的有效类型判（图片文件夹来源的「图片路径」选目录），
+        // 与属性表同一口径（vision::effectiveParamType；原来按规格判，图片文件夹来源也弹选文件框）
+        t.bFolder = vision::effectiveParamType(s, filled) == abi::ParamType::Folder;
         t.strFileFilter = s.strFileFilter;             // 20261031 ZJH 文件框的扩展名过滤器
         break;
     case abi::ParamType::Roi:  // 20261031 ZJH 区域

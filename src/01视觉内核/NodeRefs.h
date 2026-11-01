@@ -99,6 +99,11 @@ QStringList refItemsIn(NodeRefFormat format, const QString& strValue);
 // 原是 NodeRefCheck.cpp 的内部函数，挪到这里给引擎的汇合检查共用：两处判据必须是同一个，否则体检不报的引擎却报（或反过来）
 bool refSlotActive(const abi::ParamSpec& spec, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& params);
 
+// 20261102 ZJH P4-4（用户 11-01 现场走查第 4 条「图片文件夹选成了文件」）：参数此刻在界面上按哪种类型摆——图像源的「图片路径」（imageFile，规格写 File）
+// 在「图像来源 = 图片文件夹」（source = folder）时按 Folder 摆（选目录），其余照规格。属性表（PropertyModel::reload）与工作区路径页签共用这一处，口径不分家。
+// 不写进 ParamSpec：规格是算子的静态声明，主从两端靠它算参数签名，同一个键的类型不能随别的参数漂移。params 给节点存的值或有效值都行（source 缺键 = 相机采集）
+abi::ParamType effectiveParamType(const abi::ParamSpec& spec, const abi::ParamSet& params);
+
 // 20260927 ZJH ④ 条件跳过：这个节点的参数此刻引用了哪些节点（去重、按槽位顺序）。只看用着的槽（refSlotActive），
 // 值按有效值（没写的键取规格缺省，去模糊的空 imageFrom 回退「图像源.image」）。引擎在 instantiate 与 applyParams 两处都重算——
 // 只在建实例时算的话，热改参数之后汇合检查会拿着旧引用误报或漏报（三路评审的 BLOCKER）

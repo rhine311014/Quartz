@@ -1,5 +1,6 @@
 #include "PropertyModel.h"
 #include "FieldPicker.h"   // 20260925 ZJH B2：pickerFormatOf
+#include "NodeRefs.h"      // 20261102 ZJH P4-4：vision::effectiveParamType（路径参数选目录还是选文件，与工作区共用）
 #include <algorithm>   // 20260922 ZJH fallbackTip 里 std::max 钳小数位
 
 #include "ImageBinding.h"   // 20260918 ZJH P1「连线即数据」：「输入图键」的下拉候选要问"谁出图"
@@ -146,10 +147,8 @@ void PropertyModel::reload(const vision::Solution& solution, const vision::ToolR
         // 20260918 ZJH P2：图像源的「图片路径」按本节点的 source 在选文件/选目录之间切换。
         // 为什么在这里现改而不写进 ParamSpec：同一个键的类型不能随另一个参数的取值变——ParamSpec 是算子的
         // **静态**声明，主从两端靠它算参数签名，让它随节点取值漂移，两台一模一样的机器会握不上手
-        if (spec.strKey == QLatin1String("imageFile") && spec.type == abi::ParamType::File
-            && pNode->params.value(QStringLiteral("source")).toString() == QLatin1String("folder")) {
-            row.type = abi::ParamType::Folder;  // 20261031 ZJH 来源是文件夹：路径参数改成选目录
-        }
+        // 20261102 ZJH P4-4：规则提到 vision::effectiveParamType（工作区路径页签共用同一处，原来工作区没跟上、选成了文件）
+        row.type = vision::effectiveParamType(spec, pNode->params);  // 20261031 ZJH 来源是文件夹：路径参数改成选目录
         // 20260918 ZJH P3：图像运算有**第二张**输入图（imageFromB），走的是同一套下拉。
         // 不做成"键名以 imageFrom 开头就算"——那种前缀匹配会把将来某个叫 imageFromCalib 的参数
         // 也误当成图键。要加就在这里明写一个，一眼看得清共有几个

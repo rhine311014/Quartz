@@ -62,6 +62,7 @@
 #include <QVector>
 #include <QHash>   // 20260915 ZJH M8-T3 第二刀：m_mapPopOuts
 #include <functional>   // 20260904 ZJH 缺陷 2：启停控制以 std::function 回调注入，窗口不认识装配器
+class QMessageBox;      // 20261102 ZJH P4-6：开线前确认框（用例口子的参数类型，只用引用）
 
 class QShortcut;       // 20261031 ZJH 前向声明：快捷键（撤销 / 重做、下一帧）
 class QStackedWidget;  // 20261027 ZJH P2-h6：生产画面里打开的视图层的栈（只在 .cpp 里 new）
@@ -284,6 +285,11 @@ public:
     // stateChanged 刷新，写入权限（受 PLC 控制时要先接管）、忙、出错都由它裁决。窗口仍**不持**装配器（分层同前）。
     // 空 = 没给：启停按钮与运行态 chip 隐藏（TopBar::setRunControlAvailable(false)），绝不摆一个按下去没反应的按钮
     void setLineRuntime(vision::LineRuntime* pRuntime);
+    // 20261102 ZJH P4-6（用户 11-01 现场走查第 7 条「没训练也能开线」）：顶栏点「启动」时方案里有没训练的模板类工具，先弹「仍然启动 / 取消」（缺省取消）。
+    // 用例注入：给了口子就不 exec、把摆好的框交给它（它点哪颗就算哪颗）；空 = 真弹
+    void setStartConfirmHook(std::function<void(QMessageBox&)> fn) { m_fnStartConfirmHook = std::move(fn); }
+    // 20261102 ZJH P4-2：「新建方案」框的缺省图像来源——本机真相机插件枚举到设备才缺省相机（组合根给；空 = 没有，缺省图片文件夹）
+    void setRealCameraProbe(std::function<bool()> fn) { m_fnRealCameraProbe = std::move(fn); }
     // 20261015 ZJH Q13a-T5：产线控制服务的情况怎么问（运行态 chip 的 tooltip 写通道与通断；组合根给，界面层不认识控制服务）
     void setLineControlInfoFn(std::function<LineControlInfo()> fn) { m_fnLineCtlInfo = std::move(fn); refreshLineState(); }
 
@@ -442,6 +448,7 @@ private slots:
     void onNodeSelected(const QString& strStation, const QString& strNode);  // 20261031 ZJH 左栏选了某个工位下的节点时调
     // 20260904 ZJH 缺陷 2：「启动/停止」按钮点击。按当前运行态调对应回调，失败弹框说明原因，最后刷新 TopBar 运行态展示
     void onToggleRun();
+    bool confirmStartUntrained(const QStringList& lstUntrained);   // 20261102 ZJH P4-6：有没训练的模板工具时问「仍然启动 / 取消」（缺省取消）；交回真 = 仍然启动
     // 20261015 ZJH Q13a-T3：按运行时此刻的状态刷新顶栏（运行态 chip 与启停按钮）、AppMode 忙
     void refreshLineState();
     // 20261015 ZJH Q13a-T3：产线此刻在不在跑（没给运行时 = 不在跑）
@@ -926,6 +933,8 @@ private:
     // 空 = 没人给窗口启停能力，此时 TopBar 隐藏启停按钮、也不显示运行态
     QPointer<vision::LineRuntime>  m_pLine;
     std::function<LineControlInfo()> m_fnLineCtlInfo;   // 20261015 ZJH Q13a-T5 产线控制服务的情况（可空）
+    std::function<void(QMessageBox&)> m_fnStartConfirmHook;   // 20261102 ZJH P4-6：开线前确认框的用例口子（空 = 真弹）
+    std::function<bool()> m_fnRealCameraProbe;                // 20261102 ZJH P4-2：本机有没有真相机（空 = 没有）
     bool                           m_bAppBusyByLine = false;   // 20261015 ZJH Q13a-T3 AppMode 的忙是不是产线运行时（优雅停止在等）置的
     bool                           m_bLineWasRunning = false;  // 20261015 ZJH Q13a 评审 B-I2 上一次刷新时产线在不在跑（判转变）
     bool                           m_bLineWasSingle = false;   // 20261015 ZJH Q13d-T7 上一次刷新时是不是单次运行（单次做完回就绪不清判定块）

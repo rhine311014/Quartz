@@ -11,6 +11,9 @@
 
 #include <QComboBox>
 #include <QDir>
+#include <QSignalBlocker>   // 20261102 ZJH P4-2：程序化设缺省来源不发信号
+#include <algorithm>        // 20261102 ZJH P4-2：std::clamp
+#include <QFileDialog>   // 20261102 ZJH P4-2：选图片文件夹 / 选图片
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -103,6 +106,33 @@ NewSolutionDialog::NewSolutionDialog(const QJsonObject& oCameraCatalog, const QS
         if (m_pScrollTarget) m_pScroll->ensureWidgetVisible(m_pScrollTarget);   // 20261024 ZJH 还在：滚到它
     });
 
+    // 20261102 ZJH P4-2（用户 11-01 现场走查第 2 条「没有先用图片文件夹调的选项」）：② 之后一行「图像来源」——相机 / 图片文件夹 / 单张图片；
+    // 选文件夹或图片当场弹选择框，路径写在后面；建好的检测工位图像源带上来源与路径（对位工位不受影响）
+    auto* pSrcRow = new QHBoxLayout();                       // 20261102 ZJH 横排：字段名 | 下拉 | 路径 | 选…
+    m_pSource = new QComboBox(this);                         // 20261102 ZJH 来源下拉
+    m_pSource->addItems({tr("相机"), tr("图片文件夹"), tr("单张图片")});   // 20261102 ZJH 0 相机 / 1 图片文件夹 / 2 单张图片（次序与 onCreate 的取值一一对应）
+    m_pSource->setCurrentIndex(1);                           // 20261102 ZJH 缺省图片文件夹（开框的人报找到真相机再改成相机：setCameraFound）
+    m_pSource->setToolTip(tr("检测工位先从哪儿取图：相机；或者先用图片文件夹 / 单张图片调（不用开相机）。建好后在图像源里随时改"));   // 20261102 ZJH 悬停说明
+    pSrcRow->addWidget(withInfoTip(buddyLabel(tr("图像来源"), m_pSource, this),
+                                   tr("对检测工位生效：每个检测工位的图像源都按这里取图。对位工位按拍照位置取图，不受影响。"
+                                      "相机下拉里的「模拟相机」是没有真相机时先占位的，到图像源里再选真相机。"), this));   // 20261102 ZJH 字段名后面的 ⓘ
+    pSrcRow->addWidget(m_pSource);                           // 20261102 ZJH 下拉
+    m_pSourcePath = makeNote(QString(), t.colorTextDim, this);   // 20261102 ZJH 选好的路径（次要色；syncSource 填）
+    m_pSourcePath->setWordWrap(false);                       // 20261102 ZJH 一行（长路径中间省略，全文在悬停里）
+    pSrcRow->addWidget(m_pSourcePath, 1);                    // 20261102 ZJH 路径占余下的宽
+    m_pSourcePick = new QPushButton(tr("选…"), this);        // 20261102 ZJH 重选文件夹 / 图片
+    m_pSourcePick->setAutoDefault(false);                    // 20261102 ZJH 回车不点它
+    pSrcRow->addWidget(m_pSourcePick);                       // 20261102 ZJH 放在最右
+    pOuter->addLayout(pSrcRow);                              // 20261102 ZJH 来源一行放在工位表下面
+    // 20261102 ZJH 用户换了来源：记下亲手选过；选文件夹 / 图片当场弹选择框（程序化的缺省设置挡了信号，不会走到这里）
+    connect(m_pSource, &QComboBox::currentIndexChanged, this, [this](int nIndex) {
+        m_bSourceTouched = true;              // 20261102 ZJH 亲手选过
+        syncSource();                         // 20261102 ZJH 先按新来源显隐
+        if (nIndex != 0) pickSourcePath();    // 20261102 ZJH 文件夹 / 图片：当场选路径
+    });
+    connect(m_pSourcePick, &QPushButton::clicked, this, [this] { pickSourcePath(); });   // 20261102 ZJH 点「选…」：重选
+    syncSource();                                            // 20261102 ZJH 按缺省来源摆一遍
+
     // 20261024 ZJH ③ 说明、产线在跑的提醒、拒绝原因（红字）——20261028 ZJH P3-h：说明挪进上面「方案名」后面的 ⓘ
     m_pRunning = makeNote(tr("产线正在跑：点「新建」后会停线，切到新方案。"), t.colorWarnText, this);   // 20261024 ZJH 在跑的提醒
     m_pRunning->hide();                                    // 20261024 ZJH 开框的人说在跑才露
@@ -125,6 +155,60 @@ NewSolutionDialog::NewSolutionDialog(const QJsonObject& oCameraCatalog, const QS
     pOuter->addLayout(pButtons);                  // 20261031 ZJH 按钮行放到最下面
 
     addRow();   // 20261024 ZJH 至少一行（缺省一个检测工位）
+}
+
+// 20261102 ZJH P4-2：缺省来源（见头文件）
+void NewSolutionDialog::setCameraFound(bool bFound) {
+    if (m_bSourceTouched) return;                 // 20261102 ZJH 用户亲手选过：不动
+    const QSignalBlocker block(m_pSource);        // 20261102 ZJH 程序化设缺省：不算用户选、不弹选择框
+    m_pSource->setCurrentIndex(bFound ? 0 : 1);   // 20261102 ZJH 找到真相机 = 相机，否则 = 图片文件夹
+    syncSource();                                 // 20261102 ZJH 按新来源显隐
+}
+
+// 20261102 ZJH P4-2：按来源显隐路径与「选…」，路径写进标签（长路径中间省略、全文进悬停；没选写一句去哪儿还能选）
+void NewSolutionDialog::syncSource() {
+    const bool bCamera = m_pSource->currentIndex() == 0;   // 20261102 ZJH 相机来源
+    m_pSourcePath->setVisible(!bCamera);                   // 20261102 ZJH 相机不要路径
+    m_pSourcePick->setVisible(!bCamera);                   // 20261102 ZJH 相机不要「选…」
+    if (m_strSourcePath.isEmpty()) {                       // 20261102 ZJH 还没选
+        m_pSourcePath->setText(tr("（还没选：点「选…」，建好后也能在图像源里选）"));   // 20261102 ZJH 说去哪儿选
+        m_pSourcePath->setToolTip(QString());              // 20261102 ZJH 没有全文可看
+        return;                                            // 20261102 ZJH 摆完
+    }
+    m_pSourcePath->setText(m_pSourcePath->fontMetrics().elidedText(m_strSourcePath, Qt::ElideMiddle, 360));   // 20261102 ZJH 长路径中间省略（框不被撑宽）
+    m_pSourcePath->setToolTip(m_strSourcePath);            // 20261102 ZJH 全文
+}
+
+// 20261102 ZJH P4-2：弹选择框——图片文件夹选目录、单张图片选文件；口子注入时交给口子（用例免弹）。没选（取消）不动原来的
+void NewSolutionDialog::pickSourcePath() {
+    const int nIndex = m_pSource->currentIndex();   // 20261102 ZJH 此刻的来源
+    if (nIndex == 0) return;                         // 20261102 ZJH 相机来源不选路径
+    const bool bFolder = nIndex == 1;                // 20261102 ZJH 图片文件夹 = 选目录
+    QString strPicked;                               // 20261102 ZJH 选到的
+    if (m_fnPickPath) {                              // 20261102 ZJH 用例口子
+        strPicked = m_fnPickPath(bFolder, m_strSourcePath);   // 20261102 ZJH 口子替真框
+    } else if (bFolder) {                            // 20261102 ZJH 真弹：选目录框
+        strPicked = QFileDialog::getExistingDirectory(this, tr("选图片文件夹"), m_strSourcePath);   // 20261102 ZJH 从此刻的路径起选
+    } else {                                         // 20261102 ZJH 真弹：选图片文件框（过滤器同图像源的「图片路径」）
+        strPicked = QFileDialog::getOpenFileName(this, tr("选图片"), m_strSourcePath, tr("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));   // 20261102 ZJH 常见图像格式
+    }
+    if (!strPicked.isEmpty()) m_strSourcePath = strPicked;   // 20261102 ZJH 选了才换（取消留着原来的）
+    syncSource();                                            // 20261102 ZJH 路径写进标签
+}
+
+// 20261102 ZJH P4-2：相机下拉里显示的字——目录里品牌是 Sim 的写「模拟相机（名字）」（原来只写 Sim1，现场不知道是什么），其余写名字
+QString NewSolutionDialog::cameraLabel(const QString& strName) const {
+    const QString strBrand = m_oCameraCatalog.value(strName).toObject().value(QStringLiteral("brand")).toString();   // 20261102 ZJH 目录里的品牌
+    if (strBrand.compare(QStringLiteral("Sim"), Qt::CaseInsensitive) == 0) return tr("模拟相机（%1）").arg(strName);   // 20261102 ZJH 模拟相机
+    return strName;   // 20261102 ZJH 真相机：名字
+}
+
+// 20261102 ZJH P4-2：相机格的字还原成相机名——正好是列表里某一项的字就换回那一项的名字（标签不进方案），否则（手打的、一格多台）原样
+QString NewSolutionDialog::cameraTextOf(const QComboBox* pCombo) const {
+    const QString strText = pCombo->currentText().trimmed();   // 20261102 ZJH 格里的字
+    const int nIdx = pCombo->findText(strText);                 // 20261102 ZJH 是不是列表里的一项
+    if (nIdx >= 0) return pCombo->itemData(nIdx).toString();   // 20261102 ZJH 是：换回那一项的相机名
+    return pCombo->currentText();                              // 20261102 ZJH 不是：原样（splitCameraNames 再切）
 }
 
 // 20261031 ZJH 开框的人告诉本框产线在不在跑，决定露不露提醒
@@ -162,14 +246,14 @@ void NewSolutionDialog::addRow() {
     row.pCamera = new QComboBox(row.pRow);           // 20261024 ZJH 检测：相机，可以直接输新名字（20261026 ZJH P2-c4：多台用顿号隔开）
     row.pCamera->setEditable(true);                      // 20261031 ZJH 可编辑：能直接输目录里没有的新名字
     row.pCamera->setInsertPolicy(QComboBox::NoInsert);   // 20261024 ZJH 评审次要：键入的名字回车不塞进列表（列表只放目录里的）
-    row.pCamera->addItems(m_lstKnownCameras);            // 20261024 ZJH 可选的 = 相机目录
+    for (const QString& strKnown : m_lstKnownCameras) row.pCamera->addItem(cameraLabel(strKnown), strKnown);   // 20261024 ZJH 可选的 = 相机目录（20261102 ZJH P4-2：显示标签、数据存名字）
     QString strCam;                                       // 20261024 ZJH 缺省相机：目录里还没被检测行占的第一台，没有就起个新名字
     const QStringList lstTaken = inspectionCameras();     // 20261024 ZJH 已有检测行占的
     for (const QString& strKnown : m_lstKnownCameras) {   // 20261024 ZJH 按目录顺序找
         if (!lstTaken.contains(strKnown)) { strCam = strKnown; break; }   // 20261024 ZJH 空着的：就它
     }
     if (strCam.isEmpty()) strCam = nextFreeName(tr("相机"), lstTaken);   // 20261024 ZJH 都占了（或目录是空的）：新名字（走到这里目录里的都在 lstTaken 里）
-    row.pCamera->setCurrentText(strCam);             // 20261031 ZJH 摆上缺省相机
+    row.pCamera->setCurrentText(m_lstKnownCameras.contains(strCam) ? cameraLabel(strCam) : strCam);   // 20261031 ZJH 摆上缺省相机（20261102 ZJH P4-2：目录里的按标签摆）
     row.pCamera->setToolTip(tr("这个检测工位用的相机；多台相机用顿号、逗号或分号隔开（例：相机1、相机2，一次触发每台各拍一张）；目录里没有的名字先记成模拟相机"));   // 20261026 ZJH P2-c4
     pLay->addWidget(row.pCamera, 1);                 // 20261031 ZJH 相机占掉本行余下的宽
     row.pPositions = new QSpinBox(row.pRow);         // 20261024 ZJH 对位：拍照位置数（一个点 = 目标 + 对象，所以步进 2）
@@ -259,7 +343,9 @@ void NewSolutionDialog::syncRows() {
         }
     }
     setTabOrder(pPrev, m_pAddRow);       // 20261024 ZJH 表后：加行
-    setTabOrder(m_pAddRow, m_pCancel);   // 20261024 ZJH 取消
+    setTabOrder(m_pAddRow, m_pSource);   // 20261102 ZJH P4-2：图像来源
+    setTabOrder(m_pSource, m_pSourcePick);   // 20261102 ZJH 「选…」
+    setTabOrder(m_pSourcePick, m_pCancel);   // 20261024 ZJH 取消
     setTabOrder(m_pCancel, m_pCreate);   // 20261024 ZJH 新建
 }
 
@@ -277,7 +363,7 @@ QStringList NewSolutionDialog::inspectionCameras() const {
     QStringList lst;   // 20261024 ZJH 结果
     for (const Row& row : m_vecRows) {   // 20261024 ZJH 逐行
         if (row.pKind->currentIndex() == 1) continue;                 // 20261024 ZJH 对位行不算
-        lst << splitCameraNames(row.pCamera->currentText(), m_lstKnownCameras);   // 20261024 ZJH 这一行的相机（20261026 ZJH P2-c4：一格可填多台；目录名不切）
+        lst << splitCameraNames(cameraTextOf(row.pCamera), m_lstKnownCameras);   // 20261024 ZJH 这一行的相机（20261026 ZJH P2-c4：一格可填多台；目录名不切；20261102 ZJH P4-2：标签换回名字）
     }
     return lst;   // 20261024 ZJH 交回
 }
@@ -309,10 +395,15 @@ void NewSolutionDialog::onCreate() {
             rowSpec.nPositions = row.pPositions->value();  // 20261031 ZJH 拍照位置数
             rowSpec.lstCameras = alignCamerasOf(i);        // 20261031 ZJH 按点分到的相机
         } else {                                   // 20261024 ZJH 检测：填的那几台（20261026 ZJH P2-c4：顿号隔开）
-            rowSpec.lstCameras = splitCameraNames(row.pCamera->currentText(), m_lstKnownCameras);   // 20261026 ZJH 填的那几台（目录名不切）
+            rowSpec.lstCameras = splitCameraNames(cameraTextOf(row.pCamera), m_lstKnownCameras);   // 20261026 ZJH 填的那几台（目录名不切；20261102 ZJH P4-2：标签换回名字）
         }
         spec.vecRows << rowSpec;                   // 20261024 ZJH 收下
     }
+    // 20261102 ZJH P4-2：检测工位图像源的来源与路径（下拉次序：0 相机 / 1 图片文件夹 / 2 单张图片；相机不写路径）
+    static const char* const s_szSources[] = {"camera", "folder", "file"};   // 20261102 ZJH 与图像源「图像来源」的存盘取值一致
+    const int nSource = std::clamp(m_pSource->currentIndex(), 0, 2);           // 20261102 ZJH 防御：越界按相机
+    spec.strImageSource = QString::fromLatin1(s_szSources[nSource]);          // 20261102 ZJH 来源
+    spec.strImageFile = nSource == 0 ? QString() : m_strSourcePath;           // 20261102 ZJH 路径（相机来源不写）
     vision::Solution sol;   // 20261024 ZJH 搭出来的方案
     QString strErr;         // 20261024 ZJH 拒绝原因
     QString strPath;        // 20261024 ZJH 第一个配方文件

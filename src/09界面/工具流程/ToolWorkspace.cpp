@@ -65,6 +65,9 @@ namespace {
 
 constexpr const char* kMimeResult = "application/x-quartz-result";   // 20261011 ZJH 结果页签拖出去的负载：「节点\n字段」
 constexpr int kRowGap = 26;                                          // 20261011 ZJH 卡片行与面板之间的空隙（弧线画在这里）
+constexpr int kEnumDropMax = 8;   // 20261102 ZJH P4-3：选项不多于这么多的下拉页签摆成下拉按钮（不摆 ‹ ›）
+// 20261102 ZJH P4-3：这个下拉页签摆成下拉按钮没有（选项不多于 kEnumDropMax）
+bool enumIsDropdown(const WsParamTab& t) { return t.lstEnumValues.size() <= kEnumDropMax; }
 constexpr int kTabIconSide = 14;                                     // 20261028 ZJH P3-b：页签里标示图标的边长（逻辑像素，比 16 小一号：页签本体只有一行字高）
 constexpr int kNameTagW = 26;                                        // 20261028 ZJH 面板左缘竖排名称签的宽（WsVertLabel）
 constexpr int kPanelBorderPx = 2;                                    // 20261028 ZJH 面板边框粗细（样式表 QFrame#wsPanel 的 border:2px）
@@ -876,45 +879,49 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         pH->addWidget(pText);         // 20261031 ZJH 值放进本体
     } else if (t.eKind == WsTabKind::Enum) {  // 20261031 ZJH 下拉页签
         // 20261021 ZJH Q17-P1：下拉「↳ ‹ 文字 ›」——‹ › 步过选项，点值弹选项（MERLIC 文字型参数）
+        // 20261102 ZJH P4-3（用户 11-01 现场走查第 3 条「一格格切，看不出是个列表」）：选项不多于 kEnumDropMax 个时只摆一颗带 ▾ 的下拉按钮
+        //（单击弹出全部选项）；多于的照旧 ‹ ›，值上也带 ▾、单击弹列表
+        const bool bDrop = enumIsDropdown(t);   // 20261102 ZJH 摆成下拉按钮
         pH->addWidget(wsIconLabel(icons::kSubItem, IconTone::Dim, pBody));   // 20261028 ZJH P3-b：子项箭头图标（原 ↳ 字）
-        auto* pDec = new QToolButton(pBody);  // 20261031 ZJH 上一项按钮
-        pDec->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));   // 20261028 ZJH P3-b：左箭头图标（原 ‹ 字）
-        pDec->setIconSize(QSize(kTabIconSide, kTabIconSide));                   // 20261028 ZJH 与页签里的标示图标同大
-        // 20261028 ZJH P3-b2 评审：不给按钮单设提示——悬停冒泡到页签本体的详细说明（参数说明 + 操作提示）；读屏名照留
-        pDec->setAccessibleName(tr("上一项"));   // 20261028 ZJH 评审：读屏名单写（按钮不设悬停提示，悬停给页签的详细说明）
-        pDec->setAutoRaise(true);             // 20261031 ZJH 扁平外观
+        if (!bDrop) {                  // 20261102 ZJH 选项多：留 ‹（下拉按钮没有）
+            auto* pDec = new QToolButton(pBody);  // 20261031 ZJH 上一项按钮
+            pDec->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));   // 20261028 ZJH P3-b：左箭头图标（原 ‹ 字）
+            pDec->setIconSize(QSize(kTabIconSide, kTabIconSide));                   // 20261028 ZJH 与页签里的标示图标同大
+            // 20261028 ZJH P3-b2 评审：不给按钮单设提示——悬停冒泡到页签本体的详细说明（参数说明 + 操作提示）；读屏名照留
+            pDec->setAccessibleName(tr("上一项"));   // 20261028 ZJH 评审：读屏名单写（按钮不设悬停提示，悬停给页签的详细说明）
+            pDec->setAutoRaise(true);             // 20261031 ZJH 扁平外观
+            pH->addWidget(pDec);                  // 20261031 ZJH 左箭头
+            connect(pDec, &QToolButton::clicked, this, [this, strKey] { stepParam(strKey, -1); });   // 20261031 ZJH 点左箭头换到上一项
+        }
         auto* pVal = new QToolButton(pBody);  // 20261031 ZJH 中间的值按钮，点了弹选项
         pVal->setObjectName(QStringLiteral("wsValue"));  // 20261031 ZJH 对象名，用例按它找值控件
         pVal->setText(fontMetrics().elidedText(trTool(t.strValue), Qt::ElideRight, 140));  // 20261031 ZJH 显示当前选项文字，过长右侧省略
+        pVal->setIcon(themedIcon(QString::fromLatin1(icons::kChevronDown)));   // 20261102 ZJH P4-3：▾ 图标：一看就知道能点开（同 PLC 通道下拉）
+        pVal->setIconSize(QSize(kTabIconSide, kTabIconSide));                  // 20261102 ZJH 与页签里的标示图标同大
+        pVal->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);                // 20261102 ZJH ▾ + 字
+        pVal->setProperty("chevron", true);              // 20261102 ZJH 带 ▾ 的标记（用例看）
+        pVal->setAccessibleName(trTool(t.strValue));     // 20261102 ZJH 读屏名：当前选项全文
         pVal->setAutoRaise(true);                        // 20261031 ZJH 扁平外观
-        auto* pInc = new QToolButton(pBody);             // 20261031 ZJH 下一项按钮
-        pInc->setIcon(themedIcon(QString::fromLatin1(icons::kChevronRight)));   // 20261028 ZJH P3-b：右箭头图标（原 › 字）
-        pInc->setIconSize(QSize(kTabIconSide, kTabIconSide));                    // 20261028 ZJH 与页签里的标示图标同大
-        // 20261028 ZJH P3-b2 评审：同上，悬停给页签的详细说明
-        pInc->setAccessibleName(tr("下一项"));   // 20261028 ZJH 评审：读屏名单写（按钮不设悬停提示，悬停给页签的详细说明）
-        pInc->setAutoRaise(true);             // 20261031 ZJH 扁平外观
-        pH->addWidget(pDec);                  // 20261031 ZJH 左箭头
-        pH->addWidget(pVal);                  // 20261031 ZJH 值
-        pH->addWidget(pInc);                  // 20261031 ZJH 右箭头
-        // 20261031 ZJH 点左箭头换到上一项
-        connect(pDec, &QToolButton::clicked, this, [this, strKey] { stepParam(strKey, -1); });
-        // 20261031 ZJH 点右箭头换到下一项
-        connect(pInc, &QToolButton::clicked, this, [this, strKey] { stepParam(strKey, 1); });
-        // 20261031 ZJH 点值时按此刻的模型弹选项菜单
+        pH->addWidget(pVal);                             // 20261031 ZJH 值
+        if (!bDrop) {                                    // 20261102 ZJH 选项多：留 ›
+            auto* pInc = new QToolButton(pBody);             // 20261031 ZJH 下一项按钮
+            pInc->setIcon(themedIcon(QString::fromLatin1(icons::kChevronRight)));   // 20261028 ZJH P3-b：右箭头图标（原 › 字）
+            pInc->setIconSize(QSize(kTabIconSide, kTabIconSide));                    // 20261028 ZJH 与页签里的标示图标同大
+            // 20261028 ZJH P3-b2 评审：同上，悬停给页签的详细说明
+            pInc->setAccessibleName(tr("下一项"));   // 20261028 ZJH 评审：读屏名单写（按钮不设悬停提示，悬停给页签的详细说明）
+            pInc->setAutoRaise(true);             // 20261031 ZJH 扁平外观
+            pH->addWidget(pInc);                  // 20261031 ZJH 右箭头
+            connect(pInc, &QToolButton::clicked, this, [this, strKey] { stepParam(strKey, 1); });   // 20261031 ZJH 点右箭头换到下一项
+        }
+        // 20261031 ZJH 点值时按此刻的模型弹选项菜单（20261102 ZJH P4-3：各项由 fillEnumMenu 摆，用例看的是同一份）
         connect(pVal, &QToolButton::clicked, this, [this, strKey, pVal] {
-            const WsParamTab* pTab = paramTab(strKey);               // 20261031 ZJH 按标识现找页签，建页签时的数据可能已过时
-            if (!pTab) return;  // 20261031 ZJH 页签没了不弹
-            QMenu menu(this);   // 20261031 ZJH 栈上建菜单
-            for (int i = 0; i < pTab->lstEnumValues.size(); ++i) {   // 20261021 ZJH 每个选项一项，当前那项打勾
-                const QString strValue = pTab->lstEnumValues[i];     // 20261031 ZJH 这一项的取值
-                // 20261031 ZJH 显示文字缺了就用取值，点了写这个取值
-                QAction* pAct = menu.addAction(trTool(i < pTab->lstEnumTexts.size() ? pTab->lstEnumTexts[i] : strValue), this, [this, strKey, strValue] { setParam(strKey, strValue); });
-                pAct->setCheckable(true);  // 20261031 ZJH 能打勾
-                pAct->setChecked(strValue == pTab->varValue.toString());  // 20261031 ZJH 当前取值那项打勾
-            }
+            QMenu menu(this);              // 20261031 ZJH 栈上建菜单
+            fillEnumMenu(menu, strKey);    // 20261102 ZJH 按此刻的模型摆各项（页签没了 = 空）
+            if (menu.isEmpty()) return;    // 20261031 ZJH 页签没了不弹
             menu.exec(pVal->mapToGlobal(QPoint(0, pVal->height())));      // 20261031 ZJH 在值按钮正下方弹出
         });
-        pBody->setToolTip(fnHover(tr("点左右箭头换一项；点值选")));   // 20261021 ZJH Q17 评审 B-F5：带参数说明；20261028 ZJH P3-b：‹ › 字换成了箭头图标，说法跟着改
+        // 20261021 ZJH Q17 评审 B-F5：带参数说明；20261102 ZJH P4-3：下拉按钮只说点一下选，选项多的另说箭头
+        pBody->setToolTip(fnHover(bDrop ? tr("点一下，从全部选项里选") : tr("点左右箭头换一项；点值弹出全部选项")));
     } else if (t.eKind == WsTabKind::Bool) {              // 20261031 ZJH 开关页签
         // 20261021 ZJH Q17-P1：开关——点一下切换
         pH->addWidget(wsIconLabel(icons::kSubItem, IconTone::Dim, pBody));   // 20261028 ZJH P3-b：子项箭头图标（原 ↳ 字）
@@ -1547,6 +1554,7 @@ bool ToolWorkspace::stepParam(const QString& strKey, int nDir) {
     if (!pTab) return false;                    // 20261031 ZJH 没有这个页签
     if (pTab->eKind == WsTabKind::Number) return stepNumber(strKey, nDir);                       // 20261031 ZJH 数值页签走数值步进
     if (pTab->eKind != WsTabKind::Enum || pTab->lstEnumValues.isEmpty()) return false;           // 20261031 ZJH 只剩下拉页签能步进，没有选项也不行
+    if (enumIsDropdown(*pTab)) return false;   // 20261102 ZJH P4-3：摆成下拉按钮的没有 ‹ ›（用例口与界面同口径：点不到的箭头不算）
     const int nNow = static_cast<int>(pTab->lstEnumValues.indexOf(pTab->varValue.toString()));   // 20261021 ZJH 没找到 = -1（按第一项之前算）
     const int nNew = std::clamp(nNow + nDir, 0, static_cast<int>(pTab->lstEnumValues.size()) - 1);   // 20261021 ZJH 到头不绕回（同数值到范围边上停住）
     if (nNew == nNow) return true;   // 20261021 ZJH 已在头 / 尾：不发
@@ -2538,6 +2546,70 @@ void ToolWorkspace::fillChannelMenu(QMenu& menu, const QString& strTabId) const 
     // 20261101 ZJH PLC：最后一项新建（推到菜单收起之后再开对话框）
     menu.addAction(themedIcon(QString::fromLatin1(icons::kAdd)), tr("新建 PLC 通道…"), pSelf,
                    [pSelf, strTabId] { QTimer::singleShot(0, pSelf, [pSelf, strTabId] { pSelf->requestNewPlcChannel(strTabId); }); });
+}
+
+// 20261102 ZJH P4-3：摆下拉页签点开的各项——每个选项一项、当前那项打勾；点了推到菜单收起之后再写（写完工作区重摆会删掉弹出它的按钮）
+void ToolWorkspace::fillEnumMenu(QMenu& menu, const QString& strTabId) const {
+    const WsParamTab* pTab = paramTab(strTabId);                   // 20261102 ZJH 按标识现找页签（建页签时的数据可能已过时）
+    if (!pTab || pTab->eKind != WsTabKind::Enum) return;           // 20261102 ZJH 不是下拉页签：什么都不摆
+    auto* pSelf = const_cast<ToolWorkspace*>(this);                // 20261102 ZJH 菜单项的回调要写参数（摆菜单本身不改状态）
+    for (int i = 0; i < pTab->lstEnumValues.size(); ++i) {         // 20261021 ZJH 每个选项一项
+        const QString strValue = pTab->lstEnumValues[i];           // 20261031 ZJH 这一项的取值
+        // 20261031 ZJH 显示文字缺了就用取值；点了下一拍写这个取值
+        QAction* pAct = menu.addAction(trTool(i < pTab->lstEnumTexts.size() ? pTab->lstEnumTexts[i] : strValue), pSelf,   // 20261102 ZJH 显示文字（插件原文按界面语言译）
+                                       [pSelf, strTabId, strValue] { QTimer::singleShot(0, pSelf, [pSelf, strTabId, strValue] { pSelf->setParam(strTabId, strValue); }); });
+        pAct->setData(strValue);                                   // 20261102 ZJH 记下取值（用例口按它找）
+        pAct->setCheckable(true);                                  // 20261031 ZJH 能打勾
+        pAct->setChecked(strValue == pTab->varValue.toString());   // 20261031 ZJH 当前取值那项打勾
+    }
+}
+
+// 20261102 ZJH P4-3 用例看：下拉页签露着 ‹ › 没有（读本体里两颗箭头按钮）
+bool ToolWorkspace::enumArrowsShown(const QString& strKey) const {
+    const WsParamTab* pTab = paramTab(strKey);                     // 20261102 ZJH 这一格
+    if (!pTab || pTab->eKind != WsTabKind::Enum) return false;     // 20261102 ZJH 不是下拉页签
+    const QFrame* pBody = m_mapTabBodies.value(strKey);   // 20261102 ZJH 这一格的本体
+    if (!pBody) return false;                                      // 20261102 ZJH 本体不在
+    for (const QToolButton* pBtn : pBody->findChildren<QToolButton*>()) {   // 20261102 ZJH 逐颗按钮
+        if (pBtn->accessibleName() == tr("上一项") && !pBtn->isHidden()) return true;   // 20261102 ZJH 有露着的「上一项」
+    }
+    return false;   // 20261102 ZJH 没有箭头
+}
+
+// 20261102 ZJH P4-3 用例看：值上带 ▾ 没有（值按钮上的标记）
+bool ToolWorkspace::enumHasChevron(const QString& strKey) const {
+    const WsParamTab* pTab = paramTab(strKey);                     // 20261102 ZJH 这一格
+    if (!pTab || pTab->eKind != WsTabKind::Enum) return false;     // 20261102 ZJH 不是下拉页签
+    const QFrame* pBody = m_mapTabBodies.value(strKey);   // 20261102 ZJH 这一格的本体
+    const auto* pVal = pBody ? pBody->findChild<QToolButton*>(QStringLiteral("wsValue")) : nullptr;   // 20261102 ZJH 值按钮
+    return pVal && pVal->property("chevron").toBool();             // 20261102 ZJH 带 ▾ 的值按钮做了标记
+}
+
+// 20261102 ZJH P4-3 用例看：单击值弹出的各项的字（与点开的菜单同一份摆法）
+QStringList ToolWorkspace::enumMenuTexts(const QString& strKey) const {
+    QMenu menu;                          // 20261102 ZJH 不弹，只摆
+    fillEnumMenu(menu, strKey);          // 20261102 ZJH 摆
+    QStringList lst;                     // 20261102 ZJH 交回
+    for (const QAction* pAct : menu.actions()) lst << pAct->text();   // 20261102 ZJH 逐项
+    return lst;                          // 20261102 ZJH 交回
+}
+
+// 20261102 ZJH P4-3 用例口：弹出的选项里点一项（与菜单项同一条路：触发那一项）
+bool ToolWorkspace::pickEnumOption(const QString& strKey, const QString& strValue) {
+    QMenu menu;                          // 20261102 ZJH 不弹，只摆
+    fillEnumMenu(menu, strKey);          // 20261102 ZJH 摆
+    for (QAction* pAct : menu.actions()) {   // 20261102 ZJH 找取值对上的那项
+        if (pAct->data().toString() != strValue) continue;   // 20261102 ZJH 不是
+        pAct->trigger();                 // 20261102 ZJH 点它（下一拍写）
+        return true;                     // 20261102 ZJH 点了
+    }
+    return false;                        // 20261102 ZJH 不在选项里
+}
+
+// 20261102 ZJH P4-4 用例看：路径页签选目录还是选文件
+bool ToolWorkspace::pathTabFolder(const QString& strKey) const {
+    const WsParamTab* pTab = paramTab(strKey);                     // 20261102 ZJH 这一格
+    return pTab && pTab->eKind == WsTabKind::Path && pTab->bFolder;   // 20261102 ZJH 路径页签且选目录
 }
 
 // 20261101 ZJH 用例看：通道下拉各项的字（与点开的菜单同一份摆法；分隔线不算）

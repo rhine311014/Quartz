@@ -2,6 +2,12 @@
 
 ## [2026-11-02]
 
+### 04:00 - 现场走查 P4：新建方案与杂项
+- **修改文件**: `src/09界面/系统页/NewSolution.h/.cpp`、`NewSolutionDialog.h/.cpp`（图像来源三选一）, `src/09界面/运行画面/RecipeMenus.h/.cpp`、`TopBar.h/.cpp`（新建方案常露、第 3 级收字）、`RunWindow.h/.cpp`（开线前确认）、`PropertyModel.cpp`, `src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.cpp`（枚举下拉、选目录）, `src/09界面/模板制作/TemplateAccess.h/.cpp`（untrainedTemplateNodes）, `src/09界面/主题/Theme.cpp`, `src/01视觉内核/NodeRefs.h/.cpp`（effectiveParamType）, `cmake/QuartzCameraPlugin.cmake`、`src/03相机/插件/假IO|假相机|假运动/CMakeLists.txt`（测试插件移到 testroot/plugins）, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestRecipeMenus`、`TestNewSolution`、`TestNodeRefs`、`TestTemplateStatus`、`TestIoDevice`、`TestMotionDevice`、`TestPluginCamera`、`TestDeviceMotionHooks`、`TestAsmUi`（fitscreen / untrainedstart）、`TestToolFlowUi`（enumdrop / pathfolder / libdblclick）、`TestUiDesignerUi`（newsol）
+- **修改类型**: 修改
+- **修改内容**: 走查第 1、2、3、4、7、14、15 条。调机态常露「新建方案」、老格式方案改名；新建时选图像来源；枚举改下拉；文件夹来源选目录；顶栏页面入口留字且 1280 宽开着方案不出屏；有未训练工具时开线先确认；测试用假插件不再进程序目录。工具库双击插入复核为走查模拟点击问题
+- **关联功能**: 新建方案、顶栏、工具工作区、产线启动、插件部署
+
 ### 01:50 - 现场走查 P3：模板框直接拖、未标定提示、设上下限
 - **修改文件**: `src/09界面/模板制作/TemplatePage.cpp`、`TemplatePageController.h/.cpp`（boxMissing）, `src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`（wsHasPixelResult、fillTargetMenu、未标定横幅）, `src/09界面/编辑器/FlowEditController.h/.cpp`（trialCheckItems、trialFinished、limitSheetRequested）, `src/09界面/运行画面/LimitSheetPanel.h/.cpp`、`RunWindow.h/.cpp`（openLimitSheetFor、节流刷新）, `resources/i18n/quartz_en.ts`, 用例 `TestAsmUi`（tplnewbox）、`TestToolFlowUi`（calibhint）、`TestUiDesignerUi`（limitsheet）
 - **修改类型**: 修改

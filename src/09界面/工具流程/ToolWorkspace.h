@@ -105,6 +105,14 @@ public:
     QString tabHover(const QString& strKey) const;                   // 20261021 ZJH Q17 评审 用例口：参数页签的悬停全文（没有这个页签 = 空）
     QWidget* inlineEditor() const;                                   // 20261021 ZJH Q17 评审 用例口：开着的行内输入框（没有 = 空；按 Esc 用）
     QString paramTabText(const QString& strKey) const;               // 页签上显示的值文字（用例看）
+    // ---- 20261102 ZJH P4-3（用户 11-01 现场走查第 3 条「枚举参数看不到选项」）：选项不多于 8 个的下拉页签摆成带 ▾ 的下拉按钮、单击弹出全部选项；
+    // 多于 8 个的照旧 ‹ 值 ›，值上也带 ▾、单击弹列表 ----
+    bool enumArrowsShown(const QString& strKey) const;               // 用例看：下拉页签露着 ‹ › 没有（不是下拉页签 = 假）
+    bool enumHasChevron(const QString& strKey) const;                // 用例看：值上带 ▾ 没有（不是下拉页签 = 假）
+    QStringList enumMenuTexts(const QString& strKey) const;          // 用例看：单击值弹出的各项的字（不是下拉页签 = 空）
+    bool pickEnumOption(const QString& strKey, const QString& strValue);   // 用例口：弹出的选项里点一项（不在选项里 = 假；与菜单项同一条路）
+    // ---- 20261102 ZJH P4-4（第 4 条「图片文件夹选成了文件」）：路径页签选目录还是选文件，与属性表同一口径（vision::effectiveParamType）----
+    bool pathTabFolder(const QString& strKey) const;                 // 用例看：路径页签选目录（真）还是选文件（不是路径页签 = 假）
     // ---- 20261021 ZJH Q17-P2（设计 R2）：右侧说明栏是页签框——第一页「快速信息」，宿主再挂别的页（全部结果、检查器）----
     void addSidePage(QWidget* pPage, const QString& strTitle);       // 挂一页（换父到说明栏；挂过的再挂只改标题）
     void setSidePageShown(QWidget* pPage, bool bShown);              // 这一页露不露（装配工位才露「检查器」）
@@ -213,6 +221,7 @@ private:
     bool isSendChannelTab(const WsParamTab& t) const;                     // 20261101 ZJH P2 追加：这一格是不是发送结果的通道格（候选是文本 / ASCII、没有新建项）
     QStringList channelChoicesFor(const WsParamTab& t) const;             // 20261101 ZJH P2 追加：这一格的候选（PLC：寄存器通道；发送结果：文本 / ASCII）
     void fillChannelMenu(QMenu& menu, const QString& strTabId) const;     // 20261101 ZJH P2 追加：摆通道下拉的各项（点开的菜单与用例看的同一份）
+    void fillEnumMenu(QMenu& menu, const QString& strTabId) const;        // 20261102 ZJH P4-3：摆下拉页签点开的各项（点开的菜单与用例看的同一份）
     void refreshChannelTabs();                                            // 20261101 ZJH P2 追加：候选变了且露着通道格就重摆
     bool isPlcRowsTab(const WsParamTab& t) const;                         // 20261101 ZJH P2-3：这一格是不是 PLC 写的输出分配表格
     void showPlcChannelMenu(const QString& strTabId, const QPoint& ptGlobal);   // 20261101 ZJH P2-1：通道格点一下弹的候选

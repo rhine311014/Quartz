@@ -32,6 +32,9 @@ struct NewSolutionSpec {
     QString strSolution;              // 方案名（= 流程名 = 流程文件名，不许含文件名里不许有的字符）
     QString strRecipe;                // 第一个配方名
     QVector<NewStationRow> vecRows;   // 工位表（至少一行）
+    // 20261102 ZJH P4-2：检测工位图像源的来源（"camera" / "folder" / "file"；空 = 相机，同算子缺省）与路径（相机来源不写）
+    QString strImageSource;   // 20261102 ZJH 来源：camera / folder / file（空 = 相机）
+    QString strImageFile;     // 20261102 ZJH 路径：图片文件夹 = 目录，单张图片 = 文件（相机来源不用）
 };
 
 // 20261023 ZJH 工位表 → 内存方案。oCameraCatalog = 相机目录（本机认得的相机：当前方案的 cameras 段、设备窗口发现的）：用到的相机连品牌 / 序列号一起抄，

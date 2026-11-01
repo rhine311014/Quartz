@@ -152,6 +152,26 @@ bool isNodeTrained(const vision::Solution& sol, const vision::ToolRegistry& regi
     return !bListed;   // 20261023 ZJH 列着却一份没训 = 没训；不在清单里 = 不拦
 }
 
+// 20261102 ZJH P4-6：方案里还没训练的模板类工具（见头文件）
+QStringList untrainedTemplateNodes(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir) {
+    const TemplateEntryList lst = templateEntries(sol, registry, -1);   // 20261102 ZJH 全方案模板清单（与模板制作页同一份；BV 按当前品种，但下面只看模板类）
+    QStringList lstOrder;      // 20261102 ZJH 要训练的模板类节点「工位/节点」（清单顺序、不重复）
+    QStringList lstTrained;    // 20261102 ZJH 其中训过的（一个节点的几份有一份训过就算）
+    for (const TemplateEntry& e : lst.vecEntries) {   // 20261102 ZJH 逐条
+        if (e.eKind != TrainKind::Template) continue;              // 20261102 ZJH 只看模板类（形状 / 灰度 / 形变匹配）；BV、训练集、交付包各有自己的闸
+        const vision::FlowNode* pNode = entryNodeOf(sol, e);       // 20261102 ZJH 条目的节点
+        if (!pNode || !pNode->bEnabled) continue;                  // 20261102 ZJH 节点没了 / 停用了：引擎跳过它，不会判 NG
+        const QString strKey = e.strStation + QLatin1Char('/') + e.strNode;   // 20261102 ZJH 「工位/节点」
+        if (!lstOrder.contains(strKey)) lstOrder << strKey;        // 20261102 ZJH 第一次见：记下（多模板逐份一条，只记一次）
+        if (!e.bMissing && isModelTrained(readEntryModel(sol, registry, e), strRecipesDir)) lstTrained << strKey;   // 20261102 ZJH 这一份训过
+    }
+    QStringList lstOut;   // 20261102 ZJH 交回的：一份都没训过的
+    for (const QString& strKey : lstOrder) {   // 20261102 ZJH 按清单顺序
+        if (!lstTrained.contains(strKey)) lstOut << strKey;   // 20261102 ZJH 没训过：报
+    }
+    return lstOut;   // 20261102 ZJH 交回
+}
+
 // 20261031 ZJH 读条目的查找期键当前值：BV 按品种读那一槽，其余读节点
 QVariantMap readEntryLive(const vision::Solution& sol, const vision::ToolRegistry& registry, const TemplateEntry& e) {
     const vision::FlowNode* pNode = entryNodeOf(sol, e);  // 20261031 ZJH 条目的节点

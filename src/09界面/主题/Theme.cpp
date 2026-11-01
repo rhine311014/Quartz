@@ -576,6 +576,12 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
         "  border-bottom-left-radius: 0px;"
         "  border-left: none;"
         "}"
+        // 20261102 ZJH P4-5（用户 11-01 现场走查第 14 条）：顶栏调机页入口窄了也要带字（不收成只有图标）——分段组里左右内边距收到刻度 4，
+        // 六个入口省下约 50 px，1280 宽的屏上带字也排得下（上下内边距照通用规则）
+        "QWidget#tbPageGroup QPushButton {"
+        "  padding-left: %3px;"
+        "  padding-right: %3px;"
+        "}"
     ).arg(t.colorBorder.name()).arg(t.colorRaised.name()).arg(t.nSpace1);   // 20261028 ZJH %1 竖线与悬停边框色、%2 悬停凸起底、%3 透明按钮内边距（刻度 4）
 
     // ---- QToolButton：工具条按钮，默认透明底，hover/pressed/checked 时才显形 ----

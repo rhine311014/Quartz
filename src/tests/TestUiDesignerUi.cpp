@@ -5526,6 +5526,30 @@ int scenarioNewSolution(const QString& strRoot) {
     expect(pDlg->rowCamera(0)->currentText() == QStringLiteral("C1"), "row 1 takes the first catalog camera", pDlg->rowCamera(0)->currentText());
     expect(pDlg->rowCamera(0)->isVisible() && !pDlg->rowPositions(0)->isVisible(), "inspection row: camera shown, positions hidden");
     expect(!pDlg->rowRemove(0)->isEnabled(), "a single row cannot be removed");
+    // 20261102 ZJH P4-2（用户 11-01 现场走查第 2 条）：「图像来源」三选一——没枚举到真相机时缺省图片文件夹；选文件夹 / 单张图片当场弹选择框（口子注入），路径写在框里；
+    // 用户亲手选过之后开框的人再报「找到真相机」不改它
+    auto pPicks = std::make_shared<QStringList>();   // 20261102 ZJH 选择框被弹过几次、各是哪种（dir / file）
+    pDlg->setPathPicker([pPicks](bool bFolder, const QString&) {   // 20261102 ZJH 注入选路径的口子（不弹系统框）
+        *pPicks << (bFolder ? QStringLiteral("dir") : QStringLiteral("file"));                          // 20261102 ZJH 记下弹的是哪种
+        return bFolder ? QStringLiteral("D:/样图/外壳") : QStringLiteral("D:/样图/1.png");               // 20261102 ZJH 交回选好的
+    });
+    const bool bHasSource = pDlg->sourceCombo() && pDlg->sourcePathLabel() && pDlg->sourcePickButton();   // 20261102 ZJH 三样都在
+    expect(bHasSource, "P4-2: the dialog offers an image source choice with a path and a pick button");
+    if (bHasSource) {   // 20261102 ZJH 三样都在才往下点
+        expect(pDlg->sourceCombo()->count() == 3 && pDlg->sourceCombo()->currentIndex() == 1, "P4-2: no real camera found: the default is an image folder",
+               QString::number(pDlg->sourceCombo()->currentIndex()));
+        expect(pPicks->isEmpty(), "P4-2: the default alone pops no picker");
+        pDlg->sourceCombo()->setCurrentIndex(2);   // 20261102 ZJH 单张图片：当场弹选文件
+        pump(30);
+        expect(*pPicks == QStringList{QStringLiteral("file")} && pDlg->sourcePathLabel()->text().contains(QStringLiteral("1.png")),
+               "P4-2: choosing a single image pops the file picker and shows the path", pPicks->join(QLatin1Char(',')) + QStringLiteral(" / ") + pDlg->sourcePathLabel()->text());
+        pDlg->sourceCombo()->setCurrentIndex(1);   // 20261102 ZJH 图片文件夹：当场弹选目录
+        pump(30);
+        expect(pPicks->value(1) == QStringLiteral("dir") && pDlg->sourcePathLabel()->text().contains(QStringLiteral("外壳")),
+               "P4-2: choosing an image folder pops the folder picker and shows the folder", pPicks->join(QLatin1Char(',')) + QStringLiteral(" / ") + pDlg->sourcePathLabel()->text());
+        pDlg->setCameraFound(true);   // 20261102 ZJH 用户已经亲手选过：不动
+        expect(pDlg->sourceCombo()->currentIndex() == 1, "P4-2: a choice the user made is kept");
+    }
     expect(nextTabStop(pDlg->recipeEdit()) == pDlg->rowKind(0), "Tab from the recipe name goes into the station table");
     pDlg->addRowButton()->click();
     pump(50);
@@ -5600,6 +5624,10 @@ int scenarioNewSolution(const QString& strRoot) {
         const qv::StationDef* pInsp = flowBack.station(QStringLiteral("工位1"));
         expect(pInsp && pInsp->lstCameras == (QStringList{QStringLiteral("C2"), QStringLiteral("新3")}), "inspection station uses both typed cameras");   // 20261026 ZJH P2-c4
         expect(pInsp && pInsp->flow.nodes.size() == 2, "an image source per camera");   // 20261026 ZJH P2-c4
+        // 20261102 ZJH P4-2：框里选的图片文件夹写进了检测工位的图像源
+        expect(pInsp && !pInsp->flow.nodes.isEmpty() && pInsp->flow.nodes[0].params.value(QStringLiteral("source")).toString() == QStringLiteral("folder")
+                   && pInsp->flow.nodes[0].params.value(QStringLiteral("imageFile")).toString() == QStringLiteral("D:/样图/外壳"),
+               "P4-2: the image source carries the chosen folder", pInsp && !pInsp->flow.nodes.isEmpty() ? pInsp->flow.nodes[0].params.value(QStringLiteral("source")).toString() : QString());
         expect(flowBack.cameras.value(QStringLiteral("新3")).toObject().value(QStringLiteral("brand")).toString() == QStringLiteral("Sim"), "the second camera is simulated");   // 20261026 ZJH P2-c4
         const qv::StationDef* pAsm = flowBack.station(QStringLiteral("贴合"));
         quartz::assembly::AssemblyDef def;
@@ -5649,6 +5677,37 @@ int scenarioNewSolution(const QString& strRoot) {
     expect(pScrollArea && pScrollArea->verticalScrollBar()->value() > 0, "many rows: the table scrolls to the new row",
            pScrollArea ? QString::number(pScrollArea->verticalScrollBar()->value()) : QString());
     pDlg2->reject();
+
+    // 20261102 ZJH P4-2：目录里的模拟相机写成「模拟相机（Sim1）」（原来只写 Sim1，没说是什么）；建出来的相机名照旧是 Sim1。找到真相机时缺省相机来源、不写来源键
+    {
+        QJsonObject oSim;   // 20261102 ZJH 相机目录：一台真的 C1、一台模拟 Sim1
+        oSim.insert(QStringLiteral("C1"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Hik")}});
+        oSim.insert(QStringLiteral("Sim1"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Sim")}});
+        const QString strDirS = strRoot + QStringLiteral("/recipesSim");   // 20261102 ZJH 落盘目录
+        QDir().mkpath(strDirS);   // 20261102 ZJH 配方目录要先在
+        auto* pDlgS = new NewSolutionDialog(oSim, strDirS);   // 20261102 ZJH 不释放（_Exit 收尾）
+        pDlgS->setCameraFound(true);                          // 20261102 ZJH 本机枚举到真相机
+        pDlgS->show();
+        pump(50);
+        expect(pDlgS->sourceCombo() && pDlgS->sourceCombo()->currentIndex() == 0, "P4-2: a real camera found: the default is the camera",
+               pDlgS->sourceCombo() ? QString::number(pDlgS->sourceCombo()->currentIndex()) : QString());
+        expect(pDlgS->sourcePathLabel() && !pDlgS->sourcePathLabel()->isVisible(), "P4-2: camera source: no path shown");
+        pDlgS->addRowButton()->click();   // 20261102 ZJH 第 2 行分到空着的 Sim1
+        pump(50);
+        expect(pDlgS->rowCamera(1)->currentText() == QStringLiteral("模拟相机（Sim1）"), "P4-2: a simulated catalog camera reads 模拟相机（Sim1）", pDlgS->rowCamera(1)->currentText());
+        expect(pDlgS->rowCamera(0)->findText(QStringLiteral("模拟相机（Sim1）")) >= 0 && pDlgS->rowCamera(0)->findText(QStringLiteral("Sim1")) < 0,
+               "P4-2: the camera list shows it by that label");
+        pDlgS->createButton()->click();
+        pump(50);
+        qv::Solution flowS;   // 20261102 ZJH 读回流程文件
+        QString strErrS;      // 20261102 ZJH 读不回的原因
+        expect(flowS.load(qv::flowDirOf(strDirS) + QStringLiteral("/方案1.flow.json"), &strErrS), "P4-2: the flow file loads", strErrS);
+        const qv::StationDef* pSimSt = flowS.station(QStringLiteral("工位2"));   // 20261102 ZJH 用 Sim1 的那个工位
+        expect(pSimSt && pSimSt->lstCameras == QStringList{QStringLiteral("Sim1")}, "P4-2: the station's camera is still named Sim1",
+               pSimSt ? pSimSt->lstCameras.join(QLatin1Char(',')) : QString());
+        const qv::StationDef* pCamSt = flowS.station(QStringLiteral("工位1"));   // 20261102 ZJH 相机来源的工位
+        expect(pCamSt && !pCamSt->flow.nodes.isEmpty() && !pCamSt->flow.nodes[0].params.contains(QStringLiteral("source")), "P4-2: camera source writes no source key");
+    }
 
     // ---- ③ 运行窗口：没有方案开机 → 「新建方案…」→ 建成切过去 ----
     const QString strDirB = strRoot + QStringLiteral("/recipesB");   // 20261024 ZJH 评审 A-1：故意不预建（干净机器上还没有 recipes/）
@@ -5759,6 +5818,14 @@ int scenarioNewSolution(const QString& strRoot) {
     expect(pSol->station(QStringLiteral("工位1")) != nullptr, "the new inspection station is loaded", QString::number(pSol->stations.size()));
     expect(qv::flowNameOf(*pSol) == QStringLiteral("方案1"), "the loaded recipe hangs on the new flow", qv::flowNameOf(*pSol));
     expect(!pBar->newSolutionButton()->isVisible(), "a solution is open: 新建方案… steps aside");
+    // 20261102 ZJH P4-1（用户 11-01 现场走查第 1 条）：开着方案时调机态顶栏照样露「新建方案…」；生产态不露
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(150);
+    expect(pBar->newSolutionButton()->isVisible() && pBar->newSolutionButton()->accessibleName().contains(QStringLiteral("新建方案")),
+           "P4-1: setup mode with a solution open: the top bar offers 新建方案…");
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(150);
+    expect(!pBar->newSolutionButton()->isVisible(), "P4-1: production mode with a solution open: hidden");
     // 20261024 ZJH 评审：先进方案库再切——切过去时配方号查得到、文件里写死了同一个号
     const int nNo = pMgr->currentRecipeNo();   // 20261024 ZJH 当前配方号
     QFile fRecipe(strDirB + QStringLiteral("/配方1.recipe.json"));
@@ -5797,6 +5864,18 @@ int scenarioNewSolution(const QString& strRoot) {
     pBarT->setSolutions({}, -1);
     pBarT->setNewSolutionAvailable(false);
     expect(pBarT->newSolutionButton()->isHidden(), "not available (a solution is open): hidden even with an empty library");
+    // 20261102 ZJH P4-1：接上方案库后调机态一直露（开着方案、库不空也露）；生产态照旧只看「没打开方案且库空」
+    pBarT->setNewSolutionEntry(true);
+    pBarT->setSolutions({QStringLiteral("线A")}, 0);
+    pBarT->setEditEntriesVisible(true);    // 20261102 ZJH 调机态
+    expect(!pBarT->newSolutionButton()->isHidden(), "P4-1: setup mode with a library: shown with a solution open");
+    pBarT->setEditEntriesVisible(false);   // 20261102 ZJH 生产态
+    expect(pBarT->newSolutionButton()->isHidden(), "P4-1: production mode with a solution open: hidden");
+    pBarT->setNewSolutionEntry(false);
+    pBarT->setEditEntriesVisible(true);    // 20261102 ZJH 没接方案库：调机态也不露（没地方落文件）
+    expect(pBarT->newSolutionButton()->isHidden(), "P4-1: no library wired: hidden even in setup mode");
+    pBarT->setEditEntriesVisible(false);
+    pBarT->setSolutions({}, -1);
     pBarT->setRecipeSwitchEnabled(false);   // 20261024 ZJH P2-a4 变异 B11：换型进行中两个下拉一起禁
     expect(!pBarT->solutionCombo()->isEnabled() && !pBarT->recipeCombo()->isEnabled(), "switching: both menus are disabled");
     pBarT->setRecipeSwitchEnabled(true);
