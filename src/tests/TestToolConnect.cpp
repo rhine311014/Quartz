@@ -322,3 +322,108 @@ TEST_CASE("Q2d-T11 群组成员的连接候选：只列组外的，且连上不�
     }
     CHECK(bJudge);   // 20261011 ZJH 组外下游照样列
 }
+
+// ============================================================================
+// 20261101 ZJH F2 用户 11-01 现场「位置修正根本没法用」：来源要手填节点名 / 拖页签、找不到办法；卡尺跟着谁走看不出来
+// ============================================================================
+
+// 20261101 ZJH 能不能当点、给角度用哪个字段：按注册表的输出字段认，不写死类型名
+TEST_CASE("F2 位置修正来源：能出点 = 声明了标量 row / col；角度字段 = 第一个以度为单位的标量") {
+    CHECK(nodeOutputsPoint(reg(), QStringLiteral("ShapeMatch")));               // 20261101 ZJH 轮廓匹配：row / col
+    CHECK(nodeOutputsPoint(reg(), QStringLiteral("FindCircle")));               // 20261101 ZJH 找圆：圆心 row / col
+    CHECK_FALSE(nodeOutputsPoint(reg(), QStringLiteral("FitLine")));            // 20261101 ZJH 拟合直线：row1 / col1……不算点
+    CHECK_FALSE(nodeOutputsPoint(reg(), QStringLiteral("ImageSource")));        // 20261101 ZJH 图像源：没有点
+    CHECK_FALSE(nodeOutputsPoint(reg(), QStringLiteral("Fixture")));            // 20261101 ZJH 位置修正自己：curRow 不是 row
+    CHECK_FALSE(nodeOutputsPoint(reg(), QStringLiteral("没有这个类型")));         // 20261101 ZJH 注册表里没有：不算
+    CHECK(angleFieldOf(reg(), QStringLiteral("ShapeMatch")) == QStringLiteral("angle"));   // 20261101 ZJH 轮廓匹配的角度（°；angles 是列表，不算）
+    CHECK(angleFieldOf(reg(), QStringLiteral("FitLine")) == QStringLiteral("phi"));        // 20261101 ZJH 拟合直线的角度（deg）
+    CHECK(angleFieldOf(reg(), QStringLiteral("FindCircle")).isEmpty());                    // 20261101 ZJH 找圆不给角度
+}
+
+// 20261101 ZJH 图像源 → 找圆 → 轮廓匹配 → 位置修正 → 卡尺；拟合直线挂在图像源旁边（不是位置修正的上游）
+static Flow fixtureFlow() {
+    Flow f;                                                                    // 20261101 ZJH 交回的流程
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("找圆"), QStringLiteral("FindCircle"))
+            << mk(QStringLiteral("轮廓匹配"), QStringLiteral("ShapeMatch")) << mk(QStringLiteral("位置修正"), QStringLiteral("Fixture"))
+            << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper")) << mk(QStringLiteral("拟合直线"), QStringLiteral("FitLine"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("找圆"));                  // 20261101 ZJH 主链
+    link(f, QStringLiteral("找圆"), QStringLiteral("轮廓匹配"));                // 20261101 ZJH 主链
+    link(f, QStringLiteral("轮廓匹配"), QStringLiteral("位置修正"));            // 20261101 ZJH 主链
+    link(f, QStringLiteral("位置修正"), QStringLiteral("卡尺"));                // 20261101 ZJH 主链
+    link(f, QStringLiteral("图像源"), QStringLiteral("拟合直线"));              // 20261101 ZJH 旁支：不是位置修正的上游
+    return f;                                                                  // 20261101 ZJH 交回
+}
+
+TEST_CASE("F2 位置修正自动接来源：新插的接最近能出点的、带角度就点 + 角度；已有节点只补 nodeA、不改人家的来源；nodeA 有值不动") {
+    Flow f = fixtureFlow();                                                    // 20261101 ZJH 流程
+    // 20261101 ZJH ① 新插进来的、锚点轮廓匹配：nodeA = 轮廓匹配、点 + 角度、nodeB = 轮廓匹配、角度字段 angle
+    abi::ParamSet ps = fixtureAutoSource(f, reg(), QStringLiteral("位置修正"), QStringLiteral("轮廓匹配"), true);
+    CHECK(ps.value(QStringLiteral("nodeA")).toString() == QStringLiteral("轮廓匹配"));
+    CHECK(ps.value(QStringLiteral("sourceKind")).toString() == QStringLiteral("pointAngle"));
+    CHECK(ps.value(QStringLiteral("nodeB")).toString() == QStringLiteral("轮廓匹配"));
+    CHECK(ps.value(QStringLiteral("angleField")).toString() == QStringLiteral("angle"));
+    // 20261101 ZJH ② 起点空 = 它的首前驱（同 ①）
+    CHECK(fixtureAutoSource(f, reg(), QStringLiteral("位置修正"), QString(), true).value(QStringLiteral("nodeA")).toString() == QStringLiteral("轮廓匹配"));
+    // 20261101 ZJH ③ 锚点自己不出点（图像源）：沿首前驱往上——图像源是根，没找到 → 空集
+    CHECK(fixtureAutoSource(f, reg(), QStringLiteral("位置修正"), QStringLiteral("图像源"), true).keys().isEmpty());
+    // 20261101 ZJH ④ 轮廓匹配停用：只接力不出点，往上找到找圆——找圆不给角度：只写 nodeA，来源留单点
+    f.node(QStringLiteral("轮廓匹配"))->bEnabled = false;
+    ps = fixtureAutoSource(f, reg(), QStringLiteral("位置修正"), QStringLiteral("轮廓匹配"), true);
+    CHECK(ps.value(QStringLiteral("nodeA")).toString() == QStringLiteral("找圆"));
+    CHECK_FALSE(ps.contains(QStringLiteral("sourceKind")));
+    CHECK_FALSE(ps.contains(QStringLiteral("nodeB")));
+    f.node(QStringLiteral("轮廓匹配"))->bEnabled = true;
+    // 20261101 ZJH ⑤ 已有节点（连线 / 换位）：只补 nodeA，单点不升成点 + 角度
+    ps = fixtureAutoSource(f, reg(), QStringLiteral("位置修正"), QString(), false);
+    CHECK(ps.value(QStringLiteral("nodeA")).toString() == QStringLiteral("轮廓匹配"));
+    CHECK_FALSE(ps.contains(QStringLiteral("sourceKind")));
+    // 20261101 ZJH ⑥ 已有节点、来源已是点 + 角度、nodeB 空：补 nodeB 与角度字段
+    f.node(QStringLiteral("位置修正"))->params.set(QStringLiteral("sourceKind"), QStringLiteral("pointAngle"));
+    ps = fixtureAutoSource(f, reg(), QStringLiteral("位置修正"), QString(), false);
+    CHECK(ps.value(QStringLiteral("nodeB")).toString() == QStringLiteral("轮廓匹配"));
+    CHECK(ps.value(QStringLiteral("angleField")).toString() == QStringLiteral("angle"));
+    // 20261101 ZJH ⑦ nodeA 已有值：一个键都不写（人家选过的来源不碰）
+    f.node(QStringLiteral("位置修正"))->params.set(QStringLiteral("nodeA"), QStringLiteral("找圆"));
+    CHECK(fixtureAutoSource(f, reg(), QStringLiteral("位置修正"), QString(), true).keys().isEmpty());
+    // 20261101 ZJH ⑧ 不是位置修正：空集
+    CHECK(fixtureAutoSource(f, reg(), QStringLiteral("卡尺"), QStringLiteral("轮廓匹配"), true).keys().isEmpty());
+}
+
+TEST_CASE("F2 位置修正来源下拉：只列上游里能出点的；角度来源只列给角度的、第二点来源列能出点的、单点没有") {
+    Flow f = fixtureFlow();                                                    // 20261101 ZJH 流程
+    const QString kFix = QStringLiteral("位置修正");                            // 20261101 ZJH 被测节点
+    // 20261101 ZJH 位置来源：找圆、轮廓匹配（拓扑序）；图像源不出点、卡尺是下游、拟合直线不是上游，都不列
+    CHECK(fixtureSourceCandidates(f, reg(), kFix, QStringLiteral("nodeA")) == QStringList{QStringLiteral("找圆"), QStringLiteral("轮廓匹配")});
+    // 20261101 ZJH 单点：nodeB 不用，没有候选
+    CHECK(fixtureSourceCandidates(f, reg(), kFix, QStringLiteral("nodeB")).isEmpty());
+    // 20261101 ZJH 点 + 角度：只列给角度的（轮廓匹配）
+    f.node(kFix)->params.set(QStringLiteral("sourceKind"), QStringLiteral("pointAngle"));
+    CHECK(fixtureSourceCandidates(f, reg(), kFix, QStringLiteral("nodeB")) == QStringList{QStringLiteral("轮廓匹配")});
+    // 20261101 ZJH 两点：列能出点的
+    f.node(kFix)->params.set(QStringLiteral("sourceKind"), QStringLiteral("twoPoints"));
+    CHECK(fixtureSourceCandidates(f, reg(), kFix, QStringLiteral("nodeB")) == QStringList{QStringLiteral("找圆"), QStringLiteral("轮廓匹配")});
+    // 20261101 ZJH 停用的上游不列
+    f.node(QStringLiteral("找圆"))->bEnabled = false;
+    CHECK(fixtureSourceCandidates(f, reg(), kFix, QStringLiteral("nodeA")) == QStringList{QStringLiteral("轮廓匹配")});
+    // 20261101 ZJH 别的键、不是位置修正：空
+    CHECK(fixtureSourceCandidates(f, reg(), kFix, QStringLiteral("angleField")).isEmpty());
+    CHECK(fixtureSourceCandidates(f, reg(), QStringLiteral("卡尺"), QStringLiteral("nodeA")).isEmpty());
+}
+
+// 20261101 ZJH F2 小尾巴：baseProducerOf（界面「跟随：X」、一键调优用）原来按「输出字段里声明了 base」认提供者——找顶点声明了 base，
+// 却只在开了「输出基准」时才发；没开时它被当成卡尺的提供者，界面说卡尺跟着找顶点走、其实跟的是更上游的匹配。与引擎 producesBase 同口径
+TEST_CASE("F2 baseProducerOf：找顶点没开输出基准不算提供者（与 producesBase 同口径），开了才算；停用的只接力") {
+    Flow f;                                                                    // 20261101 ZJH 图像源 → 轮廓匹配 → 找顶点 → 卡尺
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("轮廓匹配"), QStringLiteral("ShapeMatch"))
+            << mk(QStringLiteral("找顶点"), QStringLiteral("FindCorner")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("轮廓匹配"));              // 20261101 ZJH 主链
+    link(f, QStringLiteral("轮廓匹配"), QStringLiteral("找顶点"));              // 20261101 ZJH 主链
+    link(f, QStringLiteral("找顶点"), QStringLiteral("卡尺"));                  // 20261101 ZJH 主链
+    // 20261101 ZJH 关键判据：缺省没开输出基准——卡尺的提供者是轮廓匹配（原来是找顶点）
+    CHECK(baseProducerOf(f, reg(), QStringLiteral("卡尺")) == QStringLiteral("轮廓匹配"));
+    f.node(QStringLiteral("找顶点"))->params.set(QStringLiteral("emitBase"), true);   // 20261101 ZJH 开了输出基准
+    CHECK(baseProducerOf(f, reg(), QStringLiteral("卡尺")) == QStringLiteral("找顶点"));
+    f.node(QStringLiteral("找顶点"))->bEnabled = false;                              // 20261101 ZJH 停用：只接力
+    CHECK(baseProducerOf(f, reg(), QStringLiteral("卡尺")) == QStringLiteral("轮廓匹配"));
+    CHECK(baseProducerOf(f, reg(), QStringLiteral("轮廓匹配")).isEmpty());           // 20261101 ZJH 上游没有提供者
+}

@@ -4241,6 +4241,234 @@ int scenarioWsPathDefer(const QString& strRoot) {
     return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
 }
 
+// ============================================================================
+// 20261101 ZJH F2 场景 fixtureteach：用户 11-01 现场试用「位置修正根本没法用」——按现场主线一步一步走：
+//   图像源 → 轮廓匹配 → 卡尺（另有一个「粗匹配」也在轮廓匹配上游，给来源下拉一个真的备选）
+//   ① 卡尺标题旁写「跟随：轮廓匹配」；② 选中轮廓匹配、工具库双击「位置修正」：来源自动接好（点 + 角度、取轮廓匹配的 angle），
+//      顶栏说「卡尺本来就跟随匹配，位置修正可选」；一次 Ctrl+Z 全回、重做又回来；卡尺改写「跟随：位置修正」；
+//   ③ 来源下拉只列上游里能出点的；选一项写进方案、一步撤销；④ 没试跑：黄条在、按钮灰着说「先试跑一帧」；
+//   ⑤ 真试跑一帧（训练轮廓匹配的模型）：黄条在、按钮可点、卡尺报「上游「位置修正」没出位置基准」；
+//   ⑥ 点「把这一帧设为基准」：ref* 与 refTaught 写进方案、黄条换成「基准：…」；再试跑整条 OK；⑦ 撤销：回到未设
+// ============================================================================
+
+// 20261101 ZJH 合成零件图 200 × 200：暗底 30，中央亮矩形（行 80–119、列 70–129）+ 右上一个亮圆（打破旋转对称）——同 TestShapeMatch 的 synthPart
+HalconCpp::HImage fixturePartImage() {
+    HalconCpp::HImage img;                                  // 20261101 ZJH 底图
+    img.GenImageConst("byte", 200, 200);                     // 20261101 ZJH 200 × 200 全 0
+    img = img.ScaleImage(0.0, 30.0);                         // 20261101 ZJH 暗底 30
+    HalconCpp::HRegion rect;                                 // 20261101 ZJH 亮矩形
+    rect.GenRectangle1(80.0, 70.0, 119.0, 129.0);            // 20261101 ZJH 行 80–119、列 70–129
+    HalconCpp::HRegion dot;                                  // 20261101 ZJH 亮圆
+    dot.GenCircle(70.0, 140.0, 8.0);                         // 20261101 ZJH 圆心 (70, 140)、半径 8
+    img = img.PaintRegion(rect, 220.0, "fill");              // 20261101 ZJH 涂矩形
+    return img.PaintRegion(dot, 220.0, "fill");              // 20261101 ZJH 涂圆并交回
+}
+
+// 20261101 ZJH 报告里某节点那一条（没有 = 状态 Skipped、原因「不在报告里」）
+qv::NodeReport fixtureReportOf(const quartz::ui::LocalRunResult& r, const QString& strNode) {
+    for (const qv::NodeReport& nr : r.report.nodes) {        // 20261101 ZJH 逐条找
+        if (nr.strName == strNode) return nr;                // 20261101 ZJH 找到
+    }
+    qv::NodeReport nr;                                       // 20261101 ZJH 占位
+    nr.strName = strNode;                                    // 20261101 ZJH 节点名照填
+    nr.status = quartz::abi::ToolStatus::Skipped;            // 20261101 ZJH 当没跑（断言会红得说得清）
+    nr.strErr = QStringLiteral("不在报告里");                 // 20261101 ZJH 原因
+    return nr;                                               // 20261101 ZJH 交回占位
+}
+
+int scenarioFixtureTeach(const QString& strRoot) {
+    const QString strImg = strRoot + QStringLiteral("/part.png");   // 20261101 ZJH 图像源每轮读的图、也是两个匹配的参考图
+    fixturePartImage().WriteImage("png", 0, strImg.toStdString().c_str());   // 20261101 ZJH 写进临时根
+    const QString kSrc = QStringLiteral("图像源"), kMatch = QStringLiteral("轮廓匹配"), kRough = QStringLiteral("粗匹配");   // 20261101 ZJH 节点名
+    const QString kCal = QStringLiteral("卡尺"), kFix = QStringLiteral("位置修正");   // 20261101 ZJH 节点名（位置修正 = 工具库插进来时的名字）
+    auto* pRig = new ToolUiRig();   // 20261101 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        qv::Flow& flow = sol.stations[0].flow;   // 20261101 ZJH 换掉夹具缺省的流程
+        flow = qv::Flow();                       // 20261101 ZJH 清空
+        // 20261101 ZJH 四个节点：图像源、粗匹配、轮廓匹配、卡尺
+        flow.nodes << mk(kSrc, QStringLiteral("ImageSource")) << mk(kRough, QStringLiteral("ShapeMatch")) << mk(kMatch, QStringLiteral("ShapeMatch"))
+                   << mk(kCal, QStringLiteral("Caliper"));
+        flow.nodes[0].params.set(QStringLiteral("source"), QStringLiteral("file"));   // 20261101 ZJH 单张图片：试跑不要相机
+        flow.nodes[0].params.set(QStringLiteral("imageFile"), strImg);                 // 20261101 ZJH 读这张图
+        // 20261101 ZJH 两个匹配：同一张参考图、各自的模型文件；试跑实例化时按 trainRequest 训练
+        for (int i : {1, 2}) {
+            flow.nodes[i].params.set(QStringLiteral("refImage"), strImg);                                          // 20261101 ZJH 参考图
+            flow.nodes[i].params.set(QStringLiteral("modelFile"), strRoot + QStringLiteral("/model%1.gshm").arg(i));   // 20261101 ZJH 各自的模型文件
+            flow.nodes[i].params.set(QStringLiteral("modelRoi"), QVariantMap{{"r1", 60.0}, {"c1", 60.0}, {"r2", 140.0}, {"c2", 160.0}});   // 20261101 ZJH 框住矩形与圆
+            flow.nodes[i].params.set(QStringLiteral("trainRequest"), 1);                                           // 20261101 ZJH 要训练
+            flow.nodes[i].params.set(QStringLiteral("minScore"), 0.6);                                             // 20261101 ZJH 分数下限
+        }
+        // 20261101 ZJH 卡尺横穿亮矩形（列 70 / 129 两条边）
+        flow.nodes[3].params.set(QStringLiteral("measureRoi"), QVariantMap{{"row", 100.0}, {"col", 100.0}, {"phi", 0.0}, {"len1", 50.0}, {"len2", 5.0}});
+        flow.edges << qv::FlowEdge{kSrc, kMatch} << qv::FlowEdge{kMatch, kCal} << qv::FlowEdge{kSrc, kRough}
+                   << qv::FlowEdge{kRough, kMatch};   // 20261101 ZJH 粗匹配也在轮廓匹配上游（后加的边：轮廓匹配的首前驱仍是图像源）
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261101 ZJH 被测编辑器
+    auto* pWs = qobject_cast<ToolWorkspace*>(pEd->workspaceWidget());      // 20261101 ZJH 工具面板
+    auto* pBox = qobject_cast<ToolBox*>(pEd->toolBoxWidget());             // 20261101 ZJH 工具库
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());       // 20261101 ZJH 顶栏（提示、试跑一帧）
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                    // 20261101 ZJH 本地试跑的执行器
+    expect(pWs && pBox && pBar && pRunner, "workspace, tool box, tool bar and runner found");
+    if (!pWs || !pBox || !pBar || !pRunner) return 1;                      // 20261101 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261101 ZJH 改参不自动重跑：试跑由场景自己点
+    quartz::ui::LocalRunResult last;          // 20261101 ZJH 最近一次试跑的结果
+    int nRuns = 0;                            // 20261101 ZJH 试跑回来了几次
+    // 20261101 ZJH 编辑器先连的，先收到；这里只记下结果
+    QObject::connect(pRunner, &LocalFlowRunner::finished, pEd, [&last, &nRuns](const quartz::ui::LocalRunResult& r) { last = r; ++nRuns; });
+    // 20261101 ZJH 点一次「试跑一帧」并等它回来（真跑：首轮要训练两个模型，最多等 30 s）
+    const auto fnTrial = [&]() {
+        const int n0 = nRuns;                                               // 20261101 ZJH 点之前回来过几次
+        emit pBar->trialRunClicked();                                       // 20261101 ZJH 与用户点顶栏同一条路
+        for (int i = 0; i < 600 && nRuns == n0; ++i) pump(50);              // 20261101 ZJH 等回来
+        pump(150);                                                          // 20261101 ZJH 让工作区跟上
+        return nRuns > n0;                                                  // 20261101 ZJH 回来了没有
+    };
+    // 20261101 ZJH ① 卡尺跟随轮廓匹配：标题旁写出来、悬停说清
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);                         // 20261101 ZJH 选中卡尺
+    pump(100);                                                              // 20261101 ZJH 工作区跟上
+    expect(pWs->followText().contains(kMatch), "the caliper says it follows the contour match", pWs->followText());
+    expect(pWs->followTip().contains(QStringLiteral("这个工具的框跟着「轮廓匹配」找到的位置走")), "and the hover explains it", pWs->followTip());
+    // 20261101 ZJH ② 选中轮廓匹配、工具库双击「位置修正」（与 activateItem 同一条路）
+    pEd->focusNode(QString::fromLatin1(kSt), kMatch);                       // 20261101 ZJH 选中轮廓匹配（插入的锚点）
+    pump(100);                                                              // 20261101 ZJH 选中生效
+    expect(pBox->activateTool(QStringLiteral("Fixture")), "double-click Fixture in the tool library");
+    pump(200);                                                              // 20261101 ZJH 同步进方案
+    expect(pRig->live().node(kFix) != nullptr, "the fixture is in the solution", pBar->hintText());
+    expect(pRig->liveEdge(kMatch, kFix) && pRig->liveEdge(kFix, kCal) && !pRig->liveEdge(kMatch, kCal), "spliced: match → fixture → caliper");
+    const auto fnSourceOk = [&]() {   // 20261101 ZJH 来源自动接好了：nodeA / nodeB = 轮廓匹配、点 + 角度、角度字段 angle
+        return pRig->liveParam(kFix, QStringLiteral("nodeA")) == kMatch && pRig->liveParam(kFix, QStringLiteral("sourceKind")) == QStringLiteral("pointAngle")
+            && pRig->liveParam(kFix, QStringLiteral("nodeB")) == kMatch && pRig->liveParam(kFix, QStringLiteral("angleField")) == QStringLiteral("angle");
+    };
+    // 20261101 ZJH 关键判据：插进来就接好（原来 nodeA 空、单点、phi）
+    expect(fnSourceOk(), "source auto-wired: nodeA / nodeB = contour match, point + angle, angle field = angle",
+           pRig->liveParam(kFix, QStringLiteral("nodeA")) + QStringLiteral(" / ") + pRig->liveParam(kFix, QStringLiteral("sourceKind")) + QStringLiteral(" / ")
+               + pRig->liveParam(kFix, QStringLiteral("nodeB")) + QStringLiteral(" / ") + pRig->liveParam(kFix, QStringLiteral("angleField")));
+    expect(pBar->hintText().contains(QStringLiteral("（卡尺本来就跟随匹配，位置修正可选）")), "the hint says the caliper already follows the match", pBar->hintText());
+    // 20261101 ZJH 一次 Ctrl+Z 全回（节点、接链、来源）；重做又回来
+    pEd->undoRedo(true);                                                    // 20261101 ZJH 与 Ctrl+Z 同一条路
+    pump(200);                                                              // 20261101 ZJH 同步进方案
+    expect(pRig->live().node(kFix) == nullptr && pRig->liveEdge(kMatch, kCal), "one undo takes the fixture out and puts the chain back");
+    pEd->undoRedo(false);                                                   // 20261101 ZJH 重做
+    pump(200);                                                              // 20261101 ZJH 同步进方案
+    expect(pRig->live().node(kFix) != nullptr && fnSourceOk(), "redo brings it back wired", pRig->liveParam(kFix, QStringLiteral("nodeA")));
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);                         // 20261101 ZJH 回到卡尺
+    pump(100);                                                              // 20261101 ZJH 工作区跟上
+    expect(pWs->followText().contains(kFix), "now the caliper follows the fixture", pWs->followText());
+    // 20261101 ZJH ③ 来源下拉：只列上游里能出点的（图像源不出点、卡尺是下游）；选一项写进方案、一步撤销
+    pEd->focusNode(QString::fromLatin1(kSt), kFix);                         // 20261101 ZJH 选中位置修正
+    pump(100);                                                              // 20261101 ZJH 工作区跟上
+    expect(pWs->fixtureSourceChoices(QStringLiteral("nodeA")) == QStringList({kRough, kMatch}), "position source choices: rough match, contour match",
+           pWs->fixtureSourceChoices(QStringLiteral("nodeA")).join(QLatin1Char(',')));
+    expect(pWs->fixtureSourceChoices(QStringLiteral("nodeB")) == QStringList({kRough, kMatch}), "angle source choices (both give an angle)",
+           pWs->fixtureSourceChoices(QStringLiteral("nodeB")).join(QLatin1Char(',')));
+    expect(!pWs->pickFixtureSource(QStringLiteral("nodeA"), kSrc), "the image source is not offered");
+    expect(pWs->pickFixtureSource(QStringLiteral("nodeA"), kRough), "pick the rough match as position source");
+    pump(150);                                                              // 20261101 ZJH 写进方案
+    expect(pRig->liveParam(kFix, QStringLiteral("nodeA")) == kRough, "written into the solution", pRig->liveParam(kFix, QStringLiteral("nodeA")));
+    pEd->undoRedo(true);                                                    // 20261101 ZJH 撤销这一选
+    pump(150);                                                              // 20261101 ZJH 写回方案
+    expect(pRig->liveParam(kFix, QStringLiteral("nodeA")) == kMatch, "one undo puts the contour match back", pRig->liveParam(kFix, QStringLiteral("nodeA")));
+    // 20261101 ZJH ④ 没试跑：黄条在、说怎么设、按钮灰着说「先试跑一帧」
+    pEd->focusNode(QString::fromLatin1(kSt), kFix);                         // 20261101 ZJH 选中位置修正
+    pump(100);                                                              // 20261101 ZJH 工作区跟上
+    expect(pWs->teachBarShown() && pWs->teachBarText().contains(QStringLiteral("还没设基准")), "the yellow bar asks to set the base", pWs->teachBarText());
+    expect(!pWs->teachButtonEnabled() && pWs->teachButtonTip() == QStringLiteral("先试跑一帧"), "the button is grey and says run a frame first", pWs->teachButtonTip());
+    expect(!pWs->clickTeach(), "a grey button does nothing");
+    // 20261101 ZJH ⑤ 真试跑一帧：位置修正报没设基准、卡尺报上游没出基准；黄条在、按钮可点
+    expect(fnTrial(), "the trial run comes back", last.strError);
+    {
+        const qv::NodeReport nrMatch = fixtureReportOf(last, kMatch);   // 20261101 ZJH 轮廓匹配（训练 + 查找）
+        const qv::NodeReport nrFix = fixtureReportOf(last, kFix);       // 20261101 ZJH 位置修正
+        const qv::NodeReport nrCal = fixtureReportOf(last, kCal);       // 20261101 ZJH 卡尺
+        // 20261101 ZJH 打出来（红了好对照）
+        std::printf("info run1 match=%d fix=%d(%s) cal=%d(%s)\n", static_cast<int>(nrMatch.status), static_cast<int>(nrFix.status), qPrintable(nrFix.strErr),
+                    static_cast<int>(nrCal.status), qPrintable(nrCal.strErr));
+        expect(nrMatch.status == quartz::abi::ToolStatus::Ok, "the contour match ran", nrMatch.strErr);
+        expect(nrFix.status == quartz::abi::ToolStatus::ConfigError && nrFix.strErr.contains(QStringLiteral("还没设基准")), "the fixture says no base yet", nrFix.strErr);
+        expect(nrCal.status == quartz::abi::ToolStatus::Failed && nrCal.strErr.contains(QStringLiteral("上游「位置修正」没出位置基准")), "the caliper says the upstream gave no base", nrCal.strErr);
+    }
+    pEd->focusNode(QString::fromLatin1(kSt), kFix);                         // 20261101 ZJH 选中位置修正
+    pump(100);                                                              // 20261101 ZJH 工作区跟上
+    expect(pWs->teachBarShown() && pWs->teachBarText().contains(QStringLiteral("还没设基准")), "after the run the bar is still there", pWs->teachBarText());
+    expect(pWs->teachButtonEnabled(), "and the button can be clicked", pWs->teachButtonTip());
+    const auto fnScalar = [&last](const QString& strKey) {   // 20261101 ZJH 这一轮某个标量的第一个值（没有 = NaN）
+        const QVariantList lst = last.scalars.value(strKey);   // 20261101 ZJH 这个键的值
+        return lst.isEmpty() ? std::numeric_limits<double>::quiet_NaN() : lst.first().toDouble();   // 20261101 ZJH 不直接 [0]（空列表取下标 Debug 版弹断言）
+    };
+    const double dCurRow = fnScalar(kFix + QStringLiteral(".curRow")), dCurCol = fnScalar(kFix + QStringLiteral(".curCol"));   // 20261101 ZJH 这一帧量到的位置
+    const double dCurAngle = fnScalar(kFix + QStringLiteral(".curAngle"));   // 20261101 ZJH 这一帧量到的角度
+    std::printf("info cur=(%.3f, %.3f, %.3f)\n", dCurRow, dCurCol, dCurAngle);   // 20261101 ZJH 打出来（红了好对照）
+    // 20261101 ZJH ⑥ 点「把这一帧设为基准」：ref* 与 refTaught 写进方案，黄条换成「基准：…」
+    expect(pWs->clickTeach(), "click set this frame as base");
+    pump(150);                                                              // 20261101 ZJH 写进方案、工作区跟上
+    const auto fnLiveD = [&](const char* szKey) { return effParam(pRig, kFix, szKey).toDouble(); };   // 20261101 ZJH 方案里此刻的值
+    expect(std::fabs(fnLiveD("refRow") - dCurRow) < 1e-6 && std::fabs(fnLiveD("refCol") - dCurCol) < 1e-6 && std::fabs(fnLiveD("refAngle") - dCurAngle) < 1e-6,
+           "ref row / col / angle are this frame's cur values", QString::number(fnLiveD("refRow")) + QStringLiteral(",") + QString::number(fnLiveD("refCol")));
+    expect(effParam(pRig, kFix, "refTaught").toBool(), "refTaught is set");
+    expect(pWs->teachBarShown() && pWs->teachBarText().startsWith(QStringLiteral("基准：")) && pWs->teachButtonEnabled(), "the bar now shows the base and offers to set it again",
+           pWs->teachBarText());
+    // 20261101 ZJH 再试跑：整条 OK
+    expect(fnTrial(), "the second trial run comes back", last.strError);
+    {
+        const qv::NodeReport nrFix = fixtureReportOf(last, kFix);       // 20261101 ZJH 位置修正
+        const qv::NodeReport nrCal = fixtureReportOf(last, kCal);       // 20261101 ZJH 卡尺
+        // 20261101 ZJH 打出来（红了好对照）
+        std::printf("info run2 ok=%d verdict=%d fix=%d(%s) cal=%d(%s)\n", last.report.bOk ? 1 : 0, last.view.bOk ? 1 : 0, static_cast<int>(nrFix.status),
+                    qPrintable(nrFix.strErr), static_cast<int>(nrCal.status), qPrintable(nrCal.strErr));
+        expect(nrFix.status == quartz::abi::ToolStatus::Ok && nrCal.status == quartz::abi::ToolStatus::Ok, "fixture and caliper run", nrCal.strErr);
+        expect(last.report.bOk && last.view.bOk, "the whole flow is OK");
+    }
+    // 20261101 ZJH ⑦ 撤销：回到未设（参考值与标记一起回去），黄条又说怎么设
+    pEd->undoRedo(true);                                                    // 20261101 ZJH 撤销「设为基准」那一步
+    pump(150);                                                              // 20261101 ZJH 写回方案
+    expect(!effParam(pRig, kFix, "refTaught").toBool() && std::fabs(fnLiveD("refRow")) < 1e-9, "undo puts the base away", QString::number(fnLiveD("refRow")));
+    pEd->focusNode(QString::fromLatin1(kSt), kFix);                         // 20261101 ZJH 选中位置修正
+    pump(100);                                                              // 20261101 ZJH 工作区跟上
+    expect(pWs->teachBarText().contains(QStringLiteral("还没设基准")), "and the bar asks again", pWs->teachBarText());
+    return g_nFails == 0 ? 0 : 1;   // 20261101 ZJH 子进程按它退出（expect 只计数）
+}
+
+// 20261101 ZJH F2 场景 fixturelink：位置来源空着的位置修正，「换位」到能出点的工具下面 / 「加触发」连到能出点的工具——同样自动接来源，
+// 与换位 / 连线同一步撤销；已有节点不改基准来源（单点照旧单点）。图像源 → 位置修正（来源空）→ 轮廓匹配；另有一个孤立的位置修正 2
+int scenarioFixtureLink(const QString& strRoot) {
+    const QString kSrc = QStringLiteral("图像源"), kMatch = QStringLiteral("轮廓匹配");            // 20261101 ZJH 节点名
+    const QString kFix = QStringLiteral("位置修正"), kFix2 = QStringLiteral("位置修正 2");          // 20261101 ZJH 两个位置修正
+    auto* pRig = new ToolUiRig();   // 20261101 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        qv::Flow& flow = sol.stations[0].flow;   // 20261101 ZJH 换掉夹具缺省的流程
+        flow = qv::Flow();                       // 20261101 ZJH 清空
+        // 20261101 ZJH 四个节点：图像源、位置修正（来源空）、轮廓匹配、孤立的位置修正 2
+        flow.nodes << mk(kSrc, QStringLiteral("ImageSource")) << mk(kFix, QStringLiteral("Fixture")) << mk(kMatch, QStringLiteral("ShapeMatch"))
+                   << mk(kFix2, QStringLiteral("Fixture"));
+        flow.edges << qv::FlowEdge{kSrc, kFix} << qv::FlowEdge{kFix, kMatch};   // 20261101 ZJH 位置修正排在轮廓匹配前面（接错了位置）
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261101 ZJH 被测编辑器
+    auto* pView = qobject_cast<ToolFlowView*>(pEd->toolFlowWidget());      // 20261101 ZJH 工具流程（右键「下移」从它发）
+    expect(pView != nullptr, "tool flow view found");
+    if (!pView) return 1;                                                   // 20261101 ZJH 没有就测不下去
+    QString strWhy;                                                         // 20261101 ZJH 失败原因
+    // 20261101 ZJH ① 下移位置修正：图像源 → 轮廓匹配 → 位置修正；位置来源自动接到轮廓匹配（已有节点：只接位置，来源照旧单点）
+    emit pView->moveRequested(kFix, false);                                 // 20261101 ZJH 与右键「下移」同一条路
+    pump(200);                                                              // 20261101 ZJH 同步进方案
+    expect(pRig->liveEdge(kMatch, kFix) && !pRig->liveEdge(kFix, kMatch), "moved below the match");
+    expect(pRig->liveParam(kFix, QStringLiteral("nodeA")) == kMatch, "moving it below the match wires its position source", pRig->liveParam(kFix, QStringLiteral("nodeA")));
+    expect(pRig->liveParam(kFix, QStringLiteral("sourceKind")) != QStringLiteral("pointAngle"), "an existing fixture keeps its source kind",
+           pRig->liveParam(kFix, QStringLiteral("sourceKind")));
+    pEd->undoRedo(true);                                                    // 20261101 ZJH 一次 Ctrl+Z
+    pump(200);                                                              // 20261101 ZJH 同步进方案
+    expect(pRig->liveEdge(kFix, kMatch) && pRig->liveParam(kFix, QStringLiteral("nodeA")).isEmpty(), "one undo puts the order and the empty source back",
+           pRig->liveParam(kFix, QStringLiteral("nodeA")));
+    // 20261101 ZJH ② 孤立的位置修正 2 加触发连到轮廓匹配：首前驱就是它，位置来源自动接上；一次撤销连线与来源一起回去
+    expect(pEd->addTrigger(kMatch, kFix2, &strWhy), "trigger from the match into the lone fixture", strWhy);
+    pump(200);                                                              // 20261101 ZJH 同步进方案
+    expect(pRig->liveParam(kFix2, QStringLiteral("nodeA")) == kMatch, "the trigger wires the lone fixture's position source", pRig->liveParam(kFix2, QStringLiteral("nodeA")));
+    pEd->undoRedo(true);                                                    // 20261101 ZJH 一次 Ctrl+Z
+    pump(200);                                                              // 20261101 ZJH 同步进方案
+    expect(!pRig->liveEdge(kMatch, kFix2) && pRig->liveParam(kFix2, QStringLiteral("nodeA")).isEmpty(), "one undo removes the trigger and the source",
+           pRig->liveParam(kFix2, QStringLiteral("nodeA")));
+    return g_nFails == 0 ? 0 : 1;   // 20261101 ZJH 子进程按它退出（expect 只计数）
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -4292,6 +4520,8 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wsswitch")) nRc = scenarioWsSwitch(strRoot);         // 20261029 ZJH 审核 A8-1 行内输入期间换工具
     else if (strScenario == QStringLiteral("wsdefer")) nRc = scenarioWsDefer(strRoot);           // 20261029 ZJH 审核 P3b2 推迟的重建 / 推迟的文字输入
     else if (strScenario == QStringLiteral("wspathdefer")) nRc = scenarioWsPathDefer(strRoot);   // 20261029 ZJH 审核 P3b2 推迟的选文件框
+    else if (strScenario == QStringLiteral("fixtureteach")) nRc = scenarioFixtureTeach(strRoot);   // 20261101 ZJH F2 位置修正现场主线
+    else if (strScenario == QStringLiteral("fixturelink")) nRc = scenarioFixtureLink(strRoot);     // 20261101 ZJH F2 换位 / 加触发也自动接来源
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -4515,4 +4745,22 @@ TEST_CASE("audit P3b2 workspace path deferral: a path click is dropped when the 
     INFO(strOut.toStdString());   // 20261029 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261029 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS wspathdefer")));   // 20261029 ZJH 结论行
+}
+
+// 20261101 ZJH F2 用户 11-01 现场「位置修正根本没法用」：按现场主线走一遍——插进来自动接来源、来源下拉、「把这一帧设为基准」、跟随看得见
+TEST_CASE("F2 fixture on site: inserted after the match it wires its source (one undo), the source dropdown lists upstream points, the yellow bar's set-base button writes ref and refTaught (one undo), the caliper shows whom it follows") {
+    QString strOut;   // 20261101 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("fixtureteach"), &strOut);   // 20261101 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261101 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261101 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS fixtureteach")));   // 20261101 ZJH 结论行
+}
+
+// 20261101 ZJH F2：位置来源空着的位置修正，换位 / 加触发连到能出点的上游时同样自动接来源、同一步撤销
+TEST_CASE("F2 fixture relinked: moving an unwired fixture below a match or triggering it from one wires its position source in the same undo step, keeping its source kind") {
+    QString strOut;   // 20261101 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("fixturelink"), &strOut);   // 20261101 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261101 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261101 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS fixturelink")));   // 20261101 ZJH 结论行
 }

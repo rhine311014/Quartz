@@ -139,6 +139,14 @@ abi::ToolStatus FixtureTool::run(abi::ToolContext& ctx) {
         ctx.strError = QCoreApplication::translate("FixtureTool", "还没选位置来源：在工具面板的「位置来源」里选上游的匹配 / 找圆等工具");
         return abi::ToolStatus::ConfigError;  // 20261101 ZJH 配置错，不发基准
     }
+    // ---- 0b. 20261101 ZJH F2 小尾巴：点 + 角度 / 两点来源还没选 B——同 nodeA，原在 fromSet 拒收（整条流程起不来），现在这里报配置错 ----
+    if (bWithAngle && m_params.nodeB().trimmed().isEmpty()) {
+        // 20261101 ZJH 两种来源缺的东西不一样：点 + 角度缺角度、两点缺第二个点；都说清去哪儿选、选什么
+        ctx.strError = bTwoPoints
+            ? QCoreApplication::translate("FixtureTool", "还没选第二点来源：在工具面板的「角度来源 / 第二点来源」里选上游的找圆 / 匹配等工具")
+            : QCoreApplication::translate("FixtureTool", "还没选角度来源：在工具面板的「角度来源 / 第二点来源」里选上游的匹配 / 拟合直线等工具");
+        return abi::ToolStatus::ConfigError;  // 20261101 ZJH 配置错，不发基准
+    }
 
     // ---- 1. 读上游，拼出当前位姿 ----
     Pose cur;

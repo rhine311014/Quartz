@@ -39,6 +39,8 @@ add_library(quartz_abi SHARED
     DlCropMath.h
     # 20261029 ZJH 全仓审核：「PLC 写」分配表 format / wordOrder 白名单与 scale 规则（运行期插件与编辑期体检共用）；header-only，不进导出表
     PlcWordNames.h
+    # 20261101 ZJH 位置修正「参考位姿已设」判据与「把这一帧设为基准」写哪些键（算子与界面共用一份）；header-only，不进导出表
+    FixtureRef.h
     # 20260902 ZJH 进程唯一件：头文件留在 00工程底座，源码由本 DLL 编译，保证每进程只有一份单例
     ${QZ_FOUNDATION_DIR}/Foundation.cpp
     # 20260902 ZJH Paths 的 s_strRoot 同理是进程唯一状态，混进静态库会被 DLL 与 exe 各链一份（终审 Ruling 5）

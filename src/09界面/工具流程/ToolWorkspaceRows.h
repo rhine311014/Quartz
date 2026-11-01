@@ -136,7 +136,26 @@ struct WsModel {
     QStringList lstMoreResults;       // 「+」还能加的结果字段
     bool bGroup = false;              // 20261011 ZJH Q2d-T11：这是一个群组（strNode = 群组名；不能加触发、不能加参数、不显示耗时）
     QStringList lstMembers;           // 20261011 ZJH Q2d-T11：群组的成员（流程顺序；不是群组 = 空）
+    QString strFollowBase;            // 20261101 ZJH F2：这个工具跟随谁的基准（实际的提供者，NodeRefs::baseProducerOf；不跟随 / 没有 = 空）
 };
+
+// 20261101 ZJH F2（用户 11-01「参考行 / 参考列要手抄 curRow / curCol」，拍板「基准只用按钮设」）：位置修正工具面板顶上的黄条
+struct WsTeachBar {
+    bool bShown = false;       // 露不露（选中的是位置修正才露）
+    bool bTaught = false;      // 已设基准（判据 abi::fixtureRefTaught，与算子同一条）
+    QString strText;           // 一句话：没设时说怎么设，设了写基准是多少
+    QString strButton;         // 按钮字：「把这一帧设为基准」/「重新设为基准」
+    bool bCanTeach = false;    // 按钮可点（这一节点最近一次试跑量到了该有的 cur*）
+    QString strButtonTip;      // 按钮悬停：可点时说会做什么，灰着时说「先试跑一帧」
+};
+// 20261101 ZJH 黄条逐字段相等（没变不重摆）
+inline bool operator==(const WsTeachBar& a, const WsTeachBar& b) {
+    // 20261101 ZJH 六个字段全部相同才相等
+    return a.bShown == b.bShown && a.bTaught == b.bTaught && a.strText == b.strText && a.strButton == b.strButton && a.bCanTeach == b.bCanTeach
+        && a.strButtonTip == b.strButtonTip;
+}
+// 20261101 ZJH F2：出位置修正的黄条。pNode = 选中的工具（有效参数；不是位置修正 / 空 = 不露）；fnCur(字段) = 这一节点最近一次试跑的值（没跑 / 没有 = NaN）
+WsTeachBar buildTeachBar(const vision::FlowNode* pNode, const std::function<double(const QString& strField)>& fnCur);
 
 // 20261011 ZJH Q2b 评审 C2：逐字段相等（工作区拿它判「模型没变就不重建」）
 inline bool operator==(const WsParamTab& a, const WsParamTab& b) {
@@ -168,7 +187,8 @@ inline bool operator==(const WsModel& a, const WsModel& b) {
     return a.bValid == b.bValid && a.strNode == b.strNode && a.strType == b.strType && a.bCondition == b.bCondition && a.bEnabled == b.bEnabled
         && a.vecParams == b.vecParams && a.vecResults == b.vecResults && a.vecPred == b.vecPred && a.vecSucc == b.vecSucc && a.vecTrigIn == b.vecTrigIn
         && a.vecTrigOut == b.vecTrigOut && a.vecElseOut == b.vecElseOut && a.lstMoreParams == b.lstMoreParams && a.lstMoreResults == b.lstMoreResults
-        && a.bGroup == b.bGroup && a.lstMembers == b.lstMembers && a.vecMoreParams == b.vecMoreParams;   // 20261021 ZJH Q17-P1
+        && a.bGroup == b.bGroup && a.lstMembers == b.lstMembers && a.vecMoreParams == b.vecMoreParams   // 20261021 ZJH Q17-P1
+        && a.strFollowBase == b.strFollowBase;   // 20261101 ZJH F2：跟随谁变了要重摆标题旁那一句
 }
 
 // 20261021 ZJH Q17-P1：参数此刻显不显示——沿依赖链往上走（依赖键那一行自己藏了，它也藏；限深 8 防规格写成环）。与属性面板同一口径

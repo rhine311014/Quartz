@@ -1344,8 +1344,8 @@
             <translation>Position Correction</translation>
         </message>
         <message>
-            <source>位置来源节点</source>
-            <translation>Position source node</translation>
+            <source>位置来源</source>
+            <translation>Position source</translation>
         </message>
         <message>
             <source>位置极差</source>
@@ -6820,16 +6820,16 @@
             <translation>Angle</translation>
         </message>
         <message>
-            <source>角度/第二点来源节点</source>
-            <translation>Angle / second-point source node</translation>
-        </message>
-        <message>
             <source>角度字段</source>
             <translation>Angle field</translation>
         </message>
         <message>
             <source>角度容差</source>
             <translation>Angle tolerance</translation>
+        </message>
+        <message>
+            <source>角度来源 / 第二点来源</source>
+            <translation>Angle source / Second-point source</translation>
         </message>
         <message>
             <source>角度步长</source>

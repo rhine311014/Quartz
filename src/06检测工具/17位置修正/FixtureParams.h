@@ -59,7 +59,7 @@ public:
 
 private:
     QString m_strSourceKind = QStringLiteral("point");            // 20261031 ZJH 缺省单点来源（只跟平移）
-    QString m_strNodeA, m_strNodeB;  // 20261031 ZJH A / B 来源节点名，缺省空（20261101 ZJH A 空着照收，run() 报配置错）
+    QString m_strNodeA, m_strNodeB;  // 20261031 ZJH A / B 来源节点名，缺省空（20261101 ZJH A 空着照收，run() 报配置错；F2 起 B 在点+角度 / 两点下空着也照收、run() 报配置错）
     QString m_strAngleField = QStringLiteral("phi");              // 20261031 ZJH 角度字段缺省 phi（拟合直线）
     double  m_dRefRow = 0.0, m_dRefCol = 0.0, m_dRefAngleDeg = 0.0;  // 20261031 ZJH 参考位姿，缺省原点、0 度
     double  m_dRefRow2 = 0.0, m_dRefCol2 = 100.0;                    // 20261031 ZJH 第二个参考点缺省 (0, 100)，与第一点不重合

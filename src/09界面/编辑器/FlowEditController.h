@@ -266,6 +266,11 @@ public:
     bool deleteGroup(const QString& strGroup, QString* pWhy);                             // 删群组 = 删全部成员（一个宏）
     bool deleteNodes(const QStringList& lstNodes, QString* pWhy);                         // 20261011 ZJH Q2d 评审 B-I3：删多选的（群组展开成成员；一个宏）
     bool setParamValue(const QString& strNode, const QString& strKey, const QVariant& value, QString* pWhy);   // 20261011 ZJH Q2b-T5：工作区数值页签改值（经 LiveParamsCommand：校验 / 钳位 / 热更新 / 审计，可撤销）
+    // 20261101 ZJH F2（用户 11-01「位置修正根本没法用」）：位置修正的两个写入口，工作区与用例同一条路；一步撤销（LiveParamsCommand），失败在 *pWhy 与顶栏说原因
+    // 来源下拉选了一项：strKey = nodeA / nodeB，strSrc 必须在 fixtureSourceCandidates 里；点 + 角度时选角度来源连带写它的角度字段
+    bool chooseFixtureSource(const QString& strNode, const QString& strKey, const QString& strSrc, QString* pWhy);
+    // 黄条「把这一帧设为基准」：本节点最近一次试跑的 cur* 抄进 ref*（两点连第二点），refTaught = 真（abi::fixtureTeachParams）；没量到拒
+    bool teachFixtureBase(const QString& strNode, QString* pWhy);
     // 20261015 ZJH Q13c-T3 / T4（设计 docs/superpowers/specs/2026-10-15-quartz-q13c-interface-design.md R8）：开放参数 / 结果。工作区页签右键、
     // 「配方参数和结果」页与用例同一条路：直写方案（Solution::setNodeExposes：核对、置脏、审计、热换运行器清单）、一步可撤销（LiveExposesCommand）；
     // 要「编辑流程」权限；失败返回假并在 *pWhy 说原因（同时写顶栏提示）。exposeTool / unexposeTool 收草稿名（工作区），改名 / 改位号收方案名（页面列的是方案里的）
@@ -510,6 +515,12 @@ private:
     LiveParamsCommand* makeLiveParamCommand(const QString& strCur, const QString& strKey, const QVariant& value);
     // 20261012 ZJH Q5：多键版（取样 / 一键调优一步写 ROI 与几个参数，一步撤销）；单键版转调它
     LiveParamsCommand* makeLiveParamsCommand(const QString& strCur, const abi::ParamSet& params);
+    // 20261101 ZJH F2：几个键一次写进方案（锁 / 权限 / 先同步 / 一条多键命令 = 一步撤销），成了在顶栏说 strHint；strCmdText = 撤销栈里的说法
+    bool writeParamsLive(const QString& strNode, const abi::ParamSet& params, const QString& strCmdText, const QString& strHint, QString* pWhy);
+    // 20261101 ZJH F2：画布连线 / 换位 / 插入的钩子（FlowCanvas::setLinkHook）：lstNodes 里位置来源空着的位置修正按上游自动接来源，
+    // 命令进调用方开着的宏；新节点（还没进方案）改草稿参数，已有节点直写方案。返回补进提示的一句（空 = 没接）
+    QString autoWireFixtures(const QStringList& lstNodes);
+    double lastScalarOf(const QString& strNode, const QString& strField) const;   // 20261101 ZJH F2：最近一次本地试跑某节点某标量的第一个值（没有 = NaN）
     bool failEdit(const QString& strWhy, QString* pWhy);   // 20261011 ZJH Q2b-T3：写顶栏提示（红）、填 *pWhy、返回假
     // 20260914 ZJH M1-T7c：向导视图重摆。pBriefs 给了就同时更新结果列（并记到 m_vecLastBriefs），不给就沿用上次的
     void refreshFlowList(const QVector<vision::NodeBrief>* pBriefs = nullptr);

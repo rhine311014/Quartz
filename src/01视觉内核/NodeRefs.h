@@ -144,7 +144,8 @@ bool producesBase(const QString& strType, const abi::ParamSet& params, const Too
 bool isMultiInstanceSource(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry, int* pnMax = nullptr);
 // 20261012 ZJH Q5 评审 A-5：节点 strNode 这一轮的基准由谁发——沿首前驱往上，第一个启用且声明了 base 输出的节点（与引擎的基准接力同一规矩：
 // 停用的、不发基准的节点只是把基准原样传下去；注册表里没有的类型不算）。到根都没有返回空串（基准恒为单位阵：参考系就是图像坐标）。
-// 取样 / 一键调优据此判断「ROI 在参考系里、要这一帧的基准才换算得了」
+// 取样 / 一键调优据此判断「ROI 在参考系里、要这一帧的基准才换算得了」。
+// 20261101 ZJH F2：「发不发」改按 producesBase 判（与引擎同口径：找顶点只有开了「输出基准」才算），工具面板「跟随：X」也用它
 QString baseProducerOf(const Flow& flow, const ToolRegistry& registry, const QString& strNode);
 
 }   // namespace quartz::vision

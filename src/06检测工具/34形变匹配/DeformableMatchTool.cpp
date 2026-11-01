@@ -512,7 +512,8 @@ abi::ToolStatus DeformableMatchTool::run(abi::ToolContext& ctx) {
             table.setScalar(ctx.strNode, QStringLiteral("found"), {true});        // 20261029 ZJH 第 0 个可用 = 找到
         } else {  // 20261031 ZJH 第 0 个位姿不可用：不发基准
             // 20261029 ZJH 说清这一帧为什么没有基准（状态仍 Ok：查找本身成功了，是第 0 个的位姿逼近不出来）
-            ctx.strError = QCoreApplication::translate("DeformableMatchTool", "第 1 个实例的位姿逼近失败（单应在模型区域四角上退化）：基准未发布，下游 ROI 停在参考位置");
+            // 20261101 ZJH F2：去掉「下游 ROI 停在参考位置」——F1 之后跟随基准的下游这一轮不量、报「上游「本节点」没出位置基准：<这句>」
+            ctx.strError = QCoreApplication::translate("DeformableMatchTool", "第 1 个实例的位姿逼近失败（单应在模型区域四角上退化）：基准未发布，跟随它的工具这一轮不量");
         }
         table.setScalar(ctx.strNode, QStringLiteral("count"), {static_cast<int>(nCount)});   // 20261029 ZJH 个数照实写 HALCON 找到的
         // 20261031 ZJH 逐实例的行、列列表

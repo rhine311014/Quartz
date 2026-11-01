@@ -9626,8 +9626,8 @@
             <translation>No input image: %1</translation>
         </message>
         <message>
-            <source>第 1 个实例的位姿逼近失败（单应在模型区域四角上退化）：基准未发布，下游 ROI 停在参考位置</source>
-            <translation>Pose approximation failed for instance 1 (the homography degenerates on the four corners of the model region): base not published, downstream ROIs stay at the reference position</translation>
+            <source>第 1 个实例的位姿逼近失败（单应在模型区域四角上退化）：基准未发布，跟随它的工具这一轮不量</source>
+            <translation>Pose approximation of instance 1 failed (homography degenerate at the model region corners): no base published; tools following it are not measured this round</translation>
         </message>
         <message>
             <source>穴位容差 %1 大于相邻穴间距的一半，按 %2 算</source>
@@ -10322,10 +10322,6 @@
     <context>
         <name>FixtureParams</name>
         <message>
-            <source>基准来源为「%1」时必须填角度/第二点来源节点</source>
-            <translation>When "Base source" is "%1", "Angle / second-point source node" must be filled in</translation>
-        </message>
-        <message>
             <source>两点来源的两个参考点重合（(%1, %2) 与 (%3, %4)）：方向与距离都没有定义</source>
             <translation>The two reference points of the two-point source coincide ((%1, %2) and (%3, %4)): direction and distance are undefined</translation>
         </message>
@@ -10339,6 +10335,14 @@
         <message>
             <source>还没选位置来源：在工具面板的「位置来源」里选上游的匹配 / 找圆等工具</source>
             <translation>No position source selected: in the tool panel, pick an upstream match / find-circle tool under "Position source"</translation>
+        </message>
+        <message>
+            <source>还没选第二点来源：在工具面板的「角度来源 / 第二点来源」里选上游的找圆 / 匹配等工具</source>
+            <translation>No second-point source yet: pick an upstream Find Circle / match tool under "Angle source / Second-point source" on the tool board</translation>
+        </message>
+        <message>
+            <source>还没选角度来源：在工具面板的「角度来源 / 第二点来源」里选上游的匹配 / 拟合直线等工具</source>
+            <translation>No angle source yet: pick an upstream match / Fit Line tool under "Angle source / Second-point source" on the tool board</translation>
         </message>
         <message>
             <source>还没设基准：先试跑一帧，再在工具面板点「把这一帧设为基准」</source>
@@ -26533,6 +26537,10 @@ When tuning, open "Template Setup": pause for half a second after changing a par
             <translation>; the input image of %1 nodes changed with it</translation>
         </message>
         <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
+        <message>
             <source>「%1」→「%2」已经是这一支</source>
             <translation>"%1" → "%2" is already on this branch</translation>
         </message>
@@ -27101,6 +27109,14 @@ Rename anyway?</translation>
             <translation>, %1 successor(s) now read its output image</translation>
         </message>
         <message>
+            <source>；上游没有能出位置的工具：在工具面板的「位置来源」里选</source>
+            <translation>; no upstream tool gives a position: pick one under "Position source" on the tool board</translation>
+        </message>
+        <message>
+            <source>（卡尺本来就跟随匹配，位置修正可选）</source>
+            <translation> (calipers already follow the match, so Position Correction is optional)</translation>
+        </message>
+        <message>
             <source>「%1」或「%2」不在流程里</source>
             <translation>"%1" or "%2" is not in the flow</translation>
         </message>
@@ -27175,6 +27191,10 @@ Rename anyway?</translation>
         <message>
             <source>已断开「%1」→「%2」的「%3」（连线还在：别的参数或基准还用它）</source>
             <translation>Disconnected "%1" → "%3" of "%2" (the line stays: another parameter or the base still uses it)</translation>
+        </message>
+        <message>
+            <source>加触发连接 %1 → %2</source>
+            <translation>Add trigger %1 → %2</translation>
         </message>
         <message>
             <source>已加触发连接：「%1」跑完才跑「%2」</source>
@@ -27663,6 +27683,54 @@ Rename anyway?</translation>
         <message>
             <source>试跑没起来：%1</source>
             <translation>The trial did not start: %1</translation>
+        </message>
+        <message>
+            <source>「%1」不能当「%2」的来源：不在它上游，或给不出要的位置 / 角度</source>
+            <translation>"%1" cannot be a source of "%2": it is not upstream, or it gives no position / angle</translation>
+        </message>
+        <message>
+            <source>「%1」的角度 / 第二点来源改成了「%2」</source>
+            <translation>Angle / second-point source of "%1" changed to "%2"</translation>
+        </message>
+        <message>
+            <source>「%1」的位置来源改成了「%2」</source>
+            <translation>Position source of "%1" changed to "%2"</translation>
+        </message>
+        <message>
+            <source>选来源「%1」</source>
+            <translation>Choose source "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」不是位置修正</source>
+            <translation>"%1" is not a Position Correction</translation>
+        </message>
+        <message>
+            <source>先试跑一帧：「%1」这一帧还没量到当前位置</source>
+            <translation>Run a trial frame first: "%1" has not measured its current position in this frame</translation>
+        </message>
+        <message>
+            <source>已把这一帧设为「%1」的基准：行 %2、列 %3（Ctrl+Z 可撤回）</source>
+            <translation>This frame is now the base of "%1": row %2, column %3 (Ctrl+Z to undo)</translation>
+        </message>
+        <message>
+            <source>把这一帧设为基准「%1」</source>
+            <translation>Set this frame as base "%1"</translation>
+        </message>
+        <message>
+            <source>自动接来源「%1」</source>
+            <translation>Auto-wire source "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」的位置来源已接到「%2」（点 + 角度，角度取它的 %3）</source>
+            <translation>Position source of "%1" wired to "%2" (point + angle, angle from its %3)</translation>
+        </message>
+        <message>
+            <source>「%1」的位置来源与角度来源已接到「%2」</source>
+            <translation>Position and angle sources of "%1" wired to "%2"</translation>
+        </message>
+        <message>
+            <source>「%1」的位置来源已接到「%2」</source>
+            <translation>Position source of "%1" wired to "%2"</translation>
         </message>
         <message>
             <source>画布上没有节点，无可试跑</source>
@@ -38623,6 +38691,14 @@ Recipe result "%2"</translation>
             <translation>Condition</translation>
         </message>
         <message>
+            <source>点这里选</source>
+            <translation>Click to pick</translation>
+        </message>
+        <message>
+            <source>点一下，从上游能出位置的工具里选（也可右键「连接自…」或把结果页签拖到底下的放置区）</source>
+            <translation>Click to pick from upstream tools that give a position (or right-click "Connect from…", or drag a result tab to the drop zone below)</translation>
+        </message>
+        <message>
             <source>上一项</source>
             <translation>Previous option</translation>
         </message>
@@ -38751,6 +38827,18 @@ Recipe result "%2"</translation>
             <translation>Run when true…</translation>
         </message>
         <message>
+            <source>跟随：%1</source>
+            <translation>Follows: %1</translation>
+        </message>
+        <message>
+            <source>这个工具的框跟着「%1」找到的位置走</source>
+            <translation>This tool's boxes move with the position found by "%1"</translation>
+        </message>
+        <message>
+            <source>（上游没有合适的工具：先在它前面加轮廓匹配 / 找圆）</source>
+            <translation>(No suitable upstream tool: add a Shape Match / Find Circle before it first)</translation>
+        </message>
+        <message>
             <source>快速信息</source>
             <translation>Quick info</translation>
         </message>
@@ -38840,6 +38928,38 @@ Recipe result "%2"</translation>
         <message>
             <source>触发</source>
             <translation>Trigger</translation>
+        </message>
+        <message>
+            <source>把这一帧量到的位置记为基准，下游的框从此跟着它走（Ctrl+Z 可撤回）</source>
+            <translation>Record the position measured in this frame as the base; downstream boxes follow it from now on (Ctrl+Z to undo)</translation>
+        </message>
+        <message>
+            <source>先试跑一帧</source>
+            <translation>Run a trial frame first</translation>
+        </message>
+        <message>
+            <source>还没设基准：先点「试跑一帧」，再点「把这一帧设为基准」</source>
+            <translation>No base set yet: click "Trial Run" first, then "Set this frame as base"</translation>
+        </message>
+        <message>
+            <source>把这一帧设为基准</source>
+            <translation>Set this frame as base</translation>
+        </message>
+        <message>
+            <source>基准：行 %1、列 %2 → 行 %3、列 %4</source>
+            <translation>Base: row %1, column %2 → row %3, column %4</translation>
+        </message>
+        <message>
+            <source>基准：行 %1、列 %2、角 %3°</source>
+            <translation>Base: row %1, column %2, angle %3°</translation>
+        </message>
+        <message>
+            <source>基准：行 %1、列 %2</source>
+            <translation>Base: row %1, column %2</translation>
+        </message>
+        <message>
+            <source>重新设为基准</source>
+            <translation>Set as base again</translation>
         </message>
     </context>
     <context>

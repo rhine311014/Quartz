@@ -2,6 +2,12 @@
 
 ## [2026-11-01]
 
+### 19:50 - 位置修正现场可用 F2：自动接来源、来源下拉、设为基准按钮、跟随看得见
+- **修改文件**: `src/09界面/工具流程/ToolConnect.h/.cpp`（fixtureAutoSource / nodeOutputsPoint / angleFieldOf / fixtureSourceCandidates）、`ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`（WsTeachBar、来源下拉、「跟随：X」）, `src/09界面/编辑器/FlowCanvas.h/.cpp`（setLinkHook）、`FlowEditController.h/.cpp`（autoWireFixtures、chooseFixtureSource、teachFixtureBase）, 新增 `src/01视觉内核/abi/FixtureRef.h`（「已设基准」判据与设基准写哪些键，界面与工具共用）, `src/01视觉内核/NodeRefs.h/.cpp`（baseProducerOf 改用 producesBase）, `src/06检测工具/17位置修正/FixtureParams.h/.cpp`、`FixtureTool.cpp`（nodeB 空改 run 报错）, `34形变匹配/DeformableMatchTool.cpp`（文案）, `src/09界面/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, 用例 `TestToolFlowUi`（场景 fixtureteach / fixturelink）、`TestToolConnect`、`TestFixture`、`TestSourceRules`（ToolWorkspace 折行预算 1 → 2）
+- **修改类型**: 修改 / 新增
+- **修改内容**: 位置修正插进来（双击工具库 / 添加工具 / 右键 / 拖放 / 骨架向导 / 连线 / 换位）按上游输出字段自动接来源：出 row/col 的当位置来源，带角度字段的设「点 + 角度」并取那个字段，与插入同一撤销宏；来源两格改下拉（只列上游能出点 / 带角度的节点，「点这里选」），标签改「位置来源」「角度来源 / 第二点来源」；工具面板顶部黄条「还没设基准：先点「试跑一帧」，再点「把这一帧设为基准」」+ 按钮（一个撤销宏写 ref* 与 refTaught），设好后显示基准值与「重新设为基准」；跟随基准的工具标题条显示「跟随：X」；插在匹配后顶栏提示「卡尺本来就跟随匹配，位置修正可选」。另：nodeB 空不再让整站起不来、形变匹配过时文案、baseProducerOf 看 emitBase。先红后绿；TestToolFlowUi 30 例、相关 7 文件 92 例、TestAsmUi + TestUiDesignerUi 104 例全绿；全目标构建 0 警告
+- **关联功能**: 位置修正、工具流程、工具工作区
+
 ### 18:50 - 位置修正现场可用 F1：已设基准标记、下游报真因、停线不刷热更新失败
 - **修改文件**: `src/06检测工具/17位置修正/FixtureParams.h/.cpp`、`FixtureTool.cpp`, `src/06检测工具/README.md`, `src/01视觉内核/FlowEngine.h/.cpp`、`NodeRefs.h/.cpp`（baseProducerSpecs / producesBase）, `src/10应用/SolutionAssembler.cpp`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, 用例 `TestFixture`（⑥）、`TestFlowEngine`（基准链缺口 6 种情形）、`TestFieldDecl`（发基准的算子必须登记）、`TestSolutionAssembler`（停线热更新日志级别）
 - **修改类型**: 修改

@@ -337,12 +337,11 @@ TEST_CASE("位置修正 ④: 参数校验、上游缺字段 BadInput、上游 Na
     CHECK(pTool->applyParams(ps, &strErr));
     ps.set("nodeA", QStringLiteral("找圆"));
     REQUIRE(pTool->applyParams(ps, &strErr));           // 单点来源只要 A 就够
-    // 点+角度 / 两点 都要 B
+    // 点+角度 / 两点 都要 B——20261101 ZJH F2：没选 B 也参数照收（拒收会让整条流程起不来），跑的时候报配置错，判据见 ⑥
     ps.set("sourceKind", QStringLiteral("pointAngle"));
-    CHECK_FALSE(pTool->applyParams(ps, &strErr));
-    CHECK(strErr.contains(QStringLiteral("角度")));
+    CHECK(pTool->applyParams(ps, &strErr));
     ps.set("sourceKind", QStringLiteral("twoPoints"));
-    CHECK_FALSE(pTool->applyParams(ps, &strErr));
+    CHECK(pTool->applyParams(ps, &strErr));
     ps.set("nodeB", QStringLiteral("孔2"));
     // 两点来源：两个参考点重合要在参数层拒绝（方向与距离都没有定义）
     ps.set("refRow", 50.0); ps.set("refCol", 60.0);
@@ -434,6 +433,24 @@ TEST_CASE("位置修正 ⑥: 未设基准报配置错不发基准、cur* 照写�
         CHECK(ctx.strError.contains(QStringLiteral("位置来源")));               // 20261101 ZJH 点名去哪儿选
         CHECK_FALSE(table.hasFrameMat(QStringLiteral("位置修正.base")));        // 20261101 ZJH 不发基准
         CHECK_FALSE(table.scalar("位置修正.ok")[0].toBool());                   // 20261101 ZJH 不通过
+    }
+
+    // 20261101 ZJH F2 小尾巴：点+角度 / 两点来源下没选 B 原来在参数层拒收——会让整条流程实例化失败（工位起不来、试跑一帧都不出），
+    // 与 nodeA 同一个坑。改成参数照收、跑的时候报配置错并说清去哪儿选
+    SUBCASE("点+角度 / 两点没选 B：参数照收，跑的时候报配置错「还没选角度来源 / 第二点来源」") {
+        ParamSet ps;                                                           // 20261101 ZJH 选了位置来源、没选 B
+        ps.set("nodeA", QStringLiteral("匹配"));                                // 20261101 ZJH 位置来源
+        ps.set("sourceKind", QStringLiteral("pointAngle"));                    // 20261101 ZJH 点 + 角度
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());   // 20261101 ZJH 关键判据：参数层不拒
+        putPoint(table, "匹配", 30.0, 40.0);                                    // 20261101 ZJH 位置来源有值
+        CHECK(pTool->run(ctx) == ToolStatus::ConfigError);                     // 20261101 ZJH 配置错
+        INFO("原因：" << ctx.strError.toStdString());
+        CHECK(ctx.strError.contains(QStringLiteral("还没选角度来源")));          // 20261101 ZJH 说清缺的是角度来源
+        CHECK_FALSE(table.hasFrameMat(QStringLiteral("位置修正.base")));        // 20261101 ZJH 不发基准
+        ps.set("sourceKind", QStringLiteral("twoPoints"));                     // 20261101 ZJH 两点
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());   // 20261101 ZJH 同样不拒
+        CHECK(pTool->run(ctx) == ToolStatus::ConfigError);                     // 20261101 ZJH 配置错
+        CHECK(ctx.strError.contains(QStringLiteral("还没选第二点来源")));        // 20261101 ZJH 说清缺的是第二点来源
     }
 
     SUBCASE("单点、参考位姿全 0、没有 refTaught 键：未设基准——cur* 照写、叠加照画、不发基准、报配置错") {

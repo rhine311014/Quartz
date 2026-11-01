@@ -503,11 +503,10 @@ QString baseProducerOf(const Flow& flow, const ToolRegistry& registry, const QSt
         setSeen.insert(strCur);     // 20261031 ZJH 记为已走过
         const FlowNode* p = flow.node(strCur);           // 20261031 ZJH 前驱节点
         if (!p) return QString();   // 20261012 ZJH 断链（不会发生）
-        if (p->bEnabled && registry.has(p->strType)) {   // 20261012 ZJH 停用的只接力，不发
-            for (const abi::FieldDesc& fd : registry.outputFields(p->strType)) {   // 20261031 ZJH 看它声明的输出字段
-                if (fd.strName == QLatin1String(abi::kFieldBase)) return strCur;   // 20261012 ZJH 它发基准
-            }
-        }
+        // 20261012 ZJH 停用的只接力，不发。20261101 ZJH F2：判「发不发」改用 producesBase（与引擎认基准提供者同口径）——
+        // 原来看「输出字段里声明了 base」：找顶点声明了 base、却只在开了「输出基准」时才发，没开时被当成提供者，
+        // 界面说卡尺跟着找顶点走、其实跟的是更上游的匹配
+        if (p->bEnabled && registry.has(p->strType) && producesBase(p->strType, p->params, &registry)) return strCur;   // 20261101 ZJH 它这一轮发基准
         lstPred = flow.predecessors(strCur);  // 20261031 ZJH 再往上一级
         strCur = lstPred.isEmpty() ? QString() : lstPred.first();  // 20261031 ZJH 取首前驱，到根时为空
     }

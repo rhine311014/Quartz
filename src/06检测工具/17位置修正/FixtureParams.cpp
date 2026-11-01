@@ -1,4 +1,5 @@
 #include "FixtureParams.h"
+#include "FixtureRef.h"   // 20261101 ZJH F2：「参考位姿已设」判据（与界面共用）
 #include "ToolText.h"   // 20260930 ZJH P6h：abi::toolText（报错里的枚举文字按界面语言）
 #include "ToolHelpers.h"   // 20260913 ZJH A4-T1：spec() 的唯一出处
 #include <cmath>           // 20260913 ZJH 两点重合校验用 std::hypot
@@ -21,12 +22,13 @@ const QVector<abi::ParamSpec>& FixtureParams::specs() {
                                    "找圆的圆心、几何运算的交点都直接当「点」用——它们输出的就是 row/col");
         v.push_back(sk);  // 20261031 ZJH 基准来源入表
         // 20261031 ZJH 位置来源节点（现场档），缺省空；20261101 ZJH 空着参数照收，run() 报配置错
-        abi::ParamSpec na = spec("nodeA", "位置来源节点", T::Field, "来源", P::Text, QString());
+        // 20261101 ZJH F2：显示名改现场说法「位置来源」（原「位置来源节点」；键不变，主从参数签名不签显示名）
+        abi::ParamSpec na = spec("nodeA", "位置来源", T::Field, "来源", P::Text, QString());
         // 20261031 ZJH 提示：取它的 row/col
         na.strTip = QStringLiteral("取它的 row/col 当基准点。找圆、几何运算（交点）、形状匹配都输出这两个字段");
         v.push_back(na);  // 20261031 ZJH 位置来源入表
-        // 20261031 ZJH 角度或第二点来源节点（现场档），缺省空
-        abi::ParamSpec nb = spec("nodeB", "角度/第二点来源节点", T::Field, "来源", P::Text, QString());
+        // 20261031 ZJH 角度或第二点来源节点（现场档），缺省空；20261101 ZJH F2：空着参数照收，run() 报配置错；显示名改「角度来源 / 第二点来源」
+        abi::ParamSpec nb = spec("nodeB", "角度来源 / 第二点来源", T::Field, "来源", P::Text, QString());
         nb.strDependKey = QStringLiteral("sourceKind");  // 20261031 ZJH 显隐依赖基准来源
         nb.lstShowWhen = {QStringLiteral("pointAngle"), QStringLiteral("twoPoints")};  // 20261031 ZJH 点 + 角度、两点时才显示
         // 20261031 ZJH 提示：两种来源下各取它的什么
@@ -124,7 +126,7 @@ const QVector<abi::ParamSpec>& FixtureParams::specs() {
     return s_vecSpecs;    // 20261031 ZJH 交回静态规格表
 }
 
-// 20261031 ZJH 校验参数并写进成员：钳位补缺省之后做跨键校验（20261101 ZJH 原第 1 条挪到 run()，现剩三条），任一条不过就拒绝且一个字都不改
+// 20261031 ZJH 校验参数并写进成员：钳位补缺省之后做跨键校验（20261101 ZJH 原第 1 条挪到 run()，现剩三条；F2 第 2 条也挪到 run()，现剩两条），任一条不过就拒绝且一个字都不改
 bool FixtureParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;  // 20261031 ZJH 拷一份，validate 会就地钳位与补缺省
     if (!validateParams(specs(), c, pErr, "Fixture")) return false;  // 20261031 ZJH 单键校验不过就拒绝（原因已写进 pErr）
@@ -135,15 +137,8 @@ bool FixtureParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const QString strNodeB = c.value(QStringLiteral("nodeB")).toString();  // 20261031 ZJH 角度/第二点来源节点名
     // 20261101 ZJH 原校验 1「位置来源必填」挪到 run()：在这里拒收会让 FlowEngine::instantiate 整份失败——整个工位起不来、试跑一帧都不出，
     // 而新插进流程的位置修正恰恰就是 nodeA 空的状态（用户 11-01 现场）。现在参数照收，run() 报配置错并说清去哪儿选（FixtureTool.cpp）
-    // 校验 2：点+角度 / 两点 都要有 B 节点
-    const bool bNeedB = (strKind == QStringLiteral("pointAngle") || strKind == QStringLiteral("twoPoints"));
-    // 20261031 ZJH 需要 B 节点却没填
-    if (bNeedB && strNodeB.trimmed().isEmpty()) {
-        // 20261031 ZJH 拒绝原因：点名当前选的来源（按界面语言）
-        if (pErr) *pErr = QCoreApplication::translate("FixtureParams", "基准来源为「%1」时必须填角度/第二点来源节点")
-                              .arg(abi::toolText(strKind == QStringLiteral("pointAngle") ? QStringLiteral("点 + 角度") : QStringLiteral("两点")));   // 20260930 ZJH P6h：枚举文字按界面语言（Tools 表，i18n: skip）
-        return false;  // 20261031 ZJH 拒绝，成员一个字都没改
-    }
+    // 20261101 ZJH 原校验 2「点+角度 / 两点 都要有 B 节点」同样挪到 run()（F2 小尾巴）：在这里拒收与 nodeA 是同一个坑——
+    // 现场把基准来源切到「点 + 角度」、还没来得及选角度来源，整条流程就实例化失败、工位起不来。现在参数照收，run() 报配置错并说清去哪儿选
     // 校验 3：两点来源时两个参考点不能重合——重合的话方向与距离都没有定义，
     // 基准的旋转分量会变成 atan2(0,0)、尺度会变成 0/0。这是纯参数问题，必须在参数层拦，
     // 不能留到运行期变成一个说不清原因的 NaN 基准（下游全部跟着 NaN，最难查）
@@ -190,10 +185,8 @@ bool FixtureParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     // 缺键已经被补成缺省「假」，到这里分不出「老方案没这个键」与「新方案写了假」。所以退一步：标记 OR 参考值非缺省——
     // 老方案（没这个键、参考值手抄过）照旧算已设；新插进来的位置修正参考值全是缺省，算未设。
     // 代价：标记写了假、参考值却非缺省时也算已设——将来做「清除基准」要连参考值一起清回缺省
-    const bool bRefMoved = m_dRefRow != 0.0 || m_dRefCol != 0.0 || m_dRefAngleDeg != 0.0;   // 20261101 ZJH 第一点或参考角动过（缺省全是 0）
-    // 20261101 ZJH 两点来源再看第二点：它的缺省是 (0, 100)（不是 0，见 refCol2 的规格），按「不等于缺省」判
-    const bool bRef2Moved = strKind == QStringLiteral("twoPoints") && (m_dRefRow2 != 0.0 || m_dRefCol2 != 100.0);
-    m_bRefTaught = c.value(QStringLiteral("refTaught")).toBool() || bRefMoved || bRef2Moved;   // 20261101 ZJH 三者任一成立就算已设
+    // 20261101 ZJH F2：判据挪进 abi/FixtureRef.h（界面黄条与按钮用同一条，不另写一份），这里只把校验过的值递过去
+    m_bRefTaught = abi::fixtureRefTaught(c.value(QStringLiteral("refTaught")).toBool(), strKind, m_dRefRow, m_dRefCol, m_dRefAngleDeg, m_dRefRow2, m_dRefCol2);
     return true;  // 20261031 ZJH 全部写进成员，接受
 }
 

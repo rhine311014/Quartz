@@ -25,6 +25,7 @@ class QFrame;  // 20261031 ZJH 前置声明：面板与放置区的边框
 class QHBoxLayout;  // 20261031 ZJH 前置声明：页签行与卡片行用的横向布局
 class QLabel;  // 20261031 ZJH 前置声明：快速信息与状态栏的文字
 class QMenu;   // 20261015 ZJH Q13c-T3：addExposeActions 的参数
+class QPushButton;  // 20261101 ZJH F2：黄条上的「把这一帧设为基准」
 class QTabWidget;   // 20261021 ZJH Q17-P2：说明栏
 class QTimer;       // 20261031 ZJH 前置声明：调过参数高亮到期的单发计时器
 class QToolButton;  // 20261031 ZJH 前置声明：加号、删除、返回等小按钮
@@ -122,6 +123,17 @@ public:
     QString infoPlainText() const;                                   // 用例看：快速信息的纯文字
     QString nameText() const;                                        // 用例看：左缘名称签的字
     bool sideOpen() const { return m_bInfoOpen; }                    // 说明栏展开着没有
+    // ---- 20261101 ZJH F2（用户 11-01「位置修正根本没法用」）：位置修正的黄条、来源下拉；跟随基准的工具标题旁写跟随谁 ----
+    void setTeachBar(const WsTeachBar& bar);                          // 位置修正顶上的黄条（宿主按选中、参数、上次试跑现算；不露 = bShown 假）
+    bool teachBarShown() const;                                      // 用例看：黄条露着没有
+    QString teachBarText() const;                                    // 用例看：黄条上那句话
+    bool teachButtonEnabled() const;                                 // 用例看：「把这一帧设为基准」可不可点
+    QString teachButtonTip() const;                                  // 用例看：按钮悬停
+    bool clickTeach();                                               // 用例口：点按钮（不露 / 灰着 = 假；与用户点同一条路）
+    QString followText() const;                                      // 用例看：标题旁「跟随：X」（不跟随 = 空）
+    QString followTip() const;                                       // 用例看：它的悬停
+    QStringList fixtureSourceChoices(const QString& strKey) const;   // 用例看：位置修正「位置来源 / 角度来源 / 第二点来源」点开的候选（不是这两格 = 空）
+    bool pickFixtureSource(const QString& strKey, const QString& strSrc);   // 用例口：候选里点一项（不在候选里 = 假；与菜单项同一条路）
     RegionHeader* regionHeader() const { return m_pHeader; }         // 20261028 ZJH P3-i：顶上的「工具面板」区块标题条（用例看）
     EmptyState* runEmptyState() const { return m_pRunEmpty; }        // 20261028 ZJH P3-g：「还没试跑」空状态（用例看）
     EmptyState* emptyState() const { return m_pEmptyHint; }          // 20261028 ZJH P3-g：「还没选工具」空状态（用例看）
@@ -152,6 +164,8 @@ signals:
     void moreRequested();                                            // 20261027 ZJH P2-h4：点了「更多设置…」（宿主按当前工具开）
     void imageChoiceChosen(int nIndex);                              // 20261021 ZJH Q17-P4：图位上方选了一项（宿主换钉在预览条上的图）
     void trialRunRequested();                                        // 20261028 ZJH P3-g：点了「还没试跑」空状态上的「试跑一帧」（宿主走编辑器的试跑一帧）
+    void teachRequested(const QString& strNode);                     // 20261101 ZJH F2：点了黄条上的「把这一帧设为基准 / 重新设为基准」（宿主写 ref* 与 refTaught，一步撤销）
+    void fixtureSourceChosen(const QString& strNode, const QString& strKey, const QString& strSrc);   // 20261101 ZJH F2：位置修正来源下拉选了一项（键 nodeA / nodeB）
 
 protected:
     void paintEvent(QPaintEvent* pEvent) override;   // 卡片与页签之间的弧线箭头（画在行与行之间的空隙里）
@@ -163,6 +177,10 @@ private:
     QWidget* makeResultTab(const WsResultTab& r);                         // 一个结果页签
     QWidget* makeCard(const WsCard& c, bool bPred);                       // 一张卡片
     void showSourceMenu(const QString& strKey, const QPoint& ptGlobal);   // 参数页签右键菜单
+    void showFixtureSourceMenu(const QString& strKey, const QPoint& ptGlobal);   // 20261101 ZJH F2：位置修正来源格点一下弹的候选
+    bool isFixtureSourceTab(const WsParamTab& t) const;                   // 20261101 ZJH F2：这一格是不是位置修正的来源格（nodeA / nodeB）
+    void refreshTeachBar();                                               // 20261101 ZJH F2：按 m_teach 摆黄条
+    void refreshFollow();                                                 // 20261101 ZJH F2：按模型摆标题旁的「跟随：X」
     void showTargetMenu(const QString& strField, const QPoint& ptGlobal);  // 结果页签右键菜单 / 放置区弹出
     void showTriggerInMenu(const QPoint& ptGlobal);                       // 输入触发「+」与断开
     void showTriggerOutMenu(const QPoint& ptGlobal);                      // 输出触发：连接至与断开（条件工具 = 「条件」支）
@@ -236,6 +254,12 @@ private:
     QDeadlineTimer m_tunedDeadline;                 // 到期
     QTimer* m_pTunedTimer = nullptr;                // 到期清（单发，懒建）
     QHash<QString, QPointer<QFrame>> m_mapTabBodies;   // 本轮重建造的参数页签本体（tabId → 本体；旧的藏着等 deleteLater，不在里面）
+    // ---- 20261101 ZJH F2 ----
+    WsTeachBar m_teach;                       // 黄条此刻的内容（宿主给）
+    QFrame* m_pTeachBar = nullptr;            // 黄条（标题条下面一行，缺省藏）
+    QLabel* m_pTeachText = nullptr;           // 黄条上那句话
+    QPushButton* m_pTeachBtn = nullptr;       // 「把这一帧设为基准 / 重新设为基准」
+    QLabel* m_pFollow = nullptr;              // 标题条右侧的「跟随：X」（不跟随时藏）
     bool tunedNow(const WsParamTab& t) const;       // 这个页签此刻该不该亮
     void applyTunedMarks();                         // 按高亮表给页签本体贴 / 摘属性 tuned
 };
