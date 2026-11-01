@@ -103,6 +103,8 @@ QVector<abi::FieldDesc> FixtureTool::outputFields() const {
     return {field(abi::kFieldBase, "基准坐标系", QMetaType::UnknownType),
             field("curRow", "当前行", QMetaType::Double, "px"), field("curCol", "当前列", QMetaType::Double, "px"),
             field("curAngle", "当前角", QMetaType::Double, "°"), field("curScale", "当前尺度", QMetaType::Double),
+            // 20261101 ZJH 两点来源的第二个当前点（含偏移，与 curRow / curCol 同一口径）：「把这一帧设为基准」按钮抄进 refRow2 / refCol2；其余来源为 NaN
+            field("curRow2", "当前行（第二点）", QMetaType::Double, "px"), field("curCol2", "当前列（第二点）", QMetaType::Double, "px"),
             field("shift", "偏移量", QMetaType::Double, "px"), field("rotation", "旋转量", QMetaType::Double, "°"),
             field(abi::kFieldOk, "通过", QMetaType::Bool),
             listField(abi::kFieldItems, "检查项", QMetaType::QVariantMap),
@@ -119,17 +121,24 @@ abi::ToolStatus FixtureTool::run(abi::ToolContext& ctx) {
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOk), {false});
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldItems), {});  // 20261031 ZJH 检查项清空
     table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), {});  // 20261031 ZJH 叠加清空
-    // 20261031 ZJH 六个读数先置 NaN
-    for (const char* szKey : {"curRow", "curCol", "curAngle", "curScale", "shift", "rotation"})
+    // 20261031 ZJH 八个读数先置 NaN（20261101 ZJH 加了两点来源的第二个当前点）
+    for (const char* szKey : {"curRow", "curCol", "curAngle", "curScale", "curRow2", "curCol2", "shift", "rotation"})
         table.setScalar(ctx.strNode, QLatin1String(szKey), {dNaN});
-    // 20260913 ZJH **不发 base** 是失败路径的正确做法，不是疏漏：ResultTable::frameMat 对缺键返回单位阵，
-    // 于是下游 ROI 原样停在参考位置。反过来若发一个含 NaN 的矩阵，下游每个 ROI 的中心都会变成 NaN，
+    // 20260913 ZJH **不发 base** 是失败路径的正确做法，不是疏漏：反过来若发一个含 NaN 的矩阵，下游每个 ROI 的中心都会变成 NaN，
     // HALCON 那边报出来的是一串与真实原因（上游没量到）毫无关系的错误码。
-    // 停在参考位置本身不会被误判成合格——那一帧本节点 ok=false，判定节点会收走
+    // 20261101 ZJH 不发之后下游怎样：引擎记下「这条基准链在本节点断了」，跟随基准的下游这一轮不量、按失败报
+    // 「上游「本节点」没出位置基准：<本节点的原因>」（FlowEngine.cpp 的基准缺口）。原来下游拿到单位阵在参考位置照量，报「量不到边」，看不出真原因
 
     const QString strKind = m_params.sourceKind();
     const bool bWithAngle = (strKind != QStringLiteral("point"));  // 20261031 ZJH 单点之外的两种来源都校正旋转
     const bool bTwoPoints = (strKind == QStringLiteral("twoPoints"));  // 20261031 ZJH 是否两点来源
+
+    // ---- 0. 20261101 ZJH 还没选位置来源：配置错（原在 fromSet 拒收，那会让整条流程实例化失败、工位起不来）----
+    if (m_params.nodeA().trimmed().isEmpty()) {
+        // 20261101 ZJH 说清去哪儿选、选什么（现场看得懂；原来是「上游缺字段：.row」）
+        ctx.strError = QCoreApplication::translate("FixtureTool", "还没选位置来源：在工具面板的「位置来源」里选上游的匹配 / 找圆等工具");
+        return abi::ToolStatus::ConfigError;  // 20261101 ZJH 配置错，不发基准
+    }
 
     // ---- 1. 读上游，拼出当前位姿 ----
     Pose cur;
@@ -183,11 +192,41 @@ abi::ToolStatus FixtureTool::run(abi::ToolContext& ctx) {
     // 20261029 ZJH 全仓审核 A5 第 2 条：偏移角只在真校正旋转的来源里生效。单点来源当前角恒 0，加上偏移角
     // 就等于让基准绕当前点转 offsetAngle——与「只跟平移」矛盾，且单点不出旋转量检查项、不画方向线，现场看不出来
     if (bWithAngle) cur.dAngleDeg += m_params.offsetAngleDeg();
+    // 20261101 ZJH 两点来源的第二个当前点也加偏移——与下面喂给 vector_to_similarity 的第二对点同一口径，按钮抄进 refRow2 / refCol2 才配得上
+    const double dCurRow2Out = bTwoPoints ? dCurRow2 + m_params.offsetRow() : dNaN;
+    const double dCurCol2Out = bTwoPoints ? dCurCol2 + m_params.offsetCol() : dNaN;  // 20261101 ZJH 第二个当前点的列（含偏移），其余来源 NaN
+
+    // ---- 3b. 20261101 ZJH 还没设基准（用户 11-01：基准只用按钮设，不自动设）----
+    // 照算当前位姿并写 cur* 与叠加——界面「把这一帧设为基准」按钮就是取这几个值；但**不发基准**、报配置错。
+    // 原来缺省参考 (0, 0) 照样建矩阵发出去，把 (0, 0) 搬到当前点，下游 ROI 整体甩出几百像素、全报「量不到边」
+    if (!m_params.refTaught()) {
+        table.setScalar(ctx.strNode, QStringLiteral("curRow"), {cur.dRow});      // 20261101 ZJH 当前行（含偏移）
+        table.setScalar(ctx.strNode, QStringLiteral("curCol"), {cur.dCol});      // 20261101 ZJH 当前列（含偏移）
+        table.setScalar(ctx.strNode, QStringLiteral("curAngle"), {cur.dAngleDeg});   // 20261101 ZJH 当前角（单点恒 0）
+        table.setScalar(ctx.strNode, QStringLiteral("curRow2"), {dCurRow2Out});   // 20261101 ZJH 第二个当前点行（两点来源才有值）
+        table.setScalar(ctx.strNode, QStringLiteral("curCol2"), {dCurCol2Out});   // 20261101 ZJH 第二个当前点列
+        // 20261101 ZJH 尺度、偏移量、旋转量都是相对参考的，没有参考就没有，留开头写的 NaN
+        // 20261101 ZJH 叠加：当前位姿画成青色（现场看得到「设为基准」会设在哪儿）；上游没量到时不画
+        if (std::isfinite(cur.dRow) && std::isfinite(cur.dCol) && std::isfinite(cur.dAngleDeg)) {
+            QVector<abi::OverlayItem> ov = poseOverlay(cur, bWithAngle, abi::OverlayColor::Info);   // 20261101 ZJH 当前位姿
+            // 20261101 ZJH 两点来源再画第二个点的十字（不画方向线：方向由两点连线定，第一点那条已经画了）
+            if (bTwoPoints && std::isfinite(dCurRow2Out) && std::isfinite(dCurCol2Out)) {
+                Pose p2;              // 20261101 ZJH 第二个当前点
+                p2.dRow = dCurRow2Out;  // 20261101 ZJH 行
+                p2.dCol = dCurCol2Out;  // 20261101 ZJH 列
+                ov += poseOverlay(p2, false, abi::OverlayColor::Info);   // 20261101 ZJH 只画十字
+            }
+            table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay), abi::overlaysToList(ov));   // 20261101 ZJH 写回叠加
+        }
+        // 20261101 ZJH 说清是什么没做、怎么做（下游跟随基准的工具会把这句带进「上游没出位置基准」的原因里）
+        ctx.strError = QCoreApplication::translate("FixtureTool", "还没设基准：先试跑一帧，再在工具面板点「把这一帧设为基准」");
+        return abi::ToolStatus::ConfigError;  // 20261101 ZJH 配置错，ok 留假、不发基准
+    }
 
     // ---- 4. 上游没量到（NaN 顺传到这里）：业务 NG，状态仍 Ok ----
     if (!finitePose(cur)) {
-        // 20261031 ZJH 说明：哪个节点没量到，基准不发布
-        ctx.strError = QCoreApplication::translate("FixtureTool", "上游这一帧没量到位姿（%1 的 row/col%2）：基准未发布，下游 ROI 停在参考位置")
+        // 20261031 ZJH 说明：哪个节点没量到，基准不发布（20261101 ZJH 去掉「下游 ROI 停在参考位置」：下游跟随基准的工具现在不量、按失败报）
+        ctx.strError = QCoreApplication::translate("FixtureTool", "上游这一帧没量到位姿（%1 的 row/col%2）：基准未发布")
                            .arg(m_params.nodeA(), bWithAngle ? QCoreApplication::translate("FixtureTool", "、%1 的角度/第二点").arg(m_params.nodeB()) : QString());
         // 参考位姿是已知的，照样画出来——现场一眼看得出「基准该在哪，而这一帧什么都没量到」
         table.setScalar(ctx.strNode, QLatin1String(abi::kFieldOverlay),
@@ -243,6 +282,8 @@ abi::ToolStatus FixtureTool::run(abi::ToolContext& ctx) {
         table.setScalar(ctx.strNode, QStringLiteral("curCol"), {cur.dCol});  // 20261031 ZJH 写回当前列
         table.setScalar(ctx.strNode, QStringLiteral("curAngle"), {cur.dAngleDeg});  // 20261031 ZJH 写回当前角
         table.setScalar(ctx.strNode, QStringLiteral("curScale"), {cur.dScale});     // 20261031 ZJH 写回当前尺度
+        table.setScalar(ctx.strNode, QStringLiteral("curRow2"), {dCurRow2Out});     // 20261101 ZJH 写回第二个当前点行（两点来源才有值）
+        table.setScalar(ctx.strNode, QStringLiteral("curCol2"), {dCurCol2Out});     // 20261101 ZJH 写回第二个当前点列
         table.setScalar(ctx.strNode, QStringLiteral("shift"), {dShift});            // 20261031 ZJH 写回偏移量
         table.setScalar(ctx.strNode, QStringLiteral("rotation"), {dRotation});      // 20261031 ZJH 写回旋转量
 

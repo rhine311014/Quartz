@@ -2268,6 +2268,10 @@
             <translation>Reference Pose</translation>
         </message>
         <message>
+            <source>参考位姿已设</source>
+            <translation>Reference pose set</translation>
+        </message>
+        <message>
             <source>参考列</source>
             <translation>Reference column</translation>
         </message>
@@ -3660,12 +3664,20 @@
             <translation>Current column</translation>
         </message>
         <message>
+            <source>当前列（第二点）</source>
+            <translation>Current column (2nd point)</translation>
+        </message>
+        <message>
             <source>当前尺度</source>
             <translation>Current scale</translation>
         </message>
         <message>
             <source>当前行</source>
             <translation>Current row</translation>
+        </message>
+        <message>
+            <source>当前行（第二点）</source>
+            <translation>Current row (2nd point)</translation>
         </message>
         <message>
             <source>当前角</source>
@@ -5730,6 +5742,10 @@
         <message>
             <source>用途</source>
             <translation>Role</translation>
+        </message>
+        <message>
+            <source>由「把这一帧设为基准」按钮写，不手填。老方案没有这个键时，参考位姿有一项不为缺省就算已设</source>
+            <translation>Written by the "Set this frame as base" button, not by hand. In older recipes without this key, the reference pose counts as set when any of its values differs from the default</translation>
         </message>
         <message>
             <source>画卡尺框</source>

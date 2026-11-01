@@ -134,6 +134,33 @@ TEST_CASE("⑤a 跟随基准登记: 源码里读 ctx.hoBase 的算子都登记�
     for (const QString& strType : setRegistered) CHECK_MESSAGE(setReading.contains(strType), (QStringLiteral("登记了却不读 ctx.hoBase：") + strType).toStdString());
 }
 
+TEST_CASE("20261101 发基准登记: 源码里发 base 的算子都登记成基准提供者，登记了的都真发（扫 src/06检测工具 对账）") {
+    // 20261101 ZJH 引擎按 baseProducerSpecs 认「基准提供者」：提供者这一轮没发基准，跟随它的下游不量、按失败报真原因。
+    // 漏登记退回老行为（下游拿单位阵照量），登记了却不发会把下游每一轮都挡下——两头都对一遍
+    const QString strTools = QDir(QString::fromUtf8(QUARTZ_REPO_RECIPES)).absoluteFilePath(QStringLiteral("../src/06检测工具"));   // 20261101 ZJH 算子源码目录
+    REQUIRE(QDir(strTools).exists());   // 20261101 ZJH 目录在
+    const QRegularExpression reType(QStringLiteral("staticTypeName\\(\\)\\s*\\{\\s*return\\s+QStringLiteral\\(\"(\\w+)\"\\)"));   // 20261101 ZJH 头文件里的类型名
+    const QRegularExpression reEmit(QStringLiteral("setFrameMat\\([^;]*kFieldBase"));   // 20261101 ZJH 往结果表发 base（节点级基准）
+    QSet<QString> setEmitting;   // 20261101 ZJH 源码里真发 base 的类型
+    QDirIterator it(strTools, {QStringLiteral("*Tool.cpp")}, QDir::Files, QDirIterator::Subdirectories);   // 20261101 ZJH 逐个算子实现
+    while (it.hasNext()) {
+        const QString strCpp = it.next();   // 20261101 ZJH 这一个 .cpp
+        QFile fCpp(strCpp);
+        REQUIRE(fCpp.open(QIODevice::ReadOnly));
+        if (!reEmit.match(QString::fromUtf8(fCpp.readAll())).hasMatch()) continue;   // 20261101 ZJH 不发 base：跳过
+        QFile fH(strCpp.left(strCpp.size() - 4) + QStringLiteral(".h"));   // 20261101 ZJH 同名头文件取类型名
+        REQUIRE_MESSAGE(fH.open(QIODevice::ReadOnly), strCpp.toStdString());
+        const QRegularExpressionMatch m = reType.match(QString::fromUtf8(fH.readAll()));
+        REQUIRE_MESSAGE(m.hasMatch(), strCpp.toStdString());
+        setEmitting.insert(m.captured(1));   // 20261101 ZJH 记下
+    }
+    CHECK(setEmitting.size() >= 6);   // 20261101 ZJH 扫描真走到了（11-01 是 6 个：三个匹配、粗定位、位置修正、找顶点）
+    QSet<QString> setRegistered;      // 20261101 ZJH 登记了的类型
+    for (const BaseFollowSpec& s : baseProducerSpecs()) setRegistered.insert(s.strType);
+    for (const QString& strType : setEmitting) CHECK_MESSAGE(setRegistered.contains(strType), (QStringLiteral("发 base 却没登记成提供者：") + strType).toStdString());
+    for (const QString& strType : setRegistered) CHECK_MESSAGE(setEmitting.contains(strType), (QStringLiteral("登记了却不发 base：") + strType).toStdString());
+}
+
 namespace {
 // 20260930 ZJH P6g 前置修复：UTF-8 字节被当 Latin-1 转出来的乱码——一个 U+00C2..U+00F4 后面紧跟 U+0080..U+00BF
 //（「°」成了「Â°」、「个」成了三个西欧字母）

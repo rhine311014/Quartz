@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 #include "CameraPluginHost.h"   // 20260905 ZJH 终审修复波（I4）新用例：装配插件相机需要先加载假插件宿主
 #include "HalconEngine.h"
+#include "Logger.h"         // 20261101 ZJH 热更新日志用例：把日志接到内存里按级别数
 #include "PluginCamera.h"   // 20260929 ZJH M9 C4：看相机自己的出帧计数（退预览后到底取没取流）
 #include "PluginHost.h"
 #include "SolutionAssembler.h"
@@ -15,9 +16,13 @@
 #include <QTemporaryDir>   // 20260929 ZJH ③ 核实：回放目录
 #include <algorithm>        // 20260929 ZJH ③ 核实：std::max
 #include <QMutex>
+#include <QPair>            // 20261101 ZJH 日志行：级别 + 整行
 #include <QStringList>
 #include <QThread>
+#include <QUuid>            // 20261101 ZJH 临时日志目录名
+#include <QVector>          // 20261101 ZJH 收到的日志行
 #include <atomic>   // 20260927 ZJH ① 结果落库：假落盘出口的计数
+#include <memory>           // 20261101 ZJH 日志收集器的 shared_ptr
 #include <vector>
 
 using namespace quartz::vision;
@@ -874,4 +879,85 @@ TEST_CASE("Audit A6-3 SolutionAssembler: the per-station HALCON budget leaves th
     REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
     CHECK(assembler.lastHalconThreads() == std::max(1, nCores - nReserve));   // 20261029 ZJH 工位线程拿到的是扣完的（原来是全部核数）
     assembler.stopAll();
+}
+
+namespace {
+// 20261101 ZJH 把日志接到内存里按级别收（同 TestAlignImport 的 AuditCapture 做法；结束时复位日志单例并删目录）
+struct AssemblerLogCapture {
+    struct MemorySink : quartz::foundation::ILogSink {   // 20261101 ZJH 写线程送来的行连同级别收进列表
+        void write(const quartz::foundation::LogEntry& e, const QString& strLine) override {
+            QMutexLocker l(&mutex);                      // 20261101 ZJH 与快照互斥
+            lines.append({e.level, strLine});            // 20261101 ZJH 记级别与整行
+        }
+        mutable QMutex mutex;                                                   // 20261101 ZJH 护 lines
+        QVector<QPair<quartz::foundation::LogLevel, QString>> lines;            // 20261101 ZJH 收到的行
+    };
+    AssemblerLogCapture() : strDir(QDir::tempPath() + QStringLiteral("/quartz_asm_hotupdate_log_") + QUuid::createUuid().toString(QUuid::WithoutBraces)) {
+        QDir().mkpath(strDir);                                        // 20261101 ZJH 日志目录（临时，不碰真日志）
+        quartz::foundation::Logger::instance().resetForTests();       // 20261101 ZJH 从干净的单例起
+        pMem = std::make_shared<MemorySink>();                        // 20261101 ZJH 收集器
+        quartz::foundation::Logger::instance().addSink(pMem);         // 20261101 ZJH 接上（启动前）
+        quartz::foundation::LoggerConfig c;                           // 20261101 ZJH 配置
+        c.strDir = strDir;                                            // 20261101 ZJH 写临时目录
+        c.minLevel = quartz::foundation::LogLevel::Debug;             // 20261101 ZJH 调试级也收：看降级之后还留不留一句
+        REQUIRE(quartz::foundation::Logger::instance().start(c));     // 20261101 ZJH 启动
+    }
+    ~AssemblerLogCapture() {
+        quartz::foundation::Logger::instance().resetForTests();       // 20261101 ZJH 复位
+        QDir(strDir).removeRecursively();                             // 20261101 ZJH 删目录
+    }
+    // 20261101 ZJH 某级别、提到 strWhat 的行数（先等写线程排空）
+    int count(quartz::foundation::LogLevel level, const QString& strWhat) {
+        REQUIRE(quartz::foundation::Logger::instance().flush());      // 20261101 ZJH 等写线程排空
+        QMutexLocker l(&pMem->mutex);                                 // 20261101 ZJH 与写线程互斥
+        int n = 0;                                                    // 20261101 ZJH 计数
+        for (const auto& pr : pMem->lines) n += (pr.first == level && pr.second.contains(strWhat)) ? 1 : 0;   // 20261101 ZJH 级别对、文字对才算
+        return n;                                                     // 20261101 ZJH 交回
+    }
+    QString strDir;                       // 20261101 ZJH 日志目录
+    std::shared_ptr<MemorySink> pMem;     // 20261101 ZJH 收集器
+};
+}   // namespace
+
+// 20261101 ZJH 用户 11-01 现场日志：产线停着时每改一次编辑器里新加的节点的参数，就刷一条
+// 20261101 ZJH 「[Assembler] 工位1/卡尺/xxx 热更新失败：节点不存在：卡尺」WARN——运行器还是装配那一刻的流程，后加的节点它当然没有，
+// 20261101 ZJH 参数已存进方案、下次起线重装就生效，不是故障。改成：没在跑、且运行器里没有这个节点 → 不报 WARN（降成调试级）；真在跑却找不到 → 照旧 WARN
+TEST_CASE("20261101 SolutionAssembler: 停线时改编辑器后加节点的参数不报「热更新失败」WARN；在跑时找不到节点照旧 WARN") {
+    REQUIRE(HalconEngine::init(nullptr));
+    AssemblerLogCapture logs;                                      // 20261101 ZJH 先接日志（析构时复位单例）
+    SimCameraConfig camTemplate;                                   // 20261101 ZJH 模拟相机模板（小图）
+    camTemplate.nWidth = 64;
+    camTemplate.nHeight = 48;
+    camTemplate.dFps = 50.0;
+    camTemplate.nPoolBlocks = kDefaultFrameQueueCapacity * 2 + 4;
+    SolutionAssembler assembler(templateRegistry());               // 20261101 ZJH 装配器先于方案（bindSolution 回调裸捕获它）
+    Solution solution = Solution::makeDefault();                   // 20261101 ZJH 工位1 / Sim1 / 一个模板节点
+    QString strErr;                                                // 20261101 ZJH 失败原因
+    REQUIRE_MESSAGE(assembler.build(solution, camTemplate, &strErr), strErr.toStdString());
+    assembler.bindSolution(solution);                              // 20261101 ZJH 接上热更新链
+    FlowNode nodeNew;                                              // 20261101 ZJH 编辑器在装配之后加的节点
+    nodeNew.strName = QStringLiteral("卡尺");
+    nodeNew.strType = QStringLiteral("Template");
+    solution.stations[0].flow.nodes.push_back(nodeNew);            // 20261101 ZJH 进方案，运行器里没有
+    const QString kHot = QStringLiteral("热更新失败");              // 20261101 ZJH 日志关键字
+    REQUIRE(assembler.runner(QStringLiteral("工位1")));             // 20261101 ZJH 本机有运行器
+    REQUIRE_FALSE(assembler.runner(QStringLiteral("工位1"))->isRunning());   // 20261101 ZJH 停着
+
+    // 20261101 ZJH 停线：方案照收，不报 WARN
+    REQUIRE_MESSAGE(solution.setParam(QStringLiteral("工位1"), QStringLiteral("卡尺"), QStringLiteral("delayMs"), 30, templateRegistry(), &strErr),
+                    strErr.toStdString());
+    CHECK(solution.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("卡尺"))->params.value(QStringLiteral("delayMs")).toInt() == 30);   // 20261101 ZJH 存进方案了
+    CHECK(logs.count(quartz::foundation::LogLevel::Warn, kHot) == 0);   // 20261101 ZJH 关键判据：不刷 WARN
+    // 20261101 ZJH 批量写同理
+    REQUIRE_MESSAGE(solution.setParams(QStringLiteral("工位1"), QStringLiteral("卡尺"), QVariantMap{{QStringLiteral("delayMs"), 20}}, templateRegistry(), &strErr),
+                    strErr.toStdString());
+    CHECK(logs.count(quartz::foundation::LogLevel::Warn, kHot) == 0);   // 20261101 ZJH 批量写也不刷 WARN
+
+    // 20261101 ZJH 在跑：找不到节点是真异常，照旧 WARN
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    REQUIRE(assembler.runner(QStringLiteral("工位1"))->isRunning());   // 20261101 ZJH 在跑
+    REQUIRE_MESSAGE(solution.setParam(QStringLiteral("工位1"), QStringLiteral("卡尺"), QStringLiteral("delayMs"), 40, templateRegistry(), &strErr),
+                    strErr.toStdString());
+    CHECK(logs.count(quartz::foundation::LogLevel::Warn, kHot) == 1);   // 20261101 ZJH 照旧报
+    assembler.stopAll();                                           // 20261101 ZJH 停线
 }

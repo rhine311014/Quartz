@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QThread>
 #include <atomic>
+#include <limits>      // 20261101 ZJH 基准缺口用例：键不在时的 NaN
 #include <stdexcept>   // 20260929 ZJH 规范审查 P0-6：std::runtime_error
 
 using namespace quartz::vision;
@@ -718,6 +719,157 @@ TEST_CASE("③ FlowEngine: 节点开始回调只对真跑的节点、按执行�
         rc.pStop = &bStop;
         FlowEngine::run(inst, rc, QString(), QString(), fnSpy);
         CHECK(lstCalled.isEmpty());
+    }
+}
+
+// ============================================================================
+// 20261101 ZJH 用户 11-01 现场「位置修正根本没法用」：基准提供者这一轮没出基准时，跟随基准的工具不在错误位置量
+// ============================================================================
+namespace quartz::tests {
+// 20261101 ZJH 借真类型名的侦察算子：引擎按类型名认「谁跟随基准 / 谁发基准」（NodeRefs 的两张登记表），算子行为同 SpyTool
+class TypedSpyTool : public SpyTool {
+public:
+    explicit TypedSpyTool(const QString& strType) : m_strType(strType) {}   // 20261101 ZJH 记下冒充的类型名
+    QString typeName() const override { return m_strType; }               // 20261101 ZJH 引擎看到的类型名
+private:
+    QString m_strType;   // 20261101 ZJH 冒充的类型名（ShapeMatch = 发基准、Caliper = 跟随、FindCorner = 跟随且开了 emitBase 才发）
+};
+}   // namespace quartz::tests
+
+// 20261101 ZJH 基准缺口用例的注册表：Spy（不跟随、不发）+ 三个借名的侦察
+static ToolRegistry& gapRegistry() {
+    static ToolRegistry s_registry;                                            // 20261101 ZJH 进程内一份
+    if (!s_registry.has(QStringLiteral("Spy"))) {                              // 20261101 ZJH 第一次用才登记
+        QString strErr;                                                        // 20261101 ZJH 登记失败的原因（不会发生）
+        s_registry.registerTool(QStringLiteral("Spy"), [] { return std::unique_ptr<ITool>(new quartz::tests::SpyTool); }, &strErr);
+        // 20261101 ZJH 三个借名的侦察：发基准的匹配、跟随基准的卡尺、两样都是的找顶点
+        for (const QString& strType : {QStringLiteral("ShapeMatch"), QStringLiteral("Caliper"), QStringLiteral("FindCorner")}) {
+            s_registry.registerTool(strType, [strType] { return std::unique_ptr<ITool>(new quartz::tests::TypedSpyTool(strType)); }, &strErr);
+        }
+    }
+    return s_registry;   // 20261101 ZJH 交回
+}
+
+// 20261101 ZJH 链上的一个节点：名字、类型、参数
+struct GapNode {
+    QString     strName;   // 20261101 ZJH 节点名
+    QString     strType;   // 20261101 ZJH 类型名
+    QVariantMap params;    // 20261101 ZJH 参数
+};
+
+// 20261101 ZJH 线性链：按顺序连成 n0 → n1 → …
+static Flow gapChain(const QVector<GapNode>& vecNodes) {
+    Flow flow;                                                                 // 20261101 ZJH 要交回的流程
+    for (const GapNode& g : vecNodes) {                                        // 20261101 ZJH 逐个节点
+        FlowNode n; n.strName = g.strName; n.strType = g.strType;              // 20261101 ZJH 名字与类型
+        for (auto it = g.params.cbegin(); it != g.params.cend(); ++it) n.params.set(it.key(), it.value());   // 20261101 ZJH 参数
+        if (!flow.nodes.isEmpty()) {                                           // 20261101 ZJH 不是第一个：从上一个连过来
+            FlowEdge e; e.strFrom = flow.nodes.last().strName; e.strTo = g.strName;   // 20261101 ZJH 上一个 → 这一个
+            flow.edges.push_back(e);                                           // 20261101 ZJH 收下这条线
+        }
+        flow.nodes.push_back(n);                                               // 20261101 ZJH 收下节点
+    }
+    return flow;   // 20261101 ZJH 交回
+}
+
+// 20261101 ZJH 报告里某节点那一条（找不到时状态记 Skipped、原因写「不在报告里」，断言会红得说得清）
+static NodeReport gapReportOf(const RunReport& rep, const QString& strName) {
+    for (const NodeReport& nr : rep.nodes) if (nr.strName == strName) return nr;   // 20261101 ZJH 找到就交回
+    NodeReport nr; nr.strName = strName; nr.status = ToolStatus::Skipped; nr.strErr = QStringLiteral("不在报告里");   // 20261101 ZJH 没找到
+    return nr;   // 20261101 ZJH 交回占位
+}
+
+// 20261101 ZJH 读一个标量的第一个值，键不在时交回 NaN——不能直接 [0]：Debug 版 Qt 对空列表取下标会弹断言框，测试进程静默挂住
+static double gapFirst(const ResultTable& table, const QString& strKey) {
+    const QVariantList lst = table.scalar(strKey);   // 20261101 ZJH 这个键的值
+    return lst.isEmpty() ? std::numeric_limits<double>::quiet_NaN() : lst.first().toDouble();   // 20261101 ZJH 没有就 NaN
+}
+
+// 20261101 ZJH 跑一条链一轮，交回报告（结果表交给调用方看）
+static RunReport gapRun(const Flow& flow, ResultTable& table) {
+    FlowInstance inst;                                                         // 20261101 ZJH 实例
+    QString strErr;                                                            // 20261101 ZJH 实例化失败的原因
+    REQUIRE_MESSAGE(FlowEngine::instantiate(flow, gapRegistry(), inst, &strErr), strErr.toStdString());
+    RunContext rc; rc.pTable = &table;                                         // 20261101 ZJH 上下文
+    return FlowEngine::run(inst, rc);                                          // 20261101 ZJH 整条跑一轮
+}
+
+TEST_CASE("FlowEngine 20261101: 跟随基准的工具，上游基准提供者这一轮没出基准——不在错误位置量，按失败报真原因") {
+    REQUIRE(HalconEngine::init(nullptr));                                      // 20261101 ZJH 基准是 HALCON 矩阵
+    const QString kSrc = QStringLiteral("图像源"), kMatch = QStringLiteral("匹配"), kCal = QStringLiteral("卡尺");   // 20261101 ZJH 节点名
+    const QString kSpy = QStringLiteral("Spy"), kShape = QStringLiteral("ShapeMatch"), kCaliper = QStringLiteral("Caliper");   // 20261101 ZJH 类型名
+    const QString kCorner = QStringLiteral("FindCorner"), kMid = QStringLiteral("中间"), kVertex = QStringLiteral("顶点");     // 20261101 ZJH 其余名字
+
+    SUBCASE("匹配失败：卡尺不跑、按失败报「上游「匹配」没出位置基准：<原因>」") {
+        ResultTable table;                                                     // 20261101 ZJH 本轮结果表
+        const RunReport rep = gapRun(gapChain({{kSrc, kSpy, {}}, {kMatch, kShape, {{"fail", true}}}, {kCal, kCaliper, {}}}), table);
+        const NodeReport nr = gapReportOf(rep, kCal);                          // 20261101 ZJH 卡尺那一条
+        INFO("卡尺：" << toolStatusName(nr.status) << " " << nr.strErr.toStdString());
+        CHECK(nr.status == ToolStatus::Failed);                                // 20261101 ZJH 关键判据：按失败报（原来在原位照量）
+        CHECK(nr.strErr.contains(QStringLiteral("上游「匹配」没出位置基准")));  // 20261101 ZJH 点名上游
+        CHECK(nr.strErr.contains(QStringLiteral("spy fail")));                // 20261101 ZJH 带上上游自己的原因
+        CHECK_FALSE(table.hasScalar(QStringLiteral("卡尺.baseTx")));           // 20261101 ZJH 关键判据：卡尺的算子没被调（没在错误位置量）
+        CHECK_FALSE(rep.bOk);                                                  // 20261101 ZJH 本轮不是全部 Ok
+    }
+
+    SUBCASE("匹配跑成了但没出基准（没找到）：卡尺同样不量") {
+        ResultTable table;                                                     // 20261101 ZJH 本轮结果表
+        const RunReport rep = gapRun(gapChain({{kSrc, kSpy, {}}, {kMatch, kShape, {}}, {kCal, kCaliper, {}}}), table);   // 20261101 ZJH 匹配 Ok、不发基准
+        CHECK(gapReportOf(rep, kMatch).status == ToolStatus::Ok);              // 20261101 ZJH 匹配自己 Ok（没找到是业务结果）
+        const NodeReport nr = gapReportOf(rep, kCal);                          // 20261101 ZJH 卡尺那一条
+        INFO("卡尺：" << toolStatusName(nr.status) << " " << nr.strErr.toStdString());
+        CHECK(nr.status == ToolStatus::Failed);                                // 20261101 ZJH 不量
+        CHECK(nr.strErr.contains(QStringLiteral("上游「匹配」没出位置基准")));  // 20261101 ZJH 点名上游
+        CHECK_FALSE(table.hasScalar(QStringLiteral("卡尺.baseTx")));           // 20261101 ZJH 算子没被调
+    }
+
+    SUBCASE("中间隔着不跟随基准的节点：照样追到提供者；不跟随的那个照跑") {
+        ResultTable table;                                                     // 20261101 ZJH 本轮结果表
+        const RunReport rep = gapRun(gapChain({{kSrc, kSpy, {}}, {kMatch, kShape, {{"fail", true}}}, {kMid, kSpy, {}}, {kCal, kCaliper, {}}}), table);
+        CHECK(gapReportOf(rep, kMid).status == ToolStatus::Ok);                // 20261101 ZJH 不跟随基准：不受影响
+        const NodeReport nr = gapReportOf(rep, kCal);                          // 20261101 ZJH 卡尺那一条
+        CHECK(nr.status == ToolStatus::Failed);                                // 20261101 ZJH 基准接力断在匹配：不量
+        CHECK(nr.strErr.contains(QStringLiteral("上游「匹配」没出位置基准")));  // 20261101 ZJH 点名的是提供者，不是首前驱「中间」
+    }
+
+    SUBCASE("跟随且会发基准的节点被挡下：下游点名的仍是根因那个") {
+        ResultTable table;                                                     // 20261101 ZJH 本轮结果表
+        const RunReport rep = gapRun(gapChain({{kSrc, kSpy, {}}, {kMatch, kShape, {{"fail", true}}}, {kVertex, kCorner, {{"emitBase", true}}},
+                                               {kCal, kCaliper, {}}}), table);
+        CHECK(gapReportOf(rep, kVertex).status == ToolStatus::Failed);         // 20261101 ZJH 找顶点跟随基准：也不量
+        const NodeReport nr = gapReportOf(rep, kCal);                          // 20261101 ZJH 卡尺那一条
+        CHECK(nr.status == ToolStatus::Failed);                                // 20261101 ZJH 不量
+        CHECK(nr.strErr.contains(QStringLiteral("上游「匹配」没出位置基准")));  // 20261101 ZJH 根因是匹配，不是被挡下的找顶点
+    }
+
+    SUBCASE("不受影响的几种：提供者发了基准、上游根本没有提供者、提供者停用、找顶点没开发基准") {
+        {
+            ResultTable table;                                                 // 20261101 ZJH 提供者发了基准：照常量、看到它的基准
+            const RunReport rep = gapRun(gapChain({{kSrc, kSpy, {}}, {kMatch, kShape, {{"emitBase", true}}}, {kCal, kCaliper, {}}}), table);
+            CHECK(gapReportOf(rep, kCal).status == ToolStatus::Ok);            // 20261101 ZJH 照常跑
+            CHECK(gapFirst(table, QStringLiteral("卡尺.baseTx")) == doctest::Approx(5.0));   // 20261101 ZJH 看到匹配的基准
+        }
+        {
+            ResultTable table;                                                 // 20261101 ZJH 上游只有图像源（不出基准）：照旧在原位量
+            const RunReport rep = gapRun(gapChain({{kSrc, kSpy, {}}, {kCal, kCaliper, {}}}), table);
+            CHECK(gapReportOf(rep, kCal).status == ToolStatus::Ok);            // 20261101 ZJH 照常跑
+            CHECK(gapFirst(table, QStringLiteral("卡尺.baseTx")) == doctest::Approx(0.0));   // 20261101 ZJH 单位阵
+        }
+        {
+            Flow flow = gapChain({{kSrc, kSpy, {}}, {kMatch, kShape, {{"fail", true}}}, {kCal, kCaliper, {}}});   // 20261101 ZJH 匹配会失败
+            flow.node(kMatch)->bEnabled = false;                               // 20261101 ZJH 但用户把它勾掉了：停用的只接力，不算缺口
+            ResultTable table;                                                 // 20261101 ZJH 本轮结果表
+            const RunReport rep = gapRun(flow, table);
+            CHECK(gapReportOf(rep, kCal).status == ToolStatus::Ok);            // 20261101 ZJH 照常跑
+        }
+        {
+            ResultTable table;                                                 // 20261101 ZJH 找顶点没开发基准：它失败只是它自己的事，卡尺跟的仍是匹配
+            const RunReport rep = gapRun(gapChain({{kSrc, kSpy, {}}, {kMatch, kShape, {{"emitBase", true}}}, {kVertex, kCorner, {{"fail", true}}},
+                                                   {kCal, kCaliper, {}}}), table);
+            CHECK(gapReportOf(rep, kVertex).status == ToolStatus::Failed);     // 20261101 ZJH 它自己失败
+            CHECK(gapReportOf(rep, kCal).status == ToolStatus::Ok);            // 20261101 ZJH 卡尺照常跑
+            CHECK(gapFirst(table, QStringLiteral("卡尺.baseTx")) == doctest::Approx(5.0));   // 20261101 ZJH 跟的是匹配的基准
+        }
     }
 }
 

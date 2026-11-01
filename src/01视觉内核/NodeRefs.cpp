@@ -443,10 +443,11 @@ const QVector<BaseFollowSpec>& baseFollowerSpecs() {
     return s_vec;  // 20261031 ZJH 交回登记表
 }
 
-// 20261031 ZJH 这个节点此刻读不读基准
-bool followsBase(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry) {
+namespace {
+// 20261101 ZJH 按登记表判这个节点此刻命不命中（followsBase / producesBase 共用；原是 followsBase 的函数体，挪出来不改判据）
+bool matchesBaseSpecs(const QVector<BaseFollowSpec>& vecSpecs, const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry) {
     // 20260928 ZJH ⑤b P5b：同一类型可以登记多条，任一条满足就读（原先第一条就定了）
-    for (const BaseFollowSpec& spec : baseFollowerSpecs()) {
+    for (const BaseFollowSpec& spec : vecSpecs) {
         if (spec.strType != strType) continue;          // 20261031 ZJH 不是这个类型的登记
         if (spec.strDependKey.isEmpty()) return true;   // 无条件跟随
         const QString strValue = effectiveRefValue(strType, params, spec.strDependKey, pRegistry).trimmed();   // 依赖键的有效值
@@ -455,6 +456,30 @@ bool followsBase(const QString& strType, const abi::ParamSet& params, const Tool
         if (bHit) return true;  // 20261031 ZJH 任一条满足就读
     }
     return false;   // 没登记 / 条件都不满足：不读基准
+}
+}   // namespace
+
+// 20261031 ZJH 这个节点此刻读不读基准
+bool followsBase(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry) {
+    return matchesBaseSpecs(baseFollowerSpecs(), strType, params, pRegistry);   // 20261101 ZJH 判据挪进共用函数，逐字不变
+}
+
+// 20261101 ZJH 全部发基准的算子登记表（进程内只建一次）。条件照各算子 run() 里 setFrameMat(kFieldBase) 的分支登记
+const QVector<BaseFollowSpec>& baseProducerSpecs() {
+    static const QVector<BaseFollowSpec> s_vec = {
+        {QStringLiteral("ShapeMatch"), QString(), {}},        // 20261101 ZJH 找到就发（第 1 个 / 第一个有料穴的位姿）
+        {QStringLiteral("NccMatch"), QString(), {}},          // 20261101 ZJH 同上
+        {QStringLiteral("DeformableMatch"), QString(), {}},   // 20261101 ZJH 同上（位姿有效才发）
+        {QStringLiteral("BvRoughLocate"), QString(), {}},     // 20261101 ZJH 全部位姿建成才发第 1 个
+        {QStringLiteral("Fixture"), QString(), {}},           // 20261101 ZJH 来源量到、且设过基准才发
+        {QStringLiteral("FindCorner"), QStringLiteral("emitBase"), {QStringLiteral("true")}},   // 20261101 ZJH 只在开了「输出基准」时发
+    };
+    return s_vec;  // 20261101 ZJH 交回登记表
+}
+
+// 20261101 ZJH 这个节点此刻是不是基准提供者
+bool producesBase(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry) {
+    return matchesBaseSpecs(baseProducerSpecs(), strType, params, pRegistry);   // 20261101 ZJH 与 followsBase 同一判据
 }
 
 // 20261031 ZJH 实例源此刻会不会找到多个，上限写回 pnMax

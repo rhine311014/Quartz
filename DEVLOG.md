@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-11-01]
+
+### 18:50 - 位置修正现场可用 F1：已设基准标记、下游报真因、停线不刷热更新失败
+- **修改文件**: `src/06检测工具/17位置修正/FixtureParams.h/.cpp`、`FixtureTool.cpp`, `src/06检测工具/README.md`, `src/01视觉内核/FlowEngine.h/.cpp`、`NodeRefs.h/.cpp`（baseProducerSpecs / producesBase）, `src/10应用/SolutionAssembler.cpp`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, 用例 `TestFixture`（⑥）、`TestFlowEngine`（基准链缺口 6 种情形）、`TestFieldDecl`（发基准的算子必须登记）、`TestSolutionAssembler`（停线热更新日志级别）
+- **修改类型**: 修改
+- **修改内容**: 用户 11-01 试用「位置修正根本没法用，整体不能在现场使用」。位置修正新增隐藏参数 refTaught（老方案参考值非缺省视为已设）；未设基准时照算 curRow/curCol/curAngle（两点加 curRow2/curCol2）与叠加但不发基准、报「还没设基准：先试跑一帧，再在工具面板点「把这一帧设为基准」」；没选来源从 fromSet 拒收（整站起不来）改为 run 报「还没选位置来源…」。引擎记录基准链断在哪个提供者并沿链传下去，跟随基准的节点不再拿单位阵原地硬量，报「上游「X」没出位置基准：<原因>」（行为变化：匹配没找到时下游也这样报，判定仍 NG）。停线且运行器里没有该节点时热更新失败降为调试级，在跑却找不到照旧 WARN。先红后绿；相关约 50 个用例文件 630 例全绿；全目标构建 0 警告
+- **关联功能**: 位置修正、流程引擎基准继承、装配器热更新
+
 ## [2026-10-31]
 
 ### 23:55 - 全仓审核修复完工，写终审报告

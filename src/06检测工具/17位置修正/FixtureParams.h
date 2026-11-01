@@ -28,6 +28,8 @@ namespace quartz::tools {
 // 参考位姿（refRow/refCol/refAngle 等）就是**示教结果**。示教的做法：拿本节点某一帧的输出
 // curRow/curCol/curAngle 填进这几个参数即可——算子不提供回写通道（applyParams 是单向的），
 // 由界面层按 M1-T5「以当前值生成」那套 setParam 做成按钮。
+// 20261101 ZJH 用户 11-01 拍板「基准只用按钮设，不自动设」：按钮把 cur* 抄进 ref*（两点时连 curRow2 / curCol2 抄进 refRow2 / refCol2），
+// 同时写隐藏键 refTaught = 真。没设时 run() 不发基准、报配置错（不再拿缺省 (0, 0) 当参考把下游 ROI 甩飞）
 class FixtureParams {
 public:
     static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表（静态，只建一次）
@@ -51,10 +53,13 @@ public:
     double  offsetAngleDeg() const { return m_dOffsetAngleDeg; }  // 20261031 ZJH 偏移角（度，只在校正旋转的来源里生效）
     double  shiftMax() const { return m_dShiftMax; }              // 20261031 ZJH 偏移量上限（px，1e9 = 不判）
     double  rotTolDeg() const { return m_dRotTolDeg; }            // 20261031 ZJH 旋转量上限（度，1e9 = 不判）
+    // 20261101 ZJH 参考位姿已设（用户 11-01「基准只用按钮设」）：refTaught 标记为真，或老方案参考值有一项不是缺省。
+    // 假时 run() 照算当前位姿、写 cur* 与叠加，但不发基准、报配置错——判定写在 fromSet 末尾
+    bool    refTaught() const { return m_bRefTaught; }
 
 private:
     QString m_strSourceKind = QStringLiteral("point");            // 20261031 ZJH 缺省单点来源（只跟平移）
-    QString m_strNodeA, m_strNodeB;  // 20261031 ZJH A / B 来源节点名，缺省空（fromSet 要求 A 必填）
+    QString m_strNodeA, m_strNodeB;  // 20261031 ZJH A / B 来源节点名，缺省空（20261101 ZJH A 空着照收，run() 报配置错）
     QString m_strAngleField = QStringLiteral("phi");              // 20261031 ZJH 角度字段缺省 phi（拟合直线）
     double  m_dRefRow = 0.0, m_dRefCol = 0.0, m_dRefAngleDeg = 0.0;  // 20261031 ZJH 参考位姿，缺省原点、0 度
     double  m_dRefRow2 = 0.0, m_dRefCol2 = 100.0;                    // 20261031 ZJH 第二个参考点缺省 (0, 100)，与第一点不重合
@@ -63,6 +68,7 @@ private:
     // 20260913 ZJH 哨兵纪律（全仓库一致）：varDefault 是 ∓1e9 时 varMin/varMax 必须原样等于哨兵，
     // 否则 FlowEngine 两级 validate 级联会把它静默钳成 varMax（Ruling 18 的坑）
     double  m_dShiftMax = 1e9, m_dRotTolDeg = 1e9;
+    bool    m_bRefTaught = false;  // 20261101 ZJH 参考位姿已设，缺省未设（新插进来的位置修正）
 };
 
 }   // namespace quartz::tools

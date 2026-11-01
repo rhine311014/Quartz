@@ -132,6 +132,13 @@ struct BaseFollowSpec {
 const QVector<BaseFollowSpec>& baseFollowerSpecs();  // 20261031 ZJH 全部读基准的算子登记表（进程内只建一次）
 // 这个节点此刻读不读基准（参数没写的键按规格缺省；pRegistry 为空时没写的键当空串）
 bool followsBase(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry);
+// 20261101 ZJH 与上面对称：**发基准**的算子登记（同一个结构：依赖键空 = 跑成了就发；不空 = 依赖键取这些值时才发）。
+// 引擎拿它认「基准提供者」：提供者这一轮没发基准（失败 / 配置错 / 没找到），跟随它的下游不在错误位置量、按失败报真原因（用户 11-01）。
+// 为什么不按「输出字段里声明了 base」认：找顶点声明了 base、却只在开了「输出基准」时才发——按声明认，它没开时失败一次就会把下游全挡下。
+// 漏登记的后果是退回老行为（下游拿单位阵 / 更上游的基准照量），不会误挡；TestFieldDecl 扫算子源码对账，漏登记会红
+const QVector<BaseFollowSpec>& baseProducerSpecs();
+// 这个节点此刻是不是基准提供者（口径同 followsBase）
+bool producesBase(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry);
 // 20260928 ZJH ⑤a：实例源（形状 / 灰度 / 形变匹配）此刻会不会找到多个——numMatches 有效值 ≠ 1（0 = 找全部）。
 // *pnMax 回写上限（0 = 全部）；读不出有效值（插件没加载、没有缺省）不下结论（返回假）。其余类型恒假
 bool isMultiInstanceSource(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry, int* pnMax = nullptr);

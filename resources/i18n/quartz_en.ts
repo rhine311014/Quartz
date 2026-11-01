@@ -10322,10 +10322,6 @@
     <context>
         <name>FixtureParams</name>
         <message>
-            <source>位置来源节点不能为空：填一个输出 row/col 的节点名（找圆、几何运算、形状匹配）</source>
-            <translation>"Position source node" cannot be empty: enter the name of a node that outputs row/col (Find Circle, Geometry Calc, Shape Match)</translation>
-        </message>
-        <message>
             <source>基准来源为「%1」时必须填角度/第二点来源节点</source>
             <translation>When "Base source" is "%1", "Angle / second-point source node" must be filled in</translation>
         </message>
@@ -10341,8 +10337,16 @@
     <context>
         <name>FixtureTool</name>
         <message>
-            <source>上游这一帧没量到位姿（%1 的 row/col%2）：基准未发布，下游 ROI 停在参考位置</source>
-            <translation>Upstream did not measure a pose in this frame (row/col of %1%2): no base is published, and downstream ROIs stay at the reference position</translation>
+            <source>还没选位置来源：在工具面板的「位置来源」里选上游的匹配 / 找圆等工具</source>
+            <translation>No position source selected: in the tool panel, pick an upstream match / find-circle tool under "Position source"</translation>
+        </message>
+        <message>
+            <source>还没设基准：先试跑一帧，再在工具面板点「把这一帧设为基准」</source>
+            <translation>No base set yet: run one frame first, then click "Set this frame as base" in the tool panel</translation>
+        </message>
+        <message>
+            <source>上游这一帧没量到位姿（%1 的 row/col%2）：基准未发布</source>
+            <translation>Upstream measured no pose in this frame (row/col of %1%2): base not published</translation>
         </message>
         <message>
             <source>、%1 的角度/第二点</source>
@@ -10407,6 +10411,10 @@
     <context>
         <name>FlowEngine</name>
         <message>
+            <source>这一轮没找到位置</source>
+            <translation>no position found this round</translation>
+        </message>
+        <message>
             <source>节点 %1：无法创建类型 %2</source>
             <translation>Node %1: cannot create type %2</translation>
         </message>
@@ -10449,6 +10457,10 @@
         <message>
             <source>读的「%1」这一件不适用（%2）——汇合之后的节点不能读分支里的结果：删掉从分支连来的线，或在每支里各放一个</source>
             <translation>The node read here, "%1", is not applicable on this part (%2) — a node after a join cannot read results from inside a branch: delete the wire coming from the branch, or put a copy of this node in each branch</translation>
+        </message>
+        <message>
+            <source>上游「%1」没出位置基准：%2</source>
+            <translation>Upstream "%1" produced no position base: %2</translation>
         </message>
         <message>
             <source>节点不存在：%1</source>

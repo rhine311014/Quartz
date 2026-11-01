@@ -20,7 +20,7 @@ const QVector<abi::ParamSpec>& FixtureParams::specs() {
         sk.strTip = QStringLiteral("单点=只跟平移；点+角度=位置取 A、角度取 B 的角度字段；两点=位置取 A、角度由 A→B 连线定（可再校正尺度）。"
                                    "找圆的圆心、几何运算的交点都直接当「点」用——它们输出的就是 row/col");
         v.push_back(sk);  // 20261031 ZJH 基准来源入表
-        // 20261031 ZJH 位置来源节点（现场档），缺省空，fromSet 要求必填
+        // 20261031 ZJH 位置来源节点（现场档），缺省空；20261101 ZJH 空着参数照收，run() 报配置错
         abi::ParamSpec na = spec("nodeA", "位置来源节点", T::Field, "来源", P::Text, QString());
         // 20261031 ZJH 提示：取它的 row/col
         na.strTip = QStringLiteral("取它的 row/col 当基准点。找圆、几何运算（交点）、形状匹配都输出这两个字段");
@@ -78,6 +78,13 @@ const QVector<abi::ParamSpec>& FixtureParams::specs() {
         // 20261031 ZJH 只在两点来源时显示
         c2.strDependKey = QStringLiteral("sourceKind"); c2.lstShowWhen = {QStringLiteral("twoPoints")};
         v.push_back(c2);  // 20261031 ZJH 第二参考点列入表
+        // 20261101 ZJH 用户 11-01「位置修正根本没法用」：参考位姿缺省 (0, 0)，没示教时基准把 (0, 0) 搬到当前点发出去，下游 ROI 整体甩飞、
+        // 全报「量不到边」。这一键记「参考位姿已设」：由界面「把这一帧设为基准」按钮连同 refRow / refCol / refAngle（两点时连第二点）一起写，
+        // 不是给人手填的，所以放隐藏档（键在、值在、算子照读，属性表不渲染）。没设时本节点不发基准、报配置错（FixtureTool::run）
+        abi::ParamSpec tg = spec("refTaught", "参考位姿已设", T::Hidden, "参考位姿", P::Bool, false);
+        // 20261101 ZJH 提示：谁来写、老方案怎么算
+        tg.strTip = QStringLiteral("由「把这一帧设为基准」按钮写，不手填。老方案没有这个键时，参考位姿有一项不为缺省就算已设");
+        v.push_back(tg);  // 20261101 ZJH 已设标记入表
 
         // ---- 专家 / 偏移 ----
         // 20260913 ZJH 偏移加在**当前位姿**上（当前图坐标），语义是「把基准原点再往这个方向挪一点」。
@@ -117,7 +124,7 @@ const QVector<abi::ParamSpec>& FixtureParams::specs() {
     return s_vecSpecs;    // 20261031 ZJH 交回静态规格表
 }
 
-// 20261031 ZJH 校验参数并写进成员：钳位补缺省之后做四条跨键校验，任一条不过就拒绝且一个字都不改
+// 20261031 ZJH 校验参数并写进成员：钳位补缺省之后做跨键校验（20261101 ZJH 原第 1 条挪到 run()，现剩三条），任一条不过就拒绝且一个字都不改
 bool FixtureParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     abi::ParamSet c = params;  // 20261031 ZJH 拷一份，validate 会就地钳位与补缺省
     if (!validateParams(specs(), c, pErr, "Fixture")) return false;  // 20261031 ZJH 单键校验不过就拒绝（原因已写进 pErr）
@@ -126,12 +133,8 @@ bool FixtureParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const QString strKind = c.value(QStringLiteral("sourceKind")).toString();
     const QString strNodeA = c.value(QStringLiteral("nodeA")).toString();  // 20261031 ZJH 位置来源节点名
     const QString strNodeB = c.value(QStringLiteral("nodeB")).toString();  // 20261031 ZJH 角度/第二点来源节点名
-    // 校验 1：位置来源必填。留空时 run() 只能报「上游缺字段：.row」这种看不懂的话，不如在这里说清楚
-    if (strNodeA.trimmed().isEmpty()) {
-        // 20261031 ZJH 拒绝原因：说清该填什么节点
-        if (pErr) *pErr = QCoreApplication::translate("FixtureParams", "位置来源节点不能为空：填一个输出 row/col 的节点名（找圆、几何运算、形状匹配）");
-        return false;  // 20261031 ZJH 拒绝，成员一个字都没改
-    }
+    // 20261101 ZJH 原校验 1「位置来源必填」挪到 run()：在这里拒收会让 FlowEngine::instantiate 整份失败——整个工位起不来、试跑一帧都不出，
+    // 而新插进流程的位置修正恰恰就是 nodeA 空的状态（用户 11-01 现场）。现在参数照收，run() 报配置错并说清去哪儿选（FixtureTool.cpp）
     // 校验 2：点+角度 / 两点 都要有 B 节点
     const bool bNeedB = (strKind == QStringLiteral("pointAngle") || strKind == QStringLiteral("twoPoints"));
     // 20261031 ZJH 需要 B 节点却没填
@@ -182,6 +185,15 @@ bool FixtureParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dOffsetAngleDeg = c.value(QStringLiteral("offsetAngle")).toDouble();  // 20261031 ZJH 偏移角（度）
     m_dShiftMax = c.value(QStringLiteral("shiftMax")).toDouble();           // 20261031 ZJH 偏移量上限
     m_dRotTolDeg = c.value(QStringLiteral("rotTol")).toDouble();            // 20261031 ZJH 旋转量上限
+    // 20261101 ZJH 参考位姿已设：标记为真，或（老方案兼容）参考值有一项不是缺省。
+    // 为什么不按「方案里有没有这个键」判：FlowEngine::instantiate / applyParams 在调 applyParams 之前先 ParamSet::validate，
+    // 缺键已经被补成缺省「假」，到这里分不出「老方案没这个键」与「新方案写了假」。所以退一步：标记 OR 参考值非缺省——
+    // 老方案（没这个键、参考值手抄过）照旧算已设；新插进来的位置修正参考值全是缺省，算未设。
+    // 代价：标记写了假、参考值却非缺省时也算已设——将来做「清除基准」要连参考值一起清回缺省
+    const bool bRefMoved = m_dRefRow != 0.0 || m_dRefCol != 0.0 || m_dRefAngleDeg != 0.0;   // 20261101 ZJH 第一点或参考角动过（缺省全是 0）
+    // 20261101 ZJH 两点来源再看第二点：它的缺省是 (0, 100)（不是 0，见 refCol2 的规格），按「不等于缺省」判
+    const bool bRef2Moved = strKind == QStringLiteral("twoPoints") && (m_dRefRow2 != 0.0 || m_dRefCol2 != 100.0);
+    m_bRefTaught = c.value(QStringLiteral("refTaught")).toBool() || bRefMoved || bRef2Moved;   // 20261101 ZJH 三者任一成立就算已设
     return true;  // 20261031 ZJH 全部写进成员，接受
 }
 
@@ -202,6 +214,7 @@ void FixtureParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("offsetAngle"), m_dOffsetAngleDeg);  // 20261031 ZJH 偏移角（度）
     o.insert(QStringLiteral("shiftMax"), m_dShiftMax);           // 20261031 ZJH 偏移量上限
     o.insert(QStringLiteral("rotTol"), m_dRotTolDeg);            // 20261031 ZJH 旋转量上限
+    o.insert(QStringLiteral("refTaught"), m_bRefTaught);         // 20261101 ZJH 参考位姿已设（写判定后的值：老方案存一次就成了显式已设，往返稳定）
 }
 
 // 20261031 ZJH 从方案 JSON 装回：转成参数集走 fromSet，被拒时成员保持原样（原因丢弃）

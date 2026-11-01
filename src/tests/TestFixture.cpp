@@ -44,6 +44,11 @@ void putPoint(ResultTable& table, const char* szNode, double dRow, double dCol) 
 void putAngle(ResultTable& table, const char* szNode, double dPhiDeg) {
     table.setScalar(QString::fromUtf8(szNode), QStringLiteral("phi"), {dPhiDeg});
 }
+// 20261101 ZJH 读一个标量的第一个值，键不在时交回 NaN——不能直接 [0]：Debug 版 Qt 对空列表取下标会弹断言框，测试进程静默挂住
+double firstOrNaN(const ResultTable& table, const char* szKey) {
+    const QVariantList lst = table.scalar(QString::fromUtf8(szKey));   // 20261101 ZJH 这个键的值
+    return lst.isEmpty() ? std::numeric_limits<double>::quiet_NaN() : lst.first().toDouble();   // 20261101 ZJH 没有就 NaN
+}
 }   // namespace
 
 // ============================================================================
@@ -328,9 +333,8 @@ TEST_CASE("位置修正 ④: 参数校验、上游缺字段 BadInput、上游 Na
     QString strErr;
     ParamSet ps;
 
-    // 位置来源必填
-    CHECK_FALSE(pTool->applyParams(ps, &strErr));
-    CHECK(strErr.contains(QStringLiteral("位置来源")));
+    // 20261101 ZJH 位置来源没选：参数照收（拒收会让整条流程实例化失败、整个工位起不来），跑的时候报配置错——判据见 ⑥
+    CHECK(pTool->applyParams(ps, &strErr));
     ps.set("nodeA", QStringLiteral("找圆"));
     REQUIRE(pTool->applyParams(ps, &strErr));           // 单点来源只要 A 就够
     // 点+角度 / 两点 都要 B
@@ -378,6 +382,7 @@ TEST_CASE("位置修正 ④: 参数校验、上游缺字段 BadInput、上游 Na
     CHECK_FALSE(table.scalar("位置修正.ok")[0].toBool());
     CHECK(ctx.strError.contains(QStringLiteral("没量到")));
     // 20260913 ZJH 关键：**基准没发**，于是下游经 ResultTable::frameMat 拿到单位阵、ROI 停在参考位置。
+    // 20261101 ZJH 走引擎时下游不再照量：跟随基准的下游见到这条链断了，这一轮按失败报「上游没出位置基准」（TestFlowEngine 20261101）
     // 反过来若发一个含 NaN 的矩阵，下游每个 ROI 的中心都会变成 NaN，HALCON 报出来的错误码与真实原因无关
     CHECK_FALSE(table.hasFrameMat(QStringLiteral("位置修正.base")));
     // 参考位姿已知，叠加照画——现场一眼看得出「基准该在哪，而这一帧什么都没量到」
@@ -391,6 +396,111 @@ TEST_CASE("位置修正 ④: 参数校验、上游缺字段 BadInput、上游 Na
     pOther->load(o);
     QJsonObject o2; pOther->save(o2);
     CHECK(o2 == o);
+}
+
+// ============================================================================
+// ⑥ 20261101 ZJH 用户 11-01 现场试用「位置修正根本没法用」：基准只用「把这一帧设为基准」按钮设，不自动设
+// ============================================================================
+// 20261101 ZJH 现场经过：把位置修正插到轮廓匹配后面，参考位姿缺省 (0, 0)，基准就把 (0, 0) 搬到当前匹配点上——下游四个卡尺整体
+// 甩出几百像素，全报「量不到边」，看不出真正原因。改法：加一个隐藏参数 refTaught 记「参考位姿已设」，没设时照常算当前位姿、
+// 写 cur* 输出与叠加（按钮要取它们），但不发基准、报配置错；没选位置来源也在跑的时候报配置错（不再在参数层拒收）。
+// 老方案没有这个键：参考值有一个非零（两点时第二点不等于缺省 (0, 100)）就算已设
+TEST_CASE("位置修正 ⑥: 未设基准报配置错不发基准、cur* 照写；没选来源报配置错；老方案按参考值兼容") {
+    ToolRegistry registry;                                                     // 20261101 ZJH 本用例独占的注册表
+    std::unique_ptr<ITool> pTool = loadTool(registry, QStringLiteral("Fixture"));   // 20261101 ZJH 从插件目录建位置修正实例
+    REQUIRE(pTool);                                                            // 20261101 ZJH 插件没装上就没得测
+    ResultTable table;                                                         // 20261101 ZJH 手工喂上游标量的结果表
+    RunContext rc; rc.pTable = &table;                                         // 20261101 ZJH 运行上下文指向这张表
+    ToolContext ctx(rc); ctx.strNode = QStringLiteral("位置修正");              // 20261101 ZJH 本节点名 = 输出键前缀
+    QString strErr;                                                            // 20261101 ZJH applyParams 的拒绝原因
+
+    // 20261101 ZJH refTaught 是隐藏参数：键在、值在，属性表不渲染（只由按钮写）
+    bool bSawTaught = false;                                                   // 20261101 ZJH 规格表里有没有这个键
+    for (const ParamSpec& s : pTool->paramSpecs()) {                           // 20261101 ZJH 逐条规格找
+        if (s.strKey != QStringLiteral("refTaught")) continue;                 // 20261101 ZJH 不是它：看下一条
+        bSawTaught = true;                                                     // 20261101 ZJH 找到了
+        CHECK(s.tier == ParamTier::Hidden);                                    // 20261101 ZJH 不上属性表
+        CHECK(s.type == ParamType::Bool);                                      // 20261101 ZJH 布尔
+        CHECK_FALSE(s.varDefault.toBool());                                    // 20261101 ZJH 缺省假（新加的位置修正一律未设）
+    }
+    CHECK(bSawTaught);                                                         // 20261101 ZJH 必须声明了
+
+    SUBCASE("没选位置来源：参数照收，跑的时候报配置错、说人话") {
+        ParamSet ps;                                                           // 20261101 ZJH 全缺省：nodeA 空
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());   // 20261101 ZJH 参数层不拒（拒了整条流程起不来）
+        CHECK(pTool->run(ctx) == ToolStatus::ConfigError);                     // 20261101 ZJH 关键判据：配置错
+        INFO("原因：" << ctx.strError.toStdString());
+        CHECK(ctx.strError.contains(QStringLiteral("还没选位置来源")));          // 20261101 ZJH 现场看得懂的文案
+        CHECK(ctx.strError.contains(QStringLiteral("位置来源")));               // 20261101 ZJH 点名去哪儿选
+        CHECK_FALSE(table.hasFrameMat(QStringLiteral("位置修正.base")));        // 20261101 ZJH 不发基准
+        CHECK_FALSE(table.scalar("位置修正.ok")[0].toBool());                   // 20261101 ZJH 不通过
+    }
+
+    SUBCASE("单点、参考位姿全 0、没有 refTaught 键：未设基准——cur* 照写、叠加照画、不发基准、报配置错") {
+        ParamSet ps;                                                           // 20261101 ZJH 新插进来的位置修正：只选了来源
+        ps.set("nodeA", QStringLiteral("匹配"));                                // 20261101 ZJH 位置来源
+        ps.set("offsetRow", 2.0);                                              // 20261101 ZJH 偏移照样进 cur*（与已设时同一口径，示教 = cur*）
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());   // 20261101 ZJH 参数合法
+        putPoint(table, "匹配", 230.0, 310.0);                                  // 20261101 ZJH 当前点
+        CHECK(pTool->run(ctx) == ToolStatus::ConfigError);                     // 20261101 ZJH 关键判据：未设基准 = 配置错
+        INFO("原因：" << ctx.strError.toStdString());
+        CHECK(ctx.strError.contains(QStringLiteral("还没设基准")));             // 20261101 ZJH 说清是什么没做
+        CHECK(ctx.strError.contains(QStringLiteral("把这一帧设为基准")));       // 20261101 ZJH 说清怎么做
+        CHECK_FALSE(table.hasFrameMat(QStringLiteral("位置修正.base")));        // 20261101 ZJH 关键判据：不发基准（原来把 (0,0) 搬到当前点发出去）
+        CHECK(table.scalar("位置修正.curRow")[0].toDouble() == doctest::Approx(232.0));   // 20261101 ZJH 当前行（含偏移），按钮取它
+        CHECK(table.scalar("位置修正.curCol")[0].toDouble() == doctest::Approx(310.0));   // 20261101 ZJH 当前列
+        CHECK(table.scalar("位置修正.curAngle")[0].toDouble() == doctest::Approx(0.0).scale(1.0));   // 20261101 ZJH 单点不校正旋转：0
+        CHECK(std::isnan(table.scalar("位置修正.shift")[0].toDouble()));       // 20261101 ZJH 没有参考就没有偏移量
+        CHECK_FALSE(table.scalar("位置修正.ok")[0].toBool());                   // 20261101 ZJH 不通过
+        CHECK(overlaysFromList(table.scalar("位置修正.overlay")).size() >= 2);  // 20261101 ZJH 当前位姿的十字照画（现场看得到要设的是哪儿）
+    }
+
+    SUBCASE("按钮设过基准：refTaught = 真，参考位姿全 0 也照发基准") {
+        ParamSet ps;                                                           // 20261101 ZJH 参考恰在原点、已设
+        ps.set("nodeA", QStringLiteral("匹配"));                                // 20261101 ZJH 位置来源
+        ps.set("refTaught", true);                                             // 20261101 ZJH 按钮写的标记
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());   // 20261101 ZJH 参数合法
+        putPoint(table, "匹配", 30.0, 40.0);                                    // 20261101 ZJH 当前点
+        REQUIRE_MESSAGE(pTool->run(ctx) == ToolStatus::Ok, ctx.strError.toStdString());   // 20261101 ZJH 正常
+        REQUIRE(table.hasFrameMat(QStringLiteral("位置修正.base")));            // 20261101 ZJH 发了基准
+        const BasePoint pt = transformBasePoint(table.frameMat(QStringLiteral("位置修正.base")), 0.0, 0.0);   // 20261101 ZJH 参考点经基准
+        CHECK(std::fabs(pt.dRow - 30.0) < 1e-6);                               // 20261101 ZJH 落到当前行
+        CHECK(std::fabs(pt.dCol - 40.0) < 1e-6);                               // 20261101 ZJH 落到当前列
+        QJsonObject o; pTool->save(o);                                         // 20261101 ZJH 存盘
+        CHECK(o.value("refTaught").toBool());                                  // 20261101 ZJH 标记存进去了
+    }
+
+    SUBCASE("老方案没有 refTaught 键、参考位姿非零：算已设，照发基准") {
+        ParamSet ps;                                                           // 20261101 ZJH 加这个键之前存的方案
+        ps.set("nodeA", QStringLiteral("匹配"));                                // 20261101 ZJH 位置来源
+        ps.set("refRow", 100.0); ps.set("refCol", 150.0);                      // 20261101 ZJH 早先手抄的参考位姿
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());   // 20261101 ZJH 参数合法
+        putPoint(table, "匹配", 130.0, 190.0);                                  // 20261101 ZJH 当前点
+        REQUIRE_MESSAGE(pTool->run(ctx) == ToolStatus::Ok, ctx.strError.toStdString());   // 20261101 ZJH 关键判据：老方案行为不变
+        CHECK(table.hasFrameMat(QStringLiteral("位置修正.base")));              // 20261101 ZJH 发了基准
+        QJsonObject o; pTool->save(o);                                         // 20261101 ZJH 存盘：写成显式已设
+        CHECK(o.value("refTaught").toBool());                                  // 20261101 ZJH 往返稳定
+    }
+
+    SUBCASE("两点：未设时 cur* 含第二点；老方案只动过第二点也算已设") {
+        ParamSet ps;                                                           // 20261101 ZJH 两点来源、参考全缺省
+        ps.set("sourceKind", QStringLiteral("twoPoints"));                     // 20261101 ZJH 两点
+        ps.set("nodeA", QStringLiteral("孔1"));                                 // 20261101 ZJH 第一点来源
+        ps.set("nodeB", QStringLiteral("孔2"));                                 // 20261101 ZJH 第二点来源
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());   // 20261101 ZJH 参数合法（缺省两参考点不重合）
+        putPoint(table, "孔1", 100.0, 100.0);                                   // 20261101 ZJH 当前第一点
+        putPoint(table, "孔2", 200.0, 100.0);                                   // 20261101 ZJH 当前第二点：沿行 ⇒ 当前角 −90°
+        CHECK(pTool->run(ctx) == ToolStatus::ConfigError);                     // 20261101 ZJH 缺省参考 (0,0)-(0,100) 不算已设
+        CHECK_FALSE(table.hasFrameMat(QStringLiteral("位置修正.base")));        // 20261101 ZJH 不发基准
+        CHECK(firstOrNaN(table, "位置修正.curRow2") == doctest::Approx(200.0));   // 20261101 ZJH 第二点行，按钮取它填 refRow2
+        CHECK(firstOrNaN(table, "位置修正.curCol2") == doctest::Approx(100.0));   // 20261101 ZJH 第二点列
+        CHECK(table.scalar("位置修正.curAngle")[0].toDouble() == doctest::Approx(-90.0));  // 20261101 ZJH 当前角照算
+        ps.set("refCol2", 160.0);                                              // 20261101 ZJH 老方案：只抄过第二点（第一点恰在原点）
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());   // 20261101 ZJH 参数合法
+        REQUIRE_MESSAGE(pTool->run(ctx) == ToolStatus::Ok, ctx.strError.toStdString());   // 20261101 ZJH 第二点不等于缺省：算已设
+        CHECK(table.hasFrameMat(QStringLiteral("位置修正.base")));              // 20261101 ZJH 发了基准
+        CHECK(firstOrNaN(table, "位置修正.curRow2") == doctest::Approx(200.0));   // 20261101 ZJH 已设时第二点也照写
+    }
 }
 
 // ============================================================================

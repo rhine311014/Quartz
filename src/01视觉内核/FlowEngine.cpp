@@ -95,7 +95,23 @@ void forwardImageOfSkipped(FlowInstance& inst, abi::RunContext& rc, const QStrin
 struct EffBase {
     HalconCpp::HHomMat2D hom;         // 基准坐标系
     QString              strOrigin;   // 发出者（自己发的 = 自己；继承来的 = 上游那个发的）
+    // 20261101 ZJH 基准缺口（用户 11-01「位置修正根本没法用」）：这条链上最近的基准提供者（producesBase）这一轮没发基准——
+    // 非空 = 提供者的名字，strGapCause = 它的原因摘要。随基准一起沿首前驱接力（继承时整条拷），跟随基准的节点见到就不跑、按失败报。
+    // hom / strOrigin 照旧是继承来的值（不跟随基准的节点、试跑记的输入基准与今天逐字相同）；提供者发了基准就换成干净的一条
+    QString              strGapNode;
+    QString              strGapCause;   // 20261101 ZJH 提供者没发基准的原因摘要（它报告里的原因第一行）
 };
+
+// 20261101 ZJH 基准提供者没发基准的原因摘要：取它报告原因的第一行（太长截断）；没写原因时按状态说
+QString baseGapCause(const NodeReport& nr) {
+    QString strCause = nr.strErr.section(QLatin1Char('\n'), 0, 0).trimmed();   // 20261101 ZJH 原因第一行
+    constexpr int kMaxLen = 80;                                                 // 20261101 ZJH 摘要最长字数（卡片与记录里放得下）
+    if (strCause.size() > kMaxLen) strCause = strCause.left(kMaxLen) + QStringLiteral("…");   // 20261101 ZJH 太长：截断加省略号
+    if (!strCause.isEmpty()) return strCause;                                   // 20261101 ZJH 有原因：就用它
+    // 20261101 ZJH 没写原因：跑成了 = 这一轮没找到 / 没量到，否则报状态名
+    if (nr.status == abi::ToolStatus::Ok) return QCoreApplication::translate("FlowEngine", "这一轮没找到位置");
+    return QString::fromLatin1(abi::toolStatusName(nr.status));                 // 20261101 ZJH 交回状态名（Failed / ConfigError …）
+}
 
 // 20260928 ZJH ⑤b：逐个跑时把 rc.pTable 换成第 i 个的隔离表，出作用域（含提前 break）一定换回主表（R3：RAII 守卫）
 struct TableSwap {
@@ -910,6 +926,19 @@ void FlowRun::runAndRecord(NodeCtx& n, NodeOutcome& oc) {
     const QString strOkKey = abi::ResultTable::keyOf(strName, QLatin1String(abi::kFieldOk));
     // 20261031 ZJH 条件节点上一轮被补写过落空：真跑前先改回通过
     if (n.bGate && m_rc.pTable && m_rc.pTable->hasScalar(strOkKey)) m_rc.pTable->setScalar(strName, QLatin1String(abi::kFieldOk), {true});
+    // 20261101 ZJH 基准缺口（用户 11-01：位置修正没设基准时下游四个卡尺全报「量不到边」，看不出真原因）：这个节点跟随基准（followsBase，
+    // 与体检、逐个检测区同一张登记表），而它第一个活的前驱那条基准链上最近的提供者这一轮没发基准——不在错误位置量（原来拿单位阵或
+    // 更上游的基准照量），这一轮按失败报「上游「X」没出位置基准：X 的原因」。不跟随基准的、链上根本没有提供者的（图像源）不受影响；
+    // 停用的提供者只接力、不算缺口。参数读实例快照（instantiate / applyParams 已校验补齐，同 engineTypeInfo）
+    QString strGapNode, strGapCause;   // 20261101 ZJH 挡下本节点的提供者与原因（空 = 不挡）
+    const auto itLiveBase = n.strFirstLive.isEmpty() ? n.mapBase.cend() : n.mapBase.constFind(n.strFirstLive);   // 20261101 ZJH 第一个活的前驱的有效基准
+    if (itLiveBase != n.mapBase.cend() && !itLiveBase->strGapNode.isEmpty()) {   // 20261101 ZJH 那条链上有缺口
+        const FlowNode* pDefNode = m_inst.flow.node(strName);                    // 20261101 ZJH 实例快照里的这个节点
+        if (pDefNode && followsBase(n.strType, pDefNode->params, nullptr)) {     // 20261101 ZJH 它此刻跟随基准：挡下
+            strGapNode = itLiveBase->strGapNode;    // 20261101 ZJH 根因那个提供者
+            strGapCause = itLiveBase->strGapCause;  // 20261101 ZJH 它的原因摘要
+        }
+    }
     if (!strDeadRef.isEmpty()) {  // 20261031 ZJH 读了不适用节点的数据
         nr.status = abi::ToolStatus::ConfigError;  // 20261031 ZJH 报配置错
         // 20261031 ZJH 说明读了哪个不适用的节点及原因，并给改法
@@ -918,6 +947,10 @@ void FlowRun::runAndRecord(NodeCtx& n, NodeOutcome& oc) {
     } else if (!opt.strForceFail.isEmpty()) {  // 20261031 ZJH 这一个的位姿无效
         nr.status = abi::ToolStatus::Failed;   // 20260928 ZJH ⑤b R5：这一个的位姿无效——不跑，免得在模板原位（或 NaN 坐标）量出东西
         ctx.strError = opt.strForceFail;       // 20261031 ZJH 失败原因写位姿无效的说明
+    } else if (!strGapNode.isEmpty()) {        // 20261101 ZJH 基准提供者这一轮没发基准
+        nr.status = abi::ToolStatus::Failed;   // 20261101 ZJH 与 R5 同一立场：不跑，免得在错的位置量出「量不到边」或假 OK
+        // 20261101 ZJH 点名提供者并带上它自己的原因（未设基准 / 没选来源 / 没找到……），现场一眼看到真原因
+        ctx.strError = QCoreApplication::translate("FlowEngine", "上游「%1」没出位置基准：%2").arg(strGapNode, strGapCause);
     } else try {  // 20261031 ZJH 都没挡住：真跑算子，异常在下面接住
         // 20260909 ZJH T2 P1 Task 2：基准坐标系改查 m_mapEffBase（首前驱的「有效基准」——可能是它自己发的，
         // 也可能是它接力继承来的），不再只看直接前驱这一跳发没发 base；删掉了原来的 keyOf + hasFrameMat
@@ -963,8 +996,23 @@ void FlowRun::runAndRecord(NodeCtx& n, NodeOutcome& oc) {
     // 刷新「有效基准」：自己发了 base（结果表里有 <name>.base）就用自己的覆盖继承值；没发就把首前驱的
     // 有效基准接力传下去，下一个节点查 m_mapEffBase 时才不断链
     const QString strKey = abi::ResultTable::keyOf(strName, QLatin1String(abi::kFieldBase));
-    if (m_rc.pTable && m_rc.pTable->hasFrameMat(strKey)) n.mapBase.insert(strName, EffBase{m_rc.pTable->frameMat(strKey), strName});   // 自己发的优先，发出者是自己
+    if (m_rc.pTable && m_rc.pTable->hasFrameMat(strKey)) n.mapBase.insert(strName, EffBase{m_rc.pTable->frameMat(strKey), strName, QString(), QString()});   // 自己发的优先，发出者是自己（20261101 ZJH 链上的缺口到此为止）
     else n.inheritFromFirstLive();   // 否则继承（④ 起取第一个没被判不适用的前驱）
+    // 20261101 ZJH 基准缺口的起点：本节点是基准提供者、这一轮真轮到它（没被上面的缺口挡下）却没发基准——失败、配置错、没找到都算。
+    // 继承来的基准原样留着（不跟随基准的下游照旧），只在这一条上标「链断在我这里」与原因；被挡下的提供者不另起缺口，
+    // 继承来的那条缺口原样往下传，下游点名的是根因（例：位置修正没设基准 → 精定位被挡 → 卡尺说的仍是「位置修正」）
+    if (strGapNode.isEmpty() && !(m_rc.pTable && m_rc.pTable->hasFrameMat(strKey))) {   // 20261101 ZJH 没被挡下、也没发基准
+        const FlowNode* pDefNode = m_inst.flow.node(strName);                             // 20261101 ZJH 实例快照里的这个节点
+        if (pDefNode && producesBase(n.strType, pDefNode->params, nullptr)) {             // 20261101 ZJH 它本该发基准
+            EffBase gap;                     // 20261101 ZJH 标了缺口的这一条
+            gap.hom.HomMat2dIdentity();      // 20261101 ZJH 上游也没有基准时的缺省（默认构造的矩阵是空元组，不能当单位阵用）
+            const auto itInherited = n.mapBase.constFind(strName);   // 20261101 ZJH 刚继承来的那一条
+            if (itInherited != n.mapBase.cend()) gap = itInherited.value();   // 20261101 ZJH 有就以它为底（基准与发出者不变）
+            gap.strGapNode = strName;        // 20261101 ZJH 链断在本节点
+            gap.strGapCause = baseGapCause(nr);   // 20261101 ZJH 本节点的原因摘要
+            n.mapBase.insert(strName, gap);  // 20261101 ZJH 写回，下游继承时一并拿到
+        }
+    }
     if (nr.status == abi::ToolStatus::Aborted) { oc.bAbort = true; return; }  // 20261031 ZJH 被停止：整轮中止
     if (nr.status != abi::ToolStatus::Ok) m_bAllOk = false;   // 20260928 ZJH ⑤b：逐个模式也置假（只会从真变假）
     if (!opt.bInstance) logStatus(strName, nr);               // 20261031 ZJH 区外节点才记日志
@@ -1225,6 +1273,14 @@ void FlowRun::runInstances(int nFirst, const InstanceRegion& reg, const RegionPl
         if (bPose) {                // 20261031 ZJH 位姿有效：换掉基准
             for (auto it = mapBaseK.begin(); it != mapBaseK.end(); ++it) {  // 20261031 ZJH 逐条看基准表
                 if (it->strOrigin == strS) it->hom = homK;                  // 20261031 ZJH 发出者是源：换成第 k 个的位姿
+                // 20261101 ZJH 源这一轮跑成了、却没发节点级基准（第 1 个的位姿无效时就不发），主表上它那条标了缺口——
+                // 可第 k 个的位姿是好的：这一个里换成第 k 个、缺口清掉，区内跟随基准的照常量（不然整区每一个都被挡下）
+                else if (it->strGapNode == strS) {
+                    it->hom = homK;               // 20261101 ZJH 第 k 个的位姿
+                    it->strOrigin = strS;         // 20261101 ZJH 发出者是源
+                    it->strGapNode.clear();       // 20261101 ZJH 这一个里链没断
+                    it->strGapCause.clear();      // 20261101 ZJH 原因一并清
+                }
             }
         }
         {

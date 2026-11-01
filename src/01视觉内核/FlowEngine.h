@@ -125,6 +125,10 @@ public:
     //   · 源没跑成 / 一个都没找到：区内节点记跳过（没有可测），写 skipped={"noinstance", 源}；区不合法：不展开、源跑成了也记配置错；
     //   · 单跑的目标在区里：只重跑区内它的祖先 + 它；运行到此落在区里：每一个跑到它为止
     //   · 20260928 ZJH P4：instOpts 见 InstanceRunOpts（只跑第 k 个、每一个跑完的回调）；产线不传
+    // 20261101 ZJH 基准缺口（用户 11-01「位置修正根本没法用」）：基准提供者（NodeRefs::producesBase）真跑了却没发 base（失败 / 配置错 / 没找到），
+    //   这条基准链就标上「断在它这里」与它的原因，随基准沿首前驱接力；跟随基准的节点（followsBase）见到就不跑、记 Failed
+    //  「上游「X」没出位置基准：X 的原因」。被挡下的提供者不另起缺口（下游点名根因）；停用的提供者只接力；链上没有提供者的照旧拿单位阵；
+    //   逐个检测的某一个位姿有效时，源的缺口在这一个里换成它的位姿
     static RunReport run(FlowInstance& inst, abi::RunContext& rc, const QString& strStopAfter = QString(),
                          const QString& strOnly = QString(), const std::function<void(const QString&)>& fnNodeStart = {},
                          const InstanceRunOpts& instOpts = InstanceRunOpts());

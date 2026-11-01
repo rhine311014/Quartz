@@ -778,8 +778,14 @@ void SolutionAssembler::bindSolution(Solution& solution) {
         if (!pRunner) return;   // 20260903 ZJH 工位没装配（slave:* 执行器 / 本机不跑它）：方案里改了，本机没有运行实例可通知，不是错误
         QString strErr;         // 20261031 ZJH 热更新失败的原因
         // 20261031 ZJH 转给工位，失败记警告
-        if (!pRunner->setParam(strNode, strKey, value, &strErr))
-            QZ_LOGW("Assembler", QStringLiteral("%1/%2/%3 热更新失败：%4").arg(strStation, strNode, strKey, strErr));
+        if (!pRunner->setParam(strNode, strKey, value, &strErr)) {
+            // 20261101 ZJH 用户 11-01 现场日志：停线时每改一次编辑器后加的节点就刷一条「热更新失败：节点不存在」WARN。运行器是装配那一刻的流程，
+            // 后加的节点它当然没有；值已存进方案、下次起线重装就生效——没在跑、且运行器里没有这个节点时降成调试级，真在跑却找不到照旧 WARN
+            if (!pRunner->isRunning() && !pRunner->def().flow.node(strNode))
+                QZ_LOGD("Assembler", QStringLiteral("%1/%2/%3 没热更新：产线没在跑、运行器里还没有这个节点，值已存进方案，下次起线生效").arg(strStation, strNode, strKey));
+            else
+                QZ_LOGW("Assembler", QStringLiteral("%1/%2/%3 热更新失败：%4").arg(strStation, strNode, strKey, strErr));   // 20261101 ZJH 其余照旧警告
+        }
         // 20261011 ZJH Q2a-T3 再通知额外的改参监听（装配组合根：主干节点参数镜像）
         const QVariantMap mapOne{{strKey, value}};   // 20261011 ZJH 一组键值
         // 20261031 ZJH 逐个额外的改参监听
@@ -792,8 +798,13 @@ void SolutionAssembler::bindSolution(Solution& solution) {
         StationRunner* pRunner = runner(strStation);                                     // 20261007 ZJH 本机的运行实例
         if (!pRunner) return;                                                            // 20261007 ZJH 本机不跑它：不是错误
         QString strErr;                                                                  // 20261007 ZJH 原因
-        if (!pRunner->setParams(strNode, values, &strErr))                               // 20261007 ZJH 热更新失败：记日志（同逐键）
-            QZ_LOGW("Assembler", QStringLiteral("%1/%2（%3 个键）热更新失败：%4").arg(strStation, strNode).arg(values.size()).arg(strErr));
+        if (!pRunner->setParams(strNode, values, &strErr)) {                             // 20261007 ZJH 热更新失败：记日志（同逐键）
+            // 20261101 ZJH 同逐键：没在跑、运行器里没有这个节点（编辑器后加的）降成调试级，其余照旧警告
+            if (!pRunner->isRunning() && !pRunner->def().flow.node(strNode))
+                QZ_LOGD("Assembler", QStringLiteral("%1/%2（%3 个键）没热更新：产线没在跑、运行器里还没有这个节点，值已存进方案，下次起线生效").arg(strStation, strNode).arg(values.size()));
+            else
+                QZ_LOGW("Assembler", QStringLiteral("%1/%2（%3 个键）热更新失败：%4").arg(strStation, strNode).arg(values.size()).arg(strErr));   // 20261101 ZJH 其余照旧警告
+        }
         // 20261011 ZJH Q2a-T3 再通知额外的改参监听（同逐键）
         for (auto it = m_mapParamListeners.cbegin(); it != m_mapParamListeners.cend(); ++it) {
             if (it.value()) it.value()(strStation, strNode, values);  // 20261031 ZJH 有函数才通知
