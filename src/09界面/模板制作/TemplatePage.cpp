@@ -125,17 +125,13 @@ void TemplatePage::buildUi() {
     pRoot->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(8, 8, 8, 8)
     pRoot->setSpacing(uiTokens().nSpace3);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(10)
 
-    // ---- 左栏：品种 + 清单 + 增删模板 ----
+    // ---- 20261102 ZJH 左栏：清单 + 增删模板（U2 删 BV：品种下拉去掉）----
     auto* pLeft = new QWidget(this);
     pLeft->setMinimumWidth(200);  // 20261031 ZJH 左栏最窄
     pLeft->setMaximumWidth(300);  // 20261031 ZJH 左栏最宽（不抢中栏的图）
     auto* pLeftLay = new QVBoxLayout(pLeft);  // 20261031 ZJH 左栏竖排
     pLeftLay->setContentsMargins(0, 0, 0, 0);  // 20261031 ZJH 左栏不留边距
     pLeftLay->addWidget(sectionLabel(tr("模板清单"), pLeft));  // 20261031 ZJH 小节标题
-    m_pProduct = new QComboBox(pLeft);                     // 20261031 ZJH 品种下拉
-    m_pProduct->setToolTip(tr("按品种的对位模板按这个品种列；缺省跟产线当前品种"));  // 20261031 ZJH 悬停说明按哪个品种列
-    m_pProduct->setVisible(false);  // 20261031 ZJH 缺省藏起（有品种维度才露）
-    pLeftLay->addWidget(m_pProduct);                       // 20261031 ZJH 摆进左栏
     m_pTree = new QTreeWidget(pLeft);                      // 20261031 ZJH 模板清单
     m_pTree->setColumnCount(2);     // 20261031 ZJH 两列：名字 | 状态字
     m_pTree->setHeaderHidden(true);                        // 20261031 ZJH 不要表头
@@ -197,7 +193,7 @@ void TemplatePage::buildUi() {
     m_pBtnBox->setToolTip(tr("拖手柄改模型框；改了要训练，回测通过才生效"));  // 20261031 ZJH 模型框按钮的悬停说明
     // 20261031 ZJH 掩模按钮的悬停说明
     m_pBtnMask->setToolTip(tr("画掩模（挡住不想参与建模的部分）：新图形 → 加入 / 擦除 → 完成；改了要训练"));
-    m_pBtnOrigin->setToolTip(tr("单击设原点：形状匹配要训练；BV 参考点直接生效"));  // 20261031 ZJH 原点按钮的悬停说明
+    m_pBtnOrigin->setToolTip(tr("单击设原点：改了要训练"));  // 20261102 ZJH 原点按钮的悬停说明
     // 20261031 ZJH 擦边按钮的悬停说明
     m_pBtnErase->setToolTip(tr("在训练图上点模型的边（绿色轮廓）：短的整条、长的那一段去掉（落到掩模里），对比度锁住、原点不动，调机时马上重训"));
     m_pBtnRedraw = new QPushButton(tr("重新框"), pCenter);        // 20261031 ZJH 「重新框」
@@ -281,14 +277,6 @@ void TemplatePage::buildUi() {
         endRegionSession();             // 20261031 ZJH 收掉区域会话（不提交）
         m_pCtl->select(strKey);         // 20261031 ZJH 让控制器选中这一条
         applyTool();                    // 20261031 ZJH 按当前工具挂编辑
-    });
-    // 20261031 ZJH 换品种：收起图上编辑，清单按新品种重列
-    connect(m_pProduct, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int nIndex) {
-        if (m_bSyncing || !m_pCtl) return;  // 20261031 ZJH 程序化改或没有控制器：不理
-        endRoiUi();  // 20261031 ZJH 收起模型框手柄
-        endRegionSession();                 // 20261031 ZJH 收掉区域会话（不提交）
-        m_pCtl->setProduct(nIndex);         // 20261031 ZJH 让控制器换品种
-        applyTool();                        // 20261031 ZJH 按当前工具挂编辑
     });
     // 20261031 ZJH 点了工具按钮：编号就是工具，交控制器后按新工具进图上编辑
     connect(m_pToolGroup, &QButtonGroup::idClicked, this, [this](int nTool) {
@@ -547,13 +535,12 @@ QString TemplatePage::sideText() const {
 // 20261031 ZJH 重建左栏清单：签名不变不动，变了整份重列并选回选中项
 void TemplatePage::rebuildList() {
     if (!m_pCtl) return;  // 20261031 ZJH 没有控制器：不建
-    const TemplateEntryList& lst = m_pCtl->entries();  // 20261031 ZJH 清单（条目、品种表）
+    const TemplateEntryList& lst = m_pCtl->entries();  // 20261102 ZJH 清单（条目）
     const TemplateEntry* pCur = m_pCtl->current();     // 20261031 ZJH 选中的条目
-    QStringList lstSig;   // 20261011 ZJH 签名：组、键、字、状态字、品种表、选中
+    QStringList lstSig;   // 20261102 ZJH 签名：组、键、字、状态字、选中
     // 20261031 ZJH 每个条目拼一段：组键、键、显示文字、状态字
     for (const TemplateEntry& e : lst.vecEntries) lstSig << e.strGroupKey + QLatin1Char('|') + e.key() + QLatin1Char('|') + e.strLabel + QLatin1Char('|') + m_pCtl->pillOf(e.key());
-    // 20261031 ZJH 再拼品种表、品种下标、有没有品种维度、选中的键
-    lstSig << lst.lstProducts.join(QLatin1Char(',')) << QString::number(lst.nProduct) << QString::number(lst.bHasProductDim) << (pCur ? pCur->key() : QString());
+    lstSig << (pCur ? pCur->key() : QString());   // 20261102 ZJH 再拼选中的键
     const QString strSig = lstSig.join(QLatin1Char('\n'));  // 20261031 ZJH 各段按换行连成签名
     if (strSig == m_strListSig) return;                     // 20261031 ZJH 签名没变：不重建
     m_strListSig = strSig;  // 20261031 ZJH 记下新签名
@@ -583,14 +570,6 @@ void TemplatePage::rebuildList() {
         m_pTree->expandAll();  // 20261031 ZJH 全部展开
         if (pSel) m_pTree->setCurrentItem(pSel);               // 20261031 ZJH 选回选中项（信号已屏蔽）
     }
-    {
-        const QSignalBlocker block(m_pProduct);                // 20261031 ZJH 重列期间品种下拉不发变化
-        m_pProduct->clear();  // 20261031 ZJH 清掉旧项
-        m_pProduct->addItems(lst.lstProducts);                 // 20261031 ZJH 品种表
-        // 20261031 ZJH 品种下标在范围内才选中它
-        if (lst.nProduct >= 0 && lst.nProduct < m_pProduct->count()) m_pProduct->setCurrentIndex(lst.nProduct);
-        m_pProduct->setVisible(lst.bHasProductDim);            // 20261031 ZJH 有品种维度才露下拉
-    }
     m_bSyncing = false;  // 20261031 ZJH 程序化改完
 }
 
@@ -598,8 +577,7 @@ void TemplatePage::rebuildList() {
 void TemplatePage::syncCenter() {
     if (!m_pCtl) return;  // 20261031 ZJH 没有控制器：不动
     const TemplateEntry* pE = m_pCtl->current();  // 20261031 ZJH 选中的条目
-    // 20261011 ZJH Q2c-T10 开了取图变换的 BV 模板：图上工具与训练全灰（工作台「BV 模板」条做，状态行说原因）
-    const bool bModel = pE && (pE->eKind == TrainKind::Template || pE->eKind == TrainKind::BvSlot) && !m_pCtl->transferLocked();
+    const bool bModel = pE && pE->eKind == TrainKind::Template;   // 20261102 ZJH 只有模板类有图上工具与训练
     const bool bBusy = m_pCtl->busy();            // 20261031 ZJH 训练 / 回测进行中
     const TrainKeys keys = m_pCtl->currentKeys();  // 20261031 ZJH 选中条目的键集（掩模、负区域、原点有没有）
     m_bSyncing = true;  // 20261031 ZJH 程序化改控件期间不回发
@@ -667,7 +645,7 @@ void TemplatePage::rebuildSide() {
                << QString::number(m_pCtl->draft().dirty()) << QString::number(m_pCtl->draft().bOrigin)
                // 20261011 ZJH Q2c-T10 先改掩模再改负区域时 dirty 不变，右栏那两行也要跟上
                << QString::number(m_pCtl->draft().bMask) << QString::number(m_pCtl->draft().bMaskCleared)
-               << QString::number(m_pCtl->draft().bClutter) << QString::number(m_pCtl->draft().bClutterCleared) << QString::number(m_pCtl->transferLocked())
+               << QString::number(m_pCtl->draft().bClutter) << QString::number(m_pCtl->draft().bClutterCleared)
                // 20261026 ZJH P2-t1：训练摘要换了（重训 / 撤回）右栏的自动值要跟上
                << m_pCtl->currentModelJson().value(QStringLiteral("trainedAt")).toString()
                // 20261026 ZJH P2-t3：查找期自动勾、告警
@@ -704,7 +682,7 @@ void TemplatePage::rebuildSide() {
     auto* pForm = new QFormLayout();                   // 20261031 ZJH 键值表单
     pForm->addRow(tr("用在"), valueLabel(tr("%1 / %2").arg(pE->strStation, pE->strNode), m_pSide));  // 20261031 ZJH 用在：工位 / 节点
     pForm->addRow(tr("方式"), valueLabel(trainKindText(pE->eKind), m_pSide));                        // 20261031 ZJH 方式：训练方式的中文名
-    if (pE->eKind == TrainKind::Template || pE->eKind == TrainKind::BvSlot) {                      // 20261031 ZJH 模板类或 BV 粗定位条目
+    if (pE->eKind == TrainKind::Template) {                      // 20261102 ZJH 模板类条目
         // 20261011 ZJH Q2c 评审 F23（规格 §7 键值）：保存在——参考图所在目录（相对 recipes）
         const QString strRef = m_pCtl->onlineModel().value(QStringLiteral("refImage")).toString();
         // 20261031 ZJH 参考图路径只取目录，没有参考图写破折号
@@ -729,7 +707,7 @@ void TemplatePage::rebuildSide() {
     }
     pLay->addLayout(pForm);  // 20261031 ZJH 表单摆进右栏
 
-    if (pE->eKind == TrainKind::Template || pE->eKind == TrainKind::BvSlot) {  // 20261031 ZJH 模板类或 BV 粗定位：告警、参数、建模参数、回测、版本
+    if (pE->eKind == TrainKind::Template) {  // 20261102 ZJH 模板类：告警、参数、建模参数、回测、版本
         // ---- 20261026 ZJH P2-t3（D-o）：告警带建议 ----
         for (const QString& strWarn : m_pCtl->warnings()) {
             QLabel* pWarn = valueLabel(strWarn, m_pSide);                      // 20261031 ZJH 一条告警一行
@@ -921,23 +899,6 @@ void TemplatePage::rebuildSide() {
             pLay->addLayout(pRow);      // 20261031 ZJH 这一行摆进右栏
             ++m_nVersionRows;           // 20261031 ZJH 版本行数加一（用例读）
         }
-        // ---- 对位模板：按品种分开 / 拷给其他品种 ----
-        // 20261011 ZJH Q3-T6：现场改模板（生产精简态）不露——结构性操作同增删模板，回调机页做
-        if (pE->eKind == TrainKind::BvSlot && !m_bProduction) {
-            if (pE->nProduct < 0 && !m_pCtl->productNames().isEmpty()) {  // 20261031 ZJH 还没分品种、且有品种可分
-                auto* pBtn = new QPushButton(tr("按品种分开"), m_pSide);       // 20261031 ZJH 「按品种分开」按钮
-                pBtn->setToolTip(tr("每个品种各一份现在这套模板；之后产线按当前品种取模板"));       // 20261031 ZJH 悬停说分开之后怎么取模板
-                pBtn->setEnabled(!bBusy);  // 20261031 ZJH 忙时灰
-                connect(pBtn, &QPushButton::clicked, this, [this] { m_pCtl->splitByProduct(); });  // 20261031 ZJH 点了让控制器每个品种拷一份
-                pLay->addWidget(pBtn);     // 20261031 ZJH 摆进右栏
-            } else if (pE->nProduct >= 0) {  // 20261031 ZJH 已经按品种分开
-                auto* pBtn = new QPushButton(tr("拷给其他品种"), m_pSide);  // 20261031 ZJH 「拷给其他品种」按钮
-                pBtn->setToolTip(tr("把这个品种的整套模板拷给其他品种（同 PLC 的 FPCP）"));  // 20261031 ZJH 悬停说拷的是什么
-                pBtn->setEnabled(!bBusy);  // 20261031 ZJH 忙时灰
-                connect(pBtn, &QPushButton::clicked, this, [this] { m_pCtl->copyToProducts(); });  // 20261031 ZJH 点了让控制器整套拷过去
-                pLay->addWidget(pBtn);     // 20261031 ZJH 摆进右栏
-            }
-        }
     } else if (pE->eKind == TrainKind::Counter) {  // 20261031 ZJH 训练集类条目
         // ---- 训练集：计数器按钮 + 存图 ----
         pLay->addWidget(sectionLabel(tr("训练集"), m_pSide));
@@ -1111,7 +1072,7 @@ QString TemplatePage::roiShapeOf() const { return m_pCtl ? m_pCtl->currentRoiSha
 void TemplatePage::applyTool() {
     if (!m_pCtl) return;  // 20261031 ZJH 没有控制器：不动
     const TemplateEntry* pE = m_pCtl->current();  // 20261031 ZJH 选中的条目
-    const bool bModel = pE && (pE->eKind == TrainKind::Template || pE->eKind == TrainKind::BvSlot) && !m_pCtl->transferLocked();   // 20261011 ZJH Q2c-T10 变换锁：不编辑
+    const bool bModel = pE && pE->eKind == TrainKind::Template;   // 20261102 ZJH 只有模板类能图上编辑
     // 20261021 ZJH Q16b-P3：取样开着但条目换了 / 工具换了 / 忙了 / 没图了：先收掉取样
     if (m_bTouch && (!touchable() || !pE || pE->key() != m_strTouchKey)) endTouch();
     // 20261031 ZJH 不能编辑、忙、没图或页面藏着：图上编辑全收起
@@ -1386,11 +1347,11 @@ bool TemplatePage::toolButtonShown(TplTool eTool) const {
 // ============================================================================
 
 bool TemplatePage::touchable() const {
-    // 20261021 ZJH 有控制器、不忙、没被取图变换锁、有图、页面露着
-    if (!m_pCtl || m_pCtl->busy() || m_pCtl->transferLocked() || !m_pCtl->image().IsInitialized() || !isVisible()) return false;
+    // 20261102 ZJH 有控制器、不忙、有图、页面露着
+    if (!m_pCtl || m_pCtl->busy() || !m_pCtl->image().IsInitialized() || !isVisible()) return false;
     const TemplateEntry* pE = m_pCtl->current();   // 20261021 ZJH 选中的条目
     if (!pE || pE->eKind != TrainKind::Template || m_pCtl->tool() != TplTool::Box) return false;   // 20261021 ZJH 模板类条目、工具是模型框
-    // 20261021 ZJH 三个匹配（BV 粗定位不做，设计 §0）；框是 rect1 的 modelRoi
+    // 20261102 ZJH 三个匹配；框是 rect1 的 modelRoi
     if (!vision::touch::touchTraits(vision::touch::touchToolOf(pE->strToolType)).bModelBox) return false;
     return m_pCtl->currentKeys().strRoiKey == QStringLiteral("modelRoi") && roiShapeOf() == QStringLiteral("rect1");  // 20261031 ZJH 键是「modelRoi」且框形状是 rect1 才可取样
 }

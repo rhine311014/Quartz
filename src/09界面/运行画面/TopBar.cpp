@@ -330,12 +330,6 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     setTextIcon(m_pBtnDevice, icons::kDevice);   // 20261028 ZJH P3-c
     m_pBtnDevice->setToolTip(tr("相机：实时画面、曝光 / 增益 / 图幅；工位：每个工位用哪台相机、怎么触发"));  // 20261031 ZJH 悬停说明设备页能做什么
     connect(m_pBtnDevice, &QPushButton::clicked, this, &TopBar::deviceClicked);  // 20261031 ZJH 点了报「设备」
-    // 20261005 ZJH BV 对位 P1-6a：「对位」——BV 工位与平台、PLC 形态、品种补偿与精度、标定结果、导入 BV 配置、起停对位引擎。
-    // 同属调机入口，摆在「设备」之后
-    m_pBtnAlign = new QPushButton(tr("对位"), this);                                                        // 20261005 ZJH 按钮
-    setTextIcon(m_pBtnAlign, icons::kAlign);   // 20261028 ZJH P3-c
-    m_pBtnAlign->setToolTip(tr("BetterVision 对位：工位与平台、PLC 形态、品种补偿与精度、标定结果、导入 BV 配置、起停对位"));   // 20261005 ZJH 提示
-    connect(m_pBtnAlign, &QPushButton::clicked, this, &TopBar::alignClicked);                               // 20261005 ZJH 点了就喊
 
     m_pBtnNodeSetup = new QPushButton(tr("模板设置"), this);  // 20261031 ZJH 「模板设置」按钮
     setTextIcon(m_pBtnNodeSetup, icons::kTemplate);   // 20261028 ZJH P3-c
@@ -404,7 +398,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     makeIconOnly(m_pBtnExit, icons::kExit, tr("退出"), IconTone::Ng);   // 20261028 ZJH P3-c（审核 V9）：退出只留图标、红色（危险）
 
     // 20261028 ZJH P3-c（设计 §3）：右半边按新分组一次摆完——产线控制贴着模式组，弹簧之后是报警、入口、用户与系统。
-    // 调机态页面入口按原型 A 的次序：工作台、模板制作、设备、对位、标定、界面（编辑流程与「模板设置」各在自己那一态才露面）
+    // 调机态页面入口按原型 A 的次序：工作台、模板制作、设备、标定、界面（编辑流程与「模板设置」各在自己那一态才露面；20261102 ZJH 删 BV：去掉「对位」）
     for (QWidget* pW : {static_cast<QWidget*>(m_pBtnRun), static_cast<QWidget*>(m_pBtnSingle), static_cast<QWidget*>(m_pRunChip),
                         static_cast<QWidget*>(m_pBtnViewMode), static_cast<QWidget*>(m_pBtnNextFrame)})
         pLayout->addWidget(pW, 0, Qt::AlignVCenter);                         // 20261028 ZJH 依次摆进顶栏、竖直居中
@@ -412,18 +406,18 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     pLayout->addWidget(m_pAlarmChip, 0, Qt::AlignVCenter);                   // 20261028 ZJH 报警徽标贴弹簧右边（最醒目）
     pLayout->addWidget(makeTopBarSeparator(this), 0, Qt::AlignVCenter);      // 20261028 ZJH 竖线：报警与页面入口分开
     pLayout->addWidget(m_pBtnEditFlow, 0, Qt::AlignVCenter);                 // 20261028 ZJH 「编辑流程」入口（调机态才露）
-    m_pPageGroup = new QWidget(this);                                        // 20261028 ZJH 六个页面入口无缝并成一组（原型 A）
+    m_pPageGroup = new QWidget(this);                                        // 20261102 ZJH 五个页面入口无缝并成一组（原型 A）
     m_pPageGroup->setObjectName(QStringLiteral("tbPageGroup"));             // 20261102 ZJH P4-5：样式表按它收窄组里按钮的左右内边距（窄了也带字）
-    auto* pPageLayout = new QHBoxLayout(m_pPageGroup);                       // 20261028 ZJH 六个入口横排
+    auto* pPageLayout = new QHBoxLayout(m_pPageGroup);                       // 20261102 ZJH 五个入口横排
     pPageLayout->setContentsMargins(0, 0, 0, 0);                             // 20261028 ZJH 不留边
     pPageLayout->setSpacing(0);   // 20261028 ZJH 间距 0（无缝并成一组）
-    for (QPushButton* pB : {m_pBtnPageWork, m_pBtnPageTpl, m_pBtnDevice, m_pBtnAlign, m_pBtnCalib, m_pBtnUiEdit}) pPageLayout->addWidget(pB);   // 20261028 ZJH 依次摆：工作台、模板制作、设备、对位、标定、界面
+    for (QPushButton* pB : {m_pBtnPageWork, m_pBtnPageTpl, m_pBtnDevice, m_pBtnCalib, m_pBtnUiEdit}) pPageLayout->addWidget(pB);   // 20261102 ZJH 依次摆：工作台、模板制作、设备、标定、界面
     pLayout->addWidget(m_pPageGroup, 0, Qt::AlignVCenter);                 // 20261028 ZJH 整组摆进顶栏
     pLayout->addWidget(m_pBtnNodeSetup, 0, Qt::AlignVCenter);              // 20261028 ZJH 生产态的「模板设置」单独一颗
-    // 20261028 ZJH P3-c：界面 / 设备 / 对位也显示「当前在这一页」（原来只有工作台 / 模板制作两段会按下）。可按下，但点了以后
-    // 按下态一律以 RunWindow 报回来的当前页为准（它可能因权限不切）——见下面三个 connect 后面的 refreshPageChecks
-    for (QPushButton* pB : {m_pBtnUiEdit, m_pBtnDevice, m_pBtnAlign}) pB->setCheckable(true);
-    for (QPushButton* pB : {m_pBtnUiEdit, m_pBtnDevice, m_pBtnAlign}) connect(pB, &QPushButton::clicked, this, [this] { refreshPageChecks(); });   // 20261028 ZJH 点了以后按 RunWindow 报回的当前页重拨按下态
+    // 20261102 ZJH P3-c：界面 / 设备也显示「当前在这一页」（原来只有工作台 / 模板制作两段会按下）。可按下，但点了以后
+    // 按下态一律以 RunWindow 报回来的当前页为准（它可能因权限不切）——见下面两个 connect 后面的 refreshPageChecks
+    for (QPushButton* pB : {m_pBtnUiEdit, m_pBtnDevice}) pB->setCheckable(true);
+    for (QPushButton* pB : {m_pBtnUiEdit, m_pBtnDevice}) connect(pB, &QPushButton::clicked, this, [this] { refreshPageChecks(); });   // 20261028 ZJH 点了以后按 RunWindow 报回的当前页重拨按下态
     syncSegments();   // 20261028 ZJH 按露面的按钮排首 / 中 / 尾
     pLayout->addWidget(makeTopBarSeparator(this), 0, Qt::AlignVCenter);    // 20261028 ZJH 竖线：页面入口与用户系统组分开
     pLayout->addWidget(m_pUserChip, 0, Qt::AlignVCenter);                  // 20261028 ZJH 当前用户 chip
@@ -453,7 +447,7 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     // 2 级 = 调机态页面入口与「编辑流程」「模板设置」只缩短字（太长的加省略号），不收成只有图标（原来 1 级就收成图标）
     for (QPushButton* pB : {m_pBtnRunMode, m_pBtnSetupMode, m_pBtnSingle, m_pBtnNextFrame, m_pBtnNewSolution})  // 20261031 ZJH 字样固定的带字按钮
         addCollapsible(pB, 1, false);   // 20261102 ZJH 第 1 级：只留图标
-    for (QPushButton* pB : {m_pBtnPageWork, m_pBtnPageTpl, m_pBtnDevice, m_pBtnAlign, m_pBtnCalib, m_pBtnUiEdit, m_pBtnEditFlow, m_pBtnNodeSetup})
+    for (QPushButton* pB : {m_pBtnPageWork, m_pBtnPageTpl, m_pBtnDevice, m_pBtnCalib, m_pBtnUiEdit, m_pBtnEditFlow, m_pBtnNodeSetup})
         addCollapsible(pB, 2, true);    // 20261102 ZJH 第 2 级：缩短字、留字
 }
 
@@ -1024,8 +1018,8 @@ void TopBar::setSetupPage(int nPage) {
 // 20261028 ZJH 页面入口的按下态按当前页号重拨（程序化同步，不发信号）
 void TopBar::refreshPageChecks() {
     if (!m_pBtnPageWork || !m_pBtnPageTpl) return;   // 20261028 ZJH 构造期还没建好
-    // 20261028 ZJH 页号 → 入口（RunWindow::setSetupPage 的编号：0 工作台、1 模板制作、4 界面设计、6 设备、7 对位）
-    const QList<QPair<QPushButton*, int>> lst = {{m_pBtnPageWork, 0}, {m_pBtnPageTpl, 1}, {m_pBtnUiEdit, 4}, {m_pBtnDevice, 6}, {m_pBtnAlign, 7}};
+    // 20261102 ZJH 页号 → 入口（RunWindow::setSetupPage 的编号：0 工作台、1 模板制作、4 界面设计、6 设备）
+    const QList<QPair<QPushButton*, int>> lst = {{m_pBtnPageWork, 0}, {m_pBtnPageTpl, 1}, {m_pBtnUiEdit, 4}, {m_pBtnDevice, 6}};
     for (const auto& pr : lst) {                     // 20261028 ZJH 逐个入口
         const QSignalBlocker block(pr.first);                      // 20261028 ZJH 程序化同步不发信号
         pr.first->setChecked(m_nSetupPage == pr.second);           // 20261028 ZJH 是当前页才按下
@@ -1038,7 +1032,7 @@ void TopBar::refreshPageChecks() {
 void TopBar::syncSegments() {
     if (!m_pPageGroup) return;   // 20261028 ZJH 构造期还没建好：不动
     QList<QPushButton*> lstShown;   // 20261028 ZJH 露面的按钮（按摆放次序）
-    for (QPushButton* pB : {m_pBtnPageWork, m_pBtnPageTpl, m_pBtnDevice, m_pBtnAlign, m_pBtnCalib, m_pBtnUiEdit})   // 20261028 ZJH 六个页面入口
+    for (QPushButton* pB : {m_pBtnPageWork, m_pBtnPageTpl, m_pBtnDevice, m_pBtnCalib, m_pBtnUiEdit})   // 20261102 ZJH 五个页面入口
         if (pB && !pB->isHidden()) lstShown << pB;                 // 20261028 ZJH 用 isHidden（自己藏没藏），窗口没显示前 isVisible 一律假
     for (int i = 0; i < lstShown.size(); ++i) {                    // 20261028 ZJH 逐个排位置
         // 20261028 ZJH 只有一颗 = 独；否则第一颗 = 首、最后一颗 = 尾、其余 = 中
@@ -1085,11 +1079,10 @@ void TopBar::setEditEntriesVisible(bool bVisible) {
     m_pBtnUiEdit->setVisible(bVisible);   // 20260914 ZJH 改界面也是调机行为，生产态误触会把操作员正看着的画面拆掉
     m_pBtnCalib->setVisible(bVisible);    // 20260915 ZJH M5-T2：标定同理
     m_pBtnDevice->setVisible(bVisible);   // 20260929 ZJH M9 C4b：设备同理（改相机参数是调机行为）
-    m_pBtnAlign->setVisible(bVisible);    // 20261005 ZJH BV 对位 P1-6a：对位同理（改对位参数是调机行为）
     m_bSetupMode = bVisible;              // 20261011 ZJH Q2c-T9：调机态才有「工作台 | 模板制作」
     syncSetupPageButtons();               // 20261031 ZJH 重算子页两段与「模板设置」
     syncUndoVisible();                    // 20261025 ZJH P2-b：「↶ / ↷」只在调机态
-    syncSegments();                       // 20261028 ZJH P3-c：界面 / 标定 / 设备 / 对位跟着显隐，分段首尾重排
+    syncSegments();                       // 20261102 ZJH 界面 / 标定 / 设备跟着显隐，分段首尾重排
     // 20260922 ZJH 配方管理同理，而且更硬：增删配方不可逆——误删一份配方，那个型号要重新调机。
     // 可见性的第二个条件（方案库非空）在 setRecipes 里才确定，两处共用 syncRecipeManageVisible
     m_bEditEntriesVisible = bVisible;

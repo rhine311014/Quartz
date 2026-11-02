@@ -242,7 +242,7 @@ bool LineControlService::start(const LineControlConfig& cfg, QString* pErr) {
     }
     // 20261015 ZJH ③ 起通道（连不上 PLC 不算失败：后上电是常态，控制块按拍重试；从站监听失败才算）
     if (!pPool->startAll(&strErr)) return fail(pErr, QCoreApplication::translate("LineControlService", "产线控制的通道起不来：%1").arg(strErr));
-    auto pIo = std::make_unique<BvChannelWordIo>(cfg.channel.strName);  // 20261031 ZJH 字读写适配器，控制块经它读写寄存器
+    auto pIo = std::make_unique<ChannelWordIo>(cfg.channel.strName);  // 20261031 ZJH 字读写适配器，控制块经它读写寄存器
     pIo->bind(pCh);  // 20261031 ZJH 适配器绑到这条通道
     // 20261015 ZJH ④ 控制块：命令投回界面线程交给运行时。轮询线程上只投递、不碰运行时（Q13a 评审 A-M12：QPointer 不防跨线程析构）——
     // 投到本服务（界面线程的对象；轮询线程由 stop() 先收掉，本服务析构时它早已不在），到了界面线程再判运行时还在不在。

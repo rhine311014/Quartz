@@ -70,7 +70,7 @@ Solution statusSolution() {
 
 // 20261011 ZJH 按节点找一条清单条目 / 一行状态（没有就停：不能对空取值）
 TemplateEntry entryOf(const Solution& sol, const QString& strNode) {
-    const TemplateEntryList lst = templateEntries(sol, statusReg(), -1);
+    const TemplateEntryList lst = templateEntries(sol, statusReg());
     const auto it = std::find_if(lst.vecEntries.cbegin(), lst.vecEntries.cend(), [&](const TemplateEntry& e) { return e.strNode == strNode; });
     REQUIRE_MESSAGE(it != lst.vecEntries.cend(), "清单里没有 " << strNode.toStdString());
     return *it;
@@ -120,7 +120,7 @@ TEST_CASE("Q3-T2 模板状态行：线上版本 vN / 没登记 / 没训练 / 版
     QJsonObject stopped{{QStringLiteral("pass"), false}, {QStringLiteral("stopped"), true}, {QStringLiteral("summary"), QString()},
                         {QStringLiteral("t"), static_cast<double>(QDateTime(QDate(2026, 10, 11), QTime(9, 5)).toMSecsSinceEpoch())}};
     REQUIRE_MESSAGE(store.setLastBacktest(eE.strStation, eE.fileKey(), eE.key(), stopped, &strErr), strErr.toStdString());
-    const QVector<TemplateStatusRow> rows = templateStatusRows(sol, statusReg(), tmp.path(), -1);
+    const QVector<TemplateStatusRow> rows = templateStatusRows(sol, statusReg(), tmp.path());
     CHECK(rows.size() == 5);   // 20261011 ZJH A / B / C / D / E；图像源、斑点不要训练
     const TemplateStatusRow a = rowOf(rows, QStringLiteral("A"));
     CHECK(a.nOnline == 1);
@@ -176,7 +176,7 @@ TEST_CASE("A1-6 审核 模板状态：清单文件名撞名时不把别的条目
     QString strErr;   // 20261029 ZJH 原因
     REQUIRE_MESSAGE(store.append(eA.strStation, eA.fileKey(), eA.key(), &v, &strErr), strErr.toStdString());
     // 20261029 ZJH 不带缓存
-    const QVector<TemplateStatusRow> rows = templateStatusRows(sol, statusReg(), tmp.path(), -1);
+    const QVector<TemplateStatusRow> rows = templateStatusRows(sol, statusReg(), tmp.path());
     CHECK(rowOf(rows, QStringLiteral("形状匹配 2")).strVersion == QStringLiteral("v1"));   // 20261029 ZJH A 照常 v1
     const TemplateStatusRow b = rowOf(rows, QStringLiteral("形状匹配_2"));                 // 20261029 ZJH B 那一行
     CHECK(b.nOnline == 0);                                     // 20261029 ZJH 不冒认 A 的 v1（修前 1）
@@ -190,7 +190,7 @@ TEST_CASE("A1-6 审核 模板状态：清单文件名撞名时不把别的条目
         REQUIRE(fAge.setFileTime(QDateTime::currentDateTimeUtc().addSecs(-120), QFileDevice::FileModificationTime));   // 20261029 ZJH 两分钟前：缓存信得过
     }
     TemplateManifestCache cache;   // 20261029 ZJH 清单缓存
-    const TemplateStatusSnapshot snap = templateStatusSnapshot(sol, statusReg(), tmp.path(), -1);   // 20261029 ZJH 快照
+    const TemplateStatusSnapshot snap = templateStatusSnapshot(sol, statusReg(), tmp.path());   // 20261029 ZJH 快照
     // 20261029 ZJH 读两轮：第一轮 A 读进缓存后 B 紧接着读同一路径（修前命中 A 的结果），第二轮全走命中
     for (int nRound = 0; nRound < 2; ++nRound) {
         INFO("第 ", nRound + 1, " 轮");   // 20261029 ZJH 失败时点名哪一轮
@@ -204,10 +204,10 @@ TEST_CASE("A1-6 审核 模板状态：清单文件名撞名时不把别的条目
 // 20261023 ZJH P2-f1 向导第 3 步问的「这个节点训过没有」：与模板状态同一判法；不是要训练的节点、找不到的节点不拦
 TEST_CASE("P2-f1 isNodeTrained: trained / untrained like the template page; a node that needs no training or is not found never blocks") {
     const Solution sol = statusSolution();
-    CHECK(isNodeTrained(sol, statusReg(), QStringLiteral("工位1"), QStringLiteral("A"), -1, QString()));         // 20261023 ZJH 有参考图
-    CHECK_FALSE(isNodeTrained(sol, statusReg(), QStringLiteral("工位1"), QStringLiteral("B"), -1, QString()));   // 20261023 ZJH 没训
-    CHECK(isNodeTrained(sol, statusReg(), QStringLiteral("工位1"), QStringLiteral("斑点"), -1, QString()));      // 20261023 ZJH 不要训练的节点
-    CHECK(isNodeTrained(sol, statusReg(), QStringLiteral("别的工位"), QStringLiteral("B"), -1, QString()));      // 20261023 ZJH 工位不在：不拦
+    CHECK(isNodeTrained(sol, statusReg(), QStringLiteral("工位1"), QStringLiteral("A"), QString()));         // 20261023 ZJH 有参考图
+    CHECK_FALSE(isNodeTrained(sol, statusReg(), QStringLiteral("工位1"), QStringLiteral("B"), QString()));   // 20261023 ZJH 没训
+    CHECK(isNodeTrained(sol, statusReg(), QStringLiteral("工位1"), QStringLiteral("斑点"), QString()));      // 20261023 ZJH 不要训练的节点
+    CHECK(isNodeTrained(sol, statusReg(), QStringLiteral("别的工位"), QStringLiteral("B"), QString()));      // 20261023 ZJH 工位不在：不拦
 }
 
 // 20261102 ZJH P4-6（用户 11-01 现场走查第 7 条「轮廓匹配没训练就点启动，一开就连续 NG」）：开线前要报的「还没训练的模板类工具」——

@@ -23,7 +23,6 @@
 // 20260909 ZJH 生命周期与 FlowEditController 同款单例约定：main.cpp 持它一份（Task 6 接线），关闭 = 隐藏
 // （WA_DeleteOnClose 显式关掉），下次 open() 换目标节点重载。窗口隐藏期间 onFlushed 仍会被调用（记录流一直
 // 连着），但**不可见时不记帧**——记了就等于替一个用户看不见的窗口一直钉着一块相机池块。
-#include "BvTemplateEdit.h"    // 20261007 ZJH P2-5a 评审 M3：按品种 BV 节点的锁与提交闸（成员 unique_ptr 要完整类型）
 #include "ImageSetStats.h"     // 20260915 ZJH M3-T3：setImageSetStats 的 ItemStats（值类型进 QVector 要完整类型）
 #include "LocalFlowRunner.h"   // 20260909 ZJH 本地执行器（成员指针 + onLocalRunFinished 的 LocalRunResult 参数要完整类型）
 #include "NodeImageViews.h"   // 20260925 ZJH P3 复查 R10：currentImageViews 的返回类型
@@ -36,7 +35,6 @@
 #include <HalconCpp.h>
 #include <QMainWindow>
 #include <functional>   // 20260919 ZJH ApplyDraftFn
-#include <memory>       // 20261007 ZJH P2-5a 评审 M3：m_pBvEdit
 #include <QString>
 
 class QCloseEvent;      // 20261031 ZJH 前置声明，头文件里只用到指针
@@ -95,15 +93,11 @@ public:
     using ApplyDraftFn = std::function<bool(const QString& strStation, QString* pErr)>;
     void setApplyDraftFn(ApplyDraftFn fn) { m_fnApplyDraft = std::move(fn); }  // 20261031 ZJH 存下一键应用草稿的回调
 
-    // 20261007 ZJH BV 对位复刻 P2-5a 评审 M3：组合根注入按品种编辑模板的钩子（与编辑器同一份）。按品种的 BV 粗定位节点在本窗口里：
-    // 模板级键、品种模板、训练 / 掩模只读（本窗口没有 R-119 取图变换、也不知道缓冲属于哪个品种的哪一份）并就地提示去主界面「BV 模板」条改；
-    // 节点级键（兼容开关、取图变换……）照常改、同样过提交闸（插件同一套跨键规则）；「撤回」不碰这几类键。不注入 = 只锁品种模板与记账键
-    void setBvTemplateHooks(BvTemplateHooks hooks);
     // 20261025 ZJH P2-b4c：接方案会话的撤销栈。fnRecording 真（调机态）时开窗到关窗登记成一步（「确定」「取消」「关闭」都在关窗时收）；
     // 开着时会话的闸拒撤（窗口里还有「取消」退参数）。同一个会话只挂一次闸
     void setUndoSession(UndoSession* pSession, std::function<bool()> fnRecording);
     bool undoStepOpen() const { return m_bUndoOpen; }   // 20261025 ZJH 用例读：这一次开窗正在算一步
-    ~NodeSetupWindow() override;   // 20261007 ZJH 评审 m8 同款：析构先清交给子部件的、捕获本对象的钩子
+    ~NodeSetupWindow() override;   // 20261102 ZJH 析构先清交给子部件的、捕获本对象的钩子（试跑值、判定页 / 区域页写参）
 
     // 20260909 ZJH 窗口此刻的工作图（只读快照，可能是一张**未初始化**的 HImage = 还没有工作图）。
     // 与 FlowEditController::previewFrame() 同款的只读访问器：本切片的一次性界面驱动程序用它断言"本地试跑之后
@@ -319,10 +313,6 @@ private:
     TrialDryRunFn    m_fnTrialDryRun;             // 20260927 ZJH ③ P3：试跑校验件的取法；空 = 不注入（试跑照旧不碰通信）
 
     ApplyDraftFn m_fnApplyDraft;   // 20260919 ZJH 空 = 撞上「尚未应用到运行」时照旧只拒绝
-    std::unique_ptr<BvTemplateEditor> m_pBvEdit;   // 20261007 ZJH P2-5a 评审 M3：按品种 BV 节点的锁与提交闸（逻辑层，不持界面状态）
-    QString bvLockReason(const QString& strStation, const QString& strNode, const QString& strKey) const;   // 20261007 ZJH 本窗口里这个键锁不锁（空 = 不锁）
-    // 20261007 ZJH P2-5a 复审 Minor 9：判定页 / 区域页写当前节点的一个键前过的闸（锁 + 插件同一套跨键规则）；空 = 放行
-    QString bvWriteDenied(const QString& strKey, const QVariant& value) const;
     QString m_strStation;   // 当前目标工位……
     QString m_strNode;      // …………与节点；两者空 = 还没 open 过
     // 20260922 ZJH **开窗那一刻这个节点的参数快照**（用户 09-22：「参数调整要实时生效，

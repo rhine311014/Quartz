@@ -84,7 +84,7 @@ TEST_CASE("P2-t2 template effect: not evaluated draws nothing, a failed run says
     CHECK(e1.bShown);
     CHECK_FALSE(e1.bRan);
     CHECK(e1.strVerdict.contains(QStringLiteral("尚未训练")));
-    // 20261026 ZJH 没有角度窗（BV 区域方式）：不画蓝带
+    // 20261102 ZJH 没有角度窗：不画蓝带
     const double dNaN = std::numeric_limits<double>::quiet_NaN();
     CHECK_FALSE(templateEffectOf(ranEval(0.9, 0.5, 1.0, 1, 0), 0.5, dNaN, dNaN, 2, QJsonObject()).bHasBand);
     // 20261026 ZJH 角度缺省 NaN（工具没给）：没有针

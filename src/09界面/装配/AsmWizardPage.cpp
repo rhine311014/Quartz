@@ -2360,9 +2360,9 @@ QString AsmWizardPage::positionStationOf(const assembly::AsmPosition& p) const {
 QVector<assembly::AsmPosition> AsmWizardPage::untrainedCalibSources(const assembly::AssemblyDef& def) const {
     if (!m_hooks.fnMarkTrained) return {};   // 20261023 ZJH P2-f1 没接上训没训的问法：不核（同原来的门），交回空
     // 20261023 ZJH 按标定同一套来源规则逐个问组合根；交回没训的来源位置
-    return assembly::asmCalibUntrainedSources(def, [this, &def](const assembly::AsmPosition& p) {
-        // 20261023 ZJH 位置工位 + Mark 节点、按这个装配工位的当前品种（评审 A-1：走位下发的就是它）训过没有
-        return m_hooks.fnMarkTrained(positionStationOf(p), p.strMarkNode, def.nProduct);
+    return assembly::asmCalibUntrainedSources(def, [this](const assembly::AsmPosition& p) {
+        // 20261023 ZJH 位置工位 + Mark 节点训过没有（20261102 ZJH 删 BV：不再按这个装配工位的当前品种问）
+        return m_hooks.fnMarkTrained(positionStationOf(p), p.strMarkNode);
     });
 }
 

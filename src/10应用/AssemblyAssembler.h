@@ -2,9 +2,9 @@
 // 20261010 ZJH Q1-11 装配工位的组合根接线（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §2、§7）。
 // 每个装配工位：校验定义与主干 → 建运行时（引擎变量、标定）→ 接位置端口、运动输出（仿真平台 + 虚拟场景 / PLC 寄存器）、触发中枢、PLC 命令字轮询
 // → 运行器挂两个追踪钩子 → 运行时进目录（内置工步按工位名取）。
-// 顺序（与 AlignAssembler 同法）：prepare（SolutionAssembler::build 之前：虚拟场景画参考图与首帧、补真标定）→ SolutionAssembler::build →
+// 顺序（20261102 ZJH 原写「与 AlignAssembler 同法」，对位接线已随删 BV 删除）：prepare（SolutionAssembler::build 之前：虚拟场景画参考图与首帧、补真标定）→ SolutionAssembler::build →
 // build（取运行器与通信通道）→ SolutionAssembler::startAll → start（起 PLC 轮询）。拆工位之前（装配器的钩子）先停轮询、中止在跑的动作、等它收尾
-#include "AlignAssembler.h"         // BvChannelWordIo（通信通道 → 字读写）
+#include "ChannelWordIo.h"          // 20261102 ZJH 决定 U2 删 BV：ChannelWordIo（通信通道 → 字读写；原 AlignAssembler.h 里的 BvChannelWordIo）
 #include "AsmIoListener.h"         // 20261018 ZJH Q13e-T4 数字 I/O 触发
 #include "AsmPlcPoller.h"
 #include "AsmRobotListener.h"      // 20261012 ZJH Q9a-T4 机器人请求
@@ -85,8 +85,8 @@ private:
         std::unique_ptr<assembly::AsmTriggerHub>    pHub;         // 触发中枢
         std::shared_ptr<assembly::AsmSimStage>      pSim;         // 仿真平台
         std::shared_ptr<assembly::AsmSceneRenderer> pScene;       // 虚拟场景
-        std::unique_ptr<BvChannelWordIo>            pMotionIo;    // PLC 运动输出的字读写（20261014 ZJH Q11a 周期交换也用它）
-        std::unique_ptr<BvChannelWordIo>            pPlcIo;       // PLC 命令字的字读写
+        std::unique_ptr<ChannelWordIo>              pMotionIo;    // PLC 运动输出的字读写（20261014 ZJH Q11a 周期交换也用它）
+        std::unique_ptr<ChannelWordIo>              pPlcIo;       // PLC 命令字的字读写
         std::unique_ptr<assembly::AsmPlcPoller>     pPoller;      // PLC 命令字轮询
         std::unique_ptr<TextLineIo>                 pRobotIo;     // 20261012 ZJH Q9a-T3 机械手运动输出的文本行读写
         std::unique_ptr<TextLineIo>                 pReqIo;       // 20261012 ZJH Q9a-T4 机器人请求的文本行读写

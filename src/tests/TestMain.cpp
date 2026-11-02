@@ -45,11 +45,7 @@ static int runCrashChild(int argc, char** argv) {
     return 99;   // 20260902 ZJH 不该到这里
 }
 
-// 20261007 ZJH P2-5a 评审修正：界面冒烟子进程入口（TestBvTemplateUi.cpp）。--ui-child <场景> <根目录>：造 QApplication（offscreen）驱动真编辑器，
-// 结论打到标准输出、std::_Exit 退出；同 --crash-child 一样在 doctest 之前拦下
-int runUiChild(int argc, char** argv);
-// 20261007 ZJH P2-5b：对位界面冒烟子进程入口（TestAlignUi.cpp）。--align-ui-child <场景> <根目录>：就地手动选点提示条、虚拟对象示教页、μm 显示、导入勾选
-int runAlignUiChild(int argc, char** argv);
+// 20261102 ZJH 决定 U2 删 BV：原来的对位界面冒烟子进程入口（--align-ui-child，TestAlignUi.cpp）随对位页删除
 // 20261010 ZJH Q1-13：装配界面冒烟子进程入口（TestAsmUi.cpp）。--asm-ui-child <场景> <根目录>：阶段板、工步追踪、主干锁定
 int runAsmUiChild(int argc, char** argv);
 // 20261011 ZJH Q2b：检测工位 MERLIC 两栏编辑的界面子进程入口（TestToolFlowUi.cpp）。--toolflow-ui-child <场景> <根目录>：编辑器写入口、工具流程、工作区、版面
@@ -66,8 +62,6 @@ int main(int argc, char** argv) {
     //（10-26 实测强制节能调度 + 小核争用时 inspector 场景从 14 s 拖到 47 s，场景里 3 s 的等待门槛随时会被吃掉）
     quartz::foundation::applyStartupPowerThrottling();
     if (argc >= 4 && std::strcmp(argv[1], "--crash-child") == 0) return runCrashChild(argc, argv);
-    if (argc >= 4 && std::strcmp(argv[1], "--ui-child") == 0) return runUiChild(argc, argv);   // 20261007 ZJH 界面冒烟子进程（不进 doctest）
-    if (argc >= 4 && std::strcmp(argv[1], "--align-ui-child") == 0) return runAlignUiChild(argc, argv);   // 20261007 ZJH P2-5b 对位界面冒烟子进程
     if (argc >= 4 && std::strcmp(argv[1], "--asm-ui-child") == 0) return runAsmUiChild(argc, argv);       // 20261010 ZJH Q1-13 装配界面冒烟子进程
     if (argc >= 4 && std::strcmp(argv[1], "--toolflow-ui-child") == 0) return runToolFlowUiChild(argc, argv);   // 20261011 ZJH Q2b 检测工位两栏编辑子进程
     if (argc >= 4 && std::strcmp(argv[1], "--uidesign-ui-child") == 0) return runUiDesignUiChild(argc, argv);   // 20261019 ZJH Q14a 设计器界面子进程

@@ -1,12 +1,9 @@
 // 20261011 ZJH Q2c-T8：模板制作页控制器的用例（设计 §5–§7）。真方案 + 真注册表 + 临时 recipes 目录 + 假评估器（作业线程上按
 // 「是不是候选（参考图带版本标签）× 是不是样本（灰度 100）」给分，能切成「候选在样本上找不到」）。
 // 钉：缺省图像来源、换图评估、草稿与状态字、训练通过（一批写、v1 原有 + v2、审计一条、候选文件留着）、训练不过（参数不动、候选删光、
-// 记最近一次回测、审计、草稿留着）、撤回（回到那一版、不新增版本；文件被改拒绝）、查找期参数、权限、忙时拒、多模板增删、BV 分品种与拷贝。
+// 记最近一次回测、审计、草稿留着）、撤回（回到那一版、不新增版本；文件被改拒绝）、查找期参数、权限、忙时拒、多模板增删。
+// 20261102 ZJH U2 删 BV：BV 分品种与拷贝、取图变换只读的用例随功能一起删了。
 #include <doctest/doctest.h>
-#include "AsmTrunk.h"
-#include "AssemblyDef.h"
-#include "BvTemplateEdit.h"
-#include "BvTemplateWiring.h"
 #include "Logger.h"
 #include "PluginHost.h"
 #include "Solution.h"
@@ -24,7 +21,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
-#include <QJsonArray>
+#include <QJsonArray>   // 20261102 ZJH 删 BV 时一并删掉了，自动参数那条（extra 里的数组）还要用
 #include <QJsonDocument>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -45,7 +42,6 @@
 using namespace quartz;
 using namespace quartz::vision;
 using namespace quartz::ui;
-using namespace quartz::assembly;
 using namespace HalconCpp;
 
 namespace {
@@ -72,7 +68,7 @@ struct FakeScript {
     std::atomic_bool bCandFailOnSamples{false};    // 候选在样本上找不到（退步）
     std::atomic_int  nSleepMs{0};                  // 每次评估睡多久（拉长作业，测忙时拒）
     std::atomic_bool bThrow{false};                // 20261011 ZJH Q2c 评审 F5：评估时抛异常（插件训练炸了）
-    std::atomic_bool bCandNaNOnSamples{false};     // 20261011 ZJH Q2c 评审 F12：候选在样本上给 NaN 分（BV 找不到时就是 NaN）
+    std::atomic_bool bCandNaNOnSamples{false};     // 20261102 ZJH Q2c 评审 F12：候选在样本上给 NaN 分（找不到时可能就是 NaN）
     std::atomic_bool bNarrowMiss{false};           // 20261102 ZJH 第 1 刀 A5：线上版本在查找范围里找不到、全角度才找到（件转到 −13.2°）
     std::atomic_int  nWideCalls{0};                // 20261102 ZJH 第 1 刀 A5：全角度评估被叫了几次
     QMutex           mutex;                        // 20261011 ZJH Q2c 评审 F6：护下面这张表（作业线程写、用例读）
@@ -427,63 +423,6 @@ TEST_CASE("Q2c-T8 控制器：多模板新增停用的空模板并选中，训�
     CHECK_FALSE(rig.pCtl->removeTemplate());   // 20261011 ZJH 只剩一份：拒绝
 }
 
-TEST_CASE("Q2c-T8 控制器：装配 Mark 按品种分开（每个品种一份），拷给其他品种（每个品种记一版）") {
-    QTemporaryDir tmp;
-    REQUIRE(tmp.isValid());
-    Solution sol = Solution::makeEmpty(QStringLiteral("对位控制器"));
-    sol.cameras.insert(QStringLiteral("相机1"), QJsonObject());
-    StationDef st;
-    st.strName = QStringLiteral("装配1");
-    AssemblyDef d;
-    d.lstProducts = QStringList{QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C")};
-    d.nProduct = 1;
-    storeAssemblyDef(&st, d);
-    sol.stations.push_back(st);
-    for (bool bTarget : {true, false}) {   // 20261011 ZJH 每个点要一个目标、一个对象位置
-        AsmPosition pos;
-        pos.strName = bTarget ? QStringLiteral("左目标") : QStringLiteral("左对象");
-        pos.strCamera = QStringLiteral("相机1");
-        pos.eRole = bTarget ? AsmRole::Target : AsmRole::Object;
-        pos.nPoint = 1;
-        d.vecPositions.push_back(pos);
-    }
-    AsmTableChange chg;
-    QString strErr;
-    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, &chg, &strErr), strErr.toStdString());
-    BvTemplateEditor ed(sol, ctlReg());
-    ed.setHooks(app::makeBvTemplateHooks(nullptr));
-    TemplatePageHooks h;
-    h.fnPermitEdit = []() { return true; };
-    h.fnUser = []() { return QStringLiteral("工程师甲"); };
-    const std::shared_ptr<FakeScript> pS = std::make_shared<FakeScript>();
-    h.fnMakeEvaluator = [pS]() { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<FakeEvaluator>(pS)); };
-    h.strRecipesDir = tmp.path();
-    h.pBv = &ed;
-    TemplatePageController ctl(sol, ctlReg(), h);
-    ctl.refresh();
-    REQUIRE(ctl.entries().vecEntries.size() == 2);   // 20261011 ZJH 左目标、左对象两个 Mark（都不分品种）
-    const TemplateEntry eFlat = ctl.entries().vecEntries[0];
-    REQUIRE(ctl.select(eFlat.key()));
-    // 20261011 ZJH 按品种分开：A / B / C 各一份（当前那套）
-    REQUIRE(ctl.splitByProduct());
-    const BvProductSets sets = ed.productSets(eFlat.strStation, QStringLiteral("Mark"));
-    CHECK(sets.size() == 3);
-    CHECK(ctl.entries().bHasProductDim);
-    CHECK(ctl.entries().nProduct == 1);   // 20261011 ZJH 跟产线当前品种 B
-    // 20261011 ZJH 选中的是品种 B 的模板 0；拷给其他品种
-    REQUIRE(ctl.current());
-    CHECK(ctl.current()->nProduct == 1);
-    REQUIRE(ctl.copyToProducts());
-    // 20261011 ZJH 品种 A 的模板 0 有了一版「从品种 B 拷贝」
-    ctl.setProduct(0);
-    REQUIRE(ctl.entries().vecEntries.size() == 2);
-    REQUIRE(ctl.select(ctl.entries().vecEntries[0].key()));
-    CHECK(ctl.current()->nProduct == 0);
-    const QVector<TplVersionRow> rows = ctl.versionRows();
-    REQUIRE(rows.size() == 1);
-    CHECK(rows[0].strNote.contains(QStringLiteral("拷贝")));
-}
-
 TEST_CASE("Q2c-T10 控制器：负区域进草稿「已改未训练」；训练通过写带标签的负区域；清空再训置空") {
     CtlRig rig;
     REQUIRE(rig.pCtl->select(rig.strKey));
@@ -512,61 +451,6 @@ TEST_CASE("Q2c-T10 控制器：负区域进草稿「已改未训练」；训练�
     REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
     CHECK(fnClutter().isEmpty());
     CHECK(rig.pCtl->onlineVersion() == 3);
-}
-
-TEST_CASE("Q2c-T10 控制器：开了取图变换的 BV Mark 只读——训练、撤回都拒，说明去工作台「BV 模板」条") {
-    QTemporaryDir tmp;
-    REQUIRE(tmp.isValid());
-    Solution sol = Solution::makeEmpty(QStringLiteral("对位变换"));
-    sol.cameras.insert(QStringLiteral("相机1"), QJsonObject());
-    StationDef st;
-    st.strName = QStringLiteral("装配1");
-    AssemblyDef d;
-    storeAssemblyDef(&st, d);
-    sol.stations.push_back(st);
-    for (bool bTarget : {true, false}) {   // 20261011 ZJH 一个点：目标、对象各一个位置
-        AsmPosition pos;
-        pos.strName = bTarget ? QStringLiteral("左目标") : QStringLiteral("左对象");
-        pos.strCamera = QStringLiteral("相机1");
-        pos.eRole = bTarget ? AsmRole::Target : AsmRole::Object;
-        pos.nPoint = 1;
-        d.vecPositions.push_back(pos);
-    }
-    AsmTableChange chg;
-    QString strErr;
-    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, &chg, &strErr), strErr.toStdString());
-    BvTemplateEditor ed(sol, ctlReg());
-    ed.setHooks(app::makeBvTemplateHooks(nullptr));
-    TemplatePageHooks h;
-    h.fnPermitEdit = []() { return true; };
-    const std::shared_ptr<FakeScript> pS = std::make_shared<FakeScript>();
-    h.fnMakeEvaluator = [pS]() { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<FakeEvaluator>(pS)); };
-    h.strRecipesDir = tmp.path();
-    h.pBv = &ed;
-    h.fnBvTransferActive = [](const QString&, const QString&) { return true; };   // 20261011 ZJH 装作节点开了旋转
-    TemplatePageController ctl(sol, ctlReg(), h);
-    QStringList lstMsg;   // 20261011 ZJH 控制器说的话
-    QObject::connect(&ctl, &TemplatePageController::message, [&lstMsg](const QString& s, int) { lstMsg << s; });
-    ctl.refresh();
-    REQUIRE_FALSE(ctl.entries().vecEntries.isEmpty());
-    REQUIRE(ctl.select(ctl.entries().vecEntries[0].key()));
-    CHECK(ctl.transferLocked());
-    CHECK(ctl.statusText().contains(QStringLiteral("取图变换")));
-    ctl.onRoiDrawn(ctlRoi(10, 10, 40, 40));
-    CHECK_FALSE(ctl.train());
-    CHECK_FALSE(ctl.busy());
-    REQUIRE_FALSE(lstMsg.isEmpty());
-    CHECK(lstMsg.last().contains(QStringLiteral("BV 模板")));
-    lstMsg.clear();
-    CHECK_FALSE(ctl.revertTo(1));
-    REQUIRE_FALSE(lstMsg.isEmpty());
-    CHECK(lstMsg.last().contains(QStringLiteral("BV 模板")));   // 20261011 ZJH 拒绝的原因是变换锁（不是「没有这一版」）
-    // 20261011 ZJH 没开变换：不锁
-    h.fnBvTransferActive = [](const QString&, const QString&) { return false; };
-    TemplatePageController ctl2(sol, ctlReg(), h);
-    ctl2.refresh();
-    REQUIRE(ctl2.select(ctl2.entries().vecEntries[0].key()));
-    CHECK_FALSE(ctl2.transferLocked());
 }
 
 TEST_CASE("Q2c 评审 F1 回测算完、结果还没派发时换型：结果作废——参数不动、不登记版本、不记最近一次回测、候选删光") {
@@ -675,7 +559,7 @@ TEST_CASE("Q2c 评审 F5 评估器抛异常：进程不崩，训练按没生效�
     REQUIRE(waitIdle(rig.pCtl.get()));
 }
 
-TEST_CASE("Q2c 评审 F12 分数是 NaN（BV 找不到）：按 0 分算，失败原因里不出现 nan") {
+TEST_CASE("Q2c 评审 F12 分数是 NaN（找不到）：按 0 分算，失败原因里不出现 nan") {
     CtlRig rig;
     REQUIRE(rig.pCtl->select(rig.strKey));
     REQUIRE(waitIdle(rig.pCtl.get()));
@@ -738,56 +622,6 @@ TEST_CASE("Q2c 评审 F14 版本与审计记的是点「训练」的人，不是
     CHECK(rows[0].strUser == QStringLiteral("工程师甲"));
     CHECK(rows[1].strUser == QStringLiteral("工程师甲"));
 }
-
-namespace {
-// 20261011 ZJH Q2c 评审：装配 Mark 一套（同「按品种分开 / 拷给其他品种」那条用例）；顶层参考图写好（模板是训练过的）
-struct BvCtlRig {
-    QTemporaryDir tmp;
-    Solution sol = Solution::makeEmpty(QStringLiteral("对位修正"));
-    std::unique_ptr<BvTemplateEditor> pEd;
-    std::unique_ptr<TemplatePageController> pCtl;
-    TemplateEntry eFlat;   // 左目标那个 Mark（不分品种）
-    explicit BvCtlRig(bool bHooks = true) {
-        REQUIRE(tmp.isValid());
-        sol.cameras.insert(QStringLiteral("相机1"), QJsonObject());
-        StationDef st;
-        st.strName = QStringLiteral("装配1");
-        AssemblyDef d;
-        d.lstProducts = QStringList{QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C")};
-        d.nProduct = 1;
-        storeAssemblyDef(&st, d);
-        sol.stations.push_back(st);
-        for (bool bTarget : {true, false}) {
-            AsmPosition pos;
-            pos.strName = bTarget ? QStringLiteral("左目标") : QStringLiteral("左对象");
-            pos.strCamera = QStringLiteral("相机1");
-            pos.eRole = bTarget ? AsmRole::Target : AsmRole::Object;
-            pos.nPoint = 1;
-            d.vecPositions.push_back(pos);
-        }
-        AsmTableChange chg;
-        QString strErr;
-        REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, &chg, &strErr), strErr.toStdString());
-        pEd = std::make_unique<BvTemplateEditor>(sol, ctlReg());
-        if (bHooks) pEd->setHooks(app::makeBvTemplateHooks(nullptr));
-        TemplatePageHooks h;
-        h.fnPermitEdit = []() { return true; };
-        const std::shared_ptr<FakeScript> pS = std::make_shared<FakeScript>();
-        h.fnMakeEvaluator = [pS]() { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<FakeEvaluator>(pS)); };
-        h.strRecipesDir = tmp.path();
-        h.pBv = pEd.get();
-        pCtl = std::make_unique<TemplatePageController>(sol, ctlReg(), h);
-        pCtl->refresh();
-        REQUIRE_FALSE(pCtl->entries().vecEntries.isEmpty());
-        eFlat = pCtl->entries().vecEntries[0];
-        // 20261011 ZJH 顶层参考图（文件真写出来）：模板是训练过的
-        QDir().mkpath(tmp.path() + QStringLiteral("/assets"));
-        grayImage(50).WriteImage("png", 0, (tmp.path() + QStringLiteral("/assets/mark.png")).toStdString().c_str());
-        REQUIRE_MESSAGE(sol.setParam(eFlat.strStation, eFlat.strNode, QStringLiteral("refImage"), QStringLiteral("assets/mark.png"), ctlReg(), &strErr), strErr.toStdString());
-        pCtl->refresh();
-    }
-};
-}   // namespace
 
 TEST_CASE("Q2c 评审 F4 多模板撤回到没原点的一版：那一份的原点撤掉，线上认得出是那一版") {
     CtlRig rig;
@@ -922,45 +756,6 @@ TEST_CASE("Q2c 评审 F6 灰度匹配离线评估：模型文件一律写到临�
     }
 }
 
-TEST_CASE("Q2c 评审 F7 拷给其他品种：先把目的品种原有那份登记成一版，拷完撤得回去") {
-    BvCtlRig rig;
-    REQUIRE(rig.pCtl->select(rig.eFlat.key()));
-    REQUIRE(rig.pCtl->splitByProduct());   // 20261011 ZJH A / B / C 各一份（都训练过、都没有版本）
-    REQUIRE(rig.pCtl->current());
-    REQUIRE(rig.pCtl->current()->nProduct == 1);
-    REQUIRE(rig.pCtl->copyToProducts());   // 20261011 ZJH B → A、C
-    rig.pCtl->setProduct(0);
-    REQUIRE(rig.pCtl->current());
-    REQUIRE(rig.pCtl->current()->nProduct == 0);
-    const QVector<TplVersionRow> rows = rig.pCtl->versionRows();
-    REQUIRE(rows.size() == 2);   // 20261011 ZJH v1 原有、v2 从品种 B 拷贝
-    CHECK(rows[1].strNote.contains(QStringLiteral("原有")));
-    CHECK(rows[0].strNote.contains(QStringLiteral("拷贝")));
-}
-
-TEST_CASE("Q2c 评审 F8 按品种分开：顶层候补一起拷进每个品种；BV 编辑器钩子没接时拒绝") {
-    BvCtlRig rig;
-    // 20261011 ZJH 顶层配一个候补 1（另一种外观）
-    QVariantMap cand = rig.pEd->flatTemplate(rig.eFlat.strStation, rig.eFlat.strNode);
-    cand.insert(QStringLiteral("refImage"), QStringLiteral("assets/mark.png"));
-    const QString strCand = QString::fromUtf8(QJsonDocument(QJsonArray{QJsonObject::fromVariantMap(cand)}).toJson(QJsonDocument::Compact));
-    QString strErr;
-    REQUIRE_MESSAGE(rig.sol.setParam(rig.eFlat.strStation, rig.eFlat.strNode, bvKeyCandidates(), strCand, ctlReg(), &strErr), strErr.toStdString());
-    REQUIRE(rig.pCtl->select(rig.eFlat.key()));
-    REQUIRE(rig.pCtl->splitByProduct());
-    const BvProductSets sets = rig.pEd->productSets(rig.eFlat.strStation, rig.eFlat.strNode);
-    REQUIRE(sets.size() == 3);
-    for (auto it = sets.cbegin(); it != sets.cend(); ++it) {
-        INFO("品种 ", it.key());
-        CHECK(it.value().value(bvKeyCandidates()).toArray().size() == 1);   // 20261011 ZJH 候补跟过去了
-    }
-    // 20261011 ZJH 钩子没接：拒绝，品种表不动
-    BvCtlRig rigNoHooks(false);
-    REQUIRE(rigNoHooks.pCtl->select(rigNoHooks.eFlat.key()));
-    CHECK_FALSE(rigNoHooks.pCtl->splitByProduct());
-    CHECK(rigNoHooks.pEd->productSets(rigNoHooks.eFlat.strStation, rigNoHooks.eFlat.strNode).isEmpty());
-}
-
 TEST_CASE("Q2c 评审 F9 只给模型文件（复用别处模型）的形状匹配：算训练过；不让新增模板（会让产线一个启用模板都没有）") {
     CtlRig rig;
     QString strErr;
@@ -1030,7 +825,7 @@ TEST_CASE("Q2c 评审 F15 英文界面下审计与版本说明照旧中文（裁
     CHECK(rows[1].strNote.contains(QStringLiteral("原有")));
 }
 
-TEST_CASE("Q2c 评审 F17 模板页写了参数要喊一声（别的参数视图、BV 条跟上）：改查找期参数、训练生效都发 paramsWritten") {
+TEST_CASE("Q2c 评审 F17 模板页写了参数要喊一声（别的参数视图跟上）：改查找期参数、训练生效都发 paramsWritten") {
     CtlRig rig;
     REQUIRE(rig.pCtl->select(rig.strKey));
     REQUIRE(waitIdle(rig.pCtl.get()));
@@ -1610,54 +1405,22 @@ TEST_CASE("P2-b4b template page: a revert is one step; quick edits of one search
     CHECK(session.currentSnapshot() == baR0);
 }
 
-TEST_CASE("P2-b4b template page: an outside write before a template step clears the stack first; BV split by product and copy to products are one step each and undo byte for byte") {
-    {
-        CtlRig rig;
-        UndoSession session(rig.sol);
-        rig.pCtl->setUndoSession(&session, [] { return true; });
-        REQUIRE(rig.pCtl->select(rig.strKey));
-        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
-        REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.66));
-        REQUIRE(session.stack()->count() == 1);
-        rig.sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.set(QStringLiteral("plc"), 7);   // 20261025 ZJH 栈外写入（PLC 写参数这类）
-        QSignalSpy spyCleared(&session, &UndoSession::cleared);
-        REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.7));
-        CHECK(spyCleared.count() == 1);
-        CHECK(session.stack()->count() == 1);   // 20261025 ZJH 只剩这一步（没把栈外写入吞进来）
-        QString strWhy;
-        REQUIRE(session.undo(&strWhy));
-        CHECK(rig.sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.value(QStringLiteral("plc")).toInt() == 7);
-    }
-    BvCtlRig rig;
+TEST_CASE("P2-b4b template page: an outside write before a template step clears the stack first") {
+    CtlRig rig;
     UndoSession session(rig.sol);
     rig.pCtl->setUndoSession(&session, [] { return true; });
-    REQUIRE(rig.pCtl->select(rig.eFlat.key()));
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.66));
+    REQUIRE(session.stack()->count() == 1);
+    rig.sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.set(QStringLiteral("plc"), 7);   // 20261025 ZJH 栈外写入（PLC 写参数这类）
+    QSignalSpy spyCleared(&session, &UndoSession::cleared);
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("minScore"), 0.7));
+    CHECK(spyCleared.count() == 1);
+    CHECK(session.stack()->count() == 1);   // 20261025 ZJH 只剩这一步（没把栈外写入吞进来）
     QString strWhy;
-    const QByteArray baS0 = session.currentSnapshot();
-    REQUIRE(rig.pCtl->splitByProduct());
-    CHECK(session.stack()->count() == 1);
-    const QByteArray baS1 = session.currentSnapshot();
     REQUIRE(session.undo(&strWhy));
-    CHECK(session.currentSnapshot() == baS0);
-    CHECK(rig.pEd->productSets(rig.eFlat.strStation, rig.eFlat.strNode).isEmpty());
-    REQUIRE(session.redo(&strWhy));
-    CHECK(session.currentSnapshot() == baS1);
-    CHECK_FALSE(rig.pCtl->current());   // 20261025 ZJH 不分品种那一条没了：选中清掉（还原监听重列过）
-    for (const TemplateEntry& x : rig.pCtl->entries().vecEntries) {   // 20261025 ZJH 选品种 B 的模板 0
-        if (x.nProduct == 1 && x.nSlot == 0) {
-            REQUIRE(rig.pCtl->select(x.key()));
-            break;
-        }
-    }
-    REQUIRE(rig.pCtl->current());
-    // 20261025 ZJH 刚分开时各品种是同一套：拷了方案也不变（不压）。先改品种 B 的参考点 X（一步），再拷给 A、C（一步）
-    REQUIRE(rig.pCtl->setLive(QStringLiteral("modelPointX"), 12.0));
-    CHECK(session.stack()->count() == 2);
-    const QByteArray baC0 = session.currentSnapshot();
-    REQUIRE(rig.pCtl->copyToProducts());
-    CHECK(session.stack()->count() == 3);
-    REQUIRE(session.undo(&strWhy));
-    CHECK(session.currentSnapshot() == baC0);
+    CHECK(rig.sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.value(QStringLiteral("plc")).toInt() == 7);
 }
 
 TEST_CASE("P2-b4b2 template page drafts: each draft edit is one step that leaves the solution alone; box edits within 1 s merge, a repeat is not pushed; undo / redo put the draft back (on its entry); discarding is a step; training after a draft unwinds in order") {
@@ -2118,23 +1881,6 @@ TEST_CASE("P2-f2a controller: a solution scoped entry trains into the shared ass
             CHECK_FALSE(bSharedVersions);
         }
     }
-}
-
-// 20261026 ZJH P2-f2a（裁定 P2f2-4）：标定点的模板与品种无关——方案级的 BV 条目「按品种分开」「拷给其他品种」都拒，品种表不动
-TEST_CASE("P2-f2a controller: a solution scoped BV entry is never split by product nor copied to products") {
-    BvCtlRig rig;
-    rig.sol.station(rig.eFlat.strStation)->extra.insert(QStringLiteral("solutionScoped"), true);
-    rig.pCtl->refresh();
-    REQUIRE(rig.pCtl->select(rig.eFlat.key()));
-    CHECK_FALSE(rig.pCtl->splitByProduct());
-    CHECK(rig.pEd->productSets(rig.eFlat.strStation, rig.eFlat.strNode).isEmpty());
-    // 20261026 ZJH 已经分开了的（老方案）再标成方案级：拷给其他品种也拒
-    BvCtlRig rig2;
-    REQUIRE(rig2.pCtl->select(rig2.eFlat.key()));
-    REQUIRE(rig2.pCtl->splitByProduct());
-    rig2.sol.station(rig2.eFlat.strStation)->extra.insert(QStringLiteral("solutionScoped"), true);
-    REQUIRE(rig2.pCtl->current());
-    CHECK_FALSE(rig2.pCtl->copyToProducts());
 }
 
 // ============================================================================

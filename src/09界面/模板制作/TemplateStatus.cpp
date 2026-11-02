@@ -51,17 +51,17 @@ QString backtestText(const QJsonObject& last, bool* pFailed) {
 }   // namespace
 
 // 20261031 ZJH 一步算全方案的模板状态行：先拍快照，再在本线程读盘，不带缓存
-QVector<TemplateStatusRow> templateStatusRows(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir, int nProduct) {
+QVector<TemplateStatusRow> templateStatusRows(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir) {
     // 20261015 ZJH Q12c-T3：两段连着调——先拍快照（不碰盘），再在本线程照快照读盘（不带缓存，与拆开之前逐字同一套判法）
-    return templateStatusRead(templateStatusSnapshot(sol, registry, strRecipesDir, nProduct), nullptr);
+    return templateStatusRead(templateStatusSnapshot(sol, registry, strRecipesDir), nullptr);
 }
 
 // 20261031 ZJH 在界面线程拍快照：逐条抄下不读盘就定得了的，要读版本库的抄下建模键与文件键
-TemplateStatusSnapshot templateStatusSnapshot(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir, int nProduct) {
+TemplateStatusSnapshot templateStatusSnapshot(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir) {
     TemplateStatusSnapshot snap;                           // 20261015 ZJH 交回的快照
     snap.strRecipesDir = strRecipesDir;                    // 20261015 ZJH recipes 目录（调用方在界面线程算好）
     snap.strAssetPrefix = vision::assetPrefixOf(sol);      // 20261015 ZJH 资产前缀（方案字段，不碰盘）
-    const TemplateEntryList lst = templateEntries(sol, registry, nProduct);   // 20261011 ZJH 清单与模板制作页同一种列法
+    const TemplateEntryList lst = templateEntries(sol, registry);   // 20261011 ZJH 清单与模板制作页同一种列法
     snap.vecItems.reserve(lst.vecEntries.size());          // 20261015 ZJH 一条条目一项
     for (const TemplateEntry& e : lst.vecEntries) {   // 20261011 ZJH 逐条：不读盘就定得了的先定，要读版本库的抄下建模键与文件键
         TemplateStatusItem item;                      // 20261015 ZJH 这一条
@@ -74,10 +74,7 @@ TemplateStatusSnapshot templateStatusSnapshot(const vision::Solution& sol, const
             item.row.strVersion = QCoreApplication::translate("quartz::ui::TemplateStatus", "训练集");  // 20261031 ZJH 训练集类的版本列固定写「训练集」
         } else if (e.eKind == TrainKind::Package) {   // 20261011 ZJH 交付包：外部训练，没有版本
             item.row.strVersion = QCoreApplication::translate("quartz::ui::TemplateStatus", "交付包");  // 20261031 ZJH 交付包类的版本列固定写「交付包」
-        } else if (e.bMissing) {   // 20261011 ZJH 按品种的节点在这个品种下没有模板：这个品种一上线就找不到
-            item.row.strVersion = QCoreApplication::translate("quartz::ui::TemplateStatus", "没有模板");  // 20261031 ZJH 这个品种下没有模板
-            item.row.bProblem = true;   // 20261015 ZJH 要人看一眼
-        } else {   // 20261011 ZJH 模板类 / BV 槽：读版本库，与当前建模键比出线上版本（读盘那一段做）
+        } else {   // 20261102 ZJH 模板类：读版本库，与当前建模键比出线上版本（读盘那一段做）
             item.bReadStore = true;                           // 20261015 ZJH 要读版本库
             item.model = readEntryModel(sol, registry, e);    // 20261011 ZJH 方案此刻的建模键（只读方案）
             item.strFileKey = e.fileKey();                    // 20261015 ZJH 版本清单文件键
@@ -99,7 +96,7 @@ QVector<TemplateStatusRow> templateStatusRead(const TemplateStatusSnapshot& snap
     for (const TemplateStatusItem& item : snap.vecItems) {   // 20261011 ZJH 逐条：版本、最近回测、要不要人看
         if (cancelled()) return vecRows;   // 20261015 ZJH 收手：交回不完整的行（调用方丢掉）
         TemplateStatusRow r = item.row;    // 20261015 ZJH 快照里已定的部分
-        if (item.bReadStore) {   // 20261011 ZJH 模板类 / BV 槽：读版本库，与当前建模键比出线上版本
+        if (item.bReadStore) {   // 20261102 ZJH 模板类：读版本库，与当前建模键比出线上版本
             QVector<vision::TemplateVersion> vecVersions;   // 20261015 ZJH 读出的版本表
             QJsonObject last;                               // 20261015 ZJH 读出的最近一次回测
             QString strErr;                                 // 20261015 ZJH 读不出的原因

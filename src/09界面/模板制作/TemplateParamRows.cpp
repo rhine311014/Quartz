@@ -36,7 +36,7 @@ const QVector<AutoRule>& shapeAutoRules() {
 
 // 20261026 ZJH 某工具某键的规则（没有交回空指针）
 const AutoRule* autoRuleOf(const QString& strToolType, const QString& strKey) {
-    if (strToolType != QLatin1String("ShapeMatch")) return nullptr;   // 20261026 ZJH 别的工具的键没有「0 = 自动」（BV / 灰度 / 形变按普通值）
+    if (strToolType != QLatin1String("ShapeMatch")) return nullptr;   // 20261102 ZJH 别的工具的键没有「0 = 自动」（灰度 / 形变按普通值）
     for (const AutoRule& r : shapeAutoRules()) {           // 20261031 ZJH 逐条找这个键
         if (strKey == QLatin1String(r.szKey)) return &r;   // 20261026 ZJH 找到
     }

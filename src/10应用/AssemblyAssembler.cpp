@@ -414,7 +414,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             if (!slaveFits(pCh, pSlot->def.motion.strChannel, strWhat, pSlot->def.motion.cyclic.nOutBase, assembly::cyclicmap::outWords(nStageAxes))) return false;
             // 20261014 ZJH 从站：输入块要在映像里
             if (!slaveFits(pCh, pSlot->def.motion.strChannel, strWhat, pSlot->def.motion.cyclic.nInBase, nInWords)) return false;
-            pSlot->pMotionIo = std::make_unique<BvChannelWordIo>(pSlot->def.motion.strChannel);   // 20261014 ZJH 字读写适配器
+            pSlot->pMotionIo = std::make_unique<ChannelWordIo>(pSlot->def.motion.strChannel);   // 20261014 ZJH 字读写适配器
             pSlot->pMotionIo->bind(pCh);   // 20261014 ZJH 绑到这一次装配的通道
             // 20261014 ZJH 周期交换驱动
             auto pDrive = std::make_shared<assembly::AsmCyclicMotion>(pSlot->pMotionIo.get(), pSlot->def.motion.cyclic, nStageAxes, pSlot->def.motion.nPollMs);
@@ -468,7 +468,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             }
             // 20261014 ZJH 从站：映射区要在映像里
             if (!slaveFits(pCh, pSlot->def.motion.strChannel, QCoreApplication::translate("AssemblyAssembler", "运动输出"), pSlot->def.motion.nBase, nPlcSpan)) return false;
-            pSlot->pMotionIo = std::make_unique<BvChannelWordIo>(pSlot->def.motion.strChannel);  // 20261031 ZJH 字读写适配器
+            pSlot->pMotionIo = std::make_unique<ChannelWordIo>(pSlot->def.motion.strChannel);  // 20261031 ZJH 字读写适配器
             pSlot->pMotionIo->bind(pCh);  // 20261031 ZJH 绑到这一次装配的通道
             // 20261011 ZJH Q4-T5 实轴 3 / 4 根（四轴 UVW 第 4 根走扩展字）；物理平台包平台换算
             // 20261014 ZJH Q11a-T1 记住构型；Q11a-T2 轮询周期按方案（原来写死 10 ms）
@@ -499,7 +499,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
                                            QString::number(assembly::AsmPlcPoller::requestWords())));
             }
             if (!slaveFits(pCh, pSlot->def.plc.strChannel, QCoreApplication::translate("AssemblyAssembler", "PLC 命令字"), pSlot->def.plc.nBase, nPlcSpan)) return false;   // 20261014 ZJH Q11a-T2 同上
-            pSlot->pPlcIo = std::make_unique<BvChannelWordIo>(pSlot->def.plc.strChannel);  // 20261031 ZJH 命令字的字读写适配器
+            pSlot->pPlcIo = std::make_unique<ChannelWordIo>(pSlot->def.plc.strChannel);  // 20261031 ZJH 命令字的字读写适配器
             pSlot->pPlcIo->bind(pCh);  // 20261031 ZJH 绑到这一次装配的通道
             // 20261011 ZJH Q4-T5 四轴 UVW：回复多写第 4 根（B+50..51）
             pSlot->pPoller = std::make_unique<assembly::AsmPlcPoller>(pSlot->pHub.get(), pSlot->pPlcIo.get(), pSlot->def.plc.nBase, pSlot->def.plc.nPollMs, nStageAxes);

@@ -7,8 +7,6 @@
 // 否则 Paths 是**进程级**单例，后面跑到的用例（TestClockPaths / 无头测试）会拿着一个已经被删掉的临时目录当根
 #include <doctest/doctest.h>
 
-#include "BvTemplateEdit.h"     // 20261007 ZJH P2-5a 评审 M2：按品种编辑模板的逻辑层（拷品种）
-#include "BvTemplateWiring.h"   // 20261007 ZJH P2-5a 评审 M2：组合根钩子
 #include "ISetupView.h"
 #include "NodeSetupController.h"
 #include "Paths.h"
@@ -18,16 +16,10 @@
 #include "ToolRegistry.h"
 
 #include <QCoreApplication>
-#include <QCryptographicHash>   // 20261007 ZJH P2-5a 评审 M2：训练图文件内容的摘要
 #include <QFile>
-#include <QFileInfo>            // 20261007 ZJH P2-5a 复审 Minor 6：资产目录
-#include <QJsonDocument>        // 20261007 ZJH P2-5a 评审 M2：品种模板文本
-#include <QJsonObject>          // 20261007 ZJH P2-5a 评审 M2：品种模板
 #include <QImage>   // 20260917 ZJH 画区域即训练：读回参考图像素判"这次到底有没有重写"
 #include <QStringList>
 #include <QTemporaryDir>
-#include <QDir>                 // 20261007 ZJH P2-5a 评审 M2：核资产目录里不留临时文件
-#include <QRegularExpression>   // 20261007 ZJH P2-5a 评审 M2：按内容命名的文件名
 #include <QVariantMap>
 #include <QVector>
 
@@ -90,11 +82,9 @@ public:
     QVariantMap m_roiOnAccept;                          // beginRoiEdit 传进来的 roi，「确定」时原样回吐
 
     // 20260909 ZJH 工作图：64×48 的常值灰度图。训练链要把它 WriteImage 成参考图，必须是一张真能落盘的 HALCON 图
-    double      m_dGrayOffset = 0.0;                    // 20261007 ZJH P2-5a 评审 M2：工作图整体加的灰度（换一张内容不同的图；缺省 0 = 原来那张）
     HalconCpp::HImage workingImage() const override {
         HalconCpp::HImage img;
         img.GenImageConst("byte", 64, 48);
-        if (m_dGrayOffset != 0.0) return img.ScaleImage(1.0, m_dGrayOffset);   // 20261007 ZJH 内容不同的一张（常值 = 偏移量）
         return img;
     }
     void beginStaticImage(const HalconCpp::HImage&) override { m_lstCalls << QStringLiteral("beginStaticImage"); }
@@ -492,176 +482,4 @@ TEST_CASE("NodeSetupController 09-30: 掩模文件名跟当前模板走——单
           == QStringLiteral("assets/工位1/形状匹配.模板2.mask.hobj"));
     CHECK(QFile::exists(foundation::Paths::recipes() + QStringLiteral("/assets/工位1/形状匹配.模板2.mask.hobj")));
     CHECK(QFile::exists(foundation::Paths::recipes() + QStringLiteral("/assets/工位1/形状匹配.mask.hobj")));   // 第一份那个还在
-}
-
-TEST_CASE("NodeSetupController P2-5a: BV 粗定位按品种的节点，训练图文件名按 editSlot 带「品种 + 槽」（p1c2）再接内容摘要（评审 M2 订正：按内容命名、"
-          "同内容同名、不同内容不同名、不留临时文件）；不分品种的 BV 节点老文件名照旧") {
-    RootGuard guard;
-    Solution sol;                                                                        // 20261007 ZJH 内存方案
-    StationDef st;                                                                       // 20261007 ZJH 工位1
-    st.strName = QStringLiteral("工位1");
-    FlowNode node;                                                                       // 20261007 ZJH BV 粗定位节点
-    node.strName = QStringLiteral("粗定位");
-    node.strType = QStringLiteral("BvRoughLocate");
-    node.params.set(QStringLiteral("products"), QStringLiteral("{\"0\":{\"mode\":\"region\"},\"1\":{\"mode\":\"region\"}}"));   // 20261007 ZJH 按品种
-    node.params.set(QStringLiteral("editSlot"), QStringLiteral("1/2"));                  // 20261007 ZJH 正在编辑品种下标 1 的候补 2
-    st.flow.nodes.push_back(node);
-    sol.stations.push_back(st);
-    FakeSetupView view;                                                                  // 20261007 ZJH 假视图（64×48 工作图）
-    NodeSetupController ctl(sol, reg(), view);
-    view.setController(&ctl);
-    ctl.setTarget(QStringLiteral("工位1"), QStringLiteral("粗定位"));
-    QString strErr, strRefPath;                                                          // 20261007 ZJH 原因 / 绝对路径
-    REQUIRE_MESSAGE(ctl.trainCurrentNode(&strErr, &strRefPath), strErr.toStdString());
-    // 20261007 ZJH 订正（评审 M2）：文件名在「品种 + 槽」之后再接内容摘要（MD5 前 12 位）——按内容命名、从不原地覆盖
-    const QRegularExpression reP1c2(QStringLiteral("^assets/工位1/粗定位\\.p1c2_[0-9a-f]{12}\\.ref\\.png$"));   // 20261007 ZJH 期望的名字
-    CHECK(reP1c2.match(paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString()).hasMatch());
-    CHECK(QFile::exists(strRefPath));                                                    // 20261007 ZJH 正式文件在（临时文件已改名过去）
-    // 20261007 ZJH 没记过 editSlot：不带品种槽片段、只有内容摘要；同一张图训两次 = 同一个文件（内容寻址），换一张图 = 换一个文件
-    REQUIRE(sol.setParam(QStringLiteral("工位1"), QStringLiteral("粗定位"), QStringLiteral("editSlot"), QString(), reg(), &strErr));
-    REQUIRE(ctl.trainCurrentNode(&strErr, &strRefPath));
-    const QString strA = paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString();   // 20261007 ZJH 第一次
-    REQUIRE(ctl.trainCurrentNode(&strErr, &strRefPath));
-    const QString strB = paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString();   // 20261007 ZJH 同一张图第二次
-    view.m_dGrayOffset = 33.0;                                                           // 20261007 ZJH 换一张内容不同的图
-    REQUIRE(ctl.trainCurrentNode(&strErr, &strRefPath));
-    const QString strC = paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString();   // 20261007 ZJH 不同内容
-    view.m_dGrayOffset = 0.0;                                                            // 20261007 ZJH 换回来
-    CHECK(QRegularExpression(QStringLiteral("^assets/工位1/粗定位_[0-9a-f]{12}\\.ref\\.png$")).match(strA).hasMatch());
-    CHECK(strA == strB);                                                                 // 20261007 ZJH 同内容同名
-    CHECK(strA != strC);                                                                 // 20261007 ZJH 不同内容不同名（不会互相覆盖）
-    // 20261007 ZJH 临时文件不留：资产目录里没有 .tmp- 文件
-    CHECK(QDir(foundation::Paths::recipes() + QStringLiteral("/assets/工位1")).entryList({QStringLiteral("*.tmp-*")}, QDir::Files).isEmpty());
-    // 20261007 ZJH 宿主点名了模板（主界面「BV 模板」条就这样做）：按宿主给的
-    ctl.setCurrentTemplate(QStringLiteral("p0c0"));
-    REQUIRE(ctl.trainCurrentNode(&strErr, &strRefPath));
-    CHECK(QRegularExpression(QStringLiteral("^assets/工位1/粗定位\\.p0c0_[0-9a-f]{12}\\.ref\\.png$"))
-              .match(paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString()).hasMatch());
-    // 20261007 ZJH 不分品种的 BV 节点：老文件名一字不变
-    ctl.setCurrentTemplate(QString());
-    REQUIRE(sol.setParam(QStringLiteral("工位1"), QStringLiteral("粗定位"), QStringLiteral("products"), QString(), reg(), &strErr));
-    REQUIRE(ctl.trainCurrentNode(&strErr, &strRefPath));
-    CHECK(paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString() == QStringLiteral("assets/工位1/粗定位.ref.png"));
-}
-
-namespace {
-
-// 20261007 ZJH P2-5a 评审：一个按品种的 BV 粗定位节点（品种 0 一份区域模板，训练框落在 64×48 工作图里），编辑目标记在品种 0 模板 0
-void addBvPerProductNode(Solution* pSol) {
-    StationDef st;                                                                       // 20261007 ZJH 工位1
-    st.strName = QStringLiteral("工位1");
-    FlowNode node;                                                                       // 20261007 ZJH BV 粗定位节点
-    node.strName = QStringLiteral("粗定位");
-    node.strType = QStringLiteral("BvRoughLocate");
-    const QJsonObject oTpl{{QStringLiteral("mode"), QStringLiteral("region")},           // 20261007 ZJH 区域方式
-                           {QStringLiteral("modelRoi"), QJsonObject{{"r1", 4}, {"c1", 4}, {"r2", 40}, {"c2", 50}}}};   // 20261007 ZJH 训练框
-    node.params.set(QStringLiteral("mode"), QStringLiteral("region"));                   // 20261007 ZJH 缓冲 = 品种 0 模板 0
-    node.params.set(QStringLiteral("modelRoi"), oTpl.value(QStringLiteral("modelRoi")).toObject().toVariantMap());
-    node.params.set(QStringLiteral("products"), QString::fromUtf8(QJsonDocument(QJsonObject{{"0", oTpl}}).toJson(QJsonDocument::Compact)));   // 20261007 ZJH 按品种
-    node.params.set(QStringLiteral("editSlot"), QStringLiteral("0/0"));                  // 20261007 ZJH 正在编辑品种 0 模板 0
-    st.flow.nodes.push_back(node);
-    pSol->stations.push_back(st);
-}
-
-// 20261007 ZJH 一个文件内容的 MD5（十六进制；读不出空串）
-QString fileMd5(const QString& strPath) {
-    QFile f(strPath);                                                                    // 20261007 ZJH 文件
-    if (!f.open(QIODevice::ReadOnly)) return QString();                                  // 20261007 ZJH 读不出
-    return QString::fromLatin1(QCryptographicHash::hash(f.readAll(), QCryptographicHash::Md5).toHex());   // 20261007 ZJH 摘要
-}
-
-}  // namespace
-
-TEST_CASE("NodeSetupController P2-5a 评审 M1：按品种的 BV 粗定位节点训练不递增全局 trainRequest（递增会让节点作废全部品种的缓存）") {
-    RootGuard guard;
-    Solution sol;                                                                        // 20261007 ZJH 内存方案
-    addBvPerProductNode(&sol);
-    FakeSetupView view;                                                                  // 20261007 ZJH 假视图
-    NodeSetupController ctl(sol, reg(), view);
-    view.setController(&ctl);
-    ctl.setTarget(QStringLiteral("工位1"), QStringLiteral("粗定位"));
-    QString strErr, strRefPath;                                                          // 20261007 ZJH 原因 / 绝对路径
-    REQUIRE_MESSAGE(ctl.trainCurrentNode(&strErr, &strRefPath), strErr.toStdString());
-    CHECK_FALSE(paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString().isEmpty());   // 20261007 ZJH 训练图写了
-    CHECK(paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("trainRequest")).toLongLong() == 0);       // 20261007 ZJH 计数不动（原来 +1）
-}
-
-TEST_CASE("NodeSetupController P2-5a 评审 M2：训练图按内容命名、不原地覆盖——拷品种 0 建品种 1 之后重训品种 0，品种 1 引用的训练图文件内容与摘要不变") {
-    RootGuard guard;
-    Solution sol;                                                                        // 20261007 ZJH 内存方案
-    addBvPerProductNode(&sol);
-    BvTemplateEditor ed(sol, reg());                                                     // 20261007 ZJH 按品种编辑模板的逻辑层
-    ed.setHooks(quartz::app::makeBvTemplateHooks(nullptr));                              // 20261007 ZJH 组合根钩子
-    FakeSetupView view;                                                                  // 20261007 ZJH 假视图
-    NodeSetupController ctl(sol, reg(), view);
-    view.setController(&ctl);
-    ctl.setTarget(QStringLiteral("工位1"), QStringLiteral("粗定位"));
-    ctl.setCurrentTemplate(bvSlotFileTag(BvSlotRef{0, 0}));                              // 20261007 ZJH 主界面「BV 模板」条点名品种 0 模板 0
-    const QString strSt = QStringLiteral("工位1"), strNd = QStringLiteral("粗定位");     // 20261007 ZJH 工位 / 节点
-    QString strErr, strRefPath;                                                          // 20261007 ZJH 原因 / 绝对路径
-    REQUIRE_MESSAGE(ctl.trainCurrentNode(&strErr, &strRefPath), strErr.toStdString());   // 20261007 ZJH 训品种 0（内容 A）
-    REQUIRE_MESSAGE(ed.mirror(strSt, strNd, nullptr, &strErr), strErr.toStdString());    // 20261007 ZJH 写回品种 0
-    const QString strRelA = paramOf(sol, strNd, QStringLiteral("refImage")).toString();  // 20261007 ZJH 品种 0 的训练图
-    const QString strFullA = foundation::Paths::recipes() + QLatin1Char('/') + strRelA;  // 20261007 ZJH 绝对路径
-    const QString strMd5A = fileMd5(strFullA);                                           // 20261007 ZJH 内容 A 的摘要
-    REQUIRE_FALSE(strMd5A.isEmpty());
-    REQUIRE_MESSAGE(ed.createSlot(strSt, strNd, BvSlotRef{1, 0}, BvTemplateEditor::NewFrom::CopyCurrent, &strErr), strErr.toStdString());   // 20261007 ZJH 拷品种 0 建品种 1
-    CHECK(bvSlotTemplate(ed.productSets(strSt, strNd), BvSlotRef{1, 0}).value(QStringLiteral("refImage")).toString() == strRelA);   // 20261007 ZJH 副本引用同一个文件
-    REQUIRE_MESSAGE(ed.selectTarget(strSt, strNd, BvSlotRef{0, 0}, &strErr), strErr.toStdString());   // 20261007 ZJH 回到品种 0
-    view.m_dGrayOffset = 77.0;                                                           // 20261007 ZJH 换一张内容不同的工作图
-    REQUIRE_MESSAGE(ctl.trainCurrentNode(&strErr, &strRefPath), strErr.toStdString());   // 20261007 ZJH 重训品种 0（内容 B）
-    REQUIRE_MESSAGE(ed.mirror(strSt, strNd, nullptr, &strErr), strErr.toStdString());    // 20261007 ZJH 写回品种 0
-    const BvProductSets sets = ed.productSets(strSt, strNd);                             // 20261007 ZJH 品种模板
-    const QString strRelB = bvSlotTemplate(sets, BvSlotRef{0, 0}).value(QStringLiteral("refImage")).toString();   // 20261007 ZJH 品种 0 的新训练图
-    CHECK(strRelB != strRelA);                                                           // 20261007 ZJH 内容变了：文件名跟着变
-    CHECK(bvSlotTemplate(sets, BvSlotRef{1, 0}).value(QStringLiteral("refImage")).toString() == strRelA);   // 20261007 ZJH 副本仍引用 A
-    CHECK(fileMd5(strFullA) == strMd5A);                                                 // 20261007 ZJH A 的内容没被盖掉（原来同名原地覆盖）
-    CHECK(fileMd5(foundation::Paths::recipes() + QLatin1Char('/') + strRelB) != strMd5A);   // 20261007 ZJH B 是新内容
-}
-
-TEST_CASE("NodeSetupController P2-5a 复审 Minor 6：内容命名的位置上已有一份内容不同的文件 = 坏文件——训练照样成功，原子替换成正确内容（不再报「已存在但内容不同」拒训）") {
-    RootGuard guard;
-    Solution sol;                                                                        // 20261007 ZJH 内存方案
-    addBvPerProductNode(&sol);                                                           // 20261007 ZJH 按品种的 BV 节点
-    FakeSetupView view;                                                                  // 20261007 ZJH 假视图
-    NodeSetupController ctl(sol, reg(), view);
-    view.setController(&ctl);
-    ctl.setTarget(QStringLiteral("工位1"), QStringLiteral("粗定位"));
-    view.m_dGrayOffset = 61.0;                                                           // 20261007 ZJH 本用例专用的一张图（与别的用例的文件名不撞）
-    QString strErr, strRefPath;                                                          // 20261007 ZJH 原因 / 绝对路径
-    REQUIRE_MESSAGE(ctl.trainCurrentNode(&strErr, &strRefPath), strErr.toStdString());   // 20261007 ZJH 第一次：正常落盘
-    const QString strGood = fileMd5(strRefPath);                                         // 20261007 ZJH 正确内容的摘要
-    REQUIRE_FALSE(strGood.isEmpty());
-    {
-        QFile f(strRefPath);                                                             // 20261007 ZJH 同名文件被写坏（半截拷贝 / 手工改过）
-        REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));                     // 20261007 ZJH 截断重写
-        f.write("corrupted");                                                            // 20261007 ZJH 写进垃圾
-    }
-    REQUIRE(fileMd5(strRefPath) != strGood);                                             // 20261007 ZJH 确实坏了
-    const bool bOk = ctl.trainCurrentNode(&strErr, &strRefPath);                         // 20261007 ZJH 同一张图再训一次
-    INFO(strErr.toStdString());
-    CHECK(bOk);                                                                          // 20261007 ZJH 原来：拒训「已存在但内容不同」
-    CHECK(fileMd5(strRefPath) == strGood);                                               // 20261007 ZJH 坏文件被替换成正确内容
-    CHECK(QDir(QFileInfo(strRefPath).absolutePath()).entryList({QStringLiteral("*.tmp-*")}, QDir::Files).isEmpty());   // 20261007 ZJH 不留临时文件
-    view.m_dGrayOffset = 0.0;                                                            // 20261007 ZJH 复原
-}
-
-TEST_CASE("NodeSetupController P2-5a 复审 Minor 5：按品种节点点「训练」而输入没变（同一张图、同摘要）——不重训也如实说；递增一次 trainRequest，"
-          "让节点只把写回目标那一份「上次训练失败」的缓存作废重试（节点那一侧见 TestBvTemplateEdit）") {
-    RootGuard guard;
-    Solution sol;                                                                        // 20261007 ZJH 内存方案
-    addBvPerProductNode(&sol);                                                           // 20261007 ZJH 按品种的 BV 节点
-    FakeSetupView view;                                                                  // 20261007 ZJH 假视图
-    NodeSetupController ctl(sol, reg(), view);
-    view.setController(&ctl);
-    ctl.setTarget(QStringLiteral("工位1"), QStringLiteral("粗定位"));
-    view.m_dGrayOffset = 62.0;                                                           // 20261007 ZJH 本用例专用的一张图
-    QString strErr, strRefPath;                                                          // 20261007 ZJH 原因 / 绝对路径
-    REQUIRE_MESSAGE(ctl.trainCurrentNode(&strErr, &strRefPath), strErr.toStdString());   // 20261007 ZJH 第一次：训练图变了
-    CHECK(paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("trainRequest")).toLongLong() == 0);   // 20261007 ZJH 评审 M1：变了不递增
-    const QString strRel = paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString();   // 20261007 ZJH 第一次的训练图
-    REQUIRE_MESSAGE(ctl.trainCurrentNode(&strErr, &strRefPath), strErr.toStdString());   // 20261007 ZJH 同一张图再训
-    CHECK(paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("refImage")).toString() == strRel);   // 20261007 ZJH 训练图没变（内容寻址同名）
-    CHECK(paramOf(sol, QStringLiteral("粗定位"), QStringLiteral("trainRequest")).toLongLong() == 1);  // 20261007 ZJH 输入没变：递增一次（节点只重试失败的那一份）
-    view.m_dGrayOffset = 0.0;                                                            // 20261007 ZJH 复原
 }

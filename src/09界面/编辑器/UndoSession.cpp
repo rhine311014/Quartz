@@ -275,21 +275,9 @@ bool UndoSession::recordStep(const QString& strText, const QByteArray& baBefore,
     if (baNow == baBefore && vecFiles.isEmpty()) return false;   // 20261025 ZJH 什么都没变：不压
     m_bNextUntagged = !bTagStation;                              // 20261025 ZJH 结构动作不认工位；就地框选这类认（P2-b4a 评审 4）
     auto* pCmd = new SnapshotCommand(*this, strText, baBefore, baNow, QString(), 0, vecFiles);   // 20261025 ZJH 快照步（不合并）
-    pCmd->setWithTabs(true);                                     // 20261025 ZJH P2-b4c：两份都是带页签的（amendTop 按同一种取法换改后）
     m_stack.push(pCmd);                                          // 20261025 ZJH 推进栈（第一次 redo 不动：已经做了）
     m_bNextUntagged = false;  // 20261031 ZJH 恢复成认工位
     return true;              // 20261031 ZJH 压了一步
-}
-
-// 20261031 ZJH 一步的后半截来晚了：栈顶还是那一步就把它的改后换成此刻并认下
-bool UndoSession::amendTop(int nIndex, int nClearGen) {
-    // 20261025 ZJH 那一步不在栈顶了（之后登记过一步、撤过、清过栈）：并不进去
-    if (nIndex <= 0 || nClearGen != m_nClearGen || m_stack.index() != nIndex || m_stack.count() != nIndex) return false;
-    auto* pCmd = dynamic_cast<SnapshotCommand*>(const_cast<QUndoCommand*>(m_stack.command(nIndex - 1)));   // 20261025 ZJH 只有快照步能换改后
-    if (!pCmd) return false;                                    // 20261025 ZJH 反向命令 / 编辑器草稿命令：并不进去
-    pCmd->amendAfter(pCmd->withTabs() ? stepSnapshot() : currentSnapshot());   // 20261025 ZJH 改后 = 此刻（同一种取法）
-    acknowledge();                                              // 20261025 ZJH 这一笔是栈认得的
-    return true;                                                // 20261025 ZJH 并进去了
 }
 
 // 20261031 ZJH 登记一个反向命令：动作已经做完，不认工位

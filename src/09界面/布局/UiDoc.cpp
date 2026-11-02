@@ -222,6 +222,7 @@ void uiRepairView(UiView* pView, QStringList* pLstNotes) {
             note(QStringLiteral("视图「%1」里有一个控件没写种类，已丢掉").arg(v.strName));   // 20261019 ZJH 只进日志（i18n: skip）
             continue;   // 20261019 ZJH 丢掉这一个
         }
+        if (isRetiredPanel(w.strKind)) continue;   // 20261102 ZJH 退役面板（BV 对位）：静默丢掉，不当认不出的种类留着、不记说明
         const UiKindSpec* pSpec = uiKindSpec(w.strKind);   // 20261019 ZJH 种类规格（认不出的保留）
         if (pSpec && pSpec->bSingleton && w.strId != w.strKind) {   // 20261019 ZJH 内建面板的编号必须是种类本身（运行画面按编号认部件）
             if (!w.strId.isEmpty()) note(QStringLiteral("视图「%1」里「%2」的编号「%3」改成「%2」").arg(v.strName, w.strKind, w.strId));   // 20261019 ZJH 只进日志（i18n: skip）

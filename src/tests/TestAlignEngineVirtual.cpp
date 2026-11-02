@@ -12,17 +12,12 @@
 //   ⑥ 分派与拒绝：不分离开位置虚拟总开关、分离非 8 位开位置虚拟、分离 8 位开虚拟对象 Mark——对位回失败并记码；
 //   ⑦ 标定后的虚拟位置拷贝（02 §2.3.12）：FCLB 对象位置 1 标定后槽 2 = 槽 0；系统开虚拟模式时不做自动拷贝；
 //   ⑧ D-149：FVAS 的使能与 FVPC 读入的尺寸照 BV 只落盘、对位工具重载（启动 / 切品种）才换；修正开关 bApplyVirtualParamsNow 打开立即生效；
-//   ⑨ 20261007 ZJH 评审修正：M1 品种页改参即重载对位工具（下一条 FACO 用新值）；m1 存偏移的扩展号越界一项不写、回失败；
+//   ⑨ 20261007 ZJH 评审修正：m1 存偏移的扩展号越界一项不写、回失败（20261102 ZJH M1 品种页改参那条随对位页删除）；
 //      m5 位置虚拟只在 8 位生效（分离 4 位不做标定虚拟拷贝、闭环与码 11 按普通口径拍对象）。
 #include <doctest/doctest.h>
 #include "AlignEngineSimSupport.h"
-#include "AlignConfig.h"          // 20261007 ZJH 评审 M1：品种页用的方案 align 段
-#include "AlignPageModel.h"       // 20261007 ZJH 评审 M1：运行中经品种页改参
 #include "AlignSpecialOffset.h"   // computeTargetFixOffset：FAFO 期望值
 #include "AlignVirtual.h"         // 期望值：求偏移 / 补角点
-#include "PermGuard.h"            // 20261007 ZJH 评审 M1：品种页要「对位设置」权限
-#include "Solution.h"             // 20261007 ZJH 评审 M1：内存版方案
-#include <QJsonValue>             // 20261007 ZJH 评审 M1：品种页写的值
 #include <QThread>
 #include <array>
 #include <cmath>
@@ -751,55 +746,10 @@ TEST_CASE("P2-3 02 §2.3.12 S-CAL-10 FCLB 后处理：系统开位置虚拟、�
 }
 
 // ============================================================================
-// 20261007 ZJH ⑨ P2-3 评审修正（M1 / m1 / m5）
+// 20261007 ZJH ⑨ P2-3 评审修正（M1 / m1 / m5；20261102 ZJH 决定 U2 删 BV：M1 那条经对位品种页 AlignPageModel 改参的用例随对位页删除）
 // ============================================================================
 
 namespace {
-
-// 20261007 ZJH 一个对位品种页（AlignPageModel）接到台架上：方案里只有台架这一个工位、运行数据就是台架的、引擎「在跑」；
-// 审计换成空写法（不往真 audit.log 写）。用例期间登录成工程师（有「对位设置」权限），析构时注销
-struct PageOnRig {
-    quartz::vision::Solution sol;                         // 20261007 ZJH 内存版方案（align 段 = 台架工位）
-    std::unique_ptr<quartz::ui::AlignPageModel> pModel;   // 20261007 ZJH 被测的品种页逻辑层
-    explicit PageOnRig(AlignEngineRig& rig) {
-        quartz::ui::PermGuard::instance().login(QStringLiteral("test-eng"), quartz::ui::Role::Engineer);   // 20261007 ZJH 工程师
-        AlignConfig cfg;                                  // 20261007 ZJH align 段
-        cfg.system = rig.sys;                             // 20261007 ZJH 系统级（品种数）
-        cfg.vecWorkstations.push_back(rig.ws);            // 20261007 ZJH 台架工位
-        sol.align = cfg.toJson();                         // 20261007 ZJH 写进方案
-        quartz::ui::AlignHooks h;                         // 20261007 ZJH 钩子：方案、运行数据、在跑
-        h.fnSolution = [this] { return &sol; };           // 20261007 ZJH 内存版方案
-        h.fnStore = [&rig](const QString& strWs) -> AlignDataStore* {   // 20261007 ZJH 工位名 → 台架运行数据
-            return strWs == rig.ws.strName ? rig.store.get() : nullptr;   // 20261007 ZJH 只认台架这一个工位
-        };
-        h.fnRunning = [] { return true; };                // 20261007 ZJH 引擎在跑
-        h.fnReloadToolParams = [&rig](const QString& strWs) {   // 20261007 ZJH 对位工具重载：同组合根（AlignWiring::reloadToolParams）的做法
-            // 20261007 ZJH 台架工位且引擎已建：转给引擎（只置旗）
-            if (strWs == rig.ws.strName && rig.engine) {
-                rig.engine->reloadToolParams();
-            }
-        };
-        pModel = std::make_unique<quartz::ui::AlignPageModel>(h);
-        pModel->setAuditFn([](const QString&, const QString&, const QString&) {});   // 20261007 ZJH 不写真审计
-        pModel->reload();                                 // 20261007 ZJH 读方案
-    }
-    ~PageOnRig() { quartz::ui::PermGuard::instance().logout(); }   // 20261007 ZJH 注销
-};
-
-// 20261007 ZJH 拍对象 + FACO，返回平台偏差显示版 C（失败 REQUIRE 掉）
-Pose facoDisplay(AlignEngineRig& rig) {
-    REQUIRE(rig.runCommand(25, {5}).nR == 0);   // 20261007 ZJH FOBJ（缺省 BenchObject = 0：每次 FACO 后要重拍对象）
-    const PlcReply r = rig.runCommand(30, {1});  // 20261007 ZJH FACO
-    REQUIRE(r.bDone);
-    INFO(rig.status().strLastError.toStdString());
-    REQUIRE(r.nR == 0);
-    return rig.status().lastOutputs.posePlatformDisplay;   // 20261007 ZJH C
-}
-
-// 20261007 ZJH 两个位姿逐项差的绝对值之和
-double poseGap(const Pose& a, const Pose& b) {
-    return std::fabs(a.dX - b.dX) + std::fabs(a.dY - b.dY) + std::fabs(a.dDeg - b.dDeg);
-}
 
 // 20261007 ZJH 分离 4 位的布景：对象相机 0、1 看对象 Mark（−50,0）/（50,0），目标相机 2、3 看 300 mm 外的目标 Mark
 void setupSep4(VirtualXydPlatform& sim) {
@@ -830,45 +780,6 @@ void configSep4ObjectVirtual(AlignEngineRig& rig, int nObjMode) {
 }
 
 }  // namespace
-
-TEST_CASE("P2-3 评审 M1 D-149：运行中经对位品种页（AlignPageModel）改产品尺寸 F1（对角补偿叠加尺寸差）→ 对位工具重载 → 下一条 FACO 就用新值，"
-          "与停起之后算的逐值相同；不经界面、只改运行数据（同 FVPC 只落盘）不重载，仍用旧值") {
-    VirtualXydPlatform sim;                    // 20261007 ZJH 虚拟平台
-    sim.setupDefault(0.5, -0.4, 0.8, 0.0);    // 20261007 ZJH 不分离 2 位、对象相对目标错位、无噪声
-    AlignEngineRig rig;                        // 20261007 ZJH 台架（不分离 2 位）
-    wideLimitV(rig);   // 20261007 ZJH F1 改 2 mm 后平移约 2 mm
-    REQUIRE(rig.editProduct(0, [](AlignProduct& p) {
-        p.eOffsetCoord = OffsetCoordType::MarkCoordDiagonal;   // 20261007 ZJH 对角补偿：叠加尺寸差平移读 F1 / F2（P2-2a 起现取）
-        p.arrOffset[0] = OffsetEntry{0.2, 0.1, 0.05};          // 20261007 ZJH 基础补偿非零（全零时 BV 不调补偿总控，F1 不起作用）
-        p.size.dObjectL1 = 100.0;                              // 20261007 ZJH 产品尺寸（对角补偿要全部 > 0）
-        p.size.dObjectW1 = 20.0;                               // 20261007 ZJH 对象宽
-        p.size.dTargetL2 = 100.0;                              // 20261007 ZJH 目标长
-        p.size.dTargetW2 = 20.0;                               // 20261007 ZJH 目标宽
-        p.size.bOffsetXYEnable = true;                         // 20261007 ZJH 叠加尺寸差平移
-        p.size.dF1 = 0.0;                                      // 20261007 ZJH 左边距 0：平移 0
-        p.nPositionMode = 0;                                   // 20261007 ZJH 对角线取左上—右下
-    }));
-    worldV(rig, sim);                                          // 20261007 ZJH 真值标定、挂脚本 PLC、起引擎（启动时锁存 F1 = 0）
-    PageOnRig page(rig);                                       // 20261007 ZJH 品种页接到台架
-    REQUIRE(page.pModel->workstationName(0) == rig.ws.strName);   // 20261007 ZJH 品种页认得台架工位
-    REQUIRE(rig.runCommand(20, {5}).nR == 0);   // 20261007 ZJH FTGT
-    const Pose c1 = facoDisplay(rig);           // 20261007 ZJH F1 = 0
-    QString strErr;                              // 20261007 ZJH 品种页拒写的原因
-    const bool bSet = page.pModel->setProductValue(0, 0, QStringLiteral("productSize.f1"), QJsonValue(2.0), &strErr);   // 20261007 ZJH 品种页改 F1
-    INFO("setProductValue: ", strErr.toStdString());
-    REQUIRE(bSet);
-    const Pose c2 = facoDisplay(rig);           // 20261007 ZJH 品种页改完的下一条 FACO
-    rig.engine->stop();                          // 20261007 ZJH 停起 = 对位工具按品种重载
-    startV(rig);                                 // 20261007 ZJH 重新起
-    const Pose c3 = facoDisplay(rig);           // 20261007 ZJH 停起之后
-    MESSAGE("C1 ", c1.dX, " ", c1.dY, " / C2 ", c2.dX, " ", c2.dY, " / C3 ", c3.dX, " ", c3.dY);
-    CHECK(poseGap(c3, c1) > 0.5);               // 20261007 ZJH F1 起作用（约 2 mm）
-    CHECK(poseGap(c2, c3) < 1e-9);              // 20261007 ZJH 品种页改后下一条指令就用新值（修前 = C1：锁存到停起才换）
-    // 20261007 ZJH 不经界面、只改运行数据（PLC 的 FVPC 同此：只落盘）：对位工具不重载，仍用 F1 = 2
-    REQUIRE(rig.editProduct(0, [](AlignProduct& p) { p.size.dF1 = 0.0; }));
-    const Pose c4 = facoDisplay(rig);           // 20261007 ZJH 只改了运行数据之后
-    CHECK(poseGap(c4, c3) < 1e-9);              // 20261007 ZJH 仍是 F1 = 2 的结果
-}
 
 TEST_CASE("P2-3 评审 m1 D-154 ④ 存虚拟对象偏移的扩展号越出 [0, 扩展数]（扩展数 + 1、−1）：一项都不写、这一步失败并点名扩展号"
           "（BV SetVirtualObjectMarkOffset 越界返回 FALSE 不写）；扩展号 0 照存；求偏移 / 手输的扩展号越界照 BV SetAlignExProductIndex 归 0") {

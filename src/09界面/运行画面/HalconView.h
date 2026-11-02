@@ -110,7 +110,7 @@ public:
     // 开始 ROI 编辑——这些动作都要求画面上就是底图（在替身上画 ROI，坐标会落在另一张图上）。
     // beginStaticImage **不**撤：宿主换底图时自己决定替身留不留（试跑回填时先留着旧的、紧接着换新的，免得闪一下底图）
     void setDisplayOverride(const HalconCpp::HImage& hoImage, bool bDrawOverlays, const QString& strReadoutLabel);
-    // 20261007 ZJH P2-5b BV 对位「就地手动选点」的落点标记（图像坐标：行、列）；bShow 假 = 去掉。画在叠加之上，冻结时也立刻重画
+    // 20261102 ZJH 落点标记（图像坐标：行、列；模板制作页画模板原点用）；bShow 假 = 去掉。画在叠加之上，冻结时也立刻重画（原为 BV 就地手动选点加的，随删 BV 只剩模板页在用）
     void setPickMarker(bool bShow, double dRow, double dCol);
     bool pickMarkerShown() const { return m_bPickMarker; }   // 20261025 ZJH P2-b4b2：此刻画着落点标记没有（用例读）
     void clearDisplayOverride();                                   // 撤掉替身，回到底图（宿主主动撤，不发信号）
@@ -276,7 +276,7 @@ private:
     TouchShade                                 m_eTouchShade = TouchShade::None;   // 预览此刻的状态
     void drawTouchPreview();                                              // 画在全部叠加之后、刷屏之前
     bool imageAt(const QPoint& ptWidget, double* pdRow, double* pdCol) const;   // 控件坐标 → 图像坐标（同点击那套换算）；没图返回假
-    bool                                       m_bPickMarker = false;   // 20261007 ZJH P2-5b 画不画手动选点的落点标记
+    bool                                       m_bPickMarker = false;   // 20261102 ZJH 画不画落点标记
     double                                     m_dPickRow = 0.0;        // 20261007 ZJH 落点行
     double                                     m_dPickCol = 0.0;        // 20261007 ZJH 落点列
     // 20260907 ZJH SM P2 Task 6：静态底图会话 + 编辑区域叠显（beginStaticImage/setEditRegion 等公开接口用，

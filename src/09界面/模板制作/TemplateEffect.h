@@ -25,7 +25,7 @@ struct TemplateEffect {
     bool    bAngleOutside = false;  // 20261102 ZJH 第 1 刀 A5：针是全角度再找一次找到的、落在蓝带外（画红针，结论点名角度与查找范围）
     double  dBandLowDeg = 0.0;     // 查找范围下沿（蓝带）
     double  dBandHighDeg = 0.0;    // 查找范围上沿
-    bool    bHasBand = false;      // 20261026 ZJH 有查找范围（BV 区域方式没有搜索角：不画蓝带）
+    bool    bHasBand = false;      // 20261102 ZJH 有查找范围（没有角度窗：不画蓝带）
     double  dScaleHalfDeg = 10.0;  // 刻度半宽（刻度画 −半宽..+半宽，盖住蓝带与针、至少 ±10°）
     QString strVerdict;            // 一句结论
     QString strInfo;               // 版本 / 点数 / 金字塔 / 耗时

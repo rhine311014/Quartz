@@ -110,7 +110,7 @@ public:
     // 20261011 ZJH Q2c-T9：调机态子页「工作台 | 模板制作」两段切换。有模板制作页才露面（setSetupPagesAvailable），
     // 露面时调机态把「模板设置」藏起来（模板制作页取代它）；生产态照旧只有「模板设置」（Q3 换成 A 面就地改）
     void setSetupPagesAvailable(bool bAvailable);
-    void setSetupPage(int nPage);   // 程序化同步两段的按下态（不发信号）；20261028 ZJH P3-c：按 RunWindow 的页号（0 工作台、1 模板制作、4 界面、6 设备、7 对位）
+    void setSetupPage(int nPage);   // 程序化同步两段的按下态（不发信号）；20261102 ZJH 按 RunWindow 的页号（0 工作台、1 模板制作、4 界面、6 设备）
     // 20261025 ZJH P2-b（设计 2026-10-25-quartz-p2b-undo-design.md P2b-5 / P2b-7）：「↶ 撤销」「↷ 重做」。露面 = 有方案会话（RunWindow 接上才有）**且** 调机态；
     // 生产态藏起（栈不清，回到调机态还能撤）。能不能按、悬停写哪一步由 RunWindow 按会话给
     void setUndoAvailable(bool bAvailable);
@@ -141,7 +141,6 @@ signals:
     void uiEditClicked();   // 20260914 ZJH 用户 09-14 要求的「界面」入口：现场自定义画面布局
     void calibClicked();    // 20260915 ZJH M5-T2：「标定」入口，为当前工位开标定向导；只在调机态出现
     void deviceClicked();   // 20260929 ZJH M9 C4b：「设备」入口（相机参数、预览、工位的相机与触发）；只在调机态出现
-    void alignClicked();    // 20261005 ZJH BV 对位 P1-6a：「对位」入口被点（不带数据；闸在 RunWindow）；只在调机态出现
     // 20260914 ZJH 用户真的点了「运行」/「设置」某一段时发；setAppMode() 程序化调用不发
     void appModeToggled(bool bSetup);
     // 20260914 ZJH 用户在换型下拉里**亲手选了**第 nIndex 项。程序化 setCurrentIndex 不发
@@ -182,7 +181,7 @@ private:
     void refreshRunChip();        // 运行态 chip 的圆点颜色 + 「启动/停止」按钮文字，依赖 m_bRunning 与当前令牌
     void refreshThemeGlyph();     // 「主题」按钮的图标（月亮 / 太阳），依赖当前令牌的 kind（20261028 ZJH P3-c：原 ☾/☀ 字形）
     void refreshRunButtonLook(vision::LineCommand eCmd);   // 20261028 ZJH P3-c：启停按钮按要发的命令换图标与语气（启动绿、停止红、其余普通）
-    void refreshPageChecks();     // 20261028 ZJH P3-c：调机态页面入口按当前页按下（工作台 / 模板制作 / 界面 / 设备 / 对位）
+    void refreshPageChecks();     // 20261102 ZJH 调机态页面入口按当前页按下（工作台 / 模板制作 / 界面 / 设备）
     void syncSegments();          // 20261028 ZJH P3-c：分段组里只给露面的按钮排首 / 中 / 尾（圆角接缝）
     // 20260907 ZJH 「实时/单帧」两段谁选中就给谁 QSS 的 [primary="true"]（QPushButton:checked 已经会把底色
     // 变成 colorPrimary，但文字色不会跟着变，primary 属性额外把文字钉成 colorOnAccent，同 EditorToolBar::
@@ -216,7 +215,7 @@ private:
     // 标签切坏；它的文案也是有限的几种（●运行中 / ○已停止），长度本来就不会失控
     ElidedChip*  m_pRunChip      = nullptr;  // 运行态：●/○ + 运行中/已停止（20261015 ZJH Q13a 评审 B-I7：会让路，英文长说法不撑宽顶栏）
     // 20261028 ZJH P3-z：●/○ 字已换成左边的状态图标、「▾」换成右边的 chevron-down 图标，字里只剩状态与控制方
-    QWidget*     m_pPageGroup    = nullptr;  // 20261028 ZJH P3-c：调机态页面入口的分段组（工作台 / 模板制作 / 设备 / 对位 / 标定 / 界面，按钮之间无缝）
+    QWidget*     m_pPageGroup    = nullptr;  // 20261102 ZJH 调机态页面入口的分段组（工作台 / 模板制作 / 设备 / 标定 / 界面，按钮之间无缝）
     int          m_nSetupPage    = 0;        // 20261028 ZJH P3-c：RunWindow 报来的当前调机页（入口按下态以它为准）
     QPushButton* m_pBtnVersion   = nullptr;   // 20260915 ZJH M8-T4：版本 chip（扁平按钮）
     QPushButton* m_pBtnRun       = nullptr;   // 20261031 ZJH 「启动 / 停止」按钮
@@ -250,7 +249,6 @@ private:
     QPushButton* m_pBtnUiEdit    = nullptr;   // 20260914 ZJH 用户 09-14 要求的「界面」入口：现场自定义画面布局；与上面两个一样只在调机态出现
     QPushButton* m_pBtnCalib     = nullptr;   // 20260915 ZJH M5-T2：「标定」，同上只在调机态出现
     QPushButton* m_pBtnDevice    = nullptr;   // 20260929 ZJH M9 C4b：「设备」，同上只在调机态出现
-    QPushButton* m_pBtnAlign     = nullptr;   // 20261005 ZJH BV 对位 P1-6a：「对位」，同上只在调机态出现
     QPushButton* m_pBtnTheme     = nullptr;   // 20261031 ZJH 「主题」深浅切换按钮
     QPushButton* m_pBtnExit      = nullptr;   // 20260916 ZJH 「退出」：顶栏最右
     QPushButton* m_pBtnSettings  = nullptr;   // 20260909 ZJH 「设置」，摆在主题键旁（都是"与画面无关的全局开关"）

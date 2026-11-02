@@ -127,7 +127,7 @@ std::shared_ptr<const PrecisionWiring::Snapshot> PrecisionWiring::snapshot() con
 
 // ---------------------------------------------------------------- 界面线程：读方案
 QVector<ui::PrecisionStationEntry> PrecisionWiring::stations() const {
-    // 20261012 ZJH 引擎独占触发的工位不单列：装配的位置工位与记录工位（体检按装配工位的位置测）、对位引擎的位置工位
+    // 20261012 ZJH 引擎独占触发的工位不单列：装配的位置工位与记录工位（体检按装配工位的位置测）（20261102 ZJH 删 BV：对位引擎的位置工位随之删除）
     QSet<QString> setOwned;
     QStringList lstAsmPrefixes;   // 20261012 ZJH 评审 B-M1：装配段读不出来的装配工位——名下的位置 / 记录工位按「装配工位名·」认
     // 20261031 ZJH 先收集装配工位名下的位置工位与记录工位
@@ -142,9 +142,6 @@ QVector<ui::PrecisionStationEntry> PrecisionWiring::stations() const {
             setOwned.insert(pos.strStation);  // 20261031 ZJH 位置工位不单列
             setOwned.insert(assembly::recordStationName(st.strName, pos.strName));  // 20261031 ZJH 记录工位不单列
         }
-    }
-    if (m_fnEngineOwned) {  // 20261031 ZJH 有别的引擎独占的工位
-        for (const QString& s : m_fnEngineOwned()) setOwned.insert(s);  // 20261031 ZJH 一并不单列
     }
     QVector<ui::PrecisionStationEntry> vec;    // 20261031 ZJH 要交回的工位表
     // 20261031 ZJH 逐个工位生成体检对象

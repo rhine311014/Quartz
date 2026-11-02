@@ -2,6 +2,18 @@
 
 ## [2026-11-02]
 
+### 22:28 - 第 3 刀 P2：删 BV 界面与组合根接线
+- **修改文件**: 删除 `src/09界面/对位页/`（整个目录 25 个文件）、`src/07适配层/AlignBridge.h/.cpp`、`src/10应用/AlignAssembler`、`AlignWiring`、`AlignProductOps`、`AlignImport`、`BvTemplateWiring`、`ManualPickBroker`（各 .h/.cpp）；新增 `src/10应用/ChannelWordIo.h/.cpp`（原 BvChannelWordIo 挪出改名，D3）、`src/tests/TestChannelWordIo.cpp`；修改 `src/09界面/模板制作/*`（去品种维度、BvSlot、按品种分开 / 拷给其他品种、BV 钩子）、`src/09界面/节点设置/*`（BV 只读闸、取图变换同步）、`src/09界面/运行画面/RunWindow`、`TopBar`、`StationGrid`、`图像视图/*`（对位子页、顶栏「对位」、手动选点、FCPI 显示过滤）、`src/09界面/布局/ScreenLayout`、`UiCatalog`、`UiDoc`（对位面板退役：旧布局里的 align 静默丢掉）、`src/08权限/Capability.h/.cpp`（EditAlign 退役，11 号空着、后面钉值）、`src/10应用/main.cpp`、`LineSteps`、`HeadlessRunner`、`PrecisionWiring`、`AssemblyAssembler`、`LineControlService`、`src/09界面/装配/AsmWizardHooks.h`、`AsmWizardPage.cpp`、`PropertyPanel`、`IconNames.h`、两份 README、`resources/i18n/quartz_en.ts`（清过时译文、补 4 条）；用例删 TestAlignAssembler / AlignImport / AlignWiring / AlignUi / AlignWindow / AlignViews / AlignRunAssist / AlignP25bWiring / BvTemplateEdit，改模板页、节点设置、布局、权限、产线步骤、源码规则等相关用例
+- **修改类型**: 删除 / 修改 / 新增
+- **修改内容**: 对照文档 U2 删 BV 第二步：BV 对位页、对位引擎接线、BV 导入、按品种模板、手动选点、FCPI 全部从界面与组合根拿掉（内核与 48粗定位插件留到 P3）；全目标构建 0 错误 0 警告
+- **关联功能**: 运行画面、模板页、编辑器、产线步骤、权限
+
+### 21:49 - 第 3 刀 P2：编辑器删 BV 接线
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`（删 BV 模板条 / 说明栏「BV 模板」页 / 按品种写回与推迟欠账 / 取图变换工作图与同步 / 提交闸 / 卡尺随动预览；公开口 setBvTemplateHooks、openBvTemplate、bvTemplateBar、runBvProductOp、bvSyncTransfer 删除；「参数」页签直接是属性面板；settleDraftChoice 并回 settleDraftBeforeRecipeSwitch）, `UndoSession.h/.cpp`（删只给 BV 推迟写回用的 amendTop 与快照步的页签标记）, `EditorToolBar.h`、`EditorStationList.h`（注释）；用例：删 `src/tests/TestBvTemplateUi.cpp`（CMakeLists、TestMain 的 --ui-child 入口、TestSourceRules 文件表一并去掉），其中与 BV 无关的工位下拉两条（m2 / m11）挪进 `TestToolFlowUi.cpp` 场景 stationlist；`TestUndoSession.cpp` 删 amendTop 用例；`TestAsmUi.cpp` 删 BV 条那一段断言
+- **修改类型**: 删除 / 修改
+- **修改内容**: 对照文档 U2 删 BV 第二步（界面与接线）：编辑器不再包含 对位页/ 下的任何头；非 BV 节点的改参、撤销、框选、训练、掩模路径行为不变（只去掉 BV 分支）。没有构建、没有跑用例
+- **关联功能**: 流程编辑器、撤销会话
+
 ### 21:29 - 第 3 刀 P1：Mark 改形状匹配
 - **修改文件**: 新增 `src/01视觉内核/LegacyLocate.h/.cpp`（老方案 BV 粗定位节点换形状匹配：输入图连线、训练图、训练框（几何框转外接矩形、角点取整）、参考点（原点偏移保住）、掩模、门限、搜索角带过去；固定点 / 掩模另行点名）, `src/01视觉内核/CMakeLists.txt`, `src/01视觉内核/RecipeDoc.cpp`（loadSolutionFile 主文件与备份两条路都换）, `src/01视觉内核/装配/AsmTrunk.cpp`（位置工位 Mark 缺省类型 ShapeMatch；老 BvRoughLocate 也认得换定位方式）, `src/10应用/AssemblerPositionPort.cpp`（形状匹配读 col / row、角度翻号成 BV 约定）, `recipes/demo_assembly.json`（生成器重写：4 个 Mark 是形状匹配）, 用例 新增 `src/tests/AsmMarkParams.h`、`src/tests/TestLegacyLocate.cpp`，改 `AsmImageRig.h`（Mark 配形状匹配、建夹具时先写参考图）、`TestAsmDemo.cpp`（共用参数、BV 换算后全流程验收）、`TestAsmTrunk.cpp`、`TestAsmSlots.cpp`、`TestAsmAutoTune.cpp`、`TestAsmUi.cpp`、`TestAsmAssembler.cpp`, `src/tests/CMakeLists.txt`
 - **修改类型**: 新增 / 修改

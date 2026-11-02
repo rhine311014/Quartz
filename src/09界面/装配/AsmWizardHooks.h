@@ -84,8 +84,8 @@ struct AsmWizardHooks {
     std::function<abi::ParamSet(const QString& strStation, const QString& strNode)> fnNodeParams;
     // 20261023 ZJH P2-f1 第 3 步标定开始门：位置工位上这个 Mark 节点训过没有（与模板制作页、A 面模板状态同一个判法）。
     // 没接上 = 不核（同原来的门）；标定走位拍的是标定来源的 Mark，没训过整次标定作废，所以开始前就拦。
-    // nProduct = 这个装配工位的当前品种（BV 按品种的 Mark 按它认，同走位下发的品种；-1 = 不分品种）
-    std::function<bool(const QString& strStation, const QString& strNode, int nProduct)> fnMarkTrained;
+    // 20261102 ZJH 决定 U2 删 BV：去掉品种参数 nProduct（原来给 BV 按品种的 Mark 认品种用；模板没有品种维度了）
+    std::function<bool(const QString& strStation, const QString& strNode)> fnMarkTrained;
     // 20261026 ZJH P2-g3（设计 docs/superpowers/specs/2026-10-26-quartz-p2g-target-ref-design.md 裁定 P2g-3）设基准：此刻运行时当前品种的引擎变量与品种名（没装配上 = 假）
     std::function<bool(const QString& strStation, assembly::AsmVarsData* pOut, QString* pOwner)> fnVarsOf;   // 20261102 ZJH 第 2 刀 P2：*pOwner = 这份引擎变量是谁的（配方的资产前缀）
     // 20261026 ZJH P2-g3 设一个目标+对象位置的基准（图像位姿：像素、度）——进撤销栈、记审计；品种刚换了 / 不是目标+对象拒

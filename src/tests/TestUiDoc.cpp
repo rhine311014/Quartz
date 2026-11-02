@@ -94,7 +94,7 @@ TEST_CASE("Q14a UiCatalog: kinds have sane sizes, built-ins are singletons, imag
         CHECK(uiKindSpec(k.strKind) == &k);
         for (const UiPropSpec& p : k.vecProps) CHECK(uiPropSpec(k.strKind, QLatin1String(p.szKey)) == &p);
     }
-    CHECK(uiKinds().size() == 35);   // 20261022 ZJH 界面 P1-b 再加右栏页签（内建）；20261019 ZJH Q14g 再加语言选择；Q14f 再加滑动条 / 单选按钮组 / 文本框；Q14e 表格 / 函数图 / 图片框；Q14d 对话框按钮 / 选项卡视图；13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形 + Q14b 执行控制 / 执行状态 / 接管 + Q14c 数字调整框 / 复选框 / 组合框
+    CHECK(uiKinds().size() == 34);   // 20261102 ZJH 删 BV：内建少了对位面板（35 → 34）；20261022 ZJH 界面 P1-b 再加右栏页签（内建）；20261019 ZJH Q14g 再加语言选择；Q14f 再加滑动条 / 单选按钮组 / 文本框；Q14e 表格 / 函数图 / 图片框；Q14d 对话框按钮 / 选项卡视图；13 块内建 + 数值 / 正常异常 / 图像显示 / 标签 / 按钮 / 矩形 + Q14b 执行控制 / 执行状态 / 接管 + Q14c 数字调整框 / 复选框 / 组合框
     CHECK(uiKindSpec(QStringLiteral("gauge")) == nullptr);
     CHECK(uiKindTitle(QStringLiteral("gauge")) == QStringLiteral("gauge"));   // 20261019 ZJH 认不出：显示键本身
     // 20261019 ZJH Q14b 设计 R1：系统排第一（同 MERLIC），枚举值追加在末尾、顺序在 uiCategories 里另定
@@ -889,6 +889,44 @@ TEST_CASE("Q14a UiDoc: unknown kinds and unknown prop keys survive a round trip;
     QString strErr2;
     CHECK(UiDoc::fromJson(doc.toJson(), &strErr2) == doc);   // 20261019 ZJH 写回去再读一样
     CHECK(strErr2.isEmpty());
+}
+
+// 20261102 ZJH 决定 U2（删 BV）：对位面板 "align" 退役。存过它的画面文档（version 2）与旧两套画面（version 1）读回来都静默丢掉——
+// 不当认不出的种类留着（设计页会显示原始键 "align"）、不记修复说明、不回落出厂；其余控件原样
+TEST_CASE("U2 UiDoc: a retired align panel in a saved doc is dropped silently, other widgets stay, no repair note") {
+    CHECK(uiKindSpec(QStringLiteral("align")) == nullptr);   // 20261102 ZJH 种类表里没有它了
+    const QVariantMap mapLabel{{QStringLiteral("text"), QStringLiteral("x")}};   // 20261102 ZJH 标签的属性
+    // 20261102 ZJH version 2：对位面板与工位画面、标签并排（与标签部分重叠也无所谓——像素布局允许重叠）
+    const QJsonObject js = v2Doc({v2View("view1", "A", 1200, 800, {v2Widget("image", "image", 0, 0, 600, 500),
+                                                                    v2Widget("align", "align", 900, 600, 300, 200),
+                                                                    v2Widget("label#1", "label", 950, 650, 50, 20, mapLabel)})});
+    QString strErr;
+    const UiDoc doc = UiDoc::fromJson(js, &strErr);
+    CHECK_MESSAGE(strErr.isEmpty(), strErr.toStdString());   // 20261102 ZJH 静默：不记说明
+    REQUIRE(doc.vecViews.size() == 1);
+    const UiView& v = doc.vecViews.at(0);
+    CHECK(v.find(QStringLiteral("align")) == nullptr);       // 20261102 ZJH 丢掉了
+    for (const UiWidget& w : v.vecWidgets) CHECK_MESSAGE(w.strKind != QStringLiteral("align"), w.strId.toStdString());   // 20261102 ZJH 换了编号也不留
+    REQUIRE(v.vecWidgets.size() == 2);                       // 20261102 ZJH 其余两个都在
+    CHECK(rectOf(v, "image") == QRect(0, 0, 600, 500));      // 20261102 ZJH 工位画面原样
+    CHECK(rectOf(v, "label#1") == QRect(950, 650, 50, 20));  // 20261102 ZJH 标签原样
+    CHECK_FALSE(doc.toJson().value(QStringLiteral("views")).toArray().at(0).toObject().value(QStringLiteral("widgets")).toArray().isEmpty());   // 20261102 ZJH 写回去还有控件
+    QString strErr2;
+    CHECK(UiDoc::fromJson(doc.toJson(), &strErr2) == doc);   // 20261102 ZJH 存一次再读一样（对位面板不会再回来）
+    CHECK(strErr2.isEmpty());
+    // 20261102 ZJH version 1（旧两套画面）：上屏的对位面板压在检查项上——静默丢掉，这一套不回落出厂
+    QJsonObject legacy;
+    legacy.insert(QStringLiteral("version"), 1);
+    legacy.insert(QStringLiteral("operator"), legacyScreen({legacyPanel("image", 0, 0, 9, 8), legacyPanel("checks", 9, 0, 3, 8), legacyPanel("align", 9, 6, 3, 2)}));
+    QString strErr3;
+    const UiDoc docLegacy = UiDoc::fromJson(legacy, &strErr3);
+    CHECK_FALSE(strErr3.contains(QStringLiteral("align")));     // 20261102 ZJH 说明里不提它
+    CHECK_FALSE(strErr3.contains(QStringLiteral("出厂")));      // 20261102 ZJH 没有因为它回落出厂
+    REQUIRE(docLegacy.vecViews.size() == 2);
+    for (const UiView& vL : docLegacy.vecViews) {               // 20261102 ZJH 两个视图（工程师那套取操作员那套）
+        CHECK(vL.find(QStringLiteral("align")) == nullptr);     // 20261102 ZJH 没有对位面板
+        CHECK(rectOf(vL, "checks") == QRect(902, 0, 298, 800)); // 20261102 ZJH 检查项是用户摆的整条右栏（9–12 列、通高；左边与邻居各缩 2 px）
+    }
 }
 
 TEST_CASE("Q14a UiDoc: factory docs are the old factory layouts converted; the default doc is the inspection factory") {

@@ -18,37 +18,6 @@ add_library(quartz_ui STATIC
     # 20260929 ZJH M9 C4b：设备窗口（相机页 + 工位页），组合根栈上单例，见 main.cpp
     设备页/DeviceWindow.h
     设备页/DeviceWindow.cpp
-    # 20261005 ZJH BetterVision 对位复刻 P1-6a：对位界面。钩子与界面层数据（AlignHooks，不含引擎头）、字段表与 JSON 路径读写、
-    # 标定页与运行页的行（纯函数）、逻辑层 AlignPageModel（QObject，不含 QWidget，见 TestAlignWindow.cpp / TestAlignViews.cpp），
-    # 对位窗口 AlignWindow 与运行画面对位面板 AlignStatusPanel（含 Q_OBJECT，靠顶层 CMAKE_AUTOMOC）
-    对位页/AlignHooks.h
-    对位页/AlignFieldSpec.h
-    对位页/AlignFieldSpec.cpp
-    对位页/AlignCalibRows.h
-    对位页/AlignCalibRows.cpp
-    对位页/AlignStatusRows.h
-    对位页/AlignStatusRows.cpp
-    对位页/AlignPageModel.h
-    对位页/AlignPageModel.cpp
-    对位页/AlignWindow.h
-    对位页/AlignWindow.cpp
-    对位页/AlignStatusPanel.h
-    对位页/AlignStatusPanel.cpp
-    # 20261007 ZJH BetterVision 对位复刻 P2-5a：按品种编辑模板——逻辑层（纯 QtCore，见 TestBvTemplateEdit.cpp）与调机态属性页签里的「BV 模板」条（部件）
-    对位页/BvTemplateEdit.h
-    对位页/BvTemplateEdit.cpp
-    对位页/BvTemplateBar.h
-    对位页/BvTemplateBar.cpp
-    # 20261007 ZJH BetterVision 对位复刻 P2-5b：就地手动选点的队列（纯 QtCore）与提示条部件、虚拟对象示教页的前置校验、FCPI 切显示工位（纯 QtCore），
-    # 见 TestAlignRunAssist.cpp 与 TestAlignUi.cpp
-    对位页/AlignManualPick.h
-    对位页/AlignManualPick.cpp
-    对位页/ManualPickBar.h
-    对位页/ManualPickBar.cpp
-    对位页/AlignTeachFlow.h
-    对位页/AlignTeachFlow.cpp
-    对位页/AlignDisplaySwitch.h
-    对位页/AlignDisplaySwitch.cpp
     # 20261010 ZJH Q1-13 装配工位界面（设计 §6）：钩子与界面层数据（AssemblyHooks，含装配库的数据头）、
     # 阶段板与工步追踪的显示文字（纯函数，见 TestAsmBoardRows.cpp）
     装配/AssemblyHooks.h
@@ -209,9 +178,6 @@ add_library(quartz_ui STATIC
     # **元类型必须注册**——不注册时 Qt 只在控制台吐一句话、信号永远不到，界面表现为"主从状态永远不更新"
     ${QZ_ADAPTER_DIR}/LinkBridge.h
     ${QZ_ADAPTER_DIR}/LinkBridge.cpp
-    # 20261006 ZJH BetterVision 对位复刻 P1-6b：对位引擎状态投递主线程的桥（引擎线程的状态监听 → 合并 → 主线程缓存 + 信号），见 TestAlignWiring.cpp
-    ${QZ_ADAPTER_DIR}/AlignBridge.h
-    ${QZ_ADAPTER_DIR}/AlignBridge.cpp
     ${QZ_ADAPTER_DIR}/DisplayThrottle.h
     ${QZ_ADAPTER_DIR}/DisplayThrottle.cpp
     # 20260913 ZJH HC2-T1：显示出口的降采样内核。只有 QtCore + HALCON（无部件、无 GL），
@@ -764,7 +730,7 @@ add_library(quartz_ui STATIC
     图集/ImageSetPanel.h
     图集/ImageSetPanel.cpp
 )
-target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录 ${CMAKE_CURRENT_SOURCE_DIR}/图集 ${CMAKE_CURRENT_SOURCE_DIR}/标定页 ${CMAKE_CURRENT_SOURCE_DIR}/登录 ${CMAKE_CURRENT_SOURCE_DIR}/设备页 ${CMAKE_CURRENT_SOURCE_DIR}/对位页 ${CMAKE_CURRENT_SOURCE_DIR}/装配 ${CMAKE_CURRENT_SOURCE_DIR}/工具流程 ${CMAKE_CURRENT_SOURCE_DIR}/模板制作 ${CMAKE_CURRENT_SOURCE_DIR}/精度体检 ${CMAKE_SOURCE_DIR}/src/08权限)
+target_include_directories(quartz_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/运行画面 ${QZ_ADAPTER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/主题 ${CMAKE_CURRENT_SOURCE_DIR}/编辑器 ${CMAKE_CURRENT_SOURCE_DIR}/节点设置 ${CMAKE_CURRENT_SOURCE_DIR}/系统页 ${CMAKE_CURRENT_SOURCE_DIR}/图像视图 ${CMAKE_CURRENT_SOURCE_DIR}/统计 ${CMAKE_CURRENT_SOURCE_DIR}/应用态 ${CMAKE_CURRENT_SOURCE_DIR}/设置导航 ${CMAKE_CURRENT_SOURCE_DIR}/布局 ${CMAKE_CURRENT_SOURCE_DIR}/主从 ${CMAKE_CURRENT_SOURCE_DIR}/工具目录 ${CMAKE_CURRENT_SOURCE_DIR}/图集 ${CMAKE_CURRENT_SOURCE_DIR}/标定页 ${CMAKE_CURRENT_SOURCE_DIR}/登录 ${CMAKE_CURRENT_SOURCE_DIR}/设备页 ${CMAKE_CURRENT_SOURCE_DIR}/装配 ${CMAKE_CURRENT_SOURCE_DIR}/工具流程 ${CMAKE_CURRENT_SOURCE_DIR}/模板制作 ${CMAKE_CURRENT_SOURCE_DIR}/精度体检 ${CMAKE_SOURCE_DIR}/src/08权限)
 # 20260913 ZJH H1 P1：Qt6::OpenGLWidgets 带 QOpenGLWidget，Qt6::OpenGL 带 QOpenGLFunctions_3_3_Core /
 # QOpenGLShaderProgram / QOpenGLBuffer / QOpenGLVertexArrayObject。PUBLIC：GlImageView.h 在头文件里就
 # #include <QOpenGLWidget>，下游（main.cpp、bench、P3 的工位格）包含它时必须拿到同一份 include 目录
@@ -774,8 +740,8 @@ target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets Qt6::OpenGL Qt
 target_link_libraries(quartz_ui PRIVATE Qt6::Svg)
 file(GLOB QZ_ICON_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/icons/*.svg)
 qt_add_resources(quartz_ui "quartz_icons" PREFIX "/icons" BASE ${CMAKE_SOURCE_DIR}/resources/icons FILES ${QZ_ICON_FILES})
-# 20261005 ZJH BetterVision 对位复刻 P1-6a：对位页要读写对位配置模型与运行数据（AlignConfig / AlignDataStore / BvImportReport）与
-# 标定评价（AlignCalib），这些在 quartz_align / quartz_align_math 里（01视觉内核/对位，09 可以依赖 01）。PUBLIC：AlignHooks.h 在头里就含 BvImportReport.h
+# 20261005 ZJH quartz_align / quartz_align_math（01视觉内核/对位，09 可以依赖 01）：界面用到对位数学的位姿与轴位类型（如装配向导钩子里的 align::Pose / Axis3）。
+# 20261102 ZJH 决定 U2 删 BV：原来的主要用户对位页已删；内核 BV 代码由 P3 删，届时随之收窄
 target_link_libraries(quartz_ui PUBLIC quartz_align)
 # 20261010 ZJH Q1-13：装配界面要读装配库的数据（主干清单、追踪、引擎变量、触发中枢的完成；01视觉内核/装配，09 可以依赖 01）。
 # PUBLIC：AssemblyHooks.h 在头里就含 AsmTriggerHub.h / AsmTrace.h

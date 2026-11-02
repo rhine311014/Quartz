@@ -23,7 +23,6 @@ inline constexpr const char* kRecipeManage = "library";          // 20261028 ZJH
 inline constexpr const char* kWorkbench = "workflow";            // 20261028 ZJH 工作台
 inline constexpr const char* kTemplate = "scan";                 // 20261028 ZJH 模板制作 / 模板设置
 inline constexpr const char* kDevice = "cpu";                    // 20261028 ZJH 设备
-inline constexpr const char* kAlign = "move";                    // 20261028 ZJH 对位
 inline constexpr const char* kCalib = "crosshair";               // 20261028 ZJH 标定
 inline constexpr const char* kUiDesign = "layout-dashboard";     // 20261028 ZJH 界面（设计器）
 inline constexpr const char* kUser = "user-round";               // 20261028 ZJH 用户

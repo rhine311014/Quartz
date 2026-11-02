@@ -88,7 +88,7 @@ void TemplateEffectBar::paintEvent(QPaintEvent*) {
     p.drawLine(QPointF(rcAng.left(), rcAng.center().y()), QPointF(rcAng.right(), rcAng.center().y()));  // 20261031 ZJH 底线横穿刻度区中间
     const double dX0 = rcAng.left() + rcAng.width() * effectAngleFrac(m_effect, 0.0);   // 20261026 ZJH 0°
     p.drawLine(QPointF(dX0, rcAng.top()), QPointF(dX0, rcAng.bottom()));                // 20261031 ZJH 0 度处画一道竖刻
-    if (m_effect.bHasBand) {   // 20261026 ZJH 有角度窗才画蓝带（BV 区域方式没有）
+    if (m_effect.bHasBand) {   // 20261102 ZJH 有角度窗才画蓝带
         const double dBandL = rcAng.left() + rcAng.width() * effectAngleFrac(m_effect, m_effect.dBandLowDeg);    // 20261026 ZJH 蓝带左沿
         const double dBandR = rcAng.left() + rcAng.width() * effectAngleFrac(m_effect, m_effect.dBandHighDeg);   // 20261026 ZJH 蓝带右沿
         QColor colBand = t.colorAccent;   // 20261026 ZJH 蓝带半透明

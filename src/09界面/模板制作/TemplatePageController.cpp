@@ -5,14 +5,10 @@
 
 #include "ScopedAuditActor.h"   // 20261011 ZJH Q2c 评审 F14：版本与审计记点「训练」的人
 
-#include "AsmSlots.h"         // assembly::kRecordOwnerKey（记录工位归属）
-#include "AssemblyDef.h"      // assembly::assemblyDefOf（品种表、当前品种）
 #include "Audit.h"            // foundation::Audit
-#include "BvTemplateEdit.h"   // BvTemplateEditor / bvSetSlotTemplate / bvProductsText / bvSlotText
 #include "PathExpand.h"       // abi::expandEnv
 #include "RecipeDoc.h"        // vision::assetPrefixOf
 #include "Solution.h"
-#include "Station.h"          // vision::isAssemblyStation
 #include "TemplateAccess.h"   // 条目读写、评估覆盖、多模板增删
 #include "TemplateEval.h"     // TemplateBacktestJob / EvalTarget / BacktestRequest
 #include "TemplateList.h"     // parseTemplates / keyTemplates
@@ -26,8 +22,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <cmath>   // 20261026 ZJH P2-t5：std::lround
-#include <QJsonArray>      // 20261011 ZJH Q2c 评审 F8：顶层候补
-#include <QJsonDocument>
+#include <QJsonArray>      // 20261102 ZJH 节点附加键 tplAuto 的标志表
 #include <QPointer>    // 20261025 ZJH P2-b4b：撤销命令里认本类还在不在
 #include <algorithm>   // std::max
 #include <chrono>      // 20261015 ZJH Q12c-T5 用例：写候选前按片睡
@@ -59,13 +54,6 @@ HalconCpp::HImage readImageFile(const QString& strAbs) {
 }
 // 20261011 ZJH 版本表里的时刻
 QString fmtTime(qint64 nMs) { return QDateTime::fromMSecsSinceEpoch(nMs).toString(QStringLiteral("MM-dd HH:mm")); }
-// 20261011 ZJH Q2c-T10 开了取图变换的 BV 模板为什么只读、去哪做（状态行与拒绝提示同一句）
-QString transferLockText() {
-    // 20261031 ZJH 一句话，按两段字面量拼起来翻译
-    return QCoreApplication::translate("quartz::ui::TemplatePageController",
-                                       "这个 BV 模板开了取图变换（旋转 / 镜像 / Bayer / 形态学 / Gamma）：训练图要在变换后的图上做，"
-                                       "请在工作台「BV 模板」条上训练、画掩模、设参考点；这里只看，查找期参数照常可改");
-}
 // 20261011 ZJH Q2c-T10 区域面积（未初始化 / 算不出当 0 = 空区域）——掩模与负区域会话完成时用它判「清空」
 Hlong regionAreaOf(const HalconCpp::HRegion& ho) {
     double dR = 0.0, dC = 0.0;  // 20261031 ZJH 面积中心的行列，这里只要面积
@@ -146,7 +134,7 @@ TemplatePageController::~TemplatePageController() {
 // ---------------------------------------------------------------- 清单与选中
 
 void TemplatePageController::refresh() {
-    m_list = templateEntries(m_solution, m_registry, m_nProduct);  // 20261031 ZJH 按方案与品种下拉重列模板清单
+    m_list = templateEntries(m_solution, m_registry);  // 20261102 ZJH 按方案重列模板清单
     if (!m_strStationFilter.isEmpty()) {   // 20261011 ZJH Q3-T6 现场改模板：只留这个工位的条目
         const QString strKeep = m_strStationFilter;                // 20261031 ZJH 要保留的工位名
         // 20261031 ZJH 删掉别的工位的条目
@@ -156,7 +144,7 @@ void TemplatePageController::refresh() {
     }
     m_mapOnline.clear();  // 20261031 ZJH 各条目线上版本号重算
     for (const TemplateEntry& e : m_list.vecEntries) {      // 20261031 ZJH 逐条读版本库
-        if (e.eKind != TrainKind::Template && e.eKind != TrainKind::BvSlot) continue;  // 20261031 ZJH 训练集与交付包没有版本
+        if (e.eKind != TrainKind::Template) continue;  // 20261102 ZJH 训练集与交付包没有版本
         const vision::TemplateVersionStore st = store(e);   // 20261026 ZJH P2-f2a：按条目的前缀
         QVector<vision::TemplateVersion> vec;               // 20261031 ZJH 读出的版本表
         QJsonObject last;  // 20261031 ZJH 读出的最近一次回测
@@ -172,7 +160,7 @@ void TemplatePageController::refresh() {
             }
         }
     }
-    if (!m_strSelected.isEmpty() && !current()) m_strSelected.clear();   // 20261011 ZJH 选中的那条没了（换了品种 / 删了模板）
+    if (!m_strSelected.isEmpty() && !current()) m_strSelected.clear();   // 20261102 ZJH 选中的那条没了（删了模板 / 节点）
     if (!m_strSelected.isEmpty()) loadSelection();                       // 20261031 ZJH 选中的还在：重读它的线上状态
     emit changed();  // 20261031 ZJH 通知页面刷新
 }
@@ -224,26 +212,6 @@ void TemplatePageController::reset() {
     }
 }
 
-// 20261031 ZJH 换品种下拉，按品种的槽换到新品种的同一槽
-void TemplatePageController::setProduct(int nProduct) {
-    // 20261011 ZJH 换品种：选中的若是按品种的那一槽，换到新品种的同一槽（在的话）
-    const TemplateEntry* pOld = current();
-    const TemplateEntry old = pOld ? *pOld : TemplateEntry();  // 20261031 ZJH 先拷下旧条目，重列后旧指针会失效
-    m_nProduct = nProduct;  // 20261031 ZJH 记下新品种
-    m_strSelected.clear();  // 20261031 ZJH 先清掉选中
-    refresh();              // 20261031 ZJH 按新品种重列
-    if (pOld && old.nProduct >= 0) {  // 20261031 ZJH 原来选的是按品种的槽
-        for (const TemplateEntry& e : m_list.vecEntries) {  // 20261031 ZJH 在新清单里找同一节点同一槽
-            if (e.strStation == old.strStation && e.strNode == old.strNode && e.nSlot == old.nSlot) {  // 20261031 ZJH 工位、节点、槽都对上
-                select(e.key());      // 20261031 ZJH 选中它
-                return;               // 20261031 ZJH 选上了就不再往下
-            }
-        }
-    } else if (pOld) {                // 20261031 ZJH 原来选的不按品种：照原键选回去
-        select(old.key());  // 20261031 ZJH 选回同一条
-    }
-}
-
 // 20261031 ZJH 选中一条：读线上状态，按有没有训练图定缺省图像来源，取图并评估，键不在返回假
 bool TemplatePageController::select(const QString& strKey) {
     const TemplateEntry* pFound = nullptr;  // 20261031 ZJH 找到的条目
@@ -290,7 +258,7 @@ void TemplatePageController::loadSelection() {
     m_lastBacktest = QJsonObject();       // 20261031 ZJH 清最近一次回测
     m_nOnline = 0;                        // 20261031 ZJH 线上版本号归零
     if (!pE) return;                      // 20261031 ZJH 没选中：都空着
-    if (pE->eKind != TrainKind::Template && pE->eKind != TrainKind::BvSlot) return;   // 20261011 ZJH 训练集 / 交付包：没有版本
+    if (pE->eKind != TrainKind::Template) return;   // 20261102 ZJH 训练集 / 交付包：没有版本
     m_onlineModel = readEntryModel(m_solution, m_registry, *pE);                      // 20261031 ZJH 读方案此刻的建模键
     QString strErr;                       // 20261031 ZJH 读不出版本库的原因
     // 20261029 ZJH 全仓审核 A1-6：带条目键读——撞名的清单（记的是别的节点）不列出来、不给撤回，红字说原因
@@ -317,8 +285,6 @@ QString TemplatePageController::pillOf(const QString& strKey) const {
     if (pE->eKind == TrainKind::Counter) return QCoreApplication::translate("quartz::ui::TemplatePageController", "训练集");
     // 20261031 ZJH 交付包类
     if (pE->eKind == TrainKind::Package) return QCoreApplication::translate("quartz::ui::TemplatePageController", "交付包");
-    // 20261031 ZJH 这个品种下没有模板
-    if (pE->bMissing) return QCoreApplication::translate("quartz::ui::TemplatePageController", "没有模板");
     const auto it = m_mapDraft.constFind(strKey);  // 20261031 ZJH 这条的草稿
     if (it != m_mapDraft.cend() && it->dirty()) {  // 20261031 ZJH 有草稿且有改动
         // 20261011 ZJH Q2c 评审 F23（规格 §7）：草稿还在、上次回测没过——「回测未过」
@@ -518,7 +484,7 @@ void TemplatePageController::loadImage() {
 void TemplatePageController::startEvalCurrent() {
     const TemplateEntry* pE = current();     // 20261031 ZJH 选中的条目
     if (!m_pJob || !pE || !m_hoImage.IsInitialized()) return;  // 20261031 ZJH 没接作业、没选中或没有图：不评
-    if (pE->eKind != TrainKind::Template && pE->eKind != TrainKind::BvSlot) return;  // 20261031 ZJH 只有模板类与 BV 评
+    if (pE->eKind != TrainKind::Template) return;  // 20261102 ZJH 只有模板类评
     if (!isTrained(m_onlineModel)) return;   // 20261011 ZJH 没训练：没有可评估的
     if (m_pJob->busy()) {        // 20261031 ZJH 作业忙
         m_bEvalPending = true;   // 20261011 ZJH 作业忙（在回测）：欠着，回来再评
@@ -685,34 +651,12 @@ void TemplatePageController::onClutterFinished(const HalconCpp::HRegion& hoClutt
     emit changed();  // 20261031 ZJH 通知页面刷新
 }
 
-// 20261031 ZJH 单击设原点：BV 参考点直接写进方案，其余进草稿
+// 20261102 ZJH 单击设原点：进草稿（训练生效；U2 删 BV 后没有「参考点直接写进方案」那一路）
 void TemplatePageController::onOriginClicked(double dRow, double dCol) {
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
     if (!pE) return;          // 20261031 ZJH 没选中：不设
-    if (transferLocked()) {   // 20261011 ZJH Q2c-T10 参考点在变换后的坐标里，模板页这张图未必是变换后的
-        emit message(transferLockText(), 2);  // 20261031 ZJH 警示级提示只读原因
-        return;               // 20261031 ZJH 不设
-    }
     const TrainKeys keys = trainKeysOf(pE->strToolType, m_registry.paramSpecs(pE->strToolType));  // 20261031 ZJH 条目的键集
     if (!keys.bOrigin) return;         // 20261031 ZJH 这类节点没有原点
-    if (keys.bOriginLive) {            // 20261031 ZJH 原点是查找期键
-        // 20261011 ZJH BV 参考点是查找期键：单击直接改（参考点 = 自定义，X = 列、Y = 行）
-        const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份（框里可能重列清单）
-        if (!permitFor(e)) return;               // 20261031 ZJH 没权限或框关了这条已不在：不设
-        const QByteArray baUndo = undoBegin();   // 20261025 ZJH P2-b4b：三个键一起算一步
-        QString strErr;                // 20261031 ZJH 写不进时的原因
-        // 20261031 ZJH 依次写参考点方式、列、行，任一写不进就停
-        const bool bOk = writeEntryLive(&m_solution, m_registry, m_hooks.pBv, e, QStringLiteral("modelPointMode"), QStringLiteral("custom"), &strErr)
-                         && writeEntryLive(&m_solution, m_registry, m_hooks.pBv, e, QStringLiteral("modelPointX"), dCol, &strErr)
-                         && writeEntryLive(&m_solution, m_registry, m_hooks.pBv, e, QStringLiteral("modelPointY"), dRow, &strErr);
-        undoCommit(QCoreApplication::translate("quartz::ui::TemplatePageController", "设「%1」的参考点").arg(entryTitle(e)), baUndo);   // 20261025 ZJH 写成几个键都登记（没变不压）
-        if (!bOk) emit message(strErr, 3);             // 20261031 ZJH 写不全：错误级提示原因
-        emit paramsWritten(e.strStation, e.strNode);   // 20261011 ZJH Q2c 评审 F17（写成几个键都喊：别处要重读）
-        loadSelection();  // 20261031 ZJH 重读线上状态
-        startEvalCurrent();  // 20261031 ZJH 用新参考点重评
-        emit changed();      // 20261031 ZJH 通知页面刷新
-        return;              // 20261031 ZJH 不进草稿
-    }
     const bool bHad = m_mapDraft.contains(m_strSelected);              // 20261025 ZJH P2-b4b2：改之前有没有草稿
     const TemplateDraft before = m_mapDraft.value(m_strSelected);      // 20261025 ZJH 改之前那份草稿
     TemplateDraft& d = m_mapDraft[m_strSelected];                      // 20261031 ZJH 这条的草稿，没有就新建
@@ -860,16 +804,14 @@ QVariantMap TemplatePageController::displayRoi() const {
     if (!pE) return QVariantMap();        // 20261031 ZJH 没选中：空框
     if (pE->nTemplate >= 0) return m_onlineModel.value(QStringLiteral("modelRoi")).toMap();  // 20261031 ZJH 多模板：那一份的模型框
     const TrainKeys keys = trainKeysOf(pE->strToolType, m_registry.paramSpecs(pE->strToolType));  // 20261031 ZJH 条目的键集
-    // 20261031 ZJH BV 几何方式用几何训练框
-    const bool bGeo = pE->eKind == TrainKind::BvSlot && m_onlineModel.value(QStringLiteral("mode")).toString() == QLatin1String("geometry");
-    return m_onlineModel.value(bGeo ? keys.strRoiKeyAlt : keys.strRoiKey).toMap();                // 20261031 ZJH 按方式取线上的框
+    return m_onlineModel.value(keys.strRoiKey).toMap();                                           // 20261102 ZJH 线上的模型框
 }
 
 // 20261102 ZJH P3-1：还没有能拿去训练的模型框——口径与 train() 那一道「没训练过又没拖模型框」完全一致（两处说的是同一件事）
 bool TemplatePageController::boxMissing() const {
     const TemplateEntry* pE = current();   // 20261102 ZJH 选中的条目
-    // 20261102 ZJH 没选中、或不是要模型框的那两类（训练集 / 交付包没有模型框）：谈不上缺框
-    if (!pE || (pE->eKind != TrainKind::Template && pE->eKind != TrainKind::BvSlot)) return false;
+    // 20261102 ZJH 没选中、或不是要模型框的模板类（训练集 / 交付包没有模型框）：谈不上缺框
+    if (!pE || pE->eKind != TrainKind::Template) return false;
     if (draft().bRoi) return false;          // 20261102 ZJH 草稿里拖过框：有框（挂手柄微调）
     return !isTrained(m_onlineModel);        // 20261102 ZJH 线上没训练过：线上那个框只是缺省值，算没有；训练过的照旧挂手柄
 }
@@ -882,19 +824,10 @@ bool TemplatePageController::busy() const { return m_pending.bActive || m_revert
 // 20261031 ZJH 训练：核条件、拍快照、置训练中，写候选交给 IO 线程，回来再开回测，拒绝时提示原因
 bool TemplatePageController::train() {
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
-    if (!pE || (pE->eKind != TrainKind::Template && pE->eKind != TrainKind::BvSlot)) {  // 20261031 ZJH 只有模板类与 BV 要训练
+    if (!pE || pE->eKind != TrainKind::Template) {  // 20261102 ZJH 只有模板类要训练
         // 20261031 ZJH 警示级提示：这一条不用训练
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "这一条不用训练"), 2);
         return false;                     // 20261031 ZJH 不训
-    }
-    if (pE->bMissing) {                   // 20261031 ZJH 这个品种下没有模板
-        // 20261031 ZJH 警示级提示：先按品种分开或从别的品种拷
-        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "这个品种还没有模板：先「按品种分开」，或从别的品种拷过来"), 2);
-        return false;         // 20261031 ZJH 不训
-    }
-    if (transferLocked()) {   // 20261011 ZJH Q2c-T10 开了取图变换的 BV 模板：训练图要变换后的，模板页暂不支持
-        emit message(transferLockText(), 2);  // 20261031 ZJH 警示级提示只读原因
-        return false;         // 20261031 ZJH 不训
     }
     if (!m_pJob) {            // 20261031 ZJH 没接评估器
         // 20261031 ZJH 错误级提示：没有评估器做不了回测
@@ -1138,7 +1071,7 @@ void TemplatePageController::onCandidateWritten(const std::shared_ptr<CandidateW
             }
         }
     }
-    req.strWhat = whatOf(e);  // 20261031 ZJH 回测说明里找的是什么
+    req.strWhat = QCoreApplication::translate("quartz::ui::TemplatePageController", "工件");  // 20261102 ZJH 回测说明里找的是什么（U2 删 BV 后不再分「Mark」）
     if (m_pJob->busy()) {     // 20261031 ZJH 作业正忙
         m_pQueuedBacktest = std::make_unique<BacktestRequest>(req);   // 20261011 ZJH 作业正在评估当前图：排着，评估一回来就开跑
     } else if (!m_pJob->startBacktest(req)) {  // 20261031 ZJH 作业空着：开回测，开不成就作罢
@@ -1257,8 +1190,8 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
     const QString strAudit = QStringLiteral("模板 %1 生效 v%2（%3）").arg(strTitle).arg(p.nVersion).arg(r.strSummary);   // 20261011 ZJH Q2c 评审 F15：审计照旧中文（i18n: skip）
     const QByteArray baUndo = undoBegin();   // 20261025 ZJH P2-b4b：做完点——训练结果写进方案之前取改前（期间别处登记的步各是各的）
     // 20261031 ZJH 把候选的建模键写进方案，审计记一条
-    if (!writeEntryModel(&m_solution, m_registry, m_hooks.pBv, p.entry, p.build.model, strAudit, &strErr)) {
-        undoCommit(QCoreApplication::translate("quartz::ui::TemplatePageController", "训练模板「%1」（没写全）").arg(strTitle), baUndo);   // 20261025 ZJH 半截写进去的（BV 镜像）照样能撤
+    if (!writeEntryModel(&m_solution, m_registry, p.entry, p.build.model, strAudit, &strErr)) {
+        undoCommit(QCoreApplication::translate("quartz::ui::TemplatePageController", "训练模板「%1」（没写全）").arg(strTitle), baUndo);   // 20261102 ZJH 半截写进去的照样能撤
         fail(strErr);                        // 20261031 ZJH 写不进：按原因收尾
         return;  // 20261031 ZJH 不生效
     }
@@ -1272,7 +1205,7 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
         QString strErrAuto;   // 20261026 ZJH 写不进去如实报（训练已生效）
         if (bAutoScore && keysP.lstLive.contains(QStringLiteral("minScore"))) {                    // 20261031 ZJH 最低分数：查找期里有这个键才写
             // 20261026 ZJH 评审 I9：写成了才记（不然最近一次回测声称按实拍定了值、产线上其实没变）
-            if (writeEntryLive(&m_solution, m_registry, m_hooks.pBv, p.entry, QStringLiteral("minScore"), av.dMinScore, &strErrAuto)) {
+            if (writeEntryLive(&m_solution, m_registry, p.entry, QStringLiteral("minScore"), av.dMinScore, &strErrAuto)) {
                 js.insert(QStringLiteral("autoScore"), av.dMinScore);  // 20261031 ZJH 记下自动定的最低分数
                 js.insert(QStringLiteral("autoScoreBasis"), av.strScoreBasis);  // 20261031 ZJH 记下定值的依据
             } else {  // 20261031 ZJH 没写成
@@ -1282,9 +1215,9 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
         // 20261031 ZJH 角度：查找期里有起始角与范围两个键才写
         if (bAutoAngle && keysP.lstLive.contains(QStringLiteral("angleStart")) && keysP.lstLive.contains(QStringLiteral("angleExtent"))) {
             // 20261031 ZJH 先写起始角
-            const bool bStart = writeEntryLive(&m_solution, m_registry, m_hooks.pBv, p.entry, QStringLiteral("angleStart"), av.dAngleStart, &strErrAuto);
+            const bool bStart = writeEntryLive(&m_solution, m_registry, p.entry, QStringLiteral("angleStart"), av.dAngleStart, &strErrAuto);
             // 20261031 ZJH 起始角写成了再写范围
-            const bool bExtent = bStart && writeEntryLive(&m_solution, m_registry, m_hooks.pBv, p.entry, QStringLiteral("angleExtent"), av.dAngleExtent, &strErrAuto);
+            const bool bExtent = bStart && writeEntryLive(&m_solution, m_registry, p.entry, QStringLiteral("angleExtent"), av.dAngleExtent, &strErrAuto);
             if (bStart && bExtent) {   // 20261026 ZJH 两个都写成才记（评审 I9）；半截的随这一步撤销一起回去
                 js.insert(QStringLiteral("autoAngleStart"), av.dAngleStart);  // 20261031 ZJH 记下自动定的起始角
                 js.insert(QStringLiteral("autoAngleExtent"), av.dAngleExtent);  // 20261031 ZJH 记下自动定的角度范围
@@ -1299,7 +1232,7 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
     // 20261026 ZJH P2-t4 评审 I6：自动重训用掉的草稿撤销时不放回（不然下一次改别的键会把已撤的改动一起训进去）
     undoCommitTrain(QCoreApplication::translate("quartz::ui::TemplatePageController", "训练模板「%1」（v%2）").arg(strTitle).arg(p.nVersion), baUndo, p.entry.key(),
                     p.bLive ? TemplateDraft() : m_mapDraft.value(p.entry.key()));
-    emit paramsWritten(p.entry.strStation, p.entry.strNode);   // 20261011 ZJH Q2c 评审 F17：别的参数视图、BV 条跟上
+    emit paramsWritten(p.entry.strStation, p.entry.strNode);   // 20261102 ZJH Q2c 评审 F17：别的参数视图跟上
     const QVariantMap after = readEntryModel(m_solution, m_registry, p.entry);   // 20261011 ZJH 写进去之后的有效值（快照以它为准）
     vision::TemplateVersion v;  // 20261031 ZJH 新版本记录
     v.nTimeMs = nNow;           // 20261031 ZJH 生效时刻
@@ -1331,11 +1264,7 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
 // 20261031 ZJH 撤回到某一版：核文件与指纹，在作业线程上按那一版跑它的训练图，回来再写回
 bool TemplatePageController::revertTo(int nVersion) {
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
-    if (!pE || (pE->eKind != TrainKind::Template && pE->eKind != TrainKind::BvSlot)) return false;  // 20261031 ZJH 只有模板类与 BV 有版本
-    if (transferLocked()) {   // 20261011 ZJH Q2c-T10 撤回要先离线评估那一版：训练图会被再变换一遍，评不准
-        emit message(transferLockText(), 2);  // 20261031 ZJH 警示级提示只读原因
-        return false;         // 20261031 ZJH 不撤
-    }
+    if (!pE || pE->eKind != TrainKind::Template) return false;  // 20261102 ZJH 只有模板类有版本
     if (!m_pJob) {            // 20261031 ZJH 没接评估器
         // 20261031 ZJH 错误级提示：没有评估器做不了撤回
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "没有接上评估器，做不了撤回"), 3);
@@ -1432,7 +1361,7 @@ void TemplatePageController::finishRevert(const EvalOutcome& o) {
     // 20261031 ZJH 撤销栈上的说法
     const QString strUndo = QCoreApplication::translate("quartz::ui::TemplatePageController", "模板「%1」撤回到 v%2").arg(entryTitle(pr.entry)).arg(pr.version.nVersion);
     // 20261031 ZJH 把那一版的建模键写回方案，审计记一条
-    if (!writeEntryModel(&m_solution, m_registry, m_hooks.pBv, pr.entry, model, strAudit, &strErr)) {
+    if (!writeEntryModel(&m_solution, m_registry, pr.entry, model, strAudit, &strErr)) {
         undoCommit(strUndo, baUndo);   // 20261025 ZJH 半截写进去的照样能撤（没变不压）
         // 20261031 ZJH 错误级提示：撤回失败与原因
         emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "撤回失败：%1").arg(strErr), 3);
@@ -1445,13 +1374,13 @@ void TemplatePageController::finishRevert(const EvalOutcome& o) {
         QString strErrAuto;   // 20261026 ZJH 写不进去如实报
         // 20261031 ZJH 最低分数勾着自动且那一版记了自动值：写回，写不进就报
         if (nodeLiveAuto(pr.entry, QLatin1String(kTplAutoScore)) && bt.contains(QStringLiteral("autoScore"))
-            && !writeEntryLive(&m_solution, m_registry, m_hooks.pBv, pr.entry, QStringLiteral("minScore"), bt.value(QStringLiteral("autoScore")).toDouble(), &strErrAuto))
+            && !writeEntryLive(&m_solution, m_registry, pr.entry, QStringLiteral("minScore"), bt.value(QStringLiteral("autoScore")).toDouble(), &strErrAuto))
             emit message(strErrAuto, 3);
         // 20261031 ZJH 角度勾着自动且那一版记了起始角与范围
         if (nodeLiveAuto(pr.entry, QLatin1String(kTplAutoAngle)) && bt.contains(QStringLiteral("autoAngleStart")) && bt.contains(QStringLiteral("autoAngleExtent"))) {
             // 20261031 ZJH 两个都写回，任一写不进就报
-            if (!writeEntryLive(&m_solution, m_registry, m_hooks.pBv, pr.entry, QStringLiteral("angleStart"), bt.value(QStringLiteral("autoAngleStart")).toDouble(), &strErrAuto)
-                || !writeEntryLive(&m_solution, m_registry, m_hooks.pBv, pr.entry, QStringLiteral("angleExtent"), bt.value(QStringLiteral("autoAngleExtent")).toDouble(), &strErrAuto))
+            if (!writeEntryLive(&m_solution, m_registry, pr.entry, QStringLiteral("angleStart"), bt.value(QStringLiteral("autoAngleStart")).toDouble(), &strErrAuto)
+                || !writeEntryLive(&m_solution, m_registry, pr.entry, QStringLiteral("angleExtent"), bt.value(QStringLiteral("autoAngleExtent")).toDouble(), &strErrAuto))
                 emit message(strErrAuto, 3);
         }
     }
@@ -1499,8 +1428,8 @@ bool TemplatePageController::setLive(const QString& strKey, const QVariant& valu
     if (!permitFor(e)) return false;               // 20261031 ZJH 没权限或框关了这条已不在：不改
     const bool bRecord = !undoBegin().isEmpty();   // 20261025 ZJH P2-b4b：先核栈外写入（认得的方案 = 此刻：登记用「事后登记」，好按键合并）
     QString strErr;                // 20261031 ZJH 写不进时的原因
-    const bool bOk = writeEntryLive(&m_solution, m_registry, m_hooks.pBv, e, strKey, value, &strErr);  // 20261031 ZJH 写进方案，查找期键改了就生效
-    // 20261025 ZJH 同一条模板同一个键 1 s 内连着改（数值框拖箭头）合成一步；评审 3：不认编辑器的工位；评审 6：写失败也登记（BV 先写了编辑槽与缓冲的那半截）
+    const bool bOk = writeEntryLive(&m_solution, m_registry, e, strKey, value, &strErr);  // 20261031 ZJH 写进方案，查找期键改了就生效
+    // 20261025 ZJH 同一条模板同一个键 1 s 内连着改（数值框拖箭头）合成一步；评审 3：不认编辑器的工位；评审 6：写失败也登记（方案没变不压）
     if (bRecord) {
         // 20261031 ZJH 事后登记一步，合并键为条目键加参数键
         m_pUndoSession->recordApplied(QCoreApplication::translate("quartz::ui::TemplatePageController", "改「%1」的%2").arg(entryTitle(e), specLabel(strKey)),
@@ -1517,178 +1446,7 @@ bool TemplatePageController::setLive(const QString& strKey, const QVariant& valu
     return true;          // 20261031 ZJH 改成了
 }
 
-// ---------------------------------------------------------------- 对位模板 / 多模板 / 训练集
-
-bool TemplatePageController::copyToProducts() {
-    const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
-    if (!pE || pE->eKind != TrainKind::BvSlot || pE->nProduct < 0) {  // 20261031 ZJH 只有按品种的 BV 模板能拷
-        // 20261031 ZJH 警示级提示：只有按品种的对位模板能拷
-        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "只有按品种的对位模板能拷给其他品种"), 2);
-        return false;         // 20261031 ZJH 不拷
-    }
-    if (entryScoped(*pE)) {   // 20261026 ZJH P2-f2a（裁定 P2f2-4）：标定点的模板与品种无关
-        // 20261031 ZJH 警示级提示：标定点模板不按品种分
-        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "标定点的模板与品种无关，不按品种分开"), 2);
-        return false;         // 20261031 ZJH 不拷
-    }
-    if (!m_hooks.pBv) {       // 20261031 ZJH 没接 BV 模板编辑器
-        // 20261031 ZJH 错误级提示：没接上编辑器
-        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "没有接上 BV 模板编辑器"), 3);
-        return false;         // 20261031 ZJH 不拷
-    }
-    if (busy()) return false;      // 20261031 ZJH 作业在跑：不拷
-    const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份
-    if (!permitFor(e)) return false;  // 20261031 ZJH 没权限或框关了这条已不在：不拷
-    const QStringList lstNames = productNamesOf(e.strStation);  // 20261031 ZJH 所在装配的品种表
-    if (lstNames.isEmpty()) {         // 20261031 ZJH 没有品种表
-        // 20261031 ZJH 错误级提示：找不到品种表
-        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "找不到品种表"), 3);
-        return false;                 // 20261031 ZJH 不拷
-    }
-    vision::TemplateVersionStore st = store(e);  // 20261031 ZJH 条目的版本库
-    const QString strUser = m_hooks.fnUser ? m_hooks.fnUser() : QString();  // 20261031 ZJH 当前用户，版本里记谁
-    QString strErr;  // 20261031 ZJH 失败的原因
-    const QByteArray baUndo = undoBegin();   // 20261025 ZJH P2-b4b：整套拷贝算一步（先登记的「原有」版本只进版本清单，不碰方案）
-    // 20261031 ZJH 撤销栈上的说法
-    const QString strUndo = QCoreApplication::translate("quartz::ui::TemplatePageController", "把品种 %1 的模板拷给其他品种").arg(lstNames.value(e.nProduct));
-    // 20261011 ZJH Q2c 评审 F7：整套覆盖之前，目的品种里训练过、又没登记版本的那几槽先各登记一版「原有」——拷完才撤得回去；
-    // 登记不上就不拷（误点一次就是全品种不可撤）
-    {
-        const BvProductSets setsBefore = m_hooks.pBv->productSets(e.strStation, e.strNode);  // 20261031 ZJH 拷之前各品种的模板
-        for (int q = 0; q < lstNames.size(); ++q) {  // 20261031 ZJH 逐个品种
-            if (q == e.nProduct) continue;           // 20261031 ZJH 源品种自己跳过
-            for (int j = 0; j <= 4; ++j) {           // 20261031 ZJH 每个品种的五个槽
-                if (!bvSlotConfigured(setsBefore, BvSlotRef{q, j})) continue;  // 20261031 ZJH 没配的槽跳过
-                TemplateEntry eq = e;                // 20261031 ZJH 目的品种这一槽的条目
-                eq.nProduct = q;                     // 20261031 ZJH 换成目的品种
-                eq.nSlot = j;                        // 20261031 ZJH 换成这一槽
-                const QVariantMap mNow = readEntryModel(m_solution, m_registry, eq);  // 20261031 ZJH 这一槽此刻的建模键
-                if (!isTrained(mNow)) continue;      // 20261031 ZJH 没训练过的不用登记
-                QVector<vision::TemplateVersion> vecNow;  // 20261031 ZJH 这一槽已有的版本
-                QJsonObject lastNow;                      // 20261031 ZJH 这一槽最近一次回测
-                if (!st.load(eq.strStation, eq.fileKey(), &vecNow, &lastNow, &strErr, eq.key())) {   // 20261029 ZJH 全仓审核 A1-6：带条目键
-                    // 20261031 ZJH 错误级提示：版本清单打不开，没拷
-                    emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "品种 %1 的版本清单打不开，没有拷：%2").arg(lstNames.value(q), strErr), 3);
-                    return false;  // 20261031 ZJH 不拷
-                }
-                if (vision::onlineVersion(vecNow, mNow) > 0) continue;   // 20261011 ZJH 已经登记过
-                vision::TemplateVersion leg;               // 20261031 ZJH 原有那份的版本记录
-                leg.nTimeMs = QDateTime::currentMSecsSinceEpoch();       // 20261031 ZJH 登记时刻
-                leg.strUser = strUser;                     // 20261031 ZJH 记在当前用户头上
-                leg.strNote = QStringLiteral("原有（拷贝前）");   // i18n: skip（版本说明是数据）
-                leg.strKind = QStringLiteral("legacy");    // 20261031 ZJH 种类：原有
-                leg.params = mNow;  // 20261031 ZJH 参数取此刻的建模键
-                leg.files = vision::templateFileRefs(modelFiles(eq, mNow), m_hooks.strRecipesDir);  // 20261031 ZJH 这一槽此刻模型文件的引用与指纹
-                if (!st.append(eq.strStation, eq.fileKey(), eq.key(), &leg, &strErr)) {             // 20261031 ZJH 登记不上就不拷
-                    // 20261031 ZJH 错误级提示：原有的登记不上，没拷
-                    emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "品种 %1 原有的模板登记不上，没有拷：%2").arg(lstNames.value(q), strErr), 3);
-                    return false;  // 20261031 ZJH 不拷
-                }
-            }
-        }
-    }
-    for (int q = 0; q < lstNames.size(); ++q) {  // 20261031 ZJH 逐个目的品种拷
-        if (q == e.nProduct) continue;           // 20261031 ZJH 源品种自己跳过
-        if (!m_hooks.pBv->copyProduct(e.strStation, e.strNode, e.nProduct, q, &strErr)) {   // 20261011 ZJH 整套模板复制（同 PLC 的 FPCP）
-            undoCommit(strUndo, baUndo);   // 20261025 ZJH P2-b4b：拷了一半的照样能撤
-            emit message(strErr, 3);       // 20261031 ZJH 错误级提示原因
-            refresh();                     // 20261031 ZJH 重列清单，按拷了一半的样子显示
-            return false;                  // 20261031 ZJH 没拷完
-        }
-        // 20261011 ZJH 拷过去的每一槽各记一版「从品种 X 拷贝」
-        const BvProductSets sets = m_hooks.pBv->productSets(e.strStation, e.strNode);
-        for (int j = 0; j <= 4; ++j) {  // 20261031 ZJH 每个槽
-            if (!bvSlotConfigured(sets, BvSlotRef{q, j})) continue;  // 20261031 ZJH 没配的槽跳过
-            TemplateEntry eq = e;       // 20261031 ZJH 目的品种这一槽的条目
-            eq.nProduct = q;            // 20261031 ZJH 换成目的品种
-            eq.nSlot = j;               // 20261031 ZJH 换成这一槽
-            vision::TemplateVersion v;  // 20261031 ZJH 拷贝版本记录
-            v.nTimeMs = QDateTime::currentMSecsSinceEpoch();  // 20261031 ZJH 登记时刻
-            v.strUser = strUser;        // 20261031 ZJH 记在当前用户头上
-            v.strNote = QStringLiteral("从品种 %1 拷贝").arg(lstNames.value(e.nProduct));   // 20261011 ZJH Q2c 评审 F15：版本说明照旧中文（i18n: skip）
-            v.strKind = QStringLiteral("copy");               // 20261031 ZJH 种类：拷贝
-            v.params = readEntryModel(m_solution, m_registry, eq);                     // 20261031 ZJH 参数取拷过去之后的建模键
-            v.files = vision::templateFileRefs(modelFiles(eq, v.params), m_hooks.strRecipesDir);           // 20261031 ZJH 拷过去之后模型文件的引用与指纹
-            if (!st.append(eq.strStation, eq.fileKey(), eq.key(), &v, &strErr)) emit message(strErr, 3);   // 20261011 ZJH 参数已拷：清单写不了如实报
-        }
-    }
-    undoCommit(strUndo, baUndo);                   // 20261031 ZJH 登记一步撤销
-    emit paramsWritten(e.strStation, e.strNode);   // 20261011 ZJH Q2c 评审 F17
-    refresh();  // 20261031 ZJH 按方案重列清单
-    // 20261031 ZJH 成功提示：从哪个品种拷给了几个品种
-    emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "已把品种 %1 的模板拷给其他 %2 个品种").arg(lstNames.value(e.nProduct)).arg(lstNames.size() - 1), 1);
-    return true;  // 20261031 ZJH 拷完了
-}
-
-// 20261031 ZJH 不分品种的 BV 模板按品种分开：每个品种一份现在这套模板
-bool TemplatePageController::splitByProduct() {
-    const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
-    if (!pE || pE->eKind != TrainKind::BvSlot || pE->nProduct >= 0) {  // 20261031 ZJH 只有不分品种的 BV 模板能分
-        // 20261031 ZJH 警示级提示：只能分开不分品种的对位模板
-        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "只有不分品种的对位模板能按品种分开"), 2);
-        return false;         // 20261031 ZJH 不分
-    }
-    if (entryScoped(*pE)) {   // 20261026 ZJH P2-f2a（裁定 P2f2-4）：标定点的模板与品种无关
-        // 20261031 ZJH 警示级提示：标定点模板不按品种分
-        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "标定点的模板与品种无关，不按品种分开"), 2);
-        return false;         // 20261031 ZJH 不分
-    }
-    if (!m_hooks.pBv) {       // 20261031 ZJH 没接 BV 模板编辑器
-        // 20261031 ZJH 错误级提示：没接上编辑器
-        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "没有接上 BV 模板编辑器"), 3);
-        return false;         // 20261031 ZJH 不分
-    }
-    if (busy()) return false;      // 20261031 ZJH 作业在跑：不分
-    const TemplateEntry e = *pE;   // 20261011 ZJH Q2c 评审 F11：框前拷一份
-    if (!permitFor(e)) return false;  // 20261031 ZJH 没权限或框关了这条已不在：不分
-    const QStringList lstNames = productNamesOf(e.strStation);  // 20261031 ZJH 所在装配的品种表
-    if (lstNames.isEmpty()) {         // 20261031 ZJH 没有品种表
-        // 20261031 ZJH 错误级提示：找不到品种表
-        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "找不到品种表"), 3);
-        return false;                   // 20261031 ZJH 不分
-    }
-    if (!m_hooks.pBv->hooksReady()) {   // 20261011 ZJH Q2c 评审 F8：钩子没接，缓冲读出来是空的——每个品种会得到一份空模板
-        // 20261031 ZJH 错误级提示：钩子没接上不能分
-        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "BV 模板编辑器的钩子没接上，不能按品种分开"), 3);
-        return false;                   // 20261031 ZJH 不分
-    }
-    // 20261011 ZJH 每个品种一份「现在这套」：分开之后产线按品种取模板，现有品种用的仍是同一套（不会变成未训练）。
-    // Q2c 评审 F8：「这套」= 模板 0 + 顶层候补（同 BvTemplateEditor 自己的转换，评审 M4）——只拷模板 0 的话靠候补才找得到的件开始失败
-    QJsonObject oTopSet = QJsonObject::fromVariantMap(m_hooks.pBv->flatTemplate(e.strStation, e.strNode));
-    {
-        const vision::StationDef* pSt = m_solution.station(e.strStation);  // 20261031 ZJH 条目所在工位
-        const vision::FlowNode* pNode = pSt ? pSt->flow.node(e.strNode) : nullptr;  // 20261031 ZJH 条目对应的节点
-        // 20261031 ZJH 读节点上的顶层候补，读不到就是空文档
-        const QJsonDocument docCand = QJsonDocument::fromJson(pNode ? pNode->params.value(bvKeyCandidates()).toString().toUtf8() : QByteArray());
-        if (docCand.isArray() && !docCand.array().isEmpty()) oTopSet.insert(bvKeyCandidates(), docCand.array());  // 20261031 ZJH 有候补就并进这一套
-    }
-    BvProductSets sets;  // 20261031 ZJH 每个品种一套模板
-    QString strErr;      // 20261031 ZJH 写不进时的原因
-    for (int k = 0; k < lstNames.size(); ++k) sets.insert(k, oTopSet);  // 20261031 ZJH 每个品种都拷一份这一套
-    // 20261031 ZJH 当前品种钳进品种表范围，分开后编辑槽指向它的模板 0
-    const int nCur = std::max(0, std::min(currentProductOf(e.strStation), static_cast<int>(lstNames.size()) - 1));
-    const QByteArray baUndo = undoBegin();   // 20261025 ZJH P2-b4b
-    // 20261031 ZJH 一批写品种模板表与编辑槽，审计说明分成几个品种
-    if (!m_solution.setParams(e.strStation, e.strNode, QVariantMap{{bvKeyProducts(), bvProductsText(sets)}, {bvKeyEditSlot(), bvSlotText(BvSlotRef{nCur, 0})}},
-                              m_registry, &strErr, QString(),
-                              QStringLiteral("按品种分开（%1 个品种）").arg(lstNames.size()))) {   // 20261011 ZJH Q2c 评审 F15：审计照旧中文（i18n: skip）
-        emit message(strErr, 3);  // 20261031 ZJH 错误级提示原因
-        return false;             // 20261031 ZJH 没写成
-    }
-    // 20261031 ZJH 登记一步撤销
-    undoCommit(QCoreApplication::translate("quartz::ui::TemplatePageController", "「%1」按品种分开").arg(entryTitle(e)), baUndo);
-    emit paramsWritten(e.strStation, e.strNode);   // 20261011 ZJH Q2c 评审 F17
-    refresh();  // 20261031 ZJH 按方案重列清单
-    for (const TemplateEntry& x : m_list.vecEntries) {   // 20261011 ZJH 选中分开后同一节点的那一槽
-        if (x.strStation == e.strStation && x.strNode == e.strNode) {  // 20261031 ZJH 同一节点的第一条
-            select(x.key());  // 20261031 ZJH 选中它
-            break;
-        }
-    }
-    // 20261031 ZJH 成功提示：分成了几份
-    emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "已按品种分开：%1 个品种各一份").arg(lstNames.size()), 1);
-    return true;  // 20261031 ZJH 分开了
-}
+// ---------------------------------------------------------------- 多模板 / 训练集
 
 // 20261031 ZJH 形状匹配加一份停用的空模板，选中新的那份，返回是否选中
 bool TemplatePageController::addTemplate() {
@@ -1878,8 +1636,6 @@ QString TemplatePageController::statusText() const {
     if (pE->eKind == TrainKind::Counter) return QCoreApplication::translate("quartz::ui::TemplatePageController", "训练集：在下面加图、开始训练、完成训练");
     // 20261031 ZJH 交付包类的说法
     if (pE->eKind == TrainKind::Package) return QCoreApplication::translate("quartz::ui::TemplatePageController", "深度学习交付包：外部训练，在属性里换交付包目录");
-    if (transferLocked()) return transferLockText();   // 20261011 ZJH Q2c-T10 开了取图变换的 BV 模板：只读
-    if (pE->bMissing) return QCoreApplication::translate("quartz::ui::TemplatePageController", "这个品种还没有模板");  // 20261031 ZJH 按品种的节点在这个品种下还没模板
     // 20261031 ZJH 线上那份怎么称呼：有版本号写 vN，训练过没登记，或未训练
     const QString strOnline = m_nOnline > 0 ? QStringLiteral("v%1").arg(m_nOnline) : (isTrained(m_onlineModel) ? QCoreApplication::translate("quartz::ui::TemplatePageController", "未登记的那份") : QCoreApplication::translate("quartz::ui::TemplatePageController", "（未训练）"));
     // 20261011 ZJH Q3-T6：现场改模板（只用当前帧）时按钮叫「用当前帧重训」，状态行跟着说，免得找不到「训练」
@@ -1999,7 +1755,7 @@ bool TemplatePageController::permit() {
 // 20261031 ZJH 清单里有没有这个节点，按方案现算
 bool TemplatePageController::canFocus(const QString& strStation, const QString& strNode) const {
     // 20261011 ZJH Q2c 评审 F21：按方案现算（刚在工作台插的节点也算上），不用页面上次列的那份
-    const TemplateEntryList lst = templateEntries(m_solution, m_registry, m_nProduct);
+    const TemplateEntryList lst = templateEntries(m_solution, m_registry);
     for (const TemplateEntry& e : lst.vecEntries) {  // 20261031 ZJH 逐条找
         if (e.strStation == strStation && e.strNode == strNode) return true;  // 20261031 ZJH 工位与节点都对上
     }
@@ -2020,19 +1776,12 @@ void TemplatePageController::setCurrentFrameOnly(bool bOn) {
     if (bOn && current() && m_eSource != TplImageSource::Current) setImageSource(TplImageSource::Current);   // 20261011 ZJH 选着一条：立刻换成当前帧
 }
 
-// 20261031 ZJH 右栏能进草稿的建模键：形状匹配与 BV 是列出的建模键，灰度匹配是角度窗
+// 20261102 ZJH 右栏能进草稿的建模键：形状匹配是列出的建模键，灰度匹配是角度窗
 QStringList TemplatePageController::draftModelKeys() const {
     // 20261011 ZJH Q2c 评审 F23（规格 §7）：灰度匹配的角度窗是建模输入（NccMatchParams::modelBuildInputsDiffer）——在模板页改进草稿
     const TemplateEntry* pE = current();
     // 20261026 ZJH P2-t1：形状匹配右栏列出的建模键都能改（进草稿、训练生效；D-o「建模期改了进草稿」）
     if (pE && pE->eKind == TrainKind::Template && pE->strToolType == QLatin1String("ShapeMatch")) return modelSummaryKeys();
-    // 20261026 ZJH P2-t5（裁定 P2t-8）：产品 Mark（BV）同一张页——建模键同样能改（没有「自动」：BV 键没有 0 = 自动）；开了取图变换的只读
-    if (pE && pE->eKind == TrainKind::BvSlot && !transferLocked()) {
-        // 20261026 ZJH P2-t5 评审 I10：方式（区域 / 几何）不进草稿——候选按线上方式选框键，草稿里换方式会拿过期的框重训
-        QStringList lst = modelSummaryKeys();
-        lst.removeAll(QStringLiteral("mode"));  // 20261031 ZJH 去掉方式键
-        return lst;  // 20261031 ZJH BV 能进草稿的键
-    }
     // 20261031 ZJH 不是灰度匹配：没有能进草稿的建模键
     if (!pE || pE->eKind != TrainKind::Template || pE->strToolType != QLatin1String("NccMatch")) return QStringList();
     const TrainKeys keys = currentKeys();  // 20261031 ZJH 选中条目的键集
@@ -2073,9 +1822,9 @@ QJsonObject TemplatePageController::currentModelJson() const {
 // 20261031 ZJH 效果条：线上版本在这张图上的结果加查找期角度窗与训练摘要
 TemplateEffect TemplatePageController::currentEffect() const {
     const TemplateEntry* pE = current();     // 20261031 ZJH 选中的条目
-    if (!pE || (pE->eKind != TrainKind::Template && pE->eKind != TrainKind::BvSlot)) return TemplateEffect();   // 20261026 ZJH 只有模板类有
+    if (!pE || pE->eKind != TrainKind::Template) return TemplateEffect();   // 20261102 ZJH 只有模板类有
     const QVariantMap live = liveParams();   // 20261026 ZJH 查找期键
-    // 20261026 ZJH 角度窗：形状匹配 / 形变在查找期（angleStart + angleExtent），灰度匹配在建模键，BV 是搜索角上下限
+    // 20261102 ZJH 角度窗：形状匹配 / 形变在查找期（angleStart + angleExtent），灰度匹配在建模键
     double dStart = std::numeric_limits<double>::quiet_NaN(), dExtent = std::numeric_limits<double>::quiet_NaN();   // 20261026 ZJH 缺省没有角度窗
     if (live.contains(QStringLiteral("angleStart"))) {  // 20261031 ZJH 形状匹配或形变：角度窗在查找期键里
         dStart = live.value(QStringLiteral("angleStart")).toDouble();           // 20261031 ZJH 起始角
@@ -2083,16 +1832,6 @@ TemplateEffect TemplatePageController::currentEffect() const {
     } else if (m_onlineModel.contains(QStringLiteral("angleStart"))) {  // 20261031 ZJH 查找期没有：灰度匹配的角度窗在建模键里
         dStart = m_onlineModel.value(QStringLiteral("angleStart")).toDouble();  // 20261031 ZJH 起始角取线上建模键
         dExtent = m_onlineModel.value(QStringLiteral("angleExtent")).toDouble();  // 20261031 ZJH 角度范围取线上建模键
-    } else if (live.contains(QStringLiteral("searchAngleLow"))) {                 // 20261031 ZJH BV 的搜索角上下限
-        // 20261026 ZJH 评审 M6：BV 的搜索角只在几何方式起作用（规格的依赖键）；区域方式不画蓝带
-        const abi::ParamSpec sLow = specOf(QStringLiteral("searchAngleLow"));
-        bool bOn = sLow.strDependKey.isEmpty() || sLow.lstShowWhen.isEmpty();   // 20261026 ZJH 没有依赖：起作用
-        // 20261031 ZJH 依赖键的线上值落在取值集里才算起作用
-        for (const QVariant& v : sLow.lstShowWhen) bOn = bOn || v.toString() == m_onlineModel.value(sLow.strDependKey).toString();
-        if (bOn) {  // 20261031 ZJH 起作用才画角度窗
-            dStart = live.value(QStringLiteral("searchAngleLow")).toDouble();   // 20261031 ZJH 起始角取搜索角下限
-            dExtent = live.value(QStringLiteral("searchAngleHigh")).toDouble() - dStart;  // 20261031 ZJH 范围取上限减下限
-        }
     }
     // 20261031 ZJH 按线上版本在这张图上的结果、通过门限、角度窗与训练摘要拼出效果条
     TemplateEffect e = templateEffectOf(m_lastEval, passThreshold(m_solution, m_registry, *pE), dStart, dExtent, m_nOnline, currentModelJson());
@@ -2320,14 +2059,14 @@ QString TemplatePageController::sceneText() const {
     return templateSceneText(model, currentModelJson());  // 20261031 ZJH 按建模来源与训练摘要说场景
 }
 
-// 20261031 ZJH 右栏「建模参数」要列哪些键：只有单份模板类与 BV
+// 20261102 ZJH 右栏「建模参数」要列哪些键：只有单份模板类
 QStringList TemplatePageController::modelSummaryKeys() const {
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
-    // 20261031 ZJH 没选中、不是模板类或 BV、或是多模板的一份：不列
-    if (!pE || (pE->eKind != TrainKind::Template && pE->eKind != TrainKind::BvSlot) || pE->nTemplate >= 0) return QStringList();
+    // 20261102 ZJH 没选中、不是模板类、或是多模板的一份：不列
+    if (!pE || pE->eKind != TrainKind::Template || pE->nTemplate >= 0) return QStringList();
     const TrainKeys keys = currentKeys();  // 20261031 ZJH 选中条目的键集
     // 20261011 ZJH 文件、框、原点、清单这类别处有专门说法的不列；值是数 / 开关 / 短文字才列（精定位配置那种长 JSON 不往右栏堆）
-    const QStringList lstSkip{keys.strRefKey, keys.strModelFileKey, keys.strRoiKey, keys.strRoiKeyAlt, keys.strMaskKey, keys.strClutterKey,
+    const QStringList lstSkip{keys.strRefKey, keys.strModelFileKey, keys.strRoiKey, keys.strMaskKey, keys.strClutterKey,
                               QStringLiteral("originRow"), QStringLiteral("originCol"), keyTemplates()};
     QStringList lst;  // 20261031 ZJH 要列的键
     for (const QString& k : keys.lstModel) {  // 20261031 ZJH 逐个看建模键
@@ -2366,12 +2105,10 @@ QVariantMap TemplatePageController::withOriginCleared(const TemplateEntry& e, QV
     return model;  // 20261031 ZJH 交回补好的建模键
 }
 
-// 20261031 ZJH 审计与提示里的条目名：工位/节点，多模板接模板名，按品种接品种与槽
+// 20261102 ZJH 审计与提示里的条目名：工位/节点，多模板接模板名
 QString TemplatePageController::entryTitle(const TemplateEntry& e) const {
     QString s = e.strStation + QLatin1Char('/') + e.strNode;   // 20261011 ZJH 工位/节点
     if (e.nTemplate >= 0) s += QStringLiteral("·") + e.strTemplate;  // 20261031 ZJH 多模板：接上模板名
-    // 20261031 ZJH 按品种：接上品种序号与槽名
-    if (e.nProduct >= 0) s += QCoreApplication::translate("quartz::ui::TemplatePageController", "·品种 %1·%2").arg(e.nProduct + 1).arg(bvSlotLabel(e.nSlot));
     return s;  // 20261031 ZJH 交回条目名
 }
 
@@ -2405,35 +2142,6 @@ QStringList TemplatePageController::modelFiles(const TemplateEntry& e, const QVa
     return lst;  // 20261031 ZJH 交回文件表
 }
 
-// 20261031 ZJH 交给回测说明用的找的是什么：BV 找 Mark，其余找工件
-QString TemplatePageController::whatOf(const TemplateEntry& e) const { return e.eKind == TrainKind::BvSlot ? QStringLiteral("Mark") : QCoreApplication::translate("quartz::ui::TemplatePageController", "工件"); }
-
-// 20261031 ZJH 工位属于哪个装配工位：本身就是、位置工位、记录工位，都不是交空串
-QString TemplatePageController::ownerAssemblyOf(const QString& strStation) const {
-    const vision::StationDef* pSt = m_solution.station(strStation);             // 20261031 ZJH 这个工位
-    if (!pSt) return QString();  // 20261031 ZJH 没有这个工位
-    if (vision::isAssemblyStation(*pSt)) return strStation;                     // 20261031 ZJH 本身就是装配工位
-    QString s = pSt->extra.value(QStringLiteral("assemblyOwner")).toString();   // 20261011 ZJH 位置工位
-    if (s.isEmpty()) s = pSt->extra.value(QLatin1String(assembly::kRecordOwnerKey)).toString();   // 20261011 ZJH 记录工位
-    return s;  // 20261031 ZJH 交回所属装配工位名
-}
-
-// 20261031 ZJH 工位所在装配工位的品种表
-QStringList TemplatePageController::productNamesOf(const QString& strStation) const {
-    const vision::StationDef* pAsm = m_solution.station(ownerAssemblyOf(strStation));  // 20261031 ZJH 所属的装配工位
-    assembly::AssemblyDef def;   // 20261031 ZJH 装配定义
-    if (pAsm && assembly::assemblyDefOf(*pAsm, &def, nullptr)) return def.lstProducts;  // 20261031 ZJH 读得出装配定义就用它的品种表
-    return m_list.lstProducts;   // 20261011 ZJH 不在装配工位里（BV 兼容工位）：用清单的品种名
-}
-
-// 20261031 ZJH 工位所在装配工位的当前品种
-int TemplatePageController::currentProductOf(const QString& strStation) const {
-    const vision::StationDef* pAsm = m_solution.station(ownerAssemblyOf(strStation));  // 20261031 ZJH 所属的装配工位
-    assembly::AssemblyDef def;  // 20261031 ZJH 装配定义
-    if (pAsm && assembly::assemblyDefOf(*pAsm, &def, nullptr)) return def.nProduct;    // 20261031 ZJH 读得出就用装配的当前品种
-    return std::max(0, m_list.nProduct);  // 20261031 ZJH 否则用清单的品种，负数按 0
-}
-
 // ---------------------------------------------------------------- 20261011 ZJH Q2c-T9：页面要的只读口
 
 bool TemplatePageController::selectNode(const QString& strStation, const QString& strNode) {
@@ -2460,14 +2168,7 @@ bool TemplatePageController::selectNode(const QString& strStation, const QString
             }
         }
     }
-    return select(vecHits.first()->key());   // 20261011 ZJH 单份 / 认不出 / 按品种：第一条（按品种时就是当前品种的模板 0）
-}
-
-// 20261031 ZJH 选中的是不是开了取图变换的 BV 模板
-bool TemplatePageController::transferLocked() const {
-    const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
-    // 20261011 ZJH 只有 BV 模板会开取图变换；钩子没接按没开
-    return pE && pE->eKind == TrainKind::BvSlot && m_hooks.fnBvTransferActive && m_hooks.fnBvTransferActive(pE->strStation, pE->strNode);
+    return select(vecHits.first()->key());   // 20261102 ZJH 单份 / 认不出：第一条
 }
 
 // 20261031 ZJH 该画的负区域：草稿里的，否则线上那份文件
@@ -2506,10 +2207,8 @@ QString TemplatePageController::currentRoiShape() const {
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
     if (!pE) return QStringLiteral("rect1");  // 20261031 ZJH 没选中：按轴平行矩形
     const TrainKeys keys = currentKeys();     // 20261031 ZJH 选中条目的键集
-    // 20261031 ZJH BV 几何方式用几何训练框
-    const bool bGeo = pE->eKind == TrainKind::BvSlot && m_onlineModel.value(QStringLiteral("mode")).toString() == QLatin1String("geometry");
-    // 20261031 ZJH 取模型框的规格：多模板用那一份的键，BV 几何方式用几何框键
-    const abi::ParamSpec s = specOf(pE->nTemplate >= 0 ? QStringLiteral("modelRoi") : (bGeo ? keys.strRoiKeyAlt : keys.strRoiKey));
+    // 20261102 ZJH 取模型框的规格：多模板用那一份的键，其余用键集里的模型框键
+    const abi::ParamSpec s = specOf(pE->nTemplate >= 0 ? QStringLiteral("modelRoi") : keys.strRoiKey);
     if (!s.lstEnumText.isEmpty()) return s.lstEnumText.first();   // 20261011 ZJH Roi 规格的形状写在 lstEnumText 里（rect1 / rect2）
     return displayRoi().contains(QStringLiteral("phi")) ? QStringLiteral("rect2") : QStringLiteral("rect1");  // 20261031 ZJH 规格没写形状：框里带角度就是旋转矩形
 }
@@ -2534,12 +2233,6 @@ abi::ParamSpec TemplatePageController::specOf(const QString& strKey) const {
 QString TemplatePageController::specLabel(const QString& strKey) const {
     const abi::ParamSpec s = specOf(strKey);  // 20261031 ZJH 取规格
     return s.strLabel.isEmpty() ? strKey : s.strLabel;  // 20261031 ZJH 有名字用名字
-}
-
-// 20261031 ZJH 选中条目所在装配的品种表，没选中用清单的品种名
-QStringList TemplatePageController::productNames() const {
-    const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
-    return pE ? productNamesOf(pE->strStation) : m_list.lstProducts;  // 20261031 ZJH 有选中就按它的工位取
 }
 
 }   // namespace quartz::ui
