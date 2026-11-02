@@ -15,7 +15,6 @@
 #include "AsmToolRegistry.h"      // 注册内置工具
 #include "AsmTrunk.h"             // 主干生成、位置工位
 #include "AssemblyAssembler.h"    // 被测：组合根
-#include "BvRoughModel.h"         // 粗定位模板参数（位置工位的 Mark 节点）
 #include "FakePlc.h"              // PLC 命令字端到端
 #include "PluginHost.h"           // 插件（图像源、粗定位、条件）
 #include "SimCamera.h"            // SimCameraConfig

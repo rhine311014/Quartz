@@ -9,11 +9,12 @@
 //   ② 仓库里的演示方案能装、主干与生成器一致、一轮全流程在虚拟场景 + 仿真平台上收敛（平台真到位、复检残差 < 0.005 mm / 0.005°）。
 #include <doctest/doctest.h>
 #include "AsmCalibStore.h"        // 20261011 ZJH Q2a-T5：自动标定只补没有的
+#include "AsmMarkParams.h"        // 20261102 ZJH 第 3 刀：Mark 的形状匹配参数
 #include "AsmSceneRenderer.h"     // 模板几何（参考图里 Mark 的外框与中心）
 #include "AsmToolRegistry.h"      // 注册内置工具
 #include "AsmTrunk.h"             // 主干生成、位置工位
 #include "AssemblyAssembler.h"    // 组合根
-#include "BvRoughModel.h"         // 粗定位模板参数（位置工位的 Mark 节点）
+#include "LegacyLocate.h"         // 20261102 ZJH 第 3 刀：老方案的 BV 粗定位换形状匹配
 #include "Paths.h"                // 配方根指到临时目录
 #include "PluginHost.h"           // 插件（图像源、粗定位、条件）
 #include "SimCamera.h"            // SimCameraConfig
@@ -48,7 +49,8 @@ const QString kDemoFile = QStringLiteral("demo_assembly.json");   // 20261010 ZJ
 QString repoDemoPath() { return QStringLiteral(QUARTZ_REPO_RECIPES) + QLatin1Char('/') + kDemoFile; }
 
 // 20261010 ZJH 生成演示方案（仓库里的文件就是它写出来的）
-bool buildDemoSolution(Solution* pOut, QString* pErr) {
+// 20261102 ZJH 第 3 刀：bLegacyBv = 按第 3 刀之前的存法出 BV 区域模板（类型 BvRoughLocate、小数角点的框、自定参考点 = Mark 中心），给换算验收用
+bool buildDemoSolution(Solution* pOut, QString* pErr, bool bLegacyBv = false) {
     Solution sol = Solution::makeEmpty(QStringLiteral("装配演示"));   // 20261010 ZJH 方案
     static const double s_arr[2][2] = {{-30.0, -20.0}, {30.0, -20.0}};   // 20261010 ZJH 两个目标点（世界 mm）：相机 p 对着点 p
     QJsonArray arrCam;    // 20261010 ZJH 场景里的相机
@@ -89,28 +91,32 @@ bool buildDemoSolution(Solution* pOut, QString* pErr) {
     AsmTableChange chg;
     if (!applyPositionTable(&sol, kDemoStation, def, &chg, pErr)) return false;
     if (!assemblyDefOf(*sol.station(kDemoStation), &def, pErr)) return false;
-    // 20261010 ZJH 位置工位的 Mark 节点：按参考图的几何配粗定位模板（参考图路径写相对配方根）
+    // 20261010 ZJH 位置工位的 Mark 节点：按参考图的几何配模板（参考图路径写相对配方根；20261102 ZJH 第 3 刀起是形状匹配）
     AsmSceneRenderer sc;
     if (!AsmSceneRenderer::fromJson(scene, QDir::tempPath(), def.platform.sign, &sc, pErr)) return false;   // 20261010 ZJH 根只影响绝对路径，几何与它无关
     for (const AsmPosition& pos : def.vecPositions) {
-        namespace bv = quartz::tools::bv;
         const bool bTarget = pos.eRole == AsmRole::Target;
         const QRectF r = sc.markRect(pos.nPoint, bTarget);                    // 20261010 ZJH 模板框
         const quartz::align::Vec2 c = sc.markCenterPx(pos.nPoint, bTarget);   // 20261010 ZJH 模板点（Mark 中心）
-        bv::BvRoughTemplate t;
-        t.mode = bv::BvRoughMode::Region;
-        t.strRefImage = sc.refImageRel(pos.nPoint, bTarget);
-        t.patternRect = bv::BvRect{r.x(), r.y(), r.width(), r.height()};
-        t.bModelPointCustom = true;
-        t.dModelX = c.dX;
-        t.dModelY = c.dY;
-        t.dAcceptScore = 0.6;
         StationDef* pPos = sol.station(pos.strStation);
         if (!pPos || pPos->flow.nodes.size() < 2) {
             if (pErr) *pErr = QStringLiteral("位置工位 %1 没生成出来").arg(pos.strStation);
             return false;
         }
-        pPos->flow.nodes[1].params = quartz::abi::ParamSet::fromJson(QJsonObject::fromVariantMap(bv::templateToParams(t)));
+        pPos->flow.nodes[1].params = quartz::test::asmMarkShapeParams(sc.refImageRel(pos.nPoint, bTarget), r, c);   // 20261102 ZJH 报出的 row / col 是 Mark 中心
+        if (bLegacyBv) {   // 20261102 ZJH 老存法：照 BvRoughModel.h templateToParams 的键写字面（工具第 3 刀删了）
+            quartz::abi::ParamSet bv;
+            bv.set(QStringLiteral("mode"), QStringLiteral("region"));
+            bv.set(QStringLiteral("refImage"), sc.refImageRel(pos.nPoint, bTarget));
+            bv.set(QStringLiteral("modelRoi"), QVariantMap{{QStringLiteral("r1"), r.y()}, {QStringLiteral("c1"), r.x()},
+                                                           {QStringLiteral("r2"), r.y() + r.height()}, {QStringLiteral("c2"), r.x() + r.width()}});   // 20261102 ZJH 小数角点
+            bv.set(QStringLiteral("modelPointMode"), QStringLiteral("custom"));
+            bv.set(QStringLiteral("modelPointX"), c.dX);   // 20261102 ZJH 参考点 = Mark 中心
+            bv.set(QStringLiteral("modelPointY"), c.dY);
+            bv.set(QStringLiteral("acceptScore"), 0.6);
+            pPos->flow.nodes[1].strType = QStringLiteral("BvRoughLocate");
+            pPos->flow.nodes[1].params = bv;
+        }
     }
     *pOut = sol;
     return true;
@@ -136,41 +142,9 @@ struct DemoRootGuard {
     ~DemoRootGuard() { quartz::foundation::Paths::setRoot(QString()); }
 };
 
-}   // namespace
-
-TEST_CASE("Q1-15 演示方案：仓库里的 demo_assembly.json 与生成器一致（设 QUARTZ_WRITE_DEMO=1 跑本例即重写文件）") {
-    Solution gen;
+// 20261102 ZJH 第 3 刀：装起演示方案跑一轮全流程并验收（平台真到位、复检残差 < 0.005 mm / 0.005°）；配方根由调用方指好
+void runDemoFullAndCheck(const Solution& sol, const char* szWhat) {
     QString strErr;
-    REQUIRE_MESSAGE(buildDemoSolution(&gen, &strErr), strErr.toStdString());
-    // 20261010 ZJH 要重写：按生成器写出（缩进格式，便于审阅）
-    if (qEnvironmentVariableIsSet("QUARTZ_WRITE_DEMO")) {
-        QFile f(repoDemoPath());
-        REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
-        f.write(QJsonDocument(gen.toJson()).toJson(QJsonDocument::Indented));
-        f.close();
-        MESSAGE("已重写 ", repoDemoPath().toStdString());
-    }
-    Solution onDisk;
-    REQUIRE_MESSAGE(onDisk.load(repoDemoPath(), &strErr), strErr.toStdString());
-    CHECK(solBytes(onDisk) == solBytes(gen));
-    // 20261010 ZJH 结构：一个装配工位 + 四个位置工位，主干与生成器一致
-    const StationDef* pAsm = onDisk.station(kDemoStation);
-    REQUIRE(pAsm != nullptr);
-    AssemblyDef def;
-    REQUIRE(assemblyDefOf(*pAsm, &def, &strErr));
-    CHECK(def.vecPositions.size() == 4);
-    CHECK(trunkMatches(pAsm->flow, def, &strErr));
-    for (const AsmPosition& pos : def.vecPositions) CHECK(onDisk.station(pos.strStation) != nullptr);
-}
-
-TEST_CASE("Q1-15 演示方案：能装、一轮全流程在虚拟场景 + 仿真平台上收敛（平台真到位、复检残差 < 0.005 mm / 0.005°）") {
-    QTemporaryDir tmp;
-    REQUIRE(tmp.isValid());
-    DemoRootGuard guard(tmp.path());   // 20261010 ZJH 配方根 = 临时目录/recipes（场景图、参考图、引擎变量都写在这里，不碰现场）
-    REQUIRE(QDir().mkpath(quartz::foundation::Paths::recipes()));
-    Solution sol;
-    QString strErr;
-    REQUIRE_MESSAGE(sol.load(repoDemoPath(), &strErr), strErr.toStdString());
     // 20261010 ZJH 注册表：插件 + 内置工具
     auto pDir = std::make_shared<AsmRuntimeDirectory>();
     quartz::vision::ToolRegistry registry;
@@ -214,7 +188,7 @@ TEST_CASE("Q1-15 演示方案：能装、一轮全流程在虚拟场景 + 仿真
     REQUIRE(pScene != nullptr);
     double dDeg = 0.0;
     const double dMm = pScene->residualMm(pStage->axis(), &dDeg);
-    MESSAGE("演示全流程 loops=", c.nLoops, " 真实残差 ", dMm, " mm / ", dDeg, "°；复检 (", c.poseDev.dX, ", ", c.poseDev.dY, ", ", c.poseDev.dDeg, ")");
+    MESSAGE(std::string(szWhat), " loops=", c.nLoops, " 真实残差 ", dMm, " mm / ", dDeg, "°；复检 (", c.poseDev.dX, ", ", c.poseDev.dY, ", ", c.poseDev.dDeg, ")");
     CHECK(dMm < 0.005);
     CHECK(dDeg < 0.005);
     CHECK(std::fabs(c.poseDev.dX) < 0.005);
@@ -223,6 +197,63 @@ TEST_CASE("Q1-15 演示方案：能装、一轮全流程在虚拟场景 + 仿真
     // 20261010 ZJH 收尾（同组合根的拆工位顺序）
     pAsm->beforeTeardown();
     pSa->stopAll();
+}
+
+}   // namespace
+
+TEST_CASE("Q1-15 演示方案：仓库里的 demo_assembly.json 与生成器一致（设 QUARTZ_WRITE_DEMO=1 跑本例即重写文件）") {
+    Solution gen;
+    QString strErr;
+    REQUIRE_MESSAGE(buildDemoSolution(&gen, &strErr), strErr.toStdString());
+    // 20261010 ZJH 要重写：按生成器写出（缩进格式，便于审阅）
+    if (qEnvironmentVariableIsSet("QUARTZ_WRITE_DEMO")) {
+        QFile f(repoDemoPath());
+        REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(gen.toJson()).toJson(QJsonDocument::Indented));
+        f.close();
+        MESSAGE("已重写 ", repoDemoPath().toStdString());
+    }
+    Solution onDisk;
+    REQUIRE_MESSAGE(onDisk.load(repoDemoPath(), &strErr), strErr.toStdString());
+    CHECK(solBytes(onDisk) == solBytes(gen));
+    // 20261010 ZJH 结构：一个装配工位 + 四个位置工位，主干与生成器一致
+    const StationDef* pAsm = onDisk.station(kDemoStation);
+    REQUIRE(pAsm != nullptr);
+    AssemblyDef def;
+    REQUIRE(assemblyDefOf(*pAsm, &def, &strErr));
+    CHECK(def.vecPositions.size() == 4);
+    CHECK(trunkMatches(pAsm->flow, def, &strErr));
+    for (const AsmPosition& pos : def.vecPositions) CHECK(onDisk.station(pos.strStation) != nullptr);
+}
+
+TEST_CASE("Q1-15 演示方案：能装、一轮全流程在虚拟场景 + 仿真平台上收敛（平台真到位、复检残差 < 0.005 mm / 0.005°）") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    DemoRootGuard guard(tmp.path());   // 20261010 ZJH 配方根 = 临时目录/recipes（场景图、参考图、引擎变量都写在这里，不碰现场）
+    REQUIRE(QDir().mkpath(quartz::foundation::Paths::recipes()));
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(sol.load(repoDemoPath(), &strErr), strErr.toStdString());
+    runDemoFullAndCheck(sol, "演示全流程");   // 20261102 ZJH 第 3 刀：运行与验收抽成函数（换算验收共用）
+}
+
+// 20261102 ZJH 第 3 刀 P1 验收（D1）：第 3 刀之前存的 BV 区域模板（小数角点的框、自定参考点）打开时换成形状匹配，
+// 不用重新框选就能训、一轮全流程照样收敛到 0.005 mm——钉住换算的参考点（角点取整 + 原点偏移）与 HALCON 的训练域重心对得上
+TEST_CASE("K3 old BV demo: converted to shape match on load, it trains from the carried box and converges within 0.005 mm") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    DemoRootGuard guard(tmp.path());   // 20261102 ZJH 配方根 = 临时目录/recipes
+    REQUIRE(QDir().mkpath(quartz::foundation::Paths::recipes()));
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(buildDemoSolution(&sol, &strErr, true), strErr.toStdString());
+    QStringList lstWarn;
+    CHECK(quartz::vision::upgradeLegacyLocateNodes(&sol, &lstWarn) == 4);   // 20261102 ZJH 两台相机 × 目标 / 对象
+    REQUIRE_FALSE(lstWarn.isEmpty());
+    for (const StationDef& st : sol.stations) {
+        for (const quartz::vision::FlowNode& n : st.flow.nodes) CHECK(n.strType != QStringLiteral("BvRoughLocate"));
+    }
+    runDemoFullAndCheck(sol, "BV 换算后全流程");
 }
 
 TEST_CASE("Q2a-T5 演示方案：自动标定只补没有的「相机/用途」——现场标过的（数据目录里已有）不覆盖") {

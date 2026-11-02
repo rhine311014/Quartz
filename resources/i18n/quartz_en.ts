@@ -11216,6 +11216,21 @@
         </message>
     </context>
     <context>
+        <name>LegacyLocate</name>
+        <message>
+            <source>BV 粗定位已删：%1 换成了形状匹配（输入图、训练图、训练框、参考点、掩模、门限、搜索角已带过去），要在模板页点一下「训练」</source>
+            <translation>BV coarse locate has been removed: %1 became shape match (input image, reference image, training box, reference point, mask, score threshold and search angle carried over). Click "Train" on the template page</translation>
+        </message>
+        <message>
+            <source>%1 原来是固定点方式（不找图），形状匹配没有对应的方式：请重新框一块有特征的 Mark 训练</source>
+            <translation>%1 used fixed-point mode (no search), which shape match has no equivalent for: draw a box around a distinctive Mark and train again</translation>
+        </message>
+        <message>
+            <source>%1 带掩模：训练后在图上核对原点十字是不是还在原来的参考点上</source>
+            <translation>%1 has a mask: after training, check on the image that the origin cross is still on the original reference point</translation>
+        </message>
+    </context>
+    <context>
         <name>LineControlBlock</name>
         <message>
             <source>产线控制块已经在跑</source>

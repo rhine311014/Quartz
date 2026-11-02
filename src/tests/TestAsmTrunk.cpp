@@ -328,7 +328,7 @@ TEST_CASE("Q1-2 位置工位: 空表 → 两点四位置（一台相机管两个
     REQUIRE(pP3->flow.nodes.size() == 2);
     CHECK(pP3->flow.nodes.at(0).strType == QStringLiteral("ImageSource"));
     CHECK(pP3->flow.nodes.at(1).strName == QStringLiteral("Mark"));
-    CHECK(pP3->flow.nodes.at(1).strType == QStringLiteral("BvRoughLocate"));
+    CHECK(pP3->flow.nodes.at(1).strType == QStringLiteral("ShapeMatch"));   // 20261102 ZJH 第 3 刀：Mark 模板是形状匹配
     REQUIRE(pP3->flow.edges.size() == 1);
     // 20261010 ZJH 装配工位：定义写回（位置工位名已补）、主干生成
     const StationDef* pAsm = sol.station(QStringLiteral("装配1"));
@@ -347,7 +347,7 @@ TEST_CASE("Q1-2 位置工位: 4 → 2 个位置只删本装配工位拥有的，
     QString strErr;
     REQUIRE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr));
     // 20261010 ZJH 现场在「对象1」的位置工位里调过 Mark 参数
-    sol.station(QStringLiteral("装配1·对象1"))->flow.nodes[1].params.set(QStringLiteral("acceptScore"), 0.77);
+    sol.station(QStringLiteral("装配1·对象1"))->flow.nodes[1].params.set(QStringLiteral("minScore"), 0.77);
     const QByteArray otherBefore = QJsonDocument(sol.station(QStringLiteral("检测A"))->toJson()).toJson();
     AssemblyDef d2 = defOfPoints(1);
     d2.vecPositions[1].strCamera = QStringLiteral("相机3");   // 20261010 ZJH 对象1 换到相机3
@@ -359,7 +359,7 @@ TEST_CASE("Q1-2 位置工位: 4 → 2 个位置只删本装配工位拥有的，
     CHECK(sol.station(QStringLiteral("装配1·对象2")) == nullptr);
     const StationDef* pObj1 = sol.station(QStringLiteral("装配1·对象1"));
     REQUIRE(pObj1 != nullptr);
-    CHECK(pObj1->flow.nodes.at(1).params.value(QStringLiteral("acceptScore")).toDouble() == doctest::Approx(0.77));
+    CHECK(pObj1->flow.nodes.at(1).params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.77));
     CHECK(pObj1->lstCameras == QStringList{QStringLiteral("相机3")});
     CHECK(QJsonDocument(sol.station(QStringLiteral("检测A"))->toJson()).toJson() == otherBefore);
 }
@@ -683,7 +683,7 @@ TEST_CASE("A2-a2b position table: a find-corner position gets a FindCorner locat
     REQUIRE(pObj->flow.node(QStringLiteral("Mark")) != nullptr);
     CHECK(pObj->flow.node(QStringLiteral("Mark"))->strType == QStringLiteral("FindCorner"));
     CHECK(pObj->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("emitBase")).toBool());   // 20261027 ZJH 评审严重 1：位置工位的找顶点发基准
-    CHECK(sol.station(QStringLiteral("装配1·目标1"))->flow.node(QStringLiteral("Mark"))->strType == QStringLiteral("BvRoughLocate"));
+    CHECK(sol.station(QStringLiteral("装配1·目标1"))->flow.node(QStringLiteral("Mark"))->strType == QStringLiteral("ShapeMatch"));
     AssemblyDef dBack;
     REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &dBack, &strErr));
     CHECK(dBack.vecPositions.at(1).strLocator == QStringLiteral("corner"));
@@ -704,19 +704,31 @@ TEST_CASE("A2-a2b position table: a find-corner position gets a FindCorner locat
     CHECK(static_cast<int>(pTar->flow.edges.size()) == nEdges0);
     // 20261027 ZJH 换回 Mark 模板
     REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
-    CHECK(sol.station(QStringLiteral("装配1·目标1"))->flow.node(QStringLiteral("Mark"))->strType == QStringLiteral("BvRoughLocate"));
+    CHECK(sol.station(QStringLiteral("装配1·目标1"))->flow.node(QStringLiteral("Mark"))->strType == QStringLiteral("ShapeMatch"));
     // 20261027 ZJH 评审次要 8：现场手工换成别的类型的定位节点不动（类型、参数照留）
     {
         StationDef* pObj2 = sol.station(QStringLiteral("装配1·对象1"));
-        pObj2->flow.node(QStringLiteral("Mark"))->strType = QStringLiteral("ShapeMatch");
+        pObj2->flow.node(QStringLiteral("Mark"))->strType = QStringLiteral("NccMatch");   // 20261102 ZJH 第 3 刀：形状匹配成了缺省，手换的改用别的类型
         pObj2->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("minScore"), 0.7);
         AssemblyDef d3 = d;
         d3.vecPositions[1].strLocator.clear();
         REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d3, nullptr, &strErr), strErr.toStdString());
         const FlowNode* pHand = sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("Mark"));
         REQUIRE(pHand != nullptr);
-        CHECK(pHand->strType == QStringLiteral("ShapeMatch"));
+        CHECK(pHand->strType == QStringLiteral("NccMatch"));
         CHECK(pHand->params.value(QStringLiteral("minScore")).toDouble() == 0.7);
+    }
+    // 20261102 ZJH 第 3 刀：还留着 BV 粗定位的（没经装载换算的内存方案）也认得——改成找顶点照样换类型、清参数
+    {
+        StationDef* pObj3 = sol.station(QStringLiteral("装配1·对象1"));
+        pObj3->flow.node(QStringLiteral("Mark"))->strType = QStringLiteral("BvRoughLocate");
+        pObj3->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("acceptScore"), 0.6);
+        AssemblyDef d4 = d;   // 20261102 ZJH d 里对象1 是找顶点
+        REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d4, nullptr, &strErr), strErr.toStdString());
+        const FlowNode* pOld = sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("Mark"));
+        REQUIRE(pOld != nullptr);
+        CHECK(pOld->strType == QStringLiteral("FindCorner"));
+        CHECK_FALSE(pOld->params.contains(QStringLiteral("acceptScore")));
     }
     // 20261027 ZJH 认得写法：mark 读成空、别的拒
     QJsonObject o = d.toJson();

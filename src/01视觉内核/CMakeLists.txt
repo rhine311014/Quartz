@@ -143,6 +143,9 @@ add_library(quartz_vision STATIC
     RecipeManager.cpp
     RecipeDoc.h
     RecipeDoc.cpp
+    # 20261102 ZJH 第 3 刀 P1（U2 删 BV / D1）：老方案的 BV 粗定位节点装载时换成形状匹配（训练输入带过去，要重新训练）
+    LegacyLocate.h
+    LegacyLocate.cpp
     # 20261011 ZJH Q2c-T4 模板版本库（每条模板条目一份清单：版本快照、文件指纹、最近一次回测；见 TestTemplateVersions.cpp）
     模板版本/TemplateVersions.h
     模板版本/TemplateVersions.cpp

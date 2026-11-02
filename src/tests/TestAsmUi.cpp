@@ -6187,7 +6187,7 @@ int scenarioWizardRef() {
         const qv::FlowNode* pNode = pSt ? pSt->flow.node(QStringLiteral("Mark")) : nullptr;
         return pNode ? pNode->strType : QString();
     };
-    expect(fnTrainButtons(QStringLiteral("上料1")) == 1 && fnNodeType() == QStringLiteral("BvRoughLocate"), "A2: a Mark position lists its train button",
+    expect(fnTrainButtons(QStringLiteral("上料1")) == 1 && fnNodeType() == QStringLiteral("ShapeMatch"), "A2: a Mark position lists its train button",
            fnNodeType() + QStringLiteral(" / ") + QString::number(fnTrainButtons(QStringLiteral("上料1"))));
     expect(pWiz->pressStep(1), "A2: back to step 1");
     pump(200);
@@ -6202,7 +6202,7 @@ int scenarioWizardRef() {
     pump(200);
     expect(pWiz->setLocatorUi(0, QString()), "A2: back to the Mark template");
     pump(1500);
-    expect(fnNodeType() == QStringLiteral("BvRoughLocate"), "A2: the locating node is back to BvRoughLocate", fnNodeType());
+    expect(fnNodeType() == QStringLiteral("ShapeMatch"), "A2: the locating node is back to ShapeMatch", fnNodeType());   // 20261102 ZJH 第 3 刀：Mark 模板是形状匹配
     expect(pWiz->pressStep(4), "A2: to step 4 again");
     pump(400);
     expect(fnTrainButtons(QStringLiteral("上料1")) == 1, "A2: the train button is back", QString::number(fnTrainButtons(QStringLiteral("上料1"))));
@@ -6421,7 +6421,7 @@ int scenarioInspRef() {
     return g_nFails == 0 ? 0 : 1;
 }
 
-// 20261027 ZJH A2-a2b 场景 tablecorner：阶段板位置表某一行的定位方式改成找顶点 → 应用 → 方案里那个位置工位的定位节点是 FindCorner；改回 → BvRoughLocate
+// 20261027 ZJH A2-a2b 场景 tablecorner：阶段板位置表某一行的定位方式改成找顶点 → 应用 → 方案里那个位置工位的定位节点是 FindCorner；改回 → ShapeMatch（20261102 ZJH 第 3 刀前是 BvRoughLocate）
 int scenarioTableCorner() {
     auto* pRig = new AsmUiRig();   // 20261027 ZJH 故意不释放
     expect(pRig->bOk, "rig built");
@@ -6440,7 +6440,7 @@ int scenarioTableCorner() {
         expect(pSt && qa::assemblyDefOf(*pSt, &d, nullptr) && !d.vecPositions.isEmpty() && d.vecPositions.at(0).strLocator == strLoc, "locator in the solution", strLoc);
         if (d.vecPositions.isEmpty()) return 1;
         const qv::StationDef* pPos = pRig->sol.station(d.vecPositions.at(0).strStation);
-        const QString strWant = strLoc.isEmpty() ? QStringLiteral("BvRoughLocate") : QStringLiteral("FindCorner");
+        const QString strWant = strLoc.isEmpty() ? QStringLiteral("ShapeMatch") : QStringLiteral("FindCorner");
         expect(pPos && pPos->flow.node(QStringLiteral("Mark")) && pPos->flow.node(QStringLiteral("Mark"))->strType == strWant, "locating node type follows", strWant);
         pump(300);   // 20261027 ZJH 方案重铺回表格
         const auto* pLoc = qobject_cast<QComboBox*>(pTable->cellWidgetForTest(0, AsmPositionTable::ColLocator));

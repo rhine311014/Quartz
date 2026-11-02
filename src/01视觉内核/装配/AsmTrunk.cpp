@@ -1,5 +1,6 @@
 // 20261010 ZJH Q1-2 主干生成与位置工位增删（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §4）
 #include "AsmTrunk.h"
+#include "LegacyLocate.h"   // 20261102 ZJH 第 3 刀 P1 vision::kLegacyBvLocateType：改表时老的 BV 粗定位也认
 #include "AsmCalibCore.h"     // 20261013 ZJH Q9b 评审 B-M2：改表时基准位跟着标定来源走
 #include "AsmSlots.h"         // 20261011 ZJH Q2a-T9：改表后对齐卡槽
 #include "Audit.h"            // 20261010 ZJH Q1-14：改拍照位置表记审计（与 Solution::setParam 同样在改方案的地方记）
@@ -412,7 +413,8 @@ QString positionStationOf(const QString& strAsm, const AsmPosition& pos) {
 
 // 20261031 ZJH 定位方式对应的定位节点类型
 QString positionLocatorType(const QString& strLocator) {
-    return strLocator == QLatin1String(kAsmLocatorCorner) ? QStringLiteral("FindCorner") : QStringLiteral("BvRoughLocate");   // 20261027 ZJH 找顶点 / Mark 模板
+    // 20261102 ZJH 第 3 刀 P1（U2 删 BV）：Mark 模板从 BV 粗定位换成形状匹配（三处模板一张参数页，U4）
+    return strLocator == QLatin1String(kAsmLocatorCorner) ? QStringLiteral("FindCorner") : QStringLiteral("ShapeMatch");   // 20261027 ZJH 找顶点 / Mark 模板
 }
 
 // 20261031 ZJH 定位方式对应的定位节点初始参数
@@ -432,10 +434,10 @@ vision::StationDef makePositionStation(const QString& strName, const QString& st
     vision::FlowNode src;                                    // 20261010 ZJH 图像源
     src.strName = QStringLiteral("图像源");                   // i18n: skip（节点名是数据）
     src.strType = QStringLiteral("ImageSource");             // 20261031 ZJH 图像源类型
-    src.params.set(QStringLiteral("toGray"), false);         // 20261010 ZJH 不转灰（粗定位自己处理通道）
-    vision::FlowNode mark;                                   // 20261010 ZJH Mark 定位（粗定位，裁定 Q1-f；未训练，现场在位置工位里做模板）
+    src.params.set(QStringLiteral("toGray"), false);         // 20261010 ZJH 不转灰（粗定位自己处理通道；20261102 ZJH 形状匹配同样自己转灰，找顶点要原图）
+    vision::FlowNode mark;                                   // 20261010 ZJH Mark 定位（粗定位，裁定 Q1-f；未训练，现场在位置工位里做模板；20261102 ZJH 第 3 刀起是形状匹配）
     mark.strName = QStringLiteral("Mark");                   // 20261031 ZJH 定位节点名（数据，不译）
-    mark.strType = positionLocatorType(strLocator);          // 20261027 ZJH A2-a2b 按定位方式（缺省 BV 粗定位）
+    mark.strType = positionLocatorType(strLocator);          // 20261027 ZJH A2-a2b 按定位方式（缺省形状匹配；20261102 ZJH 第 3 刀前是 BV 粗定位）
     mark.params = positionLocatorParams(strLocator);         // 20261027 ZJH 评审严重 1：找顶点开「输出基准」
     mark.dPosY = 120.0;                                      // 20261010 ZJH 画布上放在图像源下面
     st.flow.nodes = {src, mark};                             // 20261010 ZJH 两个节点
@@ -516,7 +518,9 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
             if (vision::FlowNode* pMark = pSt->flow.node(p.strMarkNode)) {
                 const QString strWant = positionLocatorType(p.strLocator);  // 20261031 ZJH 新定位方式对应的类型
                 // 20261027 ZJH 评审次要 8：只在这两种（Mark 模板 / 找顶点）之间换——现场手工换成别的类型的定位节点不动、参数不清
-                const bool bKnown = pMark->strType == positionLocatorType(QString()) || pMark->strType == positionLocatorType(QLatin1String(kAsmLocatorCorner));
+                // 20261102 ZJH 第 3 刀：老的 BV 粗定位也认（装载时本已换成形状匹配，这里兜底）
+                const bool bKnown = pMark->strType == positionLocatorType(QString()) || pMark->strType == positionLocatorType(QLatin1String(kAsmLocatorCorner))
+                                    || pMark->strType == QLatin1String(vision::kLegacyBvLocateType);
                 if (bKnown && pMark->strType != strWant) {                 // 20261031 ZJH 是认得的两种之一且类型要变
                     pMark->strType = strWant;  // 20261031 ZJH 换成新类型
                     pMark->params = positionLocatorParams(p.strLocator);   // 20261027 ZJH 回缺省（找顶点开「输出基准」）

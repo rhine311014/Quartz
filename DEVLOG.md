@@ -2,6 +2,12 @@
 
 ## [2026-11-02]
 
+### 21:29 - 第 3 刀 P1：Mark 改形状匹配
+- **修改文件**: 新增 `src/01视觉内核/LegacyLocate.h/.cpp`（老方案 BV 粗定位节点换形状匹配：输入图连线、训练图、训练框（几何框转外接矩形、角点取整）、参考点（原点偏移保住）、掩模、门限、搜索角带过去；固定点 / 掩模另行点名）, `src/01视觉内核/CMakeLists.txt`, `src/01视觉内核/RecipeDoc.cpp`（loadSolutionFile 主文件与备份两条路都换）, `src/01视觉内核/装配/AsmTrunk.cpp`（位置工位 Mark 缺省类型 ShapeMatch；老 BvRoughLocate 也认得换定位方式）, `src/10应用/AssemblerPositionPort.cpp`（形状匹配读 col / row、角度翻号成 BV 约定）, `recipes/demo_assembly.json`（生成器重写：4 个 Mark 是形状匹配）, 用例 新增 `src/tests/AsmMarkParams.h`、`src/tests/TestLegacyLocate.cpp`，改 `AsmImageRig.h`（Mark 配形状匹配、建夹具时先写参考图）、`TestAsmDemo.cpp`（共用参数、BV 换算后全流程验收）、`TestAsmTrunk.cpp`、`TestAsmSlots.cpp`、`TestAsmAutoTune.cpp`、`TestAsmUi.cpp`、`TestAsmAssembler.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 对照文档 U2 删 BV 第一步：装配位置工位的产品 Mark / 标定点不再用 BV 粗定位。精度验收：图像级 N = 1 / 2 / 4 真实残差 0.0004–0.0007 mm（限 0.005），演示方案 0.0023 mm（BV 时 0.0013），按 BV 老存法出的演示方案经换算后同为 0.0023 mm、不用重新框选
+- **关联功能**: 装配对位、配方装载兼容
+
 ### 19:33 - 第 2 刀闸门：源码规则两条与变异补强
 - **修改文件**: `src/09界面/装配/AsmBoardRows.cpp`（「未设基准」去掉 ⚠ 符号，P3-b）, `src/09界面/装配/AsmRefPanel.cpp`（排间距取刻度令牌，P3-i）, `src/10应用/AssemblyAssembler.cpp`（照抄 / 全空只在 bCopy 一处取舍）, `src/tests/TestAsmUi.cpp`（改了又改回去再离开不写）, `resources/i18n/quartz_en.ts`
 - **修改类型**: 修改

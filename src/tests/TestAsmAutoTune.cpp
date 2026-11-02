@@ -72,7 +72,7 @@ struct TuneRig {
     bool setUp() {
         quartz::vision::PluginHost host;
         host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
-        if (!registry.has(QStringLiteral("Caliper")) || !registry.has(QStringLiteral("BvRoughLocate"))) return false;
+        if (!registry.has(QStringLiteral("Caliper")) || !registry.has(QStringLiteral("ShapeMatch"))) return false;   // 20261102 ZJH 第 3 刀：Mark 是形状匹配
         sol.cameras.insert(QStringLiteral("相机1"), QJsonObject());
         AsmTableChange chg;
         QString strErr;

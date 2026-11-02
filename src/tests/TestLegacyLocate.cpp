@@ -1,0 +1,228 @@
+// 20261102 ZJH 第 3 刀 P1（U2 删 BV，用户 11-02 拍 D1）：老方案里的 BV 粗定位节点打开时换成形状匹配（LegacyLocate.h）。
+// 钉住四件事：参数怎么换（训练框取整、参考点用原点偏移保住、门限钳位、搜索角翻号）；哪些节点算老的；
+// 整份方案换完置脏、告警点名（固定点 / 掩模另说）；装载老文件时真的走到这里
+#include <doctest/doctest.h>
+
+#include "LegacyLocate.h"
+#include "PluginHost.h"
+#include "RecipeDoc.h"
+#include "Solution.h"
+
+#include <QCoreApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <QVariantMap>
+#include <QtMath>   // M_PI
+
+using namespace quartz::vision;
+
+namespace {
+
+// 20261102 ZJH 真插件注册表（装载按规格补参数用）
+ToolRegistry& legacyRegistry() {
+    static ToolRegistry s_registry;   // 20261102 ZJH 进程内一份
+    static bool s_bLoaded = false;    // 20261102 ZJH 只加载一次
+    if (!s_bLoaded) {
+        PluginHost host;   // 20261102 ZJH 插件宿主
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s_registry);
+        s_bLoaded = true;
+    }
+    return s_registry;
+}
+
+// 20261102 ZJH 一份区域方式的 BV 参数（框是小数角点，参考点缺省 = 框中心）
+quartz::abi::ParamSet regionBv() {
+    quartz::abi::ParamSet bv;
+    bv.set(QStringLiteral("mode"), QStringLiteral("region"));
+    bv.set(QStringLiteral("imageFrom"), QStringLiteral("预处理.image"));   // 20261102 ZJH 接的不是缺省的图像源
+    bv.set(QStringLiteral("refImage"), QStringLiteral("assets/ref.png"));
+    bv.set(QStringLiteral("maskFile"), QString());
+    bv.set(QStringLiteral("modelRoi"), QVariantMap{{QStringLiteral("r1"), 10.4}, {QStringLiteral("c1"), 20.6}, {QStringLiteral("r2"), 50.4}, {QStringLiteral("c2"), 80.6}});
+    bv.set(QStringLiteral("modelPointMode"), QStringLiteral("center"));
+    bv.set(QStringLiteral("acceptScore"), 0.7);
+    bv.set(QStringLiteral("searchAngleLow"), -3.0);    // 20261102 ZJH 区域方式不看搜索角
+    bv.set(QStringLiteral("searchAngleHigh"), 7.0);
+    bv.set(QStringLiteral("products"), QVariantList{QVariantMap{{QStringLiteral("name"), QStringLiteral("品种2")}}});   // 20261102 ZJH BV 独有、不带
+    bv.set(QStringLiteral("timeoutMs"), 9999);         // 20261102 ZJH BV 的，不带
+    return bv;
+}
+
+// 20261102 ZJH 一个节点
+FlowNode nodeOf(const QString& strName, const QString& strType, const quartz::abi::ParamSet& ps) {
+    FlowNode n;
+    n.strName = strName;
+    n.strType = strType;
+    n.params = ps;
+    return n;
+}
+
+}   // namespace
+
+TEST_CASE("K3 legacy locate: a region template maps to shape match keys and keeps BV's reference point") {
+    const quartz::abi::ParamSet ps = legacyLocateToShapeMatch(regionBv());
+    CHECK(ps.value(QStringLiteral("imageFrom")).toString() == QStringLiteral("预处理.image"));   // 20261102 ZJH 输入图连线带过去
+    CHECK(ps.value(QStringLiteral("refImage")).toString() == QStringLiteral("assets/ref.png"));
+    CHECK_FALSE(ps.contains(QStringLiteral("maskFile")));   // 20261102 ZJH 空的不带
+    const QVariantMap roi = ps.value(QStringLiteral("modelRoi")).toMap();
+    CHECK(roi.value(QStringLiteral("r1")).toDouble() == 10.0);   // 20261102 ZJH 角点取整
+    CHECK(roi.value(QStringLiteral("c1")).toDouble() == 21.0);
+    CHECK(roi.value(QStringLiteral("r2")).toDouble() == 50.0);
+    CHECK(roi.value(QStringLiteral("c2")).toDouble() == 81.0);
+    // 20261102 ZJH BV 报框中心 (30.4, 50.6)；取整后框中心 (30, 51)：偏移补回
+    CHECK(ps.value(QStringLiteral("originRow")).toDouble() == doctest::Approx(0.4).epsilon(1e-12));
+    CHECK(ps.value(QStringLiteral("originCol")).toDouble() == doctest::Approx(-0.4).epsilon(1e-12));
+    CHECK(ps.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.7));
+    CHECK_FALSE(ps.contains(QStringLiteral("angleStart")));    // 20261102 ZJH 区域方式没有搜索角：用形状匹配缺省
+    CHECK_FALSE(ps.contains(QStringLiteral("angleExtent")));
+    for (const char* sz : {"acceptScore", "products", "mode", "modelPointMode", "timeoutMs", "searchAngleLow", "searchAngleHigh"}) {
+        INFO(sz);
+        CHECK_FALSE(ps.contains(QString::fromLatin1(sz)));      // 20261102 ZJH BV 的键一个不带
+    }
+    // 20261102 ZJH 指定参考点：偏移 = 指定点 − 取整后框中心
+    quartz::abi::ParamSet bvCustom = regionBv();
+    bvCustom.set(QStringLiteral("modelPointMode"), QStringLiteral("custom"));
+    bvCustom.set(QStringLiteral("modelPointX"), 55.0);   // 20261102 ZJH x 是列
+    bvCustom.set(QStringLiteral("modelPointY"), 33.0);   // 20261102 ZJH y 是行
+    const quartz::abi::ParamSet psCustom = legacyLocateToShapeMatch(bvCustom);
+    CHECK(psCustom.value(QStringLiteral("originRow")).toDouble() == doctest::Approx(3.0).epsilon(1e-12));
+    CHECK(psCustom.value(QStringLiteral("originCol")).toDouble() == doctest::Approx(4.0).epsilon(1e-12));
+    // 20261102 ZJH 框中心正好是整像素：不写偏移（0 = 缺省）
+    quartz::abi::ParamSet bvInt = regionBv();
+    bvInt.set(QStringLiteral("modelRoi"), QVariantMap{{QStringLiteral("r1"), 10.0}, {QStringLiteral("c1"), 20.0}, {QStringLiteral("r2"), 50.0}, {QStringLiteral("c2"), 80.0}});
+    const quartz::abi::ParamSet psInt = legacyLocateToShapeMatch(bvInt);
+    CHECK_FALSE(psInt.contains(QStringLiteral("originRow")));
+    CHECK_FALSE(psInt.contains(QStringLiteral("originCol")));
+    // 20261102 ZJH 门限钳进 0.1–1
+    quartz::abi::ParamSet bvLow = regionBv();
+    bvLow.set(QStringLiteral("acceptScore"), 0.05);
+    CHECK(legacyLocateToShapeMatch(bvLow).value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.1));
+    bvLow.set(QStringLiteral("acceptScore"), 1.5);
+    CHECK(legacyLocateToShapeMatch(bvLow).value(QStringLiteral("minScore")).toDouble() == doctest::Approx(1.0));
+    // 20261102 ZJH 框读不出（缺角点 / 反着的）：不带框、也不带偏移
+    quartz::abi::ParamSet bvBad = regionBv();
+    bvBad.set(QStringLiteral("modelRoi"), QVariantMap{{QStringLiteral("r1"), 50.0}, {QStringLiteral("c1"), 20.0}, {QStringLiteral("r2"), 10.0}, {QStringLiteral("c2"), 80.0}});
+    const quartz::abi::ParamSet psBad = legacyLocateToShapeMatch(bvBad);
+    CHECK_FALSE(psBad.contains(QStringLiteral("modelRoi")));
+    CHECK_FALSE(psBad.contains(QStringLiteral("originRow")));
+}
+
+TEST_CASE("K3 legacy locate: a geometry template turns the rotated box into its bounding box and flips the search angle") {
+    quartz::abi::ParamSet bv;
+    bv.set(QStringLiteral("mode"), QStringLiteral("geometry"));
+    // 20261102 ZJH 中心 (100.3, 200)、转 30°、半长 40 / 半宽 10：外接框半高 40·sin30 + 10·cos30 = 28.660，半宽 40·cos30 + 10·sin30 = 39.641
+    bv.set(QStringLiteral("geoRoi"), QVariantMap{{QStringLiteral("row"), 100.3}, {QStringLiteral("col"), 200.0}, {QStringLiteral("phi"), M_PI / 6.0},
+                                                 {QStringLiteral("len1"), 40.0}, {QStringLiteral("len2"), 10.0}});
+    bv.set(QStringLiteral("modelRoi"), QVariantMap{{QStringLiteral("r1"), 0.0}, {QStringLiteral("c1"), 0.0}, {QStringLiteral("r2"), 5.0}, {QStringLiteral("c2"), 5.0}});   // 20261102 ZJH 几何方式不看区域框
+    bv.set(QStringLiteral("acceptScore"), 0.5);
+    bv.set(QStringLiteral("searchAngleLow"), -3.0);
+    bv.set(QStringLiteral("searchAngleHigh"), 7.0);
+    const quartz::abi::ParamSet ps = legacyLocateToShapeMatch(bv);
+    const QVariantMap roi = ps.value(QStringLiteral("modelRoi")).toMap();
+    CHECK(roi.value(QStringLiteral("r1")).toDouble() == 72.0);    // 20261102 ZJH 71.640 取整
+    CHECK(roi.value(QStringLiteral("r2")).toDouble() == 129.0);   // 20261102 ZJH 128.960 取整
+    CHECK(roi.value(QStringLiteral("c1")).toDouble() == 160.0);   // 20261102 ZJH 160.359 取整
+    CHECK(roi.value(QStringLiteral("c2")).toDouble() == 240.0);   // 20261102 ZJH 239.641 取整
+    // 20261102 ZJH 参考点 = 旋转框中心 (100.3, 200)；取整后框中心 (100.5, 200)
+    CHECK(ps.value(QStringLiteral("originRow")).toDouble() == doctest::Approx(-0.2).epsilon(1e-9));
+    CHECK_FALSE(ps.contains(QStringLiteral("originCol")));
+    // 20261102 ZJH BV [−3, 7]（顺时针为正）→ HALCON 起始 −7、范围 10
+    CHECK(ps.value(QStringLiteral("angleStart")).toDouble() == doctest::Approx(-7.0));
+    CHECK(ps.value(QStringLiteral("angleExtent")).toDouble() == doctest::Approx(10.0));
+    CHECK(ps.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.5));
+    // 20261102 ZJH 下限比上限大：范围按 0
+    bv.set(QStringLiteral("searchAngleLow"), 5.0);
+    bv.set(QStringLiteral("searchAngleHigh"), 2.0);
+    CHECK(legacyLocateToShapeMatch(bv).value(QStringLiteral("angleExtent")).toDouble() == 0.0);
+    // 20261102 ZJH 旋转框缺数：不带框
+    bv.set(QStringLiteral("geoRoi"), QVariantMap{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 200.0}});
+    CHECK_FALSE(legacyLocateToShapeMatch(bv).contains(QStringLiteral("modelRoi")));
+}
+
+TEST_CASE("K3 legacy locate: BvRoughLocate nodes and shape match nodes carrying BV keys count as legacy") {
+    CHECK(isLegacyLocateNode(nodeOf(QStringLiteral("Mark"), QStringLiteral("BvRoughLocate"), quartz::abi::ParamSet())));
+    CHECK_FALSE(isLegacyLocateNode(nodeOf(QStringLiteral("Mark"), QStringLiteral("ShapeMatch"), legacyLocateToShapeMatch(regionBv()))));   // 20261102 ZJH 换过的不再换
+    for (const char* sz : {"acceptScore", "geoRoi", "searchAngleLow", "searchAngleHigh", "products"}) {
+        INFO(sz);
+        quartz::abi::ParamSet ps;
+        ps.set(QString::fromLatin1(sz), 1);
+        CHECK(isLegacyLocateNode(nodeOf(QStringLiteral("Mark"), QStringLiteral("ShapeMatch"), ps)));     // 20261102 ZJH 别的配方里存的 BV 那份
+        CHECK_FALSE(isLegacyLocateNode(nodeOf(QStringLiteral("Mark"), QStringLiteral("Caliper"), ps)));  // 20261102 ZJH 别的类型不管
+    }
+}
+
+TEST_CASE("K3 legacy locate: upgrading a solution swaps every legacy node, marks it dirty and warns by name") {
+    Solution sol = Solution::makeEmpty(QStringLiteral("老方案"));
+    StationDef a;
+    a.strName = QStringLiteral("工位A");
+    quartz::abi::ParamSet bvFixed = regionBv();
+    bvFixed.set(QStringLiteral("mode"), QStringLiteral("fixed"));                  // 20261102 ZJH 固定点方式
+    quartz::abi::ParamSet bvMasked = regionBv();
+    bvMasked.set(QStringLiteral("maskFile"), QStringLiteral("assets/mask.hobj"));  // 20261102 ZJH 带掩模
+    a.flow.nodes = {nodeOf(QStringLiteral("Mark"), QStringLiteral("BvRoughLocate"), regionBv()),
+                    nodeOf(QStringLiteral("卡尺"), QStringLiteral("Caliper"), quartz::abi::ParamSet()),
+                    nodeOf(QStringLiteral("定点"), QStringLiteral("BvRoughLocate"), bvFixed)};
+    StationDef b;
+    b.strName = QStringLiteral("工位B");
+    quartz::abi::ParamSet psNew = legacyLocateToShapeMatch(regionBv());
+    b.flow.nodes = {nodeOf(QStringLiteral("Mark"), QStringLiteral("ShapeMatch"), bvMasked),   // 20261102 ZJH 合成出来的「类型新、参数旧」
+                    nodeOf(QStringLiteral("新"), QStringLiteral("ShapeMatch"), psNew)};
+    sol.stations = {a, b};
+    const QByteArray bCaliper = QJsonDocument(sol.stations[0].flow.nodes[1].params.toJson()).toJson();
+    sol.clearDirty();
+    QStringList lstWarn;
+    CHECK(upgradeLegacyLocateNodes(&sol, &lstWarn) == 3);
+    CHECK(sol.isDirty());   // 20261102 ZJH 存盘把形状匹配写回去
+    CHECK(sol.stations[0].flow.nodes[0].strType == QStringLiteral("ShapeMatch"));
+    CHECK(sol.stations[0].flow.nodes[0].params.value(QStringLiteral("imageFrom")).toString() == QStringLiteral("预处理.image"));
+    CHECK(sol.stations[0].flow.nodes[1].strType == QStringLiteral("Caliper"));   // 20261102 ZJH 别的节点不动
+    CHECK(QJsonDocument(sol.stations[0].flow.nodes[1].params.toJson()).toJson() == bCaliper);
+    CHECK(sol.stations[0].flow.nodes[2].strType == QStringLiteral("ShapeMatch"));
+    CHECK(sol.stations[1].flow.nodes[0].strType == QStringLiteral("ShapeMatch"));
+    CHECK_FALSE(sol.stations[1].flow.nodes[0].params.contains(QStringLiteral("acceptScore")));
+    CHECK(sol.stations[1].flow.nodes[0].params.value(QStringLiteral("maskFile")).toString() == QStringLiteral("assets/mask.hobj"));
+    CHECK(sol.stations[1].flow.nodes[1].params.toMap() == psNew.toMap());   // 20261102 ZJH 已是形状匹配的不动
+    // 20261102 ZJH 告警：一句总的点名三个、要训练；固定点、掩模各一句
+    REQUIRE(lstWarn.size() == 3);
+    INFO(lstWarn.join(QLatin1Char('\n')).toStdString());
+    CHECK(lstWarn[0].contains(QStringLiteral("工位A/Mark")));
+    CHECK(lstWarn[0].contains(QStringLiteral("工位A/定点")));
+    CHECK(lstWarn[0].contains(QStringLiteral("工位B/Mark")));
+    CHECK(lstWarn[0].contains(QStringLiteral("训练")));
+    CHECK(lstWarn[1].contains(QStringLiteral("工位A/定点")));
+    CHECK(lstWarn[1].contains(QStringLiteral("固定点")));
+    CHECK_FALSE(lstWarn[1].contains(QStringLiteral("工位A/Mark")));
+    CHECK(lstWarn[2].contains(QStringLiteral("工位B/Mark")));
+    CHECK(lstWarn[2].contains(QStringLiteral("掩模")));
+    // 20261102 ZJH 再来一遍：没有可换的，不置脏、不告警
+    sol.clearDirty();
+    lstWarn.clear();
+    CHECK(upgradeLegacyLocateNodes(&sol, &lstWarn) == 0);
+    CHECK_FALSE(sol.isDirty());
+    CHECK(lstWarn.isEmpty());
+    CHECK(upgradeLegacyLocateNodes(nullptr, &lstWarn) == 0);   // 20261102 ZJH 空方案
+}
+
+TEST_CASE("K3 legacy locate: loading an old plain solution file swaps its BV locate node and says so") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString strPath = dir.path() + QStringLiteral("/old.json");
+    Solution sol = Solution::makeEmpty(QStringLiteral("老方案"));
+    StationDef st;
+    st.strName = QStringLiteral("装配1·目标1");
+    st.flow.nodes = {nodeOf(QStringLiteral("Mark"), QStringLiteral("BvRoughLocate"), regionBv())};
+    sol.stations = {st};
+    QString strErr;
+    REQUIRE_MESSAGE(sol.save(strPath, &strErr), strErr.toStdString());
+    Solution out;
+    QStringList lstWarn;
+    REQUIRE_MESSAGE(loadSolutionFile(strPath, dir.path() + QStringLiteral("/flows"), legacyRegistry(), &out, &strErr, &lstWarn), strErr.toStdString());
+    REQUIRE(out.station(QStringLiteral("装配1·目标1")) != nullptr);
+    const FlowNode* pMark = out.station(QStringLiteral("装配1·目标1"))->flow.node(QStringLiteral("Mark"));
+    REQUIRE(pMark != nullptr);
+    CHECK(pMark->strType == QStringLiteral("ShapeMatch"));
+    CHECK(pMark->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.7));
+    CHECK(out.isDirty());   // 20261102 ZJH 下次存盘写成形状匹配
+    INFO(lstWarn.join(QLatin1Char('\n')).toStdString());
+    CHECK(lstWarn.join(QLatin1Char('\n')).contains(QStringLiteral("装配1·目标1/Mark")));
+}

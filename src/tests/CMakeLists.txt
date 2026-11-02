@@ -167,6 +167,7 @@ add_executable(quartz_tests
     TestStationMultiCam.cpp   # 20261026 ZJH P2-c1：多相机检测工位（图像源按相机挑帧、工位凑组、陈帧与不齐点名、软触发戳全部相机）
     TestSolution.cpp
     TestHc13AtomicSave.cpp    # 20261021 ZJH HC13-P1：方案 / 配方 / 流程原子写、留 .bak、读坏了退 .bak
+    TestLegacyLocate.cpp      # 20261102 ZJH 第 3 刀 P1：老方案 BV 粗定位节点打开时换形状匹配
     TestHc13Lifecycle.cpp     # 20261021 ZJH HC13-P2：停线 / 装配的慢等待离开界面线程、工位先全部喊停
     TestHc13Missed.cpp        # 20261021 ZJH HC13-P3：硬触发工位丢帧 → 漏检记录与报警
     TestHc13AlarmJournal.cpp  # 20261021 ZJH HC13-P5：报警台账落盘、开机恢复未确认的、确认记审计
@@ -877,6 +878,7 @@ add_executable(quartz_tests
     # 卡槽判 NG 点名、图像级：阶段 1 卡槽 NG → 拍对象回 NG、阶段 4 只在复检时跑）；AsmImageRig.h 是图像级场景夹具（与 TestAsmAssembler 共用）
     TestAsmSlots.cpp
     AsmImageRig.h
+    AsmMarkParams.h
     # 20261011 ZJH Q2e-T3 新建 / 删除装配工位（建出位置工位 + 主干 + 卡槽、失败方案逐字节不变、只删自己拥有的工位）、缺省工位名与定义、向导选项目录
     TestAsmCreate.cpp
     # 20261012 ZJH Q5-T7 装配向导一键调优的核心（装配工位名下启用的卡尺按各工位最近一帧调、没图跳过点名、停用的不动、已合适不写）

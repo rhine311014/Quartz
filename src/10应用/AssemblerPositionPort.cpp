@@ -1,5 +1,6 @@
 // 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：位置端口的生产实现（接口说明见 AssemblerPositionPort.h 文件头）。
 #include "AssemblerPositionPort.h"
+#include "LegacyLocate.h"   // 20261102 ZJH 第 3 刀 P1 vision::kShapeMatchType：形状匹配 Mark 的读法
 #include "BvImageTransferModel.h"   // 20261007 ZJH P2 收口 M4：bv::transferFromParams / transferredSize（与插件同一个图幅判定）
 #include "AlignEngineTypes.h"      // 20261006 ZJH P2-2a 评审 m3 align::alignAuxMaskText：报错点名要哪些辅助点
 #include "BvLink.h"                // align::kBvMaxWaitSliceMs：任何一次阻塞等待的分片上限
@@ -1347,8 +1348,12 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             const abi::ToolStatus eStatus = rep.mapStatus.value(strNode, abi::ToolStatus::Skipped);   // 20261006 ZJH 它的状态
             double dX = 0.0;   // 20261006 ZJH 主点 x
             double dY = 0.0;   // 20261006 ZJH 主点 y
-            const bool bHasX = fnNum(opts.keys.strX, &dX);   // 20261006 ZJH 有 x
-            const bool bHasY = fnNum(opts.keys.strY, &dY);   // 20261006 ZJH 有 y
+            // 20261102 ZJH 第 3 刀 P1（U2 删 BV）：Mark 换成形状匹配——它出 row / col（没有 x / y）、角度按 HALCON 逆时针为正；
+            // 换成端口的口径：x = 列、y = 行、角度取反成对位库正向（θ = −φ，同原来 BV 粗定位交出来的）。别的节点类型照键名表读
+            const vision::FlowNode* pMarkDef = grp.pRunner->def().flow.node(strNode);   // 20261102 ZJH 这个定位节点的定义
+            const bool bShape = pMarkDef != nullptr && pMarkDef->strType == QLatin1String(vision::kShapeMatchType);   // 20261102 ZJH 是形状匹配
+            const bool bHasX = fnNum(bShape ? QStringLiteral("col") : opts.keys.strX, &dX);   // 20261006 ZJH 有 x（20261102 ZJH 形状匹配读列）
+            const bool bHasY = fnNum(bShape ? QStringLiteral("row") : opts.keys.strY, &dY);   // 20261006 ZJH 有 y（20261102 ZJH 形状匹配读行）
             double dErrNo = 0.0;                             // 20261006 ZJH BV 错误号
             const bool bHasErr = fnNum(opts.keys.strErr, &dErrNo);   // 20261006 ZJH 有错误号输出
             double dNodeOk = 1.0;                            // 20261006 ZJH 节点自己的判定
@@ -1398,6 +1403,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                 res.dY = dY;   // 20261006 ZJH 主点 y
                 double dValue = 0.0;   // 20261006 ZJH 临时
                 res.dAngleDeg = fnNum(alignAngleKeyFor(rq, opts.keys), &dValue) ? dValue : 0.0;   // 20261006 ZJH 角度（没给按 0；20261027 ZJH A2-a2b 键按请求）
+                if (bShape && rq.strAngleKey.isEmpty()) res.dAngleDeg = -res.dAngleDeg;   // 20261102 ZJH 形状匹配的角度（HALCON 逆时针为正）取反成对位库正向
                 res.dScore = fnNum(opts.keys.strScore, &dValue) ? dValue : 0.0;      // 20261006 ZJH 分数（没给按 0）
                 // 20261011 ZJH Q2a-T9 定位成了：再核要核判定的节点（装配的影响回复卡槽）。跑了且判 NG（状态不是 Ok，或自己的 ok 为假）→
                 // 这个位置按失败报、点名第一个；跳过的（阶段门关着）与没跑到的（不在报告里）不算。主点照留（定位本身是成的）
