@@ -141,7 +141,8 @@ TEST_CASE("K3 legacy align: upgrading drops the section, marks the solution dirt
     // 20261102 ZJH 告警只多一句：点名还在的两个位置工位（各一次），早删了的、普通工位不提
     REQUIRE(lstWarn.size() == 2);
     CHECK(lstWarn[0] == QStringLiteral("前面别人的告警"));
-    INFO(lstWarn[1].toStdString());
+    const std::string strWarn1 = lstWarn[1].toStdString();   // 20261102 ZJH 先拷出来：INFO 是惰性的，后面清了 lstWarn 再有断言失败时会越界取下标（Debug 断言弹框挂住整个进程）
+    INFO(strWarn1);
     CHECK(lstWarn[1].contains(QStringLiteral("align")));
     CHECK(lstWarn[1].count(QStringLiteral("WS0-位置1")) == 1);
     CHECK(lstWarn[1].count(QStringLiteral("WS0-位置2")) == 1);

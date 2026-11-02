@@ -144,7 +144,8 @@ TEST_CASE("K3 legacy comm: upgrading a solution converts only pcLinkBv channels,
     // 20261102 ZJH 告警只多一句：点名两条通道；没带过去的设置只点 kv1 的
     REQUIRE(lstWarn.size() == 2);
     CHECK(lstWarn[0] == QStringLiteral("前面别人的告警"));
-    INFO(lstWarn[1].toStdString());
+    const std::string strWarn1 = lstWarn[1].toStdString();   // 20261102 ZJH 先拷出来：INFO 是惰性的，后面清了 lstWarn 再有断言失败时会越界取下标（Debug 断言弹框挂住整个进程）
+    INFO(strWarn1);
     CHECK(lstWarn[1].contains(QStringLiteral("kv1")));
     CHECK(lstWarn[1].contains(QStringLiteral("kv2")));
     CHECK(lstWarn[1].contains(QStringLiteral("CRLF")));
