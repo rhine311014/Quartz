@@ -14049,6 +14049,30 @@ The line is stopped: it stays stopped after the switch; press "Start" when you w
 
 The current recipe has unsaved changes; they will be saved to "%1" before switching.</translation>
         </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>%1 等 %2 个</source>
+            <translation>%1 … (%2 in total)</translation>
+        </message>
+        <message>
+            <source>
+
+目标配方里这些工具还没训练：%1。切完自动重新启动后会一直判 NG——要么先去训练，要么仍然切换。</source>
+            <translation>
+
+These tools in the target recipe are not trained yet: %1. After the switch the line restarts automatically and will judge every part NG. Train them first, or switch anyway.</translation>
+        </message>
+        <message>
+            <source>
+
+目标配方里这些工具还没训练：%1。启动前先去训练，不然会一直判 NG。</source>
+            <translation>
+
+These tools in the target recipe are not trained yet: %1. Train them before starting, or every part will be judged NG.</translation>
+        </message>
     </context>
     <context>
         <name>RecipeMenus</name>
@@ -25853,8 +25877,8 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
             <translation>New assembly station</translation>
         </message>
         <message>
-            <source>新建装配工位：选模板与平台 → 生成主干 → 标定 → 一键调优与试跑，四步做完出现在工作台</source>
-            <translation>New assembly station: template and platform → generate trunk → calibration → auto tune and trial run; it shows on the workbench after the four steps</translation>
+            <source>新建装配工位：选模板与平台 → 生成主干 → 标定 → 产品 Mark → 试跑，五步做完出现在工作台</source>
+            <translation>New assembly station: template and platform → generate trunk → calibration → product mark → trial run; after these five steps it appears on the workbench</translation>
         </message>
         <message>
             <source>精度体检</source>
@@ -26315,30 +26339,30 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
             <translation>① Choose the image source</translation>
         </message>
         <message>
+            <source>新建方案时选图像来源：相机，或没接相机时用一个图片文件夹回放。之后在调机态左栏工具流程区的「图像源 · 图集」页里改。
+点进工位就有一张钉住的调机图，所有工具都在它上面调；换图点预览条上的「上一张 / 下一张 / 从文件打开… / 用最新一帧」。</source>
+            <translation>When you create a solution, choose the image source: a camera, or an image folder to replay when no camera is connected. You can change it later on the “Image source · Image set” page of the tool flow area on the left in Setup.
+Opening a station shows a pinned setup image, and every tool is tuned on it. To change the image, use “Previous / Next / Open from file… / Use latest frame” on the preview strip.</translation>
+        </message>
+        <message>
             <source>② 选目的，加工具</source>
             <translation>② Choose a purpose, add tools</translation>
+        </message>
+        <message>
+            <source>调机态左下是工具库：双击、回车或拖进左栏工具流程就加上（插在选中的工具后面、自动接好）。编辑区顶栏的「添加工具…」按目的选：有没有 / 在哪里 / 多大 / 有没有缺陷 / 读码 / 读字…
+不知道该加什么：在目的那一栏点「按这个目的生成骨架」，一键搭出「图像源 → 位置修正 → … → 判定」这条链，再逐个调参。</source>
+            <translation>In Setup the tool library is at the bottom left: double-click, press Enter or drag a tool into the tool flow on the left to add it (it is inserted after the selected tool and wired up). “Add Tool…” on the editor bar lets you pick by purpose: presence / position / size / defects / codes / text…
+Not sure what to add? In the purpose column click “Build a Skeleton for This Purpose” to build the chain “image source → position correction → … → judge” in one step, then tune each tool.</translation>
         </message>
         <message>
             <source>③ 试跑，看结果</source>
             <translation>③ Run a trial, see the result</translation>
         </message>
         <message>
-            <source>调机态中间下半就是流程画布，编辑区顶栏的「添加工具…」按目的选：有没有 / 在哪里 / 多大 / 有没有缺陷 / 读码 / 读字…
-不知道该加什么：在目的那一栏点「按这个目的生成骨架」，一键搭出「图像源 → 位置修正 → … → 判定」这条链，再逐个调参。</source>
-            <translation>In setup mode the lower half of the center is the flow canvas; "Add Tool…" on the editor bar picks by purpose: presence / position / size / defects / read codes / read text…
-Not sure what to add: in the purpose column click "Build a Skeleton for This Purpose" to build the chain "Image Source → Position Correction → … → Judge" in one go, then tune each node.</translation>
-        </message>
-        <message>
-            <source>顶栏点「调机」，工具流程区的「图像源 · 图集」页告诉你图从哪来：真相机由方案里的相机段决定；没接相机时可以用一个图片文件夹回放。
-想批量看一批图：「系统设置」里指定图集目录，调机态的图集面板能逐张翻、整批跑。</source>
-            <translation>Press "Setup" on the top bar; the "Image source · Image set" page of the tool flow area tells you where images come from: real cameras come from the cameras section of the solution; without a camera you can replay a folder of images.
-To look at a batch of images: set the image set folder in "System settings", and the image set panel in setup mode can step through them one by one or run the whole batch.</translation>
-        </message>
-        <message>
-            <source>顶栏「启动」让产线跑起来，右栏判定块与检查项表随件刷新；SPC 图看趋势。
-调参时开「模板设置」：改一个参数停手半秒就自动「运行到此」，图上立刻看到效果。生产态里工程师还能双击检查项直接改上下限，或在左栏双击节点直接改模板（改动当场生效，「取消」退回）。</source>
-            <translation>"Start" on the top bar gets the line running; the verdict block and check item table on the right refresh with each part; the SPC chart shows the trend.
-When tuning, open "Template Setup": pause for half a second after changing a parameter and it automatically runs "Run to Here", so you see the effect on the image right away. In run mode engineers can also double-click a check item to change its limits directly, or double-click a node in the left bar to change its template directly (changes take effect immediately; "Cancel" rolls them back).</translation>
+            <source>参数在右边工具工作区的页签上改，测量框在图上直接拖，结果画在调机图上；点错了用撤销（Ctrl+Z）。顶栏「单次」跑一件，「启动」让产线跑起来，生产画面的判定块与检查项随件刷新、SPC 看趋势。
+生产态里工程师还能双击检查项直接改上下限，或点工位格子上的「改模板」用当前帧重训（回测过了才生效）。</source>
+            <translation>Change parameters on the tabs of the tool workspace on the right and drag measuring boxes directly on the image; results are drawn on the setup image. Made a mistake? Undo (Ctrl+Z). “Single” on the top bar runs one part, “Start” runs the line; the verdict block and check items in the production view refresh with every part, and SPC shows the trend.
+In Run, engineers can also double-click a check item to change its limits, or click “Edit template” on a station tile to retrain on the current frame (it takes effect only if the backtest passes).</translation>
         </message>
         <message>
             <source>欢迎使用 Quartz</source>
@@ -30651,10 +30675,6 @@ This is not a fault and usually needs no action</translation>
             <translation>Recipe</translation>
         </message>
         <message>
-            <source>配方 = 一个产品尺寸的全部参数与模板；来新尺寸时在「配方…」里另存一份</source>
-            <translation>Recipe = all parameters and templates for one product size; for a new size, save a copy under "Recipes…"</translation>
-        </message>
-        <message>
             <source>第一个配方</source>
             <translation>First recipe</translation>
         </message>
@@ -30673,10 +30693,6 @@ This is not a fault and usually needs no action</translation>
         <message>
             <source>相机 / 拍照位置</source>
             <translation>Camera / shot positions</translation>
-        </message>
-        <message>
-            <source>方案 = 工位 + 工具流程 + 相机 + 标定 + PLC：一个项目建一次。以后来新尺寸不用再建方案，在「配方…」里另存一份就行。目录里没有的相机名先记成模拟相机，到图像源里再选真相机。</source>
-            <translation>Solution = stations + tool flow + cameras + calibration + PLC: create it once per project. A new product size needs no new solution, just save a copy under "Recipes…". Camera names not in the catalog start as simulated cameras; pick the real camera later in the image source.</translation>
         </message>
         <message>
             <source>产线正在跑：点「新建」后会停线，切到新方案。</source>
@@ -30705,6 +30721,14 @@ This is not a fault and usually needs no action</translation>
         <message>
             <source>相机</source>
             <translation>Camera</translation>
+        </message>
+        <message>
+            <source>方案 = 工位 + 工具流程 + 相机 + 标定 + PLC：一个项目建一次。以后来新尺寸不用再建方案，在顶栏配方下拉里点「新建配方…」就行。目录里没有的相机名先记成模拟相机，到图像源里再选真相机。</source>
+            <translation>Solution = stations + tool flow + cameras + calibration + PLC: create it once per project. A new product size needs no new solution, just click “New recipe…” in the recipe drop-down on the top bar. Camera names not in the catalog start as simulated cameras; pick the real camera later in the image source.</translation>
+        </message>
+        <message>
+            <source>配方 = 一个产品尺寸的全部参数与模板；来新尺寸时在顶栏配方下拉里点「新建配方…」</source>
+            <translation>Recipe = all parameters and templates for one product size; for a new size click “New recipe…” in the recipe drop-down on the top bar</translation>
         </message>
         <message>
             <source>图片文件夹</source>
@@ -33629,10 +33653,6 @@ Reason: </translation>
             <translation>Changing over:</translation>
         </message>
         <message>
-            <source>已切到 %1 号方案「%2」</source>
-            <translation>Switched to recipe #%1 "%2"</translation>
-        </message>
-        <message>
             <source>；有节点在用缺省参数（本配方从没设定过）：%1——改它的任一参数即确认</source>
             <translation>; some nodes use default parameters (never set in this recipe): %1 — changing any of their parameters confirms them</translation>
         </message>
@@ -34205,10 +34225,6 @@ Take over?</translation>
             <translation>Left setup mode: the precision check was aborted (motion steps return to the start axis position and give the assembly station back)</translation>
         </message>
         <message>
-            <source>运行态不能%1；先切到「设置」</source>
-            <translation>Cannot %1 in run mode; switch to "Setup" first</translation>
-        </message>
-        <message>
             <source>已退回生产态：方案受口令保护。要继续调机，点「调机」输方案口令</source>
             <translation>Back in production: the solution is password protected. To continue setup, click "Setup" and enter the solution password</translation>
         </message>
@@ -34433,6 +34449,10 @@ Halt now?</translation>
             <translation>Limits</translation>
         </message>
         <message>
+            <source>仍然切换</source>
+            <translation>Switch anyway</translation>
+        </message>
+        <message>
             <source>；换了方案，之前的撤销记录已作废</source>
             <translation>; switched to another solution, so the earlier undo history was discarded</translation>
         </message>
@@ -34447,6 +34467,10 @@ Halt now?</translation>
         <message>
             <source>「%1」已经不是这个方案的配方了</source>
             <translation>“%1” is no longer a recipe of this solution</translation>
+        </message>
+        <message>
+            <source>已切到 %1 号配方「%2」</source>
+            <translation>Switched to recipe %1 “%2”</translation>
         </message>
         <message>
             <source>建方案要「增删配方」权限（工程师）：登录后点顶栏「新建方案…」</source>
@@ -34573,6 +34597,10 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>没接上编辑区</source>
             <translation>The editor is not connected</translation>
+        </message>
+        <message>
+            <source>生产态不能%1；先切到「调机」</source>
+            <translation>Cannot %1 in Run; switch to “Setup” first</translation>
         </message>
         <message>
             <source>上下限总表按左栏选中的工位「%1」建：先在左栏选「%2」</source>
@@ -36404,12 +36432,20 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>found · score %1 ≥ threshold %2 · angle %3°</translation>
         </message>
         <message>
+            <source>没找到：这件转了 %1°，不在查找范围 %2°～%3°——改起始角 / 角度范围，或勾「自动」</source>
+            <translation>Not found: this part is rotated %1°, outside the search range %2°–%3°. Change the start angle / angle range, or tick “Auto”</translation>
+        </message>
+        <message>
             <source>没找到：这张图上没有像它的东西（判定线 %1）</source>
             <translation>not found: nothing like it in this image (threshold %1)</translation>
         </message>
         <message>
             <source>没找到：最高 %1 &lt; 判定线 %2</source>
             <translation>not found: best %1 &lt; threshold %2</translation>
+        </message>
+        <message>
+            <source>（正在全角度再找一次…）</source>
+            <translation> (searching again over the full circle…)</translation>
         </message>
         <message>
             <source> · 比调之前差：%1</source>
@@ -36644,10 +36680,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Train</translation>
         </message>
         <message>
-            <source>用当前这张图训练：自动拿最近的生产图回测，通过才生效、留一个版本；不过线上照旧</source>
-            <translation>Train on this image: it is backtested on recent production images automatically and goes live with a new version only if it passes; otherwise production stays as is</translation>
-        </message>
-        <message>
             <source>放弃改动</source>
             <translation>Discard changes</translation>
         </message>
@@ -36802,6 +36834,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>—</source>
             <translation>—</translation>
+        </message>
+        <message>
+            <source>用当前这张图训练：自动拿最近的生产图回测、留一个版本；比之前差也照样换上并标红（训练图上都找不到才不换），后悔用「撤回」或 Ctrl+Z</source>
+            <translation>Train on this image: backtests on the latest production images automatically and keeps a version; it is applied even if it is worse than before and marked red (only rejected when it cannot find the part on the training image). To go back, use “Revert” or Ctrl+Z</translation>
         </message>
         <message>
             <source>本地文件</source>
@@ -39810,8 +39846,8 @@ Recipe result "%2"</translation>
             <translation>Template Setup</translation>
         </message>
         <message>
-            <source>为选中的节点打开模板设置：建模、ROI、掩模、判定。产线跑着也能改，改动当场生效，「取消」退回；要「改参数」权限</source>
-            <translation>Open template setup for the selected node: model, ROI, mask, judging. You can change it while the line runs; changes take effect immediately and "Cancel" rolls them back. Requires the "Change Parameters" permission</translation>
+            <source>为选中的节点打开模板设置：建模、ROI、掩模、判定。生产态点它先进调机；改动当场生效，点错了用撤销（Ctrl+Z）；要「改参数」权限</source>
+            <translation>Open Template Setup for the selected node: modeling, ROI, mask, judging. In Run it switches to Setup first; changes take effect immediately, undo mistakes with Ctrl+Z; requires the “Edit parameters” permission</translation>
         </message>
         <message>
             <source>工作台</source>
@@ -39954,8 +39990,8 @@ Click → back to Live</translation>
             <translation>Nothing to redo</translation>
         </message>
         <message>
-            <source>新建方案（另起一个项目）：定工位表和第一个配方；来新尺寸不用新建方案，在「配方…」里另存一份</source>
-            <translation>New solution (a new project): set up the station table and the first recipe; for a new size, save another recipe under "Recipes…" instead</translation>
+            <source>新建方案（另起一个项目）：定工位表和第一个配方；来新尺寸不用新建方案，在顶栏配方下拉里点「新建配方…」</source>
+            <translation>New solution (a new project): set up the station table and the first recipe; a new size does not need a new solution, click “New recipe…” in the recipe drop-down on the top bar</translation>
         </message>
     </context>
     <context>
@@ -41915,10 +41951,6 @@ Click → back to Live</translation>
             <translation>%1 — these stay out of the recipe library for now (their numbers are not pinned; a PLC changing over by number would pick the wrong one)</translation>
         </message>
         <message>
-            <source>没有 %1 号方案</source>
-            <translation>No recipe with number %1</translation>
-        </message>
-        <message>
             <source>配方名不能是空的</source>
             <translation>The recipe name cannot be empty</translation>
         </message>
@@ -41981,6 +42013,10 @@ Click → back to Live</translation>
         <message>
             <source>只给编号冲突的配方重新分号（别的配方改号会让 PLC 的型号表对不上）</source>
             <translation>Only a recipe with a number conflict can be renumbered (renumbering other recipes would break the PLC model table)</translation>
+        </message>
+        <message>
+            <source>没有 %1 号配方</source>
+            <translation>There is no recipe %1</translation>
         </message>
         <message>
             <source>没有另存为配方：%1。先给当前方案改个名再另存</source>

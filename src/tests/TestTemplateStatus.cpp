@@ -20,6 +20,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <algorithm>
@@ -224,6 +225,23 @@ TEST_CASE("P4-6 untrainedTemplateNodes: names untrained template tools as statio
     CHECK(untrainedTemplateNodes(sol, statusReg(), QString()) == QStringList{QStringLiteral("工位1/轮廓匹配")});
     const Solution solEmpty = Solution::makeEmpty(QStringLiteral("空"));   // 20261102 ZJH 没有工位：什么都不报
     CHECK(untrainedTemplateNodes(solEmpty, statusReg(), QString()).isEmpty());
+}
+
+// 20261102 ZJH 第 1 刀 A10：换型确认窗之前按路径读目标配方（不切过去）查没训练的模板工具——与开线前同一判法；读不进交回空表并说原因
+TEST_CASE("Cut 1 A10 untrainedTemplateNodesInRecipe: reads a recipe file without switching to it and names its untrained template tools") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strPath = tmp.path() + QStringLiteral("/目标.json");   // 20261102 ZJH 老的整份格式（loadSolutionFile 两种都认）
+    const Solution sol = statusSolution();                                // 20261102 ZJH B 没训
+    QFile f(strPath);
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write(QJsonDocument(sol.toJson()).toJson());
+    f.close();
+    QString strErr;
+    CHECK(untrainedTemplateNodesInRecipe(strPath, statusReg(), QString(), &strErr) == QStringList{QStringLiteral("工位1/B")});
+    CHECK(strErr.isEmpty());
+    CHECK(untrainedTemplateNodesInRecipe(tmp.path() + QStringLiteral("/没有这份.json"), statusReg(), QString(), &strErr).isEmpty());
+    CHECK_FALSE(strErr.isEmpty());   // 20261102 ZJH 读不进：说原因
 }
 
 TEST_CASE("Q3-T2 连续定位失败：只数关注的模板节点，3 件到门限，成功清零，跳过不动，换关注集丢掉不再关注的，clear 全清") {

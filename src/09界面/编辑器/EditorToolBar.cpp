@@ -97,8 +97,8 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnNewAsm = new QPushButton(tr("新建装配工位"), this);   // 20261028 ZJH P3-c：「＋」字形换成图标
     m_pBtnNewAsm->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));   // 20261028 ZJH 「＋」图标（跟主题取色）
     m_pBtnNewAsm->setObjectName(QStringLiteral("asmWizardEntry"));   // i18n: skip（对象名）
-    // 20261031 ZJH 悬停说明向导要做的四步
-    m_pBtnNewAsm->setToolTip(tr("新建装配工位：选模板与平台 → 生成主干 → 标定 → 一键调优与试跑，四步做完出现在工作台"));
+    // 20261031 ZJH 悬停说明向导要做的四步（20261102 ZJH 第 1 刀 P1d：P2-f2 起是五步，标定在产品 Mark 之前）
+    m_pBtnNewAsm->setToolTip(tr("新建装配工位：选模板与平台 → 生成主干 → 标定 → 产品 Mark → 试跑，五步做完出现在工作台"));
     m_pBtnNewAsm->setVisible(false);  // 20261031 ZJH 缺省藏起，运行画面按权限露出
     connect(m_pBtnNewAsm, &QPushButton::clicked, this, &EditorToolBar::newAssemblyRequested);  // 20261031 ZJH 点了转成新建装配工位请求信号
     pLayout->addWidget(m_pBtnNewAsm, 0, Qt::AlignVCenter);                        // 20261031 ZJH 紧跟工位下拉
@@ -465,8 +465,8 @@ void EditorToolBar::setNewAssemblyEntry(bool bVisible, const QString& strResume)
     // 把窗口撑出屏幕（无边框全屏的老坑）——名字中间省略到约 10 个字宽，全名放悬停里
     const QString strShown = QFontMetrics(m_pBtnNewAsm->font()).elidedText(strResume, Qt::ElideMiddle, 160);   // 20261011 ZJH 按钮上显示的名字
     m_pBtnNewAsm->setText(strResume.isEmpty() ? tr("新建装配工位") : tr("装配向导：%1").arg(strShown));   // 20261028 ZJH P3-c：「＋」由图标表示
-    // 20261031 ZJH 悬停说明：没有向导时说四步，有向导时说接着做哪一个
-    m_pBtnNewAsm->setToolTip(strResume.isEmpty() ? tr("新建装配工位：选模板与平台 → 生成主干 → 标定 → 一键调优与试跑，四步做完出现在工作台")
+    // 20261031 ZJH 悬停说明：没有向导时说五步（20261102 ZJH 第 1 刀 P1d：原写四步），有向导时说接着做哪一个
+    m_pBtnNewAsm->setToolTip(strResume.isEmpty() ? tr("新建装配工位：选模板与平台 → 生成主干 → 标定 → 产品 Mark → 试跑，五步做完出现在工作台")
                                                  : tr("接着做装配工位「%1」的向导").arg(strResume));
     m_pBtnNewAsm->setVisible(bVisible);  // 20261031 ZJH 按权限与向导露出或藏起
 }

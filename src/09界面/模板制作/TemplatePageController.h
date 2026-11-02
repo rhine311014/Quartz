@@ -295,6 +295,8 @@ private:
     // 20261102 ZJH 钉图 P1：页上选到 / 翻到一张盘上的图——接了钉图钩子就换工位的调机图、按「当前帧」重取；没接或被拒就按本地文件看（被拒时说原因）
     void showPickedFile(const QString& strStation, const QString& strFile);
     void startEvalCurrent();                          // 线上版本评估当前图（作业空闲时）
+    bool wantsWideRetry(const EvalOutcome& o) const;  // 20261102 ZJH 第 1 刀 A5：这次没找到要不要按全角度再找一次（形状匹配、跑成了、没找到、查找范围不满一圈）
+    void startWideRetry();                            // 20261102 ZJH 第 1 刀 A5：按上一次的评估目标、角度窗放到整圈再评一次（作业空闲时；忙就作罢）
     bool permit();                                    // 权限（没有就提示）
     // 20261011 ZJH Q2c 评审 F11：权限（框可能开嵌套事件循环，期间回测回来会重列清单）——调用方框前拷好条目，框后核这一条还在
     bool permitFor(const TemplateEntry& e);
@@ -371,6 +373,9 @@ private:
     int                                  m_nGeneration = 0;  // 20261011 ZJH Q2c 评审 F1：方案代号（reset 加一；在途回测 / 撤回回来时对不上就作废）
     int                                  m_nRevertToken = 0;  // 撤回那次评估的请求号
     bool                                 m_bEvalPending = false;   // 作业忙时欠着一次评估
+    std::unique_ptr<EvalTarget>          m_pLastEvalTarget;         // 20261102 ZJH 第 1 刀 A5：最近一次发出的线上评估目标（全角度再找一次照它改角度窗；空 = 没记过）
+    int                                  m_nWideToken = 0;          // 20261102 ZJH 第 1 刀 A5：全角度那一次的请求号（0 = 没在跑）
+    bool                                 m_bWideWanted = false;     // 20261102 ZJH 第 1 刀 A5：刚回来的那次要补全角度（等排着的作业开完再发）
     Pending                              m_pending;       // 在途训练
     PendingRevert                        m_revert;        // 在途撤回
     // 20261011 ZJH 作业正在评估当前图时，训练 / 撤回先排着（评估一回来就开跑），不拿「作业忙」拒用户

@@ -218,7 +218,7 @@ TEST_CASE("RecipeManager: 坏 JSON——不换、不停线（先读后停）、�
     QSignalSpy spyBusy(&mgr, &RecipeManager::switching);
     QString strErr;
     CHECK_FALSE(mgr.switchTo(2, &strErr));
-    CHECK(strErr.contains(QStringLiteral("没有 2 号方案")));
+    CHECK(strErr.contains(QStringLiteral("没有 2 号配方")));   // 20261102 ZJH 第 1 刀 P1d：换的是配方
     CHECK(live.strName == QStringLiteral("甲方案"));   // 活的那份没被碰
     // 20260914 ZJH 这条路径**连停机都不该发生**：号都不存在，没有任何理由去动产线。
     // 这是给 PLC 送来一个不存在的型号留的——机器绝不能"猜一个最接近的"或退到第一份配方开跑
@@ -978,6 +978,31 @@ TEST_CASE("A1 换型确认窗: 正文写清从哪到哪、停线、以及会不�
     const QString strStopped = recipeSwitchPrompt(strFrom, strTo, QStringLiteral("AA区圆角"), false, false);
     CHECK(strStopped.contains(QStringLiteral("仍停着")));
     CHECK_FALSE(strStopped.contains(QStringLiteral("自动重新启动")));
+}
+
+// 20261102 ZJH 第 1 刀 A10（docs/界面与原型操作对照-2026-11-02.md）：目标配方里有没训练的模板工具——确认窗点名它们；
+// 在跑时说「切完会自动重新启动、一直判 NG」，停着时说「启动前先训练」；多于 6 个只点前 6 个加「等 N 个」；没有就一个字不多
+TEST_CASE("Cut 1 A10 recipe switch prompt names untrained template tools in the target recipe") {
+    const QString strFrom = QStringLiteral("3 · φ8 小件");
+    const QString strTo = QStringLiteral("5 · φ12 大件");
+    const QStringList lstOne{QStringLiteral("检测1/轮廓匹配")};
+    const QString strRun = recipeSwitchPrompt(strFrom, strTo, QStringLiteral("AA区圆角"), false, true, lstOne);
+    CHECK(strRun.contains(QStringLiteral("检测1/轮廓匹配")));
+    CHECK(strRun.contains(QStringLiteral("还没训练")));
+    CHECK(strRun.contains(QStringLiteral("一直判 NG")));
+    CHECK(strRun.contains(QStringLiteral("自动重新启动")));
+    const QString strStop = recipeSwitchPrompt(strFrom, strTo, QStringLiteral("AA区圆角"), false, false, lstOne);
+    CHECK(strStop.contains(QStringLiteral("检测1/轮廓匹配")));
+    CHECK(strStop.contains(QStringLiteral("启动前")));
+    CHECK_FALSE(strStop.contains(QStringLiteral("自动重新启动")));
+    QStringList lstMany;   // 20261102 ZJH 8 个：只点前 6 个
+    for (int i = 1; i <= 8; ++i) lstMany << QStringLiteral("检测%1/匹配").arg(i);
+    const QString strMany = recipeSwitchPrompt(strFrom, strTo, QString(), false, true, lstMany);
+    CHECK(strMany.contains(QStringLiteral("检测6/匹配")));
+    CHECK_FALSE(strMany.contains(QStringLiteral("检测7/匹配")));
+    CHECK(strMany.contains(QStringLiteral("等 8 个")));
+    const QString strNone = recipeSwitchPrompt(strFrom, strTo, QString(), false, true, QStringList());
+    CHECK_FALSE(strNone.contains(QStringLiteral("还没训练")));
 }
 
 // ============================================================================

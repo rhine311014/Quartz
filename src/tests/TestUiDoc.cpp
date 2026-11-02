@@ -900,7 +900,9 @@ TEST_CASE("Q14a UiDoc: factory docs are the old factory layouts converted; the d
     CHECK(insp.vecViews.at(0).vecWidgets == insp.vecViews.at(1).vecWidgets);   // 20261019 ZJH 两个视图出厂一样（同旧两套）
     REQUIRE(asmDoc.vecViews.size() == 2);
     const UiView& a = asmDoc.vecViews.at(0);
-    CHECK(rectOf(a, "asmBoard") == QRect(902, 0, 298, 800));   // 20261019 ZJH 看板占满右栏
+    // 20261102 ZJH 第 1 刀 A9：看板让出右栏下 2 行给页签（原 800 高占满右栏）
+    CHECK(rectOf(a, "asmBoard") == QRect(902, 0, 298, 598));   // 20261019 ZJH 看板占满右栏
+    CHECK(rectOf(a, "sideTabs") == QRect(902, 602, 298, 198)); // 20261102 ZJH 页签与检测出厂同一格
     CHECK_FALSE(a.find(QStringLiteral("verdict")));
     CHECK_FALSE(a.find(QStringLiteral("checks")));
     CHECK(rectOf(a, "image") == QRect(202, 0, 696, 800));

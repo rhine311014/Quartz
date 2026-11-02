@@ -72,9 +72,12 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         // 实测角度范围 360° 比 ±5° 慢 34 倍，而现场来料的姿态窗本来就只有几度。
         // 改缺省**不动 ParamSignature**（那里只签 类型名|下界|上界，不签缺省值），主从不受影响；
         // 已有方案里存着显式值，一个字都不会被改——新缺省只作用于**新建的节点**。
-        abi::ParamSpec a0 = dbl("angleStart", "起始角", T::Field, "查找", 0.0, -180.0, 180.0); a0.strSuffix = QStringLiteral("°"); a0.nDecimals = 1; v.push_back(a0);
-        // 20261031 ZJH 角度范围：0 到 360 度，缺省 5，一位小数
-        abi::ParamSpec ae = dbl("angleExtent", "角度范围", T::Field, "查找", 5.0, 0.0, 360.0); ae.strSuffix = QStringLiteral("°"); ae.nDecimals = 1; v.push_back(ae);
+        // 20261102 ZJH 第 1 刀 A5（用户 11-02 看原型对照后选「改成对称 ±5°」）：角度两项从 0 / 5 改成 −5 / 10——
+        // 0 起、范围 5 只查 0°～5°（angle_end = start + extent），来料往负方向偏一点就找不到；对称 ±5° 仍是「几度」的窄窗，查找慢约一倍。
+        // 同样只作用于新建的节点（存着显式值的老方案不变）；最短轮廓 20、对比度 20 照 09-21 不动
+        abi::ParamSpec a0 = dbl("angleStart", "起始角", T::Field, "查找", -5.0, -180.0, 180.0); a0.strSuffix = QStringLiteral("°"); a0.nDecimals = 1; v.push_back(a0);
+        // 20261031 ZJH 角度范围：0 到 360 度，缺省 10（20261102 ZJH 第 1 刀 A5：与起始角 −5 合成 ±5°），一位小数
+        abi::ParamSpec ae = dbl("angleExtent", "角度范围", T::Field, "查找", 10.0, 0.0, 360.0); ae.strSuffix = QStringLiteral("°"); ae.nDecimals = 1; v.push_back(ae);
         v.push_back(dbl("maxOverlap", "最大重叠", T::Hidden, "查找", 0.5, 0.0, 1.0));   // 20260917 ZJH 挪专家档（缺省 0.5 = HALCON 缺省）
         // 20261031 ZJH 查找个数：1 到 100，缺省 1，提示讲清找多个时单值字段与下游的口径
         v.push_back(integer("numMatches", "查找个数", T::Field, "查找", 1, 1, 100, "最多找几个（缺省 1）。找多个时：行 / 列 / 分数这些单值字段只是排第 1 的那个（按「结果顺序」排），全部的在「（全部）」字段里；"

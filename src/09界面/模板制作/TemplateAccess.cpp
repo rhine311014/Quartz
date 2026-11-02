@@ -3,6 +3,7 @@
 
 #include "BvTemplateEdit.h"   // BvTemplateEditor、bvParseProducts、bvSlotTemplate、bvKeyProducts
 #include "PathExpand.h"       // 20261011 ZJH Q3-T2：abi::expandEnv（模型文件路径里的环境变量）
+#include "RecipeDoc.h"        // 20261102 ZJH 第 1 刀 A10：loadSolutionFile / flowDirOf（按路径读目标配方）
 #include "Solution.h"         // vision::Solution / StationDef / FlowNode
 #include "TemplateList.h"     // parseTemplates / serializeTemplates / flatOwnerIndex / validateList
 #include "ToolRegistry.h"     // 参数规格
@@ -170,6 +171,17 @@ QStringList untrainedTemplateNodes(const vision::Solution& sol, const vision::To
         if (!lstTrained.contains(strKey)) lstOut << strKey;   // 20261102 ZJH 没训过：报
     }
     return lstOut;   // 20261102 ZJH 交回
+}
+
+// 20261102 ZJH 第 1 刀 A10：按路径读目标配方、列没训练的模板工具（见头文件）
+QStringList untrainedTemplateNodesInRecipe(const QString& strRecipePath, const vision::ToolRegistry& registry, const QString& strRecipesDir,
+                                           QString* pErr) {
+    if (pErr) pErr->clear();   // 20261102 ZJH 调用方常复用同一个串：先清
+    vision::Solution sol;      // 20261102 ZJH 目标配方读进这一份临时方案（不碰当前方案）
+    // 20261102 ZJH 直接用 loadSolutionFile，不用换型注入的装载器——那一个装成了会报「配方连线」警告、记审计（副作用），这里只是看一眼
+    if (!vision::loadSolutionFile(strRecipePath, vision::flowDirOf(strRecipesDir), registry, &sol, pErr, nullptr, nullptr, nullptr))
+        return QStringList();   // 20261102 ZJH 读不进：空表（原因已写进 pErr）
+    return untrainedTemplateNodes(sol, registry, strRecipesDir);   // 20261102 ZJH 与开线前同一判法
 }
 
 // 20261031 ZJH 读条目的查找期键当前值：BV 按品种读那一槽，其余读节点

@@ -221,8 +221,11 @@ TEST_CASE("Q3-T3 两套出厂布局：都合法、面板一样多；检测出厂
     // 20261011 ZJH 装配出厂
     CHECK(at(asmL, PanelId::kRail) == at(insp, PanelId::kRail));
     CHECK(at(asmL, PanelId::kImage) == at(insp, PanelId::kImage));
-    CHECK(at(asmL, PanelId::kAsmBoard) == PanelPlacement{QStringLiteral("asmBoard"), 9, 0, 3, 8, true});
-    for (const char* sz : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats, PanelId::kSideTabs}) CHECK_FALSE_MESSAGE(at(asmL, sz).bVisible, sz);   // 20261022 ZJH 界面 P1-b：右栏页签也藏
+    // 20261102 ZJH 第 1 刀 A9（docs/界面与原型操作对照-2026-11-02.md）：装配看板让出右栏下 2 行给右栏页签（模板 / 历史 / 报警 / 检查项），
+    // 混线时报警、历史、检测工位的检查项不再无处可看
+    CHECK(at(asmL, PanelId::kAsmBoard) == PanelPlacement{QStringLiteral("asmBoard"), 9, 0, 3, 6, true});
+    CHECK(at(asmL, PanelId::kSideTabs) == at(insp, PanelId::kSideTabs));   // 20261102 ZJH 页签与检测出厂同一格、上屏
+    for (const char* sz : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats}) CHECK_FALSE_MESSAGE(at(asmL, sz).bVisible, sz);   // 20261022 ZJH 界面 P1-b：右栏页签也藏
     // 20261011 ZJH 两套里其余隐藏面板一样（SPC / 参数 / 报警 / 日志 / 历史 / 对位：出厂都不上屏）
     for (const char* sz : {PanelId::kSpc, PanelId::kProps, PanelId::kAlarm, PanelId::kLog, PanelId::kHistory, PanelId::kAlign}) {
         CHECK_MESSAGE(at(asmL, sz) == at(insp, sz), sz);

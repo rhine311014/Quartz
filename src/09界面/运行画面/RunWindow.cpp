@@ -853,13 +853,17 @@ void RunWindow::requestRecipeSwitch(const vision::RecipeInfo& targetIn) {
     // activated——鼠标从顶栏划过去就可能换错配方测件。下拉本身已挡掉滚轮与键盘（TopBar），这是第二道闸。
     // 默认按钮给「取消」、Esc 也是取消：误触的安全出口必须是那个不停线的选项。
     // 确认窗只放在这个手动入口，不放进 RecipeManager::switchTo——以后 PLC 按编号远程换型不能被它挡住
+    // 20261102 ZJH 第 1 刀 A10（docs/界面与原型操作对照-2026-11-02.md）：先按路径读一眼目标配方（不切过去），查里面没训练的模板工具——
+    // 在跑时切完会自动重启、绕过顶栏「启动」那道 P4-6 确认，一开线就一直判 NG；读不进就不点名（真换型时会照常报读不进）
+    const QStringList lstUntrainedTo = untrainedTemplateNodesInRecipe(target.strPath, m_registry, m_strRecipeDir);
     QMessageBox box(this);
     box.setWindowTitle(tr("切换配方"));  // 20261031 ZJH 确认框标题
     box.setIcon(QMessageBox::Question);  // 20261031 ZJH 问号图标
     // 20261015 ZJH Q13b 评审 A-C2：开机退回的临时空方案换型前不存（组合根的存盘器跳过它）——不能说「会先保存」
     box.setText(vision::recipeSwitchPrompt(strFromLabel, labelOf(target), target.strFlow,
-                                           m_solution.isDirty() && !vision::isBootFallback(m_solution), lineRunning()));   // 20261015 ZJH （续上一行：有改动且不是临时空方案才说会先存）
-    QPushButton* pGo = box.addButton(tr("切换"), QMessageBox::AcceptRole);  // 20261031 ZJH 「切换」按钮
+                                           m_solution.isDirty() && !vision::isBootFallback(m_solution), lineRunning(), lstUntrainedTo));   // 20261015 ZJH （续上一行：有改动且不是临时空方案才说会先存）；20261102 ZJH 点名没训练的
+    // 20261102 ZJH 第 1 刀 A10：有没训练的工具时按钮写「仍然切换」（同开线前「仍然启动」），缺省照旧是取消
+    QPushButton* pGo = box.addButton(lstUntrainedTo.isEmpty() ? tr("切换") : tr("仍然切换"), QMessageBox::AcceptRole);  // 20261031 ZJH 「切换」按钮
     QPushButton* pCancel = box.addButton(tr("取消"), QMessageBox::RejectRole);  // 20261031 ZJH 「取消」按钮
     box.setDefaultButton(pCancel);  // 20261031 ZJH 回车默认取消
     box.setEscapeButton(pCancel);   // 20261031 ZJH Esc 也是取消
@@ -1036,7 +1040,7 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
         if (m_pUndoSession && !m_bOwnRecipeSwitch) m_pUndoSession->clear(tr("换了配方（PLC / 远程换型），之前的撤销记录已作废"));    // 20261031 ZJH 外部换的型：清栈并说原因
         rebuildForNewSolution();  // 20261031 ZJH 按新方案整块重铺
         fillRecipeCombo();   // 20261015 ZJH Q13b：PLC 准备配方换的型下拉也跟上（原来 setSolutionName 按方案名找、下拉标签是「号 · 名」，永远找不到）
-        QString strHint = tr("已切到 %1 号方案「%2」").arg(info.nRecipeNo).arg(info.strName);  // 20261031 ZJH 换型完成那句
+        QString strHint = tr("已切到 %1 号配方「%2」").arg(info.nRecipeNo).arg(info.strName);  // 20261031 ZJH 换型完成那句（20261102 ZJH 第 1 刀 P1d：原写「方案」）
         // 20260925 ZJH A3c（阿丘对照时挖出）：**这份配方里有节点在用规格缺省参数跑**——流程后来加的节点，
         // 旧配方里没有它，换型时按缺省补齐。原先只写一行日志，现场没人看得见：换回老型号，
         // 新加的那个检查项其实是按出厂缺省在判。说出来，并告诉用户怎么消掉（改一个参数即确认）
@@ -4287,7 +4291,7 @@ bool RunWindow::guardSetupOnly(const QString& strWhat) {
     // 还有快捷键、右键菜单、以及将来某人新加的第三条路。藏起来的按钮也仍然可以被程序化 click()。
     // 这一道摆在"真的要开编辑器了"那一刻，无论用户是从哪条路走过来的都得先过它
     if (AppMode::instance().mode() == AppMode::Mode::Setup) return true;
-    m_pFooter->showHint(tr("运行态不能%1；先切到「设置」").arg(strWhat), 3000);  // 20261031 ZJH 告诉人先切到调机态
+    m_pFooter->showHint(tr("生产态不能%1；先切到「调机」").arg(strWhat), 3000);  // 20261031 ZJH 告诉人先切到调机态（20261102 ZJH 第 1 刀 P1d：顶栏早就叫「生产 / 调机」）
     return false;  // 20261031 ZJH 拒绝
 }
 

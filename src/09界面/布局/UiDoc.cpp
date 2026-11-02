@@ -268,7 +268,8 @@ void uiRepairView(UiView* pView, QStringList* pLstNotes) {
 // 20261022 ZJH 界面 P1-b：右栏页签收哪几页（见头文件）
 QStringList uiSideTabsPages(const UiView& view) {
     QStringList lstPages;   // 20261022 ZJH 收下的页（面板编号 = 种类）
-    for (const char* szId : {PanelId::kTplStatus, PanelId::kHistory, PanelId::kAlarm}) {   // 20261022 ZJH 固定先后：模板、历史、报警
+    // 20261102 ZJH 第 1 刀 A9：检查项也是候选（排最后）——装配出厂不单独摆它，混线时检测工位的检查项从页签里看
+    for (const char* szId : {PanelId::kTplStatus, PanelId::kHistory, PanelId::kAlarm, PanelId::kChecks}) {   // 20261022 ZJH 固定先后：模板、历史、报警（20261102 ZJH 加检查项）
         const QString strId = QLatin1String(szId);   // 20261022 ZJH 这一页的面板编号
         bool bPlaced = false;                         // 20261022 ZJH 视图里是不是单独摆了它
         for (const UiWidget& w : view.vecWidgets) bPlaced = bPlaced || w.strKind == strId;   // 20261022 ZJH 按种类认（内建面板编号 = 种类）
@@ -284,12 +285,13 @@ UiDoc adaptUiDocToSolution(const UiDoc& doc, bool bAssembly) {
     const QVector<UiWidget> vecAsm = uiViewFromLegacy(ScreenLayout::defaultAssemblyLayout(), strTmp, strTmp).vecWidgets;    // 20261019 ZJH 装配出厂
     const QVector<UiWidget> vecLegacy = uiViewFromLegacy(legacyInspectionFactoryLayout(), strTmp, strTmp).vecWidgets;       // 20261019 ZJH Q3 之前的检测出厂
     const QVector<UiWidget> vecQ3 = uiViewFromLegacy(q3InspectionFactoryLayout(), strTmp, strTmp).vecWidgets;               // 20261022 ZJH 界面 P1-b：P1 之前的检测出厂（单独模板状态）
+    const QVector<UiWidget> vecAsmP1 = uiViewFromLegacy(p1AssemblyFactoryLayout(), strTmp, strTmp).vecWidgets;           // 20261102 ZJH 第 1 刀 A9：11-02 之前的装配出厂（看板占满、没有页签）
     const QVector<UiWidget>& vecTo = bAssembly ? vecAsm : vecInsp;   // 20261019 ZJH 换成的那套
     UiDoc out = doc;   // 20261019 ZJH 人改过的原样
     for (UiView& v : out.vecViews) {   // 20261019 ZJH 每个视图各自看
         // 20261022 ZJH 界面 P1-b：P1 之前没动过的出厂也认——升级后自动换成带右栏页签的出厂（操作员才看得到报警与历史）
         if (sameWidgets(v.vecWidgets, vecInsp) || sameWidgets(v.vecWidgets, vecAsm) || sameWidgets(v.vecWidgets, vecLegacy)
-            || sameWidgets(v.vecWidgets, vecQ3)) v.vecWidgets = vecTo;   // 20261019 ZJH 没被人改过：随方案换
+            || sameWidgets(v.vecWidgets, vecQ3) || sameWidgets(v.vecWidgets, vecAsmP1)) v.vecWidgets = vecTo;   // 20261019 ZJH 没被人改过：随方案换（20261102 ZJH 旧装配出厂也认）
     }
     return out;   // 20261019 ZJH 返回适配后的文档（不落盘）
 }

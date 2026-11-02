@@ -88,6 +88,7 @@
 #include "RailBar.h"             // 左栏（切工位）
 #include "RunWindow.h"           // 被测：运行画面
 #include "SetupStationList.h"   // 20261024 ZJH P2-a3：调机态左栏工位列表（布局用例核它的格子）
+#include "SideTabsPanel.h"      // 20261102 ZJH 第 1 刀 A9：装配出厂的右栏页签（场景 aface）
 #include "StationGrid.h"         // 20261011 ZJH Q3-T6：格子上的「改模板」
 #include "ImageViewPort.h"       // 20261026 ZJH P2-e2：格子此刻画的帧（场景 gridcams）
 #include "StationPopOut.h"       // 20261026 ZJH P2-e2 评审 I3：副格弹窗（场景 gridcams）
@@ -3101,7 +3102,13 @@ int scenarioAFace() {
     expect(pRig->pWin->uiDoc().vecViews.at(0).vecWidgets == docAsm.vecViews.at(0).vecWidgets, "operator view swapped to the assembly factory layout");
     expect(pRig->pWin->uiDoc().vecViews.at(1).vecWidgets == docAsm.vecViews.at(1).vecWidgets, "engineer view swapped to the assembly factory layout");
     expect(pDash->isVisible(), "dashboard on screen");
-    expect(!pTpl->isVisible(), "template status panel not on the assembly factory screen");
+    // 20261102 ZJH 第 1 刀 A9（docs/界面与原型操作对照-2026-11-02.md）：装配出厂也有右栏页签了——模板状态是页签第一页（原来不上屏），
+    // 历史 / 报警 / 检查项也在页签里（检查项没单独摆）
+    SideTabsPanel* pSide = pRig->pWin->findChild<SideTabsPanel*>();   // 20261102 ZJH 右栏页签
+    expect(pSide != nullptr && pSide->isVisible(), "side tabs on the assembly factory screen");
+    expect(pTpl->isVisible(), "template status shown as the first side tab");
+    expect(pSide && pSide->hasPage(QStringLiteral("history")) && pSide->hasPage(QStringLiteral("alarm")) && pSide->hasPage(QStringLiteral("checks")),
+           "history, alarm and check items are side-tab pages");
     // 20261011 ZJH 生产网格只摆有图的格
     const QStringList lstGrid = pRig->pWin->gridStations();
     std::printf("info grid=%s\n", qPrintable(lstGrid.join(QLatin1Char(','))));

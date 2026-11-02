@@ -99,3 +99,58 @@ TEST_CASE("P2-t2 template effect: not evaluated draws nothing, a failed run says
     CHECK(e3.dScore == doctest::Approx(1.0));
     CHECK(e3.dMinScore == doctest::Approx(0.6));
 }
+
+// 20261102 ZJH 第 1 刀 A5（docs/界面与原型操作对照-2026-11-02.md）：查找范围外的件——线上那一次没找到、全角度再找一次找到了且落在蓝带外：
+// 结论点名「转了多少度、不在查找范围几度到几度」，针画在这一件的角度上并标「在范围外」，刻度放宽盖住它
+TEST_CASE("Cut 1 A5 template effect: a part found only by the full-angle retry and outside the band is named with its angle and the search window") {
+    EvalOutcome o = ranEval(0.0, 0.7, std::numeric_limits<double>::quiet_NaN(), 0, 0);   // 20261102 ZJH 线上那一次：一个像样的都没有
+    o.bWideRan = true;          // 20261102 ZJH 全角度那一次跑成了
+    o.bWideFound = true;        // 20261102 ZJH 而且找到了
+    o.dWideAngleDeg = -13.2;    // 20261102 ZJH 这件转了 −13.2°
+    const TemplateEffect e = templateEffectOf(o, 0.5, 0.0, 5.0, 2, QJsonObject());
+    CHECK_FALSE(e.bFound);                                         // 20261102 ZJH 仍是没找到（产线那一下确实找不到）
+    CHECK(e.bHasAngle);                                            // 20261102 ZJH 有针
+    CHECK(e.bAngleOutside);                                        // 20261102 ZJH 针在蓝带外
+    CHECK(e.dAngleDeg == doctest::Approx(-13.2));                  // 20261102 ZJH 针在这一件的角度上
+    CHECK(e.dScaleHalfDeg >= 13.2);                                // 20261102 ZJH 刻度盖住针
+    CHECK(e.strVerdict.startsWith(QStringLiteral("没找到")));
+    CHECK(e.strVerdict.contains(QStringLiteral("-13.2")));          // 20261102 ZJH 点名转了多少
+    CHECK(e.strVerdict.contains(QStringLiteral("0.0")));            // 20261102 ZJH 范围下沿
+    CHECK(e.strVerdict.contains(QStringLiteral("5.0")));            // 20261102 ZJH 范围上沿
+    CHECK(e.strVerdict.contains(QStringLiteral("不在查找范围")));
+}
+
+// 20261102 ZJH 第 1 刀 A5：全角度那一次还没回来写「正在再找」；回来了没找到 / 找到却在蓝带里（越界不是原因）都照旧说，不画越界针
+TEST_CASE("Cut 1 A5 template effect: a pending retry says so, a retry that also misses or lands inside the band keeps the plain verdict") {
+    EvalOutcome pend = ranEval(0.0, 0.7, std::numeric_limits<double>::quiet_NaN(), 0, 0);
+    pend.bWidePending = true;   // 20261102 ZJH 全角度那一次在跑
+    const TemplateEffect ePend = templateEffectOf(pend, 0.5, 0.0, 5.0, 2, QJsonObject());
+    CHECK(ePend.strVerdict.contains(QStringLiteral("没有像它的东西")));
+    CHECK(ePend.strVerdict.contains(QStringLiteral("正在全角度再找一次")));
+    CHECK_FALSE(ePend.bAngleOutside);
+    EvalOutcome miss = ranEval(0.31, 0.7, std::numeric_limits<double>::quiet_NaN(), 1, 0);
+    miss.bWideRan = true;       // 20261102 ZJH 全角度也没找到
+    miss.bWideFound = false;
+    const TemplateEffect eMiss = templateEffectOf(miss, 0.5, 0.0, 5.0, 2, QJsonObject());
+    CHECK(eMiss.strVerdict.contains(QStringLiteral("最高 0.31")));
+    CHECK_FALSE(eMiss.strVerdict.contains(QStringLiteral("正在")));
+    CHECK_FALSE(eMiss.bHasAngle);
+    CHECK_FALSE(eMiss.bAngleOutside);
+    EvalOutcome inside = ranEval(0.31, 0.7, std::numeric_limits<double>::quiet_NaN(), 1, 0);
+    inside.bWideRan = true;     // 20261102 ZJH 全角度找到了，但角度就在蓝带里：越界不是原因
+    inside.bWideFound = true;
+    inside.dWideAngleDeg = 2.0;
+    const TemplateEffect eIn = templateEffectOf(inside, 0.5, 0.0, 5.0, 2, QJsonObject());
+    CHECK(eIn.strVerdict.contains(QStringLiteral("最高 0.31")));
+    CHECK_FALSE(eIn.strVerdict.contains(QStringLiteral("不在查找范围")));
+    CHECK_FALSE(eIn.bAngleOutside);
+    // 20261102 ZJH 线上那一次找到了：全角度的字段即使有也不理
+    EvalOutcome found = ranEval(0.9, 0.7, 3.0, 1, 0);
+    found.bWideRan = true;
+    found.bWideFound = true;
+    found.dWideAngleDeg = -40.0;
+    const TemplateEffect eFound = templateEffectOf(found, 0.5, 0.0, 5.0, 2, QJsonObject());
+    CHECK(eFound.bFound);
+    CHECK_FALSE(eFound.bAngleOutside);
+    CHECK(eFound.dAngleDeg == doctest::Approx(3.0));
+}

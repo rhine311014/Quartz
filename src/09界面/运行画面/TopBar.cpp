@@ -342,7 +342,8 @@ TopBar::TopBar(QWidget* pParent) : QWidget(pParent) {
     m_pBtnNodeSetup->setEnabled(false);               // 20261031 ZJH 缺省禁用：还没选中节点，不知道设置哪一个
     // 20260930 ZJH 调机界面改版 P2（用户 09-30「后期在运行生产界面要能直接改模板」）：这颗按钮两态都在，
     // 不再归 setEditEntriesVisible 管（见那里）。提示语把"产线跑着改"的后果说在前面
-    m_pBtnNodeSetup->setToolTip(tr("为选中的节点打开模板设置：建模、ROI、掩模、判定。产线跑着也能改，改动当场生效，「取消」退回；要「改参数」权限"));
+    // 20261102 ZJH 第 1 刀 P1d：没有「取消」了（P2 改了就生效、靠撤销兜），生产态点它先进调机（h-10）
+    m_pBtnNodeSetup->setToolTip(tr("为选中的节点打开模板设置：建模、ROI、掩模、判定。生产态点它先进调机；改动当场生效，点错了用撤销（Ctrl+Z）；要「改参数」权限"));
     connect(m_pBtnNodeSetup, &QPushButton::clicked, this, &TopBar::nodeSetupClicked);  // 20261031 ZJH 点了报「模板设置」，RunWindow 补上工位与节点
     // 20261011 ZJH Q2c-T9：调机态子页「工作台 | 模板制作」（原型第 7 版 B 面顶上那排子页签的 Quartz 形态）。
     // 两颗互斥的可按下按钮，摆在「模板设置」原来的位置：调机态有模板制作页时它取代「模板设置」；缺省隐藏，组合根接了页面才露面
@@ -1138,7 +1139,7 @@ void TopBar::syncRecipeManageVisible() {
         m_pBtnNewSolution->setVisible(newSolutionWanted() && !bMerged);
         // 20261102 ZJH 悬停按场合说：还没有方案时说先建一个；已有方案时说新建是另起一个项目（新尺寸在「配方…」里另存）
         m_pBtnNewSolution->setToolTip(bNoLibrary ? tr("这台机器上还没有方案：定工位表（几个工位、检测还是对位、用哪几台相机）和第一个配方")
-                                                 : tr("新建方案（另起一个项目）：定工位表和第一个配方；来新尺寸不用新建方案，在「配方…」里另存一份"));
+                                                 : tr("新建方案（另起一个项目）：定工位表和第一个配方；来新尺寸不用新建方案，在顶栏配方下拉里点「新建配方…」"));
     }
 }
 

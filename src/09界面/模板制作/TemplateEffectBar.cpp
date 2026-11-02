@@ -23,7 +23,7 @@ void TemplateEffectBar::setEffect(const TemplateEffect& e) {
     if (e.bShown == m_effect.bShown && e.bRan == m_effect.bRan && e.bFound == m_effect.bFound && e.dScore == m_effect.dScore
         && e.dMinScore == m_effect.dMinScore && e.bHasAngle == m_effect.bHasAngle && e.dAngleDeg == m_effect.dAngleDeg
         && e.dBandLowDeg == m_effect.dBandLowDeg && e.dBandHighDeg == m_effect.dBandHighDeg && e.bHasBand == m_effect.bHasBand && e.strVerdict == m_effect.strVerdict
-        && e.strInfo == m_effect.strInfo && e.bWorse == m_effect.bWorse)
+        && e.strInfo == m_effect.strInfo && e.bWorse == m_effect.bWorse && e.bAngleOutside == m_effect.bAngleOutside)   // 20261102 ZJH 第 1 刀 A5：越界针变了也要重画
         return;
     m_effect = e;  // 20261031 ZJH 记下新的效果数据
     setToolTip(e.strVerdict + QLatin1Char('\n') + e.strInfo);   // 20261026 ZJH 窄了画不全时悬停看全文
@@ -99,7 +99,8 @@ void TemplateEffectBar::paintEvent(QPaintEvent*) {
     }
     if (m_effect.bHasAngle) {   // 20261026 ZJH 针
         const double dXn = rcAng.left() + rcAng.width() * effectAngleFrac(m_effect, m_effect.dAngleDeg);  // 20261031 ZJH 针的横坐标（这一件的角度）
-        p.setPen(QPen(t.colorText, 2));  // 20261031 ZJH 针用正文色，2 px 粗
+        // 20261102 ZJH 第 1 刀 A5：全角度再找一次才找到、落在蓝带外的针用 NG 色——一眼看出「件转出了查找范围」
+        p.setPen(QPen(m_effect.bAngleOutside ? t.colorNg : t.colorText, 2));  // 20261031 ZJH 针用正文色，2 px 粗
         p.drawLine(QPointF(dXn, rcAng.top() - 3), QPointF(dXn, rcAng.bottom() + 3));                      // 20261031 ZJH 针上下各探出 3 px，比刻度长一截
     }
 }

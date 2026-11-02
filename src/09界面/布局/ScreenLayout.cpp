@@ -157,8 +157,13 @@ ScreenLayout ScreenLayout::defaultAssemblyLayout() {
     // 右栏三块（判定 / 检查项 / 模板状态）与统计藏起来，装配看板亮出来占满右栏
     ScreenLayout layout = defaultLayout();
     // 20261022 ZJH 界面 P1-b：右栏页签与模板状态同一格，装配出厂一起藏（装配看板占满右栏）
-    for (const char* szId : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats, PanelId::kSideTabs}) layout.setVisible(QLatin1String(szId), false);
-    layout.setVisible(QLatin1String(PanelId::kAsmBoard), true);  // 20261031 ZJH 装配看板亮出来占满右栏
+    // 20261102 ZJH 第 1 刀 A9（docs/界面与原型操作对照-2026-11-02.md）：页签不再藏——原来方案里有一个装配工位，报警、历史、
+    // 检测工位的检查项就全看不到了（原型的生产画面不论怎么组合都有）。判定块、检查项、模板状态、统计照旧不单独摆（检查项进页签）
+    for (const char* szId : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats}) layout.setVisible(QLatin1String(szId), false);
+    if (PanelPlacement* pBoard = layout.find(QLatin1String(PanelId::kAsmBoard))) {   // 20261102 ZJH 装配看板
+        pBoard->nRowSpan = 6;     // 20261102 ZJH 让出右栏下 2 行给页签（页签在检测出厂的同一格：第 6–8 行）
+        pBoard->bVisible = true;  // 20261031 ZJH 装配看板亮出来
+    }
     return layout;   // 20261011 ZJH 装配出厂
 }
 

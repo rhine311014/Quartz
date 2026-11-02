@@ -538,7 +538,40 @@ void TemplatePageController::startEvalCurrent() {
     t.strScoreKey = keys.strScore.isEmpty() ? QStringLiteral("score") : keys.strScore;            // 20261031 ZJH 结果里的分数字段，缺省 score
     t.strScoresKey = keys.strScores;  // 20261031 ZJH 结果表里多实例时的分数字段
     t.dThreshold = dT;                // 20261031 ZJH 判过没过用的门限
+    m_pLastEvalTarget = std::make_unique<EvalTarget>(t);   // 20261102 ZJH 第 1 刀 A5：记下这份目标（没找到时全角度再找一次照它改）
+    m_nWideToken = 0;                 // 20261102 ZJH 第 1 刀 A5：新的一次评估：之前在跑的全角度作废（回来时请求号对不上也会丢）
+    m_bWideWanted = false;            // 20261102 ZJH 第 1 刀 A5：欠着的全角度也作废
     m_pJob->startEval(t, m_hoImage, ++m_nEvalToken);  // 20261031 ZJH 发评估，请求号加一
+}
+
+// 20261102 ZJH 第 1 刀 A5（docs/界面与原型操作对照-2026-11-02.md）：线上那一次没找到，要不要按全角度再找一次——
+// 只为说清「是不是件转出了查找范围」（原型第 365 行：角度不在查找范围要点名）。只对形状匹配（灰度匹配的角度窗是建模键，改了要重建模型）；
+// 跑成了、没找到、而且查找范围不满一圈才补（满一圈再找也一样）
+bool TemplatePageController::wantsWideRetry(const EvalOutcome& o) const {
+    if (!o.bRan || o.bFound || !m_pLastEvalTarget) return false;   // 20261102 ZJH 没跑成 / 找到了 / 没有可照的目标：不补
+    const TemplateEntry* pE = current();                           // 20261102 ZJH 选中的条目
+    if (!pE || pE->strToolType != QLatin1String("ShapeMatch")) return false;   // 20261102 ZJH 只补形状匹配
+    const QVariantMap live = liveParams();                         // 20261102 ZJH 查找期键（角度窗在这里）
+    if (!live.contains(QStringLiteral("angleExtent"))) return false;   // 20261102 ZJH 没有角度窗：不补
+    return live.value(QStringLiteral("angleExtent")).toDouble() < 360.0 - 1e-6;   // 20261102 ZJH 不满一圈才补
+}
+
+// 20261102 ZJH 第 1 刀 A5：按上一次的目标、把起始角 / 角度范围覆盖成 −180° / 360° 再评一次；作业忙（排着的回测 / 撤回刚开跑）就作罢——
+// 这一次只是诊断，不该挤掉人点的训练。覆盖只在评估的流程拷贝里，节点参数不动
+void TemplatePageController::startWideRetry() {
+    m_bWideWanted = false;   // 20261102 ZJH 欠着的这一次现在处理
+    if (!m_pJob || m_pJob->busy() || !m_pLastEvalTarget || !m_hoImage.IsInitialized()) {   // 20261102 ZJH 发不了
+        m_lastEval.bWidePending = false;   // 20261102 ZJH 不再说「正在再找」
+        return;                            // 20261102 ZJH 作罢
+    }
+    EvalTarget t = *m_pLastEvalTarget;                                // 20261102 ZJH 照上一次的目标
+    t.overrides.insert(QStringLiteral("angleStart"), -180.0);         // 20261102 ZJH 起始角放到 −180°
+    t.overrides.insert(QStringLiteral("angleExtent"), 360.0);         // 20261102 ZJH 范围放到整圈
+    m_nWideToken = ++m_nEvalToken;                                    // 20261102 ZJH 它就是最新的一次（之后有新评估会把它顶掉）
+    if (!m_pJob->startEval(t, m_hoImage, m_nWideToken)) {             // 20261102 ZJH 发不出
+        m_nWideToken = 0;                    // 20261102 ZJH 没在跑
+        m_lastEval.bWidePending = false;     // 20261102 ZJH 不再说「正在再找」
+    }
 }
 
 // 20261031 ZJH 评估作业回来：撤回那次就写回，最新那次就记下画图，再补排着的作业
@@ -546,11 +579,21 @@ void TemplatePageController::onEvalFinished(int nToken, const EvalOutcome& o) {
     if (m_revert.bActive && m_nRevertToken != 0 && nToken == m_nRevertToken) {  // 20261031 ZJH 是撤回那次的评估
         m_nRevertToken = 0;  // 20261031 ZJH 撤回请求号清掉
         finishRevert(o);   // 20261011 ZJH 撤回那次评估回来了：写回
+    } else if (nToken == m_nEvalToken && m_nWideToken != 0 && nToken == m_nWideToken) {   // 20261102 ZJH 第 1 刀 A5：全角度那一次回来了
+        m_nWideToken = 0;                              // 20261102 ZJH 没在跑了
+        m_lastEval.bWidePending = false;               // 20261102 ZJH 不再说「正在再找」
+        m_lastEval.bWideRan = o.bRan;                  // 20261102 ZJH 跑没跑成
+        m_lastEval.bWideFound = o.bRan && o.bFound;    // 20261102 ZJH 找没找到（同一个门限）
+        m_lastEval.dWideAngleDeg = o.dAngleDeg;        // 20261102 ZJH 找到的角度（效果条据此判越界）；叠加图仍是线上那一次的
+        emit imageReady();  // 20261102 ZJH 通知页面重画（效果条换结论）
     } else if (nToken == m_nEvalToken) {  // 20261031 ZJH 是最新那次评估
         m_lastEval = o;   // 20261011 ZJH 最新那次：画到图上（更早的请求回来就丢）
+        m_bWideWanted = wantsWideRetry(o);             // 20261102 ZJH 第 1 刀 A5：没找到、范围不满一圈：要补一次全角度
+        m_lastEval.bWidePending = m_bWideWanted;       // 20261102 ZJH 效果条先写「正在全角度再找一次」
         emit imageReady();  // 20261031 ZJH 通知页面重画
     }
     startQueued();          // 20261031 ZJH 补上排着的作业
+    if (m_bWideWanted) startWideRetry();   // 20261102 ZJH 第 1 刀 A5：排着的作业先开（人点的训练优先），作业还空着才补全角度
     emit changed();         // 20261031 ZJH 通知页面刷新
 }
 

@@ -213,8 +213,8 @@ void TemplatePage::buildUi() {
     pBar->addStretch(1);  // 20261031 ZJH 弹簧：后面的靠右
     m_pBtnTrain = new QPushButton(tr("训练"), pCenter);               // 20261031 ZJH 「训练」
     m_pBtnTrain->setProperty("primary", true);                      // 20261031 ZJH 标成主按钮（样式表按属性着色）
-    // 20261031 ZJH 悬停说训练怎么生效
-    m_pBtnTrain->setToolTip(tr("用当前这张图训练：自动拿最近的生产图回测，通过才生效、留一个版本；不过线上照旧"));
+    // 20261031 ZJH 悬停说训练怎么生效（20261102 ZJH 第 1 刀 P1d：调机态是「变差也照用、标红」（P2t-5），原写「通过才生效、不过线上照旧」）
+    m_pBtnTrain->setToolTip(tr("用当前这张图训练：自动拿最近的生产图回测、留一个版本；比之前差也照样换上并标红（训练图上都找不到才不换），后悔用「撤回」或 Ctrl+Z"));
     m_pBtnDiscard = new QPushButton(tr("放弃改动"), pCenter);           // 20261031 ZJH 「放弃改动」
     m_pBtnStop = new QPushButton(tr("停止"), pCenter);                // 20261031 ZJH 「停止」
     m_pBtnStop->setVisible(false);  // 20261031 ZJH 缺省藏起（忙时才露）
@@ -1362,9 +1362,9 @@ void TemplatePage::setProductionMode(bool bOn, const QString& strStation) {
     m_pProdTitle->setChipText(bOn ? tr("现场改模板 · %1").arg(strStation) : QString());  // 20261031 ZJH 页顶标题写上工位名，退出时清空
     m_pProdTitle->setVisible(bOn);  // 20261031 ZJH 标题只在精简态露
     m_pBtnCollapse->setVisible(bOn);  // 20261031 ZJH 「收起」只在精简态露
-    // 20261031 ZJH 训练按钮的悬停说明按两态换（精简态说明下一件起用）
+    // 20261031 ZJH 训练按钮的悬停说明按两态换（精简态说明下一件起用；20261102 ZJH 第 1 刀 P1d：调机态那句改成变差也照用）
     m_pBtnTrain->setToolTip(bOn ? tr("用当前帧重训：自动拿最近的生产图回测，通过才生效（下一件起用）；不过线上照旧并说原因")
-                                : tr("用当前这张图训练：自动拿最近的生产图回测，通过才生效、留一个版本；不过线上照旧"));
+                                : tr("用当前这张图训练：自动拿最近的生产图回测、留一个版本；比之前差也照样换上并标红（训练图上都找不到才不换），后悔用「撤回」或 Ctrl+Z"));
     m_strListSig.clear();   // 20261011 ZJH 清单重建（过滤变了）
     m_strRoiKey.clear();    // 20261031 ZJH 手柄按新清单的选中重挂
     applyTool();            // 20261031 ZJH 按当前工具重进图上编辑

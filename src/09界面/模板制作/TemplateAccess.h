@@ -41,6 +41,10 @@ bool isNodeTrained(const vision::Solution& sol, const vision::ToolRegistry& regi
 // 20261102 ZJH P4-6（用户 11-01 现场走查第 7 条「没训练也能开线」）：方案里还没训练的模板类工具（形状 / 灰度 / 形变匹配这一类，TrainKind::Template），
 // 写成「工位/节点」、按清单顺序、同一节点只写一次；一个节点的几份有一份训过就不算；停用的节点不算（引擎跳过它，不会判 NG）
 QStringList untrainedTemplateNodes(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir);
+// 20261102 ZJH 第 1 刀 A10：按路径读一份配方（老的整份方案或配方都认；不切过去、不报警、不记审计），列出里面没训练的模板类工具——
+// 换型确认窗之前用（同 untrainedTemplateNodes 的判法）。读不进交回空表，原因写进 pErr
+QStringList untrainedTemplateNodesInRecipe(const QString& strRecipePath, const vision::ToolRegistry& registry, const QString& strRecipesDir,
+                                           QString* pErr = nullptr);
 // 20261011 ZJH 条目的查找期键当前值（BV 按品种 = 那一槽的；其余 = 节点的）
 QVariantMap readEntryLive(const vision::Solution& sol, const vision::ToolRegistry& registry, const TemplateEntry& e);
 // 20261011 ZJH 判「找到」的门限：门限键当前值的最大者（形状匹配 = max(minScore, scoreMin)；BV = 那一槽的 acceptScore）

@@ -2,11 +2,35 @@
 
 ## [2026-11-02]
 
+### 13:50 - 第 1 刀 P1d：过时文字与译文
+- **修改文件**: `src/01视觉内核/RecipeManager.cpp`（没有 N 号配方）, `src/09界面/运行画面/RunWindow.cpp`（已切到 N 号配方、生产态先切到「调机」）, `TopBar.cpp`（新建方案悬停、模板设置悬停）, `src/09界面/系统页/NewSolutionDialog.cpp`、`FirstRunGuide.cpp`（三页按两栏界面与钉图重写）, `src/09界面/编辑器/EditorToolBar.cpp`（装配向导五步）, `src/09界面/模板制作/TemplatePage.cpp`（调机态训练悬停：变差也照用）, `resources/i18n/quartz_en.ts`, `src/tests/TestRecipeManager.cpp`
+- **修改类型**: 修改
+- **修改内容**: 对照清单第四节：「方案 / 配方」混用、「配方…」按钮早只剩图标、「设置」改名「调机」、「取消退回」已没有、装配向导四步 → 五步、首次引导还写流程画布与「取消退回」、调机态训练悬停还写「不过线上照旧」，逐条改成现在的界面；英文译文 17 条补齐（i18n 未译 0、漏包 0）
+- **关联功能**: 界面文字、翻译
+
+### 13:25 - 第 1 刀 A9：装配出厂保留右栏页签
+- **修改文件**: `src/09界面/布局/ScreenLayout.cpp`（defaultAssemblyLayout 看板 6 行 + 页签）, `LayoutSet.h/.cpp`（p1AssemblyFactoryLayout）, `UiDoc.h/.cpp`（页签候选加检查项、认旧装配出厂）, `src/09界面/运行画面/SideTabsPanel.h`（注释）, `src/tests/TestScreenLayout.cpp`、`TestUiP1.cpp`、`TestUiDoc.cpp`
+- **修改类型**: 修改
+- **修改内容**: 对照清单 A9：方案里有装配工位时出厂布局原来把判定、检查项、右栏页签全藏，混线时报警 / 历史 / 检测检查项都看不到。改成装配看板占右栏上 6 行、下 2 行右栏页签（模板 / 历史 / 报警 / 检查项）；页签候选加检查项（没单独摆就收进来，排最后）；没动过「界面」的旧装配出厂自动换成新的，人改过的原样
+- **关联功能**: 生产画面、布局
+
 ### 13:15 - 钉图 P3：真界面走查三处修复
 - **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`（撤销 / 重做后补跑、预览条露面补跑、整条那一支只补结果旧了的）, `src/09界面/工具流程/ToolFlowView.cpp`（底部试跑合计改会让路的 chip、不撑左栏）, 用例 `TestToolFlowUi`（pinlive 加 ⓪ 收着不跑 / 露面补跑、底部那句不改宽度、②b 撤销重做重算）
 - **修改类型**: 修改
 - **修改内容**: 在快照上按用户早上那份「test」方案走查。撤销 / 重做参数后自动按旧值重算（只旧了一个就单跑它）；程序停在产线画面时载入的工位，切进调机时补跑整条（结果都新就不跑）；单跑那句长、整条那句短不再让左栏宽窄跳、大图在手底下挪
 - **关联功能**: 调机、本地试跑
+
+### 13:05 - 第 1 刀 A10：换型前点名没训练的工具
+- **修改文件**: `src/01视觉内核/RecipeManager.h/.cpp`（recipeSwitchPrompt 加 lstUntrained）, `src/09界面/模板制作/TemplateAccess.h/.cpp`（untrainedTemplateNodesInRecipe）, `src/09界面/运行画面/RunWindow.cpp`（requestRecipeSwitch 先读目标配方、按钮「仍然切换」）, `src/tests/TestRecipeManager.cpp`、`TestTemplateStatus.cpp`
+- **修改类型**: 修改
+- **修改内容**: 对照清单 A10：顶栏换配方时先按路径读一眼目标配方（loadSolutionFile，不切过去、不报警、不记审计），确认窗点名里面没训练的模板工具；在跑时说切完自动重启后会一直判 NG，停着说启动前先训练，按钮改「仍然切换」、缺省仍是取消。PLC / 远程换型照旧不问（开线 WARN 留底）
+- **关联功能**: 换型、配方
+
+### 12:45 - 第 1 刀 A5：角度越界说清、缺省 ±5°
+- **修改文件**: `src/07适配层/BacktestJudge.h`（EvalOutcome 全角度四字段）, `src/09界面/模板制作/TemplateEffect.h/.cpp`（bAngleOutside、越界结论、「正在全角度再找一次」）, `TemplateEffectBar.cpp`（越界针 NG 色）, `TemplatePageController.h/.cpp`（wantsWideRetry / startWideRetry：没找到且范围不满一圈时后台全角度再评一次）, `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`（起始角 −5、范围 10）, `src/tests/TestTemplateEffect.cpp`、`TestTemplatePageController.cpp`、`TestShapeMatch.cpp`
+- **修改类型**: 修改
+- **修改内容**: 对照原型（docs/界面与原型操作对照-2026-11-02.md A5）：形状匹配在模板页没找到时，后台把角度窗放到整圈再找一次，找到且在蓝带外就点名「这件转了 x°，不在查找范围 a°～b°」、针画红；只是诊断，节点参数不动、作业忙就作罢。用户 11-02 选新建节点角度缺省改成对称 ±5°（原 09-21 定的 0 / 5 只查正方向），老方案存着显式值不变
+- **关联功能**: 模板制作、形状匹配
 
 ### 12:05 - 钉图 P2：改了当场重算
 - **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`（去掉先试跑门槛、自动重算种类与补跑、结果来历、记录流不顶调机画面）, `PreviewStrip.h/.cpp`（showOverlays）, `src/09界面/运行画面/HalconView.h/.cpp`（setDisplayPack 只换叠加、离屏内存窗口用例口子）, `src/09界面/节点设置/PreviewStripSetupView.h/.cpp`（工作图取法注入）, `resources/i18n/quartz_en.ts`, 用例 `TestToolFlowUi`（pinlive / pinbusy / pinselect，改 undoinline）
@@ -2551,7 +2575,6 @@
 - **修改内容**: BetterVision 复刻 P1-6a。① `AlignHooks`（只用 Qt 值类型 + 界面层 POD + 01 的 AlignDataStore / BvImportReport，不含引擎头）：fnSolution / fnStore / fnRebuild / fnImport / fnStatus / fnStartStop / fnRunning，DTO `AlignStationStatus`、`AlignImportOutcome`。② 逻辑层 `AlignPageModel`（QObject、无 QWidget）：结构项按 JSON 路径改草稿，停手 1.5 s →`AlignConfig::fromJson` 校验 → 写 `Solution::align` 并置脏 → 逐叶审计（对位 WS0.comm.regAddress 旧 → 新）→ 重装钩子（原来在跑才重起）；非法值整批退回标红；P1 不支持 / 引用对不上 / 区重叠只琥珀告警；位置数调小删多余映射、相机数调小改指最后一台；品种项即时写 AlignDataStore（编辑回调只改副本）并审计，补偿值受「补偿上限」约束、次数只收 1..50、品种名非空 ≤32 字节，写补偿不切补偿号；切当前品种只在对位停着时；导入钩子失败不动方案与数据、报告带回。③ `AlignWindow`（照 DeviceWindow：非模态、关窗只隐藏并当场写掉攒着的改动）五页：工位（字段表驱动 + 位置映射表）/ 品种（字段 + 补偿 0..25、下料、目标固定补偿、品种级曝光四表）/ 标定（H、B、m、Q、φ、12 像点、评价与诊断逐条 OK/NG，没存评价就现算，NaN 显示「—」）/ 导入（确认 → 钩子 → 报告）/ 运行（起停 + 状态表 500 ms）。④ 运行画面对位面板（ElidedChip 摘要 + 简表，上屏才每秒取）；applyPanels 摘下藏起名单补上它。⑤ 顶栏「对位」→ RunWindow 调机态 + EditAlign 两道闸 → `alignRequested()`。新增用例 24 条（替身钩子 + 临时目录真落盘；QTest::qWait 推进 1.5 s 计时器）；两处变异（停手改 500 ms、去掉补偿上限）跑红 2 条后还原；另用一次性离屏驱动程序真建窗口走五页、改格子、截图核过后删除。全目标零警告；全量 2030 条，失败 5 条全是 TestBvConfigImporter（本工作树 autocrlf=true 的 CRLF 夹具，基线即失败）。注：按系统时间记在 10-06；代码注释日期照 P1 系列统一写 20261005
 - **关联功能**: BetterVision 复刻 P1-6（界面）
 
-
 ## [2026-10-05]
 
 ### 23:32 - P1-4C 对位族标定族与闭环
@@ -3825,7 +3848,6 @@
   gap_tolerance 30 级透视一次没救回、不用）；发散时报「多半是发散」并带重投影（原来是「0 个点映射成功」）；更正 `calib_obj_pose` 索引注释为 [标定物号, 姿态号]；
   ⑤ 向导加「编码棋盘格」模式（求解器 09-13 就有、向导无入口）+ 板厚 / 工件高两栏、摘要列逐张原因与勉强检出、JPG 等有损格式提示
 - **关联功能**: M5 标定 / 讲义精读优化 P1
-
 
 ### 11:39 - 用户确认合并 PR #9
 - **修改文件**: `HANDOFF.md`
@@ -5775,7 +5797,6 @@
   无头 `aa_corner` 20 帧 **ok=20 pass=20** 退出码 0。
 - **关联功能**: 拟合直线 / 参数持久化
 
-
 ## [2026-09-22]
 
 ### 23:45 - 「还是没有曲线」的真因：那个节点是停用的，而界面一个字都没提
@@ -6961,7 +6982,6 @@
 - **未做**: 合并类改动（对比度三合一、缩放六合二、相似度统一「找」与「判」）与两处换档位
   要动类型或派生逻辑，留作第二批；可拖的原点十字界面仍未接（原型已给用户看过）。
 
-
 ## [2026-09-20]
 
 ### 22:03 - 修「退出按钮跑到屏幕外」；取消「检视」
@@ -7211,7 +7231,6 @@
   重构若改了行为，它们会当场翻。
 - **关联功能**: 轮廓匹配 / 多模板
 
-
 ### 19:05 - 多模板动工前先验 HALCON 契约：一次传一组模型查找 + 读回匹到的是哪一个
 - **修改文件**: `src/tests/TestShapeMatch.cpp`
 - **修改类型**: 新增
@@ -7229,7 +7248,6 @@
   `QString::fromUtf8`；另外测试进程里没有 `HOperatorSet`，设参要用 `HShapeModel::SetGenericShapeModelParam` 成员版。
 - **关联功能**: 轮廓匹配 / 多模板
 
-
 ### 18:45 - 修掉 A 段自己引入的一个静默缺陷：轮廓六键没进重训判据
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`、`src/06检测工具/02形状匹配/ShapeMatchTool.cpp`、`src/tests/TestShapeMatch.cpp`
 - **修改类型**: 修改
@@ -7246,7 +7264,6 @@
   放宽之后留下的轮廓更多；③ 摘要 `paramDigest` 要跟着变（否则换台机器只带 `.gshm` 过去、参数里却是另一套筛选，
   `loadModel` 会以为摘要对得上而复用一份根本不是按这套参数训的模型）；④ 反过来**图像档下改那几个轮廓键，摘要不能变**。
 - **关联功能**: 轮廓匹配 / 建模摘要
-
 
 ### 08:10 - 轮廓匹配：改名 + 从轮廓建模（用户 09-20「实际功能是轮廓匹配吗」「做 A」）
 - **修改文件**: `src/06检测工具/02形状匹配/{ShapeMatchParams.h,ShapeMatchParams.cpp,ShapeMatchTool.h,ShapeMatchTool.cpp}`、
@@ -7291,7 +7308,6 @@
   原生支持一次传一组模型，配 `'model_identifier'` 能读回匹到的是哪一个——多模板的查找侧 HALCON 已经给好了。
 - **验证**: 全量 **998 passed / 0 failed / 1 skipped**（23439 断言）；0 警告。
 - **关联功能**: 轮廓匹配 / 模板制作
-
 
 ## [2026-09-19]
 
@@ -7403,7 +7419,6 @@
   附上「4 线程就饱和」的实测表——这条对怎么定预算有直接影响：查找并行收益只有 1.45× 且 4 线程到顶，
   训练**完全不并行**（1 到 16 线程都是 326 ms）。
 - **关联功能**: 线程模型 / 并行预算 / 跨线协调
-
 
 ### 21:40 - 20 MP 链路 43.8 → 20.6 ms/帧（用户 09-19「压到 ms 级，半导体最在意 TT」）
 
@@ -9284,14 +9299,12 @@
 
 ### 06:36 - 形状匹配路径等价用例
 
-
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`
 - **修改类型**: 新增/注释
 - **修改内容**: `275bf5e`（C1/C2 修复轮 1）复审的两条可选项，一并收口。**① `normalizePathKey` 补边界注释**：写明它**只做字符串归一**——不解析符号链接/junction、不还原 8.3 短名（`PROGRA~1`）、不还原 `subst` 虚拟盘符、也不把 UNC（`\\srv\share\x`）与映射盘符（`Z:\x`）认成同一个；这几种写法确实指同一个文件却会拿到**两把**锁、参考图比较也会判成「换了参考图」。可接受的理由一并写下：并发的两条线程（工位线程与本地执行器）读的是**同一个节点的同一份参数**，路径串逐字相同，产生不出这种分裂；真要收口得走 `QFileInfo::canonicalFilePath()`，每次打盘、文件不存在时还返回空串，代价压在每次 `applyParams` 上不值。**② 参考图闸的对偶用例**（`TestShapeMatch.cpp` 新增 1 条，是「换了图必须重训」那条的另一半）：`ref1.png` 训练后，新实例分别用 `dir/./ref1.png` 与（仅 Windows）**反斜杠 + 目录名全大写**两种等价写法 → `applyParams` 必须**不重训**、`run()` 照常 found。判据取「盘上那份摘要动没动」而不是返回值（重训成功也返 true）：`trainedAt` 不变 **且** `model.json` 落盘时间不变。**RED 实测**（临时把 `normalizePathKey` 摘成原样返回）：两个变体都真重训了，但 `trainedAt` 因为落在**同一秒**里一字未变、断言照样绿——抓住它的只有落盘时间那条，故 mtime 断言不是冗余而是主判据，这一点已写进用例注释。**闸门**：`TestShapeMatch.cpp` **12 passed / 0 failed**（280 断言，本轮 +1 用例）；`quartz_tool_shapematch` 强制重编与 `--target quartz` 均零警告零错误；全量 **253 passed / 0 failed / 1 skipped**（3776 断言）
 - **关联功能**: 形状匹配算子 —— 参考图闸的路径等价性、锁键归一化的边界说明
 
 ### 06:35 - U1-d 收尾与验收记录
-
 
 - **修改文件**: `src/tests/TestLocalRunHint.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/09界面/README.md`, `src/07适配层/README.md`, `docs/验收记录-U1d.md`（新增）, `docs/images/u1d-runwindow-node-setup-button.png`（新增）, `docs/superpowers/specs/2026-09-08-quartz-u1d-local-run-node-setup-design.md`, `docs/superpowers/plans/2026-09-08-quartz-u1d-local-run-node-setup.md`, `HANDOFF.md`
 - **修改类型**: 新增/文档
@@ -9300,14 +9313,12 @@
 
 ### 06:18 - 形状匹配 C1/C2 修复轮1
 
-
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.h`, `ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`, `docs/验收记录-SM.md`
 - **修改类型**: 修复
 - **修改内容**: 针对 `fec3c3f`（形状匹配 C1/C2 热修）两侧评审结论的修复轮 1，1 Important + 3 项复审补充 + 若干 Minor 全修，同一分支新提交。**Important 1（换了参考图仍被静默复用）**：摘要（`buildInputsJson`）里故意不含 `refImage`（它是模型来源而非建模输入，含进去会废掉「第二个实例只给 modelFile 读盘复用」这条能力），于是漏了一条路——新实例首次 `applyParams` 时 `bSourceChanged` 恒为 false，老实例判出来也只是路由到 `loadModel()`，而 `loadModel` 只看摘要，摘要又不含 `refImage`，「换了参考图、建模参数一字没动」时照旧读回按旧参考图训的模型。修法：`readModelJson` 增 `pRefImage` 出参（写侧早就记了这个键），`loadModel` 在**当前 `refImage` 非空时**要求它与摘要里那张是同一个文件，不同则作废 + 文案「参考图与训练时不同（<旧> ≠ <新>），请重训」；`refImage` 为空时整条跳过。比的是**解析并规范化后**的路径（`abi::resolveRecipePath` + `normalizePathKey`）而不是原始串——同一张图在方案里可写成相对路径/绝对路径/`${HALCONEXAMPLES}/…`，比原始串会把同一张图判成「换了参考图」而白重训。**TDD**：新增用例（A 用 ref1 训 → B 只换 ref2 必须当场重训、盘上 `refImage` 变 ref2、摘要不变 → C 只给 modelFile 仍可复用），先把闸门 `#if 0` 掉跑出 RED（`refImage` 停在 ref1，两条断言炸），恢复后 GREEN。**B（锁粒度收窄）**：`train()` 原先整段持锁，工位线程的 `applyPendingParams` 会被本地执行器的一整次训练计算堵住（几百毫秒到数秒，界面像卡住）。改成只有**文件相**持锁（`mkpath` → 三份 `.tmp` → `commitAssets` → 失败清理），计算相（`ReadImage`/`ReduceDomain`/`TrainGenericShapeModel`/取轮廓）在锁外——它只碰本实例私有的 `HShapeModel`，一个文件都不写；文件相自带一层 `try/catch`，`WriteShapeModel`/`WriteObject` 抛异常时**在锁内**清掉孤儿 `.tmp` 再 `throw;`，外层 catch 从此只负责译文案（原先那句锁外的 `dropTmpFiles` 已删——留着就是「A 的 catch 删掉 B 刚写的 .tmp」那条撞法）。**Minor 全修**：锁键与参考图比较统一走新的 `normalizePathKey`（`QDir::cleanPath` + Windows `toLower`，消掉 `a/./x`、反斜杠、NTFS 大小写三种「同一文件两把锁」）；`loadModel` 的 `strModel.isEmpty()` 提到取锁**之前**（不再往登记表里塞空串键）；不匹配分支的注释按「缺键=空串 / 旧口径=非空但不等」两种资产分开写；删掉 `loadModel` 里重复的 `m_strNoModelReason`（`applyParams` 会用同一句原样写一遍）；`.h` 契约措辞改为「锁保护的是磁盘上那组资产文件，各自持有独立实例的两条线程可以对同一组资产并发 `applyParams`」；用例侧订正一处过期注释（消费侧 `modelRoi` **必须**与训练时一致，ROI 四角进 `paramDigest`），并在断言「摘要不匹配」文案前清空复用的 `ctx.strError`（否则上一次的残留会让断言自己骗自己）。**文档**：`docs/验收记录-SM.md` §7 遗留表 M1（`paramDigest` 无人读、`maskFile` 缺一致性兜底）标注**已关闭**并写明落点——两条都被同一道摘要闸盖住（`maskFile` 本就是摘要键之一），且没有拿整份 `toJson` 做判据。**闸门**：`TestShapeMatch.cpp` **11 passed / 0 failed**（266 断言，本轮 +1 用例），并发用例连跑 4 次稳定；`TestShapeMatchMask` 2/0、`TestShapeMatchMulti` 3/0、`TestShapeMatchGenericApi` 4/0、`TestEvalRunner` 2/0；`quartz_tool_shapematch` 强制重编与 `--target quartz` 均**零警告零错误**；全量 **252 passed / 0 failed / 1 skipped**（3762 断言）
 - **关联功能**: 形状匹配算子 —— 参考图一致性闸、训练计算移出锁、锁键规范化
 
 ### 05:53 - 形状匹配 C1/C2 热修
-
 
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.h`, `ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`
 - **修改类型**: 修复
@@ -9316,14 +9327,12 @@
 
 ### 05:51 - U1-d 终审修复波
 
-
 - **修改文件**: `src/01视觉内核/FlowEngine.cpp`, `src/tests/TestFlowEngine.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/09界面/编辑器/EditorToolBar.h`, `EditorToolBar.cpp`, `EditorWindow.cpp`, `src/10应用/main.cpp`, `src/09界面/运行画面/RailBar.h`
 - **修改类型**: 修复/注释订正
 - **修改内容**: 整链终审（opus，05:37）U1-d 侧修复波五项，逐条如下。**I1（`FlowEngine.cpp:53-59`）**：`strStopAfter` 命中判断原来只写在循环体末尾（跑完算子之后），而「截止已过」分支记完 Timeout 就直接 `continue`，绕过了它——预算耗尽时「运行到此」会把截断点之后的每个节点都多记一条 Timeout（本该只记到截断点这一个）。**TDD**：先补用例（`TestFlowEngine.cpp` 新增 `strStopAfter 与截止已过协同`，两节点 ImageSource→Judge 真实流程，`nDeadlineUs` 设成已过期且 `strStopAfter="图像源"`）→ RED（`REQUIRE( rep.nodes.size() == 1 )` 实测 `2 == 1` 失败）→ deadline 分支 `continue` 之前补 `if (!strStopAfter.isEmpty() && strName == strStopAfter) break;` → GREEN（7 passed，含对照组：不设 stopAfter 时两节点仍照旧全记 Timeout，行为不变）。**I2（`NodeSetupWindow.cpp:455-458`）**：执行器忙时点面板「训练」——`trainCurrentNode` 已成功（参考图落盘、`trainRequest` 递增），但 `runLocal` 撞上忙态直接 return，训练成功后自动验证的这条链的 `strHintPrefix`（「已保存参考图 …」）被无声吞掉，提示行只剩「试跑进行中」，用户看不到参考图落在哪。修法：忙态分支的提示改为 `hint(strHintPrefix + QStringLiteral("试跑进行中，本次未自动验证；稍后点「运行到此」查看效果"), false)`——直接用**参数** `strHintPrefix` 拼接，不写成员 `m_strRunHintPrefix`（此刻该成员记的是**在途那次运行**的前缀，改写会在它 finished 时把这次训练的前缀错接到无关的运行结论上）。**I3（`EditorToolBar.h/.cpp` + `EditorWindow.cpp:665`）**：编辑器「试跑中…」/「运行到「X」…」提示走两参 `setHint`，5 秒自动清空，而本地运行（形状匹配训练）可能要挂几十秒，用户面对一个提示已消失的灰按钮，像卡死。修法：`EditorToolBar` 新增三参重载 `setHint(strText, bError, bSticky)`（`bSticky` 真时 `m_pHintTimer->stop()` 后直接 return，不再 `start`），原两参版本委托三参版本传 `bSticky=false`（其余所有旧调用点行为逐字不变）；`EditorWindow::runLocal` 的「试跑中…」/「运行到「X」…」那句改传 `true`；`onLocalRunFinished` 里的三处结论提示（成败/空结果）未改动，仍走两参版本，恢复自动清空。**m1（`main.cpp:297`）**：注释「节点设置窗口的四条接线」漏数了编辑器→设置窗口的反向 `paramCommitted` 连接，实际五条；改为「五条」并逐条列出发送方/接收方/信号名/用途。**m3（`RailBar.h:47,57`）**：先 grep 确认 `setSelectionLocked`/`selectionRefused` 在 `src/` 内除 `RailBar.cpp` 自身外确无调用方（`RunWindow.cpp:118-119` 的既有注释也明确写着"不再连接"），按与 `FlowCanvas::setSelectionLocked`/`EditorToolBar::setStationEnabled` 同款的既有措辞补注释「U1-d 后编辑器不再进入 ROI 编辑，当前无生产调用方；保留给将来的锁定场景与用例」。**闸门**：`cmake --build --preset debug` 全量**零警告零错误**；`quartz_tests.exe` 全量 **248 passed / 2 failed / 1 skipped**——2 个失败**均在 `TestShapeMatch.cpp`**（`src/06检测工具/02形状匹配/ShapeMatchTool.{cpp,h}` 与该测试文件当前是**并行 SM 会话的未提交在途改动**，本轮按裁定一律不碰不改），排除该文件后 **240 passed / 0 failed**（与本轮任何一处改动均无关，同 2026-09-08 `TestImageSource` 那次"排除对方在途文件"的既有先例）；用例数较基线（247 passed / 1 skipped）**净增 1**（本轮新增的 I1 回归用例），断言只增不减；无头 `default.json --frames 20 --fps 20` 仍 `pass=20 result=ok`；`quartz.exe` PowerShell `Start-Process` 起 12 s 冒烟 → `CloseMainWindow()` 正常退出（`ExitCode=0`），本次运行新增 33 行日志、**0 条 `[ERROR]`**、`logs/crash/` 无新目录。报告详见 `.superpowers/sdd/2026-09-08-quartz-u1d-local-run-node-setup/fixwave-report.md`
 - **关联功能**: 流程编辑器 / 节点设置 / 运行画面 / 内核引擎 —— stopAfter 与预算分支协同、训练后忙态提示前缀、本地执行长耗时提示 sticky、接线注释订正
 
 ### 05:10 - 入口接线修复轮1
-
 
 - **修改文件**: `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/节点设置/NodeSetupWindow.h`, `NodeSetupWindow.cpp`, `NodeSetupController.cpp`, `src/09界面/编辑器/EditorWindow.cpp`, `FlowCanvas.h`, `EditorToolBar.h`, `src/10应用/main.cpp`
 - **修改类型**: 修复
@@ -9332,14 +9341,12 @@
 
 ### 04:45 - 节点设置窗口入口接线
 
-
 - **修改文件**: `src/09界面/编辑器/EditorWindow.h`, `EditorWindow.cpp`, `src/09界面/运行画面/TopBar.h`, `TopBar.cpp`, `RunWindow.h`, `RunWindow.cpp`, `src/10应用/main.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/tests/TestSolutionAssembler.cpp`, `docs/superpowers/specs/2026-09-07-quartz-u1c-grid-step-design.md`, `docs/images/u1d-setup-window-from-run.png`（新增）, `docs/images/u1d-setup-window-from-editor.png`（新增）
 - **修改类型**: 重构/新增
 - **修改内容**: U1-d Task 6（设计 §5.3）：把节点设置窗口接进产品——三个窗口的分工到此定型（运行画面 = 看产线现在跑成什么样；编辑器 = 改**拓扑**；设置窗口 = 改**一个节点**）。**① 编辑器转交（职责收窄）**：新增信号 `nodeSetupRequested(station,node,action,key)`；`onPropButton` 的 `train/editMask/editClutter/inspect` 四支与 `PropertyPanel::roiEditRequested`（→ `action="roi"`、`key=` 参数键）改为 emit，`pickImage`（系统文件框，不是图上交互）原样留在编辑器；**删除** `m_pSetup`/`m_pSetupView` 两个成员与它们的三个钩子、`lockEditorUiForSetup`+`m_lstMidSizesBeforeRoi`、`onSetupSessionStateChanged`、`loadStation`/`showNodeIfApplied` 里四处 `setTarget`、`PreviewStrip` 的 `roiAccept/roiCancel` 与 `HalconView::roiEdited/roiEditCancelled` 与区域条六条连接、`closeEvent` 的 `cancelAll()`、训练成败两个弹框；预览条显式 `setRoiButtonsVisible(false)`、区域条保持缺省 Hidden；四处"画面不该被动"的判据由 Task 4 的 `roiEditing() || m_pSetup->sessionActive()` 简化成 `roiEditing()` 一条（编辑器不再有图上会话，保留作兜底）；新增公开槽 `refreshParams()`。`NodeSetupController`/`PreviewStripSetupView` **文件保留**（宿主换成设置窗口），头文件顺带摘掉不再使用的 `<QList>`/`<QVariantMap>`。**② 运行画面入口**：`TopBar` 加「模板设置」按钮（摆在「编辑流程」右边，两者是仅有的两个"从看跳到改"的入口）+ 信号 `nodeSetupClicked()` + `setNodeSetupEnabled(bool)`（**禁用而非隐藏**：动作一直存在，只是没选中节点时不知道设置哪一个；缺省禁用）；`RunWindow` 加信号 `nodeSetupRequested(station,node)`（TopBar 点击时补上 `RailBar` 当前选中，空节点名走底栏提示的兜底）、只读访问器 `abi::FramePtr currentFrame(strStation)`（经 `StationGrid::view()->currentFrame()`，取的是**格子里**那一张 = 用户眼睛看到的那张，工位不在网格里返回空），`onStationSelected`/`onNodeSelected` 两处按 `!currentNode().isEmpty()` 现算按钮可用性；产线运行中照样可开（设置窗口用自己的静态工作图）。**③ `main.cpp` 单例与接线**：`NodeSetupWindow setup(solution, registry)` 声明在 editor 之后（析构逆序先死）、排在 `assembleAndStart()` 之前的连线段；`throttle.flushed → setup.onFlushed`（第三个落点，只记不画）、`editor.nodeSetupRequested → setup.open(s,n,a,k,editor.previewFrame())`、`window.nodeSetupRequested → setup.open(s,n,"","",window.currentFrame(s))`、`setup.paramCommitted →` 分别接 `window.refreshParams()` 与 `editor.refreshParams()`（两条独立连接，Qt 按接收方管生命周期）、`editor.paramCommitted → setup.refreshParams()`。**④ 相机池块 +1**：`SolutionAssembler::build` 两条分支（Sim/插件）的加数由 `+2×nConsumers+1` 改为 `+2×nConsumers+2`，第四个持帧方是节点设置窗口可见时钉住的同工位最近一帧（`m_pLastLive`，关窗 `reset()` 释放），与工位数无关故走常数项；日志文案「+2×N 个消费工位+2」同步，`TestSolutionAssembler` 两条池块断言 7→8、9→10（两条用例的差值仍只由 `2×ΔnConsumers` 决定，"乘 2"这条本质照旧被压住），U1-c 设计 §2.3 的池块规则句补一行 2026-09-09 更新说明。**一次性驱动程序**（`.tmp_test/u1d-t6/`，跑完整目录已删、根 `CMakeLists.txt` 临时行已回退并重新 `cmake --preset vs2026`、`build/Debug` 下驱动 exe 与握手/副本文件已清）：真实三窗口 + 真实 `SolutionAssembler`（五步照 `assembleAndStart`，相机走方案里的 SimCamera 刹车盘回放）+ `default.json` 的**副本**（图像源改 `source=file`，源 `recipes/*.json` 一字未改、全程不触发存盘），接线逐条照 `main.cpp`，全程不合成鼠标事件（经 `QListWidget::setCurrentRow` / `QMetaObject::invokeMethod` 发真信号 / `QDoubleSpinBox::setValue`+`editingFinished` 驱动），退出走 `std::_Exit(0)`，另加 90 s 看门狗防模态框挂死 —— **18 项断言全 PASS，`RESULT=PASS`**：① 运行画面选中「工位1/形状匹配」→ `TopBar::nodeSetupClicked` → 设置窗口可见、标题 `Quartz 节点设置 · 工位1 · 形状匹配`、面板目标 `形状匹配`、`window.currentFrame("工位1")` 非空且提示行「工作图已就绪（当前帧）」；② 编辑器 `openStation` 后 `onPropButton("train")` → 设置窗口开出来、方案 `trainRequest` 0→1、`refImage` 由 `${HALCONEXAMPLES}/…` 变成 `assets/工位1/形状匹配.ref.png`，提示行「已保存参考图 …；已跑到「形状匹配」：2 个节点，全部正常，3.0 ms」（训练后自动本地运行到此那条链在真接线下成立）；③ 设置窗口「试跑」→ 10 s 内「试跑完成：OK，5 个节点，6.9 ms」；④ 设置窗口面板改 `minScore` 0.25→0.66 并 `editingFinished` → `paramCommitted` 计数 +1、方案落到 0.66、**编辑器面板与运行画面只读面板都刷新到 0.66**（面板 `rebuild()` 后旧编辑器控件走 `deleteLater`、短时间内仍挂在 children 上，断言改为"存在一个新值控件"，第一版按首个匹配控件断言曾误报 FAIL，属驱动程序读法问题、非产品缺陷）。DPI 感知进程外截图两张入库：`docs/images/u1d-setup-window-from-run.png`（来源格「当前帧」，运行画面那一格的帧原样交接）、`u1d-setup-window-from-editor.png`（来源格「试跑回填」，只叠形状匹配的绿色轮廓与原点十字，摘要「分数 0.998963 OK · 个数 1 个 OK」），均 2104×1337，`HWND`（驱动写进 ready 标志）+ `DWMWA_EXTENDED_FRAME_BOUNDS` + `CopyFromScreen`。闸门：`cmake --build --preset debug` 全量**零警告零错误**；`quartz_tests.exe` **247 passed / 0 failed / 1 skipped**（3662 断言，与基线一致，只改断言值未增删用例）；无头 `pass=20`、`result=ok`；`quartz.exe` 12 s 冒烟 `CloseMainWindow` 正常退出（ExitCode=0），本次运行新增 33 行日志、0 条 `[ERROR]`
 - **关联功能**: 流程编辑器 / 运行画面 / 节点设置 —— 入口与接线（编辑器转交图上交互、运行画面「模板设置」、main.cpp 三窗口单例、相机池块 +1）
 
 ### 03:55 - 节点设置窗口修复轮1
-
 
 - **修改文件**: `src/09界面/节点设置/NodeSetupWindow.h`, `NodeSetupWindow.cpp`
 - **修改类型**: 修复
@@ -9348,14 +9355,12 @@
 
 ### 03:35 - 节点设置窗口落地
 
-
 - **修改文件**: `src/09界面/节点设置/NodeSetupWindow.h`（新增）, `NodeSetupWindow.cpp`（新增）, `NodeSetupBar.h`（新增）, `NodeSetupBar.cpp`（新增）, `PreviewStripSetupView.h`, `PreviewStripSetupView.cpp`, `src/07适配层/LocalRunHint.h`（新增）, `LocalRunHint.cpp`（新增）, `src/09界面/编辑器/EditorWindow.cpp`, `src/09界面/CMakeLists.txt`, `docs/images/u1d-setup-window.png`（新增）
 - **修改类型**: 新增/重构
 - **修改内容**: U1-d Task 5（设计 §5.1）：独立的节点设置窗口——用户点名要的「模板在单独界面做、生产时也能改」的载体。**① `NodeSetupWindow`（`QMainWindow`）**：版面 = 顶 `NodeSetupBar`（44 高）+ `QSplitter(Horizontal){ PreviewStrip │ PropertyPanel(330) }`（`setCollapsible(0,false)`、`setOpaqueResize(false)`，理由同编辑器：原生 HALCON 窗口即时重排会留重影）+ 底部提示行（`QLabel`，`PlainText`，**不自动清空**——它摆的是"这次动作的结论"，不是一闪而过的"刚发生了什么"），初始 1400×860，`WA_DeleteOnClose=false`。`open(station,node,action,key,pFrame)`：节点不在**方案**里先 `QMessageBox::information`「该节点尚未应用到运行，先在编辑器点『应用到运行』」且不显示窗口；否则 `cancelAll`（若有会话）→ `++Epoch` → `showNode`/`setTarget`/标题 chip → **先 `show()`** 再设工作图与分派动作（**与简报文字顺序的有意偏差**：`PreviewStrip` 里的 `HalconView` 是原生窗口，`HWindow` 要到第一次 `showEvent` 才建得出来，先分派动作会让 `beginRoiEdit` 走"窗口未就绪"分支、`strAction` 一路落空）→ `raise()/activateWindow()`。**② 工作图**：四个来源（`open` 的初始帧 / 「换图…」文件框 / 「抓当前帧」 / 本地试跑回填）收在唯一出口 `setWorkingImage()` —— 存一份 + 交视图适配器 + 换静态底图（会话进行中只做前两步，底图归会话所有）；帧来源一律 `CopyImage()` 深拷贝（`Frame.h:30-32` 的池块契约），每处 HALCON 调用都包 `try/catch`，无工作图时 `endStaticImage()+clear()` 并提示「无工作图：换图…或抓当前帧」。**③ 本地试跑/运行到此**：`LocalFlowRunner`（只用 `start()`），流程取**方案现行流程** `station(...)->flow`（本窗口无草稿概念，参数改动已热更新进方案），帧 = 现造 `abi::Frame{hoImage=工作图}`（**只有真有图时才给帧**：给一个空 `hoImage` 会让执行器误判"有帧"、把空图喂进算子；不给帧时相机来源那条被 `cameraSourceNodeWithoutFrame` 抢先拦下报人话错误）；完成后 `view.pFrame->hoImage.CopyImage()` 成为新工作图（文件来源时"用户看到的 = 算子看到的"），叠加按 `item.strNode == 本节点` 筛一遍再 `setStaticOverlays`（静态叠加**不过**节点过滤，必须自己筛），标题与检查项摘要仍走 `PreviewStrip::showRecord`（静态模式下它内部对视图那一句自己早退，不换底图不动叠加，**因此不必给 `PreviewStrip` 另加 `showSummary`**）；世代号 `m_nLocalEpoch/m_nPendingEpoch` 防陈旧结果（换目标/关窗即作废，同编辑器）。**④ 四条链全部走 `NodeSetupController`**：`LockUiFn` 传空（本窗口没有画布与工位下拉），`ApplyRoiFn` 绑 `PropertyPanel::applyRoi` 并保留"提交目标 ≠ 面板当前节点就先 `showNode` 回指"的终审 C3(a) 兜底，`HintFn` 写底部提示行，`ParentWidgetFn` 给 `isVisible()?this:nullptr`；`open()` 的动作分派与面板 Button 的分派共用 `runAction()`（`roi` 那一路现建一份 `PropertyModel` 取形状与当前值，与 `PropertyPanel` 内部发 `roiEditRequested` 的取法同源），**训练成功后自动本地「运行到此」**（设计 §5.1，弥补 SM D1「异步训练失败不可见」；与编辑器的差别：不弹"下一轮生效"信息框，否则会挡住紧接着要看的运行结果），编辑器那两道重入闸（`regionOrInspectActive()` 而非 `sessionActive()`）逐字照搬，`pickImage` 分支同款保留。**⑤ `NodeSetupBar`**：标题 chip「工位 · 节点 · 类型」（节点名与类型中文名相同时不重复第三段）、工作图来源一格 + 「换图…」「抓当前帧」、「试跑」「运行到此」「关闭」；会话期禁前四键、执行器忙时同禁（`refreshBarEnabled` 按 `sessionActive()/busy()` 两个事实统一算），「关闭」永远可点、走 `close()` 经 `closeEvent` 收尾。**⑥ `closeEvent`**：`cancelAll()` + `roiEditing()` 兜底 + `++Epoch`（在途试跑作废）+ `m_pLastLive.reset()`（放开钉住的相机池块）+ `hide()`，**不销毁、不存盘**（落盘沿用退出路径的「脏则存」）。**⑦ `PreviewStripSetupView` 加静态工作图模式**：`setWorkingImage(HImage)`，`workingImage()` 设过就直接返回它（本就是脱离 `FramePtr` 的裸图，满足跨帧持有契约、不必再拷），未设时保持原行为（编辑器一侧行为一字不变）。**⑧ `localRunHint`/`firstAbnormalText`/`isNodeAbnormal` 从 `EditorWindow.cpp` 匿名命名空间整段搬到 `07适配层/LocalRunHint.h/.cpp`**（逐字，只把文件静态改成外部链接）：简报要求设置窗口"提示文案与编辑器同口径"，靠复制维持同口径迟早分叉成两句话；搬到 07适配层后只依赖 QtCore+vision、无部件，顺带变成可离屏单测的（本切片未加用例）。**一次性驱动程序**（`.tmp_test/u1d-t5/`，跑完整目录已删、根 `CMakeLists.txt` 临时行已回退并重新 configure、`build/Debug` 下驱动 exe 与握手文件已清）：真实 `NodeSetupWindow` + `build/Debug/recipes/default.json`（图像源改 `source=file` + 刹车盘图），`open("工位1","形状匹配","",QString(),nullptr)` 后经工具条信号发「试跑」「运行到此」，轮询提示行 —— **6 项断言全 PASS**（窗口可见 / 标题 `Quartz 节点设置 · 工位1 · 形状匹配` / 面板目标 `形状匹配` / `试跑完成：OK，5 个节点，11.4 ms` / 工作图 640×512 非空且宽 = 640 / `已跑到「形状匹配」：2 个节点，全部正常，3.3 ms`），`RESULT=PASS`；DPI 感知进程外截图 `docs/images/u1d-setup-window.png`（2104×1337，`MainWindowHandle` + `DWMWA_EXTENDED_FRAME_BOUNDS` + `CopyFromScreen`，与驱动经 ready/ack 握手），画面可核对：静态刹车盘工作图上只叠形状匹配的绿色轮廓与原点、来源格显示「试跑回填」、摘要「分数 0.999759 OK · 个数 1 个 OK」。**本切片不接线**（入口与 `main.cpp` 接线是 Task 6），`quartz.exe` 行为不变。闸门：`cmake --build --preset debug` 全量**零警告零错误**；`quartz_tests.exe` **247 passed / 0 failed / 1 skipped**（与基线一致，本切片未增删用例）；无头 `pass=20`、`result=ok`；`quartz.exe` 12 s 冒烟 `CloseMainWindow` 正常退出（ExitCode=0），本次运行日志 0 条 `[ERROR]`
 - **关联功能**: 节点设置 —— 独立设置窗口（静态工作图、可编辑参数面板、训练/区域/检视/ROI、本地试跑）
 
 ### 02:52 - 节点设置控制器修复轮1
-
 
 - **修改文件**: `src/09界面/节点设置/NodeSetupController.h`, `NodeSetupController.cpp`, `ISetupView.h`, `PreviewStripSetupView.h`, `PreviewStripSetupView.cpp`, `src/09界面/编辑器/EditorWindow.h`, `EditorWindow.cpp`, `src/tests/TestNodeSetupController.cpp`
 - **修改类型**: 修复
@@ -9371,7 +9376,6 @@
 
 ### 02:29 - 节点设置控制器抽出
 
-
 - **修改文件**: `src/09界面/节点设置/ISetupView.h`（新增）, `NodeSetupController.h`（新增）, `NodeSetupController.cpp`（新增）, `PreviewStripSetupView.h`（新增）, `PreviewStripSetupView.cpp`（新增）, `src/09界面/编辑器/EditorWindow.h`, `EditorWindow.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestNodeSetupController.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 重构/新增
 - **修改内容**: U1-d Task 4（设计 §5.2）：把 `EditorWindow` 里的四条链——形状匹配训练链（`trainCurrentNode`/`bumpTrainRequest`/`nodeParam`/`loadRefImage`）、掩模-负区域编辑会话（`beginRegionSession`/`endRegionSession`/`refreshRegionOverlay`/`onRegion*` 六槽）、检视模式（`beginInspect`/`endInspect`）、ROI 在图编辑与界面收放（`onRoiEditRequested`/`onRoiEdited`/`onRoiEditCancelled`/`enterRoiUi`/`finishRoiUi`/`unfreezeAfterRoi`）——连同状态成员（`m_session`/`m_hoSessionRef`/`m_strSessionShape`/`m_bInspecting`/ROI 三元组/`m_bRoiAutoFroze`/`m_bRoiUiActive`）**逐字搬**进新的 `NodeSetupController`（`QObject`，非部件），供 Task 5 的独立节点设置窗口复用；编辑器行为不变。**① `ISetupView`**：控制器对画面的全部要求抽成纯虚接口（`workingImage`/`beginStaticImage`/`endStaticImage`/`setStaticOverlays`/`setEditRegion`/`clearEditRegion`/`beginRoiEdit`/`endRoiEdit`/`roiEditing`/`setRegionBarMode`/`setRegionInfo`/`regionShape`/`regionVertexCount`/`setRoiButtonsVisible`/`setFrozen`/`frozen`/`setFreezeEnabled`），区域编辑条三态用 `SetupRegionBar::{Hidden,Edit,Inspect}` 的 int 编码避免把 `PreviewStrip.h` 拖进控制器与单元测试，两侧同值由 `PreviewStripSetupView.cpp` 里三条 `static_assert` 钉死。**② `PreviewStripSetupView`**：编辑器一侧的薄适配器（`QObject`+`ISetupView`，挂在窗口下随窗口析构），`workingImage()` = `view()->currentFrame() ? pFrame->hoImage : HImage()`，与原 `trainCurrentNode` 里"帧为空就礼貌拒绝"逐点等价（判空改用 `HObject::IsInitialized()`）；冻结/确定取消四个方法走 `PreviewStrip` 自己的接口而非 `view()`，按钮态不会与视图说两套话。**③ 三个钩子**：`LockUiFn(bool)` 收原 `enterRoiUi/finishRoiUi` 里锁画布选中 + 禁工位下拉 + 中列分割条拉高/还原那几行（原样搬进 `EditorWindow::lockEditorUiForSetup`，分割条份额仍由编辑器自己记）；`ApplyRoiFn` 绑 `PropertyPanel::applyRoi`（**签名较简报多带 `strStation`/`strNode`**：原 `onRoiEdited` 提交前要比对"面板此刻指着谁"与"发起时钉住的是谁"、不一致先 `showNode` 回指再提交，那是终审 C3(a) 防同名键写错节点的关键一步，而面板指着谁只有宿主知道，故把钉住的二元组交回宿主，比对与回指原样留在编辑器的钩子里）；`HintFn` 绑 `EditorToolBar::setHint`。**④ 两个信号**（较简报additive）：`sessionStateChanged(bool)` 在 `enterRoiUi`/`finishRoiUi` 末尾发——Task 3 修复轮 1 的 I3（`unfreezeAfterRoi` 里那句 `if (m_bLocalResult) leaveLocalResult()`）不能随控制器搬走（"本地结果态"是编辑器独有状态），改由编辑器在 `onSetupSessionStateChanged` 里按 `!bActive && m_bLocalResult && !m_pPreview->frozen()` 补上同一句，三条收尾路径仍共用这一个出口，且信号排在 `setFrozen(false)` 之后、宿主读到的 `frozen()` 是收尾后的真值；`paramsChanged()` 顶替原来两处 `m_pProps->refresh()`。**⑤ 编辑器侧**：`onFreezeToggled` 只留本地结果态那一半、末尾转调控制器；三处「画面此刻不该被动」的三条件判据（`onLocalRunFinished` 的 `bPreviewLocked`、`applyTopology`/`retryRebuild` 的顺手解冻）改成 `roiEditing() || m_pSetup->sessionActive()`；`onPropButton` 的两道重入闸改用 `m_pSetup->regionOrInspectActive()`（**不是** `sessionActive()`——后者含普通 ROI 编辑，会把"训练在 ROI 编辑期允许"这条既有行为一并挡掉）；`showNodeIfApplied`/`loadStation` 每一处改面板节点时同步 `m_pSetup->setTarget(...)`（会话进行中换目标先 `cancelAll`）；`pickImage` 分支原样留在编辑器（系统文件框，不是图上交互）。`EditorWindow.cpp` 净减约 480 行，`Overlay.h`/`QJsonDocument`/`QJsonObject`/`QFile`/`<algorithm>` 五个 include 随唯一使用点一并迁走。TDD：先落三条用例见 RED（找不到 `ISetupView.h`），再实现转 GREEN。**新增用例** `TestNodeSetupController.cpp`（3 例 / 47 断言，`FakeSetupView` 记录调用序列，控制器与假视图都不碰任何 QWidget，测试进程只有 `QCoreApplication`）：训练落盘 + `refImage` 存相对路径 `assets/工位1/形状匹配.ref.png` + `trainRequest` 0→1→2；掩模会话「新图形→取消」的调用序列（`beginStaticImage`/`setFrozen(1)`/`setFreezeEnabled(0)`/`setRegionBarMode(Edit)` → `beginRoiEdit(rect1)` → `endRoiEdit(0)`/`clearEditRegion`/`endStaticImage`/`setRegionBarMode(Hidden)`/`setFrozen(0)`）与 `fnLock` 成对 `[true,false]`；ROI 请求→自动冻结+按钮现身→确定经 `fnApplyRoi` 收到发起时钉住的工位/节点→收尾解冻按钮隐藏；会话期 `onRoiEdited` 走会话分支、`fnApplyRoi` 一次都不调。`Paths::setRoot` 换临时目录（`RootGuard` RAII 还原，`Paths` 是进程级单例，不还原会让后跑的用例拿着已删目录当根），插件目录**显式**用 `applicationDirPath()+"/plugins/tools"` 而不是随根走的 `Paths::pluginsTools()`。**等价性驱动程序**（`.tmp_test/u1d-t4/`，跑完已删、根 `CMakeLists.txt` 临时行已回退并重新 configure、驱动 exe 已清）：真实 `EditorWindow` + `default.json` 副本 + 沙箱 `Paths` 根，`openStation("工位1","形状匹配")` 后给预览条喂一帧，反射调私有槽 `onPropButton("train")`（成功弹框由定时器 `activeModalWidget()->close()` 关掉，不合成鼠标事件），再经 `findChild<NodeSetupController*>()` 调 `onRoiEditRequested("modelRoi","rect1",…)` 与 `view()->endRoiEdit(false)`——**19 项断言两轮全 PASS，`FAIL_COUNT=0`**，退出走 `std::_Exit(0)`。闸门：`cmake --build --preset debug` 全量零错误、本任务文件零警告（全量重编时另见一条与本任务无关的既有告警 `src/tests/TestEvalCore.cpp(86)` C4834，属 SM 评测波范围，未动）；`quartz_tests.exe` **247 passed / 0 failed / 1 skipped**（基线 244 → 247，只增不减，断言 3651）；无头 `quartz.exe --headless --solution recipes/default.json --frames 20` 输出 `pass=20`、`result=ok`；`quartz.exe` 12 s 冒烟 `CloseMainWindow` 正常退出（ExitCode=0），本次运行日志 0 条 `[ERROR]`、`logs/crash/` 无新目录
@@ -9379,14 +9383,12 @@
 
 ### 01:48 - 编辑器本地执行修复轮1
 
-
 - **修改文件**: `src/09界面/编辑器/EditorWindow.h`, `EditorWindow.cpp`, `src/09界面/编辑器/NodeItem.h`, `NodeItem.cpp`, `src/tests/TestNodeItemHitZone.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 修复/新增
 - **修改内容**: 针对提交 `a78f036`/`1397eb3`（U1-d Task 3 编辑器接入本地执行）评审结论 Needs fixes 的修复轮 1，1 Critical + 4 Important + 1 Minor 全修，同一分支新提交（不 amend）。**C1（Critical）**：`onLocalRunFinished` 的预览三步没有编辑期闸门——ROI 在图编辑 / 区域会话 / 检视期间点「运行到此」，① `setFrozen(false)` 之后 `showRecord` 会把底图换成本次运行的图，用户正在拖的 ROI 手柄底下就换了一张图、画好的框提交到另一张图上，② 即便不换图，`PreviewStrip::showRecord` 第一步 `HalconView::setNodeFilter` 末尾是**无条件 `redraw()`**（不看冻结标志），会把挂着 drawing object 的窗口整个重画、手柄被涂掉。修法：三步整体包 `if (!roiEditing() && !m_session.active() && !m_bInspecting)`（判据与 `onFreezeToggled` 的三条件逐字一致），else 只保留 `applyBriefs`，提示尾巴补「（编辑期预览不刷新，画布已上色）」；顺带给 `localRunHint` 加 `bOfferUnfreeze` 形参——编辑态下冻结键已被 `enterRoiUi` 经 `setFreezeEnabled(false)` 禁用，再教用户「点『冻结』取消可回到实时」是一句他照做不了的指令，那一路不带这句尾巴。**I1**：点 ▶ 仍会改选中——`QGraphicsItem` 的选中不发生在 press 而是**推迟到 release**（基类 `mouseReleaseEvent` 判「左键且按下点与松开点几乎没动」才 `clearSelection` + `setSelected(true)`），press 被 accept 之后本图元成了鼠标捕获者、release 照样送达并走基类那一支。修法：`NodeItem` 成对重写 `mouseReleaseEvent`，判据用 **`buttonDownPos(Qt::LeftButton)`**（按下点）而不是 `pos()`（松开点）——在热区内按下、手抖挪出几像素再松开时用松开点判会漏判，正是要修的现象；命中即 `accept()` 且不调基类。**I2**：陈旧结果覆盖新工位——本地运行异步，派工到 `finished` 之间用户来得及换工位 / 点「应用到运行」，旧结果落地会给新画布上色并把 `m_bLocalResult` 重新置真，从此实时记录被永久挡住。修法：新增世代号 `m_nLocalEpoch`/`m_nPendingEpoch`，`runLocal` 抄下当前世代，`loadStation`（经 `leaveLocalResult`）/`applyTopology` 成功路径 / `retryRebuild` 成功路径 / `leaveLocalResult` 各 `++m_nLocalEpoch`；`onLocalRunFinished` 在恢复按钮之后 `if (m_nPendingEpoch != m_nLocalEpoch) return;`（丢弃不写提示区——那里此刻摆的是换工位/应用的最新结论）。**I3**：`unfreezeAfterRoi()` 经 `PreviewStrip::setFrozen(false)` 解冻，而该方法内部用 `QSignalBlocker` 挡掉了 `freezeToggled`，`onFreezeToggled` 里那段「解冻 = 回实时」根本收不到通知 → 界面显示未冻结、按钮已弹起，`m_bLocalResult` 却还是真、`onFlushed` 永远早退，画面再也不动，看起来就是卡死。修法：抽私有 `leaveLocalResult()`（清标志 + `clearBriefs()` + `++Epoch`），`onFreezeToggled(false)`、`unfreezeAfterRoi()`、`loadStation` 三处共用；ROI 编辑/区域会话/检视三条收尾路径全都经 `finishRoiUi → unfreezeAfterRoi`，堵这一处三条全堵住。**I4（控制端 Ruling 7）**：`applyTopology`/`retryRebuild` 清态后没解冻预览，留下「画布跟着实时记录在变、图像却停在本地那一帧且冻结键还按着」的自相矛盾画面。修法：两处清标志前记 `const bool bWasLocal = m_bLocalResult;`，收尾处 `if (bWasLocal && !roiEditing() && !m_session.active() && !m_bInspecting) m_pPreview->setFrozen(false);`。这两处**不走** `leaveLocalResult()`：它内部无条件 `clearBriefs`，而 `applyTopology` 的 `clearBriefs` 带着「只挪版面（`bNeedRebuild` 为假）就不回灰」的复审 Minor② 条件，交给统一出口会把那条既有行为误伤掉。**M4**：空流程闸门判的是 `m_model.flow().nodes`、跑的却是 `req.flow`（`flowForApply` 之后两者未必同形，判 A 跑 B 是一处会静默走样的地方），闸门挪到组完 `req` 之后改判 `req.flow.nodes.isEmpty()`。**新增回归用例** `TestNodeItemHitZone.cpp`（5 个 SUBCASE / 11 断言）：`NodeItem::runButtonRect()` 是 static 纯函数、不碰图元状态也不需要 QGuiApplication，可在只有 `QCoreApplication` 的测试进程里直接调；它是 `mousePressEvent`/`mouseReleaseEvent`/`paint` 三处共用的**唯一判据**，改歪了三处会一起走样且不报编译错误。用例钉住：热区是贴标题条右上角的 `kHeadH×kHeadH` 正方形、不下探进卡片体、不覆盖标题文字起始处、中心命中、标题可用宽 `kNodeW-2*kTextMargin-kHeadH` 仍为正。**未被覆盖**并已在文件头注释与报告中写明：`mouseReleaseEvent` 重写本身要真送 `QGraphicsSceneMouseEvent` 才能验，而 `NodeItem` 构造要读主题令牌 + 造 `QFont`（需要 QGuiApplication），本测试二进制起的是 `QCoreApplication`，升级成 `QApplication` 会连带要求平台插件部署（headless 还得 `qoffscreen.dll`，见项目已知陷阱），代价远超本条要守的东西。闸门：`cmake --build --preset debug` 全量**零警告零错误**；`quartz_tests.exe` **244 passed / 0 failed / 1 skipped**（243→244，断言 3593→3604，用例只增不减、无回归）；无头 `pass=20`、`result=ok`；`quartz.exe` 12 s 冒烟 `CloseMainWindow` 正常退出（ExitCode=0），本次运行日志 0 条 `[ERROR]`
 - **关联功能**: 流程编辑器 —— 本地执行（修复轮1：编辑期预览闸门、▶ 不改选中、陈旧结果作废、解冻出口统一）
 
 ### 01:18 - 编辑器接入本地执行
-
 
 - **修改文件**: `src/09界面/编辑器/EditorToolBar.h`, `EditorToolBar.cpp`, `src/09界面/编辑器/NodeItem.h`, `NodeItem.cpp`, `src/09界面/编辑器/FlowCanvas.h`, `FlowCanvas.cpp`, `src/09界面/编辑器/EditorWindow.h`, `EditorWindow.cpp`, `src/10应用/main.cpp`, `docs/images/u1d-editor-local-run.png`（新增）
 - **修改类型**: 新增/修改/删除

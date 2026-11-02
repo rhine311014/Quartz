@@ -228,7 +228,10 @@ QString solutionSavePath(const QString& strCurrentRecipePath, const QString& str
 //   strToFlow                 —— 目标配方引用的流程名；老的整份方案没有这一层，传空串
 //   bUnsaved                  —— 当前方案 isDirty()
 // 20261015 ZJH Q13a-T3：bRunning = 产线此刻在不在跑——换型保持原运行态之后，停着时不能再说「切完自动重新启动」
+// 20261102 ZJH 第 1 刀 A10：lstUntrained = 目标配方里还没训练的模板类工具「工位/节点」（调用方先读目标配方查好）；
+//   非空时点名它们（多于 6 个只点前 6 个加「等 N 个」），在跑时说切完重启会一直判 NG，停着时说启动前先训练
 QString recipeSwitchPrompt(const QString& strFromLabel, const QString& strToLabel,
-                           const QString& strToFlow, bool bUnsaved, bool bRunning = true);
+                           const QString& strToFlow, bool bUnsaved, bool bRunning = true,
+                           const QStringList& lstUntrained = QStringList());
 
 }

@@ -73,6 +73,8 @@ struct FakeScript {
     std::atomic_int  nSleepMs{0};                  // 每次评估睡多久（拉长作业，测忙时拒）
     std::atomic_bool bThrow{false};                // 20261011 ZJH Q2c 评审 F5：评估时抛异常（插件训练炸了）
     std::atomic_bool bCandNaNOnSamples{false};     // 20261011 ZJH Q2c 评审 F12：候选在样本上给 NaN 分（BV 找不到时就是 NaN）
+    std::atomic_bool bNarrowMiss{false};           // 20261102 ZJH 第 1 刀 A5：线上版本在查找范围里找不到、全角度才找到（件转到 −13.2°）
+    std::atomic_int  nWideCalls{0};                // 20261102 ZJH 第 1 刀 A5：全角度评估被叫了几次
     QMutex           mutex;                        // 20261011 ZJH Q2c 评审 F6：护下面这张表（作业线程写、用例读）
     QStringList      lstModelFiles;                // 20261011 ZJH Q2c 评审 F6：评估收到的 modelFile 覆盖
     // 20261015 ZJH Q12c 评审 B-I4：每次评估看到了什么（节点、目标里那一份的参考图、是不是候选、图的平均灰度）；mutex 护
@@ -117,6 +119,13 @@ public:
         }
         o.dScore = (bCand && bSample && m_p->bCandFailOnSamples.load()) ? 0.3 : 0.92;
         if (bCand && bSample && m_p->bCandNaNOnSamples.load()) o.dScore = std::numeric_limits<double>::quiet_NaN();   // 20261011 ZJH Q2c 评审 F12
+        if (m_p->bNarrowMiss.load() && !bCand) {   // 20261102 ZJH 第 1 刀 A5：线上那一次找不到，角度窗放到整圈那一次找得到
+            const bool bWide = t.overrides.value(QStringLiteral("angleExtent")).toDouble() >= 360.0;   // 20261102 ZJH 是不是全角度那一次
+            if (bWide) ++m_p->nWideCalls;
+            o.dScore = bWide ? 0.9 : 0.0;
+            o.nCount = bWide ? 1 : 0;
+            o.dAngleDeg = bWide ? -13.2 : std::numeric_limits<double>::quiet_NaN();
+        }
         o.bFound = o.dScore >= t.dThreshold;
         return o;
     }
@@ -2429,4 +2438,58 @@ TEST_CASE("pin P1 template page: the current image is the station's setup image;
     CHECK(ctl.imageSource() == TplImageSource::LocalFile);               // 20261102 ZJH 页上按本地文件看
     CHECK(p1Same(ctl.imageFilePath(), strDir + QStringLiteral("/c_03.bmp")));
     CHECK(lstMsg.join(QLatin1Char('|')).contains(QStringLiteral("编辑器不在这个工位")));
+}
+
+// 20261102 ZJH 第 1 刀 A5（docs/界面与原型操作对照-2026-11-02.md）：线上版本在这张图上没找到、而查找范围不满一圈——在后台把角度放到整圈再找一次：
+// 找到了就记在这次结果上（效果条点名「转了 −13.2°、不在查找范围」）；只补一次，不改节点参数
+TEST_CASE("Cut 1 A5 controller: a miss inside a narrow angle window triggers one full-angle retry whose angle reaches the effect bar; parameters stay put") {
+    CtlRig rig;
+    rig.pScript->bNarrowMiss = true;   // 20261102 ZJH 件转到了 0°～5° 外面
+    FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+    REQUIRE(pNode);
+    pNode->params.set(QStringLiteral("angleStart"), 0.0);    // 20261102 ZJH 老缺省：只查正方向
+    pNode->params.set(QStringLiteral("angleExtent"), 5.0);
+    rig.pCtl->refresh();
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));   // 20261102 ZJH 线上那一次回来：没找到，全角度在排
+    CHECK(rig.pCtl->lastEval().bRan);
+    CHECK_FALSE(rig.pCtl->lastEval().bFound);
+    CHECK(rig.pCtl->lastEval().bWidePending);
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));   // 20261102 ZJH 全角度那一次回来
+    CHECK(rig.pScript->nWideCalls.load() == 1);
+    CHECK_FALSE(rig.pCtl->lastEval().bWidePending);
+    CHECK(rig.pCtl->lastEval().bWideFound);
+    CHECK(rig.pCtl->lastEval().dWideAngleDeg == doctest::Approx(-13.2));
+    CHECK_FALSE(rig.pCtl->lastEval().bFound);   // 20261102 ZJH 结论仍是线上那一次的：没找到
+    const TemplateEffect e = rig.pCtl->currentEffect();
+    CHECK(e.bAngleOutside);
+    CHECK(e.strVerdict.contains(QStringLiteral("不在查找范围")));
+    // 20261102 ZJH 节点参数一个没动（全角度只是评估时的覆盖）
+    CHECK(pNode->params.value(QStringLiteral("angleStart")).toDouble() == doctest::Approx(0.0));
+    CHECK(pNode->params.value(QStringLiteral("angleExtent")).toDouble() == doctest::Approx(5.0));
+}
+
+// 20261102 ZJH 第 1 刀 A5：找到了不补；查找范围本来就是整圈也不补（再找一次也一样）
+TEST_CASE("Cut 1 A5 controller: no full-angle retry when the online model found the part or the window already covers the full circle") {
+    {
+        CtlRig rig;   // 20261102 ZJH 线上那一次找到了
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK(rig.pCtl->lastEval().bFound);
+        CHECK_FALSE(rig.pCtl->lastEval().bWidePending);
+        CHECK(rig.pScript->nWideCalls.load() == 0);
+    }
+    {
+        CtlRig rig;   // 20261102 ZJH 查找范围已经是整圈：没找到也不补
+        rig.pScript->bNarrowMiss = true;
+        FlowNode* pNode = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("形状匹配"));
+        REQUIRE(pNode);
+        pNode->params.set(QStringLiteral("angleStart"), -180.0);
+        pNode->params.set(QStringLiteral("angleExtent"), 360.0);
+        rig.pCtl->refresh();
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::imageReady));
+        CHECK_FALSE(rig.pCtl->lastEval().bWidePending);
+        CHECK(rig.pScript->nWideCalls.load() == 0);
+    }
 }
