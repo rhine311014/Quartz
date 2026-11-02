@@ -1072,7 +1072,7 @@ int main(int argc, char* argv[]) {
             QString strErr;   // 20261015 ZJH 当场装失败的原因（已进出错态、报过警）
             // 20261031 ZJH 经产线运行时在空闲时重装，忙则记成欠装
             if (lineRt.reassembleWhenIdle(quartz::vision::LineCaller{quartz::vision::LineSource::Link, QString()},
-                                          quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::SlavePush, true), true, &strErr)) {
+                                          quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::SlavePush, true), &strErr)) {
                 QZ_LOGI("配方", QStringLiteral("按主机推来的流程重装配（或已记下、忙完补做）：%1").arg(strStation));  // 20261031 ZJH 记一句已重装或已记下
             } else {  // 20261031 ZJH 当场装失败
                 // 20260922 ZJH 装不回去必须是 ERROR 级：从机没有界面（架构 §8.2：从机只有诊断页），日志是现场唯一能看到这件事的地方
@@ -1121,7 +1121,7 @@ int main(int argc, char* argv[]) {
         // 用户停着产线点「应用」，产线会被自己拉起来（与设备窗口 devHooks.fnRebuild 同一个做法）
         // 20261015 ZJH Q13a：经产线运行时重装（停 → 装配 → 保持原运行态；「链路先停」在 lineStop 里）
         return lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
-                                 quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::ApplyTopology, false), true, pErr);
+                                 quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::ApplyTopology, false), pErr);
     });
     // 20260909 ZJH U1-d Task 3：这里原来还有一段 editor.setSoftTrigger(...)——把 StationRunner::softTrigger 注入
     // 编辑器，「试跑一帧」靠它给产线发一次软触发再等结果回流。整段删除：试跑已改成本地执行（编辑器自己持一个
@@ -2004,7 +2004,7 @@ int main(int argc, char* argv[]) {
     devHooks.fnRebuild = [&](bool bRunAfter, QString* pErrRb) {
         // 20261015 ZJH Q13a：经产线运行时重装；起不起照设备窗口传入（它记得绑定之前的运行态）
         return lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
-                                 quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::DeviceRebuild, bRunAfter), true, pErrRb);
+                                 quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::DeviceRebuild, bRunAfter), pErrRb);
     };
     devHooks.fnRunning = [&assembler] { return assembler.started(); };   // 20261004 ZJH 产线此刻在不在跑
     // 20261031 ZJH 枚举本机所有相机：各品牌插件逐个问，再加通用 GenICam
@@ -2721,7 +2721,7 @@ int main(int argc, char* argv[]) {
             h.fnReassemble = [&lineRt](QString* pErrRb) {   // 20261024 ZJH 经产线运行时全量重装（保持原运行态，同改拍照位置表）
                 // 20261031 ZJH 按「重装」来源、拍照位置表的策略全量重装
                 return lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
-                                         quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::AsmTable, false), true, pErrRb);
+                                         quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::AsmTable, false), pErrRb);
             };
             h.fnAfter = [&window, strHint, strKeep] { window.reloadStations(strHint, strKeep); };   // 20261024 ZJH 重铺，选到该选的工位
             return h;  // 20261031 ZJH 返回三样钩子

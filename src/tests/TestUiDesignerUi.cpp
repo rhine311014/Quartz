@@ -1460,7 +1460,7 @@ struct SystemLineFake {
     qv::LineSteps steps() {
         qv::LineSteps s;
         s.fnAssemble = [this](QString*) { bStarted = false; return true; };   // 20261019 ZJH 装配总成功（装之前总是停着的）
-        s.fnStart = [this](bool, QString* pErr) {   // 20261019 ZJH 起：可设失败
+        s.fnStart = [this](QString* pErr) {   // 20261019 ZJH 起：可设失败
             if (!bStartOk) {
                 if (pErr) *pErr = QStringLiteral("camera X failed");
                 return false;

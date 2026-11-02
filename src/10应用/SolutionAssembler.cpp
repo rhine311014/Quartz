@@ -2064,20 +2064,19 @@ bool SolutionAssembler::isPreviewingTimed(const QString& strCamera, int nLockWai
     return true;   // 20261006 ZJH 问到了
 }
 
-// 20261031 ZJH 调全部拆工位钩子：先对位那个，再按键序调其余，各自兜住异常
+// 20261031 ZJH 调全部拆工位钩子：按键序调，各自兜住异常
 void SolutionAssembler::runBeforeTeardownHook() {
-    if (!m_fnBeforeTeardown && m_mapExtraTeardown.isEmpty()) return;   // 20261005 ZJH 没挂（宿主 DLL、无对位的方案）：什么都不做
+    if (m_mapExtraTeardown.isEmpty()) return;   // 20261005 ZJH 没挂（宿主 DLL、没有装配工位的方案）：什么都不做
     if (m_bInTeardownHook) {   // 20261005 ZJH 重入闸
         // 20261005 ZJH 钩子里又调了 stopAll / build：再调一次钩子就是无限递归。跳过并记错误——这是组合根的接线错
         QZ_LOGE("Assembler", QStringLiteral("拆工位钩子里重入了 stopAll / build，已跳过这次钩子调用"));   // 20261005 ZJH 记错误
         return;   // 20261005 ZJH 跳过
     }
     m_bInTeardownHook = true;   // 20261005 ZJH 进钩子
-    // 20261005 ZJH 钩子是组合根的代码：兜住异常，拆工位照常往下走（不拆比拆了更危险——引擎拿着的旧指针会在下一次 build 后悬空）
-    // 20261010 ZJH Q1 装配：对位那个钩子与按键挂的钩子挨个调，每个各自兜住异常（一个抛了不耽误后面的拆）
+    // 20261005 ZJH 钩子是组合根的代码：兜住异常，拆工位照常往下走（不拆比拆了更危险——拿着的旧指针会在下一次 build 后悬空）
+    // 20261010 ZJH Q1 装配：按键挂的钩子挨个调，每个各自兜住异常（一个抛了不耽误后面的拆）
     QList<std::function<void()>> lstFns;   // 20261010 ZJH 要调的钩子（拷一份：钩子里改表不影响这次）
-    if (m_fnBeforeTeardown) lstFns << m_fnBeforeTeardown;  // 20261031 ZJH 对位那个钩子先调
-    for (auto it = m_mapExtraTeardown.cbegin(); it != m_mapExtraTeardown.cend(); ++it) lstFns << it.value();                        // 20261031 ZJH 再按键序加上其余钩子
+    for (auto it = m_mapExtraTeardown.cbegin(); it != m_mapExtraTeardown.cend(); ++it) lstFns << it.value();                        // 20261031 ZJH 按键序收下钩子
     // 20261031 ZJH 逐个调
     for (const std::function<void()>& fn : lstFns) {
         try { fn(); }   // 20261005 ZJH 调钩子

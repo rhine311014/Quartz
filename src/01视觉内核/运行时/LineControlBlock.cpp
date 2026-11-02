@@ -100,7 +100,7 @@ qint32 getI32(const QVector<quint16>& vecWords, int nOff) {
 }   // namespace
 
 // 20261031 ZJH 构造：记下读写通道、基址，钳好轮询与心跳周期，建缺省结果收件箱
-LineControlBlock::LineControlBlock(align::IBvWordIo* pIo, int nBase, int nPollMs, int nHeartbeatMs, ExecuteFn fnExecute)
+LineControlBlock::LineControlBlock(IWordIo* pIo, int nBase, int nPollMs, int nHeartbeatMs, ExecuteFn fnExecute)
     : m_pIo(pIo),
       m_nBase(nBase),
       m_nPollMs(std::clamp(nPollMs, 5, 1000)),            // 20261015 ZJH 轮询周期钳到 [5, 1000] ms
@@ -134,7 +134,7 @@ bool LineControlBlock::writeWordsChunked(int nAddr, const QVector<quint16>& vecW
     const int nChunk = m_opt.nMaxWordsPerRequest > 0 ? m_opt.nMaxWordsPerRequest : 120;   // 20261015 ZJH 一笔几个字（没给按 Modbus 的量级）
     for (int nOff = 0; nOff < vecWords.size(); nOff += nChunk) {   // 20261015 ZJH 一笔一笔写
         const QVector<quint16> part = vecWords.mid(nOff, nChunk);   // 20261015 ZJH 这一笔
-        align::BvIoError eErr = align::BvIoError::None;   // 20261015 ZJH 通道报的错误种类（这里只要成败）
+        WordIoError eErr = WordIoError::None;   // 20261015 ZJH 通道报的错误种类（这里只要成败）
         QString strMsg;                                   // 20261015 ZJH 通道报的错误文字（记日志用）
         if (!m_pIo->writeWords(nAddr + nOff, part, &eErr, &strMsg)) {   // 20261015 ZJH 失败：记区读写失败、交回假
             noteAreaIo(false, strMsg);   // 20261015 ZJH 记一次区读写失败（限频写日志）
@@ -152,7 +152,7 @@ bool LineControlBlock::readWordsChunked(int nAddr, int nCount, QVector<quint16>*
     for (int nOff = 0; nOff < nCount; nOff += nChunk) {   // 20261015 ZJH 一笔一笔读
         const int n = std::min(nChunk, nCount - nOff);    // 20261015 ZJH 这一笔几个
         QVector<quint16> part;                            // 20261015 ZJH 这一笔读回的字
-        align::BvIoError eErr = align::BvIoError::None;   // 20261015 ZJH 通道报的错误种类（这里只要成败）
+        WordIoError eErr = WordIoError::None;   // 20261015 ZJH 通道报的错误种类（这里只要成败）
         QString strMsg;                                   // 20261015 ZJH 通道报的错误文字（记日志用）
         if (!m_pIo->readWords(nAddr + nOff, n, &part, &eErr, &strMsg) || part.size() < n) {   // 20261015 ZJH 失败或少了
             noteAreaIo(false, strMsg);   // 20261015 ZJH 记一次区读写失败（限频写日志）
@@ -297,7 +297,7 @@ void LineControlBlock::stop() {
     st.nBits = 0;                                               // 20261015 ZJH 状态位全灭
     // 20261031 ZJH 拼停机状态块：回显 0、心跳 0
     const QVector<quint16> vec = composeBlock(0, st.nStateCode, st.nBits, 0);
-    align::BvIoError eErr = align::BvIoError::None;             // 20261031 ZJH 通道报的错误种类（这里只要成败）
+    WordIoError eErr = WordIoError::None;             // 20261031 ZJH 通道报的错误种类（这里只要成败）
     QString strMsg;  // 20261031 ZJH 通道报的错误文字（记日志用）
     if (!m_pIo->writeWords(m_nBase + lcbmap::kWriteBase, vec, &eErr, &strMsg)) {  // 20261031 ZJH 写不出去：只记日志，不重试
         QZ_LOGW("产线控制块", QStringLiteral("退出时写停机状态失败：%1").arg(strMsg));            // 20261031 ZJH 退出时的失败只留痕
@@ -415,7 +415,7 @@ bool LineControlBlock::writeBlock(bool bForce) {
     // 20261031 ZJH 按当前回显、状态与心跳拼整块
     const QVector<quint16> vec = composeBlock(m_nAck, st.nStateCode, st.nBits, m_nHeartbeat);
     if (!bForce && vec == m_vecLastWritten) return true;   // 20261015 ZJH 没变：不写（串口、慢 PLC 省一笔）
-    align::BvIoError eErr = align::BvIoError::None;        // 20261031 ZJH 通道报的错误种类（这里只要成败）
+    WordIoError eErr = WordIoError::None;        // 20261031 ZJH 通道报的错误种类（这里只要成败）
     QString strMsg;                 // 20261031 ZJH 通道报的错误文字（记日志用）
     // 20261031 ZJH 整块一笔写到状态区
     if (!m_pIo->writeWords(m_nBase + lcbmap::kWriteBase, vec, &eErr, &strMsg)) {
@@ -432,7 +432,7 @@ bool LineControlBlock::writeBlock(bool bForce) {
 void LineControlBlock::pollOnce() {
     if (!m_pIo) return;   // 20261015 ZJH 没接好：什么都不做
     QVector<quint16> w;                            // 20261015 ZJH B+0..3
-    align::BvIoError eErr = align::BvIoError::None;  // 20261031 ZJH 通道报的错误种类（这里只要成败）
+    WordIoError eErr = WordIoError::None;  // 20261031 ZJH 通道报的错误种类（这里只要成败）
     QString strMsg;       // 20261031 ZJH 通道报的错误文字（记日志用）
     // 20261015 ZJH 读不到：这一拍什么都不写（不能凭旧值做判断），下一拍再读
     if (!m_pIo->readWords(m_nBase + lcbmap::kReq, lcbmap::kReadWords, &w, &eErr, &strMsg) || w.size() < lcbmap::kReadWords) {

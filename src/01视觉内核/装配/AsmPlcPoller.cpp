@@ -18,7 +18,7 @@ int AsmPlcPoller::requestWords() {
 }
 
 // 20261031 ZJH 构造：记下中枢、字读写、基址、周期与实轴根数，登记中枢完成的监听
-AsmPlcPoller::AsmPlcPoller(AsmTriggerHub* pHub, align::IBvWordIo* pIo, int nBase, int nPollMs, int nStageAxes)
+AsmPlcPoller::AsmPlcPoller(AsmTriggerHub* pHub, vision::IWordIo* pIo, int nBase, int nPollMs, int nStageAxes)
     : m_pHub(pHub), m_pIo(pIo), m_nBase(nBase), m_nPollMs(nPollMs < 1 ? 1 : nPollMs), m_nStageAxes(nStageAxes == 4 ? 4 : 3) {
     // 20261010 ZJH 听中枢的完成：只记下（中枢回调在工位线程上，不许写 PLC），写在轮询线程上做
     if (m_pHub) {
@@ -138,7 +138,7 @@ void AsmPlcPoller::finishWith(int nStatus, AsmErr eErr, int nEcho, const AsmComp
             QZ_LOGW("Assembly", QStringLiteral("结果写不进 PLC：%1").arg(strEnc));   // i18n: skip（日志）
         }
     }
-    align::BvIoError e = align::BvIoError::None;   // 20261010 ZJH 失败分类
+    vision::WordIoError e = vision::WordIoError::None;   // 20261010 ZJH 失败分类
     QString strMsg;                                 // 20261010 ZJH 原文
     if (!m_pIo->writeWords(m_nBase + plcmap::kAxisOut, vecRes, &e, &strMsg)) QZ_LOGW("Assembly", QStringLiteral("写结果失败：%1").arg(strMsg));   // i18n: skip（日志）
     // 20261011 ZJH Q4-T4 四轴 UVW：第 4 根实轴写 B+50..51（在状态字之前；没结果、编不进时写零——上一单的不能留着被当成这一单的）
@@ -160,7 +160,7 @@ void AsmPlcPoller::finishWith(int nStatus, AsmErr eErr, int nEcho, const AsmComp
 void AsmPlcPoller::pollOnce() {
     if (!m_pIo || !m_pHub) return;   // 20261010 ZJH 没接好：什么都不做
     QVector<quint16> w;                             // 20261010 ZJH B+0..9
-    align::BvIoError e = align::BvIoError::None;    // 20261010 ZJH 失败分类
+    vision::WordIoError e = vision::WordIoError::None;    // 20261010 ZJH 失败分类
     QString strMsg;                                 // 20261010 ZJH 原文
     // 20261010 ZJH 读不到：这一拍什么都不写（不能凭旧值做判断），下一拍再读
     if (!m_pIo->readWords(m_nBase + plcmap::kCmd, 10, &w, &e, &strMsg) || w.size() < 10) return;

@@ -3553,7 +3553,7 @@ int scenarioPrecision() {
         auto pStarted = std::make_shared<bool>(false);   // 20261019 ZJH 假产线：装配器在不在跑
         qv::LineSteps steps;
         steps.fnAssemble = [pStarted](QString*) { *pStarted = false; return true; };
-        steps.fnStart = [pStarted](bool, QString*) { *pStarted = true; return true; };
+        steps.fnStart = [pStarted](QString*) { *pStarted = true; return true; };
         steps.fnStop = [pStarted] { *pStarted = false; };
         steps.fnRelease = [pStarted] { *pStarted = false; };
         steps.fnStarted = [pStarted] { return *pStarted; };
@@ -7995,7 +7995,7 @@ struct LineCtlFake {
     qv::LineSteps steps() {
         qv::LineSteps s;
         s.fnAssemble = [this](QString*) { bStarted = false; return true; };
-        s.fnStart = [this](bool, QString* pErr) {
+        s.fnStart = [this](QString* pErr) {
             if (!bStartOk) {
                 if (pErr) *pErr = QStringLiteral("camera X failed");
                 return false;

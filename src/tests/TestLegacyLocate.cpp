@@ -4,11 +4,16 @@
 #include <doctest/doctest.h>
 
 #include "LegacyLocate.h"
+#include "Logger.h"
 #include "PluginHost.h"
 #include "RecipeDoc.h"
 #include "Solution.h"
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QMutex>
+#include <QUuid>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
@@ -47,6 +52,40 @@ quartz::abi::ParamSet regionBv() {
     bv.set(QStringLiteral("timeoutMs"), 9999);         // 20261102 ZJH BV 的，不带
     return bv;
 }
+
+// 20261102 ZJH 把日志接到内存里收审计行（同 TestAsmTrunk 的 AsmAuditCapture；结束时复位日志单例并删目录）
+struct LegacyAuditCapture {
+    struct MemorySink : quartz::foundation::ILogSink {   // 20261102 ZJH 写线程送来的行收进列表
+        void write(const quartz::foundation::LogEntry&, const QString& strLine) override { QMutexLocker l(&mutex); lines.append(strLine); }
+        QStringList snapshot() const { QMutexLocker l(&mutex); return lines; }   // 20261102 ZJH 拷一份
+        mutable QMutex mutex;   // 20261102 ZJH 护 lines
+        QStringList lines;      // 20261102 ZJH 收到的行
+    };
+    LegacyAuditCapture() : strDir(QDir::tempPath() + QStringLiteral("/quartz_legacy_log_") + QUuid::createUuid().toString(QUuid::WithoutBraces)) {
+        QDir().mkpath(strDir);                                        // 20261102 ZJH 日志目录
+        quartz::foundation::Logger::instance().resetForTests();       // 20261102 ZJH 从干净的单例起
+        pMem = std::make_shared<MemorySink>();                        // 20261102 ZJH 收集器
+        quartz::foundation::Logger::instance().addSink(pMem);         // 20261102 ZJH 接上
+        quartz::foundation::LoggerConfig c;                           // 20261102 ZJH 配置
+        c.strDir = strDir;                                            // 20261102 ZJH 写临时目录（不碰真 audit.log）
+        REQUIRE(quartz::foundation::Logger::instance().start(c));     // 20261102 ZJH 启动
+    }
+    ~LegacyAuditCapture() {
+        quartz::foundation::Logger::instance().resetForTests();       // 20261102 ZJH 复位
+        QDir(strDir).removeRecursively();                             // 20261102 ZJH 删目录
+    }
+    // 20261102 ZJH 收到的审计行里含 strKey 的条数
+    int auditCount(const QString& strKey) {
+        REQUIRE(quartz::foundation::Logger::instance().flush());      // 20261102 ZJH 等写线程排空
+        int n = 0;                                                    // 20261102 ZJH 条数
+        for (const QString& s : pMem->snapshot()) {
+            if (s.contains(QStringLiteral("audit")) && s.contains(strKey)) ++n;   // 20261102 ZJH 审计行且含关键字
+        }
+        return n;                                                     // 20261102 ZJH 交回
+    }
+    QString strDir;                       // 20261102 ZJH 日志目录
+    std::shared_ptr<MemorySink> pMem;     // 20261102 ZJH 收集器
+};
 
 // 20261102 ZJH 一个节点
 FlowNode nodeOf(const QString& strName, const QString& strType, const quartz::abi::ParamSet& ps) {
@@ -225,4 +264,42 @@ TEST_CASE("K3 legacy locate: loading an old plain solution file swaps its BV loc
     CHECK(out.isDirty());   // 20261102 ZJH 下次存盘写成形状匹配
     INFO(lstWarn.join(QLatin1Char('\n')).toStdString());
     CHECK(lstWarn.join(QLatin1Char('\n')).contains(QStringLiteral("装配1·目标1/Mark")));
+    // 20261102 ZJH 主文件坏了退备份：备份里还是 BV 粗定位，照样换、照样告警
+    const QString strPath2 = dir.path() + QStringLiteral("/old2.json");
+    REQUIRE_MESSAGE(sol.save(strPath2, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(sol.save(strPath2, &strErr), strErr.toStdString());   // 20261102 ZJH 第二次存：上一版留成 .bak
+    {
+        QFile f(strPath2);   // 20261102 ZJH 把主文件写坏
+        REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("{ not json");
+    }
+    Solution fromBak;
+    QStringList lstWarnBak;
+    QStringList lstRecovered;   // 20261102 ZJH 给了 = 允许退备份
+    REQUIRE_MESSAGE(loadSolutionFile(strPath2, dir.path() + QStringLiteral("/flows"), legacyRegistry(), &fromBak, &strErr, &lstWarnBak, &lstRecovered), strErr.toStdString());
+    CHECK_FALSE(lstRecovered.isEmpty());   // 20261102 ZJH 确实走的备份
+    REQUIRE(fromBak.station(QStringLiteral("装配1·目标1")) != nullptr);
+    CHECK(fromBak.station(QStringLiteral("装配1·目标1"))->flow.node(QStringLiteral("Mark"))->strType == QStringLiteral("ShapeMatch"));
+    CHECK(lstWarnBak.join(QLatin1Char('\n')).contains(QStringLiteral("装配1·目标1/Mark")));
+}
+
+// 20261102 ZJH 比对读盘（调用方不要告警：运行画面核盘上内容、模板页取版本）照样换、置脏，但不记审计——
+// 否则存盘之前每比对一次就多一条「BV 粗定位换形状匹配」；真装载（要告警）记一条
+TEST_CASE("K3 legacy locate: a comparison read (no warning list) converts and marks dirty without an audit line; a real load audits once") {
+    LegacyAuditCapture cap;
+    const QString strKey = QStringLiteral("BV 粗定位换形状匹配");
+    Solution sol = Solution::makeEmpty(QStringLiteral("老方案"));
+    StationDef st;
+    st.strName = QStringLiteral("工位A");
+    st.flow.nodes = {nodeOf(QStringLiteral("Mark"), QStringLiteral("BvRoughLocate"), regionBv())};
+    sol.stations = {st};
+    Solution solCompare = sol;   // 20261102 ZJH 比对读的那份
+    CHECK(upgradeLegacyLocateNodes(&solCompare, nullptr) == 1);
+    CHECK(solCompare.stations[0].flow.nodes[0].strType == QStringLiteral("ShapeMatch"));
+    CHECK(solCompare.isDirty());
+    CHECK(cap.auditCount(strKey) == 0);   // 20261102 ZJH 比对读不记
+    QStringList lstWarn;
+    CHECK(upgradeLegacyLocateNodes(&sol, &lstWarn) == 1);
+    CHECK(cap.auditCount(strKey) == 1);   // 20261102 ZJH 真装载记一条
+    CHECK(lstWarn.size() == 1);
 }

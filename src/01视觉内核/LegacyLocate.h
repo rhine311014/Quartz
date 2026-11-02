@@ -30,8 +30,8 @@ abi::ParamSet legacyLocateToShapeMatch(const abi::ParamSet& bv);
 // 20261102 ZJH 这个节点要不要换：类型还是 BvRoughLocate，或者已是 ShapeMatch 却带着 BV 的键（别的配方里存的那份，合成时整份套上来的）
 bool isLegacyLocateNode(const FlowNode& node);
 
-// 20261102 ZJH 整份方案就地换：交回换了几个；换了就置脏、记审计，并往 pWarn 追加一句（点名节点、说要重新训练），
-// 原是固定点方式的、带掩模的各再点名一句。pSol 空交回 0
+// 20261102 ZJH 整份方案就地换：交回换了几个；换了就置脏，并往 pWarn 追加一句（点名节点、说要重新训练），
+// 原是固定点方式的、带掩模的各再点名一句，同时记审计与日志。pWarn 空 = 只为比对读盘：照换、置脏，不记审计不写日志。pSol 空交回 0
 int upgradeLegacyLocateNodes(Solution* pSol, QStringList* pWarn);
 
 }  // namespace quartz::vision

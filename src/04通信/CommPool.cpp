@@ -10,7 +10,6 @@
 #include "UdpTransport.h"            // 20261005 ZJH BV 复刻 P1-2：transport.type = "udp"
 #include "协议/AsciiTemplate.h"
 #include "协议/KeyencePcLink.h"
-#include "协议/KeyencePcLinkBv.h"   // 20261005 ZJH BV 复刻 P1-2：protocol.type = "pcLinkBv"
 #include "协议/MitsubishiMc3e.h"
 #include "协议/ModbusRtu.h"
 #include "协议/ModbusTcp.h"
@@ -25,9 +24,8 @@ std::unique_ptr<IProtocol> makeProtocol(const ChannelConfig& c) {
     // 20260913 ZJH RTU 复用 unitId 当**从站地址**：概念相同（总线上寻址哪一台），键名不另起
     if (c.strProtocol == QLatin1String("modbusRtu")) return std::make_unique<ModbusRtu>(c.nUnitId, c.bForceFc16);
     if (c.strProtocol == QLatin1String("mc3e"))      return std::make_unique<MitsubishiMc3e>();  // 20261031 ZJH 三菱 MC 3E：网络号等取缺省值
-    if (c.strProtocol == QLatin1String("pcLink"))    return std::make_unique<KeyencePcLink>();   // 20261031 ZJH 基恩士上位链路原口径，无参数
-    // 20261005 ZJH BV 复刻 P1-2：基恩士上位链路 BV 口径，选项（结束符 / 上限 / E1 开链路）由 CommConfig 解析好
-    if (c.strProtocol == QLatin1String("pcLinkBv"))  return std::make_unique<KeyencePcLinkBv>(c.pcLinkBv);
+    // 20261102 ZJH 基恩士上位链路，无参数（第 3 刀 P3：BV 口径 pcLinkBv 随 BV 删了，老方案装载时已换成这一种）
+    if (c.strProtocol == QLatin1String("pcLink"))    return std::make_unique<KeyencePcLink>();
     if (c.strProtocol == QLatin1String("ascii"))     return std::make_unique<AsciiTemplate>(c.ascii);  // 20261031 ZJH ASCII 模板：外壳选项
     return nullptr;   // 20260913 ZJH CommConfig 已经校验过协议名，走到这里说明两处表没对齐
 }
@@ -120,7 +118,6 @@ bool CommPool::build(const CommConfig& cfg, QString* pErr) {
         o.nConnectTimeoutMs = c.nConnectTimeoutMs;         // 20261031 ZJH 连接超时
         o.strAddrPrefix = c.strAddrPrefix;                 // 20261031 ZJH 地址前缀
         o.nReconnectIntervalMs = c.nReconnectIntervalMs;   // 20261005 ZJH BV 复刻 S-FRM-05：0 = 退避表
-        o.bKeepLinkOnTimeout = c.bKeepLinkOnTimeout;       // 20261005 ZJH 评审 R1/R2：超时不断链（BV 口径）
         // 20261031 ZJH 建主站通道：传输与协议各造一个交给它
         auto pCh = std::make_unique<MasterChannel>(c.strName, makeTransport(c), std::move(pProto), o);
         // 20260927 ZJH ③-P0：给重启工厂。按值捕获这一条通道的配置——池里的 cfg 是调用方的，build 返回后不保证还在。

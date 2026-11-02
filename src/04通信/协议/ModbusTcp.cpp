@@ -103,16 +103,6 @@ bool ModbusTcp::isRejectFrame(const QByteArray& frame) const {
     return (static_cast<quint8>(pdu[0]) & kExceptionBit) != 0;   // 20261005 ZJH 功能码最高位置 1 = 异常应答
 }
 
-// 20261031 ZJH 应答是否属于最近一次编出的请求：开了防护才核事务号，否则一律算是
-bool ModbusTcp::answersLastRequest(const QByteArray& frame) const {
-    // 20261029 ZJH 主控收窄影响面：没开防护（通道不是 keepLink 口径）一律当本笔的——照旧不核事务号，不回显事务号的网关照常通
-    if (!m_bLateReplyGuard) return true;
-    quint16 nTrans = 0;   // 20261029 ZJH 应答里的事务号
-    // 20261029 ZJH MBAP 都拆不开：不在这里拦，交给解码去报格式错（拦下会让一帧坏报文变成「等到超时」，原因反而看不见）
-    if (!parseMbap(frame, &nTrans, nullptr, nullptr, nullptr)) return true;
-    return nTrans == m_nTransId;   // 20261029 ZJH 等于最近一次编出的请求的事务号才是本笔的（异常应答同样回显事务号）
-}
-
 // 20261031 ZJH 按 MBAP 长度字段分帧：总长 = 6 + 长度字段，不够一帧返回 -1
 int ModbusTcp::frameLength(const QByteArray& buf, const Pending&) const {
     // 20260913 ZJH 不够读出长度字段就先不判。注意是 6 不是 7：长度字段自己不计入它声明的长度
@@ -190,7 +180,7 @@ bool ModbusTcp::decodeReadWords(const QByteArray& frame, int nCount, QVector<qui
     return true;                        // 20261031 ZJH 解码成功
 }
 
-// 20261031 ZJH 编写请求：单字走 FC06，多字或强制 FC16 时走 FC16，记下本笔供核写应答回显
+// 20261102 ZJH 编写请求：单字走 FC06，多字或强制 FC16 时走 FC16
 QByteArray ModbusTcp::encodeWriteWords(const QString& strAddr, const QVector<quint16>& data) const {
     quint16 nAddr = 0;  // 20261031 ZJH 解析出的寄存器起址
     if (!parseAddr(strAddr, &nAddr)) return QByteArray();           // 20261031 ZJH 地址不是十进制数字，交出空报文
@@ -202,8 +192,6 @@ QByteArray ModbusTcp::encodeWriteWords(const QString& strAddr, const QVector<qui
         pdu.append(static_cast<char>(kFcWriteSingle));  // 20261031 ZJH 功能码 06
         appendBe16(&pdu, nAddr);                        // 20261031 ZJH 起址
         appendBe16(&pdu, data[0]);         // 20261031 ZJH 要写的值
-        m_nLastWriteFc = kFcWriteSingle;   // 20261029 ZJH 审核 A4-2：记下本笔写，应答要原样回显起址与值
-        m_nLastWriteArg = data[0];          // 20261029 ZJH FC06 回显的是写入的值
     } else {  // 20261031 ZJH 多字，或强制走 FC16
         const int nWords = static_cast<int>(data.size());  // 20261031 ZJH 要写的字数
         pdu.append(static_cast<char>(kFcWriteMultiple));   // 20261031 ZJH 功能码 16
@@ -211,15 +199,11 @@ QByteArray ModbusTcp::encodeWriteWords(const QString& strAddr, const QVector<qui
         appendBe16(&pdu, static_cast<quint16>(nWords));    // 20261031 ZJH 字数
         pdu.append(static_cast<char>(nWords * 2));      // 字节数
         for (quint16 w : data) appendBe16(&pdu, w);          // 20261031 ZJH 逐字按大端追加数据
-        m_nLastWriteFc = kFcWriteMultiple;                   // 20261029 ZJH 审核 A4-2：记下本笔写，应答要回显起址与数量
-        m_nLastWriteArg = static_cast<quint16>(nWords);      // 20261029 ZJH FC16 回显的是字数
     }
-    m_nLastWriteAddr = nAddr;   // 20261029 ZJH 两种写都回显起址
-    m_bHasLastWrite = true;     // 20261029 ZJH 此后写应答按本笔核回显
     return buildMbap(++m_nTransId, m_nUnitId, pdu);  // 20261031 ZJH 事务号先自增再用，套上 MBAP 头
 }
 
-// 20261031 ZJH 解写应答：异常应答报原始异常码，功能码须为 06 或 16，开了防护且编过写时还核回显
+// 20261102 ZJH 解写应答：异常应答报原始异常码，功能码须为 06 或 16（回显的起址与数量不核）
 bool ModbusTcp::decodeWriteAck(const QByteArray& frame, QString* pErr) const {
     QByteArray pdu;  // 20261031 ZJH 拆出的 PDU
     if (!parseMbap(frame, nullptr, nullptr, &pdu, pErr)) return false;  // 20261031 ZJH MBAP 拆不开，pErr 已写好
@@ -247,37 +231,7 @@ bool ModbusTcp::decodeWriteAck(const QByteArray& frame, QString* pErr) const {
         }
         return false;  // 20261031 ZJH 格式错
     }
-    // 20261029 ZJH 全仓审核 A4-2：编过写请求就核回显——功能码、起址与「数量（FC16）/ 值（FC06）」都要是本笔的。
-    // 原来只核功能码，超时不断链口径下别的写迟到的应答会冒充本笔写成功（上层以为写进去了，PLC 其实没收到这一笔）
-    // 20261029 ZJH 主控收窄影响面：只在开了防护（keepLink 口径）时核——缺省口径超时即断链，迟到应答到不了，原行为不动
-    if (m_bLateReplyGuard && m_bHasLastWrite) {
-        // 20261029 ZJH 功能码不是本笔的：别的写的应答
-        if (nFc != m_nLastWriteFc) {
-            if (pErr) {  // 20261031 ZJH 调用方要原因时才写
-                // 20261031 ZJH 报功能码与本笔请求不符，带两个功能码
-                *pErr = QCoreApplication::translate("ModbusTcp", "Modbus 写应答功能码 0x%1，本笔请求是 0x%2")
-                            .arg(nFc, 2, 16, QLatin1Char('0')).arg(m_nLastWriteFc, 2, 16, QLatin1Char('0'));
-            }
-            return false;   // 20261029 ZJH 不认
-        }
-        // 20261029 ZJH 回显缺字节（FC06 / FC16 的应答 PDU 都是 1 + 2 + 2 字节）
-        if (pdu.size() < 5) {
-            // 20261031 ZJH 报写应答缺起址或数量字段
-            if (pErr) *pErr = QCoreApplication::translate("ModbusTcp", "Modbus 写应答缺起址 / 数量字段");
-            return false;   // 20261029 ZJH 格式坏
-        }
-        const quint16 nEchoAddr = readBe16(pdu, 1);   // 20261029 ZJH 回显的起址
-        const quint16 nEchoArg = readBe16(pdu, 3);    // 20261029 ZJH 回显的数量（FC16）/ 值（FC06）
-        // 20261029 ZJH 起址或数量 / 值对不上：别的写的应答
-        if (nEchoAddr != m_nLastWriteAddr || nEchoArg != m_nLastWriteArg) {
-            if (pErr) {  // 20261031 ZJH 调用方要原因时才写
-                // 20261031 ZJH 报回显与本笔不符，带回显与本笔的起址及数量或值
-                *pErr = QCoreApplication::translate("ModbusTcp", "Modbus 写应答回显 起址 %1 / %2，与本笔请求（起址 %3 / %4）不符")
-                            .arg(nEchoAddr).arg(nEchoArg).arg(m_nLastWriteAddr).arg(m_nLastWriteArg);
-            }
-            return false;   // 20261029 ZJH 不认
-        }
-    }
+    // 20261102 ZJH 回显的起址与数量 / 值不核（通道严格串行、超时即断链，应答一定是本笔的；同 m_nTransId 不核的理由）
     return true;            // 20261031 ZJH 写应答认可
 }
 

@@ -32,19 +32,7 @@ public:
     // 20261031 ZJH 从 nAddr 起连续写 words：失败返回假并写 pErr，pKind 非空时回失败分类
     virtual bool writeWords(int nAddr, const QVector<quint16>& words, QString* pErr,
                             CommErrorKind* pKind = nullptr) = 0;
-
-    // 20261005 ZJH BV 复刻 S-FRM-02（评审 R3）：读，但被 PLC 拒绝时**不**补发开链路。
-    // readWords 在协议要求时（串口 62 收到 E1）会补发一条开链路报文；BV 只在「轮询读指令块」时这样做（VA.cpp:6856-6883），
-    // MMVA 等到位读、读轴位收到 E1 只算这一笔失败。缺省实现等同 readWords（没有开链路这回事的通道，如从站）；覆盖方写同样的缺省值
-    virtual bool readWordsNoLinkOpen(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr,
-                                     CommErrorKind* pKind = nullptr) {
-        return readWords(nAddr, nCount, pOut, pErr, pKind);   // 20261005 ZJH 缺省：与普通读相同
-    }
-
-    // 20261005 ZJH BV 复刻 S-FRM-05（评审 R1/R2）：BV 心跳里的 ReOpenComm——上一笔超时之后一直没恢复，就把链路关掉重开
-    // （BVA.cpp:30864-30866：状态 ∉ {成功, 停止} 才 OpenComm）。只投递、不等结果。
-    // 缺省什么都不做：从站没有链路可重开；超时当场就断链重连的主站（缺省口径）也用不着
-    virtual void reopenIfFaulted() {}
+    // 20261102 ZJH 决定 U2 删 BV：原来的 reopenIfFaulted（BV 心跳里的 ReOpenComm）随「超时不断链」口径删了——主站超时当场就断链重连
 
     // 20261005 ZJH BV 复刻 P1-2：一次读 / 写最多几个字。通道**不自动拆包**（超了就编码失败），
     // BV 语义层按它（与 BV 的 MaxWriteRegAddrNum）自己分包，所以必须能问到。主站 = 协议上限，从站 = 映像字数

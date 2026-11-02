@@ -84,23 +84,23 @@ void armInstant(AsmMemoryIo& io, int nAxes) {
 }
 
 // 20261014 ZJH 挑着失败的字读写：包一块内存寄存器，条件为真的那笔读 / 写失败（失败的写不落到寄存器上、不触发写钩子）
-class FlakyIo final : public qal::IBvWordIo {
+class FlakyIo final : public quartz::vision::IWordIo {
 public:
     explicit FlakyIo(AsmMemoryIo& io) : m_io(io) {}
     std::function<bool(int nAddr, const QVector<quint16>& vec)> failWrite;   // 20261014 ZJH 真 = 这一笔写失败
     std::function<bool(int nAddr, int nCount)> failRead;                     // 20261014 ZJH 真 = 这一笔读失败
 
-    bool readWords(int nAddr, int nCount, QVector<quint16>* pOut, qal::BvIoError* pError, QString* pMsg) override {
+    bool readWords(int nAddr, int nCount, QVector<quint16>* pOut, quartz::vision::WordIoError* pError, QString* pMsg) override {
         if (failRead && failRead(nAddr, nCount)) {
-            if (pError) *pError = qal::BvIoError::Timeout;
+            if (pError) *pError = quartz::vision::WordIoError::Timeout;
             if (pMsg) *pMsg = QStringLiteral("挑着失败的读");
             return false;
         }
         return m_io.readWords(nAddr, nCount, pOut, pError, pMsg);
     }
-    bool writeWords(int nAddr, const QVector<quint16>& vec, qal::BvIoError* pError, QString* pMsg) override {
+    bool writeWords(int nAddr, const QVector<quint16>& vec, quartz::vision::WordIoError* pError, QString* pMsg) override {
         if (failWrite && failWrite(nAddr, vec)) {
-            if (pError) *pError = qal::BvIoError::Timeout;   // 20261014 ZJH 应答超时：可能送到了也可能没有
+            if (pError) *pError = quartz::vision::WordIoError::Timeout;   // 20261014 ZJH 应答超时：可能送到了也可能没有
             if (pMsg) *pMsg = QStringLiteral("挑着失败的写");
             return false;
         }

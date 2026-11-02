@@ -132,17 +132,18 @@ int upgradeLegacyLocateNodes(Solution* pSol, QStringList* pWarn) {
     }
     if (lstNames.isEmpty()) return 0;   // 20261102 ZJH 没有要换的
     pSol->markDirty();                  // 20261102 ZJH 置脏：存盘把流程与配方写成形状匹配
+    // 20261102 ZJH 调用方不要告警 = 只为比对读一下盘（运行画面核盘上内容、模板页取版本）：不记审计、不写日志——
+    // 否则存盘之前每比对一次就记一条「换了」；真装载（开机、换型、无头）都要告警，在那里记一次
+    if (!pWarn) return static_cast<int>(lstNames.size());
     const QString strList = lstNames.join(QStringLiteral("、"));   // 20261102 ZJH 点名（审计照旧中文）  // i18n: skip
     foundation::Audit::record(QStringLiteral("BV 粗定位换形状匹配"), strList, QStringLiteral("形状匹配（要重新训练）"));   // i18n: skip（审计照旧中文）
     QZ_LOGW("配方", QStringLiteral("BV 粗定位节点换成了形状匹配：%1").arg(strList));   // i18n: skip（日志）
     // 20261102 ZJH 告警：点名、说要做什么
-    if (pWarn) {   // 20261102 ZJH 调用方要告警才写
-        *pWarn << QCoreApplication::translate("LegacyLocate", "BV 粗定位已删：%1 换成了形状匹配（输入图、训练图、训练框、参考点、掩模、门限、搜索角已带过去），要在模板页点一下「训练」").arg(strList);
-        // 20261102 ZJH 固定点方式：BV 不找图、直接报一个点；形状匹配一定要找，框里没有特征就训不出来
-        if (!lstFixed.isEmpty()) *pWarn << QCoreApplication::translate("LegacyLocate", "%1 原来是固定点方式（不找图），形状匹配没有对应的方式：请重新框一块有特征的 Mark 训练").arg(lstFixed.join(QStringLiteral("、")));
-        // 20261102 ZJH 带掩模：形状匹配的参考点按训练域重心算，掩模挖掉一块重心就挪了
-        if (!lstMasked.isEmpty()) *pWarn << QCoreApplication::translate("LegacyLocate", "%1 带掩模：训练后在图上核对原点十字是不是还在原来的参考点上").arg(lstMasked.join(QStringLiteral("、")));
-    }
+    *pWarn << QCoreApplication::translate("LegacyLocate", "BV 粗定位已删：%1 换成了形状匹配（输入图、训练图、训练框、参考点、掩模、门限、搜索角已带过去），要在模板页点一下「训练」").arg(strList);
+    // 20261102 ZJH 固定点方式：BV 不找图、直接报一个点；形状匹配一定要找，框里没有特征就训不出来
+    if (!lstFixed.isEmpty()) *pWarn << QCoreApplication::translate("LegacyLocate", "%1 原来是固定点方式（不找图），形状匹配没有对应的方式：请重新框一块有特征的 Mark 训练").arg(lstFixed.join(QStringLiteral("、")));
+    // 20261102 ZJH 带掩模：形状匹配的参考点按训练域重心算，掩模挖掉一块重心就挪了
+    if (!lstMasked.isEmpty()) *pWarn << QCoreApplication::translate("LegacyLocate", "%1 带掩模：训练后在图上核对原点十字是不是还在原来的参考点上").arg(lstMasked.join(QStringLiteral("、")));
     return static_cast<int>(lstNames.size());   // 20261102 ZJH 交回换了几个
 }
 

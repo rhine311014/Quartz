@@ -13,11 +13,11 @@
 //   ② 写失败也置停止位（主站应答超时不等于没送到，评审 A-I3）；每次置停止位的结果如实进报错（评审 A-I4 / B-I1）。
 // 停止旗停得住执行机构（靠停止位）；最近一次置停止位失败时驱动自述如实改报「停不住」，下一次置成功或走到位后恢复。
 // 等待按片睡（至多 50 ms 一片、不越过截止），片间看停止旗（评审 A-M3）。运动命令不重发；读当前 = 一次读完输入块、解实际位置。
-// 只认 align::IBvWordIo（01 不含 04）；主站 / 从站通道都能跑，接通道的适配器在组合根
+// 只认 vision::IWordIo（01 不含 04）；主站 / 从站通道都能跑，接通道的适配器在组合根
 // ============================================================================
 #include "AsmCyclicMap.h"   // 映射与设置
 #include "AsmMotion.h"      // IAsmAxisDrive
-#include "IBvWordIo.h"      // 字读写
+#include "IWordIo.h"      // 字读写
 #include <atomic>           // 最近一次置停止位的结果
 
 namespace quartz::assembly {
@@ -26,7 +26,7 @@ namespace quartz::assembly {
 class AsmCyclicMotion : public IAsmAxisDrive {
 public:
     // 20261014 ZJH pIo 借用（组合根保证活得比本对象久）；def 是方案里的设置（组合根已校验）；nAxes 实轴根数（3 或 4）；nPollMs 轮询周期
-    AsmCyclicMotion(align::IBvWordIo* pIo, const AsmCyclicDef& def, int nAxes, int nPollMs);
+    AsmCyclicMotion(vision::IWordIo* pIo, const AsmCyclicDef& def, int nAxes, int nPollMs);
 
     int axisCount() const override { return m_nAxes; }   // 20261014 ZJH 实轴根数
     bool moveAxes(const align::AxisVec& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;  // 20261031 ZJH 下发实轴目标并等到位（序号握手，不重发）
@@ -60,7 +60,7 @@ private:
     // 20261014 ZJH 隔一个轮询周期：按片睡（≤ 50 ms 一片、不越过截止）；被停返回假
     bool waitPoll(qint64 nDeadlineMs, const std::atomic_bool* pStop) const;
 
-    align::IBvWordIo* m_pIo;                    // 20261014 ZJH 字读写（借用）
+    vision::IWordIo* m_pIo;                    // 20261014 ZJH 字读写（借用）
     AsmCyclicDef      m_def;                    // 20261014 ZJH 设置
     int               m_nAxes;                  // 20261014 ZJH 实轴根数（3 或 4）
     int               m_nPollMs;                // 20261014 ZJH 轮询周期（ms）

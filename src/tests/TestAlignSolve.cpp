@@ -8,10 +8,8 @@
 #include "AlignAngle.h"
 #include "AlignOutput.h"
 #include "AlignSolve.h"
-#include "BvNumeric.h"
 #include <cmath>    // std::fabs
 #include <cstddef>  // std::size_t
-#include <cstdint>  // std::int32_t
 #include <vector>   // std::vector
 
 using namespace quartz::align;
@@ -461,7 +459,7 @@ TEST_CASE("S-SOL-03 垂直模式：目标角 10° → 模式 0 得 −80°、1 �
     CHECK(selectSolveBranch(AlignLayout{3, false}, param) == SolveBranch::Optimize);
 }
 
-TEST_CASE("S-OUT-03 TestAlignChain：01 §1.3.3 贯穿例四步——求解 → 输出 → 整数化（10⁴/10⁴/10⁵ 与 10³/10³/10³）") {
+TEST_CASE("S-OUT-03 TestAlignChain：01 §1.3.3 贯穿例——求解 → 输出（20261102 ZJH 整数化一步随 BvNumeric 删了）") {
     // 20261005 ZJH 第 1 步：求解（02 §2.7.9）
     AlignSolveResult result;  // 20261005 ZJH 求解结果
     REQUIRE(solveAlign(sampleObjects(), sampleTargets(), AlignLayout{2, false}, AlignSolveParam{}, PlatformType::XYD, false,
@@ -488,39 +486,8 @@ TEST_CASE("S-OUT-03 TestAlignChain：01 §1.3.3 贯穿例四步——求解 → 
     ALIGN_CHECK_NEAR(out.axisAbsolute.dX, 100.560383, 1e-6);
     ALIGN_CHECK_NEAR(out.axisAbsolute.dY, 49.995783, 1e-6);
     ALIGN_CHECK_NEAR(out.axisAbsolute.dD, -2.296628, 1e-6);
-    // 20261005 ZJH 第 3 步：整数化（05 §6.2，round half away from zero）
-    std::int32_t nX = 0;  // 20261005 ZJH X 整数
-    std::int32_t nY = 0;  // 20261005 ZJH Y 整数
-    std::int32_t nD = 0;  // 20261005 ZJH D 整数
-    // 20261005 ZJH 结构缺省倍率 10⁴/10⁴/10⁵：绝对目标 (1005604, 499958, −229663)
-    REQUIRE(bvPackDouble(out.axisAbsolute.dX, 4, &nX) == AlignStatus::Ok);
-    REQUIRE(bvPackDouble(out.axisAbsolute.dY, 4, &nY) == AlignStatus::Ok);
-    REQUIRE(bvPackDouble(out.axisAbsolute.dD, 5, &nD) == AlignStatus::Ok);
-    CHECK(nX == 1005604);
-    CHECK(nY == 499958);
-    CHECK(nD == -229663);
-    // 20261005 ZJH FACO 回的相对量 (5604, −42, −229663)
-    REQUIRE(bvPackDouble(out.posePlatformMotion.dX, 4, &nX) == AlignStatus::Ok);
-    REQUIRE(bvPackDouble(out.posePlatformMotion.dY, 4, &nY) == AlignStatus::Ok);
-    REQUIRE(bvPackDouble(out.posePlatformMotion.dDeg, 5, &nD) == AlignStatus::Ok);
-    CHECK(nX == 5604);
-    CHECK(nY == -42);
-    CHECK(nD == -229663);
-    // 20261005 ZJH 现场实际生效的 10³/10³/10³（C-11）：绝对 (100560, 49996, −2297)、相对 (560, −4, −2297)
-    REQUIRE(bvPackDouble(out.axisAbsolute.dX, 3, &nX) == AlignStatus::Ok);
-    REQUIRE(bvPackDouble(out.axisAbsolute.dY, 3, &nY) == AlignStatus::Ok);
-    REQUIRE(bvPackDouble(out.axisAbsolute.dD, 3, &nD) == AlignStatus::Ok);
-    CHECK(nX == 100560);
-    CHECK(nY == 49996);
-    CHECK(nD == -2297);
-    REQUIRE(bvPackDouble(out.posePlatformMotion.dX, 3, &nX) == AlignStatus::Ok);
-    REQUIRE(bvPackDouble(out.posePlatformMotion.dY, 3, &nY) == AlignStatus::Ok);
-    REQUIRE(bvPackDouble(out.posePlatformMotion.dDeg, 3, &nD) == AlignStatus::Ok);
-    CHECK(nX == 560);
-    CHECK(nY == -4);
-    CHECK(nD == -2297);
-    // 20261005 ZJH 第 4 步（写哪个寄存器归协议层 P1-2）：FAAL 经 MMVA 写的是第 2 步的绝对目标，FACO 写的是第 3 步的相对量；
-    // 这里核对两者口径的关系：绝对目标 − a0 = 相对量（直接驱动、无反向时恒成立）
+    // 20261102 ZJH 第 3 刀 P3：原第 3 步 PLC 整数化（BV 倍率）随 BvNumeric 删了。
+    // 20261005 ZJH 核对绝对目标与相对量口径的关系：绝对目标 − a0 = 相对量（直接驱动、无反向时恒成立）
     ALIGN_CHECK_NEAR(out.axisAbsolute.dX - ctx.axisBase.dX, out.posePlatformMotion.dX, 1e-12);
     ALIGN_CHECK_NEAR(out.axisAbsolute.dY - ctx.axisBase.dY, out.posePlatformMotion.dY, 1e-12);
     ALIGN_CHECK_NEAR(out.axisAbsolute.dD - ctx.axisBase.dD, out.posePlatformMotion.dDeg, 1e-12);

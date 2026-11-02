@@ -481,7 +481,6 @@ const QVector<BaseFollowSpec>& baseProducerSpecs() {
         {QStringLiteral("ShapeMatch"), QString(), {}},        // 20261101 ZJH 找到就发（第 1 个 / 第一个有料穴的位姿）
         {QStringLiteral("NccMatch"), QString(), {}},          // 20261101 ZJH 同上
         {QStringLiteral("DeformableMatch"), QString(), {}},   // 20261101 ZJH 同上（位姿有效才发）
-        {QStringLiteral("BvRoughLocate"), QString(), {}},     // 20261101 ZJH 全部位姿建成才发第 1 个
         {QStringLiteral("Fixture"), QString(), {}},           // 20261101 ZJH 来源量到、且设过基准才发
         {QStringLiteral("FindCorner"), QStringLiteral("emitBase"), {QStringLiteral("true")}},   // 20261101 ZJH 只在开了「输出基准」时发
     };

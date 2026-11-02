@@ -41,7 +41,7 @@ struct AsmPosition {
     // 20261026 ZJH P2-g3（裁定 P2g-8）：看哪个 Mark（方案级：进位置表与审计，不随配方）。空 = 按相机（界面显示「按相机」）；
     // 生产格子标题有它就写它。JSON 键 lookAt，空不写
     QString      strLookAt;
-    // 20261027 ZJH A2-a2b（设计 docs/superpowers/specs/2026-10-27-quartz-a2-ai-corner-design.md 裁定 A2-2 / A2-3）：定位方式——空 = Mark 模板（BV 粗定位，缺省）；corner = 找顶点（两边求交，
+    // 20261027 ZJH A2-a2b（设计 docs/superpowers/specs/2026-10-27-quartz-a2-ai-corner-design.md 裁定 A2-2 / A2-3）：定位方式——空 = Mark 模板（缺省；20261102 ZJH 第 3 刀起是形状匹配，原 BV 粗定位）；corner = 找顶点（两边求交，
     // 角点 + 边 1 朝向当点特征）。方案级（位置工位的定位节点是流程结构）。JSON 键 locator，只在找顶点时写
     QString      strLocator;
 };
@@ -183,7 +183,8 @@ struct AssemblyDef {
     int                    nVersion = 1;                               // 格式版本
     QString                strTemplate = kAsmTemplateGuide;            // 工艺模板（20261013 ZJH Q9c-T2 三种：guidePlace / place / pick）
     // 20261102 ZJH 第 2 刀 P2（U1：品种并进配方）：品种表与当前品种只读不改——原样往返（老方案逐字不变）、迁移引擎变量时认「当前品种」那份、
-    // 位置端口照旧随请求下发 nProduct（BV 节点按它取模板，第 3 刀随 BV 一起删）；界面不再露、运行中不再切
+    // 触发中枢拿 PLC 命令里的品种号与它比（不一致拒）；界面不再露、运行中不再切。
+    // 20261102 ZJH 第 3 刀 P3（删 BV）：位置端口不再随拍照请求下发品种号（原给 BV 粗定位节点按品种取模板，随 BV 删了）
     QStringList            lstProducts{QStringLiteral("品种1")};        // 品种表   // i18n: skip（缺省品种名是数据）
     int                    nProduct = 0;                               // 当前品种下标
     QVector<AsmPosition>   vecPositions;                               // 拍照位置表

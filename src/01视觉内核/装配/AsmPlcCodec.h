@@ -1,6 +1,7 @@
 #pragma once
 // 20261010 ZJH Q1-6 PLC 通用映射的地址表与数值编解码（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §5.5）。
-// 长度 mm、角度度（D8），× 1000 成 32 位有符号整数、四舍五入远离零、低字在前。不复用 BV 的 PlcWordCodec：BV 兼容模式有自己的口径
+// 长度 mm、角度度（D8），× 1000 成 32 位有符号整数、四舍五入远离零、低字在前。
+// 20261102 ZJH 第 3 刀 P3：装配工位与 PLC 之间的数值编码只此一份，地址表与口径都以这里为准
 #include "AlignTypes.h"   // align::Axis3、Pose
 #include <QString>
 #include <QVector>

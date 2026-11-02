@@ -1,9 +1,6 @@
-// 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：位置端口的生产实现（接口说明见 AssemblerPositionPort.h 文件头）。
+// 20261006 ZJH 位置端口的生产实现（接口说明见 AssemblerPositionPort.h 文件头）。
 #include "AssemblerPositionPort.h"
 #include "LegacyLocate.h"   // 20261102 ZJH 第 3 刀 P1 vision::kShapeMatchType：形状匹配 Mark 的读法
-#include "BvImageTransferModel.h"   // 20261007 ZJH P2 收口 M4：bv::transferFromParams / transferredSize（与插件同一个图幅判定）
-#include "AlignEngineTypes.h"      // 20261006 ZJH P2-2a 评审 m3 align::alignAuxMaskText：报错点名要哪些辅助点
-#include "BvLink.h"                // align::kBvMaxWaitSliceMs：任何一次阻塞等待的分片上限
 #include "AcqSequence.h"           // 20261014 ZJH Q10c-T3 序列的通道与动作
 #include "CheckItem.h"             // 20261011 ZJH Q2a-T9 abi::kFieldOk：核卡槽的判定
 #include "Clock.h"                 // foundation::nowUs：单调时钟
@@ -15,16 +12,12 @@
 #include "StationRunner.h"         // requestRun / fireTrigger / abortRequest
 #include <QCoreApplication>        // QCoreApplication::translate：报错在产生处翻译
 #include <QElapsedTimer>           // 控制锁分片重试的计时
-#include <QJsonDocument>           // 20261006 ZJH P1-7 hasProductTemplate 读定位节点的品种模板
-#include <QJsonObject>             // 20261006 ZJH 同上
 #include <QSet>                    // 请求号集合
 #include <QThread>                 // 20261014 ZJH Q10a 评审 A-I3 / A-S1：等同步线上的帧到齐、等线复位
 #include <QWaitCondition>          // 等回复
-#include <algorithm>               // std::max / std::min / std::clamp
+#include <algorithm>               // std::max / std::min
 #include <cmath>                   // std::isfinite / std::lround
 #include <optional>                // 截断原因
-#include <tuple>                   // 20261006 ZJH std::tuple_size_v：辅助点个数
-#include <utility>                 // 20261007 ZJH P2-4b std::swap：没拍过时 90° / 270° 宽高互换
 
 namespace quartz::app {
 
@@ -35,14 +28,9 @@ QString alignAngleKeyFor(const align::PosRequest& rq, const AlignPortKeys& keys)
 
 namespace {
 
-constexpr int kSliceMs = align::kBvMaxWaitSliceMs;   // 20261006 ZJH 分片上限 50 ms（S-RT-02：每片之间看停止标志）
+// 20261006 ZJH 任何一次阻塞等待的分片上限 50 ms（每片之间看停止标志）。20261102 ZJH 原取自已删除的 BvLink.h（kBvMaxWaitSliceMs），同值写在这里
+constexpr int kSliceMs = 50;
 constexpr const char* kLogTag = "AlignPort";          // 20261006 ZJH 日志模块名
-constexpr int kPortAuxCount = static_cast<int>(std::tuple_size_v<decltype(align::PosResult::arrAux)>);   // 20261006 ZJH 辅助点个数（BV 4 个）
-
-// 20261006 ZJH 相机参数键与基准表键的拼法：「相机名/参数键」（两个名字里都不会有斜杠以外的歧义：相机名是方案里的键）
-QString baselineKey(const QString& strCamera, const QString& strKey) {
-    return strCamera + QLatin1Char('/') + strKey;   // 20261006 ZJH 返回组合键
-}
 
 // 20261006 ZJH 写错误（可空出参）
 void setErr(QString* pErr, const QString& strMsg) {
@@ -52,61 +40,7 @@ void setErr(QString* pErr, const QString& strMsg) {
     }
 }
 
-// 20261006 ZJH P1-5b 节点类型声明了这个参数键没有（规格表从装配器的注册表取，注册表自带锁；读锁里调，装配器在）
-bool nodeDeclaresParam(const SolutionAssembler* pAsm, const QString& strNodeType, const QString& strKey) {
-    // 20261006 ZJH 没有装配器：当作不认（防御，门开着时不会出现）
-    if (pAsm == nullptr) {
-        return false;  // 20261031 ZJH 不认
-    }
-    // 20261006 ZJH 逐个规格找键
-    for (const abi::ParamSpec& spec : pAsm->registry().paramSpecs(strNodeType)) {
-        if (spec.strKey == strKey) {  // 20261031 ZJH 键名对上
-            return true;   // 20261006 ZJH 声明了
-        }
-    }
-    return false;   // 20261006 ZJH 没声明
-}
-
 }  // namespace
-
-// ============================================================================
-// 20261006 ZJH 输出键：辅助点 k 的键（评审 F1）
-// ============================================================================
-
-QString AlignPortKeys::auxX(int k) const {
-    // 20261006 ZJH 按下标取（enum 没有，四个固定字段）；越界 = 不用
-    switch (k) {
-        case 0: return strAux0X;   // 20261006 ZJH 辅助点 0
-        case 1: return strAux1X;   // 20261006 ZJH 辅助点 1
-        case 2: return strAux2X;   // 20261006 ZJH 辅助点 2
-        case 3: return strAux3X;   // 20261006 ZJH 辅助点 3
-        default: return QString();  // 20261006 ZJH 越界（int 的 switch，不是 enum class）
-    }
-}
-
-// 20261031 ZJH 辅助点 k 的 y 键，越界给空串
-QString AlignPortKeys::auxY(int k) const {
-    // 20261006 ZJH 同上
-    switch (k) {
-        case 0: return strAux0Y;   // 20261006 ZJH 辅助点 0
-        case 1: return strAux1Y;   // 20261006 ZJH 辅助点 1
-        case 2: return strAux2Y;   // 20261006 ZJH 辅助点 2
-        case 3: return strAux3Y;   // 20261006 ZJH 辅助点 3
-        default: return QString();  // 20261006 ZJH 越界
-    }
-}
-
-// 20261031 ZJH 辅助点 k 的角度键，越界给空串
-QString AlignPortKeys::auxAngle(int k) const {
-    // 20261006 ZJH 同上
-    switch (k) {
-        case 0: return strAux0Angle;   // 20261006 ZJH 辅助点 0
-        case 1: return strAux1Angle;   // 20261006 ZJH 辅助点 1
-        case 2: return strAux2Angle;   // 20261006 ZJH 辅助点 2
-        case 3: return strAux3Angle;   // 20261006 ZJH 辅助点 3
-        default: return QString();     // 20261006 ZJH 越界
-    }
-}
 
 // ============================================================================
 // 20261006 ZJH 共享等待状态与工位组
@@ -153,12 +87,12 @@ AssemblerPositionPort::AssemblerPositionPort(const AlignPortOptions& opts) : m_o
 
 // 20261031 ZJH 析构：关门，中止还在途的请求
 AssemblerPositionPort::~AssemblerPositionPort() {
-    close();   // 20261006 ZJH 析构前关门：还有在途请求就中止（正常情况下拥有者已先停了引擎，这里什么都不剩）
+    close();   // 20261006 ZJH 析构前关门：还有在途请求就中止（正常情况下拥有者已先停了装配工位，这里什么都不剩）
 }
 
 // 20261014 ZJH Q10c-T3 装配好的采集序列（控制线程）
 void AssemblerPositionPort::setAcqSequences(const QMap<QString, AcqRunInput>& mapSeq) {
-    QMutexLocker lock(&m_mutexAcq);   // 20261014 ZJH 与引擎线程取模板互斥
+    QMutexLocker lock(&m_mutexAcq);   // 20261014 ZJH 与请求线程取模板互斥
     m_mapAcq = mapSeq;                // 20261031 ZJH 换上新的序列表
 }
 
@@ -170,7 +104,7 @@ QStringList AssemblerPositionPort::acqSequenceNames() const {
 
 // 20261031 ZJH 换端口选项
 void AssemblerPositionPort::setOptions(const AlignPortOptions& opts) {
-    QMutexLocker lock(&m_mutexOpts);   // 20261006 ZJH 与引擎线程读选项互斥
+    QMutexLocker lock(&m_mutexOpts);   // 20261006 ZJH 与请求线程读选项互斥
     m_opts = opts;                     // 20261006 ZJH 换上
 }
 
@@ -178,18 +112,6 @@ void AssemblerPositionPort::setOptions(const AlignPortOptions& opts) {
 AlignPortOptions AssemblerPositionPort::options() const {
     QMutexLocker lock(&m_mutexOpts);   // 20261006 ZJH 拷一份出去（键是 QString，拷贝便宜）
     return m_opts;                     // 20261006 ZJH 返回副本
-}
-
-// 20261031 ZJH 换位置工位到定位节点的登记表
-void AssemblerPositionPort::setStationMarkNodes(const QHash<QString, QStringList>& mapMarkNodes) {
-    QMutexLocker lock(&m_mutexOpts);   // 20261006 ZJH 与引擎线程读登记表互斥
-    m_mapMarkNodes = mapMarkNodes;     // 20261006 ZJH 换上
-}
-
-// 20261031 ZJH 取一份当前登记表
-QHash<QString, QStringList> AssemblerPositionPort::stationMarkNodes() const {
-    QMutexLocker lock(&m_mutexOpts);   // 20261006 ZJH 拷一份出去
-    return m_mapMarkNodes;             // 20261006 ZJH 返回副本
 }
 
 // 20261031 ZJH 分片限时拿门的写锁，拿不到返回假
@@ -206,7 +128,7 @@ bool AssemblerPositionPort::lockWriteBounded(int nMaxMs) {
     return true;   // 20261006 ZJH 拿到写锁（调用方负责 unlock）
 }
 
-// 20261031 ZJH 开门：记下装配器，之后引擎的请求才会真的发到工位上
+// 20261031 ZJH 开门：记下装配器，之后的请求才会真的发到工位上
 void AssemblerPositionPort::open(SolutionAssembler* pAssembler) {
     // 20261006 ZJH 评审 F1：端口作废过（上次关门有读者没退出，读锁可能永远不放）：不再开门，之后的请求一律失败（需重启程序）
     if (m_bPoisoned.load()) {
@@ -214,7 +136,7 @@ void AssemblerPositionPort::open(SolutionAssembler* pAssembler) {
         QZ_LOGE(kLogTag, QStringLiteral("位置端口已作废（上次关门时有读者没退出），不再开门，需重启程序"));
         return;  // 20261031 ZJH 不开门
     }
-    // 20261006 ZJH 写锁：正常此刻没有读者（门关着、引擎没起）；分片有上限，拿不到就作废端口，不把主线程拖死
+    // 20261006 ZJH 写锁：正常此刻没有读者（门关着、装配工位没起）；分片有上限，拿不到就作废端口，不把主线程拖死
     if (!lockWriteBounded(options().nCloseWaitMs)) {
         m_bPoisoned.store(true);   // 20261006 ZJH 作废
         // 20261031 ZJH 留痕：拿不到写锁，端口作废
@@ -223,6 +145,13 @@ void AssemblerPositionPort::open(SolutionAssembler* pAssembler) {
     }
     m_pAssembler = pAssembler;      // 20261006 ZJH 记下装配器
     m_bOpen = (pAssembler != nullptr);   // 20261006 ZJH 有装配器才算开门
+    // 20261102 ZJH 图幅缓存清空：每次开门前装配器都重装过（关门 → 拆工位、重建相机 → 开门），换了相机 / 改了 ROI 宽高的话上一轮记的图幅就是错的，
+    // 标定拿它算会静默偏掉。原来由 BV 对位接线的 resetBaselines 顺手清，删 BV 后没人清了。在写锁里清：此刻没有拍照在跑，
+    // 不会有上一轮的回复在清完之后又把旧图幅写回来；清完 imageSize 先问相机，下一拍再按新帧记
+    {
+        QMutexLocker lock(&m_mutexSize);   // 20261102 ZJH 护图幅缓存
+        m_mapSize.clear();                  // 20261102 ZJH 清空
+    }
     m_gate.unlock();                // 20261006 ZJH 放锁
     m_bClosing.store(false);        // 20261006 ZJH 不在关门
 }
@@ -241,7 +170,7 @@ void AssemblerPositionPort::beginClose() {
         it.value()->abortRequest(it.key());   // 20261006 ZJH 中止这一个
         m_nAborted.fetch_add(1);              // 20261006 ZJH 诊断计数
     }
-    // 20261006 ZJH 确实中止了请求：记一笔（现场查「对位指令为什么回了失败」时能对上重装 / 停止的时刻）
+    // 20261006 ZJH 确实中止了请求：记一笔（现场查「拍照为什么失败」时能对上重装 / 停止的时刻）
     if (!mapInflight.isEmpty()) {
         // 20261031 ZJH 留痕：中止了几个在途请求
         QZ_LOGI(kLogTag, QStringLiteral("关门前中止了 %1 个在途的位置请求").arg(mapInflight.size()));
@@ -261,7 +190,7 @@ void AssemblerPositionPort::close() {
     if (!lockWriteBounded(options().nCloseWaitMs)) {
         m_bPoisoned.store(true);   // 20261006 ZJH 作废
         // 20261031 ZJH 留痕：等读者超限，端口作废
-        QZ_LOGF(kLogTag, QStringLiteral("位置端口关门时 %1 ms 内仍有读者没退出（卡在相机调用里或对位引擎线程被强制终止），端口作废，需重启程序")
+        QZ_LOGF(kLogTag, QStringLiteral("位置端口关门时 %1 ms 内仍有读者没退出（卡在相机调用里或拍照线程被强制终止），端口作废，需重启程序")
                              .arg(options().nCloseWaitMs));
         return;                  // 20261031 ZJH 照样返回
     }
@@ -281,28 +210,6 @@ bool AssemblerPositionPort::isOpen() const {
     const bool bOpen = m_bOpen;       // 20261006 ZJH 读
     m_gate.unlock();                  // 20261006 ZJH 放锁
     return bOpen && !m_bClosing.load();   // 20261006 ZJH 开着且不在关
-}
-
-// 20261031 ZJH 重装之后清掉记下的曝光增益基准与图像尺寸缓存
-void AssemblerPositionPort::resetBaselines() {
-    {
-        QMutexLocker lock(&m_mutexBaseline);   // 20261006 ZJH 护基准表
-        m_mapBaseline.clear();                 // 20261006 ZJH 相机整批重建、回到方案值：记下的基准作废
-    }
-    // 20261006 ZJH 评审 F8：图像尺寸缓存一并作废——重装可能改了相机的 Width / Height（结构参数，必须重建相机），
-    // 不清的话分离工位的 FCNT 在目标侧重拍之前会拿旧尺寸把目标十字设在旧的图像中心
-    QMutexLocker lock(&m_mutexSize);   // 20261006 ZJH 护尺寸缓存
-    m_mapSize.clear();                 // 20261006 ZJH 清空：下一帧或相机配置重新给
-}
-
-// 20261031 ZJH 设备窗口在线改了相机参数：已记过基准的就跟着换
-void AssemblerPositionPort::noteBaselineFeature(const QString& strCamera, const QString& strKey, double dValue) {
-    QMutexLocker lock(&m_mutexBaseline);                 // 20261006 ZJH 护基准表
-    const QString strMapKey = baselineKey(strCamera, strKey);   // 20261006 ZJH 表键
-    // 20261006 ZJH 只更新已经记过的：没记过说明端口从没临时改过这台相机，相机上的就是工程师刚改的值，不用记
-    if (m_mapBaseline.contains(strMapKey)) {
-        m_mapBaseline.insert(strMapKey, dValue);         // 20261006 ZJH 「回到基准」就回到工程师改的值
-    }
 }
 
 // ============================================================================
@@ -337,56 +244,7 @@ bool AssemblerPositionPort::enterGate(const std::atomic<bool>& bStop, qint64 nDe
 // 20261006 ZJH IPositionPort
 // ============================================================================
 
-bool AssemblerPositionPort::isReady(const QString& strStation, const std::atomic<bool>& bStop, QString* pErr) {
-    const qint64 nDeadlineUs = foundation::nowUs() + static_cast<qint64>(kSliceMs) * 4 * 1000;   // 20261006 ZJH 最多等 200 ms 进门
-    // 20261006 ZJH 进不了门：正在重装、停止运行或端口作废（评审 F1：片间看引擎的停止标志）
-    if (!enterGate(bStop, nDeadlineUs)) {
-        // 20261031 ZJH 交出原因：正在重装
-        setErr(pErr, QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置工位正在重装，暂时不能拍照"));
-        return false;      // 20261031 ZJH 不能拍
-    }
-    bool bReady = false;   // 20261006 ZJH 结论
-    QString strWhy;        // 20261006 ZJH 不能拍的原因
-    // 20261006 ZJH 门关着 / 正在关：产线停着或正在重装
-    if (!m_bOpen || m_pAssembler == nullptr || m_bClosing.load()) {
-        // 20261031 ZJH 原因：门关着
-        strWhy = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "产线没在运行或位置工位正在重装");
-    } else {  // 20261031 ZJH 门开着：查工位
-        vision::StationRunner* pRunner = m_pAssembler->runner(strStation);   // 20261006 ZJH 找工位（读锁保证 build 不会同时在清容器）
-        // 20261006 ZJH 工位不在本机装配里（被改名、删掉、派给了从机）
-        if (pRunner == nullptr) {
-            // 20261031 ZJH 原因：工位不在本机装配里
-            strWhy = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置工位「%1」不在本机装配里").arg(strStation);
-        } else if (!pRunner->isRunning()) {  // 20261031 ZJH 工位没在运行
-            strWhy = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置工位「%1」没在运行").arg(strStation);   // 20261006 ZJH 工位停着
-        } else if (!vision::waitsForTrigger(pRunner->def().trigger)) {  // 20261031 ZJH 工位不等触发
-            // 20261006 ZJH 连续 / 硬触发工位：「请求之后的第一帧」无从谈起（QZ-24：对位工位一律配软触发）
-            strWhy = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置工位「%1」是 %2 触发，对位只支持软触发 / IO 触发").arg(strStation, QLatin1String(vision::triggerModeName(pRunner->def().trigger)));
-        } else if (vision::stationTriggerCameras(pRunner->def()).size() > 1) {  // 20261031 ZJH 多相机工位
-            // 20261026 ZJH P2-c1 评审 I1：多相机工位（一次触发凑齐几台的帧才跑）——对位位置一次只拍一台相机，按第一台戳它永远凑不齐
-            strWhy = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置工位「%1」配了 %2 台相机：对位位置一次只拍一台相机（在设备窗口的工位表里去掉多余的）")
-                         .arg(strStation).arg(vision::stationTriggerCameras(pRunner->def()).size());
-        } else {  // 20261031 ZJH 都合格
-            bReady = true;                                       // 20261006 ZJH 先按能拍算
-            const QString strCam = triggerCameraOf(pRunner);     // 20261006 ZJH 触发相机
-            bool bPreview = false;                               // 20261006 ZJH 在不在预览
-            // 20261006 ZJH 相机被设备窗口预览占着：检测取流已摘下，请求只会白白超时（锁忙问不到就先当能拍，触发时再说）
-            if (!strCam.isEmpty() && m_pAssembler->isPreviewingTimed(strCam, kSliceMs, &bPreview) && bPreview) {
-                bReady = false;  // 20261031 ZJH 在预览就不能拍
-                // 20261031 ZJH 原因：点名工位与在预览的相机
-                strWhy = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置工位「%1」的相机 %2 正在预览").arg(strStation, strCam);
-            }
-        }
-    }
-    m_gate.unlock();   // 20261006 ZJH 出门
-    // 20261006 ZJH 不能拍：写原因
-    if (!bReady) {
-        setErr(pErr, strWhy);  // 20261031 ZJH 交出原因
-    }
-    return bReady;   // 20261006 ZJH 返回结论
-}
-
-// 20261031 ZJH 一拍：按请求让各位置工位拍照、跑流程并取回定位节点原值，要丢帧的先跑一遍丢帧遍
+// 20261031 ZJH 一拍：按请求让各位置工位拍照、跑流程并取回定位节点原值
 bool AssemblerPositionPort::snapAndSearch(const QVector<align::PosRequest>& vecReq, QVector<align::PosResult>* pOut, const std::atomic<bool>& bStop,
                                           int nTimeoutMs, QString* pErr) {
     // 20261006 ZJH 结果与请求同序、一一对应：先全部填成「端口拒绝」，下面逐个改
@@ -399,7 +257,7 @@ bool AssemblerPositionPort::snapAndSearch(const QVector<align::PosRequest>& vecR
     if (vecReq.isEmpty()) {
         return true;  // 20261031 ZJH 没有要拍的也算成功
     }
-    const int nWaitMs = std::max(1, nTimeoutMs);   // 20261006 ZJH 等帧上限（≤0 当 1 ms，不拿 0 当「用工位缺省」：引擎给的就是 BV 口径）
+    const int nWaitMs = std::max(1, nTimeoutMs);   // 20261006 ZJH 等帧上限（≤0 当 1 ms，不拿 0 当「用工位缺省」：调用方给的就是要的上限）
     const qint64 nGateDeadlineUs = foundation::nowUs() + static_cast<qint64>(nWaitMs) * 1000;   // 20261006 ZJH 进门最多等到等帧上限
     // 20261006 ZJH 全部记成同一结局的小工具
     const auto fnAll = [pOut](align::PosSnapStatus e, const QString& s) {
@@ -424,40 +282,17 @@ bool AssemblerPositionPort::snapAndSearch(const QVector<align::PosRequest>& vecR
         fnAll(align::PosSnapStatus::Aborted, strWhy);  // 20261031 ZJH 全部按中止记
         setErr(pErr, strWhy);   // 20261031 ZJH 交出原因
     } else {                    // 20261031 ZJH 门开着：发请求
-        QVector<int> vecDrop;   // 20261006 ZJH 要先丢一帧的位置（QZ-23：刚切过曝光）
-        QVector<int> vecAll;    // 20261006 ZJH 全部位置
-        for (int i = 0; i < static_cast<int>(vecReq.size()); ++i) {  // 20261031 ZJH 逐个请求位置
-            vecAll << i;                                        // 20261006 ZJH 正式一遍拍全部
-            // 20261006 ZJH 引擎要求先丢一帧
-            if (vecReq[i].bDropFirstFrame) {
-                vecDrop << i;  // 20261031 ZJH 记进丢帧遍
-            }
-        }
-        bool bDropOk = true;   // 20261006 ZJH 丢帧遍拿到帧了
-        // 20261006 ZJH 丢帧遍：跑一轮、结果不要（BV 切曝光不冻结相机，切后首帧可能仍是旧曝光，X-65）；取图失败照实报
-        if (!vecDrop.isEmpty()) {
-            bDropOk = runPass(vecReq, vecDrop, false, pOut, bStop, nWaitMs, pErr);  // 20261031 ZJH 丢帧遍：结果不要
-        }
-        // 20261006 ZJH ② 正式一遍
-        if (bDropOk) {
-            bAllOk = runPass(vecReq, vecAll, true, pOut, bStop, nWaitMs, pErr);  // 20261031 ZJH 正式一遍：结果要
-        } else {  // 20261031 ZJH 丢帧遍没拿到帧
-            // 20261006 ZJH 丢帧遍就没拿到帧：正式一遍不拍了。丢帧遍之外的位置还停在初值，改记「中止」并说明，免得看着像被端口拒绝
-            for (int i : vecAll) {
-                if (!vecDrop.contains(i)) {  // 20261031 ZJH 丢帧遍之外的位置
-                    (*pOut)[i].eSnap = align::PosSnapStatus::Aborted;                      // 20261006 ZJH 没拍
-                    (*pOut)[i].strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "同一次采图里先丢帧的位置没拿到帧，这一位置没有拍");   // 20261006 ZJH 原因
-                }
-            }
-        }
+        // 20261006 ZJH ② 起跑一遍全部位置。20261102 ZJH 删 BV：原来按请求先跑一遍「丢帧遍」（BV 切曝光后首帧可能仍是旧曝光），切曝光随引擎删了
+        bAllOk = runPass(vecReq, pOut, bStop, nWaitMs, pErr);
     }
     m_gate.unlock();   // 20261006 ZJH 出门：此后关门的一方才能拿到写锁
     return bAllOk;     // 20261006 ZJH 真 ⇔ 每个位置都拿到帧并跑完
 }
 
 // 20261031 ZJH 跑一遍：归组预检、上膛、按相机戳、等回复、映射结果，全部位置拿到帧返回真
-bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, const QVector<int>& vecIdx, bool bKeepResult,
-                                    QVector<align::PosResult>* pOut, const std::atomic<bool>& bStop, int nTimeoutMs, QString* pErr) {
+bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, QVector<align::PosResult>* pOut, const std::atomic<bool>& bStop,
+                                    int nTimeoutMs, QString* pErr) {
+    const int nReq = static_cast<int>(vecReq.size());   // 20261102 ZJH 请求个数（逐个位置下标 0..nReq−1）
     const AlignPortOptions opts = options();   // 20261006 ZJH 这一遍用的选项（拷一份）
     SolutionAssembler* pAsm = m_pAssembler;    // 20261006 ZJH 读锁里有效
     // 20261006 ZJH 一个位置失败的小工具
@@ -472,7 +307,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
     QHash<QString, int> mapGroupOf;  // 20261006 ZJH 工位名 → 组下标
     QVector<int> vecFailedIdx;       // 20261006 ZJH 预检就失败的位置
     // 20261031 ZJH 逐个位置预检并归进它工位的组
-    for (int i : vecIdx) {
+    for (int i = 0; i < nReq; ++i) {
         const align::PosRequest& rq = vecReq[i];   // 20261006 ZJH 这个位置的请求
         // 20261006 ZJH 位置没映射工位
         if (rq.strStation.isEmpty()) {
@@ -512,34 +347,19 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             vecFailedIdx << i;               // 20261031 ZJH 这个位置不发请求
             continue;
         }
-        // 20261006 ZJH 工位没在跑（BV 3000 相机未在采集）
+        // 20261006 ZJH 工位没在跑（相机未在采集）
         if (!pRunner->isRunning()) {
             // 20261031 ZJH 拒：工位没在运行
             fnFail(i, align::PosSnapStatus::NotReady, QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置 %1 的工位「%2」没在运行").arg(rq.nPosition).arg(rq.strStation));
             vecFailedIdx << i;               // 20261031 ZJH 这个位置不发请求
             continue;
         }
-        QVector<align::PosOverride> vecOv;   // 20261006 ZJH 这个位置要下发的临时参数
-        QString strOvErr;                    // 20261006 ZJH 下发不了的原因
-        // 20261006 ZJH 候补区间 / Gamma 需要下发而节点不支持：拒（不静默忽略——那会让搜索结果悄悄变成「只用模板 0」）
-        if (!buildOverrides(rq, pNode->strType, &vecOv, &strOvErr)) {
-            fnFail(i, align::PosSnapStatus::Rejected, strOvErr);  // 20261031 ZJH 拒：原因已写
-            vecFailedIdx << i;  // 20261031 ZJH 这个位置不发请求
-            continue;
-        }
-        QString strAuxErr;   // 20261006 ZJH 辅助点输出不全的原因
-        // 20261006 ZJH 评审 F1：这一拍要辅助点（2v2 方式 7/8 的重构）而定位节点类型不出：拒（不拿 (0,0) 去重构、静默算错）
-        // 20261006 ZJH P2-2a 评审 m3：按这个位置的掩码核（只核要的那几个）
-        if (rq.nAuxMask != 0 && !auxOutputsDeclared(pNode->strType, rq.nAuxMask, opts.keys, &strAuxErr)) {
-            // 20261031 ZJH 拒并点名位置与节点
-            fnFail(i, align::PosSnapStatus::Rejected,
-                   QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置 %1 的定位节点「%2」：%3").arg(rq.nPosition).arg(rq.strMarkNode, strAuxErr));
-            vecFailedIdx << i;   // 20261006 ZJH 这个位置不发请求
-            continue;
-        }
-        // 20261026 ZJH P2-c1 评审 I1：多相机工位不做对位位置（同就绪检查：一次只拍一台，按第一台戳凑不齐、必超时）——拒、说清
+        // 20261006 ZJH 这个位置要下发的临时参数：调用方带来的原样下发（节点、键由 StationRunner 上膛时核）。
+        // 20261102 ZJH 删 BV：原来另拼候补区间 / 品种 / 软件 Gamma（BV 粗定位节点的参数），随 BV 删了
+        const QVector<align::PosOverride>& vecOv = rq.vecOverrides;
+        // 20261026 ZJH P2-c1 评审 I1：多相机工位不做拍照位置（一次只拍一台，按第一台戳凑不齐、必超时）——拒、说清
         if (vision::stationTriggerCameras(pRunner->def()).size() > 1) {
-            // 20261031 ZJH 拒：多相机工位不能做对位位置
+            // 20261031 ZJH 拒：多相机工位不能做拍照位置
             fnFail(i, align::PosSnapStatus::Rejected,
                    QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置工位「%1」配了 %2 台相机：对位位置一次只拍一台相机（在设备窗口的工位表里去掉多余的）")
                        .arg(rq.strStation).arg(vision::stationTriggerCameras(pRunner->def()).size()));
@@ -602,38 +422,13 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
         grp.req.bDiagnostic = grp.req.bDiagnostic || rq.bDiagnostic;   // 20261012 ZJH Q6：组里有一个位置要诊断，整组按诊断跑
         grp.vecIdx << i;   // 20261006 ZJH 这个位置归这一组
     }
-    // 20261006 ZJH P1-5b 待命：组里登记过、这一拍没请求的定位节点下发候补起点 = 待命（节点类型声明了这个键才发；BV 只跑请求的那一侧工具）
-    {
-        QHash<QString, QStringList> mapMark;   // 20261006 ZJH 登记表（拷一份，锁外用）
-        {
-            QMutexLocker lock(&m_mutexOpts);   // 20261006 ZJH 与 setStationMarkNodes 互斥
-            mapMark = m_mapMarkNodes;          // 20261006 ZJH 拷
-        }
-        // 20261031 ZJH 逐组给登记过而这一拍没请求的定位节点发待命
-        for (Group& grp : vecGroups) {
-            const QStringList lstMarks = mapMark.value(grp.strStation);   // 20261006 ZJH 这个工位登记的定位节点
-            for (const QString& strMark : lstMarks) {                     // 20261031 ZJH 逐个登记的定位节点
-                // 20261006 ZJH 这一拍请求了它：不待命
-                if (grp.req.lstCaptureNodes.contains(strMark)) {
-                    continue;
-                }
-                const vision::FlowNode* pMarkNode = grp.pRunner->def().flow.node(strMark);   // 20261006 ZJH 节点（改名 / 删了就没有）
-                // 20261006 ZJH 节点不在、或类型不认候补起点键：不发（StationRunner 上膛时会拒认不出的键，整组就拍不成了）
-                if (pMarkNode == nullptr || opts.keys.strParamCandStart.isEmpty()
-                    || !nodeDeclaresParam(pAsm, pMarkNode->strType, opts.keys.strParamCandStart)) {
-                    continue;
-                }
-                grp.req.vecOverrides.push_back(vision::RunOverride{strMark, opts.keys.strParamCandStart, kAlignPortCandIdle});   // 20261006 ZJH 待命
-            }
-        }
-    }
     // 20261006 ZJH 预览占着相机的组：检测取流已摘下，戳了也收不到（锁忙问不到先不判，触发那一步还会拦）
     for (Group& grp : vecGroups) {
         bool bPreview = false;   // 20261006 ZJH 在不在预览
         // 20261031 ZJH 在预览的相机：检测取流已摘下，这一组按没在采集失败
         if (!grp.strCamera.isEmpty() && pAsm->isPreviewingTimed(grp.strCamera, kSliceMs, &bPreview) && bPreview) {
             grp.bFailed = true;                                   // 20261006 ZJH 这一组失败
-            grp.eFail = align::PosSnapStatus::NotReady;           // 20261006 ZJH BV 3000
+            grp.eFail = align::PosSnapStatus::NotReady;           // 20261006 ZJH 没在采集
             // 20261031 ZJH 原因：点名在预览的相机
             grp.strFailErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "相机 %1 正在预览（检测取流已摘下）").arg(grp.strCamera);
         }
@@ -676,10 +471,10 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
     // ------------------------------------------------------------------ ②c 采集序列（20261014 ZJH Q10c-T3，设计 §5、裁定 Q10c-R6 / R7 / R9）
     // 请求带了序列名：一拍的请求必须同一条（不同 = 这一拍全拒）；序列要已装配（组合根核过可用）；只用于软触发的相机工位（硬触发同步 / 文件来源的组拒）。
     // 每组按它第一个位置的图像名找这台相机通道里同名的 AcquireImage，没有同名的取这条通道的第一张；序列里没有这台相机的通道 = 基本拍一张（图像名空）
-    const QString strSeq = vecIdx.isEmpty() ? QString() : vecReq[vecIdx.first()].strAcqSequence;   // 20261014 ZJH 这一拍的序列名（空 = 基本）
+    const QString strSeq = vecReq.isEmpty() ? QString() : vecReq.first().strAcqSequence;   // 20261014 ZJH 这一拍的序列名（空 = 基本）
     bool bSeqMixed = false;                    // 20261014 ZJH 请求之间序列名不一致
-    for (int i : vecIdx) {                     // 20261031 ZJH 逐个请求位置
-        if (vecReq[i].strAcqSequence != strSeq) bSeqMixed = true;  // 20261031 ZJH 序列名不一致
+    for (const align::PosRequest& rqSeq : vecReq) {   // 20261031 ZJH 逐个请求位置
+        if (rqSeq.strAcqSequence != strSeq) bSeqMixed = true;  // 20261031 ZJH 序列名不一致
     }
     const bool bSeq = !strSeq.isEmpty() || bSeqMixed;   // 20261014 ZJH 走序列路径（含「序列有误、整拍拒」）
     AcqRunInput seqIn;                         // 20261014 ZJH 这一拍的执行输入（模板拷一份再填）
@@ -792,7 +587,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                 m_mapInflight.remove(nId);             // 20261031 ZJH 从在途表里去掉
             }
             grp.bFailed = true;   // 20261006 ZJH 这一组失败
-            // 20261006 ZJH 工位停了 = 没在采集（3000）；其余（正在等别人触发的帧、参数不合规格）= 采集失败（3003）
+            // 20261006 ZJH 工位停了 = 没在采集；其余（正在等别人触发的帧、参数不合规格）= 端口拒绝
             grp.eFail = grp.pRunner->isRunning() ? align::PosSnapStatus::Rejected : align::PosSnapStatus::NotReady;
             grp.strFailErr = strArmErr;  // 20261031 ZJH 上膛失败的原因
             return;                      // 20261031 ZJH 这一组不上膛
@@ -910,7 +705,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                 for (const SolutionAssembler::CameraFireResult& f : vecFire) {  // 20261031 ZJH 逐台相机的结果
                     for (int g : mapCamGroups.value(f.strCamera)) {    // 20261031 ZJH 用这台相机的组
                         if (f.bOk) vecGroups[g].nTrigUs = f.nTrigUs;   // 20261013 ZJH 被戳的时刻（出帧时延的起点）；20261014 ZJH 评审 B-I5：只记戳出去的
-                        // 20261006 ZJH 没戳出去（预览、没在取流、相机拒绝）：试也白试，按没在采集报（BV 3000）
+                        // 20261006 ZJH 没戳出去（预览、没在取流、相机拒绝）：试也白试，按没在采集报
                         if (!f.bOk) fnTriggerFail(g, align::PosSnapStatus::NotReady, f.strErr);
                     }
                 }
@@ -926,7 +721,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                 }
                 break;
             }
-            // 20261006 ZJH 锁一直被占（断线重连持锁可达数秒）：按掉线报（BV 3002）
+            // 20261006 ZJH 锁一直被占（断线重连持锁可达数秒）：按掉线报
             if (tLock.elapsed() >= std::max(kSliceMs, opts.nLockWaitMs)) {
                 // 20261031 ZJH 原因：点名相机与锁等待上限
                 const QString strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "相机 %1 的控制锁 %2 ms 内拿不到（正在重连）").arg(strCams).arg(opts.nLockWaitMs);
@@ -955,7 +750,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                 for (int g : it.value()) vecGroups[g].nTrigUs = nTrigUs;  // 20261031 ZJH 这台相机的组都记被戳时刻
                 break;
             }
-            // 20261006 ZJH 不是锁忙（预览、没在取流、相机拒绝）：试也白试，按没在采集报（BV 3000）
+            // 20261006 ZJH 不是锁忙（预览、没在取流、相机拒绝）：试也白试，按没在采集报
             if (!bBusy) {
                 eFail = align::PosSnapStatus::NotReady;  // 20261031 ZJH 按没在采集报
                 break;
@@ -967,7 +762,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                 strTrigErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "停止运行或正在重装，没有触发相机 %1").arg(strCam);
                 break;
             }
-            // 20261006 ZJH 锁一直被占（断线重连持锁可达数秒）：按掉线报（BV 3002）
+            // 20261006 ZJH 锁一直被占（断线重连持锁可达数秒）：按掉线报
             if (tLock.elapsed() >= std::max(kSliceMs, opts.nLockWaitMs)) {
                 eFail = align::PosSnapStatus::Offline;  // 20261031 ZJH 按掉线报
                 // 20261031 ZJH 原因：点名相机与锁等待上限
@@ -1029,7 +824,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                 }
                 break;
             }
-            // 20261014 ZJH 锁一直被占（断线重连持锁可达数秒）：按掉线报（BV 3002）
+            // 20261014 ZJH 锁一直被占（断线重连持锁可达数秒）：按掉线报
             if (tLock.elapsed() >= std::max(kSliceMs, opts.nLockWaitMs)) {
                 // 20261031 ZJH 原因：锁等待超限，点名设备与输出线
                 const QString strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "硬触发同步：相机的控制锁 %1 ms 内拿不到（正在重连），没有打同步脉冲（IO 设备 %2 输出 %3）")
@@ -1238,7 +1033,6 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
     }
     // ------------------------------------------------------------------ ⑥ 映射结果
     bool bAllFrames = vecFailedIdx.isEmpty();   // 20261006 ZJH 每个位置都拿到帧（预检失败的已经不算）
-    const QHash<QString, QStringList> mapMarkNodes = stationMarkNodes();   // 20261007 ZJH P2-4b 评审 M1：工位登记的定位节点（拷一份锁外用；节点没报图幅时看旋转）
     // 20261031 ZJH 逐个组把回复映射成各位置的结果
     for (const Group& grp : vecGroups) {
         const quint64 nId = grp.req.nReqId;   // 20261006 ZJH 请求号
@@ -1264,7 +1058,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                 case vision::RunOutcome::Done:                  // 20261031 ZJH 跑完了
                     break;   // 20261006 ZJH 跑完了：下面映射标量
                 case vision::RunOutcome::Timeout:               // 20261031 ZJH 等帧超时
-                    fnFail(i, align::PosSnapStatus::Timeout, rep.strErr);   // 20261006 ZJH 等帧超时（BV 3001）
+                    fnFail(i, align::PosSnapStatus::Timeout, rep.strErr);   // 20261006 ZJH 等帧超时
                     bAllFrames = false;  // 20261031 ZJH 这一遍有位置没拿到帧
                     continue;
                 case vision::RunOutcome::Aborted:  // 20261031 ZJH 工位停了或被取消
@@ -1281,8 +1075,6 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             res.eSnap = align::PosSnapStatus::Ok;      // 20261006 ZJH 拿到帧、跑完了
             res.nFrameTsUs = rep.nFrameTsUs;           // 20261006 ZJH 帧时刻
             res.nTrigUs = grp.nTrigUs;                 // 20261013 ZJH Q10a-T3 被戳的时刻（出帧时延 = 帧时刻 − 它）
-            res.nImageWidth = rep.nWidth;              // 20261006 ZJH 图像宽
-            res.nImageHeight = rep.nHeight;            // 20261006 ZJH 图像高
             // 20261012 ZJH Q6 评审 A-I3：额外回传节点的标量原样带回（定位成没成都带：拟合工具不一定跟着 Mark）
             for (const QString& strX : rq.lstExtraCapture) {
                 const QString strPrefix = strX + QLatin1Char('.');   // 20261012 ZJH 「节点.」开头的键
@@ -1291,40 +1083,11 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                     if (itS.key().startsWith(strPrefix) && !itS.value().isEmpty()) res.mapScalars.insert(itS.key(), itS.value().first());
                 }
             }
-            // 20261007 ZJH P2-4b 定位节点报了变换后的图幅（BV 粗定位节点做完位置的取图变换后的宽高）：用它——BV 交给对位库的是变换后的图幅
-            //（B:35186-35192），90° / 270° 与相机原图宽高互换；没报（别的节点类型、或这一拍没取到图）按帧的宽高
-            {
-                // 20261031 ZJH 节点报的宽（键名关掉时为空）
-                const QVariantList lstW = opts.keys.strImageWidth.isEmpty() ? QVariantList()
-                                                                            : rep.scalars.value(abi::ResultTable::keyOf(rq.strMarkNode, opts.keys.strImageWidth));   // 20261007 ZJH 节点报的宽
-                // 20261031 ZJH 节点报的高（键名关掉时为空）
-                const QVariantList lstH = opts.keys.strImageHeight.isEmpty() ? QVariantList()
-                                                                             : rep.scalars.value(abi::ResultTable::keyOf(rq.strMarkNode, opts.keys.strImageHeight));   // 20261007 ZJH 节点报的高
-                const int nNodeW = lstW.isEmpty() ? 0 : lstW.first().toInt();   // 20261007 ZJH 没报 = 0
-                const int nNodeH = lstH.isEmpty() ? 0 : lstH.first().toInt();   // 20261007 ZJH 没报 = 0
-                // 20261007 ZJH 两个都报了才用
-                if (nNodeW > 0 && nNodeH > 0) {
-                    res.nImageWidth = nNodeW;                                    // 20261007 ZJH 变换后的宽
-                    res.nImageHeight = nNodeH;                                   // 20261007 ZJH 变换后的高
-                } else if (res.nImageWidth > 0 && res.nImageHeight > 0) {        // 20261031 ZJH 节点没报但帧有宽高
-                    // 20261007 ZJH P2-4b 评审 M1：节点没报（键名关掉、别的节点类型、节点读不出图幅）——帧的宽高是相机原图的，按定位节点的旋转参数
-                    // 互换后再用、再记缓存（与 imageSize() 没拍过时同一规则：先看这一拍请求的节点，再看工位登记的定位节点）。
-                    // 修前直接拿原图宽高：90° / 270° 的位置把未互换的图幅交给引擎（FCNT 十字、FTGG / FOBG 越界检查、手动选点都跟着错）
-                    QStringList lstMarks{rq.strMarkNode};                        // 20261007 ZJH 先看请求的节点
-                    lstMarks += mapMarkNodes.value(grp.strStation);              // 20261007 ZJH 再看工位登记的
-                    if (quarterTurned(grp.pRunner->def(), lstMarks, opts.keys.strParamRotation)) {  // 20261031 ZJH 定位节点转了 90° 或 270°
-                        std::swap(res.nImageWidth, res.nImageHeight);           // 20261007 ZJH 宽高互换
-                    }
-                }
-            }
-            // 20261006 ZJH 宽高读到了：记进缓存（imageSize 用）。20261007 ZJH P2-4b 记的是上面定下的（节点报的变换后图幅优先）
-            if (res.nImageWidth > 0 && res.nImageHeight > 0) {
+            // 20261006 ZJH 帧的宽高读到了：记进缓存（imageSize 用）。20261102 ZJH 删 BV：原来优先用 BV 粗定位节点报的取图变换后图幅、
+            // 或按它的旋转参数互换宽高，随 BV 删了，只记帧的宽高
+            if (rep.nWidth > 0 && rep.nHeight > 0) {
                 QMutexLocker lock(&m_mutexSize);  // 20261031 ZJH 改缓存要加锁
-                m_mapSize.insert(grp.strStation, QSize(res.nImageWidth, res.nImageHeight));  // 20261031 ZJH 记下这个工位的图幅
-            }
-            // 20261006 ZJH 丢帧遍只要「拿到帧」这一件事
-            if (!bKeepResult) {
-                continue;
+                m_mapSize.insert(grp.strStation, QSize(rep.nWidth, rep.nHeight));  // 20261031 ZJH 记下这个工位的图幅
             }
             const QString& strNode = rq.strMarkNode;   // 20261006 ZJH 定位节点
             // 20261006 ZJH 取一个数值输出：键名空 / 缺 / 不是有限数都算没有
@@ -1354,49 +1117,12 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
             const bool bShape = pMarkDef != nullptr && pMarkDef->strType == QLatin1String(vision::kShapeMatchType);   // 20261102 ZJH 是形状匹配
             const bool bHasX = fnNum(bShape ? QStringLiteral("col") : opts.keys.strX, &dX);   // 20261006 ZJH 有 x（20261102 ZJH 形状匹配读列）
             const bool bHasY = fnNum(bShape ? QStringLiteral("row") : opts.keys.strY, &dY);   // 20261006 ZJH 有 y（20261102 ZJH 形状匹配读行）
-            double dErrNo = 0.0;                             // 20261006 ZJH BV 错误号
+            double dErrNo = 0.0;                             // 20261006 ZJH 节点的错误号
             const bool bHasErr = fnNum(opts.keys.strErr, &dErrNo);   // 20261006 ZJH 有错误号输出
             double dNodeOk = 1.0;                            // 20261006 ZJH 节点自己的判定
             const bool bHasOk = fnNum(opts.keys.strOk, &dNodeOk);    // 20261006 ZJH 有判定输出
             // 20261006 ZJH 定位成功 = 节点跑了且状态 Ok、给了主点、错误号为 0（没有这一项不看）、自己判定为真（没有这一项不看）
             res.bOk = bRan && eStatus == abi::ToolStatus::Ok && bHasX && bHasY && (!bHasErr || dErrNo == 0.0) && (!bHasOk || dNodeOk != 0.0);
-            // 20261006 ZJH 辅助点 0..3（失败时也带：BV 带回末模板的辅助点，S-SNP-06）。评审 F1：原来只映射 aux0，aux1..3 恒 (0,0)，
-            // 2v2 方式 7/8 的重构因此算错或静默退化——四个都按键名取，x / y 都给了才算有这个点；角度没给按 0
-            for (int k = 0; k < static_cast<int>(res.arrAux.size()); ++k) {
-                double dAx = 0.0;   // 20261006 ZJH 辅助点 x
-                double dAy = 0.0;   // 20261006 ZJH 辅助点 y
-                // 20261006 ZJH x / y 都有才写（只有一半按没有：不拿半个点去重构）
-                if (fnNum(opts.keys.auxX(k), &dAx) && fnNum(opts.keys.auxY(k), &dAy)) {
-                    double dAa = 0.0;                                   // 20261006 ZJH 辅助点角度
-                    if (!fnNum(opts.keys.auxAngle(k), &dAa)) dAa = 0.0;  // 20261006 ZJH 没给按 0
-                    res.arrAux[static_cast<std::size_t>(k)] = align::PosAux{dAx, dAy, dAa};   // 20261006 ZJH 写这个辅助点
-                }
-            }
-            double dCand = 0.0;   // 20261006 ZJH 成功的模板号
-            // 20261031 ZJH 成功的模板号：节点给了就钳进槽数范围，没给按区间起点
-            res.nCandidate = fnNum(opts.keys.strCandidate, &dCand) ? std::clamp(static_cast<int>(std::lround(dCand)), 0, align::kPosCandidateSlots - 1)
-                                                                   : rq.nCandStart;   // 20261006 ZJH 节点没给：按区间起点（失败时引擎本来也改记起点）
-            // 20261006 ZJH P1-7 节点的 BV 错误号原样带回（未训练 −2 / −12 / −22 = 这个品种在这个位置没有可用模板，引擎按定位工具无效记码）。
-            // 先在 double 上判范围再转整数（MSVC llround 超范围返回 0 的坑）
-            res.nToolErr = (bHasErr && std::fabs(dErrNo) < 1e6) ? static_cast<int>(std::lround(dErrNo)) : 0;
-            // 20261007 ZJH P2-4a 运行期兜底：定位成功、请求要辅助点，节点又报了这一拍实际写了哪些（auxMask）而要的没写——
-            // 这个位置按「端口拒绝」报（与发请求前「节点类型不声明」同口径，引擎记 3003），不拿没写的 (0,0) 去重构
-            double dAuxMask = 0.0;   // 20261007 ZJH 节点报的辅助点掩码
-            if (res.bOk && rq.nAuxMask != 0 && fnNum(opts.keys.strAuxMask, &dAuxMask) && std::fabs(dAuxMask) < 1e6) {   // 20261007 ZJH 成功、要辅助点、节点报了掩码
-                const int nHave = static_cast<int>(std::lround(dAuxMask));   // 20261007 ZJH 实际写了的（先在 double 上判范围再转整数）
-                // 20261007 ZJH 要的没写全：拒
-                if ((rq.nAuxMask & ~nHave) != 0) {
-                    res.bOk = false;                                // 20261007 ZJH 不算定位成功
-                    res.eSnap = align::PosSnapStatus::Rejected;     // 20261007 ZJH 端口拒绝
-                    res.strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort",   // 20261007 ZJH 原因（点名位置、节点、只出与要的）
-                                                             "位置 %1 的定位节点「%2」这一拍只出了辅助点 %3，对位方式要 %4（品种模板的工具类型 / 输出模式出不了）")
-                                     .arg(rq.nPosition).arg(strNode)
-                                     .arg(nHave == 0 ? QCoreApplication::translate("quartz::app::AssemblerPositionPort", "（无）") : align::alignAuxMaskText(nHave))
-                                     .arg(align::alignAuxMaskText(rq.nAuxMask));
-                    bAllFrames = false;                             // 20261007 ZJH 这一遍按失败收场（引擎按端口拒绝归类）
-                    continue;                                       // 20261007 ZJH 不再写主点
-                }
-            }
             // 20261006 ZJH 成功：主点、角度、分数
             if (res.bOk) {
                 res.dX = dX;   // 20261006 ZJH 主点 x
@@ -1422,8 +1148,8 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
                                  + (strNodeErr.isEmpty() ? QString() : QCoreApplication::translate("quartz::app::AssemblerPositionPort", "：") + strNodeErr);
                     break;                                                             // 20261011 ZJH 第一个就够
                 }
-            } else if (bHasErr && dErrNo != 0.0) {  // 20261031 ZJH 没找到而节点报了 BV 错误号
-                res.strErr = QStringLiteral("Err:%1").arg(static_cast<int>(std::lround(dErrNo)));   // 20261006 ZJH BV 原样的错误文本（S-TL：「Err:%d」）  // i18n: skip
+            } else if (bHasErr && dErrNo != 0.0) {  // 20261031 ZJH 没找到而节点报了错误号
+                res.strErr = QStringLiteral("Err:%1").arg(static_cast<int>(std::lround(dErrNo)));   // 20261006 ZJH 错误号原样成文「Err:%d」  // i18n: skip
             } else if (!bRan) {  // 20261031 ZJH 节点这一轮没跑
                 res.strErr = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "定位节点「%1」这一轮没有运行（被中止或上游失败）").arg(strNode);   // 20261006 ZJH 节点没跑到
             } else if (!rep.mapNodeErr.value(strNode).isEmpty()) {  // 20261031 ZJH 节点自己写了原因
@@ -1435,7 +1161,7 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
     }
     // 20261006 ZJH 有位置没拿到帧：拼一句说明（点名第一个）
     if (!bAllFrames && pErr != nullptr) {
-        for (int i : vecIdx) {                        // 20261031 ZJH 逐个这一遍请求的位置，找第一个没拿到帧的
+        for (int i = 0; i < nReq; ++i) {              // 20261031 ZJH 逐个请求的位置，找第一个没拿到帧的
             const align::PosResult& r = (*pOut)[i];   // 20261006 ZJH 结果
             if (r.eSnap != align::PosSnapStatus::Ok) {  // 20261031 ZJH 这个位置没拿到帧
                 // 20261031 ZJH 点名位置与原因
@@ -1446,262 +1172,6 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, co
     }
     foundation::LatencyProbe::markShot(foundation::LatencyProbe::Stage::PortMapped);   // 20261014 ZJH Q12a-T1 延迟探针：映射完结果、返回之前
     return bAllFrames;   // 20261006 ZJH 真 ⇔ 这一遍每个位置都拿到帧
-}
-
-// 20261031 ZJH 问定位节点的品种模板里有没有这个品种，不知道时不拦
-bool AssemblerPositionPort::hasProductTemplate(const QString& strStation, const QString& strMarkNode, int nProduct, const std::atomic<bool>& bStop,
-                                               QString* pErr) {
-    // 20261006 ZJH 不指定品种：不问（节点用顶层模板）
-    if (nProduct < 0) {
-        return true;  // 20261031 ZJH 不问
-    }
-    const AlignPortOptions opts = options();   // 20261006 ZJH 键名
-    // 20261006 ZJH 键名关掉了：不知道，不拦
-    if (opts.keys.strParamProducts.isEmpty()) {
-        return true;  // 20261031 ZJH 不拦
-    }
-    const qint64 nDeadlineUs = foundation::nowUs() + static_cast<qint64>(kSliceMs) * 4 * 1000;   // 20261006 ZJH 最多等 200 ms 进门（同 isReady）
-    // 20261006 ZJH 进不了门（正在重装、停止运行、端口作废）：不知道，不拦——真拍照时端口会按门关着报
-    if (!enterGate(bStop, nDeadlineUs)) {
-        return true;     // 20261031 ZJH 不拦
-    }
-    bool bHave = true;   // 20261006 ZJH 结论（缺省：有 / 不知道）
-    QString strWhy;      // 20261006 ZJH 没有的原因
-    // 20261006 ZJH 门开着才看工位定义
-    if (m_bOpen && m_pAssembler != nullptr && !m_bClosing.load()) {
-        vision::StationRunner* pRunner = m_pAssembler->runner(strStation);   // 20261006 ZJH 工位（读锁里有效）
-        const vision::FlowNode* pNode = (pRunner != nullptr && !strMarkNode.isEmpty()) ? pRunner->def().flow.node(strMarkNode) : nullptr;   // 20261006 ZJH 定位节点
-        // 20261006 ZJH 节点在、类型声明了品种模板参数：看它的值（隐藏参数，只有导入会改，改了就重装——工位定义里的就是生效值）
-        if (pNode != nullptr && nodeDeclaresParam(m_pAssembler, pNode->strType, opts.keys.strParamProducts)) {
-            const QString strText = pNode->params.value(opts.keys.strParamProducts).toString().trimmed();   // 20261006 ZJH 品种模板原文
-            // 20261006 ZJH 空 = 不分品种：各品种都用顶层模板
-            if (!strText.isEmpty()) {
-                const QJsonDocument doc = QJsonDocument::fromJson(strText.toUtf8());   // 20261006 ZJH 解析（不缓存；当前引擎无调用方，FCLB 照 BV 不预查）
-                // 20261006 ZJH 是对象且没有这个品种的键：确定没有（写坏了的文本节点自己会拒收，这里不判）
-                if (doc.isObject() && !doc.object().contains(QString::number(nProduct))) {
-                    bHave = false;  // 20261031 ZJH 没有这个品种
-                    // 20261031 ZJH 原因：点名节点与品种（从 1 起）
-                    strWhy = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "定位节点「%1」的品种模板里没有品种 %2").arg(strMarkNode).arg(nProduct + 1);
-                }
-            }
-        }
-    }
-    m_gate.unlock();   // 20261006 ZJH 出门
-    // 20261006 ZJH 没有：写原因
-    if (!bHave) {
-        setErr(pErr, strWhy);  // 20261031 ZJH 交出原因
-    }
-    return bHave;      // 20261006 ZJH 返回结论
-}
-
-// 20261031 ZJH 按请求拼出这一拍要下发给定位节点的临时参数，节点不支持就拒
-bool AssemblerPositionPort::buildOverrides(const align::PosRequest& req, const QString& strNodeType, QVector<align::PosOverride>* pOut,
-                                           QString* pErr) const {
-    const AlignPortOptions opts = options();   // 20261006 ZJH 键名
-    QSet<QString> setKeys;                     // 20261006 ZJH 定位节点类型声明过的参数键
-    // 20261006 ZJH 规格表从装配器的注册表取（注册表自带锁）；读锁里调，装配器在
-    if (m_pAssembler != nullptr) {
-        for (const abi::ParamSpec& spec : m_pAssembler->registry().paramSpecs(strNodeType)) {  // 20261031 ZJH 收集节点类型声明的参数键
-            setKeys.insert(spec.strKey);  // 20261031 ZJH 记下键名
-        }
-    }
-    // 20261006 ZJH 引擎原样带来的额外临时参数：先收（节点、键由 StationRunner 上膛时核）
-    for (const align::PosOverride& ov : req.vecOverrides) {
-        pOut->push_back(ov);  // 20261031 ZJH 照搬
-    }
-    const bool bNeedCandidate = (req.nCandStart != 0 || req.nCandEnd != 0);   // 20261006 ZJH 区间不是 [0,0]：要走候补
-    // 20261031 ZJH 节点类型声明了候补起点与终点两个键
-    const bool bHasCandKeys = !opts.keys.strParamCandStart.isEmpty() && !opts.keys.strParamCandEnd.isEmpty()
-                              && setKeys.contains(opts.keys.strParamCandStart) && setKeys.contains(opts.keys.strParamCandEnd);   // 20261006 ZJH 节点支持候补区间
-    // 20261006 ZJH 节点支持：区间一律下发（[0,0] 也发，节点自己的参数不能左右这一拍用哪些模板）
-    if (bHasCandKeys) {
-        pOut->push_back(align::PosOverride{req.strMarkNode, opts.keys.strParamCandStart, req.nCandStart});   // 20261006 ZJH 起点
-        pOut->push_back(align::PosOverride{req.strMarkNode, opts.keys.strParamCandEnd, req.nCandEnd});       // 20261006 ZJH 终点
-        // 20261006 ZJH 启用位图（节点声明了才发）：位 j = 模板 j 启用，模板 0 恒参与
-        if (!opts.keys.strParamCandMask.isEmpty() && setKeys.contains(opts.keys.strParamCandMask)) {
-            int nMask = 1;   // 20261006 ZJH 位 0 恒置
-            for (int j = 1; j < align::kPosCandidateSlots; ++j) {  // 20261031 ZJH 模板 1 起逐个看启用
-                if (req.arrCandEnabled[static_cast<std::size_t>(j)]) {  // 20261031 ZJH 模板 j 启用
-                    nMask |= (1 << j);   // 20261006 ZJH 模板 j 启用
-                }
-            }
-            pOut->push_back(align::PosOverride{req.strMarkNode, opts.keys.strParamCandMask, nMask});  // 20261031 ZJH 下发启用位图
-        }
-    } else if (bNeedCandidate) {  // 20261031 ZJH 节点不支持候补却要走候补
-        // 20261006 ZJH 要走候补而节点不支持：拒（静默只用模板 0 会让「候补救回来的件」变成失败，现场查不出原因）
-        setErr(pErr, QCoreApplication::translate("quartz::app::AssemblerPositionPort", "定位节点「%1」不支持候补模板（没有参数 %2 / %3），这一拍要搜模板 %4..%5")
-                         .arg(req.strMarkNode, opts.keys.strParamCandStart, opts.keys.strParamCandEnd).arg(req.nCandStart).arg(req.nCandEnd));
-        return false;  // 20261031 ZJH 拒
-    }
-    // 20261006 ZJH P1-7 当前品种号（D-102）：节点类型声明了 product 才下发（一律发，含 −1 = 不指定：这一拍用哪套模板只由引擎定，
-    // 不受节点自己存着的值左右）；没声明 = 这个节点不分品种（别的算子、手工搭的位置工位），各品种共用它的模板，不拒
-    if (!opts.keys.strParamProduct.isEmpty() && setKeys.contains(opts.keys.strParamProduct)) {
-        pOut->push_back(align::PosOverride{req.strMarkNode, opts.keys.strParamProduct, req.nProduct});   // 20261006 ZJH 品种
-    }
-    // 20261006 ZJH 软件 Gamma（S-RT-05：Gamma 只改软件变换）
-    if (req.optGamma.has_value()) {
-        // 20261006 ZJH 节点不支持：拒（不静默忽略）
-        if (opts.keys.strParamGamma.isEmpty() || !setKeys.contains(opts.keys.strParamGamma)) {
-            // 20261031 ZJH 交出原因：节点不支持软件 Gamma
-            setErr(pErr, QCoreApplication::translate("quartz::app::AssemblerPositionPort", "定位节点「%1」不支持软件 Gamma（没有参数 %2）").arg(req.strMarkNode, opts.keys.strParamGamma));
-            return false;  // 20261031 ZJH 拒
-        }
-        pOut->push_back(align::PosOverride{req.strMarkNode, opts.keys.strParamGamma, req.optGamma.value()});  // 20261031 ZJH 下发软件 Gamma
-    }
-    return true;   // 20261006 ZJH 全部能下发
-}
-
-// 20261031 ZJH 核节点类型是否声明了掩码要的每个辅助点的 x 与 y 输出
-bool AssemblerPositionPort::auxOutputsDeclared(const QString& strNodeType, int nAuxMask, const AlignPortKeys& keys, QString* pErr) const {
-    QSet<QString> setFields;   // 20261006 ZJH 定位节点类型声明的输出字段名
-    // 20261006 ZJH 输出声明从装配器的注册表取（按类型缓存、自带锁）；读锁里调，装配器在
-    if (m_pAssembler != nullptr) {
-        for (const abi::FieldDesc& fd : m_pAssembler->registry().outputFields(strNodeType)) {  // 20261031 ZJH 逐个输出字段
-            setFields.insert(fd.strName);   // 20261006 ZJH 收下字段名
-        }
-    }
-    // 20261006 ZJH 逐个要求的辅助点核 x / y 两个键：键名空（选项里关掉了）或类型没声明都算不出（20261006 ZJH P2-2a 评审 m3：按掩码只核要的几个）
-    for (int k = 0; k < kPortAuxCount; ++k) {
-        // 20261006 ZJH 这个辅助点不要：跳过
-        if ((nAuxMask & (1 << k)) == 0) {
-            continue;
-        }
-        for (const QString& strKey : {keys.auxX(k), keys.auxY(k)}) {  // 20261031 ZJH 这个辅助点的 x 键与 y 键
-            // 20261006 ZJH 缺这个键：点名
-            if (strKey.isEmpty() || !setFields.contains(strKey)) {
-                // 20261031 ZJH 原因：点名辅助点、节点类型与缺的键
-                setErr(pErr, QCoreApplication::translate("quartz::app::AssemblerPositionPort",
-                                                         "对位方式要辅助点 %1（辅助点重构 / 辅助边 / 权重圆心），节点类型 %2 不输出「%3」")
-                                 .arg(align::alignAuxMaskText(nAuxMask), strNodeType, strKey.isEmpty() ? QStringLiteral("-") : strKey));
-                return false;   // 20261006 ZJH 不全
-            }
-        }
-    }
-    return true;   // 20261006 ZJH 都声明了
-}
-
-// 20261031 ZJH 切位置工位相机的曝光与增益，进门后在相机控制锁里写，不进重连副本
-bool AssemblerPositionPort::setExposure(const align::PosExposure& exp, const std::atomic<bool>& bStop, QString* pErr) {
-    const int nLockWaitMs = options().nLockWaitMs;   // 20261006 ZJH 总等待
-    const qint64 nDeadlineUs = foundation::nowUs() + static_cast<qint64>(std::max(kSliceMs, nLockWaitMs)) * 1000;   // 20261006 ZJH 进门截止
-    // 20261006 ZJH 进不了门：正在重装、停止运行或端口作废（引擎只报警、不中止指令，04 §3.5；评审 F1：片间看引擎的停止标志）
-    if (!enterGate(bStop, nDeadlineUs)) {
-        // 20261031 ZJH 交出原因：正在重装
-        setErr(pErr, QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置工位正在重装，没有切曝光"));
-        return false;  // 20261031 ZJH 没切
-    }
-    bool bOk = true;   // 20261006 ZJH 结论
-    QString strWhy;    // 20261006 ZJH 失败原因
-    // 20261006 ZJH 门关着：不切
-    if (!m_bOpen || m_pAssembler == nullptr || m_bClosing.load()) {
-        bOk = false;   // 20261031 ZJH 门关着算失败
-        // 20261031 ZJH 原因：门关着
-        strWhy = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "产线没在运行或位置工位正在重装，没有切曝光");
-    } else {           // 20261031 ZJH 门开着
-        vision::StationRunner* pRunner = m_pAssembler->runner(exp.strStation);   // 20261006 ZJH 位置工位
-        // 20261006 ZJH 工位不在
-        if (pRunner == nullptr) {
-            bOk = false;  // 20261031 ZJH 工位不在算失败
-            // 20261031 ZJH 原因：点名位置与工位
-            strWhy = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "位置 %1 的工位「%2」不在本机装配里").arg(exp.nPosition).arg(exp.strStation);
-        } else {          // 20261031 ZJH 工位在
-            const QString strCam = triggerCameraOf(pRunner);   // 20261006 ZJH 出帧的相机
-            // 20261006 ZJH 文件 / 文件夹来源：没有相机可切，算成功（离线回放不受曝光影响）
-            if (!strCam.isEmpty()) {
-                QString strErrExp;   // 20261006 ZJH 曝光失败原因
-                QString strErrGain;  // 20261006 ZJH 增益失败原因
-                // 20261006 ZJH 曝光：BV 毫秒 → GenICam 微秒（等控制锁的片间看停止标志，评审 F1）
-                const bool bExp = switchFeature(strCam, QStringLiteral("ExposureTime"), exp.bShutter, exp.dShutterMs * 1000.0, exp.bBaseline, bStop, &strErrExp);
-                // 20261006 ZJH 增益：原值；曝光那一步已被停止打断就不再切增益（又是一份等锁）
-                const bool bGain = bStop.load() ? false
-                                                 : switchFeature(strCam, QStringLiteral("Gain"), exp.bGain, exp.dGain, exp.bBaseline, bStop, &strErrGain);
-                // 20261006 ZJH 停止打断：说明原因（增益那一步没做）
-                if (bStop.load() && strErrGain.isEmpty()) {
-                    // 20261031 ZJH 停止打断的说明
-                    strErrGain = QCoreApplication::translate("quartz::app::AssemblerPositionPort", "停止运行，没有切增益");
-                }
-                bOk = bExp && bGain;   // 20261006 ZJH 两个都成才算成
-                // 20261006 ZJH 拼原因
-                if (!bExp) {
-                    strWhy = strErrExp;  // 20261031 ZJH 曝光失败的原因
-                } else if (!bGain) {     // 20261031 ZJH 曝光成了、增益失败
-                    strWhy = strErrGain;  // 20261031 ZJH 增益失败的原因
-                }
-            }
-        }
-    }
-    m_gate.unlock();   // 20261006 ZJH 出门
-    // 20261006 ZJH 失败：写原因（引擎记 3010、只报警）
-    if (!bOk) {
-        setErr(pErr, strWhy);  // 20261031 ZJH 交出原因
-    }
-    return bOk;   // 20261006 ZJH 返回结论
-}
-
-// 20261031 ZJH 切一项相机参数：回到基准、换基准或临时改，临时改前先记下基准
-bool AssemblerPositionPort::switchFeature(const QString& strCamera, const QString& strKey, bool bUse, double dValue, bool bBaseline,
-                                          const std::atomic<bool>& bStop, QString* pErr) {
-    const QString strMapKey = baselineKey(strCamera, strKey);   // 20261006 ZJH 基准表键
-    bool bHasBaseline = false;   // 20261006 ZJH 记过基准没有
-    double dBaseline = 0.0;      // 20261006 ZJH 记下的基准
-    {
-        QMutexLocker lock(&m_mutexBaseline);   // 20261006 ZJH 读基准表
-        bHasBaseline = m_mapBaseline.contains(strMapKey);  // 20261031 ZJH 有没有这台相机这一项的基准
-        dBaseline = m_mapBaseline.value(strMapKey, 0.0);   // 20261031 ZJH 基准值（没有为 0）
-    }
-    // 20261006 ZJH 回到基准
-    if (!bUse) {
-        // 20261006 ZJH 从没临时改过：相机上就是基准，不用写（BV 开关关时回退相机参数，04 §3.5）
-        if (!bHasBaseline) {
-            return true;  // 20261031 ZJH 不用写
-        }
-        return writeCameraFeature(strCamera, strKey, dBaseline, bStop, pErr);   // 20261006 ZJH 写回基准
-    }
-    // 20261006 ZJH 品种级相机参数（S-CFG-13）：它就是新基准
-    if (bBaseline) {
-        // 20261006 ZJH 先写相机，成功才换基准（写不进去不能让基准与相机不一致）
-        if (!writeCameraFeature(strCamera, strKey, dValue, bStop, pErr)) {
-            return false;  // 20261031 ZJH 写不进去：基准不换
-        }
-        QMutexLocker lock(&m_mutexBaseline);       // 20261031 ZJH 改基准表要加锁
-        m_mapBaseline.insert(strMapKey, dValue);   // 20261006 ZJH 换基准
-        return true;  // 20261031 ZJH 新基准已写进相机
-    }
-    // 20261006 ZJH 第一次临时改：先读下相机此刻的值作基准（读不到就不改，免得之后回不去）
-    if (!bHasBaseline) {
-        double dNow = 0.0;   // 20261006 ZJH 相机此刻的值
-        if (!readCameraFeature(strCamera, strKey, &dNow, bStop, pErr)) {  // 20261031 ZJH 读不到当前值
-            return false;    // 20261031 ZJH 不改，免得回不去
-        }
-        QMutexLocker lock(&m_mutexBaseline);  // 20261031 ZJH 改基准表要加锁
-        // 20261006 ZJH 并发的另一个引擎可能刚记过：先到者为准
-        if (!m_mapBaseline.contains(strMapKey)) {
-            m_mapBaseline.insert(strMapKey, dNow);                       // 20261031 ZJH 记下第一次的基准
-        }
-    }
-    return writeCameraFeature(strCamera, strKey, dValue, bStop, pErr);   // 20261006 ZJH 写这一拍的值（不进重连回放副本）
-}
-
-// 20261031 ZJH 写一项相机参数（临时、不进重连副本），锁忙按片重试直到上限或停止
-bool AssemblerPositionPort::writeCameraFeature(const QString& strCamera, const QString& strKey, double dValue, const std::atomic<bool>& bStop,
-                                               QString* pErr) {
-    const int nLockWaitMs = std::max(kSliceMs, options().nLockWaitMs);   // 20261006 ZJH 总等待
-    const QString strValue = QString::number(dValue, 'g', 15);          // 20261006 ZJH 文本（15 位有效数字，与插件相机的转法一致）
-    QElapsedTimer t;   // 20261006 ZJH 等锁计时
-    t.start();         // 20261031 ZJH 开始计时
-    // 20261006 ZJH 锁忙就按片再试（S-RT-02），别的失败直接报
-    while (true) {
-        bool bBusy = false;   // 20261006 ZJH 这次是不是锁忙
-        // 20261031 ZJH 按片尝试写，锁忙时 bBusy 置真
-        if (m_pAssembler->setCameraFeatureTransient(strCamera, strKey, strValue, pErr, kSliceMs, &bBusy)) {
-            return true;   // 20261006 ZJH 写进去了
-        }
-        // 20261006 ZJH 不是锁忙 / 停止运行 / 正在关门 / 等够了：失败（原因已由装配器写）。评审 F1：原来片间只看「正在关」旗，
-        // 急停时组合根先停引擎、后关端口，这里会把每个参数的锁等满 ~1 s，几个位置累加就越过强杀时限
-        if (!bBusy || bStop.load() || m_bClosing.load() || t.elapsed() >= nLockWaitMs) {
-            return false;  // 20261031 ZJH 失败（原因已由装配器写）
-        }
-    }
 }
 
 // 20261031 ZJH 读一项相机参数为数值，锁忙按片重试直到上限或停止
@@ -1734,7 +1204,7 @@ bool AssemblerPositionPort::readCameraFeature(const QString& strCamera, const QS
     }
 }
 
-// 20261031 ZJH 位置工位定位图的宽高：拍过用缓存，没拍过问相机并按旋转互换
+// 20261031 ZJH 位置工位的图幅：拍过用缓存，没拍过问相机
 bool AssemblerPositionPort::imageSize(const QString& strStation, int* pnWidth, int* pnHeight, const std::atomic<bool>& bStop, QString* pErr) {
     {
         QMutexLocker lock(&m_mutexSize);   // 20261006 ZJH 先看最近一帧的宽高
@@ -1746,7 +1216,7 @@ bool AssemblerPositionPort::imageSize(const QString& strStation, int* pnWidth, i
             return true;  // 20261031 ZJH 拿到了
         }
     }
-    // 20261006 ZJH 还没拍过：问相机的 Width / Height（带时限，进门同 isReady；评审 F1：片间看引擎的停止标志）
+    // 20261006 ZJH 还没拍过：问相机的 Width / Height（带时限：进门最多 200 ms；评审 F1：片间看调用方的停止标志）
     const qint64 nDeadlineUs = foundation::nowUs() + static_cast<qint64>(kSliceMs) * 4 * 1000;   // 20261006 ZJH 进门最多 200 ms
     if (!enterGate(bStop, nDeadlineUs)) {  // 20261031 ZJH 进不了门
         // 20261031 ZJH 原因：正在重装
@@ -1765,16 +1235,7 @@ bool AssemblerPositionPort::imageSize(const QString& strStation, int* pnWidth, i
         if (!strCam.isEmpty() && readCameraFeature(strCam, QStringLiteral("Width"), &dW, bStop, nullptr) && readCameraFeature(strCam, QStringLiteral("Height"), &dH, bStop, nullptr)
             && dW > 0.0 && dH > 0.0) {
             *pnWidth = static_cast<int>(std::lround(dW));    // 20261006 ZJH 宽
-            *pnHeight = static_cast<int>(std::lround(dH));   // 20261006 ZJH 高
-            // 20261007 ZJH P2-4b 相机报的是原图宽高；登记的定位节点转了 90° / 270° 时定位图宽高互换（BV 交给对位库的是变换后的图幅）
-            QStringList lstMarks;                                       // 20261007 ZJH 这个工位登记的定位节点
-            {
-                QMutexLocker lockMarks(&m_mutexOpts);                   // 20261007 ZJH 登记表与选项同一把锁
-                lstMarks = m_mapMarkNodes.value(strStation);            // 20261031 ZJH 取这个工位登记的定位节点
-            }
-            if (quarterTurned(pRunner->def(), lstMarks, options().keys.strParamRotation)) {  // 20261031 ZJH 定位节点转了 90° 或 270°
-                std::swap(*pnWidth, *pnHeight);                         // 20261007 ZJH 互换
-            }
+            *pnHeight = static_cast<int>(std::lround(dH));   // 20261006 ZJH 高（20261102 ZJH 删 BV：原来按 BV 粗定位节点的旋转参数互换宽高，随 BV 删了）
             bOk = true;  // 20261031 ZJH 拿到了
         }
     }
@@ -1784,33 +1245,6 @@ bool AssemblerPositionPort::imageSize(const QString& strStation, int* pnWidth, i
         setErr(pErr, strWhy);  // 20261031 ZJH 交出原因
     }
     return bOk;   // 20261006 ZJH 返回结论
-}
-
-// 20261031 ZJH 工位里第一个在流程里的已登记定位节点是否转了 90° 或 270°
-bool AssemblerPositionPort::quarterTurned(const vision::StationDef& def, const QStringList& lstMarkNodes, const QString& strRotationKey) {
-    // 20261007 ZJH 键名关掉：不看
-    if (strRotationKey.isEmpty()) {
-        return false;  // 20261031 ZJH 不看
-    }
-    // 20261007 ZJH 按登记顺序找第一个在流程里的定位节点（一个位置工位里的定位节点由导入写成同一组变换，取哪个都一样）
-    for (const QString& strNode : lstMarkNodes) {
-        const vision::FlowNode* pNode = def.flow.node(strNode);   // 20261007 ZJH 节点
-        // 20261007 ZJH 不在：看下一个
-        if (pNode == nullptr) {
-            continue;
-        }
-        // 20261007 ZJH P2 收口 M4：与插件同一个解析判图幅（bv::transferFromParams + bv::transferredSize），不再自己比 "90" / "270"——
-        // 取值表、缺键缺省、以后加的几何步骤都跟插件走同一份。端口的旋转键名可配：键名不是 "rotation" 时把它的值挪到 "rotation" 上再解析
-        QVariantMap mapParams = pNode->params.toMap();                           // 20261007 ZJH 节点参数（没写的键 = 缺省）
-        const QString strStdKey = QStringLiteral("rotation");                    // 20261007 ZJH 插件的旋转键名
-        if (strRotationKey != strStdKey) {  // 20261031 ZJH 端口配的键名不是标准名
-            mapParams.remove(strStdKey);                                         // 20261007 ZJH 只认端口配的那个键
-            if (mapParams.contains(strRotationKey)) mapParams.insert(strStdKey, mapParams.value(strRotationKey));   // 20261007 ZJH 挪过去
-        }
-        const QSize szOut = tools::bv::transferredSize(tools::bv::transferFromParams(mapParams), 1, 2);   // 20261007 ZJH 1×2 的图变换后的图幅
-        return szOut.width() != 1;                                               // 20261007 ZJH 宽高互换（90° / 270°）
-    }
-    return false;   // 20261007 ZJH 一个都不在：不换
 }
 
 // 20261031 ZJH 位置工位出帧的那台相机，非相机来源返回空

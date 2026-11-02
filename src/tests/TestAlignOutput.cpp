@@ -4,9 +4,7 @@
 #include <doctest/doctest.h>
 #include "AlignTestSupport.h"  // ALIGN_CHECK_NEAR、出厂样例标定数据（全部对位用例共用一份）
 #include "AlignOutput.h"
-#include "BvNumeric.h"
 #include <cmath>    // std::fabs、std::nan
-#include <cstdint>  // std::int32_t
 #include <limits>   // std::numeric_limits
 
 using namespace quartz::align;
@@ -106,7 +104,7 @@ TEST_CASE("S-OUT-02 绝对目标基准 a0：不分离取对象最后一个拍照
     CHECK(absoluteBaseAxisIndex(rule, 8) == 3);
 }
 
-TEST_CASE("S-OUT-03 XYD 绝对目标与整数化：平台偏差 (0.560383, 0.004217, 2.296628°)、a0=(100,50,0) → A=(100.560383, 49.995783, −2.296628)；倍率 4/4/5 与 3/3/3") {
+TEST_CASE("S-OUT-03 XYD 绝对目标：平台偏差 (0.560383, 0.004217, 2.296628°)、a0=(100,50,0) → A=(100.560383, 49.995783, −2.296628)") {
     const Pose posePlatformRaw{0.560383, 0.004217, 2.296628};  // 20261005 ZJH 02 §2.8.2 例的平台偏差
     Axis3 axisA;                                               // 20261005 ZJH 绝对目标
     REQUIRE(absoluteTargetAxis(posePlatformRaw, Axis3{100.0, 50.0, 0.0}, PlatformParam{}, OutputReverseFlags{}, &axisA) ==
@@ -114,23 +112,7 @@ TEST_CASE("S-OUT-03 XYD 绝对目标与整数化：平台偏差 (0.560383, 0.004
     ALIGN_CHECK_NEAR(axisA.dX, 100.560383, 1e-9);
     ALIGN_CHECK_NEAR(axisA.dY, 49.995783, 1e-9);
     ALIGN_CHECK_NEAR(axisA.dD, -2.296628, 1e-12);
-    std::int32_t nX = 0;  // 20261005 ZJH X 整数
-    std::int32_t nY = 0;  // 20261005 ZJH Y 整数
-    std::int32_t nD = 0;  // 20261005 ZJH D 整数
-    // 20261005 ZJH 结构缺省 10⁴/10⁴/10⁵
-    REQUIRE(bvPackDouble(axisA.dX, 4, &nX) == AlignStatus::Ok);
-    REQUIRE(bvPackDouble(axisA.dY, 4, &nY) == AlignStatus::Ok);
-    REQUIRE(bvPackDouble(axisA.dD, 5, &nD) == AlignStatus::Ok);
-    CHECK(nX == 1005604);
-    CHECK(nY == 499958);
-    CHECK(nD == -229663);
-    // 20261005 ZJH 现场实际生效 10³/10³/10³（C-11：两套都跑）
-    REQUIRE(bvPackDouble(axisA.dX, 3, &nX) == AlignStatus::Ok);
-    REQUIRE(bvPackDouble(axisA.dY, 3, &nY) == AlignStatus::Ok);
-    REQUIRE(bvPackDouble(axisA.dD, 3, &nD) == AlignStatus::Ok);
-    CHECK(nX == 100560);
-    CHECK(nY == 49996);
-    CHECK(nD == -2297);
+    // 20261102 ZJH 第 3 刀 P3：后半段的 PLC 整数化（BV 倍率 4/4/5 与 3/3/3）随 BvNumeric 删了
 }
 
 TEST_CASE("S-OUT-04 D 直线驱动：L=100、D₀=0、Δθ=1° → 固定型 1.74551、滑动型 1.74524；L≤ε 时 ΔD=Δθ；绝对位与相对量不开反向时一致") {

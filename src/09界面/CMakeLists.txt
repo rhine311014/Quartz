@@ -740,9 +740,9 @@ target_link_libraries(quartz_ui PUBLIC quartz_vision Qt6::Widgets Qt6::OpenGL Qt
 target_link_libraries(quartz_ui PRIVATE Qt6::Svg)
 file(GLOB QZ_ICON_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/icons/*.svg)
 qt_add_resources(quartz_ui "quartz_icons" PREFIX "/icons" BASE ${CMAKE_SOURCE_DIR}/resources/icons FILES ${QZ_ICON_FILES})
-# 20261005 ZJH quartz_align / quartz_align_math（01视觉内核/对位，09 可以依赖 01）：界面用到对位数学的位姿与轴位类型（如装配向导钩子里的 align::Pose / Axis3）。
-# 20261102 ZJH 决定 U2 删 BV：原来的主要用户对位页已删；内核 BV 代码由 P3 删，届时随之收窄
-target_link_libraries(quartz_ui PUBLIC quartz_align)
+# 20261005 ZJH quartz_align_math（01视觉内核/对位，09 可以依赖 01）：界面用到对位数学的位姿与轴位类型（如装配向导钩子里的 align::Pose / Axis3）。
+# 20261102 ZJH 第 3 刀 P3：BV 协议 / 配置 / 引擎（原 quartz_align）删除，只链数学库
+target_link_libraries(quartz_ui PUBLIC quartz_align_math)
 # 20261010 ZJH Q1-13：装配界面要读装配库的数据（主干清单、追踪、引擎变量、触发中枢的完成；01视觉内核/装配，09 可以依赖 01）。
 # PUBLIC：AssemblyHooks.h 在头里就含 AsmTriggerHub.h / AsmTrace.h
 target_link_libraries(quartz_ui PUBLIC quartz_assembly)

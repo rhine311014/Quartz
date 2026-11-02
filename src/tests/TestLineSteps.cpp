@@ -176,7 +176,7 @@ TEST_CASE("Q13a-T2 line steps: steps written like the old recipe-switch start ca
     // 20261015 ZJH 原 main 换型启动回调的写法：链路 → 工位 → 对位，没有装配工位的重接与启动（本夹具没有链路与对位）
     quartz::app::SolutionAssembler* pSa = rig.deps.pSa;
     quartz::vision::LineSteps legacy = steps;
-    legacy.fnStart = [pSa](bool, QString* pErr) { return pSa->startAll(pErr); };
+    legacy.fnStart = [pSa](QString* pErr) { return pSa->startAll(pErr); };
     rt.setSteps(legacy);
     const QJsonObject snapshot = rig.pScene->sol.toJson();
     quartz::vision::RecipeManager mgr(rig.pScene->sol, QStringLiteral("A.json"));
@@ -262,7 +262,7 @@ TEST_CASE("Audit A6-1 line steps: a UI reassembly (calibration, table) while the
     QString strBusyAction;          // 20261029 ZJH 非空 = 有装配动作在跑（优雅停止要等它）
     quartz::vision::LineSteps steps;   // 20261029 ZJH 假步骤：只记次数、维护「在跑」
     steps.fnAssemble = [&](QString*) { ++nAssemble; bStarted = false; return true; };   // 20261029 ZJH 装配：总是成、装完停着
-    steps.fnStart = [&](bool, QString*) { ++nStart; bStarted = true; return true; };   // 20261029 ZJH 起：总是成
+    steps.fnStart = [&](QString*) { ++nStart; bStarted = true; return true; };   // 20261029 ZJH 起：总是成
     steps.fnStop = [&] { bStarted = false; };                                          // 20261029 ZJH 停
     steps.fnStopForRebuild = [&] { bStarted = false; };                                // 20261029 ZJH 重装前的停
     steps.fnRelease = [&] { bStarted = false; };                                       // 20261029 ZJH 停机

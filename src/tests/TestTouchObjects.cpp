@@ -322,7 +322,6 @@ TEST_CASE("Q16b-P1 traits, type mapping, validate and carry for the new categori
     CHECK(touchToolOf(QStringLiteral("BarCode")) == TouchTool::BarCode);
     CHECK(touchToolOf(QStringLiteral("DataCode")) == TouchTool::DataCode);
     CHECK(touchToolOf(QStringLiteral("Ocr")) == TouchTool::Ocr);
-    CHECK(touchToolOf(QStringLiteral("BvRoughLocate")) == TouchTool::None);   // 20261021 ZJH 设计 §0：不做
     for (TouchTool e : {TouchTool::Blob, TouchTool::ShapeMatch, TouchTool::NccMatch, TouchTool::DeformMatch, TouchTool::BarCode, TouchTool::DataCode, TouchTool::Ocr}) {
         CHECK(touchToolOf(touchToolType(e)) == e);   // 20261021 ZJH 一一对应
     }

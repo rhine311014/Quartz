@@ -258,7 +258,8 @@ TEST_CASE("Q2e-T3 选项目录：现在能用的可选；后续段才有的灰�
     CHECK(choiceOf(asmTriggerChoices(false, false, true), QStringLiteral("io")).bAvailable);
     CHECK(choiceOf(trigNo, QStringLiteral("robot")).strWhyNot.contains(QStringLiteral("文本通道")));   // 20261012 ZJH Q9a-T4 接上了：没文本通道时说文本通道
     CHECK(choiceOf(trigNo, QStringLiteral("opcua")).strWhyNot.contains(QStringLiteral("Q15")));
-    CHECK_FALSE(choiceOf(trigNo, QStringLiteral("bv")).bAvailable);
+    // 20261102 ZJH 第 3 刀 P3：「PLC · BV 兼容」随 BV 删了，目录里不再有这一项
+    CHECK(std::none_of(trigNo.begin(), trigNo.end(), [](const AsmChoice& c) { return c.strId == QStringLiteral("bv"); }));
     CHECK(choiceOf(asmTriggerChoices(true), QStringLiteral("plc")).bAvailable);
     CHECK(choiceOf(asmMotionChoices(false), QStringLiteral("sim")).bAvailable);
     CHECK_FALSE(choiceOf(asmMotionChoices(false), QStringLiteral("plc")).bAvailable);

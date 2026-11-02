@@ -496,7 +496,6 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
         q.nPosition = 0;      // 20261031 ZJH 只拍一个位置，序号 0
         q.strStation = pPos->strStation;  // 20261031 ZJH 位置工位名
         q.strMarkNode = pPos->strMarkNode;  // 20261031 ZJH 定位节点名
-        q.nProduct = def.nProduct;   // 20261012 ZJH 当前品种（同生产拍照）
         q.bDiagnostic = true;        // 20261012 ZJH 诊断拍照：位置工位不发布
         // 20261012 ZJH 位置上挂了影响回复卡槽：按标定走位的阶段拍——卡槽一个都不跑（体检走位时工件不在正常位置，卡槽判什么都是噪声，
         // 还拖慢第 2 步的几十次重复）。没有卡槽的位置工位里没有拍照阶段节点，不能下发
@@ -597,7 +596,6 @@ ui::PrecisionHooks PrecisionWiring::jobHooks() {
             q.nPosition = 0;                      // 20261031 ZJH 只拍一个位置，序号 0
             q.strStation = pPos->strStation;      // 20261031 ZJH 位置工位名
             q.strMarkNode = pPos->strMarkNode;    // 20261031 ZJH 定位节点名
-            q.nProduct = def.nProduct;        // 20261012 ZJH 当前品种（同生产拍照）
             q.bDiagnostic = true;             // 20261012 ZJH 诊断：位置工位不发布
             q.lstExtraCapture = lstCapture;   // 20261012 ZJH 额外回传残差节点
             if (!vecAffect.isEmpty()) {       // 20261012 ZJH 有卡槽才有拍照阶段节点（同 capturePositions 的条件）

@@ -50,7 +50,7 @@ struct RsLine {
     LineSteps steps() {
         LineSteps s;
         s.fnAssemble = [this](QString*) { bStarted = false; return true; };
-        s.fnStart = [this](bool, QString*) { bStarted = true; return true; };
+        s.fnStart = [this](QString*) { bStarted = true; return true; };
         s.fnStop = [this] { bStarted = false; };
         s.fnRelease = [this] { bStarted = false; };
         s.fnStarted = [this] { return bStarted; };

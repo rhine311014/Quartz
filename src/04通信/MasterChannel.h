@@ -12,8 +12,8 @@
 //
 // 【超时的唯一处置】关连接、进退避重连、报错。**绝不重发**——重发会让 PLC 侧的写操作
 // 重复执行（架构设计 §7.2 明文）。
-// 20261005 ZJH BV 复刻（评审 R1/R2）：选项 bKeepLinkOnTimeout 打开时例外——超时只作废这一笔、链路保持，
-// 「超时之后一直没恢复」由调用方经 reopenIfFaulted（BV 心跳的 ReOpenComm）关掉重开。重发照样绝不做。
+// 20261102 ZJH 决定 U2 删 BV：BV 口径的例外「超时不断链」（选项 bKeepLinkOnTimeout）与心跳重开 reopenIfFaulted 一并删了——
+// 没有心跳再来重开，超时后链路保持的通道遇上静默掉线的对端就永远恢复不了。现在每条通道都按上面那条处置
 #include "CommMonitor.h"
 #include "ICommChannel.h"
 #include "IProtocol.h"
@@ -29,7 +29,7 @@
 
 namespace quartz::comm {
 
-// 20261031 ZJH 主站通道的选项：超时、地址前缀、流水容量、停机时限、重连间隔与超时口径
+// 20261102 ZJH 主站通道的选项：超时、地址前缀、流水容量、停机时限与重连间隔（「超时口径」选项随 BV 删了）
 struct MasterChannelOptions {
     // 20260913 ZJH 单次请求（发出到收全应答）的上限。构造时钳到 [50, 2000]，理由见文件头
     int     nRequestTimeoutMs = 1000;
@@ -45,12 +45,6 @@ struct MasterChannelOptions {
     // 正数 = 每次都按这个固定间隔重试（BV 是心跳 1500 ms 一次 ReOpenComm，导入 BV 配置时填 1500）。
     // 构造时钳到 [100, 10000]：再短会把 PLC 与自己都打满，再长现场会以为视觉死了
     int     nReconnectIntervalMs = 0;
-    // 20261005 ZJH BV 复刻 S-FRM-05 / S-MV-02（评审 R1/R2）：超时不断链。false（缺省）= 原行为：读写超时即关连接、进重连；
-    // true = 超时只作废这一笔，链路照旧开着——迟到的应答由下一笔发送前的 discardInput 丢掉（BV 发送前清接收队列，BVA.cpp:1090-1094）；
-    // 只有写不出去、对端断开、分帧自相矛盾才断链。「超时之后一直没恢复」的重连交给 reopenIfFaulted（BV 心跳里的 ReOpenComm）。
-    // BV 口径的通道（P1-3 导入）置真：BV 接收超时只把通信状态记成超时、不关套接字（BVA.cpp:1040-1043），
-    // MMVA 等到位时下一轮照样在原链路上读（VA.cpp:40085-40098）；超时即断链的话 MMVA 下一笔必然撞上「链路未连接」而失败
-    bool    bKeepLinkOnTimeout = false;
 };
 
 // 20261031 ZJH 主站通道：传输加协议，独占一条通道线程，一次读写走一次请求应答
@@ -67,7 +61,7 @@ public:
     MasterChannel& operator=(const MasterChannel&) = delete;  // 20261031 ZJH 不可拷贝赋值，理由同上
 
     // 20260913 ZJH 起通道线程，并**等第一次连接尝试做完**再返回。
-    // 「等」是有意的：不等的话调用方 start 之后立刻问 state() 会读到 Offline（开链路发生在
+    // 「等」是有意的：不等的话调用方 start 之后立刻问 state() 会读到 Offline（首次连接发生在
     // 工作线程的 onStarted 里），装配层也没法在 startAll 之后报告「哪几条通道通了」。
     // **首次连不上不算失败**——PLC 后上电是产线常态，不该让整个方案起不来；那种情况下
     // 只记 Warn 并进退避重连，start 仍返回 true。只有「压根没法起线程」才返回 false
@@ -107,12 +101,6 @@ public:
     // 20261031 ZJH 从 nAddr 起连续写：失败写 pErr，pKind 非空时回失败分类
     bool writeWords(int nAddr, const QVector<quint16>& words, QString* pErr,
                     CommErrorKind* pKind = nullptr) override;
-    // 20261005 ZJH BV 复刻 S-FRM-02（评审 R3）：同 readWords，但被 PLC 拒绝时不补发开链路（BV 只在轮询读指令块时补发）
-    bool readWordsNoLinkOpen(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr,
-                             CommErrorKind* pKind = nullptr) override;
-    // 20261005 ZJH BV 复刻 S-FRM-05（评审 R1/R2）：上一笔超时后还没恢复就关掉重开（只在 bKeepLinkOnTimeout 下有动作）。
-    // 只投递不等：之后的读写在通道线程的同一队列里排在它后面，顺序天然保证
-    void reopenIfFaulted() override;
     bool sendBytes(const QByteArray& data, QString* pErr) override;  // 20261031 ZJH 按协议套壳后单向发出，不等应答
     // 20261005 ZJH BV 复刻 P1-2：协议的单帧上限。构造时从协议对象抄一份（协议在 start 时交给工作线程，之后本类摸不到它；
     // 重启工厂按同一份配置现造，上限不会变）
@@ -128,8 +116,6 @@ private:
 
     // 20261005 ZJH BV 复刻 P1-2：多回填失败分类（pKind 可空）
     bool submit(const std::shared_ptr<Exchange>& pEx, QString* pErr, CommErrorKind* pKind);
-    // 20261005 ZJH 评审 R3：两种读的共同实现；bOpenLinkOnReject = 被 PLC 拒绝时是否允许按协议补发开链路
-    bool readImpl(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr, CommErrorKind* pKind, bool bOpenLinkOnReject);
 
     const QString                           m_strName;         // 20261031 ZJH 通道名
     MasterChannelOptions                    m_opts;            // 20261031 ZJH 通道选项，构造时已钳位

@@ -114,7 +114,7 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
         }
         return fail(AsmErr::Busy, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正在执行上一个动作").arg(m_pRuntime->station()));  // 20261031 ZJH 回忙：上一个动作还在跑
     }
-    // 20261010 ZJH ③ 品种：要换就先换（换的是引擎变量那一份；位置工位的模板按品种号随请求下发）
+    // 20261010 ZJH ③ 品种：要换就先换（换的是引擎变量那一份）。20261102 ZJH 第 3 刀 P3：位置端口随请求下发品种号那一半随删 BV 删了
     // 20261102 ZJH 第 2 刀 P2（U1：品种并进配方；用户 11-02 拍 D3）：不再按品种号换——报文格式不变，品种字段只认「不换」：
     // −1（报文写 0）、0（报文写 1：现在的 PLC 程序常写 1）、或装配定义里记着的那个（老方案当前品种不是第一个时，PLC 一直写它也照常）；
     // 别的回品种号越界（错误码 3）、说清换型走配方号——静默照跑会让 PLC 以为换了、实际没换

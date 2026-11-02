@@ -27,7 +27,6 @@ inline constexpr int kCalibMovePointCount = 12;         // 20261005 ZJH XYD 九�
 inline constexpr int kCalibFitPointCount = 9;           // 20261005 ZJH 九点标定参与 H 拟合的点对数（走位 0..8）
 inline constexpr int kRefineMovePointCount = 3;         // 20261005 ZJH 旋转中心求精的走位点数（+θ、−θ、基准）
 inline constexpr int kOffsetGroupCount = 25;            // 20261005 ZJH 补偿表组数（BV ALIGNOFFSETNUM=25）
-inline constexpr int kBenchOffsetGroupCount = 25;       // 20261005 ZJH 基准补偿表组数（BV ALIGNBENCHOFFSETNUM=25）
 inline constexpr int kDistortionParamCount = 15;        // 20261005 ZJH 畸变非线性投影参数个数 p0..p14
 inline constexpr int kAlignErrorUiBase = 7100;          // 20261005 ZJH 对位错误码 −1 对应的界面错误号（BVA:54079）
 inline constexpr int kMaxPosNum = 10;                   // 20261006 ZJH 位置数上限（BV MAXPOSNUM=10，vsAlignToolDef.h:21）：自选点启用表的长度
@@ -320,7 +319,6 @@ struct CalibMoveOption {
 // 20261005 ZJH 每位置一份的标定参数（BV CCalibrateParam，缺省值以构造函数为准 ATP:130-147，裁定 02 §2.0.3 #2）
 struct CalibParam {
     Pose poseStep{0.2, 0.2, 0.5};   // 20261005 ZJH 平台步长 Δx（mm）、Δy（mm）、Δθ（度）；只收非负
-    Vec2 vCameraStep{0.2, 0.2};     // 20261005 ZJH 相机轴步长（相机轴标定是 BV 死代码，只为导入保留）
     double dRefineMoveDeg = 0.5;    // 20261005 ZJH 求精角（度）；只收非负（K-15：负值会让 |sin| 分母方向反）
     int nRefineTimes = 3;           // 20261005 ZJH 求精次数（不是移动次数）
     int nSearchDelayMs = 100;       // 20261005 ZJH 走位到位后的搜索延时（ms）
@@ -353,17 +351,9 @@ struct CalibInfo {
     double dImageToPlatformDeg = 0.0;  // 20261005 ZJH φ：图像 → 平台夹角（九点标定恒 0，XML 键原文拼写 Anlge）
     bool bValid = false;              // 20261005 ZJH 是否有效
     std::array<Vec2, kCalibMovePointCount> arrObjectImg{};  // 20261005 ZJH 走位像点存档（评价 / 诊断用）
-    std::array<Vec2, kCalibMovePointCount> arrTargetImg{};  // 20261005 ZJH 目标平面像点存档（nMarkType=0，P6）
     Vec2 vRefineOffset;               // 20261005 ZJH 求精增量 g（PlatRefineOffset）；关联模式里存最大误差（P6）
-    Vec2 vRefineOffsetH1;             // 20261005 ZJH 全局二维码 H1 最大误差（P6，导入原样保留）
-    Vec2 vRefineOffsetH2;             // 20261005 ZJH 全局二维码 H2 最大误差（P6，导入原样保留）
-    Homography h1;                    // 20261005 ZJH 全局二维码：像素 → 靶标（P6，导入原样保留）
-    Homography h2;                    // 20261005 ZJH 全局二维码：靶标 → 平台（P6，导入原样保留）
-    Homography h3;                    // 20261005 ZJH 高低平面映射（BV 计算块是 if(0) 死代码，只为往返保留）
-    std::array<double, 4> arrA{1.0, 0.0, 0.0, 1.0};  // 20261005 ZJH 2×2 矩阵 A 行主序（九点结果恒为单位阵，PlatTM）
-    std::array<double, 4> arrCamA{1.0, 0.0, 0.0, 1.0};  // 20261005 ZJH 相机轴 → 平台 2×2（CamTM，P6）
-    Vec2 vCamAxisBench;               // 20261005 ZJH 相机轴基准位（P6）
-    Vec2 vCamAxisPlatformBench;       // 20261005 ZJH 相机所在轴基准位（P6）
+    // 20261102 ZJH 第 3 刀 P3：只为 BV 导入 / 配置往返保留的字段（全局二维码 H1 / H2 与误差、高低平面 H3、PlatTM / CamTM、相机轴基准位、
+    // 目标平面像点存档）随 BV 导入删了
     DistortionResult distortion;      // 20261005 ZJH 畸变结果（DistorCorrResult）
 };
 
@@ -397,8 +387,6 @@ struct AlignPosSet {
     int nObjectAngle = 0;          // 20261006 ZJH m_eObjectAlignAngle：对象「对位角度」组合框下标
     int nTargetPos = 0;            // 20261006 ZJH m_eTargetAlignPos：目标「对位位置」组合框下标
     int nTargetAngle = 0;          // 20261006 ZJH m_eTargetAlignAngle：目标「对位角度」组合框下标
-    bool bOnlyUsedObject = true;   // 20261006 ZJH OnlyUsedObject：只在尺寸复核里用（vsXYDVisionAlignCheck.cpp:3721），数学库不读，只为导入往返
-    bool bOnlyUsedTarget = true;   // 20261006 ZJH OnlyUsedTarget：同上（vsXYDVisionAlignCheck.cpp:1402）
 };
 
 // 20261006 ZJH 产品尺寸（BV CProductSizeInfo，缺省全 0，ATP:15-21）：对角补偿（类型 3/4）与位置虚拟补角点用

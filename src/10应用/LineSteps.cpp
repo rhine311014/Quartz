@@ -507,17 +507,15 @@ vision::ReassemblePolicy reassemblePolicyFor(ReassemblePath ePath, bool bRunAfte
 bool reassembleFromUi(vision::LineRuntime& rt, ReassemblePath ePath, QString* pErr) {
     // 20261029 ZJH 审核 A6-1：原来 main 里各条路直接 reassemble——忙时被拒、不记欠装、只写日志。改走 reassembleWhenIdle：不忙当场装（受 PLC 控制没接管照旧
     // 20261029 ZJH 记欠装、交回假），忙就记成欠装、忙一结束补做（「装完就起」在那里降成保持原运行态，补做那一刻按当时的运行态重判）
-    // 20261102 ZJH 决定 U2 删 BV：策略按缺省（bRunAfter 假）查表；运行时接口里的「起不起对位」这一位已没人认（lineStart 不再起对位），照原缺省给真，
-    // 等 P3 从 LineRuntime 里删掉这个参数
-    return rt.reassembleWhenIdle(vision::LineCaller{vision::LineSource::Reassemble, QString()}, reassemblePolicyFor(ePath, false), true, pErr);   // 20261029 ZJH 来源「重装」
+    // 20261102 ZJH 决定 U2 删 BV：策略按缺省（bRunAfter 假）查表（运行时接口里「起不起对位」那一位第 3 刀删了）
+    return rt.reassembleWhenIdle(vision::LineCaller{vision::LineSource::Reassemble, QString()}, reassemblePolicyFor(ePath, false), pErr);   // 20261029 ZJH 来源「重装」
 }
 
 // 20261031 ZJH 把各个产线步骤包成运行时要的函数表
 vision::LineSteps makeLineSteps(const LineStepDeps& deps) {
     vision::LineSteps steps;   // 20261015 ZJH 每个 lambda 按值捕一份依赖（全是借用指针）
     steps.fnAssemble = [deps](QString* pErr) { return lineAssemble(deps, pErr); };  // 20261031 ZJH 装配
-    // 20261102 ZJH 起线。决定 U2 删 BV：运行时还会传「起不起对位」那一位（LineRuntime 的接口，P3 删），这里不认它
-    steps.fnStart = [deps](bool /*bStartAlign*/, QString* pErr) { return lineStart(deps, pErr); };
+    steps.fnStart = [deps](QString* pErr) { return lineStart(deps, pErr); };   // 20261102 ZJH 起线（「起不起对位」那一位随删 BV 删了）
     steps.fnStop = [deps] { lineStop(deps); };                       // 20261031 ZJH 停线
     steps.fnStopForRebuild = [deps] { lineStopForRebuild(deps); };   // 20261015 ZJH Q13a 评审 A-I4
     steps.fnRelease = [deps] { lineRelease(deps); };                 // 20261031 ZJH 卸载

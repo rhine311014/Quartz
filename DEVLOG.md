@@ -2,6 +2,12 @@
 
 ## [2026-11-02]
 
+### 23:55 - 第 3 刀 P3：删 BV 内核、工具与通讯口径
+- **修改文件**: 删除 `src/01视觉内核/对位/引擎/`、`导入/`、`配置/`、`协议/`（BvLink、BvCommandTable、BvParamDecode、BvRegisterMap）、`数学/AlignSizeCheck.*`、`BvNumeric.*`（quartz_align 库删除，只剩 quartz_align_math）、`src/06检测工具/48粗定位/`、`00公共/Bv*.h`、`abi/BvProductTable.h`、`src/04通信/协议/KeyencePcLinkBv.*`、约 30 个 BV 用例文件与 `tests_data/bv_import`；挪 / 改名 `对位/引擎/IPositionPort.h` → `装配/IPositionPort.h`（收窄到 snapAndSearch / imageSize，去品种号、候补、Gamma、辅助点、取图变换）、`对位/协议/IBvWordIo.h` → `运行时/IWordIo.h`（`vision::IWordIo` / `WordIoError`，D3）；新增 `src/01视觉内核/LegacyComm.*`（pcLinkBv 通道换 pcLink，D2）、`LegacyAlign.*`（方案 align 段丢掉、点名它生成的位置工位）及用例 `TestLegacyComm`、`TestLegacyAlign`、`TestMasterChannelExt`（原 TestMasterChannelBv 去 BV 部分）、`TestFakePlcExt`；修改 `04通信`（删开链路路径、超时保链 keepLinkOnTimeout 与心跳重开、迟到应答防护）、`Solution`（删 align 成员与改名联动）、`RecipeDoc.cpp`（装载两条路再调两个换算）、`LineControlService.cpp`（机器级配置里的 pcLinkBv 读时换算）、`AssemblerPositionPort`（开门清图幅缓存）、`LineRuntime`（去 bStartAlign）、`SolutionAssembler`（去 setBeforeTeardownHook）、`AsmCreate`（去「PLC · BV 兼容」选项）、`LegacyLocate.cpp`（比对读盘不记审计）、登记处 NodeRefs / InstanceRegions / ToolCatalog、各 CMakeLists、两份译文、`CONTEXT.md`、`docs/adr/0006`（已被推翻的修订）
+- **修改类型**: 删除 / 修改 / 新增
+- **修改内容**: 对照文档 U2 删 BV 第三步：BV 内核、粗定位插件、基恩士 BV 口径与超时保链整套删掉；老数据打开时各换算一次、提醒一次（比对读盘不记审计）。保留对位数学库、两个接口头、docs/reference/bettervision。全目标构建 0 错误 0 警告
+- **关联功能**: 装配对位、通讯、配方装载兼容
+
 ### 22:28 - 第 3 刀 P2：删 BV 界面与组合根接线
 - **修改文件**: 删除 `src/09界面/对位页/`（整个目录 25 个文件）、`src/07适配层/AlignBridge.h/.cpp`、`src/10应用/AlignAssembler`、`AlignWiring`、`AlignProductOps`、`AlignImport`、`BvTemplateWiring`、`ManualPickBroker`（各 .h/.cpp）；新增 `src/10应用/ChannelWordIo.h/.cpp`（原 BvChannelWordIo 挪出改名，D3）、`src/tests/TestChannelWordIo.cpp`；修改 `src/09界面/模板制作/*`（去品种维度、BvSlot、按品种分开 / 拷给其他品种、BV 钩子）、`src/09界面/节点设置/*`（BV 只读闸、取图变换同步）、`src/09界面/运行画面/RunWindow`、`TopBar`、`StationGrid`、`图像视图/*`（对位子页、顶栏「对位」、手动选点、FCPI 显示过滤）、`src/09界面/布局/ScreenLayout`、`UiCatalog`、`UiDoc`（对位面板退役：旧布局里的 align 静默丢掉）、`src/08权限/Capability.h/.cpp`（EditAlign 退役，11 号空着、后面钉值）、`src/10应用/main.cpp`、`LineSteps`、`HeadlessRunner`、`PrecisionWiring`、`AssemblyAssembler`、`LineControlService`、`src/09界面/装配/AsmWizardHooks.h`、`AsmWizardPage.cpp`、`PropertyPanel`、`IconNames.h`、两份 README、`resources/i18n/quartz_en.ts`（清过时译文、补 4 条）；用例删 TestAlignAssembler / AlignImport / AlignWiring / AlignUi / AlignWindow / AlignViews / AlignRunAssist / AlignP25bWiring / BvTemplateEdit，改模板页、节点设置、布局、权限、产线步骤、源码规则等相关用例
 - **修改类型**: 删除 / 修改 / 新增

@@ -128,17 +128,13 @@ target_include_directories(quartz PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插�
 # 20260927 ZJH ① 结果落库：加链 Qt6::Sql（写库）。find_package 就在下一行——导入目标是目录作用域的，本目录要自己找一次
 find_package(Qt6 REQUIRED COMPONENTS Sql)
 target_link_libraries(quartz PRIVATE quartz_ui quartz_vision quartz_comm Qt6::Core Qt6::Widgets Qt6::Sql psapi)
-# 20261006 ZJH 对位库 quartz_align（协议 / 配置 / 引擎，头文件目录经 PUBLIC 传过来）。
-# 20261102 ZJH 决定 U2 删 BV：对位接线已删；仍链它是因为 ChannelWordIo（字读写接口 IBvWordIo）与位置端口（位置请求 PosRequest）用它的头，
-# 内核里的 BV 代码由 P3 删，届时随之收窄
-target_link_libraries(quartz PRIVATE quartz_align)
+# 20261102 ZJH 第 3 刀 P3：原来链对位库 quartz_align（协议 / 配置 / 引擎）随 BV 删除；ChannelWordIo 用的字读写接口（vision::IWordIo）
+# 在 quartz_runtime、位置端口的接口（align::IPositionPort）在 quartz_assembly，下面两行已链；对位数学经 quartz_ui / quartz_assembly 传过来
 # 20261010 ZJH Q1 装配工艺引擎底座：装配库（内置工步、运行时、触发中枢、运动输出、虚拟场景；头文件目录经 PUBLIC 传过来）
 target_link_libraries(quartz PRIVATE quartz_assembly)
 # 20261015 ZJH Q13 运行时与流程集成：quartz_runtime（产线运行时、产线控制块）
 target_link_libraries(quartz PRIVATE quartz_runtime)
-# 20261007 ZJH P2-4b 评审 Minor 6：组合根只许包含 06检测工具/00公共 里只用 QtCore 的头（取图变换的参数与几何 BvImageTransferModel.h，位置端口用）——
-# TestSourceRules 钉住。20261102 ZJH 决定 U2 删 BV：原来的两处使用方 AlignImport.cpp 与例外 BvTemplateWiring.cpp（含 HALCON 的 BvImageTransfer.h）已删
-target_include_directories(quartz PRIVATE "${CMAKE_SOURCE_DIR}/src/06检测工具/00公共")
+# 20261102 ZJH 第 3 刀 P3：原来这里给组合根加 06检测工具/00公共 的包含路径（位置端口用 BvImageTransferModel.h），最后一个使用方随 BV 删了，路径一并去掉
 # 20260929 ZJH P6a：界面语言的英文译文（resources/i18n/quartz_en.ts）——lrelease 成 .qm、嵌进程序的 :/i18n/（i18n::install 装它；切换重启生效）
 find_package(Qt6 REQUIRED COMPONENTS LinguistTools)
 # 20260930 ZJH P6g：tools_en.ts = 插件给界面的显示串（上下文 Tools，scripts/i18n.py tools-update 生成），同样 lrelease 进 :/i18n/
