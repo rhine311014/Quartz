@@ -11,6 +11,7 @@
 #include "ToolCatalog.h"   // 类别、显示名、类别色
 #include "FlowGroups.h"    // 20261029 ZJH 审核 A8-3：groupTailMember（插到群组之后的锚点，与 planToolInsert 共用）
 #include "ToolRegistry.h"
+#include "ElidedChip.h"    // 20261102 ZJH 钉图 P3：底部试跑合计按实际宽度省略、不撑左栏
 
 #include <QContextMenuEvent>
 #include <QDragEnterEvent>
@@ -565,7 +566,11 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     m_pZoomBar = new QWidget(this);
     auto* pZoomL = new QHBoxLayout(m_pZoomBar);  // 20261031 ZJH 缩放条横排
     pZoomL->setContentsMargins(hvMargins(uiTokens().nSpace2, uiTokens().nSpace1));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 2, 6, 2)
-    m_pRunFooter = new QLabel(m_pZoomBar);   // 20261021 ZJH Q17 评审 B-F9：试跑合计（缺省空）
+    // 20261102 ZJH 钉图 P3（真界面走查：改了就重算之后这句常换——单跑那句长、整条那句短，左栏跟着宽窄跳，大图在手底下左右挪）：
+    // 改用会让路的 chip（按实际宽度省略，全文在悬停），横向尺寸策略设 Ignored——它的长短一概不算进缩放条的理想 / 最小宽度，只吃剩下的空
+    auto* pFooter = new ElidedChip(m_pZoomBar);                                       // 20261102 ZJH 试跑合计（缺省空）
+    pFooter->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);             // 20261102 ZJH 宽度不撑布局
+    m_pRunFooter = pFooter;                                                           // 20261102 ZJH 记下（按 QLabel 存，样式表照旧）
     m_pRunFooter->setObjectName(QStringLiteral("tfRunFooter"));                      // 20261031 ZJH 对象名：样式与用例按名找
     pZoomL->addWidget(m_pRunFooter, 1);      // 20261031 ZJH 合计在最左，吃剩余宽度
     pZoomL->addStretch(1);                   // 20261031 ZJH 撑开，缩放控件靠右
@@ -701,8 +706,8 @@ void ToolFlowView::addPage(QWidget* pPage, const QString& strTitle) {
 
 // 20261031 ZJH 底部本地试跑合计：长了省略，全文放悬停，颜色由调用方给
 void ToolFlowView::setRunFooter(const QString& strText, const QColor& color) {
-    m_pRunFooter->setText(m_pRunFooter->fontMetrics().elidedText(strText, Qt::ElideRight, 360));   // 20261021 ZJH 长了省略
-    m_pRunFooter->setToolTip(strText);  // 20261031 ZJH 全文放悬停（用例也读它）
+    // 20261102 ZJH 钉图 P3：按实际宽度省略（原来固定省略到 360 px，那 360 px 就撑着左栏）；全文挂悬停（setChipText 一并挂，用例也读它）
+    static_cast<ElidedChip*>(m_pRunFooter)->setChipText(strText);
     m_pRunFooter->setStyleSheet(strText.isEmpty() ? QString() : QStringLiteral("color:%1;").arg(color.name()));   // i18n: skip（样式）
 }
 

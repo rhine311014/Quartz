@@ -473,6 +473,8 @@ public slots:
 
 protected:
     void closeEvent(QCloseEvent*) override;             // 20261031 ZJH 关窗请求：放行才关，否则窗口留着
+    // 20261102 ZJH 钉图 P3：盯预览条的露面——切进调机 / 从系统设置等页回来时大图露出来，补跑调机图上结果旧了的那部分
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override;
 
 private slots:
     void onStationChanged(const QString& strStation);   // 工具栏工位下拉：草稿脏先问三选一，取消则把下拉退回去
@@ -839,6 +841,7 @@ private:
     void    queueAutoRun(AutoRunKind eKind, const QString& strNode);   // 20261102 ZJH 排一次自动重算（去抖；按优先级合并）
     void    runAutoNow();                                     // 20261102 ZJH 去抖到点：忙就记「跑完再跑」，否则按种类派工
     void    maybeRunSelected();                               // 20261102 ZJH 选中的工具在这张图上没有这一轮的结果：排一次跑到它
+    void    queueAfterUndo();                                 // 20261102 ZJH 钉图 P3：撤销 / 重做做成了——排一次「补旧的」重算（撤销也是改了）
     QString pinRunKey(const abi::FramePtr& pFrame) const;     // 20261102 ZJH 调机图的身份（相机名 | 帧号 | 时刻 | 件号 | 标定）
     QHash<QString, QString> runSigs(const vision::Flow& flow, const QString& strPinKey) const;   // 20261102 ZJH 流程里每个节点的来历
     QHash<QString, QString> currentRunSigs();                 // 20261102 ZJH 此刻（草稿 + 方案参数 + 钉着的调机图）各节点的来历；没有调机图为空

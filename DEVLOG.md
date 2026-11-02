@@ -2,6 +2,12 @@
 
 ## [2026-11-02]
 
+### 13:15 - 钉图 P3：真界面走查三处修复
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`（撤销 / 重做后补跑、预览条露面补跑、整条那一支只补结果旧了的）, `src/09界面/工具流程/ToolFlowView.cpp`（底部试跑合计改会让路的 chip、不撑左栏）, 用例 `TestToolFlowUi`（pinlive 加 ⓪ 收着不跑 / 露面补跑、底部那句不改宽度、②b 撤销重做重算）
+- **修改类型**: 修改
+- **修改内容**: 在快照上按用户早上那份「test」方案走查。撤销 / 重做参数后自动按旧值重算（只旧了一个就单跑它）；程序停在产线画面时载入的工位，切进调机时补跑整条（结果都新就不跑）；单跑那句长、整条那句短不再让左栏宽窄跳、大图在手底下挪
+- **关联功能**: 调机、本地试跑
+
 ### 12:05 - 钉图 P2：改了当场重算
 - **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`（去掉先试跑门槛、自动重算种类与补跑、结果来历、记录流不顶调机画面）, `PreviewStrip.h/.cpp`（showOverlays）, `src/09界面/运行画面/HalconView.h/.cpp`（setDisplayPack 只换叠加、离屏内存窗口用例口子）, `src/09界面/节点设置/PreviewStripSetupView.h/.cpp`（工作图取法注入）, `resources/i18n/quartz_en.ts`, 用例 `TestToolFlowUi`（pinlive / pinbusy / pinselect，改 undoinline）
 - **修改类型**: 修改

@@ -244,6 +244,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
 
     m_pCanvas  = new FlowCanvas(this);  // 20261031 ZJH 节点画布
     m_pPreview = new PreviewStrip(this);  // 20261031 ZJH 画布下面的预览条
+    m_pPreview->installEventFilter(this);   // 20261102 ZJH 钉图 P3：盯它露面（切进调机时补跑，见 eventFilter）
     // 20260907 ZJH 属性面板**不调** setReadOnly(true)：PropertyPanel 缺省即可编辑（见其头文件 m_bReadOnly 处
     // 注释"缺省可编辑…只读是显式选择"）。运行画面那一份是只读的，编辑器这一份是唯一能改配方的地方
     m_pProps = new PropertyPanel(m_solution, m_registry, this);
@@ -2414,6 +2415,7 @@ bool FlowEditController::undoRedoStep(bool bUndo, QString* pMsg) {
     // 20261031 ZJH 干净做成说已撤销或已重做，否则说会话给的原因
     if (pMsg) *pMsg = bClean ? (bUndo ? tr("已撤销：%1").arg(strText) : tr("已重做：%1").arg(strText)) : strWhy;
     syncSamplePage();   // 20261027 ZJH A3-a3b：撤 / 重做了加样本那一步，计数跟上
+    if (bDone) queueAfterUndo();   // 20261102 ZJH 钉图 P3：撤 / 重做了（带告警也是撤了）：调机图上补跑结果旧了的
     return bClean;      // 20261031 ZJH 返回是否干净做成
 }
 
@@ -2465,6 +2467,7 @@ void FlowEditController::undoRedo(bool bUndo) {
     m_pCanvas->rebuildScene();   // 命令只碰模型；场景整体按模型重建（自动布局早就是这么走的，少一条平行代码）
     refreshFlowList();           // 20260914 ZJH M1-T7c
     scheduleSync();              // 20261004 ZJH 撤销 / 重做同样改了就生效（这条路不经画布的 modelChanged）
+    queueAfterUndo();            // 20261102 ZJH 钉图 P3：调机图上补跑结果旧了的（被拒的那一步方案没变：到点核出全新就不跑）
     // 20261025 ZJH 直写方案的命令被拒了：说原因（判据抽成 liveStepRefusal，会话那条路同用）
     const QString strRefused = liveStepRefusal(bUndo, strText);
     // 20261031 ZJH 被拒了：顶栏红字说原因
@@ -3419,9 +3422,25 @@ void FlowEditController::runAutoNow() {
     m_bAutoRunAgain = false;                                         // 20261102 ZJH 不再补
     // 20261102 ZJH 进工位 / 选中触发的只在调机画面露着时跑（改参那一种照老口径：本地结果态下画面收着也跑）
     if (eKind != AutoRunKind::Node && !m_pPreview->isVisible()) return;
-    // 20261102 ZJH 进工位：整条跑一遍（不换选中、通信只拦截、安静）
+    // 20261102 ZJH 进工位 / 撤销重做：补大图上结果旧了的那部分（不换选中、通信只拦截、安静）
     if (eKind == AutoRunKind::Full) {
-        runLocal(QString(), QString(), false, TrialOrigin::Auto, QString(), true);
+        const QHash<QString, QString> mapAll = currentRunSigs();     // 20261102 ZJH 此刻各节点的来历
+        QStringList lstStale;                                        // 20261102 ZJH 结果旧了 / 还没有的节点
+        // 20261102 ZJH 逐个核（进工位时表是空的：个个都旧，整条跑）
+        for (auto it = mapAll.cbegin(); it != mapAll.cend(); ++it) {
+            if (!nodeResultFresh(it.key(), mapAll)) lstStale << it.key();   // 20261102 ZJH 旧了
+        }
+        if (!mapAll.isEmpty() && lstStale.isEmpty()) return;         // 20261102 ZJH 钉图 P3：全是这一轮的（比如换图那一遍已经跑过）：不白跑
+        // 20261102 ZJH 钉图 P3：只旧了一个、它的前驱都新（撤销了一个工具的参数）：单跑它（快路径）
+        if (lstStale.size() == 1 && m_model.flow().node(lstStale.first())) {
+            bool bPredsOk = true;                                    // 20261102 ZJH 前驱都新
+            for (const QString& strPred : m_model.flow().predecessors(lstStale.first())) bPredsOk = bPredsOk && nodeResultFresh(strPred, mapAll);   // 20261102 ZJH 逐个核
+            if (bPredsOk) {                                          // 20261102 ZJH 能单跑
+                runLocal(lstStale.first(), lstStale.first(), false, TrialOrigin::Auto, QString(), true);
+                return;                                              // 20261102 ZJH 派了
+            }
+        }
+        runLocal(QString(), QString(), false, TrialOrigin::Auto, QString(), true);   // 20261102 ZJH 整条
         return;                                                      // 20261102 ZJH 派了
     }
     // 直接走 runLocal，**不走 onRunOnlyNode**：后者会先抢一下焦点提交输入框（R4），自动路径上用户可能正在下一个框里打字
@@ -3456,6 +3475,23 @@ void FlowEditController::maybeRunSelected() {
     if (nodeResultFresh(strSel, mapNow)) return;                             // 20261102 ZJH 已经有这一轮的结果：不重跑
     if (m_strSelectTried == strSel + QChar(0x1F) + mapNow.value(strSel)) return;   // 20261102 ZJH 同一份来历试过了（上次没跑到它）：不兜圈
     queueAutoRun(AutoRunKind::Select, strSel);                               // 20261102 ZJH 排上（去抖：连点几个只跑最后选的）
+}
+
+// 20261102 ZJH 钉图 P3（撤销也是「改了」）：撤销 / 重做做成了——排一次补旧的重算（到点 runAutoNow 按「整条」那一支只补结果旧了的：
+// 只旧了一个就单跑它，全是新的就不跑）。撤的是调机图那一步时 afterParamWritten 已排了换图整条跑，到点核出全新就不再跑
+void FlowEditController::queueAfterUndo() {
+    if (!AppSettings::autoRunOnChange() || !autoRunReady()) return;   // 20261102 ZJH 开关关着 / 没有调机图：照旧手点
+    queueAutoRun(AutoRunKind::Full, QString());                     // 20261102 ZJH 排上（去抖：连按几次 Ctrl+Z 只跑最后一次）
+}
+
+// 20261102 ZJH 钉图 P3（真界面走查：程序起来停在产线画面，工位那时就载入了——进工位那一次重算因调机画面收着作废，切进调机一片空、
+// 点工具才跑）：预览条露面（切进调机、从系统设置等页回来）就排一次补旧的重算（到点按「整条」那一支核来历：全是新的不跑）
+bool FlowEditController::eventFilter(QObject* pWatched, QEvent* pEvent) {
+    // 20261102 ZJH 是预览条露面、计时器已建好（构造中途不排）、开关开着、有工位
+    if (pWatched == m_pPreview && pEvent->type() == QEvent::Show && m_pAutoRunTimer && AppSettings::autoRunOnChange() && !m_strStation.isEmpty()) {
+        queueAutoRun(AutoRunKind::Full, QString());   // 20261102 ZJH 去抖 300 ms：等版面摆好再跑（到点再核门槛）
+    }
+    return QWidget::eventFilter(pWatched, pEvent);    // 20261102 ZJH 事件照常往下走
 }
 
 // 20261102 ZJH 钉图 P2：调机图的身份——同 LocalFlowRunner 认帧的那几样（相机名 | 帧号 | 时刻 | 件号），再带上工位标定（换了标定结果也变）

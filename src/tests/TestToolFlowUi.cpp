@@ -70,6 +70,7 @@
 #include <QDialog>      // 20261029 ZJH 审核 P3b2：盯选文件框（模态框取消）
 #include <QFileDialog>  // 20261102 ZJH P4-4：认选择框是选目录还是选文件
 #include <QMenu>        // 20261102 ZJH P4-3：真点值弹出的菜单
+#include <QLayout>      // 20261102 ZJH 钉图 P3：量缩放条的理想 / 最小宽度（布局作废）
 #include <QTimer>       // 20261029 ZJH 审核 P3b2：盯框的定时器
 #include <QJsonArray>   // 20261015 ZJH Q13c 评审：锁定参数（lockedParams）
 #include <QLabel>       // 20261012 ZJH Q5 评审 B-5：页签与面板里的字色
@@ -5134,19 +5135,48 @@ int scenarioPinLive(const QString& strRoot) {
     FlowEditController* pEd = pRig->pEditor.get();                         // 20261102 ZJH 被测编辑器
     auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());       // 20261102 ZJH 顶栏（提示）
     auto* pRunner = pEd->findChild<LocalFlowRunner*>();                    // 20261102 ZJH 本地试跑的执行器
-    PreviewStrip* pStrip = showPinStrip(pEd);                              // 20261102 ZJH 大图露面
+    QVector<PinRun> vecRuns;                                               // 20261102 ZJH 每轮结果
+    if (pRunner) recordPinRuns(pEd, pRunner, &vecRuns);                    // 20261102 ZJH 接上（露面之前就接：收着时跑没跑也要看得到）
+    // 20261102 ZJH 钉图 P3（真界面走查：程序起来停在产线画面、工位那时就载入了，切进调机一片空）：调机画面收着过了去抖——进工位那一次不跑
+    if (auto* pHidden = qobject_cast<PreviewStrip*>(pEd->previewWidget())) pHidden->setParent(nullptr);   // 20261102 ZJH 摘出来先不露面（= 产线画面里调机画面收着；夹具只推了 50 ms，去抖还没到点）
+    pump(700);                                                             // 20261102 ZJH 过 300 ms 去抖
+    expect(vecRuns.isEmpty(), "while the setup view is hidden nothing runs", QString::number(vecRuns.size()));
+    PreviewStrip* pStrip = showPinStrip(pEd);                              // 20261102 ZJH 大图露面（= 切进调机）
     expect(pBar && pRunner && pStrip, "tool bar, runner and preview strip found");
     if (!pBar || !pRunner || !pStrip) return 1;                            // 20261102 ZJH 缺一样就测不下去
     HalconView* pView = pStrip->view();                                    // 20261102 ZJH 大图
-    QVector<PinRun> vecRuns;                                               // 20261102 ZJH 每轮结果
-    recordPinRuns(pEd, pRunner, &vecRuns);                                 // 20261102 ZJH 接上
     QString strWhy;                                                        // 20261102 ZJH 写参数失败的原因
-    // 20261102 ZJH ⓪ 进工位：不点任何按钮，整条自动跑一遍（框在暗区：量不到边）
-    expect(waitPinRuns(vecRuns, 1), "entering the station runs the whole flow by itself", pBar->hintText());
+    // 20261102 ZJH ⓪ 进工位、调机画面露出来：不点任何按钮，整条自动跑一遍（框在暗区：量不到边）
+    expect(waitPinRuns(vecRuns, 1), "showing the setup view runs the whole flow by itself", pBar->hintText());
+    // 20261102 ZJH 收起再露出（切去系统设置再回来）：结果都是这一轮的，不白跑
+    pStrip->hide();                                                        // 20261102 ZJH 收起
+    pump(100);                                                             // 20261102 ZJH 摆好
+    pStrip->show();                                                        // 20261102 ZJH 再露出
+    pump(700);                                                             // 20261102 ZJH 过去抖
+    expect(vecRuns.size() == 1, "showing the view again with fresh results does not rerun", QString::number(vecRuns.size()));
     expect(vecRuns.value(0).strRanOnly.isEmpty() && vecRuns.value(0).lstRan.contains(kCal), "the entry run is a whole run",
            vecRuns.value(0).lstRan.join(QLatin1Char(',')));
     expect(std::isnan(vecRuns.value(0).dEdgeCol), "the box starts in the dark half: no edge", QString::number(vecRuns.value(0).dEdgeCol));
     expect(pStrip->setupChipText().contains(QStringLiteral("p_01.png")), "the setup image is the folder's first picture", pStrip->setupChipText());
+    // 20261102 ZJH 钉图 P3（真界面走查：单跑那句长、整条那句短，左栏跟着宽窄跳，大图在手底下挪）：工具流程区的理想 / 最小宽度不随底部那句的长短变
+    ToolFlowView* pFlow = pEd->toolFlowView();                                            // 20261102 ZJH 工具流程区
+    QWidget* pFoot = pFlow ? pFlow->findChild<QWidget*>(QStringLiteral("tfRunFooter")) : nullptr;   // 20261102 ZJH 底部那句
+    QWidget* pZoomBar = pFoot ? pFoot->parentWidget() : nullptr;                           // 20261102 ZJH 它所在的缩放条（左栏宽度由它的理想 / 最小宽度撑）
+    expect(pZoomBar && pZoomBar->layout(), "the run footer and its bar are found");
+    if (pZoomBar && pZoomBar->layout()) {
+        // 20261102 ZJH 量缩放条的理想 / 最小宽度（先让布局作废：控件收着时改字不通知布局，缓存会骗人）
+        auto fnWidths = [pZoomBar] {
+            pZoomBar->layout()->invalidate();                                                       // 20261102 ZJH 作废缓存
+            return QPair<int, int>(pZoomBar->sizeHint().width(), pZoomBar->minimumSizeHint().width());   // 20261102 ZJH 理想、最小
+        };
+        pFlow->setRunFooter(QStringLiteral("NG"), QColor(Qt::red));                       // 20261102 ZJH 短的
+        const QPair<int, int> short2 = fnWidths();                                         // 20261102 ZJH 短句时
+        pFlow->setRunFooter(QString(80, QChar(0x8DD1)), QColor(Qt::red));                  // 20261102 ZJH 很长的一句（80 个字）
+        const QPair<int, int> long2 = fnWidths();                                          // 20261102 ZJH 长句时
+        expect(long2 == short2, "the run footer's length does not change the tool flow's width",
+               QStringLiteral("hint %1→%2 / min %3→%4").arg(short2.first).arg(long2.first).arg(short2.second).arg(long2.second));
+        expect(pFlow->runFooterText() == QString(80, QChar(0x8DD1)), "the full footer text is still kept (hover)", pFlow->runFooterText().left(10));
+    }
     // 20261102 ZJH 选中卡尺：这一轮已经有它的结果，不重跑
     pEd->focusNode(QString::fromLatin1(kSt), kCal);                        // 20261102 ZJH 选中
     pump(700);                                                             // 20261102 ZJH 等过去抖
@@ -5206,6 +5236,21 @@ int scenarioPinLive(const QString& strRoot) {
     expect(overlayHasEdge(pView, kCal, 95.0, 105.0), "the edge line is back on the image");
     expect(!pBar->hintIsError() && !pBar->hintText().contains(QStringLiteral("只运行")) && !pBar->hintText().contains(QStringLiteral("运行到")),
            "a quick quiet recompute leaves no busy or red hint behind", pBar->hintText());
+    // 20261102 ZJH ②b 钉图 P3（撤销也是「改了」）：撤销上一步（阈值回到 255）→ 不点试跑自动重算，量不到边；重做（回到 20）→ 又量到。
+    // 只有卡尺的结果旧了：单跑它（快路径）
+    const int nBeforeU = static_cast<int>(vecRuns.size());                 // 20261102 ZJH 之前回来几次
+    pEd->undoRedo(true);                                                   // 20261102 ZJH 撤销（与 Ctrl+Z 同一条路）
+    expect(waitPinRuns(vecRuns, nBeforeU + 1), "undoing a parameter change recomputes by itself", pBar->hintText());
+    expect(vecRuns.value(nBeforeU).strRanOnly == kCal, "after undo only the stale caliper is rerun", vecRuns.value(nBeforeU).strRanOnly);
+    expect(std::isnan(vecRuns.value(nBeforeU).dEdgeCol), "after undo the result is the old value's (255: no edge)", QString::number(vecRuns.value(nBeforeU).dEdgeCol));
+    expect(!overlayHasEdge(pView, kCal, 0.0, 200.0), "after undo the edge line is gone again");
+    pEd->undoRedo(false);                                                  // 20261102 ZJH 重做
+    expect(waitPinRuns(vecRuns, nBeforeU + 2), "redoing recomputes by itself too", pBar->hintText());
+    expect(vecRuns.value(nBeforeU + 1).dEdgeCol > 95.0 && vecRuns.value(nBeforeU + 1).dEdgeCol < 105.0, "after redo the edge is found again",
+           QString::number(vecRuns.value(nBeforeU + 1).dEdgeCol));
+    expect(overlayHasEdge(pView, kCal, 95.0, 105.0), "after redo the edge line is back");
+    pump(700);                                                             // 20261102 ZJH 等过去抖：结果都新了，不再多跑
+    expect(static_cast<int>(vecRuns.size()) == nBeforeU + 2, "nothing more runs once every result is fresh", QString::number(vecRuns.size() - nBeforeU));
     // 20261102 ZJH ③ 系统设置「改参自动运行」关：改参数不跑
     AppSettings::setAutoRunOnChange(false);                                // 20261102 ZJH 关掉
     const int nBefore3 = static_cast<int>(vecRuns.size());                                   // 20261102 ZJH 之前回来几次
