@@ -32,6 +32,17 @@ public:
 
     // 20260904 ZJH 节流器每 100 ms 给一条：冻结时只更新叠加与内部状态、不换底图；view.pFrame 可能为空（桥的在途上限）
     void showRecord(const RecordView& view);
+    // 20261102 ZJH 钉图 P2（用户 11-02「卡尺没有像 visionpro 一样直接生效能看到抓到的边」）：只换叠加——显示包与节点过滤换成这一份并重画一次；
+    // 底图（m_pFrame / 静态底图）、冻结标志、ROI 手柄（drawing object）一律不碰。调机图钉住后框选 / 调手柄期间重算回来走这里：
+    // 手底下那张图不换，抓到的边照样画上去。HALCON 挂在窗口上的 drawing object 不随 clear_window 摘下、刷屏时照常画（attach_drawing_object_to_window /
+    // flush_buffer 文档：「drawing objects … are always updated」），所以重画之后手柄还在，不用重挂
+    void setDisplayPack(const std::shared_ptr<const vision::DisplayPack>& pDisplay, const QString& strNodeFilter);
+    std::shared_ptr<const vision::DisplayPack> displayPack() const { return m_pDisplay; }   // 20261102 ZJH 此刻画的那一份显示包（用例读叠加）
+    bool currentRoi(QVariantMap* pOut) const { return readDrawingRoi(pOut, false); }      // 20261102 ZJH 手柄此刻框着哪里（不在编辑态交回假；用例核手柄没被挪）
+    // 20261102 ZJH 用例口子：离屏平台（offscreen）没有真窗口句柄，开窗必失败、手柄挂不上。打开后 ensureWindow 改开 HALCON 内存窗口（'buffer'），
+    // drawing object 照样挂得上、读得出——界面子进程用例才测得到「调手柄期间重画手柄不丢」。产品代码不调（缺省关）
+    static void setBufferWindowForTest(bool bOn);
+    HalconCpp::HImage dumpWindowForTest() const;   // 20261102 ZJH 用例读：窗口此刻的内容（DumpWindowImage；没开窗或读不出交回未初始化的图）
     // 20260904 ZJH 终审 C2：丢掉当前帧与显示包并把窗口涂黑。切到一个还没出过记录的工位时必须显式调它——
     // 否则视图会一直显示上一个工位的零件与叠加，而窄栏/抽屉已经换成了新工位，操作员会把旧工位的画面
     // 当成新工位的实况读。顺带释放那一块相机池块（持帧账，见 src/07适配层/README.md）

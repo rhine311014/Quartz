@@ -7,6 +7,7 @@
 // 本类没有信号槽，故不写 Q_OBJECT。基类顺序 QObject 在前是 Qt 的既有约定
 #include "ISetupView.h"
 #include <QObject>
+#include <functional>   // 20261102 ZJH 钉图 P2：宿主注入的工作图取法
 
 namespace quartz::ui {
 
@@ -24,6 +25,10 @@ public:
     // HImage 即清除（回到原行为，编辑器一侧从不调本方法，行为一个字不变）。
     // 值语义存一份而不是存引用/指针：调用方给的那张图它自己也许马上就换掉了，本适配器要能独立持有
     void setWorkingImage(const HalconCpp::HImage& hoImage);
+    // 20261102 ZJH 钉图 P2（P1 留下的：训练存参考图取的是预览条当前帧，产线在跑时会跟着记录流变）：工作图的取法，宿主注入——
+    // 编辑器给「这个工位的调机图（按图像源转灰度）」，让「建模的图 = 试跑的图 = 眼前的图」。次序：静态工作图（BV 变换后的）→ 这个取法 →
+    // 预览条当前帧（老路：取法交回未初始化的图时，比如相机来源还没出过图）。取法交回的图不在相机池块上（调机图是读盘的或深拷贝过的）
+    void setWorkingImageFn(std::function<HalconCpp::HImage()> fn) { m_fnWork = std::move(fn); }
 
     // 20260909 ZJH 工作图 = 预览条当前那一帧的图的**深拷贝**（修复轮 1 / I3：不钉相机池块，可跨帧持有，
     // 契约见 ISetupView.h 与 Frame::pKeepAlive 的注释）；没有帧（还没跑过 / 刚清空）返回一张**未初始化**的 HImage，
@@ -56,6 +61,7 @@ private:
     // 20260909 ZJH U1-d Task 5：静态工作图。未初始化 = 没有工作图，workingImage() 退回 currentFrame() 那条路
     // （编辑器一侧永远是这个状态）。HImage 是 HALCON 引用计数的句柄，存值成员即可，不必再包一层指针
     HalconCpp::HImage m_hoWork;
+    std::function<HalconCpp::HImage()> m_fnWork;   // 20261102 ZJH 钉图 P2：宿主给的工作图取法（空 = 没接，走老路）
 };
 
 }

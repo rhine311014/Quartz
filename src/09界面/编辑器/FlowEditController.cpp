@@ -73,6 +73,8 @@
 #include <QDir>            // 20261102 ZJH 钉图 P1：调机图路径是不是相对（配方资产）
 #include <QFile>           // 20261102 ZJH 钉图 P1：资产文件撞名、没写进参数时删掉
 #include <QTime>           // 20261102 ZJH 钉图 P1：芯片上相机帧的时刻
+#include <QJsonDocument>   // 20261102 ZJH 钉图 P2：节点参数拼进「结果来历」（紧凑 JSON）
+#include "ToolStatus.h"    // 20261102 ZJH 钉图 P2：自动重算红字里算子没留原因时退回状态名（abi::toolStatusName）
 // 20260909 ZJH U1-d Task 5：本地试跑提示区的三段文案逻辑（isNodeAbnormal / firstAbnormalText / localRunHint）
 // 原本是本文件匿名命名空间里的文件静态函数，现整段搬到 07适配层/LocalRunHint.h/.cpp——Task 5 的独立节点设置
 // 窗口要在自己的提示行里报同一件事，简报要求"与编辑器同口径"，靠复制维持同口径迟早分叉成两句话。
@@ -897,6 +899,15 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
 
     // 20260930 ZJH 大图框选的控制器与适配器（NodeSetupController 只用它的 ROI 链）。挂在 this 底下，随本类析构
     m_pSetupView = new PreviewStripSetupView(m_pPreview, this);
+    // 20261102 ZJH 钉图 P2（P1 留下的）：训练存参考图（画区域即训练、「训练」按钮）取这个工位的调机图（按图像源转灰度），不取预览条当前帧——
+    // 后者会跟着记录流变。大图上摆着图集那张的结果时交空：退回预览条当前帧（眼前那张）；没有调机图（相机还没出图）同样退回老路
+    m_pSetupView->setWorkingImageFn([this]() -> HalconCpp::HImage {
+        if (m_bOverrideShown || m_strStation.isEmpty()) return HalconCpp::HImage();   // 20261102 ZJH 图集那张 / 没有工位：走老路
+        const vision::StationDef* pDef = m_solution.station(m_strStation);           // 20261102 ZJH 方案里的当前工位
+        if (!pDef) return HalconCpp::HImage();                                        // 20261102 ZJH 工位没了：走老路
+        const abi::FramePtr pFrame = pinSourceFrame(*pDef, ensurePinned(m_strStation), nullptr);   // 20261102 ZJH 调机图（图像源输出的那张）
+        return pFrame ? pFrame->hoImage : HalconCpp::HImage();                        // 20261102 ZJH 有就交它
+    });
     m_pSetup     = new NodeSetupController(m_solution, m_registry, *m_pSetupView, this);  // 20261031 ZJH 框选用的节点设置控制器，只用它的 ROI 链
     // 20261031 ZJH 给控制器装三个钩子：锁界面、提交 ROI、写提示（弹框父窗口在下面单独设）
     m_pSetup->setHooks(
@@ -1131,12 +1142,17 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pAutoRunTimer->setSingleShot(true);  // 20261031 ZJH 单发：起一次只到点响一次
     m_pAutoRunTimer->setInterval(300);     // 20261031 ZJH 停手 0.3 秒再跑
     // 20261031 ZJH 到点：还在本地结果态且节点还在才跑
-    connect(m_pAutoRunTimer, &QTimer::timeout, this, [this] {
-        // 20260925 ZJH 到点再核一次：这 300 ms 里用户可能已经换了工位 / 应用了（退出本地结果态），
-        // 或者把这个节点删了——那时都不该跑。直接走 runLocal，**不走 onRunOnlyNode**：后者会先抢一下焦点
-        // 提交输入框（R4），自动路径上用户可能正在下一个框里打字
-        if (!m_bLocalResult || m_strAutoRunNode.isEmpty() || !m_model.flow().node(m_strAutoRunNode)) return;
-        runLocal(QString(), m_strAutoRunNode);   // 20260927 ZJH ③ P3：来源缺省 Auto——自动重跑永远只拦截，哪怕「试跑真发」开着
+    // 20261102 ZJH 钉图 P2：到点做的事搬进 runAutoNow（门槛从「本地结果态」放宽到「调机画面露着且有调机图」，忙时记「跑完再跑一次」）
+    connect(m_pAutoRunTimer, &QTimer::timeout, this, &FlowEditController::runAutoNow);
+    // 20261102 ZJH 钉图 P2：自动重算 300 ms 还没回来才在顶栏挂忙态那句（跑得快就不出，免得每改一下都把别的提示顶掉）
+    m_pQuietHintTimer = new QTimer(this);        // 20261102 ZJH 忙态提示的延时计时器
+    m_pQuietHintTimer->setSingleShot(true);      // 20261102 ZJH 单发
+    m_pQuietHintTimer->setInterval(300);         // 20261102 ZJH 300 ms
+    // 20261102 ZJH 到点：这一轮自动重算还在跑才挂
+    connect(m_pQuietHintTimer, &QTimer::timeout, this, [this] {
+        if (!m_bLocalQuiet || !m_pLocalRunner->busy()) return;   // 20261102 ZJH 已经回来了 / 跑的不是自动重算：不挂
+        m_strQuietHint = m_strQuietRunning;                       // 20261102 ZJH 记下这句（回来时没错就撤掉它）
+        m_pToolBar->setHint(m_strQuietRunning, false, true);      // 20261102 ZJH 挂着，跑完收
     });
 
     // 20260927 ZJH ③ P3：「试跑真发」。开关只发「想要」，状态由这里回写；10 分钟没有真发自动关（与闲置登出设置无关——
@@ -1586,7 +1602,11 @@ void FlowEditController::onRoiSessionStateChanged(bool bActive) {
     applyImageView();
     // 本地结果态下画面本该冻在试跑那一帧上；若冻结已经没了（控制器解了它自己加的那次），说明这一态名存实亡——
     // 按回实时处理，不让 onFlushed 一直被 m_bLocalResult 挡着、画面停在那里像卡死（09-09 之前本类就有这一句）
-    if (m_bLocalResult && !m_pPreview->frozen()) leaveLocalResult();
+    // 20261102 ZJH 钉图 P2：有调机图时本地结果就是这张图上的（框选期间重算回来的边线也画在它上面），记录流也不再顶它——不退出，冻回去
+    if (m_bLocalResult && !m_pPreview->frozen()) {
+        if (m_mapPinned.value(m_strStation).pFrame) m_pPreview->setFrozen(true);   // 20261102 ZJH 钉着调机图：留着结果
+        else leaveLocalResult();                                                  // 20261102 ZJH 没有调机图：照旧回实时
+    }
 }
 
 // ---- 20260930 ZJH 方案 G：松手就生效（用户 09-30 选 A）----
@@ -1967,6 +1987,19 @@ TemplateItem flatTemplateOf(const vision::Solution& solution, const vision::Tool
     flat.strClutterFile = effectiveParam(solution, registry, strStation, strNode, QStringLiteral("clutterFile")).toString();  // 20261031 ZJH 负区域文件
     return flat;  // 20261031 ZJH 返回此刻的平键
 }
+
+// 20261102 ZJH 钉图 P2：两张图一样大（调手柄期间只换叠加的前提：叠加按试跑那张图的坐标画，底图要同几何）；有一张没有 / 读不出都算不一样
+bool sameImageSize(const HalconCpp::HImage& hoA, const HalconCpp::HImage& hoB) {
+    try {                                                                   // 20261102 ZJH 读图幅可能抛
+        if (!hoA.IsInitialized() || !hoB.IsInitialized()) return false;    // 20261102 ZJH 有一张没有
+        Hlong nWa = 0, nHa = 0, nWb = 0, nHb = 0;                           // 20261102 ZJH 两张的宽高
+        hoA.GetImageSize(&nWa, &nHa);                                       // 20261102 ZJH 第一张
+        hoB.GetImageSize(&nWb, &nHb);                                       // 20261102 ZJH 第二张
+        return nWa == nWb && nHa == nHb;                                    // 20261102 ZJH 宽高都相同
+    } catch (HalconCpp::HException&) {                                      // 20261102 ZJH 读不出（图像数组、空对象）
+        return false;                                                       // 20261102 ZJH 当不一样
+    }
+}
 }   // namespace
 
 // 20261031 ZJH 大图此刻是不是归图上编辑（调框、拖框、掩模会话三者之一）
@@ -2037,10 +2070,8 @@ void FlowEditController::trainInline() {
         return;  // 20261031 ZJH 不训练
     }
     // 上一次试跑还在跑：训练完要自动跑一次看结果，执行器忙着会被拒，参考图却已经换了——先等它跑完
-    if (m_pLocalRunner->busy()) {
-        m_pToolBar->setHint(tr("试跑进行中，等它跑完再训练"), true);  // 20261031 ZJH 顶栏红字说等试跑跑完
-        return;          // 20261031 ZJH 不训练
-    }
+    // 20261102 ZJH 钉图 P2：上面那条拒绝去掉——改了就重算之后执行器常在忙（一次自动重算），训练被拒就成了常态；
+    // 现在 runLocal 忙时把训练后的那一次记下、这一轮回来接着跑（见 runLocal 忙态那道闸），参考图换了也一定会在新图上跑到
     wrapUpActiveRoi();   // 正在框 ROI：先按「完成」收掉（松手时已经写过），训练完的结果才能摆到大图上
     if (!bvInlineAllowed(strStation, strNode)) return;   // 20261007 ZJH P2-5a 复审 Minor 3：按品种的 BV 节点没记账：不知道训的是哪一份，拦下
     int nTpl = -1;       // 多模板时训的是第几份
@@ -3223,6 +3254,13 @@ void FlowEditController::leaveLocalResult() {
     m_pFlowList->setFooter(QString(), ResultTone::Dim);   // 20260925 ZJH A6：本地结果态退出，底部那句合计一并收掉
     if (m_pToolFlow) m_pToolFlow->setRunFooter(QString(), QColor());   // 20261021 ZJH Q17 评审 B-F9：工具流程区那份同步收掉
     if (m_pAutoRunTimer) m_pAutoRunTimer->stop();          // 20260925 ZJH A8：排着队的自动重跑也作废
+    // 20261102 ZJH 钉图 P2：排着的、忙时记下要补跑的，一并作废（它们属于旧工位 / 旧调机图；换图后的整条跑另有 queuePinnedRun）
+    m_eAutoRunKind = AutoRunKind::None;   // 20261102 ZJH 没有排着的自动重算
+    m_bAutoRunAgain = false;              // 20261102 ZJH 不补跑
+    m_pendingRun = PendingRun();          // 20261102 ZJH 忙时排下的那一次作废
+    m_mapRunSig.clear();                  // 20261102 ZJH 大图上的结果作废：哪个节点都算「没结果」
+    m_strSelectTried.clear();             // 20261102 ZJH 选中试过的记录一并清（新图上可以再试）
+    m_bOverrideShown = false;             // 20261102 ZJH 图集那张的结果一并作废
 }
 
 // 20260926 ZJH B5 后半：扔掉上一轮的图，画面回底图、切换器收起。「想看哪张」不清——退出再进本地结果态时按它摆
@@ -3336,10 +3374,153 @@ void FlowEditController::refreshResultView() {
 void FlowEditController::scheduleAutoRun(const QString& strNode) {
     // 20260925 ZJH **只在本地结果态**：用户刚试跑过、正对着那次结果调参，此时"改了就看效果"才是他要的。
     // 看的是产线实时记录时不跑——产线下一件本来就会按新参数出结果，再在本地跑一遍只是白占一个核
-    if (!m_bLocalResult || strNode.isEmpty()) return;
+    // 20261102 ZJH 钉图 P2（用户 11-02「还是不对每次都要运行」）：上面那道「先试跑过」的门槛去掉——调机画面露着、有调机图，
+    // 改参数 / 拖框松手 / 训练写回 / 粘贴 / 取样调优一律排一次去抖重算（像 VisionPro 工具编辑器的闪电模式）；老的本地结果态照旧算数
+    if (strNode.isEmpty()) return;                 // 20261102 ZJH 没有节点：无从跑起
     if (!AppSettings::autoRunOnChange()) return;   // 与节点设置窗口同一个开关（系统设置里「改参自动运行」）
-    m_strAutoRunNode = strNode;                    // 20261031 ZJH 记下跑到哪个节点
-    m_pAutoRunTimer->start();   // 单发定时器：每次 start 都重新计时，连改几次只在最后一次停手后跑一遍
+    if (!autoRunReady()) return;                   // 20261102 ZJH 没有调机图 / 不在调机画面 / 装配主干：不跑（照旧手点）
+    queueAutoRun(AutoRunKind::Node, strNode);      // 20261102 ZJH 排上：停手 300 ms 后跑（连改几次只跑最后一次）
+}
+
+// 20261102 ZJH 钉图 P2：此刻能不能自动重算——本机工位、不是装配主干（它在阶段板上跑）；已在本地结果态（老口径），或调机画面露着且有调机图
+bool FlowEditController::autoRunReady() {
+    if (m_strStation.isEmpty() || !isLocalStation(m_strStation)) return false;   // 20261102 ZJH 没有工位 / 不是本机执行
+    if (!m_strStructLock.isEmpty()) return false;                                // 20261102 ZJH 装配主干：编辑区不跑（runLocal 也会拒，这里不让它每改一下都红一次）
+    if (m_bLocalResult) return true;                                             // 20261102 ZJH 已经在看本地结果（老口径：先试跑过）
+    if (!m_pPreview->isVisible()) return false;                                  // 20261102 ZJH 调机画面没露着（生产态 / 无头）：不白占一个核
+    return ensurePinned(m_strStation).pFrame != nullptr;                         // 20261102 ZJH 有调机图才有东西可跑（相机来源还没出图时为空）
+}
+
+// 20261102 ZJH 钉图 P2：排一次自动重算（300 ms 去抖）。整条 > 改了的节点 > 选中的节点：高的盖低的、同级后来的盖先来的，低的不盖高的
+void FlowEditController::queueAutoRun(AutoRunKind eKind, const QString& strNode) {
+    // 20261102 ZJH 已经排着（或忙时记着要补跑）更高的一种：不盖它（高的跑完 maybeRunSelected 会再看选中的缺不缺）
+    if (static_cast<int>(eKind) < static_cast<int>(m_eAutoRunKind)) return;
+    m_eAutoRunKind = eKind;          // 20261102 ZJH 记下种类
+    m_strAutoRunNode = strNode;      // 20261102 ZJH 记下节点（整条为空）
+    m_pAutoRunTimer->start();        // 单发定时器：每次 start 都重新计时，连改几次只在最后一次停手后跑一遍
+}
+
+// 20261102 ZJH 钉图 P2：去抖到点——再核一次门槛；执行器忙就记「跑完再跑一次」（只补一次，参数到那时取最新的）；否则按种类派工
+void FlowEditController::runAutoNow() {
+    if (m_eAutoRunKind == AutoRunKind::None) return;                 // 20261102 ZJH 作废了（换工位 / 换图）
+    // 20260925 ZJH 到点再核一次：这 300 ms 里用户可能已经换了工位 / 应用了，或者把这个节点删了——那时都不该跑
+    // 20261102 ZJH 开关这 300 ms 里被关了、调机画面收了：也不跑
+    if (!AppSettings::autoRunOnChange() || !autoRunReady()) {
+        m_eAutoRunKind = AutoRunKind::None;                          // 20261102 ZJH 作废
+        return;                                                      // 20261102 ZJH 不跑
+    }
+    if (m_pLocalRunner->busy()) {                                    // 20261102 ZJH 上一轮还在跑（手点的试跑、上一次重算……）
+        m_bAutoRunAgain = true;                                      // 20261102 ZJH 回来再跑（onLocalRunFinished 接着排）
+        return;                                                      // 20261102 ZJH 种类与节点留着，到时按最新参数跑
+    }
+    const AutoRunKind eKind = m_eAutoRunKind;                        // 20261102 ZJH 这一次的种类
+    const QString strNode = m_strAutoRunNode;                        // 20261102 ZJH 这一次的节点
+    m_eAutoRunKind = AutoRunKind::None;                              // 20261102 ZJH 做掉了
+    m_bAutoRunAgain = false;                                         // 20261102 ZJH 不再补
+    // 20261102 ZJH 进工位 / 选中触发的只在调机画面露着时跑（改参那一种照老口径：本地结果态下画面收着也跑）
+    if (eKind != AutoRunKind::Node && !m_pPreview->isVisible()) return;
+    // 20261102 ZJH 进工位：整条跑一遍（不换选中、通信只拦截、安静）
+    if (eKind == AutoRunKind::Full) {
+        runLocal(QString(), QString(), false, TrialOrigin::Auto, QString(), true);
+        return;                                                      // 20261102 ZJH 派了
+    }
+    // 直接走 runLocal，**不走 onRunOnlyNode**：后者会先抢一下焦点提交输入框（R4），自动路径上用户可能正在下一个框里打字
+    if (strNode.isEmpty() || !m_model.flow().node(strNode)) return; // 20260925 ZJH 节点这 300 ms 里被删了：不跑
+    const QHash<QString, QString> mapNow = currentRunSigs();         // 20261102 ZJH 此刻各节点的来历
+    // 20261102 ZJH 选中触发的：到点它若已经有这一轮的结果（期间别的运行带上了它）就不跑；跑之前记下「这份来历试过了」（跑失败也不兜圈）
+    if (eKind == AutoRunKind::Select) {
+        if (nodeResultFresh(strNode, mapNow)) return;                // 20261102 ZJH 已经有了
+        m_strSelectTried = strNode + QChar(0x1F) + mapNow.value(strNode);   // 20261102 ZJH 记下试过
+    }
+    // 20261102 ZJH 能单跑就单跑：前驱在大图上的结果都是此刻这份来历的（上游没改过、同一张调机图）——只跑它（钉住的帧身份不变，执行器快路径认得）；
+    // 不能就运行到此（执行器自己也会在上一轮没跑过它时退回运行到此）
+    bool bPredsFresh = true;                                         // 20261102 ZJH 前驱都新
+    for (const QString& strPred : m_model.flow().predecessors(strNode)) bPredsFresh = bPredsFresh && nodeResultFresh(strPred, mapNow);   // 20261102 ZJH 逐个核
+    // 20260927 ZJH ③ P3：来源 Auto——自动重跑永远只拦截，哪怕「试跑真发」开着；20261102 ZJH 安静：不出忙态提示、没错不说话
+    runLocal(strNode, bPredsFresh ? strNode : QString(), false, TrialOrigin::Auto, QString(), true);
+}
+
+// 20261102 ZJH 钉图 P2：选中的工具在这张调机图上没有这一轮的结果（没跑到它，或之后改过它或它的上游）——排一次跑到它（不换选中，R14）
+void FlowEditController::maybeRunSelected() {
+    const QString strSel = m_pCanvas->selectedNode();                         // 20261102 ZJH 此刻单选的工具（草稿名）
+    if (strSel.isEmpty() || !m_model.flow().node(strSel)) return;            // 20261102 ZJH 没选 / 多选 / 不在草稿里
+    if (!AppSettings::autoRunOnChange() || !autoRunReady()) return;          // 20261102 ZJH 开关关着 / 没有调机图：照旧手点
+    if (!m_pPreview->isVisible() || !ensurePinned(m_strStation).pFrame) return;   // 20261102 ZJH 调机画面收着 / 没有调机图（老的本地结果态也要有）：不跑
+    if (m_bOverrideShown) return;                                            // 20261102 ZJH 大图上摆着图集那张的结果：点别的工具不自动换回调机图（改参照旧重算）
+    if (m_eAutoRunKind != AutoRunKind::None || m_bAutoRunAgain || m_pendingRun.bActive) {
+        // 20261102 ZJH 已经排着别的（改了的节点 / 整条 / 忙时手点的那次）：交给它，跑完回来再看（onLocalRunFinished 会再叫本函数）
+        if (m_eAutoRunKind == AutoRunKind::Select) queueAutoRun(AutoRunKind::Select, strSel);   // 20261102 ZJH 同是选中触发：换成新选的这个
+        return;                                                              // 20261102 ZJH 不另排
+    }
+    const QHash<QString, QString> mapNow = currentRunSigs();                 // 20261102 ZJH 此刻各节点的来历
+    if (nodeResultFresh(strSel, mapNow)) return;                             // 20261102 ZJH 已经有这一轮的结果：不重跑
+    if (m_strSelectTried == strSel + QChar(0x1F) + mapNow.value(strSel)) return;   // 20261102 ZJH 同一份来历试过了（上次没跑到它）：不兜圈
+    queueAutoRun(AutoRunKind::Select, strSel);                               // 20261102 ZJH 排上（去抖：连点几个只跑最后选的）
+}
+
+// 20261102 ZJH 钉图 P2：调机图的身份——同 LocalFlowRunner 认帧的那几样（相机名 | 帧号 | 时刻 | 件号），再带上工位标定（换了标定结果也变）
+QString FlowEditController::pinRunKey(const abi::FramePtr& pFrame) const {
+    if (!pFrame) return QString();                                           // 20261102 ZJH 没有帧：没有身份
+    const vision::StationDef* pDef = m_solution.station(m_strStation);      // 20261102 ZJH 当前工位
+    // 20261102 ZJH 多参数 arg 一次替换（相机名里带「%2」也不串）
+    return QStringLiteral("%1|%2|%3|%4|%5").arg(pFrame->strCamera, QString::number(pFrame->nFrameId), QString::number(pFrame->nTsUs),
+                                                QString::number(pFrame->nPartNo), pDef ? pDef->strCalibration : QString());
+}
+
+// 20261102 ZJH 钉图 P2：流程里每个节点的来历 = 调机图身份 + 它与全部上游（按名字排）的「名字 | 类型 | 启用 | 前驱 | 参数」
+QHash<QString, QString> FlowEditController::runSigs(const vision::Flow& flow, const QString& strPinKey) const {
+    QHash<QString, QString> mapOut;                                          // 20261102 ZJH 节点 → 来历
+    if (strPinKey.isEmpty()) return mapOut;                                  // 20261102 ZJH 没有调机图：不记（跑的不是钉住的图）
+    QHash<QString, QString> mapDesc;                                         // 20261102 ZJH 节点 → 它自己那一段（先各算一次，下面拼）
+    // 20261102 ZJH 每个节点自己那一段
+    for (const vision::FlowNode& n : flow.nodes) {
+        const QByteArray baParams = QJsonDocument(n.params.toJson()).toJson(QJsonDocument::Compact);   // 20261102 ZJH 参数（紧凑 JSON）
+        // 20261102 ZJH 名字、类型、启用、前驱（有先后：首前驱给基准）、参数，用 0x1E 隔开
+        mapDesc.insert(n.strName, QStringList{n.strName, n.strType, n.bEnabled ? QStringLiteral("1") : QStringLiteral("0"),
+                                              flow.predecessors(n.strName).join(QLatin1Char(',')), QString::fromUtf8(baParams)}.join(QChar(0x1E)));
+    }
+    // 20261102 ZJH 每个节点：自己 + 全部上游按名字排好拼起来，前面接调机图身份
+    for (const vision::FlowNode& n : flow.nodes) {
+        QStringList lstNames = flow.ancestorsOf(n.strName).values();         // 20261102 ZJH 全部上游
+        lstNames << n.strName;                                               // 20261102 ZJH 加上自己
+        lstNames.sort();                                                     // 20261102 ZJH 按名字排（集合无序）
+        QStringList lstParts{strPinKey};                                     // 20261102 ZJH 打头是调机图身份
+        for (const QString& strName : lstNames) lstParts << mapDesc.value(strName);   // 20261102 ZJH 逐个接上
+        mapOut.insert(n.strName, lstParts.join(QChar(0x1F)));                // 20261102 ZJH 收下
+    }
+    return mapOut;                                                           // 20261102 ZJH 交回
+}
+
+// 20261102 ZJH 钉图 P2：此刻各节点的来历——草稿拓扑 + 方案现行参数（与 runLocal 跑的同一份合并视图）+ 钉着的调机图（只看记着的，不在这里重定）
+QHash<QString, QString> FlowEditController::currentRunSigs() {
+    const auto it = m_mapPinned.constFind(m_strStation);                     // 20261102 ZJH 这个工位钉着的
+    if (it == m_mapPinned.cend() || !it->pFrame) return {};                  // 20261102 ZJH 没有调机图：谁都算没结果
+    const vision::StationDef* pDef = m_solution.station(m_strStation);      // 20261102 ZJH 方案里这个工位
+    const vision::Flow flowNow = pDef ? m_model.flowForApply(pDef->flow) : m_model.flow();   // 20261102 ZJH 此刻要跑的那一份
+    return runSigs(flowNow, pinRunKey(it->pFrame));                          // 20261102 ZJH 算
+}
+
+// 20261102 ZJH 钉图 P2：大图上这个节点的结果是不是此刻这份来历跑出来的
+bool FlowEditController::nodeResultFresh(const QString& strNode, const QHash<QString, QString>& mapNow) const {
+    const QString strNow = mapNow.value(strNode);                            // 20261102 ZJH 此刻的来历
+    return !strNow.isEmpty() && m_mapRunSig.value(strNode) == strNow;        // 20261102 ZJH 有、且与记下的一样
+}
+
+// 20261102 ZJH 钉图 P2：自动重算这一轮该用红字说的那句——第一个真跑了、却失败或留了原因的工具（「卡尺：量不到边（threshold=255）」）；
+// 判定不通过不算错（那是结论，不是故障），没跑的（单跑时的上游）不看
+QString FlowEditController::quietRunError(const LocalRunResult& result) const {
+    if (!result.bOk) return result.strError;                                 // 20261102 ZJH 整轮没跑成：原因里已经点了节点
+    if (!result.view.pDisplay) return QString();                             // 20261102 ZJH 没有显示包：不说
+    // 20261102 ZJH 逐个节点找
+    for (const vision::NodeBrief& b : result.view.pDisplay->nodes) {
+        if (b.status == abi::ToolStatus::Skipped) continue;                  // 20261102 ZJH 没跑（单跑时的上游、停用、不适用）
+        const bool bFailed = b.status != abi::ToolStatus::Ok && b.status != abi::ToolStatus::NotFound;   // 20261102 ZJH 跑坏了
+        if (!bFailed && b.strError.isEmpty()) continue;                      // 20261102 ZJH 跑通且没留原因：不说
+        // 20261102 ZJH 原因：算子自己写的那句，没写就退回状态名
+        const QString strWhy = b.strError.isEmpty() ? QString::fromLatin1(abi::toolStatusName(b.status)) : b.strError;
+        return tr("「%1」：%2").arg(b.strNode, strWhy);                      // 20261102 ZJH 点名工具与原因
+    }
+    return QString();                                                        // 20261102 ZJH 没错
 }
 
 // 20261031 ZJH 载入一个工位：收掉图上编辑与真发，清掉上一站的试跑结果与预览，按方案重载草稿、画布、清单、面板与结果页
@@ -3439,6 +3620,9 @@ void FlowEditController::loadStation(const QString& strStation) {
     const QString strSelected = m_pCanvas->selectedNode();
     if (!strSelected.isEmpty()) showNodeIfApplied(strSelected);  // 20261031 ZJH 画布还选着节点：按它补一次面板与预览
     refreshIncomingTriggers();   // 20261011 ZJH Q2d-T8：新工位被谁触发
+    // 20261102 ZJH 钉图 P2（用户 11-02「还是不对每次都要运行」）：进工位不点任何按钮，在调机图上整条跑一遍（去抖 300 ms；到点再核：
+    // 「改参自动运行」开着、调机画面露着、有调机图——生产态里换型重载不白跑，相机来源还没出图的也不跑）
+    if (AppSettings::autoRunOnChange()) queueAutoRun(AutoRunKind::Full, QString());
 }
 
 // 20261031 ZJH 工具流程上标出：别的工位里哪些触发工位节点会触发本工位
@@ -3587,6 +3771,9 @@ void FlowEditController::onNodeSelected(const QString& strNode) {
     if (m_pendingDraw.bActive && strNode != m_pendingDraw.strNode && m_model.liveNameOf(strNode) != m_pendingDraw.strNode) m_pendingDraw = PendingDraw();
     showNodeIfApplied(strNode);  // 20261031 ZJH 面板与预览按这个节点
     refreshWorkspace();   // 20261011 ZJH Q2b-T5：工作区换成这个工具（「样本」页在里面跟上）
+    // 20261102 ZJH 钉图 P2（用户 11-02「点进去就要有结果」）：这张调机图上还没有它这一轮的结果（没跑到它，或之后改过它或它的上游）——
+    // 自动跑到它一次（去抖；不换选中、通信只拦截、安静）；已有结果的不重跑
+    maybeRunSelected();
 }
 
 // 20261031 ZJH 选中节点：预览与结果页跟上；节点已在方案里就让面板显示它，刚拖进来的先同步再找
@@ -4785,7 +4972,7 @@ void FlowEditController::onRunOnlyNode(const QString& strNode) {
 
 // 20261031 ZJH 本地试跑的统一入口：过装配、校验、忙三道闸，组好请求（草稿拓扑加方案参数、当前帧、通信安排），摆忙态后派工
 void FlowEditController::runLocal(const QString& strStopAfter, const QString& strOnly, bool bSelectTarget, TrialOrigin origin,
-                                  const QString& strHintPrefix) {
+                                  const QString& strHintPrefix, bool bQuiet) {
     // 20261010 ZJH 评审 C1：装配工位不在编辑区跑（试跑 / 跑到这里 / 单跑 / 自动重跑同一个入口）。
     // 装配工步会真拍照、真下发轴位、改引擎变量，编辑区这条路不经动作握手也不进工步追踪——一律交给阶段板的动作按钮
     if (!m_strStructLock.isEmpty()) {
@@ -4802,8 +4989,18 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
     }
     // 20260909 ZJH 第二道闸：执行器忙。理论上按钮此刻已被下面的 setTrialRunEnabled(false) 禁掉，但「运行到此」
     // 那两个入口（卡片 ▶、右键菜单）没有"禁用"这一说，忙态时照样点得动，这里是它们的正式闸门
+    // 20261102 ZJH 钉图 P2：「试跑一帧」也不再灰（下面那句禁用删了），三个入口忙时都走这道闸
     if (m_pLocalRunner->busy()) {
-        m_pToolBar->setHint(tr("试跑进行中"), false);  // 20261031 ZJH 说试跑进行中
+        // 20261102 ZJH 钉图 P2（用户 11-02）：忙时不吞——手点的试跑 / 运行到此、训练掩模之后的自动运行，记下最新这一次，这一轮回来接着跑（只留一次，不排队）。
+        // 自动重算不走这里排（runAutoNow 自己记「跑完再跑一次」），万一走到也只是不跑
+        if (bQuiet) return;   // 20261102 ZJH 自动重算：交给它自己的补跑
+        m_pendingRun.bActive = true;                 // 20261102 ZJH 记下
+        m_pendingRun.strStopAfter = strStopAfter;    // 20261102 ZJH 跑到哪
+        m_pendingRun.strOnly = strOnly;              // 20261102 ZJH 只跑哪一个
+        m_pendingRun.bSelectTarget = bSelectTarget;  // 20261102 ZJH 换不换选中
+        m_pendingRun.origin = origin;                // 20261102 ZJH 谁发起的
+        m_pendingRun.strHintPrefix = strHintPrefix;  // 20261102 ZJH 结论前接的那句
+        m_pToolBar->setHint(strHintPrefix + tr("正在跑上一轮：这一次跑完接着跑"), false, true);   // 20261102 ZJH 说清没被吞，挂到补跑开始
         return;  // 20261031 ZJH 不跑
     }
     LocalRunRequest req;  // 20261031 ZJH 这一轮的请求
@@ -4814,6 +5011,7 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
     const vision::StationDef* pDef = m_solution.station(m_strStation);
     // 20261031 ZJH 跑草稿拓扑加方案现行参数的合并视图，方案里没这个工位就跑纯草稿
     req.flow         = pDef ? m_model.flowForApply(pDef->flow) : m_model.flow();
+    const vision::Flow flowSig = req.flow;   // 20261102 ZJH 钉图 P2：算「结果来历」用的那一份（下面的 showCalipers 只是试跑显示，不算参数）
     // 20261007 ZJH P2-5a 卡尺随动预览：本地试跑时 BV 粗定位节点一律画卡尺框（只改这一份请求里的拷贝，方案与产线不动——产线缺省不画）
     for (vision::FlowNode& node : req.flow.nodes) {                                                 // 20261007 ZJH 逐个节点
         if (node.strType == bvRoughLocateType()) node.params.set(QStringLiteral("showCalipers"), true);  // 20261007 ZJH BV 粗定位：画卡尺框
@@ -4874,7 +5072,7 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
     for (const vision::FlowNode& node : req.flow.nodes) m_setRunNames.insert(node.strName);
     // 20260909 ZJH 忙态：按钮禁用 + 提示区说一句。这两件事必须在 start() **之前**做完——start 是异步派工，
     // 但极端情况下（工作线程已经空转就绪）finished 可能很快回来，先把界面摆成忙态才不会出现"先恢复再禁用"的错序
-    m_pToolBar->setTrialRunEnabled(false);
+    // 20261102 ZJH 钉图 P2（用户 11-02）：「试跑一帧」不再灰——忙时点它不吞，跑完接着跑（见上面忙态那道闸）；忙态只靠提示区那句说
     // 20260909 ZJH U1-d 终审修复波（I3）：sticky——本地执行可能要跑几十秒（形状匹配训练秒级起步），原先这句
     // 提示走两参 setHint，5 秒自清，用户还没等到结果提示已经先消失，只剩一个灰按钮，像卡死。收尾（下面
     // onLocalRunFinished 里的三处 setHint）仍用两参版本、恢复自动清空——那才是"这次动作已经结束"该有的样子
@@ -4882,7 +5080,17 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
                                   : strStopAfter.isEmpty() ? tr("试跑中…")
                                                            : tr("运行到「%1」…").arg(strStopAfter))
                                  + (req.comm.pLive ? tr("（真发）") : QString());   // 20260927 ZJH ③ P3：这一轮会真发就说出来
-    m_pToolBar->setHint(strHintPrefix + strRunningHint, false, true);   // 20260930 ZJH 前缀（「已保存参考图 …；」）跑的期间也挂着
+    // 20261102 ZJH 钉图 P2：这一轮的身份——自动重算安静；图集指定的那张不是调机图（结果不记来历）；各节点的来历派工这一刻算好（回来按实际跑了谁收）
+    m_bLocalQuiet = bQuiet;                                     // 20261102 ZJH 安静与否
+    m_bLocalOverride = m_pFrameOverride != nullptr;             // 20261102 ZJH 图集那张
+    m_mapPendingSig = (req.bPinFrame && !m_bLocalOverride) ? runSigs(flowSig, pinRunKey(req.pFrame)) : QHash<QString, QString>();   // 20261102 ZJH 在调机图上跑才记
+    if (bQuiet) {   // 20261102 ZJH 自动重算：300 ms 还没回来才挂忙态那句（跑得快就不出，不把别的提示顶掉）
+        m_strQuietRunning = strRunningHint;                     // 20261102 ZJH 到点要挂的那句
+        m_pQuietHintTimer->start();                             // 20261102 ZJH 起计时
+    } else {        // 20261102 ZJH 手点 / 带前缀的自动运行：照旧当场挂着
+        m_pQuietHintTimer->stop();                              // 20261102 ZJH 上一轮安静重算的计时作废
+        m_pToolBar->setHint(strHintPrefix + strRunningHint, false, true);   // 20260930 ZJH 前缀（「已保存参考图 …；」）跑的期间也挂着
+    }
     m_bInFlightLive = req.comm.pLive != nullptr;   // 20260929 ZJH ③ 修复（TRIAL-LC-1）：复位时只有在途真发才说「剩下的通信改为拦截」
     m_pLocalRunner->start(req);                    // 20261031 ZJH 异步派工，结果回到「onLocalRunFinished」
 }
@@ -4895,6 +5103,29 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     if (m_bPinRunPending) {
         m_bPinRunPending = false;            // 20261102 ZJH 欠的这一遍还上
         queuePinnedRun(m_strPinRunLabel);    // 20261102 ZJH 排上
+    }
+    // 20261102 ZJH 钉图 P2：这一轮是什么身份（派工时记的），读完就复位——下面任何一条提前返回都不留给下一轮
+    const bool bWasQuiet = m_bLocalQuiet;        // 20261102 ZJH 自动重算
+    const bool bWasOverride = m_bLocalOverride;  // 20261102 ZJH 图集那张
+    m_bLocalQuiet = false;                       // 20261102 ZJH 复位
+    m_bLocalOverride = false;                    // 20261102 ZJH 复位
+    m_pQuietHintTimer->stop();                   // 20261102 ZJH 回来了：忙态那句不用再挂
+    // 20261102 ZJH 钉图 P2（用户 11-02）：忙时来的不丢——手点（或带前缀的自动运行）排下的那一次先补；没有就补自动重算的「跑完再跑一次」。
+    // 都是 0 ms 单发：等本函数把这一轮画完再派工；补跑时参数取那一刻最新的（中间改了几次都只跑最后一次）
+    if (m_pendingRun.bActive) {
+        const PendingRun run = m_pendingRun;     // 20261102 ZJH 拷下来
+        m_pendingRun = PendingRun();             // 20261102 ZJH 摘掉（只补一次）
+        // 20261102 ZJH 补的是整条：它按最新参数把每个节点都跑了，自动重算那份不必再补
+        if (run.strStopAfter.isEmpty() && run.strOnly.isEmpty()) {
+            m_bAutoRunAgain = false;             // 20261102 ZJH 不补
+            m_eAutoRunKind = AutoRunKind::None;  // 20261102 ZJH 排着的也作废
+            m_pAutoRunTimer->stop();             // 20261102 ZJH 计时停掉
+        }
+        // 20261102 ZJH 事件循环转回来就补（世代、闸门在 runLocal 里照常过）
+        QTimer::singleShot(0, this, [this, run] { runLocal(run.strStopAfter, run.strOnly, run.bSelectTarget, run.origin, run.strHintPrefix); });
+    } else if (m_bAutoRunAgain) {
+        m_bAutoRunAgain = false;                 // 20261102 ZJH 补这一次（runAutoNow 到时若又忙会再记）
+        QTimer::singleShot(0, this, [this] { runAutoNow(); });   // 20261102 ZJH 按排着的种类与节点跑
     }
     // 20260927 ZJH ③ P3：这一轮真发出去了几条（写 / 发，读不算）。排在作废判断之前——结果作废，字照样已经发出去了：
     // 撤防计时重新算 10 分钟（有人在用），作废时也要说一句（审计已在工作线程上当场写过）
@@ -4939,6 +5170,7 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
             return;  // 20261101 ZJH 画布不动、不框
         }
         m_pToolBar->setHint(m_strLocalHintPrefix + result.strError, true);   // 20260930 ZJH 前缀：训练存了参考图这件事照样要说
+        if (bWasQuiet) m_strQuietHint = m_strLocalHintPrefix + result.strError;   // 20261102 ZJH 钉图 P2：自动重算的红字记下（下一轮没错时撤掉它）
         return;  // 20261031 ZJH 画布不动
     }
     // 20260909 ZJH 显示包理论上不会为空（bOk 为真时执行器必然打过包），仍然防一手：拿空表去 applyBriefs 会把
@@ -4949,6 +5181,20 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
         return;  // 20261031 ZJH 不往下画
     }
     const QVector<vision::NodeBrief>& vecNodes = result.view.pDisplay->nodes;  // 20261031 ZJH 这一轮各节点的结论
+    // 20261102 ZJH 钉图 P2：记下大图上各节点结果的来历——单跑只换它自己（别的节点的结果原样留在表里）；整条 / 运行到此按报告整份换
+    // （没跑到的节点结果被这一轮的表冲掉了，算「没结果」）；图集那张 / 没在调机图上跑的：调机图上谁都没结果
+    m_bOverrideShown = bWasOverride;                                           // 20261102 ZJH 大图上摆的是不是图集那张的结果
+    if (bWasOverride || m_mapPendingSig.isEmpty()) {
+        m_mapRunSig.clear();                                                   // 20261102 ZJH 不是调机图上的结果
+    } else if (!result.strRanOnly.isEmpty()) {
+        m_mapRunSig.insert(result.strRanOnly, m_mapPendingSig.value(result.strRanOnly));   // 20261102 ZJH 单跑：只换它
+    } else {
+        m_mapRunSig.clear();                                                   // 20261102 ZJH 整份换
+        // 20261102 ZJH 报告里的节点（含跳过的：不适用 / 停用 / 上游失败也是这一轮的结论）
+        for (const vision::NodeReport& nr : result.report.nodes) {
+            if (m_mapPendingSig.contains(nr.strName)) m_mapRunSig.insert(nr.strName, m_mapPendingSig.value(nr.strName));   // 20261102 ZJH 收下
+        }
+    }
     m_mapLastScalars = result.scalars;   // 20260925 ZJH B2：「选…」窗里的试跑值列
     // 20261102 ZJH P3-4（用户 11-01 现场走查第 11 条「刚试跑一帧，上下限页还说没有可改的判定项」）：留下这一轮的检查项，
     // 运行画面的上下限总表在工位没有产线记录时用它代替；发一声让开着的总表刷新（宿主那边按 1 秒节流）
@@ -4993,6 +5239,13 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
         m_pPreview->showRecord(result.view, m_strPreviewNode);
         m_pPreview->setFrozen(true);  // 20261031 ZJH 再冻上，不被实时记录冲掉
     }
+    // 20261102 ZJH 钉图 P2（用户 11-02「卡尺拖完框、手柄还挂着就能看到抓到的边」）：框选 / 调手柄期间（大图上就是调机图本身——
+    // 不是掩模会话铺的参考图、不是 BV 取图变换后的工作图那种静态层），重算回来**只换叠加**：底图不换（当年怕的「框落到另一张图上」不会发生）、
+    // 冻结不动、手柄（HALCON drawing object）不摘不重挂——它挂在窗口上，清屏重画之后 HALCON 照常画它（HalconView::setDisplayPack 的注释）。
+    // 掩模 / 负区域会话与 BV 工作图期间照旧不换：画面上那张不是试跑跑的图，叠加的坐标对不上
+    const bool bOverlayOnly = bPreviewLocked && !m_pSetup->regionSessionActive() && !m_pPreview->view()->staticImage() && result.view.pFrame
+                              && sameImageSize(m_pPreview->view()->baseImage(), result.view.pFrame->hoImage);
+    if (bOverlayOnly) m_pPreview->showOverlays(result.view, m_strPreviewNode);   // 20261102 ZJH 只换叠加、标题与摘要
     // 20260909 ZJH 编辑态下也照样置真：画布已经被上面的 applyBriefs 上过色了，那份配色同样需要 m_bLocalResult
     // 挡住实时记录才留得住（否则下一条记录一到就被冲掉，提示里"画布已上色"就成了空话）。
     // 20260909 ZJH U1-d Task 6 修复轮 1（M2，注释订正）：原文写的是"退出这个态的出口对编辑态同样有效——三条
@@ -5019,8 +5272,20 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     if (!result.strRanOnly.isEmpty()) strHint += tr("（只跑了这一个，上游用上一次的结果）");   // 20260916 ZJH 冻结键已删，提示不再教人"点冻结取消"
     // 20260909 ZJH 修复轮 1（C1）：编辑态下预览没刷新，提示必须说清楚——不说的话用户会以为"跑了但图没变 =
     // 没跑成"，转头去点第二次。措辞点明"画布已上色"，指路他该看哪里
-    if (bPreviewLocked) strHint += tr("（编辑期预览不刷新，画布已上色）");
-    m_pToolBar->setHint(m_strLocalHintPrefix + strHint, false);   // 20260930 ZJH 训练 / 掩模后的自动运行：结论前接上「已保存…；」
+    if (bPreviewLocked && !bOverlayOnly) strHint += tr("（编辑期预览不刷新，画布已上色）");   // 20261102 ZJH 钉图 P2：只换了叠加的那种画面是刷新了的，不说
+    // 20261102 ZJH 钉图 P2（用户 11-02 顶栏别刷屏）：自动重算不写结论——只在有错时红字点名工具与原因；没错时把它上一轮挂的那句（忙态 / 红字）撤掉，别人的提示不动
+    if (bWasQuiet) {
+        const QString strErr = quietRunError(result);                           // 20261102 ZJH 这一轮该说的错
+        if (!strErr.isEmpty()) {                                                // 20261102 ZJH 有错
+            m_strQuietHint = strErr;                                            // 20261102 ZJH 记下（下一轮没错时撤掉它）
+            m_pToolBar->setHint(strErr, true);                                  // 20261102 ZJH 红字
+        } else if (!m_strQuietHint.isEmpty() && m_pToolBar->hintText() == m_strQuietHint) {   // 20261102 ZJH 顶栏还挂着自动重算自己那句
+            m_pToolBar->setHint(QString(), false);                              // 20261102 ZJH 撤掉
+            m_strQuietHint.clear();                                             // 20261102 ZJH 不再记
+        }
+    } else {
+        m_pToolBar->setHint(m_strLocalHintPrefix + strHint, false);   // 20260930 ZJH 训练 / 掩模后的自动运行：结论前接上「已保存…；」
+    }
     // 20261012 ZJH Q5 评审 A-4 / A-5：取样开着时又试跑了一次——图与基准按这一轮重取；取不到就收掉取样，原因接在这次结论后面
     // （排在结论之后：先收再写结论，「取样已退出」那句会被结论盖掉）
     if (m_touch.bActive) {
@@ -5039,6 +5304,9 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 20261101 ZJH P1-3：结果画好了——挂着的「试跑后框选」放回去、再进一次（条件对不上就静默作废；只这一次）
     m_pendingDraw = pendDraw;
     retryPendingDraw();
+    // 20261102 ZJH 钉图 P2：这一轮之后，选中的工具在调机图上还缺这一轮的结果（比如改参重算期间点了别的工具）：排一次跑到它。
+    // 图集那张不算（结果在别的图上，自动跑会把它冲掉）
+    if (!bWasOverride) maybeRunSelected();
 }
 
 // 20261031 ZJH 顶栏「保存」或 Ctrl+S：先让正在输入的编辑框提交，再把方案存回它读进来的那个文件
@@ -5188,6 +5456,9 @@ void FlowEditController::onFlushed(const QString& strStation, const quartz::ui::
     // 重建会打断正开着的单元格编辑）。本地结果态下当前工位的值以试跑为准，不让产线记录冲掉
     m_mapLastExposed.insert(strStation, latest.vecExposed);
     if (m_pExposePage && !(m_bLocalResult && strStation == m_strStation)) m_pExposePage->updateValues(strStation, latest.vecExposed);  // 20261015 ZJH 页面已建、且不是「本地试跑中的当前工位」才就地刷值
+    // 20261102 ZJH 钉图 P2：这条记录到之前当前工位钉没钉着调机图（下面第一次有图时刷芯片可能当场按 ③ 把这一帧定成调机图——那这一帧照样上屏，
+    // 画面上就是调机图；之后的帧才挡）
+    const bool bPinnedBefore = strStation == m_strStation && m_mapPinned.value(m_strStation).pFrame != nullptr;
     // 20261102 ZJH 钉图 P1：各工位的最新一帧记下来——只当「用最新一帧」的候选，**不上调机图**（产线在跑、记录流在来，调机图都不变）。
     // 排在两条早退之前：本地结果态下照样记（用户正对着试跑结果，点「用最新一帧」要的是产线此刻那一帧）
     if (latest.pFrame && latest.pFrame->hoImage.IsInitialized()) {
@@ -5201,6 +5472,10 @@ void FlowEditController::onFlushed(const QString& strStation, const quartz::ui::
     // 只跳过预览：画布 applyBriefs 同样会把本地结果的配色冲掉。退出这个态的三条路见 m_bLocalResult 声明处注释。
     // 位置有讲究——排在工位名判断之后：别的工位的记录本来就该丢，那一条与本地结果态无关，先各管各的
     if (m_bLocalResult) return;
+    // 20261102 ZJH 钉图 P2（用户 11-02「模板之所以叫模板就是在固定的一张图上做所有工具」）：这个工位钉着调机图时同样整条早退——
+    // 编辑器的底图、叠加、画布配色、工作区状态栏都是调机图上的事，产线的帧一条都不上（运行画面格子照常走，那是 RunWindow 自己的 onFlushed）。
+    // 想看产线这一帧：点「用最新一帧」把它钉成调机图。只看记着的那张（不在这里重定：100 ms 一条，不能每条都去读盘）
+    if (bPinnedBefore) return;
     // 20260907 ZJH 计数（产量/OK/NG/丢帧）在编辑器版面里没有容身之处——那是运行画面底栏的职责。参数照收是
     // 为了与 RunWindow::onFlushed 保持同一个签名，main.cpp 才能把同一条 DisplayThrottle::flushed 连到两处
     Q_UNUSED(counters);
@@ -7900,17 +8175,24 @@ SetupImage FlowEditController::setupImageFor(const QString& strStation) {
     if (!pin.pFrame) return si;                                         // 20261102 ZJH 没有图：说法里说了为什么
     si.eOrigin = SetupImageOrigin::Pinned;                              // 20261102 ZJH 来自调机图
     si.strFile = pin.bAsset ? QString() : pin.strFile;                  // 20261102 ZJH 盘上文件夹里的图才给文件（模板页据此翻图；资产不翻）
+    si.pFrame = pinSourceFrame(*pDef, pin, &si.bConverted);             // 20261102 ZJH 钉图 P2：按图像源「转灰度」交（与编辑器训练取的工作图同一处）
+    return si;                                                          // 20261102 ZJH 交回
+}
+
+// 20261102 ZJH 钉图 P2：调机图按图像源的「转灰度」换成图像源输出的那张（模板 / 参考图在它上面建）；*pbConverted = 真转过（像素与文件不一致了）
+abi::FramePtr FlowEditController::pinSourceFrame(const vision::StationDef& def, const PinnedImage& pin, bool* pbConverted) const {
+    if (pbConverted) *pbConverted = false;                              // 20261102 ZJH 缺省没转
+    if (!pin.pFrame) return abi::FramePtr();                            // 20261102 ZJH 没有调机图
     auto pOut = std::make_shared<abi::Frame>(*pin.pFrame);              // 20261102 ZJH 拷一份帧（句柄引用计数）
     try {                                                               // 20261102 ZJH 数通道、转灰度可能抛
         // 20261102 ZJH 图像源开了「转灰度」且多通道：转（同图像源工具 run 里那一句）
-        if (sourceToGray(*pDef) && pOut->hoImage.CountChannels().L() > 1) {
+        if (sourceToGray(def) && pOut->hoImage.CountChannels().L() > 1) {
             pOut->hoImage = pOut->hoImage.Rgb1ToGray();                 // 20261102 ZJH 三通道转灰度
-            si.bConverted = true;                                       // 20261102 ZJH 像素与文件不一致了（训练别拿文件当训练图拷）
+            if (pbConverted) *pbConverted = true;                       // 20261102 ZJH 像素与文件不一致了（训练别拿文件当训练图拷）
         }
     } catch (HalconCpp::HException&) {                                  // 20261102 ZJH 转不了：照原图交
     }
-    si.pFrame = pOut;                                                   // 20261102 ZJH 交出
-    return si;                                                          // 20261102 ZJH 交回
+    return pOut;                                                        // 20261102 ZJH 交回
 }
 
 // 20261102 ZJH 排一次「换图后整条跑一遍」：0 ms 单发——同一轮里善后与换图入口各排一次也只跑一遍；跑的时候还在不在都到点再看

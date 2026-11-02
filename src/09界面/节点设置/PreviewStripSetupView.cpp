@@ -39,6 +39,14 @@ HalconCpp::HImage PreviewStripSetupView::workingImage() const {
     } catch (HalconCpp::HException&) {                  // 20261031 ZJH 判断本身抛异常时当作没有工作图
         // 20260909 ZJH 判"有没有图"这一步自己失败：当作没有工作图，落到下面的实时帧那条路，不把异常抛出去
     }
+    // 20261102 ZJH 钉图 P2：宿主给了取法（编辑器：这个工位的调机图）就用它——预览条当前帧会跟着记录流 / 图集那张变，调机图不变
+    if (m_fnWork) {
+        const HalconCpp::HImage hoPinned = m_fnWork();   // 20261102 ZJH 宿主交来的那张
+        try {                                            // 20261102 ZJH 判空同上面的纪律包一层
+            if (hoPinned.IsInitialized()) return hoPinned;   // 20261102 ZJH 有图就是它
+        } catch (HalconCpp::HException&) {               // 20261102 ZJH 判不了：当没有，走老路
+        }
+    }
     // 20260909 ZJH 帧指针为空（桥的在途上限只带计数不带像素，RecordView.h 注释原文）就返回未初始化的空图，
     // 调用方按 IsInitialized() 判"没有可用的图"。
     // 20260909 ZJH 修复轮 1（I3）：**必须 CopyImage() 深拷贝**，不能把 pFrame->hoImage 原样交出去。

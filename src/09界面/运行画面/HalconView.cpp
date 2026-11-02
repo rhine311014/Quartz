@@ -21,7 +21,31 @@ namespace quartz::ui {
 namespace {
 // 20260917 ZJH H_ERR_WPVS（HErrorDef.h:1190）「Wrong values for image area」：set_window_extents 在父 HWND 已销毁时报它
 constexpr Herror kErrWindowAreaInvalid = 5154;
+// 20261102 ZJH 钉图 P2：用例口子（setBufferWindowForTest）——真 = ensureWindow 开 HALCON 内存窗口，不认原生句柄。只在主线程读写
+bool s_bBufferWindowForTest = false;
 }   // namespace
+
+// 20261102 ZJH 用例口子：离屏平台开内存窗口代替真窗口（见头文件）
+void HalconView::setBufferWindowForTest(bool bOn) {
+    s_bBufferWindowForTest = bOn;   // 20261102 ZJH 之后再开的窗口按它开
+}
+
+// 20261102 ZJH 用例读：窗口此刻的内容；没开窗或读不出交回未初始化的图
+HalconCpp::HImage HalconView::dumpWindowForTest() const {
+    if (!m_pWindow) return HalconCpp::HImage();   // 20261102 ZJH 没开窗：没东西可读
+    try {                                         // 20261102 ZJH 读窗口可能抛
+        return m_pWindow->DumpWindowImage();      // 20261102 ZJH 窗口内容（三通道）
+    } catch (HalconCpp::HException&) {            // 20261102 ZJH 读不出
+        return HalconCpp::HImage();               // 20261102 ZJH 交回未初始化的图
+    }
+}
+
+// 20261102 ZJH 钉图 P2：只换叠加——显示包与节点过滤换成这一份，重画一次；底图、冻结、drawing object 都不碰（理由见头文件）
+void HalconView::setDisplayPack(const std::shared_ptr<const vision::DisplayPack>& pDisplay, const QString& strNodeFilter) {
+    m_pDisplay = pDisplay;             // 20261102 ZJH 换上这一轮的显示包（检查项与图元）
+    m_strNodeFilter = strNodeFilter;   // 20261102 ZJH 节点过滤同时换（与 PreviewStrip::showRecord 先过滤后上屏同一个次序，一次重画）
+    redraw();                          // 20261102 ZJH 清屏 + 底图 + 新叠加 + 刷屏；挂着的手柄由 HALCON 随窗口照常画
+}
 
 // 20261031 ZJH 构造：设成原生窗口、跟主题换底色、建取样用的两个定时器
 HalconView::HalconView(QWidget* pParent)
@@ -1404,11 +1428,20 @@ void HalconView::ensureWindow() {
         // 塞逻辑像素进去在有缩放的显示器上开出来的窗口就会比控件实际占的屏幕区域小（本机 150% 缩放下小 1/1.5），
         // 详见头文件 deviceExtent() 声明处的根因说明
         const QSize szDev = deviceExtent();
+        // 20261102 ZJH 钉图 P2 用例口子：离屏平台没有真句柄——开 HALCON 内存窗口（'buffer'：不可见、内容存在内存里，父窗口无意义），
+        // drawing object 照样挂；只要控件已铺开（0 尺寸 HALCON 报错）
+        if (s_bBufferWindowForTest) {
+            if (szDev.width() <= 0 || szDev.height() <= 0) { m_bWindowDirty = true; return; }   // 20261102 ZJH 还没铺开：置脏等下一次 paint
+            // 20261102 ZJH 内存窗口：父窗口给 0（文档：buffer 窗口的行列与父窗口没有意义）
+            m_pWindow = std::make_unique<HalconCpp::HWindow>(0, 0, szDev.width(), szDev.height(), HalconCpp::HTuple(0),
+                                                               HalconCpp::HString("buffer"), HalconCpp::HString(""));
+        } else {   // 20261102 ZJH 产品路径：挂在本控件的原生句柄上（原样）
         // 20260918 ZJH 句柄还没建成 / 控件还没铺开（0 尺寸开窗 HALCON 报 #1303）：不开，置脏等下一次 paint
         if (!testAttribute(Qt::WA_WState_Created) || internalWinId() == 0 || szDev.width() <= 0 || szDev.height() <= 0) { m_bWindowDirty = true; return; }
         m_pWindow = std::make_unique<HalconCpp::HWindow>(0, 0, szDev.width(), szDev.height(),  // 20261031 ZJH 按物理像素尺寸开窗，父窗口是本控件的原生句柄
                                                            reinterpret_cast<void*>(winId()),
                                                            "visible", "");
+        }   // 20261102 ZJH 两种开法到此
         m_nOpenFailures = 0;  // 20261031 ZJH 开成了：失败计数清零
         // 20260904 ZJH 关自动 flush：每次 Disp* 调用都立刻刷屏会闪（尤其一帧里叠加好几个图元时一项项蹦出来），
         // 改成手动攒到 redraw() 末尾一次性 FlushBuffer()

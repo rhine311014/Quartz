@@ -392,6 +392,15 @@ void PreviewStrip::setNode(const QString& strNode) {
     refreshSummary();                  // 20260926 ZJH P3 复查 R13：摘要也按这个节点重筛，不挂着上一个节点的实测值
 }
 
+// 20261102 ZJH 钉图 P2：只换叠加与摘要（底图、冻结、手柄都不动），见头文件
+void PreviewStrip::showOverlays(const RecordView& v, const QString& strNode) {
+    m_strNode = strNode;                          // 20261102 ZJH 记下节点名
+    refreshTitle();                               // 20261102 ZJH 标题跟着这个节点
+    m_pView->setDisplayPack(v.pDisplay, strNode); // 20261102 ZJH 过滤与显示包一起换、只重画一次
+    m_vecLastItems = v.pDisplay ? v.pDisplay->items : QVector<abi::CheckItem>{};   // 20261102 ZJH 检查项整份留着（同 showRecord）
+    refreshSummary();                             // 20261102 ZJH 摘要按这个节点重筛
+}
+
 // 20261031 ZJH ROI 编辑期的确定与取消显隐，启用框选工具时改由框选工具出
 void PreviewStrip::setRoiButtonsVisible(bool bVisible) {
     // 20260930 ZJH 启用了框选条（调机态主界面）：确定 / 取消由框选条出——紧挨着用户刚点的那颗参数按钮，

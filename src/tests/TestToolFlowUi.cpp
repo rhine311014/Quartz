@@ -103,6 +103,7 @@
 #include "PlcRows.h"           // 20261101 ZJH P2-3：分配表的行模型与写法
 #include "CommConfig.h"        // 20261101 ZJH P2-2：用例里的 comm 段校验 = 组合根注入的 CommConfig::fromJson
 #include "TrialCommAdapter.h"  // 20261101 ZJH P2-4：试跑通信校验件（同组合根注入的那一份）
+#include "PathExpand.h"        // 20261102 ZJH 钉图 P2：参考图路径按配方目录展开（resolveRecipePath）
 
 using namespace quartz::ui;
 namespace qv = quartz::vision;
@@ -3241,10 +3242,21 @@ int scenarioUndoInline(const QString& strRoot) {
     expect(pEd->undoRedoStep(false, &strMsg) && snap() == baT1 && fnBytes(strRef) == baRef1, "redo: the same bytes back", strMsg);
     feedTouchFrame(pEd, touchFrame(touchFrameBytes(40)));   // 20261025 ZJH 换一张图再训（原地覆盖同一个文件）
     pump(150);
+    // 20261102 ZJH 钉图 P2：训练存的是调机图（建模的图 = 试跑的图 = 眼前的图），来了新帧调机图不变——换训练图要先「用最新一帧」把它钉上（这本身是一步）
+    QToolButton* pLatest = pStrip->findChild<QToolButton*>(QStringLiteral("setupLatest"));   // 20261102 ZJH 「用最新一帧」
+    expect(pLatest && pLatest->isEnabled(), "use latest frame is enabled once the new frame came in");
+    if (pLatest) pLatest->click();                          // 20261102 ZJH 与用户点同一条路
+    pump(400);                                              // 20261102 ZJH 钉上、整条跑一遍
+    const QByteArray baPinned = snap();                     // 20261102 ZJH 钉了新图之后
     emit pPanel->buttonPressed(QStringLiteral("train"));
     pump(400);
     expect(fnBytes(strRef) != baRef1, "the second training overwrote the reference image");
-    expect(pEd->undoRedoStep(true, &strMsg) && snap() == baT1 && fnBytes(strRef) == baRef1, "undo the second training: the first image's bytes are back", strMsg);
+    expect(pEd->undoRedoStep(true, &strMsg) && snap() == baPinned && fnBytes(strRef) == baRef1, "undo the second training: the first image's bytes are back", strMsg);
+    pump(300);                                              // 20261102 ZJH 等撤销后的整条跑回来（不与下面的撤销抢）
+    // 20261102 ZJH 钉图那一步也撤掉：图像源记下的调机图回到空（P1 撤销写回空串，方案快照里多一个空键，不按字节比）
+    expect(pEd->undoRedoStep(true, &strMsg) && pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("setupImage")).isEmpty(),
+           "undo pinning the new frame: the stored setup image is empty again", strMsg);
+    pump(300);                                              // 20261102 ZJH 等撤销后的整条跑回来
     // 20261025 ZJH ④ 掩模：先放一份掩模文件；会话里 Ctrl+Z 撤一笔（不动撤销栈）；清空后「完成」= 删文件、键置空——一步；撤销按字节写回、键回来
     const QString strMaskRel = quartz::vision::assetPrefixOf(pRig->sol) + QLatin1Char('/') + QString::fromLatin1(kSt) + QLatin1Char('/') + strShape + QStringLiteral(".mask.hobj");
     const QString strMask = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strMaskRel;
@@ -4973,6 +4985,385 @@ int scenarioPinSetup(const QString& strRoot) {
 }
 
 // ============================================================================
+// 20261102 ZJH 钉图 P2（用户 11-02「卡尺没有像 visionpro 一样直接生效能看到抓到的边」「还是不对每次都要运行」）三个场景共用的东西
+// ============================================================================
+namespace {   // 20261102 ZJH 只在本文件用（场景函数在全局，这几个小帮手不外露）
+
+
+// 20261102 ZJH 两张 200×200 的图写进 strDir：左边灰 30、右边灰 220，竖边在 p_01 第 100 列、p_02 第 140 列（卡尺单边找位一找一个准）
+void writeEdgeImages(const QString& strDir) {
+    QDir().mkpath(strDir);                                     // 20261102 ZJH 建目录
+    const int arrEdge[2] = {100, 140};                         // 20261102 ZJH 两张图的竖边列
+    // 20261102 ZJH 逐张造图落盘
+    for (int i = 0; i < 2; ++i) {
+        HalconCpp::HImage img;                                 // 20261102 ZJH 造图
+        img.GenImageConst("byte", 200, 200);                   // 20261102 ZJH 全 0
+        img = img.ScaleImage(0.0, 30.0);                       // 20261102 ZJH 全换成灰 30（暗区）
+        HalconCpp::HRegion rgnBright;                          // 20261102 ZJH 右边的亮区
+        rgnBright.GenRectangle1(0.0, static_cast<double>(arrEdge[i]), 199.0, 199.0);   // 20261102 ZJH 从竖边那一列到右边界
+        img = img.PaintRegion(rgnBright, 220.0, "fill");       // 20261102 ZJH 亮区涂成灰 220
+        img.WriteImage("png", 0, (strDir + QStringLiteral("/p_0%1.png").arg(i + 1)).toStdString().c_str());   // 20261102 ZJH 落盘
+    }
+}
+
+// 20261102 ZJH 卡尺的量测框（rect2，phi 0 = 沿列方向量）
+QVariantMap caliperRoi(double dCol, double dLen1) {
+    // 20261102 ZJH 第 100 行、中心在 dCol 列、半长 dLen1、半宽 10
+    return QVariantMap{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), dCol}, {QStringLiteral("phi"), 0.0},
+                       {QStringLiteral("len1"), dLen1}, {QStringLiteral("len2"), 10.0}};
+}
+
+// 20261102 ZJH 预览此刻的显示包里，某个节点有没有一条折线落在 [dColLo, dColHi] 列之间（卡尺的边标记是一条竖短线）
+bool overlayHasEdge(const HalconView* pView, const QString& strNode, double dColLo, double dColHi) {
+    const auto pPack = pView->displayPack();                  // 20261102 ZJH 此刻画的显示包
+    if (!pPack) return false;                                 // 20261102 ZJH 没有显示包：没有边
+    // 20261102 ZJH 逐个图元找
+    for (const quartz::abi::OverlayItem& it : pPack->overlays) {
+        if (it.strNode != strNode || it.kind != quartz::abi::OverlayKind::Polyline || it.pts.size() < 2) continue;   // 20261102 ZJH 不是这个节点的折线
+        if (it.pts[0].x() >= dColLo && it.pts[0].x() <= dColHi) return true;   // 20261102 ZJH 端点列落在范围里（x 是列）
+    }
+    return false;   // 20261102 ZJH 没找到
+}
+
+// 20261102 ZJH 两份窗口内容有多少个像素不同（任一通道不同就算）；读不出 / 尺寸不同交回 -1
+int windowDiffPixels(const HalconCpp::HImage& hoA, const HalconCpp::HImage& hoB) {
+    try {                                                                  // 20261102 ZJH HALCON 调用可能抛
+        if (!hoA.IsInitialized() || !hoB.IsInitialized()) return -1;      // 20261102 ZJH 有一份没读出来
+        Hlong nWa = 0, nHa = 0, nWb = 0, nHb = 0;                          // 20261102 ZJH 两份的宽高
+        hoA.GetImageSize(&nWa, &nHa);                                      // 20261102 ZJH 第一份
+        hoB.GetImageSize(&nWb, &nHb);                                      // 20261102 ZJH 第二份
+        if (nWa != nWb || nHa != nHb) return -1;                           // 20261102 ZJH 尺寸不同没法逐点比
+        const HalconCpp::HImage hoDiff = hoA.AbsDiffImage(hoB, 1.0);       // 20261102 ZJH 逐点差的绝对值（各通道）
+        HalconCpp::HRegion rgnAll;                                         // 20261102 ZJH 任一通道不同的点
+        rgnAll.GenEmptyRegion();                                           // 20261102 ZJH 从空开始并
+        const Hlong nCh = hoDiff.CountChannels()[0].L();                   // 20261102 ZJH 通道数
+        // 20261102 ZJH 逐个通道把「差 ≥ 1」的点并进来
+        for (Hlong i = 1; i <= nCh; ++i) rgnAll = rgnAll.Union2(hoDiff.AccessChannel(i).Threshold(1.0, 255.0));
+        double dRow = 0.0, dCol = 0.0;                                     // 20261102 ZJH 重心（不用）
+        return static_cast<int>(rgnAll.AreaCenter(&dRow, &dCol));          // 20261102 ZJH 面积 = 不同的像素数
+    } catch (HalconCpp::HException&) {                                     // 20261102 ZJH 比不了
+        return -1;                                                         // 20261102 ZJH 按读不出交回
+    }
+}
+
+// 20261102 ZJH 两帧是不是同一张调机图：身份（相机名 / 帧号 / 时刻）相同——结果上屏的帧是请求帧的拷贝（像素换成图像源的输出），身份原样
+bool sameFrameIdentity(const quartz::abi::FramePtr& pA, const quartz::abi::FramePtr& pB) {
+    if (!pA || !pB) return false;   // 20261102 ZJH 有一边没有
+    return pA->strCamera == pB->strCamera && pA->nFrameId == pB->nFrameId && pA->nTsUs == pB->nTsUs;   // 20261102 ZJH 三样都一样
+}
+
+// 20261102 ZJH 一次试跑结果里记下来的几样（按回来的先后）
+struct PinRun {
+    QString strRanOnly;   // 20261102 ZJH 实际只跑了哪一个（空 = 不是单跑）
+    QString strSource;    // 20261102 ZJH 来源文件名
+    QStringList lstRan;   // 20261102 ZJH 报告里有哪些节点
+    double dEdgeCol = std::nan("");   // 20261102 ZJH 卡尺这一轮抓到的边列（没量到 / 没跑是 NaN）
+};
+
+// 20261102 ZJH 图像源（文件夹）→ 卡尺（单边找位）的夹具；bSlow 真 = 图像源后面再并一串两个模板算子（慢节点，模拟耗时先给 0）
+ToolUiRig* pinLiveRig(const QString& strRoot, const QString& strDir, const QVariantMap& roiCal, bool bSlow) {
+    auto* pRig = new ToolUiRig();   // 20261102 ZJH 故意不释放（_Exit 收尾）
+    const bool bOk = pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        qv::Flow& flow = sol.stations[0].flow;   // 20261102 ZJH 换掉夹具缺省的流程
+        flow = qv::Flow();                       // 20261102 ZJH 清空
+        flow.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));   // 20261102 ZJH 两个节点
+        flow.nodes[0].params.set(QStringLiteral("source"), QStringLiteral("folder"));   // 20261102 ZJH 图片文件夹（钉住第一张）
+        flow.nodes[0].params.set(QStringLiteral("imageFile"), strDir);                  // 20261102 ZJH 指着目录
+        flow.nodes[1].params.set(QStringLiteral("mode"), QStringLiteral("pos"));        // 20261102 ZJH 单边找位
+        flow.nodes[1].params.set(QStringLiteral("measureRoi"), roiCal);                 // 20261102 ZJH 量测框
+        flow.nodes[1].params.set(QStringLiteral("threshold"), 20.0);                    // 20261102 ZJH 边幅值阈值（边幅值约 190）
+        flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("卡尺")};   // 20261102 ZJH 图像源 → 卡尺
+        // 20261102 ZJH 慢节点：图像源 → 慢1 → 慢2（模板算子按 delayMs 睡，忙态用例靠它把一轮拖过 300 ms 的去抖）
+        if (bSlow) {
+            flow.nodes << mk(QStringLiteral("慢1"), QStringLiteral("Template")) << mk(QStringLiteral("慢2"), QStringLiteral("Template"));   // 20261102 ZJH 两个模板算子
+            flow.edges << qv::FlowEdge{QStringLiteral("图像源"), QStringLiteral("慢1")} << qv::FlowEdge{QStringLiteral("慢1"), QStringLiteral("慢2")};   // 20261102 ZJH 串起来
+        }
+    });
+    expect(bOk, "pin P2 rig set up");   // 20261102 ZJH 夹具建好了
+    return pRig;                        // 20261102 ZJH 交回
+}
+
+// 20261102 ZJH 把预览条摆成可见窗口（大图要露面：自动重算只在调机画面露着时跑；内存窗口要控件铺开才开得出来）
+PreviewStrip* showPinStrip(FlowEditController* pEd) {
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());   // 20261102 ZJH 预览条
+    if (!pStrip) return nullptr;                                        // 20261102 ZJH 没有就测不下去
+    pStrip->setParent(nullptr);   // 20261102 ZJH 摘出来单独露面（同 drawtrial）
+    pStrip->resize(1100, 760);    // 20261102 ZJH 给个像样的尺寸
+    pStrip->show();               // 20261102 ZJH 露面
+    pump(150);                    // 20261102 ZJH 摆好
+    return pStrip;                // 20261102 ZJH 交回
+}
+
+// 20261102 ZJH 接上执行器的完成信号：每一轮结果按先后记进 pRuns（编辑器先连的、先收到）
+void recordPinRuns(FlowEditController* pEd, LocalFlowRunner* pRunner, QVector<PinRun>* pRuns) {
+    QObject::connect(pRunner, &LocalFlowRunner::finished, pEd, [pRuns](const quartz::ui::LocalRunResult& r) {
+        PinRun run;                                                            // 20261102 ZJH 这一轮
+        run.strRanOnly = r.strRanOnly;                                         // 20261102 ZJH 只跑了哪一个
+        run.strSource = QFileInfo(r.strSourceFile).fileName();                 // 20261102 ZJH 来源文件名
+        for (const qv::NodeReport& nr : r.report.nodes) run.lstRan << nr.strName;   // 20261102 ZJH 报告里的节点
+        const QVariantList lst = r.scalars.value(QStringLiteral("卡尺.edge1Col"));  // 20261102 ZJH 卡尺抓到的边列
+        if (!lst.isEmpty()) run.dEdgeCol = lst.first().toDouble();             // 20261102 ZJH 有就记下（没量到是 NaN）
+        pRuns->push_back(run);                                                 // 20261102 ZJH 记下
+    });
+}
+
+// 20261102 ZJH 等试跑回来到第 nWant 次（最多 20 s）；回来之后再推一会，让编辑器的收尾（补跑、上屏）跟上
+bool waitPinRuns(const QVector<PinRun>& vecRuns, int nWant) {
+    for (int i = 0; i < 400 && static_cast<int>(vecRuns.size()) < nWant; ++i) pump(50);   // 20261102 ZJH 推事件循环
+    pump(150);                                                          // 20261102 ZJH 收尾跟上
+    return static_cast<int>(vecRuns.size()) >= nWant;                   // 20261102 ZJH 到了没有
+}
+
+}   // namespace（20261102 ZJH 钉图 P2 小帮手到此）
+
+// ============================================================================
+// 20261102 ZJH 钉图 P2 场景 pinlive：改了就在调机图上当场重算，不点「试跑一帧」
+//   图像源（图片文件夹两张：竖边在第 100 / 140 列）→ 卡尺（单边找位；框起先放在暗区，量不到边）
+//   ⓪ 进工位不点任何按钮：整条自动跑一遍；选中已有结果的卡尺不重跑
+//   ① 卡尺「在图上画」拖出一个横穿竖边的框（照现有场景手发 roiDrawn）→ 自动重算回来：叠加里有卡尺的边线，手柄仍挂着、框没被挪、
+//      底图没换、窗口里手柄的线还在（内存窗口读回），调机图来源没变；点「完成」后边线留着
+//   ② 不点试跑，改卡尺阈值（255 量不到 / 20 又量到）→ 自动单跑（快路径），结果跟着变，红字说哪个工具什么原因；图不变
+//   ③ 系统设置「改参自动运行」关 → 改参数不自动跑
+// ============================================================================
+int scenarioPinLive(const QString& strRoot) {
+    const QString strDir = strRoot + QStringLiteral("/imgs");   // 20261102 ZJH 图片文件夹
+    writeEdgeImages(strDir);                                    // 20261102 ZJH 两张带竖边的图
+    const QString kCal = QStringLiteral("卡尺");                // 20261102 ZJH 节点名
+    HalconView::setBufferWindowForTest(true);                   // 20261102 ZJH 离屏开内存窗口：手柄挂得上（大图露面之前设）
+    ToolUiRig* pRig = pinLiveRig(strRoot, strDir, caliperRoi(30.0, 20.0), false);   // 20261102 ZJH 框在暗区（第 10~50 列）：量不到边
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261102 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());       // 20261102 ZJH 顶栏（提示）
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                    // 20261102 ZJH 本地试跑的执行器
+    PreviewStrip* pStrip = showPinStrip(pEd);                              // 20261102 ZJH 大图露面
+    expect(pBar && pRunner && pStrip, "tool bar, runner and preview strip found");
+    if (!pBar || !pRunner || !pStrip) return 1;                            // 20261102 ZJH 缺一样就测不下去
+    HalconView* pView = pStrip->view();                                    // 20261102 ZJH 大图
+    QVector<PinRun> vecRuns;                                               // 20261102 ZJH 每轮结果
+    recordPinRuns(pEd, pRunner, &vecRuns);                                 // 20261102 ZJH 接上
+    QString strWhy;                                                        // 20261102 ZJH 写参数失败的原因
+    // 20261102 ZJH ⓪ 进工位：不点任何按钮，整条自动跑一遍（框在暗区：量不到边）
+    expect(waitPinRuns(vecRuns, 1), "entering the station runs the whole flow by itself", pBar->hintText());
+    expect(vecRuns.value(0).strRanOnly.isEmpty() && vecRuns.value(0).lstRan.contains(kCal), "the entry run is a whole run",
+           vecRuns.value(0).lstRan.join(QLatin1Char(',')));
+    expect(std::isnan(vecRuns.value(0).dEdgeCol), "the box starts in the dark half: no edge", QString::number(vecRuns.value(0).dEdgeCol));
+    expect(pStrip->setupChipText().contains(QStringLiteral("p_01.png")), "the setup image is the folder's first picture", pStrip->setupChipText());
+    // 20261102 ZJH 选中卡尺：这一轮已经有它的结果，不重跑
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);                        // 20261102 ZJH 选中
+    pump(700);                                                             // 20261102 ZJH 等过去抖
+    expect(vecRuns.size() == 1, "selecting a tool that already has a result does not rerun", QString::number(vecRuns.size()));
+    // 20261102 ZJH ① 「在图上画」：拖出一个横穿第 100 列竖边的框（第 60~160 列）
+    emit pStrip->roiToolClicked(QStringLiteral("measureRoi"));            // 20261102 ZJH 与点框选条同一条路
+    pump(100);                                                             // 20261102 ZJH 进画框态
+    expect(pView->roiDrawing(), "drawing a new box", pBar->hintText());
+    const QVariantMap roiDrawn = caliperRoi(110.0, 50.0);                  // 20261102 ZJH 拖出来的框
+    emit pView->roiDrawn(roiDrawn);                                        // 20261102 ZJH 松手（离屏手发）
+    pump(30);                                                              // 20261102 ZJH 写进参数、挂手柄
+    if (pView->roiDrawing()) pView->cancelRoiDraw();                       // 20261102 ZJH 信号是手发的：真松手时视图自己退出画框态，这里替它退
+    pump(30);                                                              // 20261102 ZJH 摆好
+    expect(pView->roiEditing(), "after the box is drawn the handles are attached");
+    QVariantMap roiBefore;                                                 // 20261102 ZJH 结果回来之前手柄框着哪里
+    expect(pView->currentRoi(&roiBefore), "the handles can be read");
+    const quartz::abi::FramePtr pBase = pView->currentFrame();             // 20261102 ZJH 结果回来之前的底图
+    const HalconCpp::HImage hoNoResult = pView->dumpWindowForTest();       // 20261102 ZJH 结果回来之前窗口的样子（有手柄、没有边线）
+    expect(waitPinRuns(vecRuns, 2), "drawing the box recomputes on the setup image without clicking trial", pBar->hintText());
+    expect(vecRuns.value(1).dEdgeCol > 95.0 && vecRuns.value(1).dEdgeCol < 105.0, "the recompute finds the edge at column 100", QString::number(vecRuns.value(1).dEdgeCol));
+    expect(overlayHasEdge(pView, kCal, 95.0, 105.0), "the caliper's edge line is on the image while the handles are still attached");
+    expect(pView->roiEditing(), "the handles are still attached after the result came back");
+    QVariantMap roiAfter;                                                  // 20261102 ZJH 结果回来之后手柄框着哪里
+    expect(pView->currentRoi(&roiAfter) && std::abs(roiAfter.value(QStringLiteral("col")).toDouble() - roiBefore.value(QStringLiteral("col")).toDouble()) < 1e-6
+               && std::abs(roiAfter.value(QStringLiteral("len1")).toDouble() - roiBefore.value(QStringLiteral("len1")).toDouble()) < 1e-6,
+           "the box under the handles did not move", QString::number(roiAfter.value(QStringLiteral("col")).toDouble()));
+    expect(pView->currentFrame() == pBase, "the image under the handles was not swapped");
+    const HalconCpp::HImage hoWithResult = pView->dumpWindowForTest();     // 20261102 ZJH 结果回来之后窗口的样子（手柄 + 边线）
+    expect(windowDiffPixels(hoNoResult, hoWithResult) > 0, "the window shows something new once the result is in (the edge line)",
+           QString::number(windowDiffPixels(hoNoResult, hoWithResult)));
+    expect(pStrip->setupChipText().contains(QStringLiteral("p_01.png")) && vecRuns.value(1).strSource == QStringLiteral("p_01.png"),
+           "the setup image did not change", pStrip->setupChipText() + QStringLiteral(" / ") + vecRuns.value(1).strSource);
+    // 20261102 ZJH 点「完成」：手柄收起，边线留着（结果就是这张图上的）
+    emit pStrip->roiAccept();                                              // 20261102 ZJH 与点「完成」同一条路
+    pump(200);                                                             // 20261102 ZJH 收尾
+    expect(!pView->roiEditing() && !pView->roiDrawing(), "the box session is over");
+    expect(overlayHasEdge(pView, kCal, 95.0, 105.0), "after finishing the box the edge line stays");
+    // 20261102 ZJH 窗口内容：收起手柄之后与「结果回来、手柄挂着」那一刻不同——差的就是手柄那几条线：结果上屏那次重画没把手柄抹掉
+    const HalconCpp::HImage hoAfterFinish = pView->dumpWindowForTest();    // 20261102 ZJH 收起手柄之后（只有边线）
+    const int nHandlePx = windowDiffPixels(hoWithResult, hoAfterFinish);   // 20261102 ZJH 手柄那几条线占的像素
+    expect(nHandlePx > 20, "redrawing the result kept the handles drawn in the window", QString::number(nHandlePx));
+    // 20261102 ZJH ② 不点试跑，改阈值到 255（边幅值约 190）：自动单跑，量不到边，红字点名卡尺
+    const int nBefore2 = static_cast<int>(vecRuns.size());                                   // 20261102 ZJH 之前回来几次
+    expect(pEd->setParamValue(kCal, QStringLiteral("threshold"), 255.0, &strWhy), "raise the caliper threshold", strWhy);
+    expect(waitPinRuns(vecRuns, nBefore2 + 1), "changing a parameter recomputes by itself", pBar->hintText());
+    expect(vecRuns.value(nBefore2).strRanOnly == kCal, "the recompute runs only the caliper (fast path on the pinned image)", vecRuns.value(nBefore2).strRanOnly);
+    expect(std::isnan(vecRuns.value(nBefore2).dEdgeCol), "with threshold 255 no edge is found", QString::number(vecRuns.value(nBefore2).dEdgeCol));
+    expect(!overlayHasEdge(pView, kCal, 0.0, 200.0), "the edge line is gone from the image");
+    expect(pBar->hintIsError() && pBar->hintText().contains(kCal) && pBar->hintText().contains(QStringLiteral("量不到边")),
+           "the quiet recompute says in red which tool and why", pBar->hintText());
+    expect(vecRuns.value(nBefore2).strSource == QStringLiteral("p_01.png") && sameFrameIdentity(pView->currentFrame(), pBase), "still the same setup image", vecRuns.value(nBefore2).strSource);
+    // 20261102 ZJH 改回 20：又量到边，红字撤掉，也不留「运行到 / 只运行」那句忙态提示
+    expect(pEd->setParamValue(kCal, QStringLiteral("threshold"), 20.0, &strWhy), "lower the caliper threshold again", strWhy);
+    expect(waitPinRuns(vecRuns, nBefore2 + 2), "the second change recomputes too", pBar->hintText());
+    expect(vecRuns.value(nBefore2 + 1).strRanOnly == kCal && vecRuns.value(nBefore2 + 1).dEdgeCol > 95.0, "the edge is found again on the fast path",
+           QString::number(vecRuns.value(nBefore2 + 1).dEdgeCol));
+    expect(overlayHasEdge(pView, kCal, 95.0, 105.0), "the edge line is back on the image");
+    expect(!pBar->hintIsError() && !pBar->hintText().contains(QStringLiteral("只运行")) && !pBar->hintText().contains(QStringLiteral("运行到")),
+           "a quick quiet recompute leaves no busy or red hint behind", pBar->hintText());
+    // 20261102 ZJH ③ 系统设置「改参自动运行」关：改参数不跑
+    AppSettings::setAutoRunOnChange(false);                                // 20261102 ZJH 关掉
+    const int nBefore3 = static_cast<int>(vecRuns.size());                                   // 20261102 ZJH 之前回来几次
+    expect(pEd->setParamValue(kCal, QStringLiteral("threshold"), 30.0, &strWhy), "change the threshold with auto run off", strWhy);
+    pump(900);                                                             // 20261102 ZJH 等过去抖
+    expect(vecRuns.size() == nBefore3 && !pRunner->busy(), "with auto run off a change does not run", QString::number(vecRuns.size() - nBefore3));
+    return g_nFails == 0 ? 0 : 1;   // 20261102 ZJH 子进程按它退出（expect 只计数）
+}
+
+// ============================================================================
+// 20261102 ZJH 钉图 P2 场景 pinbusy：忙时合并，不丢最后一次
+//   图像源（文件夹）→ 卡尺；图像源 → 慢1 → 慢2（模板算子，各睡 1 s：整条一轮约 2 s）
+//   ① 手点试跑（整条、慢）跑着时连改两次卡尺阈值 → 跑完只补跑一次（单跑卡尺），结果是最后一次的参数（中间那次没跑）
+//   ② 手点试跑跑着时再点一次 → 顶栏说「跑完接着跑」，跑完补跑一次整条；不多跑
+// ============================================================================
+int scenarioPinBusy(const QString& strRoot) {
+    const QString strDir = strRoot + QStringLiteral("/imgs");   // 20261102 ZJH 图片文件夹
+    writeEdgeImages(strDir);                                    // 20261102 ZJH 两张带竖边的图
+    const QString kCal = QStringLiteral("卡尺");                // 20261102 ZJH 节点名
+    ToolUiRig* pRig = pinLiveRig(strRoot, strDir, caliperRoi(110.0, 50.0), true);   // 20261102 ZJH 框横穿竖边；带慢节点
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261102 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());       // 20261102 ZJH 顶栏（提示、试跑一帧）
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                    // 20261102 ZJH 本地试跑的执行器
+    PreviewStrip* pStrip = showPinStrip(pEd);                              // 20261102 ZJH 大图露面
+    expect(pBar && pRunner && pStrip, "tool bar, runner and preview strip found");
+    if (!pBar || !pRunner || !pStrip) return 1;                            // 20261102 ZJH 缺一样就测不下去
+    QVector<PinRun> vecRuns;                                               // 20261102 ZJH 每轮结果
+    recordPinRuns(pEd, pRunner, &vecRuns);                                 // 20261102 ZJH 接上
+    QString strWhy;                                                        // 20261102 ZJH 写参数失败的原因
+    QStringList lstFix;                                                    // 20261102 ZJH 钳位说明（不用）
+    // 20261102 ZJH 进工位的整条自动跑先回来（慢节点还是 0 ms）
+    expect(waitPinRuns(vecRuns, 1), "the entry run comes back", pBar->hintText());
+    // 20261102 ZJH 两个慢节点各睡 1 s：直写方案（不经编辑器，不触发重算）
+    for (const char* szSlow : {"慢1", "慢2"}) {
+        expect(pRig->sol.setParam(QString::fromLatin1(kSt), QString::fromUtf8(szSlow), QStringLiteral("delayMs"), 1000, pRig->registry, &strWhy, &lstFix),
+               "slow node sleeps 1 s", strWhy);
+    }
+    // 20261102 ZJH ① 手点试跑（整条约 2 s），跑着时连改两次阈值（100 量得到、255 量不到）
+    const int nBefore1 = static_cast<int>(vecRuns.size());                                   // 20261102 ZJH 之前回来几次
+    emit pBar->trialRunClicked();                                          // 20261102 ZJH 与用户点顶栏同一条路
+    expect(pRunner->busy(), "the slow trial run is running");
+    expect(pEd->setParamValue(kCal, QStringLiteral("threshold"), 100.0, &strWhy), "first change while busy", strWhy);
+    pump(400);                                                             // 20261102 ZJH 去抖到点时执行器还忙
+    expect(pEd->setParamValue(kCal, QStringLiteral("threshold"), 255.0, &strWhy), "second change while busy", strWhy);
+    pump(400);                                                             // 20261102 ZJH 又到点，还忙
+    expect(pRunner->busy() && vecRuns.size() == nBefore1, "both changes came while the slow run was still going", QString::number(vecRuns.size() - nBefore1));
+    expect(waitPinRuns(vecRuns, nBefore1 + 2), "after the slow run one catch-up run follows", QString::number(vecRuns.size() - nBefore1));
+    pump(1500);                                                            // 20261102 ZJH 多等一会：只补一次
+    expect(vecRuns.size() == nBefore1 + 2, "exactly one catch-up run, not one per change", QString::number(vecRuns.size() - nBefore1));
+    expect(vecRuns.value(nBefore1 + 1).strRanOnly == kCal, "the catch-up run is the caliper alone (fast path)", vecRuns.value(nBefore1 + 1).strRanOnly);
+    expect(std::isnan(vecRuns.value(nBefore1 + 1).dEdgeCol), "the catch-up run used the last value (255: no edge)", QString::number(vecRuns.value(nBefore1 + 1).dEdgeCol));
+    // 20261102 ZJH ② 手点试跑跑着时再点一次：说「跑完接着跑」，跑完补跑一次整条
+    const int nBefore2 = static_cast<int>(vecRuns.size());                                   // 20261102 ZJH 之前回来几次
+    emit pBar->trialRunClicked();                                          // 20261102 ZJH 第一次：派工
+    expect(pRunner->busy(), "the trial run is running again");
+    emit pBar->trialRunClicked();                                          // 20261102 ZJH 第二次：执行器忙
+    expect(pBar->hintText().contains(QStringLiteral("跑完接着跑")), "a click while busy says it runs once this one is done", pBar->hintText());
+    expect(waitPinRuns(vecRuns, nBefore2 + 2), "the click while busy is not swallowed", QString::number(vecRuns.size() - nBefore2));
+    pump(1500);                                                            // 20261102 ZJH 多等一会：不多跑
+    expect(vecRuns.size() == nBefore2 + 2, "exactly the two clicked runs", QString::number(vecRuns.size() - nBefore2));
+    expect(vecRuns.value(nBefore2 + 1).strRanOnly.isEmpty() && vecRuns.value(nBefore2 + 1).lstRan.contains(QStringLiteral("慢2")),
+           "the replayed click is a whole run", vecRuns.value(nBefore2 + 1).lstRan.join(QLatin1Char(',')));
+    return g_nFails == 0 ? 0 : 1;   // 20261102 ZJH 子进程按它退出（expect 只计数）
+}
+
+// ============================================================================
+// 20261102 ZJH 钉图 P2 场景 pinselect：点进工具就有结果；记录流不顶掉调机画面；训练存的是调机图
+//   图像源（文件夹）→ 卡尺（框横穿竖边）
+//   ① 插一把新卡尺（插入即选中、还没跑过）→ 自动跑到它；再选中它（已有结果）不重跑
+//   ② 「改参自动运行」关、重新进工位（不自动跑：调机图钉着、本地结果态没进）→ 产线记录流来一条别的帧（灰 250）：
+//      编辑器底图、叠加、工作区状态栏一样都不变
+//   ③ 接着插一个轮廓匹配、「在图上画」模型框（画区域即训练）→ 存下的参考图是调机图（左边灰 30），不是记录流那一帧（灰 250）
+// ============================================================================
+int scenarioPinSelect(const QString& strRoot) {
+    const QString strDir = strRoot + QStringLiteral("/imgs");   // 20261102 ZJH 图片文件夹
+    writeEdgeImages(strDir);                                    // 20261102 ZJH 两张带竖边的图
+    const QString kCal = QStringLiteral("卡尺");                // 20261102 ZJH 节点名
+    ToolUiRig* pRig = pinLiveRig(strRoot, strDir, caliperRoi(110.0, 50.0), false);   // 20261102 ZJH 框横穿竖边
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261102 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());       // 20261102 ZJH 顶栏
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                    // 20261102 ZJH 本地试跑的执行器
+    auto* pWs = qobject_cast<ToolWorkspace*>(pEd->workspaceWidget());      // 20261102 ZJH 工具面板（状态栏）
+    PreviewStrip* pStrip = showPinStrip(pEd);                              // 20261102 ZJH 大图露面
+    expect(pBar && pRunner && pStrip && pWs, "tool bar, runner, preview strip and workspace found");
+    if (!pBar || !pRunner || !pStrip || !pWs) return 1;                    // 20261102 ZJH 缺一样就测不下去
+    HalconView* pView = pStrip->view();                                    // 20261102 ZJH 大图
+    QVector<PinRun> vecRuns;                                               // 20261102 ZJH 每轮结果
+    recordPinRuns(pEd, pRunner, &vecRuns);                                 // 20261102 ZJH 接上
+    QString strWhy;                                                        // 20261102 ZJH 插入失败的原因
+    expect(waitPinRuns(vecRuns, 1), "the entry run comes back", pBar->hintText());
+    // 20261102 ZJH ① 并列插一把新卡尺（插入即选中、还没跑过）：自动跑到它
+    const QString strCal2 = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy, true);
+    expect(!strCal2.isEmpty() && pEd->currentNode() == strCal2, "a new caliper is inserted and selected", strWhy);
+    expect(waitPinRuns(vecRuns, 2), "selecting a tool with no result runs up to it by itself", pBar->hintText());
+    expect(vecRuns.value(1).lstRan.contains(strCal2), "the automatic run reached the new caliper", vecRuns.value(1).lstRan.join(QLatin1Char(',')));
+    // 20261102 ZJH 换选别的再选回它：已有结果，不重跑
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("图像源"));   // 20261102 ZJH 换选图像源（整条跑过，有结果）
+    pump(500);                                                             // 20261102 ZJH 等过去抖
+    pEd->focusNode(QString::fromLatin1(kSt), strCal2);                     // 20261102 ZJH 再选回新卡尺
+    pump(700);                                                             // 20261102 ZJH 等过去抖
+    expect(vecRuns.size() == 2, "selecting tools that already have results does not rerun", QString::number(vecRuns.size()));
+    // 20261102 ZJH ② 关掉自动运行、重新进工位：调机图钉着，但没有本地结果态
+    AppSettings::setAutoRunOnChange(false);                                // 20261102 ZJH 关掉
+    pEd->reloadStationForNewSolution(QString::fromLatin1(kSt));            // 20261102 ZJH 重新进工位（不自动跑）
+    pump(600);                                                             // 20261102 ZJH 等过去抖（不该跑）
+    expect(vecRuns.size() == 2, "with auto run off entering the station does not run", QString::number(vecRuns.size()));
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);                        // 20261102 ZJH 选中卡尺（工作区状态栏按它摆）
+    pump(100);                                                             // 20261102 ZJH 跟上
+    const quartz::abi::FramePtr pBase = pView->currentFrame();             // 20261102 ZJH 此刻的底图（调机图）
+    const auto pPackBefore = pView->displayPack();                         // 20261102 ZJH 此刻的显示包
+    const QString strStatusBefore = pWs->statusText();                     // 20261102 ZJH 此刻的状态栏
+    expect(pBase != nullptr && pStrip->setupChipText().contains(QStringLiteral("p_01.png")), "the setup image is on the preview", pStrip->setupChipText());
+    // 20261102 ZJH 产线记录流来一条别的帧（灰 250）与一份显示包（卡尺 7.77 ms）
+    auto pOther = std::make_shared<quartz::abi::Frame>();   // 20261102 ZJH 别的帧
+    pOther->hoImage.GenImageConst("byte", 200, 200);        // 20261102 ZJH 200×200
+    pOther->hoImage = pOther->hoImage.ScaleImage(0.0, 250.0);   // 20261102 ZJH 灰 250
+    pOther->strCamera = QStringLiteral("CamX");             // 20261102 ZJH 相机名
+    pOther->nTsUs = 99;                                     // 20261102 ZJH 采集时刻
+    quartz::ui::RecordView rv;                              // 20261102 ZJH 一条产线记录
+    rv.strStation = QString::fromLatin1(kSt);               // 20261102 ZJH 本工位
+    rv.nRunSeq = 1;                                         // 20261102 ZJH 第 1 轮
+    rv.bOk = true;                                          // 20261102 ZJH OK
+    rv.bHasFrame = true;                                    // 20261102 ZJH 带帧
+    rv.pFrame = pOther;                                     // 20261102 ZJH 那一帧
+    auto pPackRec = std::make_shared<qv::DisplayPack>();    // 20261102 ZJH 那一轮的显示包
+    qv::NodeBrief brief;                                    // 20261102 ZJH 卡尺这一轮的结论
+    brief.strNode = kCal;                                   // 20261102 ZJH 卡尺
+    brief.status = quartz::abi::ToolStatus::Ok;             // 20261102 ZJH 跑通
+    brief.bOk = true;                                       // 20261102 ZJH 合格
+    brief.nUs = 7770;                                       // 20261102 ZJH 7.77 ms（状态栏会写它）
+    pPackRec->nodes << brief;                               // 20261102 ZJH 收进去
+    rv.pDisplay = pPackRec;                                 // 20261102 ZJH 显示包
+    pEd->onFlushed(QString::fromLatin1(kSt), rv, quartz::ui::StationCounters());   // 20261102 ZJH 记录流来一条
+    pump(100);                                              // 20261102 ZJH 界面跟上
+    expect(pView->currentFrame() == pBase, "a production record does not swap the editor's image while a setup image is pinned");
+    expect(pView->displayPack() == pPackBefore, "a production record does not swap the editor's overlays");
+    expect(!pWs->statusText().contains(QStringLiteral("7.77")), "a production record does not recolor the editor's tool status", pWs->statusText() + QStringLiteral(" / ") + strStatusBefore);
+    // 20261102 ZJH ③ 插一个轮廓匹配，「在图上画」模型框：画区域即训练——存下的参考图要是调机图，不是记录流那一帧
+    const QString strMatch = pEd->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("轮廓匹配"), QStringLiteral("图像源"), &strWhy, true);
+    pump(200);                                                             // 20261102 ZJH 同步进方案
+    expect(!strMatch.isEmpty() && pRig->live().node(strMatch) != nullptr, "a shape match is inserted", strWhy);
+    emit pStrip->roiToolClicked(QStringLiteral("modelRoi"));              // 20261102 ZJH 框选条点模型框
+    pump(100);                                                             // 20261102 ZJH 进画框态
+    expect(pView->roiDrawing(), "drawing the model box", pBar->hintText());
+    emit pView->roiDrawn(QVariantMap{{QStringLiteral("r1"), 60.0}, {QStringLiteral("c1"), 60.0}, {QStringLiteral("r2"), 140.0}, {QStringLiteral("c2"), 160.0}});   // 20261102 ZJH 框住竖边
+    pump(100);                                                             // 20261102 ZJH 写参考图、写模型框
+    if (pView->roiDrawing()) pView->cancelRoiDraw();                       // 20261102 ZJH 手发的信号：替视图退出画框态
+    emit pStrip->roiAccept();                                              // 20261102 ZJH 收掉框选
+    pump(150);                                                             // 20261102 ZJH 收尾
+    const QString strRef = quartz::abi::resolveRecipePath(pRig->liveParam(strMatch, QStringLiteral("refImage")));   // 20261102 ZJH 存下的参考图
+    HalconCpp::HImage hoRef;                                               // 20261102 ZJH 读回来
+    try { hoRef.ReadImage(strRef.toStdString().c_str()); } catch (HalconCpp::HException&) {}   // 20261102 ZJH 读不出就留着未初始化
+    const int nRefDark = hoRef.IsInitialized() ? static_cast<int>(hoRef.GetGrayval(100, 10)[0].D()) : -1;   // 20261102 ZJH 暗区那一点的灰度
+    expect(nRefDark == 30, "drawing a model box saves the setup image as the reference, not the production frame", QStringLiteral("%1 (%2)").arg(nRefDark).arg(strRef));
+    return g_nFails == 0 ? 0 : 1;   // 20261102 ZJH 子进程按它退出（expect 只计数）
+}
+
+// ============================================================================
 // 20261101 ZJH P1-4 场景 hintwrap（用户 11-01：顶栏提示被截断，只看得到半句）：编辑器顶栏放不下的提示换行显示（最多两行、全文），
 // 两行还放不下才在第二行末尾省略、悬停看全文；短的照旧一行
 // ============================================================================
@@ -5469,6 +5860,9 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("pathfolder")) nRc = scenarioPathFolder(strRoot);       // 20261102 ZJH P4-4 图片文件夹来源选目录
     else if (strScenario == QStringLiteral("libdblclick")) nRc = scenarioLibDblClick(strRoot);     // 20261102 ZJH P4-8 工具库真双击插入
     else if (strScenario == QStringLiteral("pinsetup")) nRc = scenarioPinSetup(strRoot);           // 20261102 ZJH 钉图 P1 调机图钉住、试跑不换图、记进配方
+    else if (strScenario == QStringLiteral("pinlive")) nRc = scenarioPinLive(strRoot);             // 20261102 ZJH 钉图 P2 改了当场重算、调手柄时结果上屏
+    else if (strScenario == QStringLiteral("pinbusy")) nRc = scenarioPinBusy(strRoot);             // 20261102 ZJH 钉图 P2 忙时合并不丢最后一次
+    else if (strScenario == QStringLiteral("pinselect")) nRc = scenarioPinSelect(strRoot);         // 20261102 ZJH 钉图 P2 点进工具就有结果、记录流不顶掉、训练存调机图
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -5818,4 +6212,31 @@ TEST_CASE("P4-8 tool library double click: a real mouse double click on the cali
     INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261102 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS libdblclick")));   // 20261102 ZJH 结论行
+}
+
+// 20261102 ZJH 钉图 P2（用户 11-02「卡尺没有像 visionpro 一样直接生效能看到抓到的边」「还是不对每次都要运行」）：改了就在调机图上当场重算
+TEST_CASE("pin P2 live recompute: entering runs the flow, drawing a caliper box recomputes on the pinned image and shows the edge while the handles stay, a parameter change recomputes on the fast path, red only on errors, auto run off stays manual") {
+    QString strOut;   // 20261102 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("pinlive"), &strOut);   // 20261102 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261102 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS pinlive")));   // 20261102 ZJH 结论行
+}
+
+// 20261102 ZJH 钉图 P2：忙时合并，不丢最后一次；忙时手点的试跑跑完接着跑
+TEST_CASE("pin P2 busy: changes while a run is going are merged into one catch-up run with the last value; a trial click while busy runs once the current one is done") {
+    QString strOut;   // 20261102 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("pinbusy"), &strOut);   // 20261102 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261102 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS pinbusy")));   // 20261102 ZJH 结论行
+}
+
+// 20261102 ZJH 钉图 P2：点进没结果的工具自动跑到它；记录流不顶掉调机画面；画区域即训练存的是调机图
+TEST_CASE("pin P2 select: selecting a tool with no result runs up to it and one with a result does not; a production record leaves the pinned editor image alone; a model box saves the setup image as reference") {
+    QString strOut;   // 20261102 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("pinselect"), &strOut);   // 20261102 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261102 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS pinselect")));   // 20261102 ZJH 结论行
 }

@@ -517,9 +517,11 @@ private:
     // 「试跑一帧」不换选中，却是最该能真发的入口）
     // 20260930 ZJH strHintPrefix：接在这次运行结论前面的一句（训练 / 掩模完成后自动跑一次，结论要带上「已保存参考图 …；」
     // 这类这一步真正的产物——先写一句再被「运行到「X」…」当场盖掉，用户来不及看，同 NodeSetupWindow::runLocal 修复轮 1 M3）
+    // 20261102 ZJH 钉图 P2：bQuiet 真 = 改了就重算的那一路（改参 / 拖框 / 选中 / 进工位）——不灰「试跑一帧」、300 ms 内回来不出忙态提示、
+    // 结论只在有错时说（红字点名工具与原因）；执行器忙时不另排（由自动重算自己记「跑完再跑一次」）
     void runLocal(const QString& strStopAfter, const QString& strOnly = QString(),
                   bool bSelectTarget = false, TrialOrigin origin = TrialOrigin::Auto,
-                  const QString& strHintPrefix = QString());   // 20260918 ZJH strOnly 非空 = 只跑这一个
+                  const QString& strHintPrefix = QString(), bool bQuiet = false);   // 20260918 ZJH strOnly 非空 = 只跑这一个
     // 20260927 ZJH ③ P3：关掉「试跑真发」：先撤销令牌、再丢池、停两个计时器、开关弹起、审计。bBySystem = 系统事件（审计记在「系统」名下）
     // 20260930 ZJH P6d：strWhyAudit 进审计（中文），strWhyShown 上提示条（界面语言）
     void closeTrialSend(const QString& strWhyAudit, const QString& strWhyShown, bool bBySystem);
@@ -616,6 +618,8 @@ private:
     QString setupChipText(const PinnedImage& pin, const vision::StationDef* pDef) const;   // 20261102 ZJH 芯片上那句
     QString pinName(const PinnedImage& pin) const;   // 20261102 ZJH 调机图的叫法：盘上的图 = 文件名；相机帧 = 「相机 时刻」
     void showPinOnPreview(const PinnedImage& pin);   // 20261102 ZJH 调机图摆上大图（没有图 / 图上正在编辑 / 宿主钉着图时不动）
+    // 20261102 ZJH 钉图 P2：调机图按图像源「转灰度」换成图像源输出的那张（模板页「当前帧」与编辑器训练存参考图取的同一张）；*pbConverted = 真转过
+    abi::FramePtr pinSourceFrame(const vision::StationDef& def, const PinnedImage& pin, bool* pbConverted) const;
     void refreshSetupBar();              // 20261102 ZJH 按当前工位的调机图摆预览条那一排
     // 20261102 ZJH 换调机图：先把 pinNew 钉上，再把 strValue 写进图像源的 setupImage（一步撤销，strText = 撤销栈里的说法），排一次整条跑。写不进去退回原来那张
     bool changeSetupImage(const PinnedImage& pinNew, const QString& strValue, const QString& strText, QString* pWhy);
@@ -805,6 +809,41 @@ private:
     QTimer*          m_pRebuildTimer = nullptr;   // 20261004 ZJH 产线在跑时停手 1.5 s 再让运行跟上（连续编辑只重装一次）
     QString          m_strAutoRunNode;   // 去抖期间最后改的是哪个节点
     void             scheduleAutoRun(const QString& strNode);  // 20261031 ZJH 本地结果态下改了参数：记下节点，停手后只重跑它
+    // ---- 20261102 ZJH 钉图 P2（用户 11-02「卡尺没有像 visionpro 一样直接生效能看到抓到的边」「还是不对每次都要运行」）：改了就在调机图上当场重算 ----
+    // 自动重算排的是哪一种（同一个 300 ms 去抖计时器）：整条（进工位）> 改了的节点 > 选中的节点——高的盖低的，低的不盖高的（高的跑完再看选中的缺不缺）
+    enum class AutoRunKind { None = 0, Select = 1, Node = 2, Full = 3 };
+    AutoRunKind      m_eAutoRunKind = AutoRunKind::None;   // 20261102 ZJH 排着的那一种（None = 没排）
+    bool             m_bAutoRunAgain = false;   // 20261102 ZJH 到点时执行器正忙：这一轮回来再跑一次（只补一次，不排队）
+    QString          m_strSelectTried;          // 20261102 ZJH 选中自动跑过的「节点 + 来历」：同一来历不再试（跑失败也不兜圈）
+    // 忙时来的、要补跑的那一次（手点的试跑 / 运行到此，或带结论前缀的自动运行：训练、掩模之后）。只留最新一次
+    struct PendingRun {
+        bool        bActive = false;                 // 20261102 ZJH 有没有
+        QString     strStopAfter;                    // 20261102 ZJH 跑到哪个节点为止（空 = 整条）
+        QString     strOnly;                         // 20261102 ZJH 只跑哪一个（空 = 不单跑）
+        bool        bSelectTarget = false;           // 20261102 ZJH 跑之前换不换选中
+        TrialOrigin origin = TrialOrigin::Auto;      // 20261102 ZJH 谁发起的（手点才可能真发）
+        QString     strHintPrefix;                   // 20261102 ZJH 结论前接的那句
+    };
+    PendingRun       m_pendingRun;              // 20261102 ZJH 忙时排下的那一次
+    bool             m_bLocalQuiet = false;     // 20261102 ZJH 在途这一轮是自动重算（见 runLocal 的 bQuiet）
+    bool             m_bLocalOverride = false;  // 20261102 ZJH 在途这一轮跑的是图集指定的那张（不是调机图：不记来历）
+    bool             m_bOverrideShown = false;  // 20261102 ZJH 大图上此刻摆的是图集那张的结果（点别的工具不自动换回调机图）
+    QTimer*          m_pQuietHintTimer = nullptr;   // 20261102 ZJH 自动重算 300 ms 还没回来才在顶栏挂「运行到「X」…」
+    QString          m_strQuietRunning;         // 20261102 ZJH 那一句（派工时记下）
+    QString          m_strQuietHint;            // 20261102 ZJH 自动重算最近写在顶栏的那句（下一轮没错时撤掉它）
+    // 大图上的结果是「哪张调机图 + 哪份参数」跑出来的：节点（草稿名）→ 来历（调机图身份 + 它与全部上游的类型 / 启用 / 前驱 / 参数）。
+    // 选中一个工具时据此判「这张图上有没有它这一轮的结果」；改参的自动重算据此判前驱是不是新的（是就单跑，不是就运行到此）
+    QHash<QString, QString> m_mapRunSig;        // 20261102 ZJH 已经在大图上的
+    QHash<QString, QString> m_mapPendingSig;    // 20261102 ZJH 在途那一轮派工时算的（结果回来按实际跑了谁收进上面那张）
+    bool    autoRunReady();                                   // 20261102 ZJH 此刻能不能自动重算（本机工位、不是装配主干、调机画面露着且有调机图，或已在本地结果态）
+    void    queueAutoRun(AutoRunKind eKind, const QString& strNode);   // 20261102 ZJH 排一次自动重算（去抖；按优先级合并）
+    void    runAutoNow();                                     // 20261102 ZJH 去抖到点：忙就记「跑完再跑」，否则按种类派工
+    void    maybeRunSelected();                               // 20261102 ZJH 选中的工具在这张图上没有这一轮的结果：排一次跑到它
+    QString pinRunKey(const abi::FramePtr& pFrame) const;     // 20261102 ZJH 调机图的身份（相机名 | 帧号 | 时刻 | 件号 | 标定）
+    QHash<QString, QString> runSigs(const vision::Flow& flow, const QString& strPinKey) const;   // 20261102 ZJH 流程里每个节点的来历
+    QHash<QString, QString> currentRunSigs();                 // 20261102 ZJH 此刻（草稿 + 方案参数 + 钉着的调机图）各节点的来历；没有调机图为空
+    bool    nodeResultFresh(const QString& strNode, const QHash<QString, QString>& mapNow) const;   // 20261102 ZJH 大图上这个节点的结果是不是此刻这份来历的
+    QString quietRunError(const LocalRunResult& result) const;   // 20261102 ZJH 自动重算这一轮该用红字说的那句（哪个工具、什么原因）；没错为空
 
     // 20260930 ZJH 大图上直接框选 ROI（用户 09-30：「在图上编辑不再弹出这个框」，框选条摆在预览条标题行下面）。
     // 编辑的全部讲究（冻结画面、钉住工位 / 节点防串台、确定走 PropertyPanel::applyRoi 热更新、取消不写、画模型区即训练）

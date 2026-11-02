@@ -2,6 +2,12 @@
 
 ## [2026-11-02]
 
+### 12:05 - 钉图 P2：改了当场重算
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`（去掉先试跑门槛、自动重算种类与补跑、结果来历、记录流不顶调机画面）, `PreviewStrip.h/.cpp`（showOverlays）, `src/09界面/运行画面/HalconView.h/.cpp`（setDisplayPack 只换叠加、离屏内存窗口用例口子）, `src/09界面/节点设置/PreviewStripSetupView.h/.cpp`（工作图取法注入）, `resources/i18n/quartz_en.ts`, 用例 `TestToolFlowUi`（pinlive / pinbusy / pinselect，改 undoinline）
+- **修改类型**: 修改
+- **修改内容**: 用户 11-02「卡尺没有像 visionpro 一样直接生效能看到抓到的边」。调机画面露着、有调机图时，改参 / 拖框 / 训练写回一律 300 ms 去抖重算（能单跑就单跑），进工位整条跑、选中没结果的工具跑到它；忙时只补跑一次、手点不吞；框选 / 调手柄期间结果只换叠加、底图与手柄不动；记录流不再改编辑器画面；训练存参考图取调机图；自动重算顶栏只在出错时红字点名
+- **关联功能**: 调机、本地试跑、ROI 框选
+
 ### 10:35 - 钉图 P1：调机图钉住
 - **修改文件**: `src/07适配层/LocalFlowRunner.h/.cpp`（bPinFrame / mapPinFrames / strPinSourceFile）, `src/06检测工具/01图像源/ImageSourceParams.h/.cpp`（隐藏参数 setupImage）, `src/09界面/编辑器/FlowEditController.h/.cpp`（工位调机图、换图四个动作、runLocal 全走调机图）、`PreviewStrip.h/.cpp`（调机图条）、`EditorToolBar.cpp`, `src/09界面/模板制作/SetupImage.h/.cpp`、`TemplatePageController.h/.cpp`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, 用例 `TestLocalFlowRunner`、`TestImageSource`、`TestTemplatePageController`、`TestToolFlowUi`（pinsetup）
 - **修改类型**: 修改

@@ -44,6 +44,9 @@ public:
     // 那时 onFlushed 整条早退、再没有 showRecord，标题与过滤会一直停在试跑那一刻的节点上，而切换器已经按新选中
     // 节点出选项——「输入」图上画的却是另一个节点的叠加
     void setNode(const QString& strNode);
+    // 20261102 ZJH 钉图 P2：只换叠加与摘要——标题、节点过滤、显示包、检查项摘要按这条记录换，底图与冻结不动（HalconView::setDisplayPack）。
+    // 框选 / 调手柄期间重算回来用：手底下的调机图不换、手柄不丢，抓到的边照样上屏
+    void showOverlays(const RecordView& v, const QString& strNode);
     void setRoiButtonsVisible(bool bVisible);   // 确定/取消：只在 ROI 编辑期可见，缺省隐藏
     void setFrozen(bool bFrozen);               // 20260916 ZJH 「冻结」按钮已删（用户指令）：只转发到 view，供 ROI 编辑期与本地试跑结果态用
     bool frozen() const;                        // 20261031 ZJH 视图此刻是否冻住
