@@ -117,6 +117,26 @@ public:
     void setEditToolsHidden(bool bHidden);
     bool editToolsShown() const;       // 20261021 ZJH 用例看：三颗都露着（不管灰不灰）
 
+    // 20261102 ZJH 钉图 P1（用户 11-02「模板之所以叫模板就是在固定的一张图上做所有工具」）：**调机图条**（标题行下面一行）——
+    // 芯片「调机图：<文件名>」（相机帧「调机图：<相机> <时刻>」，悬停看全路径）+「‹ 上一张」「下一张 ›」「从文件打开…」「用最新一帧」。
+    // 只换图：点了发信号，钉哪张、写不写进配方、跑不跑由宿主（FlowEditController）定。**只有调机态主界面那份预览条启用它**；
+    // 模板设置窗口那份从不调 setSetupBarEnabled，版面一个像素都不变
+    struct SetupBarState {
+        QString strChip;              // 20261102 ZJH 芯片上的字（「调机图：…」/「没有调机图：…」）
+        QString strTip;               // 20261102 ZJH 芯片悬停（全路径 / 原因全文）
+        bool    bProblem = false;     // 20261102 ZJH 有问题（没有调机图 / 记下的找不到）：芯片挂警示图标
+        bool    bCanStep = false;     // 20261102 ZJH 「上一张 / 下一张」能按（调机图来自盘上某个文件夹里的图）
+        QString strStepTip;           // 20261102 ZJH 翻图键的悬停（灰着时说为什么）
+        bool    bCanOpen = false;     // 20261102 ZJH 「从文件打开…」能按
+        bool    bCanLatest = false;   // 20261102 ZJH 「用最新一帧」能按（产线 / 相机在出图）
+        QString strLatestTip;         // 20261102 ZJH 它的悬停（灰着时说为什么）
+    };
+    void setSetupBarEnabled(bool bEnabled);               // 20261102 ZJH 真 = 调机图条露面（常驻）
+    void setSetupBarState(const SetupBarState& state);    // 20261102 ZJH 摆芯片与四颗按钮
+    QString setupChipText() const;                        // 20261102 ZJH 用例读：芯片全文
+    QString setupChipTip() const;                         // 20261102 ZJH 用例读：芯片悬停
+    bool setupBarShown() const;                           // 20261102 ZJH 用例读：条露着
+
 signals:
     void roiToolClicked(const QString& strKey);   // 20260930 ZJH 选了某个区域参数（宿主据此进入画框）
     void roiFieldsEdited(const QVariantMap& roi);  // 20260930 ZJH 用户在数值框里改了数（已换成 ROI；坏值不发）
@@ -124,6 +144,9 @@ signals:
     void roiCancel();               // 「取消」按钮：同上
     void touchToggled(bool bOn);    // 20261012 ZJH Q5：点了「取样」（真开没开由宿主随后 setTouchState 摆正）
     void tuneClicked();             // 20261012 ZJH Q5：点了「调优」
+    void setupStepRequested(int nDelta);   // 20261102 ZJH 钉图 P1：点了「‹ 上一张」（−1）/「下一张 ›」（+1）
+    void setupOpenRequested();             // 20261102 ZJH 钉图 P1：点了「从文件打开…」
+    void setupLatestRequested();           // 20261102 ZJH 钉图 P1：点了「用最新一帧」
 
     // 20260907 ZJH SM Task 7：区域编辑条六个动作按钮的转发信号，Task 8 的编辑会话据此驱动 Halcon 交互式绘制
     void regionNewShape();   // 「新图形」：开始画一个新的候选图形
@@ -199,6 +222,14 @@ private:
     bool          m_bRoiToolsLocked = false;    // 20260930 ZJH ROI 按钮被宿主暂时锁住（掩模会话中）
     QString       m_strRoiLockWhy;              // 20260930 ZJH 锁住的原因（按钮提示）
     void          refreshRoiButton();           // 按「正在框谁 / 有没有可框的」刷新 ROI 按钮的字、勾与可用
+
+    // 20261102 ZJH 钉图 P1：调机图条（见 setSetupBarEnabled）
+    QWidget*     m_pSetupBar      = nullptr;   // 20261102 ZJH 整条（缺省隐藏）
+    ElidedChip*  m_pSetupChip     = nullptr;   // 20261102 ZJH 「调机图：…」芯片（会让路：长文件名不撑宽中央列）
+    QToolButton* m_pBtnSetupPrev  = nullptr;   // 20261102 ZJH 「‹ 上一张」
+    QToolButton* m_pBtnSetupNext  = nullptr;   // 20261102 ZJH 「下一张 ›」
+    QToolButton* m_pBtnSetupOpen  = nullptr;   // 20261102 ZJH 「从文件打开…」
+    QToolButton* m_pBtnSetupLatest = nullptr;  // 20261102 ZJH 「用最新一帧」
 
     QWidget*     m_pRegionBar    = nullptr;   // 20260907 ZJH 区域编辑条：掩模/负区域会话与检视共用，缺省隐藏
     QLabel*      m_pRegionTitle  = nullptr;   // 20261031 ZJH 区域编辑条的标题

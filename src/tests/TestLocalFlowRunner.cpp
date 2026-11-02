@@ -863,6 +863,132 @@ TEST_CASE("③ 修复 LocalFlowRunner: 真发范围按请求定——只运行�
     }
 }
 
+// ============================================================================
+// 20261102 ZJH 钉图 P1（用户 11-02「一运行图像就变了，模板之所以叫模板就是在固定的一张图上做所有工具」）：
+// 请求带 bPinFrame 时文件 / 文件夹来源的图像源吃钉住的帧——文件夹不前进、不从盘上读；「转灰度」照参数在流程里做；多个文件来源各钉各的
+// ============================================================================
+namespace {
+// 20261102 ZJH 一张 64×48 的灰度图（像素全是 nGray）
+HalconCpp::HImage pinGray(int nGray) {
+    HalconCpp::HImage img;                                   // 20261102 ZJH 新图
+    img.GenImageConst("byte", 64, 48);                       // 20261102 ZJH 全 0
+    return img.ScaleImage(0.0, static_cast<double>(nGray));  // 20261102 ZJH 全换成 nGray
+}
+// 20261102 ZJH 图左上角那个像素的灰度（第一个通道）
+int pinPixel(const HalconCpp::HImage& img) {
+    return static_cast<int>(img.GetGrayval(0, 0)[0].D());    // 20261102 ZJH 读 (0,0)
+}
+// 20261102 ZJH 帧：像素 = img，其余元数据缺省（同编辑器从盘上读的调机图）
+abi::FramePtr pinFrame(const HalconCpp::HImage& img) {
+    auto p = std::make_shared<abi::Frame>();   // 20261102 ZJH 新帧
+    p->hoImage = img;                          // 20261102 ZJH 像素
+    return p;                                  // 20261102 ZJH 交回
+}
+// 20261102 ZJH 一个 3 张图的文件夹：p_01.png（灰 40）、p_02.png（灰 80）、p_03.png（灰 120）
+QString pinFolder(const QString& strRoot) {
+    const QString strDir = strRoot + QStringLiteral("/pin");   // 20261102 ZJH 目录
+    QDir().mkpath(strDir);                                     // 20261102 ZJH 建出来
+    // 20261102 ZJH 三张灰度各不相同的图
+    for (int i = 1; i <= 3; ++i) pinGray(40 * i).WriteImage("png", 0, (strDir + QStringLiteral("/p_0%1.png").arg(i)).toStdString().c_str());
+    return strDir;                                             // 20261102 ZJH 交回
+}
+// 20261102 ZJH 结果里某节点写出的图（没有 = 未初始化）
+HalconCpp::HImage pinOut(const LocalRunResult& res, const QString& strNode) {
+    return res.images.value(strNode + QStringLiteral(".image"));   // 20261102 ZJH 按「节点.image」取
+}
+}   // namespace
+
+TEST_CASE("pin P1 LocalFlowRunner: with bPinFrame a folder source eats the pinned frame on every run instead of stepping through the folder; without it the folder still steps") {
+    QTemporaryDir tmp;                                    // 20261102 ZJH 临时目录
+    REQUIRE(tmp.isValid());
+    const QString strDir = pinFolder(tmp.path());         // 20261102 ZJH 3 张图
+    LocalFlowRunner r(reg());                             // 20261102 ZJH 执行器
+    LocalRunRequest q;                                    // 20261102 ZJH 文件夹来源
+    q.flow = makeFlow(QStringLiteral("folder"), strDir);
+    q.strStation = QStringLiteral("工位1");
+    q.pFrame = pinFrame(pinGray(200));                    // 20261102 ZJH 钉住的那张（灰 200：与文件夹里三张都不同）
+    q.bPinFrame = true;                                   // 20261102 ZJH 钉图
+    q.strPinSourceFile = strDir + QStringLiteral("/p_02.png");   // 20261102 ZJH 编辑器说这张调机图来自哪个文件
+    // 20261102 ZJH 连跑三次：输出图与来源每次都一样（钉住的那张），文件夹不前进
+    for (int i = 0; i < 3; ++i) {
+        const LocalRunResult res = r.runSync(q);
+        REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+        const HalconCpp::HImage img = pinOut(res, QStringLiteral("图像源"));   // 20261102 ZJH 图像源这一轮写出的图
+        REQUIRE(img.IsInitialized());
+        CHECK(pinPixel(img) == 200);                                          // 20261102 ZJH 是钉住的那张
+        CHECK(res.strSourceFile == q.strPinSourceFile);                       // 20261102 ZJH 来源照编辑器给的
+    }
+    // 20261102 ZJH 不钉：照旧从盘上读、逐张前进（第一张 40 → 第二张 80）
+    q.bPinFrame = false;
+    q.pFrame.reset();
+    const LocalRunResult a = r.runSync(q);
+    const LocalRunResult b = r.runSync(q);
+    REQUIRE(a.bOk);
+    REQUIRE(b.bOk);
+    CHECK(pinPixel(pinOut(a, QStringLiteral("图像源"))) == 40);
+    CHECK(pinPixel(pinOut(b, QStringLiteral("图像源"))) == 80);
+    CHECK(a.strSourceFile.contains(QStringLiteral("p_01")));
+    CHECK(b.strSourceFile.contains(QStringLiteral("p_02")));
+}
+
+TEST_CASE("pin P1 LocalFlowRunner: the pinned frame is the raw image and toGray runs in the flow (color in, gray out when on, three channels when off); the pinned frame's identity lets run-only-this-node take the fast path") {
+    QTemporaryDir tmp;                                    // 20261102 ZJH 临时目录
+    REQUIRE(tmp.isValid());
+    const QString strDir = pinFolder(tmp.path());         // 20261102 ZJH 文件夹（钉图时不该读它）
+    LocalFlowRunner r(reg());                             // 20261102 ZJH 执行器
+    LocalRunRequest q;                                    // 20261102 ZJH 文件夹来源，转灰度开
+    q.flow = makeFlow(QStringLiteral("folder"), strDir);
+    q.flow.node(QStringLiteral("图像源"))->params.set(QStringLiteral("toGray"), true);
+    q.strStation = QStringLiteral("工位1");
+    q.pFrame = pinFrame(pinGray(30).Compose3(pinGray(60), pinGray(90)));   // 20261102 ZJH 钉一张三通道彩图
+    q.bPinFrame = true;
+    LocalRunResult res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(pinOut(res, QStringLiteral("图像源")).CountChannels().L() == 1);   // 20261102 ZJH 转灰度开：单通道
+    // 20261102 ZJH 改「转灰度」为假再跑：三通道（钉的是原图，用户改转灰度照样生效）
+    q.flow.node(QStringLiteral("图像源"))->params.set(QStringLiteral("toGray"), false);
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(pinOut(res, QStringLiteral("图像源")).CountChannels().L() == 3);
+    // 20261102 ZJH 只运行「判定」：同一张钉住的帧身份不变，上游用上一轮的结果（快路径），不退化
+    q.strOnly = QStringLiteral("判定");
+    q.strStopAfter = QStringLiteral("判定");
+    res = r.runSync(q);
+    REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+    CHECK(res.strRanOnly == QStringLiteral("判定"));
+    // 20261102 ZJH 交回的显示帧拿来当下一轮输入（编辑器老路径）照样认得：身份没被盖时刻改掉
+    CHECK(res.view.pFrame->nTsUs == q.pFrame->nTsUs);
+}
+
+TEST_CASE("pin P1 LocalFlowRunner: two file source image nodes are pinned each to its own frame; one not in the map eats the main pinned frame; a camera source keeps eating the main frame") {
+    QTemporaryDir tmp;                                    // 20261102 ZJH 临时目录
+    REQUIRE(tmp.isValid());
+    const QString strDir = pinFolder(tmp.path());         // 20261102 ZJH 盘上的图（钉图时不该读）
+    Flow f;                                               // 20261102 ZJH 甲（文件）、乙（文件夹）、丙（相机）三个图像源 → 判定
+    FlowNode a; a.strName = QStringLiteral("甲"); a.strType = QStringLiteral("ImageSource");
+    a.params.set(QStringLiteral("source"), QStringLiteral("file")); a.params.set(QStringLiteral("imageFile"), strDir + QStringLiteral("/p_01.png"));
+    FlowNode b; b.strName = QStringLiteral("乙"); b.strType = QStringLiteral("ImageSource");
+    b.params.set(QStringLiteral("source"), QStringLiteral("folder")); b.params.set(QStringLiteral("imageFile"), strDir);
+    FlowNode c; c.strName = QStringLiteral("丙"); c.strType = QStringLiteral("ImageSource");   // 20261102 ZJH 相机来源（缺键）
+    FlowNode j; j.strName = QStringLiteral("判定"); j.strType = QStringLiteral("Judge");
+    f.nodes = {a, b, c, j};
+    f.edges = {{QStringLiteral("甲"), QStringLiteral("判定")}, {QStringLiteral("乙"), QStringLiteral("判定")}, {QStringLiteral("丙"), QStringLiteral("判定")}};
+    LocalFlowRunner r(reg());                             // 20261102 ZJH 执行器
+    LocalRunRequest q;
+    q.flow = f;
+    q.strStation = QStringLiteral("工位1");
+    q.pFrame = pinFrame(pinGray(200));                    // 20261102 ZJH 主钉帧
+    q.bPinFrame = true;
+    q.mapPinFrames.insert(QStringLiteral("乙"), pinFrame(pinGray(150)));   // 20261102 ZJH 乙钉自己的
+    for (int i = 0; i < 2; ++i) {                         // 20261102 ZJH 跑两次：都不变
+        const LocalRunResult res = r.runSync(q);
+        REQUIRE_MESSAGE(res.bOk, res.strError.toStdString());
+        CHECK(pinPixel(pinOut(res, QStringLiteral("甲"))) == 200);   // 20261102 ZJH 不在表里：吃主钉帧
+        CHECK(pinPixel(pinOut(res, QStringLiteral("乙"))) == 150);   // 20261102 ZJH 吃自己那张
+        CHECK(pinPixel(pinOut(res, QStringLiteral("丙"))) == 200);   // 20261102 ZJH 相机来源：主帧
+    }
+}
+
 // 20260928 ZJH HALCON 优化段 3（docs/跨线协调-HALCON线程预算.md 方案 B）：试跑 / 批量跑图的工作线程此前没设 HALCON 线程预算、
 // 吃全局 16 个，与产线工位线程抢核。照两件事：① 工作线程起跑后 tsp_thread_num 就是预算值（不必等第一次试跑）；
 // ② 预算是**线程专属**的——另起一条从没设过的线程，读到的仍是 HALCON 的「未设置」-1，不会被工作线程的设置串过去。

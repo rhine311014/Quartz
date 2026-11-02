@@ -992,12 +992,24 @@ int main(int argc, char* argv[]) {
     };
     // 20261101 ZJH P1-1（用户 11-01「点进去就有图，不用每次跑一帧」）：「当前帧」改问工位的调机当前图——编辑器预览条那一帧（编辑器正看着这个工位时）
     // 与运行格子的帧取新的，都没有且图像源读盘时直接读图像源的图（不开线、不动相机）。原来只问运行格子，没开过线就是空的
-    tplHooks.fnSetupImage = [&window, &editor, &solution](const QString& strStation) {
-        const quartz::vision::StationDef* pDef = solution.station(strStation);   // 20261101 ZJH 方案里的这个工位
-        if (!pDef) return quartz::ui::SetupImage();                               // 20261101 ZJH 工位没了：没有图
+    // 20261102 ZJH 钉图 P1（用户 11-02「模板之所以叫模板就是在固定的一张图上做所有工具」）：改问编辑器的**调机图**——
+    // ① 本次调机里钉的 → ② 图像源记下的 → ③ setupImageOf（同上那条规则）。同一张图贯穿：编辑器试跑的、模板页建模的是同一张
+    tplHooks.fnSetupImage = [&editor](const QString& strStation) {
         // 20261101 ZJH 编辑器是栈对象（先于本钩子的使用者构造、晚于它析构），按引用捕获
-        return quartz::ui::setupImageOf(*pDef, editor.currentStation(), editor.previewFrame(), window.currentFrame(strStation));
+        return editor.setupImageFor(strStation);
     };
+    // 20261102 ZJH 钉图 P1：模板页的「从文件打开…」「上一张 / 下一张」换的是工位的调机图（编辑器写进配方、在新图上跑一遍）
+    tplHooks.fnPinSetupImage = [&editor](const QString& strStation, const QString& strFile, QString* pWhy) {
+        return editor.pinSetupImageFile(strStation, strFile, pWhy);   // 20261102 ZJH 编辑器不在这个工位时交回假、说原因（页上退回只看这张）
+    };
+    // 20261102 ZJH 钉图 P1：编辑器「用最新一帧」与进工位定调机图要运行格子帧（窗口先于编辑器构造、晚于它析构，按引用捕获）
+    editor.setRunFrameProvider([&window](const QString& strStation) { return window.currentFrame(strStation); });
+    // 20261102 ZJH 钉图 P1：编辑器「从文件打开…」的选文件框（图片过滤同图像源的「图片路径」）
+    editor.setPickSetupImageFn([&window](const QString& strStartDir) {
+        // 20261102 ZJH 模态框，交回绝对路径；取消交回空
+        return QFileDialog::getOpenFileName(&window, QCoreApplication::translate("quartz::app::main", "选一张图当调机图"), strStartDir,
+                                            QCoreApplication::translate("quartz::app::main", "图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
+    });
     // 20261101 ZJH P1-2：「从文件打开…」的选文件框（图片过滤同图像源的「图片路径」）
     tplHooks.fnPickImageFile = [&window](const QString& strStartDir) {
         // 20261101 ZJH 模态框，交回绝对路径；取消交回空

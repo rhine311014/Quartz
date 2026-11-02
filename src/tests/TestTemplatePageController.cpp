@@ -2352,3 +2352,81 @@ TEST_CASE("P1-2 template page open from file: the pick hook starts in the image 
     CHECK_FALSE(ctl.canStepImage());
     CHECK(ctl.imageSource() == TplImageSource::Current);
 }
+
+// 20261102 ZJH 钉图 P1（用户 11-02「模板之所以叫模板就是在固定的一张图上做所有工具」）：模板页「当前帧」拿工位的调机图；
+// 页上「从文件打开…」「上一张 / 下一张」换的是工位的调机图（走钩子，编辑器那边写进配方）、换完按调机图重取；钩子拒了就只在页上看这张本地文件、说原因
+TEST_CASE("pin P1 template page: the current image is the station's setup image; open from file and previous / next pin a new setup image through the hook and the page then shows it; a refused pin falls back to a local view and says why") {
+    CtlRig rig;                                                   // 20261102 ZJH 方案、recipes、审计
+    const QString strDir = p1Folder(rig.tmp.path());              // 20261102 ZJH 图片文件夹：a_01.png、b_02.png（彩）、c_03.bmp
+    FlowNode* pSrc = rig.sol.station(QStringLiteral("工位1"))->flow.node(QStringLiteral("图像源"));   // 20261102 ZJH 图像源节点
+    REQUIRE(pSrc);                                                // 20261102 ZJH 要在
+    pSrc->params.set(QStringLiteral("source"), QStringLiteral("folder"));   // 20261102 ZJH 图片文件夹来源
+    pSrc->params.set(QStringLiteral("imageFile"), strDir);                  // 20261102 ZJH 指着目录
+    QHash<QString, QString> mapPinned;                                      // 20261102 ZJH 假编辑器：工位 → 调机图文件
+    mapPinned.insert(QStringLiteral("工位1"), strDir + QStringLiteral("/b_02.png"));   // 20261102 ZJH 此刻钉着第二张
+    int nPins = 0;                  // 20261102 ZJH 钉图钩子被叫了几次
+    bool bRefuse = false;           // 20261102 ZJH 钉图钩子这一次拒不拒
+    QString strPick;                // 20261102 ZJH 选文件框交回的路径
+    TemplatePageHooks h;            // 20261102 ZJH 注入的服务
+    // 20261102 ZJH 同组合根：当前帧 = 编辑器的调机图（这里是假的：按 mapPinned 读那张，「转灰度」照图像源）
+    h.fnSetupImage = [&](const QString& strStation) {
+        SetupImage si;                                             // 20261102 ZJH 交回的调机图
+        const QString strFile = mapPinned.value(strStation);       // 20261102 ZJH 钉着的那张
+        if (strFile.isEmpty()) return si;                          // 20261102 ZJH 没钉：没有图
+        si.pFrame = frameFromImageFile(strFile, true, &si.bConverted, nullptr);   // 20261102 ZJH 读成一帧（转灰度）
+        si.eOrigin = SetupImageOrigin::Pinned;                     // 20261102 ZJH 来自调机图
+        si.strFile = strFile;                                      // 20261102 ZJH 哪个文件
+        si.strLabel = QStringLiteral("调机图：%1").arg(QFileInfo(strFile).fileName());   // 20261102 ZJH 芯片上那句
+        return si;                                                 // 20261102 ZJH 交回
+    };
+    // 20261102 ZJH 假编辑器换调机图：记下来（拒的时候说原因）
+    h.fnPinSetupImage = [&](const QString& strStation, const QString& strFile, QString* pWhy) {
+        ++nPins;                                                   // 20261102 ZJH 记一次
+        if (bRefuse) {                                             // 20261102 ZJH 这一次拒
+            if (pWhy) *pWhy = QStringLiteral("编辑器不在这个工位");  // 20261102 ZJH 原因
+            return false;                                          // 20261102 ZJH 没换
+        }
+        mapPinned.insert(strStation, strFile);                     // 20261102 ZJH 换上
+        return true;                                               // 20261102 ZJH 换了
+    };
+    h.fnPickImageFile = [&](const QString&) { return strPick; };   // 20261102 ZJH 选文件框：交回 strPick
+    h.fnPermitEdit = [] { return true; };   // 20261102 ZJH 有权限
+    h.strRecipesDir = rig.strRecipes;       // 20261102 ZJH 资产目录
+    TemplatePageController ctl(rig.sol, ctlReg(), h);   // 20261102 ZJH 被测
+    QStringList lstMsg;   // 20261102 ZJH 页上的提示
+    QObject::connect(&ctl, &TemplatePageController::message, [&lstMsg](const QString& s, int) { lstMsg << s; });   // 20261102 ZJH 收提示
+    ctl.refresh();                      // 20261102 ZJH 列清单
+    REQUIRE(ctl.select(rig.strKey));    // 20261102 ZJH 选中形状匹配
+    // 20261102 ZJH ① 当前帧 = 调机图（第二张），说法照调机图芯片
+    ctl.setImageSource(TplImageSource::Current);
+    REQUIRE(ctl.image().IsInitialized());
+    CHECK(ctl.imageLabel().contains(QStringLiteral("调机图")));
+    CHECK(ctl.imageLabel().contains(QStringLiteral("b_02.png")));
+    CHECK(p1Same(ctl.imageFilePath(), strDir + QStringLiteral("/b_02.png")));
+    CHECK(ctl.canStepImage());
+    // 20261102 ZJH ② 下一张：经钩子把工位调机图换成 c_03.bmp，页面仍是「当前帧」、显示的就是它
+    CHECK(ctl.stepImage(1));
+    CHECK(nPins == 1);
+    CHECK(p1Same(mapPinned.value(QStringLiteral("工位1")), strDir + QStringLiteral("/c_03.bmp")));
+    CHECK(ctl.imageSource() == TplImageSource::Current);
+    CHECK(p1Same(ctl.imageFilePath(), strDir + QStringLiteral("/c_03.bmp")));
+    CHECK(ctl.imageLabel().contains(QStringLiteral("调机图")));
+    // 20261102 ZJH ③ 再下一张：到头循环回 a_01.png
+    CHECK(ctl.stepImage(1));
+    CHECK(p1Same(mapPinned.value(QStringLiteral("工位1")), strDir + QStringLiteral("/a_01.png")));
+    // 20261102 ZJH ④ 从文件打开 b_02.png：同样换调机图
+    strPick = strDir + QStringLiteral("/b_02.png");
+    CHECK(ctl.openImageFile());
+    CHECK(nPins == 3);
+    CHECK(p1Same(mapPinned.value(QStringLiteral("工位1")), strPick));
+    CHECK(ctl.imageSource() == TplImageSource::Current);
+    CHECK(p1Same(ctl.imageFilePath(), strPick));
+    // 20261102 ZJH ⑤ 钩子拒了：调机图不变，页上只看这张本地文件，说原因
+    bRefuse = true;
+    lstMsg.clear();
+    CHECK(ctl.stepImage(1));
+    CHECK(p1Same(mapPinned.value(QStringLiteral("工位1")), strPick));   // 20261102 ZJH 调机图没换
+    CHECK(ctl.imageSource() == TplImageSource::LocalFile);               // 20261102 ZJH 页上按本地文件看
+    CHECK(p1Same(ctl.imageFilePath(), strDir + QStringLiteral("/c_03.bmp")));
+    CHECK(lstMsg.join(QLatin1Char('|')).contains(QStringLiteral("编辑器不在这个工位")));
+}

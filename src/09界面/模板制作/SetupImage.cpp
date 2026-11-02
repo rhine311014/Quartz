@@ -38,7 +38,8 @@ QString expandedImageFile(const vision::FlowNode& node) {
 }   // namespace
 
 // 20261101 ZJH 规则本体：先比两张帧（新的赢），都没有再看图像源是不是读盘的
-SetupImage setupImageOf(const vision::StationDef& def, const QString& strEditorStation, const abi::FramePtr& pEditorFrame, const abi::FramePtr& pRunFrame) {
+SetupImage setupImageOf(const vision::StationDef& def, const QString& strEditorStation, const abi::FramePtr& pEditorFrame, const abi::FramePtr& pRunFrame,
+                        bool bKeepColor) {
     SetupImage out;   // 20261101 ZJH 缺省没有图
     // 20261101 ZJH 编辑器那帧只在编辑器正看着这个工位时算数（看着别的工位时预览条上是别人的图）
     const bool bEditor = strEditorStation == def.strName && hasPixels(pEditorFrame);
@@ -91,7 +92,8 @@ SetupImage setupImageOf(const vision::StationDef& def, const QString& strEditorS
     bool bConverted = false;   // 20261101 ZJH 转没转灰度
     QString strErr;            // 20261101 ZJH 读不出的原因
     // 20261101 ZJH 读成一帧，「转灰度」照图像源节点（与流程里图像源节点的输出一致）
-    out.pFrame = frameFromImageFile(strFile, sourceToGray(def), &bConverted, &strErr);
+    // 20261102 ZJH 钉图 P1：调用方要原图（编辑器钉调机图）时不转——流程里图像源照参数自己转
+    out.pFrame = frameFromImageFile(strFile, !bKeepColor && sourceToGray(def), &bConverted, &strErr);
     if (!out.pFrame) {           // 20261101 ZJH 读不出
         out.strProblem = strErr;  // 20261101 ZJH 交回原因
         return out;               // 20261101 ZJH 没有图
@@ -158,6 +160,21 @@ abi::FramePtr frameFromImageFile(const QString& strFile, bool bToGray, bool* pbC
     pFrame->hoImage = hoImg;                        // 20261101 ZJH 像素归它（自己读的，不在池块上）
     if (pbConverted) *pbConverted = bConv;          // 20261101 ZJH 回写转没转
     return pFrame;                                  // 20261101 ZJH 交回（非 const 指针隐式转成只读的 FramePtr）
+}
+
+// 20261102 ZJH 钉图 P1：同目录里前后翻（原来写在模板页的 stepImage 里，编辑器的换图按钮也要，挪到这里共用）
+QString steppedImageFile(const QString& strFile, int nDelta) {
+    if (strFile.isEmpty() || nDelta == 0) return QString();                      // 20261102 ZJH 没有图或没说往哪翻
+    const QStringList lst = sourceFolderImages(QFileInfo(strFile).absolutePath());   // 20261102 ZJH 同目录的图（名字序）
+    if (lst.isEmpty()) return QString();                                         // 20261102 ZJH 目录没了 / 一张图都没有
+    const qsizetype nCount = lst.size();                                         // 20261102 ZJH 张数
+    qsizetype nAt = -1;                                                          // 20261102 ZJH 眼前这张在第几（找不到 = −1）
+    // 20261102 ZJH 按文件比（QFileInfo 的相等在 Windows 上不分大小写）
+    for (qsizetype i = 0; i < nCount; ++i) {
+        if (QFileInfo(lst.at(i)) == QFileInfo(strFile)) { nAt = i; break; }       // 20261102 ZJH 找到就停
+    }
+    if (nAt < 0) return nDelta > 0 ? lst.first() : lst.last();                   // 20261102 ZJH 不在表里：往后从头、往前从尾
+    return lst.at(((nAt + nDelta) % nCount + nCount) % nCount);                  // 20261102 ZJH 前后挪，到头循环（取模结果归到非负）
 }
 
 }   // namespace quartz::ui

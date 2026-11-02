@@ -147,7 +147,8 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     // 20260909 ZJH U1-d Task 3：按钮文字不变，但语义变了——原先是"给软触发工位发一次软触发"（连续/硬触发/
     // 通信三种模式下点了只会收到一句"不需要试跑"），现在改成"本地跑一遍当前草稿"，与工位的触发模式、甚至与
     // 产线跑没跑都无关。文字不动是为了不让熟手重新找按钮，语义差别写进 tooltip
-    m_pBtnTrial->setToolTip(keys::tipText(tr("用当前草稿在本地跑一遍（任何触发模式）"), keys::trialRun()));
+    // 20261102 ZJH 钉图 P1（用户 11-02「一运行图像就变了」）：试跑在调机图上跑、不从盘上取下一张、不拿相机新帧——悬停照实说
+    m_pBtnTrial->setToolTip(keys::tipText(tr("在调机图上把整条流程跑一遍（不换图）"), keys::trialRun()));
     // 20260925 ZJH A4：快捷键**挂在按钮上**。按钮不可见（生产态顶栏被藏）或禁用（试跑中）时 Qt 自动不触发，
     // 不必另写"现在能不能试跑"的判断——那种判断写两份（按钮一份、快捷键一份）迟早走岔
     m_pBtnTrial->setShortcut(keys::trialRun());

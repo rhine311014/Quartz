@@ -21,7 +21,8 @@ enum class SetupImageOrigin {
     None,        // 20261101 ZJH 没有图
     Editor,      // 20261101 ZJH 编辑器预览条那一帧
     RunGrid,     // 20261101 ZJH 运行画面格子里的帧
-    SourceFile   // 20261101 ZJH 图像源自己指的那张图（文件 / 文件夹来源）
+    SourceFile,  // 20261101 ZJH 图像源自己指的那张图（文件 / 文件夹来源）
+    Pinned       // 20261102 ZJH 钉图 P1：编辑器给这个工位钉住的调机图（只往后加，既有取值不动）
 };
 
 // 20261101 ZJH 一次取图的结果
@@ -31,10 +32,13 @@ struct SetupImage {
     QString          strFile;                             // 20261101 ZJH SourceFile 时图的绝对路径（翻图、来源说明用）；帧来的为空
     bool             bConverted = false;                  // 20261101 ZJH SourceFile 时读进来后转过灰度（像素与盘上文件不再一致：训练别拿文件当训练图拷）
     QString          strProblem;                          // 20261101 ZJH 图像源的图读不出的原因（路径空 / 不存在 / 文件夹没图 / 读坏）；空 = 没问题或不是文件来源
+    QString          strLabel;                            // 20261102 ZJH 钉图 P1：给人看的说法（Pinned 时 = 编辑器调机图芯片上那句）；空 = 页面按来源自己说
 };
 
 // 20261101 ZJH 规则本体（见头注）。strEditorStation = 编辑器此刻的工位，pEditorFrame = 编辑器预览条那一帧，pRunFrame = 运行画面这个工位格子的帧
-SetupImage setupImageOf(const vision::StationDef& def, const QString& strEditorStation, const abi::FramePtr& pEditorFrame, const abi::FramePtr& pRunFrame);
+// 20261102 ZJH 钉图 P1：bKeepColor 真 = 读图像源自己的图时不转灰度（编辑器钉调机图要原图，「转灰度」留给流程里做）；缺省照图像源的「转灰度」
+SetupImage setupImageOf(const vision::StationDef& def, const QString& strEditorStation, const abi::FramePtr& pEditorFrame, const abi::FramePtr& pRunFrame,
+                        bool bKeepColor = false);
 
 // 20261101 ZJH 一个目录里的图，排序与认的扩展名同图像源工具的文件夹回放（QDir::Name 自然序、扩展名按小写认 png/bmp/jpg/jpeg/tif/tiff）；目录不在给空
 QStringList sourceFolderImages(const QString& strDir);
@@ -47,5 +51,10 @@ QString sourceImageDir(const vision::StationDef& def);
 
 // 20261101 ZJH 读一张盘上的图做成一帧：bToGray 且多通道时转灰度（*pbConverted 回写转没转）；读不出交回空并在 *pErr 说原因
 abi::FramePtr frameFromImageFile(const QString& strFile, bool bToGray, bool* pbConverted, QString* pErr);
+
+// 20261102 ZJH 钉图 P1：同一目录里按 sourceFolderImages 的排序从 strFile 往前（nDelta < 0）/ 往后（nDelta > 0）挪，到头循环；
+// strFile 不在表里（扩展名不认 / 被删了）时往后翻从第一张、往前翻从最后一张。目录里一张图都没有、或 nDelta 为 0：交回空
+// （模板页与编辑器的「上一张 / 下一张」共用这一处）
+QString steppedImageFile(const QString& strFile, int nDelta);
 
 }   // namespace quartz::ui

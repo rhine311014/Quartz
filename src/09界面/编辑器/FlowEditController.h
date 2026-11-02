@@ -56,6 +56,7 @@
 #include "UndoSession.h"   // 20261025 ZJH P2-b4a：就地会话一步的改前文件快照（FileSnap）
 #include "PlcEdit.h"       // 20261101 ZJH P2：PLC 通道的表单、comm 段校验函数的类型
 #include "SourceCameraEdit.h"   // 20261026 ZJH P2-c3：图像源页就地改相机的钩子（成员按值）
+#include "SetupImage.h"         // 20261102 ZJH 钉图 P1：setupImageFor 的返回类型（工位的调机图，模板页「当前帧」用）
 #include "TouchSample.h"   // 20261012 ZJH Q5 easyTouch：取样会话记着最近一次建议（TouchProposal）
 // 20260909 ZJH U1-d Task 6：原来这里还有 <QList> 与 <QVariantMap>——前者只给 m_lstMidSizesBeforeRoi 用，
 // 后者只给控制器 ApplyRoiFn 钩子的 roi 形参用，两者随图上编辑那一整块移出后在本类里再无使用点，一并删除
@@ -180,6 +181,26 @@ public:
     // 20261102 ZJH P3-4（用户 11-01 现场走查第 11 条「上下限页不认试跑」）：这个工位最近一次本地试跑的检查项（节点名与来源已换成方案名）。
     // 编辑器此刻不在这个工位、或换工位后还没试跑过：空。运行画面的上下限总表在工位没有产线记录时用它代替
     QVector<abi::CheckItem> trialCheckItems(const QString& strStation) const;
+
+    // ---- 20261102 ZJH 钉图 P1（用户 11-02「还是不对每次都要运行，但是一运行图像就变了，模板之所以叫模板就是在固定的一张图上做所有工具」）----
+    // 每个工位在调机里有一张**调机图**，钉住：编辑器的本地执行（试跑一帧、运行到此、只运行此节点、改参自动重跑、在图上画前的自动试跑、
+    // 训练 / 掩模后的自动运行；图集双击除外——它本来就是指定一张图跑）一律在它上面跑，图像源不从盘上取下一张、相机来源也不拿新帧。
+    // 只有人点才换（预览条那一排的「‹ 上一张」「下一张 ›」「从文件打开…」「用最新一帧」，模板页的翻图 / 从文件打开也走这里）：
+    // 换图写进图像源的隐藏参数 setupImage（一步撤销，记进配方），换完在新图上整条跑一遍（通信只拦截）。
+    // 进工位时按 ① 这个工位本次调机里已钉的 → ② 图像源记下的（读不到在芯片上说、往下退）→ ③ setupImageOf（图像源自己的图 / 最新的帧）定；
+    // ③ 定出来的不写参数（只是点进来看看不弄脏配方）
+    // 运行画面格子帧的取法（组合根注入 RunWindow::currentFrame）：「用最新一帧」与 ③ 要它；空 = 只看编辑器收到的记录帧
+    void setRunFrameProvider(std::function<abi::FramePtr(const QString& strStation)> fn) { m_fnRunFrame = std::move(fn); }
+    // 「从文件打开…」选一张图（strStartDir = 起始目录）：交回绝对路径，取消交回空。组合根弹文件框；用例注入，不弹
+    void setPickSetupImageFn(std::function<QString(const QString& strStartDir)> fn) { m_fnPickSetupFile = std::move(fn); }
+    // 工位的调机图（模板页「当前帧」走这里）：按上面 ①②③ 定；图按图像源的「转灰度」交（模板在图像源输出的那张图上建）；
+    // 来源 Pinned、strLabel = 芯片上那句；没有图时 pFrame 空、strLabel 说为什么
+    SetupImage setupImageFor(const QString& strStation);
+    // 把调机图换成盘上这张（模板页翻图 / 从文件打开走这里）：只换编辑器正打开的那个工位（别的工位交回假、*pWhy 说原因）
+    bool pinSetupImageFile(const QString& strStation, const QString& strFile, QString* pWhy);
+    bool stepSetupImage(int nDelta, QString* pWhy);   // 「‹ 上一张」（−1）/「下一张 ›」（+1）：同一文件夹里前后翻，到头循环
+    bool openSetupImageFile(QString* pWhy);           // 「从文件打开…」：起始目录 = 调机图所在目录或图像源的目录；取消交回假、不报错
+    bool pinLatestFrame(QString* pWhy);               // 「用最新一帧」：运行格子帧与编辑器收到的记录帧取新的，存成配方资产 assets/<工位>/…png
 
     // 20260919 ZJH 用户 09-19：替节点设置窗口把**当前工位**的草稿应用掉（它撞上「尚未应用到运行」时一键调这个）。
     // 工位对不上返回假并把原因写进 pErr——不替用户应用他没在看的那个工位的草稿
@@ -566,6 +587,41 @@ private:
     QString m_strStructLock;                              // 20261010 ZJH Q1-13：当前工位的结构锁原因（空 = 没锁；loadStation 按方案定）
     bool    m_bAdvancedSetup = false;                     // 20261027 ZJH P2-h4：宿主有节点设置窗口（工作区露「更多设置…」）
     abi::FramePtr m_pFrameOverride;                       // 20261027 ZJH P2-h4 评审 1：这一轮试跑用这一帧（图集双击；空 = 照旧取预览条此刻那一帧）
+    // ---- 20261102 ZJH 钉图 P1：调机图（见公开段 setRunFrameProvider 那一组的说明）----
+    struct PinnedImage {
+        abi::FramePtr pFrame;          // 钉住的帧：图像源转灰度之前的原图，不在相机池块上（相机帧深拷贝过）；空 = 没有调机图
+        QString       strFile;         // 来自盘上哪张（绝对路径；存成配方资产的相机帧是资产的绝对路径；内存里的相机帧为空）
+        bool          bAsset = false;  // 来自配方资产（相机帧存的）：不翻图（资产目录里还有参考图）
+        QString       strCamera;       // 相机帧：哪台相机（芯片上写）
+        QString       strTime;         // 相机帧：钉的时刻 HH:mm:ss（芯片上写）
+        QString       strProblem;      // 记下的调机图找不到 / 图像源的图读不出（芯片上说）
+        QString       strSourceSig;    // 定这张图那一刻图像源的「来源 | 路径 | 调机图参数」：变了就重定（撤销换图、改了图像源都靠它跟上）
+    };
+    QHash<QString, PinnedImage> m_mapPinned;               // 20261102 ZJH 工位 → 本次调机里钉的图（换工位留着，换型清掉）
+    QHash<QString, abi::FramePtr> m_mapLatestFrame;        // 20261102 ZJH 工位 → 编辑器收到的最新记录帧（「用最新一帧」与 ③ 用；只当候选，不上调机图）
+    QHash<QString, abi::FramePtr> m_mapSecondaryPins;      // 20261102 ZJH 第二个起的文件来源图像源各钉各的：文件「路径|修改时刻」→ 读好的帧（换工位清）
+    std::function<abi::FramePtr(const QString&)> m_fnRunFrame;       // 20261102 ZJH 运行格子帧（组合根注入）
+    std::function<QString(const QString&)>       m_fnPickSetupFile;  // 20261102 ZJH 「从文件打开…」选文件（组合根注入）
+    quint64 m_nPinGen = 0;               // 20261102 ZJH 盘上读的调机图帧号（每钉一张 +1：帧身份各不相同，换图后单跑不拿旧表）
+    bool    m_bPinRunQueued = false;     // 20261102 ZJH 排着一次「换图后整条跑一遍」（0 ms 单发，同一轮里几次换图合成一次）
+    bool    m_bPinRunPending = false;    // 20261102 ZJH 换图时执行器正忙：这一轮回来再跑
+    QString m_strPinRunLabel;            // 20261102 ZJH 那一遍结论前面接的那句（换成了哪张）
+    PinnedImage ensurePinned(const QString& strStation);          // 20261102 ZJH 这个工位此刻的调机图：钉着且来源没变就是它，否则按 ②③ 重定（不写参数）
+    PinnedImage resolvePin(const QString& strStation);            // 20261102 ZJH 按 ② 图像源记下的 → ③ setupImageOf 定一张
+    QString primarySourceNode(const vision::StationDef& def) const;   // 20261102 ZJH 工位认定来源的那个图像源（方案名；装配节拍 / 没有图像源为空）
+    QString setupSourceSig(const vision::StationDef& def, const QString* pSetupOverride = nullptr) const;   // 20261102 ZJH 见 PinnedImage::strSourceSig
+    abi::FramePtr stampPinFrame(const abi::FramePtr& pFrame);    // 20261102 ZJH 盘上读的图：拷一份、盖上帧号与时刻（帧身份各不相同）
+    abi::FramePtr latestFrameFor(const QString& strStation) const;   // 20261102 ZJH 这个工位此刻最新的一帧（运行格子帧与记录帧取新的；没有为空）
+    QHash<QString, abi::FramePtr> secondaryPinFrames(const vision::Flow& flow);   // 20261102 ZJH 第二个起的文件来源图像源各钉各的帧（草稿名 → 帧）
+    QString setupChipText(const PinnedImage& pin, const vision::StationDef* pDef) const;   // 20261102 ZJH 芯片上那句
+    QString pinName(const PinnedImage& pin) const;   // 20261102 ZJH 调机图的叫法：盘上的图 = 文件名；相机帧 = 「相机 时刻」
+    void showPinOnPreview(const PinnedImage& pin);   // 20261102 ZJH 调机图摆上大图（没有图 / 图上正在编辑 / 宿主钉着图时不动）
+    void refreshSetupBar();              // 20261102 ZJH 按当前工位的调机图摆预览条那一排
+    // 20261102 ZJH 换调机图：先把 pinNew 钉上，再把 strValue 写进图像源的 setupImage（一步撤销，strText = 撤销栈里的说法），排一次整条跑。写不进去退回原来那张
+    bool changeSetupImage(const PinnedImage& pinNew, const QString& strValue, const QString& strText, QString* pWhy);
+    bool pinFileAsSetup(const QString& strFile, QString* pWhy);   // 20261102 ZJH 读这张盘上的图、钉成调机图（翻图 / 从文件打开 / 模板页共用）
+    void queuePinnedRun(const QString& strLabel);                 // 20261102 ZJH 排一次「换图后整条跑一遍」
+    void runQueuedPinned();                                       // 20261102 ZJH 排着的那一遍到点：执行器忙就等这一轮回来
     bool isLocalStation(const QString& strStation) const;  // 20260907 ZJH M2：这个工位是不是本机执行（strExecutor=="local"），与工位下拉同一份来源
     // 20260909 ZJH U1-d Task 6：Task 4 的 lockEditorUiForSetup(bool)（图上编辑期锁画布选中 / 禁工位下拉 /
     // 把预览拉高）连同它用的 m_lstMidSizesBeforeRoi 一并删除——那三件事只在"编辑器自己进图上编辑"时才需要，

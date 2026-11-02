@@ -84,6 +84,10 @@ struct TemplatePageHooks {
     std::function<SetupImage(const QString& strStation)>                          fnSetupImage;
     // 20261101 ZJH P1-2：「从文件打开…」选一张图（strStartDir = 起始目录）；交回绝对路径，取消交回空。组合根弹文件框，用例注入不弹框
     std::function<QString(const QString& strStartDir)>                            fnPickImageFile;
+    // 20261102 ZJH 钉图 P1（用户 11-02「模板之所以叫模板就是在固定的一张图上做所有工具」）：把这个工位的调机图换成 strFile（编辑器写进配方、
+    // 进撤销栈、在新图上整条跑一遍）。给了：页上「从文件打开…」「上一张 / 下一张」换的就是工位的调机图（同一张图贯穿，编辑器那边也换），
+    // 换完按「当前帧」重取；交回假 = 没换（*pWhy 说原因），页上退回只看这张本地文件。没给（老用例 / 无头）：照旧只在页上看
+    std::function<bool(const QString& strStation, const QString& strFile, QString* pWhy)> fnPinSetupImage;
 };
 
 // 20261011 ZJH 右栏「版本」一行
@@ -288,6 +292,8 @@ private:
     void loadSelection();                             // 读选中条目的线上参数、版本、草稿
     void loadSelectionFailedMark();                   // 20261011 ZJH Q2c 评审 F23：选中那条「回测未过」跟上最近一次回测
     void loadImage();                                 // 按来源取图并评估
+    // 20261102 ZJH 钉图 P1：页上选到 / 翻到一张盘上的图——接了钉图钩子就换工位的调机图、按「当前帧」重取；没接或被拒就按本地文件看（被拒时说原因）
+    void showPickedFile(const QString& strStation, const QString& strFile);
     void startEvalCurrent();                          // 线上版本评估当前图（作业空闲时）
     bool permit();                                    // 权限（没有就提示）
     // 20261011 ZJH Q2c 评审 F11：权限（框可能开嵌套事件循环，期间回测回来会重列清单）——调用方框前拷好条目，框后核这一条还在

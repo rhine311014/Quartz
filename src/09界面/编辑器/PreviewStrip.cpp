@@ -213,6 +213,50 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     pTopLayout->insertWidget(pTopLayout->indexOf(m_pBtnAccept), m_pRoiTools, 0, Qt::AlignVCenter);
     refreshRoiButton();      // 20261031 ZJH 按此刻的可框区域摆好 ROI 按钮
 
+    // ---- 20261102 ZJH 钉图 P1：调机图条（标题行下面一行；缺省隐藏，调机态主界面那份启用）----
+    // 单独一行而不是并进标题行：标题行已经摆着缩放、ROI、取样、调优、完成 / 取消，再塞四颗按钮会把调机态中央列撑宽（Q5 评审 B-11 那一类）
+    m_pSetupBar = new QWidget(this);
+    auto* pSetupLayout = new QHBoxLayout(m_pSetupBar);     // 20261102 ZJH 芯片 + 四颗按钮横排
+    pSetupLayout->setContentsMargins(0, 0, 0, 0);          // 20261102 ZJH 贴边（外围留白由外层给）
+    pSetupLayout->setSpacing(uiTokens().nSpace1);          // 20261102 ZJH 间隔取刻度令牌
+    m_pSetupChip = new ElidedChip(m_pSetupBar);            // 20261102 ZJH 「调机图：…」芯片
+    m_pSetupChip->setObjectName(QStringLiteral("setupChip"));   // 20261102 ZJH 用例按名字找
+    m_pSetupChip->setTextFormat(Qt::PlainText);            // 20261102 ZJH 文件名 / 相机名不完全可控：按纯文本显示（同标题行的防御）
+    m_pSetupChip->setChipIcon(QString::fromLatin1(icons::kImage));   // 20261102 ZJH 左边挂一个图像图标（P3 视觉体系：Lucide）
+    pSetupLayout->addWidget(m_pSetupChip, 1, Qt::AlignVCenter);      // 20261102 ZJH 芯片吃掉剩余宽度（长了让路省略）
+    m_pBtnSetupPrev = new QToolButton(m_pSetupBar);                  // 20261102 ZJH 「‹ 上一张」
+    m_pBtnSetupPrev->setObjectName(QStringLiteral("setupPrev"));     // 20261102 ZJH 用例按名字找
+    m_pBtnSetupPrev->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));   // 20261102 ZJH 向左图标
+    m_pBtnSetupPrev->setText(tr("上一张"));                          // 20261102 ZJH 图标 + 字
+    m_pBtnSetupNext = new QToolButton(m_pSetupBar);                  // 20261102 ZJH 「下一张 ›」
+    m_pBtnSetupNext->setObjectName(QStringLiteral("setupNext"));     // 20261102 ZJH 用例按名字找
+    m_pBtnSetupNext->setIcon(themedIcon(QString::fromLatin1(icons::kChevronRight)));  // 20261102 ZJH 向右图标
+    m_pBtnSetupNext->setText(tr("下一张"));                          // 20261102 ZJH 图标 + 字
+    m_pBtnSetupNext->setLayoutDirection(Qt::RightToLeft);            // 20261102 ZJH 图标摆在字的右边（「下一张 ›」）
+    m_pBtnSetupOpen = new QToolButton(m_pSetupBar);                  // 20261102 ZJH 「从文件打开…」
+    m_pBtnSetupOpen->setObjectName(QStringLiteral("setupOpen"));     // 20261102 ZJH 用例按名字找
+    m_pBtnSetupOpen->setIcon(themedIcon(QString::fromLatin1(icons::kFolderOpen)));    // 20261102 ZJH 打开图标
+    m_pBtnSetupOpen->setText(tr("从文件打开…"));                     // 20261102 ZJH 图标 + 字
+    m_pBtnSetupOpen->setToolTip(tr("挑一张盘上的图当这个工位的调机图（记进配方），换完在新图上整条跑一遍"));   // 20261102 ZJH 悬停说明
+    m_pBtnSetupLatest = new QToolButton(m_pSetupBar);                // 20261102 ZJH 「用最新一帧」
+    m_pBtnSetupLatest->setObjectName(QStringLiteral("setupLatest"));  // 20261102 ZJH 用例按名字找
+    m_pBtnSetupLatest->setIcon(themedIcon(QString::fromLatin1(icons::kCamera)));      // 20261102 ZJH 相机图标
+    m_pBtnSetupLatest->setText(tr("用最新一帧"));                    // 20261102 ZJH 图标 + 字
+    // 20261102 ZJH 四颗一律图标 + 字、不抢焦点（属性面板里正在敲的数字不能被它们打断）、缺省灰着（宿主按调机图摆）
+    for (QToolButton* pBtn : {m_pBtnSetupPrev, m_pBtnSetupNext, m_pBtnSetupOpen, m_pBtnSetupLatest}) {
+        pBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);   // 20261102 ZJH 图标在字旁边
+        pBtn->setIconSize(QSize(16, 16));                         // 20261102 ZJH 16 逻辑像素
+        pBtn->setFocusPolicy(Qt::NoFocus);                        // 20261102 ZJH 不抢焦点
+        pBtn->setEnabled(false);                                  // 20261102 ZJH 缺省灰着
+        pSetupLayout->addWidget(pBtn, 0, Qt::AlignVCenter);       // 20261102 ZJH 排进这一行
+    }
+    connect(m_pBtnSetupPrev, &QToolButton::clicked, this, [this] { emit setupStepRequested(-1); });   // 20261102 ZJH 上一张
+    connect(m_pBtnSetupNext, &QToolButton::clicked, this, [this] { emit setupStepRequested(1); });    // 20261102 ZJH 下一张
+    connect(m_pBtnSetupOpen, &QToolButton::clicked, this, &PreviewStrip::setupOpenRequested);         // 20261102 ZJH 从文件打开
+    connect(m_pBtnSetupLatest, &QToolButton::clicked, this, &PreviewStrip::setupLatestRequested);     // 20261102 ZJH 用最新一帧
+    m_pSetupBar->setVisible(false);                 // 20261102 ZJH 缺省隐藏：宿主启用才露面
+    pLayout->addWidget(m_pSetupBar, 0);             // 20261102 ZJH 排在标题行下面、区域编辑条上面
+
     // 20260907 ZJH SM P2：区域编辑条。放在视图上方而不是下方——用户的视线在图上，按钮在图的上沿离手近；缺省隐藏，不占高度
     m_pRegionBar = new QWidget(this);
     auto* pBar = new QHBoxLayout(m_pRegionBar);  // 20261031 ZJH 区域编辑条的各控件横排
@@ -701,5 +745,31 @@ QString PreviewStrip::regionShape() const { return m_pShapeBox->currentData().to
 
 int PreviewStrip::regionVertexCount() const { return m_pVertexBox->value(); }                  // 20261031 ZJH 多边形的顶点数
 int PreviewStrip::regionBrushSize() const { return m_pBrushBox->value(); }   // 20260921 ZJH 自由路径的画笔直径（px）
+
+// 20261102 ZJH 钉图 P1：调机图条露不露（宿主启用后常驻）
+void PreviewStrip::setSetupBarEnabled(bool bEnabled) {
+    m_pSetupBar->setVisible(bEnabled);   // 20261102 ZJH 露面 / 藏起
+}
+
+// 20261102 ZJH 钉图 P1：摆芯片与四颗按钮
+void PreviewStrip::setSetupBarState(const SetupBarState& state) {
+    m_pSetupChip->setChipText(state.strChip);                     // 20261102 ZJH 芯片字（省略时全文留着）
+    m_pSetupChip->setToolTip(state.strTip.isEmpty() ? state.strChip : state.strTip);   // 20261102 ZJH 悬停：全路径 / 原因全文（没给就是芯片全文）
+    // 20261102 ZJH 有问题挂警示图标，正常挂图像图标（P3 视觉体系：不拿 ⚠ 这类字当图标）
+    m_pSetupChip->setChipIcon(QString::fromLatin1(state.bProblem ? icons::kAlarm : icons::kImage), state.bProblem ? IconTone::Warn : IconTone::Dim);
+    m_pBtnSetupPrev->setEnabled(state.bCanStep);                  // 20261102 ZJH 上一张
+    m_pBtnSetupNext->setEnabled(state.bCanStep);                  // 20261102 ZJH 下一张
+    // 20261102 ZJH 翻图键的悬停：能翻说往哪翻，灰着说为什么
+    m_pBtnSetupPrev->setToolTip(state.bCanStep ? tr("调机图换成同一文件夹里的上一张（到头回到最后一张），换完在新图上整条跑一遍") : state.strStepTip);
+    m_pBtnSetupNext->setToolTip(state.bCanStep ? tr("调机图换成同一文件夹里的下一张（到头回到第一张），换完在新图上整条跑一遍") : state.strStepTip);
+    m_pBtnSetupOpen->setEnabled(state.bCanOpen);                  // 20261102 ZJH 从文件打开
+    m_pBtnSetupLatest->setEnabled(state.bCanLatest);              // 20261102 ZJH 用最新一帧
+    // 20261102 ZJH 它的悬停：能用说会做什么，灰着说为什么（Qt 对禁用部件照样弹提示）
+    m_pBtnSetupLatest->setToolTip(state.bCanLatest ? tr("把这个工位此刻最新的一帧钉成调机图（存进配方资产），换完在新图上整条跑一遍") : state.strLatestTip);
+}
+
+QString PreviewStrip::setupChipText() const { return m_pSetupChip->chipText(); }   // 20261102 ZJH 芯片全文
+QString PreviewStrip::setupChipTip() const { return m_pSetupChip->toolTip(); }     // 20261102 ZJH 芯片悬停
+bool PreviewStrip::setupBarShown() const { return !m_pSetupBar->isHidden(); }      // 20261102 ZJH 条露着（不看父窗口露没露）
 
 }

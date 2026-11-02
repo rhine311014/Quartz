@@ -109,7 +109,20 @@ const QVector<abi::ParamSpec>& ImageSourceParams::specs() {
         cam.strDependKey = QStringLiteral("source");          // 20261026 ZJH 只在相机来源下显示
         cam.lstShowWhen = {QStringLiteral("camera")};         // 20261031 ZJH 只在相机来源下显示
         cam.strTip = QStringLiteral("多相机工位：读哪台相机的图（工位相机之一）；空 = 工位第一台。单相机工位留空");  // 20261031 ZJH 悬停说明
-        return QVector<abi::ParamSpec>{gray, src, file, fps, idx, cam};          // 20261031 ZJH 六条规格按界面显示顺序
+        // 20261102 ZJH 钉图 P1（用户 11-02「模板之所以叫模板就是在固定的一张图上做所有工具」）：调机图——编辑器调机时钉住的那张图，
+        // 编辑器的换图按钮（上一张 / 下一张 / 从文件打开 / 用最新一帧）写它，记进配方（换型跟着换）。**算子与产线都不读它**（applyParams 只存值）。
+        // 盘上的图存绝对路径；相机帧存成配方资产、这里存 assets/… 相对路径（另存配方按 assets/ 前缀拷走）。
+        // Hidden：属性表与工作区不摆（由按钮写）；File 型：粘贴参数时按文件类不跨节点粘。追加在末尾（既有规格的次序不动）
+        abi::ParamSpec setup;
+        setup.strKey = QStringLiteral("setupImage");     // 20261102 ZJH 参数键
+        setup.strLabel = QStringLiteral("调机图");          // 20261102 ZJH 显示名（配方对比里用）
+        setup.tier = abi::ParamTier::Hidden;             // 20261102 ZJH 不上属性表
+        setup.strGroup = QStringLiteral("采集");           // 20261102 ZJH 归在「采集」组
+        setup.type = abi::ParamType::File;               // 20261102 ZJH 路径（文件类）
+        setup.varDefault = QString();                    // 20261102 ZJH 缺省空：没钉过
+        // 20261102 ZJH 悬停说明（配方对比等处会显示）
+        setup.strTip = QStringLiteral("调机时钉住的那张图：编辑器的换图按钮写，产线运行不读。盘上的图存绝对路径，相机帧存成配方资产 assets/…");
+        return QVector<abi::ParamSpec>{gray, src, file, fps, idx, cam, setup};   // 20261102 ZJH 七条规格按界面显示顺序（调机图追加在末尾）
     }();
     return s_vecSpecs;  // 20261031 ZJH 交回静态规格表
 }
@@ -123,6 +136,7 @@ bool ImageSourceParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dFps = checked.value(QStringLiteral("fps")).toDouble();   // 20260909 ZJH validate 已按 [0.1,200] 钳过、缺键已填缺省 10
     m_nFrameIndex = checked.value(QStringLiteral("frameIndex")).toInt();   // 20260929 ZJH M9 C6c：validate 已钳到 [-1,63]、缺键填 0
     m_strCamera = checked.value(QStringLiteral("camera")).toString().trimmed();   // 20261026 ZJH P2-c1：缺键填空（= 主帧）
+    m_strSetupImage = checked.value(QStringLiteral("setupImage")).toString();      // 20261102 ZJH 钉图 P1：缺键填空（没钉过）；只存值，跑图不读
     return true;  // 20261031 ZJH 校验通过并已读入
 }
 // 20261031 ZJH 成员写回 JSON，键与规格一致
@@ -133,6 +147,7 @@ void ImageSourceParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("fps"), m_dFps);                 // 20261031 ZJH 帧率
     o.insert(QStringLiteral("frameIndex"), m_nFrameIndex);   // 20260929 ZJH M9 C6c
     if (!m_strCamera.isEmpty()) o.insert(QStringLiteral("camera"), m_strCamera);   // 20261026 ZJH P2-c1：没设不写（老方案存盘逐字节不变）
+    if (!m_strSetupImage.isEmpty()) o.insert(QStringLiteral("setupImage"), m_strSetupImage);   // 20261102 ZJH 钉图 P1：没钉过不写（老方案存盘逐字节不变）
 }
 // 20261031 ZJH 从 JSON 读回成员，缺键按缺省
 void ImageSourceParams::fromJson(const QJsonObject& o) {
@@ -145,5 +160,6 @@ void ImageSourceParams::fromJson(const QJsonObject& o) {
     m_dFps = o.value(QStringLiteral("fps")).toDouble(10.0);
     m_nFrameIndex = o.value(QStringLiteral("frameIndex")).toInt(0);   // 20260929 ZJH M9 C6c：老方案没有这个键 = 第一帧（单帧工位就是那一帧）
     m_strCamera = o.value(QStringLiteral("camera")).toString().trimmed();   // 20261026 ZJH P2-c1：老方案没有这个键 = 主帧
+    m_strSetupImage = o.value(QStringLiteral("setupImage")).toString();     // 20261102 ZJH 钉图 P1：老方案没有这个键 = 没钉过
 }
 }

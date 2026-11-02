@@ -4843,6 +4843,136 @@ int scenarioDrawStale(const QString& strRoot) {
 }
 
 // ============================================================================
+// 20261102 ZJH 钉图 P1 场景 pinsetup（用户 11-02「还是不对每次都要运行，但是一运行图像就变了，模板之所以叫模板就是在固定的一张图上做所有工具」）：
+//   图像源（图片文件夹，3 张灰度各不相同的图）→ 判定
+//   ① 进工位芯片就是第一张；点三次「试跑一帧」→ 三次都在第一张上跑；点「下一张 ›」→ 调机图换成第二张、自动整条跑过；Ctrl+Z → 回第一张（又跑一遍）
+//   ② 产线记录流来一条别的帧 → 调机图不变，再试跑仍在第一张上
+//   ③ 换图后图像源的隐藏参数 setupImage 写了路径；重新进工位（换型重载）→ 芯片仍是那张（记进了配方）
+//   ④ 「用最新一帧」：钉成调机图、资产文件写进临时 root 的配方 assets、参数是 assets/…、芯片写相机名、在它上面跑
+// ============================================================================
+int scenarioPinSetup(const QString& strRoot) {
+    const QString strDir = strRoot + QStringLiteral("/imgs");   // 20261102 ZJH 图片文件夹
+    QDir().mkpath(strDir);                                      // 20261102 ZJH 建出来
+    // 20261102 ZJH 三张 64×48 的灰度图：p_01 灰 40、p_02 灰 80、p_03 灰 120
+    for (int i = 1; i <= 3; ++i) {
+        HalconCpp::HImage img;                                  // 20261102 ZJH 造图
+        img.GenImageConst("byte", 64, 48);                      // 20261102 ZJH 全 0
+        img = img.ScaleImage(0.0, 40.0 * i);                    // 20261102 ZJH 全换成 40·i
+        img.WriteImage("png", 0, (strDir + QStringLiteral("/p_0%1.png").arg(i)).toStdString().c_str());   // 20261102 ZJH 落盘
+    }
+    const QString kSrc = QStringLiteral("图像源"), kJudge = QStringLiteral("判定");   // 20261102 ZJH 节点名
+    auto* pRig = new ToolUiRig();   // 20261102 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot, [&](qv::Solution& sol) {
+        qv::Flow& flow = sol.stations[0].flow;   // 20261102 ZJH 换掉夹具缺省的流程
+        flow = qv::Flow();                       // 20261102 ZJH 清空
+        flow.nodes << mk(kSrc, QStringLiteral("ImageSource")) << mk(kJudge, QStringLiteral("Judge"));   // 20261102 ZJH 两个节点
+        flow.nodes[0].params.set(QStringLiteral("source"), QStringLiteral("folder"));   // 20261102 ZJH 图片文件夹：原来每跑一次进一张
+        flow.nodes[0].params.set(QStringLiteral("imageFile"), strDir);                  // 20261102 ZJH 指着目录
+        flow.edges << qv::FlowEdge{kSrc, kJudge};                                       // 20261102 ZJH 图像源 → 判定
+    }), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261102 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());       // 20261102 ZJH 顶栏（试跑一帧、提示）
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());      // 20261102 ZJH 预览条（调机图那一排）
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                    // 20261102 ZJH 本地试跑的执行器
+    expect(pBar && pStrip && pRunner, "tool bar, preview strip and runner found");
+    if (!pBar || !pStrip || !pRunner) return 1;                            // 20261102 ZJH 缺一样就测不下去
+    AppSettings::setAutoRunOnChange(false);   // 20261102 ZJH 改参不自动重跑：试跑只由场景与被测代码发起
+    QStringList lstSources;                   // 20261102 ZJH 每次试跑的来源文件（按回来的先后）
+    QList<int> lstPixels;                     // 20261102 ZJH 每次试跑图像源输出图左上角的灰度
+    // 20261102 ZJH 编辑器先连的，先收到；这里只记下来源与像素
+    QObject::connect(pRunner, &LocalFlowRunner::finished, pEd, [&lstSources, &lstPixels](const quartz::ui::LocalRunResult& r) {
+        lstSources << QFileInfo(r.strSourceFile).fileName();                       // 20261102 ZJH 来源文件名
+        const HalconCpp::HImage img = r.images.value(QStringLiteral("图像源.image"));   // 20261102 ZJH 图像源这一轮写出的图
+        lstPixels << (img.IsInitialized() ? static_cast<int>(img.GetGrayval(0, 0)[0].D()) : -1);   // 20261102 ZJH 左上角灰度（没图记 −1）
+    });
+    const auto fnWaitRuns = [&lstSources](int nWant) {   // 20261102 ZJH 等试跑回来到第 nWant 次（最多 20 s）
+        for (int i = 0; i < 400 && lstSources.size() < nWant; ++i) pump(50);   // 20261102 ZJH 推事件循环
+        pump(150);                                                             // 20261102 ZJH 让回来之后的界面跟上
+        return lstSources.size() >= nWant;                                     // 20261102 ZJH 到了没有
+    };
+    const auto fnBtn = [pStrip](const char* szName) { return pStrip->findChild<QToolButton*>(QString::fromLatin1(szName)); };   // 20261102 ZJH 按名字找按钮
+    QToolButton* pNext = fnBtn("setupNext");       // 20261102 ZJH 「下一张 ›」
+    QToolButton* pLatest = fnBtn("setupLatest");   // 20261102 ZJH 「用最新一帧」
+    expect(pNext && pLatest && pStrip->setupBarShown(), "the setup image bar is shown with its buttons");
+    if (!pNext || !pLatest) return 1;              // 20261102 ZJH 没有就测不下去
+    // 20261102 ZJH ① 进工位：芯片就是第一张，能翻
+    expect(pStrip->setupChipText().contains(QStringLiteral("p_01.png")), "on entering the station the setup image is the folder's first picture", pStrip->setupChipText());
+    expect(pNext->isEnabled(), "next is enabled for a picture from a folder");
+    // 20261102 ZJH 点三次「试跑一帧」：三次都在第一张上跑（原来文件夹来源每跑一次进一张）
+    for (int i = 1; i <= 3; ++i) {
+        emit pBar->trialRunClicked();                                         // 20261102 ZJH 与用户点顶栏同一条路
+        expect(fnWaitRuns(i), "a trial run comes back", pBar->hintText());   // 20261102 ZJH 等它回来
+    }
+    expect(lstSources == QStringList(3, QStringLiteral("p_01.png")), "three trial runs all run on the first picture", lstSources.join(QLatin1Char(',')));
+    expect(lstPixels == QList<int>{40, 40, 40}, "three trial runs all see gray 40", QString::number(lstPixels.value(1)) + QLatin1Char(',') + QString::number(lstPixels.value(2)));
+    // 20261102 ZJH 点「下一张 ›」：调机图换成第二张，自动整条跑过
+    pNext->click();                                                           // 20261102 ZJH 与用户点同一条路
+    expect(fnWaitRuns(4), "changing the setup image runs the flow by itself", pBar->hintText());
+    expect(pStrip->setupChipText().contains(QStringLiteral("p_02.png")), "the chip says the second picture", pStrip->setupChipText());
+    expect(lstSources.value(3) == QStringLiteral("p_02.png") && lstPixels.value(3) == 80, "the automatic run went over the second picture", lstSources.value(3));
+    expect(QFileInfo(pRig->liveParam(kSrc, QStringLiteral("setupImage"))) == QFileInfo(strDir + QStringLiteral("/p_02.png")),
+           "the image source's hidden setupImage holds the second picture", pRig->liveParam(kSrc, QStringLiteral("setupImage")));
+    // 20261102 ZJH Ctrl+Z：回到第一张（又跑一遍），参数回到空
+    pEd->undoRedo(true);                                                      // 20261102 ZJH 与快捷键同一条路
+    expect(fnWaitRuns(5), "undo of the image change runs the flow again", pBar->hintText());
+    expect(pStrip->setupChipText().contains(QStringLiteral("p_01.png")), "after undo the chip is the first picture again", pStrip->setupChipText());
+    expect(lstSources.value(4) == QStringLiteral("p_01.png") && lstPixels.value(4) == 40, "the run after undo went over the first picture", lstSources.value(4));
+    expect(pRig->liveParam(kSrc, QStringLiteral("setupImage")).isEmpty(), "after undo the hidden parameter is back to empty", pRig->liveParam(kSrc, QStringLiteral("setupImage")));
+    // 20261102 ZJH ② 产线记录流来一条别的帧（灰 250、相机 CamX）：调机图不变，再试跑仍在第一张上
+    auto pOther = std::make_shared<quartz::abi::Frame>();   // 20261102 ZJH 别的帧
+    pOther->hoImage.GenImageConst("byte", 64, 48);          // 20261102 ZJH 64×48
+    pOther->hoImage = pOther->hoImage.ScaleImage(0.0, 250.0);   // 20261102 ZJH 灰 250
+    pOther->strCamera = QStringLiteral("CamX");             // 20261102 ZJH 相机名
+    pOther->nTsUs = 99;                                     // 20261102 ZJH 采集时刻
+    quartz::ui::RecordView rv;                              // 20261102 ZJH 一条产线记录
+    rv.strStation = QString::fromLatin1(kSt);               // 20261102 ZJH 本工位
+    rv.nRunSeq = 1;                                         // 20261102 ZJH 第 1 轮
+    rv.bOk = true;                                          // 20261102 ZJH OK
+    rv.bHasFrame = true;                                    // 20261102 ZJH 带帧
+    rv.pFrame = pOther;                                     // 20261102 ZJH 那一帧
+    rv.pDisplay = std::make_shared<qv::DisplayPack>();      // 20261102 ZJH 空显示包
+    pEd->onFlushed(QString::fromLatin1(kSt), rv, quartz::ui::StationCounters());   // 20261102 ZJH 记录流来一条
+    pump(100);                                              // 20261102 ZJH 界面跟上
+    expect(pStrip->setupChipText().contains(QStringLiteral("p_01.png")), "a production record does not change the setup image", pStrip->setupChipText());
+    emit pBar->trialRunClicked();                           // 20261102 ZJH 再试跑
+    expect(fnWaitRuns(6), "the trial run after the record comes back", pBar->hintText());
+    expect(lstSources.value(5) == QStringLiteral("p_01.png") && lstPixels.value(5) == 40, "the trial after a record still runs on the setup image", lstSources.value(5));
+    // 20261102 ZJH ③ 换到第二张，重新进工位（换型重载）：芯片仍是第二张（记进了配方）
+    pNext->click();                                         // 20261102 ZJH 下一张
+    expect(fnWaitRuns(7), "the second change runs", pBar->hintText());
+    pEd->reloadStationForNewSolution(QString::fromLatin1(kSt));   // 20261102 ZJH 本次调机里钉的作废，按方案里记下的重定
+    pump(150);                                              // 20261102 ZJH 界面跟上
+    expect(pStrip->setupChipText().contains(QStringLiteral("p_02.png")), "after reloading the station the setup image is still the stored second picture", pStrip->setupChipText());
+    emit pBar->trialRunClicked();                           // 20261102 ZJH 试跑
+    expect(fnWaitRuns(8), "the trial after reloading comes back", pBar->hintText());
+    expect(lstSources.value(7) == QStringLiteral("p_02.png") && lstPixels.value(7) == 80, "the trial after reloading runs on the stored picture", lstSources.value(7));
+    // 20261102 ZJH ④ 「用最新一帧」：记录流来过 CamX 那一帧——钉成调机图、存成配方资产、参数是 assets/…
+    expect(pLatest->isEnabled(), "use latest frame is enabled once a frame came in", pLatest->toolTip());
+    pLatest->click();                                       // 20261102 ZJH 与用户点同一条路
+    expect(fnWaitRuns(9), "pinning the latest frame runs the flow", pBar->hintText());
+    const QString strVal = pRig->liveParam(kSrc, QStringLiteral("setupImage"));   // 20261102 ZJH 写进参数的值
+    expect(strVal.startsWith(QStringLiteral("assets/")), "the parameter is a recipe asset path", strVal);
+    const QString strAsset = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strVal;   // 20261102 ZJH 盘上的资产
+    expect(QFile::exists(strAsset) && QFileInfo(strAsset).absoluteFilePath().startsWith(QFileInfo(strRoot).absoluteFilePath(), Qt::CaseInsensitive),
+           "the asset file is written under the temporary root's recipes", strAsset);
+    expect(pStrip->setupChipText().contains(QStringLiteral("CamX")), "the chip names the camera", pStrip->setupChipText());
+    expect(lstPixels.value(8) == 250, "the run went over the pinned frame", QString::number(lstPixels.value(8)));
+    // 20261102 ZJH ⑤ 模板页那两条钩子（组合根接的就是这两个方法）：「当前帧」= 调机图（来源 Pinned、说法照芯片）；
+    // 页上翻图换的是这个工位的调机图（别的工位拒、说原因）
+    const quartz::ui::SetupImage si = pEd->setupImageFor(QString::fromLatin1(kSt));   // 20261102 ZJH 模板页「当前帧」
+    expect(si.eOrigin == quartz::ui::SetupImageOrigin::Pinned && si.pFrame && si.strLabel.contains(QStringLiteral("CamX")),
+           "the template page's current image is the station's setup image", si.strLabel);
+    QString strWhy;   // 20261102 ZJH 拒的原因
+    expect(!pEd->pinSetupImageFile(QStringLiteral("别的工位"), strDir + QStringLiteral("/p_03.png"), &strWhy) && strWhy.contains(QStringLiteral("编辑器此刻在")),
+           "pinning for a station the editor is not on is refused with a reason", strWhy);
+    expect(pEd->pinSetupImageFile(QString::fromLatin1(kSt), strDir + QStringLiteral("/p_03.png"), &strWhy), "the template page pins the third picture", strWhy);
+    expect(fnWaitRuns(10), "pinning from the template page runs the flow", pBar->hintText());
+    expect(lstSources.value(9) == QStringLiteral("p_03.png") && lstPixels.value(9) == 120, "the run went over the picture pinned from the template page", lstSources.value(9));
+    expect(pStrip->setupChipText().contains(QStringLiteral("p_03.png")), "the editor's chip follows the template page", pStrip->setupChipText());
+    return g_nFails == 0 ? 0 : 1;   // 20261102 ZJH 子进程按它退出（expect 只计数）
+}
+
+// ============================================================================
 // 20261101 ZJH P1-4 场景 hintwrap（用户 11-01：顶栏提示被截断，只看得到半句）：编辑器顶栏放不下的提示换行显示（最多两行、全文），
 // 两行还放不下才在第二行末尾省略、悬停看全文；短的照旧一行
 // ============================================================================
@@ -5338,6 +5468,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("enumdrop")) nRc = scenarioEnumDrop(strRoot);           // 20261102 ZJH P4-3 下拉页签：不多于 8 项摆下拉按钮
     else if (strScenario == QStringLiteral("pathfolder")) nRc = scenarioPathFolder(strRoot);       // 20261102 ZJH P4-4 图片文件夹来源选目录
     else if (strScenario == QStringLiteral("libdblclick")) nRc = scenarioLibDblClick(strRoot);     // 20261102 ZJH P4-8 工具库真双击插入
+    else if (strScenario == QStringLiteral("pinsetup")) nRc = scenarioPinSetup(strRoot);           // 20261102 ZJH 钉图 P1 调机图钉住、试跑不换图、记进配方
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -5669,6 +5800,15 @@ TEST_CASE("P4-4 path tab: with the image source set to a folder the image path t
     INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261102 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS pathfolder")));   // 20261102 ZJH 结论行
+}
+
+// 20261102 ZJH 钉图 P1（用户 11-02「一运行图像就变了，模板之所以叫模板就是在固定的一张图上做所有工具」）
+TEST_CASE("pin P1 setup image: a folder source's trial runs stay on the pinned picture, next changes it and runs, undo goes back, a production record does not change it, it is stored in the recipe, use latest frame pins a camera frame as a recipe asset") {
+    QString strOut;   // 20261102 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("pinsetup"), &strOut);   // 20261102 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261102 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS pinsetup")));   // 20261102 ZJH 结论行
 }
 
 // 20261102 ZJH P4-8（用户 11-01 现场走查待复核）：选中一个节点后在工具库里真双击「卡尺」，流程多一个卡尺、接在选中的下面

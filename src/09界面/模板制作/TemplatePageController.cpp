@@ -364,11 +364,28 @@ bool TemplatePageController::openImageFile() {
     const QString strPick = m_hooks.fnPickImageFile(strStart);  // 20261101 ZJH 弹框（用例注入不弹）
     if (strPick.isEmpty()) return false;                        // 20261101 ZJH 取消：图不变
     if (!current()) return false;                               // 20261101 ZJH 框开着期间选中没了（换方案 / 重列）：不换
-    m_strLocalFile = QFileInfo(strPick).absoluteFilePath();     // 20261101 ZJH 记下选的那张（绝对路径）
-    m_eSource = TplImageSource::LocalFile;                      // 20261101 ZJH 来源换成本地文件
-    loadImage();                                                // 20261101 ZJH 读图并评估
-    emit changed();                                             // 20261101 ZJH 通知页面刷新（来源下拉、翻图按钮）
+    showPickedFile(strStation, QFileInfo(strPick).absoluteFilePath());   // 20261102 ZJH 钉图 P1：接了钩子换工位调机图，否则按本地文件看
     return m_hoImage.IsInitialized();                           // 20261101 ZJH 读到了才算成
+}
+
+// 20261102 ZJH 钉图 P1：页上选到 / 翻到的一张盘上的图怎么摆——工位的调机图跟着换（同一张图贯穿），换不了才只在页上看
+void TemplatePageController::showPickedFile(const QString& strStation, const QString& strFile) {
+    QString strWhy;   // 20261102 ZJH 钩子拒的原因
+    // 20261102 ZJH 接了钉图钩子：换工位的调机图（编辑器写进配方、在新图上跑一遍），换成了就按「当前帧」= 调机图重取
+    if (m_hooks.fnPinSetupImage && !m_bCurrentFrameOnly) {
+        if (m_hooks.fnPinSetupImage(strStation, strFile, &strWhy)) {   // 20261102 ZJH 换成了
+            m_eSource = TplImageSource::Current;                       // 20261102 ZJH 看工位的调机图
+            loadImage();                                               // 20261102 ZJH 重取并评估
+            emit changed();                                            // 20261102 ZJH 通知页面刷新（来源下拉、翻图按钮）
+            return;                                                    // 20261102 ZJH 到此为止
+        }
+        // 20261102 ZJH 被拒：调机图不动，下面退回只在页上看这张；警示级说原因
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "调机图没换（%1）：这张只在模板页上看").arg(strWhy), 2);
+    }
+    m_strLocalFile = strFile;                  // 20261101 ZJH 记下这张（绝对路径）
+    m_eSource = TplImageSource::LocalFile;     // 20261101 ZJH 来源换成本地文件
+    loadImage();                               // 20261101 ZJH 读图并评估
+    emit changed();                            // 20261101 ZJH 通知页面刷新（来源下拉、翻图按钮）
 }
 
 // 20261101 ZJH P1-2：能不能翻图——图来自某个文件（本地文件 / 当前帧读的图像源自己的图），且不在现场改模板
@@ -380,25 +397,13 @@ bool TemplatePageController::canStepImage() const {
 // 20261101 ZJH P1-2：同一目录里按图像源工具的排序前后翻、到头循环；翻到的按本地文件看
 bool TemplatePageController::stepImage(int nDelta) {
     if (!canStepImage() || nDelta == 0) return false;   // 20261101 ZJH 翻不了或没说往哪翻
-    const QStringList lst = sourceFolderImages(QFileInfo(m_strBrowseFile).absolutePath());   // 20261101 ZJH 同目录的图（名字序）
-    if (lst.isEmpty()) return false;                    // 20261101 ZJH 目录没了：翻不了
-    const qsizetype nCount = lst.size();                // 20261101 ZJH 张数
-    qsizetype nAt = -1;                                 // 20261101 ZJH 眼前这张在第几（找不到 = −1）
-    // 20261101 ZJH 按文件比（QFileInfo 的相等在 Windows 上不分大小写）
-    for (qsizetype i = 0; i < nCount; ++i) {
-        if (QFileInfo(lst.at(i)) == QFileInfo(m_strBrowseFile)) { nAt = i; break; }   // 20261101 ZJH 找到就停
-    }
-    qsizetype nNext = 0;   // 20261101 ZJH 翻到第几
-    if (nAt < 0) {         // 20261101 ZJH 眼前这张不在表里（扩展名不认 / 被删了）：往后翻从头、往前翻从尾
-        nNext = nDelta > 0 ? 0 : nCount - 1;
-    } else {               // 20261101 ZJH 在表里：前后挪，到头循环（取模结果归到非负）
-        nNext = ((nAt + nDelta) % nCount + nCount) % nCount;
-    }
-    m_strLocalFile = lst.at(nNext);            // 20261101 ZJH 翻到的那张
-    m_eSource = TplImageSource::LocalFile;     // 20261101 ZJH 按本地文件看
-    loadImage();                               // 20261101 ZJH 读图并评估
-    emit changed();                            // 20261101 ZJH 通知页面刷新
-    return true;                               // 20261101 ZJH 翻了
+    const TemplateEntry* pE = current();                // 20261102 ZJH 选中的条目（钉调机图要工位名）
+    if (!pE) return false;                              // 20261102 ZJH 没选中：翻不了
+    // 20261102 ZJH 钉图 P1：同目录前后翻、到头循环（与编辑器换图按钮同一处 steppedImageFile）
+    const QString strNext = steppedImageFile(m_strBrowseFile, nDelta);
+    if (strNext.isEmpty()) return false;                // 20261101 ZJH 目录没了：翻不了
+    showPickedFile(pE->strStation, strNext);            // 20261102 ZJH 钉图 P1：接了钩子换工位调机图，否则按本地文件看
+    return true;                                        // 20261101 ZJH 翻了
 }
 
 // 20261031 ZJH 按图像来源取图：训练图、当前帧或最近一张 NG 图，取到后用线上版本评估
@@ -435,7 +440,13 @@ void TemplatePageController::loadImage() {
         else if (m_hooks.fnCurrentFrame) si.pFrame = m_hooks.fnCurrentFrame(pE->strStation);    // 20261031 ZJH 老钩子：只有帧
         if (si.pFrame && si.pFrame->hoImage.IsInitialized()) {  // 20261031 ZJH 有帧且有图
             m_hoImage = si.pFrame->hoImage.CopyImage();   // 20261011 ZJH 深拷贝：相机帧的像素在池块上，不能跨帧持有
-            if (si.eOrigin == SetupImageOrigin::SourceFile) {   // 20261101 ZJH 读的是图像源自己的图：图名写进来源说明、能翻
+            if (si.eOrigin == SetupImageOrigin::Pinned) {        // 20261102 ZJH 钉图 P1：工位的调机图（编辑器钉的）
+                m_strBrowseFile = si.strFile;                    // 20261102 ZJH 来自盘上哪张（相机帧没存成文件时为空：不能翻）
+                if (!si.bConverted) m_strImageFile = si.strFile;   // 20261102 ZJH 像素与文件一致才当来源文件（训练时 png 直接拷）
+                // 20261102 ZJH 说法照编辑器调机图芯片那句；没给就按文件名说
+                m_strImageLabel = !si.strLabel.isEmpty() ? si.strLabel
+                                                         : QCoreApplication::translate("quartz::ui::TemplatePageController", "调机图 %1").arg(QFileInfo(si.strFile).fileName());
+            } else if (si.eOrigin == SetupImageOrigin::SourceFile) {   // 20261101 ZJH 读的是图像源自己的图：图名写进来源说明、能翻
                 m_strBrowseFile = si.strFile;                   // 20261101 ZJH 记下是哪张（翻图用）
                 if (!si.bConverted) m_strImageFile = si.strFile;   // 20261101 ZJH 像素与文件一致才当来源文件（训练时 png 直接拷）
                 // 20261101 ZJH 说是图像源的哪张图
@@ -446,6 +457,8 @@ void TemplatePageController::loadImage() {
             }
         } else if (m_bCurrentFrameOnly) {   // 20261101 ZJH 现场改模板（只用当前帧、不能从文件打开）：说等产线拍
             m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "没有图：启动产线拍到一帧再改");
+        } else if (!si.strLabel.isEmpty()) {     // 20261102 ZJH 钉图 P1：编辑器说了这个工位为什么没有调机图（芯片上那句）：照说
+            m_strImageLabel = si.strLabel;
         } else if (!si.strProblem.isEmpty()) {   // 20261101 ZJH 图像源读盘却读不出：说原因与别的取图办法
             // 20261101 ZJH 带上读不出的原因
             m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "没有图：图像源的图片读不出（%1）；也可以「从文件打开…」").arg(si.strProblem);

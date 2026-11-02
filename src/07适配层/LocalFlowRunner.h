@@ -51,6 +51,15 @@ struct LocalRunRequest {
     // 20260928 ZJH ⑤b P4（R14）：单跑的目标在逐个检测区里时只跑第几个（0 起，节点设置窗口「看 #3」时的改参自动单跑）；-1 = 全部。
     // 引擎是否真这么跑了看结果里的 report.nOnlyInstance（单跑被退化成运行到此、个数越界时都不生效）
     int           nOnlyInstance = -1;
+    // 20261102 ZJH 钉图 P1（用户 11-02「模板之所以叫模板就是在固定的一张图上做所有工具」）：真且 pFrame 有像素时，这一轮里
+    // 文件 / 文件夹来源的图像源一律吃钉住的帧——只在请求拷贝里把它们改成相机来源、相机名给空（= 主帧，同 showCalipers 注入的手法），
+    // 不从盘上读、文件夹不前进；方案与产线一个字都不动。相机来源的图像源照旧吃 pFrame。「转灰度」照节点参数在流程里做（钉的是原图）
+    bool          bPinFrame = false;
+    // 20261102 ZJH 钉图 P1：流程里不止一个文件来源图像源时各钉各的——节点名 → 这个节点钉住的帧（不在表里的吃 pFrame）。只在 bPinFrame 时看
+    QHash<QString, abi::FramePtr> mapPinFrames;
+    // 20261102 ZJH 钉图 P1：钉图这一轮第一个图像源的「来源文件」（编辑器按调机图给的绝对路径；内存里的相机帧为空）。
+    // 钉图时图像源按相机来源跑、表里的 sourceFile 是空串，结果的 strSourceFile 改照它填（「当前图加为」记来源要用）
+    QString       strPinSourceFile;
 };
 
 // 20260908 ZJH 一次本地试跑的输出：report/view 与工位线程 RunRecord 同一套口径（RecordView 见 07适配层/RecordView.h）。
@@ -62,7 +71,7 @@ struct LocalRunResult {
     vision::RunReport report;       // 20261031 ZJH 引擎的运行报告
     RecordView        view;         // 20261031 ZJH 打包好的显示视图，判定看它的 bOk
     qint64            nTotalUs = 0;  // 20261031 ZJH 这一轮引擎总耗时（微秒）
-    QString           strSourceFile;  // 20261031 ZJH 第一个图像源这一轮读的文件（相机来源为空）
+    QString           strSourceFile;  // 20261031 ZJH 第一个图像源这一轮读的文件（相机来源为空）；20261102 ZJH 钉图时 = 请求的 strPinSourceFile
     // 20260915 ZJH U-06 调参辅助：这一轮结果表里的**全部标量**（键 = 节点.字段，值 = QVariantList），如卡尺的
     // profile / edgePos / edgeAmp。RecordView 只带检查项（标量），曲线这种数组进不了它；本地试跑是给人看的，
     // 把标量表整份拷过来代价可忽略（图像不拷——那些仍只在 view.pFrame 里）

@@ -29,6 +29,8 @@ public:
     int     frameIndex() const { return m_nFrameIndex; }
     // 20261026 ZJH P2-c1（裁定 P2c-4）：多相机工位里这个图像源读哪台相机的帧；空 = 主帧（工位第一台）
     QString camera() const { return m_strCamera; }
+    // 20261102 ZJH 钉图 P1：调机图（编辑器调机时钉住的那张图的路径；空 = 没钉过）。只存值：算子跑图不读它，产线也不读
+    QString setupImage() const { return m_strSetupImage; }
 private:
     bool    m_bToGray = true;  // 20261031 ZJH 转灰度开关，缺省开
     Source  m_source = Source::Camera;  // 20261031 ZJH 来源，缺省相机采集
@@ -36,5 +38,6 @@ private:
     double  m_dFps = 10.0;       // 20261031 ZJH 文件 / 文件夹来源的出帧频率，缺省 10
     int     m_nFrameIndex = 0;   // 20260929 ZJH M9 C6c
     QString m_strCamera;         // 20261026 ZJH P2-c1：读哪台相机（空 = 主帧）
+    QString m_strSetupImage;     // 20261102 ZJH 钉图 P1：调机图路径（绝对路径或 assets/… 相对路径；空 = 没钉过）
 };
 }

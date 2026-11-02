@@ -7004,6 +7004,14 @@
             <translation>Code region</translation>
         </message>
         <message>
+            <source>调机图</source>
+            <translation>Setup image</translation>
+        </message>
+        <message>
+            <source>调机时钉住的那张图：编辑器的换图按钮写，产线运行不读。盘上的图存绝对路径，相机帧存成配方资产 assets/…</source>
+            <translation>The image pinned for setup: written by the editor's image buttons, never read by production. A picture on disk is stored as an absolute path, a camera frame as a recipe asset assets/...</translation>
+        </message>
+        <message>
             <source>调试</source>
             <translation>Debug</translation>
         </message>

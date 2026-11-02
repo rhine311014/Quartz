@@ -31,6 +31,48 @@ QString frameIdentity(const abi::Frame* pFrame) {
     return QStringLiteral("%1|%2|%3|%4").arg(pFrame->strCamera, QString::number(pFrame->nFrameId), QString::number(pFrame->nTsUs),
                                              QString::number(pFrame->nPartNo));
 }
+
+// 20261102 ZJH 钉图 P1：多个文件来源图像源各钉各的时，给各自那张帧打的相机名（挂进主帧的同组帧里，图像源按「相机」参数挑中它）。
+// 带 '@' 与 '/'：现场相机名不会这么起，撞不上真相机；做成函数不做全局字符串（工作线程收尾时不碰静态析构）
+QString pinCameraTag(const QString& strNode) {
+    return QStringLiteral("@pin/") + strNode;   // 20261102 ZJH 按节点名，各不相同
+}
+
+// 20261102 ZJH 钉图 P1：这一轮真要跑的流程与帧。请求带 bPinFrame 且主帧有像素时，只在拷贝里把文件 / 文件夹来源的图像源改成相机来源
+// （相机名空 = 主帧；表里另有自己那张的挂成打了标签的同组帧、相机名指过去；帧序号归 0），不碰方案，交回真。
+// 不钉图时交回假、*pFlow / *pFrame 不动（调用方照旧用请求里的那两样，不白拷一份流程）
+bool pinFlowAndFrame(const LocalRunRequest& req, vision::Flow* pFlow, abi::FramePtr* pFrame) {
+    // 20261102 ZJH 没要钉、或钉的帧没像素（试跑的占位帧）：照旧，文件来源自己读盘
+    if (!req.bPinFrame || !req.pFrame || !req.pFrame->hoImage.IsInitialized()) return false;
+    *pFlow = req.flow;     // 20261102 ZJH 在拷贝上改
+    *pFrame = req.pFrame;  // 20261102 ZJH 缺省：主帧原样
+    std::vector<std::shared_ptr<const abi::Frame>> vecTagged;   // 20261102 ZJH 各钉各的那几张（打好标签）
+    // 20261102 ZJH 逐个图像源节点改来源
+    for (vision::FlowNode& n : pFlow->nodes) {
+        if (n.strType != QLatin1String("ImageSource")) continue;                       // 20261102 ZJH 只改图像源
+        const QString strSrc = n.params.value(QStringLiteral("source")).toString();    // 20261102 ZJH 它的来源键
+        if (strSrc != QLatin1String("file") && strSrc != QLatin1String("folder")) continue;   // 20261102 ZJH 相机来源：照旧吃主帧，不改
+        n.params.set(QStringLiteral("source"), QStringLiteral("camera"));   // 20261102 ZJH 改成吃帧（不读盘、文件夹不前进）
+        n.params.set(QStringLiteral("frameIndex"), 0);                      // 20261102 ZJH 单帧：帧序号归 0（文件来源下这个键藏着，值可能是别的）
+        const abi::FramePtr pOwn = req.mapPinFrames.value(n.strName);      // 20261102 ZJH 这个节点自己钉的那张（没有 = 空）
+        // 20261102 ZJH 有自己那张、有像素、又不是主帧：打标签挂成同组帧，相机名指向它
+        if (pOwn && pOwn->hoImage.IsInitialized() && pOwn != req.pFrame) {
+            const QString strTag = pinCameraTag(n.strName);       // 20261102 ZJH 这一张的标签（按节点名，各不相同）
+            auto pTagged = std::make_shared<abi::Frame>(*pOwn);    // 20261102 ZJH 拷一份帧（句柄引用计数，不拷像素；带着保活）
+            pTagged->strCamera = strTag;                           // 20261102 ZJH 打标签
+            pTagged->vecPeers.clear();                             // 20261102 ZJH 同组帧不嵌套
+            vecTagged.push_back(pTagged);                          // 20261102 ZJH 收下
+            n.params.set(QStringLiteral("camera"), strTag);        // 20261102 ZJH 图像源读这一张
+        } else {                                                   // 20261102 ZJH 不在表里：吃主帧
+            n.params.set(QStringLiteral("camera"), QString());     // 20261102 ZJH 空 = 主帧（abi::frameOfCamera 的约定）
+        }
+    }
+    if (vecTagged.empty()) return true;                            // 20261102 ZJH 都吃主帧：帧原样（多数情形，帧身份也原样）
+    auto pMain = std::make_shared<abi::Frame>(*req.pFrame);        // 20261102 ZJH 主帧拷一份（元数据与保活原样）
+    for (const auto& pTagged : vecTagged) pMain->vecPeers.push_back(pTagged);   // 20261102 ZJH 挂上各钉各的那几张
+    *pFrame = pMain;                                               // 20261102 ZJH 引擎吃这一份
+    return true;                                                   // 20261102 ZJH 钉了
+}
 }   // namespace
 
 // 20260908 ZJH 工作对象：moveToThread 到 LocalFlowRunner::m_pThread，FlowInstance 缓存（拓扑键/运行序号一起）
@@ -266,8 +308,14 @@ LocalRunResult LocalFlowRunner::runSync(const LocalRunRequest& req) {
 // 20261031 ZJH 真正干活：帧规则、实例缓存、单跑判定、跑引擎、打包显示、源图回填、收图
 LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     LocalRunResult res;  // 20261031 ZJH 要交回的结果
+    // 20261102 ZJH 钉图 P1：钉图时下面一律跑改过来源的那份拷贝、喂（可能挂了各钉各的同组帧的）那一帧；不钉图时就是请求里的原样
+    vision::Flow  flowPinned;    // 20261102 ZJH 钉图时的流程拷贝
+    abi::FramePtr pFramePinned;  // 20261102 ZJH 钉图时引擎吃的帧
+    const bool bPinned = pinFlowAndFrame(req, &flowPinned, &pFramePinned);   // 20261102 ZJH 这一轮钉没钉
+    const vision::Flow& flowRun = bPinned ? flowPinned : req.flow;           // 20261102 ZJH 真要跑的流程
+    const abi::FramePtr& pRunFrame = bPinned ? pFramePinned : req.pFrame;    // 20261102 ZJH 真要喂的帧
     // 20260908 ZJH 帧规则最先查：相机来源没帧是「参数/环境没配对」，不该走到 instantiate/run 才暴露
-    const QString strNeedFrame = LocalFlowRunner::cameraSourceNodeWithoutFrame(req.flow, req.pFrame != nullptr);
+    const QString strNeedFrame = LocalFlowRunner::cameraSourceNodeWithoutFrame(flowRun, pRunFrame != nullptr);
     if (!strNeedFrame.isEmpty()) {  // 20261031 ZJH 有相机来源节点却没帧
         // 20261031 ZJH 报哪个节点需要一帧、该怎么办
         res.strError = tr("节点「%1」是相机来源，需要一帧：先让产线跑起来，或把图像来源改成单张图片/图片文件夹").arg(strNeedFrame);
@@ -275,13 +323,13 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     }
     // 20260908 ZJH 实例缓存：拓扑键没变就复用旧实例只 applyParams（便宜）；变了整份重建（instantiate 可能很贵，
     // 比如形状匹配要重新训练模板）
-    const QString strKey = LocalFlowRunner::topologyKey(req.flow);
+    const QString strKey = LocalFlowRunner::topologyKey(flowRun);   // 20261102 ZJH 钉图只改参数，拓扑键与不钉时相同
     QString strErr;  // 20261031 ZJH 建实例或应用参数失败的原因
     // 20261031 ZJH 没有缓存实例或拓扑变了：整份重建
     if (!m_pInst || strKey != m_strInstKey) {
         auto pInst = std::make_unique<vision::FlowInstance>();  // 20261031 ZJH 新实例
         // 20261031 ZJH 按草稿流程建实例，失败就交回原因
-        if (!vision::FlowEngine::instantiate(req.flow, m_registry, *pInst, &strErr)) {
+        if (!vision::FlowEngine::instantiate(flowRun, m_registry, *pInst, &strErr)) {
             res.strError = strErr;  // 20261031 ZJH 交回实例化失败的原因
             m_pInst.reset();       // 20260908 ZJH 实例化失败：缓存清空而不是留半成品，下一轮强制重建，不会拿着坏实例硬跑
             m_strInstKey.clear();  // 20261031 ZJH 拓扑键也清掉
@@ -292,7 +340,7 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     } else {  // 20261031 ZJH 拓扑没变：只热更新参数
         // 20260908 ZJH 拓扑不变：把 flow 里每个节点当前的参数值集热更新进已有实例（属性面板可能在两次试跑之间
         // 改过参数；即使没改，applyParams 重放一遍也是幂等的，代价可忽略）
-        for (const vision::FlowNode& n : req.flow.nodes) {
+        for (const vision::FlowNode& n : flowRun.nodes) {   // 20261102 ZJH 钉图时图像源换成吃帧的参数（来源变了它自己作废读盘缓存）
             // 20261031 ZJH 热更新这个节点的参数，失败交回原因
             if (!vision::FlowEngine::applyParams(*m_pInst, n.strName, n.params, &strErr)) {
                 res.strError = tr("节点 %1 参数应用失败：%2").arg(n.strName, strErr);  // 20261031 ZJH 点名哪个节点、什么原因
@@ -345,7 +393,7 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     abi::RunContext  rc;  // 20261031 ZJH 这一轮的运行上下文
     // 20260908 ZJH 文件/文件夹来源不看帧——rc.frame 只当这一轮的节拍（ImageSourceTool::run 里 source!=camera 时
     // 根本不读 pFrame->hoImage）；没有外部帧时给个空白 Frame 占位，避免下游任何访问 rc.frame 的代码碰空指针
-    rc.frame = req.pFrame ? req.pFrame : std::make_shared<abi::Frame>();
+    rc.frame = pRunFrame ? pRunFrame : std::make_shared<abi::Frame>();   // 20261102 ZJH 钉图 P1：钉图时是（可能挂了各钉各的同组帧的）钉住那一帧
     // 20260929 ZJH ③ 修复（SEND-PARTNO）：这一轮可能真发时，引擎看到的帧件号清零——试跑用的是预览帧，件号是别人的（文件回放工位
     // 带着最后一个回放计数），发送结果的 {partNo} 展开后真发出去就是一个冒名的产线件号。只换引擎用的那份（拷贝带着 pKeepAlive），
     // 结果里的显示帧与单跑表身份仍按请求帧；只拦截时照旧（给人看这一帧产线会发什么）
@@ -430,7 +478,8 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
     m_strStampedIdentity.clear();   // 20261101 ZJH P1-1 后续：这一轮还没盖时刻（流程里没有图像源时就一直不盖）
     m_strStampedFrom.clear();       // 20261101 ZJH 同上
     // 20261031 ZJH 找第一个图像源节点
-    for (const vision::FlowNode& n : req.flow.nodes) {
+    // 20261102 ZJH 钉图 P1：按真跑的那份流程看来源——钉图时文件来源已改成吃帧，不算「现从盘上读」，不盖时刻（帧身份不变，单跑认得）
+    for (const vision::FlowNode& n : flowRun.nodes) {
         if (n.strType != QStringLiteral("ImageSource")) continue;  // 20261031 ZJH 不是图像源：跳过
         const QString strImgKey = abi::ResultTable::keyOf(n.strName, QStringLiteral("image"));  // 20261031 ZJH 它的输出图键
         // 20261031 ZJH 表里有图就回填进显示帧
@@ -449,6 +498,8 @@ LocalRunResult LocalFlowRunnerWorker::runImpl(const LocalRunRequest& req) {
         if (table.hasScalar(strSrcKey) && !table.scalar(strSrcKey).isEmpty()) res.strSourceFile = table.scalar(strSrcKey).first().toString();
         break;   // 20260908 ZJH 只认第一个 ImageSource 节点：多头节点的流程不在 S1 范围内
     }
+    // 20261102 ZJH 钉图 P1：钉图时图像源按相机来源跑、表里的 sourceFile 是空串——来源文件照编辑器按调机图给的填（「当前图加为」记来源）
+    if (bPinned) res.strSourceFile = req.strPinSourceFile;
     abi::FramePtr pFrameOut;                        // 20261031 ZJH 最终交给界面的显示帧
     if (bImg) pFrameOut = pFrameLocal;              // 回填成功：界面看到的就是算子看到的那张文件图
     else if (req.pFrame) pFrameOut = req.pFrame;    // 没回填到（没有 ImageSource 节点，或它这轮没写出 image）但有外部帧：退回原始帧

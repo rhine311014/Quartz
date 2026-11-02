@@ -2,6 +2,12 @@
 
 ## [2026-11-02]
 
+### 10:35 - 钉图 P1：调机图钉住
+- **修改文件**: `src/07适配层/LocalFlowRunner.h/.cpp`（bPinFrame / mapPinFrames / strPinSourceFile）, `src/06检测工具/01图像源/ImageSourceParams.h/.cpp`（隐藏参数 setupImage）, `src/09界面/编辑器/FlowEditController.h/.cpp`（工位调机图、换图四个动作、runLocal 全走调机图）、`PreviewStrip.h/.cpp`（调机图条）、`EditorToolBar.cpp`, `src/09界面/模板制作/SetupImage.h/.cpp`、`TemplatePageController.h/.cpp`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, 用例 `TestLocalFlowRunner`、`TestImageSource`、`TestTemplatePageController`、`TestToolFlowUi`（pinsetup）
+- **修改类型**: 修改
+- **修改内容**: 用户 11-02「一运行图像就变了，模板就是在固定的一张图上做所有工具」。试跑 / 运行到此 / 改参重跑都在工位调机图上跑，文件夹来源不再逐张前进、记录流不换图；只有「上一张 / 下一张 / 从文件打开 / 用最新一帧」才换，换图一步撤销并记进配方（相机帧存成配方资产）；模板页「当前帧」用同一张
+- **关联功能**: 调机、模板制作
+
 ### 04:00 - 现场走查 P4：新建方案与杂项
 - **修改文件**: `src/09界面/系统页/NewSolution.h/.cpp`、`NewSolutionDialog.h/.cpp`（图像来源三选一）, `src/09界面/运行画面/RecipeMenus.h/.cpp`、`TopBar.h/.cpp`（新建方案常露、第 3 级收字）、`RunWindow.h/.cpp`（开线前确认）、`PropertyModel.cpp`, `src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.cpp`（枚举下拉、选目录）, `src/09界面/模板制作/TemplateAccess.h/.cpp`（untrainedTemplateNodes）, `src/09界面/主题/Theme.cpp`, `src/01视觉内核/NodeRefs.h/.cpp`（effectiveParamType）, `cmake/QuartzCameraPlugin.cmake`、`src/03相机/插件/假IO|假相机|假运动/CMakeLists.txt`（测试插件移到 testroot/plugins）, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestRecipeMenus`、`TestNewSolution`、`TestNodeRefs`、`TestTemplateStatus`、`TestIoDevice`、`TestMotionDevice`、`TestPluginCamera`、`TestDeviceMotionHooks`、`TestAsmUi`（fitscreen / untrainedstart）、`TestToolFlowUi`（enumdrop / pathfolder / libdblclick）、`TestUiDesignerUi`（newsol）
 - **修改类型**: 修改
