@@ -49,9 +49,9 @@ QJsonObject partJson(AsmVarsPart ePart, const assembly::AsmVarsData& d) {
     return o;                               // 20261025 ZJH 交回
 }
 
-// 20261025 ZJH 把这一段换成 src（当前品种还是 strProduct 才换）并落盘；拒 / 告警写 *pWhy。
+// 20261025 ZJH 把这一段换成 src（当前品种还是 strOwner 才换）并落盘；拒 / 告警写 *pWhy。
 // 20261026 ZJH 评审 1：pExpect 非空时先核这一段此刻还是 *pExpect——不是（之后试跑 / 生产 / PLC 又改过）就不动、拒
-bool putVarsPart(const AsmRuntimeFn& fnRuntime, const QString& strStation, const QString& strProduct, AsmVarsPart ePart,
+bool putVarsPart(const AsmRuntimeFn& fnRuntime, const QString& strStation, const QString& strOwner, AsmVarsPart ePart,
                  const assembly::AsmVarsData& src, const assembly::AsmVarsData* pExpect, QString* pWhy) {
     const std::shared_ptr<assembly::AsmRuntime> pRt = fnRuntime ? fnRuntime(strStation) : nullptr;   // 20261025 ZJH 此刻的运行时
     if (!pRt) {   // 20261025 ZJH 没装配上：撤不回去
@@ -59,7 +59,7 @@ bool putVarsPart(const AsmRuntimeFn& fnRuntime, const QString& strStation, const
         return false;             // 20261031 ZJH 拒：引擎变量没地方写
     }
     bool bChangedSince = false;   // 20261026 ZJH 评审 1：这一段之后又被改过
-    const bool bSame = pRt->vars().updateForProduct(strProduct, [&](assembly::AsmVarsData& d) {  // 20261031 ZJH 当前品种还是 strProduct 才在锁里改，交回品种对不对得上
+    const bool bSame = pRt->vars().updateForOwner(strOwner, [&](assembly::AsmVarsData& d) {  // 20261031 ZJH 当前品种还是 strOwner 才在锁里改，交回品种对不对得上
         if (pExpect && !sameAsmVarsPart(ePart, d, *pExpect)) {   // 20261026 ZJH 锁里核：此刻不是这一步留下的样子
             bChangedSince = true;          // 20261031 ZJH 记下：之后又被改过
             return;   // 20261026 ZJH 不动
@@ -67,8 +67,8 @@ bool putVarsPart(const AsmRuntimeFn& fnRuntime, const QString& strStation, const
         copyAsmVarsPart(ePart, src, &d);   // 20261025 ZJH 锁里换这一段
     });
     if (!bSame) {   // 20261025 ZJH 品种换了：不往别的品种里写
-        if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::AsmVarsUndo", "装配工位「%1」已换到品种「%2」：「%3」的引擎变量撤不回去（换回那个品种再撤）")  // 20261031 ZJH 原因：品种已换，点名现品种与原品种
-                              .arg(strStation, pRt->vars().product(), strProduct);
+        // 20261102 ZJH 第 2 刀 P2（U1）：品种并进配方——对不上就是换过配方了（运行时是新的一个），说清怎么办
+        if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::AsmVarsUndo", "装配工位「%1」换过配方了：换型之前那份引擎变量撤不回去（切回原来的配方再撤）").arg(strStation);
         return false;      // 20261031 ZJH 拒：不往别的品种里写
     }
     if (bChangedSince) {   // 20261026 ZJH 评审 1：之后又被改过——拒，不拿旧值盖掉后来的
@@ -119,20 +119,20 @@ bool runAsmVarsStep(UndoSession* pSession, const QString& strText, const QString
                     const std::function<bool()>& fnDo) {
     const std::shared_ptr<assembly::AsmRuntime> pRt = (pSession && fnRuntime) ? fnRuntime(strStation) : nullptr;   // 20261025 ZJH 此刻的运行时
     if (!pRt || pSession->stepping()) return fnDo();   // 20261025 ZJH 不登记（没会话 / 没装配上 / 撤 / 重做途中）：只做动作
-    const QString strProduct = pRt->vars().product();            // 20261025 ZJH 动作前的品种
+    const QString strOwner = pRt->vars().owner();            // 20261025 ZJH 动作前的品种（20261102 ZJH 第 2 刀：动作前这份引擎变量的 owner）
     const assembly::AsmVarsData before = pRt->vars().snapshot();   // 20261025 ZJH 动作前
     const bool bOk = fnDo();                                     // 20261025 ZJH 做（运行时自己记审计、落盘）
     const std::shared_ptr<assembly::AsmRuntime> pRtNow = fnRuntime(strStation);   // 20261025 ZJH 做完的运行时（同一个）
-    if (!pRtNow || pRtNow->vars().product() != strProduct) return bOk;   // 20261025 ZJH 期间换了品种：不登记（改前对不上）
+    if (!pRtNow || pRtNow->vars().owner() != strOwner) return bOk;   // 20261025 ZJH 期间换了品种（20261102 ZJH 第 2 刀：换了配方）：不登记（改前对不上）
     const assembly::AsmVarsData after = pRtNow->vars().snapshot();   // 20261025 ZJH 动作后
     if (sameAsmVarsPart(ePart, before, after)) return bOk;       // 20261025 ZJH 这一段没变（没做成 / 本来就是）：不压
     // 20261031 ZJH 压一步不碰方案的撤销：撤销 / 重做各自换回动作前 / 后的那一段
     pSession->recordNeutralAction(strText,
-                                  [fnRuntime, strStation, strProduct, ePart, before, after](QString* pWhy) {
-                                      return putVarsPart(fnRuntime, strStation, strProduct, ePart, before, &after, pWhy);   // 20261025 ZJH 撤销：换回动作之前（20261026 ZJH 此刻得是动作之后）
+                                  [fnRuntime, strStation, strOwner, ePart, before, after](QString* pWhy) {
+                                      return putVarsPart(fnRuntime, strStation, strOwner, ePart, before, &after, pWhy);   // 20261025 ZJH 撤销：换回动作之前（20261026 ZJH 此刻得是动作之后）
                                   },
-                                  [fnRuntime, strStation, strProduct, ePart, before, after](QString* pWhy) {
-                                      return putVarsPart(fnRuntime, strStation, strProduct, ePart, after, &before, pWhy);   // 20261025 ZJH 重做：换回动作之后（20261026 ZJH 此刻得是动作之前）
+                                  [fnRuntime, strStation, strOwner, ePart, before, after](QString* pWhy) {
+                                      return putVarsPart(fnRuntime, strStation, strOwner, ePart, after, &before, pWhy);   // 20261025 ZJH 重做：换回动作之后（20261026 ZJH 此刻得是动作之前）
                                   });
     return bOk;   // 20261025 ZJH 交回动作的结论
 }
@@ -145,7 +145,7 @@ AsmCalibUndoToken beginAsmCalibUndo(const QString& strStation, const AsmRuntimeF
     tok.strStation = strStation;                          // 20261026 ZJH 哪个装配工位
     tok.strFile = pRt->calib().filePath();                // 20261025 ZJH calib.json
     if (!readAll(tok.strFile, &tok.bHadFile, &tok.baFile)) return tok;   // 20261026 ZJH 评审 2：在、却读不开——取不到（不登记，免得撤销写坏）
-    tok.strProduct = pRt->vars().product();               // 20261025 ZJH 那时的品种
+    tok.strOwner = pRt->vars().owner();               // 20261025 ZJH 那时的品种（20261102 ZJH 第 2 刀：那时这份引擎变量的 owner）
     tok.vars = pRt->vars().snapshot();                    // 20261025 ZJH 那时的引擎变量
     tok.bValid = true;                                    // 20261026 ZJH 取到了
     return tok;                                           // 20261026 ZJH 交回
@@ -187,7 +187,7 @@ bool putCalib(const AsmRuntimeFn& fnRuntime, const AsmCalibUndoToken& tok, bool 
     pRt->calib().load(&strWarn);   // 20261025 ZJH 运行时按盘上重读（下一轮就用撤回去的标定）
     QString strVarsWhy;   // 20261025 ZJH 引擎变量换不回的原因
     // 20261031 ZJH 目标 Mark 与 EWMA 跟着标定一并换回（不核此刻值）
-    if (!putVarsPart(fnRuntime, tok.strStation, tok.strProduct, AsmVarsPart::CalibDerived, vars, nullptr, &strVarsWhy) && pWhy) {
+    if (!putVarsPart(fnRuntime, tok.strStation, tok.strOwner, AsmVarsPart::CalibDerived, vars, nullptr, &strVarsWhy) && pWhy) {
         *pWhy = QCoreApplication::translate("quartz::ui::AsmVarsUndo", "标定已换回；%1").arg(strVarsWhy);   // 20261025 ZJH 标定换回了：照样算撤成，告警
     }
     return true;   // 20261025 ZJH 换回了
@@ -201,8 +201,8 @@ bool endAsmCalibUndo(UndoSession* pSession, const AsmCalibUndoToken& tok, const 
     if (!pSession || !tok.bValid || pSession->stepping()) return false;   // 20261025 ZJH 不登记
     const std::shared_ptr<assembly::AsmRuntime> pRt = fnRuntime ? fnRuntime(tok.strStation) : nullptr;   // 20261025 ZJH 此刻的运行时
     if (!pRt) return false;   // 20261025 ZJH 没装配上：不登记
-    if (pRt->vars().product() != tok.strProduct) {   // 20261025 ZJH 期间换了品种：不登记（改前对不上）
-        if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::AsmVarsUndo", "「%1」标定完成，但期间换了品种：这一次不进撤销").arg(tok.strStation);  // 20261031 ZJH 原因：期间换了品种
+    if (pRt->vars().owner() != tok.strOwner) {   // 20261025 ZJH 期间换了品种（20261102 ZJH 第 2 刀：换了配方）：不登记（改前对不上）
+        if (pWhy) *pWhy = QCoreApplication::translate("quartz::ui::AsmVarsUndo", "「%1」标定完成，但期间换了配方：这一次不进撤销").arg(tok.strStation);  // 20261031 ZJH 原因：期间换了品种
         return false;       // 20261031 ZJH 不登记
     }
     bool bHasNow = false;   // 20261025 ZJH 此刻有没有标定文件

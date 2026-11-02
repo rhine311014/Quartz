@@ -641,6 +641,9 @@ private:
     // bThroughFreeze=true（单帧放行、超时回退、切工位/退出单帧后的缓存重放）：解冻 → showRecord → 再冻回去，
     // 因为 HalconView::setFrozen 只翻标志位不重画（该函数注释原文），不先解冻这一条根本画不上去
     void feedTile(const QString& strStation, const RecordView& vIn, bool bThroughFreeze);
+    // 20261102 ZJH 第 2 刀 P3（对照 A8，原型的基准十字）：目标+对象位置的位置工位那一格叠上基准十字（拷一份显示包加三项图元；没有基准原样交回）
+    RecordView withRefOverlay(const RecordView& v);
+    void refreshRefMarks();   // 20261102 ZJH 位置工位 → 基准（与位置名）：至多每 500 ms 按装配状态重取一次
     // 20261026 ZJH P2-e2：按格子规划建网格并记下多相机工位的副格（rebuildForNewSolution 与 refreshGridTiles 共用）
     void applyGridTiles(const QVector<GridTile>& vecTiles);
     // 20261026 ZJH P2-e2b 这一格此刻是哪个工位的画面：合格格 = 这一帧的位置工位（还没来帧 = 键那个）；多相机副格 = 它的工位；其余 = 键
@@ -999,6 +1002,13 @@ private:
     AsmStageBoard* m_pAsmBoard = nullptr;      // 20261010 ZJH 阶段板（只在调机态 + 装配工位时摆，占编辑器图像那一格）
     AsmTracePanel* m_pAsmTrace = nullptr;      // 20261010 ZJH 工步追踪面板（同上，占画布那一格）
     AssemblyHooks m_asmHooks;                  // 20261010 ZJH 组合根注入的钩子
+    // 20261102 ZJH 第 2 刀 P3：一个位置工位那一格要画的基准（评审：原来是 QPair，取值靠 first / second）
+    struct RefMark {
+        assembly::AsmRefPose ref;   // 20261102 ZJH 基准（图像位姿）
+        QString strPosition;        // 20261102 ZJH 位置名（十字旁的字）
+    };
+    QHash<QString, RefMark> m_hashRefMarks;    // 20261102 ZJH 第 2 刀 P3：位置工位 → 它的基准
+    qint64 m_nRefMarksMs = 0;                  // 20261102 ZJH 上次重取基准的时刻（毫秒；0 = 还没取过）
     // 20261011 ZJH Q2a-T8 检查器：装配工位在调机态时加进编辑器右栏的页签容器（addTab 会把它挂到那个容器下面——
     // 编辑器先于本窗口销毁时它会跟着被删），所以用 QPointer，不赌销毁顺序
     QPointer<AsmInspector> m_pAsmInspector;

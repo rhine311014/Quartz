@@ -11,7 +11,6 @@
 #include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-g：paintEmptyState（自绘控件里的空状态）
 
-#include <QComboBox>         // 品种下拉
 #include <QGridLayout>       // 引导量与运动输出两张小表
 #include <QHBoxLayout>
 #include <QHeaderView>       // 两张列表的列宽
@@ -253,13 +252,7 @@ void AsmDashboard::buildUi() {
     m_pShot->setToolTip(tr("最近一次拍照：几个位置、最慢的那个从被戳到帧到主机多久、各位置帧时刻差多少（并行软触发时约一次触发调用；硬触发同步时只剩传输的散布）"));
     m_pShot->setText(asmShotSummary({}));   // 20261031 ZJH 初始写「还没有」
     pBody->addWidget(m_pShot);              // 20261031 ZJH 拍照一行放进整块
-    auto* pProdRow = new QHBoxLayout();     // 20261031 ZJH 品种一行
-    pProdRow->addWidget(new QLabel(tr("品种"), m_pBody));  // 20261031 ZJH 「品种」标签
-    m_pProduct = new QComboBox(m_pBody);                 // 20261031 ZJH 品种下拉
-    m_pProduct->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);   // 20261011 ZJH 长品种名不撑宽
-    m_pProduct->setMinimumContentsLength(6);             // 20261031 ZJH 至少显示 6 个字宽
-    pProdRow->addWidget(m_pProduct, 1);                  // 20261031 ZJH 下拉吃掉剩余宽度
-    pBody->addLayout(pProdRow);  // 20261031 ZJH 品种行放进整块
+    // 20261102 ZJH 第 2 刀 P2（U1：品种并进配方；对照 B4）：品种下拉去掉——它不验权限、不确认、不停线，换了 Mark 却不换基准；换型走顶栏配方
     m_pHint = wrapLabel(m_pBody);                        // 20261031 ZJH 运行段提示（折行）
     pBody->addWidget(m_pHint);   // 20261031 ZJH 提示放进整块
     connect(m_pBtnSingle, &QPushButton::clicked, this, &AsmDashboard::onSingleTrigger);  // 20261031 ZJH 按单次触发
@@ -280,7 +273,6 @@ void AsmDashboard::buildUi() {
     connect(m_pBtnDiag, &QPushButton::clicked, this, [this]() {               // 20261031 ZJH 按精度体检
         if (!m_strStation.isEmpty()) emit precisionRequested(m_strStation);   // 宿主切调机态第四页
     });
-    connect(m_pProduct, qOverload<int>(&QComboBox::activated), this, &AsmDashboard::onProductActivated);  // 20261031 ZJH 用户在品种下拉里选了一项
 
     // ---- 20261011 ZJH 本节拍判定 ----
     pBody->addWidget(sectionTitle(tr("本节拍判定"), m_pBody));
@@ -333,7 +325,7 @@ void AsmDashboard::buildUi() {
     pBody->addWidget(m_pMotionNote);                      // 20261031 ZJH 脚注放进整块
 
     // ---- 20261011 ZJH 当前品种的模板 ----
-    pBody->addWidget(sectionTitle(tr("当前品种的模板"), m_pBody));
+    pBody->addWidget(sectionTitle(tr("当前配方的模板"), m_pBody));
     m_pTplHint = wrapLabel(m_pBody);  // 20261031 ZJH 没有行或没接上时的说明
     pBody->addWidget(m_pTplHint);     // 20261031 ZJH 说明放进整块
     m_pTplTree = new QTreeWidget(m_pBody);  // 20261031 ZJH 模板行列表
@@ -466,7 +458,7 @@ void AsmDashboard::refreshNow() {
     }
 }
 
-// 20261031 ZJH 摆一次状态：状态 chip、三颗按钮、品种下拉、判定、引导量、运动输出、残差与 EWMA 偏置
+// 20261031 ZJH 摆一次状态：状态 chip、三颗按钮、判定、引导量、运动输出、残差与 EWMA 偏置（20261102 ZJH 第 2 刀去掉品种下拉）
 void AsmDashboard::applyStatus(const AsmStatusView& v) {
     const bool bHooked = static_cast<bool>(m_hooks.fnStatus) && static_cast<bool>(m_hooks.fnFire);   // 20261011 ZJH 接上了
     ResultTone eTone = ResultTone::Dim;                        // 20261031 ZJH 状态词的语气
@@ -485,19 +477,7 @@ void AsmDashboard::applyStatus(const AsmStatusView& v) {
     m_pBtnGolden->setText(bPatrolHere ? tr("中止巡检") : tr("金标巡检"));                  // 20261031 ZJH 巡检这个工位时按钮写「中止巡检」
     m_pBtnGolden->setEnabled(bPatrolHere || (bCan && !m_bPatrolling));             // 20261031 ZJH 中止总可点，巡检要能发且别处没在巡检
     m_pBtnDiag->setEnabled(!m_strStation.isEmpty());  // 20261031 ZJH 精度体检只要有装配工位就能点
-    // 20261011 ZJH 品种下拉：表变了重填；当前品种跟上；忙时不能换
-    {
-        m_bSyncing = true;  // 20261031 ZJH 程序化改下拉，不当成用户选
-        QStringList lstNow;  // 20261031 ZJH 下拉里现有的品种名
-        for (int i = 0; i < m_pProduct->count(); ++i) lstNow << m_pProduct->itemText(i);  // 20261031 ZJH 收集现有的项
-        if (lstNow != v.lstProducts) {  // 20261031 ZJH 品种表变了
-            m_pProduct->clear();        // 20261031 ZJH 清空重填
-            m_pProduct->addItems(v.lstProducts);  // 20261031 ZJH 填入新的品种表
-        }
-        if (v.nProduct >= 0 && v.nProduct < m_pProduct->count()) m_pProduct->setCurrentIndex(v.nProduct);  // 20261031 ZJH 当前品种在范围内就选中它
-        m_pProduct->setEnabled(static_cast<bool>(m_hooks.fnSelectProduct) && v.bHasRuntime && !v.bBusy);   // 20261031 ZJH 接了换品种、装配上了、不忙才能换
-        m_bSyncing = false;  // 20261031 ZJH 改完放开
-    }
+
     // 20261011 ZJH 本节拍判定
     const AsmVerdictLines vl = asmVerdictLines(v);  // 20261031 ZJH 由最近一次完成算出判定几行字
     m_pVerdictHead->setText(vl.strHead);            // 20261031 ZJH 判定大字
@@ -657,23 +637,6 @@ void AsmDashboard::onSingleTrigger() {
     }
     setHint(tr("已发「%1」").arg(assembly::actionText(eAction)), false);  // 20261031 ZJH 提示行说发了哪个动作
     m_pBtnSingle->setEnabled(false);   // 20261011 ZJH 跑着：等下一次取状态再亮
-}
-
-// 20261031 ZJH 品种下拉选了一项：经钩子换品种，成了就让模板状态服务作废重读
-void AsmDashboard::onProductActivated(int nIndex) {
-    if (m_bSyncing || nIndex < 0) return;   // 20261011 ZJH 程序化改的不算
-    if (!m_hooks.fnSelectProduct || m_strStation.isEmpty()) {  // 20261031 ZJH 没接换品种钩子或没有装配工位
-        setHint(tr("没接上：换不了品种"), true);                        // 20261031 ZJH 提示行标红
-        return;  // 20261031 ZJH 不换
-    }
-    QString strErr;  // 20261031 ZJH 换不成的原因
-    if (!m_hooks.fnSelectProduct(m_strStation, nIndex, &strErr)) {   // 20261011 ZJH 忙 / 越界：拒并说原因（下一次取状态把下拉掰回去）
-        setHint(tr("没换成：%1").arg(strErr), true);                     // 20261031 ZJH 提示行说没换成的原因
-        return;      // 20261031 ZJH 不往下走
-    }
-    setHint(tr("已换到「%1」").arg(m_pProduct->itemText(nIndex)), false);  // 20261031 ZJH 提示行说换到哪个品种
-    // 20261011 ZJH 按品种的模板跟着换。20261015 ZJH Q12c-T3：在读的那次是旧品种的快照，作废并马上补读（到了再重涂）
-    if (m_pTplService) m_pTplService->invalidate();
 }
 
 // 20261031 ZJH 运行段下面一行提示：错误红、其余灰，5 秒后自清

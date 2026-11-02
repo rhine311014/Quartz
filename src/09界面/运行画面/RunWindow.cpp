@@ -100,6 +100,8 @@
 #include "AsmTracePanel.h"   // 20261010 ZJH Q1-13：工步追踪面板
 #include "AsmInspector.h"    // 20261011 ZJH Q2a-T8：检查器
 #include "AsmTrunk.h"        // 20261021 ZJH Q17-P4：assembly::kTypeCapture（拍照工步的图位）
+#include "AsmBoardRows.h"    // 20261102 ZJH 第 2 刀 P3 asmRefOverlays：位置工位那一格的基准十字
+#include "AsmStepCore.h"     // 20261102 ZJH 第 2 刀 P3 assembly::asmRefOf：按位置工位名取基准、核相机
 #include "TemplatePage.h"    // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
 #include "AsmWizardPage.h"   // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
 #include "PrecisionCheckPage.h"   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
@@ -1972,18 +1974,18 @@ void RunWindow::setAssemblyHooks(AssemblyHooks hooks) {
     // 20261025 ZJH P2-b5c：改引擎变量的四个钩子各一步（只换回这一段；运行时按工位现取）
     if (hooks.fnSetOffset) {
         // 20261029 ZJH 审核 A3-2：多带一个界面上看到的品种，原样转给组合根（运行时核）
-        hooks.fnSetOffset = [this, fn = hooks.fnSetOffset](const QString& strSt, const QString& strProduct, int nRow, int nAxis, double dValue, QString* pErr) {
+        hooks.fnSetOffset = [this, fn = hooks.fnSetOffset](const QString& strSt, const QString& strOwner, int nRow, int nAxis, double dValue, QString* pErr) {
             // 20261031 ZJH 补偿量这一段改前改后登记成一步
             return runAsmVarsStep(varsUndoSession(), tr("改「%1」的补偿量").arg(strSt), strSt, m_asmHooks.fnRuntime, AsmVarsPart::Offsets,
-                                  [&] { return fn(strSt, strProduct, nRow, nAxis, dValue, pErr); });   // 20261025 ZJH 补偿表
+                                  [&] { return fn(strSt, strOwner, nRow, nAxis, dValue, pErr); });   // 20261025 ZJH 补偿表
         };
     }
     if (hooks.fnClearBias) {  // 20261031 ZJH 有清偏置的钩子才包
         // 20261031 ZJH 包一层：清 EWMA 偏置登记成一步
-        hooks.fnClearBias = [this, fn = hooks.fnClearBias](const QString& strSt, const QString& strProduct, QString* pErr) {
+        hooks.fnClearBias = [this, fn = hooks.fnClearBias](const QString& strSt, const QString& strOwner, QString* pErr) {
             // 20261031 ZJH 只换回 EWMA 这一段
             return runAsmVarsStep(varsUndoSession(), tr("清「%1」的 EWMA 偏置").arg(strSt), strSt, m_asmHooks.fnRuntime, AsmVarsPart::Ewma,
-                                  [&] { return fn(strSt, strProduct, pErr); });   // 20261025 ZJH EWMA 段
+                                  [&] { return fn(strSt, strOwner, pErr); });   // 20261025 ZJH EWMA 段
         };
     }
     if (hooks.fnRecordGrip) {  // 20261031 ZJH 有记抓取位的钩子才包
@@ -1996,18 +1998,18 @@ void RunWindow::setAssemblyHooks(AssemblyHooks hooks) {
     }
     if (hooks.fnClearPickSlot) {  // 20261031 ZJH 有清示教槽的钩子才包
         // 20261031 ZJH 包一层：清示教槽登记成一步
-        hooks.fnClearPickSlot = [this, fn = hooks.fnClearPickSlot](const QString& strSt, const QString& strProduct, int nSlot, QString* pErr) {
+        hooks.fnClearPickSlot = [this, fn = hooks.fnClearPickSlot](const QString& strSt, const QString& strOwner, int nSlot, QString* pErr) {
             // 20261031 ZJH 只换回拾取这一段
             return runAsmVarsStep(varsUndoSession(), tr("清「%1」的示教槽 %2").arg(strSt).arg(nSlot), strSt, m_asmHooks.fnRuntime, AsmVarsPart::Pick,
-                                  [&] { return fn(strSt, strProduct, nSlot, pErr); });   // 20261025 ZJH 拾取段
+                                  [&] { return fn(strSt, strOwner, nSlot, pErr); });   // 20261025 ZJH 拾取段
         };
     }
     if (hooks.fnSetReference) {  // 20261031 ZJH 有设基准的钩子才包
         // 20261031 ZJH 包一层：设基准位置登记成一步
-        hooks.fnSetReference = [this, fn = hooks.fnSetReference](const QString& strSt, const QString& strProduct, const QString& strPos, const align::Pose& pose, QString* pErr) {
+        hooks.fnSetReference = [this, fn = hooks.fnSetReference](const QString& strSt, const QString& strOwner, const QString& strPos, const align::Pose& pose, QString* pErr) {
             // 20261031 ZJH 只换回基准这一段
             return runAsmVarsStep(varsUndoSession(), tr("设「%1」的基准「%2」").arg(strSt, strPos), strSt, m_asmHooks.fnRuntime, AsmVarsPart::Refs,
-                                  [&] { return fn(strSt, strProduct, strPos, pose, pErr); });   // 20261026 ZJH P2-g3 基准段
+                                  [&] { return fn(strSt, strOwner, strPos, pose, pErr); });   // 20261026 ZJH P2-g3 基准段
         };
     }
     // 20261025 ZJH P2-b5c：阶段板发「标定」——发之前取一份，等这一次完成再登记
@@ -6151,8 +6153,60 @@ void RunWindow::feedPopOut(StationPopOut* pPop, const RecordView& v) {
     pPop->tile()->setPartNo(v.pFrame ? v.pFrame->nPartNo : v.nPartNo);   // 20261021 ZJH HC13-P3：件号（无帧记录用记录上的）
 }
 
+// 20261102 ZJH 第 2 刀 P3：位置工位 → 基准，至多每 kRefMarksMs 按装配状态重取一次（每帧都来，不能每帧去取快照）
+void RunWindow::refreshRefMarks() {
+    constexpr qint64 kRefMarksMs = 500;   // 20261102 ZJH 评审：重取间隔（毫秒）——基准是调机时偶尔改的，半秒跟上够了
+    const qint64 nNowMs = QDateTime::currentMSecsSinceEpoch();   // 20261102 ZJH 此刻
+    if (m_nRefMarksMs != 0 && nNowMs - m_nRefMarksMs < kRefMarksMs) return;   // 20261102 ZJH 刚取过
+    m_nRefMarksMs = nNowMs;     // 20261102 ZJH 记下这次
+    m_hashRefMarks.clear();     // 20261102 ZJH 重取
+    if (!m_asmHooks.fnStatus) return;   // 20261102 ZJH 没接上装配：没有基准可画
+    for (const vision::StationDef& st : m_solution.stations) {   // 20261102 ZJH 逐个工位
+        if (!vision::isAssemblyStation(st)) continue;            // 20261102 ZJH 只看装配工位
+        assembly::AssemblyDef def;                                // 20261102 ZJH 它的定义
+        if (!assembly::assemblyDefOf(st, &def, nullptr)) continue;   // 20261102 ZJH 读不出：跳过
+        bool bHasRef = false;   // 20261102 ZJH 有没有目标+对象位置（没有就不取状态）
+        for (const assembly::AsmPosition& p : def.vecPositions) bHasRef = bHasRef || p.eRole == assembly::AsmRole::TargetRef;   // 20261102 ZJH 逐个看
+        if (!bHasRef) continue;   // 20261102 ZJH 没有：跳过
+        const AsmStatusView sv = m_asmHooks.fnStatus(st.strName);   // 20261102 ZJH 此刻的引擎变量
+        if (!sv.bHasRuntime) continue;                               // 20261102 ZJH 没装配上：不画（不知道基准）
+        for (const assembly::AsmPosition& p : def.vecPositions) {    // 20261102 ZJH 逐个目标+对象位置
+            if (p.eRole != assembly::AsmRole::TargetRef) continue;   // 20261102 ZJH 只要目标+对象
+            assembly::AsmRefPose ref;                                 // 20261102 ZJH 它的基准
+            if (!assembly::asmRefOf(p, sv.vars, &ref)) continue;     // 20261102 ZJH 没设 / 相机换了：不画
+            m_hashRefMarks.insert(assembly::positionStationOf(st.strName, p), RefMark{ref, p.strName});   // 20261102 ZJH 记下（键 = 位置工位名）
+        }
+    }
+}
+
+// 20261102 ZJH 第 2 刀 P3：这一条是目标+对象位置的位置工位、设了基准——拷一份显示包加上基准十字（原记录不动）
+RecordView RunWindow::withRefOverlay(const RecordView& v) {
+    if (!v.pDisplay) return v;   // 20261102 ZJH 没有显示包（超时、在途超限）：没处可叠
+    refreshRefMarks();           // 20261102 ZJH 基准跟上（至多每 500 ms）
+    const auto it = m_hashRefMarks.constFind(v.strStation);   // 20261102 ZJH 这一格有没有基准
+    if (it == m_hashRefMarks.cend()) return v;                // 20261102 ZJH 没有：原样
+    int nW = 0;   // 20261102 ZJH 原图宽（臂长按它）
+    int nH = 0;   // 20261102 ZJH 原图高
+    if (v.pReduced) {            // 20261102 ZJH 显示出口缩过：源图幅记在缩图上（pFrame 可能已清）
+        nW = v.pReduced->nSrcWidth;    // 20261102 ZJH 源图宽
+        nH = v.pReduced->nSrcHeight;   // 20261102 ZJH 源图高
+    } else if (v.pFrame && v.pFrame->hoImage.IsInitialized()) {   // 20261102 ZJH 原帧在：直接量
+        Hlong nFw = 0;   // 20261102 ZJH 宽
+        Hlong nFh = 0;   // 20261102 ZJH 高
+        v.pFrame->hoImage.GetImageSize(&nFw, &nFh);   // 20261102 ZJH 量原图幅
+        nW = static_cast<int>(nFw);    // 20261102 ZJH 宽转 int
+        nH = static_cast<int>(nFh);    // 20261102 ZJH 高转 int
+    }
+    auto pPack = std::make_shared<vision::DisplayPack>(*v.pDisplay);   // 20261102 ZJH 拷一份（原包是共享的、只读）
+    pPack->overlays += asmRefOverlays(it.value().ref, it.value().strPosition, nW, nH);   // 20261102 ZJH 加上十字与字
+    RecordView out = v;          // 20261102 ZJH 拷记录视图（帧照共享）
+    out.pDisplay = pPack;        // 20261102 ZJH 换上加了十字的包
+    return out;                  // 20261102 ZJH 交回
+}
+
 // 20261031 ZJH 把一条记录摊到这个工位的格子上：多相机拆给几格，冻结时按需穿透
-void RunWindow::feedTile(const QString& strStation, const RecordView& vIn, bool bThroughFreeze) {
+void RunWindow::feedTile(const QString& strStation, const RecordView& vRaw, bool bThroughFreeze) {
+    const RecordView vIn = withRefOverlay(vRaw);   // 20261102 ZJH 第 2 刀 P3：目标+对象位置的位置工位叠上基准十字（别的工位原样）
     // 20261026 ZJH P2-e2（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-6）：多相机检测工位一条记录拆给几格——
     // 第一格（键 = 工位名）画主帧 + 主格的图元，副格各画同组那台的帧 + 读那台的节点的图元（原来全叠在主帧上，第二台的图元错位）。
     // 节点 → 相机按此刻的方案算（与工具副标题同一个判法）。单相机工位原样

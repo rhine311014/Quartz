@@ -65,6 +65,9 @@ add_library(quartz_ui STATIC
     装配/AsmInspectorRows.cpp
     装配/AsmInspector.h
     装配/AsmInspector.cpp
+    # 20261102 ZJH 第 2 刀 P1（对照 A8）：目标+对象位置的基准面板（检查器「拍照定位·对象」页与向导第 4 步共用；数框改完即生效，没有「填入」）
+    装配/AsmRefPanel.h
+    装配/AsmRefPanel.cpp
     # 20261010 ZJH Q1-13：阶段板（动作条 + 四列工步卡片，门画成段标题）与工步追踪面板（最近 50 次 + 时间轴），
     # 调机态当前工位是装配工位时换掉编辑器的图像格与画布格（RunWindow::applyPanels）；子进程界面用例见 TestAsmUi.cpp
     装配/AsmStageBoard.h

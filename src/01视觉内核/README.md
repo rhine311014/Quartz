@@ -50,7 +50,7 @@
 
 **几条硬约定**（审核时逐条核过，改代码别破）：
 - **运动命令只发一次、从不重发**；到位与超时一律用单调时钟；写失败时「可能已送到」要按设备可能在走处置（周期交换置停止位、插件补发中止、PLC 寄存器补写请求 0）。
-- **按品种写的东西都在同一把锁里核品种**：改补偿量、清偏置、清示教槽、设基准都走 `AsmVars::updateForProduct`，PLC 刚切了品种就拒绝，不写进另一个品种。
+- **改引擎变量都核归属**（2026-11-02 起品种并进配方）：改补偿量、清偏置、清示教槽、设基准都走 `AsmVarsStore::updateForOwner`，界面带回的 owner（配方资产前缀）与这份对不上——换过配方了——就拒绝，不写进新配方。
 - **触发入口拆工位时要能被叫停**：PLC 命令字轮询、IO 四相握手、机器人请求监听都在交出动作之后再看一眼 quiesce，看到就 `AsmTriggerHub::abort()`；中枢在「抢到忙 → 交出」之间有待中止标志。
 - **偏置 EWMA 用增量写法** `B_k = B_{k−1} + λE_k`（ADR 0014），复检算残差要剔掉 B；单次限幅与总量限幅都在。
 - **出站 / 待发队列先看不摘**：处理完连同结果一起摘，失败放回队头。
@@ -60,11 +60,11 @@
 |---|---|
 | `AsmTypes.h/.cpp` | 公共枚举与文字：动作、来源、用途、安装方式、运动方式、错误码 |
 | `AssemblyDef.h/.cpp` | 装配工位定义（方案 JSON 的装配段：基址、轮询周期、超时、限位） |
-| `AsmVars.h/.cpp` | 引擎变量（按品种的补偿量 / 偏置 / 示教槽 / Mark，`updateForProduct` 锁内核品种，QSaveFile 原子写） |
+| `AsmVars.h/.cpp` | 引擎变量（按配方的补偿量 / 偏置 / 示教槽 / 基准 / Mark，一个实例一个文件 + owner，`updateForOwner` 核归属；旧的按品种文件迁移、另存为照抄 `asmForkedVars`；QSaveFile 原子写） |
 | `AsmTrunk.h/.cpp` `AsmSlots.h/.cpp` | 主干工步规格（引导 / 拾取 / 贴装 / 复检）、门与段、卡槽 |
 | `AsmStepCore.h/.cpp` `AsmTools*.h/.cpp` `AsmToolRegistry.h/.cpp` `AsmToolHelpers.h` `AsmCapsule.h` | 工步节点的实现与登记（拍照、计算、判定、运动输出、标定、拾取、卡槽、动作） |
-| `AsmRuntime.h/.cpp` | 装配运行时：品种切换、补偿量 / 偏置 / 示教槽 / 基准的读写（按品种核） |
-| `AsmTriggerHub.h/.cpp` | 触发中枢：品种切换与动作共用一个「忙」，abort 与待中止 |
+| `AsmRuntime.h/.cpp` | 装配运行时：补偿量 / 偏置 / 示教槽 / 基准的读写（核 owner）；打开时迁旧的当前品种文件（不再切品种） |
+| `AsmTriggerHub.h/.cpp` | 触发中枢：动作共用一个「忙」，abort 与待中止；报文品种字段只认不换（2 起回错误码 3） |
 | `AsmPlcPoller.h/.cpp` `AsmPlcCodec.h/.cpp` | PLC 命令字轮询与编解码（写序：结果 → 错误码 → 状态 / 完成） |
 | `AsmIoListener.h/.cpp` `AsmLineIo.h` | 数字 I/O 四相握手 |
 | `AsmRobotListener.h/.cpp` `AsmRobotProtocol.h/.cpp` `AsmRobotDrive.h/.cpp` | 机器人请求监听、文本协议、机械手作为运控平台（MOVE 不重发） |

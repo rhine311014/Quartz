@@ -394,7 +394,7 @@ AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, Q
         if (const AsmPosition* pRef = def.position(AsmRole::TargetRef, nPoint)) {
             AsmRefPose ref;   // 20261026 ZJH 这个品种下的基准（20261027 ZJH 评审重要 1：按位置工位名、核相机）
             if (!asmRefOf(*pRef, v, &ref)) {  // 20261031 ZJH 这个品种没设基准
-                if (pDetail) *pDetail = QCoreApplication::translate("AsmStepCore", "位置「%1」还没设基准：在向导第 4 步（产品 Mark）设为基准").arg(pRef->strName);  // 20261031 ZJH 点名位置
+                if (pDetail) *pDetail = QCoreApplication::translate("AsmStepCore", "位置「%1」还没设基准：调机态点阶段板「拍照定位·对象」卡片，在检查器「基准」里设").arg(pRef->strName);  // 20261031 ZJH 点名位置
                 return AsmErr::NoReference;   // 20261031 ZJH 没设基准
             }
             AsmPointIn obj;   // 20261026 ZJH 对象那侧

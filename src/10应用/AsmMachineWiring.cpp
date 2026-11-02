@@ -7,6 +7,7 @@
 #include "AsmVars.h"         // 没装配上读盘：引擎变量、asmSafeDirName
 #include "Audit.h"           // 审计（照旧中文）
 #include "Solution.h"        // 方案：工位定义
+#include "RecipeDoc.h"       // 20261102 ZJH 第 2 刀 P2 vision::assetPrefixOf：引擎变量按当前配方的资产前缀找
 
 #include <QCoreApplication>     // QCoreApplication::translate
 #include <QCryptographicHash>   // 20261012 ZJH Q8 评审 A-I2：工件外形文件按内容命名
@@ -79,9 +80,9 @@ QMutex s_mutexDisk;                          // 20261012 ZJH 保护下面这张�
 QHash<QString, DiskInputs> s_mapDisk;        // 20261012 ZJH 工位数据目录 → 读好的两份
 
 // 20261012 ZJH 取没装配上那条路的标定与引擎变量：戳与位置表没变给缓存的，变了重读（load 遇到坏文件照旧另存 .bad，但只在文件变了之后一次）
-DiskInputs diskInputs(const QString& strDir, const assembly::AssemblyDef& def) {
+// 20261102 ZJH 第 2 刀 P2（U1）：引擎变量文件由调用方按配方给（strVarsFile）；标定照旧在工位数据目录
+DiskInputs diskInputs(const QString& strDir, const QString& strVarsFile, const assembly::AssemblyDef& def) {
     const QString strCalibFile = strDir + QStringLiteral("/calib.json");                         // 20261012 ZJH 标定文件
-    const QString strVarsFile = assembly::AsmVarsStore::fileFor(strDir, def.productName());     // 20261012 ZJH 当前品种的引擎变量文件
     const FileStamp stampCalib = stampOf(strCalibFile);   // 20261012 ZJH 此刻的戳
     const FileStamp stampVars = stampOf(strVarsFile);     // 20261031 ZJH 引擎变量文件此刻的戳
     const QString strSig = positionsSig(def);             // 20261012 ZJH 此刻的位置表
@@ -104,8 +105,8 @@ DiskInputs diskInputs(const QString& strDir, const assembly::AssemblyDef& def) {
     QStringList lstMigrate;   // 20261012 ZJH 迁移告警（示意不显示，装配时运行时会报）
     d.pCalib->migrateLegacy(def, &lstMigrate);                        // 20261031 ZJH v1 旧条目按位置表在内存里迁移，不落盘
     d.pCalib->setFingerprints(assembly::asmCalibFingerprints(def));   // 20261026 ZJH P2-f2b 评审重要 4：与运行时同一口径（平台 / 方式改过的当没标）
-    assembly::AsmVarsStore store(strDir);     // 20261031 ZJH 当前工位数据目录下的引擎变量库
-    store.load(def.productName(), nullptr);   // 20261012 ZJH 当前品种那份（不存在 = 空）
+    assembly::AsmVarsStore store(strVarsFile, QString());   // 20261102 ZJH 当前配方那份引擎变量（只读：不核 owner）
+    store.load(nullptr);                                     // 20261012 ZJH 不存在 = 空（还没迁过的老数据：装配上之后运行时迁）
     d.vars = store.snapshot();                // 20261031 ZJH 取引擎变量的快照
     s_mapDisk.insert(strDir, d);              // 20261031 ZJH 记进缓存，下次文件没变就直接用
     return d;   // 20261012 ZJH 交回
@@ -157,7 +158,8 @@ assembly::AsmMachineScene assemblyMachineScene(const vision::Solution& sol, cons
         in.pCalib = &pRt->calib();          // 20261012 ZJH 装配上了：运行时手里那份（带锁）
         vars = pRt->vars().snapshot();      // 20261012 ZJH 快照（带锁）
     } else {  // 20261031 ZJH 没装配上：读盘，按文件戳缓存
-        disk = diskInputs(strDir, def);     // 20261012 ZJH 文件与位置表没变不重读
+        // 20261102 ZJH 第 2 刀 P2：引擎变量按当前配方的资产前缀找（同装配器）
+        disk = diskInputs(strDir, assembly::asmRecipeVarsFile(strRecipesRoot, vision::assetPrefixOf(sol), strStation), def);   // 20261012 ZJH 文件与位置表没变不重读
         in.pCalib = disk.pCalib.get();      // 20261031 ZJH 标定库来自读盘缓存
         vars = disk.vars;                   // 20261031 ZJH 引擎变量来自读盘缓存
     }

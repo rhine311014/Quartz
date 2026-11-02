@@ -208,7 +208,7 @@ abi::ToolStatus AsmPickTool::run(abi::ToolContext& ctx) {
                 .arg(x.frame.vOrigin.dX, 0, 'f', 3).arg(x.frame.vOrigin.dY, 0, 'f', 3).arg(x.frame.dDeg, 0, 'f', 3)
                 .arg(x.axisGrip.dX, 0, 'f', 3).arg(x.axisGrip.dY, 0, 'f', 3).arg(x.axisGrip.dD, 0, 'f', 3);
         };
-        foundation::Audit::record(QStringLiteral("拾取示教/%1/%2/槽%3").arg(pRt->station(), pRt->vars().product()).arg(nSlot), teachText(old), teachText(t));   // i18n: skip（审计照旧中文）
+        foundation::Audit::record(QStringLiteral("拾取示教/%1/%2/槽%3").arg(pRt->station(), pRt->vars().owner()).arg(nSlot), teachText(old), teachText(t));   // i18n: skip（审计照旧中文）
         const QString strSlot = asmPickSlotText(nSlot, bSlots);  // 20261031 ZJH 槽的朝向文字
         return done(ctx, AsmErr::None,  // 20261031 ZJH 示教成功，说明里点名槽
                     strSlot.isEmpty() ? QCoreApplication::translate("AsmToolsPick", "示教好了")

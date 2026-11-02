@@ -11,7 +11,7 @@ namespace quartz::assembly {
 // 20261010 ZJH 地址表（相对基址 B 的字偏移）
 namespace plcmap {
 inline constexpr int kCmd = 0;          // PLC 写：命令字（1 拍目标、2 拍对象、3 计算、4 复检、5 全流程）
-inline constexpr int kProduct = 1;      // PLC 写：品种号（0 = 不换）
+inline constexpr int kProduct = 1;      // PLC 写：品种号（0 = 不换；20261102 ZJH 第 2 刀 D3：品种并进配方，只认 0 / 1 / 装配定义里记着的那个，别的回错误码 3）
 inline constexpr int kPartNo = 2;       // PLC 写：件号（32 位，2 个字）
 inline constexpr int kAxisCur = 4;      // PLC 写：当前轴位 X / Y / D（6 个字）
 inline constexpr int kStatus = 10;      // 视觉写：状态字

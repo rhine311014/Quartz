@@ -2054,3 +2054,52 @@ TEST_CASE("Audit P3e save as: when the recipe file itself cannot be written the 
     CHECK(mgrFileBytes(dir.path() + QStringLiteral("/assets/工位1/a.ref.png")) == QByteArrayLiteral("old model"));    // 20261031 ZJH 旧模板图原样
 }
 #endif  // 20261031 ZJH _WIN32
+
+// 20261102 ZJH 第 2 刀 P3（U1 / D2）：另存为新配方——资产目录里本类不认识的那部分（装配引擎变量）交给注入的分叉钩子：
+// 当前配方的资产前缀 → 新配方的（assets/<名>）、起点照传；配方文件写成之后才调；钩子交回的说明接在结尾提醒里（另存为照样算成）
+TEST_CASE("k2-P3 save as recipe hands the asset prefixes and start to the injected forker after the recipe file is written; its warnings reach the caller") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    Solution sol;
+    sol.strName = QStringLiteral("对位线");
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    FlowNode node;
+    node.strName = QStringLiteral("轮廓匹配");
+    node.strType = QStringLiteral("ShapeMatch");
+    node.params.set(QStringLiteral("minScore"), 0.62);
+    st.flow.nodes << node;
+    sol.stations << st;
+    RecipeManager mgr(sol, QString());
+    mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
+    mgr.rescan(dir.path());
+    struct Call {
+        QString strFrom;
+        QString strTo;
+        RecipeManager::RecipeStart eStart;
+        bool bRecipeWritten;
+    };
+    QVector<Call> vecCalls;   // 20261102 ZJH 钩子被调的记录
+    const QString strDir = dir.path();
+    mgr.setAssetForker([&vecCalls, strDir](const QString& strFrom, const QString& strTo, RecipeManager::RecipeStart eStart, QStringList* pWarn) {
+        vecCalls.push_back(Call{strFrom, strTo, eStart, !QDir(strDir).entryList({QStringLiteral("*.recipe.json")}, QDir::Files).isEmpty()});
+        if (pWarn && strTo.endsWith(QStringLiteral("乙"))) *pWarn << QStringLiteral("装配工位「装配1」的基准、补偿没带过去");   // 20261102 ZJH 第二次装作带不过去
+    });
+    QString strErr;
+    REQUIRE_MESSAGE(mgr.saveAsRecipe(QStringLiteral("甲"), &strErr), strErr.toStdString());
+    REQUIRE(vecCalls.size() == 1);
+    CHECK(vecCalls[0].strFrom == QStringLiteral("assets"));   // 20261102 ZJH 老整份方案：共享资产前缀
+    CHECK(vecCalls[0].strTo == QStringLiteral("assets/甲"));
+    CHECK(vecCalls[0].eStart == RecipeManager::RecipeStart::CopyCurrent);
+    CHECK(vecCalls[0].bRecipeWritten);                        // 20261102 ZJH 配方文件写成之后才调
+    CHECK(strErr.isEmpty());
+    strErr.clear();
+    REQUIRE_MESSAGE(mgr.saveAsRecipe(QStringLiteral("乙"), &strErr, RecipeManager::RecipeStart::AllDefaults), strErr.toStdString());
+    REQUIRE(vecCalls.size() == 2);
+    CHECK(vecCalls[1].eStart == RecipeManager::RecipeStart::AllDefaults);   // 20261102 ZJH 起点照传（全缺省由钩子决定不带）
+    CHECK(strErr.contains(QStringLiteral("基准、补偿没带过去")));           // 20261102 ZJH 钩子的说明接在结尾提醒里
+    // 20261102 ZJH 另存为失败（重名）：钩子不调
+    strErr.clear();
+    CHECK_FALSE(mgr.saveAsRecipe(QStringLiteral("甲"), &strErr));
+    CHECK(vecCalls.size() == 2);
+}

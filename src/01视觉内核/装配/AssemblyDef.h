@@ -182,6 +182,8 @@ struct AsmMachineDef {
 struct AssemblyDef {
     int                    nVersion = 1;                               // 格式版本
     QString                strTemplate = kAsmTemplateGuide;            // 工艺模板（20261013 ZJH Q9c-T2 三种：guidePlace / place / pick）
+    // 20261102 ZJH 第 2 刀 P2（U1：品种并进配方）：品种表与当前品种只读不改——原样往返（老方案逐字不变）、迁移引擎变量时认「当前品种」那份、
+    // 位置端口照旧随请求下发 nProduct（BV 节点按它取模板，第 3 刀随 BV 一起删）；界面不再露、运行中不再切
     QStringList            lstProducts{QStringLiteral("品种1")};        // 品种表   // i18n: skip（缺省品种名是数据）
     int                    nProduct = 0;                               // 当前品种下标
     QVector<AsmPosition>   vecPositions;                               // 拍照位置表
@@ -243,9 +245,7 @@ struct AssemblyDef {
 bool assemblyDefOf(const vision::StationDef& def, AssemblyDef* pOut, QString* pErr);
 // 20261010 ZJH 把装配定义写进工位的 extra（工位因此成为装配工位）
 void storeAssemblyDef(vision::StationDef* pDef, const AssemblyDef& def);
-// 20261010 ZJH 评审 I2：把当前品种写回方案（置脏，随方案存盘）。工位不在、不是装配工位、品种号越界返回 false 且方案不动。
-// 运行时换了品种（界面 / PLC）由组合根在界面线程上调它——否则重装 / 重启之后又回到方案里的旧品种
-bool setAssemblyProduct(vision::Solution* pSol, const QString& strStation, int nProduct, QString* pErr);
+// 20261102 ZJH 第 2 刀 P2（U1）：setAssemblyProduct（运行时换了品种写回方案）去掉了——不再切品种
 // 20261012 ZJH Q8 把机台设置写回方案（置脏，随方案存盘）。没给方案、工位不在、不是装配工位、读不出、设置校验不过都返回 false 且方案不动；
 // 没变返回 true、不置脏
 bool setAssemblyMachine(vision::Solution* pSol, const QString& strStation, const AsmMachineDef& machine, QString* pErr);

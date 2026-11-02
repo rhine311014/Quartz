@@ -103,6 +103,8 @@ int upgradeAssemblyTrunks(vision::Solution* pSol, QStringList* pUpgraded);
 inline constexpr const char* kPositionOwnerKey = "assemblyOwner";
 // 20261010 ZJH 位置工位名：「<装配工位>·<位置名>」
 QString positionStationName(const QString& strAsm, const QString& strPosition);
+// 20261102 ZJH 第 2 刀（评审：「位置工位名没写就按装配工位名拼」散在四处）：一个位置的位置工位名——表里写了用它，没写按 positionStationName 拼
+QString positionStationOf(const QString& strAsm, const AsmPosition& pos);
 // 20261010 ZJH 新建位置工位：软触发、一台相机、流程 = 图像源 → 粗定位「Mark」（未训练），extra.assemblyOwner = 所属装配工位
 // 20261027 ZJH A2-a2b strLocator：空 = Mark 模板（BvRoughLocate），corner = 找顶点（FindCorner）；定位节点都叫「Mark」（strMarkNode 不变，卡槽挂法不动）
 vision::StationDef makePositionStation(const QString& strName, const QString& strCamera, const QString& strOwner, const QString& strLocator = QString());

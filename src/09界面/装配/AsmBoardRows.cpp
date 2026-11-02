@@ -1,6 +1,7 @@
 // 20261010 ZJH Q1-13 阶段板与工步追踪的显示文字（见头文件）
 #include "AsmBoardRows.h"
 #include "AsmSlots.h"          // 20261011 ZJH Q2a-T11 recordStationName：只记录卡槽的挂载处
+#include "AsmStepCore.h"       // 20261102 ZJH 第 2 刀 P1 asmMissingReference：卡片上的「未设基准」
 #include "AsmTrunk.h"          // trunkSteps / trunk::k…：主干清单与节点名
 #include "ToolCatalog.h"       // 20261011 ZJH Q2a-T11 工具类别：缺省挂法
 
@@ -180,6 +181,37 @@ AsmCardState asmCardState(const QString& strNode, const assembly::AsmTraceEntry*
     if (pNode->status != abi::ToolStatus::Skipped) s.strTime = asmUsText(pNode->nUs);   // 20261010 ZJH 跑了才有耗时
     if (s.eTone == ResultTone::Ng || s.eTone == ResultTone::Warn) s.strWhy = pNode->strErr;   // 20261010 ZJH NG / 失败 / 超时带原因
     return s;   // 20261010 ZJH 交回
+}
+
+// 20261102 ZJH 第 2 刀 P1：「拍照定位·对象」卡片顶上的「未设基准」一句（见头文件）
+QString asmRefMissingLine(const QString& strNode, const assembly::AssemblyDef& def, const AsmStatusView& view) {
+    if (strNode != assembly::trunk::kCapObject || !view.bHasRuntime) return QString();   // 20261102 ZJH 不是这张卡片 / 没装配上：不说
+    const QString strNoRef = assembly::asmMissingReference(def, view.vars);              // 20261102 ZJH 第一个还没设基准的目标+对象位置（空 = 都设了）
+    if (strNoRef.isEmpty()) return QString();                                            // 20261102 ZJH 都设了
+    // 20261102 ZJH 点名位置、说去哪设（点这张卡片，检查器里就是基准段；P3-b 界面文字不用符号图标）
+    return QCoreApplication::translate("AsmBoardRows", "未设基准：「%1」——点这张卡片，在检查器「基准」里设").arg(strNoRef);
+}
+
+// 20261102 ZJH 第 2 刀 P3：基准十字（见头文件）
+QVector<abi::OverlayItem> asmRefOverlays(const assembly::AsmRefPose& ref, const QString& strPosition, int nImageW, int nImageH) {
+    const int nLong = std::max(nImageW, nImageH);                                       // 20261102 ZJH 图幅长边
+    const double dArm = std::max(20.0, (nLong > 0 ? nLong : 1000) * 0.06);             // 20261102 ZJH 臂长：长边的 6%、至少 20 px
+    QVector<abi::OverlayItem> vec;   // 20261102 ZJH 交回的图元
+    abi::OverlayItem h;              // 20261102 ZJH 横的一段
+    h.kind = abi::OverlayKind::Polyline;   // 20261102 ZJH 折线
+    h.color = abi::OverlayColor::Info;     // 20261102 ZJH 信息色（不是判定）
+    h.pts = {QPointF(ref.dX - dArm, ref.dY), QPointF(ref.dX + dArm, ref.dY)};   // 20261102 ZJH 过基准点的水平线
+    vec << h;                        // 20261102 ZJH 收下
+    abi::OverlayItem v = h;          // 20261102 ZJH 竖的一段（同色同种）
+    v.pts = {QPointF(ref.dX, ref.dY - dArm), QPointF(ref.dX, ref.dY + dArm)};   // 20261102 ZJH 过基准点的竖直线
+    vec << v;                        // 20261102 ZJH 收下
+    abi::OverlayItem t;              // 20261102 ZJH 字
+    t.kind = abi::OverlayKind::Text;       // 20261102 ZJH 文字
+    t.color = abi::OverlayColor::Info;     // 20261102 ZJH 同色
+    t.pts = {QPointF(ref.dX + dArm * 0.15, ref.dY - dArm * 0.15)};   // 20261102 ZJH 锚在右上角一点（不压在十字上）
+    t.strText = QCoreApplication::translate("AsmBoardRows", "基准 %1").arg(strPosition);   // 20261102 ZJH 点名位置
+    vec << t;                        // 20261102 ZJH 收下
+    return vec;                      // 20261102 ZJH 交回
 }
 
 // 20261031 ZJH 卡片下面的细节行：按节点种类各写各的（拍照位置、抓取位姿、目标 A、偏差、闭环各轮、残差等）

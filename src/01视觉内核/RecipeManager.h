@@ -148,6 +148,11 @@ public:
     enum class RecipeStart { CopyCurrent, AllDefaults };
     // 20261031 ZJH 另存为新配方：按起点抄参数或全用缺省，成功时把新文件路径交回 pNewPath
     bool saveAsRecipe(const QString& strNewName, QString* pErr, RecipeStart eStart = RecipeStart::CopyCurrent, QString* pNewPath = nullptr);
+    // 20261102 ZJH 第 2 刀 P3（U1 / D2）：配方资产目录里本类不认识的那部分（装配引擎变量：基准、补偿、拾取示教……）另存为时怎么带——组合根注入
+    //（同 setLoader / setSaver：本类刻意不认识装配）。strFromPrefix = 当前配方的资产前缀（assetPrefixOf），strToPrefix = 新配方的（assets/<名>）；
+    // eStart 照传（全部缺省 = 什么都不带）。新配方文件写成之后才调；带不过去的写进 *pWarn（另存为照样算成，结尾提醒）。空 = 不带
+    using AssetForkFn = std::function<void(const QString& strFromPrefix, const QString& strToPrefix, RecipeStart eStart, QStringList* pWarn)>;
+    void setAssetForker(AssetForkFn fn) { m_fnAssetFork = std::move(fn); }   // 20261102 ZJH 注入资产分叉
 
     // 20260925 ZJH B2：**同一流程的其它配方里，谁存着「工位/节点」的参数**（改节点名之前点名用）。
     // 20260925 ZJH P3 复查 R7：也算上「没存它的参数、但别的节点引用了它」的配方（改名后那些引用失效，切过去判 NG）。
@@ -192,6 +197,7 @@ private:
     QString     m_strRecipeDir;   // 20260922 ZJH 方案目录，rescan 时记下，删除/另存要用
     LoadFn      m_fnLoad;   // 20260922 ZJH 空 = 用 Solution::load（今天的行为）
     SaveFn      m_fnSave;   // 20260925 ZJH 空 = 换型前不存（今天的行为）
+    AssetForkFn m_fnAssetFork;   // 20261102 ZJH 第 2 刀 P3：另存为时带资产目录里本类不认识的那部分（空 = 不带）
     StopAllFn           m_fnStop;  // 20261031 ZJH 停全部工位
     BuildFn             m_fnBuild;  // 20261031 ZJH 按当前方案重建装配
     StartAllFn          m_fnStart;  // 20261031 ZJH 启动全部工位

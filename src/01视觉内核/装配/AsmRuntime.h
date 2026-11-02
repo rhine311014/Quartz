@@ -3,6 +3,7 @@
 // 一个装配工位一个运行时：装着这个工位的服务——定义、引擎变量（当前品种）、标定、位置端口、运动输出、工步追踪。
 // 主干工步（进程内内置工具）按 RunContext::strStation 从运行时目录取它，不经插件 ABI（ADR 0002）。
 // 线程：工位线程跑工步、调追踪钩子；界面线程读快照、切品种；组合根在装配期设端口与运动输出（工位启动之前）
+// 20261102 ZJH 第 2 刀 P2（U1：品种并进配方）：不再在运行中切品种——引擎变量是「这个工位在当前配方下」那一份，换配方整份重装、运行时连同它换新
 #include "AsmMotion.h"
 #include "AsmCalibStore.h"
 #include "AsmCapsule.h"       // 20261011 ZJH Q2a-T7：工步胶囊
@@ -18,7 +19,7 @@
 #include <QString>
 #include <QStringList>
 #include <atomic>
-#include <functional>   // 20261010 ZJH 评审 I2：品种出口
+#include <functional>   // 20261010 ZJH 评审 I2：品种出口（20261102 ZJH 第 2 刀去掉了；updateRound 照用）
 #include <memory>
 
 namespace quartz::align {
@@ -31,9 +32,13 @@ namespace quartz::assembly {
 class AsmRuntime {
 public:
     // 20261010 ZJH strDataDir = recipes/assembly/<工位>（引擎变量与标定都在这里）
-    AsmRuntime(const QString& strStation, const AssemblyDef& def, const QString& strDataDir);
+    // 20261102 ZJH 第 2 刀 P2（D1）：标定照旧在 strDataDir/calib.json（方案级：换型不重标）；引擎变量改在 strVarsFile（配方的资产目录下，
+    // 见 asmRecipeVarsFile），strVarsOwner = 它是谁的（配方的资产前缀，界面改动时核对）。strVarsFile 空 = strDataDir/vars.json（无配方的用例与工具）
+    AsmRuntime(const QString& strStation, const AssemblyDef& def, const QString& strDataDir, const QString& strVarsFile = QString(),
+               const QString& strVarsOwner = QString());
 
     // 20261010 ZJH 读引擎变量（当前品种）与标定；读坏的只告警（工位照常能用），总返回 true
+    // 20261102 ZJH 第 2 刀 P2：引擎变量文件还不在、旧的当前品种那份（strDataDir/<品种>.vars.json）在 → 先复制过来（asmMigrateLegacyVars），一句话进告警、日志、审计
     bool open(QStringList* pWarnings);
 
     const QString& station() const { return m_strStation; }   // 20261031 ZJH 工位名（构造时定）
@@ -41,12 +46,8 @@ public:
     // 换定义（超限、品种等非结构改动即时生效）。拍照位置表、运控平台（构型 / UVW 参数 / 逻辑轴向）改了要重装，组合根负责——
     // 20261012 ZJH Q4 评审 B-13：运动输出层的平台换算、实轴根数、轮询器第 4 根都在装配时定；这里换了 stage 只记一条告警
     void setDef(const AssemblyDef& def);
-    // 切品种：换一份引擎变量；越界拒绝、不改。真换了就通知品种出口（eSource = 谁换的，审计用）
-    bool selectProduct(int nIndex, QString* pErr, AsmSource eSource = AsmSource::Manual);
-    // 20261010 ZJH 评审 I2：品种出口——真换了品种时调（任意线程；组合根据此把当前品种写回方案、记审计。不许阻塞、不许碰界面）
-    using ProductChangedFn = std::function<void(int nProduct, const QString& strOld, const QString& strNew, AsmSource eSource)>;
-    void setProductChangedFn(ProductChangedFn fn);  // 20261031 ZJH 设品种出口（换品种后回调）
-    AsmVarsStore& vars() { return m_vars; }         // 20261031 ZJH 引擎变量库（按品种的补偿量、偏置、示教槽）
+    // 20261102 ZJH 第 2 刀 P2（U1）：切品种（selectProduct）与品种出口去掉了——换型就是换配方（整份重装）
+    AsmVarsStore& vars() { return m_vars; }         // 20261031 ZJH 引擎变量库（这个工位在当前配方下的补偿量、偏置、示教槽、基准）
     AsmCalibStore& calib() { return m_calib; }      // 20261031 ZJH 标定库
     AsmTraceRing& trace() { return m_trace; }       // 20261031 ZJH 追踪环（最近几轮的记录）
 
@@ -89,7 +90,8 @@ public:
     // nRow = 组号 0–24 / kAsmOffsetRowBase（基础补偿）/ kAsmOffsetRowTarget（目标补偿，只有 X / Y）；nAxis 0 X / 1 Y / 2 D。
     // 越界、非有限数返回 false 且不改；落盘失败时改动保留、返回 false 并说明（下一轮收尾再落）。界面线程上调
     // 20261029 ZJH 审核 A3-2：strProduct = 界面上看到的品种（同 clearBias：与运行时当前品种在同一把锁里核，PLC 刚换了品种就拒——不能改进别的品种的补偿表）
-    bool setOffset(const QString& strProduct, int nRow, int nAxis, double dValue, QString* pErr);
+    // 20261102 ZJH 第 2 刀 P2：改核 strOwner = 界面看的那份引擎变量是谁的（vars().owner()）；换过配方（运行时是新的一个）就拒
+    bool setOffset(const QString& strOwner, int nRow, int nAxis, double dValue, QString* pErr);
     // 20261013 ZJH Q9c-T4 记抓取位：写进当前品种的引擎变量（示教「记下的抓取位」用它，用掉就清）；当场落盘、记审计。非有限数拒。
     // 20261013 ZJH Q9c 评审 A-M5：没有拾取段拒（*pCode = SectionAbsent；非有限数 Config）
     bool recordGrip(const align::Axis3& axis, QString* pErr, AsmErr* pCode = nullptr);
@@ -97,10 +99,12 @@ public:
     QString partFingerprint() const;
     // 20261013 ZJH Q9c-T4 清掉一槽示教（检查器里的「清这一槽」）：越界拒；当场落盘、记审计；那一槽本来就空也算成功（不记审计）。
     // 20261013 ZJH Q9c-T6 strProduct = 界面上看到的品种（同 clearBias：与运行时当前品种在同一把锁里核，PLC 刚换了品种就拒——不能清掉别的品种的示教）
-    bool clearPickSlot(const QString& strProduct, int nSlot, QString* pErr);
+    // 20261102 ZJH 第 2 刀 P2：改核 strOwner（同 setOffset）
+    bool clearPickSlot(const QString& strOwner, int nSlot, QString* pErr);
     // 20261026 ZJH P2-g3（设计 docs/superpowers/specs/2026-10-26-quartz-p2g-target-ref-design.md 裁定 P2g-3）：设一个目标+对象位置的基准（图像位姿：像素、度）——写进 strProduct 那一份引擎变量
     //（品种刚换了拒：基准随品种）、当场落盘、记审计。不是目标+对象位置 / 非有限数拒。界面线程上调
-    bool setReference(const QString& strProduct, const QString& strPosition, const align::Pose& pose, QString* pErr);
+    // 20261102 ZJH 第 2 刀 P2：基准随配方；改核 strOwner（同 setOffset）
+    bool setReference(const QString& strOwner, const QString& strPosition, const align::Pose& pose, QString* pErr);
     // 20261012 ZJH Q7 评审 A-I3 / A-Q4：这个装配工位的标定指纹——每个拍照位置的点号、用途、相机、有没有标定、标定时刻与标定数值，排序后取哈希。
     // EWMA 偏置记下它；读入品种时不同就作废（裁定 Q7-R6：只比是不是同一份；拍照位置增删也算换了——B 的平移按点质心量）。
     // 这个工位的位置一份标定都没有 = 空（先不判）
@@ -108,7 +112,8 @@ public:
     // 20261012 ZJH Q7-T4 清零当前品种的 EWMA 偏置（检查器「清零」）：整段归零、留「手动清零」的归零说明，记审计、立即落盘。
     // 20261012 ZJH Q7 评审 A-M4 / B-Q1：strProduct = 界面上看到的品种，与运行时当前品种在同一把锁里核，不同就拒（品种刚换了）。
     // 没学过（B 是零）的不记不落、返回 true。落盘失败时已清零、返回 false 并说明（下一轮收尾再落）。界面线程上调
-    bool clearBias(const QString& strProduct, QString* pErr);
+    // 20261102 ZJH 第 2 刀 P2：改核 strOwner（同 setOffset）
+    bool clearBias(const QString& strOwner, QString* pErr);
 
 private:
     // 20261010 ZJH 一轮还没结束时攒着的追踪
@@ -129,6 +134,7 @@ private:
     void dropStaleLocator(QStringList* pWarnings);
 
     QString                            m_strStation;   // 工位名
+    QString                            m_strDataDir;   // 20261102 ZJH 第 2 刀 P2：工位数据目录（标定在这里；旧的按品种的引擎变量也在这里，迁移用）
     mutable QMutex                     m_mutex;        // 保护 m_def、m_mapPending、服务指针
     AssemblyDef                        m_def;          // 定义
     AsmVarsStore                       m_vars;         // 引擎变量
@@ -138,7 +144,6 @@ private:
     std::shared_ptr<IAsmMotion>        m_pMotion;      // 运动输出
     QMap<quint64, Pending>             m_mapPending;   // 轮次 → 攒着的追踪（最多留 8 轮，防没收尾的轮次越攒越多）
     std::atomic<bool>                  m_bPersist{true};        // 一轮结束落盘
-    ProductChangedFn                   m_fnProductChanged;      // 20261010 ZJH 评审 I2：品种出口（m_mutex 保护）
     QHash<QString, abi::ParamSet>      m_mapNodeParams;         // 20261011 ZJH Q2a-T3 主干节点参数镜像（m_mutex 保护）
     QMap<quint64, AsmRound>            m_mapRound;              // 20261011 ZJH Q2a-T3 本轮上下文（m_mutex 保护）
     QHash<QString, AsmCapsule>         m_mapCapsules;           // 20261011 ZJH Q2a-T7 节点 → 最近一份胶囊（m_mutex 保护）

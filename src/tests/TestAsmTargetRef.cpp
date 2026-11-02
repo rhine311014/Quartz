@@ -344,7 +344,7 @@ TEST_CASE("P2-g2 flow: with objectOnce a second compute needs a new object shot 
 TEST_CASE("P2-g3 runtime: setReference writes the product's refs and saves; refuses other roles, non-finite values and a stale product; the last shot gives the current piece") {
     std::unique_ptr<quartz::test::AsmStepRig> pRig(newRefRig());
     quartz::test::AsmStepRig& rig = *pRig;
-    const QString strProduct = rig.pRt->vars().product();
+    const QString strProduct = rig.pRt->vars().owner();   // 20261102 ZJH 第 2 刀 P2：这份引擎变量是谁的（原来是当前品种）
     QString strErr;
     quartz::align::Pose pose;
     CHECK_FALSE(asmReferenceFromLastShot(rig.pRt->def(), rig.pRt->vars().snapshot(), QStringLiteral("上料1"), &pose, &strErr));
@@ -363,14 +363,14 @@ TEST_CASE("P2-g3 runtime: setReference writes the product's refs and saves; refu
     CHECK_FALSE(asmReferenceFromLastShot(rig.pRt->def(), rig.pRt->vars().snapshot(), QStringLiteral("别的"), &pose, &strErr));
     REQUIRE_MESSAGE(rig.pRt->setReference(strProduct, QStringLiteral("上料1"), quartz::align::Pose{100.5, 200.25, -1.5}, &strErr), strErr.toStdString());
     CHECK(rig.pRt->vars().snapshot().mapRefs.value(QStringLiteral("装配1·上料1")).dY == 200.25);
-    AsmVarsStore again(rig.tmp.path() + QStringLiteral("/装配1"));   // 20261026 ZJH 已落盘
+    AsmVarsStore again(rig.pRt->vars().filePath(), QString());   // 20261026 ZJH 已落盘（20261102 ZJH 第 2 刀：同一个文件）
     QString strWarn;
-    REQUIRE(again.load(strProduct, &strWarn));
+    REQUIRE(again.load(&strWarn));
     CHECK(again.snapshot().mapRefs.value(QStringLiteral("装配1·上料1")).dX == 100.5);
     CHECK_FALSE(rig.pRt->setReference(strProduct, QStringLiteral("不存在"), quartz::align::Pose{}, &strErr));
     CHECK_FALSE(rig.pRt->setReference(strProduct, QStringLiteral("上料1"), quartz::align::Pose{std::nan(""), 0.0, 0.0}, &strErr));
-    CHECK_FALSE(rig.pRt->setReference(QStringLiteral("别的品种"), QStringLiteral("上料1"), quartz::align::Pose{1.0, 2.0, 3.0}, &strErr));
-    CHECK(strErr.contains(QStringLiteral("品种")));
+    CHECK_FALSE(rig.pRt->setReference(QStringLiteral("assets/别的配方"), QStringLiteral("上料1"), quartz::align::Pose{1.0, 2.0, 3.0}, &strErr));
+    CHECK(strErr.contains(QStringLiteral("换过配方")));   // 20261102 ZJH 第 2 刀 P2：基准随配方
     CHECK(rig.pRt->vars().snapshot().mapRefs.value(QStringLiteral("装配1·上料1")).dX == 100.5);   // 20261026 ZJH 拒了不动
 }
 
@@ -416,7 +416,7 @@ TEST_CASE("P2-g1 references follow the position station: a rename keeps it, swap
 TEST_CASE("P2-g3 runtime: setReference keys by the position station with the camera") {
     std::unique_ptr<quartz::test::AsmStepRig> pRig(newRefRig());
     quartz::test::AsmStepRig& rig = *pRig;
-    const QString strProduct = rig.pRt->vars().product();
+    const QString strProduct = rig.pRt->vars().owner();   // 20261102 ZJH 第 2 刀 P2：这份引擎变量是谁的（原来是当前品种）
     QString strErr;
     REQUIRE(rig.pRt->setReference(strProduct, QStringLiteral("上料1"), Pose{5.0, 6.0, 7.0}, &strErr));
     const AsmVarsData v = rig.pRt->vars().snapshot();
@@ -487,7 +487,7 @@ TEST_CASE("A2-a2b capture: a find-corner position asks for dir as its angle; the
     vecRef[0].bTargetMark = false;
     quartz::test::AsmStepRig rigRef([](quartz::test::AsmVirtualScene& s) { s.setupPoints(1, 0.3, -0.2, 0.8); }, vecRef, true, quartz::align::StageParam{},
                                     [](AssemblyDef& d) { d.vecPositions[0].strLocator = QStringLiteral("corner"); });
-    REQUIRE(rigRef.pRt->setReference(rigRef.pRt->vars().product(), QStringLiteral("上料1"), Pose{5.0, 6.0, 7.0}, &strErr));
+    REQUIRE(rigRef.pRt->setReference(rigRef.pRt->vars().owner(), QStringLiteral("上料1"), Pose{5.0, 6.0, 7.0}, &strErr));
     CHECK(rigRef.pRt->vars().snapshot().mapRefs.value(QStringLiteral("装配1·上料1")).strLocator == QStringLiteral("corner"));
     // 20261027 ZJH 评审次要 12：标定点不许找顶点
     {

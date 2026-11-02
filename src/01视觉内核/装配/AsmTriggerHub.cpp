@@ -115,20 +115,23 @@ bool AsmTriggerHub::fire(const AsmRequest& req, quint64* pReqId, AsmErr* pErr, Q
         return fail(AsmErr::Busy, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正在执行上一个动作").arg(m_pRuntime->station()));  // 20261031 ZJH 回忙：上一个动作还在跑
     }
     // 20261010 ZJH ③ 品种：要换就先换（换的是引擎变量那一份；位置工位的模板按品种号随请求下发）
-    if (req.nProduct >= 0 && req.nProduct != m_pRuntime->def().nProduct) {
-        QString strErr;   // 20261010 ZJH 换不了的原因
-        if (!m_pRuntime->selectProduct(req.nProduct, &strErr, req.eSource)) {   // 20261010 ZJH 评审 I2：带上来源（审计记谁换的）
-            release();   // 20261029 ZJH 审核 A3-4：撤「正在交出」、放开忙
-            return fail(AsmErr::ProductOutOfRange, strErr);                     // 20261031 ZJH 换不了：品种号越界
-        }
+    // 20261102 ZJH 第 2 刀 P2（U1：品种并进配方；用户 11-02 拍 D3）：不再按品种号换——报文格式不变，品种字段只认「不换」：
+    // −1（报文写 0）、0（报文写 1：现在的 PLC 程序常写 1）、或装配定义里记着的那个（老方案当前品种不是第一个时，PLC 一直写它也照常）；
+    // 别的回品种号越界（错误码 3）、说清换型走配方号——静默照跑会让 PLC 以为换了、实际没换
+    const int nLegacy = m_pRuntime->def().nProduct;   // 20261102 ZJH 装配定义里记着的品种（并进配方之前的当前品种）
+    if (req.nProduct > 0 && req.nProduct != nLegacy) {
+        release();   // 20261029 ZJH 审核 A3-4：撤「正在交出」、放开忙
+        // 20261102 ZJH 点名收到的品种号（1 起）、说出路
+        return fail(AsmErr::ProductOutOfRange, QCoreApplication::translate("AsmTriggerHub", "品种号 %1：品种已并进配方，不再按品种号换——换型用配方号（PLC 准备配方）；品种字段写 0 或 1")
+                                                   .arg(req.nProduct + 1));
     }
-    // 20261026 ZJH P2-g1（裁定 P2g-5）：要算偏差的动作（计算 / 全流程 / 复检）用到的目标+对象位置都要有基准——基准随品种存，放在换品种之后判；
+    // 20261026 ZJH P2-g1（裁定 P2g-5）：要算偏差的动作（计算 / 全流程 / 复检）用到的目标+对象位置都要有基准——基准随品种存，放在换品种之后判（20261102 ZJH 第 2 刀起随配方）；
     // 当场拒、不下发（计算处另有兜底）
     if (eAction == AsmAction::Compute || eAction == AsmAction::Full || eAction == AsmAction::Recheck) {
         const QString strNoRef = asmMissingReference(m_pRuntime->def(), m_pRuntime->vars().snapshot());  // 20261031 ZJH 找出还没设基准的位置
         if (!strNoRef.isEmpty()) {  // 20261031 ZJH 有位置没设基准
             release();   // 20261029 ZJH 审核 A3-4：撤「正在交出」、放开忙
-            return fail(AsmErr::NoReference, QCoreApplication::translate("AsmTriggerHub", "位置「%1」还没设基准：在向导第 4 步（产品 Mark）设为基准").arg(strNoRef));  // 20261031 ZJH 回没设基准并点名位置
+            return fail(AsmErr::NoReference, QCoreApplication::translate("AsmTriggerHub", "位置「%1」还没设基准：调机态点阶段板「拍照定位·对象」卡片，在检查器「基准」里设").arg(strNoRef));  // 20261031 ZJH 回没设基准并点名位置
         }
     }
     // 20261010 ZJH ④ 组请求：动作与来源走临时参数（跑完运行器按镜像恢复），回传主干各工步的标量
@@ -294,35 +297,6 @@ QString AsmTriggerHub::borrower() const {
 // 20261031 ZJH 有没有动作在跑或被借出
 bool AsmTriggerHub::busy() const {
     return m_bBusy.load();   // 20261010 ZJH 忙
-}
-
-// 20261031 ZJH 换当前品种：与发动作抢同一个忙
-bool AsmTriggerHub::selectProduct(int nProduct, AsmErr* pErr, QString* pMsg) {
-    // 20261010 ZJH 统一的失败出口
-    auto fail = [pErr, pMsg](AsmErr e, const QString& strMsg) {
-        if (pErr) *pErr = e;  // 20261031 ZJH 写出错误码
-        if (pMsg) *pMsg = strMsg;  // 20261031 ZJH 写出原因
-        return false;              // 20261031 ZJH 统一返回失败
-    };
-    if (!m_pRuntime) return fail(AsmErr::Config, QCoreApplication::translate("AsmTriggerHub", "触发中枢没有接上装配工位"));  // 20261031 ZJH 没接运行时
-    // 20261010 ZJH 评审 I2：与 fire 抢同一把忙标志——动作在跑时换品种，这一轮前后两段会用两个品种的模板与引擎变量
-    bool bExpected = false;
-    if (!m_bBusy.compare_exchange_strong(bExpected, true)) {  // 20261031 ZJH 抢不到忙
-        const QString strWho = borrower();   // 20261012 ZJH 评审 A-M2：借出期间点名借用者
-        if (!strWho.isEmpty()) {             // 20261031 ZJH 被借走了
-            return fail(AsmErr::Busy, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正被「%2」占用：用完再换品种").arg(m_pRuntime->station(), strWho));  // 20261031 ZJH 回忙并点名借用者
-        }
-        return fail(AsmErr::Busy, QCoreApplication::translate("AsmTriggerHub", "装配工位「%1」正在执行动作：跑完再换品种").arg(m_pRuntime->station()));                // 20261031 ZJH 回忙：动作在跑
-    }
-    bool bOk = true;   // 20261010 ZJH 换成没有
-    QString strErr;    // 20261010 ZJH 换不了的原因
-    // 20261010 ZJH 同一个品种：什么都不做（不重载引擎变量、不通知）
-    if (nProduct != m_pRuntime->def().nProduct) bOk = m_pRuntime->selectProduct(nProduct, &strErr, AsmSource::Manual);
-    m_bBusy.store(false);   // 20261010 ZJH 放开
-    if (!bOk) return fail(AsmErr::ProductOutOfRange, strErr);   // 20261010 ZJH 越界
-    if (pErr) *pErr = AsmErr::None;  // 20261031 ZJH 没有错误
-    if (pMsg) pMsg->clear();         // 20261031 ZJH 没有原因
-    return true;   // 20261010 ZJH 换上了（或本来就是）
 }
 
 // 20261031 ZJH 中止在跑的动作，正在交出的那一单记为待中止

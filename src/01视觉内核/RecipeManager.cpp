@@ -637,6 +637,10 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
         if (pErr) *pErr = tr("配方存不下来：%1").arg(strSaveErr);  // 20261031 ZJH 说清配方为什么存不下来
         return false;    // 20261031 ZJH 没另存成
     }
+    // 20261102 ZJH 第 2 刀 P3（U1 / D2）：配方文件写成了——资产目录里本类不认识的那部分交给组合根带过去（装配引擎变量：照抄基准、补偿、拾取示教，清 EWMA）。
+    // 带不过去不算失败（新配方能跑：引擎变量从空起，没设基准会被拦在试跑前），结尾一起提醒
+    QStringList lstForkWarn;   // 20261102 ZJH 带不过去的说明
+    if (m_fnAssetFork) m_fnAssetFork(assetPrefixOf(m_solution), strAssetRel, eStart, &lstForkWarn);   // 20261102 ZJH 当前配方的前缀 → 新配方的
     // 20261024 ZJH P2-a4：全缺省的那种另记一句（审计里分得出「照抄」与「从缺省起」）
     foundation::Audit::record(eStart == RecipeStart::AllDefaults ? QStringLiteral("新建配方（全部用缺省）") : QStringLiteral("另存为配方"),   // i18n: skip（审计照旧中文）
                               flowNameOf(m_solution), strName);
@@ -651,6 +655,10 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
         *pErr = tr("配方已存好，但这几份资产没拷过去：%1。在新配方上重新训练这些节点之前，"
                                "它们与旧配方共用同一批文件")
                     .arg(lstDirsNotCopied.join(tr("、")));
+    }
+    if (!lstForkWarn.isEmpty() && pErr) {   // 20261102 ZJH 第 2 刀 P3：引擎变量带不过去的也说出来（接在上面那句后面）
+        const QString strFork = tr("配方已存好，但：%1").arg(lstForkWarn.join(tr("；")));   // 20261102 ZJH 点名哪个工位、为什么
+        *pErr = pErr->isEmpty() ? strFork : *pErr + tr("；") + strFork;   // 20261102 ZJH 两句都在
     }
     return true;  // 20261031 ZJH 另存成
 }

@@ -2073,6 +2073,14 @@
             <translation>Done this run</translation>
         </message>
         <message>
+            <source>未设基准：「%1」——点这张卡片，在检查器「基准」里设</source>
+            <translation>Reference not set: "%1" — click this card and set it under Reference in the inspector</translation>
+        </message>
+        <message>
+            <source>基准 %1</source>
+            <translation>Reference %1</translation>
+        </message>
+        <message>
             <source>抓取位姿 %1 · 槽 %2</source>
             <translation>Grip pose %1 · slot %2</translation>
         </message>
@@ -4173,8 +4181,8 @@
             <translation>Unknown action "%1" (expected 1–9 or TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK / GRIP)</translation>
         </message>
         <message>
-            <source>品种「%1」要是非负整数（1 起，0 = 不换）</source>
-            <translation>Product "%1" must be a non-negative integer (from 1; 0 = no change)</translation>
+            <source>品种「%1」要是非负整数（写 0 或 1：品种已并进配方，不再按品种号换）</source>
+            <translation>Product "%1" must be a non-negative integer (write 0 or 1: products are merged into recipes and no longer switched by number)</translation>
         </message>
         <message>
             <source>件号「%1」要是非负整数</source>
@@ -4331,36 +4339,32 @@
             <translation>Saving the old calibration after migrating it to the new format failed (%1): it is used as usual this time and will be migrated again at the next start</translation>
         </message>
         <message>
-            <source>品种号 %1 越界（共 %2 个品种）</source>
-            <translation>Product number %1 is out of range (%2 products)</translation>
-        </message>
-        <message>
             <source>等帧超时，这一轮没有跑</source>
             <translation>Timed out waiting for a frame; this cycle did not run</translation>
-        </message>
-        <message>
-            <source>品种刚换了（界面上是「%1」，现在是「%2」），没有清零：看一眼再清</source>
-            <translation>The product just changed (the screen shows "%1", it is now "%2"); nothing was cleared: check and clear again</translation>
         </message>
         <message>
             <source>EWMA 偏置已清零，但落盘失败（%1）：下一轮收尾再落</source>
             <translation>EWMA bias cleared, but saving failed (%1): it will be saved at the end of the next cycle</translation>
         </message>
         <message>
-            <source>品种「%1」的 EWMA 偏置不是在现在这份标定下学的（B = %2，%3 件），已归零、重新学</source>
-            <translation>The EWMA bias of product "%1" was not learned under the current calibration (B = %2, %3 parts); it has been reset and will be learned again</translation>
-        </message>
-        <message>
             <source>EWMA 偏置归零后落盘失败（%1）：一轮收尾再落</source>
             <translation>Saving after resetting the EWMA bias failed (%1): it will be saved at the end of a cycle</translation>
         </message>
         <message>
-            <source>品种「%1」：%2 的定位方式换过，上一拍作废（要重拍）</source>
-            <translation>Product "%1": the locating method of %2 was changed, the last shot is void (shoot again)</translation>
+            <source>换过配方了（界面上看的是换型之前那份），没有清零：看一眼再清</source>
+            <translation>The recipe was switched (the screen shows the vars from before the changeover); nothing was cleared: have a look and clear again</translation>
         </message>
         <message>
-            <source>品种「%1」：%2 的定位方式换过，基准删掉（要重设）</source>
-            <translation>Product "%1": the locating method of %2 was changed, the reference is removed (set it again)</translation>
+            <source>EWMA 偏置不是在现在这份标定下学的（B = %1，%2 件），已归零、重新学</source>
+            <translation>The EWMA bias was not learned under the current calibration (B = %1, %2 parts); reset to zero and learning again</translation>
+        </message>
+        <message>
+            <source>%1 的定位方式换过，上一拍作废（要重拍）</source>
+            <translation>The locating method of %1 changed; the last shot is discarded (shoot again)</translation>
+        </message>
+        <message>
+            <source>%1 的定位方式换过，基准删掉（要重设）</source>
+            <translation>The locating method of %1 changed; the reference is deleted (set it again)</translation>
         </message>
         <message>
             <source>定位方式换过的作废落盘失败（%1）：一轮收尾再落</source>
@@ -4383,16 +4387,20 @@
             <translation>The reference is not a finite number: not set</translation>
         </message>
         <message>
-            <source>品种刚换了（界面上是「%1」，现在是「%2」），没有设：看一眼再设</source>
-            <translation>The product just changed (the screen shows "%1", it is now "%2"); not set: take a look and set it again</translation>
+            <source>换过配方了（界面上看的是换型之前那份），没有设：看一眼再设</source>
+            <translation>The recipe was switched (the screen shows the vars from before the changeover); nothing was set: have a look and set again</translation>
+        </message>
+        <message>
+            <source>换过配方了（界面上看的是换型之前那份），没有清：看一眼再清</source>
+            <translation>The recipe was switched (the screen shows the vars from before the changeover); nothing was cleared: have a look and clear again</translation>
+        </message>
+        <message>
+            <source>换过配方了（界面上看的是换型之前那份），没有改：看一眼再改</source>
+            <translation>The recipe was switched (the screen shows the vars from before the changeover); nothing was changed: have a look and change again</translation>
         </message>
         <message>
             <source>示教槽 %1 越界（0–%2）</source>
             <translation>Teach slot %1 is out of range (0–%2)</translation>
-        </message>
-        <message>
-            <source>品种刚换了（界面上是「%1」，现在是「%2」），没有清：看一眼再清</source>
-            <translation>The product has just changed (the screen shows "%1", it is now "%2"); nothing was cleared: take a look, then clear</translation>
         </message>
         <message>
             <source>补偿行 %1 越界（组 0–%2、基础、目标）</source>
@@ -4405,10 +4413,6 @@
         <message>
             <source>补偿量必须是有限数</source>
             <translation>The offset must be a finite number</translation>
-        </message>
-        <message>
-            <source>品种刚换了（界面上是「%1」，现在是「%2」），没有改：看一眼再改</source>
-            <translation>The product just changed (the screen shows "%1", it is now "%2"); not changed: take a look and change it again</translation>
         </message>
         <message>
             <source>补偿量已改，但落盘失败（%1）：下一轮收尾再落</source>
@@ -4717,8 +4721,8 @@
             <translation>Part position "%1": pixel to platform conversion failed</translation>
         </message>
         <message>
-            <source>位置「%1」还没设基准：在向导第 4 步（产品 Mark）设为基准</source>
-            <translation>Position "%1" has no reference yet: set it on wizard step 4 (product Mark)</translation>
+            <source>位置「%1」还没设基准：调机态点阶段板「拍照定位·对象」卡片，在检查器「基准」里设</source>
+            <translation>Position "%1" has no reference yet: in setup, click the "拍照定位·对象" card on the stage board and set it under Reference in the inspector</translation>
         </message>
         <message>
             <source>位置「%1」的 Mark 上一件对位已经用过（每件要重拍）：先拍对象</source>
@@ -5043,8 +5047,12 @@
             <translation>Assembly station "%1" is still running the previous action</translation>
         </message>
         <message>
-            <source>位置「%1」还没设基准：在向导第 4 步（产品 Mark）设为基准</source>
-            <translation>Position "%1" has no reference yet: set it on wizard step 4 (product Mark)</translation>
+            <source>品种号 %1：品种已并进配方，不再按品种号换——换型用配方号（PLC 准备配方）；品种字段写 0 或 1</source>
+            <translation>Product number %1: products are merged into recipes and no longer switched by number — change over with the recipe number (PLC prepare recipe); write 0 or 1 in the product field</translation>
+        </message>
+        <message>
+            <source>位置「%1」还没设基准：调机态点阶段板「拍照定位·对象」卡片，在检查器「基准」里设</source>
+            <translation>Position "%1" has no reference yet: in setup, click the "拍照定位·对象" card on the stage board and set it under Reference in the inspector</translation>
         </message>
         <message>
             <source>装配工位「%1」的动作还没下发就被中止了（拆工位或停止）</source>
@@ -5077,14 +5085,6 @@
         <message>
             <source>读当前位姿失败：%1</source>
             <translation>Reading the current pose failed: %1</translation>
-        </message>
-        <message>
-            <source>装配工位「%1」正被「%2」占用：用完再换品种</source>
-            <translation>Assembly station "%1" is in use by "%2": change the product after it is done</translation>
-        </message>
-        <message>
-            <source>装配工位「%1」正在执行动作：跑完再换品种</source>
-            <translation>Assembly station "%1" is executing an action: change the product after it finishes</translation>
         </message>
         <message>
             <source>本动作该跑的「%1」没跑（门或头节点被改过、停用？）：结果不可信，不回 OK</source>
@@ -5525,6 +5525,26 @@
         <message>
             <source>顶层不是对象</source>
             <translation>Top level is not an object</translation>
+        </message>
+        <message>
+            <source>引擎变量没从旧的品种文件「%1」迁过来：建不了目录「%2」，这次按空变量起</source>
+            <translation>Engine vars were not migrated from the old product file "%1": cannot create folder "%2"; starting with empty vars this time</translation>
+        </message>
+        <message>
+            <source>引擎变量没从旧的品种文件「%1」迁过来：复制到「%2」失败，这次按空变量起</source>
+            <translation>Engine vars were not migrated from the old product file "%1": copying to "%2" failed; starting with empty vars this time</translation>
+        </message>
+        <message>
+            <source>品种已并进配方：引擎变量（基准、补偿、EWMA、拾取示教）从旧的品种文件「%1」复制到这份配方的「%2」</source>
+            <translation>Products are merged into recipes: engine vars (references, offsets, EWMA, pick teach) were copied from the old product file "%1" to this recipe's "%2"</translation>
+        </message>
+        <message>
+            <source>；旧目录里还有 %1 没迁（品种不再切换，要用就新建一份配方再拷进去）</source>
+            <translation>; %1 in the old folder were not migrated (products are no longer switched; to use one, create a recipe and copy it in)</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
         </message>
         <message>
             <source>引擎变量文件「%1」读不进来（%2），按空变量起，原文件另存为 .bad</source>
@@ -6087,6 +6107,10 @@
         <message>
             <source>最近一次 %1</source>
             <translation>last %1</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」的基准、补偿没带过去（%2）：新配方里要在检查器核一遍、重新设</source>
+            <translation>References and offsets of assembly station "%1" were not carried over (%2): check them in the inspector of the new recipe and set them again</translation>
         </message>
         <message>
             <source>删掉的位置上挂着的卡槽跟着去掉了：%1</source>
@@ -6706,10 +6730,6 @@
         <message>
             <source>工位「%1」不在方案里</source>
             <translation>Station "%1" is not in the solution</translation>
-        </message>
-        <message>
-            <source>品种号 %1 越界（共 %2 个品种）</source>
-            <translation>Product number %1 is out of range (%2 products)</translation>
         </message>
         <message>
             <source>运动设备「%1」的轴 %2 被「%3」与「%4」同时用：一根轴只给一个装配工位（不同的轴可以分给不同的工位）</source>
@@ -17970,10 +17990,6 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <translation>Assembly station "%1" is not assembled (start or rebuild once, then try again)</translation>
         </message>
         <message>
-            <source>装配工位「%1」换到品种「%2」</source>
-            <translation>Assembly station "%1" switched to product "%2"</translation>
-        </message>
-        <message>
             <source>拍照位置表改了：位置工位已按新表增删，编辑区按新主干重读</source>
             <translation>Capture position table changed: position stations were added/removed per the new table, and the editor reloaded the new trunk</translation>
         </message>
@@ -20725,10 +20741,6 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>The latest shot: how many positions, how long the slowest one took from being triggered to its frame reaching the host, and how far apart the frame times are (about one trigger call with the parallel software trigger; only the transfer spread with hardware sync)</translation>
         </message>
         <message>
-            <source>品种</source>
-            <translation>Product</translation>
-        </message>
-        <message>
             <source>中止巡检</source>
             <translation>Abort check</translation>
         </message>
@@ -20757,8 +20769,8 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>Increment</translation>
         </message>
         <message>
-            <source>当前品种的模板</source>
-            <translation>Templates of the current product</translation>
+            <source>当前配方的模板</source>
+            <translation>Templates of the current recipe</translation>
         </message>
         <message>
             <source>贴合残差（最近 %1 件）</source>
@@ -20828,40 +20840,16 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <source>已发「%1」</source>
             <translation>Sent "%1"</translation>
         </message>
-        <message>
-            <source>没接上：换不了品种</source>
-            <translation>Not connected: cannot change the product</translation>
-        </message>
-        <message>
-            <source>没换成：%1</source>
-            <translation>Not changed: %1</translation>
-        </message>
-        <message>
-            <source>已换到「%1」</source>
-            <translation>Changed to "%1"</translation>
-        </message>
     </context>
     <context>
         <name>quartz::ui::AsmInspector</name>
-        <message>
-            <source>补偿量（当前品种；改了就生效）</source>
-            <translation>Offsets (current product; changes take effect immediately)</translation>
-        </message>
         <message>
             <source>清零</source>
             <translation>Clear</translation>
         </message>
         <message>
-            <source>EWMA 偏置（当前品种）</source>
-            <translation>EWMA bias (current product)</translation>
-        </message>
-        <message>
             <source>贴合之后的复检逐件学系统偏差 B，「计算」与闭环对位时目标整体扣掉 B；复检自己在不扣 B 的理想位置上算残差</source>
             <translation>Rechecks after placement learn the systematic offset B part by part; Calculate and the closed loop subtract B from the targets as a whole; the recheck itself measures against the ideal position without B</translation>
-        </message>
-        <message>
-            <source>示教槽（当前品种）</source>
-            <translation>Teach slots (current product)</translation>
         </message>
         <message>
             <source>拾取示教（动作 7）把料坐标系与抓取位姿记进料的朝向所在的槽；拾取（动作 8）按它算抓取位姿。没示教的槽回 NG（不回落 0 槽）</source>
@@ -20918,6 +20906,26 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
         <message>
             <source>主干工步：锁定（结构由拍照位置表生成，只能改参数）</source>
             <translation>Trunk step: locked (the structure is generated from the capture position table; only parameters can be changed)</translation>
+        </message>
+        <message>
+            <source>基准（改了就生效；撤销用 Ctrl+Z）</source>
+            <translation>Reference (takes effect on change; undo with Ctrl+Z)</translation>
+        </message>
+        <message>
+            <source>目标+对象位置：拍到的是对象，目标是这里设的图像位置；对位偏差 = 对象 − 基准。没设基准时计算、全流程、复检都会被拒</source>
+            <translation>Target+object position: the object is shot and the target is the image position set here; alignment deviation = object − reference. Compute, full flow and recheck are refused while it is not set</translation>
+        </message>
+        <message>
+            <source>补偿量（随配方；改了就生效）</source>
+            <translation>Offsets (per recipe; take effect on change)</translation>
+        </message>
+        <message>
+            <source>EWMA 偏置（随配方）</source>
+            <translation>EWMA bias (per recipe)</translation>
+        </message>
+        <message>
+            <source>示教槽（随配方）</source>
+            <translation>Teach slots (per recipe)</translation>
         </message>
         <message>
             <source>检查器没接上组合根（无头或测试宿主）</source>
@@ -20984,10 +20992,22 @@ Its runtime data (products, calibration) stays on disk; adding a station with th
             <translation>No B learned yet; nothing to clear</translation>
         </message>
         <message>
-            <source>把当前品种学到的 B 与件数清掉（记审计、立即存盘）：点一下变「再点一次清零」，3 秒内再点才清；重新标定会自动清。
+            <source>把这份配方学到的 B 与件数清掉（记审计、立即存盘）：点一下变「再点一次清零」，3 秒内再点才清；重新标定会自动清。
 要把 B 固化进目标补偿：填 −B（只有 X / Y），再关掉 EWMA、清零</source>
-            <translation>Clears the B and part count learned for the current product (audited and saved at once): the first click turns into "Click again to clear", and only a second click within 3 s clears; recalibration clears it automatically.
+            <translation>Clear the B and part count learned for this recipe (audited, saved at once): one click turns it into "click again to clear", clear by clicking again within 3 s; recalibration clears it automatically.
 To bake B into the target offset: enter −B (X / Y only), then turn EWMA off and clear</translation>
+        </message>
+        <message>
+            <source>再点一次确认：清掉这份配方学到的 B = %1（%2 件）；清掉之后要重新学十来件</source>
+            <translation>Click again to confirm: clear B = %1 (%2 parts) learned for this recipe; it takes about ten parts to learn again</translation>
+        </message>
+        <message>
+            <source>再点一次确认：清掉「%1」示教；清掉之后这个朝向的料要重新示教才能拾取</source>
+            <translation>Click again to confirm: clear the teach of "%1"; parts in this orientation must be taught again before picking</translation>
+        </message>
+        <message>
+            <source>动作进行中：跑完再设基准</source>
+            <translation>An action is running: set the reference after it finishes</translation>
         </message>
         <message>
             <source>
@@ -20998,10 +21018,6 @@ Not available now: %1</translation>
         <message>
             <source>再点一次清零</source>
             <translation>Click again to clear</translation>
-        </message>
-        <message>
-            <source>再点一次确认：清掉品种「%1」的 B = %2（%3 件）；清掉之后要重新学十来件</source>
-            <translation>Click again to confirm: clear B = %2 (%3 parts) of product "%1"; after clearing it takes about ten parts to learn again</translation>
         </message>
         <message>
             <source>%1 EWMA 偏置已清零（已存盘、记审计）</source>
@@ -21034,10 +21050,6 @@ Not available now: %1</translation>
         <message>
             <source>再点一次清掉</source>
             <translation>Click again to clear</translation>
-        </message>
-        <message>
-            <source>再点一次确认：清掉品种「%1」的「%2」示教；清掉之后这个朝向的料要重新示教才能拾取</source>
-            <translation>Click again to confirm: clear the "%2" teach of product "%1"; afterwards a part in this orientation must be taught again before picking</translation>
         </message>
         <message>
             <source>%1 「%2」的示教已清掉（已存盘、记审计）</source>
@@ -21147,10 +21159,6 @@ Not available now: %1</translation>
             <translation>Target+object</translation>
         </message>
         <message>
-            <source>目标+对象：一个位置自己成一个点——拍到的是对象，目标是事先设好的基准图像位置（向导第 4 步「设为基准」）；只许固定安装</source>
-            <translation>Target+object: one position forms a point by itself - it shoots the object, the target is a preset reference image position (wizard step 4 "Set as reference"); fixed mount only</translation>
-        </message>
-        <message>
             <source>这个位置看哪个 Mark（方案级，生产画面格子标题写它）；空 = 按相机</source>
             <translation>Which Mark this position looks at (solution-wide, shown in the production tile title); empty = by camera</translation>
         </message>
@@ -21219,6 +21227,10 @@ Not available now: %1</translation>
             <translation>The table was applied, but: %1</translation>
         </message>
         <message>
+            <source>目标+对象：一个位置自己成一个点——拍到的是对象，目标是事先设好的基准图像位置（检查器「拍照定位·对象」页「基准」里设）；只许固定安装</source>
+            <translation>Target+object: a position forms a point by itself — the object is shot and the target is a reference image position set beforehand (set it under Reference on the inspector's "拍照定位·对象" page); fixed mounting only</translation>
+        </message>
+        <message>
             <source>拍照位置表 · %1 个位置 · %2 点 · %3 台相机</source>
             <translation>Capture position table · %1 position(s) · %2 point(s) · %3 camera(s)</translation>
         </message>
@@ -21233,6 +21245,65 @@ Not available now: %1</translation>
         <message>
             <source>再点一次删除「%1」</source>
             <translation>Click again to delete "%1"</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AsmRefPanel</name>
+        <message>
+            <source>设为基准（当前这件）</source>
+            <translation>Set as reference (this part)</translation>
+        </message>
+        <message>
+            <source>把这个位置最近一拍的对象位姿设为基准：先把件摆在要对准的位置、拍一次对象</source>
+            <translation>Set this position's last shot object pose as the reference: place the part where it should align and shoot the object once</translation>
+        </message>
+        <message>
+            <source>用图像中心</source>
+            <translation>Use image centre</translation>
+        </message>
+        <message>
+            <source>基准 = 这台相机最近一帧的图像中心、角度 0</source>
+            <translation>Reference = the image centre of this camera's latest frame, angle 0</translation>
+        </message>
+        <message>
+            <source> px</source>
+            <translation> px</translation>
+        </message>
+        <message>
+            <source> °</source>
+            <translation> °</translation>
+        </message>
+        <message>
+            <source>改完离开数框（或停手 0.8 秒）就写成基准，不用再点按钮；撤销用顶栏撤销或 Ctrl+Z</source>
+            <translation>Leave the box (or pause 0.8 s) and the numbers become the reference, no button needed; undo with the top bar Undo or Ctrl+Z</translation>
+        </message>
+        <message>
+            <source>设基准没接上（无头或测试宿主）</source>
+            <translation>Setting the reference is not wired (headless or test host)</translation>
+        </message>
+        <message>
+            <source>这个工位还没装配上：先按顶栏「启动」</source>
+            <translation>This station is not assembled yet: press Start on the top bar first</translation>
+        </message>
+        <message>
+            <source>「%1」的基准：(%2, %3, %4°)</source>
+            <translation>Reference of "%1": (%2, %3, %4°)</translation>
+        </message>
+        <message>
+            <source>「%1」还没设基准（试跑与生产前要设）</source>
+            <translation>"%1" has no reference yet (set it before trial runs and production)</translation>
+        </message>
+        <message>
+            <source>位置「%1」还没有图：先拍一次对象（或启动产线）</source>
+            <translation>Position "%1" has no image yet: shoot the object once (or start the line)</translation>
+        </message>
+        <message>
+            <source>没设上：%1</source>
+            <translation>Not set: %1</translation>
+        </message>
+        <message>
+            <source>「%1」的基准设为 (%2, %3, %4°)</source>
+            <translation>Reference of "%1" set to (%2, %3, %4°)</translation>
         </message>
     </context>
     <context>
@@ -21252,10 +21323,6 @@ Not available now: %1</translation>
         <message>
             <source>；</source>
             <translation>; </translation>
-        </message>
-        <message>
-            <source>品种</source>
-            <translation>Product</translation>
         </message>
         <message>
             <source>记抓取位</source>
@@ -21350,18 +21417,6 @@ Not available now: %1</translation>
         <message>
             <source>「%1」没发出去：%2</source>
             <translation>"%1" was not sent: %2</translation>
-        </message>
-        <message>
-            <source>没接上：组合根没给换品种入口</source>
-            <translation>Not connected: the composition root provided no product-change entry</translation>
-        </message>
-        <message>
-            <source>当前品种：%1</source>
-            <translation>Current product: %1</translation>
-        </message>
-        <message>
-            <source>换品种没成：%1</source>
-            <translation>Product change failed: %1</translation>
         </message>
         <message>
             <source>没接上：组合根没给记抓取位的入口</source>
@@ -21482,8 +21537,8 @@ Not available now: %1</translation>
             <translation>Assembly station "%1" is not assembled: the engine variables cannot be undone (start once or reassemble, then undo)</translation>
         </message>
         <message>
-            <source>装配工位「%1」已换到品种「%2」：「%3」的引擎变量撤不回去（换回那个品种再撤）</source>
-            <translation>Assembly station "%1" has switched to product "%2": the engine variables of "%3" cannot be undone (switch back to that product, then undo)</translation>
+            <source>装配工位「%1」换过配方了：换型之前那份引擎变量撤不回去（切回原来的配方再撤）</source>
+            <translation>The recipe of assembly station "%1" was switched: the engine vars from before the changeover cannot be undone (switch back to that recipe to undo)</translation>
         </message>
         <message>
             <source>装配工位「%1」的%2在这一步之后又被改过（试跑 / 生产 / PLC）：不撤，免得盖掉后来的值</source>
@@ -21518,8 +21573,8 @@ Not available now: %1</translation>
             <translation>The calibration was restored; %1</translation>
         </message>
         <message>
-            <source>「%1」标定完成，但期间换了品种：这一次不进撤销</source>
-            <translation>"%1" calibrated, but the product changed meanwhile: this one is not on the undo stack</translation>
+            <source>「%1」标定完成，但期间换了配方：这一次不进撤销</source>
+            <translation>Calibration of "%1" finished but the recipe changed meanwhile: this one is not added to undo</translation>
         </message>
         <message>
             <source>「%1」标定完成，但标定文件读不开（被占用？）：这一次不进撤销</source>
@@ -21851,10 +21906,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>The text channel the robot sends requests on (cannot be the robot motion output's channel)</translation>
         </message>
         <message>
-            <source>机械手发「%1 &lt;动作&gt; [品种] [件号]」（动作 1–8 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK；9 或 GRIP = 记抓取位；品种 1 起，0 = 不换）；做完视觉回「%2」，判 NG / 出错 / 忙回「%3」。x / y / rz 是运控平台前三根实轴的目标（机械手平台 = 控制器坐标）：计算、全流程是放置 / 对位的目标，拾取（8）是抓取位姿，记抓取位（9）是记下的位姿，别的动作写 0；dx / dy / dd 与它们同一个坐标系（拾取是料偏差）。要按件号配对就在模板里加 {part}。模板在方案 robotReq 段里改</source>
-            <translation>The robot sends "%1 &lt;action&gt; [product] [part]" (action 1–8 or TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK; 9 or GRIP = record grip; product from 1, 0 = no change); when done, vision replies "%2", or "%3" for NG / error / busy. x / y / rz are the targets of the motion stage's first three physical axes (robot stage = controller coordinates): for compute and full flow the place / alignment target, for pick (8) the grip pose, for record grip (9) the recorded pose, 0 for other actions; dx / dy / dd are in the same frame (for pick: the part deviation). Add {part} to the template to pair replies by part number. The templates are edited in the solution's robotReq section</translation>
-        </message>
-        <message>
             <source>连机械手控制器的文本通道</source>
             <translation>The text channel to the robot controller</translation>
         </message>
@@ -21951,64 +22002,8 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Move the robot / stage to the grip (gripper over the part), click to record the current pose, move away, then teach</translation>
         </message>
         <message>
-            <source>设为基准（当前这件）</source>
-            <translation>Set as reference (this piece)</translation>
-        </message>
-        <message>
-            <source>把这个位置最近一拍的对象位姿设为基准：先把件放在要对准的位置、拍一次对象</source>
-            <translation>Use the latest object pose of this position as the reference: put the piece where it should be aligned and shoot the object once</translation>
-        </message>
-        <message>
-            <source>用图像中心</source>
-            <translation>Use image centre</translation>
-        </message>
-        <message>
-            <source>基准 = 这台相机最近一帧的图像中心、角度 0</source>
-            <translation>Reference = the image centre of this camera's latest frame, angle 0</translation>
-        </message>
-        <message>
-            <source> px</source>
-            <translation> px</translation>
-        </message>
-        <message>
-            <source> °</source>
-            <translation> °</translation>
-        </message>
-        <message>
-            <source>填入</source>
-            <translation>Set</translation>
-        </message>
-        <message>
-            <source>基准 = 左边三个数（像素列、像素行、角度）</source>
-            <translation>Reference = the three numbers on the left (pixel column, pixel row, angle)</translation>
-        </message>
-        <message>
-            <source>这个工位还没装配上：先按顶栏「启动」</source>
-            <translation>This station is not assembled yet: press "Start" in the top bar first</translation>
-        </message>
-        <message>
             <source>忙：等手上的事做完</source>
             <translation>Busy: wait for the current job to finish</translation>
-        </message>
-        <message>
-            <source>「%1」的基准：(%2, %3, %4°)</source>
-            <translation>Reference of "%1": (%2, %3, %4°)</translation>
-        </message>
-        <message>
-            <source>「%1」还没设基准（试跑与生产前要设）</source>
-            <translation>"%1" has no reference yet (set it before the trial run and production)</translation>
-        </message>
-        <message>
-            <source>位置「%1」还没有图：先拍一次对象（或启动产线）</source>
-            <translation>Position "%1" has no image yet: shoot the object once (or start the line)</translation>
-        </message>
-        <message>
-            <source>没设上：%1</source>
-            <translation>Not set: %1</translation>
-        </message>
-        <message>
-            <source>「%1」的基准设为 (%2, %3, %4°)</source>
-            <translation>Reference of "%1" set to (%2, %3, %4°)</translation>
         </message>
         <message>
             <source>一键调优在跑：各工位按最近一帧试跑一轮…</source>
@@ -22337,6 +22332,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>接 PLC 线的 IO 设备（方案 io 段里的；不能是 IO 控制线 line_io.json 用的那台）</source>
             <translation>The IO device wired to the PLC (from the solution's io section; not the one used by the IO control line in line_io.json)</translation>
+        </message>
+        <message>
+            <source>机械手发「%1 &lt;动作&gt; [品种] [件号]」（动作 1–8 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK；9 或 GRIP = 记抓取位；品种写 0 或 1——品种已并进配方，写 2 起回错误码 3、换型用配方号）；做完视觉回「%2」，判 NG / 出错 / 忙回「%3」。x / y / rz 是运控平台前三根实轴的目标（机械手平台 = 控制器坐标）：计算、全流程是放置 / 对位的目标，拾取（8）是抓取位姿，记抓取位（9）是记下的位姿，别的动作写 0；dx / dy / dd 与它们同一个坐标系（拾取是料偏差）。要按件号配对就在模板里加 {part}。模板在方案 robotReq 段里改</source>
+            <translation>The robot sends "%1 &lt;action&gt; [product] [part]" (action 1–8 or TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK; 9 or GRIP = record grip; write 0 or 1 for product — products are merged into recipes, 2 and up get error code 3, change over with the recipe number); when done, vision replies "%2", or "%3" for NG / error / busy. x / y / rz are the targets of the motion stage's first three physical axes (robot stage = controller coordinates): for compute and full flow the place / alignment target, for pick (8) the grip pose, for record grip (9) the recorded pose, 0 for other actions; dx / dy / dd are in the same frame (for pick: the part deviation). Add {part} to the template to pair replies by part number. The templates are edited in the solution's robotReq section</translation>
         </message>
         <message>
             <source>%1：%2</source>
@@ -42033,6 +42032,14 @@ Click → back to Live</translation>
         <message>
             <source>没有另存为配方：这几份资产拷不过去：%1（可能正被别的程序占用，或磁盘满了）。已退回，新配方的文件一个都没留下</source>
             <translation>Recipe not saved: these assets could not be copied: %1 (possibly locked by another program, or the disk is full). Rolled back; none of the new recipe's files were left behind</translation>
+        </message>
+        <message>
+            <source>配方已存好，但：%1</source>
+            <translation>The recipe is saved, but: %1</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
         </message>
         <message>
             <source>删不掉 %1：%2</source>

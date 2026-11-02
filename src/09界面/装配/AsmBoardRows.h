@@ -9,7 +9,7 @@
 // 所以 Ok + 有原因 = NG；干不成（Failed / Aborted …）按流程清单的状态词。
 // ============================================================================
 #include "AssemblyHooks.h"   // AsmStatusView、装配库的数据头
-#include "DisplayPack.h"     // 20261011 ZJH Q2a-T11 vision::NodeBrief：卡槽卡片的状态
+#include "DisplayPack.h"     // 20261011 ZJH Q2a-T11 vision::NodeBrief：卡槽卡片的状态（20261102 ZJH 也带进 abi::OverlayItem：基准十字）
 #include "FlowListRows.h"    // ResultTone、nodeStatusText：与流程清单同一套词与语气
 #include "ToolCatalog.h"     // 20261027 ZJH A1 ToolInfo：卡槽工具下拉的判据
 
@@ -58,6 +58,12 @@ AsmCardState asmCardState(const QString& strNode, const assembly::AsmTraceEntry*
 // 20261010 ZJH 卡片里逐行的细节：拍照 = 逐位置 Mark（没找到写明）；计算 = 目标轴位 A 与产品偏差 P；闭环 = 逐轮子步；复检 = 残差；动作 = 本轮动作与来源；
 // 20261013 ZJH Q9c-T6 拍料 = 逐个料 Mark；拾取求解 = 最近一次的抓取位姿与料偏差、抓取位记没记、示教了几槽
 QStringList asmCardLines(const QString& strNode, const AsmStatusView& view, const assembly::AsmTraceEntry* pLast);
+// 20261102 ZJH 第 2 刀 P1（对照 A8，原型的「未设基准」角标）：「拍照定位·对象」卡片顶上那一句——有目标+对象位置还没设基准时
+// 点名第一个、说去哪设；都设了 / 不是这张卡片 / 没装配上（引擎变量读不到，不能断言没设）= 空
+QString asmRefMissingLine(const QString& strNode, const assembly::AssemblyDef& def, const AsmStatusView& view);
+// 20261102 ZJH 第 2 刀 P3（对照 A8，原型的基准十字）：目标+对象位置的位置工位那一格叠上的基准——横竖两段折线（臂长 = 图幅长边的 6%、至少 20 px，
+// 图幅不知道时按 1000 px 算）+「基准 <位置>」字，信息色（OverlayItem 坐标是原图像素：col = x、row = y）
+QVector<abi::OverlayItem> asmRefOverlays(const assembly::AsmRefPose& ref, const QString& strPosition, int nImageW, int nImageH);
 // 20261013 ZJH Q9c-T6 抓取位一句话（阶段板拾取行、拾取求解卡片共用）：「抓取位没记 · 已示教 0 槽」/「抓取位已记 (x, y, d°) HH:mm:ss · 已示教 n 槽」
 QString asmGripText(const assembly::AsmPickVars& pick);
 

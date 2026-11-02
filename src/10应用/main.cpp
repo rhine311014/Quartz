@@ -2250,10 +2250,7 @@ int main(int argc, char* argv[]) {
             v.bLineRunning = assembler.started();   // 20261010 ZJH Q1-15：产线没起时动作发不出去（工位没在运行），界面提示先按「启动」
             v.bBusy = pHub->busy();             // 20261031 ZJH 中枢是否在跑动作
             v.strBorrower = pHub->borrower();   // 20261012 ZJH Q6 评审 B-I3：借走中枢的是谁（看板写「精度体检占用」）
-            const quartz::assembly::AssemblyDef def = pRt->def();   // 20261010 ZJH 当前定义（品种表与当前品种）
-            v.lstProducts = def.lstProducts;                        // 20261031 ZJH 品种表
-            v.nProduct = def.nProduct;          // 20261031 ZJH 当前品种号
-            v.strProduct = def.productName();   // 20261031 ZJH 当前品种名
+            v.strVarsOwner = pRt->vars().owner();   // 20261102 ZJH 第 2 刀 P2：这份引擎变量是谁的（配方的资产前缀；界面改动时带回去核对）
             v.last = pHub->last();              // 20261031 ZJH 最近一次完成的动作
             v.nTraceRev = pRt->trace().revision();          // 20261031 ZJH 追踪表的版本号，界面据此判要不要重取
             v.vars = pRt->vars().snapshot();                // 20261031 ZJH 引擎变量快照
@@ -2302,46 +2299,8 @@ int main(int argc, char* argv[]) {
             if (f.size() > kTail && !lst.isEmpty()) lst.removeFirst();   // 20261011 ZJH 从中间截的第一行不完整
             return lst;  // 20261031 ZJH 返回最近的审计行
         };
-        // 20261010 ZJH 换品种：经中枢（与动作抢同一把忙标志：忙时拒、越界拒）。写回方案、记审计不在这里——
-        // 由下面的品种出口统一做（评审 I2：PLC 带品种号换的原来既不写回方案也不记审计）
-        asmHooks.fnSelectProduct = [](const QString& strSt, int nProduct, QString* pErr) {
-            quartz::assembly::AsmTriggerHub* pHub = s_pAsmAsm ? s_pAsmAsm->hub(strSt) : nullptr;   // 20261010 ZJH 这个工位的中枢
-            if (!pHub) {  // 20261031 ZJH 没装配上：换不了品种
-                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没装配上（启动一次或重装之后再试）").arg(strSt);  // 20261031 ZJH 说明原因
-                return false;  // 20261031 ZJH 失败
-            }
-            quartz::assembly::AsmErr eErr = quartz::assembly::AsmErr::None;   // 20261010 ZJH 拒绝时的错误码（原因在 pErr 里）
-            return pHub->selectProduct(nProduct, &eErr, pErr);                // 20261031 ZJH 经中枢换品种，忙时或越界被拒
-        };
-        // 20261010 ZJH 评审 I2：品种出口——界面经中枢换、PLC 带品种号换，都从运行时这一个口出来（可能在 PLC 轮询线程上）。
-        // 投回界面线程（方案只在界面线程上改）：当前品种写回方案（下次开机还是它）、记审计（PLC 换的记在「PLC」头上）
-        if (s_pAsmAsm) {
-            // 20261031 ZJH 品种出口：参数为工位、新品种号、旧 / 新品种名与来源
-            s_pAsmAsm->setProductSink([&solution, &window](const QString& strSt, int nProduct, const QString& strOld, const QString& strNew,
-                                                           quartz::assembly::AsmSource eSource) {
-                // 20261031 ZJH 投回界面线程处理，方案只在界面线程上改
-                QMetaObject::invokeMethod(qApp, [&solution, &window, strSt, nProduct, strOld, strNew, eSource] {
-                    // 20261025 ZJH P2-b5a：界面手动换的（调机态）写回方案这一下是一步；评审 3：PLC / IO / 机器人 / 不明来源换的不登记（栈外写入，下一次核对清栈）
-                    const QByteArray baUndo = eSource == quartz::assembly::AsmSource::Manual ? window.undoStepBegin() : QByteArray();
-                    QString strErr;   // 20261010 ZJH 写回失败原因（工位刚被删 / 换了方案：只记日志）
-                    // 20261031 ZJH 当前品种写回方案，失败只记日志
-                    if (!quartz::assembly::setAssemblyProduct(&solution, strSt, nProduct, &strErr)) {
-                        QZ_LOGW("Assembly", QStringLiteral("品种没写回方案（%1）：%2").arg(strSt, strErr));   // i18n: skip（日志）
-                    }
-                    window.undoStepEnd(QCoreApplication::translate("quartz::app::main", "装配工位「%1」换到品种「%2」").arg(strSt, strNew), baUndo);   // 20261025 ZJH 没变不压
-                    // 20261015 ZJH Q12c 评审 A-M10：品种换了（PLC 带品种号换的也走这里）——模板状态在读的那次是旧品种的快照，作废并补读（同看板换品种）
-                    if (quartz::ui::TemplateStatusService* pTplSvc = window.templateStatusService()) pTplSvc->invalidate();
-                    const QString strWhat = QStringLiteral("装配/%1/品种").arg(strSt);   // i18n: skip（审计）
-                    if (eSource == quartz::assembly::AsmSource::Plc) {                     // 20261031 ZJH PLC 换的：审计操作人记成 PLC
-                        const quartz::ui::ScopedAuditActor actor(QStringLiteral("PLC"));   // i18n: skip（审计操作人）
-                        quartz::foundation::Audit::record(strWhat, strOld, strNew);        // 20261031 ZJH 记审计：哪个工位的品种，从旧到新
-                    } else {  // 20261031 ZJH 界面或其它来源换的
-                        quartz::foundation::Audit::record(strWhat, strOld, strNew);   // 20261010 ZJH 界面换的：记当前登录用户
-                    }
-                // 20261031 ZJH 排队投递，不在调用线程上直接执行
-                }, Qt::QueuedConnection);
-            });
-        }
+        // 20261102 ZJH 第 2 刀 P2（U1：品种并进配方）：换品种钩子与品种出口（写回方案、记审计、作废模板状态）去掉了——
+        // 运行中不再切品种；引擎变量随配方（换配方整份重装，运行时连同它换新）
         // 20261010 ZJH Q1-14 改拍照位置表：忙时拒；改表（重生成主干、增删位置工位、记审计——方案原样不动或整份改成）→
         // 结构变了，全量重装（与设备窗口 fnRebuild 同一套：停链路 → 停装配器 → 装配，原来在跑的再起）→ 运行画面重铺。
         // 返回真 = 表已进方案；重装没成时 *pErr 带告警（表照样生效，界面标出来）
@@ -2382,7 +2341,7 @@ int main(int argc, char* argv[]) {
         };
         // 20261011 ZJH Q2a 评审 I3（设计 §3.2）：检查器补偿节点页改一个补偿量——改当前品种的引擎变量、落盘、记审计都在运行时里做；
         // 现取运行时（换型 / 重装之后是新的），没装配上就说清楚
-        asmHooks.fnSetOffset = [](const QString& strSt, const QString& strProduct, int nRow, int nAxis, double dValue, QString* pErr) {
+        asmHooks.fnSetOffset = [](const QString& strSt, const QString& strOwner, int nRow, int nAxis, double dValue, QString* pErr) {
             // 20261031 ZJH 现取运行时，换型或重装之后是新的
             const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
             if (!pRt) {         // 20261031 ZJH 没装配上：改不了
@@ -2390,17 +2349,17 @@ int main(int argc, char* argv[]) {
                 return false;   // 20261011 ZJH 没装配上：改不了
             }
             // 20261029 ZJH 审核 A3-2：带上界面上看到的品种——认品种 / 行 / 轴 / 有限数 / 落盘由运行时判
-            return pRt->setOffset(strProduct, nRow, nAxis, dValue, pErr);   // 20261029 ZJH 交回改没改成（品种刚换了也拒）
+            return pRt->setOffset(strOwner, nRow, nAxis, dValue, pErr);   // 20261029 ZJH 交回改没改成（换过配方也拒）
         };
         // 20261012 ZJH Q7-T5：检查器补偿节点页「EWMA 偏置」清零——归零、落盘、记审计都在运行时里做；现取运行时，没装配上就说清楚
-        asmHooks.fnClearBias = [](const QString& strSt, const QString& strProduct, QString* pErr) {
+        asmHooks.fnClearBias = [](const QString& strSt, const QString& strOwner, QString* pErr) {
             // 20261031 ZJH 现取运行时，换型或重装之后是新的
             const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
             if (!pRt) {         // 20261031 ZJH 没装配上：清不了
                 if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没装配上（启动一次或重装之后再试）").arg(strSt);  // 20261031 ZJH 说明原因
                 return false;   // 20261012 ZJH 没装配上：清不了
             }
-            return pRt->clearBias(strProduct, pErr);   // 20261012 ZJH 认品种、归零、落盘、记审计
+            return pRt->clearBias(strOwner, pErr);   // 20261012 ZJH 认配方、归零、落盘、记审计
         };
         // 20261012 ZJH Q8 机台示意（设计 docs/superpowers/specs/2026-10-12-quartz-q8-machine-schematic-design.md §0.5）：取示意 / 改机台设置 / 导入 DXF，
         // 编排在 AsmMachineWiring（与用例台架共用）。装配上了交运行时（标定与引擎变量取它手里的），没装配上读盘（按文件戳缓存）；
@@ -2427,18 +2386,18 @@ int main(int argc, char* argv[]) {
             }
             return pHub->recordGrip(QCoreApplication::translate("quartz::app::main", "记抓取位"), pOut, pErr);               // 20261031 ZJH 中枢一手包办：借、读位姿、写变量、落盘、审计、还
         };
-        // 20261013 ZJH Q9c-T6 检查器拾取求解页「清这一槽」：认品种、清、落盘、记审计都在运行时里做；现取运行时，没装配上就说清楚
-        asmHooks.fnClearPickSlot = [](const QString& strSt, const QString& strProduct, int nSlot, QString* pErr) {
+        // 20261013 ZJH Q9c-T6 检查器拾取求解页「清这一槽」：认配方、清、落盘、记审计都在运行时里做；现取运行时，没装配上就说清楚
+        asmHooks.fnClearPickSlot = [](const QString& strSt, const QString& strOwner, int nSlot, QString* pErr) {
             // 20261031 ZJH 现取运行时
             const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
             if (!pRt) {         // 20261031 ZJH 没装配上：清不了
                 if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」没装配上（启动一次或重装之后再试）").arg(strSt);  // 20261031 ZJH 说明原因
                 return false;   // 20261013 ZJH 没装配上：清不了
             }
-            return pRt->clearPickSlot(strProduct, nSlot, pErr);  // 20261031 ZJH 认品种、清这一槽、落盘、记审计
+            return pRt->clearPickSlot(strOwner, nSlot, pErr);  // 20261031 ZJH 认配方、清这一槽、落盘、记审计
         };
-        // 20261026 ZJH P2-g3 设基准：认品种、写、落盘、记审计都在运行时里做；现取运行时，没装配上就说清楚
-        asmHooks.fnSetReference = [](const QString& strSt, const QString& strProduct, const QString& strPos, const quartz::align::Pose& pose, QString* pErr) {
+        // 20261026 ZJH P2-g3 设基准：认配方、写、落盘、记审计都在运行时里做；现取运行时，没装配上就说清楚
+        asmHooks.fnSetReference = [](const QString& strSt, const QString& strOwner, const QString& strPos, const quartz::align::Pose& pose, QString* pErr) {
             // 20261031 ZJH 现取运行时
             const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
             if (!pRt) {         // 20261031 ZJH 没装配上：设不了
@@ -2451,10 +2410,20 @@ int main(int argc, char* argv[]) {
                 if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位「%1」动作进行中：跑完再设基准").arg(strSt);  // 20261031 ZJH 说明原因
                 return false;            // 20261031 ZJH 失败
             }
-            return pRt->setReference(strProduct, strPos, pose, pErr);  // 20261031 ZJH 认品种、写基准、落盘、记审计
+            return pRt->setReference(strOwner, strPos, pose, pErr);  // 20261031 ZJH 认配方、写基准、落盘、记审计
         };
         // 20261025 ZJH P2-b5c：撤销引擎变量 / 标定要现取运行时（重装之后是新的一个）
         asmHooks.fnRuntime = [](const QString& strSt) -> std::shared_ptr<quartz::assembly::AsmRuntime> { return s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr; };
+        // 20261031 ZJH 位置工位最近一帧的图幅，没有帧时为空尺寸
+        // 20261102 ZJH 第 2 刀 P1（A8）：从向导钩子挪到这里——检查器基准段的「用图像中心」也要它（向导取同一份）
+        asmHooks.fnImageSize = [&window](const QString& strPosSt) {
+            const quartz::abi::FramePtr pFrame = window.latestFrame(strPosSt);   // 20261026 ZJH 记录缓存里那条带的帧
+            if (!pFrame || !pFrame->hoImage.IsInitialized()) return QSize();     // 20261031 ZJH 没有帧或帧里没图：给空尺寸
+            Hlong nW = 0;   // 20261026 ZJH 宽
+            Hlong nH = 0;   // 20261026 ZJH 高
+            pFrame->hoImage.GetImageSize(&nW, &nH);  // 20261031 ZJH 读出宽高
+            return QSize(static_cast<int>(nW), static_cast<int>(nH));  // 20261031 ZJH 交回图幅
+        };
         window.setAssemblyHooks(asmHooks);  // 20261031 ZJH 交给运行画面，它会在外面包一层撤销登记
         // 20261011 ZJH Q2e-T7 新建装配工位向导（调机态第三页）。新建 / 删除 / 改设置都走组合根那一跳（与用例共用：任一装配工位忙时拒 →
         // 方案里改 → 全量重装 → 运行画面重铺），三处共用一份全量重装（与改位置表 / 改卡槽同一套：停链路 → 停装配器 → 装配，原来在跑的再起）。
@@ -2597,24 +2566,18 @@ int main(int argc, char* argv[]) {
         wizHooks.fnRecordGrip = window.assemblyHooks().fnRecordGrip;
         wizHooks.fnNodeParams = asmHooks.fnNodeParams;   // 20261013 ZJH Q9c 评审 B-S2：第 4 步看「拾取求解」的抓取位来源
         // 20261026 ZJH P2-g3 第 4 步设基准：此刻运行时的引擎变量（当前品种）、设基准（取运行画面包过撤销的那一份）、位置工位最近一帧的图幅
-        wizHooks.fnVarsOf = [](const QString& strSt, quartz::assembly::AsmVarsData* pOut, QString* pProduct) {
+        wizHooks.fnVarsOf = [](const QString& strSt, quartz::assembly::AsmVarsData* pOut, QString* pOwner) {
             // 20261031 ZJH 现取运行时
             const std::shared_ptr<quartz::assembly::AsmRuntime> pRt = s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr;
             if (!pRt) return false;   // 20261026 ZJH 没装配上
-            if (pProduct) *pProduct = pRt->vars().product();  // 20261031 ZJH 当前品种
+            if (pOwner) *pOwner = pRt->vars().owner();  // 20261102 ZJH 第 2 刀 P2：这份引擎变量是谁的（当前配方的资产前缀）
             if (pOut) *pOut = pRt->vars().snapshot();         // 20261031 ZJH 引擎变量快照
             return true;              // 20261031 ZJH 取到了
         };
         wizHooks.fnSetReference = window.assemblyHooks().fnSetReference;         // 20261031 ZJH 设基准：取运行画面包过撤销的那一份
         // 20261031 ZJH 位置工位最近一帧的图幅，没有帧时为空尺寸
-        wizHooks.fnImageSize = [&window](const QString& strPosSt) {
-            const quartz::abi::FramePtr pFrame = window.latestFrame(strPosSt);   // 20261026 ZJH 记录缓存里那条带的帧
-            if (!pFrame || !pFrame->hoImage.IsInitialized()) return QSize();     // 20261031 ZJH 没有帧或帧里没图：给空尺寸
-            Hlong nW = 0;   // 20261026 ZJH 宽
-            Hlong nH = 0;   // 20261026 ZJH 高
-            pFrame->hoImage.GetImageSize(&nW, &nH);  // 20261031 ZJH 读出宽高
-            return QSize(static_cast<int>(nW), static_cast<int>(nH));  // 20261031 ZJH 交回图幅
-        };
+        // 20261102 ZJH 第 2 刀 P1：与检查器基准段同一份（挪到装配钩子上了）
+        wizHooks.fnImageSize = asmHooks.fnImageSize;
         // 20261023 ZJH P2-f1 第 3 步标定开始门：位置工位上的 Mark 训没训——与模板制作页、A 面模板状态同一个判法（isNodeTrained）
         wizHooks.fnMarkTrained = [&solution, &registry](const QString& strSt, const QString& strNode, int nProduct) {
             return quartz::ui::isNodeTrained(solution, registry, strSt, strNode, nProduct, quartz::foundation::Paths::recipes());   // 20261023 ZJH 训过 / 不是模板节点 = 真
@@ -3013,6 +2976,12 @@ int main(int argc, char* argv[]) {
         return quartz::vision::saveSolutionFile(solution, strSavePath,
                                                 quartz::vision::flowDirOf(quartz::foundation::Paths::recipes()), pErr);
     };
+    // 20261102 ZJH 第 2 刀 P3（U1：品种并进配方；用户 11-02 拍 D2）：另存为新配方时装配引擎变量怎么带——照抄当前 / 全部缺省的规则在 forkAssemblyRecipeVars
+    recipeMgr.setAssetForker([&solution](const QString& strFrom, const QString& strTo, quartz::vision::RecipeManager::RecipeStart eStart, QStringList* pWarn) {
+        // 20261102 ZJH 配方根同装配器的数据根；装配上了的工位取运行时内存那份
+        quartz::app::forkAssemblyRecipeVars(solution, quartz::foundation::Paths::recipes(), strFrom, strTo,
+                                            eStart == quartz::vision::RecipeManager::RecipeStart::CopyCurrent, s_pAsmAsm, pWarn);
+    });
     recipeMgr.setSaver([fnSaveSolutionTo, &recipeMgr, &solution](QString* pErr) {   // 20261015 ZJH 换型前「脏则存」
         // 20261015 ZJH Q13b 评审 A-C2：开机退回的临时空方案换型前不存——它不是哪一份配方，改动没有可存的地方（存盘会盖掉 recipes/default.json）；
         // 算「没有可存的」而不是失败：不然 PLC 准备另一份会因为「存不下」回 0x2203、永远换不走

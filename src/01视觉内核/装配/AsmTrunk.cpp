@@ -405,6 +405,11 @@ QString positionStationName(const QString& strAsm, const QString& strPosition) {
     return strAsm + QStringLiteral("·") + strPosition;   // 20261010 ZJH 「装配1·位置1」
 }
 
+// 20261102 ZJH 第 2 刀：一个位置的位置工位名（见头文件）
+QString positionStationOf(const QString& strAsm, const AsmPosition& pos) {
+    return pos.strStation.isEmpty() ? positionStationName(strAsm, pos.strName) : pos.strStation;   // 20261102 ZJH 写了用它，没写按装配工位名拼
+}
+
 // 20261031 ZJH 定位方式对应的定位节点类型
 QString positionLocatorType(const QString& strLocator) {
     return strLocator == QLatin1String(kAsmLocatorCorner) ? QStringLiteral("FindCorner") : QStringLiteral("BvRoughLocate");   // 20261027 ZJH 找顶点 / Mark 模板

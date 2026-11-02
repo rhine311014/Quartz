@@ -2,6 +2,36 @@
 
 ## [2026-11-02]
 
+### 19:33 - 第 2 刀闸门：源码规则两条与变异补强
+- **修改文件**: `src/09界面/装配/AsmBoardRows.cpp`（「未设基准」去掉 ⚠ 符号，P3-b）, `src/09界面/装配/AsmRefPanel.cpp`（排间距取刻度令牌，P3-i）, `src/10应用/AssemblyAssembler.cpp`（照抄 / 全空只在 bCopy 一处取舍）, `src/tests/TestAsmUi.cpp`（改了又改回去再离开不写）, `resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 全量两遍都只红 TestSourceRules 两条（符号图标、间距字面量），照规则改；变异 22 处里两处存活：M7 用例没走到「改过但同值」、M21 是等价写法——补用例、去掉重复取舍后复跑都红
+- **关联功能**: 界面规范、变异闸门
+
+### 18:28 - 第 2 刀评审修正（两轴评审）
+- **修改文件**: `src/09界面/装配/AsmRefPanel.h/.cpp`（交界面显示时记下的 owner、owner 变了作废没写的数）, `src/10应用/AssemblyAssembler.h/.cpp`（forkAssemblyRecipeVars：从 main.cpp 挪来；只读读源、不另存 .bad；源配方还没迁过读旧的当前品种文件）, `src/10应用/main.cpp`（只剩一行调用）, `src/01视觉内核/装配/AsmTrunk.h/.cpp`（positionStationOf 收拼法）, `src/09界面/运行画面/RunWindow.h/.cpp`（feedTile 头注释归位、RefMark 小结构、重取间隔起名）, `AsmRobotListener.cpp`、`AsmWizardPage.cpp`、`AsmPlcCodec.h`、`AsmRobotProtocol.h`（品种字段文字按 D3）, `AsmInspector.h`、`AsmVarsUndo.cpp`、`AsmRuntime.cpp`（改名后过时注释）, `CONTEXT.md`、`src/01视觉内核/README.md`、`docs/adr/0004`、`0014`（品种并进配方的修订）, 用例 `TestAsmUi`（换配方后旧界面敲的数被拒、没写的数作废）、`TestAsmAssembler`（分叉函数）、`TestAsmTrigger`（D3 报文写 1）, `resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: Spec 轴：设基准原来在写的那刻现取 owner、永远核得上，换配方后旧界面敲的数会写进新配方；另存为分叉读坏源会另存 .bad、源配方没迁过会写成空的。Standards 轴：组合根不放业务逻辑、注释错位与过时、术语表 / README / ADR 还写按品种
+- **关联功能**: 装配引擎变量、配方另存为、术语
+
+### 18:05 - 第 2 刀 P3：另存为带引擎变量与基准十字
+- **修改文件**: `src/01视觉内核/装配/AsmVars.h/.cpp`（asmForkedVars）, `src/01视觉内核/RecipeManager.h/.cpp`（setAssetForker：新配方文件写成后调，带不过去的接进结尾提醒）, `src/10应用/main.cpp`（照抄当前：基准 / 补偿 / 拾取示教照抄、EWMA 与每一拍清掉；全部缺省不带）, `src/09界面/装配/AsmBoardRows.h/.cpp`（asmRefOverlays）, `src/09界面/运行画面/RunWindow.h/.cpp`（位置工位那一格叠基准十字，至多每 500 ms 重取基准）, `resources/i18n/quartz_en.ts`（+46 条）, `src/tests/TestAsmVars.cpp`、`TestAsmBoardRows.cpp`、`TestRecipeManager.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-02 拍 D2：另存为新配方「照抄当前」把装配引擎变量带进新配方的资产目录（设定照抄、学到的与每一拍的清掉）；原型的基准十字画在上料相机那一格（信息色两段 +「基准 <位置>」）
+- **关联功能**: 配方另存为、装配上料定位
+
+### 17:55 - 第 2 刀 P2：品种并进配方
+- **修改文件**: `src/01视觉内核/装配/AsmVars.h/.cpp`（一个实例一个文件 + owner；asmRecipeVarsFile / asmLegacyProductVarsFile / asmMigrateLegacyVars）, `AsmRuntime.h/.cpp`（去 selectProduct 与品种出口；open 时迁旧的当前品种文件；四个改动接口核 owner）, `AsmTriggerHub.h/.cpp`（D3：品种字段只认不换，2 起回错误码 3）, `AssemblyDef.h/.cpp`（去 setAssemblyProduct，品种表只读）, `AsmToolsCalib.cpp`、`AsmToolsPick.cpp`（审计取 owner）, `src/10应用/AssemblyAssembler.h/.cpp`（引擎变量按 assetPrefixOf 放；去品种出口）, `AsmMachineWiring.cpp`（读盘按配方）, `main.cpp`（去换品种钩子与品种出口）, `src/09界面/装配/AssemblyHooks.h`、`AsmWizardHooks.h`、`AsmStageBoard.*`、`AsmDashboard.*`（去品种下拉）、`AsmInspector.*`、`AsmVarsUndo.*`, `src/09界面/运行画面/RunWindow.cpp`, 用例 `TestAsmEngine`（迁移）、`TestAsmEwma`、`TestAsmTrigger`、`TestAsmVars`、`TestAsmVarsUndo`、`TestAsmAssembler`、`TestAsmDef`、`TestAsmTargetRef`、`TestAsmTools`、`TestAsmMachine`、`TestAsmPickSection`、`TestAsmUi`
+- **修改类型**: 修改 / 删除
+- **修改内容**: 对照 U1 / B4：基准、补偿、EWMA、拾取示教从 recipes/assembly/<工位>/<品种>.vars.json 改到 recipes/<配方资产前缀>/assembly/<工位>/vars.json，换配方就换；旧的当前品种文件第一次打开复制过来（不移动，点名没迁的）；看板与阶段板的品种下拉去掉；PLC / 机械手报文品种字段写 0、1 或装配定义里记着的那个照常，别的回错误码 3 指路配方号
+- **关联功能**: 装配引擎变量、换型、PLC / 机械手协议
+
+### 17:40 - 第 2 刀 P1：基准控件挪进检查器
+- **修改文件**: `src/09界面/装配/AsmRefPanel.h/.cpp`（新增）, `AsmInspector.h/.cpp`（「拍照定位·对象」页基准段）, `AsmWizardPage.h/.cpp`（第 4 步换成同一面板，去掉「填入」）, `AsmBoardRows.h/.cpp`、`AsmStageBoard.cpp`（卡片顶上「未设基准」）, `AssemblyHooks.h`（fnImageSize）, `src/10应用/main.cpp`, `src/01视觉内核/装配/AsmStepCore.cpp`、`AsmTriggerHub.cpp`、`src/09界面/装配/AsmPositionTable.cpp`（文字指路检查器）, `src/09界面/CMakeLists.txt`, `src/tests/TestAsmUi.cpp`（场景 inspref，wizardref 去「填入」）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 对照 A8：设基准原来只在向导第 4 步、数框还要点「填入」，新建方案建出的上料工位不进向导就是死路；抽成共用面板放进检查器，数框改完离开或停手 0.8 s 就写进去、同值不写，进撤销栈
+- **关联功能**: 装配上料定位
+
 ### 13:50 - 第 1 刀 P1d：过时文字与译文
 - **修改文件**: `src/01视觉内核/RecipeManager.cpp`（没有 N 号配方）, `src/09界面/运行画面/RunWindow.cpp`（已切到 N 号配方、生产态先切到「调机」）, `TopBar.cpp`（新建方案悬停、模板设置悬停）, `src/09界面/系统页/NewSolutionDialog.cpp`、`FirstRunGuide.cpp`（三页按两栏界面与钉图重写）, `src/09界面/编辑器/EditorToolBar.cpp`（装配向导五步）, `src/09界面/模板制作/TemplatePage.cpp`（调机态训练悬停：变差也照用）, `resources/i18n/quartz_en.ts`, `src/tests/TestRecipeManager.cpp`
 - **修改类型**: 修改

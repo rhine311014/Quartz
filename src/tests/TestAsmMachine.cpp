@@ -1163,7 +1163,9 @@ TEST_CASE("Q8-T4 wiring scene: assembled (runtime) and not assembled (disk) give
     const QString strDataDir = quartz::app::assemblyDataDir(strRoot, QStringLiteral("装配1"));
     CHECK(strDataDir == strRoot + QStringLiteral("/assembly/装配1"));
     CHECK(quartz::app::assemblyDataDir(strRoot, QStringLiteral("A:B")) == strRoot + QStringLiteral("/assembly/A：B"));   // 20261012 ZJH 非法字符换全角
-    auto pRt = std::make_shared<AsmRuntime>(QStringLiteral("装配1"), def, strDataDir);
+    // 20261102 ZJH 第 2 刀 P2：引擎变量按配方的资产前缀存（老整份方案 = assets），与装配器、读盘那条路同一个文件
+    auto pRt = std::make_shared<AsmRuntime>(QStringLiteral("装配1"), def, strDataDir, asmRecipeVarsFile(strRoot, QStringLiteral("assets"), QStringLiteral("装配1")),
+                                            QStringLiteral("assets"));
     QStringList lstWarn;
     pRt->open(&lstWarn);
     fillCalib(scene, def, &pRt->calib(), qal::Axis3{0.4, -0.2, 0.1}, true);
@@ -1210,7 +1212,7 @@ TEST_CASE("Q8-T4 wiring scene: assembled (runtime) and not assembled (disk) give
     }
     // 20261012 ZJH 读盘那条路按文件戳缓存：坏的引擎变量文件只在变了之后另存一次 .bad（示意每秒取一次，不能每秒拷一次）
     {
-        const QString strVars = AsmVarsStore::fileFor(strDataDir, def.productName());
+        const QString strVars = asmRecipeVarsFile(strRoot, QStringLiteral("assets"), QStringLiteral("装配1"));   // 20261102 ZJH 第 2 刀：按配方的资产前缀
         CHECK(strVars == pRt->vars().filePath());   // 20261012 ZJH 与运行时同一个文件
         writeText(strVars, QByteArray("{ broken"));
         QFile::remove(strVars + QStringLiteral(".bad"));

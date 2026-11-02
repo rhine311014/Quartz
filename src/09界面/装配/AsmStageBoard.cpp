@@ -14,8 +14,8 @@
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-h：主干说明收进 ⓘ（InfoTip）
 #include "ToolCatalog.h"     // 20261011 ZJH Q2a-T11 挂卡槽的工具目录
 
+#include <QComboBox>         // 卡槽就地编辑行的工具 / 位置下拉（20261102 ZJH 品种下拉已去掉）
 #include <QCheckBox>         // 20261011 ZJH Q2a-T11 挂法勾选
-#include <QComboBox>         // 品种下拉
 #include <QCoreApplication>  // translate（卡片类没有 Q_OBJECT）
 #include <QFrame>            // 卡片、阶段列
 #include <QHBoxLayout>       // 横排
@@ -356,7 +356,7 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
     auto* pLayout = new QVBoxLayout(this);   // 20261010 ZJH 动作条 / 提示 / 滚动区
     pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace2));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(6, 6, 6, 6)
     pLayout->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
-    // 20261010 ZJH 动作条：手动动作（20261011 ZJH Q2a-T5 加「标定」）+ 机器人（灰）+ 品种 + 忙闲 + 最近结果
+    // 20261010 ZJH 动作条：手动动作（20261011 ZJH Q2a-T5 加「标定」）+ 机器人（灰）+ 忙闲 + 最近结果（20261102 ZJH 第 2 刀去掉品种）
     auto* pBar = new QHBoxLayout();
     pBar->setSpacing(uiTokens().nSpace2);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)
     // 20261031 ZJH 六个手动动作按钮：拍目标、拍对象、计算、复检、全流程、标定
@@ -378,13 +378,8 @@ AsmStageBoard::AsmStageBoard(QWidget* pParent) : QWidget(pParent) {
         setHint(m_view.strRobotLink.isEmpty() ? tr("没有机械手链路") : QString(m_view.strRobotLink).replace(QLatin1Char('\n'), tr("；")), false);
     });
     pBar->addWidget(m_pBtnRobot);  // 20261031 ZJH 摆进动作条
-    pBar->addSpacing(12);          // 20261031 ZJH 与品种隔开一点
-    pBar->addWidget(new QLabel(tr("品种"), this));  // 20261031 ZJH 「品种」标签
-    m_pProduct = new QComboBox(this);                                                       // 20261010 ZJH 品种下拉
-    m_pProduct->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);     // 20261010 ZJH 不按内容撑宽（品种名长了也不撑窗口）
-    m_pProduct->setMinimumContentsLength(8);      // 20261031 ZJH 至少放得下 8 个字
-    connect(m_pProduct, &QComboBox::activated, this, &AsmStageBoard::onProductActivated);   // 20261010 ZJH activated 只在用户选时发
-    pBar->addWidget(m_pProduct);                  // 20261031 ZJH 摆进动作条
+    pBar->addSpacing(12);          // 20261031 ZJH 与状态词隔开一点
+    // 20261102 ZJH 第 2 刀 P2（U1：品种并进配方；对照 B4）：品种下拉去掉——换型走顶栏配方（验权限、产线闸、确认、停线重启）
     m_pState = new QLabel(this);                                           // 20261010 ZJH 忙 / 空闲 / 没装配
     m_pState->setMinimumWidth(48);                // 20261031 ZJH 留够「没装配」的宽度
     pBar->addWidget(m_pState);                    // 20261031 ZJH 摆进动作条
@@ -673,7 +668,7 @@ void AsmStageBoard::refreshNow() {
     if (machinePageShown() && m_pMachine->isVisible()) m_pMachine->refreshIfDue();   // 20261012 ZJH Q8 机台页在屏上：至多每秒取一次示意
 }
 
-// 20261031 ZJH 摆一次状态：状态词、动作按钮、机器人、拾取行、品种下拉、最近结果、告警，再刷卡片
+// 20261031 ZJH 摆一次状态：状态词、动作按钮、机器人、拾取行、最近结果、告警，再刷卡片（20261102 ZJH 第 2 刀去掉品种下拉）
 void AsmStageBoard::applyStatus(const AsmStatusView& v) {
     m_view = v;                                          // 20261010 ZJH 记下
     // 20261010 ZJH 状态词：没接上 / 没装配 / 产线停着 / 忙 / 空闲（与纯函数同一份，见 AsmBoardRows）
@@ -723,18 +718,6 @@ void AsmStageBoard::applyStatus(const AsmStatusView& v) {
     const QString strGrip = asmGripText(v.vars.pick);   // 20261013 ZJH 抓取位一句话（同值不重画由 chip 自己管）
     m_pGripChip->setChipText(strGrip);                  // 20261031 ZJH 摆上抓取位一句话
     m_pGripChip->setToolTip(strGrip);                   // 20261031 ZJH 悬停看全文
-    // 20261010 ZJH 品种下拉：表变了才重填；当前项跟上
-    QStringList lstNow;   // 20261010 ZJH 下拉里现在的表
-    for (int i = 0; i < m_pProduct->count(); ++i) lstNow << m_pProduct->itemText(i);  // 20261031 ZJH 下拉里现在的各项
-    m_bFillingProducts = true;  // 20261031 ZJH 程序化填下拉：不当成用户选
-    if (lstNow != v.lstProducts) {  // 20261031 ZJH 品种表变了才重填
-        m_pProduct->clear();        // 20261031 ZJH 清空
-        m_pProduct->addItems(v.lstProducts);  // 20261031 ZJH 换上新表
-    }
-    // 20261031 ZJH 当前品种跟上
-    if (v.nProduct >= 0 && v.nProduct < m_pProduct->count()) m_pProduct->setCurrentIndex(v.nProduct);
-    m_bFillingProducts = false;               // 20261031 ZJH 程序化填完
-    m_pProduct->setEnabled(v.bHasRuntime && !v.bBusy && static_cast<bool>(m_hooks.fnSelectProduct));   // 20261010 ZJH 忙时不换品种
     // 20261010 ZJH 最近结果
     ResultTone eTone = ResultTone::Dim;
     // 20261031 ZJH 最近结果的字（没接上组合根就说没接上）
@@ -758,7 +741,10 @@ void AsmStageBoard::refreshCards() {
     // 20261010 ZJH 每张卡片：状态 + 细节
     for (auto it = m_mapCards.cbegin(); it != m_mapCards.cend(); ++it) {
         // 20261011 ZJH Q2a-T8 本轮已开跑的节点逐段亮起（Q1 M5）：m_view.lstLive 为空时同原来
-        it.value()->setContent(asmCardState(it.key(), pLast, m_view.lstLive), asmCardLines(it.key(), m_view, pLast));
+        QStringList lstLines = asmCardLines(it.key(), m_view, pLast);   // 20261102 ZJH 细节行
+        const QString strNoRef = asmRefMissingLine(it.key(), m_def, m_view);   // 20261102 ZJH 第 2 刀 P1：「拍照定位·对象」卡片顶上的「未设基准」
+        if (!strNoRef.isEmpty()) lstLines.prepend(strNoRef);            // 20261102 ZJH 有就摆最上（原型的角标）
+        it.value()->setContent(asmCardState(it.key(), pLast, m_view.lstLive), lstLines);
     }
     refreshSlotCards();   // 20261011 ZJH Q2a-T11 卡槽卡片跟上
 }
@@ -778,24 +764,6 @@ void AsmStageBoard::onAction(assembly::AsmAction eAction) {
         setHint(tr("「%1」没发出去：%2").arg(assembly::actionText(eAction), strErr), true);  // 20261031 ZJH 标红说原因
     }
     refreshNow();   // 20261010 ZJH 立刻取一次（忙了按钮马上灰）
-}
-
-// 20261031 ZJH 用户在品种下拉里选了一项：经钩子换品种
-void AsmStageBoard::onProductActivated(int nIndex) {
-    if (m_bFillingProducts) return;   // 20261010 ZJH 程序化填的不算
-    // 20261010 ZJH 没接换品种入口：说清楚，下拉退回
-    if (!m_hooks.fnSelectProduct) {
-        setHint(tr("没接上：组合根没给换品种入口"), true);  // 20261031 ZJH 标红说没接上
-        refreshNow();  // 20261031 ZJH 下拉退回真实的当前品种
-        return;        // 20261031 ZJH 不换
-    }
-    QString strErr;   // 20261010 ZJH 换不了的原因
-    if (m_hooks.fnSelectProduct(m_strStation, nIndex, &strErr)) {  // 20261031 ZJH 交组合根换品种
-        setHint(tr("当前品种：%1").arg(m_pProduct->itemText(nIndex)), false);  // 20261031 ZJH 换成了：说现在是哪个品种
-    } else {        // 20261031 ZJH 没换成
-        setHint(tr("换品种没成：%1").arg(strErr), true);                        // 20261031 ZJH 标红说原因
-    }
-    refreshNow();   // 20261010 ZJH 下拉跟回真实的当前品种
 }
 
 // 20261031 ZJH 点了一张卡片：高亮并通知宿主选中这个节点

@@ -18,7 +18,7 @@ namespace quartz::assembly {
 struct AsmRequest {
     AsmAction eAction = AsmAction::None;      // 动作（只认 1–kAsmMaxAction）
     AsmSource eSource = AsmSource::Manual;    // 来源
-    int       nProduct = -1;                  // 品种下标（−1 = 不换）
+    int       nProduct = -1;                  // 品种下标（−1 = 不换）；20261102 ZJH 第 2 刀 P2（U1 / D3）：品种已并进配方——只认「不换」（−1、0、或装配定义里记着的那个），别的回品种号越界
     quint64   nPartNo = 0;                    // 件号（0 = 不知道）
 };
 
@@ -71,9 +71,7 @@ public:
     // 20261013 ZJH Q9c 评审 A-I2：远程记抓取位（PLC 命令字 9、机器人请求 GRIP）——记下来、交回回复用的完成：
     // 成功时轴位 = 记下的位姿（转得到时带实轴，同动作 8 的回复口径），失败时错误码与原因；不跑工位、不进追踪
     AsmCompletion recordGripRemote(const QString& strWho);
-    // 20261010 ZJH 评审 I2 / M3：换当前品种（界面那条路）。与发动作同一把「忙」：有动作在跑拒（错误码忙）、越界拒（品种号越界）。
-    // 换成了运行时会通知品种出口（组合根写回方案、记审计）
-    bool selectProduct(int nProduct, AsmErr* pErr, QString* pMsg);
+    // 20261102 ZJH 第 2 刀 P2（U1）：换当前品种（selectProduct）去掉了——品种并进配方，换型走配方号
     void abort();                           // 中止在跑的动作（协作退出，回复「被中止」）
     // 20261029 ZJH 审核 A3-4：fire 抢到忙、还没交完工位的那一单也中止——交之前看见就不交（fire 回「被中止」），交的途中来的交完补一次
 

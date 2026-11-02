@@ -5,6 +5,7 @@
 #include "I18n.h"   // 20261021 ZJH Q17-P4：trToolField
 #include "ToolRegistry.h"   // 20261021 ZJH Q17-P4：参数规格与输出字段
 #include "AsmDashboardRows.h"   // 20261012 ZJH Q7-T5 asmEwmaLine：EWMA 偏置一行（与看板同一句）
+#include "AsmRefPanel.h"        // 20261102 ZJH 第 2 刀 P1：「拍照定位·对象」页的基准面板（与向导第 4 步共用）
 #include "AsmTrunk.h"       // trunkSteps：认主干节点（锁定标记）
 #include "Theme.h"          // 主题令牌：语气色
 #include "UiMetrics.h"   // 20261028 ZJH P3-a / i（审核 V1 V10）：字号角色、刻度令牌
@@ -118,8 +119,23 @@ AsmInspector::AsmInspector(QWidget* pParent) : QWidget(pParent) {
     pV->addLayout(pTitleRow);             // 20261028 ZJH 名称行（锁 + 名称）摆进检查器竖排
     m_pDesc = makeWrapLabel(pInner);      // 20261011 ZJH 实现说明
     pV->addWidget(m_pDesc);               // 20261031 ZJH 实现说明摆在名称下面
+    // 20261102 ZJH 第 2 刀 P1（对照 A8）：「拍照定位·对象」页的基准段——目标+对象位置在这里设基准（原来只在向导第 4 步，
+    // 新建方案建出的上料工位不进向导就没地方设）。与向导第 4 步同一个面板：两颗按钮 + 三个数框，改完离开就生效、进撤销栈
+    m_pRefHead = makeSection(tr("基准（改了就生效；撤销用 Ctrl+Z）"), pInner);
+    m_pRefHead->setToolTip(tr("目标+对象位置：拍到的是对象，目标是这里设的图像位置；对位偏差 = 对象 − 基准。没设基准时计算、全流程、复检都会被拒"));   // 20261102 ZJH 悬停说基准是什么
+    pV->addWidget(m_pRefHead);                     // 20261102 ZJH 基准段标题
+    m_pRefPanel = new AsmRefPanel(pInner);         // 20261102 ZJH 基准面板
+    m_pRefPanel->setObjectName(QStringLiteral("inspRefPanel"));   // 20261102 ZJH 用例按名字找它
+    pV->addWidget(m_pRefPanel);                    // 20261102 ZJH 摆在标题下
+    m_pRefNote = makeWrapLabel(pInner);            // 20261102 ZJH 最近一次设基准的结论
+    pV->addWidget(m_pRefNote);                     // 20261102 ZJH 摆在面板下
+    // 20261102 ZJH 面板的结论按级别上色写在下面（成功绿、错误红，同补偿量表下的结论）
+    connect(m_pRefPanel, &AsmRefPanel::message, this, [this](const QString& strText, int nLevel) {
+        m_pRefNote->setText(strText);   // 20261102 ZJH 写结论
+        bindThemedColor(m_pRefNote, nLevel == 1 ? &ThemeTokens::colorOkText : nLevel >= 2 ? &ThemeTokens::colorNgText : &ThemeTokens::colorTextDim);   // 20261102 ZJH 按级别跟主题上色
+    });
     // 20261011 ZJH Q2a 评审 I3（设计 §3.2）：补偿节点页的补偿量表——随品种存；改一格就写进引擎变量、落盘、记审计（改了就生效，没有「应用」）
-    m_pOffsetHead = makeSection(tr("补偿量（当前品种；改了就生效）"), pInner);
+    m_pOffsetHead = makeSection(tr("补偿量（随配方；改了就生效）"), pInner);
     pV->addWidget(m_pOffsetHead);                  // 20261031 ZJH 补偿量段标题
     m_pOffsets = new QTableWidget(0, 4, pInner);   // 20261011 ZJH 列：名称、X、Y、D
     // 20261031 ZJH 列头：项、X、Y、D
@@ -136,7 +152,7 @@ AsmInspector::AsmInspector(QWidget* pParent) : QWidget(pParent) {
     m_pOffsetNote = makeWrapLabel(pInner);   // 20261011 ZJH 最近一次改格子的结论 / 改不了的原因
     pV->addWidget(m_pOffsetNote);            // 20261031 ZJH 结论摆在表下
     // 20261012 ZJH Q7-T5（设计 §6、§8）：补偿节点页的 EWMA 偏置——只读一行（开没开、B 与件数）+「清零」（经 fnClearBias：归零、落盘、记审计）
-    m_pBiasHead = makeSection(tr("EWMA 偏置（当前品种）"), pInner);   // 20261012 ZJH Q7 评审 B-M13：标题短（窄栏不出横向滚动条），说明放悬停
+    m_pBiasHead = makeSection(tr("EWMA 偏置（随配方）"), pInner);   // 20261012 ZJH Q7 评审 B-M13：标题短（窄栏不出横向滚动条），说明放悬停
     m_pBiasHead->setToolTip(tr("贴合之后的复检逐件学系统偏差 B，「计算」与闭环对位时目标整体扣掉 B；复检自己在不扣 B 的理想位置上算残差"));  // 20261031 ZJH 悬停说明 EWMA 偏置是什么
     pV->addWidget(m_pBiasHead);  // 20261031 ZJH EWMA 段标题
     m_pBiasText = makeWrapLabel(pInner);                  // 20261031 ZJH EWMA 偏置那一行（折行）
@@ -157,7 +173,7 @@ AsmInspector::AsmInspector(QWidget* pParent) : QWidget(pParent) {
     pV->addWidget(m_pBiasNote);              // 20261031 ZJH 结论摆在按钮下
     // 20261013 ZJH Q9c-T6（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §7）：拾取求解页的示教槽表（当前品种）——
     // 选一槽「清这一槽」：点一下变「再点一次清掉」，3 秒内再点才清（经 fnClearPickSlot：认品种、清、落盘、记审计；不弹框）
-    m_pPickHead = makeSection(tr("示教槽（当前品种）"), pInner);
+    m_pPickHead = makeSection(tr("示教槽（随配方）"), pInner);
     m_pPickHead->setToolTip(tr("拾取示教（动作 7）把料坐标系与抓取位姿记进料的朝向所在的槽；拾取（动作 8）按它算抓取位姿。没示教的槽回 NG（不回落 0 槽）"));  // 20261031 ZJH 悬停说明示教槽是什么
     pV->addWidget(m_pPickHead);                      // 20261031 ZJH 示教槽段标题
     m_pPickSlots = new QTableWidget(0, 4, pInner);   // 20261013 ZJH 列：槽、示教时刻、抓取位姿、料坐标系
@@ -225,6 +241,20 @@ AsmInspector::AsmInspector(QWidget* pParent) : QWidget(pParent) {
 // 20261031 ZJH 换钩子：立刻按新钩子重取
 void AsmInspector::setHooks(const AssemblyHooks& hooks) {
     m_hooks = hooks;   // 20261011 ZJH 换上
+    // 20261102 ZJH 第 2 刀 P1：基准面板的三样——引擎变量从状态快照取（与补偿量表同一份），设基准与图幅照转
+    AsmRefPanelHooks rh;   // 20261102 ZJH 面板钩子
+    if (m_hooks.fnStatus) {   // 20261102 ZJH 有状态快照才读得到引擎变量
+        rh.fnVarsOf = [fn = m_hooks.fnStatus](const QString& strSt, assembly::AsmVarsData* pOut, QString* pOwner) {
+            const AsmStatusView v = fn(strSt);    // 20261102 ZJH 此刻的状态
+            if (!v.bHasRuntime) return false;     // 20261102 ZJH 没装配上
+            if (pOut) *pOut = v.vars;             // 20261102 ZJH 引擎变量快照
+            if (pOwner) *pOwner = v.strVarsOwner;   // 20261102 ZJH 这份是谁的（运行时据此核对）
+            return true;                          // 20261102 ZJH 取到了
+        };
+    }
+    rh.fnSetReference = m_hooks.fnSetReference;   // 20261102 ZJH 设基准（运行画面包过撤销的那一份）
+    rh.fnImageSize = m_hooks.fnImageSize;         // 20261102 ZJH 位置工位最近一帧的图幅
+    m_pRefPanel->setHooks(rh);                    // 20261102 ZJH 交给面板
     refresh();         // 20261031 ZJH 立刻重取
 }
 
@@ -237,9 +267,11 @@ void AsmInspector::setStation(const QString& strStation, const assembly::Assembl
         disarmClearBias();          // 20261012 ZJH Q7 评审 B-I4：「再点一次」也作废
         m_pPickNote->clear();       // 20261013 ZJH Q9c-T6 清槽结论同样作废
         disarmClearPickSlot();      // 20261031 ZJH 「清这一槽」的上膛也作废
+        m_pRefNote->clear();        // 20261102 ZJH 第 2 刀 P1：上一个工位的设基准结论也作废
     }
     m_strStation = strStation;      // 20261031 ZJH 记下当前工位
     m_def = def;                    // 20261031 ZJH 它的定义（附加内容的超限值）
+    m_pRefPanel->setStation(strStation, def);   // 20261102 ZJH 基准面板：目标+对象位置变了才重摆
     refresh();                      // 20261031 ZJH 立刻重取
 }
 
@@ -297,6 +329,7 @@ void AsmInspector::setNode(const QString& strNode) {
     disarmClearBias();                  // 20261012 ZJH Q7 评审 B-I4：「再点一次」也作废
     m_pPickNote->clear();               // 20261013 ZJH Q9c-T6 清槽结论同样作废
     disarmClearPickSlot();              // 20261031 ZJH 「清这一槽」的上膛也作废
+    m_pRefNote->clear();                // 20261102 ZJH 第 2 刀 P1：设基准结论同样作废
     refresh();  // 20261031 ZJH 立刻重取
 }
 
@@ -341,6 +374,7 @@ void AsmInspector::refresh() {
         m_pHead->setText(asmCapsuleHead(m_cap, &eTone));        // 20261031 ZJH 抬头：第几轮、时刻、结论
         bindThemedStyle(m_pHead, [eTone](const ThemeTokens&) { return colorCss(toneColor(eTone)); });   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     }
+    refreshRefs();      // 20261102 ZJH 第 2 刀 P1：基准段（不是「拍照定位·对象」或没有目标+对象位置就藏起来）
     refreshOffsets();   // 20261011 ZJH Q2a 评审 I3：补偿量表（不是补偿节点就藏起来）
     refreshPickSlots();  // 20261013 ZJH Q9c-T6 示教槽表（不是拾取求解就藏起来）
     refreshParams();    // 20261031 ZJH 参数表
@@ -407,6 +441,7 @@ void AsmInspector::onReplay() {
 // 20261031 ZJH 定时看胶囊：补偿量与示教槽每秒跟一次，胶囊轮次或时刻变了才整页重取
 void AsmInspector::pollCapsule() {
     if (m_strNode.isEmpty()) return;                          // 20261011 ZJH 没选
+    refreshRefs();                                            // 20261102 ZJH 第 2 刀 P1：基准与能不能设（产线起停、动作忙闲、拍了新的一件）每秒跟一次
     refreshOffsets();                                         // 20261011 ZJH 补偿量可能被 PLC / 别的界面改了：每秒跟一次（同值不重画）
     refreshPickSlots();                                       // 20261013 ZJH Q9c-T6 示教槽可能被 PLC 的示教改了：每秒跟一次（同值不重画）
     if (!m_hooks.fnCapsule) return;                           // 20261011 ZJH 胶囊没接上
@@ -513,7 +548,7 @@ void AsmInspector::refreshOffsets() {
         if (bInt) nGroup = n;  // 20261031 ZJH 是整数才认
     }
     const int nRows = 2 + assembly::kAsmOffsetGroups;   // 20261011 ZJH 基础、目标、25 组
-    m_strOffsetProduct = st.strProduct;                  // 20261029 ZJH 审核 A3-2：下面填的是这个品种的补偿量（改格子时带它，运行时核）
+    m_strOffsetOwner = st.strVarsOwner;                  // 20261029 ZJH 审核 A3-2：下面填的是这个品种的补偿量（改格子时带它，运行时核）
     m_bFillingOffsets = true;                            // 20261011 ZJH 下面的 setText / setFlags 都会发 itemChanged：不当用户改动
     m_pOffsets->setRowCount(nRows);                      // 20261011 ZJH 行数不变时是空操作
     // 20261031 ZJH 逐行填：基础、目标、各组
@@ -621,9 +656,9 @@ void AsmInspector::refreshBias() {
     m_pBiasText->setText(el.strText);  // 20261031 ZJH 摆上那一句
     if (el.bWarn) bindThemedColor(m_pBiasText, &ThemeTokens::colorWarnText); else clearThemedStyle(m_pBiasText);   // 20261012 ZJH Q7 评审 B-M7：到了总量限幅用警示色；20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     // 20261012 ZJH Q7 评审 B-M5：结论只属于当时那个品种——换了品种清掉
-    if (!m_strBiasNoteProduct.isEmpty() && st.strProduct != m_strBiasNoteProduct) {
+    if (!m_strBiasNoteOwner.isEmpty() && st.strVarsOwner != m_strBiasNoteOwner) {
         m_pBiasNote->clear();  // 20261031 ZJH 清掉结论
-        m_strBiasNoteProduct.clear();  // 20261031 ZJH 结论不再属于哪个品种
+        m_strBiasNoteOwner.clear();  // 20261031 ZJH 结论不再属于哪个品种
         disarmClearBias();             // 20261031 ZJH 上膛也作废
     }
     // 20261012 ZJH 清零按钮：接上了、装配上了、不忙、学过（B-M2）才亮；灰着时悬停说原因（Q7 评审 B-M1 / B-I4）
@@ -636,7 +671,7 @@ void AsmInspector::refreshBias() {
     m_pBtnClearBias->setEnabled(bCan);       // 20261031 ZJH 按能不能点亮灭
     if (!bCan) disarmClearBias();            // 20261012 ZJH 上膛之后变得点不了：复原
     // 20261012 ZJH Q7 评审 B-M9：固化的做法写在悬停里（目标补偿与 B 方向相反）
-    const QString strTip = tr("把当前品种学到的 B 与件数清掉（记审计、立即存盘）：点一下变「再点一次清零」，3 秒内再点才清；重新标定会自动清。\n"
+    const QString strTip = tr("把这份配方学到的 B 与件数清掉（记审计、立即存盘）：点一下变「再点一次清零」，3 秒内再点才清；重新标定会自动清。\n"
                               "要把 B 固化进目标补偿：填 −B（只有 X / Y），再关掉 EWMA、清零");
     // 20261031 ZJH 灰着时悬停说明后面接上原因
     m_pBtnClearBias->setToolTip(bCan ? strTip : strTip + tr("\n现在点不了：%1").arg(strWhyNot));
@@ -654,19 +689,19 @@ void AsmInspector::onClearBias() {
         setButtonTone(m_pBtnClearBias, ButtonTone::Stop);   // 20261028 ZJH P3-e 评审：上膛 = 红实心白字（再点就清），与平时分得开
         m_pClearArm->start();  // 20261031 ZJH 起 3 秒倒计时
         // 20261031 ZJH 结论处写清楚要清的是哪个品种的 B 与件数
-        m_pBiasNote->setText(tr("再点一次确认：清掉品种「%1」的 B = %2（%3 件）；清掉之后要重新学十来件")
-                                 .arg(st.strProduct, asmEwmaUmText(st.vars.ewma.poseBias))
+        m_pBiasNote->setText(tr("再点一次确认：清掉这份配方学到的 B = %1（%2 件）；清掉之后要重新学十来件")   // 20261102 ZJH 第 2 刀 P2：品种并进配方
+                                 .arg(asmEwmaUmText(st.vars.ewma.poseBias))
                                  .arg(st.vars.ewma.nUpdates));
         bindThemedColor(m_pBiasNote, &ThemeTokens::colorWarnText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
-        m_strBiasNoteProduct = st.strProduct;   // 20261012 ZJH 提示属于这个品种
+        m_strBiasNoteOwner = st.strVarsOwner;   // 20261012 ZJH 提示属于这个品种
         return;          // 20261031 ZJH 等第二下
     }
     disarmClearBias();   // 20261012 ZJH 第二下：复原按钮，真清
     QString strErr;      // 20261012 ZJH 没清成的原因
     // 20261012 ZJH Q7 评审 A-M4：带上界面上看到的品种（运行时核对：PLC 刚换了品种就拒）
     // 20261013 ZJH Q9c 评审 B-M2：同清这一槽——带上膛时的品种
-    const QString strArmedProduct = m_strBiasNoteProduct.isEmpty() ? st.strProduct : m_strBiasNoteProduct;
-    m_bLastClearOk = m_hooks.fnClearBias(m_strStation, strArmedProduct, &strErr);   // 20261012 ZJH 认品种、归零、落盘、记审计
+    const QString strArmedOwner = m_strBiasNoteOwner.isEmpty() ? st.strVarsOwner : m_strBiasNoteOwner;
+    m_bLastClearOk = m_hooks.fnClearBias(m_strStation, strArmedOwner, &strErr);   // 20261012 ZJH 认品种、归零、落盘、记审计
     const QString strTime = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));   // i18n: skip（时刻格式）
     const AsmStatusView after = m_hooks.fnStatus ? m_hooks.fnStatus(m_strStation) : AsmStatusView();   // 20261012 ZJH 清过之后
     if (m_bLastClearOk) {  // 20261031 ZJH 清成了
@@ -680,7 +715,7 @@ void AsmInspector::onClearBias() {
         m_pBiasNote->setText(tr("%1 EWMA 偏置没清成：%2").arg(strTime, strErr));  // 20261031 ZJH 说原因
         bindThemedColor(m_pBiasNote, &ThemeTokens::colorNgText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     }
-    m_strBiasNoteProduct = st.strProduct;   // 20261012 ZJH 结论属于这个品种
+    m_strBiasNoteOwner = st.strVarsOwner;   // 20261012 ZJH 结论属于这个品种
     refreshBias();   // 20261012 ZJH 按引擎现值重写那一行（清成了按钮随之变灰）
 }
 
@@ -697,9 +732,9 @@ void AsmInspector::refreshPickSlots() {
     const bool bSlots = m_hooks.fnNodeParams && m_hooks.fnNodeParams(m_strStation, assembly::trunk::kPickSolve).value(QStringLiteral("slots")).toBool();
     m_vecPickRows = asmPickSlotRows(st.vars.pick, bSlots);  // 20261031 ZJH 算出表上的行
     // 20261013 ZJH 结论只属于当时那个品种——换了品种清掉（同 EWMA 清零，Q7 评审 B-M5）
-    if (!m_strSlotNoteProduct.isEmpty() && st.strProduct != m_strSlotNoteProduct) {
+    if (!m_strSlotNoteOwner.isEmpty() && st.strVarsOwner != m_strSlotNoteOwner) {
         m_pPickNote->clear();  // 20261031 ZJH 清掉结论
-        m_strSlotNoteProduct.clear();  // 20261031 ZJH 结论不再属于哪个品种
+        m_strSlotNoteOwner.clear();  // 20261031 ZJH 结论不再属于哪个品种
         disarmClearPickSlot();         // 20261031 ZJH 上膛也作废
     }
     // 20261013 ZJH 填表：行数不变时 setRowCount 是空操作、同值 setText 不重画——选中行留着。
@@ -785,16 +820,16 @@ void AsmInspector::onClearPickSlot() {
         setButtonTone(m_pBtnClearSlot, ButtonTone::Stop);   // 20261028 ZJH P3-e 评审：上膛 = 红实心白字（再点就清）
         m_pSlotArm->start();                    // 20261031 ZJH 起 3 秒倒计时
         // 20261031 ZJH 结论处写清楚要清的是哪个品种的哪一槽
-        m_pPickNote->setText(tr("再点一次确认：清掉品种「%1」的「%2」示教；清掉之后这个朝向的料要重新示教才能拾取").arg(st.strProduct, strSlot));
+        m_pPickNote->setText(tr("再点一次确认：清掉「%1」示教；清掉之后这个朝向的料要重新示教才能拾取").arg(strSlot));
         bindThemedColor(m_pPickNote, &ThemeTokens::colorWarnText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
-        m_strSlotNoteProduct = st.strProduct;   // 20261013 ZJH 提示属于这个品种
+        m_strSlotNoteOwner = st.strVarsOwner;   // 20261013 ZJH 提示属于这个品种
         return;              // 20261031 ZJH 等第二下
     }
     disarmClearPickSlot();   // 20261013 ZJH 第二下：复原按钮，真清
     QString strErr;          // 20261013 ZJH 没清成的原因
     // 20261013 ZJH Q9c 评审 B-M2：带上膛时提示里的品种（第一下与第二下之间 PLC 换了品种，运行时就拒；原来带第二下那一刻的，会清掉别的品种那一槽）
-    const QString strArmedProduct = m_strSlotNoteProduct.isEmpty() ? st.strProduct : m_strSlotNoteProduct;
-    m_bLastClearSlotOk = m_hooks.fnClearPickSlot(m_strStation, strArmedProduct, nSlot, &strErr);   // 20261013 ZJH 认品种、清、落盘、记审计
+    const QString strArmedOwner = m_strSlotNoteOwner.isEmpty() ? st.strVarsOwner : m_strSlotNoteOwner;
+    m_bLastClearSlotOk = m_hooks.fnClearPickSlot(m_strStation, strArmedOwner, nSlot, &strErr);   // 20261013 ZJH 认品种、清、落盘、记审计
     const QString strTime = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));   // i18n: skip（时刻格式）
     if (m_bLastClearSlotOk) {  // 20261031 ZJH 清成了
         m_pPickNote->setText(tr("%1 「%2」的示教已清掉（已存盘、记审计）").arg(strTime, strSlot));        // 20261031 ZJH 说清成了
@@ -803,7 +838,7 @@ void AsmInspector::onClearPickSlot() {
         m_pPickNote->setText(tr("%1 「%2」没清掉：%3").arg(strTime, strSlot, strErr));         // 20261031 ZJH 说原因
         bindThemedColor(m_pPickNote, &ThemeTokens::colorNgText);   // 20261028 ZJH P3-e：登记成跟主题的行内样式（审核 V18）
     }
-    m_strSlotNoteProduct = st.strProduct;   // 20261013 ZJH 结论属于这个品种
+    m_strSlotNoteOwner = st.strVarsOwner;   // 20261013 ZJH 结论属于这个品种
     refreshPickSlots();   // 20261013 ZJH 按引擎现值重填（清成了那一行变「—」、按钮随之变灰）
 }
 
@@ -853,7 +888,7 @@ void AsmInspector::onOffsetEdited(QTableWidgetItem* pItem) {
     if (!bNum) strErr = tr("「%1」不是数").arg(strTyped);  // 20261031 ZJH 不是数
     else if (!m_hooks.fnSetOffset) strErr = tr("改补偿量没接上（无头或测试宿主）");  // 20261031 ZJH 组合根没给改补偿量的入口
     // 20261029 ZJH 审核 A3-2：带上表上显示的那个品种（PLC 刚换了品种、表还没刷时运行时拒，不往别的品种里写）
-    else m_bLastOffsetOk = m_hooks.fnSetOffset(m_strStation, m_strOffsetProduct, nEngineRow, nAxis, dValue, &strErr);   // 20261011 ZJH 改引擎变量、落盘、记审计
+    else m_bLastOffsetOk = m_hooks.fnSetOffset(m_strStation, m_strOffsetOwner, nEngineRow, nAxis, dValue, &strErr);   // 20261011 ZJH 改引擎变量、落盘、记审计
     const QString strAxis = nAxis == 0 ? QStringLiteral("X") : (nAxis == 1 ? QStringLiteral("Y") : QStringLiteral("D"));   // i18n: skip（轴名）
     m_bOffsetBlockedNote = false;   // 20261011 ZJH 下面写的是这次改动的结论
     if (m_bLastOffsetOk) {          // 20261031 ZJH 改成了
@@ -868,6 +903,24 @@ void AsmInspector::onOffsetEdited(QTableWidgetItem* pItem) {
     // 排到事件循环里：用户回车提交时编辑器还开着（EditingState），这里直接填会被跳过
     QMetaObject::invokeMethod(this, [this] { refreshOffsets(); }, Qt::QueuedConnection);
 }
+
+// 20261102 ZJH 第 2 刀 P1（A8）：基准段——选中「拍照定位·对象」且定义里有目标+对象位置才露；动作在跑时灰着（闭环正用着基准）
+void AsmInspector::refreshRefs() {
+    const bool bShow = m_strNode == assembly::trunk::kCapObject && m_pRefPanel->hasRows();   // 20261102 ZJH 该不该露
+    m_pRefHead->setVisible(bShow);    // 20261102 ZJH 标题
+    m_pRefPanel->setVisible(bShow);   // 20261102 ZJH 面板
+    m_pRefNote->setVisible(bShow && !m_pRefNote->text().isEmpty());   // 20261102 ZJH 结论（有才占地方）
+    if (!bShow) return;               // 20261102 ZJH 不露就不刷
+    const AsmStatusView st = m_hooks.fnStatus ? m_hooks.fnStatus(m_strStation) : AsmStatusView();   // 20261102 ZJH 此刻的状态
+    m_pRefPanel->setBlocked(st.bBusy ? tr("动作进行中：跑完再设基准") : QString());   // 20261102 ZJH 忙时灰着、说原因
+    m_pRefPanel->refresh();           // 20261102 ZJH 字与数框跟引擎变量（正在输入的那一行不动）
+}
+
+// 20261102 ZJH 用例口子：基准段露着
+bool AsmInspector::refShown() const { return !m_pRefPanel->isHidden(); }
+
+// 20261102 ZJH 用例口子：基准段下面的结论
+QString AsmInspector::refNoteText() const { return m_pRefNote->text(); }
 
 // 20261031 ZJH 上屏：立刻取一次、开始定时
 void AsmInspector::showEvent(QShowEvent* pEvent) {
