@@ -1049,6 +1049,12 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         QString strWhy;                      // 20261102 ZJH 换不了的原因（顶栏已写）
         pinLatestFrame(&strWhy);             // 20261102 ZJH 钉最新一帧、存成配方资产
     });
+    // 20261102 ZJH 钉图 P4b（用户 11-02「我的曲线图你怎么搞没了」）：大图下面幅值曲线上拖阈值线松手——走工作区同一条写口
+    // （校验 / 钳位 / 热更新 / 审计、一步撤销、改了就重算）；写不进去 setParamValue 自己红字说原因，曲线下一轮按方案里的值摆回
+    connect(m_pPreview, &PreviewStrip::profileThresholdChanged, this, [this](double dThreshold) {
+        if (m_strPreviewNode.isEmpty()) return;   // 20261102 ZJH 没有选中的工具：无处可写
+        setParamValue(m_strPreviewNode, QStringLiteral("threshold"), dThreshold, nullptr);   // 20261102 ZJH 写阈值
+    });
     // 20261012 ZJH Q5 easyTouch：「取样」开关、「调优」按钮；视图的悬停 / 离开 / 单击；Esc 退出
     connect(m_pPreview, &PreviewStrip::touchToggled, this, [this](bool bOn) {
         QString strWhy;          // 20261012 ZJH 开不了的原因（顶栏已写、按钮已摆回）
@@ -1159,6 +1165,9 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20260927 ZJH ③ P3：「试跑真发」。开关只发「想要」，状态由这里回写；10 分钟没有真发自动关（与闲置登出设置无关——
     // 那个缺省是关的，工程师走开留下的开关不能一直待发）；开着时每秒刷一次芯片上的链路状态
     connect(m_pToolBar, &EditorToolBar::liveToggleRequested, this, &FlowEditController::onLiveToggleRequested);
+    // 20261102 ZJH 钉图 P4a（用户 11-02「开关保持开，调机画面放个可见开关」）：顶栏「改了就跑」——起始按设置摆，点了走 onAutoRunToggled
+    m_pToolBar->setAutoRunState(AppSettings::autoRunOnChange());
+    connect(m_pToolBar, &EditorToolBar::autoRunToggled, this, &FlowEditController::onAutoRunToggled);
     m_pLiveDisarm = new QTimer(this);  // 20261031 ZJH 试跑真发的自动关闭计时器
     m_pLiveDisarm->setSingleShot(true);                    // 20261031 ZJH 单发：起一次只到点响一次
     m_pLiveDisarm->setInterval(10 * 60 * 1000);            // 20261031 ZJH 10 分钟没有真发就关
@@ -1235,6 +1244,8 @@ void FlowEditController::afterParamWritten(const QString& strStation, const QStr
     // 别的键（取图变换、修正开关…）只让条重摆（工具类型变了精定位表要换）
     if (m_pBvEdit->isTemplateKey(strKey)) bvMirrorAfterEdit(strStation, strNode);  // 20261007 ZJH 模板级键：写回品种模板
     else refreshBvBar(false);                                                     // 20261007 ZJH 节点级键：只重摆条
+    // 20261102 ZJH 钉图 P4b：阈值改了（框里输入 / 拖曲线上的线 / 撤销）——曲线上的阈值线当场挪过去（候选过不过阈值的配色跟着变，不等重算）
+    if (strKey == QLatin1String("threshold") && strStation == m_strStation) refreshProfileChart();
     // 20261102 ZJH 钉图 P1：当前工位图像源的调机图参数写了（换图按钮那一下；撤销 / 重做把它换回去也走这里）——
     // 调机图按参数重定（换图按钮那一下事先已钉好、签名对得上，不重读），上一张图上的试跑结果作废，大图换上新图、在它上面整条跑一遍
     if (strKey == QLatin1String("setupImage") && strStation == m_strStation) {
@@ -2490,7 +2501,18 @@ bool FlowEditController::failEdit(const QString& strWhy, QString* pWhy) {
 LiveParamsCommand* FlowEditController::makeLiveParamCommand(const QString& strCur, const QString& strKey, const QVariant& value) {
     abi::ParamSet params;   // 20261012 ZJH Q5：只这一个键（多键版的特例）
     params.set(strKey, value);                      // 20261031 ZJH 放进要写的键值
-    return makeLiveParamsCommand(strCur, params);   // 20261012 ZJH 同一条路
+    LiveParamsCommand* pCmd = makeLiveParamsCommand(strCur, params);   // 20261012 ZJH 同一条路
+    // 20261102 ZJH 钉图 P3（真界面走查：改的是阈值，撤销后底栏却说「已撤销：粘贴参数到「卡尺」」）：单键改参的撤销说法
+    // 照右栏面板那一路写「改「工具」的 参数名」，参数名取界面显示名（连接 / 断开外面包着宏，用的是宏的说法，不受影响）
+    QString strLabel = strKey;   // 20261102 ZJH 缺省用键名
+    if (const vision::FlowNode* pNode = m_model.flow().node(strCur)) {   // 20261102 ZJH 草稿里的节点
+        // 20261102 ZJH 在规格里找这个键的显示名
+        for (const abi::ParamSpec& spec : m_registry.paramSpecs(pNode->strType)) {
+            if (spec.strKey == strKey && !spec.strLabel.isEmpty()) strLabel = trTool(spec.strLabel);   // 20261102 ZJH 按界面语言
+        }
+    }
+    pCmd->setText(tr("改「%1」的 %2").arg(strCur, strLabel));   // 20261102 ZJH 同面板那一路的句式
+    return pCmd;                                               // 20261102 ZJH 交回
 }
 
 // 20261031 ZJH 造一条写参的可撤销命令：读写按草稿名现找方案节点，整批写进方案，重做时再核权限
@@ -3487,11 +3509,85 @@ void FlowEditController::queueAfterUndo() {
 // 20261102 ZJH 钉图 P3（真界面走查：程序起来停在产线画面，工位那时就载入了——进工位那一次重算因调机画面收着作废，切进调机一片空、
 // 点工具才跑）：预览条露面（切进调机、从系统设置等页回来）就排一次补旧的重算（到点按「整条」那一支核来历：全是新的不跑）
 bool FlowEditController::eventFilter(QObject* pWatched, QEvent* pEvent) {
-    // 20261102 ZJH 是预览条露面、计时器已建好（构造中途不排）、开关开着、有工位
-    if (pWatched == m_pPreview && pEvent->type() == QEvent::Show && m_pAutoRunTimer && AppSettings::autoRunOnChange() && !m_strStation.isEmpty()) {
-        queueAutoRun(AutoRunKind::Full, QString());   // 20261102 ZJH 去抖 300 ms：等版面摆好再跑（到点再核门槛）
+    // 20261102 ZJH 是预览条露面、计时器已建好（构造中途不排）
+    if (pWatched == m_pPreview && pEvent->type() == QEvent::Show && m_pAutoRunTimer) {
+        // 20261102 ZJH 钉图 P4a：顶栏「改了就跑」按设置摆（系统设置那一格可能在别的页改过）
+        m_pToolBar->setAutoRunState(AppSettings::autoRunOnChange());
+        // 20261102 ZJH 开关开着、有工位：排一次补旧的重算
+        if (AppSettings::autoRunOnChange() && !m_strStation.isEmpty()) queueAutoRun(AutoRunKind::Full, QString());   // 20261102 ZJH 去抖 300 ms：等版面摆好再跑（到点再核门槛）
     }
     return QWidget::eventFilter(pWatched, pEvent);    // 20261102 ZJH 事件照常往下走
+}
+
+// 20261102 ZJH 钉图 P4a（用户 11-02「开关保持开，调机画面放个可见开关」）：顶栏「改了就跑」被点
+void FlowEditController::onAutoRunToggled(bool bWant) {
+    const bool bNow = AppSettings::autoRunOnChange();   // 20261102 ZJH 此刻的设置
+    // 20261102 ZJH 没变（连点 / 别处已改成这样）：只把按下态摆正
+    if (bWant == bNow) {
+        m_pToolBar->setAutoRunState(bNow);              // 20261102 ZJH 摆正
+        return;                                         // 20261102 ZJH 不写
+    }
+    // 20261102 ZJH 调机里会改参数的人才改它（它管的就是改参数之后跑不跑）；没有这个能力：不写、按下态回原样
+    if (!PermGuard::instance().can(Capability::EditParams)) {
+        m_pToolBar->setAutoRunState(bNow);                                   // 20261102 ZJH 回原样
+        m_pToolBar->setHint(tr("当前身份不能改参数，「改了就跑」没有改"), true);   // 20261102 ZJH 红字说原因
+        return;                                                              // 20261102 ZJH 不写
+    }
+    // 20261102 ZJH 记审计（与系统设置那一格同一个名目、同一种写法）再写设置
+    foundation::Audit::record(QStringLiteral("设置/改参自动运行到此"), bNow ? QStringLiteral("开") : QStringLiteral("关"),
+                              bWant ? QStringLiteral("开") : QStringLiteral("关"));   // i18n: skip（审计照旧中文）
+    AppSettings::setAutoRunOnChange(bWant);   // 20261102 ZJH 写设置（改参处每次现读，当场生效）
+    m_pToolBar->setAutoRunState(bWant);       // 20261102 ZJH 回写按下态
+    if (bWant) {   // 20261102 ZJH 打开：关着时改过的那些在调机图上补跑（整条那一支按来历核：全新就不跑）
+        m_pToolBar->setHint(tr("改了就跑：已打开——改参数、拖框、撤销之后自动在调机图上重算"), false);   // 20261102 ZJH 说一句
+        queueAutoRun(AutoRunKind::Full, QString());                                                      // 20261102 ZJH 排上
+    } else {       // 20261102 ZJH 关掉：排着的自动重算作废（忙时补跑也不补）
+        m_pAutoRunTimer->stop();                  // 20261102 ZJH 计时停掉
+        m_eAutoRunKind = AutoRunKind::None;       // 20261102 ZJH 没有排着的
+        m_bAutoRunAgain = false;                  // 20261102 ZJH 不补跑
+        m_pToolBar->setHint(tr("改了就跑：已关——改了参数点「试跑一帧」才跑"), false);   // 20261102 ZJH 说一句
+    }
+}
+
+// 20261102 ZJH 钉图 P4b（用户 11-02「我的曲线图你怎么搞没了」）：大图下面的幅值曲线（见头文件）
+void FlowEditController::refreshProfileChart() {
+    const QString strNode = m_strPreviewNode;   // 20261102 ZJH 选中的工具（草稿名，与结果表的键同一套）
+    // 20261102 ZJH 这一轮它的剖面（不出曲线的工具 / 还没跑到它 / 换了工位：没有）
+    const QVariantList lstProfile = strNode.isEmpty() ? QVariantList() : m_mapLastScalars.value(strNode + QStringLiteral(".profile"));
+    if (lstProfile.isEmpty()) {
+        m_pPreview->hideProfile();   // 20261102 ZJH 收起
+        return;                      // 20261102 ZJH 没得画
+    }
+    // 20261102 ZJH 结果表里的一列数换成 double 数组
+    auto fnDoubles = [](const QVariantList& lst) {
+        QVector<double> vec;                                // 20261102 ZJH 结果
+        vec.reserve(lst.size());                            // 20261102 ZJH 预留
+        for (const QVariant& v : lst) vec.push_back(v.toDouble());   // 20261102 ZJH 逐个搬
+        return vec;                                         // 20261102 ZJH 交回
+    };
+    // 20261102 ZJH 每条剖面多长（拟合直线 N 条叠画；卡尺没有这个字段 = 一条）
+    const QVariantList lstLen = m_mapLastScalars.value(strNode + QStringLiteral(".profileLen"));
+    const int nLen = lstLen.isEmpty() ? 0 : lstLen.first().toInt();   // 20261102 ZJH 没有按一条
+    // 20261102 ZJH 逐个检测里留的是第几个（同节点设置窗口；固定穴位的叫法那里另有来源，这里一律按「第 k 个」）
+    const QVariantList lstInst = m_mapLastScalars.value(strNode + QLatin1Char('.') + QLatin1String(abi::kFieldPayloadInst));
+    const int nInst = lstInst.isEmpty() ? -1 : lstInst.first().toInt();   // 20261102 ZJH -1 = 不是逐个的
+    // 20261102 ZJH 阈值线摆在工具此刻的阈值上：草稿拓扑 + 方案参数的合并视图（与试跑同一份），没写取规格缺省
+    double dThreshold = 20.0;                                                   // 20261102 ZJH 兜底
+    const vision::StationDef* pDef = m_solution.station(m_strStation);         // 20261102 ZJH 方案里这个工位
+    const vision::Flow flowNow = pDef ? m_model.flowForApply(pDef->flow) : m_model.flow();   // 20261102 ZJH 此刻那一份
+    if (const vision::FlowNode* pNode = flowNow.node(strNode)) {
+        QVariant varThr = pNode->params.value(QStringLiteral("threshold"));    // 20261102 ZJH 写了的值
+        // 20261102 ZJH 没写：取规格缺省
+        if (!varThr.isValid()) {
+            for (const abi::ParamSpec& spec : m_registry.paramSpecs(pNode->strType)) {
+                if (spec.strKey == QLatin1String("threshold")) varThr = spec.varDefault;   // 20261102 ZJH 规格缺省
+            }
+        }
+        if (varThr.isValid()) dThreshold = varThr.toDouble();   // 20261102 ZJH 有就用
+    }
+    // 20261102 ZJH 喂数据、露出来
+    m_pPreview->showProfile(fnDoubles(lstProfile), fnDoubles(m_mapLastScalars.value(strNode + QStringLiteral(".edgePos"))),
+                            fnDoubles(m_mapLastScalars.value(strNode + QStringLiteral(".edgeAmp"))), nLen, dThreshold, nInst, false);
 }
 
 // 20261102 ZJH 钉图 P2：调机图的身份——同 LocalFlowRunner 认帧的那几样（相机名 | 帧号 | 时刻 | 件号），再带上工位标定（换了标定结果也变）
@@ -3573,6 +3669,7 @@ void FlowEditController::loadStation(const QString& strStation) {
     // 20260927 ZJH ③ P3：真的换了工位才复位「试跑真发」（同工位重载——点「编辑流程」、丢弃草稿——不算，免得每次都记一条审计）
     if (!m_strStation.isEmpty() && strStation != m_strStation) resetTrialSend(QStringLiteral("切工位"), tr("切工位"));   // 第一个进审计（i18n: skip）
     m_mapLastScalars.clear();   // 20260925 ZJH B2：上一站的试跑值不属于这一站（「选…」与「结果」页都不该再显示它）
+    m_pPreview->hideProfile();  // 20261102 ZJH 钉图 P4b：上一站的幅值曲线一并收起
     m_vecLastOutputs.clear();   // 20260927 ZJH ③ P3：上一站的通信记录不属于这一站
     // 20261004 ZJH 原来这里在换工位前说一句「运行尚未重建」并清掉标志。改了就生效之后标志说的是**整个运行**还按旧流程装着
     // （重装是全量的），换工位不改变这件事——不说、不清，留给「启动」/ 切回生产态去还
@@ -3823,6 +3920,7 @@ void FlowEditController::showNodeIfApplied(const QString& strNode) {
     // 窗口哪个节点"的唯一来源（onPropButton 与 roiEditRequested 两处 emit 都从它取）
     m_strPreviewNode = strNode;
     refreshResultView();   // 20260925 ZJH B2：「结果」页跟着选中走（草稿里刚拖进来的节点也列得出它会产出什么）
+    refreshProfileChart(); // 20261102 ZJH 钉图 P4b：大图下面的幅值曲线跟着选中走（上一轮有它的剖面就露，没有就收）
     // 20260926 ZJH B5 后半：换了节点从底图看起——「输出」对不同节点是不同的东西；图留着（同一轮试跑，不必重跑）
     m_nViewWanted = 0;
     m_strOutputWanted.clear();  // 20261031 ZJH 输出页签也回到缺省
@@ -5052,6 +5150,14 @@ void FlowEditController::runLocal(const QString& strStopAfter, const QString& st
     for (vision::FlowNode& node : req.flow.nodes) {                                                 // 20261007 ZJH 逐个节点
         if (node.strType == bvRoughLocateType()) node.params.set(QStringLiteral("showCalipers"), true);  // 20261007 ZJH BV 粗定位：画卡尺框
     }
+    // 20261102 ZJH 钉图 P4b（用户 11-02「我的曲线图你怎么搞没了」）：会出幅值曲线的工具（规格里有 outputProfile：卡尺、拟合直线——
+    // 键名是那两处约定好的通用口，见 FitLineParams.cpp）本地试跑一律输出曲线，大图下面才有得画；只改这一份请求拷贝（方案不写、产线缺省不算），
+    // 结果来历按改之前那份算（flowSig），不影响「结果新不新」
+    for (vision::FlowNode& node : req.flow.nodes) {                                                 // 20261102 ZJH 逐个节点
+        for (const abi::ParamSpec& spec : m_registry.paramSpecs(node.strType)) {                    // 20261102 ZJH 看它的参数规格
+            if (spec.strKey == QLatin1String("outputProfile")) node.params.set(QStringLiteral("outputProfile"), true);   // 20261102 ZJH 有这个开关：打开
+        }
+    }
     req.strStation   = m_strStation;  // 20261031 ZJH 哪个工位
     req.strStopAfter = strStopAfter;  // 20261031 ZJH 跑到哪个节点为止，空为整条
     req.strOnly      = strOnly;   // 20260918 ZJH 用户 09-18「单个节点运行」：执行器按上一轮的表决定能不能真的只跑这一个
@@ -5282,6 +5388,7 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     const bool bOverlayOnly = bPreviewLocked && !m_pSetup->regionSessionActive() && !m_pPreview->view()->staticImage() && result.view.pFrame
                               && sameImageSize(m_pPreview->view()->baseImage(), result.view.pFrame->hoImage);
     if (bOverlayOnly) m_pPreview->showOverlays(result.view, m_strPreviewNode);   // 20261102 ZJH 只换叠加、标题与摘要
+    refreshProfileChart();   // 20261102 ZJH 钉图 P4b：大图下面的幅值曲线换成这一轮的（调手柄期间也换：曲线不在图上，不碍手柄）
     // 20260909 ZJH 编辑态下也照样置真：画布已经被上面的 applyBriefs 上过色了，那份配色同样需要 m_bLocalResult
     // 挡住实时记录才留得住（否则下一条记录一到就被冲掉，提示里"画布已上色"就成了空话）。
     // 20260909 ZJH U1-d Task 6 修复轮 1（M2，注释订正）：原文写的是"退出这个态的出口对编辑态同样有效——三条

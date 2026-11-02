@@ -498,6 +498,8 @@ private slots:
     void onLocalRunFinished(const quartz::ui::LocalRunResult& result);            // LocalFlowRunner::finished（已在主线程）：恢复按钮 + 上色 + 冻结预览
     // 20260927 ZJH ③ P3：工具栏「试跑真发」开关被点：想打开要过忙态 / 产线 / 口令复核 / 确认框，起池可能失败；想关闭立即关
     void onLiveToggleRequested(bool bWant);
+    // 20261102 ZJH 钉图 P4a：顶栏「改了就跑」被点：有改参数能力就写设置（同系统设置那一格、记审计）并回写按下态；打开那一下补跑结果旧了的
+    void onAutoRunToggled(bool bWant);
 
 private:
     void refreshIncomingTriggers();   // 20261011 ZJH Q2d-T8：本工位被谁的「触发工位」触发——交给工具流程顶上那行
@@ -842,6 +844,8 @@ private:
     void    runAutoNow();                                     // 20261102 ZJH 去抖到点：忙就记「跑完再跑」，否则按种类派工
     void    maybeRunSelected();                               // 20261102 ZJH 选中的工具在这张图上没有这一轮的结果：排一次跑到它
     void    queueAfterUndo();                                 // 20261102 ZJH 钉图 P3：撤销 / 重做做成了——排一次「补旧的」重算（撤销也是改了）
+    // 20261102 ZJH 钉图 P4b：按选中的工具与上一轮试跑的结果表摆大图下面的幅值曲线（这一轮有 <工具>.profile 就露、阈值线摆在工具此刻的阈值上；没有就收起）
+    void    refreshProfileChart();
     QString pinRunKey(const abi::FramePtr& pFrame) const;     // 20261102 ZJH 调机图的身份（相机名 | 帧号 | 时刻 | 件号 | 标定）
     QHash<QString, QString> runSigs(const vision::Flow& flow, const QString& strPinKey) const;   // 20261102 ZJH 流程里每个节点的来历
     QHash<QString, QString> currentRunSigs();                 // 20261102 ZJH 此刻（草稿 + 方案参数 + 钉着的调机图）各节点的来历；没有调机图为空

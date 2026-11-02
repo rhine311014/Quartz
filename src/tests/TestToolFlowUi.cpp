@@ -32,6 +32,7 @@
 #include "ToolRegistry.h"        // 注册表
 #include "HalconView.h"          // 20261012 ZJH Q5-T4：视图取样模式
 #include "PreviewStrip.h"        // 20261012 ZJH Q5-T4：「取样」「调优」按钮
+#include "ProfileChart.h"        // 20261102 ZJH 钉图 P4b：大图下面的幅值曲线
 #include "Overlay.h"             // 20261012 ZJH Q5-T4：预览图元
 #include "EditorToolBar.h"       // 20261012 ZJH Q5-T5：顶栏提示
 #include "Theme.h"               // 20261012 ZJH Q5-T5：截图示意按视图同样的强调色
@@ -5240,6 +5241,9 @@ int scenarioPinLive(const QString& strRoot) {
     // 只有卡尺的结果旧了：单跑它（快路径）
     const int nBeforeU = static_cast<int>(vecRuns.size());                 // 20261102 ZJH 之前回来几次
     pEd->undoRedo(true);                                                   // 20261102 ZJH 撤销（与 Ctrl+Z 同一条路）
+    // 20261102 ZJH 钉图 P3（真界面走查：改的是阈值，底栏却说「已撤销：粘贴参数到「卡尺」」）：单键改参的撤销说法是「改「工具」的 参数名」
+    expect(pBar->hintText().contains(QStringLiteral("改「卡尺」")) && !pBar->hintText().contains(QStringLiteral("粘贴")),
+           "the undo text says which parameter of which tool was changed, not 'paste'", pBar->hintText());
     expect(waitPinRuns(vecRuns, nBeforeU + 1), "undoing a parameter change recomputes by itself", pBar->hintText());
     expect(vecRuns.value(nBeforeU).strRanOnly == kCal, "after undo only the stale caliper is rerun", vecRuns.value(nBeforeU).strRanOnly);
     expect(std::isnan(vecRuns.value(nBeforeU).dEdgeCol), "after undo the result is the old value's (255: no edge)", QString::number(vecRuns.value(nBeforeU).dEdgeCol));
@@ -5251,12 +5255,29 @@ int scenarioPinLive(const QString& strRoot) {
     expect(overlayHasEdge(pView, kCal, 95.0, 105.0), "after redo the edge line is back");
     pump(700);                                                             // 20261102 ZJH 等过去抖：结果都新了，不再多跑
     expect(static_cast<int>(vecRuns.size()) == nBeforeU + 2, "nothing more runs once every result is fresh", QString::number(vecRuns.size() - nBeforeU));
-    // 20261102 ZJH ③ 系统设置「改参自动运行」关：改参数不跑
-    AppSettings::setAutoRunOnChange(false);                                // 20261102 ZJH 关掉
+    // 20261102 ZJH ③ 钉图 P4a（用户 11-02「开关保持开，调机画面放个可见开关」）：顶栏「试跑一帧」旁的「改了就跑」——
+    // 露着、按下（设置开着）；点它关掉：设置跟着关、改参数不跑；再点开：设置开、关着时改的那一下补跑（按最新参数）
+    auto* pAuto = pBar->findChild<QPushButton*>(QStringLiteral("tbAutoRun"));   // 20261102 ZJH 开关
+    expect(pAuto && !pAuto->isHidden() && pAuto->isCheckable() && pAuto->isChecked(), "the toolbar shows an 'auto run' switch that is on");
+    if (!pAuto) return 1;                                                  // 20261102 ZJH 没有就测不下去
+    pAuto->click();                                                        // 20261102 ZJH 与用户点同一条路：关
+    pump(50);                                                              // 20261102 ZJH 写设置
+    expect(!AppSettings::autoRunOnChange() && !pAuto->isChecked(), "clicking it turns the setting off");
     const int nBefore3 = static_cast<int>(vecRuns.size());                                   // 20261102 ZJH 之前回来几次
-    expect(pEd->setParamValue(kCal, QStringLiteral("threshold"), 30.0, &strWhy), "change the threshold with auto run off", strWhy);
+    expect(pEd->setParamValue(kCal, QStringLiteral("threshold"), 255.0, &strWhy), "change the threshold with auto run off", strWhy);
     pump(900);                                                             // 20261102 ZJH 等过去抖
     expect(vecRuns.size() == nBefore3 && !pRunner->busy(), "with auto run off a change does not run", QString::number(vecRuns.size() - nBefore3));
+    pAuto->click();                                                        // 20261102 ZJH 再点：开
+    expect(AppSettings::autoRunOnChange() && pAuto->isChecked(), "clicking again turns the setting on");
+    expect(waitPinRuns(vecRuns, nBefore3 + 1), "turning it on catches up the change made while it was off", QString::number(vecRuns.size() - nBefore3));
+    expect(std::isnan(vecRuns.value(nBefore3).dEdgeCol), "the catch-up run used the value set while off (255: no edge)", QString::number(vecRuns.value(nBefore3).dEdgeCol));
+    // 20261102 ZJH 系统设置那边关了（同一个设置）：编辑器再露面时开关跟上
+    AppSettings::setAutoRunOnChange(false);                                // 20261102 ZJH 别处改了
+    pStrip->hide();                                                        // 20261102 ZJH 切去系统设置
+    pump(50);                                                              // 20261102 ZJH 摆好
+    pStrip->show();                                                        // 20261102 ZJH 回来
+    pump(100);                                                             // 20261102 ZJH 摆好
+    expect(!pAuto->isChecked(), "the switch follows the system setting when the editor shows again");
     return g_nFails == 0 ? 0 : 1;   // 20261102 ZJH 子进程按它退出（expect 只计数）
 }
 
@@ -5313,6 +5334,67 @@ int scenarioPinBusy(const QString& strRoot) {
     expect(vecRuns.size() == nBefore2 + 2, "exactly the two clicked runs", QString::number(vecRuns.size() - nBefore2));
     expect(vecRuns.value(nBefore2 + 1).strRanOnly.isEmpty() && vecRuns.value(nBefore2 + 1).lstRan.contains(QStringLiteral("慢2")),
            "the replayed click is a whole run", vecRuns.value(nBefore2 + 1).lstRan.join(QLatin1Char(',')));
+    return g_nFails == 0 ? 0 : 1;   // 20261102 ZJH 子进程按它退出（expect 只计数）
+}
+
+// ============================================================================
+// 20261102 ZJH 钉图 P4b 场景 pinprofile：幅值曲线搬回调机画面（用户 11-02「我的曲线图你怎么搞没了」）
+//   图像源（文件夹）→ 卡尺（框横穿竖边；方案里没勾「输出幅值曲线」）
+//   ① 选中卡尺：大图正下方露出曲线（有剖面、有边候选、阈值线 = 方案阈值 20）；方案里的 outputProfile 没被写
+//   ② 拖阈值线松手到 255（手发 thresholdChanged）：写进方案、自动重算量不到边、曲线还在（量不到边时剖面照出）且线跟到 255；撤销回 20 又量到
+//   ③ 选中图像源（不出曲线）：曲线收起；再选中卡尺：曲线回来，不重跑
+// ============================================================================
+int scenarioPinProfile(const QString& strRoot) {
+    const QString strDir = strRoot + QStringLiteral("/imgs");   // 20261102 ZJH 图片文件夹
+    writeEdgeImages(strDir);                                    // 20261102 ZJH 两张带竖边的图
+    const QString kCal = QStringLiteral("卡尺");                // 20261102 ZJH 节点名
+    ToolUiRig* pRig = pinLiveRig(strRoot, strDir, caliperRoi(110.0, 50.0), false);   // 20261102 ZJH 框横穿第 100 列竖边
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261102 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());       // 20261102 ZJH 顶栏（提示）
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                    // 20261102 ZJH 本地试跑的执行器
+    QVector<PinRun> vecRuns;                                               // 20261102 ZJH 每轮结果
+    if (pRunner) recordPinRuns(pEd, pRunner, &vecRuns);                    // 20261102 ZJH 露面之前就接上
+    PreviewStrip* pStrip = showPinStrip(pEd);                              // 20261102 ZJH 大图露面
+    expect(pBar && pRunner && pStrip, "tool bar, runner and preview strip found");
+    if (!pBar || !pRunner || !pStrip) return 1;                            // 20261102 ZJH 缺一样就测不下去
+    ProfileChart* pChart = pStrip->profileChart();                         // 20261102 ZJH 大图下面那张曲线
+    expect(pChart != nullptr, "the preview strip has a profile chart");
+    if (!pChart) return 1;                                                 // 20261102 ZJH 没有就测不下去
+    QString strWhy;                                                        // 20261102 ZJH 失败原因（不用）
+    expect(waitPinRuns(vecRuns, 1), "the entry run comes back", pBar->hintText());
+    // 20261102 ZJH ① 选中卡尺：曲线露出来
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);                        // 20261102 ZJH 选中
+    pump(700);                                                             // 20261102 ZJH 过去抖（有结果就不跑）
+    expect(!pChart->isHidden() && pChart->sampleCount() > 10 && pChart->candidateCount() >= 1,
+           "selecting the caliper shows its profile and edge candidates under the image",
+           QStringLiteral("%1 / %2").arg(pChart->sampleCount()).arg(pChart->candidateCount()));
+    expect(std::abs(pChart->threshold() - 20.0) < 1e-9, "the threshold line sits at the tool's threshold", QString::number(pChart->threshold()));
+    expect(pRig->liveParam(kCal, QStringLiteral("outputProfile")) != QStringLiteral("true"), "the solution's 'output profile' switch is not written",
+           pRig->liveParam(kCal, QStringLiteral("outputProfile")));
+    // 20261102 ZJH ② 拖阈值线松手到 255：写进方案、自动重算、曲线跟着
+    const int nBefore2 = static_cast<int>(vecRuns.size());                 // 20261102 ZJH 之前回来几次
+    emit pChart->thresholdChanged(255.0);                                  // 20261102 ZJH 与拖红线松手同一条路
+    pump(30);                                                              // 20261102 ZJH 写参数
+    expect(pRig->liveParam(kCal, QStringLiteral("threshold")) == QStringLiteral("255"), "dragging the line writes the threshold",
+           pRig->liveParam(kCal, QStringLiteral("threshold")));
+    expect(waitPinRuns(vecRuns, nBefore2 + 1), "the drag recomputes by itself", pBar->hintText());
+    expect(std::isnan(vecRuns.value(nBefore2).dEdgeCol), "with threshold 255 no edge is found", QString::number(vecRuns.value(nBefore2).dEdgeCol));
+    expect(!pChart->isHidden() && pChart->sampleCount() > 10 && std::abs(pChart->threshold() - 255.0) < 1e-9,
+           "the chart stays (the profile is there even without an edge) with the line at 255", QString::number(pChart->threshold()));
+    pEd->undoRedo(true);                                                   // 20261102 ZJH 撤销那一下拖
+    expect(waitPinRuns(vecRuns, nBefore2 + 2), "undoing the drag recomputes by itself", pBar->hintText());
+    expect(vecRuns.value(nBefore2 + 1).dEdgeCol > 95.0 && vecRuns.value(nBefore2 + 1).dEdgeCol < 105.0, "after undo the edge is found again",
+           QString::number(vecRuns.value(nBefore2 + 1).dEdgeCol));
+    expect(std::abs(pChart->threshold() - 20.0) < 1e-9, "the chart's line is back at 20", QString::number(pChart->threshold()));
+    // 20261102 ZJH ③ 选中图像源（不出曲线）：收起；回到卡尺：回来，不重跑
+    const int nBefore3 = static_cast<int>(vecRuns.size());                 // 20261102 ZJH 之前回来几次
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("图像源"));    // 20261102 ZJH 选中图像源
+    pump(700);                                                             // 20261102 ZJH 过去抖
+    expect(pChart->isHidden(), "selecting a tool without a profile hides the chart");
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);                        // 20261102 ZJH 回到卡尺
+    pump(700);                                                             // 20261102 ZJH 过去抖
+    expect(!pChart->isHidden() && pChart->sampleCount() > 10, "back on the caliper the chart is back", QString::number(pChart->sampleCount()));
+    expect(static_cast<int>(vecRuns.size()) == nBefore3, "switching tools back and forth does not rerun", QString::number(vecRuns.size() - nBefore3));
     return g_nFails == 0 ? 0 : 1;   // 20261102 ZJH 子进程按它退出（expect 只计数）
 }
 
@@ -5908,6 +5990,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("pinlive")) nRc = scenarioPinLive(strRoot);             // 20261102 ZJH 钉图 P2 改了当场重算、调手柄时结果上屏
     else if (strScenario == QStringLiteral("pinbusy")) nRc = scenarioPinBusy(strRoot);             // 20261102 ZJH 钉图 P2 忙时合并不丢最后一次
     else if (strScenario == QStringLiteral("pinselect")) nRc = scenarioPinSelect(strRoot);         // 20261102 ZJH 钉图 P2 点进工具就有结果、记录流不顶掉、训练存调机图
+    else if (strScenario == QStringLiteral("pinprofile")) nRc = scenarioPinProfile(strRoot);       // 20261102 ZJH 钉图 P4b 幅值曲线在大图下面、拖线写阈值
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -6284,4 +6367,12 @@ TEST_CASE("pin P2 select: selecting a tool with no result runs up to it and one 
     INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261102 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS pinselect")));   // 20261102 ZJH 结论行
+}
+
+TEST_CASE("pin P4b profile: selecting a caliper shows its amplitude profile under the image without the expert switch; dragging the threshold line writes it, recomputes and is undoable; a tool without a profile hides the chart") {
+    QString strOut;   // 20261102 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("pinprofile"), &strOut);   // 20261102 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261102 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS pinprofile")));   // 20261102 ZJH 结论行
 }

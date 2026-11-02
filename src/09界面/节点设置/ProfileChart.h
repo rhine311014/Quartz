@@ -27,6 +27,8 @@ public:
     // 20260928 ZJH ⑤b P4（R14）：这条曲线是逐个检测里第几个的（0 起）；-1 = 不是逐个的。顶部那行据此加「幅值曲线 · #k」
     void   setInstance(int nInst, bool bCavity = false);   // 20260928 ZJH ⑤b P5a：bCavity = 固定穴位模式（「3 号穴」）
     double threshold() const { return m_dThreshold; }      // 20261031 ZJH 当前阈值，正数
+    int    sampleCount() const { return static_cast<int>(m_vecProfile.size()); }     // 20261102 ZJH 钉图 P4b：剖面采样数（用例读）
+    int    candidateCount() const { return static_cast<int>(m_vecEdgeAmp.size()); }  // 20261102 ZJH 钉图 P4b：边候选个数（用例读）
     void   clear();  // 20261031 ZJH 清空曲线与候选
     QSize  sizeHint() const override { return QSize(320, 150); }  // 20261031 ZJH 建议尺寸
     QSize  minimumSizeHint() const override { return QSize(200, 110); }  // 20261031 ZJH 最小尺寸，再小就画不下刻度与曲线

@@ -7,6 +7,7 @@
 #include "HalconView.h"
 #include "IconNames.h"   // 20261028 ZJH P3-b：缩放按钮与区域形状的图标名
 #include "Icons.h"       // 20261028 ZJH P3-b：themedIcon
+#include "ProfileChart.h"   // 20261102 ZJH 钉图 P4b：大图下面的幅值曲线
 
 #include <QAbstractButton>   // 20260925 ZJH B5：QButtonGroup::buttonClicked 的形参类型
 #include <QButtonGroup>      // 20260925 ZJH B5：「底图 | 输入 | 输出」三颗互斥
@@ -342,6 +343,14 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
         refreshTitle();                    // 20261031 ZJH 标题去掉输入或输出后缀
     });
 
+    // ---- 20261102 ZJH 钉图 P4b：大图正下方的幅值曲线（缺省收着，宿主 showProfile 才露；高度按控件自己的 150 / 最小 110）----
+    m_pProfile = new ProfileChart(this);           // 20261102 ZJH 灰度剖面 + 边候选 + 可拖阈值线
+    m_pProfile->setObjectName(QStringLiteral("psProfile"));   // 20261102 ZJH 对象名：样式与用例按名找
+    m_pProfile->hide();                            // 20261102 ZJH 缺省收着，不占高度
+    pLayout->addWidget(m_pProfile, 0);             // 20261102 ZJH 排在大图下面、摘要上面
+    // 20261102 ZJH 拖阈值线松手：转给宿主（写不写、跑不跑由它定）
+    connect(m_pProfile, &ProfileChart::thresholdChanged, this, &PreviewStrip::profileThresholdChanged);
+
     // ---- 底部：检查项摘要 ----
     m_pSummary = new ElidedChip(this);
     // 20260907 ZJH 摘要文字来自检查项名/实测值/判定，源头是算子产出与方案配置，不完全可控，同 TopBar 三处
@@ -390,6 +399,22 @@ void PreviewStrip::setNode(const QString& strNode) {
     refreshTitle();                    // 20261031 ZJH 标题跟着这个节点
     m_pView->setNodeFilter(strNode);   // 过滤与标题说的是同一个节点；setNodeFilter 自己会重画
     refreshSummary();                  // 20260926 ZJH P3 复查 R13：摘要也按这个节点重筛，不挂着上一个节点的实测值
+}
+
+// 20261102 ZJH 钉图 P4b：喂一轮的幅值曲线并露出来（见头文件）
+void PreviewStrip::showProfile(const QVector<double>& vecProfile, const QVector<double>& vecEdgePos, const QVector<double>& vecEdgeAmp,
+                               int nProfileLen, double dThreshold, int nInst, bool bCavity) {
+    m_pProfile->setData(vecProfile, vecEdgePos, vecEdgeAmp, nProfileLen);   // 20261102 ZJH 剖面、候选位置与幅值、每条长度
+    m_pProfile->setInstance(nInst, bCavity);                                // 20261102 ZJH 逐个检测里是第几个（-1 = 不是）
+    m_pProfile->setThreshold(dThreshold);                                   // 20261102 ZJH 阈值线摆在工具此刻的阈值上（不发信号）
+    m_pProfile->show();                                                     // 20261102 ZJH 露出来
+}
+
+// 20261102 ZJH 钉图 P4b：收起曲线并清掉数据（下次露出不会先闪一下旧曲线）
+void PreviewStrip::hideProfile() {
+    if (m_pProfile->isHidden()) return;   // 20261102 ZJH 已经收着：不动（免得每次选中都重排版面）
+    m_pProfile->clear();                  // 20261102 ZJH 清数据
+    m_pProfile->hide();                   // 20261102 ZJH 收起
 }
 
 // 20261102 ZJH 钉图 P2：只换叠加与摘要（底图、冻结、手柄都不动），见头文件

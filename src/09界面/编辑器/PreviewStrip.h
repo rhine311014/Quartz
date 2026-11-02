@@ -23,6 +23,7 @@ namespace quartz::ui {
 
 class HalconView;   // 20261031 ZJH 前置声明：本类拥有的图像视图
 class ElidedChip;   // 20260925 ZJH 摘要行（会让路的标签）
+class ProfileChart;   // 20261102 ZJH 钉图 P4b：大图下面的幅值曲线
 
 // 20261031 ZJH 预览条：一个图像视图加标题行工具、区域编辑条与检查项摘要
 class PreviewStrip : public QWidget {
@@ -140,6 +141,14 @@ public:
     QString setupChipTip() const;                         // 20261102 ZJH 用例读：芯片悬停
     bool setupBarShown() const;                           // 20261102 ZJH 用例读：条露着
 
+    // 20261102 ZJH 钉图 P4b（用户 11-02「我的曲线图你怎么搞没了」）：大图正下方的**幅值曲线**（ProfileChart：灰度剖面 + 全部边候选 + 可拖阈值线，
+    // 原来只在节点设置窗口里）。缺省收着；宿主 showProfile 喂一轮的数据才露，hideProfile 收起。拖阈值线松手发 profileThresholdChanged，
+    // 写不写、跑不跑由宿主定。只有调机态主界面那份预览条调它；节点设置窗口有自己那一张，不调
+    void showProfile(const QVector<double>& vecProfile, const QVector<double>& vecEdgePos, const QVector<double>& vecEdgeAmp,
+                     int nProfileLen, double dThreshold, int nInst, bool bCavity);
+    void hideProfile();                                   // 20261102 ZJH 收起曲线（清数据）
+    ProfileChart* profileChart() const { return m_pProfile; }   // 20261102 ZJH 用例读
+
 signals:
     void roiToolClicked(const QString& strKey);   // 20260930 ZJH 选了某个区域参数（宿主据此进入画框）
     void roiFieldsEdited(const QVariantMap& roi);  // 20260930 ZJH 用户在数值框里改了数（已换成 ROI；坏值不发）
@@ -150,6 +159,7 @@ signals:
     void setupStepRequested(int nDelta);   // 20261102 ZJH 钉图 P1：点了「‹ 上一张」（−1）/「下一张 ›」（+1）
     void setupOpenRequested();             // 20261102 ZJH 钉图 P1：点了「从文件打开…」
     void setupLatestRequested();           // 20261102 ZJH 钉图 P1：点了「用最新一帧」
+    void profileThresholdChanged(double dThreshold);   // 20261102 ZJH 钉图 P4b：大图下面的幅值曲线上拖阈值线松手（正数）
 
     // 20260907 ZJH SM Task 7：区域编辑条六个动作按钮的转发信号，Task 8 的编辑会话据此驱动 Halcon 交互式绘制
     void regionNewShape();   // 「新图形」：开始画一个新的候选图形
@@ -188,6 +198,7 @@ private:
     // 20260925 ZJH 改用会让路的 ElidedChip：普通 QLabel 的最小宽度就是整句话的宽度，检查项一多（aa_corner 那条 AA 区圆角流程
     // 十来项），调机态底带里这一句把主窗口撑到 2282 px、比屏幕还宽（记忆 qt-fullscreen-window-outgrows-screen 同一机制）
     ElidedChip*  m_pSummary   = nullptr;
+    ProfileChart* m_pProfile  = nullptr;   // 20261102 ZJH 钉图 P4b：大图正下方的幅值曲线（缺省收着）
     QString      m_strNode;                // 最近一次 showRecord 的节点名，供 refreshTitle 复用
     QVector<abi::CheckItem> m_vecLastItems;   // 20260926 ZJH P3 复查 R13：最近一次记录的全部检查项——换节点时摘要要按新节点重筛
 

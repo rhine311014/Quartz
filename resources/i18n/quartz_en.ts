@@ -25881,6 +25881,14 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
             <translation>Run the whole flow once on the setup image (the image does not change)</translation>
         </message>
         <message>
+            <source>改了就跑</source>
+            <translation>Auto run</translation>
+        </message>
+        <message>
+            <source>开着：改参数、拖框、撤销之后自动在调机图上重算，结果直接画在图上；关着：点「试跑一帧」才跑。与系统设置里「改参数后自动重跑这个节点」是同一个开关</source>
+            <translation>On: after changing a parameter, drawing a box or undoing, the flow is recomputed on the setup image and the result is drawn right on it; off: it only runs when you click "Trial Run". Same switch as "Re-run the node automatically after a parameter change" in System settings</translation>
+        </message>
+        <message>
             <source>试跑真发</source>
             <translation>Trial Live Send</translation>
         </message>
@@ -27434,6 +27442,18 @@ Rename anyway?</translation>
         <message>
             <source>拦下</source>
             <translation>Intercepted</translation>
+        </message>
+        <message>
+            <source>当前身份不能改参数，「改了就跑」没有改</source>
+            <translation>The current user cannot change parameters; "Auto run" was not changed</translation>
+        </message>
+        <message>
+            <source>改了就跑：已打开——改参数、拖框、撤销之后自动在调机图上重算</source>
+            <translation>Auto run is on: changing a parameter, drawing a box or undoing recomputes on the setup image</translation>
+        </message>
+        <message>
+            <source>改了就跑：已关——改了参数点「试跑一帧」才跑</source>
+            <translation>Auto run is off: after changing a parameter, click "Trial Run" to run</translation>
         </message>
         <message>
             <source>「%1」：%2</source>

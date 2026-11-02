@@ -155,6 +155,24 @@ EditorToolBar::EditorToolBar(QWidget* pParent) : QWidget(pParent) {
     connect(m_pBtnTrial, &QPushButton::clicked, this, &EditorToolBar::trialRunClicked);  // 20261031 ZJH 点了转成试跑信号
     pLayout->addWidget(m_pBtnTrial, 0, Qt::AlignVCenter);  // 20261031 ZJH 紧跟添加工具
 
+    // 20261102 ZJH 钉图 P4a（用户 11-02「开关保持开，调机画面放个可见开关」）：「改了就跑」紧挨「试跑一帧」（像 VisionPro 运行键旁的闪电；
+    // 闪电图标已给「触发器」用了，这里用刷新图标免得混）。与系统设置「改参后自动重跑」是同一个设置；按下态只由宿主 setAutoRunState 回写
+    m_pBtnAutoRun = new QPushButton(tr("改了就跑"), this);                     // 20261102 ZJH 开关按钮
+    m_pBtnAutoRun->setObjectName(QStringLiteral("tbAutoRun"));               // 20261102 ZJH 对象名：样式与用例按名找
+    m_pBtnAutoRun->setIcon(themedIcon(QString::fromLatin1(icons::kRefresh)));   // 20261102 ZJH 刷新图标
+    m_pBtnAutoRun->setCheckable(true);                                       // 20261102 ZJH 可按下：按下 = 开着
+    m_pBtnAutoRun->setToolTip(tr("开着：改参数、拖框、撤销之后自动在调机图上重算，结果直接画在图上；关着：点「试跑一帧」才跑。"
+                                 "与系统设置里「改参数后自动重跑这个节点」是同一个开关"));
+    // 20261102 ZJH 点开关：先回到真实状态，再把想开还是想关转出去（没有权限时宿主不写、状态就不变）
+    connect(m_pBtnAutoRun, &QPushButton::clicked, this, [this](bool bChecked) {
+        {
+            const QSignalBlocker blocker(m_pBtnAutoRun);   // 20261102 ZJH 程序化改按下态期间屏蔽信号
+            m_pBtnAutoRun->setChecked(!bChecked);          // 20261102 ZJH 回到点之前的状态
+        }
+        emit autoRunToggled(bChecked);                     // 20261102 ZJH 转出用户想要的状态，真改由宿主回写
+    });
+    pLayout->addWidget(m_pBtnAutoRun, 0, Qt::AlignVCenter);   // 20261102 ZJH 紧挨试跑按钮
+
     // 20260927 ZJH ③ P3：「试跑真发」开关，紧挨着试跑按钮（它改的就是试跑的行为）。**不给快捷键**：
     // 这是会真写 PLC 的开关，只认鼠标点（与「应用到运行」不给快捷键同一条理由）
     m_pBtnLive = new QPushButton(tr("试跑真发"), this);
@@ -405,10 +423,20 @@ QString EditorToolBar::hintActionText() const {
 void EditorToolBar::setTrialButtonsVisible(bool bVisible) {
     m_pBtnTrial->setVisible(bVisible);   // 20261021 ZJH 试跑一帧（藏着时快捷键也不触发）
     m_pBtnLive->setVisible(bVisible);    // 20261021 ZJH 试跑真发开关
+    m_pBtnAutoRun->setVisible(bVisible); // 20261102 ZJH 钉图 P4a：「改了就跑」跟着（装配节点不试跑）
 }
 
 // 20261031 ZJH 两颗试跑按钮是否都露着，给用例看
 bool EditorToolBar::trialButtonsShown() const { return !m_pBtnTrial->isHidden() && !m_pBtnLive->isHidden(); }
+
+// 20261102 ZJH 钉图 P4a：宿主回写「改了就跑」的真实状态（不发信号）
+void EditorToolBar::setAutoRunState(bool bOn) {
+    const QSignalBlocker blocker(m_pBtnAutoRun);   // 20261102 ZJH 程序化改按下态，不当成用户点击
+    m_pBtnAutoRun->setChecked(bOn);                // 20261102 ZJH 按真实状态摆
+}
+
+// 20261102 ZJH 钉图 P4a：「改了就跑」此刻按下没有（用例读）
+bool EditorToolBar::autoRunChecked() const { return m_pBtnAutoRun->isChecked(); }
 
 // 20261031 ZJH 只摘动作按钮，提示字留着
 void EditorToolBar::clearHintAction() {

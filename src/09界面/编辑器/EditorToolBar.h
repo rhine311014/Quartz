@@ -108,6 +108,10 @@ public:
     // 20261021 ZJH Q17 交测后用户 21:31：装配节点工作区不试跑——藏掉「试跑一帧」「试跑真发」（真发开着时的红色芯片照常显示：那是警告）
     void setTrialButtonsVisible(bool bVisible);
     bool trialButtonsShown() const;   // 20261021 ZJH 用例看
+    // 20261102 ZJH 钉图 P4a（用户 11-02「调机画面放个可见开关」）：「试跑一帧」旁的「改了就跑」开关——与系统设置「改参后自动重跑」同一个设置。
+    // 按下去只发 autoRunToggled（想开 / 想关），按下态由宿主 setAutoRunState 回写（同「试跑真发」：界面永远与设置一致）
+    void setAutoRunState(bool bOn);
+    bool autoRunChecked() const;      // 20261102 ZJH 用例看
     // 20261011 ZJH Q2e-T6：工位下拉旁「＋ 新建装配工位」（调机态的工位清单就是这个下拉——设计 §4.1「左栏工位清单底下」在调机态的落点）。
     // bVisible = 接了向导页且有「编辑流程」能力；strResume 非空 = 有进行中的向导（字改成「装配向导：<名>」，点了接着做）
     void setNewAssemblyEntry(bool bVisible, const QString& strResume);
@@ -123,6 +127,7 @@ signals:
     void saveClicked();                     // 20261031 ZJH 点「保存」或按快捷键时发
     void themeClicked();                    // 20261031 ZJH 点「主题」按钮时发，是否切换由宿主决定
     void liveToggleRequested(bool bWant);   // 20260927 ZJH ③ P3：用户点了「试跑真发」：想打开（真）/ 想关闭（假）
+    void autoRunToggled(bool bWant);        // 20261102 ZJH 钉图 P4a：用户点了「改了就跑」：想开（真）/ 想关（假）
     void newAssemblyRequested();            // 20261011 ZJH Q2e-T6：用户点了「＋ 新建装配工位」/「装配向导：<名>」
     void precisionCheckRequested();         // 20261012 ZJH Q6-T7：用户点了「精度体检」
 
@@ -147,6 +152,7 @@ private:
     QPushButton* m_pBtnPrecision = nullptr;   // 20261012 ZJH Q6-T7：「精度体检」入口（缺省藏）
     QPushButton* m_pBtnAddTool   = nullptr;   // 20260914 ZJH M1-T3：「添加工具」，摆在「试跑一帧」左边
     QPushButton* m_pBtnTrial     = nullptr;   // 20261031 ZJH 「试跑一帧」按钮
+    QPushButton* m_pBtnAutoRun   = nullptr;   // 20261102 ZJH 钉图 P4a：「改了就跑」开关（按下态只由 setAutoRunState 改）
     QPushButton* m_pBtnSave      = nullptr;   // 20261031 ZJH 「保存」按钮
     QPushButton* m_pBtnTheme     = nullptr;   // 20261031 ZJH 「主题」按钮，嵌入主窗口时藏起
     ElidedChip*  m_pHint         = nullptr;   // 20260930 ZJH 提示区：住在工位下拉与按钮之间吃伸缩空间，长句省略，不撑宽工具条
