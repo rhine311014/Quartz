@@ -420,6 +420,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     auto* pMid = new QHBoxLayout();
     auto* pSplit = new QSplitter(Qt::Horizontal, m_pPanel);  // 20261031 ZJH 图像位与说明栏之间可拖宽窄
     pSplit->setObjectName(QStringLiteral("wsSideSplit"));    // 20261031 ZJH 起对象名，按名字可找到它
+    m_pSideSplit = pSplit;                                   // 20261103 ZJH S1a：记下（说明栏交出去又收回时插回它右边）
     pSplit->setChildrenCollapsible(false);                   // 20261031 ZJH 两边都不许被拖到收没
     m_pImageHost = new QWidget(pSplit);                      // 20261031 ZJH 图像位
     auto* pImageL = new QVBoxLayout(m_pImageHost);           // 20261031 ZJH 图像位竖排：选择排在上、图像在下
@@ -476,6 +477,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pInfoScroll->setWidgetResizable(true);                      // 20261031 ZJH 内容随滚动区宽度伸缩
     pInfoScroll->setFrameShape(QFrame::NoFrame);                // 20261031 ZJH 不画边框
     m_pSideTabs->addTab(pInfoScroll, tr("快速信息"));               // 20261031 ZJH 快速信息作为说明栏第一页
+    m_pInfoPage = pInfoScroll;                                      // 20261103 ZJH S1a：记下这一页（前面会插「最近一次」，不再按下标 0 认它）
     pSplit->addWidget(m_pImageHost);  // 20261031 ZJH 左边图像位
     pSplit->addWidget(m_pSideTabs);   // 20261031 ZJH 右边说明栏
     pSplit->setStretchFactor(0, 1);   // 20261031 ZJH 窗口变宽时图像位吃掉多出来的宽度
@@ -726,7 +728,9 @@ void ToolWorkspace::rebuild() {
     m_pEmptyHint->setVisible(!bValid);   // 20261031 ZJH 没选工具时露空状态
     // 20261028 ZJH P3-gi 评审 2：「还没选工具」住在快速信息页里——没选工具时切回这一页（别的页签是宿主挂的结果 / 检查器，没选工具时没东西看），
     // 免得人停在别的页签上看到一片空白；说明栏被人主动收起的不替他展开
-    if (!bValid && m_pSideTabs->currentIndex() != 0) m_pSideTabs->setCurrentIndex(0);   // 20261028 ZJH 0 = 快速信息
+    // 20261103 ZJH S1a：「最近一次」（最前那一页）列的是全站，没选工具也有东西看——停在它上面不切走；快速信息按页认（前面插了一页，下标不再是 0）
+    QWidget* pCurSide = m_pSideTabs->currentWidget();   // 20261103 ZJH 人此刻停在哪一页
+    if (!bValid && pCurSide != m_pInfoPage && pCurSide != m_pLeadPage.data()) m_pSideTabs->setCurrentWidget(m_pInfoPage);   // 20261103 ZJH 宿主挂的结果 / 检查器页：切回快速信息
     // 20261031 ZJH 加号、触发页签、删除按钮与放置区跟着有没有选工具显隐
     for (QWidget* w : {static_cast<QWidget*>(m_pBtnAddParam), static_cast<QWidget*>(m_pBtnAddResult), m_pTrigInTab, m_pTrigOutTab,
                        static_cast<QWidget*>(m_pBtnDelete), static_cast<QWidget*>(m_pDropZone)}) {
@@ -1610,15 +1614,45 @@ void ToolWorkspace::setSidePageShown(QWidget* pPage, bool bShown) {
     const int nIdx = pPage ? m_pSideTabs->indexOf(pPage) : -1;  // 20261031 ZJH 这一页的序号，没挂为负
     if (nIdx < 0) return;  // 20261031 ZJH 没挂过
     m_pSideTabs->setTabVisible(nIdx, bShown);                   // 20261031 ZJH 显示或隐藏这一页的页签
-    if (!bShown && m_pSideTabs->currentIndex() == nIdx) m_pSideTabs->setCurrentIndex(0);   // 20261021 ZJH 藏的正是当前页：回快速信息
+    // 20261021 ZJH 藏的正是当前页：回快速信息（20261103 ZJH S1a：按页认，前面可能插了「最近一次」）
+    if (!bShown && m_pSideTabs->currentIndex() == nIdx) m_pSideTabs->setCurrentWidget(m_pInfoPage);
 }
 
 // 20261031 ZJH 切到说明栏的某一页，藏着的页不切
 void ToolWorkspace::showSidePage(QWidget* pPage) {
     const int nIdx = pPage ? m_pSideTabs->indexOf(pPage) : -1;  // 20261031 ZJH 这一页的序号，没挂为负
     if (nIdx < 0 || !m_pSideTabs->isTabVisible(nIdx)) return;   // 20261031 ZJH 没挂过或藏着就不切
-    if (!m_bInfoOpen) m_pBtnInfo->click();   // 20261021 ZJH 收着：先展开
+    if (!m_bSideOut && !m_bInfoOpen) m_pBtnInfo->click();   // 20261021 ZJH 收着：先展开（20261103 ZJH S1a：交给宿主时一直露着，没有收 / 展开）
     m_pSideTabs->setCurrentIndex(nIdx);      // 20261031 ZJH 切过去
+}
+
+// 20261103 ZJH S1a：说明栏交给宿主 / 收回。交出去：藏收 / 展开钮（说明栏不在工作区里了），宿主随后 addWidget 换父、show；
+// 收回：插回分割器右边、两边宽还原、按原来的收 / 展开露藏。只动父子关系与露藏，页签内容、当前页一概不碰
+void ToolWorkspace::setSideHandedOut(bool bOut) {
+    if (bOut == m_bSideOut) return;   // 20261103 ZJH 没变：不动（反复摆不抖）
+    m_bSideOut = bOut;                // 20261103 ZJH 记下此刻在哪
+    if (bOut) {                       // 20261103 ZJH 交出去
+        m_lstSplitSizes = m_pSideSplit->sizes();   // 20261103 ZJH 记下两边的宽（收回时还原）
+        m_pBtnInfo->hide();                        // 20261103 ZJH 收 / 展开钮藏起：说明栏摆在宿主那里，一直露着
+        m_pSideTabs->setVisible(true);             // 20261103 ZJH 人收起过也重新露（宿主换父后它自己再 show 一次）
+        return;                                    // 20261103 ZJH 换父交给宿主
+    }
+    m_pSideSplit->insertWidget(1, m_pSideTabs);    // 20261103 ZJH 收回：换父回分割器右边（宿主布局里那一项随换父自动摘掉）
+    if (m_lstSplitSizes.size() == 2) m_pSideSplit->setSizes(m_lstSplitSizes);   // 20261103 ZJH 两边宽还原
+    m_pBtnInfo->show();                            // 20261103 ZJH 收 / 展开钮回来
+    m_pSideTabs->setVisible(m_bInfoOpen);          // 20261103 ZJH 照人原来的收 / 展开
+}
+
+// 20261103 ZJH S1a：挂在最前一页（整页右栏的「最近一次」）；挂过的只改标题
+void ToolWorkspace::insertLeadSidePage(QWidget* pPage, const QString& strTitle) {
+    if (!pPage) return;                             // 20261103 ZJH 空页不挂
+    const int nIdx = m_pSideTabs->indexOf(pPage);   // 20261103 ZJH 挂过没有
+    if (nIdx >= 0) {                                // 20261103 ZJH 挂过：只改标题
+        m_pSideTabs->setTabText(nIdx, strTitle);    // 20261103 ZJH 改标题
+        return;                                     // 20261103 ZJH 不重复挂
+    }
+    m_pSideTabs->insertTab(0, pPage, strTitle);     // 20261103 ZJH 换父到说明栏、排在最前（当前页不变：页签条插在前面时自己往后挪下标）
+    m_pLeadPage = pPage;                            // 20261103 ZJH 记下（没选工具时不切走的那一页）
 }
 
 // 20261031 ZJH 用例口：说明栏某一页露着没有

@@ -1,6 +1,7 @@
 // 20260914 ZJH M1-T7c：向导视图的行表——拓扑序、结果按名字合并、没跑到的节点没有结果、成环退回存放顺序、文字口径
 #include <doctest/doctest.h>
 #include "FlowListRows.h"
+#include "SetupSideColumn.h"   // 20261103 ZJH S1a：整页右栏「最近一次」的行（recentRunRows）
 using namespace quartz::ui;
 using namespace quartz::vision;
 
@@ -218,4 +219,48 @@ TEST_CASE("⑤b P5a 清单: 穴位模式写「NG（3 号穴）」") {
     REQUIRE(rows.size() == 1);
     CHECK(rows[0].bCavity);
     CHECK(flowRowResultText(rows[0]) == QStringLiteral("NG（3 号穴）"));
+}
+
+// 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §4 P1「右栏」）：整页右栏「最近一次」——全站每个工具一行（拓扑序，同流程清单），
+// 字逐字沿用清单口径；要人管的行补上原因第一行；最后一行工位判定（有没过的 = NG · N 个工具没过，否则 OK；没跑 = 还没跑），耗时是合计
+TEST_CASE("S1a recent runs: one row per tool in topological order plus a station verdict row") {
+    QVector<NodeBrief> briefs;   // 20261103 ZJH S 没跑到、A 合格 1.2 ms、B 没找到（原因两行）0.25 ms、J 超时
+    NodeBrief a; a.strNode = QStringLiteral("A"); a.bOk = true; a.nUs = 1234; briefs.push_back(a);
+    NodeBrief b; b.strNode = QStringLiteral("B"); b.bOk = false; b.nUs = 250; b.status = quartz::abi::ToolStatus::NotFound;
+    b.strError = QStringLiteral("没找到边\n第二行不上屏"); briefs.push_back(b);
+    NodeBrief j; j.strNode = QStringLiteral("J"); j.bOk = false; j.nUs = 2000; j.status = quartz::abi::ToolStatus::Timeout; briefs.push_back(j);
+    const QVector<RecentRunRow> rows = recentRunRows(diamond(), briefs, true);
+    REQUIRE(rows.size() == 5);   // 20261103 ZJH 4 个工具 + 1 行工位判定
+    CHECK(rows[0].strNode == "S"); CHECK(rows[1].strNode == "A"); CHECK(rows[2].strNode == "B"); CHECK(rows[3].strNode == "J");   // 20261103 ZJH 拓扑序、同层按名字
+    CHECK(rows[0].strName == "S");                                   // 20261103 ZJH 第一列写工具名
+    CHECK(rows[0].strResult == "—"); CHECK(rows[0].strTime == "—"); CHECK(rows[0].tone == ResultTone::Dim);   // 20261103 ZJH 没跑到
+    CHECK(rows[1].strResult == "OK"); CHECK(rows[1].strTime == "1.2 ms"); CHECK(rows[1].tone == ResultTone::Ok);
+    CHECK(rows[2].strResult == "未找到 · 没找到边"); CHECK(rows[2].strTime == "0.3 ms"); CHECK(rows[2].tone == ResultTone::Ng);   // 20261103 ZJH 原因只取第一行
+    CHECK(rows[3].strResult == "超时"); CHECK(rows[3].tone == ResultTone::Warn);
+    for (int i = 0; i < 4; ++i) CHECK_FALSE(rows[i].bStation);       // 20261103 ZJH 工具行
+    const RecentRunRow& st = rows[4];                                // 20261103 ZJH 工位判定
+    CHECK(st.bStation); CHECK(st.strNode.isEmpty()); CHECK(st.strName == "工位判定");
+    CHECK(st.strResult == "NG · 2 个工具没过"); CHECK(st.tone == ResultTone::Ng);   // 20261103 ZJH 没找到 + 超时
+    CHECK(st.strTime == "3.5 ms");                                   // 20261103 ZJH 合计 1234 + 250 + 2000 µs
+}
+
+TEST_CASE("S1a recent runs: all passed is OK, never run is 还没跑, skipped tools add no time") {
+    QVector<NodeBrief> briefs;   // 20261103 ZJH 都合格；B 这一轮沿用上次（单跑了别的）
+    for (const char* n : {"S", "A", "J"}) { NodeBrief x; x.strNode = QString::fromUtf8(n); x.bOk = true; x.nUs = 1000; briefs.push_back(x); }
+    NodeBrief b; b.strNode = QStringLiteral("B"); b.bOk = true; b.nUs = 5000; b.status = quartz::abi::ToolStatus::Skipped;
+    b.skipReason = SkipReason::OnlyOther; briefs.push_back(b);
+    const QVector<RecentRunRow> rows = recentRunRows(diamond(), briefs, true);
+    REQUIRE(rows.size() == 5);
+    CHECK(rows[2].strResult == "沿用上次"); CHECK(rows[2].strTime == "—"); CHECK(rows[2].tone == ResultTone::Dim);
+    CHECK(rows[4].strResult == "OK"); CHECK(rows[4].tone == ResultTone::Ok);
+    CHECK(rows[4].strTime == "3.0 ms");                              // 20261103 ZJH 跳过的那 5 ms 不算
+    // 20261103 ZJH 还没跑过：简报一概不看（各行「—」）、工位判定「还没跑」
+    const QVector<RecentRunRow> rowsIdle = recentRunRows(diamond(), briefs, false);
+    REQUIRE(rowsIdle.size() == 5);
+    CHECK(rowsIdle[1].strResult == "—");
+    CHECK(rowsIdle[4].strResult == "还没跑"); CHECK(rowsIdle[4].tone == ResultTone::Dim); CHECK(rowsIdle[4].strTime == "—");
+    // 20261103 ZJH 空流程：只剩工位判定一行
+    const QVector<RecentRunRow> rowsEmpty = recentRunRows(Flow{}, {}, false);
+    REQUIRE(rowsEmpty.size() == 1);
+    CHECK(rowsEmpty[0].bStation);
 }

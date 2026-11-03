@@ -2,6 +2,12 @@
 
 ## [2026-11-03]
 
+### 23:10 - 调机态整页右栏（P1 第一刀）
+- **修改文件**: `src/09界面/运行画面/SetupSideColumn.h/.cpp`（新增）、`RunWindow.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolFlowView.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/系统页/FirstRunGuide.cpp`、`src/09界面/节点设置/JudgePage.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestAsmUi.cpp`、`TestFlowListRows.cpp`、`TestUiDesignerUi.cpp`、`TestSourceRules.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 检测工位调机态改成左 3 / 中 7 / 右 2：工作区（与模板就地那一格）收成中间 7 列，右 2 列整页右栏——上块「参数 · 工具名」选中图像源时装图像源页（一行摘要 + ⓘ 全文、相机区），下块是工作区说明栏整个交过来，最前加「最近一次」（全站每个工具一行 + 工位判定，点一行选中那个工具）。「图像源 · 图集」页签去掉：选中图像源时图集带摆在工作区下方 (6,3,2,7)。装配排法说明栏收回工作区、「最近一次」藏，样子不变。两处指向旧页签的界面文字改写。窗口最小宽靠顶栏最后加入网格压回 1534（依赖加入先后，后面改步骤条要复核）
+- **关联功能**: 调机界面重排 P1
+
 ### 21:55 - 调机界面重排开工（P0）
 - **修改文件**: `docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md`、`docs/prototypes/调机界面重排/quartz-field-layout.html`、`README.md`、`src/tests/TestBlob.cpp` 等 7 个测试文件、`HANDOFF.md`
 - **修改类型**: 新增

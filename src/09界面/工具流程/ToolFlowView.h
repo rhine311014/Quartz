@@ -48,10 +48,15 @@ public:
     // 20261026 ZJH P2-d2：这一轮这个工具没成的原因（框上第二行最前、红字：没找到边 / 没套住…）——算子写的那句的第一行；没跑过 / 成了 / 没写原因 = 空；群组框不写
     QString failNote(const QString& strNode) const;
     QString runFooterText() const;                                              // 20261021 ZJH 用例看
+    // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §4 P1「右栏」）：整页右栏「最近一次」与流程框上的状态 / 耗时同一份数据——
+    // 宿主读这三样，runStateChanged 一响就重排
+    const vision::Flow& flow() const { return m_flow; }                         // 20261103 ZJH 此刻画着的流程（有效值：草稿拓扑 + 方案参数）
+    QVector<vision::NodeBrief> briefs() const { return m_vecBriefs; }           // 20261103 ZJH 上次的结果（setBriefs 给的原样，按拓扑序）
+    bool haveRun() const { return m_bHaveRun; }                                 // 20261103 ZJH 跑过没有
     void setSelectedNode(const QString& strNode);                               // 程序化选中（不回发 nodeClicked）
     void setNodeLockFn(std::function<QString(const QString& strNode)> fn);      // 锁着的工具：菜单里删除 / 改名 / 停用灰掉
     void setGroupCheckFn(std::function<QString(const QStringList& lstNodes)> fn);   // 20261011 ZJH Q2d-T10：能不能组（空 = 能；否则原因）——右键「组合」灰掉并说原因
-    void addPage(QWidget* pPage, const QString& strTitle);                      // 顶上加一个页签（T6：图像源）
+    void addPage(QWidget* pPage, const QString& strTitle);                      // 顶上加一个页签（配方参数和结果、上下限；20261103 ZJH S1a：图像源页挪进整页右栏，不再是页签）
     void setPageTitle(QWidget* pPage, const QString& strTitle);                 // 20261021 ZJH Q17-P3：改某页的页签字（图像源 → 图像源 · 图集）
     QStringList pageTitles() const;                                             // 20261021 ZJH Q17-P3：页签字（顺序；用例看）
     bool showPage(QWidget* pPage);                                              // 20261021 ZJH Q17-P3：切到这一页（没有这页 = 假）
@@ -94,6 +99,7 @@ public:
 
 signals:
     void pageShown(QWidget* pPage);                                                                  // 20261021 ZJH Q17 评审 A-2：切到了这一页（宿主挂的页露出来时重建内容）
+    void runStateChanged();                                                                          // 20261103 ZJH S1a：流程换了（真重排那一次）或上次的结果换了（宿主的「最近一次」跟着重排）
     void nodeClicked(const QString& strNode);                                                        // 用户点了一个工具（空 = 点了空白）
     void nodeDoubleClicked(const QString& strNode);                                                  // 20261011 ZJH Q2c-T10 用户双击了一个工具（编辑器按卡片双击处理）
     void insertRequested(const QString& strType, const QString& strDisplay, const QString& strAnchor);   // 右键插入 / 拖放：插到 strAnchor 下方（空 = 最后）；20261029 ZJH P3 终审修 F2 起接进链里
@@ -142,6 +148,7 @@ private:
     QRectF m_rcBounds;                                      // 外接矩形（场景坐标）
     ToolFlowMetrics m_metrics;                              // 尺寸
     QHash<QString, vision::NodeBrief> m_mapBriefs;          // 上次的结果（按节点名）
+    QVector<vision::NodeBrief> m_vecBriefs;                 // 20261103 ZJH S1a：上次的结果原样（按拓扑序；宿主的「最近一次」读它）
     QHash<QString, QString> m_mapNodeCam;                   // 20261026 ZJH P2-c2：节点 → 读哪台相机（多相机工位才有）
     bool m_bHaveRun = false;                                // 跑过没有
     QString m_strSelected;                                  // 选中的工具

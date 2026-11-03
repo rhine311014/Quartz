@@ -76,6 +76,7 @@ class QTimer;   // 20260925 ZJH A8：改参自动重跑的去抖
 namespace quartz::ui {
 
 class SourceCameraPanel;   // 20261026 ZJH P2-c3：「图像源」页的相机区
+class InfoTip;             // 20261103 ZJH S1a：「图像源」说明收进的 ⓘ
 class SamplePanel;         // 20261027 ZJH A3-a3b：工作区说明栏「样本」页
 class BatchRunner;         // 20261027 ZJH A3-a3b：从生产里挑图用的专用批跑器（组合根给）
 struct BatchItemResult;    // 20261031 ZJH 前置声明：批跑逐张的结果，挑图回调用
@@ -229,8 +230,10 @@ public:
     // 置真之后 openStation 只切工位、不摆窗口（原实现末尾会 show + raise + activateWindow）
     // 20260930 ZJH 置真同时把流程清单装进右栏页签第三页「流程」；置假摘回左栏工具箱底下
     void setPanelsDetached(bool bDetached);
-    // 20261021 ZJH Q17-P3（设计 R3）：工具流程区「图像源」页下面挂宿主的面板（图集），页签改成 strTitle；挂过的再挂只改字
-    void addSourcePanel(QWidget* pPanel, const QString& strTitle);
+    // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §4 P1「右栏」）：「图像源」页（一行说明 + ⓘ、相机区）不再是工具流程区的页签——
+    // 宿主选中图像源时摆进整页右栏上块（换父一次，普通部件）；原来挂图集的 addSourcePanel 撤掉（图集挪到中间工作区下方，宿主自己摆）
+    QWidget* sourcePageWidget() const { return m_pSourceHost; }
+    QString nodeTypeOf(const QString& strNode) const;   // 20261103 ZJH S1a：草稿里这个工具的类型（没有 = 空；宿主认「选中的是不是图像源」）
     // 20261026 ZJH P2-c3（设计 2026-10-26-quartz-p2c-multicam-design「c3」）：「图像源」页就地改相机的钩子（组合根接装配器；
     // 不给 = 页上的曝光 / 增益显示方案值、改不了）。撤 / 重做换回相机参数之后页面自己刷新、发 cameraFeatureEdited
     void setSourceCameraHooks(SourceCameraHooks hooks);
@@ -716,8 +719,9 @@ private:
     void hintCorrection(const QString& strNode, const QString& strKey, const QVariant& requested);   // 写成之后方案里的值与要写的不同（被钳了）：顶栏说改成了多少
     void refreshWorkspace();                  // 20261011 ZJH Q2b-T5：按此刻的选中、草稿、方案参数、上次结果重给工作区
     void refreshWorkspaceCalib();             // 20261102 ZJH P3-2：工作区「未标定」提示按这个工位此刻标没标定（refreshWorkspace / refreshParams 都调）
-    QLabel* m_pSourcePage = nullptr;          // 20261011 ZJH Q2b-T6：工具流程面板的「图像源」页（只读）
-    QWidget* m_pSourceHost = nullptr;         // 20261021 ZJH Q17-P3：「图像源」页本身（容器：上说明、下宿主挂的图集）
+    QLabel* m_pSourcePage = nullptr;          // 20261011 ZJH Q2b-T6：工具流程面板的「图像源」页（只读）（20261103 ZJH S1a：只剩一行摘要）
+    InfoTip* m_pSourceTip = nullptr;          // 20261103 ZJH S1a：说明全文的 ⓘ（相机、触发、超时、同步线、去哪改）
+    QWidget* m_pSourceHost = nullptr;         // 20261021 ZJH Q17-P3：「图像源」页本身（容器：上说明、下相机区；20261103 ZJH S1a：宿主摆进整页右栏）
     bool m_bPreviewPinned = false;            // 20261021 ZJH Q17-P4：预览条钉着宿主给的图
     // ---- 20261027 ZJH A3-a3b 样本库 ----
     SamplePanel*    m_pSamplePanel = nullptr;  // 工作区说明栏「样本」页

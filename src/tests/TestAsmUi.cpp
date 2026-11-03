@@ -99,6 +99,8 @@
 #include "ImageSetPanel.h"       // 20261021 ZJH Q17-P3：图集挪进工具流程页签
 #include "LimitSheetPanel.h"     // 20261021 ZJH Q17-P3：上下限挪进工具流程页签
 #include "ToolWorkspace.h"       // 20261021 ZJH Q17-P3：说明栏的页
+#include "SetupSideColumn.h"     // 20261103 ZJH S1a 被测：调机态整页右栏（上块参数、下块最近一次 + 说明栏）
+#include "SourceCameraPanel.h"   // 20261103 ZJH S1a：右栏上块里的相机区
 #include "HalconView.h"           // 20261011 ZJH Q2c-T9：模板制作页图上拖框（发它的 roiDrawn，与鼠标拖出新框同一条路）
 #include "PrecisionCheckPage.h"   // 20261012 ZJH Q6-T7 被测：调机态第四页「精度体检」
 #include "Audit.h"                // 20261012 ZJH Q6-T7：假审计钩子写真审计（auditCount 读）
@@ -1839,8 +1841,18 @@ int scenarioLayout2b() {
         expect(fnPos(pFlow) == QStringLiteral("2,0,3,3"), "tool flow under the station list (3 cols, rows 2-4)", fnPos(pFlow));
         expect(fnPos(pRig->pEditor->toolBoxWidget()) == QStringLiteral("5,0,3,3"), "tool library at left bottom");
         // 20261021 ZJH Q17-P3（设计 R3）：右栏拿掉——顶栏与工作区通到右边；五步、大判定块、属性页签都不在网格里、不露
+        // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §3）：左 3 / 中 7 / 右 2——顶栏一行仍通到右边，工作区 7 列，右 2 列是整页右栏
         expect(fnPos(pRig->pEditor->toolBarWidget()) == QStringLiteral("0,3,1,9"), "editor bar spans to the right edge", fnPos(pRig->pEditor->toolBarWidget()));
-        expect(fnPos(pWs) == QStringLiteral("1,3,7,9"), "workspace takes the rest (9 cols, rows 1-7)", fnPos(pWs));
+        expect(fnPos(pWs) == QStringLiteral("1,3,7,7"), "workspace in the middle (7 cols, rows 1-7)", fnPos(pWs));
+        SetupSideColumn* pCol = pRig->pWin->setupSideColumn();   // 20261103 ZJH 整页右栏
+        expect(pCol && fnPos(pCol) == QStringLiteral("1,10,7,2") && pCol->isVisible(), "side column at the right (2 cols, rows 1-7)", fnPos(pCol));
+        ToolWorkspace* pTw = pRig->pEditor->toolWorkspace();     // 20261103 ZJH 工作区（说明栏的主人）
+        expect(pCol && pTw && pCol->lowerBlock()->isAncestorOf(pTw->sideTabs()) && !pTw->isAncestorOf(pTw->sideTabs()) && pTw->sideTabs()->isVisible(),
+               "the workspace side panel lives in the side column");
+        expect(pTw && !pTw->sidePageTitles().isEmpty() && pTw->sidePageTitles().first() == QStringLiteral("最近一次"), "recent runs is the first side page",
+               pTw ? pTw->sidePageTitles().join(QLatin1Char(',')) : QString());
+        auto* pToggle = pTw ? pTw->findChild<QToolButton*>(QStringLiteral("wsSideToggle")) : nullptr;   // 20261103 ZJH 工作区里的收 / 展开钮
+        expect(pToggle && !pToggle->isVisible(), "no collapse button while the side panel is in the side column");
         expect(fnPos(pNav) == strNone && pNav && !pNav->isVisible(), "no step navigator", fnPos(pNav));
         expect(fnPos(pVerdict) == strNone && pVerdict && !pVerdict->isVisible(), "no big verdict block", fnPos(pVerdict));
         expect(fnPos(pRig->pEditor->propsWidget()) == strNone && !pRig->pEditor->propsWidget()->isVisible(), "no right column", fnPos(pRig->pEditor->propsWidget()));
@@ -1861,16 +1873,18 @@ int scenarioLayout2b() {
                pChip->bigText() + QStringLiteral(" | ") + pChip->smallText());
     }
     // 20261021 ZJH Q17-P3：②图集并进「图像源 · 图集」、④上下限总表单开「上下限」——都在工具流程区页签里；翻到上下限就露
+    // 20261103 ZJH S1a：「图像源 · 图集」页签去掉——相机区进整页右栏、图集进中间工作区下方（选中图像源时）；上下限仍是页签
     if (auto* pView = qobject_cast<ToolFlowView*>(pFlow)) {
-        expect(pView->pageTitles() == QStringList({QStringLiteral("工具流程"), QStringLiteral("图像源 · 图集"), QStringLiteral("配方参数和结果"), QStringLiteral("上下限")}),
+        expect(pView->pageTitles() == QStringList({QStringLiteral("工具流程"), QStringLiteral("配方参数和结果"), QStringLiteral("上下限")}),
                "tool flow pages", pView->pageTitles().join(QLatin1Char(',')));
         auto* pImageSet = pRig->pWin->findChild<ImageSetPanel*>();
         auto* pLimits = pRig->pWin->findChild<LimitSheetPanel*>();
-        expect(pImageSet && pLimits && pFlow->isAncestorOf(pImageSet) && pFlow->isAncestorOf(pLimits), "image set and limit sheet live in the tool flow pages");
+        expect(pImageSet && pLimits && !pFlow->isAncestorOf(pImageSet) && pFlow->isAncestorOf(pLimits), "limit sheet in the tool flow pages, image set no longer there");
+        expect(pImageSet && pImageSet->isHidden() && fnPos(pImageSet) == strNone, "image set hidden while no image source is selected", pImageSet ? fnPos(pImageSet) : QString());
+        expect(!pFlow->isAncestorOf(pRig->pEditor->sourceCameraPanel()), "source cameras no longer in the tool flow pages");
         expect(pLimits && pLimits->isHidden(), "limit sheet hidden until its page is shown (Q17 review A-2)");
         expect(pView->showPage(pLimits) && pLimits && pLimits->isVisible(), "limit sheet page shows");
-        pView->showPage(pImageSet ? pImageSet->parentWidget() : nullptr);
-        expect(pImageSet && pImageSet->isVisible() && !pLimits->isVisible(), "image set page shows");
+        expect(!pView->showPage(pImageSet ? pImageSet->parentWidget() : nullptr), "the image set is not a tool flow page");
         expect(!pView->showPage(nullptr), "unknown page refused");
     }
     const int nItems = pGrid->count();   // 20261011 ZJH 网格项数（反复摆不许叠出多余项）
@@ -1893,6 +1907,16 @@ int scenarioLayout2b() {
     expect(fnPos(pRig->pWin->asmBoard()) == QStringLiteral("1,2,4,10") && fnPos(pRig->pWin->asmTracePanel()) == QStringLiteral("5,2,3,10"),
            "stage board and trace span to the right edge", fnPos(pRig->pWin->asmBoard()) + QStringLiteral(" / ") + fnPos(pRig->pWin->asmTracePanel()));
     expect(fnPos(pNav) == strNone && fnPos(pVerdict) == strNone && fnPos(pRig->pEditor->propsWidget()) == strNone, "no steps, big verdict or right column on assembly station");
+    // 20261103 ZJH S1a：装配排法不动——整页右栏不在网格里、不露；说明栏收回工作区（图像右边），「最近一次」藏着、收 / 展开钮回来
+    {
+        SetupSideColumn* pCol = pRig->pWin->setupSideColumn();
+        ToolWorkspace* pTw = pRig->pEditor->toolWorkspace();
+        expect(pCol && fnPos(pCol) == strNone && !pCol->isVisible(), "no side column on assembly station", pCol ? fnPos(pCol) : QString());
+        expect(pTw && pTw->isAncestorOf(pTw->sideTabs()) && !pTw->sidePageTitles().contains(QStringLiteral("最近一次")),
+               "side panel back in the workspace on assembly station, without recent runs", pTw ? pTw->sidePageTitles().join(QLatin1Char(',')) : QString());
+        auto* pToggle = pTw ? pTw->findChild<QToolButton*>(QStringLiteral("wsSideToggle")) : nullptr;
+        expect(pToggle && !pToggle->isHidden(), "collapse button back on assembly station");
+    }
     expect(pChip && pChip->isVisible(), "verdict chip still in the editor bar on assembly station");
     expect(pRig->pWin->asmBoard() && pRig->pWin->asmBoard()->isVisible(), "stage board on assembly station");
     // 20261021 ZJH Q17 评审 A-8 / T13：点卡片进节点工作区；切回检测工位时复位（工作区不留在装配样子）
@@ -1914,6 +1938,15 @@ int scenarioLayout2b() {
         pump(300);
         const QSize szMin = pRig->pWin->centralWidget() ? pRig->pWin->centralWidget()->minimumSizeHint() : QSize();
         std::printf("info fanout minSize=%dx%d\n", szMin.width(), szMin.height());
+        // 20261103 ZJH S1a：选中图像源时图集带在工作区下面、右栏上块露着——各块的最小尺寸记一笔（窗口最小尺寸贴着台架窗口时好查是谁撑的）
+        auto* pSetMin = pRig->pWin->findChild<ImageSetPanel*>();
+        SetupSideColumn* pColMin = pRig->pWin->setupSideColumn();
+        const QSize szWs = pWs->minimumSizeHint(), szSet = pSetMin ? pSetMin->minimumSizeHint() : QSize(), szCol = pColMin ? pColMin->minimumSizeHint() : QSize();
+        std::printf("info fanout ws=%dx%d imageset=%dx%d sidecol=%dx%d\n", szWs.width(), szWs.height(), szSet.width(), szSet.height(), szCol.width(), szCol.height());
+        const QSize szBar = pRig->pEditor->toolBarWidget()->minimumSizeHint(), szFlow = pFlow->minimumSizeHint();          // 20261103 ZJH 顶栏、工具流程
+        const QSize szLib = pRig->pEditor->toolBoxWidget()->minimumSizeHint(), szList = pRig->pWin->setupStationList()->minimumSizeHint();   // 20261103 ZJH 工具库、工位列表
+        std::printf("info fanout bar=%dx%d flow=%dx%d lib=%dx%d stations=%dx%d\n", szBar.width(), szBar.height(), szFlow.width(), szFlow.height(), szLib.width(), szLib.height(),
+                    szList.width(), szList.height());
         expect(szMin.width() <= 1600 && szMin.height() <= 900, "fan-out selection keeps the window minimum within 1600x900",
                QString::number(szMin.width()) + QLatin1Char('x') + QString::number(szMin.height()));
     }
@@ -1944,6 +1977,202 @@ int scenarioLayout2b() {
         std::printf("info shot saved\n");
     }
     return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261103 ZJH S1a 场景 sidecol（设计 2026-11-03-quartz-field-layout-design §4 P1「右栏」）：检测工位调机态的整页右栏——
+// 上块随选中的工具露 / 藏（图像源 = 相机区与一行说明 + ⓘ 在这里；别的工具藏起、下块占满）；下块是工作区说明栏整个搬过来、「最近一次」在最前：
+// 行数 = 工具数 + 1、简报一换行跟着换、点一行（用例口与表格点击两条路）选中那个工具、点工位判定那一行不选；加工具多一行；
+// 切装配工位说明栏回工作区（「最近一次」藏、检查器露），切回来又过来；生产 ⇄ 调机来回格子不变
+int scenarioSideColumn() {
+    auto* pRig = new AsmUiRig();   // 20261103 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261103 ZJH 真编辑器
+    QString strWhy;                                  // 20261103 ZJH 插工具的原因
+    const QString strSrc = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261103 ZJH 图像源
+    const QString strBlob = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strSrc, &strWhy);               // 20261103 ZJH 接在它下面的斑点
+    pump(300);
+    expect(!strSrc.isEmpty() && !strBlob.isEmpty(), "two tools inserted", strWhy);
+    SetupSideColumn* pCol = pRig->pWin->setupSideColumn();   // 20261103 ZJH 整页右栏
+    ToolWorkspace* pTw = pEd->toolWorkspace();               // 20261103 ZJH 说明栏的主人
+    expect(pCol != nullptr && pTw != nullptr, "side column and workspace exist");
+    if (!pCol || !pTw) return g_nFails;
+    RecentRunList* pList = pCol->recentList();               // 20261103 ZJH 「最近一次」
+    // 20261103 ZJH ① 选中图像源：上块露、标题带工具名、相机区在右栏里看得见；说明收成一行、全文在 ⓘ 的悬停
+    pEd->focusNode(kPlain, strSrc);
+    pump(200);
+    expect(pCol->paramBlock()->isVisible() && pCol->paramHeader()->title() == QStringLiteral("参数 · ") + strSrc, "image source selected: params block shows with the tool name",
+           pCol->paramHeader()->title());
+    SourceCameraPanel* pCams = pEd->sourceCameraPanel();   // 20261103 ZJH 相机区
+    expect(pCams && pCol->paramBlock()->isAncestorOf(pCams) && pCams->isVisible(), "the source cameras are in the side column and visible");
+    auto* pNote = pCol->findChild<QLabel*>(QStringLiteral("srcNote"));      // 20261103 ZJH 一行说明
+    auto* pNoteTip = pCol->findChild<InfoTip*>(QStringLiteral("srcNoteTip"));   // 20261103 ZJH 全文的 ⓘ
+    expect(pNote && pNote->isVisible() && !pNote->wordWrap() && pNote->text().contains(kPlain), "a one-line source note", pNote ? pNote->text() : QString());
+    expect(pNoteTip && pNoteTip->tip().contains(QStringLiteral("触发")) && pNoteTip->tip().contains(QStringLiteral("设备")), "the full source note is in the hover",
+           pNoteTip ? pNoteTip->tip() : QString());
+    // 20261103 ZJH ② 选中斑点：上块藏起、下块占满整栏
+    pEd->focusNode(kPlain, strBlob);
+    pump(200);
+    expect(!pCol->paramBlock()->isVisible(), "another tool selected: params block hidden");
+    expect(pCol->lowerBlock()->isVisible() && pCol->lowerBlock()->height() + 2 >= pCol->height(), "the lower block takes the whole column",
+           QStringLiteral("%1 / %2").arg(pCol->lowerBlock()->height()).arg(pCol->height()));
+    // 20261103 ZJH ③ 最近一次：说明栏最前、当前就是它；工具数 + 1 行，还没跑；选中的工具那一行亮着
+    const int nTools = static_cast<int>(pEd->toolFlowView()->flow().nodes.size());   // 20261103 ZJH 工具数（与流程框同一份流程）
+    expect(nTools == 2 && pList->rowCount() == nTools + 1, "recent runs: one row per tool plus the station row", QString::number(pList->rowCount()));
+    expect(pList->row(nTools).bStation && pList->row(nTools).strResult == QStringLiteral("还没跑"), "the station row before any run", pList->row(nTools).strResult);
+    expect(!pTw->sidePageTitles().isEmpty() && pTw->sidePageTitles().first() == QStringLiteral("最近一次") && pTw->sideTabs()->currentWidget() == pList,
+           "recent runs is the first and current side page", pTw->sidePageTitles().join(QLatin1Char(',')));
+    expect(pList->isVisible() && pList->table()->isVisible(), "recent runs visible");
+    expect(pList->selectedNode() == strBlob, "the selected tool's row is highlighted", pList->selectedNode());
+    // 20261103 ZJH ④ 上次的结果换了（与流程框上的状态 / 耗时同一份：编辑器经工具流程的 setBriefs 给）——行跟着换
+    qv::NodeBrief bSrc;   // 20261103 ZJH 图像源合格 1.5 ms
+    bSrc.strNode = strSrc;
+    bSrc.bOk = true;
+    bSrc.nUs = 1500;
+    qv::NodeBrief bBlob;  // 20261103 ZJH 斑点不合格 2.5 ms
+    bBlob.strNode = strBlob;
+    bBlob.bOk = false;
+    bBlob.nUs = 2500;
+    pEd->toolFlowView()->setBriefs({bSrc, bBlob}, true);
+    pump(50);
+    int nSrcRow = -1;    // 20261103 ZJH 图像源那一行
+    int nBlobRow = -1;   // 20261103 ZJH 斑点那一行
+    for (int i = 0; i < pList->rowCount(); ++i) {
+        if (pList->row(i).strNode == strSrc) nSrcRow = i;
+        if (pList->row(i).strNode == strBlob) nBlobRow = i;
+    }
+    expect(nSrcRow >= 0 && nBlobRow >= 0 && pList->row(nBlobRow).strResult == QStringLiteral("NG") && pList->row(nBlobRow).strTime == QStringLiteral("2.5 ms"),
+           "rows follow the briefs", nBlobRow >= 0 ? pList->row(nBlobRow).strResult : QString());
+    expect(pList->row(nTools).strResult == QStringLiteral("NG · 1 个工具没过"), "the station row says how many failed", pList->row(nTools).strResult);
+    QTableWidgetItem* pCell = nBlobRow >= 0 ? pList->table()->item(nBlobRow, 1) : nullptr;   // 20261103 ZJH 表里那一格
+    expect(pCell && pCell->text() == QStringLiteral("NG"), "the table shows the result", pCell ? pCell->text() : QString());
+    // 20261103 ZJH ⑤ 点一行 = 选中那个工具（上块跟着露）；点工位判定那一行不选；表格的真点击同一条路
+    expect(pList->clickRow(nSrcRow), "click the image source row");
+    pump(200);
+    expect(pEd->currentNode() == strSrc && pCol->paramBlock()->isVisible() && pList->selectedNode() == strSrc, "clicking a row selects that tool", pEd->currentNode());
+    expect(!pList->clickRow(nTools) && pEd->currentNode() == strSrc, "the station row selects nothing");
+    emit pList->table()->cellClicked(nBlobRow, 0);   // 20261103 ZJH 鼠标点表格那一格
+    pump(200);
+    expect(pEd->currentNode() == strBlob && !pCol->paramBlock()->isVisible(), "a mouse click on a row selects that tool", pEd->currentNode());
+    // 20261103 ZJH ⑥ 加一个工具：多一行
+    const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strBlob, &strWhy);
+    pump(300);
+    expect(!strCal.isEmpty() && pList->rowCount() == 4, "a new tool adds a row", QString::number(pList->rowCount()));
+    // 20261103 ZJH ⑦ 说明栏整个搬过来：快速信息、全部结果在这里（样本只 AI 工具露、检查器只装配工位露）
+    expect(pTw->sidePageTitles() == QStringList({QStringLiteral("最近一次"), QStringLiteral("快速信息"), QStringLiteral("全部结果")}), "side pages in the column",
+           pTw->sidePageTitles().join(QLatin1Char(',')));
+    // 20261103 ZJH ⑧ 切装配工位：说明栏回工作区、「最近一次」藏、检查器露、右栏不露；切回来又过来
+    pRig->selectStation(kAsm);
+    pump(200);
+    expect(pTw->isAncestorOf(pTw->sideTabs()) && !pCol->isVisible() && !pTw->sidePageTitles().contains(QStringLiteral("最近一次"))
+               && pTw->sidePageTitles().contains(QStringLiteral("检查器")),
+           "assembly station: side panel back in the workspace", pTw->sidePageTitles().join(QLatin1Char(',')));
+    pRig->selectStation(kPlain);
+    pump(200);
+    expect(pCol->isVisible() && pCol->lowerBlock()->isAncestorOf(pTw->sideTabs()) && !pTw->sidePageTitles().isEmpty()
+               && pTw->sidePageTitles().first() == QStringLiteral("最近一次") && !pTw->sidePageTitles().contains(QStringLiteral("检查器")),
+           "back on the inspection station: side panel in the column again", pTw->sidePageTitles().join(QLatin1Char(',')));
+    expect(pList->rowCount() == static_cast<int>(pEd->toolFlowView()->flow().nodes.size()) + 1, "rows still one per tool plus the station row",
+           QString::number(pList->rowCount()));
+    // 20261103 ZJH ⑨ 生产 ⇄ 调机：右栏藏 / 回到原格子
+    auto* pGrid = qobject_cast<QGridLayout*>(pCol->parentWidget() ? pCol->parentWidget()->layout() : nullptr);   // 20261103 ZJH 中央区网格
+    auto fnPos = [pGrid](QWidget* w) {   // 20261103 ZJH 某部件在网格里的（行, 列, 跨行, 跨列）；不在 = 全 -1
+        const int nIdx = (pGrid && w) ? pGrid->indexOf(w) : -1;
+        int r = -1, c = -1, rs = -1, cs = -1;
+        if (nIdx >= 0) pGrid->getItemPosition(nIdx, &r, &c, &rs, &cs);
+        return QString::number(r) + QLatin1Char(',') + QString::number(c) + QLatin1Char(',') + QString::number(rs) + QLatin1Char(',') + QString::number(cs);
+    };
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    expect(!pCol->isVisible(), "side column hidden in run mode");
+    pRig->enterSetup();
+    expect(pCol->isVisible() && fnPos(pCol) == QStringLiteral("1,10,7,2"), "side column back after a run/setup round trip", fnPos(pCol));
+    if (g_nFails == 0) std::printf("PASS sidecol\n");
+    return g_nFails;
+}
+
+// 20261103 ZJH S1a 场景 imageset：图集不在左栏页签里了——选中图像源时摆在中间工作区下方 (6,3,2,7)、工作区让成 (1,3,5,7)；
+// 选中别的工具藏起、工作区回 (1,3,7,7)；功能不变（选目录、模拟运行、对比表都在）；生产 ⇄ 调机来回、反复选不叠格子；选中图像源时窗口最小尺寸不超台架窗口
+int scenarioImageSetBand() {
+    auto* pRig = new AsmUiRig();   // 20261103 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261103 ZJH 真编辑器
+    QString strWhy;                                  // 20261103 ZJH 插工具的原因
+    const QString strSrc = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261103 ZJH 图像源
+    const QString strBlob = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strSrc, &strWhy);               // 20261103 ZJH 斑点
+    pump(300);
+    expect(!strSrc.isEmpty() && !strBlob.isEmpty(), "two tools inserted", strWhy);
+    QWidget* pWs = pEd->workspaceWidget();                    // 20261103 ZJH 工作区
+    auto* pSet = pRig->pWin->findChild<ImageSetPanel*>();     // 20261103 ZJH 图集
+    auto* pGrid = qobject_cast<QGridLayout*>(pWs && pWs->parentWidget() ? pWs->parentWidget()->layout() : nullptr);   // 20261103 ZJH 中央区网格
+    expect(pSet != nullptr && pGrid != nullptr, "image set and panel grid found");
+    if (!pSet || !pGrid) return g_nFails;
+    auto fnPos = [pGrid](QWidget* w) {   // 20261103 ZJH 某部件在网格里的（行, 列, 跨行, 跨列）；不在 = 全 -1
+        const int nIdx = w ? pGrid->indexOf(w) : -1;
+        int r = -1, c = -1, rs = -1, cs = -1;
+        if (nIdx >= 0) pGrid->getItemPosition(nIdx, &r, &c, &rs, &cs);
+        return QString::number(r) + QLatin1Char(',') + QString::number(c) + QLatin1Char(',') + QString::number(rs) + QLatin1Char(',') + QString::number(cs);
+    };
+    const QString strNone = QStringLiteral("-1,-1,-1,-1");   // 20261103 ZJH 不在网格里
+    auto fnButton = [pSet](const QString& strText) -> QPushButton* {   // 20261103 ZJH 图集上按字找按钮
+        for (QPushButton* p : pSet->findChildren<QPushButton*>()) {
+            if (p->text() == strText) return p;
+        }
+        return nullptr;
+    };
+    // 20261103 ZJH ① 选斑点：图集藏、不在网格；工作区 7 行
+    pEd->focusNode(kPlain, strBlob);
+    pump(200);
+    expect(!pSet->isVisible() && fnPos(pSet) == strNone && fnPos(pWs) == QStringLiteral("1,3,7,7"), "another tool selected: no image set band",
+           fnPos(pSet) + QStringLiteral(" / ") + fnPos(pWs));
+    const int nItems = pGrid->count();   // 20261103 ZJH 此刻网格项数（反复摆不许叠）
+    // 20261103 ZJH ② 选图像源：图集带在工作区下面 2 行、工作区让成 5 行；选目录 / 模拟运行 / 对比表都在
+    pEd->focusNode(kPlain, strSrc);
+    pump(200);
+    expect(pSet->isVisible() && fnPos(pSet) == QStringLiteral("6,3,2,7") && fnPos(pWs) == QStringLiteral("1,3,5,7") && pWs->isVisible(),
+           "image source selected: image set band under the workspace", fnPos(pSet) + QStringLiteral(" / ") + fnPos(pWs));
+    QPushButton* pPick = fnButton(QStringLiteral("选目录…"));   // 20261103 ZJH 选目录
+    QPushButton* pRun = fnButton(QStringLiteral("模拟运行"));    // 20261103 ZJH 模拟运行
+    expect(pPick && pPick->isVisible() && pRun && pRun->isVisible(), "pick folder and simulate run are on the band");
+    expect(pSet->findChild<QTableWidget*>() != nullptr, "the compare table is still there");
+    expect(pWs->isAncestorOf(pEd->previewWidget()), "preview never leaves the workspace");
+    {
+        const QSize szMin = pRig->pWin->centralWidget() ? pRig->pWin->centralWidget()->minimumSizeHint() : QSize();   // 20261103 ZJH 窗口最小尺寸
+        std::printf("info imageset minSize=%dx%d ws=%dx%d set=%dx%d\n", szMin.width(), szMin.height(), pWs->minimumSizeHint().width(), pWs->minimumSizeHint().height(),
+                    pSet->minimumSizeHint().width(), pSet->minimumSizeHint().height());
+        expect(szMin.width() <= 1600 && szMin.height() <= 900, "image source selected keeps the window minimum within 1600x900",
+               QString::number(szMin.width()) + QLatin1Char('x') + QString::number(szMin.height()));
+    }
+    // 20261103 ZJH ③ 生产 ⇄ 调机来回：图集带藏 / 回原格子、项数不变
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    expect(!pSet->isVisible() && fnPos(pSet) == strNone, "image set hidden in run mode", fnPos(pSet));
+    pRig->enterSetup();
+    expect(pSet->isVisible() && fnPos(pSet) == QStringLiteral("6,3,2,7") && fnPos(pWs) == QStringLiteral("1,3,5,7"), "image set band back after a run/setup round trip",
+           fnPos(pSet) + QStringLiteral(" / ") + fnPos(pWs));
+    // 20261103 ZJH ④ 再选斑点：图集藏起、工作区回 7 行；来回选不叠格子
+    pEd->focusNode(kPlain, strBlob);
+    pump(200);
+    expect(!pSet->isVisible() && fnPos(pSet) == strNone && fnPos(pWs) == QStringLiteral("1,3,7,7"), "back to another tool: band gone, workspace takes the rows",
+           fnPos(pSet) + QStringLiteral(" / ") + fnPos(pWs));
+    pEd->focusNode(kPlain, strSrc);
+    pump(200);
+    pEd->focusNode(kPlain, strBlob);
+    pump(200);
+    expect(pGrid->count() == nItems, "no duplicated grid items after switching back and forth", QString::number(pGrid->count()) + QStringLiteral(" vs ") + QString::number(nItems));
+    // 20261103 ZJH ⑤ 切装配工位：图集带不露（装配排法不动）
+    pEd->focusNode(kPlain, strSrc);
+    pump(200);
+    pRig->selectStation(kAsm);
+    pump(200);
+    expect(!pSet->isVisible() && fnPos(pSet) == strNone, "no image set band on the assembly station", fnPos(pSet));
+    if (g_nFails == 0) std::printf("PASS imageset\n");
+    return g_nFails;
 }
 
 // 20261011 ZJH Q2c-T9：模板制作页的假评估器——不跑流程，线上与候选一律 0.92（回测必过；真评估器的口径由 TestTemplateEval 钉）
@@ -2215,12 +2444,16 @@ int scenarioTplPage() {
     // 20261103 ZJH U4：编辑区还选着形状匹配——回工作台时它的模板就地摆在工作区那一格；换选图像源才是原来的两栏（评审 4：直接断言，不拿 if 包着）
     pRig->pEditor->focusNode(kPlain, strShape);
     pump(300);
-    expect(pRig->pWin->templateEmbedded() && pPage->isVisible() && fnPos(pPage) == QStringLiteral("1,3,7,9") && !pWs->isVisible(),
+    // 20261103 ZJH S1a：中间 7 列（右 2 列是整页右栏），模板就地那一格同工作区那一格
+    expect(pRig->pWin->templateEmbedded() && pPage->isVisible() && fnPos(pPage) == QStringLiteral("1,3,7,7") && !pWs->isVisible(),
            "back on the workbench the selected shape match keeps its template in place", fnPos(pPage));
     pRig->pEditor->focusNode(kPlain, strSrc);
     pump(300);
     expect(!pPage->isVisible() && fnPos(pPage) == QStringLiteral("-1,-1,-1,-1"), "template page hidden and out of the grid", fnPos(pPage));
-    expect(fnPos(pFlow) == QStringLiteral("2,0,3,3") && fnPos(pWs) == QStringLiteral("1,3,7,9"), "workbench columns back in place", fnPos(pFlow) + QStringLiteral(" / ") + fnPos(pWs));   // 20261024 ZJH P2-a3：工具流程在工位列表下面
+    // 20261103 ZJH S1a：选中的是图像源——工作区让出下面 2 行给图集带
+    auto* pSetTpl = pRig->pWin->findChild<ImageSetPanel*>();
+    expect(fnPos(pFlow) == QStringLiteral("2,0,3,3") && fnPos(pWs) == QStringLiteral("1,3,5,7") && pSetTpl && fnPos(pSetTpl) == QStringLiteral("6,3,2,7"),
+           "workbench columns back in place", fnPos(pFlow) + QStringLiteral(" / ") + fnPos(pWs) + QStringLiteral(" / ") + (pSetTpl ? fnPos(pSetTpl) : QString()));   // 20261024 ZJH P2-a3：工具流程在工位列表下面
     expect(pFlow->isVisible() && pWs->isVisible(), "workbench shown again");
     expect(pWs->isAncestorOf(pRig->pEditor->previewWidget()), "editor preview never left the workspace");
     // 20261011 ZJH 再进模板制作 → 生产态：页与两段都藏、「模板设置」回来；回调机态：子页还是模板制作
@@ -10432,6 +10665,8 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("slot")) nRc = scenarioSlot();             // 20261011 ZJH Q2a-T11
     else if (strScenario == QStringLiteral("tablem10")) nRc = scenarioTableM10();     // 20261011 ZJH Q2a-T11（Q1 M10）
     else if (strScenario == QStringLiteral("layout2b")) nRc = scenarioLayout2b();     // 20261011 ZJH Q2b-T6
+    else if (strScenario == QStringLiteral("sidecol")) nRc = scenarioSideColumn();    // 20261103 ZJH S1a 整页右栏
+    else if (strScenario == QStringLiteral("imageset")) nRc = scenarioImageSetBand(); // 20261103 ZJH S1a 图集带
     else if (strScenario == QStringLiteral("tplpage")) nRc = scenarioTplPage();       // 20261011 ZJH Q2c-T9
     else if (strScenario == QStringLiteral("tplentry")) nRc = scenarioTplEntry();     // 20261011 ZJH Q2c-T10
     else if (strScenario == QStringLiteral("tpltouch")) nRc = scenarioTplTouch();     // 20261021 ZJH Q16b-P3 模板页匹配取样
@@ -10635,6 +10870,22 @@ TEST_CASE("Q2a-T11 拍照位置表（Q1 M10）：中枢忙被拒后改动留着�
 TEST_CASE("Q17-P3 (was Q2b-T6) inspection setup layout: tool flow and library on the left, editor bar and workspace span the rest with no steps, big verdict or right column; the verdict chip mirrors; image set and limits sit in tool flow pages; run/setup round trips do not stack; Q17-P4 assembly layout round trip") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("layout2b"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261103 ZJH S1a：整页右栏（上块随选中露 / 藏、下块最近一次 + 说明栏、装配排法收回）
+TEST_CASE("S1a side column: params block follows the selection (image source cameras live there), recent runs list one row per tool plus the station verdict and select on click, the workspace side panel moves over and back on assembly stations") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("sidecol"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261103 ZJH S1a：图集带随选中图像源露 / 藏、工作区格子跟着变
+TEST_CASE("S1a image set band: shown under the workspace while the image source is selected (workspace 1,3,5,7, band 6,3,2,7), hidden otherwise (workspace 1,3,7,7); keeps its folder, simulate run and table; round trips do not stack") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("imageset"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

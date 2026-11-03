@@ -126,6 +126,8 @@
 #include "ThemedStyle.h"        // 20261028 ZJH P3-e 被测：跟主题走的行内样式
 #include "CheckItemTable.h"     // 20261028 ZJH P3-e 被测：检查项表的胶囊与色条
 #include "ToolWorkspace.h"      // 20261028 ZJH P3-g / i 被测：工具面板的空状态与标题条（场景 p3gi）
+#include "SetupSideColumn.h"    // 20261103 ZJH S1a：说明栏搬进整页右栏（场景 p3gi）
+#include <QScrollArea>          // 20261103 ZJH S1a：说明栏里的快速信息页（滚动区）
 #include "ToolBox.h"            // 20261028 ZJH P3-i 被测：工具库标题条（场景 p3gi）
 #include "SpcChart.h"           // 20261028 ZJH P3-z 被测：SPC 限线标签挪到右端（场景 p3z）
 #include "NodeSetupBar.h"       // 20261028 ZJH P3-z 被测：节点设置条按钮图标（场景 p3z）
@@ -6120,8 +6122,19 @@ int scenarioEmptyRegionP3gi(const QString& strRoot) {
     ToolWorkspace* pWsSetup = pRig->pEditor->toolWorkspace();
     expect(pWsSetup && pWsSetup->regionHeader()->isVisible() && pWsSetup->regionHeader()->title() == QStringLiteral("工具面板"),
            "the tool panel has a 工具面板 header", pWsSetup ? pWsSetup->regionHeader()->title() : QString());
-    expect(pWsSetup && pWsSetup->emptyState()->isVisible() && pWsSetup->emptyState()->title() == QStringLiteral("还没选工具"),
-           "setup mode with an empty flow: the tool panel shows 还没选工具");
+    // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §4 P1「右栏」，原型 rightTab 缺省 last）：说明栏整个搬进整页右栏，进调机态先停在「最近一次」
+    //（空流程只有工位判定那一行「还没跑」）；「还没选工具」照旧住在快速信息页——翻到那一页就露
+    SetupSideColumn* pSideCol = pWin->setupSideColumn();   // 20261103 ZJH 整页右栏
+    QTabWidget* pSideTabs = pWsSetup ? pWsSetup->sideTabs() : nullptr;   // 20261103 ZJH 说明栏
+    expect(pSideCol && pSideTabs && pSideCol->isVisible() && pSideCol->lowerBlock()->isAncestorOf(pSideTabs) && pSideTabs->currentWidget() == pSideCol->recentList()
+               && pSideCol->recentList()->rowCount() == 1 && pSideCol->recentList()->row(0).strResult == QStringLiteral("还没跑"),
+           "setup mode with an empty flow: the side column opens on recent runs (only the station row, not run yet)");
+    const int nInfoTab = pSideTabs ? pSideTabs->indexOf(pSideTabs->findChild<QScrollArea*>()) : -1;   // 20261103 ZJH 快速信息页（说明栏里唯一的滚动区页）
+    if (pSideTabs && nInfoTab >= 0) pSideTabs->setCurrentIndex(nInfoTab);   // 20261103 ZJH 人翻到快速信息
+    pump(20);
+    expect(pWsSetup && pSideTabs && pSideTabs->tabText(nInfoTab) == QStringLiteral("快速信息") && pWsSetup->emptyState()->isVisible()
+               && pWsSetup->emptyState()->title() == QStringLiteral("还没选工具"),
+           "setup mode with an empty flow: the 快速信息 page shows 还没选工具", pSideTabs ? pSideTabs->tabText(nInfoTab) : QString());
     // 20261028 ZJH P3-gi 变异补强（g11 存活）：工具面板「试跑一帧」的请求真接到编辑器的试跑（同工具条按钮那个槽）——
     // 流程是空的，编辑器的试跑闸门在工具条提示区写「画布上没有节点，无可试跑」；没接上提示区不会是这句
     EditorToolBar* pEdBar = pRig->pEditor->findChild<EditorToolBar*>();     // 20261028 ZJH 编辑器自己的工具条
@@ -7718,7 +7731,7 @@ int scenarioLimitSheet(const QString& strRoot) {
         while (!fn() && t.elapsed() < nMs) pump(50);       // 20261102 ZJH 推事件循环
         return fn();                                       // 20261102 ZJH 最后再问一次
     };
-    auto* pView = qobject_cast<ToolFlowView*>(pEd->toolFlowWidget());   // 20261102 ZJH 工具流程区（页签：工具流程 / 图像源 · 图集 / 配方参数和结果 / 上下限）
+    auto* pView = qobject_cast<ToolFlowView*>(pEd->toolFlowWidget());   // 20261102 ZJH 工具流程区（页签：工具流程 / 配方参数和结果 / 上下限；20261103 ZJH S1a：「图像源 · 图集」页签去掉了）
     auto* pSheet = pWin->findChild<LimitSheetPanel*>();                  // 20261102 ZJH 上下限总表
     auto* pTable = pSheet ? pSheet->findChild<QTableWidget*>() : nullptr;   // 20261102 ZJH 总表里的表格
     ToolWorkspace* pWs = pEd->toolWorkspace();                           // 20261102 ZJH 工具面板

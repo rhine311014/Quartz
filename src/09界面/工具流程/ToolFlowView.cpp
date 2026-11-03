@@ -647,14 +647,17 @@ void ToolFlowView::setFlow(const vision::Flow& flow) {
     m_flow = flow;   // 20261011 ZJH 换流程
     relayout();      // 20261031 ZJH 重排重画
     if (m_pFindBar->isVisible()) refreshHits();   // 20261011 ZJH Q2b 评审 C1：搜索开着只重算命中，不把选中拽回第一个
+    emit runStateChanged();   // 20261103 ZJH S1a：加 / 删 / 改名了工具——宿主的「最近一次」行跟着换
 }
 
 // 20261031 ZJH 换上一轮的结果：状态角标与斜纹跟着重画
 void ToolFlowView::setBriefs(const QVector<vision::NodeBrief>& vecBriefs, bool bHaveRun) {
     m_mapBriefs.clear();  // 20261031 ZJH 清旧结果
     for (const vision::NodeBrief& b : vecBriefs) m_mapBriefs.insert(b.strNode, b);   // 20261011 ZJH 按节点名
+    m_vecBriefs = vecBriefs;  // 20261103 ZJH S1a：原样留一份（宿主的「最近一次」按拓扑序读，与框上的角标 / 耗时同一份）
     m_bHaveRun = bHaveRun;  // 20261031 ZJH 跑过没有
     m_pCanvas->update();    // 20261031 ZJH 重画
+    emit runStateChanged();   // 20261103 ZJH S1a：宿主的「最近一次」跟着重排（产线记录流 100 ms 一条也走这里：宿主那边只改字不重建）
 }
 
 // 20261031 ZJH 换各工具读哪台相机（多相机工位才有）

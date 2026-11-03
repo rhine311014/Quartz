@@ -102,6 +102,8 @@
 #include "Theme.h"
 #include "ToolBox.h"
 #include "UiMetrics.h"      // 20261028 ZJH P3-gi 评审 1：「图像源」说明的边距取刻度令牌（与下面相机区对齐）
+#include "ThemedWidgets.h"  // 20261103 ZJH S1a：「图像源」说明收进 ⓘ（InfoTip）
+#include <QHBoxLayout>      // 20261103 ZJH S1a：说明那一行（摘要 + ⓘ）
 #include "FlowListRows.h"   // 20260914 ZJH M1-T7c：向导视图的行表（纯函数）
 #include "TriggerModeText.h"   // 20261103 ZJH U5：图像源页改触发的步名（触发方式的中文同顶栏 / 设备页）
 // 20260909 ZJH U1-d Task 3：原本这里 include "TriggerModeText.h"，唯一的使用点是旧 onTrialRunClicked 里
@@ -535,15 +537,25 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pToolFlow, &ToolFlowView::undoRedoRequested, this, &FlowEditController::undoRedo);
     // 20261011 ZJH Q2b-T6：工具流程面板第二个页签「图像源」（照 MERLIC 的图像源配置页；这里只读，改在设备窗口）
     // 20261021 ZJH Q17-P3：页本身是个容器——上面图像源说明，宿主可在下面挂图集（addSourcePanel）
-    m_pSourceHost = new QWidget(m_pToolFlow);
+    // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §4 P1）：不再是工具流程区的页签——宿主（运行画面）选中图像源时把它摆进整页右栏上块
+    // （sourcePageWidget 交出去、换父一次），图集挪到中间工作区下方。没有宿主接（独立 / 用例）时认本对象作父、藏着（不进任何布局，不会浮在左上角）
+    m_pSourceHost = new QWidget(this);
+    m_pSourceHost->hide();                            // 20261103 ZJH 宿主摆它之前藏着
     auto* pSourceL = new QVBoxLayout(m_pSourceHost);  // 20261031 ZJH 图像源页的竖排布局
     pSourceL->setContentsMargins(0, 0, 0, 0);         // 20261031 ZJH 页边贴齐，不留空
-    m_pSourcePage = new QLabel(m_pSourceHost);        // 20261031 ZJH 图像源说明文字
-    m_pSourcePage->setWordWrap(true);                 // 20261031 ZJH 说明文字自动折行
-    m_pSourcePage->setAlignment(Qt::AlignLeft | Qt::AlignTop);  // 20261031 ZJH 靠左上对齐
-    m_pSourcePage->setMargin(uiTokens().nSpace3);   // 20261028 ZJH P3-gi 评审 1：12 px（原 10）——下面相机区（SourceCameraPanel）左边距收口成 12，两边一起改才左对齐
+    // 20261103 ZJH S1a：说明收短成一行（右栏只有 2 列宽，原来六七行折行说明挤成一长条）——一行摘要 + ⓘ，全文（相机、触发、超时、同步线、去哪改）在 ⓘ 的悬停里
+    auto* pNoteRow = new QHBoxLayout();               // 20261103 ZJH 摘要一行：字在左、ⓘ 紧跟
+    pNoteRow->setContentsMargins(uiTokens().nSpace3, uiTokens().nSpace2, uiTokens().nSpace3, 0);   // 20261103 ZJH 左右 12 px 与下面相机区对齐（原 setMargin(12)），上 8
+    pNoteRow->setSpacing(uiTokens().nSpace1);         // 20261103 ZJH 字与 ⓘ 之间 4 px
+    m_pSourcePage = new QLabel(m_pSourceHost);        // 20261031 ZJH 图像源说明文字（20261103 ZJH S1a：只剩一行摘要）
+    m_pSourcePage->setObjectName(QStringLiteral("srcNote"));   // 20261103 ZJH 用例按名字找
+    m_pSourcePage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // 20261103 ZJH 横向不报最小宽：工位名长短不撑右栏
     m_pSourcePage->setTextInteractionFlags(Qt::TextSelectableByMouse);  // 20261031 ZJH 文字可用鼠标选中复制
-    pSourceL->addWidget(m_pSourcePage, 0);   // 20261021 ZJH 说明只占它要的高（20261026 ZJH P2-c3：下面是相机区）
+    pNoteRow->addWidget(m_pSourcePage, 1);            // 20261103 ZJH 摘要吃满一行
+    m_pSourceTip = new InfoTip(QString(), m_pSourceHost);   // 20261103 ZJH 全文的 ⓘ（refreshSourcePage 填；没打开工位时空着不摆）
+    m_pSourceTip->setObjectName(QStringLiteral("srcNoteTip"));   // 20261103 ZJH 用例按名字找
+    pNoteRow->addWidget(m_pSourceTip, 0);             // 20261103 ZJH ⓘ 紧跟在摘要后面
+    pSourceL->addLayout(pNoteRow, 0);   // 20261021 ZJH 说明只占它要的高（20261026 ZJH P2-c3：下面是相机区）
     m_pSourceCams = new SourceCameraPanel(m_pSourceHost);   // 20261026 ZJH P2-c3：相机区（曝光 / 增益改了就生效）
     pSourceL->addWidget(m_pSourceCams, 1);                   // 20261026 ZJH 没挂图集时相机区占满（自己靠上排）
     connect(m_pSourceCams, &SourceCameraPanel::featureEdited, this, &FlowEditController::onSourceFeatureEdited);       // 20261026 ZJH 改了相机参数
@@ -560,7 +572,6 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     });
     // 20261026 ZJH P2-c3 评审 I7：切调机态 / 生产态——页上能不能改跟着变（生产态灰着：生产态的改动不进撤销、编辑区也不在屏上）
     connect(&AppMode::instance(), &AppMode::modeChanged, this, [this] { refreshSourcePageIfChanged(); });
-    m_pToolFlow->addPage(m_pSourceHost, tr("图像源"));      // 20261031 ZJH 挂成工具流程区的「图像源」页签
     // 20261015 ZJH Q13c-T4：第三个页签「配方参数和结果」（照 MERLIC「MVApp 参数和结果」面板）；页面只发信号，写走下面带守卫的写入口
     m_pExposePage = new ExposePage(m_pToolFlow);
     m_pToolFlow->addPage(m_pExposePage, tr("配方参数和结果"));  // 20261015 ZJH 挂成工具流程区的第三个页签
@@ -3971,6 +3982,7 @@ void FlowEditController::refreshSourcePage() {
     // 20261031 ZJH 没有当前工位
     if (!pDef) {
         m_pSourcePage->setText(tr("没有打开工位"));     // 20261031 ZJH 说没有打开工位
+        m_pSourceTip->setTip(QString());              // 20261103 ZJH S1a：没有全文可看（ⓘ 空着不摆）
         if (m_pSourceCams) m_pSourceCams->setModel(SourceCameraPanel::Model(), m_solution, m_srcHooks);   // 20261026 ZJH P2-c3：相机区清空
         m_strSourceSig = sourcePageSignature();   // 20261026 ZJH 记下这一份
         return;           // 20261031 ZJH 不往下摆
@@ -4002,7 +4014,9 @@ void FlowEditController::refreshSourcePage() {
     // 20261103 ZJH U5：触发也在下面改了——设备页只剩超时、边沿、IO 与接真相机
     lst << (pDef->trigger == vision::TriggerMode::HwSync ? tr("硬触发同步在装配向导「相机同步」里改；超时、边沿与接真相机在顶栏「设备」里改；曝光、增益、加 / 移除相机在下面改（改了就生效）")
                                                          : tr("超时、边沿、IO 触发与接真相机在顶栏「设备」里改；触发、曝光、增益、加 / 移除相机在下面改（改了就生效）"));
-    m_pSourcePage->setText(lst.join(QLatin1Char('\n')));            // 20261031 ZJH 逐行拼成说明文字
+    // 20261103 ZJH S1a：右栏里只露一行摘要（工位与等帧超时：相机、触发在下面相机区一行行写着）；逐行全文放进 ⓘ 的悬停
+    m_pSourcePage->setText(tr("工位 %1 · 等帧超时 %2 毫秒").arg(pDef->strName).arg(pDef->nTriggerTimeoutMs));
+    m_pSourceTip->setTip(lst.join(QLatin1Char('\n')));             // 20261031 ZJH 逐行拼成说明文字（20261103 ZJH S1a：进 ⓘ）
     if (!m_pSourceCams) return;   // 20261026 ZJH 没建相机区（不会）
     SourceCameraPanel::Model model;   // 20261026 ZJH 相机区这一份
     model.strStation = pDef->strName;                               // 20261026 ZJH 工位
@@ -6747,17 +6761,10 @@ void FlowEditController::unpinPreview() {
     m_pPreview->view()->clear();                             // 20261021 ZJH 丢掉外来的那一帧（下一条记录照常上屏）
 }
 
-// 20261031 ZJH 把外部面板挂进工具流程的图像源页（排在说明与相机区下面），并改页标题
-void FlowEditController::addSourcePanel(QWidget* pPanel, const QString& strTitle) {
-    auto* pL = m_pSourceHost ? qobject_cast<QVBoxLayout*>(m_pSourceHost->layout()) : nullptr;  // 20261031 ZJH 图像源页的竖排布局，宿主没建或不是竖排时为空
-    if (!pPanel || !pL) return;                   // 20261031 ZJH 面板或布局缺：不挂
-    // 20261031 ZJH 面板还不在页里才挂，重复调用不重复加
-    if (pL->indexOf(pPanel) < 0) {
-        pL->setStretchFactor(m_pSourcePage, 0);   // 20261021 ZJH 说明只占它要的高
-        if (m_pSourceCams) pL->setStretchFactor(m_pSourceCams, 0);   // 20261026 ZJH P2-c3：相机区也只占它要的高
-        pL->addWidget(pPanel, 1);                  // 20261021 ZJH 面板吃剩下的高（换父到页）
-    }
-    m_pToolFlow->setPageTitle(m_pSourceHost, strTitle);              // 20261031 ZJH 页标题换成调用方给的
+// 20261103 ZJH S1a：草稿里这个工具的类型（宿主按它认「选中的是不是图像源」）；没有这个工具 = 空
+QString FlowEditController::nodeTypeOf(const QString& strNode) const {
+    const vision::FlowNode* pNode = strNode.isEmpty() ? nullptr : m_model.flow().node(strNode);   // 20261103 ZJH 按名字找草稿里的节点
+    return pNode ? pNode->strType : QString();   // 20261103 ZJH 有就交回类型名
 }
 
 

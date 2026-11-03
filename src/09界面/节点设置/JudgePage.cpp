@@ -140,9 +140,9 @@ void JudgePage::rebuild() {
         if (pStats) m_pTable->item(i, kColSet)->setToolTip(tr("均值 %1，σ %2").arg(QString::number(pStats->dMean, 'g', 6), QString::number(pStats->dSigma, 'g', 4)));  // 20261031 ZJH 有统计时悬停看均值与标准差
         auto* pSetBtn = new QPushButton(tr("按图集"), m_pTable);  // 20261031 ZJH 「按图集」按钮
         pSetBtn->setEnabled(pStats != nullptr && keys.found() && m_fnSetParam != nullptr);  // 20261031 ZJH 有统计、找得到键、有写回回调才可用
-        // 20261031 ZJH 悬停说明：有统计说怎么算，没有说先去模拟运行
+        // 20261031 ZJH 悬停说明：有统计说怎么算，没有说先去模拟运行（20261103 ZJH S1a：图集在选中图像源时的中间下方，不再是页签）
         pSetBtn->setToolTip(pStats ? tr("按图集里这一项的极值 ± 边距 生成上下限")
-                                   : tr("先在调机态「图像源 · 图集」页对图集「模拟运行」，才有统计可用"));
+                                   : tr("先在调机态选中「图像源」，对中间下方的图集「模拟运行」，才有统计可用"));
         connect(pSetBtn, &QPushButton::clicked, this, [this, i] { onFromImageSet(i); });    // 20261031 ZJH 点了按图集定限，带上行号
         m_pTable->setCellWidget(i, kColSetBtn, pSetBtn);  // 20261031 ZJH 放进最后一列
     }

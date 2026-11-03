@@ -18,7 +18,8 @@ QVector<GuidePage> firstRunPages() {
     return {  // 20261031 ZJH 按顺序返回三页
         {QCoreApplication::translate("quartz::ui::FirstRunGuide", "① 选图像来源"),  // 20261031 ZJH 第一页：图从哪来
          // 20261102 ZJH 第 1 刀 P1d：按现在的界面重写——新建方案时就选图像来源；点进工位就有钉住的调机图，换图在预览条上
-         QCoreApplication::translate("quartz::ui::FirstRunGuide", "新建方案时选图像来源：相机，或没接相机时用一个图片文件夹回放。之后在调机态左栏工具流程区的「图像源 · 图集」页里改。\n"
+         // 20261103 ZJH S1a：「图像源 · 图集」页签去掉了——选中图像源：相机在右栏、图集在中间下方
+         QCoreApplication::translate("quartz::ui::FirstRunGuide", "新建方案时选图像来源：相机，或没接相机时用一个图片文件夹回放。之后在调机态工具流程里选中「图像源」改：相机在右栏，图集在中间下方。\n"
                         "点进工位就有一张钉住的调机图，所有工具都在它上面调；换图点预览条上的「上一张 / 下一张 / 从文件打开… / 用最新一帧」。")},
         {QCoreApplication::translate("quartz::ui::FirstRunGuide", "② 选目的，加工具"),
          // 20260930 ZJH 订正：「编辑流程」按钮 09-22 窗口收敛后已收掉，流程编辑区就常驻在调机态中间下半（09-30 改版）
