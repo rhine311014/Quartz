@@ -18,6 +18,7 @@
 #include "ToolCatalog.h"    // 类型显示名、工具说明
 #include "ToolConnect.h"    // 候选（参数侧 / 结果侧 / 触发）
 #include "ToolRegistry.h"
+#include "WrapLayout.h"     // 20261104 ZJH P2b：卡片行、图下读数的换行排布
 
 #include <QAction>   // 20261015 ZJH Q13c-T3：菜单项灰掉并改字
 #include <QApplication>
@@ -249,6 +250,52 @@ protected:
     }
 };
 
+// 20261104 ZJH P2b：标题条上那一句的外壳——左键 / 右键按下都交给宿主弹「改连接」菜单（里面的各段标签不吃鼠标，点哪都落到它）
+class WsClickRow : public QWidget {
+public:
+    std::function<void(const QPoint& ptGlobal)> fnClicked;   // 20261104 ZJH 按下了（全局坐标）
+    using QWidget::QWidget;                                  // 20261104 ZJH 沿用基类的构造函数
+
+protected:
+    // 20261104 ZJH 左键或右键按下：交宿主弹菜单
+    void mousePressEvent(QMouseEvent* pEvent) override {
+        if ((pEvent->button() == Qt::LeftButton || pEvent->button() == Qt::RightButton) && fnClicked) {   // 20261104 ZJH 左右键都算
+            fnClicked(pEvent->globalPosition().toPoint());   // 20261104 ZJH 交宿主
+            pEvent->accept();                                // 20261104 ZJH 吃掉
+            return;                                          // 20261104 ZJH 不再交给基类
+        }
+        QWidget::mousePressEvent(pEvent);   // 20261104 ZJH 别的键照常
+    }
+};
+
+// 20261104 ZJH P2b：页签名字那一行——不分层只有名字；分层时名字右边一个描边小标「方案 / 配方」（原 makeParamTab 里那一段原样抽出，参数页签与输入图卡共用）。
+// 参数: pLabel - 名字标签（已建好、字已省略）；eScope - 存在哪一层；pBox - 页签框（小标那一行认它作父）。返回: 放进页签框的部件（不分层 = 名字标签本身）
+QWidget* wsNameRow(QLabel* pLabel, WsScope eScope, QWidget* pBox) {
+    if (eScope == WsScope::None) return pLabel;   // 20261031 ZJH 不分层时名字单独一行
+    // 20261024 ZJH P2-a5（设计 §1 a5，原型 v13）：名字右边一个描边小标「方案 / 配方」——这个参数存在哪一层
+    auto* pRow = new QWidget(pBox);   // 20261024 ZJH 名字 + 小标一行，居中
+    auto* pRowL = new QHBoxLayout(pRow);     // 20261031 ZJH 名字加小标的横向布局
+    pRowL->setContentsMargins(0, 0, 0, 0);   // 20261031 ZJH 这一行不留边
+    pRowL->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(3)
+    pRowL->addStretch(1);       // 20261031 ZJH 左弹簧，让名字与小标居中
+    pRowL->addWidget(pLabel);   // 20261024 ZJH 名字挪进这一行（换父）
+    const bool bSolution = eScope == WsScope::Solution;   // 20261024 ZJH 随方案（连线）还是随配方
+    // 20261031 ZJH 小标文字写方案或配方（字挂在 ToolWorkspace 的翻译上下文里，同原来）
+    auto* pTag = new QLabel(bSolution ? QCoreApplication::translate("quartz::ui::ToolWorkspace", "方案") : QCoreApplication::translate("quartz::ui::ToolWorkspace", "配方"), pRow);
+    pTag->setObjectName(QStringLiteral("wsScopeTag"));   // 20261024 ZJH 对象名：界面用例按它找小标
+    pTag->setProperty("scope", bSolution ? QStringLiteral("solution") : QStringLiteral("recipe"));   // i18n: skip（属性值）
+    const ThemeTokens& tk = Theme::instance().tokens();  // 20261031 ZJH 当前主题的颜色令牌
+    const QColor color = bSolution ? tk.colorScopeSolution : tk.colorScopeRecipe;   // 20261024 ZJH 字与描边同色
+    pTag->setStyleSheet(QStringLiteral("color:%1;border:1px solid %1;border-radius:%2px;padding:0px 3px;").arg(color.name()).arg(tk.nRadiusSm));   // i18n: skip（样式）（20261028 ZJH P3-i：圆角取令牌「小」档，原 3px）
+    applyFontRole(pTag, FontRole::Caption);   // 20261024 ZJH 比名字再小一号（20261028 ZJH P3-a：报角色「辅助」9 pt，与名字同一档——五档里没有更小的）
+    // 20261024 ZJH 悬停说清这一层是什么意思（同原型的两句）
+    pTag->setToolTip(bSolution ? QCoreApplication::translate("quartz::ui::ToolWorkspace", "属于方案：所有配方共用——改了就是所有尺寸一起改（工具之间的连线都在这一层）")
+                               : QCoreApplication::translate("quartz::ui::ToolWorkspace", "随配方：每个尺寸一份，换型自动换"));
+    pRowL->addWidget(pTag);  // 20261031 ZJH 小标放在名字右边
+    pRowL->addStretch(1);    // 20261031 ZJH 右弹簧
+    return pRow;             // 20261031 ZJH 整行交回（调用方放进页签框）
+}
+
 // 20261011 ZJH 画一条从 a 到 b 的竖向 S 形弧线，b 端画朝下的小箭头
 void drawArc(QPainter& p, const QPointF& a, const QPointF& b, const QColor& c, bool bDashed) {
     QPen pen(c, 2.0);  // 20261031 ZJH 两像素粗的画笔
@@ -316,6 +363,24 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     applyFontRole(m_pFollow, FontRole::Caption);            // 20261101 ZJH 辅助字号（比标题小一号）
     m_pFollow->hide();                                      // 20261101 ZJH 缺省藏
     m_pHeader->addTrailing(m_pFollow);                      // 20261101 ZJH 挂在标题条右侧
+    // 20261104 ZJH P2b（设计 §4 P2「输入连接收成工具页标题里的一句」）：标题字后面一句「← 接在「X」后面」（检测排法才露；各段一个标签，标黄的段单独着色）。
+    // 横向不报尺寸（Ignored）：长了在标题条里截掉、全文在悬停，不撑工作区的最小宽；点一下 / 右键弹「改连接」菜单
+    auto* pInputLine = new WsClickRow(m_pHeader);
+    pInputLine->setObjectName(QStringLiteral("wsInputLine"));                    // 20261104 ZJH 用例按名字找
+    pInputLine->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);     // 20261104 ZJH 横向不要宽（多长都不撑）
+    pInputLine->setCursor(Qt::PointingHandCursor);                               // 20261104 ZJH 一看就知道能点
+    m_pInputLineL = new QHBoxLayout(pInputLine);                                 // 20261104 ZJH 各段横排
+    m_pInputLineL->setContentsMargins(0, 0, 0, 0);                               // 20261104 ZJH 不留边
+    m_pInputLineL->setSpacing(0);                                                // 20261104 ZJH 段与段之间的「 · 」自带空格
+    m_pInputLineL->addStretch(1);                                                // 20261104 ZJH 字靠左（段插在弹簧前面）
+    pInputLine->fnClicked = [this](const QPoint& ptGlobal) {                     // 20261104 ZJH 点了：弹改连接菜单（与用例看的同一份）
+        QMenu menu(this);                           // 20261104 ZJH 栈上建菜单
+        if (!fillInputMenu(menu)) return;           // 20261104 ZJH 没有可改的（第一个工具 / 装配）：不弹
+        menu.exec(ptGlobal);                        // 20261104 ZJH 在按下处弹出
+    };
+    pInputLine->hide();                                                          // 20261104 ZJH 缺省藏（检测排法、选了工具才露）
+    m_pInputLine = pInputLine;                                                   // 20261104 ZJH 记下
+    m_pHeader->insertAfterTitle(pInputLine, 1);                                  // 20261104 ZJH 紧跟在标题字后面、吃掉剩下的宽
     auto* pV = new QVBoxLayout();           // 20261028 ZJH 内容层（原来直接挂在本部件上）
     // 20261028 ZJH P3-i：左右 12、上 4、下不留（原 10 / 8 / 10 / 6，取刻度令牌）——上面已有标题条隔开；最底下的放置区挪到外层另起一行（见 pFoot）。
     // 调机态整窗高度贴着 900（用例「12 个后续卡片时窗口最小尺寸不超过 1600×900」），标题条多占的 28 px 要从这一列里省回来
@@ -374,7 +439,24 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     m_pBtnAddParam->setAccessibleName(m_pBtnAddParam->toolTip());              // 20261028 ZJH 只有图标：读屏说的与悬停同一句
     pParamBoxL->addWidget(m_pBtnAddParam, 0, Qt::AlignTop);                    // 20261031 ZJH 加号紧跟在页签后面
     pParamBoxL->addStretch(1);  // 20261031 ZJH 弹簧把页签与加号推到左边
-    pTop->addWidget(wrapHScroll(pParamBox), 1);  // 20261031 ZJH 装进横向滚动区，占满上沿剩余宽度
+    m_pParamScroll = wrapHScroll(pParamBox);   // 20261104 ZJH P2b：记下外壳（检测排法藏，换成卡片行）
+    pTop->addWidget(m_pParamScroll, 1);  // 20261031 ZJH 装进横向滚动区，占满上沿剩余宽度
+    // 20261104 ZJH P2b（设计 §4 P2「常用参数卡片（可换行）」，原型 .cards）：检测排法的卡片行——输入图卡 + 现场档全部参数（区域 / 按钮也在这里），
+    // 一行放不下就折行（换行排布：最小宽只要最宽那一张，不撑工作区、不撑窗口最小宽）；空白处右键「加到卡片上」
+    m_pCardsHost = new QWidget(m_pPanel);
+    m_pCardsHost->setObjectName(QStringLiteral("wsCards"));   // 20261104 ZJH 用例按名字找
+    m_pCardsL = new WrapLayout(m_pCardsHost, uiTokens().nSpace2, uiTokens().nSpace1);   // 20261104 ZJH 卡与卡横隔 8、竖隔 4
+    m_pCardsL->setContentsMargins(0, 0, 0, 0);                 // 20261104 ZJH 不留边（面板自己留边）
+    m_pCardsHost->setContextMenuPolicy(Qt::CustomContextMenu);  // 20261104 ZJH 空白处右键
+    connect(m_pCardsHost, &QWidget::customContextMenuRequested, this, [this](const QPoint& pt) {
+        if (!m_model.bValid || m_model.bGroup) return;     // 20261104 ZJH 没选 / 群组（群组不能加参数）：不弹
+        QMenu menu(this);                                  // 20261104 ZJH 栈上建菜单
+        QMenu* pAdd = menu.addMenu(tr("加到卡片上"));       // 20261104 ZJH 原参数「+」那一份候选
+        fillMoreParamsMenu(*pAdd);                         // 20261104 ZJH 按档分组、名 + 此刻的值
+        menu.exec(m_pCardsHost->mapToGlobal(pt));          // 20261104 ZJH 在按下处弹出
+    });
+    m_pCardsHost->hide();                                      // 20261104 ZJH 缺省藏（旧样子用上面的页签行）
+    pTop->addWidget(m_pCardsHost, 1);                          // 20261104 ZJH 与页签行同一位置（两者只露一个）
     // 20261021 ZJH Q17-P1（设计 R1）：右上训练区——现场档的区域与按钮（MERLIC 工具面板右上的训练参数），在「⚡ 触发器」左边
     auto* pTrain = new QFrame(m_pPanel);
     pTrain->setObjectName(QStringLiteral("wsTrainZone"));  // 20261031 ZJH 起对象名，按名字可找到它
@@ -439,6 +521,22 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     m_pImageHint->setContent(QString::fromLatin1(icons::kEmptyImage), tr("还没有图像"), tr("预览条放进来之后，图像与本工具的叠加画在这里"));   // 20261028 ZJH 图标 + 标题 + 说明
     m_pImageHint->setMinimumHeight(120);           // 20261031 ZJH 留够最小高度
     pImageL->addWidget(m_pImageHint, 1);           // 20261031 ZJH 空状态占满图像位
+    // 20261104 ZJH P2b（设计 §4 P2「结果前 4 项做成图下的大读数，带单位」，原型 .reads）：图（预览条）下面一排读数——数值大字 + 名 + 单位，没过的标红；
+    // 图像类是能点的小签（点了预览条显示那张图）。换行排布（窄了折行、不撑宽）；空白处右键「加一项读数」。检测排法才露
+    m_pReadouts = new QWidget(m_pImageHost);
+    m_pReadouts->setObjectName(QStringLiteral("wsReadouts"));   // 20261104 ZJH 用例按名字找
+    m_pReadoutsL = new WrapLayout(m_pReadouts, uiTokens().nSpace4, uiTokens().nSpace1);   // 20261104 ZJH 项与项横隔 16、竖隔 4（原型 gap 6px 18px）
+    m_pReadoutsL->setContentsMargins(uiTokens().nSpace2, uiTokens().nSpace1, uiTokens().nSpace2, uiTokens().nSpace1);   // 20261104 ZJH 左右 8、上下 4
+    m_pReadouts->setContextMenuPolicy(Qt::CustomContextMenu);   // 20261104 ZJH 空白处右键
+    connect(m_pReadouts, &QWidget::customContextMenuRequested, this, [this](const QPoint& pt) {
+        if (!m_model.bValid || m_model.bGroup) return;      // 20261104 ZJH 没选 / 群组（群组不能加结果）：不弹
+        QMenu menu(this);                                   // 20261104 ZJH 栈上建菜单
+        QMenu* pAdd = menu.addMenu(tr("加一项读数"));        // 20261104 ZJH 原结果「+」那一份候选
+        fillMoreResultsMenu(*pAdd);                         // 20261104 ZJH 显示名
+        menu.exec(m_pReadouts->mapToGlobal(pt));            // 20261104 ZJH 在按下处弹出
+    });
+    m_pReadouts->hide();                                        // 20261104 ZJH 缺省藏（旧样子没有读数）
+    pImageL->addWidget(m_pReadouts, 0);                         // 20261104 ZJH 在图位最下面（setImageWidget 把预览条插在它前面）
     m_pSideTabs = new QTabWidget(pSplit);          // 20261031 ZJH 右侧说明栏，页签框
     m_pSideTabs->setObjectName(QStringLiteral("wsSideTabs"));  // 20261031 ZJH 对象名，用例按它找说明栏
     m_pSideTabs->setDocumentMode(true);                        // 20261031 ZJH 文档模式的页签外观
@@ -508,7 +606,8 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     m_pBtnAddResult->setAccessibleName(m_pBtnAddResult->toolTip());            // 20261028 ZJH 只有图标：读屏说的与悬停同一句
     pResultBoxL->addWidget(m_pBtnAddResult, 0, Qt::AlignBottom);               // 20261031 ZJH 加号靠下对齐
     pResultBoxL->addStretch(1);                     // 20261031 ZJH 弹簧把页签与加号推到左边
-    pBottom->addWidget(wrapHScroll(pResultBox), 1);  // 20261031 ZJH 装进横向滚动区，占满下沿剩余宽度
+    m_pResultWrap = wrapHScroll(pResultBox);          // 20261104 ZJH P2b：记下外壳（输出端口条：检测排法只在画布时露）
+    pBottom->addWidget(m_pResultWrap, 1);  // 20261031 ZJH 装进横向滚动区，占满下沿剩余宽度
     auto* pTrigOut = new QFrame(m_pPanel);           // 20261031 ZJH 输出触发器页签
     pTrigOut->setObjectName(QStringLiteral("wsTrigOut"));              // 20261031 ZJH 对象名，样式表按它画边框
     auto* pTrigOutL = new QHBoxLayout(pTrigOut);                       // 20261031 ZJH 页签里横排文字与图标
@@ -592,10 +691,14 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
                           "QFrame#wsTabBody[unset=\"true\"]{border:2px solid %5;}"
                           "QFrame#wsTabBody[tuned=\"true\"]{border:2px solid %7;}"   // 20261012 ZJH Q5-T6：调过的参数（强调色描边）
                           "QFrame#wsCardTop{background:%1;color:%6;border-top-left-radius:%8px;border-top-right-radius:%8px;}"   // 20261028 ZJH 卡片上半
-                          "QFrame#wsCardBottom{background:%2;border:1px solid %3;}")   // i18n: skip（样式表；20261103 ZJH 位置修正黄条两条随它删掉）
+                          "QFrame#wsCardBottom{background:%2;border:1px solid %3;}"   // i18n: skip（样式表；20261103 ZJH 位置修正黄条两条随它删掉）
+                          // 20261104 ZJH P2b：标题那一句（次要色、标黄的段琥珀色）；读数的大字没过标红（同「最近一次」的颜色档：resultToneColor 的 Ng = colorNgText）
+                          "QLabel#wsInputSeg{color:%3;}QLabel#wsInputSeg[warn=\"true\"]{color:%5;}"
+                          "QLabel#wsReadValue[ng=\"true\"]{color:%9;}QLabel#wsReadCaption{color:%3;}")   // i18n: skip（样式表）
                           .arg(t.colorPrimary.name(), t.colorPanel.name(), t.colorTextDim.name(), t.colorSelected.name(), t.colorWarnText.name(),   // 20261028 ZJH P3-e：%5 换成面板上的琥珀线色（原填充色）
                                t.colorOnAccent.name(), t.colorAccent.name())   // 20261028 ZJH %6 %7
-                          .arg(t.nRadiusSm));   // 20261028 ZJH P3-i：%8 圆角「小」档
+                          .arg(t.nRadiusSm)            // 20261028 ZJH P3-i：%8 圆角「小」档
+                          .arg(t.colorNgText.name()));   // 20261104 ZJH P2b：%9 不合格字色
     };
     fnStyle();  // 20261031 ZJH 先套一次
     connect(&Theme::instance(), &Theme::changed, this, fnStyle);  // 20261031 ZJH 主题一换就重套
@@ -645,7 +748,9 @@ void ToolWorkspace::setImageWidget(QWidget* pImage) {
     if (!pImage || m_pImage == pImage) return;            // 20261031 ZJH 空指针或同一个部件不重复放
     m_pImage = pImage;  // 20261031 ZJH 记下图像部件
     m_pImageHint->hide();                                 // 20261011 ZJH 有图像了：提示不要
-    m_pImageHost->layout()->addWidget(pImage);            // 20261011 ZJH 换父到图像位（启动时一次）
+    // 20261011 ZJH 换父到图像位（启动时一次）。20261104 ZJH P2b：插在图下读数前面（读数在图下）
+    auto* pImageL = static_cast<QVBoxLayout*>(m_pImageHost->layout());   // 20261104 ZJH 图像位的竖排（构造时建的就是它）
+    pImageL->insertWidget(pImageL->indexOf(m_pReadouts), pImage);       // 20261104 ZJH 读数那一项前面
     pImage->show();     // 20261031 ZJH 换父后要显式显示
 }
 
@@ -700,7 +805,7 @@ QWidget* ToolWorkspace::wrapHScroll(QWidget* pContent) {
 }
 
 // 20261031 ZJH 删掉一行里的全部部件：先藏起来，排着删
-void ToolWorkspace::clearRow(QHBoxLayout* pRow) {
+void ToolWorkspace::clearRow(QLayout* pRow) {
     // 20261031 ZJH 从头逐项取出，取空为止
     while (QLayoutItem* pItem = pRow->takeAt(0)) {
         // 20261031 ZJH 是部件就藏起来排着删
@@ -724,7 +829,10 @@ void ToolWorkspace::rebuild() {
     clearRow(m_pSuccL);    // 20261031 ZJH 后续卡片行
     clearRow(m_pTrigOutL);   // 20261031 ZJH 输出触发卡片行
     clearRow(m_pElseOutL);   // 20261011 ZJH Q2d
+    clearRow(m_pCardsL);     // 20261104 ZJH P2b：卡片行
+    clearRow(m_pReadoutsL);  // 20261104 ZJH P2b：图下读数
     const bool bValid = m_model.bValid;  // 20261031 ZJH 选没选工具
+    const bool bField = fieldLayout();   // 20261104 ZJH P2b：按检测排法摆（开着且不在装配模式）
     // 20261031 ZJH 没选工具时露空状态。20261104 ZJH P2a：说明栏交给整页右栏时「还没选工具」由右栏上块露（不用翻页就看得见），这里不再露
     m_pEmptyHint->setVisible(!bValid && !m_bSideOut);
     // 20261028 ZJH P3-gi 评审 2：「还没选工具」住在快速信息页里——没选工具时切回这一页（别的页签是宿主挂的结果 / 检查器，没选工具时没东西看），
@@ -737,21 +845,16 @@ void ToolWorkspace::rebuild() {
         const bool bToLead = m_bSideOut && nLead >= 0 && m_pSideTabs->isTabVisible(nLead);   // 20261104 ZJH 交出去了且它露着
         m_pSideTabs->setCurrentWidget(bToLead ? m_pLeadPage.data() : m_pInfoPage);   // 20261104 ZJH 切过去
     }
-    // 20261031 ZJH 加号、触发页签、删除按钮与放置区跟着有没有选工具显隐
-    for (QWidget* w : {static_cast<QWidget*>(m_pBtnAddParam), static_cast<QWidget*>(m_pBtnAddResult), m_pTrigInTab, m_pTrigOutTab,
-                       static_cast<QWidget*>(m_pBtnDelete), static_cast<QWidget*>(m_pDropZone)}) {
-        w->setVisible(bValid);  // 20261031 ZJH 选了工具才露
-    }
-    m_pElseOutTab->setVisible(bValid && m_model.bCondition);   // 20261011 ZJH Q2d：只有条件工具有「默认」页签
-    m_pBtnAddParam->setVisible(bValid && !m_model.bGroup);      // 20261011 ZJH Q2d-T11：群组不能加参数（MERLIC 同）
-    m_pBtnAddResult->setVisible(bValid && !m_model.bGroup);     // 20261031 ZJH 群组不能加结果
-    // 20261021 ZJH Q17-P4：装配模式——主干结构锁定：触发页签、×、放置区、前后卡片行都不露
-    if (m_bAsmMode) {
-        // 20261031 ZJH 装配模式下这几样一律藏起
-        for (QWidget* w : {m_pTrigInTab, m_pTrigOutTab, m_pElseOutTab, static_cast<QWidget*>(m_pBtnDelete), static_cast<QWidget*>(m_pDropZone)}) w->setVisible(false);
-    }
-    m_pPredWrap->setVisible(!m_bAsmMode);  // 20261031 ZJH 装配模式藏前序卡片行
-    m_pSuccWrap->setVisible(!m_bAsmMode);  // 20261031 ZJH 装配模式藏后续卡片行
+    // 20261031 ZJH 加号、删除按钮跟着有没有选工具显隐（20261104 ZJH P2b：触发页签、放置区、前后卡片行挪进 applyWiring——还要看排法与「列表 / 画布」）
+    m_pBtnDelete->setVisible(bValid && !m_bAsmMode);   // 20261031 ZJH 选了工具才露；20261021 ZJH Q17-P4：装配模式（主干结构锁定）不露
+    // 20261011 ZJH Q2d-T11：群组不能加参数 / 结果（MERLIC 同）。20261104 ZJH P2b（设计 §4 P2「「+」菜单退役」）：检测排法不露——
+    // 加卡片挪进卡片右键「加到卡片上」、加读数挪进读数右键「加一项读数」；装配节点工作区、独立编辑器照旧
+    m_pBtnAddParam->setVisible(bValid && !m_model.bGroup && !bField);
+    m_pBtnAddResult->setVisible(bValid && !m_model.bGroup && !bField);
+    m_pParamScroll->setVisible(!bField);             // 20261104 ZJH P2b：旧样子的页签行（检测排法换成卡片行）
+    m_pCardsHost->setVisible(bField && bValid);      // 20261104 ZJH P2b：卡片行
+    m_pReadouts->setVisible(bField && bValid);       // 20261104 ZJH P2b：图下读数
+    applyWiring();                                   // 20261104 ZJH P2b：连接部件（前序 / 后续卡片行、放置区、触发页签、输出端口条）
     // 20261011 ZJH Q2d 评审 B-M3：群组上的 × 删的是全部成员——提示说清（原来写「删除这个工具」）
     m_pBtnDelete->setToolTip(m_model.bGroup ? tr("删除群组「%1」和里面的 %2 个工具（Ctrl+Z 一步撤回）").arg(m_model.strNode).arg(m_model.lstMembers.size())
                                             : tr("删除这个工具"));
@@ -774,9 +877,20 @@ void ToolWorkspace::rebuild() {
     }
     // 20261031 ZJH 选了工具：按模型摆页签与卡片
     if (bValid) {
-        for (const WsParamTab& t : m_model.vecParams) (t.bTraining ? m_pTrainL : m_pParamL)->addWidget(makeParamTab(t), 0, Qt::AlignTop);   // 20261021 ZJH Q17-P1：区域 / 按钮进训练区
-        // 20261031 ZJH 结果页签靠下对齐
+        for (const WsParamTab& t : m_model.vecParams) {
+            if (!bField) {   // 20261104 ZJH P2b：旧样子照旧
+                (t.bTraining ? m_pTrainL : m_pParamL)->addWidget(makeParamTab(t), 0, Qt::AlignTop);   // 20261021 ZJH Q17-P1：区域 / 按钮进训练区
+                continue;    // 20261104 ZJH 下一个
+            }
+            if (t.eKind == WsTabKind::Ref) continue;   // 20261104 ZJH P2b：检测排法——引用收进标题条那一句（点开能改连接），不上卡
+            // 20261104 ZJH P2b：输入图做一张下拉卡；其余（含区域 / 按钮）都是卡片，按模型顺序进卡片行
+            m_pCardsL->addWidget(t.eKind == WsTabKind::Image ? makeImageCard(t) : makeParamTab(t));
+        }
+        // 20261031 ZJH 结果页签靠下对齐（20261104 ZJH P2b：检测排法里它们是输出端口条，只在画布时露——照样建，露藏归 applyWiring）
         for (const WsResultTab& r : m_model.vecResults) m_pResultL->addWidget(makeResultTab(r), 0, Qt::AlignBottom);
+        if (bField) {   // 20261104 ZJH P2b：图下大读数（前四项 + 老方案「+」加过的 + 开放了的，同结果页签那一份）
+            for (const WsResultTab& r : m_model.vecResults) m_pReadoutsL->addWidget(makeReadout(r));
+        }
         for (const WsCard& c : m_model.vecPred) m_pPredL->addWidget(makeCard(c, true));  // 20261031 ZJH 前序卡片
         for (const WsCard& c : m_model.vecTrigIn) m_pTrigInL->addWidget(makeCard(c, true));      // 20261031 ZJH 输入触发卡片
         for (const WsCard& c : m_model.vecSucc) m_pSuccL->addWidget(makeCard(c, false));         // 20261031 ZJH 后续卡片
@@ -790,7 +904,7 @@ void ToolWorkspace::rebuild() {
     }
     // 20261011 ZJH Q2d-T11：新页签与卡片当场露出来再量高度——加进已显示的父部件时 Qt 是排队显示的（_q_showIfNotHidden），
     // 量的那一刻它们还藏着、布局不算它们，各排高度量成一条滚动条那么矮（工作区露着时点工具，页签被裁掉；群组截图照出来的）
-    for (QHBoxLayout* pRow : {m_pPredL, m_pTrigInL, m_pParamL, m_pTrainL, m_pResultL, m_pSuccL, m_pTrigOutL, m_pElseOutL}) {
+    for (QLayout* pRow : std::initializer_list<QLayout*>{m_pPredL, m_pTrigInL, m_pParamL, m_pTrainL, m_pResultL, m_pSuccL, m_pTrigOutL, m_pElseOutL, m_pCardsL, m_pReadoutsL}) {   // 20261104 ZJH P2b：加卡片行、读数
         // 20261031 ZJH 逐个部件
         for (int i = 0; i < pRow->count(); ++i) {
             if (QWidget* w = pRow->itemAt(i)->widget()) w->show();  // 20261031 ZJH 是部件就当场显示
@@ -799,6 +913,7 @@ void ToolWorkspace::rebuild() {
     refreshInfo();  // 20261031 ZJH 重拼快速信息与状态栏
     refreshCalibHint();  // 20261102 ZJH P3-2：「未标定」提示跟着选中的工具（有没有像素结果）
     refreshFollow();     // 20261101 ZJH F2：标题旁「跟随：X」跟着选中的工具
+    refreshInputLine();  // 20261104 ZJH P2b：标题条上「← 接在「X」后面」跟着选中的工具（检测排法才露）
     // 20261011 ZJH Q2b 评审 C3：横向滚动区的高度按内容（加一条横向滚动条的高）——它们横向不报最小宽，纵向要撑出内容
     for (QScrollArea* pScroll : findChildren<QScrollArea*>()) {
         if (!pScroll->property("wsHScroll").toBool() || !pScroll->widget()) continue;  // 20261031 ZJH 只处理本类建的横向滚动区
@@ -1052,7 +1167,9 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         connect(pInc, &QToolButton::clicked, this, [this, strKey] { stepNumber(strKey, 1); });
         pBody->setToolTip(fnHover(tr("点左右箭头加减；双击值输入")));   // 20261021 ZJH Q17 评审 B-F5；20261028 ZJH P3-b：‹ › 字换成了箭头图标，说法跟着改
     }
-    pV->addWidget(pBody);  // 20261031 ZJH 页签本体放进页签框
+    // 20261104 ZJH P2b：检测排法的卡片名字在上、控件在下（原型 .card 的 cl 行）；旧样子照旧本体在上、名字在下
+    const bool bNameOnTop = fieldLayout();
+    if (!bNameOnTop) pV->addWidget(pBody);  // 20261031 ZJH 页签本体放进页签框（20261104 ZJH 旧样子：先放本体）
     // 20261011 ZJH 名字写在页签下面；Q2d-T11：群组写「工具名.参数名」（MERLIC），长了省略、悬停看全名
     const QString strName = t.strOwner.isEmpty() ? trTool(t.strLabel) : t.strOwner + QLatin1Char('.') + trTool(t.strLabel);
     // 20261021 ZJH Q17-P1：按钮页签的名字已写在按钮上，下面写「训练参数」占位（与旁边的区域页签对齐）
@@ -1062,32 +1179,9 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
     pLabel->setToolTip(t.strHover.isEmpty() ? strName : strName + QStringLiteral("\n") + t.strHover);   // 20261021 ZJH Q17 评审 B-F5：名字悬停带说明、范围、缺省
     pLabel->setAlignment(Qt::AlignHCenter);     // 20261031 ZJH 名字居中
     applyFontRole(pLabel, FontRole::Caption);   // 20261028 ZJH P3-a（审核 V1）：页签名报角色「辅助」（9 pt；原来正文 ×0.9）
-    // 20261031 ZJH 不分层时名字单独一行
-    if (t.eScope == WsScope::None) {
-        pV->addWidget(pLabel);                  // 20261031 ZJH 名字直接放进页签框
-    } else {  // 20261031 ZJH 分方案和配方两层时，名字右边带小标
-        // 20261024 ZJH P2-a5（设计 §1 a5，原型 v13）：名字右边一个描边小标「方案 / 配方」——这个参数存在哪一层
-        auto* pRow = new QWidget(pBox);   // 20261024 ZJH 名字 + 小标一行，居中
-        auto* pRowL = new QHBoxLayout(pRow);     // 20261031 ZJH 名字加小标的横向布局
-        pRowL->setContentsMargins(0, 0, 0, 0);   // 20261031 ZJH 这一行不留边
-        pRowL->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(3)
-        pRowL->addStretch(1);       // 20261031 ZJH 左弹簧，让名字与小标居中
-        pRowL->addWidget(pLabel);   // 20261024 ZJH 名字挪进这一行（换父）
-        const bool bSolution = t.eScope == WsScope::Solution;   // 20261024 ZJH 随方案（连线）还是随配方
-        auto* pTag = new QLabel(bSolution ? tr("方案") : tr("配方"), pRow);  // 20261031 ZJH 小标文字写方案或配方
-        pTag->setObjectName(QStringLiteral("wsScopeTag"));   // 20261024 ZJH 对象名：界面用例按它找小标
-        pTag->setProperty("scope", bSolution ? QStringLiteral("solution") : QStringLiteral("recipe"));   // i18n: skip（属性值）
-        const ThemeTokens& tk = Theme::instance().tokens();  // 20261031 ZJH 当前主题的颜色令牌
-        const QColor color = bSolution ? tk.colorScopeSolution : tk.colorScopeRecipe;   // 20261024 ZJH 字与描边同色
-        pTag->setStyleSheet(QStringLiteral("color:%1;border:1px solid %1;border-radius:%2px;padding:0px 3px;").arg(color.name()).arg(tk.nRadiusSm));   // i18n: skip（样式）（20261028 ZJH P3-i：圆角取令牌「小」档，原 3px）
-        applyFontRole(pTag, FontRole::Caption);   // 20261024 ZJH 比名字再小一号（20261028 ZJH P3-a：报角色「辅助」9 pt，与名字同一档——五档里没有更小的）
-        // 20261024 ZJH 悬停说清这一层是什么意思（同原型的两句）
-        pTag->setToolTip(bSolution ? tr("属于方案：所有配方共用——改了就是所有尺寸一起改（工具之间的连线都在这一层）")
-                                   : tr("随配方：每个尺寸一份，换型自动换"));
-        pRowL->addWidget(pTag);  // 20261031 ZJH 小标放在名字右边
-        pRowL->addStretch(1);    // 20261031 ZJH 右弹簧
-        pV->addWidget(pRow);     // 20261031 ZJH 整行放进页签框
-    }
+    // 20261031 ZJH 不分层时名字单独一行；分方案和配方两层时，名字右边带小标（20261104 ZJH P2b：那一段抽成 wsNameRow，输入图卡共用）
+    pV->addWidget(wsNameRow(pLabel, t.eScope, pBox));
+    if (bNameOnTop) pV->addWidget(pBody);   // 20261104 ZJH P2b：检测排法的卡片——名字在上，本体放在名字下面
     if (t.eKind == WsTabKind::Image || t.eKind == WsTabKind::Ref) {   // 20261021 ZJH Q17-P1：只有连接器页签给连接菜单；其余可编辑页签走「收起 / 开放」菜单
         pBox->setContextMenuPolicy(Qt::CustomContextMenu);            // 20261031 ZJH 页签框接自定义右键菜单
         // 20261031 ZJH 右键页签框弹连接菜单，坐标转成全局
@@ -1257,17 +1351,25 @@ void ToolWorkspace::paintEvent(QPaintEvent* pEvent) {
 
 // 20261031 ZJH 参数页签右键菜单：连接自候选、断开现有源，多图页签改给有序选择器
 void ToolWorkspace::showSourceMenu(const QString& strKey, const QPoint& ptGlobal) {
-    if (m_bAsmMode) return;   // 20261021 ZJH Q17-P4：主干结构锁定，不出连接菜单
-    if (!m_model.bValid || !m_pRegistry) return;  // 20261031 ZJH 没选工具或没有注册表就没有候选
+    QMenu menu(this);                            // 20261031 ZJH 栈上建菜单
+    if (!fillSourceMenu(menu, strKey)) return;   // 20261104 ZJH P2b：菜单本体挪进 fillSourceMenu（标题那一句的子菜单、用例看的同一份）；没有可弹的不弹
+    if (fieldLayout() && !m_model.bGroup) {      // 20261104 ZJH P2b：检测排法的输入图卡右键——再给原参数「+」那一份候选
+        menu.addSeparator();                              // 20261104 ZJH 与连接项隔开
+        fillMoreParamsMenu(*menu.addMenu(tr("加到卡片上")));   // 20261104 ZJH 子菜单：按档分组、名 + 此刻的值
+    }
+    menu.exec(ptGlobal);  // 20261031 ZJH 弹出菜单
+}
+
+// 20261104 ZJH P2b：连接器的菜单本体（原 showSourceMenu 的身子原样搬来）：多张输入图给有序选择器；否则「连接自…」按源工具分组 + 每个在读的源一项「断开」
+bool ToolWorkspace::fillSourceMenu(QMenu& menu, const QString& strKey) {
+    if (m_bAsmMode) return false;   // 20261021 ZJH Q17-P4：主干结构锁定，不出连接菜单
+    if (!m_model.bValid || !m_pRegistry) return false;  // 20261031 ZJH 没选工具或没有注册表就没有候选
     // 20261021 ZJH Q17：多张输入图（层序有语义）不一项项连——给有序选择器（原来右栏的「选择…」）
     if (const WsParamTab* pMulti = paramTab(strKey); pMulti && pMulti->eKind == WsTabKind::Image && pMulti->bMultiKey) {
-        QMenu menuM(this);                        // 20261031 ZJH 栈上建菜单
         // 20261031 ZJH 唯一一项：打开有序选择器
-        menuM.addAction(tr("按顺序选输入图…"), this, [this, strKey] { pickMultiImages(strKey); });
-        menuM.exec(ptGlobal);                     // 20261031 ZJH 弹出菜单
-        return;  // 20261031 ZJH 多图页签到此为止
+        menu.addAction(tr("按顺序选输入图…"), this, [this, strKey] { pickMultiImages(strKey); });
+        return true;  // 20261031 ZJH 多图页签到此为止
     }
-    QMenu menu(this);               // 20261031 ZJH 栈上建菜单
     QMenu* pFrom = menu.addMenu(tr("连接自…"));  // 20261031 ZJH 子菜单：按源工具分组列候选
     QMap<QString, QMenu*> mapSub;   // 20261011 ZJH 源工具 → 子菜单
     QStringList lstOrder;           // 20261011 ZJH 源工具的出现顺序（候选已按拓扑序）
@@ -1300,7 +1402,7 @@ void ToolWorkspace::showSourceMenu(const QString& strKey, const QPoint& ptGlobal
             menu.addAction(tr("断开「%1」").arg(strSrc), this, [this, strKey, strSrc] { chooseDisconnect(strKey, strSrc); });
         }
     }
-    menu.exec(ptGlobal);  // 20261031 ZJH 弹出菜单
+    return true;   // 20261104 ZJH 有菜单可弹
 }
 
 // 20261031 ZJH 结果页签右键菜单：连接至候选、断开后面读它的参数、开放与收起
@@ -1364,8 +1466,14 @@ bool ToolWorkspace::fillTargetMenu(QMenu& menu, const QString& strField, bool bW
 
 // 20261015 ZJH Q13c-T3：数值页签的右键菜单——只有开放 / 取消开放（改值点 ‹ › 或双击）
 void ToolWorkspace::showNumberMenu(const QString& strKey, const QPoint& ptGlobal) {
-    if (!m_model.bValid || !m_pRegistry) return;   // 20261015 ZJH 没选工具 / 没注册表：不弹
     QMenu menu(this);  // 20261015 ZJH 栈上菜单：exec 返回即销毁
+    if (!fillNumberMenu(menu, strKey)) return;   // 20261104 ZJH P2b：菜单本体挪进 fillNumberMenu（用例看的同一份）；什么都不能做就不弹空菜单
+    menu.exec(ptGlobal);  // 20261015 ZJH 在鼠标处模态弹出
+}
+
+// 20261104 ZJH P2b：可编辑页签 / 卡片右键的菜单本体（原 showNumberMenu 的身子原样搬来）；检测排法另加「加到卡片上」（原参数「+」那一份候选）
+bool ToolWorkspace::fillNumberMenu(QMenu& menu, const QString& strKey) {
+    if (!m_model.bValid || !m_pRegistry) return false;   // 20261015 ZJH 没选工具 / 没注册表：不弹
     if (const WsParamTab* pTab = paramTab(strKey); pTab && pTab->eKind == WsTabKind::Path) {   // 20261021 ZJH Q17 评审 B-F19：路径能手输、能清空
         // 20261031 ZJH 路径页签：手输，排到下一轮事件循环再弹输入框
         menu.addAction(tr("输入路径…"), this, [this, strKey] { QTimer::singleShot(0, this, [this, strKey] { typePath(strKey); }); });
@@ -1381,8 +1489,12 @@ void ToolWorkspace::showNumberMenu(const QString& strKey, const QPoint& ptGlobal
         menu.addAction(tr("收起这个页签"), this, [this, strKey] { collapseTab(strKey, true); });
     }
     addExposeActions(menu, strKey, true);  // 20261015 ZJH 按参数页签加「设为配方参数」/「取消开放」
-    if (menu.isEmpty()) return;            // 20261021 ZJH 训练区页签：什么都不能做就不弹空菜单
-    menu.exec(ptGlobal);  // 20261015 ZJH 在鼠标处模态弹出
+    // 20261104 ZJH P2b（设计 §4 P2「「+」菜单退役」）：检测排法没有「+」——卡片右键给同一份候选（按档分组、名 + 此刻的值；点一项 = 原来在「+」里点它）
+    if (fieldLayout() && !m_model.bGroup) {
+        if (!menu.isEmpty()) menu.addSeparator();               // 20261104 ZJH 与前面的项隔开
+        fillMoreParamsMenu(*menu.addMenu(tr("加到卡片上")));     // 20261104 ZJH 子菜单
+    }
+    return !menu.isEmpty();   // 20261021 ZJH 训练区页签：什么都不能做就不弹空菜单
 }
 
 // 20261021 ZJH Q17-P1：档的界面文字（模型里是插件原文写法）
@@ -1398,6 +1510,12 @@ static QString wsTierText(const QString& strTier) {
 void ToolWorkspace::showMoreParamsMenu(const QPoint& ptGlobal) {
     if (!m_model.bValid) return;  // 20261031 ZJH 没选工具不弹
     QMenu menu(this);  // 20261031 ZJH 栈上建菜单
+    fillMoreParamsMenu(menu);   // 20261104 ZJH P2b：各项挪进 fillMoreParamsMenu（检测排法卡片右键「加到卡片上」用同一份）
+    menu.exec(ptGlobal);  // 20261031 ZJH 弹出菜单
+}
+
+// 20261104 ZJH P2b：参数「+」那一份候选（原 showMoreParamsMenu 的身子原样搬来）——按档分组（现场 → 判定 → 专家 → 显示），每项「中文名⇥此刻的值」
+void ToolWorkspace::fillMoreParamsMenu(QMenu& menu) {
     QString strTier;   // 20261021 ZJH 当前分组
     // 20261031 ZJH 候选项已按档排好，逐项加
     for (const WsMoreItem& it : m_model.vecMoreParams) {
@@ -1410,7 +1528,20 @@ void ToolWorkspace::showMoreParamsMenu(const QPoint& ptGlobal) {
         menu.addAction(strText, this, [this, strKey] { addParamTab(strKey); });  // 20261031 ZJH 点了加这个参数页签
     }
     if (menu.isEmpty()) menu.addAction(tr("（没有别的参数）"))->setEnabled(false);       // 20261031 ZJH 一项都没有时给一句灰项说明
-    menu.exec(ptGlobal);  // 20261031 ZJH 弹出菜单
+}
+
+// 20261104 ZJH P2b：结果「+」那一份候选（检测排法读数右键「加一项读数」）——每项写显示名（界面语言；原「+」写的是字段名），点了 = 原来在「+」里点它
+void ToolWorkspace::fillMoreResultsMenu(QMenu& menu) {
+    const vision::FlowNode* pNode = m_flow.node(m_model.strNode);   // 20261104 ZJH 选中的工具（取类型认显示名）
+    const QVector<abi::FieldDesc> vecFields = (pNode && m_pRegistry) ? m_pRegistry->outputFields(pNode->strType) : QVector<abi::FieldDesc>();   // 20261104 ZJH 它的输出字段
+    for (const QString& strField : m_model.lstMoreResults) {   // 20261104 ZJH 逐个候选
+        QString strText = strField;                             // 20261104 ZJH 缺省写字段名
+        for (const abi::FieldDesc& fd : vecFields) {            // 20261104 ZJH 找显示名
+            if (fd.strName == strField && !fd.strDisplay.isEmpty()) strText = trToolField(fd.strDisplay);   // 20261104 ZJH 有就用（界面语言）
+        }
+        menu.addAction(strText, this, [this, strField] { addResultTab(strField); });   // 20261104 ZJH 点了 = 结果「+」里选它
+    }
+    if (menu.isEmpty()) menu.addAction(tr("（没有别的结果）"))->setEnabled(false);   // 20261104 ZJH 一项都没有时给一句灰项说明（同结果「+」）
 }
 
 // 20261021 ZJH Q17-P1：文字页签的输入——单行盖在页签上就地输入（回车 / 失焦提交，Esc 不提交）；多行 / JSON 表弹编辑框
@@ -1985,10 +2116,12 @@ bool ToolWorkspace::setMultiImages(const QString& strKey, const QStringList& lst
 // 20261031 ZJH 切换装配工位的节点面板模式，主干结构锁定
 void ToolWorkspace::setAssemblyMode(bool bOn) {
     if (m_bAsmMode == bOn) return;   // 20261021 ZJH 没变
+    const bool bWasField = fieldLayout();   // 20261104 ZJH P2b：进出装配模式之前按不按检测排法摆（装配模式一律旧样子）
     m_bAsmMode = bOn;                // 20261031 ZJH 记下新模式
     if (numberEditing()) m_bRebuildPending = true;   // 20261021 ZJH 正在行内输入：收尾后再重摆（同 setModel）
     else rebuild();                  // 20261031 ZJH 没在输入就当场重摆
     refreshCalibHint();              // 20261102 ZJH P3-2：装配工步不露「未标定」（推迟重摆时也当场跟上）
+    if (fieldLayout() != bWasField) emit fieldLayoutChanged(fieldLayout());   // 20261104 ZJH P2b：排法变了——编辑器按新出法重出模型
 }
 
 // 20261031 ZJH 设置左上返回按钮的文字，空串时藏起来
@@ -2688,6 +2821,421 @@ bool ToolWorkspace::clickCalib() {
     if (!calibHintShown()) return false;   // 20261102 ZJH 提示没露：点不着
     emit calibRequested();                  // 20261102 ZJH 交宿主（编辑器转运行画面的标定入口：调机态 + 标定权限两道闸）
     return true;                            // 20261102 ZJH 发出去了
+}
+
+// ============================================================================
+// 20261104 ZJH P2b（设计 2026-11-03-quartz-field-layout-design §4 P2）：检测排法的工具页
+// ============================================================================
+
+// 20261104 ZJH 开 / 关检测排法：排法真变了才动——先让编辑器按新出法重出模型（fieldLayoutChanged），再按此刻的模型重摆（模型没变时编辑器不会重给）
+void ToolWorkspace::setFieldLayout(bool bOn) {
+    if (m_bFieldLayout == bOn) return;        // 20261104 ZJH 没变（反复摆不抖）
+    const bool bWas = fieldLayout();          // 20261104 ZJH 之前按不按检测排法摆
+    m_bFieldLayout = bOn;                     // 20261104 ZJH 记下
+    if (fieldLayout() == bWas) return;        // 20261104 ZJH 装配模式开着：照旧是旧样子，什么都不用动
+    emit fieldLayoutChanged(fieldLayout());   // 20261104 ZJH 编辑器按新出法重出模型（会经 setModel 重摆）
+    if (numberEditing()) m_bRebuildPending = true;   // 20261104 ZJH 正在行内输入：收尾后再重摆（同 setModel）
+    else rebuild();                                  // 20261104 ZJH 按此刻的模型、新排法重摆
+}
+
+// 20261104 ZJH 宿主给：左栏工具流程此刻是不是「画布」——只动连接部件的露藏（不重建页签：正在输入的框不受影响）
+void ToolWorkspace::setCanvasMode(bool bCanvas) {
+    if (m_bCanvasMode == bCanvas) return;   // 20261104 ZJH 没变
+    m_bCanvasMode = bCanvas;                // 20261104 ZJH 记下
+    applyWiring();                          // 20261104 ZJH 按新看法露 / 藏
+}
+
+// 20261104 ZJH 连接部件的露藏：旧样子同原来（选了工具才露、装配模式不露）；检测排法另要左栏是「画布」（设计 §4 P2「只在画布模式下显示」）
+void ToolWorkspace::applyWiring() {
+    const bool bValid = m_model.bValid;                          // 20261104 ZJH 选没选工具
+    const bool bWire = !fieldLayout() || m_bCanvasMode;          // 20261104 ZJH 连接部件该不该露（旧样子一律该）
+    const bool bTabs = bValid && bWire && !m_bAsmMode;           // 20261104 ZJH 触发页签与放置区：选了工具、该露、不是装配模式（Q17-P4：主干结构锁定）
+    m_pTrigInTab->setVisible(bTabs);                             // 20261104 ZJH 输入「触发器」页签
+    m_pTrigOutTab->setVisible(bTabs);                            // 20261104 ZJH 输出「默认 触发器」/「条件」页签
+    m_pElseOutTab->setVisible(bTabs && m_model.bCondition);      // 20261011 ZJH Q2d：只有条件工具有「默认」页签
+    m_pDropZone->setVisible(bTabs);                              // 20261104 ZJH 「放在此处以创建连接」
+    m_pPredWrap->setVisible(bWire && !m_bAsmMode);               // 20261031 ZJH 前序卡片行（装配模式藏）；20261104 ZJH 检测排法的列表模式藏（标题那一句已说接在谁后面）
+    m_pSuccWrap->setVisible(bWire && !m_bAsmMode);               // 20261031 ZJH 后续卡片行（装配模式藏）
+    m_pResultWrap->setVisible(bWire);                            // 20261104 ZJH 输出端口条（结果页签行：拖到放置区连到后面的工具）
+    update();   // 20261104 ZJH 弧线跟着重画（卡片藏了就不画）
+}
+
+// 20261104 ZJH 用例看：连接部件此刻露没露（后续卡片行与输出端口条看自己的藏起标志；选了工具时再看放置区与触发页签）
+bool ToolWorkspace::wiringShown() const {
+    const bool bRows = !m_pSuccWrap->isHidden() && !m_pResultWrap->isHidden();   // 20261104 ZJH 两排
+    if (!m_model.bValid) return bRows;                                            // 20261104 ZJH 没选工具：页签与放置区本来就不露
+    return bRows && !m_pDropZone->isHidden() && !m_pTrigInTab->isHidden() && !m_pTrigOutTab->isHidden();   // 20261104 ZJH 全露才算
+}
+
+// 20261104 ZJH 用例看：「+」有一颗露着没有
+bool ToolWorkspace::addButtonsShown() const { return !m_pBtnAddParam->isHidden() || !m_pBtnAddResult->isHidden(); }
+
+// 20261104 ZJH 用例看：卡片行里的卡（按摆的顺序；旧样子 = 空）
+QStringList ToolWorkspace::cardKeys() const {
+    QStringList lst;                                     // 20261104 ZJH 交回的标识
+    if (!fieldLayout()) return lst;                      // 20261104 ZJH 旧样子没有卡片行
+    for (int i = 0; i < m_pCardsL->count(); ++i) {       // 20261104 ZJH 逐项（clearRow 已把旧的摘出布局）
+        QWidget* w = m_pCardsL->itemAt(i)->widget();     // 20261104 ZJH 这一项的部件
+        if (w && w->objectName().startsWith(QStringLiteral("param:"))) lst << w->objectName().mid(6);   // i18n: skip（对象名前缀）——去掉「param:」
+    }
+    return lst;   // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH 连接器此刻读的东西：每个引用写「工具 · 字段显示名」（整节点 / 点名只写工具），多个用顿号；没连 = 「（没连）」
+QString ToolWorkspace::refShownText(const WsParamTab& t) const {
+    QStringList lst;   // 20261104 ZJH 各项
+    for (const vision::NodeRefTarget& tg : vision::refsIn(t.format, t.strValue)) {   // 20261104 ZJH 引用里的每一项
+        QString strField = tg.strField;   // 20261104 ZJH 缺省写字段名
+        const vision::FlowNode* pSrc = m_flow.node(tg.strNode);   // 20261104 ZJH 源工具（在流程里才认显示名）
+        if (pSrc && m_pRegistry && !tg.strField.isEmpty()) {      // 20261104 ZJH 有字段：找显示名
+            for (const abi::FieldDesc& fd : m_pRegistry->outputFields(pSrc->strType)) {
+                if (fd.strName == tg.strField && !fd.strDisplay.isEmpty()) strField = trToolField(fd.strDisplay);   // 20261104 ZJH 界面语言
+            }
+        }
+        lst << (strField.isEmpty() ? tg.strNode : tg.strNode + QStringLiteral(" · ") + strField);   // i18n: skip（拼名字）
+    }
+    if (lst.isEmpty()) return t.strValue.trimmed().isEmpty() ? tr("（没连）") : t.strValue.trimmed();   // 20261104 ZJH 没连 / 拆不出引用原样写
+    return lst.join(tr("、"));   // 20261104 ZJH 多个用顿号
+}
+
+// 20261104 ZJH 检测排法的输入图卡（原型「输入图 [下拉]」）：名字 + 小标在上，本体一颗下拉——点了列能读的图（单张），多张输入图开有序选择器；
+// 必填没连 / 连不上本体琥珀描边（同原页签）；右键同原页签「连接自… / 断开」+「加到卡片上」
+QWidget* ToolWorkspace::makeImageCard(const WsParamTab& t) {
+    auto* pBox = new QWidget(m_pPanel);                                   // 20261104 ZJH 卡片框挂在面板上（弧线、行内输入按 param: 名字找它）
+    pBox->setObjectName(QStringLiteral("param:") + t.tabId());            // i18n: skip（对象名）——与原页签同名（前序卡片的弧线落在它上面）
+    auto* pV = new QVBoxLayout(pBox);                                     // 20261104 ZJH 竖排：名字在上、本体在下
+    pV->setContentsMargins(0, 0, 0, 0);                                   // 20261104 ZJH 不留边
+    pV->setSpacing(0);                                                    // 20261104 ZJH 不留缝
+    const QString strName = t.strOwner.isEmpty() ? trTool(t.strLabel) : t.strOwner + QLatin1Char('.') + trTool(t.strLabel);   // 20261104 ZJH 名字（群组写「成员.名」）
+    auto* pLabel = new QLabel(fontMetrics().elidedText(strName, Qt::ElideMiddle, 160), pBox);   // 20261104 ZJH 名字过长中间省略
+    pLabel->setToolTip(t.strTip.isEmpty() ? strName : strName + QStringLiteral("\n") + trTool(t.strTip));   // 20261104 ZJH 悬停全名 + 说明（多张输入图的层序要求在这里）
+    pLabel->setAlignment(Qt::AlignHCenter);                               // 20261104 ZJH 居中
+    applyFontRole(pLabel, FontRole::Caption);                             // 20261104 ZJH 辅助字号（同页签名字）
+    pV->addWidget(wsNameRow(pLabel, t.eScope, pBox));                     // 20261104 ZJH 名字 + 小标「方案」（连线随方案）
+    auto* pBody = new QFrame(pBox);                                       // 20261104 ZJH 本体
+    pBody->setObjectName(QStringLiteral("wsTabBody"));                    // 20261104 ZJH 同页签本体的边框样式
+    pBody->setProperty("unset", t.bUnset);                                // 20261104 ZJH 必填没连 / 连不上：琥珀描边
+    auto* pH = new QHBoxLayout(pBody);                                    // 20261104 ZJH 本体横排：图标 + 下拉
+    pH->setContentsMargins(uiTokens().nSpace2, 2, uiTokens().nSpace2, 2);   // 20261104 ZJH 同页签本体（上下 2：卡片行竖向吃紧）
+    pH->setSpacing(uiTokens().nSpace1);                                   // 20261104 ZJH 图标与下拉之间 4
+    pH->addWidget(wsIconLabel(icons::kImage, IconTone::Text, pBody));     // 20261104 ZJH 图像图标
+    auto* pPick = new QToolButton(pBody);                                 // 20261104 ZJH 下拉按钮
+    pPick->setObjectName(QStringLiteral("wsImageSource"));                // 20261104 ZJH 用例按名字找
+    const QString strShown = t.bMultiKey ? tr("%1 张（点开排顺序）").arg(vision::refsIn(t.format, t.strValue).size()) : refShownText(t);   // 20261104 ZJH 读哪张 / 多张写张数
+    pPick->setText(fontMetrics().elidedText(strShown, Qt::ElideMiddle, 200));   // 20261104 ZJH 长了中间省略
+    pPick->setAccessibleName(strShown);                                   // 20261104 ZJH 读屏名（全文；用例也读它）
+    pPick->setToolTip(strShown);                                          // 20261104 ZJH 悬停全文
+    pPick->setIcon(themedIcon(QString::fromLatin1(icons::kChevronDown))); // 20261104 ZJH ▾：一看就知道能点开（同下拉页签）
+    pPick->setIconSize(QSize(kTabIconSide, kTabIconSide));                // 20261104 ZJH 与页签里的标示图标同大
+    pPick->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);              // 20261104 ZJH ▾ + 字
+    pPick->setAutoRaise(true);                                            // 20261104 ZJH 扁平外观
+    const QString strKey = t.tabId();                                     // 20261104 ZJH 卡片标识（回调按它认）
+    // 20261104 ZJH 点了在按钮正下方弹能读的图（按此刻的候选现算；多张输入图开有序选择器）
+    connect(pPick, &QToolButton::clicked, this, [this, strKey, pPick] { showImageSourceMenu(strKey, pPick->mapToGlobal(QPoint(0, pPick->height()))); });
+    pH->addWidget(pPick);                                                 // 20261104 ZJH 放进本体
+    pBody->setToolTip(t.bUnset ? tr("输入图还没连上：点下拉选一张") : tr("点下拉换一张输入图；右键「连接自…」"));   // 20261104 ZJH 悬停说怎么用
+    pV->addWidget(pBody);                                                 // 20261104 ZJH 本体在名字下面
+    for (QWidget* w : {static_cast<QWidget*>(pBox), static_cast<QWidget*>(pBody)}) {   // 20261104 ZJH 框与本体右键：同原页签的连接菜单
+        w->setContextMenuPolicy(Qt::CustomContextMenu);                                // 20261104 ZJH 接自定义右键菜单
+        connect(w, &QWidget::customContextMenuRequested, this, [this, w, strKey](const QPoint& pt) { showSourceMenu(strKey, w->mapToGlobal(pt)); });
+    }
+    return pBox;   // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH 输入图卡的下拉：单张 = 能读的图逐项（现在读的那一项打勾），选一项走「连接自…」那条路；多张 = 推到下一拍开有序选择器
+void ToolWorkspace::showImageSourceMenu(const QString& strTabId, const QPoint& ptGlobal) {
+    const WsParamTab* pTab = paramTab(strTabId);   // 20261104 ZJH 这张卡
+    if (!pTab || pTab->eKind != WsTabKind::Image) return;   // 20261104 ZJH 卡没了 / 不是输入图：不弹
+    if (pTab->bMultiKey) {   // 20261104 ZJH 多张输入图：层序有语义，不一项项连
+        const QString strNodeAt = m_model.strNode;   // 20261104 ZJH 点击时显示的工具
+        QTimer::singleShot(0, this, [this, strTabId, strNodeAt] {   // 20261104 ZJH 推到这次点击处理之后（模态框的嵌套事件循环里这颗按钮可能被重建删掉）
+            if (m_model.bValid && m_model.strNode == strNodeAt) pickMultiImages(strTabId);   // 20261104 ZJH 那一拍之前没换工具才开
+        });
+        return;   // 20261104 ZJH 多张到此为止
+    }
+    QMenu menu(this);                                  // 20261104 ZJH 栈上建菜单
+    if (!fillImageSourceMenu(menu, strTabId)) return;  // 20261104 ZJH 摆不出：不弹
+    menu.exec(ptGlobal);                               // 20261104 ZJH 弹出
+}
+
+// 20261104 ZJH 输入图卡下拉的各项（弹出与用例看同一份）：上游能读的图，每项「工具 · 图」；此刻读的那一项打勾；一项都没有给一句灰项
+bool ToolWorkspace::fillImageSourceMenu(QMenu& menu, const QString& strTabId) {
+    const WsParamTab* pTab = paramTab(strTabId);   // 20261104 ZJH 这张卡
+    if (!pTab || pTab->eKind != WsTabKind::Image || pTab->bMultiKey || !m_model.bValid || !m_pRegistry || m_bAsmMode) return false;   // 20261104 ZJH 不是单张输入图 / 没有候选可算
+    const QString strNow = pTab->strValue.trimmed();   // 20261104 ZJH 此刻读的「工具.字段」
+    for (const FieldCand& c : sourcesOf(m_model, m_flow, *m_pRegistry, strTabId)) {   // 20261104 ZJH 同「连接自…」的候选（群组只给组外）
+        if (c.strField.isEmpty()) continue;   // 20261104 ZJH 整节点引用不是一张图
+        const QString strSrc = c.strNode, strField = c.strField;   // 20261104 ZJH 拷出给菜单项用
+        const QString strText = strSrc + QStringLiteral(" · ") + trToolField(c.strDisplay.isEmpty() ? c.strField : c.strDisplay);   // i18n: skip（拼名字）
+        QAction* pAct = menu.addAction(strText, this, [this, strTabId, strSrc, strField] { chooseSource(strTabId, strSrc, strField); });   // 20261104 ZJH 点了 = 连接自这一项
+        pAct->setCheckable(true);                                                   // 20261104 ZJH 能打勾
+        pAct->setChecked(strNow == strSrc + QLatin1Char('.') + strField);           // 20261104 ZJH 此刻读的那一项打勾
+    }
+    if (menu.isEmpty()) menu.addAction(tr("（上游没有能读的图）"))->setEnabled(false);   // 20261104 ZJH 一项都没有：灰项说明
+    return true;   // 20261104 ZJH 有菜单可弹
+}
+
+// 20261104 ZJH 用例看：输入图卡下拉里的各项
+QStringList ToolWorkspace::imageCardChoices(const QString& strTabId) {
+    QMenu menu;                                                    // 20261104 ZJH 不弹，只摆
+    if (!fillImageSourceMenu(menu, strTabId)) return QStringList();   // 20261104 ZJH 摆不出：空
+    QStringList lst;                                               // 20261104 ZJH 交回的字
+    for (QAction* pAct : menu.actions()) {
+        if (pAct->isEnabled() && !pAct->isSeparator()) lst << pAct->text();   // 20261104 ZJH 灰项说明不算
+    }
+    return lst;   // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH 用例看：输入图卡上写的此刻读哪张
+QString ToolWorkspace::imageCardText(const QString& strTabId) const {
+    const QString strName = QStringLiteral("param:") + strTabId;   // i18n: skip（对象名）
+    for (QWidget* w : m_pCardsHost->findChildren<QWidget*>(strName)) {   // 20261104 ZJH 同名的新旧两个都可能在
+        if (w->isHidden()) continue;   // 20261104 ZJH 旧的藏着等删
+        if (auto* pPick = w->findChild<QToolButton*>(QStringLiteral("wsImageSource"))) return pPick->accessibleName();   // 20261104 ZJH 全文
+    }
+    return QString();   // 20261104 ZJH 不是输入图卡
+}
+
+// 20261104 ZJH 图下一项读数：数值 = 大字（上次的值，没有「—」；没过标红）+ 名与单位；图像 = 能点的小签（点了预览条显示那张图）。右键同结果页签那一份 + 「加一项读数」
+QWidget* ToolWorkspace::makeReadout(const WsResultTab& r) {
+    const QString strId = r.tabId();   // 20261104 ZJH 标识（回调按它认）
+    const QString strName = r.strOwner.isEmpty() ? trToolField(r.strLabel) : r.strOwner + QLatin1Char('.') + trToolField(r.strLabel);   // 20261104 ZJH 名（群组写「成员.名」）
+    QWidget* pOut = nullptr;   // 20261104 ZJH 交回的部件
+    if (r.bImage) {            // 20261104 ZJH 图像类：小签
+        auto* pBtn = new QToolButton(m_pReadouts);
+        pBtn->setIcon(themedIcon(QString::fromLatin1(icons::kImage)));      // 20261104 ZJH 图像图标
+        pBtn->setIconSize(QSize(kTabIconSide, kTabIconSide));                // 20261104 ZJH 同页签图标大小
+        pBtn->setText(fontMetrics().elidedText(strName, Qt::ElideMiddle, 160));   // 20261104 ZJH 名
+        pBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);              // 20261104 ZJH 图标 + 字
+        pBtn->setToolTip(tr("点一下：预览条显示「%1」这张图").arg(strName));   // 20261104 ZJH 悬停说点了干什么
+        connect(pBtn, &QToolButton::clicked, this, [this, strId] { clickReadoutImage(strId); });   // 20261104 ZJH 与用例同一条路
+        pOut = pBtn;           // 20261104 ZJH 交回它
+    } else {                   // 20261104 ZJH 数值类：大字 + 名与单位
+        auto* pBox = new QFrame(m_pReadouts);
+        auto* pV = new QVBoxLayout(pBox);                 // 20261104 ZJH 竖排：大字在上、名在下（原型 .read）
+        pV->setContentsMargins(0, 0, 0, 0);               // 20261104 ZJH 不留边
+        pV->setSpacing(0);                                // 20261104 ZJH 不留缝
+        auto* pValue = new QLabel(wsReadoutText(r), pBox);   // 20261104 ZJH 大字：上次的值，没有「—」
+        pValue->setObjectName(QStringLiteral("wsReadValue"));   // 20261104 ZJH 样式表按名字着色（没过标红）
+        pValue->setProperty("ng", r.bNg);                 // 20261104 ZJH 没过
+        QFont f = Theme::fontFor(Theme::instance().tokens(), FontRole::Title);   // 20261104 ZJH 标题字号、加粗（原型 18px 粗）
+        pValue->setFont(f);                               // 20261104 ZJH 套上
+        pValue->setTextInteractionFlags(Qt::TextSelectableByMouse);   // 20261104 ZJH 能选中复制
+        pValue->setContextMenuPolicy(Qt::NoContextMenu);  // 20261104 ZJH 右键交给读数框（不出标签自己的复制菜单）
+        pV->addWidget(pValue);                            // 20261104 ZJH 大字
+        auto* pCapRow = new QWidget(pBox);                // 20261104 ZJH 名与单位一行（开放了的前面一个菱形）
+        auto* pCapL = new QHBoxLayout(pCapRow);           // 20261104 ZJH 横排
+        pCapL->setContentsMargins(0, 0, 0, 0);            // 20261104 ZJH 不留边
+        pCapL->setSpacing(uiTokens().nSpace1);            // 20261104 ZJH 4
+        if (!r.strExposed.isEmpty()) {                    // 20261104 ZJH 开放了：主色小菱形（同结果页签），悬停说开放名
+            QLabel* pMark = wsIconLabel(icons::kDiamond, IconTone::Accent, pCapRow);
+            pMark->setObjectName(QStringLiteral("wsExposeMark"));   // 20261104 ZJH 用例按名字找
+            pMark->setToolTip(tr("配方结果「%1」（在步骤条「输出」那一页改名、改位号）").arg(r.strExposed));   // 20261104 ZJH 同结果页签那一句
+            pCapL->addWidget(pMark);                      // 20261104 ZJH 放在名字前面
+        }
+        const QString strCap = r.strUnit.trimmed().isEmpty() ? strName : strName + QLatin1Char(' ') + r.strUnit.trimmed();   // 20261104 ZJH 「名 单位」（原型「边位置 px」）
+        auto* pCap = new QLabel(fontMetrics().elidedText(strCap, Qt::ElideMiddle, 180), pCapRow);   // 20261104 ZJH 长了中间省略
+        pCap->setObjectName(QStringLiteral("wsReadCaption"));   // 20261104 ZJH 样式表给次要色
+        pCap->setProperty("fullText", strCap);           // 20261104 ZJH 全文（用例读）
+        applyFontRole(pCap, FontRole::Caption);          // 20261104 ZJH 辅助字号
+        pCapL->addWidget(pCap);                          // 20261104 ZJH 名与单位
+        pCapL->addStretch(1);                            // 20261104 ZJH 靠左
+        pV->addWidget(pCapRow);                          // 20261104 ZJH 放在大字下面
+        pBox->setToolTip(strCap + QStringLiteral("\n") + tr("右键：连接至… / 设上下限… / 设为配方结果 / 加一项读数"));   // 20261104 ZJH 悬停说右键能做什么
+        pOut = pBox;           // 20261104 ZJH 交回它
+    }
+    pOut->setObjectName(QStringLiteral("readout:") + strId);   // i18n: skip（对象名）——不与端口条的「result:」同名（弧线落点认那一个）
+    pOut->setContextMenuPolicy(Qt::CustomContextMenu);          // 20261104 ZJH 接自定义右键菜单
+    connect(pOut, &QWidget::customContextMenuRequested, this, [this, pOut, strId](const QPoint& pt) {
+        QMenu menu(this);                                 // 20261104 ZJH 栈上建菜单
+        if (!fillReadoutMenu(menu, strId)) return;        // 20261104 ZJH 摆不出：不弹
+        menu.exec(pOut->mapToGlobal(pt));                 // 20261104 ZJH 在按下处弹出
+    });
+    return pOut;   // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH 读数的右键：结果页签那一份（连接至、断开、设上下限、开放、收起）+ 「加一项读数」（原结果「+」那一份候选）
+bool ToolWorkspace::fillReadoutMenu(QMenu& menu, const QString& strTabId) {
+    if (!fillTargetMenu(menu, strTabId, true)) return false;   // 20261104 ZJH 同结果页签（弹不出 = 不弹）
+    if (!m_model.bGroup) {                                     // 20261104 ZJH 群组不能加结果
+        if (!menu.isEmpty()) menu.addSeparator();              // 20261104 ZJH 与前面的项隔开
+        fillMoreResultsMenu(*menu.addMenu(tr("加一项读数")));   // 20261104 ZJH 子菜单
+    }
+    return true;   // 20261104 ZJH 有菜单可弹
+}
+
+// 20261104 ZJH 用例看：图下读数（按摆的顺序）
+QStringList ToolWorkspace::readoutFields() const {
+    QStringList lst;                                       // 20261104 ZJH 交回的标识
+    if (m_pReadouts->isHidden()) return lst;               // 20261104 ZJH 不露：空
+    for (int i = 0; i < m_pReadoutsL->count(); ++i) {      // 20261104 ZJH 逐项（clearRow 已把旧的摘出布局）
+        QWidget* w = m_pReadoutsL->itemAt(i)->widget();    // 20261104 ZJH 这一项
+        if (w && w->objectName().startsWith(QStringLiteral("readout:"))) lst << w->objectName().mid(8);   // i18n: skip（对象名前缀）——去掉「readout:」
+    }
+    return lst;   // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH 用例看：某一项读数上的字——数值「大字 | 名 单位」、图像「名」
+QString ToolWorkspace::readoutText(const QString& strTabId) const {
+    for (int i = 0; i < m_pReadoutsL->count(); ++i) {      // 20261104 ZJH 逐项
+        QWidget* w = m_pReadoutsL->itemAt(i)->widget();    // 20261104 ZJH 这一项
+        if (!w || w->objectName() != QStringLiteral("readout:") + strTabId) continue;   // 20261104 ZJH 不是它
+        if (auto* pBtn = qobject_cast<QToolButton*>(w)) return pBtn->text();             // 20261104 ZJH 图像小签：名
+        auto* pValue = w->findChild<QLabel*>(QStringLiteral("wsReadValue"));             // 20261104 ZJH 大字
+        auto* pCap = w->findChild<QLabel*>(QStringLiteral("wsReadCaption"));             // 20261104 ZJH 名与单位
+        return (pValue ? pValue->text() : QString()) + QStringLiteral(" | ") + (pCap ? pCap->property("fullText").toString() : QString());   // i18n: skip（用例拼接）
+    }
+    return QString();   // 20261104 ZJH 没有这一项
+}
+
+// 20261104 ZJH 用例看：某一项标红了没有
+bool ToolWorkspace::readoutNg(const QString& strTabId) const {
+    for (int i = 0; i < m_pReadoutsL->count(); ++i) {      // 20261104 ZJH 逐项
+        QWidget* w = m_pReadoutsL->itemAt(i)->widget();    // 20261104 ZJH 这一项
+        if (!w || w->objectName() != QStringLiteral("readout:") + strTabId) continue;   // 20261104 ZJH 不是它
+        auto* pValue = w->findChild<QLabel*>(QStringLiteral("wsReadValue"));             // 20261104 ZJH 大字
+        return pValue && pValue->property("ng").toBool();                                // 20261104 ZJH 标没标
+    }
+    return false;   // 20261104 ZJH 没有这一项
+}
+
+// 20261104 ZJH 用例口：点图像类读数小签——按成员 / 字段交编辑器（预览条显示那张图）
+bool ToolWorkspace::clickReadoutImage(const QString& strTabId) {
+    const WsResultTab* pRes = findResultTab(m_model, strTabId);   // 20261104 ZJH 这一项
+    if (!m_model.bValid || !pRes || !pRes->bImage) return false;   // 20261104 ZJH 没有 / 不是图像
+    emit resultImageRequested(ownerOrSelf(m_model, pRes->strOwner), pRes->strField);   // 20261104 ZJH 工具（群组里是成员）+ 字段
+    return true;   // 20261104 ZJH 发出去了
+}
+
+// 20261104 ZJH 按模型摆标题条上那一句：检测排法、选了工具才露；各段一个标签（标黄的段琥珀色），段间「 · 」；悬停全文 + 怎么改
+void ToolWorkspace::refreshInputLine() {
+    if (!m_pInputLine) return;   // 20261104 ZJH 构造之前不摆
+    const bool bShow = fieldLayout() && m_model.bValid;                                      // 20261104 ZJH 该不该露
+    m_vecInputSegs = bShow ? wsInputSegments(m_model) : QVector<WsInputSeg>();               // 20261104 ZJH 此刻的各段
+    // 20261104 ZJH 收掉旧标签（弹簧留着）：藏起、排着删
+    while (m_pInputLineL->count() > 1) {
+        QLayoutItem* pItem = m_pInputLineL->takeAt(0);   // 20261104 ZJH 从头摘
+        if (QWidget* w = pItem->widget()) {              // 20261104 ZJH 是标签
+            w->hide();                                   // 20261104 ZJH 先藏
+            w->deleteLater();                            // 20261104 ZJH 排着删（可能正在它外壳的按下处理里）
+        }
+        delete pItem;                                    // 20261104 ZJH 布局项当场删
+    }
+    int nAt = 0;   // 20261104 ZJH 插到第几项（弹簧前面）
+    for (int i = 0; i < m_vecInputSegs.size(); ++i) {   // 20261104 ZJH 逐段
+        if (i > 0) {   // 20261104 ZJH 段间分隔
+            auto* pSep = new QLabel(QStringLiteral(" · "), m_pInputLine);   // i18n: skip（分隔符）
+            pSep->setObjectName(QStringLiteral("wsInputSeg"));               // 20261104 ZJH 同段的次要色
+            pSep->setAttribute(Qt::WA_TransparentForMouseEvents);           // 20261104 ZJH 点它落到外壳
+            m_pInputLineL->insertWidget(nAt++, pSep);                        // 20261104 ZJH 插进去
+        }
+        auto* pSeg = new QLabel(m_vecInputSegs[i].strText, m_pInputLine);    // 20261104 ZJH 这一段
+        pSeg->setObjectName(QStringLiteral("wsInputSeg"));                   // 20261104 ZJH 样式表按名字着色
+        pSeg->setProperty("warn", m_vecInputSegs[i].bWarn);                 // 20261104 ZJH 标黄
+        pSeg->setAttribute(Qt::WA_TransparentForMouseEvents);               // 20261104 ZJH 点它落到外壳
+        m_pInputLineL->insertWidget(nAt++, pSeg);                            // 20261104 ZJH 插进去
+    }
+    const bool bAny = !m_vecInputSegs.isEmpty();   // 20261104 ZJH 有字
+    m_pInputLine->setToolTip(bAny ? wsInputLine(m_vecInputSegs) + QStringLiteral("\n") + tr("点一下：改连接（连接自… / 断开）") : QString());   // 20261104 ZJH 悬停全文 + 怎么改
+    m_pInputLine->setVisible(bShow && bAny);       // 20261104 ZJH 露 / 藏
+}
+
+// 20261104 ZJH 用例看：标题条上那一句
+QString ToolWorkspace::inputLineText() const { return m_pInputLine->isHidden() ? QString() : wsInputLine(m_vecInputSegs); }
+
+// 20261104 ZJH 用例看：有没有标黄的段
+bool ToolWorkspace::inputLineWarn() const {
+    if (m_pInputLine->isHidden()) return false;   // 20261104 ZJH 不露
+    for (const WsInputSeg& s : m_vecInputSegs) {
+        if (s.bWarn) return true;   // 20261104 ZJH 有一段标黄
+    }
+    return false;   // 20261104 ZJH 都不黄
+}
+
+// 20261104 ZJH 标题那一句点开的菜单：只有一个连接器 = 直接是它的「连接自… / 断开」；几个 = 每个一个子菜单（标题写参数名）。第一个工具那一句没有可改的
+bool ToolWorkspace::fillInputMenu(QMenu& menu) {
+    if (!fieldLayout() || !m_model.bValid || m_bAsmMode) return false;   // 20261104 ZJH 不露 / 装配：不弹
+    QStringList lstIds;   // 20261104 ZJH 有连接器的段
+    for (const WsInputSeg& s : m_vecInputSegs) {
+        if (!s.strTabId.isEmpty()) lstIds << s.strTabId;   // 20261104 ZJH 只要连接器那几段
+    }
+    if (lstIds.isEmpty()) return false;                     // 20261104 ZJH 没有可改的
+    if (lstIds.size() == 1) return fillSourceMenu(menu, lstIds.first());   // 20261104 ZJH 一个：直接摆它的
+    for (const QString& strId : lstIds) {                   // 20261104 ZJH 几个：每个一个子菜单
+        const WsParamTab* pTab = paramTab(strId);           // 20261104 ZJH 它的页签模型（取名字）
+        if (!pTab) continue;                                // 20261104 ZJH 不在（不会发生）
+        const QString strName = pTab->strOwner.isEmpty() ? trTool(pTab->strLabel) : pTab->strOwner + QLatin1Char('.') + trTool(pTab->strLabel);   // 20261104 ZJH 子菜单标题
+        QMenu* pSub = menu.addMenu(strName);                // 20261104 ZJH 子菜单
+        if (!fillSourceMenu(*pSub, strId)) pSub->setEnabled(false);   // 20261104 ZJH 摆不出：灰着
+    }
+    return !menu.isEmpty();   // 20261104 ZJH 有菜单可弹
+}
+
+// 20261104 ZJH 用例看：标题那一句点开的菜单各项（子菜单写标题；分隔线不算）
+QStringList ToolWorkspace::inputMenuTexts() {
+    QMenu menu;                                   // 20261104 ZJH 不弹，只摆
+    if (!fillInputMenu(menu)) return QStringList();   // 20261104 ZJH 弹不出：空
+    QStringList lst;                              // 20261104 ZJH 交回的字
+    for (QAction* pAct : menu.actions()) {
+        if (!pAct->isSeparator()) lst << pAct->text();   // 20261104 ZJH 分隔线不算
+    }
+    return lst;   // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH 用例看：某张卡右键菜单各项（输入图卡 = 连接菜单 + 加到卡片上；别的卡 = 可编辑页签菜单）
+QStringList ToolWorkspace::cardMenuTexts(const QString& strTabId) {
+    const WsParamTab* pTab = paramTab(strTabId);   // 20261104 ZJH 这张卡
+    if (!pTab) return QStringList();               // 20261104 ZJH 没有
+    QMenu menu;                                    // 20261104 ZJH 不弹，只摆
+    bool bOk = false;                              // 20261104 ZJH 摆没摆出
+    if (pTab->eKind == WsTabKind::Image || pTab->eKind == WsTabKind::Ref) {   // 20261104 ZJH 连接器卡：同 showSourceMenu
+        bOk = fillSourceMenu(menu, strTabId);      // 20261104 ZJH 连接菜单
+        if (bOk && fieldLayout() && !m_model.bGroup) {   // 20261104 ZJH 检测排法另加「加到卡片上」
+            menu.addSeparator();                         // 20261104 ZJH 隔开
+            fillMoreParamsMenu(*menu.addMenu(tr("加到卡片上")));   // 20261104 ZJH 子菜单
+        }
+    } else {
+        bOk = fillNumberMenu(menu, strTabId);      // 20261104 ZJH 可编辑卡：同 showNumberMenu
+    }
+    if (!bOk) return QStringList();                // 20261104 ZJH 摆不出：空
+    QStringList lst;                               // 20261104 ZJH 交回的字
+    for (QAction* pAct : menu.actions()) {
+        if (!pAct->isSeparator()) lst << pAct->text();   // 20261104 ZJH 分隔线不算
+    }
+    return lst;   // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH 用例看：「加到卡片上」子菜单各项（档名小节、灰项说明不算）
+QStringList ToolWorkspace::addCardMenuTexts() {
+    QMenu menu;                    // 20261104 ZJH 不弹，只摆
+    fillMoreParamsMenu(menu);      // 20261104 ZJH 同子菜单那一份
+    QStringList lst;               // 20261104 ZJH 交回的字
+    for (QAction* pAct : menu.actions()) {
+        if (!pAct->isSeparator() && pAct->isEnabled()) lst << pAct->text();   // 20261104 ZJH addSection 是分隔类的项；灰项说明不算
+    }
+    return lst;   // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH 用例看：某一项读数右键菜单各项（子菜单写标题；分隔线不算）
+QStringList ToolWorkspace::readoutMenuTexts(const QString& strTabId) {
+    QMenu menu;                                        // 20261104 ZJH 不弹，只摆
+    if (!fillReadoutMenu(menu, strTabId)) return QStringList();   // 20261104 ZJH 弹不出：空
+    QStringList lst;                                   // 20261104 ZJH 交回的字
+    for (QAction* pAct : menu.actions()) {
+        if (!pAct->isSeparator()) lst << pAct->text();   // 20261104 ZJH 分隔线不算
+    }
+    return lst;   // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH 用例看：「加一项读数」子菜单各项（灰项说明不算）
+QStringList ToolWorkspace::addReadoutMenuTexts() {
+    QMenu menu;                    // 20261104 ZJH 不弹，只摆
+    fillMoreResultsMenu(menu);     // 20261104 ZJH 同子菜单那一份
+    QStringList lst;               // 20261104 ZJH 交回的字
+    for (QAction* pAct : menu.actions()) {
+        if (!pAct->isSeparator() && pAct->isEnabled()) lst << pAct->text();   // 20261104 ZJH 灰项说明不算
+    }
+    return lst;   // 20261104 ZJH 交回
 }
 
 }  // namespace quartz::ui

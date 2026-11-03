@@ -79,6 +79,7 @@ bool hasCard(const QVector<WsCard>& vec, const QString& strNode, const QString& 
 }  // namespace
 
 TEST_CASE("Q2b-T5 工作区参数页签：输入图在前、常用数值至多三个（现场档、露着的整数 / 小数）、「+」加的排在后面并从候选里去掉") {
+    // 20261104 ZJH P2b：这里钉的是旧样子（WsLayout::Classic 缺省：装配节点工作区、独立编辑器）——检测排法（现场档全上卡）见文件末尾 P2b 那几例
     const Flow f = demo();
     const WsModel m = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue);
     REQUIRE(m.bValid);
@@ -376,6 +377,7 @@ const WsMoreItem* moreOf(const WsModel& m, const QString& strKey) {
 }  // namespace
 
 TEST_CASE("Q17-P1 workspace tabs: every editable kind becomes a tab, the first three editable field-tier params show by default, regions go to the training area, the + list is grouped by tier with labels and values") {
+    // 20261104 ZJH P2b：旧样子（WsLayout::Classic 缺省）的封顶三个与「+」分组；检测排法的同一个工具见「P2b field layout」那一例
     // 20261021 ZJH 颜色识别：现场档 roi(区域) cells(整数) cellAxis(下拉) teachName(文字) minScore minRatio(小数) showName(开关)；
     //   判定档 expect(文字)；专家档 classes(文字) noiseAug(小数) imageFrom(输入图，走连接器)
     Flow f;
@@ -1042,4 +1044,241 @@ TEST_CASE("P2a calibration hint rule: a selected tool with pixel results on an u
     CHECK_FALSE(wsCalibHintDue(WsModel{}, false, false));    // 20261104 ZJH 没选工具：不露
     const WsModel mJudge = buildWorkspace(f, reg(), QStringLiteral("判定"), {}, {}, lastValue);   // 20261104 ZJH 判定：没有像素结果
     CHECK_FALSE(wsCalibHintDue(mJudge, false, false));
+}
+
+// ============================================================================
+// 20261104 ZJH P2b（设计 2026-11-03-quartz-field-layout-design §4 P2）：检测排法的工具页——现场档全上卡、判定 / 专家不上卡、依赖链、
+// 老方案「+」加过的照样上卡、输入连接那一句的拼法、图下读数
+// ============================================================================
+namespace {
+// 20261104 ZJH 规格缺省补齐后的参数（依赖链按有效值判，同 buildWorkspace）
+abi::ParamSet p2bFilled(const FlowNode& node, const QVector<abi::ParamSpec>& vecSpecs) {
+    abi::ParamSet filled = node.params;   // 20261104 ZJH 先拷节点上写过的
+    for (const abi::ParamSpec& s : vecSpecs) {
+        if (!filled.contains(s.strKey)) filled.set(s.strKey, s.varDefault);   // 20261104 ZJH 没写的取缺省
+    }
+    return filled;   // 20261104 ZJH 交回
+}
+// 20261104 ZJH 卡片的键（连接器不算：检测排法里它们收进标题那一句 / 输入图卡），按模型顺序
+QStringList p2bCardKeys(const WsModel& m) {
+    QStringList lst;   // 20261104 ZJH 交回的键
+    for (const WsParamTab& t : m.vecParams) {
+        if (t.eKind != WsTabKind::Image && t.eKind != WsTabKind::Ref) lst << t.strKey;   // 20261104 ZJH 不是连接器
+    }
+    return lst;   // 20261104 ZJH 交回
+}
+// 20261104 ZJH 期望的卡片：现场档、依赖链此刻满足、不是连接器——可编辑的按规格顺序在前，区域 / 按钮（训练）在后（同 buildWorkspace 的摆法）
+QStringList p2bWantField(const FlowNode& node, const WsModel& m) {
+    const QVector<abi::ParamSpec> vecSpecs = reg().paramSpecs(node.strType);   // 20261104 ZJH 规格
+    const abi::ParamSet filled = p2bFilled(node, vecSpecs);                    // 20261104 ZJH 有效值
+    QSet<QString> setConn;                                                      // 20261104 ZJH 连接器的键
+    for (const WsParamTab& t : m.vecParams) {
+        if (t.eKind == WsTabKind::Image || t.eKind == WsTabKind::Ref) setConn.insert(t.strKey);   // 20261104 ZJH 模型里的连接器
+    }
+    QStringList lstEdit, lstTrain;   // 20261104 ZJH 可编辑的、训练区的
+    for (const abi::ParamSpec& s : vecSpecs) {
+        if (s.tier != abi::ParamTier::Field || setConn.contains(s.strKey) || !wsParamVisible(s, vecSpecs, filled)) continue;   // 20261104 ZJH 不是现场档 / 连接器 / 此刻藏着
+        (s.type == abi::ParamType::Roi || s.type == abi::ParamType::Button ? lstTrain : lstEdit) << s.strKey;   // 20261104 ZJH 分两类
+    }
+    return lstEdit + lstTrain;   // 20261104 ZJH 可编辑在前、训练在后
+}
+}  // namespace
+
+TEST_CASE("P2b field layout: every shown field-tier param is a card (not capped at three), judge / expert / display stay off the cards and only in the add list, hidden never; the classic layout still caps at three") {
+    // 20261104 ZJH 颜色识别：现场档 roi(区域) cells cellAxis teachName minScore minRatio showName——多于三个
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("颜色"), QStringLiteral("ColorRecognize"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("颜色"));
+    const WsModel mF = buildWorkspace(f, reg(), QStringLiteral("颜色"), {}, {}, lastValue, WsLayout::Field);   // 20261104 ZJH 检测排法
+    const WsModel mC = buildWorkspace(f, reg(), QStringLiteral("颜色"), {}, {}, lastValue);                    // 20261104 ZJH 旧样子（缺省）
+    REQUIRE(mF.bValid);
+    const QStringList lstWant = p2bWantField(f.nodes[1], mF);   // 20261104 ZJH 期望的卡片
+    INFO("cards = " << p2bCardKeys(mF).join(QLatin1Char(',')).toStdString() << " want = " << lstWant.join(QLatin1Char(',')).toStdString());
+    CHECK(p2bCardKeys(mF) == lstWant);                // 20261104 ZJH 现场档全上卡，顺序同规格（训练区的在后）
+    CHECK(lstWant.size() > kWsBasicParams + 1);       // 20261104 ZJH 多于三个可编辑 + 一个区域：不封顶
+    const QVector<abi::ParamSpec> vecSpecs = reg().paramSpecs(QStringLiteral("ColorRecognize"));   // 20261104 ZJH 规格
+    for (const WsParamTab& t : mF.vecParams) {        // 20261104 ZJH 逐张卡
+        if (t.eKind == WsTabKind::Image || t.eKind == WsTabKind::Ref) continue;   // 20261104 ZJH 连接器不算
+        const abi::ParamSpec* p = specOf(vecSpecs, t.strKey);   // 20261104 ZJH 它的规格
+        REQUIRE(p != nullptr);
+        CHECK(p->tier == abi::ParamTier::Field);      // 20261104 ZJH 只有现场档（判定 / 专家 / 显示 / 隐藏都不上卡）
+        CHECK_FALSE(t.bExtra);                        // 20261104 ZJH 缺省露的（不能收起）
+    }
+    // 20261104 ZJH 候选里只剩判定 / 专家 / 显示（卡片右键「加到卡片上」用），现场档一个不剩
+    REQUIRE(moreOf(mF, QStringLiteral("expect")) != nullptr);
+    CHECK(moreOf(mF, QStringLiteral("expect"))->strTier == QStringLiteral("判定"));
+    REQUIRE(moreOf(mF, QStringLiteral("noiseAug")) != nullptr);
+    CHECK(moreOf(mF, QStringLiteral("noiseAug"))->strTier == QStringLiteral("专家"));
+    for (const WsMoreItem& it : mF.vecMoreParams) CHECK(it.strTier != QStringLiteral("现场"));
+    CHECK(mF.lstMoreParams.size() == mF.vecMoreParams.size());
+    // 20261104 ZJH 旧样子照旧：可编辑的缺省露三个，第四个（minScore）在「+」里
+    int nClassic = 0;   // 20261104 ZJH 旧样子缺省露的可编辑页签数
+    for (const WsParamTab& t : mC.vecParams) nClassic += (!t.bExtra && !t.bTraining && t.eKind != WsTabKind::Image && t.eKind != WsTabKind::Ref) ? 1 : 0;
+    CHECK(nClassic == kWsBasicParams);
+    CHECK(tabOf(mC, QStringLiteral("minScore")) == nullptr);
+    REQUIRE(moreOf(mC, QStringLiteral("minScore")) != nullptr);
+    CHECK(moreOf(mC, QStringLiteral("minScore"))->strTier == QStringLiteral("现场"));
+}
+
+TEST_CASE("P2b field layout: cards follow the dependency chain, changing an upstream value shows / hides cards at once; regions are cards too") {
+    // 20261104 ZJH 卡尺：平滑 σ / 边幅值阈值只在阈值档、信噪比门槛只在自动档；取对只在边对、取边只在单边
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("卡尺"));
+    f.nodes[1].params.set(QStringLiteral("method"), QStringLiteral("threshold"));
+    f.nodes[1].params.set(QStringLiteral("mode"), QStringLiteral("pairs"));
+    const WsModel m1 = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue, WsLayout::Field);
+    CHECK(p2bCardKeys(m1) == p2bWantField(f.nodes[1], m1));
+    CHECK(tabOf(m1, QStringLiteral("sigma")) != nullptr);
+    CHECK(tabOf(m1, QStringLiteral("threshold")) != nullptr);
+    CHECK(tabOf(m1, QStringLiteral("pairSelect")) != nullptr);
+    CHECK(tabOf(m1, QStringLiteral("edgeSelect")) == nullptr);
+    CHECK(tabOf(m1, QStringLiteral("minSnr")) == nullptr);
+    REQUIRE(tabOf(m1, QStringLiteral("measureRoi")) != nullptr);   // 20261104 ZJH 量测矩形（区域）也是一张卡
+    CHECK(tabOf(m1, QStringLiteral("measureRoi"))->bTraining);
+    // 20261104 ZJH 改上游：单边找位 + 自动档——取边、信噪比门槛露；取对、σ、阈值藏
+    f.nodes[1].params.set(QStringLiteral("mode"), QStringLiteral("pos"));
+    f.nodes[1].params.set(QStringLiteral("method"), QStringLiteral("auto"));
+    const WsModel m2 = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue, WsLayout::Field);
+    CHECK(p2bCardKeys(m2) == p2bWantField(f.nodes[1], m2));
+    CHECK(tabOf(m2, QStringLiteral("edgeSelect")) != nullptr);
+    CHECK(tabOf(m2, QStringLiteral("minSnr")) != nullptr);
+    CHECK(tabOf(m2, QStringLiteral("pairSelect")) == nullptr);
+    CHECK(tabOf(m2, QStringLiteral("sigma")) == nullptr);
+    CHECK(tabOf(m2, QStringLiteral("threshold")) == nullptr);
+    // 20261104 ZJH 判定档（量测值上下限）不上卡，在候选里
+    CHECK(tabOf(m2, QStringLiteral("max")) == nullptr);
+    CHECK(moreOf(m2, QStringLiteral("max")) != nullptr);
+}
+
+TEST_CASE("P2b field layout: an old solution's + tabs stored on the node are still cards / readouts, exposed ones are shown, session-added ones too") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("颜色"), QStringLiteral("ColorRecognize"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("颜色"));
+    Flow fPlain = f;   // 20261104 ZJH 节点上什么都没存的一份（下面试会话里刚加的）
+    writeNodeWsTabs(f.nodes[1], {QStringLiteral("expect")}, {QStringLiteral("ok")});   // 20261104 ZJH 老方案用「+」加过判定档参数与一个结果
+    ExposeItem it;   // 20261104 ZJH 再开放一个专家档参数（开放了的一律露）
+    it.eKind = ExposeKind::Param;
+    it.strRef = QStringLiteral("classes");
+    it.strName = QStringLiteral("类别表");
+    it.eType = ExposeType::String;
+    writeNodeExposes(f.nodes[1], {it});
+    const WsModel m = buildWorkspace(f, reg(), QStringLiteral("颜色"), {}, {}, lastValue, WsLayout::Field);
+    const WsParamTab* pExpect = tabOf(m, QStringLiteral("expect"));   // 20261104 ZJH 判定档：老方案加过
+    const WsParamTab* pClasses = tabOf(m, QStringLiteral("classes")); // 20261104 ZJH 专家档：开放了
+    REQUIRE(pExpect != nullptr);
+    REQUIRE(pClasses != nullptr);
+    CHECK(pExpect->bExtra);   // 20261104 ZJH 「+」加的那一类：能收起
+    CHECK(pClasses->strExposed == QStringLiteral("类别表"));
+    CHECK(moreOf(m, QStringLiteral("expect")) == nullptr);   // 20261104 ZJH 露着的不再在候选里
+    bool bOk = false;   // 20261104 ZJH 结果「ok」照样上读数、带 bExtra
+    for (const WsResultTab& r : m.vecResults) bOk = bOk || (r.strField == QStringLiteral("ok") && r.bExtra);
+    CHECK(bOk);
+    CHECK_FALSE(m.lstMoreResults.contains(QStringLiteral("ok")));
+    // 20261104 ZJH 会话里刚加的（卡片右键「加到卡片上」走同一份 lstExtra）也上卡
+    const WsModel m2 = buildWorkspace(fPlain, reg(), QStringLiteral("颜色"), {QStringLiteral("noiseAug")}, {}, lastValue, WsLayout::Field);
+    REQUIRE(tabOf(m2, QStringLiteral("noiseAug")) != nullptr);
+    CHECK(tabOf(m2, QStringLiteral("noiseAug"))->bExtra);
+    CHECK(moreOf(m2, QStringLiteral("noiseAug")) == nullptr);
+}
+
+TEST_CASE("P2b input line: one connector says 接在「X」后面, several say one part each with the parameter name, missing / unresolvable connections are yellow and said, optional ones just 没连; no connector = the cards' tools or 工位的第一个工具") {
+    // 20261104 ZJH ① 真流程：卡尺读图像源的图——只有一个连接器，不写参数名
+    const Flow f = demo();
+    const WsModel mCal = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue, WsLayout::Field);
+    const QVector<WsInputSeg> vecCal = wsInputSegments(mCal);
+    REQUIRE(vecCal.size() == 1);
+    CHECK(vecCal[0].strText == QStringLiteral("← 接在「图像源」后面"));
+    CHECK(vecCal[0].strTabId == QStringLiteral("imageFrom"));
+    CHECK_FALSE(vecCal[0].bWarn);
+    CHECK(wsInputLine(vecCal) == QStringLiteral("← 接在「图像源」后面"));
+    // 20261104 ZJH ② 判定：点名读卡尺与斑点、规则 1 左读卡尺——一个连接器一段、带参数名；点名那一段两个工具都写
+    const WsModel mJudge = buildWorkspace(f, reg(), QStringLiteral("判定"), {}, {}, lastValue, WsLayout::Field);
+    const QVector<WsInputSeg> vecJudge = wsInputSegments(mJudge);
+    int nConn = 0;   // 20261104 ZJH 判定的连接器个数
+    for (const WsParamTab& t : mJudge.vecParams) nConn += (t.eKind == WsTabKind::Image || t.eKind == WsTabKind::Ref) ? 1 : 0;
+    REQUIRE(nConn >= 2);
+    CHECK(vecJudge.size() == nConn);
+    REQUIRE_FALSE(vecJudge.isEmpty());
+    CHECK(vecJudge[0].strText.startsWith(QStringLiteral("← ")));
+    bool bNames = false;   // 20261104 ZJH 点名那一段
+    for (const WsInputSeg& s : vecJudge) {
+        if (s.strTabId == QStringLiteral("useNodes")) bNames = s.strText.contains(QStringLiteral("接在「卡尺」「斑点」后面")) && !s.bWarn;
+    }
+    CHECK(bNames);
+    CHECK(wsInputLine(vecJudge).contains(QStringLiteral(" · ")));
+    // 20261104 ZJH ③ 手搭的模型：必填没连（标黄、说必填）、连不上（标黄、点名连的谁）、可不连的没连（不标黄、只说没连）
+    WsModel mk2;
+    mk2.bValid = true;
+    mk2.strNode = QStringLiteral("T");
+    WsParamTab tImg;                                   // 20261104 ZJH 输入图：必填没连
+    tImg.strKey = QStringLiteral("imageFrom");
+    tImg.strLabel = QStringLiteral("输入图键");
+    tImg.eKind = WsTabKind::Image;
+    tImg.format = NodeRefFormat::FieldRefList;
+    tImg.bUnset = true;
+    WsParamTab tRef;                                   // 20261104 ZJH 引用：连的工具不在了
+    tRef.strKey = QStringLiteral("nodeA");
+    tRef.strLabel = QStringLiteral("工具 A");
+    tRef.eKind = WsTabKind::Ref;
+    tRef.format = NodeRefFormat::BareName;
+    tRef.strValue = QStringLiteral("没了的工具");
+    tRef.bUnset = true;
+    WsParamTab tOpt;                                   // 20261104 ZJH 引用：可不连、没连
+    tOpt.strKey = QStringLiteral("nodeB");
+    tOpt.strLabel = QStringLiteral("工具 B");
+    tOpt.eKind = WsTabKind::Ref;
+    tOpt.format = NodeRefFormat::BareName;
+    mk2.vecParams << tImg << tRef << tOpt;
+    const QVector<WsInputSeg> vecMk = wsInputSegments(mk2);
+    REQUIRE(vecMk.size() == 3);
+    CHECK(vecMk[0].strText == QStringLiteral("← 输入图键：必填，还没连"));
+    CHECK(vecMk[0].bWarn);
+    CHECK(vecMk[1].strText == QStringLiteral("工具 A：「没了的工具」连不上"));
+    CHECK(vecMk[1].bWarn);
+    CHECK(vecMk[2].strText == QStringLiteral("工具 B：没连"));
+    CHECK_FALSE(vecMk[2].bWarn);
+    // 20261104 ZJH ④ 只有一个连接器、必填没连：不写参数名
+    WsModel mk3 = mk2;
+    mk3.vecParams = {tImg};
+    REQUIRE(wsInputSegments(mk3).size() == 1);
+    CHECK(wsInputSegments(mk3)[0].strText == QStringLiteral("← 必填，还没连"));
+    CHECK(wsInputSegments(mk3)[0].bWarn);
+    // 20261104 ZJH ⑤ 没有连接器：第一个工具说「工位的第一个工具」；有输入触发卡片的说接在它后面
+    const WsModel mSrc = buildWorkspace(f, reg(), QStringLiteral("图像源"), {}, {}, lastValue, WsLayout::Field);
+    REQUIRE(wsInputSegments(mSrc).size() == 1);
+    CHECK(wsInputSegments(mSrc)[0].strText == QStringLiteral("工位的第一个工具"));
+    CHECK(wsInputSegments(mSrc)[0].strTabId.isEmpty());
+    WsModel mk4;
+    mk4.bValid = true;
+    mk4.strNode = QStringLiteral("T");
+    mk4.vecTrigIn << WsCard{QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"), QStringLiteral("触发"), QString(), ToolEdgeKind::Trigger};
+    REQUIRE(wsInputSegments(mk4).size() == 1);
+    CHECK(wsInputSegments(mk4)[0].strText == QStringLiteral("← 接在「形状匹配」后面"));
+    // 20261104 ZJH ⑥ 没选工具：一段都没有
+    CHECK(wsInputSegments(WsModel{}).isEmpty());
+}
+
+TEST_CASE("P2b readouts: the first four results with their units, — when there is no value, failed check items mark exactly their field red, images never") {
+    const Flow f = demo();
+    WsModel m = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue, WsLayout::Field);
+    REQUIRE(m.bValid);
+    REQUIRE(m.vecResults.size() >= 2);
+    CHECK(m.vecResults.size() <= kWsBasicResults);    // 20261104 ZJH 前四项（其余在「全部结果」页）
+    CHECK(m.vecResults[0].strField == QStringLiteral("value"));
+    CHECK(m.vecResults[0].strUnit == QStringLiteral("px"));     // 20261104 ZJH 读数带单位
+    CHECK(wsReadoutText(m.vecResults[0]) == QStringLiteral("12.03"));
+    CHECK(m.vecResults[1].strValue.isEmpty());                  // 20261104 ZJH 第二项没有上次的值
+    CHECK(wsReadoutText(m.vecResults[1]) == QStringLiteral("—"));   // 20261104 ZJH 没有 = 「—」
+    // 20261104 ZJH 检查项：卡尺.value 没过 → 只有它标红；别的工具的不算
+    markWsResultNg(m, {QStringLiteral("卡尺.value"), QStringLiteral("斑点.count")});
+    for (const WsResultTab& r : m.vecResults) CHECK(r.bNg == (r.strField == QStringLiteral("value")));
+    markWsResultNg(m, {});   // 20261104 ZJH 这一轮都过了：清掉
+    for (const WsResultTab& r : m.vecResults) CHECK_FALSE(r.bNg);
+    // 20261104 ZJH 图像结果不标红（没有上下限）
+    WsModel mSrc = buildWorkspace(f, reg(), QStringLiteral("图像源"), {}, {}, lastValue, WsLayout::Field);
+    REQUIRE_FALSE(mSrc.vecResults.isEmpty());
+    markWsResultNg(mSrc, {QStringLiteral("图像源.image")});
+    CHECK(mSrc.vecResults[0].bImage);
+    CHECK_FALSE(mSrc.vecResults[0].bNg);
 }

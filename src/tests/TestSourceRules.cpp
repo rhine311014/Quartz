@@ -950,6 +950,7 @@ TEST_CASE("P3-h resident explanation labels are budgeted") {
         {QStringLiteral("运行画面/RecipeManagerPage.cpp"), {2, "当前在跑哪一份、操作结果行"}},
         {QStringLiteral("运行画面/RecipePushPanel.cpp"), {2, "表头、写入结果"}},
         {QStringLiteral("运行画面/RunWindow.cpp"), {1, "调机态占位提示（按页换）"}},
+        {QStringLiteral("运行画面/SetupSideColumn.cpp"), {1, "20261104 ZJH P2b：步骤页开着时整页右栏上块那一句（随步骤页换：判定页说上下限在哪改、输出 / 运行页说没有工具参数；右栏只有两列宽，要折行）"}},
     };
     // 20261028 ZJH 一处 setWordWrap(true)：只认代码里的调用（注释、字符串里的不算；setWordWrap(false) / 传变量的不算）
     static const QRegularExpression s_reWrap(QStringLiteral("\\bsetWordWrap\\s*\\(\\s*true\\s*\\)"));

@@ -6116,6 +6116,94 @@ int scenarioEditorStationList(const QString& strRoot) {   // 20261102 ZJH 名字
     return g_nFails == 0 ? 0 : 1;   // 20261102 ZJH 子进程按它退出（expect 只计数）
 }
 
+// 20261104 ZJH P2b 场景 fieldws（设计 2026-11-03-quartz-field-layout-design §4 P2）：工作区的检测排法开关——独立编辑器缺省旧样子（「+」、页签行、连接器页签）；
+// 开了：编辑器按新出法重出模型（卡片 = 输入图卡 + 现场档全部，名字在上）、「+」藏、标题条一句、图下读数（没过标红）；「列表 / 画布」管连接部件；关了回旧样子；装配模式压过它
+int scenarioFieldWs(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261104 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261104 ZJH 真编辑器
+    ToolWorkspace* pWs = pEd->toolWorkspace();       // 20261104 ZJH 被测
+    expect(pWs != nullptr, "editor owns a workspace");
+    if (!pWs) return 1;
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));   // 20261104 ZJH 选卡尺
+    pump(50);
+    // 20261104 ZJH ① 独立编辑器缺省旧样子：「+」露、没有卡片行 / 读数 / 标题那一句；输入图是连接器页签；缺省露的可编辑页签至多三个
+    int nEdit = 0;   // 20261104 ZJH 缺省露的可编辑页签数
+    for (const WsParamTab& t : pWs->model().vecParams) nEdit += (!t.bExtra && !t.bTraining && t.eKind != WsTabKind::Image && t.eKind != WsTabKind::Ref) ? 1 : 0;
+    expect(!pWs->fieldLayout() && pWs->addButtonsShown() && pWs->cardKeys().isEmpty() && pWs->readoutFields().isEmpty() && pWs->inputLineText().isEmpty(),
+           "standalone editor: the classic workspace");
+    expect(pWs->paramTabKeys().contains(QStringLiteral("imageFrom")) && nEdit <= kWsBasicParams, "classic: the input image tab and at most three value tabs",
+           pWs->paramTabKeys().join(QLatin1Char(',')));
+    // 20261104 ZJH ② 开检测排法：发 fieldLayoutChanged，编辑器按新出法重出模型——卡片行 = 输入图卡 + 现场档此刻露着的全部（多于三个）
+    QSignalSpy spyLayout(pWs, &ToolWorkspace::fieldLayoutChanged);   // 20261104 ZJH 排法变了的信号
+    pWs->setFieldLayout(true);
+    pump(50);
+    expect(spyLayout.count() == 1 && pWs->fieldLayout(), "turning the inspection layout on says so once", QString::number(spyLayout.count()));
+    const QStringList lstCards = pWs->cardKeys();   // 20261104 ZJH 卡片行
+    QStringList lstWant;                            // 20261104 ZJH 期望：模型里不是连接器的（现场档）
+    for (const WsParamTab& t : pWs->model().vecParams) {
+        if (t.eKind != WsTabKind::Image && t.eKind != WsTabKind::Ref) lstWant << t.strKey;   // 20261104 ZJH 卡片
+    }
+    std::printf("info fieldws cards=%s\n", qPrintable(lstCards.join(QLatin1Char(','))));
+    expect(lstCards.value(0) == QStringLiteral("imageFrom") && lstCards.mid(1) == lstWant && lstWant.size() > kWsBasicParams + 1,
+           "cards: the input image card, then every shown field-tier param", lstCards.join(QLatin1Char(',')));
+    for (const char* sz : {"min", "max", "interpolation"}) {   // 20261104 ZJH 判定 / 专家档不上卡（在整页右栏）
+        expect(!lstCards.contains(QString::fromLatin1(sz)), "judge / expert params are not cards", QString::fromLatin1(sz));
+    }
+    expect(!pWs->addButtonsShown(), "the + buttons are gone");
+    expect(pWs->inputLineText() == QStringLiteral("← 接在「图像源」后面") && !pWs->inputLineWarn(), "the title line says where the input comes from", pWs->inputLineText());
+    expect(pWs->imageCardText(QStringLiteral("imageFrom")).startsWith(QStringLiteral("图像源")) && !pWs->imageCardChoices(QStringLiteral("imageFrom")).isEmpty(),
+           "the input image card shows its source and lists the readable images", pWs->imageCardText(QStringLiteral("imageFrom")));
+    expect(pWs->readoutFields() == pWs->resultTabFields() && pWs->readoutFields().contains(QStringLiteral("value")), "readouts under the image",
+           pWs->readoutFields().join(QLatin1Char(',')));
+    expect(pWs->readoutText(QStringLiteral("value")).contains(QStringLiteral("px")), "a readout shows its unit", pWs->readoutText(QStringLiteral("value")));
+    // 20261104 ZJH ③ 卡片名字在上、控件在下（原型 .card）
+    QWidget* pCard = nullptr;   // 20261104 ZJH 「量测模式」那张卡（露着的那一个）
+    for (QWidget* w : pWs->findChildren<QWidget*>(QStringLiteral("param:mode"))) {
+        if (!w->isHidden()) pCard = w;
+    }
+    QWidget* pBody = pCard ? pCard->findChild<QWidget*>(QStringLiteral("wsTabBody")) : nullptr;   // 20261104 ZJH 卡片本体
+    QLabel* pName = nullptr;    // 20261104 ZJH 名字标签（写着「量测模式」的那一个）
+    if (pCard) {
+        for (QLabel* l : pCard->findChildren<QLabel*>()) {
+            if (l->text().contains(QStringLiteral("量测模式"))) pName = l;
+        }
+    }
+    pRig->pEditor->workspaceWidget()->resize(1100, 700);   // 20261104 ZJH 给个尺寸让布局摆一遍（独立编辑器不上屏）
+    pWs->show();
+    pump(50);
+    expect(pBody && pName && pName->mapTo(pCard, QPoint(0, 0)).y() < pBody->mapTo(pCard, QPoint(0, 0)).y(), "a card has its name on top");
+    // 20261104 ZJH ④ 没过标红：按检查项打的（宿主 refreshWorkspace 走同一个 markWsResultNg）
+    WsModel mNg = pWs->model();                                     // 20261104 ZJH 此刻的模型
+    markWsResultNg(mNg, {QStringLiteral("卡尺.value")});             // 20261104 ZJH 量测值没过
+    pWs->setModel(mNg, pRig->live(), &pRig->registry);              // 20261104 ZJH 交工作区
+    expect(pWs->readoutNg(QStringLiteral("value")), "a failed readout is red");
+    bool bOthersOk = true;   // 20261104 ZJH 别的读数不红
+    for (const QString& strF : pWs->readoutFields()) {
+        if (strF != QStringLiteral("value") && pWs->readoutNg(strF)) bOthersOk = false;
+    }
+    expect(bOthersOk, "only the failed readout is red");
+    // 20261104 ZJH ⑤ 「列表 / 画布」：独立编辑器的工具流程没有清单 = 画布，连接部件露；宿主说「列表」就藏、「画布」又露
+    expect(pWs->canvasMode() && pWs->wiringShown(), "no list: canvas, wiring shown");
+    pWs->setCanvasMode(false);
+    expect(!pWs->wiringShown(), "list view hides the wiring");
+    pWs->setCanvasMode(true);
+    expect(pWs->wiringShown(), "canvas view shows it again");
+    // 20261104 ZJH ⑥ 装配模式压过检测排法：回旧样子、发一次信号；出了装配模式又按检测排法
+    spyLayout.clear();
+    pWs->setAssemblyMode(true);
+    expect(!pWs->fieldLayout() && pWs->addButtonsShown() && pWs->cardKeys().isEmpty() && spyLayout.count() == 1, "assembly mode keeps the old look");
+    pWs->setAssemblyMode(false);
+    expect(pWs->fieldLayout() && !pWs->addButtonsShown() && spyLayout.count() == 2, "out of assembly mode: inspection layout again");
+    // 20261104 ZJH ⑦ 关掉：回旧样子（「+」露、页签行、卡片行空）
+    pWs->setFieldLayout(false);
+    pump(50);
+    expect(!pWs->fieldLayout() && pWs->addButtonsShown() && pWs->cardKeys().isEmpty() && pWs->readoutFields().isEmpty() && pWs->paramTabKeys().contains(QStringLiteral("imageFrom")),
+           "turning it off brings the classic workspace back");
+    if (g_nFails == 0) std::printf("PASS fieldws\n");
+    return g_nFails;
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -6181,6 +6269,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("pathfolder")) nRc = scenarioPathFolder(strRoot);       // 20261102 ZJH P4-4 图片文件夹来源选目录
     else if (strScenario == QStringLiteral("libdblclick")) nRc = scenarioLibDblClick(strRoot);     // 20261102 ZJH P4-8 工具库真双击插入
     else if (strScenario == QStringLiteral("listdblclick")) nRc = scenarioListDblClick(strRoot);   // 20261104 ZJH P1 评审第 9 条：清单双击（独立 = 只运行本节点，宿主接管 = 画布双击）
+    else if (strScenario == QStringLiteral("fieldws")) nRc = scenarioFieldWs(strRoot);            // 20261104 ZJH P2b 工作区的检测排法开关（缺省旧样子）
     else if (strScenario == QStringLiteral("pinsetup")) nRc = scenarioPinSetup(strRoot);           // 20261102 ZJH 钉图 P1 调机图钉住、试跑不换图、记进配方
     else if (strScenario == QStringLiteral("pinlive")) nRc = scenarioPinLive(strRoot);             // 20261102 ZJH 钉图 P2 改了当场重算、调手柄时结果上屏
     else if (strScenario == QStringLiteral("pinbusy")) nRc = scenarioPinBusy(strRoot);             // 20261102 ZJH 钉图 P2 忙时合并不丢最后一次
@@ -6545,6 +6634,15 @@ TEST_CASE("S2 flow list double click: in the standalone editor a double-click ru
     INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261104 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS listdblclick")));   // 20261104 ZJH 结论行
+}
+
+// 20261104 ZJH P2b：工作区的检测排法开关——缺省旧样子；开了现场档全上卡、「+」藏、标题一句、读数（没过标红）、「列表 / 画布」管连接部件；装配模式压过它；关了回旧样子
+TEST_CASE("P2b workspace field layout switch: the standalone editor keeps the classic look; turned on, every shown field-tier param is a card with its name on top behind an input image card, the + buttons go, the title says where the input comes from, readouts show units and turn red when failed, list / canvas toggles the wiring; assembly mode overrides it; turned off it is classic again") {
+    QString strOut;   // 20261104 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("fieldws"), &strOut);   // 20261104 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261104 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS fieldws")));   // 20261104 ZJH 结论行
 }
 
 // 20261102 ZJH 钉图 P2（用户 11-02「卡尺没有像 visionpro 一样直接生效能看到抓到的边」「还是不对每次都要运行」）：改了就在调机图上当场重算

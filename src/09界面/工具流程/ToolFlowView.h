@@ -135,6 +135,7 @@ signals:
     void groupRequested(const QStringList& lstNodes);                                                // 20261011 ZJH Q2d-T10：Ctrl+G / 右键「组合」（多选的工具）
     void ungroupRequested(const QString& strGroup);                                                  // 20261011 ZJH Q2d-T10：Ctrl+U / 右键「取消组合」
     void deleteManyRequested(const QStringList& lstNodes);                                           // 20261011 ZJH Q2d 评审 B-I3：多选着按 Del / 右键「删除选中的」
+    void flowModeChanged(ToolFlowMode eMode);                                                        // 20261104 ZJH P2b：此刻露着的看法变了（列表 / 画布；没交清单时一直是画布）——宿主让工具页的连接部件跟着露 / 藏
 
 private:
     friend class ToolFlowCanvas;                       // 20261031 ZJH 内部画布要读排布与状态，开放私有成员给它
@@ -191,6 +192,7 @@ private:
     QStackedWidget* m_pFlowStack = nullptr;   // 20261104 ZJH S2：「工具流程」页里的两种看法（0 画布滚动区、1 清单）
     QWidget* m_pListView = nullptr;        // 20261104 ZJH S2：宿主交进来的清单（不拥有：收回时摘下交还）
     ToolFlowMode m_eFlowMode = ToolFlowMode::Canvas;   // 20261104 ZJH S2：此刻的看法（没有清单只有画布）
+    ToolFlowMode m_eShownMode = ToolFlowMode::Canvas;  // 20261104 ZJH P2b：上一次摆出来的看法（变了才发 flowModeChanged）
     QWidget* m_pZoomCtl = nullptr;         // 20261104 ZJH S2：缩放条里的缩放控件（「缩放」、滑块、读数、1:1；列表看法下藏，试跑合计照旧露）
     QTabBar* m_pTabs = nullptr;            // 顶上页签
     QToolButton* m_pBtnFind = nullptr;     // 右上放大镜

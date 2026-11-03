@@ -856,6 +856,7 @@ private:
     void onStepClicked(quartz::ui::InspectStep step);   // 20261103 ZJH 点了一步（步骤条 / 运行步骤页的「去这一步」）：选中工具、展开工具库或摆步骤页
     bool showStepPage(QWidget* pPage);      // 20261103 ZJH 中间那一格换成这个步骤页（不在检测排法 = 假）；进判定页 = 按当前工位重建上下限总表
     void leaveStepPage();                   // 20261103 ZJH 中间那一格换回工作区 / 模板页（本来就没摆步骤页 = 不动）
+    void syncSideStepNote();                // 20261104 ZJH P2b：整页右栏上块跟着步骤页——开着写「这一步没有工具参数」、关了回当前工具的参数
     QVector<abi::CheckItem> latestCheckItems(const QString& strStation) const;   // 20261103 ZJH 这个工位最近一次的检查项（产线记录优先，没有用编辑器的试跑；上下限总表与步骤条共用）（20261104 ZJH P1 评审第 2 条：工具流程摆着的是试跑时认试跑）
     void stepLimitCounts(const QString& strStation, int* pnRows, int* pnFails) const;   // 20261103 ZJH 上下限总表有几项、最近一次几项没过（判定那一步）
     void wirePrecisionEntry();         // 20261012 ZJH Q6-T7：编辑器顶栏入口 → 第四页（只接一次）

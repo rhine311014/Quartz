@@ -4,6 +4,7 @@
 #include <QInputDialog>   // 20261011 ZJH Q2d-T10：改群组名
 #include <QSet>   // 20260926 ZJH B5 后半：这一轮结果里有的图键
 #include <QPair>  // 20261102 ZJH 改名搬键、触发来源两处的成对记录（原来经头文件间接带进来）
+#include "ResultTable.h"   // 20261104 ZJH P2b：keyOf（读数小签点了换预览图，图键拼法与 nodeImageViews 同一处）
 
 #include "RecipeManager.h"
 #include "RecipeDoc.h"   // 20260922 ZJH 存盘要认配方，见 saveSolutionFile   // 20260922 ZJH vision::solutionSavePath
@@ -754,6 +755,27 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20261015 ZJH Q13c-T3：页签右键开放 / 取消开放
     connect(m_pWorkspace, &ToolWorkspace::exposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { exposeTool(strNode, strRef, bParam, nullptr); });
     connect(m_pWorkspace, &ToolWorkspace::unexposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { unexposeTool(strNode, strRef, bParam, nullptr); });  // 20261015 ZJH 取消开放：工作区给的已是草稿名
+    // 20261104 ZJH P2b（设计 2026-11-03-quartz-field-layout-design §4 P2）：工作区的排法变了（宿主开 / 关检测排法、装配模式进出）——按新出法重出模型
+    connect(m_pWorkspace, &ToolWorkspace::fieldLayoutChanged, this, [this] { refreshWorkspace(); });
+    // 20261104 ZJH P2b：左栏工具流程「列表 / 画布」切了——工具页的连接部件（前后卡片、放置区、触发页签、输出端口条）跟着露 / 藏（检测排法才看它）
+    connect(m_pToolFlow, &ToolFlowView::flowModeChanged, m_pWorkspace, [this](ToolFlowMode eMode) { m_pWorkspace->setCanvasMode(eMode == ToolFlowMode::Canvas); });
+    m_pWorkspace->setCanvasMode(m_pToolFlow->flowMode() == ToolFlowMode::Canvas);   // 20261104 ZJH 先抄一遍此刻的（建好时都是画布）
+    // 20261104 ZJH P2b：点了图像类读数小签——预览条显示那张图（同人在预览条上选「输出」那一张；这一轮没有这张就落回底图并说一句）
+    connect(m_pWorkspace, &ToolWorkspace::resultImageRequested, this, [this](const QString& strNode, const QString& strField) {
+        const NodeImageViews views = currentImageViews();                          // 20261104 ZJH 选中的工具此刻能看的几张
+        const QString strKey = abi::ResultTable::keyOf(strNode, strField);         // 20261104 ZJH 这一张的图键（与 nodeImageViews 同一写法）
+        for (const NodeImageOutput& out : views.vecOutputs) {                      // 20261104 ZJH 在这一轮的输出图里找
+            if (out.strKey != strKey) continue;                                    // 20261104 ZJH 不是它
+            m_nViewWanted = static_cast<int>(PreviewStrip::ImageView::Output);     // 20261104 ZJH 想看输出（下一轮自动重跑回来还按它摆）
+            m_strOutputWanted = strKey;                                            // 20261104 ZJH 想看这一张
+            applyImageView();                                                      // 20261104 ZJH 换画面
+            return;                                                                // 20261104 ZJH 换好了
+        }
+        m_nViewWanted = static_cast<int>(PreviewStrip::ImageView::Base);           // 20261104 ZJH 不在输出里：图像源自己的图就是底图（其余是这一轮还没有）
+        applyImageView();                                                          // 20261104 ZJH 落回底图
+        const vision::FlowNode* pNode = m_model.flow().node(strNode);              // 20261104 ZJH 那个工具（看是不是图像源）
+        if (!pNode || pNode->strType != QLatin1String("ImageSource")) m_pToolBar->setHint(tr("「%1」这一轮还没有这张图：先试跑一帧").arg(strNode), false);   // 20261104 ZJH 说一句
+    });
     // 20261104 ZJH P2a（设计 2026-11-03-quartz-field-layout-design §4 P2「判定档、专家档进右栏，按分组一行一项，改了就生效」）：整页右栏上块的参数面板。
     // 图像源页住进它（选中图像源才露，P3 才重排）；改值、开放、去标定接工作区页签那同一套入口（撤销、钳位提示、权限、锁、热更新都同一份）
     m_pSideParams = new SideParamPanel(this);
@@ -4416,9 +4438,19 @@ void FlowEditController::refreshWorkspace() {
     m_pWorkspace->setPlcChannels(plcWordChannels(m_solution.comm));
     m_pWorkspace->setSendChannels(sendChannels(m_solution.comm));   // 20261101 ZJH P2 追加：「发送结果」通道下拉的候选（文本 / ASCII）
     refreshWorkspaceCalib();   // 20261102 ZJH P3-2：工作区「未标定」提示按这个工位此刻标没标定（先给，模型重摆时按它摆）
+    // 20261104 ZJH P2b（设计 2026-11-03-quartz-field-layout-design §4 P2）：工作区按检测排法摆时，现场档全部上卡（不封顶）；装配节点工作区、独立编辑器照旧
+    const WsLayout eLayout = m_pWorkspace->fieldLayout() ? WsLayout::Field : WsLayout::Classic;
+    // 20261104 ZJH P2b：图下读数「没过标红」——这个工位最近一次本地试跑判不合格的检查项来源（草稿名「工具.字段」；读数的值也出自那一次试跑）
+    QSet<QString> setNgSources;
+    if (m_pTrialDisplay && m_strTrialStation == m_strStation) {   // 20261104 ZJH 试跑过、是这个工位那一次
+        for (const abi::CheckItem& ci : m_pTrialDisplay->items) {
+            if (!ci.bOk) setNgSources.insert(ci.strSource);       // 20261104 ZJH 没过的来源（逐个检测的任一个没过也算）
+        }
+    }
     // 20261024 ZJH P2-a5：模型交给工作区的唯一出口（单工具与群组共用）——老的单文件方案不分层，清掉「方案 / 配方」小标
-    const auto fnShowModel = [this, &flowEff](WsModel model) {
+    const auto fnShowModel = [this, &flowEff, &setNgSources](WsModel model) {
         if (!vision::isRecipeLayered(m_solution)) clearWsScopes(model);  // 20261031 ZJH 老的单文件方案不分层：清掉作用域小标
+        markWsResultNg(model, setNgSources);                             // 20261104 ZJH P2b：没过的读数标红
         m_pWorkspace->setModel(model, flowEff, &m_registry);             // 20261031 ZJH 交给工作区摆
     };
     // 20261104 ZJH P2a：整页右栏参数面板的唯一出口（同上：老方案清小标）——与工作区同一时机、同一份有效流程，撤 / 重做、换工具、换工位、重载都经这里
@@ -4441,14 +4473,14 @@ void FlowEditController::refreshWorkspace() {
             mapExtraP.insert(strM, m_mapWsExtraParams.value(strM));  // 20261031 ZJH 成员加过的参数页签
             mapExtraR.insert(strM, m_mapWsExtraResults.value(strM));  // 20261031 ZJH 成员加过的结果页签
         }
-        fnShowModel(buildGroupWorkspace(flowEff, m_registry, strShown, lstMembers, mapExtraP, mapExtraR, fnValue));  // 20261031 ZJH 按群组建工作区模型
+        fnShowModel(buildGroupWorkspace(flowEff, m_registry, strShown, lstMembers, mapExtraP, mapExtraR, fnValue, eLayout));  // 20261031 ZJH 按群组建工作区模型
         fnShowSide(buildSideGroupParams(strShown, lstMembers));   // 20261104 ZJH P2a：右栏写「群组没有参数」
         m_pWorkspace->setLastRun(nullptr);    // 20261031 ZJH 群组不显示上一轮结论
         m_pWorkspace->setMoreButton(false);   // 20261027 ZJH P2-h4 评审：群组没有节点设置
         return;  // 20261031 ZJH 群组到此为止
     }
     // 20261031 ZJH 按选中的单个工具建工作区模型
-    fnShowModel(buildWorkspace(flowEff, m_registry, strNode, m_mapWsExtraParams.value(strNode), m_mapWsExtraResults.value(strNode), fnValue));
+    fnShowModel(buildWorkspace(flowEff, m_registry, strNode, m_mapWsExtraParams.value(strNode), m_mapWsExtraResults.value(strNode), fnValue, eLayout));   // 20261104 ZJH P2b：按此刻的排法出
     fnShowSide(buildSideParams(flowEff, m_registry, strNode));   // 20261104 ZJH P2a：右栏的判定 / 专家 / 显示三组（没选 = 「还没选工具」）
     // 20261027 ZJH P2-h4（裁定 h-10）：「更多设置…」——宿主有节点设置窗口、选中了一个工具、不是装配主干（主干没有节点设置）
     {

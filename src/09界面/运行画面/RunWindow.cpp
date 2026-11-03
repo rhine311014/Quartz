@@ -2992,9 +2992,12 @@ void RunWindow::setSideTabsOnColumn(bool bOut) {
     if (!bOut) {                                       // 20261103 ZJH 收回
         pWs->setSidePageShown(pRecent, false);         // 20261103 ZJH 「最近一次」藏（是当前页就回快速信息）
         pWs->setSideHandedOut(false);                  // 20261103 ZJH 插回图像右边（右栏下块那一项随换父自动摘掉）
+        pWs->setFieldLayout(false);                    // 20261104 ZJH P2b：装配排法照旧——工具页回旧样子（页签行、「+」、连接器页签、前后卡片）
         return;                                        // 20261103 ZJH 收完
     }
     pWs->setSideHandedOut(true);                       // 20261103 ZJH 交出去（工作区里藏收 / 展开钮）
+    // 20261104 ZJH P2b（设计 §4 P2）：检测排法的工具页——现场档全上卡、「+」退役、输入连接收成标题一句、结果做成图下大读数、连接部件只在画布时露
+    pWs->setFieldLayout(true);
     m_pSideColumn->setLowerWidget(pWs->sideTabs());    // 20261103 ZJH 换父进右栏下块、露出
     pWs->setSidePageShown(pRecent, true);              // 20261103 ZJH 「最近一次」露
     if (!m_bSideTabsShownOnce) {                       // 20261103 ZJH 第一次交过来：停在「最近一次」（之后人翻到哪页停哪页）
@@ -3216,6 +3219,7 @@ bool RunWindow::showStepPage(QWidget* pPage) {
     if (AppMode::instance().mode() != AppMode::Mode::Setup || !m_bInspectionLayout || setupCoverPage()) return false;
     const bool bEnter = (m_pStepPageOn != pPage);   // 20261103 ZJH 是不是刚进这一页（已经在这一页 = 不重摆、不重建，同原来页签再点一下）
     m_pStepPageOn = pPage;                          // 20261103 ZJH 记下
+    syncSideStepNote();                             // 20261104 ZJH P2b：右栏上块写「这一步没有工具参数」
     if (bEnter) placeTemplateCell();                // 20261103 ZJH 那一格换成它（工作区 / 模板页 / 图集带摘下藏起）
     if (bEnter && pPage == m_pJudgePage) refreshLimitSheet();   // 20261103 ZJH 进判定步骤页：按当前工位重建（Q17 评审 A-3：不认显示事件）
     syncStepBarCurrent();                           // 20261103 ZJH 步骤条亮这一步
@@ -3238,8 +3242,18 @@ void RunWindow::commitBenchInput() {
 void RunWindow::leaveStepPage() {
     if (!m_pStepPageOn) return;   // 20261103 ZJH 没摆步骤页
     m_pStepPageOn = nullptr;      // 20261103 ZJH 不在步骤页上
+    syncSideStepNote();           // 20261104 ZJH P2b：右栏上块回当前工具的参数
     placeTemplateCell();          // 20261103 ZJH 那一格换回工作区（就地做模板时是模板页；选中图像源时下面摆图集带）
     syncStepBarCurrent();         // 20261103 ZJH 步骤条亮选中工具所属的那一步
+}
+
+// 20261104 ZJH P2b（P2a 留的小项，原型 paramsHtml 里 S.page 那两句）：步骤页开着时右栏上块不讲当前工具——判定页说上下限在哪改，输出 / 运行页说没有工具参数；关了回参数面板
+void RunWindow::syncSideStepNote() {
+    if (!m_pSideColumn) return;   // 20261104 ZJH 没接编辑器 / 没有右栏
+    QString strNote;              // 20261104 ZJH 那一句（空 = 没开步骤页）
+    if (m_pStepPageOn && m_pStepPageOn == m_pJudgePage) strNote = tr("判定这一页没有工具参数。上下限在中间的表里改；每个工具自己的判定限在它的参数里「判定」那一组。");
+    else if (m_pStepPageOn) strNote = tr("这一步没有工具参数。");   // 20261104 ZJH 输出 / 运行
+    m_pSideColumn->setStepNote(strNote);   // 20261104 ZJH 交右栏（没变不动）
 }
 
 // 20261103 ZJH S1b：点了一步（步骤条 / 运行步骤页的「去这一步」）——判定 / 输出 / 运行摆步骤页；相机 / 定位 / 测量选中这一类第一个工具
@@ -4902,6 +4916,7 @@ void RunWindow::placeSetupLayout() {
         }
         if (m_pStepBar) m_pStepBar->hide();                                                        // 20261103 ZJH 步骤条藏
         m_pStepPageOn = nullptr;                                                                   // 20261103 ZJH 不在步骤页上
+        syncSideStepNote();                                                                        // 20261104 ZJH P2b：右栏上块的步骤页那一句收掉
         m_pPanelGrid->addWidget(m_pStationList, 0, 0, kStationListRows, 2);
         m_pPanelGrid->addWidget(m_pFlowToolBox, kStationListRows, 0, kLayoutRows - kStationListRows, 2);  // 20261031 ZJH 工具库在工位列表下面
         m_pPanelGrid->addWidget(m_pFlowBar, 0, 2, kSetupBarRows, 10);  // 20261031 ZJH 编辑器顶栏占右边第一行

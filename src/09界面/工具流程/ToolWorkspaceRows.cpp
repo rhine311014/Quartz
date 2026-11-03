@@ -309,8 +309,9 @@ QStringList wsSideKeys(const WsSideModel& model) {
 // 20261031 ZJH 出单个工具的工作区模型：参数与结果页签、前后卡片、触发卡片与加号候选
 WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strNode,
                        const QStringList& lstExtraParams, const QStringList& lstExtraResults,
-                       const std::function<QString(const QString& strKey)>& fnValue) {
+                       const std::function<QString(const QString& strKey)>& fnValue, WsLayout eLayout) {
     WsModel m;                                              // 20261011 ZJH 结果（缺省无效）
+    const bool bField = eLayout == WsLayout::Field;         // 20261104 ZJH P2b：检测排法（现场档全部上卡，不封顶）
     const vision::FlowNode* pNode = flowEff.node(strNode);  // 20261011 ZJH 选中的工具
     if (!pNode) return m;                                   // 20261011 ZJH 没选 / 不在
     m.bValid = true;  // 20261031 ZJH 找到了工具，模型有效
@@ -377,8 +378,8 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         if (!lstExtraR.contains(strK)) lstExtraR << strK;    // 20261031 ZJH 没有才追加，避免重复
     }
     QStringList lstShown;   // 20261011 ZJH 已做成页签的
-    for (const QString& strKey : lstEditKeys) {   // 20261021 ZJH 缺省露出的前三个
-        if (lstShown.size() >= kWsBasicParams) break;  // 20261031 ZJH 露够三个就停
+    for (const QString& strKey : lstEditKeys) {   // 20261021 ZJH 缺省露出的前三个（20261104 ZJH P2b：检测排法全部露）
+        if (!bField && lstShown.size() >= kWsBasicParams) break;  // 20261031 ZJH 露够三个就停（20261104 ZJH 只在旧样子里封顶）
         m.vecParams.push_back(paramTab(*specOf(strKey), filled, false));  // 20261031 ZJH 按规格建页签，不是加号加的
         lstShown << strKey;                        // 20261031 ZJH 记为已露
     }
@@ -567,7 +568,7 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
 // 20261031 ZJH 出群组的工作区模型：只露连到组外的参数、结果与卡片
 WsModel buildGroupWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strGroup, const QStringList& lstMembers,
                             const QHash<QString, QStringList>& mapExtraParams, const QHash<QString, QStringList>& mapExtraResults,
-                            const std::function<QString(const QString& strKey)>& fnValue) {
+                            const std::function<QString(const QString& strKey)>& fnValue, WsLayout eLayout) {
     WsModel m;   // 20261011 ZJH 结果（缺省无效）
     // 20261011 ZJH 成员按拓扑序走（页签与卡片按流程前后排；MERLIC 图像取最后加的工具）
     QString strErr;   // 20261011 ZJH 成环说明（不用）
@@ -606,7 +607,7 @@ WsModel buildGroupWorkspace(const vision::Flow& flowEff, const vision::ToolRegis
         if (!pM) continue;  // 20261031 ZJH 成员不在流程里就跳过
         if (pM->bEnabled) m.bEnabled = true;              // 20261031 ZJH 有一个成员启用，群组就算启用
         // 20261011 ZJH 成员自己的工作区模型（「+」加过的照带）——下面只挑跨边界的
-        const WsModel mm = buildWorkspace(flowEff, registry, strM, mapExtraParams.value(strM), mapExtraResults.value(strM), fnValue);
+        const WsModel mm = buildWorkspace(flowEff, registry, strM, mapExtraParams.value(strM), mapExtraResults.value(strM), fnValue, eLayout);
         auto idOf = [&strM](const QString& strKey) { return strKey.isEmpty() ? QString() : strM + QLatin1Char('.') + strKey; };   // 20261011 ZJH 页签标识
         // 20261011 ZJH ① 参数：图像 / 引用读组外的、或标黄的（必填没连 / 连的不在）；数值照成员自己露着的（常用 + 「+」加的）
         for (WsParamTab t : mm.vecParams) {
@@ -689,6 +690,88 @@ WsModel buildGroupWorkspace(const vision::Flow& flowEff, const vision::ToolRegis
         t.eScope = pOwner ? wsScopeOf(pOwner->strType, t) : WsScope::None;   // 20261024 ZJH 成员不在：不标
     }
     return m;   // 20261011 ZJH 返回
+}
+
+namespace {
+// 20261104 ZJH P2b：一串工具名写成「A」「B」（按出现的先后、去重）
+QString quotedNodes(const QStringList& lstNodes) {
+    QString str;   // 20261104 ZJH 交回的字
+    for (const QString& strNode : lstNodes) str += QStringLiteral("「") + strNode + QStringLiteral("」");   // i18n: skip（引号拼工具名）
+    return str;    // 20261104 ZJH 交回
+}
+}  // namespace
+
+// 20261104 ZJH P2b：标题那一句的各段（口径见头文件）
+QVector<WsInputSeg> wsInputSegments(const WsModel& model) {
+    QVector<WsInputSeg> vec;            // 20261104 ZJH 交回的各段
+    if (!model.bValid) return vec;      // 20261104 ZJH 没选工具：一段都没有
+    QVector<const WsParamTab*> vecConn;  // 20261104 ZJH 连接器（输入图 / 引用；模型顺序）
+    for (const WsParamTab& t : model.vecParams) {
+        if (t.eKind == WsTabKind::Image || t.eKind == WsTabKind::Ref) vecConn.push_back(&t);   // 20261104 ZJH 只收连接器
+    }
+    // 20261104 ZJH 一个连接器都没有：说接在前序 / 输入触发卡片上的工具后面；都没有 = 工位的第一个工具（群组不说）
+    if (vecConn.isEmpty()) {
+        QStringList lstNodes;   // 20261104 ZJH 卡片上的工具（去重、保序）
+        for (const QVector<WsCard>* pVec : {&model.vecPred, &model.vecTrigIn}) {   // 20261104 ZJH 前序在前、输入触发在后
+            for (const WsCard& c : *pVec) {
+                if (!lstNodes.contains(c.strNode)) lstNodes << c.strNode;   // 20261104 ZJH 没收过才收
+            }
+        }
+        if (!lstNodes.isEmpty()) {   // 20261104 ZJH 有卡片
+            vec.push_back(WsInputSeg{QString(), QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "← 接在%1后面").arg(quotedNodes(lstNodes)), false});
+        } else if (!model.bGroup) {  // 20261104 ZJH 单个工具、前面什么都没有
+            vec.push_back(WsInputSeg{QString(), QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "工位的第一个工具"), false});
+        }
+        return vec;   // 20261104 ZJH 交回
+    }
+    const bool bSingle = vecConn.size() == 1;   // 20261104 ZJH 只有一个连接器：不写参数名
+    for (const WsParamTab* p : vecConn) {       // 20261104 ZJH 一个连接器一段
+        QStringList lstNodes;   // 20261104 ZJH 它引用的工具（去重、保序）
+        for (const vision::NodeRefTarget& tg : vision::refsIn(p->format, p->strValue)) {
+            if (!tg.strNode.isEmpty() && !lstNodes.contains(tg.strNode)) lstNodes << tg.strNode;   // 20261104 ZJH 没收过才收
+        }
+        if (lstNodes.isEmpty() && !p->strValue.trimmed().isEmpty()) lstNodes << p->strValue.trimmed();   // 20261104 ZJH 填了但拆不出引用（形状不对）：原样写
+        QString strState;    // 20261104 ZJH 这一段的状态那半句
+        bool bWarn = false;  // 20261104 ZJH 标黄
+        if (lstNodes.isEmpty()) {   // 20261104 ZJH 没连
+            bWarn = p->bUnset;      // 20261104 ZJH 必填没连标黄；可不连的不标
+            strState = p->bUnset ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "必填，还没连")
+                                 : QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "没连");
+        } else if (p->bUnset) {     // 20261104 ZJH 连着但连不上（工具不在 / 字段不在 / 还是占位缺省）
+            bWarn = true;           // 20261104 ZJH 标黄
+            strState = QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "%1连不上").arg(quotedNodes(lstNodes));
+        } else {                    // 20261104 ZJH 连着、连得上
+            strState = QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "接在%1后面").arg(quotedNodes(lstNodes));
+        }
+        const QString strName = p->strOwner.isEmpty() ? trTool(p->strLabel) : p->strOwner + QLatin1Char('.') + trTool(p->strLabel);   // 20261104 ZJH 参数名（群组写「成员.名」）
+        QString strText;   // 20261104 ZJH 这一段的字
+        if (bSingle) strText = strState;   // 20261104 ZJH 只有一个：不写参数名
+        else if (lstNodes.isEmpty() || p->bUnset) strText = QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "%1：%2").arg(strName, strState);   // 20261104 ZJH 状态句：「名：状态」
+        else strText = strName + strState;   // 20261104 ZJH 连着：「名接在…后面」（一句话读下来）
+        if (vec.isEmpty()) strText = QStringLiteral("← ") + strText;   // i18n: skip（箭头）——第一段前面带箭头
+        vec.push_back(WsInputSeg{p->tabId(), strText, bWarn});   // 20261104 ZJH 收下
+    }
+    return vec;   // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH P2b：各段拼成一句
+QString wsInputLine(const QVector<WsInputSeg>& vecSegs) {
+    QStringList lst;   // 20261104 ZJH 各段的字
+    for (const WsInputSeg& s : vecSegs) lst << s.strText;   // 20261104 ZJH 按先后
+    return lst.join(QStringLiteral(" · "));   // i18n: skip（分隔符）
+}
+
+// 20261104 ZJH P2b：读数上的大字
+QString wsReadoutText(const WsResultTab& r) {
+    return r.strValue.isEmpty() ? QStringLiteral("—") : r.strValue;   // i18n: skip（占位横线）——没有上次的值写「—」
+}
+
+// 20261104 ZJH P2b：按检查项打「没过」
+void markWsResultNg(WsModel& model, const QSet<QString>& setNgSources) {
+    for (WsResultTab& r : model.vecResults) {   // 20261104 ZJH 逐项
+        const QString strSource = (r.strOwner.isEmpty() ? model.strNode : r.strOwner) + QLatin1Char('.') + r.strField;   // 20261104 ZJH 检查项来源的写法「工具.字段」
+        r.bNg = !r.bImage && setNgSources.contains(strSource);   // 20261104 ZJH 图像结果不打；在没过的来源里才打
+    }
 }
 
 }  // namespace quartz::ui

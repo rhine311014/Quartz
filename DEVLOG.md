@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 05:10 - 常用参数全上卡、「+」退役（P2 第二刀）
+- **修改文件**: `src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`、`ToolWorkspace.h/.cpp`、`ToolFlowView.h/.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`ToolBox.cpp`、`src/09界面/主题/WrapLayout.h/.cpp`（新增，从 ToolBox 挪出共用）、`ThemedWidgets.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`SetupSideColumn.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestAsmUi.cpp`、`TestToolFlowUi.cpp`、`TestToolWorkspaceRows.cpp`、`TestSourceRules.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 检测排法下工具工作区换成现场样子（WsLayout::Field）：现场档参数全部上卡（可换行，依赖链当场露藏，老方案「+」加过的照样上卡），判定 / 专家 / 显示档只在右栏；「+」藏起，原「+」能做的改成卡片 / 读数右键「加到卡片上 ▸」「加一项读数 ▸」；输入连接收成标题条一句「← 接在「X」后面」（点它改连接），输入图卡是下拉；结果前四项做成图下大读数（带单位、没过标红、图像类小签点了预览条显示）；前序 / 后续卡片、放置区、触发页签、输出端口条只在左栏「画布」时露。步骤页开着时右栏上块写「这一步没有工具参数」。独立编辑器、装配节点工作区保持旧样子
+- **关联功能**: 调机界面重排 P2
+
 ### 04:15 - 右栏装当前工具的其余参数（P2 第一刀）
 - **修改文件**: `src/09界面/工具流程/SideParamPanel.h/.cpp`（新增）、`ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`SetupSideColumn.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestAsmUi.cpp`、`TestToolWorkspaceRows.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 新增

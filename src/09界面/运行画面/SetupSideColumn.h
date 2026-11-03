@@ -17,6 +17,7 @@
 #include <QWidget>
 
 class QScrollArea;   // 20261103 ZJH 前向声明：上块的滚动区
+class QLabel;        // 20261104 ZJH P2b 前向声明：步骤页开着时上块的那一句
 class QTableWidget;  // 20261103 ZJH 前向声明：「最近一次」的表
 class QVBoxLayout;   // 20261103 ZJH 前向声明：上块内容与下块的竖排布局
 
@@ -79,6 +80,10 @@ public:
     // 20261104 ZJH P2a：参数面板放进上块滚动区（换父，只此一次；再给同一个不动）——之后上块一直露，标题跟着面板摆着的工具「参数 · <工具名>」
     void setParamPanel(SideParamPanel* pPanel);
     void setLowerWidget(QWidget* pLower);   // 20261103 ZJH 下块：宿主交来的说明栏（换父进来、露出；已在这里的不重复加）
+    // 20261104 ZJH P2b（P2a 留的小项，原型 paramsHtml 里 S.page 的两句）：步骤页（判定 / 输出 / 运行）开着时上块不讲当前工具——
+    // 给一句话 = 藏参数面板、标题只写「参数」、露这一句；空 = 换回工作区，参数面板与「参数 · <工具名>」回来
+    void setStepNote(const QString& strNote);
+    QString stepNote() const { return m_strStepNote; }   // 20261104 ZJH 用例看：此刻那一句（没开步骤页 = 空）
 
     RecentRunList* recentList() const { return m_pRecent; }    // 20261103 ZJH 「最近一次」页（宿主挂到说明栏最前）
     QWidget* paramBlock() const { return m_pParamBox; }        // 20261103 ZJH 上块（用例看露没露）
@@ -101,6 +106,9 @@ private:
     QWidget* m_pParamBody = nullptr;         // 20261104 ZJH P2a：滚动区的内容部件（量内容高度用）
     SideParamPanel* m_pPanel = nullptr;      // 20261104 ZJH P2a：放进来的参数面板（没给 = 空）
     QWidget* m_pLowerHost = nullptr;         // 20261103 ZJH 下块：宿主交来的说明栏住在这里
+    QLabel* m_pStepNote = nullptr;           // 20261104 ZJH P2b：步骤页开着时上块的那一句（缺省藏）
+    QString m_strStepNote;                   // 20261104 ZJH P2b：那一句（空 = 没开步骤页）
+    QString m_strToolTitle;                  // 20261104 ZJH P2b：参数面板摆着的工具（步骤页关了按它把标题写回）
     RecentRunList* m_pRecent = nullptr;      // 20261103 ZJH 「最近一次」页（宿主挂走之前认本对象作父、藏着）
 };
 

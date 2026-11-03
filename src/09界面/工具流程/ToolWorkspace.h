@@ -26,6 +26,7 @@
 
 class QFrame;  // 20261031 ZJH 前置声明：面板与放置区的边框
 class QHBoxLayout;  // 20261031 ZJH 前置声明：页签行与卡片行用的横向布局
+class QLayout;      // 20261104 ZJH P2b 前置声明：卡片行、图下读数的换行排布（WrapLayout 派生自它）
 class QLabel;  // 20261031 ZJH 前置声明：快速信息与状态栏的文字
 class QMenu;   // 20261015 ZJH Q13c-T3：addExposeActions 的参数
 class QPushButton;  // 20261101 ZJH F2：黄条上的「把这一帧设为基准」
@@ -181,6 +182,30 @@ public:
     // ---- 20261102 ZJH P3-3（用户 11-01 现场走查第 10 条「判定入口难找」）：结果页签右键「设上下限…」----
     QStringList targetMenuTexts(const QString& strField);            // 用例看：结果页签右键菜单里各项的字（子菜单写标题、分隔线不算；弹不出菜单 = 空）
     bool requestLimits(const QString& strField);                     // 用例口：点「设上下限…」（不是数值结果页签 = 假；与菜单项同一条路）
+    // ---- 20261104 ZJH P2b（设计 2026-11-03-quartz-field-layout-design §4 P2，原型工具页）：检测排法的工具页——开关缺省是旧样子（装配节点工作区、独立编辑器照旧）----
+    //   现场档参数全部上卡（卡片行放不下换行，不撑宽）；参数 / 结果「+」不露（加卡片 / 加读数挪进卡片 / 读数的右键）；
+    //   输入图 / 引用的连接器页签收成标题条上一句「← 接在「X」后面」（点开能改连接），输入图另做一张下拉卡；结果做成图下的大读数（数值大字 + 名 + 单位，没过标红）；
+    //   连接部件（前序 / 后续卡片、放置区、触发页签、输出端口条）只在左栏工具流程是「画布」时露
+    void setFieldLayout(bool bOn);                                   // 真 = 检测排法（宿主接管、说明栏交到整页右栏时开）；假 = 旧样子（缺省）
+    bool fieldLayout() const { return m_bFieldLayout && !m_bAsmMode; }   // 此刻按检测排法摆（开着且不在装配模式）——编辑器出模型时按它选 WsLayout
+    void setCanvasMode(bool bCanvas);                                // 宿主给：左栏工具流程此刻是不是「画布」（缺省真；旧样子不看它）
+    bool canvasMode() const { return m_bCanvasMode; }                // 用例看
+    bool wiringShown() const;                                        // 用例看：连接部件此刻露没露（后续卡片行、放置区、输入 / 输出触发页签、输出端口条都按这一条）
+    bool addButtonsShown() const;                                    // 用例看：参数 / 结果「+」有一颗露着没有（看自己的藏起标志，不看父窗口显没显示）
+    QStringList cardKeys() const;                                    // 用例看：卡片行里的卡（tabId，顺序；旧样子 = 空）
+    QString inputLineText() const;                                   // 用例看：标题条上那一句（不露 = 空）
+    bool inputLineWarn() const;                                      // 用例看：那一句里有没有标黄的段
+    QStringList inputMenuTexts();                                    // 用例看：点那一句弹出的菜单各项（子菜单写标题；分隔线不算；弹不出 = 空）
+    QStringList readoutFields() const;                               // 用例看：图下读数（tabId，顺序；不露 = 空）
+    QString readoutText(const QString& strTabId) const;              // 用例看：某一项读数上的字「值 | 名 单位」（没有这一项 = 空）
+    bool readoutNg(const QString& strTabId) const;                   // 用例看：某一项标红了没有
+    bool clickReadoutImage(const QString& strTabId);                 // 用例口：点图像类读数小签（不是图像类 / 没有 = 假；与人点同一条路）
+    QStringList cardMenuTexts(const QString& strTabId);              // 用例看：某张卡右键菜单各项的字（子菜单写标题；分隔线不算；没有这张卡 = 空）
+    QStringList addCardMenuTexts();                                  // 用例看：「加到卡片上」子菜单各项（档名小节不算）
+    QStringList readoutMenuTexts(const QString& strTabId);           // 用例看：某一项读数右键菜单各项（同 targetMenuTexts 的写法）
+    QStringList addReadoutMenuTexts();                               // 用例看：「加一项读数」子菜单各项
+    QStringList imageCardChoices(const QString& strTabId);           // 用例看：输入图卡下拉里的各项「工具 · 图」（不是输入图卡 = 空；选一项走 chooseSource，同人点）
+    QString imageCardText(const QString& strTabId) const;            // 用例看：输入图卡上写的此刻读哪张（不是输入图卡 = 空）
     RegionHeader* regionHeader() const { return m_pHeader; }         // 20261028 ZJH P3-i：顶上的「工具面板」区块标题条（用例看）
     EmptyState* runEmptyState() const { return m_pRunEmpty; }        // 20261028 ZJH P3-g：「还没试跑」空状态（用例看）
     EmptyState* emptyState() const { return m_pEmptyHint; }          // 20261028 ZJH P3-g：「还没选工具」空状态（用例看）
@@ -216,13 +241,29 @@ signals:
     void calibRequested();                                                      // 20261102 ZJH P3-2：点了「未标定」提示上的「去标定」（编辑器转运行画面的标定入口）
     void calibHintDueChanged(bool bDue);                                        // 20261104 ZJH P2a：「未标定」提示该不该露变了（换工具、标定、装配模式；整页右栏上块跟着露 / 藏）
     void limitsRequested(const QString& strNode, const QString& strField);      // 20261102 ZJH P3-3：结果页签右键「设上下限…」（strNode = 工具，群组里是成员；编辑器转运行画面开上下限页）
+    void fieldLayoutChanged(bool bOn);                                          // 20261104 ZJH P2b：按不按检测排法摆变了（setFieldLayout / 装配模式进出；编辑器按新出法重出模型）
+    void resultImageRequested(const QString& strNode, const QString& strField); // 20261104 ZJH P2b：点了图像类读数小签（strNode = 工具，群组里是成员；编辑器让预览条显示那张图）
 
 protected:
     void paintEvent(QPaintEvent* pEvent) override;   // 卡片与页签之间的弧线箭头（画在行与行之间的空隙里）
 
 private:
     void rebuild();                                                       // 按模型重摆页签与卡片
-    void clearRow(QHBoxLayout* pRow);                                     // 删掉一行里的全部部件
+    void clearRow(QLayout* pRow);                                         // 删掉一行里的全部部件（20261104 ZJH P2b：横排与换行排布都收）
+    // ---- 20261104 ZJH P2b ----
+    void applyWiring();                                                   // 按排法与「列表 / 画布」摆连接部件的露藏（不重建页签）
+    QWidget* makeImageCard(const WsParamTab& t);                          // 检测排法的输入图卡：名字 + 一颗下拉（点了列能读的图；多张输入图开有序选择器）
+    QWidget* makeReadout(const WsResultTab& r);                           // 图下一项读数（数值：大字 + 名 + 单位；图像：能点的小签）
+    void refreshInputLine();                                              // 按模型摆标题条上那一句
+    bool fillSourceMenu(QMenu& menu, const QString& strTabId);            // 摆连接器的「连接自… / 断开」（原 showSourceMenu 的菜单本体；装配模式 / 没选 = 假）
+    bool fillNumberMenu(QMenu& menu, const QString& strTabId);            // 摆可编辑页签的右键（原 showNumberMenu 的菜单本体；检测排法另加「加到卡片上」）
+    void fillMoreParamsMenu(QMenu& menu);                                 // 摆「+」那一份候选（按档分组、名 + 此刻的值；原 showMoreParamsMenu 的本体）
+    void fillMoreResultsMenu(QMenu& menu);                                // 摆结果「+」那一份候选（显示名）
+    bool fillInputMenu(QMenu& menu);                                      // 摆标题那一句点开的菜单：每个连接器一个子菜单（同页签右键那一份）
+    bool fillReadoutMenu(QMenu& menu, const QString& strTabId);           // 摆读数右键：结果页签那一份 + 「加一项读数」
+    void showImageSourceMenu(const QString& strTabId, const QPoint& ptGlobal);   // 输入图卡的下拉：能读的图（多张输入图 = 有序选择器）
+    bool fillImageSourceMenu(QMenu& menu, const QString& strTabId);      // 摆输入图卡下拉的各项（弹出与用例看同一份；不是单张输入图 = 假）
+    QString refShownText(const WsParamTab& t) const;                      // 连接器此刻读的东西写成「工具 · 字段显示名」（多个用顿号；没连 = 「（没连）」）
     QWidget* makeParamTab(const WsParamTab& t);                           // 一个参数页签
     QWidget* makeResultTab(const WsResultTab& r);                         // 一个结果页签
     QWidget* makeCard(const WsCard& c, bool bPred);                       // 一张卡片
@@ -268,6 +309,17 @@ private:
     QFrame* m_pPanel = nullptr;             // 面板（深蓝边框）
     QWidget* m_pNameTab = nullptr;          // 左缘竖排名称签（内部类 WsVertLabel）
     QHBoxLayout* m_pParamL = nullptr;       // 参数页签行
+    QWidget* m_pParamScroll = nullptr;      // 20261104 ZJH P2b：参数页签行的横向滚动外壳（检测排法藏，换成卡片行）
+    QWidget* m_pCardsHost = nullptr;        // 20261104 ZJH P2b：卡片行（换行排布；检测排法露）
+    QLayout* m_pCardsL = nullptr;           // 20261104 ZJH P2b：卡片行的换行排布
+    QWidget* m_pResultWrap = nullptr;       // 20261104 ZJH P2b：结果页签行的横向滚动外壳（输出端口条：检测排法只在画布时露）
+    QWidget* m_pReadouts = nullptr;         // 20261104 ZJH P2b：图下读数（换行排布；检测排法露）
+    QLayout* m_pReadoutsL = nullptr;        // 20261104 ZJH P2b：读数的换行排布
+    QWidget* m_pInputLine = nullptr;        // 20261104 ZJH P2b：标题条上「← 接在「X」后面」那一句（各段一个标签）
+    QHBoxLayout* m_pInputLineL = nullptr;   // 20261104 ZJH P2b：那一句的横排
+    QVector<WsInputSeg> m_vecInputSegs;     // 20261104 ZJH P2b：那一句此刻的各段
+    bool m_bFieldLayout = false;            // 20261104 ZJH P2b：宿主开了检测排法
+    bool m_bCanvasMode = true;              // 20261104 ZJH P2b：左栏工具流程此刻是「画布」（缺省真）
     QHBoxLayout* m_pTrainL = nullptr;       // 20261021 ZJH Q17-P1：右上训练区（区域 / 按钮页签）
     QToolButton* m_pBtnAddParam = nullptr;  // 参数「+」
     QWidget* m_pTrigInTab = nullptr;        // 「⚡ 触发器」

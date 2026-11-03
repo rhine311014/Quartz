@@ -2350,6 +2350,182 @@ int scenarioSideEdit() {
     return g_nFails;
 }
 
+void s1bExpectMinSize(AsmUiRig* pRig, const char* szWhat);   // 20261104 ZJH P2b：窗口最小尺寸的核对（定义在下面 S1b 那一段）
+
+// 20261104 ZJH P2b：卡尺此刻该上卡的键——现场档、依赖链此刻满足、不是连接器（输入图）；可编辑的按规格顺序在前，区域 / 按钮在后（同 buildWorkspace）
+QStringList p2bWantCards(AsmUiRig* pRig, const QString& strNode) {
+    const qv::StationDef* pSt = pRig->sol.station(kPlain);                     // 20261104 ZJH 方案里的工位
+    const qv::FlowNode* pN = pSt ? pSt->flow.node(strNode) : nullptr;          // 20261104 ZJH 方案里的这个工具
+    if (!pN) return {};                                                        // 20261104 ZJH 不在
+    const QVector<quartz::abi::ParamSpec> vecSpecs = pRig->registry.paramSpecs(pN->strType);   // 20261104 ZJH 规格
+    quartz::abi::ParamSet filled = pN->params;                                         // 20261104 ZJH 有效值（没写的取缺省）
+    for (const quartz::abi::ParamSpec& s : vecSpecs) {
+        if (!filled.contains(s.strKey)) filled.set(s.strKey, s.varDefault);
+    }
+    QStringList lstEdit, lstTrain;   // 20261104 ZJH 可编辑的、区域 / 按钮
+    for (const quartz::abi::ParamSpec& s : vecSpecs) {
+        if (s.tier != quartz::abi::ParamTier::Field || s.strKey == QStringLiteral("imageFrom") || !wsParamVisible(s, vecSpecs, filled)) continue;   // 20261104 ZJH 不是现场档 / 连接器 / 此刻藏着
+        (s.type == quartz::abi::ParamType::Roi || s.type == quartz::abi::ParamType::Button ? lstTrain : lstEdit) << s.strKey;
+    }
+    return lstEdit + lstTrain;   // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH P2b 场景 fieldcards（设计 2026-11-03-quartz-field-layout-design §4 P2，原型工具页）：检测工位调机态的工具页——
+//   卡尺选中：「+」不露；卡片 = 输入图卡 + 现场档此刻露着的全部参数（不封顶三个），判定 / 专家档不上卡；标题条一句「← 接在「图像源」后面」；
+//   改上游（找边方法）当场多 / 少卡；读数 = 结果那几项、带单位；卡片右键「加到卡片上」（判定档上限加成卡、能收起）、读数右键「加一项读数」；
+//   列表 ⇄ 画布：后续卡片行、放置区、触发页签、输出端口条只在画布时露，两种看法窗口最小尺寸都不超过 1600×900；
+//   判定 / 输出步骤页开着右栏上块写「这一步没有工具参数」、点回工具恢复；图像源「工位的第一个工具」、图像读数是能点的小签；
+//   装配工位节点工作区照旧（「+」露、不按检测排法），回检测工位又按检测排法
+int scenarioFieldCards() {
+    auto* pRig = new AsmUiRig();   // 20261104 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    FlowEditController* pEd = pRig->pEditor.get();            // 20261104 ZJH 真编辑器
+    ToolWorkspace* pTw = pEd->toolWorkspace();                // 20261104 ZJH 被测：工具页
+    ToolFlowView* pView = pEd->toolFlowView();                // 20261104 ZJH 左栏工具流程（列表 / 画布）
+    SetupSideColumn* pCol = pRig->pWin->setupSideColumn();    // 20261104 ZJH 整页右栏
+    StepBar* pSteps = pRig->pWin->stepBar();                  // 20261104 ZJH 步骤条
+    expect(pTw && pView && pCol && pSteps, "workspace, tool flow, side column and step bar exist");
+    if (!pTw || !pView || !pCol || !pSteps) return g_nFails;
+    QString strWhy;   // 20261104 ZJH 插工具的原因
+    const QString strSrc = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261104 ZJH 图像源
+    const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strSrc, &strWhy);           // 20261104 ZJH 卡尺
+    const QString strBlob = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strCal, &strWhy);             // 20261104 ZJH 斑点
+    pump(300);
+    expect(!strSrc.isEmpty() && !strCal.isEmpty() && !strBlob.isEmpty(), "three tools inserted", strWhy);
+    pEd->focusNode(kPlain, strCal);
+    pump(200);
+    // 20261104 ZJH ① 检测排法开着，「+」不露
+    expect(pTw->fieldLayout() && !pTw->addButtonsShown(), "inspection layout: the + buttons are gone");
+    // 20261104 ZJH ② 卡片 = 输入图卡 + 现场档此刻露着的全部（规格顺序，区域在后），多于三个；判定 / 专家不上卡
+    QStringList lstWant = p2bWantCards(pRig, strCal);   // 20261104 ZJH 期望
+    QStringList lstCards = pTw->cardKeys();             // 20261104 ZJH 此刻的卡
+    std::printf("info fieldcards cards=%s want=%s\n", qPrintable(lstCards.join(QLatin1Char(','))), qPrintable(lstWant.join(QLatin1Char(','))));
+    expect(lstCards.value(0) == QStringLiteral("imageFrom") && lstCards.mid(1) == lstWant && lstWant.size() > kWsBasicParams,
+           "the caliper's cards = the input image card + every shown field-tier param", lstCards.join(QLatin1Char(',')));
+    for (const char* sz : {"min", "max", "interpolation", "outputProfile"}) {
+        expect(!lstCards.contains(QString::fromLatin1(sz)), "judge / expert params are not cards (they are in the side column)", QString::fromLatin1(sz));
+    }
+    // 20261104 ZJH ③ 标题条那一句；输入图卡写读哪张、下拉列得出能读的图
+    expect(pTw->inputLineText() == QStringLiteral("← 接在「") + strSrc + QStringLiteral("」后面") && !pTw->inputLineWarn(), "the title says where the input comes from",
+           pTw->inputLineText());
+    expect(pTw->imageCardText(QStringLiteral("imageFrom")).startsWith(strSrc) && !pTw->imageCardChoices(QStringLiteral("imageFrom")).isEmpty(),
+           "the input image card names its source and lists readable images", pTw->imageCardText(QStringLiteral("imageFrom")));
+    expect(pTw->inputMenuTexts().contains(QStringLiteral("连接自…")), "clicking the title line offers connect from", pTw->inputMenuTexts().join(QLatin1Char('|')));
+    // 20261104 ZJH ③b 卡片角标「方案 / 配方」照 wsScopeOf（与模型同一份：输入图随方案、参数随配方；不分层的方案都不标）
+    for (const QString& strKey : {QStringLiteral("imageFrom"), QStringLiteral("mode")}) {
+        const WsParamTab* pTab = nullptr;   // 20261104 ZJH 模型里这一张
+        for (const WsParamTab& t : pTw->model().vecParams) {
+            if (t.strKey == strKey) pTab = &t;
+        }
+        QWidget* pCardW = nullptr;          // 20261104 ZJH 露着的那张卡
+        for (QWidget* w : pTw->findChildren<QWidget*>(QStringLiteral("param:") + strKey)) {
+            if (!w->isHidden()) pCardW = w;
+        }
+        QLabel* pTag = pCardW ? pCardW->findChild<QLabel*>(QStringLiteral("wsScopeTag")) : nullptr;   // 20261104 ZJH 角标
+        const QString strWantTag = !pTab ? QStringLiteral("?") : pTab->eScope == WsScope::Solution ? QStringLiteral("方案") : pTab->eScope == WsScope::Recipe ? QStringLiteral("配方") : QString();
+        expect(pTab && pCardW && (strWantTag.isEmpty() ? pTag == nullptr : (pTag && pTag->text() == strWantTag)), "a card's scope tag follows wsScopeOf", strKey + QStringLiteral(": ") + strWantTag);
+    }
+    // 20261104 ZJH ④ 改上游：找边方法换一档——卡片当场跟着多 / 少；换回来复原
+    const qv::FlowNode* pNCal = pRig->sol.station(kPlain)->flow.node(strCal);   // 20261104 ZJH 方案里的卡尺
+    QString strMethod = pNCal ? pNCal->params.value(QStringLiteral("method")).toString() : QString();   // 20261104 ZJH 此刻的找边方法
+    if (strMethod.isEmpty()) strMethod = QStringLiteral("threshold");                                       // 20261104 ZJH 没写 = 规格缺省（阈值）
+    const QString strOther = strMethod == QStringLiteral("auto") ? QStringLiteral("threshold") : QStringLiteral("auto");   // 20261104 ZJH 另一档
+    expect(pTw->setParam(QStringLiteral("method"), strOther), "switch the edge method on its card", strOther);
+    pump(200);
+    lstWant = p2bWantCards(pRig, strCal);
+    lstCards = pTw->cardKeys();
+    const bool bThr = strOther == QStringLiteral("threshold");   // 20261104 ZJH 换到了阈值档
+    expect(lstCards.mid(1) == lstWant && lstCards.contains(QStringLiteral("sigma")) == bThr && lstCards.contains(QStringLiteral("minSnr")) == !bThr,
+           "cards follow the dependency at once", lstCards.join(QLatin1Char(',')));
+    expect(pTw->setParam(QStringLiteral("method"), strMethod), "switch it back");
+    pump(200);
+    expect(pTw->cardKeys().mid(1) == p2bWantCards(pRig, strCal) && pTw->cardKeys().contains(QStringLiteral("sigma")) == !bThr, "and back", pTw->cardKeys().join(QLatin1Char(',')));
+    // 20261104 ZJH ⑤ 图下读数：结果页签那几项（前四项），数值读数带单位、值同模型（没试跑 = 「—」）
+    const QStringList lstRead = pTw->readoutFields();   // 20261104 ZJH 读数
+    expect(!lstRead.isEmpty() && lstRead == pTw->resultTabFields() && lstRead.size() <= kWsBasicResults, "readouts = the first result tabs", lstRead.join(QLatin1Char(',')));
+    const WsResultTab* pValueTab = nullptr;   // 20261104 ZJH 量测值那一项的模型
+    for (const WsResultTab& r : pTw->model().vecResults) {
+        if (r.strField == QStringLiteral("value")) pValueTab = &r;
+    }
+    expect(pValueTab && pTw->readoutText(QStringLiteral("value")).startsWith(wsReadoutText(*pValueTab) + QStringLiteral(" | "))
+               && pTw->readoutText(QStringLiteral("value")).endsWith(QStringLiteral(" px")) && !pTw->readoutNg(QStringLiteral("value")),
+           "the measured value readout shows its value and unit", pTw->readoutText(QStringLiteral("value")));
+    // 20261104 ZJH ⑥ 「+」退役后的新入口：卡片右键「加到卡片上」列判定 / 专家档（名 + 此刻的值），加上限成卡（同原「+」那条路）、右键能收起
+    expect(pTw->cardMenuTexts(QStringLiteral("mode")).contains(QStringLiteral("加到卡片上")), "a card's menu offers 加到卡片上",
+           pTw->cardMenuTexts(QStringLiteral("mode")).join(QLatin1Char('|')));
+    expect(pTw->addCardMenuTexts().join(QLatin1Char('|')).contains(QStringLiteral("量测值上限")), "the add-card list has the judge-tier upper limit",
+           pTw->addCardMenuTexts().join(QLatin1Char('|')));
+    expect(pTw->addParamTab(QStringLiteral("max")), "add the upper limit as a card");
+    pump(200);
+    expect(pTw->cardKeys().contains(QStringLiteral("max")) && pTw->cardMenuTexts(QStringLiteral("max")).contains(QStringLiteral("收起这个页签")), "it is a card and can be collapsed",
+           pTw->cardKeys().join(QLatin1Char(',')));
+    expect(pTw->collapseTab(QStringLiteral("max"), true), "collapse it");
+    pump(200);
+    expect(!pTw->cardKeys().contains(QStringLiteral("max")), "collapsed", pTw->cardKeys().join(QLatin1Char(',')));
+    // 20261104 ZJH ⑦ 读数右键：结果页签那一份（连接至、设上下限）+ 「加一项读数」
+    const QStringList lstReadMenu = pTw->readoutMenuTexts(QStringLiteral("value"));   // 20261104 ZJH 量测值读数的右键
+    expect(lstReadMenu.contains(QStringLiteral("连接至…")) && lstReadMenu.contains(QStringLiteral("设上下限…")) && lstReadMenu.contains(QStringLiteral("加一项读数"))
+               && !pTw->addReadoutMenuTexts().isEmpty(),
+           "a readout's menu keeps connect / limits and offers 加一项读数", lstReadMenu.join(QLatin1Char('|')));
+    // 20261104 ZJH ⑧ 列表 ⇄ 画布：缺省列表——后续卡片行、放置区、触发页签、输出端口条藏；画布露；窗口最小尺寸两种都不超过 1600×900
+    QWidget* pDrop = pTw->findChild<QWidget*>(QStringLiteral("wsDrop"));        // 20261104 ZJH 放置区
+    QWidget* pSuccRow = pTw->findChild<QWidget*>(QStringLiteral("wsSuccRow"));  // 20261104 ZJH 后续卡片行
+    QWidget* pTrigIn = pTw->findChild<QWidget*>(QStringLiteral("wsTrigIn"));    // 20261104 ZJH 输入触发页签
+    expect(pDrop && pSuccRow && pTrigIn, "wiring parts exist");
+    if (!pDrop || !pSuccRow || !pTrigIn) return g_nFails;
+    expect(pView->flowMode() == ToolFlowMode::List && !pTw->canvasMode() && !pTw->wiringShown() && !pDrop->isVisible() && !pSuccRow->isVisible() && !pTrigIn->isVisible(),
+           "list view: no succ cards, drop zone or trigger tabs");
+    s1bExpectMinSize(pRig, "list view keeps the window minimum within 1600x900");
+    pView->flowModeButton(ToolFlowMode::Canvas)->click();   // 20261104 ZJH 点「画布」（与人点同一颗）
+    pump(200);
+    expect(pTw->canvasMode() && pTw->wiringShown() && pDrop->isVisible() && pSuccRow->isVisible() && pTrigIn->isVisible() && !pTw->addButtonsShown(),
+           "canvas view: the wiring is back, the + buttons stay gone");
+    s1bExpectMinSize(pRig, "canvas view keeps the window minimum within 1600x900");
+    pView->flowModeButton(ToolFlowMode::List)->click();     // 20261104 ZJH 点回「列表」
+    pump(200);
+    expect(!pTw->wiringShown() && !pDrop->isVisible(), "back to the list: hidden again");
+    // 20261104 ZJH ⑨ 判定 / 输出步骤页开着：右栏上块写一句、参数面板藏、标题只写「参数」；点回工具恢复
+    SideParamPanel* pPanel = pEd->sideParamPanel();   // 20261104 ZJH 右栏参数面板
+    expect(pSteps->clickStep(InspectStep::Judge), "click judge");
+    pump(200);
+    expect(pCol->stepNote().contains(QStringLiteral("没有工具参数")) && pPanel && !pPanel->isVisible() && pCol->paramHeader()->title() == QStringLiteral("参数"),
+           "judge page: the side column says it has no tool parameters", pCol->stepNote());
+    expect(pSteps->clickStep(InspectStep::Output), "click output");
+    pump(200);
+    expect(pCol->stepNote() == QStringLiteral("这一步没有工具参数。") && !pPanel->isVisible(), "output page: the same", pCol->stepNote());
+    expect(pView->clickNode(strCal), "click the caliper in the tool flow");
+    pump(200);
+    expect(pCol->stepNote().isEmpty() && pPanel->isVisible() && pCol->paramHeader()->title() == QStringLiteral("参数 · ") + strCal, "back on the workspace: the caliper's parameters again",
+           pCol->paramHeader()->title());
+    // 20261104 ZJH ⑩ 图像源：没有连接器 = 「工位的第一个工具」；图像读数是能点的小签（点了让预览条显示那张）
+    pEd->focusNode(kPlain, strSrc);
+    pump(200);
+    expect(pTw->inputLineText() == QStringLiteral("工位的第一个工具"), "the image source is the first tool", pTw->inputLineText());
+    QSignalSpy spyImg(pTw, &ToolWorkspace::resultImageRequested);   // 20261104 ZJH 点图像小签发的信号
+    expect(pTw->readoutFields().contains(QStringLiteral("image")) && pTw->clickReadoutImage(QStringLiteral("image")) && spyImg.count() == 1
+               && spyImg.at(0).at(0).toString() == strSrc && spyImg.at(0).at(1).toString() == QStringLiteral("image"),
+           "the image readout is a chip that asks the preview to show it", pTw->readoutFields().join(QLatin1Char(',')));
+    // 20261104 ZJH ⑪ 装配工位：节点工作区照旧（「+」露、不按检测排法、没有卡片行与读数）；回检测工位又按检测排法
+    pRig->selectStation(kAsm);
+    pump(300);
+    expect(!pTw->fieldLayout(), "assembly station: not the inspection layout");
+    AsmStageBoard* pBoard = pRig->pWin->asmBoard();   // 20261104 ZJH 阶段板
+    expect(pBoard && pBoard->clickCard(qa::trunk::kCapTarget), "open a node workspace from the board");
+    pump(300);
+    expect(pTw->assemblyMode() && !pTw->fieldLayout() && pTw->addButtonsShown() && pTw->cardKeys().isEmpty() && pTw->readoutFields().isEmpty() && pTw->inputLineText().isEmpty(),
+           "the assembly node workspace keeps the old look (+ shown)", pTw->paramTabKeys().join(QLatin1Char(',')));
+    expect(pTw->clickBack(), "back to the board");
+    pump(200);
+    pRig->selectStation(kPlain);
+    pump(300);
+    expect(pTw->fieldLayout() && !pTw->addButtonsShown(), "back on the inspection station: inspection layout again");
+    if (g_nFails == 0) std::printf("PASS fieldcards\n");
+    return g_nFails;
+}
+
 // 20261103 ZJH S1a 场景 imageset：图集不在左栏页签里了——选中图像源时摆在中间工作区下方 (6,3,2,7)、工作区让成 (1,3,5,7)；
 // 选中别的工具藏起、工作区回 (1,3,7,7)；功能不变（选目录、模拟运行、对比表都在）；生产 ⇄ 调机来回、反复选不叠格子；选中图像源时窗口最小尺寸不超台架窗口
 int scenarioImageSetBand() {
@@ -2935,7 +3111,8 @@ int scenarioStepCommit() {
     if (!pSteps || !pJudge || !pTw || !pWs || !pGrid) return g_nFails;
     pEd->focusNode(kPlain, strCal);   // 20261104 ZJH 选中卡尺：工作区摆它的页签
     pump(200);
-    // 20261104 ZJH 卡尺缺省露的页签里没有数值框（边极性 / 量测模式 / 取边是下拉）：从「+」加一个「量测值上限」（与人点「+」选一项同一条路）
+    // 20261104 ZJH 卡尺缺省露的页签里没有数值框（边极性 / 量测模式 / 取边是下拉）：加一个「量测值上限」卡（20261104 ZJH P2b：检测排法没有「+」，
+    // 走卡片右键「加到卡片上」那一项——与原来在「+」里选一项同一个 addParamTab）
     expect(pTw->addParamTab(QStringLiteral("max")), "add the upper limit tab from +");
     pump(200);
     // 20261104 ZJH 「量测值上限」那个数值页签（缺省不限 = 1e9）：敲一个 50
@@ -11804,6 +11981,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("sidecol")) nRc = scenarioSideColumn();    // 20261103 ZJH S1a 整页右栏
     else if (strScenario == QStringLiteral("sideparams")) nRc = scenarioSideParams(); // 20261104 ZJH P2a 右栏上块对所有工具露（说明、未标定、分组、图像源、群组）
     else if (strScenario == QStringLiteral("sideedit")) nRc = scenarioSideEdit();     // 20261104 ZJH P2a 右栏参数行改了就生效（撤销、钳位、依赖、开放、打字不打断）
+    else if (strScenario == QStringLiteral("fieldcards")) nRc = scenarioFieldCards(); // 20261104 ZJH P2b 检测工位的工具页（全上卡、「+」退役、标题一句、读数、列表 / 画布）
     else if (strScenario == QStringLiteral("imageset")) nRc = scenarioImageSetBand(); // 20261103 ZJH S1a 图集带
     else if (strScenario == QStringLiteral("stepbar")) nRc = scenarioStepBar();         // 20261103 ZJH S1b 步骤条六步与顶栏检测模式
     else if (strScenario == QStringLiteral("steppages")) nRc = scenarioStepPages();     // 20261103 ZJH S1b 判定 / 输出 / 运行步骤页
@@ -12044,6 +12222,16 @@ TEST_CASE("P2a side edit: a side row edit is written at once as one undo step an
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS sideedit")));
+}
+
+// 20261104 ZJH P2b：检测工位的工具页——卡片 = 输入图卡 + 现场档全部、判定 / 专家不上卡、依赖当场重算、「+」不露（新入口：卡片 / 读数右键）、标题一句、读数带单位、
+// 列表 / 画布管连接部件、步骤页开着右栏写一句、装配节点工作区照旧、窗口最小尺寸不超过 1600×900
+TEST_CASE("P2b field cards: on the inspection station every shown field-tier param is a card behind the input image card (judge / expert are not), dependencies apply at once, the + buttons are gone and their actions live in the card / readout menus, the title says where the input comes from, readouts show units, wiring shows only in canvas view, step pages blank the side params, the assembly node workspace keeps the old look, window minimum within 1600x900") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("fieldcards"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS fieldcards")));
 }
 
 // 20261103 ZJH S1b：步骤条六步、状态随流程与简报变、当前步跟选中、点一步选中那一类工具；顶栏检测模式五样藏、装配工位回来

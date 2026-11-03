@@ -20659,6 +20659,10 @@ Rename anyway?</translation>
             <translation>That blocked change is no longer valid (the station or solution changed): make the change again</translation>
         </message>
         <message>
+            <source>「%1」这一轮还没有这张图：先试跑一帧</source>
+            <translation>"%1" has no such image in this run yet: run one frame first</translation>
+        </message>
+        <message>
             <source>已退出取样</source>
             <translation>Sampling ended</translation>
         </message>
@@ -28204,6 +28208,14 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Template</translation>
         </message>
         <message>
+            <source>判定这一页没有工具参数。上下限在中间的表里改；每个工具自己的判定限在它的参数里「判定」那一组。</source>
+            <translation>This page has no tool parameters. Edit the limits in the table in the middle; each tool's own judge limits are in its "Judge" parameter group.</translation>
+        </message>
+        <message>
+            <source>这一步没有工具参数。</source>
+            <translation>This step has no tool parameters.</translation>
+        </message>
+        <message>
             <source>还没有图像源：在左下工具库「采集」里双击「图像源」加进来</source>
             <translation>No image source yet: double-click "Image source" under "Acquire" in the tool library (bottom left) to add one</translation>
         </message>
@@ -32852,6 +32864,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>More settings...</translation>
         </message>
         <message>
+            <source>加到卡片上</source>
+            <translation>Add as a card</translation>
+        </message>
+        <message>
             <source>规则表、穴位示教、幅值曲线拖阈值、标准形状、模板包导出导入这几样还在节点设置窗口里：从这里打开</source>
             <translation>The rule table, cavity teaching, profile threshold dragging, standard shapes and template bundle export/import are still in the node setup window: open it from here</translation>
         </message>
@@ -32862,6 +32878,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>删除这个工具</source>
             <translation>Delete this tool</translation>
+        </message>
+        <message>
+            <source>加一项读数</source>
+            <translation>Add a readout</translation>
         </message>
         <message>
             <source>把其余结果加成页签</source>
@@ -33240,6 +33260,34 @@ Recipe result "%2"</translation>
             <translation>Pick the results to write to the PLC</translation>
         </message>
         <message>
+            <source>%1 张（点开排顺序）</source>
+            <translation>%1 images (open to set the order)</translation>
+        </message>
+        <message>
+            <source>输入图还没连上：点下拉选一张</source>
+            <translation>The input image is not connected: pick one from the drop-down</translation>
+        </message>
+        <message>
+            <source>点下拉换一张输入图；右键「连接自…」</source>
+            <translation>Use the drop-down to pick another input image; right-click for "Connect from..."</translation>
+        </message>
+        <message>
+            <source>（上游没有能读的图）</source>
+            <translation>(no readable image upstream)</translation>
+        </message>
+        <message>
+            <source>点一下：预览条显示「%1」这张图</source>
+            <translation>Click: show the "%1" image in the preview</translation>
+        </message>
+        <message>
+            <source>右键：连接至… / 设上下限… / 设为配方结果 / 加一项读数</source>
+            <translation>Right-click: Connect to... / Set limits... / Make recipe result / Add a readout</translation>
+        </message>
+        <message>
+            <source>点一下：改连接（连接自… / 断开）</source>
+            <translation>Click: change the connection (Connect from... / Disconnect)</translation>
+        </message>
+        <message>
             <source>未标定：结果是像素（px）</source>
             <translation>Not calibrated: results are in pixels (px)</translation>
         </message>
@@ -33333,6 +33381,34 @@ Recipe result "%2"</translation>
         <message>
             <source>触发</source>
             <translation>Trigger</translation>
+        </message>
+        <message>
+            <source>← 接在%1后面</source>
+            <translation>← after %1</translation>
+        </message>
+        <message>
+            <source>工位的第一个工具</source>
+            <translation>First tool of the station</translation>
+        </message>
+        <message>
+            <source>必填，还没连</source>
+            <translation>required, not connected yet</translation>
+        </message>
+        <message>
+            <source>没连</source>
+            <translation>not connected</translation>
+        </message>
+        <message>
+            <source>%1连不上</source>
+            <translation>%1 cannot be reached</translation>
+        </message>
+        <message>
+            <source>接在%1后面</source>
+            <translation>after %1</translation>
+        </message>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
         </message>
     </context>
     <context>

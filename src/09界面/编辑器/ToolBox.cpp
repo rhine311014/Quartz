@@ -11,7 +11,7 @@
 #include <QAbstractItemView>
 #include <QDrag>
 #include <QLabel>    // 20261104 ZJH S2：常用签前那句「常用」
-#include <QLayout>   // 20261104 ZJH S2：常用签的换行排布（WrapLayout 派生自 QLayout）
+#include "WrapLayout.h"   // 20261104 ZJH S2：常用签的换行排布（P2b 挪成共用的）
 #include <algorithm> // 20261104 ZJH S2：std::max
 #include <QLineEdit>
 #include <QMimeData>
@@ -34,66 +34,7 @@ namespace {
 // 20261104 ZJH S2：常用签上的工具（设计 §4 P1 原文的顺序：图像源 / 轮廓匹配 / 卡尺 / 找圆 / 斑点 / 判定 / 发送结果；类型名逐个对过 ToolCatalog 的表）
 const char* const kQuickToolTypes[] = {"ImageSource", "ShapeMatch", "Caliper", "FindCircle", "Blob", "Judge", "SendResult"};
 
-// 20261104 ZJH S2：换行排布（照 Qt 示例 FlowLayout）——一行排不下就折到下一行。最小宽 = 最宽的一项（不撑工具库的最小宽），
-// 理想尺寸也只报一项那么宽（不往网格要宽度）；高随宽变（heightForWidth），由外层竖排按此刻的宽度分高
-class WrapLayout : public QLayout {
-public:
-    WrapLayout(QWidget* pParent, int nHSpacing, int nVSpacing) : QLayout(pParent), m_nHSpacing(nHSpacing), m_nVSpacing(nVSpacing) {}   // 20261104 ZJH 记下横竖间距
-    ~WrapLayout() override {
-        while (QLayoutItem* pItem = takeAt(0)) delete pItem;   // 20261104 ZJH 布局项归本布局（部件本身归父部件）
-    }
-    void addItem(QLayoutItem* pItem) override { m_lstItems.append(pItem); }   // 20261104 ZJH addWidget 最终走这里
-    int count() const override { return static_cast<int>(m_lstItems.size()); }   // 20261104 ZJH 项数
-    QLayoutItem* itemAt(int nIndex) const override { return m_lstItems.value(nIndex); }   // 20261104 ZJH 越界交空
-    // 20261104 ZJH 摘下一项（越界交空）
-    QLayoutItem* takeAt(int nIndex) override {
-        return nIndex >= 0 && nIndex < m_lstItems.size() ? m_lstItems.takeAt(nIndex) : nullptr;
-    }
-    Qt::Orientations expandingDirections() const override { return {}; }   // 20261104 ZJH 不抢多余空间
-    bool hasHeightForWidth() const override { return true; }                // 20261104 ZJH 高随宽变
-    int heightForWidth(int nWidth) const override { return doLayout(QRect(0, 0, nWidth, 0), true); }   // 20261104 ZJH 按这个宽排一遍、只量不摆
-    QSize sizeHint() const override { return minimumSize(); }               // 20261104 ZJH 理想也只要一项宽（宽度由网格列给，不往上要）
-    // 20261104 ZJH 最小尺寸：最宽、最高的一项 + 边距
-    QSize minimumSize() const override {
-        QSize sz;                                                                  // 20261104 ZJH 累计
-        for (const QLayoutItem* pItem : m_lstItems) sz = sz.expandedTo(pItem->minimumSize());   // 20261104 ZJH 取最大
-        const QMargins m = contentsMargins();                                      // 20261104 ZJH 边距
-        return sz + QSize(m.left() + m.right(), m.top() + m.bottom());            // 20261104 ZJH 交回
-    }
-    // 20261104 ZJH 摆：按给的矩形逐项排、排不下折行
-    void setGeometry(const QRect& rc) override {
-        QLayout::setGeometry(rc);   // 20261104 ZJH 基类记下矩形
-        doLayout(rc, false);        // 20261104 ZJH 真摆
-    }
-
-private:
-    // 20261104 ZJH 排一遍：bTestOnly 只量总高不摆；交回占的总高（含上下边距）
-    int doLayout(const QRect& rc, bool bTestOnly) const {
-        const QMargins m = contentsMargins();                                            // 20261104 ZJH 边距
-        const QRect rcIn = rc.adjusted(m.left(), m.top(), -m.right(), -m.bottom());     // 20261104 ZJH 能摆的地方
-        int nX = rcIn.x();         // 20261104 ZJH 下一项的左边
-        int nY = rcIn.y();         // 20261104 ZJH 这一排的上边
-        int nLineH = 0;            // 20261104 ZJH 这一排最高的一项
-        for (QLayoutItem* pItem : m_lstItems) {   // 20261104 ZJH 逐项
-            if (pItem->isEmpty()) continue;       // 20261104 ZJH 藏着的签不占位
-            const QSize sz = pItem->sizeHint();   // 20261104 ZJH 这一项要多大
-            // 20261104 ZJH 这一排已经有东西且放不下：折到下一排
-            if (nLineH > 0 && nX + sz.width() > rcIn.right() + 1) {
-                nX = rcIn.x();                    // 20261104 ZJH 回到左边
-                nY += nLineH + m_nVSpacing;       // 20261104 ZJH 下一排
-                nLineH = 0;                       // 20261104 ZJH 新的一排还没东西
-            }
-            if (!bTestOnly) pItem->setGeometry(QRect(QPoint(nX, nY), sz));   // 20261104 ZJH 真摆
-            nX += sz.width() + m_nHSpacing;                                  // 20261104 ZJH 往右挪
-            nLineH = std::max(nLineH, sz.height());                          // 20261104 ZJH 这一排的高
-        }
-        return nY + nLineH - rc.y() + m.bottom();   // 20261104 ZJH 总高
-    }
-
-    QList<QLayoutItem*> m_lstItems;   // 20261104 ZJH 各项（按加进来的顺序）
-    int m_nHSpacing = 4;              // 20261104 ZJH 横向间距
-    int m_nVSpacing = 4;              // 20261104 ZJH 竖向间距
-};
+// 20261104 ZJH S2：常用签的换行排布 WrapLayout——P2b 挪到 主题/WrapLayout.h 共用（工具页卡片行、图下读数也用它）
 
 }   // namespace
 

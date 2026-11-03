@@ -12,6 +12,7 @@
 #include <QEvent>            // 20261104 ZJH P2a：滚动区内容的布局请求
 #include <QFont>             // 20261103 ZJH 工位判定那一行加粗
 #include <QHeaderView>
+#include <QLabel>           // 20261104 ZJH P2b：步骤页开着时上块的那一句
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QTableWidget>
@@ -209,6 +210,14 @@ SetupSideColumn::SetupSideColumn(QWidget* pParent) : QWidget(pParent) {
     m_pParamBodyL = new QVBoxLayout(pBody);             // 20261103 ZJH 竖排：参数面板、弹簧
     m_pParamBodyL->setContentsMargins(0, 0, 0, 0);      // 20261103 ZJH 贴边（参数面板自己留边）
     m_pParamBodyL->setSpacing(0);                       // 20261103 ZJH 不留缝
+    // 20261104 ZJH P2b：步骤页（判定 / 输出 / 运行）开着时露的一句（原型 paramsHtml：这一步没有工具参数）；缺省藏，参数面板插在它前面
+    m_pStepNote = new QLabel(pBody);
+    m_pStepNote->setObjectName(QStringLiteral("sideStepNote"));   // 20261104 ZJH 用例按名字找
+    m_pStepNote->setWordWrap(true);                               // 20261104 ZJH 右栏窄：折行
+    m_pStepNote->setContentsMargins(hvMargins(uiTokens().nSpace3, uiTokens().nSpace2));   // 20261104 ZJH 左右 12、上下 8
+    applyFontRole(m_pStepNote, FontRole::Caption);                // 20261104 ZJH 辅助字号（原型 .dim）
+    m_pStepNote->hide();                                          // 20261104 ZJH 缺省藏
+    m_pParamBodyL->addWidget(m_pStepNote);                        // 20261104 ZJH 放进滚动区内容
     m_pParamBodyL->addStretch(1);                       // 20261103 ZJH 内容少时靠上
     m_pParamScroll->setWidget(pBody);                   // 20261103 ZJH 交给滚动区
     m_pParamScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);   // 20261104 ZJH P2a：只竖着滚（行都按右栏宽摆，不横着拖）
@@ -243,7 +252,22 @@ void SetupSideColumn::setParamPanel(SideParamPanel* pPanel) {
 
 // 20261104 ZJH P2a：标题「参数 · <工具名>」（没选 = 「参数」）
 void SetupSideColumn::setParamTitle(const QString& strTool) {
+    m_strToolTitle = strTool;   // 20261104 ZJH P2b：记下（步骤页关了按它写回）
+    if (!m_strStepNote.isEmpty()) return;   // 20261104 ZJH P2b：步骤页开着——标题只写「参数」，不跟工具
     m_pParamHeader->setTitle(strTool.isEmpty() ? tr("参数") : tr("参数 · %1").arg(strTool));   // 20261103 ZJH 标题带工具名
+}
+
+// 20261104 ZJH P2b：步骤页开着时上块只写一句（藏参数面板、标题「参数」）；空 = 换回工作区（参数面板、「参数 · <工具名>」回来）
+void SetupSideColumn::setStepNote(const QString& strNote) {
+    if (strNote == m_strStepNote) return;   // 20261104 ZJH 没变（反复摆不抖）
+    m_strStepNote = strNote;                // 20261104 ZJH 记下
+    const bool bOn = !strNote.isEmpty();    // 20261104 ZJH 步骤页开着
+    m_pStepNote->setText(strNote);          // 20261104 ZJH 那一句
+    m_pStepNote->setVisible(bOn);           // 20261104 ZJH 开着才露
+    if (m_pPanel) m_pPanel->setVisible(!bOn);   // 20261104 ZJH 参数面板：开着藏、关了露（还在滚动区里，不换父）
+    if (bOn) m_pParamHeader->setTitle(tr("参数"));   // 20261104 ZJH 标题不讲工具（原型 S.page 时「参数」后面不写工具名）
+    else setParamTitle(m_strToolTitle);              // 20261104 ZJH 写回「参数 · <工具名>」
+    fitParamHeight();                       // 20261104 ZJH 内容变了：上块高度上限跟着
 }
 
 // 20261104 ZJH P2a：上块高度上限 = 标题条 + 滚动区内容按此刻宽度要的高（内容少时不留白；内容多时伸缩比把上块卡在约 60%，滚动区自己滚）
