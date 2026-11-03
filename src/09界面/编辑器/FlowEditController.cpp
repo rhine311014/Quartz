@@ -426,6 +426,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20260925 ZJH A4 修复：清单双击（与卡片 ▶ 同语义「只运行本节点」）原先**没接线**——
     // 信号一直在发（FlowListView.cpp 双击那段），只有画布那一路接了，双击清单什么都不发生
     // 20261104 ZJH S2：双击改成同画布双击（nodeActivated，见下面工具流程那段）；这条信号如今只由右键「只运行本节点」发
+    //（20261104 ZJH P1 评审第 9 条：宿主接管时才改；独立编辑器左栏双击照旧发这条）
     connect(m_pFlowList, &FlowListView::runOnlyNodeRequested, this, &FlowEditController::onRunOnlyNode);
     // 20260925 ZJH A4：清单右键新增「停用/启用」，与卡片勾选框、画布右键走**同一个**画布方法（命令 + 重画 + 播报）
     // 20261010 ZJH Q1-13：停用 / 删除 / 改名先过装配主干的锁（锁着只在顶栏说原因，不改模型）
@@ -1340,6 +1341,12 @@ QVector<abi::CheckItem> FlowEditController::trialCheckItems(const QString& strSt
         vecOut.push_back(ci);   // 20261102 ZJH 收下
     }
     return vecOut;   // 20261102 ZJH 交回
+}
+
+// 20261104 ZJH P1 评审第 2 条：工具流程此刻的简报是不是这个工位那一次试跑的（见头文件）
+bool FlowEditController::briefsFromTrial(const QString& strStation) const {
+    // 20261104 ZJH 置着标志、有那一次的显示包、问的就是那次试跑的工位、编辑器此刻也在这个工位
+    return m_bBriefsFromTrial && m_pTrialDisplay && !strStation.isEmpty() && strStation == m_strTrialStation && strStation == m_strStation;
 }
 
 // 20261031 ZJH 别处改过参数之后：面板、框选条、图像源页、工作区标定提示重读
@@ -3740,6 +3747,7 @@ void FlowEditController::loadStation(const QString& strStation) {
     m_vecLastBriefs.clear();      // 20260914 ZJH M1-T7c：列表的结果列同样作废
     m_pTrialDisplay.reset();      // 20261102 ZJH P3-4：上一个工位的试跑检查项作废（上下限总表不拿它代替）
     m_strTrialStation.clear();    // 20261102 ZJH 不再属于任何工位
+    m_bBriefsFromTrial = false;   // 20261104 ZJH P1 评审第 2 条：简报上面刚清空，不再是试跑的
     refreshFlowList();                      // 20261031 ZJH 流程清单按新草稿重排
     showPanelNode(strStation, QString());   // 20260930 ZJH 改走统一出口：框选条跟着清空
     // 20260909 ZJH U1-d Task 6：Task 4 在这里还有一句 m_pSetup->setTarget(strStation, QString())（换工位时把
@@ -4041,7 +4049,8 @@ void FlowEditController::refreshSourcePage() {
     lst << (pDef->trigger == vision::TriggerMode::HwSync ? tr("硬触发同步在装配向导「相机同步」里改；超时、边沿与接真相机在顶栏「设备」里改；曝光、增益、加 / 移除相机在下面改（改了就生效）")
                                                          : tr("超时、边沿、IO 触发与接真相机在顶栏「设备」里改；触发、曝光、增益、加 / 移除相机在下面改（改了就生效）"));
     // 20261103 ZJH S1a：右栏里只露一行摘要（工位与等帧超时：相机、触发在下面相机区一行行写着）；逐行全文放进 ⓘ 的悬停
-    m_pSourcePage->setText(tr("工位 %1 · 等帧超时 %2 毫秒").arg(pDef->strName).arg(pDef->nTriggerTimeoutMs));
+    // 20261104 ZJH P1 评审第 7 条：工位名是人起的（可能带「%1」）——多参 arg 一次替换，数字先转成字
+    m_pSourcePage->setText(tr("工位 %1 · 等帧超时 %2 毫秒").arg(pDef->strName, QString::number(pDef->nTriggerTimeoutMs)));
     m_pSourceTip->setTip(lst.join(QLatin1Char('\n')));             // 20261031 ZJH 逐行拼成说明文字（20261103 ZJH S1a：进 ⓘ）
     if (!m_pSourceCams) return;   // 20261026 ZJH 没建相机区（不会）
     SourceCameraPanel::Model model;   // 20261026 ZJH 相机区这一份
@@ -5392,6 +5401,9 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 运行画面的上下限总表在工位没有产线记录时用它代替；发一声让开着的总表刷新（宿主那边按 1 秒节流）
     m_pTrialDisplay = result.view.pDisplay;   // 20261102 ZJH 显示包（隐式共享，不拷检查项）
     m_strTrialStation = m_strStation;          // 20261102 ZJH 跑的是这个工位（世代对上了：派工后没换过工位）
+    // 20261104 ZJH P1 评审第 2 条：下面 refreshFlowList 把工具流程的简报换成这一轮的——排在它前面置真：
+    // 换简报会经 runStateChanged 当场重算步骤条，判定那一步要在那一刻就认这一轮的检查项（与定位、测量同源）
+    m_bBriefsFromTrial = true;
     emit trialFinished(m_strStation);          // 20261102 ZJH 宿主只排一次刷新，不当场重建
     m_vecLastOutputs = result.outputs;   // 20260927 ZJH ③ P3：「结果」页按节点列这一轮的通信记录
     refreshResultView();                 // 20260925 ZJH B2：「结果」页换上这次的值
@@ -5675,6 +5687,7 @@ void FlowEditController::onFlushed(const QString& strStation, const quartz::ui::
     // 20261011 ZJH Q2b 评审 C2：产线记录流（100 ms 一条）只更新结论——清单结果列、工具流程的角标与斜纹、工作区的状态栏；
     // 不重排工具流程、不重建工作区（重建会关掉正在敲的行内输入框，把半截数值提交进在跑的产线）
     m_vecLastBriefs = vecNodes;
+    m_bBriefsFromTrial = false;   // 20261104 ZJH P1 评审第 2 条：产线记录把简报换掉了——判定那一步跟着认产线最近一条（同源）
     m_pFlowList->setRows(flowListRows(m_model.flow(), m_vecLastBriefs));  // 20261031 ZJH 流程清单按这一轮结论重排行
     m_pFlowList->setCurrentNode(m_pCanvas->selectedNode());               // 20261031 ZJH 清单当前行跟画布选中
     // 20261031 ZJH 工具流程区更新角标与斜纹

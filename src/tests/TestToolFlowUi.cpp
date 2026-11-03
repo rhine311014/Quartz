@@ -4678,6 +4678,49 @@ int scenarioLibDblClick(const QString& strRoot) {
     return g_nFails;   // 20261102 ZJH 失败数（0 = 全过）
 }
 
+// ============================================================================
+// 20261104 ZJH P1 评审第 9 条场景 listdblclick：流程清单双击两边各钉一条——独立编辑器（清单在左栏、没被宿主接管）双击一行 = 只运行本节点（原来的样子）；
+// 宿主接管后（setPanelsDetached(true) → 清单 setHosted(true)）双击一行 = 画布上双击这个工具（选中它），不再只运行本节点
+// ============================================================================
+int scenarioListDblClick(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261104 ZJH 故意不释放（子进程收尾一把杀）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();             // 20261104 ZJH 编辑器（独立：没有运行画面接管）
+    auto* pList = pEd->findChild<FlowListView*>();             // 20261104 ZJH 流程清单（独立编辑器左栏工具箱底下）
+    expect(pList != nullptr && !pList->hosted(), "the flow list sits in the standalone editor, not hosted");
+    if (!pList) return g_nFails;                               // 20261104 ZJH 没有清单做不下去
+    int nRow = -1;                                             // 20261104 ZJH 斑点那一行
+    for (int i = 0; i < pList->rowCount(); ++i) {
+        if (pList->row(i).strName == QStringLiteral("斑点")) nRow = i;   // 20261104 ZJH 找到
+    }
+    expect(nRow >= 0, "the blob has a list row", QString::number(pList->rowCount()));
+    QSignalSpy spyRunOnly(pList, &FlowListView::runOnlyNodeRequested);   // 20261104 ZJH 只运行本节点的请求
+    QSignalSpy spyActivated(pList, &FlowListView::nodeActivated);        // 20261104 ZJH 画布双击那一路
+    // 20261104 ZJH ① 独立编辑器：双击 = 只运行本节点
+    expect(pList->doubleClickRow(nRow), "double-click the blob row in the standalone editor");
+    pump(100);
+    expect(spyRunOnly.count() == 1 && spyRunOnly.value(0).value(0).toString() == QStringLiteral("斑点") && spyActivated.count() == 0,
+           "standalone editor: a double-click runs only that node (the old behaviour)",
+           QStringLiteral("runOnly=%1 activated=%2").arg(spyRunOnly.count()).arg(spyActivated.count()));
+    pump(1500);   // 20261104 ZJH 让那一次单跑回来（不留着在途的执行跨到下一步）
+    // 20261104 ZJH ② 宿主接管：双击 = 画布上双击（选中它），不再只运行本节点
+    pEd->setPanelsDetached(true);
+    pump(100);
+    expect(pList->hosted(), "handed out: the flow list is hosted");
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));   // 20261104 ZJH 先选别的（双击要把选中换到斑点）
+    pump(80);
+    nRow = -1;                                                 // 20261104 ZJH 重找（交出去后行表可能重摆过）
+    for (int i = 0; i < pList->rowCount(); ++i) {
+        if (pList->row(i).strName == QStringLiteral("斑点")) nRow = i;   // 20261104 ZJH 找到
+    }
+    expect(pList->doubleClickRow(nRow), "double-click the blob row while hosted");
+    pump(150);
+    expect(spyActivated.count() == 1 && spyRunOnly.count() == 1 && pEd->currentNode() == QStringLiteral("斑点"),
+           "hosted: a double-click goes the canvas double-click way (selects the tool), not run only",
+           QStringLiteral("runOnly=%1 activated=%2 current=%3").arg(spyRunOnly.count()).arg(spyActivated.count()).arg(pEd->currentNode()));
+    return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
+}
+
 // 20261103 ZJH 原 F2 场景 fixtureteach / fixturelink（位置修正现场主线、换位 / 加触发自动接来源）随位置修正删掉；下面两个辅助函数别的场景还在用
 
 HalconCpp::HImage fixturePartImage() {
@@ -6137,6 +6180,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("enumdrop")) nRc = scenarioEnumDrop(strRoot);           // 20261102 ZJH P4-3 下拉页签：不多于 8 项摆下拉按钮
     else if (strScenario == QStringLiteral("pathfolder")) nRc = scenarioPathFolder(strRoot);       // 20261102 ZJH P4-4 图片文件夹来源选目录
     else if (strScenario == QStringLiteral("libdblclick")) nRc = scenarioLibDblClick(strRoot);     // 20261102 ZJH P4-8 工具库真双击插入
+    else if (strScenario == QStringLiteral("listdblclick")) nRc = scenarioListDblClick(strRoot);   // 20261104 ZJH P1 评审第 9 条：清单双击（独立 = 只运行本节点，宿主接管 = 画布双击）
     else if (strScenario == QStringLiteral("pinsetup")) nRc = scenarioPinSetup(strRoot);           // 20261102 ZJH 钉图 P1 调机图钉住、试跑不换图、记进配方
     else if (strScenario == QStringLiteral("pinlive")) nRc = scenarioPinLive(strRoot);             // 20261102 ZJH 钉图 P2 改了当场重算、调手柄时结果上屏
     else if (strScenario == QStringLiteral("pinbusy")) nRc = scenarioPinBusy(strRoot);             // 20261102 ZJH 钉图 P2 忙时合并不丢最后一次
@@ -6492,6 +6536,15 @@ TEST_CASE("P4-8 tool library double click: a real mouse double click on the cali
     INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261102 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS libdblclick")));   // 20261102 ZJH 结论行
+}
+
+// 20261104 ZJH P1 评审第 9 条：流程清单双击——独立编辑器照旧只运行本节点；宿主接管（工具流程区「列表」）同画布双击
+TEST_CASE("S2 flow list double click: in the standalone editor a double-click runs only that node as before; once hosted by the tool flow area it goes the canvas double-click way") {
+    QString strOut;   // 20261104 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("listdblclick"), &strOut);   // 20261104 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261104 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS listdblclick")));   // 20261104 ZJH 结论行
 }
 
 // 20261102 ZJH 钉图 P2（用户 11-02「卡尺没有像 visionpro 一样直接生效能看到抓到的边」「还是不对每次都要运行」）：改了就在调机图上当场重算

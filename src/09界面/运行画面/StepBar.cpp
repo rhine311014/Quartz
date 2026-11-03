@@ -49,6 +49,8 @@ void StepBar::setSteps(const QVector<InspectStepInfo>& vecSteps) {
         }
         vec.push_back(s);           // 20261103 ZJH 收下
     }
+    // 20261104 ZJH P1 评审第 3 条：六步一样都没变（流程框每来一份结果都会重算一遍）——不让布局重问、不重算签位、不重画
+    if (vec == m_vecSteps) return;
     m_vecSteps = vec;      // 20261103 ZJH 换上
     updateGeometry();      // 20261103 ZJH 理想宽可能变了：布局重问
     relayoutRects();       // 20261103 ZJH 按此刻宽度重算每签

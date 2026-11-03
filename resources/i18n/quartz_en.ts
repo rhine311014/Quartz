@@ -28756,6 +28756,10 @@ Starting now will judge every part NG. Start anyway?</translation>
             <translation>Add inspection station…</translation>
         </message>
         <message>
+            <source>加一个检测或对位工位（工位数现场定；同一方案的所有配方共用）</source>
+            <translation>Add an inspection or alignment station (the number of stations is decided on site; shared by all recipes of the solution)</translation>
+        </message>
+        <message>
             <source>开「加工位」框：检测工位建好后自带一个图像源；框里也能改选对位工位</source>
             <translation>Opens the "Add station" dialog: a new inspection station comes with an image source; you can also pick an alignment station there</translation>
         </message>

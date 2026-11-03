@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 03:20 - P1 评审与变异存活修复
+- **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`、`InspectSteps.h/.cpp`、`SetupStationList.h/.cpp`、`StepBar.cpp`、`StepPages.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`FlowListRows.cpp`、`FlowListView.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`src/tests/TestAsmUi.cpp`、`TestFlowListRows.cpp`、`TestInspectSteps.cpp`、`TestToolFlowUi.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`、`HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: P1 闸门全量 4313 ×2 绿、变异 21 处 18 红后，按评审（`.tmp_test/fix/review-p1.md`）修：判定步与别的步同源（工具流程此刻结果来自试跑时总表与判定步用试跑的检查项，产线记录换掉结果后认回产线）；生产态 / 右栏不露时不排「最近一次」，步骤条与运行页检查单内容不变不动、样式表值不变不设；装配排法「加工位」恢复普通按钮（只有检测排法是菜单）；两处链式 .arg 改多参（名字里含 %1 不错位）；中间那一格摆放加重入闸与合批（一次选中只摆一回），进步骤页前先交工作区输入框的值；独立编辑器流程清单双击恢复「只运行本节点」。存活 3 处补用例（跑过但一个都没跑到写「还没跑」、程序化选中换回工作区、进判定页重建总表）复跑全红
+- **关联功能**: 调机界面重排 P1
+
 ### 01:25 - 左栏列表 / 画布与常用工具（P1 第三刀）
 - **修改文件**: `src/09界面/编辑器/FlowListRows.h/.cpp`、`FlowListView.h/.cpp`、`ToolBox.h/.cpp`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/ToolFlowView.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`SetupSideColumn.cpp`、`src/09界面/主题/Theme.cpp`、`DotIcon.h`、`src/09界面/README.md`、`src/tests/TestAsmUi.cpp`、`TestFlowListRows.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 新增

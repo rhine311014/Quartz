@@ -442,3 +442,21 @@ TEST_CASE("S1a recent runs: all passed is OK, never run is 还没跑, skipped to
     REQUIRE(rowsEmpty.size() == 1);
     CHECK(rowsEmpty[0].bStation);
 }
+
+// 20261104 ZJH P1 变异 M7（`!bHaveRun || nRan == 0` 去掉后半没被发现）：跑过了（bHaveRun 真），但这一轮一个工具都没跑到——
+// 简报全对不上流程里的工具（改名 / 换工位后的旧简报）或一份都没有。工位判定照样写「还没跑」，不能因为「没有没过的」就写 OK
+TEST_CASE("S1a recent runs: a run that reached no tool (briefs match no tool, or none at all) still says 还没跑 on the station row, never OK") {
+    NodeBrief ghost;                                   // 20261104 ZJH 一条对不上任何工具的简报
+    ghost.strNode = QStringLiteral("不在流程里");     // 20261104 ZJH 流程里没有这个名字
+    ghost.bOk = true;                                  // 20261104 ZJH 合格（若被认进来就会凑成 OK）
+    ghost.nUs = 1000;                                  // 20261104 ZJH 1 ms
+    for (const QVector<NodeBrief>& vecBriefs : {QVector<NodeBrief>{ghost}, QVector<NodeBrief>{}}) {   // 20261104 ZJH 对不上 / 一份都没有
+        const QVector<RecentRunRow> rows = recentRunRows(diamond(), vecBriefs, true);   // 20261104 ZJH 跑过了
+        REQUIRE(rows.size() == 5);                     // 20261104 ZJH 4 个工具 + 工位判定
+        for (int i = 0; i < 4; ++i) CHECK(rows[i].strResult == QStringLiteral("—"));   // 20261104 ZJH 各工具都没跑到
+        CHECK(rows[4].bStation);
+        CHECK(rows[4].strResult == QStringLiteral("还没跑"));   // 20261104 ZJH 不是「OK」
+        CHECK(rows[4].tone == ResultTone::Dim);                // 20261104 ZJH 次要色（不是绿）
+        CHECK(rows[4].strTime == QStringLiteral("—"));         // 20261104 ZJH 没有合计
+    }
+}

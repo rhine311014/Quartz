@@ -177,6 +177,9 @@ public:
     // 20261102 ZJH P3-4（用户 11-01 现场走查第 11 条「上下限页不认试跑」）：这个工位最近一次本地试跑的检查项（节点名与来源已换成方案名）。
     // 编辑器此刻不在这个工位、或换工位后还没试跑过：空。运行画面的上下限总表在工位没有产线记录时用它代替
     QVector<abi::CheckItem> trialCheckItems(const QString& strStation) const;
+    // 20261104 ZJH P1 评审第 2 条：工具流程此刻的结果（流程框 / 清单 / 步骤条定位、测量那几步用的那份简报）是不是这个工位那一次本地试跑的——
+    // 试跑落地时置真；产线记录真把简报换掉（不在本地结果态、没钉调机图）或换工位时置假。运行画面的判定那一步与上下限总表按它认试跑（与别的步同源）
+    bool briefsFromTrial(const QString& strStation) const;
 
     // ---- 20261102 ZJH 钉图 P1（用户 11-02「还是不对每次都要运行，但是一运行图像就变了，模板之所以叫模板就是在固定的一张图上做所有工具」）----
     // 每个工位在调机里有一张**调机图**，钉住：编辑器的本地执行（试跑一帧、运行到此、只运行此节点、改参自动重跑、在图上画前的自动试跑、
@@ -630,6 +633,7 @@ private:
     QVector<vision::NodeBrief> m_vecLastBriefs;   // 20260914 ZJH M1-T7c：最近一次喂给画布的结果，模型变了重摆列表时结果列不清空
     std::shared_ptr<const vision::DisplayPack> m_pTrialDisplay;   // 20261102 ZJH P3-4：最近一次本地试跑的显示包（检查项按草稿名；换工位清掉）
     QString m_strTrialStation;                                    // 20261102 ZJH P3-4：那一次试跑的是哪个工位
+    bool    m_bBriefsFromTrial = false;                           // 20261104 ZJH P1 评审第 2 条：工具流程此刻的简报来自那一次试跑（产线记录还没顶过它）
     FlowCanvas*    m_pCanvas   = nullptr;         // 20261031 ZJH 节点画布
     PreviewStrip*  m_pPreview  = nullptr;   // 20261031 ZJH 预览条（大图）
     PropertyPanel* m_pProps    = nullptr;   // 20260907 ZJH 可编辑模式：**不调** setReadOnly(true)（缺省即可编辑），编辑器就是改配方的地方

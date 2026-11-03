@@ -264,7 +264,10 @@ FlowListView::FlowListView(QWidget* pParent) : QWidget(pParent) {
     connect(m_pTable, &QTableWidget::cellDoubleClicked, this, [this](int nRow, int) {
         const QString strNode = nodeAtRow(nRow);  // 20261031 ZJH 双击的那行对应的节点名
         // 20260918 ZJH 用户 09-18「单个节点运行」：双击跟着卡片的运行键一起改语义，两处手感一致（20261104 ZJH S2：卡片双击 09-19 起已改成打开它，这里跟上）
-        if (!strNode.isEmpty()) emit nodeActivated(strNode);
+        if (strNode.isEmpty()) return;                  // 20261104 ZJH 行号对不上：不报
+        // 20261104 ZJH P1 评审第 9 条：只在宿主接管（工具流程区「列表」）时同画布双击；独立编辑器左栏照旧只运行本节点
+        if (m_bHosted) emit nodeActivated(strNode);     // 20261104 ZJH 宿主接管：画布双击那一路
+        else emit runOnlyNodeRequested(strNode);        // 20261104 ZJH 独立编辑器：原来的只运行本节点
     });
     connect(&Theme::instance(), &Theme::changed, this, &FlowListView::repaintTheme);  // 20261031 ZJH 主题换了整表重摆，色点与结果色跟着换
     setRows({});  // 20261031 ZJH 起始空表：此时显示空状态

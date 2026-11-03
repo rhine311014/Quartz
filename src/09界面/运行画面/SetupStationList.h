@@ -47,6 +47,10 @@ public:
     // 20261103 ZJH 「新建装配工位」那一项露不露、字（规则同 EditorToolBar::setNewAssemblyEntry：bVisible = 接了向导页且有「编辑流程」能力；
     // strResume 非空 = 有进行中的向导，字改成「装配向导：<名>」、点了接着做）
     void setNewAssemblyEntry(bool bVisible, const QString& strResume);
+    // 20261104 ZJH P1 评审第 4 条：「加工位」挂不挂菜单——检测排法挂（「加检测工位…」「新建装配工位」两项）；缺省 / 装配排法是原来那颗普通按钮，
+    // 点一下直接报 addClicked（开加工位框），露不露只看加工位钩子（装配排法的新建装配工位只在编辑器顶栏那一份）
+    void setMenuMode(bool bMenu);
+    bool menuMode() const { return m_bMenuMode; }   // 20261104 ZJH 用例看
     QMenu* addMenu() const { return m_pAddMenu; }                       // 20261103 ZJH 用例入口：「加工位 ▾」菜单
     QAction* addStationAction() const { return m_pActAddStation; }      // 20261103 ZJH 用例入口：「加检测工位…」
     QAction* newAssemblyAction() const { return m_pActNewAsm; }         // 20261103 ZJH 用例入口：「新建装配工位 / 装配向导：<名>」
@@ -72,6 +76,7 @@ private:
     QMenu*       m_pAddMenu = nullptr;        // 20261103 ZJH S1b：「加工位 ▾」菜单
     QAction*     m_pActAddStation = nullptr;  // 20261103 ZJH S1b：「加检测工位…」（缺省藏：没接加工位钩子）
     QAction*     m_pActNewAsm = nullptr;      // 20261103 ZJH S1b：「新建装配工位 / 装配向导：<名>」（缺省藏）
+    bool         m_bMenuMode = false;         // 20261104 ZJH P1 评审第 4 条：「加工位」此刻挂着菜单（检测排法）；假 = 原来那颗普通按钮
     QListWidget* m_pList = nullptr;     // 20261024 ZJH 工位行
     QPushButton* m_pRemove = nullptr;   // 20261024 ZJH 「删除工位」
     QPushButton* m_pRename = nullptr;   // 20261024 ZJH P2-a5「改名…」

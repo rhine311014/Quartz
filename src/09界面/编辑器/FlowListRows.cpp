@@ -23,9 +23,15 @@ void fillBranchShape(const vision::Flow& flow, QVector<FlowListRow>* pRows) {
     QVector<FlowListRow>& rows = *pRows;   // 20261104 ZJH 行表（就地改）
     QHash<QString, int> mapRowOf;          // 20261104 ZJH 节点名 → 行号（判「排在前面」、按清单顺序排父）
     for (int i = 0; i < static_cast<int>(rows.size()); ++i) mapRowOf.insert(rows[i].strName, i);   // 20261104 ZJH 逐行记行号
+    // 20261104 ZJH P1 评审第 3 条：类型 → 类别名，这一趟里同一种类型只查一次目录（ToolCatalog::info 每次线性查表、按界面语言译一遍整条；结果不变）
+    QHash<QString, QString> mapCategoryOf;
     for (int i = 0; i < static_cast<int>(rows.size()); ++i) {   // 20261104 ZJH 逐行算（前面的行此刻已经算好）
         FlowListRow& row = rows[i];        // 20261104 ZJH 这一行
-        row.strCategory = ToolCatalog::categoryName(ToolCatalog::info(row.strType).category);   // 20261104 ZJH 类别名（目录里没有 = 「其它」）
+        auto itCat = mapCategoryOf.constFind(row.strType);   // 20261104 ZJH 这一趟查过这种类型没有
+        if (itCat == mapCategoryOf.constEnd()) {             // 20261104 ZJH 没查过：查目录、记下
+            itCat = mapCategoryOf.insert(row.strType, ToolCatalog::categoryName(ToolCatalog::info(row.strType).category));
+        }
+        row.strCategory = itCat.value();   // 20261104 ZJH 类别名（目录里没有 = 「其它」）
         // 20261104 ZJH 直接上游：自环、指向不存在的节点、重边都不算
         for (const QString& strFrom : flow.predecessors(row.strName)) {
             if (strFrom == row.strName || !mapRowOf.contains(strFrom) || row.lstParents.contains(strFrom)) continue;   // 20261104 ZJH 不算的跳过

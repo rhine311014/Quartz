@@ -50,7 +50,8 @@ ToolPick pickTools(InspectStep step, const QVector<FlowListRow>& vecRows, const 
 // 20261103 ZJH 「做完」时那句：一个工具写它的名字，多个写「X 等 N 个」
 QString doneToolText(const ToolPick& pick) {
     if (pick.nCount <= 1) return pick.strFirst;   // 20261103 ZJH 只有一个
-    return QCoreApplication::translate("quartz::ui::InspectSteps", "%1 等 %2 个").arg(pick.strFirst).arg(pick.nCount);   // 20261103 ZJH 多个
+    // 20261103 ZJH 多个（20261104 ZJH P1 评审第 7 条：工具名是人起的、可能带「%1」——多参 arg 一次替换，个数先转成字）
+    return QCoreApplication::translate("quartz::ui::InspectSteps", "%1 等 %2 个").arg(pick.strFirst, QString::number(pick.nCount));
 }
 
 // 20261103 ZJH 没过那句：「卡尺 2 未找到 · 没找到边」（工具名 + 「最近一次」那一行的结果）

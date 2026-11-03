@@ -134,6 +134,16 @@ TEST_CASE("InspectSteps locate / measure: tools of the step's catalog categories
     }
 }
 
+// 20261104 ZJH P1 评审第 7 条：工具名是人起的，里面可能就有「%1」——「X 等 N 个」走多参 arg（一次替换），名字里的 %1 不会被下一次 arg 当成占位符吃掉
+TEST_CASE("InspectSteps locate: a tool name containing %1 stays intact in 'X 等 N 个' (one multi-arg replacement, not chained arg)") {
+    // 20261104 ZJH 两个定位工具，第一个的名字里带「%1」
+    const Flow f = chain({{QStringLiteral("定位%1"), QStringLiteral("FitLine")}, {QStringLiteral("直线 2"), QStringLiteral("FitLine")}});
+    const InspectStepInfo loc = stepOf(inspectSteps(f, {}, false, {}), InspectStep::Locate);   // 20261104 ZJH 还没跑：做完、写有什么
+    CHECK(loc.state == InspectStepState::Done);
+    CHECK(loc.strWhy == QStringLiteral("定位%1 等 2 个"));   // 20261104 ZJH 链式 .arg(名).arg(2) 会写成「定位2 等 %2 个」
+    CHECK(loc.strTool == QStringLiteral("定位%1"));          // 20261104 ZJH 点它去的那个名字也原样
+}
+
 TEST_CASE("InspectSteps judge: limit sheet rows make it done ('N 项'), rows that did not pass turn it yellow ('N 项没过'), no rows is todo; it always goes to its page") {
     InspectStepFacts facts;   // 20261103 ZJH 上下限总表
     facts.nLimitRows = 4;     // 20261103 ZJH 4 项

@@ -128,9 +128,12 @@ RunReadyPage::RunReadyPage(QWidget* pParent) : QWidget(pParent) {
 void RunReadyPage::setSteps(const QVector<InspectStepInfo>& vecSteps) {
     for (int i = 0; i < m_vecRows.size(); ++i) {              // 20261103 ZJH 逐行
         for (const InspectStepInfo& s : vecSteps) {           // 20261103 ZJH 在给的里面找这一步
-            if (s.step == m_vecRows.at(i).info.step) { m_vecRows[i].info = s; break; }   // 20261103 ZJH 找到就换上
+            if (s.step != m_vecRows.at(i).info.step) continue;   // 20261103 ZJH 不是这一步
+            if (s == m_vecRows.at(i).info) break;             // 20261104 ZJH P1 评审第 3 条：这一行没变——不重写字、不重设样式表
+            m_vecRows[i].info = s;                            // 20261103 ZJH 换上
+            refreshRow(i);                                    // 20261103 ZJH 写进那一行
+            break;                                            // 20261103 ZJH 找到了
         }
-        refreshRow(i);                                        // 20261103 ZJH 写进那一行
     }
 }
 
@@ -178,10 +181,13 @@ void RunReadyPage::refreshRow(int nRow) {
     } else {                                        // 20261103 ZJH 标黄 / 未做：写字（setText 会清掉图）
         r.pBadge->setText(r.info.state == InspectStepState::Warn ? QStringLiteral("!") : QStringLiteral("·"));   // 20261103 ZJH 两种字
     }
-    r.pBadge->setStyleSheet(QStringLiteral("color: %1; font-weight: bold;").arg(col.name()));   // 20261103 ZJH 圆标用状态色
+    // 20261104 ZJH P1 评审第 3 条：样式表值没变就不设（setStyleSheet 每次都让部件重解析、重算尺寸）
+    const QString strBadgeCss = QStringLiteral("color: %1; font-weight: bold;").arg(col.name());   // 20261103 ZJH 圆标用状态色
+    if (r.pBadge->styleSheet() != strBadgeCss) r.pBadge->setStyleSheet(strBadgeCss);              // 20261104 ZJH 变了才设
     r.pWhy->setText(r.info.strWhy);                     // 20261103 ZJH 说明
     r.pWhy->setToolTip(r.info.strWhy);                  // 20261103 ZJH 省略了也看得到全文
-    r.pWhy->setStyleSheet(QStringLiteral("color: %1;").arg(col.name()));   // 20261103 ZJH 说明用状态色
+    const QString strWhyCss = QStringLiteral("color: %1;").arg(col.name());   // 20261103 ZJH 说明用状态色
+    if (r.pWhy->styleSheet() != strWhyCss) r.pWhy->setStyleSheet(strWhyCss);  // 20261104 ZJH 变了才设
 }
 
 }  // namespace quartz::ui

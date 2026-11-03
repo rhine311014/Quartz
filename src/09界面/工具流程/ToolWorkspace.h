@@ -90,6 +90,9 @@ public:
     bool beginNumberEdit(const QString& strKey, const QString& strText);   // 在数值页签上开行内输入框、填进 strText（不提交）
     bool numberEditing() const;                           // 行内输入框还开着
     void cancelNumberEdit();                              // 关掉行内输入框、不提交（Esc）
+    // 20261104 ZJH P1 评审第 8 条：行内输入框开着就当场交值（与回车 / 失焦同一个处理：写开框时抓下的目标、关框、补做推迟的重建）。
+    // 宿主换掉工作区那一格之前调——不先交的话，藏工作区那一刻失焦才交，交值又经信号回来摆那一格（重入）。没开着 / 已交过：什么都不做、交回假
+    bool commitNumberEdit();
     // 20261015 ZJH Q13c-T3（设计 2026-10-15-quartz-q13c-interface-design R8）：开放成配方参数 / 结果（用例口，与页签右键菜单同一条路）。
     // strTabId = 页签标识（群组里是「成员.键」）；页签不在、不能开放（菜单里灰着）、已开放 / 没开放时返回假
     bool exposeTab(const QString& strTabId, bool bParam);         // 「设为配方参数 / 设为配方结果」

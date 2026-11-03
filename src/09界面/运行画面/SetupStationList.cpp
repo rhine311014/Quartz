@@ -36,7 +36,7 @@ SetupStationList::SetupStationList(QWidget* pParent) : QWidget(pParent) {
     m_pAdd = new QPushButton(tr("加工位"), this);      // 20261024 ZJH 加；20261028 ZJH P3-b：字里去掉了 ＋（20261103 ZJH S1b：下拉箭头由挂菜单的按钮自己画，字里不写 ▾——P3-b 不许字面量里放符号当图标）
     m_pAdd->setObjectName(QStringLiteral("stationAddMenu"));   // 20261103 ZJH S1b：用例按名字找
     m_pAdd->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));   // 20261028 ZJH P3-b：加号图标（原字前的 ＋）
-    m_pAdd->setToolTip(tr("加一个检测或对位工位，或走装配向导新建装配工位（工位数现场定；同一方案的所有配方共用）"));   // 20261031 ZJH 悬停说明加工位的作用范围（20261103 ZJH S1b：菜单里多了装配向导）
+    m_pAdd->setToolTip(tr("加一个检测或对位工位（工位数现场定；同一方案的所有配方共用）"));   // 20261031 ZJH 悬停说明加工位的作用范围（20261103 ZJH S1b：菜单里多了装配向导——20261104 ZJH 那句挪进 setMenuMode 菜单模式；缺省回原来这句）
     m_pAdd->setProperty("ghost", true);              // 20261028 ZJH P3-i：标题条上用透明按钮（平时无底无框，悬停才露；28 px 高放得下）
     // 20261103 ZJH S1b：「加工位 ▾」菜单——挂在按钮上（QPushButton::setMenu：按下就弹、按钮自己画下拉箭头；同配方参数和结果页「添加」的做法）
     m_pAddMenu = new QMenu(this);                    // 20261103 ZJH 菜单（本部件作父）
@@ -49,7 +49,11 @@ SetupStationList::SetupStationList(QWidget* pParent) : QWidget(pParent) {
     m_pActNewAsm->setVisible(false);                 // 20261103 ZJH 缺省藏（接了向导页且有「编辑流程」能力才露）
     connect(m_pActNewAsm, &QAction::triggered, this, &SetupStationList::newAssemblyClicked);   // 20261103 ZJH 只报「点了」（运行画面接原 newAssemblyRequested 那条路）
     m_pAddMenu->setToolTipsVisible(true);            // 20261103 ZJH 菜单项悬停也有说明
-    m_pAdd->setMenu(m_pAddMenu);                     // 20261103 ZJH 挂上菜单（按下弹出；界面用例点菜单项走 QAction::trigger，与用户点同一条路）
+    // 20261103 ZJH 挂上菜单（按下弹出；界面用例点菜单项走 QAction::trigger，与用户点同一条路）——20261104 ZJH P1 评审第 4 条：只在菜单模式（检测排法）挂，
+    // 缺省是原来那颗普通按钮：点一下直接报 addClicked（装配排法不动；新建装配工位只在编辑器顶栏那一份）
+    connect(m_pAdd, &QPushButton::clicked, this, [this] {
+        if (!m_bMenuMode) emit addClicked();         // 20261104 ZJH 普通按钮：点了就报（菜单模式下按下弹菜单，不在这里报）
+    });
     m_pAdd->hide();                                  // 20261103 ZJH 菜单里一项都没露：按钮也不露
     m_pHeader->addTrailing(m_pAdd);                  // 20261028 ZJH P3-i：「加工位」挂在标题条右侧
     m_pList = new QListWidget(this);                 // 20261024 ZJH 一行一个工位（两行字：名字 / 说明）
@@ -120,8 +124,22 @@ void SetupStationList::setNewAssemblyEntry(bool bVisible, const QString& strResu
     syncAddButton();                      // 20261103 ZJH 按钮跟着
 }
 
-// 20261103 ZJH S1b：菜单里有一项露着才露「加工位 ▾」
+// 20261104 ZJH P1 评审第 4 条：「加工位」挂不挂菜单（检测排法挂；装配排法是原来那颗普通按钮）
+void SetupStationList::setMenuMode(bool bMenu) {
+    m_bMenuMode = bMenu;                               // 20261104 ZJH 记下
+    m_pAdd->setMenu(bMenu ? m_pAddMenu : nullptr);     // 20261104 ZJH 挂上 / 摘下菜单（菜单归本部件所有，摘下不删）
+    // 20261104 ZJH 悬停：菜单模式说两样都能加，普通按钮说原来那句
+    m_pAdd->setToolTip(bMenu ? tr("加一个检测或对位工位，或走装配向导新建装配工位（工位数现场定；同一方案的所有配方共用）")
+                             : tr("加一个检测或对位工位（工位数现场定；同一方案的所有配方共用）"));
+    syncAddButton();                                   // 20261104 ZJH 露不露跟着
+}
+
+// 20261103 ZJH S1b：菜单里有一项露着才露「加工位 ▾」（20261104 ZJH 普通按钮：有加工位钩子才露，同原来）
 void SetupStationList::syncAddButton() {
+    if (!m_bMenuMode) {                                // 20261104 ZJH 普通按钮
+        m_pAdd->setVisible(m_pActAddStation->isVisible());   // 20261104 ZJH 有加工位钩子才露（同原来）
+        return;
+    }
     m_pAdd->setVisible(m_pActAddStation->isVisible() || m_pActNewAsm->isVisible());   // 20261103 ZJH 两项都藏 = 按钮也藏
 }
 

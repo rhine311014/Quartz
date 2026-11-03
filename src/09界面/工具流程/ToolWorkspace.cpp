@@ -2299,6 +2299,14 @@ bool ToolWorkspace::beginNumberEdit(const QString& strKey, const QString& strTex
 
 bool ToolWorkspace::numberEditing() const { return !m_pNumberEdit.isNull() && m_pNumberEdit->isVisible(); }  // 20261031 ZJH 行内输入框还开着且看得见
 
+// 20261104 ZJH P1 评审第 8 条：行内输入框开着就当场交值（见头文件）
+bool ToolWorkspace::commitNumberEdit() {
+    auto* pEdit = qobject_cast<QLineEdit*>(m_pNumberEdit.data());   // 20261104 ZJH 开着的行内输入框（成员按 QWidget 存）
+    if (!pEdit || pEdit->property("done").toBool()) return false;   // 20261104 ZJH 没开着 / 已交过：不做
+    emit pEdit->editingFinished();   // 20261104 ZJH 走开框时接的那个处理（同回车：按抓下的目标写值、关框、补做推迟的重建）
+    return true;                     // 20261104 ZJH 交了
+}
+
 // 20261031 ZJH 关掉行内输入框且不提交，对应 Esc
 void ToolWorkspace::cancelNumberEdit() {
     if (m_pNumberEdit.isNull()) return;         // 20261031 ZJH 没开着就不做事

@@ -38,6 +38,7 @@ struct InspectStepInfo {
     QString strWhy;                                     // 20261103 ZJH 一句说明（做完说「有什么」、未做 / 标黄说「还差什么 / 哪里没过」）
     InspectStepGo eGo = InspectStepGo::Page;            // 20261103 ZJH 点它去哪
     QString strTool;                                    // 20261103 ZJH eGo == Tool 时选中哪个工具（标黄时是没过的那个，否则是这一类第一个）
+    bool operator==(const InspectStepInfo&) const = default;   // 20261104 ZJH P1 评审第 3 条：逐项比（步骤条 / 运行步骤页没变就不重摆、不重画、不重设样式）
 };
 
 // 20261103 ZJH 按事实算六步（顺序 = 枚举顺序，恒为 6 项）。判据（设计 P1 表）：

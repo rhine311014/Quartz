@@ -47,6 +47,7 @@ signals:
     // 20261104 ZJH S2：鼠标点了一行（点已选中的那行也发；选中变化走 nodeSelected）——宿主当成「在工具流程上点了它」（停在步骤页上时换回工作区）
     void rowClicked(const QString& strNode);
     // 20261104 ZJH S2：双击一行 = 画布上双击这个工具（编辑器选中它、没建过模的模板类直接进框选）；原来双击是只运行本节点，那件事留在右键
+    //（20261104 ZJH P1 评审第 9 条：只在宿主接管 setHosted(true) 时这样；独立编辑器左栏双击照旧发 runOnlyNodeRequested）
     void nodeActivated(const QString& strNode);
     // 20261104 ZJH S2：从工具库拖来一个工具落在清单上——插到落点那一行的工具后面（落在空白 / 清单空着 = 插到最后；同工具流程画布上的拖放）
     void toolDropped(const QString& strType, const QString& strAnchor);
