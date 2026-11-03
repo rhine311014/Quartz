@@ -2,6 +2,12 @@
 
 ## [2026-11-03]
 
+### 12:35 - 从轮廓建模参考点修正
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.h/.cpp`, `src/tests/TestShapeMatch.cpp`
+- **修改类型**: 修改
+- **修改内容**: 真界面走查（快照里用户那份配方1，模板提取换成「自动」）发现同一张调机图上匹配的行 / 列跳了约 75 px。根因：HALCON 对从轮廓（XLD）训的模型，缺省参考点是轮廓外接轴向矩形的中心，从图像训的是训练域重心；原点偏移原来一律按重心下发，从轮廓时参考点偏到外接矩形中心，基准跟着偏、下游框整体挪走（09-20 起的从轮廓档就有）。改为按模型自己的缺省参考点下发偏移，参考点恒为「重心 + 偏移」（或十字架）；从轮廓训的把缺省参考点写进训练摘要（tplDefaultRow / Col），两条读回路径按它下发。修后同一张图上从图像 2895.68 / 1521.96 → 自动 2894.75 / 1522.32（< 1 px，是两份模型真实的位姿差）。老的从轮廓资产（摘要里没这个键）读回照旧，重训一次才换成新口径
+- **关联功能**: 轮廓匹配建模、定位基准
+
 ### 11:29 - 位置修正整个删掉
 - **修改文件**: 删 `src/06检测工具/17位置修正/`（6 个文件）、`src/01视觉内核/abi/FixtureRef.h`、`src/tests/TestFixture.cpp`；新增 `src/01视觉内核/RetiredTools.h/.cpp`、`src/tests/TestRetiredTools.cpp`；改 `src/01视觉内核/RecipeDoc.h/.cpp`（loadSolutionFile 装成后摘退役节点）、`NodeRefs.cpp` / `NodeRefCheck.cpp` / `InstanceRegions.h/.cpp`（登记与体检去掉位置修正）、`src/10应用/main.cpp`（开机 / 换型报警「工具退役」+ 审计）、`src/09界面/编辑器/FlowEditController.h/.cpp`（删设基准 / 来源下拉 / 自动接来源；借前驱基准前核提供者上一轮出没出基准）、`FlowCanvas.h/.cpp`（删 setLinkHook）、`工具流程/ToolWorkspace*.h/.cpp`、`ToolConnect.h/.cpp`、`主题/ToolCatalog.cpp`、`工具目录/ToolWizard.h/.cpp`、`系统页/FirstRunGuide.cpp`、`节点设置/RegionPage.cpp`、`06检测工具/22几何校正/RectifyParams.cpp`、两份 README、`recipes/aa_corner.json`、CMake 三处、十余个用例、两份 .ts
 - **修改类型**: 删除 / 新增 / 修改
