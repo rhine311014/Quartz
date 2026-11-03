@@ -95,4 +95,16 @@ ScreenLayout q3InspectionFactoryLayout() {
     return layout;  // 20261031 ZJH 返回 Q3 检测出厂
 }
 
+// 20261102 ZJH 第 1 刀 A9：11-02 之前的装配出厂——从检测出厂出发，判定 / 检查项 / 模板状态 / 统计 / 右栏页签全藏，装配看板占满右栏 8 行
+ScreenLayout p1AssemblyFactoryLayout() {
+    ScreenLayout layout = ScreenLayout::defaultLayout();   // 20261102 ZJH 从检测出厂出发（面板集合同那时）
+    // 20261102 ZJH 那时右栏这几块全藏
+    for (const char* szId : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats, PanelId::kSideTabs}) layout.setVisible(QLatin1String(szId), false);
+    if (PanelPlacement* pBoard = layout.find(QLatin1String(PanelId::kAsmBoard))) {   // 20261102 ZJH 装配看板
+        pBoard->nRowSpan = 8;     // 20261102 ZJH 那时占满右栏
+        pBoard->bVisible = true;  // 20261102 ZJH 上屏
+    }
+    return layout;  // 20261102 ZJH 返回旧装配出厂
+}
+
 }

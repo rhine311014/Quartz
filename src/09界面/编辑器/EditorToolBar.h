@@ -31,7 +31,7 @@ public:
     // 对首项的处理一致：调用方须先连好 stationChanged 再调本方法，否则这一次补发会被错过
     void setStations(const QStringList& lstStations);
     QString currentStation() const;  // 20261031 ZJH 下拉当前选中的工位名
-    // 20261007 ZJH P1-收尾 B7：方案换过（换型 / BV 导入 / 增删工位）之后重填工位表并定位到 strSelect，**不**发 stationChanged——
+    // 20261007 ZJH P1-收尾 B7：方案换过（换型 / 导入 / 增删工位）之后重填工位表并定位到 strSelect，**不**发 stationChanged——
     // 与 setStations 的差别就在这：那个是构造时用的，重建完补发一次首项；这里是宿主已经决定好看哪个工位，只把下拉掰过去
     void replaceStations(const QStringList& lstStations, const QString& strSelect);
     // 20261007 ZJH P2-5a 复审 Minor 11：按最长的工位名给下拉定宽（有上限，再长中间省略、悬停看全名）；每次重填后调。

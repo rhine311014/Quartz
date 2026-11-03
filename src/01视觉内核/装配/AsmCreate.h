@@ -18,7 +18,7 @@ namespace quartz::assembly {
 
 // 20261011 ZJH 向导里的一个选项（工艺模板、运控平台、安装方式、触发来源、运动输出）
 struct AsmChoice {
-    QString strId;            // 选项键（guide / recheck / pick / place；xyd / uvw / robot；fixed / follow；manual / plc / bv / io / robot / opcua；sim / plc）
+    QString strId;            // 选项键（guide / recheck / pick / place；xyd / uvw / robot；fixed / follow；manual / plc / io / robot / opcua；sim / plc）  // 20261102 ZJH 触发来源去掉 bv（BV 兼容随 BV 删了）
     QString strLabel;         // 显示名（界面语言）
     bool bAvailable = true;   // 现在能不能选
     QString strWhyNot;        // 不能选的原因（哪一段提供 / 缺什么）

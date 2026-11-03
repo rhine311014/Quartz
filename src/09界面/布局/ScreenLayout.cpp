@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QJsonValue>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
+#include <QStringList>        // 20261102 ZJH 退役面板表（isRetiredPanel）
 
 namespace quartz::ui {
 
@@ -57,13 +58,18 @@ QString panelTitle(const QString& strId) {
     if (strId == QLatin1String(PanelId::kLog))     return QCoreApplication::translate("quartz::ui::ScreenLayout", "日志");
     // 20261031 ZJH 历史与 NG 墙
     if (strId == QLatin1String(PanelId::kHistory)) return QCoreApplication::translate("quartz::ui::ScreenLayout", "历史");
-    if (strId == QLatin1String(PanelId::kAlign))   return QCoreApplication::translate("quartz::ui::ScreenLayout", "对位");   // 20261005 ZJH BV 对位 P1-6a
     if (strId == QLatin1String(PanelId::kAsmBoard))  return QCoreApplication::translate("quartz::ui::ScreenLayout", "装配看板");   // 20261011 ZJH Q3
     if (strId == QLatin1String(PanelId::kTplStatus)) return QCoreApplication::translate("quartz::ui::ScreenLayout", "模板状态");   // 20261011 ZJH Q3
     if (strId == QLatin1String(PanelId::kSideTabs))  return QCoreApplication::translate("quartz::ui::ScreenLayout", "右栏页签");   // 20261022 ZJH 界面 P1-b
     // 20260914 ZJH 认不出就显示原始 id：布局文件可能来自更新版本，里面有本版还不认识的面板。
     // 显示 id 也比显示空白强——至少用户知道"这里有个我不认识的东西"，而不是以为界面坏了
     return strId;
+}
+
+// 20261102 ZJH 退役的内建面板（见头文件）：决定 U2 删 BV，原 PanelId::kAlign = "align"
+bool isRetiredPanel(const QString& strKind) {
+    static const QStringList s_lstRetired{QStringLiteral("align")};   // 20261102 ZJH 退役种类表（以后再删内建面板就加在这里）
+    return s_lstRetired.contains(strKind);                            // 20261102 ZJH 在表里 = 退役
 }
 
 // 20261031 ZJH 从 id 取种类：井号前那段，内建 id 原样返回
@@ -143,8 +149,6 @@ ScreenLayout ScreenLayout::defaultLayout() {
         {QLatin1String(PanelId::kLog),     9, 6, 3, 2, false},
         // 20260915 ZJH M3-T4：历史与 NG 墙，同样缺省不上屏；它要的地方大（列表 + 回看图 + 检查项），出厂位置给右栏下 4 行
         {QLatin1String(PanelId::kHistory), 9, 4, 3, 4, false},
-        // 20261005 ZJH BV 对位 P1-6a：对位面板同样缺省不上屏（没有对位工位的产线用不上）；出厂位置给右栏下 2 行，勾出来时自己拖开
-        {QLatin1String(PanelId::kAlign),   9, 6, 3, 2, false},
         // 20261011 ZJH Q3-T3：装配看板在检测出厂不上屏，出厂位置是整条右栏（装配出厂就是把它亮出来）
         {QLatin1String(PanelId::kAsmBoard), 9, 0, 3, 8, false},
     };
@@ -157,8 +161,13 @@ ScreenLayout ScreenLayout::defaultAssemblyLayout() {
     // 右栏三块（判定 / 检查项 / 模板状态）与统计藏起来，装配看板亮出来占满右栏
     ScreenLayout layout = defaultLayout();
     // 20261022 ZJH 界面 P1-b：右栏页签与模板状态同一格，装配出厂一起藏（装配看板占满右栏）
-    for (const char* szId : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats, PanelId::kSideTabs}) layout.setVisible(QLatin1String(szId), false);
-    layout.setVisible(QLatin1String(PanelId::kAsmBoard), true);  // 20261031 ZJH 装配看板亮出来占满右栏
+    // 20261102 ZJH 第 1 刀 A9（docs/界面与原型操作对照-2026-11-02.md）：页签不再藏——原来方案里有一个装配工位，报警、历史、
+    // 检测工位的检查项就全看不到了（原型的生产画面不论怎么组合都有）。判定块、检查项、模板状态、统计照旧不单独摆（检查项进页签）
+    for (const char* szId : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats}) layout.setVisible(QLatin1String(szId), false);
+    if (PanelPlacement* pBoard = layout.find(QLatin1String(PanelId::kAsmBoard))) {   // 20261102 ZJH 装配看板
+        pBoard->nRowSpan = 6;     // 20261102 ZJH 让出右栏下 2 行给页签（页签在检测出厂的同一格：第 6–8 行）
+        pBoard->bVisible = true;  // 20261031 ZJH 装配看板亮出来
+    }
     return layout;   // 20261011 ZJH 装配出厂
 }
 
@@ -238,6 +247,7 @@ ScreenLayout ScreenLayout::fromJson(const QJsonObject& obj, QString* pErr) {
         p.strKind = o.value(QStringLiteral("kind")).toString();
         if (p.strKind.isEmpty() && isInstanceId(p.strId)) p.strKind = kindOf(p.strId);  // 20261031 ZJH 实例却没写种类，从 id 推
         p.config = o.value(QStringLiteral("config")).toObject().toVariantMap();         // 20261031 ZJH 控件绑定，缺键为空
+        if (isRetiredPanel(p.strKind.isEmpty() ? p.strId : p.strKind)) continue;        // 20261102 ZJH 退役面板（BV 对位）：静默丢掉，不参与校验
         layout.m_vecPanels.push_back(p);  // 20261031 ZJH 收下这一条
     }
     // 20260915 ZJH M3-T5 实测暴露：布局文件是用户保存那一刻的面板清单，本版之后新增的面板（报警/日志）不在里面，

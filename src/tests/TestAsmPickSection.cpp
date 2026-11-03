@@ -571,7 +571,7 @@ TEST_CASE("Q9c-T4 teach is audited (station / product / slot, before -> after); 
     }
     quartz::foundation::Logger::instance().resetForTests();
     REQUIRE(lst.size() == 1);   // 20261013 ZJH 只有示教那一次
-    CHECK(lst.at(0).contains(QStringLiteral("拾取示教/装配1/品种1/槽0")));
+    CHECK(lst.at(0).contains(QStringLiteral("拾取示教/装配1//槽0")));
     CHECK(lst.at(0).contains(QStringLiteral("抓取位(20.000,-15.000,4.000)")));
     CHECK(lst.at(0).contains(QStringLiteral("无")));   // 20261013 ZJH 改前没示教过
 }

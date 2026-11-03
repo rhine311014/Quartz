@@ -480,8 +480,7 @@ const QVector<BaseFollowSpec>& baseProducerSpecs() {
         {QStringLiteral("ShapeMatch"), QString(), {}},        // 20261101 ZJH 找到就发（第 1 个 / 第一个有料穴的位姿）
         {QStringLiteral("NccMatch"), QString(), {}},          // 20261101 ZJH 同上
         {QStringLiteral("DeformableMatch"), QString(), {}},   // 20261101 ZJH 同上（位姿有效才发）
-        {QStringLiteral("BvRoughLocate"), QString(), {}},     // 20261101 ZJH 全部位姿建成才发第 1 个
-        // 20261103 ZJH 位置修正（Fixture）随算子删掉：匹配自己就发基准，下游直接跟它（用户 11-03）
+        // 20261103 ZJH 位置修正（Fixture）随算子删掉：匹配自己就发基准，下游直接跟它（用户 11-03）；BV 粗定位随第 3 刀删掉
         {QStringLiteral("FindCorner"), QStringLiteral("emitBase"), {QStringLiteral("true")}},   // 20261101 ZJH 只在开了「输出基准」时发
     };
     return s_vec;  // 20261101 ZJH 交回登记表

@@ -7,6 +7,18 @@
 
 namespace quartz::ui {
 
+namespace {
+// 20261102 ZJH 第 1 刀 A5：角度落不落在蓝带里（差整圈算同一个角：带 170°～190° 时全角度给的 −175° 就是 185°，在带里）
+bool angleInBand(double dDeg, double dLowDeg, double dHighDeg) {
+    constexpr double kEpsDeg = 0.05;   // 20261102 ZJH 边上的容差：贴着带沿的不算越界（角度读数一位小数）
+    for (int k = -1; k <= 1; ++k) {    // 20261102 ZJH 原角、加一圈、减一圈三种写法各试一次
+        const double d = dDeg + 360.0 * k;                                     // 20261102 ZJH 这一种写法
+        if (d >= dLowDeg - kEpsDeg && d <= dHighDeg + kEpsDeg) return true;    // 20261102 ZJH 落在带里
+    }
+    return false;   // 20261102 ZJH 三种写法都不在带里：越界
+}
+}   // namespace
+
 // 20261031 ZJH 由评估结果、查找期角度窗、线上版本和训练摘要算出效果条要画的数
 TemplateEffect templateEffectOf(const EvalOutcome& eval, double dMinScore, double dAngleStartDeg, double dAngleExtentDeg, int nVersion,
                                 const QJsonObject& modelJson) {
@@ -43,6 +55,14 @@ TemplateEffect templateEffectOf(const EvalOutcome& eval, double dMinScore, doubl
     e.bFound = eval.bFound;   // 20261026 ZJH 评审 I4：评估自己的结论（红色参考轮廓按同一个）
     e.bHasAngle = e.bFound && std::isfinite(eval.dAngleDeg);  // 20261031 ZJH 找到了且角度是有效数才画针
     e.dAngleDeg = e.bHasAngle ? eval.dAngleDeg : 0.0;         // 20261031 ZJH 没有针时角度归零
+    // 20261102 ZJH 第 1 刀 A5：线上那一次没找到、全角度再找一次找到了而且角度在蓝带外——没找到的原因就是件转出了查找范围：
+    // 针画在全角度找到的角度上（标越界，效果条画红针），结论点名角度与范围。全角度找到却在带里：越界不是原因，照旧说
+    if (!e.bFound && e.bHasBand && eval.bWideRan && eval.bWideFound && std::isfinite(eval.dWideAngleDeg)
+        && !angleInBand(eval.dWideAngleDeg, e.dBandLowDeg, e.dBandHighDeg)) {
+        e.bHasAngle = true;                   // 20261102 ZJH 有针
+        e.bAngleOutside = true;               // 20261102 ZJH 针在带外
+        e.dAngleDeg = eval.dWideAngleDeg;     // 20261102 ZJH 针在这一件真实的角度上
+    }
     // 20261026 ZJH 刻度半宽：盖住蓝带两端与针、留 20% 余量，至少 ±10°、至多 ±180°
     double dHalf = std::max({e.bHasBand ? std::abs(e.dBandLowDeg) : 0.0, e.bHasBand ? std::abs(e.dBandHighDeg) : 0.0, e.bHasAngle ? std::abs(e.dAngleDeg) : 0.0});
     e.dScaleHalfDeg = std::clamp(dHalf * 1.2, 10.0, 180.0);   // 20261031 ZJH 留两成余量，再钳进 10 到 180 度
@@ -51,6 +71,10 @@ TemplateEffect templateEffectOf(const EvalOutcome& eval, double dMinScore, doubl
         // 20261031 ZJH 找到：写分数、判定线和这一件的角度
         e.strVerdict = QCoreApplication::translate("quartz::ui::TemplateEffect", "找到 · 分数 %1 ≥ 判定线 %2 · 角度 %3°")
                            .arg(eval.dScore, 0, 'f', 2).arg(e.dMinScore, 0, 'f', 2).arg(e.dAngleDeg, 0, 'f', 1);
+    } else if (e.bAngleOutside) {   // 20261102 ZJH 第 1 刀 A5：件转出了查找范围
+        // 20261102 ZJH 结论点名这件转了多少度、查找范围是几度到几度，并说改哪里
+        e.strVerdict = QCoreApplication::translate("quartz::ui::TemplateEffect", "没找到：这件转了 %1°，不在查找范围 %2°～%3°——改起始角 / 角度范围，或勾「自动」")
+                           .arg(e.dAngleDeg, 0, 'f', 1).arg(e.dBandLowDeg, 0, 'f', 1).arg(e.dBandHighDeg, 0, 'f', 1);
     } else if (eval.nCount <= 0 && eval.dScore <= 0.0) {   // 20261026 ZJH 评审 I5：一个像样的实例都没有（分数 0 不是「最高 0.00」）
         // 20261031 ZJH 没有候选实例：明说图上没有像它的东西
         e.strVerdict = QCoreApplication::translate("quartz::ui::TemplateEffect", "没找到：这张图上没有像它的东西（判定线 %1）").arg(e.dMinScore, 0, 'f', 2);
@@ -59,6 +83,9 @@ TemplateEffect templateEffectOf(const EvalOutcome& eval, double dMinScore, doubl
         e.strVerdict = QCoreApplication::translate("quartz::ui::TemplateEffect", "没找到：最高 %1 < 判定线 %2")
                            .arg(eval.dScore, 0, 'f', 2).arg(e.dMinScore, 0, 'f', 2);
     }
+    // 20261102 ZJH 第 1 刀 A5：没找到、全角度那一次还在跑——结论后面接一句，免得人以为就这样了
+    if (!e.bFound && !e.bAngleOutside && eval.bWidePending)
+        e.strVerdict += QCoreApplication::translate("quartz::ui::TemplateEffect", "（正在全角度再找一次…）");
     return e;   // 20261026 ZJH 交回
 }
 

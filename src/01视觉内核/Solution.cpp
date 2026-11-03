@@ -21,7 +21,7 @@
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
-#include <algorithm>          // 20261007 ZJH P2-5a 评审 M5：std::sort / std::max（品种模板审计摘要）
+#include <algorithm>          // std::max（方案文件的写出版本）
 
 namespace quartz::vision {
 
@@ -37,133 +37,10 @@ QString auditValueText(const QVariant& value) {
 }
 
 namespace {
-
-constexpr int kProductsAuditMaxItems = 6;    // 20261007 ZJH P2-5a 评审 M5：一条审计最多列几处差异（其余报「等共 N 处」）
-constexpr int kProductsAuditMaxValue = 48;   // 20261007 ZJH 一个值最多显示几个字（超出截断加省略号）
-
-// 20261007 ZJH 一个 JSON 值的审计文字（紧凑、截断）
-QString productsValueText(const QJsonValue& v) {
-    QString s;                                                                           // 20261007 ZJH 输出
-    if (v.isUndefined() || v.isNull()) s = QStringLiteral("（无）");                       // 20261007 ZJH 没有这一项 i18n: skip
-    else if (v.isString()) s = v.toString();                                             // 20261007 ZJH 文本照原样
-    else if (v.isObject()) s = QString::fromUtf8(QJsonDocument(v.toObject()).toJson(QJsonDocument::Compact));   // 20261007 ZJH 对象：紧凑 JSON
-    else if (v.isArray()) s = QString::fromUtf8(QJsonDocument(v.toArray()).toJson(QJsonDocument::Compact));     // 20261007 ZJH 数组：紧凑 JSON
-    else s = v.toVariant().toString();                                                   // 20261007 ZJH 数 / 布尔
-    if (s.size() > kProductsAuditMaxValue) s = s.left(kProductsAuditMaxValue) + QStringLiteral("…");   // 20261007 ZJH 截断（一行审计不被长文本撑爆）
-    return s;                                                                            // 20261007 ZJH 交回
-}
-
-// 20261007 ZJH 文本里装的 JSON 对象（精定位 fine 是 JSON 文本）；不是对象交回空对象、*pbOk 假
-QJsonObject jsonObjectOfText(const QString& strText, bool* pbOk) {
-    const QJsonDocument doc = QJsonDocument::fromJson(strText.trimmed().toUtf8());      // 20261007 ZJH 解析
-    *pbOk = strText.trimmed().isEmpty() || doc.isObject();                               // 20261007 ZJH 空文本也算（= 空对象）
-    return doc.isObject() ? doc.object() : QJsonObject();                                // 20261007 ZJH 交回
-}
-
-// 20261007 ZJH 两个 JSON 值逐叶比，差异记进 pOut（「路径 旧→新」）。对象按键并集、数组按下标并集；叶子按值比（805 与 805.0 同）
-void diffJsonLeaves(const QString& strPath, const QJsonValue& a, const QJsonValue& b, QStringList* pOut) {
-    if (a.isObject() && b.isObject()) {   // 20261007 ZJH 对象：逐键
-        const QJsonObject oa = a.toObject(), ob = b.toObject();                          // 20261007 ZJH 两边
-        QStringList lstKeys = oa.keys();                                                 // 20261007 ZJH 键并集
-        for (const QString& k : ob.keys()) if (!lstKeys.contains(k)) lstKeys << k;       // 20261007 ZJH 补上新键
-        lstKeys.sort();                                                                  // 20261007 ZJH 固定顺序（同一份输入恒得同一条审计）
-        for (const QString& k : lstKeys) diffJsonLeaves(strPath.isEmpty() ? k : strPath + QLatin1Char('.') + k, oa.value(k), ob.value(k), pOut);   // 20261007 ZJH 往下
-        return;                                                                          // 20261007 ZJH 完
-    }
-    if (a.isArray() && b.isArray()) {   // 20261007 ZJH 数组：逐项
-        const QJsonArray aa = a.toArray(), ab = b.toArray();                             // 20261007 ZJH 两边
-        const qsizetype n = std::max(aa.size(), ab.size());                              // 20261007 ZJH 项数并集
-        for (qsizetype i = 0; i < n; ++i) {                                              // 20261007 ZJH 逐项
-            const QJsonValue va = i < aa.size() ? aa.at(i) : QJsonValue(QJsonValue::Undefined);   // 20261007 ZJH 左
-            const QJsonValue vb = i < ab.size() ? ab.at(i) : QJsonValue(QJsonValue::Undefined);   // 20261007 ZJH 右
-            diffJsonLeaves(QStringLiteral("%1[%2]").arg(strPath).arg(i), va, vb, pOut);  // 20261007 ZJH 往下
-        }
-        return;                                                                          // 20261007 ZJH 完
-    }
-    const bool bSame = (a.isDouble() && b.isDouble()) ? a.toDouble() == b.toDouble() : a == b;   // 20261007 ZJH 叶子：数按值
-    if (!bSame) pOut->push_back(QStringLiteral("%1 %2→%3").arg(strPath, productsValueText(a), productsValueText(b)));   // 20261007 ZJH 记一处
-}
-
-// 20261007 ZJH 一份模板（品种的模板 0 / 某个候补）前后逐键比：精定位 fine 是 JSON 文本，按里面的路径比（fine.lines[0].caliperNum）
-void diffTemplate(const QString& strWhere, const QJsonObject& a, const QJsonObject& b, QStringList* pOut) {
-    QStringList lstKeys = a.keys();                                                      // 20261007 ZJH 键并集
-    for (const QString& k : b.keys()) if (!lstKeys.contains(k)) lstKeys << k;            // 20261007 ZJH 补上新键
-    lstKeys.sort();                                                                      // 20261007 ZJH 固定顺序
-    QStringList lstDiff;                                                                 // 20261007 ZJH 这一份的差异
-    for (const QString& k : lstKeys) {                                                   // 20261007 ZJH 逐键
-        if (k == QLatin1String("candidates")) continue;                                  // 20261007 ZJH 候补由调用方逐个比
-        const QJsonValue va = a.value(k), vb = b.value(k);                               // 20261007 ZJH 两边
-        if (k == QLatin1String("fine") && (va.isString() || vb.isString())) {            // 20261007 ZJH 精定位文本：按里面的路径比
-            bool bOkA = false, bOkB = false;                                             // 20261007 ZJH 两边能不能解析
-            const QJsonObject fa = jsonObjectOfText(va.toString(), &bOkA);               // 20261007 ZJH 左
-            const QJsonObject fb = jsonObjectOfText(vb.toString(), &bOkB);               // 20261007 ZJH 右
-            if (bOkA && bOkB) { diffJsonLeaves(k, fa, fb, &lstDiff); continue; }         // 20261007 ZJH 都能解析：逐叶
-        }
-        diffJsonLeaves(k, va, vb, &lstDiff);                                             // 20261007 ZJH 普通键（训练框是对象：逐角）
-    }
-    for (const QString& s : lstDiff) pOut->push_back(strWhere + QStringLiteral("：") + s);   // 20261007 ZJH 带上是哪一份 i18n: skip
-}
-
-}  // namespace
-
-// 20261031 ZJH 品种模板改动的审计摘要：改前说规模，改后逐处列差异
-ProductsChange productsChangeSummary(const QString& strOldJson, const QString& strNewJson) {
-    ProductsChange out;                                                                  // 20261007 ZJH 输出
-    bool bOkOld = false, bOkNew = false;                                                 // 20261007 ZJH 两边能不能解析
-    const QJsonObject oOld = jsonObjectOfText(strOldJson, &bOkOld);                      // 20261007 ZJH 改前
-    const QJsonObject oNew = jsonObjectOfText(strNewJson, &bOkNew);                      // 20261007 ZJH 改后
-    out.strFrom = QStringLiteral("%1 个品种的模板").arg(oOld.size());                    // 20261007 ZJH 改前一栏只说规模 i18n: skip
-    if (!bOkOld || !bOkNew) {   // 20261007 ZJH 有一边不是 JSON 对象：只说字数（不把整段原文塞进审计）
-        out.strTo = QStringLiteral("品种模板文本（%1 字，不是 JSON 对象）").arg(strNewJson.size());   // 20261007 ZJH 说清楚 i18n: skip
-        return out;                                                                      // 20261007 ZJH 交回
-    }
-    QList<int> lstProducts;                                                              // 20261007 ZJH 品种下标并集
-    for (const QJsonObject* p : {&oOld, &oNew}) {                                        // 20261007 ZJH 两边
-        for (const QString& k : p->keys()) {                                             // 20261007 ZJH 逐个键
-            bool bNum = false;                                                           // 20261007 ZJH 是不是下标
-            const int n = k.toInt(&bNum);                                                // 20261007 ZJH 下标
-            if (bNum && !lstProducts.contains(n)) lstProducts << n;                      // 20261007 ZJH 收下
-        }
-    }
-    std::sort(lstProducts.begin(), lstProducts.end());                                   // 20261007 ZJH 按下标
-    QStringList lstItems;                                                                // 20261007 ZJH 差异条目
-    for (int n : lstProducts) {                                                          // 20261007 ZJH 逐个品种
-        const QString strKey = QString::number(n);                                       // 20261007 ZJH 键
-        const bool bInOld = oOld.contains(strKey), bInNew = oNew.contains(strKey);       // 20261007 ZJH 两边在不在
-        if (!bInOld) { lstItems << QStringLiteral("新建品种 %1 的模板").arg(n + 1); continue; }   // 20261007 ZJH 新建 i18n: skip
-        if (!bInNew) { lstItems << QStringLiteral("删除品种 %1 的模板").arg(n + 1); continue; }   // 20261007 ZJH 删除 i18n: skip
-        const QJsonObject a = oOld.value(strKey).toObject(), b = oNew.value(strKey).toObject();   // 20261007 ZJH 两边的模板集
-        diffTemplate(QStringLiteral("品种 %1·模板 0").arg(n + 1), a, b, &lstItems);      // 20261007 ZJH 模板 0 i18n: skip
-        const QJsonArray ca = a.value(QStringLiteral("candidates")).toArray();           // 20261007 ZJH 改前的候补
-        const QJsonArray cb = b.value(QStringLiteral("candidates")).toArray();           // 20261007 ZJH 改后的候补
-        for (qsizetype i = 0; i < std::max(ca.size(), cb.size()); ++i) {                 // 20261007 ZJH 逐个候补
-            const bool bA = i < ca.size() && ca.at(i).isObject();                        // 20261007 ZJH 改前配置了
-            const bool bB = i < cb.size() && cb.at(i).isObject();                        // 20261007 ZJH 改后配置了
-            const QString strWhere = QStringLiteral("品种 %1·候补 %2").arg(n + 1).arg(i + 1);   // 20261007 ZJH 哪一份 i18n: skip
-            if (!bA && !bB) continue;                                                    // 20261007 ZJH 两边都空
-            if (!bA) { lstItems << strWhere + QStringLiteral("：新建"); continue; }      // 20261007 ZJH 新建候补 i18n: skip
-            if (!bB) { lstItems << strWhere + QStringLiteral("：清掉"); continue; }      // 20261007 ZJH 清掉候补 i18n: skip
-            diffTemplate(strWhere, ca.at(i).toObject(), cb.at(i).toObject(), &lstItems);  // 20261007 ZJH 逐键
-        }
-    }
-    if (lstItems.isEmpty()) {   // 20261007 ZJH 文本变了、内容没变（键序 / 数的写法）
-        out.strTo = QStringLiteral("内容没变（只是写法不同）");                          // 20261007 ZJH 说清楚 i18n: skip
-        return out;                                                                      // 20261007 ZJH 交回
-    }
-    const qsizetype nTotal = lstItems.size();                                            // 20261007 ZJH 总处数
-    if (nTotal > kProductsAuditMaxItems) {   // 20261007 ZJH 太多：列前几处、报总数（长度有上界）
-        lstItems = lstItems.mid(0, kProductsAuditMaxItems);                              // 20261007 ZJH 前几处
-        lstItems << QStringLiteral("等共 %1 处").arg(nTotal);                             // 20261007 ZJH 总数 i18n: skip
-    }
-    out.strTo = lstItems.join(QStringLiteral("；"));                                     // 20261007 ZJH 一行 i18n: skip
-    return out;                                                                          // 20261007 ZJH 交回
-}
-
-namespace {
 // 20261031 ZJH 认识的顶层键，其余原样进 extra
 const QStringList kKnown = {QStringLiteral("version"), QStringLiteral("name"), QStringLiteral("stations"), QStringLiteral("cameras"), QStringLiteral("comm"), QStringLiteral("link"), QStringLiteral("assets"),
                            QStringLiteral("io"),    // 20260929 ZJH M9 C6b
-                           QStringLiteral("align"),   // 20261005 ZJH BV 对位 P1-3：对位结构配置段
+                           // 20261102 ZJH 决定 U2 删 BV：align（BV 对位配置段）不再认——老文件里的落进 extra，装载时 LegacyAlign 拿掉
                            QStringLiteral("acquisition"),   // 20261014 ZJH Q10c-T1：采集序列段
                            QStringLiteral("motion")};   // 20261014 ZJH Q11b-T2：运动设备段
 }
@@ -191,7 +68,6 @@ bool Solution::fromJson(const QJsonObject& o, QString* pErr) {
     comm = o.value(QStringLiteral("comm")).toObject();        // 20261031 ZJH 通信段原样取
     link = o.value(QStringLiteral("link")).toObject();        // 20261031 ZJH 主从链路段原样取
     io = o.value(QStringLiteral("io")).toObject();   // 20260929 ZJH M9 C6b
-    align = o.value(QStringLiteral("align")).toObject();   // 20261005 ZJH BV 对位 P1-3：原样取，解释交给 AlignConfig::fromJson
     acquisition = o.value(QStringLiteral("acquisition")).toObject();   // 20261014 ZJH Q10c-T1：原样取，解释交给 AcqSequence
     motion = o.value(QStringLiteral("motion")).toObject();   // 20261014 ZJH Q11b-T2：原样取，解释交给装配器
     assets = o.value(QStringLiteral("assets")).toObject();   // 20261031 ZJH 资产段原样取
@@ -222,7 +98,6 @@ QJsonObject Solution::toJson() const {
     // 出货方案的 diff 里多一行没有任何含义的噪声，而单机方案本来就不该有这个段
     if (!link.isEmpty()) o.insert(QStringLiteral("link"), link);
     if (!io.isEmpty()) o.insert(QStringLiteral("io"), io);   // 20260929 ZJH M9 C6b：同 link，空段不写
-    if (!align.isEmpty()) o.insert(QStringLiteral("align"), align);   // 20261005 ZJH BV 对位 P1-3：同 link，空段不写（老方案存盘逐字不变）
     if (!acquisition.isEmpty()) o.insert(QStringLiteral("acquisition"), acquisition);   // 20261014 ZJH Q10c-T1：同 link，空段不写
     if (!motion.isEmpty()) o.insert(QStringLiteral("motion"), motion);   // 20261014 ZJH Q11b-T2：同 link，空段不写（老方案存盘逐字不变）
     o.insert(QStringLiteral("assets"), assets);                       // 20261031 ZJH 资产段
@@ -370,12 +245,6 @@ bool Solution::setParam(const QString& strStation, const QString& strNode, const
         const CavityChange chg = cavityChangeSummary(varOld.toString(), params.value(strKey).toString());  // 20261031 ZJH 穴位改动的摘要
         // 20261031 ZJH 审计：穴位摘要
         foundation::Audit::record(QStringLiteral("参数 %1/%2.%3").arg(strStation, strNode, strKey), chg.strFrom, chg.strTo);
-    } else if (strKey == QLatin1String("products")) {  // 20261031 ZJH 品种模板
-        // 20261007 ZJH P2-5a 评审 M5：BV 粗定位的品种模板是一整段 JSON（几十个品种 × 五个模板），原样前后各记一次审计又长又看不出改了什么——
-        // 同穴位的做法记摘要：「品种 2·候补 1：modelRoi.r1 50→52；fine.lines[0].caliperNum 20→30」（最多列几处，其余报总数）
-        const ProductsChange chg = productsChangeSummary(varOld.toString(), params.value(strKey).toString());
-        // 20261031 ZJH 审计：品种模板摘要
-        foundation::Audit::record(QStringLiteral("参数 %1/%2.%3").arg(strStation, strNode, strKey), chg.strFrom, chg.strTo);
     } else {  // 20261031 ZJH 其余参数：前后的值文本
         // 20260930 ZJH 值文本改走 auditValueText：ROI 这类 QVariantMap 原先 toString 得空串，框挪到哪审计里看不出来
         foundation::Audit::record(QStringLiteral("参数 %1/%2.%3").arg(strStation, strNode, strKey), auditValueText(varOld), auditValueText(params.value(strKey)));
@@ -431,14 +300,8 @@ bool Solution::setParams(const QString& strStation, const QString& strNode, cons
     } else {   // 20261007 ZJH 没给：逐键记（与 setParam 同一个写法）
         for (auto it = values.cbegin(); it != values.cend(); ++it) {  // 20261031 ZJH 逐键
             const QString strWhat = QStringLiteral("参数 %1/%2.%3").arg(strStation, strNode, it.key());   // 20261007 ZJH 记什么
-            if (it.key() == QLatin1String("products")) {   // 20261007 ZJH 品种模板：摘要
-                // 20261031 ZJH 品种模板的改动摘要
-                const ProductsChange chg = productsChangeSummary(mapOld.value(it.key()).toString(), params.value(it.key()).toString());
-                foundation::Audit::record(strWhat, chg.strFrom, chg.strTo);  // 20261031 ZJH 记摘要
-            } else {                                       // 20261007 ZJH 其余：值文本
-                // 20261031 ZJH 前后的值文本
-                foundation::Audit::record(strWhat, auditValueText(mapOld.value(it.key())), auditValueText(params.value(it.key())));
-            }
+            // 20261031 ZJH 前后的值文本（20261102 ZJH 第 3 刀 P3：BV 粗定位品种模板 products 的审计摘要随 BV 删了）
+            foundation::Audit::record(strWhat, auditValueText(mapOld.value(it.key())), auditValueText(params.value(it.key())));
         }
     }
     QVariantMap mapNew;                                                                  // 20261007 ZJH 修正后的值（交给回调）
@@ -975,39 +838,7 @@ bool refuse(QString* pErr, const QString& strWhy) {
     if (pErr) *pErr = strWhy;   // 20261023 ZJH 写出原因
     return false;               // 20261023 ZJH 拒绝
 }
-// 20261023 ZJH P2-a1 评审 A-4：对位配置里用着这个工位的 BV 工位名（align.workstations[].positions[].station，同 AlignConfig 的读法）；没有交回空
-QString alignUserOf(const QJsonObject& align, const QString& strStation) {
-    for (const QJsonValue& vWs : align.value(QStringLiteral("workstations")).toArray()) {       // 20261023 ZJH 逐个 BV 工位
-        const QJsonObject oWs = vWs.toObject();                                                   // 20261023 ZJH 这个 BV 工位
-        for (const QJsonValue& vPos : oWs.value(QStringLiteral("positions")).toArray()) {       // 20261023 ZJH 它的拍照位置
-            if (vPos.toObject().value(QStringLiteral("station")).toString() == strStation) return oWs.value(QStringLiteral("name")).toString();   // 20261023 ZJH 用着：交回 BV 工位名
-        }
-    }
-    return QString();   // 20261023 ZJH 没人用
-}
-// 20261024 ZJH P2-a5：对位配置里拍照位置的工位名 strFrom 换成 strTo（只改等于它的，其余原样）
-QJsonObject alignWithStationRenamed(const QJsonObject& align, const QString& strFrom, const QString& strTo) {
-    if (!align.contains(QStringLiteral("workstations"))) return align;   // 20261024 ZJH 没有对位配置：原样
-    QJsonArray arrWs = align.value(QStringLiteral("workstations")).toArray();   // 20261024 ZJH BV 工位表
-    for (int i = 0; i < arrWs.size(); ++i) {                                     // 20261024 ZJH 逐个 BV 工位
-        QJsonObject oWs = arrWs.at(i).toObject();                                // 20261024 ZJH 这个 BV 工位
-        QJsonArray arrPos = oWs.value(QStringLiteral("positions")).toArray();    // 20261024 ZJH 它的拍照位置
-        bool bChanged = false;                                                   // 20261024 ZJH 这个 BV 工位有没有改到
-        for (int j = 0; j < arrPos.size(); ++j) {                                // 20261024 ZJH 逐个拍照位置
-            QJsonObject oPos = arrPos.at(j).toObject();      // 20261031 ZJH 这个拍照位置
-            if (oPos.value(QStringLiteral("station")).toString() != strFrom) continue;   // 20261024 ZJH 不是它
-            oPos.insert(QStringLiteral("station"), strTo);   // 20261024 ZJH 换成新名
-            arrPos[j] = oPos;  // 20261031 ZJH 写回拍照位置表
-            bChanged = true;   // 20261031 ZJH 记下改到了
-        }
-        if (!bChanged) continue;  // 20261031 ZJH 这个 BV 工位没改到
-        oWs.insert(QStringLiteral("positions"), arrPos);   // 20261024 ZJH 写回这个 BV 工位
-        arrWs[i] = oWs;           // 20261031 ZJH 写回 BV 工位表
-    }
-    QJsonObject out = align;                                 // 20261024 ZJH 其余键原样
-    out.insert(QStringLiteral("workstations"), arrWs);       // 20261024 ZJH 换上改过的工位表
-    return out;                                              // 20261024 ZJH 交回
-}
+// 20261102 ZJH 决定 U2 删 BV：原来这里有 alignUserOf（对位配置里谁用着这个工位）与 alignWithStationRenamed（改名时跟着换），随 align 段删了
 }   // namespace
 
 // 20261023 ZJH P2-a1 工位表换成 vecAfter 会不会带进新问题：触发工位按身份键比新旧（同 replaceFlow），相机绑定比全部问题的差集（原来就有的不挡）。
@@ -1073,11 +904,7 @@ bool Solution::removeStation(const QString& strStation, StationDef* pRemoved, in
         // 20261031 ZJH 装配工位的零件：拒
         return refuse(pErr, QCoreApplication::translate("Solution", "「%1」属于装配工位「%2」：在装配向导里改拍照位置表，不单独删").arg(strTarget, strOwner));
     }
-    // 20261023 ZJH 评审 A-4：对位配置（align.workstations[].positions[].station）用着它——删了整个对位装配失败
-    if (const QString strBv = alignUserOf(align, strTarget); !strBv.isEmpty()) {
-        // 20261031 ZJH 对位配置用着它：拒
-        return refuse(pErr, QCoreApplication::translate("Solution", "删不了「%1」：对位工位「%2」的拍照位置用着它（先在对位配置里换掉）").arg(strTarget, strBv));
-    }
+    // 20261102 ZJH 决定 U2 删 BV：原来还拒「对位配置的拍照位置用着它」，随 align 段删了
     QVector<StationDef> vecAfter = stations;   // 20261023 ZJH 工位表副本
     vecAfter.removeAt(nAt);                     // 20261023 ZJH 副本上删
     if (const QString strProblem = stationsChangeProblem(vecAfter, false); !strProblem.isEmpty()) {   // 20261023 ZJH 删了带进新问题（触发工位指着它……）
@@ -1300,7 +1127,7 @@ QString Solution::stationNameProblem(const QString& strTrimmedName) {
     return QString();   // 20261024 ZJH 合法
 }
 
-// 20261031 ZJH 普通工位改名：核名字与占用，一起改触发目标与对位配置
+// 20261031 ZJH 普通工位改名：核名字与占用，一起改触发目标（20261102 ZJH 删 BV：不再有对位配置要跟着改）
 bool Solution::renameStation(const QString& strOld, const QString& strNew, QString* pErr) {
     // 20261024 ZJH 名字先抄一份——调用方可能传 sol.stations.at(i).strName，换掉工位表之后那个引用就悬空了（同 removeStation）
     const QString strFrom = strOld;
@@ -1334,7 +1161,7 @@ bool Solution::renameStation(const QString& strOld, const QString& strNew, QStri
         return refuse(pErr, QCoreApplication::translate("Solution", "「%1」由从机「%2」执行：主从之间按工位名派活，先在主从设置里把它收回本机再改名（跨机改名还没做）")
                                 .arg(strFrom, d.strExecutor));
     }
-    // 20261024 ZJH 新名正被当目标（那个目标原来不在）：改成它会把别人的触发 / 对位悄悄接到这个工位上
+    // 20261024 ZJH 新名正被当目标（那个目标原来不在）：改成它会把别人的触发悄悄接到这个工位上
     for (const StationDef& o : stations) {
         for (const FlowNode& n : o.flow.nodes) {  // 20261031 ZJH 逐个节点
             // 20261031 ZJH 不是触发工位或目标不是新名：跳过
@@ -1344,12 +1171,7 @@ bool Solution::renameStation(const QString& strOld, const QString& strNew, QStri
                                     .arg(o.strName, n.strName, strTo));
         }
     }
-    if (const QString strBv = alignUserOf(align, strTo); !strBv.isEmpty()) {  // 20261031 ZJH 对位配置里已有拍照位置指着新名
-        // 20261031 ZJH 拒：先改掉对位配置
-        return refuse(pErr, QCoreApplication::translate("Solution", "对位工位「%1」的拍照位置已经指着「%2」（那个工位原来不在）：改成这个名字会把它悄悄接上——先在对位配置里改掉")
-                                .arg(strBv, strTo));
-    }
-    // 20261024 ZJH 在副本上换名：工位名、别的工位触发工位节点的目标、对位配置的拍照位置。
+    // 20261024 ZJH 在副本上换名：工位名、别的工位触发工位节点的目标（20261102 ZJH 删 BV：原来还有对位配置的拍照位置，随 align 段删了）。
     // 改名是一致的换名，方案原有的问题换了名照样在——不跑按身份键的新旧比对（键里含工位名，旧问题会被误判成这次带进来的）
     QVector<StationDef> vecAfter = stations;   // 20261024 ZJH 工位表副本
     vecAfter[nAt].strName = strTo;              // 20261024 ZJH 换名
@@ -1362,9 +1184,7 @@ bool Solution::renameStation(const QString& strOld, const QString& strNew, QStri
             ++nTargets;  // 20261031 ZJH 记一个改了的目标
         }
     }
-    const QJsonObject alignAfter = alignWithStationRenamed(align, strFrom, strTo);   // 20261024 ZJH 对位配置跟着换
     stations = vecAfter;     // 20261024 ZJH 生效
-    align = alignAfter;      // 20261031 ZJH 对位配置生效
     m_bDirty = true;         // 20261024 ZJH 置脏
     foundation::Audit::record(QStringLiteral("工位改名/%1").arg(strFrom), strFrom,   // i18n: skip（审计照旧中文）
                               nTargets > 0 ? QStringLiteral("%1（%2 个触发目标跟着改）").arg(strTo, QString::number(nTargets)) : strTo);   // i18n: skip

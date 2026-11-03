@@ -3,7 +3,6 @@
 
 #include "AsmSlots.h"           // assembly::kRecordOwnerKey、recordStationName
 #include "AssemblyDef.h"        // assembly::assemblyDefOf、AsmPosition、AsmRole、AsmSlot
-#include "BvTemplateEdit.h"     // bvParseProducts、bvSlotConfigured、bvSlotLabel
 #include "Solution.h"           // vision::Solution、StationDef、Flow
 #include "Station.h"            // vision::isAssemblyStation
 #include "TemplateList.h"       // parseTemplates（多模板逐份）
@@ -11,7 +10,6 @@
 #include "ToolRegistry.h"       // 参数规格
 
 #include <QCoreApplication>   // 界面文字翻译
-#include <algorithm>          // std::min_element
 
 namespace quartz::ui {
 
@@ -26,10 +24,6 @@ bool ownedByAssembly(const vision::StationDef& st) {
 // 20261011 ZJH 列清单时的上下文（一次调用内共用）
 struct EntryCtx {
     const vision::ToolRegistry& registry;   // 注册表
-    int                         nSel;       // 按品种条目按哪个品种列（< 0 = 每个节点取自己最小的品种）
-    bool                        bProdDim = false;   // 碰到过按品种的 BV 节点
-    int                         nMinProduct = -1;   // 碰到过的最小品种下标（没有品种维度时 −1）
-    int                         nMaxProduct = -1;   // 碰到过的最大品种下标（非装配方案起名「品种 k」用）
     QVector<TemplateEntry>      vecOut;     // 输出
 };
 
@@ -59,39 +53,6 @@ void appendNode(EntryCtx& ctx, const vision::StationDef& st, const vision::FlowN
                 ctx.vecOut.push_back(t);               // 20261031 ZJH 推进清单
             }
             return;  // 20261031 ZJH 多模板已逐份列完
-        }
-    }
-    // 20261011 ZJH BV 粗定位按品种：在所选品种下列模板 0 与已配置的候补；这个品种没有模板占一条
-    if (eKind == TrainKind::BvSlot) {
-        BvProductSets sets;   // 20261011 ZJH 品种模板（坏了按不分品种列一条，右栏另报）
-        QString strErr;       // 20261031 ZJH 解析失败的原因（这里不用，右栏另报）
-        // 20261031 ZJH 品种表解析成功且不空，才按品种列
-        if (bvParseProducts(node.params.value(bvKeyProducts()).toString(), &sets, &strErr) && !sets.isEmpty()) {
-            ctx.bProdDim = true;                      // 20261031 ZJH 记下清单有品种维度
-            const QList<int> lstKeys = sets.keys();   // 20261011 ZJH 这个节点有模板的品种（升序）
-            const int nFirst = lstKeys.first();       // 20261031 ZJH 这个节点最小的品种
-            const int nLast = lstKeys.last();         // 20261031 ZJH 这个节点最大的品种
-            ctx.nMinProduct = ctx.nMinProduct < 0 ? nFirst : std::min(ctx.nMinProduct, nFirst);  // 20261031 ZJH 并进全清单碰到过的最小品种
-            ctx.nMaxProduct = std::max(ctx.nMaxProduct, nLast);       // 20261031 ZJH 并进全清单碰到过的最大品种
-            const int nProduct = ctx.nSel >= 0 ? ctx.nSel : nFirst;   // 20261011 ZJH 按哪个品种列
-            if (!sets.contains(nProduct)) {  // 20261031 ZJH 所选品种下这个节点没有模板
-                e.nProduct = nProduct;       // 20261031 ZJH 记下是哪个品种
-                e.nSlot = 0;         // 20261031 ZJH 槽位记模板 0
-                e.bMissing = true;   // 20261011 ZJH 这个品种没有模板：占一条，右栏提示新建
-                e.strLabel = strBase + QCoreApplication::translate("quartz::ui::TemplateEntries", " · 本品种没有模板");  // 20261031 ZJH 显示文字注明本品种没有模板
-                ctx.vecOut.push_back(e);     // 20261031 ZJH 推进清单
-                return;                      // 20261031 ZJH 占位一条就够
-            }
-            for (int j = 0; j <= 4; ++j) {   // 20261011 ZJH 模板 0 + 候补 1..4（只列配置了的）
-                const BvSlotRef r{nProduct, j};  // 20261031 ZJH 品种与槽位
-                if (!bvSlotConfigured(sets, r)) continue;  // 20261031 ZJH 没配置的槽不列
-                TemplateEntry t = e;                       // 20261031 ZJH 先抄公共字段
-                t.nProduct = nProduct;                     // 20261031 ZJH 所选品种
-                t.nSlot = j;  // 20261031 ZJH 第几槽（0 = 模板 0）
-                t.strLabel = strBase + QStringLiteral(" · ") + bvSlotLabel(j);   // 20261011 ZJH 「… · 候补 1」
-                ctx.vecOut.push_back(t);                   // 20261031 ZJH 推进清单
-            }
-            return;         // 20261031 ZJH 按品种已列完
         }
     }
     e.strLabel = strBase;   // 20261011 ZJH 单份：一条
@@ -128,38 +89,23 @@ QString templateFileSafe(const QString& strText) {
     return s.isEmpty() ? QStringLiteral("_") : s;   // 20261011 ZJH 空串给一个下划线
 }
 
-// 20261031 ZJH 条目的逻辑键：工位/节点，多模板加名字，按品种加品种与槽
+// 20261102 ZJH 条目的逻辑键：工位/节点，多模板加名字
 QString TemplateEntry::key() const {
     QString s = strStation + QLatin1Char('/') + strNode;                          // 20261011 ZJH 工位/节点
     if (nTemplate >= 0) s += QLatin1Char('#') + strTemplate;                       // 20261011 ZJH 多模板那一份
-    if (nProduct >= 0) s += QStringLiteral("@p%1c%2").arg(nProduct).arg(nSlot);    // 20261011 ZJH BV 按品种的那一槽
     return s;  // 20261031 ZJH 交回逻辑键
 }
 
-// 20261031 ZJH 条目的文件名片段：节点，多模板加名字，按品种加品种与槽，再净化
+// 20261102 ZJH 条目的文件名片段：节点，多模板加名字，再净化
 QString TemplateEntry::fileKey() const {
     QString s = strNode;                                                           // 20261011 ZJH 节点（版本清单已在工位目录下）
     if (nTemplate >= 0) s += QLatin1Char('#') + strTemplate;                       // 20261031 ZJH 多模板那一份
-    if (nProduct >= 0) s += QStringLiteral("@p%1c%2").arg(nProduct).arg(nSlot);    // 20261031 ZJH BV 按品种的那一槽
     return templateFileSafe(s);                                                    // 20261011 ZJH 净化
 }
 
-// 20261031 ZJH 列模板制作页的清单：按方案里的顺序逐个顶层工位列（装配工位按位置与卡槽，检测工位按工具流程顺序），最后定品种下拉
-TemplateEntryList templateEntries(const vision::Solution& sol, const vision::ToolRegistry& registry, int nProduct) {
-    // 20261011 ZJH 品种表与产线当前品种取第一个装配工位的（方案里通常只有一个）
-    QStringList lstAsmProducts;
-    int nAsmCurrent = -1;  // 20261031 ZJH 产线当前品种（没有装配工位时为 -1）
-    // 20261031 ZJH 找第一个装配工位
-    for (const vision::StationDef& st : sol.stations) {
-        assembly::AssemblyDef def;  // 20261031 ZJH 装配定义
-        // 20261031 ZJH 是装配工位且定义读得出来
-        if (vision::isAssemblyStation(st) && assembly::assemblyDefOf(st, &def, nullptr)) {
-            lstAsmProducts = def.lstProducts;  // 20261031 ZJH 取它的品种表
-            nAsmCurrent = def.nProduct;        // 20261031 ZJH 取它的当前品种
-            break;
-        }
-    }
-    EntryCtx ctx{registry, nProduct >= 0 ? nProduct : nAsmCurrent};  // 20261031 ZJH 上下文：没指定品种就跟产线当前品种
+// 20261102 ZJH 列模板制作页的清单：按方案里的顺序逐个顶层工位列（装配工位按位置与卡槽，检测工位按工具流程顺序）
+TemplateEntryList templateEntries(const vision::Solution& sol, const vision::ToolRegistry& registry) {
+    EntryCtx ctx{registry, {}};  // 20261102 ZJH 上下文：注册表 + 空输出
     // 20261031 ZJH 逐个顶层工位列条目
     for (const vision::StationDef& st : sol.stations) {
         if (ownedByAssembly(st)) continue;   // 20261011 ZJH 零件工位：随所属装配工位列
@@ -214,16 +160,6 @@ TemplateEntryList templateEntries(const vision::Solution& sol, const vision::Too
     }
     TemplateEntryList out;  // 20261031 ZJH 交回的清单
     out.vecEntries = ctx.vecOut;  // 20261031 ZJH 全部条目
-    out.bHasProductDim = ctx.bProdDim;  // 20261031 ZJH 有没有按品种的模板
-    if (ctx.bProdDim) {                 // 20261031 ZJH 有品种维度才定品种与下拉
-        out.nProduct = ctx.nSel >= 0 ? ctx.nSel : ctx.nMinProduct;   // 20261011 ZJH 按哪个品种列的
-        if (!lstAsmProducts.isEmpty()) {        // 20261031 ZJH 方案里有装配工位：用它的品种表
-            out.lstProducts = lstAsmProducts;   // 20261011 ZJH 装配工位的品种表
-        } else {  // 20261031 ZJH 没有装配工位
-            // 20261011 ZJH 没有装配工位（BV 兼容工位里的按品种模板）：按下标起名「品种 k」
-            for (int i = 0; i <= ctx.nMaxProduct; ++i) out.lstProducts << QCoreApplication::translate("quartz::ui::TemplateEntries", "品种 %1").arg(i + 1);
-        }
-    }
     return out;  // 20261031 ZJH 交回清单
 }
 

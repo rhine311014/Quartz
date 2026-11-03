@@ -1310,7 +1310,7 @@ void HalconView::drawTouchPreview() {
     try { m_pWindow->SetLineWidth(overlayLinePx(2.0, devicePixelRatioF())); } catch (HalconCpp::HException&) {}   // 20261012 ZJH 还回缺省线宽
 }
 
-// 20261031 ZJH 设手动选点的落点标记
+// 20261102 ZJH 设或去掉落点标记（模板制作页的原点）
 void HalconView::setPickMarker(bool bShow, double dRow, double dCol) {
     m_bPickMarker = bShow;   // 20261007 ZJH P2-5b 开关
     m_dPickRow = dRow;       // 20261007 ZJH 行
@@ -1548,7 +1548,7 @@ void HalconView::redraw() {
         if (!bOverride || m_bOverrideOverlays) {
             if (m_bStatic) drawOverlayItems(m_vecStaticOverlays, false); else drawOverlays();  // 20261031 ZJH 静态图画静态叠加（不过节点过滤），否则画实况叠加
         }
-        // 20261007 ZJH P2-5b 就地手动选点的落点标记（十字 + 小圈，盖在叠加之上）。大小按屏幕像素定（缩放多少都一样大），
+        // 20261102 ZJH 落点标记（十字 + 小圈，盖在叠加之上；模板制作页的原点）。大小按屏幕像素定（缩放多少都一样大），
         // 先黑色宽线垫一道衬边再画本色细线（亮图暗图、两套主题都看得见，同画笔预览的做法）
         if (m_bPickMarker) {
             try {  // 20261031 ZJH 标记画不出来只记日志
@@ -1563,7 +1563,7 @@ void HalconView::redraw() {
                     m_pWindow->DispCircle(m_dPickRow, m_dPickCol, dRadius);     // 20261031 ZJH 小圈
                 }
             } catch (HalconCpp::HException& e) {  // 20261031 ZJH 画不出来
-                QZ_LOGW("HalconView", QStringLiteral("手动选点标记画不出来：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));   // 20261007 ZJH 不拖累这一帧
+                QZ_LOGW("HalconView", QStringLiteral("落点标记画不出来：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));   // 20261102 ZJH 不拖累这一帧
             }
             m_pWindow->SetLineWidth(overlayLinePx(2.0, devicePixelRatioF()));   // 20261007 ZJH 还回缺省线宽
         }

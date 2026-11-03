@@ -239,7 +239,7 @@ bool RecipeManager::switchTo(int nRecipeNo, QString* pErr, UnsavedPolicy policy)
         m_eLastFailure = SwitchFailure::Unknown;   // 20261015 ZJH 号不在方案库里
         // 20260914 ZJH 找不到这个号：**就地失败**，一个字都不动。这条是给 PLC 送来一个不存在的型号
         // 留的——那时候机器绝不能"猜一个最接近的"或者退到第一份配方开跑，那是会流出不良品的失败方式
-        if (pErr) *pErr = tr("没有 %1 号方案").arg(nRecipeNo);
+        if (pErr) *pErr = tr("没有 %1 号配方").arg(nRecipeNo);   // 20261102 ZJH 第 1 刀 P1d：换型按号换的是配方（原写「方案」）
         return false;  // 20261031 ZJH 没换
     }
     return switchToPath(m_vecRecipes[nIdx].strPath, pErr, policy);  // 20261031 ZJH 找到路径，走公共编排
@@ -252,7 +252,7 @@ bool RecipeManager::openPath(const QString& strPath, QString* pErr, UnsavedPolic
 
 // 20261031 ZJH 换型确认窗的正文：从哪到哪、流程、会不会停线、是否先存
 QString recipeSwitchPrompt(const QString& strFromLabel, const QString& strToLabel,
-                           const QString& strToFlow, bool bUnsaved, bool bRunning) {
+                           const QString& strToFlow, bool bUnsaved, bool bRunning, const QStringList& lstUntrained) {
     // 20260925 ZJH 第一行说"从哪到哪"：换错配方的代价是拿错参数测一整批件，这一行必须一眼能核对
     QString strText = QCoreApplication::translate("RecipeManager", "从「%1」切换到「%2」").arg(strFromLabel, strToLabel);
     // 流程名只在有的时候写：老的整份方案没有流程这一层，写一个空的「流程「」」只会让人疑惑
@@ -265,6 +265,17 @@ QString recipeSwitchPrompt(const QString& strFromLabel, const QString& strToLabe
     if (bUnsaved) {
         // 20261031 ZJH 有未存改动：说明会先存进当前这份
         strText += QCoreApplication::translate("RecipeManager", "\n\n当前配方有未存的改动，会先保存到「%1」再切换。").arg(strFromLabel);
+    }
+    // 20261102 ZJH 第 1 刀 A10（docs/界面与原型操作对照-2026-11-02.md）：目标配方里有没训练的模板工具——切完要么自动重启（在跑），
+    // 要么等人点启动（停着），这两种都会一开线就一直判 NG；顶栏「启动」那道 P4-6 确认拦不到「切完自动重启」，所以在这里先说
+    if (!lstUntrained.isEmpty()) {
+        constexpr int kShowMax = 6;   // 20261102 ZJH 点名最多几个（多了框被撑高；同开线前那个框）
+        QString strList = QStringList(lstUntrained.mid(0, kShowMax)).join(QCoreApplication::translate("RecipeManager", "、"));   // 20261102 ZJH 点名的几个
+        // 20261102 ZJH 多了说一共几个
+        if (lstUntrained.size() > kShowMax) strList = QCoreApplication::translate("RecipeManager", "%1 等 %2 个").arg(strList).arg(lstUntrained.size());
+        // 20261102 ZJH 在跑：说切完自动重启后会一直判 NG；停着：说启动前先训练
+        strText += bRunning ? QCoreApplication::translate("RecipeManager", "\n\n目标配方里这些工具还没训练：%1。切完自动重新启动后会一直判 NG——要么先去训练，要么仍然切换。").arg(strList)
+                            : QCoreApplication::translate("RecipeManager", "\n\n目标配方里这些工具还没训练：%1。启动前先去训练，不然会一直判 NG。").arg(strList);
     }
     return strText;  // 20261031 ZJH 交回正文
 }
@@ -626,6 +637,10 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
         if (pErr) *pErr = tr("配方存不下来：%1").arg(strSaveErr);  // 20261031 ZJH 说清配方为什么存不下来
         return false;    // 20261031 ZJH 没另存成
     }
+    // 20261102 ZJH 第 2 刀 P3（U1 / D2）：配方文件写成了——资产目录里本类不认识的那部分交给组合根带过去（装配引擎变量：照抄基准、补偿、拾取示教，清 EWMA）。
+    // 带不过去不算失败（新配方能跑：引擎变量从空起，没设基准会被拦在试跑前），结尾一起提醒
+    QStringList lstForkWarn;   // 20261102 ZJH 带不过去的说明
+    if (m_fnAssetFork) m_fnAssetFork(assetPrefixOf(m_solution), strAssetRel, eStart, &lstForkWarn);   // 20261102 ZJH 当前配方的前缀 → 新配方的
     // 20261024 ZJH P2-a4：全缺省的那种另记一句（审计里分得出「照抄」与「从缺省起」）
     foundation::Audit::record(eStart == RecipeStart::AllDefaults ? QStringLiteral("新建配方（全部用缺省）") : QStringLiteral("另存为配方"),   // i18n: skip（审计照旧中文）
                               flowNameOf(m_solution), strName);
@@ -640,6 +655,10 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
         *pErr = tr("配方已存好，但这几份资产没拷过去：%1。在新配方上重新训练这些节点之前，"
                                "它们与旧配方共用同一批文件")
                     .arg(lstDirsNotCopied.join(tr("、")));
+    }
+    if (!lstForkWarn.isEmpty() && pErr) {   // 20261102 ZJH 第 2 刀 P3：引擎变量带不过去的也说出来（接在上面那句后面）
+        const QString strFork = tr("配方已存好，但：%1").arg(lstForkWarn.join(tr("；")));   // 20261102 ZJH 点名哪个工位、为什么
+        *pErr = pErr->isEmpty() ? strFork : *pErr + tr("；") + strFork;   // 20261102 ZJH 两句都在
     }
     return true;  // 20261031 ZJH 另存成
 }

@@ -55,5 +55,8 @@ private:
 ScreenLayout legacyInspectionFactoryLayout();
 // 20261022 ZJH 界面 P1-b：P1 之前（Q3 起）的检测出厂（右下单独一块模板状态、没有右栏页签）——「没被人改过的出厂」的第四种样子
 ScreenLayout q3InspectionFactoryLayout();
+// 20261102 ZJH 第 1 刀 A9：11-02 之前的装配出厂（装配看板占满右栏、没有右栏页签）——「没被人改过的出厂」的第五种样子，
+// adaptUiDocToSolution 认出来后换成现在的装配出厂（看板 + 页签）
+ScreenLayout p1AssemblyFactoryLayout();
 
 }

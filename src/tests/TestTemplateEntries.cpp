@@ -1,9 +1,9 @@
 // 20261011 ZJH Q2c-T2：模板制作页清单条目的用例（设计 §3）。真实插件规格 + 手搭方案：
-// 检测工位按工具流程顺序、多模板逐份；装配工位按拍照位置表列 Mark、位置工位不单独成组；按品种的 Mark 按所选品种列；键稳定、文件键净化。
+// 检测工位按工具流程顺序、多模板逐份；装配工位按拍照位置表列 Mark、位置工位不单独成组；键稳定、文件键净化。
+// 20261102 ZJH U2 删 BV：按品种的 Mark 那一组用例随品种维度一起删了。
 #include <doctest/doctest.h>
 #include "AsmTrunk.h"         // applyPositionTable、AsmTableChange
 #include "AssemblyDef.h"      // AssemblyDef、AsmPosition、storeAssemblyDef
-#include "BvTemplateEdit.h"   // 品种模板的构造（bvSetSlotTemplate / bvProductsText）
 #include "PluginHost.h"
 #include "Solution.h"
 #include "TemplateEntries.h"
@@ -54,15 +54,13 @@ StationDef inspectionStation(const QString& strName) {
                   << FlowEdge{QStringLiteral("斑点"), QStringLiteral("差分")} << FlowEdge{QStringLiteral("差分"), QStringLiteral("分类")};
     return st;
 }
-// 20261011 ZJH 装配工位「装配1」：目标 / 对象各一个位置（点 1），品种表 A / B / C、当前品种 B
+// 20261102 ZJH 装配工位「装配1」：目标 / 对象各一个位置（点 1）
 Solution assemblySolution() {
     Solution sol = Solution::makeEmpty(QStringLiteral("条目"));
     sol.cameras.insert(QStringLiteral("相机1"), QJsonObject());
     StationDef st;
     st.strName = QStringLiteral("装配1");
     AssemblyDef d;
-    d.lstProducts = QStringList{QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C")};
-    d.nProduct = 1;
     storeAssemblyDef(&st, d);
     sol.stations.push_back(st);
     for (bool bTarget : {true, false}) {
@@ -92,7 +90,7 @@ QVector<TemplateEntry> inGroup(const TemplateEntryList& lst, const QString& strG
 TEST_CASE("Q2c-T2 清单：检测工位按工具流程顺序列要训练的节点，多模板逐份，不要训练的不列") {
     Solution sol = Solution::makeEmpty(QStringLiteral("检测"));
     sol.stations.push_back(inspectionStation(QStringLiteral("工位1")));
-    const TemplateEntryList lst = templateEntries(sol, entriesReg(), -1);
+    const TemplateEntryList lst = templateEntries(sol, entriesReg());
     REQUIRE(lst.vecEntries.size() == 4);
     CHECK(lst.vecEntries[0].strNode == QStringLiteral("形状匹配"));
     CHECK(lst.vecEntries[0].nTemplate == 0);
@@ -108,22 +106,21 @@ TEST_CASE("Q2c-T2 清单：检测工位按工具流程顺序列要训练的节�
         CHECK(e.strGroupKey == QStringLiteral("工位1"));
         CHECK(e.strStation == QStringLiteral("工位1"));
     }
-    CHECK_FALSE(lst.bHasProductDim);   // 20261011 ZJH 纯检测：没有品种维度
 }
 
 TEST_CASE("Q2c-T2 清单：装配工位按拍照位置表列 Mark，位置工位不单独成组") {
     const Solution sol = assemblySolution();
-    const TemplateEntryList lst = templateEntries(sol, entriesReg(), -1);
+    const TemplateEntryList lst = templateEntries(sol, entriesReg());
     const QVector<TemplateEntry> vecAsm = inGroup(lst, QStringLiteral("装配1"));
     REQUIRE(vecAsm.size() == 2);
     CHECK(vecAsm[0].strLabel.contains(QStringLiteral("左目标")));
     CHECK(vecAsm[0].strLabel.contains(QStringLiteral("目标")));
     CHECK(vecAsm[1].strLabel.contains(QStringLiteral("对象")));
     for (const TemplateEntry& e : vecAsm) {
-        CHECK(e.eKind == TrainKind::BvSlot);
+        CHECK(e.eKind == TrainKind::Template);                 // 20261102 ZJH 生成器出的 Mark 是形状匹配（模板类）
+        CHECK(e.strToolType == QStringLiteral("ShapeMatch"));  // 20261102 ZJH 第 1 步 P1 起 Mark 节点是形状匹配
         CHECK(e.strNode == QStringLiteral("Mark"));
-        CHECK(e.nProduct == -1);   // 20261011 ZJH 生成器出的 Mark 不分品种
-        CHECK(e.nSlot == 0);
+        CHECK(e.nTemplate == -1);                              // 20261102 ZJH 单份：一个节点一条
         CHECK(e.strStation != QStringLiteral("装配1"));   // 20261011 ZJH 节点在位置工位里
     }
     // 20261011 ZJH 位置工位不单独成组：组只有装配1 与工位1
@@ -132,59 +129,14 @@ TEST_CASE("Q2c-T2 清单：装配工位按拍照位置表列 Mark，位置工位
         if (!lstGroups.contains(e.strGroupKey)) lstGroups << e.strGroupKey;
     }
     CHECK(lstGroups == QStringList{QStringLiteral("装配1"), QStringLiteral("工位1")});
-    CHECK_FALSE(lst.bHasProductDim);   // 20261011 ZJH 还没有按品种的 Mark
-}
-
-TEST_CASE("Q2c-T2 清单：按品种的 Mark 在所选品种下列模板 0 与已配置的候补，缺这个品种占一条") {
-    Solution sol = assemblySolution();
-    // 20261011 ZJH 左目标的 Mark 改成按品种：品种 A（下标 0）只有模板 0；品种 B（下标 1）模板 0 + 候补 1
-    const TemplateEntryList lst0 = templateEntries(sol, entriesReg(), -1);
-    const QVector<TemplateEntry> vecBefore = inGroup(lst0, QStringLiteral("装配1"));
-    REQUIRE(vecBefore.size() == 2);   // 20261011 ZJH 先判长度再取值（Debug 版 Qt 越界弹模态框，进程会静默挂住）
-    const QString strTargetStation = vecBefore.at(0).strStation;
-    BvProductSets sets;
-    QString strErr;
-    const QJsonObject tpl{{QStringLiteral("refImage"), QStringLiteral("a.png")}};
-    REQUIRE(bvSetSlotTemplate(&sets, BvSlotRef{0, 0}, tpl, &strErr));
-    REQUIRE(bvSetSlotTemplate(&sets, BvSlotRef{1, 0}, tpl, &strErr));
-    REQUIRE(bvSetSlotTemplate(&sets, BvSlotRef{1, 1}, tpl, &strErr));
-    StationDef* pSt = sol.station(strTargetStation);
-    REQUIRE(pSt);
-    FlowNode* pMark = pSt->flow.node(QStringLiteral("Mark"));
-    REQUIRE(pMark);
-    pMark->params.set(QStringLiteral("products"), bvProductsText(sets));
-    // 20261011 ZJH 跟产线当前品种（B = 下标 1）
-    const TemplateEntryList lstCur = templateEntries(sol, entriesReg(), -1);
-    CHECK(lstCur.bHasProductDim);
-    CHECK(lstCur.nProduct == 1);
-    CHECK(lstCur.lstProducts == QStringList{QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C")});
-    QVector<TemplateEntry> vec = inGroup(lstCur, QStringLiteral("装配1"));
-    REQUIRE(vec.size() == 3);   // 20261011 ZJH 左目标：模板 0 + 候补 1；左对象：不分品种一条
-    CHECK(vec[0].nProduct == 1);
-    CHECK(vec[0].nSlot == 0);
-    CHECK(vec[1].nSlot == 1);
-    CHECK(vec[1].strLabel.contains(QStringLiteral("候补 1")));
-    CHECK(vec[2].nProduct == -1);
-    // 20261011 ZJH 选品种 A：只有模板 0
-    vec = inGroup(templateEntries(sol, entriesReg(), 0), QStringLiteral("装配1"));
-    REQUIRE(vec.size() == 2);
-    CHECK(vec[0].nProduct == 0);
-    CHECK_FALSE(vec[0].bMissing);
-    // 20261011 ZJH 选品种 C：这个节点没有它的模板——占一条、标缺
-    vec = inGroup(templateEntries(sol, entriesReg(), 2), QStringLiteral("装配1"));
-    REQUIRE(vec.size() == 2);
-    CHECK(vec[0].nProduct == 2);
-    CHECK(vec[0].bMissing);
 }
 
 TEST_CASE("Q2c-T2 清单：键稳定、文件键净化、空方案空表") {
     TemplateEntry e;
     e.strStation = QStringLiteral("装配1·左目标");
     e.strNode = QStringLiteral("Mark");
-    e.nProduct = 1;
-    e.nSlot = 2;
-    CHECK(e.key() == QStringLiteral("装配1·左目标/Mark@p1c2"));
-    CHECK(e.fileKey() == QStringLiteral("Mark@p1c2"));
+    CHECK(e.key() == QStringLiteral("装配1·左目标/Mark"));   // 20261102 ZJH 单份：工位/节点
+    CHECK(e.fileKey() == QStringLiteral("Mark"));
     TemplateEntry m;
     m.strStation = QStringLiteral("工位1");
     m.strNode = QStringLiteral("形状匹配");
@@ -195,7 +147,7 @@ TEST_CASE("Q2c-T2 清单：键稳定、文件键净化、空方案空表") {
     CHECK(templateFileSafe(QStringLiteral("a/b:c*d?e\"f<g>h|i\\j")) == QStringLiteral("a_b_c_d_e_f_g_h_i_j"));
     CHECK(templateFileSafe(QString()) == QStringLiteral("_"));
     const Solution empty = Solution::makeEmpty(QStringLiteral("空"));
-    CHECK(templateEntries(empty, entriesReg(), -1).vecEntries.isEmpty());
+    CHECK(templateEntries(empty, entriesReg()).vecEntries.isEmpty());
 }
 
 TEST_CASE("Q9b-T3 清单：装配工位的标定点照样列出来训练（它的 Mark 要训练），标签写「标定点」、不写点号") {
@@ -211,7 +163,7 @@ TEST_CASE("Q9b-T3 清单：装配工位的标定点照样列出来训练（它�
     AsmTableChange chg;
     QString strErr;
     REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, &chg, &strErr), strErr.toStdString());
-    const QVector<TemplateEntry> vecAsm = inGroup(templateEntries(sol, entriesReg(), -1), QStringLiteral("装配1"));
+    const QVector<TemplateEntry> vecAsm = inGroup(templateEntries(sol, entriesReg()), QStringLiteral("装配1"));
     REQUIRE(vecAsm.size() == 3);
     const TemplateEntry& e = vecAsm.at(2);
     INFO(e.strLabel.toStdString());
@@ -235,7 +187,7 @@ TEST_CASE("Q9c-T2 entries: a part position is listed for training as name · 料
     AsmTableChange chg;
     QString strErr;
     REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, &chg, &strErr), strErr.toStdString());
-    const QVector<TemplateEntry> vecAsm = inGroup(templateEntries(sol, entriesReg(), -1), QStringLiteral("装配1"));
+    const QVector<TemplateEntry> vecAsm = inGroup(templateEntries(sol, entriesReg()), QStringLiteral("装配1"));
     REQUIRE(vecAsm.size() == 3);
     const TemplateEntry& e = vecAsm.at(2);
     INFO(e.strLabel.toStdString());

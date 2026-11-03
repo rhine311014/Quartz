@@ -167,6 +167,9 @@ add_executable(quartz_tests
     TestStationMultiCam.cpp   # 20261026 ZJH P2-c1：多相机检测工位（图像源按相机挑帧、工位凑组、陈帧与不齐点名、软触发戳全部相机）
     TestSolution.cpp
     TestHc13AtomicSave.cpp    # 20261021 ZJH HC13-P1：方案 / 配方 / 流程原子写、留 .bak、读坏了退 .bak
+    TestLegacyLocate.cpp      # 20261102 ZJH 第 3 刀 P1：老方案 BV 粗定位节点打开时换形状匹配
+    TestLegacyComm.cpp        # 20261102 ZJH 第 3 刀 P3（D2）：老方案 pcLinkBv 通道打开时换普通上位链路
+    TestLegacyAlign.cpp       # 20261102 ZJH 第 3 刀：老方案的 BV 对位配置段（align）打开时拿掉、点名没人触发的位置工位
     TestHc13Lifecycle.cpp     # 20261021 ZJH HC13-P2：停线 / 装配的慢等待离开界面线程、工位先全部喊停
     TestHc13Missed.cpp        # 20261021 ZJH HC13-P3：硬触发工位丢帧 → 漏检记录与报警
     TestHc13AlarmJournal.cpp  # 20261021 ZJH HC13-P5：报警台账落盘、开机恢复未确认的、确认记审计
@@ -177,9 +180,7 @@ add_executable(quartz_tests
     TestColorRecognize.cpp
     TestDataHistory.cpp
     TestFitPoints.cpp
-    TestBvRoughLocate.cpp
-    TestBvFineLocate.cpp           # 20261007 ZJH BV 对位 P2-4a：粗定位节点的卡尺精定位段（102 / 103 / 104 / 105 / 302）
-    TestBvImageTransfer.cpp        # 20261007 ZJH BV 对位 P2-4b：位置级取图变换（旋转 / 镜像 / Bayer / 形态学）与端到端标定对位
+    # 20261102 ZJH 第 3 刀 P3：BV 粗定位插件（48粗定位）删除，TestBvRoughLocate / TestBvFineLocate / TestBvImageTransfer 随之删掉
     TestTrendEdge.cpp
     TestDlSegment.cpp
     TestDlAnomaly.cpp
@@ -591,8 +592,9 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/DeviceCommHooks.cpp     # 20261020 ZJH Q15b-P1：设备窗口通讯页的钩子（TestDeviceCommHooks、界面场景 devicecomm 接真宿主测）
     ${CMAKE_SOURCE_DIR}/src/10应用/CommLinkTransport.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/LinkAssembler.cpp
-    # 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：对位接线与位置端口（组合根源文件，同 LinkAssembler.cpp 直接编进测试目标）
-    ${CMAKE_SOURCE_DIR}/src/10应用/AlignAssembler.cpp
+    # 20261006 ZJH 位置端口（组合根源文件，同 LinkAssembler.cpp 直接编进测试目标）。20261102 ZJH 决定 U2 删 BV：同一处的对位接线 AlignAssembler.cpp 已删，
+    # 它里面的通道 → 字读写适配器搬成 ChannelWordIo.cpp（装配工位与产线控制服务用，TestChannelWordIo）
+    ${CMAKE_SOURCE_DIR}/src/10应用/ChannelWordIo.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblerPositionPort.cpp
     # 20261014 ZJH Q10c-T2 采集序列执行器（组合根源文件，同理编进测试目标）
     ${CMAKE_SOURCE_DIR}/src/10应用/AcqSequenceRunner.cpp
@@ -600,7 +602,7 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/AssemblyAssembler.cpp
     ${CMAKE_SOURCE_DIR}/src/10应用/StationEdit.cpp   # 20261024 ZJH P2-a3：左栏增删工位那一跳（TestStationEdit）
     ${CMAKE_SOURCE_DIR}/src/10应用/StationRename.cpp   # 20261024 ZJH P2-a5：工位改名的盘上那一层（TestStationRename）
-    # 20261029 ZJH 审核 A6-2：不跟随联接点的删 / 核（StationRename、AlignImport 共用）原在这里编 10应用/TreeNoFollow.cpp；
+    # 20261029 ZJH 审核 A6-2：不跟随联接点的删 / 核（StationRename 用；20261102 ZJH 原来共用的 AlignImport 随删 BV 删除）原在这里编 10应用/TreeNoFollow.cpp；
     # 20261031 ZJH 审核 P3e：已下沉到 00工程底座（quartz_foundation 静态库，测试目标经链接拿到），这里不再列
     # 20261012 ZJH Q9a-T3 机械手运动输出：01 的一行一问一答 → 04 文本通道，同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/TextLineIo.cpp
@@ -618,15 +620,6 @@ add_executable(quartz_tests
     ${CMAKE_SOURCE_DIR}/src/10应用/CommPluginHost.cpp
     # 20261012 ZJH Q8 机台示意的组合根接线，同理编进测试目标（TestAsmMachine 的 T4 用例直接测）
     ${CMAKE_SOURCE_DIR}/src/10应用/AsmMachineWiring.cpp
-    # 20261006 ZJH P1-5b：BV 配置导入的组合根（导入 → 位置工位 + 节点参数 + 资产 + 运行数据），同理编进测试目标
-    ${CMAKE_SOURCE_DIR}/src/10应用/AlignImport.cpp
-    # 20261006 ZJH P1-6b：对位界面钩子的组合根实现（重装 / 导入后重装 / 状态映射 / 起停），同理编进测试目标
-    ${CMAKE_SOURCE_DIR}/src/10应用/AlignWiring.cpp
-    # 20261007 ZJH P2-5a：按品种编辑模板的组合根钩子，同理编进测试目标（TestBvTemplateEdit 用真钩子驱动逻辑层）
-    ${CMAKE_SOURCE_DIR}/src/10应用/BvTemplateWiring.cpp
-    # 20261007 ZJH P2-5b：手动选点端口与品种动作同步的组合根源文件，同理编进测试目标（TestAlignP25bWiring）
-    ${CMAKE_SOURCE_DIR}/src/10应用/ManualPickBroker.cpp
-    ${CMAKE_SOURCE_DIR}/src/10应用/AlignProductOps.cpp
     # 20260927 ZJH ③ P2：试跑通信的组合根接线（校验件适配 + 试跑自有池），同理编进测试目标
     ${CMAKE_SOURCE_DIR}/src/10应用/TrialCommAdapter.cpp
     # 20260927 ZJH ① 结果落库与按条件存图：10应用/存储 的写库 / 清盘同理编进测试目标（宿主 DLL 不编，它不背 Qt6Sql）
@@ -721,7 +714,7 @@ add_executable(quartz_tests
     TestAlignAngle.cpp
     TestAlignCalib.cpp
     TestAlignPixel.cpp
-    TestBvNumeric.cpp
+    # 20261102 ZJH 第 3 刀 P3：PLC 数值整数化（BvNumeric）随 BV 协议层删除，TestBvNumeric 随之删掉
     # 20261005 ZJH BetterVision 对位复刻 P1-1（B 阶段）：补偿 / 求解（含 01 §1.3.3 贯穿例 TestAlignChain）/ 输出 / 迭代
     # 的规格用例（S-OFS / S-SOL / S-OUT / S-ITR / S-NUM-03）
     TestAlignOffset.cpp
@@ -737,85 +730,29 @@ add_executable(quartz_tests
     # S-ITR-07、S-NUM-09/10）的规格用例
     TestAlignSolveMulti.cpp
     TestAlignOffsetP2.cpp
-    # 20261006 ZJH BetterVision 对位复刻 P2-2b：尺寸复核纯数学（边编号、判据、局部检查、K-24 不支持即通过、X-47 角度）
-    TestAlignSizeCheck.cpp
+    # 20261102 ZJH 第 3 刀 P3：尺寸复核（AlignSizeCheck，只有 BV 引擎用）删除，TestAlignSizeCheck 随之删掉
     # 20261006 ZJH BetterVision 对位复刻 P2-3：虚拟对象 Mark（求偏移 / 回放 / 两个照抄怪行为）、位置虚拟（实拍子集、轴位、补角点、
     # 标定虚拟拷贝）、Case3 目标轴修正（S-PIX-09、S-PIX-06）
     TestAlignVirtual.cpp
     # 20261005 ZJH BetterVision 对位复刻 P1-2（A 阶段）：通信层扩展。基恩士上位链路 BV 口径方言的帧逐字节（G1 / G6）、
     # UDP 传输（协议号 36，G2 帧经 UDP 逐字节）、FakePlc 新能力自测（.H / CRLF / 开链路 / 原文记录 / 钩子 / 第 N 笔失败 / 回放 / UDP）、
     # 主站通道「发送前清接收方向」与失败分类、单帧上限、固定重连间隔。用例名以 S-FRM / 05-AC / G 编号开头
-    TestKeyencePcLinkBv.cpp
+    # 20261102 ZJH 第 3 刀 P3（D2）：BV 口径方言删了，TestKeyencePcLinkBv 随之删掉
     TestUdpTransport.cpp
-    TestFakePlcBv.cpp
-    TestMasterChannelBv.cpp
-    # 20261005 ZJH BetterVision 对位复刻 P1-2（B 阶段）：BV 语义层 quartz_align。寄存器地图与指令码表（S-REG-01…03）、
-    # P 参数解码（S-REG-05…07）、协议语义（内存版字读写，S-HSK / S-MV / S-REG-04、10、11 与 05 §14 的 AC）、
-    # golden 回放（G1–G6：FakePlc 回放模式喂日志应答，经真通道逐字节比对，S-FRM-06 / 05-AC-31）
-    BvMemoryIo.h
-    TestBvRegisterMap.cpp
-    TestBvParamDecode.cpp
-    TestBvLink.cpp
-    TestBvGolden.cpp
-    # 20261005 ZJH BetterVision 对位复刻 P1-3（A 阶段）：对位配置数据模型与持久化。方案 align 段 ↔ AlignConfig（缺省取 BV 结构缺省、
-    # 组合约束、点名报错、未知键往返、空段不写出、引用检查、P1 不支持项、生效倍率，S-CFG-08…12 / S-REG-09）；
-    # 运行数据独立文件与 AlignDataStore（恒等往返、原子写、版本、失败不留半套、中断恢复、坏文件不重建、并发读写不撕裂，S-CFG-14…17 / S-RT-11）
-    TestAlignConfig.cpp
-    TestAlignDataStore.cpp
-    # 20261005 ZJH BetterVision 对位复刻 P1-3（B 阶段）：BV 配置导入器。手写夹具 tests_data/bv_import/ok（不拷 BV 样例）上的正常导入、
-    # 按名查找与顺序无关、缺键 / 假缺省 / 跨位置复用、报错点名不导入、不支持开关、协议号映射、通道合并、落盘失败不覆盖；
-    # 本机有 BV 样例目录时另跑整套导入核对 07 章 §10（S-CFG-01…17、X-96、X-97、QZ-14、S-RT-11）
-    TestBvConfigImporter.cpp
-    # 20261005 ZJH BetterVision 对位复刻 P1-4（B 阶段）：对位引擎骨架 + 管理族 + 拍照族。夹具 = 线程安全的内存 PLC + 假位置端口 + 临时运行数据，
-    # 引擎在自己的线程上跑、用例线程扮 PLC（03-AC 与 S-HSK / S-SNP / S-CMD / S-REG / S-RT 管理与拍照类条目）
-    AlignEngineTestSupport.h
-    TestAlignEngineCore.cpp
-    # 20261005 ZJH P1-4（C 阶段）：对位族 / 标定族与 L3 闭环。虚拟 XYD 平台（真值旋转中心、相机外参、轴符号）+ 按平台位姿出 Mark 像点的端口
-    # + 脚本 PLC（收到 MMVA 走平台、写到位）：FACO / FALG / 拍完即对位 / FCCI / 补偿号 / R-002 的规格用例，FCLB 走位与 H / 旋转中心回归、
-    # FACO 迭代收敛、FAAL 次数状态机、超限、Mark 丢失、MMVA 超时、急停、FSPC 恢复（S-CAL / S-ITR / S-MV / S-CMD / S-OFS / S-PIX-10）
-    AlignEngineSimSupport.h
-    TestAlignEngineAlign.cpp
-    TestAlignEngineLoop.cpp
-    # 20261006 ZJH P2-2a：引擎接线与对位族指令。同一套虚拟 XYD 平台 / 假端口：FMCO（03-AC-25）、FAFO 求取与落盘、固定目标验证中 FACO 不回复
-    #（03-AC-23）、分区域补偿（03-AC-26）、居中基准 Bench 区、多目标槽与多标定扩展槽的写入与装载、八字 L3、3v3 / 4v4 / 5v5 L3 收敛
-    TestAlignEngineP2.cpp
-    # 20261006 ZJH P2-2b：引擎侧 P2 指令扩展。R-066（对位工具状态跨启停 / 切品种保留）、跨 PC 目标（FGTW / FGTP 写临时区、FACO 等读临时区）、
-    # FGAP / FGTC / FTGG / FOBG / FWLD / FWDR / FGOW、FSPE、FCPI、FPEP / FPCP / FPRN、尺寸复核（CheckMode）、手动选点（替身界面）
-    TestAlignEngineP2b.cpp
-    # 20261006 ZJH P2-2c：单字寄存器模式（RegiterType=0）的引擎端到端。同一组场景双字 / 单字各跑一遍、按 05 §3.2 / §4.1 / §7 换算逐笔比对
-    #（P1 / P2 已实现的全部指令，分体与合帧）；05 §4.1 单字列手写期望；单字 L3 闭环（FCLB + FAAL）；X-39、视觉状态、FRST / FCHK 状态码
-    TestAlignEngineWord.cpp
-    # 20261006 ZJH P2-3：虚拟对象 Mark 与位置虚拟的引擎端到端。FVAS / FVPC（参数例外、越界归 0、读尺寸、X-26）、码 11 的虚拟子集、
-    # X-33 闭环拍对象、分派与拒绝、标定虚拟拷贝；L3：位置虚拟 8 相机 FAAL / FACO 收敛、FAFO 自洽，虚拟对象示教 → FAAL 收敛
-    TestAlignEngineVirtual.cpp
-    # 20261006 ZJH P1-4（D 阶段）：组合根端到端。真装配器 + 模拟相机 + 计算节点出 Mark 坐标的位置工位 + FakePlc（基恩士 65 BV 方言、真 TCP）：
-    # FTGT / FOBJ / FACO 一轮走通、帧与回复正确；共用相机一帧多站；重装期间请求被中止并回失败；停止时引擎先停、通道后停；适配器的分类与上限
-    TestAlignAssembler.cpp
-    # 20261006 ZJH P1-5b：BV 配置导入到可运行。手写夹具（tests_data/bv_import）+ 用例里合成的 Model.bmp / Model.xml：生成的工位 / 节点 / 参数 / 资产、
-    # 失败不改方案与数据、警告不算失败、别的品种模板登记；端到端：真装配器 + 模拟相机出合成标记图 + 导入生成的位置工位 + 位置端口拿到 Mark
-    # （候补 0 失败、候补 1 成功；同工位另一个定位节点待命）；可选：本机 BV 样例 VSConfig 整套导入后可装配
-    TestAlignImport.cpp
-    # 20261005 ZJH BetterVision 对位复刻 P1-6a：对位界面里不依赖引擎的部分。测试进程只有 QCoreApplication（不能建 QWidget），
-    # 所以驱动的是逻辑层 AlignPageModel（替身钩子 + 内存方案 + 临时目录里的 AlignDataStore）：结构项停手 1.5 s 写方案并重装一次、
-    # 非法值退回、品种项即时写入并落盘、切品种只在停着时、导入失败不改数据、审计；
-    # 以及纯函数：字段表路径对得上 P1-3 的 JSON、JSON 路径读写、标定页的行（含 NaN）、运行页 / 对位面板的状态行
-    TestAlignWindow.cpp
-    TestAlignViews.cpp
-    # 20261007 ZJH P2-5a：按品种编辑模板的逻辑层（选品种 / 槽 → 缓冲载入 → 写回 products、对不上按品种模板重载、提交闸与 validateFine 点名、
-    # 新建 / 清候补 / 删品种、精定位编辑、缺省 = 对位当前品种）与端到端缓存失效；B7 编辑器工位下拉随方案刷新的纯逻辑
-    TestBvTemplateEdit.cpp
+    TestFakePlcExt.cpp         # 20261102 ZJH 第 3 刀 P3：原 TestFakePlcBv，.H / CRLF / 开链路随 BV 口径删了，其余夹具能力改用十进制报文自测
+    TestMasterChannelExt.cpp   # 20261102 ZJH 第 3 刀 P3：原 TestMasterChannelBv，改用普通上位链路驱动；开链路随 BV 口径删了
+    # 20261102 ZJH 第 3 刀 P3：BV 语义层（寄存器地图 / 指令码表 / P 参数解码 / 协议语义，原 quartz_align）删除，
+    # BvMemoryIo.h、TestBvRegisterMap / TestBvParamDecode / TestBvLink / TestBvGolden 随之删掉
+    # 20261102 ZJH 第 3 刀 P3：对位配置与运行数据（AlignConfig / AlignDataStore）删除，TestAlignConfig / TestAlignDataStore 随之删掉
+    # 20261102 ZJH 第 3 刀 P3：BV 配置导入器删除，TestBvConfigImporter 与夹具 tests_data/bv_import 随之删掉
+    # 20261102 ZJH 第 3 刀 P3：BV 对位引擎删除，引擎的夹具（AlignEngineTestSupport.h / AlignEngineSimSupport.h）与
+    # TestAlignEngineCore / Align / Loop / P2 / P2b / Word / Virtual 随之删掉
+    # 20261102 ZJH 决定 U2 删 BV：对位的组合根端到端（TestAlignAssembler）、BV 导入（TestAlignImport）、对位界面（TestAlignWindow / TestAlignViews /
+    # TestBvTemplateEdit / TestAlignWiring / TestAlignRunAssist / TestAlignP25bWiring / TestAlignUi）随被测代码删除；
+    # TestAlignAssembler 里字读写适配器那条（S-FRM-05）搬进 TestChannelWordIo
+    TestChannelWordIo.cpp
+    # 20261007 ZJH B7 编辑器工位下拉随方案刷新的纯逻辑
     TestEditorStationList.cpp
-    # 20261007 ZJH P2-5a 评审修正：「BV 模板」条与编辑器的界面冒烟（起自己这个 exe 的 --ui-child 子进程：QApplication + offscreen + 真编辑器）
-    TestBvTemplateUi.cpp
-    # 20261006 ZJH P1-6b：对位界面接线。AlignBridge 的跨线程投递与合并（用例线程扮引擎线程、QCoreApplication 事件循环推进）、
-    # 运行数据改动经桥转到界面模型；组合根钩子的端到端在 TestAlignAssembler（重装停起顺序、起停、状态映射与开销）与 TestAlignImport（导入 → 重装 → 引擎在跑）
-    TestAlignWiring.cpp
-    # 20261007 ZJH P2-5b：对位界面其余 P2 条目。纯逻辑（就地手动选点队列、虚拟对象示教前置校验、FCPI 切显示、μm 显示换算与字段表）；
-    # 组合根（手动选点端口经真引擎 + 取图变换换算、品种动作同步定位模板、桥投递、共用相机三个以上位置的变换来源、配置项）；
-    # 界面冒烟（自身 exe 的 --align-ui-child 子进程：就地选点提示条、虚拟对象示教页、μm 显示、导入勾选）
-    TestAlignRunAssist.cpp
-    TestAlignP25bWiring.cpp
-    TestAlignUi.cpp
     # 20261010 ZJH Q1 装配工艺引擎底座（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md）：
     # Q1-1 装配工位定义（JSON 往返、拍照位置表校验点名、装配工位识别）
     TestAsmDef.cpp
@@ -876,6 +813,7 @@ add_executable(quartz_tests
     # 卡槽判 NG 点名、图像级：阶段 1 卡槽 NG → 拍对象回 NG、阶段 4 只在复检时跑）；AsmImageRig.h 是图像级场景夹具（与 TestAsmAssembler 共用）
     TestAsmSlots.cpp
     AsmImageRig.h
+    AsmMarkParams.h
     # 20261011 ZJH Q2e-T3 新建 / 删除装配工位（建出位置工位 + 主干 + 卡槽、失败方案逐字节不变、只删自己拥有的工位）、缺省工位名与定义、向导选项目录
     TestAsmCreate.cpp
     # 20261012 ZJH Q5-T7 装配向导一键调优的核心（装配工位名下启用的卡尺按各工位最近一帧调、没图跳过点名、停用的不动、已合适不写）
@@ -884,8 +822,7 @@ add_executable(quartz_tests
     # 闭环与复检（全流程 N = 1 / 2 / 4 收敛且复检残差 < 0.005、欠冲、没收敛、超限不动、停止、无运动输出、追踪子步）
     TestAsmTools.cpp
     TestAsmLoop.cpp
-    # 20261010 ZJH Q1-10 与 AlignEngine FACO 逐位比对（N = 2 / 4，P / C / O / A 四个量 ==）
-    TestAsmVsAlignEngine.cpp
+    # 20261102 ZJH 第 3 刀 P3：BV 对位引擎删除，与它逐位比对的 TestAsmVsAlignEngine 随之删掉
     # 20261010 ZJH Q1-11 图像级端到端（虚拟场景 → 模拟相机 → 粗定位 → 主干闭环，N = 1 / 2 / 4）、组合根拒装点名、PLC 命令字经 FakePlc 一轮
     TestAsmAssembler.cpp
     # 20261010 ZJH Q1-13 阶段板与工步追踪的显示文字（四列与门标题、卡片状态与逐行细节、最近结果、追踪列表与时间轴）
@@ -936,8 +873,7 @@ add_executable(quartz_tests
     TestTemplateEval.cpp
     # 20261011 ZJH Q2c-T8 模板制作页控制器
     TestTemplatePageController.cpp
-    # 20261011 ZJH Q2c-T9 装配主干按当前品种取 Mark 模板
-    TestAsmProductMark.cpp
+    # 20261102 ZJH 第 3 刀 P3：位置端口不再随请求下发品种号，只核这一件事的 TestAsmProductMark 随之删掉
     # 20261011 ZJH Q2c-T11 方案保护（口令锁）
     TestSolutionLock.cpp
     # 20261011 ZJH Q3-T2 模板状态（版本 / 最近回测 / 连续定位失败）
@@ -1014,8 +950,7 @@ target_include_directories(quartz_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/06检�
 target_link_libraries(quartz_tests PRIVATE quartz_ui quartz_comm quartz_host doctest::doctest Qt6::Core Qt6::Test Qt6::Sql)
 # 20261005 ZJH BetterVision 对位复刻 P1-1：对位数学库（纯标准库静态库，头文件目录经 PUBLIC 传过来）
 target_link_libraries(quartz_tests PRIVATE quartz_align_math)
-# 20261005 ZJH BetterVision 对位复刻 P1-2（B 阶段）：BV 寄存器协议语义层（头文件目录 协议/ 经 PUBLIC 传过来）
-target_link_libraries(quartz_tests PRIVATE quartz_align)
+# 20261102 ZJH 第 3 刀 P3：BV 寄存器协议语义层等（原 quartz_align 库）删除，不再链
 # 20261010 ZJH Q1 装配工艺引擎底座：quartz_assembly（头文件目录 装配/ 经 PUBLIC 传过来）
 target_link_libraries(quartz_tests PRIVATE quartz_assembly)
 # 20261015 ZJH Q13 运行时与流程集成：quartz_runtime（头文件目录 运行时/ 经 PUBLIC 传过来）

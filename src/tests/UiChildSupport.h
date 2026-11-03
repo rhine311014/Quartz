@@ -1,5 +1,5 @@
 #pragma once
-// 20261026 ZJH 界面子进程（--ui-child / --align-ui-child / --asm-ui-child / --toolflow-ui-child / --uidesign-ui-child）两头共用的结论行、收尾与等待。
+// 20261026 ZJH 界面子进程（--asm-ui-child / --toolflow-ui-child / --uidesign-ui-child；20261102 ZJH BV 模板条那一路 --ui-child 与对位界面那一路 --align-ui-child 随 BV 删除）两头共用的结论行、收尾与等待。
 // 结论行协议：子进程最后打一行「PASS <场景>」或「FAIL <场景>」（uiChildPrintVerdict），父进程认它（uiChildEndsWithVerdict）——产出与解析都在本文件。
 // 子进程一侧：打完结论行用 uiChildFinish / uiChildExit 直接终止本进程，不走 std::_Exit。
 //   std::_Exit → ExitProcess 先杀掉其余线程，再在加载器锁里跑各 DLL 的静态与 thread_local 析构（Qt 的 qassert.cpp 注释也写明 _Exit 照样跑 DLL 析构）。

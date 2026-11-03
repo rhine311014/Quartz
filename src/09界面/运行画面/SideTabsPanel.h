@@ -18,7 +18,7 @@ class SideTabsPanel : public QWidget {
 public:
     // 20261022 ZJH 一页：面板编号（PanelId）、面板部件、页签名
     struct Page {
-        QString  strId;               // 20261022 ZJH 面板编号（tplStatus / history / alarm）
+        QString  strId;               // 20261022 ZJH 面板编号（tplStatus / history / alarm；20261102 ZJH 第 1 刀 A9 起还有 checks）
         QWidget* pWidget = nullptr;   // 20261022 ZJH 面板部件（运行窗口的单例）
         QString  strTitle;            // 20261022 ZJH 页签名（不含后缀）
     };

@@ -101,8 +101,7 @@ add_dependencies(quartz_tests quartz_tool_dlanomaly)
 add_dependencies(quartz_tests quartz_tool_dlsegment)
 # 20260930 ZJH 趋势边缘（TrendEdge）：scripts/new_tool.ps1 登记
 add_dependencies(quartz_tests quartz_tool_trendedge)
-# 20261005 ZJH BV 粗定位（BvRoughLocate）：scripts/new_tool.ps1 登记
-add_dependencies(quartz_tests quartz_tool_bvroughlocate)
+# 20261102 ZJH 第 3 刀 P3：BV 粗定位（BvRoughLocate）插件删除，这里的依赖随之删掉
 # 20261021 ZJH 点集拟合（FitPoints）：scripts/new_tool.ps1 登记
 add_dependencies(quartz_tests quartz_tool_fitpoints)
 # 20261021 ZJH 数据历史（DataHistory）：scripts/new_tool.ps1 登记

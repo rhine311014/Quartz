@@ -193,20 +193,3 @@ TEST_CASE("P2-t1 template param rows: a hand-set value trained is not an auto va
     CHECK(autoToggleValue(*rowOf(rowsBig, "contrast"), false).toInt() == 34);
     CHECK(rowOf(rowsBig, "contrast")->strAutoValue == QStringLiteral("34"));
 }
-
-// 20261026 ZJH P2-t5（裁定 P2t-8）：产品 Mark（BV 粗定位）同一张行表——键照规格、没有自动勾（BV 键没有 0 = 自动）
-TEST_CASE("P2-t5 template param rows: BV Mark rows follow its spec and carry no auto ticks") {
-    const QVector<abi::ParamSpec> bv = rowsReg().paramSpecs(QStringLiteral("BvRoughLocate"));
-    REQUIRE_FALSE(bv.isEmpty());
-    const QStringList lstKeys{QStringLiteral("coarseScale"), QStringLiteral("noiseThre"), QStringLiteral("lengthThre"), QStringLiteral("grau")};
-    // 20261026 ZJH 区域方式：只列区域那一项（几何的三项此刻不起作用）
-    const QVector<TplParamRow> rows = templateParamRows(QStringLiteral("BvRoughLocate"), bv, lstKeys,
-                                                        QVariantMap{{QStringLiteral("mode"), QStringLiteral("region")}, {QStringLiteral("coarseScale"), 5}}, QVariantMap(), QJsonObject());
-    REQUIRE(rows.size() == 1);
-    CHECK(rowOf(rows, "coarseScale")->varValue.toInt() == 5);
-    // 20261026 ZJH 几何方式：几何的三项
-    const QVector<TplParamRow> rowsGeo = templateParamRows(QStringLiteral("BvRoughLocate"), bv, lstKeys,
-                                                           QVariantMap{{QStringLiteral("mode"), QStringLiteral("geometry")}}, QVariantMap(), QJsonObject());
-    REQUIRE(rowsGeo.size() == 3);
-    for (const TplParamRow& r : rows + rowsGeo) CHECK_FALSE(r.bAutoCapable);
-}

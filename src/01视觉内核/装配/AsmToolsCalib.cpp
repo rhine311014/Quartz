@@ -676,7 +676,7 @@ abi::ToolStatus AsmCalibSaveTool::run(abi::ToolContext& ctx) {
     if (asmEwmaLearned(ewmaOld)) {                // 20261031 ZJH 归零前学过：记审计与子步
         const qint64 nT0 = foundation::nowUs();   // 20261012 ZJH 子步开始
         // 20261012 ZJH Q7 评审 B-Q2：标定换了引起的归零是系统做的，审计记在「系统（重新标定）」头上
-        asmEwmaAuditReset(pRt->station(), pRt->vars().product(), ewmaOld, QStringLiteral("清零（重新标定）"), QStringLiteral("系统（重新标定）"));   // i18n: skip（审计）
+        asmEwmaAuditReset(pRt->station(), pRt->vars().owner(), ewmaOld, QStringLiteral("清零（重新标定）"), QStringLiteral("系统（重新标定）"));   // i18n: skip（审计）
         pRt->noteSub(nSeq, ctx.strNode,           // 20261031 ZJH 记 EWMA 归零子步
                      AsmTraceSub{++nRound, QCoreApplication::translate("AsmToolsCalib", "EWMA 偏置"), nT0, foundation::nowUs() - nT0, true,
                                  QCoreApplication::translate("AsmToolsCalib", "标定换了，归零（B = %1，%2 件）")

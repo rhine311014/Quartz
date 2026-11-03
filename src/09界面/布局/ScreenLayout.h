@@ -83,7 +83,6 @@ constexpr const char* kRail    = "rail";     // 工位/节点栏
 constexpr const char* kAlarm   = "alarm";    // 20260915 ZJH M3-T5：报警面板（缺省不上屏）
 constexpr const char* kLog     = "log";      // 20260915 ZJH M3-T5：日志面板（缺省不上屏）
 constexpr const char* kHistory = "history";  // 20260915 ZJH M3-T4：历史与 NG 墙（缺省不上屏）
-constexpr const char* kAlign   = "align";    // 20261005 ZJH BV 对位 P1-6a：对位面板（每个 BV 工位的最近指令 / 结果 / 偏差 / 轮次 / 通信，缺省不上屏）
 constexpr const char* kAsmBoard  = "asmBoard";   // 20261011 ZJH Q3：装配看板（装配出厂占满右栏；检测出厂不上屏）
 constexpr const char* kTplStatus = "tplStatus";  // 20261011 ZJH Q3：模板状态（检测出厂右下，取代统计那一格）
 constexpr const char* kSideTabs  = "sideTabs";   // 20261022 ZJH 界面 P1-b：右栏页签（模板状态 / 历史 / 报警 收进一块页签；检测出厂右下，取代单独的模板状态）
@@ -93,6 +92,11 @@ constexpr const char* kIndicator = "indicator";  // 指示灯：工位 / 某项�
 constexpr const char* kButton    = "button";     // 按钮：启停 / 下一帧 / 确认报警
 constexpr const char* kView      = "view";       // 单工位画面：只盯一个工位的格子（双图画面的第二块）
 }
+
+// 20261102 ZJH 决定 U2（删 BV）：本版已删的内建面板（目前只有 BV 对位面板 "align"）。现场存过的布局文件里可能还列着它——
+// 读旧格式（ScreenLayout::fromJson）与画面文档（uiRepairView）时**静默丢掉**：不当「认不出的面板」显示原始 id、不记修复说明，
+// 旧格式里它也不参与越界 / 重叠校验（否则一块已经不存在的面板会把整份布局拒掉、回落出厂）
+bool isRetiredPanel(const QString& strKind);
 
 // 20260915 ZJH M8-T3 第三刀：id → 种类（"numeric#3" → "numeric"；内建 id 原样）；是不是控件实例（带 #）；种类中文名；
 // 一块面板的显示名（内建：面板名；实例：种类 · 绑定，如「数值 · 工位1/找圆.diameter」）；可添加的种类表

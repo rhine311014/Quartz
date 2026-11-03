@@ -88,8 +88,14 @@ TEST_CASE("UIP1-factory-side-tabs: the inspection factory puts a side-tab panel 
     CHECK(pNew->bVisible);
     CHECK((pOld->nCol == pNew->nCol && pOld->nRow == pNew->nRow && pOld->nColSpan == pNew->nColSpan && pOld->nRowSpan == pNew->nRowSpan));
     // 20261022 ZJH 装配出厂：装配看板占满右栏，没有页签
+    // 20261102 ZJH 第 1 刀 A9：改了——装配出厂也有右栏页签（看板让出下 2 行），检查项没单独摆，也收进页签
     const UiDoc docAsm = UiDoc::factoryDoc(true);
-    for (const UiView& v : docAsm.vecViews) CHECK_FALSE(viewHas(v, PanelId::kSideTabs));
+    for (const UiView& v : docAsm.vecViews) {
+        CHECK(viewHas(v, PanelId::kSideTabs));
+        CHECK(viewHas(v, PanelId::kAsmBoard));
+        CHECK_FALSE(viewHas(v, PanelId::kChecks));
+        CHECK(uiSideTabsPages(v) == QStringList{QLatin1String(PanelId::kTplStatus), QLatin1String(PanelId::kHistory), QLatin1String(PanelId::kAlarm), QLatin1String(PanelId::kChecks)});
+    }
 }
 
 // 20261022 ZJH 页签只收这个视图没单独摆的那几块（一块内建面板同一时刻只在一处）
@@ -97,10 +103,12 @@ TEST_CASE("UIP1-side-tab-pages: panels placed on their own stay out of the side 
     UiView v;   // 20261022 ZJH 一个视图：右栏页签 + 单独摆的报警
     v.vecWidgets << UiWidget{QLatin1String(PanelId::kSideTabs), QLatin1String(PanelId::kSideTabs), QRect(900, 600, 300, 200), {}}
                  << UiWidget{QLatin1String(PanelId::kAlarm), QLatin1String(PanelId::kAlarm), QRect(0, 600, 300, 200), {}};
-    CHECK(uiSideTabsPages(v) == QStringList{QLatin1String(PanelId::kTplStatus), QLatin1String(PanelId::kHistory)});
+    // 20261102 ZJH 第 1 刀 A9：检查项也是候选（排最后）——这个视图没单独摆它，也收进来
+    CHECK(uiSideTabsPages(v) == QStringList{QLatin1String(PanelId::kTplStatus), QLatin1String(PanelId::kHistory), QLatin1String(PanelId::kChecks)});
     v.vecWidgets << UiWidget{QLatin1String(PanelId::kTplStatus), QLatin1String(PanelId::kTplStatus), QRect(300, 600, 300, 200), {}}
-                 << UiWidget{QLatin1String(PanelId::kHistory), QLatin1String(PanelId::kHistory), QRect(600, 600, 300, 200), {}};
-    CHECK(uiSideTabsPages(v).isEmpty());   // 20261022 ZJH 三块都单独摆了：页签一页都没有
+                 << UiWidget{QLatin1String(PanelId::kHistory), QLatin1String(PanelId::kHistory), QRect(600, 600, 300, 200), {}}
+                 << UiWidget{QLatin1String(PanelId::kChecks), QLatin1String(PanelId::kChecks), QRect(900, 0, 300, 400), {}};
+    CHECK(uiSideTabsPages(v).isEmpty());   // 20261022 ZJH 四块都单独摆了：页签一页都没有
 }
 
 // 20261022 ZJH 升级：P1 之前没动过「界面」的现场（存下来的是旧出厂：单独一块模板状态）自动换成带页签的出厂；人改过的原样
@@ -122,7 +130,7 @@ TEST_CASE("UIP1-migrate-untouched-factory: an untouched pre-P1 factory view beco
     CHECK(out.vecViews[1].vecWidgets == doc.vecViews[1].vecWidgets);   // 20261022 ZJH 改过的：原样
     const UiDoc outAsm = adaptUiDocToSolution(doc, true);   // 20261022 ZJH 装配方案：没动过的换成装配出厂
     CHECK(viewHas(outAsm.vecViews[0], PanelId::kAsmBoard));
-    CHECK_FALSE(viewHas(outAsm.vecViews[0], PanelId::kSideTabs));
+    CHECK(viewHas(outAsm.vecViews[0], PanelId::kSideTabs));   // 20261102 ZJH 第 1 刀 A9：装配出厂也带页签了（原来没有）
 }
 
 // 20261022 ZJH 审核 V8（P1-e）：样式表里的红 / 琥珀取主题令牌——通讯页校验框原来写死 Bootstrap 的 #d9534f / #d29922；
@@ -182,4 +190,17 @@ TEST_CASE("UIP1-qss-selectors: stylesheet rules never use a bare class name of o
     }
     INFO(lstBad.join(QStringLiteral("\n")).toStdString());
     CHECK(lstBad.isEmpty());
+}
+
+// 20261102 ZJH 第 1 刀 A9：升级——11-02 之前没动过「界面」的装配现场（存下来的是看板占满右栏、没有页签的旧装配出厂）自动换成新装配出厂；
+// 检测方案照旧换成检测出厂；人改过的原样
+TEST_CASE("Cut 1 A9 adapt: an untouched pre-11-02 assembly factory view is upgraded to the new one with side tabs") {
+    UiDoc oldAsm = UiDoc::factoryDoc(true);   // 20261102 ZJH 先拿新的装配出厂，再把视图换成旧样子
+    for (UiView& v : oldAsm.vecViews) v.vecWidgets = uiViewFromLegacy(p1AssemblyFactoryLayout(), v.strId, v.strName).vecWidgets;
+    REQUIRE_FALSE(viewHas(oldAsm.vecViews.at(0), PanelId::kSideTabs));   // 20261102 ZJH 旧样子：没有页签
+    const UiDoc up = adaptUiDocToSolution(oldAsm, true);
+    CHECK(viewHas(up.vecViews.at(0), PanelId::kSideTabs));                 // 20261102 ZJH 换成新装配出厂
+    CHECK(up.vecViews.at(0).vecWidgets == UiDoc::factoryDoc(true).vecViews.at(0).vecWidgets);
+    const UiDoc toInsp = adaptUiDocToSolution(oldAsm, false);             // 20261102 ZJH 方案里装配工位没了：换成检测出厂
+    CHECK(toInsp.vecViews.at(0).vecWidgets == UiDoc().vecViews.at(0).vecWidgets);
 }

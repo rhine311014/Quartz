@@ -107,9 +107,6 @@ bool capturePositions(AsmRuntime& rt, const QVector<AsmPosition>& vecPos, AsmSho
         q.strMarkNode = vecPos.at(i).strMarkNode;         // 20261010 ZJH 定位节点
         // 20261027 ZJH A2-a2b 找顶点：角度取它的朝向 dir（它的 angle 是两边夹角）
         if (vecPos.at(i).strLocator == QLatin1String(kAsmLocatorCorner)) q.strAngleKey = QStringLiteral("dir");
-        // 20261011 ZJH Q2c-T9：带装配定义里的当前品种（同 BV 对位引擎 AlignEngineSnap 的口径）。端口只给声明了 product 参数的定位节点下发；
-        // 节点没有按品种的模板时用顶层那份（BvRoughLocateTool 只在 hasProductSets 时按品种取）——不分品种的 Mark 收到品种号也无妨
-        q.nProduct = def.nProduct;
         // 20261014 ZJH Q10c-T3 这个拍照阶段的采集序列（空 = 基本）与这个位置取的图（图像名 = 位置名，裁定 Q10c-R6）
         q.strAcqSequence = def.acqSequenceOf(eShot);
         q.strImage = vecPos.at(i).strName;  // 20261031 ZJH 取图名 = 位置名
@@ -394,7 +391,7 @@ AsmErr computeInputOf(AsmRuntime& rt, const AsmVarsData& v, AsmComputeIn* pIn, Q
         if (const AsmPosition* pRef = def.position(AsmRole::TargetRef, nPoint)) {
             AsmRefPose ref;   // 20261026 ZJH 这个品种下的基准（20261027 ZJH 评审重要 1：按位置工位名、核相机）
             if (!asmRefOf(*pRef, v, &ref)) {  // 20261031 ZJH 这个品种没设基准
-                if (pDetail) *pDetail = QCoreApplication::translate("AsmStepCore", "位置「%1」还没设基准：在向导第 4 步（产品 Mark）设为基准").arg(pRef->strName);  // 20261031 ZJH 点名位置
+                if (pDetail) *pDetail = QCoreApplication::translate("AsmStepCore", "位置「%1」还没设基准：调机态点阶段板「拍照定位·对象」卡片，在检查器「基准」里设").arg(pRef->strName);  // 20261031 ZJH 点名位置
                 return AsmErr::NoReference;   // 20261031 ZJH 没设基准
             }
             AsmPointIn obj;   // 20261026 ZJH 对象那侧

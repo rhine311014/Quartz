@@ -58,25 +58,9 @@ public:
     // 否 = 报文本身不对（点数不符、非法数字）→ 分类 Decode。缺省一律「否」：不认识的协议宁可报格式错，不冒充 PLC 拒绝
     virtual bool isRejectFrame(const QByteArray& /*frame*/) const { return false; }
 
-    // 20261029 ZJH 全仓审核 A4-2：通道收全一帧之后先问一句「这一帧是在应答最近一次编出的那笔请求吗」。
-    // 否 = 有序号的协议（Modbus TCP 的事务号）认出它属于更早的请求——上一笔超时后才到的迟到应答。超时不断链口径下它可能在
-    // 本笔**发出之后**才到，发送前的 discardInput 清不到；不认的话读数错位一拍、迟到的写应答冒充本笔写成功。
-    // 通道据此丢掉这一帧、在本笔剩下的时限里接着收。缺省一律「是」：没有序号的协议（PC-Link、MC 3E、Modbus RTU、ASCII 模板）
-    // 认不出迟到帧，这一残余风险写在 04 README「keepLinkOnTimeout」那一条
-    // 20261029 ZJH 主控收窄影响面：通道只在 keepLinkOnTimeout 下问这一句（见 setLateReplyGuard）
-    virtual bool answersLastRequest(const QByteArray& /*frame*/) const { return true; }
-
-    // 20261029 ZJH 全仓审核 A4-2（主控收窄影响面）：通道告诉协议「开不开迟到应答防护」——只在通道开了 keepLinkOnTimeout 时开。
-    // 开：answersLastRequest 核序号、写应答核回显（要求从站回显事务号）；关（缺省）：照旧不核——不开 keepLink 时超时即断链，
-    // 迟到应答到不了新连接，核了也没有用处，反倒让现场不回显事务号的网关升级后整条通讯变超时。
-    // 主站通道在工作线程起来之前按通道选项设一次；缺省什么都不做（没有序号、没有回显可核的协议）
-    virtual void setLateReplyGuard(bool /*bOn*/) {}
-
-    // 20261005 ZJH BV 复刻 S-FRM-02（串口 62 开链路）：读事务被 PLC 拒绝之后，要不要先补发一条「开链路」报文。
-    // 返回非空 = 通道把它原样发出去、按本协议的分帧规则收一帧应答（内容只记流水不判，BV 收到 CC 与否都作废本轮，
-    // VA.cpp:6856-6883），然后这一笔读**仍按失败返回**（本轮作废，下一轮再读）。缺省返回空 = 不需要。
-    // 放在协议层而不是通道接口上：只有基恩士串口上位链路收到 E1 时才要它，别的协议、别的通道形态一概不受影响
-    virtual QByteArray linkOpenRequest(const QByteArray& /*rejectFrame*/) const { return QByteArray(); }
+    // 20261102 ZJH 决定 U2 删 BV：迟到应答防护（answersLastRequest 核序号、setLateReplyGuard 开关）只为「超时不断链」口径存在，随它删了——
+    // 超时即断链，旧链路上的迟到应答随连接一起作废，到不了新连接
+    // 20261102 ZJH 第 3 刀 P3：原来的 linkOpenRequest（读被拒后补发「开链路」报文）只有 BV 口径的基恩士方言用，随它删了
 };
 
 }   // namespace quartz::comm

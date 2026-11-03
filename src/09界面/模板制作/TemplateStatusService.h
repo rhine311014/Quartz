@@ -8,7 +8,7 @@
 // 请求的合并：同一拍（同一次事件处理）里的请求并成一次，到下一拍才拍快照发读——训练生效时「参数写了」与「训练结束」两次通知之间先登记版本，
 // 快照拍在登记之后（评审 A-M2）；同一时刻至多一次在读，在读时再来的请求只记「欠一次」，读完立刻补读一次。
 // 网络盘卡住时轮询不会越叠越多，也不会饿死：普通请求不作废在读的那次，读完照样交（比盘上晚一拍，裁定 R2 的代价）。
-// 作废（invalidate）：方案 / 品种换了，在读的那次（旧方案的快照）交回来也丢掉，并补读——只有这时才丢在途结果。
+// 作废（invalidate）：方案换了，在读的那次（旧方案的快照）交回来也丢掉，并补读——只有这时才丢在途结果。
 // 读得慢：一次读超过 kSlowReadMs 还没回来发 readSlow，面板据此写「版本库读了多久还没回来」（评审 A-M9：改前是整窗冻住、很显眼，改后不能静默变旧）。
 // 只在界面线程用（方案只归界面线程，ADR 0013 第 4 条）。
 // ============================================================================
@@ -30,14 +30,14 @@ namespace quartz::ui {
 class TemplateStatusService : public QObject {
     Q_OBJECT
 public:
-    using SnapshotFn = std::function<TemplateStatusSnapshot()>;   // 20261015 ZJH 界面线程上拍快照（组合根给：templateStatusSnapshot(方案, 注册表, recipes, -1)）
+    using SnapshotFn = std::function<TemplateStatusSnapshot()>;   // 20261015 ZJH 界面线程上拍快照（20261102 ZJH 组合根给：templateStatusSnapshot(方案, 注册表, recipes)）
     static constexpr int kSlowReadMs = 15000;                     // 20261015 ZJH 一次读超过这么久还没回来算「读得慢」（毫秒）
     explicit TemplateStatusService(SnapshotFn fnSnapshot, QObject* pParent = nullptr);  // 20261031 ZJH 构造：fnSnapshot 是界面线程上拍快照的函数
     ~TemplateStatusService() override;   // 20261015 ZJH 限时停读盘线程（BackgroundIo::kStopWaitMs；网络盘卡住不无限等）
 
     void setSnapshotFn(SnapshotFn fn);   // 20261015 ZJH 换快照来源（等于换了方案：作废在读的那次）
     void request();                      // 20261015 ZJH 要一份新的（同一拍的并成一次，下一拍才发；在读就只记欠一次）
-    void invalidate();                   // 20261015 ZJH 方案 / 品种换了：在读那次的结果到了也丢，并补读
+    void invalidate();                   // 20261102 ZJH 方案换了：在读那次的结果到了也丢，并补读
     bool hasRows() const { return m_bHasRows; }                     // 20261015 ZJH 交过结果没有（没有 = 面板写「读取中」）
     QVector<TemplateStatusRow> rows() const { return m_vecRows; }   // 20261015 ZJH 最近一次结果（隐式共享，拷贝便宜）
     bool reading() const { return m_bInFlight; }                    // 20261015 ZJH 有一次在读

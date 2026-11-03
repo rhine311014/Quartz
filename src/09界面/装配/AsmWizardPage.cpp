@@ -8,6 +8,7 @@
 #include "AsmCreate.h"       // 20261013 ZJH Q9b 评审 B-M4：asmPairPoint（换回目标 / 对象补缺伴的点号）
 #include "AsmStageBoard.h"   // 第 2 步那块阶段板
 #include "AsmStepCore.h"     // 20261026 ZJH P2-g3 asmMissingReference / asmReferenceFromLastShot：第 4 步设基准、试跑门
+#include "AsmRefPanel.h"     // 20261102 ZJH 第 2 刀 P1：第 4 步的基准面板（与检查器共用）
 #include "AsmTrunk.h"        // assembly::positionStationName
 #include "ElidedChip.h"      // 会让路的状态行（原因可能很长：不撑宽窗口）
 #include "Theme.h"           // 主题色令牌
@@ -175,6 +176,13 @@ void AsmWizardPage::flushPendingForUndo() {
 // 20261031 ZJH 组合根给钩子（为空的功能如实说没接上）
 void AsmWizardPage::setHooks(AsmWizardHooks hooks) {
     m_hooks = std::move(hooks);   // 20261011 ZJH 记下（下次 enter 起用）
+    if (m_pRefPanel) {            // 20261102 ZJH 第 2 刀 P1：基准面板要的三样从向导钩子里转交
+        AsmRefPanelHooks rh;                        // 20261102 ZJH 面板钩子
+        rh.fnVarsOf = m_hooks.fnVarsOf;             // 20261102 ZJH 此刻的引擎变量与它是谁的
+        rh.fnSetReference = m_hooks.fnSetReference;   // 20261102 ZJH 设基准（运行画面包过撤销的那一份）
+        rh.fnImageSize = m_hooks.fnImageSize;       // 20261102 ZJH 位置工位最近一帧的图幅
+        m_pRefPanel->setHooks(rh);                  // 20261102 ZJH 交给面板
+    }
 }
 
 // ============================================================================
@@ -1042,10 +1050,12 @@ QWidget* AsmWizardPage::buildStep4() {
     m_pTrainLay->setContentsMargins(0, 0, 0, 0);  // 20261031 ZJH 不留边
     pV->addWidget(m_pTrainBox);                   // 20261031 ZJH 加进页面
     // ---- 20261026 ZJH P2-g3 目标+对象的基准：每个目标+对象位置一行（当前这件 / 图像中心 / 填数），进撤销栈、记审计 ----
-    m_pRefBox = new QWidget(pPage);               // 20261031 ZJH 基准行们的容器
-    m_pRefLay = new QVBoxLayout(m_pRefBox);       // 20261031 ZJH 竖排，一个位置一行
-    m_pRefLay->setContentsMargins(0, 0, 0, 0);    // 20261031 ZJH 不留边
-    pV->addWidget(m_pRefBox);                     // 20261031 ZJH 加进页面
+    // 20261102 ZJH 第 2 刀 P1（A8）：换成与检查器共用的基准面板——数框改完离开（或停手 0.8 s）就写进去，没有「填入」
+    m_pRefPanel = new AsmRefPanel(pPage);         // 20261102 ZJH 基准面板
+    m_pRefPanel->setObjectName(QStringLiteral("wizRefPanel"));   // 20261102 ZJH 用例按名字找它
+    connect(m_pRefPanel, &AsmRefPanel::message, this, [this](const QString& strText, int nLevel) { showMessage(strText, nLevel); });   // 20261102 ZJH 结论写进提示行
+    connect(m_pRefPanel, &AsmRefPanel::referenceChanged, this, [this] { refreshTrialGate(); });   // 20261102 ZJH 设上了：试跑门跟上（没设基准时灰着）
+    pV->addWidget(m_pRefPanel);                   // 20261102 ZJH 加进页面
     pV->addStretch(1);  // 20261031 ZJH 余下的高推到下面
     {   // 20261026 ZJH P2-f2c：第 4 步的按钮
         auto* pBtnRow4 = new QWidget(pPage);      // 20261031 ZJH 底部按钮行
@@ -1440,7 +1450,7 @@ void AsmWizardPage::syncTriggerRow() {
         // 20261013 ZJH Q9c 评审 B-M1：动作 1–8 + 9 / GRIP 记抓取位；拾取（8）的 x / y / rz 是抓取位姿、dx / dy / dd 是料偏差
         // 20261028 ZJH P3-h：说明写进 ⓘ 的提示（原来 setText 到常驻折行标签）
         m_pReqNote->setTip(tr("机械手发「%1 <动作> [品种] [件号]」（动作 1–8 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK；"
-                               "9 或 GRIP = 记抓取位；品种 1 起，0 = 不换）；做完视觉回「%2」，判 NG / 出错 / 忙回「%3」。x / y / rz 是运控平台前三根实轴的目标"
+                               "9 或 GRIP = 记抓取位；品种写 0 或 1——品种已并进配方，写 2 起回错误码 3、换型用配方号）；做完视觉回「%2」，判 NG / 出错 / 忙回「%3」。x / y / rz 是运控平台前三根实轴的目标"
                                "（机械手平台 = 控制器坐标）：计算、全流程是放置 / 对位的目标，拾取（8）是抓取位姿，记抓取位（9）是记下的位姿，别的动作写 0；"
                                "dx / dy / dd 与它们同一个坐标系（拾取是料偏差）。要按件号配对就在模板里加 {part}。模板在方案 robotReq 段里改")
                                 .arg(r.strRequest, r.strOk, r.strNg));
@@ -2350,9 +2360,9 @@ QString AsmWizardPage::positionStationOf(const assembly::AsmPosition& p) const {
 QVector<assembly::AsmPosition> AsmWizardPage::untrainedCalibSources(const assembly::AssemblyDef& def) const {
     if (!m_hooks.fnMarkTrained) return {};   // 20261023 ZJH P2-f1 没接上训没训的问法：不核（同原来的门），交回空
     // 20261023 ZJH 按标定同一套来源规则逐个问组合根；交回没训的来源位置
-    return assembly::asmCalibUntrainedSources(def, [this, &def](const assembly::AsmPosition& p) {
-        // 20261023 ZJH 位置工位 + Mark 节点、按这个装配工位的当前品种（评审 A-1：走位下发的就是它）训过没有
-        return m_hooks.fnMarkTrained(positionStationOf(p), p.strMarkNode, def.nProduct);
+    return assembly::asmCalibUntrainedSources(def, [this](const assembly::AsmPosition& p) {
+        // 20261023 ZJH 位置工位 + Mark 节点训过没有（20261102 ZJH 删 BV：不再按这个装配工位的当前品种问）
+        return m_hooks.fnMarkTrained(positionStationOf(p), p.strMarkNode);
     });
 }
 
@@ -2438,159 +2448,28 @@ void AsmWizardPage::refreshTrialGate() {
 }
 
 // 20261031 ZJH 第 4 步目标+对象的基准行：位置变了才重摆，字与能不能点每次都刷
+// 20261102 ZJH 第 2 刀 P1（A8）：行交给共用面板（检查器也用它）——这里只交定义、忙不忙，面板自己刷字与亮灭
 void AsmWizardPage::syncRefRows() {
-    if (!m_pRefBox) return;  // 20261031 ZJH 第 4 步还没建
+    if (!m_pRefPanel) return;  // 20261031 ZJH 第 4 步还没建
     const assembly::AssemblyDef& def = m_model.created() ? m_defApplied : m_model.def();   // 20261026 ZJH 方案里那份（位置工位名是真的）
-    QStringList lstRef;   // 20261026 ZJH 目标+对象位置（名|位置工位）
-    for (const assembly::AsmPosition& p : def.vecPositions) {  // 20261031 ZJH 收集所有目标+对象位置
-        if (p.eRole == assembly::AsmRole::TargetRef) lstRef << p.strName + QLatin1Char('|') + p.strStation;  // 20261031 ZJH 用「位置名|位置工位」作比对键
-    }
-    if (lstRef != m_lstRefRows) {   // 20261026 ZJH 位置变了：重摆（旧行先藏、deleteLater，不在它们自己的信号里删）
-        m_lstRefRows = lstRef;      // 20261031 ZJH 记下这次摆的位置
-        for (QWidget* w : m_pRefBox->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {  // 20261031 ZJH 旧行逐个摘掉
-            m_pRefLay->removeWidget(w);     // 20261031 ZJH 先从布局里摘下
-            w->setProperty("gone", true);   // 20261026 ZJH 等着删：刷字、用例口子都跳过它
-            w->setObjectName(QString());    // 20261031 ZJH 清掉对象名，免得按名字找到它
-            w->hide();                      // 20261031 ZJH 先藏起
-            w->deleteLater();               // 20261031 ZJH 推到下一拍删（可能正在它自己的信号里）
-        }
-        for (const assembly::AsmPosition& p : def.vecPositions) {  // 20261031 ZJH 按位置逐个建一行
-            if (p.eRole != assembly::AsmRole::TargetRef) continue;  // 20261031 ZJH 只给目标+对象位置建
-            const QString strPos = p.strName;   // 20261026 ZJH 这一行的位置
-            auto* pRow = new QWidget(m_pRefBox);                    // 20261031 ZJH 这一行的容器
-            pRow->setObjectName(QStringLiteral("wizRef_") + strPos);  // 20261031 ZJH 对象名带位置名，按位置找这一行
-            pRow->setProperty("position", strPos);                    // 20261031 ZJH 记下位置名，刷字时用
-            auto* pH = new QHBoxLayout(pRow);                       // 20261031 ZJH 横排
-            pH->setContentsMargins(0, 0, 0, 0);                     // 20261031 ZJH 行内不留边
-            auto* pText = new ElidedChip(pRow);                     // 20261031 ZJH 左边一句基准说明（会让路）
-            pText->setObjectName(QStringLiteral("wizRefText"));     // 20261031 ZJH 按名字找它刷字
-            pH->addWidget(pText, 1);  // 20261031 ZJH 说明占满剩余宽度
-            auto* pLast = new QPushButton(tr("设为基准（当前这件）"), pRow);  // 20261031 ZJH 设为基准：取最近一拍的对象位姿
-            pLast->setObjectName(QStringLiteral("wizRefLast"));     // 20261031 ZJH 用例按名字找它
-            pLast->setToolTip(tr("把这个位置最近一拍的对象位姿设为基准：先把件放在要对准的位置、拍一次对象"));  // 20261031 ZJH 怎么用
-            connect(pLast, &QPushButton::clicked, this, [this, strPos] { onSetReference(strPos, 0); });  // 20261031 ZJH 点了按模式 0 设基准
-            pH->addWidget(pLast);  // 20261031 ZJH 摆进这一行
-            auto* pCenter = new QPushButton(tr("用图像中心"), pRow);             // 20261031 ZJH 用图像中心作基准
-            pCenter->setObjectName(QStringLiteral("wizRefCenter"));         // 20261031 ZJH 用例按名字找它
-            pCenter->setToolTip(tr("基准 = 这台相机最近一帧的图像中心、角度 0"));             // 20261031 ZJH 怎么算
-            connect(pCenter, &QPushButton::clicked, this, [this, strPos] { onSetReference(strPos, 1); });  // 20261031 ZJH 点了按模式 1 设基准
-            pH->addWidget(pCenter);  // 20261031 ZJH 摆进这一行
-            const char* arrSpin[3] = {"wizRefX", "wizRefY", "wizRefA"};   // 20261026 ZJH 三个数框（像素、像素、度）
-            for (int k = 0; k < 3; ++k) {  // 20261031 ZJH 三个数框依次建
-                auto* pSpin = new QDoubleSpinBox(pRow);                   // 20261031 ZJH 手填的数
-                pSpin->setObjectName(QLatin1String(arrSpin[k]));          // 20261031 ZJH 按名字找它取值
-                pSpin->setDecimals(3);     // 20261031 ZJH 三位小数
-                pSpin->setRange(k < 2 ? -100000.0 : -360.0, k < 2 ? 100000.0 : 360.0);  // 20261031 ZJH 前两个是像素坐标，第三个是角度
-                pSpin->setSuffix(k < 2 ? tr(" px") : tr(" °"));           // 20261031 ZJH 单位后缀
-                guardWheel(pSpin);         // 20261031 ZJH 没焦点不吃滚轮
-                pH->addWidget(pSpin);      // 20261031 ZJH 摆进这一行
-            }
-            auto* pSet = new QPushButton(tr("填入"), pRow);  // 20261031 ZJH 填入：用左边三个数
-            pSet->setObjectName(QStringLiteral("wizRefSet"));  // 20261031 ZJH 用例按名字找它
-            pSet->setToolTip(tr("基准 = 左边三个数（像素列、像素行、角度）"));    // 20261031 ZJH 怎么用
-            connect(pSet, &QPushButton::clicked, this, [this, strPos] { onSetReference(strPos, 2); });  // 20261031 ZJH 点了按模式 2 设基准
-            pH->addWidget(pSet);  // 20261031 ZJH 摆进这一行
-            m_pRefLay->addWidget(pRow);                        // 20261031 ZJH 这一行加进容器
-        }
-    }
-    // 20261026 ZJH 字与能不能点（每次刷：试跑 / 生产拍了新的一件、设了基准、产线起停）
-    assembly::AsmVarsData v;   // 20261026 ZJH 此刻的引擎变量
-    const bool bVars = m_model.created() && m_hooks.fnVarsOf && m_hooks.fnVarsOf(m_model.createdName(), &v, nullptr);  // 20261031 ZJH 建过、钩子接上且读得到变量（工位已装配上）
-    const bool bFree = bVars && static_cast<bool>(m_hooks.fnSetReference) && m_eBusy == Busy::None;   // 20261026 ZJH 能设
-    const QString strWhyNot = !m_model.created() ? tr("先建工位") : !bVars ? tr("这个工位还没装配上：先按顶栏「启动」") : tr("忙：等手上的事做完");   // 20261031 ZJH 不能设时的原因：没建、没装配上或忙
-    for (QWidget* pRow : m_pRefBox->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {                   // 20261031 ZJH 逐行刷字与按钮
-        if (pRow->property("gone").toBool()) continue;   // 20261026 ZJH 等着删的旧行
-        const QString strPos = pRow->property("position").toString();  // 20261031 ZJH 这一行的位置名
-        auto* pText = dynamic_cast<ElidedChip*>(pRow->findChild<QWidget*>(QStringLiteral("wizRefText")));   // 20261026 ZJH ElidedChip 没有 Q_OBJECT：按 QWidget 找
-        if (pText) {                  // 20261031 ZJH 有说明那一格才刷字
-            assembly::AsmRefPose r;   // 20261027 ZJH 评审重要 1：按位置工位名找、核相机
-            const assembly::AsmPosition* pPosDef = def.positionNamed(strPos);  // 20261031 ZJH 方案里这个位置
-            if (bVars && pPosDef && assembly::asmRefOf(*pPosDef, v, &r)) {     // 20261031 ZJH 读得到这个位置的基准
-                pText->setChipText(tr("「%1」的基准：(%2, %3, %4°)").arg(strPos).arg(r.dX, 0, 'f', 3).arg(r.dY, 0, 'f', 3).arg(r.dDeg, 0, 'f', 3));  // 20261031 ZJH 报出基准三个数
-            } else {  // 20261031 ZJH 没读到基准
-                pText->setChipText(tr("「%1」还没设基准（试跑与生产前要设）").arg(strPos));     // 20261031 ZJH 提示还没设
-            }
-        }
-        for (QPushButton* b : pRow->findChildren<QPushButton*>()) {            // 20261031 ZJH 这一行的三颗按钮
-            if (!b->property("tipNormal").isValid()) b->setProperty("tipNormal", b->toolTip());   // 20261027 ZJH 评审次要 7：记下原来的说明（能点时还原）
-            b->setEnabled(bFree);  // 20261031 ZJH 能设才亮
-            b->setToolTip(bFree ? b->property("tipNormal").toString() : strWhyNot);               // 20261031 ZJH 能点还原原说明，不能点说原因
-        }
-    }
-}
-
-// 20261031 ZJH 设基准：按模式取位姿（0 当前这件、1 图像中心、2 填的数），经钩子写进当前品种
-void AsmWizardPage::onSetReference(const QString& strPosition, int nMode) {
-    if (!m_hooks.fnSetReference || !m_hooks.fnVarsOf || !m_model.created()) return;  // 20261031 ZJH 钩子没接上或还没建：不做
-    assembly::AsmVarsData v;   // 20261026 ZJH 此刻的引擎变量
-    QString strProduct;        // 20261026 ZJH 此刻的品种（基准随品种）
-    if (!m_hooks.fnVarsOf(m_model.createdName(), &v, &strProduct)) {                 // 20261031 ZJH 读引擎变量与当前品种，读不到 = 没装配上
-        showMessage(tr("这个工位还没装配上：先按顶栏「启动」"), 3);  // 20261031 ZJH 错误级说怎么办
-        return;                // 20261031 ZJH 设不了
-    }
-    const assembly::AsmPosition* pPos = m_defApplied.positionNamed(strPosition);   // 20261026 ZJH 这个位置
-    if (!pPos) return;  // 20261031 ZJH 方案里没有这个位置
-    align::Pose pose;   // 20261026 ZJH 要设的基准
-    QString strWhy;     // 20261026 ZJH 设不了的原因
-    if (nMode == 0) {   // 20261026 ZJH 当前这件
-        if (!assembly::asmReferenceFromLastShot(m_defApplied, v, strPosition, &pose, &strWhy)) {  // 20261031 ZJH 取这个位置最近一拍的对象位姿，取不到说原因
-            showMessage(strWhy, 3);  // 20261031 ZJH 错误级说原因
-            return;                  // 20261031 ZJH 设不了
-        }
-    } else if (nMode == 1) {   // 20261026 ZJH 图像中心（像素中心在整数坐标上：中心 = (宽 − 1) / 2）
-        const QSize sz = m_hooks.fnImageSize ? m_hooks.fnImageSize(positionStationOf(*pPos)) : QSize();  // 20261031 ZJH 这个位置工位最近一帧的图幅（钩子没接上为空）
-        if (sz.width() <= 0 || sz.height() <= 0) {  // 20261031 ZJH 还没有图
-            showMessage(tr("位置「%1」还没有图：先拍一次对象（或启动产线）").arg(strPosition), 3);  // 20261031 ZJH 叫用户先拍一次
-            return;  // 20261031 ZJH 设不了
-        }
-        pose = align::Pose{(sz.width() - 1) / 2.0, (sz.height() - 1) / 2.0, 0.0};  // 20261031 ZJH 基准 = 图像中心、角度 0
-    } else {   // 20261026 ZJH 填的数
-        QWidget* pRow = m_pRefBox->findChild<QWidget*>(QStringLiteral("wizRef_") + strPosition);  // 20261031 ZJH 找这个位置的那一行
-        auto* pX = pRow ? pRow->findChild<QDoubleSpinBox*>(QStringLiteral("wizRefX")) : nullptr;  // 20261031 ZJH X 框
-        auto* pY = pRow ? pRow->findChild<QDoubleSpinBox*>(QStringLiteral("wizRefY")) : nullptr;  // 20261031 ZJH Y 框
-        auto* pA = pRow ? pRow->findChild<QDoubleSpinBox*>(QStringLiteral("wizRefA")) : nullptr;  // 20261031 ZJH 角度框
-        if (!pX || !pY || !pA) return;  // 20261031 ZJH 缺框：不设
-        pose = align::Pose{pX->value(), pY->value(), pA->value()};  // 20261031 ZJH 基准 = 三个框的数
-    }
-    if (!m_hooks.fnSetReference(m_model.createdName(), strProduct, strPosition, pose, &strWhy)) {  // 20261031 ZJH 写进当前品种，失败说原因
-        showMessage(tr("没设上：%1").arg(strWhy), 3);                   // 20261031 ZJH 错误级说原因
-    } else {  // 20261031 ZJH 设上了
-        showMessage(tr("「%1」的基准设为 (%2, %3, %4°)").arg(strPosition).arg(pose.dX, 0, 'f', 3).arg(pose.dY, 0, 'f', 3).arg(pose.dDeg, 0, 'f', 3), 1);  // 20261031 ZJH 成功级报出设的数
-    }
-    syncRefRows();  // 20261031 ZJH 基准行的字跟上
-    refreshTrialGate();  // 20261031 ZJH 试跑门跟上（没设基准时灰着）
+    // 20261102 ZJH 不能设的原因：还没建 / 忙（没装配上由面板自己问钩子）
+    m_pRefPanel->setBlocked(!m_model.created() ? tr("先建工位") : m_eBusy != Busy::None ? tr("忙：等手上的事做完") : QString());
+    m_pRefPanel->setStation(m_model.created() ? m_model.createdName() : stationName(), def);   // 20261102 ZJH 位置变了重摆，并按此刻的引擎变量刷一次
 }
 
 // 20261031 ZJH 用例口子：某个位置那一行的基准说明（没有这一行为空）
 QString AsmWizardPage::refRowText(const QString& strPosition) const {
-    QWidget* pRow = m_pRefBox ? m_pRefBox->findChild<QWidget*>(QStringLiteral("wizRef_") + strPosition) : nullptr;       // 20261031 ZJH 按名字找这一行
-    auto* pText = pRow ? dynamic_cast<ElidedChip*>(pRow->findChild<QWidget*>(QStringLiteral("wizRefText"))) : nullptr;   // 20261026 ZJH 同上
-    return pText ? pText->chipText() : QString();  // 20261031 ZJH 交回说明的字
+    return m_pRefPanel ? m_pRefPanel->rowText(strPosition) : QString();   // 20261102 ZJH 交给面板
 }
 
-// 20261031 ZJH 用例口子：按某个位置那一行的三颗按钮之一（灰着或没有返回假）
+// 20261031 ZJH 用例口子：按某个位置那一行的两颗按钮之一（灰着或没有返回假）
 bool AsmWizardPage::pressRefUi(const QString& strPosition, int nMode) {
-    QWidget* pRow = m_pRefBox ? m_pRefBox->findChild<QWidget*>(QStringLiteral("wizRef_") + strPosition) : nullptr;  // 20261031 ZJH 按名字找这一行
-    const char* arrName[3] = {"wizRefLast", "wizRefCenter", "wizRefSet"};  // 20261031 ZJH 三种模式对应的按钮名
-    if (!pRow || nMode < 0 || nMode > 2) return false;                     // 20261031 ZJH 没有这一行或模式越界
-    auto* b = pRow->findChild<QPushButton*>(QLatin1String(arrName[nMode]));  // 20261031 ZJH 按名字找那颗按钮
-    if (!b || !b->isEnabled()) return false;  // 20261031 ZJH 没有或灰着
-    b->click();   // 20261026 ZJH 与点按钮同一条路
-    return true;  // 20261031 ZJH 按到了
+    return m_pRefPanel && m_pRefPanel->pressUi(strPosition, nMode);   // 20261102 ZJH 交给面板（与点按钮同一条路）
 }
 
-// 20261031 ZJH 用例口子：在某个位置那一行三个数框里填数
-bool AsmWizardPage::setRefSpinsUi(const QString& strPosition, double dX, double dY, double dDeg) {
-    QWidget* pRow = m_pRefBox ? m_pRefBox->findChild<QWidget*>(QStringLiteral("wizRef_") + strPosition) : nullptr;  // 20261031 ZJH 按名字找这一行
-    if (!pRow) return false;  // 20261031 ZJH 没有这一行
-    const char* arrSpin[3] = {"wizRefX", "wizRefY", "wizRefA"};  // 20261031 ZJH 三个框的名字
-    const double arrVal[3] = {dX, dY, dDeg};                     // 20261031 ZJH 依次要填的数
-    for (int k = 0; k < 3; ++k) {  // 20261031 ZJH 逐框填
-        auto* pSpin = pRow->findChild<QDoubleSpinBox*>(QLatin1String(arrSpin[k]));  // 20261031 ZJH 按名字找这个框
-        if (!pSpin) return false;  // 20261031 ZJH 缺框
-        pSpin->setValue(arrVal[k]);  // 20261031 ZJH 填数
-    }
-    return true;                     // 20261031 ZJH 都填上了
+// 20261102 ZJH 用例口子：在某个位置那一行三个数框里敲数再离开（改了就写进去，没有「填入」）
+bool AsmWizardPage::typeRefSpinsUi(const QString& strPosition, double dX, double dY, double dDeg) {
+    return m_pRefPanel && m_pRefPanel->typeSpinsUi(strPosition, dX, dY, dDeg);   // 20261102 ZJH 交给面板（与用户敲完按 Tab 同一条路）
 }
 
 // 20261031 ZJH 用例口子：第 1 步某一行「看哪个 Mark」格里打字

@@ -42,11 +42,6 @@ public:
     // 回调在界面线程被调；它若引用别的部件，得自己防那个部件先死——Qt 子部件按创建先后销毁，工位格状态条比视图先死，
     // StationTile 用 QPointer 守
     virtual void setReadoutSink(std::function<void(const QString&)> fnSink) = 0;
-    // 20261007 ZJH P2-5b 第九、十件：BV 对位「就地手动选点」（S-HSK-12，用户 09-30「主界面就地做、不弹窗」）。
-    // setPickSink：左键在图上点一下（拖动不算）就回调一次，参数 = 画面那一帧的原图像素（x 列、y 行）；nullptr = 关。再调一次换掉上一个，不叠加。
-    // setPickMarker：在图上标出点过的位置（十字 + 小圈，画在叠加之上）；bShow 假 = 去掉。两个引擎同一写法
-    virtual void setPickSink(std::function<void(double dX, double dY)> fnSink) = 0;
-    virtual void setPickMarker(bool bShow, double dX, double dY) = 0;  // 20261031 ZJH 在原图像素坐标处标出或去掉点选标记
 };
 
 }

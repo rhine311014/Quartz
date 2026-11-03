@@ -121,7 +121,7 @@ bool removeStationFromLine(vision::Solution* pSol, const QString& strStation, co
         QString strAsmWarn;            // 20261024 ZJH 装配那一跳的拒因 / 告警
         if (!removeAssembly(pSol, strTarget, pAsm, asmHooks, &strAsmWarn)) return fail(pErr, strAsmWarn);   // 20261024 ZJH 忙 / 拒：方案原样
         if (!strAsmWarn.isEmpty()) lstWarn << strAsmWarn;  // 20261031 ZJH 装配那一跳的告警并进来
-    } else {   // 20261024 ZJH ② 检测工位：removeStation（装配工位拥有的位置工位、被触发工位指着、对位配置用着都拒并点名）
+    } else {   // 20261024 ZJH ② 检测工位：removeStation（装配工位拥有的位置工位、被触发工位指着都拒并点名；20261102 ZJH 删 BV：对位配置那条随 align 段删了）
         if (!asmIdle(pAsm, pErr)) return false;   // 20261024 ZJH 评审 A-4：装配工位动作进行中拒（装配工位那条 removeAssembly 自己查）
         QString strErr;   // 20261024 ZJH 方案拒的原因
         // 20261031 ZJH 方案拒了：原样交回原因

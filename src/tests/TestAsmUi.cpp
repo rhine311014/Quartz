@@ -36,6 +36,7 @@
 #include "AsmBoardRows.h"        // asmTimelineBars：时间轴条数的对照
 #include "AsmDashboard.h"        // 20261011 ZJH Q3-T5 被测：装配看板
 #include "AsmInspector.h"        // 20261011 ZJH Q2a-T8 被测：检查器
+#include "AsmRefPanel.h"         // 20261102 ZJH 第 2 刀 P1：基准面板（场景 inspref）
 #include "AsmReplay.h"           // 20261011 ZJH Q2a-T8 台架的重放钩子
 #include "AsmSlots.h"            // 20261011 ZJH Q2a-T11 台架的改卡槽钩子
 #include "DisplayPack.h"         // 20261011 ZJH Q2a-T11 灌给运行画面的假记录（卡槽卡片的结论）
@@ -60,7 +61,6 @@
 #include "DeviceWindow.h"        // 20261014 ZJH Q10c-T4 被测：设备窗口「采集序列」页
 #include "ThemedWidgets.h"       // 20261028 ZJH P3-h 被测：页签上的 ⓘ（InfoTip）
 #include <QTabBar>               // 20261028 ZJH P3-h：读页签右侧按钮位
-#include "AlignWindow.h"         // 20261027 ZJH P2-h3 被测：对位窗口挂成页
 #include "SetupGateDialog.h"     // 20261027 ZJH P2-h5 被测：进调机的闸门框
 #include "DeviceMotionHooks.h"   // 20261014 ZJH Q11b-T5 设备窗口运动页的真钩子
 #include "CommPage.h"            // 20261020 ZJH Q15b-P3 被测：设备窗口「通讯」页
@@ -88,17 +88,16 @@
 #include "RailBar.h"             // 左栏（切工位）
 #include "RunWindow.h"           // 被测：运行画面
 #include "SetupStationList.h"   // 20261024 ZJH P2-a3：调机态左栏工位列表（布局用例核它的格子）
+#include "SideTabsPanel.h"      // 20261102 ZJH 第 1 刀 A9：装配出厂的右栏页签（场景 aface）
 #include "StationGrid.h"         // 20261011 ZJH Q3-T6：格子上的「改模板」
 #include "ImageViewPort.h"       // 20261026 ZJH P2-e2：格子此刻画的帧（场景 gridcams）
 #include "StationPopOut.h"       // 20261026 ZJH P2-e2 评审 I3：副格弹窗（场景 gridcams）
 #include "StationTile.h"         // 20261026 ZJH 同上：弹窗里那一格的视图
-#include "ManualPickBar.h"       // 20261011 ZJH Q3 评审修正 B-1：手动选点提示条露没露
 #include "SetupNavigator.h"      // 20261011 ZJH Q2b-T6：五步紧凑条
 #include "ToolFlowView.h"        // 20261011 ZJH Q2b-T6：截图前选中一个工具
 #include "VerdictBlock.h"        // 20261011 ZJH Q2b-T6：判定块的位置
 #include "ImageSetPanel.h"       // 20261021 ZJH Q17-P3：图集挪进工具流程页签
 #include "LimitSheetPanel.h"     // 20261021 ZJH Q17-P3：上下限挪进工具流程页签
-#include "BvTemplateBar.h"       // 20261021 ZJH Q17-P3：BV 模板条住进工作区说明栏
 #include "ToolWorkspace.h"       // 20261021 ZJH Q17-P3：说明栏的页
 #include "HalconView.h"           // 20261011 ZJH Q2c-T9：模板制作页图上拖框（发它的 roiDrawn，与鼠标拖出新框同一条路）
 #include "PrecisionCheckPage.h"   // 20261012 ZJH Q6-T7 被测：调机态第四页「精度体检」
@@ -296,6 +295,9 @@ struct AsmUiRig {
     int nAppliedSlots = 0;                                               // 20261011 ZJH Q2a-T11：改卡槽钩子真改成的次数
     bool bForceBusy = false;                                             // 20261011 ZJH Q2a-T11：装作中枢忙（改表 / 改卡槽被拒、状态报忙）
     int nMachineCalls = 0;                                               // 20261012 ZJH Q8 评审 B-I4：fnMachine 被调的次数（核机台页轮询节流）
+    // 20261102 ZJH 第 2 刀 P2（U1）：装作界面停在换配方之前那份——状态报这个 owner（运行时自己那份不变），改动带回去被运行时拒
+    bool bOwnerOverride = false;
+    QString strOwnerShown;
     bool bOk = false;                                                    // 20261010 ZJH 台架搭成了
 
     // 20261011 ZJH Q2a-T11 bPositionStations：方案里按位置表建好四个位置工位（挂卡槽要它们）
@@ -340,7 +342,9 @@ struct AsmUiRig {
         }
         // 20261010 ZJH 运行时：真标定、位置端口、仿真运动
         // 20261012 ZJH Q8-T5 数据目录与组合根同口径（<配方根>/assembly/<工位>）：机台钩子读盘、导入 DXF 都按它
-        pRt = std::make_shared<qa::AsmRuntime>(kAsm, def, quartz::app::assemblyDataDir(tmp.path(), kAsm));
+        // 20261102 ZJH 第 2 刀 P2：引擎变量照组合根放在资产前缀 assets 下、owner = assets（老整份方案的口径；owner 不再为空）
+        pRt = std::make_shared<qa::AsmRuntime>(kAsm, def, quartz::app::assemblyDataDir(tmp.path(), kAsm),
+                                               qa::asmRecipeVarsFile(tmp.path(), QStringLiteral("assets"), kAsm), QStringLiteral("assets"));
         QStringList lstWarn;
         pRt->open(&lstWarn);
         for (const qa::AsmPosition& pos : def.vecPositions) {
@@ -411,10 +415,7 @@ struct AsmUiRig {
             v.bLineRunning = true;   // 20261010 ZJH 台架的运行器起着
             v.bBusy = pH->busy() || bForceBusy;   // 20261011 ZJH Q2a-T11 可装作忙
             v.strBorrower = pH->borrower();      // 20261012 ZJH Q6 评审 B-I3：借走中枢的是谁（同组合根）
-            const qa::AssemblyDef d = pRtCopy->def();
-            v.lstProducts = d.lstProducts;
-            v.nProduct = d.nProduct;
-            v.strProduct = d.productName();
+            v.strVarsOwner = bOwnerOverride ? strOwnerShown : pRtCopy->vars().owner();   // 20261102 ZJH 第 2 刀：这份引擎变量是谁的（可装作旧那份）
             v.last = pH->last();
             v.nTraceRev = pRtCopy->trace().revision();
             v.vars = pRtCopy->vars().snapshot();
@@ -1257,13 +1258,16 @@ int scenarioInspector() {
     expect(auditCount(QStringLiteral("补偿量")) >= 1, "offset edit audited");
     expect(!pInsp->setOffsetCell(1, 2, 1.0), "target offset has no angle cell");
     // 20261029 ZJH 审核 A3-2：PLC 刚换了品种、补偿量表还没刷——改格子带的是表上那个品种，运行时拒，品种 2 的补偿表不动
+    // 20261102 ZJH 第 2 刀 P2（U1）：换成「表上是换配方之前那份」——带回去的 owner 对不上，运行时拒，这份补偿表不动
     {
-        QString strProdErr0;   // 20261029 ZJH 换品种的原因
-        expect(pRig->pRt->selectProduct(1, &strProdErr0), "switch to product 2 behind the table", strProdErr0);
-        expect(!pInsp->setOffsetCell(2 + 4, 1, 0.5), "an offset edit after a product change is refused");
-        expect(pRig->pRt->vars().snapshot().offsetGroup(4).dY == 0.0, "product 2's table is not written");
-        expect(pRig->pRt->selectProduct(0, &strProdErr0), "back to product 1", strProdErr0);
-        expect(pRig->pRt->vars().snapshot().offsetGroup(4).dX == 0.125, "product 1 keeps its edit");
+        pRig->strOwnerShown = QStringLiteral("assets/旧配方");
+        pRig->bOwnerOverride = true;
+        pump(1300);   // 20261102 ZJH 检查器每秒刷一次：表记下的是旧那份
+        expect(!pInsp->setOffsetCell(2 + 4, 1, 0.5), "an offset edit from a table of the previous recipe is refused");
+        expect(pRig->pRt->vars().snapshot().offsetGroup(4).dY == 0.0, "this recipe's table is not written");
+        pRig->bOwnerOverride = false;
+        pump(1300);
+        expect(pRig->pRt->vars().snapshot().offsetGroup(4).dX == 0.125, "the earlier edit stays");
     }
     // 20261012 ZJH Q7-T5（设计 §6、§8）：补偿节点页有「EWMA 偏置」一行与清零——缺省没开；开着学过显示 B 与件数；清零后归零、记审计、按钮灰掉
     expect(pumpUntil([pInsp] { return pInsp->biasText().contains(QStringLiteral("没开")); }, 3000), "EWMA off by default", pInsp->biasText());
@@ -1358,13 +1362,14 @@ int scenarioInspector() {
     pRig->pRt->vars().update([](qa::AsmVarsData& d) { d.ewma.poseBias = quartz::align::Pose{0.01, 0.0, 0.0}; d.ewma.nUpdates = 5; });
     expect(pumpUntil([pInsp] { return pInsp->biasText().contains(QStringLiteral("5 件")) && !pInsp->clearBiasTip().contains(QStringLiteral("现在点不了")); }, 3000),
            "bias learned again and the clear button is up", pInsp->clearBiasTip());
+    // 20261102 ZJH 第 2 刀 P2（U1）：上膛时界面看的是换配方之前那份——第二下带的 owner 对不上，运行时拒
+    pRig->strOwnerShown = QStringLiteral("assets/旧配方");
+    pRig->bOwnerOverride = true;
     expect(!pInsp->clickClearBias(), "arm the bias clear", pInsp->clearBiasTip());
     expect(pInsp->biasNoteText().contains(QStringLiteral("再点一次")), "armed", pInsp->biasNoteText());
-    QString strProdErr;
-    expect(pRig->pRt->selectProduct(1, &strProdErr), "switch to product 2", strProdErr);
-    expect(!pInsp->clickClearBias(), "the second click after a product change is refused", pInsp->biasNoteText());
-    expect(pInsp->biasNoteText().contains(QStringLiteral("品种刚换了")), "the note says the product changed", pInsp->biasNoteText());
-    expect(pRig->pRt->selectProduct(0, &strProdErr), "back to product 1", strProdErr);
+    expect(!pInsp->clickClearBias(), "the second click with the previous recipe's vars is refused", pInsp->biasNoteText());
+    expect(pInsp->biasNoteText().contains(QStringLiteral("换过配方")), "the note says the recipe changed", pInsp->biasNoteText());
+    pRig->bOwnerOverride = false;
     pRig->pRt->vars().update([](qa::AsmVarsData& d) { d.ewma = qa::AsmEwmaState(); });
     // 20261012 ZJH Q7 评审 B-T2：换工步，结论清掉
     expect(pBoard->clickCard(qa::trunk::kJudge), "click judge card");
@@ -1491,8 +1496,7 @@ int scenarioTable() {
     // 20261014 ZJH Q10b-T6 翻锚点：随动能选了，悬停说明装在哪（联动与应用见 tablemount 场景）
     expect(pTable->followSelectable(0), "follow mount is selectable");
     expect(pTable->followTip(0).contains(QStringLiteral("XY")), "follow mount tip explains the XY carriage");
-    // 20261010 ZJH 评审 I2：方案里的当前品种在表摆上之后被换成了品种 2（界面 / PLC 换品种，组合根已写回方案）——改表不能把它写回品种 1
-    expect(qa::setAssemblyProduct(&pRig->sol, kAsm, 1, nullptr), "product switched in the solution");
+    // 20261010 ZJH 评审 I2：方案里的当前品种在表摆上之后被换成了品种 2——改表不能把它写回品种 1（20261102 ZJH 第 2 刀：不再切品种，只核改表不动品种表）
     // 20261010 ZJH 换相机 → 停手应用：方案里的表、主干、审计跟上
     expect(pTable->setCamera(1, QStringLiteral("相机3")), "set camera of row 2");
     expect(pTable->pending(), "edit is pending");
@@ -1503,7 +1507,7 @@ int scenarioTable() {
     const qv::StationDef* pSt = pRig->sol.station(kAsm);
     expect(pSt && qa::assemblyDefOf(*pSt, &dSol, nullptr) && dSol.vecPositions.size() == 4 && dSol.vecPositions[1].strCamera == QStringLiteral("相机3"),
            "solution table has the new camera");
-    expect(dSol.nProduct == 1, "table edit kept the current product");
+    expect(dSol.nProduct == 0 && dSol.lstProducts.size() == 2, "table edit leaves the product table alone");
     // 20261010 ZJH 评审 I3：改表重铺之后还停在装配工位上（装配工位不是第一个），阶段板照样在
     pump(200);
     std::printf("info afterApply rail=%s board=%s visible=%d\n", qPrintable(pRig->pWin->currentStation()), qPrintable(pBoard->station()), pBoard->isVisible() ? 1 : 0);
@@ -1869,10 +1873,6 @@ int scenarioLayout2b() {
         expect(pImageSet && pImageSet->isVisible() && !pLimits->isVisible(), "image set page shows");
         expect(!pView->showPage(nullptr), "unknown page refused");
     }
-    // 20261021 ZJH Q17-P3：BV 模板条住进工作区说明栏（不是 BV 节点时那一页藏着）
-    BvTemplateBar* pBvBar = pRig->pEditor->bvTemplateBar();
-    auto* pTool = pRig->pEditor->toolWorkspace();
-    expect(pBvBar && pTool && pTool->isAncestorOf(pBvBar) && !pTool->sidePageTitles().contains(QStringLiteral("BV 模板")), "BV bar lives in the side panel, hidden for non-BV");
     const int nItems = pGrid->count();   // 20261011 ZJH 网格项数（反复摆不许叠出多余项）
     // 20261011 ZJH 生产 ⇄ 调机来回两趟：位置不变、项数不变
     for (int i = 0; i < 2; ++i) {
@@ -2503,13 +2503,7 @@ int scenarioTplEntry() {
         pump(300);
         expect(fnCount() == nBefore - 1, "second click deletes the template", QString::number(fnCount()));
     }
-    // 20261011 ZJH ⑦ Q2c 评审 F16：停在模板制作页时从对位入口「改模板」→ 先切回工作台（BV 模板条在工作台上）
-    {
-        expect(pPage->isVisible(), "on the template page before the BV entry");
-        pRig->pWin->openBvTemplateEditor(kPlain, strA);
-        pump(300);
-        expect(pRig->pWin->setupPage() == 0 && !pPage->isVisible(), "BV template entry switches back to the workbench");
-    }
+    // 20261102 ZJH 决定 U2 删 BV：原 ⑦（从对位入口「改模板」先切回工作台）随 BV 模板条删除
     // 20261011 ZJH ⑧ Q2c 评审 F21：模板页列不出的节点不转过去（这里拿一个说「列不出 B」的判定顶替），照旧在工作台就地做
     {
         pRig->pEditor->setTemplatePageRouter([strB](const QString&, const QString& strNode) { return strNode != strB; });
@@ -2838,9 +2832,9 @@ int scenarioWizard() {
     wh.fnPermit = [] { return true; };
     // 20261023 ZJH P2-f1 位置的 Mark 训没训（假的：一个开关，第 3 步先没训、在模板页「训好」后打开）
     auto* pMarksTrained = new bool(false);       // 20261023 ZJH 故意不释放（_Exit 收尾）
-    auto* pMarkAsked = new QStringList();        // 20261023 ZJH 评审 A-3：记下问的是哪个「位置工位/节点@品种」（拼错了也能被抓到）
-    wh.fnMarkTrained = [pMarksTrained, pMarkAsked](const QString& strSt, const QString& strNode, int nProduct) {
-        pMarkAsked->append(QStringLiteral("%1/%2@%3").arg(strSt, strNode).arg(nProduct));   // 20261023 ZJH 记实参
+    auto* pMarkAsked = new QStringList();        // 20261023 ZJH 评审 A-3：记下问的是哪个「位置工位/节点」（拼错了也能被抓到；20261102 ZJH 删 BV：不再带品种）
+    wh.fnMarkTrained = [pMarksTrained, pMarkAsked](const QString& strSt, const QString& strNode) {
+        pMarkAsked->append(QStringLiteral("%1/%2").arg(strSt, strNode));   // 20261023 ZJH 记实参
         return *pMarksTrained;                    // 20261023 ZJH 开关
     };
     // 20261012 ZJH Q5-T7：一键调优的两个钩子（假的：每个装配工位一把卡尺；调一次记一次数、交回一行）。
@@ -2987,8 +2981,8 @@ int scenarioWizard() {
            "P2-f1: untrained source Mark keeps calibrate greyed and names the position", pWiz->calibStartTip());
     expect(pWiz->calibMarkPositions().contains(QStringLiteral("对象1")) && !pWiz->calibMarkPositions().contains(QStringLiteral("目标1")),
            "P2-f1: step 3 lists only the calibration sources (objects), not the targets", pWiz->calibMarkPositions().join(QLatin1Char(',')));
-    const QString strAsked = QStringLiteral("%1/Mark@%2").arg(qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("对象1"))).arg(dNew.nProduct);   // 20261023 ZJH 该问的那一条
-    expect(pMarkAsked->contains(strAsked), "P2-f1: the hook is asked for the position station's Mark with this station's product", pMarkAsked->join(QLatin1Char(',')));
+    const QString strAsked = QStringLiteral("%1/Mark").arg(qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("对象1")));   // 20261023 ZJH 该问的那一条（20261102 ZJH 删 BV：不带品种）
+    expect(pMarkAsked->contains(strAsked), "P2-f1: the hook is asked for the position station's Mark", pMarkAsked->join(QLatin1Char(',')));
     expect(pWiz->pressCalibMark(QStringLiteral("对象1")), "P2-f1: press train on step 3");
     pump(500);                                   // 20261023 ZJH 等跳页、模板页选中条目
     const TemplateEntry* pE3 = pCtl->current();  // 20261023 ZJH 模板页此刻选中的那一条
@@ -3101,7 +3095,13 @@ int scenarioAFace() {
     expect(pRig->pWin->uiDoc().vecViews.at(0).vecWidgets == docAsm.vecViews.at(0).vecWidgets, "operator view swapped to the assembly factory layout");
     expect(pRig->pWin->uiDoc().vecViews.at(1).vecWidgets == docAsm.vecViews.at(1).vecWidgets, "engineer view swapped to the assembly factory layout");
     expect(pDash->isVisible(), "dashboard on screen");
-    expect(!pTpl->isVisible(), "template status panel not on the assembly factory screen");
+    // 20261102 ZJH 第 1 刀 A9（docs/界面与原型操作对照-2026-11-02.md）：装配出厂也有右栏页签了——模板状态是页签第一页（原来不上屏），
+    // 历史 / 报警 / 检查项也在页签里（检查项没单独摆）
+    SideTabsPanel* pSide = pRig->pWin->findChild<SideTabsPanel*>();   // 20261102 ZJH 右栏页签
+    expect(pSide != nullptr && pSide->isVisible(), "side tabs on the assembly factory screen");
+    expect(pTpl->isVisible(), "template status shown as the first side tab");
+    expect(pSide && pSide->hasPage(QStringLiteral("history")) && pSide->hasPage(QStringLiteral("alarm")) && pSide->hasPage(QStringLiteral("checks")),
+           "history, alarm and check items are side-tab pages");
     // 20261011 ZJH 生产网格只摆有图的格
     const QStringList lstGrid = pRig->pWin->gridStations();
     std::printf("info grid=%s\n", qPrintable(lstGrid.join(QLatin1Char(','))));
@@ -3553,7 +3553,7 @@ int scenarioPrecision() {
         auto pStarted = std::make_shared<bool>(false);   // 20261019 ZJH 假产线：装配器在不在跑
         qv::LineSteps steps;
         steps.fnAssemble = [pStarted](QString*) { *pStarted = false; return true; };
-        steps.fnStart = [pStarted](bool, QString*) { *pStarted = true; return true; };
+        steps.fnStart = [pStarted](QString*) { *pStarted = true; return true; };
         steps.fnStop = [pStarted] { *pStarted = false; };
         steps.fnRelease = [pStarted] { *pStarted = false; };
         steps.fnStarted = [pStarted] { return *pStarted; };
@@ -3774,7 +3774,7 @@ int scenarioLineVerdict() {
 
 // 20261026 ZJH P2-e2（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-6）场景 gridcams：两台相机的检测工位「双」（图像源 → CamA、图像源B → CamB）
 // 与单相机工位「单」——网格三格（「双」「双 · CamB」「单」）；一条带同组帧的记录两格各画各的帧；点副格选中它的工位、外框落在副格；
-// PLC 切显示按工位滤（一个工位的两格一起留）；工位加一台相机后重装 → 格子跟上、最近一条重新画上；规划没变不重建
+// 工位加一台相机后重装 → 格子跟上、最近一条重新画上；规划没变不重建（20261102 ZJH 决定 U2 删 BV：「PLC 切显示按工位滤」随 FCPI 切显示删除）
 int scenarioGridCams() {
     auto* pReg = new qv::ToolRegistry();   // 20261026 ZJH 故意不释放（_Exit 退出）
     auto* pHost = new qv::PluginHost();
@@ -3882,12 +3882,7 @@ int scenarioGridCams() {
     emit pGrid->tileClicked(QStringLiteral("双"));   // 20261026 ZJH 同一工位的第一格：外框挪回（不重跑切工位）
     pump(100);
     expect(pGrid->selected() == QStringLiteral("双") && pWin->currentStation() == QStringLiteral("双"), "click the first tile of the same station moves the frame back", pGrid->selected());
-    // 20261026 ZJH ④ PLC 切显示按工位滤：只显示「双」→ 两格都在
-    pGrid->setDisplayFilter({QStringLiteral("双")}, QString());
-    pump(100);
-    expect(pGrid->currentPageStations() == (QStringList{QStringLiteral("双"), kSub}), "a display filter keeps every tile of the station", pGrid->currentPageStations().join(QLatin1Char('|')));
-    pGrid->setDisplayFilter({}, QString());
-    pump(100);
+    // 20261102 ZJH 决定 U2 删 BV：原 ④（PLC 切显示按工位滤）随 FCPI 切显示删除
     // 20261026 ZJH ⑤ 规划没变：重装后不重建（格子还是原来那个对象）
     ImageViewPort* pViewOne = pGrid->view(QStringLiteral("单"));
     pWin->refreshGridTiles();
@@ -4012,12 +4007,7 @@ int scenarioGridAsm() {
     pump(300);
     expect(pGrid->view(kT1) && !pGrid->view(kT1)->currentFrame(), "a frameless record clears the merged tile");
     expect(pGrid->tileTitle(kT1).contains(QStringLiteral("对象1（")), "and the title names that position", pGrid->tileTitle(kT1));
-    // 20261026 ZJH ⑧ PLC 切显示只显示对象2：留相机2 那格（别名也认）
-    pGrid->setDisplayFilter({kO2}, QString());
-    pump(100);
-    expect(pGrid->currentPageStations() == QStringList{kT2}, "a display filter naming an alias keeps its merged tile", pGrid->currentPageStations().join(QLatin1Char('|')));
-    pGrid->setDisplayFilter({}, QString());
-    pump(100);
+    // 20261102 ZJH 决定 U2 删 BV：原 ⑧（PLC 切显示只显示对象2）随 FCPI 切显示删除
     // 20261026 ZJH ⑨ 评审 I1：重铺（换型 / BV 导入同一条路）之后合格格回到「还没来帧」：点它选键那个位置工位、标题列几个位置
     pRig->pWin->reloadStations();
     pump(400);
@@ -4064,7 +4054,7 @@ struct TplStatusRig {
         qv::Solution* pSol = &sol;
         qv::ToolRegistry* pReg = &registry;
         // 20261015 ZJH Q12c-T3：同组合根改走快照来源（服务后台读版本库，面板收到结果再重建）
-        pWin->setTemplateStatusSnapshotFn([pSol, pReg, strRecipes] { return templateStatusSnapshot(*pSol, *pReg, strRecipes, -1); });
+        pWin->setTemplateStatusSnapshotFn([pSol, pReg, strRecipes] { return templateStatusSnapshot(*pSol, *pReg, strRecipes); });
         pWin->resize(1600, 900);
         pWin->show();
         strHintAtShow = pWin->templateStatusPanel()->hintText();   // 20261015 ZJH 没转事件循环：服务的读还没发，面板写「读取中」
@@ -4241,14 +4231,14 @@ int scenarioDashTemplates() {
     const QString strRecipes = pRig->tmp.path();
     qv::Solution* pSol = &pRig->sol;
     qv::ToolRegistry* pReg = &pRig->registry;
-    pRig->pWin->setTemplateStatusSnapshotFn([pSol, pReg, strRecipes] { return templateStatusSnapshot(*pSol, *pReg, strRecipes, -1); });
+    pRig->pWin->setTemplateStatusSnapshotFn([pSol, pReg, strRecipes] { return templateStatusSnapshot(*pSol, *pReg, strRecipes); });
     TemplateStatusService* pSvc = pRig->pWin->templateStatusService();
     expect(pSvc != nullptr, "service created");
     if (!pSvc) return 1;
     // 20261015 ZJH Q12c 评审 B-M2：没转事件循环，结果到不了——看板写「读取中」
     expect(pDash->templateHintText().contains(QStringLiteral("读取中")), "dashboard says reading until the first background result", pDash->templateHintText());
     QVector<TemplateEntry> vecGroup;   // 20261015 ZJH 清单里装配工位那一组（看板该摆的条目）
-    for (const TemplateEntry& e : templateEntries(pRig->sol, pRig->registry, -1).vecEntries) {
+    for (const TemplateEntry& e : templateEntries(pRig->sol, pRig->registry).vecEntries) {
         if (e.strGroupKey == kAsm) vecGroup << e;
     }
     std::printf("info group=%d\n", static_cast<int>(vecGroup.size()));
@@ -4375,11 +4365,6 @@ int scenarioAFace2() {
                && !pPage->toolButtonShown(TplTool::Origin), "only the model box tool");
     expect(pPage->trainButton() && pPage->trainButton()->text().contains(QStringLiteral("用当前帧重训")), "train button says retrain with the current frame",
            pPage->trainButton() ? pPage->trainButton()->text() : QString());
-    bool bStructural = false;   // 20261011 ZJH 精简态不露结构性操作（按品种分开 / 拷给其他品种，同增删模板回调机页做）
-    for (QPushButton* pB : pPage->findChildren<QPushButton*>()) {
-        bStructural = bStructural || (pB->isVisible() && (pB->text() == QStringLiteral("按品种分开") || pB->text() == QStringLiteral("拷给其他品种")));
-    }
-    expect(!bStructural, "no per-product structural buttons in production mode");
     expect(auditCount(QStringLiteral("生产态改模板")) == 1, "opening is audited");
     expect(pRig->pWin->width() <= 1600, "window not widened (in-place)", QString::number(pRig->pWin->width()));
     const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");
@@ -4394,25 +4379,7 @@ int scenarioAFace2() {
     expect(pGrid->clickTemplateButton(strPos), "open again");
     pump(300);
     expect(pRig->pWin->inPlaceTemplateStation() == strPos, "opened again");
-    // 20261011 ZJH Q3 评审修正 B-1：精简态开着时 PLC 来了手动选点请求 → 自动收起、提示条露出来（盖着的话请求会静默超时、这一件按失败）
-    AlignManualPickPrompt prompt;
-    prompt.nId = 7;
-    prompt.strWorkstation = QStringLiteral("WS1");
-    prompt.strStation = strPos;
-    prompt.strNode = QStringLiteral("Mark");
-    prompt.nTimeoutMs = 30000;
-    pRig->pWin->beginManualPick(prompt);
-    pump(300);
-    expect(pRig->pWin->inPlaceTemplateStation().isEmpty() && !pPage->productionMode(), "a manual pick request collapses the in-place template page");
-    expect(pRig->pWin->manualPickBar() && pRig->pWin->manualPickBar()->isVisible(), "the manual pick bar is visible");
-    expect(pGrid->clickTemplateButton(strPos), "click the template button while the pick is pending");
-    pump(300);
-    expect(pRig->pWin->inPlaceTemplateStation().isEmpty() && pRig->pWin->manualPickBar()->isVisible(), "cannot open the template page while a manual pick is pending");
-    pRig->pWin->withdrawManualPick(7);
-    pump(300);
-    expect(pGrid->clickTemplateButton(strPos), "open once more after the pick");
-    pump(300);
-    expect(pRig->pWin->inPlaceTemplateStation() == strPos, "opened once more");
+    // 20261102 ZJH 决定 U2 删 BV：原「Q3 评审修正 B-1」（精简态开着时来了手动选点请求 → 自动收起、提示条露出来）随 BV 手动选点删除
     pRig->enterSetup();
     expect(pRig->pWin->inPlaceTemplateStation().isEmpty() && !pPage->productionMode(), "switching to setup collapses it");
     expect(pCtl->stationFilter().isEmpty(), "filter cleared after switching to setup");
@@ -6072,7 +6039,7 @@ int scenarioWizardRef() {
     };
     wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
     wh.fnPermit = [] { return true; };
-    wh.fnMarkTrained = [](const QString&, const QString&, int) { return true; };
+    wh.fnMarkTrained = [](const QString&, const QString&) { return true; };
     wh.fnVarsOf = [pLine, pVars](const QString&, qa::AsmVarsData* pOut, QString* pProduct) {
         if (!pLine->bRunning) return false;   // 20261026 ZJH 没装配上
         if (pOut) *pOut = *pVars;
@@ -6151,7 +6118,7 @@ int scenarioWizardRef() {
     const qa::AsmRefPose c = pVars->mapRefs.value(QStringLiteral("装配2·上料1"));
     expect(*pSetCalls == 1 && c.dX == 319.5 && c.dY == 239.5 && c.dDeg == 0.0, "hook got the image centre", QStringLiteral("%1,%2").arg(c.dX).arg(c.dY));
     expect(pWiz->refRowText(QStringLiteral("上料1")).contains(QStringLiteral("(319.500, 239.500, 0.000°)")), "row shows the reference", pWiz->refRowText(QStringLiteral("上料1")));
-    expect(pWiz->setRefSpinsUi(QStringLiteral("上料1"), 100.0, 200.0, 1.5) && pWiz->pressRefUi(QStringLiteral("上料1"), 2), "type and set");
+    expect(pWiz->typeRefSpinsUi(QStringLiteral("上料1"), 100.0, 200.0, 1.5), "type and leave: set without a fill-in button");   // 20261102 ZJH 第 2 刀 P1：去掉「填入」
     pump(50);
     const qa::AsmRefPose t = pVars->mapRefs.value(QStringLiteral("装配2·上料1"));
     expect(*pSetCalls == 2 && t.dX == 100.0 && t.dY == 200.0 && t.dDeg == 1.5, "hook got the typed reference");
@@ -6174,7 +6141,7 @@ int scenarioWizardRef() {
         const qv::FlowNode* pNode = pSt ? pSt->flow.node(QStringLiteral("Mark")) : nullptr;
         return pNode ? pNode->strType : QString();
     };
-    expect(fnTrainButtons(QStringLiteral("上料1")) == 1 && fnNodeType() == QStringLiteral("BvRoughLocate"), "A2: a Mark position lists its train button",
+    expect(fnTrainButtons(QStringLiteral("上料1")) == 1 && fnNodeType() == QStringLiteral("ShapeMatch"), "A2: a Mark position lists its train button",
            fnNodeType() + QStringLiteral(" / ") + QString::number(fnTrainButtons(QStringLiteral("上料1"))));
     expect(pWiz->pressStep(1), "A2: back to step 1");
     pump(200);
@@ -6189,7 +6156,7 @@ int scenarioWizardRef() {
     pump(200);
     expect(pWiz->setLocatorUi(0, QString()), "A2: back to the Mark template");
     pump(1500);
-    expect(fnNodeType() == QStringLiteral("BvRoughLocate"), "A2: the locating node is back to BvRoughLocate", fnNodeType());
+    expect(fnNodeType() == QStringLiteral("ShapeMatch"), "A2: the locating node is back to ShapeMatch", fnNodeType());   // 20261102 ZJH 第 3 刀：Mark 模板是形状匹配
     expect(pWiz->pressStep(4), "A2: to step 4 again");
     pump(400);
     expect(fnTrainButtons(QStringLiteral("上料1")) == 1, "A2: the train button is back", QString::number(fnTrainButtons(QStringLiteral("上料1"))));
@@ -6284,7 +6251,131 @@ int scenarioTableRef() {
     return g_nFails == 0 ? 0 : 1;
 }
 
-// 20261027 ZJH A2-a2b 场景 tablecorner：阶段板位置表某一行的定位方式改成找顶点 → 应用 → 方案里那个位置工位的定位节点是 FindCorner；改回 → BvRoughLocate
+// 20261102 ZJH 第 2 刀 P1（对照 A8）场景 inspref：检查器「拍照定位·对象」页的基准段——不进向导也能设基准（新建方案建出的上料工位原来是死路）。
+// 只在这个工步、有目标+对象位置时露；没装配上灰着；用图像中心 / 敲三个数离开就写（没有「填入」）、交回的是状态里那份的标识；
+// 和现在一样不写（不进栈、不记审计）；只改一个框不离开，停手 0.8 s 自己写；动作在跑时灰着；卡片顶上「未设基准」那句设了就没了
+int scenarioInspRef() {
+    struct Fake {
+        bool bRuntime = false;      // 20261102 ZJH 装配上了没有
+        bool bBusy = false;         // 20261102 ZJH 动作在跑
+        QString strOwner = QStringLiteral("assets/φ12");   // 20261102 ZJH 此刻运行时那份引擎变量是谁的（换配方 = 换它）
+        qa::AsmVarsData vars;       // 20261102 ZJH 假引擎变量（基准写在这里）
+        int nSet = 0;               // 20261102 ZJH 设基准钩子被调了几次
+        QString strOwnerSeen;       // 20261102 ZJH 钩子收到的标识
+    };
+    auto* pF = new Fake();   // 20261102 ZJH 故意不释放（_Exit 退出，不走析构）
+    const QString strPosSt = kAsm + QStringLiteral("·上料1");   // 20261102 ZJH 位置工位名
+    qa::AssemblyDef def;
+    qa::AsmPosition pos;
+    pos.strName = QStringLiteral("上料1");
+    pos.strCamera = QStringLiteral("相机1");
+    pos.eRole = qa::AsmRole::TargetRef;
+    pos.nPoint = 1;
+    pos.strStation = strPosSt;
+    def.vecPositions.push_back(pos);
+    AssemblyHooks h;
+    h.fnStatus = [pF](const QString&) {
+        AsmStatusView v;
+        v.bHasRuntime = pF->bRuntime;
+        v.bLineRunning = pF->bRuntime;
+        v.bBusy = pF->bBusy;
+        v.vars = pF->vars;
+        v.strVarsOwner = pF->strOwner;
+        return v;
+    };
+    h.fnSetReference = [pF, strPosSt](const QString&, const QString& strOwner, const QString&, const quartz::align::Pose& pose, QString* pErr) {
+        ++pF->nSet;
+        pF->strOwnerSeen = strOwner;
+        if (strOwner != pF->strOwner) {   // 20261102 ZJH 照运行时：不是这份就拒
+            if (pErr) *pErr = QStringLiteral("换过配方了");
+            return false;
+        }
+        pF->vars.mapRefs.insert(strPosSt, qa::AsmRefPose{pose.dX, pose.dY, pose.dDeg, QStringLiteral("相机1")});
+        return true;
+    };
+    h.fnImageSize = [](const QString&) { return QSize(1000, 800); };
+    auto* pInsp = new AsmInspector();
+    pInsp->setHooks(h);
+    pInsp->setStation(kAsm, def);
+    pInsp->resize(360, 900);
+    pInsp->show();
+    pump(100);
+    expect(!pInsp->refShown(), "no node selected: no reference section");
+    pInsp->setNode(qa::trunk::kCapTarget);
+    pump(50);
+    expect(!pInsp->refShown(), "target capture page: no reference section");
+    pInsp->setNode(qa::trunk::kCapObject);
+    pump(50);
+    expect(pInsp->refShown(), "object capture page: the reference section is shown");
+    AsmRefPanel* pPanel = pInsp->refPanel();
+    const QString strPos = QStringLiteral("上料1");
+    expect(pPanel->rowText(strPos).contains(QStringLiteral("还没设基准")), "row says not set", pPanel->rowText(strPos));
+    expect(!pPanel->pressUi(strPos, 1) && !pPanel->spinsEnabled(strPos), "greyed until the station is assembled");
+    pF->bRuntime = true;
+    pump(1300);   // 20261102 ZJH 检查器每秒轮询一次
+    expect(pPanel->spinsEnabled(strPos), "enabled once assembled");
+    expect(pPanel->leaveSpinUi(strPos) && pF->nSet == 0 && !pPanel->hasPendingEdit(), "leaving an untouched box writes nothing (no (0, 0, 0) reference)");
+    expect(pPanel->pressUi(strPos, 1), "use the image centre");
+    pump(50);
+    qa::AsmRefPose r = pF->vars.mapRefs.value(strPosSt);
+    expect(pF->nSet == 1 && pF->strOwnerSeen == QStringLiteral("assets/φ12") && r.dX == 499.5 && r.dY == 399.5 && r.dDeg == 0.0,
+           "hook got the image centre and the owner from the status", QStringLiteral("%1 %2 %3,%4").arg(pF->nSet).arg(pF->strOwnerSeen).arg(r.dX).arg(r.dY));
+    expect(pInsp->refNoteText().contains(QStringLiteral("499.500")), "the note says what was set", pInsp->refNoteText());
+    expect(pPanel->rowText(strPos).contains(QStringLiteral("(499.500, 399.500, 0.000°)")), "row shows the reference", pPanel->rowText(strPos));
+    expect(pPanel->typeSpinsUi(strPos, 499.5, 399.5, 0.0), "type the same numbers and leave");
+    pump(50);
+    expect(pF->nSet == 1, "same numbers: nothing written (no undo step, no audit)", QString::number(pF->nSet));
+    // 20261102 ZJH 变异 M7：改了又改回去再离开——改过（dirty）但和现在的基准一样：照样不写
+    expect(pPanel->nudgeSpinUi(strPos, 0, 500.0) && pPanel->nudgeSpinUi(strPos, 0, 499.5) && pPanel->leaveSpinUi(strPos), "change a box and change it back, then leave");
+    pump(50);
+    expect(pF->nSet == 1 && !pPanel->hasPendingEdit(), "changed back to the same reference: nothing written", QString::number(pF->nSet));
+    expect(pPanel->typeSpinsUi(strPos, 120.0, 80.0, 1.5), "type new numbers and leave");
+    pump(50);
+    r = pF->vars.mapRefs.value(strPosSt);
+    expect(pF->nSet == 2 && r.dX == 120.0 && r.dY == 80.0 && r.dDeg == 1.5, "written on leaving the box, no fill-in button", QString::number(pF->nSet));
+    expect(pPanel->nudgeSpinUi(strPos, 0, 121.0), "change one box without leaving");
+    pump(300);
+    expect(pF->nSet == 2 && pPanel->hasPendingEdit(), "not written while still editing", QString::number(pF->nSet));
+    pump(900);
+    r = pF->vars.mapRefs.value(strPosSt);
+    expect(pF->nSet == 3 && r.dX == 121.0 && r.dY == 80.0 && !pPanel->hasPendingEdit(), "written after 0.8 s idle", QString::number(pF->nSet));
+    pF->bBusy = true;
+    pump(1300);
+    expect(!pPanel->spinsEnabled(strPos) && !pPanel->pressUi(strPos, 1), "greyed while an action runs");
+    pF->bBusy = false;
+    pump(1300);
+    expect(pPanel->spinsEnabled(strPos), "enabled again after the action");
+    // 20261102 ZJH 评审 Spec a1：换了配方、界面还没刷到——敲数离开交的是显示的那份，运行时拒、不写进新配方
+    pF->strOwner = QStringLiteral("assets/φ16");
+    const int nSetBefore = pF->nSet;
+    expect(pPanel->typeSpinsUi(strPos, 50.0, 60.0, 0.0), "type after a recipe switch the panel has not seen yet");
+    pump(50);
+    expect(pF->nSet == nSetBefore + 1 && pF->strOwnerSeen == QStringLiteral("assets/φ12"), "the shown owner is sent", pF->strOwnerSeen);
+    expect(pF->vars.mapRefs.value(strPosSt).dX == 121.0, "the new recipe's reference is not overwritten");
+    expect(pInsp->refNoteText().contains(QStringLiteral("没设上")), "the note says it was not set", pInsp->refNoteText());
+    // 20261102 ZJH 刷到新配方后：改了没写的数作废，之后照常写进新配方
+    expect(pPanel->nudgeSpinUi(strPos, 0, 70.0), "start typing");
+    pF->strOwner = QStringLiteral("assets/φ20");
+    pump(300);
+    pPanel->refresh();   // 20261102 ZJH 刷到又换了一次（owner 变了）
+    expect(!pPanel->hasPendingEdit(), "an edit pending across a recipe switch is dropped");
+    pump(1000);
+    expect(pF->nSet == nSetBefore + 1, "the dropped edit is never written", QString::number(pF->nSet));
+    // 20261102 ZJH 卡片顶上的「未设基准」：装配上且没设才说；设了 / 没装配上（不能断言没设）/ 别的卡片不说
+    AsmStatusView v;
+    v.bHasRuntime = true;
+    expect(asmRefMissingLine(qa::trunk::kCapObject, def, v).contains(QStringLiteral("上料1")), "object card names the missing reference",
+           asmRefMissingLine(qa::trunk::kCapObject, def, v));
+    expect(asmRefMissingLine(qa::trunk::kCapTarget, def, v).isEmpty(), "other cards say nothing");
+    v.bHasRuntime = false;
+    expect(asmRefMissingLine(qa::trunk::kCapObject, def, v).isEmpty(), "not assembled: say nothing");
+    v.bHasRuntime = true;
+    v.vars = pF->vars;
+    expect(asmRefMissingLine(qa::trunk::kCapObject, def, v).isEmpty(), "set: the line is gone");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261027 ZJH A2-a2b 场景 tablecorner：阶段板位置表某一行的定位方式改成找顶点 → 应用 → 方案里那个位置工位的定位节点是 FindCorner；改回 → ShapeMatch（20261102 ZJH 第 3 刀前是 BvRoughLocate）
 int scenarioTableCorner() {
     auto* pRig = new AsmUiRig();   // 20261027 ZJH 故意不释放
     expect(pRig->bOk, "rig built");
@@ -6303,7 +6394,7 @@ int scenarioTableCorner() {
         expect(pSt && qa::assemblyDefOf(*pSt, &d, nullptr) && !d.vecPositions.isEmpty() && d.vecPositions.at(0).strLocator == strLoc, "locator in the solution", strLoc);
         if (d.vecPositions.isEmpty()) return 1;
         const qv::StationDef* pPos = pRig->sol.station(d.vecPositions.at(0).strStation);
-        const QString strWant = strLoc.isEmpty() ? QStringLiteral("BvRoughLocate") : QStringLiteral("FindCorner");
+        const QString strWant = strLoc.isEmpty() ? QStringLiteral("ShapeMatch") : QStringLiteral("FindCorner");
         expect(pPos && pPos->flow.node(QStringLiteral("Mark")) && pPos->flow.node(QStringLiteral("Mark"))->strType == strWant, "locating node type follows", strWant);
         pump(300);   // 20261027 ZJH 方案重铺回表格
         const auto* pLoc = qobject_cast<QComboBox*>(pTable->cellWidgetForTest(0, AsmPositionTable::ColLocator));
@@ -7351,7 +7442,7 @@ int scenarioVarsUndo() {
     bool bOk = false;
     QString strMsg;
     // 20261025 ZJH ① 改补偿量：一步；撤销补偿回到零、重做回来
-    expect(h.fnSetOffset(kAsm, pRt->vars().product(), 0, 0, 0.25, &strErr), "offset set", strErr);   // 20261029 ZJH 审核 A3-2：带当前品种
+    expect(h.fnSetOffset(kAsm, pRt->vars().owner(), 0, 0, 0.25, &strErr), "offset set", strErr);   // 20261029 ZJH 审核 A3-2：带当前品种
     expect(pSession->stack()->count() == 1 && pSession->undoText().contains(QStringLiteral("补偿")), "offset edit is one step", pSession->undoText());
     strMsg = pRig->pWin->undoRedo(true, &bOk);
     pump(200);
@@ -7363,7 +7454,7 @@ int scenarioVarsUndo() {
     AppMode::instance().setMode(AppMode::Mode::Run);
     pump(100);
     const int nIndex = pSession->stack()->index();
-    expect(h.fnSetOffset(kAsm, pRt->vars().product(), 0, 1, 0.5, &strErr), "offset set in run mode", strErr);   // 20261029 ZJH 审核 A3-2：带当前品种
+    expect(h.fnSetOffset(kAsm, pRt->vars().owner(), 0, 1, 0.5, &strErr), "offset set in run mode", strErr);   // 20261029 ZJH 审核 A3-2：带当前品种
     expect(pSession->stack()->index() == nIndex, "run mode: nothing recorded");
     AppMode::instance().setMode(AppMode::Mode::Setup);
     pump(100);
@@ -7782,13 +7873,18 @@ int scenarioInspectorPick() {
     expect(pRig->pRt->vars().snapshot().pick.vecSlots.at(0).bValid, "still taught after switching nodes");
     // 20261013 ZJH Q9c 评审 B-M2：上膛之后 PLC 换了品种（检查器还没刷）——第二下带上膛时的品种，运行时拒。
     // 原来带第二下那一刻的品种：清的是新品种的槽 0（空的，回「清掉了」）
-    QString strProdErr;
-    expect(pRig->pRt->selectProduct(1, &strProdErr), "switch to product 2", strProdErr);
-    expect(!pInsp->clickClearPickSlot(), "the second click after a product change is refused", pInsp->pickSlotNoteText());
-    expect(pInsp->pickSlotNoteText().contains(QStringLiteral("品种刚换了")), "note says the product changed", pInsp->pickSlotNoteText());
-    expect(pRig->pRt->selectProduct(0, &strProdErr), "back to product 1", strProdErr);
-    expect(pRig->pRt->vars().snapshot().pick.vecSlots.at(0).bValid, "product 1 slot 0 still taught");
-    expect(pumpUntil([pInsp] { return pInsp->pickSlotCell(0, 2) != QStringLiteral("—"); }, 3000), "table back on product 1", pInsp->pickSlotCell(0, 2));
+    // 20261102 ZJH 第 2 刀 P2（U1）：上膛时界面看的是换配方之前那份——第二下带的 owner 对不上，运行时拒
+    // （上面已上膛：重新上膛，让上膛时记下的就是旧那份）
+    pRig->strOwnerShown = QStringLiteral("assets/旧配方");
+    pRig->bOwnerOverride = true;
+    pump(1300);   // 20261102 ZJH 检查器跟上旧那份（上膛作废）
+    expect(pInsp->selectPickSlot(0), "select slot 0 with the previous recipe shown");
+    pInsp->clickClearPickSlot();   // 20261102 ZJH 上膛（旧那份）
+    expect(!pInsp->clickClearPickSlot(), "the second click with the previous recipe's vars is refused", pInsp->pickSlotNoteText());
+    expect(pInsp->pickSlotNoteText().contains(QStringLiteral("换过配方")), "note says the recipe changed", pInsp->pickSlotNoteText());
+    pRig->bOwnerOverride = false;
+    expect(pRig->pRt->vars().snapshot().pick.vecSlots.at(0).bValid, "slot 0 still taught");
+    expect(pumpUntil([pInsp] { return pInsp->pickSlotCell(0, 2) != QStringLiteral("—"); }, 3000), "table back on this recipe", pInsp->pickSlotCell(0, 2));
     // 20261013 ZJH 槽 1 的示教挪到槽 2：不分槽时第 2 行是槽 2（行号 ≠ 槽号）
     pRig->pRt->vars().update([](qa::AsmVarsData& dv) {
         dv.pick.vecSlots[2] = dv.pick.vecSlots[1];
@@ -7899,7 +7995,7 @@ struct LineCtlFake {
     qv::LineSteps steps() {
         qv::LineSteps s;
         s.fnAssemble = [this](QString*) { bStarted = false; return true; };
-        s.fnStart = [this](bool, QString* pErr) {
+        s.fnStart = [this](QString* pErr) {
             if (!bStartOk) {
                 if (pErr) *pErr = QStringLiteral("camera X failed");
                 return false;
@@ -8692,8 +8788,9 @@ int scenarioSettings() {
     return g_nFails == 0 ? 0 : 1;   // 20261027 ZJH 失败数交回去（只 expect 计数、末尾 return 0 会让断言全失效）
 }
 
-// 20261027 ZJH P2-h3（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：设备窗口 / 对位窗口挂成调机态主窗口的第 6 / 7 号子页——
+// 20261027 ZJH P2-h3（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：设备窗口挂成调机态主窗口的第 6 号子页——
 // 顶栏入口切页不开窗、离页冲刷（原来关窗做的）、页里不另建撤销快捷键（同键两个都不响）、回生产态 / 换人离页、全程 ≤ 2 级
+// 20261102 ZJH 决定 U2 删 BV：原来一起挂成第 7 号子页的对位窗口随 BV 删除，「离页」改由设备页来验
 int scenarioHostedPages() {
     auto* pRig = new AsmUiRig();   // 20261027 ZJH 故意不释放（子进程 _Exit）
     expect(pRig->bOk, "rig built");
@@ -8703,17 +8800,12 @@ int scenarioHostedPages() {
     expect(pBar != nullptr, "top bar exists");
     if (!pBar) return 1;
     auto* pDev = new DeviceWindow(pRig->sol, DeviceHooks{}, nullptr);   // 20261027 ZJH 故意不释放（同组合根：栈上单例）
-    AlignHooks ah;
-    ah.fnSolution = [pRig] { return &pRig->sol; };
-    auto* pAlign = new AlignWindow(ah);
-    int nDevEnter = 0, nDevLeave = 0, nAlignEnter = 0, nAlignLeave = 0;   // 20261027 ZJH 进 / 离各几次
+    int nDevEnter = 0, nDevLeave = 0;   // 20261027 ZJH 进 / 离各几次
     pWin->setDevicePage(pDev, [pDev, &nDevEnter] { ++nDevEnter; pDev->enterPage(); }, [pDev, &nDevLeave] { ++nDevLeave; pDev->leavePage(); });
-    pWin->setAlignPage(pAlign, [pAlign, &nAlignEnter] { ++nAlignEnter; pAlign->enterPage(); }, [pAlign, &nAlignLeave] { ++nAlignLeave; pAlign->leavePage(); });
-    expect(!pDev->isWindow() && !pAlign->isWindow() && !pDev->isVisible() && !pAlign->isVisible(), "adopted pages are hidden child widgets");
+    expect(!pDev->isWindow() && !pDev->isVisible(), "the adopted page is a hidden child widget");
     // 20261027 ZJH 挂成页之后才接撤销（同组合根的先后）：页里不建自己的 Ctrl+Z
     pDev->setUndoRedoFn([pWin](bool bUndo, bool* pOk) { return pWin->undoRedo(bUndo, pOk); });
-    pAlign->setUndoRedoFn([pWin](bool bUndo, bool* pOk) { return pWin->undoRedo(bUndo, pOk); });
-    expect(pDev->findChildren<QShortcut*>().isEmpty() && pAlign->findChildren<QShortcut*>().isEmpty(), "hosted pages create no undo shortcuts of their own");
+    expect(pDev->findChildren<QShortcut*>().isEmpty(), "the hosted page creates no undo shortcuts of its own");
     quartz::test::WindowDepthProbe probe;
     AppMode::instance().setMode(AppMode::Mode::Setup);
     pump(100);
@@ -8722,15 +8814,10 @@ int scenarioHostedPages() {
     pump(100);
     expect(pWin->setupPage() == 6 && pDev->isVisible() && nDevEnter == 1 && QApplication::activeModalWidget() == nullptr, "the device entry switches to the device page",
            QStringLiteral("page=%1 enter=%2").arg(pWin->setupPage()).arg(nDevEnter));
-    // ---- 对位：从设备页切过去——设备页离页冲刷 ----
-    emit pBar->alignClicked();
-    pump(100);
-    expect(pWin->setupPage() == 7 && pAlign->isVisible() && !pDev->isVisible() && nDevLeave == 1 && nAlignEnter == 1, "the align entry leaves the device page and shows the align page",
-           QStringLiteral("page=%1 devLeave=%2").arg(pWin->setupPage()).arg(nDevLeave));
-    // ---- 回生产态：离页 ----
+    // ---- 回生产态：设备页离页冲刷（20261102 ZJH 原来先切到对位页验离页，对位页随 BV 删除，改在这里验）----
     AppMode::instance().setMode(AppMode::Mode::Run);
     pump(100);
-    expect(pWin->setupPage() == 0 && !pAlign->isVisible() && nAlignLeave == 1, "production mode leaves the align page", QString::number(nAlignLeave));
+    expect(pWin->setupPage() == 0 && !pDev->isVisible() && nDevLeave == 1, "production mode leaves the device page", QString::number(nDevLeave));
     // ---- 生产态点设备：不切（照旧要调机态）----
     emit pBar->deviceClicked();
     pump(50);
@@ -8769,14 +8856,15 @@ int scenarioHostedPages() {
     QMessageBox::information(pDev, QStringLiteral("t"), QStringLiteral("from the hosted page"));
     pump(50);
     expect(bBoxSeen && probe.maxDepth() == 2, "a dialog from the hosted page is level two", QString::number(probe.maxDepth()));
-    // ---- 回工作台（顶栏「工作台」段接的就是 setSetupPage）：离开对位页 ----
-    emit pBar->alignClicked();
+    // ---- 回工作台（顶栏「工作台」段接的就是 setSetupPage）：离开设备页（20261102 ZJH 原来验的是离开对位页）----
+    emit pBar->deviceClicked();
     pump(100);
-    expect(pWin->setupPage() == 7, "the align page opens again");
+    expect(pWin->setupPage() == 6 && pDev->isVisible(), "the device page is open before the workbench segment");
+    const int nLeaveTail = nDevLeave;   // 20261102 ZJH 回工作台之前离了几次
     pWin->setSetupPage(0);
     pump(100);
-    expect(pWin->setupPage() == 0 && !pAlign->isVisible() && nAlignLeave == 2, "the workbench segment leaves the align page", QString::number(nAlignLeave));
-    expect(probe.maxDepth() <= 2, "hosted device / align pages never go deeper than two window levels", probe.windowsAtMax().join(QStringLiteral(", ")));
+    expect(pWin->setupPage() == 0 && !pDev->isVisible() && nDevLeave == nLeaveTail + 1, "the workbench segment leaves the device page", QString::number(nDevLeave - nLeaveTail));
+    expect(probe.maxDepth() <= 2, "the hosted device page never goes deeper than two window levels", probe.windowsAtMax().join(QStringLiteral(", ")));
     return g_nFails == 0 ? 0 : 1;   // 20261027 ZJH 失败数交回去
 }
 
@@ -9543,7 +9631,7 @@ int scenarioFitScreen() {
         if (!p || p->text().isEmpty()) return false;                   // 20261102 ZJH 只剩图标
         return p->text() == strName || (p->text().endsWith(QChar(0x2026)) && strName.startsWith(p->text().chopped(1)));   // 20261102 ZJH 全名或缩短
     };
-    for (const char* szName : {"工作台", "模板制作", "设备", "对位", "标定", "界面"}) {   // 20261102 ZJH 六个页面入口
+    for (const char* szName : {"工作台", "模板制作", "设备", "标定", "界面"}) {   // 20261102 ZJH 五个页面入口（决定 U2 删 BV：「对位」入口随之删除）
         const QString strName = QString::fromUtf8(szName);   // 20261102 ZJH 入口名
         QPushButton* p = fnPageBtn(strName);                 // 20261102 ZJH 这颗
         expect(p && p->isVisible() && fnKeepsText(p, strName) && p->accessibleName() == strName && !p->toolTip().isEmpty(),
@@ -9604,7 +9692,7 @@ int scenarioFitScreen() {
         expect(nMinOpen <= nW, nW == 1280 ? "with a solution open the setup top bar fits 1280" : "with a solution open the setup top bar fits 1366", QString::number(nMinOpen));
         expect(pWin->width() == nW, "the window keeps the given width with a solution open", QStringLiteral("%1 -> %2").arg(nW).arg(pWin->width()));
         fnExitInside(nW == 1280 ? "exit fully visible at 1280 with a solution open" : "exit fully visible at 1366 with a solution open");
-        for (const char* szName : {"工作台", "模板制作", "设备", "对位", "标定", "界面"}) {   // 20261102 ZJH 六个页面入口
+        for (const char* szName : {"工作台", "模板制作", "设备", "标定", "界面"}) {   // 20261102 ZJH 五个页面入口（决定 U2 删 BV：「对位」入口随之删除）
             const QString strName = QString::fromUtf8(szName);   // 20261102 ZJH 入口名
             QPushButton* p = fnPageBtn(strName);                 // 20261102 ZJH 这颗
             expect(p && fnKeepsText(p, strName), "with a solution open a page entry keeps its text", QStringLiteral("%1 at %2 -> %3").arg(strName).arg(nW).arg(p ? p->text() : QString()));
@@ -10250,6 +10338,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("wizardpick")) nRc = scenarioWizardPick();               // 20261013 ZJH Q9c-T6
     else if (strScenario == QStringLiteral("wizardref")) nRc = scenarioWizardRef();                 // 20261026 ZJH P2-g3 / g4
     else if (strScenario == QStringLiteral("tableref")) nRc = scenarioTableRef();                   // 20261026 ZJH P2-g3
+    else if (strScenario == QStringLiteral("inspref")) nRc = scenarioInspRef();                     // 20261102 ZJH 第 2 刀 P1（A8）
     else if (strScenario == QStringLiteral("tablecorner")) nRc = scenarioTableCorner();             // 20261027 ZJH A2-a2b
     else if (strScenario == QStringLiteral("boardpick")) nRc = scenarioBoardPick();                 // 20261013 ZJH Q9c-T6
     else if (strScenario == QStringLiteral("inspectorpick")) nRc = scenarioInspectorPick();         // 20261013 ZJH Q9c-T6
@@ -10822,7 +10911,7 @@ TEST_CASE("P2-h2 system settings page: opens in both modes over the panel area, 
     CHECK(strOut.contains(QStringLiteral("PASS settings")));
 }
 
-TEST_CASE("P2-h3 device and align windows hosted as setup pages: top bar entries switch pages, leaving flushes, no own undo shortcuts, production mode and a role change leave, at most two window levels") {
+TEST_CASE("P2-h3 device window hosted as a setup page: the top bar entry switches pages, leaving flushes, no own undo shortcuts, production mode and a role change leave, at most two window levels") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("hostedpages"), &strOut);
     INFO(strOut.toStdString());
@@ -10854,7 +10943,7 @@ TEST_CASE("P2-e1 line verdict bar: hidden with fewer than two participants (a ve
     CHECK(nRc == 0);
 }
 
-TEST_CASE("P2-e2 production grid cameras: a two-camera station gets a tile per camera drawing its own frame; clicking a camera tile selects its station with the frame on that tile; a display filter keeps both tiles; an unchanged plan keeps the tiles; a camera added on reassembly gets a tile and the latest record is redrawn") {
+TEST_CASE("P2-e2 production grid cameras: a two-camera station gets a tile per camera drawing its own frame; clicking a camera tile selects its station with the frame on that tile; an unchanged plan keeps the tiles; a camera added on reassembly gets a tile and the latest record is redrawn") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("gridcams"), &strOut);
     INFO(strOut.toStdString());
@@ -10874,6 +10963,14 @@ TEST_CASE("P2-g3 wizard feed preset and reference: feed chip gives one target+ob
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wizardref")));
+}
+
+TEST_CASE("k2-P1 (A8) inspector object-capture page sets the target+object reference without the wizard: shown only there, greyed until assembled or while busy, image centre / typed numbers written on leave with no fill-in button, same numbers not rewritten, idle 0.8 s commits, card line names the missing reference") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("inspref"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS inspref")));
 }
 
 TEST_CASE("P2-g3 position table target+object: the role takes the first free point and greys target-from; a target row shoots every time; the look-at reaches the solution, follows a camera move when empty, and two cameras on one mark are pointed out") {

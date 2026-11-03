@@ -224,20 +224,39 @@ TEST_CASE("Q2a-T6 中枢（Q1 M11）：回复的请求号对不上（晚到的�
     CHECK(rig.pHub->last().bOk);
 }
 
-TEST_CASE("Q1-7 中枢: 品种号先换再跑；越界回品种号越界、不下发、不忙") {
+// 20261102 ZJH 第 2 刀 P2（U1：品种并进配方；用户 11-02 拍 D3）：报文里的品种字段只认「不换」——−1（报文 0）、0（报文 1）、或装配定义里记着的那个；
+// 别的回品种号越界（3）、说清换型走配方号，不下发、不忙；引擎变量不切
+TEST_CASE("k2-P2 (D3) hub: the product field only means keep — 0, 1 or the product recorded in the definition run; any other is refused with 3 naming the recipe number, not dispatched, not busy") {
     HubRig rig;
     quint64 nReq = 0;
     AsmErr eErr = AsmErr::None;
     QString strMsg;
-    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, 1, 0}, &nReq, &eErr, &strMsg));
-    CHECK(rig.pRt->def().nProduct == 1);
-    CHECK(rig.pRt->vars().product() == QStringLiteral("B"));
+    const QString strOwner = rig.pRt->vars().owner();   // 20261102 ZJH 引擎变量是这一份，不切
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));   // 20261102 ZJH 报文写 0
     rig.port.reply(RunOutcome::Done);
-    CHECK_FALSE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, 5, 0}, &nReq, &eErr, &strMsg));
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, 0, 0}, &nReq, &eErr, &strMsg));    // 20261102 ZJH 报文写 1（现在的 PLC 程序常写它）
+    rig.port.reply(RunOutcome::Done);
+    CHECK(rig.port.requests() == 2);
+    CHECK_FALSE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, 1, 0}, &nReq, &eErr, &strMsg));   // 20261102 ZJH 报文写 2
     CHECK(eErr == AsmErr::ProductOutOfRange);
-    CHECK(rig.port.requests() == 1);
-    CHECK_FALSE(rig.pHub->busy());
-    CHECK(rig.pRt->def().nProduct == 1);
+    CHECK(strMsg.contains(QStringLiteral("品种号 2")));
+    CHECK(strMsg.contains(QStringLiteral("配方号")));
+    CHECK(rig.port.requests() == 2);   // 20261102 ZJH 不下发
+    CHECK_FALSE(rig.pHub->busy());     // 20261102 ZJH 忙放开了
+    CHECK(rig.pRt->def().nProduct == 0);
+    CHECK(rig.pRt->vars().owner() == strOwner);
+    // 20261102 ZJH 老方案当前品种不是第一个：PLC 一直写它也照常（不换）
+    AssemblyDef d = rig.pRt->def();
+    d.nProduct = 1;
+    rig.pRt->setDef(d);
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, 1, 0}, &nReq, &eErr, &strMsg));
+    rig.port.reply(RunOutcome::Done);
+    CHECK(rig.port.requests() == 3);
+    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, 0, 0}, &nReq, &eErr, &strMsg));   // 20261102 ZJH 报文写 1 照样不换
+    rig.port.reply(RunOutcome::Done);
+    CHECK(rig.port.requests() == 4);
+    CHECK_FALSE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, 4, 0}, &nReq, &eErr, &strMsg));
+    CHECK(eErr == AsmErr::ProductOutOfRange);
 }
 
 TEST_CASE("Q1-7 中枢: 回复结局映射——超时 / 被拒为配置错、中止为被中止；工位拒绝上膛时不忙") {
@@ -291,7 +310,7 @@ TEST_CASE("Q1-7 PLC 握手: 命令 3 → 忙 1、回显 3、件号 / 品种带�
     AsmMemoryIo io;
     AsmPlcPoller poller(rig.pHub.get(), &io, kB, 5);
     poller.pollOnce();                             // 20261010 ZJH 评审 I1：第一拍看见命令字 0 才进空闲（起轮询时遗留的非 0 不接）
-    io.poke(kB + plcmap::kProduct, {2});           // 20261010 ZJH 品种 2（1 起）= 下标 1
+    io.poke(kB + plcmap::kProduct, {1});           // 20261010 ZJH 品种 2（1 起）= 下标 1；20261102 ZJH 第 2 刀：品种并进配方，写 1 = 不换（写 2 起回错误码 3）
     io.poke(kB + plcmap::kPartNo, {77, 0});        // 20261010 ZJH 件号 77
     io.poke(kB + plcmap::kCmd, {3});               // 20261010 ZJH 计算
     poller.pollOnce();
@@ -299,7 +318,7 @@ TEST_CASE("Q1-7 PLC 握手: 命令 3 → 忙 1、回显 3、件号 / 品种带�
     CHECK(io.peek(kB + plcmap::kEcho) == 3);
     REQUIRE(rig.port.requests() == 1);
     CHECK(rig.port.lastRequest().nPartNo == 77);
-    CHECK(rig.pRt->def().nProduct == 1);
+    CHECK(rig.pRt->def().nProduct == 0);   // 20261102 ZJH 第 2 刀：不切品种
     poller.pollOnce();   // 20261010 ZJH 还没完成：不动
     CHECK(io.peek(kB + plcmap::kStatus) == plcmap::kStatusBusy);
     io.clearWriteLog();
@@ -575,44 +594,6 @@ TEST_CASE("Q1 评审 I1 停轮询时动作在跑：先把被中止回给 PLC（4
         poller.stop();
         CHECK(io.writeLog().isEmpty());
     }
-}
-
-TEST_CASE("Q1 评审 I2 换品种统一走中枢：忙时拒（错误码忙）、越界拒、闲时换上；界面与 PLC 两条路都通知（组合根据此写回方案、记审计）") {
-    HubRig rig;
-    struct Call {
-        int nProduct;
-        QString strOld;
-        QString strNew;
-        AsmSource eSource;
-    };
-    QVector<Call> vecCalls;   // 20261010 ZJH 收到的通知
-    rig.pRt->setProductChangedFn([&vecCalls](int n, const QString& strOld, const QString& strNew, AsmSource eSrc) {
-        vecCalls.push_back(Call{n, strOld, strNew, eSrc});
-    });
-    AsmErr eErr = AsmErr::None;
-    QString strMsg;
-    REQUIRE(rig.pHub->selectProduct(1, &eErr, &strMsg));   // 20261010 ZJH 界面换品种
-    CHECK(rig.pRt->def().nProduct == 1);
-    REQUIRE(vecCalls.size() == 1);
-    CHECK(vecCalls[0].nProduct == 1);
-    CHECK(vecCalls[0].strOld == QStringLiteral("A"));
-    CHECK(vecCalls[0].strNew == QStringLiteral("B"));
-    CHECK(vecCalls[0].eSource == AsmSource::Manual);
-    REQUIRE(rig.pHub->selectProduct(1, &eErr, &strMsg));   // 20261010 ZJH 同一个品种：不通知
-    CHECK(vecCalls.size() == 1);
-    quint64 nReq = 0;
-    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
-    CHECK_FALSE(rig.pHub->selectProduct(0, &eErr, &strMsg));   // 20261010 ZJH 忙：拒
-    CHECK(eErr == AsmErr::Busy);
-    CHECK(rig.pRt->def().nProduct == 1);
-    rig.port.reply(RunOutcome::Done, {{QStringLiteral("拍照定位·目标.ok"), v(true)}});
-    CHECK_FALSE(rig.pHub->selectProduct(5, &eErr, &strMsg));   // 20261010 ZJH 越界：拒
-    CHECK(eErr == AsmErr::ProductOutOfRange);
-    CHECK_FALSE(rig.pHub->busy());
-    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, 0, 0}, &nReq, &eErr, &strMsg));   // 20261010 ZJH PLC 带品种号
-    REQUIRE(vecCalls.size() == 2);
-    CHECK(vecCalls[1].nProduct == 0);
-    CHECK(vecCalls[1].eSource == AsmSource::Plc);
 }
 
 TEST_CASE("Q2e-T2 中枢：没生成闭环段——全流程回「没生成这一段」、不下发、不忙，原因指路「计算」；计算照常下发") {
@@ -921,8 +902,7 @@ TEST_CASE("Q6-T4 中枢借用：借出时 fire 回忙并点名借用者、不下
     CHECK(eErr == AsmErr::Busy);
     CHECK(strMsg.contains(QStringLiteral("精度体检")));   // 20261012 ZJH 点名借用者
     CHECK(rig.port.requests() == 0);                      // 20261012 ZJH 不下发
-    CHECK_FALSE(rig.pHub->selectProduct(1, &eErr, &strMsg));   // 20261012 ZJH 评审 A-M2：借出期间切品种也回忙并点名
-    CHECK(strMsg.contains(QStringLiteral("精度体检")));
+    // 20261102 ZJH 第 2 刀 P2（U1）：切品种去掉了（原来这里核借出期间切品种也回忙）
     CHECK_FALSE(rig.pHub->borrow(QStringLiteral("别人"), &strWhy));
     CHECK(strWhy.contains(QStringLiteral("精度体检")));
     rig.pHub->giveBack(QStringLiteral("别人"));   // 20261012 ZJH 评审 A-M2：不是借用者本人还：不放
@@ -1021,14 +1001,14 @@ TEST_CASE("Q9a-T4 robot request listener: a request fires the hub with source ro
     quartz::test::AsmMemoryLineIo io;
     AsmRobotListener lis(rig.pHub.get(), &io, AsmRobotReqDef{});
     lis.pollOnce();   // 20261012 ZJH 第一拍：队列是空的 → 空闲
-    io.push(0, "REQ 3 2 77");
+    io.push(0, "REQ 3 1 77");   // 20261102 ZJH 第 2 刀：品种写 1 = 不换（写 2 起回 NG 3）
     lis.pollOnce();
     REQUIRE(rig.port.requests() == 1);
     const RunRequest req = rig.port.lastRequest();
     CHECK(req.nPartNo == 77);
     CHECK(overrideOf(req, trunk::kAction, QStringLiteral("action")).toInt() == 3);
     CHECK(overrideOf(req, trunk::kAction, QStringLiteral("source")).toInt() == static_cast<int>(AsmSource::Robot));
-    CHECK(rig.pRt->def().nProduct == 1);
+    CHECK(rig.pRt->def().nProduct == 0);   // 20261102 ZJH 第 2 刀：不切品种
     CHECK(lis.busy());
     CHECK(io.sent().isEmpty());   // 20261012 ZJH 没做完不回
     io.push(0, "REQ 5");          // 20261012 ZJH 忙：当场回 NG 忙，手上那一单照等
@@ -1045,7 +1025,7 @@ TEST_CASE("Q9a-T4 robot request listener: a request fires the hub with source ro
     INFO(io.sent().at(1).toStdString());
     CHECK(io.sent().at(1).startsWith("OK 3 1.234,0.000,-0.500,"));
     CHECK_FALSE(lis.busy());
-    CHECK(lis.lastRequestText().contains(QStringLiteral("REQ 3 2 77")));
+    CHECK(lis.lastRequestText().contains(QStringLiteral("REQ 3 1 77")));
     CHECK(lis.lastRequestText().contains(QStringLiteral("OK 3")));
     // 20261012 ZJH 判 NG：超限 → NG 3 8
     io.push(0, "REQ 3");
@@ -1460,7 +1440,7 @@ TEST_CASE("Q9c-T4 record grip: the hub borrows, reads the motion output, writes 
     QFile f(rig.pRt->vars().filePath());   // 20261013 ZJH 当场落盘
     REQUIRE(f.open(QIODevice::ReadOnly));
     CHECK(f.readAll().contains("\"grip\""));
-    const QStringList lst = audit.lines(QStringLiteral("记抓取位/装配1/A"));
+    const QStringList lst = audit.lines(QStringLiteral("记抓取位/装配1/"));
     REQUIRE(lst.size() == 1);
     CHECK(lst.at(0).contains(QStringLiteral("(3.000,-4.000,5.000)")));
     rig.pRt->setMotion(std::make_shared<BrokenMotion>());   // 20261013 ZJH 读不到：拒、照样还
@@ -1474,28 +1454,28 @@ TEST_CASE("Q9c-T4 clear a teach slot: out of range is refused; an empty slot is 
     PickAuditCapture audit;
     HubRig rig(pickSections());
     QString strWhy;
-    const QString strA = QStringLiteral("A");   // 20261013 ZJH Q9c-T6 界面上看到的品种
+    const QString strA = rig.pRt->vars().owner();   // 20261013 ZJH Q9c-T6 界面上看到的品种（20261102 ZJH 第 2 刀：这份引擎变量是谁的）
     CHECK_FALSE(rig.pRt->clearPickSlot(strA, -1, &strWhy));
     CHECK_FALSE(rig.pRt->clearPickSlot(strA, kAsmPickSlots, &strWhy));
     CHECK(strWhy.contains(QStringLiteral("越界")));
     CHECK(rig.pRt->clearPickSlot(strA, 2, &strWhy));   // 20261013 ZJH 本来就空
-    CHECK(audit.lines(QStringLiteral("拾取示教/装配1/A")).isEmpty());
+    CHECK(audit.lines(QStringLiteral("拾取示教/装配1/")).isEmpty());
     rig.pRt->vars().update([](AsmVarsData& d) {
         d.pick.vecSlots[2].bValid = true;
         d.pick.vecSlots[2].frame.nMarks = 1;
         d.pick.vecSlots[3].bValid = true;
         d.pick.vecSlots[3].frame.nMarks = 1;
     });
-    // 20261013 ZJH Q9c-T6 界面上看的是别的品种（PLC 刚换了）：拒、一槽不动、不记审计
-    CHECK_FALSE(rig.pRt->clearPickSlot(QStringLiteral("B"), 2, &strWhy));
-    CHECK(strWhy.contains(QStringLiteral("品种刚换了")));
+    // 20261013 ZJH Q9c-T6 界面上看的是别的品种（PLC 刚换了）：拒、一槽不动、不记审计（20261102 ZJH 第 2 刀：换过配方）
+    CHECK_FALSE(rig.pRt->clearPickSlot(QStringLiteral("assets/别的配方"), 2, &strWhy));
+    CHECK(strWhy.contains(QStringLiteral("换过配方")));
     CHECK(rig.pRt->vars().snapshot().pick.vecSlots.at(2).bValid);
-    CHECK(audit.lines(QStringLiteral("拾取示教/装配1/A")).isEmpty());
+    CHECK(audit.lines(QStringLiteral("拾取示教/装配1/")).isEmpty());
     REQUIRE(rig.pRt->clearPickSlot(strA, 2, &strWhy));
     const AsmVarsData d = rig.pRt->vars().snapshot();
     CHECK_FALSE(d.pick.vecSlots.at(2).bValid);
     CHECK(d.pick.vecSlots.at(3).bValid);   // 20261013 ZJH 别的槽不动
-    const QStringList lst = audit.lines(QStringLiteral("拾取示教/装配1/A"));
+    const QStringList lst = audit.lines(QStringLiteral("拾取示教/装配1/"));
     REQUIRE(lst.size() == 1);
     CHECK(lst.at(0).contains(QStringLiteral("槽2")));
     CHECK(lst.at(0).contains(QStringLiteral("清掉")));
@@ -1995,11 +1975,11 @@ TEST_CASE("Q13e review io trigger: a listener started again after a stop clears 
     r.pLis->stop();
 }
 
-// 20261026 ZJH P2-g1（裁定 P2g-5）：要算偏差的动作（计算 / 全流程 / 复检）在这个品种下有目标+对象位置没设基准——换完品种当场拒（19、点名位置），不下发、不忙；拍照照发
-TEST_CASE("P2-g1 hub: a compute, full or recheck with a target+object position lacking a reference for the product is refused with 19 after the product switch; shots still go") {
+// 20261026 ZJH P2-g1（裁定 P2g-5）：要算偏差的动作（计算 / 全流程 / 复检）有目标+对象位置没设基准——当场拒（19、点名位置），不下发、不忙；拍照照发
+// 20261102 ZJH 第 2 刀 P2（U1）：基准随配方（这个运行时那一份），不再随品种切
+TEST_CASE("P2-g1 hub: a compute, full or recheck with a target+object position lacking a reference is refused with 19; shots still go; once set it is dispatched") {
     QTemporaryDir tmp;
     AssemblyDef def;
-    def.lstProducts = {QStringLiteral("A"), QStringLiteral("B")};
     AsmPosition p;
     p.strName = QStringLiteral("上料1");
     p.strCamera = QStringLiteral("相机1");
@@ -2012,22 +1992,24 @@ TEST_CASE("P2-g1 hub: a compute, full or recheck with a target+object position l
     pRt->open(&lstWarn);
     FakeRunPort port;
     AsmTriggerHub hub(pRt, &port);
-    pRt->vars().update([](AsmVarsData& d) { d.mapRefs.insert(QStringLiteral("装配1·上料1"), AsmRefPose{320.0, 240.0, 0.0, QStringLiteral("相机1")}); });   // 20261026 ZJH 品种 A 设了
     quint64 nReq = 0;
     AsmErr eErr = AsmErr::None;
     QString strMsg;
-    REQUIRE(hub.fire(AsmRequest{AsmAction::Compute, AsmSource::Plc, 0, 0}, &nReq, &eErr, &strMsg));
-    port.reply(RunOutcome::Done);
     for (AsmAction e : {AsmAction::Compute, AsmAction::Full, AsmAction::Recheck}) {
         INFO(static_cast<int>(e));
-        CHECK_FALSE(hub.fire(AsmRequest{e, AsmSource::Plc, 1, 0}, &nReq, &eErr, &strMsg));   // 20261026 ZJH 品种 B 没设
+        CHECK_FALSE(hub.fire(AsmRequest{e, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));   // 20261026 ZJH 没设基准
         CHECK(eErr == AsmErr::NoReference);
         CHECK(strMsg.contains(QStringLiteral("上料1")));
+        CHECK(strMsg.contains(QStringLiteral("检查器")));   // 20261102 ZJH 第 2 刀 P1：指路检查器（原来指向导第 4 步）
         CHECK_FALSE(hub.busy());
     }
-    CHECK(pRt->def().nProduct == 1);   // 20261026 ZJH 品种照换（基准随品种：换完才判）
+    CHECK(port.requests() == 0);
+    REQUIRE(hub.fire(AsmRequest{AsmAction::Object, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));   // 20261026 ZJH 拍对象照发
+    port.reply(RunOutcome::Done);
     CHECK(port.requests() == 1);
-    REQUIRE(hub.fire(AsmRequest{AsmAction::Object, AsmSource::Plc, 1, 0}, &nReq, &eErr, &strMsg));   // 20261026 ZJH 拍对象照发
+    QString strErr;
+    REQUIRE_MESSAGE(pRt->setReference(pRt->vars().owner(), QStringLiteral("上料1"), quartz::align::Pose{320.0, 240.0, 0.0}, &strErr), strErr.toStdString());
+    REQUIRE(hub.fire(AsmRequest{AsmAction::Compute, AsmSource::Plc, 0, 0}, &nReq, &eErr, &strMsg));   // 20261102 ZJH 设了：照发
     CHECK(port.requests() == 2);
 }
 
@@ -2053,25 +2035,8 @@ public:
 
 }   // namespace
 
-TEST_CASE("audit A3-4 hub: an abort between taking busy and handing the request over (product switch in between) is not lost") {
-    HubRig rig;
-    // 20261029 ZJH 换品种（读写引擎变量文件）就夹在抢到忙与交给工位之间：拆工位的人恰好此刻中止中枢
-    rig.pRt->setProductChangedFn([&rig](int, const QString&, const QString&, AsmSource) { rig.pHub->abort(); });
-    quint64 nReq = 0;
-    AsmErr eErr = AsmErr::None;
-    QString strMsg;
-    const bool bFired = rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, 1, 0}, &nReq, &eErr, &strMsg);
-    CHECK_FALSE(bFired);                         // 20261029 ZJH 中止不落空：这一单不交给工位（原来照常下发）
-    CHECK(eErr == AsmErr::Aborted);              // 20261029 ZJH 回「被中止」（PLC 回 4 / 12）
-    CHECK(rig.port.requests() == 0);
-    CHECK_FALSE(rig.pHub->busy());               // 20261029 ZJH 忙放开了
-    // 20261029 ZJH 待中止只管那一单：下一个动作照常下发、不被中止
-    rig.pRt->setProductChangedFn({});
-    REQUIRE(rig.pHub->fire(AsmRequest{AsmAction::Target, AsmSource::Plc, -1, 0}, &nReq, &eErr, &strMsg));
-    CHECK(rig.port.requests() == 1);
-    CHECK(rig.port.aborted().isEmpty());
-}
-
+// 20261102 ZJH 第 2 刀 P2（U1）：「抢到忙 → 交给工位」之间中止不落空——原来靠换品种的回调把中止夹进这一段；不再切品种，
+// 这一段只剩核基准（纯读快照、没有回调），夹不进去了。待中止的同一套机制由下一条「交的途中来了中止」覆盖
 TEST_CASE("audit A3-4 hub: an abort arriving while the request is being handed to the station is applied once it is registered") {
     QTemporaryDir tmp;
     AssemblyDef def;

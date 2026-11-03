@@ -3,7 +3,7 @@
 // 自己一条线程按周期读 B+0..9：状态空闲时命令字由 0 变非 0 → 状态 1、回显 → 交触发中枢 → 完成后先写结果（B+20..32）、再写错误码与回显、最后写状态 2 / 3 / 4
 // → PLC 读完把命令字清 0 → 状态回 0。监听中枢完成只记下、不写 PLC（中枢回调在工位线程上，不许写 PLC），写都在自己线程上做
 #include "AsmTriggerHub.h"
-#include "IBvWordIo.h"
+#include "IWordIo.h"
 #include <QMutex>
 #include <atomic>
 #include <thread>
@@ -14,7 +14,7 @@ namespace quartz::assembly {
 class AsmPlcPoller {
 public:
     // 20261010 ZJH pHub / pIo 借用（组合根保证活得比轮询器久）；20261011 ZJH Q4-T4 nStageAxes 实轴根数（4 = 四轴 UVW，回复多写第 4 根 B+50..51）
-    AsmPlcPoller(AsmTriggerHub* pHub, align::IBvWordIo* pIo, int nBase, int nPollMs, int nStageAxes = 3);
+    AsmPlcPoller(AsmTriggerHub* pHub, vision::IWordIo* pIo, int nBase, int nPollMs, int nStageAxes = 3);
     ~AsmPlcPoller();  // 20261031 ZJH 析构时停轮询线程并等它退出，再摘掉中枢监听
     AsmPlcPoller(const AsmPlcPoller&) = delete;  // 20261031 ZJH 禁止拷贝：持有线程与中枢登记号
     AsmPlcPoller& operator=(const AsmPlcPoller&) = delete;  // 20261031 ZJH 禁止拷贝赋值
@@ -35,7 +35,7 @@ private:
     void writeCompletion(const AsmCompletion& c);   // 20261010 ZJH 按中枢的完成写回（状态 2 / 3 / 4）
 
     AsmTriggerHub*      m_pHub;              // 中枢（借用）
-    align::IBvWordIo*   m_pIo;               // 字读写（借用）
+    vision::IWordIo*   m_pIo;               // 字读写（借用）
     int                 m_nBase;             // 基址
     int                 m_nPollMs;           // 轮询周期
     int                 m_nStageAxes;        // 20261011 ZJH Q4-T4 实轴根数（3 / 4）

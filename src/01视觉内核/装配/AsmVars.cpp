@@ -1,4 +1,4 @@
-// 20261010 ZJH Q1-3 引擎变量：按工位 × 品种落盘（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §3.2）
+// 20261010 ZJH Q1-3 引擎变量：按工位 × 品种落盘（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §3.2）；20261102 ZJH 第 2 刀起按工位 × 配方
 #include "AsmVars.h"
 #include <QCoreApplication>   // QCoreApplication::translate：报错 / 告警文字过翻译
 #include <QDir>               // 建目录
@@ -644,27 +644,72 @@ QString asmSafeDirName(const QString& strName) {
     return str;                                      // 20261011 ZJH 交回
 }
 
-AsmVarsStore::AsmVarsStore(const QString& strDir) : m_strDir(strDir) {}  // 20261031 ZJH strDir 引擎变量所在目录
+// 20261102 ZJH 第 2 刀 P2（U1）：一个实例管一个文件；strOwner = 这份是谁的（配方的资产前缀）
+AsmVarsStore::AsmVarsStore(const QString& strFile, const QString& strOwner) : m_strFile(strFile), m_strOwner(strOwner) {}
 
-// 20261031 ZJH 这个品种在本目录下的文件路径
-QString AsmVarsStore::fileOf(const QString& strProduct) const {
-    return fileFor(m_strDir, strProduct);   // 20261012 ZJH Q8 同一套命名（静态函数也给组合根用）
-}
-
-// 20261031 ZJH 某目录下某品种的引擎变量文件路径：品种名里的非法字符换下划线
-QString AsmVarsStore::fileFor(const QString& strDir, const QString& strProduct) {
+// 20261102 ZJH 旧的按品种存的文件：品种名里的非法字符换下划线（与原来 AsmVarsStore::fileFor 逐字相同，迁移按它找）
+QString asmLegacyProductVarsFile(const QString& strDataDir, const QString& strProduct) {
     QString strName = strProduct.trimmed();   // 20261010 ZJH 品种名
     // 20261010 ZJH Windows 文件名非法字符换下划线（品种名是现场填的，可能带 / : 之类）
     for (QChar& c : strName) {
         if (QStringLiteral("\\/:*?\"<>|").contains(c)) c = QLatin1Char('_');     // 20261031 ZJH 是非法字符就换下划线
     }
     if (strName.isEmpty()) strName = QStringLiteral("_");   // 20261010 ZJH 空名兜底
-    return strDir + QLatin1Char('/') + strName + QStringLiteral(".vars.json");   // 20261010 ZJH 一品种一文件
+    return strDataDir + QLatin1Char('/') + strName + QStringLiteral(".vars.json");   // 20261010 ZJH 一品种一文件
 }
 
-// 20261031 ZJH 读入某品种的引擎变量：读坏按空起并另存坏文件，告警经 pWarn 交回，总是返回真
-bool AsmVarsStore::load(const QString& strProduct, QString* pWarn) {
-    const QString strFile = fileOf(strProduct);   // 20261010 ZJH 这个品种的文件
+// 20261102 ZJH 第 2 刀 P2（D1）：某工位在某份配方下的引擎变量文件
+QString asmRecipeVarsFile(const QString& strRecipesRoot, const QString& strAssetPrefix, const QString& strStation) {
+    const QString strPrefix = strAssetPrefix.trimmed().isEmpty() ? QStringLiteral("assets") : strAssetPrefix.trimmed();   // 20261102 ZJH 空按 assets（同 assetPrefixOf 的退路）
+    // 20261102 ZJH <配方根>/<资产前缀>/assembly/<工位安全名>/vars.json：工位名同标定目录一样换全角（「装配.」与「装配」不撞）
+    return strRecipesRoot + QLatin1Char('/') + strPrefix + QStringLiteral("/assembly/") + asmSafeDirName(strStation) + QStringLiteral("/vars.json");
+}
+
+// 20261102 ZJH 第 2 刀 P2：旧的当前品种那份复制到新位置（只在新位置还没有文件时；复制不移动）
+bool asmMigrateLegacyVars(const QString& strFile, const QString& strDataDir, const QString& strLegacyProduct, QString* pNote) {
+    if (QFileInfo::exists(strFile)) return false;   // 20261102 ZJH 新位置已经有了（迁过 / 设过）：不动
+    const QString strLegacy = asmLegacyProductVarsFile(strDataDir, strLegacyProduct);   // 20261102 ZJH 旧的当前品种那份
+    if (!QFileInfo::exists(strLegacy)) return false;   // 20261102 ZJH 没有旧数据：新配方从空起
+    const QString strNewDir = QFileInfo(strFile).absolutePath();   // 20261102 ZJH 新文件所在目录
+    if (!QDir().mkpath(strNewDir)) {   // 20261102 ZJH 新目录建不出来
+        // 20261102 ZJH 说清原因：这次按空起（旧文件原样在，下次再迁）
+        if (pNote) *pNote = QCoreApplication::translate("AsmVars", "引擎变量没从旧的品种文件「%1」迁过来：建不了目录「%2」，这次按空变量起").arg(strLegacy, strNewDir);
+        return false;   // 20261102 ZJH 没迁
+    }
+    if (!QFile::copy(strLegacy, strFile)) {   // 20261102 ZJH 复制失败（占用、权限）
+        if (pNote) *pNote = QCoreApplication::translate("AsmVars", "引擎变量没从旧的品种文件「%1」迁过来：复制到「%2」失败，这次按空变量起").arg(strLegacy, strFile);   // 20261102 ZJH 说清原因
+        return false;   // 20261102 ZJH 没迁
+    }
+    QFile fNew(strFile);   // 20261102 ZJH 复制出来的那份
+    fNew.setPermissions(fNew.permissions() | QFileDevice::WriteOwner);   // 20261102 ZJH 旧文件若是只读，复制出来也只读：放开写（下一轮要落盘）
+    QStringList lstOthers;   // 20261102 ZJH 旧目录里别的品种文件（没迁）
+    const QString strLegacyName = QFileInfo(strLegacy).fileName();   // 20261102 ZJH 迁走的那个文件名
+    for (const QFileInfo& fi : QDir(strDataDir).entryInfoList({QStringLiteral("*.vars.json")}, QDir::Files)) {   // 20261102 ZJH 逐个旧品种文件
+        if (fi.fileName() != strLegacyName) lstOthers << fi.fileName();   // 20261102 ZJH 不是迁走的那个：记下
+    }
+    // 20261102 ZJH 一句话：从哪迁来；别的品种文件留在原处（品种已并进配方，要用就新建配方、把那份拷进它的资产目录）
+    QString strNote = QCoreApplication::translate("AsmVars", "品种已并进配方：引擎变量（基准、补偿、EWMA、拾取示教）从旧的品种文件「%1」复制到这份配方的「%2」").arg(strLegacy, strFile);
+    // 20261102 ZJH 还有别的品种文件：点名（没迁）
+    if (!lstOthers.isEmpty()) strNote += QCoreApplication::translate("AsmVars", "；旧目录里还有 %1 没迁（品种不再切换，要用就新建一份配方再拷进去）").arg(lstOthers.join(QCoreApplication::translate("AsmVars", "、")));   // 20261102 ZJH 分隔符也过翻译
+    if (pNote) *pNote = strNote;   // 20261102 ZJH 交回
+    return true;                   // 20261102 ZJH 迁了
+}
+
+// 20261102 ZJH 第 2 刀 P3（D2）：照抄当前时新配方那一份——设定照抄、学到的与每一拍的清掉
+AsmVarsData asmForkedVars(const AsmVarsData& src) {
+    AsmVarsData d;                               // 20261102 ZJH 从空起（每一拍的状态、EWMA 都是缺省）
+    d.mapRefs = src.mapRefs;                     // 20261102 ZJH 基准：照抄（新尺寸要对准的位置多半相同，不同就在检查器里改）
+    d.vecOffsetGroups = src.vecOffsetGroups;     // 20261102 ZJH 补偿表：照抄（机构的事）
+    d.baseOffset = src.baseOffset;               // 20261102 ZJH 基础补偿：照抄
+    d.targetOffset = src.targetOffset;           // 20261102 ZJH 目标补偿：照抄
+    d.pick.vecSlots = src.pick.vecSlots;         // 20261102 ZJH 拾取示教槽：照抄（记下的抓取位、最近一次拾取不抄）
+    d.extra = src.extra;                         // 20261102 ZJH 不认识的键：原样带着（往返不丢）
+    return d;                                    // 20261102 ZJH 交回
+}
+
+// 20261031 ZJH 读入引擎变量：读坏按空起并另存坏文件，告警经 pWarn 交回，总是返回真
+bool AsmVarsStore::load(QString* pWarn) {
+    const QString strFile = m_strFile;   // 20261102 ZJH 这份的文件
     AsmVarsData d;                                // 20261010 ZJH 读到的（缺省 = 空）
     QString strWarn;                              // 20261010 ZJH 告警
     QJsonObject o;                                // 20261010 ZJH 文件内容
@@ -687,19 +732,12 @@ bool AsmVarsStore::load(const QString& strProduct, QString* pWarn) {
         asmKeepBadFile(strFile);   // 20261010 ZJH 留证据
     }
     {
-        QMutexLocker lock(&m_mutex);   // 20261010 ZJH 换品种与数据在一把锁里
-        m_strProduct = strProduct;     // 20261010 ZJH 当前品种
+        QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁里换数据
         m_data = d;                    // 20261010 ZJH 数据
     }
     m_nRevision.fetch_add(1);     // 20261010 ZJH 界面要刷新
     if (pWarn) *pWarn = strWarn;  // 20261010 ZJH 交回告警（空 = 一切正常）
     return true;                  // 20261010 ZJH 工位照常能用
-}
-
-// 20261031 ZJH 当前品种
-QString AsmVarsStore::product() const {
-    QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
-    return m_strProduct;           // 20261010 ZJH 当前品种
 }
 
 // 20261031 ZJH 引擎变量的拷贝
@@ -722,35 +760,28 @@ void AsmVarsStore::update(const std::function<void(AsmVarsData&)>& fn) {
     m_nRevision.fetch_add(1);   // 20261010 ZJH 改动计数
 }
 
-// 20261031 ZJH 只在当前品种还是 strProduct 时改，品种刚换了就不改并返回假
-bool AsmVarsStore::updateForProduct(const QString& strProduct, const std::function<void(AsmVarsData&)>& fn) {
+// 20261102 ZJH 第 2 刀 P2：只在界面看的就是这份（strOwner 一致）时改；换过配方（运行时换了新的一个）就不改并返回假
+bool AsmVarsStore::updateForOwner(const QString& strOwner, const std::function<void(AsmVarsData&)>& fn) {
+    if (strOwner != m_strOwner) return false;   // 20261102 ZJH 不是这份：不改（owner 构造后不变，不用进锁核）
     {
-        QMutexLocker lock(&m_mutex);                  // 20261012 ZJH 品种与数据在同一把锁里核
-        if (m_strProduct != strProduct) return false;  // 20261012 ZJH 品种刚换了：不改
-        if (fn) fn(m_data);                           // 20261012 ZJH 调用方的改动
+        QMutexLocker lock(&m_mutex);   // 20261012 ZJH 锁里改
+        if (fn) fn(m_data);            // 20261012 ZJH 调用方的改动
     }
     m_nRevision.fetch_add(1);   // 20261012 ZJH 改动计数
     return true;                // 20261012 ZJH 改了
 }
 
-// 20261031 ZJH 落盘：锁里拷一份，锁外序列化并原子写当前品种的文件
+// 20261031 ZJH 落盘：锁里拷一份，锁外序列化并原子写这份的文件
 bool AsmVarsStore::save(QString* pErr) {
     QMutexLocker saveLock(&m_saveMutex);   // 20261012 ZJH Q7 评审 B-Q1：落盘一个一个来——界面线程的立即落盘与工位线程的一轮收尾撞上时，后拷的后写
-    QString strProduct;   // 20261010 ZJH 当前品种（锁里取）
     AsmVarsData d;        // 20261010 ZJH 数据（锁里拷）
     {
         QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁只罩拷贝，写盘在锁外（界面读快照不被 I/O 卡住）
-        strProduct = m_strProduct;     // 20261031 ZJH 当前品种
         d = m_data;                    // 20261031 ZJH 拷贝数据
     }
     QJsonObject o;   // 20261010 ZJH 序列化结果
     if (!d.toJson(&o, pErr)) return false;   // 20261010 ZJH 有非有限数：拒，文件不动
-    return asmWriteJsonAtomic(fileOf(strProduct), o, pErr);   // 20261010 ZJH 写这个品种的文件
-}
-
-// 20261031 ZJH 当前品种的文件路径
-QString AsmVarsStore::filePath() const {
-    return fileOf(product());   // 20261010 ZJH 当前品种的文件
+    return asmWriteJsonAtomic(m_strFile, o, pErr);   // 20261010 ZJH 写这份的文件
 }
 
 }   // namespace quartz::assembly

@@ -30,7 +30,7 @@ bool stopped(const std::atomic_bool* pStop) {
 }   // namespace
 
 // 20261031 ZJH 构造：借用字读写，留一份设置，轴数传 4 才是四轴、其余一律按 3
-AsmCyclicMotion::AsmCyclicMotion(align::IBvWordIo* pIo, const AsmCyclicDef& def, int nAxes, int nPollMs)
+AsmCyclicMotion::AsmCyclicMotion(vision::IWordIo* pIo, const AsmCyclicDef& def, int nAxes, int nPollMs)
     : m_pIo(pIo), m_def(def), m_nAxes(nAxes == 4 ? 4 : 3), m_nPollMs(nPollMs < 1 ? 1 : nPollMs) {}   // 20261014 ZJH 只认 3 / 4 根；周期至少 1 ms
 
 // 20261031 ZJH 驱动自述：周期交换，停不停得住看最近一次置停止位成没成
@@ -73,7 +73,7 @@ bool AsmCyclicMotion::readIn(InBlock* pOut, QString* pErr) {
     }
     const int nWords = cyclicmap::inWords(m_nAxes);   // 20261014 ZJH 输入块字数
     QVector<quint16> vec;                             // 20261014 ZJH 读到的字
-    align::BvIoError eErr = align::BvIoError::None;   // 20261014 ZJH 失败分类（这里只要原文）
+    vision::WordIoError eErr = vision::WordIoError::None;   // 20261014 ZJH 失败分类（这里只要原文）
     QString strMsg;                                   // 20261014 ZJH 通道原文
     // 20261014 ZJH 一次读完：状态、回显、位置要是同一拍的（分两次读时执行机构可能在中间刷新）
     if (!m_pIo->readWords(m_def.nInBase, nWords, &vec, &eErr, &strMsg) || vec.size() < nWords) {
@@ -106,7 +106,7 @@ bool AsmCyclicMotion::readIn(InBlock* pOut, QString* pErr) {
 // 20261031 ZJH 读输出块头两个字：控制字与序号
 bool AsmCyclicMotion::readOutHead(quint16* pCtrl, quint16* pSeq, QString* pErr) {
     QVector<quint16> vec;                             // 20261014 ZJH 读到的两个字
-    align::BvIoError eErr = align::BvIoError::None;   // 20261014 ZJH 失败分类
+    vision::WordIoError eErr = vision::WordIoError::None;   // 20261014 ZJH 失败分类
     QString strMsg;                                   // 20261014 ZJH 通道原文
     // 20261031 ZJH 一次读两个字，读失败或字数不够都算失败
     if (!m_pIo->readWords(m_def.nOutBase + cyclicmap::kCtrl, 2, &vec, &eErr, &strMsg) || vec.size() < 2) {
@@ -124,7 +124,7 @@ bool AsmCyclicMotion::readOutHead(quint16* pCtrl, quint16* pSeq, QString* pErr) 
 
 // 20261031 ZJH 置停止位：只写控制字，结果记进「m_bHaltFailed」
 bool AsmCyclicMotion::writeHalt(QString* pErr) {
-    align::BvIoError eErr = align::BvIoError::None;   // 20261014 ZJH 失败分类
+    vision::WordIoError eErr = vision::WordIoError::None;   // 20261014 ZJH 失败分类
     QString strMsg;                                   // 20261014 ZJH 通道原文
     const bool bOk = m_pIo && m_pIo->writeWords(m_def.nOutBase + cyclicmap::kCtrl, QVector<quint16>{cyclicmap::kCtrlHalt}, &eErr, &strMsg);   // 20261014 ZJH 置停止位
     m_bHaltFailed.store(!bOk);                        // 20261014 ZJH 记下结果（驱动自述跟着它）
@@ -145,7 +145,7 @@ bool AsmCyclicMotion::primeHalt(QString* pErr) {
         if (pErr) *pErr = QCoreApplication::translate("AsmCyclicMotion", "周期交换没有接通信通道");
         return false;  // 20261031 ZJH 预置不了
     }
-    align::BvIoError eErr = align::BvIoError::None;   // 20261014 ZJH 失败分类
+    vision::WordIoError eErr = vision::WordIoError::None;   // 20261014 ZJH 失败分类
     QString strMsg;                                   // 20261014 ZJH 通道原文
     // 20261014 ZJH {控制字 = 停止, 序号 = 0}：序号 0 永远不算指令，停止位等下一笔下发时清
     if (m_pIo->writeWords(m_def.nOutBase + cyclicmap::kCtrl, QVector<quint16>{cyclicmap::kCtrlHalt, 0}, &eErr, &strMsg)) return true;
@@ -223,7 +223,7 @@ bool AsmCyclicMotion::moveAxes(const align::AxisVec& target, int nTimeoutMs, con
         }
         return false;  // 20261031 ZJH 一个字都没写
     }
-    align::BvIoError eErr = align::BvIoError::None;   // 20261014 ZJH 失败分类
+    vision::WordIoError eErr = vision::WordIoError::None;   // 20261014 ZJH 失败分类
     QString strMsg;                                   // 20261014 ZJH 通道原文
     // 20261014 ZJH ① 一笔写 O+1 起：序号 = 此刻的回显（没有新指令；悬着的上一笔随之作废）、全部目标。控制字不碰（评审 A-I1）
     vecTail[0] = in.nEcho;

@@ -4,7 +4,7 @@
 // 控制块的命令投回界面线程交给产线运行时；运行时的状态推给控制块；运行时的自发错误（不是 PLC / 界面下的命令引起的）报给 PLC。
 // **配置在本机、不随配方走**（照 MERLIC：通讯插件在 RTE Setup 里配，不在 MVApp 里）——它要在停线时、换型过程中一直在线，
 // PLC 才能下「启动」「换型」；方案里的通道停线时随装配器一起停（SolutionAssembler::stopAll 最后停通道池），接不了这个活
-#include "AlignAssembler.h"     // 20261015 ZJH BvChannelWordIo（04 通道 → 01 字读写）
+#include "ChannelWordIo.h"      // 20261102 ZJH 决定 U2 删 BV：ChannelWordIo（04 通道 → 01 字读写；原 AlignAssembler.h 里的 BvChannelWordIo）
 #include "CommConfig.h"         // 20261015 ZJH 通道配置（与方案 comm 段同一个格式）
 #include "CommPool.h"           // 20261015 ZJH 通道池
 #include "LineControlBlock.h"   // 20261015 ZJH 产线控制块
@@ -89,7 +89,7 @@ signals:
 private:
     QPointer<vision::LineRuntime>              m_pRuntime;    // 20261015 ZJH 产线运行时（借用）
     std::unique_ptr<comm::CommPool>            m_pPool;       // 20261015 ZJH 自己的通道池（只有一条）——先建后拆
-    std::unique_ptr<BvChannelWordIo>           m_pIo;         // 20261015 ZJH 字读写适配器（借通道池的通道）
+    std::unique_ptr<ChannelWordIo>             m_pIo;         // 20261015 ZJH 字读写适配器（借通道池的通道）
     std::unique_ptr<vision::LineControlBlock>  m_pBlock;      // 20261015 ZJH 控制块（借适配器）——最后建、最先拆
     std::function<qint32()>                    m_fnRecipeNo;  // 20261015 ZJH 当前配方号
     std::function<qint32()>                    m_fnRecipeCount;   // 20261015 ZJH Q13b：配方数

@@ -58,10 +58,6 @@ public:
     bool mergeWith(const QUndoCommand* pOther) override;      // 20261025 ZJH 同键、1 s 内
     const QByteArray& before() const { return m_baBefore; }   // 20261025 ZJH 用例看
     const QByteArray& after() const { return m_baAfter; }     // 20261031 ZJH 改后那份，用例看
-    // 20261025 ZJH P2-b4c：改后换成新的一份（推迟写回的后半截并进这一步；会话的 amendTop 才调）、改后带不带工作区页签（换的时候按同一种取法）
-    void amendAfter(QByteArray baAfter) { m_baAfter = std::move(baAfter); }
-    bool withTabs() const { return m_bTabs; }                 // 20261031 ZJH 两份快照是否带工作区页签
-    void setWithTabs(bool bTabs) { m_bTabs = bTabs; }         // 20261031 ZJH 推进栈时标明两份快照带不带工作区页签
 private:
     UndoSession& m_session;   // 20261025 ZJH 套一步经它（它认得方案与宿主钩子）
     QByteArray m_baBefore;    // 20261025 ZJH 改前
@@ -71,7 +67,6 @@ private:
     int m_nGen = 0;           // 20261025 ZJH P2-b3：推进来时会话的合并代号（中间撤 / 重做过就不合）
     QVector<FileSnap> m_vecFiles;   // 20261025 ZJH P2-b2：一起改了的盘上文件（撤销写回改前、重做写回改后）
     bool m_bFirst = true;     // 20261025 ZJH 第一次 redo（推进栈那一下）
-    bool m_bTabs = false;     // 20261025 ZJH P2-b4c：两份快照带工作区页签（recordStep 那种）
 };
 
 // 20261025 ZJH P2-b2 反向命令：快照盖不住的动作（改工位名要把盘上整套搬回、切配方要切回去）。推进栈时动作已经做了（第一次 redo 不动）；
@@ -137,9 +132,6 @@ public:
     // 20261025 ZJH P2-b4a 评审 4：bTagStation 真 = 认推的那一刻编辑器的工位（就地框选 / 训练 / 掩模是工位上的：撤之前先切回去）
     bool recordStep(const QString& strText, const QByteArray& baBefore, const QVector<FileSnap>& vecFiles = {}, bool bTagStation = false);
     QByteArray stepSnapshot() const;   // 20261025 ZJH 评审 6：方案此刻的紧凑 JSON（带工作区页签：结构步与切配方的对齐用；核对「认得的方案」照旧用 currentSnapshot）
-    // 20261025 ZJH P2-b4c：一步的后半截来晚了（BV 模板改动等对位指令结束才写回品种模板）——栈顶还是那一步（下标 nIndex、之后没有重做尾巴、
-    // 清栈次数还是 nClearGen、是快照步）就把它的改后换成此刻、认下来，交回真；不是（之后又登记过 / 撤过 / 清过）交回假，宿主另登记一步
-    bool amendTop(int nIndex, int nClearGen);
     // 20261025 ZJH P2-b2 反向命令（改工位名、切配方）：动作已经做完了，压一条；不认工位
     // 20261025 ZJH P2-b3：strMergeKey 非空——与栈顶同键、1 s 内的那条合成一条（撤销用前一条的、重做用后一条的：连着拖曝光只算一步）
     bool recordAction(const QString& strText, ActionCommand::ActionFn fnUndo, ActionCommand::ActionFn fnRedo, const QString& strMergeKey = QString());

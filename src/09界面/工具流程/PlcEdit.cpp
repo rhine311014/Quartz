@@ -96,7 +96,7 @@ QString plcOrderText(const QString& strOrder) {
     return QCoreApplication::translate("quartz::ui::PlcEdit", "不认识的字序：%1").arg(strOrder);                            // 20261101 ZJH 手改坏的：照写原文
 }
 
-// 20261101 ZJH 能选的协议：CommConfig 支持、能读写寄存器、主站能主动去连的。pcLinkBv（BV 导入专用口径）、ascii / text（只收发文本）不列
+// 20261102 ZJH 能选的协议：CommConfig 支持、能读写寄存器、主站能主动去连的。ascii / text（只收发文本）不列
 QVector<PlcProtocolInfo> plcProtocols() {
     QVector<PlcProtocolInfo> vec;   // 20261101 ZJH 交回
     // 20261101 ZJH Modbus TCP：标准端口 502，有单元号

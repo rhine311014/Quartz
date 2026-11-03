@@ -482,10 +482,9 @@ bool LineRuntime::runStartHooks(const LineCaller& caller, LineCommand eCmd, cons
             // 接着就起，这里装完停着
             if (m_bOwed) {
                 const LineCaller owed = m_owedCaller;   // 20261015 ZJH 取出再清（reassemble 成功也会清）
-                const bool bAlign = m_bOwedAlign;       // 20261031 ZJH 要不要起对位
                 m_bOwed = false;                        // 20261031 ZJH 先清欠装标记
                 m_bOwedAuto = false;                    // 20261031 ZJH 自动补的标记一并清
-                bHookOk = reassemble(owed, ReassemblePolicy::Stay, bAlign, &strHookErr);  // 20261031 ZJH 按方案装上、停着（接着就起）
+                bHookOk = reassemble(owed, ReassemblePolicy::Stay, &strHookErr);  // 20261031 ZJH 按方案装上、停着（接着就起）
             }
             if (bHookOk && m_steps.fnBeforeStart) bHookOk = m_steps.fnBeforeStart(&strHookErr);  // 20261031 ZJH 编辑器欠的重装等额外钩子
         }
@@ -517,7 +516,7 @@ void LineRuntime::doStart(const LineCaller& caller, const LineArgs& args, const 
     QString strErr;                     // 20261015 ZJH 起不来的原因
     {
         BusyScope scope(this, tr("启动中"));  // 20261031 ZJH 起的过程中算忙（出作用域自动清）
-        bOk = m_steps.fnStart ? m_steps.fnStart(true, &strErr) : false;   // 20261015 ZJH 没注入当失败
+        bOk = m_steps.fnStart ? m_steps.fnStart(&strErr) : false;   // 20261015 ZJH 没注入当失败
         if (!m_steps.fnStart) strErr = tr("启动能力没接上");                     // 20261031 ZJH 没注入启动步骤：写明原因
     }
     if (!bOk) {  // 20261031 ZJH 起不来
@@ -1018,7 +1017,7 @@ bool LineRuntime::boot(bool bAutoStart, QString* pErr) {
     }
     {
         BusyScope scope(this, tr("启动中"));  // 20261031 ZJH 起的过程中算忙（出作用域自动清）
-        bOk = m_steps.fnStart ? m_steps.fnStart(true, &strErr) : false;   // 20261015 ZJH 自动运行
+        bOk = m_steps.fnStart ? m_steps.fnStart(&strErr) : false;   // 20261015 ZJH 自动运行
         if (!m_steps.fnStart) strErr = tr("启动能力没接上");                     // 20261031 ZJH 没注入启动步骤：写明原因
     }
     if (!bOk) {  // 20261031 ZJH 起不来
@@ -1034,7 +1033,7 @@ bool LineRuntime::boot(bool bAutoStart, QString* pErr) {
 }
 
 // 20261031 ZJH 按方案当前内容重装产线，按策略决定装完起不起，出错进出错态
-bool LineRuntime::reassemble(const LineCaller& caller, ReassemblePolicy ePolicy, bool bStartAlign, QString* pErr) {
+bool LineRuntime::reassemble(const LineCaller& caller, ReassemblePolicy ePolicy, QString* pErr) {
     // 20261015 ZJH 退出之后、或另一个生命周期动作进行中：不重装（嵌套事件循环里排进来的那种也拒）
     if (m_bShutdown || busy()) {
         if (pErr) *pErr = m_bShutdown ? tr("程序正在退出") : tr("忙：%1").arg(busyWhat());  // 20261031 ZJH 拒因：退出中或忙
@@ -1058,7 +1057,7 @@ bool LineRuntime::reassemble(const LineCaller& caller, ReassemblePolicy ePolicy,
     // 进调机态要先接管，但模态框里被闲置登出交还了（向导关掉后照样调重装）这类路径还能把 PLC 正控制的线停掉、拉起来。
     // 改动已在方案里：记成欠装（只在启动前补，不自己补——那就又绕过了 PLC），复位或下一次启动时按它装配
     if ((effCaller.eSource == LineSource::Ui || effCaller.eSource == LineSource::Reassemble) && !uiMayControl(nullptr)) {
-        owe(effCaller, ePolicy, bStartAlign, false);  // 20261031 ZJH 记成欠装，不自动补
+        owe(effCaller, ePolicy, false);  // 20261031 ZJH 记成欠装，不自动补
         // 20261018 ZJH 日志写明此刻的控制方（PLC / IO / PLC + IO）
         QZ_LOGW("产线", QStringLiteral("产线受 %1 控制、界面没接管：重装不做，记成欠装（复位或下一次启动时按方案装配）").arg(remoteSourcesOf(m_nRemoteMask, false)));  // 20261019 ZJH 日志取原文
         // 20261018 ZJH Q13e-T1：控制方按此刻的来源写
@@ -1070,7 +1069,7 @@ bool LineRuntime::reassemble(const LineCaller& caller, ReassemblePolicy ePolicy,
         // 20261029 ZJH 审核 A2-5：「装完就起」（Run）降成「保持原运行态」再记——设备页 / BV 导入拿装配器 started() 判「在跑」，单次运行里它为真，
         // 原样留着 Run 的话这一单做完补装时会直接起连续运行（没人按启动）。保持原运行态在补做那一刻按当时的运行态重判（见头文件 reassembleWhenIdle）
         const ReassemblePolicy eOwedPolicy = ePolicy == ReassemblePolicy::Run ? ReassemblePolicy::KeepState : ePolicy;   // 20261029 ZJH 只降 Run，停着 / 保持原样
-        owe(effCaller, eOwedPolicy, bStartAlign, true);   // 20261015 ZJH 记下欠装（调用者、起不起策略、要不要对位、做完自动补）
+        owe(effCaller, eOwedPolicy, true);   // 20261015 ZJH 记下欠装（调用者、起不起策略、做完自动补）
         QZ_LOGI("产线", QStringLiteral("单次运行中：重装（%1）记下，这一单做完补做").arg(lineActorOf(effCaller)));   // 20261015 ZJH 记日志
         return true;   // 20261015 ZJH 收下（推迟做）算成功
     }
@@ -1109,7 +1108,7 @@ bool LineRuntime::reassemble(const LineCaller& caller, ReassemblePolicy ePolicy,
     if (!applyIterParams(&strIterWhy)) emit warningRaised(tr("重装后迭代参数对不上新方案，已作废（照配方值跑）：%1").arg(strIterWhy));   // 20261015 ZJH 重设到新运行器上；不过就报警告、照起
     {
         BusyScope scope(this, tr("启动中"));  // 20261031 ZJH 起的过程中算忙（出作用域自动清）
-        bOk = m_steps.fnStart ? m_steps.fnStart(bStartAlign, &strErr) : false;   // 20261015 ZJH 起
+        bOk = m_steps.fnStart ? m_steps.fnStart(&strErr) : false;   // 20261015 ZJH 起
         if (!m_steps.fnStart) strErr = tr("启动能力没接上");                    // 20261031 ZJH 没注入启动步骤：写明原因
     }
     if (!bOk) {  // 20261031 ZJH 起不来
@@ -1124,30 +1123,29 @@ bool LineRuntime::reassemble(const LineCaller& caller, ReassemblePolicy ePolicy,
 }
 
 // 20261031 ZJH 不忙就当场重装，忙就记成欠装、忙完自动补
-bool LineRuntime::reassembleWhenIdle(const LineCaller& caller, ReassemblePolicy ePolicy, bool bStartAlign, QString* pErr) {
+bool LineRuntime::reassembleWhenIdle(const LineCaller& caller, ReassemblePolicy ePolicy, QString* pErr) {
     if (m_bShutdown) {                    // 20261031 ZJH 程序正在退出
         if (pErr) *pErr = tr("程序正在退出");   // 20261015 ZJH 退出之后不补
         return false;                     // 20261031 ZJH 不补
     }
-    if (!busy()) return reassemble(caller, ePolicy, bStartAlign, pErr);   // 20261015 ZJH 不忙：当场装
+    if (!busy()) return reassemble(caller, ePolicy, pErr);   // 20261015 ZJH 不忙：当场装
     // 20261015 ZJH 正忙：记下，忙完补做（原来按次数每 0.5 s 重试，忙得久了就放弃，方案与指纹已是新的、装配器里却还是旧流程）
     // 20261029 ZJH 审核 A6-1（同 A2-5 对单次运行那一支的处理）：「装完就起」（Run）降成「保持原运行态」再记——忙多半是停止在等 / 换型，
     // 20261029 ZJH 原样留着 Run 的话补做那一刻会把刚停下的线又起起来（没人按启动、推翻了那条停止）；保持原运行态在补做那一刻按当时的运行态重判
     const ReassemblePolicy eOwedPolicy = ePolicy == ReassemblePolicy::Run ? ReassemblePolicy::KeepState : ePolicy;   // 20261029 ZJH 只降 Run，停着 / 保持原样
-    owe(caller, eOwedPolicy, bStartAlign, true);   // 20261029 ZJH 记下欠装（忙完自动补）
+    owe(caller, eOwedPolicy, true);   // 20261029 ZJH 记下欠装（忙完自动补）
     // 20261031 ZJH 记日志：谁要的重装、此刻在忙什么
     QZ_LOGI("产线", QStringLiteral("重装（%1）：产线正忙（%2），记下，忙完补做").arg(lineActorOf(caller), busyWhat()));
     return true;  // 20261031 ZJH 收下（推迟做）算成功
 }
 
-// 20261031 ZJH 记一份欠装：调用者、策略、要不要对位、是否忙完自动补
-void LineRuntime::owe(const LineCaller& caller, ReassemblePolicy ePolicy, bool bStartAlign, bool bAuto) {
+// 20261031 ZJH 记一份欠装：调用者、策略、是否忙完自动补
+void LineRuntime::owe(const LineCaller& caller, ReassemblePolicy ePolicy, bool bAuto) {
     // 20261015 ZJH 欠着时再来一次只留一份（方案是同一份，装一次就够）；忙完自动补的那种优先（它的来源不受写入权限拦，补得出去）
     const bool bKeepAuto = m_bOwed && m_bOwedAuto && !bAuto;   // 20261015 ZJH 已欠着自动补的那份、这次是被拒的：留着那份
     if (!bKeepAuto) {                   // 20261031 ZJH 不保留旧的那份：用这次的
         m_owedCaller = caller;          // 20261015 ZJH 调用者（补做时审计、出错算在它头上）
         m_eOwedPolicy = ePolicy;        // 20261015 ZJH 策略
-        m_bOwedAlign = bStartAlign;     // 20261015 ZJH 对位起不起
     }
     m_bOwed = true;                          // 20261015 ZJH 欠着
     m_bOwedAuto = m_bOwedAuto || bAuto;      // 20261015 ZJH 有一份要忙完自动补，就自动补
@@ -1182,7 +1180,6 @@ void LineRuntime::maybeFlushOwed() {
         if (busy() || m_bSingle) return;                         // 20261015 ZJH 又忙了 / 单次运行中：下一次的 stateChanged 再排
         const LineCaller caller = m_owedCaller;                  // 20261015 ZJH 取出再清：失败也不再自动补（不然每次出错的 stateChanged 又排一遍，死循环）
         const ReassemblePolicy ePolicy = m_eOwedPolicy;          // 20261031 ZJH 策略
-        const bool bAlign = m_bOwedAlign;                        // 20261031 ZJH 要不要起对位
         m_bOwed = false;  // 20261031 ZJH 先清欠装标记
         m_bOwedAuto = false;  // 20261031 ZJH 自动补的标记一并清
         if (m_eState == LineState::Halted || m_bUnprepared) {   // 20261015 ZJH 停机 / 卸载态
@@ -1192,7 +1189,7 @@ void LineRuntime::maybeFlushOwed() {
         }
         QString strErr;   // 20261015 ZJH 补做失败的原因（已进出错态、报过警，这里只记日志）
         // 20261031 ZJH 补做重装：失败记错误日志，成功记一条完成
-        if (!reassemble(caller, ePolicy, bAlign, &strErr)) QZ_LOGE("产线", QStringLiteral("补做欠的重装（%1）失败：%2").arg(lineActorOf(caller), strErr));
+        if (!reassemble(caller, ePolicy, &strErr)) QZ_LOGE("产线", QStringLiteral("补做欠的重装（%1）失败：%2").arg(lineActorOf(caller), strErr));
         else QZ_LOGI("产线", QStringLiteral("补做欠的重装（%1）：完成").arg(lineActorOf(caller)));  // 20261031 ZJH 补做成功
     });
 }
@@ -1263,7 +1260,7 @@ void LineRuntime::attachRecipeManager(RecipeManager* pMgr) {
             QString strIterWhy;   // 20261015 ZJH 没用上的原因
             if (!pSelf->applyIterParams(&strIterWhy)) emit pSelf->warningRaised(tr("换型后迭代参数对不上新配方，已作废（照配方值跑）：%1").arg(strIterWhy));   // 20261015 ZJH 重设到新运行器上；不过就报警告、照起
             QString strErr;   // 20261015 ZJH 起不来的原因
-            const bool bOk = pSelf->m_steps.fnStart ? pSelf->m_steps.fnStart(true, &strErr) : false;  // 20261031 ZJH 没注入启动步骤时当失败
+            const bool bOk = pSelf->m_steps.fnStart ? pSelf->m_steps.fnStart(&strErr) : false;  // 20261031 ZJH 没注入启动步骤时当失败
             if (!bOk) {       // 20261031 ZJH 起不来
                 pSelf->m_strSwitchErr = strErr;  // 20261031 ZJH 记原因，换型结束时进出错用
                 if (pErr) *pErr = strErr;        // 20261031 ZJH 原因交给换型管理器

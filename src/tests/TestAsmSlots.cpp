@@ -542,7 +542,7 @@ TEST_CASE("Q2a-T9 图像级：全流程里阶段 1 卡槽只在拍对象（闭�
 
 TEST_CASE("Q2a-T10 只记录的卡槽进记录工位「<装配>·<位置>·记录」：同相机、软触发、图像源 → Mark（抄位置工位的定位参数）→ 拍照阶段 → 门 → 卡槽；位置工位不挂；再对齐时重抄定位参数；去掉最后一个只记录卡槽时记录工位删掉") {
     Solution sol = twoPointSolution();
-    sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("acceptScore"), 0.7);   // 20261011 ZJH 位置工位里调过的定位参数
+    sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("minScore"), 0.7);   // 20261011 ZJH 位置工位里调过的定位参数
     const QByteArray bObject1 = bytesOf(sol.station(QStringLiteral("装配1·对象1"))->toJson());
     AsmSlotChange chg;
     QString strErr;
@@ -558,14 +558,14 @@ TEST_CASE("Q2a-T10 只记录的卡槽进记录工位「<装配>·<位置>·记�
     CHECK(pRec->extra.value(QLatin1String(kRecordOwnerKey)).toString() == QStringLiteral("装配1"));
     CHECK(pRec->extra.value(QLatin1String(kRecordPositionKey)).toString() == QStringLiteral("对象1"));
     CHECK(namesOf(pRec->flow) == QStringList{QStringLiteral("图像源"), QStringLiteral("Mark"), slotnode::kShotPhase, slotnode::kGateIncoming, QStringLiteral("缺陷")});
-    CHECK(pRec->flow.node(QStringLiteral("Mark"))->strType == QStringLiteral("BvRoughLocate"));
-    CHECK(pRec->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("acceptScore")).toDouble() == doctest::Approx(0.7));
+    CHECK(pRec->flow.node(QStringLiteral("Mark"))->strType == QStringLiteral("ShapeMatch"));   // 20261102 ZJH 第 3 刀：抄的是形状匹配
+    CHECK(pRec->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.7));
     CHECK(pRec->flow.predecessors(QStringLiteral("缺陷")) == QStringList{slotnode::kGateIncoming});
     CHECK(bytesOf(sol.station(QStringLiteral("装配1·对象1"))->toJson()) == bObject1);   // 20261011 ZJH 位置工位一个字节不动
     // 20261011 ZJH 位置工位里重调了定位参数：再对齐（同一份卡槽表）时记录工位跟着抄
-    sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("acceptScore"), 0.5);
+    sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("minScore"), 0.5);
     REQUIRE(syncSlotStations(&sol, QStringLiteral("装配1"), [&] { AssemblyDef d; assemblyDefOf(*sol.station(QStringLiteral("装配1")), &d, nullptr); return d; }(), &chg, &strErr));
-    CHECK(sol.station(strRec)->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("acceptScore")).toDouble() == doctest::Approx(0.5));
+    CHECK(sol.station(strRec)->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.5));
     CHECK(chg.lstMounted.contains(strRec));
     // 20261011 ZJH 去掉最后一个只记录卡槽：记录工位删掉
     REQUIRE(applySlotTable(&sol, QStringLiteral("装配1"), {}, &chg, &strErr));
@@ -760,8 +760,8 @@ TEST_CASE("Q2a 评审 C1 拍照位置改名：卡槽跟着新名字，位置工�
 
 TEST_CASE("Q2a 评审 C1 两个位置互换名字：卡槽、记录工位（相机、定位参数、卡槽参数）各自跟着原来的位置工位，不串") {
     Solution sol = twoPointSolution();
-    sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("acceptScore"), 0.71);
-    sol.station(QStringLiteral("装配1·对象2"))->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("acceptScore"), 0.72);
+    sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("minScore"), 0.71);
+    sol.station(QStringLiteral("装配1·对象2"))->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("minScore"), 0.72);
     QString strErr;
     AsmSlotChange sc;
     REQUIRE(applySlotTable(&sol, QStringLiteral("装配1"),
@@ -790,13 +790,13 @@ TEST_CASE("Q2a 评审 C1 两个位置互换名字：卡槽、记录工位（相�
     const StationDef* pRecA = sol.station(QStringLiteral("装配1·对象2·记录"));
     REQUIRE(pRecA != nullptr);
     CHECK(pRecA->lstCameras == QStringList{QStringLiteral("相机1")});
-    CHECK(pRecA->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("acceptScore")).toDouble() == doctest::Approx(0.71));
+    CHECK(pRecA->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.71));
     REQUIRE(pRecA->flow.node(QStringLiteral("记一")) != nullptr);
     CHECK(pRecA->flow.node(QStringLiteral("记一"))->params.value(QStringLiteral("minArea")).toInt() == 11);
     const StationDef* pRecB = sol.station(QStringLiteral("装配1·对象1·记录"));
     REQUIRE(pRecB != nullptr);
     CHECK(pRecB->lstCameras == QStringList{QStringLiteral("相机2")});
-    CHECK(pRecB->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("acceptScore")).toDouble() == doctest::Approx(0.72));
+    CHECK(pRecB->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.72));
     REQUIRE(pRecB->flow.node(QStringLiteral("记二")) != nullptr);
     CHECK(pRecB->flow.node(QStringLiteral("记二"))->params.value(QStringLiteral("minArea")).toInt() == 22);
 }
@@ -865,8 +865,8 @@ TEST_CASE("Q2a-T10 装配前对齐（组合根 upgradeTrunks）：位置工位�
     rig.sol.clearDirty();
     asmAsm.upgradeTrunks(&rig.sol);
     CHECK_FALSE(rig.sol.isDirty());   // 20261011 ZJH 本来就对齐
-    rig.sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("acceptScore"), 0.42);
+    rig.sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("minScore"), 0.42);
     asmAsm.upgradeTrunks(&rig.sol);
     CHECK(rig.sol.isDirty());
-    CHECK(rig.sol.station(QStringLiteral("装配1·对象1·记录"))->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("acceptScore")).toDouble() == doctest::Approx(0.42));
+    CHECK(rig.sol.station(QStringLiteral("装配1·对象1·记录"))->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.42));
 }

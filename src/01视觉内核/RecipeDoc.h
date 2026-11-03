@@ -147,9 +147,12 @@ bool sameFlowTopology(const Solution& a, const Solution& b);
 // 20261024 ZJH P2-a5：pConnConflicts 同 composeSolution（配方里的连线与方案不同、以方案为准的逐条说明）
 // 20261103 ZJH 用户 11-03「位置修正整个删掉」：装成的方案里退役算子的节点（位置修正）摘掉、前后接上、方案置脏（RetiredTools.h）。
 // pRetired 非空 = 逐个节点的提醒交给调用方（报警一次 + 审计）；为空 = 并进 pWarn（只进日志）
+// 20261103 ZJH pUpgraded：老存法换算说明（BV 粗定位换形状匹配、pcLinkBv 换 pcLink、对位配置段拿掉；界面语言，要人动手，调用方挂报警台账）。
+// 给了就只进它、不进 pWarn；没给就照旧并进 pWarn（无头运行写日志）。pWarn 与它都没给 = 比对读：照换、置脏，不记审计
+// 20261103 ZJH 合并两刀：先换算、后摘退役节点——摘位置修正时要点名下游跟谁（baseProducerOf），老 BV 粗定位得先换成形状匹配才认得出是基准提供者
 bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
                       Solution* pOut, QString* pErr, QStringList* pWarn = nullptr, QStringList* pRecovered = nullptr,
-                      QStringList* pConnConflicts = nullptr, QStringList* pRetired = nullptr);
+                      QStringList* pConnConflicts = nullptr, QStringList* pRetired = nullptr, QStringList* pUpgraded = nullptr);
 
 // 20260922 ZJH **两种格式都认的存盘出口**，与 loadSolutionFile 严格对称。
 //

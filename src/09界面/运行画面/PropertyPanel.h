@@ -48,11 +48,6 @@ public:
     // 20260927 ZJH ②：编辑器注入「草稿里有没有这个名字」——面板在方案名空间里体检，引用了编辑器里改名 / 新拖、还没应用的名字时
     // 要说「还没应用」，不能只说「不在流程里」（画布上明明看得见它）。节点设置窗口不注入
     void setDraftNameProbe(std::function<bool(const QString& strStation, const QString& strName)> fn) { m_fnDraftHasName = std::move(fn); }
-    // 20261007 ZJH P2-5a 提交闸（宿主注入，可空）：一次提交写进方案之前问一声「这样改合法吗」，返回非空 = 不写，原因摆在提示条上、
-    // 编辑器退回旧值。BV 粗定位节点的模板级键靠它按插件同一套跨键规则（训练角上下限、精定位越界…）先拦——
-    // Solution::setParam 只做单键钳位，跨键不合法的值进了方案，工位那边的 applyParams 整份拒收、只在日志里说一句，界面看不出来
-    using CommitGuardFn = std::function<QString(const QString& strStation, const QString& strNode, const QString& strKey, const QVariant& value)>;
-    void setCommitGuard(CommitGuardFn fn) { m_fnCommitGuard = std::move(fn); }  // 20261031 ZJH 宿主注入提交闸，空函数 = 不拦
 
     // 20260922 ZJH **参数面板绝不该决定窗口有多宽**（用户 09-22：「退出按钮不见了」）。
     //
@@ -147,7 +142,6 @@ public:
 private:
     PendingForce                 m_pendingForce;            // 被拦下的那一次提交（点「仍然写入」时核对仍是同一工位 / 节点 / 键）
     std::function<bool(const QString&, const QString&)> m_fnDraftHasName;   // 20260927 ZJH ②：见 setDraftNameProbe
-    CommitGuardFn                m_fnCommitGuard;           // 20261007 ZJH P2-5a：见 setCommitGuard（空 = 不拦）
     // 20260914 ZJH M0（U-09）：提示条当前是哪一档，切主题时据此重新取色。只存"哪一档"不存颜色值——
     // 颜色是令牌的函数，存下来就会与令牌脱钩，正是这一条缺口原本的成因
     enum class HintKind { None, Rejected, Fixed };

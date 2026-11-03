@@ -5,8 +5,8 @@
 // 自己一条线程按周期读 B+0..3；Req 由 0 变非 0 → 回显（Ack = Req，随状态块一起写）→ 交给执行器（组合根投回界面线程给产线运行时）→
 // 完成后失败的进错误队列 → 等 PLC 把 Req 清 0 → Ack 清 0。状态块（B+10..29，Q13d 起 20 个字）有变化或心跳到点才写。
 // 状态机只由「读」推动：写失败从不改判（主站写超时不等于没送到，Q13a 评审 A-C1）——只把「上次写出去的」清掉，下一拍必定重写。
-// 只认 align::IBvWordIo（01 不含 04）；接通信通道的适配器与机器级配置在组合根（LineControlService）
-#include "IBvWordIo.h"   // 20261015 ZJH 字读写接口
+// 只认 IWordIo（01 不含 04）；接通信通道的适配器与机器级配置在组合根（LineControlService）
+#include "IWordIo.h"   // 20261015 ZJH 字读写接口
 #include "LineControlLayout.h"   // 20261015 ZJH Q13d-T5：结果区与迭代参数区
 #include "LineResults.h"         // 20261015 ZJH Q13d-T5：结果收件箱
 #include "LineTypes.h"   // 20261015 ZJH 命令、结果、错误码
@@ -75,7 +75,7 @@ public:
     using ExecuteFn = std::function<void(LineCommand eCmd, const LineArgs& args, DoneFn fnDone)>;
 
     // 20261015 ZJH pIo 借用（组合根保证比控制块活得久）；nPollMs 钳到 [5, 1000]，nHeartbeatMs 钳到 [100, 10000]
-    LineControlBlock(align::IBvWordIo* pIo, int nBase, int nPollMs, int nHeartbeatMs, ExecuteFn fnExecute);
+    LineControlBlock(IWordIo* pIo, int nBase, int nPollMs, int nHeartbeatMs, ExecuteFn fnExecute);
     ~LineControlBlock();   // 20261015 ZJH 停（同 stop）
     LineControlBlock(const LineControlBlock&) = delete;
     LineControlBlock& operator=(const LineControlBlock&) = delete;
@@ -138,7 +138,7 @@ private:
     void stepDequeue(int nReq);                          // 20261015 ZJH 结果出队一拍：取最旧的写进结果区；队空等到超时回 0x4409
     void finishDone(int nReq);                           // 20261015 ZJH 进「已完成」；PLC 已清 Req 就当拍收尾
 
-    align::IBvWordIo*  m_pIo;                 // 20261015 ZJH 字读写（借用）
+    IWordIo*  m_pIo;                 // 20261015 ZJH 字读写（借用）
     int                m_nBase;               // 20261015 ZJH 基址
     int                m_nPollMs;             // 20261015 ZJH 轮询周期
     int                m_nHeartbeatMs;        // 20261015 ZJH 心跳周期

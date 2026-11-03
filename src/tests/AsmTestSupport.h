@@ -1,6 +1,6 @@
 #pragma once
 // 20261010 ZJH Q1 装配用例的共用夹具（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md）。
-// 这一份先放「内存字读写」：装配的 PLC 运动输出与 PLC 命令字触发都只认 align::IBvWordIo，
+// 这一份先放「内存字读写」：装配的 PLC 运动输出与 PLC 命令字触发都只认 vision::IWordIo（20261102 ZJH 原 align::IBvWordIo，删 BV 时改名），
 // 用例用一块内存扮 PLC 的寄存器，写钩子扮 PLC 程序（收到请求就走、到了置到位……），不必起 TCP
 #include "AlignAngle.h"       // align::rotateDeg：世界模型里的旋转
 #include "AlignTypes.h"       // align::Vec2 / Axis3 / CalibInfo / AxisSign
@@ -12,7 +12,7 @@
 #include "AsmTrunk.h"         // 工步夹具：生成主干
 #include "Clock.h"            // 20261013 ZJH Q10a-T3 foundation::nowUs：场景端口给被戳 / 帧时刻
 #include "FlowEngine.h"       // 工步夹具：跑主干
-#include "IBvWordIo.h"
+#include "IWordIo.h"
 #include "IPositionPort.h"    // 场景端口实现的接口
 #include "PluginHost.h"       // 工步夹具：载入条件插件
 #include <doctest/doctest.h>  // 工步夹具里的 REQUIRE
@@ -36,33 +36,33 @@
 namespace quartz::test {
 
 // 20261010 ZJH 内存寄存器：线程安全；写之后同步调写钩子（钩子里可以再读写寄存器，扮 PLC 的即时反应）
-class AsmMemoryIo final : public quartz::align::IBvWordIo {
+class AsmMemoryIo final : public quartz::vision::IWordIo {
 public:
     using WriteHook = std::function<void(AsmMemoryIo& io, int nAddr, const QVector<quint16>& vecWords)>;
 
     explicit AsmMemoryIo(int nWords = 1024) : m_vec(nWords, 0) {}
 
-    bool readWords(int nAddr, int nCount, QVector<quint16>* pOut, quartz::align::BvIoError* pError, QString* pMsg) override {
+    bool readWords(int nAddr, int nCount, QVector<quint16>* pOut, quartz::vision::WordIoError* pError, QString* pMsg) override {
         QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
         ++m_nReads;
         // 20261010 ZJH 故障注入：读失败
         if (m_bFailRead || nAddr < 0 || nAddr + nCount > m_vec.size()) {
-            if (pError) *pError = quartz::align::BvIoError::LinkDown;
+            if (pError) *pError = quartz::vision::WordIoError::LinkDown;
             if (pMsg) *pMsg = QStringLiteral("内存寄存器读失败");
             return false;
         }
         if (pOut) *pOut = m_vec.mid(nAddr, nCount);   // 20261010 ZJH 拷出
-        if (pError) *pError = quartz::align::BvIoError::None;
+        if (pError) *pError = quartz::vision::WordIoError::None;
         return true;
     }
 
-    bool writeWords(int nAddr, const QVector<quint16>& vecWords, quartz::align::BvIoError* pError, QString* pMsg) override {
+    bool writeWords(int nAddr, const QVector<quint16>& vecWords, quartz::vision::WordIoError* pError, QString* pMsg) override {
         WriteHook hook;   // 20261010 ZJH 锁外调钩子（钩子会回头读写寄存器）
         {
             QMutexLocker lock(&m_mutex);
             ++m_nWrites;
             if (m_bFailWrite || nAddr < 0 || nAddr + vecWords.size() > m_vec.size()) {
-                if (pError) *pError = quartz::align::BvIoError::LinkDown;
+                if (pError) *pError = quartz::vision::WordIoError::LinkDown;
                 if (pMsg) *pMsg = QStringLiteral("内存寄存器写失败");
                 return false;
             }
@@ -71,12 +71,12 @@ public:
             hook = m_hook;
             // 20261015 ZJH Q13a 评审 A-C1：扮「帧送到了、应答超时」——已经写进寄存器，却报失败（主站写超时不等于没送到）
             if (m_bLandButFail) {
-                if (pError) *pError = quartz::align::BvIoError::Timeout;
+                if (pError) *pError = quartz::vision::WordIoError::Timeout;
                 if (pMsg) *pMsg = QStringLiteral("应答超时（帧其实已送到）");
                 return false;
             }
         }
-        if (pError) *pError = quartz::align::BvIoError::None;
+        if (pError) *pError = quartz::vision::WordIoError::None;
         if (hook) hook(*this, nAddr, vecWords);   // 20261010 ZJH 扮 PLC 的即时反应
         return true;
     }
@@ -240,8 +240,6 @@ public:
     // 20261013 ZJH Q10a-T3 这个位置工位的出帧时延（设了才给被戳时刻与帧时刻：同一拍里各位置同一刻被戳、帧时刻 = 被戳 + 时延；不设两样都是 0）
     void setLatencyUs(const QString& strStation, qint64 nUs) { QMutexLocker l(&m_mutex); m_mapLatencyUs.insert(strStation, nUs); }
 
-    bool isReady(const QString&, const std::atomic<bool>&, QString*) override { return true; }
-    bool setExposure(const quartz::align::PosExposure&, const std::atomic<bool>&, QString*) override { return true; }
     bool imageSize(const QString& strStation, int* pnW, int* pnH, const std::atomic<bool>&, QString* pErr) override {
         QMutexLocker l(&m_mutex);
         if (m_bSizeNeedsSnap && m_nSnaps == 0) {   // 20261012 ZJH Q8 评审 A-M3：还没拍过
@@ -253,7 +251,6 @@ public:
         if (pnH) *pnH = m_pScene->vecCam.at(static_cast<std::size_t>(b.nCam - 1)).nHeight;
         return true;
     }
-    bool hasProductTemplate(const QString&, const QString&, int, const std::atomic<bool>&, QString*) override { return true; }
     bool snapAndSearch(const QVector<quartz::align::PosRequest>& vecReq, QVector<quartz::align::PosResult>* pOut, const std::atomic<bool>& bStop,
                        int nTimeoutMs, QString* pErr) override {
         Q_UNUSED(nTimeoutMs);
@@ -277,8 +274,6 @@ public:
                 r.nTrigUs = nTrigUs;
                 r.nFrameTsUs = nTrigUs + m_mapLatencyUs.value(q.strStation);
             }
-            r.nImageWidth = m_pScene->vecCam.at(static_cast<std::size_t>(b.nCam - 1)).nWidth;
-            r.nImageHeight = m_pScene->vecCam.at(static_cast<std::size_t>(b.nCam - 1)).nHeight;
             // 20261011 ZJH Q2a-T9 定位成了、要核的卡槽里有判 NG 的：同真端口，这个位置按失败报并点名
             const QString strNg = m_mapSlotNg.value(q.strStation);
             if (r.bOk && !strNg.isEmpty() && q.lstVerdictNodes.contains(strNg)) {

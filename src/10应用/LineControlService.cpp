@@ -2,6 +2,7 @@
 #include "LineControlService.h"
 
 #include "SolutionInterface.h"   // 20261015 ZJH Q13d-T6：类型名（exposeTypeName / exposeTypeFromName）
+#include "LegacyComm.h"          // 20261102 ZJH 第 3 刀 P3（D2）：通道还写着基恩士上位链路 BV 口径（pcLinkBv）时换成普通上位链路
 
 #include "Logger.h"   // 20261015 ZJH QZ_LOGx
 #include "Paths.h"    // 20261015 ZJH 配置目录
@@ -80,10 +81,21 @@ bool parseLineControlConfig(const QJsonObject& o, LineControlConfig* pOut, QStri
     // 20261015 ZJH channel：与方案 comm 段的通道同一个格式，交给 CommConfig 校验（坏配置它会点名键）
     const QJsonValue vChannel = o.value(QStringLiteral("channel"));
     if (!vChannel.isObject()) return fail(pErr, QCoreApplication::translate("LineControlService", "产线控制配置：缺 channel（通道）"));  // 20261031 ZJH 启用了却没通道：坏配置
+    // 20261102 ZJH 第 3 刀 P3（D2）：基恩士上位链路的 BV 口径（pcLinkBv）随 BV 删了。方案里的通道装载时由 loadSolutionFile 换成 pcLink，
+    // 这份机器级配置不走那里——在这里当场换（不是 BV 口径的原样交回），不然 CommConfig 不认协议、整份拒、PLC 控制块起不来。
+    // 盘上的文件不改写（本函数只读配置，从不写它）：每次开机进一条告警（组合根写日志），点名没带过去的设置，说怎么改掉
+    QStringList lstLost;   // 20261102 ZJH 没带过去、且和普通上位链路不一样的设置（界面语言）
+    const QJsonObject channelObj = vision::legacyPcLinkBvChannelToPcLink(vChannel.toObject(), &lstLost);   // 20261102 ZJH 换过（或原样）的通道
+    if (channelObj != vChannel.toObject()) {   // 20261102 ZJH 换了 = 原来是 BV 口径
+        // 20261102 ZJH 没带过去的设置拼成一段（没有就空）
+        const QString strLost = lstLost.isEmpty() ? QString() : QStringLiteral("，没带过去的设置：") + lstLost.join(QStringLiteral("、"));   // i18n: skip（日志）
+        pOut->lstWarnings << QStringLiteral("channel 的协议 pcLinkBv（基恩士上位链路 BV 口径）已删，按普通上位链路 pcLink 读（十进制收发、结束符 CR、一帧最多 64 个字）%1；"   // i18n: skip（日志）
+                                            "配置文件没改写，把 channel.protocol.type 改成 pcLink 就不再提醒").arg(strLost);   // i18n: skip（日志）
+    }
     comm::CommConfig cc;   // 20261015 ZJH 包成只有一条通道的 comm 段
     QString strCommErr;    // 20261031 ZJH 通道校验失败的原因
     // 20261031 ZJH 包成只含这一条通道的 comm 段，交给 CommConfig 校验
-    if (!comm::CommConfig::fromJson(QJsonObject{{QStringLiteral("channels"), QJsonArray{vChannel.toObject()}}}, &cc, &strCommErr)) {
+    if (!comm::CommConfig::fromJson(QJsonObject{{QStringLiteral("channels"), QJsonArray{channelObj}}}, &cc, &strCommErr)) {
         return fail(pErr, QCoreApplication::translate("LineControlService", "产线控制配置的通道有误：%1").arg(strCommErr));  // 20261031 ZJH 带上通道校验的原因
     }
     if (cc.channels.size() != 1) return fail(pErr, QCoreApplication::translate("LineControlService", "产线控制配置：channel 读不出一条通道"));  // 20261031 ZJH 必须恰好读出一条
@@ -242,7 +254,7 @@ bool LineControlService::start(const LineControlConfig& cfg, QString* pErr) {
     }
     // 20261015 ZJH ③ 起通道（连不上 PLC 不算失败：后上电是常态，控制块按拍重试；从站监听失败才算）
     if (!pPool->startAll(&strErr)) return fail(pErr, QCoreApplication::translate("LineControlService", "产线控制的通道起不来：%1").arg(strErr));
-    auto pIo = std::make_unique<BvChannelWordIo>(cfg.channel.strName);  // 20261031 ZJH 字读写适配器，控制块经它读写寄存器
+    auto pIo = std::make_unique<ChannelWordIo>(cfg.channel.strName);  // 20261031 ZJH 字读写适配器，控制块经它读写寄存器
     pIo->bind(pCh);  // 20261031 ZJH 适配器绑到这条通道
     // 20261015 ZJH ④ 控制块：命令投回界面线程交给运行时。轮询线程上只投递、不碰运行时（Q13a 评审 A-M12：QPointer 不防跨线程析构）——
     // 投到本服务（界面线程的对象；轮询线程由 stop() 先收掉，本服务析构时它早已不在），到了界面线程再判运行时还在不在。

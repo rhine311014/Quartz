@@ -14,7 +14,6 @@
 #include <QPair>
 #include <QString>
 #include <QVector>
-#include <functional>   // 20261007 ZJH P2-5a 评审 M3：回滚时跳过哪些键
 
 namespace quartz::ui {
 
@@ -40,12 +39,8 @@ public:
     // 开窗时带着 A3c「本配方尚未设定」标记的节点，退完把标记还回去
     // 20260927 ZJH ② 复查 R2（K17）：pTouched 非空时回填真的写回过键的 (工位, 节点)——快照可以跨工位，
     // 调用方要逐个通知（只报当前那一个，别的工位的编辑器角标 / 应用高亮停在回滚前）
-    // 20261007 ZJH BV 对位复刻 P2-5a 评审 M3：fnSkipKey（可空）对某个（工位, 节点, 键）返回真 = 这个键不退（模板设置窗口里按品种 BV 节点锁着的键：
-    // 开窗以来改动它们的是主界面「BV 模板」条，退回去等于把别的目标的值写进当前目标）
-    using SkipKeyFn = std::function<bool(const QString& strStation, const QString& strNode, const QString& strKey)>;
-    // 20261031 ZJH 逐节点退回，pTouched 回填写过键的工位与节点，fnSkipKey 指定不退的键
-    int rollback(vision::Solution& sol, const vision::ToolRegistry& registry, QVector<QPair<QString, QString>>* pTouched = nullptr,
-                 const SkipKeyFn& fnSkipKey = SkipKeyFn()) const;
+    // 20261102 ZJH U2 删 BV：去掉「按品种 BV 节点锁着的键不退」那个跳过函数
+    int rollback(vision::Solution& sol, const vision::ToolRegistry& registry, QVector<QPair<QString, QString>>* pTouched = nullptr) const;
 
 private:
     // 20261031 ZJH 一个节点开窗以来第一次被碰到时的样子

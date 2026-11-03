@@ -95,11 +95,12 @@
 #include "ProcMemory.h"   // 20260925 ZJH A8：底栏「内存」取进程私有提交
 #include "FooterText.h"   // 20260925 ZJH A8：顶栏相机 chip 按全部相机汇总（cameraChipOf）
 #include <QVBoxLayout>
-#include "ManualPickBar.h"   // 20261007 ZJH BV 对位 P2-5b：就地手动选点的提示条
 #include "AsmStageBoard.h"   // 20261010 ZJH Q1-13：装配工位的阶段板
 #include "AsmTracePanel.h"   // 20261010 ZJH Q1-13：工步追踪面板
 #include "AsmInspector.h"    // 20261011 ZJH Q2a-T8：检查器
 #include "AsmTrunk.h"        // 20261021 ZJH Q17-P4：assembly::kTypeCapture（拍照工步的图位）
+#include "AsmBoardRows.h"    // 20261102 ZJH 第 2 刀 P3 asmRefOverlays：位置工位那一格的基准十字
+#include "AsmStepCore.h"     // 20261102 ZJH 第 2 刀 P3 assembly::asmRefOf：按位置工位名取基准、核相机
 #include "TemplatePage.h"    // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
 #include "AsmWizardPage.h"   // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
 #include "PrecisionCheckPage.h"   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
@@ -237,9 +238,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         else if (m_pSettingsPage) m_pSettingsPage->refreshAccess();  // 20261031 ZJH 设置页没开着或新身份仍有权限：用户一节按新身份置灰或放开
         // 20261027 ZJH P2-h1：换成了没有「增删改配方」能力的人——别停在配方管理页（原来闲置降权只 reject 活动模态）
         if (m_nSetupPage == 5 && !PermGuard::instance().can(Capability::ManageRecipe)) setSetupPage(0);
-        // 20261027 ZJH P2-h3：换成了没有设备 / 对位设置权限的人——离开那一页（原来是组合根关窗）
+        // 20261027 ZJH P2-h3：换成了没有设备设置权限的人——离开那一页（原来是组合根关窗）
         if (m_nSetupPage == 6 && !PermGuard::instance().can(Capability::EditDevice)) setSetupPage(0);
-        if (m_nSetupPage == 7 && !PermGuard::instance().can(Capability::EditAlign)) setSetupPage(0);  // 20261031 ZJH 没了对位设置权限：离开对位页
         else if (m_nSetupPage == 5) resetRecipePageRight();   // 20261027 ZJH 评审 3：换了人（还有权限）：上一个人看的对比不留
     });
     m_pStats = new StatsPanel(this);  // 20261031 ZJH 统计面板
@@ -253,7 +253,6 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     m_pAlarmPanel = new AlarmPanel(this);
     m_pLogPanel = new LogPanel(this);           // 20261031 ZJH 日志面板
     m_pHistoryPanel = new HistoryPanel(this);   // 20260915 ZJH M3-T4：同样缺省不上屏
-    m_pAlignPanel = new AlignStatusPanel(this);  // 20261005 ZJH BV 对位 P1-6a：对位面板，同样缺省不上屏（数据源由组合根 setAlignStatusFn 注入）
     // 20261010 ZJH Q1-13：装配工位的阶段板与工步追踪面板。只在调机态 + 当前工位是装配工位时摆（applyPanels），
     // 平时与其余面板一样摘下藏起；阶段板取到的追踪同一份喂给追踪面板
     m_pAsmBoard = new AsmStageBoard(this);
@@ -397,10 +396,10 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20261022 ZJH 界面 P1-b：右栏页签（模板 / 历史 / 报警里这个视图没单独摆的几块收成页签），同样认 m_pPanelHost 作父、先藏起
     m_pSideTabs = new SideTabsPanel(m_pPanelHost);
     m_pSideTabs->hide();      // 20261031 ZJH 先藏起
-    // 20261022 ZJH 界面 P1-b：报警 / 日志 / 历史 / 对位四块原来以窗口为父、从没换到中央区——Q14a 改成自由摆放之后（只 setGeometry、不换父），
+    // 20261022 ZJH 界面 P1-b：报警 / 日志 / 历史三块原来以窗口为父、从没换到中央区——Q14a 改成自由摆放之后（只 setGeometry、不换父），
     // 把它们摆上屏会按窗口坐标落位、整体偏上偏左（被顶栏的高度错开）；出厂都不上屏所以一直没人看见。与其余面板同一条纪律：换父到中央区、先藏起
     for (QWidget* w : {static_cast<QWidget*>(m_pAlarmPanel), static_cast<QWidget*>(m_pLogPanel),
-                       static_cast<QWidget*>(m_pHistoryPanel), static_cast<QWidget*>(m_pAlignPanel)}) {
+                       static_cast<QWidget*>(m_pHistoryPanel)}) {
         w->setParent(m_pPanelHost);   // 20261022 ZJH 换父到中央区（自由摆放按中央区坐标）
         w->hide();                    // 20261022 ZJH 先藏起（摆不摆由布局决定）
     }
@@ -527,33 +526,6 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 翻页后新一页的格子是新建的空格子，把缓存里各工位最近一条回放上去；右键某格可弹成独立窗口
     connect(m_pGrid, &StationGrid::pageChanged, this, &RunWindow::onGridPageChanged);
     connect(m_pGrid, &StationGrid::tilePopOutRequested, this, &RunWindow::popOutStation);   // 20261026 ZJH P2-e2 评审 I3：按格子键弹（副格弹它那台相机）
-    // 20261007 ZJH BV 对位 P2-5b：就地手动选点的提示条挂在网格最上面（调机态网格挪位置它跟着走）；倒计时 250 ms 一刷（有请求才跑）
-    m_pPickBar = new ManualPickBar(m_pGrid);
-    m_pGrid->setTopStrip(m_pPickBar);  // 20261031 ZJH 提示条挂在网格最上面
-    m_pPickTimer = new QTimer(this);   // 20261031 ZJH 倒计时定时器
-    m_pPickTimer->setInterval(250);    // 20261031 ZJH 250 毫秒一刷
-    connect(m_pPickTimer, &QTimer::timeout, this, &RunWindow::onManualPickTick);  // 20261031 ZJH 到点处理到期与刷新倒计时
-    m_pickClock.start();               // 20261031 ZJH 选点计时从此刻起算
-    // 20261007 ZJH 「确认」：点过才亮；交出点好的回答、换下一个
-    connect(m_pPickBar, &ManualPickBar::confirmClicked, this, [this] {
-        AlignManualPickAnswer a;       // 20261031 ZJH 交出的回答
-        // 20261007 ZJH P2-5b 评审 M1 防御：点不在失败那一帧上不交（按钮此时本该是灰的）
-        const AlignManualPickPrompt* pPrompt = m_pickQueue.current();   // 20261007 ZJH 队头
-        if (pPrompt != nullptr && pPrompt->nFrameTsUs != 0 && m_pickQueue.pointFrameTsUs() != pPrompt->nFrameTsUs) return;   // 20261007 ZJH 不在那一帧上：不交
-        if (!m_pickQueue.confirm(&a)) return;  // 20261031 ZJH 没有点好的回答
-        answerManualPick(a);                   // 20261031 ZJH 交给组合根
-        m_pFooter->showHint(tr("手动选点已确认：列 %1 · 行 %2").arg(a.dX, 0, 'f', 1).arg(a.dY, 0, 'f', 1), 3000);                      // 20261031 ZJH 底栏报确认的坐标
-        refreshManualPick();                   // 20261031 ZJH 换下一个或收起
-    });
-    // 20261007 ZJH 「放弃」：交出放弃的回答（这条指令整体失败，BV 对话框取消同样）、换下一个
-    connect(m_pPickBar, &ManualPickBar::abandonClicked, this, [this] {
-        AlignManualPickAnswer a;  // 20261031 ZJH 交出的回答
-        if (!m_pickQueue.abandon(&a)) return;  // 20261031 ZJH 队空：不做
-        answerManualPick(a);                   // 20261031 ZJH 交给组合根
-        refreshManualPick();                   // 20261031 ZJH 换下一个或收起
-    });
-    // 20261007 ZJH BV 对位 P2-5b：网格过滤条上点了「显示全部」：FCPI 的当前索引回 0（之后 PLC 再发 0 不重复切）
-    connect(m_pGrid, &StationGrid::showAllRequested, this, [this] { m_displaySwitch.noteShowAll(); });
     // 20260907 ZJH U1-c Task 3：「下一帧」的两个快捷键。N 是"next"的首字母，→ 照顾习惯用方向键逐帧翻看的
     // 操作员；两个都落到同一个 onNextFrame。缺省 disable，只在单帧态由 applyViewMode 打开——理由见
     // 头文件 m_pScNextFrameN 旁边那段注释（实时态不能把方向键从列表/表格手里抢走）
@@ -665,13 +637,6 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         if (m_devicePage.p) setSetupPage(6);   // 20261027 ZJH P2-h3：挂成了页——切过去（不再开顶层窗口）
         else emit deviceRequested();           // 20261031 ZJH 没挂成页的宿主：请组合根开设备窗口
     });
-    // 20261005 ZJH BV 对位 P1-6a：「对位」入口——两道闸同设备（调机态 + 对位设置权限），过了让组合根开对位窗口
-    connect(m_pTopBar, &TopBar::alignClicked, this, [this] {
-        if (!guardSetupOnly(tr("改对位设置"))) return;                         // 20261005 ZJH 第一道闸：只在调机态
-        if (!PermGuard::instance().require(Capability::EditAlign)) return;   // 20261005 ZJH 第二道闸：对位设置权限（没有则弹登录框提权）
-        if (m_alignPage.p) setSetupPage(7);                                  // 20261027 ZJH P2-h3：挂成了页——切过去
-        else emit alignRequested();                                          // 20261005 ZJH 请组合根开窗（没挂页的宿主）
-    });
     // 20260930 ZJH P2：两态共用一份实现（requestNodeSetup），原先这里第一句是 guardSetupOnly——生产态已放开，见那里
     connect(m_pTopBar, &TopBar::nodeSetupClicked, this, [this] { requestNodeSetup(effectiveStation(), effectiveNode()); });
 
@@ -738,7 +703,7 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     // 「草稿已作废」那句再也说不出来。现在这里只记下「欠一次强制重读」与要说的话，左栏重铺时发的 stationSelected 那一路兑现
     //（调机态：按左栏的新当前工位强制重读，下拉在重读里按新方案重填；生产态：记账，进调机态时兑现）
     m_bFlowReloadPending = true;                                                                    // 20261007 ZJH 欠一次强制重读
-    m_strFlowDropHint = strDropHint;                                                                // 20261006 ZJH 评审 m9：丢了草稿时说的话由调用方给（换型 / BV 导入各说各的）
+    m_strFlowDropHint = strDropHint;                                                                // 20261102 ZJH 评审 m9：丢了草稿时说的话由调用方给（换型 / 工位整批重铺各说各的）
     // 20260914 ZJH M1-T2：构造函数里"按方案铺工位"那一段抽成方法，换型成功后要原样再走一遍。
     // 抄两遍必然分叉——而分叉的那一半是换型路径，它跑得远比启动路径少，出了错很久才会被发现。
     // 20260914 ZJH 换型时旧方案的缓存与计数**必须清**：旧方案的工位名在新方案里多半根本不存在，
@@ -766,15 +731,8 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     // stationSelected(第一个工位)（RailBar::setStations 末尾的显式补发），那一条立刻走进本类的
     // onStationSelected，而该槽会调 m_pGrid->setSelected()/replayStationFromCache()——网格此刻若还是空的，
     // 第一个工位的外框与初始画面就都落空了，要等用户手动点一次才补上
-    // 20261007 ZJH BV 对位 P2-5b：格子要整批重建——先摘掉点选（旧视图还在）、清掉 FCPI 过滤（旧方案的工位名）
-    disarmManualPick();
-    m_nPickShownId = 0;           // 20261031 ZJH 在新格子上重摆
-    m_pGrid->setDisplayFilter({}, QString());  // 20261031 ZJH 清掉 PLC 切显示的过滤
-    m_displaySwitch.noteShowAll();             // 20261031 ZJH 记下显示状态为全部
-    m_bDisplayDeferred = false;   // 20261007 ZJH P2-5b 评审 m5：暂缓着的切换是旧方案的工位名，作废
     applyGridTiles(currentGridPlan());   // 20261011 ZJH Q3-T5 网格只摆有图的格（20261026 ZJH P2-e2：多相机工位每台一格）
     m_pRail->setStations(lstStations);                   // 20261031 ZJH 左栏按新方案重铺，并同步选中第一个工位
-    if (m_pickQueue.hasCurrent()) refreshManualPick();   // 20261007 ZJH 还有在等的：在新格子上重新摆
     // 20261007 ZJH P2-5a 评审 m2：左栏重铺之后统一兑现一次（左栏非空时 setStations 已经同步发过 stationSelected → syncFlowEditorStation，
     // 那一次按新当前工位强制重读并清了账，这里就什么都不做；空方案左栏不发信号，这里兜底把编辑区重读成空、下拉清空）
     syncFlowEditorStation(false);                                                                   // 20261007 ZJH 欠着就兑现（不欠是空操作）
@@ -853,13 +811,17 @@ void RunWindow::requestRecipeSwitch(const vision::RecipeInfo& targetIn) {
     // activated——鼠标从顶栏划过去就可能换错配方测件。下拉本身已挡掉滚轮与键盘（TopBar），这是第二道闸。
     // 默认按钮给「取消」、Esc 也是取消：误触的安全出口必须是那个不停线的选项。
     // 确认窗只放在这个手动入口，不放进 RecipeManager::switchTo——以后 PLC 按编号远程换型不能被它挡住
+    // 20261102 ZJH 第 1 刀 A10（docs/界面与原型操作对照-2026-11-02.md）：先按路径读一眼目标配方（不切过去），查里面没训练的模板工具——
+    // 在跑时切完会自动重启、绕过顶栏「启动」那道 P4-6 确认，一开线就一直判 NG；读不进就不点名（真换型时会照常报读不进）
+    const QStringList lstUntrainedTo = untrainedTemplateNodesInRecipe(target.strPath, m_registry, m_strRecipeDir);
     QMessageBox box(this);
     box.setWindowTitle(tr("切换配方"));  // 20261031 ZJH 确认框标题
     box.setIcon(QMessageBox::Question);  // 20261031 ZJH 问号图标
     // 20261015 ZJH Q13b 评审 A-C2：开机退回的临时空方案换型前不存（组合根的存盘器跳过它）——不能说「会先保存」
     box.setText(vision::recipeSwitchPrompt(strFromLabel, labelOf(target), target.strFlow,
-                                           m_solution.isDirty() && !vision::isBootFallback(m_solution), lineRunning()));   // 20261015 ZJH （续上一行：有改动且不是临时空方案才说会先存）
-    QPushButton* pGo = box.addButton(tr("切换"), QMessageBox::AcceptRole);  // 20261031 ZJH 「切换」按钮
+                                           m_solution.isDirty() && !vision::isBootFallback(m_solution), lineRunning(), lstUntrainedTo));   // 20261015 ZJH （续上一行：有改动且不是临时空方案才说会先存）；20261102 ZJH 点名没训练的
+    // 20261102 ZJH 第 1 刀 A10：有没训练的工具时按钮写「仍然切换」（同开线前「仍然启动」），缺省照旧是取消
+    QPushButton* pGo = box.addButton(lstUntrainedTo.isEmpty() ? tr("切换") : tr("仍然切换"), QMessageBox::AcceptRole);  // 20261031 ZJH 「切换」按钮
     QPushButton* pCancel = box.addButton(tr("取消"), QMessageBox::RejectRole);  // 20261031 ZJH 「取消」按钮
     box.setDefaultButton(pCancel);  // 20261031 ZJH 回车默认取消
     box.setEscapeButton(pCancel);   // 20261031 ZJH Esc 也是取消
@@ -1036,7 +998,7 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
         if (m_pUndoSession && !m_bOwnRecipeSwitch) m_pUndoSession->clear(tr("换了配方（PLC / 远程换型），之前的撤销记录已作废"));    // 20261031 ZJH 外部换的型：清栈并说原因
         rebuildForNewSolution();  // 20261031 ZJH 按新方案整块重铺
         fillRecipeCombo();   // 20261015 ZJH Q13b：PLC 准备配方换的型下拉也跟上（原来 setSolutionName 按方案名找、下拉标签是「号 · 名」，永远找不到）
-        QString strHint = tr("已切到 %1 号方案「%2」").arg(info.nRecipeNo).arg(info.strName);  // 20261031 ZJH 换型完成那句
+        QString strHint = tr("已切到 %1 号配方「%2」").arg(info.nRecipeNo).arg(info.strName);  // 20261031 ZJH 换型完成那句（20261102 ZJH 第 1 刀 P1d：原写「方案」）
         // 20260925 ZJH A3c（阿丘对照时挖出）：**这份配方里有节点在用规格缺省参数跑**——流程后来加的节点，
         // 旧配方里没有它，换型时按缺省补齐。原先只写一行日志，现场没人看得见：换回老型号，
         // 新加的那个检查项其实是按出厂缺省在判。说出来，并告诉用户怎么消掉（改一个参数即确认）
@@ -1497,21 +1459,11 @@ void RunWindow::showCentral() {
     syncPageShortcuts();   // 20261028 ZJH 评审 5：开着层时单帧的 N / → 停掉（不抢层里表格 / 页签的方向键）
 }
 
-// 20261031 ZJH 接上设备页，作为调机态第 6 号子页，带进页与离页回调
+// 20261102 ZJH 接上设备页，作为调机态第 6 号子页：记下页与进离页回调，认中央区作父并藏起
 void RunWindow::setDevicePage(QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave) {
-    adoptHostedPage(m_devicePage, pPage, std::move(fnEnter), std::move(fnLeave));  // 20261031 ZJH 统一的收页做法
-}
-
-// 20261031 ZJH 接上对位页，作为调机态第 7 号子页，带进页与离页回调
-void RunWindow::setAlignPage(QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave) {
-    adoptHostedPage(m_alignPage, pPage, std::move(fnEnter), std::move(fnLeave));  // 20261031 ZJH 统一的收页做法
-}
-
-// 20261031 ZJH 收下组合根建的一个子页：记下页与进离页回调，认中央区作父并藏起
-void RunWindow::adoptHostedPage(HostedPage& page, QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave) {
-    page.p = pPage;  // 20261031 ZJH 记下页
-    page.fnEnter = std::move(fnEnter);  // 20261031 ZJH 进页时调的回调
-    page.fnLeave = std::move(fnLeave);  // 20261031 ZJH 离页时调的回调
+    m_devicePage.p = pPage;  // 20261031 ZJH 记下页
+    m_devicePage.fnEnter = std::move(fnEnter);  // 20261031 ZJH 进页时调的回调
+    m_devicePage.fnLeave = std::move(fnLeave);  // 20261031 ZJH 离页时调的回调
     if (!pPage) return;                 // 20261031 ZJH 没给页就到此为止
     // 20261027 ZJH 换父只在这一次（启动期、它还没露过面：里面的原生 HALCON 预览还没建窗口）；setParent 把它从顶层窗口变成普通子部件。之后切页只上下
     pPage->setParent(m_pPanelHost);
@@ -1526,9 +1478,8 @@ void RunWindow::openSystemSettings(int nSection) {
     const int nSec = std::clamp(nSection, 0, static_cast<int>(SystemSettingsPage::Section::Logs));
     m_pSettingsPage->activate(static_cast<SystemSettingsPage::Section>(nSec));  // 20261031 ZJH 各节重读并停在这一节
     if (m_bSettingsOpen) return;  // 20261031 ZJH 已经开着：只换节
-    // 20261027 ZJH P2-h3 评审 4：设备 / 对位页被系统设置页盖住期间看不见——当离开（防抖中的写掉、退预览、停回读），收起时再进来按方案重读
+    // 20261027 ZJH P2-h3 评审 4：设备页被系统设置页盖住期间看不见——当离开（防抖中的写掉、退预览、停回读），收起时再进来按方案重读
     if (m_nSetupPage == 6 && m_devicePage.p && m_devicePage.fnLeave) m_devicePage.fnLeave();
-    if (m_nSetupPage == 7 && m_alignPage.p && m_alignPage.fnLeave) m_alignPage.fnLeave();  // 20261031 ZJH 对位页同理先当离开
     m_bSettingsOpen = true;    // 20261031 ZJH 标记系统设置页开着
     m_pPanelHost->hide();      // 20261027 ZJH 只藏不换父（原生 HALCON 视图跟着藏、回来跟着露）
     m_pViewStack->hide();      // 20261027 ZJH P2-h6：生产画面里打开的视图层也藏（收起时 showCentral 按原样露回）
@@ -1537,7 +1488,7 @@ void RunWindow::openSystemSettings(int nSection) {
     syncPageShortcuts();       // 20261027 ZJH 评审 4：全窗口快捷键（撤销、单帧的 N / →）开着页时停掉
 }
 
-// 20261031 ZJH 收起系统设置页：作废没交的改动，露回原来的画面，设备与对位页重读
+// 20261102 ZJH 收起系统设置页：作废没交的改动，露回原来的画面，设备页重读
 void RunWindow::closeSettingsPage() {
     if (!m_bSettingsOpen) return;  // 20261031 ZJH 没开着
     // 20261027 ZJH 评审 1：先把页上没交的改动作废、界面退回已生效的——下面 hide 那一下焦点挪走，失焦不再替人提交（闲置降权、切态都走这里）
@@ -1545,9 +1496,8 @@ void RunWindow::closeSettingsPage() {
     m_bSettingsOpen = false;   // 20261031 ZJH 标记已收起
     if (m_pSettingsPage) m_pSettingsPage->hide();  // 20261031 ZJH 藏起系统设置页
     showCentral();             // 20261027 ZJH 原来的画面露回来（子页、生产视图、打开着的视图层都没动过）
-    // 20261027 ZJH P2-h3 评审 4：盖着期间设备 / 对位页没跟换型、撤销刷新（它们按「露没露」判）——回来时按方案重读、起回读
+    // 20261027 ZJH P2-h3 评审 4：盖着期间设备页没跟换型、撤销刷新（它按「露没露」判）——回来时按方案重读、起回读
     if (m_nSetupPage == 6 && m_devicePage.p && m_devicePage.fnEnter) m_devicePage.fnEnter();
-    if (m_nSetupPage == 7 && m_alignPage.p && m_alignPage.fnEnter) m_alignPage.fnEnter();  // 20261031 ZJH 对位页回来时重读
     syncPageShortcuts();  // 20261031 ZJH 快捷键按此刻的情形重开
 }
 
@@ -1925,7 +1875,6 @@ QWidget* RunWindow::panelWidget(const QString& strId) const {
     if (strId == QLatin1String(PanelId::kAlarm))   return m_pAlarmPanel;   // 20260915 ZJH M3-T5
     if (strId == QLatin1String(PanelId::kLog))     return m_pLogPanel;     // 20260915 ZJH M3-T5
     if (strId == QLatin1String(PanelId::kHistory)) return m_pHistoryPanel;  // 20260915 ZJH M3-T4
-    if (strId == QLatin1String(PanelId::kAlign))   return m_pAlignPanel;   // 20261005 ZJH BV 对位 P1-6a
     if (strId == QLatin1String(PanelId::kAsmBoard))  return m_pAsmDashboard;   // 20261011 ZJH Q3-T5
     if (strId == QLatin1String(PanelId::kTplStatus)) return m_pTplStatus;      // 20261011 ZJH Q3-T5
     if (strId == QLatin1String(PanelId::kSideTabs))  return m_pSideTabs;       // 20261022 ZJH 界面 P1-b
@@ -1968,18 +1917,18 @@ void RunWindow::setAssemblyHooks(AssemblyHooks hooks) {
     // 20261025 ZJH P2-b5c：改引擎变量的四个钩子各一步（只换回这一段；运行时按工位现取）
     if (hooks.fnSetOffset) {
         // 20261029 ZJH 审核 A3-2：多带一个界面上看到的品种，原样转给组合根（运行时核）
-        hooks.fnSetOffset = [this, fn = hooks.fnSetOffset](const QString& strSt, const QString& strProduct, int nRow, int nAxis, double dValue, QString* pErr) {
+        hooks.fnSetOffset = [this, fn = hooks.fnSetOffset](const QString& strSt, const QString& strOwner, int nRow, int nAxis, double dValue, QString* pErr) {
             // 20261031 ZJH 补偿量这一段改前改后登记成一步
             return runAsmVarsStep(varsUndoSession(), tr("改「%1」的补偿量").arg(strSt), strSt, m_asmHooks.fnRuntime, AsmVarsPart::Offsets,
-                                  [&] { return fn(strSt, strProduct, nRow, nAxis, dValue, pErr); });   // 20261025 ZJH 补偿表
+                                  [&] { return fn(strSt, strOwner, nRow, nAxis, dValue, pErr); });   // 20261025 ZJH 补偿表
         };
     }
     if (hooks.fnClearBias) {  // 20261031 ZJH 有清偏置的钩子才包
         // 20261031 ZJH 包一层：清 EWMA 偏置登记成一步
-        hooks.fnClearBias = [this, fn = hooks.fnClearBias](const QString& strSt, const QString& strProduct, QString* pErr) {
+        hooks.fnClearBias = [this, fn = hooks.fnClearBias](const QString& strSt, const QString& strOwner, QString* pErr) {
             // 20261031 ZJH 只换回 EWMA 这一段
             return runAsmVarsStep(varsUndoSession(), tr("清「%1」的 EWMA 偏置").arg(strSt), strSt, m_asmHooks.fnRuntime, AsmVarsPart::Ewma,
-                                  [&] { return fn(strSt, strProduct, pErr); });   // 20261025 ZJH EWMA 段
+                                  [&] { return fn(strSt, strOwner, pErr); });   // 20261025 ZJH EWMA 段
         };
     }
     if (hooks.fnRecordGrip) {  // 20261031 ZJH 有记抓取位的钩子才包
@@ -1992,18 +1941,18 @@ void RunWindow::setAssemblyHooks(AssemblyHooks hooks) {
     }
     if (hooks.fnClearPickSlot) {  // 20261031 ZJH 有清示教槽的钩子才包
         // 20261031 ZJH 包一层：清示教槽登记成一步
-        hooks.fnClearPickSlot = [this, fn = hooks.fnClearPickSlot](const QString& strSt, const QString& strProduct, int nSlot, QString* pErr) {
+        hooks.fnClearPickSlot = [this, fn = hooks.fnClearPickSlot](const QString& strSt, const QString& strOwner, int nSlot, QString* pErr) {
             // 20261031 ZJH 只换回拾取这一段
             return runAsmVarsStep(varsUndoSession(), tr("清「%1」的示教槽 %2").arg(strSt).arg(nSlot), strSt, m_asmHooks.fnRuntime, AsmVarsPart::Pick,
-                                  [&] { return fn(strSt, strProduct, nSlot, pErr); });   // 20261025 ZJH 拾取段
+                                  [&] { return fn(strSt, strOwner, nSlot, pErr); });   // 20261025 ZJH 拾取段
         };
     }
     if (hooks.fnSetReference) {  // 20261031 ZJH 有设基准的钩子才包
         // 20261031 ZJH 包一层：设基准位置登记成一步
-        hooks.fnSetReference = [this, fn = hooks.fnSetReference](const QString& strSt, const QString& strProduct, const QString& strPos, const align::Pose& pose, QString* pErr) {
+        hooks.fnSetReference = [this, fn = hooks.fnSetReference](const QString& strSt, const QString& strOwner, const QString& strPos, const align::Pose& pose, QString* pErr) {
             // 20261031 ZJH 只换回基准这一段
             return runAsmVarsStep(varsUndoSession(), tr("设「%1」的基准「%2」").arg(strSt, strPos), strSt, m_asmHooks.fnRuntime, AsmVarsPart::Refs,
-                                  [&] { return fn(strSt, strProduct, strPos, pose, pErr); });   // 20261026 ZJH P2-g3 基准段
+                                  [&] { return fn(strSt, strOwner, strPos, pose, pErr); });   // 20261026 ZJH P2-g3 基准段
         };
     }
     // 20261025 ZJH P2-b5c：阶段板发「标定」——发之前取一份，等这一次完成再登记
@@ -2030,58 +1979,6 @@ void RunWindow::setAssemblyHooks(AssemblyHooks hooks) {
     if (m_pAsmDashboard) m_pAsmDashboard->setHooks(m_asmHooks);   // 20261011 ZJH Q3-T5：A 面看板同一份
     if (m_pAsmInspector) m_pAsmInspector->setHooks(m_asmHooks);   // 20261011 ZJH Q2a-T8：检查器同一份钩子
     if (m_pAsmWizard && m_pAsmWizard->board()) m_pAsmWizard->board()->setHooks(m_asmHooks);   // 20261011 ZJH Q2e-T6：向导第 2 步那块阶段板同一份
-}
-
-// 20261031 ZJH 接上对位状态的取数函数，交给对位面板
-void RunWindow::setAlignStatusFn(AlignStatusPanel::StatusFn fn) {
-    m_pAlignPanel->setSource(std::move(fn));   // 20261005 ZJH BV 对位 P1-6a：面板自己定时取（只在上屏时）
-}
-
-// 20261031 ZJH 接上 BV 模板条目的取数函数，并把面板的改模板意图接到本窗口
-void RunWindow::setAlignTemplateEntriesFn(AlignStatusPanel::EntriesFn fn) {
-    m_pAlignPanel->setTemplateEntriesFn(std::move(fn));   // 20261007 ZJH P2-5a：右键菜单的入口
-    // 20261007 ZJH 只接一次（重复注入不重复连）：面板的意图 → 本窗口切调机态并跳过去
-    static_cast<void>(connect(m_pAlignPanel, &AlignStatusPanel::templateEditRequested, this, &RunWindow::openBvTemplateEditor, Qt::UniqueConnection));  // 20261007 ZJH 面板意图 → 跳过去
-}
-
-// 20261031 ZJH 对位面板点「改模板」：过进调机与改参数两道权限后切调机态，编辑区打开这个 BV 模板
-void RunWindow::openBvTemplateEditor(const QString& strStation, const QString& strNode) {
-    if (!m_pFlowEditor) {   // 20261007 ZJH 无头 / 测试宿主：没有编辑区
-        m_pFooter->showHint(tr("这里没有编辑区，改不了模板"), 3000);                                // 20261007 ZJH 说一句
-        return;                                                                                     // 20261007 ZJH 不往下做
-    }
-    // 20261007 ZJH 两道权限：进调机（工程师 / 管理员）与改参数。操作员点了会弹登录框提权；取消就什么都不做。
-    // 20261007 ZJH P2-5a 评审 m5：**两道都过了才切调机态**——原来先切调机态再问「改参数」，取消登录就停在调机态
-    const bool bInSetup = AppMode::instance().mode() == AppMode::Mode::Setup;                       // 20261007 ZJH 已在调机态
-    const bool bAllowed = bvTemplateEditGate(bInSetup,                                              // 20261007 ZJH 两道权限按顺序问（纯函数有用例）
-                                             [] { return PermGuard::instance().require(Capability::EnterSetup); },   // 20261007 ZJH 进调机要工程师 / 管理员
-                                             [] { return PermGuard::instance().require(Capability::EditParams); });  // 20261007 ZJH 改参数
-    if (!bAllowed) {                                                                                // 20261007 ZJH 有一道没过
-        m_pFooter->showHint(tr("改模板要进调机态并能改参数：需要工程师或管理员登录"), 3000);        // 20261007 ZJH 说一句
-        return;                                                                                     // 20261007 ZJH 不往下做（没切调机态）
-    }
-    if (!requireSolutionUnlock(tr("改 BV 模板"))) return;   // 20261011 ZJH Q2c-T11：方案口令（没过不切调机态）
-    if (!bInSetup && !takeOverLineForSetup(tr("改 BV 模板"))) return;   // 20261015 ZJH Q13a-T5：受 PLC 控制时先接管（同顶栏进调机）
-    if (m_nSetupPage != 0) setSetupPage(0);   // 20261011 ZJH Q2c 评审 F16：BV 模板条在工作台上——停在模板制作页时先切回来
-    if (!bInSetup) {                                                                                // 20261007 ZJH 还在生产态：这时才切
-        // 20261007 ZJH 进出调机态一律留痕（与顶栏「调机」同一口径，写明是从「改模板」进来的）
-        foundation::Audit::record(QStringLiteral("调机态（改模板）"), QString::fromLatin1(AppMode::modeName(AppMode::instance().mode())),  // 20261007 ZJH 审计：进出调机态一律留痕
-                                  QString::fromLatin1(AppMode::modeName(AppMode::Mode::Setup)));    // 20261007 ZJH 到调机态
-        AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261007 ZJH modeChanged → applyAppMode 把整套界面摆成调机态
-    }
-    // 20261007 ZJH 左栏切到这个工位（调机态左栏跟编辑区；程序化选中不回发信号，自己补一次切工位逻辑）
-    if (m_pRail->currentStation() != strStation) {                                                  // 20261007 ZJH 左栏不在这个工位
-        m_pRail->selectStation(strStation);                                                         // 20261007 ZJH 程序化选中（不回发信号）
-        if (m_pRail->currentStation() == strStation) onStationSelected(strStation);                 // 20261007 ZJH 选中了：补一次切工位逻辑
-    }
-    m_pFlowEditor->openBvTemplate(strStation, strNode);   // 20261007 ZJH 编辑区：工位 / 节点 / 预选当前品种
-    raise();                                              // 20261007 ZJH 从对位窗口点过来的：主窗口提到前面
-    activateWindow();                                                                               // 20261007 ZJH 激活
-}
-
-// 20261031 ZJH 存下关窗存盘前要调的回调
-void RunWindow::setBeforeCloseSaveFn(std::function<void()> fn) {
-    m_fnBeforeCloseSave = std::move(fn);   // 20261006 ZJH 评审 M1：关窗存盘之前调（见头文件）
 }
 
 // 20261031 ZJH 顶栏显示当前用户、角色与是否已登录
@@ -2649,7 +2546,6 @@ QWidget* RunWindow::setupCoverPage() const {
     if (m_nSetupPage == 4 && m_pUiDesigner) return m_pUiDesigner.data();        // 20261019 ZJH Q14a：界面设计
     if (m_nSetupPage == 5 && m_pRecipePage) return m_pRecipePage.data();        // 20261027 ZJH P2-h1：配方管理
     if (m_nSetupPage == 6 && m_devicePage.p) return m_devicePage.p.data();      // 20261027 ZJH P2-h3：设备
-    if (m_nSetupPage == 7 && m_alignPage.p) return m_alignPage.p.data();        // 20261027 ZJH P2-h3：对位
     return nullptr;                                                            // 20261011 ZJH 工作台
 }
 UiDesignerPage* RunWindow::uiDesigner() const { return m_pUiDesigner.data(); }   // 20261019 ZJH Q14a：设计页（用例核对）
@@ -2867,21 +2763,18 @@ void RunWindow::setSetupPage(int nPage) {
     else if (nPage == 4 && m_pUiDesigner && m_pUiDesigner->isOpen()) nNew = 4;   // 20261019 ZJH Q14a：界面设计（开着才去得了）
     else if (nPage == 5 && m_pRecipePage) nNew = 5;        // 20261027 ZJH P2-h1：配方管理
     else if (nPage == 6 && m_devicePage.p) nNew = 6;       // 20261027 ZJH P2-h3：设备
-    else if (nPage == 7 && m_alignPage.p) nNew = 7;        // 20261027 ZJH P2-h3：对位
     if (m_pTopBar) m_pTopBar->setSetupPage(nNew);          // 20261031 ZJH 顶栏子页按钮跟着选中
     if (nNew == m_nSetupPage) return;                // 20261031 ZJH 没换页：不重摆
     if (m_nSetupPage == 5) resetRecipePageRight();   // 20261027 ZJH P2-h1 评审 3：离开配方管理页：右栏回提示（带口令的对比不留给下一个人）
-    // 20261027 ZJH P2-h3：离开设备 / 对位页——原来关窗做的冲刷（防抖中的改动写掉、退预览、停回读），在摘下之前做
+    // 20261027 ZJH P2-h3：离开设备页——原来关窗做的冲刷（防抖中的改动写掉、退预览、停回读），在摘下之前做
     // 20261027 ZJH 评审（次要）：页本身先于本窗口析构（组合根的栈上对象）——页没了就不调它的钩子
     if (m_nSetupPage == 6 && m_devicePage.p && m_devicePage.fnLeave) m_devicePage.fnLeave();
-    if (m_nSetupPage == 7 && m_alignPage.p && m_alignPage.fnLeave) m_alignPage.fnLeave();  // 20261031 ZJH 离开对位页：冲刷
     const bool bLeaveDesigner = (m_nSetupPage == 4);   // 20261019 ZJH Q14a：从设计页离开
     m_nSetupPage = nNew;  // 20261031 ZJH 记下新的子页号
     if (bLeaveDesigner) applyDesignerDoc(true);   // 20261019 ZJH Q14a：离开设计页 = 完成：交文档、存完、关会话（R7）
     if (nNew == 2) m_pAsmWizard->enter(false);   // 20261011 ZJH Q2e-T6：有进行中的接着做，没有开一张空白（摆上屏之前刷好）
     if (nNew == 3) m_pPrecisionPage->activate();   // 20261012 ZJH Q6-T7：重列工位（方案可能换过）
     if (nNew == 6 && m_devicePage.p && m_devicePage.fnEnter) m_devicePage.fnEnter();   // 20261027 ZJH P2-h3：按方案现况刷（摆上屏之前，同原来 open 先刷后显示）
-    if (nNew == 7 && m_alignPage.p && m_alignPage.fnEnter) m_alignPage.fnEnter();      // 20261031 ZJH 进对位页：按方案现况刷
     if (AppMode::instance().mode() == AppMode::Mode::Setup) applyPanels();   // 20261011 ZJH 调机态：按新的子页整套重摆
 }
 
@@ -2964,7 +2857,7 @@ void RunWindow::syncFlowEditorStation(bool bForce, const QString& strDropHint) {
     if (d.action == FlowSyncAction::ForceReload) {  // 20261031 ZJH 强制重读
         // 20260925 ZJH 方案换过之后**必须**重读，哪怕同一工位、哪怕草稿还脏——那份草稿属于旧方案。
         // openStation 在「同工位 + 草稿脏」时不重载，所以这里走专门的强制重载，并把"丢了一份草稿"说出来
-        // 20261006 ZJH 评审 m9：说的话按这次强制重读的来由（BV 导入不是换型），用完清掉
+        // 20261102 ZJH 评审 m9：说的话按这次强制重读的来由（工位整批重铺不是换型），用完清掉
         const QString strHint = m_strFlowDropHint.isEmpty() ? tr("编辑区里那份未应用的草稿属于换型前的配方，已作废，画布已按当前配方重读")
                                                             : m_strFlowDropHint;
         m_strFlowDropHint.clear();  // 20261031 ZJH 用完清掉
@@ -3013,7 +2906,6 @@ void RunWindow::applyPanels() {
     const QVector<QWidget*> vecAll = {m_pRail, m_pStationList, m_pNav, m_pGrid, m_pVerdict, m_pChecks,   // 20261024 ZJH P2-a3：工位列表只在调机态摆
                                       m_pStats, m_pProps, m_pSpcPanel, m_pSetupPanels,
                                       m_pAlarmPanel, m_pLogPanel, m_pHistoryPanel,   // 20260915 ZJH M3-T5 / M3-T4
-                                      m_pAlignPanel,   // 20261005 ZJH BV 对位 P1-6a：对位面板同样先摘下藏起（缺省不上屏；漏了它会作为子部件浮在窗口左上角）
                                       m_pFlowToolBox, m_pFlowCanvas,
                                       m_pFlowBar, m_pFlowProps,                    // 20260922 ZJH 窗口收敛：只在调机态摆
                                       m_pFlowToolFlow, m_pFlowWorkspace,           // 20261011 ZJH Q2b：检测工位调机态的两栏（预览条在工作区里，不单独摘）
@@ -3023,7 +2915,7 @@ void RunWindow::applyPanels() {
                                       m_pPrecisionPage,                             // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
                                       m_pUiDesigner,                                // 20261019 ZJH Q14a：调机态第 4 号子页「界面设计」
                                       m_pRecipePage,                                // 20261027 ZJH P2-h1：调机态第 5 号子页「配方管理」（漏了它，降成操作员后页还浮在生产画面上）
-                                      m_devicePage.p, m_alignPage.p,                // 20261027 ZJH P2-h3：设备 / 对位页（生产态摆放时也摘下）
+                                      m_devicePage.p,                               // 20261027 ZJH P2-h3：设备页（生产态摆放时也摘下）
                                       m_pAsmDashboard, m_pTplStatus,                // 20261011 ZJH Q3-T5：装配看板、模板状态（生产态按布局摆）
                                       m_pSideTabs};                                 // 20261022 ZJH 界面 P1-b：右栏页签（生产态按布局摆）
     // 20261022 ZJH 界面 P1-b：先把右栏页签里收着的面板交还中央区——下面的视图可能要单独摆它们（同一块面板同一时刻只在一处）；
@@ -4101,8 +3993,8 @@ void RunWindow::applyAppMode(AppMode::Mode mode) {
     if (!bSetup && m_nSetupPage == 4) applyDesignerDoc(false);
     // 20261027 ZJH P2-h1 评审 3：回生产态时配方管理页收起（回调机态从工作台开始，不留旧对比）
     if (!bSetup && m_nSetupPage == 5) setSetupPage(0);
-    // 20261027 ZJH P2-h3：回生产态时设备 / 对位页收起（离页冲刷；原来是组合根在切态时关窗）
-    if (!bSetup && (m_nSetupPage == 6 || m_nSetupPage == 7)) setSetupPage(0);
+    // 20261027 ZJH P2-h3：回生产态时设备页收起（离页冲刷；原来是组合根在切态时关窗）
+    if (!bSetup && m_nSetupPage == 6) setSetupPage(0);
     // 20261015 ZJH Q13a-T5：回生产态 → 进调机时带出的接管自动交还（菜单里手动接管的不动，照 MERLIC 要显式交还）
     if (!bSetup && m_pLine && m_pLine->takenOver() && m_pLine->takeOverOrigin() == vision::TakeOverOrigin::Setup) {
         m_pLine->release(vision::ReleaseReason::LeaveSetup);  // 20261031 ZJH 交还给原来的远程控制方，原因记为离开调机
@@ -4287,7 +4179,7 @@ bool RunWindow::guardSetupOnly(const QString& strWhat) {
     // 还有快捷键、右键菜单、以及将来某人新加的第三条路。藏起来的按钮也仍然可以被程序化 click()。
     // 这一道摆在"真的要开编辑器了"那一刻，无论用户是从哪条路走过来的都得先过它
     if (AppMode::instance().mode() == AppMode::Mode::Setup) return true;
-    m_pFooter->showHint(tr("运行态不能%1；先切到「设置」").arg(strWhat), 3000);  // 20261031 ZJH 告诉人先切到调机态
+    m_pFooter->showHint(tr("生产态不能%1；先切到「调机」").arg(strWhat), 3000);  // 20261031 ZJH 告诉人先切到调机态（20261102 ZJH 第 1 刀 P1d：顶栏早就叫「生产 / 调机」）
     return false;  // 20261031 ZJH 拒绝
 }
 
@@ -4411,7 +4303,7 @@ void RunWindow::placeSetupLayout() {
     // 切回工作台时下面照旧按工位类型摆。都只做 removeWidget / addWidget，不换父（两边的预览条都嵌着原生 HALCON 窗口）
     for (QWidget* w : {static_cast<QWidget*>(m_pTemplatePage.data()), static_cast<QWidget*>(m_pAsmWizard.data()),
                        static_cast<QWidget*>(m_pPrecisionPage.data()), static_cast<QWidget*>(m_pUiDesigner.data()),
-                       static_cast<QWidget*>(m_pRecipePage.data()), m_devicePage.p.data(), m_alignPage.p.data()}) {   // 20261027 ZJH P2-h3 加设备 / 对位页；20261011 ZJH Q2e-T6：子页先摘下藏起；20261012 ZJH Q6-T7 加体检页；20261019 ZJH Q14a 加界面设计页；20261027 ZJH P2-h1 加配方管理页
+                       static_cast<QWidget*>(m_pRecipePage.data()), m_devicePage.p.data()}) {   // 20261027 ZJH P2-h3 加设备页；20261011 ZJH Q2e-T6：子页先摘下藏起；20261012 ZJH Q6-T7 加体检页；20261019 ZJH Q14a 加界面设计页；20261027 ZJH P2-h1 加配方管理页
         if (!w) continue;  // 20261031 ZJH 没建的跳过
         m_pPanelGrid->removeWidget(w);          // 20261031 ZJH 从格子布局里摘下
         w->hide();         // 20261031 ZJH 藏起
@@ -5243,9 +5135,9 @@ void RunWindow::onFlowChanged(const QString& strStation) {
 
 // 20261031 ZJH 方案被整批换掉工位后重铺界面，必要时选回调用方要留的那个工位
 void RunWindow::reloadStations(const QString& strHint, const QString& strKeepStation) {
-    // 20261006 ZJH BV 对位 P1-6b：与换型成功后同一条路（工位表、网格、左栏、缓存、编辑区强制重读）。
-    // 评审 m9：组合根在导入之前已让编辑器给草稿一个了断，这里一般丢不了东西；万一丢了，说的是导入不是换型
-    rebuildForNewSolution(strHint.isEmpty() ? tr("BV 导入整批换过了工位：编辑区里那份没生效的草稿已作废，画布已按导入后的方案重读") : strHint);
+    // 20261102 ZJH 与换型成功后同一条路（工位表、网格、左栏、缓存、编辑区强制重读）。
+    // 评审 m9：组合根在改方案之前已让编辑器给草稿一个了断，这里一般丢不了东西；万一丢了，说的是工位整批重铺不是换型（调用方没给话时用通用那句）
+    rebuildForNewSolution(strHint.isEmpty() ? tr("方案的工位整批换过了：编辑区里那份没生效的草稿已作废，画布已按新方案重读") : strHint);
     // 20261010 ZJH 评审 I3：重铺会把左栏选回第一个工位（setStations 的约定）。调用方要留在某个工位（改拍照位置表 = 留在
     // 装配工位上，阶段板接着显示）就选回去；工位已不在方案里就算了
     if (strKeepStation.isEmpty() || !m_solution.station(strKeepStation)) return;
@@ -5286,7 +5178,7 @@ void RunWindow::onLimitEditRequested(const abi::CheckItem& itemRef) {
     // 20260928 ZJH ⑤b P3c：同一时刻（登录框的嵌套事件循环之前）算好这一项在本件里有几个共用限值、实测范围——之后表会被下一帧换掉
     const ItemSpread spread = itemSpread(m_pChecks->items(), item);
     // 20261029 ZJH 审核 S9：工位也在**同一时刻**（登录框之前）钉住。原来在 require 之后才取 currentStation()——登录框是嵌套事件循环，
-    // 工程师输口令那十几秒里 PLC 切显示工位（FCPI）/ 换型 / 手动选点都会换掉当前工位，上下限就写进另一个有同名节点的工位
+    // 工程师输口令那十几秒里换型都会换掉当前工位，上下限就写进另一个有同名节点的工位
     const QString strStation = currentStation();   // 20261029 ZJH 双击那一刻检查项表显示的工位（检查项不带工位名）
     // 20260915 ZJH M8-T2：第一道是权限——操作员双击会弹登录框，登上工程师/管理员当场放行，取消就什么都不发生
     if (!PermGuard::instance().require(Capability::EditParams)) return;
@@ -5518,11 +5410,7 @@ void RunWindow::onFlushed(const QString& strStation, const quartz::ui::RecordVie
     // 件号）。这是从"图像区只画当前选中工位"到"九宫格同时看全部工位"的核心改动——非选中工位的格子不再是
     // 摆着好看的占位，它必须实时反映各自工位的实况，否则多工位网格这个功能本身就不成立。冻结的格由 feedTile
     // 内部整条跳过（bThroughFreeze=false），只有下面第 ③ 步的单帧放行才有资格穿透冻结
-    // 20261007 ZJH P2-5b 评审 M1：例外——正在手动选点的那一格等的「定位失败那一帧」（记录节流 100 ms 才到，提示条往往先到、格子已冻在上一件）
-    // 穿透冻结摆上去，之后的新帧照样被冻结挡住；摆上后旧帧上的点作废
-    const bool bPickFrame = isManualPickFrame(strStation, latest);   // 20261007 ZJH 是不是失败那一帧
-    feedTile(strStation, latest, bPickFrame);                        // 20261031 ZJH 每个工位都喂自己那一格，失败帧可穿透冻结
-    if (bPickFrame) onManualPickFrameArrived(strStation);            // 20261007 ZJH 旧点作废、提醒收起
+    feedTile(strStation, latest, false);   // 20261102 ZJH 每个工位都喂自己那一格，冻结着的格不穿透
 
     // 20260907 ZJH U1-a Task 4：判定块/检查项表/图像/底栏计数四个"这个工位当前长什么样"的展示，只对当前选中
     // 工位更新——非当前工位此刻没人看，往这四处推数据也白推（下次真选中它时 onStationSelected 会从 m_mapLatest/
@@ -5608,7 +5496,7 @@ void RunWindow::onStationSelected(const QString& strStation) {
     // 解冻目标取 m_pGrid->selected()（切换**之前**的那一格）——必须在下面 setSelected 改掉它之前取，取到空串
     // （网格刚建好还没选过任何一格）时 returnToLive 内部跳过解冻
     // 20261029 ZJH 审核 S8：预览态下切工位，returnToLive 先还预览那台相机。还不回去时它留在预览、底栏说原因，这里**照常切过去**：
-    // 左栏 / PLC 切显示在发这个信号之前已经换了当前工位，拒绝要把左栏掰回去；而 leavePreview 失败时已清掉预览记号，拒了也留不住什么
+    // 左栏在发这个信号之前已经换了当前工位，拒绝要把左栏掰回去；而 leavePreview 失败时已清掉预览记号，拒了也留不住什么
     returnToLive(m_pGrid->stationOfTile(m_pGrid->selected()));   // 20261026 ZJH P2-e2：选中的可能是副格——解冻它的工位
     // 20260907 ZJH U1-c Task 3：网格的选中外框跟着切。放大态下 StationGrid::setSelected 内部还会顺带换掉
     // 当前可见的那一格（applyZoomVisibility），所以"放大着切工位"看到的是新工位被放大，不是一片空白
@@ -6122,13 +6010,9 @@ void RunWindow::refreshGridTiles() {
     const QString strCur = m_pRail->currentStation();   // 20261026 ZJH 选中的工位
     // 20261026 ZJH 评审 I2：新格子没冻着——单帧态在这里退回实时（同切工位），不然格子活着、右栏还停在冻住那一件
     if (!strCur.isEmpty()) returnToLive(strCur);
-    // 20261026 ZJH 格子要整批重建：先摘掉点选（旧视图还在）——同 rebuildForNewSolution 的次序
-    disarmManualPick();     // 20261026 ZJH 点选挂在旧视图上
-    m_nPickShownId = 0;     // 20261026 ZJH 在新格子上重摆
     applyGridTiles(vecPlan);   // 20261026 ZJH 重建
     if (!strCur.isEmpty()) m_pGrid->setSelected(strCur);   // 20261026 ZJH 外框接回去（重建清了选中）
     // 20261026 ZJH 最近一条不用在这里重画：setTiles 摆完这一页发 pageChanged，onGridPageChanged 照缓存把这一页的格子画上（上面已退回实时、没有冻着的格）
-    if (m_pickQueue.hasCurrent()) refreshManualPick();   // 20261026 ZJH 还有在等的：在新格子上重新摆
 }
 
 // 20261031 ZJH 多相机工位取主格那一份记录，单相机工位原样返回
@@ -6147,8 +6031,60 @@ void RunWindow::feedPopOut(StationPopOut* pPop, const RecordView& v) {
     pPop->tile()->setPartNo(v.pFrame ? v.pFrame->nPartNo : v.nPartNo);   // 20261021 ZJH HC13-P3：件号（无帧记录用记录上的）
 }
 
+// 20261102 ZJH 第 2 刀 P3：位置工位 → 基准，至多每 kRefMarksMs 按装配状态重取一次（每帧都来，不能每帧去取快照）
+void RunWindow::refreshRefMarks() {
+    constexpr qint64 kRefMarksMs = 500;   // 20261102 ZJH 评审：重取间隔（毫秒）——基准是调机时偶尔改的，半秒跟上够了
+    const qint64 nNowMs = QDateTime::currentMSecsSinceEpoch();   // 20261102 ZJH 此刻
+    if (m_nRefMarksMs != 0 && nNowMs - m_nRefMarksMs < kRefMarksMs) return;   // 20261102 ZJH 刚取过
+    m_nRefMarksMs = nNowMs;     // 20261102 ZJH 记下这次
+    m_hashRefMarks.clear();     // 20261102 ZJH 重取
+    if (!m_asmHooks.fnStatus) return;   // 20261102 ZJH 没接上装配：没有基准可画
+    for (const vision::StationDef& st : m_solution.stations) {   // 20261102 ZJH 逐个工位
+        if (!vision::isAssemblyStation(st)) continue;            // 20261102 ZJH 只看装配工位
+        assembly::AssemblyDef def;                                // 20261102 ZJH 它的定义
+        if (!assembly::assemblyDefOf(st, &def, nullptr)) continue;   // 20261102 ZJH 读不出：跳过
+        bool bHasRef = false;   // 20261102 ZJH 有没有目标+对象位置（没有就不取状态）
+        for (const assembly::AsmPosition& p : def.vecPositions) bHasRef = bHasRef || p.eRole == assembly::AsmRole::TargetRef;   // 20261102 ZJH 逐个看
+        if (!bHasRef) continue;   // 20261102 ZJH 没有：跳过
+        const AsmStatusView sv = m_asmHooks.fnStatus(st.strName);   // 20261102 ZJH 此刻的引擎变量
+        if (!sv.bHasRuntime) continue;                               // 20261102 ZJH 没装配上：不画（不知道基准）
+        for (const assembly::AsmPosition& p : def.vecPositions) {    // 20261102 ZJH 逐个目标+对象位置
+            if (p.eRole != assembly::AsmRole::TargetRef) continue;   // 20261102 ZJH 只要目标+对象
+            assembly::AsmRefPose ref;                                 // 20261102 ZJH 它的基准
+            if (!assembly::asmRefOf(p, sv.vars, &ref)) continue;     // 20261102 ZJH 没设 / 相机换了：不画
+            m_hashRefMarks.insert(assembly::positionStationOf(st.strName, p), RefMark{ref, p.strName});   // 20261102 ZJH 记下（键 = 位置工位名）
+        }
+    }
+}
+
+// 20261102 ZJH 第 2 刀 P3：这一条是目标+对象位置的位置工位、设了基准——拷一份显示包加上基准十字（原记录不动）
+RecordView RunWindow::withRefOverlay(const RecordView& v) {
+    if (!v.pDisplay) return v;   // 20261102 ZJH 没有显示包（超时、在途超限）：没处可叠
+    refreshRefMarks();           // 20261102 ZJH 基准跟上（至多每 500 ms）
+    const auto it = m_hashRefMarks.constFind(v.strStation);   // 20261102 ZJH 这一格有没有基准
+    if (it == m_hashRefMarks.cend()) return v;                // 20261102 ZJH 没有：原样
+    int nW = 0;   // 20261102 ZJH 原图宽（臂长按它）
+    int nH = 0;   // 20261102 ZJH 原图高
+    if (v.pReduced) {            // 20261102 ZJH 显示出口缩过：源图幅记在缩图上（pFrame 可能已清）
+        nW = v.pReduced->nSrcWidth;    // 20261102 ZJH 源图宽
+        nH = v.pReduced->nSrcHeight;   // 20261102 ZJH 源图高
+    } else if (v.pFrame && v.pFrame->hoImage.IsInitialized()) {   // 20261102 ZJH 原帧在：直接量
+        Hlong nFw = 0;   // 20261102 ZJH 宽
+        Hlong nFh = 0;   // 20261102 ZJH 高
+        v.pFrame->hoImage.GetImageSize(&nFw, &nFh);   // 20261102 ZJH 量原图幅
+        nW = static_cast<int>(nFw);    // 20261102 ZJH 宽转 int
+        nH = static_cast<int>(nFh);    // 20261102 ZJH 高转 int
+    }
+    auto pPack = std::make_shared<vision::DisplayPack>(*v.pDisplay);   // 20261102 ZJH 拷一份（原包是共享的、只读）
+    pPack->overlays += asmRefOverlays(it.value().ref, it.value().strPosition, nW, nH);   // 20261102 ZJH 加上十字与字
+    RecordView out = v;          // 20261102 ZJH 拷记录视图（帧照共享）
+    out.pDisplay = pPack;        // 20261102 ZJH 换上加了十字的包
+    return out;                  // 20261102 ZJH 交回
+}
+
 // 20261031 ZJH 把一条记录摊到这个工位的格子上：多相机拆给几格，冻结时按需穿透
-void RunWindow::feedTile(const QString& strStation, const RecordView& vIn, bool bThroughFreeze) {
+void RunWindow::feedTile(const QString& strStation, const RecordView& vRaw, bool bThroughFreeze) {
+    const RecordView vIn = withRefOverlay(vRaw);   // 20261102 ZJH 第 2 刀 P3：目标+对象位置的位置工位叠上基准十字（别的工位原样）
     // 20261026 ZJH P2-e2（设计 2026-10-26-quartz-p2e-production-design 裁定 P2e-6）：多相机检测工位一条记录拆给几格——
     // 第一格（键 = 工位名）画主帧 + 主格的图元，副格各画同组那台的帧 + 读那台的节点的图元（原来全叠在主帧上，第二台的图元错位）。
     // 节点 → 相机按此刻的方案算（与工具副标题同一个判法）。单相机工位原样
@@ -6293,221 +6229,13 @@ void RunWindow::popOutStation(const QString& strKey) {
     if (!strPopTitle.isEmpty() && pPop->tile()->title() != strPopTitle) pPop->tile()->setTitle(strPopTitle);   // 20261029 ZJH 没变不写
 }
 
-// ============================================================================
-// 20261007 ZJH BV 对位 P2-5b：就地手动选点（S-HSK-12、04 §4.6、UI-36、QU-10）与 FCPI 切显示工位（UI-14）
-// ============================================================================
-
-void RunWindow::beginManualPick(const AlignManualPickPrompt& prompt) {
-    m_pickQueue.push(prompt, m_pickClock.elapsed());   // 20261007 ZJH 排队（倒计时从到达算起）
-    refreshManualPick();                               // 20261007 ZJH 队头是它就摆出来；不是就只刷排队数
-}
-
-// 20261031 ZJH 引擎撤回一条手动选点请求（超时或停止）：出队后按新队头重摆提示条
-void RunWindow::withdrawManualPick(quint64 nId) {
-    const bool bHead = m_pickQueue.withdraw(nId);   // 20261007 ZJH 引擎撤销（超时 / 停止）：出队、不回答
-    if (bHead) {                                    // 20261007 ZJH 撤的是正摆着的那个：换下一个或收起
-        m_pFooter->showHint(tr("手动选点已撤销（对位引擎超时或停止）：这条指令按定位失败回复了 PLC"), 5000);   // 20261007 ZJH 说一句
-    }
-    refreshManualPick();                            // 20261007 ZJH 重摆
-}
-
-// 20261031 ZJH 程序化地在当前等待的那一格上点一下（夹具或外部入口用），点上返回真
-bool RunWindow::manualPickAt(double dX, double dY) {
-    const AlignManualPickPrompt* p = m_pickQueue.current();   // 20261007 ZJH 队头
-    if (!p || m_strPickArmed.isEmpty()) return false;        // 20261007 ZJH 没有在等的 / 那一格不在画面上
-    ImageViewPort* pView = m_pGrid->view(m_strPickArmed);     // 20261007 ZJH 那一格
-    if (!pView || !pView->currentFrame()) return false;       // 20261007 ZJH 没有画面：点不了
-    onManualPickClicked(m_strPickArmed, dX, dY);              // 20261007 ZJH 与左键点图同一条路
-    return true;                                              // 20261007 ZJH 点上了
-}
-
-// 20261031 ZJH 按选点队列的队头重摆提示条、点选接口与倒计时
-void RunWindow::refreshManualPick() {
-    const AlignManualPickPrompt* p = m_pickQueue.current();   // 20261007 ZJH 队头
-    // 20261007 ZJH 队空：收起提示条、摘掉点选、停倒计时
-    if (!p) {
-        disarmManualPick();  // 20261031 ZJH 摘掉格子上的点选回调与十字、解冻
-        m_nPickShownId = 0;  // 20261031 ZJH 清掉「正在摆的是哪一次」，下次来了必重摆
-        m_pPickBar->hide();  // 20261031 ZJH 收起选点提示条
-        m_pPickTimer->stop();  // 20261031 ZJH 队空不再走倒计时
-        // 20261007 ZJH P2-5b 评审 m5：选点期间暂缓的 FCPI 切换，收场后补切
-        if (m_bDisplayDeferred) {
-            m_bDisplayDeferred = false;                                                            // 20261007 ZJH 只补一次
-            applyDisplayFilterNow(m_lstDisplayDeferred, m_strDisplayDeferredTitle, m_nDisplayDeferredIndex);   // 20261007 ZJH 补切
-            m_displaySwitch.noteShown(m_nDisplayDeferredIndex);                                    // 20261007 ZJH 当前索引 = 补切的那个
-        }
-        return;  // 20261031 ZJH 收场完毕
-    }
-    // 20261007 ZJH 队头没变：只刷倒计时与排队数（别把已点的十字清掉）
-    if (p->nId == m_nPickShownId) {
-        m_pPickBar->setRemaining(m_pickQueue.remainingMs(m_pickClock.elapsed()));  // 20261031 ZJH 剩余毫秒数按到达时刻起算
-        m_pPickBar->setQueued(m_pickQueue.size() - 1);  // 20261031 ZJH 排在后面的件数（不含正摆着的）
-        return;  // 20261031 ZJH 其它不动，保留已点的十字
-    }
-    disarmManualPick();                       // 20261007 ZJH 换了队头：先把上一个的点选与冻结撤掉
-    if (!m_strTplInPlace.isEmpty()) {         // 20261011 ZJH Q3 评审修正 B-1：现场改模板盖着网格——提示条与那一格都在网格里，收起来让人看得见（盖着会静默超时、这一件按失败）
-        closeInPlaceTemplate();               // 20261031 ZJH 收起现场改模板，露出网格
-        m_pFooter->showHint(tr("来了手动选点请求：现场改模板已收起（没训练的改动留在草稿里）"), 6000);  // 20261031 ZJH 底栏告诉现场改模板为什么被收起
-    }
-    m_nPickShownId = p->nId;                  // 20261007 ZJH 记下摆的是哪一次
-    const AlignManualPickPrompt prompt = *p;  // 20261007 ZJH 拷一份（下面的动作可能改队列）
-    const QString strStation = prompt.strStation;   // 20261007 ZJH 该位置的工位
-    // 20261007 ZJH 被 FCPI 滤掉了：清过滤（要让人看得见那一格）
-    if (!m_pGrid->displayFilter().isEmpty() && !m_pGrid->displayFilter().contains(strStation)) {
-        m_pGrid->setDisplayFilter({}, QString());   // 20261031 ZJH 清空过滤：全部工位都铺出来
-        m_displaySwitch.noteShowAll();              // 20261031 ZJH 记下当前显示状态为「全部」
-    }
-    // 20261007 ZJH 选中那一格：生产态连左栏一起切（同点格子）；调机态只换网格外框（不动编辑区）
-    if (AppMode::instance().mode() == AppMode::Mode::Run && m_pRail->currentStation() != strStation) {
-        m_pRail->selectStation(strStation);                                          // 20261007 ZJH 程序化选中（不回发信号）
-        if (m_pRail->currentStation() == strStation) onStationSelected(strStation);  // 20261007 ZJH 补一次切工位逻辑
-    }
-    m_pGrid->setSelected(strStation);         // 20261007 ZJH 外框（选中别页的会翻过去）
-    QString strNote;                          // 20261007 ZJH 附加提醒
-    ImageViewPort* pView = m_pGrid->view(strStation);   // 20261007 ZJH 那一格
-    if (pView) {  // 20261031 ZJH 那一格在本机网格上：接点选与冻结
-        // 20261007 ZJH 冻住那一格：人在点的时候画面不能被新帧刷走（引擎在等人，本来也不会再触发这个工位）
-        if (!m_pGrid->frozen(strStation)) {
-            m_pGrid->setFrozen(strStation, true);       // 20261031 ZJH 冻住这一格
-            m_bPickFroze = true;                        // 20261031 ZJH 记下是本窗口冻的，收场时才解冻
-        }
-        m_strPickArmed = strStation;                    // 20261007 ZJH 记下接在哪一格
-        pView->setPickSink([this, strStation](double dX, double dY) { onManualPickClicked(strStation, dX, dY); });   // 20261007 ZJH 左键点图
-        pView->setPickMarker(false, 0.0, 0.0);          // 20261007 ZJH 清掉上一次的十字
-        const abi::FramePtr pFrame = pView->currentFrame();   // 20261007 ZJH 画面那一帧
-        if (!pFrame) {  // 20261031 ZJH 格子还没收到过帧
-            strNote = tr("这一格还没有画面：等待失败那一帧或放弃");              // 20261031 ZJH 提醒先等帧
-        } else if (!manualPickFrameShown(prompt, strStation)) {  // 20261031 ZJH 有帧但不是失败的那一帧
-            // 20261007 ZJH P2-5b 评审 M1：画面还是别的帧（多半是上一件：失败那一帧的记录节流 100 ms 才到）——点了也不能确认，那一帧到了自动摆上
-            strNote = tr("等待失败那一帧：画面上还是别的帧（点了也不能确认），那一帧到了自动换上");
-        }
-    } else {  // 20261031 ZJH 本机网格没有这个工位
-        strNote = tr("工位「%1」不在本机画面上：请放弃或等超时").arg(strStation);  // 20261031 ZJH 只能放弃或等超时
-    }
-    m_pPickBar->showPrompt(prompt, tr("在工位「%1」那一格的图上点 Mark 中心（节点 %2）").arg(strStation, prompt.strNode), m_pickQueue.size() - 1);   // 20261007 ZJH 摆提示条
-    m_pPickBar->setNote(strNote);                                                         // 20261007 ZJH 提醒
-    m_pPickBar->setRemaining(m_pickQueue.remainingMs(m_pickClock.elapsed()));             // 20261007 ZJH 倒计时
-    if (!m_pPickTimer->isActive()) m_pPickTimer->start();                                 // 20261007 ZJH 开始走表
-    raise();                                                                              // 20261007 ZJH 产线在等人：主窗口提到前面
-}
-
-// 20261031 ZJH 撤掉当前接着的那一格的点选回调、十字与本窗口加的冻结
-void RunWindow::disarmManualPick() {
-    if (m_strPickArmed.isEmpty()) return;                        // 20261007 ZJH 没接：什么都不做
-    if (ImageViewPort* pView = m_pGrid->view(m_strPickArmed)) {  // 20261007 ZJH 那一格还在
-        pView->setPickSink(nullptr);                             // 20261007 ZJH 摘掉点选
-        pView->setPickMarker(false, 0.0, 0.0);                   // 20261007 ZJH 去掉十字
-    }
-    if (m_bPickFroze) m_pGrid->setFrozen(m_strPickArmed, false);  // 20261007 ZJH 本窗口冻的才解冻（单帧态本来冻着的不动）
-    m_bPickFroze = false;                                        // 20261007 ZJH 复位
-    m_strPickArmed.clear();                                      // 20261007 ZJH 没接了
-}
-
-// 20261031 ZJH 用户在某一格的图上点了一下：校验后记成选点并画十字
-void RunWindow::onManualPickClicked(const QString& strStation, double dX, double dY) {
-    if (strStation != m_strPickArmed || !m_pickQueue.hasCurrent()) return;   // 20261007 ZJH 不是正在等的那一格（防御）
-    ImageViewPort* pView = m_pGrid->view(strStation);                        // 20261007 ZJH 那一格
-    const abi::FramePtr pFrame = pView ? pView->currentFrame() : abi::FramePtr();   // 20261007 ZJH 画面那一帧
-    if (!pFrame || !pFrame->hoImage.IsInitialized()) return;                 // 20261007 ZJH 没有画面：不算
-    Hlong nW = 0, nH = 0;                                                    // 20261007 ZJH 原图图幅（换算到定位节点坐标系用）
-    try {  // 20261031 ZJH 读图幅时 HALCON 可能抛异常
-        HalconCpp::HTuple htW, htH;                                          // 20261007 ZJH 元组重载读（不是恰好一张图时不抛）
-        pFrame->hoImage.GetImageSize(&htW, &htH);                            // 20261007 ZJH 读图幅
-        if (htW.Length() != 1 || htH.Length() != 1) return;                  // 20261007 ZJH 不是一张图：不算
-        nW = htW[0].L();                                                     // 20261007 ZJH 宽
-        nH = htH[0].L();                                                     // 20261007 ZJH 高
-    } catch (HalconCpp::HException&) {  // 20261031 ZJH 图像对象异常读不出图幅
-        return;                                                              // 20261007 ZJH 读不出：不算
-    }
-    if (dX < 0.0 || dY < 0.0 || dX > static_cast<double>(nW - 1) || dY > static_cast<double>(nH - 1)) return;   // 20261007 ZJH 点在图外：不算
-    m_pickQueue.setPoint(dX, dY, static_cast<int>(nW), static_cast<int>(nH), pFrame->nTsUs);   // 20261007 ZJH 记点（可再点改；带上这一帧的时刻）
-    pView->setPickMarker(true, dX, dY);                                      // 20261007 ZJH 落十字
-    const AlignManualPickPrompt* pPrompt = m_pickQueue.current();            // 20261007 ZJH 队头（上面判过非空）
-    // 20261007 ZJH P2-5b 评审 M1：点在失败那一帧上「确认」才亮；点在别的帧上记着十字、确认灰着（那一帧到了这个点作废）
-    m_pPickBar->setPicked(true, QPointF(dX, dY), pPrompt != nullptr && manualPickFrameShown(*pPrompt, strStation));
-}
-
-// 20261031 ZJH 倒计时定时器每跳一次：把到期的请求按放弃回答并重摆
-void RunWindow::onManualPickTick() {
-    const QVector<AlignManualPickAnswer> vecExpired = m_pickQueue.expire(m_pickClock.elapsed());   // 20261007 ZJH 到期的出队（按放弃回答）
-    for (const AlignManualPickAnswer& a : vecExpired) answerManualPick(a);                         // 20261007 ZJH 逐个交出
-    if (!vecExpired.isEmpty()) m_pFooter->showHint(tr("手动选点到时没有确认：按定位失败回复了 PLC"), 5000);   // 20261007 ZJH 说一句
-    refreshManualPick();   // 20261007 ZJH 队头到期就换下一个 / 收起（不留悬空的提示条）；没变只刷倒计时
-}
-
-// 20261031 ZJH 把选点结果交还组合根，由它转给对位引擎
-void RunWindow::answerManualPick(const AlignManualPickAnswer& a) {
-    if (m_fnPickAnswer) m_fnPickAnswer(a);   // 20261007 ZJH 交给组合根（没接就丢：引擎到点按超时失败）
-}
-
-// 20261031 ZJH 判断这条记录是不是正在等人点的那一格的失败帧
-bool RunWindow::isManualPickFrame(const QString& strStation, const RecordView& v) const {
-    const AlignManualPickPrompt* p = m_pickQueue.current();               // 20261007 ZJH 队头
-    if (p == nullptr || m_strPickArmed.isEmpty() || strStation != m_strPickArmed) return false;   // 20261007 ZJH 不是正在点的那一格
-    if (p->nFrameTsUs == 0 || !v.pFrame) return false;                    // 20261007 ZJH 请求不知道帧时刻 / 这条没有帧：不特殊对待
-    return v.pFrame->nTsUs == p->nFrameTsUs;                              // 20261007 ZJH 就是失败那一帧
-}
-
-// 20261031 ZJH 判断格子上此刻显示的是不是请求所指的那一帧
-bool RunWindow::manualPickFrameShown(const AlignManualPickPrompt& prompt, const QString& strStation) const {
-    if (prompt.nFrameTsUs == 0) return true;                              // 20261007 ZJH 请求不知道帧时刻（夹具 / 老引擎）：不核
-    ImageViewPort* pView = m_pGrid->view(strStation);                     // 20261007 ZJH 那一格
-    const abi::FramePtr pFrame = pView ? pView->currentFrame() : abi::FramePtr();   // 20261007 ZJH 画面那一帧
-    return pFrame && pFrame->nTsUs == prompt.nFrameTsUs;                  // 20261007 ZJH 是不是失败那一帧
-}
-
-// 20261031 ZJH 失败那一帧到达格子后：作废点在别帧上的十字、收起等待提醒
-void RunWindow::onManualPickFrameArrived(const QString& strStation) {
-    const AlignManualPickPrompt* p = m_pickQueue.current();               // 20261007 ZJH 队头
-    if (p == nullptr) return;                                             // 20261007 ZJH 防御
-    // 20261007 ZJH 点过、但点在别的帧上：作废（十字去掉、说明回到「在哪一格点」、确认灰）
-    if (m_pickQueue.hasPoint() && m_pickQueue.pointFrameTsUs() != p->nFrameTsUs) {
-        m_pickQueue.clearPoint();                                         // 20261007 ZJH 点作废
-        if (ImageViewPort* pView = m_pGrid->view(strStation)) pView->setPickMarker(false, 0.0, 0.0);   // 20261007 ZJH 去掉十字
-        m_pPickBar->setPicked(false, QPointF());                          // 20261007 ZJH 确认灰、说明复原
-    }
-    m_pPickBar->setNote(QString());                                       // 20261007 ZJH 提醒收起（画面就是失败那一帧了）
-}
-
-// 20261031 ZJH PLC 发来的显示切换（FCPI）：按索引只显示某个 BV 工位的格子
-void RunWindow::applyAlignDisplaySwitch(int nIndex) {
-    QStringList lstOnly;   // 20261007 ZJH 只显示的工位（空 = 全部）
-    QString strTitle;      // 20261007 ZJH BV 工位标题
-    // 20261007 ZJH 同值不重复切 / 越界 / 那个 BV 工位没有位置工位：不切
-    if (!m_displaySwitch.decide(m_solution.align, nIndex, &lstOnly, &strTitle)) return;
-    m_bDisplayDeferred = false;   // 20261007 ZJH P2-5b 评审 m5：新的一次切换盖掉暂缓着的那次
-    // 20261007 ZJH P2-5b 评审 m5：正在手动选点、新过滤会把那一格滤掉——暂缓（人正盯着那一格点），选点收场后补切
-    const AlignManualPickPrompt* pPick = m_pickQueue.current();   // 20261007 ZJH 正摆着的那一次（没有为空）
-    // 20261007 ZJH 有人在点、这次是「只看某些工位」、且那一格不在里面：暂缓
-    if (pPick != nullptr && !lstOnly.isEmpty() && !lstOnly.contains(pPick->strStation)) {
-        m_bDisplayDeferred = true;                 // 20261007 ZJH 记下
-        m_lstDisplayDeferred = lstOnly;            // 20261007 ZJH 只看哪些
-        m_strDisplayDeferredTitle = strTitle;      // 20261007 ZJH 标题
-        m_nDisplayDeferredIndex = nIndex;          // 20261007 ZJH 索引
-        m_pFooter->showHint(tr("PLC 切换显示：%1——手动选点进行中，点完再切").arg(strTitle), 4000);   // 20261007 ZJH 说一句
-        return;                                    // 20261007 ZJH 这次先不切
-    }
-    applyDisplayFilterNow(lstOnly, strTitle, nIndex);   // 20261007 ZJH 当场切
-}
-
-// 20261031 ZJH 立刻套用显示过滤，并让选中的工位留在可见的格子里
-void RunWindow::applyDisplayFilterNow(const QStringList& lstOnly, const QString& strTitle, int nIndex) {
-    m_pGrid->setDisplayFilter(lstOnly, strTitle);   // 20261007 ZJH 网格只铺这些（格子不销毁）
-    m_pFooter->showHint(nIndex == 0 ? tr("PLC 切换显示：全部工位") : tr("PLC 切换显示：%1").arg(strTitle), 3000);   // 20261007 ZJH 说一句
-    // 20261007 ZJH 选中的工位被滤掉了：选中这一组的第一个（右栏跟着它走）
-    if (!lstOnly.isEmpty() && !lstOnly.contains(m_pGrid->stationOfTile(m_pGrid->selected())) && AppMode::instance().mode() == AppMode::Mode::Run) {   // 20261026 ZJH P2-e2：副格按它的工位
-        m_pRail->selectStation(lstOnly.first());  // 20261031 ZJH 选中这一组的第一个工位
-        if (m_pRail->currentStation() == lstOnly.first()) onStationSelected(lstOnly.first());  // 20261031 ZJH 程序化选中不回发信号，补一次切工位逻辑
-    }
-}
-
 // 20261019 ZJH Q14d 评审 A-S1：成员（实例表、选项卡表）先于 ~QWidget 删子窗口就析构了；还开着的、已关排着删的对话框
 // 要到 ~QWidget 里才删，它们的 destroyed 回调（摘实例）会去改已析构的表。成员还活着时先断开它们连到本窗口的信号
 RunWindow::~RunWindow() {
     for (ViewLayer* pLayer : findChildren<ViewLayer*>()) pLayer->disconnect(this);   // 20261027 ZJH P2-h6：视图层同理（排着删的也在）
 }
 
-// 20261031 ZJH 关窗：收掉手动选点、按脏则存把方案写回当前配方文件，再通知组合根
+// 20261102 ZJH 关窗：按脏则存把方案写回当前配方文件，再通知组合根
 void RunWindow::closeEvent(QCloseEvent* pEvent) {
     if (m_pUiDesigner) m_pUiDesigner->flushSave(true);   // 20261019 ZJH Q14a：设计页停手还没到 0.5 s 的改动先存（关窗之后没人再存它）
     // 20260904 ZJH 关窗自动存（设计 §6.5）：只有脏了才存，没改过参数的方案不需要重写文件。S1-b 不引入「另存为」，
@@ -6528,12 +6256,6 @@ void RunWindow::closeEvent(QCloseEvent* pEvent) {
     // 修法不是加个 setter 再接 recipeChanged 信号：**抄一份就一定会有忘记同步的那一天**
     // （这次就是这么来的）。改成存盘时**现问** RecipeManager——它是唯一知道"现在跑的是哪一份"的人。
     // 判据本身抽成了 vision::solutionSavePath，在 TestRecipeManager.cpp 里按 RED→GREEN 钉死
-    // 20261006 ZJH 评审 M1：先让组合根把别处攒着、还没写进方案的改动当场写进来（对位窗口停手不到 1.5 s 的结构改动），
-    // 再按脏则存——closing() 发在存盘之后，app.exec() 返回后不再存盘，晚了就丢
-    // 20261007 ZJH BV 对位 P2-5b：还在等人点的手动选点一律按放弃回答（引擎不必干等到超时），提示条与点选收掉
-    for (const AlignManualPickAnswer& a : m_pickQueue.abandonAll()) answerManualPick(a);
-    refreshManualPick();  // 20261031 ZJH 收掉提示条与点选
-    if (m_fnBeforeCloseSave) m_fnBeforeCloseSave();  // 20261031 ZJH 让组合根把别处攒着的改动先写进方案
     const QString strCur = m_pRecipes ? m_pRecipes->currentPath() : QString();   // QPointer，管理器先死也只是空
     const QString strTarget = vision::solutionSavePath(strCur, m_strSolutionPath);  // 20261031 ZJH 存盘目标现问配方管理器，不用构造时抄的那份
     const QString strSavePath = strTarget.isEmpty() ? vision::Solution::defaultPath() : strTarget;  // 20261031 ZJH 算不出目标就落到缺省方案路径
@@ -6602,7 +6324,7 @@ void RunWindow::followDashboardStation() {
 // 20261031 ZJH 按方案里的模板条目重设失败计数器关注的节点集合
 void RunWindow::refreshTemplateWatch() {
     QSet<QString> setKeys;   // 20261011 ZJH 关注的节点（工位/节点）：方案里的模板条目（不读盘）
-    for (const TemplateEntry& e : templateEntries(m_solution, m_registry, -1).vecEntries) setKeys.insert(TemplateFailTracker::keyOf(e.strStation, e.strNode));  // 20261031 ZJH 每个模板条目登记一个工位与节点的键
+    for (const TemplateEntry& e : templateEntries(m_solution, m_registry).vecEntries) setKeys.insert(TemplateFailTracker::keyOf(e.strStation, e.strNode));  // 20261031 ZJH 每个模板条目登记一个工位与节点的键（20261102 ZJH 删 BV：不再带品种参数 -1）
     m_tplFails.setWatched(setKeys);  // 20261031 ZJH 只数关注的节点
 }
 
@@ -6665,7 +6387,7 @@ void RunWindow::openAsmTraceRun(QString strStation, quint64 nRunSeq) {
 void RunWindow::refreshTemplateButtons() {
     QSet<QString> setStations;   // 20261011 ZJH 有模板条目的工位（不读盘）；没有模板制作页时一个都不露（点了也没处去）
     if (m_pTemplatePage) {       // 20261031 ZJH 有模板制作页才露按钮
-        for (const TemplateEntry& e : templateEntries(m_solution, m_registry, -1).vecEntries) setStations.insert(e.strStation);  // 20261031 ZJH 收集有模板的工位
+        for (const TemplateEntry& e : templateEntries(m_solution, m_registry).vecEntries) setStations.insert(e.strStation);  // 20261031 ZJH 收集有模板的工位（20261102 ZJH 删 BV：不再带品种参数 -1）
     }
     m_pGrid->setTemplateStations(setStations);  // 20261031 ZJH 交给网格显示按钮
 }
@@ -6686,10 +6408,6 @@ void RunWindow::openInPlaceTemplate(QString strStation, QString strNode) {
     if (AppMode::instance().mode() != AppMode::Mode::Run) {   // 20261011 ZJH 调机态：走调机那一页（同工作台的训练统一入口）
         showTemplatePage(strStation, strNode, static_cast<int>(TplTool::Box));  // 20261031 ZJH 打开调机态的模板页，工具选模型框
         return;                       // 20261031 ZJH 调机态到此为止
-    }
-    if (m_pickQueue.hasCurrent()) {   // 20261011 ZJH Q3 评审修正 B-1：手动选点在等人——精简态会把提示条与那一格一起盖住，先处理选点
-        m_pFooter->showHint(tr("正在等手动选点：先把选点做完，再改模板"), 4000);  // 20261031 ZJH 先做完选点
-        return;                       // 20261031 ZJH 不打开
     }
     // 20261011 ZJH 改参数权限（操作员点了弹登录框提权）→ 方案口令；有一道没过就什么都不动
     if (!PermGuard::instance().require(Capability::EditParams)) {
