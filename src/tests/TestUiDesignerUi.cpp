@@ -127,7 +127,7 @@
 #include "CheckItemTable.h"     // 20261028 ZJH P3-e 被测：检查项表的胶囊与色条
 #include "ToolWorkspace.h"      // 20261028 ZJH P3-g / i 被测：工具面板的空状态与标题条（场景 p3gi）
 #include "SetupSideColumn.h"    // 20261103 ZJH S1a：说明栏搬进整页右栏（场景 p3gi）
-#include <QScrollArea>          // 20261103 ZJH S1a：说明栏里的快速信息页（滚动区）
+#include "SideParamPanel.h"     // 20261104 ZJH P2a：右栏上块的参数面板（「还没选工具」搬到这里，场景 p3gi）
 #include "ToolBox.h"            // 20261028 ZJH P3-i 被测：工具库标题条（场景 p3gi）
 #include "SpcChart.h"           // 20261028 ZJH P3-z 被测：SPC 限线标签挪到右端（场景 p3z）
 #include "NodeSetupBar.h"       // 20261028 ZJH P3-z 被测：节点设置条按钮图标（场景 p3z）
@@ -6126,18 +6126,18 @@ int scenarioEmptyRegionP3gi(const QString& strRoot) {
     expect(pWsSetup && pWsSetup->regionHeader()->isVisible() && pWsSetup->regionHeader()->title() == QStringLiteral("工具面板"),
            "the tool panel has a 工具面板 header", pWsSetup ? pWsSetup->regionHeader()->title() : QString());
     // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §4 P1「右栏」，原型 rightTab 缺省 last）：说明栏整个搬进整页右栏，进调机态先停在「最近一次」
-    //（空流程只有工位判定那一行「还没跑」）；「还没选工具」照旧住在快速信息页——翻到那一页就露
+    //（空流程只有工位判定那一行「还没跑」）
+    // 20261104 ZJH P2a（P1 评审第 1 条）：「还没选工具」搬进整页右栏上块——不用翻页就看得见（原来要先翻到快速信息页才露，是放松）；快速信息页不再重复它
     SetupSideColumn* pSideCol = pWin->setupSideColumn();   // 20261103 ZJH 整页右栏
     QTabWidget* pSideTabs = pWsSetup ? pWsSetup->sideTabs() : nullptr;   // 20261103 ZJH 说明栏
     expect(pSideCol && pSideTabs && pSideCol->isVisible() && pSideCol->lowerBlock()->isAncestorOf(pSideTabs) && pSideTabs->currentWidget() == pSideCol->recentList()
                && pSideCol->recentList()->rowCount() == 1 && pSideCol->recentList()->row(0).strResult == QStringLiteral("还没跑"),
            "setup mode with an empty flow: the side column opens on recent runs (only the station row, not run yet)");
-    const int nInfoTab = pSideTabs ? pSideTabs->indexOf(pSideTabs->findChild<QScrollArea*>()) : -1;   // 20261103 ZJH 快速信息页（说明栏里唯一的滚动区页）
-    if (pSideTabs && nInfoTab >= 0) pSideTabs->setCurrentIndex(nInfoTab);   // 20261103 ZJH 人翻到快速信息
-    pump(20);
-    expect(pWsSetup && pSideTabs && pSideTabs->tabText(nInfoTab) == QStringLiteral("快速信息") && pWsSetup->emptyState()->isVisible()
-               && pWsSetup->emptyState()->title() == QStringLiteral("还没选工具"),
-           "setup mode with an empty flow: the 快速信息 page shows 还没选工具", pSideTabs ? pSideTabs->tabText(nInfoTab) : QString());
+    SideParamPanel* pSidePanel = pSideCol ? pSideCol->paramPanel() : nullptr;   // 20261104 ZJH 右栏上块的参数面板
+    expect(pSidePanel && pSideCol->paramBlock()->isVisible() && pSidePanel->emptyState()->isVisible() && pSidePanel->emptyState()->title() == QStringLiteral("还没选工具")
+               && pSideTabs && pSideTabs->currentWidget() == pSideCol->recentList(),
+           "setup mode with an empty flow: the side column's upper block shows 还没选工具 without turning pages");
+    expect(pWsSetup && !pWsSetup->emptyState()->isVisibleTo(pSideTabs), "the 快速信息 page does not repeat 还没选工具");
     // 20261028 ZJH P3-gi 变异补强（g11 存活）：工具面板「试跑一帧」的请求真接到编辑器的试跑（同工具条按钮那个槽）——
     // 流程是空的，编辑器的试跑闸门在工具条提示区写「画布上没有节点，无可试跑」；没接上提示区不会是这句
     EditorToolBar* pEdBar = pRig->pEditor->findChild<EditorToolBar*>();     // 20261028 ZJH 编辑器自己的工具条

@@ -1,6 +1,7 @@
 // 20261011 ZJH Q2b-T5 工具工作区显示模型的用例（设计 §4.1）：参数页签（图像 / 引用 / 常用数值、「+」加的）、结果页签、前序与后续卡片（数据、基准）、触发卡片
 #include <doctest/doctest.h>
 #include "CheckItem.h"   // 20261011 ZJH Q2d-T11：abi::kFieldOk
+#include "ITool.h"       // 20261104 ZJH P2a：右栏侦察算子
 #include "PluginHost.h"
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：节点上的开放标记
 #include "ToolRegistry.h"
@@ -787,4 +788,258 @@ TEST_CASE("P2-5 send result channel choices: only ascii / text channels of the c
     CHECK(sendChannels(QJsonObject()).isEmpty());
     CHECK(isSendTool(QStringLiteral("SendResult")));
     CHECK_FALSE(isSendTool(QStringLiteral("PlcWrite")));
+}
+
+// ============================================================================
+// 20261104 ZJH P2a（设计 2026-11-03-quartz-field-layout-design §4 P2）：整页右栏上块的参数行——判定 / 专家 / 显示三组、组内规格顺序、
+// 现场档 / 隐藏档 / 区域与按钮 / 连接器不列、依赖链不满足不列、群组为空、「未标定」判据与工作区同一个
+// ============================================================================
+namespace {
+
+// 20261104 ZJH 右栏侦察算子：各档、各种类、两条依赖链（一条挂在现场档上、一条挂在专家档开关上并再往下挂一层）
+class SideProbeTool : public abi::ITool {
+public:
+    QString typeName() const override { return QStringLiteral("SideProbe"); }
+    QString displayName() const override { return QStringLiteral("右栏侦察"); }
+    QString category() const override { return QStringLiteral("测试"); }
+    const QVector<abi::ParamSpec>& paramSpecs() const override {
+        static const QVector<abi::ParamSpec> s_vec = [] {
+            using T = abi::ParamTier;   // 20261104 ZJH 简写
+            using P = abi::ParamType;   // 20261104 ZJH 简写
+            auto fnSpec = [](const char* szKey, const char* szLabel, T eTier, P eType, const QVariant& varDef) {
+                abi::ParamSpec s;   // 20261104 ZJH 一条规格
+                s.strKey = QString::fromUtf8(szKey);
+                s.strLabel = QString::fromUtf8(szLabel);
+                s.tier = eTier;
+                s.type = eType;
+                s.varDefault = varDef;
+                return s;
+            };
+            QVector<abi::ParamSpec> v;
+            v << fnSpec("fieldNum", "常用数", T::Field, P::Double, 1.0);                               // 20261104 ZJH 现场档：工作区卡片，右栏不列
+            abi::ParamSpec fm = fnSpec("fieldMode", "常用档", T::Field, P::Enum, QStringLiteral("x"));   // 20261104 ZJH 现场档的上游
+            fm.lstEnumValue = {QStringLiteral("x"), QStringLiteral("y")};
+            fm.lstEnumText = {QStringLiteral("叉"), QStringLiteral("歪")};
+            v << fm;
+            abi::ParamSpec jl = fnSpec("jLow", "下限", T::Judge, P::Double, -5.0);   // 20261104 ZJH 判定档数值（带单位、范围）
+            jl.varMin = -100.0;
+            jl.varMax = 100.0;
+            jl.strSuffix = QStringLiteral("px");
+            jl.strTip = QStringLiteral("量到的值不得低于它");
+            v << jl;
+            v << fnSpec("eBtn", "训练", T::Expert, P::Button, QVariant());   // 20261104 ZJH 专家档按钮：不列
+            v << fnSpec("eLock", "锁定", T::Expert, P::Bool, false);        // 20261104 ZJH 专家档开关（下面两行的上游）
+            abi::ParamSpec ep = fnSpec("eLockPos", "锁定位置", T::Expert, P::Double, 0.0);   // 20261104 ZJH 锁定开着才露
+            ep.strDependKey = QStringLiteral("eLock");
+            ep.lstShowWhen = {QStringLiteral("true")};
+            v << ep;
+            abi::ParamSpec ec = fnSpec("eChain", "锁定细调", T::Expert, P::Int, 3);   // 20261104 ZJH 挂在锁定位置上（锁定位置藏了它也藏）
+            ec.strDependKey = QStringLiteral("eLockPos");
+            ec.lstShowWhen = {QStringLiteral("0")};
+            v << ec;
+            abi::ParamSpec jm = fnSpec("jMode", "判法", T::Judge, P::Enum, QStringLiteral("a"));   // 20261104 ZJH 判定档下拉
+            jm.lstEnumValue = {QStringLiteral("a"), QStringLiteral("b")};
+            jm.lstEnumText = {QStringLiteral("甲"), QStringLiteral("乙")};
+            v << jm;
+            abi::ParamSpec jd = fnSpec("jDep", "歪档上限", T::Judge, P::Double, 9.0);   // 20261104 ZJH 挂在现场档上游：常用档 = 歪 才露
+            jd.strDependKey = QStringLiteral("fieldMode");
+            jd.lstShowWhen = {QStringLiteral("y")};
+            v << jd;
+            v << fnSpec("dShow", "画叠加", T::Display, P::Bool, true);    // 20261104 ZJH 显示档
+            v << fnSpec("hSecret", "藏着的", T::Hidden, P::Double, 0.5);  // 20261104 ZJH 隐藏档：不列
+            abi::ParamSpec er = fnSpec("eRoi", "区域", T::Expert, P::Roi, QVariantMap());   // 20261104 ZJH 专家档区域：不列
+            er.lstEnumText = {QStringLiteral("rect1")};
+            v << er;
+            v << fnSpec("eNote", "备注", T::Expert, P::Text, QStringLiteral("无"));   // 20261104 ZJH 专家档文字
+            return v;
+        }();
+        return s_vec;
+    }
+    QVector<abi::FieldDesc> outputFields() const override { return {}; }
+    bool applyParams(const abi::ParamSet&, QString*) override { return true; }
+    abi::ToolStatus run(abi::ToolContext&) override { return abi::ToolStatus::Ok; }
+    void save(QJsonObject&) const override {}
+    void load(const QJsonObject&) override {}
+};
+
+// 20261104 ZJH 插件 + 侦察算子的注册表（进程内只建一次）
+ToolRegistry& sideReg() {
+    static ToolRegistry s;
+    static bool bLoaded = false;
+    if (!bLoaded) {
+        PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), s);
+        QString strErr;
+        s.registerTool(QStringLiteral("SideProbe"), [] { return std::unique_ptr<abi::ITool>(new SideProbeTool); }, &strErr);
+        bLoaded = true;
+    }
+    return s;
+}
+
+// 20261104 ZJH 右栏里某一行（没有 = 空）
+const WsParamTab* sideRow(const WsSideModel& m, const QString& strKey) {
+    for (const WsSideGroup& g : m.vecGroups) {
+        for (const WsParamTab& t : g.vecRows) {
+            if (t.strKey == strKey) return &t;
+        }
+    }
+    return nullptr;
+}
+
+// 20261104 ZJH 各组的档名（顺序）
+QStringList sideTiers(const WsSideModel& m) {
+    QStringList lst;
+    for (const WsSideGroup& g : m.vecGroups) lst << g.strTier;
+    return lst;
+}
+
+}  // namespace
+
+TEST_CASE("P2a side params: judge / expert / display groups in that order, spec order inside, field / hidden tiers, regions and buttons left out") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("探"), QStringLiteral("SideProbe"));
+    const WsSideModel m = buildSideParams(f, sideReg(), QStringLiteral("探"));
+    REQUIRE(m.bValid);
+    CHECK_FALSE(m.bGroup);
+    CHECK(m.strNode == QStringLiteral("探"));
+    CHECK(m.strType == QStringLiteral("SideProbe"));
+    // 20261104 ZJH 三组：判定 → 专家 → 显示（档名是插件原文写法）
+    CHECK(sideTiers(m) == QStringList({QString::fromUtf8("判定"), QString::fromUtf8("专家"), QString::fromUtf8("显示")}));
+    REQUIRE(m.vecGroups.size() == 3);
+    CHECK(m.vecGroups[0].eTier == abi::ParamTier::Judge);
+    CHECK(m.vecGroups[1].eTier == abi::ParamTier::Expert);
+    CHECK(m.vecGroups[2].eTier == abi::ParamTier::Display);
+    // 20261104 ZJH 组内规格顺序；锁定没开：锁定位置与挂在它下面的细调都不露；常用档 = 叉：歪档上限不露
+    CHECK(wsSideKeys(m) == QStringList({QStringLiteral("jLow"), QStringLiteral("jMode"), QStringLiteral("eLock"), QStringLiteral("eNote"), QStringLiteral("dShow")}));
+    // 20261104 ZJH 现场档、隐藏档、按钮、区域一个都不列
+    for (const char* sz : {"fieldNum", "fieldMode", "hSecret", "eBtn", "eRoi"}) CHECK(sideRow(m, QString::fromLatin1(sz)) == nullptr);
+    // 20261104 ZJH 行 = 工作区页签同一份：数值带单位、范围、悬停说明；下拉带取值与显示文字；开关、文字带此刻的值
+    const WsParamTab* pLow = sideRow(m, QStringLiteral("jLow"));
+    REQUIRE(pLow != nullptr);
+    CHECK(pLow->eKind == WsTabKind::Number);
+    CHECK(pLow->strLabel == QString::fromUtf8("下限"));
+    CHECK(pLow->strSuffix == QStringLiteral("px"));
+    CHECK(pLow->bHasRange);
+    CHECK(pLow->dMin == doctest::Approx(-100.0));
+    CHECK(pLow->dValue == doctest::Approx(-5.0));
+    CHECK(pLow->strTier == QString::fromUtf8("判定"));
+    CHECK(pLow->strHover.contains(QString::fromUtf8("量到的值不得低于它")));
+    const WsParamTab* pMode = sideRow(m, QStringLiteral("jMode"));
+    REQUIRE(pMode != nullptr);
+    CHECK(pMode->eKind == WsTabKind::Enum);
+    CHECK(pMode->lstEnumValues == QStringList({QStringLiteral("a"), QStringLiteral("b")}));
+    CHECK(pMode->lstEnumTexts == QStringList({QString::fromUtf8("甲"), QString::fromUtf8("乙")}));
+    const WsParamTab* pLock = sideRow(m, QStringLiteral("eLock"));
+    REQUIRE(pLock != nullptr);
+    CHECK(pLock->eKind == WsTabKind::Bool);
+    CHECK_FALSE(pLock->varValue.toBool());
+    const WsParamTab* pNote = sideRow(m, QStringLiteral("eNote"));
+    REQUIRE(pNote != nullptr);
+    CHECK(pNote->eKind == WsTabKind::Text);
+    CHECK(pNote->varValue.toString() == QString::fromUtf8("无"));
+    REQUIRE(sideRow(m, QStringLiteral("dShow")) != nullptr);
+    CHECK(sideRow(m, QStringLiteral("dShow"))->eKind == WsTabKind::Bool);
+    // 20261104 ZJH 工具不在：无效、一组都没有
+    const WsSideModel mNone = buildSideParams(f, sideReg(), QStringLiteral("没有"));
+    CHECK_FALSE(mNone.bValid);
+    CHECK(mNone.vecGroups.isEmpty());
+    // 20261104 ZJH 写过的值按写的出（不是缺省）；值变了模型就不相等（部件按它刷）
+    f.nodes[0].params.set(QStringLiteral("jLow"), 7.5);
+    const WsSideModel m2 = buildSideParams(f, sideReg(), QStringLiteral("探"));
+    REQUIRE(sideRow(m2, QStringLiteral("jLow")) != nullptr);
+    CHECK(sideRow(m2, QStringLiteral("jLow"))->dValue == doctest::Approx(7.5));
+    CHECK_FALSE(m2 == m);
+}
+
+TEST_CASE("P2a side params: rows whose dependency chain is not met are left out and come back when the upstream value changes") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("探"), QStringLiteral("SideProbe"));
+    // 20261104 ZJH 专家档开关打开：锁定位置露、挂在它下面的细调也露（锁定位置 = 0）；顺序照规格
+    f.nodes[0].params.set(QStringLiteral("eLock"), true);
+    WsSideModel m = buildSideParams(f, sideReg(), QStringLiteral("探"));
+    CHECK(wsSideKeys(m) == QStringList({QStringLiteral("jLow"), QStringLiteral("jMode"), QStringLiteral("eLock"), QStringLiteral("eLockPos"), QStringLiteral("eChain"),
+                                        QStringLiteral("eNote"), QStringLiteral("dShow")}));
+    // 20261104 ZJH 锁定位置改成非 0：细调藏（直接依赖不满足）
+    f.nodes[0].params.set(QStringLiteral("eLockPos"), 2.0);
+    m = buildSideParams(f, sideReg(), QStringLiteral("探"));
+    CHECK(sideRow(m, QStringLiteral("eLockPos")) != nullptr);
+    CHECK(sideRow(m, QStringLiteral("eChain")) == nullptr);
+    // 20261104 ZJH 锁定位置回 0、关掉锁定：锁定位置藏，挂在它下面的细调跟着藏（链上一层藏了下一层也藏，值满足也不露）
+    f.nodes[0].params.set(QStringLiteral("eLockPos"), 0.0);
+    f.nodes[0].params.set(QStringLiteral("eLock"), false);
+    m = buildSideParams(f, sideReg(), QStringLiteral("探"));
+    CHECK(sideRow(m, QStringLiteral("eLockPos")) == nullptr);
+    CHECK(sideRow(m, QStringLiteral("eChain")) == nullptr);
+    // 20261104 ZJH 上游在现场档（工作区卡片）：常用档切到「歪」，判定组里多出歪档上限（排在判法后面，规格顺序）
+    f.nodes[0].params.set(QStringLiteral("fieldMode"), QStringLiteral("y"));
+    m = buildSideParams(f, sideReg(), QStringLiteral("探"));
+    REQUIRE_FALSE(m.vecGroups.isEmpty());
+    QStringList lstJudge;
+    for (const WsParamTab& t : m.vecGroups[0].vecRows) lstJudge << t.strKey;
+    CHECK(lstJudge == QStringList({QStringLiteral("jLow"), QStringLiteral("jMode"), QStringLiteral("jDep")}));
+}
+
+TEST_CASE("P2a side params: the caliper lists its limits and expert rows (the input image key is a connector, not a row), carries the exposed name and scope tag; a group has none") {
+    Flow f = demo();
+    WsSideModel m = buildSideParams(f, reg(), QStringLiteral("卡尺"));
+    REQUIRE(m.bValid);
+    const QStringList lstTiers = sideTiers(m);
+    CHECK(lstTiers.size() >= 2);
+    CHECK(lstTiers.value(0) == QString::fromUtf8("判定"));
+    CHECK(lstTiers.value(1) == QString::fromUtf8("专家"));
+    CHECK(sideRow(m, QStringLiteral("min")) != nullptr);
+    CHECK(sideRow(m, QStringLiteral("max")) != nullptr);
+    CHECK(sideRow(m, QStringLiteral("interpolation")) != nullptr);
+    CHECK(sideRow(m, QStringLiteral("imageFrom")) == nullptr);    // 20261104 ZJH 输入图键是连接器（工作区图像页签），不当文字行
+    CHECK(sideRow(m, QStringLiteral("measureRoi")) == nullptr);   // 20261104 ZJH 现场档区域
+    CHECK(sideRow(m, QStringLiteral("sigma")) == nullptr);        // 20261104 ZJH 现场档数值
+    // 20261104 ZJH 每一行的档都是它所在组的档；现场档一个都没有
+    const QVector<abi::ParamSpec> vecSpecs = reg().paramSpecs(QStringLiteral("Caliper"));
+    for (const WsSideGroup& g : m.vecGroups) {
+        for (const WsParamTab& t : g.vecRows) {
+            const abi::ParamSpec* p = specOf(vecSpecs, t.strKey);
+            REQUIRE(p != nullptr);
+            CHECK(p->tier == g.eTier);
+            CHECK(p->tier != abi::ParamTier::Field);
+        }
+    }
+    // 20261104 ZJH 小标照 wsScopeOf（判定限随配方）；老方案清成不标
+    REQUIRE(sideRow(m, QStringLiteral("min")) != nullptr);
+    CHECK(sideRow(m, QStringLiteral("min"))->eScope == WsScope::Recipe);
+    WsSideModel mClr = m;
+    clearWsSideScopes(mClr);
+    REQUIRE(sideRow(mClr, QStringLiteral("min")) != nullptr);
+    CHECK(sideRow(mClr, QStringLiteral("min"))->eScope == WsScope::None);
+    // 20261104 ZJH 开放了的行带开放名
+    ExposeItem it;
+    it.eKind = ExposeKind::Param;
+    it.strRef = QStringLiteral("max");
+    it.strName = QStringLiteral("卡尺上限");
+    it.eType = ExposeType::Real;
+    writeNodeExposes(*f.node(QStringLiteral("卡尺")), {it});
+    m = buildSideParams(f, reg(), QStringLiteral("卡尺"));
+    REQUIRE(sideRow(m, QStringLiteral("max")) != nullptr);
+    CHECK(sideRow(m, QStringLiteral("max"))->strExposed == QStringLiteral("卡尺上限"));
+    REQUIRE(sideRow(m, QStringLiteral("min")) != nullptr);
+    CHECK(sideRow(m, QStringLiteral("min"))->strExposed.isEmpty());
+    // 20261104 ZJH 群组：有效、标群组、一组都没有；成员不足两个不成群组
+    const WsSideModel mg = buildSideGroupParams(QStringLiteral("群组1"), {QStringLiteral("卡尺"), QStringLiteral("斑点")});
+    CHECK(mg.bValid);
+    CHECK(mg.bGroup);
+    CHECK(mg.strNode == QStringLiteral("群组1"));
+    CHECK(mg.vecGroups.isEmpty());
+    CHECK(wsSideKeys(mg).isEmpty());
+    CHECK_FALSE(buildSideGroupParams(QStringLiteral("群组1"), {QStringLiteral("卡尺")}).bValid);
+}
+
+TEST_CASE("P2a calibration hint rule: a selected tool with pixel results on an uncalibrated station, not an assembly step") {
+    const Flow f = demo();
+    const WsModel mCal = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue);   // 20261104 ZJH 卡尺：量测值是 px
+    REQUIRE(wsHasPixelResult(mCal));
+    CHECK(wsCalibHintDue(mCal, false, false));               // 20261104 ZJH 没标定：露
+    CHECK_FALSE(wsCalibHintDue(mCal, false, true));          // 20261104 ZJH 标定过：不露
+    CHECK_FALSE(wsCalibHintDue(mCal, true, false));          // 20261104 ZJH 装配工步：不露
+    CHECK_FALSE(wsCalibHintDue(WsModel{}, false, false));    // 20261104 ZJH 没选工具：不露
+    const WsModel mJudge = buildWorkspace(f, reg(), QStringLiteral("判定"), {}, {}, lastValue);   // 20261104 ZJH 判定：没有像素结果
+    CHECK_FALSE(wsCalibHintDue(mJudge, false, false));
 }

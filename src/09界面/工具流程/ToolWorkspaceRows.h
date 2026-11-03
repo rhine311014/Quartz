@@ -189,6 +189,46 @@ void clearWsScopes(WsModel& model);
 // 20261102 ZJH P3-2：工作区露着的结果里有没有像素单位的。口径 = 字段描述的单位（abi::FieldDesc::strUnit，插件统一写「px」；面积类写「px²」也算）；
 // 图像结果不算（没有单位）
 bool wsHasPixelResult(const WsModel& model);
+// 20261104 ZJH P2a：「未标定：结果是像素（px）」该不该露——选了工具、不是装配工步（装配有自己的标定）、工位没标定、露着的结果里有像素单位的。
+// 工作区快速信息页与整页右栏上块共用这一个判据（不另算）
+bool wsCalibHintDue(const WsModel& model, bool bAsmMode, bool bStationCalibrated);
+
+// ============================================================================
+// 20261104 ZJH P2a（设计 2026-11-03-quartz-field-layout-design §4 P2「判定档、专家档进右栏，按分组一行一项」，原型 paramsHtml 的 prow / pgrp）：
+// 整页右栏上块的参数行——选中工具的判定 / 专家 / 显示档参数按档分组、组内规格顺序；现场档（工作区卡片）、隐藏档、连接器（输入图 / 引用）、
+// 区域与按钮（训练区）不列；依赖链此刻不满足的不列（与工作区同一个 wsParamVisible）。行就是工作区页签那一份 WsParamTab（值、范围、下拉、单位、悬停、开放名、小标）
+// ============================================================================
+struct WsSideGroup {
+    abi::ParamTier eTier = abi::ParamTier::Judge;   // 20261104 ZJH 这一组的档（判定 / 专家 / 显示）
+    QString strTier;                                 // 20261104 ZJH 档名（插件原文写法，同 wsTierName；部件按界面语言翻成组标题）
+    QVector<WsParamTab> vecRows;                     // 20261104 ZJH 这一组的行（规格顺序）
+};
+// 20261104 ZJH 一组逐字段相等（右栏拿它判「模型没变不动」）
+inline bool operator==(const WsSideGroup& a, const WsSideGroup& b) {
+    return a.eTier == b.eTier && a.strTier == b.strTier && a.vecRows == b.vecRows;   // 20261104 ZJH 档、档名、每一行都相同才相等
+}
+
+// 20261104 ZJH 右栏上块的整份模型
+struct WsSideModel {
+    bool bValid = false;              // 20261104 ZJH 假 = 没选工具 / 工具不在（上块露「还没选工具」）
+    bool bGroup = false;              // 20261104 ZJH 选的是群组（群组没有自己的参数：一组都没有）
+    QString strNode;                  // 20261104 ZJH 选中的工具（群组 = 群组名）
+    QString strType;                  // 20261104 ZJH 它的类型名（群组 = 群组的专用类型名）
+    QVector<WsSideGroup> vecGroups;   // 20261104 ZJH 各组（判定 → 专家 → 显示；空组不列）
+};
+// 20261104 ZJH 整份逐字段相等
+inline bool operator==(const WsSideModel& a, const WsSideModel& b) {
+    return a.bValid == b.bValid && a.bGroup == b.bGroup && a.strNode == b.strNode && a.strType == b.strType && a.vecGroups == b.vecGroups;   // 20261104 ZJH 全部相同才相等
+}
+
+// 20261104 ZJH 出单个工具的右栏模型（flowEff 同 buildWorkspace：草稿拓扑 + 方案参数）；工具不在 = 无效
+WsSideModel buildSideParams(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strNode);
+// 20261104 ZJH 群组的右栏模型：有效、bGroup 真、一组都没有（群组只露连到组外的连接器与成员的常用数值，都在工作区卡片上）；不成群组（成员不足两个）= 无效
+WsSideModel buildSideGroupParams(const QString& strGroup, const QStringList& lstMembers);
+// 20261104 ZJH 不分层的方案（老的单文件方案）不标「方案 / 配方」——把每一行清成不标（同 clearWsScopes）
+void clearWsSideScopes(WsSideModel& model);
+// 20261104 ZJH 右栏所有行的键（组的顺序、组内顺序；用例与部件认行用）
+QStringList wsSideKeys(const WsSideModel& model);
 
 // 20261011 ZJH 出工作区模型。flowEff = 草稿拓扑 + 方案参数；lstExtra* = 「+」加过的（会话内）；fnValue(「节点.字段」) 给上次的值文字（空 = 没有）。
 // 20261021 ZJH Q17-P1：节点附加键 wsTabs 里存的页签（取舍 D-b）与 lstExtra* 合起来算（存的在前）

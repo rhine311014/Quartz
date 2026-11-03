@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 04:15 - 右栏装当前工具的其余参数（P2 第一刀）
+- **修改文件**: `src/09界面/工具流程/SideParamPanel.h/.cpp`（新增）、`ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`SetupSideColumn.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestAsmUi.cpp`、`TestToolWorkspaceRows.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 整页右栏上块对所有工具露：工具说明一行（悬停全文）、「未标定」提示 + 去标定（与工作区共用 wsCalibHintDue 判据）、图像源页（选中图像源时）、判定 / 专家 / 显示三组参数一行一项（数值 / 下拉 / 勾选 / 文字 / 路径；依赖链当场重算露藏；「方案 / 配方」小标；右键开放 / 取消开放）。写值与工作区卡片同一个入口（onWsValueEdited / onWsParamEdited），被钳、被拒后摆回模型值，正在打字的框不被刷新打断。说明栏交给右栏时说明、未标定提示、「还没选工具」搬到上块，快速信息页只留停用、上次状态与完整报错、试跑入口、群组说明；装配排法照旧。P1 评审第 1 条（未标定提示要翻页）一并修、断言改回不翻页
+- **关联功能**: 调机界面重排 P2
+
 ### 03:20 - P1 评审与变异存活修复
 - **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`、`InspectSteps.h/.cpp`、`SetupStationList.h/.cpp`、`StepBar.cpp`、`StepPages.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`FlowListRows.cpp`、`FlowListView.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`src/tests/TestAsmUi.cpp`、`TestFlowListRows.cpp`、`TestInspectSteps.cpp`、`TestToolFlowUi.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`、`HANDOFF.md`
 - **修改类型**: 修改

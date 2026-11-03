@@ -833,9 +833,10 @@ private:
     void commitBenchInput();
     // ---- 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §3、§4 P1）：检测工位调机态 左 3 / 中 7 / 右 2 ----
     // 右 2 列是整页右栏（SetupSideColumn）：上块选中图像源时装图像源页；下块是工作区说明栏整个交过来（「最近一次」在最前）。
+    // 20261104 ZJH P2a：上块改装编辑器的参数面板（SideParamPanel：说明、未标定、图像源页、判定 / 专家 / 显示三组），一直露、标题跟着面板
     // 图集不在左栏页签里了：选中图像源时摆在中间工作区下方 (6,3,2,7)，工作区让成 (1,3,5,7)
     bool benchSourceSelected() const;  // 20261103 ZJH 编辑区此刻单选的是不是图像源
-    void syncBenchSelection();         // 20261103 ZJH 选中变了（或流程变了）：右栏上块露 / 藏与标题、「最近一次」选中行、图集带该不该摆（变了才重摆那一格）
+    void syncBenchSelection();         // 20261103 ZJH 选中变了（或流程变了）：「最近一次」选中行、图集带该不该摆（变了才重摆那一格）；20261104 ZJH P2a：上块不再由这里露 / 藏
     void refreshRecentRuns();          // 20261103 ZJH 「最近一次」按工具流程那一份流程与简报重排
     void setSideTabsOnColumn(bool bOut);   // 20261103 ZJH 说明栏交给右栏（检测排法）/ 收回工作区（装配排法，「最近一次」藏：装配排法看上去不变）
     bool m_bImageSetPlaced = false;    // 20261103 ZJH 图集带此刻摆在工作区下方（placeTemplateCell 记；选中变了比它决定要不要重摆）

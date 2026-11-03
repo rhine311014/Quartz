@@ -28884,6 +28884,45 @@ Starting now will judge every part NG. Start anyway?</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::SideParamPanel</name>
+        <message>
+            <source>判定</source>
+            <translation>Verdict</translation>
+        </message>
+        <message>
+            <source>专家</source>
+            <translation>Expert</translation>
+        </message>
+        <message>
+            <source>显示</source>
+            <translation>Show</translation>
+        </message>
+        <message>
+            <source>在左边的工具流程里点一个工具：判定与专家参数在这里，常用参数与前后连接在中间的工具面板</source>
+            <translation>Click a tool in the tool flow on the left: its judge and expert parameters are here; common parameters and connections are in the tool panel in the middle</translation>
+        </message>
+        <message>
+            <source>群组没有自己的参数：成员的常用数值在中间的工具面板上改</source>
+            <translation>A group has no parameters of its own: edit the members' common values in the tool panel in the middle</translation>
+        </message>
+        <message>
+            <source>这个工具没有判定 / 专家参数：常用参数在中间的工具面板上</source>
+            <translation>This tool has no judge / expert parameters: common parameters are in the tool panel in the middle</translation>
+        </message>
+        <message>
+            <source>打开编辑框改这一项</source>
+            <translation>Open an editor to change this item</translation>
+        </message>
+        <message>
+            <source>选目录</source>
+            <translation>Choose Folder</translation>
+        </message>
+        <message>
+            <source>选文件</source>
+            <translation>Choose File</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::SolutionLock</name>
         <message>
             <source>两次输入的口令不一致</source>

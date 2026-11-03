@@ -725,12 +725,18 @@ void ToolWorkspace::rebuild() {
     clearRow(m_pTrigOutL);   // 20261031 ZJH 输出触发卡片行
     clearRow(m_pElseOutL);   // 20261011 ZJH Q2d
     const bool bValid = m_model.bValid;  // 20261031 ZJH 选没选工具
-    m_pEmptyHint->setVisible(!bValid);   // 20261031 ZJH 没选工具时露空状态
+    // 20261031 ZJH 没选工具时露空状态。20261104 ZJH P2a：说明栏交给整页右栏时「还没选工具」由右栏上块露（不用翻页就看得见），这里不再露
+    m_pEmptyHint->setVisible(!bValid && !m_bSideOut);
     // 20261028 ZJH P3-gi 评审 2：「还没选工具」住在快速信息页里——没选工具时切回这一页（别的页签是宿主挂的结果 / 检查器，没选工具时没东西看），
     // 免得人停在别的页签上看到一片空白；说明栏被人主动收起的不替他展开
     // 20261103 ZJH S1a：「最近一次」（最前那一页）列的是全站，没选工具也有东西看——停在它上面不切走；快速信息按页认（前面插了一页，下标不再是 0）
     QWidget* pCurSide = m_pSideTabs->currentWidget();   // 20261103 ZJH 人此刻停在哪一页
-    if (!bValid && pCurSide != m_pInfoPage && pCurSide != m_pLeadPage.data()) m_pSideTabs->setCurrentWidget(m_pInfoPage);   // 20261103 ZJH 宿主挂的结果 / 检查器页：切回快速信息
+    if (!bValid && pCurSide != m_pInfoPage && pCurSide != m_pLeadPage.data()) {   // 20261103 ZJH 宿主挂的结果 / 检查器页
+        // 20261104 ZJH P2a：交给整页右栏时「还没选工具」不在快速信息页了——切回「最近一次」（露着的话）；收回工作区时照旧切回快速信息
+        const int nLead = m_pLeadPage ? m_pSideTabs->indexOf(m_pLeadPage.data()) : -1;   // 20261104 ZJH 「最近一次」那一页
+        const bool bToLead = m_bSideOut && nLead >= 0 && m_pSideTabs->isTabVisible(nLead);   // 20261104 ZJH 交出去了且它露着
+        m_pSideTabs->setCurrentWidget(bToLead ? m_pLeadPage.data() : m_pInfoPage);   // 20261104 ZJH 切过去
+    }
     // 20261031 ZJH 加号、触发页签、删除按钮与放置区跟着有没有选工具显隐
     for (QWidget* w : {static_cast<QWidget*>(m_pBtnAddParam), static_cast<QWidget*>(m_pBtnAddResult), m_pTrigInTab, m_pTrigOutTab,
                        static_cast<QWidget*>(m_pBtnDelete), static_cast<QWidget*>(m_pDropZone)}) {
@@ -1631,6 +1637,10 @@ void ToolWorkspace::showSidePage(QWidget* pPage) {
 void ToolWorkspace::setSideHandedOut(bool bOut) {
     if (bOut == m_bSideOut) return;   // 20261103 ZJH 没变：不动（反复摆不抖）
     m_bSideOut = bOut;                // 20261103 ZJH 记下此刻在哪
+    // 20261104 ZJH P2a：工具说明、「未标定」提示、「还没选工具」三样交出去时在整页右栏上块、收回时回快速信息页——当场按新位置重摆这三样
+    m_pEmptyHint->setVisible(!m_model.bValid && !m_bSideOut);   // 20261104 ZJH 还没选工具
+    refreshInfo();                    // 20261104 ZJH 工具说明那一行
+    refreshCalibHint();               // 20261104 ZJH 未标定提示
     if (bOut) {                       // 20261103 ZJH 交出去
         m_lstSplitSizes = m_pSideSplit->sizes();   // 20261103 ZJH 记下两边的宽（收回时还原）
         m_pBtnInfo->hide();                        // 20261103 ZJH 收 / 展开钮藏起：说明栏摆在宿主那里，一直露着
@@ -1677,22 +1687,46 @@ QString ToolWorkspace::paramTabText(const QString& strKey) const {
     return pTab ? pTab->strValue : QString();   // 20261031 ZJH 没有这个页签返回空
 }
 
+// 20261104 ZJH P2a：开放项的菜单本体（原 addExposeActions 的后半段抽出来，工作区页签与整页右栏的行共用；字仍挂在 ToolWorkspace 的翻译上下文里）
+void addWsExposeActions(QMenu& menu, QObject* pCtx, const QString& strExposed, const QString& strWhy, bool bParam,
+                        const std::function<void()>& fnExpose, const std::function<void()>& fnUnexpose) {
+    if (!menu.isEmpty()) menu.addSeparator();   // 20261015 ZJH 与连接类的菜单项隔开
+    if (!strExposed.isEmpty()) {   // 20261015 ZJH 已开放：给取消
+        // 20261015 ZJH 点了发取消开放请求，由控制器入撤销栈
+        menu.addAction(QCoreApplication::translate("quartz::ui::ToolWorkspace", "取消开放「%1」").arg(strExposed), pCtx, [fnUnexpose] { if (fnUnexpose) fnUnexpose(); });
+        return;  // 20261015 ZJH 已开放就只给取消这一项
+    }
+    // 20261015 ZJH 按页签种类给开放项，点了发开放请求
+    QAction* pAct = menu.addAction(bParam ? QCoreApplication::translate("quartz::ui::ToolWorkspace", "设为配方参数") : QCoreApplication::translate("quartz::ui::ToolWorkspace", "设为配方结果"),
+                                   pCtx, [fnExpose] { if (fnExpose) fnExpose(); });
+    if (!strWhy.isEmpty()) {   // 20261015 ZJH 不能开放：灰着，原因写在悬停与状态提示里
+        pAct->setEnabled(false);  // 20261015 ZJH 灰掉：看得见但点不了，让人知道有这功能
+        pAct->setText(QCoreApplication::translate("quartz::ui::ToolWorkspace", "%1（%2）").arg(pAct->text(), strWhy));  // 20261015 ZJH 原因直接拼在菜单项文字后面，不用再悬停找
+    }
+}
+
+// 20261104 ZJH P2a：为什么不能开放（原 exposeRefusal 的判定本体抽出来，工作区页签与整页右栏的行共用）
+QString wsExposeRefusal(const vision::Flow& flow, const vision::ToolRegistry* pRegistry, const QString& strNode, const QString& strRef, bool bParam) {
+    if (!pRegistry) return QCoreApplication::translate("quartz::ui::ToolWorkspace", "这个页签不在了");   // 20261104 ZJH 没注册表：同原来「页签不在」那一句
+    const vision::FlowNode* pNode = flow.node(strNode);   // 20261015 ZJH 工具（有效流程）
+    if (!pNode) return QCoreApplication::translate("quartz::ui::ToolWorkspace", "工具「%1」不在流程里").arg(strNode);  // 20261015 ZJH 工具刚被删：说清是哪个
+    if (bParam && pNode->paramLocked(strRef)) return QCoreApplication::translate("quartz::ui::ToolWorkspace", "这个参数锁定，不能开放");   // 20261015 ZJH 装配主干锁着的（R6）
+    QString strWhyNot;   // 20261015 ZJH 不能开放的原因（R4 对应表）
+    // 20261015 ZJH 按工具类型与键查能开放成哪些 PLC 类型；一种都没有时 strWhyNot 带原因
+    const QVector<vision::ExposeType> vecTypes = vision::exposeTypesFor(bParam ? vision::ExposeKind::Param : vision::ExposeKind::Result,
+                                                                        pNode->strType, strRef, *pRegistry, &strWhyNot);  // 20261015 ZJH 续行：工具类型、键、登记表、原因出参
+    return vecTypes.isEmpty() ? strWhyNot : QString();   // 20261015 ZJH 能开放成至少一种类型 = 没有原因
+}
+
 // 20261015 ZJH Q13c-T3：往菜单里加开放项——已开放：「取消开放「名字」」；没开放：「设为配方参数 / 结果」（不能开放时灰着、原因写在菜单项上）
 void ToolWorkspace::addExposeActions(QMenu& menu, const QString& strTabId, bool bParam) {
     QString strNode, strRef;   // 20261015 ZJH 页签对应的工具（群组 = 成员）与键
     if (!tabTarget(strTabId, bParam, &strNode, &strRef)) return;   // 20261015 ZJH 页签不在：不加
-    if (!menu.isEmpty()) menu.addSeparator();   // 20261015 ZJH 与连接类的菜单项隔开
     const QString strExposed = tabExposedName(strTabId, bParam);   // 20261015 ZJH 此刻的开放名
-    if (!strExposed.isEmpty()) {   // 20261015 ZJH 已开放：给取消
-        menu.addAction(tr("取消开放「%1」").arg(strExposed), this, [this, strNode, strRef, bParam] { emit unexposeRequested(strNode, strRef, bParam); });  // 20261015 ZJH 点了发取消开放请求，由控制器入撤销栈
-        return;  // 20261015 ZJH 已开放就只给取消这一项
-    }
-    const QString strWhy = exposeRefusal(strTabId, bParam);   // 20261015 ZJH 不能开放的原因
-    QAction* pAct = menu.addAction(bParam ? tr("设为配方参数") : tr("设为配方结果"), this, [this, strNode, strRef, bParam] { emit exposeRequested(strNode, strRef, bParam); });  // 20261015 ZJH 按页签种类给开放项，点了发开放请求
-    if (!strWhy.isEmpty()) {   // 20261015 ZJH 不能开放：灰着，原因写在悬停与状态提示里
-        pAct->setEnabled(false);  // 20261015 ZJH 灰掉：看得见但点不了，让人知道有这功能
-        pAct->setText(tr("%1（%2）").arg(pAct->text(), strWhy));  // 20261015 ZJH 原因直接拼在菜单项文字后面，不用再悬停找
-    }
+    const QString strWhy = strExposed.isEmpty() ? exposeRefusal(strTabId, bParam) : QString();   // 20261015 ZJH 不能开放的原因（已开放时给的是取消，不用算）
+    // 20261104 ZJH P2a：菜单本体与整页右栏共用（点了发开放 / 取消开放请求，由控制器入撤销栈）
+    addWsExposeActions(menu, this, strExposed, strWhy, bParam, [this, strNode, strRef, bParam] { emit exposeRequested(strNode, strRef, bParam); },
+                       [this, strNode, strRef, bParam] { emit unexposeRequested(strNode, strRef, bParam); });
 }
 
 // 20261015 ZJH Q13c-T3：页签标识 → 它对应的工具名与键（参数键 / 结果字段名）；群组页签给成员名
@@ -1735,14 +1769,7 @@ QString ToolWorkspace::tabExposedName(const QString& strTabId, bool bParam) cons
 QString ToolWorkspace::exposeRefusal(const QString& strTabId, bool bParam) const {
     QString strNode, strRef;   // 20261015 ZJH 页签对应的工具与键
     if (!m_pRegistry || !tabTarget(strTabId, bParam, &strNode, &strRef)) return tr("这个页签不在了");  // 20261015 ZJH 没注册表或页签已被重建掉
-    const vision::FlowNode* pNode = m_flow.node(strNode);   // 20261015 ZJH 工具（有效流程）
-    if (!pNode) return tr("工具「%1」不在流程里").arg(strNode);  // 20261015 ZJH 工具刚被删：说清是哪个
-    if (bParam && pNode->paramLocked(strRef)) return tr("这个参数锁定，不能开放");   // 20261015 ZJH 装配主干锁着的（R6）
-    QString strWhyNot;   // 20261015 ZJH 不能开放的原因（R4 对应表）
-    // 20261015 ZJH 按工具类型与键查能开放成哪些 PLC 类型；一种都没有时 strWhyNot 带原因
-    const QVector<vision::ExposeType> vecTypes = vision::exposeTypesFor(bParam ? vision::ExposeKind::Param : vision::ExposeKind::Result,
-                                                                        pNode->strType, strRef, *m_pRegistry, &strWhyNot);  // 20261015 ZJH 续行：工具类型、键、登记表、原因出参
-    return vecTypes.isEmpty() ? strWhyNot : QString();   // 20261015 ZJH 能开放成至少一种类型 = 没有原因
+    return wsExposeRefusal(m_flow, m_pRegistry, strNode, strRef, bParam);   // 20261104 ZJH P2a：判定本体与整页右栏共用
 }
 
 // 20261015 ZJH Q13c-T3：按页签开放（与右键菜单项同一条判定与信号；界面用例不弹菜单直接调它）
@@ -1899,7 +1926,8 @@ void ToolWorkspace::refreshInfo() {
     const ToolInfo info = ToolCatalog::info(m_model.strType);   // 20261011 ZJH 工具说明
     QStringList lst;  // 20261031 ZJH 快速信息的各行，最后用换行标签拼起来
     lst << QStringLiteral("<b>%1</b>").arg(tr("快速信息").toHtmlEscaped());   // i18n: skip（富文本标签）
-    if (!info.strHint.isEmpty()) lst << info.strHint.toHtmlEscaped();     // 20261031 ZJH 目录里有工具说明就写上
+    // 20261031 ZJH 目录里有工具说明就写上。20261104 ZJH P2a：说明栏交给整页右栏时工具说明在右栏上块最上面（同一句不写两处）
+    if (!info.strHint.isEmpty() && !m_bSideOut) lst << info.strHint.toHtmlEscaped();
     if (!m_model.bEnabled) lst << QStringLiteral("<span style='color:%1'>%2</span>").arg(t.colorWarnText.name(), tr("已停用：这一轮不跑").toHtmlEscaped());   // i18n: skip（富文本）
     if (m_bHaveRun) {  // 20261031 ZJH 跑过：写上次的状态与耗时
         const double dMs = m_brief.nUs / 1000.0;   // 20261011 ZJH 耗时（毫秒）
@@ -2619,9 +2647,15 @@ void ToolWorkspace::setStationCalibrated(bool bCalibrated) {
 
 // 20261102 ZJH 按选中的工具与标定摆提示：选了工具、不是装配工步（装配有自己的标定）、工位没标定、露着的结果里有像素单位的才露
 void ToolWorkspace::refreshCalibHint() {
-    const bool bShow = m_model.bValid && !m_bAsmMode && !m_bStationCalibrated && wsHasPixelResult(m_model);   // 20261102 ZJH 四条都满足才露
+    const bool bDue = wsCalibHintDue(m_model, m_bAsmMode, m_bStationCalibrated);   // 20261102 ZJH 四条都满足才露（20261104 ZJH P2a：判据抽成纯函数，右栏共用）
+    // 20261104 ZJH P2a（设计 2026-11-03-quartz-field-layout-design §4 P1「快速信息的未标定提示并进参数区顶部」）：说明栏交给整页右栏时这一条由右栏上块露
+    //（选中就看得见、不用翻到快速信息页），这里不再露——同一句话不出现两处；装配排法说明栏收回工作区时照旧在这里露
+    const bool bShow = bDue && !m_bSideOut;
     // 20261102 ZJH 露：一行字（警示档）；不露：空字 = 藏起整条（InlineBanner 的约定）。字直接写在 tr 里（抽取认得）
     m_pCalibBanner->setMessage(InlineBanner::Level::Warn, bShow ? tr("未标定：结果是像素（px）") : QString());
+    if (bDue == m_bCalibDue) return;   // 20261104 ZJH 该不该露没变：不报
+    m_bCalibDue = bDue;                // 20261104 ZJH 记下
+    emit calibHintDueChanged(bDue);    // 20261104 ZJH 报给宿主（整页右栏上块跟着露 / 藏）
 }
 
 // 20261102 ZJH 用例看：提示露着没有（说明栏收着时也按「该不该露」算：横幅自己没被藏）

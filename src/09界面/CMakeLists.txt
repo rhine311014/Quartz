@@ -85,6 +85,9 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2b-T5 工具工作区部件（名称签、连接器页签、前后卡片与弧线、放置区、快速信息、状态栏、图像位；只发信号）
     工具流程/ToolWorkspace.h
     工具流程/ToolWorkspace.cpp
+    # 20261104 ZJH P2a 整页右栏上块的参数（工具说明、未标定提示、图像源位、判定 / 专家 / 显示三组一行一项；只发信号，写走工作区页签同一条写入口）
+    工具流程/SideParamPanel.h
+    工具流程/SideParamPanel.cpp
     # 20261015 ZJH Q13c-T4「配方参数和结果」页：显示模型（纯函数，见 TestExposePageRows.cpp）与部件（两张表、添加 / 删除；只发信号）
     工具流程/ExposePageRows.h
     工具流程/ExposePageRows.cpp

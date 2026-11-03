@@ -104,6 +104,7 @@ class PropertyPanel;          // 20261031 ZJH 前置声明：右栏属性面板
 class ToolBox;        // 20261031 ZJH 前置声明：左侧工具箱
 class ToolFlowView;   // 20261011 ZJH Q2b-T4：工具流程视图
 class ToolWorkspace;  // 20261011 ZJH Q2b-T5：工具工作区
+class SideParamPanel; // 20261104 ZJH P2a：整页右栏上块的参数面板
 class ExposePage;     // 20261015 ZJH Q13c-T4：「配方参数和结果」页
 
 // 20260922 ZJH **窗口收敛第③步：本类不再是 QMainWindow**（D1：三窗口收敛为一主窗口）。
@@ -237,7 +238,11 @@ public:
     void setPanelsDetached(bool bDetached);
     // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §4 P1「右栏」）：「图像源」页（一行说明 + ⓘ、相机区）不再是工具流程区的页签——
     // 宿主选中图像源时摆进整页右栏上块（换父一次，普通部件）；原来挂图集的 addSourcePanel 撤掉（图集挪到中间工作区下方，宿主自己摆）
+    // 20261104 ZJH P2a：图像源页住进参数面板（sideParamPanel，选中图像源才露）；宿主摆参数面板即可，这个口留给用例找部件
     QWidget* sourcePageWidget() const { return m_pSourceHost; }
+    // 20261104 ZJH P2a（设计 §4 P2「判定档、专家档进右栏」）：整页右栏上块的参数面板（工具说明、未标定提示、图像源页、判定 / 专家 / 显示三组一行一项）。
+    // 编辑器随工作区一起刷它（refreshWorkspace）、接它的改值 / 开放信号走工作区页签同一条写入口；宿主（运行画面）换父摆进右栏上块。没宿主接时认本对象作父、藏着
+    SideParamPanel* sideParamPanel() const { return m_pSideParams; }
     QString nodeTypeOf(const QString& strNode) const;   // 20261103 ZJH S1a：草稿里这个工具的类型（没有 = 空；宿主认「选中的是不是图像源」）
     // 20261026 ZJH P2-c3（设计 2026-10-26-quartz-p2c-multicam-design「c3」）：「图像源」页就地改相机的钩子（组合根接装配器；
     // 不给 = 页上的曝光 / 增益显示方案值、改不了）。撤 / 重做换回相机参数之后页面自己刷新、发 cameraFeatureEdited
@@ -723,6 +728,11 @@ private:
     void changeWsTabs(const QString& strNode, const QString& strParam, const QString& strResult, bool bAdd);   // 「+」加 / 收起页签：节点在方案里就存进方案（取舍 D-b），否则记会话
     bool ensurePanelOn(const QString& strNode);   // 训练区要的「当前节点」= 属性面板承载的那个（取舍 D-c）：没对上就让面板换过去；节点不在方案 = 假（已报原因）
     void hintCorrection(const QString& strNode, const QString& strKey, const QVariant& requested);   // 写成之后方案里的值与要写的不同（被钳了）：顶栏说改成了多少
+    // 20261104 ZJH P2a：工作区页签与整页右栏参数行共用的两个改值入口（数值：写 + 钳了说一句；别的种类：写）——同一条写路，不另开直写方案的路。
+    // 参数按值收（同原来的接法）：发信号的给的常是它模型里字段的引用，写值之后它重建、旧模型没了，引用随之悬空
+    void onWsValueEdited(QString strNode, QString strKey, double dValue);
+    void onWsParamEdited(QString strNode, QString strKey, QVariant value);
+    SideParamPanel* m_pSideParams = nullptr;  // 20261104 ZJH P2a：整页右栏上块的参数面板（宿主换父摆走；没宿主时认本对象作父、藏着）
     void refreshWorkspace();                  // 20261011 ZJH Q2b-T5：按此刻的选中、草稿、方案参数、上次结果重给工作区
     void refreshWorkspaceCalib();             // 20261102 ZJH P3-2：工作区「未标定」提示按这个工位此刻标没标定（refreshWorkspace / refreshParams 都调）
     QLabel* m_pSourcePage = nullptr;          // 20261011 ZJH Q2b-T6：工具流程面板的「图像源」页（只读）（20261103 ZJH S1a：只剩一行摘要）

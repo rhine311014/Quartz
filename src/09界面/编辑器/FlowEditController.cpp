@@ -53,6 +53,7 @@
 #include "ToolFlowGeometry.h"  // 20261011 ZJH Q2b-T3：连线分类（删触发连接只删不带数据的边）
 #include "ToolFlowView.h"      // 20261011 ZJH Q2b-T4：工具流程视图
 #include "ToolWorkspace.h"     // 20261011 ZJH Q2b-T5：工具工作区
+#include "SideParamPanel.h"    // 20261104 ZJH P2a：整页右栏上块的参数面板
 #include <QLabel>              // 20261011 ZJH Q2b-T6：「图像源」页
 #include "ToolWorkspaceRows.h"  // 20261011 ZJH Q2b-T5：工作区显示模型
 #include "UndoSession.h"       // 20261025 ZJH P2-b：方案会话的撤销栈
@@ -681,13 +682,10 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         refreshWorkspace();  // 20261031 ZJH 工作区页签按方案重摆
     });
     // 20261021 ZJH Q17-P1：工作区的信号按值接——发信号时给的是它模型里页签字段的引用，写值之后工作区重建、旧模型没了，引用随之悬空
-    connect(m_pWorkspace, &ToolWorkspace::valueEdited, this, [this](QString strNode, QString strKey, double dValue) {
-        if (setParamValue(strNode, strKey, dValue, nullptr)) hintCorrection(strNode, strKey, dValue);   // 20261021 ZJH Q17-P1：被钳了说一句
-    });
+    // 20261104 ZJH P2a：两个改值入口抽成成员（按值收参数），整页右栏的参数行接同一对（同一条写路）
+    connect(m_pWorkspace, &ToolWorkspace::valueEdited, this, &FlowEditController::onWsValueEdited);
     // 20261021 ZJH Q17-P1（设计 R1）：下拉 / 开关 / 文字 / 路径页签改值——与数值同一条写路（撤销、权限、锁、热更新、审计、自动重跑）
-    connect(m_pWorkspace, &ToolWorkspace::paramEdited, this, [this](QString strNode, QString strKey, QVariant value) {
-        setParamValue(strNode, strKey, value, nullptr);   // 20261021 ZJH Q17 变异 E15：钳位提示只管数值（数值走 valueEdited 那条），这里不调
-    });
+    connect(m_pWorkspace, &ToolWorkspace::paramEdited, this, &FlowEditController::onWsParamEdited);
     // 20261021 ZJH Q17-P1：训练区——区域进图上框选、按钮（训练 / 编辑掩模……）走属性面板按钮同一条路；都以面板承载的节点为准（取舍 D-c）
     connect(m_pWorkspace, &ToolWorkspace::roiRequested, this, [this](QString strNode, QString strKey) {
         if (!ensurePanelOn(strNode)) return;          // 20261031 ZJH 面板对不准这个节点：不框
@@ -756,6 +754,25 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20261015 ZJH Q13c-T3：页签右键开放 / 取消开放
     connect(m_pWorkspace, &ToolWorkspace::exposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { exposeTool(strNode, strRef, bParam, nullptr); });
     connect(m_pWorkspace, &ToolWorkspace::unexposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { unexposeTool(strNode, strRef, bParam, nullptr); });  // 20261015 ZJH 取消开放：工作区给的已是草稿名
+    // 20261104 ZJH P2a（设计 2026-11-03-quartz-field-layout-design §4 P2「判定档、专家档进右栏，按分组一行一项，改了就生效」）：整页右栏上块的参数面板。
+    // 图像源页住进它（选中图像源才露，P3 才重排）；改值、开放、去标定接工作区页签那同一套入口（撤销、钳位提示、权限、锁、热更新都同一份）
+    m_pSideParams = new SideParamPanel(this);
+    m_pSideParams->hide();                          // 20261104 ZJH 宿主摆它之前藏着（独立编辑器 / 用例不摆）
+    m_pSideParams->setSourcePage(m_pSourceHost);    // 20261104 ZJH 图像源页换父进面板（普通部件，没有原生窗口）
+    // 20261104 ZJH 面板会被宿主换父摆走：宿主先没的话面板跟着没——指针当场清掉，之后 refreshWorkspace 不再碰它
+    connect(m_pSideParams, &QObject::destroyed, this, [this] { m_pSideParams = nullptr; });
+    connect(m_pSideParams, &SideParamPanel::valueEdited, this, &FlowEditController::onWsValueEdited);   // 20261104 ZJH 数值行：同工作区数值页签
+    connect(m_pSideParams, &SideParamPanel::paramEdited, this, &FlowEditController::onWsParamEdited);   // 20261104 ZJH 别的种类：同工作区页签
+    // 20261104 ZJH 行上右键开放 / 取消开放：同工作区页签（编辑器起名、分位号、进撤销栈）
+    connect(m_pSideParams, &SideParamPanel::exposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { exposeTool(strNode, strRef, bParam, nullptr); });
+    connect(m_pSideParams, &SideParamPanel::unexposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { unexposeTool(strNode, strRef, bParam, nullptr); });
+    // 20261104 ZJH 「去标定」：同工作区快速信息页那一颗（组合根走运行画面标定入口：调机态 + 标定权限两道闸）
+    connect(m_pSideParams, &SideParamPanel::calibRequested, this, [this] {
+        if (m_srcHooks.fnOpenCalib) m_srcHooks.fnOpenCalib(m_strStation);   // 20261104 ZJH 这个工位的标定
+    });
+    // 20261104 ZJH 「未标定」提示该不该露：判据只在工作区算一份（wsCalibHintDue），右栏跟着露 / 藏
+    connect(m_pWorkspace, &ToolWorkspace::calibHintDueChanged, m_pSideParams, &SideParamPanel::setCalibHint);
+    m_pSideParams->setCalibHint(m_pWorkspace->calibHintDue());   // 20261104 ZJH 先抄一遍此刻的
 
     // 20260914 ZJH M1-T7：快捷键。撤销/重做/全选挂在**画布**上（WidgetWithChildrenShortcut）：焦点在属性面板的
     // 数值框或工具箱搜索框里时，Ctrl+Z/Ctrl+A 该归那个文本框，不该越过它去撤销画布——用户刚拖完节点，焦点本来就在画布。
@@ -4404,6 +4421,12 @@ void FlowEditController::refreshWorkspace() {
         if (!vision::isRecipeLayered(m_solution)) clearWsScopes(model);  // 20261031 ZJH 老的单文件方案不分层：清掉作用域小标
         m_pWorkspace->setModel(model, flowEff, &m_registry);             // 20261031 ZJH 交给工作区摆
     };
+    // 20261104 ZJH P2a：整页右栏参数面板的唯一出口（同上：老方案清小标）——与工作区同一时机、同一份有效流程，撤 / 重做、换工具、换工位、重载都经这里
+    const auto fnShowSide = [this, &flowEff](WsSideModel side) {
+        if (!m_pSideParams) return;                                       // 20261104 ZJH 还没建（构造早期）
+        if (!vision::isRecipeLayered(m_solution)) clearWsSideScopes(side);   // 20261104 ZJH 老的单文件方案不分层
+        m_pSideParams->setModel(side, flowEff, &m_registry);              // 20261104 ZJH 交给面板摆（样子没变原地改值）
+    };
     // 20261011 ZJH Q2d-T11：工具流程里选中的是群组 → 工作区按群组出（只露跨边界的连接器；MERLIC：群组不显示耗时）。
     // 先把视图的选中对齐画布（画布的选中信号先到这里、后到视图）：画布选中组外的工具时不能还按旧的群组出
     if (m_pToolFlow) m_pToolFlow->setSelectedNode(m_pCanvas->selectedNode());
@@ -4419,12 +4442,14 @@ void FlowEditController::refreshWorkspace() {
             mapExtraR.insert(strM, m_mapWsExtraResults.value(strM));  // 20261031 ZJH 成员加过的结果页签
         }
         fnShowModel(buildGroupWorkspace(flowEff, m_registry, strShown, lstMembers, mapExtraP, mapExtraR, fnValue));  // 20261031 ZJH 按群组建工作区模型
+        fnShowSide(buildSideGroupParams(strShown, lstMembers));   // 20261104 ZJH P2a：右栏写「群组没有参数」
         m_pWorkspace->setLastRun(nullptr);    // 20261031 ZJH 群组不显示上一轮结论
         m_pWorkspace->setMoreButton(false);   // 20261027 ZJH P2-h4 评审：群组没有节点设置
         return;  // 20261031 ZJH 群组到此为止
     }
     // 20261031 ZJH 按选中的单个工具建工作区模型
     fnShowModel(buildWorkspace(flowEff, m_registry, strNode, m_mapWsExtraParams.value(strNode), m_mapWsExtraResults.value(strNode), fnValue));
+    fnShowSide(buildSideParams(flowEff, m_registry, strNode));   // 20261104 ZJH P2a：右栏的判定 / 专家 / 显示三组（没选 = 「还没选工具」）
     // 20261027 ZJH P2-h4（裁定 h-10）：「更多设置…」——宿主有节点设置窗口、选中了一个工具、不是装配主干（主干没有节点设置）
     {
         const vision::FlowNode* pNodeMore = flowEff.node(strNode);  // 20261031 ZJH 选中的工具
@@ -4903,6 +4928,16 @@ bool FlowEditController::ensurePanelOn(const QString& strNode) {
 }
 
 // 20261021 ZJH Q17-P1（设计 R1）：数值写成之后方案里的值与要写的不同 = 被校验钳了（范围、奇数掩码……）：顶栏说改成了多少
+// 20261104 ZJH P2a：数值改值的共用入口（工作区数值页签、整页右栏数值行）——写进方案（一步撤销、同键连续改按现有规则合并），被钳了顶栏说改成多少
+void FlowEditController::onWsValueEdited(QString strNode, QString strKey, double dValue) {
+    if (setParamValue(strNode, strKey, dValue, nullptr)) hintCorrection(strNode, strKey, dValue);   // 20261021 ZJH Q17-P1：被钳了说一句
+}
+
+// 20261104 ZJH P2a：别的种类改值的共用入口（工作区下拉 / 开关 / 文字 / 路径页签、整页右栏同种类的行）——与数值同一条写路（撤销、权限、锁、热更新、审计、自动重跑）
+void FlowEditController::onWsParamEdited(QString strNode, QString strKey, QVariant value) {
+    setParamValue(strNode, strKey, value, nullptr);   // 20261021 ZJH Q17 变异 E15：钳位提示只管数值（数值走 valueEdited 那条），这里不调
+}
+
 void FlowEditController::hintCorrection(const QString& strNode, const QString& strKey, const QVariant& requested) {
     bool bNum = false;  // 20261031 ZJH 要写的值能不能转成数
     const double dWant = requested.toDouble(&bNum);  // 20261031 ZJH 要写的数值

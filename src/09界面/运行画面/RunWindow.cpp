@@ -2460,7 +2460,9 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     if (ToolWorkspace* pWs = pEditor->toolWorkspace(); pWs && !m_pSideColumn) {
         m_pSideColumn = new SetupSideColumn(m_pPanelHost);   // 20261103 ZJH 认中央区作父
         m_pSideColumn->hide();                               // 20261103 ZJH 先藏起，由 placeSetupLayout 摆
-        m_pSideColumn->setSourcePage(pEditor->sourcePageWidget());   // 20261103 ZJH 图像源页（一行说明 + ⓘ、相机区）进上块（换父这一次）
+        // 20261103 ZJH 图像源页（一行说明 + ⓘ、相机区）进上块（换父这一次）。20261104 ZJH P2a：上块装编辑器的参数面板（工具说明、未标定、
+        // 图像源页、判定 / 专家 / 显示三组参数；图像源页已在面板里），一直露、标题跟着面板摆着的工具
+        m_pSideColumn->setParamPanel(pEditor->sideParamPanel());
         pWs->insertLeadSidePage(m_pSideColumn->recentList(), tr("最近一次"));   // 20261103 ZJH 「最近一次」挂在说明栏最前
         pWs->setSidePageShown(m_pSideColumn->recentList(), false);          // 20261103 ZJH 说明栏交到右栏时才露（装配排法看上去不变）
         // 20261103 ZJH 点「最近一次」的一行：编辑区选中那个工具（同工位只选中、不重载）
@@ -2962,7 +2964,7 @@ void RunWindow::syncBenchSelection() {
     if (!m_pFlowEditor || !m_pSideColumn) return;   // 20261103 ZJH 没接编辑器 / 没有右栏
     const QString strNode = m_pFlowEditor->currentNode();   // 20261103 ZJH 编辑区选中的工具（没选 / 多选 = 空）
     const bool bSrc = benchSourceSelected();                 // 20261103 ZJH 是不是图像源
-    m_pSideColumn->showSourceParams(bSrc, strNode);          // 20261103 ZJH 上块：图像源才露（P2 起别的工具也有参数）
+    // 20261104 ZJH P2a：上块不再按图像源露 / 藏——一直露，内容与标题跟着编辑器的参数面板（编辑器 refreshWorkspace 时给它模型）
     m_pSideColumn->recentList()->setCurrentNode(strNode);    // 20261103 ZJH 「最近一次」亮那一行
     // 20261103 ZJH 图集带：调机态工作台、检测排法才管（placeTemplateCell 自己也守这几条）
     if (AppMode::instance().mode() != AppMode::Mode::Setup || !m_bInspectionLayout || setupCoverPage()) return;

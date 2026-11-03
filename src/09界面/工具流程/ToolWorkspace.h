@@ -48,6 +48,14 @@ class ToolRegistry;  // 20261031 ZJH 前置声明：算子注册表，本类只�
 
 namespace quartz::ui {
 
+// 20261104 ZJH P2a：参数 / 结果为什么不能开放成配方参数 / 结果（空 = 能开放）——工具不在流程里、参数锁定、对应表里一种类型都没有。
+// 工作区页签（exposeRefusal）与整页右栏的行共用这一份判定
+QString wsExposeRefusal(const vision::Flow& flow, const vision::ToolRegistry* pRegistry, const QString& strNode, const QString& strRef, bool bParam);
+// 20261104 ZJH P2a：往菜单里加开放项——已开放（strExposed 非空）：「取消开放「名」」；没开放：「设为配方参数 / 结果」，strWhy 非空时灰着、原因拼在字后。
+// 工作区页签右键（addExposeActions）与整页右栏行的右键共用这一份（菜单前面已有项时先加分隔线）
+void addWsExposeActions(QMenu& menu, QObject* pCtx, const QString& strExposed, const QString& strWhy, bool bParam,
+                        const std::function<void()>& fnExpose, const std::function<void()>& fnUnexpose);
+
 // 20261031 ZJH 工具面板：选中工具四周摆参数与结果页签和前后卡片，只发信号不写方案
 class ToolWorkspace : public QWidget {
     Q_OBJECT
@@ -165,6 +173,8 @@ public:
     // ---- 20261102 ZJH P3-2（用户 11-01 现场走查第 9 条「测量只给 px」）：工位没标定、选中的工具有像素单位的结果时，
     // 快速信息页顶上一条行内提示「未标定：结果是像素（px）」+「去标定」（不弹窗）----
     void setStationCalibrated(bool bCalibrated);                     // 宿主给：这个工位标定了没有（变了就重摆提示；缺省按标定过，不露）
+    // 20261104 ZJH P2a：提示「该不该露」（wsCalibHintDue，与露在哪无关）——说明栏交给整页右栏时快速信息页不再露这条，由右栏上块露（宿主接 calibHintDueChanged）
+    bool calibHintDue() const { return m_bCalibDue; }
     bool calibHintShown() const;                                     // 用例看：提示露着没有
     QString calibHintText() const;                                   // 用例看：提示那句话（不露 = 空）
     bool clickCalib();                                               // 用例口：点「去标定」（不露 = 假；与用户点同一条路）
@@ -204,6 +214,7 @@ signals:
     void plcChannelChosen(const QString& strNode, const QString& strChannel);   // 20261101 ZJH P2-1：PLC 读 / 写的通道下拉选了一个（编辑器写 channel，一步撤销）
     void plcChannelCreateRequested(const QString& strNode);                     // 20261101 ZJH P2-2：通道下拉最后一项「新建 PLC 通道…」（编辑器开对话框、写 comm 段并选进来，一步撤销）
     void calibRequested();                                                      // 20261102 ZJH P3-2：点了「未标定」提示上的「去标定」（编辑器转运行画面的标定入口）
+    void calibHintDueChanged(bool bDue);                                        // 20261104 ZJH P2a：「未标定」提示该不该露变了（换工具、标定、装配模式；整页右栏上块跟着露 / 藏）
     void limitsRequested(const QString& strNode, const QString& strField);      // 20261102 ZJH P3-3：结果页签右键「设上下限…」（strNode = 工具，群组里是成员；编辑器转运行画面开上下限页）
 
 protected:
@@ -313,6 +324,7 @@ private:
     std::function<void(PlcRowsDialog&)> m_fnRowsHook;     // 用例注入：开表格时交给它（空 = 真弹）
     // ---- 20261102 ZJH P3-2 ----
     bool m_bStationCalibrated = true;         // 宿主给的「这个工位标定了」（缺省真：没接宿主的工作区不露提示）
+    bool m_bCalibDue = false;                 // 20261104 ZJH P2a：提示此刻该不该露（变了发 calibHintDueChanged）
     InlineBanner* m_pCalibBanner = nullptr;   // 快速信息页顶上的「未标定」行内提示（缺省藏）
     void refreshCalibHint();                  // 按选中的工具与标定摆提示
     bool tunedNow(const WsParamTab& t) const;       // 这个页签此刻该不该亮

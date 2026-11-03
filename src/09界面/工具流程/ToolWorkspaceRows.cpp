@@ -226,6 +226,86 @@ bool wsHasPixelResult(const WsModel& model) {
     return false;   // 20261102 ZJH 一个像素结果都没有
 }
 
+// 20261104 ZJH P2a：「未标定」提示该不该露（原 ToolWorkspace::refreshCalibHint 里那一行判据，抽出来给右栏共用）
+bool wsCalibHintDue(const WsModel& model, bool bAsmMode, bool bStationCalibrated) {
+    return model.bValid && !bAsmMode && !bStationCalibrated && wsHasPixelResult(model);   // 20261104 ZJH 四条都满足才露
+}
+
+// 20261104 ZJH P2a：出单个工具的右栏模型（口径见头文件）
+WsSideModel buildSideParams(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strNode) {
+    WsSideModel m;                                          // 20261104 ZJH 结果（缺省无效）
+    const vision::FlowNode* pNode = flowEff.node(strNode);  // 20261104 ZJH 选中的工具
+    if (!pNode) return m;                                   // 20261104 ZJH 没选 / 不在：无效
+    m.bValid = true;              // 20261104 ZJH 找到了工具
+    m.strNode = strNode;          // 20261104 ZJH 工具名
+    m.strType = pNode->strType;   // 20261104 ZJH 类型名
+    const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(pNode->strType);   // 20261104 ZJH 这个类型的参数规格
+    const abi::ParamSet filled = filledParams(*pNode, vecSpecs);                    // 20261104 ZJH 规格缺省补齐后的有效参数（依赖链按有效值判）
+    QSet<QString> setConn;   // 20261104 ZJH 连接器的键（输入图 / 引用：工作区页签上连，不按值编辑）
+    for (const ParamConnector& c : paramConnectors(flowEff, registry, strNode)) setConn.insert(c.strKey);   // 20261104 ZJH 与工作区同一份连接器
+    QHash<QString, QString> mapExpParam;   // 20261104 ZJH 开放了的参数（键 → 开放名）
+    for (const vision::ExposeItem& it : vision::readNodeExposes(*pNode)) {   // 20261104 ZJH 节点上的开放标记（坏项读的时候已跳过）
+        if (it.eKind == vision::ExposeKind::Param) mapExpParam.insert(it.strRef, it.strName);   // 20261104 ZJH 只要参数类
+    }
+    // 20261104 ZJH 三档依次出组（判定 → 专家 → 显示，同原型与「+」菜单的分组顺序），组内按规格顺序
+    for (const abi::ParamTier eTier : {abi::ParamTier::Judge, abi::ParamTier::Expert, abi::ParamTier::Display}) {
+        WsSideGroup g;                  // 20261104 ZJH 这一组
+        g.eTier = eTier;                // 20261104 ZJH 档
+        g.strTier = wsTierName(eTier);  // 20261104 ZJH 档名（插件原文写法）
+        for (const abi::ParamSpec& s : vecSpecs) {   // 20261104 ZJH 逐条规格
+            if (s.tier != eTier) continue;                                 // 20261104 ZJH 不是这一档（现场档是工作区卡片、隐藏档不露）
+            if (setConn.contains(s.strKey) || !editableKind(s)) continue;  // 20261104 ZJH 连接器、区域、按钮不进右栏（工作区页签 / 训练区）
+            if (!wsParamVisible(s, vecSpecs, filled)) continue;            // 20261104 ZJH 依赖链此刻不满足：不露（改了上游当场重算）
+            WsParamTab t = paramTab(s, filled, false);                     // 20261104 ZJH 一行 = 工作区页签同一份（值、范围、下拉、单位、悬停）
+            t.strExposed = mapExpParam.value(s.strKey);                    // 20261104 ZJH 开放名（没开放 = 空）
+            if (t.eKind == WsTabKind::Text) t.nRefFormat = pickerFormatOf(pNode->strType, t.strKey);   // 20261104 ZJH 文字行是引用时记下格式（同工作区）
+            t.eScope = wsScopeOf(m.strType, t);                            // 20261104 ZJH 小标「方案 / 配方」（同工作区）
+            g.vecRows.push_back(t);                                        // 20261104 ZJH 收下
+        }
+        if (!g.vecRows.isEmpty()) m.vecGroups.push_back(g);   // 20261104 ZJH 空组不列
+    }
+    // 20261104 ZJH PLC 写的分配表：值文字写摘要、不按多行（同工作区 P2-3 的口径）
+    if (pNode->strType == QLatin1String(kPlcWriteType)) {
+        const int nStart = filled.value(QStringLiteral("address"), 0).toInt();                                // 20261104 ZJH 起始地址
+        const QString strSummary = plcRowsSummary(filled.value(QStringLiteral("rows")).toString(), nStart);   // 20261104 ZJH 摘要
+        for (WsSideGroup& g : m.vecGroups) {   // 20261104 ZJH 逐组
+            for (WsParamTab& t : g.vecRows) {  // 20261104 ZJH 逐行
+                if (t.strKey != QLatin1String("rows") || t.eKind != WsTabKind::Text) continue;   // 20261104 ZJH 只管分配表那一行
+                t.strValue = strSummary;   // 20261104 ZJH 摘要
+                t.bMultiLine = false;      // 20261104 ZJH 不弹原文
+            }
+        }
+    }
+    return m;   // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH P2a：群组的右栏模型（没有参数）
+WsSideModel buildSideGroupParams(const QString& strGroup, const QStringList& lstMembers) {
+    WsSideModel m;                                             // 20261104 ZJH 结果（缺省无效）
+    if (strGroup.isEmpty() || lstMembers.size() < 2) return m;   // 20261104 ZJH 不成群组：无效（同 buildGroupWorkspace）
+    m.bValid = true;                                   // 20261104 ZJH 有效
+    m.bGroup = true;                                   // 20261104 ZJH 群组
+    m.strNode = strGroup;                              // 20261104 ZJH 群组名（标题写它）
+    m.strType = QString::fromLatin1(kToolGroupType);   // 20261104 ZJH 群组的专用类型名（同工作区）
+    return m;                                          // 20261104 ZJH 一组都没有
+}
+
+// 20261104 ZJH P2a：老的单文件方案不分层，清掉每一行的小标
+void clearWsSideScopes(WsSideModel& model) {
+    for (WsSideGroup& g : model.vecGroups) {                    // 20261104 ZJH 逐组
+        for (WsParamTab& t : g.vecRows) t.eScope = WsScope::None;   // 20261104 ZJH 逐行清
+    }
+}
+
+// 20261104 ZJH P2a：右栏所有行的键
+QStringList wsSideKeys(const WsSideModel& model) {
+    QStringList lst;                                        // 20261104 ZJH 交回的键
+    for (const WsSideGroup& g : model.vecGroups) {          // 20261104 ZJH 逐组
+        for (const WsParamTab& t : g.vecRows) lst << t.strKey;   // 20261104 ZJH 逐行
+    }
+    return lst;   // 20261104 ZJH 交回
+}
+
 // 20261031 ZJH 出单个工具的工作区模型：参数与结果页签、前后卡片、触发卡片与加号候选
 WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strNode,
                        const QStringList& lstExtraParams, const QStringList& lstExtraResults,

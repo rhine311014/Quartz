@@ -100,6 +100,8 @@
 #include "LimitSheetPanel.h"     // 20261021 ZJH Q17-P3：上下限挪进工具流程页签
 #include "ToolWorkspace.h"       // 20261021 ZJH Q17-P3：说明栏的页
 #include "SetupSideColumn.h"     // 20261103 ZJH S1a 被测：调机态整页右栏（上块参数、下块最近一次 + 说明栏）
+#include "SideParamPanel.h"      // 20261104 ZJH P2a 被测：右栏上块的参数面板（说明、未标定、图像源页、判定 / 专家 / 显示三组）
+#include "ToolCatalog.h"         // 20261104 ZJH P2a：工具说明（目录里那句人话）
 #include "SourceCameraPanel.h"   // 20261103 ZJH S1a：右栏上块里的相机区
 #include "ExposePage.h"          // 20261103 ZJH S1b：配方参数和结果页（进「输出」步骤页）
 #include "StepBar.h"             // 20261103 ZJH S1b 被测：检测工位调机态的步骤条
@@ -2036,11 +2038,17 @@ int scenarioSideColumn() {
     expect(pNoteTip && pNoteTip->tip().contains(QStringLiteral("触发")) && pNoteTip->tip().contains(QStringLiteral("设备")), "the full source note is in the hover",
            pNoteTip ? pNoteTip->tip() : QString());
     // 20261103 ZJH ② 选中斑点：上块藏起、下块占满整栏
+    // 20261104 ZJH P2a（设计 §4 P2「判定档、专家档进右栏」）：上块不再只在图像源露——选中斑点照样露、标题换成斑点、相机区藏起；
+    // 下块排在上块下面、至少露得出页签条 + 几行（上块按内容、最多约占 60%）
     pEd->focusNode(kPlain, strBlob);
     pump(200);
-    expect(!pCol->paramBlock()->isVisible(), "another tool selected: params block hidden");
-    expect(pCol->lowerBlock()->isVisible() && pCol->lowerBlock()->height() + 2 >= pCol->height(), "the lower block takes the whole column",
-           QStringLiteral("%1 / %2").arg(pCol->lowerBlock()->height()).arg(pCol->height()));
+    expect(pCol->paramBlock()->isVisible() && pCol->paramHeader()->title() == QStringLiteral("参数 · ") + strBlob && pCams && !pCams->isVisible(),
+           "another tool selected: the params block shows that tool and the cameras hide", pCol->paramHeader()->title());
+    expect(pCol->lowerBlock()->isVisible() && pCol->lowerBlock()->geometry().top() > pCol->paramBlock()->geometry().bottom()
+               && pCol->lowerBlock()->height() >= pCol->lowerBlock()->minimumHeight() && pCol->lowerBlock()->minimumHeight() > 0
+               && pCol->paramBlock()->height() <= pCol->height() * 62 / 100,
+           "the lower block sits under the params block, keeps its minimum, the params block stays within about 60%",
+           QStringLiteral("upper %1 lower %2 / %3 (min %4)").arg(pCol->paramBlock()->height()).arg(pCol->lowerBlock()->height()).arg(pCol->height()).arg(pCol->lowerBlock()->minimumHeight()));
     // 20261103 ZJH ③ 最近一次：说明栏最前、当前就是它；工具数 + 1 行，还没跑；选中的工具那一行亮着
     const int nTools = static_cast<int>(pEd->toolFlowView()->flow().nodes.size());   // 20261103 ZJH 工具数（与流程框同一份流程）
     expect(nTools == 2 && pList->rowCount() == nTools + 1, "recent runs: one row per tool plus the station row", QString::number(pList->rowCount()));
@@ -2078,7 +2086,9 @@ int scenarioSideColumn() {
     expect(!pList->clickRow(nTools) && pEd->currentNode() == strSrc, "the station row selects nothing");
     emit pList->table()->cellClicked(nBlobRow, 0);   // 20261103 ZJH 鼠标点表格那一格
     pump(200);
-    expect(pEd->currentNode() == strBlob && !pCol->paramBlock()->isVisible(), "a mouse click on a row selects that tool", pEd->currentNode());
+    // 20261104 ZJH P2a：上块跟着换成斑点（原来是藏起）
+    expect(pEd->currentNode() == strBlob && pCol->paramBlock()->isVisible() && pCol->paramHeader()->title() == QStringLiteral("参数 · ") + strBlob,
+           "a mouse click on a row selects that tool", pEd->currentNode());
     // 20261103 ZJH ⑥ 加一个工具：多一行
     const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strBlob, &strWhy);
     pump(300);
@@ -2113,6 +2123,230 @@ int scenarioSideColumn() {
     pRig->enterSetup();
     expect(pCol->isVisible() && fnPos(pCol) == QStringLiteral("1,10,7,2"), "side column back after a run/setup round trip", fnPos(pCol));
     if (g_nFails == 0) std::printf("PASS sidecol\n");
+    return g_nFails;
+}
+
+// 20261104 ZJH P2a 场景 sideparams（设计 2026-11-03-quartz-field-layout-design §4 P1「右栏（新）」、§4 P2「判定档、专家档进右栏」，原型 paramsHtml）：
+// 整页右栏上块对所有工具露——没选工具露「还没选工具」（不用翻页）；选中卡尺：标题带工具名、工具说明一行（全文悬停）、「未标定」提示选中就看得见
+//（下块照旧停在「最近一次」），快速信息页不再重复这两样；判定 / 专家两组、量测值上下限在判定组、现场档不进右栏；名字定宽悬停全名、尾巴写单位；
+// 选中图像源：相机区仍在上块、排在说明下面参数组上面；选群组写「群组没有参数」；上块最多约占 60%、长了自己滚；窗口最小尺寸不超过 1600×900
+int scenarioSideParams() {
+    auto* pRig = new AsmUiRig();   // 20261104 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    FlowEditController* pEd = pRig->pEditor.get();            // 20261104 ZJH 真编辑器
+    SetupSideColumn* pCol = pRig->pWin->setupSideColumn();    // 20261104 ZJH 整页右栏
+    ToolWorkspace* pTw = pEd->toolWorkspace();                // 20261104 ZJH 工作区（快速信息页的主人）
+    SideParamPanel* pPanel = pEd->sideParamPanel();           // 20261104 ZJH 被测：上块的参数面板
+    expect(pCol && pTw && pPanel && pCol->paramPanel() == pPanel && pCol->paramBlock()->isAncestorOf(pPanel), "the param panel lives in the side column's upper block");
+    if (!pCol || !pTw || !pPanel) return g_nFails;
+    pump(100);
+    // 20261104 ZJH ① 空工位、没选工具：上块露「还没选工具」、一组参数都没有、标题只写「参数」；下块停在「最近一次」；快速信息页不再重复这一块
+    expect(pCol->paramBlock()->isVisible() && pCol->paramHeader()->title() == QStringLiteral("参数") && pPanel->emptyShown() && pPanel->emptyState()->isVisible()
+               && pPanel->emptyState()->title() == QStringLiteral("还没选工具") && pPanel->groupTitles().isEmpty(),
+           "no tool selected: the upper block shows 还没选工具 and no groups", pCol->paramHeader()->title());
+    expect(pTw->sideTabs()->currentWidget() == pCol->recentList() && !pTw->emptyState()->isVisibleTo(pTw->sideTabs()),
+           "the lower block stays on recent runs; the quick info page does not repeat 还没选工具");
+    // 20261104 ZJH ② 插图像源 → 卡尺 → 斑点，选卡尺
+    QString strWhy;   // 20261104 ZJH 插工具的原因
+    const QString strSrc = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261104 ZJH 图像源
+    const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strSrc, &strWhy);           // 20261104 ZJH 卡尺
+    const QString strBlob = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strCal, &strWhy);             // 20261104 ZJH 斑点
+    pump(300);
+    expect(!strSrc.isEmpty() && !strCal.isEmpty() && !strBlob.isEmpty(), "three tools inserted", strWhy);
+    pEd->focusNode(kPlain, strCal);
+    pump(200);
+    expect(pCol->paramBlock()->isVisible() && pCol->paramHeader()->title() == QStringLiteral("参数 · ") + strCal && !pPanel->emptyShown(),
+           "caliper selected: the upper block names it", pCol->paramHeader()->title());
+    const QStringList lstGroups = pPanel->groupTitles();   // 20261104 ZJH 组标题
+    expect(lstGroups.size() >= 2 && lstGroups.value(0) == QStringLiteral("判定") && lstGroups.value(1) == QStringLiteral("专家"), "judge and expert groups in that order",
+           lstGroups.join(QLatin1Char(',')));
+    const QStringList lstKeys = pPanel->rowKeys();   // 20261104 ZJH 行
+    expect(lstKeys.size() >= 4 && lstKeys.value(0) == QStringLiteral("min") && lstKeys.value(1) == QStringLiteral("max") && lstKeys.contains(QStringLiteral("interpolation")),
+           "the limits lead the judge group, the expert rows follow", lstKeys.join(QLatin1Char(',')));
+    for (const char* sz : {"measureRoi", "sigma", "transition", "mode", "edgeSelect", "method", "imageFrom"}) {   // 20261104 ZJH 现场档（工作区卡片）与连接器不进右栏
+        expect(!lstKeys.contains(QString::fromLatin1(sz)), "field tier and connectors stay out of the side column", QString::fromLatin1(sz));
+    }
+    expect(!lstKeys.contains(QStringLiteral("lockRow")), "rows whose dependency is not met are left out (edge select is not position)");
+    expect(pPanel->rowNameText(QStringLiteral("min")) == QStringLiteral("量测值下限") && pPanel->rowTail(QStringLiteral("min")).contains(QStringLiteral("px")),
+           "a row names the parameter and shows its unit", pPanel->rowNameText(QStringLiteral("min")) + QStringLiteral(" | ") + pPanel->rowTail(QStringLiteral("min")));
+    expect(qobject_cast<QDoubleSpinBox*>(pPanel->rowEditor(QStringLiteral("max"))) && qobject_cast<QComboBox*>(pPanel->rowEditor(QStringLiteral("interpolation")))
+               && qobject_cast<QCheckBox*>(pPanel->rowEditor(QStringLiteral("outputProfile"))),
+           "numbers, choices and switches get fitting editors");
+    // 20261104 ZJH ③ 工具说明：目录里那一句、悬停全文；快速信息页不再写它（同一句不出现两处）
+    const QString strHint = ToolCatalog::info(QStringLiteral("Caliper")).strHint;   // 20261104 ZJH 目录里的说明
+    auto* pHintLabel = pPanel->findChild<QLabel*>(QStringLiteral("sideToolHint"));   // 20261104 ZJH 说明那一行
+    expect(!strHint.isEmpty() && pPanel->hintText() == strHint && pHintLabel && pHintLabel->isVisible() && pHintLabel->toolTip() == strHint,
+           "the tool hint is on top, full text in the hover", pPanel->hintText());
+    expect(!pTw->infoPlainText().contains(strHint), "the quick info page does not repeat the tool hint", pTw->infoPlainText());
+    // 20261104 ZJH ④ 未标定（检测1 没标定，卡尺的量测值是 px）：选中就看得见——下块照旧停在「最近一次」、不用翻页；快速信息页不再露这一条
+    auto* pCalibBanner = pPanel->findChild<InlineBanner*>(QStringLiteral("sideCalibHint"));   // 20261104 ZJH 右栏里的那一条
+    expect(pPanel->calibHintShown() && pPanel->calibHintText().contains(QStringLiteral("未标定")) && pCalibBanner && pCalibBanner->isVisible()
+               && pTw->sideTabs()->currentWidget() == pCol->recentList(),
+           "selecting an uncalibrated caliper shows the hint right away, without turning to the quick info page", pPanel->calibHintText());
+    expect(pTw->calibHintDue() && !pTw->calibHintShown(), "the quick info page does not repeat the hint (same rule, shown once)");
+    QSignalSpy spyCalib(pPanel, &SideParamPanel::calibRequested);   // 20261104 ZJH 「去标定」
+    expect(pPanel->clickCalib() && spyCalib.count() == 1, "去标定 asks the host", QString::number(spyCalib.count()));
+    // 20261104 ZJH ⑤ 选斑点（没有像素结果的工具）：提示不露；选图像源：相机区仍在上块、排在说明下面参数组上面
+    pEd->focusNode(kPlain, strSrc);
+    pump(200);
+    SourceCameraPanel* pCams = pEd->sourceCameraPanel();   // 20261104 ZJH 相机区
+    expect(pCams && pPanel->isAncestorOf(pCams) && pCams->isVisible() && pCol->paramHeader()->title() == QStringLiteral("参数 · ") + strSrc,
+           "image source selected: the cameras are in the upper block", pCol->paramHeader()->title());
+    QWidget* pRows = nullptr;   // 20261104 ZJH 露着的参数行容器（旧的排着删、已藏）
+    for (QWidget* w : pPanel->findChildren<QWidget*>(QStringLiteral("sideRows"))) {
+        if (!w->isHidden()) pRows = w;   // 20261104 ZJH 露着的那一个
+    }
+    const int nCamsY = pCams ? pCams->mapTo(pPanel, QPoint(0, 0)).y() : -1;            // 20261104 ZJH 相机区在面板里的上沿
+    const int nHintY = pHintLabel && pHintLabel->isVisible() ? pHintLabel->geometry().top() : -1;   // 20261104 ZJH 说明的上沿（没有说明 = -1）
+    std::printf("info source order hint=%d cams=%d rows=%d keys=%s\n", nHintY, nCamsY, pRows ? pRows->geometry().top() : -1, qPrintable(pPanel->rowKeys().join(QLatin1Char(','))));
+    expect(nCamsY > nHintY && (!pRows || pRows->geometry().top() > nCamsY), "the cameras sit under the hint and above the parameter groups");
+    pEd->focusNode(kPlain, strCal);
+    pump(200);
+    expect(pCams && !pCams->isVisible(), "back on the caliper: the cameras hide");
+    // 20261104 ZJH ⑥ 上块按内容、最多约占 60%（卡尺的行不多：按内容，比 60% 矮也行）；长了自己滚：滚动区只竖着滚
+    expect(pCol->paramBlock()->height() <= pCol->height() * 62 / 100 && pCol->lowerBlock()->height() >= pCol->lowerBlock()->minimumHeight()
+               && pCol->paramScroll()->horizontalScrollBarPolicy() == Qt::ScrollBarAlwaysOff,
+           "the upper block takes at most about 60% and scrolls vertically", QStringLiteral("%1 / %2").arg(pCol->paramBlock()->height()).arg(pCol->height()));
+    // 20261104 ZJH ⑦ 群组：写「群组没有参数」、一组都没有、标题写群组名
+    ToolFlowView* pView = pEd->toolFlowView();   // 20261104 ZJH 工具流程
+    expect(pEd->groupNodes({strCal, strBlob}, &strWhy), "group the caliper and the blob", strWhy);
+    pump(200);
+    QString strGroup;   // 20261104 ZJH 新群组的名字
+    for (const QString& n : pView->shownNodes()) {
+        if (pView->isGroup(n)) strGroup = n;   // 20261104 ZJH 画着的不是工具的那一个
+    }
+    if (!strGroup.isEmpty()) pView->clickNode(strGroup);   // 20261104 ZJH 点群组
+    pump(200);
+    expect(!strGroup.isEmpty() && pPanel->model().bGroup && pPanel->groupTitles().isEmpty() && pPanel->noteText().contains(QStringLiteral("群组没有"))
+               && pCol->paramHeader()->title() == QStringLiteral("参数 · ") + strGroup && !pPanel->calibHintShown(),
+           "a group: 群组没有参数, no groups", strGroup + QStringLiteral(" | ") + pPanel->noteText());
+    pEd->undoRedo(true);   // 20261104 ZJH 撤销组合
+    pump(200);
+    // 20261104 ZJH ⑧ 窗口最小尺寸：选卡尺、选图像源都不超过 1600×900
+    for (const QString& strNode : {strCal, strSrc}) {
+        pEd->focusNode(kPlain, strNode);
+        pump(200);
+        const QSize szMin = pRig->pWin->centralWidget() ? pRig->pWin->centralWidget()->minimumSizeHint() : QSize();   // 20261104 ZJH 中央区最小尺寸
+        std::printf("info sideparams min=%dx%d col=%dx%d\n", szMin.width(), szMin.height(), pCol->minimumSizeHint().width(), pCol->minimumSizeHint().height());
+        expect(szMin.width() <= 1600 && szMin.height() <= 900, "the window minimum stays within 1600x900", QString::number(szMin.width()) + QLatin1Char('x') + QString::number(szMin.height()));
+    }
+    if (g_nFails == 0) std::printf("PASS sideparams\n");
+    return g_nFails;
+}
+
+// 20261104 ZJH P2a 场景 sideedit：右栏参数行改了就生效——当场写进方案、一步撤销、撤回去右栏跟着（原地改、不重建）；被钳了顶栏说改成多少；
+// 改上游（工作区卡片「取边」切到指定位置）依赖它的锁定行露、撤回去藏；右键开放 / 取消开放（尾巴带开放名，与工作区页签同一份）；
+// 正在打字的框不被刷新打断（别处撤了一步、框里的字还在），回车才交；换工具右栏跟着换
+int scenarioSideEdit() {
+    auto* pRig = new AsmUiRig();   // 20261104 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    auto* pSession = new UndoSession(pRig->sol);   // 20261104 ZJH 方案会话的撤销栈（故意不释放：同组合根，活得比编辑器久）
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261104 ZJH 真编辑器
+    QString strWhy;                                  // 20261104 ZJH 原因
+    const QString strSrc = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261104 ZJH 图像源
+    const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strSrc, &strWhy);           // 20261104 ZJH 卡尺
+    pump(300);
+    expect(!strSrc.isEmpty() && !strCal.isEmpty(), "two tools inserted", strWhy);
+    SideParamPanel* pPanel = pEd->sideParamPanel();                          // 20261104 ZJH 被测
+    ToolWorkspace* pTw = pEd->toolWorkspace();                               // 20261104 ZJH 工作区（上游卡片）
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());         // 20261104 ZJH 顶栏（钳位提示）
+    expect(pPanel && pTw && pBar, "panel, workspace and bar exist");
+    if (!pPanel || !pTw || !pBar) return g_nFails;
+    pEd->focusNode(kPlain, strCal);
+    pump(200);
+    // 20261104 ZJH 方案里卡尺某一项此刻的值（没写 = 空）
+    auto fnLive = [pRig, strCal](const QString& strKey) {
+        const qv::StationDef* pSt = pRig->sol.station(kPlain);
+        const qv::FlowNode* pN = pSt ? pSt->flow.node(strCal) : nullptr;
+        return pN ? pN->params.value(strKey) : QVariant();
+    };
+    auto fnSpin = [pPanel](const QString& strKey) { return qobject_cast<QDoubleSpinBox*>(pPanel->rowEditor(strKey)); };   // 20261104 ZJH 某一行的数值框
+    // 20261104 ZJH ① 改「量测值上限」= 50：方案里变了、一步撤销、右栏框里是 50、原地改（不重建）
+    const QVariant varMax0 = fnLive(QStringLiteral("max"));   // 20261104 ZJH 改之前
+    const int nUndo0 = pSession->stack()->index();            // 20261104 ZJH 撤销栈此刻的位置
+    const int nRebuild0 = pPanel->rebuildCount();             // 20261104 ZJH 面板重建次数
+    expect(pPanel->editRow(QStringLiteral("max"), 50.0), "edit the upper limit in the side column");
+    pump(200);
+    expect(std::abs(fnLive(QStringLiteral("max")).toDouble() - 50.0) < 1e-9, "the solution has the new upper limit", fnLive(QStringLiteral("max")).toString());
+    expect(pSession->stack()->index() == nUndo0 + 1 && pSession->canUndo(), "as one undo step", QString::number(pSession->stack()->index() - nUndo0));
+    expect(fnSpin(QStringLiteral("max")) && std::abs(fnSpin(QStringLiteral("max"))->value() - 50.0) < 1e-9 && pPanel->rebuildCount() == nRebuild0,
+           "the side row shows it, edited in place", QString::number(pPanel->rebuildCount() - nRebuild0));
+    // 20261104 ZJH ② 撤一步：值回去、右栏跟着
+    expect(pSession->undo(&strWhy), "undo the upper limit", strWhy);
+    pump(200);
+    expect(fnLive(QStringLiteral("max")) == varMax0, "undo puts the old value back", fnLive(QStringLiteral("max")).toString());
+    expect(fnSpin(QStringLiteral("max")) && std::abs(fnSpin(QStringLiteral("max"))->value() - 1e9) < 1e-3, "the side row follows the undo",
+           fnSpin(QStringLiteral("max")) ? QString::number(fnSpin(QStringLiteral("max"))->value()) : QString());
+    // 20261104 ZJH ③ 被钳：填 5e9（上限 1e9）→ 方案里是 1e9、顶栏说超出范围改成了多少（与工作区页签同一条路）
+    expect(pPanel->editRow(QStringLiteral("max"), 5e9), "type a value beyond the range");
+    pump(200);
+    expect(std::abs(fnLive(QStringLiteral("max")).toDouble() - 1e9) < 1.0, "the solution clamps it", fnLive(QStringLiteral("max")).toString());
+    expect(pBar->hintText().contains(QStringLiteral("超出范围")) && pBar->hintText().contains(QStringLiteral("已改成")), "the bar says what it was changed to", pBar->hintText());
+    expect(fnSpin(QStringLiteral("max")) && std::abs(fnSpin(QStringLiteral("max"))->value() - 1e9) < 1e-3, "the side row shows the clamped value");
+    expect(pSession->undo(&strWhy), "undo the clamp", strWhy);
+    pump(200);
+    // 20261104 ZJH ④ 下拉、开关同一条路：插值换成双三次、输出幅值曲线打开，各一步撤销
+    const int nUndo1 = pSession->stack()->index();   // 20261104 ZJH 此刻的位置
+    expect(pPanel->editRow(QStringLiteral("interpolation"), QStringLiteral("bicubic")) && pPanel->editRow(QStringLiteral("outputProfile"), true), "pick bicubic, switch the profile on");
+    pump(200);
+    expect(fnLive(QStringLiteral("interpolation")).toString() == QStringLiteral("bicubic") && fnLive(QStringLiteral("outputProfile")).toBool()
+               && pSession->stack()->index() == nUndo1 + 2,
+           "choice and switch written, one undo step each", QString::number(pSession->stack()->index() - nUndo1));
+    expect(pPanel->rowValueText(QStringLiteral("interpolation")) == QStringLiteral("双三次"), "the choice shows the picked item", pPanel->rowValueText(QStringLiteral("interpolation")));
+    expect(pSession->undo(&strWhy) && pSession->undo(&strWhy), "undo both", strWhy);
+    pump(200);
+    // 20261104 ZJH ⑤ 改上游：工作区卡片「取边」切到指定位置 → 右栏露出锁定那几行（专家组、规格顺序）；撤回去又藏
+    expect(!pPanel->rowKeys().contains(QStringLiteral("lockRow")), "lock rows hidden before");
+    expect(pTw->setParam(QStringLiteral("edgeSelect"), QStringLiteral("position")), "pick position on the workspace card");
+    pump(200);
+    const QStringList lstKeysLock = pPanel->rowKeys();   // 20261104 ZJH 此刻的行
+    const qsizetype nLockAt = lstKeysLock.indexOf(QStringLiteral("lockRow"));   // 20261104 ZJH 锁定点行的位置
+    expect(nLockAt > lstKeysLock.indexOf(QStringLiteral("interpolation")) && lstKeysLock.value(nLockAt + 1) == QStringLiteral("lockCol") && lstKeysLock.contains(QStringLiteral("lockTol")),
+           "the upstream change shows the dependent lock rows in spec order", lstKeysLock.join(QLatin1Char(',')));
+    expect(pSession->undo(&strWhy), "undo the edge select", strWhy);
+    pump(200);
+    expect(!pPanel->rowKeys().contains(QStringLiteral("lockRow")), "undo hides them again", pPanel->rowKeys().join(QLatin1Char(',')));
+    // 20261104 ZJH ⑥ 右键开放 / 取消开放（与工作区页签同一份菜单与判定）
+    expect(pPanel->rowMenuTexts(QStringLiteral("max")).contains(QStringLiteral("设为配方参数")), "the row menu offers to expose it", pPanel->rowMenuTexts(QStringLiteral("max")).join(QLatin1Char('|')));
+    expect(pPanel->exposeRow(QStringLiteral("max")), "expose the upper limit");
+    pump(200);
+    const QString strExposed = pTw->tabExposedName(QStringLiteral("max"), true);   // 20261104 ZJH 工作区页签上的开放名（开放了的一律露成页签）
+    expect(!strExposed.isEmpty() && pPanel->rowTail(QStringLiteral("max")).contains(strExposed) && pPanel->rowMenuTexts(QStringLiteral("max")).value(0).startsWith(QStringLiteral("取消开放")),
+           "the row carries the exposed name, the menu offers to unexpose", pPanel->rowTail(QStringLiteral("max")) + QStringLiteral(" | ") + strExposed);
+    expect(pPanel->unexposeRow(QStringLiteral("max")), "unexpose it");
+    pump(200);
+    expect(pTw->tabExposedName(QStringLiteral("max"), true).isEmpty() && !pPanel->rowTail(QStringLiteral("max")).contains(strExposed), "the exposed name is gone",
+           pPanel->rowTail(QStringLiteral("max")));
+    // 20261104 ZJH ⑦ 正在打字不被刷新打断：先改上限 70（交了），再在「量测值下限」里敲 12 不回车；别处撤一步（上限回去，右栏刷新）——下限框里的 12 还在；回车才交
+    expect(pPanel->editRow(QStringLiteral("max"), 70.0), "upper limit 70");
+    pump(200);
+    QDoubleSpinBox* pMin = fnSpin(QStringLiteral("min"));   // 20261104 ZJH 下限框
+    expect(pMin && giveFocus(pRig->pWin.get(), pMin), "the lower limit box has the focus");
+    if (!pMin) return g_nFails;
+    typeIntoSpin(pMin, QStringLiteral("12"), false);   // 20261104 ZJH 敲 12，不回车
+    pump(50);
+    expect(pMin->cleanText() == QStringLiteral("12") && pMin->hasFocus(), "12 typed, not committed", pMin->cleanText());
+    expect(pSession->undo(&strWhy), "undo the upper limit while typing", strWhy);
+    pump(200);
+    expect(fnSpin(QStringLiteral("max")) && std::abs(fnSpin(QStringLiteral("max"))->value() - 1e9) < 1e-3, "the side column refreshed (upper limit back)");
+    expect(fnSpin(QStringLiteral("min")) == pMin && pMin->cleanText() == QStringLiteral("12") && pMin->hasFocus(), "the box being typed in is left alone", pMin->cleanText());
+    QKeyEvent evRet(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);   // 20261104 ZJH 回车
+    QCoreApplication::sendEvent(pMin, &evRet);
+    pump(200);
+    expect(std::abs(fnLive(QStringLiteral("min")).toDouble() - 12.0) < 1e-9, "Return commits the lower limit", fnLive(QStringLiteral("min")).toString());
+    // 20261104 ZJH ⑧ 换工具：右栏跟着换（图像源没有卡尺的行）
+    pEd->focusNode(kPlain, strSrc);
+    pump(200);
+    expect(!pPanel->rowKeys().contains(QStringLiteral("min")) && pPanel->model().strNode == strSrc, "another tool: the side column follows", pPanel->rowKeys().join(QLatin1Char(',')));
+    if (g_nFails == 0) std::printf("PASS sideedit\n");
     return g_nFails;
 }
 
@@ -11568,6 +11802,8 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tablem10")) nRc = scenarioTableM10();     // 20261011 ZJH Q2a-T11（Q1 M10）
     else if (strScenario == QStringLiteral("layout2b")) nRc = scenarioLayout2b();     // 20261011 ZJH Q2b-T6
     else if (strScenario == QStringLiteral("sidecol")) nRc = scenarioSideColumn();    // 20261103 ZJH S1a 整页右栏
+    else if (strScenario == QStringLiteral("sideparams")) nRc = scenarioSideParams(); // 20261104 ZJH P2a 右栏上块对所有工具露（说明、未标定、分组、图像源、群组）
+    else if (strScenario == QStringLiteral("sideedit")) nRc = scenarioSideEdit();     // 20261104 ZJH P2a 右栏参数行改了就生效（撤销、钳位、依赖、开放、打字不打断）
     else if (strScenario == QStringLiteral("imageset")) nRc = scenarioImageSetBand(); // 20261103 ZJH S1a 图集带
     else if (strScenario == QStringLiteral("stepbar")) nRc = scenarioStepBar();         // 20261103 ZJH S1b 步骤条六步与顶栏检测模式
     else if (strScenario == QStringLiteral("steppages")) nRc = scenarioStepPages();     // 20261103 ZJH S1b 判定 / 输出 / 运行步骤页
@@ -11789,6 +12025,25 @@ TEST_CASE("S1a side column: params block follows the selection (image source cam
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS sidecol")));   // 20261104 ZJH P1 评审第 9 条：结论行（同其余场景的写法）
+}
+
+// 20261104 ZJH P2a：右栏上块对所有工具露——没选工具「还没选工具」、工具说明与未标定提示选中就看得见（快速信息页不重复）、判定 / 专家分组、现场档不进、
+// 图像源相机区仍在上块、群组「群组没有参数」、上块最多约 60%、窗口最小尺寸不超过 1600×900
+TEST_CASE("P2a side params: the upper block shows for every tool (no tool = 还没选工具), the tool hint and the uncalibrated hint show on selection without turning pages and are not repeated in quick info, judge / expert groups without field-tier rows, image source cameras stay in the upper block, a group has no parameters, window minimum within 1600x900") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("sideparams"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS sideparams")));
+}
+
+// 20261104 ZJH P2a：右栏参数行改了就生效——写进方案一步撤销、撤回去跟着、被钳顶栏说、下拉 / 开关同一条路、改上游依赖行露藏、右键开放 / 取消开放、打字不被刷新打断、换工具跟着
+TEST_CASE("P2a side edit: a side row edit is written at once as one undo step and undo follows in place, a clamp is reported in the bar, choices and switches go the same way, an upstream card change shows / hides dependent rows, expose / unexpose from the row menu, a box being typed in is not refreshed until Return, switching tools follows") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("sideedit"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS sideedit")));
 }
 
 // 20261103 ZJH S1b：步骤条六步、状态随流程与简报变、当前步跟选中、点一步选中那一类工具；顶栏检测模式五样藏、装配工位回来
