@@ -50,6 +50,28 @@ Hlong countContourPoints(const HalconCpp::HXLDCont& cont) {
     for (Hlong i = 1; i <= nCount; ++i) { HalconCpp::HTuple htR, htC; cont.SelectObj(i).GetContourXld(&htR, &htC); nPts += htR.Length(); }
     return nPts;     // 20261031 ZJH 交出总点数
 }
+// 20261103 ZJH 用户 11-03「轮廓匹配杂点太多」：「模板提取 = 自动」的判据——按图像训出的首层轮廓里，**碎段**（点数 < kAutoShortFragPts 的轮廓）
+// 的点占全部点数的比例 ≥ kAutoShortShare 就改走从轮廓。为什么看「碎段点数占比」而不是平均段长或点数 / 周长：
+//   · 平均段长被几条很长的主轮廓拉高，碎点再多也显得「平均够长」；点数 / 周长在细节多的干净件（PCB）上本来就高。
+//   · 实测（对比度 20、min_size 自动，首层）：用户三张红外同轴光 AA 区图 78–85%；HALCON 例图 pcb 3%、rings_and_nuts 1%、
+//     tooth_rim 0%、clip 12%、metal-parts 20%、board 28%、die_on_chip 30%，满是颗粒的 ic.png 65%——50% 两边都有余量。
+// 20 点：HALCON 首层点距约 1 px，一个 4×4 的颗粒周长约 16 点；真轮廓（孔、边）几十上百点
+constexpr Hlong  kAutoShortFragPts = 20;
+constexpr double kAutoShortShare = 0.5;     // 20261103 ZJH 碎段点数占比的门槛
+// 20261103 ZJH 一组轮廓里碎段点数占总点数的比例（0..1）；没有点时为 0
+double shortFragmentShare(const HalconCpp::HXLDCont& cont) {
+    Hlong nAll = 0, nShort = 0;              // 20261103 ZJH 总点数、碎段点数
+    const Hlong nCount = cont.CountObj();    // 20261103 ZJH 轮廓条数
+    // 20261103 ZJH 逐条（下标 1 起）数点，短于门槛的算碎段
+    for (Hlong i = 1; i <= nCount; ++i) {
+        HalconCpp::HTuple htR, htC;          // 20261103 ZJH 这一条的坐标（只要个数）
+        cont.SelectObj(i).GetContourXld(&htR, &htC);
+        const Hlong n = htR.Length();        // 20261103 ZJH 这一条的点数
+        nAll += n;                           // 20261103 ZJH 累进总数
+        if (n < kAutoShortFragPts) nShort += n;   // 20261103 ZJH 碎段：累进碎段点数
+    }
+    return nAll > 0 ? static_cast<double>(nShort) / static_cast<double>(nAll) : 0.0;   // 20261103 ZJH 交回占比
+}
 constexpr Herror kErrClutterTooNear = 8515;   // 20260907 ZJH 裁定 T4-2：H_ERR_SM_CL_CONT（HErrorDef.h:2426）"Shape model contour too near to clutter region"
 constexpr Herror kErrEmptyRegion = 3111;   // 20260917 ZJH H_ERR_EMPTY_REGION：reduce_domain 的区域与图不相交（区域画在参考图之外）
 // 20260907 ZJH 0 = auto 的整型参数：HALCON 这些参数既收整数也收字符串 'auto'，两种类型只能在 HTuple 这层合流
@@ -493,6 +515,11 @@ bool ShapeMatchTool::writeModelJsonTmp(const TrainSpec& spec, const QString& str
     o.insert(QStringLiteral("pointsBottom"), m_trainApplied.nPointsBottom);       // 20261031 ZJH 首层点数
     o.insert(QStringLiteral("pointsTop"), m_trainApplied.nPointsTop);             // 20261031 ZJH 顶层点数
     o.insert(QStringLiteral("trainMs"), m_trainApplied.nTrainMs);                 // 20261031 ZJH 训练耗时（毫秒）
+    // 20261103 ZJH 模板提取 = 自动：这次实际走了哪条、碎段占比（百分数）。只在自动档写——别的档摘要逐字不变
+    if (!m_trainApplied.strSourceApplied.isEmpty()) {
+        o.insert(QStringLiteral("modelSourceApplied"), m_trainApplied.strSourceApplied);       // 20261103 ZJH contour / image
+        o.insert(QStringLiteral("autoShortPct"), m_trainApplied.dAutoShortShare * 100.0);     // 20261103 ZJH 碎段点数占比（%）
+    }
     // 20261031 ZJH 训练时刻（ISO 格式）
     o.insert(QStringLiteral("trainedAt"), QDateTime::currentDateTime().toString(Qt::ISODate));
     // 20260909 ZJH U1-d 终审 C2：摘要改由 buildDigest 统一算（原先在这里内联 m_params.toJson 的 MD5）。写侧与读侧
@@ -707,6 +734,8 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
         // 四个可变量，其余训练期参数照 applyTrainParams。参考图先按 nSmooth 做高斯再 reduce_domain——查找时 run() 按 m_nSmoothApplied
         // 对输入图做同样的平滑，模型是在平滑图上训的，边缘剖面要对得上
         const double dPerimeter = 2.0 * ((r.dR2 - r.dR1) + (r.dC2 - r.dC1));
+        // 20261103 ZJH 这一份走不走从轮廓：手选从轮廓就走；选自动的先按图像训，下面看碎段多不多再定（trainWith 按它选 Template）
+        bool bUseContour = m_params.modelSource() == QLatin1String("contour");
         // 20261031 ZJH 训一次模型的小工具：给定平滑尺寸、高低阈、最小段长与强制层数，返回训好的模型
         const auto trainWith = [&](int nSmooth, const HalconCpp::HTuple& htHigh, const HalconCpp::HTuple& htLow, const HalconCpp::HTuple& htMinSize, Hlong nForceLevels) {
             HalconCpp::HShapeModel m;  // 20261031 ZJH 新模型
@@ -735,7 +764,7 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
             // 「把 XLD 画到一张空白二值图上再训」——那条路会丢掉亚像素精度、要再提一次边缘、
             // 还会把真实极性换成合成图的假极性。这里直接把筛完的轮廓喂进去。
             // 两条路共用同一个 m（训练期参数、负区域、平滑都已经设好），只是 Template 不同
-            if (m_params.modelSource() == QLatin1String("contour")) {
+            if (bUseContour) {   // 20261103 ZJH 原判 modelSource == contour，自动档改用从轮廓时也走这条
                 m.TrainGenericShapeModel(selectContours(src, domain, r));   // 20261026 ZJH 评审 M1：按这一份的模型框
             } else {  // 20261031 ZJH 从图建模
                 m.TrainGenericShapeModel(src.ReduceDomain(domain));         // 20261031 ZJH 用训练域里的图训练
@@ -749,11 +778,44 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
         // 20261031 ZJH 先按用户参数训一次（0 一律交给 HALCON 自动）
         HalconCpp::HShapeModel model = trainWith(nSmoothApplied, autoOr(m_params.contrast()), autoOr(nLowUser), autoOr(m_params.minSize()), 0);
         Hlong nPtsL1 = countContourPoints(model.GetShapeModelContours(1));  // 20261031 ZJH 首层模型点数
+        double dAutoShortShare = -1.0;   // 20261103 ZJH 自动档量到的碎段点数占比（写进训练摘要给人看）；-1 = 不是自动档
+        // 20261103 ZJH 用户 11-03「轮廓匹配杂点太多还要人工优化」：自动档——碎段点数占比过门槛（判据见 kAutoShortShare）就改走从轮廓再训一次。
+        // 从轮廓那份不合格（提不出点、点数不够拟合位姿）就留着按图像训的这份：自动档绝不能比从图像更差
+        if (m_params.modelSource() == QLatin1String("auto")) {
+            dAutoShortShare = shortFragmentShare(model.GetShapeModelContours(1));   // 20261103 ZJH 按图像训出的首层碎段占比
+            // 20261103 ZJH 高低阈写反时从轮廓那条接不上断头轮廓（从轮廓档当场拒绝，自动档那组参数看不见、不拒绝）：不试，留按图像的
+            const bool bEdgeOk = m_params.edgeLow() <= m_params.edgeHigh();
+            if (dAutoShortShare >= kAutoShortShare && bEdgeOk) {   // 20261103 ZJH 碎点多：试从轮廓
+                bUseContour = true;   // 20261103 ZJH trainWith 改喂筛过的轮廓
+                try {   // 20261103 ZJH 从轮廓提不出点（8510）不算错，退回按图像的
+                    HalconCpp::HShapeModel mContour = trainWith(nSmoothApplied, autoOr(m_params.contrast()), autoOr(nLowUser), autoOr(m_params.minSize()), 0);
+                    const Hlong nPtsContour = countContourPoints(mContour.GetShapeModelContours(1));   // 20261103 ZJH 从轮廓那份的首层点数
+                    // 20261103 ZJH 合格：点数够拟合位姿（与纹理模板候选同一条线）
+                    if (nPtsContour >= kTextureMinPoints) {
+                        // 20261103 ZJH 记一行日志：两份各多少点、碎段占比多少
+                        QZ_LOGI("ShapeMatch", QStringLiteral("模板提取自动：按图像训出 %1 点、碎段占 %2%，改用从轮廓（%3 点）")
+                                                  .arg(static_cast<qint64>(nPtsL1)).arg(dAutoShortShare * 100.0, 0, 'f', 0).arg(static_cast<qint64>(nPtsContour)));
+                        model = mContour;        // 20261103 ZJH 换上从轮廓那份
+                        nPtsL1 = nPtsContour;    // 20261103 ZJH 首层点数跟着换
+                    } else {
+                        bUseContour = false;     // 20261103 ZJH 不合格：留按图像的
+                        // 20261103 ZJH 记一行日志：从轮廓那份点数太少
+                        QZ_LOGI("ShapeMatch", QStringLiteral("模板提取自动：碎段占 %1%，但从轮廓只剩 %2 点（少于 %3），留按图像训的那份")
+                                                  .arg(dAutoShortShare * 100.0, 0, 'f', 0).arg(static_cast<qint64>(nPtsContour)).arg(static_cast<qint64>(kTextureMinPoints)));
+                    }
+                } catch (HalconCpp::HException& e) {   // 20261103 ZJH 从轮廓训练抛异常
+                    if (e.ErrorCode() != kErrTooFewPoints) throw;   // 20261103 ZJH 不是提不出点：原样抛
+                    bUseContour = false;                            // 20261103 ZJH 提不出点：留按图像的
+                    // 20261103 ZJH 记一行日志
+                    QZ_LOGI("ShapeMatch", QStringLiteral("模板提取自动：碎段占 %1%，但从轮廓提不出点（HALCON #8510），留按图像训的那份").arg(dAutoShortShare * 100.0, 0, 'f', 0));
+                }
+            }
+        }
         // 20260920 ZJH 轮廓模式下**跳过**纹理自动逻辑：那一套的判据是「模型点数远超区域周长 → 多半是纹理」，
         // 应对手段是加大平滑、抬高阈值把碎段压下去——而轮廓模式里用户已经用「最短轮廓长度」把碎段**直接扔掉**了，
         // 再让它去改平滑与阈值，等于两套机制互相打架：用户明明按长度筛干净了，系统却因为点数多又去加大平滑，
         // 把他想保留的细轮廓也糊掉
-        if (m_params.modelSource() != QLatin1String("contour")
+        if (!bUseContour   // 20261103 ZJH 原判 modelSource != contour：自动档改用了从轮廓也算轮廓模式
             && m_params.textureMode() == QStringLiteral("auto") && nPtsL1 > kTextureRatio * dPerimeter) {
             // 纹理特征：干净轮廓的模型点数与区域周长同一量级（brake_disk 2–3 倍），点阵纹理是几十倍（真图 65 倍）。HALCON 的自动对比度
             // 只管「把模型和噪声分开」，分不开纹理（真图纹理梯度 p90=77、轮廓平均 68，在梯度轴上重叠）。逐级加大平滑（手填 templateSmooth
@@ -894,11 +956,16 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
             m_trainApplied.dAngleStepDeg = dStepDeg;                          // 20261026 ZJH 角度步长
             m_trainApplied.nPointsBottom = static_cast<qint64>(nPtsFinal);   // 20261026 ZJH 首层点数
             m_trainApplied.nPointsTop = static_cast<qint64>(nPtsTop);        // 20261026 ZJH 顶层点数
-            if (m_params.modelSource() == QLatin1String("contour")) {        // 20261026 ZJH 从轮廓建模：两道筛的实际门槛（同 selectContours / selectByMagnitude）
+            if (bUseContour) {   // 20261026 ZJH 从轮廓建模：两道筛的实际门槛（同 selectContours / selectByMagnitude）；20261103 ZJH 自动档改用从轮廓也算
                 m_trainApplied.dMinContourLen = minContourLenFor(r);              // 20261026 ZJH 评审 M1：与过滤同一个函数
                 m_trainApplied.bMinContourMagAuto = m_params.minContourMag() <= 0.0;   // 20261026 ZJH 0 = 自动（每点门槛）
                 // 20261031 ZJH 幅值和门槛：自动档记每点门槛，手填记整条的和
                 m_trainApplied.dMinContourMag = m_trainApplied.bMinContourMagAuto ? perPointMagnitude() : m_params.minContourMag();
+            }
+            // 20261103 ZJH 自动档：记下这次走了哪条、碎段占比多少（模板页说「自动：碎点多，改用从轮廓」靠它）
+            if (m_params.modelSource() == QLatin1String("auto")) {
+                m_trainApplied.strSourceApplied = bUseContour ? QStringLiteral("contour") : QStringLiteral("image");
+                m_trainApplied.dAutoShortShare = dAutoShortShare;   // 20261103 ZJH 按图像训出的首层碎段占比
             }
             m_trainApplied.nTrainMs = tmTrain.elapsed();                      // 20261026 ZJH 计算相到这里为止
         }

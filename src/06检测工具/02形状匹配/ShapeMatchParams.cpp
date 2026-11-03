@@ -180,17 +180,24 @@ const QVector<abi::ParamSpec>& ShapeMatchParams::specs() {
         // 后者解决的是"训练域里有纹理/噪点，而用户只想要那几条主轮廓"。与「纹理模板」那套自动逻辑的分工：
         // 纹理模板是**软办法**（加大平滑、抬高阈值把碎段压下去），从轮廓是**硬办法**（按长度直接扔掉）。
         // 硬办法的代价是可能连细节轮廓一起扔掉，所以不做缺省，由用户明确选。
+        // 20261103 ZJH 上面这条被用户 11-03 顶掉一半：硬办法照旧不做缺省，但新建节点缺省「自动」——只在碎点多时才用硬办法，干净图不受影响
         // 20260920 ZJH 一条要写明的事实：canny 出来的 XLD **自带 edge_direction 属性**，所以
         // metric 照旧可以用 use_polarity（HALCON 文档 create_shape_model_xld 的 Metric 段明写）。
         // 网上常见的"XLD 建模没有极性、只能 ignore_local_polarity"是错的，而 ignore_local_polarity
         // 按同一页文档会让查找**显著变慢**——我们不退到那一档
-        abi::ParamSpec ms = spec("modelSource", "模板提取", T::Expert, "建模", P::Enum, QStringLiteral("image"));
-        ms.lstEnumText = {QStringLiteral("从图像"), QStringLiteral("从轮廓（先提边缘再筛）")};  // 20261031 ZJH 界面显示文字
-        ms.lstEnumValue = {QStringLiteral("image"), QStringLiteral("contour")};   // 20261031 ZJH 存盘取值
-        // 20261031 ZJH 悬停说明：两种建模方式各适合什么图
-        ms.strTip = QStringLiteral("从图像：HALCON 自己在训练域里提边缘，最常用；"
+        // 20261103 ZJH 用户 11-03「轮廓匹配杂点太多还要人工优化」：加「自动」档、挪到常用档（原在专家档，现场根本看不见）。
+        // 自动 = 先按图像训一次，碎段（短于 20 点的轮廓）占首层点数一半以上就改走从轮廓那条（判据与实测见 ShapeMatchTool.cpp 的 kAutoShortShare）。
+        // **规格缺省仍是 image**：老方案里缺这个键的节点（09-20 之前存的、仓库自带的演示方案）照旧按从图像理解，不因缺省变了而悄悄重训；
+        // 新建节点由界面写 auto（ToolCatalog::newNodeParams）。三个值的顺序：自动排第一（下拉里第一项就是推荐的）
+        abi::ParamSpec ms = spec("modelSource", "模板提取", T::Field, "建模", P::Enum, QStringLiteral("image"));
+        // 20261031 ZJH 界面显示文字（20261103 ZJH 加「自动」）
+        ms.lstEnumText = {QStringLiteral("自动（碎点多就改从轮廓）"), QStringLiteral("从图像"), QStringLiteral("从轮廓（先提边缘再筛）")};
+        ms.lstEnumValue = {QStringLiteral("auto"), QStringLiteral("image"), QStringLiteral("contour")};   // 20261031 ZJH 存盘取值（20261103 ZJH 加 auto）
+        // 20261031 ZJH 悬停说明：三种建模方式各适合什么图
+        ms.strTip = QStringLiteral("自动：先按图像训，训出来碎点多（纹理、颗粒）就自动改从轮廓，干净的图照从图像——新建节点的缺省；"
+                                   "从图像：HALCON 自己在训练域里提边缘；"
                                    "从轮廓：先用 Canny 提亚像素轮廓、按长度扔掉碎段，只拿剩下的主轮廓建模——"
-                                   "件表面有纹理、噪点多时用它，比调对比度阈值直接");
+                                   "要细调「颗粒度」「最短轮廓长度」时选它（自动档用的是这组参数的当前值）");
         v.push_back(ms);  // 20261031 ZJH 收进规格表
         // 20260920 ZJH 下面四个只在「从轮廓」时露出来：摆一堆当前用不上的参数比少几个参数更让人不知所措
         // （与二值化/边缘图/图像变换三个节点的 strDependKey + lstShowWhen 同一套做法）

@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-11-03]
+
+### 10:36 - 轮廓匹配模板提取加「自动」
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`（模板提取加 auto 档、升到常用档）, `src/06检测工具/02形状匹配/ShapeMatchTool.h/.cpp`（自动档判据与改走从轮廓、训练摘要记实际走了哪条）, `src/09界面/主题/ToolCatalog.h/.cpp`（新建节点推荐值 newNodeParams）, `src/09界面/编辑器/FlowCanvasModel.cpp`（新建节点套推荐值）, `src/09界面/模板制作/TemplateParamRows.cpp`（场景一句话说自动走了哪条）, `src/tests/TestShapeMatch.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestTemplateParamRows.cpp`, `src/tests/TestPropertyModel.cpp`, `resources/i18n/quartz_en.ts`, `resources/i18n/tools_en.ts`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-03「轮廓匹配杂点太多还要人工优化」。「模板提取」加「自动（碎点多就改从轮廓）」并从专家档挪到常用档：先按图像训，首层碎段（短于 20 点的轮廓）点数占比 ≥ 50% 就改走从轮廓（canny + 按长度 / 幅值扔碎段），从轮廓那份点数不够或提不出点就留按图像的。判据实测：用户三张红外同轴光 AA 区图 78–85%，HALCON 例图干净件 0–30%（满是颗粒的 ic.png 65%）；截图那张从图像 5734 条轮廓 → 从轮廓 7 条。规格缺省仍是从图像（老方案缺键照旧、不悄悄重训），新建节点由界面写自动；训练摘要多记 modelSourceApplied / autoShortPct（只在自动档写）
+- **关联功能**: 轮廓匹配建模、模板去杂点
+
 ## [2026-11-02]
 
 ### 15:45 - 钉图 P4：改了就跑开关、幅值曲线回主界面

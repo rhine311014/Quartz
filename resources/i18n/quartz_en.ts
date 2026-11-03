@@ -37557,6 +37557,18 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>per point ≥ %1</translation>
         </message>
         <message>
+            <source>自动：碎点多，改用从轮廓（按长度 / 幅值筛边）</source>
+            <translation>auto: noisy, switched to from contours (edges filtered by length / magnitude)</translation>
+        </message>
+        <message>
+            <source>自动：纹理模板（自动平滑、只留轮廓）</source>
+            <translation>auto: texture template (auto smoothing, contours only)</translation>
+        </message>
+        <message>
+            <source>自动：图干净，常规</source>
+            <translation>auto: clean image, general</translation>
+        </message>
+        <message>
             <source>从轮廓（按长度 / 幅值筛边）</source>
             <translation>from contours (edges filtered by length / magnitude)</translation>
         </message>

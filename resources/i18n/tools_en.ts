@@ -1288,10 +1288,6 @@
             <translation>From image</translation>
         </message>
         <message>
-            <source>从图像：HALCON 自己在训练域里提边缘，最常用；从轮廓：先用 Canny 提亚像素轮廓、按长度扔掉碎段，只拿剩下的主轮廓建模——件表面有纹理、噪点多时用它，比调对比度阈值直接</source>
-            <translation>From image: HALCON extracts edges itself within the training domain — the most common choice. From contours: first extract subpixel contours with Canny, drop short fragments by length, and build the model from the remaining main contours only — use it when the part surface is textured or noisy; more direct than tuning the contrast thresholds</translation>
-        </message>
-        <message>
             <source>从轮廓（先提边缘再筛）</source>
             <translation>From contours (extract edges, then filter)</translation>
         </message>
@@ -6620,8 +6616,16 @@
             <translation>Auto (by point count)</translation>
         </message>
         <message>
+            <source>自动（碎点多就改从轮廓）</source>
+            <translation>Auto (switch to contours if noisy)</translation>
+        </message>
+        <message>
             <source>自动：1 点用单点 + 角度，2–5 点照 BV，6–8 点刚体；刚体：2 点起都用刚体最小二乘</source>
             <translation>Auto: 1 point uses the single point + angle, 2–5 points as in BV, 6–8 points rigid; Rigid: rigid least squares from 2 points up</translation>
+        </message>
+        <message>
+            <source>自动：先按图像训，训出来碎点多（纹理、颗粒）就自动改从轮廓，干净的图照从图像——新建节点的缺省；从图像：HALCON 自己在训练域里提边缘；从轮廓：先用 Canny 提亚像素轮廓、按长度扔掉碎段，只拿剩下的主轮廓建模——要细调「颗粒度」「最短轮廓长度」时选它（自动档用的是这组参数的当前值）</source>
+            <translation>Auto: trains from the image first; if the result is full of fragments (texture, grain) it switches to contours by itself, and a clean image stays on From image. This is the default for new nodes. From image: HALCON extracts the edges inside the training domain itself. From contours: extracts sub-pixel contours with Canny, drops short fragments by length and builds the model from the main contours that remain. Pick it when you want to fine-tune "Granularity" or "Min contour length" (Auto uses the current values of these parameters)</translation>
         </message>
         <message>
             <source>自动：有 GPU 用 GPU，没有退 CPU（节拍可能慢一个量级，看节点耗时）。TensorRT 优化过的包（精度 fp16 / int8）只能用 GPU</source>

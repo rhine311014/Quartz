@@ -179,6 +179,9 @@ private:
         qint64 nPointsBottom = 0;      // 首层点数
         qint64 nPointsTop = 0;         // 顶层点数
         qint64 nTrainMs = 0;           // 训练耗时（毫秒，计算相）
+        // 20261103 ZJH 模板提取 = 自动时这次实际走了哪条（"contour" / "image"）与量到的碎段点数占比（0..1）；不是自动档时为空 / -1
+        QString strSourceApplied;
+        double  dAutoShortShare = -1.0;
     };
     TrainApplied              m_trainApplied;  // 20261031 ZJH 最近一次训练实际用的值
     // 20260907 ZJH 终审 C1（随 SM Task 3 原点语义改写）：**当前这份模型**建立时用的参考原点（= 训练域重心 + 原点偏移，

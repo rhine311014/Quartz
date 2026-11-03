@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <QVector>
 #include "ThemeTokens.h"
+#include "ParamSet.h"   // 20261103 ZJH newNodeParams 的返回类型
 
 namespace quartz::ui {
 
@@ -72,6 +73,11 @@ public:
     // "量"什么都不命中但不妨碍。**隐藏工具也搜得到**——这是选工具对话框与工具箱树的一处有意区别：
     // 树是浏览，隐藏是为了不让人误拖；搜索要打字，打出「模板」两个字的人就是要它
     static QVector<ToolInfo> search(const QString& strQuery);
+    // 20261103 ZJH 新建节点时覆盖规格缺省的那几个键（FlowCanvasModel::addNode 先按规格填缺省、再用它覆盖）。
+    // 为什么不直接改规格缺省：规格缺省也是引擎对**缺键**的理解，老方案（含仓库自带的演示方案）里没存这个键的节点会跟着变、
+    // 还会因为建模指纹变了而悄悄重训。所以「推荐给新节点的值」与「缺键按什么理解」分成两处：前者在这里，后者留在规格里。
+    // 现有一条：轮廓匹配 modelSource = auto（用户 11-03「轮廓匹配杂点太多」）。没有覆盖的类型交回空集
+    static abi::ParamSet newNodeParams(const QString& strType);
 };
 
 }

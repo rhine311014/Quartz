@@ -1,6 +1,7 @@
 #include "FlowCanvasModel.h"
 #include "NodeRefs.h"   // 20260925 ZJH B2：改名同步引用
 
+#include "ToolCatalog.h"   // 20261103 ZJH 新建节点的推荐值（newNodeParams）
 #include "ImageBinding.h"   // 20260918 ZJH P1「连线即数据」：连线成功后把下游的 imageFrom 绑到上游
 #include <QJsonArray>   // 20260907 ZJH 终审 I2 的 stripPos() 要遍历 "nodes" 数组，头文件只带了 QJsonObject
 #include <QMap>
@@ -319,6 +320,9 @@ QString FlowCanvasModel::addNode(const QString& strType, const QString& strDispl
             node.params.set(spec.strKey, spec.varDefault);       // 其余类型：键+规格缺省值原样写入，等价于"刚拖入还没改过任何参数"
         }
     }
+    // 20261103 ZJH 新建节点的推荐值覆盖规格缺省（轮廓匹配的模板提取 = 自动；为什么不改规格缺省见 ToolCatalog::newNodeParams 头注）
+    const abi::ParamSet psNew = ToolCatalog::newNodeParams(strType);
+    for (const QString& strKey : psNew.keys()) node.params.set(strKey, psNew.value(strKey));   // 20261103 ZJH 逐键覆盖
     m_flow.nodes.push_back(node);   // 20260907 ZJH 追加到草稿末尾，节点原有的相对顺序不受影响
     return strName;                 // 20260907 ZJH 返回去重后的真实名字：调用方（画布）用它给图形项贴标签、后续按名字索引这个节点
 }

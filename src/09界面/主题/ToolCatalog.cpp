@@ -186,6 +186,14 @@ ToolInfo localized(ToolInfo ti) {
 
 }   // namespace
 
+// 20261103 ZJH 新建节点覆盖规格缺省的键（为什么分两处见头文件）
+abi::ParamSet ToolCatalog::newNodeParams(const QString& strType) {
+    abi::ParamSet ps;   // 20261103 ZJH 要覆盖的键值
+    // 20261103 ZJH 轮廓匹配：模板提取缺省自动（碎点多就改从轮廓），用户 11-03 拍板
+    if (strType == QLatin1String("ShapeMatch")) ps.set(QStringLiteral("modelSource"), QStringLiteral("auto"));
+    return ps;          // 20261103 ZJH 交回（别的类型为空集）
+}
+
 // 20261031 ZJH 按注册名查一条目录项，查不到回退成「其它类别 + 类型名」
 ToolInfo ToolCatalog::info(const QString& strType) {
     // 20260906 ZJH 13 条数据线性查找足够快，不必为这点数据量另建 QHash 索引

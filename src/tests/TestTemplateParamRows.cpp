@@ -140,6 +140,15 @@ TEST_CASE("P2-t1 template param rows: never trained means no auto value and unti
     CHECK(templateSceneText(QVariantMap{{QStringLiteral("modelSource"), QStringLiteral("contour")}}, QJsonObject{{QStringLiteral("textureMode"), true}}).contains(QStringLiteral("从轮廓")));
     CHECK(templateSceneText(QVariantMap(), QJsonObject{{QStringLiteral("textureMode"), true}}).contains(QStringLiteral("纹理")));
     CHECK(templateSceneText(QVariantMap(), QJsonObject{{QStringLiteral("textureMode"), false}}) == QStringLiteral("常规"));
+    // 20261103 ZJH 用户 11-03：「自动」档要说这次实际走了哪条——碎点多改从轮廓说「从轮廓」，图干净说常规；两句都带「自动」
+    const QVariantMap mapAuto{{QStringLiteral("modelSource"), QStringLiteral("auto")}};
+    const QString strAutoContour = templateSceneText(mapAuto, QJsonObject{{QStringLiteral("modelSourceApplied"), QStringLiteral("contour")}});
+    CHECK(strAutoContour.contains(QStringLiteral("自动")));
+    CHECK(strAutoContour.contains(QStringLiteral("从轮廓")));
+    const QString strAutoImage = templateSceneText(mapAuto, QJsonObject{{QStringLiteral("modelSourceApplied"), QStringLiteral("image")}});
+    CHECK(strAutoImage.contains(QStringLiteral("自动")));
+    CHECK(strAutoImage.contains(QStringLiteral("常规")));
+    CHECK_FALSE(strAutoImage.contains(QStringLiteral("从轮廓")));
 }
 
 // 20261026 ZJH P2-t1 评审 S1 / I2 / 钳位：手填训出来的值不是自动值；此刻不起作用的依赖键不列；读回越界钳进规格、整数四舍五入

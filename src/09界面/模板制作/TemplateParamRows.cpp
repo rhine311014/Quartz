@@ -170,6 +170,16 @@ QVariant autoToggleValue(const TplParamRow& row, bool bAuto) {
 // 20261031 ZJH 场景一句话：从轮廓、纹理模板或常规，没训练过为空
 QString templateSceneText(const QVariantMap& model, const QJsonObject& modelJson) {
     if (modelJson.isEmpty()) return QString();   // 20261026 ZJH 没训练过：不说
+    // 20261103 ZJH 用户 11-03：模板提取 = 自动——按训练摘要说这次实际走了哪条（碎点多改从轮廓 / 图干净照常规）
+    if (model.value(QStringLiteral("modelSource")).toString() == QLatin1String("auto")) {
+        // 20261103 ZJH 碎点多，改用了从轮廓
+        if (modelJson.value(QStringLiteral("modelSourceApplied")).toString() == QLatin1String("contour"))
+            return QCoreApplication::translate("quartz::ui::TemplateParamRows", "自动：碎点多，改用从轮廓（按长度 / 幅值筛边）");
+        // 20261103 ZJH 图干净：照从图像（可能还走了纹理模板）
+        if (modelJson.value(QStringLiteral("textureMode")).toBool())
+            return QCoreApplication::translate("quartz::ui::TemplateParamRows", "自动：纹理模板（自动平滑、只留轮廓）");
+        return QCoreApplication::translate("quartz::ui::TemplateParamRows", "自动：图干净，常规");   // 20261103 ZJH 其余都算常规
+    }
     // 20261031 ZJH 从轮廓建模
     if (model.value(QStringLiteral("modelSource")).toString() == QLatin1String("contour"))
         return QCoreApplication::translate("quartz::ui::TemplateParamRows", "从轮廓（按长度 / 幅值筛边）");
