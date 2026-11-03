@@ -7,6 +7,8 @@
 #include "ThemedStyle.h"   // 20261028 ZJH P3-e 评审（审核 V18）：出错红字登记成跟主题
 #include "IconNames.h"     // 20261103 ZJH 「加一台相机」的加号图标（界面文字里不放字符图标）
 #include "Icons.h"         // 20261103 ZJH themedIcon
+#include "TriggerModeText.h"   // 20261103 ZJH U5：触发方式的中文（同顶栏工位 chip、设备页）
+#include "WheelGuard.h"        // 20261103 ZJH U5 评审 1：「触发」下拉没展开时不吃滚轮
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -113,6 +115,34 @@ void SourceCameraPanel::setModel(const Model& model, const vision::Solution& sol
     }
     if (model.strStation.isEmpty()) return;   // 20261026 ZJH 评审 N2：没打开工位——什么都不画
     int nRow = 0;   // 20261026 ZJH 行号
+    // 20261103 ZJH U5（11-02 裁定「图像源页签能换相机、改触发，与设备页写同一处、进栈」）：工位一行「触发」——连续 / 软触发 / 硬触发
+    //（同设备页 bindingModeChoices 总列的三种；评审 2：通信触发还没接上，选了一定被拒，不列）；此刻是 IO / 通信的列出来、能改走；
+    // 硬触发同步的列出来但只读（装配向导里配）。选了交编辑器（组合根写方案、重装、一步撤销）
+    {
+        using M = vision::TriggerMode;   // 20261103 ZJH 简写
+        m_pGrid->addWidget(new QLabel(tr("触发"), m_pRows), nRow, 0);   // 20261103 ZJH 第一列：「触发」
+        auto* pTrig = new QComboBox(m_pRows);                            // 20261103 ZJH 下拉
+        pTrig->setObjectName(QStringLiteral("srcTrigger"));              // 20261103 ZJH 用例按名字找
+        // 20261103 ZJH 评审 1：下拉没展开时滚一格 / 按方向键 / 首字母都会发 activated（= 改触发、整份重装），同顶栏配方下拉：不收键盘、没焦点不吃滚轮
+        pTrig->setFocusPolicy(Qt::NoFocus);                              // 20261103 ZJH 鼠标点开照样能选
+        pTrig->installEventFilter(new WheelGuard(pTrig));                // 20261103 ZJH 滚轮让给外层滚动区
+        QList<M> lstModes{M::Continuous, M::Software, M::Hardware};      // 20261103 ZJH 这里能改成的三种
+        if (!lstModes.contains(model.eTrigger)) lstModes << model.eTrigger;   // 20261103 ZJH 此刻是别的（IO / 通信 / 硬同步）：列出来
+        for (M m : lstModes) pTrig->addItem(triggerModeText(m), static_cast<int>(m));   // 20261103 ZJH 字 = 中文，数据 = 枚举值
+        pTrig->setCurrentIndex(static_cast<int>(lstModes.indexOf(model.eTrigger)));   // 20261103 ZJH 指着此刻的
+        const bool bHwSync = model.eTrigger == M::HwSync;                // 20261103 ZJH 硬触发同步：只读
+        pTrig->setEnabled(model.bEditTrigger && !bHwSync);               // 20261103 ZJH 能改（调机态 + 权限 + 本机检测工位，且不是硬同步）
+        pTrig->setToolTip(!model.bEditTrigger ? model.strNoTriggerWhy                                        // 20261103 ZJH 不能改：说原因
+                          : bHwSync ? tr("硬触发同步在装配向导「相机同步」里改")                                // 20261103 ZJH 硬同步：说去哪
+                                    : tr("这个工位怎么出图：连续 = 一直拍；软触发 = 软件 / 单次按钮叫一张；硬触发 = 相机等外部信号。超时、边沿、延时与 IO 触发在顶栏「设备」里改"));
+        const QString strStation = model.strStation;   // 20261103 ZJH 带出去的工位
+        // 20261103 ZJH 用户在展开的列表里选了一项（程序化改不发；没展开时的滚轮 / 键盘上面挡掉了）
+        connect(pTrig, qOverload<int>(&QComboBox::activated), this, [this, pTrig, strStation](int nIndex) {
+            emit triggerChosen(strStation, pTrig->itemData(nIndex).toInt());   // 20261103 ZJH 交编辑器（数据 = 枚举值）
+        });
+        m_pGrid->addWidget(pTrig, nRow, 1, 1, 2);   // 20261103 ZJH 占曝光、增益两列宽
+        ++nRow;   // 20261103 ZJH 下一行
+    }
     if (!model.lstCameras.isEmpty()) {   // 20261026 ZJH 表头
         m_pGrid->addWidget(new QLabel(tr("相机"), m_pRows), nRow, 0);  // 20261031 ZJH 表头：相机
         m_pGrid->addWidget(new QLabel(tr("曝光"), m_pRows), nRow, 1);  // 20261031 ZJH 表头：曝光

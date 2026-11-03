@@ -103,6 +103,7 @@
 #include "ToolBox.h"
 #include "UiMetrics.h"      // 20261028 ZJH P3-gi 评审 1：「图像源」说明的边距取刻度令牌（与下面相机区对齐）
 #include "FlowListRows.h"   // 20260914 ZJH M1-T7c：向导视图的行表（纯函数）
+#include "TriggerModeText.h"   // 20261103 ZJH U5：图像源页改触发的步名（触发方式的中文同顶栏 / 设备页）
 // 20260909 ZJH U1-d Task 3：原本这里 include "TriggerModeText.h"，唯一的使用点是旧 onTrialRunClicked 里
 // 「%1模式下画面即实时，不需要试跑」那句提示。试跑改成本地执行、不再挑触发模式之后没有第二个使用点，一并删掉
 // 20260909 ZJH U1-d Task 4：Overlay.h / QJsonDocument / QJsonObject / QFile / <algorithm> 一并删除——它们的
@@ -549,6 +550,10 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pSourceCams, &SourceCameraPanel::sourceCameraChosen, this, &FlowEditController::onSourceCameraChosen);   // 20261026 ZJH 给图像源选了相机
     connect(m_pSourceCams, &SourceCameraPanel::sourceNewCameraRequested, this, &FlowEditController::onSourceNewCamera);   // 20261103 ZJH 图像源接新相机
     connect(m_pSourceCams, &SourceCameraPanel::addCameraRequested, this, &FlowEditController::onAddSourceCamera);         // 20261103 ZJH 加一台相机
+    // 20261103 ZJH U5：「触发」选了一种（页过期——换了工位还没重摆——不做）
+    connect(m_pSourceCams, &SourceCameraPanel::triggerChosen, this, [this](const QString& strStation, int nMode) {
+        if (strStation == m_strStation) editStationTrigger(static_cast<vision::TriggerMode>(nMode));   // 20261103 ZJH 页没过期才改（数据 = 枚举值）
+    });
     connect(m_pSourceCams, &SourceCameraPanel::removeCameraRequested, this, &FlowEditController::onRemoveSourceCamera);   // 20261103 ZJH 移除一台相机
     connect(m_pSourceCams, &SourceCameraPanel::calibRequested, this, [this](const QString& strStation) {   // 20261026 ZJH 「去标定…」
         if (m_srcHooks.fnOpenCalib) m_srcHooks.fnOpenCalib(strStation);   // 20261026 ZJH 组合根走运行画面标定入口（调机态 + 标定权限两道闸）
@@ -3994,8 +3999,9 @@ void FlowEditController::refreshSourcePage() {
     lst << QString();  // 20261031 ZJH 空一行，下面是去哪改
     // 20261026 ZJH P2-c3：曝光、增益就在下面改了——说明只指向还得去设备窗口改的那几样
     // 20261103 ZJH 加 / 移除相机、图像源读哪台也在下面改了（用户 11-03 单工位 4 相机）——设备窗口只剩触发、超时与接真相机
-    lst << (pDef->trigger == vision::TriggerMode::HwSync ? tr("硬触发同步在装配向导「相机同步」里改；触发、超时与接真相机在顶栏「设备」里改；曝光、增益、加 / 移除相机在下面改（改了就生效）")
-                                                         : tr("触发、超时与接真相机在顶栏「设备」里改；曝光、增益、加 / 移除相机在下面改（改了就生效）"));
+    // 20261103 ZJH U5：触发也在下面改了——设备页只剩超时、边沿、IO 与接真相机
+    lst << (pDef->trigger == vision::TriggerMode::HwSync ? tr("硬触发同步在装配向导「相机同步」里改；超时、边沿与接真相机在顶栏「设备」里改；曝光、增益、加 / 移除相机在下面改（改了就生效）")
+                                                         : tr("超时、边沿、IO 触发与接真相机在顶栏「设备」里改；触发、曝光、增益、加 / 移除相机在下面改（改了就生效）"));
     m_pSourcePage->setText(lst.join(QLatin1Char('\n')));            // 20261031 ZJH 逐行拼成说明文字
     if (!m_pSourceCams) return;   // 20261026 ZJH 没建相机区（不会）
     SourceCameraPanel::Model model;   // 20261026 ZJH 相机区这一份
@@ -4018,6 +4024,9 @@ void FlowEditController::refreshSourcePage() {
     model.bCanCalib = bSetup && PermGuard::instance().can(Capability::Calibrate);              // 20261026 ZJH 评审 I5：去标定要「标定」
     model.strNoCamerasWhy = stationCamerasNoEditWhy();                                          // 20261103 ZJH 能不能改相机表（不能的原因）
     model.bEditCameras = model.strNoCamerasWhy.isEmpty();                                       // 20261103 ZJH 能改
+    model.eTrigger = pDef->trigger;                                                             // 20261103 ZJH U5：此刻的触发
+    model.strNoTriggerWhy = stationTriggerNoEditWhy();                                          // 20261103 ZJH 能不能改触发（不能的原因）
+    model.bEditTrigger = model.strNoTriggerWhy.isEmpty();                                       // 20261103 ZJH 能改
     for (const QString& strCam : m_solution.cameras.keys()) {                                   // 20261103 ZJH 方案相机段里这个工位还没用的
         if (!pDef->lstCameras.contains(strCam)) model.lstOtherCameras << strCam;               // 20261103 ZJH 「读哪台」里列成「加进本工位」
     }
@@ -4054,6 +4063,7 @@ QString FlowEditController::sourcePageSignature() const {
         }
         lst << QString::number(m_srcHooks.fnMmPerPixel ? m_srcHooks.fnMmPerPixel(m_strStation) : 0.0, 'g', 12) << pDef->strCalibration;   // 20261026 ZJH 像素当量
         lst << m_solution.cameras.keys().join(QLatin1Char('|')) << stationCamerasNoEditWhy();   // 20261103 ZJH 方案相机段（「加进本工位」那几项）与能不能改相机表（含改流程权限）
+        lst << QString::number(static_cast<int>(pDef->trigger)) << stationTriggerNoEditWhy();   // 20261103 ZJH U5：触发与能不能改（撤 / 重做换回触发时页跟上）
         for (const vision::StationDef& st : m_solution.stations) lst << st.lstCameras.join(QLatin1Char('|'));   // 20261103 ZJH 各工位用着的相机（下拉里「也在用」那一句）
     }
     const bool bSetup = AppMode::instance().mode() == AppMode::Mode::Setup;   // 20261026 ZJH 能不能改
@@ -4160,6 +4170,45 @@ QString FlowEditController::stationCamerasNoEditWhy() const {
     if (vision::frameSourceOf(*pDef).kind != vision::FrameSourceKind::Camera) return tr("图像源读的是图片文件：先把图像来源改成相机");   // 20261103 ZJH 读文件
     if (!pDef->vecCaptureSteps.isEmpty()) return tr("多帧采集工位只用第一台相机（采集序列在顶栏「设备」里改）");   // 20261103 ZJH 一台拍 N 步：加了也不拍
     return QString();   // 20261103 ZJH 能改
+}
+
+// 20261103 ZJH U5：图像源页「触发」此刻能不能改（同改相机表那套判据；改触发是设备设置）
+QString FlowEditController::stationTriggerNoEditWhy() const {
+    if (!m_srcHooks.fnSetStationTrigger) return tr("本机改不了工位的触发（从机：在主机的方案里改）");   // 20261103 ZJH 从机不给
+    if (AppMode::instance().mode() != AppMode::Mode::Setup) return tr("改触发只在调机态");             // 20261103 ZJH 生产态
+    if (!PermGuard::instance().can(Capability::EditDevice)) return tr("改触发要「设备设置」权限");     // 20261103 ZJH 同设备页
+    const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261103 ZJH 当前工位
+    if (!pDef) return tr("没有打开工位");                                 // 20261103 ZJH 没开
+    if (vision::isAssemblyStation(*pDef) || !vision::assemblyOwnerOf(*pDef).isEmpty()) return tr("对位工位的触发在装配向导「相机同步」或顶栏「设备」里改");
+    if (pDef->strExecutor != QLatin1String("local")) return tr("从机工位的触发在主机的方案里改");   // 20261103 ZJH 从机
+    return QString();   // 20261103 ZJH 能改
+}
+
+// 20261103 ZJH U5：改当前工位的触发（同 editStationCameras：核能不能改 → 草稿先了断 → 改前快照 → 组合根写方案并重装 → 登记一步撤销 → 页脚说）
+bool FlowEditController::editStationTrigger(vision::TriggerMode mode, QString* pWhy) {
+    const auto fnRefuse = [this, pWhy](const QString& strWhy) {   // 20261103 ZJH 没改成：页脚红字、下拉按方案重摆
+        m_pSourceCams->setStatus(strWhy, true);
+        if (pWhy) *pWhy = strWhy;
+        QTimer::singleShot(0, this, [this] { refreshSourcePage(); });   // 20261103 ZJH 延后重摆（正在下拉自己的信号里）
+        return false;
+    };
+    if (const QString strNo = stationTriggerNoEditWhy(); !strNo.isEmpty()) return fnRefuse(strNo);   // 20261103 ZJH 此刻不能改
+    const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261103 ZJH 当前工位（上面核过在）
+    if (pDef->trigger == mode) return true;   // 20261103 ZJH 没变（下拉选了同一项）：什么都不做
+    m_pSourceCams->flushPending();   // 20261103 ZJH 停手中的曝光 / 增益先交（别被下面的重装吞掉）
+    // 20261103 ZJH 草稿先有个了断（改触发要整份重装、重铺，编辑区按方案重载；同改相机表）
+    if (!settleDraftBeforeRecipeSwitch()) return fnRefuse(tr("画布上还有没应用的改动：先应用或丢弃，再改触发"));
+    const QString strStation = m_strStation;   // 20261103 ZJH 改的工位（重铺后编辑器可能重载）
+    const QString strStep = tr("工位「%1」触发改成「%2」").arg(strStation, triggerModeText(mode));   // 20261103 ZJH 步名
+    const QByteArray baBefore = (m_pUndoSession && !m_pUndoSession->stepping()) ? m_pUndoSession->stepSnapshot() : QByteArray();   // 20261103 ZJH 改前（撤 / 重做途中不登记）
+    QString strWhy;   // 20261103 ZJH 拒因 / 告警
+    // 20261103 ZJH 组合根：过闸 → 预检 → 写方案 → 重装 → 重铺；拒了方案没动、说原因
+    if (!m_srcHooks.fnSetStationTrigger(strStation, mode, &strWhy)) return fnRefuse(strWhy.isEmpty() ? tr("触发没改成") : strWhy);
+    if (!baBefore.isEmpty()) m_pUndoSession->recordStep(strStep, baBefore, {}, true);   // 20261103 ZJH 结构快照步（撤销 = 换回去、重装）
+    m_pSourceCams->setStatus(strWhy.isEmpty() ? strStep : tr("%1；%2").arg(strStep, strWhy), !strWhy.isEmpty());   // 20261103 ZJH 做成了（重装没成标红）
+    if (pWhy) *pWhy = strWhy;   // 20261103 ZJH 告警也交出去
+    QTimer::singleShot(0, this, [this] { if (sourcePageSignature() != m_strSourceSig) refreshSourcePage(); });   // 20261103 ZJH 页按新触发重摆（重铺已摆过就不再摆）
+    return true;   // 20261103 ZJH 改了
 }
 
 // 20261103 ZJH 新相机的名字：「相机N」，避开方案相机段与各工位用着的全部名字

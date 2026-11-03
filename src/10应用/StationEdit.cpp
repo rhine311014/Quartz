@@ -215,6 +215,53 @@ bool setStationCamerasOnLine(vision::Solution* pSol, const StationCameraEdit& ed
     return true;   // 20261103 ZJH 已改
 }
 
+// 20261103 ZJH U5：图像源页改工位的触发方式（见头文件）
+bool setStationTriggerOnLine(vision::Solution* pSol, const QString& strStation, vision::TriggerMode mode, const AssemblyAssembler* pAsm,
+                             const StationEditHooks& hooks, QString* pErr) {
+    if (pErr) pErr->clear();   // 20261103 ZJH 成功时 *pErr 只装告警
+    const vision::StationDef* pDef = pSol->station(strStation);   // 20261103 ZJH 要改的工位
+    if (!pDef) return fail(pErr, QCoreApplication::translate("StationEdit", "没有工位「%1」").arg(strStation));   // 20261103 ZJH 不在：拒
+    if (pDef->trigger == mode) return true;   // 20261103 ZJH 没变：什么都不做（不过闸、不重装；评审 5：头文件说的「没变 = 真」放在最前）
+    QString strGate;           // 20261103 ZJH 产线闸不放行的原因
+    if (hooks.fnLineGate && !hooks.fnLineGate(&strGate)) {   // 20261103 ZJH ① 产线闸（没给 = 不拦）
+        return fail(pErr, QCoreApplication::translate("StationEdit", "现在不能改工位的触发：%1（接管产线后再改）").arg(strGate));
+    }
+    const QString strBusy = pAsm ? pAsm->busyStation() : QString();   // 20261103 ZJH ① 装配工位动作进行中：拒（整份重装会中止它）
+    if (!strBusy.isEmpty()) {   // 20261103 ZJH 有工位在忙：点名拒（说法是「改触发」，不借增删工位那一句）
+        return fail(pErr, QCoreApplication::translate("StationEdit", "装配工位「%1」动作进行中：跑完再改触发（改了要整份重装，会把在跑的动作中止）").arg(strBusy));
+    }
+    // 20261103 ZJH ② 只改本机检测工位：对位工位的相机同步在装配向导里配，从机的流程由主机推来
+    if (vision::isAssemblyStation(*pDef) || !vision::assemblyOwnerOf(*pDef).isEmpty()) {
+        return fail(pErr, QCoreApplication::translate("StationEdit", "「%1」是对位工位的一部分：触发在装配向导「相机同步」或顶栏「设备」里改").arg(strStation));
+    }
+    if (pDef->strExecutor != QStringLiteral("local")) {   // 20261103 ZJH 从机工位
+        return fail(pErr, QCoreApplication::translate("StationEdit", "「%1」在从机上跑：触发在主机的方案里改").arg(strStation));
+    }
+    // 20261103 ZJH ③ 这里只改成三种（同设备页 bindingModeChoices 总列的三种）：硬触发同步的工位在装配向导里配、不从这里改走；
+    // 改成 IO 要选设备与线号（设备页）、通信触发还没接上（bindingProblems 一定报）——各说去哪 / 为什么。此刻是 IO / 通信的可以改走
+    using M = vision::TriggerMode;   // 20261103 ZJH 简写
+    if (pDef->trigger == M::HwSync || mode == M::HwSync) {   // 20261103 ZJH 硬触发同步：装配向导
+        return fail(pErr, QCoreApplication::translate("StationEdit", "硬触发同步在装配向导「相机同步」里改"));
+    }
+    if (mode == M::Io) return fail(pErr, QCoreApplication::translate("StationEdit", "IO 触发要选设备与线号：在顶栏「设备」里改"));   // 20261103 ZJH 改成 IO：设备页
+    if (mode == M::Comm) return fail(pErr, QCoreApplication::translate("StationEdit", "通信触发还没接上：先用软触发或硬触发"));   // 20261103 ZJH 改成通信：还不能用
+    // 20261103 ZJH ④ 绑定预检（同 setStationCamerasOnLine）：在副本上换触发，只拦新带进来的问题——同一台相机被触发方式不同的工位共用时重装会失败
+    {
+        vision::Solution copy = *pSol;   // 20261103 ZJH 副本（只改字段，不经 setStationTrigger：副本上试算不记审计）
+        if (vision::StationDef* pCopyDef = copy.station(strStation)) pCopyDef->trigger = mode;   // 20261103 ZJH 换触发
+        const QStringList lstBefore = pSol->bindingProblems();   // 20261103 ZJH 改前就有的
+        for (const QString& strProblem : copy.bindingProblems()) {
+            if (!lstBefore.contains(strProblem)) return fail(pErr, QCoreApplication::translate("StationEdit", "触发不能这样改：%1").arg(strProblem));   // 20261103 ZJH 新带进来的：拒
+        }
+    }
+    QString strErr;   // 20261103 ZJH 方案拒的原因
+    // 20261103 ZJH ⑤ 写方案：超时、边沿、延时照旧（同设备页写的那一处：校验、置脏、审计）
+    if (!pSol->setStationTrigger(strStation, mode, pDef->nTriggerTimeoutMs, pDef->strTriggerActivation, pDef->nTriggerDelayUs, &strErr)) return fail(pErr, strErr);
+    QZ_LOGI("StationEdit", QStringLiteral("工位 %1 触发改成 %2").arg(strStation, QString::fromLatin1(vision::triggerModeName(mode))));   // i18n: skip（日志）
+    reassembleAndFinish(hooks, QStringList(), pErr);   // 20261103 ZJH ⑥ 重装 → 收尾
+    return true;   // 20261103 ZJH 已改
+}
+
 // 20261031 ZJH 从产线删一个工位：装配工位连它的位置与记录工位一起删，再清配方键、重装
 bool removeStationFromLine(vision::Solution* pSol, const QString& strStation, const AssemblyAssembler* pAsm, const SiblingRecipes& sib,
                            const StationEditHooks& hooks, QString* pErr) {

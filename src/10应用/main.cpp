@@ -2137,6 +2137,14 @@ int main(int argc, char* argv[]) {
             if (bOk) deviceWin.refreshAfterUndo(true);   // 20261103 ZJH 评审 Minor：设备窗口开着就按方案重读（撤销那头本来就调它，做的这头补上）
             return bOk;   // 20261103 ZJH 交回
         };
+        // 20261103 ZJH U5（11-02 裁定「图像源页签能换相机、改触发，与设备页写同一处、进栈」）：图像源页改工位触发——同增删工位那一跳（产线闸 → 写方案 → 重装 → 重铺，留在这个工位）。
+        // 从机不给（同上）
+        if (!bIsSlave) srcHooks.fnSetStationTrigger = [&solution, &deviceWin, fnStationEditHooks](const QString& strSt, quartz::vision::TriggerMode mode, QString* pWhy) {
+            const bool bOk = quartz::app::setStationTriggerOnLine(&solution, strSt, mode, s_pAsmAsm,
+                                                                  fnStationEditHooks(QCoreApplication::translate("quartz::app::main", "改了工位「%1」的触发").arg(strSt), strSt), pWhy);
+            if (bOk) deviceWin.refreshAfterUndo(true);   // 20261103 ZJH 设备页开着就按方案重读（触发那一列跟上）
+            return bOk;   // 20261103 ZJH 交回
+        };
         editor.setSourceCameraHooks(srcHooks);   // 20261026 ZJH 交编辑器（它再加一个撤销后刷新）
     }
     // 20261026 ZJH 页上改了 / 撤回了相机参数：设备窗口开着就按方案重读（轻量：不枚举相机）

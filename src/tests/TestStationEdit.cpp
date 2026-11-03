@@ -477,3 +477,69 @@ TEST_CASE("11-03 review: adding a camera another station shares with a different
     REQUIRE_MESSAGE(app::setStationCamerasOnLine(&sol, rm, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());   // 20261103 ZJH 移除 C3
     CHECK(sol.station(QStringLiteral("S2"))->lstCameras == QStringList{QStringLiteral("C2")});
 }
+
+// 20261103 ZJH U5（11-02 裁定「图像源页签能换相机、改触发，与设备页写同一处、进栈」）：图像源页改工位触发的组合根那一跳
+TEST_CASE("U5 station trigger on line: the gate refuses before anything changes; a simple mode is written like the device page (timeout / edge / delay kept) and reassembled once; the same mode does nothing") {
+    Solution sol = twoStations();
+    REQUIRE(sol.setStationTrigger(QStringLiteral("S1"), TriggerMode::Continuous, 1234, QStringLiteral("FallingEdge"), 7, nullptr));   // 20261103 ZJH 超时 / 边沿 / 延时都不是缺省
+    sol.clearDirty();
+    const QByteArray baBefore = QJsonDocument(sol.toJson()).toJson();   // 20261103 ZJH 改前逐字节
+    auto pLog = std::make_shared<HookLog>();
+    QString strErr;
+    pLog->bGateOk = false;   // 20261103 ZJH 受 PLC 控制、没接管
+    CHECK_FALSE(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Hardware, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("工位的触发")));
+    CHECK(QJsonDocument(sol.toJson()).toJson() == baBefore);   // 20261103 ZJH 一个字节不动
+    CHECK(pLog->nReassemble == 0);
+    pLog->bGateOk = true;
+    REQUIRE_MESSAGE(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Hardware, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    const StationDef* pS1 = sol.station(QStringLiteral("S1"));
+    REQUIRE(pS1 != nullptr);
+    CHECK(pS1->trigger == TriggerMode::Hardware);
+    CHECK(pS1->nTriggerTimeoutMs == 1234);                                    // 20261103 ZJH 照旧
+    CHECK(pS1->strTriggerActivation == QStringLiteral("FallingEdge"));        // 20261103 ZJH 照旧
+    CHECK(pS1->nTriggerDelayUs == 7);                                         // 20261103 ZJH 照旧
+    CHECK(sol.isDirty());
+    CHECK(pLog->nReassemble == 1);
+    CHECK(pLog->nAfter == 1);
+    // 20261103 ZJH 同一种：什么都不做、不重装；评审 5：闸关着也交回真（没变就不问闸）
+    pLog->bGateOk = false;
+    CHECK(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Hardware, nullptr, hooksOf(pLog), &strErr));
+    CHECK(pLog->nReassemble == 1);
+}
+
+TEST_CASE("U5 station trigger on line: IO and comm are not offered as targets (each says why), an IO station can switch away, hardware sync stays with the wizard, a camera shared with another station refuses a different trigger, unknown and slave stations say where") {
+    Solution sol = twoStations();
+    auto pLog = std::make_shared<HookLog>();
+    QString strErr;
+    CHECK_FALSE(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Io, nullptr, hooksOf(pLog), &strErr));   // 20261103 ZJH 改成 IO：要设备与线号
+    CHECK(strErr.contains(QStringLiteral("设备")));
+    CHECK_FALSE(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Comm, nullptr, hooksOf(pLog), &strErr));   // 20261103 ZJH 评审 2：改成通信：还没接上
+    CHECK(strErr.startsWith(QStringLiteral("通信触发还没接上")));   // 20261103 ZJH 是这一条说的（不是绑定预检那句）
+    CHECK(pLog->nReassemble == 0);
+    REQUIRE(sol.setStationTrigger(QStringLiteral("S1"), TriggerMode::Io, 500, QStringLiteral("RisingEdge"), 0, nullptr));   // 20261103 ZJH 此刻是 IO：能改走（同设备页）
+    REQUIRE_MESSAGE(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Software, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    CHECK(sol.station(QStringLiteral("S1"))->trigger == TriggerMode::Software);
+    REQUIRE(sol.setStationTrigger(QStringLiteral("S1"), TriggerMode::HwSync, 500, QStringLiteral("RisingEdge"), 0, nullptr));   // 20261103 ZJH 此刻是硬同步
+    CHECK_FALSE(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Continuous, nullptr, hooksOf(pLog), &strErr));   // 20261103 ZJH 改走：去装配向导
+    CHECK(strErr.contains(QStringLiteral("装配向导")));   // 20261103 ZJH 评审 4：说对地方（设备页改不了硬同步）
+    CHECK(sol.station(QStringLiteral("S1"))->trigger == TriggerMode::HwSync);
+    REQUIRE(sol.setStationTrigger(QStringLiteral("S1"), TriggerMode::Continuous, 500, QStringLiteral("RisingEdge"), 0, nullptr));
+    // 20261103 ZJH S2 共用 S1 的 C1（都是连续，没问题）：S1 改硬触发会让 C1 被触发方式不同的两个工位共用——拒、方案不动
+    sol.station(QStringLiteral("S2"))->lstCameras = {QStringLiteral("C1")};
+    REQUIRE(sol.setStationTrigger(QStringLiteral("S2"), TriggerMode::Continuous, 500, QStringLiteral("RisingEdge"), 0, nullptr));
+    REQUIRE(sol.bindingProblems().isEmpty());
+    sol.clearDirty();
+    const QByteArray baBefore = QJsonDocument(sol.toJson()).toJson();
+    const int nReBefore = pLog->nReassemble;   // 20261103 ZJH 上面 IO 改走那一下重装过一次
+    CHECK_FALSE(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Hardware, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("触发不能这样改")));
+    CHECK(QJsonDocument(sol.toJson()).toJson() == baBefore);
+    CHECK(pLog->nReassemble == nReBefore);   // 20261103 ZJH 拒了不重装
+    // 20261103 ZJH 不在 / 从机
+    CHECK_FALSE(app::setStationTriggerOnLine(&sol, QStringLiteral("没有"), TriggerMode::Hardware, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("没有工位")));
+    sol.station(QStringLiteral("S2"))->strExecutor = QStringLiteral("slave1");
+    CHECK_FALSE(app::setStationTriggerOnLine(&sol, QStringLiteral("S2"), TriggerMode::Software, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("从机")));
+}

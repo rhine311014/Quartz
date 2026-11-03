@@ -5,6 +5,7 @@
 #pragma once
 
 #include "ICamera.h"   // 20261026 ZJH vision::FeatureInfo（相机参数的当前值与范围）
+#include "Station.h"   // 20261103 ZJH U5：vision::TriggerMode（图像源页改触发）
 
 #include <QString>
 #include <functional>
@@ -33,6 +34,9 @@ struct SourceCameraHooks {
     // 组合根走 app::setStationCamerasOnLine（产线闸 → 方案里没有的记成模拟相机 → 换表 → 整份重装 → 重铺）；撤销步由编辑器在调用前后取快照登记。
     // 交回真 = 已改（*pWhy 非空时是告警）；假 = 没改、*pWhy 写原因。没给 = 页上的加 / 移除灰着
     std::function<bool(const QString& strStation, const QStringList& lstCameras, const QString& strNode, const QString& strNodeCamera, QString* pWhy)> fnSetStationCameras;
+    // 20261103 ZJH U5（11-02 裁定）：改工位的触发方式——组合根走 app::setStationTriggerOnLine（产线闸 → 绑定预检 → 写方案 → 整份重装 → 重铺），
+    // 同设备页写的那一处；撤销步由编辑器在调用前后取快照登记。返回同上；没给 = 页上的「触发」灰着
+    std::function<bool(const QString& strStation, vision::TriggerMode mode, QString* pWhy)> fnSetStationTrigger;
 };
 
 // 20261026 ZJH 改一个即时相机参数（曝光 / 增益）。顺序同设备窗口：相机先收、再写方案（相机不收就不改方案，免得两边对不上）；

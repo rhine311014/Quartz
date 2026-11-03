@@ -3169,6 +3169,10 @@ int scenarioMultiCam(const QString& strRoot) {
         edit.strSourceCamera = strNodeCam;
         return quartz::app::setStationCamerasOnLine(&pRig->sol, edit, nullptr, quartz::app::StationEditHooks(), pWhy);
     };
+    // 20261103 ZJH U5：改工位触发（同组合根：setStationTriggerOnLine；无头：不重装）
+    hooks.fnSetStationTrigger = [pRig](const QString& strSt, qv::TriggerMode mode, QString* pWhy) {
+        return quartz::app::setStationTriggerOnLine(&pRig->sol, strSt, mode, nullptr, quartz::app::StationEditHooks(), pWhy);
+    };
     pEd->setSourceCameraHooks(hooks);
     auto* pSession = new UndoSession(pRig->sol);   // 20261103 ZJH 故意不释放
     pEd->setUndoSession(pSession);
@@ -3189,6 +3193,30 @@ int scenarioMultiCam(const QString& strRoot) {
     QPushButton* pAdd = fnButton(QStringLiteral("srcCamAdd"));
     expect(pAdd != nullptr && pAdd->isEnabled(), "add camera button enabled", pAdd ? pAdd->toolTip() : QString());
     expect(fnButton(QStringLiteral("srcCamRemove:CamA")) == nullptr, "the first camera has no remove button");
+    // 20261103 ZJH U5（11-02 裁定「图像源页签能换相机、改触发，与设备页写同一处、进栈」）：「触发」一行——连续 → 硬触发：方案改、一步撤销；撤销回连续、页跟上
+    {
+        QComboBox* pTrig = pPanel->findChild<QComboBox*>(QStringLiteral("srcTrigger"));
+        // 20261103 ZJH 评审 2：只列连续 / 软触发 / 硬触发（通信还没接上，选了必拒）；评审 1：不收键盘（方向键 / 首字母会改触发）
+        expect(pTrig != nullptr && pTrig->isEnabled() && pTrig->count() == 3 && pTrig->currentData().toInt() == static_cast<int>(qv::TriggerMode::Continuous)
+                   && pTrig->findData(static_cast<int>(qv::TriggerMode::Comm)) < 0 && pTrig->focusPolicy() == Qt::NoFocus,
+               "U5: the trigger row shows continuous among three choices, is editable and takes no keyboard focus", pTrig ? pTrig->toolTip() : QString());
+        const int nIdxT = pSession->stack()->index();   // 20261103 ZJH 改之前撤销栈在哪
+        if (pTrig) {   // 20261103 ZJH 与用户选下拉同一条路（activated）
+            const int nHw = pTrig->findData(static_cast<int>(qv::TriggerMode::Hardware));
+            pTrig->setCurrentIndex(nHw);
+            emit pTrig->activated(nHw);
+        }
+        pump(150);
+        expect(pRig->sol.station(QString::fromLatin1(kSt))->trigger == qv::TriggerMode::Hardware && pSession->stack()->index() == nIdxT + 1
+                   && pSession->undoText().contains(QStringLiteral("触发")),
+               "U5: picking hardware writes the station trigger in one undo step", pSession->undoText());
+        expect(pSession->undo(&strWhy), "U5: undo the trigger", strWhy);
+        fnSettle();
+        QComboBox* pTrig2 = pPanel->findChild<QComboBox*>(QStringLiteral("srcTrigger"));   // 20261103 ZJH 页重摆过：重找
+        expect(pRig->sol.station(QString::fromLatin1(kSt))->trigger == qv::TriggerMode::Continuous && pTrig2 && pTrig2->currentData().toInt() == static_cast<int>(qv::TriggerMode::Continuous),
+               "U5: undo brings continuous back on the page");
+    }
+    pAdd = fnButton(QStringLiteral("srcCamAdd"));   // 20261103 ZJH 改触发重摆过页：前面取的那颗已删，重取
     // 20261103 ZJH ② 「加一台相机」：相机1 进表、相机段记成模拟相机、一步；页上多一行（曝光框、移除能点）
     const int nIdx0 = pSession->stack()->index();
     if (pAdd) pAdd->click();
@@ -3261,6 +3289,9 @@ int scenarioMultiCam(const QString& strRoot) {
     expect(pComboRun != nullptr && pComboRun->findData(SourceCameraPanel::newCameraTag()) < 0, "run mode: no new-camera item");
     QPushButton* pRmRun = fnButton(QStringLiteral("srcCamRemove:CamZ"));   // 20261103 ZJH 评审：生产态「移除」也灰
     expect(pRmRun != nullptr && !pRmRun->isEnabled(), "run mode: remove greyed");
+    QComboBox* pTrigRun = pPanel->findChild<QComboBox*>(QStringLiteral("srcTrigger"));   // 20261103 ZJH U5 评审 6：生产态「触发」也灰、说原因
+    expect(pTrigRun != nullptr && !pTrigRun->isEnabled() && pTrigRun->toolTip().contains(QStringLiteral("调机态")), "run mode: trigger greyed and says why",
+           pTrigRun ? pTrigRun->toolTip() : QString());
     AppMode::instance().setMode(AppMode::Mode::Setup);
     pump(50);
     // 20261103 ZJH ⑧ 评审 Important：插图像源时接新相机被拒（这里让钩子拒一次，现场是产线闸 / 绑定冲突）——顶栏说清，不只写在图像源页页脚

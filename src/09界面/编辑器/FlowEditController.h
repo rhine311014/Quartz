@@ -776,6 +776,9 @@ private:
     // 20261103 ZJH 改表的共用一跳（没改成交回假、原因写 *pWhy 并上页脚）
     bool editStationCameras(const QStringList& lstCameras, const QString& strNode, const QString& strNodeCamera, const QString& strStepText, QString* pWhy = nullptr);
     QString stationCamerasNoEditWhy() const;   // 20261103 ZJH 当前工位此刻能不能改相机表（能 = 空串）
+    // 20261103 ZJH U5：图像源页「触发」——此刻能不能改（能 = 空串）、改（同改相机表：草稿先了断 → 改前快照 → 组合根写方案并重装 → 一步撤销）
+    QString stationTriggerNoEditWhy() const;
+    bool editStationTrigger(vision::TriggerMode mode, QString* pWhy = nullptr);
     QString freshCameraName() const;           // 20261103 ZJH 新相机名（相机N，避开方案里全部相机名）
     QString unusedSourceCamera() const;        // 20261103 ZJH 工位里还没有图像源在读的那台（插图像源时自动配；没有 = 空）
     bool sourceReadsCamera(const QString& strNode) const;   // 20261103 ZJH 这个图像源读不读相机（不是 file / folder）

@@ -2,6 +2,12 @@
 
 ## [2026-11-03]
 
+### 19:40 - 图像源页能改工位触发
+- **修改文件**: `src/10应用/StationEdit.h/.cpp`、`main.cpp`、`src/09界面/编辑器/SourceCameraEdit.h`、`SourceCameraPanel.h/.cpp`、`FlowEditController.h/.cpp`、`src/tests/TestStationEdit.cpp`、`TestToolFlowUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 11-02 裁定 U5「图像源页签能换相机、改触发，与设备页写同一处、进栈」补触发：图像源页相机区最上面一行「触发」（连续 / 软触发 / 硬触发，同设备页总列的三种；此刻是 IO / 通信的列出来能改走，硬触发同步只读、悬停说去装配向导）。组合根 `setStationTriggerOnLine`：没变 = 真 → 产线闸 → 装配动作空闲 → 只改本机检测工位 → 只改成那三种（改成 IO / 通信 / 硬同步各说去哪 / 为什么）→ 绑定预检（共用相机的工位触发方式要一致）→ `Solution::setStationTrigger`（超时、边沿、延时照旧）→ 整份重装 → 重铺。编辑器 `editStationTrigger` 同改相机表一套（草稿先了断、结构快照步一步撤销）；页签名带上触发；说明行改成设备页只剩超时、边沿、IO 与接真相机。评审（Opus）：下拉没展开时滚轮 / 方向键也发 activated（滚一下就改触发、整份重装）——同顶栏配方下拉 NoFocus + WheelGuard；通信必拒却列着——不列；硬同步指错地方、同模式在闸后——按条修；必拒项不灰（读文件工位选硬触发等，拒得干净、说原因）记成取舍
+- **关联功能**: 图像源 / 相机触发
+
 ### 18:20 - 模板就地做，取消模板制作页签
 - **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`、`TopBar.cpp`、`src/09界面/模板制作/TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`SetupImage.h`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/装配/AsmWizardPage.cpp`、`src/tests/TestAsmUi.cpp`、`TestToolFlowUi.cpp`、`TestTemplatePageController.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 修改

@@ -49,6 +49,10 @@ public:
         QHash<QString, QString> mapCameraUsers;          // 20261103 ZJH 评审：别的工位用着的相机 → 那些工位（顿号连起来；下拉里标出来，触发方式不同时组合根会拒）
         bool bEditCameras = false;                       // 20261103 ZJH 能改工位相机表（调机态 + 改流程权限 + 本机相机来源的检测工位 + 接了钩子）
         QString strNoCamerasWhy;                         // 20261103 ZJH 不能改相机表的原因（按钮悬停说）
+        // 20261103 ZJH U5（11-02 裁定「图像源页签能换相机、改触发」）：工位的触发方式（同设备页写同一处）
+        vision::TriggerMode eTrigger = vision::TriggerMode::Continuous;   // 20261103 ZJH 此刻的触发
+        bool bEditTrigger = false;                       // 20261103 ZJH 能改（调机态 + 设备设置权限 + 本机检测工位 + 接了钩子）
+        QString strNoTriggerWhy;                         // 20261103 ZJH 不能改的原因（下拉悬停说）
     };
     // 20261103 ZJH 「读哪台」下拉里「新增一台相机…」那一项的数据（相机名不会是它：控制字符开头）
     static QString newCameraTag() { return QStringLiteral("\x01new"); }
@@ -73,6 +77,8 @@ signals:
     void removeCameraRequested(const QString& strStation, const QString& strCamera);
     // 20261026 ZJH 「去标定…」
     void calibRequested(const QString& strStation);
+    // 20261103 ZJH U5：「触发」下拉选了一种（nMode = vision::TriggerMode 的值）：编辑器改工位触发（重装、一步撤销）
+    void triggerChosen(const QString& strStation, int nMode);
 
 private:
     // 20261026 ZJH 一个相机参数的数值框（按相机此刻的范围；相机读不回 / 只读 / 方案里没这台的灰着、提示说为什么）

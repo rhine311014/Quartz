@@ -60,6 +60,13 @@ struct StationCameraEdit {
 };
 bool setStationCamerasOnLine(vision::Solution* pSol, const StationCameraEdit& edit, const AssemblyAssembler* pAsm, const StationEditHooks& hooks, QString* pErr);
 
+// 20261103 ZJH U5（11-02 裁定「图像源页签能换相机、改触发，与设备页写同一处、进栈」）：图像源页改工位的触发方式。
+// 没变 = 真（不过闸、不重装）→ 产线闸 → 装配动作空闲 → 只改本机检测工位（对位工位、从机工位说去哪改）→ 只改成连续 / 软触发 / 硬触发
+//（同设备页总列的三种：改成 IO 要选设备与线号、通信触发还没接上、硬触发同步在装配向导里配，各说去哪 / 为什么；此刻是 IO / 通信的能改走）
+// → 绑定预检（共用一台相机的工位触发方式要一致，副本上算）→ Solution::setStationTrigger（超时、边沿、延时照旧，同设备页写的那一处）→ 整份重装 → 收尾
+bool setStationTriggerOnLine(vision::Solution* pSol, const QString& strStation, vision::TriggerMode mode, const AssemblyAssembler* pAsm,
+                             const StationEditHooks& hooks, QString* pErr);
+
 // 20261024 ZJH 删工位：产线闸 → 检测工位走 removeStation、装配工位走 removeAssembly（连它的位置 / 记录工位）→ 清同一流程其它配方文件里
 // 被删的这些工位的参数键（P2a-4：同名再建时不让旧键被新节点捡回去；记一条审计）→ 重装 → 收尾。返回同上（清不成的那几份写进告警）
 bool removeStationFromLine(vision::Solution* pSol, const QString& strStation, const AssemblyAssembler* pAsm, const SiblingRecipes& sib,
