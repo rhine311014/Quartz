@@ -44,6 +44,7 @@
 #include "ImageSetPanel.h"  // 20260915 ZJH M3-T3：图集 / 模拟运行（调机态第 ② 步的面板）
 #include "ImageSetStats.h"  // 20260925 ZJH B8：图集统计按工位留一份，「④ 判定」总表的实测列用
 #include "LimitSheet.h"    // 20260928 ZJH ⑤b P7c：LineValues（判定总表快照的值类型）
+#include "InspectSteps.h"  // 20261103 ZJH S1b：检测工位调机态步骤条的六步（成员按值持一份）
 #include "StatusFooter.h"
 #include "ToolRegistry.h"
 #include "GridTiles.h"     // 20261026 ZJH P2-e2：生产网格的格子规划（成员 m_vecGridTiles）
@@ -93,6 +94,9 @@ class TemplateStatusPanel;   // 20261011 ZJH Q3-T5：模板状态（内建面板
 class SideTabsPanel;         // 20261022 ZJH 界面 P1-b：右栏页签（内建面板 sideTabs）
 class SetupStationList;      // 20261024 ZJH P2-a3：调机态左栏工位列表（只在 .cpp 里 new）
 class SetupSideColumn;       // 20261103 ZJH S1a：调机态整页右栏（只在 .cpp 里 new）
+class StepBar;               // 20261103 ZJH S1b：检测工位调机态的步骤条（挂在编辑器顶栏行首，只在 .cpp 里 new）
+class StepPageFrame;         // 20261103 ZJH S1b：判定 / 输出步骤页的框（只在 .cpp 里 new）
+class RunReadyPage;          // 20261103 ZJH S1b：运行步骤页（只在 .cpp 里 new）
 struct NewStationRow;        // 20261024 ZJH P2-a3：「加工位」框交来的一行（NewSolution.h）
 class TemplateStatusService;  // 20261015 ZJH Q12c-T3：模板状态服务（后台读版本库，两块面板共用一份）
 
@@ -161,6 +165,13 @@ public:
     void setPlcRecipeHowFn(std::function<QString()> fn) { m_fnPlcRecipeHow = std::move(fn); }
     SetupStationList* setupStationList() const { return m_pStationList; }   // 20261024 ZJH 用例：调机态左栏工位列表
     SetupSideColumn* setupSideColumn() const { return m_pSideColumn; }      // 20261103 ZJH S1a 用例：调机态整页右栏（没接编辑器 = 空）
+    // ---- 20261103 ZJH S1b（设计 2026-11-03-quartz-field-layout-design §4 P1「步骤条行」「左栏页签去掉」）：检测工位调机态的步骤条与三个步骤页 ----
+    StepBar* stepBar() const { return m_pStepBar; }                  // 20261103 ZJH 用例：编辑器顶栏行首的步骤条（没接编辑器 = 空）
+    StepPageFrame* judgeStepPage() const { return m_pJudgePage; }    // 20261103 ZJH 用例：判定步骤页（上下限总表在里面）
+    StepPageFrame* outputStepPage() const { return m_pOutputPage; }  // 20261103 ZJH 用例：输出步骤页（配方参数和结果在里面）
+    RunReadyPage* runStepPage() const { return m_pRunPage; }         // 20261103 ZJH 用例：运行步骤页
+    QWidget* shownStepPage() const { return m_pStepPageOn; }         // 20261103 ZJH 用例：中间那一格此刻摆的步骤页（空 = 工作区 / 模板页）
+    const QVector<InspectStepInfo>& inspectStepInfos() const { return m_vecSteps; }   // 20261103 ZJH 用例：步骤条此刻的六步
     // 20261024 ZJH P2-a2：开「新建方案」框（第 2 级）——过权限闸（管理配方）与产线闸（同换型），建成后重扫方案库、切到新方案的第一个配方。
     // 顶栏「新建方案…」与组合根「开机没有方案」两处调；没接方案库时什么都不做。交回是否建成并切过去
     bool showNewSolutionDialog();
@@ -813,7 +824,17 @@ private:
     void refreshWizardEntry();         // 20261011 ZJH Q2e-T6：编辑器顶栏「＋ 新建装配工位」的显隐与字（接了向导页 + 「编辑流程」能力；进行中的工位名）
     void wireWizardEntry();            // 20261011 ZJH Q2e-T6：编辑器顶栏入口 → 第三页（编辑器与向导页谁先到都行，只接一次）
     void onNewAssemblyRequested();     // 20261011 ZJH Q2e-T6：点了入口：去第三页（有进行中的接着做）
-    void refreshPrecisionEntry();      // 20261012 ZJH Q6-T7：编辑器顶栏「精度体检」的显隐（接了体检页 + 「做标定」能力）
+    void refreshPrecisionEntry();      // 20261012 ZJH Q6-T7：编辑器顶栏「精度体检」的显隐（接了体检页 + 「做标定」能力）（20261103 ZJH S1b：「运行」步骤页那颗同一规则）
+    // ---- 20261103 ZJH S1b：步骤条与步骤页（检测工位调机态）----
+    // 步骤页与工作区共用中间那一格 (1,3,7,7)：placeTemplateCell 摆——步骤页开着时工作区 / 模板页 / 图集带摘下藏起（只 removeWidget，不换父）；
+    // 编辑区选中一个工具（点流程框、点「最近一次」的行、插工具）就换回工作区
+    void refreshStepBar();                  // 20261103 ZJH 按此刻的流程、简报、上下限总表、开放项重算六步，喂步骤条与运行步骤页
+    void syncStepBarCurrent();              // 20261103 ZJH 步骤条当前步：步骤页开着亮那一步，否则亮选中工具所属的那一步
+    void onStepClicked(quartz::ui::InspectStep step);   // 20261103 ZJH 点了一步（步骤条 / 运行步骤页的「去这一步」）：选中工具、展开工具库或摆步骤页
+    bool showStepPage(QWidget* pPage);      // 20261103 ZJH 中间那一格换成这个步骤页（不在检测排法 = 假）；进判定页 = 按当前工位重建上下限总表
+    void leaveStepPage();                   // 20261103 ZJH 中间那一格换回工作区 / 模板页（本来就没摆步骤页 = 不动）
+    QVector<abi::CheckItem> latestCheckItems(const QString& strStation) const;   // 20261103 ZJH 这个工位最近一次的检查项（产线记录优先，没有用编辑器的试跑；上下限总表与步骤条共用）
+    void stepLimitCounts(const QString& strStation, int* pnRows, int* pnFails) const;   // 20261103 ZJH 上下限总表有几项、最近一次几项没过（判定那一步）
     void wirePrecisionEntry();         // 20261012 ZJH Q6-T7：编辑器顶栏入口 → 第四页（只接一次）
     void onPrecisionRequested();       // 20261012 ZJH Q6-T7：点了入口：去第四页（唯一连接要求槽是成员函数，不能是 lambda）
     void onGoldenPatrolRequested(QString strStation);   // 20261012 ZJH Q6-T7：看板「金标巡检」：交体检页控制器跑第 1 步，结论回看板
@@ -885,6 +906,12 @@ private:
     bool                           m_bExposeEditing = false;   // 20261019 ZJH Q14c 评审 A-1：正在写开放参数（登录框的嵌套事件循环里再来的丢掉）
     SetupStationList*              m_pStationList = nullptr;     // 20261024 ZJH P2-a3：调机态左栏工位列表（只在调机态摆）
     SetupSideColumn*               m_pSideColumn = nullptr;      // 20261103 ZJH S1a：调机态整页右栏（接了编辑器才建；只在检测工位调机态摆）
+    StepBar*                       m_pStepBar = nullptr;         // 20261103 ZJH S1b：步骤条（接了编辑器才建，挂编辑器顶栏行首；只在检测排法露）
+    StepPageFrame*                 m_pJudgePage = nullptr;       // 20261103 ZJH S1b：判定步骤页（上下限总表换父进来；认中央区作父）
+    StepPageFrame*                 m_pOutputPage = nullptr;      // 20261103 ZJH S1b：输出步骤页（编辑器的配方参数和结果页换父进来）
+    RunReadyPage*                  m_pRunPage = nullptr;         // 20261103 ZJH S1b：运行步骤页
+    QWidget*                       m_pStepPageOn = nullptr;      // 20261103 ZJH S1b：中间那一格此刻摆的步骤页（空 = 工作区 / 模板页）
+    QVector<InspectStepInfo>       m_vecSteps;                   // 20261103 ZJH S1b：步骤条此刻的六步（点一步时按它去哪）
     StationEditUiHooks             m_stationHooks;               // 20261024 ZJH P2-a3：加 / 删工位交给组合根
     QVector<vision::RecipeInfo>    m_vecShownRecipes;            // 20261024 ZJH P2-a4：配方下拉此刻列的那几份（下标对它）
     QStringList                    m_lstSolutionKeys;            // 20261024 ZJH P2-a4：方案下拉此刻列的方案组（流程名；老格式 = 空串）
@@ -893,7 +920,7 @@ private:
     StationGrid*                   m_pGrid = nullptr;   // 20260907 ZJH U1-c Task 3：图像区，每工位一格（替代原来的单个 HalconView* m_pView）
     VerdictBlock*                  m_pVerdict = nullptr;       // 20261031 ZJH 判定块
     VerdictBlock*                  m_pVerdictChip = nullptr;   // 20261021 ZJH Q17-P3：编辑器顶栏右侧的判定小块（m_pVerdict 的镜像；没接编辑器 = 空）
-    bool                           m_bStepPagesInTabs = false;  // 20261021 ZJH Q17-P3：图集 / 上下限已挪进工具流程区页签（露不露归页签管）（20261103 ZJH S1a：图集改进工作台网格，露不露归 placeTemplateCell；上下限仍是页签）
+    bool                           m_bStepPagesInTabs = false;  // 20261021 ZJH Q17-P3：图集 / 上下限已挪进工具流程区页签（露不露归页签管）（20261103 ZJH S1a：图集改进工作台网格，露不露归 placeTemplateCell；上下限仍是页签）（20261103 ZJH S1b：上下限也不是页签了——进「判定」步骤页；真 = 两样都挪出了步骤面板）
     CheckItemTable*                m_pChecks = nullptr;   // 20261031 ZJH 检查项表
     StatsPanel*                    m_pStats = nullptr;    // 20260905 ZJH S2-b Task 4：统计面板；U1-a Task 4 起改嵌「统计」页签，不再悬浮
     PropertyPanel*                 m_pProps = nullptr;    // 20260907 ZJH U1-a Task 4：「参数」页签，构造后立刻 setReadOnly(true)——运行画面只看不改

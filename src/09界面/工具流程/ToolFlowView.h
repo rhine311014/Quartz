@@ -56,7 +56,7 @@ public:
     void setSelectedNode(const QString& strNode);                               // 程序化选中（不回发 nodeClicked）
     void setNodeLockFn(std::function<QString(const QString& strNode)> fn);      // 锁着的工具：菜单里删除 / 改名 / 停用灰掉
     void setGroupCheckFn(std::function<QString(const QStringList& lstNodes)> fn);   // 20261011 ZJH Q2d-T10：能不能组（空 = 能；否则原因）——右键「组合」灰掉并说原因
-    void addPage(QWidget* pPage, const QString& strTitle);                      // 顶上加一个页签（配方参数和结果、上下限；20261103 ZJH S1a：图像源页挪进整页右栏，不再是页签）
+    void addPage(QWidget* pPage, const QString& strTitle);                      // 顶上加一个页签（配方参数和结果、上下限；20261103 ZJH S1a：图像源页挪进整页右栏，不再是页签；20261103 ZJH S1b：那两页也进了步骤页，眼下没有调用方，留着给以后的页）
     void setPageTitle(QWidget* pPage, const QString& strTitle);                 // 20261021 ZJH Q17-P3：改某页的页签字（图像源 → 图像源 · 图集）
     QStringList pageTitles() const;                                             // 20261021 ZJH Q17-P3：页签字（顺序；用例看）
     bool showPage(QWidget* pPage);                                              // 20261021 ZJH Q17-P3：切到这一页（没有这页 = 假）

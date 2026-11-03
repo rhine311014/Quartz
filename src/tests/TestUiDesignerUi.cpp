@@ -169,6 +169,9 @@
 #include "AddStationDialog.h"   // 20261024 ZJH P2-a3 被测：「加工位」小框（场景 stlist）
 #include "RenameStationDialog.h"   // 20261024 ZJH P2-a5 被测：「改工位名」小框（场景 strename）
 #include "SetupStationList.h"   // 20261024 ZJH P2-a3 被测：调机态左栏工位列表（场景 stlist）
+#include "StepBar.h"            // 20261103 ZJH S1b：步骤条（场景 limitsheet 经「判定」进上下限总表）
+#include "StepPages.h"          // 20261103 ZJH S1b：判定步骤页（场景 limitsheet 核中间那一格摆的是它）
+#include <QAction>              // 20261103 ZJH S1b：工位列表「加工位 ▾」菜单里的项
 #include "StationEdit.h"        // 20261024 ZJH P2-a3：组合根那一跳（场景 stlist 接真函数）
 #include "NewRecipeDialog.h"    // 20261024 ZJH P2-a4 被测：「新建配方」小框（场景 a4）
 #include <QListWidget>          // 20261024 ZJH P2-a3：工位列表的行
@@ -6164,6 +6167,7 @@ int scenarioStationList(const QString& strRoot) {
     QListWidget* pRows = pList->listWidget();
     expect(pRows->count() == 2 && pList->titleLabel()->text().contains(QStringLiteral("2 个")), "two stations listed", pList->titleLabel()->text());
     expect(pList->addButton()->isHidden() && pList->removeButton()->isHidden(), "no hooks: no add / remove buttons");
+    expect(!pList->addStationAction()->isVisible(), "no hooks: the add menu has no add-inspection item");   // 20261103 ZJH S1b：「加工位 ▾」菜单里那一项也不露
     // 20261024 ZJH 点行切工位（模拟用户点击：选中 + itemClicked）
     auto clickRow = [pRows](const QString& strName) {
         for (int i = 0; i < pRows->count(); ++i) {
@@ -6204,6 +6208,8 @@ int scenarioStationList(const QString& strRoot) {
     pWin->setStationEditHooks(stHooks);
     pump(50);
     expect(pList->addButton()->isVisible() && pList->removeButton()->isVisible(), "hooks wired: add / remove shown");
+    // 20261103 ZJH S1b：「加工位 ▾」菜单里「加检测工位…」露着（这个台架没接向导页：「新建装配工位」不露）
+    expect(pList->addStationAction()->isVisible() && !pList->newAssemblyAction()->isVisible(), "hooks wired: the add menu offers add inspection only");
     // 20261024 ZJH ① 加检测工位：缺省名避开已有的，改名「S3」，加成 → 进方案、列表 3 行、选到 S3
     auto pstrDefault = std::make_shared<QString>();   // 20261024 ZJH 框里的缺省名
     auto pstrCountNote = std::make_shared<QString>();   // 20261103 ZJH 台数 3 时列出全部相机那一行（藏着记「<hidden>」）
@@ -6220,7 +6226,7 @@ int scenarioStationList(const QString& strRoot) {
         pDlg->createButton()->click();
         return true;
     }, "add inspection: the dialog showed up");
-    pList->addButton()->click();
+    pList->addStationAction()->trigger();   // 20261103 ZJH S1b：「加工位 ▾」菜单里点「加检测工位…」（原来点「加工位」直接开框，同一条路：发 addClicked）
     pump(300);
     expect(*pstrDefault == QStringLiteral("工位1"), "the default name dodges existing stations", *pstrDefault);
     expect(pSol->station(QStringLiteral("S3")) != nullptr, "S3 is in the solution");
@@ -6241,7 +6247,7 @@ int scenarioStationList(const QString& strRoot) {
         pDlg->createButton()->click();
         return true;
     }, "add alignment: the dialog showed up");
-    pList->addButton()->click();
+    pList->addStationAction()->trigger();   // 20261103 ZJH S1b：「加工位 ▾」菜单里点「加检测工位…」（原来点「加工位」直接开框，同一条路：发 addClicked）
     pump(400);
     const qv::StationDef* pAsm = pSol->station(QStringLiteral("对位1"));
     expect(pAsm && qv::isAssemblyStation(*pAsm), "the alignment station is in the solution");
@@ -6263,7 +6269,7 @@ int scenarioStationList(const QString& strRoot) {
         pDlg->cancelButton()->click();
         return true;
     }, "gate refusal: the dialog showed up");
-    pList->addButton()->click();
+    pList->addStationAction()->trigger();   // 20261103 ZJH S1b：「加工位 ▾」菜单里点「加检测工位…」（原来点「加工位」直接开框，同一条路：发 addClicked）
     pump(200);
     expect(pstrGateErr->contains(QStringLiteral("PLC")), "PLC in control: red text in the dialog", *pstrGateErr);
     expect(static_cast<int>(pSol->stations.size()) == nBefore && pSol->station(QStringLiteral("S4")) == nullptr, "PLC in control: nothing added");
@@ -6308,7 +6314,7 @@ int scenarioStationList(const QString& strRoot) {
     expect(pSol->station(QStringLiteral("对位1")) == nullptr && !bOwnedLeft && pRows->count() == 2, "the alignment station goes with its position stations");
     // 20261024 ZJH ⑧ 操作员：没有「改流程」、没注入提权 → 不开框
     PermGuard::instance().logout();
-    pList->addButton()->click();
+    pList->addStationAction()->trigger();   // 20261103 ZJH S1b：「加工位 ▾」菜单里点「加检测工位…」（原来点「加工位」直接开框，同一条路：发 addClicked）
     pump(150);
     expect(QApplication::activeModalWidget() == nullptr && pRows->count() == 2, "an operator is stopped by the permission gate");
     PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
@@ -6326,7 +6332,7 @@ int scenarioStationList(const QString& strRoot) {
         pDlg->cancelButton()->click();
         return true;
     }, "logout while open: the dialog showed up");
-    pList->addButton()->click();
+    pList->addStationAction()->trigger();   // 20261103 ZJH S1b：「加工位 ▾」菜单里点「加检测工位…」（原来点「加工位」直接开框，同一条路：发 addClicked）
     pump(200);
     expect(pstrLost->contains(QStringLiteral("权限")) && pSol->station(QStringLiteral("S9")) == nullptr, "logged out while open: red text, nothing added", *pstrLost);
     PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
@@ -6802,7 +6808,7 @@ int scenarioUndoStations(const QString& strRoot) {
         pDlg->createButton()->click();
         return true;
     }, "add: the dialog showed up");
-    pList->addButton()->click();
+    pList->addStationAction()->trigger();   // 20261103 ZJH S1b：「加工位 ▾」菜单里点「加检测工位…」（原来点「加工位」直接开框，同一条路：发 addClicked）
     pump(400);
     const QByteArray baAdd1 = snap();
     expect(pSol->station(QStringLiteral("S3")) != nullptr, "S3 added");
@@ -6881,7 +6887,7 @@ int scenarioUndoStations(const QString& strRoot) {
         pDlg->createButton()->click();
         return true;
     }, "add S4: the dialog showed up");
-    pList->addButton()->click();
+    pList->addStationAction()->trigger();   // 20261103 ZJH S1b：「加工位 ▾」菜单里点「加检测工位…」（原来点「加工位」直接开框，同一条路：发 addClicked）
     pump(400);
     expect(pFooter->hintActionButton()->isVisible(), "footer button after adding S4");
     for (qv::StationDef& st : pSol->stations) {
@@ -7736,9 +7742,10 @@ int scenarioLimitSheet(const QString& strRoot) {
     auto* pTable = pSheet ? pSheet->findChild<QTableWidget*>() : nullptr;   // 20261102 ZJH 总表里的表格
     ToolWorkspace* pWs = pEd->toolWorkspace();                           // 20261102 ZJH 工具面板
     auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());     // 20261102 ZJH 编辑器顶栏（提示、试跑一帧）
-    QTabBar* pTabs = pView ? pView->findChild<QTabBar*>() : nullptr;     // 20261102 ZJH 工具流程区的页签条
-    expect(pView && pSheet && pTable && pWs && pBar && pTabs, "tool flow pages, limit sheet, workspace and editor bar found");   // 20261102 ZJH 部件都在
-    if (!pView || !pSheet || !pTable || !pWs || !pBar || !pTabs) return g_nFails;   // 20261102 ZJH 缺一样做不下去
+    // 20261102 ZJH 工具流程区的页签条（20261103 ZJH S1b：「上下限」页签撤了——上下限总表在步骤条「判定」那一页，中间那一格换成它；回工作区 = 在工具流程上点一个工具）
+    StepBar* pSteps = pWin->stepBar();                                   // 20261103 ZJH S1b：步骤条
+    expect(pView && pSheet && pTable && pWs && pBar && pSteps, "tool flow, limit sheet, workspace, editor bar and step bar found");   // 20261102 ZJH 部件都在
+    if (!pView || !pSheet || !pTable || !pWs || !pBar || !pSteps) return g_nFails;   // 20261102 ZJH 缺一样做不下去
     // 20261102 ZJH 编辑器与左栏都在 S1
     expect(pEd->currentStation() == QStringLiteral("S1") && pWin->currentStation() == QStringLiteral("S1"), "editor and window on S1",
            pEd->currentStation() + QStringLiteral(" / ") + pWin->currentStation());
@@ -7749,11 +7756,13 @@ int scenarioLimitSheet(const QString& strRoot) {
     expect(lstMenu.contains(QStringLiteral("设上下限…")), "the result tab menu offers set limits", lstMenu.join(QLatin1Char('|')));   // 20261102 ZJH 菜单里有这一项
     expect(pWs->requestLimits(QStringLiteral("value")), "set limits clicked");   // 20261102 ZJH 点它
     pump(200);   // 20261102 ZJH 走到运行画面
-    expect(!pSheet->isVisible(), "no row yet: the tool flow page stays");   // 20261102 ZJH 没有这一项：不切页
+    expect(!pSheet->isVisible() && pWin->shownStepPage() == nullptr && pWs->isVisible(), "no row yet: the workspace stays");   // 20261102 ZJH 没有这一项：不切页（20261103 ZJH S1b：中间仍是工作区）
     // 20261102 ZJH 顶栏说原因与下一步
     expect(pBar->hintText().contains(QStringLiteral("试跑一帧")), "the top bar says why there is nothing to set and what to do", pBar->hintText());
     // 20261102 ZJH ② 切到上下限页：空状态说先试跑一帧或开线
-    expect(pView->showPage(pSheet) && pSheet->isVisible(), "limit page shown");   // 20261102 ZJH 切过去
+    expect(pSteps->clickStep(InspectStep::Judge), "click the judge step");   // 20261102 ZJH 切过去（20261103 ZJH S1b：点步骤条「判定」）
+    pump(100);                                                               // 20261103 ZJH 摆好
+    expect(pSheet->isVisible() && pWin->shownStepPage() == pWin->judgeStepPage() && !pWs->isVisible(), "limit page shown in the middle cell");   // 20261103 ZJH 中间那一格换成判定页
     pump(100);                                                                    // 20261102 ZJH 摆好
     auto* pEmpty = pSheet->findChild<EmptyState*>();   // 20261102 ZJH 总表的空状态
     // 20261102 ZJH 空状态的下一步说「试跑一帧 / 开线」
@@ -7770,13 +7779,13 @@ int scenarioLimitSheet(const QString& strRoot) {
     }
     expect(nRow >= 0, "the caliper width row comes from the trial run", pSheet->rowText(0));   // 20261102 ZJH 那一项是试跑给的
     // 20261102 ZJH ④ 回工具流程页，点「设上下限…」：切过来、选中这一行、进下限格编辑
-    pTabs->setCurrentIndex(0);   // 20261102 ZJH 回「工具流程」页
+    expect(pView->clickNode(kCal), "click the caliper on the tool flow");   // 20261102 ZJH 回「工具流程」页（20261103 ZJH S1b：在工具流程上点卡尺 = 中间换回工作区）
     pump(150);                   // 20261102 ZJH 切好
-    expect(!pSheet->isVisible(), "back on the tool flow page");                    // 20261102 ZJH 总表藏了
+    expect(!pSheet->isVisible() && pWin->shownStepPage() == nullptr && pWs->isVisible(), "back on the workspace");   // 20261102 ZJH 总表藏了
     expect(pWs->requestLimits(QStringLiteral("value")), "set limits clicked again");   // 20261102 ZJH 再点「设上下限…」
     pump(250);   // 20261102 ZJH 切页、重建、选中、开输入框
     // 20261102 ZJH 切到总表、选中卡尺这一行、下限格开着输入框
-    expect(pSheet->isVisible() && pSheet->currentRow() == nRow && pSheet->currentColumn() == 1 && pSheet->editing(),
+    expect(pSheet->isVisible() && pWin->shownStepPage() == pWin->judgeStepPage() && pSheet->currentRow() == nRow && pSheet->currentColumn() == 1 && pSheet->editing(),
            "the limit page opens on the caliper row with the lower limit cell being edited",
            QStringLiteral("visible=%1 row=%2/%3 col=%4 editing=%5").arg(pSheet->isVisible()).arg(pSheet->currentRow()).arg(nRow).arg(pSheet->currentColumn()).arg(pSheet->editing()));
     // 20261102 ZJH 表头下那行小字

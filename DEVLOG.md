@@ -1,5 +1,13 @@
 # 开发记录
 
+## [2026-11-04]
+
+### 00:30 - 步骤条与三个步骤页（P1 第二刀）
+- **修改文件**: `src/09界面/运行画面/InspectSteps.h/.cpp`、`StepBar.h/.cpp`、`StepPages.h/.cpp`（新增）、`RunWindow.h/.cpp`、`SetupStationList.h/.cpp`、`src/09界面/编辑器/EditorToolBar.h/.cpp`、`ToolBox.h/.cpp`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/ToolFlowView.h`、`ToolWorkspace.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestInspectSteps.cpp`（新增）、`CMakeLists.txt`、`TestAsmUi.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 编辑器顶栏那一行改成「相机 › 定位 › 测量 › 判定 › 输出 › 运行」步骤条 + 右端按钮（检测模式藏方案标签、工位下拉、新建装配、精度体检、添加工具；提示区保留；装配排法照旧）。纯模型 InspectSteps 按 ToolCatalog 分类算六步（未做 / 做完 / 标黄 + 原因），标黄那一步点了直接去没过的工具；没有这类工具时工具库只展开这一类并说怎么加。判定 / 输出 / 运行三个步骤页与工作区共用中间那一格：判定页装上下限总表（进页按当前工位重建，同原切页签），输出页装配方参数和结果，运行页是检查单 + 精度体检 + 试跑一帧。工具流程区「上下限」「配方参数和结果」两个页签撤掉；「加工位」改成菜单（加检测工位… / 新建装配工位或继续装配向导）；「添加工具…」挪到工具库标题条。生产态不算步骤条（记录流约 100 ms 一条）
+- **关联功能**: 调机界面重排 P1
+
 ## [2026-11-03]
 
 ### 23:10 - 调机态整页右栏（P1 第一刀）

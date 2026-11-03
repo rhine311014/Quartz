@@ -826,7 +826,7 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
     if (!t.strExposed.isEmpty()) {   // 20261015 ZJH Q13c-T3：开放了的页签前面一个主色小菱形（同 MERLIC 开放过的参数图标变绿），悬停说开放名
         QLabel* pMark = wsIconLabel(icons::kDiamond, IconTone::Accent, pBody);   // 20261028 ZJH P3-b：菱形图标（原 ◆ 字），强调色
         pMark->setObjectName(QStringLiteral("wsExposeMark"));  // 20261015 ZJH 对象名：界面用例按它找标记
-        pMark->setToolTip(tr("配方参数「%1」（在「配方参数和结果」页改名、改位号）").arg(t.strExposed));  // 20261015 ZJH 悬停说开放名，并指明去哪改
+        pMark->setToolTip(tr("配方参数「%1」（在步骤条「输出」那一页改名、改位号）").arg(t.strExposed));  // 20261015 ZJH 悬停说开放名，并指明去哪改（20261103 ZJH S1b：页挪进「输出」步骤页）
         pH->addWidget(pMark);  // 20261015 ZJH 标记放在页签本体最左
     }
     // 20261031 ZJH 图像页签：只摆图像图标
@@ -1121,7 +1121,7 @@ QWidget* ToolWorkspace::makeResultTab(const WsResultTab& r) {
     if (!r.strExposed.isEmpty()) {   // 20261015 ZJH Q13c-T3：开放了的结果页签前面一个主色小菱形（同参数页签）
         QLabel* pMark = wsIconLabel(icons::kDiamond, IconTone::Accent, pBody);   // 20261028 ZJH P3-b：菱形图标（原 ◆ 字），强调色
         pMark->setObjectName(QStringLiteral("wsExposeMark"));  // 20261015 ZJH 对象名：界面用例按它找标记
-        pMark->setToolTip(tr("配方结果「%1」（在「配方参数和结果」页改名、改位号）").arg(r.strExposed));  // 20261015 ZJH 悬停说开放名，并指明去哪改
+        pMark->setToolTip(tr("配方结果「%1」（在步骤条「输出」那一页改名、改位号）").arg(r.strExposed));  // 20261015 ZJH 悬停说开放名，并指明去哪改（20261103 ZJH S1b：页挪进「输出」步骤页）
         pH->addWidget(pMark);  // 20261015 ZJH 标记放在结果值前面
         pLabel->setToolTip(tr("%1\n配方结果「%2」").arg(strName, r.strExposed));   // 20261015 ZJH 名字的悬停带上开放名
     }

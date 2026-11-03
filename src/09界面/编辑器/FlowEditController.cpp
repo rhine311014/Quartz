@@ -382,6 +382,8 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         m_pToolBar->setHint(tr("已按「%1」搭好骨架：%2——逐个点开就能调参（改了就生效）")   // 20261004 ZJH 「应用到运行」已删
                                 .arg(ToolCatalog::purposeName(purpose), wizardChainText(lstTypes)), false);
     });
+    // 20261103 ZJH S1b（设计 2026-11-03-quartz-field-layout-design §4 P1）：工具库标题条上的「添加工具…」——转成顶栏那颗的信号，走上面同一条路（按目的选工具框）
+    connect(m_pToolBox, &ToolBox::addToolClicked, m_pToolBar, &EditorToolBar::addToolClicked);
     // 20261031 ZJH 顶栏「保存」：存方案
     connect(m_pToolBar, &EditorToolBar::saveClicked,     this, &FlowEditController::onSaveClicked);
     // 20260907 ZJH 主题：工具栏只喊"有人点了"，本类才是认识 Theme 单例的那一层（同 RunWindow 对 TopBar 的既有接法）
@@ -573,8 +575,10 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     // 20261026 ZJH P2-c3 评审 I7：切调机态 / 生产态——页上能不能改跟着变（生产态灰着：生产态的改动不进撤销、编辑区也不在屏上）
     connect(&AppMode::instance(), &AppMode::modeChanged, this, [this] { refreshSourcePageIfChanged(); });
     // 20261015 ZJH Q13c-T4：第三个页签「配方参数和结果」（照 MERLIC「MVApp 参数和结果」面板）；页面只发信号，写走下面带守卫的写入口
-    m_pExposePage = new ExposePage(m_pToolFlow);
-    m_pToolFlow->addPage(m_pExposePage, tr("配方参数和结果"));  // 20261015 ZJH 挂成工具流程区的第三个页签
+    // 20261103 ZJH S1b（设计 2026-11-03-quartz-field-layout-design §4 P1「左栏页签去掉」）：不再是工具流程区的页签——宿主（运行画面）把它换父进
+    // 「输出」步骤页（步骤条点「输出」时中间那一格换成它）。没有宿主接（独立 / 用例）时认本对象作父、藏着（不进任何布局，不会浮在左上角）；信号接线照旧
+    m_pExposePage = new ExposePage(this);
+    m_pExposePage->hide();   // 20261103 ZJH 宿主摆它之前藏着
     connect(m_pExposePage, &ExposePage::addRequested, this, [this](const QString& strLive, bool bParam, const QString& strRef) {  // 20261015 ZJH 页面上「添加」选了一项
         exposeTool(m_model.curNameOf(strLive), strRef, bParam, nullptr);   // 20261015 ZJH 页面列的是方案名：换成草稿名
     });
@@ -4493,10 +4497,10 @@ bool FlowEditController::exposeTool(const QString& strNode, const QString& strRe
     vecNode.push_back(item);  // 20261015 ZJH 追加到这个节点的一组末尾
     const QString strText = bParam ? tr("开放参数「%1」").arg(item.strName) : tr("开放结果「%1」").arg(item.strName);   // 20261015 ZJH 撤销栈里的说法
     if (!pushExposeCommand(strNode, vecNode, strText, pWhy)) return false;  // 20261015 ZJH 核对被拒：原因已报
-    // 20261015 ZJH 顶栏告诉用户起的名字、类型与位号，并指明去哪改
-    m_pToolBar->setHint(bParam ? tr("已开放为配方参数「%1」（%2 第 %3 位）：改名、改位号在工具流程的「配方参数和结果」页")
+    // 20261015 ZJH 顶栏告诉用户起的名字、类型与位号，并指明去哪改（20261103 ZJH S1b：配方参数和结果页挪进步骤条「输出」那一页）
+    m_pToolBar->setHint(bParam ? tr("已开放为配方参数「%1」（%2 第 %3 位）：改名、改位号在步骤条「输出」那一页")
                                      .arg(item.strName, vision::exposeTypeName(item.eType), QString::number(item.nSlot))  // 20261015 ZJH 填名字、类型名、位号（一次多参数：名字带「%3」也不被替换）
-                               : tr("已开放为配方结果「%1」（%2 第 %3 位）：改名、改位号在工具流程的「配方参数和结果」页")  // 20261015 ZJH 结果那一支的说法
+                               : tr("已开放为配方结果「%1」（%2 第 %3 位）：改名、改位号在步骤条「输出」那一页")  // 20261015 ZJH 结果那一支的说法
                                      .arg(item.strName, vision::exposeTypeName(item.eType), QString::number(item.nSlot)),  // 20261015 ZJH 结果同样填三项
                         false);  // 20261015 ZJH 普通提示，不标红
     return true;  // 20261015 ZJH 开放成了

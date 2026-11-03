@@ -225,7 +225,7 @@ public:
     ToolFlowView* toolFlowView() const { return m_pToolFlow; }   // 20261011 ZJH 用例
     QWidget* workspaceWidget() const;                    // 20261011 ZJH Q2b-T5：工具工作区（检测工位调机态的中间那块，预览条住在它里面）
     ToolWorkspace* toolWorkspace() const { return m_pWorkspace; }   // 20261011 ZJH 用例
-    ExposePage* exposePage() const { return m_pExposePage; }       // 20261015 ZJH Q13c-T4：用例
+    ExposePage* exposePage() const { return m_pExposePage; }       // 20261015 ZJH Q13c-T4：用例（20261103 ZJH S1b：运行画面也用它——换父进「输出」步骤页）
     // 20260922 ZJH 部件已经被宿主接管：本窗口从此不该再被 show()。
     // 置真之后 openStation 只切工位、不摆窗口（原实现末尾会 show + raise + activateWindow）
     // 20260930 ZJH 置真同时把流程清单装进右栏页签第三页「流程」；置假摘回左栏工具箱底下
@@ -705,7 +705,7 @@ private:
     QTabWidget*      m_pPropsTabs = nullptr;
     ToolFlowView*    m_pToolFlow = nullptr;   // 20261011 ZJH Q2b-T4：工具流程视图（运行画面接管后摆进左栏上半）
     ToolWorkspace*   m_pWorkspace = nullptr;  // 20261011 ZJH Q2b-T5：工具工作区（运行画面接管后摆在中间）
-    ExposePage*      m_pExposePage = nullptr;  // 20261015 ZJH Q13c-T4：「配方参数和结果」页（挂在工具流程面板的页签上）
+    ExposePage*      m_pExposePage = nullptr;  // 20261015 ZJH Q13c-T4：「配方参数和结果」页（挂在工具流程面板的页签上；20261103 ZJH S1b：不挂页签了，运行画面换父进「输出」步骤页，没人接时认本对象作父藏着）
     QHash<QString, QVector<vision::ExposedValue>> m_mapLastExposed;   // 20261015 ZJH Q13c-T4：工位 → 产线最近一轮的开放结果值（换型清空）
     QHash<QString, QStringList> m_mapWsExtraParams;    // 20261011 ZJH Q2b-T5：工作区「+」加的参数页签（节点 → 键；会话内）
     QHash<QString, QStringList> m_mapWsExtraResults;   // 20261011 ZJH Q2b-T5：工作区「+」加的结果页签（节点 → 字段；会话内）

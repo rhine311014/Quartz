@@ -5,10 +5,15 @@
 // 往画布拖东西这件事完全由 FlowCanvas::dropEvent 接收 MIME 负载完成，两边只共享
 // FlowCanvas::kMimeToolType 这一个字符串常量，不重复定义
 // 20261028 ZJH P3-z（设计 §2，原型 A）订正：类别色从工具行的圆点挪到类别行——一级项挂「类别色方块 + 白色类别图标」，二级项只有中文名
+#include "ToolCatalog.h"   // 20261103 ZJH S1b：focusCategories 的参数类型（ToolCategory）
+
 #include <QString>
+#include <QStringList>
+#include <QVector>
 #include <QWidget>
 
 class QLineEdit;         // 20261031 ZJH 前置声明：搜索框
+class QPushButton;       // 20261103 ZJH S1b 前置声明：标题条右侧「添加工具…」
 class QTreeWidgetItem;   // 20261011 ZJH Q2b-T4：activateItem 的形参
 
 namespace quartz::ui {
@@ -39,10 +44,18 @@ public:
     // 20261011 ZJH Q2b-T4 用例：按类型名找到工具项并「双击」它（与用户双击同一条路）；树里没有返回假
     bool activateTool(const QString& strType);
     RegionHeader* regionHeader() const { return m_pHeader; }   // 20261028 ZJH P3-i：顶上的「工具库」标题条（用例看）
+    // 20261103 ZJH S1b（设计 2026-11-03-quartz-field-layout-design §4 P1「添加工具…：挪到工具库标题栏」）：标题条右侧「添加工具…」露不露。
+    // 缺省藏（独立编辑器与装配排法照旧用编辑器顶栏那颗）；检测工位调机态由运行画面打开，同时藏掉顶栏那颗
+    void setAddToolShown(bool bShown);
+    QPushButton* addToolButton() const { return m_pBtnAddTool; }   // 20261103 ZJH 用例：标题条上的「添加工具…」
+    // 20261103 ZJH S1b：步骤条点「定位 / 测量」而流程里还没有这类工具——清掉搜索词、只展开这几类（别的收起）、滚到第一类并选中它、搜索框拿焦点
+    void focusCategories(const QVector<ToolCategory>& vecCategories);
+    QStringList expandedCategories() const;   // 20261103 ZJH 用例：此刻展开着的类别名（树上的顺序）
 
 signals:
     // 20261011 ZJH Q2b-T4（MERLIC 工具库）：双击 / 回车 / 空格一个工具 = 把它加进流程（编辑器插到选中工具下方，没选中插到最后）
     void toolActivated(const QString& strType, const QString& strDisplay);
+    void addToolClicked();   // 20261103 ZJH S1b：点了标题条上的「添加工具…」（编辑器接到与原顶栏那颗同一条路：按目的选工具框）
 
 private:
     void activateItem(QTreeWidgetItem* pItem);   // 20261011 ZJH 工具项 → toolActivated（类别项不发）
@@ -50,6 +63,7 @@ private:
     void applyFilter(const QString& strText);  // 搜索框 textChanged：逐项按中文名过滤，类别项在全部子项隐藏时也隐藏
 
     RegionHeader* m_pHeader   = nullptr;   // 20261028 ZJH P3-i：「工具库」区块标题条
+    QPushButton* m_pBtnAddTool = nullptr;  // 20261103 ZJH S1b：标题条右侧「添加工具…」（缺省藏）
     QLineEdit*   m_pSearch    = nullptr;   // 20261031 ZJH 顶部搜索框
     ToolBoxTree* m_pTree      = nullptr;   // 20261031 ZJH 工具树（自定义子类，负责拖出）
     bool         m_bShowHidden = false;    // 20261031 ZJH 是否连缺省隐藏的工具也列出

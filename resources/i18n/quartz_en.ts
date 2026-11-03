@@ -20655,10 +20655,6 @@ Connections belong to the solution and are updated by the rename. Parameter valu
 Rename anyway?</translation>
         </message>
         <message>
-            <source>配方参数和结果</source>
-            <translation>Recipe parameters and results</translation>
-        </message>
-        <message>
             <source>全部结果</source>
             <translation>All results</translation>
         </message>
@@ -21563,14 +21559,6 @@ Rename anyway?</translation>
             <translation>Expose result "%1"</translation>
         </message>
         <message>
-            <source>已开放为配方参数「%1」（%2 第 %3 位）：改名、改位号在工具流程的「配方参数和结果」页</source>
-            <translation>Exposed as recipe parameter "%1" (%2 slot %3): rename it or change its slot on the "Recipe parameters and results" page of the tool flow</translation>
-        </message>
-        <message>
-            <source>已开放为配方结果「%1」（%2 第 %3 位）：改名、改位号在工具流程的「配方参数和结果」页</source>
-            <translation>Exposed as recipe result "%1" (%2 slot %3): rename it or change its slot on the "Recipe parameters and results" page of the tool flow</translation>
-        </message>
-        <message>
             <source>「%1」的「%2」没有开放过</source>
             <translation>"%2" of "%1" is not exposed</translation>
         </message>
@@ -21673,6 +21661,14 @@ Rename anyway?</translation>
         <message>
             <source>通道「%1」不在方案里，或不能读写寄存器：在下拉里重选，没有就选「新建 PLC 通道…」</source>
             <translation>Channel “%1” is not in the solution or cannot read / write registers: pick another one in the dropdown, or choose “New PLC channel…”</translation>
+        </message>
+        <message>
+            <source>已开放为配方参数「%1」（%2 第 %3 位）：改名、改位号在步骤条「输出」那一页</source>
+            <translation>Exposed as recipe parameter "%1" (%2, slot %3): rename it or change the slot on the "Output" step page</translation>
+        </message>
+        <message>
+            <source>已开放为配方结果「%1」（%2 第 %3 位）：改名、改位号在步骤条「输出」那一页</source>
+            <translation>Exposed as recipe result "%1" (%2, slot %3): rename it or change the slot on the "Output" step page</translation>
         </message>
         <message>
             <source>「%1」不是 PLC 读 / 写或发送结果</source>
@@ -22848,6 +22844,81 @@ Connection status appears here after starting</translation>
         <message>
             <source>停止</source>
             <translation>Stop</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::InspectSteps</name>
+        <message>
+            <source>%1 等 %2 个</source>
+            <translation>%1 … (%2 in total)</translation>
+        </message>
+        <message>
+            <source>还没有图像源</source>
+            <translation>No image source yet</translation>
+        </message>
+        <message>
+            <source>还没取到图</source>
+            <translation>No frame yet</translation>
+        </message>
+        <message>
+            <source>还没有定位工具</source>
+            <translation>No locate tool yet</translation>
+        </message>
+        <message>
+            <source>还没有测量工具</source>
+            <translation>No measure tool yet</translation>
+        </message>
+        <message>
+            <source>还没有判定项</source>
+            <translation>No judged items yet</translation>
+        </message>
+        <message>
+            <source>%1 项没过</source>
+            <translation>%1 failed</translation>
+        </message>
+        <message>
+            <source>%1 项</source>
+            <translation>%1 items</translation>
+        </message>
+        <message>
+            <source>%1 个配方结果</source>
+            <translation>%1 recipe results</translation>
+        </message>
+        <message>
+            <source>还没配</source>
+            <translation>Not set up</translation>
+        </message>
+        <message>
+            <source>可以开跑</source>
+            <translation>Ready to run</translation>
+        </message>
+        <message>
+            <source>还差 %1 步</source>
+            <translation>%1 steps left</translation>
+        </message>
+        <message>
+            <source>相机</source>
+            <translation>Camera</translation>
+        </message>
+        <message>
+            <source>定位</source>
+            <translation>Locate</translation>
+        </message>
+        <message>
+            <source>测量</source>
+            <translation>Measure</translation>
+        </message>
+        <message>
+            <source>判定</source>
+            <translation>Verdict</translation>
+        </message>
+        <message>
+            <source>输出</source>
+            <translation>Output</translation>
+        </message>
+        <message>
+            <source>运行</source>
+            <translation>Running</translation>
         </message>
     </context>
     <context>
@@ -26993,6 +27064,33 @@ Some recipes were not written; see the log</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::RunReadyPage</name>
+        <message>
+            <source>运行 · 开跑前核一遍</source>
+            <translation>Run · check before you start</translation>
+        </message>
+        <message>
+            <source>去这一步</source>
+            <translation>Go to step</translation>
+        </message>
+        <message>
+            <source>精度体检</source>
+            <translation>Precision check</translation>
+        </message>
+        <message>
+            <source>九步精度排查：对金样、重复性、拟合残差、动静态差、内参、手眼残差、旋转中心、当量与间隙、贴合释放；结果导出报告</source>
+            <translation>Nine-step precision troubleshooting: golden sample, repeatability, fit residual, moving vs. static, intrinsics, hand-eye residual, rotation center, resolution and backlash, placement release; exportable report</translation>
+        </message>
+        <message>
+            <source>试跑一帧</source>
+            <translation>Trial Run</translation>
+        </message>
+        <message>
+            <source>在调机图上把整条流程跑一遍（不换图），同顶栏那颗</source>
+            <translation>Run the whole flow once on the setup image (the image stays), same as the button on the editor bar</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::RunSummary</name>
         <message>
             <source>（只跑了 %1）</source>
@@ -28066,6 +28164,14 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Assembly trunk steps have no more settings: click the card on the stage board to edit its parameters</translation>
         </message>
         <message>
+            <source>判定 · 上下限</source>
+            <translation>Judge · limits</translation>
+        </message>
+        <message>
+            <source>输出 · 配方参数和结果</source>
+            <translation>Output · recipe parameters and results</translation>
+        </message>
+        <message>
             <source>最近一次</source>
             <translation>Last run</translation>
         </message>
@@ -28084,6 +28190,14 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>模板</source>
             <translation>Template</translation>
+        </message>
+        <message>
+            <source>还没有图像源：在左下工具库「采集」里双击「图像源」加进来</source>
+            <translation>No image source yet: double-click "Image source" under "Acquire" in the tool library (bottom left) to add one</translation>
+        </message>
+        <message>
+            <source>还没有%1工具：在左下工具库里双击一个加进来（接在选中的工具后面）</source>
+            <translation>No %1 tool yet: double-click one in the tool library (bottom left) to add it after the selected tool</translation>
         </message>
         <message>
             <source>改「%1」</source>
@@ -28128,6 +28242,10 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>「%1」还没有可改的判定项：先点「试跑一帧」，或启动产线跑一轮</source>
             <translation>"%1" has no limits to set yet: click "Trial Run" first, or start the line for one cycle</translation>
+        </message>
+        <message>
+            <source>上下限总表在检测工位步骤条的「判定」那一步</source>
+            <translation>The limit sheet is on the "Judge" step of an inspection station's step bar</translation>
         </message>
         <message>
             <source>方案的工位整批换过了：编辑区里那份没生效的草稿已作废，画布已按新方案重读</source>
@@ -28618,8 +28736,20 @@ Starting now will judge every part NG. Start anyway?</translation>
             <translation>Add station</translation>
         </message>
         <message>
-            <source>加一个检测或对位工位（工位数现场定；同一方案的所有配方共用）</source>
-            <translation>Add an inspection or alignment station (the number of stations is decided on site; shared by all recipes of the solution)</translation>
+            <source>加一个检测或对位工位，或走装配向导新建装配工位（工位数现场定；同一方案的所有配方共用）</source>
+            <translation>Add an inspection or alignment station, or create an assembly station with the wizard (decided on site; shared by all recipes of the solution)</translation>
+        </message>
+        <message>
+            <source>加检测工位…</source>
+            <translation>Add inspection station…</translation>
+        </message>
+        <message>
+            <source>开「加工位」框：检测工位建好后自带一个图像源；框里也能改选对位工位</source>
+            <translation>Opens the "Add station" dialog: a new inspection station comes with an image source; you can also pick an alignment station there</translation>
+        </message>
+        <message>
+            <source>新建装配工位</source>
+            <translation>New assembly station</translation>
         </message>
         <message>
             <source>改名…</source>
@@ -28640,6 +28770,18 @@ Starting now will judge every part NG. Start anyway?</translation>
         <message>
             <source>工位（%1 个）</source>
             <translation>Stations (%1)</translation>
+        </message>
+        <message>
+            <source>装配向导：%1</source>
+            <translation>Assembly wizard: %1</translation>
+        </message>
+        <message>
+            <source>新建装配工位：选模板与平台 → 生成主干 → 标定 → 产品 Mark → 试跑，五步做完出现在工作台</source>
+            <translation>New assembly station: template and platform → generate trunk → calibration → product mark → trial run; after these five steps it appears on the workbench</translation>
+        </message>
+        <message>
+            <source>接着做装配工位「%1」的向导</source>
+            <translation>Continue the wizard for assembly station "%1"</translation>
         </message>
     </context>
     <context>
@@ -29296,6 +29438,21 @@ Starting now will judge every part NG. Start anyway?</translation>
 （点这里打开存储与存图设置）</source>
             <translation>
 (click here to open the storage and image saving settings)</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::StepBar</name>
+        <message>
+            <source>点一下选中「%1」</source>
+            <translation>Click to select "%1"</translation>
+        </message>
+        <message>
+            <source>还没有这类工具：点一下在左下工具库里找</source>
+            <translation>No such tool yet: click to find one in the tool library (bottom left)</translation>
+        </message>
+        <message>
+            <source>点一下打开这一步</source>
+            <translation>Click to open this step</translation>
         </message>
     </context>
     <context>
@@ -31120,6 +31277,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Tool library</translation>
         </message>
         <message>
+            <source>添加工具…</source>
+            <translation>Add Tool…</translation>
+        </message>
+        <message>
+            <source>按「想做什么」选工具（有没有 / 在哪里 / 多大…），不必知道算子叫什么名</source>
+            <translation>Choose a tool by what you want to do (presence / position / size…) without knowing the tool's name</translation>
+        </message>
+        <message>
             <source>搜索工具…</source>
             <translation>Search tools…</translation>
         </message>
@@ -32638,10 +32803,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Group</translation>
         </message>
         <message>
-            <source>配方参数「%1」（在「配方参数和结果」页改名、改位号）</source>
-            <translation>Recipe parameter "%1" (rename it or change its slot on the "Recipe parameters and results" page)</translation>
-        </message>
-        <message>
             <source>输入图：没连</source>
             <translation>Input image: not connected</translation>
         </message>
@@ -32718,10 +32879,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
 配方参数「%2」</source>
             <translation>%1
 Recipe parameter "%2"</translation>
-        </message>
-        <message>
-            <source>配方结果「%1」（在「配方参数和结果」页改名、改位号）</source>
-            <translation>Recipe result "%1" (rename it or change its slot on the "Recipe parameters and results" page)</translation>
         </message>
         <message>
             <source>%1
@@ -32818,6 +32975,10 @@ Recipe result "%2"</translation>
             <translation>Condition</translation>
         </message>
         <message>
+            <source>配方参数「%1」（在步骤条「输出」那一页改名、改位号）</source>
+            <translation>Recipe parameter "%1" (rename it or change the slot on the "Output" step page)</translation>
+        </message>
+        <message>
             <source>上一项</source>
             <translation>Previous option</translation>
         </message>
@@ -32848,6 +33009,10 @@ Recipe result "%2"</translation>
         <message>
             <source>点左右箭头加减；双击值输入</source>
             <translation>Click the arrows to step; double-click the value to type</translation>
+        </message>
+        <message>
+            <source>配方结果「%1」（在步骤条「输出」那一页改名、改位号）</source>
+            <translation>Recipe result "%1" (rename it or change the slot on the "Output" step page)</translation>
         </message>
         <message>
             <source>设上下限…</source>

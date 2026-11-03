@@ -342,6 +342,7 @@ void EditorToolBar::setLiveState(bool bOn, const QString& strStatus) {
     }
     // 试跑按钮字样跟着说清楚：开着时点下去是真发（快捷键不变，字样是唯一的提醒）
     m_pBtnTrial->setText(bOn ? tr("试跑一帧（真发）") : tr("试跑一帧"));
+    emitTrialState();   // 20261103 ZJH S1b：「运行」步骤页那颗的字跟着
     auto* pChip = static_cast<ElidedChip*>(m_pLiveChip);   // 构造时就是 ElidedChip
     pChip->setChipText(bOn ? tr("真发已开 · %1").arg(strStatus) : QString());  // 20261031 ZJH 开着时芯片写状态，关着时清空
     pChip->setToolTip(pChip->chipText());   // 被省略时悬停看全文
@@ -362,6 +363,41 @@ void EditorToolBar::setTrialRunEnabled(bool bEnabled) {
     // 20260909 ZJH U1-d Task 3：只改可用性，不碰文字与 primary 属性——忙态期间按钮该是"灰着的试跑一帧"，
     // 不是"变成别的字的按钮"；忙不忙这件事由提示区那句「试跑中…」去说，两处各司其职
     m_pBtnTrial->setEnabled(bEnabled);
+    emitTrialState();   // 20261103 ZJH S1b：「运行」步骤页那颗跟着灰 / 亮
+}
+
+// 20261103 ZJH S1b：「运行」步骤页的「试跑一帧」——与点这颗同一条路（灰着 / 藏着时 QAbstractButton::click 照样会发，所以先守可点）
+void EditorToolBar::requestTrialRun() {
+    if (!m_pBtnTrial->isEnabled() || m_pBtnTrial->isHidden()) return;   // 20261103 ZJH 试跑中 / 不试跑的工作区（装配节点）：不做（同按钮灰着、藏着点不到）
+    m_pBtnTrial->click();                    // 20261103 ZJH 与鼠标点这颗同一条路（发 trialRunClicked）
+}
+
+// 20261103 ZJH 「试跑一帧」此刻可不可点
+bool EditorToolBar::trialRunEnabled() const { return m_pBtnTrial->isEnabled(); }
+
+// 20261103 ZJH 「试跑一帧」此刻的字
+QString EditorToolBar::trialRunText() const { return m_pBtnTrial->text(); }
+
+// 20261103 ZJH 「试跑一帧」的可点 / 字变了：发出去（步骤页那颗跟着）
+void EditorToolBar::emitTrialState() {
+    emit trialStateChanged(m_pBtnTrial->isEnabled(), m_pBtnTrial->text());   // 20261103 ZJH 带此刻的样子
+}
+
+// 20261103 ZJH S1b：行首挂宿主的部件（步骤条），插在最前（标题之前；嵌入主窗口时标题藏着）
+void EditorToolBar::addLeadingWidget(QWidget* pWidget) {
+    auto* pLayout = qobject_cast<QHBoxLayout*>(layout());   // 20261103 ZJH 构造时那条横排
+    if (!pWidget || !pLayout) return;                        // 20261103 ZJH 部件为空或没有布局时不做
+    pLayout->insertWidget(0, pWidget, 0, Qt::AlignVCenter);  // 20261103 ZJH 行首、竖直居中（换父到本条）
+}
+
+// 20261103 ZJH S1b：检测模式——藏方案标签、工位下拉、新建装配、精度体检、添加工具；退出时各按自己的规则回来
+void EditorToolBar::setInspectionMode(bool bOn) {
+    m_bInspectionMode = bOn;                                      // 20261103 ZJH 记下
+    m_pSolutionChip->setVisible(!bOn);                            // 20261103 ZJH 方案标签（顶栏已有方案下拉）
+    m_pStations->setVisible(!bOn);                                // 20261103 ZJH 工位下拉（左栏工位列表已有）
+    m_pBtnNewAsm->setVisible(!bOn && m_bNewAsmWanted);            // 20261103 ZJH 新建装配工位（并进工位列表菜单）；回来照宿主最近一次的意愿
+    m_pBtnPrecision->setVisible(!bOn && m_bPrecisionWanted);      // 20261103 ZJH 精度体检（进「运行」步骤页）；同上
+    m_pBtnAddTool->setVisible(!bOn);                              // 20261103 ZJH 添加工具…（挪到工具库标题条）
 }
 
 // 20261031 ZJH 两参版提示：交给三参版，按非 sticky 处理
@@ -496,12 +532,14 @@ void EditorToolBar::setNewAssemblyEntry(bool bVisible, const QString& strResume)
     // 20261031 ZJH 悬停说明：没有向导时说五步（20261102 ZJH 第 1 刀 P1d：原写四步），有向导时说接着做哪一个
     m_pBtnNewAsm->setToolTip(strResume.isEmpty() ? tr("新建装配工位：选模板与平台 → 生成主干 → 标定 → 产品 Mark → 试跑，五步做完出现在工作台")
                                                  : tr("接着做装配工位「%1」的向导").arg(strResume));
-    m_pBtnNewAsm->setVisible(bVisible);  // 20261031 ZJH 按权限与向导露出或藏起
+    m_bNewAsmWanted = bVisible;                               // 20261103 ZJH S1b：记下宿主的意愿（退出检测模式时照它回来）
+    m_pBtnNewAsm->setVisible(bVisible && !m_bInspectionMode);  // 20261031 ZJH 按权限与向导露出或藏起（20261103 ZJH S1b：检测模式下藏着，入口在工位列表菜单里）
 }
 
 // 20261031 ZJH 精度体检入口露不露
 void EditorToolBar::setPrecisionEntry(bool bVisible) {
-    if (m_pBtnPrecision) m_pBtnPrecision->setVisible(bVisible);   // 20261012 ZJH Q6-T7：只动显隐
+    m_bPrecisionWanted = bVisible;   // 20261103 ZJH S1b：记下宿主的意愿（退出检测模式时照它回来）
+    if (m_pBtnPrecision) m_pBtnPrecision->setVisible(bVisible && !m_bInspectionMode);   // 20261012 ZJH Q6-T7：只动显隐（20261103 ZJH S1b：检测模式下藏着，入口在「运行」步骤页）
 }
 
 }

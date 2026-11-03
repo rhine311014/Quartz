@@ -12,6 +12,7 @@
 #include <QDrag>
 #include <QLineEdit>
 #include <QMimeData>
+#include <QPushButton>   // 20261103 ZJH S1b：标题条右侧「添加工具…」
 #include <QPair>
 #include <QSet>   // 20260925 ZJH A8：搜索命中的类型名集合
 #include <QSize>
@@ -80,6 +81,15 @@ ToolBox::ToolBox(QWidget* pParent) : QWidget(pParent) {
     pOuter->setSpacing(0);   // 20261028 ZJH 标题条与内容之间不留缝
     m_pHeader = new RegionHeader(QString::fromLatin1(icons::kBoxes), tr("工具库"), this);   // 20261028 ZJH 图标 + 「工具库」
     pOuter->addWidget(m_pHeader);   // 20261028 ZJH 标题条在最上
+    // 20261103 ZJH S1b（设计 2026-11-03-quartz-field-layout-design §4 P1）：原编辑器顶栏「添加工具…」挪到这里（标题条右侧，同工位列表「加工位」的透明按钮）
+    m_pBtnAddTool = new QPushButton(tr("添加工具…"), this);                     // 20261103 ZJH 按目的选工具
+    m_pBtnAddTool->setObjectName(QStringLiteral("toolBoxAddTool"));              // 20261103 ZJH 用例按名字找
+    m_pBtnAddTool->setIcon(themedIcon(QString::fromLatin1(icons::kAddBox)));     // 20261103 ZJH 同原顶栏那颗的图标
+    m_pBtnAddTool->setToolTip(tr("按「想做什么」选工具（有没有 / 在哪里 / 多大…），不必知道算子叫什么名"));   // 20261103 ZJH 同原顶栏那颗的悬停
+    m_pBtnAddTool->setProperty("ghost", true);                                   // 20261103 ZJH 标题条上用透明按钮（悬停才露底）
+    m_pBtnAddTool->hide();                                                       // 20261103 ZJH 缺省藏（检测工位调机态才露）
+    connect(m_pBtnAddTool, &QPushButton::clicked, this, &ToolBox::addToolClicked);   // 20261103 ZJH 只报点了（编辑器接到原来那条路）
+    m_pHeader->addTrailing(m_pBtnAddTool);                                       // 20261103 ZJH 挂在标题条右侧
     auto* pLayout = new QVBoxLayout();      // 20261028 ZJH 内容层：搜索框 + 树
     pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace1));   // 20261028 ZJH P3-i：四周 4 px（刻度令牌）
     pLayout->setSpacing(uiTokens().nSpace1);                           // 20261028 ZJH P3-i：搜索框与树之间 4 px（刻度令牌）
@@ -160,6 +170,7 @@ void ToolBox::rebuildTree() {
         if (!pCategoryItem) {
             pCategoryItem = new QTreeWidgetItem(m_pTree);  // 20261031 ZJH 新建类别项挂到树顶层
             pCategoryItem->setText(0, ToolCatalog::categoryName(info.category));  // 20261031 ZJH 类别项显示类别中文名
+            pCategoryItem->setData(0, Qt::UserRole + 1, static_cast<int>(info.category));   // 20261103 ZJH S1b：记下类别（focusCategories 按它展开；不是 UserRole，拖拽判据不受影响）
             // 20261028 ZJH P3-z（设计 §2「工具库每个类别一个图标……类别色照旧」，原型 A 的类别色块）：类别行挂彩底方块图标——
             // 底色是类别色（画的那一刻按当前主题取，切深浅不用重建树）、上面压这个类别的白色线性图标
             const ToolCategory category = info.category;   // 20261028 ZJH 按值捕获给取色函数（info 是循环变量）
@@ -212,6 +223,43 @@ void ToolBox::applyFilter(const QString& strText) {
         }
         pCategoryItem->setHidden(!bAnyVisibleChild);   // 简报：类别项在全部子项隐藏时也隐藏
     }
+}
+
+}
+
+namespace quartz::ui {
+
+// 20261103 ZJH S1b：标题条「添加工具…」露不露
+void ToolBox::setAddToolShown(bool bShown) {
+    m_pBtnAddTool->setVisible(bShown);   // 20261103 ZJH 只动显隐
+}
+
+// 20261103 ZJH S1b：只展开这几类、别的收起，滚到第一类并选中它，搜索框拿焦点（搜索词先清掉：被过滤藏起的类别展开了也看不见）
+void ToolBox::focusCategories(const QVector<ToolCategory>& vecCategories) {
+    m_pSearch->clear();                       // 20261103 ZJH 清掉搜索词（textChanged 会把藏起的项都放出来）
+    QTreeWidgetItem* pFirst = nullptr;        // 20261103 ZJH 第一个要展开的类别项
+    for (int i = 0; i < m_pTree->topLevelItemCount(); ++i) {   // 20261103 ZJH 逐个类别项
+        QTreeWidgetItem* pCat = m_pTree->topLevelItem(i);       // 20261103 ZJH 第 i 个
+        const auto eCat = static_cast<ToolCategory>(pCat->data(0, Qt::UserRole + 1).toInt());   // 20261103 ZJH 它的类别
+        const bool bOpen = vecCategories.contains(eCat);         // 20261103 ZJH 要不要展开
+        pCat->setExpanded(bOpen);                                // 20261103 ZJH 展开 / 收起
+        if (bOpen && !pFirst) pFirst = pCat;                     // 20261103 ZJH 记下第一个
+    }
+    if (pFirst) {                             // 20261103 ZJH 有要展开的
+        m_pTree->setCurrentItem(pFirst);      // 20261103 ZJH 选中这一类（回车 / 方向键接着在它下面挑）
+        m_pTree->scrollToItem(pFirst, QAbstractItemView::PositionAtTop);   // 20261103 ZJH 滚到顶上
+    }
+    m_pSearch->setFocus(Qt::OtherFocusReason);   // 20261103 ZJH 搜索框拿焦点（直接打字搜）
+}
+
+// 20261103 ZJH S1b：此刻展开着的类别名（树上的顺序；藏着的不算）
+QStringList ToolBox::expandedCategories() const {
+    QStringList lst;   // 20261103 ZJH 交回的名字
+    for (int i = 0; i < m_pTree->topLevelItemCount(); ++i) {   // 20261103 ZJH 逐个类别项
+        const QTreeWidgetItem* pCat = m_pTree->topLevelItem(i);   // 20261103 ZJH 第 i 个
+        if (pCat->isExpanded() && !pCat->isHidden()) lst << pCat->text(0);   // 20261103 ZJH 展开着且看得见
+    }
+    return lst;   // 20261103 ZJH 交回
 }
 
 }

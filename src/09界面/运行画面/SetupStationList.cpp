@@ -6,9 +6,12 @@
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-i：区块标题条
 #include "UiMetrics.h"       // 20261028 ZJH P3-i：边距取刻度令牌
 
+#include <QAction>       // 20261103 ZJH S1b：「加工位 ▾」菜单里的两项
+#include <QFontMetrics>  // 20261103 ZJH S1b：菜单里长工位名中间省略
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QMenu>         // 20261103 ZJH S1b：「加工位 ▾」菜单
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
@@ -30,11 +33,24 @@ SetupStationList::SetupStationList(QWidget* pParent) : QWidget(pParent) {
     auto* pLay = new QVBoxLayout();                  // 20261024 ZJH 自上而下：列表 → 改名 / 删除（20261028 ZJH P3-i：标题行挪进标题条）
     pLay->setContentsMargins(uniformMargins(uiTokens().nSpace1));   // 20261028 ZJH P3-i：四周 4 px（刻度令牌）
     pOuter->addLayout(pLay, 1);   // 20261028 ZJH 内容层吃掉其余高度
-    m_pAdd = new QPushButton(tr("加工位"), this);      // 20261024 ZJH 加；20261028 ZJH P3-b：字里去掉了 ＋
+    m_pAdd = new QPushButton(tr("加工位"), this);      // 20261024 ZJH 加；20261028 ZJH P3-b：字里去掉了 ＋（20261103 ZJH S1b：下拉箭头由挂菜单的按钮自己画，字里不写 ▾——P3-b 不许字面量里放符号当图标）
+    m_pAdd->setObjectName(QStringLiteral("stationAddMenu"));   // 20261103 ZJH S1b：用例按名字找
     m_pAdd->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));   // 20261028 ZJH P3-b：加号图标（原字前的 ＋）
-    m_pAdd->setToolTip(tr("加一个检测或对位工位（工位数现场定；同一方案的所有配方共用）"));        // 20261031 ZJH 悬停说明加工位的作用范围
+    m_pAdd->setToolTip(tr("加一个检测或对位工位，或走装配向导新建装配工位（工位数现场定；同一方案的所有配方共用）"));   // 20261031 ZJH 悬停说明加工位的作用范围（20261103 ZJH S1b：菜单里多了装配向导）
     m_pAdd->setProperty("ghost", true);              // 20261028 ZJH P3-i：标题条上用透明按钮（平时无底无框，悬停才露；28 px 高放得下）
-    connect(m_pAdd, &QPushButton::clicked, this, &SetupStationList::addClicked);   // 20261024 ZJH 只报「点了」
+    // 20261103 ZJH S1b：「加工位 ▾」菜单——挂在按钮上（QPushButton::setMenu：按下就弹、按钮自己画下拉箭头；同配方参数和结果页「添加」的做法）
+    m_pAddMenu = new QMenu(this);                    // 20261103 ZJH 菜单（本部件作父）
+    m_pAddMenu->setObjectName(QStringLiteral("stationAddMenuPopup"));   // 20261103 ZJH 用例按名字找
+    m_pActAddStation = m_pAddMenu->addAction(themedIcon(QString::fromLatin1(icons::kAdd)), tr("加检测工位…"));   // 20261103 ZJH 原来点「加工位」开的加工位框（框里也能选对位）
+    m_pActAddStation->setToolTip(tr("开「加工位」框：检测工位建好后自带一个图像源；框里也能改选对位工位"));        // 20261103 ZJH 悬停说框里有什么
+    m_pActAddStation->setVisible(false);             // 20261103 ZJH 缺省藏（组合根给了加工位钩子才露）
+    connect(m_pActAddStation, &QAction::triggered, this, &SetupStationList::addClicked);   // 20261103 ZJH 只报「点了」（同原「加工位」那条路）
+    m_pActNewAsm = m_pAddMenu->addAction(themedIcon(QString::fromLatin1(icons::kAdd)), tr("新建装配工位"));     // 20261103 ZJH 原编辑器顶栏「＋ 新建装配工位」
+    m_pActNewAsm->setVisible(false);                 // 20261103 ZJH 缺省藏（接了向导页且有「编辑流程」能力才露）
+    connect(m_pActNewAsm, &QAction::triggered, this, &SetupStationList::newAssemblyClicked);   // 20261103 ZJH 只报「点了」（运行画面接原 newAssemblyRequested 那条路）
+    m_pAddMenu->setToolTipsVisible(true);            // 20261103 ZJH 菜单项悬停也有说明
+    m_pAdd->setMenu(m_pAddMenu);                     // 20261103 ZJH 挂上菜单（按下弹出；界面用例点菜单项走 QAction::trigger，与用户点同一条路）
+    m_pAdd->hide();                                  // 20261103 ZJH 菜单里一项都没露：按钮也不露
     m_pHeader->addTrailing(m_pAdd);                  // 20261028 ZJH P3-i：「加工位」挂在标题条右侧
     m_pList = new QListWidget(this);                 // 20261024 ZJH 一行一个工位（两行字：名字 / 说明）
     m_pList->setSelectionMode(QAbstractItemView::SingleSelection);              // 20261031 ZJH 一次只能选中一个工位
@@ -84,6 +100,29 @@ void SetupStationList::setStations(const QVector<SetupStationEntry>& vecEntries,
     if (nCurrentRow >= 0) m_pList->setCurrentRow(nCurrentRow);   // 20261024 ZJH 选中（被挡着，不回发）
     m_pTitle->setText(tr("工位（%1 个）").arg(vecEntries.size()));   // 20261024 ZJH 标题带个数（20261028 ZJH P3-i：「现场自己加减」挪进标题条的悬停）
     syncRemoveEnabled();   // 20261024 ZJH 删除按钮跟着选中
+}
+
+// 20261103 ZJH S1b：「加检测工位…」露不露（组合根给了加工位钩子）
+void SetupStationList::setAddStationAvailable(bool bAvailable) {
+    m_pActAddStation->setVisible(bAvailable);   // 20261103 ZJH 菜单项
+    syncAddButton();                            // 20261103 ZJH 按钮跟着
+}
+
+// 20261103 ZJH S1b：「新建装配工位」那一项：露不露、字（同 EditorToolBar::setNewAssemblyEntry 的规则）
+void SetupStationList::setNewAssemblyEntry(bool bVisible, const QString& strResume) {
+    // 20261103 ZJH 有进行中的向导：字改成「装配向导：<名>」——工位名可长到 40 字，菜单项不省略会把菜单撑得很宽，中间省略到约 10 个字宽、全名进悬停
+    const QString strShown = QFontMetrics(m_pAddMenu->font()).elidedText(strResume, Qt::ElideMiddle, 160);   // 20261103 ZJH 显示的名字
+    m_pActNewAsm->setText(strResume.isEmpty() ? tr("新建装配工位") : tr("装配向导：%1").arg(strShown));      // 20261103 ZJH 两种字
+    // 20261103 ZJH 悬停：没有向导说五步，有向导说接着做哪一个（同原顶栏那颗）
+    m_pActNewAsm->setToolTip(strResume.isEmpty() ? tr("新建装配工位：选模板与平台 → 生成主干 → 标定 → 产品 Mark → 试跑，五步做完出现在工作台")
+                                                 : tr("接着做装配工位「%1」的向导").arg(strResume));
+    m_pActNewAsm->setVisible(bVisible);   // 20261103 ZJH 按权限与向导露出或藏起
+    syncAddButton();                      // 20261103 ZJH 按钮跟着
+}
+
+// 20261103 ZJH S1b：菜单里有一项露着才露「加工位 ▾」
+void SetupStationList::syncAddButton() {
+    m_pAdd->setVisible(m_pActAddStation->isVisible() || m_pActNewAsm->isVisible());   // 20261103 ZJH 两项都藏 = 按钮也藏
 }
 
 // 20261031 ZJH 选中那一行的工位名

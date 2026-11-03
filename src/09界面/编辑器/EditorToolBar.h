@@ -88,6 +88,18 @@ public:
     bool triggerHintAction();          // 20261021 ZJH 用例口：点动作按钮（没有 = 假）
     void clearHintAction();            // 20261021 ZJH Q17 评审 A-4：只摘动作按钮（提示字留着）——换工位 / 换型 / 撤销时作废
     void addTrailingWidget(QWidget* pWidget);   // 20261021 ZJH Q17-P3：行尾（主题按钮左边）挂宿主的部件（调机态的判定小块）；换父到本条
+    // 20261103 ZJH S1b（设计 2026-11-03-quartz-field-layout-design §4 P1「步骤条行」）：行首挂宿主的部件（检测工位调机态的步骤条）；换父到本条。
+    // 露不露归宿主（装配排法藏着：那一行照旧）
+    void addLeadingWidget(QWidget* pWidget);
+    // 20261103 ZJH S1b：检测模式——这一行改成「步骤条 + 右端按钮」：藏方案标签、工位下拉（顶栏与左栏已有）、「＋ 新建装配工位」（并进工位列表「加工位 ▾」）、
+    // 精度体检（进「运行」步骤页）、添加工具…（挪到工具库标题条）。提示区留着（编辑器的反馈通道：被钳值、拒绝原因都走它；本来就省略 + 悬停全文、不撑最小宽）。
+    // 缺省假 = 旧样子（装配排法照旧）；切回假时各按钮按自己原来的规则回来（新建装配 / 精度体检照 setNewAssemblyEntry / setPrecisionEntry 最近一次的意愿）
+    void setInspectionMode(bool bOn);
+    bool inspectionMode() const { return m_bInspectionMode; }   // 20261103 ZJH 用例看
+    // 20261103 ZJH S1b：「运行」步骤页的「试跑一帧」走这里——与点顶栏那颗同一条路（按钮灰着 / 藏着时 click 不做事，同快捷键的规则）
+    void requestTrialRun();
+    bool trialRunEnabled() const;   // 20261103 ZJH 「试跑一帧」此刻可不可点（步骤页那颗跟着）
+    QString trialRunText() const;   // 20261103 ZJH 「试跑一帧」此刻的字（真发开着是「试跑一帧（真发）」）
 
     // 20260922 ZJH **嵌入模式**（窗口收敛 D1 第②步）：本工具栏不再是一个独立窗口的顶栏，
     // 而是摆在运行画面调机态中央区的一条。此时两样东西是重复的，要收掉：
@@ -130,6 +142,8 @@ signals:
     void autoRunToggled(bool bWant);        // 20261102 ZJH 钉图 P4a：用户点了「改了就跑」：想开（真）/ 想关（假）
     void newAssemblyRequested();            // 20261011 ZJH Q2e-T6：用户点了「＋ 新建装配工位」/「装配向导：<名>」
     void precisionCheckRequested();         // 20261012 ZJH Q6-T7：用户点了「精度体检」
+    // 20261103 ZJH S1b：「试跑一帧」的可点 / 字变了（试跑中灰、真发开着改字）——「运行」步骤页那颗跟着
+    void trialStateChanged(bool bEnabled, const QString& strText);
 
 private:
     void refreshLiveLook();       // 20260927 ZJH ③ P3：开关与芯片的红色随主题换（令牌取色，不写死）
@@ -164,6 +178,10 @@ private:
     QPushButton* m_pBtnLive      = nullptr;   // 20260927 ZJH ③ P3：「试跑真发」开关（可按下，按下态只由 setLiveState 改）
     QLabel*      m_pLiveChip     = nullptr;   // 20260927 ZJH ③ P3：开着时的红色芯片（ElidedChip，这里只存基类指针）
     bool         m_bLiveOn       = false;     // 20260927 ZJH ③ P3：控制器回写的真实状态（按钮被点后恢复成它）
+    bool         m_bInspectionMode = false;   // 20261103 ZJH S1b：检测模式（藏方案标签、工位下拉、新建装配、精度体检、添加工具）
+    bool         m_bNewAsmWanted = false;     // 20261103 ZJH S1b：宿主最近一次 setNewAssemblyEntry 要不要露（退出检测模式时照它回来）
+    bool         m_bPrecisionWanted = false;  // 20261103 ZJH S1b：宿主最近一次 setPrecisionEntry 要不要露（同上）
+    void emitTrialState();                    // 20261103 ZJH S1b：「试跑一帧」的可点 / 字变了，发 trialStateChanged
 };
 
 }

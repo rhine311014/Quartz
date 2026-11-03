@@ -519,6 +519,8 @@ add_executable(quartz_tests
     TestCavityTeach.cpp
     TestFlowReorder.cpp
     TestFlowListRows.cpp
+    # 20261103 ZJH S1b：检测工位调机态步骤条六步的判据（做完 / 未做 / 标黄、说明、去哪、工具类型归哪一步）
+    TestInspectSteps.cpp
     # 20260915 ZJH M3-T5：报警中心去重/环形/两条规则"报一次"；日志行按级别标记与关键字筛
     TestAlarmCenter.cpp
     TestLogFilter.cpp
