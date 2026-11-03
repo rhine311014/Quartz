@@ -1802,8 +1802,8 @@ int scenarioTouchQ16b(const QString& strRoot) {
     // 20261021 ZJH ① 形状匹配：取样灰着、指去模板制作页（取舍 B-b）
     pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("形状匹配"));
     pump(100);
-    expect(!pStrip->touchButtonEnabled() && pStrip->touchButtonTip().contains(QStringLiteral("模板制作")), "match touch points to the template page", pStrip->touchButtonTip());
-    expect(!pEd->setTouch(true, &strWhy) && strWhy.contains(QStringLiteral("模板制作")), "match touch refused", strWhy);
+    expect(!pStrip->touchButtonEnabled() && pStrip->touchButtonTip().contains(QStringLiteral("模板")), "match touch points to its template", pStrip->touchButtonTip());   // 20261103 ZJH U4：不再说「模板制作」页
+    expect(!pEd->setTouch(true, &strWhy) && strWhy.contains(QStringLiteral("模板")), "match touch refused (sampled in its template)", strWhy);   // 20261103 ZJH U4：模板就地做，不再说「模板制作」页
     // 20261021 ZJH ② 斑点：取样可用、调优灰着（取舍 B-c）；点调优说没有
     pEd->focusNode(QString::fromLatin1(kSt), strBlob);
     pump(100);
@@ -4966,6 +4966,7 @@ int scenarioPinSetup(const QString& strRoot) {
     const quartz::ui::SetupImage si = pEd->setupImageFor(QString::fromLatin1(kSt));   // 20261102 ZJH 模板页「当前帧」
     expect(si.eOrigin == quartz::ui::SetupImageOrigin::Pinned && si.pFrame && si.strLabel.contains(QStringLiteral("CamX")),
            "the template page's current image is the station's setup image", si.strLabel);
+    expect(si.bStable, "a setup image stored in the recipe is settled (the template page may live-retrain on it)");   // 20261103 ZJH U4 评审 2
     QString strWhy;   // 20261102 ZJH 拒的原因
     expect(!pEd->pinSetupImageFile(QStringLiteral("别的工位"), strDir + QStringLiteral("/p_03.png"), &strWhy) && strWhy.contains(QStringLiteral("编辑器此刻在")),
            "pinning for a station the editor is not on is refused with a reason", strWhy);

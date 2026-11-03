@@ -203,6 +203,8 @@ public:
     PrecisionCheckPage* precisionPage() const;    // 20261031 ZJH 调机态第四页（精度体检），没挂 = 空
     void openPrecisionPage(QString strStation);   // A 面「精度体检」：切调机态第四页并选中这个工位（权限同进调机）
     int setupPage() const { return m_nSetupPage; }  // 20261031 ZJH 当前调机子页号
+    bool templateEmbedded() const { return m_bTplEmbedded; }            // 20261103 ZJH U4：模板页此刻就地摆在工作台的工作区那一格（用例读）
+    bool templateShowsWorkspace() const { return m_bTplShowWorkspace; } // 20261103 ZJH U4：就地做时那一格换回了工具面板（用例读）
     RecipeManagerPage* recipePage() const;   // 20261027 ZJH P2-h1：配方管理页（用例核对；没打开过 = 空）
     // 20261027 ZJH P2-h2：开系统设置页，停在 nSection 那一节（值同 SystemSettingsPage::Section：0 常规 / 1 存储与存图 / 2 用户 / 3 日志与诊断）。
     // 顶栏「系统设置」开常规、底栏「存图」格开存储；要「系统设置」能力（操作员点了弹登录框提权）。两态都能开：盖住面板区，「‹ 返回」回原来的画面
@@ -224,6 +226,7 @@ public:
     // 20261011 ZJH Q2c 评审 F24：换型之后重新核锁（只留新方案那把锁；锁着时待在调机态的退回生产态）——换型那条信号里调，用例也直接调
     void reapplySolutionLock();
     // 20261011 ZJH Q2c-T10：训练统一入口——切到模板制作页、选中这个节点的条目、按下工具（0 模型框 / 1 掩模 / 2 原点 / 3 负区域）
+    // 20261103 ZJH U4：工作台上能就地做的（检测工位、在工具流程里）——回工作台选中它，工作区那一格换成模板页；就地不了的（向导、位置工位 Mark）整页做、页顶带返回
     void showTemplatePage(const QString& strStation, const QString& strNode, int nTool);
 
     // 20260914 ZJH 用户 09-14 要求的「预览」态（相机脱离触发自由出图、期间不做检测）。
@@ -789,6 +792,13 @@ private:
     bool                           m_bInspectionLayout = false;  // 20261011 ZJH Q2b：此刻调机态摆的是检测工位的 MERLIC 两栏
     void placeSetupLayout();       // 20261011 ZJH Q2b：调机态（接管了编辑器）整套按工位类型摆——检测工位 MERLIC 两栏，装配工位原样
     QWidget* setupCoverPage() const;   // 20261011 ZJH Q2e-T6：此刻占满整块的子页（模板制作 / 向导；工作台 = 空）
+    // 20261103 ZJH U4（11-02 裁定「模板就地」；用户 11-03「做粗定位模板要跳转模板制作界面，卡尺不用，应该统一」）：
+    // 工作台选中的工具有模板（模板页接得住）→ 工作区那一格换成就地的模板页；选了别的 / 离开工作台 / 不在调机态 → 换回来
+    void syncTemplateEmbed();
+    void placeTemplateCell();          // 20261103 ZJH U4：按此刻的就地状态摆工作区那一格（模板页或工具面板；幂等）
+    bool m_bTplEmbedded = false;       // 20261103 ZJH U4：模板页就地摆着
+    bool m_bTplShowWorkspace = false;  // 20261103 ZJH U4：就地做时人点了「工具面板」：那一格摆回工作区（左上「‹ 模板」回来）
+    int  m_nTplReturnPage = 0;         // 20261103 ZJH 整页做模板时返回到哪一页（向导 2 / 工作台 0）
     void refreshWizardEntry();         // 20261011 ZJH Q2e-T6：编辑器顶栏「＋ 新建装配工位」的显隐与字（接了向导页 + 「编辑流程」能力；进行中的工位名）
     void wireWizardEntry();            // 20261011 ZJH Q2e-T6：编辑器顶栏入口 → 第三页（编辑器与向导页谁先到都行，只接一次）
     void onNewAssemblyRequested();     // 20261011 ZJH Q2e-T6：点了入口：去第三页（有进行中的接着做）

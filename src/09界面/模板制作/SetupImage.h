@@ -33,6 +33,9 @@ struct SetupImage {
     bool             bConverted = false;                  // 20261101 ZJH SourceFile 时读进来后转过灰度（像素与盘上文件不再一致：训练别拿文件当训练图拷）
     QString          strProblem;                          // 20261101 ZJH 图像源的图读不出的原因（路径空 / 不存在 / 文件夹没图 / 读坏）；空 = 没问题或不是文件来源
     QString          strLabel;                            // 20261102 ZJH 钉图 P1：给人看的说法（Pinned 时 = 编辑器调机图芯片上那句）；空 = 页面按来源自己说
+    // 20261103 ZJH U4 评审 2：Pinned 时这张是不是定下来的（配方里记下的调机图、图像源自己的那张图 = 真；没记下、自动取的最近一张相机帧 = 假，
+    // 可能是一件 NG）——模板页只在定下来的那张上「改了就重训」，自动取的那张只进草稿
+    bool             bStable = false;
 };
 
 // 20261101 ZJH 规则本体（见头注）。strEditorStation = 编辑器此刻的工位，pEditorFrame = 编辑器预览条那一帧，pRunFrame = 运行画面这个工位格子的帧

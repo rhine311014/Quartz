@@ -2239,3 +2239,73 @@ TEST_CASE("Cut 1 A5 controller: no full-angle retry when the online model found 
         CHECK(rig.pScript->nWideCalls.load() == 0);
     }
 }
+
+// 20261103 ZJH U4（11-02 裁定「模板就地、用钉住的调机图、改了就重训」）：工作台上就地做时页面打开「先看调机图」——
+// 选中 / 打开时换成工位钉住的调机图；在它上面改建模参数马上重训（同训练图）；普通当前帧照旧只进草稿；工位没有调机图退回训练图
+TEST_CASE("U4 controller: preferring the setup image shows the pinned setup image, live-retrains on a settled one but not on an auto-picked camera frame, and falls back to the training image when the station has none") {
+    CtlRig rig;
+    bool bHavePinned = true;     // 20261103 ZJH 工位有没有钉住的调机图
+    bool bStable = true;         // 20261103 ZJH 交回的调机图定没定下来（评审 2：假 = 没记下、自动取的最近一张相机帧，生产接线就是这样交的）
+    TemplatePageHooks h;         // 20261103 ZJH 同 CtlRig 的钩子，另给调机图
+    h.fnSetupImage = [&](const QString&) {
+        SetupImage si;                                    // 20261103 ZJH 交回的图
+        if (!bHavePinned) return si;                      // 20261103 ZJH 没有图
+        auto pFrame = std::make_shared<abi::Frame>();     // 20261103 ZJH 一帧（帧指针是只读的，先建好再交）
+        pFrame->hoImage = grayImage(70);
+        si.pFrame = pFrame;
+        si.eOrigin = SetupImageOrigin::Pinned;            // 20261103 ZJH 编辑器只交 Pinned（同 FlowEditController::setupImageFor）
+        si.bStable = bStable;                             // 20261103 ZJH 定没定下来
+        si.strFile = rig.tmp.path() + QStringLiteral("/pinned.png");
+        si.bConverted = true;                             // 20261103 ZJH 不拷文件（盘上没有这张）
+        return si;
+    };
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };   // 20261103 ZJH 没有生产图
+    h.fnPermitEdit = [] { return true; };
+    h.fnUser = [] { return QStringLiteral("工程师甲"); };
+    const std::shared_ptr<FakeScript> pS = rig.pScript;
+    h.fnMakeEvaluator = [pS]() { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<FakeEvaluator>(pS)); };
+    h.strRecipesDir = rig.strRecipes;
+    TemplatePageController ctl(rig.sol, ctlReg(), h);   // 20261103 ZJH 被测（同一份方案）
+    ctl.refresh();
+    // 20261103 ZJH 不偏好（整页做）：有训练图看训练图，原样
+    REQUIRE(ctl.select(rig.strKey));
+    REQUIRE(waitIdle(&ctl));
+    CHECK(ctl.imageSource() == TplImageSource::Train);
+    // 20261103 ZJH 偏好调机图：只记开关（评审 5），下一次选中时看钉住的那张
+    ctl.setPreferSetupImage(true);
+    CHECK(ctl.imageSource() == TplImageSource::Train);
+    REQUIRE(ctl.select(rig.strKey));
+    REQUIRE(waitIdle(&ctl));
+    CHECK(ctl.imageSource() == TplImageSource::Current);
+    CHECK(ctl.imageIsPinnedSetup());
+    // 20261103 ZJH 在调机图上改建模参数：防抖后自己训（线上就是新的）
+    ctl.setGateWorse(false);
+    ctl.setLiveRetrain(true);
+    ctl.setDraftModelParam(QStringLiteral("numLevels"), 5);
+    CHECK(ctl.retrainScheduled());
+    REQUIRE(waitSignal(&ctl, &TemplatePageController::trainFinished));
+    REQUIRE(waitIdle(&ctl));
+    CHECK(ctlNode(rig)->params.value(QStringLiteral("numLevels")).toInt() == 5);
+    // 20261103 ZJH 评审 2：自动取的最近一张相机帧（没记下，可能是 NG 件）：只进草稿、不重训
+    bStable = false;
+    ctl.setImageSource(TplImageSource::Current);
+    REQUIRE(waitIdle(&ctl));
+    CHECK_FALSE(ctl.imageIsPinnedSetup());
+    ctl.setDraftModelParam(QStringLiteral("numLevels"), 4);
+    CHECK_FALSE(ctl.retrainScheduled());
+    CHECK(ctl.draft().dirty());
+    ctl.discardDraft();
+    // 20261103 ZJH 工位没有调机图：重新选中时退回训练图（不给一张空图）
+    bHavePinned = false;
+    REQUIRE(ctl.select(rig.strKey));
+    REQUIRE(waitIdle(&ctl));
+    CHECK(ctl.imageSource() == TplImageSource::Train);
+    CHECK(ctl.image().IsInitialized());
+    // 20261103 ZJH 关掉偏好：再选中按原来的规矩（有训练图看训练图）
+    bHavePinned = true;
+    bStable = true;
+    ctl.setPreferSetupImage(false);
+    REQUIRE(ctl.select(rig.strKey));
+    REQUIRE(waitIdle(&ctl));
+    CHECK(ctl.imageSource() == TplImageSource::Train);
+}

@@ -223,11 +223,29 @@ bool TemplatePageController::select(const QString& strKey) {
     loadSelection();            // 20261031 ZJH 读它的线上参数、版本与回测
     // 20261011 ZJH 缺省图像来源：有训练图看训练图，没有看当前帧
     const QString strRef = m_onlineModel.value(QStringLiteral("refImage")).toString();
-    m_eSource = (!strRef.isEmpty() && QFile::exists(absUnder(m_hooks.strRecipesDir, strRef))) ? TplImageSource::Train : TplImageSource::Current;  // 20261031 ZJH 训练图文件在就看训练图，否则看当前帧
+    const bool bHasRef = !strRef.isEmpty() && QFile::exists(absUnder(m_hooks.strRecipesDir, strRef));   // 20261103 ZJH 训练图文件在不在（缺省来源与退回都看它）
+    m_eSource = bHasRef ? TplImageSource::Train : TplImageSource::Current;  // 20261031 ZJH 训练图文件在就看训练图，否则看当前帧
     if (m_bCurrentFrameOnly) m_eSource = TplImageSource::Current;   // 20261011 ZJH Q3-T6 现场改模板：一律当前帧
+    // 20261103 ZJH U4：工作台上就地做——先看工位钉住的调机图（同卡尺那些工具看的是同一张）；取不到调机图再退回训练图
+    if (m_bPreferSetup && !m_bCurrentFrameOnly && m_hooks.fnSetupImage) m_eSource = TplImageSource::Current;
     loadImage();  // 20261031 ZJH 按来源取图并评估
+    if (m_bPreferSetup && !m_bCurrentFrameOnly && m_eSource == TplImageSource::Current && !m_hoImage.IsInitialized() && bHasRef) {
+        m_eSource = TplImageSource::Train;   // 20261103 ZJH 工位还没有调机图：看训练图（不给一张空图）
+        loadImage();                         // 20261103 ZJH 重取并评估
+    }
     emit changed();  // 20261031 ZJH 通知页面刷新
     return true;     // 20261031 ZJH 选中了
+}
+
+// 20261103 ZJH U4：开关「选中时先看调机图」——只记开关，下一次选中时生效（评审 5：当场换图会对上一条白取一轮图、白跑一轮匹配，宿主紧接着就选新的那条）
+void TemplatePageController::setPreferSetupImage(bool bOn) {
+    m_bPreferSetup = bOn;   // 20261103 ZJH 记下开关
+}
+
+// 20261103 ZJH 眼前这张能不能拿来自动重训：训练图（P2-t4 原样），或工位钉住的调机图（U4：模板就在这张固定的图上做；
+// 评审 S1 防的是拿一张会变的当前帧 / NG 图换掉训练图，钉住的调机图不会变）
+bool TemplatePageController::liveRetrainImageOk() const {
+    return m_eSource == TplImageSource::Train || (m_eSource == TplImageSource::Current && m_bCurrentPinned);
 }
 
 // 20261031 ZJH 选中的那条，没有给空
@@ -378,6 +396,7 @@ void TemplatePageController::loadImage() {
     m_strImageFile.clear();           // 20261031 ZJH 清图的来源文件
     m_strBrowseFile.clear();          // 20261101 ZJH P1-2：清眼前这张来自的文件（翻图跟着换）
     m_strImageLabel.clear();          // 20261031 ZJH 清图的说法
+    m_bCurrentPinned = false;         // 20261103 ZJH U4：先当不是调机图，取到了再记
     m_lastEval = EvalOutcome();       // 20261031 ZJH 清评估结果
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
     if (!pE) {                        // 20261031 ZJH 没选中
@@ -407,6 +426,7 @@ void TemplatePageController::loadImage() {
         if (si.pFrame && si.pFrame->hoImage.IsInitialized()) {  // 20261031 ZJH 有帧且有图
             m_hoImage = si.pFrame->hoImage.CopyImage();   // 20261011 ZJH 深拷贝：相机帧的像素在池块上，不能跨帧持有
             if (si.eOrigin == SetupImageOrigin::Pinned) {        // 20261102 ZJH 钉图 P1：工位的调机图（编辑器钉的）
+                m_bCurrentPinned = si.bStable;                   // 20261103 ZJH U4 评审 2：定下来的调机图才算（自动取的最近一张相机帧可能是 NG 件，不拿它重训）
                 m_strBrowseFile = si.strFile;                    // 20261102 ZJH 来自盘上哪张（相机帧没存成文件时为空：不能翻）
                 if (!si.bConverted) m_strImageFile = si.strFile;   // 20261102 ZJH 像素与文件一致才当来源文件（训练时 png 直接拷）
                 // 20261102 ZJH 说法照编辑器调机图芯片那句；没给就按文件名说
@@ -689,13 +709,13 @@ void TemplatePageController::setDraftModelParam(const QString& strKey, const QVa
     if (m_bLiveRetrain) {
         if (!draft().dirty()) {      // 20261031 ZJH 草稿里已没有改动
             m_retrainTimer.stop();   // 20261026 ZJH 值回到线上：排着的撤掉
-        } else if (m_eSource == TplImageSource::Train) {  // 20261031 ZJH 眼前是训练图
+        } else if (liveRetrainImageOk()) {  // 20261031 ZJH 眼前是训练图（20261103 ZJH U4：或工位钉住的调机图）
             scheduleRetrain();       // 20261026 ZJH 在训练图上：马上重训
-        } else {                     // 20261031 ZJH 眼前是当前帧或最近 NG 图
-            // 20261026 ZJH 评审 S1：眼前不是训练图（当前帧 / 最近 NG 图）——重训会拿它当训练图换掉线上模型：只进草稿
+        } else {                     // 20261031 ZJH 眼前是会变的当前帧、最近 NG 图或本地文件
+            // 20261026 ZJH 评审 S1：眼前这张会变——重训会拿它当训练图换掉线上模型：只进草稿
             m_retrainTimer.stop();
             // 20261031 ZJH 警示级提示：只进草稿，换回训练图才马上重训
-            emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "改动进了草稿：换回「训练图」才会马上重训（或点「训练」用眼前这张图训）"), 2);
+            emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "改动进了草稿：换回「训练图」或工位的调机图才会马上重训（或点「训练」用眼前这张图训）"), 2);
         }
     }
     emit changed();  // 20261031 ZJH 通知页面刷新
@@ -721,7 +741,7 @@ void TemplatePageController::onRetrainTimer() {
         return;                     // 20261031 ZJH 这次先不训
     }
     if (!draft().dirty()) return;   // 20261026 ZJH 值没变（又改回去了）：不训
-    if (m_eSource != TplImageSource::Train) return;   // 20261026 ZJH 评审 S1：防抖期间换了图——不拿别的图重训（改动留在草稿）
+    if (!liveRetrainImageOk()) return;   // 20261026 ZJH 评审 S1：防抖期间换了图——不拿别的图重训（改动留在草稿；20261103 ZJH 调机图照训）
     m_bTrainFromLive = true;    // 20261026 ZJH 评审 I6：这次是自动重训
     train();   // 20261026 ZJH 同「训练」那条路（拒绝时 message 说原因）
     m_bTrainFromLive = false;   // 20261031 ZJH 自动重训标记清掉

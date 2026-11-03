@@ -19,6 +19,7 @@ class QButtonGroup;  // 20261031 ZJH 前置声明：工具按钮组（几种图�
 class QComboBox;     // 20261102 ZJH 前置声明：图像来源下拉、枚举参数编辑器
 class QFormLayout;   // 20261031 ZJH 前置声明：右栏键值表单
 class QGridLayout;   // 20261026 ZJH P2-t1：建模参数网格
+class QHBoxLayout;   // 20261103 ZJH U4：增删模板那一行（就地做时挪到页顶）
 class QLabel;        // 20261031 ZJH 前置声明：状态行、提示、右栏标题
 class QProgressBar;  // 20261031 ZJH 前置声明：回测进度条
 class QPushButton;   // 20261031 ZJH 前置声明：各按钮
@@ -51,6 +52,17 @@ public:
     bool productionMode() const { return m_bProduction; }  // 20261031 ZJH 此刻是不是生产精简态（现场改模板）
     QPushButton* collapseButton() const { return m_pBtnCollapse; }  // 20261031 ZJH 「收起」按钮（用例点它）
     bool toolButtonShown(TplTool eTool) const;   // 20261011 ZJH 用例读：这颗工具按钮露没露
+    // 20261103 ZJH U4（11-02 裁定「模板就地」；用户 11-03「做粗定位模板要跳转模板制作界面，卡尺不用，应该统一」）：
+    // 工作台上就地做——藏左栏清单（工具流程就在左边）；页顶一行：「模板 · 工具」、这个工具挂了几份时的下拉、增删模板、「工具面板」；
+    // 选中时先看工位钉住的调机图。关掉回到整页的样子
+    void setEmbedded(bool bOn);
+    bool embedded() const { return m_bEmbedded; }   // 20261103 ZJH 此刻是不是就地做
+    // 20261103 ZJH 整页做（向导、工作台上就地不了的位置工位 Mark）时页顶的返回按钮：空 = 不露
+    void setBackButton(const QString& strText);
+    QPushButton* workspaceButton() const { return m_pBtnWorkspace; }   // 20261103 ZJH 用例点「工具面板」
+    QPushButton* backButton() const { return m_pBtnBack; }             // 20261103 ZJH 用例点返回
+    QComboBox* entryCombo() const { return m_pEntryCombo; }            // 20261103 ZJH 用例读：这个工具的几份模板
+    bool listShown() const;   // 20261103 ZJH 用例读：左栏清单露没露（就地做时藏）
 
     // ---- 测试口（界面子进程用例读）----
     QTreeWidget* listWidget() const { return m_pTree; }
@@ -87,6 +99,8 @@ public:
 signals:
     void pageMessage(const QString& strText, int nLevel);   // 提示（宿主转到底栏）
     void collapseRequested();   // 20261011 ZJH Q3-T6 精简态点了「收起」（宿主收回生产画面）
+    void workspaceRequested();  // 20261103 ZJH U4 就地做时点了「工具面板」（宿主把那一格换回这个工具的工作区）
+    void backRequested();       // 20261103 ZJH 整页做时点了返回（宿主回到来的那一页）
 
 protected:
     void hideEvent(QHideEvent* pEvent) override;   // 20261021 ZJH Q16b 评审 A-9 / B-6：离页收取样
@@ -103,6 +117,7 @@ private:
     // 20261026 ZJH P2-t1：右栏「建模参数」的一行（名称 | 值或自动值 | ☑自动）摆进网格第 nRow 行；bEditable = 能进草稿
     void addModelRow(QGridLayout* pGrid, int nRow, const TplParamRow& row, bool bEditable, bool bBusy);
     void disarmRemove();         // 20261011 ZJH Q2c 评审 F22：「删除模板」回到没按过的样子
+    void syncEmbedRow();         // 20261103 ZJH U4：页顶那一行按选中条目刷新（标题、几份模板的下拉；签名不变不重灌）
     void showImage();            // 图 + 线上评估的叠加 + 草稿（掩模、原点）
     void applyTool();            // 按当前工具进 / 出图上编辑（模型框手柄、掩模会话）
     void endRoiUi();             // 收起模型框手柄
@@ -132,6 +147,16 @@ private:
     QString       m_strProdStation;        // 20261011 ZJH Q3-T6 精简态改的是哪个工位
     QPushButton*  m_pBtnCollapse = nullptr;   // 20261011 ZJH Q3-T6「收起」（只在精简态露）
     ElidedChip*   m_pProdTitle = nullptr;     // 20261011 ZJH Q3-T6「现场改模板 · 工位」（只在精简态露；工位名是运行时文字，会让路）
+    QWidget*      m_pLeft = nullptr;          // 20261103 ZJH U4：左栏（就地做时藏）
+    QHBoxLayout*  m_pTplRowLay = nullptr;     // 20261103 ZJH U4：左栏增删模板那一行（就地做时两颗按钮挪到页顶，关掉挪回）
+    QWidget*      m_pEmbedRow = nullptr;      // 20261103 ZJH U4：页顶就地 / 返回那一行（整页且没有返回时藏）
+    QHBoxLayout*  m_pEmbedRowLay = nullptr;   // 20261103 ZJH U4：那一行的布局
+    ElidedChip*   m_pEmbedTitle = nullptr;    // 20261103 ZJH U4：「模板 · 工具名」（运行时文字，会让路）
+    QComboBox*    m_pEntryCombo = nullptr;    // 20261103 ZJH U4：这个工具挂了两份以上模板时下拉选
+    QPushButton*  m_pBtnWorkspace = nullptr;  // 20261103 ZJH U4：「工具面板」（就地做时露）
+    QPushButton*  m_pBtnBack = nullptr;       // 20261103 ZJH 整页做时的返回（宿主给了字才露）
+    bool          m_bEmbedded = false;        // 20261103 ZJH U4：就地做
+    QString       m_strEmbedSig;              // 20261103 ZJH U4：页顶下拉的签名（不变不重灌，免得正点着的下拉被清掉）
     // 中栏
     QButtonGroup* m_pToolGroup = nullptr;  // 模型框 / 掩模 / 负区域 / 原点（编号 = TplTool 的值）
     QPushButton*  m_pBtnBox = nullptr;     // 20261031 ZJH 「模型框」工具按钮

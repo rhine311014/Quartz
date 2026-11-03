@@ -2117,7 +2117,7 @@ void FlowEditController::onNodeCardActivated(const QString& strNode) {
         // 20261031 ZJH 训练过的模板类：说去哪改
         if (eKind == TrainKind::Template || eKind == TrainKind::Counter) {
             // 20261031 ZJH 顶栏说参数在右侧、重训去模板页
-            m_pToolBar->setHint(tr("「%1」：参数在右侧；重训、改模型框 / 掩模在顶栏「模板制作」页（右侧点「训练」直接过去）").arg(strTarget), false);
+            m_pToolBar->setHint(tr("「%1」的模板就在工作区里改：框、掩模、训练、版本都在那里；连线与结果点「工具面板」").arg(strTarget), false);   // 20261103 ZJH U4：模板就地做
             return;  // 20261031 ZJH 不就地做
         }
     }
@@ -6728,9 +6728,9 @@ QString FlowEditController::touchRefusal(const QString& strNode) const {
     const vision::touch::TouchTool eTool = pNode ? vision::touch::touchToolOf(pNode->strType) : vision::touch::TouchTool::None;
     // 不支持取样的工具（含没选、多选）；20261021 ZJH Q16b 评审 B-12：一句里只留一个冒号
     if (eTool == vision::touch::TouchTool::None)
-        return tr("能取样的：卡尺、找圆、拟合直线、斑点、一维码、二维码、OCR、颜色识别（匹配在「模板制作」页）——先选中一个");
+        return tr("能取样的：卡尺、找圆、拟合直线、斑点、一维码、二维码、OCR、颜色识别（匹配在它的模板里取样）——先选中一个");   // 20261103 ZJH U4：模板就地做
     // 20261021 ZJH Q16b 取舍 B-b：匹配的模型框走模板制作页（候选 → 回测 → 写入），编辑器里不另开一条取样即训练的路
-    if (vision::touch::touchTraits(eTool).bModelBox) return tr("匹配的模型框在「模板制作」页取样：右侧点「训练」过去，框模型时点「取样」");
+    if (vision::touch::touchTraits(eTool).bModelBox) return tr("匹配的模型框在它的模板里取样：选中它，工作区换成模板，框模型时点「取样」");   // 20261103 ZJH U4：模板就地做
     if (!PermGuard::instance().can(Capability::EditParams)) return tr("当前身份不能改参数");   // 降权：建议写不进去
     // 掩模 / 负区域会话占着大图与参考图（取样画在实况帧上，两者会互相顶掉）
     if (m_pSetup && m_pSetup->regionSessionActive()) return tr("正在编辑掩模 / 负区域，先点编辑条上的「完成」或「取消」");
@@ -7641,6 +7641,7 @@ SetupImage FlowEditController::setupImageFor(const QString& strStation) {
     if (!pin.pFrame) return si;                                         // 20261102 ZJH 没有图：说法里说了为什么
     si.eOrigin = SetupImageOrigin::Pinned;                              // 20261102 ZJH 来自调机图
     si.strFile = pin.bAsset ? QString() : pin.strFile;                  // 20261102 ZJH 盘上文件夹里的图才给文件（模板页据此翻图；资产不翻）
+    si.bStable = !pin.strFile.isEmpty();                                // 20261103 ZJH U4 评审 2：来自盘上一张（记下的 / 资产 / 图像源的图）= 定下来的；内存里自动取的相机帧不算
     si.pFrame = pinSourceFrame(*pDef, pin, &si.bConverted);             // 20261102 ZJH 钉图 P2：按图像源「转灰度」交（与编辑器训练取的工作图同一处）
     return si;                                                          // 20261102 ZJH 交回
 }

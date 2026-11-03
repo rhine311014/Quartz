@@ -1044,7 +1044,7 @@ QWidget* AsmWizardPage::buildStep4() {
     // 20261026 ZJH P2-f2c：这一步只管产品 Mark（标定点的 Mark 在第 3 步训，标定只看它）
     // 20261028 ZJH P3-h（设计 §8，审核 V13）：这一步的说明收进短标题「产品 Mark」后面的 ⓘ（原来是一段常驻小字，原字原样）；训练按钮照旧排在它下面
     pV->addWidget(withInfoTip(new QLabel(tr("产品 Mark"), pPage),
-                              tr("产品 Mark 都还没训练——这一步真要做的是它：点一个位置跳到模板制作页，框选、训练、回测通过就生效。标定点的 Mark 在第 3 步，标定不靠这里的 Mark。"), pPage));
+                              tr("产品 Mark 都还没训练——这一步真要做的是它：点一个位置去做它的模板（做完点「返回向导」），框选、训练、回测通过就生效。标定点的 Mark 在第 3 步，标定不靠这里的 Mark。"), pPage));
     m_pTrainBox = new QWidget(pPage);  // 20261031 ZJH 去训练 Mark 按钮们的容器
     m_pTrainLay = new QVBoxLayout(m_pTrainBox);  // 20261031 ZJH 竖排，一颗一行
     m_pTrainLay->setContentsMargins(0, 0, 0, 0);  // 20261031 ZJH 不留边
@@ -2383,7 +2383,7 @@ void AsmWizardPage::syncCalibMarkRow(const QVector<assembly::AsmPosition>& vecUn
         const QString strSt = positionStationOf(p);          // 20261023 ZJH 位置工位
         auto* b = new QPushButton(tr("训练「%1」的 Mark").arg(p.strName), m_pCalibMarkRow);   // 20261023 ZJH 按钮挂在这一行上
         b->setProperty("position", p.strName);   // 20261023 ZJH 界面用例按位置名找
-        b->setToolTip(tr("到模板制作页框住「%1」（%2）的 Mark 训练；训好回来「全部开始」就放开").arg(p.strName, strSt));   // 20261023 ZJH 说点了去哪、回来会怎样
+        b->setToolTip(tr("去框住「%1」（%2）的 Mark 训练（做完点「返回向导」）；训好回来「全部开始」就放开").arg(p.strName, strSt));   // 20261103 ZJH U4：页顶有返回   // 20261023 ZJH 说点了去哪、回来会怎样
         const QString strNode = p.strMarkNode;   // 20261023 ZJH Mark 节点
         // 20261023 ZJH 点了：与第 4 步「去训练 Mark」同一个信号，运行画面跳模板制作页选中这一条
         connect(b, &QPushButton::clicked, this, [this, strSt, strNode] { emit templateRequested(strSt, strNode); });

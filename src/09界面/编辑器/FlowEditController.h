@@ -251,6 +251,8 @@ public:
     bool templatePageRouting() const { return m_bTplRouting; }  // 20261031 ZJH 训练入口此刻是否转给模板制作页
     // 20261011 ZJH Q2c 评审 F21：哪些节点模板页接得住（宿主给；空 = 都接得住）——接不住的照旧在工作台就地做
     void setTemplatePageRouter(std::function<bool(const QString& strStation, const QString& strNode)> fnRoutable);
+    // 20261103 ZJH U4：这个节点转不转模板页（同编辑器自己的判定：开着统一入口且宿主接得住）——宿主据此决定工作区那一格就地摆模板页
+    bool templateRouted(const QString& strStation, const QString& strNode) const { return routesToTemplatePage(strStation, strNode); }
     // 20260922 ZJH 把画布缩放到刚好看全整条流程。编辑器自己把这件事绑在 F 键与工具栏「适配」上
     // （用户自己按），但在运行画面那块**常驻**的编辑区里没人会想到去按 F，宿主摆好版面后替他按一次
     void fitCanvas();

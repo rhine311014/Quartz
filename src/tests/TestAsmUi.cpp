@@ -2028,7 +2028,8 @@ int scenarioTplPage() {
     QPushButton* pBtnWork = topButton(pRig->pWin.get(), QStringLiteral("工作台"));
     QPushButton* pBtnTpl = topButton(pRig->pWin.get(), QStringLiteral("模板制作"));
     QPushButton* pBtnOld = topButton(pRig->pWin.get(), QStringLiteral("模板设置"));
-    expect(pBtnWork && pBtnTpl && pBtnWork->isVisible() && pBtnTpl->isVisible(), "two page segments shown in setup mode");
+    // 20261103 ZJH U4（11-02 裁定「模板就地」）：「模板制作」页签不再露面——模板在工作台上就地做；整页留给向导等（本场景用藏着的那颗按钮进）
+    expect(pBtnWork && pBtnTpl && pBtnWork->isVisible() && !pBtnTpl->isVisible(), "workbench segment shown, no template page segment in setup mode");
     expect(!pBtnOld || !pBtnOld->isVisible(), "old node-setup key hidden in setup mode");
     if (!pBtnWork || !pBtnTpl) return 1;
     expect(pBtnWork->isChecked() && !pBtnTpl->isChecked(), "workbench segment pressed first");
@@ -2211,6 +2212,13 @@ int scenarioTplPage() {
     // 20261011 ZJH 回「工作台」：模板页摘下藏起、两栏回原位、预览条没离开工作区
     pBtnWork->click();
     pump(300);
+    // 20261103 ZJH U4：编辑区还选着形状匹配——回工作台时它的模板就地摆在工作区那一格；换选图像源才是原来的两栏（评审 4：直接断言，不拿 if 包着）
+    pRig->pEditor->focusNode(kPlain, strShape);
+    pump(300);
+    expect(pRig->pWin->templateEmbedded() && pPage->isVisible() && fnPos(pPage) == QStringLiteral("1,3,7,9") && !pWs->isVisible(),
+           "back on the workbench the selected shape match keeps its template in place", fnPos(pPage));
+    pRig->pEditor->focusNode(kPlain, strSrc);
+    pump(300);
     expect(!pPage->isVisible() && fnPos(pPage) == QStringLiteral("-1,-1,-1,-1"), "template page hidden and out of the grid", fnPos(pPage));
     expect(fnPos(pFlow) == QStringLiteral("2,0,3,3") && fnPos(pWs) == QStringLiteral("1,3,7,9"), "workbench columns back in place", fnPos(pFlow) + QStringLiteral(" / ") + fnPos(pWs));   // 20261024 ZJH P2-a3：工具流程在工位列表下面
     expect(pFlow->isVisible() && pWs->isVisible(), "workbench shown again");
@@ -2224,6 +2232,8 @@ int scenarioTplPage() {
     expect(!pBtnOld || pBtnOld->isVisible(), "old node-setup key back in run mode");
     pRig->enterSetup();
     expect(pPage->isVisible() && pBtnTpl->isChecked() && fnPos(pPage) == QStringLiteral("0,0,8,12"), "sub-page kept across a run/setup round trip", fnPos(pPage));
+    // 20261103 ZJH U4 评审 6：整页做时页顶总有返回（没「模板制作」页签了）
+    expect(pPage->backButton()->isVisible() && pPage->backButton()->text() == QStringLiteral("返回工作台"), "the full page always offers back to the workbench", pPage->backButton()->text());
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -2463,6 +2473,22 @@ int scenarioTplEntry() {
     emit pProps->buttonPressed(QStringLiteral("editMask"));
     fnOnPage(strA, TplTool::Mask, "editMask opens the mask tool");
     expect(pPage->regionSessionKind() == RegionEditSession::Kind::Mask, "mask session running on the template page");
+    // 20261103 ZJH U4 评审 3：画了一笔掩模时在工具流程里点别的工具——不换（笔画不丢）：编辑区退回 A、模板还是 A、底栏说为什么
+    {
+        emit pPage->strip()->regionNewShape();
+        pump(100);
+        emit pPage->strip()->view()->roiEdited(QVariantMap{{QStringLiteral("r1"), 150.0}, {QStringLiteral("c1"), 150.0}, {QStringLiteral("r2"), 200.0}, {QStringLiteral("c2"), 220.0}});   // 20261103 ZJH 一笔（同 tplundo）
+        pump(150);
+        expect(pPage->regionSessionActive() && !pPage->regionSessionEmpty(), "a mask stroke is drawn");
+        pFlow->clickNode(strB);   // 20261103 ZJH 点 B（同用户点工具流程）
+        pump(400);
+        auto* pFooterU4 = pRig->pWin->findChild<StatusFooter*>();
+        expect(pRig->pEditor->currentNode() == strA && pCtl->current() && pCtl->current()->strNode == strA && !pPage->regionSessionEmpty(),
+               "picking another tool mid-stroke keeps the stroke and goes back to A", pRig->pEditor->currentNode());
+        expect(pFooterU4 && pFooterU4->hintText().contains(QStringLiteral("掩模")), "the footer says why", pFooterU4 ? pFooterU4->hintText() : QString());
+        pPage->undoStroke();   // 20261103 ZJH 收掉那一笔（后面照旧）
+        pump(100);
+    }
     expect(fnSelect(strA), "back on the workbench with A (2)");
     emit pProps->buttonPressed(QStringLiteral("editClutter"));
     fnOnPage(strA, TplTool::Clutter, "editClutter opens the clutter tool");
@@ -2480,13 +2506,99 @@ int scenarioTplEntry() {
     expect(fnSelect(strA), "A selected again");
     pFlow->doubleClickNode(strA);
     pump(300);
-    expect(!pPage->isVisible(), "double-click on trained A stays on the workbench");
+    // 20261103 ZJH U4：模板就地——训过的 A 双击也还在工作台上（没有跳页），模板页就摆在工作区那一格
+    expect(pRig->pWin->setupPage() == 0 && pRig->pWin->templateEmbedded() && pPage->isVisible(), "double-click on trained A stays on the workbench, its template in place",
+           QStringLiteral("page=%1 embedded=%2").arg(pRig->pWin->setupPage()).arg(pRig->pWin->templateEmbedded()));
     // 20261011 ZJH ⑤ 差分比对没训练：双击也转过来（训练集条目）
     expect(fnSelect(strD), "D selected on the workbench");
     pFlow->doubleClickNode(strD);
     pump(300);
     expect(pPage->isVisible() && pCtl->current() && pCtl->current()->strNode == strD && pCtl->current()->eKind == TrainKind::Counter,
            "double-click on untrained variation compare opens its training-set entry");
+    // 20261103 ZJH ⑤b U4（11-02 裁定「模板就地」；用户 11-03「做粗定位模板要跳转模板制作界面，卡尺不用，应该统一」）：
+    // 选中有模板的工具 = 工作区那一格换成模板页（不跳页、没有「模板制作」页签）；「工具面板」换回工作区、「‹ 模板」回来；选了别的工具换回工作区
+    {
+        QPushButton* pBtnTplSeg = topButton(pRig->pWin.get(), QStringLiteral("模板制作"));   // 20261103 ZJH 原来的子页页签
+        expect(!pBtnTplSeg || !pBtnTplSeg->isVisible(), "no template page segment on the top bar");
+        QWidget* pWsW = pRig->pEditor->workspaceWidget();   // 20261103 ZJH 工具工作区
+        expect(fnSelect(strA), "A selected for the in-place check");
+        pump(200);
+        expect(pRig->pWin->setupPage() == 0 && pRig->pWin->templateEmbedded() && pPage->isVisible() && !pWsW->isVisible(),
+               "selecting a template tool puts its template page in the workspace cell", QStringLiteral("page=%1 ws=%2").arg(pRig->pWin->setupPage()).arg(pWsW->isVisible()));
+        expect(pPage->embedded() && !pPage->listShown() && pPage->workspaceButton()->isVisible() && pCtl->preferSetupImage(),
+               "in place: no template list, a tool-panel button, the setup image preferred");
+        if (const QString strShot = qEnvironmentVariable("QUARTZ_SHOT_DIR"); !strShot.isEmpty()) {   // 20261103 ZJH 设了就存一张就地样子的截图（人工看效果用，用例不依赖）
+            pump(300);
+            pRig->pWin->grab().save(strShot + QStringLiteral("/u4-template-in-place.png"));
+        }
+        expect(pCtl->current() && pCtl->current()->strNode == strA, "the template page is on A");
+        // 20261103 ZJH 「工具面板」→ 工作区回来、左上「‹ 模板」；点它回模板
+        pPage->workspaceButton()->click();
+        pump(200);
+        QToolButton* pBack = nullptr;   // 20261103 ZJH 工作区左上的返回
+        for (QToolButton* p : pWsW->findChildren<QToolButton*>()) {
+            if (p->isVisible() && p->text() == QStringLiteral("模板")) pBack = p;
+        }
+        expect(pWsW->isVisible() && !pPage->isVisible() && pRig->pWin->templateShowsWorkspace() && pBack != nullptr,
+               "the tool panel button brings the workspace back with a back-to-template button");
+        if (pBack) pBack->click();
+        pump(200);
+        expect(pPage->isVisible() && !pWsW->isVisible() && !pRig->pWin->templateShowsWorkspace(), "back to the template");
+        // 20261103 ZJH 选了没有模板的工具（图像源）：换回工作区、模板页回整页样子、不再偏好调机图
+        expect(fnSelect(strSrc), "the image source selected");
+        pump(200);
+        expect(!pRig->pWin->templateEmbedded() && !pPage->isVisible() && pWsW->isVisible() && !pPage->embedded() && !pCtl->preferSetupImage(),
+               "a tool without a template shows the workspace again");
+        // 20261103 ZJH 两份模板的 C：页顶下拉列两份、选第 1 份就做它
+        expect(fnSelect(strC), "C selected for the in-place check");
+        pump(200);
+        expect(pRig->pWin->templateEmbedded() && pPage->entryCombo()->isVisible() && pPage->entryCombo()->count() == 2,
+               "a two-template tool shows a picker with both", QString::number(pPage->entryCombo()->count()));
+        pPage->entryCombo()->setCurrentIndex(0);
+        pump(200);
+        expect(pCtl->current() && pCtl->current()->strNode == strC && pCtl->current()->nTemplate == 0, "picking the first one works on it",
+               pCtl->current() ? QString::number(pCtl->current()->nTemplate) : QString());
+        // 20261103 ZJH 从一个模板工具直接换到另一个：还在就地，换成它的模板
+        expect(fnSelect(strA), "A again");
+        pump(200);
+        expect(pRig->pWin->templateEmbedded() && pPage->isVisible() && pCtl->current() && pCtl->current()->strNode == strA && !pPage->entryCombo()->isVisible(),
+               "switching between template tools stays in place and follows the selection");
+        // 20261103 ZJH 评审 4：工具面板态 → 生产态 → 回调机：回来又是模板（不停在工具面板）
+        pPage->workspaceButton()->click();
+        pump(200);
+        expect(pRig->pWin->templateShowsWorkspace() && pWsW->isVisible(), "tool panel shown before going to production");
+        AppMode::instance().setMode(AppMode::Mode::Run);
+        pump(200);
+        expect(!pRig->pWin->templateEmbedded() && !pPage->isVisible(), "production: the template is not in place");
+        pRig->enterSetup();
+        pump(300);
+        expect(pRig->pWin->templateEmbedded() && !pRig->pWin->templateShowsWorkspace() && pPage->isVisible() && !pWsW->isVisible(),
+               "back in setup: the template is in place again (not the tool panel)");
+        // 20261103 ZJH 评审 1：另一个检测工位有同名的形状匹配——换工位时编辑区重建画布静默选回同名工具（不发选中变了），模板页要跟到新工位那一条
+        {
+            qv::StationDef st2 = qv::Solution::makeInspectionStation(QStringLiteral("检测2"), pRig->sol.station(kPlain)->lstCameras);   // 20261103 ZJH 同相机（触发一致）
+            qv::FlowNode shape2;   // 20261103 ZJH 与 A 同名的形状匹配
+            shape2.strName = strA;
+            shape2.strType = QStringLiteral("ShapeMatch");
+            st2.flow.nodes << shape2;
+            if (!st2.flow.nodes.isEmpty()) st2.flow.edges << qv::FlowEdge{st2.flow.nodes.first().strName, strA};   // 20261103 ZJH 接在图像源后面
+            QString strAddWhy;
+            expect(pRig->sol.addStation(st2, -1, &strAddWhy), "a second inspection station with a same-named shape match", strAddWhy);
+            pRig->pWin->reloadStations(QString(), kPlain);   // 20261103 ZJH 左栏重铺，留在检测1
+            pump(300);
+            expect(fnSelect(strA), "A on 检测1 again");
+            pump(200);
+            expect(pRig->pWin->templateEmbedded() && pCtl->current() && pCtl->current()->strStation == kPlain, "in place on 检测1");
+            pRig->selectStation(QStringLiteral("检测2"));   // 20261103 ZJH 左栏点检测2（同用户点工位）
+            pump(400);
+            expect(pRig->pEditor->currentStation() == QStringLiteral("检测2") && pRig->pEditor->currentNode() == strA, "the editor reselects the same-named tool on 检测2",
+                   pRig->pEditor->currentStation() + QStringLiteral(" / ") + pRig->pEditor->currentNode());
+            expect(pRig->pWin->templateEmbedded() && pCtl->current() && pCtl->current()->strStation == QStringLiteral("检测2") && pCtl->current()->strNode == strA,
+                   "the template follows to 检测2's tool, not the old station's", pCtl->current() ? pCtl->current()->strStation : QString());
+            pRig->selectStation(kPlain);   // 20261103 ZJH 回检测1（后面的步骤在它上面）
+            pump(400);
+        }
+    }
     // 20261011 ZJH ⑥ Q2c 评审 F22：多模板「删除模板」要点两下（第一下只提示，3 秒内再点才删）
     {
         expect(fnSelect(strC), "C selected again");
@@ -2533,9 +2645,10 @@ int scenarioTplEntry() {
     pump(200);
     emit pRail->nodeActivated(kPlain, strA);
     pump(500);
-    expect(AppMode::instance().mode() == AppMode::Mode::Setup && pRig->pWin->setupPage() == 1 && pCtl->current() && pCtl->current()->strNode == strA && spyOldWindow.count() == 0,
-           "run-mode template setup on a trained node enters setup and focuses the template page",
-           QStringLiteral("page=%1 spy=%2").arg(pRig->pWin->setupPage()).arg(spyOldWindow.count()));
+    // 20261103 ZJH U4：进调机后就地做（工作台，模板页摆在工作区那一格），不再跳模板制作页
+    expect(AppMode::instance().mode() == AppMode::Mode::Setup && pRig->pWin->setupPage() == 0 && pRig->pWin->templateEmbedded() && pCtl->current() && pCtl->current()->strNode == strA && spyOldWindow.count() == 0,
+           "run-mode template setup on a trained node enters setup and shows its template in place",
+           QStringLiteral("page=%1 embedded=%2 spy=%3").arg(pRig->pWin->setupPage()).arg(pRig->pWin->templateEmbedded()).arg(spyOldWindow.count()));
     // ⑩ 生产态左栏双击图像源（模板页列不出）：进调机、回工作台在编辑区选中它
     AppMode::instance().setMode(AppMode::Mode::Run);
     pump(200);
@@ -2990,10 +3103,12 @@ int scenarioWizard() {
            "P2-f1: template page focuses the calibration source's Mark",
            QStringLiteral("page=%1 station=%2 node=%3").arg(pRig->pWin->setupPage()).arg(pE3 ? pE3->strStation : QString(), pE3 ? pE3->strNode : QString()));
     *pMarksTrained = true;   // 20261023 ZJH 当它在模板页训好了
-    pBtnWork->click();       // 20261023 ZJH 回工作台
-    pump(400);
-    pEntry->click();         // 20261023 ZJH 入口接着做（回到第 3 步）
+    // 20261103 ZJH U4：向导里去做模板是整页（工作台上就地不了位置工位的 Mark），页顶有「返回向导」；点它回到第 3 步（不用回工作台再点入口）
+    expect(pTpl->backButton() && pTpl->backButton()->isVisible() && pTpl->backButton()->text() == QStringLiteral("返回向导") && !pTpl->embedded(),
+           "the full template page from the wizard offers back to the wizard", pTpl->backButton() ? pTpl->backButton()->text() : QString());
+    if (pTpl->backButton()) pTpl->backButton()->click();
     pump(500);               // 20261023 ZJH 轮询刷一次门
+    expect(pRig->pWin->setupPage() == 2 && !pTpl->backButton()->isVisible(), "back to the wizard, the back button gone", QString::number(pRig->pWin->setupPage()));
     expect(pWiz->step() == 3 && pWiz->calibMarkPositions().isEmpty(), "P2-f1: back on step 3 the train row is gone once trained", QString::number(pWiz->step()));
     expect(pWiz->calibStartEnabled(), "calibrate enabled once the line runs", pWiz->calibStartTip());
     expect(pWiz->pressCalibStart(), "press calibrate");
@@ -9631,7 +9746,11 @@ int scenarioFitScreen() {
         if (!p || p->text().isEmpty()) return false;                   // 20261102 ZJH 只剩图标
         return p->text() == strName || (p->text().endsWith(QChar(0x2026)) && strName.startsWith(p->text().chopped(1)));   // 20261102 ZJH 全名或缩短
     };
-    for (const char* szName : {"工作台", "模板制作", "设备", "标定", "界面"}) {   // 20261102 ZJH 五个页面入口（决定 U2 删 BV：「对位」入口随之删除）
+    {   // 20261103 ZJH U4：「模板制作」页签不再露面（模板在工作台上就地做）
+        QPushButton* pTplSeg = fnPageBtn(QStringLiteral("模板制作"));
+        expect(!pTplSeg || !pTplSeg->isVisible(), "no template page segment on the setup top bar");
+    }
+    for (const char* szName : {"工作台", "设备", "标定", "界面"}) {   // 20261102 ZJH 页面入口（决定 U2 删 BV：「对位」入口随之删除；20261103 ZJH U4：「模板制作」页签取消）
         const QString strName = QString::fromUtf8(szName);   // 20261102 ZJH 入口名
         QPushButton* p = fnPageBtn(strName);                 // 20261102 ZJH 这颗
         expect(p && p->isVisible() && fnKeepsText(p, strName) && p->accessibleName() == strName && !p->toolTip().isEmpty(),
@@ -9692,7 +9811,7 @@ int scenarioFitScreen() {
         expect(nMinOpen <= nW, nW == 1280 ? "with a solution open the setup top bar fits 1280" : "with a solution open the setup top bar fits 1366", QString::number(nMinOpen));
         expect(pWin->width() == nW, "the window keeps the given width with a solution open", QStringLiteral("%1 -> %2").arg(nW).arg(pWin->width()));
         fnExitInside(nW == 1280 ? "exit fully visible at 1280 with a solution open" : "exit fully visible at 1366 with a solution open");
-        for (const char* szName : {"工作台", "模板制作", "设备", "标定", "界面"}) {   // 20261102 ZJH 五个页面入口（决定 U2 删 BV：「对位」入口随之删除）
+        for (const char* szName : {"工作台", "设备", "标定", "界面"}) {   // 20261102 ZJH 页面入口（决定 U2 删 BV：「对位」入口随之删除；20261103 ZJH U4：「模板制作」页签取消）
             const QString strName = QString::fromUtf8(szName);   // 20261102 ZJH 入口名
             QPushButton* p = fnPageBtn(strName);                 // 20261102 ZJH 这颗
             expect(p && fnKeepsText(p, strName), "with a solution open a page entry keeps its text", QStringLiteral("%1 at %2 -> %3").arg(strName).arg(nW).arg(p ? p->text() : QString()));

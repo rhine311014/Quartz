@@ -1056,7 +1056,7 @@ void TopBar::syncSetupPageButtons() {
     if (bPages) {
         m_pBtnNodeSetup->setVisible(false);  // 20261031 ZJH 藏「模板设置」
         m_pBtnPageWork->setVisible(true);    // 20261031 ZJH 露「工作台」
-        m_pBtnPageTpl->setVisible(true);     // 20261031 ZJH 露「模板制作」
+        m_pBtnPageTpl->setVisible(false);    // 20261103 ZJH U4（11-02 裁定）：模板在工作台上就地做，不再有「模板制作」页签（页本身留给向导等整页做）
     } else {  // 20261031 ZJH 生产态或没接模板制作页
         m_pBtnPageWork->setVisible(false);   // 20261031 ZJH 藏「工作台」
         m_pBtnPageTpl->setVisible(false);    // 20261031 ZJH 藏「模板制作」

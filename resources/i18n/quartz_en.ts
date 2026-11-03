@@ -16085,6 +16085,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Pulse width: anything above the shortest width the cameras recognise (default 5 ms). Two shots on the same line are at least "pulse width + 1 ms" apart, so make it small for fast cameras</translation>
         </message>
         <message>
+            <source>产品 Mark 都还没训练——这一步真要做的是它：点一个位置去做它的模板（做完点「返回向导」），框选、训练、回测通过就生效。标定点的 Mark 在第 3 步，标定不靠这里的 Mark。</source>
+            <translation>No product Mark is trained yet, and that is the real work of this step: click a position to make its template (click "Back to wizard" when done); box it, train, and it takes effect once the back test passes. Calibration-point Marks are on step 3; calibration does not rely on the Marks here.</translation>
+        </message>
+        <message>
             <source>记抓取位</source>
             <translation>Record grip</translation>
         </message>
@@ -16151,10 +16155,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>训练「%1」的 Mark</source>
             <translation>Train the Mark of "%1"</translation>
-        </message>
-        <message>
-            <source>到模板制作页框住「%1」（%2）的 Mark 训练；训好回来「全部开始」就放开</source>
-            <translation>Open the template page, box the Mark of "%1" (%2) and train it; once it is trained, "Start all" is enabled</translation>
         </message>
         <message>
             <source>一键调优在跑：跑完再试跑</source>
@@ -16485,10 +16485,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Product Mark</translation>
         </message>
         <message>
-            <source>产品 Mark 都还没训练——这一步真要做的是它：点一个位置跳到模板制作页，框选、训练、回测通过就生效。标定点的 Mark 在第 3 步，标定不靠这里的 Mark。</source>
-            <translation>The product Marks are not trained yet - that is the real job of this step: click a position to jump to the template page, draw, train, and it goes live once the backtest passes. Calibration point Marks are on step 3; calibration does not rely on the Marks here.</translation>
-        </message>
-        <message>
             <source>下一步：试跑</source>
             <translation>Next: trial run</translation>
         </message>
@@ -16751,6 +16747,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>一次走完全部相机（固定相机：标定点或对象位置；随动 / 眼在手上：世界里固定的 Mark）</source>
             <translation>Walk all cameras in one go (fixed camera: calibration point or object position; follow / eye-in-hand: a world-fixed Mark)</translation>
+        </message>
+        <message>
+            <source>去框住「%1」（%2）的 Mark 训练（做完点「返回向导」）；训好回来「全部开始」就放开</source>
+            <translation>Go box and train the Mark of "%1" (%2) (click "Back to wizard" when done); once trained, "Start all" is enabled when you come back</translation>
         </message>
         <message>
             <source>试跑中：还剩 %1 次</source>
@@ -20663,10 +20663,6 @@ Rename anyway?</translation>
             <translation>"%1" follows the upstream locate: running one trial frame to get its position, then the box draw starts; </translation>
         </message>
         <message>
-            <source>「%1」：参数在右侧；重训、改模型框 / 掩模在顶栏「模板制作」页（右侧点「训练」直接过去）</source>
-            <translation>"%1": parameters on the right; retrain or change the model box / mask on the "Templates" page in the top bar (click "Train" on the right to go there)</translation>
-        </message>
-        <message>
             <source>「%1」：参数在右侧；要框区域点图像上方的「ROI」</source>
             <translation>"%1": parameters are on the right; to draw a region click "ROI" above the image</translation>
         </message>
@@ -21203,6 +21199,14 @@ Rename anyway?</translation>
             <translation>The previous run is still going: this one runs as soon as it is done</translation>
         </message>
         <message>
+            <source>能取样的：卡尺、找圆、拟合直线、斑点、一维码、二维码、OCR、颜色识别（匹配在它的模板里取样）——先选中一个</source>
+            <translation>Tools that can be sampled: caliper, find circle, fit line, blob, barcode, 2D code, OCR, color recognition (matching is sampled in its template); select one first</translation>
+        </message>
+        <message>
+            <source>匹配的模型框在它的模板里取样：选中它，工作区换成模板，框模型时点「取样」</source>
+            <translation>A match's model box is sampled in its template: select it, the workspace switches to the template, and click "Sample" while boxing the model</translation>
+        </message>
+        <message>
             <source>自动找边不用调阈值（按信噪比自动找边）：要量哪条边，在波形上单击那个峰锁定；嫌找到的太多 / 太少，改「信噪比门槛」</source>
             <translation>Auto edge finding needs no threshold tuning (edges are picked by signal-to-noise): to measure a particular edge, click its peak on the waveform to lock it; if it finds too many or too few, change "Signal gate"</translation>
         </message>
@@ -21373,6 +21377,10 @@ Rename anyway?</translation>
         <message>
             <source>「%1」期间撤销记录变了（换型、清栈或别处记了一步），这一次没进撤销记录</source>
             <translation>The undo history changed during "%1" (recipe change, history cleared or a step recorded elsewhere): this one was not recorded</translation>
+        </message>
+        <message>
+            <source>「%1」的模板就在工作区里改：框、掩模、训练、版本都在那里；连线与结果点「工具面板」</source>
+            <translation>The template of "%1" is edited right in the workspace: box, mask, training and versions are all there; for connections and results click "Tool panel"</translation>
         </message>
         <message>
             <source>正在从生产里挑图：挑完再撤销 / 重做</source>
@@ -22101,14 +22109,6 @@ Turn it on?</translation>
         <message>
             <source>一张都没取到（%1 张：%2）</source>
             <translation>Nothing taken (%1: %2)</translation>
-        </message>
-        <message>
-            <source>能取样的：卡尺、找圆、拟合直线、斑点、一维码、二维码、OCR、颜色识别（匹配在「模板制作」页）——先选中一个</source>
-            <translation>Tools that support sampling: caliper, find circle, fit line, blob, bar code, data code, OCR, color recognition (matching on the Template page) — select one first</translation>
-        </message>
-        <message>
-            <source>匹配的模型框在「模板制作」页取样：右侧点「训练」过去，框模型时点「取样」</source>
-            <translation>Matching model boxes are sampled on the Template page: click Train on the right to go there, then Sample while boxing the model</translation>
         </message>
         <message>
             <source>把鼠标停在一块颜色上看取样（浅蓝），单击教成「%1」（同名替换）；按住 Ctrl 单击把这块也并进「%1」；Esc 或再点「取样」退出</source>
@@ -27983,6 +27983,22 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Assembly trunk steps have no more settings: click the card on the stage board to edit its parameters</translation>
         </message>
         <message>
+            <source>返回向导</source>
+            <translation>Back to wizard</translation>
+        </message>
+        <message>
+            <source>返回工作台</source>
+            <translation>Back to workbench</translation>
+        </message>
+        <message>
+            <source>模板上正在画掩模 / 负区域：先点「完成」或「取消」再换工具</source>
+            <translation>A mask / clutter region is being drawn on the template: click "Finish" or "Cancel" before switching tools</translation>
+        </message>
+        <message>
+            <source>模板</source>
+            <translation>Template</translation>
+        </message>
+        <message>
             <source>改「%1」</source>
             <translation>Change “%1”</translation>
         </message>
@@ -28067,10 +28083,6 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>File replay (camera not opened)</translation>
         </message>
         <message>
-            <source>没有启动：先在「模板制作」里训练这些工具（%1）</source>
-            <translation>Not started: train these tools in "Templates" first (%1)</translation>
-        </message>
-        <message>
             <source>%1 等 %2 个</source>
             <translation>%1 … (%2 in total)</translation>
         </message>
@@ -28111,6 +28123,10 @@ Starting now will judge every part NG. Start anyway?</translation>
         <message>
             <source>退出预览失败：%1</source>
             <translation>Failed to exit preview: %1</translation>
+        </message>
+        <message>
+            <source>没有启动：先在工作台上选中这些工具、在图上训练（%1）</source>
+            <translation>Not started: first select these tools on the workbench and train them on the image (%1)</translation>
         </message>
         <message>
             <source>进不了预览：%1</source>
@@ -30176,6 +30192,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Retrain with the current frame: backtests automatically on recent production images and goes live only if it passes (from the next part on); otherwise the online version stays and the reason is shown</translation>
         </message>
         <message>
+            <source>模板 · %1</source>
+            <translation>Template · %1</translation>
+        </message>
+        <message>
+            <source>模板</source>
+            <translation>Template</translation>
+        </message>
+        <message>
             <source>这一条现在不能取样：选一条匹配模板、工具选「模型框」，有图且不在训练</source>
             <translation>This entry cannot be sampled now: select a matching template, choose the Model box tool, with an image and no training running</translation>
         </message>
@@ -30202,6 +30226,18 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>—</source>
             <translation>—</translation>
+        </message>
+        <message>
+            <source>这个工具挂了几份模板：选一份来做</source>
+            <translation>This tool has several templates: pick one to work on</translation>
+        </message>
+        <message>
+            <source>工具面板</source>
+            <translation>Tool panel</translation>
+        </message>
+        <message>
+            <source>换到这个工具的工作区：输入图、连线、结果、触发都在那里（左上「‹ 模板」回来）</source>
+            <translation>Switch to this tool's workspace: input image, connections, results and triggers are there ("‹ Template" at the top left brings you back)</translation>
         </message>
         <message>
             <source>用当前这张图训练：自动拿最近的生产图回测、留一个版本；比之前差也照样换上并标红（训练图上都找不到才不换），后悔用「撤回」或 Ctrl+Z</source>
@@ -30475,10 +30511,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Change %2 in the draft of template "%1"</translation>
         </message>
         <message>
-            <source>改动进了草稿：换回「训练图」才会马上重训（或点「训练」用眼前这张图训）</source>
-            <translation>The change went into the draft: switch back to "Training image" to retrain right away (or click "Train" to train on the image shown)</translation>
-        </message>
-        <message>
             <source>放弃模板「%1」的改动</source>
             <translation>Discard the changes to template "%1"</translation>
         </message>
@@ -30621,6 +30653,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>读不出这张图：%1</source>
             <translation>Cannot read this image: %1</translation>
+        </message>
+        <message>
+            <source>改动进了草稿：换回「训练图」或工位的调机图才会马上重训（或点「训练」用眼前这张图训）</source>
+            <translation>The change went into the draft: switch back to the "Training image" or the station's setup image to retrain right away (or click "Train" to train on this image)</translation>
         </message>
         <message>
             <source>没有生效：%1</source>

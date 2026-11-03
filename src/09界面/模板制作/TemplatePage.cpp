@@ -69,6 +69,7 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
     // 20261031 ZJH 控制器说有变化：中栏当场跟上，清单与右栏推到下一轮
     connect(m_pCtl, &TemplatePageController::changed, this, [this] {
         syncCenter();        // 20261011 ZJH 按钮与状态行：只改属性、不删控件，当场跟上
+        syncEmbedRow();      // 20261103 ZJH U4：页顶那一行（选中换了、增删了模板）
         scheduleRefresh();   // 20261011 ZJH Q2c 评审 F2：清单与右栏推到下一轮——这个信号可能正是右栏某个编辑器发的
     });
     // 20261011 ZJH Q2c 评审 F1：换了方案——收掉图上编辑（掩模会话、手柄），旧图随后由 imageReady 清掉
@@ -127,6 +128,7 @@ void TemplatePage::buildUi() {
 
     // ---- 20261102 ZJH 左栏：清单 + 增删模板（U2 删 BV：品种下拉去掉）----
     auto* pLeft = new QWidget(this);
+    m_pLeft = pLeft;              // 20261103 ZJH U4：记下（就地做时藏）
     pLeft->setMinimumWidth(200);  // 20261031 ZJH 左栏最窄
     pLeft->setMaximumWidth(300);  // 20261031 ZJH 左栏最宽（不抢中栏的图）
     auto* pLeftLay = new QVBoxLayout(pLeft);  // 20261031 ZJH 左栏竖排
@@ -142,6 +144,7 @@ void TemplatePage::buildUi() {
     m_pTree->setColumnWidth(1, 76);  // 20261031 ZJH 状态列宽
     pLeftLay->addWidget(m_pTree, 1);  // 20261031 ZJH 清单吃左栏剩下的高
     auto* pTplRow = new QHBoxLayout();  // 20261031 ZJH 增删模板一行
+    m_pTplRowLay = pTplRow;             // 20261103 ZJH U4：记下（就地做时按钮挪走再挪回）
     m_pBtnAdd = new QPushButton(tr("新增模板"), pLeft);  // 20261031 ZJH 「新增模板」
     m_pBtnAdd->setToolTip(tr("形状匹配再挂一份模板：先停用、训练通过时启用，产线不受影响"));  // 20261031 ZJH 悬停说新增的这份怎么生效
     m_pBtnRemove = new QPushButton(tr("删除模板"), pLeft);           // 20261031 ZJH 「删除模板」
@@ -156,6 +159,42 @@ void TemplatePage::buildUi() {
     auto* pCenter = new QWidget(this);
     auto* pCenterLay = new QVBoxLayout(pCenter);  // 20261031 ZJH 中栏竖排
     pCenterLay->setContentsMargins(0, 0, 0, 0);   // 20261031 ZJH 中栏不留边距
+    // 20261103 ZJH U4 就地做：页顶一行「模板 · 工具」[几份模板下拉] [新增模板][删除模板] [工具面板]；整页做时露返回按钮
+    m_pEmbedRow = new QWidget(pCenter);
+    m_pEmbedRowLay = new QHBoxLayout(m_pEmbedRow);
+    m_pEmbedRowLay->setContentsMargins(0, 0, 0, 0);   // 20261103 ZJH 不留边距（贴着工具条）
+    m_pBtnBack = new QPushButton(m_pEmbedRow);         // 20261103 ZJH 返回（字由宿主给）
+    m_pBtnBack->setIcon(themedIcon(QString::fromLatin1(icons::kChevronLeft)));   // 20261103 ZJH ‹ 图标 + 字（同工作区的返回按钮）
+    m_pEmbedTitle = new ElidedChip(m_pEmbedRow);       // 20261103 ZJH 「模板 · 工具名」
+    QFont fontEmbed = m_pEmbedTitle->font();           // 20261103 ZJH 在现有字体上改
+    fontEmbed.setBold(true);                           // 20261103 ZJH 粗体：一眼看出在做哪个工具的模板
+    m_pEmbedTitle->setFont(fontEmbed);                 // 20261103 ZJH 设回才生效
+    m_pEntryCombo = new QComboBox(m_pEmbedRow);        // 20261103 ZJH 几份模板的下拉
+    m_pEntryCombo->setToolTip(tr("这个工具挂了几份模板：选一份来做"));
+    m_pBtnWorkspace = new QPushButton(tr("工具面板"), m_pEmbedRow);   // 20261103 ZJH 换回这个工具的工作区
+    m_pBtnWorkspace->setToolTip(tr("换到这个工具的工作区：输入图、连线、结果、触发都在那里（左上「‹ 模板」回来）"));
+    m_pEmbedRowLay->addWidget(m_pBtnBack, 0);          // 20261103 ZJH 返回在最左
+    m_pEmbedRowLay->addWidget(m_pEmbedTitle, 1);       // 20261103 ZJH 标题吃剩下的宽
+    m_pEmbedRowLay->addWidget(m_pEntryCombo, 0);       // 20261103 ZJH 下拉
+    m_pEmbedRowLay->addWidget(m_pBtnWorkspace, 0);     // 20261103 ZJH 「工具面板」在最右（增删模板就地做时插到它前面）
+    pCenterLay->addWidget(m_pEmbedRow);                // 20261103 ZJH 摆在中栏最上
+    m_pEmbedRow->hide();       // 20261103 ZJH 缺省藏起（整页、没有返回）
+    m_pBtnBack->hide();        // 20261103 ZJH 宿主给了字才露
+    m_pEntryCombo->hide();     // 20261103 ZJH 两份以上才露
+    m_pBtnWorkspace->hide();   // 20261103 ZJH 就地做才露
+    connect(m_pBtnWorkspace, &QPushButton::clicked, this, &TemplatePage::workspaceRequested);   // 20261103 ZJH 直接转发给宿主
+    connect(m_pBtnBack, &QPushButton::clicked, this, &TemplatePage::backRequested);             // 20261103 ZJH 直接转发给宿主
+    // 20261103 ZJH 换了一份模板：收起图上编辑，选中那一份，按工具重挂（同左栏清单换选中）
+    connect(m_pEntryCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int nIndex) {
+        if (m_bSyncing || !m_pCtl || nIndex < 0) return;   // 20261103 ZJH 程序化改 / 没有控制器 / 清空：不理
+        const QString strKey = m_pEntryCombo->itemData(nIndex).toString();   // 20261103 ZJH 那一份的键
+        if (strKey.isEmpty() || (m_pCtl->current() && m_pCtl->current()->key() == strKey)) return;   // 20261103 ZJH 已经是它
+        endTouch();           // 20261103 ZJH 取样收掉
+        endRoiUi();           // 20261103 ZJH 收起模型框手柄
+        endRegionSession();   // 20261103 ZJH 收掉区域会话（不提交）
+        m_pCtl->select(strKey);   // 20261103 ZJH 选中那一份
+        applyTool();              // 20261103 ZJH 按当前工具挂编辑
+    });
     // 20261011 ZJH Q3-T6 现场改模板：页顶一行「现场改模板 · 工位」+「收起」（只在生产精简态露）
     auto* pProdRow = new QHBoxLayout();
     m_pProdTitle = new ElidedChip(pCenter);       // 20261031 ZJH 精简态标题
@@ -1303,6 +1342,10 @@ void TemplatePage::onRegionFinish() {
 
 void TemplatePage::setProductionMode(bool bOn, const QString& strStation) {
     if (!m_pCtl) return;   // 20261031 ZJH 没有控制器：什么都不做
+    if (bOn) {   // 20261103 ZJH U4：现场改模板是自己那一套样子——就地 / 返回先撤掉
+        setEmbedded(false);
+        setBackButton(QString());
+    }
     endRoiUi();            // 20261011 ZJH 图上编辑收起（换了清单 / 来源）
     endRegionSession();    // 20261031 ZJH 掩模 / 负区域会话也收掉（不提交）
     m_bProduction = bOn;   // 20261031 ZJH 记下进出精简态
@@ -1332,6 +1375,66 @@ void TemplatePage::setProductionMode(bool bOn, const QString& strStation) {
     showImage();            // 20261031 ZJH 图与叠加按新的选中重画
     syncCenter();           // 20261031 ZJH 按钮与状态行跟上
     scheduleRefresh();      // 20261031 ZJH 清单与右栏推到下一轮重建
+}
+
+// ---------------------------------------------------------------- 20261103 ZJH U4 工作台上就地做
+
+void TemplatePage::setEmbedded(bool bOn) {
+    if (m_bEmbedded == bOn) {   // 20261103 ZJH 没变：只把页顶那一行对齐
+        syncEmbedRow();
+        return;
+    }
+    m_bEmbedded = bOn;          // 20261103 ZJH 记下
+    m_pLeft->setVisible(!bOn);  // 20261103 ZJH 左栏清单：就地做时藏（工具流程就在左边，选哪个工具就做哪个的模板）
+    if (bOn) {   // 20261103 ZJH 增删模板挪到页顶「工具面板」前面（左栏藏了它们得有地方）
+        const int nAt = m_pEmbedRowLay->indexOf(m_pBtnWorkspace);   // 20261103 ZJH 插在它前面
+        m_pEmbedRowLay->insertWidget(nAt, m_pBtnRemove);
+        m_pEmbedRowLay->insertWidget(nAt, m_pBtnAdd);
+    } else {     // 20261103 ZJH 挪回左栏那一行
+        m_pTplRowLay->addWidget(m_pBtnAdd);
+        m_pTplRowLay->addWidget(m_pBtnRemove);
+    }
+    m_pBtnWorkspace->setVisible(bOn);              // 20261103 ZJH 「工具面板」只在就地做时露
+    if (m_pCtl) m_pCtl->setPreferSetupImage(bOn);  // 20261103 ZJH 就地做先看工位的调机图（同卡尺那些工具看的那一张）
+    m_strEmbedSig.clear();                         // 20261103 ZJH 页顶下拉重灌
+    syncEmbedRow();
+}
+
+void TemplatePage::setBackButton(const QString& strText) {
+    m_pBtnBack->setText(strText);              // 20261103 ZJH 字由宿主给（「返回向导」「返回工作台」）
+    m_pBtnBack->setVisible(!strText.isEmpty());   // 20261103 ZJH 空 = 不露
+    syncEmbedRow();                            // 20261103 ZJH 那一行露不露跟上
+}
+
+bool TemplatePage::listShown() const { return m_pLeft && !m_pLeft->isHidden(); }   // 20261103 ZJH 用例读：显式藏没藏
+
+void TemplatePage::syncEmbedRow() {
+    if (!m_pEmbedRow) return;   // 20261103 ZJH 构造期还没建好
+    const bool bBack = !m_pBtnBack->text().isEmpty();       // 20261103 ZJH 宿主给了返回
+    m_pEmbedRow->setVisible(m_bEmbedded || bBack);          // 20261103 ZJH 就地做或有返回才露这一行
+    const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261103 ZJH 选中的条目
+    m_pEmbedTitle->setChipText(pE ? tr("模板 · %1").arg(pE->strNode) : tr("模板"));   // 20261103 ZJH 做的是哪个工具的模板
+    QStringList lstKeys, lstLabels;   // 20261103 ZJH 这个工具的几份模板
+    if (pE && m_pCtl) {
+        for (const TemplateEntry& e : m_pCtl->entries().vecEntries) {   // 20261103 ZJH 同工位同节点的都算
+            if (e.strStation != pE->strStation || e.strNode != pE->strNode) continue;
+            lstKeys << e.key();
+            lstLabels << (e.strTemplate.isEmpty() ? e.strLabel : e.strTemplate);
+        }
+    }
+    const bool bMulti = m_bEmbedded && lstKeys.size() >= 2;   // 20261103 ZJH 两份以上才要选
+    const QString strSig = lstKeys.join(QLatin1Char('|')) + QLatin1Char('#') + lstLabels.join(QLatin1Char('|'));   // 20261103 ZJH 名单签名
+    if (strSig != m_strEmbedSig) {   // 20261103 ZJH 名单变了才重灌（正点着的下拉不被清掉）
+        m_strEmbedSig = strSig;
+        const QSignalBlocker blk(m_pEntryCombo);   // 20261103 ZJH 程序化灌不回发
+        m_pEntryCombo->clear();
+        for (int i = 0; i < lstKeys.size(); ++i) m_pEntryCombo->addItem(lstLabels.at(i), lstKeys.at(i));
+    }
+    if (pE) {   // 20261103 ZJH 下拉指着选中的那一份
+        const QSignalBlocker blk(m_pEntryCombo);
+        m_pEntryCombo->setCurrentIndex(static_cast<int>(lstKeys.indexOf(pE->key())));
+    }
+    m_pEntryCombo->setVisible(bMulti);
 }
 
 // 20261031 ZJH 用例读：这颗工具按钮有没有被显式藏起

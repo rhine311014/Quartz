@@ -190,6 +190,11 @@ public:
     // 20261011 ZJH Q3-T6 现场改模板：图像只用当前帧（选中时也看当前帧、换来源不理）；关掉回到缺省（有训练图看训练图）
     void setCurrentFrameOnly(bool bOn);
     bool currentFrameOnly() const { return m_bCurrentFrameOnly; }             // 20261031 ZJH 图像是否只用当前帧
+    // 20261103 ZJH U4（11-02 裁定「模板就地、用调机图」）：选中一条时先看工位钉住的调机图（模板 = 在固定的一张图上做），
+    // 没有调机图再看训练图；工作台上就地做模板时页面打开它。只记开关，下一次 select 生效
+    void setPreferSetupImage(bool bOn);
+    bool preferSetupImage() const { return m_bPreferSetup; }                  // 20261103 ZJH 选中时是否先看调机图
+    bool imageIsPinnedSetup() const { return m_bCurrentPinned; }             // 20261103 ZJH 眼前这张是不是工位定下来的调机图（能在它上面改了就重训；用例读）
     QStringList draftModelKeys() const;              // 20261011 ZJH Q2c 评审 F23：右栏能进草稿的建模键（灰度匹配的角度窗）
     QStringList modelSummaryKeys() const;            // 20261011 ZJH Q2c 评审 F23：右栏「建模参数」列哪些键（文件、框、原点这类另有地方说的不列）
     // 20261026 ZJH P2-t1：线上这份模型的训练摘要（<stem>.model.json；没训练过 / 不是形状匹配交回空对象；按文件戳缓存）
@@ -343,6 +348,9 @@ private:
     EvalOutcome                          m_lastEval;      // 线上版本在当前图上的结果
     bool                                 m_bGateWorse = true;  // 20261026 ZJH P2-t3：变差不生效（缺省 = 门；页面调机态关掉）
     bool                                 m_bLiveRetrain = false;   // 20261026 ZJH P2-t4：改了马上重训（页面调机态开）
+    bool                                 m_bPreferSetup = false;   // 20261103 ZJH U4：选中时先看调机图
+    bool                                 m_bCurrentPinned = false; // 20261103 ZJH U4：眼前是工位钉住的调机图（改了就生效能在它上面重训）
+    bool liveRetrainImageOk() const;   // 20261103 ZJH 眼前这张能不能拿来自动重训：训练图，或工位钉住的调机图
     bool                                 m_bTrainFromLive = false;  // 20261026 ZJH P2-t4 评审 I6：这次 train() 是防抖到点发的
     int                                  m_nRecentCount = 0;       // 20261026 ZJH P2-t3 评审 I5：最近生产图张数（选条目 / 重列时问一次，告警用；不在每次重建右栏时开库）
     QTimer                               m_retrainTimer;           // 20261026 ZJH P2-t4：防抖（单发）

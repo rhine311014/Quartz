@@ -2,6 +2,12 @@
 
 ## [2026-11-03]
 
+### 18:20 - 模板就地做，取消模板制作页签
+- **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`、`TopBar.cpp`、`src/09界面/模板制作/TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`SetupImage.h`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/装配/AsmWizardPage.cpp`、`src/tests/TestAsmUi.cpp`、`TestToolFlowUi.cpp`、`TestTemplatePageController.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-03「做粗定位模板要跳转模板制作界面，卡尺不用，应该统一」（= 11-02 裁定 U4）。工作台（检测工位两栏）上选中有模板的工具 → 工作区那一格换成模板页（就地：藏左栏清单，页顶「模板 · 工具」、几份模板的下拉、增删模板、「工具面板」），不跳页；「工具面板」换回这个工具的工作区（输入图、连线、结果、触发），左上「‹ 模板」回来；选了别的工具 / 离开工作台 / 生产态换回工作区。训练统一入口（右栏训练 / 掩模 / 负区域、卡片双击、模板设置、调机态「改模板」）都先走就地；向导里去训练 Mark、编辑区选不中的位置工位 Mark 整页做，页顶「返回向导 / 返回工作台」。顶栏「模板制作」页签不再露。就地时模板页先看工位钉住的调机图（没有退回训练图），在定下来的调机图（配方里记下的 / 图像源的图）上改建模参数马上重训；自动取的最近一张相机帧只进草稿（评审 S1 照守）。评审（Opus）8 条：换工位同名工具静默选回时模板页停在旧工位（改用编辑区的工位、检测→检测换工位补对齐）、自动帧重训、画掩模中途换工具丢笔（不换、退回、底栏说）、用例 if 包断言、偏好调机图多取一轮图、整页没有返回、命名与注释，按条修；全量模板清单入口不再有（取舍，汇报里说）
+- **关联功能**: 模板 / 调机工作台
+
 ### 17:04 - 自动档卡尺的调优与追加照抄
 - **修改文件**: `src/09界面/编辑器/FlowEditController.cpp`、`PreviewStrip.h/.cpp`、`src/01视觉内核/取样/TouchSample.cpp`、`src/tests/TestToolFlowUi.cpp`、`TestTouchSample.cpp`、`TestTouchContract.cpp`、`TestEdgeScan.cpp`、`TestFlowCanvasModel.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 修改
