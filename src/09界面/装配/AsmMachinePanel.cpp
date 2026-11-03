@@ -149,7 +149,7 @@ AsmMachinePanel::AsmMachinePanel(QWidget* pParent) : QWidget(pParent) {
     InfoTip* pRobotStageTip = nullptr;   // 20261028 ZJH withInfoTip 交回的 ⓘ
     // 20261031 ZJH 小标题后面挂 ⓘ，说明只在机械手平台时有用
     pSetV->addWidget(withInfoTip(makeHeading(pSet, QCoreApplication::translate("AsmMachinePanel", "旁边的机械手（示意）")),
-                                 QCoreApplication::translate("AsmMachinePanel", "机械手平台：工作范围按平台参数画（在装配向导第 1 步改；向导完成后暂时只能改方案）"),
+                                 QCoreApplication::translate("AsmMachinePanel", "机械手平台：工作范围按平台参数画（在对位工位的「② 标定」里改：基座与内、外半径）"),
                                  pSet, &pRobotStageTip));   // 20261028 ZJH 小标题 + ⓘ 一行摆进设置栏（交回 ⓘ）
     m_pRobot = new QCheckBox(QCoreApplication::translate("AsmMachinePanel", "显示"), pSet);  // 20261031 ZJH 「显示」机械手范围
     m_pRobot->setToolTip(QCoreApplication::translate("AsmMachinePanel", "按基座与内、外半径画圆环（显示用：旁边另有一台机械手时；不拦下发）"));  // 20261031 ZJH 悬停说明：只是示意，不拦下发
@@ -288,7 +288,7 @@ void AsmMachinePanel::fillSettings(bool bForce) {
     // 20261012 ZJH Q9a 机械手平台：工作范围按平台参数画（裁定 Q9a-R7），这一栏整栏灰掉并说明在哪改
     m_pRobot->setEnabled(!m_bRobotStage);
     // 20261012 ZJH Q9a 评审 B-M10：说法对上入口（向导「完成」后回不到这个工位，原来说「在新建装配工位的向导里改」让人去找不存在的入口）
-    m_pRobot->setToolTip(m_bRobotStage ? QCoreApplication::translate("AsmMachinePanel", "机械手平台：工作范围按平台参数画（在装配向导第 1 步改；向导完成后暂时只能改方案）")
+    m_pRobot->setToolTip(m_bRobotStage ? QCoreApplication::translate("AsmMachinePanel", "机械手平台：工作范围按平台参数画（在对位工位的「② 标定」里改：基座与内、外半径）")
                                        : QCoreApplication::translate("AsmMachinePanel", "按基座与内、外半径画圆环（显示用：旁边另有一台机械手时；不拦下发）"));
     m_pRobotStageNote->setVisible(m_bRobotStage);   // 20261012 ZJH 机械手平台：栏下说明
     // 20261031 ZJH 四个数：范围开着且不是机械手平台才能改

@@ -64,11 +64,10 @@ struct AsmTrialSummary {
 AsmTrialSummary asmTrialSummary(const QVector<AsmTrialRun>& vecRuns);
 QString asmTrialSummaryText(const AsmTrialSummary& s);  // 20261031 ZJH 汇总成一句话，不过的逐行接在后面
 
-// 20261031 ZJH 新建装配工位向导的模型：草稿定义、步骤走法与各步要显示的行
+// 20261031 ZJH 新建装配工位向导的模型：草稿定义与各步要显示的行
+// 20261103 ZJH P5：对位工位调机六步页的模型——步骤走法挪到 AsmSteps（六步随时能点，按事实判做没做完），这里只剩草稿与各页的行
 class AsmWizardModel {
 public:
-    // 20261026 ZJH P2-f2c（设计 docs/superpowers/specs/2026-10-26-quartz-p2f2-calib-first-design.md §1 f2c）：五步——先标定再做产品 Mark
-    static constexpr int kSteps = 5;
     // 20261026 ZJH P2-g4 上料定位预设：开 = 引导对位 + 1 行目标+对象（相机跟原来第一行）+ 关闭环 / 复检 / 拾取（原来的目标 / 对象行收进记忆）；
     // 关 = 目标+对象行换回记忆里的目标 / 对象（没有按缺省一对）、闭环 / 复检开回来
     void setFeed(bool bOn);
@@ -180,31 +179,27 @@ public:
     QStringList cameras() const { return m_lstCameras; }  // 20261031 ZJH 方案里的相机名
     QStringList channels() const { return m_lstChannels; }  // 20261031 ZJH 方案里能字读写的通道名
 
-    // ---- 建了没有 ----
+    // ---- 对着哪个工位（20261103 ZJH P5：工位在「加工位」里建好，页面对着它改）----
     bool created() const { return !m_strCreated.isEmpty(); }
-    QString createdName() const { return m_strCreated; }  // 20261031 ZJH 已建的名字，空 = 还没建
-    void markCreated(const QString& strName);   // fnCreate 成功后（名字锁住）
+    QString createdName() const { return m_strCreated; }  // 20261031 ZJH 对着的工位名，空 = 没对着
+    void markCreated(const QString& strName);   // 对着这个工位（名字锁住）
 
-    // ---- 步骤 ----
-    int step() const { return m_nStep; }
-    int reachedStep() const { return m_nReached; }     // 20261031 ZJH 走到过的最远步骤
-    bool canAdvance(int nStep, QString* pWhy) const;   // 从第 nStep 步往下走行不行（第 1 步 = 「下一步：生成主干」能不能按）
-    bool goTo(int nStep);                              // 走到过的步骤随时去；下一步要 canAdvance 且（去第 2 步起）已建
+    // 20261103 ZJH P5（原 canAdvance(1)）：草稿合不合法——相机、名字、位置表、用到的通道 / 设备 / 序列都在方案里；不合法写原因（改动不生效）
+    bool draftValid(QString* pWhy) const;
 
-    // ---- 第 2 步 ----
+    // ---- 闭环 / 复检开关（第 ④ 步）----
     QVector<AsmBoardColumn> previewColumns() const;    // 生成的工步按阶段排（与阶段板同一套列）
     QVector<AsmWizardSection> sections() const;        // 可选工段（闭环、复检）
 
-    // ---- 第 3 步 ----
+    // ---- 第 ② 步 ----
     QVector<AsmWizardCalibRow> calibRows(const QVector<AsmWizardCalibKey>& vecHave) const;   // 按草稿
     // 20261011 ZJH Q2e 评审 B-I5：按给定的定义出标定行（页面用方案里那份：草稿没生效前，标定看的是方案）
     static QVector<AsmWizardCalibRow> calibRowsOf(const assembly::AssemblyDef& def, const QVector<AsmWizardCalibKey>& vecHave);
 
-    // ---- 第 4 步 ----
+    // ---- 第 ④ 步 ----
     void clearTrial() { m_vecTrial.clear(); }
     void addTrialRun(const AsmTrialRun& run) { m_vecTrial.push_back(run); }  // 20261031 ZJH 记一次试跑
     QVector<AsmTrialRun> trialRuns() const { return m_vecTrial; }            // 20261031 ZJH 全部试跑记录
-    bool canFinish(QString* pWhy) const;   // 「完成」：试跑过之后才亮
 
 private:
     assembly::AsmPosition newRow(int nIndex) const;   // 第 nIndex 行（0 起）的缺省
@@ -246,8 +241,6 @@ private:
     // 20261012 ZJH Q9a 评审 B-M1：运动通道按种类的记忆（plc / robot → 通道名；PLC 与机械手共用 motion.strChannel，绕一圈回来不能丢）
     QHash<QString, QString> m_mapMotionChannel;
     void rememberMotionChannel();          // 20261012 ZJH 把草稿当前这种运动输出的通道记进对应的记忆
-    int m_nStep = 1;                       // 当前步骤 1–5（20261026 ZJH P2-f2c）
-    int m_nReached = 1;                    // 走到过的最远步骤
     QVector<AsmTrialRun> m_vecTrial;       // 试跑记录
 };
 

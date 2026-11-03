@@ -32,11 +32,8 @@ struct AsmWizardCalibKey {
 };
 
 // 20261011 ZJH 组合根给向导的钩子（「去训练 Mark」跳模板制作页不走钩子：页面发信号，运行画面自己接——模板制作页在它手里）
+// 20261103 ZJH P5：新建 / 删除的两个钩子退了——对位工位在左栏「加工位」里建、在工位列表里删（同检测工位那一条路，连位置工位一起）
 struct AsmWizardHooks {
-    // 20261011 ZJH 新建（设计 §2.3）：方案里建装配工位 + 位置工位 + 主干 + 卡槽 → 整份重装 → 重铺
-    std::function<bool(const QString& strName, const assembly::AssemblyDef& def, QString* pErr)> fnCreate;
-    // 20261011 ZJH 删除：它与归它的位置 / 记录工位（标定目录留着）→ 整份重装 → 重铺
-    std::function<bool(const QString& strName, QString* pErr)> fnRemove;
     // 20261011 ZJH 建过之后改设置：位置表、平台轴向、运动、触发、可选工段（其余字段组合根取方案现行那份）→ 整份重装
     std::function<bool(const QString& strName, const assembly::AssemblyDef& def, QString* pErr)> fnApplyDef;
     // 20261011 ZJH 改卡槽表（同阶段板）

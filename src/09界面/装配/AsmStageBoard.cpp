@@ -698,7 +698,7 @@ void AsmStageBoard::applyStatus(const AsmStatusView& v) {
         if (m_def.motion.eKind == assembly::AsmMotionKind::Robot) lstLinks << tr("运动输出 %1").arg(m_def.motion.strChannel);  // 20261031 ZJH 运动输出走机械手
         if (m_def.robotReq.bEnabled) lstLinks << tr("机器人请求 %1").arg(m_def.robotReq.strChannel);  // 20261031 ZJH 开了机器人请求
         // 20261031 ZJH 一个都没配说没有，配了说还没装配上
-        strRobotWhy = lstLinks.isEmpty() ? tr("这个装配工位没有机械手链路：运动输出不走机械手，也没开机器人请求（向导第 1 步）")
+        strRobotWhy = lstLinks.isEmpty() ? tr("这个装配工位没有机械手链路：运动输出不走机械手，也没开机器人请求（在对位工位的「⑤ PLC 指令」里改）")
                                          : tr("配了机械手链路（%1），还没装配上：先按顶栏「启动」；装配报错看提示行").arg(lstLinks.join(tr("、")));
     }
     m_pBtnRobot->setToolTip(v.bRobotLink ? v.strRobotLink : strRobotWhy);  // 20261031 ZJH 有链路：悬停说链路状态

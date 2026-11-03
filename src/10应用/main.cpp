@@ -2386,35 +2386,15 @@ int main(int argc, char* argv[]) {
             return quartz::app::reassembleFromUi(lineRt, quartz::app::ReassemblePath::AsmTable, pErrRb);
         };
         quartz::ui::AsmWizardHooks wizHooks;   // 20261011 ZJH 钩子
-        // 20261031 ZJH 新建装配工位：方案里加主干与位置工位、全量重装、重铺
-        wizHooks.fnCreate = [&window, &solution, fnReassembleAll](const QString& strName, const quartz::assembly::AssemblyDef& def, QString* pErr) {
-            quartz::app::AsmTableApplyHooks h;  // 20261031 ZJH 交给编排的组合根钩子
-            h.fnReassemble = fnReassembleAll;  // 20261031 ZJH 共用的全量重装
-            h.fnAfter = [&window, strName] {   // 20261011 ZJH 重铺，留在新工位上
-                // 20261031 ZJH 说明新工位已进方案，并选到它
-                window.reloadStations(QCoreApplication::translate("quartz::app::main", "新建了装配工位「%1」：主干、位置工位已进方案").arg(strName.trimmed()), strName.trimmed());
-            };
-            return quartz::app::createAssembly(&solution, strName, def, s_pAsmAsm, h, pErr);  // 20261031 ZJH 新建编排：忙时拒、改方案、重装、重铺
-        };
-        // 20261031 ZJH 删除装配工位及其位置工位
-        wizHooks.fnRemove = [&window, &solution, fnReassembleAll](const QString& strName, QString* pErr) {
-            quartz::app::AsmTableApplyHooks h;  // 20261031 ZJH 交给编排的组合根钩子
-            h.fnReassemble = fnReassembleAll;   // 20261031 ZJH 共用的全量重装
-            // 20261031 ZJH 重铺，不指定要选的工位
-            h.fnAfter = [&window, strName] {
-                // 20261031 ZJH 说明删了哪个，标定目录保留
-                window.reloadStations(QCoreApplication::translate("quartz::app::main", "删除了装配工位「%1」与它的位置工位（标定目录留着）").arg(strName), QString());
-            };
-            return quartz::app::removeAssembly(&solution, strName, s_pAsmAsm, h, pErr);  // 20261031 ZJH 删除编排：忙时拒、改方案、重装、重铺
-        };
+        // 20261103 ZJH P5：新建 / 删除走左栏工位列表（「加工位」框、「删除工位」，组合根 StationEdit 那一跳），这里不再接
         // 20261031 ZJH 改装配工位的设置：主干与位置工位按新设置重排
         wizHooks.fnApplyDef = [&window, &solution, fnReassembleAll](const QString& strName, const quartz::assembly::AssemblyDef& def, QString* pErr) {
             quartz::app::AsmTableApplyHooks h;  // 20261031 ZJH 交给编排的组合根钩子
             h.fnReassemble = fnReassembleAll;   // 20261031 ZJH 共用的全量重装
-            // 20261031 ZJH 重铺，留在这个工位上
+            // 20261031 ZJH 重铺，留在这个工位上；20261104 ZJH P5 评审 1：留在左栏此刻选中的那个（换工位时冲刷的是上一个工位的改动，不把人拉回去）
             h.fnAfter = [&window, strName] {
                 // 20261031 ZJH 说明已按新设置重排
-                window.reloadStations(QCoreApplication::translate("quartz::app::main", "装配工位「%1」的设置改了：主干与位置工位已按新设置重排").arg(strName), strName);
+                window.reloadStationsStayPut(QCoreApplication::translate("quartz::app::main", "装配工位「%1」的设置改了：主干与位置工位已按新设置重排").arg(strName), strName);
             };
             return quartz::app::applyAssemblyDef(&solution, strName, def, s_pAsmAsm, h, pErr);  // 20261031 ZJH 改设置编排：忙时拒、改方案、重装、重铺
         };

@@ -1,6 +1,7 @@
 #pragma once
 // ============================================================================
 // 20261024 ZJH P2-a3 「加工位」小框（第 2 级，从调机态左栏「＋ 加工位」开；原型 v13 stationDialog）。
+// 20261103 ZJH P5：对位另选工艺模板、运控平台（照原型 stationDialog；建好后在六步页里照样能改）。
 // 一行：检测 / 对位、名字；检测填相机（20261026 ZJH P2-c4：多台用顿号隔开、每台一个图像源；20261103 ZJH 另有台数框，补的自动起名），对位填拍照位置数（2–16 的偶数）、相机按点自动分空闲的。
 // 规则与「新建方案」框的一行同一套（NewSolution.h：nextFreeName / autoAlignCameras / newStationRowProblem）。
 // 「加工位」= 交给开框的人（fnCreate：组合根过产线闸、改方案、重装、重铺），拒了写红字、框不关；回车不等于「加工位」。
@@ -44,6 +45,8 @@ public:
     QSpinBox*    cameraCountSpin() const { return m_pCamCount; }      // 20261103 ZJH 检测工位的相机台数
     QLabel*      inspectionCamerasLabel() const { return m_pInspectCams; }   // 20261103 ZJH 检测工位多台时列出的全部相机
     QSpinBox*    positionsSpin() const { return m_pPositions; }  // 20261031 ZJH 对位工位的拍照位置数
+    QComboBox*   templateCombo() const { return m_pTemplate; }   // 20261103 ZJH P5 对位工位的工艺模板
+    QComboBox*   platformCombo() const { return m_pPlatform; }   // 20261103 ZJH P5 对位工位的运控平台
     QLabel*      alignCamerasLabel() const { return m_pAlignCams; }  // 20261031 ZJH 对位工位按点分到的相机那行字
     QLabel*      errorLabel() const { return m_pError; }             // 20261031 ZJH 拒绝原因的红字标签
     QPushButton* createButton() const { return m_pCreate; }          // 20261031 ZJH 「加工位」按钮
@@ -74,6 +77,8 @@ private:
     QLabel*      m_pPosLabel = nullptr;    // 20261024 ZJH 「拍照位置」标签（检测时藏）
     QSpinBox*    m_pPositions = nullptr;   // 20261024 ZJH 对位：拍照位置数
     QLabel*      m_pAlignCams = nullptr;   // 20261024 ZJH 对位：按点分到的相机
+    QComboBox*   m_pTemplate = nullptr;    // 20261103 ZJH P5 对位：工艺模板（引导对位 / 贴装 / 只拾取）
+    QComboBox*   m_pPlatform = nullptr;    // 20261103 ZJH P5 对位：运控平台（XYθ / UVW / θXY / 机械手；这个版本不支持的灰着）
     QLabel*      m_pError = nullptr;       // 20261024 ZJH 拒绝原因（红字）
     QPushButton* m_pCancel = nullptr;      // 20261024 ZJH 取消
     QPushButton* m_pCreate = nullptr;      // 20261024 ZJH 加工位

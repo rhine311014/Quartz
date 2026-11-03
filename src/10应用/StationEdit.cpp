@@ -98,7 +98,7 @@ bool addStationRow(vision::Solution* pSol, const ui::NewStationRow& row, const A
     }
     StationEditHooks hooksNoGate = hooks;   // 20261024 ZJH 闸已经过了：下面不再问一次（中间没有事件循环）
     hooksNoGate.fnLineGate = nullptr;       // 20261031 ZJH 去掉闸
-    const bool bOk = row.bAlign ? addAlignStation(pSol, row.strName, ui::newAlignDef(row.nPositions, lstCams), pAsm, hooksNoGate, pErr)   // 20261024 ZJH ④ 对位
+    const bool bOk = row.bAlign ? addAlignStation(pSol, row.strName, ui::newAlignDef(row.nPositions, lstCams, row.strTemplate, row.strPlatform), pAsm, hooksNoGate, pErr)   // 20261024 ZJH ④ 对位
                                 : addInspectionStation(pSol, vision::Solution::makeInspectionStation(row.strName, lstCams), pAsm, hooksNoGate, pErr);   // 20261024 ZJH ④ 检测
     if (!bOk) {   // 20261024 ZJH 拒了：刚记进去的相机退掉（方案一个字节不动）
         for (const QString& strCam : lstNewCams) pSol->cameras.remove(strCam);  // 20261031 ZJH 只退这次新记的

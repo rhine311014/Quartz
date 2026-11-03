@@ -26,6 +26,7 @@
 #include <QInputDialog>
 #include <QListWidget>
 #include <QDialog>
+#include <QComboBox>   // 20261103 ZJH P5「新建装配工位」：加工位框的类型下拉先选好对位
 // 20260913 ZJH H1 P3：本文件经 StationGrid::view() 拿到的不再是 HalconView 而是窄接口 ImageViewPort
 // （背后可能是 HalconView 也可能是 GlImageView，由 AppSettings 的 view/engine 决定）。
 // 用到的只有 setNodeFilter 与 currentFrame 两件，都在接口上，于是这里连 HalconView.h 都不必再包含
@@ -102,7 +103,8 @@
 #include "AsmBoardRows.h"    // 20261102 ZJH 第 2 刀 P3 asmRefOverlays：位置工位那一格的基准十字
 #include "AsmStepCore.h"     // 20261102 ZJH 第 2 刀 P3 assembly::asmRefOf：按位置工位名取基准、核相机
 #include "TemplatePage.h"    // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
-#include "AsmWizardPage.h"   // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
+#include "AsmWizardPage.h"   // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」（20261103 ZJH P5 对位工位六步页）
+#include "AsmTrunkRail.h"    // 20261103 ZJH P5 左栏对位主干
 #include "PrecisionCheckPage.h"   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
 #include "AsmDashboard.h"          // 20261011 ZJH Q3-T5：装配看板（内建面板 asmBoard）
 #include "TemplateStatusPanel.h"   // 20261011 ZJH Q3-T5：模板状态（内建面板 tplStatus）
@@ -753,9 +755,8 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     if (m_pTplService) m_pTplService->invalidate();   // 20261015 ZJH Q12c-T3 换型 / 重铺：在读的那次是旧方案的快照，到了也丢，按新方案补读
     followDashboardStation();   // 20261011 ZJH Q3-T5 看板跟上（方案里的装配工位可能变了）
     notifyTemplatesChanged();   // 20261011 ZJH Q3-T5 两块面板按新方案重算
-    if (m_pAsmWizard) {         // 20261031 ZJH 有向导页
-        if (AsmStageBoard* pBoard = m_pAsmWizard->board()) pBoard->setCameraNames(m_solution.cameras.keys());   // 20261011 ZJH Q2e-T6：相机可能变了
-        m_pAsmWizard->solutionChanged();   // 20261011 ZJH Q2e-T6：建过的工位读回方案里那份（工位没了回空白）
+    if (m_pAsmWizard) {         // 20261031 ZJH 有六步页
+        m_pAsmWizard->solutionChanged();   // 20261011 ZJH Q2e-T6：对着的工位读回方案里那份（工位没了就不再对着它）
     }
     // 20260914 ZJH 调机态下工位/节点数变了，五步导航的状态跟着变。构造期这一句也会跑到，那时 m_pNav
     // 已经建好（它在分割器那一段就 new 出来了），不会空指针
@@ -1222,7 +1223,10 @@ void RunWindow::refreshSetupStationList() {
 }
 
 // 20261031 ZJH 工位列表「加工位」：验权与产线闸后开框，加成就登记一步撤销
-void RunWindow::onAddStationClicked() {
+void RunWindow::onAddStationClicked() { openAddStation(false); }   // 20261103 ZJH P5 类型缺省检测
+
+// 20261103 ZJH P5：开「加工位」框（bAlign = 类型先选好对位；对位工位的主干、位置工位、标定点在这一步一起生成）
+void RunWindow::openAddStation(bool bAlign) {
     if (!m_stationHooks.fnAdd) return;                                // 20261024 ZJH 没接组合根：不做
     if (!guardSetupOnly(tr("加工位"))) return;                         // 20261024 ZJH 调机态才有（按钮不是唯一入口）
     if (!PermGuard::instance().require(Capability::EditFlow)) return;  // 20261024 ZJH 改工位表 = 改流程
@@ -1260,6 +1264,7 @@ void RunWindow::onAddStationClicked() {
         return true;  // 20261031 ZJH 加成了
     };
     AddStationDialog dlg(m_solution.cameras, lstNames, lstCams, fnCreate, this);  // 20261031 ZJH 加工位框，本窗口作父
+    if (bAlign && dlg.kindCombo()) dlg.kindCombo()->setCurrentIndex(1);   // 20261103 ZJH P5「新建装配工位」：类型先选好对位（照样能改回检测）
     if (dlg.exec() != QDialog::Accepted) return;   // 20261024 ZJH 取消：什么都没改
     // 20261024 ZJH 加成了但重装没成：底栏说（工位已在方案里）；20261025 ZJH P2-b2：带「撤销这一步」
     hintUndoable(dlg.warning().isEmpty() ? tr("已加工位「%1」").arg(strAdded) : dlg.warning(), 10000, bRecorded);
@@ -1978,7 +1983,6 @@ void RunWindow::setAssemblyHooks(AssemblyHooks hooks) {
     m_pAsmBoard->setHooks(m_asmHooks);  // 20261031 ZJH 工作台阶段板用这一份
     if (m_pAsmDashboard) m_pAsmDashboard->setHooks(m_asmHooks);   // 20261011 ZJH Q3-T5：A 面看板同一份
     if (m_pAsmInspector) m_pAsmInspector->setHooks(m_asmHooks);   // 20261011 ZJH Q2a-T8：检查器同一份钩子
-    if (m_pAsmWizard && m_pAsmWizard->board()) m_pAsmWizard->board()->setHooks(m_asmHooks);   // 20261011 ZJH Q2e-T6：向导第 2 步那块阶段板同一份
 }
 
 // 20261031 ZJH 顶栏显示当前用户、角色与是否已登录
@@ -2488,37 +2492,45 @@ void RunWindow::setTemplatePage(TemplatePage* pPage) {
 }
 
 // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」。同模板制作页：启动时认 m_pPanelHost 作父、藏起来，之后切页只做 removeWidget + hide / addWidget + show
-// 20261031 ZJH 接上新建装配工位向导页：认中央区作父藏起，阶段板接装配钩子，完成后回工作台选中新工位
+// 20261103 ZJH P5：改成对位工位的六步页——不盖满整页，调机态选中对位工位时摆在三栏中间（placeSetupCenter）；
+// 左栏的对位主干由本窗口建、交给六步页驱动（点卡片去那一步）
 void RunWindow::setAsmWizardPage(AsmWizardPage* pPage) {
     m_pAsmWizard = pPage;  // 20261031 ZJH 存下页面
     if (!pPage) return;    // 20261031 ZJH 没给就到此为止
-    // 20261025 ZJH P2-b5a：向导的新建 / 删除 / 改设置各一步（同装配钩子那一套）
+    // 20261025 ZJH P2-b5a：改设置一步（同装配钩子那一套）
     // 20261025 ZJH 评审：向导自己的提示会盖掉底栏「撤销这一步」——这一路不挂（顶栏撤销照样能用）
     pPage->setUndoStepFns([this] { return undoStepBegin(); }, [this](const QString& strText, const QByteArray& baBefore) { undoStepEnd(strText, baBefore, false); });
     pPage->setParent(m_pPanelHost);  // 20261031 ZJH 认中央区作父
     pPage->hide();                   // 20261031 ZJH 先藏起
-    // 20261011 ZJH 第 2 步那块阶段板：与工作台那块同一份装配钩子、卡槽卡片简报、可用工具
-    if (AsmStageBoard* pBoard = pPage->board()) {
-        pBoard->setHooks(m_asmHooks);  // 20261031 ZJH 装配钩子同工作台那块
-        pBoard->setBriefFn([this](const QString& strStation, const QString& strNode, quartz::vision::NodeBrief* pOut) { return asmBriefOf(strStation, strNode, pOut); });  // 20261031 ZJH 卡槽卡片的结论从最近记录取
-        pBoard->setAvailableTools(m_registry.typeNames());  // 20261031 ZJH 可挂的工具类型
-        pBoard->setCameraNames(m_solution.cameras.keys());  // 20261031 ZJH 拍照位置表的相机候选
+    if (!m_pAsmRail) {               // 20261103 ZJH P5 左栏对位主干（只建一次）
+        m_pAsmRail = new AsmTrunkRail(m_pPanelHost);   // 20261103 ZJH 认中央区作父
+        m_pAsmRail->hide();                            // 20261103 ZJH 先藏起（调机态装配排法才摆）
     }
-    connect(pPage, &AsmWizardPage::leaveRequested, this, [this] { setSetupPage(0); });   // 20261011 ZJH 回工作台（工位建了就留在方案里）
-    // 20261011 ZJH 完成：回工作台并选中这个工位（与重铺后留在某个工位同一条路）
-    connect(pPage, &AsmWizardPage::finished, this, [this](const QString& strStation) {
-        setSetupPage(0);  // 20261031 ZJH 回工作台
-        if (!m_solution.station(strStation) || m_pRail->currentStation() == strStation) return;  // 20261031 ZJH 工位不在方案里或已选中：不切
-        m_pRail->selectStation(strStation);  // 20261031 ZJH 程序化选中新工位
-        if (m_pRail->currentStation() == strStation) onStationSelected(strStation);              // 20261031 ZJH 补一次切工位逻辑
+    pPage->setTrunkRail(m_pAsmRail);   // 20261103 ZJH 交给六步页驱动
+    // 20261103 ZJH P5 换了一步：中间按这一步重摆（⑥ 运行要摆阶段板与追踪）。排到下一拍——此刻可能正在 placeSetupCenter 里（openStation 发的）
+    connect(pPage, &AsmWizardPage::stepChanged, this, [this](AsmStep) {
+        if (m_bAsmNodeView) setAsmNodeView(false);   // 20261103 ZJH 正看着某个工步的工作区：退回来（里面会重摆中间）
+        else placeSetupCenter(false);                // 20261103 ZJH 否则按新的一步重摆中间
+    }, Qt::QueuedConnection);
+    // 20261103 ZJH P5 ⑥ 点了「精度体检」：同顶栏那一颗（对准此刻的对位工位）
+    connect(pPage, &AsmWizardPage::precisionRequested, this, [this] {
+        if (m_pAsmWizard) openPrecisionPage(m_pAsmWizard->station());
     });
-    // 20261011 ZJH 去训练 Mark：跳模板制作页、选中这个位置工位的这个节点（模型框工具）
-    connect(pPage, &AsmWizardPage::templateRequested, this, [this](const QString& strStation, const QString& strNode) { showTemplatePage(strStation, strNode, 0); });
-    connect(pPage, &AsmWizardPage::progressChanged, this, &RunWindow::refreshWizardEntry);  // 20261031 ZJH 向导进度变了：入口上的「继续」跟着变
+    // 20261011 ZJH 去训练 Mark：模板页对准这个位置工位的这个节点（20261103 ZJH P5：整页做，页顶「返回对位」回到这一步）
+    connect(pPage, &AsmWizardPage::templateRequested, this, &RunWindow::openAlignTemplate);
     connect(pPage, &AsmWizardPage::pageMessage, this, [this](const QString& strText, int) { m_pFooter->showHint(strText, 6000); });   // 20261011 ZJH 提示也进底栏
     if (m_pTopBar) connect(m_pTopBar, &TopBar::setupPageSelected, this, &RunWindow::setSetupPage, Qt::UniqueConnection);              // 20261031 ZJH 顶栏子页切换接一次
     wireWizardEntry();  // 20261031 ZJH 编辑器先到的话接上入口
     refreshWizardEntry();  // 20261031 ZJH 刷新入口
+}
+
+AsmTrunkRail* RunWindow::asmTrunkRail() const { return m_pAsmRail.data(); }   // 20261103 ZJH P5 左栏对位主干（用例核对）
+
+// 20261103 ZJH P5 六步页点了「训练 Mark」：整页模板页对准那一条，页顶「返回对位」（回来还在原来那一步）
+void RunWindow::openAlignTemplate(const QString& strStation, const QString& strNode) {
+    m_bTplOpenFromAlign = true;                 // 20261103 ZJH 这一次是六步页叫的
+    showTemplatePage(strStation, strNode, 0);   // 20261103 ZJH 模型框工具
+    m_bTplOpenFromAlign = false;                // 20261103 ZJH 只管这一次
 }
 
 // 20261031 ZJH 把编辑器顶栏的「新建装配工位」接到本窗口
@@ -2528,19 +2540,17 @@ void RunWindow::wireWizardEntry() {
     connect(pBar, &EditorToolBar::newAssemblyRequested, this, &RunWindow::onNewAssemblyRequested, Qt::UniqueConnection);  // 20261031 ZJH 只接一次
 }
 
-// 20261031 ZJH 编辑器顶栏点「新建装配工位」：调机态且有编辑流程能力才切到向导页
+// 20261031 ZJH 编辑器顶栏点「新建装配工位」：20261103 ZJH P5 开「加工位」框、类型选好对位（主干、位置工位、标定点一起生成；建好选中它就进六步）
 void RunWindow::onNewAssemblyRequested() {
     if (!m_pAsmWizard || AppMode::instance().mode() != AppMode::Mode::Setup) return;   // 20261011 ZJH 只在调机态（入口也只在调机态露）
     if (!PermGuard::instance().can(Capability::EditFlow)) return;                       // 20261011 ZJH 第二道闸（入口按权限藏，这里再核一次）
-    setSetupPage(2);  // 20261031 ZJH 切到向导页
+    openAddStation(true);   // 20261103 ZJH 同左栏「加工位」那一条路
 }
 
-// 20261031 ZJH 按权限与向导进度刷新建装配工位入口，没权限时离开向导页
+// 20261031 ZJH 按权限刷新建装配工位入口（20261103 ZJH P5：没有「装配向导：继续」了——建好的对位工位在左栏选中就进六步）
 void RunWindow::refreshWizardEntry() {
-    const bool bAvail = m_pAsmWizard && PermGuard::instance().can(Capability::EditFlow);   // 20261011 ZJH 接了向导页且有「编辑流程」能力
-    const QString strResume = (m_pAsmWizard && m_pAsmWizard->inProgress()) ? m_pAsmWizard->progressName() : QString();   // 20261011 ZJH 进行中的工位
-    if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar)) pBar->setNewAssemblyEntry(bAvail, strResume);   // 20261011 ZJH 编辑器顶栏只在调机态露面
-    if (!bAvail && m_nSetupPage == 2) setSetupPage(0);   // 20261011 ZJH 换了没有权限的人：别停在向导页
+    const bool bAvail = m_pAsmWizard && PermGuard::instance().can(Capability::EditFlow);   // 20261011 ZJH 接了六步页且有「编辑流程」能力
+    if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar)) pBar->setNewAssemblyEntry(bAvail, QString());   // 20261011 ZJH 编辑器顶栏只在调机态露面
 }
 
 // 20261031 ZJH 卡槽卡片要的简报：某工位最近一条记录里某节点的那一条，有就写进 pOut
@@ -2560,7 +2570,7 @@ bool RunWindow::asmBriefOf(const QString& strStation, const QString& strNode, qu
 // 20261031 ZJH 调机态此刻盖满整块的子页，在工作台时为空
 QWidget* RunWindow::setupCoverPage() const {
     if (m_nSetupPage == 1 && m_pTemplatePage) return m_pTemplatePage.data();   // 20261011 ZJH 模板制作
-    if (m_nSetupPage == 2 && m_pAsmWizard) return m_pAsmWizard.data();          // 20261011 ZJH Q2e-T6：新建装配工位
+    // 20261103 ZJH P5：第 2 页（新建装配工位向导）退了——六步页摆在工作台的三栏中间，不盖满整块
     if (m_nSetupPage == 3 && m_pPrecisionPage) return m_pPrecisionPage.data();  // 20261012 ZJH Q6-T7：精度体检
     if (m_nSetupPage == 4 && m_pUiDesigner) return m_pUiDesigner.data();        // 20261019 ZJH Q14a：界面设计
     if (m_nSetupPage == 5 && m_pRecipePage) return m_pRecipePage.data();        // 20261027 ZJH P2-h1：配方管理
@@ -2777,7 +2787,7 @@ void RunWindow::setSetupPage(int nPage) {
     closeSettingsPage();   // 20261027 ZJH P2-h2：去调机态的哪一页都先收起系统设置页（顶栏点「工作台」也算：页号没变，人要回工作台）
     int nNew = 0;                                          // 20261011 ZJH 没有那一页就只有工作台
     if (nPage == 1 && m_pTemplatePage) nNew = 1;           // 20261011 ZJH 模板制作
-    else if (nPage == 2 && m_pAsmWizard) nNew = 2;         // 20261011 ZJH Q2e-T6：新建装配工位
+    // 20261103 ZJH P5：第 2 页（新建装配工位向导）退了，叫它的回工作台（对位工位在工作台上就是六步）
     else if (nPage == 3 && m_pPrecisionPage) nNew = 3;     // 20261012 ZJH Q6-T7：精度体检
     else if (nPage == 4 && m_pUiDesigner && m_pUiDesigner->isOpen()) nNew = 4;   // 20261019 ZJH Q14a：界面设计（开着才去得了）
     else if (nPage == 5 && m_pRecipePage) nNew = 5;        // 20261027 ZJH P2-h1：配方管理
@@ -2791,7 +2801,6 @@ void RunWindow::setSetupPage(int nPage) {
     const bool bLeaveDesigner = (m_nSetupPage == 4);   // 20261019 ZJH Q14a：从设计页离开
     m_nSetupPage = nNew;  // 20261031 ZJH 记下新的子页号
     if (bLeaveDesigner) applyDesignerDoc(true);   // 20261019 ZJH Q14a：离开设计页 = 完成：交文档、存完、关会话（R7）
-    if (nNew == 2) m_pAsmWizard->enter(false);   // 20261011 ZJH Q2e-T6：有进行中的接着做，没有开一张空白（摆上屏之前刷好）
     if (nNew == 3) m_pPrecisionPage->activate();   // 20261012 ZJH Q6-T7：重列工位（方案可能换过）
     if (nNew == 6 && m_devicePage.p && m_devicePage.fnEnter) m_devicePage.fnEnter();   // 20261027 ZJH P2-h3：按方案现况刷（摆上屏之前，同原来 open 先刷后显示）
     if (AppMode::instance().mode() == AppMode::Mode::Setup) applyPanels();   // 20261011 ZJH 调机态：按新的子页整套重摆
@@ -2803,7 +2812,7 @@ void RunWindow::showTemplatePage(const QString& strStation, const QString& strNo
     // 20261011 ZJH 工具编号越界按模型框（0 模型框 / 1 掩模 / 2 原点 / 3 负区域）
     const TplTool eTool = (nTool >= 0 && nTool <= static_cast<int>(TplTool::Clutter)) ? static_cast<TplTool>(nTool) : TplTool::Box;
     // 20261103 ZJH U4：调机态、不是从向导来的——先试工作台上就地做：回工作台、编辑区选中它（选中会把工作区那一格换成模板页）
-    const bool bFromWizard = (m_nSetupPage == 2);   // 20261103 ZJH 向导里点「去训练 Mark」：整页做、做完回向导
+    const bool bFromWizard = m_bTplOpenFromAlign;   // 20261103 ZJH P5 对位六步页里点「训练 Mark」：整页做、做完回那一步
     if (!bFromWizard && m_pFlowEditor && AppMode::instance().mode() == AppMode::Mode::Setup) {
         if (m_nSetupPage != 0) setSetupPage(0);       // 20261103 ZJH 回工作台
         m_pFlowEditor->focusNode(strStation, strNode);   // 20261103 ZJH 编辑区选中它（换工位也在里面）
@@ -2816,9 +2825,10 @@ void RunWindow::showTemplatePage(const QString& strStation, const QString& strNo
         }
     }
     // 20261103 ZJH 就地不了（向导、位置工位 Mark、编辑区选不中）：整页做，页顶带返回
-    m_nTplReturnPage = bFromWizard ? 2 : 0;           // 20261103 ZJH 记下回哪一页
+    m_nTplReturnPage = 0;                             // 20261103 ZJH P5 恒回工作台（对位工位在工作台上就是六步页，回来还是那一步）
+    m_bTplBackToAlign = bFromWizard;                  // 20261103 ZJH P5 返回按钮的字
     setSetupPage(1);               // 20261031 ZJH 切到模板制作页
-    m_pTemplatePage->setBackButton(bFromWizard ? tr("返回向导") : tr("返回工作台"));   // 20261103 ZJH 页顶返回
+    m_pTemplatePage->setBackButton(bFromWizard ? tr("返回对位") : tr("返回工作台"));   // 20261103 ZJH 页顶返回
     if (!m_pTemplatePage->focusEntry(strStation, strNode, eTool)) {   // 20261011 ZJH Q2c 评审 F21：兜底——接不住就回工作台说一句
         m_pTemplatePage->setBackButton(QString());    // 20261103 ZJH 收起返回
         setSetupPage(0);  // 20261031 ZJH 回工作台
@@ -3018,7 +3028,7 @@ void RunWindow::applyPanels() {
                                       m_pFlowToolFlow, m_pFlowWorkspace,           // 20261011 ZJH Q2b：检测工位调机态的两栏（预览条在工作区里，不单独摘）
                                       m_pAsmBoard, m_pAsmTrace,                     // 20261010 ZJH Q1-13：只在调机态 + 装配工位摆
                                       m_pTemplatePage,                              // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
-                                      m_pAsmWizard,                                 // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
+                                      m_pAsmWizard, m_pAsmRail,                     // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」；20261103 ZJH P5 六步页与左栏对位主干
                                       m_pPrecisionPage,                             // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
                                       m_pUiDesigner,                                // 20261019 ZJH Q14a：调机态第 4 号子页「界面设计」
                                       m_pRecipePage,                                // 20261027 ZJH P2-h1：调机态第 5 号子页「配方管理」（漏了它，降成操作员后页还浮在生产画面上）
@@ -4360,6 +4370,10 @@ void RunWindow::refreshSetupFacts() {
 // 预览条里是原生 HALCON 窗口，每次换工位都藏一下再显示会闪
 void RunWindow::placeSetupCenter(bool bForce) {
     if (!m_pFlowCanvas || AppMode::instance().mode() != AppMode::Mode::Setup) return;   // 20261010 ZJH 只管接管了编辑器的调机态
+    if (m_bHoldSetupPlace) {        // 20261103 ZJH P5 重铺中途（左栏临时选回第一个工位）：不摆，reloadStations 放开后摆一次
+        m_bHeldForce = m_bHeldForce || bForce;   // 20261104 ZJH 评审 4：记下挡掉的这次强不强制
+        return;
+    }
     if (setupCoverPage()) return;   // 20261011 ZJH Q2c-T9 / Q2e-T6：模板制作页 / 向导页占着整块：工作台的格子不摆
     const QString strStation = m_pRail ? m_pRail->currentStation() : QString();         // 20261010 ZJH 当前工位（与编辑区同一个来源）
     const vision::StationDef* pDef = m_solution.station(strStation);                     // 20261010 ZJH 它的定义
@@ -4378,37 +4392,67 @@ void RunWindow::placeSetupCenter(bool bForce) {
         placeSetupLayout();      // 20261031 ZJH 整套重摆
         return;                  // 20261031 ZJH 重摆里已摆好中央
     }
-    // 20261010 ZJH 不强制、而且是同一个装配工位：不动
-    if (!bForce && m_bAsmPlaced && strStation == m_strAsmPlaced) {
+    // 20261103 ZJH P5：六步页对着这个工位（同一个工位只读回、不换步；换了工位停在第一个没做完的一步）
+    if (m_pAsmWizard) {
+        QScopedValueRollback<bool> openGuard(m_bOpeningAsm, true);   // 20261104 ZJH 评审 1：换工位会先生效上一个工位的改动，那一跳的重铺不在这里面摆
+        m_pAsmWizard->openStation(strStation);
+    }
+    if (m_bCenterRedo) {            // 20261104 ZJH 上面那一跳重铺过：部件可能被摘下、左栏可能换过——按此刻强制重摆一次（这一次同工位不再生效什么）
+        m_bCenterRedo = false;
+        m_bHeldForce = true;
+        replayHeldPlace();
+        return;
+    }
+    const bool bSteps = m_pAsmWizard && m_pAsmRail;   // 20261103 ZJH 接了六步页：三栏排法（没接——无头宿主 / 老用例：照旧阶段板 + 追踪占中间）
+    const bool bRun = bSteps && m_pAsmWizard->currentStep() == AsmStep::Run;   // 20261103 ZJH 在「⑥ 运行」：中间是六步页一行 + 阶段板 + 追踪
+    // 20261010 ZJH 不强制、而且是同一个装配工位、摆法也没变：不动
+    if (!bForce && m_bAsmPlaced && strStation == m_strAsmPlaced && bRun == m_bAsmRunPlaced) {
         m_pAsmBoard->setStation(strStation, def);   // 20261010 ZJH 定义可能改过（拍照位置表）：阶段板跟上
         return;  // 20261031 ZJH 中央不重摆
     }
     if (m_bAsmNodeView && strStation != m_strAsmPlaced) resetAsmNodeView();   // 20261021 ZJH Q17-P4：换了装配工位——回阶段板
-    // 20261010 ZJH 先摘下藏起，再摆阶段板与工步追踪（removeWidget 不动父子关系）
-    // 20261021 ZJH Q17-P4：工作区也在这一格里轮换（节点工作区 ⇄ 阶段板 + 追踪）
-    for (QWidget* w : {m_pFlowCanvas, static_cast<QWidget*>(m_pAsmBoard), static_cast<QWidget*>(m_pAsmTrace), m_pFlowWorkspace}) {
+    // 20261010 ZJH 先摘下藏起，再摆（removeWidget 不动父子关系）
+    // 20261021 ZJH Q17-P4：工作区也在这一格里轮换（节点工作区 ⇄ 阶段板 + 追踪）；20261103 ZJH P5 六步页也在这一格
+    for (QWidget* w : {m_pFlowCanvas, static_cast<QWidget*>(m_pAsmBoard), static_cast<QWidget*>(m_pAsmTrace), m_pFlowWorkspace,
+                       static_cast<QWidget*>(m_pAsmWizard.data())}) {
         if (!w) continue;  // 20261031 ZJH 没建的跳过
         m_pPanelGrid->removeWidget(w);          // 20261031 ZJH 从格子布局里摘下
         w->hide();         // 20261031 ZJH 先藏起
     }
     m_pAsmBoard->setStation(strStation, def);   // 20261010 ZJH 阶段板换到这个装配工位
-    // 20261021 ZJH Q17-P4（设计 R4，方案 A）：右栏拿掉，中间通到右边（2–11 列，10 列宽）
+    // 20261021 ZJH Q17-P4（设计 R4，方案 A）：右栏拿掉，中间通到右边；20261103 ZJH P5 三栏排法左栏 3 列，中间从第 3 列起
+    const int nCol = bSteps ? 3 : 2;            // 20261103 ZJH 中间从第几列起
+    const int nCols = 12 - nCol;                // 20261103 ZJH 中间几列
     if (m_bAsmNodeView && m_pFlowWorkspace) {
-        m_pPanelGrid->addWidget(m_pFlowWorkspace, kSetupBarRows, 2, kLayoutRows - kSetupBarRows, 10);   // 20261021 ZJH 节点工作区占满中间
+        m_pPanelGrid->addWidget(m_pFlowWorkspace, kSetupBarRows, nCol, kLayoutRows - kSetupBarRows, nCols);   // 20261021 ZJH 节点工作区占满中间
         m_pFlowWorkspace->show();  // 20261031 ZJH 显示节点工作区
-    } else {                       // 20261031 ZJH 没在看节点：摆阶段板与追踪
-        m_pPanelGrid->addWidget(m_pAsmBoard, kSetupBarRows, 2, kSetupImageRows, 10);                    // 20261031 ZJH 阶段板占上半
-        m_pPanelGrid->addWidget(m_pAsmTrace, kSetupBarRows + kSetupImageRows, 2, kLayoutRows - kSetupBarRows - kSetupImageRows, 10);  // 20261031 ZJH 工步追踪占下半
+    } else if (bSteps && !bRun) {  // 20261103 ZJH P5 ①–⑤：六步页占满中间
+        m_pPanelGrid->addWidget(m_pAsmWizard, kSetupBarRows, nCol, kLayoutRows - kSetupBarRows, nCols);
+        m_pAsmWizard->show();      // 20261103 ZJH 显示六步页
+    } else {                       // 20261031 ZJH 摆阶段板与追踪（⑥ 运行时上面先摆六步页一行）
+        int nRow = kSetupBarRows;  // 20261103 ZJH 从顶栏下面一行起
+        if (bRun) {                // 20261103 ZJH P5 ⑥：六步页只占一行（步骤条、还差什么、精度体检）
+            m_pPanelGrid->addWidget(m_pAsmWizard, nRow, nCol, 1, nCols);
+            m_pAsmWizard->show();  // 20261103 ZJH 显示六步页
+            ++nRow;                // 20261103 ZJH 下面接阶段板
+        }
+        m_pPanelGrid->addWidget(m_pAsmBoard, nRow, nCol, kSetupImageRows, nCols);                         // 20261031 ZJH 阶段板占上半
+        m_pPanelGrid->addWidget(m_pAsmTrace, nRow + kSetupImageRows, nCol, kLayoutRows - nRow - kSetupImageRows, nCols);  // 20261031 ZJH 工步追踪占下半
         m_pAsmBoard->show();                     // 20261031 ZJH 显示阶段板
         m_pAsmTrace->show();                     // 20261031 ZJH 显示追踪面板
     }
     m_bAsmPlaced = true;                         // 20261010 ZJH 记下此刻的摆法
     m_strAsmPlaced = strStation;                 // 20261031 ZJH 记下摆的是哪个装配工位
+    m_bAsmRunPlaced = bRun;                      // 20261103 ZJH P5 记下按不按 ⑥ 摆的
 }
 
 // 20261031 ZJH 调机态整块布局：子页占满时只摆子页，否则按检测工位两栏或装配工位排法摆
 void RunWindow::placeSetupLayout() {
     if (!m_pFlowCanvas || AppMode::instance().mode() != AppMode::Mode::Setup) return;   // 20261011 ZJH 只管接管了编辑器的调机态
+    if (m_bHoldSetupPlace) {        // 20261103 ZJH P5 重铺中途：不翻排法（见 reloadStations）
+        m_bHeldLayout = true;       // 20261104 ZJH 评审 4：记下挡掉过整套布局
+        return;
+    }
     // 20261011 ZJH Q2c-T9：子页「模板制作」——工作台的部件统统摘下藏起，模板制作页占满整块（12 × kLayoutRows）；
     // 切回工作台时下面照旧按工位类型摆。都只做 removeWidget / addWidget，不换父（两边的预览条都嵌着原生 HALCON 窗口）
     for (QWidget* w : {static_cast<QWidget*>(m_pTemplatePage.data()), static_cast<QWidget*>(m_pAsmWizard.data()),
@@ -4422,7 +4466,8 @@ void RunWindow::placeSetupLayout() {
         // 20261031 ZJH 工作台的部件统统摘下藏起，给子页让出整块
         for (QWidget* w : {static_cast<QWidget*>(m_pVerdict), static_cast<QWidget*>(m_pNav), m_pFlowToolBox, m_pFlowBar, m_pFlowCanvas, m_pFlowToolFlow,
                            m_pFlowWorkspace, static_cast<QWidget*>(m_pAsmBoard), static_cast<QWidget*>(m_pAsmTrace), m_pFlowProps,
-                           static_cast<QWidget*>(m_pSetupPanels), static_cast<QWidget*>(m_pStationList)}) {   // 20261024 ZJH P2-a3：工位列表也让位
+                           static_cast<QWidget*>(m_pSetupPanels), static_cast<QWidget*>(m_pStationList),   // 20261024 ZJH P2-a3：工位列表也让位
+                           static_cast<QWidget*>(m_pAsmRail.data())}) {   // 20261103 ZJH P5 对位主干也让位
             if (!w) continue;  // 20261031 ZJH 没建的跳过
             m_pPanelGrid->removeWidget(w);  // 20261031 ZJH 摘下
             w->hide();                      // 20261031 ZJH 藏起
@@ -4434,7 +4479,7 @@ void RunWindow::placeSetupLayout() {
         m_strAsmPlaced.clear();        // 20261031 ZJH 忘掉摆过哪个装配工位
         syncTemplateEmbed();   // 20261103 ZJH U4：盖着整页时不就地（模板页做盖页时回整页的样子）
         // 20261103 ZJH 评审 6：整页做时页顶总有返回（生产态现场改模板清过它、跨态回来也补上；没「模板制作」页签了，不给返回就只能点「工作台」）
-        if (pCover == m_pTemplatePage.data() && m_strTplInPlace.isEmpty()) m_pTemplatePage->setBackButton(m_nTplReturnPage == 2 ? tr("返回向导") : tr("返回工作台"));
+        if (pCover == m_pTemplatePage.data() && m_strTplInPlace.isEmpty()) m_pTemplatePage->setBackButton(m_bTplBackToAlign ? tr("返回对位") : tr("返回工作台"));   // 20261103 ZJH P5
         if (pCover == m_pTemplatePage.data()) {               // 20261031 ZJH 子页是模板制作页
             QPointer<TemplatePage> pPage = m_pTemplatePage;   // 20261011 ZJH 露面之后再刷（布局落定、预览条有了尺寸）
             // 20261031 ZJH 下一拍页面还在就激活它
@@ -4451,7 +4496,8 @@ void RunWindow::placeSetupLayout() {
     const bool bInspection = !bAsm && m_pFlowToolFlow && m_pFlowWorkspace;   // 20261011 ZJH 检测工位（或空工位）：MERLIC 两栏
     // 20261011 ZJH 本函数管的部件先统统摘下藏起，再按类型摆（removeWidget 不动父子关系；预览条在工作区里，跟着工作区走）
     for (QWidget* w : {static_cast<QWidget*>(m_pVerdict), static_cast<QWidget*>(m_pNav), m_pFlowToolBox, m_pFlowBar, m_pFlowCanvas, m_pFlowToolFlow,
-                       m_pFlowWorkspace, static_cast<QWidget*>(m_pAsmBoard), static_cast<QWidget*>(m_pAsmTrace), static_cast<QWidget*>(m_pStationList)}) {
+                       m_pFlowWorkspace, static_cast<QWidget*>(m_pAsmBoard), static_cast<QWidget*>(m_pAsmTrace), static_cast<QWidget*>(m_pStationList),
+                       static_cast<QWidget*>(m_pAsmRail.data())}) {   // 20261103 ZJH P5 对位主干
         if (!w) continue;  // 20261031 ZJH 没建的跳过
         m_pPanelGrid->removeWidget(w);  // 20261031 ZJH 摘下
         w->hide();                      // 20261031 ZJH 藏起
@@ -4488,17 +4534,32 @@ void RunWindow::placeSetupLayout() {
         //   左 2 列：工具库（0–7 行，挂卡槽从这里拖）
         //   右 10 列：编辑器顶栏（0 行）/ 阶段板 + 工步追踪（1–7 行；点卡片换成那个节点的工作区，见 placeSetupCenter）
         // 20261024 ZJH P2-a3：左栏顶上 2 行放工位列表，工具库让出 2 行
-        m_pPanelGrid->addWidget(m_pStationList, 0, 0, kStationListRows, 2);
-        m_pPanelGrid->addWidget(m_pFlowToolBox, kStationListRows, 0, kLayoutRows - kStationListRows, 2);  // 20261031 ZJH 工具库在工位列表下面
-        m_pPanelGrid->addWidget(m_pFlowBar, 0, 2, kSetupBarRows, 10);  // 20261031 ZJH 编辑器顶栏占右边第一行
-        for (QWidget* w : {static_cast<QWidget*>(m_pStationList), m_pFlowToolBox, m_pFlowBar}) {          // 20261031 ZJH 显示左栏与顶栏
-            if (w) w->show();          // 20261031 ZJH 建了才显示
+        if (m_pAsmWizard && m_pAsmRail) {   // 20261103 ZJH P5（设计 §5）：左栏工位列表 + 对位主干，中间六步页
+            placeAlignLeft();
+        } else {                            // 20261103 ZJH 没接六步页（无头宿主 / 老用例）：照旧
+            m_pPanelGrid->addWidget(m_pStationList, 0, 0, kStationListRows, 2);
+            m_pPanelGrid->addWidget(m_pFlowToolBox, kStationListRows, 0, kLayoutRows - kStationListRows, 2);  // 20261031 ZJH 工具库在工位列表下面
+            m_pPanelGrid->addWidget(m_pFlowBar, 0, 2, kSetupBarRows, 10);  // 20261031 ZJH 编辑器顶栏占右边第一行
+            for (QWidget* w : {static_cast<QWidget*>(m_pStationList), m_pFlowToolBox, m_pFlowBar}) {          // 20261031 ZJH 显示左栏与顶栏
+                if (w) w->show();          // 20261031 ZJH 建了才显示
+            }
         }
         m_bAsmPlaced = false;          // 20261011 ZJH 中央两格强制重摆
         placeSetupCenter(true);        // 20261031 ZJH 中央按装配工位摆
         syncTemplateEmbed();           // 20261103 ZJH U4：装配排法不就地（换回整页的样子）
     }
     placeSetupRightColumn();           // 20261031 ZJH 右栏按此刻排法摆
+}
+
+// 20261103 ZJH P5（设计 §5）：对位工位调机的左栏与顶栏那一行——工位列表（上 2 行）+ 对位主干（余下），都 3 列宽；
+// 编辑器顶栏从第 3 列起（P1 的步骤条行落地前，六步步骤条在六步页自己的最上面）。工具库在装配排法里不摆（挂卡槽在阶段板的「＋」里挑）
+void RunWindow::placeAlignLeft() {
+    m_pPanelGrid->addWidget(m_pStationList, 0, 0, kStationListRows, 3);                              // 20261103 ZJH 工位列表
+    m_pPanelGrid->addWidget(m_pAsmRail, kStationListRows, 0, kLayoutRows - kStationListRows, 3);      // 20261103 ZJH 对位主干
+    m_pPanelGrid->addWidget(m_pFlowBar, 0, 3, kSetupBarRows, 9);                                     // 20261103 ZJH 编辑器顶栏（保存、判定在这一行）
+    for (QWidget* w : {static_cast<QWidget*>(m_pStationList), static_cast<QWidget*>(m_pAsmRail.data()), m_pFlowBar}) {   // 20261103 ZJH 显示
+        if (w) w->show();          // 20261103 ZJH 建了才显示
+    }
 }
 
 AsmInspector* RunWindow::asmInspector() const { return m_pAsmInspector.data(); }   // 20261011 ZJH 检查器（编辑器先销毁时为空）
@@ -5251,15 +5312,44 @@ void RunWindow::onFlowChanged(const QString& strStation) {
 
 // 20261031 ZJH 方案被整批换掉工位后重铺界面，必要时选回调用方要留的那个工位
 void RunWindow::reloadStations(const QString& strHint, const QString& strKeepStation) {
-    // 20261102 ZJH 与换型成功后同一条路（工位表、网格、左栏、缓存、编辑区强制重读）。
-    // 评审 m9：组合根在改方案之前已让编辑器给草稿一个了断，这里一般丢不了东西；万一丢了，说的是工位整批重铺不是换型（调用方没给话时用通用那句）
-    rebuildForNewSolution(strHint.isEmpty() ? tr("方案的工位整批换过了：编辑区里那份没生效的草稿已作废，画布已按新方案重读") : strHint);
-    // 20261010 ZJH 评审 I3：重铺会把左栏选回第一个工位（setStations 的约定）。调用方要留在某个工位（改拍照位置表 = 留在
-    // 装配工位上，阶段板接着显示）就选回去；工位已不在方案里就算了
-    if (strKeepStation.isEmpty() || !m_solution.station(strKeepStation)) return;
-    if (m_pRail->currentStation() == strKeepStation) return;                                  // 20261010 ZJH 本来就在
-    m_pRail->selectStation(strKeepStation);                                                   // 20261010 ZJH 程序化选中（不回发信号）
-    if (m_pRail->currentStation() == strKeepStation) onStationSelected(strKeepStation);       // 20261010 ZJH 选中了：补一次切工位逻辑
+    // 20261103 ZJH P5：要留在某个工位上时，重铺期间左栏会先选回第一个工位再选回来——中间那一下调机态的中间与左栏不重摆
+    // （不然六步页 / 阶段板藏一下再露：正在敲的字丢了焦点、停手生效读回把它冲掉，原生 HALCON 预览条也闪），选回来之后摆一次
+    const bool bKeep = !strKeepStation.isEmpty() && m_solution.station(strKeepStation);   // 20261103 ZJH 要留在这个工位上（工位在新方案里）
+    const bool bHold = bKeep && AppMode::instance().mode() == AppMode::Mode::Setup;          // 20261103 ZJH 调机态才有中间与左栏要摆
+    {
+        QScopedValueRollback<bool> holdGuard(m_bHoldSetupPlace, bHold || m_bHoldSetupPlace);   // 20261103 ZJH 出了这一段自动放开（嵌套的重铺不提前放）
+        // 20261102 ZJH 与换型成功后同一条路（工位表、网格、左栏、缓存、编辑区强制重读）。
+        // 评审 m9：组合根在改方案之前已让编辑器给草稿一个了断，这里一般丢不了东西；万一丢了，说的是工位整批重铺不是换型（调用方没给话时用通用那句）
+        rebuildForNewSolution(strHint.isEmpty() ? tr("方案的工位整批换过了：编辑区里那份没生效的草稿已作废，画布已按新方案重读") : strHint);
+        // 20261010 ZJH 评审 I3：重铺会把左栏选回第一个工位（setStations 的约定）。调用方要留在某个工位（改拍照位置表 = 留在
+        // 装配工位上，阶段板接着显示）就选回去；工位已不在方案里就算了
+        if (bKeep && m_pRail->currentStation() != strKeepStation) {                                 // 20261010 ZJH 不在它上面才选回去
+            m_pRail->selectStation(strKeepStation);                                                 // 20261010 ZJH 程序化选中（不回发信号）
+            if (m_pRail->currentStation() == strKeepStation) onStationSelected(strKeepStation);     // 20261010 ZJH 选中了：补一次切工位逻辑
+        }
+    }
+    // 20261103 ZJH 放开之后按此刻的工位摆一次（同一个工位、摆法没变时 placeSetupCenter 不动部件：焦点留着）
+    // 20261104 ZJH 评审 1：在 placeSetupCenter 让六步页对着工位那一跳里（换工位时生效上一个工位的改动）——不嵌套摆，外层摆完补
+    if (bHold && !m_bHoldSetupPlace) {
+        if (m_bOpeningAsm) m_bCenterRedo = true;
+        else replayHeldPlace();
+    }
+}
+
+// 20261104 ZJH P5 评审 1：见头文件
+void RunWindow::reloadStationsStayPut(const QString& strHint, const QString& strFallback) {
+    const QString strOn = m_pRail ? m_pRail->currentStation() : QString();   // 20261104 ZJH 左栏此刻选中的（重铺之前：用户点的那个）
+    reloadStations(strHint, strOn.isEmpty() ? strFallback : strOn);          // 20261104 ZJH 不在新方案里时 reloadStations 自己不留
+}
+
+// 20261104 ZJH P5 评审 4：见头文件
+void RunWindow::replayHeldPlace() {
+    const bool bLayout = m_bHeldLayout;   // 20261104 ZJH 挡掉过整套布局
+    const bool bForce = m_bHeldForce;     // 20261104 ZJH 挡掉过强制摆中间
+    m_bHeldLayout = false;                // 20261104 ZJH 记账清掉（下面摆的时候不再被挡）
+    m_bHeldForce = false;
+    if (bLayout) placeSetupLayout();      // 20261104 ZJH 整套重摆（里面按工位类型摆中间）
+    else placeSetupCenter(bForce);        // 20261104 ZJH 只摆中间（不强制时同工位、摆法没变不动部件：焦点留着）
 }
 
 // 20261031 ZJH 某工位缓存里最近一条记录的帧，没有返回空

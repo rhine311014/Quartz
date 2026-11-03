@@ -59,8 +59,16 @@ add_library(quartz_ui STATIC
     装配/AsmWizardModel.h
     装配/AsmWizardModel.cpp
     # 20261011 ZJH Q2e-T6 向导页（调机态第三页：四个步骤签 + 一步一页 + 页内删除；第 2 步嵌一块真阶段板）
+    # 20261103 ZJH P5：改成对位工位调机的六步页（不盖满全屏、不新建；左栏主干、六步步骤条）
     装配/AsmWizardPage.h
     装配/AsmWizardPage.cpp
+    # 20261103 ZJH P5 六步的纯逻辑（每一步做没做完、还差什么、主干卡背后的节点，见 TestAsmSteps.cpp）、步骤条、左栏对位主干
+    装配/AsmSteps.h
+    装配/AsmSteps.cpp
+    装配/AsmStepStrip.h
+    装配/AsmStepStrip.cpp
+    装配/AsmTrunkRail.h
+    装配/AsmTrunkRail.cpp
     # 20261025 ZJH P2-b5c：引擎变量与装配标定的撤销步（只换回这一次改的那一段；运行时按工位现取）
     装配/AsmVarsUndo.h
     装配/AsmVarsUndo.cpp

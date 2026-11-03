@@ -2,6 +2,7 @@
 #include "NewSolution.h"
 
 #include "AsmCreate.h"   // assembly::createAssemblyStation / defaultAssemblyDef：对位行
+#include "AsmWizardModel.h"   // 20261103 ZJH P5 对位行按工艺模板 / 运控平台换（借向导模型的换法）
 #include "Audit.h"       // foundation::Audit / ScopedAuditMute：试搭不记，落盘成功记一条
 #include "Paths.h"       // foundation::Paths::ensureDir：建流程目录
 #include "RecipeDoc.h"   // vision::RecipeDoc / extractRecipe / flowDirOf / safeRecipeFileStem
@@ -80,14 +81,26 @@ QString newStationRowProblem(const NewStationRow& row) {
     return QString();   // 20261024 ZJH 没问题（名字由 addStation / createAssemblyStation 查）
 }
 
-// 20261031 ZJH 新对位工位的装配定义：缺省定义换上这一行的拍照位置表，再补齐标定点
-assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras) {
+// 20261031 ZJH 新对位工位的装配定义：缺省定义换上这一行的拍照位置表，再按工艺模板 / 运控平台换（20261103 ZJH P5），最后补齐标定点
+assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras, const QString& strTemplate, const QString& strPlatform) {
     // 20261024 ZJH 评审 A-6：运动输出一律模拟——新方案 / 新工位没有现成的通道可指，传通道名会写出指着不存在通道的 PLC 输出（装配期才报）
     assembly::AssemblyDef def = assembly::defaultAssemblyDef(lstCameras, QStringList());
     def.vecPositions = newAlignPositions(nPositions, lstCameras);   // 20261023 ZJH 换成这一行的拍照位置表
     if (nPositions == 1) {   // 20261026 ZJH P2-g4 上料定位：开环、不复检（同向导「上料定位」芯片）
         def.sections.bLoop = false;          // 20261031 ZJH 上料定位只拍一次，不走闭环
         def.sections.bRecheck = false;       // 20261031 ZJH 也不做复检
+    }
+    // 20261103 ZJH P5：模板 / 平台不是缺省的，照向导模型那一套换（行按模板调：只拾取收起目标 / 对象、加料行；平台换构型、轴向回那种平台的口径）。
+    // 上料定位（1 个位置）只认引导对位：模板不动
+    const bool bTpl = !strTemplate.isEmpty() && strTemplate != QLatin1String("guide") && nPositions != 1;   // 20261103 ZJH 要换模板
+    const bool bPlat = !strPlatform.isEmpty() && strPlatform != QLatin1String("xyd");                     // 20261103 ZJH 要换平台
+    if (bTpl || bPlat) {
+        ui::AsmWizardModel m;                       // 20261103 ZJH 借向导模型的换法（与六步页改模板 / 平台同一套规则）
+        m.reset(QStringList(), lstCameras, QStringList());   // 20261103 ZJH 只要相机名（料行挑相机用）
+        m.setDef(def);                              // 20261103 ZJH 从上面这份起
+        if (bTpl) m.setTemplate(strTemplate, nullptr);   // 20261103 ZJH 换不成（认不出）就照缺省
+        if (bPlat) m.setPlatform(strPlatform, nullptr);  // 20261103 ZJH 同上
+        def = m.def();                              // 20261103 ZJH 换好的那份
     }
     assembly::addMissingCalibPoints(&def);   // 20261026 ZJH P2-f2a（裁定 P2f2-1）：每台相机一个标定点（标定不借产品 Mark）
     return def;   // 20261024 ZJH 交回
@@ -140,7 +153,8 @@ bool buildNewSolution(const NewSolutionSpec& spec, const QJsonObject& oCameraCat
         QString strErr;                                                 // 20261023 ZJH 这一行的拒绝原因
         if (const QString strWhy = newStationRowProblem(row); !strWhy.isEmpty()) return fail(pErr, rowWhy(i + 1, strWhy));   // 20261024 ZJH 没相机、位置数不对：点名第几行
         if (row.bAlign) {   // 20261023 ZJH 对位行：装配工位（位置工位、主干、卡槽一起生成）
-            const assembly::AssemblyDef def = newAlignDef(row.nPositions, lstCams);   // 20261024 ZJH 缺省定义 + 这一行的拍照位置表（运动输出模拟）
+            // 20261024 ZJH 缺省定义 + 这一行的拍照位置表（运动输出模拟）；20261104 ZJH 评审：工艺模板 / 平台照这一行选的（同「加工位」框那一路）
+            const assembly::AssemblyDef def = newAlignDef(row.nPositions, lstCams, row.strTemplate, row.strPlatform);
             if (!assembly::createAssemblyStation(&sol, row.strName, def, nullptr, &strErr)) return fail(pErr, rowWhy(i + 1, strErr));   // 20261023 ZJH 拒了：点名第几行
         } else {   // 20261023 ZJH 检测行
             vision::StationDef st = vision::Solution::makeInspectionStation(row.strName, lstCams);   // 20261102 ZJH 先搭好（P4-2 要改它的图像源）

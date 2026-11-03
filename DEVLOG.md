@@ -1,6 +1,20 @@
 # 开发记录
 
+## [2026-11-04]
+
+### 00:22 - P5-1 评审修正
+- **修改文件**: `src/09界面/装配/AsmSteps.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmWizardModel.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/09界面/系统页/NewSolution.cpp`、`src/10应用/main.cpp`、`src/tests/TestAsmSteps.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审（Opus）严重 1 条：在对位工位 A 改完马上点工位 B，换工位那一下生效 A 的改动、组合根重铺按「留在 A」把左栏拉回 A（被拒时还静默丢了改动；六步页藏起后停手到点同样拉回）——重铺改留在左栏此刻选中的工位（`reloadStationsStayPut`），换工位那一跳里的重铺不嵌套摆、外层摆完补；没生效的明说丢了与原因。重要 3 条：① 拍到过图读最近一帧（重铺就清）、④ 只看最近一次完成（PLC 轮流发拍照与计算会闪）——改成本次运行内记住，一个都没拍过算看不到；有目标+对象而读不到引擎变量时基准算看不到、③ 不打勾；同工位每次摆中间都重问训没训——改成只轻算、露面时排一次重算；重铺期间被挡的整套布局放开后按记录补摆。回退 2 条：A → B → A 回到 A 离开时那一步；没「编辑流程」权限停在 ⑥（阶段板露着）。次要：开拾取补的标定点名连两份记忆查重；新建方案的对位行带上工艺模板与平台。AsmSteps 的翻译小帮手 tx() 换成直接写 translate（i18n.py 只认直接写的字面量）。用例：新场景 alignswitch（换工位生效 / 被拒明说丢了、藏起后到点不拉回、各回各的步、没权限停 ⑥、拍到过 / 算成功过不倒退），wizardref 补基准看不到不打勾，wizard 补「④ 点复检卡留在它上面」，六步判据补基准看不到、算成功过。变异 20 处 18 红（嵌套重铺那一跳同工位重开、结局相同记等价；重铺中途被挡的整套布局只在对话框里闲置登出时走到，没夹具，记取舍）
+- **关联功能**: 对位工位调机（P5）
+
 ## [2026-11-03]
+
+### 23:44 - 对位工位改成调机六步（P5-1）
+- **修改文件**: `src/09界面/装配/AsmSteps.h/.cpp`（新）、`AsmStepStrip.h/.cpp`（新）、`AsmTrunkRail.h/.cpp`（新）、`AsmWizardPage.h/.cpp`、`AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`、`AsmMachinePanel.cpp`、`AsmStageBoard.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/09界面/系统页/AddStationDialog.h/.cpp`、`NewSolution.h/.cpp`、`src/09界面/编辑器/EditorToolBar.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`、`StationEdit.cpp`、`src/tests/TestAsmSteps.cpp`（新）、`TestAsmUi.cpp`、`TestAsmWizardModel.cpp`、`TestAcqSequenceUi.cpp`、`TestUiDesignerUi.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 重构
+- **修改内容**: 设计 §5（用户 11-03 21:42 拍、22:13 点头对应表）。装配向导不再盖满整页、不再新建：对位工位在左栏「加工位」里建（框里补「工艺模板」「运控平台」两格，照原型 stationDialog），调机态选中它就是三栏——左栏工位列表 + 对位主干卡（拍照位置 / 标定 / 产品 Mark / 对位求解与闭环 / 复检 / 拾取 / PLC 指令，状态点、摘要、锁定，悬停写背后的流程节点，点卡去那一步），中间六步页（顶上六步步骤条，P1 步骤条行落地前先放页里）：① 拍照位置（模板芯片、位置表、相机同步、采集序列）② 标定（运控平台在这一步）③ 产品 Mark ④ 闭环试对（闭环 / 复检开关、拾取示教、试跑）⑤ PLC 指令（触发、运动输出与各自协议）⑥ 运行（还差什么、精度体检；下面摆阶段板与工步追踪）。六步判据做成纯函数 AsmSteps（看不到训没训不打勾、标了一半黄……），打开工位停在第一个没做完的一步。重铺修了一处闪：改设置生效后组合根重铺，左栏会先选回第一个工位再选回来，三栏整个翻一遍、正在敲的字丢焦点——reloadStations 留在某工位时中途不重摆。工位建好后开拾取，料盘相机补标定点（同新建时每台一个）。「新建装配工位」入口改开「加工位」框（类型选好对位），向导整页与「完成 / 另建一个 / 删除这个工位」退了（删工位走工位列表）。用例：六步判据 12 条、向导场景 15 个按新路改写、新场景 aligngrid（三栏格子、⑥、节点工作区进出、切检测再切回、重铺不藏页）
+- **关联功能**: 对位工位调机（P5）
 
 ### 21:55 - 调机界面重排开工（P0）
 - **修改文件**: `docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md`、`docs/prototypes/调机界面重排/quartz-field-layout.html`、`README.md`、`src/tests/TestBlob.cpp` 等 7 个测试文件、`HANDOFF.md`

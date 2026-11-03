@@ -1,6 +1,7 @@
 // 20261024 ZJH P2-a3 「加工位」小框（见头文件）
 #include "AddStationDialog.h"
 
+#include "AsmCreate.h"   // 20261103 ZJH P5 工艺模板 / 运控平台的选项目录（同六步页）
 #include "Theme.h"   // 红字、次要色
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-h：说明收进 ⓘ（withInfoTip）
 
@@ -11,6 +12,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStandardItemModel>   // 20261103 ZJH P5 灰掉这个版本不支持的平台
 #include <QVBoxLayout>
 
 namespace quartz::ui {
@@ -82,6 +84,25 @@ AddStationDialog::AddStationDialog(const QJsonObject& oCameraCatalog, const QStr
     m_pAlignCams->setTextFormat(Qt::PlainText);            // 20261031 ZJH 相机名可能带任意字符，按纯文本显示
     m_pAlignCams->setWordWrap(true);                       // 20261031 ZJH 相机多时折行显示
     pForm->addRow(QString(), m_pAlignCams);                // 20261031 ZJH 不带字段名，挂在拍照位置下面
+    // 20261103 ZJH P5（原型 stationDialog）：对位的工艺模板与运控平台——建好后在六步页「① 拍照位置」「② 标定」里照样能改
+    m_pTemplate = new QComboBox(this);                     // 20261103 ZJH 工艺模板
+    for (const assembly::AsmChoice& c : assembly::asmTemplateChoices()) {   // 20261103 ZJH 目录里的三种核心模板（复检是叠加的段，不在这里选）
+        if (c.strId == QLatin1String("guide") || c.strId == QLatin1String("place") || c.strId == QLatin1String("pick")) m_pTemplate->addItem(c.strLabel, c.strId);
+    }
+    m_pTemplate->setToolTip(tr("引导对位：拍目标 → 拍对象 → 算偏差 → 走平台（可闭环、可复检）；贴装：放下后上看相机拍不到它（开环）；只拾取：拍料求抓取位姿。1 个拍照位置（上料定位）只用引导对位"));   // 20261103 ZJH 悬停说三种的区别
+    pForm->addRow(tr("工艺模板"), m_pTemplate);             // 20261103 ZJH 工艺模板一行
+    m_pPlatform = new QComboBox(this);                     // 20261103 ZJH 运控平台
+    for (const assembly::AsmChoice& c : assembly::asmPlatformChoices()) m_pPlatform->addItem(c.strLabel, c.strId);   // 20261103 ZJH 四种平台
+    if (auto* pItems = qobject_cast<QStandardItemModel*>(m_pPlatform->model())) {   // 20261103 ZJH 标准项模型才能把单项灰掉
+        const QVector<assembly::AsmChoice> vecPlat = assembly::asmPlatformChoices();   // 20261103 ZJH 同一份目录
+        for (int i = 0; i < vecPlat.size() && i < m_pPlatform->count(); ++i) {     // 20261103 ZJH 逐项
+            if (vecPlat.at(i).bAvailable) continue;                                // 20261103 ZJH 能选的不动
+            pItems->item(i)->setEnabled(false);                                    // 20261103 ZJH 灰掉
+            pItems->item(i)->setToolTip(vecPlat.at(i).strWhyNot);                  // 20261103 ZJH 悬停说出处
+        }
+    }
+    m_pPlatform->setToolTip(tr("平台的轴向、UVW 连接点、机械手基座在「② 标定」里设（标定走位与运动输出按它换算）"));   // 20261103 ZJH 悬停说在哪设细节
+    pForm->addRow(tr("运控平台"), m_pPlatform);             // 20261103 ZJH 运控平台一行
     pOuter->addLayout(pForm);  // 20261031 ZJH 表单放进外层竖排
     // 20261024 ZJH 说明（20261026 ZJH P2-c4：多相机每台一个图像源）——20261028 ZJH P3-h：挪进上面「类型」后面的 ⓘ
     m_pError = new QLabel(this);                           // 20261024 ZJH 拒绝原因
@@ -132,6 +153,8 @@ void AddStationDialog::onKindChanged() {
     m_pPosLabel->setVisible(bAlign);       // 20261024 ZJH 对位：拍照位置与分到的相机
     m_pPositions->setVisible(bAlign);      // 20261031 ZJH 对位才露拍照位置数
     m_pAlignCams->setVisible(bAlign);      // 20261031 ZJH 对位才露按点分到的相机
+    if (m_pForm) m_pForm->setRowVisible(m_pTemplate, bAlign);   // 20261103 ZJH P5 对位才露工艺模板（整行藏：不留空行）
+    if (m_pForm) m_pForm->setRowVisible(m_pPlatform, bAlign);   // 20261103 ZJH P5 对位才露运控平台
     syncAlign();    // 20261031 ZJH 刷新按点分到的相机那行字
     syncInspect();  // 20261103 ZJH 刷新检测的全部相机那行字（对位时藏起）
 }
@@ -154,6 +177,10 @@ void AddStationDialog::onCreate() {
     row.strName = m_pName->text();                      // 20261024 ZJH 名字（方案去空白、查重名）
     row.nPositions = m_pPositions->value();             // 20261024 ZJH 拍照位置数（检测行不看）
     row.lstCameras = row.bAlign ? alignCameras() : inspectionCameras();   // 20261024 ZJH 相机（20261026 ZJH P2-c4：一格可填多台；目录名不切；20261103 ZJH 按台数补齐）
+    if (row.bAlign) {                                   // 20261103 ZJH P5 对位：工艺模板与运控平台
+        row.strTemplate = m_pTemplate->currentData().toString();   // 20261103 ZJH guide / place / pick
+        row.strPlatform = m_pPlatform->currentData().toString();   // 20261103 ZJH xyd / uvw / dxy / robot
+    }
     QString strErr;                                     // 20261024 ZJH 拒绝原因 / 告警
     if (!m_fnCreate || !m_fnCreate(row, &strErr)) {     // 20261024 ZJH 拒了（没给落盘的也算拒）：写红字、框不关
         m_pError->setText(strErr.isEmpty() ? tr("加不了这个工位") : strErr);  // 20261031 ZJH 没给原因时给一句通用的

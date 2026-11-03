@@ -83,7 +83,8 @@ class AsmStageBoard;    // 20261010 ZJH Q1-13：阶段板（装配工位在调�
 class AsmTracePanel;    // 20261010 ZJH Q1-13：工步追踪面板（换掉编辑器的画布格）
 class AsmInspector;     // 20261011 ZJH Q2a-T8：检查器（装配工位时右栏页签多一页）
 class TemplatePage;     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
-class AsmWizardPage;    // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」
+class AsmWizardPage;    // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」（20261103 ZJH P5 对位工位六步页）
+class AsmTrunkRail;     // 20261103 ZJH P5 左栏对位主干
 class PrecisionCheckPage;   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
 class RecipeManagerPage;   // 20261027 ZJH P2-h1：配方管理页
 class SystemSettingsPage;  // 20261027 ZJH P2-h2：系统设置页
@@ -196,8 +197,10 @@ public:
     // 20261011 ZJH Q2c-T9：调机态子页（0 = 工作台、1 = 模板制作；2 新建装配工位、3 精度体检、20261019 ZJH Q14a：4 界面设计——开着才去得了，离开第 4 页 = 完成）。切页只换摆法，不换父
     void setSetupPage(int nPage);
     // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」4 步向导（组合根建、本窗口只摆；顶栏第三段进出）
+    // 20261103 ZJH P5：改成对位工位调机的六步页——不再盖满整页：调机态选中对位工位时摆在三栏中间，左栏是本窗口建的对位主干
     void setAsmWizardPage(AsmWizardPage* pPage);
-    AsmWizardPage* asmWizardPage() const;  // 20261031 ZJH 调机态第三页（装配工位向导），没挂 = 空
+    AsmWizardPage* asmWizardPage() const;  // 20261031 ZJH 对位工位六步页，没挂 = 空
+    AsmTrunkRail* asmTrunkRail() const;    // 20261103 ZJH P5 左栏对位主干（用例与截图核对；没挂六步页 = 空）
     // 20261012 ZJH Q6-T7：调机态第四页「精度体检」（组合根建、本窗口只摆；入口在编辑器顶栏与 A 面装配看板）
     void setPrecisionPage(PrecisionCheckPage* pPage);
     PrecisionCheckPage* precisionPage() const;    // 20261031 ZJH 调机态第四页（精度体检），没挂 = 空
@@ -356,6 +359,9 @@ public slots:
     // 20261102 ZJH 评审 I3：strHint = 编辑区丢了草稿时说的话（空 = 通用那句）；strKeepStation 非空且还在方案里 = 重铺之后选回它
     //（改拍照位置表时留在装配工位上——左栏重铺缺省选第一个工位，装配工位不在第一个时阶段板会消失）
     void reloadStations(const QString& strHint = QString(), const QString& strKeepStation = QString());
+    // 20261104 ZJH P5 评审 1：改装配工位设置之后的重铺——留在左栏此刻选中的工位（空才留 strFallback）。改的工位不一定是此刻看着的：
+    // 换工位那一下冲刷上一个工位的停手改动、或六步页藏起之后停手到点，用户已经点了别的工位，留在改的那个会把他拉回去
+    void reloadStationsStayPut(const QString& strHint, const QString& strFallback);
     // 20261102 ZJH P2-e2：重装之后（组合根在装配成功的出口调）格子规划变了——工位加 / 减了相机、改了触发——才重建网格，选中与最近的画面接回去；
     // 没变什么都不做（网格重建会销毁正在画实况的视图，不白做）
     void refreshGridTiles();
@@ -552,6 +558,7 @@ private:
     void refreshSetupStationList();
     bool stationEditAllowed(QString* pWhy) const;          // 20261024 ZJH 评审 A-4：现在能不能增删工位（受控没接管、产线忙拒；单次 / 停机放行）
     void onAddStationClicked();                            // 20261024 ZJH 「＋ 加工位」：闸 → 「加工位」框 → 组合根
+    void openAddStation(bool bAlign);                      // 20261103 ZJH P5 开「加工位」框（bAlign = 类型先选好对位：「新建装配工位」入口走这里）
     void onRemoveStationClicked(const QString& strStation);   // 20261024 ZJH 「删除工位」：闸 → 确认 → 组合根
     void onRenameStationClicked(const QString& strStation);   // 20261024 ZJH P2-a5「改名… / 双击」：闸 → 「改工位名」小框 → 组合根
     // 20261025 ZJH P2-b2：底栏提示带「撤销这一步」（之后又做了别的——栈顶不是刚记的那一步——就说用顶栏一步步撤）；没有会话 / 没有可撤的只说提示
@@ -772,7 +779,8 @@ private:
     QPointer<FlowEditController>         m_pFlowEditor;              // 逻辑主人（两者都是 main() 的栈对象，用 QPointer）
     QPointer<SolutionGate>               m_pSolutionGate;            // 20261011 ZJH Q2c-T11 方案保护的界面闸（组合根持有）
     QPointer<TemplatePage>               m_pTemplatePage;            // 20261011 ZJH Q2c-T9：模板制作页（组合根建、本窗口只摆）
-    QPointer<AsmWizardPage>              m_pAsmWizard;               // 20261011 ZJH Q2e-T6：新建装配工位向导（组合根建、本窗口只摆）
+    QPointer<AsmWizardPage>              m_pAsmWizard;               // 20261011 ZJH Q2e-T6：新建装配工位向导（组合根建、本窗口只摆）；20261103 ZJH P5 六步页
+    QPointer<AsmTrunkRail>               m_pAsmRail;                 // 20261103 ZJH P5 左栏对位主干（接六步页时本窗口建、认中央区作父，交给六步页驱动）
     QPointer<PrecisionCheckPage>         m_pPrecisionPage;           // 20261012 ZJH Q6-T7：精度体检页（组合根建、本窗口只摆）；第 3 号子页
     QPointer<UiDesignerPage>             m_pUiDesigner;              // 20261019 ZJH Q14a：界面设计页（本窗口第一次打开时建、认 m_pPanelHost 作父）；第 4 号子页
     QPointer<RecipeManagerPage>          m_pRecipePage;              // 20261027 ZJH P2-h1：配方管理页（第一次打开时建、认 m_pPanelHost 作父）；第 5 号子页
@@ -798,10 +806,21 @@ private:
     void placeTemplateCell();          // 20261103 ZJH U4：按此刻的就地状态摆工作区那一格（模板页或工具面板；幂等）
     bool m_bTplEmbedded = false;       // 20261103 ZJH U4：模板页就地摆着
     bool m_bTplShowWorkspace = false;  // 20261103 ZJH U4：就地做时人点了「工具面板」：那一格摆回工作区（左上「‹ 模板」回来）
-    int  m_nTplReturnPage = 0;         // 20261103 ZJH 整页做模板时返回到哪一页（向导 2 / 工作台 0）
-    void refreshWizardEntry();         // 20261011 ZJH Q2e-T6：编辑器顶栏「＋ 新建装配工位」的显隐与字（接了向导页 + 「编辑流程」能力；进行中的工位名）
-    void wireWizardEntry();            // 20261011 ZJH Q2e-T6：编辑器顶栏入口 → 第三页（编辑器与向导页谁先到都行，只接一次）
-    void onNewAssemblyRequested();     // 20261011 ZJH Q2e-T6：点了入口：去第三页（有进行中的接着做）
+    int  m_nTplReturnPage = 0;         // 20261103 ZJH 整页做模板时返回到哪一页（20261103 ZJH P5：向导整页退了，恒回工作台 0）
+    bool m_bTplBackToAlign = false;    // 20261103 ZJH P5 整页做模板是从对位六步页来的（页顶「返回对位」，回去还是那一步）
+    bool m_bTplOpenFromAlign = false;  // 20261103 ZJH P5 showTemplatePage 这一次是对位六步页叫的（只在那一次调用期间为真）
+    void refreshWizardEntry();         // 20261011 ZJH Q2e-T6：编辑器顶栏「＋ 新建装配工位」的显隐与字（20261103 ZJH P5：接了六步页 + 「编辑流程」能力才露；没有「继续」了）
+    void wireWizardEntry();            // 20261011 ZJH Q2e-T6：编辑器顶栏入口 → 加工位框（编辑器与六步页谁先到都行，只接一次）
+    void onNewAssemblyRequested();     // 20261011 ZJH Q2e-T6：点了入口：20261103 ZJH P5 开「加工位」框、类型选好对位
+    void openAlignTemplate(const QString& strStation, const QString& strNode);   // 20261103 ZJH P5 六步页点了「训练 Mark」：整页模板页对准那一条、页顶「返回对位」
+    // 20261103 ZJH P5 对位工位调机的三栏（设计 §5）：左栏工位列表 + 对位主干；中间六步页（⑥ 运行时下面摆阶段板与工步追踪）
+    void placeAlignLeft();             // 20261103 ZJH P5 左栏与顶栏那一行（装配排法、接了六步页时）
+    bool m_bAsmRunPlaced = false;      // 20261103 ZJH P5 中间此刻按「⑥ 运行」摆（六步页一行 + 阶段板 + 工步追踪）
+    bool m_bHoldSetupPlace = false;    // 20261103 ZJH P5 重铺留在某工位的那一段里：调机态中间与左栏先不摆（左栏中途选回第一个工位那一下不翻排法，见 reloadStations）
+    bool m_bHeldLayout = false;        // 20261104 ZJH P5 评审 4：上面那一段里挡掉过整套布局（applyPanels 摘光了部件，放开后要整套重摆）
+    bool m_bHeldForce = false;         // 20261104 ZJH P5 评审 4：挡掉过强制摆中间
+    bool m_bOpeningAsm = false;        // 20261104 ZJH P5 评审 1：placeSetupCenter 正在让六步页对着工位（换工位会先生效上一个工位的改动、那一跳重铺）
+    bool m_bCenterRedo = false;        // 20261104 ZJH P5 评审 1：上面那一跳里重铺过——外层摆完 openStation 之后按此刻重摆
     void refreshPrecisionEntry();      // 20261012 ZJH Q6-T7：编辑器顶栏「精度体检」的显隐（接了体检页 + 「做标定」能力）
     void wirePrecisionEntry();         // 20261012 ZJH Q6-T7：编辑器顶栏入口 → 第四页（只接一次）
     void onPrecisionRequested();       // 20261012 ZJH Q6-T7：点了入口：去第四页（唯一连接要求槽是成员函数，不能是 lambda）
@@ -1026,6 +1045,8 @@ private:
     void placeSetupRightColumn();
     // 20261010 ZJH Q1-13：调机态中央两格按当前工位摆（装配工位 = 阶段板 + 工步追踪；其余 = 预览条 + 画布）。bForce 见实现
     void placeSetupCenter(bool bForce);
+    // 20261104 ZJH P5 评审 4：放开「重铺留在某工位」之后按挡掉的补摆（挡过整套布局就整套重摆，否则摆中间、带上挡掉的那次强不强制）
+    void replayHeldPlace();
     // 20261011 ZJH Q2a-T8 右栏页签里的「检查器」：装配工位加上（并换到这个工位），普通工位摘掉
     void syncAsmInspectorTab(bool bAsm, const QString& strStation, const assembly::AssemblyDef& def);
     bool m_bAsmPlaced = false;   // 20261010 ZJH 中央两格此刻摆的是不是阶段板

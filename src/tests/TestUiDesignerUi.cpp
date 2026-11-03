@@ -6220,11 +6220,17 @@ int scenarioStationList(const QString& strRoot) {
     expect(pList->listWidget()->count() == 3 && pList->currentStation() == QStringLiteral("S3"), "three rows, S3 selected", pList->currentStation());
     expect(pWin->currentStation() == QStringLiteral("S3"), "the editor follows to S3", pWin->currentStation());
     // 20261024 ZJH ② 加对位工位：2 个拍照位置 → 装配工位进方案、行说明写「对位 · 2 个位置」、位置工位不进列表
-    onModalLater([](QWidget* pModal) {
+    // 20261103 ZJH P5（原型 stationDialog）：对位才露「工艺模板」「运控平台」两格；选贴装 + UVW → 建出来的定义就是它们
+    auto pbTplRows = std::make_shared<bool>(false);   // 20261103 ZJH 两格只在对位时露
+    onModalLater([pbTplRows](QWidget* pModal) {
         auto* pDlg = qobject_cast<AddStationDialog*>(pModal);
         if (!pDlg) return false;
+        const bool bHiddenForInspection = pDlg->templateCombo()->isHidden() && pDlg->platformCombo()->isHidden();   // 20261103 ZJH 检测时藏着
         pDlg->kindCombo()->setCurrentIndex(1);
+        *pbTplRows = bHiddenForInspection && pDlg->templateCombo()->isVisible() && pDlg->platformCombo()->isVisible();   // 20261103 ZJH 对位时露
         pDlg->positionsSpin()->setValue(2);
+        pDlg->templateCombo()->setCurrentIndex(pDlg->templateCombo()->findData(QStringLiteral("place")));   // 20261103 ZJH 贴装
+        pDlg->platformCombo()->setCurrentIndex(pDlg->platformCombo()->findData(QStringLiteral("uvw")));     // 20261103 ZJH UVW 模组
         pDlg->createButton()->click();
         return true;
     }, "add alignment: the dialog showed up");
@@ -6232,6 +6238,14 @@ int scenarioStationList(const QString& strRoot) {
     pump(400);
     const qv::StationDef* pAsm = pSol->station(QStringLiteral("对位1"));
     expect(pAsm && qv::isAssemblyStation(*pAsm), "the alignment station is in the solution");
+    expect(*pbTplRows, "template and platform rows only for an alignment station");
+    {
+        quartz::assembly::AssemblyDef dTpl;   // 20261103 ZJH 建出来的定义
+        QString strTplErr;
+        expect(pAsm && quartz::assembly::assemblyDefOf(*pAsm, &dTpl, &strTplErr) && dTpl.strTemplate == quartz::assembly::kAsmTemplatePlace
+                   && dTpl.stage.eKind == quartz::align::StageKind::Uvw,
+               "the dialog's template (place) and platform (UVW) made it into the station", dTpl.strTemplate + QStringLiteral(" / ") + strTplErr);
+    }
     QString strAsmRow;   // 20261024 ZJH 对位那一行的字
     for (int i = 0; i < pRows->count(); ++i) {
         if (pRows->item(i)->data(Qt::UserRole).toString() == QStringLiteral("对位1")) strAsmRow = pRows->item(i)->text();

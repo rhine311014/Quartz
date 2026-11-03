@@ -25,6 +25,9 @@ struct NewStationRow {
     QString strName;            // 工位名
     QStringList lstCameras;     // 相机（至少一台；检测：20261026 ZJH P2-c1 起每台都拍、一次触发凑齐每台一帧；对位：拍照位置按点轮流分给它们）
     int nPositions = 4;         // 对位：拍照位置数（2–16 的偶数：一个点 = 目标 + 对象两个位置）
+    // 20261103 ZJH P5（原型 stationDialog）：对位的工艺模板（guide 引导对位 / place 贴装 / pick 只拾取；空 = 引导对位）与运控平台（xyd / uvw / dxy / robot；空 = XYθ）
+    QString strTemplate;
+    QString strPlatform;
 };
 
 // 20261023 ZJH 「新建方案」框交来的全部
@@ -49,7 +52,8 @@ QStringList cleanCameraNames(const QStringList& lstCameras);   // 20261024 ZJH �
 // 评审 I4：整格（去首尾空白）正好是目录里的一个名字时不切（手改 / 导入的方案里相机名可能带这些字符：切开会静默变成两台模拟相机）
 QStringList splitCameraNames(const QString& strText, const QStringList& lstKnown = {});
 QString newStationRowProblem(const NewStationRow& row);         // 20261024 ZJH 一行的问题（名字带「/」、没相机、对位位置数不是 2–16 的偶数）；没有交回空（空名、重名由方案查）
-assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras);   // 20261024 ZJH 对位行的装配定义：缺省 + 拍照位置表、运动输出模拟
+// 20261024 ZJH 对位行的装配定义：缺省 + 拍照位置表、运动输出模拟；20261103 ZJH P5 再按工艺模板与运控平台换（空 = 缺省；上料定位只认引导对位）
+assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras, const QString& strTemplate = QString(), const QString& strPlatform = QString());
 
 // 20261023 ZJH 对位行的拍照位置表：n 个位置，第 k 个（0 起）点号 k/2 + 1、偶数是目标奇数是对象，相机按点轮流（点 1 第一台、点 2 第二台……）
 QVector<assembly::AsmPosition> newAlignPositions(int nPositions, const QStringList& lstCameras);
