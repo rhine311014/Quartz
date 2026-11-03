@@ -136,6 +136,9 @@ select { width: 100%; }
 .view { position: relative; background: var(--sunk); border: 1px solid var(--line-soft); border-radius: 5px; overflow: hidden; aspect-ratio: 4 / 3; max-width: 100%; }
 .view.wide { aspect-ratio: 16 / 9; }
 .view canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+/* 卡尺波形（照 DEMO / 真软件 CaliperWaveChart 的配色：深底、黄投影、绿滤波、红门槛、橙峰、青边、白锁定） */
+.wavebox { margin-top: 8px; border: 1px solid var(--line-soft); border-radius: 5px; overflow: hidden; background: #181818; }
+.wavebox canvas { width: 100%; height: auto; display: block; touch-action: none; }
 .view .badge { position: absolute; left: 8px; top: 8px; font-size: 12px; background: rgba(15,19,27,.82); border: 1px solid var(--line); border-radius: 3px; padding: 1px 6px; }
 .view .hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); font-size: 13px; background: rgba(15,19,27,.86); border: 1px solid var(--accent); color: var(--text); border-radius: 4px; padding: 3px 10px; white-space: nowrap; max-width: 92%; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .empty { display: grid; place-items: center; text-align: center; gap: 10px; padding: 40px 16px; color: var(--dim); }
@@ -435,14 +438,15 @@ const Model = (() => {
   function tplCheck(s, st, own) { const o = tplOwner(s, st, own, false); return o && o.tp.model ? tplFind(o.tp, markFrame(s.seq + 1, o.key), tplCtx(s, st, o)) : null; }
   // 哪些参数随配方（其余属于方案）；缺省值同时是「本配方尚未设定」时补上的值。
   // 测量框在件的局部坐标里（中心是件中心、不随件转），由形状匹配的位姿带着走：卡尺 = 旋转矩形（中心、搜索方向、半长、半宽），找圆 = 圆环
-  const RECIPE_KEYS = { shape: ['roi', 'trained', 'trainedFor', 'tp'], circle: ['roi'], caliper: ['roi', 'mode', 'pol', 'thr'], judge: ['limits'],
+  const RECIPE_KEYS = { shape: ['roi', 'trained', 'trainedFor', 'tp'], circle: ['roi'], caliper: ['roi', 'mode', 'pol', 'thr', 'method', 'minSnr', 'channel', 'pick', 'lock'], judge: ['limits'],
     // AI：检测区域、模型（交付包）、上一版模型（退回用）、阈值、样本都随配方——不同尺寸各训各的
     aiAnom: ['roi', 'model', 'prevModel', 'thr', 'samples'], aiCls: ['roi', 'model', 'prevModel', 'minConf', 'samples'], aiSeg: ['roi', 'model', 'prevModel', 'maxArea', 'samples'], ocr: ['roi', 'engine', 'pattern'] };
   const TOOL_DEFAULTS = {
     source: { cam: null, trig: '连续', expoUs: 3000, gainDb: 0, mmPerPx: 0.02, grabbed: false },   // 每台相机一个图像源，参数各管各的（方案）
     shape: { roi: null, trained: false, trainedFor: null, tp: null },   // tp = 模板（框选方式、参数自动 / 手动、擦除、实拍图、线上模型、版本）
     circle: { roi: { cx: 0, cy: 0, rIn: 24, rOut: 76 } },
-    caliper: { roi: { cx: 0, cy: 0, phi: 0, len1: 60, len2: 18 }, mode: '边对', pol: '不关心', thr: 30 },
+    // 卡尺新建缺省 = 自动找边 + 单边 + 离框中心最近（同真软件 11-03）；阈值档留给老方案；lock = 波形上单击锁定的那条边（件的局部坐标里一点 + 极性 + 尺度）
+    caliper: { roi: { cx: 0, cy: 0, phi: 0, len1: 60, len2: 18 }, method: '自动', mode: '单边', pol: '不关心', thr: 30, minSnr: 4, channel: '自动', pick: '离框中心最近', lock: null },
     judge: { limits: {} },
     // AI 工具缺省框住整件（跟着定位走）；推理设备与训练在哪属于方案；job = 正在训练的那一单（不随配方）
     aiAnom: { roi: { cx: 0, cy: 0, phi: 0, len1: 258, len2: 198 }, model: null, prevModel: null, thr: 0.5, samples: { ok: 0, ng: 0 }, dev: '自动', job: null },
@@ -577,20 +581,91 @@ const Model = (() => {
     if (Math.abs(x) <= g.pw / 2 + g.rim && Math.abs(y) <= g.ph / 2 + g.rim) return 30;      // 边框：暗
     return 70;                                                                               // 背景
   }
-  // 卡尺：沿搜索方向在框的中线上找灰度跳变，按极性与阈值筛；s = 离框中心的距离（画布像素，负 = 搜索起点那侧）
-  function caliperEdges(g, roi, thr, pol) {
-    const ux = Math.cos(roi.phi), uy = Math.sin(roi.phi);
-    const out = [];
-    let prev = gray(g, roi.cx - ux * roi.len1, roi.cy - uy * roi.len1);
-    for (let s = -roi.len1 + 0.5; s <= roi.len1; s += 0.5) {
-      const v = gray(g, roi.cx + ux * s, roi.cy + uy * s);
-      if (v !== prev) {
-        const d = v - prev;
-        if (Math.abs(d) >= thr && (pol === '不关心' || (pol === '暗→亮') === (d > 0))) out.push({ s, d });
-        prev = v;
-      }
-    }
+  // ---- 卡尺找边（照真软件 11-03 的两档，原型简化） ----
+  // 沿框的轴线 1 px 一步取样，框宽方向 9 条线平均成「投影」；亮度跟着曝光 / 增益走（同画面），再叠传感器噪声（每帧不同、按种子；增益放大噪声）。
+  //   阈值档（老方案）= σ 1 的导数幅值 ≥ 边缘阈值、极性对得上：曝光一暗幅值就不够，量不到边；
+  //   自动档（新建缺省，照 DEMO）= σ 1 / 2 / 4 三个尺度的导数 + 局部噪声（MAD，中心留 3σ 保护带）：
+  //     信噪比 ≥ 下限、够显著（幅值 ≥ 这一尺度最强的 20%）、相邻尺度上也在，才算「可选的边」；位置追到最细的尺度。曝光变了照样找到，噪声尖刺不算。
+  // 位置 s = 离框中心的距离（画布像素，负 = 搜索起点那侧）；波形上显示 t = s + 半长（同真软件，从框起点量）
+  const EDGE_METHODS = ['自动', '阈值'];
+  const EDGE_PICKS = ['离框中心最近', '最强', '首边', '末边', '指定位置'];
+  const EDGE_CHANNELS = ['自动', '灰度', '纹理'];
+  const camGain = src => Math.min(1.6, Math.max(0.15, (((src && src.expoUs) || 3000) / 5000) * Math.pow(10, ((src && src.gainDb) || 0) / 20)));   // 5000 µs、0 dB 正好
+  const scanOpt = (st, src, seq) => ({ k: camGain(src), noise: 2.5 * Math.pow(10, ((src && src.gainDb) || 0) / 20), seed: seq * 1009 + frameKey(st, src.id) * 7 });
+  function gaussK(sig) { const r = Math.ceil(3 * sig), w = []; let sum = 0; for (let j = -r; j <= r; j++) { const v = Math.exp(-j * j / (2 * sig * sig)); w.push(v); sum += v; } return { r, w: w.map(v => v / sum) }; }
+  function smooth(a, sig) { const { r, w } = gaussK(sig), n = a.length, out = new Array(n); for (let i = 0; i < n; i++) { let s = 0; for (let j = -r; j <= r; j++) s += a[Math.max(0, Math.min(n - 1, i + j))] * w[j + r]; out[i] = s; } return out; }
+  // 尺度归一的导数：高 h 的台阶在每个尺度上峰值都约等于 h（阈值读起来就是「灰度差」；镜头本身的 0.8 px 模糊也算进去）
+  const BLUR = 0.8;
+  function deriv(a, sig) { const m = smooth(a, sig), n = a.length, kk = Math.sqrt(2 * Math.PI) * Math.hypot(sig, BLUR) / 2, out = new Array(n).fill(0); for (let i = 1; i < n - 1; i++) out[i] = (m[i + 1] - m[i - 1]) * kk; return out; }
+  function localNoise(d, guard, win) {
+    const n = d.length, out = new Array(n);
+    for (let i = 0; i < n; i++) { const v = []; for (let j = i - win; j <= i + win; j++) if (j >= 0 && j < n && Math.abs(j - i) > guard) v.push(Math.abs(d[j])); v.sort((a, b) => a - b); out[i] = Math.max(0.3, 1.4826 * (v.length ? v[v.length >> 1] : 0)); }
     return out;
+  }
+  // 投影：框宽方向 9 条线平均 → 光学模糊 → 加噪声；pad = 框两头各多取几个样本（波形上灰底的外延区，给大尺度留余量）
+  function caliperProfile(g, roi, opt, pad) {
+    const ux = Math.cos(roi.phi), uy = Math.sin(roi.phi), vx = -uy, vy = ux, n = Math.round(2 * roi.len1) + 1 + 2 * pad, raw = new Array(n);
+    for (let i = 0; i < n; i++) { const s = i - pad - roi.len1; let sum = 0; for (let l = 0; l < 9; l++) { const b = (l / 8 * 2 - 1) * roi.len2 * 0.9; sum += gray(g, roi.cx + ux * s + vx * b, roi.cy + uy * s + vy * b); } raw[i] = sum / 9 * opt.k; }
+    return smooth(raw, BLUR).map((v, i) => Math.max(0, Math.min(255, v + (rnd(opt.seed + i * 31) + rnd(opt.seed + i * 57 + 9) + rnd(opt.seed + i * 77 + 3) - 1.5) * 2 * opt.noise)));
+  }
+  const extremaOf = d => { const out = []; for (let i = 1; i < d.length - 1; i++) { const a = Math.abs(d[i]); if (a > 1e-9 && a >= Math.abs(d[i - 1]) && a > Math.abs(d[i + 1])) out.push(i); } return out; };
+  const subPx = (d, i) => { const a = Math.abs(d[i - 1]), b = Math.abs(d[i]), c = Math.abs(d[i + 1]), den = a - 2 * b + c; return Math.abs(den) > 1e-9 ? Math.max(-0.5, Math.min(0.5, 0.5 * (a - c) / den)) : 0; };   // 抛物线插值到亚像素
+  // 一次找边：返回波形（投影 / 滤波 / 门槛包络 / 峰）+ 可选的边 + 按「找什么 / 取边」量到的值（v：单边 = 位置，边对 = 宽度；画布像素）
+  function caliperScan(g, roi, t, opt) {
+    const auto = t.method !== '阈值', pad = auto ? 12 : 3;
+    const prof = caliperProfile(g, roi, opt, pad), n = prof.length;
+    const sOf = i => i - pad - roi.len1, inBox = i => Math.abs(sOf(i)) <= roi.len1 + 0.5;
+    const polOk = d => t.pol === '不关心' || (t.pol === '暗→亮') === (d > 0);
+    const ux = Math.cos(roi.phi), uy = Math.sin(roi.phi);
+    const lockS = t.lock ? (t.lock.x - roi.cx) * ux + (t.lock.y - roi.cy) * uy : null;
+    const res = { auto, pad, len1: roi.len1, prof, lockS, channel: auto ? (t.channel === '纹理' ? '纹理' : '灰度') : '灰度', edges: [], picked: [], v: NaN, why: '' };
+    let all = [];   // 所有候选（含不可选的），锁定时用
+    if (!auto) {
+      const d = deriv(prof, 1);
+      res.sigma = 1; res.filt = d; res.env = d.map(() => t.thr); res.gate = t.thr;
+      res.peaks = extremaOf(d).filter(inBox).filter(i => Math.abs(d[i]) >= t.thr * 0.25).map(i => ({ i, s: sOf(i) + subPx(d, i), d: d[i], snr: null, sel: Math.abs(d[i]) >= t.thr && polOk(d[i]) }));
+      res.edges = res.peaks.filter(p => p.sel);
+      all = res.peaks.filter(p => Math.abs(p.d) >= t.thr);
+    } else {
+      const lo = res.channel === '纹理' ? smooth(prof, 2) : null;
+      const src = lo ? smooth(prof.map((v, i) => Math.abs(v - lo[i])), 3) : prof;   // 纹理通道 = 粗糙度曲线（投影减去它的平滑，取绝对值再平滑）
+      const sc = [1, 2, 4].map(sig => {
+        const d = deriv(src, sig), nz = localNoise(d, Math.ceil(3 * sig), 30);
+        const c = extremaOf(d).filter(inBox).map(i => ({ i, s: sOf(i) + subPx(d, i), d: d[i], snr: Math.abs(d[i]) / nz[i], sig })).filter(x => x.snr >= 2);
+        return { sig, d, nz, c, max: c.reduce((m, x) => Math.max(m, x.snr), 0), amax: c.reduce((m, x) => Math.max(m, Math.abs(x.d)), 0) };
+      });
+      const linked = (j, x) => [j - 1, j + 1].some(k => sc[k] && sc[k].c.some(y => Math.sign(y.d) === Math.sign(x.d) && Math.abs(y.i - x.i) <= Math.max(2, sc[k].sig)));
+      // 追到最细尺度：一级一级往细里走（4 → 2 → 1），每级只认离上一级 ≤ max(1.5, 这一级 σ) 的同极性候选，追不下去就停在当前级
+      const fine = (j, x) => { let cur = x; for (let k = j - 1; k >= 0; k--) { const y = sc[k].c.filter(z => Math.sign(z.d) === Math.sign(x.d) && Math.abs(z.s - cur.s) <= Math.max(1.5, sc[k].sig)).sort((a, b) => Math.abs(a.s - cur.s) - Math.abs(b.s - cur.s))[0]; if (!y) break; cur = { ...x, i: y.i, s: y.s }; } return cur; };
+      for (const [j, L] of sc.entries()) for (const x of L.c) x.sel = res.channel === '灰度' && x.snr >= t.minSnr && Math.abs(x.d) >= 0.2 * L.amax && linked(j, x) && polOk(x.d);   // 显著按幅值比（强边旁边的局部噪声会被它的响应抬高，按信噪比比会把弱边误杀）
+      const merged = [];   // 各尺度可选的边追到最细尺度、去重（2 px 内留信噪比高的）
+      for (const [j, L] of sc.entries()) for (const x of L.c.filter(z => z.sel).map(z => fine(j, z))) { const k = merged.findIndex(y => Math.abs(y.s - x.s) <= 2 && Math.sign(y.d) === Math.sign(x.d)); if (k < 0) merged.push(x); else if (x.snr > merged[k].snr) merged[k] = x; }
+      res.edges = merged.sort((a, b) => a.s - b.s);
+      all = sc.flatMap((L, j) => L.c.map(z => fine(j, z)));
+      const show = sc[1];   // 波形画 σ 2（量到的边是哪个尺度的就画哪个）
+      res.scales = sc; res.sigma = show.sig; res.filt = show.d; res.env = show.nz.map(v => v * t.minSnr); res.gate = t.minSnr; res.peaks = show.c.map(z => ({ ...z, s: fine(1, z).s }));   // 峰画在追到最细尺度的位置上（与量到的边对齐）
+      if (res.channel === '纹理') res.why = '纹理通道没找到分界：这张图上的边是亮度台阶（纹理通道只在「粗糙 → 光滑」的分界上找），用「自动」或「灰度」';
+    }
+    if (res.why) return res;
+    const E = res.edges;
+    if (t.mode === '边对') {
+      for (let a = 0; a + 1 < E.length; a++) if (Math.sign(E[a].d) !== Math.sign(E[a + 1].d)) { res.picked = [E[a], E[a + 1]]; break; }
+      if (res.picked.length) res.v = res.picked[1].s - res.picked[0].s; else res.why = E.length ? `只找到 ${E.length === 1 ? '1 条边' : '同一种极性的边'}，配不成对` : '没找到边';
+      return res;
+    }
+    let p = null;
+    if (t.pick === '指定位置' && t.lock) {
+      if (Math.abs(lockS) > roi.len1) { res.why = `锁定的那条边不在框里了（离框中心 ${lockS.toFixed(0)} px，框半长 ${roi.len1.toFixed(0)} px）：把框挪回去，或在波形上重新单击锁定`; return res; }
+      const tol = Math.max(3, 2 * (t.lock.sig || 1));
+      const near = all.filter(x => Math.sign(x.d) === t.lock.pol && Math.abs(x.s - lockS) <= 1.5 * tol);   // 位置门：离锁定点 1.5 倍容差以内、同极性
+      p = near.sort((a, b) => (b.snr || Math.abs(b.d)) * Math.exp(-(((b.s - lockS) / tol) ** 2)) - (a.snr || Math.abs(a.d)) * Math.exp(-(((a.s - lockS) / tol) ** 2)))[0] || null;
+      if (!p) { res.why = '锁定的那条边这一件没找到（附近没有同极性的边）'; return res; }
+    } else if (E.length) {
+      const by = { '离框中心最近': (a, b) => Math.abs(a.s) - Math.abs(b.s), '最强': (a, b) => (b.snr || Math.abs(b.d)) - (a.snr || Math.abs(a.d)), '首边': (a, b) => a.s - b.s, '末边': (a, b) => b.s - a.s }[t.pick] || ((a, b) => Math.abs(a.s) - Math.abs(b.s));
+      p = [...E].sort(by)[0];
+    }
+    if (p) { res.picked = [p]; res.v = p.s; } else res.why = auto ? `没找到边（信噪比 ≥ ${t.minSnr} 的一条都没有）` : `没找到边（幅值 ≥ 阈值 ${t.thr} 的一条都没有）`;
+    return res;
   }
   // 找圆：圆环要整圈夹住孔边才找得到
   function circleFit(g, roi) { const d = Math.hypot(g.hx - roi.cx, g.hy - roi.cy); return d + g.hr <= roi.rOut && g.hr - d >= roi.rIn; }
@@ -660,11 +735,9 @@ const Model = (() => {
         const ok = can && circleFit(g, t.roi);
         out.items.push({ key: t.id, tool: t.id, src: sid, type: 'circle', name, unit: 'mm', v: ok ? mm(2 * g.hr) : NaN, why: !can ? '没定位到件' : ok ? '' : '圆环没套住孔' });
       } else {
-        const es = can ? caliperEdges(g, t.roi, t.thr, t.pol) : [];
-        let v = NaN, why = can ? '' : '没定位到件';
-        if (can && t.mode === '边对') { if (es.length >= 2) v = mm(es[1].s - es[0].s); else why = es.length ? '只找到 1 条边' : '没找到边'; }
-        if (can && t.mode === '单边') { if (es.length) v = mm(es[0].s); else why = '没找到边'; }
-        out.items.push({ key: t.id, tool: t.id, src: sid, type: 'caliper', name, unit: 'mm', v, why, edges: es });
+        const sc = can ? caliperScan(g, t.roi, t, scanOpt(st, src, seq)) : null;   // 按这台相机此刻的曝光 / 增益量（同画面）
+        const v = sc && Number.isFinite(sc.v) ? mm(sc.v) : NaN, why = !can ? '没定位到件' : sc.why;
+        out.items.push({ key: t.id, tool: t.id, src: sid, type: 'caliper', name, unit: 'mm', v, why, edges: sc ? sc.edges.map(e => ({ s: e.s, d: e.d, snr: e.snr })) : [], snr: sc && sc.picked.length ? sc.picked[0].snr : null });
       }
     }
     for (const t of st.tools) {
@@ -882,8 +955,8 @@ const Model = (() => {
       case 'SELECT_TILE': s.tileSel = a.sid; break;
       // 检测工位：相机参数改在选中的那个图像源上；对位工位的曝光是工位级
       case 'SET_CAM': { const t = st && st.kind === 'inspect' ? tool(s, s.sel) : null; if (t && t.type === 'source') { t.cam = a.cam; t.grabbed = false; delete s.last[st.sid]; reeval(s, st); } break; }
-      case 'SET_EXPO': { const t = st && st.kind === 'inspect' ? tool(s, s.sel) : null; if (t && t.type === 'source') t.expoUs = a.v; else if (st && st.kind === 'align') st.expoUs = a.v; break; }
-      case 'SET_GAIN': { const t = st && st.kind === 'inspect' ? tool(s, s.sel) : null; if (t && t.type === 'source') t.gainDb = a.v; break; }
+      case 'SET_EXPO': { const t = st && st.kind === 'inspect' ? tool(s, s.sel) : null; if (t && t.type === 'source') { t.expoUs = a.v; reeval(s, st); } else if (st && st.kind === 'align') st.expoUs = a.v; break; }   // 测量按画面亮度量：曝光改了跟着重算
+      case 'SET_GAIN': { const t = st && st.kind === 'inspect' ? tool(s, s.sel) : null; if (t && t.type === 'source') { t.gainDb = a.v; reeval(s, st); } break; }
       case 'SET_TRIG': { const t = st && st.kind === 'inspect' ? tool(s, s.sel) : null; if (t && t.type === 'source') t.trig = a.v; break; }
       case 'SET_SCALE': { const t = st && st.kind === 'inspect' ? tool(s, s.sel) : null; if (t && t.type === 'source') { t.mmPerPx = a.v; reeval(s, st); } break; }
       case 'GRAB': if (st && st.kind === 'inspect' && sources(st).some(x => x.cam)) { s.seq++; for (const x of sources(st)) if (x.cam) x.grabbed = true; s.last[st.sid] = evaluate(s, st, s.seq); } break;   // 工位上的相机一起拍
@@ -904,6 +977,17 @@ const Model = (() => {
       }
       case 'DELETE_TOOL': if (st && st.kind === 'inspect') { const i = st.tools.findIndex(x => x.id === a.id); const t = st.tools[i]; if (!t) break; if (t.type === 'source' && sources(st).length <= 1) { s.toast = '工位至少留一台相机（一个图像源）'; break; } st.tools.splice(i, 1); if (t.type === 'source') { const f = sources(st)[0].id; st.tools.forEach(x => { if (x.src === t.id) x.src = f; }); } s.sel = st.tools[Math.max(0, i - 1)].id; delete s.last[st.sid]; reeval(s, st); } break;
       case 'SET_ROI': { const t = tool(s, a.id); if (t) { t.roi = a.roi; if (t.tp && t.tp.model && t.trained && t.trainedFor === P.key) tplLive(s, st, tplOwner(s, st, { kind: 'tool', id: t.id }, true), '改模板框'); else { t.trained = false; t.trainedFor = null; } t.unset = false; reeval(s, st); } break; }       // 模板框：有模型就马上按新框重训（改了就生效），没有才算没训练
+      case 'LOCK_EDGE': {   // 波形上单击一个峰：锁定量这条边——记它在件上的点（框挪了也认它）+ 极性 + 尺度；自动档这条比下限弱就把下限降到它
+        const t = tool(s, a.id);
+        if (!(t && t.type === 'caliper')) break;
+        const ux = Math.cos(t.roi.phi), uy = Math.sin(t.roi.phi);
+        t.pick = '指定位置'; t.lock = { x: t.roi.cx + ux * a.s, y: t.roi.cy + uy * a.s, pol: a.d > 0 ? 1 : -1, sig: a.sig || 1 };
+        if (t.method !== '阈值' && a.snr != null && a.snr < t.minSnr) t.minSnr = Math.max(2, Math.floor(a.snr * 2) / 2);
+        t.unset = false;
+        s.toast = `已锁定这条${a.d > 0 ? '暗→亮' : '亮→暗'}边（t = ${(a.s + t.roi.len1).toFixed(1)}）：以后量离它最近的同极性边，框挪了也认这个点；不要了把「取边」改回去`;
+        reeval(s, st);
+        break;
+      }
       case 'SET_TOOL_ROI': { const t = tool(s, a.id); if (t) { t.roi = a.roi; t.unset = false; reeval(s, st); } break; }                                   // 测量框：改了就生效
       case 'TRAIN': {   // 训练 = 造候选 → 回测（训练图 + 最近 20 张）→ 不比线上差才换上去、记一版
         const t = tool(s, a.id); const src = t && st.tools.find(x => x.id === srcOf(st, t));
@@ -1193,7 +1277,7 @@ const Model = (() => {
 
   return { TPL_PARAMS, tplNew, tplOwner, tplCtx, tplEff, tplCheck, tplHasText, snBox, isAI, posReady, AI_NEED, AI_CLASSES, AI_DEVICES, TRAIN_WHERE, OCR_ENGINES, LOC_METHODS, sources, srcOf, frameKey, anyGrabbed, CAL_METHODS, calMethod, calReady, CAMERAS, PRODUCTS, TOOLS, ALIGN_TOOLS, STAGES, TRIGGERS, PLATFORMS, TEMPLATES, ROLES, TSRC, MOUNTS, ALIGN_CMDS, CAL_MODES, POLARITIES, SIM_DOWN, isLoading, markOff, needRef,
     initial, reduce, progress, evaluate, alignEval, frame, points, lonely, dupPts, sameSpot, markSpot, solverName, stCams, freeCams, usedCams, prodPositions, product, productName, recipe, judgeOk,
-    partGeo, caliperEdges, circleFit, isMeasure };
+    partGeo, gray, caliperScan, scanOpt, camGain, EDGE_METHODS, EDGE_PICKS, EDGE_CHANNELS, circleFit, isMeasure };
 })();
 
 // ============================================================================
@@ -1221,6 +1305,7 @@ const UNDO_LABEL = {
   NEW_RECIPE: a => `新建配方「${a.name}」`, SWITCH_RECIPE: a => `换到配方「${(S.recipes[a.idx] || {}).name}」`,
   SET_CAM: () => '换相机', SET_EXPO: () => '改曝光', SET_GAIN: () => '改增益', SET_TRIG: () => '改触发', SET_SCALE: () => '改像素当量', GRAB: () => '抓一帧',
   ADD_TOOL: a => `插入「${Model.TOOLS[a.tool].name}」`, DELETE_TOOL: () => '删除工具', SET_ROI: () => '改模板框', SET_TOOL_ROI: () => { const t = curTool(); return t && Model.isAI(t) ? '改检测区域' : '改测量框'; }, TRAIN: () => '训练模板', SET_PARAM: () => '改参数',
+  LOCK_EDGE: () => '锁定这条边',
   SET_LIMIT: () => '改上下限', AUTO_LIMITS: () => '自动定上下限', SET_PLC: () => '改 PLC 设置', TEST_PLC: () => '测试 PLC 连接', ACK_ALL: () => '确认报警',
   SET_POS_COUNT: a => `拍照位置改成 ${a.n} 个`, SET_POS: () => '改拍照位置', GRAB_SHOT: () => '拍一个位置', GRAB_ALL: () => '全部位置一起拍', SET_SHOT_ROI: () => '框 Mark', TRAIN_SHOT: () => '训练 Mark',
   CALIB_RUN: () => '标定走位', CALIB_SAVE: () => '存标定', SET_SOLVE: () => '改对位参数', SET_RECHECK: () => '改复检上限', ALIGN_RUN: () => '试对一次',
@@ -1323,7 +1408,7 @@ const GUIDES = {
       { t: '在图像源里把曝光调到 5000 µs，点「抓一帧」', ok: s => inspOk(s, 0, x => Model.sources(x).every(y => y.grabbed)), act: () => { goSid(sidOf('inspect')); selType('source'); dispatch({ type: 'SET_EXPO', v: 5000 }); dispatch({ type: 'GRAB' }); } },
       { t: '工具库「定位」加「形状匹配」，框住整件、训练', ok: s => inspOk(s, 0, x => x.tools.some(t => t.type === 'shape' && t.trained && t.trainedFor === Model.product(s).key)), act: () => { goSid(sidOf('inspect')); addOrSelect('shape'); trainShape(); } },
       { t: '加「找圆」，把圆环拖到孔上（内外圈夹住孔边）量孔径', ok: s => inspOk(s, 0, x => measured(s, x, 'circle')), act: () => { goSid(sidOf('inspect')); addOrSelect('circle'); circleOnHole(); } },
-      { t: '加「卡尺」，拖到左边框上（横跨边框）量边宽', ok: s => inspOk(s, 0, x => measured(s, x, 'caliper')), act: () => { goSid(sidOf('inspect')); addOrSelect('caliper'); caliperOnLeft(); } },
+      { t: '加「卡尺」（缺省自动找边，不用调阈值），拖到左边框上（横跨边框），「找什么」选边对量边宽；图下的波形看找到的边', ok: s => inspOk(s, 0, x => measured(s, x, 'caliper')), act: () => { goSid(sidOf('inspect')); addOrSelect('caliper'); caliperOnLeft(); const t = curTool(); if (t && t.type === 'caliper' && t.mode !== '边对') dispatch({ type: 'SET_PARAM', id: t.id, key: 'mode', v: '边对' }); } },
       { t: '加「判定」，上下限按最近 20 件定', ok: s => inspOk(s, 0, x => Model.judgeOk(s, x)), act: () => { goSid(sidOf('inspect')); addOrSelect('judge'); dispatch({ type: 'AUTO_LIMITS' }); } },
       { t: '加「发送结果」，测试 PLC 连接', ok: s => s.plc.tested && inspOk(s, 0, x => x.tools.some(t => t.type === 'send')), act: () => { goSid(sidOf('inspect')); addOrSelect('send'); dispatch({ type: 'TEST_PLC' }); } },
       { t: '「生产」→「启动」，跑 5 件以上', ok: s => inspOk(s, 0, x => !!s.stStat[x.sid] && s.stStat[x.sid].ok + s.stStat[x.sid].ng >= 5), act: () => { dispatch({ type: 'START' }); for (let i = 0; i < 6; i++) dispatch({ type: 'TICK' }); } },
@@ -1375,7 +1460,7 @@ const GUIDES = {
       { t: '先有一个能跑的检测方案，配方「φ8 小件」（没做就点「替我做」）', ok: s => s.recipes.some(r => r.product === 's8' && r.parts >= 5), act: () => GUIDES.one.steps.forEach(x => { if (!x.ok(S)) x.act(); }) },
       { t: '顶栏「配方」→「＋ 新建配方…」：φ12 大件，照抄当前配方', ok: s => s.recipes.some(r => r.product === 's12'), act: () => { if (S.mode !== 'setup') dispatch({ type: 'SET_MODE', mode: 'setup' }); dispatch({ type: 'NEW_RECIPE', name: 'φ12 大件', product: 's12', copy: true }); } },
       { t: '抓一帧：定位找不到（模板是 φ8 小件 训的）→ 在新图上重训形状匹配', ok: s => { const t = toolIn(s, 's12', 'shape'); return !!(t && t.trained && t.trainedFor === 's12'); }, act: () => { if (rcpIdx('s12') !== S.curRecipe) dispatch({ type: 'SWITCH_RECIPE', idx: rcpIdx('s12') }); goSid(sidOf('inspect')); selType('source'); dispatch({ type: 'GRAB' }); selType('shape'); trainShape(); } },
-      { t: '找圆、卡尺的框还在 φ8 的位置（大件的孔和边挪了）：在图上拖过去', ok: s => { const P = Model.PRODUCTS.find(p => p.key === 's12'), g = Model.partGeo(P); const c = toolIn(s, 's12', 'circle'), k = toolIn(s, 's12', 'caliper'); return !!(c && Model.circleFit(g, c.roi) && (!k || Model.caliperEdges(g, k.roi, k.thr, k.pol).length >= 2)); }, act: () => { if (rcpIdx('s12') !== S.curRecipe) dispatch({ type: 'SWITCH_RECIPE', idx: rcpIdx('s12') }); goSid(sidOf('inspect')); selType('circle'); circleOnHole(); if (stBy(sidOf('inspect')).tools.some(t => t.type === 'caliper')) { selType('caliper'); caliperOnLeft(); } } },
+      { t: '找圆、卡尺的框还在 φ8 的位置（大件的孔和边挪了）：在图上拖过去', ok: s => { const P = Model.PRODUCTS.find(p => p.key === 's12'), g = Model.partGeo(P); const c = toolIn(s, 's12', 'circle'), k = toolIn(s, 's12', 'caliper'); return !!(c && Model.circleFit(g, c.roi) && (!k || Number.isFinite(Model.caliperScan(g, k.roi, k, { k: 1, noise: 2.5, seed: 1 }).v))); }, act: () => { if (rcpIdx('s12') !== S.curRecipe) dispatch({ type: 'SWITCH_RECIPE', idx: rcpIdx('s12') }); goSid(sidOf('inspect')); selType('circle'); circleOnHole(); if (stBy(sidOf('inspect')).tools.some(t => t.type === 'caliper')) { selType('caliper'); caliperOnLeft(); } } },
       { t: '判定：孔径变成 6 mm，旧上下限（3.95–4.05）全 NG → 按最近 20 件重定', ok: s => { const j = toolIn(s, 's12', 'judge'), c = toolIn(s, 's12', 'circle'); const h = j && c && j.limits[c.id]; return !!(h && h.lo <= 6 && 6 <= h.hi); }, act: () => { if (rcpIdx('s12') !== S.curRecipe) dispatch({ type: 'SWITCH_RECIPE', idx: rcpIdx('s12') }); goSid(sidOf('inspect')); selType('judge'); dispatch({ type: 'AUTO_LIMITS' }); } },
       { t: '「生产」→「启动」，φ12 跑 5 件', ok: s => s.recipes.some(r => r.product === 's12' && r.parts >= 5), act: () => { if (rcpIdx('s12') !== S.curRecipe) dispatch({ type: 'SWITCH_RECIPE', idx: rcpIdx('s12') }); dispatch({ type: 'START' }); for (let i = 0; i < 6; i++) dispatch({ type: 'TICK' }); } },
       { t: '顶栏配方换回「φ8 小件」：不重训、不挪框、不改上下限，照样能跑', ok: s => Model.product(s).key === 's8' && s.recipes.some(r => r.product === 's12' && r.parts >= 5) && Object.values(s.last).some(r => r.kind === 'inspect' && r.prod === 's8' && r.located && r.items.every(i => Number.isFinite(i.v))), act: () => { dispatch({ type: 'SWITCH_RECIPE', idx: rcpIdx('s8') }); if (!S.running) dispatch({ type: 'START' }); for (let i = 0; i < 3; i++) dispatch({ type: 'TICK' }); } },
@@ -1636,10 +1721,17 @@ function centerCol(st) {
       <div class="tile"><span class="k">角度 ${TAG_R}</span><span class="v">${roiNum('deg', Math.round(R.phi * 1800 / Math.PI) / 10, 1, '°', '角度')}</span></div>
       <div class="tile"><span class="k">搜索长 × 宽 ${TAG_R}</span><span class="v">${roiNum('L', Math.round(R.len1 * 2), 1, '×', '搜索长')}${roiNum('Wd', Math.round(R.len2 * 2), 1, 'px', '宽')}</span></div>
       <div class="tile"><span class="k">找什么 ${TAG_R}</span><span class="v"><select data-param="mode" data-ptype="str" aria-label="边对或单边">${Model.CAL_MODES.map(x => `<option ${x === t.mode ? 'selected' : ''}>${x}</option>`).join('')}</select><select data-param="pol" data-ptype="str" aria-label="边缘极性">${Model.POLARITIES.map(x => `<option ${x === t.pol ? 'selected' : ''}>${x}</option>`).join('')}</select></span></div>
-      <div class="tile"><span class="k">边缘阈值 ${TAG_R}</span><span class="v"><input type="number" data-param="thr" value="${t.thr}"></span></div>`;
-    extra = `<dl class="res"><dt>${t.mode === '边对' ? '宽度（第 1、2 条边之间）' : '边位置（离框中心）'}</dt><dd class="num">${it ? valOrWhy(it) : '—'}</dd><dt>找到的边</dt><dd>${it && it.edges ? it.edges.length + ' 条' : '—'}</dd><dt>位置</dt><dd>跟着「形状匹配」走</dd></dl>
-      <p class="note">在图上拖：框内拖 = 移动，角上方块 = 改长宽，箭头头上的圆点 = 旋转，空白处拖 = 沿拖的方向重画一个。箭头 = 搜索方向；黄框要横跨要量的边。</p>`;
-    hint = !src.grabbed ? '先抓一帧' : it && !Number.isFinite(it.v) ? `${it.why}：把卡尺拖到边上（横跨边框）` : '';
+      <div class="tile"><span class="k">找边方法 ${TAG_R}</span><span class="v"><select data-param="method" data-ptype="str" aria-label="找边方法">${Model.EDGE_METHODS.map(x => `<option ${x === t.method ? 'selected' : ''}>${x}</option>`).join('')}</select></span></div>
+      ${t.method === '阈值' ? `<div class="tile"><span class="k">边缘阈值 ${TAG_R}</span><span class="v"><input type="number" data-param="thr" value="${t.thr}" aria-label="边缘阈值"></span></div>`
+        : `<div class="tile"><span class="k">信噪比门槛 ${TAG_R}</span><span class="v"><input type="number" step="0.5" min="2" max="50" data-param="minSnr" value="${t.minSnr}" aria-label="信噪比门槛"></span></div>
+      <div class="tile"><span class="k">通道 ${TAG_R}</span><span class="v"><select data-param="channel" data-ptype="str" aria-label="通道">${Model.EDGE_CHANNELS.map(x => `<option ${x === t.channel ? 'selected' : ''}>${x}</option>`).join('')}</select></span></div>`}
+      ${t.mode === '单边' ? `<div class="tile"><span class="k">取边 ${TAG_R}</span><span class="v"><select data-param="pick" data-ptype="str" aria-label="取边">${Model.EDGE_PICKS.map(x => `<option ${x === t.pick ? 'selected' : ''} ${x === '指定位置' && !t.lock ? 'disabled' : ''}>${x === '指定位置' && !t.lock ? '指定位置（在波形上单击一个峰）' : x}</option>`).join('')}</select></span></div>` : ''}`;
+    const lockTxt = t.pick === '指定位置' && t.lock && t.mode === '单边' ? `${t.lock.pol > 0 ? '暗→亮' : '亮→暗'} · 件上 (${Math.round(t.lock.x)}, ${Math.round(t.lock.y)})，框挪了也认它 <button class="btn small" type="button" data-act="unlockEdge">不锁了</button>` : '';
+    extra = `<div class="wavebox"><canvas id="cv-wave" data-draw="wave" data-sid="${st.sid}" data-tool="${t.id}" width="800" height="300" aria-label="卡尺波形"></canvas></div>
+      <dl class="res"><dt>${t.mode === '边对' ? '宽度（一对相反极性的边之间）' : '边位置（离框中心）'}</dt><dd class="num">${it ? valOrWhy(it) : '—'}</dd><dt>${t.method === '阈值' ? '过阈值的边' : '可选的边'}</dt><dd>${it && it.edges ? it.edges.length + ' 条' : '—'}${it && it.snr != null ? `（量的这条信噪比 ${it.snr.toFixed(1)}）` : ''}</dd>${lockTxt ? `<dt>锁定</dt><dd>${lockTxt}</dd>` : ''}<dt>位置</dt><dd>跟着「形状匹配」走</dd></dl>
+      <p class="note">波形照 DEMO：上面是拉直的区域图（沿箭头从左往右看，左手边在上），下面黄 = 投影、绿 = 滤波、红虚线 = 门槛（自动档 = 局部噪声 × 信噪比门槛；阈值档 = 边缘阈值，红线可以上下拖）、三角 = 候选峰（实心橙 = 可选）、青线 = 量到的边、白虚线 = 锁定的位置。<b>单击一个峰 = 锁定量这条边</b>。自动档不用调阈值，曝光变了照样找到；阈值档留给老方案。</p>
+      <p class="note">在图上拖：框内拖 = 移动，角上方块 = 改长宽，箭头头上的圆点 = 旋转，空白处拖 = 沿拖的方向重画一个；拖的时候波形跟着变。箭头 = 搜索方向；黄框要横跨要量的边。</p>`;
+    hint = !src.grabbed ? '先抓一帧' : it && !Number.isFinite(it.v) ? (/^没找到边|只找到|配不成对/.test(it.why) ? `${it.why}：把卡尺拖到边上（横跨边框），看下面的波形` : it.why) : '';
   } else if (t.type === 'circle') {
     const R = t.roi, it = itemOf(st, t);
     tiles = `
@@ -1783,7 +1875,7 @@ function alignCenter(st) {
       </div>
       <table class="limits"><thead><tr><th>PLC 写指令字</th><th>指令</th><th>做什么</th></tr></thead><tbody>${Model.ALIGN_CMDS.map(c => `<tr><td class="num">${c[0]}</td><td class="num">${c[1]}</td><td>${c[2]}</td></tr>`).join('')}</tbody></table>
       <p class="note">换型：PLC 发「准备配方」带配方号（${S.recipes.map(r => `${r.no} = ${esc(r.name)}`).join('，')}）。</p>
-      <div class="tiles"><button class="btn pri" type="button" data-act="testAplc">测试连接</button><span class="note ${S.aplc.tested ? 'ok' : ''}">${S.aplc.tested ? '✓ 已连上，改了就生效（不用重启）' : '指令表照 BV 的对位指令；这里一屏核对完，不用改配置文件。'}</span></div>`;
+      <div class="tiles"><button class="btn pri" type="button" data-act="testAplc">测试连接</button><span class="note ${S.aplc.tested ? 'ok' : ''}">${S.aplc.tested ? '✓ 已连上，改了就生效（不用重启）' : '指令表照对位指令约定；这里一屏核对完，不用改配置文件。'}</span></div>`;
   }
   const unset = t.type === 'shots' ? Model.prodPositions(st).some(p => p.unset) : (t.type === 'loop' ? st.solveUnset : false);
   return `<div class="col">
@@ -2023,7 +2115,7 @@ function bind() {
   const gn = $('#gain'); if (gn) gn.oninput = () => { $('#gainV').textContent = gn.value; dispatch({ type: 'SET_GAIN', v: +gn.value }, { partial: true }); };
   const pc = $('#posCount'); if (pc) { pc.oninput = () => { $('#posCountV').textContent = pc.value; }; pc.onchange = () => dispatch({ type: 'SET_POS_COUNT', n: +pc.value }); }
   const sc = $('#scale'); if (sc) sc.onchange = () => dispatch({ type: 'SET_SCALE', v: +sc.value });
-  if (S.mode === 'setup') { const cm = $('#cv-main'); if (cm) bindRoiEditor(cm); app.querySelectorAll('canvas[data-draw="shot"][data-edit]').forEach(bindShotRoi); app.querySelectorAll('canvas[data-draw="calcard"][data-edit]').forEach(bindShotRoi); }
+  if (S.mode === 'setup') { const cm = $('#cv-main'); if (cm) bindRoiEditor(cm); const wv = $('#cv-wave'); if (wv) bindWave(wv); app.querySelectorAll('canvas[data-draw="shot"][data-edit]').forEach(bindShotRoi); app.querySelectorAll('canvas[data-draw="calcard"][data-edit]').forEach(bindShotRoi); }
 }
 
 function onAct(act) {
@@ -2057,6 +2149,7 @@ function onAct(act) {
     case 'alarm': dispatch({ type: 'SET_MODE', mode: 'run' }); dispatch({ type: 'SET_TAB', tab: 'alarm' }); break;
     case 'ack': dispatch({ type: 'ACK_ALL' }); break;
     case 'grab': dispatch({ type: 'GRAB' }); break;
+    case 'unlockEdge': if (t) dispatch({ type: 'SET_PARAM', id: t.id, key: 'pick', v: '离框中心最近' }); break;
     case 'roiWhole': if (t) dispatch({ type: 'SET_ROI', id: t.id, roi: roiFor(Model.product(S)) }); break;
     case 'train': if (t) dispatch({ type: 'TRAIN', id: t.id }); break;
     case 'del': if (t) dispatch({ type: 'DELETE_TOOL', id: t.id }); break;
@@ -2161,7 +2254,7 @@ function bindRoiEditor(cv) {
   const editable = () => { const t = curTool(); if (!st || !t || !(t.type === 'shape' || Model.isMeasure(t) || Model.isAI(t)) || Model.srcOf(st, t) !== cv.dataset.src) return null; const src = st.tools.find(x => x.id === cv.dataset.src); return src && src.grabbed ? t : null; };
   cv.onpointermove = ev => {
     const P = at(ev);
-    if (edit && edit.cv === cv) { if (Math.hypot(P.x - edit.P0.x, P.y - edit.P0.y) > 3) edit.moved = true; if (edit.moved) { edit.roi = roiDragged(edit, P, cv.width, cv.height); drawOne(cv); } return; }
+    if (edit && edit.cv === cv) { if (Math.hypot(P.x - edit.P0.x, P.y - edit.P0.y) > 3) edit.moved = true; if (edit.moved) { edit.roi = roiDragged(edit, P, cv.width, cv.height); drawOne(cv); const wv = $('#cv-wave'); if (wv) drawOne(wv); } return; }   // 拖卡尺：波形跟着变
     const t = editable();
     if (!t) { cv.style.cursor = 'default'; return; }
     if (t.type === 'shape' && tplTool !== 'box') {   // 吸附：停在件上就高亮；擦除：十字光标
@@ -2212,6 +2305,7 @@ function drawOne(cv) {
   const st = S.stations.find(x => x.sid === +cv.dataset.sid);
   if (!st) return;
   if (cv.dataset.draw === 'inspect') drawInspect(cv, st);
+  if (cv.dataset.draw === 'wave') drawWave(cv, st);
   if (cv.dataset.draw === 'shot') drawShot(cv, st, st.positions.find(x => x.id === cv.dataset.pos));
   if (cv.dataset.draw === 'calib') drawCalib(cv, st, st.calib.walked);
   if (cv.dataset.draw === 'calcard') drawCalCard(cv, st, cv.dataset.cam);
@@ -2223,8 +2317,8 @@ function noPic(g, W, H, text) { g.fillStyle = '#0B0E14'; g.fillRect(0, 0, W, H);
 function handle(g, x, y, kind) { g.fillStyle = '#FFFFFF'; g.strokeStyle = '#0F131B'; g.lineWidth = 2; g.beginPath(); if (kind === 'sq') g.rect(x - 6, y - 6, 12, 12); else g.arc(x, y, 7, 0, Math.PI * 2); g.fill(); g.stroke(); }
 function label(g, x, y, text, color) { g.font = '16px "Noto Sans SC", sans-serif'; const w = g.measureText(text).width; g.fillStyle = 'rgba(15,19,27,.82)'; g.fillRect(x, y - 16, w + 10, 22); g.fillStyle = color; g.textAlign = 'left'; g.fillText(text, x + 5, y); }
 
-// 卡尺：黄色旋转矩形 + 搜索方向箭头 + 找到的边（绿色短线）；选中时带手柄（角上方块改长宽、箭头头上圆点旋转）
-function drawCaliper(g, r, edges, sel, name, ok) {
+// 卡尺：黄色旋转矩形 + 搜索方向箭头 + 量到的边（绿色粗线）、别的可选边（橙色细线）、锁定点（白十字）；选中时带手柄（角上方块改长宽、箭头头上圆点旋转）
+function drawCaliper(g, r, sc, sel, name, ok, t) {
   const ux = Math.cos(r.phi), uy = Math.sin(r.phi), vx = -uy, vy = ux;
   const pt = (a, b) => [r.cx + ux * a * r.len1 + vx * b * r.len2, r.cy + uy * a * r.len1 + vy * b * r.len2];
   g.strokeStyle = '#F2B84B'; g.lineWidth = sel ? 3 : 2;
@@ -2232,7 +2326,13 @@ function drawCaliper(g, r, edges, sel, name, ok) {
   const [ax, ay] = pt(-0.7, 0), [bx, by] = pt(0.85, 0);
   g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
   g.beginPath(); g.moveTo(bx, by); g.lineTo(bx - ux * 12 + vx * 7, by - uy * 12 + vy * 7); g.lineTo(bx - ux * 12 - vx * 7, by - uy * 12 - vy * 7); g.closePath(); g.fillStyle = '#F2B84B'; g.fill();
-  for (const e of edges) { const cx = r.cx + ux * e.s, cy = r.cy + uy * e.s; g.strokeStyle = '#3FCF8E'; g.lineWidth = 3; g.beginPath(); g.moveTo(cx - vx * (r.len2 + 6), cy - vy * (r.len2 + 6)); g.lineTo(cx + vx * (r.len2 + 6), cy + vy * (r.len2 + 6)); g.stroke(); }
+  const tick = (s, color, w, ext) => { const cx = r.cx + ux * s, cy = r.cy + uy * s; g.strokeStyle = color; g.lineWidth = w; g.beginPath(); g.moveTo(cx - vx * (r.len2 + ext), cy - vy * (r.len2 + ext)); g.lineTo(cx + vx * (r.len2 + ext), cy + vy * (r.len2 + ext)); g.stroke(); };
+  if (sc) {
+    const picked = new Set(sc.picked.map(e => e.s));
+    for (const e of sc.edges) if (!picked.has(e.s)) tick(e.s, 'rgba(255,150,40,.85)', 1.5, 2);
+    for (const e of sc.picked) tick(e.s, '#3FCF8E', 3, 6);
+    if (t && t.lock && t.pick === '指定位置' && t.mode === '单边') { g.strokeStyle = '#FFFFFF'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(t.lock.x - 6, t.lock.y); g.lineTo(t.lock.x + 6, t.lock.y); g.moveTo(t.lock.x, t.lock.y - 6); g.lineTo(t.lock.x, t.lock.y + 6); g.stroke(); }
+  }
   const [lx, ly] = pt(-1, -1);
   label(g, lx, ly - 6, `${name}${ok ? '' : ' · 没量到'}`, ok ? '#F2B84B' : '#FF6B6B');
   if (sel) {
@@ -2241,6 +2341,141 @@ function drawCaliper(g, r, edges, sel, name, ok) {
     g.strokeStyle = '#FFFFFF'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(r.cx + ux * r.len1, r.cy + uy * r.len1); g.lineTo(rx, ry); g.stroke();
     handle(g, rx, ry, 'dot');
   }
+}
+// ---------- 卡尺波形（照 DEMO / 真软件 CaliperWaveChart）：区域图 → 投影 / 滤波 / 门槛 → 峰 → 量到的边 / 锁定位置 → 悬停读数 → 图例 ----------
+let waveHoverX = -1;   // 波形上悬停的横坐标（画布像素）；只是界面状态，不进撤销
+let waveDrag = null;   // 阈值档拖红线：{ thr }
+const WAVE_C = { back: '#181818', pad: '#2C2C2C', proj: '#FFD23C', filt: '#50DC78', gate: '#EB5050', edge: '#00E6FF', peak: '#FF9628', weak: '#828282', text: '#C8C8C8', lock: '#E6E6E6' };
+function waveData(st, t) {
+  const srcId = Model.srcOf(st, t), src = st.tools.find(x => x.id === srcId) || {};
+  if (!src.grabbed) return { why: '抓一帧后显示波形' };
+  const f = frameOf(st, srcId), P = Model.PRODUCTS.find(p => p.key === f.prod) || Model.product(S), geo = Model.partGeo(P, f);
+  const r = S.last[st.sid], hasShape = st.tools.some(x => x.type === 'shape' && Model.srcOf(st, x) === srcId);
+  if (hasShape && !(r && r.locatedBy && r.locatedBy[srcId])) return { why: '没定位到件：形状匹配找到件后才有波形' };
+  const roi = edit && edit.tool.id === t.id && edit.roi ? edit.roi : t.roi;   // 正在图上拖：按拖到的框画
+  const tt = waveDrag ? { ...t, thr: waveDrag.thr } : t;                       // 正在拖阈值线：按拖到的阈值画
+  return { geo, roi, t: tt, opt: Model.scanOpt(st, src, S.seq), sc: Model.caliperScan(geo, roi, tt, Model.scanOpt(st, src, S.seq)) };
+}
+function drawWave(cv, st) {
+  const t = st.tools.find(x => x.id === cv.dataset.tool);
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  g.fillStyle = WAVE_C.back; g.fillRect(0, 0, W, H);
+  g.font = '15px "Noto Sans SC", sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
+  cv._wave = null;
+  const wd = t ? waveData(st, t) : null;
+  if (!wd || !wd.sc) { g.fillStyle = WAVE_C.text; g.textAlign = 'center'; g.fillText(wd ? wd.why : '—', W / 2, H / 2); return; }
+  const { sc, roi, geo, opt } = wd, tt = wd.t, n = sc.prof.length;
+  const L = 48, R = 10, top = 26, legendH = 22;
+  const gx = L, gw = W - L - R, xs = i => gx + i / (n - 1) * gw, xOfS = s => xs(s + sc.pad + sc.len1);
+  const spacing = gw / (n - 1);
+  const rowsAll = Math.max(1, Math.round(2 * roi.len2) + 1), stripMax = Math.max(14, Math.min(H * 0.26, 80));
+  const rowsVis = Math.max(1, Math.min(rowsAll, Math.floor(stripMax / spacing) | 1));
+  const sh = Math.max(14, Math.min(stripMax, rowsVis * spacing)), sy = top;
+  const gy = sy + sh + 6, gh = H - gy - legendH - 4;
+  // 顶行：怎么找的 + 结果
+  const head = sc.auto ? `自动找边 · 通道 ${sc.channel}${tt.channel === '自动' ? '（自动）' : ''} · 信噪比门槛 ${tt.minSnr}` : `阈值找边 · σ 1 · 边缘阈值 ${Math.round(tt.thr)}（红线可上下拖）`;
+  const res = Number.isFinite(sc.v) ? (tt.mode === '边对' ? `→ 宽 ${sc.v.toFixed(1)} px` : `→ 边 t = ${(sc.v + sc.len1).toFixed(1)}`) : `→ ${sc.why}`;
+  g.fillStyle = WAVE_C.text; g.fillText(head, gx, 13);
+  const avail = W - R - gx - g.measureText(head).width - 20;
+  let rr = res; while (rr.length > 4 && g.measureText(rr + '…').width > avail) rr = rr.slice(0, -1);
+  g.fillStyle = Number.isFinite(sc.v) ? WAVE_C.edge : WAVE_C.gate; g.textAlign = 'right'; g.fillText(rr === res ? res : rr + '…', W - R, 13); g.textAlign = 'left';
+  // 1. 区域图：拉直的框（左手边在上），像素中心正对曲线横坐标；太宽只显示中间几行
+  const ux = Math.cos(roi.phi), uy = Math.sin(roi.phi), vx = -uy, vy = ux, first = Math.floor((rowsAll - rowsVis) / 2);
+  const off = document.createElement('canvas'); off.width = n; off.height = rowsVis;
+  const og = off.getContext('2d'), img = og.createImageData(n, rowsVis);
+  for (let r = 0; r < rowsVis; r++) {
+    const b = -roi.len2 + (first + r) * (rowsAll > 1 ? 2 * roi.len2 / (rowsAll - 1) : 0);
+    for (let i = 0; i < n; i++) {
+      const s = i - sc.pad - sc.len1;
+      const v = Math.max(0, Math.min(255, Model.gray(geo, roi.cx + ux * s + vx * b, roi.cy + uy * s + vy * b) * opt.k + (Math.sin((i * 12.9898 + r * 78.233) * 43758.5453) % 1) * opt.noise * 1.4));
+      const o = (r * n + i) * 4; img.data[o] = img.data[o + 1] = img.data[o + 2] = v; img.data[o + 3] = 255;
+    }
+  }
+  og.putImageData(img, 0, 0);
+  g.save(); g.beginPath(); g.rect(gx, sy, gw, sh); g.clip(); g.imageSmoothingEnabled = false;
+  g.drawImage(off, 0, 0, n, rowsVis, gx - spacing / 2, sy + (sh - rowsVis * spacing) / 2, n * spacing, rowsVis * spacing); g.restore();
+  const x0 = xOfS(-sc.len1), x1 = xOfS(sc.len1);
+  g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(gx, sy, x0 - gx, sh); g.fillRect(x1, sy, gx + gw - x1, sh);
+  if (rowsVis < rowsAll) { g.fillStyle = 'rgba(255,255,255,.8)'; g.font = '13px "Noto Sans SC", sans-serif'; g.textAlign = 'right'; g.fillText(`显示中间 ±${(rowsVis - 1) >> 1} px（共 ±${(rowsAll - 1) >> 1}）`, gx + gw - 4, sy + 9); g.textAlign = 'left'; g.font = '15px "Noto Sans SC", sans-serif'; }
+  // 2. 曲线区：外延区灰底、边框；投影按最小 / 最大铺满，滤波按 ±(最大幅值与门槛) 对称
+  g.fillStyle = WAVE_C.pad; g.fillRect(gx, gy, x0 - gx, gh); g.fillRect(x1, gy, gx + gw - x1, gh);
+  g.strokeStyle = '#5A5A5A'; g.lineWidth = 1; g.strokeRect(gx + 0.5, gy + 0.5, gw - 1, gh - 1);
+  let pMin = Infinity, pMax = -Infinity, fMax = 1e-6;
+  for (let i = 0; i < n; i++) { pMin = Math.min(pMin, sc.prof[i]); pMax = Math.max(pMax, sc.prof[i]); fMax = Math.max(fMax, Math.abs(sc.filt[i]), sc.env[i]); }
+  if (pMax - pMin < 1e-6) { pMin -= 1; pMax += 1; }
+  fMax *= 1.1;
+  const pad = 0.06 * gh, yP = v => gy + gh - pad - (v - pMin) / (pMax - pMin) * (gh - 2 * pad), yc = gy + gh / 2, yF = v => yc - v / fMax * 0.5 * gh;
+  g.setLineDash([2, 3]); g.strokeStyle = '#6E6E6E'; g.beginPath(); g.moveTo(gx, yc); g.lineTo(gx + gw, yc); g.stroke();
+  g.setLineDash([6, 4]); g.strokeStyle = WAVE_C.gate; g.lineWidth = 1.2;
+  for (const sgn of [1, -1]) { g.beginPath(); for (let i = 0; i < n; i++) { const X = xs(i), Y = yF(sgn * sc.env[i]); i ? g.lineTo(X, Y) : g.moveTo(X, Y); } g.stroke(); }
+  g.setLineDash([]);
+  const line = (arr, y, color, w) => { g.strokeStyle = color; g.lineWidth = w; g.beginPath(); for (let i = 0; i < n; i++) { const X = xs(i), Y = y(arr[i]); i ? g.lineTo(X, Y) : g.moveTo(X, Y); } g.stroke(); };
+  line(sc.prof, yP, WAVE_C.proj, 1.6); line(sc.filt, yF, WAVE_C.filt, 1.8);
+  // 3. 候选峰：正峰尖朝上、负峰尖朝下；可选的实心橙、不够的空心灰；能点时悬停的峰放大描白
+  const clickable = tt.mode === '单边';
+  const peaks = sc.peaks.map(p => ({ ...p, X: xOfS(p.s), Y: yF(p.d) }));
+  const hot = waveHoverX >= 0 ? peaks.reduce((b, p) => (Math.abs(p.X - waveHoverX) <= 10 && (!b || Math.abs(p.X - waveHoverX) < Math.abs(b.X - waveHoverX)) ? p : b), null) : null;
+  for (const p of peaks) {
+    const big = clickable && p === hot, sz = big ? 9 : 6, dir = p.d > 0 ? -1 : 1;
+    g.beginPath(); g.moveTo(p.X, p.Y); g.lineTo(p.X - sz, p.Y - dir * 1.8 * sz); g.lineTo(p.X + sz, p.Y - dir * 1.8 * sz); g.closePath();
+    if (p.sel) { g.fillStyle = WAVE_C.peak; g.fill(); }
+    g.strokeStyle = big ? '#FFFFFF' : p.sel ? WAVE_C.peak : WAVE_C.weak; g.lineWidth = 1.4; g.stroke();
+  }
+  // 4. 锁定的位置（白虚线）与量到的边（青线，贯穿区域图与曲线区）
+  if (sc.lockS != null && tt.pick === '指定位置' && tt.mode === '单边') { const X = xOfS(sc.lockS); g.setLineDash([5, 4]); g.strokeStyle = WAVE_C.lock; g.lineWidth = 1.2; g.beginPath(); g.moveTo(X, sy); g.lineTo(X, gy + gh); g.stroke(); g.setLineDash([]); }
+  sc.picked.forEach((e, k) => {
+    const X = xOfS(e.s); g.strokeStyle = WAVE_C.edge; g.lineWidth = 2; g.beginPath(); g.moveTo(X, sy); g.lineTo(X, gy + gh); g.stroke();
+    if (k) return;
+    let txt = `边 t=${(e.s + sc.len1).toFixed(1)}${e.snr != null ? `  信噪比 ${e.snr.toFixed(1)}` : ''}`;
+    if (sc.picked.length > 1) txt += `  宽 ${(sc.picked[1].s - e.s).toFixed(1)}`;
+    g.fillStyle = WAVE_C.edge; const w = g.measureText(txt).width, X2 = sc.picked.length > 1 ? xOfS(sc.picked[1].s) : Infinity;
+    let tx = X + 6; if (tx + w > Math.min(X2 - 4, gx + gw)) tx = X - 6 - w >= gx ? X - 6 - w : Math.min(X2 + 6, gx + gw - w);   // 别压到第二条边上
+    g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(tx - 3, gy + 3, w + 6, 18); g.fillStyle = WAVE_C.edge; g.fillText(txt, tx, gy + 12);
+  });
+  // 5. 刻度字：左侧投影最大 / 最小（黄）、零（绿），右下滤波满刻度
+  g.font = '13px "JetBrains Mono", monospace'; g.textAlign = 'right';
+  g.fillStyle = WAVE_C.proj; g.fillText(pMax.toFixed(0), gx - 5, gy + 8); g.fillText(pMin.toFixed(0), gx - 5, gy + gh - 8);
+  g.fillStyle = WAVE_C.filt; g.fillText('0', gx - 5, yc); g.fillText(`滤波 ±${fMax.toFixed(1)}`, gx + gw - 4, gy + gh - 10);
+  // 6. 悬停：竖线 + 读数
+  if (waveHoverX >= gx && waveHoverX <= gx + gw) {
+    const i = Math.max(0, Math.min(n - 1, Math.round((waveHoverX - gx) / gw * (n - 1))));
+    g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 1; g.beginPath(); g.moveTo(waveHoverX, sy); g.lineTo(waveHoverX, gy + gh); g.stroke();
+    const rd = `t=${(i - sc.pad).toFixed(0)}  投影 ${sc.prof[i].toFixed(1)}  滤波 ${sc.filt[i].toFixed(1)}  门槛 ±${sc.env[i].toFixed(1)}`;
+    let rp = '';
+    if (hot) rp = sc.auto ? (hot.sel ? `峰信噪比 ${hot.snr.toFixed(1)}，可选` : `峰信噪比 ${hot.snr.toFixed(1)}，不可选（不够显著 / 相邻尺度上没有 / 极性不对）`) : (hot.sel ? `峰幅值 ${Math.abs(hot.d).toFixed(1)}，过阈值` : `峰幅值 ${Math.abs(hot.d).toFixed(1)}，不到阈值`);
+    if (clickable && hot) rp += '（单击改量这条边）';
+    g.font = '14px "Noto Sans SC", sans-serif'; g.textAlign = 'left';
+    for (const [k, s] of [[0, rd], [1, rp]]) { if (!s) continue; const w = g.measureText(s).width; g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(gx + 2, gy + gh - 30 - k * 20 - 9, w + 8, 18); g.fillStyle = '#FFFFFF'; g.fillText(s, gx + 6, gy + gh - 30 - k * 20); }
+  }
+  // 7. 图例
+  g.font = '14px "Noto Sans SC", sans-serif'; g.textAlign = 'left';
+  let lx = gx;
+  for (const [c, s] of [[WAVE_C.proj, '投影'], [WAVE_C.filt, `滤波 σ=${sc.sigma}`], [WAVE_C.gate, sc.auto ? `门槛 ×${tt.minSnr}` : `阈值 ${Math.round(tt.thr)}`], [WAVE_C.peak, '峰（实心=可选）'], [WAVE_C.edge, '量到的边'], [WAVE_C.lock, '锁定的位置']]) { g.fillStyle = c; g.fillText(s, lx, H - legendH / 2); lx += g.measureText(s).width + 16; }
+  cv._wave = { peaks, clickable, auto: sc.auto, gateY: sc.auto ? null : [yF(tt.thr), yF(-tt.thr)], fMax, yc, gh, len1: sc.len1 };
+}
+function bindWave(cv) {
+  const at = ev => { const r = cv.getBoundingClientRect(); return { x: (ev.clientX - r.left) / r.width * cv.width, y: (ev.clientY - r.top) / r.height * cv.height }; };
+  const nearGate = P => { const w = cv._wave; return !!(w && w.gateY && w.gateY.some(y => Math.abs(P.y - y) <= 7)); };
+  const peakAt = P => { const w = cv._wave; if (!w) return null; return w.peaks.reduce((b, p) => (Math.abs(p.X - P.x) <= 10 && (!b || Math.abs(p.X - P.x) < Math.abs(b.X - P.x)) ? p : b), null); };
+  cv.onpointermove = ev => {
+    const P = at(ev);
+    if (waveDrag) { const w = cv._wave; if (w) waveDrag.thr = Math.max(1, Math.round(Math.abs(w.yc - P.y) / (0.5 * w.gh) * w.fMax)); drawOne(cv); return; }
+    waveHoverX = P.x;
+    cv.style.cursor = nearGate(P) ? 'ns-resize' : cv._wave && cv._wave.clickable && peakAt(P) ? 'pointer' : 'crosshair';
+    drawOne(cv);
+  };
+  cv.onpointerleave = () => { if (!waveDrag) { waveHoverX = -1; drawOne(cv); } };
+  cv.onpointerdown = ev => {
+    const P = at(ev), t = curTool(), w = cv._wave;
+    if (!t || t.type !== 'caliper' || !w) return;
+    if (nearGate(P)) { waveDrag = { thr: t.thr }; cv.setPointerCapture(ev.pointerId); return; }
+    const p = peakAt(P);
+    meter.clicks++;
+    if (!w.clickable) { S = Object.assign({}, S, { toast: '边对量的是一对边的宽度；要锁一条边先把「找什么」改成单边' }); render(); return; }
+    if (!p) { S = Object.assign({}, S, { toast: '这里没有峰：单击波形上的三角（实心橙 = 可选，空心灰也能锁）' }); render(); return; }
+    dispatch({ type: 'LOCK_EDGE', id: t.id, s: p.s, d: p.d, snr: p.snr, sig: p.sig });
+  };
+  cv.onpointerup = () => { if (!waveDrag) return; const v = waveDrag.thr; waveDrag = null; const t = curTool(); if (t && v !== t.thr) dispatch({ type: 'SET_PARAM', id: t.id, key: 'thr', v }); else drawOne(cv); };
 }
 // 找圆：蓝色虚线圆环；套住了就画拟合到的圆（超差红）；选中时带手柄（圆心、内圈、外圈）
 // 圆角矩形一圈的点（中心在原点）：模型边预览用
@@ -2336,7 +2571,7 @@ function drawInspect(cv, st) {
   const f = frameOf(st, srcId);
   const P = Model.PRODUCTS.find(p => p.key === f.prod) || Model.product(S);
   const geo = Model.partGeo(P, f);
-  const k = Math.min(1.6, Math.max(0.15, ((src.expoUs || 3000) / 5000) * Math.pow(10, (src.gainDb || 0) / 20)));   // 5000 µs、0 dB 正好
+  const k = Model.camGain(src);   // 5000 µs、0 dB 正好（测量按同一个亮度量）
   const shade = v => { const c = Math.max(0, Math.min(255, Math.round(v * k))); return `rgb(${c},${c},${c})`; };
   g.fillStyle = shade(70); g.fillRect(0, 0, W, H);
   const ps = poseOf(cv, f);
@@ -2375,7 +2610,7 @@ function drawInspect(cv, st) {
     const roi = edit && edit.cv === cv && edit.tool.id === t.id && edit.roi ? edit.roi : t.roi;
     const it = r && r.items ? r.items.find(i => i.tool === t.id) : null;
     const can = located || !hasShape;
-    if (t.type === 'caliper') { const es = can ? Model.caliperEdges(geo, roi, t.thr, t.pol) : []; drawCaliper(g, roi, es, sel, t.name, t.mode === '边对' ? es.length >= 2 : es.length >= 1); }
+    if (t.type === 'caliper') { const sc = can ? Model.caliperScan(geo, roi, t, Model.scanOpt(st, src, S.seq)) : null; drawCaliper(g, roi, sc, sel, t.name, !!(sc && Number.isFinite(sc.v)), t); }
     else { const fit = can && Model.circleFit(geo, roi); drawAnnulus(g, roi, fit, sel, t.name, it, geo); }
   }
   g.restore();
