@@ -28451,6 +28451,10 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Last run</translation>
         </message>
         <message>
+            <source>选不中「%1」：流程里没有它，或编辑区此刻不让换选中</source>
+            <translation>Cannot select "%1": it is not in the flow, or the editor does not allow changing the selection right now</translation>
+        </message>
+        <message>
             <source>返回工作台</source>
             <translation>Back to workbench</translation>
         </message>
@@ -28509,6 +28513,10 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>生产态不能%1；先切到「调机」</source>
             <translation>Cannot %1 in Run; switch to “Setup” first</translation>
+        </message>
+        <message>
+            <source>模板上正在画掩模 / 负区域：先点「完成」或「取消」再看节点</source>
+            <translation>A mask / clutter region is being drawn on the template: press "Done" or "Cancel" before looking at a node</translation>
         </message>
         <message>
             <source>上下限总表按左栏选中的工位「%1」建：先在左栏选「%2」</source>

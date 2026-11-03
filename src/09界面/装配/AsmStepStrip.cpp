@@ -49,6 +49,8 @@ AsmStepStrip::AsmStepStrip(QWidget* pParent) : QWidget(pParent) {
     m_pNext = new ElidedChip(this);         // 20261103 ZJH 「下一步：…」
     m_pNext->setObjectName(QStringLiteral("asmStepNext"));   // 20261103 ZJH 用例按名字找
     pLay->addWidget(m_pNext, 1);            // 20261103 ZJH 吃满余下的宽（放不下中间省略）
+    // 20261104 ZJH P5-3：挂进编辑器顶栏那一行后，1600 宽时这一行本来就紧（右端按钮先占）——这句话按全文要宽、放不下省略（悬停全文）；
+    // 不设下限：设了会把顶栏那一行的最小宽度抬高，挤窄左栏的工位列表与主干卡
     sync();                                 // 20261103 ZJH 起始画一遍（没有工位：全灰）
 }
 
