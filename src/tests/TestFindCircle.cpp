@@ -70,7 +70,8 @@ TEST_CASE("找圆: 直径 80、限值判定、随基准系平移、空图不通�
     CHECK(items[1].strName == "圆度");
     CHECK(items[1].bOk);                                       // 缺省不判 ⇒ 恒放行
     CHECK(CheckItem::unlimited(items[1].dMax));
-    INFO("圆度 " << table.scalar("找圆.roundness")[0].toDouble() << " px");
+    const double dRoundness = table.scalar("找圆.roundness")[0].toDouble();   // 20261103 ZJH 先拷出来：INFO 是惰性的，下面同一张表还要重跑（含空图拟合失败），再有断言失败时会回头读重跑后的表（缺键就是空表取 [0]、Debug 断言弹框挂住整个进程）
+    INFO("圆度 " << dRoundness << " px");
     CHECK(table.scalar("找圆.roundness")[0].toDouble() < 1.5);   // 合成的正圆，只剩栅格化与亚像素抖动
     const QVector<OverlayItem> ov = overlaysFromList(table.scalar("找圆.overlay"));
     REQUIRE(ov.size() >= 2);                                               // 拟合圆 + 量测点折线

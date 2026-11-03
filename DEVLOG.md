@@ -2,6 +2,12 @@
 
 ## [2026-11-03]
 
+### 09:25 - INFO 取下标改记拷贝（7 处）
+- **修改文件**: `src/tests/TestParamCorrectionLog.cpp`、`TestBlob.cpp`、`TestCaliper.cpp`、`TestFindCircle.cpp`、`TestFitLine.cpp`、`TestGeoCalc.cpp`、`TestVariationCompare.cpp`
+- **修改类型**: 修改
+- **修改内容**: 把 `src/tests/*.cpp` 里 INFO 直接取下标的 68 处逐条排查了一遍（判断标准：INFO 之后，被取下标的那个容器还会不会被清空、变短，或者同一张结果表还会不会重跑）。有隐患的 7 处改成先拷到局部变量再 INFO，写法和 TestLegacyComm / TestLegacyAlign 一样；其余 61 处是以下几种情况，没有隐患：容器是常量、INFO 在循环体内、INFO 之后表不再重跑、容器只增不减、有判空保护、正则误报。红绿验证：给 TestParamCorrectionLog 埋了 `lst.clear()` 变异，改之前进程卡在 `QList::operator[] index out of range` 断言弹框上 240 s 没退出；改之后同一个变异 0.3 s 正常报失败。全目标构建 0 错误 0 警告；全量两遍都是 4266 例全过（跳过 10 例）
+- **关联功能**: 测试稳定性（Debug 版断言弹框会把整个进程挂住）
+
 ### 01:17 - 第 3 刀 P4：闸门与收尾
 - **修改文件**: `src/tests/TestLegacyComm.cpp`、`src/tests/TestLegacyAlign.cpp`（INFO 改记拷贝：doctest 的 INFO 惰性求值，后面清了告警表再有断言失败会越界取下标、Debug 断言弹框把整个进程挂住——变异 M17 挂了 40 min 才暴露）, `docs/界面与原型操作对照-2026-11-02.md`（第 3 刀标完成、写提交号）
 - **修改类型**: 修改
