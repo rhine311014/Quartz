@@ -113,8 +113,10 @@ private:
     // HALCON 的 origin_row/origin_column 是**相对训练域质心**的偏移，而十字架是绝对坐标，
     // 换算就在这里做一次，train 与 tryLoadSlot 两条路共用——两处各写一遍迟早分叉，
     // 而分叉的表现是"训练时的原点与载入后的原点不一样"，也就是重训一次坐标就跳一下
+    // 20261103 ZJH dDefRow / dDefCol = 这份模型**自己的缺省参考点**（HALCON 不下发原点时的那个点）：从图像建模 = 训练域重心（与 dCent 相同）；
+    // 从轮廓建模 = 轮廓外接轴向矩形的中心（train_generic_shape_model 文档）。原点偏移按它算，参考点仍恒为「重心 + 偏移」（或十字架）
     void applyOriginTo(const HalconCpp::HShapeModel& model, const TrainSpec& spec, double dCentRow, double dCentCol,
-                       double* pRefRow, double* pRefCol) const;
+                       double dDefRow, double dDefCol, double* pRefRow, double* pRefCol) const;
     // 20261031 ZJH 读一个区域文件（掩模或负区域），核非空且整个在参考图内
     bool loadRegionFile(const QString& strRel, const HalconCpp::HImage& ref, const char* szWhat, HalconCpp::HRegion* pOut, QString* pErr) const;
     bool isLegacyModelFile() const;                                       // modelFile 以 .shm 结尾（裁定 R1）
@@ -149,8 +151,10 @@ private:
     // 只给 modelFile 的实例没有别的途径知道这个数。老资产缺键 = 0 = 不平滑
     bool readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pRefImage, int* pSmoothApplied, QString* pErr) const;
     // 20260920 ZJH 多模板：按**主干名**读摘要。无参版是它的单模板入口（主干名 = assetStem()）
+    // 20261103 ZJH pDefRow / pDefCol（可空）：模型自己的缺省参考点（摘要里有 tplDefaultRow / Col = 从轮廓建模的；没有 = 训练域重心）
     static bool readModelJsonOf(const QString& strStem, double* pCentRow, double* pCentCol, QString* pDigest,
-                                QString* pRefImage, int* pSmoothApplied, QString* pErr);
+                                QString* pRefImage, int* pSmoothApplied, QString* pErr,
+                                double* pDefRow = nullptr, double* pDefCol = nullptr);
     // 20260920 ZJH 多模板增量：盘上**这一份模板**的资产要是还配套，就直接读回来，不重训。
     // 成功返回 true 并填好 pSlot；任何一条对不上（三件套缺、摘要不匹配、参考图换了、读模型抛异常）
     // 都返回 false —— 返回 false 不是错误，是「这一份得重训」，调用方照常走 train()
@@ -182,6 +186,9 @@ private:
         // 20261103 ZJH 模板提取 = 自动时这次实际走了哪条（"contour" / "image"）与量到的碎段点数占比（0..1）；不是自动档时为空 / -1
         QString strSourceApplied;
         double  dAutoShortShare = -1.0;
+        // 20261103 ZJH 这份模型是从轮廓训的（Template 是 XLD）：它自己的缺省参考点（轮廓外接轴向矩形中心）写进摘要，读回时按它下发原点
+        bool    bXldTemplate = false;
+        double  dTplDefRow = 0.0, dTplDefCol = 0.0;
     };
     TrainApplied              m_trainApplied;  // 20261031 ZJH 最近一次训练实际用的值
     // 20260907 ZJH 终审 C1（随 SM Task 3 原点语义改写）：**当前这份模型**建立时用的参考原点（= 训练域重心 + 原点偏移，

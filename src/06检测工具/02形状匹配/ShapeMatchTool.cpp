@@ -441,17 +441,21 @@ void ShapeMatchTool::applySearchParams() const {
 // 而十字架存的是参考图里的绝对坐标，所以 offset = 十字架 − 质心。
 // 没拖过十字架时一个字都不变：仍旧下发节点级的 originRow/originCol，参考点仍旧是 质心 + 那个偏移。
 void ShapeMatchTool::applyOriginTo(const HalconCpp::HShapeModel& model, const TrainSpec& spec,
-                                   double dCentRow, double dCentCol, double* pRefRow, double* pRefCol) const {
+                                   double dCentRow, double dCentCol, double dDefRow, double dDefCol, double* pRefRow, double* pRefCol) const {
     // 20261031 ZJH 行偏移：拖过十字架按十字架减重心，否则用节点级偏移
     const double dOffRow = spec.bHasOrigin ? spec.dOriginRow - dCentRow : m_params.originRow();
     // 20261031 ZJH 列偏移，同上
     const double dOffCol = spec.bHasOrigin ? spec.dOriginCol - dCentCol : m_params.originCol();
-    setParam(model, "origin_row", HalconCpp::HTuple(dOffRow));  // 20261031 ZJH 下发行偏移
-    setParam(model, "origin_column", HalconCpp::HTuple(dOffCol));  // 20261031 ZJH 下发列偏移
     // 参考点 = 质心 + 偏移。拖过十字架时它**逐字等于十字架的坐标**（质心被抵消掉），
     // 这正是 base 与 row/col 想要的那个点
-    if (pRefRow) *pRefRow = dCentRow + dOffRow;
-    if (pRefCol) *pRefCol = dCentCol + dOffCol;  // 20261031 ZJH 参考点列
+    const double dRefRow = dCentRow + dOffRow;   // 20261103 ZJH 参考点行（两种建模一样）
+    const double dRefCol = dCentCol + dOffCol;   // 20261103 ZJH 参考点列
+    // 20261103 ZJH HALCON 的 origin_row / origin_column 是相对**模型自己的缺省参考点**的偏移：从图像建模那个点就是训练域重心（原来的写法），
+    // 从轮廓建模是轮廓外接矩形中心——原来一律按重心下发，从轮廓时参考点偏到外接矩形中心那边，基准与下游框整体挪走（11-03 真界面走查踩到）
+    setParam(model, "origin_row", HalconCpp::HTuple(dRefRow - dDefRow));     // 20261031 ZJH 下发行偏移（20261103 ZJH 相对模型缺省参考点）
+    setParam(model, "origin_column", HalconCpp::HTuple(dRefCol - dDefCol));  // 20261031 ZJH 下发列偏移（同上）
+    if (pRefRow) *pRefRow = dRefRow;
+    if (pRefCol) *pRefCol = dRefCol;  // 20261031 ZJH 参考点列
 }
 
 // 20261031 ZJH 把查找期参数写进指定的模型：角度窗、最低分数、个数、重叠、贪婪度、亚像素与超时
@@ -516,6 +520,11 @@ bool ShapeMatchTool::writeModelJsonTmp(const TrainSpec& spec, const QString& str
     o.insert(QStringLiteral("pointsTop"), m_trainApplied.nPointsTop);             // 20261031 ZJH 顶层点数
     o.insert(QStringLiteral("trainMs"), m_trainApplied.nTrainMs);                 // 20261031 ZJH 训练耗时（毫秒）
     // 20261103 ZJH 模板提取 = 自动：这次实际走了哪条、碎段占比（百分数）。只在自动档写——别的档摘要逐字不变
+    // 20261103 ZJH 从轮廓训的模型自己的缺省参考点（读回时下发原点要用）
+    if (m_trainApplied.bXldTemplate) {
+        o.insert(QStringLiteral("tplDefaultRow"), m_trainApplied.dTplDefRow);
+        o.insert(QStringLiteral("tplDefaultCol"), m_trainApplied.dTplDefCol);
+    }
     if (!m_trainApplied.strSourceApplied.isEmpty()) {
         o.insert(QStringLiteral("modelSourceApplied"), m_trainApplied.strSourceApplied);       // 20261103 ZJH contour / image
         o.insert(QStringLiteral("autoShortPct"), m_trainApplied.dAutoShortShare * 100.0);     // 20261103 ZJH 碎段点数占比（%）
@@ -554,7 +563,7 @@ bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* 
 }
 // 20261031 ZJH 按主干名读训练摘要：取训练域重心（必须有），再按需回吐指纹、参考图与平滑尺寸。文件打不开或缺重心返回假
 bool ShapeMatchTool::readModelJsonOf(const QString& strStem, double* pCentRow, double* pCentCol, QString* pDigest,
-                                     QString* pRefImage, int* pSmoothApplied, QString* pErr) {
+                                     QString* pRefImage, int* pSmoothApplied, QString* pErr, double* pDefRow, double* pDefCol) {
     QFile f(modelJsonPathOf(strStem));  // 20261031 ZJH 这一份的摘要文件
     // 20261031 ZJH 打不开：摘要不存在
     if (!f.open(QIODevice::ReadOnly)) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "训练摘要不存在：%1").arg(f.fileName()); return false; }
@@ -566,6 +575,10 @@ bool ShapeMatchTool::readModelJsonOf(const QString& strStem, double* pCentRow, d
     if (pDigest) *pDigest = o.value(QStringLiteral("paramDigest")).toString();   // 键不在 = 空串 = 视为不匹配
     if (pRefImage) *pRefImage = o.value(QStringLiteral("refImage")).toString();  // 键不在 = 空串 = 与任何非空参考图都不相等
     if (pSmoothApplied) *pSmoothApplied = o.value(QStringLiteral("smoothApplied")).toInt(0);   // 20260917 ZJH 老资产缺键 = 0 = 不平滑
+    // 20261103 ZJH 模型自己的缺省参考点：从轮廓训的记了 tplDefaultRow / Col；没记（从图像训的、老资产）= 训练域重心
+    const bool bTplDef = o.contains(QStringLiteral("tplDefaultRow")) && o.contains(QStringLiteral("tplDefaultCol"));
+    if (pDefRow) *pDefRow = bTplDef ? o.value(QStringLiteral("tplDefaultRow")).toDouble() : *pCentRow;
+    if (pDefCol) *pDefCol = bTplDef ? o.value(QStringLiteral("tplDefaultCol")).toDouble() : *pCentCol;
     return true;  // 20261031 ZJH 读成功
 }
 // 20260921 ZJH 沿轮廓累加梯度幅值（'response'），低于门槛的整条扔掉。
@@ -736,6 +749,7 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
         const double dPerimeter = 2.0 * ((r.dR2 - r.dR1) + (r.dC2 - r.dC1));
         // 20261103 ZJH 这一份走不走从轮廓：手选从轮廓就走；选自动的先按图像训，下面看碎段多不多再定（trainWith 按它选 Template）
         bool bUseContour = m_params.modelSource() == QLatin1String("contour");
+        HalconCpp::HXLDCont xldTemplate;   // 20261103 ZJH 最近一次从轮廓训练喂进去的轮廓（模型缺省参考点 = 它们外接轴向矩形的中心）
         // 20261031 ZJH 训一次模型的小工具：给定平滑尺寸、高低阈、最小段长与强制层数，返回训好的模型
         const auto trainWith = [&](int nSmooth, const HalconCpp::HTuple& htHigh, const HalconCpp::HTuple& htLow, const HalconCpp::HTuple& htMinSize, Hlong nForceLevels) {
             HalconCpp::HShapeModel m;  // 20261031 ZJH 新模型
@@ -765,7 +779,8 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
             // 还会把真实极性换成合成图的假极性。这里直接把筛完的轮廓喂进去。
             // 两条路共用同一个 m（训练期参数、负区域、平滑都已经设好），只是 Template 不同
             if (bUseContour) {   // 20261103 ZJH 原判 modelSource == contour，自动档改用从轮廓时也走这条
-                m.TrainGenericShapeModel(selectContours(src, domain, r));   // 20261026 ZJH 评审 M1：按这一份的模型框
+                xldTemplate = selectContours(src, domain, r);   // 20261026 ZJH 评审 M1：按这一份的模型框（20261103 ZJH 记下来，算缺省参考点）
+                m.TrainGenericShapeModel(xldTemplate);
             } else {  // 20261031 ZJH 从图建模
                 m.TrainGenericShapeModel(src.ReduceDomain(domain));         // 20261031 ZJH 用训练域里的图训练
             }
@@ -928,7 +943,17 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
         }
         // 20260920 ZJH 原点（含十字架）统一走 applyOriginTo，参考点也由它算
         double dRefRowOut = 0, dRefColOut = 0;
-        applyOriginTo(model, spec, dCentRow, dCentCol, &dRefRowOut, &dRefColOut);  // 20261031 ZJH 下发原点，算出参考点
+        // 20261103 ZJH 模型自己的缺省参考点：从图像 = 训练域重心；从轮廓 = 喂进去的轮廓的外接轴向矩形中心（各条外接框合起来）
+        double dDefRow = dCentRow, dDefCol = dCentCol;
+        if (bUseContour && xldTemplate.CountObj() > 0) {
+            HalconCpp::HTuple htR1, htC1, htR2, htC2;   // 20261103 ZJH 每条轮廓的外接轴向矩形
+            xldTemplate.SmallestRectangle1Xld(&htR1, &htC1, &htR2, &htC2);
+            const double dMinR = htR1.TupleMin()[0].D(), dMaxR = htR2.TupleMax()[0].D();   // 20261103 ZJH 合起来的上下边
+            const double dMinC = htC1.TupleMin()[0].D(), dMaxC = htC2.TupleMax()[0].D();   // 20261103 ZJH 合起来的左右边
+            dDefRow = 0.5 * (dMinR + dMaxR);   // 20261103 ZJH 外接矩形中心行
+            dDefCol = 0.5 * (dMinC + dMaxC);   // 20261103 ZJH 外接矩形中心列
+        }
+        applyOriginTo(model, spec, dCentRow, dCentCol, dDefRow, dDefCol, &dRefRowOut, &dRefColOut);  // 20261031 ZJH 下发原点，算出参考点
         const HalconCpp::HXLDCont contours = model.GetShapeModelContours(1);   // 裁定 R8：设完原点再取
         {
             // 20260917 ZJH 训练完成先把模型的「体格」写进日志：层数 / 首层与顶层点数 / 角度步长。以前训练成功一行日志都没有，
@@ -966,6 +991,12 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
             if (m_params.modelSource() == QLatin1String("auto")) {
                 m_trainApplied.strSourceApplied = bUseContour ? QStringLiteral("contour") : QStringLiteral("image");
                 m_trainApplied.dAutoShortShare = dAutoShortShare;   // 20261103 ZJH 按图像训出的首层碎段占比
+            }
+            // 20261103 ZJH 从轮廓训的：缺省参考点写进摘要，读回时按它下发原点（从图像训的不写，老资产摘要逐字不变）
+            if (bUseContour && (dDefRow != dCentRow || dDefCol != dCentCol)) {
+                m_trainApplied.bXldTemplate = true;
+                m_trainApplied.dTplDefRow = dDefRow;
+                m_trainApplied.dTplDefCol = dDefCol;
             }
             m_trainApplied.nTrainMs = tmTrain.elapsed();                      // 20261026 ZJH 计算相到这里为止
         }
@@ -1123,7 +1154,8 @@ bool ShapeMatchTool::tryLoadSlot(const TrainSpec& spec, ModelSlot* pSlot) const 
         int nSmoothApplied = 0;  // 20261031 ZJH 训练时的平滑尺寸
         // 摘要读不出来（文件缺/损坏/缺重心键）→ 重训。这里**不写 pErr**：返回 false 的含义是
         // 「这一份要重训」而不是「出错了」，把它写成错误会让调用方误以为该中止
-        if (!readModelJsonOf(strStem, &dCentRow, &dCentCol, &strDigest, &strTrainedRef, &nSmoothApplied, nullptr)) return false;
+        double dDefRow = 0, dDefCol = 0;   // 20261103 ZJH 模型自己的缺省参考点（从轮廓训的才与重心不同）
+        if (!readModelJsonOf(strStem, &dCentRow, &dCentCol, &strDigest, &strTrainedRef, &nSmoothApplied, nullptr, &dDefRow, &dDefCol)) return false;
         if (strDigest != buildDigest(m_params, spec)) return false;   // 按旧建模参数训的，不认
         // 换了参考图同样不认（与 loadModel 里那条 Important 1 同一条理由、同一种规范化比法）
         if (!spec.strRefImage.isEmpty()
@@ -1139,7 +1171,7 @@ bool ShapeMatchTool::tryLoadSlot(const TrainSpec& spec, ModelSlot* pSlot) const 
         // 20260920 ZJH 与 train 共用同一套换算：两处各写一遍迟早分叉，而分叉的表现是
         // 「训练时的原点与载入后的原点不一样」——重训一次坐标就跳一下，极难查
         double dSlotRefRow = 0, dSlotRefCol = 0;
-        applyOriginTo(model, spec, dCentRow, dCentCol, &dSlotRefRow, &dSlotRefCol);  // 20261031 ZJH 下发原点并算出这份模型的参考点
+        applyOriginTo(model, spec, dCentRow, dCentCol, dDefRow, dDefCol, &dSlotRefRow, &dSlotRefCol);  // 20261031 ZJH 下发原点并算出这份模型的参考点
         // 20260920 ZJH 标识串照 spec 现设（**不是**沿用盘上那份）：改名不必重训，见本函数头部
         if (!spec.strName.isEmpty()) setParam(model, "model_identifier", HalconCpp::HTuple(spec.strName.toUtf8().constData()));
         // 20260920 ZJH 查找参数必须给这一份补上。漏掉的后果实测过：读回来的模板用的是模型文件里
@@ -1299,7 +1331,8 @@ bool ShapeMatchTool::loadModel(QString* pErr) {
         QString strDigest;     // 摘要文件里记的建模输入 MD5；缺键时是空串
         QString strTrainedRef;  // 摘要文件里记的参考图（训练这份模型时用的那张）；缺键时是空串
         int nSmoothApplied = 0;   // 20260917 ZJH 训练时对参考图做过的平滑尺寸，查找侧照做
-        if (!readModelJson(&dCentRow, &dCentCol, &strDigest, &strTrainedRef, &nSmoothApplied, pErr)) return false;   // 没有摘要就不知道原点在参考图哪里，不能拿 ROI 中心冒充
+        double dDefRow = 0, dDefCol = 0;   // 20261103 ZJH 模型自己的缺省参考点（从轮廓训的摘要里记了外接矩形中心；没记 = 训练域重心）
+        if (!readModelJsonOf(assetStem(), &dCentRow, &dCentCol, &strDigest, &strTrainedRef, &nSmoothApplied, pErr, &dDefRow, &dDefCol)) return false;   // 没有摘要就不知道原点在参考图哪里，不能拿 ROI 中心冒充
         // 20260909 ZJH U1-d 终审 C2：**盘上这份模型是不是按当前这组建模参数训的**——不是就不认。
         // 起因：applyParams 里 bTrainRequested/bSourceChanged/bBuildInputsChanged 都带 `m_bParamsEverSet &&`，
         // 新实例的首次调用三者恒为 false，于是只走 loadModel()。本地执行器每次没有缓存实例时都是这条路：
@@ -1370,8 +1403,10 @@ bool ShapeMatchTool::loadModel(QString* pErr) {
             if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "模型文件未保存负区域，请重新训练");
             return false;  // 20261031 ZJH 读不了，要重训
         }
-        setParam(m_model, "origin_row", HalconCpp::HTuple(m_params.originRow()));  // 20261031 ZJH 下发原点偏移（相对训练域重心）：行
-        setParam(m_model, "origin_column", HalconCpp::HTuple(m_params.originCol()));  // 20261031 ZJH 原点偏移：列
+        // 20261103 ZJH 模型自己的缺省参考点：从轮廓训的摘要里记了外接矩形中心，从图像训的（与老资产）就是训练域重心——原点偏移相对它下发，
+        // 参考点仍是「重心 + 偏移」（与 applyOriginTo 同一口径；从轮廓的模型原来按重心下发，参考点偏到外接矩形中心那边）
+        setParam(m_model, "origin_row", HalconCpp::HTuple(dCentRow + m_params.originRow() - dDefRow));  // 20261031 ZJH 下发原点偏移：行（20261103 ZJH 相对模型缺省参考点）
+        setParam(m_model, "origin_column", HalconCpp::HTuple(dCentCol + m_params.originCol() - dDefCol));  // 20261031 ZJH 原点偏移：列（同上）
         m_contours = m_model.GetShapeModelContours(1);  // 20261031 ZJH 取第 1 层（原分辨率）的模型轮廓
         applySearchParams();                 // 20261031 ZJH 查找期参数写进模型
         m_dRefRow = dCentRow + m_params.originRow();    // 20261031 ZJH 参考原点行 = 训练域重心加偏移

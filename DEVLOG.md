@@ -2,11 +2,23 @@
 
 ## [2026-11-03]
 
+### 14:12 - 合入修复分支 a24f40dd、终态闸门
+- **修改文件**: 合并提交（`k123-into-audit` 再 `--no-ff` 合 `fix/full-audit-1029` @ a24f40dd）；解冲突 `DEVLOG.md`（两条都留、按时间倒序），`src/tests/TestShapeMatch.cpp` 自动合并；`HANDOFF.md` 顶上加一行
+- **修改类型**: 合并
+- **修改内容**: 修复分支在第一个合并提交之后又进了 a24f40dd（轮廓匹配从轮廓建模的参考点与从图像一致）。核过与第 3 刀的交点：老方案 BV 粗定位换算出来的形状匹配节点不写「模板提取」键，按规格缺省「从图像」，不受「自动」与这次参考点修正影响。终态闸门：全目标构建 0 错 0 警（插件 47 个）；全量 4267 例 ×2 全过（10 例按约定跳过）；i18n 未译 0、漏包 0；节点健康 demo_assembly（27 节点）/ grid_demo（20）/ t1_demo（11）PASS（aa_corner 读桌面「红外同轴光 AA区(1)(1)/21」，该目录没解开，图像源 20/20 无图，环境原因，同 10-10 记录）
+- **关联功能**: 删 BV、位置修正退役、轮廓匹配
+
 ### 13:25 - 三刀合进修复分支（新分支）
 - **修改文件**: 合并提交（分支 `k123-into-audit`，从 `fix/full-audit-1029` @ d103701f 开，`--no-ff` 合 `k3-remove-bv` @ ee5f6e24）；解冲突 `src/01视觉内核/RecipeDoc.h/.cpp`、`CMakeLists.txt`、`NodeRefs.cpp`、`src/10应用/main.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`系统页/FirstRunGuide.cpp`、`src/tests/TestFieldDecl.cpp`、`DEVLOG.md`、两份 .ts；跟着改 `src/tests/TestLegacyLocate.cpp`（三处调用补空位 + 新用例）
 - **修改类型**: 合并 / 修改
 - **修改内容**: 用户 11-03「合进修复分支」→「先在新分支上合」（修复分支检出在 p3-visual 工作树、那里有没提交的改动，不动它）。`loadSolutionFile` 两边各加的提醒出参都留：第 9 位 `pRetired`（摘位置修正，「工具退役」）、第 10 位 `pUpgraded`（换算，「方案换算」）；装载顺序定为先换算、后摘——摘位置修正时提醒要点名下游跟谁，老 BV 粗定位得先换成形状匹配才认得出（新用例钉住主文件与备份两条路）。基准提供者表 Fixture、BvRoughLocate 都去掉，算子 49 → 47。钉图「结果来历」改回按 flowSig 算（git 没标出的语义冲突：第 3 刀改成按 req.flow 算，修复分支 P4b 在 req.flow 上开了 outputProfile，按它算结果永远像过时）。构建目录里残留的 `quartz_tool_fixture.dll` 删掉（CMake 不建了但文件还在，会让插件个数和导出的显示串多出位置修正）。闸门：全目标 0 错 0 警；变异 5 处全红；i18n 未译 0、漏包 0；全量与节点健康在合入 a24f40dd 之后跑
 - **关联功能**: 删 BV、位置修正退役、老方案兼容、钉图调机
+
+### 12:35 - 从轮廓建模参考点修正
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.h/.cpp`, `src/tests/TestShapeMatch.cpp`
+- **修改类型**: 修改
+- **修改内容**: 真界面走查（快照里用户那份配方1，模板提取换成「自动」）发现同一张调机图上匹配的行 / 列跳了约 75 px。根因：HALCON 对从轮廓（XLD）训的模型，缺省参考点是轮廓外接轴向矩形的中心，从图像训的是训练域重心；原点偏移原来一律按重心下发，从轮廓时参考点偏到外接矩形中心，基准跟着偏、下游框整体挪走（09-20 起的从轮廓档就有）。改为按模型自己的缺省参考点下发偏移，参考点恒为「重心 + 偏移」（或十字架）；从轮廓训的把缺省参考点写进训练摘要（tplDefaultRow / Col），两条读回路径按它下发。修后同一张图上从图像 2895.68 / 1521.96 → 自动 2894.75 / 1522.32（< 1 px，是两份模型真实的位姿差）。老的从轮廓资产（摘要里没这个键）读回照旧，重训一次才换成新口径
+- **关联功能**: 轮廓匹配建模、定位基准
 
 ### 11:29 - 位置修正整个删掉
 - **修改文件**: 删 `src/06检测工具/17位置修正/`（6 个文件）、`src/01视觉内核/abi/FixtureRef.h`、`src/tests/TestFixture.cpp`；新增 `src/01视觉内核/RetiredTools.h/.cpp`、`src/tests/TestRetiredTools.cpp`；改 `src/01视觉内核/RecipeDoc.h/.cpp`（loadSolutionFile 装成后摘退役节点）、`NodeRefs.cpp` / `NodeRefCheck.cpp` / `InstanceRegions.h/.cpp`（登记与体检去掉位置修正）、`src/10应用/main.cpp`（开机 / 换型报警「工具退役」+ 审计）、`src/09界面/编辑器/FlowEditController.h/.cpp`（删设基准 / 来源下拉 / 自动接来源；借前驱基准前核提供者上一轮出没出基准）、`FlowCanvas.h/.cpp`（删 setLinkHook）、`工具流程/ToolWorkspace*.h/.cpp`、`ToolConnect.h/.cpp`、`主题/ToolCatalog.cpp`、`工具目录/ToolWizard.h/.cpp`、`系统页/FirstRunGuide.cpp`、`节点设置/RegionPage.cpp`、`06检测工具/22几何校正/RectifyParams.cpp`、两份 README、`recipes/aa_corner.json`、CMake 三处、十余个用例、两份 .ts

@@ -1130,6 +1130,64 @@ TEST_CASE("轮廓匹配 11-03: 模板提取「自动」——碎点多的图自�
     CHECK_FALSE(oCleanImage.contains(QStringLiteral("modelSourceApplied")));   // ⑥ 非自动档的摘要不多写这个键（老资产摘要不变）
 }
 
+// 20261103 ZJH 真界面走查发现：用户那份配方把模板提取换成「自动」（碎点多改走从轮廓）后，同一张调机图上匹配的行 / 列跳了约 75 px。
+// 根因：HALCON 对两种 Template 的缺省参考点不同（train_generic_shape_model 文档）——从图像 = 训练域重心；从轮廓 = 轮廓外接轴向矩形的中心。
+// 原点偏移原来一律按「相对训练域重心」下发，从轮廓建模时参考点就偏到了外接矩形中心那边，基准跟着偏，下游框整体挪走（09-20 起的从轮廓档就有，
+// 自动档让老节点一选就踩到）。判据：同一张参考图、同一个模型框，从轮廓与从图像报的参考点相同、基准在参考图上是单位阵；落盘读回的第二个实例也一样
+TEST_CASE("轮廓匹配 11-03: 从轮廓建模的参考点与从图像相同——基准在参考图上是单位阵，落盘读回也一样") {
+    const QString strDir = tempDir("xldorigin");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    // 20261103 ZJH 模型框 (60,60)–(140,160)：训练域重心 (100,110)；里面的轮廓是矩形（行 80–119）加右上的圆（行 62–78），外接矩形中心偏上
+    const auto fnParams = [&](const char* szSource, const QString& strModel) {
+        ParamSet ps;
+        ps.set("refImage", strRef);
+        ps.set("modelFile", strModel);
+        ps.set("modelRoi", roi(60, 60, 140, 160));
+        ps.set("trainRequest", 1);
+        ps.set("minScore", 0.6);
+        ps.set("modelSource", QString::fromLatin1(szSource));
+        ps.set("textureMode", "off");
+        ps.set("edgeAlpha", 1.0);          // 20261103 ZJH 合成件边缘陡，小颗粒度保住圆
+        ps.set("minContourLen", 10.0);     // 20261103 ZJH 圆的周长约 50 px，留得住
+        return ps;
+    };
+    // 20261103 ZJH 训一份、在参考图上跑一次，交回行列与参考点经基准映过去的落点
+    struct Got { double dRow = 0, dCol = 0; BasePoint pt; };
+    const auto fnRun = [&](const ParamSet& ps) {
+        ToolRegistry registry;
+        std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+        REQUIRE(pTool);
+        QString strErr;
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        Rig rig(synthPart());
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        REQUIRE(rig.b("found"));
+        REQUIRE(rig.table.hasFrameMat("形状匹配.base"));
+        Got g;
+        g.dRow = rig.d("row");
+        g.dCol = rig.d("col");
+        g.pt = transformBasePoint(rig.table.frameMat("形状匹配.base"), 100.0, 110.0);   // 20261103 ZJH 参考系里的训练域重心映到这一帧
+        return g;
+    };
+    const Got gImage = fnRun(fnParams("image", strDir + QStringLiteral("/img.gshm")));
+    const Got gXld = fnRun(fnParams("contour", strDir + QStringLiteral("/xld.gshm")));
+    INFO("从图像 行列 (" << gImage.dRow << ", " << gImage.dCol << ")，从轮廓 行列 (" << gXld.dRow << ", " << gXld.dCol
+                        << ")，从轮廓基准映重心 (" << gXld.pt.dRow << ", " << gXld.pt.dCol << ")");
+    CHECK(std::abs(gXld.dRow - gImage.dRow) < 0.2);   // ① 两种建模报的参考点相同
+    CHECK(std::abs(gXld.dCol - gImage.dCol) < 0.2);
+    CHECK(std::abs(gXld.pt.dRow - 100.0) < 0.2);      // ② 参考图上基准是单位阵：重心映回重心
+    CHECK(std::abs(gXld.pt.dCol - 110.0) < 0.2);
+    // ③ 第二个实例不训练、直接读盘上那份从轮廓的模型（同参数、同模型文件）：参考点一样
+    const Got gXldLoad = fnRun(fnParams("contour", strDir + QStringLiteral("/xld.gshm")));
+    INFO("读回 行列 (" << gXldLoad.dRow << ", " << gXldLoad.dCol << ")");
+    CHECK(std::abs(gXldLoad.dRow - gImage.dRow) < 0.2);
+    CHECK(std::abs(gXldLoad.dCol - gImage.dCol) < 0.2);
+    CHECK(std::abs(gXldLoad.pt.dRow - 100.0) < 0.2);
+    CHECK(std::abs(gXldLoad.pt.dCol - 110.0) < 0.2);
+}
+
 // 20261103 ZJH 「自动」档的规格：在常用档（不藏进专家参数）、可选值三个；缺省仍是 image（老方案缺键照旧，新建节点由界面写 auto）；
 // 「从轮廓」那组筛边参数只在选了从轮廓时露（自动档选不选它要看图，摆出来可能不起作用）；高低阈写反在自动档不拒绝（那组参数此时看不见）
 TEST_CASE("轮廓匹配 11-03: 「自动」档在常用参数里，缺省仍是从图像，自动档不因看不见的高低阈拒绝") {
