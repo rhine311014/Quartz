@@ -13,6 +13,8 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QPushButton>
+#include <QStyle>
 #include <QScrollArea>
 #include <QVBoxLayout>
 #include <functional>
@@ -154,7 +156,31 @@ AsmTrunkRail::AsmTrunkRail(QWidget* pParent) : QWidget(pParent) {
     QFont f = m_pTitle->font();                      // 20261103 ZJH 标题加粗
     f.setBold(true);
     m_pTitle->setFont(f);
-    pV->addWidget(m_pTitle);                         // 20261103 ZJH 标题在上
+    // 20261104 ZJH P5-3 标题行：标题吃满、右边「主干 | 画布」两段
+    auto* pHead = new QHBoxLayout();                 // 20261104 ZJH 标题行
+    pHead->setContentsMargins(0, 0, 0, 0);           // 20261104 ZJH 不留边
+    pHead->setSpacing(uiTokens().nSpace1);           // 20261104 ZJH 紧一点
+    pHead->addWidget(m_pTitle, 1);                   // 20261103 ZJH 标题在左、吃满
+    m_pBtnTrunk = new QPushButton(QCoreApplication::translate("AsmTrunkRail", "主干"), this);    // 20261104 ZJH 看对位主干卡
+    m_pBtnTrunk->setObjectName(QStringLiteral("asmRailTrunk"));                                  // 20261104 ZJH 用例按名字找
+    m_pBtnTrunk->setToolTip(QCoreApplication::translate("AsmTrunkRail", "每一步一张卡：做到哪、背后是哪些流程节点；点卡去那一步"));
+    m_pBtnCanvas = new QPushButton(QCoreApplication::translate("AsmTrunkRail", "画布"), this);   // 20261104 ZJH 看整张流程图
+    m_pBtnCanvas->setObjectName(QStringLiteral("asmRailCanvas"));                                // 20261104 ZJH 用例按名字找
+    m_pBtnCanvas->setToolTip(QCoreApplication::translate("AsmTrunkRail", "这个对位工位的整张流程图（主干锁定）；点一个节点，中间换成它的工作区"));
+    for (QPushButton* b : {m_pBtnTrunk, m_pBtnCanvas}) {   // 20261104 ZJH 两段
+        b->setCheckable(true);                       // 20261104 ZJH 按下态表示此刻看哪个
+        pHead->addWidget(b, 0, Qt::AlignTop);        // 20261104 ZJH 靠上（标题两行时不居中漂）
+    }
+    connect(m_pBtnTrunk, &QPushButton::clicked, this, [this] {   // 20261104 ZJH 点「主干」
+        syncViewButtons();                           // 20261104 ZJH 按下态先回到此刻的（切不切由宿主定）
+        if (m_bCanvas) emit viewModeRequested(false);   // 20261104 ZJH 此刻是画布才请切
+    });
+    connect(m_pBtnCanvas, &QPushButton::clicked, this, [this] {   // 20261104 ZJH 点「画布」
+        syncViewButtons();                           // 20261104 ZJH 同上
+        if (!m_bCanvas) emit viewModeRequested(true);   // 20261104 ZJH 此刻是主干才请切
+    });
+    pV->addLayout(pHead);                            // 20261103 ZJH 标题行在上
+    syncViewButtons();                               // 20261104 ZJH 缺省看主干
     auto* pScroll = new QScrollArea(this);           // 20261103 ZJH 卡片区：多了滚，不撑高窗口
     pScroll->setWidgetResizable(true);               // 20261103 ZJH 内容跟视口宽
     pScroll->setFrameShape(QFrame::NoFrame);         // 20261103 ZJH 不要框
@@ -165,6 +191,35 @@ AsmTrunkRail::AsmTrunkRail(QWidget* pParent) : QWidget(pParent) {
     m_pCardsLay->addStretch(1);                      // 20261103 ZJH 卡片靠上（新卡插在这根弹簧之前）
     pScroll->setWidget(pInner);                      // 20261103 ZJH 容器交给滚动区
     pV->addWidget(pScroll, 1);                       // 20261103 ZJH 卡片区吃满余下的高
+    m_pCardsArea = pScroll;                          // 20261104 ZJH P5-3 画布时收起它
+}
+
+// 20261104 ZJH P5-3 程序化切（见头文件）
+void AsmTrunkRail::setCanvasMode(bool bCanvas) {
+    m_bCanvas = bCanvas;                    // 20261104 ZJH 记下
+    m_pCardsArea->setVisible(!bCanvas);     // 20261104 ZJH 画布时卡片区收起（宿主把画布摆在下面）
+    syncViewButtons();                      // 20261104 ZJH 按下态跟上
+}
+
+// 20261104 ZJH P5-3 两段的按下态跟 m_bCanvas
+void AsmTrunkRail::syncViewButtons() {
+    m_pBtnTrunk->setChecked(!m_bCanvas);    // 20261104 ZJH 主干
+    m_pBtnCanvas->setChecked(m_bCanvas);    // 20261104 ZJH 画布
+    // 20261104 ZJH 评审：同工具流程「列表 | 画布」——按下那段挂 [primary="true"]（主色底 + 白字；:checked 只换底色，浅色主题下字压不住）
+    for (QPushButton* b : {m_pBtnTrunk, m_pBtnCanvas}) {
+        if (b->property("primary").toBool() == b->isChecked()) continue;   // 20261104 ZJH 没变不重套样式
+        b->setProperty("primary", b->isChecked());   // 20261104 ZJH 记下
+        b->style()->unpolish(b);                     // 20261104 ZJH 让属性选择器重新匹配
+        b->style()->polish(b);                       // 20261104 ZJH 按新属性重新套样式表
+        b->update();                                 // 20261104 ZJH 重画
+    }
+}
+
+// 20261104 ZJH P5-3 用例口子：点那一段
+bool AsmTrunkRail::pressViewMode(bool bCanvas) {
+    if (bCanvas == m_bCanvas) return false;                // 20261104 ZJH 已是它
+    (bCanvas ? m_pBtnCanvas : m_pBtnTrunk)->click();       // 20261104 ZJH 与人点同一条路
+    return true;                                           // 20261104 ZJH 点到了
 }
 
 AsmTrunkRail::~AsmTrunkRail() = default;   // 20261103 ZJH 卡片挂在本部件下，随它一起删

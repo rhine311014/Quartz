@@ -10,6 +10,7 @@
 #include <QVector>
 #include <QWidget>
 
+class QPushButton;   // 20261104 ZJH P5-3「主干 | 画布」两段
 class QVBoxLayout;   // 20261103 ZJH 卡片竖排
 
 namespace quartz::ui {
@@ -39,9 +40,14 @@ public:
     AsmStepState cardState(AsmTrunkCard eCard) const;   // 那张卡的状态点
     bool pressCard(AsmTrunkCard eCard);             // 点那张卡（没有 = 假）
     QString titleText() const;                      // 标题全文
+    // 20261104 ZJH P5-3（设计 §5「画布模式能看整张图」）：标题行右边「主干 | 画布」两段——画布 = 宿主把左栏下面换成这个对位工位的流程画布
+    void setCanvasMode(bool bCanvas);               // 程序化切（不回发；画布时卡片区收起、只留标题行）
+    bool canvasMode() const { return m_bCanvas; }   // 此刻是不是画布
+    bool pressViewMode(bool bCanvas);               // 用例口子：点那一段（与人点同一条路；已是它 = 假）
 
 signals:
     void cardClicked(AsmTrunkCard eCard, AsmStep eStep);   // 20261103 ZJH 用户点了一张卡（带它去的那一步）
+    void viewModeRequested(bool bCanvas);                  // 20261104 ZJH P5-3 用户点了「主干」/「画布」（切不切由宿主 setCanvasMode 定）
 
 private:
     void onCardClicked(int nIndex);                // 20261103 ZJH 第 nIndex 张卡被点
@@ -49,6 +55,11 @@ private:
     int indexOf(AsmTrunkCard eCard) const;         // 20261103 ZJH 这张卡在第几（没有 = -1）
 
     ElidedChip* m_pTitle = nullptr;                // 20261103 ZJH 「对位主干（模板 · 平台）」
+    QPushButton* m_pBtnTrunk = nullptr;            // 20261104 ZJH P5-3「主干」那一段
+    QPushButton* m_pBtnCanvas = nullptr;           // 20261104 ZJH P5-3「画布」那一段
+    QWidget* m_pCardsArea = nullptr;               // 20261104 ZJH P5-3 卡片区（画布时收起）
+    bool m_bCanvas = false;                        // 20261104 ZJH P5-3 此刻是不是画布
+    void syncViewButtons();                        // 20261104 ZJH P5-3 两段的按下态跟 m_bCanvas
     QVBoxLayout* m_pCardsLay = nullptr;            // 20261103 ZJH 卡片的竖排
     QVector<AsmTrunkCardFrame*> m_vecFrames;       // 20261103 ZJH 卡片，顺序同 m_vecRows
     QVector<AsmTrunkCardRow> m_vecRows;            // 20261103 ZJH 此刻显示的卡片内容

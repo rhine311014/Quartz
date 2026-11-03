@@ -111,6 +111,7 @@
 #include "TemplatePage.h"    // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
 #include "AsmWizardPage.h"   // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」（20261103 ZJH P5 对位工位六步页）
 #include "AsmTrunkRail.h"    // 20261103 ZJH P5 左栏对位主干
+#include "AsmStepStrip.h"    // 20261104 ZJH P5-3 六步步骤条（挂进编辑器顶栏行首）
 #include "PrecisionCheckPage.h"   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
 #include "AsmDashboard.h"          // 20261011 ZJH Q3-T5：装配看板（内建面板 asmBoard）
 #include "TemplateStatusPanel.h"   // 20261011 ZJH Q3-T5：模板状态（内建面板 tplStatus）
@@ -2426,6 +2427,18 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
         pBar->addLeadingWidget(m_pStepBar);      // 20261103 ZJH 挂行首
         connect(m_pStepBar, &StepBar::stepClicked, this, &RunWindow::onStepClicked);   // 20261103 ZJH 点了一步
     }
+    wireAsmStripIntoBar();   // 20261104 ZJH P5-3 六步页先到的话：它的步骤条挂进同一行行首（装配排法露、检测排法藏）
+    if (ToolFlowView* pFlowView = pEditor->toolFlowView(); pFlowView && !m_bAsmFlowClickWired) {
+        m_bAsmFlowClickWired = true;   // 20261104 ZJH 评审：只接一次（setFlowEditor 再来不叠连接）
+        // 20261104 ZJH P5-3 对位工位左栏切到「画布」时点了一个节点：中间换成它的工作区（同阶段板点工步卡）；排到下一拍——编辑器先选中它
+        connect(pFlowView, &ToolFlowView::nodeClicked, this, [this](const QString& strNode) {
+            if (strNode.isEmpty() || !m_bAsmCanvas || m_bInspectionLayout) return;   // 20261104 ZJH 点了空白 / 不在对位画布
+            if (m_bAsmNodeView) return;   // 20261104 ZJH 评审 4：已在节点工作区——选中变了它自己换（selectedNodeChanged 刷快速信息），不重摆中间（原生 HALCON 窗口会闪）
+            QTimer::singleShot(0, this, [this] {
+                if (m_pFlowEditor && m_pFlowWorkspace && AppMode::instance().mode() == AppMode::Mode::Setup && !setupCoverPage() && !m_bInspectionLayout) setAsmNodeView(true);
+            });
+        });
+    }
     if (auto* pView = qobject_cast<ToolFlowView*>(m_pFlowToolFlow); pView && !m_bStepPagesInTabs) {  // 20261031 ZJH 有工具流程区且还没挪过
         if (QLayout* pL = m_pSetupPanels->layout()) {   // 20261021 ZJH 先从步骤面板的竖排里摘下（再挂进页签，不留布局项）
             pL->removeWidget(m_pImageSet);              // 20261031 ZJH 摘下图集面板
@@ -2472,6 +2485,11 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
             const CellBatch batch(this);   // 20261104 ZJH P1 评审第 8 条：换回工作区 + 选中那个工具合成一次摆放（原来先按旧选中摆一回、选中变了再摆一回）
             leaveStepPage();   // 20261103 ZJH S1b：点了一个工具——中间那一格换回工作区（选中没变时没有选中信号，这里自己换）
             if (m_pFlowEditor) m_pFlowEditor->focusNode(m_pFlowEditor->currentStation(), strNode);   // 20261103 ZJH 选中变了会回来刷右栏
+            // 20261104 ZJH P5-3 对位三栏：点了一行 = 看那个主干节点（同画布、阶段板点工步卡）——中间换成它的工作区
+            if (!m_bInspectionLayout && m_pAsmWizard && m_pAsmRail && !m_bAsmNodeView && m_pFlowEditor && m_pFlowEditor->currentNode() == strNode
+                && AppMode::instance().mode() == AppMode::Mode::Setup && !setupCoverPage()) {
+                setAsmNodeView(true);
+            }
         });
         // 20261103 ZJH 工具流程的流程 / 上次结果换了：「最近一次」重排，右栏上块标题与图集带跟上（改名、删了选中的）
         if (ToolFlowView* pView = pEditor->toolFlowView()) {
@@ -2581,6 +2599,24 @@ void RunWindow::setAsmWizardPage(AsmWizardPage* pPage) {
         m_pAsmRail->hide();                            // 20261103 ZJH 先藏起（调机态装配排法才摆）
     }
     pPage->setTrunkRail(m_pAsmRail);   // 20261103 ZJH 交给六步页驱动
+    connect(m_pAsmRail, &AsmTrunkRail::viewModeRequested, this, &RunWindow::setAsmCanvas, Qt::UniqueConnection);   // 20261104 ZJH P5-3「主干 | 画布」
+    // 20261104 ZJH P5-3 点了主干卡：正看着某个节点的工作区就退回来——同一步时六步页不发「换了一步」（从 ④ 关键参数卡 / 画布进的节点，点 ④ 的卡要能回来）。
+    // 排队：六步页先按卡去那一步（换了步时它那一声先到、已退回来，这里就不再动）
+    connect(m_pAsmRail, &AsmTrunkRail::cardClicked, this, [this] {
+        if (m_bAsmNodeView) setAsmNodeView(false);   // 20261104 ZJH 退回六步页
+    }, Qt::QueuedConnection);
+    // 20261104 ZJH P5-3 ④ 关键参数卡「打开」：同阶段板点工步卡——编辑器选中这个节点、中间换成它的工作区（「返回对位」回来）
+    connect(pPage, &AsmWizardPage::nodeRequested, this, [this](const QString& strNodeIn) {
+        const QString strNode = strNodeIn;                                         // 20261104 ZJH 拷一份（下面会重摆）
+        const QString strSt = m_pAsmWizard ? m_pAsmWizard->station() : QString();   // 20261104 ZJH 此刻的对位工位
+        if (strSt.isEmpty() || !m_pFlowEditor) return;                             // 20261104 ZJH 没对着工位 / 没接编辑器
+        m_pFlowEditor->focusNode(strSt, strNode);                                  // 20261104 ZJH 编辑器选中这个节点
+        if (m_pFlowEditor->currentNode() != strNode) {                             // 20261104 ZJH 评审 5：没选中（找不到 / 选中被锁）——不开错节点，说一句
+            m_pFooter->showHint(tr("选不中「%1」：流程里没有它，或编辑区此刻不让换选中").arg(strNode), 4000);
+            return;
+        }
+        if (m_pFlowWorkspace && AppMode::instance().mode() == AppMode::Mode::Setup && !setupCoverPage()) setAsmNodeView(true);   // 20261104 ZJH 中间换成它的工作区
+    });
     // 20261103 ZJH P5 换了一步：中间按这一步重摆（⑥ 运行要摆阶段板与追踪）。排到下一拍——此刻可能正在 placeSetupCenter 里（openStation 发的）
     connect(pPage, &AsmWizardPage::stepChanged, this, [this](AsmStep eStep) {
         // 20261104 ZJH P5-2 评审 5：模板上正在画掩模 / 负区域——不换步（笔画会丢）：下一拍退回开模板时那一步，底栏说一句
@@ -2614,6 +2650,7 @@ void RunWindow::setAsmWizardPage(AsmWizardPage* pPage) {
     connect(pPage, &AsmWizardPage::pageMessage, this, [this](const QString& strText, int) { m_pFooter->showHint(strText, 6000); });   // 20261011 ZJH 提示也进底栏
     if (m_pTopBar) connect(m_pTopBar, &TopBar::setupPageSelected, this, &RunWindow::setSetupPage, Qt::UniqueConnection);              // 20261031 ZJH 顶栏子页切换接一次
     wireWizardEntry();  // 20261031 ZJH 编辑器先到的话接上入口
+    wireAsmStripIntoBar();   // 20261104 ZJH P5-3 编辑器先到的话把六步步骤条挂进顶栏行首
     refreshWizardEntry();  // 20261031 ZJH 刷新入口
 }
 
@@ -4881,7 +4918,7 @@ void RunWindow::placeSetupCenter(bool bForce) {
     m_pAsmBoard->setStation(strStation, def);   // 20261010 ZJH 阶段板换到这个装配工位
     // 20261021 ZJH Q17-P4（设计 R4，方案 A）：右栏拿掉，中间通到右边；20261103 ZJH P5 三栏排法左栏 3 列，中间从第 3 列起
     const int nCol = bSteps ? 3 : 2;            // 20261103 ZJH 中间从第几列起
-    const int nCols = 12 - nCol;                // 20261103 ZJH 中间几列
+    const int nCols = bSteps ? kBenchCols : 12 - nCol;   // 20261103 ZJH 中间几列（20261104 ZJH P5-3 六步排法同检测：中间 7 列、右 2 列整页右栏）
     if (m_bAsmNodeView && m_pFlowWorkspace) {
         m_pPanelGrid->addWidget(m_pFlowWorkspace, kSetupBarRows, nCol, kLayoutRows - kSetupBarRows, nCols);   // 20261021 ZJH 节点工作区占满中间
         m_pFlowWorkspace->show();  // 20261031 ZJH 显示节点工作区
@@ -4981,6 +5018,7 @@ void RunWindow::placeSetupLayout() {
         w->hide();                      // 20261031 ZJH 藏起
     }
     m_bImageSetPlaced = false;   // 20261103 ZJH S1a：图集带摘了（检测排法下面 placeTemplateCell 按选中再摆）
+    if (m_pAsmStrip) m_pAsmStrip->hide();   // 20261104 ZJH P5-3 六步步骤条先藏（对位三栏再露）
     refreshSetupStationList();   // 20261024 ZJH P2-a3：左栏工位列表按方案重灌、选中当前工位
     m_bInspectionLayout = bInspection;                       // 20261031 ZJH 记下此刻是不是检测两栏
     if (bInspection && m_bAsmNodeView) resetAsmNodeView();   // 20261021 ZJH Q17-P4：从装配节点工作区换到检测工位——工作区回普通样子
@@ -4998,6 +5036,13 @@ void RunWindow::placeSetupLayout() {
         // 20261024 ZJH P2-a3（原型 v13 leftCol）：左栏顶上 2 行放工位列表（工位数现场加减），工具流程让出 2 行（0–4 → 2–4）
         m_pPanelGrid->addWidget(m_pStationList, 0, 0, kStationListRows, 3);
         m_pPanelGrid->addWidget(m_pFlowToolFlow, kStationListRows, 0, 5 - kStationListRows, 3);          // 20261031 ZJH 工具流程在工位列表下面
+        if (auto* pView = qobject_cast<ToolFlowView*>(m_pFlowToolFlow); pView && m_nFlowModeBefore >= 0) {   // 20261104 ZJH P5-3 对位画布替它切过看法：还回去
+            pView->setFlowMode(static_cast<ToolFlowMode>(m_nFlowModeBefore));
+            m_nFlowModeBefore = -1;
+            for (ToolFlowMode eM : {ToolFlowMode::List, ToolFlowMode::Canvas}) {   // 20261104 ZJH 它自己的两段露回来（对位画布里藏过）
+                if (QPushButton* pSeg = pView->flowModeButton(eM)) pSeg->show();
+            }
+        }
         m_pPanelGrid->addWidget(m_pFlowToolBox, 5, 0, kLayoutRows - 5, 3);  // 20261031 ZJH 工具库在左下
         // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §3）：左 3 / 中 7 / 右 2——编辑器顶栏那一行照旧通到右边（9 列），
         // 工具工作区收成中间 7 列，右 2 列是整页右栏（上块参数、下块最近一次 + 工作区说明栏）
@@ -5031,19 +5076,32 @@ void RunWindow::placeSetupLayout() {
         //   左 2 列：工具库（0–7 行，挂卡槽从这里拖）
         //   右 10 列：编辑器顶栏（0 行）/ 阶段板 + 工步追踪（1–7 行；点卡片换成那个节点的工作区，见 placeSetupCenter）
         // 20261024 ZJH P2-a3：左栏顶上 2 行放工位列表，工具库让出 2 行
-        setSideTabsOnColumn(false);   // 20261103 ZJH S1a：装配排法不动——说明栏收回工作区（图像右边）、「最近一次」藏，整页右栏上面已摘下藏起
+        // 20261104 ZJH P5-3 评审 1：接了六步页的对位工位同检测骨架（下面对位分支交出说明栏、检测模式、「加工位 ▾」）；这三样只给老排法复位——
+        // 不先收再交：「最近一次」是当前页时收回会被切到「快速信息」，交出去也切不回来
+        const bool bAlignSteps = m_pAsmWizard && m_pAsmRail;   // 20261104 ZJH 对位三栏
+        if (!bAlignSteps) setSideTabsOnColumn(false);   // 20261103 ZJH S1a：装配排法不动——说明栏收回工作区（图像右边）、「最近一次」藏，整页右栏上面已摘下藏起
         // 20261103 ZJH S1b：装配排法照旧——顶栏回旧样子（方案标签、工位下拉、新建装配、精度体检、添加工具按各自的规则回来）、步骤条藏、工具库标题条不露「添加工具…」；
         // 步骤页上面已摘下藏起，切回检测工位时先看工作区
-        if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar)) pBar->setInspectionMode(false);   // 20261103 ZJH 顶栏旧样子
-        m_pStationList->setMenuMode(false);   // 20261104 ZJH P1 评审第 4 条：装配排法不动——「加工位」点一下直接开加工位框（新建装配工位只在顶栏那一份）
+        if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar)) pBar->setInspectionMode(bAlignSteps);   // 20261103 ZJH 顶栏旧样子（20261104 ZJH 对位三栏：检测模式）
+        m_pStationList->setMenuMode(bAlignSteps);   // 20261104 ZJH P1 评审第 4 条：老排法——「加工位」点一下直接开加工位框（新建装配工位只在顶栏那一份）；对位三栏：「加工位 ▾」菜单
         if (auto* pBox = qobject_cast<ToolBox*>(m_pFlowToolBox)) {
             pBox->setAddToolShown(false);      // 20261103 ZJH 「添加工具…」回顶栏
             pBox->setQuickToolsShown(false);   // 20261104 ZJH S2：装配排法不露常用签（工具库照旧，挂卡槽从树里拖）
         }
         if (m_pStepBar) m_pStepBar->hide();                                                        // 20261103 ZJH 步骤条藏
         m_pStepPageOn = nullptr;                                                                   // 20261103 ZJH 不在步骤页上
-        if (m_pAsmWizard && m_pAsmRail) {   // 20261103 ZJH P5（设计 §5）：左栏工位列表 + 对位主干，中间六步页
+        if (bAlignSteps) {   // 20261103 ZJH P5（设计 §5）：左栏工位列表 + 对位主干，中间六步页
+            // 20261104 ZJH P5-3（设计 §3 / §5「放进同一个三栏骨架」）：顶栏那一行同检测——六步步骤条 + 右端按钮（上面已进检测模式：藏方案标签、工位下拉、
+            // 新建装配、精度体检、添加工具——新建装配工位并进「加工位 ▾」菜单、精度体检在 ⑥）；右 2 列整页右栏（最近一次、检查器）
+            if (m_pAsmStrip) m_pAsmStrip->show();   // 20261104 ZJH 六步步骤条露
             placeAlignLeft();
+            if (m_pSideColumn) {   // 20261104 ZJH 整页右栏（接了编辑器才有）：同检测排法那一格 (1,10,7,2)
+                setSideTabsOnColumn(true);                          // 20261104 ZJH 说明栏交到右栏下块、「最近一次」露
+                m_pSideColumn->showSourceParams(false, QString());  // 20261104 ZJH 上块不露（对位的参数在六步页 / 节点工作区）
+                m_pPanelGrid->addWidget(m_pSideColumn, kSetupBarRows, 3 + kBenchCols, kLayoutRows - kSetupBarRows, kSideCols);
+                m_pSideColumn->show();                              // 20261104 ZJH 露出
+                refreshRecentRuns();                                // 20261104 ZJH 露出这一刻按此刻的流程与简报补算
+            }
         } else {                            // 20261103 ZJH 没接六步页（无头宿主 / 老用例）：照旧
             m_pPanelGrid->addWidget(m_pStationList, 0, 0, kStationListRows, 2);
             m_pPanelGrid->addWidget(m_pFlowToolBox, kStationListRows, 0, kLayoutRows - kStationListRows, 2);  // 20261031 ZJH 工具库在工位列表下面
@@ -5060,14 +5118,62 @@ void RunWindow::placeSetupLayout() {
 }
 
 // 20261103 ZJH P5（设计 §5）：对位工位调机的左栏与顶栏那一行——工位列表（上 2 行）+ 对位主干（余下），都 3 列宽；
-// 编辑器顶栏从第 3 列起（P1 的步骤条行落地前，六步步骤条在六步页自己的最上面）。工具库在装配排法里不摆（挂卡槽在阶段板的「＋」里挑）
+// 编辑器顶栏从第 3 列起（20261104 ZJH P5-3：六步步骤条挂在它行首，同检测工位的步骤条那一行）。工具库在装配排法里不摆（挂卡槽在阶段板的「＋」里挑）。
+// 20261104 ZJH P5-3「主干 | 画布」：画布时主干栏只剩标题行、下面是这个对位工位的流程画布
 void RunWindow::placeAlignLeft() {
+    // 20261104 ZJH P5-3 切主干 / 画布时也单独调：先摘再摆（同一部件在网格里不留两项）
+    for (QWidget* w : {static_cast<QWidget*>(m_pStationList), static_cast<QWidget*>(m_pAsmRail.data()), m_pFlowBar, m_pFlowToolFlow}) {
+        if (w) m_pPanelGrid->removeWidget(w);   // 20261104 ZJH 不在网格里时无事
+    }
     m_pPanelGrid->addWidget(m_pStationList, 0, 0, kStationListRows, 3);                              // 20261103 ZJH 工位列表
-    m_pPanelGrid->addWidget(m_pAsmRail, kStationListRows, 0, kLayoutRows - kStationListRows, 3);      // 20261103 ZJH 对位主干
-    m_pPanelGrid->addWidget(m_pFlowBar, 0, 3, kSetupBarRows, 9);                                     // 20261103 ZJH 编辑器顶栏（保存、判定在这一行）
+    auto* pView = qobject_cast<ToolFlowView*>(m_pFlowToolFlow);   // 20261104 ZJH P5-3 工具流程（画布时摆）
+    if (m_bAsmCanvas && pView) {   // 20261104 ZJH P5-3 画布：主干栏只剩标题行（「主干 | 画布」在这一行），下面是这个对位工位的流程画布
+        m_pPanelGrid->addWidget(m_pAsmRail, kStationListRows, 0, 1, 3);
+        m_pPanelGrid->addWidget(m_pFlowToolFlow, kStationListRows + 1, 0, kLayoutRows - kStationListRows - 1, 3);
+        if (m_nFlowModeBefore < 0) m_nFlowModeBefore = static_cast<int>(pView->flowMode());   // 20261104 ZJH 记下原来的看法（离开时还回去）
+        pView->setFlowMode(ToolFlowMode::Canvas);   // 20261104 ZJH 看整张图
+        for (ToolFlowMode eM : {ToolFlowMode::List, ToolFlowMode::Canvas}) {   // 20261104 ZJH 评审：工具流程自己的两段藏（主干栏的「主干 | 画布」管，两套同时露会对不上）
+            if (QPushButton* pSeg = pView->flowModeButton(eM)) pSeg->hide();
+        }
+        m_pFlowToolFlow->show();                    // 20261104 ZJH 露出
+    } else {                       // 20261104 ZJH 主干：卡片占满
+        if (m_pFlowToolFlow) m_pFlowToolFlow->hide();   // 20261104 ZJH 画布藏
+        if (pView && m_nFlowModeBefore >= 0) {          // 20261104 ZJH 替它切过看法：还回去
+            pView->setFlowMode(static_cast<ToolFlowMode>(m_nFlowModeBefore));
+            m_nFlowModeBefore = -1;
+            for (ToolFlowMode eM : {ToolFlowMode::List, ToolFlowMode::Canvas}) {   // 20261104 ZJH 两段露回来（同下面检测排法那一处）
+                if (QPushButton* pSeg = pView->flowModeButton(eM)) pSeg->show();
+            }
+        }
+        m_pPanelGrid->addWidget(m_pAsmRail, kStationListRows, 0, kLayoutRows - kStationListRows, 3);      // 20261103 ZJH 对位主干
+    }
+    m_pPanelGrid->addWidget(m_pFlowBar, 0, 3, kSetupBarRows, 9);                                     // 20261103 ZJH 编辑器顶栏（六步步骤条、试跑、保存、判定在这一行）
     for (QWidget* w : {static_cast<QWidget*>(m_pStationList), static_cast<QWidget*>(m_pAsmRail.data()), m_pFlowBar}) {   // 20261103 ZJH 显示
         if (w) w->show();          // 20261103 ZJH 建了才显示
     }
+}
+
+// 20261104 ZJH P5-3 见头文件
+void RunWindow::setAsmCanvas(bool bCanvas) {
+    m_bAsmCanvas = bCanvas;                                   // 20261104 ZJH 记下
+    if (m_pAsmRail) m_pAsmRail->setCanvasMode(bCanvas);       // 20261104 ZJH 主干栏的两段与卡片区跟上
+    // 20261104 ZJH 此刻在对位三栏里：左栏当场重摆（不在：下回摆对位三栏时按它摆）
+    if (AppMode::instance().mode() == AppMode::Mode::Setup && !m_bInspectionLayout && !setupCoverPage() && m_pAsmWizard && m_pAsmRail) placeAlignLeft();
+}
+
+// 20261104 ZJH P5-3 见头文件
+void RunWindow::wireAsmStripIntoBar() {
+    auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar);   // 20261104 ZJH 编辑器顶栏
+    if (m_bAsmStripInBar || !pBar || !m_pAsmWizard || !m_pAsmWizard->stepStrip()) return;   // 20261104 ZJH 挂过 / 两边没到齐
+    AsmStepStrip* pStrip = m_pAsmWizard->stepStrip();        // 20261104 ZJH 六步页建的那一条
+    pStrip->hide();                                           // 20261104 ZJH 先藏（对位三栏才露）
+    pBar->addLeadingWidget(pStrip);                           // 20261104 ZJH 换父到顶栏行首（普通部件，换这一次；六步页自己的布局里随之摘掉）
+    m_pAsmStrip = pStrip;                                     // 20261104 ZJH 评审：自己也记一份（顶栏比六步页先没时不悬空）
+    // 20261104 ZJH 评审 3：点了一步——正看着节点工作区就退回来（同一步时六步页不发「换了一步」：从节点工作区点当前那一步要能回来）；排队同主干卡
+    connect(pStrip, &AsmStepStrip::stepClicked, this, [this] {
+        if (m_bAsmNodeView) setAsmNodeView(false);   // 20261104 ZJH 退回六步页
+    }, Qt::QueuedConnection);
+    m_bAsmStripInBar = true;                                  // 20261104 ZJH 只挂一次
 }
 
 AsmInspector* RunWindow::asmInspector() const { return m_pAsmInspector.data(); }   // 20261011 ZJH 检查器（编辑器先销毁时为空）
@@ -5091,6 +5197,11 @@ void RunWindow::syncAsmInspectorTab(bool bAsm, const QString& strStation, const 
 
 // 20261031 ZJH 装配工位的节点工作区开或关：开时中间换成工作区，关时摆回阶段板
 void RunWindow::setAsmNodeView(bool bOn) {
+    // 20261104 ZJH P5-3 评审 2：对位就地的模板上正在画掩模 / 负区域——不进节点工作区（进了会收起模板、笔画丢掉），底栏说一句
+    if (bOn && alignTplHasStrokes()) {
+        m_pFooter->showHint(tr("模板上正在画掩模 / 负区域：先点「完成」或「取消」再看节点"), 4000);
+        return;
+    }
     ToolWorkspace* pWs = m_pFlowEditor ? m_pFlowEditor->toolWorkspace() : nullptr;  // 20261031 ZJH 编辑器的工具工作区
     if (!pWs) return;   // 20261021 ZJH 编辑器没接管：没有节点工作区可切
     if (!bOn) {                  // 20261031 ZJH 关
@@ -5105,7 +5216,7 @@ void RunWindow::setAsmNodeView(bool bOn) {
     m_bAsmNodeView = true;           // 20261031 ZJH 标记在看节点工作区
     pWs->setAssemblyMode(true);                                   // 20261021 ZJH 主干结构锁定的样子
     m_pFlowEditor->setAssemblyNodeView(true);                     // 20261021 ZJH Q17 交测后用户 21:31：藏掉用不着的 ROI / 取样 / 调优与试跑按钮
-    pWs->setBackButton(tr("阶段板"));   // 20261028 ZJH P3-b：‹ 由工作区返回按钮的图标表示
+    pWs->setBackButton((m_pAsmWizard && m_pAsmRail) ? tr("返回对位") : tr("阶段板"));   // 20261028 ZJH P3-b：‹ 由工作区返回按钮的图标表示（20261104 ZJH P5-3 六步排法回六步页）
     if (m_pAsmInspector && pWs->sidePageShown(m_pAsmInspector)) pWs->showSidePage(m_pAsmInspector);   // 20261021 ZJH 说明栏翻到检查器
     placeSetupCenter(true);   // 20261021 ZJH 中间换成工作区
     refreshAsmNodeExtras();   // 20261031 ZJH 填摘要与拍照位置图

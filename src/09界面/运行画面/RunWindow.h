@@ -85,6 +85,7 @@ class AsmTracePanel;    // 20261010 ZJH Q1-13：工步追踪面板（换掉编�
 class AsmInspector;     // 20261011 ZJH Q2a-T8：检查器（装配工位时右栏页签多一页）
 class TemplatePage;     // 20261011 ZJH Q2c-T9：调机态第二页「模板制作」
 class AsmWizardPage;    // 20261011 ZJH Q2e-T6：调机态第三页「新建装配工位」（20261103 ZJH P5 对位工位六步页）
+class AsmStepStrip;   // 20261104 ZJH P5-3 六步步骤条（挂进编辑器顶栏）
 class AsmTrunkRail;     // 20261103 ZJH P5 左栏对位主干
 class PrecisionCheckPage;   // 20261012 ZJH Q6-T7：调机态第四页「精度体检」
 class RecipeManagerPage;   // 20261027 ZJH P2-h1：配方管理页
@@ -166,6 +167,7 @@ public:
     void setPlcRecipeHowFn(std::function<QString()> fn) { m_fnPlcRecipeHow = std::move(fn); }
     SetupStationList* setupStationList() const { return m_pStationList; }   // 20261024 ZJH 用例：调机态左栏工位列表
     SetupSideColumn* setupSideColumn() const { return m_pSideColumn; }      // 20261103 ZJH S1a 用例：调机态整页右栏（没接编辑器 = 空）
+    bool asmCanvasMode() const { return m_bAsmCanvas; }                     // 20261104 ZJH P5-3 用例：对位工位左栏是不是「画布」
     // ---- 20261103 ZJH S1b（设计 2026-11-03-quartz-field-layout-design §4 P1「步骤条行」「左栏页签去掉」）：检测工位调机态的步骤条与三个步骤页 ----
     StepBar* stepBar() const { return m_pStepBar; }                  // 20261103 ZJH 用例：编辑器顶栏行首的步骤条（没接编辑器 = 空）
     StepPageFrame* judgeStepPage() const { return m_pJudgePage; }    // 20261103 ZJH 用例：判定步骤页（上下限总表在里面）
@@ -870,6 +872,11 @@ private:
     QString m_strAlignTplStation;      // 20261104 ZJH P5-2 就地开着的那一条：位置工位（拒绝换卡时把卡的框选还原）
     QString m_strAlignTplNode;         // 20261104 ZJH P5-2 同上：Mark 节点
     int m_nAlignTplStep = 0;           // 20261104 ZJH P5-2 开它时在哪一步（AsmStep 的下标；画着笔时换步要退回这一步）
+    bool m_bAsmCanvas = false;         // 20261104 ZJH P5-3 对位工位左栏切到了「画布」
+    int m_nFlowModeBefore = -1;        // 20261104 ZJH P5-3 切到画布前工具流程是哪种看法（ToolFlowMode 的值；-1 = 没替它切过）——离开时还回去，检测工位不受影响
+    bool m_bAsmStripInBar = false;     // 20261104 ZJH P5-3 六步步骤条已挂进编辑器顶栏
+    QPointer<AsmStepStrip> m_pAsmStrip;   // 20261104 ZJH P5-3 评审：挂进顶栏的那条（归顶栏所有；六步页先没了也藏得了它）
+    bool m_bAsmFlowClickWired = false; // 20261104 ZJH P5-3 评审：画布里点节点那条连接接过了
     void refreshPrecisionEntry();      // 20261012 ZJH Q6-T7：编辑器顶栏「精度体检」的显隐（接了体检页 + 「做标定」能力）
     // ---- 20261103 ZJH S1b：步骤条与步骤页（检测工位调机态）----
     // 步骤页与工作区共用中间那一格 (1,3,7,7)：placeTemplateCell 摆——步骤页开着时工作区 / 模板页 / 图集带摘下藏起（只 removeWidget，不换父）；
@@ -1115,6 +1122,10 @@ private:
     void replayHeldPlace();
     // 20261104 ZJH P5-2 收起对位就地的模板页（只清状态、不重摆：调用方接着摆）
     void closeAlignTemplate();
+    // 20261104 ZJH P5-3 左栏「主干 | 画布」：画布 = 主干栏只剩标题行、下面摆这个对位工位的流程画布（点节点进它的工作区）
+    void setAsmCanvas(bool bCanvas);
+    // 20261104 ZJH P5-3 六步步骤条挂到编辑器顶栏行首（同检测工位的步骤条那一行；编辑器与六步页谁先到都行，只挂一次）
+    void wireAsmStripIntoBar();
     // 20261104 ZJH P5-2 评审 5：对位就地的模板上正在画掩模 / 负区域（画过笔）——换卡、收起、换一步都会丢掉笔画，拒
     bool alignTplHasStrokes() const;
     // 20261011 ZJH Q2a-T8 右栏页签里的「检查器」：装配工位加上（并换到这个工位），普通工位摘掉

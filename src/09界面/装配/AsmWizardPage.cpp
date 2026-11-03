@@ -2,6 +2,8 @@
 #include "AsmWizardPage.h"
 
 #include "AsmMarkCards.h"   // 20261104 ZJH P5-2 一排 Mark 卡
+#include "AsmKeyParams.h"   // 20261104 ZJH P5-3 ④ 关键参数卡
+#include "AsmInspectorRows.h"   // 20261104 ZJH P5-3 asmNodeDescription / asmValueText：卡上的说法与值
 #include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "ThemedStyle.h"   // 20261028 ZJH P3-e（审核 V18）：烘进行内样式表的令牌色登记成跟主题（切主题重设）
 
@@ -215,6 +217,7 @@ void AsmWizardPage::buildUi() {
 }
 
 AsmTrunkRail* AsmWizardPage::trunkRail() const { return m_pRail.data(); }   // 20261103 ZJH 交给本页的那块主干栏
+AsmStepStrip* AsmWizardPage::stepStrip() const { return m_pStrip.data(); }   // 20261104 ZJH P5-3 本页建的六步步骤条（宿主挂进顶栏后归顶栏所有，没了 = 空）
 
 // 20261103 ZJH P5：交给本页驱动的左栏对位主干（点卡片 = 去那一步）
 void AsmWizardPage::setTrunkRail(AsmTrunkRail* pRail) {
@@ -1046,6 +1049,14 @@ QWidget* AsmWizardPage::buildLoopPage() {
                                    "卡槽在「⑥ 运行」的阶段板上挂。改了就生效。"), pSecRow), 0, Qt::AlignVCenter);
     pSec->addStretch(1);                        // 20261031 ZJH 余下的宽推到右边
     pV->addWidget(pSecRow);                     // 20261031 ZJH 加进页面
+    // ---- 20261104 ZJH P5-3 关键参数：对位求解、补偿、超限判定、闭环、复检各一张卡——参数不另存一份，「打开」进那个节点的工作区改 ----
+    m_pKeyTitle = withInfoTip(new QLabel(tr("关键参数"), pPage),
+                              tr("每一步背后仍是流程节点：这里列它们此刻的几个关键参数（精度、最多几轮、补偿……）。"
+                                 "点「打开」中间换成那个节点的工作区，在那里改、改了就生效；左上「返回对位」回来。"), pPage);
+    pV->addWidget(m_pKeyTitle);                 // 20261104 ZJH 标题（没有卡时藏）
+    m_pKeyParams = new AsmKeyParams(pPage);     // 20261104 ZJH 关键参数卡
+    connect(m_pKeyParams, &AsmKeyParams::openRequested, this, &AsmWizardPage::nodeRequested);   // 20261104 ZJH 「打开」交给宿主
+    pV->addWidget(m_pKeyParams);                // 20261104 ZJH 加进页面
     // ---- 20261013 ZJH Q9c-T6 拾取示教（有拾取段才露）：先记抓取位、移开、再示教；20261013 ZJH Q9c 评审 B-I2 挪到试跑上面、加「拾取」 ----
     m_pTeachRow = new QWidget(pPage);   // 20261031 ZJH 示教一行的容器
     auto* pTeach = new QHBoxLayout(m_pTeachRow);  // 20261031 ZJH 横排
@@ -2036,8 +2047,59 @@ void AsmWizardPage::syncStep1Problem() {
     m_pProblem->setVisible(bShow);   // 20261103 ZJH 合法就不占地方
 }
 
+// 20261104 ZJH P5-3 第 ④ 步关键参数卡（见头文件）：每个节点挑几个关键参数（同与用户对好的表：精度、最多几轮、补偿），值读方案那份
+void AsmWizardPage::syncKeyParams() {
+    if (!m_pKeyParams) return;                   // 20261104 ZJH 构造期还没建好
+    // 20261104 ZJH 每个节点要列的参数：键 + 显示名（键是数据，不译；显示名同工具的参数声明）
+    struct KeySpec { const char* szKey; QString strLabel; };
+    const QVector<QPair<QString, QVector<KeySpec>>> vecPlan = {
+        // 20261104 ZJH 评审：按流程里的先后排（补偿 → 求解 → 判定 → 闭环 → 复检）
+        {assembly::trunk::kCompensate, {{"group", tr("补偿组")}, {"coord", tr("坐标系")}, {"targetComp", tr("目标补偿")}}},
+        {assembly::trunk::kAlignSolve, {{"method", tr("求解方法")}}},
+        {assembly::trunk::kJudge, {{"precX", tr("精度 X")}, {"precY", tr("精度 Y")}, {"precD", tr("精度 D")}}},
+        {assembly::trunk::kLoop, {{"maxTimes", tr("最多下发次数")}, {"moveTimeoutMs", tr("到位超时")}}},
+        {assembly::trunk::kRecheck, {{"tolX", tr("容差 X")}, {"tolY", tr("容差 Y")}, {"tolD", tr("容差 D")}}},
+    };
+    // 20261104 ZJH 两个枚举的显示（同工具的参数声明：存的是下标）
+    const QStringList lstCoord = {tr("Mark 坐标系"), tr("平台坐标系"), tr("混合"), tr("对角"), tr("对角 2")};
+    const QStringList lstMethod = {tr("自动（按点数）"), tr("刚体最小二乘")};
+    QVector<AsmKeyParamRow> vec;                 // 20261104 ZJH 这一回的卡
+    const assembly::AssemblyDef& def = m_defApplied;   // 20261104 ZJH 按方案里那份（有哪些段）
+    if (m_model.created() && def.hasCore()) {    // 20261104 ZJH 只拾取的工位没有计算段：不列
+        for (const auto& plan : vecPlan) {       // 20261104 ZJH 逐个节点
+            const QString& strNode = plan.first; // 20261104 ZJH 节点名
+            if (strNode == assembly::trunk::kLoop && !def.hasLoop()) continue;        // 20261104 ZJH 没生成闭环段
+            if (strNode == assembly::trunk::kRecheck && !def.hasRecheck()) continue;  // 20261104 ZJH 没生成复检段
+            AsmKeyParamRow r;                    // 20261104 ZJH 一张卡
+            r.strNode = strNode;                 // 20261104 ZJH 身份
+            r.strTitle = strNode;                // 20261104 ZJH 卡顶写节点名（与画布、阶段板同一个名字）
+            r.strTip = asmNodeDescription(strNode);   // 20261104 ZJH 悬停说这个节点做什么（检查器那一句）
+            // 20261104 ZJH 参数：先读方案那份，没接上再读运行时镜像
+            abi::ParamSet ps;
+            if (m_hooks.fnFlowParams) ps = m_hooks.fnFlowParams(m_model.createdName(), strNode);
+            else if (m_hooks.fnNodeParams) ps = m_hooks.fnNodeParams(m_model.createdName(), strNode);
+            for (const KeySpec& k : plan.second) {   // 20261104 ZJH 逐个关键参数
+                const QString strKey = QString::fromLatin1(k.szKey);   // 20261104 ZJH 键
+                QString strValue = tr("缺省");                         // 20261104 ZJH 方案里没写 = 用工具的缺省
+                if (ps.contains(strKey)) {                             // 20261104 ZJH 写了：按类型说
+                    const QVariant v = ps.value(strKey);               // 20261104 ZJH 值
+                    if (strKey == QLatin1String("coord")) strValue = lstCoord.value(v.toInt(), asmValueText({v}));         // 20261104 ZJH 枚举：写名字
+                    else if (strKey == QLatin1String("method")) strValue = lstMethod.value(v.toInt(), asmValueText({v}));  // 20261104 ZJH 枚举：写名字
+                    else strValue = asmValueText({v});                 // 20261104 ZJH 数 / 是否：同检查器的写法
+                }
+                r.lstLines << tr("%1：%2").arg(k.strLabel, strValue);   // 20261104 ZJH 一行「名：值」
+            }
+            vec << r;                            // 20261104 ZJH 收下
+        }
+    }
+    m_pKeyParams->setCards(vec);                 // 20261104 ZJH 节点没变只改字
+    if (m_pKeyTitle) m_pKeyTitle->setVisible(!vec.isEmpty());   // 20261104 ZJH 评审：没有卡（只拾取的工位）标题与 ⓘ 一起藏
+    m_pKeyParams->setVisible(!vec.isEmpty());    // 20261104 ZJH 同上
+}
+
 // 20261103 ZJH P5 ④ 的闭环 / 复检开关（原第 2 步那一行；原来那块阶段板挪进了 ⑥，在工作台那块）
 void AsmWizardPage::syncSections() {
+    syncKeyParams();   // 20261104 ZJH P5-3 关键参数卡跟着段（有没有闭环 / 复检）与方案里的参数
     const QVector<AsmWizardSection> vecSec = m_model.sections();   // 20261011 ZJH 闭环、复检（勾选按草稿：用户刚点的样子）
     if (vecSec.size() >= 2) {  // 20261031 ZJH 有闭环与复检两项
         const QSignalBlocker blkLoop(m_pLoop);                     // 20261031 ZJH 程序化摆：挡住闭环勾选的信号

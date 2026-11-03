@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 04:30 - 对位工位放进 P1 骨架（P5-3）
+- **修改文件**: `src/09界面/装配/AsmKeyParams.h/.cpp`（新）、`AsmTrunkRail.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmWizardHooks.h`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`、`src/tests/TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 设计 §5「放进同一个三栏骨架」。合进 P1 之后对位工位与检测工位同一套格子：左 3 列（工位列表 + 对位主干）/ 中 7 列 / 右 2 列整页右栏（最近一次、检查器）；编辑器顶栏那一行同检测改成步骤条 + 右端按钮——六步步骤条挂到顶栏行首（原在六步页最上面），方案标签、工位下拉、新建装配、精度体检、添加工具藏起（新建装配工位并进「加工位 ▾」菜单，精度体检在 ⑥）。左栏主干栏标题行加「主干 | 画布」：画布 = 主干栏只剩标题行、下面是这个对位工位的流程画布（每一步背后的节点整张看），点节点中间换成它的工作区；切回主干，工具流程原来的看法还回去（检测工位不受影响）。④ 闭环试对加一排关键参数卡（对位求解 / 补偿 / 超限判定 / 闭环 / 复检：精度、最多下发次数、补偿组…，值读方案里那份流程节点——新钩子 fnFlowParams，产线没装配上也看得到），「打开」= 中间换成那个节点的工作区（同阶段板点工步卡），左上「返回对位」。用例：aligngrid 改 7 列 + 右栏 + 步骤条在顶栏那一行 + 主干 / 画布（画布格子、点节点进工作区、切回看法还原、不叠格子），wizard 场景入口改在菜单、④ 关键参数卡（跟着段、卡上的精度、「打开」进节点、主干卡回来），stepentries 对位工位的入口按新骨架改。主干卡 / 顶栏当前那一步都能从节点工作区退回（同一步时六步页不发「换了一步」）。评审（Opus）：装配排法先收说明栏再交出去会冲掉人选的页签（三个开关按有没有六步页只调一次）、画着掩模时画布上点节点会丢笔画（进节点工作区前核）、节点工作区里点当前那一步不退回、已在节点工作区时画布上点节点重摆中间（不重摆）、「打开」没核真选中了、卡片五张放不下 7 列（168 px）、按流程顺序排、对位画布里藏工具流程自己的「列表 | 画布」、主干栏两段键盘可达与主色白字、步骤条改 QPointer、画布连接只接一次，对位排法点「最近一次」的一行也进节点工作区；用例补关键参数的值与枚举名、画布开着切检测再回来、画着笔点节点、点当前那一步退回、说明栏页签留住、老排法「加工位」普通按钮。P5 新串 113 条补了英文（resources/i18n/quartz_en.ts）
+- **关联功能**: 对位工位调机（P5）
+
 ### 03:20 - P1 评审与变异存活修复
 - **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`、`InspectSteps.h/.cpp`、`SetupStationList.h/.cpp`、`StepBar.cpp`、`StepPages.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`FlowListRows.cpp`、`FlowListView.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`src/tests/TestAsmUi.cpp`、`TestFlowListRows.cpp`、`TestInspectSteps.cpp`、`TestToolFlowUi.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`、`HANDOFF.md`
 - **修改类型**: 修改

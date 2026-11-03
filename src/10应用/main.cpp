@@ -2498,6 +2498,12 @@ int main(int argc, char* argv[]) {
         // 20261026 ZJH P2-b5c 评审：取运行画面包过撤销的那一份（setAssemblyHooks 按值收、在上面包过）——原来拷的是包之前的，向导第 4 步记抓取位不进栈、阶段板的进
         wizHooks.fnRecordGrip = window.assemblyHooks().fnRecordGrip;
         wizHooks.fnNodeParams = asmHooks.fnNodeParams;   // 20261013 ZJH Q9c 评审 B-S2：第 4 步看「拾取求解」的抓取位来源
+        // 20261104 ZJH P5-3 ④ 关键参数卡：方案里那份流程节点的参数（产线没装配上也看得到）
+        wizHooks.fnFlowParams = [&solution](const QString& strSt, const QString& strNode) {
+            const quartz::vision::StationDef* pSt = solution.station(strSt);              // 20261104 ZJH 这个工位
+            const quartz::vision::FlowNode* pNode = pSt ? pSt->flow.node(strNode) : nullptr;   // 20261104 ZJH 这个节点
+            return pNode ? pNode->params : quartz::abi::ParamSet();                      // 20261104 ZJH 没有 = 空
+        };
         // 20261026 ZJH P2-g3 第 4 步设基准：此刻运行时的引擎变量（当前品种）、设基准（取运行画面包过撤销的那一份）、位置工位最近一帧的图幅
         wizHooks.fnVarsOf = [](const QString& strSt, quartz::assembly::AsmVarsData* pOut, QString* pOwner) {
             // 20261031 ZJH 现取运行时

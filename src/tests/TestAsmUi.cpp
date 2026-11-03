@@ -60,6 +60,7 @@
 #include "AsmWizardPage.h"       // 20261011 ZJH Q2e-T6 被测：调机态第三页「新建装配工位」（20261103 ZJH P5 对位工位六步页）
 #include "AsmStepStrip.h"        // 20261103 ZJH P5 被测：六步步骤条
 #include "AsmMarkCards.h"   // 20261104 ZJH P5-2 被测：一排 Mark 卡
+#include "AsmKeyParams.h"   // 20261104 ZJH P5-3 被测：④ 关键参数卡
 #include "AsmTrunkRail.h"        // 20261103 ZJH P5 被测：左栏对位主干
 #include "NewSolution.h"         // 20261103 ZJH P5 newAlignDef：建对位工位同「加工位」框的口径
 #include "AddStationDialog.h"    // 20261103 ZJH P5 被测：「加工位」框的工艺模板 / 平台两格
@@ -2413,6 +2414,9 @@ int scenarioStepBar() {
     expect(!pBar->inspectionMode() && pChip->isVisible() && pCombo->isVisible() && pNewAsm->isVisible() && pPrec->isVisible() && pAddTool->isVisible(),
            "assembly station: the bar is back to its old look");
     expect(!pSteps->isVisible() && !pBox->addToolButton()->isVisible(), "assembly station: no step bar, add tool back on the bar");
+    // 20261104 ZJH P5-3 评审：没接六步页的老排法——「加工位」是原来那颗普通按钮（P1 评审第 4 条；接了六步页的对位工位走菜单，见 stepentries）
+    expect(pRig->pWin->setupStationList() && pRig->pWin->setupStationList()->addButton()->menu() == nullptr,
+           "assembly station without the six steps: add station is the old plain button");
     pRig->selectStation(kPlain);
     pump(200);
     expect(pBar->inspectionMode() && pSteps->isVisible() && !pChip->isVisible() && !pAddTool->isVisible() && pBox->addToolButton()->isVisible(),
@@ -2700,27 +2704,20 @@ int scenarioStepEntries() {
     // 20261103 ZJH ⑥ 装配工位：顶栏那颗露、字与菜单项一样、点了同样开「加工位」框（20261104 ZJH P5 合并）；菜单那一项照样在
     pRig->selectStation(kAsm);
     pump(200);
-    expect(pEntry && pEntry->isVisible() && pEntry->text() == pList->newAssemblyAction()->text(), "assembly station: the editor bar entry is back with the same text",
-           pEntry ? pEntry->text() : QString());
+    // 20261104 ZJH P5-3（合并后的设计 §5「放进同一个三栏骨架」）：接了六步页的对位工位，顶栏那一行同检测（六步步骤条 + 右端按钮）——顶栏那颗藏着；
+    // 「加工位 ▾」菜单照样在，「新建装配工位」开「加工位」框、类型选好对位（P1 评审第 4 条「装配排法不动」只管没接六步页的老排法）
+    expect(pEntry && !pEntry->isVisible(), "alignment station: the editor bar entry is hidden (that row is the six-step strip)");
+    expect(pList->addButton()->isVisible() && pList->addButton()->menu() == pList->addMenu() && pList->newAssemblyAction()->isVisible()
+               && pList->addMenu()->actions().contains(pList->newAssemblyAction()),
+           "alignment station: add station keeps the menu with the new-assembly item");
     {
-        auto pstrModal6 = std::make_shared<QString>();   // 20261104 ZJH P5 合并：顶栏那颗同样开「加工位」框、类型选好对位
-        auto pnKind6 = std::make_shared<int>(-1);
+        auto pstrModal6 = std::make_shared<QString>();   // 20261104 ZJH 弹出来的框的类名
+        auto pnKind6 = std::make_shared<int>(-1);        // 20261104 ZJH 类型那一格
         p5RejectNextAddStation(pstrModal6, pnKind6);
-        if (pEntry) pEntry->click();
+        pList->newAssemblyAction()->trigger();
         pump(200);
-        expect(pstrModal6->contains(QStringLiteral("AddStationDialog")) && *pnKind6 == 1 && pRig->pWin->setupPage() == 0,
-               "the editor bar entry opens the same dialog", *pstrModal6 + QStringLiteral(" kind=") + QString::number(*pnKind6));
-    }
-    // 20261104 ZJH P1 评审第 4 条：装配排法不动——「加工位」是原来那颗普通按钮（不挂菜单：新建装配工位只在顶栏那一份），点一下直接开加工位框
-    expect(pList->addButton()->isVisible() && pList->addButton()->menu() == nullptr && pList->addButton()->text() == QStringLiteral("加工位"),
-           "assembly station: add station is the old plain button (no menu)", pList->addButton()->menu() ? QStringLiteral("has a menu") : pList->addButton()->text());
-    {
-        auto pstrAsmModal = std::make_shared<QString>();   // 20261104 ZJH 弹出来的框的类名
-        s1bRejectNextModal(pstrAsmModal);
-        pList->addButton()->click();                       // 20261104 ZJH 与人点同一条路（没有菜单：clicked 直接报）
-        pump(200);
-        expect(pstrAsmModal->contains(QStringLiteral("AddStationDialog")) && *pnAdd == 0, "assembly station: one click opens the add station dialog directly",
-               *pstrAsmModal);
+        expect(pstrModal6->contains(QStringLiteral("AddStationDialog")) && *pnKind6 == 1 && *pnAdd == 0 && pRig->pWin->setupPage() == 0,
+               "alignment station: the menu item opens the dialog with alignment chosen", *pstrModal6 + QStringLiteral(" kind=") + QString::number(*pnKind6));
     }
     pRig->selectStation(kPlain);
     pump(200);
@@ -2740,14 +2737,15 @@ int scenarioStepEntries() {
     expect(*pnAddTool == 1 && pstrPicker->contains(QStringLiteral("ToolPicker")), "the library button goes the editor bar's way to the tool picker",
            QStringLiteral("signals=%1 dialog=%2").arg(*pnAddTool).arg(*pstrPicker));
     expect(static_cast<int>(pEd->toolFlowView()->flow().nodes.size()) == nNodes, "cancelled: no tool added");
-    // 20261103 ZJH ⑧ 装配工位：工具库那颗藏、顶栏那颗回来
+    // 20261103 ZJH ⑧ 装配工位：工具库那颗藏、顶栏那颗回来（20261104 ZJH P5-3：接了六步页的对位工位顶栏那一行是六步步骤条，「添加工具…」两处都不露——
+    // 对位工位不在这里加工具：主干锁定，卡槽在 ⑥ 阶段板上挂）
     pRig->selectStation(kAsm);
     pump(200);
     QPushButton* pBarAdd = nullptr;   // 20261103 ZJH 顶栏「添加工具…」
     for (QPushButton* p : pBar->findChildren<QPushButton*>()) {
         if (p->text() == QStringLiteral("添加工具…")) pBarAdd = p;
     }
-    expect(pLibAdd && !pLibAdd->isVisible() && pBarAdd && pBarAdd->isVisible(), "assembly station: add tool back on the editor bar");
+    expect(pLibAdd && !pLibAdd->isVisible() && pBarAdd && !pBarAdd->isVisible(), "alignment station: no add-tool button (the trunk is locked; slots hang on the step-6 board)");
     if (g_nFails == 0) std::printf("PASS stepentries\n");
     return g_nFails;
 }
@@ -3853,29 +3851,33 @@ int scenarioAlignGrid() {
         expect(fnPos(pRig->pWin->setupStationList()) == QStringLiteral("0,0,2,3"), "station list at left top (3 cols)", fnPos(pRig->pWin->setupStationList()));
         expect(fnPos(pRail) == QStringLiteral("2,0,6,3") && pRail->isVisible(), "trunk rail under the station list", fnPos(pRail));
         expect(fnPos(pRig->pEditor->toolBarWidget()) == QStringLiteral("0,3,1,9"), "editor bar from column 3", fnPos(pRig->pEditor->toolBarWidget()));
-        expect(fnPos(pWiz) == QStringLiteral("1,3,7,9") && pWiz->isVisible(), "six-step page takes the middle", fnPos(pWiz));
+        expect(fnPos(pWiz) == QStringLiteral("1,3,7,7") && pWiz->isVisible(), "six-step page takes the middle", fnPos(pWiz));
         expect(fnPos(pRig->pEditor->toolBoxWidget()) == strNone && !pRig->pEditor->toolBoxWidget()->isVisible(), "no tool library in the trunk view",
                fnPos(pRig->pEditor->toolBoxWidget()));
         expect(fnPos(pBoard) == strNone && !pBoard->isVisible() && fnPos(pTrace) == strNone, "board and trace only on step 6", fnPos(pBoard));
+        // 20261104 ZJH P5-3 同检测骨架：右 2 列整页右栏；顶栏那一行是六步步骤条（挂在编辑器顶栏行首）
+        QWidget* pSide = pRig->pWin->setupSideColumn();
+        expect(pSide && fnPos(pSide) == QStringLiteral("1,10,7,2") && pSide->isVisible(), "the side column on the right two columns", pSide ? fnPos(pSide) : QString());
+        expect(pWiz->stepStrip()->isVisible() && pWiz->stepStrip()->parentWidget() == pRig->pEditor->toolBarWidget(), "the six-step strip sits in the editor bar row");
     };
     fnCheckSteps("first");
     expect(pWiz->step() == 2, "opens at the first unfinished step (calibration)", QString::number(pWiz->step()));
     // 20261103 ZJH ② ⑥ 运行：六步页一行、下面阶段板与追踪
     expect(pWiz->pressStep(6), "to step 6");
     pump(400);
-    expect(fnPos(pWiz) == QStringLiteral("1,3,1,9") && fnPos(pBoard) == QStringLiteral("2,3,4,9") && fnPos(pTrace) == QStringLiteral("6,3,2,9"),
+    expect(fnPos(pWiz) == QStringLiteral("1,3,1,7") && fnPos(pBoard) == QStringLiteral("2,3,4,7") && fnPos(pTrace) == QStringLiteral("6,3,2,7"),
            "step 6: one six-step row, then board and trace", fnPos(pWiz) + QStringLiteral(" / ") + fnPos(pBoard) + QStringLiteral(" / ") + fnPos(pTrace));
     expect(pWiz->isVisible() && pBoard->isVisible() && pTrace->isVisible() && pRail->isVisible(), "step 6 widgets shown");
     expect(!pRail->hasSelection(), "no trunk card is step 6's");
     // 20261103 ZJH ③ 点工步卡：中间换成那个节点的工作区；点左栏主干卡退回来、去那一步
     expect(pBoard->clickCard(qa::trunk::kAlignSolve), "click the solve card on the board");
     pump(300);
-    expect(pRig->pWin->asmNodeView() && fnPos(pWs) == QStringLiteral("1,3,7,9") && pWs->isVisible() && !pWiz->isVisible(), "node workspace takes the middle",
+    expect(pRig->pWin->asmNodeView() && fnPos(pWs) == QStringLiteral("1,3,7,7") && pWs->isVisible() && !pWiz->isVisible(), "node workspace takes the middle",
            fnPos(pWs));
     expect(pRail->isVisible(), "the trunk rail stays while a node is open");
     expect(pRail->pressCard(AsmTrunkCard::Plc), "press the PLC card");
     pump(400);
-    expect(!pRig->pWin->asmNodeView() && pWiz->step() == 5 && fnPos(pWiz) == QStringLiteral("1,3,7,9"), "the card leaves the node view and goes to step 5",
+    expect(!pRig->pWin->asmNodeView() && pWiz->step() == 5 && fnPos(pWiz) == QStringLiteral("1,3,7,7"), "the card leaves the node view and goes to step 5",
            QStringLiteral("step=%1 wiz=%2").arg(pWiz->step()).arg(fnPos(pWiz)));
     // 20261103 ZJH ④ 切检测工位：两栏，六步页与主干藏；切回来：三栏、还在 ⑤
     const int nItems = pGrid->count();   // 20261103 ZJH 网格项数（反复摆不许叠）
@@ -3884,11 +3886,57 @@ int scenarioAlignGrid() {
     expect(!pWiz->isVisible() && !pRail->isVisible() && fnPos(pWiz) == strNone && fnPos(pRail) == strNone, "inspection station: no six steps, no trunk rail",
            fnPos(pWiz) + QStringLiteral(" / ") + fnPos(pRail));
     expect(fnPos(pFlow) == QStringLiteral("2,0,3,3") && pFlow->isVisible(), "inspection two columns back", fnPos(pFlow));
+    expect(!pWiz->stepStrip()->isVisible(), "inspection station: the six-step strip is hidden (the inspection step bar takes the row)");
+    // 20261104 ZJH P5-3 评审 1：检测工位上翻到「最近一次」，切到对位工位——右栏说明栏还在那一页（不先收再交冲掉人选的页签）
+    ToolWorkspace* pToolWs = pRig->pEditor->toolWorkspace();
+    QWidget* pRecentPage = pRig->pWin->setupSideColumn() ? static_cast<QWidget*>(pRig->pWin->setupSideColumn()->recentList()) : nullptr;
+    if (pToolWs && pRecentPage) pToolWs->showSidePage(pRecentPage);
+    pump(100);
     pRig->selectStation(kAsm);
     pump(300);
     fnCheckSteps("back");
+    expect(pToolWs && pRecentPage && pToolWs->sideTabs()->currentWidget() == pRecentPage, "the side column keeps the recent-run page across the switch");
     expect(pWiz->step() == 5, "back on the align station at the same step", QString::number(pWiz->step()));
     expect(pGrid->count() == nItems, "no duplicated grid items", QString::number(pGrid->count()) + QStringLiteral(" vs ") + QString::number(nItems));
+    // 20261104 ZJH P5-3 左栏「主干 | 画布」：画布 = 主干栏只剩标题行，下面是这个对位工位的流程画布；点节点进它的工作区；切回主干，工具流程原来的看法还回去
+    {
+        auto* pView = qobject_cast<ToolFlowView*>(pFlow);   // 20261104 ZJH 工具流程（画布时摆在左栏）
+        const ToolFlowMode eBefore = pView ? pView->flowMode() : ToolFlowMode::Canvas;   // 20261104 ZJH 原来的看法
+        expect(eBefore == ToolFlowMode::List, "the flow view starts in list mode on the bench (so the restore below is meaningful)");
+        expect(pView && pRail->pressViewMode(true), "press canvas on the trunk rail");
+        pump(300);
+        expect(pView && pRig->pWin->asmCanvasMode() && pRail->canvasMode() && fnPos(pRail) == QStringLiteral("2,0,1,3") && fnPos(pFlow) == QStringLiteral("3,0,5,3")
+                   && pFlow->isVisible() && pView->flowMode() == ToolFlowMode::Canvas,
+               "canvas: the flow canvas under the rail's header", fnPos(pRail) + QStringLiteral(" / ") + fnPos(pFlow));
+        QScrollArea* pRailCards = pRail->findChild<QScrollArea*>();   // 20261104 ZJH 主干栏的卡片区
+        expect(pRailCards && !pRailCards->isVisible(), "canvas: the rail's cards are folded away (only its header row stays)");
+        if (!pView) return 1;
+        expect(pView->flowModeButton(ToolFlowMode::List) && !pView->flowModeButton(ToolFlowMode::List)->isVisible(),
+               "the flow view's own list / canvas segments are hidden (the rail's segments rule)");
+        // 20261104 ZJH 评审：画布开着切检测工位——工具流程回检测那一格、看法与两段还原；切回来画布照旧
+        pRig->selectStation(kPlain);
+        pump(300);
+        expect(fnPos(pFlow) == QStringLiteral("2,0,3,3") && pView->flowMode() == eBefore && pView->flowModeButton(ToolFlowMode::List)->isVisible(),
+               "inspection while canvas: the flow view back in its place with its own mode and segments", fnPos(pFlow));
+        pRig->selectStation(kAsm);
+        pump(300);
+        expect(pRig->pWin->asmCanvasMode() && fnPos(pFlow) == QStringLiteral("3,0,5,3") && pView->flowMode() == ToolFlowMode::Canvas,
+               "back on the alignment station: the canvas again", fnPos(pFlow));
+        expect(pView->clickNode(qa::trunk::kAlignSolve), "click a node on the canvas");
+        pump(400);
+        expect(pRig->pWin->asmNodeView() && pRig->pEditor->currentNode() == qa::trunk::kAlignSolve && fnPos(pWs) == QStringLiteral("1,3,7,7"),
+               "a node on the canvas opens its workspace", fnPos(pWs));
+        expect(pWiz->step() == 5, "still on step 5 in the node workspace (the PLC card below is the same step)", QString::number(pWiz->step()));
+        expect(pRail->pressViewMode(false), "back to the trunk cards");
+        pump(300);
+        expect(!pRig->pWin->asmCanvasMode() && fnPos(pRail) == QStringLiteral("2,0,6,3") && fnPos(pFlow) == strNone && pView->flowMode() == eBefore,
+               "trunk again: cards back, the flow view's own mode restored", fnPos(pRail));
+        expect(pRail->findChild<QScrollArea*>() && pRail->findChild<QScrollArea*>()->isVisible(), "trunk again: the rail's cards are shown");
+        expect(pRail->pressCard(AsmTrunkCard::Plc), "the PLC card leaves the node view");
+        pump(400);
+        expect(!pRig->pWin->asmNodeView() && pWiz->step() == 5, "back on step 5", QString::number(pWiz->step()));
+        expect(pGrid->count() == nItems, "no duplicated grid items after canvas and back", QString::number(pGrid->count()) + QStringLiteral(" vs ") + QString::number(nItems));
+    }
     // 20261103 ZJH ⑤ 改设置停手生效（组合根重铺：左栏中途选回第一个工位再选回来）——六步页一下都不藏、焦点留着
     expect(pWiz->pressStep(4), "to step 4 (loop switch)");
     pump(300);
@@ -3906,7 +3954,7 @@ int scenarioAlignGrid() {
     std::printf("info reload hides=%d\n", pHides->nHides);
     expect(pHides->nHides == 0 && pWiz->isVisible(), "the reload never hid the six-step page", QString::number(pHides->nHides));
     expect(!pFocus.isNull() && pFocus->hasFocus(), "the focus survived the reload");
-    expect(fnPos(pWiz) == QStringLiteral("1,3,7,9"), "still in the middle after the reload", fnPos(pWiz));
+    expect(fnPos(pWiz) == QStringLiteral("1,3,7,7"), "still in the middle after the reload", fnPos(pWiz));
     expect(pRig->pWin->width() <= 1600, "window not widened", QString::number(pRig->pWin->width()));
     const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261103 ZJH 设了就存截图（用例本身不依赖）
     if (!strShotDir.isEmpty()) {
@@ -4138,6 +4186,13 @@ int scenarioWizard() {
     };
     wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
     wh.fnPermit = [] { return true; };
+    // 20261104 ZJH P5-3 ④ 关键参数卡读方案那份流程节点的参数：台架给两个（判定的精度 X、补偿的坐标系枚举），别的走「缺省」
+    wh.fnFlowParams = [](const QString&, const QString& strNode) {
+        quartz::abi::ParamSet ps;
+        if (strNode == qa::trunk::kJudge) ps.set(QStringLiteral("precX"), 0.01);
+        if (strNode == qa::trunk::kCompensate) ps.set(QStringLiteral("coord"), 1);
+        return ps;
+    };
     // 20261023 ZJH P2-f1 位置的 Mark 训没训（假的：一个开关，② 先没训、在模板页「训好」后打开）
     auto* pMarksTrained = new bool(false);       // 20261023 ZJH 故意不释放（_Exit 收尾）
     auto* pMarkAsked = new QStringList();        // 20261023 ZJH 评审 A-3：记下问的是哪个「位置工位/节点」（拼错了也能被抓到；20261102 ZJH 删 BV：不再带品种）
@@ -4185,8 +4240,11 @@ int scenarioWizard() {
     expect(!pEntry->isVisible(), "entry hidden in production mode");
     pRig->selectStation(kAsm);
     pRig->enterSetup();
-    expect(pEntry->isVisible(), "entry shown in setup mode");
-    expect(pEntry->text().contains(QStringLiteral("新建装配工位")), "entry says new", pEntry->text());
+    // 20261104 ZJH P5-3：对位工位的顶栏那一行是六步步骤条——「新建装配工位」在左栏「加工位 ▾」菜单里（顶栏那颗藏着），字恒为「新建装配工位」
+    SetupStationList* pListW = pRig->pWin->setupStationList();
+    expect(!pEntry->isVisible() && pListW && pListW->newAssemblyAction()->isVisible(), "entry in the add-station menu in setup mode");
+    expect(pListW && pListW->newAssemblyAction()->text().contains(QStringLiteral("新建装配工位")), "entry says new",
+           pListW ? pListW->newAssemblyAction()->text() : QString());
     // 20261103 ZJH ② 加一个对位工位（「加工位」框的对位行：两点四个位置 + 每台相机补一个标定点）
     expect(createAlignStation(pRig, QStringLiteral("装配2"), 4, {QStringLiteral("相机1"), QStringLiteral("相机2")}), "align station added");
     const qv::StationDef* pNew = pRig->sol.station(QStringLiteral("装配2"));
@@ -4315,7 +4373,7 @@ int scenarioWizard() {
                && pE3->strStation == qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("对象1")) && pE3->strNode == QStringLiteral("Mark"),
            "P5-2: the template opens in place under the cards, on the calibration source's Mark",
            QStringLiteral("page=%1 station=%2 node=%3").arg(pRig->pWin->setupPage()).arg(pE3 ? pE3->strStation : QString(), pE3 ? pE3->strNode : QString()));
-    expect(gridCell(pWiz) == QStringLiteral("1,3,3,9") && gridCell(pTpl) == QStringLiteral("4,3,4,9"), "P5-2: six steps on the top three rows, the template below",
+    expect(gridCell(pWiz) == QStringLiteral("1,3,3,7") && gridCell(pTpl) == QStringLiteral("4,3,4,7"), "P5-2: six steps on the top three rows, the template below",
            gridCell(pWiz) + QStringLiteral(" / ") + gridCell(pTpl));
     expect(pTpl->backButton() && !pTpl->backButton()->isVisible() && pTpl->workspaceButton() && !pTpl->workspaceButton()->isVisible(),
            "P5-2: in place there is no back button and no tool-panel button");
@@ -4330,7 +4388,7 @@ int scenarioWizard() {
            "P5-2: training finished, the open card says trained right away", pWiz->calibCards()->cardStatus(QStringLiteral("对象1")));
     expect(pWiz->pressCalibMark(QStringLiteral("对象1")), "P5-2: press close on the open card");
     pump(500);               // 20261023 ZJH 重摆、露面重问训没训、轮询刷一次门
-    expect(!pTpl->isVisible() && pWiz->isVisible() && gridCell(pWiz) == QStringLiteral("1,3,7,9"), "P5-2: closed, the six steps take the middle again", gridCell(pWiz));
+    expect(!pTpl->isVisible() && pWiz->isVisible() && gridCell(pWiz) == QStringLiteral("1,3,7,7"), "P5-2: closed, the six steps take the middle again", gridCell(pWiz));
     expect(!pTpl->embedded(), "P5-2: closed, the template page is back to its full-page look");
     expect(pWiz->step() == 2 && pWiz->calibCards()->cardStatus(QStringLiteral("对象1")) == QStringLiteral("已训练")
                && pWiz->calibCards()->trainText(QStringLiteral("对象1")) == QStringLiteral("训练"),
@@ -4397,12 +4455,20 @@ int scenarioWizard() {
         expect(pWiz->pressStep(4), "P5-2: another step mid-stroke");
         pump(400);
         expect(pWiz->step() == 3 && pTpl->isVisible() && !pTpl->regionSessionEmpty(), "P5-2: another step mid-stroke goes back to step 3", QString::number(pWiz->step()));
+        // 20261104 ZJH P5-3 评审 2：画着笔时切画布、点一个节点——不进节点工作区（进了模板收起、笔画丢）
+        expect(pRail->pressViewMode(true), "P5-3: canvas mid-stroke");
+        pump(300);
+        expect(pRig->pEditor->toolFlowView()->clickNode(qa::trunk::kAlignSolve), "P5-3: click a node on the canvas mid-stroke");
+        pump(400);
+        expect(!pRig->pWin->asmNodeView() && pTpl->isVisible() && !pTpl->regionSessionEmpty(), "P5-3: a node on the canvas mid-stroke does not open (the stroke stays)");
+        expect(pRail->pressViewMode(false), "P5-3: back to the trunk mid-stroke");
+        pump(300);
         pTpl->undoStroke();   // 20261104 ZJH 收掉那一笔（后面照旧）
         pump(100);
     }
     expect(pWiz->pressTrainMark(QStringLiteral("目标2")), "P5-2: press close on step 3");
     pump(400);
-    expect(!pTpl->isVisible() && gridCell(pWiz) == QStringLiteral("1,3,7,9") && pWiz->markCards()->openPosition().isEmpty(), "P5-2: closed on step 3", gridCell(pWiz));
+    expect(!pTpl->isVisible() && gridCell(pWiz) == QStringLiteral("1,3,7,7") && pWiz->markCards()->openPosition().isEmpty(), "P5-2: closed on step 3", gridCell(pWiz));
     // 20261104 ZJH P5-2 评审 2：开着模板切到检测工位再回来——模板收了，回来还在 ③、没有开着的卡、模板页不在格子里
     expect(pWiz->pressTrainMark(QStringLiteral("目标1")), "P5-2: open again before switching stations");
     pump(400);
@@ -4415,14 +4481,14 @@ int scenarioWizard() {
     // 20261104 ZJH P5-2 评审 1：模板页接不住的条目——不开、六步页照旧占满（走一遍那条失败分支）
     emit pWiz->templateRequested(qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("目标1")), QStringLiteral("没有这个节点"));
     pump(400);
-    expect(!pTpl->isVisible() && gridCell(pWiz) == QStringLiteral("1,3,7,9") && pWiz->markCards()->openPosition().isEmpty(), "P5-2: an entry the template page cannot take is not opened",
+    expect(!pTpl->isVisible() && gridCell(pWiz) == QStringLiteral("1,3,7,7") && pWiz->markCards()->openPosition().isEmpty(), "P5-2: an entry the template page cannot take is not opened",
            gridCell(pWiz));
     // 20261104 ZJH P5-2 换一步就收起（就地的模板属于那一页的卡）；回来时没有开着的卡
     expect(pWiz->pressTrainMark(QStringLiteral("目标1")), "P5-2: open once more before changing step");
     pump(400);
     expect(pWiz->pressStep(4), "P5-2: to another step");
     pump(400);
-    expect(!pTpl->isVisible() && pWiz->isVisible() && gridCell(pWiz) == QStringLiteral("1,3,7,9"), "P5-2: another step closes the template", gridCell(pWiz));
+    expect(!pTpl->isVisible() && pWiz->isVisible() && gridCell(pWiz) == QStringLiteral("1,3,7,7"), "P5-2: another step closes the template", gridCell(pWiz));
     expect(pWiz->pressStep(3), "P5-2: back to step 3");
     pump(400);
     expect(pWiz->markCards()->openPosition().isEmpty() && pWiz->markCards()->trainText(QStringLiteral("目标1")) == QStringLiteral("训练"), "P5-2: no card open after coming back");
@@ -4431,6 +4497,29 @@ int scenarioWizard() {
     expect(pWiz->pressStep(4), "to step 4");
     pump(300);
     expect(pWiz->step() == 4, "at step 4", QString::number(pWiz->step()));
+    // 20261104 ZJH P5-3 ④ 关键参数卡：有哪些段列哪些节点（闭环在 ⑤ 那一段关了：不列），卡上写关键参数；「打开」进那个节点的工作区，主干卡回来
+    {
+        AsmKeyParams* pKeys = pWiz->keyParams();
+        const QStringList lstKeyNodes = pKeys ? pKeys->nodes() : QStringList();
+        expect(lstKeyNodes.contains(qa::trunk::kAlignSolve) && lstKeyNodes.contains(qa::trunk::kJudge)
+                   && lstKeyNodes.contains(qa::trunk::kCompensate) && lstKeyNodes.contains(qa::trunk::kRecheck)
+                   && !lstKeyNodes.contains(qa::trunk::kLoop),
+               "P5-3: key parameter cards follow the sections (no loop card once the loop is off)", lstKeyNodes.join(QLatin1Char(',')));
+        expect(lstKeyNodes == QStringList({qa::trunk::kCompensate, qa::trunk::kAlignSolve, qa::trunk::kJudge, qa::trunk::kRecheck}),
+               "P5-3: cards in flow order (compensate, solve, judge, recheck)", lstKeyNodes.join(QLatin1Char(',')));
+        expect(pKeys && pKeys->cardText(qa::trunk::kJudge).contains(QStringLiteral("精度 X：0.0100")) && pKeys->cardText(qa::trunk::kJudge).contains(QStringLiteral("精度 Y：缺省")),
+               "P5-3: the judge card shows the solution's precision (unset ones say default)", pKeys ? pKeys->cardText(qa::trunk::kJudge) : QString());
+        expect(pKeys && pKeys->cardText(qa::trunk::kCompensate).contains(QStringLiteral("坐标系：平台坐标系")), "P5-3: an enum parameter shows its name",
+               pKeys ? pKeys->cardText(qa::trunk::kCompensate) : QString());
+        expect(pKeys && pKeys->pressOpen(qa::trunk::kJudge), "P5-3: open the judge node");
+        pump(400);
+        expect(pRig->pWin->asmNodeView() && pRig->pEditor->currentNode() == qa::trunk::kJudge, "P5-3: the middle shows the judge node's workspace",
+               pRig->pEditor->currentNode());
+        // 20261104 ZJH P5-3 评审 3：在节点工作区里点顶栏当前那一步（同一步：六步页不发「换了一步」）也退回来
+        expect(pWiz->pressStep(4), "P5-3: press the current step on the strip");
+        pump(400);
+        expect(!pRig->pWin->asmNodeView() && pWiz->step() == 4 && pWiz->isVisible(), "P5-3: back on step 4", QString::number(pWiz->step()));
+    }
     auto* pTeachNo = pWiz->findChild<QPushButton*>(QStringLiteral("wizPickTeach"));   // 20261013 ZJH Q9c 评审 B-M11：没有拾取段时示教一行藏着
     expect(pTeachNo && !pTeachNo->isVisible(), "no pick section: the teach row is hidden");
     expect(pStrip->chipState(AsmStep::Loop) == AsmStepState::Todo, "step 4 open before the trial");
@@ -12291,7 +12380,7 @@ TEST_CASE("Q2e-T2 阶段板：关掉闭环段后「全流程」灰并说原因�
     CHECK(strOut.contains(QStringLiteral("PASS sections")));
 }
 
-TEST_CASE("Q2e-T6 调机态第三页「新建装配工位」（含评审修正：没变不重装、忙时留着自己生效且阶段板按方案摆、表格不重摆、标定与试跑走完等待回路、长名省略）：入口（编辑器顶栏工位下拉旁）只在调机态露、点了进向导页（顶栏两段都不按下）；第 1 步两点四个位置 → 生成（方案里有装配工位、主干与位置工位，入口改成接着做）；第 2 步关闭环停手生效（方案与阶段板跟上、「全流程」灰并说原因）；第 3 步没启动时「全部开始」灰；第 4 步一键调优可用、按了调钩子出汇总（Q5）、试跑与完成灰、「去训练 Mark」跳模板制作页选中这一条；入口接着第 4 步；页内两下删除；回工作台、窗口不被撑宽") {
+TEST_CASE("Q2e-T6 / P5 alignment six steps: created from the add-station dialog, opened on the bench at the first unfinished step; trunk cards and the strip change steps; an unchanged draft is not applied, a busy line keeps the change until it can; calibration gate, in-place Mark / calibration templates, auto tune, key parameter cards and the trial; step 6 shows board and trace") {
     QString strOut;
     const int nRc = runAsmUiChildProcess(QStringLiteral("wizard"), &strOut);
     INFO(strOut.toStdString());

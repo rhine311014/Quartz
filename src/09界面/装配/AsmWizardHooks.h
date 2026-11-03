@@ -92,6 +92,8 @@ struct AsmWizardHooks {
     std::function<QSize(const QString& strPositionStation)> fnImageSize;
     // 20261104 ZJH P5-2 Mark 卡的小图：位置工位最近一帧缩好的小图（没有帧 = 空图；本页每秒问一回，组合根按帧记着、同一帧不重缩）
     std::function<QImage(const QString& strPositionStation)> fnThumbnail;
+    // 20261104 ZJH P5-3 ④ 关键参数卡：方案里这个工位流程节点此刻的参数（读方案那份——产线没装配上也看得到；空 = 退回 fnNodeParams 的运行时镜像）
+    std::function<abi::ParamSet(const QString& strStation, const QString& strNode)> fnFlowParams;
 };
 
 }  // namespace quartz::ui

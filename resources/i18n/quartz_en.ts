@@ -1761,6 +1761,21 @@
         </message>
     </context>
     <context>
+        <name>AsmKeyParams</name>
+        <message>
+            <source>打开</source>
+            <translation>Open</translation>
+        </message>
+        <message>
+            <source>中间换成这个节点的工作区（参数在那里改，改了就生效；左上「返回对位」回来）</source>
+            <translation>Show this node's workspace in the middle (edit parameters there; changes apply at once; "Back to alignment" at the top left returns)</translation>
+        </message>
+        <message>
+            <source>参数在节点里看</source>
+            <translation>Parameters are on the node</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmMachine</name>
         <message>
             <source>相机「%1」的%2标定换算不出（单应矩阵奇异）：视野没画</source>
@@ -1898,10 +1913,6 @@
             <translation>Draws a ring from the base and the inner / outer radius (display only: for another robot nearby; does not block moves)</translation>
         </message>
         <message>
-            <source>机械手平台：工作范围按平台参数画（在装配向导第 1 步改；向导完成后暂时只能改方案）</source>
-            <translation>Robot stage: the working range is drawn from the stage parameters (change it in step 1 of the assembly wizard; after the wizard is finished it can only be changed in the solution for now)</translation>
-        </message>
-        <message>
             <source>机械手基座在机台系的 X（mm）</source>
             <translation>X of the robot base in the machine frame (mm)</translation>
         </message>
@@ -1940,6 +1951,10 @@
         <message>
             <source>转角</source>
             <translation>Rotation</translation>
+        </message>
+        <message>
+            <source>机械手平台：工作范围按平台参数画（在对位工位的「② 标定」里改：基座与内、外半径）</source>
+            <translation>Robot platform: the work range is drawn from the platform parameters (change them on the alignment station's "② Calibration": base and inner / outer radius)</translation>
         </message>
         <message>
             <source>显示</source>
@@ -2122,6 +2137,61 @@
         <message>
             <source>拷不进工位数据目录（%1）</source>
             <translation>Cannot copy into the station data directory (%1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmMarkCards</name>
+        <message>
+            <source>Mark 模板</source>
+            <translation>Mark template</translation>
+        </message>
+        <message>
+            <source>找顶点</source>
+            <translation>Find Corner</translation>
+        </message>
+        <message>
+            <source>找顶点：两条边各拟合一条直线求交，角点 + 边 1 朝向当这个位置的点（不用训练 Mark）</source>
+            <translation>Find corner: fits a line to each of two edges and intersects them; the corner + edge 1 direction is this position's point (no Mark training)</translation>
+        </message>
+        <message>
+            <source>位置工位：%1</source>
+            <translation>Position station: %1</translation>
+        </message>
+        <message>
+            <source>已训练</source>
+            <translation>Trained</translation>
+        </message>
+        <message>
+            <source>没训练</source>
+            <translation>Not trained</translation>
+        </message>
+        <message>
+            <source>训没训看不到</source>
+            <translation>Training state unknown</translation>
+        </message>
+        <message>
+            <source>还没拍过</source>
+            <translation>No shot yet</translation>
+        </message>
+        <message>
+            <source>收起</source>
+            <translation>Close</translation>
+        </message>
+        <message>
+            <source>收起下面的模板页</source>
+            <translation>Close the template page below</translation>
+        </message>
+        <message>
+            <source>训练</source>
+            <translation>Train</translation>
+        </message>
+        <message>
+            <source>找顶点不用训练：两个框在位置工位的流程里调</source>
+            <translation>Find corner needs no training: tune the two boxes in the position station's flow</translation>
+        </message>
+        <message>
+            <source>在下面就地做这个 Mark 的模板：框选、训练、回测通过就生效；参数在模板图右边，改了就生效</source>
+            <translation>Make this Mark's template in place below: box, train, takes effect once the back-test passes; parameters are right of the template image and apply at once</translation>
         </message>
     </context>
     <context>
@@ -3041,6 +3111,165 @@
         </message>
     </context>
     <context>
+        <name>AsmSteps</name>
+        <message>
+            <source>先在左栏加一个对位工位</source>
+            <translation>Add an alignment station in the left column first</translation>
+        </message>
+        <message>
+            <source>拍照位置表是空的：加位置</source>
+            <translation>The capture position table is empty: add positions</translation>
+        </message>
+        <message>
+            <source>%1 个位置拍到了 %2 个：没拍到的检查相机与光源</source>
+            <translation>%2 of %1 positions captured: check the camera and lighting for the rest</translation>
+        </message>
+        <message>
+            <source>%1 个位置 · %2 个点 · %3 台相机</source>
+            <translation>%1 positions · %2 points · %3 cameras</translation>
+        </message>
+        <message>
+            <source>已标 %1 项</source>
+            <translation>%1 calibrated</translation>
+        </message>
+        <message>
+            <source>还没有能标的相机：先给相机加标定点或对象位置</source>
+            <translation>No camera can be calibrated yet: add a calibration point or an object position for the camera</translation>
+        </message>
+        <message>
+            <source>已标 %1 / %2：先训好标定模板，再「全部开始」</source>
+            <translation>%1 / %2 calibrated: train the calibration templates, then "Start all"</translation>
+        </message>
+        <message>
+            <source>训没训看不到（没接上）</source>
+            <translation>Training state unknown (not connected)</translation>
+        </message>
+        <message>
+            <source>Mark 训了 %1 / %2：点卡片框选、训练</source>
+            <translation>%1 / %2 Marks trained: box and train them on the cards</translation>
+        </message>
+        <message>
+            <source>Mark 都训好了；基准设没设要装配上才看得到：先按顶栏「启动」</source>
+            <translation>All Marks are trained; whether the references are set shows once the line is assembled: press "Start" in the top bar</translation>
+        </message>
+        <message>
+            <source>「%1」还没设基准：摆正放一件点「设为基准」</source>
+            <translation>"%1" has no reference yet: place a part squarely and press "Set as reference"</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>%1 个 Mark 都训好了</source>
+            <translation>All %1 Marks are trained</translation>
+        </message>
+        <message>
+            <source>没有要训的 Mark</source>
+            <translation>No Marks to train</translation>
+        </message>
+        <message>
+            <source>试跑 %1 次过了 %2 次：%3</source>
+            <translation>Trial: %2 of %1 runs passed: %3</translation>
+        </message>
+        <message>
+            <source>试跑 %1 次都过了</source>
+            <translation>Trial: all %1 runs passed</translation>
+        </message>
+        <message>
+            <source>这一回成功算过</source>
+            <translation>Computed successfully this session</translation>
+        </message>
+        <message>
+            <source>还没试对：点「试跑」（拍目标 → 拍对象 → 计算，不动平台）</source>
+            <translation>Not tried yet: press "Trial Run" (capture target → capture object → compute, the stage does not move)</translation>
+        </message>
+        <message>
+            <source>还没试拾取：先示教，再点「试跑」</source>
+            <translation>Pick not tried yet: teach first, then press "Trial Run"</translation>
+        </message>
+        <message>
+            <source>触发：%1 · 运动：%2</source>
+            <translation>Trigger: %1 · Motion: %2</translation>
+        </message>
+        <message>
+            <source>触发：%1 · 运动：%2——产线要接 PLC / 机器人 / I/O 触发与真运动输出</source>
+            <translation>Trigger: %1 · Motion: %2 — the line needs a PLC / robot / I/O trigger and a real motion output</translation>
+        </message>
+        <message>
+            <source>全部就绪：已经能跑了</source>
+            <translation>All ready: it can run now</translation>
+        </message>
+        <message>
+            <source>还差：%1</source>
+            <translation>Still to do: %1</translation>
+        </message>
+        <message>
+            <source>① 拍照位置</source>
+            <translation>① Capture positions</translation>
+        </message>
+        <message>
+            <source>② 标定</source>
+            <translation>② Calibration</translation>
+        </message>
+        <message>
+            <source>③ 产品 Mark</source>
+            <translation>③ Product Mark</translation>
+        </message>
+        <message>
+            <source>④ 闭环试对</source>
+            <translation>④ Closed-loop trial</translation>
+        </message>
+        <message>
+            <source>⑤ PLC 指令</source>
+            <translation>⑤ PLC commands</translation>
+        </message>
+        <message>
+            <source>⑥ 运行</source>
+            <translation>⑥ Run</translation>
+        </message>
+        <message>
+            <source>拍照位置</source>
+            <translation>Capture positions</translation>
+        </message>
+        <message>
+            <source>标定</source>
+            <translation>Calibration</translation>
+        </message>
+        <message>
+            <source>产品 Mark</source>
+            <translation>Product Mark</translation>
+        </message>
+        <message>
+            <source>对位求解与闭环</source>
+            <translation>Alignment solve and closed loop</translation>
+        </message>
+        <message>
+            <source>对位求解</source>
+            <translation>Alignment solve</translation>
+        </message>
+        <message>
+            <source>复检</source>
+            <translation>Recheck</translation>
+        </message>
+        <message>
+            <source>贴完按拍照位置再拍一遍，超差判 NG</source>
+            <translation>After placing, capture the positions again; out of tolerance is NG</translation>
+        </message>
+        <message>
+            <source>拾取</source>
+            <translation>Pick</translation>
+        </message>
+        <message>
+            <source>拍料 → 按示教求抓取位姿</source>
+            <translation>Capture parts → solve the grip pose from the teach</translation>
+        </message>
+        <message>
+            <source>PLC 指令</source>
+            <translation>PLC commands</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmToolsAction</name>
         <message>
             <source>装配工位「%1」没有运行时（没有经装配器装配）</source>
@@ -3483,6 +3712,41 @@
         <message>
             <source>位置工位「%1」已是方案里的别的工位，不属于装配工位「%2」</source>
             <translation>Position station "%1" is another station in the solution and does not belong to assembly station "%2"</translation>
+        </message>
+    </context>
+    <context>
+        <name>AsmTrunkRail</name>
+        <message>
+            <source>锁定</source>
+            <translation>Locked</translation>
+        </message>
+        <message>
+            <source>主干工步：锁定（由工艺模板生成，只能改参数，不能删、不能挪）</source>
+            <translation>Trunk step: locked (generated from the process template; only parameters can change — it cannot be deleted or moved)</translation>
+        </message>
+        <message>
+            <source>背后：各拍照位置工位里的形状匹配「Mark」</source>
+            <translation>Behind it: the shape-matching "Mark" in each capture position's station</translation>
+        </message>
+        <message>
+            <source>背后的节点：%1</source>
+            <translation>Nodes behind it: %1</translation>
+        </message>
+        <message>
+            <source>主干</source>
+            <translation>Trunk</translation>
+        </message>
+        <message>
+            <source>每一步一张卡：做到哪、背后是哪些流程节点；点卡去那一步</source>
+            <translation>One card per step: how far it is and which flow nodes are behind it; click a card to go to that step</translation>
+        </message>
+        <message>
+            <source>画布</source>
+            <translation>Canvas</translation>
+        </message>
+        <message>
+            <source>这个对位工位的整张流程图（主干锁定）；点一个节点，中间换成它的工作区</source>
+            <translation>This alignment station's whole flow chart (trunk locked); click a node to show its workspace in the middle</translation>
         </message>
     </context>
     <context>
@@ -3953,10 +4217,6 @@
             <translation>Auto tune is not connected: this launch mode has no run view (no latest frame per station)</translation>
         </message>
         <message>
-            <source>先在第 1 步生成主干</source>
-            <translation>Generate the trunk in step 1 first</translation>
-        </message>
-        <message>
             <source>位置工位与记录工位里没有卡尺、找圆、拟合直线，没有可调的（Mark 点下面「去训练」）</source>
             <translation>No caliper, find circle or fit line in the position and record stations, nothing to tune (train the Marks below)</translation>
         </message>
@@ -4023,6 +4283,10 @@
         <message>
             <source>方案里没有采集序列「%1」：在设备窗口「采集序列」页导入，或改回基本</source>
             <translation>The solution has no acquisition sequence "%1": import it on the "Acquisition sequences" page of the device window, or set it back to Basic</translation>
+        </message>
+        <message>
+            <source>先在左栏加一个对位工位（主干、位置工位一起生成）</source>
+            <translation>Add an alignment station in the left column first (the trunk and position stations are generated with it)</translation>
         </message>
         <message>
             <source>方案里还没有相机：先在顶栏「设备」里加相机</source>
@@ -4101,12 +4365,28 @@
             <translation>Digital I/O output line %1 exceeds the %3 outputs of IO device "%2" (lines count from 0)</translation>
         </message>
         <message>
-            <source>先按「下一步：生成主干」把工位建出来</source>
-            <translation>Press "Next: generate trunk" to create the station first</translation>
+            <source>贴完按拍照位置再拍一遍，量对象相对目标还差多少；超了判 NG（与「① 拍照位置」的复检芯片是同一处）</source>
+            <translation>After placing, capture the positions again and measure how far the object still is from the target; out of tolerance is NG (the same switch as the recheck chip on "① Capture positions")</translation>
         </message>
         <message>
-            <source>已经是最后一步</source>
-            <translation>This is already the last step</translation>
+            <source>不能这样标：%1安装要一个世界里固定的 Mark——在「① 拍照位置」加一个标定点（桌面上固定的 Mark），或给它一个目标 / 料位置</source>
+            <translation>Cannot calibrate this way: %1 mounting needs a Mark fixed in the world — add a calibration point on "① Capture positions" (a Mark fixed on the table), or give it a target / part position</translation>
+        </message>
+        <message>
+            <source>不能这样标：这台相机只拍目标——在「① 拍照位置」加一个标定点（平台 / 机械手带一个 Mark 进这台相机的视野）</source>
+            <translation>Cannot calibrate this way: this camera only captures the target — add a calibration point on "① Capture positions" (the stage / robot carries a Mark into this camera's view)</translation>
+        </message>
+        <message>
+            <source>不能这样标：这台相机只拍料——在「① 拍照位置」加一个标定点（平台 / 机械手带一个 Mark 进这台相机的视野）</source>
+            <translation>Cannot calibrate this way: this camera only captures parts — add a calibration point on "① Capture positions" (the stage / robot carries a Mark into this camera's view)</translation>
+        </message>
+        <message>
+            <source>（借用产品 Mark「%1」标：在「① 拍照位置」给这台相机加一个标定点，标定就与产品 Mark 无关）</source>
+            <translation>(calibrated with the product Mark "%1": add a calibration point for this camera on "① Capture positions" and calibration no longer depends on the product Mark)</translation>
+        </message>
+        <message>
+            <source>眼在手外：上面的标定就是手眼标定（机械手平台用读回轴位拟合）；眼在手上：在「① 拍照位置」把那台相机的安装选「眼在手上」，上面的标定看世界里固定的 Mark</source>
+            <translation>Eye-to-hand: the calibration above is the hand-eye calibration (robot platforms fit the read-back axis positions); eye-in-hand: on "① Capture positions" set that camera's mounting to "Eye-in-hand" and the calibration above looks at a Mark fixed in the world</translation>
         </message>
         <message>
             <source>闭环对位</source>
@@ -4129,10 +4409,6 @@
             <translation>Recheck</translation>
         </message>
         <message>
-            <source>在第 1 步勾「复检」</source>
-            <translation>Tick "Recheck" in step 1</translation>
-        </message>
-        <message>
             <source>只拾取没有复检段</source>
             <translation>Pick only has no recheck section</translation>
         </message>
@@ -4143,10 +4419,6 @@
         <message>
             <source>要重标：运控平台或标定方式改过，现有那份对不上——%1</source>
             <translation>Recalibrate: the motion platform or the calibration method changed, the existing calibration no longer matches - %1</translation>
-        </message>
-        <message>
-            <source>不能这样标：%1安装要一个世界里固定的 Mark——在第 1 步加一个标定点（桌面上固定的 Mark），或给它一个目标 / 料位置</source>
-            <translation>Cannot calibrate this way: the %1 mount needs a world-fixed Mark — add a calibration point in step 1 (a Mark fixed on the table), or give it a target / part position</translation>
         </message>
         <message>
             <source>不能这样标：随动（只随 XY 平移）标 D± 还要一个随平台走的对象位置</source>
@@ -4169,16 +4441,8 @@
             <translation>Not done (calibrate with the calibration point: the platform / robot carries a Mark into this camera's view)</translation>
         </message>
         <message>
-            <source>不能这样标：这台相机只拍目标——在第 1 步加一个标定点（平台 / 机械手带一个 Mark 进这台相机的视野）</source>
-            <translation>Cannot calibrate this way: this camera only shoots targets. Add a calibration point in step 1 (the platform / robot carries a Mark into this camera's view)</translation>
-        </message>
-        <message>
             <source>未做（随对象一起标）</source>
             <translation>Not done (calibrated together with the object)</translation>
-        </message>
-        <message>
-            <source>不能这样标：这台相机只拍料——在第 1 步加一个标定点（平台 / 机械手带一个 Mark 进这台相机的视野）</source>
-            <translation>Cannot calibrate like this: this camera only snaps parts — add a calibration point in step 1 (the platform / robot brings a Mark into this camera's view)</translation>
         </message>
         <message>
             <source>未做</source>
@@ -4191,10 +4455,6 @@
         <message>
             <source>（借用产品 Mark「%1」标：位置表已满 16 个，删一行再给这台相机加标定点，标定就与产品 Mark 无关）</source>
             <translation> (calibrated through the product Mark "%1": the position table is full at 16 rows, delete one and add a calibration point for this camera so calibration no longer depends on the product Mark)</translation>
-        </message>
-        <message>
-            <source>（借用产品 Mark「%1」标：在第 1 步给这台相机加一个标定点，标定就与产品 Mark 无关）</source>
-            <translation> (calibrated through the product Mark "%1": add a calibration point for this camera on step 1 so calibration no longer depends on the product Mark)</translation>
         </message>
         <message>
             <source>旋转中心</source>
@@ -4215,14 +4475,6 @@
         <message>
             <source>眼在手上（%1）：上面这几台相机的标定就是手眼标定（手眼偏置 = 标定里的 B，按世界里固定的 Mark 标）；眼在手外的相机：上面的标定就是手眼标定</source>
             <translation>Eye-in-hand (%1): the calibration of these cameras above is the hand-eye calibration (hand-eye offset = B in the calibration, calibrated on a world-fixed Mark); eye-to-hand cameras: the calibration above is the hand-eye calibration</translation>
-        </message>
-        <message>
-            <source>眼在手外：上面的标定就是手眼标定（机械手平台用读回轴位拟合）；眼在手上：第 1 步把那台相机的安装选「眼在手上」，上面的标定看世界里固定的 Mark</source>
-            <translation>Eye-to-hand: the calibration above is the hand-eye calibration (a robot stage fits the read-back axes); eye-in-hand: in step 1 set that camera's mount to "Eye-in-hand" and the calibration above looks at a world-fixed Mark</translation>
-        </message>
-        <message>
-            <source>先试跑一次（只拍照与计算，不下发运动）</source>
-            <translation>Do a trial run first (capture and calculate only, no motion)</translation>
         </message>
     </context>
     <context>
@@ -14439,14 +14691,6 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <translation>Assembly station "%1" has an action running: set the reference after it finishes</translation>
         </message>
         <message>
-            <source>新建了装配工位「%1」：主干、位置工位已进方案</source>
-            <translation>Created assembly station "%1": its trunk and position stations are in the solution</translation>
-        </message>
-        <message>
-            <source>删除了装配工位「%1」与它的位置工位（标定目录留着）</source>
-            <translation>Deleted assembly station "%1" and its position stations (the calibration folder is kept)</translation>
-        </message>
-        <message>
             <source>装配工位「%1」的设置改了：主干与位置工位已按新设置重排</source>
             <translation>Settings of assembly station "%1" changed: trunk and position stations rearranged to match</translation>
         </message>
@@ -14762,6 +15006,22 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         <message>
             <source> 个拍照位置</source>
             <translation> shot positions</translation>
+        </message>
+        <message>
+            <source>引导对位：拍目标 → 拍对象 → 算偏差 → 走平台（可闭环、可复检）；贴装：放下后上看相机拍不到它（开环）；只拾取：拍料求抓取位姿。1 个拍照位置（上料定位）只用引导对位</source>
+            <translation>Guided alignment: capture target → capture object → compute the offset → move the stage (closed loop and recheck optional); Place: after placing, the up-looking camera cannot see it (open loop); Pick only: capture parts and solve the grip pose. With 1 capture position (feed locating) only guided alignment applies</translation>
+        </message>
+        <message>
+            <source>工艺模板</source>
+            <translation>Process template</translation>
+        </message>
+        <message>
+            <source>平台的轴向、UVW 连接点、机械手基座在「② 标定」里设（标定走位与运动输出按它换算）</source>
+            <translation>The platform's axis directions, UVW joints and robot base are set on "② Calibration" (calibration moves and motion output convert by them)</translation>
+        </message>
+        <message>
+            <source>运控平台</source>
+            <translation>Motion platform</translation>
         </message>
         <message>
             <source>取消</source>
@@ -15592,8 +15852,8 @@ Not available now: %1</translation>
             <translation>robot requests %1</translation>
         </message>
         <message>
-            <source>这个装配工位没有机械手链路：运动输出不走机械手，也没开机器人请求（向导第 1 步）</source>
-            <translation>This assembly station has no robot link: the motion output does not go to a robot and robot requests are off (wizard step 1)</translation>
+            <source>这个装配工位没有机械手链路：运动输出不走机械手，也没开机器人请求（在对位工位的「⑤ PLC 指令」里改）</source>
+            <translation>This assembly station has no robot link: the motion output does not go through a robot and robot requests are off (change it on the alignment station's "⑤ PLC commands")</translation>
         </message>
         <message>
             <source>配了机械手链路（%1），还没装配上：先按顶栏「启动」；装配报错看提示行</source>
@@ -15696,6 +15956,13 @@ Not available now: %1</translation>
         <message>
             <source>已摘掉卡槽「%1」</source>
             <translation>Slot "%1" removed</translation>
+        </message>
+    </context>
+    <context>
+        <name>quartz::ui::AsmStepStrip</name>
+        <message>
+            <source>下一步：%1 — %2</source>
+            <translation>Next: %1 — %2</translation>
         </message>
     </context>
     <context>
@@ -15810,38 +16077,6 @@ Not available now: %1</translation>
     </context>
     <context>
         <name>quartz::ui::AsmWizardPage</name>
-        <message>
-            <source>① 选模板与平台</source>
-            <translation>① Template and platform</translation>
-        </message>
-        <message>
-            <source>② 生成主干</source>
-            <translation>② Generate trunk</translation>
-        </message>
-        <message>
-            <source>③ 标定</source>
-            <translation>③ Calibration</translation>
-        </message>
-        <message>
-            <source>开一张空白新建（这个工位留在方案里，以后在工作台改）</source>
-            <translation>Start a blank new one (this station stays in the solution; edit it on the workbench later)</translation>
-        </message>
-        <message>
-            <source>回工作台</source>
-            <translation>Back to workbench</translation>
-        </message>
-        <message>
-            <source>随时可回：工位已经建了就留在方案里，工作台工位下拉旁的「装配向导」接着做</source>
-            <translation>You can leave any time: a created station stays in the solution; continue with "Assembly wizard" next to the workbench station list</translation>
-        </message>
-        <message>
-            <source>删除这个工位</source>
-            <translation>Delete this station</translation>
-        </message>
-        <message>
-            <source>工位名</source>
-            <translation>Station name</translation>
-        </message>
         <message>
             <source>勾上 = 主干生成复检段（复检：贴完再拍对象、算残差）</source>
             <translation>Ticked = the trunk gets a recheck section (recheck: capture the object again after placing and compute the residual)</translation>
@@ -16047,28 +16282,12 @@ Not available now: %1</translation>
             <translation>Constant Ry (degrees)</translation>
         </message>
         <message>
-            <source>下一步：生成主干</source>
-            <translation>Next: generate trunk</translation>
-        </message>
-        <message>
             <source>闭环对位（可选）</source>
             <translation>Closed-loop alignment (optional)</translation>
         </message>
         <message>
             <source>复检</source>
             <translation>Recheck</translation>
-        </message>
-        <message>
-            <source>上一步</source>
-            <translation>Back</translation>
-        </message>
-        <message>
-            <source>下一步：标定</source>
-            <translation>Next: calibration</translation>
-        </message>
-        <message>
-            <source>「全部开始」发动作 6（标定）：平台按标定走位带着对象 / 标定点的 Mark 走一遍，能标的相机一次标完（同一台相机管的目标随对象一起标）；只拍目标的相机用标定点标（平台 / 机械手带一个 Mark 进它的视野，在第 1 步加；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度，高度差会让比例差一截）。两台相机离得远、一个基准位拍不全时，给它设单独的标定基准位。标定没做完也能往下走。</source>
-            <translation>"Start all" sends action 6 (calibrate): the platform carries the Marks of the objects / calibration points through the calibration walk and every camera that can be calibrated is done in one go (targets of the same camera are calibrated along with its objects); cameras that only shoot targets are calibrated with a calibration point (the platform / robot carries a Mark into their view; add it in step 1; this Mark must be at the same height as the Mark the camera shoots in production, as a height difference throws the scale off). When two cameras are far apart and one base pose cannot see both, give one its own calibration base pose. You can go on without finishing calibration.</translation>
         </message>
         <message>
             <source>标定</source>
@@ -16121,10 +16340,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Pulse width: anything above the shortest width the cameras recognise (default 5 ms). Two shots on the same line are at least "pulse width + 1 ms" apart, so make it small for fast cameras</translation>
         </message>
         <message>
-            <source>产品 Mark 都还没训练——这一步真要做的是它：点一个位置去做它的模板（做完点「返回向导」），框选、训练、回测通过就生效。标定点的 Mark 在第 3 步，标定不靠这里的 Mark。</source>
-            <translation>No product Mark is trained yet, and that is the real work of this step: click a position to make its template (click "Back to wizard" when done); box it, train, and it takes effect once the back test passes. Calibration-point Marks are on step 3; calibration does not rely on the Marks here.</translation>
-        </message>
-        <message>
             <source>记抓取位</source>
             <translation>Record grip</translation>
         </message>
@@ -16157,8 +16372,100 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Part: the Mark on the part waiting in the tray / feeder (fixed in the world), snapped only when picking; the point is the part Mark index 1 / 2</translation>
         </message>
         <message>
+            <source>目标+对象：一个位置自己成一个点——拍到的是对象，目标是事先设好的基准图像位置（「③ 产品 Mark」里「设为基准」）；只许固定安装</source>
+            <translation>Target+object: one position is a point on its own — what it captures is the object; the target is a reference image pose set beforehand ("Set as reference" on "③ Product Mark"); fixed mounting only</translation>
+        </message>
+        <message>
             <source>料：点号是料 Mark 的序号（一个 Mark 用 1，两个用 1、2）</source>
             <translation>Part: the point is the part Mark index (1 for one Mark; 1 and 2 for two)</translation>
+        </message>
+        <message>
+            <source>改动还没生效：%1</source>
+            <translation>Change not applied yet: %1</translation>
+        </message>
+        <message>
+            <source>精度 X</source>
+            <translation>Precision X</translation>
+        </message>
+        <message>
+            <source>精度 Y</source>
+            <translation>Precision Y</translation>
+        </message>
+        <message>
+            <source>精度 D</source>
+            <translation>Precision D</translation>
+        </message>
+        <message>
+            <source>最多下发次数</source>
+            <translation>Max. moves</translation>
+        </message>
+        <message>
+            <source>到位超时</source>
+            <translation>In-position timeout</translation>
+        </message>
+        <message>
+            <source>补偿组</source>
+            <translation>Compensation group</translation>
+        </message>
+        <message>
+            <source>坐标系</source>
+            <translation>Coordinate system</translation>
+        </message>
+        <message>
+            <source>目标补偿</source>
+            <translation>Target offset</translation>
+        </message>
+        <message>
+            <source>求解方法</source>
+            <translation>Solve method</translation>
+        </message>
+        <message>
+            <source>容差 X</source>
+            <translation>Tolerance X</translation>
+        </message>
+        <message>
+            <source>容差 Y</source>
+            <translation>Tolerance Y</translation>
+        </message>
+        <message>
+            <source>容差 D</source>
+            <translation>Tolerance D</translation>
+        </message>
+        <message>
+            <source>Mark 坐标系</source>
+            <translation>Mark coordinates</translation>
+        </message>
+        <message>
+            <source>平台坐标系</source>
+            <translation>Platform coordinates</translation>
+        </message>
+        <message>
+            <source>混合</source>
+            <translation>Mixed</translation>
+        </message>
+        <message>
+            <source>对角</source>
+            <translation>Diagonal</translation>
+        </message>
+        <message>
+            <source>对角 2</source>
+            <translation>Diagonal 2</translation>
+        </message>
+        <message>
+            <source>自动（按点数）</source>
+            <translation>Automatic (by point count)</translation>
+        </message>
+        <message>
+            <source>刚体最小二乘</source>
+            <translation>Rigid least squares</translation>
+        </message>
+        <message>
+            <source>缺省</source>
+            <translation>default</translation>
+        </message>
+        <message>
+            <source>贴完按拍照位置再拍一遍，量对象相对目标还差多少；超了判 NG（与「① 拍照位置」的复检芯片是同一处）</source>
+            <translation>After placing, capture the positions again and measure how far the object still is from the target; out of tolerance is NG (the same switch as the recheck chip on "① Capture positions")</translation>
         </message>
         <message>
             <source>先「读当前」或手填三个数（填过才生效）</source>
@@ -16177,20 +16484,8 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Cannot read the current pose: %1 — type in the three numbers (takes effect once filled in)</translation>
         </message>
         <message>
-            <source>；运控平台改了：已做的标定是按原来的平台标的，到第 3 步重标</source>
-            <translation>; the motion stage changed: the existing calibration was done with the old stage, recalibrate in step 3</translation>
-        </message>
-        <message>
-            <source>「%1」的 Mark 还没训练：标定走位要拍它，先点上面的「训练」</source>
-            <translation>The Mark of "%1" is not trained yet: the calibration walk shoots it. Press "Train" above first</translation>
-        </message>
-        <message>
             <source>一键调优在跑：跑完再标定</source>
             <translation>Auto tune is running: calibrate after it finishes</translation>
-        </message>
-        <message>
-            <source>训练「%1」的 Mark</source>
-            <translation>Train the Mark of "%1"</translation>
         </message>
         <message>
             <source>一键调优在跑：跑完再试跑</source>
@@ -16203,10 +16498,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>拾取进行中…</source>
             <translation>Pick in progress…</translation>
-        </message>
-        <message>
-            <source>位置「%1」还没设基准：在第 4 步设为基准</source>
-            <translation>Position "%1" has no reference yet: set it on step 4</translation>
         </message>
         <message>
             <source>试跑（拾取：拍料 → 求抓取位姿，不下发运动）</source>
@@ -16269,10 +16560,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Pick: the tray camera finds the part and gives the grip pose from the teach (action 7 teach, 8 pick); can be added to Guided alignment / Place</translation>
         </message>
         <message>
-            <source>上料定位：固定上料相机一次拍，目标是设好的基准图像位置——一行「目标+对象」、开环、不复检（第 4 步设基准）；再按一次换回目标 / 对象</source>
-            <translation>Feed locating: a fixed feed camera shoots once and the target is a preset reference image position - one "target+object" row, open loop, no recheck (set the reference on step 4); press again to go back to target / object</translation>
-        </message>
-        <message>
             <source>记不了抓取位：%1</source>
             <translation>Cannot record the grip: %1</translation>
         </message>
@@ -16309,10 +16596,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>"%1": %2</translation>
         </message>
         <message>
-            <source>删除装配工位「%1」</source>
-            <translation>Delete assembly station "%1"</translation>
-        </message>
-        <message>
             <source>一键调优没开始：%1</source>
             <translation>Auto tune did not start: %1</translation>
         </message>
@@ -16323,22 +16606,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>一键调优：%1</source>
             <translation>Auto tune: %1</translation>
-        </message>
-        <message>
-            <source>完成，出现在工作台</source>
-            <translation>Finish and show on the workbench</translation>
-        </message>
-        <message>
-            <source>④ 产品 Mark</source>
-            <translation>4 Product Mark</translation>
-        </message>
-        <message>
-            <source>⑤ 试跑</source>
-            <translation>5 Trial run</translation>
-        </message>
-        <message>
-            <source>另建一个</source>
-            <translation>New another</translation>
         </message>
         <message>
             <source>看哪个 Mark</source>
@@ -16457,10 +16724,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Motion plugin</translation>
         </message>
         <message>
-            <source>主干按第 1 步的选择从工艺模板生成、锁定；带「可选」的段可以不生成（不生成，它对应的动作就发不了）。卡槽在阶段 1 / 4 两列下的「挂卡槽」里挂，与工作台的阶段板同一套规则。改了就生效。</source>
-            <translation>The trunk is generated from the process template per step 1 and locked; sections marked "optional" can be left out (then their actions cannot be sent). Slots are added with "Add slot" under stages 1 / 4, with the same rules as the workbench stage board. Changes take effect immediately.</translation>
-        </message>
-        <message>
             <source>标定方式</source>
             <translation>Calibration method</translation>
         </message>
@@ -16509,48 +16772,8 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Use the pose the motion output reports right now as this camera's base pose (the assembly station must be running; not while an action is in progress)</translation>
         </message>
         <message>
-            <source>标定要拍的 Mark 还没训练：</source>
-            <translation>Marks the calibration shoots that are not trained yet:</translation>
-        </message>
-        <message>
-            <source>下一步：产品 Mark</source>
-            <translation>Next: product Mark</translation>
-        </message>
-        <message>
             <source>产品 Mark</source>
             <translation>Product Mark</translation>
-        </message>
-        <message>
-            <source>下一步：试跑</source>
-            <translation>Next: trial run</translation>
-        </message>
-        <message>
-            <source>新建装配工位：填好第 1 步，按「下一步：生成主干」建出来；之后每一步改了就生效</source>
-            <translation>New assembly station: fill in step 1 and press "Next: generate trunk" to create it; after that every change takes effect immediately</translation>
-        </message>
-        <message>
-            <source>要「编辑流程」权限才能新建装配工位</source>
-            <translation>Creating an assembly station needs the "Edit Flow" permission</translation>
-        </message>
-        <message>
-            <source>接着做「%1」（第 %2 步）</source>
-            <translation>Continuing "%1" (step %2)</translation>
-        </message>
-        <message>
-            <source>工位「%1」已不在方案里：开了一张空白新建</source>
-            <translation>Station "%1" is no longer in the solution: started a blank new one</translation>
-        </message>
-        <message>
-            <source>先把前面的步骤走完</source>
-            <translation>Finish the earlier steps first</translation>
-        </message>
-        <message>
-            <source>建好之后不能改名：名字进了位置工位名、标定目录与审计（起错名要删掉重建）</source>
-            <translation>Cannot be renamed once created: the name is part of the position station names, the calibration folder and the audit (delete and recreate to fix a wrong name)</translation>
-        </message>
-        <message>
-            <source>装配工位名（方案里唯一）</source>
-            <translation>Assembly station name (unique in the solution)</translation>
         </message>
         <message>
             <source>接 PLC 线的 IO 设备（方案 io 段里的；不能是 IO 控制线 line_io.json 用的那台）</source>
@@ -16575,6 +16798,74 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>；</source>
             <translation>; </translation>
+        </message>
+        <message>
+            <source>标定模板</source>
+            <translation>Calibration templates</translation>
+        </message>
+        <message>
+            <source>标定走位拍的是这些 Mark（每个标定来源一张：对象位置或标定点）——没训过拍不到、整次标定作废。点卡上的「训练」在下面就地框选、训练，回测通过就生效；都训好了「全部开始」才放开。</source>
+            <translation>Calibration moves capture these Marks (one card per calibration source: object position or calibration point) — untrained ones cannot be found and the whole calibration is void. Press "Train" on a card to box and train it in place below; it takes effect once the back-test passes. "Start all" opens up once all are trained.</translation>
+        </message>
+        <message>
+            <source>「全部开始」发动作 6（标定）：平台按标定走位带着对象 / 标定点的 Mark 走一遍，能标的相机一次标完（同一台相机管的目标随对象一起标）；只拍目标的相机用标定点标（平台 / 机械手带一个 Mark 进它的视野，在第 1 步加；这个 Mark 要和这台相机生产时拍的 Mark 在同一高度，高度差会让比例差一截）。两台相机离得远、一个基准位拍不全时，给它设单独的标定基准位。标定没做完也能先做别的步。</source>
+            <translation>"Start all" sends action 6 (calibrate): the stage walks the calibration moves carrying the object / calibration-point Marks, and every camera that can be calibrated is done in one go (targets handled by the same camera are calibrated with the object); a camera that only captures the target is calibrated with a calibration point (the stage / robot carries a Mark into its view, added in step 1; that Mark must be at the same height as the Mark the camera captures in production — a height difference skews the scale). When two cameras are far apart and one base pose cannot see both, give it its own calibration base pose. You can do other steps before calibration is finished.</translation>
+        </message>
+        <message>
+            <source>产品 Mark 随配方：每个拍照位置一张卡，点「训练」在下面就地做它的模板——框选、训练、回测通过就生效，参数在模板图右边、改了就生效，做完点「收起」。料上没有 Mark 的位置在卡上选「找顶点」（不用训练）。标定点的 Mark 在「② 标定」，标定不靠这里的 Mark。</source>
+            <translation>Product Marks follow the recipe: one card per capture position; press "Train" to make its template in place below — box, train, takes effect once the back-test passes; parameters are right of the template image and apply at once; press "Close" when done. For positions without a Mark on the part, choose "Find corner" on the card (no training). Calibration-point Marks are on "② Calibration"; calibration does not rely on the Marks here.</translation>
+        </message>
+        <message>
+            <source>主干按工艺模板生成、锁定；闭环 / 复检是可选的段（不生成，它对应的动作就发不了：关闭环「全流程」发不了，PLC 用「计算」自己走位）。卡槽在「⑥ 运行」的阶段板上挂。改了就生效。</source>
+            <translation>The trunk is generated from the process template and locked; closed loop / recheck are optional sections (without them their actions cannot be sent: without the loop "Full flow" cannot be sent, and the PLC moves on its own with "Compute"). Slots hang on the stage board in "⑥ Run". Changes apply at once.</translation>
+        </message>
+        <message>
+            <source>关键参数</source>
+            <translation>Key parameters</translation>
+        </message>
+        <message>
+            <source>每一步背后仍是流程节点：这里列它们此刻的几个关键参数（精度、最多几轮、补偿……）。点「打开」中间换成那个节点的工作区，在那里改、改了就生效；左上「返回对位」回来。</source>
+            <translation>Each step is still backed by flow nodes: this lists a few of their key parameters right now (precision, max. moves, compensation …). Press "Open" to show that node's workspace in the middle; edit there, changes apply at once; "Back to alignment" at the top left returns.</translation>
+        </message>
+        <message>
+            <source>精度体检</source>
+            <translation>Precision check</translation>
+        </message>
+        <message>
+            <source>九步精度排查：对金样、重复性、拟合残差、动静态差、内参、手眼残差、旋转中心、当量与间隙、贴合释放；结果导出报告</source>
+            <translation>Nine-step precision troubleshooting: golden sample, repeatability, fit residual, moving vs. static, intrinsics, hand-eye residual, rotation center, resolution and backlash, placement release; exportable report</translation>
+        </message>
+        <message>
+            <source>下面是阶段板（动作条：拍目标 / 拍对象 / 计算 / 复检 / 全流程 / 标定，各阶段工步卡，挂卡槽，机台页）与工步追踪；点工步卡在中间看它的参数与检查器</source>
+            <translation>Below are the stage board (action bar: capture target / capture object / compute / recheck / full flow / calibrate, step cards per stage, slots, machine page) and the step trace; click a step card to see its parameters and the inspector in the middle</translation>
+        </message>
+        <message>
+            <source>「%1」的改动没生效、已丢掉（%2）</source>
+            <translation>The change to "%1" did not take effect and was dropped (%2)</translation>
+        </message>
+        <message>
+            <source>动作进行中</source>
+            <translation>An action is running</translation>
+        </message>
+        <message>
+            <source>「%1」的改动已生效</source>
+            <translation>The change to "%1" took effect</translation>
+        </message>
+        <message>
+            <source>「%1」：改了停手 0.8 秒就生效；点上面的步骤或左边的主干卡换一步</source>
+            <translation>"%1": changes apply 0.8 s after you stop; click a step above or a trunk card on the left to change step</translation>
+        </message>
+        <message>
+            <source>要「编辑流程」权限才能改对位工位</source>
+            <translation>Changing alignment stations needs the "Edit Flow" permission</translation>
+        </message>
+        <message>
+            <source>对位主干（%1 · %2）</source>
+            <translation>Alignment trunk (%1 · %2)</translation>
+        </message>
+        <message>
+            <source>对位主干</source>
+            <translation>Alignment trunk</translation>
         </message>
         <message>
             <source>运动输出用的运动设备（方案 motion.devices 里配）</source>
@@ -16621,10 +16912,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Target+object</translation>
         </message>
         <message>
-            <source>目标+对象：一个位置自己成一个点——拍到的是对象，目标是事先设好的基准图像位置（第 4 步「设为基准」）；只许固定安装</source>
-            <translation>Target+object: one position forms a point by itself - it shoots the object, the target is a preset reference image position (step 4 "Set as reference"); fixed mount only</translation>
-        </message>
-        <message>
             <source>相机「%1」的另 %2 个位置也改成了%3（一台相机只能一种安装方式）</source>
             <translation>The other %2 position(s) of camera "%1" were changed to %3 as well (a camera can have only one mount)</translation>
         </message>
@@ -16661,18 +16948,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>A calibration point is not paired: its point number is fixed at 0</translation>
         </message>
         <message>
-            <source>改了停手 0.8 秒就生效</source>
-            <translation>Changes take effect 0.8 s after you stop editing</translation>
-        </message>
-        <message>
-            <source>可以生成主干</source>
-            <translation>Ready to generate the trunk</translation>
-        </message>
-        <message>
-            <source>下一步：主干与卡槽</source>
-            <translation>Next: trunk and slots</translation>
-        </message>
-        <message>
             <source>(%1, %2, %3°)</source>
             <translation>(%1, %2, %3°)</translation>
         </message>
@@ -16695,10 +16970,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>读不到当前位姿：%1</source>
             <translation>Cannot read the current pose: %1</translation>
-        </message>
-        <message>
-            <source>去训练「%1」的 Mark（%2）</source>
-            <translation>Train the Mark of "%1" (%2)</translation>
         </message>
         <message>
             <source>还没生效：%1</source>
@@ -16733,26 +17004,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Applied; %1</translation>
         </message>
         <message>
-            <source>没接上：新建装配工位</source>
-            <translation>Not connected: create assembly station</translation>
-        </message>
-        <message>
-            <source>新建装配工位「%1」</source>
-            <translation>New assembly station "%1"</translation>
-        </message>
-        <message>
-            <source>没建成：%1</source>
-            <translation>Not created: %1</translation>
-        </message>
-        <message>
-            <source>已建「%1」：主干与位置工位都进了方案</source>
-            <translation>Created "%1": its trunk and position stations are in the solution</translation>
-        </message>
-        <message>
-            <source>已建「%1」；%2</source>
-            <translation>Created "%1"; %2</translation>
-        </message>
-        <message>
             <source>先建工位</source>
             <translation>Create the station first</translation>
         </message>
@@ -16785,10 +17036,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Walk all cameras in one go (fixed camera: calibration point or object position; follow / eye-in-hand: a world-fixed Mark)</translation>
         </message>
         <message>
-            <source>去框住「%1」（%2）的 Mark 训练（做完点「返回向导」）；训好回来「全部开始」就放开</source>
-            <translation>Go box and train the Mark of "%1" (%2) (click "Back to wizard" when done); once trained, "Start all" is enabled when you come back</translation>
-        </message>
-        <message>
             <source>试跑中：还剩 %1 次</source>
             <translation>Trial running: %1 left</translation>
         </message>
@@ -16803,10 +17050,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>发一次「拾取」：拍料、按示教求抓取位姿（只算不走），结果写在这一行</source>
             <translation>Sends one "Pick": snaps the part and solves the grip pose from the teach (calculated, not moved); the result is written on this row</translation>
-        </message>
-        <message>
-            <source>回工作台并选中这个工位</source>
-            <translation>Back to the workbench with this station selected</translation>
         </message>
         <message>
             <source>标定没发出去：%1</source>
@@ -16833,6 +17076,30 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>, </translation>
         </message>
         <message>
+            <source>%1 · %2</source>
+            <translation>%1 · %2</translation>
+        </message>
+        <message>
+            <source>%1 · 标定走位拍它</source>
+            <translation>%1 · captured by the calibration moves</translation>
+        </message>
+        <message>
+            <source>标定 / 试跑 / 一键调优在跑：跑完再训</source>
+            <translation>Calibration / trial / auto tune running: train after it finishes</translation>
+        </message>
+        <message>
+            <source>；运控平台改了：已做的标定是按原来的平台标的，在「② 标定」重标</source>
+            <translation>; the motion platform changed: the existing calibration was made for the old platform — recalibrate on "② Calibration"</translation>
+        </message>
+        <message>
+            <source>「%1」的 Mark 还没训练：标定走位要拍它，先在上面那排卡里点「训练」</source>
+            <translation>The Mark of "%1" is not trained: the calibration moves capture it — press "Train" on the cards above first</translation>
+        </message>
+        <message>
+            <source>位置「%1」还没设基准：在「③ 产品 Mark」设为基准</source>
+            <translation>Position "%1" has no reference yet: set it on "③ Product Mark"</translation>
+        </message>
+        <message>
             <source>
 再按一次弹起 = 只拾取</source>
             <translation>
@@ -16843,6 +17110,10 @@ Press again to release = pick only</translation>
 三个都不按不行：要只拾取先按下「拾取」</source>
             <translation>
 At least one must be pressed: for pick only, press "Pick" first</translation>
+        </message>
+        <message>
+            <source>上料定位：固定上料相机一次拍，目标是设好的基准图像位置——一行「目标+对象」、开环、不复检（「③ 产品 Mark」里设基准）；再按一次换回目标 / 对象</source>
+            <translation>Feed locating: a fixed feed camera captures once, the target is a reference image pose set beforehand — one "Target+object" row, open loop, no recheck (set the reference on "③ Product Mark"); press again to go back to target / object</translation>
         </message>
         <message>
             <source>示教好了：点「拾取」看抓取位姿</source>
@@ -16871,30 +17142,6 @@ At least one must be pressed: for pick only, press "Pick" first</translation>
         <message>
             <source>拾取没成：%1</source>
             <translation>Pick failed: %1</translation>
-        </message>
-        <message>
-            <source>「%1」已出现在工作台</source>
-            <translation>"%1" is now on the workbench</translation>
-        </message>
-        <message>
-            <source>没接上：删除装配工位</source>
-            <translation>Not connected: delete assembly station</translation>
-        </message>
-        <message>
-            <source>没删成：%1</source>
-            <translation>Not deleted: %1</translation>
-        </message>
-        <message>
-            <source>已删「%1」与它的位置工位（标定目录留着）</source>
-            <translation>Deleted "%1" and its position stations (the calibration folder is kept)</translation>
-        </message>
-        <message>
-            <source>已删「%1」；%2</source>
-            <translation>Deleted "%1"; %2</translation>
-        </message>
-        <message>
-            <source>再按一次：删除「%1」与它的位置工位（标定目录留着）</source>
-            <translation>Press again to delete "%1" and its position stations (the calibration folder is kept)</translation>
         </message>
     </context>
     <context>
@@ -19516,8 +19763,8 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
             <translation>New assembly station</translation>
         </message>
         <message>
-            <source>新建装配工位：选模板与平台 → 生成主干 → 标定 → 产品 Mark → 试跑，五步做完出现在工作台</source>
-            <translation>New assembly station: template and platform → generate trunk → calibration → product mark → trial run; after these five steps it appears on the workbench</translation>
+            <source>新建装配工位：开「加工位」框（类型选好对位，主干、位置工位、标定点一起生成）；建好在左栏选中它，按六步调：拍照位置 › 标定 › 产品 Mark › 闭环试对 › PLC 指令 › 运行</source>
+            <translation>New assembly station: opens the "Add station" dialog (type set to alignment; the trunk, position stations and calibration points are generated with it); once added, select it in the left column and set it up in six steps: capture positions › calibration › product Mark › closed-loop trial › PLC commands › run</translation>
         </message>
         <message>
             <source>精度体检</source>
@@ -27682,6 +27929,22 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>Dropped the earlier undo history</translation>
         </message>
         <message>
+            <source>模板上正在画掩模 / 负区域：先点「完成」或「取消」再换一步</source>
+            <translation>A mask / clutter region is being drawn on the template: press "Done" or "Cancel" before changing step</translation>
+        </message>
+        <message>
+            <source>模板上正在画掩模 / 负区域：先点「完成」或「取消」再收起</source>
+            <translation>A mask / clutter region is being drawn on the template: press "Done" or "Cancel" before closing</translation>
+        </message>
+        <message>
+            <source>模板上正在画掩模 / 负区域：先点「完成」或「取消」再换</source>
+            <translation>A mask / clutter region is being drawn on the template: press "Done" or "Cancel" before switching</translation>
+        </message>
+        <message>
+            <source>模板页接不住「%1」的「%2」：位置工位里没有这个 Mark 节点</source>
+            <translation>The template page cannot take "%2" of "%1": the position station has no such Mark node</translation>
+        </message>
+        <message>
             <source>当前身份没有「做标定」权限：精度体检已中止（走位步回起始轴位、还装配工位）</source>
             <translation>The current user has no "Calibrate" permission: the precision check was aborted (motion steps return to the start axis position and give the assembly station back)</translation>
         </message>
@@ -28188,12 +28451,12 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Last run</translation>
         </message>
         <message>
-            <source>返回向导</source>
-            <translation>Back to wizard</translation>
-        </message>
-        <message>
             <source>返回工作台</source>
             <translation>Back to workbench</translation>
+        </message>
+        <message>
+            <source>返回对位</source>
+            <translation>Back to alignment</translation>
         </message>
         <message>
             <source>模板上正在画掩模 / 负区域：先点「完成」或「取消」再换工具</source>

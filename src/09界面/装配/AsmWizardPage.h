@@ -47,6 +47,7 @@ class AsmRefPanel;    // 20261102 ZJH 第 2 刀 P1：第 4 步的基准面板（
 class AsmStepStrip;   // 20261103 ZJH P5 六步步骤条
 class AsmTrunkRail;   // 20261103 ZJH P5 左栏对位主干（宿主建、交给本页驱动）
 class AsmMarkCards;   // 20261104 ZJH P5-2 一排 Mark 卡（② 标定模板、③ 产品 Mark）
+class AsmKeyParams;   // 20261104 ZJH P5-3 ④ 关键参数卡
 struct AsmMarkCardRow;   // 20261104 ZJH P5-2 一张卡的内容
 class ElidedChip;     // 20261031 ZJH 会让路的提示行，只用指针故前置声明
 class InfoTip;   // 20261028 ZJH P3-h：口径说明收进 ⓘ
@@ -66,7 +67,7 @@ public:
     // 20261103 ZJH P5：左栏对位主干（宿主建、摆进左栏；本页按事实刷它、接它的点击。空 = 不驱动）
     void setTrunkRail(AsmTrunkRail* pRail);
     AsmTrunkRail* trunkRail() const;   // 20261103 ZJH 交给本页的那块主干栏（QPointer 取裸指针要完整类型，定义在 cpp）
-    AsmStepStrip* stepStrip() const { return m_pStrip; }          // 20261103 ZJH 六步步骤条（本页自己建的；P1 的步骤条行落地后宿主挪走）
+    AsmStepStrip* stepStrip() const;   // 20261103 ZJH 六步步骤条（本页建的；20261104 ZJH P5-3 宿主挂进编辑器顶栏行首；QPointer 取裸指针要完整类型，定义在 cpp）
     // 20261103 ZJH P5：对着方案里这个对位工位（选中左栏那一行时宿主调）。同一个工位：只读回、不换步；
     // 换了工位：上一个的停手改动先生效、页面复位、停在第一个没做完的一步；读不到（不是对位工位 / 不在方案里）= 不对着任何工位
     void openStation(const QString& strStation);
@@ -126,6 +127,7 @@ public:
     bool pressCalibMark(const QString& strPosition);       // 20261104 ZJH P5-2 按 ② 某张标定模板卡的按钮（训练 / 收起）
     AsmMarkCards* markCards() const { return m_pMarkCards; }     // 20261104 ZJH P5-2 ③ 那排产品 Mark 卡（用例读状态、小图、换定位方式）
     AsmMarkCards* calibCards() const { return m_pCalibCards; }   // 20261104 ZJH P5-2 ② 那排标定模板卡
+    AsmKeyParams* keyParams() const { return m_pKeyParams; }     // 20261104 ZJH P5-3 ④ 那排关键参数卡
     QWidget* positionCellWidget(int nRow, int nCol) const;  // 拍照位置表某一格的部件（相机 / 用途 / 点号；用例核「没整张重摆」）
     bool setTrialCountUi(int n);                           // 改试跑次数
     bool pressTrial();                                     // 按「试跑」
@@ -190,6 +192,7 @@ protected:
 signals:
     void templateRequested(const QString& strStation, const QString& strNode);    // 去训练 Mark：宿主让模板页对准这一条（位置工位 + Mark 节点）
     void templateClosed();                                                        // 20261104 ZJH P5-2 开着的那张 Mark 卡点了「收起」（宿主收起下面的模板页）
+    void nodeRequested(const QString& strNode);                                   // 20261104 ZJH P5-3 ④ 关键参数卡点了「打开」（宿主把中间换成这个主干节点的工作区）
     void pageMessage(const QString& strText, int nLevel);                         // 提示（也进底栏；0 普通 / 1 成功 / 2 警告 / 3 错误）
     void stepChanged(AsmStep eStep);                                              // 20261103 ZJH P5 换了一步（宿主按步重摆中间：⑥ 摆阶段板）
     void factsChanged();                                                          // 20261103 ZJH P5 六步的事实变了
@@ -227,6 +230,7 @@ private:
     static void fillChoiceCombo(QComboBox* pCombo, const QVector<assembly::AsmChoice>& vec, const QString& strCur);
     static void fillChannelCombo(QComboBox* pCombo, QStringList lstCand, const QString& strCur);   // 通道下拉：候选 + 方案里没有了的照实显示
     void syncSections();                     // 20261103 ZJH P5 第 ④ 步闭环 / 复检开关（原第 2 步那一行）
+    void syncKeyParams();                    // 20261104 ZJH P5-3 第 ④ 步关键参数卡（按方案里那份：有哪些段就列哪些节点）
     void syncStep3();                        // 标定表与「全部开始」
     void syncPointSpin(int nRow);            // 20261012 ZJH Q9b-T3 某一行的点号框跟用途（标定点固定 0、灰掉；不发改动）
     void syncMountCombos();                  // 20261014 ZJH Q10b-T6 各行安装下拉按模型摆（按相机联动之后；不发改动、不重摆）
@@ -298,7 +302,7 @@ private:
     QPointer<AsmTrunkRail> m_pRail;          // 20261103 ZJH P5 左栏对位主干（宿主建，可能先于本页没了）
 
     // ---- 头 ----
-    AsmStepStrip* m_pStrip = nullptr;        // 20261103 ZJH P5 六步步骤条
+    QPointer<AsmStepStrip> m_pStrip;         // 20261103 ZJH P5 六步步骤条（20261104 ZJH P5-3 评审：挂进编辑器顶栏后归顶栏所有，顶栏可能先没）
     ElidedChip* m_pMsg = nullptr;            // 提示行（会让路）
     QStackedWidget* m_pPages = nullptr;      // 六页（下标 = AsmStep）
 
@@ -374,6 +378,8 @@ private:
     // ---- ④（原第 2 步的工段开关）----
     QCheckBox* m_pLoop = nullptr;            // 闭环对位（可选）
     QCheckBox* m_pRecheck = nullptr;         // 复检（20261103 ZJH P5 这里也能改，与 ① 的复检芯片同一处）
+    AsmKeyParams* m_pKeyParams = nullptr;    // 20261104 ZJH P5-3 ④ 关键参数卡
+    QWidget* m_pKeyTitle = nullptr;          // 20261104 ZJH P5-3 评审：「关键参数」标题与 ⓘ（没有卡时一起藏）
 
     // ---- ② ----
     QTableWidget* m_pCalib = nullptr;        // 标定表
