@@ -107,6 +107,9 @@ TEST_CASE("Q2b-T2 插入计划：接在选中的工具后面、吃图的连上�
     CHECK_FALSE(pJudge.bTakesImage);
     CHECK(pJudge.strImageKey.isEmpty());
     CHECK(pJudge.strAnchor == QStringLiteral("卡尺"));
+    // 20261103 ZJH 用户 11-03 单工位多相机：图像源自成一支——选中哪个都不接在它后面（接在上一台相机的工具后面，下游会跟到那台的匹配基准）
+    CHECK(planToolInsert(f, reg(), QStringLiteral("ImageSource"), QStringLiteral("卡尺")).strAnchor.isEmpty());
+    CHECK(planToolInsert(f, reg(), QStringLiteral("ImageSource"), QString()).strAnchor.isEmpty());
 }
 
 TEST_CASE("Q2b-T2 参数连接器：卡尺有输入图（图标页签）；判定有点名与规则字段；几何运算有整节点引用；必填没连上标黄") {

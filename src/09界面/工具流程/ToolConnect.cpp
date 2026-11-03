@@ -76,6 +76,9 @@ ToolInsertPlan planToolInsert(const vision::Flow& flow, const vision::ToolRegist
     ToolInsertPlan plan;                                          // 20261011 ZJH 结果
     plan.bTakesImage = nodeTakesImageInput(registry, strType);    // 20261011 ZJH 新工具吃不吃图
     if (flow.nodes.isEmpty()) return plan;                        // 20261011 ZJH 空流程：孤立节点
+    // 20261103 ZJH 图像源自成一支（不接在谁后面）：它是新的一张图的起点。接在上一台相机的工具后面时，它下游的卡尺沿首前驱链
+    // 会跟到上一台相机的匹配基准（baseProducerOf 遇到图像源不停）——两台相机的坐标混在一起，界面上还看不出来（用户 11-03 单工位 4 相机）
+    if (strType == QLatin1String("ImageSource")) return plan;     // 20261103 ZJH 没有锚点 = 孤立节点
     // 20261031 ZJH 选中的工具在流程里
     if (flow.node(strSelected)) {
         // 20261029 ZJH 审核 A8-3：选中的在群组里 → 接在整个群组之后（拓扑序最后一个成员，与工具流程右键 / 拖放 anchorOf 同一个函数）。

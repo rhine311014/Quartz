@@ -14938,6 +14938,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Stations cannot be added or removed now: %1 (take over the line first)</translation>
         </message>
         <message>
+            <source>装配工位「%1」动作进行中：跑完再改工位的相机（改了要整份重装，会把在跑的动作中止）</source>
+            <translation>Assembly station "%1" is running an action: change the station's cameras after it finishes (the change reloads everything and would abort the running action)</translation>
+        </message>
+        <message>
             <source>装配工位「%1」动作进行中：跑完再增删工位（增删要整份重装，会把在跑的动作中止）</source>
             <translation>Assembly station "%1" is running an action: add or remove stations after it finishes (that needs a full reassembly, which would abort the action)</translation>
         </message>
@@ -14950,8 +14954,48 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>; </translation>
         </message>
         <message>
+            <source>现在不能改工位的相机：%1（接管产线后再改）</source>
+            <translation>Cannot change the station's cameras now: %1 (take over the line first)</translation>
+        </message>
+        <message>
             <source>没有工位「%1」</source>
             <translation>No station "%1"</translation>
+        </message>
+        <message>
+            <source>「%1」是对位工位的一部分：相机在拍照位置表里逐行改</source>
+            <translation>"%1" belongs to an alignment station: change its cameras row by row in the shot position table</translation>
+        </message>
+        <message>
+            <source>「%1」在从机上跑：相机在主机的方案里改</source>
+            <translation>"%1" runs on a slave: change its cameras in the master's solution</translation>
+        </message>
+        <message>
+            <source>「%1」的图像源读的是图片文件：先把图像来源改成相机</source>
+            <translation>The image source of "%1" reads image files: switch the image source to a camera first</translation>
+        </message>
+        <message>
+            <source>「%1」是多帧采集工位，只用第一台相机（采集序列在顶栏「设备」里改）</source>
+            <translation>"%1" is a multi-step capture station and only uses its first camera (edit the capture sequence under Devices in the top bar)</translation>
+        </message>
+        <message>
+            <source>「%1」里没有图像源「%2」</source>
+            <translation>"%1" has no image source "%2"</translation>
+        </message>
+        <message>
+            <source>相机「%1」不在工位「%2」的相机里</source>
+            <translation>Camera "%1" is not one of station "%2"'s cameras</translation>
+        </message>
+        <message>
+            <source>图像源「%1」在读相机「%2」：先把它改读别的相机，或者删掉这个图像源，再移除这台相机</source>
+            <translation>Image source "%1" reads camera "%2": point it at another camera or delete that image source before removing this camera</translation>
+        </message>
+        <message>
+            <source>配方「%1」里的图像源「%2」在读相机「%3」：切到那份配方把它改读别的相机，再移除这台相机</source>
+            <translation>Image source "%2" in recipe "%1" reads camera "%3": switch to that recipe and point it at another camera before removing this one</translation>
+        </message>
+        <message>
+            <source>相机不能这样接：%1</source>
+            <translation>The camera cannot be connected this way: %1</translation>
         </message>
         <message>
             <source>改名没存成（%1）：方案与盘上都已退回</source>
@@ -17895,6 +17939,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
             <translation>Calibrate station "%1" (undo only reverts the calibration result, the platform does not move back)</translation>
         </message>
         <message>
+            <source>改了工位「%1」的相机</source>
+            <translation>Changed the cameras of station "%1"</translation>
+        </message>
+        <message>
             <source>编辑区有没生效的改动、选了「取消」：导入没做</source>
             <translation>The editor has changes that did not take effect and "Cancel" was chosen: import not performed</translation>
         </message>
@@ -18240,16 +18288,24 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>Camera</translation>
         </message>
         <message>
-            <source>这个检测工位用的相机；多台相机用顿号、逗号或分号隔开（例：相机1、相机2，一次触发每台各拍一张）；方案里没有的名字先记成模拟相机</source>
-            <translation>Cameras of this inspection station; separate several with commas or semicolons (e.g. Camera1, Camera2 - one trigger shoots each once); names not in the solution become simulated cameras</translation>
-        </message>
-        <message>
             <source>1 = 上料定位（固定相机一次拍、目标是设好的基准）；2–16 的偶数 = 每个点目标 + 对象两个位置</source>
             <translation>1 = feed locating (a fixed camera shoots once, the target is a preset reference); an even 2-16 = a target and an object position per point</translation>
         </message>
         <message>
             <source>新检测工位每台相机带一个「图像源」（连续采集），工具在工具流程里加；对位工位的主干、位置工位一起生成。方案里没有的相机名先记成模拟相机。</source>
             <translation>A new inspection station gets one "Image Source" per camera (continuous acquisition); add tools in the tool flow. An alignment station is created with its trunk and position stations. Camera names not in the solution become simulated cameras.</translation>
+        </message>
+        <message>
+            <source>这个检测工位的第一台相机（主帧）；方案里没有的名字先记成模拟相机。要几台在右边「台数」里选</source>
+            <translation>The first camera of this inspection station (main frame); a name not in the solution starts as a simulated camera. Choose how many cameras in Count on the right</translation>
+        </message>
+        <message>
+            <source> 台</source>
+            <translation> cam(s)</translation>
+        </message>
+        <message>
+            <source>这个工位用几台相机：一次触发每台各拍一张，每台一个图像源；补的相机先挑方案里空着的，不够起新名字（先记成模拟相机，在顶栏「设备」里接真相机）</source>
+            <translation>How many cameras this station uses: each trigger takes one shot per camera, one image source per camera; extra cameras take free ones in the solution first, then new names (simulated at first; connect real cameras under Devices in the top bar)</translation>
         </message>
         <message>
             <source>拍照位置</source>
@@ -18262,6 +18318,10 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         <message>
             <source>取消</source>
             <translation>Cancel</translation>
+        </message>
+        <message>
+            <source>共 %1 台：%2（每台一个图像源；建好后在图像源页里改读哪台、加 / 移除相机）</source>
+            <translation>%1 cameras: %2 (one image source each; after creation change which camera a source reads, or add / remove cameras, on the image source page)</translation>
         </message>
         <message>
             <source>对位</source>
@@ -26865,14 +26925,6 @@ When tuning, open "Template Setup": pause for half a second after changing a par
             <translation>Try again</translation>
         </message>
         <message>
-            <source>硬触发同步在装配向导「相机同步」里改；换相机、触发与超时在顶栏「设备」里改；曝光、增益在下面改（改了就生效）</source>
-            <translation>Hardware sync is set in the assembly wizard (Camera sync); cameras, trigger and timeout in Devices on the top bar; exposure and gain below (changes take effect at once)</translation>
-        </message>
-        <message>
-            <source>换相机、触发与超时在顶栏「设备」里改；曝光、增益在下面改（改了就生效）</source>
-            <translation>Cameras, trigger and timeout are set in Devices on the top bar; exposure and gain below (changes take effect at once)</translation>
-        </message>
-        <message>
             <source>曝光</source>
             <translation>exposure</translation>
         </message>
@@ -27117,6 +27169,14 @@ Rename anyway?</translation>
             <translation>"%1" was not inserted</translation>
         </message>
         <message>
+            <source>已加「%1」：自成一支（新的一张图），后面的工具接在它下面</source>
+            <translation>Added "%1" as its own branch (a new image); add the following tools under it</translation>
+        </message>
+        <message>
+            <source>已加「%1」：自成一支，读 %2（工位里空着的那台）；后面的工具接在它下面</source>
+            <translation>Added "%1" as its own branch reading %2 (the free camera of the station); add the following tools under it</translation>
+        </message>
+        <message>
             <source>已加「%1」（流程原来是空的）</source>
             <translation>Added "%1" (the flow was empty)</translation>
         </message>
@@ -27139,6 +27199,18 @@ Rename anyway?</translation>
         <message>
             <source>，%1 个后继改读它的输出图</source>
             <translation>, %1 successor(s) now read its output image</translation>
+        </message>
+        <message>
+            <source>「%1」接新相机 %2</source>
+            <translation>"%1" reads new camera %2</translation>
+        </message>
+        <message>
+            <source>已加「%1」：自成一支，接新相机 %2（先记成模拟相机，在顶栏「设备」里接真相机；撤销一步先拿掉相机）</source>
+            <translation>Added "%1" as its own branch reading new camera %2 (simulated at first, connect the real camera under Devices in the top bar; one undo removes the camera first)</translation>
+        </message>
+        <message>
+            <source>已加「%1」，但没能给它接新相机：%2——它先读第一台，到图像源页「读哪台」里改</source>
+            <translation>Added "%1" but could not give it a new camera: %2 - it reads the first camera for now; change it under Reads on the image source page</translation>
         </message>
         <message>
             <source>「%1」或「%2」不在流程里</source>
@@ -27427,6 +27499,70 @@ Rename anyway?</translation>
         <message>
             <source>「%1」由装配生成（位置工位的图像源、定位节点与卡槽区）：这里只能改参数，卡槽在阶段板上挂 / 摘</source>
             <translation>"%1" is generated by the assembly (the position station's image source, locating node and slot area): only parameters can be changed here; mount / remove slots on the stage board</translation>
+        </message>
+        <message>
+            <source>硬触发同步在装配向导「相机同步」里改；触发、超时与接真相机在顶栏「设备」里改；曝光、增益、加 / 移除相机在下面改（改了就生效）</source>
+            <translation>Hardware sync is changed in the assembly wizard (Camera sync); trigger, timeout and real cameras under Devices in the top bar; exposure, gain and adding / removing cameras below (changes take effect at once)</translation>
+        </message>
+        <message>
+            <source>触发、超时与接真相机在顶栏「设备」里改；曝光、增益、加 / 移除相机在下面改（改了就生效）</source>
+            <translation>Trigger, timeout and real cameras are changed under Devices in the top bar; exposure, gain and adding / removing cameras below (changes take effect at once)</translation>
+        </message>
+        <message>
+            <source>%1、%2</source>
+            <translation>%1, %2</translation>
+        </message>
+        <message>
+            <source>「%1」改读 %2（加进工位「%3」）</source>
+            <translation>"%1" now reads %2 (added to station "%3")</translation>
+        </message>
+        <message>
+            <source>加 / 移除相机只在调机态</source>
+            <translation>Cameras can only be added / removed in setup mode</translation>
+        </message>
+        <message>
+            <source>加 / 移除相机要「改流程」权限</source>
+            <translation>Adding / removing cameras needs the Edit flow permission</translation>
+        </message>
+        <message>
+            <source>对位工位的相机在拍照位置表里逐行改</source>
+            <translation>Alignment station cameras are changed row by row in the shot position table</translation>
+        </message>
+        <message>
+            <source>从机工位的相机在主机的方案里改</source>
+            <translation>A slave station's cameras are changed in the master's solution</translation>
+        </message>
+        <message>
+            <source>图像源读的是图片文件：先把图像来源改成相机</source>
+            <translation>The image source reads image files: switch the image source to a camera first</translation>
+        </message>
+        <message>
+            <source>多帧采集工位只用第一台相机（采集序列在顶栏「设备」里改）</source>
+            <translation>A multi-step capture station only uses its first camera (edit the capture sequence under Devices in the top bar)</translation>
+        </message>
+        <message>
+            <source>相机</source>
+            <translation>Camera</translation>
+        </message>
+        <message>
+            <source>画布上还有没应用的改动：先应用或丢弃，再改相机</source>
+            <translation>The canvas has unapplied changes: apply or discard them before changing cameras</translation>
+        </message>
+        <message>
+            <source>相机表没改成</source>
+            <translation>The camera list was not changed</translation>
+        </message>
+        <message>
+            <source>%1；%2</source>
+            <translation>%1; %2</translation>
+        </message>
+        <message>
+            <source>工位「%1」加相机 %2</source>
+            <translation>Station "%1": add camera %2</translation>
+        </message>
+        <message>
+            <source>工位「%1」移除相机 %2</source>
+            <translation>Station "%1": remove camera %2</translation>
         </message>
         <message>
             <source>正在跑上一轮：这一次跑完接着跑</source>
@@ -27835,6 +27971,10 @@ Rename anyway?</translation>
         <message>
             <source>通道「%1」不在方案里，或不能读写寄存器：在下拉里重选，没有就选「新建 PLC 通道…」</source>
             <translation>Channel “%1” is not in the solution or cannot read / write registers: pick another one in the dropdown, or choose “New PLC channel…”</translation>
+        </message>
+        <message>
+            <source>本机改不了工位的相机（从机：在主机的方案里改）</source>
+            <translation>Station cameras cannot be changed here (slave: change them in the master's solution)</translation>
         </message>
         <message>
             <source>「%1」不是 PLC 读 / 写或发送结果</source>
@@ -30680,8 +30820,20 @@ This is not a fault and usually needs no action</translation>
             <translation>Simulated camera (%1)</translation>
         </message>
         <message>
-            <source>这个检测工位用的相机；多台相机用顿号、逗号或分号隔开（例：相机1、相机2，一次触发每台各拍一张）；目录里没有的名字先记成模拟相机</source>
-            <translation>Cameras of this inspection station; separate several with commas or semicolons (e.g. Camera1, Camera2 - one trigger shoots each once); names not in the catalog become simulated cameras</translation>
+            <source>这个检测工位的第一台相机（主帧）；目录里没有的名字先记成模拟相机。要几台在右边「台数」里选</source>
+            <translation>The first camera of this inspection station (main frame); a name not in the catalog starts as a simulated camera. Choose how many cameras in Count on the right</translation>
+        </message>
+        <message>
+            <source> 台</source>
+            <translation> cam(s)</translation>
+        </message>
+        <message>
+            <source>这个工位用几台相机：一次触发每台各拍一张，每台一个图像源；补的相机先挑目录里空着的，不够起新名字（先记成模拟相机）</source>
+            <translation>How many cameras this station uses: each trigger takes one shot per camera, one image source per camera; extra cameras take free catalog cameras first, then new names (simulated at first)</translation>
+        </message>
+        <message>
+            <source>共 %1 台：%2</source>
+            <translation>%1 cameras: %2</translation>
         </message>
         <message>
             <source> 个拍照位置</source>
@@ -35221,6 +35373,38 @@ Starting now will judge every part NG. Start anyway?</translation>
             <translation> dB</translation>
         </message>
         <message>
+            <source>移除</source>
+            <translation>Remove</translation>
+        </message>
+        <message>
+            <source>图像源「%1」在读它：先在下面把它改读别的相机，或者删掉那个图像源</source>
+            <translation>Image source "%1" reads it: point it at another camera below, or delete that image source</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>把 %1 从这个工位拿掉（一次触发不再拍它；方案里的相机参数留着，顶栏「设备」里还看得见）</source>
+            <translation>Take %1 off this station (triggers no longer shoot it; its settings stay in the solution and remain visible under Devices in the top bar)</translation>
+        </message>
+        <message>
+            <source>加一台相机</source>
+            <translation>Add a camera</translation>
+        </message>
+        <message>
+            <source>%1（加进本工位；%2 也在用）</source>
+            <translation>%1 (add to this station; also used by %2)</translation>
+        </message>
+        <message>
+            <source>新增一台相机…</source>
+            <translation>New camera…</translation>
+        </message>
+        <message>
+            <source>给这个工位再加一台相机（先记成模拟相机，在顶栏「设备」里接真相机）；一次触发每台各拍一张。要让工具读它：工具库里再加一个图像源（自动读空着的那台），或在下面「读哪台」里选</source>
+            <translation>Add another camera to this station (simulated at first; connect the real camera under Devices in the top bar); each trigger takes one shot per camera. To let tools read it, add another image source from the tool library (it takes the free camera) or pick it under Reads below</translation>
+        </message>
+        <message>
             <source>像素当量：%1 mm/px（工位标定）</source>
             <translation>Pixel size: %1 mm/px (station calibration)</translation>
         </message>
@@ -35251,6 +35435,10 @@ Starting now will judge every part NG. Start anyway?</translation>
         <message>
             <source>%1（不在工位相机里）</source>
             <translation>%1 (not one of the station cameras)</translation>
+        </message>
+        <message>
+            <source>%1（加进本工位）</source>
+            <translation>%1 (add to this station)</translation>
         </message>
     </context>
     <context>

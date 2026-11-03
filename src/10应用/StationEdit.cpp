@@ -6,6 +6,7 @@
 #include "Logger.h"              // QZ_LOGI
 #include "RecipeDoc.h"           // vision::RecipeDoc：配方文件
 #include "Station.h"             // vision::isAssemblyStation / assemblyOwnerOf
+#include "StationFrameSource.h"  // 20261103 ZJH vision::frameSourceOf：改相机表只认相机来源的工位
 #include "StationRename.h"       // 20261024 ZJH P2-a5：改名的盘上那一层
 #include "AtomicFile.h"          // 20261024 ZJH P2-a5：存盘失败时写回流程 / 配方文件
 #include <QDir>                  // 20261024 ZJH P2-a5：流程文件路径
@@ -37,9 +38,11 @@ bool lineGateOk(const StationEditHooks& hooks, QString* pErr, bool bRename = fal
 }
 
 // 20261024 ZJH 评审 A-4：任一装配工位动作进行中拒（整份重装会中止在跑的动作、最多卡 3 秒；同 createAssembly 的口径）。pAsm 空 = 没在跑（不查）
-bool asmIdle(const AssemblyAssembler* pAsm, QString* pErr) {
+bool asmIdle(const AssemblyAssembler* pAsm, QString* pErr, bool bCameras = false) {
     const QString strBusy = pAsm ? pAsm->busyStation() : QString();   // 20261024 ZJH 在忙的装配工位
     if (strBusy.isEmpty()) return true;                                // 20261024 ZJH 没有：放行
+    // 20261103 ZJH 改工位相机那条（评审 Minor）：说「改工位的相机」，不借增删工位那一句
+    if (bCameras) return fail(pErr, QCoreApplication::translate("StationEdit", "装配工位「%1」动作进行中：跑完再改工位的相机（改了要整份重装，会把在跑的动作中止）").arg(strBusy));
     // 20261031 ZJH 有工位在忙：点名拒
     return fail(pErr, QCoreApplication::translate("StationEdit", "装配工位「%1」动作进行中：跑完再增删工位（增删要整份重装，会把在跑的动作中止）").arg(strBusy));
 }
@@ -101,6 +104,115 @@ bool addStationRow(vision::Solution* pSol, const ui::NewStationRow& row, const A
         for (const QString& strCam : lstNewCams) pSol->cameras.remove(strCam);  // 20261031 ZJH 只退这次新记的
     }
     return bOk;   // 20261024 ZJH 交回
+}
+
+// 20261103 ZJH 改一个检测工位的相机表（加 / 移除相机、顺带改一个图像源读哪台）：过闸、查工位、补模拟相机、换表、重装
+bool setStationCamerasOnLine(vision::Solution* pSol, const StationCameraEdit& edit, const AssemblyAssembler* pAsm, const StationEditHooks& hooks, QString* pErr) {
+    if (pErr) pErr->clear();                       // 20261103 ZJH 成功时 *pErr 只装告警
+    QString strGate;                               // 20261103 ZJH 产线闸不放行的原因
+    if (hooks.fnLineGate && !hooks.fnLineGate(&strGate)) {   // 20261103 ZJH ① 产线闸（没给 = 不拦）：拒、方案不动（说法是「改工位的相机」，不借增删工位那一句）
+        return fail(pErr, QCoreApplication::translate("StationEdit", "现在不能改工位的相机：%1（接管产线后再改）").arg(strGate));
+    }
+    if (!asmIdle(pAsm, pErr, true)) return false;  // 20261103 ZJH ① 装配工位动作进行中：拒（整份重装会中止它）
+    const vision::StationDef* pDef = pSol->station(edit.strStation);   // 20261103 ZJH 要改的工位
+    if (!pDef) return fail(pErr, QCoreApplication::translate("StationEdit", "没有工位「%1」").arg(edit.strStation));   // 20261103 ZJH 不在：拒
+    // 20261103 ZJH ② 只改本机、相机来源的检测工位：对位工位的相机按拍照位置分（拍照位置表里改），从机的流程由主机推来，读文件的不开相机
+    if (vision::isAssemblyStation(*pDef) || !vision::assemblyOwnerOf(*pDef).isEmpty()) {
+        return fail(pErr, QCoreApplication::translate("StationEdit", "「%1」是对位工位的一部分：相机在拍照位置表里逐行改").arg(edit.strStation));   // 20261103 ZJH 对位：说去哪改
+    }
+    if (pDef->strExecutor != QStringLiteral("local")) {   // 20261103 ZJH 从机工位
+        return fail(pErr, QCoreApplication::translate("StationEdit", "「%1」在从机上跑：相机在主机的方案里改").arg(edit.strStation));   // 20261103 ZJH 说去哪改
+    }
+    if (vision::frameSourceOf(*pDef).kind != vision::FrameSourceKind::Camera) {   // 20261103 ZJH 读图片文件 / 文件夹
+        return fail(pErr, QCoreApplication::translate("StationEdit", "「%1」的图像源读的是图片文件：先把图像来源改成相机").arg(edit.strStation));   // 20261103 ZJH 说先改来源
+    }
+    if (!pDef->vecCaptureSteps.isEmpty()) {   // 20261103 ZJH 多帧采集（一台拍 N 步）：只拍第一台，加了也不拍
+        return fail(pErr, QCoreApplication::translate("StationEdit", "「%1」是多帧采集工位，只用第一台相机（采集序列在顶栏「设备」里改）").arg(edit.strStation));
+    }
+    const QStringList lstCams = ui::cleanCameraNames(edit.lstCameras);   // 20261103 ZJH 改后的相机（去空白、去重）
+    if (lstCams.isEmpty()) return fail(pErr, QCoreApplication::translate("NewSolution", "工位至少要一台相机"));   // 20261103 ZJH 一台都不剩：拒（同新建工位那一句）
+    const vision::FlowNode* pSrcNode = edit.strSourceNode.isEmpty() ? nullptr : pDef->flow.node(edit.strSourceNode);   // 20261103 ZJH 顺带改的图像源
+    if (!edit.strSourceNode.isEmpty() && (!pSrcNode || pSrcNode->strType != QStringLiteral("ImageSource"))) {   // 20261103 ZJH 不在 / 不是图像源：拒
+        return fail(pErr, QCoreApplication::translate("StationEdit", "「%1」里没有图像源「%2」").arg(edit.strStation, edit.strSourceNode));
+    }
+    const QString strSrcCam = edit.strSourceCamera.trimmed();   // 20261103 ZJH 它改读的相机（空 = 第一台）
+    if (!strSrcCam.isEmpty() && !lstCams.contains(strSrcCam)) {   // 20261103 ZJH 改读的相机不在改后的表里：拒（运行时找不到帧）
+        return fail(pErr, QCoreApplication::translate("StationEdit", "相机「%1」不在工位「%2」的相机里").arg(strSrcCam, edit.strStation));
+    }
+    // 20261103 ZJH ③ 去掉的相机还有图像源在读（顺带改的那一个按改后的算）：拒、点名——不替用户悄悄改读别的。
+    // 只看这次被去掉的相机（评审 Minor：读着一个本来就不在表里的名字的图像源不挡别的改动）；读文件的图像源不读相机，不算。
+    // 参数空 = 读第一台：改后的第一台总在表里，不用查（主帧那台被移走时，原来读第二台的空参数图像源改读新的第一台——那是移除主帧的本义）
+    QStringList lstRemoved;   // 20261103 ZJH 这次被去掉的相机
+    for (const QString& strOld : ui::cleanCameraNames(pDef->lstCameras)) {
+        if (!lstCams.contains(strOld)) lstRemoved << strOld;   // 20261103 ZJH 改后没有了
+    }
+    // 20261103 ZJH 这组参数的图像源读不读相机（同 frameSourceOf：只有 file / folder 不读）
+    const auto fnReadsCamera = [](const abi::ParamSet& params) {
+        const QString strSrc = params.value(QStringLiteral("source")).toString();   // 20261103 ZJH 来源（缺键 = 相机）
+        return strSrc != QStringLiteral("file") && strSrc != QStringLiteral("folder");
+    };
+    for (const vision::FlowNode& n : pDef->flow.nodes) {   // 20261103 ZJH 逐个图像源
+        if (n.strType != QStringLiteral("ImageSource") || !fnReadsCamera(n.params)) continue;   // 20261103 ZJH 只看读相机的图像源
+        const QString strReads = (n.strName == edit.strSourceNode) ? strSrcCam : n.params.value(QStringLiteral("camera")).toString().trimmed();   // 20261103 ZJH 它改后读哪台
+        if (!strReads.isEmpty() && lstRemoved.contains(strReads)) {   // 20261103 ZJH 读的那台要被去掉
+            return fail(pErr, QCoreApplication::translate("StationEdit", "图像源「%1」在读相机「%2」：先把它改读别的相机，或者删掉这个图像源，再移除这台相机").arg(n.strName, strReads));
+        }
+    }
+    // 20261103 ZJH 评审 Important：相机表在流程层（各配方共用），图像源读哪台在配方层——同一流程别的配方里读着被去掉那台的图像源，
+    // 切过去就找不到帧。逐份读（读不了的跳过，同删工位清参数键的口径），点名配方与图像源
+    if (!lstRemoved.isEmpty()) {
+        const QFileInfo fiCurrent(edit.sib.strCurrentRecipePath);   // 20261103 ZJH 当前那份（在内存里，上面已查过）
+        for (const QString& strPath : edit.sib.lstRecipePaths) {    // 20261103 ZJH 逐份
+            if (!edit.sib.strCurrentRecipePath.isEmpty() && QFileInfo(strPath) == fiCurrent) continue;   // 20261103 ZJH 当前那份：跳过
+            vision::RecipeDoc doc;   // 20261103 ZJH 这一份
+            QString strLoadErr;      // 20261103 ZJH 读不了的原因（不报）
+            if (!doc.load(strPath, &strLoadErr) || doc.strFlow != edit.sib.strFlow) continue;   // 20261103 ZJH 读不了 / 别的流程：跳过
+            for (const vision::FlowNode& n : pDef->flow.nodes) {   // 20261103 ZJH 这个工位的图像源
+                if (n.strType != QStringLiteral("ImageSource")) continue;   // 20261103 ZJH 只看图像源
+                const auto it = doc.mapParams.constFind(edit.strStation + QLatin1Char('/') + n.strName);   // 20261103 ZJH 它在那份配方里的参数
+                if (it == doc.mapParams.constEnd() || !fnReadsCamera(*it)) continue;   // 20261103 ZJH 那份没写 / 读文件
+                const QString strReads = it->value(QStringLiteral("camera")).toString().trimmed();   // 20261103 ZJH 那份里读哪台
+                if (!strReads.isEmpty() && lstRemoved.contains(strReads)) {   // 20261103 ZJH 读着被去掉那台：拒、点名
+                    return fail(pErr, QCoreApplication::translate("StationEdit", "配方「%1」里的图像源「%2」在读相机「%3」：切到那份配方把它改读别的相机，再移除这台相机")
+                                          .arg(QFileInfo(strPath).completeBaseName(), n.strName, strReads));
+                }
+            }
+        }
+    }
+    // 20261103 ZJH ④ 评审 Critical：绑定预检——在副本上做完这一步（只改副本的字段，不经 setStationCameras：副本上试算不记审计），
+    // 只拦新带进来的绑定问题（同一台相机被触发模式 / 边沿 / 延时不同的工位共用、被多帧采集工位占着……）：不拦的话重装失败、产线进出错态
+    {
+        vision::Solution copy = *pSol;   // 20261103 ZJH 副本
+        for (const QString& strCam : lstCams) {   // 20261103 ZJH 没有的记成模拟相机
+            if (!copy.cameras.contains(strCam)) copy.cameras.insert(strCam, QJsonObject{{QStringLiteral("brand"), QStringLiteral("Sim")}});
+        }
+        if (vision::StationDef* pCopyDef = copy.station(edit.strStation)) pCopyDef->lstCameras = lstCams;   // 20261103 ZJH 换表
+        const QStringList lstBefore = pSol->bindingProblems();   // 20261103 ZJH 改前就有的
+        for (const QString& strProblem : copy.bindingProblems()) {
+            if (!lstBefore.contains(strProblem)) return fail(pErr, QCoreApplication::translate("StationEdit", "相机不能这样接：%1").arg(strProblem));   // 20261103 ZJH 新带进来的：拒
+        }
+    }
+    QStringList lstNewCams;   // 20261103 ZJH 这次才记进方案的相机（拒了要退掉）
+    for (const QString& strCam : lstCams) {   // 20261103 ZJH ⑤ 方案里没有的：记成模拟相机（同加工位；在顶栏「设备」里接真相机）
+        if (pSol->cameras.contains(strCam)) continue;   // 20261103 ZJH 已有：不动
+        pSol->cameras.insert(strCam, QJsonObject{{QStringLiteral("brand"), QStringLiteral("Sim")}});   // 20261103 ZJH 品牌 Sim
+        lstNewCams << strCam;   // 20261103 ZJH 记下，拒了好退
+    }
+    QString strErr;   // 20261103 ZJH 方案拒的原因
+    if (!pSol->setStationCameras(edit.strStation, lstCams, &strErr)) {   // 20261103 ZJH ⑥ 换相机表（名字空 / 重复拒）
+        for (const QString& strCam : lstNewCams) pSol->cameras.remove(strCam);   // 20261103 ZJH 退掉刚记的
+        return fail(pErr, strErr);   // 20261103 ZJH 原样交回原因
+    }
+    if (pSrcNode) {   // 20261103 ZJH ⑦ 顺带改的图像源：直接写节点参数（随下面的整份重装生效；同 makeInspectionStation 写 camera 的口径）
+        vision::StationDef* pMut = pSol->station(edit.strStation);   // 20261103 ZJH 可写的那份
+        if (vision::FlowNode* pNode = pMut ? pMut->flow.node(edit.strSourceNode) : nullptr) {   // 20261103 ZJH 找到节点
+            pNode->params.set(QStringLiteral("camera"), strSrcCam);   // 20261103 ZJH 读这一台（空串 = 第一台，同规格缺省）
+            pSol->markDirty();                                        // 20261103 ZJH 评审 Minor：相机表没变时 setStationCameras 不置脏，这里自己置
+        }
+    }
+    QZ_LOGI("StationEdit", QStringLiteral("工位 %1 相机改成 %2").arg(edit.strStation, lstCams.join(QStringLiteral("、"))));   // i18n: skip（日志）
+    reassembleAndFinish(hooks, QStringList(), pErr);   // 20261103 ZJH ⑧ 重装 → 收尾
+    return true;   // 20261103 ZJH 已改
 }
 
 // 20261031 ZJH 从产线删一个工位：装配工位连它的位置与记录工位一起删，再清配方键、重装

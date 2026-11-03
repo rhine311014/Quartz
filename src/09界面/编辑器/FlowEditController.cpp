@@ -21,6 +21,8 @@
 #include <QDesktopServices>     // 20261027 ZJH A3-a3b：打开样本文件夹
 #include <QUrl>
 #include "StationFrameSource.h"  // 20261026 ZJH P2-c3：stationTriggerCameras（页上列哪几台相机）
+#include "NewSolution.h"         // 20261103 ZJH cleanCameraNames / nextFreeName：改工位相机表、新相机起名
+#include "Station.h"             // 20261103 ZJH isAssemblyStation / assemblyOwnerOf：对位工位的相机不在图像源页改
 #include "ScopedAuditActor.h"   // 20260927 ZJH ③ P3：系统复位「试跑真发」时审计记在「系统」名下
 #include "Audit.h"              // 20260927 ZJH ③ P3：开关的开 / 关留痕；派工时抄操作人
 #include <QElapsedTimer>        // 20260927 ZJH ③ P3：退出前等在途真发做完
@@ -557,6 +559,9 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     pSourceL->addWidget(m_pSourceCams, 1);                   // 20261026 ZJH 没挂图集时相机区占满（自己靠上排）
     connect(m_pSourceCams, &SourceCameraPanel::featureEdited, this, &FlowEditController::onSourceFeatureEdited);       // 20261026 ZJH 改了相机参数
     connect(m_pSourceCams, &SourceCameraPanel::sourceCameraChosen, this, &FlowEditController::onSourceCameraChosen);   // 20261026 ZJH 给图像源选了相机
+    connect(m_pSourceCams, &SourceCameraPanel::sourceNewCameraRequested, this, &FlowEditController::onSourceNewCamera);   // 20261103 ZJH 图像源接新相机
+    connect(m_pSourceCams, &SourceCameraPanel::addCameraRequested, this, &FlowEditController::onAddSourceCamera);         // 20261103 ZJH 加一台相机
+    connect(m_pSourceCams, &SourceCameraPanel::removeCameraRequested, this, &FlowEditController::onRemoveSourceCamera);   // 20261103 ZJH 移除一台相机
     connect(m_pSourceCams, &SourceCameraPanel::calibRequested, this, [this](const QString& strStation) {   // 20261026 ZJH 「去标定…」
         if (m_srcHooks.fnOpenCalib) m_srcHooks.fnOpenCalib(strStation);   // 20261026 ZJH 组合根走运行画面标定入口（调机态 + 标定权限两道闸）
     });
@@ -2586,6 +2591,14 @@ QString FlowEditController::insertTool(const QString& strType, const QString& st
     QPointF pt(40.0, 40.0);   // 20261011 ZJH 画布坐标（画布在检测工位上藏着，只给它用）：放锚点下方
     // 20261031 ZJH 有锚点就放在它下方
     if (const vision::FlowNode* pA = m_model.flow().node(plan.strAnchor)) pt = QPointF(pA->dPosX, pA->dPosY + 120.0);
+    // 20261103 ZJH 自成一支的图像源（流程不空）：摆在最右边一列的顶上（画布在检测工位上藏着，只为别和第一个图像源叠在一起）
+    else if (strType == QLatin1String("ImageSource") && !m_model.flow().nodes.isEmpty()) {
+        double dMaxX = 0.0;   // 20261103 ZJH 现有节点最靠右的横坐标
+        for (const vision::FlowNode& n : m_model.flow().nodes) dMaxX = std::max(dMaxX, n.dPosX);   // 20261103 ZJH 逐个比
+        pt = QPointF(dMaxX + 240.0, 40.0);   // 20261103 ZJH 再往右一列
+    }
+    // 20261103 ZJH 图像源自动配相机（用户 11-03 单工位 4 相机）：工位里还没有图像源在读的那台；都在读了交回空（插完再给工位加一台新相机）
+    const QString strFreeCam = strType == QLatin1String("ImageSource") ? unusedSourceCamera() : QString();
     QUndoStack* pStack = m_model.undoStack();  // 20261031 ZJH 草稿的撤销栈
     pStack->beginMacro(tr("插入工具「%1」").arg(strDisplay));  // 20261031 ZJH 开一个宏：建节点、连线、接管后继合成一步
     const QString strName = m_pCanvas->addNodeAt(strType, strDisplay, pt, false);   // 20261011 ZJH 建节点（Q2b 评审 I1：先不选中——选中会同步，把还没连上的半截写进方案）
@@ -2599,6 +2612,14 @@ QString FlowEditController::insertTool(const QString& strType, const QString& st
     int nTaken = 0;     // 20261029 ZJH 接管了几条后继
     int nRebound = 0;   // 20261029 ZJH 改了几个后继的输入图
     if (bOk && !bBranch && !plan.strAnchor.isEmpty()) nTaken = m_pCanvas->takeOverSuccessors(plan.strAnchor, strName, &nRebound);   // 20261029 ZJH 接进链里（并列分支不接管）
+    // 20261103 ZJH 评审 Minor：空着的正是第一台就不写（参数空 = 第一台；写成显式名的话，设备页换掉第一台时它读不到帧）
+    const vision::StationDef* pDefIns = m_solution.station(m_strStation);   // 20261103 ZJH 当前工位
+    const bool bFirstCam = pDefIns && !strFreeCam.isEmpty() && cleanCameraNames(pDefIns->lstCameras).value(0) == strFreeCam;   // 20261103 ZJH 空着的是第一台
+    if (bOk && !strFreeCam.isEmpty() && !bFirstCam) {   // 20261103 ZJH 新图像源读空着的那台：写进草稿（新节点还没进方案，参数随结构同步带进去；同一个宏）
+        abi::ParamSet psCam;                                       // 20261103 ZJH 只写一个键
+        psCam.set(QStringLiteral("camera"), strFreeCam);           // 20261103 ZJH 读这一台
+        m_model.pushCommand(new SetParamsCommand(m_model, strName, psCam));   // 20261103 ZJH 进草稿撤销栈（宏里）
+    }
     pStack->endMacro();              // 20261031 ZJH 收口：宏里的几步合成撤销栈的一步
     // 20261031 ZJH 没插进去：整宏撤回
     if (!bOk) {
@@ -2614,7 +2635,10 @@ QString FlowEditController::insertTool(const QString& strType, const QString& st
     m_pCanvas->selectNode(strName);  // 20261011 ZJH 连好再选中（属性面板、工作区跟上）
     const QString strImg = plan.bTakesImage ? m_model.imageInputOf(strName) : QString();   // 20261011 ZJH 自动连上的图
     QString strHint;   // 20261011 ZJH 顶栏一句（5.3 节第 4 条：每次自动绑定说一句）
-    if (plan.strAnchor.isEmpty()) strHint = tr("已加「%1」（流程原来是空的）").arg(strName);            // 20261031 ZJH 原来是空流程：只说加了
+    if (plan.strAnchor.isEmpty() && strType == QLatin1String("ImageSource") && m_model.flow().nodes.size() > 1) {   // 20261103 ZJH 自成一支的图像源
+        strHint = strFreeCam.isEmpty() ? tr("已加「%1」：自成一支（新的一张图），后面的工具接在它下面").arg(strName)
+                                       : tr("已加「%1」：自成一支，读 %2（工位里空着的那台）；后面的工具接在它下面").arg(strName, strFreeCam);   // 20261103 ZJH 说读哪台
+    } else if (plan.strAnchor.isEmpty()) strHint = tr("已加「%1」（流程原来是空的）").arg(strName);   // 20261031 ZJH 原来是空流程：只说加了
     // 20261031 ZJH 没自动连图：说接在谁后面
     else if (strImg.isEmpty()) strHint = tr("已插入「%1」：接在「%2」后面，基准沿它走").arg(strName, plan.strAnchor);
     else strHint = tr("已插入「%1」：接在「%2」后面，基准沿它走；输入图 ← %3").arg(strName, plan.strAnchor, strImg);  // 20261031 ZJH 自动连了图：也说读哪张图
@@ -2630,7 +2654,51 @@ QString FlowEditController::insertTool(const QString& strType, const QString& st
     }
     if (nRebound > 0) strHint += tr("，%1 个后继改读它的输出图").arg(nRebound);   // 20261029 ZJH 改了参数要说出来
     m_pToolBar->setHint(strHint, false);  // 20261031 ZJH 顶栏说插在哪
+    // 20261103 ZJH 图像源、工位相机都有图像源在读了：给工位加一台新相机、它读新的（结构，另一步撤销：先撤相机、再撤图像源）。
+    // 不能改相机表（生产态、没权限、读文件的工位、对位工位、多帧采集）时不加：它读第一台，页上「读哪台」能再改
+    if (strType == QLatin1String("ImageSource") && strFreeCam.isEmpty() && stationCamerasNoEditWhy().isEmpty() && sourceReadsCamera(strName)) {
+        const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261103 ZJH 当前工位
+        const QString strCam = freshCameraName();                            // 20261103 ZJH 新相机名
+        QString strCamWhy;   // 20261103 ZJH 接新相机没成的原因
+        if (pDef && editStationCameras(cleanCameraNames(pDef->lstCameras) << strCam, strName, strCam, tr("「%1」接新相机 %2").arg(strName, strCam), &strCamWhy)) {
+            m_pToolBar->setHint(tr("已加「%1」：自成一支，接新相机 %2（先记成模拟相机，在顶栏「设备」里接真相机；撤销一步先拿掉相机）").arg(strName, strCam), false);   // 20261103 ZJH 顶栏说清
+        } else if (pDef) {   // 20261103 ZJH 评审 Important：没接成（产线闸、产线忙、绑定冲突…）——顶栏说清，用户不在图像源页
+            m_pToolBar->setHint(tr("已加「%1」，但没能给它接新相机：%2——它先读第一台，到图像源页「读哪台」里改").arg(strName, strCamWhy), true);
+        }
+    }
     return strName;   // 20261011 ZJH 新节点名
+}
+
+// 20261103 ZJH 当前工位里还没有图像源在读的那台相机（按工位相机表的顺序；参数空的图像源算读第一台）。
+// 只认本机、相机来源、不是对位、没配多帧采集的工位；没有空着的交回空串
+QString FlowEditController::unusedSourceCamera() const {
+    const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261103 ZJH 当前工位
+    if (!pDef || vision::isAssemblyStation(*pDef) || !vision::assemblyOwnerOf(*pDef).isEmpty()) return QString();   // 20261103 ZJH 没开 / 对位
+    if (pDef->strExecutor != QLatin1String("local") || !pDef->vecCaptureSteps.isEmpty()) return QString();          // 20261103 ZJH 从机 / 多帧采集
+    if (vision::frameSourceOf(*pDef).kind != vision::FrameSourceKind::Camera) return QString();                     // 20261103 ZJH 读文件
+    const QStringList lstCams = cleanCameraNames(pDef->lstCameras);   // 20261103 ZJH 工位相机表
+    if (lstCams.isEmpty()) return QString();                          // 20261103 ZJH 没相机
+    QSet<QString> setUsed;   // 20261103 ZJH 有图像源在读的
+    for (const vision::FlowNode& n : m_model.effectiveFlow().nodes) {   // 20261103 ZJH 草稿拓扑 + 方案参数
+        if (n.strType != QLatin1String("ImageSource")) continue;        // 20261103 ZJH 只看图像源
+        const QString strSrc = n.params.value(QStringLiteral("source")).toString();   // 20261103 ZJH 来源（缺键 = 相机）
+        if (strSrc == QLatin1String("file") || strSrc == QLatin1String("folder")) continue;   // 20261103 ZJH 读文件的不占相机
+        const QString strCam = n.params.value(QStringLiteral("camera")).toString().trimmed();   // 20261103 ZJH 读哪台
+        setUsed.insert(strCam.isEmpty() ? lstCams.first() : strCam);   // 20261103 ZJH 空 = 第一台
+    }
+    for (const QString& strCam : lstCams) {   // 20261103 ZJH 按相机表顺序找空着的
+        if (!setUsed.contains(strCam)) return strCam;   // 20261103 ZJH 第一台空着的
+    }
+    return QString();   // 20261103 ZJH 都在读
+}
+
+// 20261103 ZJH 这个图像源读不读相机（来源不是 file / folder；节点不在 = 假）
+bool FlowEditController::sourceReadsCamera(const QString& strNode) const {
+    const vision::Flow flowEff = m_model.effectiveFlow();   // 20261103 ZJH 有效值（按值拿住：直接对返回值取 node() 的指针在语句末就悬空）
+    const vision::FlowNode* pNode = flowEff.node(strNode);   // 20261103 ZJH 这个图像源
+    if (!pNode || pNode->strType != QLatin1String("ImageSource")) return false;   // 20261103 ZJH 不在 / 不是图像源
+    const QString strSrc = pNode->params.value(QStringLiteral("source")).toString();   // 20261103 ZJH 来源（缺键 = 相机）
+    return strSrc != QLatin1String("file") && strSrc != QLatin1String("folder");       // 20261103 ZJH 同 frameSourceOf
 }
 
 // 20261031 ZJH 把工具的一个参数连到上游的某个字段：必要时先加边，过引用闸，一个宏一步撤销
@@ -4000,8 +4068,9 @@ void FlowEditController::refreshSourcePage() {
     }
     lst << QString();  // 20261031 ZJH 空一行，下面是去哪改
     // 20261026 ZJH P2-c3：曝光、增益就在下面改了——说明只指向还得去设备窗口改的那几样
-    lst << (pDef->trigger == vision::TriggerMode::HwSync ? tr("硬触发同步在装配向导「相机同步」里改；换相机、触发与超时在顶栏「设备」里改；曝光、增益在下面改（改了就生效）")
-                                                         : tr("换相机、触发与超时在顶栏「设备」里改；曝光、增益在下面改（改了就生效）"));
+    // 20261103 ZJH 加 / 移除相机、图像源读哪台也在下面改了（用户 11-03 单工位 4 相机）——设备窗口只剩触发、超时与接真相机
+    lst << (pDef->trigger == vision::TriggerMode::HwSync ? tr("硬触发同步在装配向导「相机同步」里改；触发、超时与接真相机在顶栏「设备」里改；曝光、增益、加 / 移除相机在下面改（改了就生效）")
+                                                         : tr("触发、超时与接真相机在顶栏「设备」里改；曝光、增益、加 / 移除相机在下面改（改了就生效）"));
     m_pSourcePage->setText(lst.join(QLatin1Char('\n')));            // 20261031 ZJH 逐行拼成说明文字
     if (!m_pSourceCams) return;   // 20261026 ZJH 没建相机区（不会）
     SourceCameraPanel::Model model;   // 20261026 ZJH 相机区这一份
@@ -4022,6 +4091,18 @@ void FlowEditController::refreshSourcePage() {
     model.bEditCamera = bSetup && PermGuard::instance().can(Capability::EditDevice);           // 20261026 ZJH 改相机要「设备设置」
     model.bEditSource = bSetup && PermGuard::instance().can(Capability::EditParams);           // 20261026 ZJH 评审 I6：改图像源读哪台是改参数
     model.bCanCalib = bSetup && PermGuard::instance().can(Capability::Calibrate);              // 20261026 ZJH 评审 I5：去标定要「标定」
+    model.strNoCamerasWhy = stationCamerasNoEditWhy();                                          // 20261103 ZJH 能不能改相机表（不能的原因）
+    model.bEditCameras = model.strNoCamerasWhy.isEmpty();                                       // 20261103 ZJH 能改
+    for (const QString& strCam : m_solution.cameras.keys()) {                                   // 20261103 ZJH 方案相机段里这个工位还没用的
+        if (!pDef->lstCameras.contains(strCam)) model.lstOtherCameras << strCam;               // 20261103 ZJH 「读哪台」里列成「加进本工位」
+    }
+    for (const vision::StationDef& st : m_solution.stations) {   // 20261103 ZJH 评审：别的工位用着的相机（下拉里标出来）
+        if (st.strName == pDef->strName) continue;               // 20261103 ZJH 本工位不算
+        for (const QString& strCam : st.lstCameras) {
+            QString& strUsers = model.mapCameraUsers[strCam];    // 20261103 ZJH 这台的使用者
+            strUsers = strUsers.isEmpty() ? st.strName : tr("%1、%2").arg(strUsers, st.strName);   // 20261103 ZJH 顿号连起来
+        }
+    }
     m_pSourceCams->setModel(model, m_solution, m_srcHooks);   // 20261026 ZJH 摆（现读相机）
     m_strSourceSig = sourcePageSignature();                   // 20261026 ZJH 记下这一份
     refreshToolFlowCameras();   // 20261026 ZJH P2-c2 评审 I3：相机表 / 图像源变了（签名同含这几样）——工具流程框上的「读哪台」也跟上
@@ -4047,6 +4128,8 @@ QString FlowEditController::sourcePageSignature() const {
                 << (n.paramLocked(QStringLiteral("camera")) ? QStringLiteral("L") : QString());
         }
         lst << QString::number(m_srcHooks.fnMmPerPixel ? m_srcHooks.fnMmPerPixel(m_strStation) : 0.0, 'g', 12) << pDef->strCalibration;   // 20261026 ZJH 像素当量
+        lst << m_solution.cameras.keys().join(QLatin1Char('|')) << stationCamerasNoEditWhy();   // 20261103 ZJH 方案相机段（「加进本工位」那几项）与能不能改相机表（含改流程权限）
+        for (const vision::StationDef& st : m_solution.stations) lst << st.lstCameras.join(QLatin1Char('|'));   // 20261103 ZJH 各工位用着的相机（下拉里「也在用」那一句）
     }
     const bool bSetup = AppMode::instance().mode() == AppMode::Mode::Setup;   // 20261026 ZJH 能不能改
     // 20261031 ZJH 记下调机态与设备设置、改参数、标定三种权限
@@ -4121,6 +4204,13 @@ void FlowEditController::onSourceFeatureEdited(const QString& strCamera, const Q
 
 // 20261031 ZJH 图像源页下拉改了图像源读哪台相机：走改参那条路写
 void FlowEditController::onSourceCameraChosen(const QString& strNode, const QString& strCamera) {
+    const vision::StationDef* pDefNow = m_solution.station(m_strStation);   // 20261103 ZJH 当前工位
+    // 20261103 ZJH 选的是方案里别的相机（不在本工位相机表里）：先加进本工位、这个图像源读它（结构，一步撤销）
+    if (pDefNow && !strCamera.isEmpty() && !vision::stationTriggerCameras(*pDefNow).contains(strCamera) && m_solution.cameras.contains(strCamera)) {
+        editStationCameras(cleanCameraNames(pDefNow->lstCameras) << strCamera, strNode, strCamera,
+                           tr("「%1」改读 %2（加进工位「%3」）").arg(strNode, strCamera, m_strStation));   // 20261103 ZJH 步名说清加了哪台
+        return;   // 20261103 ZJH 页面由它重摆
+    }
     QString strWhy;   // 20261026 ZJH 改不了的原因
     // 20261026 ZJH 走改参那一条路（锁定、权限、引用闸、热更新、撤销都在里面）
     if (setParamValue(strNode, QStringLiteral("camera"), strCamera, &strWhy)) {   // 20261026 ZJH 写成了
@@ -4130,6 +4220,80 @@ void FlowEditController::onSourceCameraChosen(const QString& strNode, const QStr
         m_pSourceCams->setStatus(strWhy, true);                     // 20261031 ZJH 页脚红字说原因
     }
     QTimer::singleShot(0, this, [this] { refreshSourcePage(); });   // 20261026 ZJH 下拉按方案里的值重摆（延后：别在下拉自己的信号里重建）
+}
+
+// 20261103 ZJH 当前工位此刻能不能改相机表；能交回空串，不能交回原因（页上按钮悬停、点了页脚说）
+QString FlowEditController::stationCamerasNoEditWhy() const {
+    if (!m_srcHooks.fnSetStationCameras) return tr("本机改不了工位的相机（从机：在主机的方案里改）");   // 20261103 ZJH 从机不给（评审 Minor：别说内部术语）
+    if (AppMode::instance().mode() != AppMode::Mode::Setup) return tr("加 / 移除相机只在调机态");   // 20261103 ZJH 生产态
+    if (!PermGuard::instance().can(Capability::EditFlow)) return tr("加 / 移除相机要「改流程」权限");   // 20261103 ZJH 改相机表 = 改工位结构
+    const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261103 ZJH 当前工位
+    if (!pDef) return tr("没有打开工位");   // 20261103 ZJH 没开
+    // 20261103 ZJH 对位工位：相机按拍照位置分（与组合根 setStationCamerasOnLine 同一套判据，这里先灰着）
+    if (vision::isAssemblyStation(*pDef) || !vision::assemblyOwnerOf(*pDef).isEmpty()) return tr("对位工位的相机在拍照位置表里逐行改");
+    if (pDef->strExecutor != QLatin1String("local")) return tr("从机工位的相机在主机的方案里改");   // 20261103 ZJH 从机
+    if (vision::frameSourceOf(*pDef).kind != vision::FrameSourceKind::Camera) return tr("图像源读的是图片文件：先把图像来源改成相机");   // 20261103 ZJH 读文件
+    if (!pDef->vecCaptureSteps.isEmpty()) return tr("多帧采集工位只用第一台相机（采集序列在顶栏「设备」里改）");   // 20261103 ZJH 一台拍 N 步：加了也不拍
+    return QString();   // 20261103 ZJH 能改
+}
+
+// 20261103 ZJH 新相机的名字：「相机N」，避开方案相机段与各工位用着的全部名字
+QString FlowEditController::freshCameraName() const {
+    QStringList lstTaken = m_solution.cameras.keys();   // 20261103 ZJH 方案相机段
+    for (const vision::StationDef& st : m_solution.stations) lstTaken << st.lstCameras;   // 20261103 ZJH 各工位用着的（没写进相机段的缺省模拟相机）
+    return nextFreeName(tr("相机"), lstTaken);   // 20261103 ZJH 同新建方案框的起名
+}
+
+// 20261103 ZJH 改当前工位的相机表（顺带改一个图像源读哪台）：核能不能改 → 草稿先了断 → 改前快照 → 组合根改表并重装 → 登记一步撤销 → 页脚说
+bool FlowEditController::editStationCameras(const QStringList& lstCameras, const QString& strNode, const QString& strNodeCamera, const QString& strStepText, QString* pWhy) {
+    const auto fnRefuse = [this, pWhy](const QString& strWhy) {   // 20261103 ZJH 没改成：页脚红字、下拉 / 按钮按方案重摆
+        m_pSourceCams->setStatus(strWhy, true);              // 20261103 ZJH 说原因
+        if (pWhy) *pWhy = strWhy;                            // 20261103 ZJH 评审 Important：交给调用方（从工具库插图像源时用户不在图像源页）
+        QTimer::singleShot(0, this, [this] { refreshSourcePage(); });   // 20261103 ZJH 延后重摆（可能正在下拉自己的信号里）
+        return false;                                        // 20261103 ZJH 没改
+    };
+    if (const QString strNo = stationCamerasNoEditWhy(); !strNo.isEmpty()) return fnRefuse(strNo);   // 20261103 ZJH 此刻不能改（页开着时可能注销 / 切了生产态）
+    m_pSourceCams->flushPending();   // 20261103 ZJH 停手中的曝光 / 增益先交（别被下面的重装吞掉）
+    // 20261103 ZJH 草稿先有个了断（改相机表要整份重装、重铺，编辑区按方案重载；同左栏「＋ 加工位」）
+    if (!settleDraftBeforeRecipeSwitch()) return fnRefuse(tr("画布上还有没应用的改动：先应用或丢弃，再改相机"));
+    const QString strStation = m_strStation;   // 20261103 ZJH 改的工位（重铺后编辑器可能重载）
+    // 20261103 ZJH 改前（紧挨着动手取；撤 / 重做途中不登记）
+    const QByteArray baBefore = (m_pUndoSession && !m_pUndoSession->stepping()) ? m_pUndoSession->stepSnapshot() : QByteArray();
+    QString strWhy;   // 20261103 ZJH 拒因 / 告警
+    if (!m_srcHooks.fnSetStationCameras(strStation, lstCameras, strNode, strNodeCamera, &strWhy)) {   // 20261103 ZJH 组合根：过闸 → 改表 → 重装 → 重铺
+        return fnRefuse(strWhy.isEmpty() ? tr("相机表没改成") : strWhy);   // 20261103 ZJH 拒了：方案没动
+    }
+    if (!baBefore.isEmpty()) m_pUndoSession->recordStep(strStepText, baBefore, {}, true);   // 20261103 ZJH 结构快照步（撤销 = 换回去、重装）；认工位：撤之前先切回来
+    m_pSourceCams->setStatus(strWhy.isEmpty() ? strStepText : tr("%1；%2").arg(strStepText, strWhy), !strWhy.isEmpty());   // 20261103 ZJH 做成了（重装没成标红）
+    if (pWhy) *pWhy = strWhy;   // 20261103 ZJH 告警（重装没成）也交出去
+    // 20261103 ZJH 页按新相机表重摆：组合根重铺时已经摆过就不再摆（评审 Minor：每摆一次要现读每台相机，刚重装完相机可能还在重连）
+    QTimer::singleShot(0, this, [this] { if (sourcePageSignature() != m_strSourceSig) refreshSourcePage(); });
+    return true;   // 20261103 ZJH 改了
+}
+
+// 20261103 ZJH 「读哪台」选了「新增一台相机…」：工位加一台新相机、这个图像源读它
+void FlowEditController::onSourceNewCamera(const QString& strNode) {
+    const vision::StationDef* pDef = m_solution.station(m_strStation);   // 20261103 ZJH 当前工位
+    if (!pDef) return;   // 20261103 ZJH 没开（不会：页上有图像源才有这一项）
+    const QString strCam = freshCameraName();   // 20261103 ZJH 新相机名
+    editStationCameras(cleanCameraNames(pDef->lstCameras) << strCam, strNode, strCam, tr("「%1」接新相机 %2").arg(strNode, strCam));   // 20261103 ZJH 一步（相机表按方案里的，去空白去重）
+}
+
+// 20261103 ZJH 「加一台相机」：工位相机表末尾加一台新相机
+void FlowEditController::onAddSourceCamera(const QString& strStation) {
+    const vision::StationDef* pDef = m_solution.station(strStation);   // 20261103 ZJH 页上的工位
+    if (!pDef || strStation != m_strStation) return;   // 20261103 ZJH 页过期（换了工位还没重摆）：不做
+    const QString strCam = freshCameraName();   // 20261103 ZJH 新相机名
+    editStationCameras(cleanCameraNames(pDef->lstCameras) << strCam, QString(), QString(), tr("工位「%1」加相机 %2").arg(strStation, strCam));   // 20261103 ZJH 一步
+}
+
+// 20261103 ZJH 某台相机那一行的「移除」：从工位相机表里拿掉（还有图像源在读时组合根拒、点名）
+void FlowEditController::onRemoveSourceCamera(const QString& strStation, const QString& strCamera) {
+    const vision::StationDef* pDef = m_solution.station(strStation);   // 20261103 ZJH 页上的工位
+    if (!pDef || strStation != m_strStation) return;   // 20261103 ZJH 页过期：不做
+    QStringList lstCams = cleanCameraNames(pDef->lstCameras);   // 20261103 ZJH 此刻的相机表（去空白去重）
+    lstCams.removeAll(strCamera);   // 20261103 ZJH 拿掉这台
+    editStationCameras(lstCams, QString(), QString(), tr("工位「%1」移除相机 %2").arg(strStation, strCamera));   // 20261103 ZJH 一步
 }
 
 // 20261031 ZJH 宿主有没有节点设置窗口：决定工作区露不露「更多设置」

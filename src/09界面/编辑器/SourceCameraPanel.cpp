@@ -5,6 +5,8 @@
 #include "Solution.h"   // 20261026 ZJH 方案（相机参数的方案值）
 #include "Theme.h"      // 20261026 ZJH 评审 I3：页脚出错标红（取 NG 文字色，同设备窗口）
 #include "ThemedStyle.h"   // 20261028 ZJH P3-e 评审（审核 V18）：出错红字登记成跟主题
+#include "IconNames.h"     // 20261103 ZJH 「加一台相机」的加号图标（界面文字里不放字符图标）
+#include "Icons.h"         // 20261103 ZJH themedIcon
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -127,7 +129,37 @@ void SourceCameraPanel::setModel(const Model& model, const vision::Solution& sol
         QDoubleSpinBox* pGain = makeFeatureSpin(strCam, QStringLiteral("Gain"), QStringLiteral("srcGain:"), 1, tr(" dB"), model.bEditCamera, sol, hooks);
         m_pGrid->addWidget(pExp, nRow, 1);    // 20261026 ZJH 曝光
         m_pGrid->addWidget(pGain, nRow, 2);   // 20261026 ZJH 增益
+        if (i > 0) {   // 20261103 ZJH 第二台起每行一个「移除」（主帧那台不在这里移：别的图像源空参数都读它）
+            QStringList lstReaders;   // 20261103 ZJH 在读这台的图像源
+            for (const auto& src : model.vecSources) {   // 20261103 ZJH 逐个图像源
+                if (src.second == strCam) lstReaders << src.first;   // 20261103 ZJH 明写读它的
+            }
+            auto* pRemove = new QPushButton(tr("移除"), m_pRows);         // 20261103 ZJH 移除这台
+            pRemove->setObjectName(QStringLiteral("srcCamRemove:") + strCam);   // 20261103 ZJH 用例按名字找
+            pRemove->setEnabled(model.bEditCameras && lstReaders.isEmpty());   // 20261103 ZJH 能改相机表、且没有图像源在读它
+            if (!model.bEditCameras) pRemove->setToolTip(model.strNoCamerasWhy);   // 20261103 ZJH 不能改：说为什么
+            // 20261103 ZJH 有图像源在读：点名，先改读别的或删掉它
+            else if (!lstReaders.isEmpty()) pRemove->setToolTip(tr("图像源「%1」在读它：先在下面把它改读别的相机，或者删掉那个图像源").arg(lstReaders.join(tr("、"))));
+            else pRemove->setToolTip(tr("把 %1 从这个工位拿掉（一次触发不再拍它；方案里的相机参数留着，顶栏「设备」里还看得见）").arg(strCam));   // 20261103 ZJH 说清拿掉的是什么
+            const QString strSt = model.strStation;   // 20261103 ZJH 按下时的工位
+            connect(pRemove, &QPushButton::clicked, this, [this, strSt, strCam] { emit removeCameraRequested(strSt, strCam); });   // 20261103 ZJH 交编辑器
+            m_pGrid->addWidget(pRemove, nRow, 3);   // 20261103 ZJH 第四列
+        }
         ++nRow;   // 20261026 ZJH 下一台
+    }
+    if (!model.lstCameras.isEmpty()) {   // 20261103 ZJH 相机来源的工位：「加一台相机」（读文件的工位没有相机表）
+        auto* pAdd = new QPushButton(tr("加一台相机"), m_pRows);   // 20261103 ZJH 加相机
+        pAdd->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));   // 20261103 ZJH 加号图标（P3-b：不在文字里放「＋」）
+        pAdd->setObjectName(QStringLiteral("srcCamAdd"));             // 20261103 ZJH 用例按名字找
+        pAdd->setEnabled(model.bEditCameras);                          // 20261103 ZJH 调机态 + 改流程权限 + 本机检测工位
+        // 20261103 ZJH 悬停：能加时说加了是什么样，不能加时说为什么
+        pAdd->setToolTip(model.bEditCameras ? tr("给这个工位再加一台相机（先记成模拟相机，在顶栏「设备」里接真相机）；一次触发每台各拍一张。"
+                                                 "要让工具读它：工具库里再加一个图像源（自动读空着的那台），或在下面「读哪台」里选")
+                                            : model.strNoCamerasWhy);
+        const QString strSt = model.strStation;   // 20261103 ZJH 按下时的工位
+        connect(pAdd, &QPushButton::clicked, this, [this, strSt] { emit addCameraRequested(strSt); });   // 20261103 ZJH 交编辑器
+        m_pGrid->addWidget(pAdd, nRow, 0, 1, 2);   // 20261103 ZJH 占前两列
+        ++nRow;   // 20261103 ZJH 下一行
     }
     // 20261026 ZJH 像素当量：工位一份（工位标定文件的 mm/px），只读 +「去标定…」；评审 N3：配了标定文件却是 0 = 没装载（工位没起来 / 文件坏了）
     QString strPx;   // 20261026 ZJH 像素当量那一句
@@ -146,10 +178,11 @@ void SourceCameraPanel::setModel(const Model& model, const vision::Solution& sol
     connect(pCalib, &QPushButton::clicked, this, [this, strSt] { emit calibRequested(strSt); });   // 20261026 ZJH 交编辑器（组合根再过一遍闸）
     m_pGrid->addWidget(pCalib, nRow, 2);      // 20261031 ZJH 按钮放第三列
     ++nRow;   // 20261026 ZJH 下一行
-    // 20261026 ZJH 每个图像源读哪台（下拉第一项 = 空 = 第一台）：多相机工位都列；评审 I6：单相机工位里配了一个不在工位相机里的名字也列（运行时找不到帧，要看得见）
+    // 20261026 ZJH 每个图像源读哪台（下拉第一项 = 空 = 第一台）。评审 I6：配了一个不在工位相机里的名字也列（运行时找不到帧，要看得见）。
+    // 20261103 ZJH 相机来源的工位一律列（原来单相机工位不列——要接第二台只能回加工位框重填）；读文件的工位（相机表空）照旧只列配错的
     for (const auto& src : model.vecSources) {
         const bool bStray = !src.second.isEmpty() && !model.lstCameras.contains(src.second);   // 20261026 ZJH 配错的名字
-        if (model.lstCameras.size() <= 1 && !bStray) continue;   // 20261026 ZJH 单相机且没配错：不列
+        if (model.lstCameras.isEmpty() && !bStray) continue;   // 20261103 ZJH 没有相机表且没配错：不列
         // 20261031 ZJH 第一列：「某图像源 读」
         m_pGrid->addWidget(new QLabel(tr("%1 读").arg(src.first), m_pRows), nRow, 0);
         auto* pCombo = new QComboBox(m_pRows);   // 20261026 ZJH 读哪台
@@ -158,11 +191,23 @@ void SourceCameraPanel::setModel(const Model& model, const vision::Solution& sol
         for (const QString& strCam : model.lstCameras) pCombo->addItem(strCam, strCam);   // 20261026 ZJH 工位相机
         const int nAt = src.second.isEmpty() ? 0 : pCombo->findData(src.second);   // 20261026 ZJH 此刻选的
         if (nAt < 0) pCombo->addItem(tr("%1（不在工位相机里）").arg(src.second), src.second);   // 20261026 ZJH 配错的名字照样列出来（看得见）
-        pCombo->setCurrentIndex(nAt < 0 ? pCombo->count() - 1 : nAt);   // 20261026 ZJH 摆上（还没接信号：不算用户改）
+        const int nCurrent = nAt < 0 ? pCombo->count() - 1 : nAt;   // 20261103 ZJH 此刻选的那一项（后面还要追加，先记下标）
+        if (model.bEditCameras) {   // 20261103 ZJH 能改相机表：方案里别的相机（加进本工位）与新增一台
+            for (const QString& strCam : model.lstOtherCameras) {   // 20261103 ZJH 方案里这个工位还没用的
+                if (strCam == src.second) continue;   // 20261103 ZJH 已作为「不在工位相机里」列过
+                const QString strUsers = model.mapCameraUsers.value(strCam);   // 20261103 ZJH 别的工位用着没有
+                // 20261103 ZJH 选了 = 工位相机表追加它、这个图像源读它；别的工位用着的标出来（共用要触发方式一致，不一致组合根会拒并说原因）
+                pCombo->addItem(strUsers.isEmpty() ? tr("%1（加进本工位）").arg(strCam) : tr("%1（加进本工位；%2 也在用）").arg(strCam, strUsers), strCam);
+            }
+            pCombo->addItem(themedIcon(QString::fromLatin1(icons::kAdd)), tr("新增一台相机…"), newCameraTag());   // 20261103 ZJH 选了 = 工位加一台新相机、这个图像源读它（加号走图标）
+        }
+        pCombo->setCurrentIndex(nCurrent);   // 20261026 ZJH 摆上（还没接信号：不算用户改）
         pCombo->setEnabled(model.bEditSource && !model.setLockedSources.contains(src.first));   // 20261026 ZJH 评审 I6：改参数权限、没锁
         const QString strNode = src.first;   // 20261026 ZJH 这个图像源
         connect(pCombo, &QComboBox::currentIndexChanged, this, [this, pCombo, strNode](int) {   // 20261026 ZJH 选好了才接（同数值框）
-            emit sourceCameraChosen(strNode, pCombo->currentData().toString());   // 20261026 ZJH 交编辑器改参
+            const QString strData = pCombo->currentData().toString();   // 20261103 ZJH 选的那一项
+            if (strData == newCameraTag()) emit sourceNewCameraRequested(strNode);   // 20261103 ZJH 新增一台：交编辑器（结构）
+            else emit sourceCameraChosen(strNode, strData);   // 20261026 ZJH 交编辑器改参（方案里别的相机：编辑器先加进本工位）
         });
         m_pGrid->addWidget(pCombo, nRow, 1, 1, 2);  // 20261031 ZJH 下拉占后两列
         ++nRow;   // 20261026 ZJH 下一个图像源

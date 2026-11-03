@@ -797,6 +797,16 @@ private:
     void refreshToolFlowCameras();                // 20261026 ZJH P2-c2：工具流程框上「读哪台相机」（多相机工位；相机表 / 图像源变了跟着换）
     void onSourceFeatureEdited(const QString& strCamera, const QString& strKey, const QString& strValue);   // 20261026 ZJH P2-c3：页上改了相机参数
     void onSourceCameraChosen(const QString& strNode, const QString& strCamera);                          // 20261026 ZJH P2-c3：页上给图像源选了相机
+    // 20261103 ZJH 用户 11-03「我无法配置单工位 4 相机」：图像源页改工位相机表（加 / 移除、图像源接新相机），走组合根 fnSetStationCameras、一步结构撤销
+    void onSourceNewCamera(const QString& strNode);                                    // 20261103 ZJH 「读哪台」选了「新增一台相机…」
+    void onAddSourceCamera(const QString& strStation);                                 // 20261103 ZJH 「加一台相机」
+    void onRemoveSourceCamera(const QString& strStation, const QString& strCamera);    // 20261103 ZJH 某台相机的「移除」
+    // 20261103 ZJH 改表的共用一跳（没改成交回假、原因写 *pWhy 并上页脚）
+    bool editStationCameras(const QStringList& lstCameras, const QString& strNode, const QString& strNodeCamera, const QString& strStepText, QString* pWhy = nullptr);
+    QString stationCamerasNoEditWhy() const;   // 20261103 ZJH 当前工位此刻能不能改相机表（能 = 空串）
+    QString freshCameraName() const;           // 20261103 ZJH 新相机名（相机N，避开方案里全部相机名）
+    QString unusedSourceCamera() const;        // 20261103 ZJH 工位里还没有图像源在读的那台（插图像源时自动配；没有 = 空）
+    bool sourceReadsCamera(const QString& strNode) const;   // 20261103 ZJH 这个图像源读不读相机（不是 file / folder）
     NodeResultView*  m_pResult = nullptr;   // 20261031 ZJH 右栏「结果」页
     void             refreshResultView();   // 按预览节点与上一次试跑重填「结果」页
     QTimer*          m_pAutoRunTimer = nullptr;   // 20261031 ZJH 改参自动重跑的停手计时器，300 毫秒单发

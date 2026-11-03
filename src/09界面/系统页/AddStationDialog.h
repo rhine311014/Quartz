@@ -1,7 +1,7 @@
 #pragma once
 // ============================================================================
 // 20261024 ZJH P2-a3 「加工位」小框（第 2 级，从调机态左栏「＋ 加工位」开；原型 v13 stationDialog）。
-// 一行：检测 / 对位、名字；检测填相机（20261026 ZJH P2-c4：多台用顿号隔开、每台一个图像源），对位填拍照位置数（2–16 的偶数）、相机按点自动分空闲的。
+// 一行：检测 / 对位、名字；检测填相机（20261026 ZJH P2-c4：多台用顿号隔开、每台一个图像源；20261103 ZJH 另有台数框，补的自动起名），对位填拍照位置数（2–16 的偶数）、相机按点自动分空闲的。
 // 规则与「新建方案」框的一行同一套（NewSolution.h：nextFreeName / autoAlignCameras / newStationRowProblem）。
 // 「加工位」= 交给开框的人（fnCreate：组合根过产线闸、改方案、重装、重铺），拒了写红字、框不关；回车不等于「加工位」。
 // 原型的「照抄某工位的工具」「触发方式」a3 不做（新检测工位只带图像源、连续采集；触发在图像源里改）
@@ -16,6 +16,7 @@
 #include <functional>
 
 class QComboBox;  // 20261031 ZJH 前置声明：只用指针，免得头文件拖进整套控件头
+class QFormLayout;  // 20261103 ZJH 前置声明：表单（整行显隐）
 class QLabel;     // 20261031 ZJH 前置声明：标签
 class QLineEdit;  // 20261031 ZJH 前置声明：单行输入框
 class QPushButton;  // 20261031 ZJH 前置声明：按钮
@@ -40,6 +41,8 @@ public:
     QComboBox*   kindCombo() const { return m_pKind; }
     QLineEdit*   nameEdit() const { return m_pName; }  // 20261031 ZJH 名字输入框
     QComboBox*   cameraCombo() const { return m_pCamera; }  // 20261031 ZJH 检测工位的相机下拉框
+    QSpinBox*    cameraCountSpin() const { return m_pCamCount; }      // 20261103 ZJH 检测工位的相机台数
+    QLabel*      inspectionCamerasLabel() const { return m_pInspectCams; }   // 20261103 ZJH 检测工位多台时列出的全部相机
     QSpinBox*    positionsSpin() const { return m_pPositions; }  // 20261031 ZJH 对位工位的拍照位置数
     QLabel*      alignCamerasLabel() const { return m_pAlignCams; }  // 20261031 ZJH 对位工位按点分到的相机那行字
     QLabel*      errorLabel() const { return m_pError; }             // 20261031 ZJH 拒绝原因的红字标签
@@ -50,6 +53,8 @@ private:
     void onKindChanged();   // 20261024 ZJH 切检测 / 对位：格子显隐、没改过的缺省名跟着换
     void syncAlign();       // 20261024 ZJH 对位：按点重分相机
     QStringList alignCameras() const;   // 20261024 ZJH 对位：按点分到的相机
+    void syncInspect();     // 20261103 ZJH 检测：按台数重列相机
+    QStringList inspectionCameras() const;   // 20261103 ZJH 检测：相机格按台数补齐后的全部相机
     void onCreate();        // 20261024 ZJH 「加工位」
 
     QStringList m_lstKnownCameras;   // 20261024 ZJH 方案里的相机名
@@ -62,6 +67,10 @@ private:
     QLineEdit*   m_pName = nullptr;        // 20261024 ZJH 名字
     QLabel*      m_pCameraLabel = nullptr;  // 20261024 ZJH 「相机」标签（对位时藏）
     QComboBox*   m_pCamera = nullptr;      // 20261024 ZJH 检测：相机
+    QSpinBox*    m_pCamCount = nullptr;    // 20261103 ZJH 检测：相机台数
+    QWidget*     m_pCameraBox = nullptr;   // 20261103 ZJH 检测：相机格 + 台数那一块（对位时藏）
+    QLabel*      m_pInspectCams = nullptr; // 20261103 ZJH 检测：多台时列出的全部相机
+    QFormLayout* m_pForm = nullptr;        // 20261103 ZJH 表单（整行显隐）
     QLabel*      m_pPosLabel = nullptr;    // 20261024 ZJH 「拍照位置」标签（检测时藏）
     QSpinBox*    m_pPositions = nullptr;   // 20261024 ZJH 对位：拍照位置数
     QLabel*      m_pAlignCams = nullptr;   // 20261024 ZJH 对位：按点分到的相机

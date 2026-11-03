@@ -249,4 +249,12 @@ QStringList autoAlignCameras(int nPoints, const QStringList& lstKnown, const QSt
     return lstOut;   // 20261024 ZJH 交回（nPoints ≤ 0 时为空）
 }
 
+// 20261103 ZJH 检测行按台数凑相机：格里填的打头，不够的按对位分相机那一套补
+QStringList inspectionCamerasOf(const QString& strText, int nCount, const QStringList& lstKnown, const QStringList& lstTaken, const QString& strPrefix) {
+    QStringList lstOut = splitCameraNames(strText, lstKnown);              // 20261103 ZJH 格里填的（切开、去空白、去重）
+    const int nMore = nCount - static_cast<int>(lstOut.size());            // 20261103 ZJH 还差几台（格里的多于台数时为负：不补）
+    if (nMore > 0) lstOut << autoAlignCameras(nMore, lstKnown, lstTaken + lstOut, strPrefix);   // 20261103 ZJH 补齐：避开别的行占的与格里已有的
+    return lstOut;   // 20261103 ZJH 交回（第一台是主帧）
+}
+
 }  // namespace quartz::ui

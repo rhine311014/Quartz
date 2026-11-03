@@ -29,6 +29,10 @@ struct SourceCameraHooks {
     std::function<double(const QString& strStation)> fnMmPerPixel;
     // 20261026 ZJH 撤 / 重做换回了相机参数之后叫（编辑器借它刷新页面、喊设备窗口跟上；组合根不用给）
     std::function<void(const QString& strCamera)> fnAfterPut;
+    // 20261103 ZJH 用户 11-03「我无法配置单工位 4 相机」：改工位相机表（加 / 移除相机），顺带把一个图像源改读某台（strNode 空 = 不改；strNodeCamera 空 = 第一台）。
+    // 组合根走 app::setStationCamerasOnLine（产线闸 → 方案里没有的记成模拟相机 → 换表 → 整份重装 → 重铺）；撤销步由编辑器在调用前后取快照登记。
+    // 交回真 = 已改（*pWhy 非空时是告警）；假 = 没改、*pWhy 写原因。没给 = 页上的加 / 移除灰着
+    std::function<bool(const QString& strStation, const QStringList& lstCameras, const QString& strNode, const QString& strNodeCamera, QString* pWhy)> fnSetStationCameras;
 };
 
 // 20261026 ZJH 改一个即时相机参数（曝光 / 增益）。顺序同设备窗口：相机先收、再写方案（相机不收就不改方案，免得两边对不上）；

@@ -1,11 +1,14 @@
 // 20261026 ZJH P2-c3 工具流程面板「图像源」页的相机区（设计 docs/superpowers/specs/2026-10-26-quartz-p2c-multicam-design.md「c3」）：
 // 工位每台相机一行——曝光（µs）、增益（dB）改了就生效（页自己不写，停手 0.3 s / 回车 / 离开时发信号交编辑器走 writeSourceCameraFeature）；
 // 像素当量（工位标定，一份）只读 +「去标定…」；多相机工位里每个图像源「读哪台相机」一个下拉（写节点参数 camera，走编辑器改参那条路）。
+// 20261103 ZJH 用户 11-03「我无法配置单工位 4 相机」：相机行下面「加一台相机」、第二台起每行「移除」；「读哪台」每个相机来源的图像源都列
+// （单相机工位也列：要从这里接第二台），下拉里还有方案里别的相机（加进本工位）与「新增一台相机…」——改工位相机表交编辑器走组合根（结构、重装、一步撤销）。
 // 照 MERLIC 图像源配置页：相机参数就在流程旁边改，不必再去顶栏「设备」翻
 #pragma once
 
 #include "SourceCameraEdit.h"   // 20261026 ZJH SourceCameraHooks（读相机此刻的值与范围）
 
+#include <QHash>
 #include <QPair>
 #include <QSet>
 #include <QString>
@@ -41,7 +44,14 @@ public:
         bool bEditCamera = false;                        // 20261026 ZJH 能改相机参数（调机态 + 设备设置权限）
         bool bEditSource = false;                        // 20261026 ZJH 能改图像源读哪台（调机态 + 改参数权限）
         bool bCanCalib = false;                          // 20261026 ZJH 能去标定（调机态 + 标定权限）
+        // 20261103 ZJH 用户 11-03「我无法配置单工位 4 相机」：工位建好以后也能加 / 移除相机、图像源能改读方案里别的相机或新增一台
+        QStringList lstOtherCameras;                     // 20261103 ZJH 方案里有、这个工位还没用的相机（「读哪台」里列成「加进本工位」）
+        QHash<QString, QString> mapCameraUsers;          // 20261103 ZJH 评审：别的工位用着的相机 → 那些工位（顿号连起来；下拉里标出来，触发方式不同时组合根会拒）
+        bool bEditCameras = false;                       // 20261103 ZJH 能改工位相机表（调机态 + 改流程权限 + 本机相机来源的检测工位 + 接了钩子）
+        QString strNoCamerasWhy;                         // 20261103 ZJH 不能改相机表的原因（按钮悬停说）
     };
+    // 20261103 ZJH 「读哪台」下拉里「新增一台相机…」那一项的数据（相机名不会是它：控制字符开头）
+    static QString newCameraTag() { return QStringLiteral("\x01new"); }
     // 20261026 ZJH 换一份模型并重建各行；相机参数按 hooks 现读（读不回的灰着、显示方案值）
     void setModel(const Model& model, const vision::Solution& sol, const SourceCameraHooks& hooks);
     void setStatus(const QString& strText, bool bError);   // 20261026 ZJH 页脚一句（写成了 / 没写成的原因；出错标红）
@@ -53,8 +63,14 @@ public:
 signals:
     // 20261026 ZJH 用户改了一个相机参数（键 = ExposureTime / Gain，值 = 文本）：编辑器去写（相机 → 方案 → 撤销）
     void featureEdited(const QString& strCamera, const QString& strKey, const QString& strValue);
-    // 20261026 ZJH 用户给图像源选了相机（空 = 第一台）：编辑器改节点参数 camera
+    // 20261026 ZJH 用户给图像源选了相机（空 = 第一台）：编辑器改节点参数 camera（20261103 ZJH 选的是方案里别的相机：编辑器先把它加进本工位）
     void sourceCameraChosen(const QString& strNode, const QString& strCamera);
+    // 20261103 ZJH 「读哪台」选了「新增一台相机…」：编辑器给工位加一台新相机、这个图像源改读它（一步撤销）
+    void sourceNewCameraRequested(const QString& strNode);
+    // 20261103 ZJH 「加一台相机」：编辑器给工位加一台新相机
+    void addCameraRequested(const QString& strStation);
+    // 20261103 ZJH 某台相机那一行的「移除」：编辑器把它从工位相机表里拿掉
+    void removeCameraRequested(const QString& strStation, const QString& strCamera);
     // 20261026 ZJH 「去标定…」
     void calibRequested(const QString& strStation);
 

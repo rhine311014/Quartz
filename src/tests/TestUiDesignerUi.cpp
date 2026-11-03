@@ -5608,6 +5608,17 @@ int scenarioNewSolution(const QString& strRoot) {
         // 20261024 ZJH 改回（20261026 ZJH P2-c4：一格填两台：C2 与目录里没有的「新3」——建成两台相机的检测工位、每台一个图像源）
         pDlg->rowCamera(0)->setCurrentText(QStringLiteral("C2、新3"));
         pump(50);
+        // 20261103 ZJH 用户 11-03 单工位多相机：台数 4 → 本行列出全部 4 台（格里两台在前，补的避开对位行没占的目录相机不受限）；改回 1 → 按格里的两台
+        expect(pDlg->rowCameraCount(0) != nullptr && pDlg->rowCameraCount(0)->isVisible(), "inspection row: a camera count spin");
+        pDlg->rowCameraCount(0)->setValue(4);
+        pump(20);
+        expect(pDlg->rowAlignCameras(0)->isVisible() && pDlg->rowAlignCameras(0)->text().contains(QStringLiteral("共 4 台"))
+                   && pDlg->rowAlignCameras(0)->text().contains(QStringLiteral("新3")),
+               "count 4: the row lists four cameras", pDlg->rowAlignCameras(0)->text());
+        pDlg->rowCameraCount(0)->setValue(1);
+        pump(20);
+        expect(pDlg->rowAlignCameras(0)->text().contains(QStringLiteral("共 2 台")), "count 1 with two typed: the two typed ones", pDlg->rowAlignCameras(0)->text());
+        expect(!pDlg->rowCameraCount(1)->isVisible(), "alignment row: no camera count");
     }
     expect(!pDlg->runningLabel()->isVisible(), "line not running: no running note");
     pDlg->setLineRunning(true);
@@ -6182,12 +6193,17 @@ int scenarioStationList(const QString& strRoot) {
     expect(pList->addButton()->isVisible() && pList->removeButton()->isVisible(), "hooks wired: add / remove shown");
     // 20261024 ZJH ① 加检测工位：缺省名避开已有的，改名「S3」，加成 → 进方案、列表 3 行、选到 S3
     auto pstrDefault = std::make_shared<QString>();   // 20261024 ZJH 框里的缺省名
-    onModalLater([pstrDefault](QWidget* pModal) {
+    auto pstrCountNote = std::make_shared<QString>();   // 20261103 ZJH 台数 3 时列出全部相机那一行（藏着记「<hidden>」）
+    auto pbNoteHiddenAt1 = std::make_shared<bool>(false);   // 20261103 ZJH 一台时那一行藏着
+    onModalLater([pstrDefault, pstrCountNote, pbNoteHiddenAt1](QWidget* pModal) {
         auto* pDlg = qobject_cast<AddStationDialog*>(pModal);
         if (!pDlg) return false;
         *pstrDefault = pDlg->nameEdit()->text();
+        *pbNoteHiddenAt1 = pDlg->cameraCountSpin()->value() == 1 && pDlg->inspectionCamerasLabel()->isHidden();   // 20261103 ZJH 缺省一台：不列
         pDlg->nameEdit()->setText(QStringLiteral("S3"));
         pDlg->cameraCombo()->setCurrentText(QStringLiteral("CamS3a、CamS3b"));   // 20261026 ZJH P2-c4：一格两台
+        pDlg->cameraCountSpin()->setValue(3);   // 20261103 ZJH 用户 11-03 单工位多相机：台数 3（补一台）
+        *pstrCountNote = pDlg->inspectionCamerasLabel()->isVisible() ? pDlg->inspectionCamerasLabel()->text() : QStringLiteral("<hidden>");
         pDlg->createButton()->click();
         return true;
     }, "add inspection: the dialog showed up");
@@ -6195,8 +6211,12 @@ int scenarioStationList(const QString& strRoot) {
     pump(300);
     expect(*pstrDefault == QStringLiteral("工位1"), "the default name dodges existing stations", *pstrDefault);
     expect(pSol->station(QStringLiteral("S3")) != nullptr, "S3 is in the solution");
-    expect(pSol->station(QStringLiteral("S3")) && pSol->station(QStringLiteral("S3"))->lstCameras == (QStringList{QStringLiteral("CamS3a"), QStringLiteral("CamS3b")}),
-           "S3 has both typed cameras");   // 20261026 ZJH P2-c4
+    // 20261026 ZJH P2-c4：格里写的两台在前；20261103 ZJH 台数 3：再补一台（目录里空着的或新名字）
+    const QStringList lstS3Cams = pSol->station(QStringLiteral("S3")) ? pSol->station(QStringLiteral("S3"))->lstCameras : QStringList();
+    expect(lstS3Cams.size() == 3 && lstS3Cams.mid(0, 2) == (QStringList{QStringLiteral("CamS3a"), QStringLiteral("CamS3b")}), "S3 has both typed cameras plus one by count",
+           lstS3Cams.join(QLatin1Char(',')));
+    expect(*pbNoteHiddenAt1, "one camera: the all-cameras line is hidden");
+    expect(pstrCountNote->contains(QStringLiteral("共 3 台")) && pstrCountNote->contains(QStringLiteral("CamS3b")), "count 3: the line lists all three", *pstrCountNote);
     expect(pList->listWidget()->count() == 3 && pList->currentStation() == QStringLiteral("S3"), "three rows, S3 selected", pList->currentStation());
     expect(pWin->currentStation() == QStringLiteral("S3"), "the editor follows to S3", pWin->currentStation());
     // 20261024 ZJH ② 加对位工位：2 个拍照位置 → 装配工位进方案、行说明写「对位 · 2 个位置」、位置工位不进列表

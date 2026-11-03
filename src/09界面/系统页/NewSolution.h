@@ -70,4 +70,8 @@ QString nextFreeName(const QString& strPrefix, const QStringList& lstTaken);
 // 不够再按 strPrefix + N 起新名字（避开 lstKnown 与 lstTaken；新名字落成模拟相机）。建好后在拍照位置表里逐行改
 QStringList autoAlignCameras(int nPoints, const QStringList& lstKnown, const QStringList& lstTaken, const QString& strPrefix);
 
+// 20261103 ZJH 用户 11-03「我无法配置单工位 4 相机」：检测行的相机 = 相机格里填的（可填多台，切法同 splitCameraNames）按台数 nCount 补齐——
+// 补的先挑目录里空着的（不在 lstTaken、不与格里重名），不够再起 strPrefix + N 的新名字（同 autoAlignCameras）。格里填的比台数多时按格里的
+QStringList inspectionCamerasOf(const QString& strText, int nCount, const QStringList& lstKnown, const QStringList& lstTaken, const QString& strPrefix);
+
 }  // namespace quartz::ui

@@ -58,6 +58,7 @@ public:
     QComboBox*   rowKind(int nRow) const;        // 20261024 ZJH 第 nRow 行（0 起）的类型下拉（0 检测 / 1 对位）
     QLineEdit*   rowName(int nRow) const;        // 20261024 ZJH 名字
     QComboBox*   rowCamera(int nRow) const;      // 20261024 ZJH 检测行的相机（可输入新名字）
+    QSpinBox*    rowCameraCount(int nRow) const; // 20261103 ZJH 检测行的相机台数
     QSpinBox*    rowPositions(int nRow) const;   // 20261024 ZJH 对位行的拍照位置数
     QLabel*      rowAlignCameras(int nRow) const;   // 20261024 ZJH 对位行「相机按点分：……」那一句
     QPushButton* rowRemove(int nRow) const;      // 20261024 ZJH 去掉这一行
@@ -79,6 +80,7 @@ private:
         QComboBox*   pKind = nullptr;        // 20261024 ZJH 检测 / 对位
         QLineEdit*   pName = nullptr;        // 20261024 ZJH 工位名
         QComboBox*   pCamera = nullptr;      // 20261024 ZJH 检测：相机
+        QSpinBox*    pCamCount = nullptr;    // 20261103 ZJH 检测：相机台数
         QSpinBox*    pPositions = nullptr;   // 20261024 ZJH 对位：拍照位置数
         QLabel*      pAlignCams = nullptr;   // 20261024 ZJH 对位：按点分到的相机
         QPushButton* pRemove = nullptr;      // 20261024 ZJH 去掉
@@ -91,6 +93,7 @@ private:
     void syncRows();                         // 20261024 ZJH 各行按类型显隐、对位行重分相机、「去掉」只剩一行时禁用、Tab 顺序
     QStringList rowNames(const QWidget* pExcept) const;   // 20261024 ZJH 别的行的名字（缺省名避开）
     QStringList inspectionCameras() const;                // 20261024 ZJH 检测行占的相机（对位行避开）
+    QStringList inspectionCamerasOfRow(int nRow) const;   // 20261103 ZJH 第 nRow 个检测行的全部相机（格里填的按台数补齐；补的避开各行明写的与前面行补的）
     QStringList alignCamerasOf(int nRow) const;           // 20261024 ZJH 第 nRow 个对位行按点分到的相机（避开检测行与前面的对位行）
     void onCreate();                         // 20261024 ZJH 「新建」：搭 + 落盘，成了关框、不成写红字
     void syncSource();                       // 20261102 ZJH P4-2：按来源显隐路径与「选…」、路径写进标签

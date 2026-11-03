@@ -2134,7 +2134,31 @@ int main(int argc, char* argv[]) {
     // deviceWin 在 window 之后建、先析构：析构时自己从主窗口面板区摘掉
     window.setDevicePage(&deviceWin, [&deviceWin] { deviceWin.enterPage(); }, [&deviceWin] { deviceWin.leavePage(); });
     QObject::connect(&window, &quartz::ui::RunWindow::deviceRequested, &deviceWin, [&deviceWin] { deviceWin.open(); });  // 20261031 ZJH 顶栏「设备」：打开设备页
+    // 20261024 ZJH P2-a3（20261103 ZJH 挪到这里：图像源页改工位相机表也用它）：调机态左栏「＋ 加工位 / 删除工位」的组合根那一跳（StationEdit：产线闸 → 改方案 → 清同流程其它配方的参数键 → 重装 → 重铺）。
+    // 从机不给（流程由主机推来，本机改了下次推送就被盖掉）——在用的地方按 bIsSlave 拦
+    const auto fnStationEditHooks = [&lineRt, &window](const QString& strHint, const QString& strKeep) {
+        quartz::app::StationEditHooks h;   // 20261024 ZJH 三样
+        // 20261024 ZJH 产线闸：受 PLC 控制且没接管拒（同 LineRuntime::reassemble 记欠装的口径，只是提前到改方案之前）；
+        // 评审 A-4：产线忙（优雅停止在等、换型、重装）也拒——那时重装直接失败、不记欠装，方案与运行对不上没人补（单次运行、停机会记欠装 / 复位时装，放行）
+        h.fnLineGate = [&lineRt](QString* pWhy) {
+            if (!lineRt.uiMayControl(pWhy)) return false;   // 20261024 ZJH 受控没接管
+            if (lineRt.busy()) {                            // 20261024 ZJH 忙
+                if (pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "产线忙：%1").arg(lineRt.busyWhat());  // 20261031 ZJH 说明产线在忙什么
+                return false;  // 20261031 ZJH 不放行
+            }
+            return true;   // 20261024 ZJH 放行
+        };
+        h.fnReassemble = [&lineRt](QString* pErrRb) {   // 20261024 ZJH 经产线运行时全量重装（保持原运行态，同改拍照位置表）
+            // 20261031 ZJH 按「重装」来源、拍照位置表的策略全量重装
+            return lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
+                                     quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::AsmTable, false), true, pErrRb);
+        };
+        h.fnAfter = [&window, strHint, strKeep] { window.reloadStations(strHint, strKeep); };   // 20261024 ZJH 重铺，选到该选的工位
+        return h;  // 20261031 ZJH 返回三样钩子
+    };
     // 20261026 ZJH P2-c3：工具流程面板「图像源」页就地改曝光 / 增益——与设备窗口同一份读写（现读相机值、在线下发、对位基线跟着换）
+    // 20261103 ZJH 同一流程的配方文件（评审 Important：移除相机时要看别的配方里有没有图像源在读它）——方案库在后面才建，这里先留个口子，建好后填上
+    std::function<quartz::app::SiblingRecipes()> fnSiblingRecipes;
     {
         quartz::ui::SourceCameraHooks srcHooks;            // 20261026 ZJH 页上的钩子
         srcHooks.fnFeatureInfo = devHooks.fnFeatureInfo;   // 20261026 ZJH 读相机此刻的值与范围
@@ -2144,6 +2168,21 @@ int main(int argc, char* argv[]) {
             quartz::vision::StationRunner* pRunner = assembler.runner(strSt);   // 20261026 ZJH 此刻的运行器（重装后是新的，现取）
             const quartz::abi::ICalibView* pCalib = pRunner ? pRunner->calibration() : nullptr;   // 20261026 ZJH 它载入的标定（构造后只读）
             return (pCalib && pCalib->hasScale()) ? pCalib->mmPerPixel() : 0.0;   // 20261026 ZJH 没装起来 / 没标定 = 0
+        };
+        // 20261103 ZJH 用户 11-03「我无法配置单工位 4 相机」：图像源页加 / 移除相机、图像源接新相机——同增删工位那一跳（产线闸 → 改方案 → 重装 → 重铺，留在这个工位）。
+        // 从机不给（流程由主机推来，本机改了下次推送就被盖掉；页上的加 / 移除灰着）
+        if (!bIsSlave) srcHooks.fnSetStationCameras = [&solution, &fnSiblingRecipes, &deviceWin, fnStationEditHooks](const QString& strSt, const QStringList& lstCams, const QString& strNode,
+                                                                                           const QString& strNodeCam, QString* pWhy) {
+            quartz::app::StationCameraEdit edit;   // 20261103 ZJH 这一次改什么
+            edit.strStation = strSt;               // 20261103 ZJH 工位
+            edit.lstCameras = lstCams;             // 20261103 ZJH 改后的相机表
+            edit.strSourceNode = strNode;          // 20261103 ZJH 顺带改的图像源（空 = 不改）
+            edit.strSourceCamera = strNodeCam;     // 20261103 ZJH 它读的相机
+            if (fnSiblingRecipes) edit.sib = fnSiblingRecipes();   // 20261103 ZJH 同一流程的配方（方案库建好后才有）
+            const bool bOk = quartz::app::setStationCamerasOnLine(&solution, edit, s_pAsmAsm,
+                                                                  fnStationEditHooks(QCoreApplication::translate("quartz::app::main", "改了工位「%1」的相机").arg(strSt), strSt), pWhy);
+            if (bOk) deviceWin.refreshAfterUndo(true);   // 20261103 ZJH 评审 Minor：设备窗口开着就按方案重读（撤销那头本来就调它，做的这头补上）
+            return bOk;   // 20261103 ZJH 交回
         };
         editor.setSourceCameraHooks(srcHooks);   // 20261026 ZJH 交编辑器（它再加一个撤销后刷新）
     }
@@ -3112,28 +3151,6 @@ int main(int argc, char* argv[]) {
             }
             return false;   // 20261102 ZJH 一台真的都没有：缺省图片文件夹
         });
-        // 20261024 ZJH P2-a3：调机态左栏「＋ 加工位 / 删除工位」的组合根那一跳（StationEdit：产线闸 → 改方案 → 清同流程其它配方的参数键 → 重装 → 重铺）。
-        // 从机不给（流程由主机推来，本机改了下次推送就被盖掉）
-        const auto fnStationEditHooks = [&lineRt, &window](const QString& strHint, const QString& strKeep) {
-            quartz::app::StationEditHooks h;   // 20261024 ZJH 三样
-            // 20261024 ZJH 产线闸：受 PLC 控制且没接管拒（同 LineRuntime::reassemble 记欠装的口径，只是提前到改方案之前）；
-            // 评审 A-4：产线忙（优雅停止在等、换型、重装）也拒——那时重装直接失败、不记欠装，方案与运行对不上没人补（单次运行、停机会记欠装 / 复位时装，放行）
-            h.fnLineGate = [&lineRt](QString* pWhy) {
-                if (!lineRt.uiMayControl(pWhy)) return false;   // 20261024 ZJH 受控没接管
-                if (lineRt.busy()) {                            // 20261024 ZJH 忙
-                    if (pWhy) *pWhy = QCoreApplication::translate("quartz::app::main", "产线忙：%1").arg(lineRt.busyWhat());  // 20261031 ZJH 说明产线在忙什么
-                    return false;  // 20261031 ZJH 不放行
-                }
-                return true;   // 20261024 ZJH 放行
-            };
-            h.fnReassemble = [&lineRt](QString* pErrRb) {   // 20261024 ZJH 经产线运行时全量重装（保持原运行态，同改拍照位置表）
-                // 20261031 ZJH 按「重装」来源、拍照位置表的策略全量重装
-                return lineRt.reassemble(quartz::vision::LineCaller{quartz::vision::LineSource::Reassemble, QString()},
-                                         quartz::app::reassemblePolicyFor(quartz::app::ReassemblePath::AsmTable, false), true, pErrRb);
-            };
-            h.fnAfter = [&window, strHint, strKeep] { window.reloadStations(strHint, strKeep); };   // 20261024 ZJH 重铺，选到该选的工位
-            return h;  // 20261031 ZJH 返回三样钩子
-        };
         quartz::ui::RunWindow::StationEditUiHooks stationHooks;   // 20261024 ZJH 交给窗口的两样
         // 20261031 ZJH 加工位：交给增删工位逻辑，重铺时的提示写明新工位名并选到它
         stationHooks.fnAdd = [&solution, fnStationEditHooks](const quartz::ui::NewStationRow& row, QString* pErr) {
@@ -3143,14 +3160,19 @@ int main(int argc, char* argv[]) {
                                               fnStationEditHooks(QCoreApplication::translate("quartz::app::main", "加了工位「%1」").arg(strName), strName), pErr);
         };
         // 20261031 ZJH 删工位：同一流程的其它配方一起清掉这个工位的参数键
-        stationHooks.fnRemove = [&solution, &recipeMgr, fnStationEditHooks](const QString& strStation, QString* pErr) {
-            // 20261024 ZJH 同一流程的其它配方（当前那份不碰：存盘时按新工位表写）。评审 A-1：从方案库挑（按内容认配方，不只认 .recipe.json 后缀）
+        // 20261024 ZJH 同一流程的其它配方（当前那份不碰：存盘时按新工位表写）。评审 A-1：从方案库挑（按内容认配方，不只认 .recipe.json 后缀）
+        // 20261103 ZJH 抽成一个函数：删工位清参数键、图像源页移除相机查别的配方都用它
+        fnSiblingRecipes = [&solution, &recipeMgr]() {
             quartz::app::SiblingRecipes sib;
             sib.strFlow = quartz::vision::flowNameOf(solution);   // 20261024 ZJH 当前流程
             sib.strCurrentRecipePath = recipeMgr.currentPath();   // 20261024 ZJH 当前那份
             for (const quartz::vision::RecipeInfo& info : recipeMgr.recipes()) {   // 20261024 ZJH 方案库（上一次扫描）
                 if (info.strFlow == sib.strFlow) sib.lstRecipePaths << info.strPath;   // 20261024 ZJH 挂在同一流程上的
             }
+            return sib;   // 20261103 ZJH 交回
+        };
+        stationHooks.fnRemove = [&solution, &fnSiblingRecipes, fnStationEditHooks](const QString& strStation, QString* pErr) {
+            const quartz::app::SiblingRecipes sib = fnSiblingRecipes();   // 20261103 ZJH 同一流程的其它配方
             // 20261031 ZJH 在线删工位：过产线闸、改方案、清同流程其它配方的参数键、重装、重铺
             return quartz::app::removeStationFromLine(&solution, strStation, s_pAsmAsm, sib,
                                                       fnStationEditHooks(QCoreApplication::translate("quartz::app::main", "删了工位「%1」").arg(strStation), QString()), pErr);

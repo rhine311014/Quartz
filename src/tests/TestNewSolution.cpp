@@ -162,6 +162,22 @@ TEST_CASE("P2-a2 dialog defaults: nextFreeName skips taken names; alignment came
     CHECK(autoAlignCameras(2, {QStringLiteral("相机1")}, {}, QStringLiteral("相机")) == QStringList{QStringLiteral("相机1"), QStringLiteral("相机2")});
 }
 
+// 20261103 ZJH 用户 11-03「我无法配置单工位 4 相机」：检测行按台数补相机
+TEST_CASE("11-03 inspection cameras by count: the typed camera leads, free catalog cameras fill up, then new names; typing more than the count keeps them all; taken names are skipped") {
+    const QStringList lstKnown = {QStringLiteral("C1"), QStringLiteral("C2"), QStringLiteral("C3")};   // 20261103 ZJH 相机目录
+    CHECK(inspectionCamerasOf(QStringLiteral("C2"), 1, lstKnown, {}, QStringLiteral("相机")) == QStringList{QStringLiteral("C2")});   // 20261103 ZJH 一台 = 格里那台
+    // 20261103 ZJH 四台：C2 打头，补目录里空着的 C1、C3（C2 不重复），不够起「相机1」
+    CHECK(inspectionCamerasOf(QStringLiteral("C2"), 4, lstKnown, {}, QStringLiteral("相机"))
+          == (QStringList{QStringLiteral("C2"), QStringLiteral("C1"), QStringLiteral("C3"), QStringLiteral("相机1")}));
+    // 20261103 ZJH 别的行占了 C1、相机1：跳过
+    CHECK(inspectionCamerasOf(QStringLiteral("C2"), 4, lstKnown, {QStringLiteral("C1"), QStringLiteral("相机1")}, QStringLiteral("相机"))
+          == (QStringList{QStringLiteral("C2"), QStringLiteral("C3"), QStringLiteral("相机2"), QStringLiteral("相机3")}));
+    // 20261103 ZJH 格里用顿号写了三台、台数 2：按格里的三台
+    CHECK(inspectionCamerasOf(QStringLiteral("A、B、C"), 2, lstKnown, {}, QStringLiteral("相机")) == (QStringList{QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C")}));
+    // 20261103 ZJH 格是空的、两台：全补
+    CHECK(inspectionCamerasOf(QString(), 2, {}, {}, QStringLiteral("相机")) == (QStringList{QStringLiteral("相机1"), QStringLiteral("相机2")}));
+}
+
 TEST_CASE("P2-a2 buildNewSolution: inspection row + alignment row; used cameras copied from the catalog, unknown ones simulated, unused not copied; clean solution") {
     Solution sol;
     QString strErr;

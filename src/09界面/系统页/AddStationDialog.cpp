@@ -23,6 +23,7 @@ AddStationDialog::AddStationDialog(const QJsonObject& oCameraCatalog, const QStr
     const ThemeTokens& t = Theme::instance().tokens();     // 20261024 ZJH 红字、次要色
     auto* pOuter = new QVBoxLayout(this);                  // 20261024 ZJH 自上而下：表单 → 说明 → 红字 → 按钮
     auto* pForm = new QFormLayout();                       // 20261024 ZJH 表单
+    m_pForm = pForm;                                       // 20261103 ZJH 记下（多台那一行整行显隐）
     m_pKind = new QComboBox(this);                         // 20261024 ZJH 类型
     m_pKind->addItems({tr("检测工位"), tr("对位工位")});    // 20261024 ZJH 0 检测 / 1 对位
     // 20261028 ZJH P3-h（设计 §8，审核 V13）：两种工位各生成什么的说明收进字段名「类型」后面的 ⓘ（原来是表单下面一段常驻小字，原字原样）
@@ -44,8 +45,24 @@ AddStationDialog::AddStationDialog(const QJsonObject& oCameraCatalog, const QStr
     }
     if (strCam.isEmpty()) strCam = nextFreeName(tr("相机"), m_lstTakenCameras + m_lstKnownCameras);   // 20261024 ZJH 都占了：新名字
     m_pCamera->setCurrentText(strCam);                  // 20261031 ZJH 摆上缺省相机
-    m_pCamera->setToolTip(tr("这个检测工位用的相机；多台相机用顿号、逗号或分号隔开（例：相机1、相机2，一次触发每台各拍一张）；方案里没有的名字先记成模拟相机"));   // 20261026 ZJH P2-c4
-    pForm->addRow(m_pCameraLabel, m_pCamera);           // 20261031 ZJH 相机一行
+    m_pCamera->setToolTip(tr("这个检测工位的第一台相机（主帧）；方案里没有的名字先记成模拟相机。要几台在右边「台数」里选"));   // 20261103 ZJH 多台改由台数选（顿号隔开照样认）
+    // 20261103 ZJH 用户 11-03「我无法配置单工位 4 相机」：台数原来只能在相机格里用顿号隔开写（只在悬停说明里提了一句）——加一个台数框，补的相机自动起名
+    m_pCamCount = new QSpinBox(this);                   // 20261103 ZJH 台数
+    m_pCamCount->setRange(1, 8);                        // 20261103 ZJH 1–8 台（一次触发每台各拍一张；再多凑组就慢了）
+    m_pCamCount->setValue(1);                           // 20261103 ZJH 缺省一台
+    m_pCamCount->setSuffix(tr(" 台"));                  // 20261103 ZJH 数字后面带单位
+    m_pCamCount->setToolTip(tr("这个工位用几台相机：一次触发每台各拍一张，每台一个图像源；补的相机先挑方案里空着的，不够起新名字（先记成模拟相机，在顶栏「设备」里接真相机）"));  // 20261103 ZJH 悬停说清补的相机从哪来
+    auto* pCamBox = new QWidget(this);                  // 20261103 ZJH 相机格 + 台数并排
+    auto* pCamLay = new QHBoxLayout(pCamBox);           // 20261103 ZJH 横排
+    pCamLay->setContentsMargins(0, 0, 0, 0);            // 20261103 ZJH 贴边（与别的行对齐）
+    pCamLay->addWidget(m_pCamera, 1);                   // 20261103 ZJH 相机格占余下的宽
+    pCamLay->addWidget(m_pCamCount);                    // 20261103 ZJH 台数靠右
+    m_pCameraBox = pCamBox;                             // 20261103 ZJH 记下（对位时整块藏）
+    pForm->addRow(m_pCameraLabel, pCamBox);             // 20261031 ZJH 相机一行
+    m_pInspectCams = new QLabel(this);                  // 20261103 ZJH 多台时列出全部相机
+    m_pInspectCams->setTextFormat(Qt::PlainText);       // 20261103 ZJH 相机名可能带任意字符，按纯文本显示
+    m_pInspectCams->setWordWrap(true);                  // 20261103 ZJH 相机多时折行显示
+    pForm->addRow(QString(), m_pInspectCams);           // 20261103 ZJH 不带字段名，挂在相机下面
     m_pPosLabel = new QLabel(tr("拍照位置"), this);         // 20261024 ZJH 对位：拍照位置数
     m_pPositions = new QSpinBox(this);                  // 20261031 ZJH 拍照位置数调整框（对位工位才露）
     m_pPositions->setRange(1, 16);   // 20261027 ZJH P2-g4：1 = 上料定位（一行目标+对象）                         // 20261024 ZJH 2–16（奇数能键入，「加工位」时红字拒）
@@ -86,7 +103,21 @@ AddStationDialog::AddStationDialog(const QJsonObject& oCameraCatalog, const QStr
     pOuter->addLayout(pButtons);  // 20261031 ZJH 按钮行放到最下面
     connect(m_pKind, &QComboBox::currentIndexChanged, this, [this] { onKindChanged(); });   // 20261024 ZJH 换类型
     connect(m_pPositions, &QSpinBox::valueChanged, this, [this] { syncAlign(); });          // 20261024 ZJH 位置数变了：重分相机
+    connect(m_pCamCount, &QSpinBox::valueChanged, this, [this] { syncInspect(); });         // 20261103 ZJH 台数变了：重列相机
+    connect(m_pCamera, &QComboBox::currentTextChanged, this, [this] { syncInspect(); });    // 20261103 ZJH 第一台换了：补的那几台跟着避开
     onKindChanged();   // 20261024 ZJH 起始：检测（藏对位那几格）
+}
+
+// 20261103 ZJH 检测工位的全部相机：相机格（可填多台）按台数补齐
+QStringList AddStationDialog::inspectionCameras() const {
+    return inspectionCamerasOf(m_pCamera->currentText(), m_pCamCount->value(), m_lstKnownCameras, m_lstTakenCameras, tr("相机"));   // 20261103 ZJH 同新建方案框
+}
+
+// 20261103 ZJH 多台时把全部相机列成一行（一台不列：相机格里看得见）
+void AddStationDialog::syncInspect() {
+    const QStringList lst = inspectionCameras();   // 20261103 ZJH 此刻会建的相机
+    m_pInspectCams->setText(tr("共 %1 台：%2（每台一个图像源；建好后在图像源页里改读哪台、加 / 移除相机）").arg(lst.size()).arg(lst.join(tr("、"))));   // 20261103 ZJH 分隔符也译
+    if (m_pForm) m_pForm->setRowVisible(m_pInspectCams, m_pKind->currentIndex() == 0 && lst.size() > 1);   // 20261103 ZJH 检测且多台才露（整行藏：不留空行）
 }
 
 // 20261031 ZJH 切检测或对位：没改过的缺省名换成新类型的，相机格与拍照位置格互换显隐
@@ -97,11 +128,12 @@ void AddStationDialog::onKindChanged() {
         m_pName->setText(m_strAutoName);   // 20261031 ZJH 写进名字框，并记作新的缺省名
     }
     m_pCameraLabel->setVisible(!bAlign);   // 20261024 ZJH 检测：相机
-    m_pCamera->setVisible(!bAlign);        // 20261031 ZJH 检测才露相机下拉框
+    m_pCameraBox->setVisible(!bAlign);     // 20261103 ZJH 检测才露相机下拉框与台数
     m_pPosLabel->setVisible(bAlign);       // 20261024 ZJH 对位：拍照位置与分到的相机
     m_pPositions->setVisible(bAlign);      // 20261031 ZJH 对位才露拍照位置数
     m_pAlignCams->setVisible(bAlign);      // 20261031 ZJH 对位才露按点分到的相机
-    syncAlign();  // 20261031 ZJH 刷新按点分到的相机那行字
+    syncAlign();    // 20261031 ZJH 刷新按点分到的相机那行字
+    syncInspect();  // 20261103 ZJH 刷新检测的全部相机那行字（对位时藏起）
 }
 
 // 20261031 ZJH 对位工位按点分到的相机：每个点一台，先挑方案里空着的
@@ -121,7 +153,7 @@ void AddStationDialog::onCreate() {
     row.bAlign = m_pKind->currentIndex() == 1;          // 20261024 ZJH 对位？
     row.strName = m_pName->text();                      // 20261024 ZJH 名字（方案去空白、查重名）
     row.nPositions = m_pPositions->value();             // 20261024 ZJH 拍照位置数（检测行不看）
-    row.lstCameras = row.bAlign ? alignCameras() : splitCameraNames(m_pCamera->currentText(), m_lstKnownCameras);   // 20261024 ZJH 相机（20261026 ZJH P2-c4：一格可填多台；目录名不切）
+    row.lstCameras = row.bAlign ? alignCameras() : inspectionCameras();   // 20261024 ZJH 相机（20261026 ZJH P2-c4：一格可填多台；目录名不切；20261103 ZJH 按台数补齐）
     QString strErr;                                     // 20261024 ZJH 拒绝原因 / 告警
     if (!m_fnCreate || !m_fnCreate(row, &strErr)) {     // 20261024 ZJH 拒了（没给落盘的也算拒）：写红字、框不关
         m_pError->setText(strErr.isEmpty() ? tr("加不了这个工位") : strErr);  // 20261031 ZJH 没给原因时给一句通用的

@@ -920,7 +920,7 @@ TEST_CASE("P3-h resident explanation labels are budgeted") {
         {QStringLiteral("登录/SetupGateDialog.cpp"), {2, "开头一句（点名这次要过什么，带参数）、拒绝原因行（接管说明已收进 ⓘ）"}},
         {QStringLiteral("登录/UserManagerPanel.cpp"), {1, "结果 / 提醒行（十几处 setText）；「只有管理员能看」那句改成一行次要字色"}},
         {QStringLiteral("精度体检/PrecisionCheckPage.cpp"), {1, "wrapLabel 帮手：右栏逐项的层 / 测法 / 原因 / 结果（随选中项重建的数据）"}},
-        {QStringLiteral("系统页/AddStationDialog.cpp"), {2, "对位按点分到的相机（随拍照位置数变）、拒绝原因红字（说明已收进「类型」后的 ⓘ）"}},
+        {QStringLiteral("系统页/AddStationDialog.cpp"), {3, "对位按点分到的相机（随拍照位置数变）、检测多台时列出的全部相机（随台数变，20261103 ZJH 单工位多相机）、拒绝原因红字（说明已收进「类型」后的 ⓘ）"}},
         {QStringLiteral("系统页/FirstRunGuide.cpp"), {1, "向导正文（每页换，是向导的内容本身）"}},
         {QStringLiteral("系统页/NewRecipeDialog.cpp"), {1, "makeText 帮手：配方号格里的值、组合根给的 PLC 换型说法、拒绝原因（方案层说明已收进「起点」后的 ⓘ）"}},
         {QStringLiteral("系统页/NewSolutionDialog.cpp"), {1, "makeNote 帮手：工位表标题（带个数）、产线在跑的提醒、拒绝原因、对位按点分到的相机（说明已收进「方案名」后的 ⓘ）"}},
