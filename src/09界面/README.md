@@ -238,11 +238,9 @@ XXVision 的连线是端口对端口、**带数据**；我们的连线只定执�
 - **报警 / 日志 / 历史 / 对位四块面板构造后换父到中央区**：Q14a 自由摆放只 `setGeometry` 不换父，原来它们以窗口为父，单独摆上屏会被顶栏高度错开。
 - **状态色**：`colorSelected` 改蓝（原来与超时同一种琥珀）；超时 / 刚出了超时改用 `colorWarnText`；检查项缺值行改淡红（与 NG 同一族）；报警面板警告行改琥珀；设备页的 Bootstrap 横幅与写死的红改取令牌。
 - **对话框标题栏随主题深浅**：只给顶层窗口设 DWM 深色标题栏属性（`Theme::installTitleBarFollower`）。**不要用 `QStyleHints::setColorScheme`**：实机看过，它把 Windows 原生样式切到深色变体，勾选框画成「_|」、树的展开符号也变了。
-- **「添加工具…」免连线**：与工具库双击同一条路（`insertTool`）。（位置修正插进来之后怎么接来源、怎么设基准，见文末「位置修正现场可用（F2）」）**10-29 起接进链里**（用户 10-29「新加工具只能在末尾，不能在中插入」）：插在选中的 A 后面 = A→新→B（新工具接管 A 的普通后继，原位换线；新工具出图的话后继改读它的图；A 是条件时不接管、新开一支），一个宏一次撤销；右键另有「插入并列分支」（挂在 A 旁边、不接管）。选中的在群组里（点群组框时画布选的是有图的成员）锚点换成群组拓扑序最后一个成员，与工具流程右键 / 拖放同一个函数（`FlowGroups::insertAnchorFor` / `groupTailMember`），新工具接在整个群组之后、群组照样收得起来。向导骨架也逐个 `insertTool`、整串接进流程。删中间工具自动接回前后，见上面「连线即数据」表里 `编辑器/FlowCanvas` 那一行。
+- **「添加工具…」免连线**：与工具库双击同一条路（`insertTool`）。（20261103 位置修正已删，插进来自动接来源那一套随它删掉）**10-29 起接进链里**（用户 10-29「新加工具只能在末尾，不能在中插入」）：插在选中的 A 后面 = A→新→B（新工具接管 A 的普通后继，原位换线；新工具出图的话后继改读它的图；A 是条件时不接管、新开一支），一个宏一次撤销；右键另有「插入并列分支」（挂在 A 旁边、不接管）。选中的在群组里（点群组框时画布选的是有图的成员）锚点换成群组拓扑序最后一个成员，与工具流程右键 / 拖放同一个函数（`FlowGroups::insertAnchorFor` / `groupTailMember`），新工具接在整个群组之后、群组照样收得起来。向导骨架也逐个 `insertTool`、整串接进流程。删中间工具自动接回前后，见上面「连线即数据」表里 `编辑器/FlowCanvas` 那一行。
 
-## 位置修正现场可用（F2，2026-11-01，用户「位置修正根本没法用」，拍板「基准只用按钮设」）
+## 位置修正现场可用（F2，2026-11-01）——2026-11-03 随位置修正整个删掉，只留「跟随看得见」
 
-- **插进来就接来源**：`FlowCanvas::setLinkHook` 在连线（手拖、`connectWithBind` = 插入工具）与上移 / 下移的宏里回调 `FlowEditController::autoWireFixtures`；工作区「+ 触发器」（`addTrigger`）连进位置来源空着的位置修正时同样开宏接。判据是纯函数 `工具流程/ToolConnect` 的 `fixtureAutoSource`：从首前驱往上找最近一个启用、输出标量 row / col 的节点（`nodeOutputsPoint`），新插的且它给角度（`angleFieldOf`：第一个以度为单位的标量，按注册表认、不写死类型名）就用「点 + 角度」；已有节点不改人家选过的基准来源。新节点只在草稿里 → `SetParamsCommand`；已进方案 → `LiveParamsCommand`。锚点本身是发基准的匹配类时顶栏多说一句「（卡尺本来就跟随匹配，位置修正可选）」
-- **来源用下拉选**：工具面板里位置修正的「位置来源 / 角度来源 / 第二点来源」两格是下拉按钮，候选 = `fixtureSourceCandidates`（上游里能出点的；角度来源只列给角度的），选了走 `chooseFixtureSource`（角度来源连带写角度字段，一步撤销）；右键「连接自…」与拖结果页签照旧
-- **「把这一帧设为基准」**：位置修正选中时工具面板标题条下一行黄条（`WsTeachBar`，`buildTeachBar` 现算）；「已设」判据与按钮写哪些键在 `01视觉内核/abi/FixtureRef.h`（算子 `FixtureParams::fromSet` 用同一份，界面不另写）。按钮取本节点最近一次试跑的 cur*（`lastScalarOf`），`teachFixtureBase` 一条多键命令写 ref* 与 refTaught
+- **已删（2026-11-03，用户「位置修正老是要跑一帧……或者你把位置修正删了，所有形状匹配、轮廓匹配后面的工具都会根据粗定位来修正」）**：插进来自动接来源（`FlowCanvas::setLinkHook` / `autoWireFixtures` / `fixtureAutoSource`）、来源下拉（`fixtureSourceCandidates` / `chooseFixtureSource`）、黄条「把这一帧设为基准」（`WsTeachBar` / `teachFixtureBase` / `abi/FixtureRef.h`）连同算子一起删。匹配自己就发基准，下游沿首前驱接力跟它走；老方案装载时 `01视觉内核/RetiredTools` 摘掉位置修正、前后接上、报警一次（来源「工具退役」）并记审计
 - **跟随看得见**：跟随基准的工具在标题条右侧写「跟随：X」（`WsModel::strFollowBase` = `NodeRefs::baseProducerOf`，与引擎 `producesBase` 同口径）

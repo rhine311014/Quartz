@@ -145,9 +145,11 @@ bool sameFlowTopology(const Solution& a, const Solution& b);
 // 流程文件读不了时读它自己的 .bak；退了就往 pRecovered 里记一句（界面语言，调用方报警 + 审计）并把结果置脏（下次存盘修好主文件）。
 // 格式太新不退（不是损坏）。pRecovered 为空 = 与原来逐字相同（编辑器打开、比对盘上内容这类人在场的读不自动退）
 // 20261024 ZJH P2-a5：pConnConflicts 同 composeSolution（配方里的连线与方案不同、以方案为准的逐条说明）
+// 20261103 ZJH 用户 11-03「位置修正整个删掉」：装成的方案里退役算子的节点（位置修正）摘掉、前后接上、方案置脏（RetiredTools.h）。
+// pRetired 非空 = 逐个节点的提醒交给调用方（报警一次 + 审计）；为空 = 并进 pWarn（只进日志）
 bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
                       Solution* pOut, QString* pErr, QStringList* pWarn = nullptr, QStringList* pRecovered = nullptr,
-                      QStringList* pConnConflicts = nullptr);
+                      QStringList* pConnConflicts = nullptr, QStringList* pRetired = nullptr);
 
 // 20260922 ZJH **两种格式都认的存盘出口**，与 loadSolutionFile 严格对称。
 //

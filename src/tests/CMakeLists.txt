@@ -312,9 +312,8 @@ add_executable(quartz_tests
     TestColorExtract.cpp
     TestFitLine.cpp
     TestGeoCalc.cpp
-    # 20260913 ZJH M2-T1：位置修正。四组判据——像素口径（基准把参考点精确映到当前点，含 180° 姿态）、
-    # 三种来源与判定、端到端（图旋转后下游卡尺 ROI 跟随，含不接基准的分辨力自证）、参数校验与错误路径
-    TestFixture.cpp
+    # 20261103 ZJH 用户 11-03「位置修正整个删掉」：算子与 TestFixture.cpp 一起删；老方案里的位置修正装载时摘掉、前后接上（退役迁移）
+    TestRetiredTools.cpp
     # 20260913 ZJH M6a：预处理五段流水。重点两条——帧平均按约 √N 压低噪声（自研 SIMD 内核的生产消费者）、
     # 各段与直接调 HALCON 的结果逐字节相同（挡参数传错，尤其中值的边长→半径换算与形态学的 (高,宽) 参数序）
     TestPreprocess.cpp

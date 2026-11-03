@@ -43,7 +43,7 @@ const QVector<abi::ParamSpec>& RectifyParams::specs() {
         abi::ParamSpec cr = spec("centerRow", "圆心行", T::Field, "圆环展开", P::Double, 256.0);
         cr.varMin = -1e6; cr.varMax = 1e6; cr.nDecimals = 2; cr.strSuffix = QStringLiteral("px");  // 20261031 ZJH 量程 ±1e6 px，两位小数
         // 20261031 ZJH 提示：圆心跟随基准
-        cr.strTip = QStringLiteral("相对基准坐标系：接了位置修正或形状匹配之后，圆心会跟着零件走");
+        cr.strTip = QStringLiteral("相对基准坐标系：接在轮廓匹配后面，圆心会跟着零件走");   // 20261103 ZJH 位置修正已删，只说匹配
         v.push_back(polarKey(cr));  // 20261031 ZJH 只在圆环展开时显示，入表
         // 20261031 ZJH 圆心列（现场档），缺省 256
         abi::ParamSpec cc = spec("centerCol", "圆心列", T::Field, "圆环展开", P::Double, 256.0);

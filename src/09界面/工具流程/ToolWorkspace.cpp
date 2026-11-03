@@ -1,7 +1,6 @@
 // 20261011 ZJH Q2b-T5 工具工作区（见头文件）
 #include "ToolWorkspace.h"
 #include "EditorKeys.h"     // keys::undo / redo：撤销快捷键
-#include "FixtureRef.h"     // 20261101 ZJH F2：位置修正的类型名（来源格认它）
 #include "PlcDialogs.h"     // 20261101 ZJH P2：PLC 读 / 写的通道下拉候选与字、分配表的表格编辑
 #include "I18n.h"           // trTool / trToolField：插件给的显示串按界面语言
 #include "NodeRefs.h"
@@ -317,23 +316,6 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     applyFontRole(m_pFollow, FontRole::Caption);            // 20261101 ZJH 辅助字号（比标题小一号）
     m_pFollow->hide();                                      // 20261101 ZJH 缺省藏
     m_pHeader->addTrailing(m_pFollow);                      // 20261101 ZJH 挂在标题条右侧
-    // 20261101 ZJH F2（用户拍板「基准只用按钮设」）：位置修正的黄条——标题条下面一行，「还没设基准：…」+「把这一帧设为基准」；设了换成「基准：…」+「重新设为基准」。
-    // 只在选中位置修正时露（其余工具不占这一行的高度：调机态整窗高度贴着 900）
-    m_pTeachBar = new QFrame(this);
-    m_pTeachBar->setObjectName(QStringLiteral("wsTeachBar"));   // 20261101 ZJH 样式表按名字与 taught 属性上色
-    auto* pTeachL = new QHBoxLayout(m_pTeachBar);              // 20261101 ZJH 横排：一句话 + 按钮
-    pTeachL->setContentsMargins(hvMargins(uiTokens().nSpace3, uiTokens().nSpace1));   // 20261101 ZJH 左右 12、上下 4（与内容层左右边距对齐）
-    pTeachL->setSpacing(uiTokens().nSpace2);                   // 20261101 ZJH 字与按钮之间 8
-    m_pTeachText = new QLabel(m_pTeachBar);                    // 20261101 ZJH 那句话
-    m_pTeachText->setObjectName(QStringLiteral("wsTeachText"));   // 20261101 ZJH 用例按名字找
-    m_pTeachText->setWordWrap(true);                           // 20261101 ZJH 窄窗口里折行，不撑最小宽度
-    pTeachL->addWidget(m_pTeachText, 1);                       // 20261101 ZJH 字占满剩余宽度
-    m_pTeachBtn = new QPushButton(m_pTeachBar);                // 20261101 ZJH 「把这一帧设为基准」
-    m_pTeachBtn->setObjectName(QStringLiteral("wsTeachBtn"));  // 20261101 ZJH 用例按名字找
-    pTeachL->addWidget(m_pTeachBtn, 0);                        // 20261101 ZJH 按钮在右
-    connect(m_pTeachBtn, &QPushButton::clicked, this, [this] { clickTeach(); });   // 20261101 ZJH 与用例同一条路
-    m_pTeachBar->hide();                                       // 20261101 ZJH 缺省藏（refreshTeachBar 按选中露）
-    pOuter->addWidget(m_pTeachBar);                            // 20261101 ZJH 标题条下面一行
     auto* pV = new QVBoxLayout();           // 20261028 ZJH 内容层（原来直接挂在本部件上）
     // 20261028 ZJH P3-i：左右 12、上 4、下不留（原 10 / 8 / 10 / 6，取刻度令牌）——上面已有标题条隔开；最底下的放置区挪到外层另起一行（见 pFoot）。
     // 调机态整窗高度贴着 900（用例「12 个后续卡片时窗口最小尺寸不超过 1600×900」），标题条多占的 28 px 要从这一列里省回来
@@ -608,14 +590,10 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
                           "QFrame#wsTabBody[unset=\"true\"]{border:2px solid %5;}"
                           "QFrame#wsTabBody[tuned=\"true\"]{border:2px solid %7;}"   // 20261012 ZJH Q5-T6：调过的参数（强调色描边）
                           "QFrame#wsCardTop{background:%1;color:%6;border-top-left-radius:%8px;border-top-right-radius:%8px;}"   // 20261028 ZJH 卡片上半
-                          "QFrame#wsCardBottom{background:%2;border:1px solid %3;}"
-                          // 20261101 ZJH F2：位置修正的黄条——没设基准用提醒横幅底色 + 琥珀描边（醒目），设了换成信息横幅底色 + 细灰边
-                          "QFrame#wsTeachBar[taught=\"false\"]{background:%9;border:1px solid %5;border-radius:%8px;}"
-                          "QFrame#wsTeachBar[taught=\"true\"]{background:%10;border:1px solid %3;border-radius:%8px;}")   // i18n: skip（样式表）
+                          "QFrame#wsCardBottom{background:%2;border:1px solid %3;}")   // i18n: skip（样式表；20261103 ZJH 位置修正黄条两条随它删掉）
                           .arg(t.colorPrimary.name(), t.colorPanel.name(), t.colorTextDim.name(), t.colorSelected.name(), t.colorWarnText.name(),   // 20261028 ZJH P3-e：%5 换成面板上的琥珀线色（原填充色）
                                t.colorOnAccent.name(), t.colorAccent.name())   // 20261028 ZJH %6 %7
-                          .arg(t.nRadiusSm)   // 20261028 ZJH P3-i：%8 圆角「小」档
-                          .arg(t.colorBannerWarnBg.name(), t.colorBannerInfoBg.name()));   // 20261101 ZJH F2：%9 %10 黄条两种底色
+                          .arg(t.nRadiusSm));   // 20261028 ZJH P3-i：%8 圆角「小」档
     };
     fnStyle();  // 20261031 ZJH 先套一次
     connect(&Theme::instance(), &Theme::changed, this, fnStyle);  // 20261031 ZJH 主题一换就重套
@@ -811,7 +789,6 @@ void ToolWorkspace::rebuild() {
     refreshInfo();  // 20261031 ZJH 重拼快速信息与状态栏
     refreshCalibHint();  // 20261102 ZJH P3-2：「未标定」提示跟着选中的工具（有没有像素结果）
     refreshFollow();     // 20261101 ZJH F2：标题旁「跟随：X」跟着选中的工具
-    refreshTeachBar();   // 20261101 ZJH F2：黄条跟着选中的工具（换到别的工具时藏起，宿主随后给新内容）
     // 20261011 ZJH Q2b 评审 C3：横向滚动区的高度按内容（加一条横向滚动条的高）——它们横向不报最小宽，纵向要撑出内容
     for (QScrollArea* pScroll : findChildren<QScrollArea*>()) {
         if (!pScroll->property("wsHScroll").toBool() || !pScroll->widget()) continue;  // 20261031 ZJH 只处理本类建的横向滚动区
@@ -853,24 +830,6 @@ QWidget* ToolWorkspace::makeParamTab(const WsParamTab& t) {
         pH->addWidget(wsIconLabel(icons::kImage, IconTone::Text, pBody));   // 20261028 ZJH P3-b：图像图标（原 🖼 字）
         // 20261031 ZJH 悬停说连着哪张图，没连时说没连
         pBody->setToolTip(t.strValue.isEmpty() ? tr("输入图：没连") : tr("输入图：%1").arg(t.strValue));
-    } else if (t.eKind == WsTabKind::Ref && isFixtureSourceTab(t)) {   // 20261101 ZJH F2：位置修正的「位置来源 / 角度来源 / 第二点来源」
-        // 20261101 ZJH 用户 11-01：原来显示「（没连）」、要手填节点名或「把结果页签拖进来」，现场找不到办法——改成点一下弹候选（只列上游能出点 / 给角度的）。
-        // 右键「连接自…」与拖结果页签照旧可用（次要方式）
-        pH->addWidget(wsIconLabel(icons::kSubItem, IconTone::Dim, pBody));   // 20261101 ZJH 子项箭头图标（同别的引用页签）
-        auto* pPick = new QToolButton(pBody);                                // 20261101 ZJH 值 = 一颗下拉按钮
-        pPick->setObjectName(QStringLiteral("wsFixtureSource"));             // 20261101 ZJH 用例按名字找
-        const QString strShown = t.strValue.isEmpty() ? tr("点这里选") : t.strValue;   // 20261101 ZJH 没选时直说怎么做（不再写「没连」）
-        pPick->setText(fontMetrics().elidedText(strShown, Qt::ElideMiddle, 150));     // 20261101 ZJH 长名字中间省略
-        pPick->setIcon(themedIcon(QString::fromLatin1(icons::kChevronDown)));        // 20261101 ZJH 向下箭头：一看就知道能点开
-        pPick->setIconSize(QSize(kTabIconSide, kTabIconSide));                       // 20261101 ZJH 与页签里的标示图标同大
-        pPick->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);                     // 20261101 ZJH 箭头 + 字
-        pPick->setAutoRaise(true);                                                   // 20261101 ZJH 扁平外观
-        pPick->setAccessibleName(strShown);                                          // 20261101 ZJH 读屏名
-        // 20261101 ZJH 点了在按钮正下方弹候选（按此刻的模型现算）
-        connect(pPick, &QToolButton::clicked, this, [this, strKey, pPick] { showFixtureSourceMenu(strKey, pPick->mapToGlobal(QPoint(0, pPick->height()))); });
-        pH->addWidget(pPick);   // 20261101 ZJH 放进本体
-        // 20261101 ZJH 悬停：参数说明 + 怎么选（主方式点开、次要方式右键 / 拖页签）
-        pBody->setToolTip(fnHover(tr("点一下，从上游能出位置的工具里选（也可右键「连接自…」或把结果页签拖到底下的放置区）")));
     } else if (t.eKind == WsTabKind::Ref) {  // 20261031 ZJH 引用页签
         const QString strShown = t.strValue.isEmpty() ? tr("（没连）") : t.strValue;                     // 20261031 ZJH 没连时显示没连
         pH->addWidget(wsIconLabel(icons::kSubItem, IconTone::Dim, pBody));   // 20261028 ZJH P3-b：子项箭头图标（原字前的 ↳）
@@ -2330,49 +2289,8 @@ bool ToolWorkspace::activateCard(const QString& strNode) {
     return false;  // 20261031 ZJH 哪一列都没有它
 }
 
-// ---- 20261101 ZJH F2（用户 11-01「位置修正根本没法用」）：位置修正的黄条与来源下拉、跟随基准的工具标题旁写跟随谁 ----
+// ---- 20261101 ZJH F2（用户 11-01「位置修正根本没法用」）：跟随基准的工具标题旁写跟随谁（20261103 ZJH 位置修正的黄条与来源下拉随位置修正删掉）----
 
-// 20261101 ZJH 换黄条内容（宿主每次重给工作区时一起给）：没变不重摆
-void ToolWorkspace::setTeachBar(const WsTeachBar& bar) {
-    if (bar == m_teach) return;   // 20261101 ZJH 内容没变：按钮与字都不动（记录流每拍都会重给一次）
-    m_teach = bar;                // 20261101 ZJH 记下
-    refreshTeachBar();            // 20261101 ZJH 按新内容摆
-}
-
-// 20261101 ZJH 按 m_teach 摆黄条：选中的是位置修正才露；没设基准黄底，设了换成淡底一行「基准：…」
-void ToolWorkspace::refreshTeachBar() {
-    if (!m_pTeachBar) return;   // 20261101 ZJH 构造之前不摆
-    // 20261101 ZJH 露不露：宿主说露、选着单个工具（不是群组）、不是装配工位的节点面板
-    const bool bShow = m_teach.bShown && m_model.bValid && !m_model.bGroup && !m_bAsmMode;
-    m_pTeachBar->setVisible(bShow);                    // 20261101 ZJH 显隐
-    m_pTeachText->setText(m_teach.strText);            // 20261101 ZJH 那句话
-    m_pTeachBtn->setText(m_teach.strButton);           // 20261101 ZJH 按钮字
-    m_pTeachBtn->setEnabled(m_teach.bCanTeach);        // 20261101 ZJH 量到了才可点
-    m_pTeachBtn->setToolTip(m_teach.strButtonTip);     // 20261101 ZJH 灰着也有悬停（Qt 对禁用部件照样弹提示）：说先试跑一帧
-    m_pTeachBtn->setAccessibleName(m_teach.strButton); // 20261101 ZJH 读屏名与按钮字一致
-    // 20261101 ZJH 样式按「设没设」换底色（样式表按属性选）
-    if (m_pTeachBar->property("taught").toBool() != m_teach.bTaught || !m_pTeachBar->property("taught").isValid()) {
-        m_pTeachBar->setProperty("taught", m_teach.bTaught);   // 20261101 ZJH 贴属性
-        m_pTeachBar->style()->unpolish(m_pTeachBar);           // 20261101 ZJH 属性变了要重新套样式
-        m_pTeachBar->style()->polish(m_pTeachBar);             // 20261101 ZJH 重新套样式
-    }
-}
-
-// 20261101 ZJH 用例看：黄条露着没有（看自己的藏起标志：工作区整个没上屏时也算）
-bool ToolWorkspace::teachBarShown() const { return m_pTeachBar && !m_pTeachBar->isHidden(); }
-// 20261101 ZJH 用例看：黄条上那句话
-QString ToolWorkspace::teachBarText() const { return m_pTeachText ? m_pTeachText->text() : QString(); }
-// 20261101 ZJH 用例看：按钮可不可点
-bool ToolWorkspace::teachButtonEnabled() const { return m_pTeachBtn && m_pTeachBtn->isEnabled(); }
-// 20261101 ZJH 用例看：按钮悬停
-QString ToolWorkspace::teachButtonTip() const { return m_pTeachBtn ? m_pTeachBtn->toolTip() : QString(); }
-
-// 20261101 ZJH 点「把这一帧设为基准 / 重新设为基准」（用户点按钮与用例同一条路）：黄条不露 / 按钮灰着 = 假
-bool ToolWorkspace::clickTeach() {
-    if (!teachBarShown() || !m_teach.bCanTeach) return false;   // 20261101 ZJH 没露 / 还没量到：不做
-    emit teachRequested(m_model.strNode);   // 20261101 ZJH 交宿主写 ref* 与 refTaught（一步撤销）
-    return true;                            // 20261101 ZJH 已交出去
-}
 
 // 20261101 ZJH 按模型摆标题条右侧的「跟随：X」：跟随基准的单个工具才露
 void ToolWorkspace::refreshFollow() {
@@ -2389,44 +2307,6 @@ QString ToolWorkspace::followText() const { return (m_pFollow && !m_pFollow->isH
 // 20261101 ZJH 用例看：它的悬停
 QString ToolWorkspace::followTip() const { return (m_pFollow && !m_pFollow->isHidden()) ? m_pFollow->toolTip() : QString(); }
 
-// 20261101 ZJH 这一格是不是位置修正的来源格：单个位置修正工具（不是群组里的成员页签）的 nodeA / nodeB 引用页签
-bool ToolWorkspace::isFixtureSourceTab(const WsParamTab& t) const {
-    if (m_model.bGroup || t.eKind != WsTabKind::Ref || !t.strOwner.isEmpty()) return false;            // 20261101 ZJH 群组 / 不是引用 / 成员页签：不是
-    if (m_model.strType != QLatin1String(abi::kFixtureType)) return false;                             // 20261101 ZJH 不是位置修正：不是
-    return t.strKey == QLatin1String("nodeA") || t.strKey == QLatin1String("nodeB");                   // 20261101 ZJH 两格来源
-}
-
-// 20261101 ZJH 用例看 / 菜单用：这一格点开的候选（不是来源格、此刻不露 = 空）
-QStringList ToolWorkspace::fixtureSourceChoices(const QString& strKey) const {
-    if (!m_model.bValid || !m_pRegistry || m_bAsmMode) return {};   // 20261101 ZJH 没选工具 / 没注册表 / 装配节点面板：没有
-    const WsParamTab* pTab = findParamTab(m_model, strKey);         // 20261101 ZJH 这一格（单点来源下 nodeB 不露，就没有）
-    if (!pTab || !isFixtureSourceTab(*pTab)) return {};             // 20261101 ZJH 不是来源格：没有
-    return fixtureSourceCandidates(m_flow, *m_pRegistry, m_model.strNode, strKey);   // 20261101 ZJH 候选与编辑器写之前核的同一个函数
-}
-
-// 20261101 ZJH 候选里点一项（菜单项与用例同一条路）：不在候选里 = 假
-bool ToolWorkspace::pickFixtureSource(const QString& strKey, const QString& strSrc) {
-    if (!fixtureSourceChoices(strKey).contains(strSrc)) return false;   // 20261101 ZJH 菜单里本来就没有这一项
-    emit fixtureSourceChosen(m_model.strNode, strKey, strSrc);          // 20261101 ZJH 交编辑器写（一步撤销）
-    return true;                                                        // 20261101 ZJH 已交出去
-}
-
-// 20261101 ZJH 来源格点一下：弹候选菜单（当前选中的打勾），没有候选给一句灰项说怎么办
-void ToolWorkspace::showFixtureSourceMenu(const QString& strKey, const QPoint& ptGlobal) {
-    const QStringList lst = fixtureSourceChoices(strKey);   // 20261101 ZJH 候选
-    const WsParamTab* pTab = findParamTab(m_model, strKey);  // 20261101 ZJH 这一格（取此刻的值打勾）
-    const QString strCur = pTab ? pTab->strValue : QString();   // 20261101 ZJH 此刻选的
-    QMenu menu(this);   // 20261101 ZJH 栈上建菜单
-    // 20261101 ZJH 每个候选一项，点了写进去
-    for (const QString& strSrc : lst) {
-        QAction* pAct = menu.addAction(strSrc, this, [this, strKey, strSrc] { pickFixtureSource(strKey, strSrc); });   // 20261101 ZJH 与用例同一条路
-        pAct->setCheckable(true);              // 20261101 ZJH 能打勾
-        pAct->setChecked(strSrc == strCur);    // 20261101 ZJH 当前选的那项打勾
-    }
-    // 20261101 ZJH 一个候选都没有：说清要先在前面加什么（不让人对着空菜单发愣）
-    if (lst.isEmpty()) menu.addAction(tr("（上游没有合适的工具：先在它前面加轮廓匹配 / 找圆）"))->setEnabled(false);
-    menu.exec(ptGlobal);   // 20261101 ZJH 弹出
-}
 
 // ---- 20261101 ZJH P2（用户 11-01 现场走查「输出在界面上能配完」）：PLC 读 / 写的通道下拉、输出分配表的摘要与表格编辑 ----
 

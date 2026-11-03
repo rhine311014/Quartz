@@ -206,17 +206,18 @@ TEST_CASE("⑤b 逐个检测区: 执行顺序——拓扑序里区内节点被�
     CHECK(r.lstOrder.indexOf(QStringLiteral("尺寸判定")) > r.lstOrder.indexOf(QStringLiteral("找圆")));
 }
 
-TEST_CASE("⑤b 逐个检测区: 基准来自区内位置修正（位置修正读源、自己发基准）的跟随者也进区") {
+// 20261103 ZJH 原用位置修正（读源、自己发基准）；位置修正随用户 11-03 拍板删掉，换成同样「区内自己发基准」的找顶点（开了输出基准）
+TEST_CASE("⑤b 逐个检测区: 基准来自区内找顶点（跟着源量、自己发基准）的跟随者也进区") {
     Flow f;
     f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"), src())
-            << mk(QStringLiteral("位置修正"), QStringLiteral("Fixture"), {{QStringLiteral("nodeA"), QStringLiteral("形状匹配")}})
+            << mk(QStringLiteral("找顶点"), QStringLiteral("FindCorner"), {{QStringLiteral("emitBase"), true}})
             << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
     link(f, QStringLiteral("图像源"), QStringLiteral("形状匹配"));
-    link(f, QStringLiteral("形状匹配"), QStringLiteral("位置修正"));
-    link(f, QStringLiteral("位置修正"), QStringLiteral("卡尺"));   // 卡尺的基准发出者是位置修正（区内），不是形状匹配
+    link(f, QStringLiteral("形状匹配"), QStringLiteral("找顶点"));
+    link(f, QStringLiteral("找顶点"), QStringLiteral("卡尺"));   // 卡尺的基准发出者是找顶点（区内），不是形状匹配
     const InstanceRegions r = regionsOf(f);
     REQUIRE(r.vecRegions.size() == 1);
-    CHECK(r.vecRegions.first().lstMembers == QStringList({QStringLiteral("位置修正"), QStringLiteral("卡尺")}));
+    CHECK(r.vecRegions.first().lstMembers == QStringList({QStringLiteral("找顶点"), QStringLiteral("卡尺")}));
     CHECK_MESSAGE(r.vecRegions.first().bValid, dump(r).toStdString());
 }
 
@@ -372,7 +373,7 @@ TEST_CASE("⑤b 逐个检测区: 源与区之间的条件读源的逐个字段�
     }
 }
 
-TEST_CASE("⑤b 逐个检测区: 提醒——区是空的、查找个数 1 / 0、按分数排、区内位置修正开了上限") {
+TEST_CASE("⑤b 逐个检测区: 提醒——区是空的、查找个数 1 / 0、按分数排") {   // 20261103 ZJH 「区内位置修正开了上限」一条随位置修正删掉
     Flow f;
     f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"), src(1, QStringLiteral("score")));
     link(f, QStringLiteral("图像源"), QStringLiteral("形状匹配"));
@@ -388,12 +389,11 @@ TEST_CASE("⑤b 逐个检测区: 提醒——区是空的、查找个数 1 / 0�
     r = regionsOf(f);
     CHECK(countIssues(r, InstanceIssueCode::FindAll, QStringLiteral("形状匹配")) == 1);
     CHECK(countIssues(r, InstanceIssueCode::SortByScore) == 0);
-    // 区内位置修正开了偏移上限
-    f.nodes << mk(QStringLiteral("位置修正"), QStringLiteral("Fixture"), {{QStringLiteral("nodeA"), QStringLiteral("形状匹配")}, {QStringLiteral("shiftMax"), 2.0}});
-    link(f, QStringLiteral("形状匹配"), QStringLiteral("位置修正"));
+    // 区里有了跟着量的节点：「区是空的」不再报（20261103 ZJH 原用开了偏移上限的位置修正，随它删掉换成卡尺）
+    f.nodes << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    link(f, QStringLiteral("形状匹配"), QStringLiteral("卡尺"));
     r = regionsOf(f);
-    CHECK_MESSAGE(countIssues(r, InstanceIssueCode::FixtureLimits, QStringLiteral("位置修正")) == 1, dump(r).toStdString());
-    CHECK(countIssues(r, InstanceIssueCode::EmptyRegion) == 0);
+    CHECK_MESSAGE(countIssues(r, InstanceIssueCode::EmptyRegion) == 0, dump(r).toStdString());
 }
 
 TEST_CASE("⑤b 源的第 i 个视图: 三个匹配的视图表与输出声明两个方向对账；「逐个检测」开关缺省关、在专家档") {

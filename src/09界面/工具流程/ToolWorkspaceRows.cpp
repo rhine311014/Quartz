@@ -1,7 +1,6 @@
 // 20261011 ZJH Q2b-T5 工具工作区的显示模型（见头文件）
 #include "ToolWorkspaceRows.h"
 #include "CheckItem.h"      // abi::kFieldOk：点名列表的卡片写「通过」
-#include "FixtureRef.h"     // 20261101 ZJH F2：位置修正「已设基准」判据与按钮写的键（与算子共用）
 #include "NodeRefs.h"       // 20261102 ZJH P4-4：vision::effectiveParamType（路径页签选目录还是选文件，与属性表共用）
 #include "NodeRefCheck.h"   // fieldKindOf：结果页签不列多值
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T3：节点上的开放标记（readNodeExposes）
@@ -14,7 +13,6 @@
 #include <QCoreApplication>
 #include <QSet>
 #include <cmath>
-#include <limits>   // 20261101 ZJH F2：没跑过的值当 NaN
 
 namespace quartz::ui {
 
@@ -611,44 +609,6 @@ WsModel buildGroupWorkspace(const vision::Flow& flowEff, const vision::ToolRegis
         t.eScope = pOwner ? wsScopeOf(pOwner->strType, t) : WsScope::None;   // 20261024 ZJH 成员不在：不标
     }
     return m;   // 20261011 ZJH 返回
-}
-
-// 20261101 ZJH F2：出位置修正的黄条（见头文件）
-WsTeachBar buildTeachBar(const vision::FlowNode* pNode, const std::function<double(const QString& strField)>& fnCur) {
-    WsTeachBar bar;   // 20261101 ZJH 结果（缺省不露）
-    if (!pNode || pNode->strType != QLatin1String(abi::kFixtureType)) return bar;   // 20261101 ZJH 不是位置修正：不露
-    bar.bShown = true;   // 20261101 ZJH 位置修正：露
-    const abi::ParamSet& params = pNode->params;                                                         // 20261101 ZJH 有效参数（可稀疏）
-    const QString strKind = params.value(QStringLiteral("sourceKind"), QStringLiteral("point")).toString();   // 20261101 ZJH 基准来源
-    bar.bTaught = abi::fixtureRefTaught(params);   // 20261101 ZJH 判据与算子同一条（abi/FixtureRef.h）
-    // 20261101 ZJH 这一节点最近一次试跑的五个值（没跑 = NaN）
-    const auto fnGet = [&fnCur](const char* szField) {
-        return fnCur ? fnCur(QString::fromLatin1(szField)) : std::numeric_limits<double>::quiet_NaN();   // 20261101 ZJH 没给取值函数：当没跑
-    };
-    bool bCan = false;   // 20261101 ZJH 该有的值全有限
-    abi::fixtureTeachParams(strKind, fnGet("curRow"), fnGet("curCol"), fnGet("curAngle"), fnGet("curRow2"), fnGet("curCol2"), &bCan);   // 20261101 ZJH 与按钮写的同一个函数判
-    bar.bCanTeach = bCan;   // 20261101 ZJH 按钮可不可点
-    // 20261101 ZJH 悬停：可点时说会做什么，灰着时说先做什么（spec：灰着时说「先试跑一帧」）
-    bar.strButtonTip = bCan ? QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "把这一帧量到的位置记为基准，下游的框从此跟着它走（Ctrl+Z 可撤回）")
-                            : QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "先试跑一帧");
-    // 20261101 ZJH 还没设基准：说怎么设
-    if (!bar.bTaught) {
-        bar.strText = QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "还没设基准：先点「试跑一帧」，再点「把这一帧设为基准」");
-        bar.strButton = QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "把这一帧设为基准");
-        return bar;   // 20261101 ZJH 交回
-    }
-    // 20261101 ZJH 设了：写基准是多少（两位小数，像素与度）
-    const auto fnNum = [&params](const char* szKey, double dDefault) { return QString::number(params.value(QString::fromLatin1(szKey), dDefault).toDouble(), 'f', 2); };
-    if (strKind == QLatin1String("twoPoints")) {   // 20261101 ZJH 两点：两个参考点
-        bar.strText = QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "基准：行 %1、列 %2 → 行 %3、列 %4")
-                          .arg(fnNum("refRow", 0.0), fnNum("refCol", 0.0), fnNum("refRow2", 0.0), fnNum("refCol2", abi::kFixtureRefCol2Default));
-    } else if (strKind == QLatin1String("pointAngle")) {   // 20261101 ZJH 点 + 角度：位置与角度
-        bar.strText = QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "基准：行 %1、列 %2、角 %3°").arg(fnNum("refRow", 0.0), fnNum("refCol", 0.0), fnNum("refAngle", 0.0));
-    } else {   // 20261101 ZJH 单点：只跟平移，不写角
-        bar.strText = QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "基准：行 %1、列 %2").arg(fnNum("refRow", 0.0), fnNum("refCol", 0.0));
-    }
-    bar.strButton = QCoreApplication::translate("quartz::ui::ToolWorkspaceRows", "重新设为基准");   // 20261101 ZJH 换了料 / 换了位置可以再设
-    return bar;   // 20261101 ZJH 交回
 }
 
 }  // namespace quartz::ui

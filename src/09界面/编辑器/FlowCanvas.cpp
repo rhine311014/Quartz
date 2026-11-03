@@ -1347,10 +1347,8 @@ void FlowCanvas::finishTempWire(const QPoint& ptView) {
     m_pModel->undoStack()->beginMacro(tr("连接 %1 → %2").arg(strFrom, strTo));
     m_pModel->pushCommand(new ConnectCommand(*m_pModel, strFrom, strTo, true));   // 20260914 ZJH M1-T7：先做后记（被拒时上面已经提示并返回）
     bindImageInputAfterConnect(strFrom, strTo);  // 20261031 ZJH 下游输入图绑到上游那条链出的图
-    const QString strLinkHint = runLinkHook({strTo});   // 20261101 ZJH F2：位置来源空着的位置修正接上能出点的上游时自动接来源（同一个宏）
     m_pModel->undoStack()->endMacro();           // 20261031 ZJH 结束宏
     emit modelChanged();  // 20261031 ZJH 通知宿主模型改了
-    if (!strLinkHint.isEmpty()) emit hinted(strLinkHint);   // 20261101 ZJH F2：自动接了来源要说出来（改了参数）
 }
 
 // ---------------------------------------------------------------- 命中测试
@@ -1758,7 +1756,6 @@ bool FlowCanvas::reorderInChain(const QString& strName, bool bUp) {
     }
     // 改绑与换线同在一个宏里：一次 Ctrl+Z 把线和输入图一起还原
     for (const auto& pr : vecRebind) m_pModel->pushCommand(new SetImageInputCommand(*m_pModel, pr.first, pr.second, mapOldEff.value(pr.first)));
-    const QString strLinkHint = runLinkHook({strName, plan.strOther});   // 20261101 ZJH F2：换位后上游变了的位置修正（位置来源空着）自动接来源，同一个宏
     if (pA && pB) {  // 20261031 ZJH 两个节点都在才互换坐标
         // 20261031 ZJH 本节点挪到另一节点的位置
         m_pModel->pushCommand(new MoveNodeCommand(*m_pModel, strName, ptA.x(), ptA.y(), ptB.x(), ptB.y()));
@@ -1772,7 +1769,6 @@ bool FlowCanvas::reorderInChain(const QString& strName, bool bUp) {
     // 20261031 ZJH 提示移到了谁之前或之后
     QString strHint = (bUp ? tr("「%1」已移到「%2」之前") : tr("「%1」已移到「%2」之后")).arg(strName, plan.strOther);
     if (!vecRebind.isEmpty()) strHint += tr("，%1 个节点的输入图跟着换了").arg(vecRebind.size());   // 20260927 ZJH P4：参数变了要说出来
-    if (!strLinkHint.isEmpty()) strHint += tr("；") + strLinkHint;   // 20261101 ZJH F2：自动接了来源也说出来
     emit hinted(strHint);               // 20261031 ZJH 写进提示区
     return true;                        // 20261031 ZJH 已换位
 }
@@ -1834,7 +1830,6 @@ bool FlowCanvas::connectWithBind(const QString& strFrom, const QString& strTo) {
     m_pModel->undoStack()->beginMacro(tr("连接 %1 → %2").arg(strFrom, strTo));      // 20261031 ZJH 开宏：连线与改绑输入图一起撤销
     m_pModel->pushCommand(new ConnectCommand(*m_pModel, strFrom, strTo, true));   // 已经连上：第一次 redo 跳过
     bindImageInputAfterConnect(strFrom, strTo);  // 20261031 ZJH 下游输入图绑到上游那条链出的图
-    runLinkHook({strTo});                        // 20261101 ZJH F2：插进来的位置修正自动接来源（同一个宏；说的话由调用方从 lastLinkHint 取）
     m_pModel->undoStack()->endMacro();           // 20261031 ZJH 结束宏
     return true;  // 20261031 ZJH 已连上
 }

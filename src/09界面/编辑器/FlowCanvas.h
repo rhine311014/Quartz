@@ -85,12 +85,6 @@ public:
     // 20261011 ZJH Q2a-T11（设计 §6）：节点结构锁（宿主注入）。返回非空 = 这个节点锁着（原因）：删、改名、停用、删连进它的线一律拒并说原因，
     // 参数照改。装配的位置工位 / 记录工位里，图像源、定位节点、卡槽区节点由装配生成（卡槽在阶段板上增删），防误删
     void    setNodeLockFn(std::function<QString(const QString& strNode)> fn) { m_fnNodeLock = std::move(fn); }
-    // 20261101 ZJH F2（用户 11-01「位置修正插进来来源没接上」）：连线 / 换位之后、宏收口之前的钩子（宿主注入）。
-    // lstNodes = 这次换了上游的节点；返回一句要补进提示的话（空 = 不说）。宿主拿它给「位置来源还空着」的位置修正自动接来源——
-    // 写的命令进同一个宏，一次 Ctrl+Z 连线与来源一起撤。调用点：手拖连线、connectWithBind（插入工具）、reorderInChain（上移 / 下移）
-    using LinkHook = std::function<QString(const QStringList& lstNodes)>;
-    void    setLinkHook(LinkHook fn) { m_fnLinkHook = std::move(fn); }
-    QString lastLinkHint() const { return m_strLastLinkHint; }   // 20261101 ZJH 最近一次钩子说的话（插入工具接在自己的顶栏提示后面）
     // 20260925 ZJH A4：停用/启用一个节点——卡片勾选框、画布右键、流程清单右键**三处共用这一个**。
     // 原先卡片与画布右键各写了一份（命令 + 重画 + 播报），清单再抄第三份就是三处迟早走岔。
     // 锁定期（ROI 编辑中）拒绝并说明；值没变不做事（不记一条空撤销）
@@ -169,13 +163,6 @@ private slots:
 private:
     std::function<bool(const QString&, const QString&)> m_fnRenameGuard;   // 20260925 ZJH B2：见 setRenameGuard
     std::function<QString(const QString&)> m_fnNodeLock;                   // 20261011 ZJH Q2a-T11：见 setNodeLockFn
-    LinkHook m_fnLinkHook;                                                 // 20261101 ZJH F2：见 setLinkHook
-    QString m_strLastLinkHint;                                             // 20261101 ZJH F2：最近一次钩子说的话
-    // 20261101 ZJH F2：调一次钩子（没注入 = 什么都不做），记下并交回它说的话
-    QString runLinkHook(const QStringList& lstNodes) {
-        m_strLastLinkHint = m_fnLinkHook ? m_fnLinkHook(lstNodes) : QString();   // 20261101 ZJH 宿主写命令（进调用方开着的宏）
-        return m_strLastLinkHint;                                               // 20261101 ZJH 交回
-    }
     QString nodeLockReason(const QString& strNode) const { return m_fnNodeLock ? m_fnNodeLock(strNode) : QString(); }   // 20261011 ZJH 空 = 没锁
     NodeItem* createNodeItem(const QString& strName, const QString& strType, const QPointF& ptScene);                   // 20261031 ZJH 按名字、类型与坐标建卡片图元并挂好信号
     WireItem* createWireItem(const QString& strFrom, const QString& strTo);  // 20261031 ZJH 按两端节点名建连线图元

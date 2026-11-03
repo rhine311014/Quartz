@@ -291,11 +291,6 @@ public:
     bool deleteGroup(const QString& strGroup, QString* pWhy);                             // 删群组 = 删全部成员（一个宏）
     bool deleteNodes(const QStringList& lstNodes, QString* pWhy);                         // 20261011 ZJH Q2d 评审 B-I3：删多选的（群组展开成成员；一个宏）
     bool setParamValue(const QString& strNode, const QString& strKey, const QVariant& value, QString* pWhy);   // 20261011 ZJH Q2b-T5：工作区数值页签改值（经 LiveParamsCommand：校验 / 钳位 / 热更新 / 审计，可撤销）
-    // 20261101 ZJH F2（用户 11-01「位置修正根本没法用」）：位置修正的两个写入口，工作区与用例同一条路；一步撤销（LiveParamsCommand），失败在 *pWhy 与顶栏说原因
-    // 来源下拉选了一项：strKey = nodeA / nodeB，strSrc 必须在 fixtureSourceCandidates 里；点 + 角度时选角度来源连带写它的角度字段
-    bool chooseFixtureSource(const QString& strNode, const QString& strKey, const QString& strSrc, QString* pWhy);
-    // 黄条「把这一帧设为基准」：本节点最近一次试跑的 cur* 抄进 ref*（两点连第二点），refTaught = 真（abi::fixtureTeachParams）；没量到拒
-    bool teachFixtureBase(const QString& strNode, QString* pWhy);
     // 20261101 ZJH P2（用户 11-01 现场走查「输出在界面上能配完」）：PLC 读 / 写的通道。工作区与用例同一条路；一步撤销，失败在 *pWhy 与顶栏说原因
     // 通道下拉选了一个：strChannel 必须是方案 comm 段里能读写寄存器的通道（plcWordChannels）
     bool choosePlcChannel(const QString& strNode, const QString& strChannel, QString* pWhy);
@@ -565,10 +560,6 @@ private:
     LiveParamsCommand* makeLiveParamsCommand(const QString& strCur, const abi::ParamSet& params);
     // 20261101 ZJH F2：几个键一次写进方案（锁 / 权限 / 先同步 / 一条多键命令 = 一步撤销），成了在顶栏说 strHint；strCmdText = 撤销栈里的说法
     bool writeParamsLive(const QString& strNode, const abi::ParamSet& params, const QString& strCmdText, const QString& strHint, QString* pWhy);
-    // 20261101 ZJH F2：画布连线 / 换位 / 插入的钩子（FlowCanvas::setLinkHook）：lstNodes 里位置来源空着的位置修正按上游自动接来源，
-    // 命令进调用方开着的宏；新节点（还没进方案）改草稿参数，已有节点直写方案。返回补进提示的一句（空 = 没接）
-    QString autoWireFixtures(const QStringList& lstNodes);
-    double lastScalarOf(const QString& strNode, const QString& strField) const;   // 20261101 ZJH F2：最近一次本地试跑某节点某标量的第一个值（没有 = NaN）
     bool failEdit(const QString& strWhy, QString* pWhy);   // 20261011 ZJH Q2b-T3：写顶栏提示（红）、填 *pWhy、返回假
     // 20260914 ZJH M1-T7c：向导视图重摆。pBriefs 给了就同时更新结果列（并记到 m_vecLastBriefs），不给就沿用上次的
     void refreshFlowList(const QVector<vision::NodeBrief>* pBriefs = nullptr);
@@ -966,6 +957,9 @@ private:
     bool touchFrameFor(const QString& strNode, TouchFrame* pOut, QString* pWhy) const;
     bool baseProducerUpstream(const vision::Flow& flow, const QString& strNode) const;   // 首前驱链上有没有发基准的节点
     QVariantList recordedBase(const vision::Flow& flow, const QString& strNode) const;    // 试跑记下的输入基准（新工具沿首前驱借）
+    // 20261103 ZJH strNode 的基准提供者（baseProducerOf）上一轮试跑出没出基准：链上没有提供者 = 真（基准本来就是单位阵）；
+    // 提供者那一轮没跑成（没训练 / 没找到 / 被挡）= 假；结论里没有它 = 真（刚插进来的已被 baseChainSame 拦下）。recordedBase 借前驱记下的基准之前要过这一道
+    bool baseProviderEmittedLastRun(const vision::Flow& flow, const QString& strNode) const;
     void refreshTouchState();                                     // 按选中摆「取样」「调优」按钮；取样开着时跟着选中走
     void endTouch(const QString& strHint);                        // 收取样：视图退出、解冻、按钮弹起、顶栏一句（空 = 清掉）
     void onTouchHover(double dRow, double dCol);                  // 视图停手：现算建议、画预览、顶栏摘要

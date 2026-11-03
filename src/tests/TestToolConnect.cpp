@@ -36,17 +36,17 @@ FlowNode mk(const QString& strName, const QString& strType) {
 
 void link(Flow& f, const QString& a, const QString& b) { f.edges << FlowEdge{a, b}; }
 
-// 20261011 ZJH 图像源 → 形状匹配 → 位置修正 → {卡尺, 斑点} → 判定 → 存图
+// 20261011 ZJH 图像源 → 形状匹配 → 几何运算 → {卡尺, 斑点} → 判定 → 存图（20261103 ZJH 中间原是位置修正，随它删掉换成同样有必填整节点引用 nodeA、不吃图的几何运算）
 Flow demo() {
     Flow f;
     f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"))
-            << mk(QStringLiteral("位置修正"), QStringLiteral("Fixture")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"))
+            << mk(QStringLiteral("几何运算"), QStringLiteral("GeoCalc")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"))
             << mk(QStringLiteral("斑点"), QStringLiteral("Blob")) << mk(QStringLiteral("判定"), QStringLiteral("Judge"))
             << mk(QStringLiteral("存图"), QStringLiteral("SendResult"));
     link(f, QStringLiteral("图像源"), QStringLiteral("形状匹配"));
-    link(f, QStringLiteral("形状匹配"), QStringLiteral("位置修正"));
-    link(f, QStringLiteral("位置修正"), QStringLiteral("卡尺"));
-    link(f, QStringLiteral("位置修正"), QStringLiteral("斑点"));
+    link(f, QStringLiteral("形状匹配"), QStringLiteral("几何运算"));
+    link(f, QStringLiteral("几何运算"), QStringLiteral("卡尺"));
+    link(f, QStringLiteral("几何运算"), QStringLiteral("斑点"));
     link(f, QStringLiteral("卡尺"), QStringLiteral("判定"));
     link(f, QStringLiteral("斑点"), QStringLiteral("判定"));
     link(f, QStringLiteral("判定"), QStringLiteral("存图"));
@@ -89,10 +89,10 @@ abi::FieldDesc fieldOf(const QString& strType, const QString& strField) {
 
 TEST_CASE("Q2b-T2 插入计划：接在选中的工具后面、吃图的连上游最近的图；没选中接最后；空流程没有锚点；不吃图的不给图") {
     const Flow f = demo();
-    const ToolInsertPlan p = planToolInsert(f, reg(), QStringLiteral("Caliper"), QStringLiteral("位置修正"));
-    CHECK(p.strAnchor == QStringLiteral("位置修正"));
+    const ToolInsertPlan p = planToolInsert(f, reg(), QStringLiteral("Caliper"), QStringLiteral("几何运算"));
+    CHECK(p.strAnchor == QStringLiteral("几何运算"));
     CHECK(p.bTakesImage);
-    CHECK(p.strImageKey == imageKeyForUpstream(f, reg(), QStringLiteral("位置修正")));
+    CHECK(p.strImageKey == imageKeyForUpstream(f, reg(), QStringLiteral("几何运算")));
     CHECK(p.strImageKey.startsWith(QStringLiteral("图像源.")));   // 20261011 ZJH 这条链上最近的出图节点是图像源
     // 20261011 ZJH 没选中 / 选中的不在：拓扑序最后一个
     CHECK(planToolInsert(f, reg(), QStringLiteral("Blob"), QString()).strAnchor == QStringLiteral("存图"));
@@ -109,7 +109,7 @@ TEST_CASE("Q2b-T2 插入计划：接在选中的工具后面、吃图的连上�
     CHECK(pJudge.strAnchor == QStringLiteral("卡尺"));
 }
 
-TEST_CASE("Q2b-T2 参数连接器：卡尺有输入图（图标页签）；判定有点名与规则字段；位置修正有整节点引用；必填没连上标黄") {
+TEST_CASE("Q2b-T2 参数连接器：卡尺有输入图（图标页签）；判定有点名与规则字段；几何运算有整节点引用；必填没连上标黄") {
     Flow f = demo();
     const QVector<ParamConnector> vecCal = paramConnectors(f, reg(), QStringLiteral("卡尺"));
     REQUIRE_FALSE(vecCal.isEmpty());
@@ -123,17 +123,17 @@ TEST_CASE("Q2b-T2 参数连接器：卡尺有输入图（图标页签）；判�
     }
     CHECK(bUse);
     CHECK(bRule);
-    const QVector<ParamConnector> vecFix = paramConnectors(f, reg(), QStringLiteral("位置修正"));
+    const QVector<ParamConnector> vecFix = paramConnectors(f, reg(), QStringLiteral("几何运算"));
     const ParamConnector* pA = nullptr;
     for (const ParamConnector& c : vecFix) {
         if (c.strKey == QStringLiteral("nodeA")) pA = &c;
     }
     REQUIRE(pA != nullptr);
     CHECK(pA->format == NodeRefFormat::BareName);
-    CHECK(pA->bUnset);   // 20261011 ZJH 位置修正的 nodeA 没填：必填没连上
+    CHECK(pA->bUnset);   // 20261011 ZJH 几何运算的 nodeA 没填：必填没连上
     // 20261011 ZJH 连上之后不再标黄
-    f.node(QStringLiteral("位置修正"))->params.set(QStringLiteral("nodeA"), QStringLiteral("形状匹配"));
-    for (const ParamConnector& c : paramConnectors(f, reg(), QStringLiteral("位置修正"))) {
+    f.node(QStringLiteral("几何运算"))->params.set(QStringLiteral("nodeA"), QStringLiteral("形状匹配"));
+    for (const ParamConnector& c : paramConnectors(f, reg(), QStringLiteral("几何运算"))) {
         if (c.strKey == QStringLiteral("nodeA")) CHECK_FALSE(c.bUnset);
     }
     // 20261011 ZJH 不在流程里的节点：没有连接器
@@ -162,10 +162,10 @@ TEST_CASE("Q2b-T2 参数侧候选：自己与下游不出现、并行支路出�
     const QVector<FieldCand> vecOk = paramSources(f, reg(), QStringLiteral("判定"), QStringLiteral("useNodes"));
     CHECK(hasCand(vecOk, QStringLiteral("卡尺"), QStringLiteral("ok")));
     for (const FieldCand& c : vecOk) CHECK(c.strField == QStringLiteral("ok"));
-    // 20261011 ZJH 位置修正的整节点引用：只给工具（字段空），自己与下游不出现
-    const QVector<FieldCand> vecNode = paramSources(f, reg(), QStringLiteral("位置修正"), QStringLiteral("nodeA"));
+    // 20261011 ZJH 几何运算的整节点引用：只给工具（字段空），自己与下游不出现
+    const QVector<FieldCand> vecNode = paramSources(f, reg(), QStringLiteral("几何运算"), QStringLiteral("nodeA"));
     CHECK(hasCand(vecNode, QStringLiteral("形状匹配"), QString()));
-    CHECK_FALSE(hasNode(vecNode, QStringLiteral("位置修正")));
+    CHECK_FALSE(hasNode(vecNode, QStringLiteral("几何运算")));
     CHECK_FALSE(hasNode(vecNode, QStringLiteral("卡尺")));
     for (const FieldCand& c : vecNode) CHECK(c.strField.isEmpty());
     // 20261011 ZJH 并行支路：斑点不是卡尺的下游，卡尺的输入图候选里可以有它出的图（如果它出图）；至少斑点不该因「不是上游」被排除——检查数值口径
@@ -183,11 +183,11 @@ TEST_CASE("Q2b-T2 结果侧候选：自己与上游不出现；只列接得住�
     CHECK(hasTarget(vecImg, QStringLiteral("斑点"), QStringLiteral("imageFrom")));
     CHECK_FALSE(hasTarget(vecImg, QStringLiteral("判定"), QStringLiteral("rule1Left")));
     CHECK_FALSE(hasTarget(vecImg, QStringLiteral("图像源"), QStringLiteral("imageFrom")));   // 20261011 ZJH 自己
-    // 20261011 ZJH 卡尺的量测值：判定的规则能接；上游（位置修正、形状匹配）不出现
+    // 20261011 ZJH 卡尺的量测值：判定的规则能接；上游（几何运算、形状匹配）不出现
     const QVector<ResultTarget> vecVal = resultTargets(f, reg(), QStringLiteral("卡尺"), QStringLiteral("value"));
     CHECK(hasTarget(vecVal, QStringLiteral("判定"), QStringLiteral("rule1Left")));
     for (const ResultTarget& t : vecVal) {
-        CHECK(t.strNode != QStringLiteral("位置修正"));
+        CHECK(t.strNode != QStringLiteral("几何运算"));
         CHECK(t.strNode != QStringLiteral("形状匹配"));
         CHECK(t.format != NodeRefFormat::BareName);   // 20261011 ZJH 整节点引用不列
     }
@@ -203,7 +203,7 @@ TEST_CASE("Q2b-T2 触发候选：除自己、下游、已直接连着的以外�
     CHECK(lst.contains(QStringLiteral("图像源")));
     CHECK(lst.contains(QStringLiteral("形状匹配")));
     CHECK(lst.contains(QStringLiteral("卡尺")));              // 20261011 ZJH 并行支路
-    CHECK_FALSE(lst.contains(QStringLiteral("位置修正")));    // 20261011 ZJH 已直接连着
+    CHECK_FALSE(lst.contains(QStringLiteral("几何运算")));    // 20261011 ZJH 已直接连着
     CHECK_FALSE(lst.contains(QStringLiteral("斑点")));        // 20261011 ZJH 自己
     CHECK_FALSE(lst.contains(QStringLiteral("判定")));        // 20261011 ZJH 下游
     CHECK(lst.indexOf(QStringLiteral("图像源")) < lst.indexOf(QStringLiteral("形状匹配")));   // 20261011 ZJH 拓扑序
@@ -236,12 +236,12 @@ TEST_CASE("Q2b-T2 断开后边的去留：因断开从数据变触发才删；�
     Flow a2 = b2;
     a2.node(QStringLiteral("判定"))->params.set(QStringLiteral("useNodes"), QString());
     CHECK_FALSE(edgeDropsAfterDisconnect(b2, a2, &reg(), QStringLiteral("卡尺"), QStringLiteral("判定")));
-    // 20261011 ZJH ③ 卡尺跟随基准、位置修正是第一前驱：清掉读位置修正的输入图，边留（基准还沿它走）
+    // 20261011 ZJH ③ 卡尺跟随基准、几何运算是第一前驱：清掉读几何运算的输入图，边留（基准还沿它走）
     Flow b3 = demo();
-    b3.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("位置修正.image"));
+    b3.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("几何运算.image"));
     Flow a3 = b3;
     a3.node(QStringLiteral("卡尺"))->params.set(QStringLiteral("imageFrom"), QStringLiteral("图像源.image"));
-    CHECK_FALSE(edgeDropsAfterDisconnect(b3, a3, &reg(), QStringLiteral("位置修正"), QStringLiteral("卡尺")));
+    CHECK_FALSE(edgeDropsAfterDisconnect(b3, a3, &reg(), QStringLiteral("几何运算"), QStringLiteral("卡尺")));
     // 20261011 ZJH ④ 条件门：怎么改都留
     Flow b4 = demo();
     b4.nodes << mk(QStringLiteral("条件"), QStringLiteral("Condition"));
@@ -324,91 +324,10 @@ TEST_CASE("Q2d-T11 群组成员的连接候选：只列组外的，且连上不�
 }
 
 // ============================================================================
-// 20261101 ZJH F2 用户 11-01 现场「位置修正根本没法用」：来源要手填节点名 / 拖页签、找不到办法；卡尺跟着谁走看不出来
+// 20261101 ZJH F2 用户 11-01 现场「位置修正根本没法用」：卡尺跟着谁走看不出来（20261103 ZJH 位置修正已删，只留跟随看得见那条）
 // ============================================================================
 
-// 20261101 ZJH 能不能当点、给角度用哪个字段：按注册表的输出字段认，不写死类型名
-TEST_CASE("F2 位置修正来源：能出点 = 声明了标量 row / col；角度字段 = 第一个以度为单位的标量") {
-    CHECK(nodeOutputsPoint(reg(), QStringLiteral("ShapeMatch")));               // 20261101 ZJH 轮廓匹配：row / col
-    CHECK(nodeOutputsPoint(reg(), QStringLiteral("FindCircle")));               // 20261101 ZJH 找圆：圆心 row / col
-    CHECK_FALSE(nodeOutputsPoint(reg(), QStringLiteral("FitLine")));            // 20261101 ZJH 拟合直线：row1 / col1……不算点
-    CHECK_FALSE(nodeOutputsPoint(reg(), QStringLiteral("ImageSource")));        // 20261101 ZJH 图像源：没有点
-    CHECK_FALSE(nodeOutputsPoint(reg(), QStringLiteral("Fixture")));            // 20261101 ZJH 位置修正自己：curRow 不是 row
-    CHECK_FALSE(nodeOutputsPoint(reg(), QStringLiteral("没有这个类型")));         // 20261101 ZJH 注册表里没有：不算
-    CHECK(angleFieldOf(reg(), QStringLiteral("ShapeMatch")) == QStringLiteral("angle"));   // 20261101 ZJH 轮廓匹配的角度（°；angles 是列表，不算）
-    CHECK(angleFieldOf(reg(), QStringLiteral("FitLine")) == QStringLiteral("phi"));        // 20261101 ZJH 拟合直线的角度（deg）
-    CHECK(angleFieldOf(reg(), QStringLiteral("FindCircle")).isEmpty());                    // 20261101 ZJH 找圆不给角度
-}
-
-// 20261101 ZJH 图像源 → 找圆 → 轮廓匹配 → 位置修正 → 卡尺；拟合直线挂在图像源旁边（不是位置修正的上游）
-static Flow fixtureFlow() {
-    Flow f;                                                                    // 20261101 ZJH 交回的流程
-    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("找圆"), QStringLiteral("FindCircle"))
-            << mk(QStringLiteral("轮廓匹配"), QStringLiteral("ShapeMatch")) << mk(QStringLiteral("位置修正"), QStringLiteral("Fixture"))
-            << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper")) << mk(QStringLiteral("拟合直线"), QStringLiteral("FitLine"));
-    link(f, QStringLiteral("图像源"), QStringLiteral("找圆"));                  // 20261101 ZJH 主链
-    link(f, QStringLiteral("找圆"), QStringLiteral("轮廓匹配"));                // 20261101 ZJH 主链
-    link(f, QStringLiteral("轮廓匹配"), QStringLiteral("位置修正"));            // 20261101 ZJH 主链
-    link(f, QStringLiteral("位置修正"), QStringLiteral("卡尺"));                // 20261101 ZJH 主链
-    link(f, QStringLiteral("图像源"), QStringLiteral("拟合直线"));              // 20261101 ZJH 旁支：不是位置修正的上游
-    return f;                                                                  // 20261101 ZJH 交回
-}
-
-TEST_CASE("F2 位置修正自动接来源：新插的接最近能出点的、带角度就点 + 角度；已有节点只补 nodeA、不改人家的来源；nodeA 有值不动") {
-    Flow f = fixtureFlow();                                                    // 20261101 ZJH 流程
-    // 20261101 ZJH ① 新插进来的、锚点轮廓匹配：nodeA = 轮廓匹配、点 + 角度、nodeB = 轮廓匹配、角度字段 angle
-    abi::ParamSet ps = fixtureAutoSource(f, reg(), QStringLiteral("位置修正"), QStringLiteral("轮廓匹配"), true);
-    CHECK(ps.value(QStringLiteral("nodeA")).toString() == QStringLiteral("轮廓匹配"));
-    CHECK(ps.value(QStringLiteral("sourceKind")).toString() == QStringLiteral("pointAngle"));
-    CHECK(ps.value(QStringLiteral("nodeB")).toString() == QStringLiteral("轮廓匹配"));
-    CHECK(ps.value(QStringLiteral("angleField")).toString() == QStringLiteral("angle"));
-    // 20261101 ZJH ② 起点空 = 它的首前驱（同 ①）
-    CHECK(fixtureAutoSource(f, reg(), QStringLiteral("位置修正"), QString(), true).value(QStringLiteral("nodeA")).toString() == QStringLiteral("轮廓匹配"));
-    // 20261101 ZJH ③ 锚点自己不出点（图像源）：沿首前驱往上——图像源是根，没找到 → 空集
-    CHECK(fixtureAutoSource(f, reg(), QStringLiteral("位置修正"), QStringLiteral("图像源"), true).keys().isEmpty());
-    // 20261101 ZJH ④ 轮廓匹配停用：只接力不出点，往上找到找圆——找圆不给角度：只写 nodeA，来源留单点
-    f.node(QStringLiteral("轮廓匹配"))->bEnabled = false;
-    ps = fixtureAutoSource(f, reg(), QStringLiteral("位置修正"), QStringLiteral("轮廓匹配"), true);
-    CHECK(ps.value(QStringLiteral("nodeA")).toString() == QStringLiteral("找圆"));
-    CHECK_FALSE(ps.contains(QStringLiteral("sourceKind")));
-    CHECK_FALSE(ps.contains(QStringLiteral("nodeB")));
-    f.node(QStringLiteral("轮廓匹配"))->bEnabled = true;
-    // 20261101 ZJH ⑤ 已有节点（连线 / 换位）：只补 nodeA，单点不升成点 + 角度
-    ps = fixtureAutoSource(f, reg(), QStringLiteral("位置修正"), QString(), false);
-    CHECK(ps.value(QStringLiteral("nodeA")).toString() == QStringLiteral("轮廓匹配"));
-    CHECK_FALSE(ps.contains(QStringLiteral("sourceKind")));
-    // 20261101 ZJH ⑥ 已有节点、来源已是点 + 角度、nodeB 空：补 nodeB 与角度字段
-    f.node(QStringLiteral("位置修正"))->params.set(QStringLiteral("sourceKind"), QStringLiteral("pointAngle"));
-    ps = fixtureAutoSource(f, reg(), QStringLiteral("位置修正"), QString(), false);
-    CHECK(ps.value(QStringLiteral("nodeB")).toString() == QStringLiteral("轮廓匹配"));
-    CHECK(ps.value(QStringLiteral("angleField")).toString() == QStringLiteral("angle"));
-    // 20261101 ZJH ⑦ nodeA 已有值：一个键都不写（人家选过的来源不碰）
-    f.node(QStringLiteral("位置修正"))->params.set(QStringLiteral("nodeA"), QStringLiteral("找圆"));
-    CHECK(fixtureAutoSource(f, reg(), QStringLiteral("位置修正"), QString(), true).keys().isEmpty());
-    // 20261101 ZJH ⑧ 不是位置修正：空集
-    CHECK(fixtureAutoSource(f, reg(), QStringLiteral("卡尺"), QStringLiteral("轮廓匹配"), true).keys().isEmpty());
-}
-
-TEST_CASE("F2 位置修正来源下拉：只列上游里能出点的；角度来源只列给角度的、第二点来源列能出点的、单点没有") {
-    Flow f = fixtureFlow();                                                    // 20261101 ZJH 流程
-    const QString kFix = QStringLiteral("位置修正");                            // 20261101 ZJH 被测节点
-    // 20261101 ZJH 位置来源：找圆、轮廓匹配（拓扑序）；图像源不出点、卡尺是下游、拟合直线不是上游，都不列
-    CHECK(fixtureSourceCandidates(f, reg(), kFix, QStringLiteral("nodeA")) == QStringList{QStringLiteral("找圆"), QStringLiteral("轮廓匹配")});
-    // 20261101 ZJH 单点：nodeB 不用，没有候选
-    CHECK(fixtureSourceCandidates(f, reg(), kFix, QStringLiteral("nodeB")).isEmpty());
-    // 20261101 ZJH 点 + 角度：只列给角度的（轮廓匹配）
-    f.node(kFix)->params.set(QStringLiteral("sourceKind"), QStringLiteral("pointAngle"));
-    CHECK(fixtureSourceCandidates(f, reg(), kFix, QStringLiteral("nodeB")) == QStringList{QStringLiteral("轮廓匹配")});
-    // 20261101 ZJH 两点：列能出点的
-    f.node(kFix)->params.set(QStringLiteral("sourceKind"), QStringLiteral("twoPoints"));
-    CHECK(fixtureSourceCandidates(f, reg(), kFix, QStringLiteral("nodeB")) == QStringList{QStringLiteral("找圆"), QStringLiteral("轮廓匹配")});
-    // 20261101 ZJH 停用的上游不列
-    f.node(QStringLiteral("找圆"))->bEnabled = false;
-    CHECK(fixtureSourceCandidates(f, reg(), kFix, QStringLiteral("nodeA")) == QStringList{QStringLiteral("轮廓匹配")});
-    // 20261101 ZJH 别的键、不是位置修正：空
-    CHECK(fixtureSourceCandidates(f, reg(), kFix, QStringLiteral("angleField")).isEmpty());
-    CHECK(fixtureSourceCandidates(f, reg(), QStringLiteral("卡尺"), QStringLiteral("nodeA")).isEmpty());
-}
+// 20261103 ZJH 位置修正来源的三条（能出点 / 角度字段、自动接来源、来源下拉）随位置修正删掉（用户 11-03「位置修正整个删掉」）
 
 // 20261101 ZJH F2 小尾巴：baseProducerOf（界面「跟随：X」、一键调优用）原来按「输出字段里声明了 base」认提供者——找顶点声明了 base，
 // 却只在开了「输出基准」时才发；没开时它被当成卡尺的提供者，界面说卡尺跟着找顶点走、其实跟的是更上游的匹配。与引擎 producesBase 同口径

@@ -196,16 +196,14 @@ TEST_CASE("② 引用体检: 判定规则——字段不在、种类、只填一
 TEST_CASE("② 引用体检: 发送模板、PLC 表、必填槽、依赖键藏起来的槽") {
     Flow f = basic();
     f.nodes << mk(QStringLiteral("发送"), QStringLiteral("SendResult")) << mk(QStringLiteral("PLC写"), QStringLiteral("PlcWrite"))
-            << mk(QStringLiteral("几何"), QStringLiteral("GeoCalc")) << mk(QStringLiteral("修正"), QStringLiteral("Fixture"));
+            << mk(QStringLiteral("几何"), QStringLiteral("GeoCalc")) << mk(QStringLiteral("像转"), QStringLiteral("PixelToPhysical"));   // 20261103 ZJH 原是位置修正，随它删掉换成像素转物理（同样有必填槽、按模式藏的槽）
     link(f, QStringLiteral("卡尺"), QStringLiteral("发送"));
     link(f, QStringLiteral("卡尺"), QStringLiteral("PLC写"));
     link(f, QStringLiteral("卡尺"), QStringLiteral("几何"));
-    link(f, QStringLiteral("卡尺"), QStringLiteral("修正"));
+    link(f, QStringLiteral("卡尺"), QStringLiteral("像转"));
     f.node(QStringLiteral("发送"))->params.set(QStringLiteral("template"), QStringLiteral("{station},{卡尺},{图像源.image},{卡尺.width}"));
     f.node(QStringLiteral("PLC写"))->params.set(QStringLiteral("rows"), QStringLiteral("[{\"key\":\"卡尺.width\"},1,{\"key\":\"\"}]"));
-    f.node(QStringLiteral("修正"))->params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺"));
-    f.node(QStringLiteral("修正"))->params.set(QStringLiteral("sourceKind"), QStringLiteral("pointAngle"));   // 这个模式 nodeB 必填
-    QVector<RefIssue> vec = checkNodeRefs(f, reg());
+    QVector<RefIssue> vec = checkNodeRefs(f, reg());   // 20261103 ZJH 像转的 nodeA 空着（必填）
     CHECK(countOf(vec, QStringLiteral("发送"), QStringLiteral("template"), RefIssueCode::TemplatePlaceholder) == 1);   // {卡尺}
     CHECK(countOf(vec, QStringLiteral("发送"), QStringLiteral("template"), RefIssueCode::KindMismatch) == 1);          // {图像源.image}
     CHECK(countOf(vec, QStringLiteral("PLC写"), QStringLiteral("rows"), RefIssueCode::BadRows) == 2);                  // 非对象行、空 key
@@ -221,29 +219,25 @@ TEST_CASE("② 引用体检: 发送模板、PLC 表、必填槽、依赖键藏�
     }
     CHECK(countOf(vec, QStringLiteral("几何"), QStringLiteral("nodeA"), RefIssueCode::RequiredEmpty) == 1);
     CHECK(countOf(vec, QStringLiteral("几何"), QStringLiteral("nodeB"), RefIssueCode::RequiredEmpty) == 1);
-    CHECK(countOf(vec, QStringLiteral("修正"), QStringLiteral("nodeB"), RefIssueCode::RequiredEmpty) == 1);
+    CHECK(countOf(vec, QStringLiteral("像转"), QStringLiteral("nodeA"), RefIssueCode::RequiredEmpty) == 1);   // 20261103 ZJH 原核位置修正点 + 角度时 nodeB 必填
     // 模板缺字段策略是「留空」时，不认识的占位符只提醒
     f.node(QStringLiteral("发送"))->params.set(QStringLiteral("onMissing"), QStringLiteral("empty"));
     vec = checkNodeRefs(f, reg());
     REQUIRE(find(vec, QStringLiteral("发送"), QStringLiteral("template"), RefIssueCode::TemplatePlaceholder) != nullptr);
     CHECK(find(vec, QStringLiteral("发送"), QStringLiteral("template"), RefIssueCode::TemplatePlaceholder)->level == RefIssueLevel::Warning);
-    // 修正切到不用 nodeB 的模式，nodeB 里残留一个不存在的名字：面板把它藏起来了，运行期也不读——不报
+    // 像转切到不用 nodeB 的模式（单点），nodeB 里残留一个不存在的名字：面板把它藏起来了，运行期也不读——不报
+    // （20261103 ZJH 原用位置修正切出点 + 角度 / 两点模式，随它删掉换成像素转物理）
     Flow g = f;
-    const QVector<abi::ParamSpec> vecSpecs = reg().paramSpecs(QStringLiteral("Fixture"));
-    QString strOtherMode;
-    for (const abi::ParamSpec& s : vecSpecs) {
-        if (s.strKey != QLatin1String("sourceKind")) continue;
-        for (const QVariant& v : s.lstEnumValue) {
-            const QString strMode = v.toString();
-            if (strMode != QLatin1String("pointAngle") && strMode != QLatin1String("twoPoints")) { strOtherMode = strMode; break; }
-        }
-    }
-    REQUIRE_FALSE(strOtherMode.isEmpty());
-    g.node(QStringLiteral("修正"))->params.set(QStringLiteral("sourceKind"), strOtherMode);
-    g.node(QStringLiteral("修正"))->params.set(QStringLiteral("nodeB"), QStringLiteral("早就删掉的节点"));
+    g.node(QStringLiteral("像转"))->params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺"));
+    g.node(QStringLiteral("像转"))->params.set(QStringLiteral("kind"), QStringLiteral("point"));
+    g.node(QStringLiteral("像转"))->params.set(QStringLiteral("nodeB"), QStringLiteral("早就删掉的节点"));
     vec = checkNodeRefs(g, reg());
-    CHECK(countOf(vec, QStringLiteral("修正"), QStringLiteral("nodeB"), RefIssueCode::NodeMissing) == 0);
-    CHECK(countOf(vec, QStringLiteral("修正"), QStringLiteral("nodeB"), RefIssueCode::RequiredEmpty) == 0);
+    CHECK(countOf(vec, QStringLiteral("像转"), QStringLiteral("nodeB"), RefIssueCode::NodeMissing) == 0);
+    CHECK(countOf(vec, QStringLiteral("像转"), QStringLiteral("nodeB"), RefIssueCode::RequiredEmpty) == 0);
+    // 20261103 ZJH 对照：切回两点档（nodeB 露出来），同一个残留名字就要报——证明上面不报是因为藏起来了
+    g.node(QStringLiteral("像转"))->params.set(QStringLiteral("kind"), QStringLiteral("twoPoints"));
+    vec = checkNodeRefs(g, reg());
+    CHECK_MESSAGE(countOf(vec, QStringLiteral("像转"), QStringLiteral("nodeB"), RefIssueCode::NodeMissing) == 1, dump(vec).toStdString());
 }
 
 // 20260928 ZJH ⑤a P1：多值不再静默取首——编辑期就是错误
@@ -252,11 +246,11 @@ Flow multiFlow() {
     Flow f = basic();
     f.nodes << mk(QStringLiteral("阵列"), QStringLiteral("CaliperArray")) << mk(QStringLiteral("码"), QStringLiteral("BarCode"))
             << mk(QStringLiteral("发送"), QStringLiteral("SendResult")) << mk(QStringLiteral("PLC写"), QStringLiteral("PlcWrite"))
-            << mk(QStringLiteral("像转"), QStringLiteral("PixelToPhysical")) << mk(QStringLiteral("修正"), QStringLiteral("Fixture"))
+            << mk(QStringLiteral("像转"), QStringLiteral("PixelToPhysical"))   // 20261103 ZJH 原还有一个位置修正「修正」，随它删掉
             << mk(QStringLiteral("门"), QStringLiteral("Condition"));
     link(f, QStringLiteral("图像源"), QStringLiteral("阵列"));
     link(f, QStringLiteral("图像源"), QStringLiteral("码"));
-    for (const QString& strTo : {QStringLiteral("发送"), QStringLiteral("PLC写"), QStringLiteral("像转"), QStringLiteral("修正"), QStringLiteral("门")}) {
+    for (const QString& strTo : {QStringLiteral("发送"), QStringLiteral("PLC写"), QStringLiteral("像转"), QStringLiteral("门")}) {
         link(f, QStringLiteral("阵列"), strTo);
         link(f, QStringLiteral("码"), strTo);
         link(f, QStringLiteral("卡尺"), strTo);
@@ -265,7 +259,7 @@ Flow multiFlow() {
 }
 }   // namespace
 
-TEST_CASE("⑤a 体检: 多值接单值是错误——模板、PLC 写表；取值字段 / 角度字段按它读的节点查（不在用的模式不查）") {
+TEST_CASE("⑤a 体检: 多值接单值是错误——模板、PLC 写表；取值字段按它读的节点查（不在用的模式不查）") {   // 20261103 ZJH 「角度字段」那半随位置修正删掉
     Flow f = multiFlow();
     f.node(QStringLiteral("发送"))->params.set(QStringLiteral("template"), QStringLiteral("{阵列.values}"));
     f.node(QStringLiteral("PLC写"))->params.set(QStringLiteral("rows"), QStringLiteral("[{\"key\":\"阵列.values\"}]"));
@@ -273,11 +267,6 @@ TEST_CASE("⑤a 体检: 多值接单值是错误——模板、PLC 写表；取�
     px.params.set(QStringLiteral("kind"), QStringLiteral("length"));
     px.params.set(QStringLiteral("nodeA"), QStringLiteral("阵列"));
     px.params.set(QStringLiteral("valueField"), QStringLiteral("values"));
-    FlowNode& fx = *f.node(QStringLiteral("修正"));
-    fx.params.set(QStringLiteral("sourceKind"), QStringLiteral("pointAngle"));
-    fx.params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺"));
-    fx.params.set(QStringLiteral("nodeB"), QStringLiteral("阵列"));
-    fx.params.set(QStringLiteral("angleField"), QStringLiteral("values"));
     QVector<RefIssue> vec = checkNodeRefs(f, reg());
     const RefIssue* pT = find(vec, QStringLiteral("发送"), QStringLiteral("template"), RefIssueCode::KindList);
     REQUIRE_MESSAGE(pT != nullptr, dump(vec).toStdString());   // 原先模板对列表完全不查，运行期发第一个
@@ -290,9 +279,6 @@ TEST_CASE("⑤a 体检: 多值接单值是错误——模板、PLC 写表；取�
     REQUIRE_MESSAGE(pV != nullptr, dump(vec).toStdString());   // 原先取值字段不在任何表里，体检看不见
     CHECK(pV->level == RefIssueLevel::Error);
     CHECK(pV->strTargetNode == QStringLiteral("阵列"));
-    const RefIssue* pA = find(vec, QStringLiteral("修正"), QStringLiteral("angleField"), RefIssueCode::KindList);
-    REQUIRE(pA != nullptr);
-    CHECK(pA->strTargetNode == QStringLiteral("阵列"));   // 角度字段读的是 nodeB
     // 取值字段接文字：运行期任何文字都当接线错误（BadInput）——这里是错误，不是提醒
     px.params.set(QStringLiteral("nodeA"), QStringLiteral("码"));
     px.params.set(QStringLiteral("valueField"), QStringLiteral("text"));
@@ -337,18 +323,18 @@ TEST_CASE("⑤a 体检: 条件源按元素类型收——数值 / 文字列表�
     CHECK_MESSAGE(find(vec, QStringLiteral("门"), QStringLiteral("op"), RefIssueCode::GateTextTruth) != nullptr, dump(vec).toStdString());
 }
 
-TEST_CASE("⑤a 提交闸: 改一个不是引用的键（位置修正换到点+角度）引出的新错误也算——按整份流程比；无关的键没有新错误") {
+// 20261103 ZJH 原用「位置修正换到点 + 角度让角度字段开始被读」，位置修正随用户 11-03 拍板删掉，换成像素转物理换到长度档让取值字段开始被读
+TEST_CASE("⑤a 提交闸: 改一个不是引用的键（像素转物理换到长度档）引出的新错误也算——按整份流程比；无关的键没有新错误") {
     Flow f = multiFlow();
-    FlowNode& fx = *f.node(QStringLiteral("修正"));
-    fx.params.set(QStringLiteral("sourceKind"), QStringLiteral("point"));   // 角度字段这时不在用
-    fx.params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺"));
-    fx.params.set(QStringLiteral("nodeB"), QStringLiteral("阵列"));
-    fx.params.set(QStringLiteral("angleField"), QStringLiteral("values"));
-    CHECK(countOf(checkNodeRefs(f, reg()), QStringLiteral("修正"), QStringLiteral("angleField"), RefIssueCode::KindList) == 0);
-    // 原先属性面板只拦引用槽的键：sourceKind 不是引用槽，这一下直接热更新进产线
-    const QVector<RefIssue> vecNew = newRefErrorsForEdit(f, QStringLiteral("修正"), QStringLiteral("sourceKind"), QStringLiteral("pointAngle"), reg());
-    CHECK_MESSAGE(find(vecNew, QStringLiteral("修正"), QStringLiteral("angleField"), RefIssueCode::KindList) != nullptr, dump(vecNew).toStdString());
-    CHECK(newRefErrorsForEdit(f, QStringLiteral("修正"), QStringLiteral("refRow"), 12.0, reg()).isEmpty());
+    FlowNode& px = *f.node(QStringLiteral("像转"));
+    px.params.set(QStringLiteral("kind"), QStringLiteral("twoPoints"));   // 取值字段这时不在用
+    px.params.set(QStringLiteral("nodeA"), QStringLiteral("阵列"));
+    px.params.set(QStringLiteral("valueField"), QStringLiteral("values"));
+    CHECK(countOf(checkNodeRefs(f, reg()), QStringLiteral("像转"), QStringLiteral("valueField"), RefIssueCode::KindList) == 0);
+    // 原先属性面板只拦引用槽的键：kind 不是引用槽，这一下直接热更新进产线
+    const QVector<RefIssue> vecNew = newRefErrorsForEdit(f, QStringLiteral("像转"), QStringLiteral("kind"), QStringLiteral("length"), reg());
+    CHECK_MESSAGE(find(vecNew, QStringLiteral("像转"), QStringLiteral("valueField"), RefIssueCode::KindList) != nullptr, dump(vecNew).toStdString());
+    CHECK(newRefErrorsForEdit(f, QStringLiteral("像转"), QStringLiteral("unit"), QStringLiteral("mm"), reg()).isEmpty());   // 20261103 ZJH 改单位：无关的键
     // 「只填一侧」只认挂在被编辑键上的：先填右的录入，「只填了右侧」挂在空着的左侧、不是正在编辑的键——不拦
     // （20260928 ZJH ⑤a P4：右侧可空之后「只填了左」不再报，改用「先填右」来钉这条规则）
     Flow j = basic();
@@ -442,29 +428,24 @@ TEST_CASE("⑤a 基准只量第一个: 跟随节点与实例源两头提醒；�
     CHECK(countOf(vec, QStringLiteral("找圆"), QString(), RefIssueCode::BaseFirstOnly) == 0);   // 别的跟随节点不混进来（属性面板只看这一个）
 }
 
-TEST_CASE("⑤a 基准只量第一个: 灰度匹配查找个数 0 = 找全部；位置修正读多实例源不把多实例「洗」掉；停用的源不算") {
+// 20261103 ZJH 原还核「位置修正读多实例源不把多实例洗掉」那一半，随位置修正删掉；换成「隔着只接力、不发基准的预处理照样追到实例源」
+TEST_CASE("⑤a 基准只量第一个: 灰度匹配查找个数 0 = 找全部；隔着不发基准的节点照样追到实例源；停用的源不算") {
     Flow f;
     f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("灰度"), QStringLiteral("NccMatch"))
-            << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper")) << mk(QStringLiteral("修正"), QStringLiteral("Fixture"))
+            << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper")) << mk(QStringLiteral("预处理"), QStringLiteral("Preprocess"))
             << mk(QStringLiteral("斑点"), QStringLiteral("Blob"));
     link(f, QStringLiteral("图像源"), QStringLiteral("灰度"));
     link(f, QStringLiteral("灰度"), QStringLiteral("卡尺"));
-    link(f, QStringLiteral("灰度"), QStringLiteral("修正"));
-    link(f, QStringLiteral("修正"), QStringLiteral("斑点"));
+    link(f, QStringLiteral("灰度"), QStringLiteral("预处理"));
+    link(f, QStringLiteral("预处理"), QStringLiteral("斑点"));
     f.node(QStringLiteral("灰度"))->params.set(QStringLiteral("numMatches"), 0);   // 0 = 找全部（原先的判据「> 1」漏掉它）
-    f.node(QStringLiteral("修正"))->params.set(QStringLiteral("nodeA"), QStringLiteral("灰度"));   // 用实例源第 1 个的位置建基准
     QVector<RefIssue> vec = checkNodeRefs(f, reg());
     const RefIssue* pC = find(vec, QStringLiteral("卡尺"), QString(), RefIssueCode::BaseFirstOnly);
     REQUIRE_MESSAGE(pC != nullptr, dump(vec).toStdString());
     CHECK(pC->strText.contains(QStringLiteral("找全部")));
     const RefIssue* pB = find(vec, QStringLiteral("斑点"), QString(), RefIssueCode::BaseFirstOnly);
-    REQUIRE_MESSAGE(pB != nullptr, dump(vec).toStdString());   // 走到位置修正（它发 base）不能就此停——它的 base 来自实例源
+    REQUIRE_MESSAGE(pB != nullptr, dump(vec).toStdString());   // 预处理不发基准、只接力：斑点的基准仍来自实例源
     CHECK(pB->strTargetNode == QStringLiteral("灰度"));
-    CHECK(pB->strText.contains(QStringLiteral("经「修正」")));
-    // 位置修正读的是单实例节点：不报
-    f.node(QStringLiteral("修正"))->params.set(QStringLiteral("nodeA"), QStringLiteral("卡尺"));
-    vec = checkNodeRefs(f, reg());
-    CHECK(countOf(vec, QStringLiteral("斑点"), QString(), RefIssueCode::BaseFirstOnly) == 0);
     // 停用的实例源这一轮不跑、不发基准：不报
     f.node(QStringLiteral("灰度"))->bEnabled = false;
     vec = checkNodeRefs(f, reg());

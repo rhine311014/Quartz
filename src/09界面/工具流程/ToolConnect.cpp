@@ -1,7 +1,6 @@
 // 20261011 ZJH Q2b-T2 工具工作区的连接逻辑（见头文件）
 #include "ToolConnect.h"
 #include "CheckItem.h"          // abi::kFieldOk：点名列表只列出「通过」的工具
-#include "FixtureRef.h"         // 20261101 ZJH F2：位置修正的类型名
 #include "FlowGroups.h"         // 20261029 ZJH 审核 A8-3：insertAnchorFor（选中的在群组里 → 插到群组之后）
 #include "ImageBinding.h"       // nodeTakesImageInput / imageKeyForUpstream：插入时自动连图
 #include "ToolFlowGeometry.h"   // toolEdgeKind：断开后边的去留
@@ -292,118 +291,6 @@ QVector<FieldCand> groupParamSources(const vision::Flow& flow, const vision::Too
         vec.push_back(c);     // 20261031 ZJH 收下
     }
     return vec;               // 20261031 ZJH 返回筛过的候选
-}
-
-namespace {
-// 20261101 ZJH F2：一个输出字段是不是「标量数值」（Double / Int；列表、图、矩阵都不算）
-bool scalarNumeric(const abi::FieldDesc& fd) {
-    return fd.nType == QMetaType::Double || fd.nType == QMetaType::Int;   // 20261101 ZJH 位置修正按数值读，只认这两种
-}
-// 20261101 ZJH F2：单位是不是「度」（插件里两种写法都有：形状匹配写 °、拟合直线写 deg）
-bool degreeUnit(const QString& strUnit) {
-    const QString t = strUnit.trimmed();   // 20261101 ZJH 去掉两头空白
-    return t == QStringLiteral("°") || t.compare(QStringLiteral("deg"), Qt::CaseInsensitive) == 0;   // 20261101 ZJH 两种写法都认
-}
-// 20261101 ZJH F2：节点参数的有效值（没写取缺省；位置修正的几个来源键缺省都已知，不必问规格）
-QString fixtureParam(const vision::FlowNode& node, const char* szKey, const QString& strDefault) {
-    return node.params.value(QString::fromLatin1(szKey), strDefault).toString().trimmed();   // 20261101 ZJH 去掉两头空白（手填的名字可能带空格）
-}
-}   // namespace
-
-// 20261101 ZJH F2：这个类型能不能当「点」用——声明了标量数值字段 row 与 col
-bool nodeOutputsPoint(const vision::ToolRegistry& registry, const QString& strType) {
-    if (!registry.has(strType)) return false;   // 20261101 ZJH 注册表里没有（插件没装）：不算
-    bool bRow = false;   // 20261101 ZJH 有没有 row
-    bool bCol = false;   // 20261101 ZJH 有没有 col
-    // 20261101 ZJH 逐个看声明的输出字段
-    for (const abi::FieldDesc& fd : registry.outputFields(strType)) {
-        if (!scalarNumeric(fd)) continue;                          // 20261101 ZJH 不是标量数值：跳过（rows / cols 是列表）
-        if (fd.strName == QLatin1String("row")) bRow = true;       // 20261101 ZJH 有 row
-        if (fd.strName == QLatin1String("col")) bCol = true;       // 20261101 ZJH 有 col
-    }
-    return bRow && bCol;   // 20261101 ZJH 两个都有才算点
-}
-
-// 20261101 ZJH F2：这个类型给角度用哪个字段——声明顺序里第一个单位是度的标量数值字段
-QString angleFieldOf(const vision::ToolRegistry& registry, const QString& strType) {
-    if (!registry.has(strType)) return QString();   // 20261101 ZJH 注册表里没有：没有
-    // 20261101 ZJH 逐个看声明的输出字段
-    for (const abi::FieldDesc& fd : registry.outputFields(strType)) {
-        if (scalarNumeric(fd) && degreeUnit(fd.strUnit)) return fd.strName;   // 20261101 ZJH 第一个以度为单位的标量
-    }
-    return QString();   // 20261101 ZJH 一个都没有：不给角度
-}
-
-// 20261101 ZJH F2：位置修正自动接来源要写的参数（见头文件）
-abi::ParamSet fixtureAutoSource(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strFixture, const QString& strStart, bool bNewNode) {
-    abi::ParamSet ps;                                        // 20261101 ZJH 要写的键值
-    const vision::FlowNode* pFix = flow.node(strFixture);    // 20261101 ZJH 位置修正节点
-    if (!pFix || pFix->strType != QLatin1String(abi::kFixtureType)) return ps;   // 20261101 ZJH 不在 / 不是位置修正：不写
-    if (!fixtureParam(*pFix, "nodeA", QString()).isEmpty()) return ps;           // 20261101 ZJH 已经选了位置来源：人家选过的不碰
-    // 20261101 ZJH 起点：给了就从它开始（插入时 = 锚点），没给从它的首前驱开始
-    QString strCur = strStart;
-    if (strCur.isEmpty() || strCur == strFixture) {           // 20261101 ZJH 没给起点（或给的是它自己）
-        const QStringList lstPred = flow.predecessors(strFixture);   // 20261101 ZJH 它的前驱
-        strCur = lstPred.isEmpty() ? QString() : lstPred.first();    // 20261101 ZJH 首前驱（基准与连图都沿它）
-    }
-    QString strSrc;          // 20261101 ZJH 找到的来源
-    QSet<QString> setSeen;   // 20261101 ZJH 环保护（正在编辑的草稿可能成环，界面线程不能转死）
-    // 20261101 ZJH 沿首前驱往上找最近一个能出点的启用节点
-    while (!strCur.isEmpty() && !setSeen.contains(strCur)) {
-        setSeen.insert(strCur);                              // 20261101 ZJH 记为已走过
-        const vision::FlowNode* p = flow.node(strCur);       // 20261101 ZJH 这一级
-        if (!p) break;                                       // 20261101 ZJH 断链（不会发生）：停
-        // 20261101 ZJH 启用且能出点：就是它（停用的只接力、这一轮不写 row / col）
-        if (p->bEnabled && strCur != strFixture && nodeOutputsPoint(registry, p->strType)) {
-            strSrc = strCur;   // 20261101 ZJH 记下
-            break;             // 20261101 ZJH 最近的那个
-        }
-        const QStringList lstPred = flow.predecessors(strCur);       // 20261101 ZJH 再往上一级
-        strCur = lstPred.isEmpty() ? QString() : lstPred.first();    // 20261101 ZJH 取首前驱，到根时为空
-    }
-    if (strSrc.isEmpty()) return ps;   // 20261101 ZJH 一路没有能出点的：不写（工具面板黄标，现场在下拉里选）
-    ps.set(QStringLiteral("nodeA"), strSrc);   // 20261101 ZJH 位置来源 = 它
-    const QString strAngle = angleFieldOf(registry, flow.node(strSrc)->strType);   // 20261101 ZJH 它给不给角度
-    if (strAngle.isEmpty()) return ps;   // 20261101 ZJH 不给角度（找圆）：只接位置，来源照旧（单点只跟平移）
-    const QString strKind = fixtureParam(*pFix, "sourceKind", QStringLiteral("point"));   // 20261101 ZJH 此刻的基准来源
-    const bool bNodeBEmpty = fixtureParam(*pFix, "nodeB", QString()).isEmpty();          // 20261101 ZJH 角度来源空着
-    // 20261101 ZJH 新插进来的：带角度的来源（匹配）直接用「点 + 角度」——缺省的「单点（不校正旋转）」在匹配后面等于把旋转扔了（用户 11-01 现场）
-    if (bNewNode && strKind == QLatin1String("point")) {
-        ps.set(QStringLiteral("sourceKind"), QStringLiteral("pointAngle"));   // 20261101 ZJH 点 + 角度
-        ps.set(QStringLiteral("nodeB"), strSrc);                              // 20261101 ZJH 角度也取它
-        ps.set(QStringLiteral("angleField"), strAngle);                       // 20261101 ZJH 取它的那个角度字段
-        return ps;                                                            // 20261101 ZJH 交回
-    }
-    // 20261101 ZJH 已有节点：不改人家选过的基准来源；只在已是「点 + 角度」、角度来源空着时补上
-    if (strKind == QLatin1String("pointAngle") && bNodeBEmpty) {
-        ps.set(QStringLiteral("nodeB"), strSrc);          // 20261101 ZJH 角度来源 = 它
-        ps.set(QStringLiteral("angleField"), strAngle);   // 20261101 ZJH 角度字段跟着它
-    }
-    return ps;   // 20261101 ZJH 交回
-}
-
-// 20261101 ZJH F2：位置修正来源下拉的候选（见头文件）
-QStringList fixtureSourceCandidates(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strFixture, const QString& strKey) {
-    const vision::FlowNode* pFix = flow.node(strFixture);   // 20261101 ZJH 位置修正节点
-    if (!pFix || pFix->strType != QLatin1String(abi::kFixtureType)) return {};   // 20261101 ZJH 不在 / 不是位置修正：没有候选
-    const bool bKeyA = strKey == QLatin1String("nodeA");     // 20261101 ZJH 位置来源
-    const bool bKeyB = strKey == QLatin1String("nodeB");     // 20261101 ZJH 角度 / 第二点来源
-    if (!bKeyA && !bKeyB) return {};                         // 20261101 ZJH 别的键：没有
-    const QString strKind = fixtureParam(*pFix, "sourceKind", QStringLiteral("point"));   // 20261101 ZJH 此刻的基准来源
-    if (bKeyB && strKind == QLatin1String("point")) return {};   // 20261101 ZJH 单点不用 B
-    const bool bWantAngle = bKeyB && strKind == QLatin1String("pointAngle");   // 20261101 ZJH 角度来源要给角度的；其余要能出点的
-    const QSet<QString> setUp = flow.ancestorsOf(strFixture);   // 20261101 ZJH 上游（选它们不会成环，也不用加边）
-    QStringList lst;   // 20261101 ZJH 结果（拓扑序）
-    // 20261101 ZJH 按执行先后逐个看
-    for (const QString& n : orderOf(flow)) {
-        if (!setUp.contains(n)) continue;                    // 20261101 ZJH 不是上游：不列（下游会成环、旁支这一轮不一定先跑）
-        const vision::FlowNode* p = flow.node(n);            // 20261101 ZJH 候选节点
-        if (!p || !p->bEnabled) continue;                    // 20261101 ZJH 停用的这一轮不写结果：不列
-        // 20261101 ZJH 按要什么判
-        const bool bFits = bWantAngle ? !angleFieldOf(registry, p->strType).isEmpty() : nodeOutputsPoint(registry, p->strType);
-        if (bFits) lst << n;                                 // 20261101 ZJH 收下
-    }
-    return lst;   // 20261101 ZJH 交回
 }
 
 // 20261031 ZJH 群组成员的结果「连接至…」候选：只列组外、且不在群组上游的

@@ -2,6 +2,12 @@
 
 ## [2026-11-03]
 
+### 11:29 - 位置修正整个删掉
+- **修改文件**: 删 `src/06检测工具/17位置修正/`（6 个文件）、`src/01视觉内核/abi/FixtureRef.h`、`src/tests/TestFixture.cpp`；新增 `src/01视觉内核/RetiredTools.h/.cpp`、`src/tests/TestRetiredTools.cpp`；改 `src/01视觉内核/RecipeDoc.h/.cpp`（loadSolutionFile 装成后摘退役节点）、`NodeRefs.cpp` / `NodeRefCheck.cpp` / `InstanceRegions.h/.cpp`（登记与体检去掉位置修正）、`src/10应用/main.cpp`（开机 / 换型报警「工具退役」+ 审计）、`src/09界面/编辑器/FlowEditController.h/.cpp`（删设基准 / 来源下拉 / 自动接来源；借前驱基准前核提供者上一轮出没出基准）、`FlowCanvas.h/.cpp`（删 setLinkHook）、`工具流程/ToolWorkspace*.h/.cpp`、`ToolConnect.h/.cpp`、`主题/ToolCatalog.cpp`、`工具目录/ToolWizard.h/.cpp`、`系统页/FirstRunGuide.cpp`、`节点设置/RegionPage.cpp`、`06检测工具/22几何校正/RectifyParams.cpp`、两份 README、`recipes/aa_corner.json`、CMake 三处、十余个用例、两份 .ts
+- **修改类型**: 删除 / 新增 / 修改
+- **修改内容**: 用户 11-03「这个位置修正老是要跑一帧，或者你把位置修正删了，所有形状匹配，轮廓匹配后面的工具都会根据粗定位来修正」，拍板整个删掉。老方案装载时把位置修正摘掉，出边改从它的首前驱出发并放在原位（后继的首前驱先后、基准接力、条件默认支都不变），群组成员去掉、方案置脏；每摘一个报警一句（下游现在跟谁 / 上游没匹配按图像坐标量 / 谁读了它的输出）并记审计。顺带修一个删掉位置修正后露出来的缺陷：在图上画框时本工具没记基准、沿首前驱借来的基准，若链上提供者上一轮没跑成（没训练），借到的是接力节点记下的单位阵，会把框按错的坐标写进参考系——现在提供者明确没跑成就不借、自动试跑后照实拒。代价（用户知情）：用找圆 / 拟合直线拼基准、不用模板的路没了，要不用模板的几何定位用找顶点「输出基准」
+- **关联功能**: 定位基准、老方案兼容、调机画框
+
 ### 10:36 - 轮廓匹配模板提取加「自动」
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`（模板提取加 auto 档、升到常用档）, `src/06检测工具/02形状匹配/ShapeMatchTool.h/.cpp`（自动档判据与改走从轮廓、训练摘要记实际走了哪条）, `src/09界面/主题/ToolCatalog.h/.cpp`（新建节点推荐值 newNodeParams）, `src/09界面/编辑器/FlowCanvasModel.cpp`（新建节点套推荐值）, `src/09界面/模板制作/TemplateParamRows.cpp`（场景一句话说自动走了哪条）, `src/tests/TestShapeMatch.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestTemplateParamRows.cpp`, `src/tests/TestPropertyModel.cpp`, `resources/i18n/quartz_en.ts`, `resources/i18n/tools_en.ts`
 - **修改类型**: 新增 / 修改

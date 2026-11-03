@@ -45,7 +45,7 @@ add_dependencies(quartz_tests quartz_tool_surfacetexture quartz_tool_scratchline
 # 找不到 DLL，不是算法错。现有环境没炸，只是因为此前跑过全量构建留下了 DLL，把缺口遮住了
 add_dependencies(quartz_tests quartz_tool_binarize quartz_tool_imagemath quartz_tool_imagetransform
                               quartz_tool_edgeimage quartz_tool_colorextract quartz_tool_pixeltophysical
-                              quartz_tool_preprocess quartz_tool_rectify quartz_tool_fixture)
+                              quartz_tool_preprocess quartz_tool_rectify)   # 20261103 ZJH quartz_tool_fixture 随位置修正删掉
 
 # 20260923 ZJH 用户 09-22 点名的两个新算子（光度立体 / 景深融合），同样只编 quartz_tests 也要带上
 add_dependencies(quartz_tests quartz_tool_photometric quartz_tool_edof)

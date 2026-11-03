@@ -10320,52 +10320,6 @@
         </message>
     </context>
     <context>
-        <name>FixtureParams</name>
-        <message>
-            <source>两点来源的两个参考点重合（(%1, %2) 与 (%3, %4)）：方向与距离都没有定义</source>
-            <translation>The two reference points of the two-point source coincide ((%1, %2) and (%3, %4)): direction and distance are undefined</translation>
-        </message>
-        <message>
-            <source>角度字段不能为空：拟合直线填 phi，形状匹配填 angle</source>
-            <translation>The angle field cannot be empty: enter phi for Fit Line, angle for Shape Match</translation>
-        </message>
-    </context>
-    <context>
-        <name>FixtureTool</name>
-        <message>
-            <source>还没选位置来源：在工具面板的「位置来源」里选上游的匹配 / 找圆等工具</source>
-            <translation>No position source selected: in the tool panel, pick an upstream match / find-circle tool under "Position source"</translation>
-        </message>
-        <message>
-            <source>还没选第二点来源：在工具面板的「角度来源 / 第二点来源」里选上游的找圆 / 匹配等工具</source>
-            <translation>No second-point source yet: pick an upstream Find Circle / match tool under "Angle source / Second-point source" on the tool board</translation>
-        </message>
-        <message>
-            <source>还没选角度来源：在工具面板的「角度来源 / 第二点来源」里选上游的匹配 / 拟合直线等工具</source>
-            <translation>No angle source yet: pick an upstream match / Fit Line tool under "Angle source / Second-point source" on the tool board</translation>
-        </message>
-        <message>
-            <source>还没设基准：先试跑一帧，再在工具面板点「把这一帧设为基准」</source>
-            <translation>No base set yet: run one frame first, then click "Set this frame as base" in the tool panel</translation>
-        </message>
-        <message>
-            <source>上游这一帧没量到位姿（%1 的 row/col%2）：基准未发布</source>
-            <translation>Upstream measured no pose in this frame (row/col of %1%2): base not published</translation>
-        </message>
-        <message>
-            <source>、%1 的角度/第二点</source>
-            <translation>, angle / second point of %1</translation>
-        </message>
-        <message>
-            <source>来料偏位：偏移 %1 px（上限 %2）、旋转 %3°（上限 %4）</source>
-            <translation>Part offset: shift %1 px (limit: %2), rotation %3° (limit: %4)</translation>
-        </message>
-        <message>
-            <source>不限</source>
-            <translation>Unlimited</translation>
-        </message>
-    </context>
-    <context>
         <name>Flow</name>
         <message>
             <source>nodes[%1]: name 与 type 必填</source>
@@ -10994,10 +10948,6 @@
         <message>
             <source>编号按「结果顺序」排；现在按分数排，同一个位置每件的编号会变——要编号对得上位置，改成按行或按列</source>
             <translation>numbering follows "Result order", which is currently by score, so the same position gets a different number on each part — to tie numbers to positions, order by row or by column</translation>
-        </message>
-        <message>
-            <source>%1的偏移 / 旋转上限相对一个示教位姿，逐个时从 #2 起会超限——在逐个检测里去掉上限，或把位置修正放到外面</source>
-            <translation>%1 has shift / rotation limits relative to one taught pose, so per instance everything from #2 on exceeds them — remove the limits inside the per-instance inspection, or move Position Correction outside it</translation>
         </message>
         <message>
             <source>%2与%1的逐个检测互相接在对方中间，排不出先后——理顺连线，让一个整体排在另一个前面</source>
@@ -12435,10 +12385,6 @@
         <message>
             <source>跟着「%1」（%2）的位置量</source>
             <translation>Measures at the position of "%1" (%2)</translation>
-        </message>
-        <message>
-            <source>基准经「%1」来自「%2」（%3）</source>
-            <translation>The base comes from "%2" (%3) via "%1"</translation>
         </message>
         <message>
             <source>「%1」开了逐个检测，但本节点没跟着逐个跑（见「%1」与本节点的体检）</source>
@@ -14115,6 +14061,29 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>参数 %1.%2 的值无法编成 JSON（类型 %3）</source>
             <translation>The value of parameter %1.%2 cannot be encoded as JSON (type %3)</translation>
+        </message>
+    </context>
+    <context>
+        <name>RetiredTools</name>
+        <message>
+            <source>工位「%1」：「%2」已摘掉（位置修正已退役），它后面没有工具，不影响别的</source>
+            <translation>Station "%1": "%2" was removed (Position Correction is retired); nothing follows it, so nothing else is affected</translation>
+        </message>
+        <message>
+            <source>工位「%1」：「%2」已摘掉（位置修正已退役，匹配后面的工具直接跟粗定位走），前后已接上，下游改跟「%3」的位置走；进调机看一眼下游的框还在不在件上</source>
+            <translation>Station "%1": "%2" was removed (Position Correction is retired; tools after a match follow its coarse location directly). The tools before and after it are reconnected and downstream tools now follow the position of "%3"; check in setup that the downstream boxes are still on the part</translation>
+        </message>
+        <message>
+            <source>工位「%1」：「%2」已摘掉（位置修正已退役），前后已接上；它上游没有匹配，下游工具现在按图像坐标量——要跟着件走，在前面加一个轮廓匹配</source>
+            <translation>Station "%1": "%2" was removed (Position Correction is retired) and the tools before and after it are reconnected. There is no match upstream, so downstream tools now measure in image coordinates; to follow the part, add a Shape Match in front</translation>
+        </message>
+        <message>
+            <source>工位「%1」：「%2」已摘掉（位置修正已退役），前后已接上，下游改跟上游匹配的位置走</source>
+            <translation>Station "%1": "%2" was removed (Position Correction is retired); the tools before and after it are reconnected and downstream tools now follow the upstream match</translation>
+        </message>
+        <message>
+            <source>；「%1」读了它的输出，引用已失效，要改</source>
+            <translation>; "%1" read its outputs: those references are now broken and need fixing</translation>
         </message>
     </context>
     <context>
@@ -18060,6 +18029,10 @@ The current recipe has unsaved changes; they will be saved to "%1" before switch
         <message>
             <source>图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)</source>
             <translation>Image files (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;All files (*)</translation>
+        </message>
+        <message>
+            <source>工具退役</source>
+            <translation>Retired tool</translation>
         </message>
         <message>
             <source>选一张图当调机图</source>
@@ -26331,16 +26304,16 @@ When on, trial runs you start by hand (Trial Run / Run to Here / Run This Node O
             <translation>③ Run a trial, see the result</translation>
         </message>
         <message>
-            <source>调机态中间下半就是流程画布，编辑区顶栏的「添加工具…」按目的选：有没有 / 在哪里 / 多大 / 有没有缺陷 / 读码 / 读字…
-不知道该加什么：在目的那一栏点「按这个目的生成骨架」，一键搭出「图像源 → 位置修正 → … → 判定」这条链，再逐个调参。</source>
-            <translation>In setup mode the lower half of the center is the flow canvas; "Add Tool…" on the editor bar picks by purpose: presence / position / size / defects / read codes / read text…
-Not sure what to add: in the purpose column click "Build a Skeleton for This Purpose" to build the chain "Image Source → Position Correction → … → Judge" in one go, then tune each node.</translation>
-        </message>
-        <message>
             <source>顶栏点「调机」，工具流程区的「图像源 · 图集」页告诉你图从哪来：真相机由方案里的相机段决定；没接相机时可以用一个图片文件夹回放。
 想批量看一批图：「系统设置」里指定图集目录，调机态的图集面板能逐张翻、整批跑。</source>
             <translation>Press "Setup" on the top bar; the "Image source · Image set" page of the tool flow area tells you where images come from: real cameras come from the cameras section of the solution; without a camera you can replay a folder of images.
 To look at a batch of images: set the image set folder in "System settings", and the image set panel in setup mode can step through them one by one or run the whole batch.</translation>
+        </message>
+        <message>
+            <source>调机态中间下半就是流程画布，编辑区顶栏的「添加工具…」按目的选：有没有 / 在哪里 / 多大 / 有没有缺陷 / 读码 / 读字…
+不知道该加什么：在目的那一栏点「按这个目的生成骨架」，一键搭出「图像源 → 轮廓匹配 → … → 判定」这条链，再逐个调参。</source>
+            <translation>In setup mode the lower half of the center is the flow canvas; "Add Tool…" on the editor bar picks by purpose: presence / position / size / defects / read codes / read text…
+Not sure what to add: in the purpose column click "Build a Skeleton for This Purpose" to build the chain "Image Source → Shape Match → … → Judge" in one go, then tune each node.</translation>
         </message>
         <message>
             <source>顶栏「启动」让产线跑起来，右栏判定块与检查项表随件刷新；SPC 图看趋势。
@@ -26582,10 +26555,6 @@ When tuning, open "Template Setup": pause for half a second after changing a par
         <message>
             <source>，%1 个节点的输入图跟着换了</source>
             <translation>; the input image of %1 nodes changed with it</translation>
-        </message>
-        <message>
-            <source>；</source>
-            <translation>; </translation>
         </message>
         <message>
             <source>「%1」→「%2」已经是这一支</source>
@@ -27172,14 +27141,6 @@ Rename anyway?</translation>
             <translation>, %1 successor(s) now read its output image</translation>
         </message>
         <message>
-            <source>；上游没有能出位置的工具：在工具面板的「位置来源」里选</source>
-            <translation>; no upstream tool gives a position: pick one under "Position source" on the tool board</translation>
-        </message>
-        <message>
-            <source>（卡尺本来就跟随匹配，位置修正可选）</source>
-            <translation> (calipers already follow the match, so Position Correction is optional)</translation>
-        </message>
-        <message>
             <source>「%1」或「%2」不在流程里</source>
             <translation>"%1" or "%2" is not in the flow</translation>
         </message>
@@ -27254,10 +27215,6 @@ Rename anyway?</translation>
         <message>
             <source>已断开「%1」→「%2」的「%3」（连线还在：别的参数或基准还用它）</source>
             <translation>Disconnected "%1" → "%3" of "%2" (the line stays: another parameter or the base still uses it)</translation>
-        </message>
-        <message>
-            <source>加触发连接 %1 → %2</source>
-            <translation>Add trigger %1 → %2</translation>
         </message>
         <message>
             <source>已加触发连接：「%1」跑完才跑「%2」</source>
@@ -27872,38 +27829,6 @@ Rename anyway?</translation>
             <translation>The trial did not start: %1</translation>
         </message>
         <message>
-            <source>「%1」不能当「%2」的来源：不在它上游，或给不出要的位置 / 角度</source>
-            <translation>"%1" cannot be a source of "%2": it is not upstream, or it gives no position / angle</translation>
-        </message>
-        <message>
-            <source>「%1」的角度 / 第二点来源改成了「%2」</source>
-            <translation>Angle / second-point source of "%1" changed to "%2"</translation>
-        </message>
-        <message>
-            <source>「%1」的位置来源改成了「%2」</source>
-            <translation>Position source of "%1" changed to "%2"</translation>
-        </message>
-        <message>
-            <source>选来源「%1」</source>
-            <translation>Choose source "%1"</translation>
-        </message>
-        <message>
-            <source>「%1」不是位置修正</source>
-            <translation>"%1" is not a Position Correction</translation>
-        </message>
-        <message>
-            <source>先试跑一帧：「%1」这一帧还没量到当前位置</source>
-            <translation>Run a trial frame first: "%1" has not measured its current position in this frame</translation>
-        </message>
-        <message>
-            <source>已把这一帧设为「%1」的基准：行 %2、列 %3（Ctrl+Z 可撤回）</source>
-            <translation>This frame is now the base of "%1": row %2, column %3 (Ctrl+Z to undo)</translation>
-        </message>
-        <message>
-            <source>把这一帧设为基准「%1」</source>
-            <translation>Set this frame as base "%1"</translation>
-        </message>
-        <message>
             <source>「%1」不是 PLC 读 / 写</source>
             <translation>“%1” is not a PLC read / write</translation>
         </message>
@@ -27954,22 +27879,6 @@ Rename anyway?</translation>
         <message>
             <source>已新建 PLC 通道「%1」（%2）并选进「%3」（Ctrl+Z 可撤回）</source>
             <translation>Created PLC channel “%1” (%2) and chose it for “%3” (Ctrl+Z undoes it)</translation>
-        </message>
-        <message>
-            <source>自动接来源「%1」</source>
-            <translation>Auto-wire source "%1"</translation>
-        </message>
-        <message>
-            <source>「%1」的位置来源已接到「%2」（点 + 角度，角度取它的 %3）</source>
-            <translation>Position source of "%1" wired to "%2" (point + angle, angle from its %3)</translation>
-        </message>
-        <message>
-            <source>「%1」的位置来源与角度来源已接到「%2」</source>
-            <translation>Position and angle sources of "%1" wired to "%2"</translation>
-        </message>
-        <message>
-            <source>「%1」的位置来源已接到「%2」</source>
-            <translation>Position source of "%1" wired to "%2"</translation>
         </message>
         <message>
             <source>画布上没有节点，无可试跑</source>
@@ -33276,8 +33185,8 @@ Some recipes were not written; see the log</translation>
             <translation>The current shape has no matching region parameter — pick another shape, or check the recipe file</translation>
         </message>
         <message>
-            <source>区域坐标相对基准坐标系：节点接了位置修正时，区域随零件走</source>
-            <translation>Region coordinates are relative to the base coordinate system: when the node has position correction, the region moves with the part</translation>
+            <source>区域坐标相对基准坐标系：节点接在轮廓匹配后面时，区域随零件走</source>
+            <translation>Region coordinates are relative to the base coordinate system: when the node comes after a Shape Match, the region moves with the part</translation>
         </message>
         <message>
             <source>改形状失败：%1</source>
@@ -38225,22 +38134,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Position Correction</translation>
         </message>
         <message>
-            <source>零件偏了就把后面所有测量框一起挪过去</source>
-            <translation>When the part is offset, move all the measurement regions after it along with it</translation>
-        </message>
-        <message>
-            <source>修正</source>
-            <translation>correction</translation>
-        </message>
-        <message>
-            <source>跟随</source>
-            <translation>follow</translation>
-        </message>
-        <message>
-            <source>基准</source>
-            <translation>reference</translation>
-        </message>
-        <message>
             <source>卡尺</source>
             <translation>Caliper</translation>
         </message>
@@ -39412,14 +39305,6 @@ Recipe result "%2"</translation>
             <translation>Condition</translation>
         </message>
         <message>
-            <source>点这里选</source>
-            <translation>Click to pick</translation>
-        </message>
-        <message>
-            <source>点一下，从上游能出位置的工具里选（也可右键「连接自…」或把结果页签拖到底下的放置区）</source>
-            <translation>Click to pick from upstream tools that give a position (or right-click "Connect from…", or drag a result tab to the drop zone below)</translation>
-        </message>
-        <message>
             <source>上一项</source>
             <translation>Previous option</translation>
         </message>
@@ -39568,10 +39453,6 @@ Recipe result "%2"</translation>
             <translation>This tool's boxes move with the position found by "%1"</translation>
         </message>
         <message>
-            <source>（上游没有合适的工具：先在它前面加轮廓匹配 / 找圆）</source>
-            <translation>(No suitable upstream tool: add a Shape Match / Find Circle before it first)</translation>
-        </message>
-        <message>
             <source>（方案里还没有 PLC 通道）</source>
             <translation>(no PLC channel in the solution yet)</translation>
         </message>
@@ -39689,38 +39570,6 @@ Recipe result "%2"</translation>
         <message>
             <source>触发</source>
             <translation>Trigger</translation>
-        </message>
-        <message>
-            <source>把这一帧量到的位置记为基准，下游的框从此跟着它走（Ctrl+Z 可撤回）</source>
-            <translation>Record the position measured in this frame as the base; downstream boxes follow it from now on (Ctrl+Z to undo)</translation>
-        </message>
-        <message>
-            <source>先试跑一帧</source>
-            <translation>Run a trial frame first</translation>
-        </message>
-        <message>
-            <source>还没设基准：先点「试跑一帧」，再点「把这一帧设为基准」</source>
-            <translation>No base set yet: click "Trial Run" first, then "Set this frame as base"</translation>
-        </message>
-        <message>
-            <source>把这一帧设为基准</source>
-            <translation>Set this frame as base</translation>
-        </message>
-        <message>
-            <source>基准：行 %1、列 %2 → 行 %3、列 %4</source>
-            <translation>Base: row %1, column %2 → row %3, column %4</translation>
-        </message>
-        <message>
-            <source>基准：行 %1、列 %2、角 %3°</source>
-            <translation>Base: row %1, column %2, angle %3°</translation>
-        </message>
-        <message>
-            <source>基准：行 %1、列 %2</source>
-            <translation>Base: row %1, column %2</translation>
-        </message>
-        <message>
-            <source>重新设为基准</source>
-            <translation>Set as base again</translation>
         </message>
     </context>
     <context>

@@ -15,6 +15,7 @@
 #include "PluginHost.h"
 #include <QDir>
 #include "RecipeDoc.h"
+#include "RetiredTools.h"   // 20261103 ZJH 现场副本里的位置修正先摘掉再比
 #include "FileFormat.h"   // 20260927 ZJH ②-V1
 #include <QFileInfo>
 #include <QJsonObject>
@@ -676,6 +677,9 @@ TEST_CASE("配方迁移: 仓库里的真实方案能拆成流程 + 配方，再�
     Solution orig;
     QString strErr;
     REQUIRE_MESSAGE(orig.load(strSrc, &strErr), strErr.toStdString());
+    // 20261103 ZJH exe 旁那份是「只补缺失、不覆盖」的现场副本，可能还带着已退役的位置修正（仓库里那份 11-03 已迁移）；
+    // 统一装载器 loadSolutionFile 装成后会把它摘掉，比之前原方案也走同一步——比的是「拆成流程 + 配方再装回来不变」，不是迁移本身
+    retireToolNodes(&orig, &mgrRegistry());
     REQUIRE(orig.stations.size() >= 1);
     const qsizetype nNodesBefore = orig.stations.at(0).flow.nodes.size();   // 20260929 ZJH 原方案第一个工位的节点数
     REQUIRE(nNodesBefore >= 5);   // 确认真的是那份复杂方案，不是个空壳

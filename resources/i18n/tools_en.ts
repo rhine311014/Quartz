@@ -240,10 +240,6 @@
             <translation>How much the angle of B may change per part</translation>
         </message>
         <message>
-            <source>B 节点上取角度的字段名，单位**度**：拟合直线是 phi，形状匹配是 angle</source>
-            <translation>Name of the angle field on node B, in **degrees**: phi for Fit Line, angle for Shape Match</translation>
-        </message>
-        <message>
             <source>B 蓝</source>
             <translation>B (blue)</translation>
         </message>
@@ -1068,10 +1064,6 @@
             <translation>Both edges share one polarity. Where the two edges have opposite polarities (e.g. a corner on a light/dark boundary), use two Fit Line nodes + Geometry Calc to intersect them</translation>
         </message>
         <message>
-            <source>两点</source>
-            <translation>Two points</translation>
-        </message>
-        <message>
             <source>两点构线</source>
             <translation>Line through two points</translation>
         </message>
@@ -1336,14 +1328,6 @@
             <translation>Position</translation>
         </message>
         <message>
-            <source>位置修正</source>
-            <translation>Position Correction</translation>
-        </message>
-        <message>
-            <source>位置来源</source>
-            <translation>Position source</translation>
-        </message>
-        <message>
             <source>位置极差</source>
             <translation>Position range</translation>
         </message>
@@ -1434,26 +1418,6 @@
         <message>
             <source>偏移</source>
             <translation>Offset</translation>
-        </message>
-        <message>
-            <source>偏移列</source>
-            <translation>Offset column</translation>
-        </message>
-        <message>
-            <source>偏移行</source>
-            <translation>Offset row</translation>
-        </message>
-        <message>
-            <source>偏移角</source>
-            <translation>Offset angle</translation>
-        </message>
-        <message>
-            <source>偏移量</source>
-            <translation>Shift</translation>
-        </message>
-        <message>
-            <source>偏移量上限</source>
-            <translation>Max shift</translation>
         </message>
         <message>
             <source>像素→世界</source>
@@ -2156,16 +2120,8 @@
             <translation>Step limit XY</translation>
         </message>
         <message>
-            <source>单点=只跟平移；点+角度=位置取 A、角度取 B 的角度字段；两点=位置取 A、角度由 A→B 连线定（可再校正尺度）。找圆的圆心、几何运算的交点都直接当「点」用——它们输出的就是 row/col</source>
-            <translation>Single point = follows translation only; Point + angle = position from A, angle from the angle field of B; Two points = position from A, angle from the A→B line (scale can also be corrected). The circle center from Find Circle and the intersection from Geometry Calc can be used directly as a "point" — they output row/col.</translation>
-        </message>
-        <message>
             <source>单点坐标（精确）</source>
             <translation>Single-point coordinates (exact)</translation>
-        </message>
-        <message>
-            <source>单点（不校正旋转）</source>
-            <translation>Single point (no rotation correction)</translation>
         </message>
         <message>
             <source>单边找位</source>
@@ -2260,22 +2216,6 @@
             <translation>Participating nodes</translation>
         </message>
         <message>
-            <source>参考位姿</source>
-            <translation>Reference Pose</translation>
-        </message>
-        <message>
-            <source>参考位姿已设</source>
-            <translation>Reference pose set</translation>
-        </message>
-        <message>
-            <source>参考列</source>
-            <translation>Reference column</translation>
-        </message>
-        <message>
-            <source>参考列（第二点）</source>
-            <translation>Reference column (2nd point)</translation>
-        </message>
-        <message>
             <source>参考图</source>
             <translation>Reference image</translation>
         </message>
@@ -2328,14 +2268,6 @@
             <translation>Reference color R</translation>
         </message>
         <message>
-            <source>参考行</source>
-            <translation>Reference row</translation>
-        </message>
-        <message>
-            <source>参考行（第二点）</source>
-            <translation>Reference row (2nd point)</translation>
-        </message>
-        <message>
             <source>参考角</source>
             <translation>Reference angle</translation>
         </message>
@@ -2378,10 +2310,6 @@
         <message>
             <source>取图变换</source>
             <translation>Image transform</translation>
-        </message>
-        <message>
-            <source>取它的 row/col 当基准点。找圆、几何运算（交点）、形状匹配都输出这两个字段</source>
-            <translation>Its row/col is used as the base point. Find Circle, Geometry Calc (intersection) and Shape Match all output these two fields.</translation>
         </message>
         <message>
             <source>取对</source>
@@ -2828,14 +2756,6 @@
             <translation>Draw the regions to ignore on the reference image (multiple shapes can be added).</translation>
         </message>
         <message>
-            <source>在当前图坐标里把基准原点再挪一点；示教之后微调用</source>
-            <translation>Shifts the base origin a little in current-image coordinates; for fine-tuning after teaching.</translation>
-        </message>
-        <message>
-            <source>在当前角上再加这么多度，基准绕当前点多转这个角（两点 + 校正尺度时同样生效）。单点来源不校正旋转，这一项不起作用</source>
-            <translation>Adds this many degrees to the current angle, so the base rotates that much more about the current point (also applies to two points with scale correction). Single-point source does not correct rotation, so this has no effect there.</translation>
-        </message>
-        <message>
             <source>在训练图上画要忽略的区域（BV 的「设置掩模」），画完点编辑条上的「完成」保存并重训</source>
             <translation>Draw the area to ignore on the training image (BV "Set mask"); click "Done" on the edit bar to save and retrain</translation>
         </message>
@@ -2898,10 +2818,6 @@
         <message>
             <source>基准坐标系</source>
             <translation>Base frame</translation>
-        </message>
-        <message>
-            <source>基准来源</source>
-            <translation>Base source</translation>
         </message>
         <message>
             <source>基准轴位 D</source>
@@ -3648,38 +3564,6 @@
             <translation>Current pose</translation>
         </message>
         <message>
-            <source>当前位姿相对参考位姿的平移距离上限；超了判 NG（来料偏位）</source>
-            <translation>Upper limit of the translation distance of the current pose relative to the reference pose; exceeding it is NG (part offset)</translation>
-        </message>
-        <message>
-            <source>当前位姿相对参考位姿的旋转量绝对值上限；超了判 NG（来料放反/偏转）</source>
-            <translation>Upper limit of the absolute rotation of the current pose relative to the reference pose; exceeding it is NG (part reversed / rotated)</translation>
-        </message>
-        <message>
-            <source>当前列</source>
-            <translation>Current column</translation>
-        </message>
-        <message>
-            <source>当前列（第二点）</source>
-            <translation>Current column (2nd point)</translation>
-        </message>
-        <message>
-            <source>当前尺度</source>
-            <translation>Current scale</translation>
-        </message>
-        <message>
-            <source>当前行</source>
-            <translation>Current row</translation>
-        </message>
-        <message>
-            <source>当前行（第二点）</source>
-            <translation>Current row (2nd point)</translation>
-        </message>
-        <message>
-            <source>当前角</source>
-            <translation>Current angle</translation>
-        </message>
-        <message>
             <source>形变匹配</source>
             <translation>Deformable Match</translation>
         </message>
@@ -4096,10 +3980,6 @@
             <translation>Choose by "how the part deforms" (book §11.4.5–11.4.7): if the part itself bends / swells (film, soft packs), choose Local deformation, and the result includes the deformed contour; if the part is planar and the camera views it at an angle (labels, boards), choose Perspective deformation, and the result is a homography; for rich texture where speed matters, choose Descriptor, which relies on corners rather than edges, and the score is the inlier ratio. Changing this requires retraining</translation>
         </message>
         <message>
-            <source>按「当前两点距离 / 参考两点距离」一并校正整体缩放（工作距离变化、镜头畸变）。关掉则只校正平移与旋转，尺度恒为 1</source>
-            <translation>Also corrects the overall scale by "current two-point distance / reference two-point distance" (changes in working distance, lens distortion). When off, only translation and rotation are corrected and the scale is always 1</translation>
-        </message>
-        <message>
             <source>按上面选的**物理单位**填，不是像素</source>
             <translation>Enter it in the **physical unit** selected above, not in pixels</translation>
         </message>
@@ -4418,14 +4298,6 @@
         <message>
             <source>旋转角度</source>
             <translation>Rotation angle</translation>
-        </message>
-        <message>
-            <source>旋转量</source>
-            <translation>Rotation</translation>
-        </message>
-        <message>
-            <source>旋转量上限</source>
-            <translation>Max rotation</translation>
         </message>
         <message>
             <source>无</source>
@@ -5006,10 +4878,6 @@
         <message>
             <source>标称比例</source>
             <translation>Nominal scale</translation>
-        </message>
-        <message>
-            <source>校正尺度</source>
-            <translation>Scale correction</translation>
         </message>
         <message>
             <source>校正强度</source>
@@ -5632,14 +5500,6 @@
             <translation>Point</translation>
         </message>
         <message>
-            <source>点 + 角度</source>
-            <translation>Point + angle</translation>
-        </message>
-        <message>
-            <source>点+角度：取它的角度字段；两点：取它的 row/col 当第二个点</source>
-            <translation>Point + angle: its angle field is used; Two points: its row/col is used as the second point</translation>
-        </message>
-        <message>
             <source>点不够就不拟合（业务 NG）；圆至少按 3 算、直线至少按 2 算</source>
             <translation>With too few points there is no fit (business NG); a circle needs at least 3, a line at least 2</translation>
         </message>
@@ -5738,10 +5598,6 @@
         <message>
             <source>用途</source>
             <translation>Role</translation>
-        </message>
-        <message>
-            <source>由「把这一帧设为基准」按钮写，不手填。老方案没有这个键时，参考位姿有一项不为缺省就算已设</source>
-            <translation>Written by the "Set this frame as base" button, not by hand. In older recipes without this key, the reference pose counts as set when any of its values differs from the default</translation>
         </message>
         <message>
             <source>画卡尺框</source>
@@ -5924,8 +5780,8 @@
             <translation>Axis-aligned rectangle relative to the base coordinate system. Note that the cropped image **has its own new origin**: downstream coordinates are in the cropped image, not the original one</translation>
         </message>
         <message>
-            <source>相对基准坐标系：接了位置修正或形状匹配之后，圆心会跟着零件走</source>
-            <translation>Relative to the base coordinate system: with Position Correction or Shape Match upstream, the center follows the part</translation>
+            <source>相对基准坐标系：接在轮廓匹配后面，圆心会跟着零件走</source>
+            <translation>Relative to the base coordinate system: placed after a Shape Match, the center follows the part</translation>
         </message>
         <message>
             <source>相对基准坐标系：长轴（len1）沿这条边、短轴（len2）是垂直搜索半宽。**框要摆在顶点的一侧、不要跨过顶点**——跨过去的话拟合会把另一条边的点也吃进来</source>
@@ -6070,18 +5926,6 @@
         <message>
             <source>示教的穴位（参考系坐标）。有穴位 = 固定穴位模式：找到的个按穴归位，结果按穴排、空穴留位，另判有料穴数与穴位外；穴位跟着输入基准走（有上游基准就跟）</source>
             <translation>Taught cavities (reference-frame coordinates). With cavities = fixed-cavity mode: found parts are assigned to cavities, results are listed by cavity with empty cavities keeping their slots, and the occupied-cavity count and outside-cavity count are judged as well; cavities follow the input base (whenever there is an upstream base)</translation>
-        </message>
-        <message>
-            <source>示教：把本节点某一帧输出的 curAngle 填到这里。单点来源不校正旋转，这一项不起作用</source>
-            <translation>Teaching: enter here the curAngle this node output on some frame. A single-point source does not correct rotation, so this has no effect</translation>
-        </message>
-        <message>
-            <source>示教：把本节点某一帧输出的 curCol 填到这里</source>
-            <translation>Teaching: enter here the curCol this node output on some frame</translation>
-        </message>
-        <message>
-            <source>示教：把本节点某一帧输出的 curRow 填到这里</source>
-            <translation>Teaching: enter here the curRow this node output on some frame</translation>
         </message>
         <message>
             <source>离原点距离</source>
@@ -6828,16 +6672,8 @@
             <translation>Angle</translation>
         </message>
         <message>
-            <source>角度字段</source>
-            <translation>Angle field</translation>
-        </message>
-        <message>
             <source>角度容差</source>
             <translation>Angle tolerance</translation>
-        </message>
-        <message>
-            <source>角度来源 / 第二点来源</source>
-            <translation>Angle source / Second-point source</translation>
         </message>
         <message>
             <source>角度步长</source>

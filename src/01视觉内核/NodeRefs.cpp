@@ -146,8 +146,7 @@ const QVector<NodeRefSlot>& nodeRefSlots() {
         {QString(), QStringLiteral("imageFromB"), NodeRefFormat::FieldRefList},   // 图像运算的第二张图
         {QStringLiteral("GeoCalc"), QStringLiteral("nodeA"), NodeRefFormat::BareName},
         {QStringLiteral("GeoCalc"), QStringLiteral("nodeB"), NodeRefFormat::BareName},
-        {QStringLiteral("Fixture"), QStringLiteral("nodeA"), NodeRefFormat::BareName},
-        {QStringLiteral("Fixture"), QStringLiteral("nodeB"), NodeRefFormat::BareName},
+        // 20261103 ZJH 位置修正（Fixture）的 nodeA / nodeB 随算子删掉（用户 11-03「位置修正整个删掉」；老方案装载时节点被摘掉，见 RetiredTools.h）
         {QStringLiteral("PixelToPhysical"), QStringLiteral("nodeA"), NodeRefFormat::BareName},
         {QStringLiteral("PixelToPhysical"), QStringLiteral("nodeB"), NodeRefFormat::BareName},
         {QStringLiteral("Judge"), QStringLiteral("useNodes"), NodeRefFormat::NameList},
@@ -482,7 +481,7 @@ const QVector<BaseFollowSpec>& baseProducerSpecs() {
         {QStringLiteral("NccMatch"), QString(), {}},          // 20261101 ZJH 同上
         {QStringLiteral("DeformableMatch"), QString(), {}},   // 20261101 ZJH 同上（位姿有效才发）
         {QStringLiteral("BvRoughLocate"), QString(), {}},     // 20261101 ZJH 全部位姿建成才发第 1 个
-        {QStringLiteral("Fixture"), QString(), {}},           // 20261101 ZJH 来源量到、且设过基准才发
+        // 20261103 ZJH 位置修正（Fixture）随算子删掉：匹配自己就发基准，下游直接跟它（用户 11-03）
         {QStringLiteral("FindCorner"), QStringLiteral("emitBase"), {QStringLiteral("true")}},   // 20261101 ZJH 只在开了「输出基准」时发
     };
     return s_vec;  // 20261101 ZJH 交回登记表

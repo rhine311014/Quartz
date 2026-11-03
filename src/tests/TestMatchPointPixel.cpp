@@ -421,8 +421,9 @@ TEST_CASE("P3b1 ④ 形变匹配透视 / 描述符：base、bases[0] 与四角�
     }
 }
 
-// 20261029 ZJH ③ 链路：形状匹配 →（直接 base / 经位置修正「点 + 角度」取匹配的 row/col/angle）→ 卡尺 ROI 跟随，量亮矩形宽 80 与第一条边落点
-TEST_CASE("P3a 实测 ③ 链路：形状匹配 → 位置修正（点 + 角度取匹配输出）→ 卡尺，0 / 37.3 / 90 / 180° 下边落点与宽度对真值") {
+// 20261029 ZJH ③ 链路：形状匹配 → 直接接它的 base → 卡尺 ROI 跟随，量亮矩形宽 80 与第一条边落点。
+// 20261103 ZJH 原还比了「经位置修正（点 + 角度取匹配输出）」与「改前对照（点取位姿原值）」两种基准；位置修正随用户 11-03 拍板删掉，只留直接接匹配 base 这一条
+TEST_CASE("P3a 实测 ③ 链路：形状匹配 → 卡尺（直接跟匹配的基准），0 / 37.3 / 90 / 180° 下边落点与宽度对真值") {
     ToolRegistry registry;                                                                   // 20261029 ZJH 注册表
     loadPlugins(registry);                                                                   // 20261029 ZJH 装插件
     const QString strDir = tempDir("chain");                                                 // 20261029 ZJH 临时目录
@@ -432,10 +433,8 @@ TEST_CASE("P3a 实测 ③ 链路：形状匹配 → 位置修正（点 + 角度�
     hoRef.WriteImage("png", 0, strRef.toStdString().c_str());                                // 20261029 ZJH 落盘
     QString strErr;                                                                          // 20261029 ZJH 拒绝原因
     std::unique_ptr<ITool> pShape = registry.create(QStringLiteral("ShapeMatch"));           // 20261029 ZJH 形状匹配
-    std::unique_ptr<ITool> pFixture = registry.create(QStringLiteral("Fixture"));            // 20261029 ZJH 位置修正
     std::unique_ptr<ITool> pCaliper = registry.create(QStringLiteral("Caliper"));            // 20261029 ZJH 卡尺
-    std::unique_ptr<ITool> pFixtureRaw = registry.create(QStringLiteral("Fixture"));         // 20261029 ZJH 改前对照：点取位姿原值的位置修正
-    REQUIRE(pShape); REQUIRE(pFixture); REQUIRE(pCaliper); REQUIRE(pFixtureRaw);  // 20261029 ZJH 四个算子都必须建得出
+    REQUIRE(pShape); REQUIRE(pCaliper);                                                      // 20261103 ZJH 两个算子都必须建得出
     {
         ParamSet ps;                                                                         // 20261029 ZJH 形状匹配训练参数（同 ①）
         ps.set("refImage", strRef);  // 20261029 ZJH 参考图
@@ -452,68 +451,35 @@ TEST_CASE("P3a 实测 ③ 链路：形状匹配 → 位置修正（点 + 角度�
         ps.set("min", 70.0); ps.set("max", 90.0);                                            // 20261029 ZJH 判定窗
         REQUIRE_MESSAGE(pCaliper->applyParams(ps, &strErr), strErr.toStdString());  // 20261029 ZJH 参数必须被接受
     }
-    // 20261029 ZJH 参考图上：形状匹配给示教位姿、卡尺给第一条边的参考落点
+    // 20261029 ZJH 参考图上：卡尺给第一条边的参考落点（不接基准）
     Rig rigRef(hoRef, QStringLiteral("形状匹配"));                                           // 20261029 ZJH 参考图上下文
     REQUIRE(pShape->run(rigRef.ctx) == ToolStatus::Ok);                                      // 20261029 ZJH 跑形状匹配
-    const double dTeachRow = rigRef.d("row"), dTeachCol = rigRef.d("col"), dTeachAngle = rigRef.d("angle");   // 20261029 ZJH 示教值
     ToolContext ctxCalRef(rigRef.rc); ctxCalRef.strNode = QStringLiteral("卡尺");            // 20261029 ZJH 卡尺上下文（无基准）
     REQUIRE(pCaliper->run(ctxCalRef) == ToolStatus::Ok);                                     // 20261029 ZJH 参考图上量
     const double dEdgeRefRow = rigRef.table.scalar(QStringLiteral("卡尺.edge1Row"))[0].toDouble();   // 20261029 ZJH 参考边落点行
     const double dEdgeRefCol = rigRef.table.scalar(QStringLiteral("卡尺.edge1Col"))[0].toDouble();   // 20261029 ZJH 参考边落点列
-    MESSAGE("示教：形状匹配 (" << dTeachRow << ", " << dTeachCol << ", " << dTeachAngle << "°)，卡尺宽 "  // 20261029 ZJH 记录示教值与参考量测
-                               << rigRef.table.scalar(QStringLiteral("卡尺.value"))[0].toDouble() << "，边 1 (" << dEdgeRefRow << ", " << dEdgeRefCol << ")");  // 20261029 ZJH 续
-    {
-        ParamSet ps;                                                                         // 20261029 ZJH 位置修正：点 + 角度都取形状匹配
-        ps.set("sourceKind", QStringLiteral("pointAngle"));  // 20261029 ZJH 来源：点 + 角度
-        ps.set("nodeA", QStringLiteral("形状匹配"));  // 20261029 ZJH 点取形状匹配的 row/col
-        ps.set("nodeB", QStringLiteral("形状匹配"));  // 20261029 ZJH 角度也取形状匹配
-        ps.set("angleField", QStringLiteral("angle"));  // 20261029 ZJH 形状匹配的角度字段名是 angle（缺省 phi 是拟合直线的）
-        ps.set("refRow", dTeachRow); ps.set("refCol", dTeachCol); ps.set("refAngle", dTeachAngle);  // 20261029 ZJH 示教 = 参考图上的匹配结果
-        ps.set("shiftMax", 1e6); ps.set("rotTol", 360.0);                                    // 20261029 ZJH 判定放开，只看基准
-        REQUIRE_MESSAGE(pFixture->applyParams(ps, &strErr), strErr.toStdString());  // 20261029 ZJH 参数必须被接受
-        ps.set("nodeA", QStringLiteral("原值"));                                             // 20261029 ZJH 改前对照：点取 HALCON 位姿原值（节点「原值」由下面每帧写入）
-        REQUIRE_MESSAGE(pFixtureRaw->applyParams(ps, &strErr), strErr.toStdString());  // 20261029 ZJH 参数必须被接受
-    }
     // 20261029 ZJH 逐个姿态
     for (const double dAngle : {0.0, 37.3, 90.0, 180.0}) {
         const HHomMat2D hoMove = moveOf(dAngle, 131.2, 128.6, 5.3, -3.7);                   // 20261029 ZJH 运动
         Rig rig(render(Pattern::Part, hoMove), QStringLiteral("形状匹配"));                   // 20261029 ZJH 当前图上下文
         REQUIRE(pShape->run(rig.ctx) == ToolStatus::Ok);                                     // 20261029 ZJH 形状匹配
-        ToolContext ctxFix(rig.rc); ctxFix.strNode = QStringLiteral("位置修正");             // 20261029 ZJH 位置修正上下文
-        REQUIRE_MESSAGE(pFixture->run(ctxFix) == ToolStatus::Ok, ctxFix.strError.toStdString());  // 20261029 ZJH 跑通
-        // 20261029 ZJH 改前对照：HALCON 位姿原值 = base 按 point_2d 映参考点 (122.5, 130)（base = 位姿 ∘ 平移(−参考点)）
-        BasePoint ptRaw;                                                                     // 20261029 ZJH 原值
-        ptRaw.dRow = rig.base().AffineTransPoint2d(122.5, 130.0, &ptRaw.dCol);  // 20261029 ZJH point_2d 口径映参考点
-        rig.table.setScalar(QStringLiteral("原值"), QStringLiteral("row"), {ptRaw.dRow});    // 20261029 ZJH 当成上游节点「原值」的输出
-        rig.table.setScalar(QStringLiteral("原值"), QStringLiteral("col"), {ptRaw.dCol});  // 20261029 ZJH 同上：列
-        ToolContext ctxFixRaw(rig.rc); ctxFixRaw.strNode = QStringLiteral("位置修正原值");   // 20261029 ZJH 改前对照的位置修正
-        REQUIRE_MESSAGE(pFixtureRaw->run(ctxFixRaw) == ToolStatus::Ok, ctxFixRaw.strError.toStdString());  // 20261029 ZJH 跑通
         const BasePoint ptEdgeTrue = movePoint(hoMove, dEdgeRefRow, dEdgeRefCol);            // 20261029 ZJH 边落点真值
         const BasePoint ptO = movePoint(hoMove, 0.0, 0.0);                                   // 20261029 ZJH 原点的像（取方向用）
         const BasePoint ptAlongEnd = movePoint(hoMove, 1.0, 0.0);                            // 20261029 ZJH 参考图「沿边」单位向量（边是竖的，沿行）的像
         const BasePoint ptPerpEnd = movePoint(hoMove, 0.0, 1.0);                             // 20261029 ZJH 参考图「垂直边」单位向量（量测方向，沿列）的像
         const double dAlR = ptAlongEnd.dRow - ptO.dRow, dAlC = ptAlongEnd.dCol - ptO.dCol;  // 20261029 ZJH 当前图沿边方向
         const double dPeR = ptPerpEnd.dRow - ptO.dRow, dPeC = ptPerpEnd.dCol - ptO.dCol;    // 20261029 ZJH 当前图量测方向
-        // 20261029 ZJH 两种基准各量一次：直接接形状匹配的 base / 接位置修正的 base
-        double arrPerp[3] = {0.0, 0.0, 0.0}, arrAlong[3] = {0.0, 0.0, 0.0}, arrWidth[3] = {0.0, 0.0, 0.0};   // 20261029 ZJH 垂直边 / 沿边偏差与宽度
-        const char* arrSrc[3] = {"形状匹配.base", "位置修正.base", "位置修正原值.base"};    // 20261029 ZJH 三种基准的键（第三种是改前对照）
-        // 20261029 ZJH 三种基准逐个量
-        for (int k = 0; k < 3; ++k) {
-            ToolContext ctxCal(rig.rc); ctxCal.strNode = QStringLiteral("卡尺");             // 20261029 ZJH 卡尺上下文
-            ctxCal.hoBase = rig.table.frameMat(QString::fromUtf8(arrSrc[k]));                // 20261029 ZJH 接这一种基准
-            REQUIRE(pCaliper->run(ctxCal) == ToolStatus::Ok);                                // 20261029 ZJH 量
-            const double dDr = rig.table.scalar(QStringLiteral("卡尺.edge1Row"))[0].toDouble() - ptEdgeTrue.dRow;   // 20261029 ZJH 行偏差
-            const double dDc = rig.table.scalar(QStringLiteral("卡尺.edge1Col"))[0].toDouble() - ptEdgeTrue.dCol;   // 20261029 ZJH 列偏差
-            arrPerp[k] = dDr * dPeR + dDc * dPeC;                                            // 20261029 ZJH 量测方向分量（卡尺真正量的那一维）
-            arrAlong[k] = dDr * dAlR + dDc * dAlC;                                           // 20261029 ZJH 沿边分量（ROI 沿边挪了多少，边点就跟着挪多少）
-            arrWidth[k] = rig.table.scalar(QStringLiteral("卡尺.value"))[0].toDouble();      // 20261029 ZJH 宽度
-        }
-        MESSAGE("链路 " << dAngle << "°：直接接形状匹配 base → 宽 " << arrWidth[0] << "、边点垂直 " << arrPerp[0] << " / 沿边 " << arrAlong[0]  // 20261029 ZJH 记录三种基准下的量测
-                        << " px | 经位置修正（点取匹配 row/col）→ 宽 " << arrWidth[1] << "、边点垂直 " << arrPerp[1] << " / 沿边 " << arrAlong[1]  // 20261029 ZJH 续：经位置修正
-                        << " px | 改前（点取位姿原值）→ 宽 " << arrWidth[2] << "、边点垂直 " << arrPerp[2] << " / 沿边 " << arrAlong[2] << " px");  // 20261029 ZJH 续：改前对照
-        CHECK(std::abs(arrWidth[1] - 80.0) < 0.1);                                           // 20261029 ZJH 宽度与 ROI 落点无关（改前改后都对）
-        CHECK(std::abs(arrPerp[1]) < 0.1);                                                   // 20261029 ZJH 量测方向的边位置也对
-        // 20261029 ZJH 关键判据：经位置修正时 ROI 与直接接 base 落在同一处，边点沿边分量一致（改前 180° 差 1.0 px、37.3° 差 0.80 px；90° 时偏移垂直于边、被找边吃掉）
-        CHECK(std::abs(arrAlong[1] - arrAlong[0]) < 0.1);
+        ToolContext ctxCal(rig.rc); ctxCal.strNode = QStringLiteral("卡尺");                 // 20261029 ZJH 卡尺上下文
+        ctxCal.hoBase = rig.table.frameMat(QStringLiteral("形状匹配.base"));                 // 20261103 ZJH 直接接形状匹配的基准
+        REQUIRE(pCaliper->run(ctxCal) == ToolStatus::Ok);                                    // 20261029 ZJH 量
+        const double dDr = rig.table.scalar(QStringLiteral("卡尺.edge1Row"))[0].toDouble() - ptEdgeTrue.dRow;   // 20261029 ZJH 行偏差
+        const double dDc = rig.table.scalar(QStringLiteral("卡尺.edge1Col"))[0].toDouble() - ptEdgeTrue.dCol;   // 20261029 ZJH 列偏差
+        const double dPerp = dDr * dPeR + dDc * dPeC;                                        // 20261029 ZJH 量测方向分量（卡尺真正量的那一维）
+        const double dAlong = dDr * dAlR + dDc * dAlC;                                       // 20261029 ZJH 沿边分量（ROI 沿边挪了多少，边点就跟着挪多少）
+        const double dWidth = rig.table.scalar(QStringLiteral("卡尺.value"))[0].toDouble();  // 20261029 ZJH 宽度
+        MESSAGE("链路 " << dAngle << "°：直接接形状匹配 base → 宽 " << dWidth << "、边点垂直 " << dPerp << " / 沿边 " << dAlong << " px");   // 20261103 ZJH 记录量测
+        CHECK(std::abs(dWidth - 80.0) < 0.1);                                                // 20261029 ZJH 宽度对真值
+        CHECK(std::abs(dPerp) < 0.1);                                                        // 20261029 ZJH 量测方向的边位置对真值
+        CHECK(std::abs(dAlong) < 0.5);                                                       // 20261103 ZJH 沿边分量：ROI 跟着件走（原用例只比经位置修正与直接接 base 两者相同，这里改对真值、留沿边找边的余量）
     }
 }

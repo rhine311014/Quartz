@@ -41,7 +41,7 @@ AllTools& all() {
 TEST_CASE("⑤a 字段声明: 算子插件一个不少地加载成功（旧 ABI 的插件被拒时这里先红，下面的检查才不空转）") {
     for (const PluginRecord& r : all().records) CHECK_MESSAGE(r.bLoaded, (r.strName + QStringLiteral("：") + r.strReason).toStdString());
     // 20260928 ZJH 钉死个数：加了新算子就改这里（顺带想一想它的列表字段声明对不对）
-    CHECK(all().registry.typeNames().size() == 49);   // 20261021 ZJH scripts/new_tool.ps1 加了 ColorRecognize   // 20261021 ZJH scripts/new_tool.ps1 加了 DataHistory   // 20261021 ZJH scripts/new_tool.ps1 加了 FitPoints   // 20261005 ZJH scripts/new_tool.ps1 加了 BvRoughLocate   // 20260930 ZJH P8a：加了趋势边缘（TrendEdge；P7 深度学习三个、P5b 计算 Calc）
+    CHECK(all().registry.typeNames().size() == 48);   // 20261103 ZJH 位置修正（Fixture）整个删掉，49 → 48   // 20261021 ZJH scripts/new_tool.ps1 加了 ColorRecognize   // 20261021 ZJH scripts/new_tool.ps1 加了 DataHistory   // 20261021 ZJH scripts/new_tool.ps1 加了 FitPoints   // 20261005 ZJH scripts/new_tool.ps1 加了 BvRoughLocate   // 20260930 ZJH P8a：加了趋势边缘（TrendEdge；P7 深度学习三个、P5b 计算 Calc）
 }
 
 TEST_CASE("⑤a 字段声明: 列表必声明元素类型、标量不带元素类型与轴、多行标记与列表一致、保留字段是单值") {
@@ -154,7 +154,7 @@ TEST_CASE("20261101 发基准登记: 源码里发 base 的算子都登记成基�
         REQUIRE_MESSAGE(m.hasMatch(), strCpp.toStdString());
         setEmitting.insert(m.captured(1));   // 20261101 ZJH 记下
     }
-    CHECK(setEmitting.size() >= 6);   // 20261101 ZJH 扫描真走到了（11-01 是 6 个：三个匹配、粗定位、位置修正、找顶点）
+    CHECK(setEmitting.size() >= 4);   // 20261101 ZJH 扫描真走到了（11-01 是 6 个：三个匹配、粗定位、位置修正、找顶点；20261103 ZJH 位置修正删掉后 5 个，粗定位随删 BV 也要去掉，下限取 4）
     QSet<QString> setRegistered;      // 20261101 ZJH 登记了的类型
     for (const BaseFollowSpec& s : baseProducerSpecs()) setRegistered.insert(s.strType);
     for (const QString& strType : setEmitting) CHECK_MESSAGE(setRegistered.contains(strType), (QStringLiteral("发 base 却没登记成提供者：") + strType).toStdString());

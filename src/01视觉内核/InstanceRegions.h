@@ -41,7 +41,7 @@ enum class InstanceIssueCode {
     EmptyRegion,        // 提醒：开了逐个检测，但没有节点跟着它量
     SingleMatch,        // 提醒：查找个数是 1
     SortByScore,        // 提醒：结果按分数排，同一位置每件的编号会变
-    FixtureLimits,      // 提醒：区内位置修正开了偏移 / 旋转上限（相对单一示教位姿，#2 起会超限）
+    // 20261103 ZJH 原有 FixtureLimits（区内位置修正开了偏移 / 旋转上限）随位置修正算子删掉（用户 11-03）；只在内存里用、不落盘，删值不影响老数据
     FindAll,            // 提醒：查找个数 0 = 找全部，节拍与记录量随个数增加
 };
 

@@ -65,7 +65,6 @@
 #include <algorithm>       // 20261012 ZJH Q5：std::clamp（拾取半径按缩放换算）
 #include <cmath>           // 20261012 ZJH Q5：std::hypot（单击与悬停是不是同一处）
 #include <limits>          // 20261101 ZJH F2：没试跑过的值当 NaN
-#include "FixtureRef.h"    // 20261101 ZJH F2：位置修正的类型名、「已设基准」判据与按钮写的键（与算子共用）
 #include "PlcDialogs.h"    // 20261101 ZJH P2-2：「新建 PLC 通道」对话框（钩子没接时真弹）
 #include "Clock.h"         // 20261102 ZJH 钉图 P1：foundation::nowUs（盘上读的调机图盖采集时刻）
 #include <HalconCpp.h>     // 20261102 ZJH 钉图 P1：帧深拷贝、转灰度、存资产图
@@ -445,8 +444,6 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pFlowList, &FlowListView::renameRequested, this, [this](const QString& strNode) {
         if (!refuseIfStructLocked()) m_pCanvas->renameNodeInteractive(strNode);  // 20261031 ZJH 过结构锁才改名
     });
-    // 20261101 ZJH F2（用户 11-01「位置修正插进来来源没接上」）：连线 / 换位 / 插入之后，位置来源空着的位置修正按上游自动接来源（同一个宏）
-    m_pCanvas->setLinkHook([this](const QStringList& lstNodes) { return autoWireFixtures(lstNodes); });
     // 20260925 ZJH B2（Ruling B2）：改名前点名「其它配方里存着这个节点的参数」，让用户定。
     // 不替他去改那些没加载的配方文件（那是 Ruling 里明确不做的事）
     m_pCanvas->setRenameGuard([this](const QString& strOld, const QString& strNew) {
@@ -716,12 +713,6 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pWorkspace, &ToolWorkspace::undoRedoRequested, this, &FlowEditController::undoRedo);
     // 20261028 ZJH P3-g：工具面板「还没试跑」空状态上的「试跑一帧」= 顶栏那颗「试跑一帧」（同一个槽：先交半截输入、本地整条跑）
     connect(m_pWorkspace, &ToolWorkspace::trialRunRequested, this, &FlowEditController::onTrialRunClicked);   // 20261028 ZJH 空状态的主按钮走同一个槽
-    // 20261101 ZJH F2：位置修正来源下拉选了一项（失败原因在顶栏）
-    connect(m_pWorkspace, &ToolWorkspace::fixtureSourceChosen, this, [this](const QString& strNode, const QString& strKey, const QString& strSrc) {
-        chooseFixtureSource(strNode, strKey, strSrc, nullptr);   // 20261101 ZJH 一步撤销
-    });
-    // 20261101 ZJH F2：黄条「把这一帧设为基准 / 重新设为基准」（失败原因在顶栏）
-    connect(m_pWorkspace, &ToolWorkspace::teachRequested, this, [this](const QString& strNode) { teachFixtureBase(strNode, nullptr); });
     // 20261101 ZJH P2-1：PLC 读 / 写的通道下拉选了一个（失败原因在顶栏）
     connect(m_pWorkspace, &ToolWorkspace::plcChannelChosen, this, [this](const QString& strNode, const QString& strChannel) { choosePlcChannel(strNode, strChannel, nullptr); });
     // 20261101 ZJH P2-2：通道下拉最后一项「新建 PLC 通道…」（失败原因在顶栏；取消什么都不说）
@@ -2599,11 +2590,9 @@ QString FlowEditController::insertTool(const QString& strType, const QString& st
     pStack->beginMacro(tr("插入工具「%1」").arg(strDisplay));  // 20261031 ZJH 开一个宏：建节点、连线、接管后继合成一步
     const QString strName = m_pCanvas->addNodeAt(strType, strDisplay, pt, false);   // 20261011 ZJH 建节点（Q2b 评审 I1：先不选中——选中会同步，把还没连上的半截写进方案）
     bool bOk = !strName.isEmpty();                       // 20261031 ZJH 建成没有
-    QString strWireHint;   // 20261101 ZJH F2：位置修正自动接来源那一句（画布钩子在 connectWithBind 的宏里接，见 autoWireFixtures）
     // 20261031 ZJH 有锚点：接上锚点
     if (bOk && !plan.strAnchor.isEmpty()) {
         bOk = m_pCanvas->connectWithBind(plan.strAnchor, strName);   // 20261011 ZJH 接上锚点 + 自动连图（基准沿第一个前驱）
-        if (bOk) strWireHint = m_pCanvas->lastLinkHint();          // 20261101 ZJH F2：这次连线里自动接了来源没有
     }
     // 20261029 ZJH P3 终审修 F2（用户 10-29「新加工具只能在末尾，不能在中插入」）：接进链里——锚点原来的后继改接在新工具后面（A→B 变 A→新→B），
     // 后继的输入图按换位同一规则跟上（用户 10-29 裁定：新工具出图就改读它的）。锚点是条件时不接管（新开一支）。同一个宏：一次 Ctrl+Z 全撤
@@ -2640,17 +2629,6 @@ QString FlowEditController::insertTool(const QString& strType, const QString& st
         strHint += tr("；原来的 %1 个后继改接在它后面").arg(nTaken);                // 20261031 ZJH 说接管了几个后继
     }
     if (nRebound > 0) strHint += tr("，%1 个后继改读它的输出图").arg(nRebound);   // 20261029 ZJH 改了参数要说出来
-    // 20261101 ZJH F2（用户 11-01「位置修正插进来来源没接上」）：插的是位置修正——说来源接到了谁；没接上说去哪儿选
-    if (strType == QLatin1String(abi::kFixtureType)) {
-        if (!strWireHint.isEmpty()) strHint += tr("；") + strWireHint;                 // 20261101 ZJH 接上了：说接到谁
-        else strHint += tr("；上游没有能出位置的工具：在工具面板的「位置来源」里选");     // 20261101 ZJH 没接上：说去哪儿选
-        // 20261101 ZJH 锚点本身就是发基准的匹配类：卡尺这类跟随基准的工具本来就跟着它走，位置修正不是必需的——只在这种情形说
-        const vision::FlowNode* pAnchor = m_model.flow().node(plan.strAnchor);   // 20261101 ZJH 锚点（草稿；参数取有效值）
-        if (pAnchor && ToolCatalog::info(pAnchor->strType).category == ToolCategory::Match
-            && vision::producesBase(pAnchor->strType, m_model.effectiveParams(plan.strAnchor), &m_registry)) {
-            strHint += tr("（卡尺本来就跟随匹配，位置修正可选）");   // 20261101 ZJH 原样的一句
-        }
-    }
     m_pToolBar->setHint(strHint, false);  // 20261031 ZJH 顶栏说插在哪
     return strName;   // 20261011 ZJH 新节点名
 }
@@ -2829,26 +2807,9 @@ bool FlowEditController::addTrigger(const QString& strSrc, const QString& strNod
         // 20261031 ZJH 说要的话该怎么插
         return failEdit(tr("「%1」跟随基准而没有前驱：加触发会让它跟随「%2」的基准——要这样就在工具库里把它插到「%2」下面").arg(strNode, strSrc), pWhy);
     }
-    // 20261101 ZJH F2：连进来的是位置来源还空着的位置修正——加线与自动接来源打成一个宏（一次 Ctrl+Z 一起撤）；别的工具照旧只推一条连线
-    const vision::FlowNode* pToNode = m_model.flow().node(strNode);   // 20261101 ZJH 目标工具（草稿）
-    const bool bFixWire = pToNode && pToNode->strType == QLatin1String(abi::kFixtureType)
-                          && m_model.effectiveParams(strNode).value(QStringLiteral("nodeA")).toString().trimmed().isEmpty();   // 20261101 ZJH 位置修正、来源空着
-    QUndoStack* pStack = m_model.undoStack();   // 20261101 ZJH 草稿的撤销栈
-    if (bFixWire) pStack->beginMacro(tr("加触发连接 %1 → %2").arg(strSrc, strNode));   // 20261101 ZJH 开宏
-    const bool bConn = m_pCanvas->connectPlain(strSrc, strNode);   // 20261011 ZJH 锁 / 成环：画布已说原因
-    QString strWire;   // 20261101 ZJH 自动接来源那一句
-    // 20261101 ZJH 开了宏：接来源、收口；没连上就整宏撤回（beginMacro 当场把宏放进栈里，空宏撤回什么都不做；再截掉重做尾巴）
-    if (bFixWire) {
-        if (bConn) strWire = autoWireFixtures({strNode});   // 20261101 ZJH 连上了：按新上游接来源
-        pStack->endMacro();                                 // 20261101 ZJH 收口
-        if (!bConn) {                                       // 20261101 ZJH 没连上
-            pStack->undo();                                 // 20261101 ZJH 撤回这个空宏
-            dropRedoTail();                                 // 20261101 ZJH 不许被重做
-        }
-    }
+    const bool bConn = m_pCanvas->connectPlain(strSrc, strNode);   // 20261011 ZJH 锁 / 成环：画布已说原因（20261103 ZJH 位置修正自动接来源那一段随它删掉）
     if (!bConn) return failEdit(tr("没连上：%1 → %2").arg(strSrc, strNode), pWhy);   // 20261011 ZJH 锁 / 成环：画布已说原因
-    // 20261031 ZJH 顶栏说加了触发连接（20261101 ZJH F2：自动接了来源一起说）
-    m_pToolBar->setHint(tr("已加触发连接：「%1」跑完才跑「%2」").arg(strSrc, strNode) + (strWire.isEmpty() ? QString() : tr("；") + strWire), false);
+    m_pToolBar->setHint(tr("已加触发连接：「%1」跑完才跑「%2」").arg(strSrc, strNode), false);   // 20261031 ZJH 顶栏说加了触发连接
     return true;  // 20261031 ZJH 加成了
 }
 
@@ -4271,15 +4232,12 @@ void FlowEditController::refreshWorkspace() {
             mapExtraR.insert(strM, m_mapWsExtraResults.value(strM));  // 20261031 ZJH 成员加过的结果页签
         }
         fnShowModel(buildGroupWorkspace(flowEff, m_registry, strShown, lstMembers, mapExtraP, mapExtraR, fnValue));  // 20261031 ZJH 按群组建工作区模型
-        m_pWorkspace->setTeachBar(WsTeachBar());   // 20261101 ZJH F2：群组没有黄条
         m_pWorkspace->setLastRun(nullptr);    // 20261031 ZJH 群组不显示上一轮结论
         m_pWorkspace->setMoreButton(false);   // 20261027 ZJH P2-h4 评审：群组没有节点设置
         return;  // 20261031 ZJH 群组到此为止
     }
     // 20261031 ZJH 按选中的单个工具建工作区模型
     fnShowModel(buildWorkspace(flowEff, m_registry, strNode, m_mapWsExtraParams.value(strNode), m_mapWsExtraResults.value(strNode), fnValue));
-    // 20261101 ZJH F2（用户拍板「基准只用按钮设」）：位置修正顶上的黄条——设没设按方案里的有效参数判，按钮可不可点按这一节点最近一次试跑的 cur*
-    m_pWorkspace->setTeachBar(buildTeachBar(flowEff.node(strNode), [this, strNode](const QString& strField) { return lastScalarOf(strNode, strField); }));
     // 20261027 ZJH P2-h4（裁定 h-10）：「更多设置…」——宿主有节点设置窗口、选中了一个工具、不是装配主干（主干没有节点设置）
     {
         const vision::FlowNode* pNodeMore = flowEff.node(strNode);  // 20261031 ZJH 选中的工具
@@ -4553,12 +4511,6 @@ bool FlowEditController::setParamValue(const QString& strNode, const QString& st
     return true;                // 20261031 ZJH 写成功
 }
 
-// 20261101 ZJH F2：本节点最近一次本地试跑的某个标量（第一个值；没跑 / 没有这个键 = NaN）。黄条判按钮可不可点与按钮写的值同出这里
-double FlowEditController::lastScalarOf(const QString& strNode, const QString& strField) const {
-    const QVariantList lst = m_mapLastScalars.value(strNode + QLatin1Char('.') + strField);   // 20261101 ZJH 按草稿名存的「节点.字段」
-    return lst.isEmpty() ? std::numeric_limits<double>::quiet_NaN() : lst.first().toDouble();  // 20261101 ZJH 没有当 NaN（不能直接 [0]：空列表取下标 Debug 版弹断言）
-}
-
 // 20261101 ZJH F2：几个键一次写进方案（见头文件）
 bool FlowEditController::writeParamsLive(const QString& strNode, const abi::ParamSet& params, const QString& strCmdText, const QString& strHint, QString* pWhy) {
     const vision::FlowNode* pNode = m_model.flow().node(strNode);   // 20261101 ZJH 草稿里的节点
@@ -4582,45 +4534,6 @@ bool FlowEditController::writeParamsLive(const QString& strNode, const abi::Para
     refreshWorkspace();                    // 20261101 ZJH 页签与黄条跟上
     m_pToolBar->setHint(strHint, false);   // 20261101 ZJH 顶栏说做了什么
     return true;                           // 20261101 ZJH 写成了
-}
-
-// 20261101 ZJH F2：位置修正来源下拉选了一项（见头文件）
-bool FlowEditController::chooseFixtureSource(const QString& strNode, const QString& strKey, const QString& strSrc, QString* pWhy) {
-    const vision::Flow flowEff = m_model.effectiveFlow();   // 20261101 ZJH 草稿拓扑 + 方案参数（与工作区候选同一份）
-    // 20261101 ZJH 写之前按同一个函数再核一次（工作区给的候选可能已过时：别处刚改了拓扑或基准来源）
-    if (!fixtureSourceCandidates(flowEff, m_registry, strNode, strKey).contains(strSrc)) {
-        return failEdit(tr("「%1」不能当「%2」的来源：不在它上游，或给不出要的位置 / 角度").arg(strSrc, strNode), pWhy);   // 20261101 ZJH 说原因
-    }
-    abi::ParamSet ps;          // 20261101 ZJH 要写的键值
-    ps.set(strKey, strSrc);    // 20261101 ZJH 来源 = 选的那个
-    const bool bKeyB = strKey == QLatin1String("nodeB");   // 20261101 ZJH 选的是角度 / 第二点来源
-    // 20261101 ZJH 点 + 角度时选角度来源：角度字段跟着它（轮廓匹配是 angle、拟合直线是 phi……按注册表认，不让人手抄字段名）
-    if (bKeyB && m_model.effectiveParams(strNode).value(QStringLiteral("sourceKind"), QStringLiteral("point")).toString() == QLatin1String("pointAngle")) {
-        const vision::FlowNode* pSrc = flowEff.node(strSrc);                                       // 20261101 ZJH 选的那个工具
-        const QString strAngle = pSrc ? angleFieldOf(m_registry, pSrc->strType) : QString();      // 20261101 ZJH 它的角度字段
-        if (!strAngle.isEmpty()) ps.set(QStringLiteral("angleField"), strAngle);                  // 20261101 ZJH 一起写（同一步撤销）
-    }
-    // 20261101 ZJH 顶栏说改成了什么
-    const QString strHint = bKeyB ? tr("「%1」的角度 / 第二点来源改成了「%2」").arg(strNode, strSrc) : tr("「%1」的位置来源改成了「%2」").arg(strNode, strSrc);
-    return writeParamsLive(strNode, ps, tr("选来源「%1」").arg(strSrc), strHint, pWhy);   // 20261101 ZJH 一步撤销
-}
-
-// 20261101 ZJH F2：黄条「把这一帧设为基准」（见头文件）
-bool FlowEditController::teachFixtureBase(const QString& strNode, QString* pWhy) {
-    const vision::FlowNode* pDraft = m_model.flow().node(strNode);   // 20261101 ZJH 草稿里的节点
-    // 20261101 ZJH 不在 / 不是位置修正：失败
-    if (!pDraft || pDraft->strType != QLatin1String(abi::kFixtureType)) return failEdit(tr("「%1」不是位置修正").arg(strNode), pWhy);
-    const QString strKind = m_model.effectiveParams(strNode).value(QStringLiteral("sourceKind"), QStringLiteral("point")).toString();   // 20261101 ZJH 此刻的基准来源
-    bool bOk = false;   // 20261101 ZJH 这一帧该有的值全量到了
-    // 20261101 ZJH 写哪些键、写多少，与算子同一份口径（abi/FixtureRef.h）
-    const abi::ParamSet ps = abi::fixtureTeachParams(strKind, lastScalarOf(strNode, QStringLiteral("curRow")), lastScalarOf(strNode, QStringLiteral("curCol")),
-                                                     lastScalarOf(strNode, QStringLiteral("curAngle")), lastScalarOf(strNode, QStringLiteral("curRow2")),
-                                                     lastScalarOf(strNode, QStringLiteral("curCol2")), &bOk);
-    if (!bOk) return failEdit(tr("先试跑一帧：「%1」这一帧还没量到当前位置").arg(strNode), pWhy);   // 20261101 ZJH 没量到：失败（按钮本该灰着，这里再兜一道）
-    // 20261101 ZJH 顶栏说设成了什么、怎么撤
-    const QString strHint = tr("已把这一帧设为「%1」的基准：行 %2、列 %3（Ctrl+Z 可撤回）")
-                                .arg(strNode, QString::number(ps.value(QStringLiteral("refRow")).toDouble(), 'f', 2), QString::number(ps.value(QStringLiteral("refCol")).toDouble(), 'f', 2));
-    return writeParamsLive(strNode, ps, tr("把这一帧设为基准「%1」").arg(strNode), strHint, pWhy);   // 20261101 ZJH 一步撤销
 }
 
 // ---- 20261101 ZJH P2（用户 11-01 现场走查「输出在界面上能配完」）：PLC 读 / 写的通道 ----
@@ -4705,46 +4618,6 @@ bool FlowEditController::createPlcChannel(const QString& strNode, QString* pWhy)
     // 20261101 ZJH 顶栏说建了什么、选进了谁、怎么撤
     m_pToolBar->setHint(tr("已新建 PLC 通道「%1」（%2）并选进「%3」（Ctrl+Z 可撤回）").arg(strName, plcChannelSummary(form), strNode), false);
     return true;   // 20261101 ZJH 建成了
-}
-
-// 20261101 ZJH F2：画布连线 / 换位 / 插入的钩子（见头文件）
-QString FlowEditController::autoWireFixtures(const QStringList& lstNodes) {
-    QStringList lstHints;   // 20261101 ZJH 每接好一个说一句
-    // 20261101 ZJH 逐个这次换了上游的节点
-    for (const QString& strNode : lstNodes) {
-        const vision::FlowNode* pDraft = m_model.flow().node(strNode);   // 20261101 ZJH 草稿里的节点
-        if (!pDraft || pDraft->strType != QLatin1String(abi::kFixtureType)) continue;   // 20261101 ZJH 不是位置修正：不管
-        const vision::StationDef* pDef = m_solution.station(m_strStation);              // 20261101 ZJH 方案里的工位
-        // 20261101 ZJH 已经在方案里（连线 / 换位已有的节点）还是刚插进来的（只在草稿里）
-        const bool bLive = pDef && !m_model.liveTargetOf(strNode, pDef->flow, nullptr).isEmpty();
-        // 20261101 ZJH 要写的键（位置来源已有值 / 上游没有能出点的 = 空）；新节点带角度的来源直接用「点 + 角度」
-        const abi::ParamSet ps = fixtureAutoSource(m_model.effectiveFlow(), m_registry, strNode, QString(), !bLive);
-        const QStringList lstKeys = ps.keys();   // 20261101 ZJH 要写的键
-        if (lstKeys.isEmpty()) continue;          // 20261101 ZJH 没得写
-        // 20261101 ZJH 已有节点：参数在方案里，直写方案（多键命令进调用方的宏）
-        if (bLive) {
-            bool bLocked = false;   // 20261101 ZJH 有键锁着
-            for (const QString& strKey : lstKeys) bLocked = bLocked || pDraft->paramLocked(strKey);   // 20261101 ZJH 逐键看锁
-            if (bLocked || !PermGuard::instance().can(Capability::EditParams)) continue;              // 20261101 ZJH 锁着 / 没权限：不自动改
-            if (!flushSync()) continue;   // 20261101 ZJH 新边先进方案（同连接参数：参数写方案时源得已在它上游）；同步不成就不接
-            LiveParamsCommand* pCmd = makeLiveParamsCommand(strNode, ps);   // 20261101 ZJH 一条多键命令
-            pCmd->setText(tr("自动接来源「%1」").arg(strNode));              // 20261101 ZJH 撤销栈里的说法（在调用方的宏里，栈上显示宏的名字）
-            m_model.pushCommand(pCmd);                                      // 20261101 ZJH push 立刻 redo：写方案
-            if (!pCmd->refusedReason().isEmpty() || !pCmd->failedLines().isEmpty()) continue;   // 20261101 ZJH 被拒：不说接好了
-        } else {   // 20261101 ZJH 刚插进来的：还只在草稿里，改草稿参数（同步进方案时带过去；撤销整份赋回）
-            m_model.pushCommand(new SetParamsCommand(m_model, strNode, ps));
-        }
-        const QString strSrc = ps.value(QStringLiteral("nodeA")).toString();   // 20261101 ZJH 接到了谁
-        // 20261101 ZJH 说清接了什么（改了参数要说出来）
-        if (ps.contains(QStringLiteral("sourceKind"))) {   // 20261101 ZJH 新节点升成了点 + 角度
-            lstHints << tr("「%1」的位置来源已接到「%2」（点 + 角度，角度取它的 %3）").arg(strNode, strSrc, ps.value(QStringLiteral("angleField")).toString());
-        } else if (ps.contains(QStringLiteral("nodeB"))) {   // 20261101 ZJH 已是点 + 角度：角度来源一起补上
-            lstHints << tr("「%1」的位置来源与角度来源已接到「%2」").arg(strNode, strSrc);
-        } else {   // 20261101 ZJH 只接了位置
-            lstHints << tr("「%1」的位置来源已接到「%2」").arg(strNode, strSrc);
-        }
-    }
-    return lstHints.join(tr("；"));   // 20261101 ZJH 交回（空 = 没接）
 }
 
 // 20261031 ZJH 安排一次画布到方案的同步（合并同一轮的多次改动）
@@ -7522,7 +7395,14 @@ QVariantList FlowEditController::recordedBase(const vision::Flow& flow, const QS
     for (;;) {
         // 20261031 ZJH 试跑记下了这一跳的输入基准：直接用
         // 20261101 ZJH P1-3 后续：这一跳的上游从那一轮之后变过（插入 / 换位 / 改连线 / 改了上游参数）就不算记下了——调用方会自动试跑或要求先试跑
-        if (m_lastInputBases.contains(strCur)) return baseChainSame(flow, strCur) ? m_lastInputBases.value(strCur) : QVariantList();
+        if (m_lastInputBases.contains(strCur)) {
+            if (!baseChainSame(flow, strCur)) return QVariantList();   // 20261101 ZJH 上游变过：不算记下
+            // 20261103 ZJH 借来的（本节点自己没记、记的是接力的前驱）：链上那个提供者上一轮没出基准时（没训练 / 没找到），引擎照样跑了不跟基准的
+            // 接力节点（几何运算、预处理……）并记下它看到的缺省单位阵——那不是这一帧的定位，借了就把框按单位阵写进参考系、跟定位对不上。
+            // 原来位置修正夹在匹配与卡尺之间，它自己声明发基准、往上走到它就停，碰不到这种接力；用户 11-03 删掉位置修正后匹配直接接下游，这条就露出来了
+            if (strCur != strNode && !baseProviderEmittedLastRun(flow, strNode)) return QVariantList();
+            return m_lastInputBases.value(strCur);   // 20261031 ZJH 记下的（或借得到的）这一帧的输入基准
+        }
         const QStringList lstPred = flow.predecessors(strCur);  // 20261031 ZJH 这一跳的前驱列表，第一个是首前驱
         if (lstPred.isEmpty()) return QVariantList();           // 20261031 ZJH 已到链头还没找到记录：借不到，返回空
         const vision::FlowNode* pPred = flow.node(lstPred.first());                    // 20261031 ZJH 取首前驱节点
@@ -7535,6 +7415,19 @@ QVariantList FlowEditController::recordedBase(const vision::Flow& flow, const QS
         }
         strCur = pPred->strName;  // 20261031 ZJH 前驱只接力基准：再往上一跳
     }
+}
+
+// 20261103 ZJH strNode 的基准提供者上一轮试跑出没出基准（见头文件）
+bool FlowEditController::baseProviderEmittedLastRun(const vision::Flow& flow, const QString& strNode) const {
+    const QString strProv = vision::baseProducerOf(flow, m_registry, strNode);   // 20261103 ZJH 沿首前驱往上第一个发基准的（草稿名）
+    if (strProv.isEmpty()) return true;                                           // 20261103 ZJH 链上没有提供者：基准恒为单位阵，借来的就是对的
+    // 20261103 ZJH 按最近一次试跑的结论找它（m_vecLastBriefs 按草稿名）
+    for (const vision::NodeBrief& b : m_vecLastBriefs) {
+        if (b.strNode == strProv) return b.status == abi::ToolStatus::Ok;   // 20261103 ZJH 跑成了才发了基准
+    }
+    // 20261103 ZJH 结论里没有它：刚插进来的提供者让那一跳的上游变了，recordedBase 的 baseChainSame 已经不认那份记录；
+    // 别的（只回了基准、没回逐节点结论的那一轮）不在这里另下结论——只拦「明确知道它那一轮没跑成」的
+    return true;
 }
 
 // 20261031 ZJH 取样 / 调优要用的图与基准：按工具读的图键、跟的上游基准现取，拿不到写原因返回假

@@ -22,7 +22,7 @@ QVector<GuidePage> firstRunPages() {
         {QCoreApplication::translate("quartz::ui::FirstRunGuide", "② 选目的，加工具"),
          // 20260930 ZJH 订正：「编辑流程」按钮 09-22 窗口收敛后已收掉，流程编辑区就常驻在调机态中间下半（09-30 改版）
          QCoreApplication::translate("quartz::ui::FirstRunGuide", "调机态中间下半就是流程画布，编辑区顶栏的「添加工具…」按目的选：有没有 / 在哪里 / 多大 / 有没有缺陷 / 读码 / 读字…\n"
-                        "不知道该加什么：在目的那一栏点「按这个目的生成骨架」，一键搭出「图像源 → 位置修正 → … → 判定」这条链，再逐个调参。")},
+                        "不知道该加什么：在目的那一栏点「按这个目的生成骨架」，一键搭出「图像源 → 轮廓匹配 → … → 判定」这条链，再逐个调参。")},
         {QCoreApplication::translate("quartz::ui::FirstRunGuide", "③ 试跑，看结果"),
          // 20260930 ZJH P2：生产态也能直接开「模板设置」（顶栏按钮，或左栏双击节点）
          QCoreApplication::translate("quartz::ui::FirstRunGuide", "顶栏「启动」让产线跑起来，右栏判定块与检查项表随件刷新；SPC 图看趋势。\n"

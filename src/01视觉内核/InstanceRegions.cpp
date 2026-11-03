@@ -28,7 +28,7 @@ const QHash<QString, PerInstanceClass>& classTable() {
         QHash<QString, PerInstanceClass> m;  // 20261031 ZJH 正在建的表
         // 可以逐个跑：测量、定位、图像处理——无跨次状态、判据不依赖单一参考（R10）
         for (const char* sz : {"BarCode", "Binarize", "Blob", "Caliper", "CaliperArray", "ColorExtract", "ContourDefect", "DataCode",
-                               "Deblur", "EdgeImage", "FindCircle", "FindCorner", "FindEllipse", "FindRect", "FitLine", "Fixture",
+                               "Deblur", "EdgeImage", "FindCircle", "FindCorner", "FindEllipse", "FindRect", "FitLine",   // 20261103 ZJH 位置修正随算子删掉
                                "GeoCalc", "Gray", "ImageMath", "ImageQuality", "ImageTransform", "Ocr", "PixelToPhysical",
                                "Preprocess", "Rectify", "ScratchLines", "SurfaceTexture", "Template",
                                "ShapeMatch", "NccMatch", "DeformableMatch"}) {   // 三个匹配：不开逐个检测时作二级精定位（开了 = 嵌套，另报错）
@@ -608,18 +608,7 @@ InstanceRegions computeInstanceRegions(const Flow& flow, const QStringList& lstT
                          [](const QString&) { return QCoreApplication::translate("InstanceRegions", "编号按「结果顺序」排；现在按分数排，同一个位置每件的编号会变——要编号对得上位置，改成按行或按列"); }, strS);
             }
         }
-        for (const QString& strM : rg.lstMembers) {  // 20261031 ZJH 逐个区内节点找位置修正
-            const FlowNode* pM = flow.node(strM);    // 20261031 ZJH 区内节点
-            if (!pM || pM->strType != QLatin1String("Fixture")) continue;  // 20261031 ZJH 不是位置修正：跳过
-            const double dShift = info.fnParam(*pM, QStringLiteral("shiftMax")).toDouble();  // 20261031 ZJH 偏移上限
-            const double dRot = info.fnParam(*pM, QStringLiteral("rotTol")).toDouble();      // 20261031 ZJH 旋转上限
-            if (dShift < 1e9 || dRot < 1e9) {  // 20261031 ZJH 任一上限开着
-                // 20261031 ZJH 提醒：逐个时从第二个起会超限
-                addIssue(strM, dShift < 1e9 ? QStringLiteral("shiftMax") : QStringLiteral("rotTol"), false, InstanceIssueCode::FixtureLimits,
-                         [](const QString& strMe) { return QCoreApplication::translate("InstanceRegions", "%1的偏移 / 旋转上限相对一个示教位姿，逐个时从 #2 起会超限——在逐个检测里去掉上限，或把位置修正放到外面").arg(strMe); },
-                         strS);
-            }
-        }
+        // 20261103 ZJH 原有一段「区内位置修正开了偏移 / 旋转上限」的提醒（FixtureLimits），随位置修正算子删掉（用户 11-03）
     }
     // ---- 5) 错误 → 区不合法（Ruling ⑤b-c：运行期不展开，源节点报第一条错误）----
     const auto refreshValidity = [&out]() {

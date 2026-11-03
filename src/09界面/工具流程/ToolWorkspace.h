@@ -136,17 +136,9 @@ public:
     QString infoPlainText() const;                                   // 用例看：快速信息的纯文字
     QString nameText() const;                                        // 用例看：左缘名称签的字
     bool sideOpen() const { return m_bInfoOpen; }                    // 说明栏展开着没有
-    // ---- 20261101 ZJH F2（用户 11-01「位置修正根本没法用」）：位置修正的黄条、来源下拉；跟随基准的工具标题旁写跟随谁 ----
-    void setTeachBar(const WsTeachBar& bar);                          // 位置修正顶上的黄条（宿主按选中、参数、上次试跑现算；不露 = bShown 假）
-    bool teachBarShown() const;                                      // 用例看：黄条露着没有
-    QString teachBarText() const;                                    // 用例看：黄条上那句话
-    bool teachButtonEnabled() const;                                 // 用例看：「把这一帧设为基准」可不可点
-    QString teachButtonTip() const;                                  // 用例看：按钮悬停
-    bool clickTeach();                                               // 用例口：点按钮（不露 / 灰着 = 假；与用户点同一条路）
+    // ---- 20261101 ZJH F2（用户 11-01「位置修正根本没法用」）：跟随基准的工具标题旁写跟随谁（20261103 ZJH 位置修正的黄条、来源下拉随它删掉）----
     QString followText() const;                                      // 用例看：标题旁「跟随：X」（不跟随 = 空）
     QString followTip() const;                                       // 用例看：它的悬停
-    QStringList fixtureSourceChoices(const QString& strKey) const;   // 用例看：位置修正「位置来源 / 角度来源 / 第二点来源」点开的候选（不是这两格 = 空）
-    bool pickFixtureSource(const QString& strKey, const QString& strSrc);   // 用例口：候选里点一项（不在候选里 = 假；与菜单项同一条路）
     // ---- 20261101 ZJH P2（用户 11-01 现场走查「输出在界面上能配完」）：PLC 读 / 写的「通道」改下拉、「输出分配表」写摘要点开表格 ----
     void setPlcChannels(const QStringList& lstChannels);             // 宿主给：方案 comm 段里能读写寄存器的通道（变了且选着 PLC 工具就重摆）
     void setSendChannels(const QStringList& lstChannels);            // 20261101 ZJH P2 追加：宿主给「发送结果」能发报文的通道（文本 / ASCII；变了且选着它就重摆）
@@ -198,8 +190,6 @@ signals:
     void moreRequested();                                            // 20261027 ZJH P2-h4：点了「更多设置…」（宿主按当前工具开）
     void imageChoiceChosen(int nIndex);                              // 20261021 ZJH Q17-P4：图位上方选了一项（宿主换钉在预览条上的图）
     void trialRunRequested();                                        // 20261028 ZJH P3-g：点了「还没试跑」空状态上的「试跑一帧」（宿主走编辑器的试跑一帧）
-    void teachRequested(const QString& strNode);                     // 20261101 ZJH F2：点了黄条上的「把这一帧设为基准 / 重新设为基准」（宿主写 ref* 与 refTaught，一步撤销）
-    void fixtureSourceChosen(const QString& strNode, const QString& strKey, const QString& strSrc);   // 20261101 ZJH F2：位置修正来源下拉选了一项（键 nodeA / nodeB）
     void plcChannelChosen(const QString& strNode, const QString& strChannel);   // 20261101 ZJH P2-1：PLC 读 / 写的通道下拉选了一个（编辑器写 channel，一步撤销）
     void plcChannelCreateRequested(const QString& strNode);                     // 20261101 ZJH P2-2：通道下拉最后一项「新建 PLC 通道…」（编辑器开对话框、写 comm 段并选进来，一步撤销）
     void calibRequested();                                                      // 20261102 ZJH P3-2：点了「未标定」提示上的「去标定」（编辑器转运行画面的标定入口）
@@ -215,8 +205,6 @@ private:
     QWidget* makeResultTab(const WsResultTab& r);                         // 一个结果页签
     QWidget* makeCard(const WsCard& c, bool bPred);                       // 一张卡片
     void showSourceMenu(const QString& strKey, const QPoint& ptGlobal);   // 参数页签右键菜单
-    void showFixtureSourceMenu(const QString& strKey, const QPoint& ptGlobal);   // 20261101 ZJH F2：位置修正来源格点一下弹的候选
-    bool isFixtureSourceTab(const WsParamTab& t) const;                   // 20261101 ZJH F2：这一格是不是位置修正的来源格（nodeA / nodeB）
     bool isPlcChannelTab(const WsParamTab& t) const;                      // 20261101 ZJH P2-1：这一格是不是通道下拉格（PLC 读 / 写；P2 追加：发送结果）
     bool isSendChannelTab(const WsParamTab& t) const;                     // 20261101 ZJH P2 追加：这一格是不是发送结果的通道格（候选是文本 / ASCII、没有新建项）
     QStringList channelChoicesFor(const WsParamTab& t) const;             // 20261101 ZJH P2 追加：这一格的候选（PLC：寄存器通道；发送结果：文本 / ASCII）
@@ -225,7 +213,6 @@ private:
     void refreshChannelTabs();                                            // 20261101 ZJH P2 追加：候选变了且露着通道格就重摆
     bool isPlcRowsTab(const WsParamTab& t) const;                         // 20261101 ZJH P2-3：这一格是不是 PLC 写的输出分配表格
     void showPlcChannelMenu(const QString& strTabId, const QPoint& ptGlobal);   // 20261101 ZJH P2-1：通道格点一下弹的候选
-    void refreshTeachBar();                                               // 20261101 ZJH F2：按 m_teach 摆黄条
     void refreshFollow();                                                 // 20261101 ZJH F2：按模型摆标题旁的「跟随：X」
     // 结果页签右键菜单 / 放置区弹出（20261102 ZJH P3-3：bWithLimits = 带「设上下限…」，放置区弹出的连接候选传假）
     void showTargetMenu(const QString& strField, const QPoint& ptGlobal, bool bWithLimits = true);
@@ -303,10 +290,6 @@ private:
     QTimer* m_pTunedTimer = nullptr;                // 到期清（单发，懒建）
     QHash<QString, QPointer<QFrame>> m_mapTabBodies;   // 本轮重建造的参数页签本体（tabId → 本体；旧的藏着等 deleteLater，不在里面）
     // ---- 20261101 ZJH F2 ----
-    WsTeachBar m_teach;                       // 黄条此刻的内容（宿主给）
-    QFrame* m_pTeachBar = nullptr;            // 黄条（标题条下面一行，缺省藏）
-    QLabel* m_pTeachText = nullptr;           // 黄条上那句话
-    QPushButton* m_pTeachBtn = nullptr;       // 「把这一帧设为基准 / 重新设为基准」
     QLabel* m_pFollow = nullptr;              // 标题条右侧的「跟随：X」（不跟随时藏）
     // ---- 20261101 ZJH P2 ----
     QStringList m_lstPlcChannels;                         // 方案 comm 段里能读写寄存器的通道（宿主给）

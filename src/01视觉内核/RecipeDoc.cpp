@@ -7,6 +7,7 @@
 #include "NodeRefs.h"     // 20261024 ZJH P2-a5：连线键（connectionKeysFor）——连线归方案
 #include "FlowGroups.h"   // 20261029 ZJH 全仓审核 A2-6：拓扑比较也比群组
 #include "InstanceRegions.h"   // 20261029 ZJH 全仓审核 A2-8：装载时把老算法的穴位指纹换成新算法的
+#include "RetiredTools.h"     // 20261103 ZJH 装载时摘掉退役的位置修正
 
 #include <QFile>
 #include <QFileInfo>
@@ -457,7 +458,13 @@ void upgradeCavityFingerprints(Solution* pSol, const ToolRegistry& registry) {
 
 // 20261031 ZJH 装载方案文件（老的整份方案或配方都认），允许时主文件坏了退备份
 bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
-                      Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pRecovered, QStringList* pConnConflicts) {
+                      Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pRecovered, QStringList* pConnConflicts, QStringList* pRetired) {
+    // 20261103 ZJH 装成之后摘退役节点（主文件与备份两条路同一句）：提醒给 pRetired，调用方没要就并进告警
+    const auto fnRetire = [&registry, pOut, pWarn, pRetired] {
+        const QStringList lstNotes = retireToolNodes(pOut, &registry);   // 20261103 ZJH 摘掉、接上、置脏
+        if (pRetired) *pRetired << lstNotes;        // 20261103 ZJH 交给调用方报警 + 审计
+        else if (pWarn) *pWarn << lstNotes;         // 20261103 ZJH 调用方没要：进告警（日志）
+    };
     // 20261031 ZJH 没有输出位置：算调用方用错
     if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "loadSolutionFile: 输出指针为空"); return false; }
     QString strMainErr;   // 20261021 ZJH 主文件那一次的原因
@@ -468,6 +475,7 @@ bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const T
     if (eMain == LoadOutcome::Ok) {   // 20261021 ZJH 主文件好好的（或只有流程退了备份）
         if (pConnConflicts) *pConnConflicts << lstConn;   // 20261024 ZJH 交出连线说明
         upgradeCavityFingerprints(pOut, registry);   // 20261029 ZJH 全仓审核 A2-8：老算法的穴位指纹换成新算法的
+        fnRetire();                   // 20261103 ZJH 摘退役的位置修正
         return true;                  // 20261031 ZJH 装成
     }
     // 20261021 ZJH HC13-P1（设计 R1-3）：不允许退备份（调用方没给 pRecovered：编辑器打开、比对盘上内容这类人在场的读）、
@@ -490,6 +498,7 @@ bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const T
     *pOut = fromBak;      // 20261021 ZJH 交出备份读到的方案
     pOut->markDirty();    // 20261021 ZJH 置脏：下次存盘把主文件修好
     upgradeCavityFingerprints(pOut, registry);   // 20261029 ZJH 全仓审核 A2-8：老算法的穴位指纹换成新算法的（同主文件那条路）
+    fnRetire();   // 20261103 ZJH 摘退役的位置修正（同主文件那条路）
     if (pWarn) *pWarn << lstBakWarn;   // 20261021 ZJH 合成告警照常交出去
     if (pConnConflicts) *pConnConflicts << lstConn;   // 20261024 ZJH 连线说明也交出去
     *pRecovered << QCoreApplication::translate("RecipeDoc", "方案文件「%1」读不了（%2），已从备份载入").arg(QFileInfo(strPath).fileName(), strMainErr);   // 20261021 ZJH 调用方报警 / 审计用

@@ -35,7 +35,7 @@ struct FieldParam {
 // 20261031 ZJH 全部字段名参数的登记
 const FieldParam kFieldParams[] = {
     {"PixelToPhysical", "valueField", "nodeA"},   // 长度 / 面积两种模式读 nodeA 的这个字段（PixelToPhysicalTool::run 的长度 / 面积分支）
-    {"Fixture", "angleField", "nodeB"},           // 点 + 角度模式读 nodeB 的这个字段（FixtureTool::run 的点 + 角度分支）
+    // 20261103 ZJH 位置修正（Fixture）的 angleField 一条随算子删掉（用户 11-03「位置修正整个删掉」）
 };
 
 // 20260928 ZJH ⑤a：多值接单值时给人看的话——按持有者说实话（运行期怎么失败、该怎么改），PLC 读额外指路到它的单值字段
@@ -61,7 +61,7 @@ QString multiValueText(const QString& strHolderType, const QString& strRef, cons
 bool isRequired(const QString& strType, const QString& strKey) {
     static const QSet<QString> s_set = {  // 20261031 ZJH 类型与键拼成的必填槽集合
         QStringLiteral("GeoCalc/nodeA"), QStringLiteral("GeoCalc/nodeB"),                 // 几何运算两个元素都读
-        QStringLiteral("Fixture/nodeA"), QStringLiteral("Fixture/nodeB"),                 // nodeB 只在点+角度 / 两点模式可见
+        // 20261103 ZJH 位置修正两个来源槽随算子删掉（用户 11-03）
         // 20260927 ZJH ② 复查 C1：像素转物理只有 nodeA 必填。nodeB 两点模式下可见但**可选**——留空时算子读 nodeA 自己的
         // row1/col1/row2/col2（PixelToPhysicalTool::run 的两点分支，规格提示原话「留空则改从上游节点的 row2/col2 取」），
         // 那是拟合直线接像素转物理量线段长的推荐用法。原先把「可见」当成「必填」，推荐用法挂红标、清空 nodeB 被提交闸拦
@@ -836,16 +836,16 @@ struct Checker {
         }
         return QString();  // 20261031 ZJH 没有孤门管着
     }
-    // 20260928 ZJH ⑤a：这个类型声明了 base 输出没有（会发基准的节点：三个匹配、位置修正……）
+    // 20260928 ZJH ⑤a：这个类型声明了 base 输出没有（会发基准的节点：三个匹配……；20261103 ZJH 位置修正已删）
     bool declaresBase(const QString& strType) {
         QVector<abi::FieldDesc> vecHold;  // 20261031 ZJH 留住字段表
         return fieldOf(strType, QStringLiteral("base"), &vecHold) != nullptr;  // 20261031 ZJH 声明了 base 输出
     }
     // 20260928 ZJH ⑤a：节点 strNode 这一轮的基准从哪来——沿首前驱往上，第一个启用且声明了 base 输出的节点（与引擎 mapEffBase 的接力同一规矩：
-    // 停用的、不发基准的、条件节点都只是把基准接力传下去）。它是能找到多个的实例源 → 返回它；它是位置修正、且此刻读的 nodeA / nodeB
-    // 是多实例源 → 返回那个源、*pVia = 位置修正（基准用实例源第 1 个的位置算出来，多实例被「洗」成一个）；否则返回空。
-    // 局限（写明不建模）：汇合处引擎取第一个没被判不适用的前驱，这里取首前驱；没找到 / 位置修正失败时引擎回退上游基准（那一件已判 NG）
-    QString multiBaseSourceOf(const QString& strNode, QString* pVia) {
+    // 停用的、不发基准的、条件节点都只是把基准接力传下去）。它是能找到多个的实例源 → 返回它；否则返回空。
+    // 20261103 ZJH 原有「经位置修正转来」那一支（位置修正读多实例源的 nodeA / nodeB）随位置修正算子删掉（用户 11-03）。
+    // 局限（写明不建模）：汇合处引擎取第一个没被判不适用的前驱，这里取首前驱；没找到时引擎回退上游基准（那一件已判 NG）
+    QString multiBaseSourceOf(const QString& strNode) {
         QSet<QString> setSeen;  // 20261031 ZJH 走过的节点，防环
         const QStringList lstFirst = flow.predecessors(strNode);  // 20261031 ZJH 本节点的前驱
         QString strCur = lstFirst.isEmpty() ? QString() : lstFirst.first();  // 20261031 ZJH 从首前驱开始往上
@@ -857,24 +857,6 @@ struct Checker {
             if (p->bEnabled && registry.has(p->strType) && declaresBase(p->strType)) {
                 // 20261031 ZJH 它自己就是多实例源
                 if (isMultiInstanceSource(p->strType, p->params, &registry)) return strCur;
-                if (p->strType == QLatin1String("Fixture")) {  // 20261031 ZJH 位置修正：看它读的点来自哪里
-                    // 20261031 ZJH 位置修正的参数规格
-                    const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(p->strType);
-                    // 20261031 ZJH 两个取点的槽逐个看
-                    for (const QString& strKey : {QStringLiteral("nodeA"), QStringLiteral("nodeB")}) {
-                        const abi::ParamSpec* pSpec = specOf(vecSpecs, strKey);             // 20261031 ZJH 这个槽的规格
-                        if (!pSpec || !slotActive(*pSpec, vecSpecs, p->params)) continue;   // 这个模式不读这个槽
-                        // 20261031 ZJH 槽里填的源节点名
-                        const QString strSrc = effectiveRefValue(p->strType, p->params, strKey, &registry).trimmed();
-                        // 20261031 ZJH 源节点，没填为空
-                        const FlowNode* pSrc = strSrc.isEmpty() ? nullptr : flow.node(strSrc);
-                        // 20261031 ZJH 源启用且是多实例源：基准是被它洗成一个的
-                        if (pSrc && pSrc->bEnabled && isMultiInstanceSource(pSrc->strType, pSrc->params, &registry)) {
-                            if (pVia) *pVia = strCur;  // 20261031 ZJH 记下中间那个位置修正
-                            return strSrc;             // 20261031 ZJH 交回多实例源
-                        }
-                    }
-                }
                 return QString();   // 基准来自单实例的节点
             }
             const QStringList lstPreds = flow.predecessors(strCur);  // 20261031 ZJH 这个节点不发基准：基准原样接力，再往上
@@ -883,7 +865,7 @@ struct Checker {
         return QString();  // 20261031 ZJH 到根了：没有多实例源
     }
     // 跟随节点那一条的话：按什么排、每帧会不会换、怎么办（产品评审第 3 条）
-    QString baseFirstFollowerText(const QString& strSrc, const QString& strVia) {
+    QString baseFirstFollowerText(const QString& strSrc) {
         const FlowNode* pSrc = flow.node(strSrc);  // 20261031 ZJH 实例源节点
         int nMax = 0;  // 20261031 ZJH 查找个数上限，0 表示找全部
         if (pSrc) isMultiInstanceSource(pSrc->strType, pSrc->params, &registry, &nMax);  // 20261031 ZJH 读出上限
@@ -897,9 +879,8 @@ struct Checker {
         // 20261031 ZJH 按行排：最上面的那个
         if (strSort == QLatin1String("row")) strWhich = QCoreApplication::translate("NodeRefCheck", "最上面的那个");
         else if (strSort == QLatin1String("col")) strWhich = QCoreApplication::translate("NodeRefCheck", "最左边的那个");  // 20261031 ZJH 按列排：最左边的那个
-        // 20261031 ZJH 基准直接来自源，或经位置修正转来
-        const QString strFrom = strVia.isEmpty() ? QCoreApplication::translate("NodeRefCheck", "跟着「%1」（%2）的位置量").arg(strSrc, strHow)
-                                                 : QCoreApplication::translate("NodeRefCheck", "基准经「%1」来自「%2」（%3）").arg(strVia, strSrc, strHow);
+        // 20261031 ZJH 基准直接来自源（20261103 ZJH「经位置修正转来」的说法随位置修正删掉）
+        const QString strFrom = QCoreApplication::translate("NodeRefCheck", "跟着「%1」（%2）的位置量").arg(strSrc, strHow);
         // 20260928 ZJH ⑤b：「怎么办」改指「逐个检测」开关；源已经开了却还报到这里 = 本节点没进逐个检测（不能逐个跑 / 区不合法），说实话
         const bool bSourceOn = pSrc && effectiveRefValue(pSrc->strType, pSrc->params, QStringLiteral("perInstance"), &registry).trimmed() == QLatin1String("true");
         // 20261031 ZJH 源开了逐个检测与没开，给的出路不同
@@ -967,15 +948,14 @@ struct Checker {
         QMap<QString, QStringList> mapFollowers;   // 实例源 → 受影响的跟随节点（有序，文案稳定）
         for (const FlowNode& f : flow.nodes) {     // 20261031 ZJH 逐个节点
             if (!f.bEnabled || !followsBase(f.strType, f.params, &registry)) continue;  // 20261031 ZJH 停用的、不读基准的不看
-            QString strVia;                        // 20261031 ZJH 中间的位置修正（有的话）
-            const QString strSrc = multiBaseSourceOf(f.strName, &strVia);               // 20261031 ZJH 这个节点的基准是否来自多实例源
+            const QString strSrc = multiBaseSourceOf(f.strName);                        // 20261031 ZJH 这个节点的基准是否来自多实例源
             if (strSrc.isEmpty()) continue;        // 20261031 ZJH 不是：没问题
             // 20260928 ZJH ⑤b：在这个源的（合法）逐个检测区里的跟随者每个都量，不再提醒（内核评审 m13：只撤本区的，区内二级匹配找多个时照报）
             if (regions.mapRegionOf.value(f.strName) == strSrc) continue;
             mapFollowers[strSrc] << f.strName;     // 20261031 ZJH 记到源名下，源那一条要列出它
             if (!strOnly.isEmpty() && f.strName != strOnly) continue;  // 20261031 ZJH 只查一个节点时跳过别的
             // 20261031 ZJH 跟随节点上挂一条提醒
-            add(f.strName, QString(), RefIssueCode::BaseFirstOnly, baseFirstFollowerText(strSrc, strVia), strSrc, QString(), RefIssueLevel::Warning);
+            add(f.strName, QString(), RefIssueCode::BaseFirstOnly, baseFirstFollowerText(strSrc), strSrc, QString(), RefIssueLevel::Warning);
         }
         for (auto it = mapFollowers.cbegin(); it != mapFollowers.cend(); ++it) {  // 20261031 ZJH 逐个实例源
             if (!strOnly.isEmpty() && it.key() != strOnly) continue;              // 20261031 ZJH 只查一个节点时跳过别的

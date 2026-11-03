@@ -143,6 +143,9 @@ add_library(quartz_vision STATIC
     RecipeManager.cpp
     RecipeDoc.h
     RecipeDoc.cpp
+    # 20261103 ZJH 退役算子的装载期迁移（用户 11-03「位置修正整个删掉」：老方案里的位置修正摘掉、前后接上；见 TestRetiredTools.cpp）
+    RetiredTools.h
+    RetiredTools.cpp
     # 20261011 ZJH Q2c-T4 模板版本库（每条模板条目一份清单：版本快照、文件指纹、最近一次回测；见 TestTemplateVersions.cpp）
     模板版本/TemplateVersions.h
     模板版本/TemplateVersions.cpp

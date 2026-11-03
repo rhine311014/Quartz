@@ -9,7 +9,6 @@
 #include "Flow.h"
 #include "NodeRefCheck.h"   // RefNeed
 #include "NodeRefs.h"       // NodeRefFormat
-#include "ParamSet.h"       // 20261101 ZJH F2：fixtureAutoSource 交回要写的参数
 #include "ToolRegistry.h"
 
 #include <QString>
@@ -77,20 +76,5 @@ QString refValueAfterDisconnect(vision::NodeRefFormat format, const QString& str
 // 基准第一前驱、条件门、别的参数还在读的边都留
 bool edgeDropsAfterDisconnect(const vision::Flow& flowBefore, const vision::Flow& flowAfter, const vision::ToolRegistry* pRegistry,
                               const QString& strSrc, const QString& strNode);
-
-// ---- 20261101 ZJH F2 位置修正的来源（用户 11-01「位置修正根本没法用」：来源要手填节点名或拖页签，现场找不到办法）----
-// 判据一律按注册表里的**输出字段**认，不写死类型名：谁输出标量数值 row / col 谁就能当「点」，谁输出以度为单位的标量就能给角度
-// 这个类型能不能当「点」用：声明了标量数值字段 row 与 col（位置修正读的就是这两个键）
-bool nodeOutputsPoint(const vision::ToolRegistry& registry, const QString& strType);
-// 这个类型给角度用哪个字段：声明顺序里第一个单位是度（°、deg）的标量数值字段（轮廓匹配 angle、拟合直线 phi……）；没有 = 空
-QString angleFieldOf(const vision::ToolRegistry& registry, const QString& strType);
-// 位置修正 strFixture 自动接来源要写的参数：从 strStart 起（空 = 它的首前驱）沿首前驱往上找最近一个能出点的启用节点 X——
-//   nodeA 已有值 → 什么都不写（空集）；没找到 → 空集；
-//   写 nodeA = X；bNewNode 真（刚插进来的）且 X 还给角度 → 再写 sourceKind = 点 + 角度、nodeB = X、angleField = 那个字段；
-//   已有节点只在来源已是「点 + 角度」、nodeB 空、X 给角度时补 nodeB 与 angleField（不改人家选过的基准来源）
-abi::ParamSet fixtureAutoSource(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strFixture, const QString& strStart, bool bNewNode);
-// 位置修正工具面板「位置来源 / 角度来源 / 第二点来源」下拉的候选：strFixture 的上游（祖先）里的启用节点，按拓扑序——
-//   nodeA：能出点的；nodeB：来源「点 + 角度」时给角度的、「两点」时能出点的、「单点」时没有；别的键、不是位置修正 = 空
-QStringList fixtureSourceCandidates(const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strFixture, const QString& strKey);
 
 }  // namespace quartz::ui

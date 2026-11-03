@@ -20,7 +20,7 @@ add_subdirectory(07PLC读)
 add_subdirectory(08PLC写)
 add_subdirectory(20发送结果)
 # 20260913 ZJH M2-T1：位置修正（A-06 / 基恩士 K8「位置修正是所有工具的第一步」）
-add_subdirectory(17位置修正)
+# 20261103 ZJH 17位置修正（Fixture）整个删掉（用户 11-03：匹配自己就发基准，下游直接跟它；老方案装载时摘掉，见 01视觉内核/RetiredTools.h）
 add_subdirectory(18计算)   # 20260929 ZJH P5b：计算（按表达式算上游的值并判上下限）
 # 20260913 ZJH M6a：预处理（A-01，五段定序流水；帧平均走自研 SIMD 内核）
 add_subdirectory(21预处理)

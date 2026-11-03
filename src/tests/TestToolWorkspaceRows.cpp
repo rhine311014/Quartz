@@ -38,19 +38,19 @@ FlowNode mk(const QString& strName, const QString& strType) {
 
 void link(Flow& f, const QString& a, const QString& b) { f.edges << FlowEdge{a, b}; }
 
-// 20261011 ZJH 图像源 → 形状匹配 → 位置修正 → {卡尺, 斑点} → 判定；判定点名卡尺与斑点、规则 1 读卡尺的量测值
+// 20261011 ZJH 图像源 → 形状匹配 → 几何运算 → {卡尺, 斑点} → 判定；判定点名卡尺与斑点、规则 1 读卡尺的量测值（20261103 ZJH 中间原是位置修正，随它删掉换成同样有 nodeA 引用的几何运算）
 Flow demo() {
     Flow f;
     f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"))
-            << mk(QStringLiteral("位置修正"), QStringLiteral("Fixture")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"))
+            << mk(QStringLiteral("几何运算"), QStringLiteral("GeoCalc")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"))
             << mk(QStringLiteral("斑点"), QStringLiteral("Blob")) << mk(QStringLiteral("判定"), QStringLiteral("Judge"));
     f.nodes[2].params.set(QStringLiteral("nodeA"), QStringLiteral("形状匹配"));
     f.nodes[5].params.set(QStringLiteral("useNodes"), QStringLiteral("卡尺;斑点"));
     f.nodes[5].params.set(QStringLiteral("rule1Left"), QStringLiteral("卡尺.value"));
     link(f, QStringLiteral("图像源"), QStringLiteral("形状匹配"));
-    link(f, QStringLiteral("形状匹配"), QStringLiteral("位置修正"));
-    link(f, QStringLiteral("位置修正"), QStringLiteral("卡尺"));
-    link(f, QStringLiteral("位置修正"), QStringLiteral("斑点"));
+    link(f, QStringLiteral("形状匹配"), QStringLiteral("几何运算"));
+    link(f, QStringLiteral("几何运算"), QStringLiteral("卡尺"));
+    link(f, QStringLiteral("几何运算"), QStringLiteral("斑点"));
     link(f, QStringLiteral("卡尺"), QStringLiteral("判定"));
     link(f, QStringLiteral("斑点"), QStringLiteral("判定"));
     return f;
@@ -154,11 +154,11 @@ TEST_CASE("Q2b-T5 工作区卡片：前序按它读谁（点名、规则字段�
     CHECK(hasCard(mJudge.vecPred, QStringLiteral("卡尺"), QStringLiteral("useNodes")));
     CHECK(hasCard(mJudge.vecPred, QStringLiteral("斑点"), QStringLiteral("useNodes")));
     CHECK(hasCard(mJudge.vecPred, QStringLiteral("卡尺"), QStringLiteral("rule1Left")));
-    // 20261011 ZJH 卡尺跟随基准、第一前驱是位置修正：前序有一张基准卡片（页签键空）；位置修正的后续里有卡尺
+    // 20261011 ZJH 卡尺跟随基准、第一前驱是几何运算：前序有一张基准卡片（页签键空）；几何运算的后续里有卡尺
     const WsModel mCal = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue);
-    CHECK(hasCard(mCal.vecPred, QStringLiteral("位置修正"), QString()));
+    CHECK(hasCard(mCal.vecPred, QStringLiteral("几何运算"), QString()));
     CHECK(hasCard(mCal.vecSucc, QStringLiteral("判定"), QStringLiteral("value")));   // 20261011 ZJH 判定的规则读卡尺.value
-    const WsModel mFix = buildWorkspace(f, reg(), QStringLiteral("位置修正"), {}, {}, lastValue);
+    const WsModel mFix = buildWorkspace(f, reg(), QStringLiteral("几何运算"), {}, {}, lastValue);
     CHECK(hasCard(mFix.vecSucc, QStringLiteral("卡尺"), QString()));
     CHECK(hasCard(mFix.vecPred, QStringLiteral("形状匹配"), QStringLiteral("nodeA")));
     // 20261011 ZJH 卡片带类型名（部件按目录取显示名）
@@ -252,11 +252,11 @@ TEST_CASE("Q2d-T11 群组的工作区：只露跨边界的（读组外的图 / �
         if (r.strField == QStringLiteral("value") || r.strField == QLatin1String(abi::kFieldOk)) continue;
         CHECK_FALSE(lstRes.contains(QStringLiteral("卡尺.") + r.strField));
     }
-    // 20261011 ZJH 卡片：只连组外；两个成员都跟位置修正的基准——只留一张
+    // 20261011 ZJH 卡片：只连组外；两个成员都跟几何运算接力的基准——只留一张
     int nBase = 0;
     for (const WsCard& c : m.vecPred) {
         CHECK_FALSE(lstMembers.contains(c.strNode));
-        if (c.strNode == QStringLiteral("位置修正") && c.strTabKey.isEmpty()) ++nBase;
+        if (c.strNode == QStringLiteral("几何运算") && c.strTabKey.isEmpty()) ++nBase;
     }
     CHECK(nBase == 1);
     CHECK(hasCard(m.vecPred, QStringLiteral("图像源"), QStringLiteral("卡尺.imageFrom")));
