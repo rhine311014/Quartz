@@ -76,6 +76,7 @@ class QTimer;   // 20260925 ZJH A8：改参自动重跑的去抖
 namespace quartz::ui {
 
 class SourceCameraPanel;   // 20261026 ZJH P2-c3：「图像源」页的相机区
+class InfoTip;             // 20261103 ZJH S1a：「图像源」说明收进的 ⓘ
 class SamplePanel;         // 20261027 ZJH A3-a3b：工作区说明栏「样本」页
 class BatchRunner;         // 20261027 ZJH A3-a3b：从生产里挑图用的专用批跑器（组合根给）
 struct BatchItemResult;    // 20261031 ZJH 前置声明：批跑逐张的结果，挑图回调用
@@ -176,6 +177,9 @@ public:
     // 20261102 ZJH P3-4（用户 11-01 现场走查第 11 条「上下限页不认试跑」）：这个工位最近一次本地试跑的检查项（节点名与来源已换成方案名）。
     // 编辑器此刻不在这个工位、或换工位后还没试跑过：空。运行画面的上下限总表在工位没有产线记录时用它代替
     QVector<abi::CheckItem> trialCheckItems(const QString& strStation) const;
+    // 20261104 ZJH P1 评审第 2 条：工具流程此刻的结果（流程框 / 清单 / 步骤条定位、测量那几步用的那份简报）是不是这个工位那一次本地试跑的——
+    // 试跑落地时置真；产线记录真把简报换掉（不在本地结果态、没钉调机图）或换工位时置假。运行画面的判定那一步与上下限总表按它认试跑（与别的步同源）
+    bool briefsFromTrial(const QString& strStation) const;
 
     // ---- 20261102 ZJH 钉图 P1（用户 11-02「还是不对每次都要运行，但是一运行图像就变了，模板之所以叫模板就是在固定的一张图上做所有工具」）----
     // 每个工位在调机里有一张**调机图**，钉住：编辑器的本地执行（试跑一帧、运行到此、只运行此节点、改参自动重跑、在图上画前的自动试跑、
@@ -215,22 +219,26 @@ public:
     // 交出去之后本窗口**不再 show 自己**，但仍然是这些部件的逻辑主人：
     // 信号照接、草稿照管、应用/试跑/保存照走。它从"一个窗口"变成"一个不露面的控制器"。
     // 20260930 ZJH 流程清单不再单独交出（原 flowListWidget() 已删）：它随 propsWidget() 那个页签容器一起走
+    // 20261104 ZJH S2：改随 toolFlowWidget() 走——交出去时装进工具流程区当「列表」那一页（见 setPanelsDetached）
     QWidget* toolBoxWidget()  const;
     QWidget* canvasWidget()   const;  // 20261031 ZJH 节点画布
     QWidget* previewWidget()  const;  // 20261031 ZJH 预览条（大图）
-    QWidget* propsWidget()    const;  // 20261031 ZJH 右栏页签容器（参数、结果、流程）
+    QWidget* propsWidget()    const;  // 20261031 ZJH 右栏页签容器（参数、结果、流程；20261104 ZJH S2：「流程」页撤了，清单进工具流程区）
     QWidget* toolBarWidget()  const;                     // 20261031 ZJH 编辑器顶栏
     QWidget* toolFlowWidget() const;                     // 20261011 ZJH Q2b-T4：工具流程视图（检测工位调机态替画布露面）
     ToolFlowView* toolFlowView() const { return m_pToolFlow; }   // 20261011 ZJH 用例
     QWidget* workspaceWidget() const;                    // 20261011 ZJH Q2b-T5：工具工作区（检测工位调机态的中间那块，预览条住在它里面）
     ToolWorkspace* toolWorkspace() const { return m_pWorkspace; }   // 20261011 ZJH 用例
-    ExposePage* exposePage() const { return m_pExposePage; }       // 20261015 ZJH Q13c-T4：用例
+    ExposePage* exposePage() const { return m_pExposePage; }       // 20261015 ZJH Q13c-T4：用例（20261103 ZJH S1b：运行画面也用它——换父进「输出」步骤页）
     // 20260922 ZJH 部件已经被宿主接管：本窗口从此不该再被 show()。
     // 置真之后 openStation 只切工位、不摆窗口（原实现末尾会 show + raise + activateWindow）
     // 20260930 ZJH 置真同时把流程清单装进右栏页签第三页「流程」；置假摘回左栏工具箱底下
+    // 20261104 ZJH S2：置真改成装进工具流程区当「列表」那一页（缺省看它）；置假照旧摘回左栏工具箱底下
     void setPanelsDetached(bool bDetached);
-    // 20261021 ZJH Q17-P3（设计 R3）：工具流程区「图像源」页下面挂宿主的面板（图集），页签改成 strTitle；挂过的再挂只改字
-    void addSourcePanel(QWidget* pPanel, const QString& strTitle);
+    // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §4 P1「右栏」）：「图像源」页（一行说明 + ⓘ、相机区）不再是工具流程区的页签——
+    // 宿主选中图像源时摆进整页右栏上块（换父一次，普通部件）；原来挂图集的 addSourcePanel 撤掉（图集挪到中间工作区下方，宿主自己摆）
+    QWidget* sourcePageWidget() const { return m_pSourceHost; }
+    QString nodeTypeOf(const QString& strNode) const;   // 20261103 ZJH S1a：草稿里这个工具的类型（没有 = 空；宿主认「选中的是不是图像源」）
     // 20261026 ZJH P2-c3（设计 2026-10-26-quartz-p2c-multicam-design「c3」）：「图像源」页就地改相机的钩子（组合根接装配器；
     // 不给 = 页上的曝光 / 增益显示方案值、改不了）。撤 / 重做换回相机参数之后页面自己刷新、发 cameraFeatureEdited
     void setSourceCameraHooks(SourceCameraHooks hooks);
@@ -620,11 +628,12 @@ private:
 
     EditorToolBar* m_pToolBar  = nullptr;   // 20261031 ZJH 编辑器顶栏
     ToolBox*       m_pToolBox  = nullptr;   // 20261031 ZJH 左侧工具箱
-    FlowListView*  m_pFlowList = nullptr;   // 20260914 ZJH M1-T7c：左栏下半的向导视图（拓扑序列表，与画布双向同步选中）；20260930 ZJH 部件交出去后改住右栏页签「流程」
+    FlowListView*  m_pFlowList = nullptr;   // 20260914 ZJH M1-T7c：左栏下半的向导视图（拓扑序列表，与画布双向同步选中）；20260930 ZJH 部件交出去后改住右栏页签「流程」；20261104 ZJH S2：改住工具流程区「列表」那一页
     QSplitter*     m_pLeftSplit = nullptr;  // 20260930 ZJH 独立窗口版面的左栏 { 工具箱 | 流程清单 }；留成员是为了 setPanelsDetached(false) 能把清单放回来
     QVector<vision::NodeBrief> m_vecLastBriefs;   // 20260914 ZJH M1-T7c：最近一次喂给画布的结果，模型变了重摆列表时结果列不清空
     std::shared_ptr<const vision::DisplayPack> m_pTrialDisplay;   // 20261102 ZJH P3-4：最近一次本地试跑的显示包（检查项按草稿名；换工位清掉）
     QString m_strTrialStation;                                    // 20261102 ZJH P3-4：那一次试跑的是哪个工位
+    bool    m_bBriefsFromTrial = false;                           // 20261104 ZJH P1 评审第 2 条：工具流程此刻的简报来自那一次试跑（产线记录还没顶过它）
     FlowCanvas*    m_pCanvas   = nullptr;         // 20261031 ZJH 节点画布
     PreviewStrip*  m_pPreview  = nullptr;   // 20261031 ZJH 预览条（大图）
     PropertyPanel* m_pProps    = nullptr;   // 20260907 ZJH 可编辑模式：**不调** setReadOnly(true)（缺省即可编辑），编辑器就是改配方的地方
@@ -698,11 +707,11 @@ private:
     void applyImageView();             // 按「想看哪张」与「这一轮有哪些」摆切换器并换画面
     NodeImageViews currentImageViews() const;   // 选中节点这一轮能切到哪几张（按试跑用的那份合并流程算）
     // 20260925 ZJH B2 第三段：右栏「参数｜结果」。propsWidget() 交出去的是这个页签容器，运行画面照旧只当一个部件摆
-    // 20260930 ZJH 部件交出去之后多一页「流程」（m_pFlowList），见 setPanelsDetached
+    // 20260930 ZJH 部件交出去之后多一页「流程」（m_pFlowList），见 setPanelsDetached（20261104 ZJH S2：这一页撤了，清单进工具流程区）
     QTabWidget*      m_pPropsTabs = nullptr;
     ToolFlowView*    m_pToolFlow = nullptr;   // 20261011 ZJH Q2b-T4：工具流程视图（运行画面接管后摆进左栏上半）
     ToolWorkspace*   m_pWorkspace = nullptr;  // 20261011 ZJH Q2b-T5：工具工作区（运行画面接管后摆在中间）
-    ExposePage*      m_pExposePage = nullptr;  // 20261015 ZJH Q13c-T4：「配方参数和结果」页（挂在工具流程面板的页签上）
+    ExposePage*      m_pExposePage = nullptr;  // 20261015 ZJH Q13c-T4：「配方参数和结果」页（挂在工具流程面板的页签上；20261103 ZJH S1b：不挂页签了，运行画面换父进「输出」步骤页，没人接时认本对象作父藏着）
     QHash<QString, QVector<vision::ExposedValue>> m_mapLastExposed;   // 20261015 ZJH Q13c-T4：工位 → 产线最近一轮的开放结果值（换型清空）
     QHash<QString, QStringList> m_mapWsExtraParams;    // 20261011 ZJH Q2b-T5：工作区「+」加的参数页签（节点 → 键；会话内）
     QHash<QString, QStringList> m_mapWsExtraResults;   // 20261011 ZJH Q2b-T5：工作区「+」加的结果页签（节点 → 字段；会话内）
@@ -716,8 +725,9 @@ private:
     void hintCorrection(const QString& strNode, const QString& strKey, const QVariant& requested);   // 写成之后方案里的值与要写的不同（被钳了）：顶栏说改成了多少
     void refreshWorkspace();                  // 20261011 ZJH Q2b-T5：按此刻的选中、草稿、方案参数、上次结果重给工作区
     void refreshWorkspaceCalib();             // 20261102 ZJH P3-2：工作区「未标定」提示按这个工位此刻标没标定（refreshWorkspace / refreshParams 都调）
-    QLabel* m_pSourcePage = nullptr;          // 20261011 ZJH Q2b-T6：工具流程面板的「图像源」页（只读）
-    QWidget* m_pSourceHost = nullptr;         // 20261021 ZJH Q17-P3：「图像源」页本身（容器：上说明、下宿主挂的图集）
+    QLabel* m_pSourcePage = nullptr;          // 20261011 ZJH Q2b-T6：工具流程面板的「图像源」页（只读）（20261103 ZJH S1a：只剩一行摘要）
+    InfoTip* m_pSourceTip = nullptr;          // 20261103 ZJH S1a：说明全文的 ⓘ（相机、触发、超时、同步线、去哪改）
+    QWidget* m_pSourceHost = nullptr;         // 20261021 ZJH Q17-P3：「图像源」页本身（容器：上说明、下相机区；20261103 ZJH S1a：宿主摆进整页右栏）
     bool m_bPreviewPinned = false;            // 20261021 ZJH Q17-P4：预览条钉着宿主给的图
     // ---- 20261027 ZJH A3-a3b 样本库 ----
     SamplePanel*    m_pSamplePanel = nullptr;  // 工作区说明栏「样本」页

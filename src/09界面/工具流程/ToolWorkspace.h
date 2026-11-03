@@ -29,6 +29,7 @@ class QHBoxLayout;  // 20261031 ZJH 前置声明：页签行与卡片行用的�
 class QLabel;  // 20261031 ZJH 前置声明：快速信息与状态栏的文字
 class QMenu;   // 20261015 ZJH Q13c-T3：addExposeActions 的参数
 class QPushButton;  // 20261101 ZJH F2：黄条上的「把这一帧设为基准」
+class QSplitter;    // 20261103 ZJH S1a：图像位与说明栏之间的分割器（说明栏收回时插回去）
 class QTabWidget;   // 20261021 ZJH Q17-P2：说明栏
 class QTimer;       // 20261031 ZJH 前置声明：调过参数高亮到期的单发计时器
 class QToolButton;  // 20261031 ZJH 前置声明：加号、删除、返回等小按钮
@@ -89,6 +90,9 @@ public:
     bool beginNumberEdit(const QString& strKey, const QString& strText);   // 在数值页签上开行内输入框、填进 strText（不提交）
     bool numberEditing() const;                           // 行内输入框还开着
     void cancelNumberEdit();                              // 关掉行内输入框、不提交（Esc）
+    // 20261104 ZJH P1 评审第 8 条：行内输入框开着就当场交值（与回车 / 失焦同一个处理：写开框时抓下的目标、关框、补做推迟的重建）。
+    // 宿主换掉工作区那一格之前调——不先交的话，藏工作区那一刻失焦才交，交值又经信号回来摆那一格（重入）。没开着 / 已交过：什么都不做、交回假
+    bool commitNumberEdit();
     // 20261015 ZJH Q13c-T3（设计 2026-10-15-quartz-q13c-interface-design R8）：开放成配方参数 / 结果（用例口，与页签右键菜单同一条路）。
     // strTabId = 页签标识（群组里是「成员.键」）；页签不在、不能开放（菜单里灰着）、已开放 / 没开放时返回假
     bool exposeTab(const QString& strTabId, bool bParam);         // 「设为配方参数 / 设为配方结果」
@@ -119,6 +123,13 @@ public:
     void showSidePage(QWidget* pPage);                               // 切到这一页（说明栏收着就先展开）
     QStringList sidePageTitles() const;                              // 露着的页的标题（顺序；用例看）
     bool sidePageShown(QWidget* pPage) const;                        // 这一页露着没有（没挂 = 假）
+    // ---- 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §4 P1「右栏」）：说明栏可以整个交给宿主——检测工位调机态摆进整页右栏下块，
+    // 装配排法收回到图像右边（原样子）。说明栏是普通部件（不含原生 HALCON 窗口），可以换父 ----
+    QTabWidget* sideTabs() const { return m_pSideTabs; }             // 说明栏本体（交出去之后宿主把它 addWidget 进自己的布局）
+    void setSideHandedOut(bool bOut);                                // 真 = 交给宿主（藏收 / 展开钮；宿主随后换父摆放）；假 = 收回分割器右边、按原来的收 / 展开露藏
+    bool sideHandedOut() const { return m_bSideOut; }                // 20261103 ZJH 说明栏此刻交在宿主那里
+    // 挂在最前一页（整页右栏的「最近一次」）：没选工具时也留在这一页（别的宿主页没选工具时切回快速信息）；挂过的再挂只改标题
+    void insertLeadSidePage(QWidget* pPage, const QString& strTitle);
     // ---- 20261021 ZJH Q17-P4（设计 R4，方案 A）：装配工位的节点面板 ----
     void setAssemblyMode(bool bOn);                                  // 主干结构锁定：不画前序 / 后续 / 触发卡片、不出 × / 放置区 / 连接菜单
     bool assemblyMode() const { return m_bAsmMode; }                 // 20261031 ZJH 是否处于装配工位的节点面板模式
@@ -257,6 +268,11 @@ private:
     RegionHeader* m_pHeader = nullptr;      // 20261028 ZJH P3-i：顶上的「工具面板」区块标题条
     QLabel* m_pInfo = nullptr;              // 快速信息
     QTabWidget* m_pSideTabs = nullptr;   // 20261021 ZJH Q17-P2：说明栏（页签框：快速信息 / 全部结果 / 检查器）
+    QWidget* m_pInfoPage = nullptr;      // 20261103 ZJH S1a：「快速信息」那一页（前面可能插了「最近一次」，不能再按下标 0 认它）
+    QPointer<QWidget> m_pLeadPage;       // 20261103 ZJH S1a：挂在最前、没选工具也不切走的那一页（「最近一次」；没有 = 空）
+    QSplitter* m_pSideSplit = nullptr;   // 20261103 ZJH S1a：图像位与说明栏之间的分割器（说明栏收回时插回它右边）
+    QList<int> m_lstSplitSizes;          // 20261103 ZJH S1a：交出去之前分割器两边的宽（收回时还原，人拖过的宽不丢）
+    bool m_bSideOut = false;             // 20261103 ZJH S1a：说明栏交在宿主那里
     bool m_bAsmMode = false;                 // 20261021 ZJH Q17-P4：装配模式
     QToolButton* m_pBtnBack = nullptr;       // 20261021 ZJH Q17-P4：左上返回
     QToolButton* m_pBtnMore = nullptr;       // 20261027 ZJH P2-h4：右上「更多设置…」

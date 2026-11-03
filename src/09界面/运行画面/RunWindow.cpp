@@ -65,6 +65,12 @@
 #include "AddStationDialog.h"
 #include "RenameStationDialog.h"   // 20261024 ZJH P2-a5「改工位名」小框    // 20261024 ZJH P2-a3：「加工位」小框
 #include "SetupStationList.h"    // 20261024 ZJH P2-a3：调机态左栏工位列表
+#include "SetupSideColumn.h"     // 20261103 ZJH S1a：调机态整页右栏
+#include "StepBar.h"             // 20261103 ZJH S1b：检测工位调机态的步骤条
+#include "StepPages.h"           // 20261103 ZJH S1b：判定 / 输出 / 运行三个步骤页
+#include "ExposePage.h"          // 20261103 ZJH S1b：配方参数和结果页（换父进「输出」步骤页）
+#include "ToolBox.h"             // 20261103 ZJH S1b：工具库（标题条「添加工具…」、步骤条点「定位 / 测量」时展开那一类）
+#include "SolutionInterface.h"   // 20261103 ZJH S1b：flowResultExposes（「输出」那一步数开放的配方结果）
 #include "UiMetrics.h"           // 20261028 ZJH P3-i（审核 V10）：边距取刻度令牌
 #include "RecipeMenus.h"         // 20261024 ZJH P2-a4：顶栏方案 / 配方下拉该列什么
 #include "NewRecipeDialog.h"     // 20261024 ZJH P2-a4：「新建配方」小框
@@ -135,6 +141,11 @@ namespace {
 constexpr int kSetupBarRows = 1;     // 编辑器顶栏（添加工具/试跑/应用/保存 + 提示区）
 constexpr int kSetupImageRows = 4;   // 中央：图像（预览条），顶栏下面；装配工位时摆阶段板
 constexpr int kStationListRows = 2;  // 20261024 ZJH P2-a3：调机态左栏顶上的工位列表（检测工位时工具流程、装配工位时工具库各让出这几行）
+// 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §3）：检测工位调机态 左 3 / 中 7 / 右 2
+constexpr int kBenchCols = 7;        // 中间：工具工作区 / 模板就地那一格 / 图集带（第 3–9 列）
+constexpr int kSideCols = 2;         // 右边：整页右栏（第 10–11 列）
+constexpr int kImageSetRows = 2;     // 选中图像源时图集带占工作区下面这几行
+static_assert(3 + kBenchCols + kSideCols == 12, "inspection setup columns must add up to 12");   // 左 3 + 中 + 右 = 网格 12 列
 
 // 20260907 ZJH U1-c Task 3：一条记录 → 格子顶部那块迷你判定块该显示什么（简报口径）。与右栏大判定块
 // （onFlushed/replayStationFromCache 里那两处 setVerdict）**故意不同**：大判定块对 bHasFrame==false 的超时
@@ -175,7 +186,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
     // 20261024 ZJH P2-a3：调机态左栏工位列表（只在调机态摆，applyPanels / placeSetupLayout 管显隐）。加 / 删两颗按钮等组合根给了钩子才露
     m_pStationList = new SetupStationList(this);
     m_pStationList->hide();                   // 20261031 ZJH 先藏起，调机态才摆
-    m_pStationList->addButton()->hide();      // 20261031 ZJH 「加工位」等有钩子才露
+    m_pStationList->setAddStationAvailable(false);   // 20261031 ZJH 「加工位」等有钩子才露（20261103 ZJH S1b：「加工位 ▾」菜单里的「加检测工位…」；菜单一项都没露按钮就藏）
     m_pStationList->removeButton()->hide();   // 20261031 ZJH 「删除工位」等有钩子才露
     m_pStationList->renameButton()->hide();   // 20261024 ZJH P2-a5：「改名…」同样等组合根给了钩子才露
     connect(m_pStationList, &SetupStationList::stationClicked, this, [this](const QString& strStation) {   // 20261024 ZJH 点了一行：切到这个工位
@@ -192,7 +203,8 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
             QTimer::singleShot(0, this, [pEd] { if (pEd) pEd->fitCanvas(); });   // 20261024 ZJH 延一轮（画布还没按新流程排完）
         }
     });
-    connect(m_pStationList, &SetupStationList::addClicked, this, &RunWindow::onAddStationClicked);         // 20261024 ZJH 「＋ 加工位」
+    connect(m_pStationList, &SetupStationList::addClicked, this, &RunWindow::onAddStationClicked);         // 20261024 ZJH 「＋ 加工位」（20261103 ZJH S1b：菜单「加检测工位…」）
+    connect(m_pStationList, &SetupStationList::newAssemblyClicked, this, &RunWindow::onNewAssemblyRequested);   // 20261103 ZJH S1b：菜单「新建装配工位 / 装配向导」——原编辑器顶栏那颗同一条路
     connect(m_pStationList, &SetupStationList::removeClicked, this, &RunWindow::onRemoveStationClicked);   // 20261024 ZJH 「删除工位」
     connect(m_pStationList, &SetupStationList::renameClicked, this, &RunWindow::onRenameStationClicked);   // 20261024 ZJH P2-a5「改名… / 双击」
     // 20260907 ZJH U1-c Task 3：图像区从单个 HalconView 换成多工位网格。QSplitter 里的位置（第二个子部件）
@@ -348,6 +360,7 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         recordUndoStep(tr("改上下限：%1 · %2").arg(strNode, strKey), strStation + QLatin1Char('/') + strNode + QLatin1Char('/') + strKey);
         refreshParams();                                   // 本窗口的只读参数页签
         emit paramCommitted(strStation, strNode, strKey);  // 别的窗口（节点设置、编辑器属性表）跟着刷新
+        refreshStepBar();                                  // 20261103 ZJH S1b：步骤条「判定」那一步跟着（改了限值，没过的项数可能变了）
     });
     connect(m_pLimitSheet, &LimitSheetPanel::hintRequested, this, [this](const QString& strText, int nMs) { m_pFooter->showHint(strText, nMs); });  // 20261031 ZJH 总表要提示时转到底栏
     // 20261102 ZJH P3-4：总表开着时跟着新记录 / 试跑刷新的那一次（单发，scheduleLimitSheetRefresh 排）
@@ -1103,7 +1116,7 @@ bool RunWindow::showNewSolutionDialog() {
 // 20261031 ZJH 接上组合根加、删、改名工位的钩子，有哪个钩子才露哪颗按钮
 void RunWindow::setStationEditHooks(StationEditUiHooks hooks) {
     m_stationHooks = std::move(hooks);   // 20261024 ZJH 记下
-    m_pStationList->addButton()->setVisible(static_cast<bool>(m_stationHooks.fnAdd));         // 20261024 ZJH 有加的钩子才露「＋ 加工位」
+    m_pStationList->setAddStationAvailable(static_cast<bool>(m_stationHooks.fnAdd));          // 20261024 ZJH 有加的钩子才露「＋ 加工位」（20261103 ZJH S1b：菜单「加检测工位…」）
     m_pStationList->removeButton()->setVisible(static_cast<bool>(m_stationHooks.fnRemove));   // 20261024 ZJH 有删的钩子才露「删除工位」
     m_pStationList->renameButton()->setVisible(static_cast<bool>(m_stationHooks.fnRename));   // 20261024 ZJH P2-a5：有改名的钩子才露「改名…」（双击没钩子时 onRenameStationClicked 不做）
 }
@@ -2368,6 +2381,7 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     m_pFlowToolBox = pEditor->toolBoxWidget();         // 20261031 ZJH 工具目录
     m_pFlowCanvas  = pEditor->canvasWidget();          // 20261031 ZJH 节点画布
     // 20260930 ZJH 流程清单不再单独接管：下面 setPanelsDetached(true) 时编辑器自己把它装进 m_pFlowProps 页签
+    // 20261104 ZJH S2：改装进工具流程区（m_pFlowToolFlow）当「列表」那一页，跟着工具流程区摆
     m_pFlowPreview = pEditor->previewWidget();
     m_pFlowBar     = pEditor->toolBarWidget();         // 20261031 ZJH 编辑器顶栏
     wireWizardEntry();      // 20261011 ZJH Q2e-T6：向导页先到的话，这里接上入口
@@ -2396,6 +2410,7 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     pEditor->setPanelsDetached(true);
     // 20261021 ZJH Q17-P3（设计 R3）：调机态右栏不上屏了——判定在编辑器顶栏右侧挂一个小块（本窗口判定块的镜像：同源）；
     // 五步里有专属内容的两步挪进工具流程区的页签：②图集并进「图像源 · 图集」，④上下限总表单开「上下限」
+    // 20261103 ZJH S1a：②图集不再进页签——选中图像源时摆在中间工作区下方（「图像源 · 图集」页签去掉，相机区进整页右栏）；④照旧
     if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar); pBar && !m_pVerdictChip) {
         m_pVerdictChip = new VerdictBlock(pBar);  // 20261031 ZJH 编辑器顶栏右侧的小判定块
         m_pVerdictChip->setObjectName(QStringLiteral("verdictChip"));  // 20261031 ZJH 对象名，样式表与用例认它
@@ -2403,21 +2418,74 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
         pBar->addTrailingWidget(m_pVerdictChip);                       // 20261031 ZJH 挂在顶栏最右
         m_pVerdict->setMirror(m_pVerdictChip);   // 20261021 ZJH 先抄一遍此刻的样子，之后每次跟着变
     }
+    // 20261103 ZJH S1b（设计 2026-11-03-quartz-field-layout-design §3 第二行、§4 P1「步骤条行」）：编辑器顶栏那一行改成「步骤条 + 右端按钮」——
+    // 步骤条挂行首（检测排法露、装配排法藏：那一行照旧）；点一步 = 选中这一类第一个工具 / 展开工具库 / 中间那一格换成步骤页
+    if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar); pBar && !m_pStepBar) {
+        m_pStepBar = new StepBar(pBar);          // 20261103 ZJH 认顶栏作父
+        m_pStepBar->hide();                      // 20261103 ZJH 先藏起（placeSetupLayout 按排法露）
+        pBar->addLeadingWidget(m_pStepBar);      // 20261103 ZJH 挂行首
+        connect(m_pStepBar, &StepBar::stepClicked, this, &RunWindow::onStepClicked);   // 20261103 ZJH 点了一步
+    }
     if (auto* pView = qobject_cast<ToolFlowView*>(m_pFlowToolFlow); pView && !m_bStepPagesInTabs) {  // 20261031 ZJH 有工具流程区且还没挪过
         if (QLayout* pL = m_pSetupPanels->layout()) {   // 20261021 ZJH 先从步骤面板的竖排里摘下（再挂进页签，不留布局项）
             pL->removeWidget(m_pImageSet);              // 20261031 ZJH 摘下图集面板
             pL->removeWidget(m_pLimitSheet);            // 20261031 ZJH 摘下上下限总表
         }
-        pEditor->addSourcePanel(m_pImageSet, tr("图像源 · 图集"));  // 20261031 ZJH 图集并进图像源页
-        pView->addPage(m_pLimitSheet, tr("上下限"));              // 20261031 ZJH 上下限总表单开一页
-        m_pImageSet->show();   // 20261021 ZJH 图集在「图像源」页的容器里：自己要露（容器露不露由页签管）
-        // 20261021 ZJH Q17 评审 A-2：上下限总表本身就是一页——露不露全归页签（构造时 hide 过：切到它时页签会 show）；别再 show 它，
-        // 不然它不是当前页也处在可见态，第一次切过来不出显示事件、表不重建，平时还在后台跟着重建
-        // 20261021 ZJH Q17 评审 A-3：切到「上下限」页 = 原先进第 ④ 步——按当前工位重建；不认显示事件（最小化还原、换人登录也发，会冲掉改限后保留的实测快照）
-        connect(pView, &ToolFlowView::pageShown, this, [this](QWidget* pPage) {
-            if (pPage == m_pLimitSheet) refreshLimitSheet();  // 20261031 ZJH 切到上下限页就重建总表
+        // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §4 P1）：图集不再并进「图像源」页签——认中央区作父、藏起，
+        // 选中图像源时由 placeTemplateCell 摆在中间工作区下方（普通部件，换父这一次）；选目录、模拟运行、对比表照旧在它身上
+        m_pImageSet->setParent(m_pPanelHost);   // 20261103 ZJH 认中央区作父（与网格里别的部件同一个父）
+        m_pImageSet->hide();                    // 20261103 ZJH 先藏起，选中图像源才摆
+        // 20261031 ZJH（原）上下限总表单开一页「上下限」。20261103 ZJH S1b（设计 §4 P1「左栏页签去掉」）：工具流程区剩下两个页签「配方参数和结果」「上下限」撤掉，
+        // 内容进步骤页——上下限总表换父进「判定」步骤页、配方参数和结果页换父进「输出」步骤页（都是普通部件，换父这一次）；中间那一格由 placeTemplateCell 摆。
+        // 20261021 ZJH Q17 评审 A-2 / A-3 原意不变、搬到步骤页上：露不露全归步骤页（页藏着它就看不见、不在后台跟着重建）；
+        // 进「判定」步骤页 = 原先切到「上下限」页 = 原先进第 ④ 步——按当前工位重建，由 showStepPage 在进页那一刻调，不认显示事件（最小化还原、换人登录也发，会冲掉改限后保留的实测快照）
+        m_pJudgePage = new StepPageFrame(QString::fromLatin1(icons::kCatJudge), tr("判定 · 上下限"), m_pPanelHost);   // 20261103 ZJH 判定步骤页（认中央区作父）
+        m_pJudgePage->setObjectName(QStringLiteral("judgeStepPage"));   // 20261103 ZJH 用例按名字找
+        m_pJudgePage->hide();                                           // 20261103 ZJH 先藏起，点「判定」才摆
+        m_pJudgePage->setBody(m_pLimitSheet);                           // 20261103 ZJH 上下限总表换父进来
+        m_pOutputPage = new StepPageFrame(QString::fromLatin1(icons::kCatComm), tr("输出 · 配方参数和结果"), m_pPanelHost);   // 20261103 ZJH 输出步骤页
+        m_pOutputPage->setObjectName(QStringLiteral("outputStepPage"));   // 20261103 ZJH 用例按名字找
+        m_pOutputPage->hide();                                            // 20261103 ZJH 先藏起，点「输出」才摆
+        m_pOutputPage->setBody(pEditor->exposePage());                    // 20261103 ZJH 配方参数和结果页换父进来（编辑器接的信号照旧；露出来时它自己按方案重出）
+        m_pRunPage = new RunReadyPage(m_pPanelHost);                      // 20261103 ZJH 运行步骤页
+        m_pRunPage->hide();                                               // 20261103 ZJH 先藏起，点「运行」才摆
+        connect(m_pRunPage, &RunReadyPage::stepRequested, this, &RunWindow::onStepClicked);   // 20261103 ZJH 检查单「去这一步」= 点步骤条那一步
+        if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar)) {      // 20261103 ZJH 两颗按钮走原顶栏那两颗的路
+            // 20261103 ZJH 「精度体检」= 顶栏那颗的信号（wirePrecisionEntry 接到 onPrecisionRequested：调机态 + 「做标定」两道闸）
+            connect(m_pRunPage, &RunReadyPage::precisionRequested, pBar, &EditorToolBar::precisionCheckRequested);
+            connect(m_pRunPage, &RunReadyPage::trialRequested, pBar, &EditorToolBar::requestTrialRun);   // 20261103 ZJH 「试跑一帧」= 点顶栏那颗
+            connect(pBar, &EditorToolBar::trialStateChanged, m_pRunPage, &RunReadyPage::setTrialState);  // 20261103 ZJH 试跑中灰、真发改字跟着
+            m_pRunPage->setTrialState(pBar->trialRunEnabled(), pBar->trialRunText());                    // 20261103 ZJH 先抄一遍此刻的样子
+        }
+        m_bStepPagesInTabs = true;  // 20261031 ZJH 记下已挪出步骤面板（20261103 ZJH S1b：图集进工作台网格、上下限进判定步骤页）
+    }
+    // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §3、§4 P1「右栏」）：检测工位调机态的整页右栏（网格右 2 列）。
+    // 建在工作区换父之后：同一个父的孩子按先后销毁（先建先死），工作区先没、右栏后没——说明栏交到右栏时，工作区析构不碰它
+    if (ToolWorkspace* pWs = pEditor->toolWorkspace(); pWs && !m_pSideColumn) {
+        m_pSideColumn = new SetupSideColumn(m_pPanelHost);   // 20261103 ZJH 认中央区作父
+        m_pSideColumn->hide();                               // 20261103 ZJH 先藏起，由 placeSetupLayout 摆
+        m_pSideColumn->setSourcePage(pEditor->sourcePageWidget());   // 20261103 ZJH 图像源页（一行说明 + ⓘ、相机区）进上块（换父这一次）
+        pWs->insertLeadSidePage(m_pSideColumn->recentList(), tr("最近一次"));   // 20261103 ZJH 「最近一次」挂在说明栏最前
+        pWs->setSidePageShown(m_pSideColumn->recentList(), false);          // 20261103 ZJH 说明栏交到右栏时才露（装配排法看上去不变）
+        // 20261103 ZJH 点「最近一次」的一行：编辑区选中那个工具（同工位只选中、不重载）
+        connect(m_pSideColumn->recentList(), &RecentRunList::nodeActivated, this, [this](const QString& strNode) {
+            const CellBatch batch(this);   // 20261104 ZJH P1 评审第 8 条：换回工作区 + 选中那个工具合成一次摆放（原来先按旧选中摆一回、选中变了再摆一回）
+            leaveStepPage();   // 20261103 ZJH S1b：点了一个工具——中间那一格换回工作区（选中没变时没有选中信号，这里自己换）
+            if (m_pFlowEditor) m_pFlowEditor->focusNode(m_pFlowEditor->currentStation(), strNode);   // 20261103 ZJH 选中变了会回来刷右栏
         });
-        m_bStepPagesInTabs = true;  // 20261031 ZJH 记下已挪进页签
+        // 20261103 ZJH 工具流程的流程 / 上次结果换了：「最近一次」重排，右栏上块标题与图集带跟上（改名、删了选中的）
+        if (ToolFlowView* pView = pEditor->toolFlowView()) {
+            connect(pView, &ToolFlowView::runStateChanged, this, [this] {
+                refreshRecentRuns();    // 20261103 ZJH 行跟着换（同一份流程与简报）（20261104 ZJH P1 评审第 3 条：生产态 / 右栏没露时它自己跳过，露出时补算）
+                syncBenchSelection();   // 20261103 ZJH 上块标题、图集带
+                refreshStepBar();       // 20261103 ZJH S1b：步骤条六步跟着（加 / 删工具、开放项、上次结果都经这里）
+            });
+            // 20261103 ZJH S1b：在工具流程上点了一个工具——中间那一格换回工作区（点的就是已选中的那个时没有选中信号，这里自己换）
+            connect(pView, &ToolFlowView::nodeClicked, this, [this](const QString& strNode) {
+                if (!strNode.isEmpty()) leaveStepPage();   // 20261103 ZJH 点空白不换
+            });
+        }
+        refreshRecentRuns();   // 20261103 ZJH 先按此刻的流程排一次
     }
     // 20260922 ZJH 顶栏那颗「编辑流程」收掉：编辑区已经常驻调机态，按下「调机」的同一刻
     // 用户就看着它了，再留一颗按钮只会让人问"那这颗是干嘛的"
@@ -2431,7 +2499,11 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
         if (m_pAsmBoard) m_pAsmBoard->setSelectedNode(strNode);   // 20261010 ZJH Q1-13：流程清单里选了节点，阶段板的卡片高亮跟上
         if (m_pAsmInspector) m_pAsmInspector->setNode(strNode);   // 20261011 ZJH Q2a-T8：检查器跟上（卡片点击也走这条：编辑器选中后发这个信号）
         if (m_bAsmNodeView) refreshAsmNodeExtras();               // 20261021 ZJH Q17-P4：节点工作区的图位与摘要跟上
+        const CellBatch batch(this);                              // 20261104 ZJH P1 评审第 8 条：下面换回工作区、模板就地、图集带几样跟随合成一次摆放（一次选中只动一回那一格）
+        if (!strNode.isEmpty()) leaveStepPage();                  // 20261103 ZJH S1b：选中了一个工具（点画布、插工具、程序化选中）——中间那一格换回工作区
         syncTemplateEmbed();                                      // 20261103 ZJH U4：选中的有模板 → 工作区那一格换成模板页（就地做）
+        syncBenchSelection();                                     // 20261103 ZJH S1a：右栏上块（图像源才露）、「最近一次」选中行、图集带
+        syncStepBarCurrent();                                     // 20261103 ZJH S1b：步骤条亮选中工具所属的那一步
     });
     // 20261021 ZJH Q17-P4：节点工作区的「‹ 阶段板」与图位选择
     if (ToolWorkspace* pWs = pEditor->toolWorkspace()) {
@@ -2452,6 +2524,8 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     // 20260930 ZJH P1b：编辑区顶栏换了工位 → 左栏（判定块 / 五步 / 步骤面板认的那个工位）跟过来，见头文件
     connect(pEditor, &FlowEditController::stationSwitched, this, &RunWindow::onEditorStationSwitched);
     wireTemplateRouting();   // 20261011 ZJH Q2c-T10：模板制作页先到的话，这里接上训练统一入口
+    refreshPrecisionEntry();   // 20261103 ZJH S1b：「运行」步骤页上面才建好——它的「精度体检」按同一规则露 / 藏
+    refreshStepBar();          // 20261103 ZJH S1b：步骤条先按此刻的流程算一遍
 }
 
 // 20261011 ZJH Q2c-T9：模板制作页。与编辑器部件同一条纪律——启动时认 m_pPanelHost 作父、藏起来，只换这一次父
@@ -2619,6 +2693,9 @@ void RunWindow::onNewAssemblyRequested() {
 void RunWindow::refreshWizardEntry() {
     const bool bAvail = m_pAsmWizard && PermGuard::instance().can(Capability::EditFlow);   // 20261011 ZJH 接了六步页且有「编辑流程」能力
     if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar)) pBar->setNewAssemblyEntry(bAvail, QString());   // 20261011 ZJH 编辑器顶栏只在调机态露面
+    // 20261103 ZJH S1b：检测工位调机态的入口挪进左栏工位列表「加工位 ▾」菜单（编辑器顶栏那颗在检测模式下藏着，装配排法照旧露）——同一套露 / 藏与字
+    // 20261104 ZJH P5 合并：没有「装配向导：继续」了（字恒为「新建装配工位」，点了开「加工位」框、类型选好对位）；向导整页退了，不用回第 0 页
+    if (m_pStationList) m_pStationList->setNewAssemblyEntry(bAvail, QString());
 }
 
 // 20261031 ZJH 卡槽卡片要的简报：某工位最近一条记录里某节点的那一条，有就写进 pOut
@@ -2722,6 +2799,7 @@ void RunWindow::onPrecisionRequested() {
 void RunWindow::refreshPrecisionEntry() {
     const bool bAvail = m_pPrecisionPage && PermGuard::instance().can(Capability::Calibrate);   // 接了体检页且有「做标定」能力（体检会走平台）
     if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar)) pBar->setPrecisionEntry(bAvail);  // 20261031 ZJH 编辑器顶栏的入口可用与否
+    if (m_pRunPage) m_pRunPage->setPrecisionAvailable(bAvail);   // 20261103 ZJH S1b：检测工位调机态的入口在「运行」步骤页（同一规则）
     if (!bAvail && m_nSetupPage == 3) setSetupPage(0);   // 换了没有权限的人：别停在体检页
     // 20261012 ZJH 评审 B-I3：没了「做标定」能力：页面发起的体检停下（巡检在生产态本来就合法，不停）
     if (!bAvail) abortPagePrecision(tr("当前身份没有「做标定」权限：精度体检已中止（走位步回起始轴位、还装配工位）"));
@@ -2886,6 +2964,7 @@ void RunWindow::showTemplatePage(const QString& strStation, const QString& strNo
         m_pFlowEditor->focusNode(strStation, strNode);   // 20261103 ZJH 编辑区选中它（换工位也在里面）
         syncTemplateEmbed();                          // 20261103 ZJH 选中没变时没有信号：自己对齐一次
         if (m_bTplEmbedded && m_pFlowEditor->currentNode() == strNode) {   // 20261103 ZJH 就地摆上了
+            leaveStepPage();                          // 20261103 ZJH S1b：中间那一格正摆着步骤页（选中没变、没有选中信号）——先换回来
             m_bTplShowWorkspace = false;              // 20261103 ZJH 看模板（不是工具面板）
             placeTemplateCell();
             m_pTemplatePage->focusEntry(strStation, strNode, eTool);   // 20261103 ZJH 按下要的工具（掩模 / 负区域 / 原点）
@@ -2951,29 +3030,321 @@ void RunWindow::syncTemplateEmbed() {
     placeTemplateCell();                   // 20261103 ZJH 那一格换回工作区
 }
 
+// 20261103 ZJH S1a：编辑区此刻单选的是不是图像源（右栏上块装图像源页、中间下面摆图集带都按它）
+bool RunWindow::benchSourceSelected() const {
+    if (!m_pFlowEditor) return false;   // 20261103 ZJH 没接编辑器
+    return m_pFlowEditor->nodeTypeOf(m_pFlowEditor->currentNode()) == QLatin1String("ImageSource");   // 20261103 ZJH 草稿里它的类型
+}
+
+// 20261103 ZJH S1a：选中变了（或流程变了：改名、删了选中的）——右栏上块露 / 藏与标题、「最近一次」选中行；
+// 图集带只在调机态工作台的检测排法里、该摆的样子与此刻摆着的不一样时才重摆那一格（工作区里嵌着原生 HALCON 窗口：同样子不重摆、不闪）
+void RunWindow::syncBenchSelection() {
+    if (!m_pFlowEditor || !m_pSideColumn) return;   // 20261103 ZJH 没接编辑器 / 没有右栏
+    const QString strNode = m_pFlowEditor->currentNode();   // 20261103 ZJH 编辑区选中的工具（没选 / 多选 = 空）
+    const bool bSrc = benchSourceSelected();                 // 20261103 ZJH 是不是图像源
+    m_pSideColumn->showSourceParams(bSrc, strNode);          // 20261103 ZJH 上块：图像源才露（P2 起别的工具也有参数）
+    m_pSideColumn->recentList()->setCurrentNode(strNode);    // 20261103 ZJH 「最近一次」亮那一行
+    // 20261103 ZJH 图集带：调机态工作台、检测排法才管（placeTemplateCell 自己也守这几条）
+    if (AppMode::instance().mode() != AppMode::Mode::Setup || !m_bInspectionLayout || setupCoverPage()) return;
+    const bool bWant = !m_pStepPageOn && bSrc && !(m_bTplEmbedded && !m_bTplShowWorkspace) && m_bStepPagesInTabs && m_pImageSet;   // 20261103 ZJH 同 placeTemplateCell 的判据（20261103 ZJH S1b：步骤页开着不摆）
+    if (bWant != m_bImageSetPlaced) placeTemplateCell();     // 20261103 ZJH 变了才重摆那一格
+}
+
+// 20261103 ZJH S1a：「最近一次」按工具流程那一份流程与简报重排（与流程框上的状态 / 耗时同一份），选中行跟着编辑区
+void RunWindow::refreshRecentRuns() {
+    ToolFlowView* pView = m_pFlowEditor ? m_pFlowEditor->toolFlowView() : nullptr;   // 20261103 ZJH 工具流程视图
+    if (!pView || !m_pSideColumn) return;                                            // 20261103 ZJH 没接编辑器 / 没有右栏
+    // 20261104 ZJH P1 评审第 3 条：不在调机态、或右栏没露（装配排法、子页盖着）不算——产线记录流约 100 ms 一条都经 runStateChanged 来到这里，
+    // 重排行（flowListRows 逐行查目录、算分支样子）改写一张没人看的表；右栏露出那一刻（placeSetupLayout 检测排法）补算一次
+    if (AppMode::instance().mode() != AppMode::Mode::Setup || m_pSideColumn->isHidden()) return;
+    RecentRunList* pList = m_pSideColumn->recentList();                              // 20261103 ZJH 「最近一次」
+    pList->setRun(pView->flow(), pView->briefs(), pView->haveRun());                 // 20261103 ZJH 换数据（行不变时只改字）
+    pList->setCurrentNode(m_pFlowEditor->currentNode());                             // 20261103 ZJH 选中行
+}
+
+// 20261103 ZJH S1a：说明栏交给整页右栏（检测排法）/ 收回工作区（装配排法：「最近一次」藏、收 / 展开钮回来，看上去与原来一样）
+void RunWindow::setSideTabsOnColumn(bool bOut) {
+    ToolWorkspace* pWs = m_pFlowEditor ? m_pFlowEditor->toolWorkspace() : nullptr;   // 20261103 ZJH 说明栏的主人
+    if (!pWs || !m_pSideColumn) return;                                              // 20261103 ZJH 没接编辑器 / 没有右栏
+    RecentRunList* pRecent = m_pSideColumn->recentList();                            // 20261103 ZJH 「最近一次」页
+    if (!bOut) {                                       // 20261103 ZJH 收回
+        pWs->setSidePageShown(pRecent, false);         // 20261103 ZJH 「最近一次」藏（是当前页就回快速信息）
+        pWs->setSideHandedOut(false);                  // 20261103 ZJH 插回图像右边（右栏下块那一项随换父自动摘掉）
+        return;                                        // 20261103 ZJH 收完
+    }
+    pWs->setSideHandedOut(true);                       // 20261103 ZJH 交出去（工作区里藏收 / 展开钮）
+    m_pSideColumn->setLowerWidget(pWs->sideTabs());    // 20261103 ZJH 换父进右栏下块、露出
+    pWs->setSidePageShown(pRecent, true);              // 20261103 ZJH 「最近一次」露
+    if (!m_bSideTabsShownOnce) {                       // 20261103 ZJH 第一次交过来：停在「最近一次」（之后人翻到哪页停哪页）
+        m_bSideTabsShownOnce = true;   // 20261103 ZJH 记下交过一次（之后不再替人切页）
+        pWs->showSidePage(pRecent);    // 20261103 ZJH 停在「最近一次」（同原型缺省）
+    }
+}
+
+// 20261104 ZJH P1 评审第 8 条：进合批——闸住（期间的摆放只记一笔）
+RunWindow::CellBatch::CellBatch(RunWindow* pWin) : m_pWin(pWin) {
+    ++m_pWin->m_nCellHold;   // 20261104 ZJH 闸住一层
+}
+
+// 20261104 ZJH 出合批：最外层那一个放闸；期间有人要摆就按此刻的最新状态补摆一次
+RunWindow::CellBatch::~CellBatch() {
+    --m_pWin->m_nCellHold;                                                                  // 20261104 ZJH 放一层
+    if (m_pWin->m_nCellHold == 0 && m_pWin->m_bCellPending) m_pWin->placeTemplateCell();   // 20261104 ZJH 最外层、有人要摆：补摆一次
+}
+
 // 20261103 ZJH U4：工作区那一格摆模板页还是工具面板（只做 removeWidget / addWidget，不换父：两边的预览条都嵌着原生 HALCON 窗口）
+// 20261104 ZJH P1 评审第 8 条：这里只是闸——正在摆 / 在合批里时再来的只记一笔；摆完若期间有人要摆（摆的过程中藏工作区让输入框交值、交值又经信号回来），
+// 按最新状态再摆一次（封顶 3 轮：状态不再变时下一轮必然样子没变、什么都不动）
 void RunWindow::placeTemplateCell() {
+    if (m_nCellHold > 0) {      // 20261104 ZJH 正在摆 / 在合批里
+        m_bCellPending = true;  // 20261104 ZJH 记一笔，放闸时补摆
+        return;                 // 20261104 ZJH 不重入
+    }
+    ++m_nCellHold;              // 20261104 ZJH 闸住（摆的过程中再来的只记一笔）
+    int nRounds = 0;            // 20261104 ZJH 摆了几轮
+    do {
+        m_bCellPending = false;   // 20261104 ZJH 这一轮按此刻的状态摆
+        placeTemplateCellNow();   // 20261104 ZJH 真摆（样子没变跳过）
+    } while (m_bCellPending && ++nRounds < 3);   // 20261104 ZJH 摆的过程中有人要摆：再来一轮（封顶 3 轮，不会因来回改状态死循环）
+    m_bCellPending = false;     // 20261104 ZJH 封顶后剩下的一笔不再补（最后一轮已按最新状态摆过）
+    --m_nCellHold;              // 20261104 ZJH 放闸
+}
+
+// 20261103 ZJH U4：真摆工作区那一格（原 placeTemplateCell 的身子）。20261104 ZJH P1 评审第 8 条：先比一比要摆的样子与网格里此刻的样子——
+// 部件、格子、显隐都对就不动网格（不摘不挂、不藏不露：工作区与模板页里嵌着原生 HALCON 窗口，一次选中连摆几次会闪）
+void RunWindow::placeTemplateCellNow() {
     if (AppMode::instance().mode() != AppMode::Mode::Setup || !m_bInspectionLayout || setupCoverPage() || !m_pFlowWorkspace || !m_pPanelGrid) return;   // 20261103 ZJH 只管工作台的检测两栏
+    // 20261104 ZJH w 此刻摆在中间那一格（行 nRow 起、占 nRows 行、中间 7 列）且露着
+    auto fnAt = [this](QWidget* w, int nRow, int nRows) {
+        const int nIdx = w ? m_pPanelGrid->indexOf(w) : -1;          // 20261104 ZJH 在网格里的下标
+        if (nIdx < 0 || w->isHidden()) return false;                  // 20261104 ZJH 不在网格 / 藏着
+        int r = -1, c = -1, rs = -1, cs = -1;                         // 20261104 ZJH 格子位置
+        m_pPanelGrid->getItemPosition(nIdx, &r, &c, &rs, &cs);        // 20261104 ZJH 取位置
+        return r == nRow && c == 3 && rs == nRows && cs == kBenchCols;   // 20261104 ZJH 格子对上
+    };
+    // 20261104 ZJH w 此刻不在网格里且藏着（没建 = 算对）
+    auto fnOff = [this](QWidget* w) { return !w || (m_pPanelGrid->indexOf(w) < 0 && w->isHidden()); };
+    QWidget* const arrSteps[] = {m_pJudgePage, m_pOutputPage, m_pRunPage};   // 20261104 ZJH 三个步骤页（没建 = 空）
+    if (m_pStepPageOn) {   // 20261103 ZJH S1b：摆步骤页——工作区、模板页、图集带摘下藏起（只 removeWidget，不换父：工作区与模板页里都嵌着原生 HALCON 窗口）
+        // 20261104 ZJH 样子没变：步骤页在那一格露着，别的步骤页、工作区、模板页、图集带都摘着藏着
+        bool bSame = fnAt(m_pStepPageOn, kSetupBarRows, kLayoutRows - kSetupBarRows) && fnOff(m_pFlowWorkspace) && fnOff(m_pTemplatePage.data())
+                     && (!m_bStepPagesInTabs || fnOff(m_pImageSet));
+        for (QWidget* w : arrSteps) {   // 20261104 ZJH 别的步骤页
+            if (w && w != m_pStepPageOn && !fnOff(w)) bSame = false;   // 20261104 ZJH 还在网格里 / 露着
+        }
+        if (!bSame) {   // 20261104 ZJH 样子变了才动网格
+            // 20261103 ZJH S1b：步骤页与工作区共用这一格——没在摆的步骤页先摘下藏起
+            for (QWidget* w : arrSteps) {
+                if (!w || w == m_pStepPageOn) continue;   // 20261103 ZJH 没建 / 就是要摆的那个：跳过
+                m_pPanelGrid->removeWidget(w);            // 20261103 ZJH 摘下（不在布局里时无事）
+                w->hide();                                // 20261103 ZJH 藏起
+            }
+            for (QWidget* w : {m_pFlowWorkspace, static_cast<QWidget*>(m_pTemplatePage.data()), m_bStepPagesInTabs ? static_cast<QWidget*>(m_pImageSet) : nullptr}) {
+                if (!w) continue;                     // 20261103 ZJH 没建的跳过
+                m_pPanelGrid->removeWidget(w);        // 20261103 ZJH 摘下
+                w->hide();                            // 20261103 ZJH 藏起
+            }
+            m_pPanelGrid->removeWidget(m_pStepPageOn);   // 20261103 ZJH 先摘再摆，免得同一部件在布局里两项
+            m_pPanelGrid->addWidget(m_pStepPageOn, kSetupBarRows, 3, kLayoutRows - kSetupBarRows, kBenchCols);   // 20261103 ZJH 同工作区那一格 (1,3,7,7)
+            m_pStepPageOn->show();                    // 20261103 ZJH 露出
+            ++m_nCellPlacements;                      // 20261104 ZJH 记一回（用例看一次选中摆了几次）
+        }
+        m_bImageSetPlaced = false;                // 20261103 ZJH 图集带摘了
+        // 20261103 ZJH 顶栏排到网格最后（理由见下面同一段；20261104 ZJH 已经在最后就不动）
+        if (m_pFlowBar && m_pPanelGrid->indexOf(m_pFlowBar) >= 0 && m_pPanelGrid->indexOf(m_pFlowBar) != m_pPanelGrid->count() - 1) {
+            m_pPanelGrid->removeWidget(m_pFlowBar);                      // 20261103 ZJH 摘下（父子关系不动，仍露着）
+            m_pPanelGrid->addWidget(m_pFlowBar, 0, 3, kSetupBarRows, 9); // 20261103 ZJH 原位摆回，排到最后
+        }
+        return;   // 20261103 ZJH 步骤页摆完
+    }
     const bool bTpl = m_bTplEmbedded && !m_bTplShowWorkspace && m_pTemplatePage;   // 20261103 ZJH 这一格摆模板页
     QWidget* pOn = bTpl ? static_cast<QWidget*>(m_pTemplatePage.data()) : m_pFlowWorkspace;    // 20261103 ZJH 要露的
     QWidget* pOff = bTpl ? m_pFlowWorkspace : static_cast<QWidget*>(m_pTemplatePage.data());   // 20261103 ZJH 要藏的
-    if (pOff) {
-        m_pPanelGrid->removeWidget(pOff);   // 20261103 ZJH 摘下（不在布局里时无事）
-        pOff->hide();                       // 20261103 ZJH 藏起
+    // 20261103 ZJH S1a：选中的是图像源（那一格摆的是工具面板）——工作区让出下面 kImageSetRows 行给图集带（选目录、模拟运行、对比表）
+    const bool bImageSet = !bTpl && m_bStepPagesInTabs && m_pImageSet && benchSourceSelected();
+    const int nCellRows = kLayoutRows - kSetupBarRows - (bImageSet ? kImageSetRows : 0);   // 20261103 ZJH 这一格占几行
+    // 20261104 ZJH 样子没变：要露的在那一格露着、要藏的摘着藏着、三个步骤页都摘着藏着、图集带该摆在下面就摆着（不该就摘着藏着）
+    bool bSame = fnAt(pOn, kSetupBarRows, nCellRows) && fnOff(pOff);
+    for (QWidget* w : arrSteps) {   // 20261104 ZJH 三个步骤页
+        if (!fnOff(w)) bSame = false;   // 20261104 ZJH 还有步骤页在网格里 / 露着
     }
-    m_pPanelGrid->removeWidget(pOn);        // 20261103 ZJH 先摘再摆，免得同一部件在布局里两项
-    m_pPanelGrid->addWidget(pOn, kSetupBarRows, 3, kLayoutRows - kSetupBarRows, 9);   // 20261103 ZJH 同工作区那一格（右 9 列、顶栏下面）
-    pOn->show();                            // 20261103 ZJH 露出
+    if (m_pImageSet && m_bStepPagesInTabs) {   // 20261104 ZJH 图集带归这里管时才比它
+        const int nIdxSet = m_pPanelGrid->indexOf(m_pImageSet);   // 20261104 ZJH 图集带在网格里的下标
+        int r = -1, c = -1, rs = -1, cs = -1;                     // 20261104 ZJH 它的格子
+        if (nIdxSet >= 0) m_pPanelGrid->getItemPosition(nIdxSet, &r, &c, &rs, &cs);   // 20261104 ZJH 在网格里才取
+        // 20261104 ZJH 该摆就摆对了、不该摆就摘着藏着
+        const bool bSetOk = bImageSet ? (nIdxSet >= 0 && !m_pImageSet->isHidden() && r == kSetupBarRows + nCellRows && c == 3 && rs == kImageSetRows && cs == kBenchCols)
+                                      : fnOff(m_pImageSet);
+        if (!bSetOk) bSame = false;   // 20261104 ZJH 图集带不对
+    }
+    if (!bSame) {   // 20261104 ZJH 样子变了才动网格
+        // 20261103 ZJH S1b：步骤页与工作区共用这一格——步骤页先摘下藏起
+        for (QWidget* w : arrSteps) {
+            if (!w) continue;                         // 20261103 ZJH 没建：跳过
+            m_pPanelGrid->removeWidget(w);            // 20261103 ZJH 摘下（不在布局里时无事）
+            w->hide();                                // 20261103 ZJH 藏起
+        }
+        if (pOff) {
+            m_pPanelGrid->removeWidget(pOff);   // 20261103 ZJH 摘下（不在布局里时无事）
+            pOff->hide();                       // 20261103 ZJH 藏起
+        }
+        m_pPanelGrid->removeWidget(pOn);        // 20261103 ZJH 先摘再摆，免得同一部件在布局里两项
+        m_pPanelGrid->addWidget(pOn, kSetupBarRows, 3, nCellRows, kBenchCols);   // 20261103 ZJH 同工作区那一格（中间 7 列、顶栏下面；20261103 ZJH S1a：原右 9 列，右 2 列让给整页右栏）
+        pOn->show();                            // 20261103 ZJH 露出
+        if (m_pImageSet && m_bStepPagesInTabs) {   // 20261103 ZJH S1a：图集带（接了编辑器、挪进了网格才归这里管）
+            m_pPanelGrid->removeWidget(m_pImageSet);   // 20261103 ZJH 先摘（不在布局里时无事）
+            if (bImageSet) {                           // 20261103 ZJH 选中图像源：摆在工作区下面
+                m_pPanelGrid->addWidget(m_pImageSet, kSetupBarRows + nCellRows, 3, kImageSetRows, kBenchCols);
+                m_pImageSet->show();                   // 20261103 ZJH 露出
+            } else {
+                m_pImageSet->hide();                   // 20261103 ZJH 别的工具 / 模板就地：藏起
+            }
+        }
+        ++m_nCellPlacements;                    // 20261104 ZJH 记一回（用例看一次选中摆了几次）
+    }
+    m_bImageSetPlaced = bImageSet;          // 20261103 ZJH 记下（选中变了比它决定要不要重摆）
+    // 20261103 ZJH S1a：编辑器顶栏重新排到网格最后——QGridLayout 按加入先后把跨列部件的最小宽摊到列上：顶栏（9 列、最小约 1040）先摊，
+    // 右栏 2 列各分到 1/9，中间 7 列随后又按工作区的最小宽撑开，两份叠起来把窗口最小宽撑过台架的 1600（实测 1603）；
+    // 顶栏最后摊时中间 + 右栏已经够它，它不再往上加（实测 1534）。只是换个先后，格子位置不变；顶栏是普通部件，不换父、不藏
+    //（20261104 ZJH 已经排在最后就不动；整套重摆后右栏是后加的，顶栏不在最后，这里照样挪）
+    if (m_pFlowBar && m_pPanelGrid->indexOf(m_pFlowBar) >= 0 && m_pPanelGrid->indexOf(m_pFlowBar) != m_pPanelGrid->count() - 1) {
+        m_pPanelGrid->removeWidget(m_pFlowBar);                          // 20261103 ZJH 摘下（父子关系不动，仍露着）
+        m_pPanelGrid->addWidget(m_pFlowBar, 0, 3, kSetupBarRows, 9);     // 20261103 ZJH 原位摆回，排到最后
+    }
     // 20261103 ZJH 就地做时换到了工具面板：左上露「‹ 模板」（装配节点工作区那个返回按钮同一颗）；别的时候不露
     if (ToolWorkspace* pWs = m_pFlowEditor ? m_pFlowEditor->toolWorkspace() : nullptr; pWs && !m_bAsmNodeView) {
         pWs->setBackButton(m_bTplEmbedded && m_bTplShowWorkspace ? tr("模板") : QString());
     }
-    if (bTpl) {   // 20261103 ZJH 露面之后再刷（布局落定、预览条有了尺寸），同整页那一路
+    if (bTpl && !bSame) {   // 20261103 ZJH 露面之后再刷（布局落定、预览条有了尺寸），同整页那一路（20261104 ZJH 样子没变 = 早就露着刷过：不再刷）
         QPointer<TemplatePage> pPage = m_pTemplatePage;
         QTimer::singleShot(0, this, [this, pPage] {
             if (pPage && m_bTplEmbedded && !m_bTplShowWorkspace && pPage->isVisible()) pPage->activate();   // 20261103 ZJH 还就地着才刷
         });
     }
+}
+
+// 20261103 ZJH S1b：这个工位最近一次的检查项——产线上最近一条记录优先；没有就用编辑器最近一次本地试跑的（节点名已换成方案名；编辑器不在这个工位 / 没试跑过给空）。
+// 上下限总表与步骤条「判定」那一步共用这一份（原来写在 refreshLimitSheet 里，20261102 ZJH P3-4 的那条规则）
+// 20261104 ZJH P1 评审第 2 条（判定那一步与别的步同源）：调机态里人试跑过、工具流程此刻的简报就是那一次试跑的——认试跑（它更新）；
+// 原来产线缓存一律优先：进调机前产线跑过一条没过的，改限 / 改参后试跑全过、定位测量都绿了，判定还按旧记录报没过。
+// 产线记录真把工具流程的简报换掉之后（编辑器不在本地结果态、没钉调机图）认回产线那一条，与流程框上的状态仍是同一份
+QVector<abi::CheckItem> RunWindow::latestCheckItems(const QString& strStation) const {
+    if (m_pFlowEditor && m_pFlowEditor->briefsFromTrial(strStation)) return m_pFlowEditor->trialCheckItems(strStation);   // 20261104 ZJH 工具流程摆着的是试跑：认试跑
+    const auto it = m_mapLatest.constFind(strStation);                               // 20261103 ZJH 这个工位缓存的最近一条
+    if (it != m_mapLatest.constEnd() && it->pDisplay) return it->pDisplay->items;    // 20261103 ZJH 有显示包就取它的检查项
+    if (m_pFlowEditor) return m_pFlowEditor->trialCheckItems(strStation);            // 20261103 ZJH 没有产线记录：编辑器的试跑
+    return {};                                                                       // 20261103 ZJH 都没有：空
+}
+
+// 20261103 ZJH S1b：上下限总表有几项（AI 自带判定的说明行不算）、最近一次几项没过——与判定步骤页里那张表同一个建法（不配产线实测：只数项）
+void RunWindow::stepLimitCounts(const QString& strStation, int* pnRows, int* pnFails) const {
+    int nRows = 0;    // 20261103 ZJH 项数
+    int nFails = 0;   // 20261103 ZJH 没过的项数
+    if (const vision::StationDef* pDef = m_solution.station(strStation)) {   // 20261103 ZJH 方案里有这个工位
+        const QVector<abi::CheckItem> vecLatest = latestCheckItems(strStation);   // 20261103 ZJH 最近一次的检查项
+        // 20261103 ZJH 同 refreshLimitSheet 的建法（流程、最近检查项、图集统计）；产线实测不取（这里只数项，不碰 SPC 快照）
+        const QVector<LimitSheetRow> vecRows = buildLimitSheet(pDef->flow, m_registry, vecLatest, m_mapImageSetStats.value(strStation), LineValuesFn());
+        for (const LimitSheetRow& r : vecRows) {   // 20261103 ZJH 逐项
+            if (r.bSelfJudged) continue;           // 20261103 ZJH AI 工具的说明行：没有限值可改，不算
+            ++nRows;                               // 20261103 ZJH 数一项
+            for (const abi::CheckItem& ci : vecLatest) {   // 20261103 ZJH 找最近一次里这一项
+                const QString strNode = ci.strNode.isEmpty() ? ci.strSource.section(QLatin1Char('.'), 0, 0) : ci.strNode;   // 20261103 ZJH 节点名（算子留空时从来源拆）
+                if (strNode != r.strNode || ci.strSource != r.strSource || ci.strName != r.strItem) continue;   // 20261103 ZJH 不是这一项
+                if (!ci.bOk) { ++nFails; break; }  // 20261103 ZJH 逐个检测的同一项只要有一个没过就算这一项没过
+            }
+        }
+    }
+    if (pnRows) *pnRows = nRows;      // 20261103 ZJH 交回项数
+    if (pnFails) *pnFails = nFails;   // 20261103 ZJH 交回没过的项数
+}
+
+// 20261103 ZJH S1b：按此刻的流程、简报（与流程框上的状态同一份）、上下限总表、开放的配方结果重算六步，喂步骤条与运行步骤页
+void RunWindow::refreshStepBar() {
+    ToolFlowView* pView = m_pFlowEditor ? m_pFlowEditor->toolFlowView() : nullptr;   // 20261103 ZJH 工具流程视图（流程、简报的来源）
+    if (!m_pStepBar || !pView) return;                                               // 20261103 ZJH 没接编辑器：没有步骤条
+    // 20261104 ZJH 生产态不算：产线记录流约 100 ms 一条都会经 runStateChanged 来到这里，步骤条只在调机态露（进调机态经 refreshSetupFacts 重算一次）
+    if (AppMode::instance().mode() != AppMode::Mode::Setup) return;
+    const QString strStation = m_pFlowEditor->currentStation();                      // 20261103 ZJH 编辑区此刻的工位（与那份流程同一个）
+    InspectStepFacts facts;                                                          // 20261103 ZJH 判定、输出两步要的数
+    stepLimitCounts(strStation, &facts.nLimitRows, &facts.nLimitFails);              // 20261103 ZJH 上下限总表
+    facts.nRecipeResults = static_cast<int>(vision::flowResultExposes(strStation, pView->flow()).size());   // 20261103 ZJH 开放的配方结果（按草稿流程数）
+    m_vecSteps = inspectSteps(pView->flow(), pView->briefs(), pView->haveRun(), facts);   // 20261103 ZJH 六步
+    m_pStepBar->setSteps(m_vecSteps);                                                // 20261103 ZJH 步骤条
+    if (m_pRunPage) m_pRunPage->setSteps(m_vecSteps);                                // 20261103 ZJH 运行步骤页的检查单
+    syncStepBarCurrent();                                                            // 20261103 ZJH 当前步（选中的工具可能改了类型 / 被删了）
+}
+
+// 20261103 ZJH S1b：步骤条当前步——步骤页开着亮那一步，否则亮选中工具所属的那一步（不属于任何一步 / 没选 = 不亮）
+void RunWindow::syncStepBarCurrent() {
+    if (!m_pStepBar) return;                                     // 20261103 ZJH 没有步骤条
+    InspectStep eCur = InspectStep::Count;                       // 20261103 ZJH 缺省不亮
+    if (m_pStepPageOn && m_pStepPageOn == m_pJudgePage) eCur = InspectStep::Judge;          // 20261103 ZJH 判定步骤页
+    else if (m_pStepPageOn && m_pStepPageOn == m_pOutputPage) eCur = InspectStep::Output;   // 20261103 ZJH 输出步骤页
+    else if (m_pStepPageOn && m_pStepPageOn == m_pRunPage) eCur = InspectStep::Run;         // 20261103 ZJH 运行步骤页
+    else if (m_pFlowEditor) eCur = inspectStepOfType(m_pFlowEditor->nodeTypeOf(m_pFlowEditor->currentNode()));   // 20261103 ZJH 选中工具的类型归哪一步
+    m_pStepBar->setCurrentStep(eCur);                            // 20261103 ZJH 摆上
+}
+
+// 20261103 ZJH S1b：中间那一格换成这个步骤页（调机态工作台的检测排法才行）；进判定页 = 按当前工位重建上下限总表（原「切到上下限页签」那一条）
+bool RunWindow::showStepPage(QWidget* pPage) {
+    if (!pPage || AppMode::instance().mode() != AppMode::Mode::Setup || !m_bInspectionLayout || setupCoverPage()) return false;   // 20261103 ZJH 摆不出来
+    // 20261104 ZJH P1 评审第 8 条：要换页——先让工作区里正在输入的框交值（写进方案、进撤销栈），再摆；交值引起的重算、摆放都在换页之前做完
+    if (m_pStepPageOn != pPage) commitBenchInput();
+    // 20261104 ZJH 交值可能把排法换掉（极少：方案被换）——再核一次还摆不摆得出来
+    if (AppMode::instance().mode() != AppMode::Mode::Setup || !m_bInspectionLayout || setupCoverPage()) return false;
+    const bool bEnter = (m_pStepPageOn != pPage);   // 20261103 ZJH 是不是刚进这一页（已经在这一页 = 不重摆、不重建，同原来页签再点一下）
+    m_pStepPageOn = pPage;                          // 20261103 ZJH 记下
+    if (bEnter) placeTemplateCell();                // 20261103 ZJH 那一格换成它（工作区 / 模板页 / 图集带摘下藏起）
+    if (bEnter && pPage == m_pJudgePage) refreshLimitSheet();   // 20261103 ZJH 进判定步骤页：按当前工位重建（Q17 评审 A-3：不认显示事件）
+    syncStepBarCurrent();                           // 20261103 ZJH 步骤条亮这一步
+    return true;                                    // 20261103 ZJH 摆上了
+}
+
+// 20261104 ZJH P1 评审第 8 条：换步骤页之前先让工作区（含就地模板页）里正在输入的框交值（见头文件）
+void RunWindow::commitBenchInput() {
+    // 20261104 ZJH ① 工作区的行内数值框：按回车那一路交（与失焦同一个处理；框不在焦点上时失焦交不了，这一路照样交）
+    if (ToolWorkspace* pWs = m_pFlowEditor ? m_pFlowEditor->toolWorkspace() : nullptr) pWs->commitNumberEdit();
+    // 20261104 ZJH ② 别的输入框（路径框之类）：焦点还在工作区 / 模板页里就让它失焦交（交值可能删掉它：QPointer 看着）
+    QPointer<QWidget> pFocus = QApplication::focusWidget();   // 20261104 ZJH 此刻拿着焦点的部件
+    if (!pFocus) return;                                       // 20261104 ZJH 没有：不用交
+    const bool bInBench = (m_pFlowWorkspace && m_pFlowWorkspace->isAncestorOf(pFocus))
+                          || (m_pTemplatePage && m_pTemplatePage->isAncestorOf(pFocus));   // 20261104 ZJH 在工作区 / 模板页里
+    if (bInBench) pFocus->clearFocus();                        // 20261104 ZJH 失焦：输入框按自己的规则交值（QLineEdit 发 editingFinished）
+}
+
+// 20261103 ZJH S1b：中间那一格换回工作区 / 模板页（本来就没摆步骤页 = 不动）
+void RunWindow::leaveStepPage() {
+    if (!m_pStepPageOn) return;   // 20261103 ZJH 没摆步骤页
+    m_pStepPageOn = nullptr;      // 20261103 ZJH 不在步骤页上
+    placeTemplateCell();          // 20261103 ZJH 那一格换回工作区（就地做模板时是模板页；选中图像源时下面摆图集带）
+    syncStepBarCurrent();         // 20261103 ZJH 步骤条亮选中工具所属的那一步
+}
+
+// 20261103 ZJH S1b：点了一步（步骤条 / 运行步骤页的「去这一步」）——判定 / 输出 / 运行摆步骤页；相机 / 定位 / 测量选中这一类第一个工具
+//（标黄时是没过的那个）；还没有这类工具 = 工具库展开这一类、搜索框拿焦点
+void RunWindow::onStepClicked(InspectStep step) {
+    if (!m_pFlowEditor || AppMode::instance().mode() != AppMode::Mode::Setup || !m_bInspectionLayout || setupCoverPage()) return;   // 20261103 ZJH 只在调机态工作台的检测排法
+    refreshStepBar();   // 20261103 ZJH 先按此刻的事实重算（去哪要按点的那一刻）
+    if (step == InspectStep::Judge) { showStepPage(m_pJudgePage); return; }     // 20261103 ZJH 判定步骤页
+    if (step == InspectStep::Output) { showStepPage(m_pOutputPage); return; }   // 20261103 ZJH 输出步骤页
+    if (step == InspectStep::Run) { showStepPage(m_pRunPage); return; }         // 20261103 ZJH 运行步骤页
+    const int nIndex = static_cast<int>(step);                                  // 20261103 ZJH 下标
+    if (nIndex < 0 || nIndex >= m_vecSteps.size()) return;                      // 20261103 ZJH 哨兵 / 越界：不做
+    const InspectStepInfo info = m_vecSteps.at(nIndex);                         // 20261103 ZJH 这一步此刻的样子（拷贝：下面选中会重算）
+    const CellBatch batch(this);   // 20261104 ZJH P1 评审第 8 条：换回工作区 + 选中这一类工具合成一次摆放
+    leaveStepPage();   // 20261103 ZJH 换回工作区（选中的就是要去的那个时没有选中信号，这里先换）
+    if (info.eGo == InspectStepGo::Tool && !info.strTool.isEmpty()) {           // 20261103 ZJH 有这类工具
+        m_pFlowEditor->focusNode(m_pFlowEditor->currentStation(), info.strTool);   // 20261103 ZJH 编辑区选中它（选中变了会回来刷右栏、模板就地、图集带）
+        syncStepBarCurrent();                                                   // 20261103 ZJH 选中没变时也亮这一步
+        return;                                                                 // 20261103 ZJH 去了
+    }
+    // 20261103 ZJH 还没有这类工具：工具库只展开这一类、搜索框拿焦点；顶栏说一句怎么加
+    if (auto* pBox = qobject_cast<ToolBox*>(m_pFlowToolBox)) pBox->focusCategories(inspectStepCategories(step));   // 20261103 ZJH 展开那一类
+    if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar)) {                // 20261103 ZJH 顶栏提示区
+        pBar->setHint(step == InspectStep::Camera ? tr("还没有图像源：在左下工具库「采集」里双击「图像源」加进来")
+                                                  : tr("还没有%1工具：在左下工具库里双击一个加进来（接在选中的工具后面）").arg(inspectStepName(step)), false);   // 20261103 ZJH 说怎么加
+    }
+    if (m_pStepBar) m_pStepBar->setCurrentStep(step);   // 20261103 ZJH 步骤条先亮这一步（加了工具、选中它之后跟着选中走）
 }
 
 // 20260930 ZJH 调机界面改版 P1b：见头文件。编辑区此刻已经装好了 strStation，这里只让本窗口其余部分跟上
@@ -3089,6 +3460,7 @@ void RunWindow::applyPanels() {
     // （QGridLayout::removeWidget 只解除布局关系，父子关系不动），于是 m_pGrid 里那个带 GL 上下文的
     // 视图全程不会被重新挂父，设计 §3.4 那条"中央画面一个实例原地不动"在两态之间都成立
     // 20260930 ZJH 流程清单不在这张名单里：它住在 m_pFlowProps 页签里，对它 hide() 会让那一页变成空白（见头文件 m_pFlowPreview 上方那段）
+    // 20261104 ZJH S2：如今住在工具流程区「列表」那一页里（叠放管它露藏），同理不进名单
     const QVector<QWidget*> vecAll = {m_pRail, m_pStationList, m_pNav, m_pGrid, m_pVerdict, m_pChecks,   // 20261024 ZJH P2-a3：工位列表只在调机态摆
                                       m_pStats, m_pProps, m_pSpcPanel, m_pSetupPanels,
                                       m_pAlarmPanel, m_pLogPanel, m_pHistoryPanel,   // 20260915 ZJH M3-T5 / M3-T4
@@ -3103,7 +3475,10 @@ void RunWindow::applyPanels() {
                                       m_pRecipePage,                                // 20261027 ZJH P2-h1：调机态第 5 号子页「配方管理」（漏了它，降成操作员后页还浮在生产画面上）
                                       m_devicePage.p,                               // 20261027 ZJH P2-h3：设备页（生产态摆放时也摘下）
                                       m_pAsmDashboard, m_pTplStatus,                // 20261011 ZJH Q3-T5：装配看板、模板状态（生产态按布局摆）
-                                      m_pSideTabs};                                 // 20261022 ZJH 界面 P1-b：右栏页签（生产态按布局摆）
+                                      m_pSideTabs,                                  // 20261022 ZJH 界面 P1-b：右栏页签（生产态按布局摆）
+                                      m_pSideColumn,                                // 20261103 ZJH S1a：调机态整页右栏（只在检测工位调机态摆）
+                                      m_bStepPagesInTabs ? static_cast<QWidget*>(m_pImageSet) : nullptr,   // 20261103 ZJH S1a：图集带（挪进网格之后才归这里摘）
+                                      m_pJudgePage, m_pOutputPage, m_pRunPage};      // 20261103 ZJH S1b：三个步骤页（调机态回来时按 m_pStepPageOn 再摆）
     // 20261022 ZJH 界面 P1-b：先把右栏页签里收着的面板交还中央区——下面的视图可能要单独摆它们（同一块面板同一时刻只在一处）；
     // 收哪几页在生产态摆到右栏页签时重新算
     if (m_pSideTabs) m_pSideTabs->releaseAll(m_pPanelHost);
@@ -3113,6 +3488,7 @@ void RunWindow::applyPanels() {
         m_pPanelGrid->removeWidget(w);  // 20261031 ZJH 从网格布局摘下，不换父
         w->hide();                      // 20261031 ZJH 藏起
     }
+    m_bImageSetPlaced = false;   // 20261103 ZJH S1a：图集带摘了（调机态下面按选中再摆）
     if (AppMode::instance().mode() != AppMode::Mode::Setup) {
         syncTemplateEmbed();    // 20261103 ZJH U4：去生产态——不再就地（现场改模板是自己那一套样子）
         closeAlignTemplate();   // 20261104 ZJH P5-2 对位就地的模板也收
@@ -4436,6 +4812,7 @@ void RunWindow::refreshSetupFacts() {
     // 20260914 ZJH 输出字段勾选是 M1-T4 输出页的事，本切片还没有那份数据，留 0——
     // 于是第 ⑤ 步恒为 Todo，提示语说"可以不勾"，不会误导用户以为界面坏了
     m_pNav->setFacts(facts);
+    refreshStepBar();   // 20261103 ZJH S1b：检测工位调机态的步骤条同一时机重算（换工位、换方案、换态都经这里）
 }
 
 // 20261010 ZJH Q1-13：调机态中央两格（图像 / 画布）按当前工位摆。装配工位（方案里的定义说了算）摆阶段板与工步追踪面板，
@@ -4462,6 +4839,7 @@ void RunWindow::placeSetupCenter(bool bForce) {
         if (!m_bInspectionLayout && m_pFlowToolFlow && m_pFlowWorkspace) placeSetupLayout();  // 20261031 ZJH 原来是装配排法才重摆成检测两栏
         // 20261103 ZJH U4 评审 1：检测 → 检测换工位不重摆，编辑区重建画布时同名工具静默选回（不发选中变了）——这里补对齐一次，模板页跟到新工位那一条
         syncTemplateEmbed();
+        syncBenchSelection();    // 20261103 ZJH S1a：同理——右栏上块、「最近一次」、图集带跟到新工位的选中
         return;                  // 20261031 ZJH 检测工位到此为止
     }
     if (m_bInspectionLayout) {   // 20261011 ZJH Q2b：从检测工位换到装配工位：整套重摆（左右两栏也要换回去）
@@ -4562,11 +4940,14 @@ void RunWindow::placeSetupLayout() {
         for (QWidget* w : {static_cast<QWidget*>(m_pVerdict), static_cast<QWidget*>(m_pNav), m_pFlowToolBox, m_pFlowBar, m_pFlowCanvas, m_pFlowToolFlow,
                            m_pFlowWorkspace, static_cast<QWidget*>(m_pAsmBoard), static_cast<QWidget*>(m_pAsmTrace), m_pFlowProps,
                            static_cast<QWidget*>(m_pSetupPanels), static_cast<QWidget*>(m_pStationList),   // 20261024 ZJH P2-a3：工位列表也让位
-                           static_cast<QWidget*>(m_pAsmRail.data())}) {   // 20261103 ZJH P5 对位主干也让位
+                           static_cast<QWidget*>(m_pAsmRail.data()),   // 20261103 ZJH P5 对位主干也让位
+                           static_cast<QWidget*>(m_pSideColumn), m_bStepPagesInTabs ? static_cast<QWidget*>(m_pImageSet) : nullptr,   // 20261103 ZJH S1a：整页右栏、图集带也让位
+                           static_cast<QWidget*>(m_pJudgePage), static_cast<QWidget*>(m_pOutputPage), static_cast<QWidget*>(m_pRunPage)}) {   // 20261103 ZJH S1b：三个步骤页也让位（回工作台时按 m_pStepPageOn 再摆）
             if (!w) continue;  // 20261031 ZJH 没建的跳过
             m_pPanelGrid->removeWidget(w);  // 20261031 ZJH 摘下
             w->hide();                      // 20261031 ZJH 藏起
         }
+        m_bImageSetPlaced = false;     // 20261103 ZJH S1a：图集带摘了
         m_pPanelGrid->addWidget(pCover, 0, 0, kLayoutRows, 12);  // 20261031 ZJH 子页占满 12 列全部行
         pCover->show();                // 20261031 ZJH 显示子页
         m_bInspectionLayout = false;   // 20261011 ZJH 切回工作台时整套重摆
@@ -4592,11 +4973,14 @@ void RunWindow::placeSetupLayout() {
     // 20261011 ZJH 本函数管的部件先统统摘下藏起，再按类型摆（removeWidget 不动父子关系；预览条在工作区里，跟着工作区走）
     for (QWidget* w : {static_cast<QWidget*>(m_pVerdict), static_cast<QWidget*>(m_pNav), m_pFlowToolBox, m_pFlowBar, m_pFlowCanvas, m_pFlowToolFlow,
                        m_pFlowWorkspace, static_cast<QWidget*>(m_pAsmBoard), static_cast<QWidget*>(m_pAsmTrace), static_cast<QWidget*>(m_pStationList),
-                       static_cast<QWidget*>(m_pAsmRail.data())}) {   // 20261103 ZJH P5 对位主干
+                       static_cast<QWidget*>(m_pAsmRail.data()),   // 20261103 ZJH P5 对位主干
+                       static_cast<QWidget*>(m_pSideColumn), m_bStepPagesInTabs ? static_cast<QWidget*>(m_pImageSet) : nullptr,   // 20261103 ZJH S1a：整页右栏、图集带
+                       static_cast<QWidget*>(m_pJudgePage), static_cast<QWidget*>(m_pOutputPage), static_cast<QWidget*>(m_pRunPage)}) {   // 20261103 ZJH S1b：三个步骤页
         if (!w) continue;  // 20261031 ZJH 没建的跳过
         m_pPanelGrid->removeWidget(w);  // 20261031 ZJH 摘下
         w->hide();                      // 20261031 ZJH 藏起
     }
+    m_bImageSetPlaced = false;   // 20261103 ZJH S1a：图集带摘了（检测排法下面 placeTemplateCell 按选中再摆）
     refreshSetupStationList();   // 20261024 ZJH P2-a3：左栏工位列表按方案重灌、选中当前工位
     m_bInspectionLayout = bInspection;                       // 20261031 ZJH 记下此刻是不是检测两栏
     if (bInspection && m_bAsmNodeView) resetAsmNodeView();   // 20261021 ZJH Q17-P4：从装配节点工作区换到检测工位——工作区回普通样子
@@ -4615,20 +4999,49 @@ void RunWindow::placeSetupLayout() {
         m_pPanelGrid->addWidget(m_pStationList, 0, 0, kStationListRows, 3);
         m_pPanelGrid->addWidget(m_pFlowToolFlow, kStationListRows, 0, 5 - kStationListRows, 3);          // 20261031 ZJH 工具流程在工位列表下面
         m_pPanelGrid->addWidget(m_pFlowToolBox, 5, 0, kLayoutRows - 5, 3);  // 20261031 ZJH 工具库在左下
+        // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §3）：左 3 / 中 7 / 右 2——编辑器顶栏那一行照旧通到右边（9 列），
+        // 工具工作区收成中间 7 列，右 2 列是整页右栏（上块参数、下块最近一次 + 工作区说明栏）
         m_pPanelGrid->addWidget(m_pFlowBar, 0, 3, kSetupBarRows, 9);                                     // 20261021 ZJH Q17-P3：6 → 9 列（右栏让出来）
-        m_pPanelGrid->addWidget(m_pFlowWorkspace, kSetupBarRows, 3, kLayoutRows - kSetupBarRows, 9);     // 20261031 ZJH 工具工作区占右边主体
+        m_pPanelGrid->addWidget(m_pFlowWorkspace, kSetupBarRows, 3, kLayoutRows - kSetupBarRows, kBenchCols);   // 20261031 ZJH 工具工作区占中间主体（20261103 ZJH S1a：9 → 7 列；选中图像源时 placeTemplateCell 再让出下面 2 行）
         for (QWidget* w : {static_cast<QWidget*>(m_pStationList), m_pFlowToolFlow, m_pFlowToolBox, m_pFlowBar, m_pFlowWorkspace}) w->show();   // 20261021 ZJH 五步与大判定块不摆
+        // 20261103 ZJH S1b（设计 §3 第二行、§4 P1「步骤条行」）：编辑器顶栏那一行改成「步骤条 + 右端按钮」——检测模式藏方案标签、工位下拉、新建装配、精度体检、添加工具；
+        // 「添加工具…」挪到工具库标题条
+        if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar)) pBar->setInspectionMode(true);   // 20261103 ZJH 顶栏检测模式
+        m_pStationList->setMenuMode(true);   // 20261104 ZJH P1 评审第 4 条：检测排法才是「加工位 ▾」菜单（顶栏藏着的「新建装配工位」并进这里）
+        if (auto* pBox = qobject_cast<ToolBox*>(m_pFlowToolBox)) {
+            pBox->setAddToolShown(true);      // 20261103 ZJH 工具库标题条露「添加工具…」
+            pBox->setQuickToolsShown(true);   // 20261104 ZJH S2（设计 §4 P1「左栏」）：标题条下露一排常用签（点一下插在选中工具后面）
+        }
+        if (m_pStepBar) m_pStepBar->show();                                                        // 20261103 ZJH 步骤条露
+        if (m_pSideColumn) {   // 20261103 ZJH S1a：整页右栏（接了编辑器才有）
+            setSideTabsOnColumn(true);   // 20261103 ZJH 说明栏交到右栏下块、「最近一次」露
+            m_pPanelGrid->addWidget(m_pSideColumn, kSetupBarRows, 3 + kBenchCols, kLayoutRows - kSetupBarRows, kSideCols);   // 20261103 ZJH (1,10,7,2)
+            m_pSideColumn->show();       // 20261103 ZJH 露出
+            refreshRecentRuns();         // 20261104 ZJH P1 评审第 3 条：右栏没露时「最近一次」不跟着算——露出这一刻按此刻的流程与简报补算一次
+        }
         syncAsmInspectorTab(false, strStation, def);   // 20261011 ZJH 检查器页只属于装配工位
         m_bAsmPlaced = false;  // 20261031 ZJH 不是装配排法
         m_strAsmPlaced.clear();                        // 20261031 ZJH 忘掉摆过哪个装配工位
         syncTemplateEmbed();   // 20261103 ZJH U4：选中的有模板就地做（换工位、回工作台都走这里）
-        placeTemplateCell();   // 20261103 ZJH 上面摆回了工作区：就地着的话换成模板页
+        placeTemplateCell();   // 20261103 ZJH 上面摆回了工作区：就地着的话换成模板页（20261103 ZJH S1a：选中图像源时下面摆图集带）
+        syncBenchSelection();  // 20261103 ZJH S1a：右栏上块露 / 藏、「最近一次」选中行
     } else {                   // 20261031 ZJH 装配工位排法
         // 20260930 ZJH 调机界面改版（装配工位沿用）：左 2 列判定块 / 五步 / 工具目录；中 7 列顶栏 + 阶段板 + 工步追踪；右 3 列页签
         // 20261021 ZJH Q17-P4（设计 R4，用户 10-21 定方案 A）：右栏、大判定块、五步都拿掉——判定在编辑器顶栏右侧小块、检查器在节点工作区说明栏；
         //   左 2 列：工具库（0–7 行，挂卡槽从这里拖）
         //   右 10 列：编辑器顶栏（0 行）/ 阶段板 + 工步追踪（1–7 行；点卡片换成那个节点的工作区，见 placeSetupCenter）
         // 20261024 ZJH P2-a3：左栏顶上 2 行放工位列表，工具库让出 2 行
+        setSideTabsOnColumn(false);   // 20261103 ZJH S1a：装配排法不动——说明栏收回工作区（图像右边）、「最近一次」藏，整页右栏上面已摘下藏起
+        // 20261103 ZJH S1b：装配排法照旧——顶栏回旧样子（方案标签、工位下拉、新建装配、精度体检、添加工具按各自的规则回来）、步骤条藏、工具库标题条不露「添加工具…」；
+        // 步骤页上面已摘下藏起，切回检测工位时先看工作区
+        if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar)) pBar->setInspectionMode(false);   // 20261103 ZJH 顶栏旧样子
+        m_pStationList->setMenuMode(false);   // 20261104 ZJH P1 评审第 4 条：装配排法不动——「加工位」点一下直接开加工位框（新建装配工位只在顶栏那一份）
+        if (auto* pBox = qobject_cast<ToolBox*>(m_pFlowToolBox)) {
+            pBox->setAddToolShown(false);      // 20261103 ZJH 「添加工具…」回顶栏
+            pBox->setQuickToolsShown(false);   // 20261104 ZJH S2：装配排法不露常用签（工具库照旧，挂卡槽从树里拖）
+        }
+        if (m_pStepBar) m_pStepBar->hide();                                                        // 20261103 ZJH 步骤条藏
+        m_pStepPageOn = nullptr;                                                                   // 20261103 ZJH 不在步骤页上
         if (m_pAsmWizard && m_pAsmRail) {   // 20261103 ZJH P5（设计 §5）：左栏工位列表 + 对位主干，中间六步页
             placeAlignLeft();
         } else {                            // 20261103 ZJH 没接六步页（无头宿主 / 老用例）：照旧
@@ -4788,6 +5201,7 @@ void RunWindow::refreshSetupPanel() {
 void RunWindow::setImageSetStats(const QString& strStation, const QVector<ItemStats>& vecStats) {
     m_mapImageSetStats.insert(strStation, vecStats);  // 20261031 ZJH 按工位存下这一轮图集统计
     if (m_pLimitSheet->isVisible()) refreshLimitSheet();  // 20261031 ZJH 总表开着就当场重建
+    refreshStepBar();   // 20261103 ZJH S1b：上下限总表的项可能多了（图集里出现过的项）——步骤条「判定」那一步跟着
 }
 
 // 20260925 ZJH B8：按当前工位重建「④ 判定」总表。行 = 最近一条记录的检查项 ∪ 图集统计里的项（逻辑在 LimitSheet.h）
@@ -4800,12 +5214,8 @@ void RunWindow::refreshLimitSheet(bool bKeepMeasured) {
         m_pLimitSheet->setRows(strStation, {}, tr("方案里没有这个工位"));      // 20261031 ZJH 空表并说明原因
         return;   // 20261031 ZJH 不再往下建
     }
-    QVector<abi::CheckItem> vecLatest;   // 最近一条记录的检查项（工位没跑过就是空的）
-    const auto it = m_mapLatest.constFind(strStation);  // 20261031 ZJH 这个工位缓存的最近一条
-    if (it != m_mapLatest.constEnd() && it->pDisplay) vecLatest = it->pDisplay->items;  // 20261031 ZJH 有显示包就取它的检查项
-    // 20261102 ZJH P3-4（用户 11-01 现场走查第 11 条「刚试跑一帧也说还没有可改的判定项」）：工位在产线上没有最近记录——
-    // 用编辑器最近一次本地试跑的检查项代替（节点名已换成方案名；编辑器不在这个工位 / 没试跑过给空）
-    else if (m_pFlowEditor) vecLatest = m_pFlowEditor->trialCheckItems(strStation);
+    // 20261031 ZJH 最近一条记录的检查项（工位没跑过就是空的）；20261102 ZJH P3-4 没有产线记录用编辑器的试跑代替——20261103 ZJH S1b：抽成 latestCheckItems（步骤条同一份）
+    const QVector<abi::CheckItem> vecLatest = latestCheckItems(strStation);
     // 产线近期实测：SPC 序列**当场拷完**——series() 的指针在 SpcStore 插入新序列时会因扩容悬空
     // 20260925 ZJH P3 复查 R8：bKeepMeasured 时沿用开表那一刻的快照（见头文件）；否则现取并记进快照
     const LineValuesFn fnLine = [this, strStation, bKeepMeasured](const QString& strNode, const QString& strItem) {
@@ -4847,9 +5257,9 @@ void RunWindow::scheduleLimitSheetRefresh() {
 
 // 20261102 ZJH P3-3：结果页签右键「设上下限…」——切到上下限页、选中这一项、进下限格编辑；没有这一项就在编辑器顶栏说原因
 void RunWindow::openLimitSheetFor(const QString& strStation, const QString& strNode, const QString& strField) {
-    auto* pView = qobject_cast<ToolFlowView*>(m_pFlowToolFlow);   // 20261102 ZJH 上下限页挂在工具流程区的页签里
+    // 20261102 ZJH 上下限页挂在工具流程区的页签里（20261103 ZJH S1b：页签撤了，总表在「判定」步骤页里）
     auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar);        // 20261102 ZJH 编辑器顶栏（说原因）
-    if (!pView || !m_bStepPagesInTabs || !pBar) return;           // 20261102 ZJH 没接管编辑器（无头 / 老排法）：没有这条入口
+    if (!m_pJudgePage || !pBar) return;                           // 20261102 ZJH 没接管编辑器（无头 / 老排法）：没有这条入口
     if (strStation != currentStation()) {                         // 20261102 ZJH 编辑器与左栏不在同一个工位（不该发生：调机态两边同步）
         pBar->setHint(tr("上下限总表按左栏选中的工位「%1」建：先在左栏选「%2」").arg(currentStation(), strStation), true);   // 20261102 ZJH 照实说
         return;   // 20261102 ZJH 不切页
@@ -4859,7 +5269,11 @@ void RunWindow::openLimitSheetFor(const QString& strStation, const QString& strN
         pBar->setHint(tr("「%1」还没有可改的判定项：先点「试跑一帧」，或启动产线跑一轮").arg(strNode), true);   // 20261102 ZJH 说原因与下一步
         return;   // 20261102 ZJH 不切页（留在工具流程）
     }
-    pView->showPage(m_pLimitSheet);   // 20261102 ZJH 切到上下限页（第一次切过来会经 pageShown 再按当前工位建一遍）
+    // 20261102 ZJH 切到上下限页（20261103 ZJH S1b：中间那一格换成「判定」步骤页；进页那一刻按当前工位再建一遍，同原来切页签）
+    if (!showStepPage(m_pJudgePage)) {   // 20261103 ZJH 不在检测排法（装配节点工作区里点的）：步骤页摆不出来
+        pBar->setHint(tr("上下限总表在检测工位步骤条的「判定」那一步"), false);   // 20261103 ZJH 说去哪
+        return;   // 20261103 ZJH 不选格子
+    }
     // 20261102 ZJH 选中这一项（来源「节点.字段」，同 ResultTable::keyOf 的拼法）、进下限格编辑
     m_pLimitSheet->focusLimit(strNode, strNode + QLatin1Char('.') + strField);
 }

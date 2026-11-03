@@ -502,6 +502,16 @@ add_library(quartz_ui STATIC
     系统页/RenameStationDialog.cpp
     运行画面/SetupStationList.h
     运行画面/SetupStationList.cpp
+    # 20261103 ZJH S1a 调机态整页右栏：上块参数（P1 只有图像源页）、下块页签（最近一次 + 工作区说明栏）
+    运行画面/SetupSideColumn.h
+    运行画面/SetupSideColumn.cpp
+    # 20261103 ZJH S1b 检测工位调机态步骤条：六步的纯模型（判据、说明、去哪）、步骤条部件、判定 / 输出 / 运行三个步骤页
+    运行画面/InspectSteps.h
+    运行画面/InspectSteps.cpp
+    运行画面/StepBar.h
+    运行画面/StepBar.cpp
+    运行画面/StepPages.h
+    运行画面/StepPages.cpp
     # 20261024 ZJH P2-a4 顶栏「方案 ▾ / 配方 ▾」该列什么（纯逻辑）与「新建配方」小框（第 2 级，含 Q_OBJECT）
     运行画面/RecipeMenus.h
     运行画面/RecipeMenus.cpp

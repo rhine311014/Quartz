@@ -923,7 +923,6 @@ TEST_CASE("P3-h resident explanation labels are budgeted") {
         {QStringLiteral("系统页/SystemSettingsPage.cpp"), {2, "常规页结果行、诊断包导出结论（路径）（逐项说明已收进 ⓘ）"}},
         {QStringLiteral("统计/SpcPanel.cpp"), {1, "过程能力读数行（现场要抄数）"}},
         {QStringLiteral("编辑器/FieldPickerDialog.cpp"), {1, "列表空时的空状态说明（只在空时露；底部补的说明已收进 ⓘ）"}},
-        {QStringLiteral("编辑器/FlowEditController.cpp"), {1, "图像源页：这个工位的相机 / 触发摘要（按工位现填）"}},
         {QStringLiteral("编辑器/FlowListView.cpp"), {1, "清单页脚（行数 / 问题）"}},
         {QStringLiteral("编辑器/NodeResultView.cpp"), {1, "结果视图的提示行（随试跑结果换）"}},
         {QStringLiteral("编辑器/SamplePanel.cpp"), {5, "样本面板的模型 / 张数 / 门槛 / 消息 / 训练状态（全由状态刷新）"}},

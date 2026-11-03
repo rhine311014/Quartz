@@ -8,6 +8,7 @@
 #include "ToolStatus.h"
 
 #include <QString>
+#include <QStringList>   // 20261104 ZJH S2：直接上游（lstParents）
 #include <QVector>
 
 namespace quartz::ui {
@@ -33,10 +34,25 @@ struct FlowListRow {
     int             nInstances = -1;
     int             nFirstNg = -1;      // 20261031 ZJH 第一个不合格实例的下标，0 起
     bool            bCavity = false;    // 20260928 ZJH ⑤b P5a：固定穴位模式（「NG（3 号穴）」），原样来自 NodeBrief
+    // 20261104 ZJH S2（设计 2026-11-03-quartz-field-layout-design §4 P1「左栏」，原型 flowList）：列表行要画的「类别」与分支——
+    // 父节点不是上一行时缩进一级、标「并列」，上方一行写「和 X 并列，都接在 Y 后面」（行首的 ↳ 由清单画成子项图标）；合流（两个以上的父）回到父里浅的那一级，上方一行点名每个父
+    QString         strCategory;        // 20261104 ZJH 类别名（ToolCatalog::categoryName，目录里没有的类型是「其它」）
+    int             nIndent = 0;        // 20261104 ZJH 缩进级数：0 = 最外层；封顶 kFlowListMaxIndent
+    bool            bBranch = false;    // 20261104 ZJH 并列分支：唯一的父节点不是上一行（缩进、标「并列」）
+    bool            bMerge = false;     // 20261104 ZJH 合流：排在前面的父有两个以上
+    QStringList     lstParents;         // 20261104 ZJH 直接上游（流程里有的、去重、不含自己；排在前面的按清单顺序在前）
+    QString         strSibling;         // 20261104 ZJH 并列的那个：同一个父、排在它前面、离它最近的一行（没有 = 空）
+    QString         strLink;            // 20261104 ZJH 上方那一行的字（空 = 不画；不带行首箭头，箭头是图标）
 };
 
+// 20261104 ZJH S2：列表行最多缩几级（左栏只有 3 列宽，再深名字就没地方了）
+constexpr int kFlowListMaxIndent = 3;
+
 // 20261031 ZJH 把草稿流程按拓扑序摊成行表，并按节点名合并最近一轮的简报
+// 20261104 ZJH S2：同时填类别、缩进、并列 / 合流与上方那一行的字（只认排在前面的父：成环退回存放顺序时排在后面的父说不清，不说）
 QVector<FlowListRow> flowListRows(const vision::Flow& flow, const QVector<vision::NodeBrief>& vecBriefs);
+// 20261104 ZJH S2：列表行的「一行结果」——结果词；要人管（红档）且算子写了原因时补「 · 原因第一行」（与整页右栏「最近一次」同一口径）
+QString flowRowLineText(const FlowListRow& row);
 // 20260914 ZJH 结果列文字：没结果「—」；跑完且 Ok 档按 bOk 给「OK/NG」；其它状态给中文（未找到/输入错/配置错/失败/超时/已停止）
 // 20260927 ZJH ④：条件节点写「放行 · X」/「不放行 · X」/「落空」；跳过按原因写「已停用 / 沿用上次 / 不适用」
 QString flowRowResultText(const FlowListRow& row);

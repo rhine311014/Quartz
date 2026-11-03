@@ -102,6 +102,8 @@
 #include "Theme.h"
 #include "ToolBox.h"
 #include "UiMetrics.h"      // 20261028 ZJH P3-gi 评审 1：「图像源」说明的边距取刻度令牌（与下面相机区对齐）
+#include "ThemedWidgets.h"  // 20261103 ZJH S1a：「图像源」说明收进 ⓘ（InfoTip）
+#include <QHBoxLayout>      // 20261103 ZJH S1a：说明那一行（摘要 + ⓘ）
 #include "FlowListRows.h"   // 20260914 ZJH M1-T7c：向导视图的行表（纯函数）
 #include "TriggerModeText.h"   // 20261103 ZJH U5：图像源页改触发的步名（触发方式的中文同顶栏 / 设备页）
 // 20260909 ZJH U1-d Task 3：原本这里 include "TriggerModeText.h"，唯一的使用点是旧 onTrialRunClicked 里
@@ -380,6 +382,8 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         m_pToolBar->setHint(tr("已按「%1」搭好骨架：%2——逐个点开就能调参（改了就生效）")   // 20261004 ZJH 「应用到运行」已删
                                 .arg(ToolCatalog::purposeName(purpose), wizardChainText(lstTypes)), false);
     });
+    // 20261103 ZJH S1b（设计 2026-11-03-quartz-field-layout-design §4 P1）：工具库标题条上的「添加工具…」——转成顶栏那颗的信号，走上面同一条路（按目的选工具框）
+    connect(m_pToolBox, &ToolBox::addToolClicked, m_pToolBar, &EditorToolBar::addToolClicked);
     // 20261031 ZJH 顶栏「保存」：存方案
     connect(m_pToolBar, &EditorToolBar::saveClicked,     this, &FlowEditController::onSaveClicked);
     // 20260907 ZJH 主题：工具栏只喊"有人点了"，本类才是认识 Theme 单例的那一层（同 RunWindow 对 TopBar 的既有接法）
@@ -421,6 +425,8 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pFlowList, &FlowListView::runToNodeRequested, this, &FlowEditController::onRunToNode);
     // 20260925 ZJH A4 修复：清单双击（与卡片 ▶ 同语义「只运行本节点」）原先**没接线**——
     // 信号一直在发（FlowListView.cpp 双击那段），只有画布那一路接了，双击清单什么都不发生
+    // 20261104 ZJH S2：双击改成同画布双击（nodeActivated，见下面工具流程那段）；这条信号如今只由右键「只运行本节点」发
+    //（20261104 ZJH P1 评审第 9 条：宿主接管时才改；独立编辑器左栏双击照旧发这条）
     connect(m_pFlowList, &FlowListView::runOnlyNodeRequested, this, &FlowEditController::onRunOnlyNode);
     // 20260925 ZJH A4：清单右键新增「停用/启用」，与卡片勾选框、画布右键走**同一个**画布方法（命令 + 重画 + 播报）
     // 20261010 ZJH Q1-13：停用 / 删除 / 改名先过装配主干的锁（锁着只在顶栏说原因，不改模型）
@@ -488,6 +494,18 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     });
     // 20261031 ZJH 画布选中变了：工具流程高亮跟上
     connect(m_pCanvas, &FlowCanvas::nodeSelected, m_pToolFlow, &ToolFlowView::setSelectedNode);
+    // 20261104 ZJH S2（设计 2026-11-03-quartz-field-layout-design §4 P1「左栏」）：宿主接管时清单是工具流程区的「列表」那一页——
+    // 鼠标点一行 = 在工具流程上点它（发工具流程的 nodeClicked：点的就是已选中的那个时画布没有选中信号，宿主靠它从步骤页换回工作区）。
+    // 选中本身仍走上面「清单 nodeSelected → 画布 selectNode」那条（画布是唯一的选中源与写入方）；独立编辑器版面里工具流程不露，不转
+    connect(m_pFlowList, &FlowListView::rowClicked, this, [this](const QString& strNode) {
+        if (m_bPanelsDetached) m_pToolFlow->clickFromList(strNode);   // 20261104 ZJH 只在宿主接管时
+    });
+    // 20261104 ZJH S2：清单双击一行 = 画布上双击卡片 / 工具流程上双击方框（选中它、没建过模的模板类直接进框选）；原来是只运行本节点，那件事留在右键
+    connect(m_pFlowList, &FlowListView::nodeActivated, this, &FlowEditController::onNodeCardActivated);
+    // 20261104 ZJH S2：从工具库拖到清单上 = 拖到工具流程画布上（插到落点那一行后面、接进链里；落在空白插到最后）——同 insertRequested 那条路
+    connect(m_pFlowList, &FlowListView::toolDropped, this, [this](const QString& strType, const QString& strAnchor) {
+        insertTool(strType, ToolCatalog::info(strType).strDisplay, strAnchor, nullptr);   // 20261104 ZJH 显示名从目录取（同画布拖放）；失败原因在顶栏
+    });
     // 20261031 ZJH 工具流程插入工具：接在锚点后面
     connect(m_pToolFlow, &ToolFlowView::insertRequested, this, [this](const QString& strType, const QString& strDisplay, const QString& strAnchor) {
         insertTool(strType, strDisplay, strAnchor, nullptr);   // 20261011 ZJH 失败原因在顶栏
@@ -535,15 +553,25 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pToolFlow, &ToolFlowView::undoRedoRequested, this, &FlowEditController::undoRedo);
     // 20261011 ZJH Q2b-T6：工具流程面板第二个页签「图像源」（照 MERLIC 的图像源配置页；这里只读，改在设备窗口）
     // 20261021 ZJH Q17-P3：页本身是个容器——上面图像源说明，宿主可在下面挂图集（addSourcePanel）
-    m_pSourceHost = new QWidget(m_pToolFlow);
+    // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §4 P1）：不再是工具流程区的页签——宿主（运行画面）选中图像源时把它摆进整页右栏上块
+    // （sourcePageWidget 交出去、换父一次），图集挪到中间工作区下方。没有宿主接（独立 / 用例）时认本对象作父、藏着（不进任何布局，不会浮在左上角）
+    m_pSourceHost = new QWidget(this);
+    m_pSourceHost->hide();                            // 20261103 ZJH 宿主摆它之前藏着
     auto* pSourceL = new QVBoxLayout(m_pSourceHost);  // 20261031 ZJH 图像源页的竖排布局
     pSourceL->setContentsMargins(0, 0, 0, 0);         // 20261031 ZJH 页边贴齐，不留空
-    m_pSourcePage = new QLabel(m_pSourceHost);        // 20261031 ZJH 图像源说明文字
-    m_pSourcePage->setWordWrap(true);                 // 20261031 ZJH 说明文字自动折行
-    m_pSourcePage->setAlignment(Qt::AlignLeft | Qt::AlignTop);  // 20261031 ZJH 靠左上对齐
-    m_pSourcePage->setMargin(uiTokens().nSpace3);   // 20261028 ZJH P3-gi 评审 1：12 px（原 10）——下面相机区（SourceCameraPanel）左边距收口成 12，两边一起改才左对齐
+    // 20261103 ZJH S1a：说明收短成一行（右栏只有 2 列宽，原来六七行折行说明挤成一长条）——一行摘要 + ⓘ，全文（相机、触发、超时、同步线、去哪改）在 ⓘ 的悬停里
+    auto* pNoteRow = new QHBoxLayout();               // 20261103 ZJH 摘要一行：字在左、ⓘ 紧跟
+    pNoteRow->setContentsMargins(uiTokens().nSpace3, uiTokens().nSpace2, uiTokens().nSpace3, 0);   // 20261103 ZJH 左右 12 px 与下面相机区对齐（原 setMargin(12)），上 8
+    pNoteRow->setSpacing(uiTokens().nSpace1);         // 20261103 ZJH 字与 ⓘ 之间 4 px
+    m_pSourcePage = new QLabel(m_pSourceHost);        // 20261031 ZJH 图像源说明文字（20261103 ZJH S1a：只剩一行摘要）
+    m_pSourcePage->setObjectName(QStringLiteral("srcNote"));   // 20261103 ZJH 用例按名字找
+    m_pSourcePage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // 20261103 ZJH 横向不报最小宽：工位名长短不撑右栏
     m_pSourcePage->setTextInteractionFlags(Qt::TextSelectableByMouse);  // 20261031 ZJH 文字可用鼠标选中复制
-    pSourceL->addWidget(m_pSourcePage, 0);   // 20261021 ZJH 说明只占它要的高（20261026 ZJH P2-c3：下面是相机区）
+    pNoteRow->addWidget(m_pSourcePage, 1);            // 20261103 ZJH 摘要吃满一行
+    m_pSourceTip = new InfoTip(QString(), m_pSourceHost);   // 20261103 ZJH 全文的 ⓘ（refreshSourcePage 填；没打开工位时空着不摆）
+    m_pSourceTip->setObjectName(QStringLiteral("srcNoteTip"));   // 20261103 ZJH 用例按名字找
+    pNoteRow->addWidget(m_pSourceTip, 0);             // 20261103 ZJH ⓘ 紧跟在摘要后面
+    pSourceL->addLayout(pNoteRow, 0);   // 20261021 ZJH 说明只占它要的高（20261026 ZJH P2-c3：下面是相机区）
     m_pSourceCams = new SourceCameraPanel(m_pSourceHost);   // 20261026 ZJH P2-c3：相机区（曝光 / 增益改了就生效）
     pSourceL->addWidget(m_pSourceCams, 1);                   // 20261026 ZJH 没挂图集时相机区占满（自己靠上排）
     connect(m_pSourceCams, &SourceCameraPanel::featureEdited, this, &FlowEditController::onSourceFeatureEdited);       // 20261026 ZJH 改了相机参数
@@ -560,10 +588,11 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     });
     // 20261026 ZJH P2-c3 评审 I7：切调机态 / 生产态——页上能不能改跟着变（生产态灰着：生产态的改动不进撤销、编辑区也不在屏上）
     connect(&AppMode::instance(), &AppMode::modeChanged, this, [this] { refreshSourcePageIfChanged(); });
-    m_pToolFlow->addPage(m_pSourceHost, tr("图像源"));      // 20261031 ZJH 挂成工具流程区的「图像源」页签
     // 20261015 ZJH Q13c-T4：第三个页签「配方参数和结果」（照 MERLIC「MVApp 参数和结果」面板）；页面只发信号，写走下面带守卫的写入口
-    m_pExposePage = new ExposePage(m_pToolFlow);
-    m_pToolFlow->addPage(m_pExposePage, tr("配方参数和结果"));  // 20261015 ZJH 挂成工具流程区的第三个页签
+    // 20261103 ZJH S1b（设计 2026-11-03-quartz-field-layout-design §4 P1「左栏页签去掉」）：不再是工具流程区的页签——宿主（运行画面）把它换父进
+    // 「输出」步骤页（步骤条点「输出」时中间那一格换成它）。没有宿主接（独立 / 用例）时认本对象作父、藏着（不进任何布局，不会浮在左上角）；信号接线照旧
+    m_pExposePage = new ExposePage(this);
+    m_pExposePage->hide();   // 20261103 ZJH 宿主摆它之前藏着
     connect(m_pExposePage, &ExposePage::addRequested, this, [this](const QString& strLive, bool bParam, const QString& strRef) {  // 20261015 ZJH 页面上「添加」选了一项
         exposeTool(m_model.curNameOf(strLive), strRef, bParam, nullptr);   // 20261015 ZJH 页面列的是方案名：换成草稿名
     });
@@ -1189,6 +1218,7 @@ QWidget* FlowEditController::toolBoxWidget()  const { return m_pToolBox; }  // 2
 QWidget* FlowEditController::canvasWidget()   const { return m_pCanvas; }   // 20261031 ZJH 节点画布部件
 QWidget* FlowEditController::previewWidget()  const { return m_pPreview; }  // 20261031 ZJH 预览条部件
 // 20260925 ZJH B2：交出页签容器（参数｜结果）。20260930 ZJH 调机界面改版：交出去之后还多一页「流程」（见 setPanelsDetached）
+// 20261104 ZJH S2：「流程」那一页撤了（清单进工具流程区），这里只剩「参数｜结果」
 QWidget* FlowEditController::propsWidget()    const { return m_pPropsTabs; }
 QWidget* FlowEditController::toolBarWidget()  const { return m_pToolBar; }    // 20261031 ZJH 编辑器顶栏部件
 QWidget* FlowEditController::toolFlowWidget() const { return m_pToolFlow; }   // 20261011 ZJH Q2b-T4
@@ -1249,7 +1279,7 @@ bool FlowEditController::baseChainSame(const vision::Flow& flowNow, const QStrin
     return true;   // 20261101 ZJH 同一条
 }
 
-// 20261031 ZJH 部件交给宿主摆或收回：顶栏收品牌字，流程清单装进右栏页签
+// 20261031 ZJH 部件交给宿主摆或收回：顶栏收品牌字，流程清单装进右栏页签（20261104 ZJH S2：改装进工具流程区「列表」那一页）
 void FlowEditController::setPanelsDetached(bool bDetached) {
     m_bPanelsDetached = bDetached;  // 20261031 ZJH 记下部件归不归宿主
     // 20260922 ZJH 部件交出去 = 工具栏从"独立窗口的顶栏"变成"主窗口里的一条"，
@@ -1260,16 +1290,24 @@ void FlowEditController::setPanelsDetached(bool bDetached) {
     // 为什么进右栏而不是左栏：它是四列表（序/节点/结果/耗时），左栏只有 2 列宽，结果与耗时会被挤掉，
     // 而调参时要盯的恰恰是耗时那一列；右栏 3 列宽，与它原先在底带里占的宽度一样。
     // 清单是普通部件（不含原生窗口），换父无妨——「只许启动期换一次父」那条约束只管预览条里的 HALCON 窗口
-    if (!m_pPropsTabs || !m_pFlowList) return;   // 构造期之前被调到（不会发生）：什么都不动
-    const int nTab = m_pPropsTabs->indexOf(m_pFlowList);   // 清单此刻是不是已经在页签里（-1 = 不在）
+    // 20261104 ZJH S2（设计 2026-11-03-quartz-field-layout-design §4 P1「左栏」：工具流程缺省显示 FlowListView，标题栏可切「列表 / 画布」）：
+    // 上面那段 09-30 的去处作废——右栏页签容器早就不上屏了（Q17-P3），清单一直躺在看不见的「流程」页里。交出去时改装进工具流程区当「列表」那一页，
+    // 缺省就看它（左栏 3 列宽：清单行改成小卡片，状态 / 名字 / 类别 / 一行结果 / 耗时两行摆得下）；收回来照旧放回左栏工具箱底下，独立编辑器的样子不变
+    if (!m_pToolFlow || !m_pFlowList) return;   // 构造期之前被调到（不会发生）：什么都不动
     // 20261031 ZJH 交出去
     if (bDetached) {
-        // 交出去：没装过才装，重复调用不会多出一页
-        if (nTab < 0) m_pPropsTabs->addTab(m_pFlowList, tr("流程"));
-    } else if (nTab >= 0) {  // 20261031 ZJH 收回来且清单在页签里
-        // 收回来（独立窗口版面）：从页签里摘下，放回左栏工具箱底下原来那格
-        m_pPropsTabs->removeTab(nTab);
+        // 交出去：没装过才装（setListView 同一个清单重复交不会多出一页）
+        if (m_pToolFlow->listView() != m_pFlowList) {
+            m_pToolFlow->setListView(m_pFlowList);            // 20261104 ZJH 换父进工具流程区（普通部件，换父无妨）
+            m_pToolFlow->setFlowMode(ToolFlowMode::List);     // 20261104 ZJH 宿主接管时缺省「列表」（只在第一次交出去时定，之后用户切的看法留着）
+        }
+        m_pFlowList->setHosted(true);                         // 20261104 ZJH 「流程」标题与底部合计让给工具流程区
+    } else if (m_pToolFlow->listView() == m_pFlowList) {      // 20261031 ZJH 收回来且清单在工具流程区里
+        // 收回来（独立窗口版面）：从工具流程区摘下，放回左栏工具箱底下原来那格
+        m_pToolFlow->setListView(nullptr);                    // 20261104 ZJH 摘下（工具流程退回画布）
+        m_pFlowList->setHosted(false);                        // 20261104 ZJH 标题与合计回来
         if (m_pLeftSplit) m_pLeftSplit->addWidget(m_pFlowList);  // 20261031 ZJH 放回左栏工具箱底下
+        m_pFlowList->show();                                  // 20261104 ZJH 叠放摘下时藏了它：分割器里要露
     }
 }
 
@@ -1303,6 +1341,12 @@ QVector<abi::CheckItem> FlowEditController::trialCheckItems(const QString& strSt
         vecOut.push_back(ci);   // 20261102 ZJH 收下
     }
     return vecOut;   // 20261102 ZJH 交回
+}
+
+// 20261104 ZJH P1 评审第 2 条：工具流程此刻的简报是不是这个工位那一次试跑的（见头文件）
+bool FlowEditController::briefsFromTrial(const QString& strStation) const {
+    // 20261104 ZJH 置着标志、有那一次的显示包、问的就是那次试跑的工位、编辑器此刻也在这个工位
+    return m_bBriefsFromTrial && m_pTrialDisplay && !strStation.isEmpty() && strStation == m_strTrialStation && strStation == m_strStation;
 }
 
 // 20261031 ZJH 别处改过参数之后：面板、框选条、图像源页、工作区标定提示重读
@@ -3703,6 +3747,7 @@ void FlowEditController::loadStation(const QString& strStation) {
     m_vecLastBriefs.clear();      // 20260914 ZJH M1-T7c：列表的结果列同样作废
     m_pTrialDisplay.reset();      // 20261102 ZJH P3-4：上一个工位的试跑检查项作废（上下限总表不拿它代替）
     m_strTrialStation.clear();    // 20261102 ZJH 不再属于任何工位
+    m_bBriefsFromTrial = false;   // 20261104 ZJH P1 评审第 2 条：简报上面刚清空，不再是试跑的
     refreshFlowList();                      // 20261031 ZJH 流程清单按新草稿重排
     showPanelNode(strStation, QString());   // 20260930 ZJH 改走统一出口：框选条跟着清空
     // 20260909 ZJH U1-d Task 6：Task 4 在这里还有一句 m_pSetup->setTarget(strStation, QString())（换工位时把
@@ -3971,6 +4016,7 @@ void FlowEditController::refreshSourcePage() {
     // 20261031 ZJH 没有当前工位
     if (!pDef) {
         m_pSourcePage->setText(tr("没有打开工位"));     // 20261031 ZJH 说没有打开工位
+        m_pSourceTip->setTip(QString());              // 20261103 ZJH S1a：没有全文可看（ⓘ 空着不摆）
         if (m_pSourceCams) m_pSourceCams->setModel(SourceCameraPanel::Model(), m_solution, m_srcHooks);   // 20261026 ZJH P2-c3：相机区清空
         m_strSourceSig = sourcePageSignature();   // 20261026 ZJH 记下这一份
         return;           // 20261031 ZJH 不往下摆
@@ -4002,7 +4048,10 @@ void FlowEditController::refreshSourcePage() {
     // 20261103 ZJH U5：触发也在下面改了——设备页只剩超时、边沿、IO 与接真相机
     lst << (pDef->trigger == vision::TriggerMode::HwSync ? tr("硬触发同步在装配向导「相机同步」里改；超时、边沿与接真相机在顶栏「设备」里改；曝光、增益、加 / 移除相机在下面改（改了就生效）")
                                                          : tr("超时、边沿、IO 触发与接真相机在顶栏「设备」里改；触发、曝光、增益、加 / 移除相机在下面改（改了就生效）"));
-    m_pSourcePage->setText(lst.join(QLatin1Char('\n')));            // 20261031 ZJH 逐行拼成说明文字
+    // 20261103 ZJH S1a：右栏里只露一行摘要（工位与等帧超时：相机、触发在下面相机区一行行写着）；逐行全文放进 ⓘ 的悬停
+    // 20261104 ZJH P1 评审第 7 条：工位名是人起的（可能带「%1」）——多参 arg 一次替换，数字先转成字
+    m_pSourcePage->setText(tr("工位 %1 · 等帧超时 %2 毫秒").arg(pDef->strName, QString::number(pDef->nTriggerTimeoutMs)));
+    m_pSourceTip->setTip(lst.join(QLatin1Char('\n')));             // 20261031 ZJH 逐行拼成说明文字（20261103 ZJH S1a：进 ⓘ）
     if (!m_pSourceCams) return;   // 20261026 ZJH 没建相机区（不会）
     SourceCameraPanel::Model model;   // 20261026 ZJH 相机区这一份
     model.strStation = pDef->strName;                               // 20261026 ZJH 工位
@@ -4479,10 +4528,10 @@ bool FlowEditController::exposeTool(const QString& strNode, const QString& strRe
     vecNode.push_back(item);  // 20261015 ZJH 追加到这个节点的一组末尾
     const QString strText = bParam ? tr("开放参数「%1」").arg(item.strName) : tr("开放结果「%1」").arg(item.strName);   // 20261015 ZJH 撤销栈里的说法
     if (!pushExposeCommand(strNode, vecNode, strText, pWhy)) return false;  // 20261015 ZJH 核对被拒：原因已报
-    // 20261015 ZJH 顶栏告诉用户起的名字、类型与位号，并指明去哪改
-    m_pToolBar->setHint(bParam ? tr("已开放为配方参数「%1」（%2 第 %3 位）：改名、改位号在工具流程的「配方参数和结果」页")
+    // 20261015 ZJH 顶栏告诉用户起的名字、类型与位号，并指明去哪改（20261103 ZJH S1b：配方参数和结果页挪进步骤条「输出」那一页）
+    m_pToolBar->setHint(bParam ? tr("已开放为配方参数「%1」（%2 第 %3 位）：改名、改位号在步骤条「输出」那一页")
                                      .arg(item.strName, vision::exposeTypeName(item.eType), QString::number(item.nSlot))  // 20261015 ZJH 填名字、类型名、位号（一次多参数：名字带「%3」也不被替换）
-                               : tr("已开放为配方结果「%1」（%2 第 %3 位）：改名、改位号在工具流程的「配方参数和结果」页")  // 20261015 ZJH 结果那一支的说法
+                               : tr("已开放为配方结果「%1」（%2 第 %3 位）：改名、改位号在步骤条「输出」那一页")  // 20261015 ZJH 结果那一支的说法
                                      .arg(item.strName, vision::exposeTypeName(item.eType), QString::number(item.nSlot)),  // 20261015 ZJH 结果同样填三项
                         false);  // 20261015 ZJH 普通提示，不标红
     return true;  // 20261015 ZJH 开放成了
@@ -5352,6 +5401,9 @@ void FlowEditController::onLocalRunFinished(const quartz::ui::LocalRunResult& re
     // 运行画面的上下限总表在工位没有产线记录时用它代替；发一声让开着的总表刷新（宿主那边按 1 秒节流）
     m_pTrialDisplay = result.view.pDisplay;   // 20261102 ZJH 显示包（隐式共享，不拷检查项）
     m_strTrialStation = m_strStation;          // 20261102 ZJH 跑的是这个工位（世代对上了：派工后没换过工位）
+    // 20261104 ZJH P1 评审第 2 条：下面 refreshFlowList 把工具流程的简报换成这一轮的——排在它前面置真：
+    // 换简报会经 runStateChanged 当场重算步骤条，判定那一步要在那一刻就认这一轮的检查项（与定位、测量同源）
+    m_bBriefsFromTrial = true;
     emit trialFinished(m_strStation);          // 20261102 ZJH 宿主只排一次刷新，不当场重建
     m_vecLastOutputs = result.outputs;   // 20260927 ZJH ③ P3：「结果」页按节点列这一轮的通信记录
     refreshResultView();                 // 20260925 ZJH B2：「结果」页换上这次的值
@@ -5635,6 +5687,7 @@ void FlowEditController::onFlushed(const QString& strStation, const quartz::ui::
     // 20261011 ZJH Q2b 评审 C2：产线记录流（100 ms 一条）只更新结论——清单结果列、工具流程的角标与斜纹、工作区的状态栏；
     // 不重排工具流程、不重建工作区（重建会关掉正在敲的行内输入框，把半截数值提交进在跑的产线）
     m_vecLastBriefs = vecNodes;
+    m_bBriefsFromTrial = false;   // 20261104 ZJH P1 评审第 2 条：产线记录把简报换掉了——判定那一步跟着认产线最近一条（同源）
     m_pFlowList->setRows(flowListRows(m_model.flow(), m_vecLastBriefs));  // 20261031 ZJH 流程清单按这一轮结论重排行
     m_pFlowList->setCurrentNode(m_pCanvas->selectedNode());               // 20261031 ZJH 清单当前行跟画布选中
     // 20261031 ZJH 工具流程区更新角标与斜纹
@@ -6747,17 +6800,10 @@ void FlowEditController::unpinPreview() {
     m_pPreview->view()->clear();                             // 20261021 ZJH 丢掉外来的那一帧（下一条记录照常上屏）
 }
 
-// 20261031 ZJH 把外部面板挂进工具流程的图像源页（排在说明与相机区下面），并改页标题
-void FlowEditController::addSourcePanel(QWidget* pPanel, const QString& strTitle) {
-    auto* pL = m_pSourceHost ? qobject_cast<QVBoxLayout*>(m_pSourceHost->layout()) : nullptr;  // 20261031 ZJH 图像源页的竖排布局，宿主没建或不是竖排时为空
-    if (!pPanel || !pL) return;                   // 20261031 ZJH 面板或布局缺：不挂
-    // 20261031 ZJH 面板还不在页里才挂，重复调用不重复加
-    if (pL->indexOf(pPanel) < 0) {
-        pL->setStretchFactor(m_pSourcePage, 0);   // 20261021 ZJH 说明只占它要的高
-        if (m_pSourceCams) pL->setStretchFactor(m_pSourceCams, 0);   // 20261026 ZJH P2-c3：相机区也只占它要的高
-        pL->addWidget(pPanel, 1);                  // 20261021 ZJH 面板吃剩下的高（换父到页）
-    }
-    m_pToolFlow->setPageTitle(m_pSourceHost, strTitle);              // 20261031 ZJH 页标题换成调用方给的
+// 20261103 ZJH S1a：草稿里这个工具的类型（宿主按它认「选中的是不是图像源」）；没有这个工具 = 空
+QString FlowEditController::nodeTypeOf(const QString& strNode) const {
+    const vision::FlowNode* pNode = strNode.isEmpty() ? nullptr : m_model.flow().node(strNode);   // 20261103 ZJH 按名字找草稿里的节点
+    return pNode ? pNode->strType : QString();   // 20261103 ZJH 有就交回类型名
 }
 
 

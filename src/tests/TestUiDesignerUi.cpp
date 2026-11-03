@@ -126,6 +126,8 @@
 #include "ThemedStyle.h"        // 20261028 ZJH P3-e 被测：跟主题走的行内样式
 #include "CheckItemTable.h"     // 20261028 ZJH P3-e 被测：检查项表的胶囊与色条
 #include "ToolWorkspace.h"      // 20261028 ZJH P3-g / i 被测：工具面板的空状态与标题条（场景 p3gi）
+#include "SetupSideColumn.h"    // 20261103 ZJH S1a：说明栏搬进整页右栏（场景 p3gi）
+#include <QScrollArea>          // 20261103 ZJH S1a：说明栏里的快速信息页（滚动区）
 #include "ToolBox.h"            // 20261028 ZJH P3-i 被测：工具库标题条（场景 p3gi）
 #include "SpcChart.h"           // 20261028 ZJH P3-z 被测：SPC 限线标签挪到右端（场景 p3z）
 #include "NodeSetupBar.h"       // 20261028 ZJH P3-z 被测：节点设置条按钮图标（场景 p3z）
@@ -167,6 +169,9 @@
 #include "AddStationDialog.h"   // 20261024 ZJH P2-a3 被测：「加工位」小框（场景 stlist）
 #include "RenameStationDialog.h"   // 20261024 ZJH P2-a5 被测：「改工位名」小框（场景 strename）
 #include "SetupStationList.h"   // 20261024 ZJH P2-a3 被测：调机态左栏工位列表（场景 stlist）
+#include "StepBar.h"            // 20261103 ZJH S1b：步骤条（场景 limitsheet 经「判定」进上下限总表）
+#include "StepPages.h"          // 20261103 ZJH S1b：判定步骤页（场景 limitsheet 核中间那一格摆的是它）
+#include <QAction>              // 20261103 ZJH S1b：工位列表「加工位 ▾」菜单里的项
 #include "StationEdit.h"        // 20261024 ZJH P2-a3：组合根那一跳（场景 stlist 接真函数）
 #include "NewRecipeDialog.h"    // 20261024 ZJH P2-a4 被测：「新建配方」小框（场景 a4）
 #include <QListWidget>          // 20261024 ZJH P2-a3：工位列表的行
@@ -6120,8 +6125,19 @@ int scenarioEmptyRegionP3gi(const QString& strRoot) {
     ToolWorkspace* pWsSetup = pRig->pEditor->toolWorkspace();
     expect(pWsSetup && pWsSetup->regionHeader()->isVisible() && pWsSetup->regionHeader()->title() == QStringLiteral("工具面板"),
            "the tool panel has a 工具面板 header", pWsSetup ? pWsSetup->regionHeader()->title() : QString());
-    expect(pWsSetup && pWsSetup->emptyState()->isVisible() && pWsSetup->emptyState()->title() == QStringLiteral("还没选工具"),
-           "setup mode with an empty flow: the tool panel shows 还没选工具");
+    // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §4 P1「右栏」，原型 rightTab 缺省 last）：说明栏整个搬进整页右栏，进调机态先停在「最近一次」
+    //（空流程只有工位判定那一行「还没跑」）；「还没选工具」照旧住在快速信息页——翻到那一页就露
+    SetupSideColumn* pSideCol = pWin->setupSideColumn();   // 20261103 ZJH 整页右栏
+    QTabWidget* pSideTabs = pWsSetup ? pWsSetup->sideTabs() : nullptr;   // 20261103 ZJH 说明栏
+    expect(pSideCol && pSideTabs && pSideCol->isVisible() && pSideCol->lowerBlock()->isAncestorOf(pSideTabs) && pSideTabs->currentWidget() == pSideCol->recentList()
+               && pSideCol->recentList()->rowCount() == 1 && pSideCol->recentList()->row(0).strResult == QStringLiteral("还没跑"),
+           "setup mode with an empty flow: the side column opens on recent runs (only the station row, not run yet)");
+    const int nInfoTab = pSideTabs ? pSideTabs->indexOf(pSideTabs->findChild<QScrollArea*>()) : -1;   // 20261103 ZJH 快速信息页（说明栏里唯一的滚动区页）
+    if (pSideTabs && nInfoTab >= 0) pSideTabs->setCurrentIndex(nInfoTab);   // 20261103 ZJH 人翻到快速信息
+    pump(20);
+    expect(pWsSetup && pSideTabs && pSideTabs->tabText(nInfoTab) == QStringLiteral("快速信息") && pWsSetup->emptyState()->isVisible()
+               && pWsSetup->emptyState()->title() == QStringLiteral("还没选工具"),
+           "setup mode with an empty flow: the 快速信息 page shows 还没选工具", pSideTabs ? pSideTabs->tabText(nInfoTab) : QString());
     // 20261028 ZJH P3-gi 变异补强（g11 存活）：工具面板「试跑一帧」的请求真接到编辑器的试跑（同工具条按钮那个槽）——
     // 流程是空的，编辑器的试跑闸门在工具条提示区写「画布上没有节点，无可试跑」；没接上提示区不会是这句
     EditorToolBar* pEdBar = pRig->pEditor->findChild<EditorToolBar*>();     // 20261028 ZJH 编辑器自己的工具条
@@ -6151,6 +6167,7 @@ int scenarioStationList(const QString& strRoot) {
     QListWidget* pRows = pList->listWidget();
     expect(pRows->count() == 2 && pList->titleLabel()->text().contains(QStringLiteral("2 个")), "two stations listed", pList->titleLabel()->text());
     expect(pList->addButton()->isHidden() && pList->removeButton()->isHidden(), "no hooks: no add / remove buttons");
+    expect(!pList->addStationAction()->isVisible(), "no hooks: the add menu has no add-inspection item");   // 20261103 ZJH S1b：「加工位 ▾」菜单里那一项也不露
     // 20261024 ZJH 点行切工位（模拟用户点击：选中 + itemClicked）
     auto clickRow = [pRows](const QString& strName) {
         for (int i = 0; i < pRows->count(); ++i) {
@@ -6191,6 +6208,8 @@ int scenarioStationList(const QString& strRoot) {
     pWin->setStationEditHooks(stHooks);
     pump(50);
     expect(pList->addButton()->isVisible() && pList->removeButton()->isVisible(), "hooks wired: add / remove shown");
+    // 20261103 ZJH S1b：「加工位 ▾」菜单里「加检测工位…」露着（这个台架没接向导页：「新建装配工位」不露）
+    expect(pList->addStationAction()->isVisible() && !pList->newAssemblyAction()->isVisible(), "hooks wired: the add menu offers add inspection only");
     // 20261024 ZJH ① 加检测工位：缺省名避开已有的，改名「S3」，加成 → 进方案、列表 3 行、选到 S3
     auto pstrDefault = std::make_shared<QString>();   // 20261024 ZJH 框里的缺省名
     auto pstrCountNote = std::make_shared<QString>();   // 20261103 ZJH 台数 3 时列出全部相机那一行（藏着记「<hidden>」）
@@ -6207,7 +6226,7 @@ int scenarioStationList(const QString& strRoot) {
         pDlg->createButton()->click();
         return true;
     }, "add inspection: the dialog showed up");
-    pList->addButton()->click();
+    pList->addStationAction()->trigger();   // 20261103 ZJH S1b：「加工位 ▾」菜单里点「加检测工位…」（原来点「加工位」直接开框，同一条路：发 addClicked）
     pump(300);
     expect(*pstrDefault == QStringLiteral("工位1"), "the default name dodges existing stations", *pstrDefault);
     expect(pSol->station(QStringLiteral("S3")) != nullptr, "S3 is in the solution");
@@ -6234,7 +6253,7 @@ int scenarioStationList(const QString& strRoot) {
         pDlg->createButton()->click();
         return true;
     }, "add alignment: the dialog showed up");
-    pList->addButton()->click();
+    pList->addStationAction()->trigger();   // 20261103 ZJH S1b：「加工位 ▾」菜单里点「加检测工位…」（原来点「加工位」直接开框，同一条路：发 addClicked）
     pump(400);
     const qv::StationDef* pAsm = pSol->station(QStringLiteral("对位1"));
     expect(pAsm && qv::isAssemblyStation(*pAsm), "the alignment station is in the solution");
@@ -6264,7 +6283,7 @@ int scenarioStationList(const QString& strRoot) {
         pDlg->cancelButton()->click();
         return true;
     }, "gate refusal: the dialog showed up");
-    pList->addButton()->click();
+    pList->addStationAction()->trigger();   // 20261103 ZJH S1b：「加工位 ▾」菜单里点「加检测工位…」（原来点「加工位」直接开框，同一条路：发 addClicked）
     pump(200);
     expect(pstrGateErr->contains(QStringLiteral("PLC")), "PLC in control: red text in the dialog", *pstrGateErr);
     expect(static_cast<int>(pSol->stations.size()) == nBefore && pSol->station(QStringLiteral("S4")) == nullptr, "PLC in control: nothing added");
@@ -6309,7 +6328,7 @@ int scenarioStationList(const QString& strRoot) {
     expect(pSol->station(QStringLiteral("对位1")) == nullptr && !bOwnedLeft && pRows->count() == 2, "the alignment station goes with its position stations");
     // 20261024 ZJH ⑧ 操作员：没有「改流程」、没注入提权 → 不开框
     PermGuard::instance().logout();
-    pList->addButton()->click();
+    pList->addStationAction()->trigger();   // 20261103 ZJH S1b：「加工位 ▾」菜单里点「加检测工位…」（原来点「加工位」直接开框，同一条路：发 addClicked）
     pump(150);
     expect(QApplication::activeModalWidget() == nullptr && pRows->count() == 2, "an operator is stopped by the permission gate");
     PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
@@ -6327,7 +6346,7 @@ int scenarioStationList(const QString& strRoot) {
         pDlg->cancelButton()->click();
         return true;
     }, "logout while open: the dialog showed up");
-    pList->addButton()->click();
+    pList->addStationAction()->trigger();   // 20261103 ZJH S1b：「加工位 ▾」菜单里点「加检测工位…」（原来点「加工位」直接开框，同一条路：发 addClicked）
     pump(200);
     expect(pstrLost->contains(QStringLiteral("权限")) && pSol->station(QStringLiteral("S9")) == nullptr, "logged out while open: red text, nothing added", *pstrLost);
     PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
@@ -6803,7 +6822,7 @@ int scenarioUndoStations(const QString& strRoot) {
         pDlg->createButton()->click();
         return true;
     }, "add: the dialog showed up");
-    pList->addButton()->click();
+    pList->addStationAction()->trigger();   // 20261103 ZJH S1b：「加工位 ▾」菜单里点「加检测工位…」（原来点「加工位」直接开框，同一条路：发 addClicked）
     pump(400);
     const QByteArray baAdd1 = snap();
     expect(pSol->station(QStringLiteral("S3")) != nullptr, "S3 added");
@@ -6882,7 +6901,7 @@ int scenarioUndoStations(const QString& strRoot) {
         pDlg->createButton()->click();
         return true;
     }, "add S4: the dialog showed up");
-    pList->addButton()->click();
+    pList->addStationAction()->trigger();   // 20261103 ZJH S1b：「加工位 ▾」菜单里点「加检测工位…」（原来点「加工位」直接开框，同一条路：发 addClicked）
     pump(400);
     expect(pFooter->hintActionButton()->isVisible(), "footer button after adding S4");
     for (qv::StationDef& st : pSol->stations) {
@@ -7732,14 +7751,15 @@ int scenarioLimitSheet(const QString& strRoot) {
         while (!fn() && t.elapsed() < nMs) pump(50);       // 20261102 ZJH 推事件循环
         return fn();                                       // 20261102 ZJH 最后再问一次
     };
-    auto* pView = qobject_cast<ToolFlowView*>(pEd->toolFlowWidget());   // 20261102 ZJH 工具流程区（页签：工具流程 / 图像源 · 图集 / 配方参数和结果 / 上下限）
+    auto* pView = qobject_cast<ToolFlowView*>(pEd->toolFlowWidget());   // 20261102 ZJH 工具流程区（页签：工具流程 / 配方参数和结果 / 上下限；20261103 ZJH S1a：「图像源 · 图集」页签去掉了）
     auto* pSheet = pWin->findChild<LimitSheetPanel*>();                  // 20261102 ZJH 上下限总表
     auto* pTable = pSheet ? pSheet->findChild<QTableWidget*>() : nullptr;   // 20261102 ZJH 总表里的表格
     ToolWorkspace* pWs = pEd->toolWorkspace();                           // 20261102 ZJH 工具面板
     auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());     // 20261102 ZJH 编辑器顶栏（提示、试跑一帧）
-    QTabBar* pTabs = pView ? pView->findChild<QTabBar*>() : nullptr;     // 20261102 ZJH 工具流程区的页签条
-    expect(pView && pSheet && pTable && pWs && pBar && pTabs, "tool flow pages, limit sheet, workspace and editor bar found");   // 20261102 ZJH 部件都在
-    if (!pView || !pSheet || !pTable || !pWs || !pBar || !pTabs) return g_nFails;   // 20261102 ZJH 缺一样做不下去
+    // 20261102 ZJH 工具流程区的页签条（20261103 ZJH S1b：「上下限」页签撤了——上下限总表在步骤条「判定」那一页，中间那一格换成它；回工作区 = 在工具流程上点一个工具）
+    StepBar* pSteps = pWin->stepBar();                                   // 20261103 ZJH S1b：步骤条
+    expect(pView && pSheet && pTable && pWs && pBar && pSteps, "tool flow, limit sheet, workspace, editor bar and step bar found");   // 20261102 ZJH 部件都在
+    if (!pView || !pSheet || !pTable || !pWs || !pBar || !pSteps) return g_nFails;   // 20261102 ZJH 缺一样做不下去
     // 20261102 ZJH 编辑器与左栏都在 S1
     expect(pEd->currentStation() == QStringLiteral("S1") && pWin->currentStation() == QStringLiteral("S1"), "editor and window on S1",
            pEd->currentStation() + QStringLiteral(" / ") + pWin->currentStation());
@@ -7750,11 +7770,13 @@ int scenarioLimitSheet(const QString& strRoot) {
     expect(lstMenu.contains(QStringLiteral("设上下限…")), "the result tab menu offers set limits", lstMenu.join(QLatin1Char('|')));   // 20261102 ZJH 菜单里有这一项
     expect(pWs->requestLimits(QStringLiteral("value")), "set limits clicked");   // 20261102 ZJH 点它
     pump(200);   // 20261102 ZJH 走到运行画面
-    expect(!pSheet->isVisible(), "no row yet: the tool flow page stays");   // 20261102 ZJH 没有这一项：不切页
+    expect(!pSheet->isVisible() && pWin->shownStepPage() == nullptr && pWs->isVisible(), "no row yet: the workspace stays");   // 20261102 ZJH 没有这一项：不切页（20261103 ZJH S1b：中间仍是工作区）
     // 20261102 ZJH 顶栏说原因与下一步
     expect(pBar->hintText().contains(QStringLiteral("试跑一帧")), "the top bar says why there is nothing to set and what to do", pBar->hintText());
     // 20261102 ZJH ② 切到上下限页：空状态说先试跑一帧或开线
-    expect(pView->showPage(pSheet) && pSheet->isVisible(), "limit page shown");   // 20261102 ZJH 切过去
+    expect(pSteps->clickStep(InspectStep::Judge), "click the judge step");   // 20261102 ZJH 切过去（20261103 ZJH S1b：点步骤条「判定」）
+    pump(100);                                                               // 20261103 ZJH 摆好
+    expect(pSheet->isVisible() && pWin->shownStepPage() == pWin->judgeStepPage() && !pWs->isVisible(), "limit page shown in the middle cell");   // 20261103 ZJH 中间那一格换成判定页
     pump(100);                                                                    // 20261102 ZJH 摆好
     auto* pEmpty = pSheet->findChild<EmptyState*>();   // 20261102 ZJH 总表的空状态
     // 20261102 ZJH 空状态的下一步说「试跑一帧 / 开线」
@@ -7771,13 +7793,13 @@ int scenarioLimitSheet(const QString& strRoot) {
     }
     expect(nRow >= 0, "the caliper width row comes from the trial run", pSheet->rowText(0));   // 20261102 ZJH 那一项是试跑给的
     // 20261102 ZJH ④ 回工具流程页，点「设上下限…」：切过来、选中这一行、进下限格编辑
-    pTabs->setCurrentIndex(0);   // 20261102 ZJH 回「工具流程」页
+    expect(pView->clickNode(kCal), "click the caliper on the tool flow");   // 20261102 ZJH 回「工具流程」页（20261103 ZJH S1b：在工具流程上点卡尺 = 中间换回工作区）
     pump(150);                   // 20261102 ZJH 切好
-    expect(!pSheet->isVisible(), "back on the tool flow page");                    // 20261102 ZJH 总表藏了
+    expect(!pSheet->isVisible() && pWin->shownStepPage() == nullptr && pWs->isVisible(), "back on the workspace");   // 20261102 ZJH 总表藏了
     expect(pWs->requestLimits(QStringLiteral("value")), "set limits clicked again");   // 20261102 ZJH 再点「设上下限…」
     pump(250);   // 20261102 ZJH 切页、重建、选中、开输入框
     // 20261102 ZJH 切到总表、选中卡尺这一行、下限格开着输入框
-    expect(pSheet->isVisible() && pSheet->currentRow() == nRow && pSheet->currentColumn() == 1 && pSheet->editing(),
+    expect(pSheet->isVisible() && pWin->shownStepPage() == pWin->judgeStepPage() && pSheet->currentRow() == nRow && pSheet->currentColumn() == 1 && pSheet->editing(),
            "the limit page opens on the caliper row with the lower limit cell being edited",
            QStringLiteral("visible=%1 row=%2/%3 col=%4 editing=%5").arg(pSheet->isVisible()).arg(pSheet->currentRow()).arg(nRow).arg(pSheet->currentColumn()).arg(pSheet->editing()));
     // 20261102 ZJH 表头下那行小字
@@ -7844,6 +7866,125 @@ int scenarioLimitSheet(const QString& strRoot) {
     return g_nFails;   // 20261102 ZJH 失败数（0 = 全过）
 }
 
+// ============================================================================
+// 20261104 ZJH P1 评审第 2 条场景 judgesource（步骤条「判定」与别的步同源）：调机态里人试跑过，判定那一步与上下限总表就认试跑的检查项（它更新）；
+// 没试跑过才认产线最近一条。S1 = 图像源（单张图片）→ 卡尺——
+//   ① 进调机前（生产态）来一条产线记录：卡尺「宽度」没过；
+//   ② 进调机态：判定那一步标黄「1 项没过」（还没试跑：认产线那一条）；
+//   ③ 改限（卡尺上下限放宽到 1–1000，走工作区改值那一路）、再试跑一帧：卡尺量出约 40 px、全过——测量那一步做完、判定那一步也做完「N 项」（不再按旧产线记录报没过）；
+//   ④ 点「判定」：总表里有卡尺「宽度」那一行，项数与判定那一步写的一样（总表与步骤条同一个取数函数）
+// ============================================================================
+int scenarioJudgeSource(const QString& strRoot) {
+    const QString strImg = strRoot + QStringLiteral("/bar.png");   // 20261104 ZJH 图像源读的图（同 limitsheet：暗底一条竖亮条）
+    {
+        HalconCpp::HImage img;                              // 20261104 ZJH 底图 640 × 512（卡尺缺省量测框在图内）
+        img.GenImageConst("byte", 640, 512);                 // 20261104 ZJH 全 0
+        img = img.ScaleImage(0.0, 30.0);                     // 20261104 ZJH 暗底 30
+        HalconCpp::HRegion bar;                              // 20261104 ZJH 一条竖亮条（卡尺量它的宽度）
+        bar.GenRectangle1(0.0, 300.0, 511.0, 339.0);         // 20261104 ZJH 列 300–339
+        img = img.PaintRegion(bar, 220.0, "fill");           // 20261104 ZJH 涂亮
+        img.WriteImage("png", 0, strImg.toStdString().c_str());   // 20261104 ZJH 写进临时根
+    }
+    const QString kSrc = QStringLiteral("图像源"), kCal = QStringLiteral("卡尺");   // 20261104 ZJH 节点名
+    auto* pRig = new DesignUiRig();   // 20261104 ZJH 故意不释放（进程收尾一把杀）
+    // 20261104 ZJH 台架：S1 的流程在建窗口与编辑器之前写进方案
+    expect(pRig->setUp(true, strRoot, [&](qv::Solution& sol) {
+        qv::StationDef& st = sol.stations[0];   // 20261104 ZJH S1
+        qv::FlowNode src;                       // 20261104 ZJH 图像源：单张图片（试跑不要相机）
+        src.strName = kSrc;                                                  // 20261104 ZJH 节点名
+        src.strType = QStringLiteral("ImageSource");                         // 20261104 ZJH 类型
+        src.params.set(QStringLiteral("source"), QStringLiteral("file"));    // 20261104 ZJH 来源：单张图片
+        src.params.set(QStringLiteral("imageFile"), strImg);                 // 20261104 ZJH 读这张图
+        qv::FlowNode cal;                       // 20261104 ZJH 卡尺：结果是 px、有上下限
+        cal.strName = kCal;                                                  // 20261104 ZJH 节点名
+        cal.strType = QStringLiteral("Caliper");                             // 20261104 ZJH 类型
+        st.flow.nodes << src << cal;                                         // 20261104 ZJH 两个节点
+        st.flow.edges << qv::FlowEdge{kSrc, kCal};   // 20261104 ZJH 图像源 → 卡尺
+    }), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();             // 20261104 ZJH 运行画面
+    FlowEditController* pEd = pRig->pEditor.get();  // 20261104 ZJH 编辑器
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261104 ZJH 工程师：能进调机态、能改参数
+    AppSettings::setAutoRunOnChange(false);                                   // 20261104 ZJH 改参不自动重跑：试跑只由场景发起
+    // 20261104 ZJH 等条件成立（最多 nMs 毫秒）
+    const auto fnUntil = [](const std::function<bool()>& fn, int nMs) {
+        QElapsedTimer t;                                   // 20261104 ZJH 计时
+        t.start();                                         // 20261104 ZJH 开始计
+        while (!fn() && t.elapsed() < nMs) pump(50);       // 20261104 ZJH 推事件循环
+        return fn();                                       // 20261104 ZJH 最后再问一次
+    };
+    // 20261104 ZJH ① 生产态：S1 来一条产线记录——卡尺「宽度」10 px、没过（与节流器推来同一条路）
+    {
+        auto pPack = std::make_shared<qv::DisplayPack>();   // 20261104 ZJH 显示包
+        quartz::abi::CheckItem ci;                           // 20261104 ZJH 卡尺「宽度」
+        ci.strNode = kCal;                                   // 20261104 ZJH 节点
+        ci.strName = QStringLiteral("宽度");                 // 20261104 ZJH 项名（同卡尺算子）
+        ci.strSource = kCal + QStringLiteral(".value");      // 20261104 ZJH 来源「节点.字段」
+        ci.dValue = 10.0;                                    // 20261104 ZJH 实测
+        ci.strUnit = QStringLiteral("px");                   // 20261104 ZJH 单位
+        ci.bOk = false;                                      // 20261104 ZJH 没过
+        pPack->items << ci;                                  // 20261104 ZJH 收进显示包
+        pPack->bOk = false;                                  // 20261104 ZJH 工位不合格
+        RecordView rv;                       // 20261104 ZJH 一条记录（不带帧：只更新判定与缓存）
+        rv.strStation = QStringLiteral("S1");                // 20261104 ZJH 工位
+        rv.nRunSeq = 1;                                      // 20261104 ZJH 运行序号
+        rv.bOk = false;                                      // 20261104 ZJH 判定不合格
+        rv.bEngineOk = true;                                 // 20261104 ZJH 引擎跑通
+        rv.bHasFrame = true;                                 // 20261104 ZJH 这一轮有帧（只是没带像素）
+        rv.pDisplay = pPack;                                 // 20261104 ZJH 显示包
+        StationCounters c;                   // 20261104 ZJH 计数
+        c.nRuns = 1;                                         // 20261104 ZJH 一轮
+        c.nNotOk = 1;                                        // 20261104 ZJH 一件不合格
+        pWin->onFlushed(QStringLiteral("S1"), rv, c);        // 20261104 ZJH 与节流器推来同一条路
+    }
+    pump(100);
+    // 20261104 ZJH ② 进调机态：判定那一步认产线那一条（还没试跑）——标黄「1 项没过」
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261104 ZJH 调机态
+    pump(400);                                            // 20261104 ZJH 摆好
+    StepBar* pSteps = pWin->stepBar();                                   // 20261104 ZJH 步骤条
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());     // 20261104 ZJH 编辑器顶栏（试跑一帧）
+    auto* pSheet = pWin->findChild<LimitSheetPanel*>();                  // 20261104 ZJH 上下限总表
+    expect(pSteps && pBar && pSheet, "step bar, editor bar and limit sheet found");
+    if (!pSteps || !pBar || !pSheet) return g_nFails;   // 20261104 ZJH 缺一样做不下去
+    const auto fnStep = [pSteps](InspectStep e) { return pSteps->steps().value(static_cast<int>(e)); };   // 20261104 ZJH 取一步（拷贝）
+    expect(fnStep(InspectStep::Judge).state == InspectStepState::Warn && fnStep(InspectStep::Judge).strWhy == QStringLiteral("1 项没过"),
+           "before any trial the judge step follows the production record (1 item failed)", fnStep(InspectStep::Judge).strWhy);
+    // 20261104 ZJH ③ 改限：卡尺上下限放宽到 1–1000（工作区改值那一路：校验、写方案、可撤销）
+    QString strWhy;   // 20261104 ZJH 写不进的原因
+    expect(pEd->setParamValue(kCal, QStringLiteral("min"), 1.0, &strWhy) && pEd->setParamValue(kCal, QStringLiteral("max"), 1000.0, &strWhy),
+           "the caliper limits are widened to 1-1000", strWhy);
+    pump(200);
+    expect(fnStep(InspectStep::Judge).state == InspectStepState::Warn, "a limit change alone does not make the old record pass (it was judged then)",
+           fnStep(InspectStep::Judge).strWhy);
+    // 20261104 ZJH 再试跑一帧（顶栏「试跑一帧」）：等相机那一步做完 = 试跑回来了（图像源取到图）
+    emit pBar->trialRunClicked();
+    expect(fnUntil([&] { return fnStep(InspectStep::Camera).state == InspectStepState::Done && pBar->trialRunEnabled(); }, 20000),
+           "the trial run comes back (camera step done)", pBar->hintText());
+    pump(300);   // 20261104 ZJH 试跑完的刷新（总表 1 秒节流之内不用等：步骤条当场重算）
+    for (const quartz::abi::CheckItem& ci : pEd->trialCheckItems(QStringLiteral("S1"))) {   // 20261104 ZJH 记一笔试跑出的检查项（不过时好查）
+        std::printf("info trial item %s %s = %g ok=%d\n", qPrintable(ci.strNode), qPrintable(ci.strName), ci.dValue, ci.bOk ? 1 : 0);
+    }
+    expect(fnStep(InspectStep::Measure).state == InspectStepState::Done && fnStep(InspectStep::Measure).strWhy == kCal,
+           "the measure step is done with the caliper (from the trial)", fnStep(InspectStep::Measure).strWhy);
+    const InspectStepInfo sJudge = fnStep(InspectStep::Judge);   // 20261104 ZJH 判定那一步（拷贝）
+    expect(sJudge.state == InspectStepState::Done && sJudge.strWhy.endsWith(QStringLiteral(" 项")),
+           "after the trial passes the judge step is done too (the trial is newer than the production record)", sJudge.strWhy);
+    // 20261104 ZJH ④ 点「判定」：总表里有卡尺「宽度」那一行，项数与判定那一步写的一样
+    expect(pSteps->clickStep(InspectStep::Judge), "click the judge step");
+    pump(200);
+    auto* pTable = pSheet->findChild<QTableWidget*>();   // 20261104 ZJH 总表里的表格
+    expect(pSheet->isVisible() && pWin->shownStepPage() == pWin->judgeStepPage() && pTable && pSheet->hasRowsFor(kCal), "the judge page shows the caliper rows");
+    int nWidthRow = -1;   // 20261104 ZJH 卡尺「宽度」那一行
+    for (int i = 0; pTable && i < pTable->rowCount(); ++i) {   // 20261104 ZJH 逐行找
+        if (pSheet->rowText(i).contains(kCal) && pSheet->rowText(i).contains(QStringLiteral("宽度"))) nWidthRow = i;   // 20261104 ZJH 找到
+    }
+    expect(nWidthRow >= 0, "the caliper width row is in the sheet", pTable && pTable->rowCount() > 0 ? pSheet->rowText(0) : QString());
+    expect(pTable && sJudge.strWhy == QStringLiteral("%1 项").arg(pTable->rowCount()), "the sheet has as many rows as the judge step says (same source)",
+           sJudge.strWhy + QStringLiteral(" / rows ") + (pTable ? QString::number(pTable->rowCount()) : QString()));
+    AppMode::instance().setMode(AppMode::Mode::Run);   // 20261104 ZJH 回生产态收尾
+    pump(100);                                         // 20261104 ZJH 摆好
+    return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
+}
+
 // 20261019 ZJH 子进程入口（TestMain 见到 --uidesign-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
 int runUiDesignUiChild(int argc, char** argv) {
 #ifdef _WIN32
@@ -7901,6 +8042,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("undostations")) nRc = scenarioUndoStations(strRoot);   // 20261025 ZJH P2-b2a 加 / 删 / 改名工位进栈
     else if (strScenario == QStringLiteral("undorecipes")) nRc = scenarioUndoRecipes(strRoot);     // 20261025 ZJH P2-b2b 配方进栈
     else if (strScenario == QStringLiteral("limitsheet")) nRc = scenarioLimitSheet(strRoot);       // 20261102 ZJH P3-3 / P3-4 上下限入口、认试跑、开着就刷新
+    else if (strScenario == QStringLiteral("judgesource")) nRc = scenarioJudgeSource(strRoot);     // 20261104 ZJH P1 评审第 2 条：判定那一步与别的步同源（试跑更新就认试跑）
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -8127,4 +8269,13 @@ TEST_CASE("P3-3/P3-4 limit sheet: the result tab menu has set limits that opens 
     const int nRc = runDesignUiChildProcess(QStringLiteral("limitsheet"), &strOut);   // 20261102 ZJH 跑场景
     INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261102 ZJH 场景全过
+}
+
+// 20261104 ZJH P1 评审第 2 条：进调机前有一条没过的产线记录，调机态改限后试跑一帧全过——步骤条「判定」做完、总表按试跑建（与测量那一步同源）
+TEST_CASE("S1b judge source: with a failing production record from before setup, widening the limits and passing one trial frame makes the judge step done like the measure step, and the limit sheet is built from the trial") {
+    QString strOut;   // 20261104 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("judgesource"), &strOut);   // 20261104 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261104 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS judgesource")));   // 20261104 ZJH 结论行
 }

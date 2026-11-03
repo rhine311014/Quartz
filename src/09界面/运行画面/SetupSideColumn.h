@@ -1,0 +1,98 @@
+#pragma once
+// ============================================================================
+// 20261103 ZJH S1a 调机态整页右栏（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §3 目标布局、§4 P1「右栏（新）」；
+// 效果原型 docs/prototypes/调机界面重排/quartz-field-layout.html 的 rightCol）。检测工位调机态摆在网格 (1,10,7,2)，上下两块：
+//   上块「参数 · <工具名>」：28 px 区块标题条 + 滚动区。P1 只装图像源页（一行说明 + ⓘ、相机区，FlowEditController 交出来的）；
+//                           选中别的工具时整块藏起、下块占满（P2 才把工具参数搬进来）
+//   下块：页签——运行画面把工具工作区的说明栏（ToolWorkspace::sideTabs：快速信息 / 全部结果 / 样本 / 检查器）整个交过来摆在这里；
+//         第一页「最近一次」是本文件的 RecentRunList（全站每个工具一行 + 最后一行工位判定，点一行选中那个工具）
+// 只摆、只报「点了」：上块露不露、选中哪个工具、说明栏交不交过来，都由运行画面按编辑器的选中与工位类型定
+// ============================================================================
+#include "DisplayPack.h"    // vision::NodeBrief
+#include "Flow.h"
+#include "FlowListRows.h"   // ResultTone（成没成的颜色档，与流程清单 / 流程框同一套）
+
+#include <QString>
+#include <QVector>
+#include <QWidget>
+
+class QScrollArea;   // 20261103 ZJH 前向声明：上块的滚动区
+class QTableWidget;  // 20261103 ZJH 前向声明：「最近一次」的表
+class QVBoxLayout;   // 20261103 ZJH 前向声明：上块内容与下块的竖排布局
+
+namespace quartz::ui {
+
+class RegionHeader;   // 20261103 ZJH 区块标题条（ThemedWidgets.h）
+
+// 20261103 ZJH 「最近一次」的一行（纯数据，不含部件：TestFlowListRows.cpp 离屏钉住）
+struct RecentRunRow {
+    QString    strNode;               // 20261103 ZJH 工具名（工位判定那一行 = 空：点它不选工具）
+    QString    strName;               // 20261103 ZJH 第一列显示的字（工具名；工位判定那一行写「工位判定」）
+    QString    strResult;             // 20261103 ZJH 一行结果：OK / NG（#3）/ 未找到 · 没找到边 / 放行 · 读到 X / 沿用上次 / —
+    QString    strTime;               // 20261103 ZJH 耗时：「1.2 ms」/「6 个 · 72.0 ms」/ 没结果、跳过「—」；工位判定那一行是合计
+    ResultTone tone = ResultTone::Dim;   // 20261103 ZJH 成没成：绿（合格）/ 红（要人管）/ 琥珀（超时）/ 次要色（没有新结论）
+    bool       bStation = false;      // 20261103 ZJH 是不是最后那一行工位判定
+};
+
+// 20261103 ZJH 全站每个工具一行（拓扑序，与流程清单同一份 flowListRows），最后加一行工位判定：
+//   有一个工具要人管（红 / 琥珀）= 「NG · N 个工具没过」；都没事 = 「OK」；还没跑过 / 这一轮一个都没跑到 = 「还没跑」；耗时写这一轮跑了的合计。
+// 结果、耗时、颜色档的字逐字沿用 flowRowResultText / flowRowTimeText / flowRowResultTone；要人管的那一行补上算子写的原因第一行（同流程框上那句）
+// bHaveRun 假 = 还没跑过：简报一概不看（各行「—」）
+QVector<RecentRunRow> recentRunRows(const vision::Flow& flow, const QVector<vision::NodeBrief>& vecBriefs, bool bHaveRun);
+
+// 20261103 ZJH 「最近一次」页：一张三列表（工具 / 结果 / 耗时），行首圆点是成没成的颜色（选中行不吃字色，用图标圆点）
+class RecentRunList : public QWidget {
+    Q_OBJECT
+public:
+    explicit RecentRunList(QWidget* pParent = nullptr);   // 20261103 ZJH 构造：建表、接点击
+
+    // 20261103 ZJH 换数据（流程或上次结果变了）：行的工具名与个数不变时只改字和圆点、不重建（产线记录流 100 ms 一条）
+    void setRun(const vision::Flow& flow, const QVector<vision::NodeBrief>& vecBriefs, bool bHaveRun);
+    void setCurrentNode(const QString& strNode);   // 20261103 ZJH 程序化选中这个工具那一行（不发 nodeActivated；没有这一行 = 不选）
+
+    // ---- 20261103 ZJH 用例（与用户点同一条路）----
+    int rowCount() const { return static_cast<int>(m_vecRows.size()); }   // 20261103 ZJH 行数（工具数 + 1 行工位判定）
+    RecentRunRow row(int nRow) const;                 // 20261103 ZJH 某一行的数据（越界 = 空行）
+    QString selectedNode() const;                     // 20261103 ZJH 此刻选中那一行的工具（没选 / 选的是工位判定 = 空）
+    bool clickRow(int nRow);                          // 20261103 ZJH 点一行：工具行发 nodeActivated、交回真；工位判定那一行 / 越界 = 假
+    QTableWidget* table() const { return m_pTable; }   // 20261103 ZJH 表本体（用例看露没露）
+
+signals:
+    void nodeActivated(const QString& strNode);   // 20261103 ZJH 用户点了一个工具那一行（宿主让编辑器选中它）
+
+private:
+    void rebuildRows();               // 20261103 ZJH 行的工具名 / 个数变了：整表重建
+    void fillRow(int nRow);           // 20261103 ZJH 把 m_vecRows[nRow] 写进表的那一行（字、圆点、悬停）
+
+    QTableWidget* m_pTable = nullptr;   // 20261103 ZJH 三列表
+    QVector<RecentRunRow> m_vecRows;    // 20261103 ZJH 此刻摆着的行（与表同序）
+    QString m_strCurrent;               // 20261103 ZJH 宿主给的当前选中工具（重建后照样选回）
+};
+
+// 20261103 ZJH 整页右栏：上块参数（P1 只有图像源页）、下块页签（宿主交来的说明栏，「最近一次」在最前）
+class SetupSideColumn : public QWidget {
+    Q_OBJECT
+public:
+    explicit SetupSideColumn(QWidget* pParent = nullptr);   // 20261103 ZJH 构造：上块标题条 + 滚动区（缺省藏）、下块空着等宿主交说明栏
+
+    void setSourcePage(QWidget* pPage);   // 20261103 ZJH 图像源页放进上块滚动区（换父，只此一次；再给同一个不动）
+    // 20261103 ZJH 上块露不露：选中图像源 = 露、标题「参数 · <工具名>」；别的工具 / 没选 = 藏（下块占满）
+    void showSourceParams(bool bShown, const QString& strTool);
+    void setLowerWidget(QWidget* pLower);   // 20261103 ZJH 下块：宿主交来的说明栏（换父进来、露出；已在这里的不重复加）
+
+    RecentRunList* recentList() const { return m_pRecent; }    // 20261103 ZJH 「最近一次」页（宿主挂到说明栏最前）
+    QWidget* paramBlock() const { return m_pParamBox; }        // 20261103 ZJH 上块（用例看露没露）
+    RegionHeader* paramHeader() const { return m_pParamHeader; }   // 20261103 ZJH 上块标题条（用例读字）
+    QWidget* lowerBlock() const { return m_pLowerHost; }       // 20261103 ZJH 下块（用例看说明栏在不在这里）
+
+private:
+    QWidget* m_pParamBox = nullptr;          // 20261103 ZJH 上块：标题条 + 滚动区
+    RegionHeader* m_pParamHeader = nullptr;  // 20261103 ZJH 「参数 · <工具名>」
+    QScrollArea* m_pParamScroll = nullptr;   // 20261103 ZJH 上块滚动区（相机区长短不撑窗口最小高度）
+    QVBoxLayout* m_pParamBodyL = nullptr;    // 20261103 ZJH 滚动区内容的竖排（图像源页插在最前，底下一根弹簧）
+    QWidget* m_pSourcePage = nullptr;        // 20261103 ZJH 放进来的图像源页（没给 = 空）
+    QWidget* m_pLowerHost = nullptr;         // 20261103 ZJH 下块：宿主交来的说明栏住在这里
+    RecentRunList* m_pRecent = nullptr;      // 20261103 ZJH 「最近一次」页（宿主挂走之前认本对象作父、藏着）
+};
+
+}  // namespace quartz::ui

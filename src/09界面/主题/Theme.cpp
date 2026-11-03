@@ -804,6 +804,28 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
      .arg(t.colorText.name()).arg(t.colorTextDim.name())                           // 20261028 ZJH %8 空状态标题与区块标题的正文色、%9 空状态说明次要字
      .arg(t.colorRaised.name()).arg(t.colorBorder.name());                         // 20261028 ZJH %10 区块标题条凸起底、%11 下边线边框色
 
+    // ---- 20261104 ZJH S2（设计 2026-11-03-quartz-field-layout-design §4 P1，原型 .chip）：工具库标题条下那一排常用签——胶囊、凸起底、细边，
+    // 悬停强调色描边与字、按下凹底；签前那句「常用」次要字色。字号由控件 setFont 给（样式表不写字号，见 UIP1-theme-font）
+    str += QStringLiteral(
+        "QPushButton[chip=\"true\"] {"
+        "  background-color: %1;"
+        "  border: 1px solid %2;"
+        "  border-radius: %3px;"
+        "  padding: 1px %4px;"
+        "}"
+        "QPushButton[chip=\"true\"]:hover {"
+        "  border-color: %5;"
+        "  color: %5;"
+        "}"
+        "QPushButton[chip=\"true\"]:pressed {"
+        "  background-color: %6;"
+        "}"
+        "QLabel#toolBoxQuickLabel {"
+        "  color: %7;"
+        "}"
+    ).arg(t.colorRaised.name()).arg(t.colorBorder.name()).arg(t.nRadiusLg).arg(t.nSpace2)   // 20261104 ZJH %1 凸起底、%2 细边、%3 大圆角（签高约 20：胶囊）、%4 左右内边距 8
+     .arg(t.colorAccent.name()).arg(t.colorSunken.name()).arg(t.colorTextDim.name());       // 20261104 ZJH %5 悬停强调色、%6 按下凹底、%7 「常用」次要字色
+
     // ---- QComboBox 下拉弹出列表：独立顶层窗口，不受 QWidget 基底规则限制，要单独给底色/文字/边框 ----
     str += QStringLiteral(
         "QComboBox QAbstractItemView {"

@@ -7,6 +7,7 @@
 // 重叠，缓存依旧各自生效（只是多存几条，互不影响），不会因为搬进头文件而失效或变成各 TU 一份互不可见
 // 20261028 ZJH P3-z 订正：ToolBox 的类别色点已换成类别行的彩底方块图标（Icons.h 的 themedTileIcon），不再用这里；
 // 流程清单（FlowListView）的类别色点改用这里（原来自己画 1× 位图，高分屏发糊，审核 V15）
+// 20261104 ZJH S2：流程清单的行改由代理画成小卡片（状态点自己画），已不用这里
 #include <QColor>
 #include <QHash>
 #include <QIcon>

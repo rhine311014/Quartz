@@ -91,6 +91,7 @@
 共用，两处不再各画一份；inline 函数被多个 `.cpp` ODR 合并后，函数内 `static QHash` 缓存全程序唯一一份。
 （20261028 ZJH P3-z 订正：`编辑器/ToolBox` 已不用圆点——类别行改挂「类别色方块 + 白色类别图标」（`主题/Icons.h` 的 `themedTileIcon`）；
 `dotIcon` 现在的用户是 `RailBar`、`编辑器/FlowListView`、`设备页/CommPage`、`节点设置/ModelPage`。）
+（20261104 ZJH S2 订正：`编辑器/FlowListView` 的行改由代理画成小卡片，状态点自己画，不再用 `dotIcon`。）
 
 ## 连线即数据（2026-09-18 P1，用户对照参考软件 XXVision）
 

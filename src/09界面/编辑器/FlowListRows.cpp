@@ -1,11 +1,86 @@
 // 20260914 ZJH M1-T7c：向导视图的行表（见 FlowListRows.h 头注）
 #include "FlowListRows.h"
 #include "CheckItem.h"   // 20260928 ZJH ⑤b P5a：instanceTagText（「#k / k 号穴」只在一处定义）
+#include "ToolCatalog.h"  // 20261104 ZJH S2：类别名（与工具库同一份目录）
 
 #include <QHash>
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
+#include <algorithm>          // 20261104 ZJH S2：std::min / std::stable_sort
 
 namespace quartz::ui {
+
+namespace {
+
+// 20261104 ZJH S2（设计 2026-11-03-quartz-field-layout-design §4 P1「左栏」，原型 flowList）：在已按拓扑序排好的行表上填类别与分支的样子。
+// 只看排在前面的父（拓扑序下父总在前面；成环退回存放顺序时排在后面的父说不清是谁先谁后，不说）：
+//   一个父、就是上一行     → 接着往下，缩进跟父一样；
+//   一个父、不是上一行     → 并列分支：父的缩进 + 1（封顶）、标「并列」，上方一行「和 X 并列，都接在 Y 后面」（X = 同父、排在前面、离它最近的那个；
+//                            没有这样的兄弟时只说「接在 Y 后面」——硬说和上一行并列就错了，上一行可能根本不接在 Y 后面）；
+//   两个以上的父（合流）   → 回到父里浅的那一级，上方一行「汇合：接在「A」、「B」后面」；
+//   没有父                 → 最外层，不说
+// 原型那一行前面的「↳」由清单画成子项图标（icons::kSubItem，同工具面板的子项箭头）：P3-b 起字面量里不许拿符号当图标
+void fillBranchShape(const vision::Flow& flow, QVector<FlowListRow>* pRows) {
+    QVector<FlowListRow>& rows = *pRows;   // 20261104 ZJH 行表（就地改）
+    QHash<QString, int> mapRowOf;          // 20261104 ZJH 节点名 → 行号（判「排在前面」、按清单顺序排父）
+    for (int i = 0; i < static_cast<int>(rows.size()); ++i) mapRowOf.insert(rows[i].strName, i);   // 20261104 ZJH 逐行记行号
+    // 20261104 ZJH P1 评审第 3 条：类型 → 类别名，这一趟里同一种类型只查一次目录（ToolCatalog::info 每次线性查表、按界面语言译一遍整条；结果不变）
+    QHash<QString, QString> mapCategoryOf;
+    for (int i = 0; i < static_cast<int>(rows.size()); ++i) {   // 20261104 ZJH 逐行算（前面的行此刻已经算好）
+        FlowListRow& row = rows[i];        // 20261104 ZJH 这一行
+        auto itCat = mapCategoryOf.constFind(row.strType);   // 20261104 ZJH 这一趟查过这种类型没有
+        if (itCat == mapCategoryOf.constEnd()) {             // 20261104 ZJH 没查过：查目录、记下
+            itCat = mapCategoryOf.insert(row.strType, ToolCatalog::categoryName(ToolCatalog::info(row.strType).category));
+        }
+        row.strCategory = itCat.value();   // 20261104 ZJH 类别名（目录里没有 = 「其它」）
+        // 20261104 ZJH 直接上游：自环、指向不存在的节点、重边都不算
+        for (const QString& strFrom : flow.predecessors(row.strName)) {
+            if (strFrom == row.strName || !mapRowOf.contains(strFrom) || row.lstParents.contains(strFrom)) continue;   // 20261104 ZJH 不算的跳过
+            row.lstParents << strFrom;     // 20261104 ZJH 收下这个父
+        }
+        // 20261104 ZJH 按清单顺序排（说「汇合：接在 A、B 后面」时与清单上下一致）
+        std::stable_sort(row.lstParents.begin(), row.lstParents.end(),
+                         [&mapRowOf](const QString& a, const QString& b) { return mapRowOf.value(a) < mapRowOf.value(b); });
+        QStringList lstEarlier;            // 20261104 ZJH 排在前面的父
+        for (const QString& strParent : row.lstParents) {   // 20261104 ZJH 逐个父
+            if (mapRowOf.value(strParent) < i) lstEarlier << strParent;   // 20261104 ZJH 排在前面才算
+        }
+        // 20261104 ZJH 合流：两个以上的父
+        if (lstEarlier.size() >= 2) {
+            row.bMerge = true;                                  // 20261104 ZJH 标合流
+            int nIndent = kFlowListMaxIndent;                   // 20261104 ZJH 父里最浅的缩进
+            QStringList lstQuoted;                              // 20261104 ZJH 带书名号的父名
+            for (const QString& strParent : lstEarlier) {      // 20261104 ZJH 逐个父
+                nIndent = std::min(nIndent, rows[mapRowOf.value(strParent)].nIndent);   // 20261104 ZJH 取浅的
+                lstQuoted << QCoreApplication::translate("quartz::ui::FlowListRows", "「%1」").arg(strParent);   // 20261104 ZJH 「A」
+            }
+            row.nIndent = nIndent;                              // 20261104 ZJH 回到外面那一级
+            row.strLink = QCoreApplication::translate("quartz::ui::FlowListRows", "汇合：接在%1后面")
+                              .arg(lstQuoted.join(QCoreApplication::translate("quartz::ui::FlowListRows", "、")));   // 20261104 ZJH 点名每个父
+        } else if (lstEarlier.size() == 1) {   // 20261104 ZJH 一个父
+            const QString strParent = lstEarlier.first();                       // 20261104 ZJH 这个父
+            const int nParentIndent = rows[mapRowOf.value(strParent)].nIndent;   // 20261104 ZJH 父的缩进
+            if (i > 0 && rows[i - 1].strName == strParent) {                    // 20261104 ZJH 父就是上一行：接着往下
+                row.nIndent = nParentIndent;                                     // 20261104 ZJH 跟父同一级
+            } else {                                                             // 20261104 ZJH 父不是上一行：并列分支
+                row.bBranch = true;                                              // 20261104 ZJH 标「并列」
+                row.nIndent = std::min(nParentIndent + 1, kFlowListMaxIndent);   // 20261104 ZJH 再缩一级（封顶）
+                for (int j = i - 1; j >= 0; --j) {                               // 20261104 ZJH 从近往远找同父的兄弟
+                    if (rows[j].lstParents.contains(strParent)) {                // 20261104 ZJH 它也接在这个父后面
+                        row.strSibling = rows[j].strName;                        // 20261104 ZJH 就是它
+                        break;                                                   // 20261104 ZJH 取最近的一个
+                    }
+                }
+                // 20261104 ZJH 有兄弟：原型那句；没有：只说接在谁后面
+                row.strLink = row.strSibling.isEmpty()
+                                  ? QCoreApplication::translate("quartz::ui::FlowListRows", "接在「%1」后面").arg(strParent)
+                                  : QCoreApplication::translate("quartz::ui::FlowListRows", "和「%1」并列，都接在「%2」后面").arg(row.strSibling, strParent);
+            }
+        }
+        // 20261104 ZJH 没有排在前面的父：最外层（缺省值），不说
+    }
+}
+
+}   // namespace
 
 // 20261031 ZJH 按拓扑序列出全部节点，有简报的节点填上结论与耗时
 QVector<FlowListRow> flowListRows(const vision::Flow& flow, const QVector<vision::NodeBrief>& vecBriefs) {
@@ -45,7 +120,16 @@ QVector<FlowListRow> flowListRows(const vision::Flow& flow, const QVector<vision
         }
         out.push_back(row);                        // 20261031 ZJH 没有简报的节点也照样列出，结果列显示「—」
     }
+    fillBranchShape(flow, &out);   // 20261104 ZJH S2：类别、上游、缩进、并列 / 合流与上方那一行
     return out;  // 20261031 ZJH 返回按拓扑序排好的行表
+}
+
+// 20261104 ZJH S2：一行结果——结果词；要人管（红档）且算子写了原因时补原因第一行（同「最近一次」：「未找到 · 没找到边」）
+QString flowRowLineText(const FlowListRow& row) {
+    QString strText = flowRowResultText(row);                                       // 20261104 ZJH 结果词（与结果列逐字一样）
+    const QString strWhy = row.strError.section(QLatin1Char('\n'), 0, 0).trimmed();   // 20261104 ZJH 算子写的原因第一行（同流程框上那句）
+    if (flowRowResultTone(row) == ResultTone::Ng && !strWhy.isEmpty()) strText += QStringLiteral(" · ") + strWhy;   // 20261104 ZJH 要人管的补上为什么
+    return strText;   // 20261104 ZJH 交回
 }
 
 // 20261031 ZJH 结果列的文字：条件结论、状态词或带实例序号的 NG
