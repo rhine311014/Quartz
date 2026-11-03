@@ -251,12 +251,11 @@ public:
     // 20261006 ZJH P1-4D：带时限地问「这台相机在不在预览」（isPreviewing 死等锁，引擎线程上不能用）。
     // 返回假 = nLockWaitMs 内没拿到锁（*pbPreviewing 不动）；返回真时 *pbPreviewing 是答案
     bool isPreviewingTimed(const QString& strCamera, int nLockWaitMs, bool* pbPreviewing);
-    // 20261005 ZJH 拆工位之前的钩子：stopAll() 与 build() 开头调（build 在「已在运行」早退之后、清容器之前）。组合根挂「对位引擎中止全部挂起请求、
-    // 放掉手里的 StationRunner*」——每次重装都会整批换掉工位对象，引擎拿着旧指针就是悬空。在调用 stopAll / build 的线程上调；
-    // 钩子里不得再调 stopAll / build（重入会被跳过并记错误）。钩子捕获的对象若先于本装配器析构（析构会调 stopAll），必须先挂空函数摘掉
-    void setBeforeTeardownHook(std::function<void()> fn) { m_fnBeforeTeardown = std::move(fn); }
-    // 20261010 ZJH Q1 装配：再挂几个拆工位钩子（按键区分，与上面对位引擎那个并存；同键覆盖、空函数 = 摘掉）。
-    // 调用时机与契约同上：先调上面那个，再按键序调这些
+    // 20261010 ZJH Q1 装配：拆工位之前的钩子（按键区分，同键覆盖、空函数 = 摘掉），按键序调。stopAll() 与 build() 开头调
+    //（build 在「已在运行」早退之后、清容器之前）。组合根挂「装配工位 / 位置端口中止全部挂起请求、放掉手里的 StationRunner*」——
+    // 每次重装都会整批换掉工位对象，拿着旧指针就是悬空。在调用 stopAll / build 的线程上调；钩子里不得再调 stopAll / build（重入会被跳过并记错误）。
+    // 钩子捕获的对象若先于本装配器析构（析构会调 stopAll），必须先挂空函数摘掉。
+    // 20261102 ZJH 第 3 刀 P3：原来另有一个给 BV 对位引擎的单独钩子（setBeforeTeardownHook），随 BV 删了
     void setExtraTeardownHook(const QString& strKey, std::function<void()> fn) {
         if (fn) m_mapExtraTeardown.insert(strKey, std::move(fn));  // 20261031 ZJH 有函数就按键挂上（同键覆盖）
         else m_mapExtraTeardown.remove(strKey);                    // 20261031 ZJH 空函数就摘掉
@@ -429,9 +428,8 @@ private:
     // 见 stopAll() 实现里的死锁审计注释——那段注释是本任务最容易踩的坑，务必先读
     std::unique_ptr<vision::CameraSupervisor>                    m_pSupervisor;
     vision::CameraSupervisor::StateFn                            m_fnCameraLink;   // 外部（Task 3 AlarmBridge）转发目标，见 setCameraLinkCallback()
-    // 20261005 ZJH BV 对位 P1-4A：拆工位前的钩子与它的重入闸（都只在控制线程读写，同 m_fnBeforeStart）
+    // 20261005 ZJH 拆工位前的钩子与它的重入闸（都只在控制线程读写，同 m_fnBeforeStart）
     void runBeforeTeardownHook();                    // 20261005 ZJH 调钩子：没挂就什么都不做；钩子里重入 stopAll / build 时跳过
-    std::function<void()>                                        m_fnBeforeTeardown;   // 20261031 ZJH 对位引擎的拆工位钩子
     QMap<QString, std::function<void()>>                         m_mapExtraTeardown;   // 20261010 ZJH Q1 装配：按键挂的拆工位钩子（只在控制线程读写）
     QMap<QString, ParamListenerFn>                               m_mapParamListeners;  // 20261011 ZJH Q2a-T3：按键挂的改参监听（只在控制线程读写）
     bool                                                         m_bInTeardownHook = false;  // 20261031 ZJH 正在调拆工位钩子（重入闸）

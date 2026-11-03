@@ -1,6 +1,7 @@
 // 20260913 ZJH M4-P2 Task9：假 PLC 夹具实现
-// 20261005 ZJH BV 复刻 P1-2（A 阶段 第 7 条）：加 .H 十六进制口径、CR LF、开链路、原文记录、写入钩子、延时 / 迟到重复 /
+// 20261005 ZJH BV 复刻 P1-2（A 阶段 第 7 条）：加原文记录、写入钩子、延时 / 迟到重复 /
 // 第 N 笔失败、回放模式与 UDP 形态（见头文件）。原有三种方言在不打开新开关时逐字节照旧
+// 20261102 ZJH 第 3 刀 P3：只给 BV 口径用的 .H 十六进制、CR LF 结束符、开链路随它删了
 #include "FakePlc.h"
 #include "协议/ModbusTcp.h"
 #include <QHash>
@@ -35,11 +36,6 @@ quint16 readBe16(const QByteArray& b, int nAt) {
 }
 quint16 readLe16(const QByteArray& b, int nAt) {
     return static_cast<quint16>(static_cast<quint8>(b[nAt]) | (static_cast<quint8>(b[nAt + 1]) << 8));
-}
-
-// 20261005 ZJH 一个字 → 4 位大写十六进制（KV .H 口径）。与生产代码各写一份是有意的：夹具与被测方共用一份实现的话两边一起错照样对上
-QByteArray hex4Upper(quint16 v) {
-    return QByteArray::number(v, 16).toUpper().rightJustified(4, '0');   // 20261005 ZJH 只含数字与 A-F，整串转大写安全
 }
 
 }   // namespace
@@ -105,10 +101,6 @@ public:
     }
 
     // ---- 配置（用例线程写、夹具线程读，统一走 m_cfgMutex）----
-    void setPcLinkTerminator(const QByteArray& term) {
-        QMutexLocker lk(&m_cfgMutex);
-        m_pcLinkTerm = term.isEmpty() ? QByteArrayLiteral("\r") : term;   // 空值按缺省 CR，免得应答没有结束符把客户端等死
-    }
     void failNth(int nRequest, FailKind kind) {
         QMutexLocker lk(&m_cfgMutex);
         m_failMap.insert(nRequest, kind);   // 同一笔重复设置以最后一次为准
@@ -157,7 +149,6 @@ public:
     // 20261005 ZJH BV 复刻扩展的原子开关
     std::atomic_int  nDelayMs{0};          // 应答延时
     std::atomic_int  nLateDupMs{0};        // 迟到重复帧的间隔
-    std::atomic_bool bLinkClosed{false};   // PcLink 链路未开
     std::atomic_int  nConnections{0};      // 20261005 ZJH 评审 R1/R2：建立过几次连接（TCP 接受数 / UDP 来源端口变化数）
 
 protected:
@@ -193,7 +184,7 @@ private:
             if (m_pSock) { m_pSock->abort(); m_pSock->deleteLater(); }
             m_pSock = server.nextPendingConnection();
             m_rx.clear();
-            nConnections.fetch_add(1);   // 20261005 ZJH 评审 R1/R2：计连接次数（用例核「超时不断链」）
+            nConnections.fetch_add(1);   // 20261102 ZJH 计连接次数（用例核「超时即断链、重连后走新连接」）
             QObject::connect(m_pSock, &QTcpSocket::readyRead, m_pSock, [this] { onData(); });
         });
         {
@@ -242,8 +233,6 @@ private:
             case Dialect::PcLink: {
                 const qsizetype nIdx = buf.indexOf('\r');   // 20260929 ZJH 行尾符的位置，-1 = 还没收到
                 if (nIdx < 0) return -1;
-                // 20261005 ZJH 客户端配 CR LF 结束符时把紧跟的 LF 一起算进这一笔（请求原文要逐字节记录）
-                if (nIdx + 1 < buf.size() && buf[nIdx + 1] == '\n') return static_cast<int>(nIdx + 2);
                 return static_cast<int>(nIdx + 1);   // 20260929 ZJH 接口按 int 报帧长；测试报文几十字节
             }
         }
@@ -253,10 +242,6 @@ private:
     void onData() {
         if (!m_pSock) return;
         m_rx += m_pSock->readAll();
-        // 20261005 ZJH PcLink：上一笔 CR 之后才到的 LF 会落在缓冲开头，它不是新请求，丢掉
-        if (m_dialect == Dialect::PcLink) {
-            while (!m_rx.isEmpty() && m_rx[0] == '\n') m_rx.remove(0, 1);
-        }
         QByteArray pending;                 // 攒起来供粘包模式一次发出
         int nLen;
         while ((nLen = requestFrameLength(m_rx)) > 0) {
@@ -272,9 +257,6 @@ private:
             }
             if (out.resp.isEmpty()) continue;
             pending += out.resp;
-            if (m_dialect == Dialect::PcLink) {
-                while (!m_rx.isEmpty() && m_rx[0] == '\n') m_rx.remove(0, 1);   // 20261005 ZJH 同上：残余 LF 不当请求
-            }
         }
         if (pending.isEmpty() || !m_pSock) return;
         transmitTcp(pending);
@@ -421,14 +403,9 @@ private:
                 return ModbusTcp::buildMbap(nTrans, nUnit, p);
             }
             case Dialect::Mc3e:   return buildMc3eResponse(0xC059, QByteArray());   // 指令错误
-            case Dialect::PcLink: return QByteArrayLiteral("E0") + pcLinkTerm();     // 软元件号错
+            case Dialect::PcLink: return QByteArrayLiteral("E0\r");     // 软元件号错
         }
         return QByteArray();
-    }
-
-    QByteArray pcLinkTerm() const {
-        QMutexLocker lk(&m_cfgMutex);
-        return m_pcLinkTerm;
     }
 
     // ---- 寄存器存取，越界返回 false 供上层回异常 ----
@@ -567,15 +544,8 @@ private:
     }
 
     QByteArray handlePcLink(const QByteArray& req) {
-        const QByteArray term = pcLinkTerm();   // 20261005 ZJH 应答结束符，缺省 CR（原行为）
+        const QByteArray term = QByteArrayLiteral("\r");   // 20261102 ZJH 应答结束符固定 CR（可配的 CR LF 随 BV 口径删了）
         const QString strLine = QString::fromLatin1(req).trimmed();
-        // 20261005 ZJH 上位链路的「开始通信」指令 CR：回 CC 并打开链路（串口 62 在 PLC 重启后要先发它，05 §2.3.1）
-        if (strLine.compare(QStringLiteral("CR"), Qt::CaseInsensitive) == 0) {
-            bLinkClosed.store(false);
-            return QByteArrayLiteral("CC") + term;
-        }
-        // 20261005 ZJH 链路没开：除 CR 外一律回 E1（BV 正是靠这个 E1 判断要开链路，VA.cpp:6856-6883）
-        if (bLinkClosed.load()) return QByteArrayLiteral("E1") + term;
 
         const int nInjected = nExceptionCode.load();
         if (nInjected != 0) return QStringLiteral("E%1").arg(nInjected).toLatin1() + term;
@@ -584,29 +554,23 @@ private:
         if (parts.isEmpty()) return QByteArrayLiteral("E1") + term;
 
         // 20260913 ZJH 从 "DM100" 里抠出编号。夹具同样忽略前缀，所有区共用一片寄存器
-        // 20261005 ZJH 再认一个可选的数据格式后缀：DM00100.H 的 .H 表示十六进制收发（BV 口径），无后缀照旧十进制
-        auto numberOf = [](const QString& s, int* pOut, QString* pSuffix) {
-            static const QRegularExpression re(QStringLiteral("^[A-Za-z]*(\\d+)(?:\\.([A-Za-z]))?$"));
+        // 20261102 ZJH 不认数据格式后缀（.H 十六进制随 BV 口径删了）：带后缀的地址按认不出回 E0
+        auto numberOf = [](const QString& s, int* pOut) {
+            static const QRegularExpression re(QStringLiteral("^[A-Za-z]*(\\d+)$"));
             const QRegularExpressionMatch m = re.match(s);
             if (!m.hasMatch()) return false;
             bool bOk = false;
             *pOut = m.captured(1).toInt(&bOk);
-            *pSuffix = m.captured(2).toUpper();
             return bOk;
         };
 
         const QString strCmd = parts[0].toUpper();
         int nAddr = 0;
-        QString strSuffix;   // 20261005 ZJH 空 = 无后缀（十进制 .U 缺省）；"H" = 十六进制
-        if (parts.size() < 2 || !numberOf(parts[1], &nAddr, &strSuffix)) return QByteArrayLiteral("E0") + term;
-        // 20261005 ZJH 只认无后缀、.U 与 .H；.S / .D / .L 本夹具不做，回 E0
-        if (!strSuffix.isEmpty() && strSuffix != QLatin1String("U") && strSuffix != QLatin1String("H")) {
-            return QByteArrayLiteral("E0") + term;
-        }
-        const bool bHex = (strSuffix == QLatin1String("H"));   // 十六进制收发
-        auto parseWord = [bHex](const QString& s, quint16* pOut) {
+        if (parts.size() < 2 || !numberOf(parts[1], &nAddr)) return QByteArrayLiteral("E0") + term;
+        // 20261102 ZJH 写入的值按十进制解，超出一个字算错
+        auto parseWord = [](const QString& s, quint16* pOut) {
             bool bOk = false;
-            const uint v = s.toUInt(&bOk, bHex ? 16 : 10);   // 20261005 ZJH .H 按十六进制、其余按十进制
+            const uint v = s.toUInt(&bOk, 10);   // 20261102 ZJH 十进制
             if (!bOk || v > 0xFFFF) return false;
             *pOut = static_cast<quint16>(v);
             return true;
@@ -614,14 +578,13 @@ private:
 
         if (strCmd == QLatin1String("RD") || strCmd == QLatin1String("RDS")) {
             const int nCount = (strCmd == QLatin1String("RD")) ? 1
-                             : (parts.size() >= 3 ? parts[2].toInt() : 0);   // 20261005 ZJH 字数恒为十进制（BV 补零到 4 位，0014 = 14）
+                             : (parts.size() >= 3 ? parts[2].toInt() : 0);   // 20261102 ZJH 字数按十进制
             QVector<quint16> vals;
             if (nCount <= 0 || !readRegs(nAddr, nCount, &vals)) return QByteArrayLiteral("E0") + term;
             QList<QByteArray> out;
             for (quint16 w : vals) {
-                // 20260913 ZJH 无后缀：**十进制定宽五位、前补零**——这正是客户端那侧要照住的格式
-                // 20261005 ZJH .H：4 位大写十六进制（BV 口径）
-                out << (bHex ? hex4Upper(w) : QByteArray::number(w).rightJustified(5, '0'));
+                // 20260913 ZJH **十进制定宽五位、前补零**——这正是客户端那侧要照住的格式
+                out << QByteArray::number(w).rightJustified(5, '0');
             }
             return out.join(' ') + term;
         }
@@ -664,7 +627,6 @@ private:
     QUdpSocket*            m_pUdp = nullptr;    // UDP 形态的 socket（只在服务端线程里碰）
     quint16                m_nLastUdpPeerPort = 0;   // 20261005 ZJH 上一个数据报的来源端口（只在服务端线程里碰；0 = 还没收过）
     mutable QMutex         m_cfgMutex;          // 护住下面这组配置与回放状态
-    QByteArray             m_pcLinkTerm = QByteArrayLiteral("\r");   // PcLink 应答结束符
     QHash<int, FailKind>   m_failMap;           // 第 N 笔 → 故障形态
     WriteHook              m_writeHook;         // 写入钩子
     bool                   m_bReplay = false;   // 回放模式
@@ -695,8 +657,6 @@ void FakePlc::setExceptionCode(int n) { m_pImpl->nExceptionCode.store(n); }
 void FakePlc::setResponseDelayMs(int n) { m_pImpl->nDelayMs.store(n > 0 ? n : 0); }
 void FakePlc::setLateDuplicateMs(int n) { m_pImpl->nLateDupMs.store(n > 0 ? n : 0); }
 void FakePlc::failNth(int nRequest, FailKind kind) { m_pImpl->failNth(nRequest, kind); }
-void FakePlc::setLinkClosed(bool b) { m_pImpl->bLinkClosed.store(b); }
-void FakePlc::setPcLinkTerminator(const QByteArray& term) { m_pImpl->setPcLinkTerminator(term); }
 void FakePlc::setWriteHook(WriteHook fn) { m_pImpl->setWriteHook(std::move(fn)); }
 void FakePlc::pokeAfter(int nDelayMs, int nAddr, const QVector<quint16>& words) { m_pImpl->pokeAfter(nDelayMs, nAddr, words); }
 void FakePlc::setReplay(const QList<ReplayStep>& steps) { m_pImpl->setReplay(steps); }

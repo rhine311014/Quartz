@@ -176,7 +176,7 @@ TEST_CASE("Q13a-T2 line steps: steps written like the old recipe-switch start ca
     // 20261015 ZJH 原 main 换型启动回调的写法：链路 → 工位 → 对位，没有装配工位的重接与启动（本夹具没有链路与对位）
     quartz::app::SolutionAssembler* pSa = rig.deps.pSa;
     quartz::vision::LineSteps legacy = steps;
-    legacy.fnStart = [pSa](bool, QString* pErr) { return pSa->startAll(pErr); };
+    legacy.fnStart = [pSa](QString* pErr) { return pSa->startAll(pErr); };
     rt.setSteps(legacy);
     const QJsonObject snapshot = rig.pScene->sol.toJson();
     quartz::vision::RecipeManager mgr(rig.pScene->sol, QStringLiteral("A.json"));
@@ -244,11 +244,9 @@ TEST_CASE("Q13a review B-V32: the composition root's reassembly policy per path"
     CHECK(reassemblePolicyFor(ReassemblePath::ApplyTopology, true) == RP::KeepState);
     CHECK(reassemblePolicyFor(ReassemblePath::Calibration, true) == RP::KeepState);
     CHECK(reassemblePolicyFor(ReassemblePath::AsmTable, true) == RP::KeepState);
-    // 20261015 ZJH 设备窗口、BV 导入：照传入
+    // 20261015 ZJH 设备窗口：照传入（20261102 ZJH 决定 U2 删 BV：同样照传入的 BV 导入那条路随之删除）
     CHECK(reassemblePolicyFor(ReassemblePath::DeviceRebuild, true) == RP::Run);
     CHECK(reassemblePolicyFor(ReassemblePath::DeviceRebuild, false) == RP::Stay);
-    CHECK(reassemblePolicyFor(ReassemblePath::BvImport, true) == RP::Run);
-    CHECK(reassemblePolicyFor(ReassemblePath::BvImport, false) == RP::Stay);
     // 20261015 ZJH 从机收推送：保持原运行态（Q13a 评审 A-C2：中间被 PLC 停了就不起）
     CHECK(reassemblePolicyFor(ReassemblePath::SlavePush, true) == RP::KeepState);
 }
@@ -264,7 +262,7 @@ TEST_CASE("Audit A6-1 line steps: a UI reassembly (calibration, table) while the
     QString strBusyAction;          // 20261029 ZJH 非空 = 有装配动作在跑（优雅停止要等它）
     quartz::vision::LineSteps steps;   // 20261029 ZJH 假步骤：只记次数、维护「在跑」
     steps.fnAssemble = [&](QString*) { ++nAssemble; bStarted = false; return true; };   // 20261029 ZJH 装配：总是成、装完停着
-    steps.fnStart = [&](bool, QString*) { ++nStart; bStarted = true; return true; };   // 20261029 ZJH 起：总是成
+    steps.fnStart = [&](QString*) { ++nStart; bStarted = true; return true; };   // 20261029 ZJH 起：总是成
     steps.fnStop = [&] { bStarted = false; };                                          // 20261029 ZJH 停
     steps.fnStopForRebuild = [&] { bStarted = false; };                                // 20261029 ZJH 重装前的停
     steps.fnRelease = [&] { bStarted = false; };                                       // 20261029 ZJH 停机
@@ -300,41 +298,11 @@ TEST_CASE("Audit A6-1 line steps: a UI reassembly (calibration, table) while the
     CHECK(rt.state() == LineState::Ready);   // 20261029 ZJH 停在就绪
 }
 
-// 20261029 ZJH 审核 P3c（P2e 报）：BV 导入的重装改走 reassembleFromUi，它得照传入——导入前产线在跑就装完起产线、停着就停着，对位不在全量重装里起（bStartAlign 假）
-TEST_CASE("Audit P3c line steps: reassembleFromUi carries the BV import's run-after and align choice") {
-    using quartz::app::ReassemblePath;
-    LineRuntime rt;                 // 20261029 ZJH 被测运行时（假步骤，不接真装配器）
-    int nStart = 0;                 // 20261029 ZJH 起线了几次
-    bool bStarted = false;          // 20261029 ZJH 假装配器在不在跑
-    bool bLastAlign = true;         // 20261029 ZJH 最近一次起线要不要起对位
-    quartz::vision::LineSteps steps;   // 20261029 ZJH 假步骤：只记次数、维护「在跑」
-    steps.fnAssemble = [&](QString*) { bStarted = false; return true; };                          // 20261029 ZJH 装配：总是成、装完停着
-    steps.fnStart = [&](bool bAlign, QString*) { ++nStart; bLastAlign = bAlign; bStarted = true; return true; };   // 20261029 ZJH 起：记下对位起不起
-    steps.fnStop = [&] { bStarted = false; };                                                    // 20261029 ZJH 停
-    steps.fnStopForRebuild = [&] { bStarted = false; };                                          // 20261029 ZJH 重装前的停
-    steps.fnRelease = [&] { bStarted = false; };                                                 // 20261029 ZJH 停机
-    steps.fnStarted = [&] { return bStarted; };                                                  // 20261029 ZJH 在不在跑
-    steps.fnHasStations = [] { return true; };                                                   // 20261029 ZJH 有工位
-    steps.fnBusyAction = [] { return QString(); };                                               // 20261029 ZJH 没有在跑的动作
-    steps.fnQuiesce = [] {};                                                                     // 20261029 ZJH 不接新命令（无事可做）
-    rt.setSteps(steps);
-    REQUIRE(rt.boot(false, nullptr));   // 20261029 ZJH 开机、停在就绪
-    REQUIRE(rt.state() == LineState::Ready);
-    QString strErr;                 // 20261029 ZJH 失败原因（这里不该失败）
-    // 20261029 ZJH 这段测：导入前产线在跑（bRunAfter 真）——装完就起（此刻停着也起），对位留着停
-    CHECK(quartz::app::reassembleFromUi(rt, ReassemblePath::BvImport, &strErr, true, false));
-    CHECK(rt.state() == LineState::Running);   // 20261029 ZJH 起来了
-    CHECK(nStart == 1);             // 20261029 ZJH 起了一次
-    CHECK_FALSE(bLastAlign);        // 20261029 ZJH 对位没起
-    // 20261029 ZJH 这段测：导入前产线停着（bRunAfter 假）——装完停着（此刻在跑也不再起）
-    CHECK(quartz::app::reassembleFromUi(rt, ReassemblePath::BvImport, &strErr, false, false));
-    CHECK(rt.state() == LineState::Ready);     // 20261029 ZJH 停在就绪
-    CHECK(nStart == 1);             // 20261029 ZJH 没再起
-}
+// 20261102 ZJH 决定 U2 删 BV：原「审核 P3c reassembleFromUi 照传入 BV 导入的起不起线 / 起不起对位」用例随 BV 导入那条路删除
 
 TEST_CASE("Q13a review A-I4: the line steps wire a rebuild stop that is not the plain stop") {
-    // 20261015 ZJH 重装 / 复位要用不急停对位的停（对位交给拆工位钩子）。用例夹具里没有对位引擎，两种停法的效果分不出来，
-    // 这里只钉「接上了」——没接上时运行时退回普通的停（对位急停，在途 BV 指令不回复）
+    // 20261015 ZJH 重装 / 复位要用跟普通停分开的那一份停（交给装配器的拆工位钩子收尾）。这里只钉「接上了」——没接上时运行时退回普通的停
+    //（20261102 ZJH 决定 U2 删 BV：原来区分两种停法的是对位引擎急停与否，对位已删）
     LineRig rig;
     const quartz::vision::LineSteps steps = makeLineSteps(rig.deps);
     CHECK(static_cast<bool>(steps.fnStopForRebuild));
@@ -701,7 +669,7 @@ TEST_CASE("Q13f-T3 line steps: a slave's link comes up with the assembly, stays 
     // 20261019 ZJH Q13f 评审 B-I2：装配器起来的那一刻门还关着（全部起来才开）——原来起链路那一步就开了门
     int nOpenAtStartAll = -1;             // 20261019 ZJH 装配器起的那一刻门开没开（-1 = 钩子没被调）
     deps.pSa->setBeforeStartHook([&link, &nOpenAtStartAll] { nOpenAtStartAll = link.stationsOpen() ? 1 : 0; });
-    REQUIRE_MESSAGE(quartz::app::lineStart(deps, true, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(quartz::app::lineStart(deps, &strErr), strErr.toStdString());
     deps.pSa->setBeforeStartHook({});     // 20261019 ZJH 摘掉（捕获的是本用例的局部变量）
     CHECK(nOpenAtStartAll == 0);
     CHECK(link.stationsOpen());           // 20261018 ZJH 起线开门
@@ -747,7 +715,7 @@ TEST_CASE("Q13f review line steps: a slave whose start fails keeps the station g
     deps.pSol->link = QJsonObject{{QStringLiteral("role"), QStringLiteral("slave")}, {QStringLiteral("listenPort"), static_cast<int>(nPort)}};
     QString strErr;
     REQUIRE_MESSAGE(quartz::app::lineAssemble(deps, &strErr), strErr.toStdString());
-    CHECK_FALSE(quartz::app::lineStart(deps, true, &strErr));
+    CHECK_FALSE(quartz::app::lineStart(deps, &strErr));
     CHECK_FALSE(link.stationsOpen());   // 20261019 ZJH 门一直关着
     CHECK(link.endpointRunning());      // 20261019 ZJH 链路还在（停着的从机主机照样连得上）
     quartz::app::lineRelease(deps);
@@ -770,7 +738,7 @@ TEST_CASE("Q13f review line steps: a master's link is not up after assembly, com
     QString strErr;
     REQUIRE_MESSAGE(quartz::app::lineAssemble(deps, &strErr), strErr.toStdString());
     CHECK_FALSE(link.endpointRunning());   // 20261019 ZJH 装配时不起（主机链路常驻的话，HC9 件号基准会取到上一轮的件号）
-    REQUIRE_MESSAGE(quartz::app::lineStart(deps, true, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(quartz::app::lineStart(deps, &strErr), strErr.toStdString());
     CHECK(link.endpointRunning());         // 20261019 ZJH 起线起
     quartz::app::lineStop(deps);
     CHECK_FALSE(link.endpointRunning());   // 20261019 ZJH 停线停
@@ -805,7 +773,7 @@ TEST_CASE("P2-e1 line steps: with a master/slave link in the solution the line v
     QString strErr;
     REQUIRE_MESSAGE(quartz::app::lineAssemble(deps, &strErr), strErr.toStdString());
     CHECK(hub.stations().isEmpty());   // 20261026 ZJH 主从：本机不判
-    REQUIRE_MESSAGE(quartz::app::lineStart(deps, true, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(quartz::app::lineStart(deps, &strErr), strErr.toStdString());
     CHECK(hub.stations().isEmpty());   // 20261026 ZJH 开线也不判
     quartz::app::lineStop(deps);
 }

@@ -40,12 +40,10 @@ public:
     // 20260929 ZJH M9 C6b：IO 与光源设备段 {"devices": {名: {brand, device}}, "tower": {device, green, yellow, red, buzzer}}；
     // 同 link：只在非空时写出（老方案存盘逐字不变）。解释它是装配层的事
     QJsonObject         io;
-    // 20261005 ZJH BetterVision 对位复刻 P1-3：对位结构配置段（BV 工位、平台、位置 ↔ 工位 / 节点映射、PLC 通道与寄存器形态）。
-    // 同 link / io：本类只原样存取、**只在非空时写出**（老方案存一次逐字不变）；解释它是 对位/配置/AlignConfig::fromJson 的事，
-    // 装配期点名报错。运行数据（品种表、标定、SearchData）不在这里，见 AlignDataStore（recipes/align/<BV工位>/）
-    QJsonObject         align;
+    // 20261102 ZJH 决定 U2 删 BV：原来的 BV 对位结构配置段 align 随对位引擎删了——老文件里的这个段读进来落在 extra，
+    // 装载时由 LegacyAlign.h 的 upgradeLegacyAlignSection 拿掉（置脏、告警点名它当年请来拍照的位置工位）
     // 20261014 ZJH Q10c-T1 采集段 {"sequences": {序列名: MERLIC v2 序列文件}}（设计 docs/superpowers/specs/2026-10-14-quartz-q10c-acq-sequence-design.md §1）。
-    // 同 link / io / align：本类只原样存取、只在非空时写出（老方案存一次逐字不变）；解释它是 AcqSequence.h 的事
+    // 同 link / io：本类只原样存取、只在非空时写出（老方案存一次逐字不变）；解释它是 AcqSequence.h 的事
     QJsonObject         acquisition;
     // 20261014 ZJH Q11b-T2 运动设备段 {"devices": {名: {brand, device}}}（设计 docs/superpowers/specs/2026-10-14-quartz-q11b-motion-plugins-design.md §3）。
     // 同 io：本类只原样存取、只在非空时写出（老方案存一次逐字不变）；解释它是装配层的事
@@ -161,8 +159,9 @@ public:
     static QString stationNameProblem(const QString& strTrimmedName);
     // 20261024 ZJH P2-a5（设计 §2 P2a-5 / P2a-13）：普通（检测）工位改名——方案层事务（盘上的配方、资产、布局、存图覆盖归组合根）。
     // 新名去首尾空白、过 stationNameProblem、与别的工位撞名不分大小写（只改大小写允许）；名字没变什么都不做、交回真。
-    // 拒：装配工位与它的位置 / 记录工位（名字锁着）、由从机执行的工位（主从按工位名派活）、新名正被别的工位的触发工位 / 对位配置当目标（那个目标原来不在，改名会把它悄悄接上）。
-    // 一起改：工位名、别的工位触发工位节点的 target、对位配置 positions[].station。失败方案一个字节不动；成功置脏、记审计「工位改名/<旧名>」旧 → 新
+    // 拒：装配工位与它的位置 / 记录工位（名字锁着）、由从机执行的工位（主从按工位名派活）、新名正被别的工位的触发工位当目标（那个目标原来不在，改名会把它悄悄接上）。
+    // 一起改：工位名、别的工位触发工位节点的 target。失败方案一个字节不动；成功置脏、记审计「工位改名/<旧名>」旧 → 新
+    // 20261102 ZJH 决定 U2 删 BV：原来还拒「新名被对位配置当目标」、一起改对位配置 positions[].station，随 align 段删了
     bool renameStation(const QString& strOld, const QString& strNew, QString* pErr);
     // 20261023 ZJH P2-a1 新检测工位的缺省样子：一个「图像源」节点（ImageSource，参数留空 = 规格缺省「相机采集」）、绑定这些相机、连续触发、本机执行。
     // 20261026 ZJH P2-c4：多台相机时第二台起每台再一个「图像源 N」（camera = 那一台）
@@ -174,7 +173,7 @@ public:
     // 会把回调一起换掉（摸底：setFlowChanged 就这样丢过）。
     //   · from 与 to 只差参数（含节点附加键里的「本配方尚未设定」），且没有哪个参数键被删掉：只改这一步改过的那几个键（此刻方案里别的改动——
     //     比如这一步之后才同步进来的编辑器草稿——不动；节点已经不在就跳过），走参数回调热更新，*pbStructural = 假；
-    //   · 差在别处（工位、流程拓扑、相机、对位、采集……）：*pbStructural = 真（调用方重装、重铺）。20261025 ZJH P2-b2：按工位粒度套差量——
+    //   · 差在别处（工位、流程拓扑、相机、采集……）：*pbStructural = 真（调用方重装、重铺）。20261025 ZJH P2-b2：按工位粒度套差量——
     //     顶层段只换这一步改过的；工位按名字认，这一步删的删、加的按 to 里的前后位置插回、改过的整站换成 to 那份，别的工位不动。
     // 各节点的工作区页签（wsTabs，Q17 D-b 不进栈）两种都保留此刻的。快照读不了：交回假、方案不动、*pErr 写原因。成功置脏
     bool applySnapshotStep(const QJsonObject& from, const QJsonObject& to, bool* pbStructural, QString* pErr);
@@ -207,14 +206,5 @@ private:
 // （ROI、多边形顶点表……）返回**空串**——「在图上框」一次改动在审计里前后两栏都是空的，事后查不出框挪到了哪。
 // 复合值转成紧凑 JSON（键序固定、可比对）；标量照旧 toString
 QString auditValueText(const QVariant& value);
-
-// 20261007 ZJH BV 对位复刻 P2-5a 评审 M5：BV 粗定位品种模板（参数 products，一整段 JSON）改动的审计摘要（同穴位 cavityChangeSummary 的做法）。
-// strFrom = 改前的规模（「3 个品种的模板」），strTo = 逐处差异「品种 2·候补 1：modelRoi.r1 50→52；fine.lines[0].caliperNum 20→30」，
-// 最多列 6 处、其余报「等共 N 处」，单个值最多 48 字——一条审计长度有上界；有一边不是 JSON 对象只报字数
-struct ProductsChange {
-    QString strFrom;   // 20261007 ZJH 改前一栏
-    QString strTo;     // 20261007 ZJH 改后一栏（差异）
-};
-ProductsChange productsChangeSummary(const QString& strOldJson, const QString& strNewJson);  // 20261031 ZJH 生成品种模板改动的审计摘要（前后两栏）
 
 }

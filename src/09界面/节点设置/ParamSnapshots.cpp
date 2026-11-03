@@ -25,8 +25,7 @@ bool ParamSnapshots::take(const vision::Solution& sol, const QString& strStation
 }
 
 // 20261031 ZJH 逐份快照退回各自节点，只写真的变过的键，返回写回的键数
-int ParamSnapshots::rollback(vision::Solution& sol, const vision::ToolRegistry& registry, QVector<QPair<QString, QString>>* pTouched,
-                             const SkipKeyFn& fnSkipKey) const {
+int ParamSnapshots::rollback(vision::Solution& sol, const vision::ToolRegistry& registry, QVector<QPair<QString, QString>>* pTouched) const {
     int nDone = 0;   // 写回成功的键数
     // 20260925 ZJH 每份快照只退它自己那个节点——这正是修掉的缺陷（原先拿一份快照去退"当前节点"）
     for (const Snap& s : m_vecSnaps) {
@@ -63,7 +62,6 @@ int ParamSnapshots::rollback(vision::Solution& sol, const vision::ToolRegistry& 
         const QVariantMap mapBack = abi::paramsToRollback(snapNorm, curNorm);
         const int nBefore = nDone;   // 本节点写回前的计数（写回过至少一个键才算碰过它）
         for (auto it = mapBack.constBegin(); it != mapBack.constEnd(); ++it) {         // 20261031 ZJH 逐个要退的键写回
-            if (fnSkipKey && fnSkipKey(s.strStation, s.strNode, it.key())) continue;   // 20261007 ZJH P2-5a 评审 M3：调用方说这个键不退
             QString strErr;          // 20261031 ZJH 写回失败的原因
             QStringList lstFixes;    // 20261031 ZJH 写回时被钳位修正的说明，这里不用
             if (sol.setParam(s.strStation, s.strNode, it.key(), it.value(), registry, &strErr, &lstFixes)) {  // 20261031 ZJH 走方案的正规写参入口，带校验、审计、热更新

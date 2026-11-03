@@ -47,14 +47,12 @@ TEST_CASE("Capability: 设备设置（M9 C4）") {
     CHECK(allCapabilities().contains(Capability::EditDevice));
 }
 
-// 20261005 ZJH BetterVision 对位复刻 P1-6a：对位设置——工程师、管理员有，操作员没有；有中文名、进全量清单、追加在末尾（数值不挪既有能力）
-TEST_CASE("Capability: 对位设置（BV 对位 P1-6a）") {
-    CHECK_FALSE(roleHas(Role::Operator, Capability::EditAlign));                     // 20261005 ZJH 操作员不能改对位
-    CHECK(roleHas(Role::Engineer, Capability::EditAlign));                           // 20261005 ZJH 工程师能
-    CHECK(roleHas(Role::Admin, Capability::EditAlign));                              // 20261005 ZJH 管理员能
-    CHECK(capabilityName(Capability::EditAlign) == QStringLiteral("对位设置"));       // 20261005 ZJH 中文名（登录框提示用）
-    CHECK(allCapabilities().contains(Capability::EditAlign));                        // 20261005 ZJH 进全量清单
-    CHECK(static_cast<int>(Capability::EditAlign) == static_cast<int>(Capability::EditDevice) + 1);   // 20261005 ZJH 追加在末尾：已存的角色配置不错位
+// 20261102 ZJH 决定 U2 删 BV：「对位设置」（原 11 号）随对位页退役——数值空着不复用、后面的能力不前移；全量清单里没有它，越界的值没有名字
+TEST_CASE("Capability: retired alignment settings leave value 11 unused (U2)") {
+    CHECK(static_cast<int>(Capability::EditDevice) == 10);                                              // 20261102 ZJH 前面的不动
+    CHECK(static_cast<int>(Capability::TakeOverLine) == static_cast<int>(Capability::EditDevice) + 2);   // 20261102 ZJH 跳过退役的 11
+    for (Capability c : allCapabilities()) CHECK(static_cast<int>(c) != 11);                            // 20261102 ZJH 清单里没有退役的值
+    CHECK(capabilityName(static_cast<Capability>(11)).isEmpty());                                       // 20261102 ZJH 退役的值没有界面名
 }
 
 // 20261015 ZJH Q13a-T5 接管产线（写入权限）：工程师、管理员有，操作员没有（照 MERLIC 建议只给选定用户组）；有中文名、进全量清单、追加在末尾
@@ -64,7 +62,7 @@ TEST_CASE("Capability: take over the line (Q13a-T5)") {
     CHECK(roleHas(Role::Admin, Capability::TakeOverLine));                           // 20261015 ZJH 管理员能
     CHECK(capabilityName(Capability::TakeOverLine) == QStringLiteral("接管产线"));    // 20261015 ZJH 中文名（登录框提示用）
     CHECK(allCapabilities().contains(Capability::TakeOverLine));                     // 20261015 ZJH 进全量清单
-    CHECK(static_cast<int>(Capability::TakeOverLine) == static_cast<int>(Capability::EditAlign) + 1);   // 20261015 ZJH 追加在末尾
+    CHECK(static_cast<int>(Capability::TakeOverLine) == 12);   // 20261015 ZJH 追加在末尾（20261102 ZJH 原写「= EditAlign + 1」，EditAlign 退役后钉死数值）
 }
 
 // 20261020 ZJH Q15b 通讯设置（取舍 B-e）：工程师、管理员有，操作员没有；有中文名、进全量清单、追加在末尾

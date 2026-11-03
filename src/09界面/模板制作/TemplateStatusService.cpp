@@ -60,7 +60,7 @@ void TemplateStatusService::request() {
     if (!m_pKick->isActive()) m_pKick->start();   // 20261015 ZJH 下一拍再发（同一拍里再来的并进这一次）
 }
 
-// 20261031 ZJH 作废在读的那次结果并补读，方案或品种换了时调
+// 20261102 ZJH 作废在读的那次结果并补读，方案换了时调
 void TemplateStatusService::invalidate() {
     m_nValidFrom = m_nGen + 1;   // 20261015 ZJH 已经发出去的读统统作废（到了也丢）
     request();                   // 20261015 ZJH 补读一次（下一拍：空着就发，在读就记欠一次）

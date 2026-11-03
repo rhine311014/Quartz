@@ -65,11 +65,11 @@ NewSolutionDialog::NewSolutionDialog(const QJsonObject& oCameraCatalog, const QS
     m_pSolution->setToolTip(tr("方案 = 工位 + 工具流程 + 相机 + 标定 + PLC，一个项目一份；名字就是流程文件名"));  // 20261031 ZJH 悬停说明方案包含什么、名字就是流程文件名
     // 20261028 ZJH P3-h（设计 §8，审核 V13）：方案 / 配方两层的说明收进字段名「方案名」后面的 ⓘ（原来是工位表下面一段常驻小字，原字原样）
     pForm->addRow(withInfoTip(buddyLabel(tr("方案名"), m_pSolution, this),   // 20261028 ZJH P3-h 评审 3：字段名带伙伴（同原来 addRow(字串, 字段)）
-                              tr("方案 = 工位 + 工具流程 + 相机 + 标定 + PLC：一个项目建一次。以后来新尺寸不用再建方案，在「配方…」里另存一份就行。"
+                              tr("方案 = 工位 + 工具流程 + 相机 + 标定 + PLC：一个项目建一次。以后来新尺寸不用再建方案，在顶栏配方下拉里点「新建配方…」就行。"
                                  "目录里没有的相机名先记成模拟相机，到图像源里再选真相机。"), this),
                   m_pSolution);
     m_pRecipe = new QLineEdit(nextFreeName(tr("配方"), stemsIn(strRecipeDir, QStringLiteral(".recipe.json"))), this);   // 20261024 ZJH 第一个配方名
-    m_pRecipe->setToolTip(tr("配方 = 一个产品尺寸的全部参数与模板；来新尺寸时在「配方…」里另存一份"));  // 20261031 ZJH 悬停说明配方是什么
+    m_pRecipe->setToolTip(tr("配方 = 一个产品尺寸的全部参数与模板；来新尺寸时在顶栏配方下拉里点「新建配方…」"));  // 20261031 ZJH 悬停说明配方是什么（20261102 ZJH 第 1 刀 P1d：「配方…」按钮早只剩图标）
     pForm->addRow(tr("第一个配方"), m_pRecipe);  // 20261031 ZJH 第一个配方名一行
     pOuter->addLayout(pForm);               // 20261031 ZJH 两行表单放到最上面
 

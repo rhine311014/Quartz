@@ -89,7 +89,7 @@ struct MiniLine {
             bStarted = false;
             return true;
         };
-        s.fnStart = [this](bool, QString*) {
+        s.fnStart = [this](QString*) {
             bStarted = true;
             return true;
         };

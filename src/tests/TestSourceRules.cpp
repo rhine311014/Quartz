@@ -278,10 +278,8 @@ TEST_CASE("源码规则 P2-4b 评审 Minor 6: 组合根只包含 06/00公共 里
             if (fnPulls(strInc, setSeen)) setFound.insert(f.strRel + QLatin1Char('|') + strInc);   // 20261007 ZJH 带进了 HALCON
         }
     }
-    // 20261007 ZJH 例外：P2-5a 的调机态工作图要跑插件同一条 HALCON 管线（bv::applyImageTransfer），只有组合根同时看得见插件的头与界面钩子
-    const QSet<QString> setAllowed = {
-        QStringLiteral("10应用/BvTemplateWiring.cpp|BvImageTransfer.h"),
-    };
+    // 20261007 ZJH 例外清单（20261102 ZJH 决定 U2 删 BV：唯一一条 10应用/BvTemplateWiring.cpp|BvImageTransfer.h 随文件删除，清单空了）
+    const QSet<QString> setAllowed;
     checkAgainstExceptions(setFound, setAllowed, "组合根带进 HALCON 的 06/00公共 头");
 }
 
@@ -409,6 +407,7 @@ TEST_CASE("source rule Q13a: main builds the line steps with makeLineSteps and s
     // 20261029 ZJH 全仓审核 A6-1：界面来源的五条重装（标定保存 / 撤销重做、改拍照位置表、改卡槽、fnReassembleAll）改走 LineSteps 的 reassembleFromUi，
     // 它在内部按路径查策略表——这几条也算按策略表取策略的重装路，一起计数（总数下限照旧 8）
     // 20261029 ZJH 审核 P3c（P2e 报）：BV 导入、撤销 / 重做的结构还原也改走 reassembleFromUi（共七条）——直调运行时重装的只剩自带欠装或闸的三条
+    // 20261102 ZJH 决定 U2 删 BV：BV 导入那条随之删除，剩六条
     const qsizetype nUiCalls = strSrc.count(QStringLiteral("reassembleFromUi("));   // 20261029 ZJH main 里经 reassembleFromUi 的重装路
     CHECK(nCalls + nUiCalls >= 8);
     CHECK(strSrc.count(QStringLiteral("reassemblePolicyFor(")) == nCalls);   // 20261029 ZJH 直接调运行时的那几条各自查表（reassembleFromUi 的在 LineSteps 里查）
@@ -417,7 +416,6 @@ TEST_CASE("source rule Q13a: main builds the line steps with makeLineSteps and s
     // 20261029 ZJH BV 导入原来没有忙闸：导入写进方案后重装被「忙」拒、不记欠装，只在导入报告里告警；撤销的闸在切工位之前，切工位可能弹「没应用的改动」三选一，
     // 20261029 ZJH 模态框里产线照常推进（PLC 停止 / 换型让它变忙），之后的重装同样被拒、不记欠装
     CHECK(strSrc.count(QStringLiteral("lineRt.reassemble(")) == 3);   // 20261029 ZJH 直调的条数（修复前 5）
-    CHECK(strSrc.contains(QStringLiteral("reassembleFromUi(lineRt, quartz::app::ReassemblePath::BvImport, pErrRa, bRunLine, bRunAlign)")));   // 20261029 ZJH BV 导入：照传入起产线 / 起对位
     CHECK(strSrc.count(QStringLiteral("reassembleFromUi(lineRt, quartz::app::ReassemblePath::ApplyTopology, &strErr)")) == 1);   // 20261029 ZJH 撤销 / 重做的结构还原（同编辑器应用的策略）
     {
         // 20261029 ZJH reassembleFromUi 本身必须按策略表取策略、走「忙就记欠装」的 reassembleWhenIdle——不许在里面手写策略或直接 reassemble
@@ -455,10 +453,8 @@ TEST_CASE("source rule audit P3c: product code in 10应用, 01视觉内核 and 0
         const qsizetype nUses = f.lexed.codeNoStrings.count(QStringLiteral("removeRecursively("));   // 20261029 ZJH 代码里调了几次
         if (nUses > 0) setFound.insert(QStringLiteral("%1 ×%2").arg(f.strRel).arg(nUses));   // 20261029 ZJH 有就记下
     }
-    const QSet<QString> setAllowed = {
-        // 20261029 ZJH AlignImport 的旁路守卫 DirGuard：旁路是本次导入新建的（名字带 UUID），里面只有本函数 QFile::copy 进去的普通文件，没有链接可钻
-        QStringLiteral("10应用/AlignImport.cpp ×1"),
-    };
+    // 20261029 ZJH 例外清单（20261102 ZJH 决定 U2 删 BV：唯一一条 10应用/AlignImport.cpp ×1（导入旁路守卫）随文件删除，清单空了）
+    const QSet<QString> setAllowed;
     checkAgainstExceptions(setFound, setAllowed, "removeRecursively");   // 20261029 ZJH 多出来的是新违例、少了的是已消掉的例外
 }
 
@@ -666,12 +662,11 @@ TEST_CASE("source rule Q13f: the slave line status reaches the alarm list, the r
     CHECK(codeOf(QStringLiteral("/10应用/LineSteps.cpp")).contains(QStringLiteral("deps.pLink->setSlaveLineFn(")));
 }
 
-// 20261026 ZJH 界面子进程的收尾与等待（tests/UiChildSupport.h）：五个 --*-ui-child 入口一律经 uiChildFinish 打结论行并直接终止本进程、
+// 20261026 ZJH 界面子进程的收尾与等待（tests/UiChildSupport.h）：三个 --*-ui-child 入口（20261102 ZJH 原第五个 TestBvTemplateUi、第四个 TestAlignUi 随 BV 删除）一律经 uiChildFinish 打结论行并直接终止本进程、
 // 不直接调 std::_Exit（std::_Exit 仍跑各 DLL 的静态与 thread_local 析构：10-26 实抓，被杀的 WINMM 定时器线程攥着主线程投递队列的 QMutex，
 // QAnimationTimer 的 thread_local 析构去拿它，永久卡住）；父进程一侧一律经共用的两段等待，不再各写一份 waitForFinished
 TEST_CASE("source rule ui-child-exit: UI child processes finish through uiChildFinish and their parents wait through the shared two-stage runner") {
-    const QStringList lstFiles{QStringLiteral("TestAsmUi.cpp"), QStringLiteral("TestAlignUi.cpp"), QStringLiteral("TestBvTemplateUi.cpp"),
-                               QStringLiteral("TestToolFlowUi.cpp"), QStringLiteral("TestUiDesignerUi.cpp")};   // 20261026 ZJH 五个界面子进程用例文件
+    const QStringList lstFiles{QStringLiteral("TestAsmUi.cpp"), QStringLiteral("TestToolFlowUi.cpp"), QStringLiteral("TestUiDesignerUi.cpp")};   // 20261102 ZJH 三个界面子进程用例文件
     // 20261026 ZJH 会走 ExitProcess（DLL 卸载、thread_local 析构）的几种退法，入口文件里一律不许直接调
     const QStringList lstExits{QStringLiteral("_Exit("), QStringLiteral("std::exit("), QStringLiteral("quick_exit("), QStringLiteral("ExitProcess(")};
     // 20261026 ZJH 逐个文件核四条：不走 ExitProcess 的退法、入口经 uiChildFinish、父进程经共用 runner、不自己 waitForFinished
@@ -909,7 +904,6 @@ TEST_CASE("P3-h resident explanation labels are budgeted") {
     const QHash<QString, Budget> mapBudget{
         {QStringLiteral("主题/ThemedWidgets.cpp"), {3, "部件底座自己：行内横幅的字、空状态的标题与说明（P3-e / g 的部件，不是说明标签）"}},
         {QStringLiteral("图集/ImageSetPanel.cpp"), {1, "模拟运行的汇总行（载入 / 跑完才填）"}},
-        {QStringLiteral("对位页/AlignWindow.cpp"), {7, "工位 / 品种 / 标定摘要 / 导入结论 / 引擎 / 示教六处状态行，示教页说明随品种状态换字（页说明已挂页签 ⓘ）"}},
         {QStringLiteral("工具流程/ExposePage.cpp"), {1, "说明行：数量、问题数与拒绝原因（setHint 随操作换）"}},
         {QStringLiteral("工具流程/ToolFlowView.cpp"), {1, "「被哪个工位触发」来源行（工位名长度不可控）"}},
         {QStringLiteral("工具流程/ToolWorkspace.cpp"), {1, "快速信息页（选中工具的说明与结果，随选中换）；20261103 ZJH 位置修正黄条随位置修正删掉，2 → 1"}},

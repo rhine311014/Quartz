@@ -42,10 +42,9 @@ add_library(quartz_comm STATIC
     SerialTransport.cpp
     协议/ModbusRtu.h
     协议/ModbusRtu.cpp
-    # 20261005 ZJH BetterVision 对位复刻 P1-2（A 阶段）：读写失败分类、基恩士上位链路 BV 口径方言（62 / 65）、UDP 传输（35 / 36）
+    # 20261005 ZJH BetterVision 对位复刻 P1-2（A 阶段）：读写失败分类、UDP 传输（35 / 36）
+    # 20261102 ZJH 第 3 刀 P3（D2）：基恩士上位链路 BV 口径方言（KeyencePcLinkBv）随 BV 删了
     CommErrorKind.h
-    协议/KeyencePcLinkBv.h
-    协议/KeyencePcLinkBv.cpp
     UdpTransport.h
     UdpTransport.cpp
     # 20261012 ZJH Q9a：机械手控制器的通用 TCP 文本协议（一行一问一答 + 对端主动来的行）

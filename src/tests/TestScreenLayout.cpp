@@ -151,6 +151,37 @@ TEST_CASE("ScreenLayout: 旧布局文件缺本版新增的面板——按出厂�
     CHECK(pChecks->bVisible);
 }
 
+// 20261102 ZJH 决定 U2（删 BV）：对位面板 "align" 退役。现场存过的旧布局里还列着它（上屏的、隐藏的都有）——
+// 读回来静默丢掉：不报错、不回落出厂、不留成一块认不出的面板；用户摆好的其余面板一个不动
+TEST_CASE("ScreenLayout: 旧布局里退役的对位面板 align 静默丢掉，整份照常读回") {
+    CHECK(isRetiredPanel(QStringLiteral("align")));          // 20261102 ZJH 对位面板退役
+    CHECK_FALSE(isRetiredPanel(QStringLiteral("history")));  // 20261102 ZJH 现役面板不算
+    CHECK_FALSE(isRetiredPanel(QString()));                  // 20261102 ZJH 空串不算
+    // 20261102 ZJH 上屏的 align 正好压在检查项上（原样读进来会判「重叠」整份回落出厂），另有一条隐藏的重复 align
+    const QByteArray old = R"({"cols":12,"rows":8,"panels":[
+        {"id":"rail","col":0,"row":0,"colSpan":2,"rowSpan":8,"visible":true},
+        {"id":"image","col":2,"row":0,"colSpan":7,"rowSpan":8,"visible":true},
+        {"id":"verdict","col":9,"row":0,"colSpan":3,"rowSpan":2,"visible":true},
+        {"id":"checks","col":9,"row":2,"colSpan":3,"rowSpan":6,"visible":true},
+        {"id":"align","col":9,"row":4,"colSpan":3,"rowSpan":2,"visible":true},
+        {"id":"align","col":9,"row":6,"colSpan":3,"rowSpan":2,"visible":false}
+    ]})";
+    QString strErr;
+    const ScreenLayout layout = ScreenLayout::fromJson(QJsonDocument::fromJson(old).object(), &strErr);
+    CHECK_MESSAGE(strErr.isEmpty(), strErr.toStdString());               // 20261102 ZJH 不报错（静默）
+    CHECK(layout.find(QStringLiteral("align")) == nullptr);              // 20261102 ZJH 退役面板一条不留
+    for (const PanelPlacement& p : layout.panels()) CHECK_MESSAGE(panelTitle(p.strId) != p.strId, p.strId.toStdString());   // 20261102 ZJH 没有显示原始 id 的认不出面板
+    // 20261102 ZJH 没回落出厂：检查项还是用户拉长的 6 行（出厂是 4 行）
+    const PanelPlacement* pChecks = layout.find(QLatin1String(PanelId::kChecks));
+    REQUIRE(pChecks);
+    CHECK(pChecks->nRowSpan == 6);
+    CHECK(pChecks->bVisible);
+    QString strErr2;
+    CHECK(layout.validate(&strErr2));                                     // 20261102 ZJH 读回来的整份合法
+    CHECK(layout.panels().size() == ScreenLayout::defaultLayout().panels().size());   // 20261102 ZJH 缺的面板照旧按出厂补成隐藏
+    CHECK(ScreenLayout::defaultLayout().find(QStringLiteral("align")) == nullptr);   // 20261102 ZJH 出厂布局里也没有它了
+}
+
 // 20260922 ZJH **窗口最小尺寸的兜底**（用户 09-22：「整体画面又变了，退出按钮不见了」）。
 //
 // 实测机理：`拟合直线` 的「角度容差」varMax = 1e9、三位小数，编辑器是个要显示
@@ -221,10 +252,13 @@ TEST_CASE("Q3-T3 两套出厂布局：都合法、面板一样多；检测出厂
     // 20261011 ZJH 装配出厂
     CHECK(at(asmL, PanelId::kRail) == at(insp, PanelId::kRail));
     CHECK(at(asmL, PanelId::kImage) == at(insp, PanelId::kImage));
-    CHECK(at(asmL, PanelId::kAsmBoard) == PanelPlacement{QStringLiteral("asmBoard"), 9, 0, 3, 8, true});
-    for (const char* sz : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats, PanelId::kSideTabs}) CHECK_FALSE_MESSAGE(at(asmL, sz).bVisible, sz);   // 20261022 ZJH 界面 P1-b：右栏页签也藏
-    // 20261011 ZJH 两套里其余隐藏面板一样（SPC / 参数 / 报警 / 日志 / 历史 / 对位：出厂都不上屏）
-    for (const char* sz : {PanelId::kSpc, PanelId::kProps, PanelId::kAlarm, PanelId::kLog, PanelId::kHistory, PanelId::kAlign}) {
+    // 20261102 ZJH 第 1 刀 A9（docs/界面与原型操作对照-2026-11-02.md）：装配看板让出右栏下 2 行给右栏页签（模板 / 历史 / 报警 / 检查项），
+    // 混线时报警、历史、检测工位的检查项不再无处可看
+    CHECK(at(asmL, PanelId::kAsmBoard) == PanelPlacement{QStringLiteral("asmBoard"), 9, 0, 3, 6, true});
+    CHECK(at(asmL, PanelId::kSideTabs) == at(insp, PanelId::kSideTabs));   // 20261102 ZJH 页签与检测出厂同一格、上屏
+    for (const char* sz : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats}) CHECK_FALSE_MESSAGE(at(asmL, sz).bVisible, sz);   // 20261022 ZJH 界面 P1-b：右栏页签也藏
+    // 20261102 ZJH 两套里其余隐藏面板一样（SPC / 参数 / 报警 / 日志 / 历史：出厂都不上屏；对位面板随删 BV 退役）
+    for (const char* sz : {PanelId::kSpc, PanelId::kProps, PanelId::kAlarm, PanelId::kLog, PanelId::kHistory}) {
         CHECK_MESSAGE(at(asmL, sz) == at(insp, sz), sz);
         CHECK_FALSE_MESSAGE(at(insp, sz).bVisible, sz);
     }

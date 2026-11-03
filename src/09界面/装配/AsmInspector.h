@@ -28,6 +28,8 @@ class ToolRegistry;   // 20261021 ZJH Q17-P4：键名换中文（只用指针）
 
 namespace quartz::ui {
 
+class AsmRefPanel;   // 20261102 ZJH 第 2 刀 P1：基准面板（只用指针）
+
 // 20261031 ZJH 检查器页：看装配主干工步上次用的参数、输入输出与重放差异
 class AsmInspector : public QWidget {
     Q_OBJECT
@@ -69,6 +71,10 @@ public:
     bool clearPickSlotEnabled() const;                   // 「清这一槽」能不能按
     QString clearPickSlotTip() const;                    // 「清这一槽」的悬停说明（灰着时带原因）
     QString pickSlotNoteText() const;                    // 表下的结论（不是拾取求解节点 = 空）
+    // 20261102 ZJH 第 2 刀 P1（A8）：「拍照定位·对象」页的基准段（目标+对象位置才有）
+    AsmRefPanel* refPanel() const { return m_pRefPanel; }   // 基准面板（用例按面板的口子点、敲）
+    bool refShown() const;                               // 基准段露着
+    QString refNoteText() const;                         // 基准段下面最近一次设基准的结论
 
 protected:
     void showEvent(QShowEvent* pEvent) override;   // 上屏：立刻取一次、开始定时
@@ -94,6 +100,8 @@ private:
     int selectedPickRow() const;                    // 选中的行（没选 = −1；只有一行时就是它）
     void onClearPickSlot();                         // 按了「清这一槽」：第一下上膛、3 秒内第二下经钩子清
     void disarmClearPickSlot();                     // 退出「再点一次」的状态（按钮文字复原）
+    // 20261102 ZJH 第 2 刀 P1（A8）：基准段
+    void refreshRefs();                             // 选中「拍照定位·对象」且有目标+对象位置才露；忙时灰着；字跟引擎变量
 
     AssemblyHooks m_hooks;                 // 组合根的钩子
     const vision::ToolRegistry* m_pRegistry = nullptr;   // 20261021 ZJH Q17-P4：注册表（不拥有；空 = 键名不换）
@@ -129,7 +137,7 @@ private:
     bool m_bLastOffsetOk = false;          // 最近一次改格子成没成（用例读）
     bool m_bOffsetsSized = false;          // 名称列宽量过了（只量一次）
     bool m_bOffsetBlockedNote = false;     // 表下现在写的是「改不了」的原因（改得了之后要清掉）
-    QString m_strOffsetProduct;            // 20261029 ZJH 审核 A3-2：表上这份补偿量是哪个品种的（改格子时交给运行时核，PLC 刚换了品种就拒）
+    QString m_strOffsetOwner;            // 20261029 ZJH 审核 A3-2：表上这份补偿量是哪个品种的（20261102 ZJH 第 2 刀：是哪份引擎变量的 owner——改格子时交给运行时核，换过配方就拒）
     QLabel* m_pBiasHead = nullptr;         // 20261012 ZJH Q7-T5 EWMA 偏置段的标题（只在补偿节点页上屏）
     QLabel* m_pBiasText = nullptr;         // 20261012 ZJH Q7-T5 EWMA 偏置一行（开没开、B 与件数）
     QPushButton* m_pBtnClearBias = nullptr;   // 20261012 ZJH Q7-T5 清零
@@ -137,7 +145,7 @@ private:
     bool m_bLastClearOk = false;           // 20261012 ZJH Q7-T5 最近一次清零成没成（用例读）
     bool m_bClearArmed = false;            // 20261012 ZJH Q7 评审 B-I4：按过一下、等第二下（3 秒）
     QTimer* m_pClearArm = nullptr;         // 20261012 ZJH Q7 评审 B-I4：「再点一次」的倒计时
-    QString m_strBiasNoteProduct;          // 20261012 ZJH Q7 评审 B-M5：结论是哪个品种的（换品种清掉）
+    QString m_strBiasNoteOwner;          // 20261012 ZJH Q7 评审 B-M5：结论是哪个品种的（20261102 ZJH 第 2 刀：哪份引擎变量的 owner，换了清掉；空 = 结论不属于哪份）
     QLabel* m_pPickHead = nullptr;         // 20261013 ZJH Q9c-T6 示教槽段的标题（只在拾取求解页上屏）
     QTableWidget* m_pPickSlots = nullptr;  // 20261013 ZJH Q9c-T6 示教槽表（列：槽、示教时刻、抓取位姿、料坐标系）
     QPushButton* m_pBtnClearSlot = nullptr;   // 20261013 ZJH Q9c-T6 清这一槽
@@ -147,7 +155,10 @@ private:
     int m_nArmedSlot = -1;                 // 20261013 ZJH Q9c-T6 上膛的槽（−1 = 没上膛）
     bool m_bLastClearSlotOk = false;       // 20261013 ZJH Q9c-T6 最近一次清槽成没成（用例读）
     bool m_bPickSized = false;             // 20261013 ZJH Q9c-T6 列宽量过了（只量一次）
-    QString m_strSlotNoteProduct;          // 20261013 ZJH Q9c-T6 结论是哪个品种的（换品种清掉）
+    QString m_strSlotNoteOwner;          // 20261013 ZJH Q9c-T6 结论是哪个品种的（20261102 ZJH 第 2 刀：哪份引擎变量的 owner，换了清掉；空 = 结论不属于哪份）
+    QLabel* m_pRefHead = nullptr;          // 20261102 ZJH 第 2 刀 P1：基准段的标题（只在「拍照定位·对象」页、有目标+对象位置时上屏）
+    AsmRefPanel* m_pRefPanel = nullptr;    // 20261102 ZJH 基准面板（与向导第 4 步共用）
+    QLabel* m_pRefNote = nullptr;          // 20261102 ZJH 最近一次设基准的结论
 };
 
 }  // namespace quartz::ui

@@ -667,15 +667,15 @@ bool plcCheck(const QJsonObject& comm, QString* pErr) {
 
 // 20261101 ZJH P2-1：通道下拉的候选——comm 段里能读写寄存器的通道，口径与 10应用 asmWordChannels 一字不差（09 不能依赖 10，自己只读名字与协议类型）
 TEST_CASE("P2-1 PLC channel choices: word-capable channels of the comm section in order, the same as asmWordChannels; a value missing from them is shown tagged") {
-    // 20261101 ZJH 七种协议各一条，外加一条空名、一条缺协议（缺省 modbusTcp）
+    // 20261102 ZJH 六种协议各一条（第 3 刀 P3：pcLinkBv 随 BV 删了），外加一条空名、一条缺协议（缺省 modbusTcp）
     QJsonArray arr;
     arr << plcCh(QStringLiteral("mb"), QStringLiteral("modbusTcp")) << plcCh(QStringLiteral("rtu"), QStringLiteral("modbusRtu"))
         << plcCh(QStringLiteral("mc"), QStringLiteral("mc3e")) << plcCh(QStringLiteral("kv"), QStringLiteral("pcLink"))
-        << plcCh(QStringLiteral("bv"), QStringLiteral("pcLinkBv")) << plcCh(QStringLiteral("up"), QStringLiteral("ascii"))
+        << plcCh(QStringLiteral("up"), QStringLiteral("ascii"))
         << plcCh(QStringLiteral("arm"), QStringLiteral("text")) << plcCh(QStringLiteral("  "), QStringLiteral("modbusTcp"))
         << QJsonObject{{QStringLiteral("name"), QStringLiteral("dflt")}};
     const QJsonObject comm{{QStringLiteral("channels"), arr}};   // 20261101 ZJH comm 段
-    const QStringList lstWant{QStringLiteral("mb"), QStringLiteral("rtu"), QStringLiteral("mc"), QStringLiteral("kv"), QStringLiteral("bv"), QStringLiteral("dflt")};
+    const QStringList lstWant{QStringLiteral("mb"), QStringLiteral("rtu"), QStringLiteral("mc"), QStringLiteral("kv"), QStringLiteral("dflt")};
     CHECK(plcWordChannels(comm) == lstWant);                         // 20261101 ZJH 去掉 ascii / text 与空名
     CHECK(plcWordChannels(comm) == app::asmWordChannels(comm));      // 20261101 ZJH 与装配那一份同口径
     CHECK(plcWordChannels(QJsonObject()).isEmpty());                 // 20261101 ZJH 没有 comm 段：没有候选

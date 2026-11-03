@@ -11,10 +11,11 @@ namespace {
 
 // 20260913 ZJH 这些键在 fromJson 里被显式消费；toJson 会重新写出它们，
 // 所以存进 extra 的只该是**它们之外**的键，否则往返一次会出现重复
-// 20261005 ZJH BV 复刻 P1-2：加 reconnectIntervalMs、keepLinkOnTimeout（通道级）
+// 20261005 ZJH BV 复刻 P1-2：加 reconnectIntervalMs（通道级）
+// 20261102 ZJH 决定 U2 删 BV：去掉 keepLinkOnTimeout（超时不断链随 BV 删了）。老文件里还写着它的，按未知键原样留进 extra，
+// 不起作用也不报错（这一段对未知键一向放行），装载照常
 const char* const kConsumedTop[] = {"name", "kind", "transport", "protocol",
-                                    "requestTimeoutMs", "addrPrefix", "registerSize", "reconnectIntervalMs",
-                                    "keepLinkOnTimeout"};
+                                    "requestTimeoutMs", "addrPrefix", "registerSize", "reconnectIntervalMs"};
 
 // 20261031 ZJH JSON 字符串按 Latin-1 转成字节，不是字符串时用缺省值
 QByteArray byteArrayFromJson(const QJsonValue& v, const QByteArray& fallback) {
@@ -50,30 +51,6 @@ bool parseAscii(const QJsonObject& proto, AsciiTemplateOptions* pOut, QString* p
         return false;  // 20261031 ZJH 配置错
     }
     return true;       // 20261031 ZJH 解析成功
-}
-
-// 20261005 ZJH BV 复刻 P1-2：pcLinkBv 方言的 protocol 段。键：
-//   terminator   "CR" | "CRLF"（大小写不论；BV 配置就是这两个字面量），缺省 "CR"
-//   maxWords     单帧最多几个字，缺省 200，钳到 [1, 1000]
-//   openLinkOnE1 读应答 E1 时先发 CR 开链路，缺省 false（只有串口 62 打开）
-bool parsePcLinkBv(const QJsonObject& proto, KeyencePcLinkBvOptions* pOut, QString* pErr, const QString& strName) {
-    const QString strTerm = proto.value(QStringLiteral("terminator")).toString(QStringLiteral("CR")).trimmed().toUpper();   // 结束符字面量
-    if (strTerm == QLatin1String("CR")) {          // 只有回车
-        pOut->bCrLf = false;                       // 20261031 ZJH 记为只有回车
-    } else if (strTerm == QLatin1String("CRLF")) {  // 回车换行
-        pOut->bCrLf = true;                        // 20261031 ZJH 记为回车换行
-    } else {                                       // 20261005 ZJH 别的写法在装配期就拒：结束符错的现场表现是一直超时，比一句配置错难查
-        if (pErr) {  // 20261031 ZJH 调用方要原因时才写
-            // 20261031 ZJH 报结束符不认识，带通道名与原写法
-            *pErr = QCoreApplication::translate("CommConfig", "通道 %1：protocol.terminator 不认识「%2」，只接受 CR / CRLF")
-                        .arg(strName, strTerm);
-        }
-        return false;  // 20261031 ZJH 配置错
-    }
-    // 20261005 ZJH 上限钳位而不是拒绝：BV 自己也只是 max(值, 2)，导入的数超过 KV 硬上限 1000 时取 1000
-    pOut->nMaxWordsPerRequest = std::clamp(proto.value(QStringLiteral("maxWords")).toInt(200), 1, KeyencePcLinkBv::kMaxWordsHardLimit);
-    pOut->bOpenLinkOnE1 = proto.value(QStringLiteral("openLinkOnE1")).toBool(false);   // 开链路开关
-    return true;   // 解析成功
 }
 
 // 20261012 ZJH Q9a：文本协议的 protocol 段。键：terminator "CRLF" | "CR" | "LF"（大小写不论），缺省 "CRLF"。
@@ -282,15 +259,14 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
         const QJsonObject pr = c.value(QStringLiteral("protocol")).toObject();
         // 20261031 ZJH 协议类型，缺省 modbusTcp
         cc.strProtocol = pr.value(QStringLiteral("type")).toString(QStringLiteral("modbusTcp"));
-        // 20261005 ZJH BV 复刻 P1-2：白名单加 pcLinkBv（基恩士上位链路 BV 口径）
+        // 20261102 ZJH 第 3 刀 P3（D2）：白名单去掉 pcLinkBv（基恩士上位链路 BV 口径随 BV 删了；老方案装载时已换成 pcLink，见 01视觉内核/LegacyComm.h）
         if (cc.strProtocol != QLatin1String("modbusTcp") && cc.strProtocol != QLatin1String("modbusRtu")
-            && cc.strProtocol != QLatin1String("mc3e")
-            && cc.strProtocol != QLatin1String("pcLink") && cc.strProtocol != QLatin1String("pcLinkBv")
+            && cc.strProtocol != QLatin1String("mc3e") && cc.strProtocol != QLatin1String("pcLink")
             && cc.strProtocol != QLatin1String("ascii") && cc.strProtocol != QLatin1String("text")) {
             if (pErr) {  // 20261031 ZJH 调用方要原因时才写
-                // 20261031 ZJH 报协议类型不认识，列出可接受的七种
+                // 20261102 ZJH 报协议类型不认识，列出可接受的六种
                 *pErr = QCoreApplication::translate("CommConfig", "通道 %1：protocol.type 不认识「%2」，只接受 "
-                                       "modbusTcp / modbusRtu / mc3e / pcLink / pcLinkBv / ascii / text").arg(cc.strName, cc.strProtocol);
+                                       "modbusTcp / modbusRtu / mc3e / pcLink / ascii / text").arg(cc.strName, cc.strProtocol);
             }
             return false;  // 20261031 ZJH 配置错
         }
@@ -315,10 +291,6 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
         if (cc.strProtocol == QLatin1String("ascii") && !parseAscii(pr, &cc.ascii, pErr, cc.strName)) {
             return false;  // 20261031 ZJH 配置错
         }
-        // 20261005 ZJH BV 复刻 P1-2：pcLinkBv 的三个显式键（结束符、单帧上限、E1 开链路）
-        if (cc.strProtocol == QLatin1String("pcLinkBv") && !parsePcLinkBv(pr, &cc.pcLinkBv, pErr, cc.strName)) {
-            return false;  // 20261031 ZJH 配置错
-        }
         // 20261012 ZJH Q9a：文本协议的传输与结束符（从站形态上面已经拒了：从站只支持 modbusTcp）
         if (cc.strProtocol == QLatin1String("text") && !parseText(pr, cc.strTransport, &cc.eTextTerminator, pErr, cc.strName)) {
             return false;  // 20261031 ZJH 配置错
@@ -334,8 +306,6 @@ bool CommConfig::fromJson(const QJsonObject& o, CommConfig* pOut, QString* pErr)
         // 20261005 ZJH BV 复刻 S-FRM-05：固定重连间隔。缺省 / 0 / 负数 = 用退避表（记 0）；正数钳到 [100, 10000]
         const int nReconnect = c.value(QStringLiteral("reconnectIntervalMs")).toInt(0);   // 配置原值
         cc.nReconnectIntervalMs = nReconnect > 0 ? std::clamp(nReconnect, 100, 10000) : 0;  // 20261031 ZJH 正数钳到 100 到 10000，其余记 0 用退避表
-        // 20261005 ZJH BV 复刻 S-FRM-05（评审 R1/R2）：超时不断链。缺省 false = 原行为（超时即断链重连）
-        cc.bKeepLinkOnTimeout = c.value(QStringLiteral("keepLinkOnTimeout")).toBool(false);
 
         // ---- 未知键留档 ----
         for (auto it = c.begin(); it != c.end(); ++it) {
@@ -388,12 +358,6 @@ QJsonObject CommConfig::toJson() const {
                                                                                           : "none";
             pr.insert(QStringLiteral("checksum"), QLatin1String(szSum));  // 20261031 ZJH 校验种类
         }
-        if (c.strProtocol == QLatin1String("pcLinkBv")) {                 // 20261031 ZJH BV 口径基恩士：写三项方言选项
-            // 20261005 ZJH BV 复刻 P1-2：三个键都写出（与 fromJson 的缺省值无关，读的人一眼看得见实际生效值）
-            pr.insert(QStringLiteral("terminator"), c.pcLinkBv.bCrLf ? QStringLiteral("CRLF") : QStringLiteral("CR"));
-            pr.insert(QStringLiteral("maxWords"), c.pcLinkBv.nMaxWordsPerRequest);  // 20261031 ZJH 单帧上限
-            pr.insert(QStringLiteral("openLinkOnE1"), c.pcLinkBv.bOpenLinkOnE1);    // 20261031 ZJH E1 开链路开关
-        }
         if (c.strProtocol == QLatin1String("text")) {  // 20261031 ZJH 文本协议：写结束符
             // 20261012 ZJH Q9a：结束符总写出（读的人一眼看得见实际生效值）
             const char* szTerm = c.eTextTerminator == TextTerminator::Cr   ? "CR"
@@ -412,8 +376,6 @@ QJsonObject CommConfig::toJson() const {
         if (c.bSlave) o.insert(QStringLiteral("registerSize"), c.nRegisterSize);                  // 20261031 ZJH 只有从站写映像字数
         // 20261005 ZJH BV 复刻 S-FRM-05：只在配了固定间隔时写出——没配的老方案往返一次，输出与原来一字不差
         if (c.nReconnectIntervalMs > 0) o.insert(QStringLiteral("reconnectIntervalMs"), c.nReconnectIntervalMs);
-        // 20261005 ZJH 评审 R1/R2：只在打开时写出——老方案往返一次，输出一字不差
-        if (c.bKeepLinkOnTimeout) o.insert(QStringLiteral("keepLinkOnTimeout"), true);
         arr.append(o);  // 20261031 ZJH 这一条通道写完，收进数组
     }
     QJsonObject out;    // 20261031 ZJH 整个 comm 段

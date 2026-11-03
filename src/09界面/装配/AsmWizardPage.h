@@ -38,6 +38,7 @@ class QVBoxLayout;      // 20261031 ZJH 竖排布局（训练按钮、基准行�
 namespace quartz::ui {
 
 class AsmStageBoard;  // 20261031 ZJH 第 2 步的阶段板，只用指针故前置声明
+class AsmRefPanel;    // 20261102 ZJH 第 2 刀 P1：第 4 步的基准面板（与检查器共用），只用指针故前置声明
 class ElidedChip;     // 20261031 ZJH 会让路的提示行，只用指针故前置声明
 class InfoTip;   // 20261028 ZJH P3-h：口径说明收进 ⓘ
 
@@ -97,9 +98,10 @@ public:
     bool finishEnabled() const;                            // 「完成，出现在工作台」
     bool pressTrainMark(const QString& strPosition);       // 按某个位置的「去训练 Mark」
     // 20261026 ZJH P2-g3 第 4 步基准行的用例口子（与点按钮同一条路）
+    // 20261102 ZJH 第 2 刀 P1（A8）：基准行挪进共用面板 AsmRefPanel（检查器也用它），去掉「填入」——数框改完离开就生效
     QString refRowText(const QString& strPosition) const;  // 那一行的说法（没有这一行 = 空）
-    bool pressRefUi(const QString& strPosition, int nMode);  // 按「设为基准（当前这件）」0 /「用图像中心」1 /「填入」2（灰着或没有 = 假）
-    bool setRefSpinsUi(const QString& strPosition, double dX, double dY, double dDeg);   // 在那一行三个数框里填数
+    bool pressRefUi(const QString& strPosition, int nMode);  // 按「设为基准（当前这件）」0 /「用图像中心」1（灰着或没有 = 假）
+    bool typeRefSpinsUi(const QString& strPosition, double dX, double dY, double dDeg);   // 20261102 ZJH 在那一行三个数框里敲数再离开（改了就写进去）
     bool setLookAtUi(int nRow, const QString& strLookAt);  // 20261026 ZJH P2-g3 第 1 步某一行「看哪个 Mark」格里打字
     bool setTargetEveryUi(int nRow, bool bEvery);          // 20261026 ZJH P2-g3 第 1 步某一行「目标从哪来」（只目标行能选）
     bool setLocatorUi(int nRow, const QString& strLocator);  // 20261027 ZJH A2-a2b 第 1 步某一行「定位方式」（空 = Mark 模板，corner = 找顶点）
@@ -226,9 +228,7 @@ private:
     void onBaseOwnToggled(bool bOn);         // 20261013 ZJH Q9b 评审 B-I2：勾 / 取消「单独基准位」
     bool readCurrentPose(align::Axis3* pOut, QString* pErr);   // 20261013 ZJH Q9b 评审 B-M1：读当前位姿（产线发不了时不读；读的时候忙光标）
     void syncStep4();                        // 去训练 Mark、试跑、完成
-    void syncRefRows();                      // 20261026 ZJH P2-g3 第 4 步目标+对象的基准行（位置变了重摆；字与能不能点每次刷）
-    // 20261026 ZJH P2-g3 设基准：nMode 0 = 当前这件（最近一拍的对象位姿）/ 1 = 图像中心 / 2 = 填的数
-    void onSetReference(const QString& strPosition, int nMode);
+    void syncRefRows();                      // 20261026 ZJH P2-g3 第 4 步目标+对象的基准行（20261102 ZJH 交给共用面板：换定义、忙不忙、刷字）
     void onDraftChanged();                   // 草稿改了：原因行跟上；建过就起停手定时器
     void applyDraft();                       // 停手定时器到点：合法就经 fnApplyDef 写进方案
     void reloadFromSolution();               // 建过之后：读回方案里那份（带位置工位名）
@@ -378,9 +378,7 @@ private:
     QWidget* m_pTrainBox = nullptr;          // 「去训练 Mark」按钮们的容器
     QVBoxLayout* m_pTrainLay = nullptr;      // 它的布局
     QStringList m_lstTrainPositions;         // 按钮对应的位置名（重摆按钮时比对，没变不重摆）
-    QWidget* m_pRefBox = nullptr;            // 20261026 ZJH P2-g3 目标+对象的基准行们的容器
-    QVBoxLayout* m_pRefLay = nullptr;        // 20261026 ZJH 它的布局
-    QStringList m_lstRefRows;                // 20261026 ZJH 基准行对应的位置（名|位置工位；没变不重摆）
+    AsmRefPanel* m_pRefPanel = nullptr;      // 20261102 ZJH 第 2 刀 P1：目标+对象的基准面板（与检查器共用；原来的基准行容器、布局、位置表都在它里面）
     QSpinBox* m_pTrialN = nullptr;           // 试跑次数
     QPushButton* m_pTrial = nullptr;         // 试跑
     ElidedChip* m_pTrialWhy = nullptr;       // 试跑不能按的原因 / 进度

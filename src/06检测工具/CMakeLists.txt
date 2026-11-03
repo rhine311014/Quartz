@@ -74,8 +74,8 @@ add_subdirectory(45深度学习异常检测)
 add_subdirectory(46深度学习分割)
 # 20260930 ZJH 趋势边缘（TrendEdge）：scripts/new_tool.ps1 生成
 add_subdirectory(47趋势边缘)
-# 20261005 ZJH BV 粗定位（BvRoughLocate，BetterVision 101 复刻，对位 P1-5a）：scripts/new_tool.ps1 生成
-add_subdirectory(48粗定位)
+# 20261102 ZJH 第 3 刀 P3（决定 U2 删 BV）：BV 粗定位（BvRoughLocate，原 48粗定位）插件删除；老方案里的这种节点打开时由
+# 01视觉内核/LegacyLocate 换成形状匹配
 # 20261021 ZJH 点集拟合（FitPoints）：scripts/new_tool.ps1 生成
 add_subdirectory(49点集拟合)
 # 20261021 ZJH 数据历史（DataHistory）：scripts/new_tool.ps1 生成

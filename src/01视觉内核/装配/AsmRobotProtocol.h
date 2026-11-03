@@ -42,7 +42,7 @@ struct AsmRobotMotionDef {
 // 20261012 ZJH Q9a-T4 机器人请求的设置（方案 robotReq 段，只在开着时写；设计 §1.6）：
 //   机械手 → 视觉：REQ <动作> [品种] [件号]        动作 = 命令号 1–8（同 PLC 命令字）或名字 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB /
 //                                                   PICKTEACH（TEACH）/ PICK；20261013 ZJH Q9c 评审 A-I2：GRIP（或 9）= 记抓取位；
-//                                                   品种 1 起（0 = 不换），件号无符号整数
+//                                                   品种 1 起（0 = 不换；20261102 ZJH 第 2 刀 D3：只认不换，2 起回错误码 3），件号无符号整数
 //   视觉 → 机械手：OK <动作> x,y,rz,dx,dy,dd,loops（成功：实轴目标 = 控制器坐标、偏差 / 残差、闭环次数）
 //                 NG <动作> <错误码>（判 NG / 出错 / 忙 / 被中止；错误码同 PLC 的错误码表）
 struct AsmRobotReqDef {

@@ -559,68 +559,22 @@
                     {
                         "name": "Mark",
                         "params": {
-                            "acceptScore": 0.6,
-                            "accuracy": "fine",
-                            "coarseScale": 5,
-                            "cycleNumber": 1,
-                            "fine": "",
-                            "fixedPosMode": "point",
-                            "fixedPosMode2": "point",
-                            "geoRoi": {
-                                "col": 50,
-                                "len1": 50,
-                                "len2": 50,
-                                "phi": 0,
-                                "row": 50
-                            },
-                            "geoSkew": 0,
-                            "grau": 4,
-                            "imageChannel": "gray",
-                            "lengthThre": 20,
-                            "maskFile": "",
-                            "mode": "region",
-                            "modelPointMode": "custom",
-                            "modelPointX": 320,
-                            "modelPointY": 240,
+                            "minScore": 0.6,
                             "modelRoi": {
-                                "c1": 195.5818529112383,
-                                "c2": 444.41814708876166,
-                                "r1": 115.5818529112383,
-                                "r2": 364.4181470887617
+                                "c1": 195,
+                                "c2": 445,
+                                "r1": 115,
+                                "r2": 365
                             },
-                            "noiseThre": 10,
-                            "refImage": "demo_assembly/scene/ref/ref_target_1.png",
-                            "searchAngleHigh": 5,
-                            "searchAngleLow": -5,
-                            "searchMode": "full",
-                            "searchNum": 1,
-                            "searchRoi": {
-                                "c1": 0,
-                                "c2": 100,
-                                "r1": 0,
-                                "r2": 100
-                            },
-                            "secondPoint": false,
-                            "secondPointX": 0,
-                            "secondPointY": 0,
-                            "sharpEnable": false,
-                            "sharpThre": 0.5,
-                            "sizeHigh": 1,
-                            "sizeLow": 1,
-                            "sortEnable": false,
-                            "sortGap": 64,
-                            "sortMethod": "x",
-                            "sortOrderX": "desc",
-                            "sortOrderY": "desc",
-                            "toolType": "101",
-                            "trainAngleHigh": 5,
-                            "trainAngleLow": -5
+                            "originCol": 0,
+                            "originRow": 0,
+                            "refImage": "demo_assembly/scene/ref/ref_target_1.png"
                         },
                         "pos": {
                             "x": 0,
                             "y": 120
                         },
-                        "type": "BvRoughLocate"
+                        "type": "ShapeMatch"
                     }
                 ]
             },
@@ -666,68 +620,22 @@
                     {
                         "name": "Mark",
                         "params": {
-                            "acceptScore": 0.6,
-                            "accuracy": "fine",
-                            "coarseScale": 5,
-                            "cycleNumber": 1,
-                            "fine": "",
-                            "fixedPosMode": "point",
-                            "fixedPosMode2": "point",
-                            "geoRoi": {
-                                "col": 50,
-                                "len1": 50,
-                                "len2": 50,
-                                "phi": 0,
-                                "row": 50
-                            },
-                            "geoSkew": 0,
-                            "grau": 4,
-                            "imageChannel": "gray",
-                            "lengthThre": 20,
-                            "maskFile": "",
-                            "mode": "region",
-                            "modelPointMode": "custom",
-                            "modelPointX": 320,
-                            "modelPointY": 240,
+                            "minScore": 0.6,
                             "modelRoi": {
-                                "c1": 285.89546322780956,
-                                "c2": 354.1045367721904,
-                                "r1": 205.89546322780956,
-                                "r2": 274.1045367721904
+                                "c1": 285,
+                                "c2": 355,
+                                "r1": 205,
+                                "r2": 275
                             },
-                            "noiseThre": 10,
-                            "refImage": "demo_assembly/scene/ref/ref_object_1.png",
-                            "searchAngleHigh": 5,
-                            "searchAngleLow": -5,
-                            "searchMode": "full",
-                            "searchNum": 1,
-                            "searchRoi": {
-                                "c1": 0,
-                                "c2": 100,
-                                "r1": 0,
-                                "r2": 100
-                            },
-                            "secondPoint": false,
-                            "secondPointX": 0,
-                            "secondPointY": 0,
-                            "sharpEnable": false,
-                            "sharpThre": 0.5,
-                            "sizeHigh": 1,
-                            "sizeLow": 1,
-                            "sortEnable": false,
-                            "sortGap": 64,
-                            "sortMethod": "x",
-                            "sortOrderX": "desc",
-                            "sortOrderY": "desc",
-                            "toolType": "101",
-                            "trainAngleHigh": 5,
-                            "trainAngleLow": -5
+                            "originCol": 0,
+                            "originRow": 0,
+                            "refImage": "demo_assembly/scene/ref/ref_object_1.png"
                         },
                         "pos": {
                             "x": 0,
                             "y": 120
                         },
-                        "type": "BvRoughLocate"
+                        "type": "ShapeMatch"
                     }
                 ]
             },
@@ -773,68 +681,22 @@
                     {
                         "name": "Mark",
                         "params": {
-                            "acceptScore": 0.6,
-                            "accuracy": "fine",
-                            "coarseScale": 5,
-                            "cycleNumber": 1,
-                            "fine": "",
-                            "fixedPosMode": "point",
-                            "fixedPosMode2": "point",
-                            "geoRoi": {
-                                "col": 50,
-                                "len1": 50,
-                                "len2": 50,
-                                "phi": 0,
-                                "row": 50
-                            },
-                            "geoSkew": 0,
-                            "grau": 4,
-                            "imageChannel": "gray",
-                            "lengthThre": 20,
-                            "maskFile": "",
-                            "mode": "region",
-                            "modelPointMode": "custom",
-                            "modelPointX": 320,
-                            "modelPointY": 240,
+                            "minScore": 0.6,
                             "modelRoi": {
-                                "c1": 195.79074336649768,
-                                "c2": 444.2092566335023,
-                                "r1": 115.79074336649768,
-                                "r2": 364.2092566335023
+                                "c1": 195,
+                                "c2": 445,
+                                "r1": 115,
+                                "r2": 365
                             },
-                            "noiseThre": 10,
-                            "refImage": "demo_assembly/scene/ref/ref_target_2.png",
-                            "searchAngleHigh": 5,
-                            "searchAngleLow": -5,
-                            "searchMode": "full",
-                            "searchNum": 1,
-                            "searchRoi": {
-                                "c1": 0,
-                                "c2": 100,
-                                "r1": 0,
-                                "r2": 100
-                            },
-                            "secondPoint": false,
-                            "secondPointX": 0,
-                            "secondPointY": 0,
-                            "sharpEnable": false,
-                            "sharpThre": 0.5,
-                            "sizeHigh": 1,
-                            "sizeLow": 1,
-                            "sortEnable": false,
-                            "sortGap": 64,
-                            "sortMethod": "x",
-                            "sortOrderX": "desc",
-                            "sortOrderY": "desc",
-                            "toolType": "101",
-                            "trainAngleHigh": 5,
-                            "trainAngleLow": -5
+                            "originCol": 0,
+                            "originRow": 0,
+                            "refImage": "demo_assembly/scene/ref/ref_target_2.png"
                         },
                         "pos": {
                             "x": 0,
                             "y": 120
                         },
-                        "type": "BvRoughLocate"
+                        "type": "ShapeMatch"
                     }
                 ]
             },
@@ -880,68 +742,22 @@
                     {
                         "name": "Mark",
                         "params": {
-                            "acceptScore": 0.6,
-                            "accuracy": "fine",
-                            "coarseScale": 5,
-                            "cycleNumber": 1,
-                            "fine": "",
-                            "fixedPosMode": "point",
-                            "fixedPosMode2": "point",
-                            "geoRoi": {
-                                "col": 50,
-                                "len1": 50,
-                                "len2": 50,
-                                "phi": 0,
-                                "row": 50
-                            },
-                            "geoSkew": 0,
-                            "grau": 4,
-                            "imageChannel": "gray",
-                            "lengthThre": 20,
-                            "maskFile": "",
-                            "mode": "region",
-                            "modelPointMode": "custom",
-                            "modelPointX": 320,
-                            "modelPointY": 240,
+                            "minScore": 0.6,
                             "modelRoi": {
-                                "c1": 285.94768584162443,
-                                "c2": 354.05231415837557,
-                                "r1": 205.94768584162443,
-                                "r2": 274.05231415837557
+                                "c1": 285,
+                                "c2": 355,
+                                "r1": 205,
+                                "r2": 275
                             },
-                            "noiseThre": 10,
-                            "refImage": "demo_assembly/scene/ref/ref_object_2.png",
-                            "searchAngleHigh": 5,
-                            "searchAngleLow": -5,
-                            "searchMode": "full",
-                            "searchNum": 1,
-                            "searchRoi": {
-                                "c1": 0,
-                                "c2": 100,
-                                "r1": 0,
-                                "r2": 100
-                            },
-                            "secondPoint": false,
-                            "secondPointX": 0,
-                            "secondPointY": 0,
-                            "sharpEnable": false,
-                            "sharpThre": 0.5,
-                            "sizeHigh": 1,
-                            "sizeLow": 1,
-                            "sortEnable": false,
-                            "sortGap": 64,
-                            "sortMethod": "x",
-                            "sortOrderX": "desc",
-                            "sortOrderY": "desc",
-                            "toolType": "101",
-                            "trainAngleHigh": 5,
-                            "trainAngleLow": -5
+                            "originCol": 0,
+                            "originRow": 0,
+                            "refImage": "demo_assembly/scene/ref/ref_object_2.png"
                         },
                         "pos": {
                             "x": 0,
                             "y": 120
                         },
-                        "type": "BvRoughLocate"
+                        "type": "ShapeMatch"
                     }
                 ]
             },

@@ -212,10 +212,10 @@ void AsmPositionTable::rebuildRows() {
             // 20261031 ZJH 料的悬停说明
             pRole->setItemData(pRole->count() - 1, tr("料：料盘相机拍的料 Mark（料在世界里固定、不随平台），只在拾取段拍、不配对；点号是 Mark 序号 1–2"), Qt::ToolTipRole);
         }
-        // 20261026 ZJH P2-g3 目标+对象：固定上料相机一次拍，目标是设好的基准图像位置（向导第 4 步设基准）
+        // 20261026 ZJH P2-g3 目标+对象：固定上料相机一次拍，目标是设好的基准图像位置（20261102 ZJH 第 2 刀 P1：检查器「拍照定位·对象」页设基准，向导第 4 步同一个面板）
         pRole->addItem(tr("目标+对象"), static_cast<int>(assembly::AsmRole::TargetRef));
         // 20261031 ZJH 目标+对象的悬停说明
-        pRole->setItemData(pRole->count() - 1, tr("目标+对象：一个位置自己成一个点——拍到的是对象，目标是事先设好的基准图像位置（向导第 4 步「设为基准」）；只许固定安装"),
+        pRole->setItemData(pRole->count() - 1, tr("目标+对象：一个位置自己成一个点——拍到的是对象，目标是事先设好的基准图像位置（检查器「拍照定位·对象」页「基准」里设）；只许固定安装"),
                            Qt::ToolTipRole);
         pRole->setCurrentIndex(pRole->findData(static_cast<int>(p.eRole)));  // 20261031 ZJH 选上当前用途
         guardWheel(pRole);   // 20261014 ZJH Q10b 评审 B-I3：不换用途

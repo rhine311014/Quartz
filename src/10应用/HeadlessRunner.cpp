@@ -17,8 +17,6 @@
 #include "SoakVerdict.h"        // 20260905 ZJH S2-b Task 5：soak 分支的六条判据纯函数
 #include "Solution.h"
 #include "LinkAssembler.h"   // 20260914 ZJH HC7：主从接线，与界面那条路同款
-#include "AlignAssembler.h"  // 20261006 ZJH BV 对位 P1-4D：对位接线，与界面那条路同款
-#include "AlignProductOps.h"  // 20261007 ZJH P2 收口 M2：无头的品种动作同步器
 #include "BuiltinTools.h"   // 20261011 ZJH Q2d：内核自带的流程工具（触发工位）
 #include "AsmToolRegistry.h"   // 20261010 ZJH Q1 装配：主干内置工步的注册（与界面那条路同款）
 #include "AssemblyAssembler.h"  // 20261010 ZJH Q1 装配：装配工位的组合根接线
@@ -293,25 +291,7 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     LinkAssembler linkAsm;
     // 20261031 ZJH 主从接线失败：退出码 4
     if (!linkAsm.build(solution, assembler, &strErr)) { out << "link failed: " << strErr << "\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }
-    // 20261006 ZJH BV 对位 P1-4D：对位接线，与界面那条路逐字同款（装配器 build 之后、链路之后；方案没有 align 段时什么都不建）。
-    // 声明在装配器与 linkAsm 之后：函数返回时它先析构（停引擎、摘掉挂在装配器上的拆工位钩子）
-    // 20261007 ZJH P2 收口 M2（D-213）：PLC 的 FPEP / FPCP 同步定位模板——无头没有界面线程，方案只有这里会写：监听在引擎线程上直接改节点参数
-    //（热更新到位置工位）、交回带应用探针的回执，引擎等它应用到节点再回复 PLC。修前无头不接监听，模板不跟着清 / 拷（D-142 订正）。
-    // 同步器声明在对位接线**之前**：逆序析构时对位接线先停引擎，之后再没有监听调它；它要的运行数据经指针间接取（构造时对位接线还没建）
-    AlignAssembler* pAlignAsm = nullptr;   // 20261007 ZJH 对位接线（下一行之后才有）
-    // 20261031 ZJH 品种动作同步器：方案、注册表、装配器，运行数据经指针现取
-    AlignProductOpSyncer productOps(solution, registry, assembler, [&pAlignAsm](const QString& strWs) { return pAlignAsm ? pAlignAsm->store(strWs) : nullptr; });
-    AlignAssembler alignAsm;               // 20261031 ZJH 对位接线
-    pAlignAsm = &alignAsm;                 // 20261007 ZJH 接上
-    alignAsm.setProductOpListener([&productOps](const QString& strWs, const quartz::align::AlignProductOpEvent& ev) { productOps.apply(strWs, ev); });   // 20261007 ZJH 引擎线程上同步并交回执
-    // 20261031 ZJH 对位接线失败：退出码 4
-    if (!alignAsm.build(solution, assembler, &strErr)) { out << "align failed: " << strErr << "\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }
-    if (alignAsm.isActive()) out << "align: workstations=" << alignAsm.workstationNames().join(QLatin1Char(',')) << "\n";  // 20261031 ZJH 有对位工位才打出工位名
-    // 20261006 ZJH 位置工位只许对位引擎驱动（同界面）：主从件号源也驱动它就装配期失败
-    for (const QString& strSt : alignAsm.positionStations()) {
-        if (linkAsm.drivesStation(strSt)) { alignAsm.discard(); out << "align failed: station " << strSt << " is also driven by the part source\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }   // 20261006 ZJH 评审 F2：作废已装好的对位（同界面）
-    }
-    // 20261010 ZJH Q1 装配：装配工位接线排在对位之后（同界面）
+    // 20261010 ZJH Q1 装配：装配工位接线排在主从之后（同界面）。20261102 ZJH 决定 U2 删 BV：原来夹在中间的对位接线（品种动作同步、对位引擎）随 BV 删除
     if (!asmAsm.build(solution, assembler, &strErr)) { out << "assembly failed: " << strErr << "\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }
     if (asmAsm.isActive()) out << "assembly: stations=" << asmAsm.stations().join(QLatin1Char(',')) << "\n";  // 20261031 ZJH 有装配工位才打出工位名
     if (linkAsm.isActive()) {  // 20261031 ZJH 有主从链路：记录既汇总也交给链路
@@ -326,16 +306,6 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
     if (!assembler.startAll(&strErr)) { out << "start failed: " << strErr << "\n"; out.flush(); persist.stop(); shutdownFoundation(); return 4; }
     // 20261010 ZJH Q1 装配：工位起来之后起 PLC 命令字轮询
     if (!asmAsm.start(&strErr)) { out << "assembly start failed: " << strErr << "\n"; out.flush(); assembler.stopAll(); persist.stop(); shutdownFoundation(); return 4; }
-    // 20261006 ZJH BV 对位 P1-4D：引擎最后起（同界面）；起不来整条回滚、退出码 4
-    if (!alignAsm.start(&strErr)) {
-        out << "align start failed: " << strErr << "\n";  // 20261031 ZJH 打出原因
-        out.flush();  // 20261031 ZJH 冲出缓冲
-        assembler.stopAll();  // 20261031 ZJH 停已起的工位
-        linkAsm.stop();       // 20261031 ZJH 停链路
-        persist.stop();       // 20261031 ZJH 停落盘出口
-        shutdownFoundation();  // 20261031 ZJH 停底座
-        return 4;              // 20261031 ZJH 退出码 4
-    }
 
     // 20260905 ZJH S2-b Task 5：station/node 两行的打印口径两条路径（按帧数收敛 / soak 连跑）完全一样，抽成
     // 一个局部 lambda 共用——避免以后谁改了统计口径，两条路径不小心改出两份不同的答案。裸引用捕获 assembler/
@@ -389,9 +359,7 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
                 StationRunner* pRunner = assembler.runner(strStation);    // 20261031 ZJH 工位执行器
                 // 20260914 ZJH HC8：件号源在驱动的工位这里就别再触发了——两边同时驱动的话
                 // 那一站每轮跑两次，其中一次件号为 0 而汇总对 0 的约定是「未知」，那一条整条被扔掉
-                // 20261006 ZJH BV 对位 P1-4D：对位位置工位由对位引擎按 PLC 指令驱动，这里不替它触发（同时驱动会抢等帧位，引擎的请求上不了膛）
-                if (pRunner && pRunner->def().trigger == TriggerMode::Software
-                    && !linkAsm.drivesStation(strStation) && !alignAsm.usesStation(strStation)) pRunner->softTrigger();
+                if (pRunner && pRunner->def().trigger == TriggerMode::Software && !linkAsm.drivesStation(strStation)) pRunner->softTrigger();   // 20261102 ZJH 删 BV：「对位位置工位不替它触发」随对位删除
             }
             const RuntimeStats rs = assembler.collectStats();  // 20261031 ZJH 本轮采一次运行统计
             for (const auto& kv : rs.queues) {                 // 20261031 ZJH 各队列的最近帧龄取最大
@@ -475,7 +443,6 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
             if (nNowUs2 > nEndUs) break;   // 20260905 ZJH 放在出样之后判断：分钟数到点的那一刻仍先把最后一条样本落好，不掐头去尾
             QThread::msleep(1000);         // 20261031 ZJH 每轮睡 1 s
         }
-        alignAsm.stop(true);   // 20261006 ZJH BV 对位 P1-4D：引擎最先停，写一次「软件退出」（通道此刻还在）
         // 20261019 ZJH Q13f 评审 A-M4 / B-M3：无头主机的 tick 也会对账带起从机——退出时停链路之前同样给在线的从机发 Stop、等应答（同界面）
         linkAsm.sendControlToSlaves(QStringLiteral("Stop"), 300);
         linkAsm.stop();   // 20261031 ZJH 停链路
@@ -510,13 +477,10 @@ int HeadlessRunner::run(const HeadlessOptions& opt, QTextStream& out) {
             StationRunner* pRunner = assembler.runner(strStation);  // 20261031 ZJH 工位执行器
             // 20260914 ZJH HC8：件号源在驱动的工位这里就别再触发了——两边同时驱动的话
             // 那一站每轮跑两次，其中一次件号为 0 而汇总对 0 的约定是「未知」，那一条整条被扔掉
-            // 20261006 ZJH BV 对位 P1-4D：对位位置工位同理（由对位引擎驱动）
-            if (pRunner && pRunner->def().trigger == TriggerMode::Software
-                && !linkAsm.drivesStation(strStation) && !alignAsm.usesStation(strStation)) pRunner->softTrigger();
+            if (pRunner && pRunner->def().trigger == TriggerMode::Software && !linkAsm.drivesStation(strStation)) pRunner->softTrigger();   // 20261102 ZJH 删 BV：「对位位置工位不替它触发」随对位删除
         }
         QThread::msleep(static_cast<unsigned long>(nPeriodMs));  // 20261031 ZJH 按帧率周期睡
     }
-    alignAsm.stop(true);   // 20261006 ZJH BV 对位 P1-4D：引擎最先停，写一次「软件退出」（通道此刻还在）
     linkAsm.sendControlToSlaves(QStringLiteral("Stop"), 300);   // 20261019 ZJH Q13f 评审 A-M4 / B-M3：停链路之前给在线的从机发 Stop（同上）
     linkAsm.stop();   // 20261031 ZJH 停链路
     assembler.stopAll();   // 20261031 ZJH 停全部工位

@@ -2353,3 +2353,26 @@ TEST_CASE("P2-t1 shape match summary point count equals the contour file and the
     CHECK(dStep > 0.01);
     CHECK(dStep < 5.0);
 }
+
+// 20261102 ZJH 第 1 刀 A5（用户 11-02 选「改成对称 ±5°」，改的是 09-21 那组缺省里的角度两项）：新建节点的角度窗对称——
+// 起始角 −5、范围 10 = 查 −5°～+5°；原来 0 / 5 只查正方向，来料往负方向偏一点就找不到。最短轮廓 20、对比度 20 不动
+TEST_CASE("Cut 1 A5 shape match: a new node searches a symmetric ±5 degree window by default") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    double dStart = 0.0, dExtent = 0.0;   // 20261102 ZJH 规格里的两个缺省
+    for (const ParamSpec& s : pTool->paramSpecs()) {
+        if (s.strKey == "angleStart") dStart = s.varDefault.toDouble();
+        if (s.strKey == "angleExtent") dExtent = s.varDefault.toDouble();
+    }
+    CHECK(dStart == doctest::Approx(-5.0));
+    CHECK(dExtent == doctest::Approx(10.0));
+    // 20261102 ZJH 新节点（什么都没设）落盘也是这组：按缺省补齐后存
+    ParamSet ps;
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("angleStart").toDouble() == doctest::Approx(-5.0));
+    CHECK(o.value("angleExtent").toDouble() == doctest::Approx(10.0));
+    CHECK(o.value("contrast").toInt() == 20);   // 20261102 ZJH 09-21 那组里别的不动
+}

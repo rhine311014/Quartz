@@ -15,6 +15,9 @@
 #include "FlowEngine.h"       // 直接跑主干
 #include "PluginHost.h"       // 条件插件
 #include <QCoreApplication>
+#include <QDir>             // 20261102 ZJH 第 2 刀 P2：迁移用例建旧数据目录
+#include <QFileInfo>        // 20261102 ZJH 第 2 刀 P2：迁移用例看文件在不在
+#include <QJsonObject>      // 20261102 ZJH 第 2 刀 P2：写旧的按品种文件
 #include <QTemporaryDir>
 #include <map>
 #include <memory>
@@ -217,7 +220,7 @@ TEST_CASE("Q1-5 工步追踪: 一次触发一条——动作、来源、件号�
     CHECK(e.eAction == AsmAction::Full);
     CHECK(e.eSource == AsmSource::Plc);
     CHECK(e.nPartNo == 1007);
-    CHECK(e.strProduct == QStringLiteral("品种1"));
+    CHECK(e.strProduct.isEmpty());   // 20261102 ZJH 第 2 刀 P2（U1）：品种并进配方，追踪条目不再填品种
     REQUIRE(e.vecNodes.size() == 19);   // 20261011 ZJH Q2a-T3 计算段五个工步、Q2a-T5 标定段四个节点：主干 19 个
     CHECK(e.vecNodes.at(0).strNode == trunk::kAction);
     qint64 nLast = -1;   // 20261010 ZJH 上一个真跑节点的开始偏移
@@ -274,24 +277,64 @@ TEST_CASE("Q1-5 服务注入: 运行时目录里没有这个工位 → 动作节
     CHECK(pNr->strErr.contains(QStringLiteral("装配1")));
 }
 
-TEST_CASE("Q1-5 运行时: 切品种换一份引擎变量；品种号越界拒绝") {
+TEST_CASE("k2-P2 (U1) runtime: engine vars live under the recipe's asset dir; first open copies the legacy current-product file (not moved, others named), later opens do not re-migrate, another recipe migrates too, edits with a stale owner are refused") {
     QTemporaryDir tmp;
     REQUIRE(tmp.isValid());
+    const QString strData = tmp.path() + QStringLiteral("/assembly/装配1");   // 20261102 ZJH 工位数据目录（标定、旧的按品种文件）
+    REQUIRE(QDir().mkpath(strData));
     AssemblyDef def;
     def.lstProducts = {QStringLiteral("A"), QStringLiteral("B")};
-    AsmRuntime rt(QStringLiteral("装配1"), def, tmp.path() + QStringLiteral("/装配1"));
+    def.nProduct = 1;   // 20261102 ZJH 方案里记着的当前品种是 B
+    QString strErr;
+    auto fnLegacy = [&](const QString& strProduct, double dX) {   // 20261102 ZJH 写一份旧的按品种文件（补偿组 0 的 X）
+        AsmVarsData d;
+        d.vecOffsetGroups[0].dX = dX;
+        QJsonObject o;
+        REQUIRE(d.toJson(&o, &strErr));
+        REQUIRE(asmWriteJsonAtomic(asmLegacyProductVarsFile(strData, strProduct), o, &strErr));
+    };
+    fnLegacy(QStringLiteral("A"), 0.25);
+    fnLegacy(QStringLiteral("B"), 0.5);
+    const QString strVars = asmRecipeVarsFile(tmp.path(), QStringLiteral("assets/φ12"), QStringLiteral("装配1"));
+    CHECK(strVars == tmp.path() + QStringLiteral("/assets/φ12/assembly/装配1/vars.json"));
+    CHECK(asmRecipeVarsFile(tmp.path(), QString(), QStringLiteral("装配1")) == tmp.path() + QStringLiteral("/assets/assembly/装配1/vars.json"));   // 20261102 ZJH 空前缀按 assets
+    AsmRuntime rt(QStringLiteral("装配1"), def, strData, strVars, QStringLiteral("assets/φ12"));
     QStringList lstWarn;
     REQUIRE(rt.open(&lstWarn));
-    CHECK(rt.vars().product() == QStringLiteral("A"));
-    rt.vars().update([](AsmVarsData& d) { d.vecOffsetGroups[0].dX = 1.0; });
-    QString strErr;
-    REQUIRE(rt.vars().save(&strErr));
-    REQUIRE(rt.selectProduct(1, &strErr));
-    CHECK(rt.vars().product() == QStringLiteral("B"));
-    CHECK(rt.def().nProduct == 1);
-    CHECK(rt.vars().snapshot().vecOffsetGroups[0].dX == 0.0);
-    CHECK_FALSE(rt.selectProduct(2, &strErr));
-    CHECK(rt.def().nProduct == 1);   // 20261010 ZJH 越界不改
+    CHECK(rt.vars().owner() == QStringLiteral("assets/φ12"));
+    CHECK(rt.vars().filePath() == strVars);
+    CHECK(rt.vars().snapshot().vecOffsetGroups[0].dX == 0.5);                           // 20261102 ZJH 迁的是当前品种 B 那份
+    CHECK(QFileInfo::exists(strVars));                                                  // 20261102 ZJH 复制到配方的资产目录
+    CHECK(QFileInfo::exists(asmLegacyProductVarsFile(strData, QStringLiteral("B"))));   // 20261102 ZJH 复制不移动
+    const QString strWarn = lstWarn.join(QLatin1Char('\n'));
+    INFO(strWarn.toStdString());
+    CHECK(strWarn.contains(QStringLiteral("B.vars.json")));   // 20261102 ZJH 点名从哪迁来
+    CHECK(strWarn.contains(QStringLiteral("A.vars.json")));   // 20261102 ZJH 点名没迁的别的品种
+    // 20261102 ZJH 改动：owner 对得上才改；对不上（界面看的是换配方之前那份）拒、不改
+    CHECK(rt.setOffset(QStringLiteral("assets/φ12"), 0, 0, 0.75, &strErr));
+    CHECK_FALSE(rt.setOffset(QStringLiteral("assets"), 0, 0, 1.0, &strErr));
+    CHECK(strErr.contains(QStringLiteral("换过配方")));
+    CHECK(rt.vars().snapshot().vecOffsetGroups[0].dX == 0.75);
+    CHECK_FALSE(rt.clearBias(QStringLiteral("assets"), &strErr));
+    CHECK_FALSE(rt.setReference(QStringLiteral("assets"), QStringLiteral("没有"), quartz::align::Pose{}, &strErr));
+    // 20261102 ZJH 再开一次：新文件已在，不再迁（旧文件改了也不影响）
+    fnLegacy(QStringLiteral("B"), 9.0);
+    AsmRuntime rt2(QStringLiteral("装配1"), def, strData, strVars, QStringLiteral("assets/φ12"));
+    lstWarn.clear();
+    REQUIRE(rt2.open(&lstWarn));
+    CHECK(rt2.vars().snapshot().vecOffsetGroups[0].dX == 0.75);
+    CHECK_FALSE(lstWarn.join(QLatin1Char('\n')).contains(QStringLiteral("复制")));
+    // 20261102 ZJH 同一流程的另一份配方第一次打开：也从旧的当前品种那份迁（复制不移动的意义）
+    AsmRuntime rt3(QStringLiteral("装配1"), def, strData, asmRecipeVarsFile(tmp.path(), QStringLiteral("assets/φ16"), QStringLiteral("装配1")), QStringLiteral("assets/φ16"));
+    lstWarn.clear();
+    REQUIRE(rt3.open(&lstWarn));
+    CHECK(rt3.vars().snapshot().vecOffsetGroups[0].dX == 9.0);
+    // 20261102 ZJH 没有旧数据：从空起、不告警
+    AsmRuntime rt4(QStringLiteral("装配2"), def, tmp.path() + QStringLiteral("/assembly/装配2"), asmRecipeVarsFile(tmp.path(), QStringLiteral("assets"), QStringLiteral("装配2")), QStringLiteral("assets"));
+    lstWarn.clear();
+    REQUIRE(rt4.open(&lstWarn));
+    CHECK(lstWarn.isEmpty());
+    CHECK(rt4.vars().snapshot().vecOffsetGroups[0].dX == 0.0);
 }
 
 TEST_CASE("Q2a-T3 运行时: 主干节点参数镜像整份换 / 一键改 / 没有给空；本轮上下文按轮次存、一轮结束清掉、最多留 8 轮") {

@@ -33,22 +33,23 @@ struct TemplateStatusRow {
     QString strGroupKey;            // 分组键（检测工位自己 / 装配工位）
     QString strGroup;               // 分组标题
     QString strLabel;               // 显示文字（同模板制作页清单）
-    QString strVersion;             // 「v3」「未登记」「未训练」「没有模板」「训练集」「交付包」「版本库读不出：…」
+    QString strVersion;             // 「v3」「未登记」「未训练」「训练集」「交付包」「版本库读不出：…」
     QString strBacktest;            // 最近一次回测一句（没回测过为空）
     int nOnline = 0;                // 线上版本号（0 = 没登记 / 不适用）
     bool bBacktestFailed = false;   // 最近一次回测没过（线上仍是旧版本）
-    bool bProblem = false;          // 要人看一眼：版本库读不出、没有模板、未训练
+    bool bProblem = false;          // 要人看一眼：版本库读不出、未训练
     int nFailStreak = 0;            // 连续定位失败件数（页面合并 TemplateFailTracker 的数）
 };
 
-// 20261011 ZJH 全方案的模板状态行（顺序同模板制作页清单）。nProduct = 按品种条目按哪个品种列（-1 = 跟产线当前品种）
+// 20261102 ZJH 全方案的模板状态行（顺序同模板制作页清单）
 // 20261015 ZJH Q12c-T3：= templateStatusRead(templateStatusSnapshot(…), nullptr)，在调用线程上读盘
-QVector<TemplateStatusRow> templateStatusRows(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir, int nProduct);
+// 20261102 ZJH U2 删 BV：去掉按哪个品种列的参数（没有品种维度了）
+QVector<TemplateStatusRow> templateStatusRows(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir);
 
 // 20261015 ZJH Q12c-T3 快照里的一条：界面线程从方案里抄出来的、读盘那一段要的全部东西（读盘那一段不再碰方案）
 struct TemplateStatusItem {
-    TemplateStatusRow row;     // 行里不读盘就定的部分（工位 / 节点 / 分组 / 显示文字；训练集、交付包、没有模板已写好版本列）
-    bool bReadStore = false;   // 要读版本库（模板类 / BV 槽）；假 = row 已是最终的
+    TemplateStatusRow row;     // 行里不读盘就定的部分（工位 / 节点 / 分组 / 显示文字；训练集、交付包已写好版本列）
+    bool bReadStore = false;   // 要读版本库（模板类）；假 = row 已是最终的
     QVariantMap model;         // 方案此刻的建模键（readEntryModel；隐式共享，拷到别的线程只读是安全的）
     QString strFileKey;        // 版本清单文件键（TemplateEntry::fileKey）
     // 20261029 ZJH 全仓审核相邻问题（A1-6 的状态页一侧）：条目逻辑键（TemplateEntry::key）。文件键净化后会撞名（「形状匹配 2」与「形状匹配_2」），
@@ -64,7 +65,8 @@ struct TemplateStatusSnapshot {
 };
 
 // 20261015 ZJH Q12c-T3 界面线程拍快照：清单列法同模板制作页、建模键读方案；不读盘（modelFile 读不读得到、版本库都留给读盘那一段）
-TemplateStatusSnapshot templateStatusSnapshot(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir, int nProduct);
+// 20261102 ZJH U2 删 BV：去掉按哪个品种列的参数
+TemplateStatusSnapshot templateStatusSnapshot(const vision::Solution& sol, const vision::ToolRegistry& registry, const QString& strRecipesDir);
 
 // 20261015 ZJH Q12c-T3 版本清单缓存（只给一条线程用，不加锁）：按清单路径记「在不在 + 修改时间 + 大小 + 本进程写序号」与读出的结果，
 // 四样都没变就不重新读、不重新解析。修改时间离记下时太近（< kRacyMs，含时钟往回）的不信，下次照读——一个时钟跳内写两次、大小又相同时

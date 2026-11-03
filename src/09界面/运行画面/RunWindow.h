@@ -38,9 +38,6 @@
 #include "AlarmPanel.h"   // 20260915 ZJH M3-T5：报警面板（带来 AlarmCenter 的完整类型）
 #include "LogPanel.h"     // 20260915 ZJH M3-T5：日志面板
 #include "HistoryPanel.h"  // 20260915 ZJH M3-T4：历史与 NG 墙
-#include "AlignStatusPanel.h"  // 20261005 ZJH BV 对位 P1-6a：对位面板（PanelId::kAlign，缺省不上屏）
-#include "AlignManualPick.h"    // 20261007 ZJH BV 对位 P2-5b：就地手动选点的队列（按值持有）
-#include "AlignDisplaySwitch.h"  // 20261007 ZJH BV 对位 P2-5b：FCPI 切显示工位（按值持有）
 #include "AssemblyHooks.h"      // 20261010 ZJH Q1-13：装配界面的钩子（按值持有，setAssemblyHooks 的参数类型）
 #include "LineVerdict.h"        // 20261026 ZJH P2-e1：整线判定的结论（setLineVerdict 的参数类型）
 #include "TemplateStatus.h"     // 20261011 ZJH Q3-T5：模板状态行与连续定位失败计数（按值持有一份计数器）
@@ -101,7 +98,6 @@ class TemplateStatusService;  // 20261015 ZJH Q12c-T3：模板状态服务（后
 class SpcStore;   // 20260913 ZJH H2 P2：SPC 存储与页签，见下方 m_pSpcStore/m_pSpcPanel 成员注释
 class SpcPanel;          // 20261031 ZJH 前向声明：SPC 页签面板
 class LimitSheetPanel;   // 20260925 ZJH B8：「④ 判定」上下限总表，只在 .cpp 里 new
-class ManualPickBar;     // 20261007 ZJH BV 对位 P2-5b：就地手动选点的提示条，只在 .cpp 里 new
 
 // 20260907 ZJH U1-c Task 3：图像区由单个 HalconView 换成 StationGrid 多工位网格（每工位一格，格内各有一个
 // HalconView），顶栏「冻结」单按钮换成「实时/单帧 + 下一帧」，逐帧步进由 StepGate 这个纯状态机裁决。三条
@@ -129,14 +125,14 @@ public:
     // 20261027 ZJH P2-h2：系统设置页（组合根开机时注入保存存储设置、用户表、日志快照、诊断包；原来每次打开时现建对话框）
     SystemSettingsPage* settingsPage() const;
     QVector<ViewLayer*> viewLayers() const;   // 20261027 ZJH P2-h6：此刻打开的视图层（自底向上；用例看）
-    // 20261027 ZJH P2-h3（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：设备窗口 / 对位窗口挂成调机态的第 6 / 7 号子页（原来各是一个顶层窗口，
+    // 20261027 ZJH P2-h3（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：设备窗口挂成调机态的第 6 号子页（原来是一个顶层窗口，
     // 里面的确认框 / 选文件框是第 3 级）。组合根开机时交过来：本类换父一次（还没露过面）、之后按页号上下（同模板页）；
-    // fnEnter = 切进来时刷（原来 open 里做的）、fnLeave = 离开时冲刷（原来关窗做的：防抖中的改动写掉、退预览、停回读）。不交 = 顶栏入口照旧发 deviceRequested / alignRequested
+    // fnEnter = 切进来时刷（原来 open 里做的）、fnLeave = 离开时冲刷（原来关窗做的：防抖中的改动写掉、退预览、停回读）。不交 = 顶栏入口照旧发 deviceRequested
+    // 20261102 ZJH 决定 U2 删 BV：原来的第 7 号子页（BV 对位页）随之删除，其余子页号不变
     void setDevicePage(QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave);
     // 20261027 ZJH P2-h5（设计 2026-10-27-quartz-p2h-window-flatten-design.md）：进调机的闸门框——组合根注入用户表与改口令 / 「稍后」名单；
     // 注入后从生产态进调机（顶栏「调机」、模板设置、看板跳转）只弹这一个框（身份 / 改口令 / 方案口令 / 接管按需露）；不注入 = 照旧一道一道问
     void setSetupGateHooks(SetupGateHooks hooks);
-    void setAlignPage(QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave);  // 20261031 ZJH 挂对位整页（第 7 号子页）与切进 / 离开时的钩子
     // 20260904 ZJH 终审 C1：strSolutionPath 是「这份方案是从哪个文件读进来的」，关窗自动存要原样写回它。
     // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     // 空串 = 内建缺省方案（main.cpp 既没收到 --solution、recipes/default.json 也不存在），此时存回
@@ -222,7 +218,7 @@ public:
     // 先关后读：重读同一份方案时也读到刚存的那份
     void reloadUiDoc(const std::function<UiDoc()>& fnLoad);
     UiDesignerPage* uiDesigner() const;   // 20261019 ZJH 设计页（用例核对；没打开过为空）
-    // 20261011 ZJH Q2c-T11 方案保护（ADR 0009）：组合根交进来的界面闸。进调机态、改 BV 模板、生产态开模板设置、配方对比 / 推送前问口令；
+    // 20261011 ZJH Q2c-T11 方案保护（ADR 0009）：组合根交进来的界面闸。进调机态、生产态开模板设置、配方对比 / 推送前问口令；
     // 换人清掉解锁、换型只留新方案那把锁，锁着时待在调机态的强制回生产态。nullptr = 不问（无头 / 测试宿主）
     void setSolutionGate(SolutionGate* pGate);
     // 20261011 ZJH Q2c 评审 F24：换型之后重新核锁（只留新方案那把锁；锁着时待在调机态的退回生产态）——换型那条信号里调，用例也直接调
@@ -265,13 +261,6 @@ public:
     void setAlarmCenter(AlarmCenter* pCenter);
     void setLogSnapshotFn(LogPanel::SnapshotFn fn);  // 20261031 ZJH 注入日志快照的取法（日志面板用）
     void setHistoryStore(HistoryStore* pStore);   // 20260915 ZJH M3-T4：历史台账由组合根注入（它接的是桥的全量记录流）
-    // 20261005 ZJH BV 对位 P1-6a：对位面板的数据来源（组合根 P1-6b 接 AlignHooks::fnStatus；不接 = 面板只显示「没接上」）
-    void setAlignStatusFn(AlignStatusPanel::StatusFn fn);
-    // 20261007 ZJH P2-5a「改模板」：对位面板右键菜单列哪些入口（组合根按方案 align 段算，见 bvTemplateEntries）；点了走 openBvTemplateEditor
-    void setAlignTemplateEntriesFn(AlignStatusPanel::EntriesFn fn);
-    // 20261006 ZJH 评审 M1：关窗存盘**之前**调一次（closeEvent 第一句）。组合根用它把对位窗口停手还没到 1.5 s 的结构改动当场写进方案——
-    // closing() 发在存盘之后、app.exec() 之后不再存盘，写晚了改动就只进了审计、没进方案文件。本窗口不认识对位窗口，只收一个函数
-    void setBeforeCloseSaveFn(std::function<void()> fn);
     void setUserText(const QString& strName, const QString& strRole, bool bLoggedIn);   // 20260915 ZJH M8-T1：顶栏用户 chip
     // 20260915 ZJH M3-T3：图集批跑执行器由组合根注入（它持一个 LocalFlowRunner，要 ToolRegistry）。当前工位的方案流程
     // 由本窗口从 m_solution 取；双击一行的「工具调整导航」转成 imageSetOpenRequested 交给组合根去开设置窗口
@@ -329,8 +318,6 @@ signals:
     // 20260915 ZJH M5-T2：顶栏「标定」——为这个工位开标定向导。由组合根去开（它才认识 Solution 与装配器）
     void calibRequested(const QString& strStation);
     void deviceRequested();   // 20260929 ZJH M9 C4b：过了「调机态 + 设备设置权限」两道闸，请组合根开设备窗口
-    // 20261005 ZJH BV 对位 P1-6a：顶栏「对位」过了「调机态 + 对位设置权限」两道闸后发（不带数据），请组合根开对位窗口（P1-6b 接）
-    void alignRequested();
     // 20260915 ZJH 主窗口真的关了（closeEvent 已 accept、方案已按脏则存处理）。编辑器/节点设置窗口与本窗口没有父子关系
     // （各自独立开关，见 FlowEditController.h 的理由），它们若还开着 quitOnLastWindowClosed 就不会触发，进程留在后台——
     // 组合根据此把它们一起 close()（各自的 closeEvent 照常做自己的收尾与"脏则问"）
@@ -361,33 +348,16 @@ public slots:
     void refreshParams();
     // 20261012 ZJH Q5-T7 一键调优要各工位最近一帧：记录缓存里那条带的帧（没有 / 只带计数 = 空）
     abi::FramePtr latestFrame(const QString& strStation) const;
-    // 20261006 ZJH BV 对位 P1-6b：方案的工位整批换过（BV 导入生成 / 替换了位置工位，组合根在导入并重装之后调）——
+    // 20261102 ZJH 方案的工位整批换过（新建 / 删除装配工位、改拍照位置表、卡槽、撤销换回方案结构，组合根在改方案并重装之后调）——
     // 按方案重铺工位网格、左栏与编辑区，旧缓存与计数作废（与换型成功后同一套 rebuildForNewSolution，不另写一份）
-    // 20261010 ZJH 评审 I3：strHint = 编辑区丢了草稿时说的话（空 = BV 导入那句）；strKeepStation 非空且还在方案里 = 重铺之后选回它
+    // 20261102 ZJH 评审 I3：strHint = 编辑区丢了草稿时说的话（空 = 通用那句）；strKeepStation 非空且还在方案里 = 重铺之后选回它
     //（改拍照位置表时留在装配工位上——左栏重铺缺省选第一个工位，装配工位不在第一个时阶段板会消失）
     void reloadStations(const QString& strHint = QString(), const QString& strKeepStation = QString());
-    // 20261026 ZJH P2-e2：重装之后（组合根在装配成功的出口调）格子规划变了——工位加 / 减了相机、改了触发——才重建网格，选中、手动选点与最近的画面接回去；
+    // 20261102 ZJH P2-e2：重装之后（组合根在装配成功的出口调）格子规划变了——工位加 / 减了相机、改了触发——才重建网格，选中与最近的画面接回去；
     // 没变什么都不做（网格重建会销毁正在画实况的视图，不白做）
     void refreshGridTiles();
-    // 20261007 ZJH P2-5a「改模板」（BV UI-24 视图右键改模板的 Quartz 形态）：对位面板右键 / 对位窗口位置表点了某个 Mark 节点——
-    // 要「进入调机」与「改参数」两个能力（操作员会弹登录框提权，取消就什么都不做；BV 这一步不要登录，差异登记表 P2-5a 节），
-    // 切到调机态、左栏与编辑区切到这个工位，编辑区选中这个节点、「BV 模板」条预选对位当前品种的模板 0
-    void openBvTemplateEditor(const QString& strStation, const QString& strNode);
 
 public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，不当槽（moc 处理不了），单列 public 段
-    // ---- 20261007 ZJH BV 对位 P2-5b：就地手动选点（S-HSK-12、04 §4.6、UI-36、QU-10）----
-    // 引擎定位失败、开了手动选点时，组合根（ManualPickBroker）在主线程调它：网格上方出提示条（标题 / 在哪一格点 / 倒计时 / 确认 / 放弃），
-    // 该位置那一格冻住、选中，左键点图落十字（可再点改），「确认」交出点好的回答。几个请求排队、一次摆一个；倒计时到期本窗口自己按放弃回答
-    //（不留悬空的提示条），引擎撤销（超时 / 停止）走 withdrawManualPick（不回答）。不弹窗（用户 09-30「主界面就地做」）
-    void beginManualPick(const quartz::ui::AlignManualPickPrompt& prompt);
-    void withdrawManualPick(quint64 nId);  // 20261031 ZJH 引擎撤销一个手动选点请求（不回答），按请求号
-    // 20261007 ZJH 回答交给谁（组合根接 ManualPickBroker::answer）。不给 = 回答丢掉（引擎到点按超时失败）
-    void setManualPickAnswerFn(std::function<void(const quartz::ui::AlignManualPickAnswer&)> fn) { m_fnPickAnswer = std::move(fn); }
-    // 20261007 ZJH 与左键点图同一条路（用例与截图夹具用：offscreen 下合成不了原生视图的点击）。没有在等的请求 / 那一格没有画面返回假
-    bool manualPickAt(double dX, double dY);
-    ManualPickBar* manualPickBar() const { return m_pPickBar; }   // 20261007 ZJH 提示条（用例与截图核对）
-    // 20261007 ZJH P2-5b PLC 的 FCPI 切显示工位（UI-14、S-CMD-17）：nIndex = P1 原值（0 全部、k 第 k 个 BV 工位）；同值不重复切（AlignDisplaySwitch）
-    void applyAlignDisplaySwitch(int nIndex);
     // ---- 20261010 ZJH Q1-13 装配工位（设计 §6）----
     // 组合根注入钩子（手动发动作、状态、追踪、换品种、改拍照位置表）。调机态当前工位是装配工位（方案里的定义说了算）时，
     // 编辑器的图像格换成阶段板、画布格换成工步追踪面板；不注入 = 阶段板照样摆出来、动作条说「没接上」
@@ -401,7 +371,7 @@ public:   // 20261007 ZJH P2-5b 下面几个带 std::function / 结构参数，�
     TemplateStatusPanel* templateStatusPanel() const { return m_pTplStatus; }   // 20261011 ZJH 模板状态面板（同上）
     SideTabsPanel* sideTabsPanel() const { return m_pSideTabs; }   // 20261022 ZJH 界面 P1-b：右栏页签（用例看页、当前页）
     QStringList gridStations() const;   // 20261011 ZJH 生产网格摆了哪些工位（装配工位、记录工位不摆）；20261026 ZJH P2-e2：交的是格子键（多相机工位的副格「工位 · 相机」也在）
-    // 20261015 ZJH Q12c-T3 模板状态的快照来源（组合根给：templateStatusSnapshot(方案, 注册表, recipes, -1)；只读方案、不碰盘）。
+    // 20261015 ZJH Q12c-T3 模板状态的快照来源（组合根给：templateStatusSnapshot(方案, 注册表, recipes)；只读方案、不碰盘；20261102 ZJH 删 BV：末尾的品种参数 -1 去掉了）。
     // 第一次调时建模板状态服务（本窗口作父）接给两块面板（看板「当前品种的模板」与模板状态面板共用一份），读盘挪到服务的后台线程；
     // 再调 = 换来源（作废在读的那次）。取代原来的 setTemplateStatusFn（在界面线程读版本库）
     void setTemplateStatusSnapshotFn(std::function<TemplateStatusSnapshot()> fn);
@@ -641,6 +611,9 @@ private:
     // bThroughFreeze=true（单帧放行、超时回退、切工位/退出单帧后的缓存重放）：解冻 → showRecord → 再冻回去，
     // 因为 HalconView::setFrozen 只翻标志位不重画（该函数注释原文），不先解冻这一条根本画不上去
     void feedTile(const QString& strStation, const RecordView& vIn, bool bThroughFreeze);
+    // 20261102 ZJH 第 2 刀 P3（对照 A8，原型的基准十字）：目标+对象位置的位置工位那一格叠上基准十字（拷一份显示包加三项图元；没有基准原样交回）
+    RecordView withRefOverlay(const RecordView& v);
+    void refreshRefMarks();   // 20261102 ZJH 位置工位 → 基准（与位置名）：至多每 500 ms 按装配状态重取一次
     // 20261026 ZJH P2-e2：按格子规划建网格并记下多相机工位的副格（rebuildForNewSolution 与 refreshGridTiles 共用）
     void applyGridTiles(const QVector<GridTile>& vecTiles);
     // 20261026 ZJH P2-e2b 这一格此刻是哪个工位的画面：合格格 = 这一帧的位置工位（还没来帧 = 键那个）；多相机副格 = 它的工位；其余 = 键
@@ -843,8 +816,6 @@ private:
     bool                           m_bFlowReloadPending = false;
     // 20261006 ZJH 评审 m9：最近一次强制重读要求带的「丢了草稿时说的话」（空 = 换型那句）。生产态欠着时也要记住，进调机态兑现时用它
     QString                        m_strFlowDropHint;
-    // 20261006 ZJH 评审 M1：关窗存盘之前调的钩子（组合根给：把对位窗口攒着的结构改动当场写进方案）
-    std::function<void()>          m_fnBeforeCloseSave;
     // 20260914 ZJH M1-T2：换型。QPointer 而不是裸指针——本窗口与 RecipeManager 都是 main() 里的栈对象，
     // 谁先析构由声明顺序决定，而那个顺序将来可能被人调整（本项目已经两次踩过"靠销毁顺序保命"的坑）。
     // QPointer 在对方没了之后自己变空，两种顺序下都对
@@ -956,7 +927,7 @@ private:
     std::function<vision::PersistStatus()> m_fnPersistStatus;
     QPointer<SystemSettingsPage>   m_pSettingsPage;      // 20261027 ZJH P2-h2：系统设置页（构造时建、与面板区并排在中央布局里，缺省藏着）
     bool                           m_bSettingsOpen = false;   // 20261027 ZJH 系统设置页开着（面板区藏着）
-    // 20261027 ZJH P2-h3：挂进来的整页（设备 = 第 6 号子页、对位 = 第 7 号）与进 / 离两个钩子
+    // 20261027 ZJH P2-h3：挂进来的整页（设备 = 第 6 号子页）与进 / 离两个钩子
     struct HostedPage {
         QPointer<QWidget>     p;         // 页（组合根的栈上对象，比本窗口先析构：析构时自己从父对象摘掉）
         std::function<void()> fnEnter;   // 切进来
@@ -965,8 +936,6 @@ private:
     HostedPage                     m_devicePage;         // 20261031 ZJH 挂进来的设备页（第 6 号子页）
     SetupGateHooks                 m_gateHooks;          // 20261027 ZJH P2-h5：闸门框的钩子
     bool                           m_bGateHooks = false;  // 20261027 ZJH P2-h5：注入过（用闸门框）
-    HostedPage                     m_alignPage;          // 20261031 ZJH 挂进来的对位页（第 7 号子页）
-    void adoptHostedPage(HostedPage& page, QWidget* pPage, std::function<void()> fnEnter, std::function<void()> fnLeave);  // 20261031 ZJH 把一整页挂进中央区，记下进 / 离钩子（设备页与对位页共用）
     PersistAlarmState              m_persistAlarm;       // 20261031 ZJH 结果落库的报警记账
     // 20260907 ZJH U1-c Task 3：逐帧步进状态机（U1-c Task 1）。按值持有——它只有一个枚举 + 一个布尔 + 一个
     // 时间戳，没有 QObject 身份也不需要跨对象共享，指针只会平白多一次 new/delete 与一处空指针可能性。
@@ -994,11 +963,17 @@ private:
     AlarmPanel* m_pAlarmPanel = nullptr;   // 20260915 ZJH M3-T5：布局面板 "alarm"（缺省隐藏）
     LogPanel*   m_pLogPanel = nullptr;     // 20260915 ZJH M3-T5：布局面板 "log"（缺省隐藏）
     HistoryPanel* m_pHistoryPanel = nullptr;   // 20260915 ZJH M3-T4：布局面板 "history"（缺省隐藏）
-    AlignStatusPanel* m_pAlignPanel = nullptr;  // 20261005 ZJH BV 对位 P1-6a：布局面板 "align"（缺省隐藏）
     // ---- 20261010 ZJH Q1-13 装配工位 ----
     AsmStageBoard* m_pAsmBoard = nullptr;      // 20261010 ZJH 阶段板（只在调机态 + 装配工位时摆，占编辑器图像那一格）
     AsmTracePanel* m_pAsmTrace = nullptr;      // 20261010 ZJH 工步追踪面板（同上，占画布那一格）
     AssemblyHooks m_asmHooks;                  // 20261010 ZJH 组合根注入的钩子
+    // 20261102 ZJH 第 2 刀 P3：一个位置工位那一格要画的基准（评审：原来是 QPair，取值靠 first / second）
+    struct RefMark {
+        assembly::AsmRefPose ref;   // 20261102 ZJH 基准（图像位姿）
+        QString strPosition;        // 20261102 ZJH 位置名（十字旁的字）
+    };
+    QHash<QString, RefMark> m_hashRefMarks;    // 20261102 ZJH 第 2 刀 P3：位置工位 → 它的基准
+    qint64 m_nRefMarksMs = 0;                  // 20261102 ZJH 上次重取基准的时刻（毫秒；0 = 还没取过）
     // 20261011 ZJH Q2a-T8 检查器：装配工位在调机态时加进编辑器右栏的页签容器（addTab 会把它挂到那个容器下面——
     // 编辑器先于本窗口销毁时它会跟着被删），所以用 QPointer，不赌销毁顺序
     QPointer<AsmInspector> m_pAsmInspector;
@@ -1017,34 +992,6 @@ private:
     void openAsmTraceRun(QString strStation, quint64 nRunSeq);   // 20261011 ZJH 看板双击最近触发：切调机态看那一轮的工步（Q3 评审修正 X-1：按值传）
     QString m_strTplInPlace;                           // 20261011 ZJH Q3-T6 正在现场改模板的工位（空 = 没开）
     void refreshTemplateButtons();                     // 20261011 ZJH Q3-T6 有模板条目的工位格子露「改模板」
-    // ---- 20261007 ZJH BV 对位 P2-5b ----
-    void refreshManualPick();                                          // 20261007 ZJH 按队头摆提示条、选中并冻住那一格、接上点选（队头没变只刷倒计时与排队数）
-    void disarmManualPick();                                           // 20261007 ZJH 摘掉点选回调与标记、解冻本窗口冻住的那一格
-    void onManualPickClicked(const QString& strStation, double dX, double dY);   // 20261007 ZJH 点了图（原图像素）
-    void onManualPickTick();                                           // 20261007 ZJH 250 ms 一次：到期出队并回答放弃、刷倒计时
-    void answerManualPick(const quartz::ui::AlignManualPickAnswer& a);  // 20261007 ZJH 交给组合根
-    // 20261007 ZJH P2-5b 评审 M1：这条记录是不是正在点的那一格等着的「定位失败那一帧」（请求带了帧时刻且相等）——是就穿透冻结摆上
-    bool isManualPickFrame(const QString& strStation, const RecordView& v) const;
-    // 20261007 ZJH P2-5b 评审 M1：失败那一帧摆上了——落在别的帧上的点作废（十字去掉、「确认」灰）、提醒收起
-    void onManualPickFrameArrived(const QString& strStation);
-    // 20261007 ZJH P2-5b 评审 M1：那一格画面此刻是不是失败那一帧（请求不知道帧时刻 = 0 时一律算是）
-    bool manualPickFrameShown(const quartz::ui::AlignManualPickPrompt& prompt, const QString& strStation) const;
-    // 20261007 ZJH P2-5b 评审 m5：把 FCPI 的过滤真正摆到网格上（同值判定已在 AlignDisplaySwitch 里做过）
-    void applyDisplayFilterNow(const QStringList& lstOnly, const QString& strTitle, int nIndex);
-    AlignManualPickQueue m_pickQueue;                                  // 20261007 ZJH 手动选点队列
-    ManualPickBar* m_pPickBar = nullptr;                               // 20261007 ZJH 提示条（挂在网格上方）
-    QTimer* m_pPickTimer = nullptr;                                    // 20261007 ZJH 倒计时定时器（有请求才跑）
-    QElapsedTimer m_pickClock;                                         // 20261007 ZJH 单调时钟（请求的到达时刻、剩余时间）
-    QString m_strPickArmed;                                            // 20261007 ZJH 接着点选回调的那一格（空 = 没接）
-    bool m_bPickFroze = false;                                         // 20261007 ZJH 那一格是不是本窗口为选点冻住的（收起时解冻）
-    quint64 m_nPickShownId = 0;                                        // 20261007 ZJH 提示条此刻摆的是哪一次（0 = 没摆）
-    std::function<void(const quartz::ui::AlignManualPickAnswer&)> m_fnPickAnswer;   // 20261007 ZJH 回答交给谁
-    AlignDisplaySwitch m_displaySwitch;                                // 20261007 ZJH FCPI 切显示（同值不重复切）
-    // 20261007 ZJH P2-5b 评审 m5：手动选点进行中收到的 FCPI 会把正在点的那一格滤掉——暂缓，选点收场（队空）后补切
-    bool m_bDisplayDeferred = false;                                   // 20261007 ZJH 有没有暂缓着的切换
-    QStringList m_lstDisplayDeferred;                                  // 20261007 ZJH 暂缓的那次只看哪些工位
-    QString m_strDisplayDeferredTitle;                                 // 20261007 ZJH 暂缓的那次的标题
-    int m_nDisplayDeferredIndex = 0;                                   // 20261007 ZJH 暂缓的那次的索引
     ImageSetPanel* m_pImageSet = nullptr;      // 20260915 ZJH M3-T3：调机态第 ② 步「取图」的面板，只在那一步显示
     LimitSheetPanel* m_pLimitSheet = nullptr;   // 20260925 ZJH B8：调机态第 ④ 步「判定」的上下限总表，只在那一步显示
     QHash<QString, QVector<ItemStats>> m_mapImageSetStats;   // 20260925 ZJH B8：工位 → 最近一批图集统计

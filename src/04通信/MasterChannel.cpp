@@ -33,9 +33,6 @@ struct MasterChannel::Exchange {
     QString          strErr;       // 20261031 ZJH 失败原因，由通道线程填
     // 20261005 ZJH BV 复刻 P1-2：失败分类。通道线程写、调用方在信号量 acquire 之后读（release/acquire 保证可见）
     CommErrorKind    eKind = CommErrorKind::None;
-    // 20261005 ZJH BV 复刻 S-FRM-02（评审 R3）：读被 PLC 拒绝后是否允许按协议补发开链路。
-    // 普通读为真（PLC 读节点在串口 62 上也能自愈）；BV 语义层除轮询读指令块外都传假（readWordsNoLinkOpen）
-    bool             bOpenLinkOnReject = true;
     QSemaphore       done{0};  // 20261031 ZJH 通道线程做完放行一次，调用方在此等结果
     // 20260913 ZJH 调用方超时放弃后置真。通道线程回来发现它为真就只丢弃结果、不 release——
     // 那时调用方早已返回，release 一个没人取的信号量没有意义，而写 out 更是白写
@@ -68,35 +65,24 @@ public:
         , m_pState(pState)
         , m_pRetry(pRetry)
         , m_pMonitor(pMonitor)
-        , m_pReady(pReady) {
-        // 20261029 ZJH 全仓审核 A4-2（主控收窄影响面）：迟到应答防护只在 keepLinkOnTimeout 下开（核事务号、写回显）。
-        // 在这里设（工作线程起来之前，线程启动给出先后），之后协议只在通道线程里用。重启时工厂现造的协议同样走这里
-        m_pProtocol->setLateReplyGuard(m_opts.bKeepLinkOnTimeout);
-    }
+        , m_pReady(pReady) {}
 
     void onStarted() override;  // 20261031 ZJH 通道线程起来后：建重连定时器并做第一次连接尝试
     void onStopping() override;  // 20261031 ZJH 通道线程收尾前：停定时器、关链路
     void service(const std::shared_ptr<Exchange>& pEx);  // 20261031 ZJH 在通道线程上执行一笔交换并回填结果
-    // 20261005 ZJH BV 复刻 S-FRM-05（评审 R1/R2）：心跳时调——上一笔超时且至今没恢复就关掉重开（只在 bKeepLinkOnTimeout 下）
-    void reopenIfFaulted();
 
 private:
     void scheduleRetry();  // 20261031 ZJH 置为重连中，武装重连定时器
     void tryReconnect();   // 20261031 ZJH 重连定时器到点：试连一次，失败再排下一次
-    void onLinkBroken(const QString& strWhy);  // 20261031 ZJH 链路断开的处置：关链路、清缓冲、进重连
-    // 20261005 ZJH 评审 R1/R2：一笔交换超时（发出去了、链路还开着、时限内没收全一帧）的处置。
-    // 缺省口径同 onLinkBroken；bKeepLinkOnTimeout 下只作废本笔并记「上一笔超时」
-    void onExchangeTimeout(const QString& strWhy);
+    // 20261102 ZJH 链路断开与一笔交换超时的唯一处置：关链路、清缓冲、进重连（超时不断链的口径随 BV 删了）
+    void onLinkBroken(const QString& strWhy);
     // 20260913 ZJH 数字地址 → 协议要的软元件名。Modbus 前缀为空即纯数字，MC 3E 配 "D"，PC-Link 配 "DM"
     QString addrOf(int nAddr) const { return MasterChannel::deviceAddress(m_opts.strAddrPrefix, nAddr); }   // 20260927 ZJH ③ P2：与校验件同一拼法
     bool    ensureLink(QString* pErr);  // 20261031 ZJH 链路通着返回真，没通就快速失败并确保重连在排队
     // 20261005 ZJH BV 复刻 P1-2：多回填失败分类 pKind（不可空）——链路断 / 超时 / 帧长错各归各类。
-    // nTimeoutMs：本次收应答的时限（普通交换给满一个请求时限；开链路那一笔只给读交换剩下的，评审 F2）
+    // 20261102 ZJH nTimeoutMs：本次收应答的时限（一笔交换从 service 起算、写读共用剩下的预算，审核 A4-9）
     bool    exchangeFrame(const QByteArray& request, const IProtocol::Pending& pending, int nTimeoutMs,
                           QByteArray* pFrame, QString* pErr, CommErrorKind* pKind);
-    // 20261005 ZJH BV 复刻 S-FRM-02（串口 62）：读被 PLC 拒绝后，协议要求先开链路就补发一条并收一帧；本笔仍失败。
-    // nBudgetMs：这一问一答最多等多久（读交换用剩的时限；≤0 本轮不补发，下一轮读到 E1 再补）
-    void    openLinkIfAsked(const QByteArray& rejectFrame, Exchange* pEx, int nBudgetMs);
 
     const QString               m_strName;  // 20261031 ZJH 通道名，日志前缀
     std::unique_ptr<ITransport> m_pTransport;  // 20261031 ZJH 传输对象，只在通道线程上用
@@ -108,9 +94,6 @@ private:
     QSemaphore*                 m_pReady;                  // onStarted 跑完释放一次，start() 在等它
     QTimer*                     m_pRetryTimer = nullptr;   // 归 this 所有（QObject 父子）
     QByteArray                  m_rxBuf;                   // 累积缓冲，只在通道线程里碰
-    // 20261005 ZJH 评审 R1/R2：上一笔交换超时、链路保持着且至今没有收全过一帧（BV 通信状态 = 超时）。
-    // 只在 bKeepLinkOnTimeout 下置；收全一帧即清，reopenIfFaulted 见它为真才关掉重开。只在通道线程里碰
-    bool                        m_bFaulted = false;
 };
 
 // 20261031 ZJH 通道线程起来后：建重连定时器，做第一次连接，连不上进重连，最后放行 start
@@ -160,7 +143,6 @@ void MasterChannel::Worker::tryReconnect() {
         m_pRetry->store(0, std::memory_order_relaxed);   // 成功即归零，下次断线重新从 1 s 起
         m_pState->store(LinkState::Connected, std::memory_order_relaxed);  // 20261031 ZJH 已连上
         m_rxBuf.clear();                                  // 新连接，旧缓冲一定是垃圾
-        m_bFaulted = false;                               // 20261005 ZJH 新链路没有「上一笔超时」
         QZ_LOGI("Comm", QStringLiteral("通道 %1 重连成功").arg(m_strName));      // 20261031 ZJH 记一条重连成功
         return;  // 20261031 ZJH 重连完成
     }
@@ -170,59 +152,11 @@ void MasterChannel::Worker::tryReconnect() {
 // 20261031 ZJH 链路断开的处置：记 Warn、关链路、清缓冲、进重连
 void MasterChannel::Worker::onLinkBroken(const QString& strWhy) {
     // 20260913 ZJH 超时与断线的**唯一**处置：关连接、进退避。绝不重发那条请求
-    // 20261005 ZJH （bKeepLinkOnTimeout 下超时不走这里，见 onExchangeTimeout）
+    // 20261102 ZJH 旧链路上还在路上的迟到应答随连接一起作废，到不了新连接（所以协议不必核事务号 / 写回显）
     QZ_LOGW("Comm", QStringLiteral("通道 %1 链路中断，进入重连：%2").arg(m_strName, strWhy));
     m_pTransport->close();  // 20261031 ZJH 关掉链路
     m_rxBuf.clear();      // 20261031 ZJH 清掉累积缓冲
-    m_bFaulted = false;   // 20261005 ZJH 链路已关：「上一笔超时」随旧链路作废，重连由定时器负责
     scheduleRetry();      // 20261031 ZJH 进退避重连
-}
-
-// 20261031 ZJH 一笔交换超时：缺省按断链处置，超时不断链口径下只作废本笔
-void MasterChannel::Worker::onExchangeTimeout(const QString& strWhy) {
-    // 20261005 ZJH 缺省口径（原行为）：超时与断线同一处置——关连接、进重连
-    if (!m_opts.bKeepLinkOnTimeout) {
-        onLinkBroken(strWhy);   // 20261005 ZJH 关连接、进退避
-        return;                 // 20261005 ZJH 处置完毕
-    }
-    // 20261005 ZJH BV 口径：只作废本笔、链路保持（BVA.cpp:1040-1043 接收超时只把状态记成超时）。
-    // 记下「上一笔超时」：下一笔收全一帧即清；心跳时仍在就由 reopenIfFaulted 关掉重开（BV 的 ReOpenComm）
-    m_bFaulted = true;
-    m_rxBuf.clear();   // 20261005 ZJH 半截的迟到应答不留；还在路上的部分由下一笔发送前的 discardInput 清
-    // 20261029 ZJH 全仓审核 A4-2：discardInput 只清得到「下一笔发送之前」已到的。下一笔发出之后才到的迟到应答，
-    // 有序号的协议（Modbus TCP）在 exchangeFrame 里按 answersLastRequest 认出来丢掉；没有序号的协议是残余风险（见 04 README）
-    QZ_LOGW("Comm", QStringLiteral("通道 %1 本笔超时，链路保持：%2").arg(m_strName, strWhy));
-}
-
-// 20261031 ZJH 心跳时调：超时不断链口径下，上一笔超时且至今没恢复就关掉链路当场重开
-void MasterChannel::Worker::reopenIfFaulted() {
-    // 20261005 ZJH 缺省口径超时当场就断链重连了，没有「超时后链路还开着」这种状态
-    if (!m_opts.bKeepLinkOnTimeout) {
-        return;   // 20261005 ZJH 无事可做
-    }
-    // 20261005 ZJH 上一笔不是超时（成功，或超时后已经收全过一帧）：BV 状态为成功时 ReOpenComm 不碰链路
-    if (!m_bFaulted) {
-        return;   // 20261005 ZJH 链路健康
-    }
-    m_bFaulted = false;   // 20261005 ZJH 不论重开成败都清：成了是新链路，败了交给重连定时器
-    // 20261005 ZJH 链路已经不开（期间真断过、重连定时器在排）：交给定时器，这里不抢
-    if (!m_pTransport->isOpen()) {
-        return;   // 20261005 ZJH 由 tryReconnect 接手
-    }
-    QZ_LOGW("Comm", QStringLiteral("通道 %1 上一笔超时后一直未恢复，心跳时关掉重开").arg(m_strName));  // 20261031 ZJH 记一条关掉重开的 Warn
-    m_pTransport->close();   // 20261005 ZJH 先关（网口先 Close 再 Open、不重试，05 §2.2）
-    m_rxBuf.clear();         // 20261005 ZJH 旧链路上的残余一律作废
-    QString strErr;          // 20261005 ZJH 重开失败的原因
-    // 20261005 ZJH 当场重开：成功就和重连成功一样复位计数与状态
-    if (m_pTransport->open(&strErr)) {
-        m_pRetry->store(0, std::memory_order_relaxed);                      // 20261005 ZJH 重连计数归零
-        m_pState->store(LinkState::Connected, std::memory_order_relaxed);   // 20261005 ZJH 已连接
-        QZ_LOGI("Comm", QStringLiteral("通道 %1 重开成功").arg(m_strName));       // 20261031 ZJH 记一条重开成功
-        return;   // 20261005 ZJH 新链路就绪
-    }
-    // 20261005 ZJH 重开失败：进重连定时器（BV 失败后等下一次心跳；这里按配置的重连间隔）
-    QZ_LOGW("Comm", QStringLiteral("通道 %1 重开失败，进入重连：%2").arg(m_strName, strErr));
-    scheduleRetry();  // 20261031 ZJH 进重连
 }
 
 // 20261031 ZJH 链路通着返回真，没通就快速失败并写原因，没有重连在排队时补排一次
@@ -290,7 +224,7 @@ bool MasterChannel::Worker::exchangeFrame(const QByteArray& request, const IProt
                                            .arg(nTimeoutMs).arg(m_rxBuf.size());
             if (pErr) *pErr = strTimeout;      // 20261031 ZJH 交出超时原因
             *pKind = CommErrorKind::Timeout;   // 20261005 ZJH 时限用完还没收全一帧
-            onExchangeTimeout(strTimeout);     // 20261005 ZJH 评审 R1/R2：断不断链看 bKeepLinkOnTimeout
+            onLinkBroken(strTimeout);          // 20261102 ZJH 超时即断链重连、绝不重发
             return false;                      // 20261031 ZJH 交换失败
         }
         // 20260913 ZJH 每轮给的是**剩余**超时而不是满超时。给满的话，半包分十次到达
@@ -301,27 +235,14 @@ bool MasterChannel::Worker::exchangeFrame(const QByteArray& request, const IProt
             // 还开着 = 这一轮等满了也没数据（读超时）；已经关了 = 对端断开 / 设备被拔（传输自己关掉了句柄）
             if (m_pTransport->isOpen()) {
                 *pKind = CommErrorKind::Timeout;   // 20261005 ZJH 读超时
-                onExchangeTimeout(strErr);         // 20261005 ZJH 评审 R1/R2：断不断链看 bKeepLinkOnTimeout
+                onLinkBroken(strErr);              // 20261102 ZJH 超时即断链重连、绝不重发
             } else {  // 20261031 ZJH 链路已关
-                *pKind = CommErrorKind::LinkDown;  // 20261005 ZJH 对端断开：无论哪种口径都断链重连
+                *pKind = CommErrorKind::LinkDown;  // 20261102 ZJH 对端断开：断链重连
                 onLinkBroken(strErr);              // 20261031 ZJH 断链进重连
             }
             return false;  // 20261031 ZJH 交换失败
         }
         nFrameLen = m_pProtocol->frameLength(m_rxBuf, pending);  // 20261031 ZJH 问协议：缓冲里够不够一帧
-        // 20261029 ZJH 全仓审核 A4-2：凑出的一帧若不是在应答本笔（Modbus TCP 事务号对不上 = 上一笔超时后迟到的应答，
-        // 在本笔发出之后才到，发送前的 discardInput 清不到它），丢掉这一帧、接着看余下的字节；余下的不够一帧再回去收，
-        // 时限照旧是本笔剩下的。不丢的话读数错位一拍、迟到的写应答冒充本笔写成功
-        // 20261029 ZJH 主控收窄影响面：只在 keepLinkOnTimeout 下核——缺省口径超时即断链，迟到应答到不了新连接；
-        // 不开时照旧收下，现场不回显事务号的网关升级后不会整条通讯变超时
-        while (m_opts.bKeepLinkOnTimeout && nFrameLen > 0 && nFrameLen <= m_rxBuf.size()
-               && !m_pProtocol->answersLastRequest(m_rxBuf.left(nFrameLen))) {
-            // 20261029 ZJH 只记调试级：迟到帧本身是上一笔超时的后果，那边已经记过 Warn（同发送前丢弃那条）
-            QZ_LOGD("Comm", QStringLiteral("通道 %1 丢弃一帧不属于本笔的应答（%2 字节，上一笔超时后迟到）").arg(m_strName).arg(nFrameLen));
-            m_rxBuf.remove(0, nFrameLen);   // 20261029 ZJH 丢掉迟到帧
-            // 20261029 ZJH 余下的字节可能已经是本笔的应答（粘在一起到的）：先看够不够一帧，不够（-1）再回去收
-            nFrameLen = m_rxBuf.isEmpty() ? -1 : m_pProtocol->frameLength(m_rxBuf, pending);
-        }
         if (nFrameLen > 0) break;      // 够一整帧了
         // 20260913 ZJH nFrameLen == -1：还不够，继续读。协议契约保证它绝不返回 0，
         // 否则这里就是死循环
@@ -341,45 +262,7 @@ bool MasterChannel::Worker::exchangeFrame(const QByteArray& request, const IProt
     // 20260913 ZJH 余下的字节**有意丢弃**（下次请求前 clear 会做掉）。串行协议里帧后余量
     // 只可能是陈旧数据，留着反而会污染下一次
     *pKind = CommErrorKind::None;   // 20261005 ZJH 收全一帧：交换本身成功（应答内容对不对由调用方解码再判）
-    m_bFaulted = false;             // 20261005 ZJH 评审 R1/R2：链路已恢复（BV 收到应答即把通信状态置回成功，BVA.cpp:1040）
     return true;                    // 20261031 ZJH 收全一帧
-}
-
-// 20261031 ZJH 读被拒后按协议要求补发开链路报文，并在剩余时限里收一帧应答，本笔仍失败
-void MasterChannel::Worker::openLinkIfAsked(const QByteArray& rejectFrame, Exchange* pEx, int nBudgetMs) {
-    // 20261005 ZJH 协议说不需要（绝大多数情况，含 TCP 65 与一切非基恩士协议）就什么都不做
-    const QByteArray openReq = m_pProtocol->linkOpenRequest(rejectFrame);
-    if (openReq.isEmpty()) return;  // 20261031 ZJH 协议说不需要开链路
-    // 20261005 ZJH 评审 F2：开链路这一问一答只用读交换剩下的时限，整次投递不超过一个请求时限。
-    // 给满一个时限的话，E1 临到时限才到、CR 又不回时，一次投递能拖到近两个时限（时限配到 2000 就越过 WorkerHost::stop 的 3 s，
-    // 停线被强杀、通道置毒）。时限已用完就本轮不补：本笔照样作废，下一轮读到 E1 时再补（那时 E1 是当场回的，时限够用）
-    if (nBudgetMs <= 0) {
-        // 20261031 ZJH 记一条时限用完、本轮不补发的 Warn
-        QZ_LOGW("Comm", QStringLiteral("通道 %1 收到 %2 时请求时限已用完，本轮不补发开链路")
-                            .arg(m_strName, QString::fromLatin1(rejectFrame.trimmed())));
-        return;   // 20261005 ZJH 本笔仍失败（bOk 早已是 false）
-    }
-    // 20261005 ZJH 现场排障要看得见「PLC 重启后链路没开，视觉补了一条开链路」——这一步 PLC 侧也看得见
-    QZ_LOGW("Comm", QStringLiteral("通道 %1 收到 %2，补发开链路报文 %3，本轮作废")
-                        .arg(m_strName, QString::fromLatin1(rejectFrame.trimmed()), QString::fromLatin1(openReq.trimmed())));
-    QElapsedTimer t;                 // 20261005 ZJH 开链路这一问一答的耗时，进流水
-    t.start();                       // 20261031 ZJH 开始计时
-    QByteArray ack;                  // 20261005 ZJH 开链路的应答（基恩士回 CC）
-    QString strErr;                  // 20261005 ZJH 开链路交换失败的原因
-    CommErrorKind eKind = CommErrorKind::None;   // 20261005 ZJH 开链路交换失败的分类
-    // 20261005 ZJH 应答按写应答的规则分帧（行尾分帧的协议不看 Pending；字数 0 表示不读数据）
-    const IProtocol::Pending pending{IProtocol::Pending::Kind::Write, 0};
-    if (!exchangeFrame(openReq, pending, nBudgetMs, &ack, &strErr, &eKind)) {  // 20261031 ZJH 补发开链路并收一帧
-        // 20261005 ZJH 开链路本身超时 / 断开：exchangeFrame 已经断连进退避；这一笔改报更严重的那个原因
-        pEx->strErr = strErr;
-        pEx->eKind = eKind;  // 20261031 ZJH 改报开链路交换失败的分类
-        return;   // 20261005 ZJH 本笔仍失败（bOk 早已是 false）
-    }
-    // 20261005 ZJH 应答只记流水与日志、不判：BV 收到 CC 也是「本轮作废、下一轮再读」，没收到 CC 同样作废（VA.cpp:6871-6880）。
-    // 通道层也不该认识「CC」这种某一家协议的字面量，判不判、怎么判归协议
-    m_pMonitor->record(CommExchangeLog{0, m_strName, false, ack, t.nsecsElapsed() / 1000, true, QString()});
-    // 20261031 ZJH 记一条开链路应答的日志
-    QZ_LOGI("Comm", QStringLiteral("通道 %1 开链路应答 %2").arg(m_strName, QString::fromLatin1(ack.trimmed())));
 }
 
 // 20261031 ZJH 在通道线程上做一笔交换：先抢在做，再按种类发字节、读字或写字，最后放行调用方
@@ -439,13 +322,6 @@ void MasterChannel::Worker::service(const std::shared_ptr<Exchange>& pEx) {
                 // 20261031 ZJH 记一条收方向流水，带耗时与成败
                 m_pMonitor->record(CommExchangeLog{0, m_strName, false, frame,
                                                    t.nsecsElapsed() / 1000, pEx->bOk, pEx->strErr});
-                // 20261005 ZJH BV 复刻 S-FRM-02：串口上位链路收到 E1 要先开链路（协议说了算，缺省什么都不做）；本笔仍失败。
-                // 评审 R3：只有本笔允许时才补（BV 只在轮询读指令块时补，MMVA 等到位读、读轴位不补）；
-                // 评审 F2：只给读交换剩下的时限（t 从本次投递开始计）
-                if (!pEx->bOk && pEx->bOpenLinkOnReject) {
-                    // 20261031 ZJH 补发开链路，只给剩下的时限
-                    openLinkIfAsked(frame, pEx.get(), m_opts.nRequestTimeoutMs - static_cast<int>(t.elapsed()));
-                }
             }
         }
     } else {   // WriteWords
@@ -653,33 +529,8 @@ bool MasterChannel::submit(const std::shared_ptr<Exchange>& pEx, QString* pErr, 
     return pEx->bOk;  // 20261031 ZJH 返回这一笔的成败
 }
 
-// 20261031 ZJH 读字：被 PLC 拒绝时允许按协议补发开链路
+// 20261102 ZJH 读字：校验参数，建一笔读交换投出去，成功时交出读到的字（第 3 刀 P3：「被拒不补发开链路」的另一种读随 BV 删了，readImpl 并回这里）
 bool MasterChannel::readWords(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr, CommErrorKind* pKind) {
-    return readImpl(nAddr, nCount, pOut, pErr, pKind, true);   // 20261005 ZJH 普通读：被拒时允许按协议补发开链路
-}
-
-// 20261031 ZJH 读字：被 PLC 拒绝时不补发开链路
-bool MasterChannel::readWordsNoLinkOpen(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr, CommErrorKind* pKind) {
-    return readImpl(nAddr, nCount, pOut, pErr, pKind, false);   // 20261005 ZJH 评审 R3：被拒只算本笔失败，不补开链路
-}
-
-// 20261031 ZJH 投递一次「超时后重开」的检查，不等结果
-void MasterChannel::reopenIfFaulted() {
-    // 20261005 ZJH 读指针与投递都在锁里（同 submit）：stop 在锁里摘宿主，摘下之后这里一律见空
-    QMutexLocker lk(&m_hostMutex);
-    // 20261005 ZJH 通道没在跑：没有链路可重开
-    if (!m_pHost || !m_pWorker) {
-        return;   // 20261005 ZJH 什么都不做
-    }
-    Worker* pW = m_pWorker;   // 20261005 ZJH 借用（投递的仿函数一定在 worker 的 deleteLater 之前处理，理由同 submit）
-    // 20261005 ZJH 只投递不等：重开最坏阻塞一个连接时限，调用方（BV 心跳）不必陪着等；之后的读写排在它后面。
-    // 投递失败（正在停）就算了：停线之后没有重开的意义
-    (void)m_pHost->invoke([pW] { pW->reopenIfFaulted(); });
-}
-
-// 20261031 ZJH 两种读的共同实现：校验参数，建一笔读交换投出去，成功时交出读到的字
-bool MasterChannel::readImpl(int nAddr, int nCount, QVector<quint16>* pOut, QString* pErr, CommErrorKind* pKind,
-                             bool bOpenLinkOnReject) {
     if (!pOut) {  // 20261031 ZJH 没给输出位置
         if (pKind) *pKind = CommErrorKind::Encode;   // 20261005 ZJH 没给出参是调用方编程错误，归「请求不合法」
         return false;  // 20261031 ZJH 请求不合法
@@ -693,7 +544,6 @@ bool MasterChannel::readImpl(int nAddr, int nCount, QVector<quint16>* pOut, QStr
     pEx->kind = Exchange::Kind::ReadWords;           // 20261031 ZJH 读字
     pEx->nAddr = nAddr;  // 20261031 ZJH 起始数字地址
     pEx->nCount = nCount;  // 20261031 ZJH 要读的字数
-    pEx->bOpenLinkOnReject = bOpenLinkOnReject;     // 20261005 ZJH 评审 R3：被拒后补不补开链路由调用方定
     if (!submit(pEx, pErr, pKind)) return false;   // 20261005 ZJH 分类由 submit 回填
     *pOut = pEx->out;      // 20261031 ZJH 交出读到的字
     return true;           // 20261031 ZJH 读成功

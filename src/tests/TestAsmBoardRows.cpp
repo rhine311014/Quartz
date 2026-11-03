@@ -861,3 +861,23 @@ TEST_CASE("A1-a1a slot tools: the AI tools are offered; OCR still defaults to af
     CHECK_FALSE(asmSlotToolOffered(ToolCatalog::info(QStringLiteral("Judge"))));
     CHECK_FALSE(asmSlotToolOffered(ToolCatalog::info(QStringLiteral("Template"))));
 }
+
+// 20261102 ZJH 第 2 刀 P3（对照 A8，原型的基准十字）：位置工位那一格的基准——横竖两段过基准点、臂长按图幅长边的 6%（至少 20 px，不知道按 1000 px）、
+// 一段字点名位置；都是信息色
+TEST_CASE("k2-P3 reference crosshair overlays: two lines through the reference sized by the image, a label naming the position, info colour") {
+    const qa::AsmRefPose ref{320.0, 240.0, 0.0, QStringLiteral("相机1"), QString()};
+    const QVector<quartz::abi::OverlayItem> vec = asmRefOverlays(ref, QStringLiteral("上料1"), 2000, 1000);
+    REQUIRE(vec.size() == 3);
+    CHECK(vec[0].kind == quartz::abi::OverlayKind::Polyline);
+    REQUIRE(vec[0].pts.size() == 2);
+    CHECK(vec[0].pts[0] == QPointF(200.0, 240.0));   // 20261102 ZJH 臂长 2000 × 6% = 120
+    CHECK(vec[0].pts[1] == QPointF(440.0, 240.0));
+    REQUIRE(vec[1].pts.size() == 2);
+    CHECK(vec[1].pts[0] == QPointF(320.0, 120.0));
+    CHECK(vec[1].pts[1] == QPointF(320.0, 360.0));
+    CHECK(vec[2].kind == quartz::abi::OverlayKind::Text);
+    CHECK(vec[2].strText.contains(QStringLiteral("上料1")));
+    for (const quartz::abi::OverlayItem& it : vec) CHECK(it.color == quartz::abi::OverlayColor::Info);
+    CHECK(asmRefOverlays(ref, QStringLiteral("上料1"), 0, 0)[0].pts[0] == QPointF(260.0, 240.0));    // 20261102 ZJH 不知道图幅：按 1000 px
+    CHECK(asmRefOverlays(ref, QStringLiteral("上料1"), 100, 80)[0].pts[0] == QPointF(300.0, 240.0));  // 20261102 ZJH 小图：至少 20 px
+}

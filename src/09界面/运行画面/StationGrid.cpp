@@ -5,7 +5,6 @@
 #include "Logger.h"      // 20260907 ZJH 评审修复轮 1 M1：重复工位名警告用 QZ_LOGW，写法同 HalconView.cpp 各处
 #include "StationPager.h"   // 20260915 ZJH M8-T3 第二刀：分页判据
 #include "StationTile.h"
-#include "ElidedChip.h"   // 20261007 ZJH P2-5b 过滤条的文字
 #include "IconNames.h"   // 20261028 ZJH P3-b：翻页按钮的图标名
 #include "Icons.h"       // 20261028 ZJH P3-b：themedIcon
 #include <QGridLayout>
@@ -19,29 +18,13 @@
 
 namespace quartz::ui {
 
-// 20261031 ZJH 构造：外层竖排依次是过滤条、翻页条、格子宿主，过滤条与翻页条缺省藏着
+// 20261102 ZJH 构造：外层竖排依次是翻页条、格子宿主，翻页条缺省藏着（删 BV：FCPI 过滤条与手动选点提示条随之删除）
 StationGrid::StationGrid(QWidget* pParent) : QWidget(pParent) {
     // 20260915 ZJH M8-T3 第二刀（U-15）：外层竖排 = 翻页条（>1 页才显示）+ 格子宿主。网格布局挂在宿主上，仍只 new 一次
     // （QWidget::setLayout 只能调一次，再调 Qt 会警告 "already has a layout"），翻页/重建只清空、重填它的内容
     auto* pOuter = new QVBoxLayout(this);
-    m_pOuter = pOuter;   // 20261007 ZJH P2-5b 记下：挂提示条时插到最上面
     pOuter->setContentsMargins(0, 0, 0, 0);   // 20261031 ZJH 外层不留边
     pOuter->setSpacing(uiTokens().nSpace1);   // 20261028 ZJH P3-i：取刻度令牌，原 setSpacing(2)
-    // 20261007 ZJH P2-5b FCPI 过滤条：「只显示 WS1（PLC 切换显示）」+「显示全部」（滤着才显示）
-    m_pFilterBar = new QWidget(this);
-    auto* pFilterLay = new QHBoxLayout(m_pFilterBar);                   // 20261031 ZJH 过滤条横排：说明文字 + 「显示全部」
-    pFilterLay->setContentsMargins(hvMargins(uiTokens().nSpace1, 0));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 0, 4, 0)
-    m_pLblFilter = new ElidedChip(m_pFilterBar);                        // 20261031 ZJH 「只显示 …」说明，会让路
-    auto* pBtnShowAll = new QPushButton(tr("显示全部"), m_pFilterBar);      // 20261031 ZJH 清过滤的按钮
-    pFilterLay->addWidget(m_pLblFilter, 1);  // 20261031 ZJH 说明占满剩余宽度
-    pFilterLay->addWidget(pBtnShowAll);      // 20261031 ZJH 按钮贴右
-    m_pFilterBar->hide();                    // 20261031 ZJH 不滤着时藏起
-    pOuter->addWidget(m_pFilterBar);         // 20261031 ZJH 过滤条在外层最上面（提示条之下）
-    // 20261007 ZJH 点「显示全部」：清过滤并告诉外层（FCPI 的当前索引回 0）
-    connect(pBtnShowAll, &QPushButton::clicked, this, [this] {
-        setDisplayFilter({}, QString());     // 20261031 ZJH 清掉过滤，所有工位重新铺
-        emit showAllRequested();             // 20261031 ZJH 告诉外层用户要看全部
-    });
     m_pPagerBar = new QWidget(this);         // 20261031 ZJH 翻页条，超过一页才显示
     auto* pPagerLay = new QHBoxLayout(m_pPagerBar);                    // 20261031 ZJH 翻页条横排：上一页、页码、下一页
     pPagerLay->setContentsMargins(hvMargins(uiTokens().nSpace1, 0));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 0, 4, 0)
@@ -58,7 +41,7 @@ StationGrid::StationGrid(QWidget* pParent) : QWidget(pParent) {
     pPagerLay->addStretch(1);                  // 20261031 ZJH 弹簧把下一页推到右边
     pPagerLay->addWidget(m_pBtnNext);          // 20261031 ZJH 下一页贴右
     m_pPagerBar->hide();                       // 20261031 ZJH 只有一页时藏着
-    pOuter->addWidget(m_pPagerBar);            // 20261031 ZJH 翻页条放在过滤条下面
+    pOuter->addWidget(m_pPagerBar);            // 20261102 ZJH 翻页条在外层最上面
     auto* pHost = new QWidget(this);           // 20261031 ZJH 格子宿主，网格布局挂在它上面
     m_pGridLayout = new QGridLayout(pHost);    // 20261031 ZJH 网格布局只建这一次，之后只清空重填
     // 20260907 ZJH 评审修复轮 1 M6 订正出处：格间距 4 是设计 §2.1 给定的数字，简报 Step 2 只是转引，不是本任务凭空定的
@@ -142,7 +125,7 @@ void StationGrid::layoutPage() {
         m_pGridLayout->removeWidget(it.value());  // 20261031 ZJH 只摘布局项，部件不销毁
         it.value()->hide();                       // 20261031 ZJH 先一律藏起，摆回本页时再按放大态显示
     }
-    const QStringList lstPage = stationsOnPage(visibleStations(), m_nPage);   // 20261007 ZJH P2-5b 按过滤之后的工位分页
+    const QStringList lstPage = stationsOnPage(m_lstStations, m_nPage);   // 20261102 ZJH 按全部格子分页
     // 20260915 ZJH 行列按**这一页**的工位数算：最后一页只剩 3 个就排 2×2，不留 6 个空格
     const GridShape shape = gridShape(static_cast<int>(lstPage.size()));
     int nSlot = 0;              // 20261031 ZJH 当前摆到第几个位置
@@ -155,24 +138,12 @@ void StationGrid::layoutPage() {
     }
     // 20260907 ZJH 按当前放大态校准可见性 + 行列 stretch（本页的格子在这里 show；选中格不在本页时落到等分兜底分支）
     applyZoomVisibility();
-    const int nPages = pageCount();  // 20261031 ZJH 过滤之后的总页数
+    const int nPages = pageCount();  // 20261102 ZJH 总页数
     m_pPagerBar->setVisible(nPages > 1);  // 20261031 ZJH 超过一页才显示翻页条
     m_pLblPage->setText(pageLabel(m_nPage, nPages));  // 20261031 ZJH 页码文字
     m_pBtnPrev->setEnabled(m_nPage > 0);              // 20261031 ZJH 不在第一页才能往前翻
     m_pBtnNext->setEnabled(m_nPage < nPages - 1);     // 20261031 ZJH 不在最后一页才能往后翻
     emit pageChanged(m_nPage, nPages);                // 20261031 ZJH 通知外层这一页重建完了（外层据此回放缓存）
-}
-
-// 20261031 ZJH 过滤之后要铺的格子键（保持原顺序）
-QStringList StationGrid::visibleStations() const {
-    if (m_lstFilter.isEmpty()) return m_lstStations;   // 20261007 ZJH 没过滤：全部
-    QStringList lst;                                   // 20261007 ZJH 按原顺序留下过滤里的
-    for (const QString& s : m_lstStations) {                   // 20261031 ZJH 逐个格子
-        bool bKeep = m_lstFilter.contains(stationOfTile(s));   // 20261026 ZJH P2-e2 按格子归属的工位滤（一个工位的几格一起留）
-        for (const QString& strAlias : m_mapTileAliases.value(s)) bKeep = bKeep || m_lstFilter.contains(strAlias);   // 20261026 ZJH P2-e2b 合格格：滤着它的别名也留
-        if (bKeep) lst << s;  // 20261031 ZJH 留下的才加
-    }
-    return lst;                                        // 20261007 ZJH 交回
 }
 
 // 20261031 ZJH 格子归哪个工位
@@ -227,31 +198,15 @@ QStringList StationGrid::tilesOfStation(const QString& strStation) const {
     return lst;   // 20261026 ZJH 交回（网格顺序）
 }
 
-// 20261031 ZJH 在网格上方挂一条横条（只挂一次）
-void StationGrid::setTopStrip(QWidget* pStrip) {
-    if (!pStrip || !m_pOuter) return;     // 20261007 ZJH 防御
-    pStrip->setParent(this);              // 20261007 ZJH 归本类
-    m_pOuter->insertWidget(0, pStrip);    // 20261007 ZJH 最上面
-}
-
-// 20261031 ZJH 设显示过滤：只铺这些工位，滤着时露出过滤条，回到第一页重排
-void StationGrid::setDisplayFilter(const QStringList& lstOnly, const QString& strTitle) {
-    m_lstFilter = lstOnly;                                                               // 20261007 ZJH 记下
-    m_pFilterBar->setVisible(!lstOnly.isEmpty());                                         // 20261007 ZJH 滤着才显示过滤条
-    m_pLblFilter->setChipText(tr("只显示 %1（PLC 切换显示）").arg(strTitle.isEmpty() ? lstOnly.join(tr("、")) : strTitle));   // 20261007 ZJH 说明
-    m_nPage = 0;                                                                         // 20261007 ZJH 从第一页铺
-    layoutPage();                                                                        // 20261007 ZJH 重排（格子不销毁）
-}
-
 // 20261031 ZJH 这一格在不在当前页
 bool StationGrid::onCurrentPage(const QString& strStation) const {
-    const int nIdx = static_cast<int>(visibleStations().indexOf(strStation));   // 20261007 ZJH P2-5b 过滤之后的下标（被滤掉的 −1 = 不在本页）
-    return nIdx >= 0 && pageOfIndex(nIdx) == m_nPage;  // 20261031 ZJH 在过滤后的表里且落在当前页
+    const int nIdx = static_cast<int>(m_lstStations.indexOf(strStation));   // 20261102 ZJH 在全部格子里的下标（不认得的 −1 = 不在本页）
+    return nIdx >= 0 && pageOfIndex(nIdx) == m_nPage;  // 20261102 ZJH 在表里且落在当前页
 }
 
 // 20261031 ZJH 翻到某一页（夹进有效范围），页号变了才重排
 void StationGrid::setPage(int nPage) {
-    const int nClamped = clampPage(nPage, static_cast<int>(visibleStations().size()));   // 20261007 ZJH P2-5b 按过滤之后的工位数
+    const int nClamped = clampPage(nPage, static_cast<int>(m_lstStations.size()));   // 20261102 ZJH 按全部格子数夹
     if (nClamped == m_nPage) return;  // 20261031 ZJH 没变：不重排
     m_nPage = nClamped;               // 20261031 ZJH 记下新页号
     layoutPage();                     // 20261031 ZJH 按新页重排格子
@@ -259,18 +214,18 @@ void StationGrid::setPage(int nPage) {
 
 // 20261031 ZJH 总页数（至少 1）
 int StationGrid::pageCount() const {
-    return pageCountFor(static_cast<int>(visibleStations().size()));   // 20261007 ZJH P2-5b 按过滤之后的工位数
+    return pageCountFor(static_cast<int>(m_lstStations.size()));   // 20261102 ZJH 按全部格子数算
 }
 
 // 20261031 ZJH 某个工位的格子在第几页，不在表里返回 -1
 int StationGrid::pageOfStation(const QString& strStation) const {
-    const int nIdx = static_cast<int>(visibleStations().indexOf(tileOfStation(strStation)));   // 20261007 ZJH P2-5b 被滤掉的 −1（20261026 ZJH P2-e2b 别名认合格格）
+    const int nIdx = static_cast<int>(m_lstStations.indexOf(tileOfStation(strStation)));   // 20261102 ZJH 不在表里的 −1（20261026 ZJH P2-e2b 别名认合格格）
     return nIdx < 0 ? -1 : pageOfIndex(nIdx);  // 20261031 ZJH 没找到交 -1，否则换算成页号
 }
 
 // 20261031 ZJH 当前页上的格子键
 QStringList StationGrid::currentPageStations() const {
-    return stationsOnPage(visibleStations(), m_nPage);   // 20261007 ZJH P2-5b 按过滤之后的工位
+    return stationsOnPage(m_lstStations, m_nPage);   // 20261102 ZJH 按全部格子分页
 }
 
 // 20261031 ZJH 把一条记录喂给对应那一格的视图

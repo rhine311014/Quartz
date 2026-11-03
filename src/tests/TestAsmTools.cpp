@@ -236,9 +236,9 @@ TEST_CASE("Q1-9 引擎变量一轮结束落一次盘（裁定 Q1-h）：拍目�
     QFile::remove(strFile);
     rig.run(AsmAction::Target);
     REQUIRE(QFile::exists(strFile));
-    AsmVarsStore again(QFileInfo(strFile).absolutePath());
+    AsmVarsStore again(strFile, QString());   // 20261102 ZJH 第 2 刀 P2：一个文件一份
     QString strWarn;
-    REQUIRE(again.load(rig.pRt->def().productName(), &strWarn));
+    REQUIRE(again.load(&strWarn));
     CHECK(again.snapshot().mapTargets.value(2).bValid);
     QFile::remove(strFile);
     rig.pRt->setPersist(false);

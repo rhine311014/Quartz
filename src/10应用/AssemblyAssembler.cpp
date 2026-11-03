@@ -18,13 +18,16 @@
 #include "CommPool.h"             // comm::CommPool：通道池
 #include "Logger.h"               // QZ_LOG*
 #include "Paths.h"                // foundation::Paths::recipes：缺省配方根
+#include "RecipeDoc.h"            // 20261102 ZJH 第 2 刀 P2 vision::assetPrefixOf：引擎变量按配方的资产前缀存
 #include "SlaveChannel.h"         // 20261014 ZJH Q11a-T2 认出从站通道（映像字数 = 一次最多读写的字数）
 #include "SolutionAssembler.h"    // 装配器：工位、通道池、钩子
 #include "StationFrameSource.h"   // frameSourceOf：位置工位要相机来源
 #include "StationRunner.h"        // 运行器钩子
 #include <QCoreApplication>       // QCoreApplication::translate：报错在产生处翻译
 #include <QJsonArray>             // 20261011 ZJH Q2e 评审 I2：读 comm 段的通道表
+#include <QJsonObject>            // 20261102 ZJH 第 2 刀 P3：只读读引擎变量文件
 #include <QElapsedTimer>          // 拆之前等在跑的动作收尾
+#include <QFileInfo>              // 20261102 ZJH 第 2 刀 P3：源配方的引擎变量文件在不在
 #include <QHash>                  // 20261014 ZJH Q10c 评审 B-I7：相机 → 通道里的图像名
 #include <QSet>                   // 20261014 ZJH Q10c 评审 A-M5：本工位的拍照相机
 #include <QThread>
@@ -41,15 +44,6 @@ constexpr int kAbortWaitMs = 3000;                     // 20261010 ZJH 拆之前
 bool fail(QString* pErr, const QString& strWhy) {
     if (pErr) *pErr = strWhy;  // 20261031 ZJH 写出原因
     return false;              // 20261031 ZJH 统一返回失败
-}
-
-// 20261010 ZJH 评审 I2：把品种出口接到一个运行时上。捕获出口的**拷贝**——运行时可能在 PLC 轮询线程上回调，不读本对象的成员
-void wireProductSink(assembly::AsmRuntime* pRt, const QString& strStation, const AssemblyAssembler::ProductSinkFn& fnSink) {
-    if (!pRt) return;   // 20261010 ZJH 没有运行时
-    // 20261031 ZJH 换品种回调：带上工位名交给品种出口
-    pRt->setProductChangedFn([fnSink, strStation](int nProduct, const QString& strOld, const QString& strNew, assembly::AsmSource eSource) {
-        if (fnSink) fnSink(strStation, nProduct, strOld, strNew, eSource);   // 20261010 ZJH 带上工位名交出去
-    });
 }
 
 // 20261011 ZJH Q2e-T4 已进方案之后：全量重装（没成记告警）→ 告警交出去 → 收尾回调（运行画面重铺）
@@ -308,7 +302,10 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             if (!mapAcq.contains(it.value())) mapAcq.insert(it.value(), in);   // 20261014 ZJH 几个装配工位引用同一条只存一次
         }
         // 20261010 ZJH ③ 运行时：引擎变量（当前品种）与标定
-        pSlot->pRt = std::make_shared<assembly::AsmRuntime>(st.strName, pSlot->def, dataDirOf(st.strName));
+        // 20261102 ZJH 第 2 刀 P2（U1 / D1）：引擎变量按配方存——这份方案的资产前缀下（换配方 = 换基准 / 补偿 / EWMA）；标定照旧在工位数据目录（方案级）
+        const QString strPrefix = vision::assetPrefixOf(sol);   // 20261102 ZJH 当前配方的资产前缀（老整份方案 = assets）
+        pSlot->pRt = std::make_shared<assembly::AsmRuntime>(st.strName, pSlot->def, dataDirOf(st.strName),
+                                                            assembly::asmRecipeVarsFile(m_strRoot, strPrefix, st.strName), strPrefix);
         QStringList lstWarn;     // 20261031 ZJH 打开时的告警（读坏的变量或标定）
         pSlot->pRt->open(&lstWarn);  // 20261031 ZJH 读引擎变量（当前品种）与标定
         lstWarn << lstSeqWarn;   // 20261014 ZJH Q10c 评审 B-I7：序列的图像名对不上（阶段板显示）
@@ -317,7 +314,6 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         pSlot->pRt->setPositionPort(&m_port);  // 20261031 ZJH 拍照经这个位置端口
         // 20261011 ZJH Q2a-T3 主干节点参数镜像：整份灌入方案里的参数（之后改参经上面的监听逐键跟上）
         for (const vision::FlowNode& node : st.flow.nodes) pSlot->pRt->setNodeParams(node.strName, node.params);
-        wireProductSink(pSlot->pRt.get(), st.strName, m_fnProductSink);   // 20261010 ZJH 评审 I2：品种换了交组合根
         // 20261010 ZJH ④ 运动输出。20261011 ZJH Q4-T5：物理平台（UVW / θXY）时实轴驱动外面包一层平台换算——引擎只看虚拟 XYD，
         // 下发前逆解、读轴后正解（设计 docs/superpowers/specs/2026-10-11-quartz-q4-platform-kin-design.md §2.2）；XYθ 照旧直接接
         const align::StageParam stage = pSlot->def.stage;                      // 20261011 ZJH 物理平台
@@ -418,7 +414,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             if (!slaveFits(pCh, pSlot->def.motion.strChannel, strWhat, pSlot->def.motion.cyclic.nOutBase, assembly::cyclicmap::outWords(nStageAxes))) return false;
             // 20261014 ZJH 从站：输入块要在映像里
             if (!slaveFits(pCh, pSlot->def.motion.strChannel, strWhat, pSlot->def.motion.cyclic.nInBase, nInWords)) return false;
-            pSlot->pMotionIo = std::make_unique<BvChannelWordIo>(pSlot->def.motion.strChannel);   // 20261014 ZJH 字读写适配器
+            pSlot->pMotionIo = std::make_unique<ChannelWordIo>(pSlot->def.motion.strChannel);   // 20261014 ZJH 字读写适配器
             pSlot->pMotionIo->bind(pCh);   // 20261014 ZJH 绑到这一次装配的通道
             // 20261014 ZJH 周期交换驱动
             auto pDrive = std::make_shared<assembly::AsmCyclicMotion>(pSlot->pMotionIo.get(), pSlot->def.motion.cyclic, nStageAxes, pSlot->def.motion.nPollMs);
@@ -472,7 +468,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
             }
             // 20261014 ZJH 从站：映射区要在映像里
             if (!slaveFits(pCh, pSlot->def.motion.strChannel, QCoreApplication::translate("AssemblyAssembler", "运动输出"), pSlot->def.motion.nBase, nPlcSpan)) return false;
-            pSlot->pMotionIo = std::make_unique<BvChannelWordIo>(pSlot->def.motion.strChannel);  // 20261031 ZJH 字读写适配器
+            pSlot->pMotionIo = std::make_unique<ChannelWordIo>(pSlot->def.motion.strChannel);  // 20261031 ZJH 字读写适配器
             pSlot->pMotionIo->bind(pCh);  // 20261031 ZJH 绑到这一次装配的通道
             // 20261011 ZJH Q4-T5 实轴 3 / 4 根（四轴 UVW 第 4 根走扩展字）；物理平台包平台换算
             // 20261014 ZJH Q11a-T1 记住构型；Q11a-T2 轮询周期按方案（原来写死 10 ms）
@@ -503,7 +499,7 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
                                            QString::number(assembly::AsmPlcPoller::requestWords())));
             }
             if (!slaveFits(pCh, pSlot->def.plc.strChannel, QCoreApplication::translate("AssemblyAssembler", "PLC 命令字"), pSlot->def.plc.nBase, nPlcSpan)) return false;   // 20261014 ZJH Q11a-T2 同上
-            pSlot->pPlcIo = std::make_unique<BvChannelWordIo>(pSlot->def.plc.strChannel);  // 20261031 ZJH 命令字的字读写适配器
+            pSlot->pPlcIo = std::make_unique<ChannelWordIo>(pSlot->def.plc.strChannel);  // 20261031 ZJH 命令字的字读写适配器
             pSlot->pPlcIo->bind(pCh);  // 20261031 ZJH 绑到这一次装配的通道
             // 20261011 ZJH Q4-T5 四轴 UVW：回复多写第 4 根（B+50..51）
             pSlot->pPoller = std::make_unique<assembly::AsmPlcPoller>(pSlot->pHub.get(), pSlot->pPlcIo.get(), pSlot->def.plc.nBase, pSlot->def.plc.nPollMs, nStageAxes);
@@ -661,12 +657,6 @@ void AssemblyAssembler::beforeTeardown() {
     }
     for (auto& p : m_vecSlots) m_vecRetired.push_back(std::move(p));  // 20261010 ZJH ⑦ 接线留到下一代
     m_vecSlots.clear();  // 20261031 ZJH 在用的接线已全部移走
-}
-
-// 20261031 ZJH 设品种出口：记下给之后的装配，已装配的工位当场接上
-void AssemblyAssembler::setProductSink(ProductSinkFn fn) {
-    m_fnProductSink = std::move(fn);                                                            // 20261010 ZJH 之后的装配照接
-    for (const auto& p : m_vecSlots) wireProductSink(p->pRt.get(), p->strStation, m_fnProductSink);   // 20261010 ZJH 已装配的当场接上
 }
 
 // 20261031 ZJH 改拍照位置表：忙时拒，只换位置行，全量重装后回调
@@ -904,6 +894,50 @@ std::shared_ptr<assembly::AsmSimStage> AssemblyAssembler::simStage(const QString
 std::shared_ptr<assembly::AsmSceneRenderer> AssemblyAssembler::scene(const QString& strStation) const {
     Slot* p = slotOf(strStation);  // 20261031 ZJH 找接线
     return p ? p->pScene : nullptr;  // 20261031 ZJH 有接线交回虚拟场景
+}
+
+// 20261102 ZJH 第 2 刀 P3：只读读一份引擎变量文件（不存在 / 读坏 / 字段不对都返回假、什么都不动——不像 AsmVarsStore::load 会另存 .bad）
+static bool readVarsQuiet(const QString& strFile, assembly::AsmVarsData* pOut) {
+    QJsonObject o;            // 20261102 ZJH 文件内容
+    bool bMissing = false;    // 20261102 ZJH 文件不在
+    QString strErr;           // 20261102 ZJH 读 / 解析的原因（这里不用）
+    if (!assembly::asmReadJsonObject(strFile, &o, &bMissing, &strErr)) return false;   // 20261102 ZJH 不在或不是 JSON 对象
+    assembly::AsmVarsData d;  // 20261102 ZJH 解析结果
+    if (!assembly::AsmVarsData::fromJson(o, &d, &strErr, nullptr)) return false;     // 20261102 ZJH 字段不对
+    *pOut = d;                // 20261102 ZJH 交出去
+    return true;              // 20261102 ZJH 读到了
+}
+
+// 20261102 ZJH 第 2 刀 P3：另存为新配方时各装配工位的引擎变量（见头文件）
+void forkAssemblyRecipeVars(const vision::Solution& sol, const QString& strRecipesRoot, const QString& strFromPrefix, const QString& strToPrefix,
+                            bool bCopy, const AssemblyAssembler* pAsm, QStringList* pWarn) {
+    for (const vision::StationDef& st : sol.stations) {           // 20261102 ZJH 逐个工位
+        if (!vision::isAssemblyStation(st)) continue;             // 20261102 ZJH 只管装配工位
+        assembly::AsmVarsData src;                                 // 20261102 ZJH 源配方那一份（全部缺省时保持空）
+        if (bCopy) {                                               // 20261102 ZJH 照抄当前：找源
+            const std::shared_ptr<assembly::AsmRuntime> pRt = pAsm ? pAsm->runtime(st.strName) : nullptr;   // 20261102 ZJH 现取运行时
+            const QString strFromFile = assembly::asmRecipeVarsFile(strRecipesRoot, strFromPrefix, st.strName);   // 20261102 ZJH 源配方的文件
+            if (pRt && pRt->vars().owner() == strFromPrefix) {     // 20261102 ZJH 装配上了、就是这份配方
+                src = pRt->vars().snapshot();                      // 20261102 ZJH 取内存里的（可能还没落盘）
+            } else if (QFileInfo::exists(strFromFile)) {           // 20261102 ZJH 没装配上、源配方有文件
+                readVarsQuiet(strFromFile, &src);                  // 20261102 ZJH 只读读它（坏了按空）
+            } else {                                               // 20261102 ZJH 源配方还没有文件：老数据还没迁过
+                assembly::AssemblyDef def;                         // 20261102 ZJH 这个工位的定义（认当前品种）
+                if (assembly::assemblyDefOf(st, &def, nullptr)) {  // 20261102 ZJH 读得出才找旧文件
+                    const QString strDataDir = strRecipesRoot + QStringLiteral("/assembly/") + assembly::asmSafeDirName(st.strName);   // 20261102 ZJH 工位数据目录（同 dataDirOf）
+                    readVarsQuiet(assembly::asmLegacyProductVarsFile(strDataDir, def.productName()), &src);   // 20261102 ZJH 旧的当前品种那份（没有 = 空）
+                }
+            }
+        }
+        assembly::AsmVarsStore dst(assembly::asmRecipeVarsFile(strRecipesRoot, strToPrefix, st.strName), strToPrefix);   // 20261102 ZJH 新配方那一份
+        const assembly::AsmVarsData forked = assembly::asmForkedVars(src);   // 20261102 ZJH 照抄设定（全部缺省时 src 是空的 → 全空；变异 M21：取舍只在上面 bCopy 一处）
+        dst.update([&forked](assembly::AsmVarsData& d) { d = forked; });   // 20261102 ZJH 换上
+        QString strErr;                                            // 20261102 ZJH 写不进去的原因
+        if (!dst.save(&strErr) && pWarn) {                         // 20261102 ZJH 写不进去：点名工位
+            // 20261102 ZJH 说清后果：这份没写成，新配方第一次打开时还会从旧的品种文件迁（有的话），要在检查器里核一遍
+            *pWarn << QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的基准、补偿没带过去（%2）：新配方里要在检查器核一遍、重新设").arg(st.strName, strErr);
+        }
+    }
 }
 
 }   // namespace quartz::app

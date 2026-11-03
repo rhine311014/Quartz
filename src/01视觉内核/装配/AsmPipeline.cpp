@@ -264,7 +264,7 @@ AsmErr asmCompensate(const AsmWorldPoints& world, const AsmCompSettings& set, As
         c.vecObj = vecEight;   // 20261011 ZJH 换上
     }
     // 20261011 ZJH ⑤ 目标补偿：目标点（主点与辅助点）在平台坐标系里整体平移 vTarget，角度不动——对象最后落在「目标 + vTarget」。
-    // 不照 BV 的「先减、输出时再按指令口径加回」（K-22）：那是 BV 兼容模式的事，这里只取它的物理含义
+    // 20261102 ZJH 只取目标补偿的物理含义，不做「先减、输出时再按指令口径加回」（K-22）那种两步算法
     if (set.bTargetComp) {
         for (align::CoordPos& t : c.vecTar) {                      // 20261031 ZJH 每个目标点整体平移
             t.vPos = t.vPos + set.vTarget;                         // 20261011 ZJH 主点

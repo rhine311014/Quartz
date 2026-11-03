@@ -673,18 +673,18 @@ TEST_CASE("Q11a review PLC motion: with a 1000 ms poll period a stop is seen wit
 namespace {
 
 // 20261029 ZJH 审核 A3-3：抬请求那一笔「送到了却报失败」（主站应答超时：报文其实已到 PLC），其余照常读写
-class ReqLandsButFailsIo final : public quartz::align::IBvWordIo {
+class ReqLandsButFailsIo final : public quartz::vision::IWordIo {
 public:
     explicit ReqLandsButFailsIo(AsmMemoryIo* pIo) : m_pIo(pIo) {}   // 20261029 ZJH 借用内存寄存器
-    bool readWords(int nAddr, int nCount, QVector<quint16>* pOut, quartz::align::BvIoError* pError, QString* pMsg) override {
+    bool readWords(int nAddr, int nCount, QVector<quint16>* pOut, quartz::vision::WordIoError* pError, QString* pMsg) override {
         return m_pIo->readWords(nAddr, nCount, pOut, pError, pMsg);   // 20261029 ZJH 读照常
     }
-    bool writeWords(int nAddr, const QVector<quint16>& vecWords, quartz::align::BvIoError* pError, QString* pMsg) override {
+    bool writeWords(int nAddr, const QVector<quint16>& vecWords, quartz::vision::WordIoError* pError, QString* pMsg) override {
         const bool bOk = m_pIo->writeWords(nAddr, vecWords, pError, pMsg);   // 20261029 ZJH 先真写进去（PLC 收到了）
         // 20261029 ZJH 第一次抬请求：写进去了，却报应答超时
         if (bOk && !m_bFired && nAddr == kB + plcmap::kMoveReq && vecWords.value(0) == 1) {
             m_bFired = true;                                                    // 20261029 ZJH 只造这一次
-            if (pError) *pError = quartz::align::BvIoError::Timeout;           // 20261029 ZJH 应答超时
+            if (pError) *pError = quartz::vision::WordIoError::Timeout;           // 20261029 ZJH 应答超时
             if (pMsg) *pMsg = QStringLiteral("应答超时（帧其实已送到）");
             return false;                                                       // 20261029 ZJH 报失败
         }

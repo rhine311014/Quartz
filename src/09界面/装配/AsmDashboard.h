@@ -19,7 +19,6 @@
 #include <QWidget>
 #include <functional>
 
-class QComboBox;  // 20261031 ZJH 前向声明：品种下拉
 class QGridLayout;  // 20261031 ZJH 前向声明：引导量与运动输出两张小表
 class QLabel;       // 20261031 ZJH 前向声明：标签
 class QPushButton;  // 20261031 ZJH 前向声明：按钮
@@ -114,7 +113,6 @@ private:
     void pullTemplateRows();                       // 20261015 ZJH Q12c-T3 从服务手上那份取本工位那一组，重涂
     void onTemplateServiceRows();                  // 20261015 ZJH Q12c-T3 服务交来新的一份：上着屏才取
     void onSingleTrigger();                        // 20261011 ZJH 按了单次触发
-    void onProductActivated(int nIndex);           // 20261011 ZJH 品种下拉选了一项
     void setHint(const QString& strText, bool bError);   // 20261011 ZJH 运行段下面一行提示（5 秒后清）
 
     AssemblyHooks m_hooks;                    // 20261011 ZJH 钩子
@@ -142,7 +140,6 @@ private:
     bool m_bPatrolling = false;               // 20261012 ZJH Q6-T7：巡检在跑（等结论；20261012 ZJH 评审 B-I3：按钮变「中止巡检」）
     QString m_strPatrolStation;               // 20261012 ZJH 评审 B-I3：在巡检的是哪个装配工位
     QHash<QString, QPair<QString, bool>> m_hashGolden;   // 20261012 ZJH 评审 B-M9：各装配工位上一次巡检的结论与通过与否
-    QComboBox* m_pProduct = nullptr;          // 品种
     QLabel* m_pHint = nullptr;                // 运行段提示（折行）
     QLabel* m_pVerdictHead = nullptr;         // 判定大字
     ElidedChip* m_pVerdictDetail = nullptr;   // 动作 · 来源 · 请求号

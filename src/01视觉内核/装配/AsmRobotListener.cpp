@@ -66,9 +66,9 @@ AsmRobotReqParse asmRobotParseRequest(const AsmRobotReqDef& def, const QByteArra
         return bad(QCoreApplication::translate("AsmRobotListener", "动作「%1」认不出（要 1–9 或 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB / PICKTEACH / PICK / GRIP）").arg(lst.at(0)));
     }
     if (lst.size() >= 2) {  // 20261031 ZJH 有第二项：品种
-        bool bOk = false;   // 20261012 ZJH 品种（1 起，0 = 不换）
+        bool bOk = false;   // 20261012 ZJH 品种（1 起，0 = 不换；20261102 ZJH 第 2 刀 D3：只认不换，2 起中枢回错误码 3）
         const int nProduct = lst.at(1).toInt(&bOk);  // 20261031 ZJH 按整数解
-        if (!bOk || nProduct < 0) return bad(QCoreApplication::translate("AsmRobotListener", "品种「%1」要是非负整数（1 起，0 = 不换）").arg(lst.at(1)));  // 20261031 ZJH 不是非负整数：认不出
+        if (!bOk || nProduct < 0) return bad(QCoreApplication::translate("AsmRobotListener", "品种「%1」要是非负整数（写 0 或 1：品种已并进配方，不再按品种号换）").arg(lst.at(1)));  // 20261031 ZJH 不是非负整数：认不出
         req.nProduct = nProduct > 0 ? nProduct - 1 : -1;  // 20261031 ZJH 1 起转成 0 起，0 = 不换记成 −1
     }
     if (lst.size() >= 3) {  // 20261031 ZJH 有第三项：件号

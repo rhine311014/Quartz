@@ -104,7 +104,7 @@ QVector<GridTile> planGridTiles(const vision::Solution& sol, const std::function
         }
         const QString strTrig = fnTrigger ? fnTrigger(st) : QString();   // 20261026 ZJH 触发方式的文字
         const QStringList lstCams = vision::stationTriggerCameras(st);   // 20261026 ZJH 一次触发的相机表
-        // 20261026 ZJH 单相机（或文件来源）工位：一格，键 = 工位名（老方案、老用例、冻结 / 弹窗 / 手动选点照旧）
+        // 20261102 ZJH 单相机（或文件来源）工位：一格，键 = 工位名（老方案、老用例、冻结 / 弹窗照旧）
         if (lstCams.size() < 2) {
             vecTiles.push_back(GridTile{st.strName, st.strName, QString(), strTrig});  // 20261031 ZJH 一格：键与工位都是工位名、画主帧、标题条后段写触发方式
             continue;

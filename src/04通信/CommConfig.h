@@ -19,13 +19,14 @@
 //       "transport": { "type": "tcpServer", "port": 5020 },
 //       "protocol":  { "type": "modbusTcp", "unitId": 1 },
 //       "registerSize": 512 },
-//     // 20261005 ZJH BV 复刻 P1-2：基恩士上位链路 BV 口径（协议号 65；62 换 serial 传输并打开 openLinkOnE1）、
-//     // 三菱 MC 3E 走 UDP（协议号 36）、固定 1500 ms 重连
-//     { "name": "bv_ws0", "kind": "master",
+//     // 20261102 ZJH 第 3 刀 P3（D2）：基恩士上位链路（pcLink）、固定 1500 ms 重连；三菱 MC 3E 走 UDP。
+//     // 基恩士上位链路的 BV 口径（pcLinkBv）随 BV 删了，老方案打开时换成 pcLink（01视觉内核/LegacyComm.h）。
+//     // 通道级键 keepLinkOnTimeout（超时不断链）也随 BV 删了：老文件里还写着的当未知键留进 extra，不起作用、不报错
+//     { "name": "kv1", "kind": "master",
 //       "transport": { "type": "tcpClient", "host": "192.168.0.10", "port": 8501 },
-//       "protocol":  { "type": "pcLinkBv", "terminator": "CR", "maxWords": 200, "openLinkOnE1": false },
-//       "requestTimeoutMs": 800, "addrPrefix": "DM", "reconnectIntervalMs": 1500, "keepLinkOnTimeout": true },
-//     { "name": "bv_ws1", "kind": "master",
+//       "protocol":  { "type": "pcLink" },
+//       "requestTimeoutMs": 800, "addrPrefix": "DM", "reconnectIntervalMs": 1500 },
+//     { "name": "mc_udp", "kind": "master",
 //       "transport": { "type": "udp", "host": "192.168.0.20", "port": 5000 },
 //       "protocol":  { "type": "mc3e" }, "addrPrefix": "D" },
 //     // 20261012 ZJH Q9a：机械手控制器的通用 TCP 文本协议（一行一问一答 + 对端主动来的行）；只许主站形态、tcpClient / tcpServer
@@ -36,7 +37,6 @@
 // }
 #include "SerialTransport.h"   // 20260913 ZJH SerialPortSettings 按值持有
 #include "协议/AsciiTemplate.h"
-#include "协议/KeyencePcLinkBv.h"   // 20261005 ZJH BV 复刻 P1-2：KeyencePcLinkBvOptions 按值持有
 #include "TextTerminator.h"        // 20261012 ZJH Q9a：文本协议的结束符按值持有
 #include <QJsonObject>
 #include <QString>
@@ -54,9 +54,9 @@ struct ChannelConfig {
     QString              strHost;  // 20261031 ZJH 对端主机，tcpClient 与 udp 必填
     quint16              nPort = 0;  // 20261031 ZJH TCP / UDP 端口，从站可为 0 让系统挑
     int                  nConnectTimeoutMs = 1000;                  // 20261031 ZJH 单次连接尝试的超时，解析时钳到 50 到 2000
-    // 20261005 ZJH BV 复刻 P1-2：多一种 "pcLinkBv"（基恩士上位链路 BV 口径，协议号 62 / 65）
     // 20261012 ZJH Q9a：多一种 "text"（机械手控制器的通用 TCP 文本协议，走 TextChannel，不走协议对象）
-    QString              strProtocol = QStringLiteral("modbusTcp");  // modbusTcp | modbusRtu | mc3e | pcLink | pcLinkBv | ascii | text
+    // 20261102 ZJH 第 3 刀 P3（D2）：基恩士上位链路的 BV 口径 "pcLinkBv" 随 BV 删了（老方案打开时换成 "pcLink"）
+    QString              strProtocol = QStringLiteral("modbusTcp");  // modbusTcp | modbusRtu | mc3e | pcLink | ascii | text
     int                  nRequestTimeoutMs = 1000;                  // 20261031 ZJH 一笔请求的超时，解析时钳到 50 到 2000
     QString              strAddrPrefix;  // 20261031 ZJH 地址前缀，整数地址补上它再交给协议
     quint8               nUnitId = 1;    // 20261031 ZJH Modbus 单元号（RTU 下就是从站地址）
@@ -65,17 +65,11 @@ struct ChannelConfig {
     AsciiTemplateOptions ascii;          // 20261031 ZJH ASCII 模板协议的外壳选项
     // 20260913 ZJH 串口参数。transport.type 为 "serial" 时才有意义；TCP 通道这一份留缺省不用
     SerialPortSettings   serial;
-    // 20261005 ZJH BV 复刻 P1-2：pcLinkBv 方言的三项（protocol 段的 terminator / maxWords / openLinkOnE1）。
-    // protocol.type 为 "pcLinkBv" 时才有意义。必须是显式字段：protocol 子对象里的未知键 toJson 时会丢
-    KeyencePcLinkBvOptions pcLinkBv;
     // 20261012 ZJH Q9a：文本协议的结束符（protocol 段的 terminator：CRLF / CR / LF）。protocol.type 为 "text" 时才有意义
     TextTerminator       eTextTerminator = TextTerminator::CrLf;
     // 20261005 ZJH BV 复刻 S-FRM-05：通道级键 reconnectIntervalMs。0 = 退避表 1/2/4/8/10 s；正数钳到 [100, 10000]，
     // 导入 BV 配置时填 1500（BV 心跳周期）
     int                  nReconnectIntervalMs = 0;
-    // 20261005 ZJH BV 复刻 S-FRM-05（评审 R1/R2）：通道级键 keepLinkOnTimeout。false（缺省）= 超时即断链重连（原行为）；
-    // true = 超时只作废本笔、链路保持（BV 口径，导入 BV 配置时置真）。见 MasterChannelOptions::bKeepLinkOnTimeout
-    bool                 bKeepLinkOnTimeout = false;
     // 20260913 ZJH 未知键原样保留，与方案其余部分的前向兼容规则一致：
     // 老版本软件打开新版本方案不该丢配置
     QJsonObject          extra;

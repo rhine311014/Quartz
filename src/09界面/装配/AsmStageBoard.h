@@ -2,7 +2,7 @@
 // ============================================================================
 // 20261010 ZJH Q1-13 阶段板（设计 §6）：装配工位在调机态时，编辑器的图像那一格换成它（画布那一格换成工步追踪面板）。
 //
-// 上面一条动作条：拍目标 / 拍对象 / 计算 / 复检 / 全流程 / 标定（20261011 ZJH Q2a-T5）手动按钮、机器人（20261012 ZJH Q9a 有机械手链路才亮）、当前品种、忙 / 空闲、最近结果；
+// 上面一条动作条：拍目标 / 拍对象 / 计算 / 复检 / 全流程 / 标定（20261011 ZJH Q2a-T5）手动按钮、机器人（20261012 ZJH Q9a 有机械手链路才亮）、忙 / 空闲、最近结果（20261102 ZJH 第 2 刀去掉当前品种）；
 // 20261013 ZJH Q9c-T6 有拾取段时下面多一行：记抓取位 / 拾取示教 / 拾取 + 抓取位一句话（动作条已满，另起一行：只加高度、不撑宽）；
 // 动作条下面一行提示、一行装配告警（20261011 ZJH Q2a-T8，Q1 M2：有才显示）；
 // 下面头节点「动作」一张卡片，再下面各列阶段（四个贴装阶段 + 标定）：列里是主干工步卡片（锁定标记、本轮状态与耗时、逐行细节；
@@ -20,7 +20,6 @@
 #include <QWidget>      // 阶段板
 #include <functional>   // 20261011 ZJH Q2a-T11 取记录简报的函数
 
-class QComboBox;        // 20261031 ZJH 品种下拉
 class QLabel;           // 20261031 ZJH 状态、门段标题等文字
 class QPushButton;      // 20261031 ZJH 动作按钮、「＋」等
 class QScrollArea;      // 20261031 ZJH 头节点与各列阶段放在滚动区里
@@ -126,7 +125,6 @@ private:
     void refreshCards();                           // 20261010 ZJH 按最近的状态与追踪重写卡片
     void onAction(assembly::AsmAction eAction);    // 20261010 ZJH 按了动作按钮
     void onRecordGrip();                           // 20261013 ZJH Q9c-T6 按了「记抓取位」
-    void onProductActivated(int nIndex);           // 20261010 ZJH 用户在品种下拉里选了一项
     void onCardClicked(const QString& strNode);    // 20261010 ZJH 点了卡片
     void setHint(const QString& strText, bool bError);   // 20261010 ZJH 动作条下面一行提示（5 秒后清）
     // 20261011 ZJH Q2a-T11 卡槽区
@@ -154,7 +152,6 @@ private:
     ElidedChip* m_pGripChip = nullptr;             // 20261013 ZJH Q9c-T6 抓取位一句话（会让路）
     bool m_bLastGripOk = false;                    // 20261013 ZJH Q9c-T6 最近一次记抓取位成没成（用例读）
     QLabel* m_pHeadNote = nullptr;                 // 20261013 ZJH Q9c-T6 头节点旁的主干说明（随滚动区内容重建；指针只在两次重建之间有效；20261028 ZJH P3-h：是 ⓘ，说明在 toolTip 里）
-    QComboBox* m_pProduct = nullptr;               // 20261010 ZJH 品种下拉
     QLabel* m_pState = nullptr;                    // 20261010 ZJH 忙 / 空闲 / 没装配
     ElidedChip* m_pLast = nullptr;                 // 20261010 ZJH 最近结果
     ElidedChip* m_pHint = nullptr;                 // 20261010 ZJH 提示行
@@ -173,7 +170,6 @@ private:
     QHash<QString, AsmCardFrame*> m_mapCards;      // 20261010 ZJH 节点名 → 卡片
     QStringList m_lstCardOrder;                    // 20261010 ZJH 卡片顺序（cardNodes 用）
     QList<QLabel*> m_lstGates;                     // 20261010 ZJH 门段标题
-    bool m_bFillingProducts = false;               // 20261010 ZJH 程序化填品种下拉（不当成用户选择）
     // 20261011 ZJH Q2a-T11 卡槽区（随滚动区内容一起重建；指针只在两次重建之间有效）
     BriefFn m_fnBrief;                             // 20261011 ZJH 取挂载处工位最近一条记录里某节点的简报
     QStringList m_lstAvailableTools;               // 20261011 ZJH 注册表里有的工具类型（空 = 不筛）

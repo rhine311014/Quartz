@@ -26,9 +26,9 @@ class RecipeManager;
 // 20261015 ZJH 生命周期的每一步（组合根注入；设计 §3.1）
 struct LineSteps {
     std::function<bool(QString* pErr)>                  fnAssemble;       // 按方案当前内容装配、不启动
-    std::function<bool(bool bStartAlign, QString* pErr)> fnStart;         // 起（空容器拒、装配工位重接、链路、工位与相机、装配工位、对位可选）；失败自己回滚到停着
-    std::function<void()>                               fnStop;           // 停（对位 → 链路 → 装配器；拆工位钩子先让装配工位不接新命令、中止、等收尾）
-    // 重装 / 复位前的停（链路 → 装配器；对位交给拆工位钩子：在途指令在共同截止内把失败回给 PLC，不急停）；可空 = 用 fnStop（Q13a 评审 A-I4）
+    std::function<bool(QString* pErr)>                  fnStart;          // 起（空容器拒、装配工位重接、链路、工位与相机、装配工位）；失败自己回滚到停着（20261102 ZJH 删 BV：「起不起对位」那一位删了）
+    std::function<void()>                               fnStop;           // 停（链路 → 装配器；拆工位钩子先让装配工位不接新命令、中止、等收尾；20261102 ZJH 打头的「对位」随删 BV 删了）
+    // 重装 / 复位前的停（链路 → 装配器；装配工位交给拆工位钩子：在途命令在共同截止内把失败回给 PLC，不急停）；可空 = 用 fnStop（Q13a 评审 A-I4）
     std::function<void()>                               fnStopForRebuild;
     std::function<void()>                               fnRelease;        // 停机：停 + 把装配容器整个拆掉（相机、IO、运动设备、通道关掉）
     std::function<bool()>                               fnStarted;        // 装配器此刻在不在跑（状态由它推出）
@@ -136,16 +136,16 @@ public:
     void submit(LineCommand eCmd, const LineCaller& caller, const LineArgs& args, DoneFn fnDone);
     // 20261015 ZJH 开机（设计 §3.4）：启动中 → 装配 → 自动运行时起；失败进出错态（不退出），返回假并写原因
     bool boot(bool bAutoStart, QString* pErr);
-    // 20261015 ZJH 重装（应用拓扑、标定、设备窗口、BV 导入、改表、从机推送）：停 → 装配 → 按策略起；bStartAlign 假 = 起线但对位引擎留着停（BV 导入）。
+    // 20261015 ZJH 重装（应用拓扑、标定、设备窗口、改表、从机推送）：停 → 装配 → 按策略起（20261102 ZJH 删 BV：BV 导入那条路与「起不起对位」参数删了）。
     // 忙时拒；停机中不装（改动已在方案里，复位时按它装配）、返回真；界面 / 重装来源在受 PLC 控制且没接管时拒（Q13a 评审 A-I5），记成欠装，启动前先补
-    bool reassemble(const LineCaller& caller, ReassemblePolicy ePolicy, bool bStartAlign, QString* pErr);
+    bool reassemble(const LineCaller& caller, ReassemblePolicy ePolicy, QString* pErr);
     // 20261015 ZJH Q13a 评审 A-C2：重装；正忙（优雅停止在等、本机控制块的命令在执行）时不拒而是记成欠装，忙一结束补做——
     // 策略在补做那一刻按当时的运行态判（保持原运行态 = 那时在跑才起：中间被 PLC 停了就不起）。只给不能拒的来源用（从机收主机推送：方案里的流程已经换了）。
     // 真 = 已装上或已记下；假 = 当场装失败（*pErr 写原因）
     // 20261029 ZJH 审核 A6-1：界面来源里方案已经改了的那几条（标定保存 / 撤销重做、改表 / 卡槽、新建 / 删除装配工位）也走它（LineSteps 的 reassembleFromUi）；
     // 20261029 ZJH 忙时记欠装把「装完就起」（Run）降成「保持原运行态」——补做时不会把忙期间停下的线又起起来
     // 20261029 ZJH 审核 P3c：只因外部的局部等待（ResponsiveWait）而忙时记下的，等待结束后一个查询间隔内就补（等待结束不发 stateChanged，按间隔重查）
-    bool reassembleWhenIdle(const LineCaller& caller, ReassemblePolicy ePolicy, bool bStartAlign, QString* pErr);
+    bool reassembleWhenIdle(const LineCaller& caller, ReassemblePolicy ePolicy, QString* pErr);
     // 20261015 ZJH 欠着一次重装（方案改了、运行还是旧的）：启动命令先补装再起；任何一次装配成功都算还了
     bool reassemblyOwed() const { return m_bOwed; }
 
@@ -221,7 +221,7 @@ private:
     void leaveRunning();                                                             // 20261018 ZJH Q13f-T2：此刻在连续运行就调 fnLeaveRunning（停的命令在停线之前调）
     void noteAssembled();                                                            // 20261015 ZJH 装配成功之后：编辑器欠的重装作废、运行时欠的也还了
     // 20261015 ZJH 记下欠一次重装（bAuto = 忙完自动补；假 = 只在启动前补）
-    void owe(const LineCaller& caller, ReassemblePolicy ePolicy, bool bStartAlign, bool bAuto);
+    void owe(const LineCaller& caller, ReassemblePolicy ePolicy, bool bAuto);
     void maybeFlushOwed();                                                           // 20261015 ZJH 不忙了且欠着自动补的那种：排到下一拍补做
     void audit(const LineCaller& caller, const QString& strWhat, const QString& strFrom, const QString& strTo);   // 20261015 ZJH 记审计
     bool hasStations() const;                                                        // 20261015 ZJH 装配容器里有没有工位（没注入 = 有）
@@ -257,7 +257,6 @@ private:
     bool             m_bFlushQueued = false;              // 20261015 ZJH 补做已排到下一拍
     LineCaller       m_owedCaller;                        // 20261015 ZJH 欠的那次的调用者
     ReassemblePolicy m_eOwedPolicy = ReassemblePolicy::KeepState;   // 20261015 ZJH 欠的那次的策略（补做那一刻按当时的运行态判）
-    bool             m_bOwedAlign = true;                 // 20261015 ZJH 欠的那次起不起对位
     bool             m_bWaitPollQueued = false;           // 20261029 ZJH 审核 P3c：只因局部等待（ResponsiveWait）而忙时，欠装的重查已排上（不重复排）
     // ---- 配方（Q13b）----
     // 20261015 ZJH 换型管理器（借用，attachRecipeManager 记下）。QPointer：组合根里管理器比运行时后建先死，退出途中控制块推状态时问不到就报 0，不悬空

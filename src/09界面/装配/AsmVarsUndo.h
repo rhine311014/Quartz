@@ -1,5 +1,5 @@
 // 20261025 ZJH P2-b5c 引擎变量与装配标定的撤销步（设计 docs/superpowers/specs/2026-10-25-quartz-p2b-undo-design.md「b5 细则」）。
-// 引擎变量（recipes/assembly/<工位>/<品种>.vars.json）与标定（calib.json）是运行时数据，不在方案里：撤销只换回这一次动作改的那一段
+// 引擎变量（recipes/assembly/<工位>/<品种>.vars.json；20261102 ZJH 第 2 刀起 recipes/<资产前缀>/assembly/<工位>/vars.json）与标定（calib.json）是运行时数据，不在方案里：撤销只换回这一次动作改的那一段
 // （补偿表、EWMA 偏置、拾取段；标定连带作废的目标 Mark 与归零的 EWMA），别的段（试跑学到的、最近一次输出）照此刻的留着；
 // 登记成不碰方案的反向命令，运行时按工位现取（重装后是新的一个）。
 #pragma once
@@ -50,7 +50,7 @@ struct AsmCalibUndoToken {
     QString strFile;                  // 20261025 ZJH 标定文件（calib.json）
     bool bHadFile = false;            // 20261025 ZJH 那时有没有这个文件
     QByteArray baFile;                // 20261025 ZJH 那时的字节
-    QString strProduct;               // 20261025 ZJH 那时的品种
+    QString strOwner;                 // 20261025 ZJH 那时的品种（20261102 ZJH 第 2 刀：那时这份引擎变量是谁的——配方的资产前缀）
     assembly::AsmVarsData vars;       // 20261025 ZJH 那时的引擎变量
 };
 // 20261026 ZJH 评审 2：标定文件在、却读不开（杀毒 / 备份占用）——取不到（bValid 假）：不能把它当成「原来没有 / 原来是空的」，撤销会写坏标定

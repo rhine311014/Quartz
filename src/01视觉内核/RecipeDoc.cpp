@@ -8,6 +8,9 @@
 #include "FlowGroups.h"   // 20261029 ZJH 全仓审核 A2-6：拓扑比较也比群组
 #include "InstanceRegions.h"   // 20261029 ZJH 全仓审核 A2-8：装载时把老算法的穴位指纹换成新算法的
 #include "RetiredTools.h"     // 20261103 ZJH 装载时摘掉退役的位置修正
+#include "LegacyLocate.h"     // 20261102 ZJH 第 3 刀 P1：装载时把 BV 粗定位节点换成形状匹配
+#include "LegacyComm.h"       // 20261102 ZJH 第 3 刀 P3（D2）：装载时把基恩士上位链路的 BV 口径通道换成普通上位链路
+#include "LegacyAlign.h"      // 20261102 ZJH 第 3 刀：装载时拿掉 BV 对位配置段（align）
 
 #include <QFile>
 #include <QFileInfo>
@@ -454,11 +457,20 @@ void upgradeCavityFingerprints(Solution* pSol, const ToolRegistry& registry) {
     for (StationDef& st : pSol->stations) upgradeLegacyCavityFingerprints(st.flow, &registry);
 }
 
+// 20261103 ZJH 第 3 刀删 BV 留下的三份老存法换算一起做（主文件与备份两条路同一份）：BV 粗定位换形状匹配、pcLinkBv 换 pcLink、对位配置段拿掉。
+// 各自置脏、审计、往 pNotes 里写一句；pNotes 为空 = 比对读：照换、置脏，不记审计
+void upgradeLegacyStorage(Solution* pSol, QStringList* pNotes) {
+    upgradeLegacyLocateNodes(pSol, pNotes);    // 20261102 ZJH 第 3 刀 P1（D1）：BV 粗定位节点换成形状匹配
+    upgradeLegacyPcLinkBv(pSol, pNotes);       // 20261102 ZJH 第 3 刀 P3（D2）：pcLinkBv 通道换成 pcLink
+    upgradeLegacyAlignSection(pSol, pNotes);   // 20261102 ZJH 第 3 刀：BV 对位配置段拿掉、点名它生成的位置工位
+}
+
 }   // namespace
 
 // 20261031 ZJH 装载方案文件（老的整份方案或配方都认），允许时主文件坏了退备份
 bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
-                      Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pRecovered, QStringList* pConnConflicts, QStringList* pRetired) {
+                      Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pRecovered, QStringList* pConnConflicts,
+                      QStringList* pRetired, QStringList* pUpgraded) {
     // 20261103 ZJH 装成之后摘退役节点（主文件与备份两条路同一句）：提醒给 pRetired，调用方没要就并进告警
     const auto fnRetire = [&registry, pOut, pWarn, pRetired] {
         const QStringList lstNotes = retireToolNodes(pOut, &registry);   // 20261103 ZJH 摘掉、接上、置脏
@@ -475,7 +487,9 @@ bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const T
     if (eMain == LoadOutcome::Ok) {   // 20261021 ZJH 主文件好好的（或只有流程退了备份）
         if (pConnConflicts) *pConnConflicts << lstConn;   // 20261024 ZJH 交出连线说明
         upgradeCavityFingerprints(pOut, registry);   // 20261029 ZJH 全仓审核 A2-8：老算法的穴位指纹换成新算法的
-        fnRetire();                   // 20261103 ZJH 摘退役的位置修正
+        // 20261103 ZJH 老存法换算：调用方要换算说明就只进它（挂报警台账），否则并进一般告警（无头写日志）；两张都没给 = 比对读、不记审计
+        upgradeLegacyStorage(pOut, pUpgraded ? pUpgraded : pWarn);
+        fnRetire();                   // 20261103 ZJH 摘退役的位置修正（排在换算后：老 BV 粗定位先换成形状匹配，提醒才点得出下游跟谁）
         return true;                  // 20261031 ZJH 装成
     }
     // 20261021 ZJH HC13-P1（设计 R1-3）：不允许退备份（调用方没给 pRecovered：编辑器打开、比对盘上内容这类人在场的读）、
@@ -498,7 +512,9 @@ bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const T
     *pOut = fromBak;      // 20261021 ZJH 交出备份读到的方案
     pOut->markDirty();    // 20261021 ZJH 置脏：下次存盘把主文件修好
     upgradeCavityFingerprints(pOut, registry);   // 20261029 ZJH 全仓审核 A2-8：老算法的穴位指纹换成新算法的（同主文件那条路）
-    fnRetire();   // 20261103 ZJH 摘退役的位置修正（同主文件那条路）
+    // 20261103 ZJH 老存法换算同主文件那条路；退备份一定是真装载（给了 pRecovered），没要换算说明时并进备份告警、照记审计
+    upgradeLegacyStorage(pOut, pUpgraded ? pUpgraded : &lstBakWarn);
+    fnRetire();   // 20261103 ZJH 摘退役的位置修正（同主文件那条路，排在换算后）
     if (pWarn) *pWarn << lstBakWarn;   // 20261021 ZJH 合成告警照常交出去
     if (pConnConflicts) *pConnConflicts << lstConn;   // 20261024 ZJH 连线说明也交出去
     *pRecovered << QCoreApplication::translate("RecipeDoc", "方案文件「%1」读不了（%2），已从备份载入").arg(QFileInfo(strPath).fileName(), strMainErr);   // 20261021 ZJH 调用方报警 / 审计用

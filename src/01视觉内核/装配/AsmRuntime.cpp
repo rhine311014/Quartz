@@ -32,8 +32,11 @@ std::atomic<quint64> s_nNextInstance{0};     // 20261010 ZJH 实例编号计数�
 }
 
 // 20261031 ZJH 构造：记下工位名与定义，引擎变量与标定库都放在数据目录下，分配实例编号
-AsmRuntime::AsmRuntime(const QString& strStation, const AssemblyDef& def, const QString& strDataDir)
-    : m_strStation(strStation), m_def(def), m_vars(strDataDir), m_calib(strDataDir + QStringLiteral("/calib.json")),
+// 20261102 ZJH 第 2 刀 P2：引擎变量改在配方的资产目录下（strVarsFile 空 = 数据目录下的 vars.json），标定照旧在数据目录
+AsmRuntime::AsmRuntime(const QString& strStation, const AssemblyDef& def, const QString& strDataDir, const QString& strVarsFile, const QString& strVarsOwner)
+    : m_strStation(strStation), m_strDataDir(strDataDir), m_def(def),
+      m_vars(strVarsFile.isEmpty() ? strDataDir + QStringLiteral("/vars.json") : strVarsFile, strVarsOwner),
+      m_calib(strDataDir + QStringLiteral("/calib.json")),
       m_nInstance(s_nNextInstance.fetch_add(1) + 1) {
     m_calib.setFingerprints(asmCalibFingerprints(m_def));   // 20261026 ZJH P2-f2b：标定按此刻的平台 / 方式核
 }
@@ -42,7 +45,12 @@ AsmRuntime::AsmRuntime(const QString& strStation, const AssemblyDef& def, const 
 bool AsmRuntime::open(QStringList* pWarnings) {
     QStringList lstWarn;   // 20261010 ZJH 告警
     QString strWarn;       // 20261010 ZJH 单条
-    m_vars.load(def().productName(), &strWarn);   // 20261010 ZJH 当前品种的引擎变量
+    // 20261102 ZJH 第 2 刀 P2（U1）：这份配方还没有引擎变量、旧的当前品种那份在 → 先复制过来（不移动：同一流程的其它配方也要从它迁）
+    QString strMigrate;   // 20261102 ZJH 迁移的一句话（迁了 / 迁不了的原因）
+    const bool bMigrated = asmMigrateLegacyVars(m_vars.filePath(), m_strDataDir, def().productName(), &strMigrate);   // 20261102 ZJH 只在新位置没有文件时迁
+    if (!strMigrate.isEmpty()) lstWarn << strMigrate;   // 20261102 ZJH 迁了 / 迁不了都告诉现场（阶段板告警行）
+    if (bMigrated) foundation::Audit::record(QStringLiteral("引擎变量迁移/%1").arg(m_strStation), asmLegacyProductVarsFile(m_strDataDir, def().productName()), m_vars.filePath());   // i18n: skip（审计照旧中文）
+    m_vars.load(&strWarn);                        // 20261010 ZJH 这个工位在当前配方下的引擎变量
     if (!strWarn.isEmpty()) lstWarn << strWarn;   // 20261031 ZJH 有告警就收下
     strWarn.clear();       // 20261031 ZJH 清空，接着收下一条
     m_calib.load(&strWarn);                       // 20261010 ZJH 标定
@@ -90,57 +98,10 @@ void AsmRuntime::setDef(const AssemblyDef& def) {
     for (const QString& s : lstWarn) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, s));   // i18n: skip（日志）
 }
 
-// 20261031 ZJH 设品种出口
-void AsmRuntime::setProductChangedFn(ProductChangedFn fn) {
-    QMutexLocker lock(&m_mutex);          // 20261010 ZJH 锁
-    m_fnProductChanged = std::move(fn);   // 20261010 ZJH 换上
-}
-
 // 20261031 ZJH 这一调用是不是装配工位运行器在本线程上登记的那一轮、那个节点
 bool AsmRuntime::isProductionCall(quint64 nRunSeq, const QString& strNode) const {
     // 20261010 ZJH 本线程刚登记的就是本运行时、这一轮、这个节点
     return t_prodMark.nInstance == m_nInstance && t_prodMark.nRunSeq == nRunSeq && t_prodMark.strNode == strNode;
-}
-
-// 20261031 ZJH 切品种：核范围、落盘旧品种、读新品种、作废过期结果、通知品种出口
-bool AsmRuntime::selectProduct(int nIndex, QString* pErr, AsmSource eSource) {
-    QString strName;   // 20261010 ZJH 新品种名
-    QString strOld;    // 20261010 ZJH 评审 I2：换之前的品种名（通知用）
-    int nOld = -1;     // 20261010 ZJH 换之前的品种号
-    {
-        QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁里核范围
-        if (nIndex < 0 || nIndex >= m_def.lstProducts.size()) {  // 20261031 ZJH 品种号越界
-            // 20261031 ZJH 原因：点名品种号与品种总数
-            if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "品种号 %1 越界（共 %2 个品种）").arg(nIndex + 1).arg(m_def.lstProducts.size());
-            return false;   // 20261010 ZJH 越界：不改
-        }
-        strName = m_def.lstProducts.at(nIndex);  // 20261031 ZJH 新品种名
-        nOld = m_def.nProduct;                   // 20261031 ZJH 换之前的品种号
-        strOld = m_def.productName();            // 20261031 ZJH 换之前的品种名
-    }
-    // 20261010 ZJH 换之前把当前品种的变量落一次盘（上一轮落盘失败过的改动不能因为换型丢掉）
-    QString strSaveErr;   // 20261010 ZJH 落盘失败原因
-    if (!m_vars.product().isEmpty() && !m_vars.save(&strSaveErr)) {  // 20261031 ZJH 已载入过品种才落盘，落盘失败只记日志
-        QZ_LOGW("Assembly", QStringLiteral("%1 切品种前落盘失败：%2").arg(m_strStation, strSaveErr));   // i18n: skip（日志）
-    }
-    QString strWarn;   // 20261010 ZJH 读新品种的告警
-    m_vars.load(strName, &strWarn);              // 20261031 ZJH 读新品种的引擎变量
-    m_nSavedRevision.store(m_vars.revision());   // 20261010 ZJH 新品种刚读进来：与盘上一致
-    if (!strWarn.isEmpty()) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, strWarn));   // i18n: skip（日志）
-    // 20261012 ZJH Q7-T4（裁定 Q7-R6）：新品种的 EWMA 偏置不是在现在这份标定下学的 → 归零、记审计、立即落盘，告警进日志
-    QStringList lstBias;   // 20261012 ZJH 归零的告警
-    dropStaleBias(&lstBias);      // 20261031 ZJH 新品种的偏置不是这份标定下学的就归零
-    dropStaleLocator(&lstBias);   // 20261027 ZJH A2 评审重要 7（告警同进日志）
-    for (const QString& s : lstBias) QZ_LOGW("Assembly", QStringLiteral("%1：%2").arg(m_strStation, s));   // i18n: skip（日志）
-    ProductChangedFn fn;   // 20261010 ZJH 评审 I2：品种出口（锁外调）
-    {
-        QMutexLocker lock(&m_mutex);   // 20261010 ZJH 锁
-        m_def.nProduct = nIndex;       // 20261010 ZJH 当前品种
-        fn = m_fnProductChanged;       // 20261031 ZJH 锁里取品种出口，锁外调
-    }
-    // 20261010 ZJH 真换了才通知（同一个品种重选不算）：组合根据此写回方案、记审计
-    if (fn && nOld != nIndex) fn(nIndex, strOld, strName, eSource);
-    return true;   // 20261010 ZJH 成功
 }
 
 // 20261031 ZJH 设位置端口（借用，工位启动前设）
@@ -237,18 +198,16 @@ void AsmRuntime::finishRun(const vision::RunRecord& rec) {
     // 20261010 ZJH 评审 C1：这一轮收尾了（运行器在执行线程上调）：本线程登记的生产标记作废，之后同线程上不经钩子的调用认不上
     if (t_prodMark.nInstance == m_nInstance) t_prodMark = ProdMark();
     Pending p;          // 20261010 ZJH 这一轮攒下的（没有就是缺省：一个节点都没跑，例如等帧超时）
-    QString strProduct;  // 20261010 ZJH 当前品种
     {
         QMutexLocker lock(&m_mutex);              // 20261010 ZJH 锁
         p = m_mapPending.take(rec.nRunSeq);       // 20261010 ZJH 取走（成条后不再留）
         m_mapRound.remove(rec.nRunSeq);           // 20261011 ZJH Q2a-T3 本轮上下文用完即清
-        strProduct = m_def.productName();         // 20261031 ZJH 当前品种名
     }
     AsmTraceEntry e;                              // 20261010 ZJH 这一条
     e.nRunSeq = rec.nRunSeq;                      // 20261031 ZJH 轮次
     e.eAction = p.eAction;                        // 20261031 ZJH 动作
     e.eSource = p.eSource;                        // 20261031 ZJH 来源
-    e.strProduct = strProduct;                    // 20261031 ZJH 品种
+    // 20261102 ZJH 第 2 刀 P2（U1）：品种并进配方——追踪条目的品种不再填（追踪面板空着就不写）
     e.nPartNo = rec.nPartNo;                      // 20261031 ZJH 件号
     e.nWallMs = rec.nWallMs;                      // 20261031 ZJH 墙钟时刻
     e.nTotalUs = rec.report.nTotalUs;             // 20261031 ZJH 总耗时
@@ -324,29 +283,28 @@ QString AsmRuntime::calibFingerprint() const {
 }
 
 // 20261031 ZJH 手动清 EWMA 偏置：先认品种，锁里清零，记审计并立即落盘
-bool AsmRuntime::clearBias(const QString& strProduct, QString* pErr) {
-    // 20261013 ZJH Q9c 评审 B-M2：先认品种再看有没有可清的——原来先看此刻那份：PLC 刚换成一个没学过的品种时直接回「清了」，
-    // 界面上那个品种的偏置原样留着（下面锁里还会再认一次：两步之间又换了也拒）
-    if (m_vars.product() != strProduct) {
-        // 20261031 ZJH 原因：品种对不上，两个名字都说
-        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "品种刚换了（界面上是「%1」，现在是「%2」），没有清零：看一眼再清").arg(strProduct, m_vars.product());
-        return false;   // 20261013 ZJH 拒：品种对不上
+// 20261102 ZJH 第 2 刀 P2：认的是「界面看的是不是这份」（strOwner = 配方的资产前缀）
+bool AsmRuntime::clearBias(const QString& strOwner, QString* pErr) {
+    // 20261013 ZJH Q9c 评审 B-M2：先认品种再看有没有可清的（20261102 ZJH 改认配方：换过配方时界面看的是旧那份）
+    if (m_vars.owner() != strOwner) {
+        // 20261102 ZJH 原因：换过配方了
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "换过配方了（界面上看的是换型之前那份），没有清零：看一眼再清");
+        return false;   // 20261013 ZJH 拒：不是这份
     }
     if (!asmEwmaLearned(m_vars.snapshot().ewma)) return true;   // 20261012 ZJH 没学过：没什么可清（不记不落、不加改动计数）
     AsmEwmaState old;   // 20261012 ZJH 清零前（审计用）
     const qint64 nNowMs = QDateTime::currentMSecsSinceEpoch();   // 20261012 ZJH 归零时刻
     // 20261012 ZJH 认品种、读、清在同一把锁里：PLC 线程刚换了品种就拒（界面上看的是旧品种）；工位线程这时正在复检更新，审计记的也就是清掉的那一份
-    const bool bSame = m_vars.updateForProduct(strProduct, [&old, nNowMs](AsmVarsData& d) {
+    const bool bSame = m_vars.updateForOwner(strOwner, [&old, nNowMs](AsmVarsData& d) {
         old = d.ewma;  // 20261031 ZJH 留一份清零前的
         if (asmEwmaLearned(d.ewma)) d.ewma = asmEwmaResetState(AsmEwmaReset::Manual, nNowMs);   // 20261012 ZJH 整段归零、留手动清零的说明
     });
-    if (!bSame) {       // 20261031 ZJH 两步之间品种换了
-        // 20261031 ZJH 原因：品种对不上，两个名字都说
-        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "品种刚换了（界面上是「%1」，现在是「%2」），没有清零：看一眼再清").arg(strProduct, m_vars.product());
-        return false;   // 20261012 ZJH 拒：品种对不上
+    if (!bSame) {       // 20261031 ZJH 不是这份（上面判过，owner 构造后不变：走不到；留作保险）
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "换过配方了（界面上看的是换型之前那份），没有清零：看一眼再清");   // 20261102 ZJH 同上
+        return false;   // 20261012 ZJH 拒
     }
     if (!asmEwmaLearned(old)) return true;   // 20261012 ZJH 两步之间别处已经清了：没什么可记
-    asmEwmaAuditReset(m_strStation, strProduct, old, QStringLiteral("清零"));   // i18n: skip（审计）
+    asmEwmaAuditReset(m_strStation, strOwner, old, QStringLiteral("清零"));   // i18n: skip（审计）
     // 20261012 ZJH 立即落盘（同改补偿量：调机时清了就要留下）；落盘失败改动保留，说明交回
     QString strSaveErr;
     if (!m_vars.save(&strSaveErr)) {  // 20261031 ZJH 落盘失败
@@ -375,11 +333,11 @@ void AsmRuntime::dropStaleBias(QStringList* pWarnings) {
         d.ewma = asmEwmaResetState(AsmEwmaReset::CalibChanged, nNowMs);   // 20261012 ZJH 整段归零、留「标定或拍照位置换了」的说明
     });
     // 20261012 ZJH Q7 评审 B-Q2：自动归零记在「系统」头上（切品种可能在 PLC 线程上，开机时还没人登录）
-    asmEwmaAuditReset(m_strStation, m_vars.product(), old, QStringLiteral("清零（标定或拍照位置换了）"), QStringLiteral("系统（标定已换）"));   // i18n: skip（审计）
+    asmEwmaAuditReset(m_strStation, m_vars.owner(), old, QStringLiteral("清零（标定或拍照位置换了）"), QStringLiteral("系统（标定已换）"));   // i18n: skip（审计）
     if (pWarnings) {  // 20261031 ZJH 调用方要告警才写
-        // 20261031 ZJH 告警：点名品种、作废前的 B 与件数
-        *pWarnings << QCoreApplication::translate("AsmRuntime", "品种「%1」的 EWMA 偏置不是在现在这份标定下学的（B = %2，%3 件），已归零、重新学")
-                          .arg(m_vars.product(), asmEwmaBiasText(old.poseBias))
+        // 20261031 ZJH 告警：作废前的 B 与件数（20261102 ZJH 第 2 刀：品种并进配方，不再点名品种）
+        *pWarnings << QCoreApplication::translate("AsmRuntime", "EWMA 偏置不是在现在这份标定下学的（B = %1，%2 件），已归零、重新学")
+                          .arg(asmEwmaBiasText(old.poseBias))
                           .arg(old.nUpdates);
     }
     QString strErr;   // 20261012 ZJH 落盘失败的原因
@@ -443,11 +401,11 @@ void AsmRuntime::dropStaleLocator(QStringList* pWarnings) {
     if (pWarnings) {                 // 20261031 ZJH 调用方要告警才写
         if (!lstShots.isEmpty()) {   // 20261031 ZJH 有作废的上一拍
             // 20261031 ZJH 告警：点名哪些位置要重拍
-            *pWarnings << QCoreApplication::translate("AsmRuntime", "品种「%1」：%2 的定位方式换过，上一拍作废（要重拍）").arg(m_vars.product(), lstShots.join(QStringLiteral("、")));
+            *pWarnings << QCoreApplication::translate("AsmRuntime", "%1 的定位方式换过，上一拍作废（要重拍）").arg(lstShots.join(QStringLiteral("、")));   // 20261102 ZJH 第 2 刀：不再点名品种
         }
         if (!lstRefs.isEmpty()) {    // 20261031 ZJH 有删掉的基准
             // 20261031 ZJH 告警：点名哪些位置要重设基准
-            *pWarnings << QCoreApplication::translate("AsmRuntime", "品种「%1」：%2 的定位方式换过，基准删掉（要重设）").arg(m_vars.product(), lstRefs.join(QStringLiteral("、")));
+            *pWarnings << QCoreApplication::translate("AsmRuntime", "%1 的定位方式换过，基准删掉（要重设）").arg(lstRefs.join(QStringLiteral("、")));   // 20261102 ZJH 第 2 刀：不再点名品种
         }
     }
     QString strErr;   // 20261027 ZJH 落盘失败的原因（同 dropStaleBias）
@@ -568,13 +526,13 @@ bool AsmRuntime::recordGrip(const align::Axis3& axis, QString* pErr, AsmErr* pCo
     QString strSaveErr;   // 20261013 ZJH 落盘失败只记日志（内存里已经记下，示教照样能用；同补偿量）
     if (!m_vars.save(&strSaveErr)) QZ_LOGW("Assembly", QStringLiteral("记抓取位落盘失败：%1").arg(strSaveErr));   // i18n: skip（日志）
     // 20261031 ZJH 记审计：改前与改后的抓取位
-    foundation::Audit::record(QStringLiteral("记抓取位/%1/%2").arg(m_strStation, m_vars.product()), strBefore,
+    foundation::Audit::record(QStringLiteral("记抓取位/%1/%2").arg(m_strStation, m_vars.owner()), strBefore,
                               QStringLiteral("(%1,%2,%3)").arg(axis.dX, 0, 'f', 3).arg(axis.dY, 0, 'f', 3).arg(axis.dD, 0, 'f', 3));   // i18n: skip（审计照旧中文）
     return true;  // 20261031 ZJH 记成
 }
 
 // 20261031 ZJH 设一个目标加对象位置的基准：核位置与位姿，锁里认品种写入，有变化才落盘记审计
-bool AsmRuntime::setReference(const QString& strProduct, const QString& strPosition, const align::Pose& pose, QString* pErr) {
+bool AsmRuntime::setReference(const QString& strOwner, const QString& strPosition, const align::Pose& pose, QString* pErr) {
     const AssemblyDef d = def();   // 20261026 ZJH 定义（拷贝）
     const AsmPosition* pPos = d.positionNamed(strPosition);  // 20261031 ZJH 按名字找位置
     if (!pPos || pPos->eRole != AsmRole::TargetRef) {   // 20261026 ZJH 只有目标+对象有基准
@@ -591,7 +549,7 @@ bool AsmRuntime::setReference(const QString& strProduct, const QString& strPosit
     const AsmRefPose ref{pose.dX, pose.dY, pose.dDeg, pPos->strCamera, pPos->strLocator};   // 20261027 ZJH A2-a2b 记定位方式
     bool bUnchanged = false;   // 20261027 ZJH 评审次要 7：与原来一模一样
     // 20261031 ZJH 认品种与写在同一把锁里
-    const bool bSame = m_vars.updateForProduct(strProduct, [&](AsmVarsData& v) {
+    const bool bSame = m_vars.updateForOwner(strOwner, [&](AsmVarsData& v) {
         const auto it = v.mapRefs.constFind(pPos->strStation);  // 20261031 ZJH 这个位置原来的基准
         strBefore = it != v.mapRefs.cend() ? text(it->dX, it->dY, it->dDeg) : QStringLiteral("无");   // i18n: skip（审计照旧中文）
         // 20261031 ZJH 与原来逐项相同就算没变
@@ -599,20 +557,20 @@ bool AsmRuntime::setReference(const QString& strProduct, const QString& strPosit
                      && it->strLocator == ref.strLocator;
         v.mapRefs.insert(pPos->strStation, ref);  // 20261031 ZJH 写入（同名覆盖）
     });
-    if (!bSame) {  // 20261031 ZJH 品种对不上
-        // 20261031 ZJH 原因：品种对不上，两个名字都说
-        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "品种刚换了（界面上是「%1」，现在是「%2」），没有设：看一眼再设").arg(strProduct, m_vars.product());
+    if (!bSame) {  // 20261031 ZJH 品种对不上（20261102 ZJH 第 2 刀：owner 对不上 = 换过配方）
+        // 20261102 ZJH 原因：换过配方了（界面看的是换型之前那份）
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "换过配方了（界面上看的是换型之前那份），没有设：看一眼再设");   // 20261102 ZJH 第 2 刀：认配方
         return false;              // 20261031 ZJH 不设
     }
     if (bUnchanged) return true;   // 20261027 ZJH 没变：不落盘、不记审计（同清示教槽）
     QString strSaveErr;   // 20261026 ZJH 落盘失败只记日志（内存里已经设上，同补偿量）
     if (!m_vars.save(&strSaveErr)) QZ_LOGW("Assembly", QStringLiteral("设基准落盘失败：%1").arg(strSaveErr));   // i18n: skip（日志）
-    foundation::Audit::record(QStringLiteral("设基准/%1/%2/%3").arg(m_strStation, strProduct, strPosition), strBefore, text(pose.dX, pose.dY, pose.dDeg));   // i18n: skip（审计照旧中文）
+    foundation::Audit::record(QStringLiteral("设基准/%1/%2/%3").arg(m_strStation, strOwner, strPosition), strBefore, text(pose.dX, pose.dY, pose.dDeg));   // i18n: skip（审计照旧中文）
     return true;   // 20261026 ZJH 设上了
 }
 
 // 20261031 ZJH 清一个示教槽：锁里认品种再清，本来有才落盘记审计
-bool AsmRuntime::clearPickSlot(const QString& strProduct, int nSlot, QString* pErr) {
+bool AsmRuntime::clearPickSlot(const QString& strOwner, int nSlot, QString* pErr) {
     if (nSlot < 0 || nSlot >= kAsmPickSlots) {  // 20261031 ZJH 槽号越界
         // 20261031 ZJH 原因：点名槽号与范围
         if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "示教槽 %1 越界（0–%2）").arg(nSlot).arg(kAsmPickSlots - 1);
@@ -620,26 +578,26 @@ bool AsmRuntime::clearPickSlot(const QString& strProduct, int nSlot, QString* pE
     }
     bool bHad = false;   // 20261013 ZJH 那一槽本来有示教
     // 20261013 ZJH Q9c-T6 认品种与清在同一把锁里：界面上看的是旧品种时拒（清掉的会是新品种那一槽）
-    const bool bSame = m_vars.updateForProduct(strProduct, [&](AsmVarsData& d) {
+    const bool bSame = m_vars.updateForOwner(strOwner, [&](AsmVarsData& d) {
         bHad = d.pick.vecSlots.value(nSlot).bValid;  // 20261031 ZJH 那一槽清之前有没有示教
         if (nSlot < d.pick.vecSlots.size()) d.pick.vecSlots[nSlot] = AsmPickTeach{};  // 20261031 ZJH 槽在表里才清成空
     });
-    if (!bSame) {       // 20261031 ZJH 品种对不上
-        // 20261031 ZJH 原因：品种对不上，两个名字都说
-        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "品种刚换了（界面上是「%1」，现在是「%2」），没有清：看一眼再清").arg(strProduct, m_vars.product());
+    if (!bSame) {       // 20261031 ZJH 品种对不上（20261102 ZJH 第 2 刀：owner 对不上 = 换过配方）
+        // 20261102 ZJH 原因：换过配方了（界面看的是换型之前那份）
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "换过配方了（界面上看的是换型之前那份），没有清：看一眼再清");   // 20261102 ZJH 第 2 刀：认配方
         return false;   // 20261013 ZJH 拒：品种对不上
     }
     if (!bHad) return true;   // 20261013 ZJH 本来就空：不落盘、不记审计
     QString strSaveErr;       // 20261031 ZJH 落盘失败的原因
     if (!m_vars.save(&strSaveErr)) QZ_LOGW("Assembly", QStringLiteral("清示教槽落盘失败：%1").arg(strSaveErr));   // i18n: skip（日志）
     // 20261031 ZJH 记审计：哪个工位、哪个品种、哪一槽清掉
-    foundation::Audit::record(QStringLiteral("拾取示教/%1/%2").arg(m_strStation, m_vars.product()), QStringLiteral("槽%1").arg(nSlot),
+    foundation::Audit::record(QStringLiteral("拾取示教/%1/%2").arg(m_strStation, m_vars.owner()), QStringLiteral("槽%1").arg(nSlot),
                               QStringLiteral("清掉"));   // i18n: skip（审计照旧中文）
     return true;  // 20261031 ZJH 清成
 }
 
 // 20261031 ZJH 改一个补偿量：核行、轴、值，锁里认品种再改，记审计并立即落盘
-bool AsmRuntime::setOffset(const QString& strProduct, int nRow, int nAxis, double dValue, QString* pErr) {
+bool AsmRuntime::setOffset(const QString& strOwner, int nRow, int nAxis, double dValue, QString* pErr) {
     // 20261011 ZJH 行：组 0–24 / 基础补偿 / 目标补偿；目标补偿只有 X / Y（平台坐标系平移，角度不用）
     const bool bGroup = nRow >= 0 && nRow < kAsmOffsetGroups;   // 20261011 ZJH 是不是一个补偿组
     if (!bGroup && nRow != kAsmOffsetRowBase && nRow != kAsmOffsetRowTarget) {  // 20261031 ZJH 既不是补偿组也不是基础或目标补偿
@@ -659,7 +617,7 @@ bool AsmRuntime::setOffset(const QString& strProduct, int nRow, int nAxis, doubl
     double dOld = 0.0;   // 20261011 ZJH 改前（审计用）
     // 20261029 ZJH 审核 A3-2：认品种与改在同一把锁里（同 clearBias / clearPickSlot / setReference）——PLC 刚换了品种、界面上看的还是旧品种时拒。
     // 原来用 update 不认品种：改动写进新品种的补偿表、立即落盘、审计也记在新品种名下，那个品种之后的对位整体偏
-    const bool bSame = m_vars.updateForProduct(strProduct, [&](AsmVarsData& d) {
+    const bool bSame = m_vars.updateForOwner(strOwner, [&](AsmVarsData& d) {
         // 20261011 ZJH 取要改的那一份（组号越界前面已拒；旧文件只有几组时补足到 25 组）
         if (d.vecOffsetGroups.size() < kAsmOffsetGroups) d.vecOffsetGroups.resize(kAsmOffsetGroups);
         // 20261031 ZJH 选出要改的那一份：补偿组、基础补偿或目标补偿
@@ -668,16 +626,17 @@ bool AsmRuntime::setOffset(const QString& strProduct, int nRow, int nAxis, doubl
         dOld = dRef;  // 20261031 ZJH 记下改前
         dRef = dValue;  // 20261031 ZJH 写入新值
     });
-    if (!bSame) {   // 20261029 ZJH 品种对不上：一点不改、不落盘、不记审计
-        // 20261031 ZJH 原因：品种对不上，两个名字都说
-        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "品种刚换了（界面上是「%1」，现在是「%2」），没有改：看一眼再改").arg(strProduct, m_vars.product());
+    if (!bSame) {   // 20261029 ZJH 品种对不上（20261102 ZJH 第 2 刀：owner 对不上）：一点不改、不落盘、不记审计
+        // 20261102 ZJH 原因：换过配方了（界面看的是换型之前那份）
+        if (pErr) *pErr = QCoreApplication::translate("AsmRuntime", "换过配方了（界面上看的是换型之前那份），没有改：看一眼再改");   // 20261102 ZJH 第 2 刀：认配方
         return false;   // 20261029 ZJH 拒：品种对不上
     }
     // 20261011 ZJH 记审计（照旧中文）：哪一行哪一轴、改前 → 改后
     const QString strRow = bGroup ? QStringLiteral("组%1").arg(nRow) : (nRow == kAsmOffsetRowBase ? QStringLiteral("基础补偿") : QStringLiteral("目标补偿"));   // i18n: skip（审计）
     const QString strAxis = nAxis == 0 ? QStringLiteral("X") : (nAxis == 1 ? QStringLiteral("Y") : QStringLiteral("D"));   // i18n: skip（审计）
     // 20261029 ZJH 审核 A3-2：审计记改的那个品种（锁里核过的 strProduct；原来取此刻的 m_vars.product()，两步之间换了会记错）
-    foundation::Audit::record(QStringLiteral("补偿量 %1/%2/%3.%4").arg(m_strStation, strProduct, strRow, strAxis),   // i18n: skip（审计）
+    // 20261102 ZJH 第 2 刀 P2：品种并进配方，记这份引擎变量是谁的（配方的资产前缀）
+    foundation::Audit::record(QStringLiteral("补偿量 %1/%2/%3.%4").arg(m_strStation, strOwner, strRow, strAxis),   // i18n: skip（审计）
                               QString::number(dOld, 'g', 12), QString::number(dValue, 'g', 12));
     // 20261011 ZJH 立即落盘（不等一轮收尾：调机时改了就要留下）；落盘失败改动保留，说明交回
     QString strSaveErr;

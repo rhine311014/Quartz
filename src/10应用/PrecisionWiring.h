@@ -36,8 +36,6 @@ public:
     PrecisionWiring(SolutionAssembler& sa, AssemblyAssembler* pAsm, const vision::Solution& sol, QString strRecipesRoot, QString strReportsDir);
     ~PrecisionWiring();   // 20261012 ZJH 摘拆工位钩子
 
-    // 20261012 ZJH 别的引擎独占触发的工位（对位引擎的位置工位）：不列进体检（体检的请求会和引擎抢帧）
-    void setEngineOwnedStations(std::function<QStringList()> fn) { m_fnEngineOwned = std::move(fn); }
     // 20261012 ZJH 拆工位前怎么停体检（组合根接到页面控制器的「中止并等收尾」）
     void setStopper(std::function<void()> fn) { m_fnStopAndWait = std::move(fn); }
 
@@ -67,7 +65,6 @@ private:
     const vision::Solution& m_sol;                         // 20261012 ZJH 方案（界面线程读）
     QString m_strRecipesRoot;                              // 20261012 ZJH 配方根
     QString m_strReportsDir;                               // 20261012 ZJH 报告缺省目录
-    std::function<QStringList()> m_fnEngineOwned;          // 20261012 ZJH 别的引擎独占的工位
     std::function<void()> m_fnStopAndWait;                 // 20261012 ZJH 停体检并等收尾
     mutable QMutex m_mutexSnap;                            // 20261012 ZJH 护快照指针
     std::shared_ptr<const Snapshot> m_pSnap;               // 20261012 ZJH 快照（prepare 换、拆工位清）

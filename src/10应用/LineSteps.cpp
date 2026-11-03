@@ -3,7 +3,6 @@
 #include "LineSteps.h"
 
 #include "AlarmBridge.h"         // 20260905 ZJH S2-b Task 3：相机链路告警投递主线程的桥
-#include "AlignAssembler.h"      // 20261006 ZJH BV 对位 P1-4D：对位接线
 #include "AssemblyAssembler.h"   // 20261010 ZJH Q1 装配工位组合根
 #include "LinkAssembler.h"       // 20260914 ZJH HC7：主从接线
 #include "LinkBridge.h"          // 20260914 ZJH 主从三个推送出口 → 主线程信号
@@ -44,7 +43,7 @@ void resetLineVerdict(const LineStepDeps& deps, const QStringList* pOnly) {
 
 }   // namespace
 
-// 20261031 ZJH 装配一次产线：核冲突、装配器、主从、对位、装配工位，再挂各条发布与回调
+// 20261031 ZJH 装配一次产线：核冲突、装配器、主从、装配工位，再挂各条发布与回调（20261102 ZJH 删 BV：对位接线删了）
 bool lineAssemble(const LineStepDeps& deps, QString* pErr) {
     // 20261015 ZJH 必需的三样缺一样就不装（组合根接错的那种，当场点名）
     if (!deps.pSa || !deps.pSol || !deps.pCamTemplate) {
@@ -93,31 +92,8 @@ bool lineAssemble(const LineStepDeps& deps, QString* pErr) {
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "主从装配失败：%1").arg(strStepErr);  // 20261031 ZJH 原因交回调用方
         return false;  // 20261031 ZJH 不装
     }
-    // 20261006 ZJH BV 对位 P1-4D：对位接线排在装配器 build 之后（位置工位与 PLC 通道要从它那里取），与 linkAsm 同法每次装配都重建；
-    // 结构配置没变的 BV 工位沿用原引擎（只把 PLC 适配器重新绑到新通道上）。方案没有 align 段时什么都不建。
-    // 不另调 setPublisher：引擎经位置端口按请求取结果，不抢发布回调。第一次 build 时把拆工位钩子挂到装配器上——
-    // 之后每条重装路径（应用拓扑、编辑器重装、换型、标定重装、设备窗口重建、从机收推送、退出）的 stopAll / build 都先停引擎、关端口
-    if (deps.pAlign && !deps.pAlign->build(solution, assembler, &strStepErr)) {
-        QZ_LOGE("main", QStringLiteral("align: %1").arg(strStepErr));  // 20261031 ZJH 记错误日志
-        if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "对位装配失败：%1").arg(strStepErr);  // 20261031 ZJH 原因交回调用方
-        return false;  // 20261031 ZJH 不装
-    }
-    // 20261006 ZJH BV 对位 P1-4D：位置工位只许对位引擎驱动——主从件号源也给它软触发的话，两边抢同一帧
-    //（引擎上膛之后到的第一帧不论谁触发都归引擎，件号源那一件就少一条结果；反过来引擎的请求上不了膛）
-    if (deps.pAlign && deps.pLink) {
-        for (const QString& strSt : deps.pAlign->positionStations()) {  // 20261031 ZJH 逐个对位位置工位
-            // 20261006 ZJH 这个位置工位同时由件号源驱动：装配期点名失败
-            if (deps.pLink->drivesStation(strSt)) {
-                // 20261006 ZJH 评审 F2：对位已经装好、门也开着——作废它，不让下一次「启动」绕过这条拒绝、让引擎与件号源同时驱动这个工位
-                deps.pAlign->discard();
-                QZ_LOGE("main", QStringLiteral("align: 工位 %1 同时被件号源驱动").arg(strSt));  // 20261031 ZJH 记错误日志
-                // 20261031 ZJH 原因交回调用方：点名工位
-                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "对位装配失败：工位「%1」既是对位位置工位、又由主从件号源驱动").arg(strSt);
-                return false;  // 20261031 ZJH 不装
-            }
-        }
-    }
-    // 20261010 ZJH Q1 装配：装配工位接线排在对位之后（同法：运行器与通信通道要从装配器取）；方案没有装配工位时什么都不建
+    // 20261010 ZJH Q1 装配：装配工位接线排在主从之后（运行器与通信通道要从装配器取）；方案没有装配工位时什么都不建
+    // 20261102 ZJH 决定 U2 删 BV：原来夹在主从与装配工位之间的对位接线（build、位置工位不许被件号源驱动）随 BV 删除
     if (deps.pAsm && !deps.pAsm->build(solution, assembler, &strStepErr)) {
         QZ_LOGE("main", QStringLiteral("assembly: %1").arg(strStepErr));  // 20261031 ZJH 记错误日志
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位装配失败：%1").arg(strStepErr);  // 20261031 ZJH 原因交回调用方
@@ -187,7 +163,7 @@ bool lineAssemble(const LineStepDeps& deps, QString* pErr) {
             });
     }
     // 20261021 ZJH HC13-P3（设计 R3-1 / R3-2）：出结果的工位打开漏检记录（运行器自己只认硬触发单帧工位：一帧一件、丢了就是这一件没检）。
-    // 装配工位 / 拍照位置 / 记录 / 对位位置工位不在出结果工位里（它们由引擎按请求驱动，丢帧由请求超时兜）
+    // 装配工位 / 拍照位置 / 记录工位不在出结果工位里（它们由引擎按请求驱动，丢帧由请求超时兜）
     for (const QString& strJob : lineJobStations(deps)) {
         if (vision::StationRunner* pJob = assembler.runner(strJob)) pJob->setMissedPartRecords(true);  // 20261031 ZJH 有执行器才打开漏检记录
     }
@@ -201,8 +177,8 @@ bool lineAssemble(const LineStepDeps& deps, QString* pErr) {
     return true;       // 20261031 ZJH 装配完成
 }
 
-// 20261031 ZJH 起产线：主从链路、工位与相机、装配工位，最后按需起对位引擎，任一步失败就回滚
-bool lineStart(const LineStepDeps& deps, bool bStartAlign, QString* pErr) {
+// 20261031 ZJH 起产线：主从链路、工位与相机、装配工位，任一步失败就回滚（20261102 ZJH 决定 U2 删 BV：最后那步「按需起对位引擎」删了）
+bool lineStart(const LineStepDeps& deps, QString* pErr) {
     if (!deps.pSa || !deps.pSol) {  // 20261031 ZJH 依赖没接全
         if (pErr) *pErr = QStringLiteral("产线步骤没接全（装配器 / 方案）");   // i18n: skip（组合根接线错）
         return false;               // 20261031 ZJH 不起
@@ -243,7 +219,7 @@ bool lineStart(const LineStepDeps& deps, bool bStartAlign, QString* pErr) {
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "工位或相机启动失败：%1").arg(strStepErr);  // 20261031 ZJH 原因交回调用方
         return false;  // 20261031 ZJH 不起
     }
-    // 20261010 ZJH Q1 装配：工位起来之后起 PLC 命令字轮询与机器人请求监听（与对位引擎留不留着停无关，排在那个早退之前）。
+    // 20261010 ZJH Q1 装配：工位起来之后起 PLC 命令字轮询与机器人请求监听。
     // 20261015 ZJH Q13a：换型的启动回调原来漏了这一步（换型 / 回滚后装配工位不接 PLC 与机器人命令）——三条路现在都是这一份
     if (deps.pAsm && !deps.pAsm->start(&strStepErr)) {
         if (deps.pLink) deps.pLink->stopLine();   // 20261018 ZJH Q13f-T3：从机只关门（20261019 ZJH Q13f 评审 A-M1：排在停工位之前，同 lineStop）
@@ -252,25 +228,12 @@ bool lineStart(const LineStepDeps& deps, bool bStartAlign, QString* pErr) {
         if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "装配工位启动失败：%1").arg(strStepErr);  // 20261031 ZJH 原因交回调用方
         return false;  // 20261031 ZJH 不起
     }
-    // 20261006 ZJH BV 对位 P1-6b：调用方要求对位留着停（导入前对位就停着）：产线起来即成功
-    // 20261006 ZJH BV 对位 P1-4D：引擎最后起——位置工位与通道都已在跑，引擎一起来就可能轮询到 PLC 指令、请工位拍照。
-    // 起不来就整条回滚（产线不能带着「以为在对位」跑）：stopAll 的拆工位钩子顺带关掉位置端口
-    // 20261019 ZJH Q13f 评审：两条成功出口合成一条（开从机工位门那一句只写一次）——对位留着停 / 没有对位时不起引擎，直接到下面
-    if (bStartAlign && deps.pAlign && !deps.pAlign->start(&strStepErr)) {
-        if (deps.pLink) deps.pLink->stopLine();   // 20261018 ZJH Q13f-T3：从机只关门（20261019 ZJH Q13f 评审 A-M1：排在停工位之前）
-        assembler.stopAll();                      // 20261031 ZJH 回滚：停已起的工位与相机
-        QZ_LOGE("main", QStringLiteral("align start: %1").arg(strStepErr));  // 20261031 ZJH 记错误日志
-        if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "对位引擎启动失败：%1").arg(strStepErr);  // 20261031 ZJH 原因交回调用方
-        return false;  // 20261031 ZJH 不起
-    }
     if (deps.pLink) deps.pLink->openStations();   // 20261019 ZJH Q13f 评审 B-I2：全部起来了：开从机的工位门
     return true;       // 20261031 ZJH 全部起来了
 }
 
-// 20261031 ZJH 停产线：对位引擎、主从、工位依次停，整线判定作废半截的件
+// 20261031 ZJH 停产线：主从、工位依次停，整线判定作废半截的件（20261102 ZJH 决定 U2 删 BV：打头的「对位引擎先停」删了）
 void lineStop(const LineStepDeps& deps) {
-    // 20261006 ZJH BV 对位 P1-4D：引擎先停（急停语义：停机中不回复 PLC，线程收尾写一次「挂起」），通道随后由 stopAll 停
-    if (deps.pAlign) deps.pAlign->stop();
     // 20260914 ZJH 停时链路先：不让从机按旧方案继续上报（换型、重装都按这个顺序）。
     // 20261018 ZJH Q13f-T3（设计 R1 / R2）：从机只关工位门（等在途的触发派完），链路照旧在——停着的从机主机也连得上；主机照旧停链路
     if (deps.pLink) deps.pLink->stopLine();
@@ -279,12 +242,11 @@ void lineStop(const LineStepDeps& deps) {
     if (deps.pLineVerdict) deps.pLineVerdict->stopped();   // 20261026 ZJH P2-e1 评审 I6：工位都停了——半截的件作废（定时器不再把它判成「缺 X」）
 }
 
-// 20261031 ZJH 重装前的停：先停链路，对位不急停而由拆工位钩子按序收尾
+// 20261031 ZJH 重装前的停：先停链路，再停装配器（拆工位钩子按序收尾）
 void lineStopForRebuild(const LineStepDeps& deps) {
     // 20260914 ZJH 停时链路先：不让从机按旧方案继续上报（换型、重装都按这个顺序）
     if (deps.pLink) deps.pLink->stop();
-    // 20261006 ZJH 对位不先急停：stopAll 最前面的拆工位钩子暂停收指令 → 关端口 → 共同截止内等在途指令把失败回给 PLC → 停（评审 F7 的口径，
-    // 见 AlignWiring::rebuild 的注释；20261015 ZJH Q13a 评审 A-I4：九条路收口时一度改成了急停，这里恢复）
+    // 20261015 ZJH Q13a 评审 A-I4：装配器 stopAll 最前面的拆工位钩子先让装配工位不接新命令、中止、等收尾
     if (deps.pSa) deps.pSa->stopAll();
     if (deps.pLineVerdict) deps.pLineVerdict->stopped();   // 20261026 ZJH P2-e1 评审 I6：同上
 }
@@ -295,12 +257,12 @@ bool lineHasStations(const LineStepDeps& deps) {
     return deps.pLink && deps.pLink->hasRemoteStations();              // 20261015 ZJH 主机派给从机的工位（装配器跳过 executor 不是 local 的）
 }
 
-// 20261031 ZJH 卸载产线：停下后拆掉对位、主从与装配容器，之后只能复位重装
+// 20261031 ZJH 卸载产线：停下后拆掉主从与装配容器，之后只能复位重装
 void lineRelease(const LineStepDeps& deps) {
     lineStop(deps);   // 20261015 ZJH 先停
-    // 20261015 ZJH 再拆：对位作废（引擎拆掉、端口关掉）→ 主从清空（链路线程、件号源、执行器）→ 装配容器回到从未装配（相机、IO、运动设备、通道关掉）。
-    // 顺序同正常重装（装配器 build 之前对位 / 主从先放手），拆完谁都不再持着工位与通道的指针；之后只有复位（重新装配）能回来
-    if (deps.pAlign) deps.pAlign->discard();
+    // 20261015 ZJH 再拆：主从清空（链路线程、件号源、执行器）→ 装配容器回到从未装配（相机、IO、运动设备、通道关掉）。
+    // 顺序同正常重装（装配器 build 之前主从先放手），拆完谁都不再持着工位与通道的指针；之后只有复位（重新装配）能回来
+    //（20261102 ZJH 决定 U2 删 BV：打头的「对位作废」删了）
     if (deps.pLink) deps.pLink->release();  // 20261031 ZJH 主从清空
     if (deps.pSa) deps.pSa->releaseAll();   // 20261031 ZJH 装配容器回到从未装配
 }
@@ -322,7 +284,6 @@ QStringList lineJobStations(const LineStepDeps& deps) {
         if (vision::isAssemblyStation(*pDef)) continue;                 // 20261015 ZJH 装配工位（节拍器来源，PLC / 机器人命令驱动）
         if (pDef->extra.contains(QLatin1String(assembly::kRecordOwnerKey))) continue;   // 20261015 ZJH 记录工位（跟着拍照位置）
         if (setDriven.contains(strName)) continue;                      // 20261015 ZJH 拍照位置工位
-        if (deps.pAlign && deps.pAlign->usesStation(strName)) continue;  // 20261015 ZJH 对位位置工位
         lst << strName;   // 20261015 ZJH 收下
     }
     return lst;   // 20261015 ZJH 交回
@@ -336,7 +297,7 @@ bool lineSingleStart(const LineStepDeps& deps, const QStringList& lstStations, Q
     }
     SolutionAssembler& assembler = *deps.pSa;   // 20261015 ZJH 装配器
     QString strStepErr;                          // 20261015 ZJH 一步的原因
-    // 20261015 ZJH 只起装配器：相机、工位线程、方案通道（装配工位的 PLC 轮询与机器人监听、对位、主从链路都不起——单次运行不用它们，
+    // 20261015 ZJH 只起装配器：相机、工位线程、方案通道（装配工位的 PLC 轮询与机器人监听、主从链路都不起——单次运行不用它们，
     // 它们驱动的工位也不参与）。拆工位钩子在 stopAll 里照常收
     // 20261026 ZJH P2-e1：单次运行——整线判定只算这一单的参与工位（在其中的检测 / 装配工位），清零（一单一件：累计「通过 1 / 共 1」）
     resetLineVerdict(deps, &lstStations);
@@ -535,7 +496,6 @@ vision::ReassemblePolicy reassemblePolicyFor(ReassemblePath ePath, bool bRunAfte
         case ReassemblePath::AsmTable:                    // 20261031 ZJH 改拍照位置表、卡槽或装配工位
             return vision::ReassemblePolicy::KeepState;   // 20261015 ZJH 原来在跑才起，停着的装完仍停着
         case ReassemblePath::DeviceRebuild:               // 20261031 ZJH 设备窗口重建
-        case ReassemblePath::BvImport:                    // 20261031 ZJH BV 导入
             return bRunAfter ? vision::ReassemblePolicy::Run : vision::ReassemblePolicy::Stay;   // 20261015 ZJH 照传入
         case ReassemblePath::SlavePush:                   // 20261031 ZJH 从机收到主机推送
             return vision::ReassemblePolicy::KeepState;   // 20261015 ZJH 见枚举注释（Q13a 评审 A-C2）
@@ -544,18 +504,18 @@ vision::ReassemblePolicy reassemblePolicyFor(ReassemblePath ePath, bool bRunAfte
 }
 
 // 20261031 ZJH 界面各条路的重装入口：不忙当场装，忙就记成欠装、忙完补做
-bool reassembleFromUi(vision::LineRuntime& rt, ReassemblePath ePath, QString* pErr, bool bRunAfter, bool bStartAlign) {
+bool reassembleFromUi(vision::LineRuntime& rt, ReassemblePath ePath, QString* pErr) {
     // 20261029 ZJH 审核 A6-1：原来 main 里各条路直接 reassemble——忙时被拒、不记欠装、只写日志。改走 reassembleWhenIdle：不忙当场装（受 PLC 控制没接管照旧
     // 20261029 ZJH 记欠装、交回假），忙就记成欠装、忙一结束补做（「装完就起」在那里降成保持原运行态，补做那一刻按当时的运行态重判）
-    // 20261029 ZJH 审核 P3c：起不起线、起不起对位照传入（BV 导入要；别的路用缺省 = 原来的写死值）
-    return rt.reassembleWhenIdle(vision::LineCaller{vision::LineSource::Reassemble, QString()}, reassemblePolicyFor(ePath, bRunAfter), bStartAlign, pErr);   // 20261029 ZJH 来源「重装」
+    // 20261102 ZJH 决定 U2 删 BV：策略按缺省（bRunAfter 假）查表（运行时接口里「起不起对位」那一位第 3 刀删了）
+    return rt.reassembleWhenIdle(vision::LineCaller{vision::LineSource::Reassemble, QString()}, reassemblePolicyFor(ePath, false), pErr);   // 20261029 ZJH 来源「重装」
 }
 
 // 20261031 ZJH 把各个产线步骤包成运行时要的函数表
 vision::LineSteps makeLineSteps(const LineStepDeps& deps) {
     vision::LineSteps steps;   // 20261015 ZJH 每个 lambda 按值捕一份依赖（全是借用指针）
     steps.fnAssemble = [deps](QString* pErr) { return lineAssemble(deps, pErr); };  // 20261031 ZJH 装配
-    steps.fnStart = [deps](bool bStartAlign, QString* pErr) { return lineStart(deps, bStartAlign, pErr); };  // 20261031 ZJH 起线，可选起不起对位
+    steps.fnStart = [deps](QString* pErr) { return lineStart(deps, pErr); };   // 20261102 ZJH 起线（「起不起对位」那一位随删 BV 删了）
     steps.fnStop = [deps] { lineStop(deps); };                       // 20261031 ZJH 停线
     steps.fnStopForRebuild = [deps] { lineStopForRebuild(deps); };   // 20261015 ZJH Q13a 评审 A-I4
     steps.fnRelease = [deps] { lineRelease(deps); };                 // 20261031 ZJH 卸载

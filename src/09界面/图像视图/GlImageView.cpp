@@ -851,19 +851,6 @@ void GlImageView::paintOverlays(QPainter& painter, const QSize& szLogical) {
         painter.drawLine(QPointF(0, pt.y()), QPointF(nW, pt.y()));  // 20261031 ZJH 过光标的横线，贯穿控件
     }
 
-    // ---- 20261007 ZJH P2-5b 手动选点的落点标记（十字 + 小圈；先黑色衬边再洋红本色，与 HalconView 同口径）----
-    if (m_bPickMarker) {
-        const QPointF pt = toWidget(m_ptPickMarker.x(), m_ptPickMarker.y());   // 20261007 ZJH 控件坐标
-        painter.setBrush(Qt::NoBrush);                                         // 20261007 ZJH 圈不填充
-        // 20261031 ZJH 两遍画：先黑衬再本色，压在任何底色上都看得清
-        for (const bool bHalo : {true, false}) {
-            painter.setPen(QPen(bHalo ? overlayHaloColor() : overlayEditColor(), bHalo ? 4.0 : 2.0));   // 20261028 ZJH P3-f：编辑色（原洋红）
-            painter.drawLine(QPointF(pt.x() - 18.0, pt.y()), QPointF(pt.x() + 18.0, pt.y()));           // 20261031 ZJH 横向十字臂
-            painter.drawLine(QPointF(pt.x(), pt.y() - 18.0), QPointF(pt.x(), pt.y() + 18.0));           // 20261031 ZJH 纵向十字臂
-            painter.drawEllipse(pt, 10.0, 10.0);  // 20261031 ZJH 外面套一个小圈
-        }
-    }
-
     // ---- 两点测距 ----
     if (m_bMeasure && !m_vecMeasurePts.isEmpty()) {
         const QPointF ptA = toWidget(m_vecMeasurePts.first().x(), m_vecMeasurePts.first().y());  // 20261031 ZJH 第一个端点的控件坐标
@@ -941,7 +928,6 @@ void GlImageView::mousePressEvent(QMouseEvent* pEvent) {
         // 20260913 ZJH 用 position().toPoint() 而不是 pos()：Qt 6 里 QMouseEvent::pos() 已标记弃用，
         // 零警告闸门下会报 deprecated
         m_ptDragLast = pEvent->position().toPoint();
-        m_ptPressPos = m_ptDragLast;   // 20261007 ZJH P2-5b 记下按下的位置（松手时判是不是点了一下）
         setCursor(Qt::ClosedHandCursor);  // 20261031 ZJH 光标换成抓手
         pEvent->accept();                 // 20261031 ZJH 事件已处理
         return;                        // 20261031 ZJH 左键处理完毕
@@ -971,29 +957,17 @@ void GlImageView::mouseMoveEvent(QMouseEvent* pEvent) {
     QOpenGLWidget::mouseMoveEvent(pEvent);  // 20261031 ZJH 交给基类继续处理
 }
 
-// 20261031 ZJH 鼠标松开：结束拖动，位移很小算点了一下，发像素点击
+// 20261102 ZJH 鼠标松开：结束拖动（删 BV：「点了一下发像素点击」随就地手动选点一起删除）
 void GlImageView::mouseReleaseEvent(QMouseEvent* pEvent) {
     // 20260913 ZJH 左键与中键都可能在拖动（中键是测距模式下的平移入口），松开哪个都要收尾
     if ((pEvent->button() == Qt::LeftButton || pEvent->button() == Qt::MiddleButton) && m_bDragging) {
         m_bDragging = false;  // 20261031 ZJH 拖动结束
-        // 20261007 ZJH P2-5b 左键按下松开几乎没动 = 点了一下：带图像坐标发 pixelClicked（光标在图外不发）
-        if (pEvent->button() == Qt::LeftButton && (pEvent->position().toPoint() - m_ptPressPos).manhattanLength() < 3) {
-            emitCursorReadout(pEvent->position());   // 20261007 ZJH 按松手位置更新光标图像坐标
-            if (m_ptCursorImage.y() >= 0.0) emit pixelClicked(m_ptCursorImage.x(), m_ptCursorImage.y());   // 20261007 ZJH 行、列
-        }
         // 20260913 ZJH 测距模式的光标是十字，不能 unsetCursor 掉——那会退回箭头，用户以为测距关了
         setCursor(m_bMeasure ? Qt::CrossCursor : Qt::ArrowCursor);
         pEvent->accept();  // 20261031 ZJH 事件已处理
         return;            // 20261031 ZJH 拖动收尾完毕
     }
     QOpenGLWidget::mouseReleaseEvent(pEvent);  // 20261031 ZJH 其余情况交给基类
-}
-
-// 20261031 ZJH 设或去掉手动选点的落点标记
-void GlImageView::setPickMarker(bool bShow, double dRow, double dCol) {
-    m_bPickMarker = bShow;                    // 20261007 ZJH P2-5b 开关
-    m_ptPickMarker = QPointF(dRow, dCol);     // 20261007 ZJH 落点（行、列）
-    update();                                 // 20261007 ZJH 重画
 }
 
 // 20261031 ZJH 左键双击回到适应窗口

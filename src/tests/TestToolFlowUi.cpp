@@ -5880,6 +5880,60 @@ int scenarioCalibHint(const QString& strRoot) {
     return g_nFails == 0 ? 0 : 1;   // 20261102 ZJH 子进程按它退出（expect 只计数）
 }
 
+// ============================================================================
+// 20261102 ZJH 场景 stationlist：编辑器顶栏工位下拉随方案刷新。原是 TestBvTemplateUi 的 m11 / m2 两个场景——那个文件测的是 BV 模板条，
+// 随 BV 删除；这两条与 BV 无关，换到本文件的检测工位夹具上照原样核：
+//   ① 复审 Minor 11：下拉按内容定最小宽度（先按短名摆过一次、之后导入出长名也跟上），超长名有上限、带悬停提示，编辑区不撑出逻辑屏宽；
+//   ② 评审 m2：方案换了、编辑区载着的工位没了——refreshStationList 只重填下拉，不在宿主路径上发 stationSwitched、不就地换工位
+// ============================================================================
+int scenarioEditorStationList(const QString& strRoot) {   // 20261102 ZJH 名字带 Editor：TestUiDesignerUi.cpp 已有全局的 scenarioStationList（左栏工位列表），同名会链接冲突
+    auto* pRig = new ToolUiRig();   // 20261102 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");   // 20261102 ZJH 夹具缺省方案只有工位 S1
+    FlowEditController* pEd = pRig->pEditor.get();                          // 20261102 ZJH 被测编辑器
+    EditorToolBar* pTb = pEd->findChild<EditorToolBar*>();                  // 20261102 ZJH 编辑器顶栏
+    QComboBox* pCombo = pTb ? pTb->findChild<QComboBox*>() : nullptr;       // 20261102 ZJH 工位下拉
+    expect(pTb && pCombo, "editor top bar and station combo found");        // 20261102 ZJH 前提
+    if (!pTb || !pCombo) return 1;                                          // 20261102 ZJH 没有就测不下去
+    // 20261102 ZJH ① 长名：先按短名（S1）摆过一次（开机时的样子），再加一个导入出来的长名工位
+    (void)pCombo->minimumSizeHint();                                        // 20261102 ZJH 按短名摆过一次
+    (void)pEd->minimumSizeHint();                                           // 20261102 ZJH 编辑区也摆过一次
+    const QString strLong = QStringLiteral("位置 0-目标相机-左上角工位");    // 20261102 ZJH 导入生成的那种长工位名
+    qv::StationDef stLong;                                                  // 20261102 ZJH 长名工位
+    stLong.strName = strLong;
+    stLong.strExecutor = QStringLiteral("local");                           // 20261102 ZJH 本机执行（下拉只列本机工位）
+    pRig->sol.stations.push_back(stLong);
+    pEd->refreshStationList();                                              // 20261102 ZJH 导入之后宿主调
+    pump(100);
+    const int nNeed = pCombo->fontMetrics().horizontalAdvance(strLong);     // 20261102 ZJH 名字本身的宽
+    const int nHave = std::max(pCombo->minimumWidth(), pCombo->minimumSizeHint().width());   // 20261102 ZJH 下拉至少有多宽
+    std::printf("station name width %d, combo min width %d\n", nNeed, nHave);   // 20261102 ZJH 实测值进输出
+    expect(nHave >= nNeed, "combo wide enough for the long station name", QString::number(nHave));   // 20261102 ZJH 原来停在名字的前几个字
+    // 20261102 ZJH 超长名：下拉省略（有上限）、整个编辑区不撑出逻辑屏宽
+    qv::StationDef stHuge;                                                  // 20261102 ZJH 超长名工位
+    stHuge.strName = QString(200, QChar(0x5DE5));                           // 20261102 ZJH 200 个「工」
+    stHuge.strExecutor = QStringLiteral("local");
+    pRig->sol.stations.push_back(stHuge);
+    pEd->refreshStationList();
+    pump(100);
+    const int nCombo = std::max(pCombo->minimumWidth(), pCombo->minimumSizeHint().width());  // 20261102 ZJH 下拉最小宽
+    const int nEditor = pEd->minimumSizeHint().width();                                      // 20261102 ZJH 编辑区最小宽
+    std::printf("combo min width with 200-char name %d, editor minimumSizeHint %d (screen 1707)\n", nCombo, nEditor);
+    expect(nCombo < 400, "combo min width capped", QString::number(nCombo));                                 // 20261102 ZJH 有上限
+    expect(nEditor < 1707, "editor min width < logical screen width 1707", QString::number(nEditor));       // 20261102 ZJH 不撑屏
+    expect(pCombo->itemData(pCombo->findText(stHuge.strName), Qt::ToolTipRole).toString() == stHuge.strName, "long name has a tooltip");   // 20261102 ZJH 悬停看全名
+    // 20261102 ZJH ② 方案整批换了、编辑区载着的 S1 没了：只重填下拉，不发 stationSwitched
+    QSignalSpy spySwitched(pEd, &FlowEditController::stationSwitched);     // 20261102 ZJH 数 stationSwitched
+    qv::StationDef stNew;                                                   // 20261102 ZJH 新方案里唯一的工位
+    stNew.strName = QStringLiteral("S2");
+    stNew.strExecutor = QStringLiteral("local");
+    pRig->sol.stations = {stNew};                                           // 20261102 ZJH S1 没了（换型 / 导入）
+    pEd->refreshStationList();                                              // 20261102 ZJH 宿主在左栏重铺之前调到这里
+    pump(100);
+    expect(spySwitched.count() == 0, "no stationSwitched from the host path", QString::number(spySwitched.count()));   // 20261102 ZJH 原来就地换工位并发信号
+    expect(pTb->stations() == QStringList{QStringLiteral("S2")}, "dropdown refilled to S2", pTb->stations().join(QLatin1Char(',')));   // 20261102 ZJH 下拉按新方案
+    return g_nFails == 0 ? 0 : 1;   // 20261102 ZJH 子进程按它退出（expect 只计数）
+}
+
 int runToolFlowUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -5940,6 +5994,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("plctrial")) nRc = scenarioPlcTrial(strRoot);           // 20261101 ZJH P2-4 试跑报错带去处
     else if (strScenario == QStringLiteral("sendchannel")) nRc = scenarioSendChannel(strRoot);     // 20261101 ZJH P2 追加：发送结果的通道下拉
     else if (strScenario == QStringLiteral("calibhint")) nRc = scenarioCalibHint(strRoot);         // 20261102 ZJH P3-2 未标定时说清是像素、给去标定入口
+    else if (strScenario == QStringLiteral("stationlist")) nRc = scenarioEditorStationList(strRoot);     // 20261102 ZJH 工位下拉随方案刷新（原 TestBvTemplateUi m2 / m11）
     else if (strScenario == QStringLiteral("enumdrop")) nRc = scenarioEnumDrop(strRoot);           // 20261102 ZJH P4-3 下拉页签：不多于 8 项摆下拉按钮
     else if (strScenario == QStringLiteral("pathfolder")) nRc = scenarioPathFolder(strRoot);       // 20261102 ZJH P4-4 图片文件夹来源选目录
     else if (strScenario == QStringLiteral("libdblclick")) nRc = scenarioLibDblClick(strRoot);     // 20261102 ZJH P4-8 工具库真双击插入
@@ -6252,6 +6307,15 @@ TEST_CASE("P3-2 uncalibrated hint: a caliper on an uncalibrated station says its
     INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261102 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS calibhint")));   // 20261102 ZJH 结论行
+}
+
+// 20261102 ZJH 工位下拉随方案刷新（原 TestBvTemplateUi 的 m2 / m11，BV 模板条用例随 BV 删除，这两条挪到这里）
+TEST_CASE("station list: the editor's station drop-down widens for a long imported name, caps a huge one with a tooltip, and a host refresh after the loaded station is gone only refills it without stationSwitched") {
+    QString strOut;   // 20261102 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("stationlist"), &strOut);   // 20261102 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261102 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS stationlist")));   // 20261102 ZJH 结论行
 }
 
 // 20261102 ZJH P4-3（用户 11-01 现场走查第 3 条）：选项不多于 8 个的下拉页签摆成带 ▾ 的下拉按钮、单击弹出全部选项；多于 8 个的照旧 ‹ › 并带 ▾

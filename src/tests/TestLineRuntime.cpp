@@ -69,7 +69,6 @@ struct FakeLine {
     int     nAssemble = 0, nStart = 0, nStop = 0, nRelease = 0, nQuiesce = 0, nBefore = 0, nAfter = 0;   // 20261015 ZJH 次数
     int     nStopRebuild = 0;                                // 20261015 ZJH 重装 / 复位前的停（Q13a 评审 A-I4）
     int     nLeave = 0;                                      // 20261018 ZJH Q13f-T2：离开连续运行之前的钩子调了几次
-    bool    bLastAlign = true;                               // 20261015 ZJH 最近一次起要不要起对位
     std::function<void()> fnDuringStart;                     // 20261015 ZJH 起的时候顺手做的事（嵌套事件循环）
     std::function<void()> fnDuringBefore;                    // 20261015 ZJH 启动前钩子里做的事（重装）
 
@@ -84,9 +83,8 @@ struct FakeLine {
             }
             return true;
         };
-        s.fnStart = [this](bool bAlign, QString* pErr) {
+        s.fnStart = [this](QString* pErr) {
             ++nStart;
-            bLastAlign = bAlign;
             if (fnDuringStart) fnDuringStart();
             if (!bStartOk) {
                 if (pErr) *pErr = strStartErr;
@@ -431,7 +429,7 @@ TEST_CASE("Q13a-T1 runtime: before-start hook runs before busy (it may reassembl
     bringTo(rig, LineState::Ready);
     // 20261015 ZJH 钩子里重装（编辑器欠的那次）：运行时此刻不忙，重装照做
     bool bReassembled = false;
-    rig.line.fnDuringBefore = [&] { bReassembled = rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, nullptr); };
+    rig.line.fnDuringBefore = [&] { bReassembled = rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, nullptr); };
     CHECK(rig.run(LineCommand::StartContinuous).bOk);
     CHECK(bReassembled);
     CHECK(rig.line.nAssemble == 2);   // 20261015 ZJH 开机一次 + 钩子里一次
@@ -452,32 +450,31 @@ TEST_CASE("Q13a-T1 runtime: reassemble keeps the previous run state, honours Run
     bringTo(rig, LineState::Running);
     const LineCaller caller{LineSource::Reassemble, QString()};
     // 20261015 ZJH 在跑：保持 → 重装后接着跑
-    CHECK(rig.rt.reassemble(caller, ReassemblePolicy::KeepState, true, nullptr));
+    CHECK(rig.rt.reassemble(caller, ReassemblePolicy::KeepState, nullptr));
     CHECK(rig.rt.state() == LineState::Running);
     CHECK(rig.line.nStart == 2);
     // 20261015 ZJH 停着：保持 → 重装后仍停着（标定保存后不再替用户起线）
     REQUIRE(rig.run(LineCommand::Abort).bOk);
-    CHECK(rig.rt.reassemble(caller, ReassemblePolicy::KeepState, true, nullptr));
+    CHECK(rig.rt.reassemble(caller, ReassemblePolicy::KeepState, nullptr));
     CHECK(rig.rt.state() == LineState::Ready);
     CHECK(rig.line.nStart == 2);
-    // 20261015 ZJH 装完就起：起，且照传对位标志（BV 导入只起线）
-    CHECK(rig.rt.reassemble(caller, ReassemblePolicy::Run, false, nullptr));
+    // 20261015 ZJH 装完就起（20261102 ZJH 第 3 刀 P3：「照传对位标志」随删 BV 删了）
+    CHECK(rig.rt.reassemble(caller, ReassemblePolicy::Run, nullptr));
     CHECK(rig.rt.state() == LineState::Running);
-    CHECK_FALSE(rig.line.bLastAlign);
     // 20261015 ZJH 装完停着
-    CHECK(rig.rt.reassemble(caller, ReassemblePolicy::Stay, true, nullptr));
+    CHECK(rig.rt.reassemble(caller, ReassemblePolicy::Stay, nullptr));
     CHECK(rig.rt.state() == LineState::Ready);
     // 20261015 ZJH 装配失败：出错态、报警、审计一条「产线重装」
     rig.line.bAssembleOk = false;
     QString strErr;
-    CHECK_FALSE(rig.rt.reassemble(caller, ReassemblePolicy::KeepState, true, &strErr));
+    CHECK_FALSE(rig.rt.reassemble(caller, ReassemblePolicy::KeepState, &strErr));
     CHECK(strErr == QStringLiteral("assemble broke"));
     CHECK(rig.rt.state() == LineState::Error);
     CHECK(rig.lstErrors.size() == 1);
     CHECK(rig.auditCount(QStringLiteral("产线重装")) == 1);
     // 20261015 ZJH 修好再重装：从出错态回到就绪（编辑器改好流程后再应用的那条路）
     rig.line.bAssembleOk = true;
-    CHECK(rig.rt.reassemble(caller, ReassemblePolicy::KeepState, true, nullptr));
+    CHECK(rig.rt.reassemble(caller, ReassemblePolicy::KeepState, nullptr));
     CHECK(rig.rt.state() == LineState::Ready);
 }
 
@@ -599,7 +596,7 @@ TEST_CASE("Q13a-T1 runtime: write access matrix for UI and PLC callers (not cont
     CHECK(rig.rt.state() == LineState::Running);
     CHECK(rig.run(LineCommand::Abort).bOk);
     // 20261015 ZJH 接管着：界面那边的重装照做
-    CHECK(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::Stay, true, nullptr));
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::Stay, nullptr));
     // 20261015 ZJH 评审 B-V8：IO 来的命令与 PLC 一样，接管时拒
     CHECK(rig.run(LineCommand::StartContinuous, LineSource::Io, QString()).nError == linecode::kFrontendAccess);
     // 20261015 ZJH 交还：界面又被拒
@@ -683,16 +680,16 @@ TEST_CASE("Q13a-T1 runtime: audit actor per source (UI current user, PLC, 系统
     CHECK(rig.vecAudit.last().strUser == QStringLiteral("PLC"));
     // 20261015 ZJH 评审 B-V9 / B-M1：主从推送来的记在「主机」头上（失败才记）
     rig.line.bAssembleOk = false;
-    CHECK_FALSE(rig.rt.reassemble(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::KeepState, true, nullptr));
+    CHECK_FALSE(rig.rt.reassemble(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::KeepState, nullptr));
     CHECK(rig.vecAudit.last().strUser == QStringLiteral("主机"));
     rig.line.bAssembleOk = true;
     REQUIRE(rig.run(LineCommand::Reset, LineSource::Plc, QString()).bOk);
     // 20261015 ZJH 成功的重装不记（触发它的动作各有审计），失败才记、记在系统头上
     const qsizetype nBefore = rig.vecAudit.size();   // 20261015 ZJH 重装之前的审计条数
-    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, nullptr));
+    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, nullptr));
     CHECK(rig.vecAudit.size() == nBefore);
     rig.line.bAssembleOk = false;
-    CHECK_FALSE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, nullptr));
+    CHECK_FALSE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, nullptr));
     CHECK(rig.vecAudit.last().strUser == QStringLiteral("系统"));
 }
 
@@ -752,7 +749,7 @@ TEST_CASE("Q13a review A-I4: reassembly and reset stop through the rebuild stop;
     bringTo(rig, LineState::Running);
     const int nStop0 = rig.line.nStop;               // 20261015 ZJH 普通的停
     const int nRb0 = rig.line.nStopRebuild;          // 20261015 ZJH 重装的停
-    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, nullptr));
+    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, nullptr));
     CHECK(rig.line.nStopRebuild == nRb0 + 1);
     CHECK(rig.line.nStop == nStop0);
     REQUIRE(rig.run(LineCommand::Reset).bOk);        // 20261015 ZJH 在跑时复位
@@ -770,7 +767,7 @@ TEST_CASE("Q13a review A-I5: under PLC control without a takeover a UI-side reas
     rig.rt.setRemoteControlled(true);
     const int nAsm0 = rig.line.nAssemble;   // 20261015 ZJH 开机那一次
     QString strErr;
-    CHECK_FALSE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, &strErr));
+    CHECK_FALSE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, &strErr));
     CHECK_FALSE(strErr.isEmpty());
     CHECK(rig.line.nAssemble == nAsm0);     // 20261015 ZJH 没装、没停
     CHECK(rig.rt.reassemblyOwed());
@@ -785,14 +782,14 @@ TEST_CASE("Q13a review A-I5: under PLC control without a takeover a UI-side reas
     CHECK(rig.line.nAssemble == nAsm0 + 1);
     REQUIRE(rig.run(LineCommand::Abort, LineSource::Plc, QString()).bOk);
     // 20261015 ZJH 再欠一次：PLC 启动前先按方案补装
-    CHECK_FALSE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, &strErr));
+    CHECK_FALSE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, &strErr));
     REQUIRE(rig.run(LineCommand::StartContinuous, LineSource::Plc, QString()).bOk);
     CHECK(rig.line.nAssemble == nAsm0 + 2);
     CHECK_FALSE(rig.rt.reassemblyOwed());
     CHECK(rig.rt.state() == LineState::Running);
     // 20261015 ZJH 接管之后照常重装（保持原运行态：接着跑）
     REQUIRE(rig.rt.takeOver(QStringLiteral("eng"), TakeOverOrigin::Manual, &strErr));
-    CHECK(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, &strErr));
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, &strErr));
     CHECK(rig.line.nAssemble == nAsm0 + 3);
     CHECK(rig.rt.state() == LineState::Running);
 }
@@ -810,7 +807,7 @@ TEST_CASE("Q13a review A-M4: while halted a reassembly or a recipe switch assemb
     REQUIRE(rig.run(LineCommand::Halt).bOk);
     const int nAsm0 = rig.line.nAssemble;
     const int nStart0 = rig.line.nStart;
-    CHECK(rig.rt.reassemble(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::Run, true, nullptr));
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::Run, nullptr));
     CHECK(rig.rt.state() == LineState::Halted);   // 20261015 ZJH 没被重装带出来
     CHECK(rig.line.nAssemble == nAsm0);
     CHECK(rig.line.nStart == nStart0);
@@ -835,11 +832,11 @@ TEST_CASE("Q13a review A-C2: a reassembly arriving while a graceful stop waits i
     const int nAsm0 = rig.line.nAssemble;
     const int nStart0 = rig.line.nStart;
     QString strErr;
-    CHECK(rig.rt.reassembleWhenIdle(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::KeepState, true, &strErr));
+    CHECK(rig.rt.reassembleWhenIdle(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::KeepState, &strErr));
     CHECK(rig.rt.reassemblyOwed());
     CHECK(rig.line.nAssemble == nAsm0);           // 20261015 ZJH 忙：先记下
     // 20261015 ZJH 评审 B-V2：普通的重装忙时拒（原因说忙），什么都不动
-    CHECK_FALSE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, &strErr));
+    CHECK_FALSE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, &strErr));
     CHECK(strErr.contains(QStringLiteral("忙")));
     CHECK(rig.line.nAssemble == nAsm0);
     rig.line.strBusyAction.clear();               // 20261015 ZJH 动作做完 → 停 → 补装
@@ -849,14 +846,14 @@ TEST_CASE("Q13a review A-C2: a reassembly arriving while a graceful stop waits i
     CHECK(rig.rt.state() == LineState::Ready);
     // 20261015 ZJH 不忙：当场装；在跑就接着跑
     REQUIRE(rig.run(LineCommand::StartContinuous).bOk);
-    CHECK(rig.rt.reassembleWhenIdle(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::KeepState, true, &strErr));
+    CHECK(rig.rt.reassembleWhenIdle(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::KeepState, &strErr));
     CHECK(rig.line.nAssemble == nAsm0 + 2);
     CHECK(rig.rt.state() == LineState::Running);
     // 20261015 ZJH 补做时装配失败：进出错态、报一次，不反复重试
     rig.line.strBusyAction = QStringLiteral("装配1");
     bDone = false;
     rig.rt.submit(LineCommand::Stop, LineCaller{LineSource::Plc, QString()}, LineArgs{}, [&bDone](const LineResult&) { bDone = true; });
-    CHECK(rig.rt.reassembleWhenIdle(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::KeepState, true, &strErr));
+    CHECK(rig.rt.reassembleWhenIdle(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::KeepState, &strErr));
     rig.line.bAssembleOk = false;
     const int nAsm1 = rig.line.nAssemble;
     rig.line.strBusyAction.clear();
@@ -904,7 +901,7 @@ TEST_CASE("Q13a review B-I3 / B-V4: each error path raises its own code and sour
         bringTo(rig, LineState::Ready);
         rig.line.fnDuringBefore = [&rig] {
             rig.line.bAssembleOk = false;
-            rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, nullptr);
+            rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, nullptr);
         };
         rig.line.bBeforeStartOk = false;   // 20261015 ZJH 编辑器的钩子在重装失败时回假
         const LineResult res = rig.run(LineCommand::StartContinuous, LineSource::Plc, QString());
@@ -921,7 +918,7 @@ TEST_CASE("Q13a review B-V6: a before-start hook that reassembles an empty solut
     bringTo(rig, LineState::Ready);
     rig.line.fnDuringBefore = [&rig] {
         rig.line.bHasStations = false;   // 20261015 ZJH 编辑器把工位都删了
-        rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, nullptr);
+        rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, nullptr);
     };
     const LineResult res = rig.run(LineCommand::StartContinuous);
     CHECK_FALSE(res.bOk);
@@ -1067,7 +1064,7 @@ TEST_CASE("Q13b runtime: unprepare releases the line and blocks reassembly until
     CHECK(rig.rt.preparedRecipeNo() == 0);
     CHECK(rig.line.nRelease == 1);
     const int nAsm0 = rig.line.nAssemble;
-    CHECK(rig.rt.reassemble(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::Run, true, nullptr));   // 20261015 ZJH 卸载态：不装
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::Run, nullptr));   // 20261015 ZJH 卸载态：不装
     CHECK(rig.line.nAssemble == nAsm0);
     CHECK(rig.rt.state() == LineState::Initialized);
     CHECK(rig.run(LineCommand::StartContinuous, LineSource::Plc, QString()).nError == linecode::kNotExecutable);
@@ -1203,7 +1200,7 @@ TEST_CASE("Q13b review A-I2: after an unprepare a failed reset leaves an error w
     rig.line.bAssembleOk = true;        // 20261015 ZJH 修好了
     const int nAsm0 = rig.line.nAssemble;
     QString strErr;
-    CHECK(rig.rt.reassemble(LineCaller{LineSource::Ui, QStringLiteral("tester")}, ReassemblePolicy::KeepState, true, &strErr));   // 20261015 ZJH 重新应用
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Ui, QStringLiteral("tester")}, ReassemblePolicy::KeepState, &strErr));   // 20261015 ZJH 重新应用
     CHECK(rig.line.nAssemble == nAsm0 + 1);   // 20261015 ZJH 真装了（原来卸载闸静默不装、还报成功）
     CHECK(rig.rt.state() == LineState::Ready);
 }
@@ -1599,7 +1596,7 @@ TEST_CASE("Q13d-T3 runtime: during a single job reassembly is owed until it ends
     const int nAsmBefore = rig.line.nAssemble;   // 20261015 ZJH 重装前的装配次数
     QString strErr;   // 20261015 ZJH 重装失败原因（这里不该失败）
     // 20261015 ZJH 这段测：单次中重装返回真但只记欠装、不当场装
-    CHECK(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, &strErr));
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, &strErr));
     CHECK(rig.line.nAssemble == nAsmBefore);   // 20261015 ZJH 没当场装
     CHECK(rig.rt.reassemblyOwed());
     rig.feed(QStringLiteral("甲"), true);   // 20261015 ZJH 甲交
@@ -1626,7 +1623,7 @@ TEST_CASE("Audit A2-5 runtime: a Run reassembly owed during a single job is re-j
     const int nAsmBefore = rig.line.nAssemble;   // 20261029 ZJH 重装前的装配次数
     QString strErr;   // 20261029 ZJH 重装失败原因（这里不该失败）
     // 20261029 ZJH 这段测：单次中来的 Run 重装只记欠装、不当场装
-    CHECK(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::Run, true, &strErr));   // 20261029 ZJH 设备页 / BV 导入的「装完就起」：收下（推迟做）
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::Run, &strErr));   // 20261029 ZJH 设备页 / BV 导入的「装完就起」：收下（推迟做）
     CHECK(rig.line.nAssemble == nAsmBefore);   // 20261029 ZJH 没当场装（不打断这一单）
     CHECK(rig.rt.reassemblyOwed());            // 20261029 ZJH 记成欠装
     rig.feed(QStringLiteral("甲"), true);   // 20261029 ZJH 甲交
@@ -1653,7 +1650,7 @@ TEST_CASE("Audit A6-1 runtime: a Run reassembly owed while a graceful stop waits
     const int nStart0 = rig.line.nStart;    // 20261029 ZJH 补装前的起线次数
     QString strErr;              // 20261029 ZJH 失败原因（这里不该失败）
     // 20261029 ZJH 这段测：忙时来的 Run 只记欠装、不当场装
-    CHECK(rig.rt.reassembleWhenIdle(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::Run, true, &strErr));   // 20261029 ZJH 收下（推迟做）
+    CHECK(rig.rt.reassembleWhenIdle(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::Run, &strErr));   // 20261029 ZJH 收下（推迟做）
     CHECK(rig.rt.reassemblyOwed());               // 20261029 ZJH 记成欠装
     CHECK(rig.line.nAssemble == nAsm0);           // 20261029 ZJH 没当场装
     rig.line.strBusyAction.clear();               // 20261029 ZJH 动作做完 → 停 → 下一拍补装
@@ -1686,7 +1683,7 @@ TEST_CASE("Audit P3c runtime: a reassembly owed only because of an outside respo
     // 20261029 ZJH 等的时候（局部循环里定时器照走）来一次 reassembleWhenIdle：只因局部等待而忙，记成欠装
     QTimer::singleShot(30, &rig.rt, [&] {
         bBusyInWait = rig.rt.busy();              // 20261029 ZJH 前提：局部等待算忙
-        bAccepted = rig.rt.reassembleWhenIdle(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, &strErr);   // 20261029 ZJH 收下（推迟做）
+        bAccepted = rig.rt.reassembleWhenIdle(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, &strErr);   // 20261029 ZJH 收下（推迟做）
         bOwedInWait = rig.rt.reassemblyOwed();    // 20261029 ZJH 记成欠装
     });
     quartz::foundation::ResponsiveWait::run([] { QThread::msleep(150); });   // 20261029 ZJH 一段 150 ms 的纯等待（界面线程进局部循环）
@@ -1710,7 +1707,7 @@ TEST_CASE("Q13d-T3 runtime: every entry into Running opens a new continuous job 
     REQUIRE(rig.pInbox->vec.size() == 1);
     CHECK(rig.pInbox->vec[0].nJobId == 1);
     QString strErr;   // 20261015 ZJH 重装失败原因
-    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, &strErr));   // 20261015 ZJH 运行中重装：保持原运行态，装完自动再起
+    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, &strErr));   // 20261015 ZJH 运行中重装：保持原运行态，装完自动再起
     CHECK(rig.rt.state() == LineState::Running);
     CHECK(rig.rt.runningJobId() == 2);   // 20261015 ZJH 重装后自动恢复：新作业
     CHECK(rig.run(LineCommand::Stop).bOk);   // 20261015 ZJH 停线：离开运行中
@@ -1738,7 +1735,7 @@ TEST_CASE("Q13d-T3 runtime: iteration parameters follow the PLC start, survive a
     CHECK(rig.vecIterCalls.last().size() == 1);   // 20261015 ZJH 起之前设上
     QString strErr;   // 20261015 ZJH 重装失败原因
     const qsizetype nCallsBefore = rig.vecIterCalls.size();   // 20261015 ZJH 重装前设过几次
-    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, &strErr));   // 20261015 ZJH 运行中重装：装完自动恢复运行
+    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, &strErr));   // 20261015 ZJH 运行中重装：装完自动恢复运行
     // 20261015 ZJH 这段测：自动恢复时又设了一次，而且还是 PLC 那一组
     REQUIRE(rig.vecIterCalls.size() == nCallsBefore + 1);
     CHECK(rig.vecIterCalls.last().size() == 1);   // 20261015 ZJH 自动恢复运行：沿用
@@ -1756,7 +1753,7 @@ TEST_CASE("Q13d-T3 runtime: iteration parameters follow the PLC start, survive a
     CHECK(rig.lstWarn.last().contains(QStringLiteral("REAL#9")));
     // 20261015 ZJH 作废之后自动恢复运行不再带
     rig.bIterOk = true;   // 20261015 ZJH 恢复能核过：确认后面清空不是因为核不过
-    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, &strErr));   // 20261015 ZJH 运行中重装、自动恢复
+    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, &strErr));   // 20261015 ZJH 运行中重装、自动恢复
     CHECK(rig.vecIterCalls.last().isEmpty());
     CHECK(rig.run(LineCommand::Stop).bOk);   // 20261015 ZJH 停线回就绪，准备测单次
     // 20261015 ZJH 单次运行：PLC 带的只对这一单（收尾清掉）
@@ -1916,9 +1913,9 @@ TEST_CASE("Q13d review runtime: a rebuild that leaves the line stopped drops the
     args.vecIter = oneIter();   // 20261015 ZJH 带一条 REAL#0 = 1.5
     REQUIRE(rig.runWith(LineCommand::StartContinuous, LineSource::Plc, args).bOk);   // 20261015 ZJH PLC 带参数启动连续运行
     QString strErr;   // 20261015 ZJH 重装失败原因
-    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::Stay, true, &strErr));   // 20261015 ZJH 「装完停着」的重装：结束这一段运行
+    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::Stay, &strErr));   // 20261015 ZJH 「装完停着」的重装：结束这一段运行
     REQUIRE(rig.rt.state() == LineState::Ready);   // 20261015 ZJH 确认停在就绪
-    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::Run, true, &strErr));   // 20261015 ZJH 「装完就起」的重装
+    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::Run, &strErr));   // 20261015 ZJH 「装完就起」的重装
     REQUIRE(rig.rt.state() == LineState::Running);   // 20261015 ZJH 确认起来了
     // 20261015 ZJH 这段测：这次起线设的是空组（配方值），不是上一段 PLC 带的
     REQUIRE_FALSE(rig.vecIterCalls.isEmpty());
@@ -1985,7 +1982,7 @@ TEST_CASE("Q13e-T1 runtime: remote control is merged per source; withdrawing one
     CHECK_FALSE(strWhy.contains(QStringLiteral("PLC")));
     // 20261018 ZJH 界面来的重装同样拦（记成欠装），原因写 IO
     QString strErr;
-    CHECK_FALSE(rig.rt.reassemble(LineCaller{LineSource::Ui, QStringLiteral("tester")}, ReassemblePolicy::Stay, true, &strErr));
+    CHECK_FALSE(rig.rt.reassemble(LineCaller{LineSource::Ui, QStringLiteral("tester")}, ReassemblePolicy::Stay, &strErr));
     CHECK(strErr.contains(QStringLiteral("产线由 IO 控制")));
     // 20261018 ZJH 同一份再报一次：没变、不发
     rig.rt.setRemoteControlled(LineSource::Io, true);
@@ -2125,7 +2122,7 @@ TEST_CASE("Q13f-T2 runtime: the master (Link) is a controlled source: text, UI r
     CHECK(res.strWhy.contains(QStringLiteral("主机")));
     CHECK(rig.rt.state() == LineState::Running);
     // 20261018 ZJH 推送重装不经写入权限：接管着照样装（现状，设计 R4 写明）
-    CHECK(rig.rt.reassemble(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::KeepState, true, nullptr));
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Link, QString()}, ReassemblePolicy::KeepState, nullptr));
     // 20261018 ZJH 交还后主机的停止照做
     rig.rt.release(ReleaseReason::Manual);
     CHECK(rig.run(LineCommand::Stop, LineSource::Link, QString()).bOk);
@@ -2169,7 +2166,7 @@ TEST_CASE("Q13f-T2 runtime: the leave-running hook runs before stop, abort, halt
     // 20261018 ZJH 重装（保持运行态）不调：主机马上又起，从机不必跟着停
     REQUIRE(rig.run(LineCommand::StartContinuous).bOk);
     const int nLeaveBefore = rig.line.nLeave;
-    CHECK(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, nullptr));
+    CHECK(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, nullptr));
     CHECK(rig.rt.state() == LineState::Running);
     CHECK(rig.line.nLeave == nLeaveBefore);
 }
@@ -2304,7 +2301,7 @@ TEST_CASE("Q15a-T1 runtime: measurement and part ids of a start or single-job co
     CHECK(rig.pInbox->vec[3].strMeasId == QStringLiteral("LOT-2"));
     CHECK(rig.pInbox->vec[3].strPartId.isEmpty());
     // 20261020 ZJH 运行中重装（保持原运行态）：停 → 装 → 自动再起，开的是新作业、不是那条启动命令起的——不带它的号
-    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, true, nullptr));
+    REQUIRE(rig.rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, ReassemblePolicy::KeepState, nullptr));
     REQUIRE(rig.rt.state() == LineState::Running);
     rig.feed(QStringLiteral("甲"), true);
     REQUIRE(rig.pInbox->vec.size() == 5);
@@ -2349,7 +2346,7 @@ TEST_CASE("A4 runtime start gate: a shut gate refuses continuous and single star
         CHECK(rig.line.nBefore == 0);   // 20261027 ZJH 启动前钩子都不跑（状态先拒）
         // 20261027 ZJH 重装「装完就起」：装好、停在就绪、报警告
         const LineCaller caller{LineSource::Reassemble, QString()};
-        CHECK(rig.rt.reassemble(caller, ReassemblePolicy::Run, true, nullptr));
+        CHECK(rig.rt.reassemble(caller, ReassemblePolicy::Run, nullptr));
         CHECK(rig.rt.state() == LineState::Ready);
         CHECK(rig.line.nStart == 0);
         CHECK(lstWarn.size() == 2);
@@ -2360,7 +2357,7 @@ TEST_CASE("A4 runtime start gate: a shut gate refuses continuous and single star
         CHECK(rig.line.nStart == 1);
         // 20261027 ZJH 在跑时闸再关：重装「保持」不起（停在就绪），不进出错
         bShut = true;
-        CHECK(rig.rt.reassemble(caller, ReassemblePolicy::KeepState, true, nullptr));
+        CHECK(rig.rt.reassemble(caller, ReassemblePolicy::KeepState, nullptr));
         CHECK(rig.rt.state() == LineState::Ready);
         CHECK(rig.line.nStart == 1);
         CHECK(rig.lstErrors.isEmpty());

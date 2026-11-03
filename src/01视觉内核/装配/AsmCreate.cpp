@@ -572,12 +572,10 @@ QVector<AsmChoice> asmMountChoices() {
 
 // 20261018 ZJH 触发来源的选项（见头文件）；Q13e-T5 加 bHasIoDevices：方案里有 IO 设备才放开「数字 I/O」
 QVector<AsmChoice> asmTriggerChoices(bool bHasChannels, bool bHasTextChannels, bool bHasIoDevices) {
-    // 20261011 ZJH 手动（阶段板按钮）总能用；PLC 通用映射要方案里有通道；BV 兼容是并行的另一条线；其余按路线表
+    // 20261102 ZJH 手动（阶段板按钮）总能用；PLC 通用映射要方案里有通道；其余按路线表
     return {
         choice(QStringLiteral("manual"), QCoreApplication::translate("AsmCreate", "手动（阶段板按钮）"), true, QString()),  // 20261031 ZJH 手动总能用
         choice(QStringLiteral("plc"), QCoreApplication::translate("AsmCreate", "PLC · 通用映射"), bHasChannels, noChannelText()),
-        choice(QStringLiteral("bv"), QCoreApplication::translate("AsmCreate", "PLC · BV 兼容"), false,
-               QCoreApplication::translate("AsmCreate", "BV 兼容是并行的另一条线（顶栏「对位」），装配工位不走它")),
         // 20261018 ZJH Q13e-T5 数字 I/O：PLC 的输出线接到方案里一台 IO 设备的输入线，握手线接回 PLC——要方案里有 IO 设备
         choice(QStringLiteral("io"), QCoreApplication::translate("AsmCreate", "数字 I/O"), bHasIoDevices,
                QCoreApplication::translate("AsmCreate", "方案里没有 IO 设备：先在方案的 io 段配一台（PLC 的输出线接它的输入线，它的输出线接回 PLC）")),

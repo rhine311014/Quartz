@@ -2,7 +2,7 @@
 #include "AssemblyDef.h"
 #include "AsmPlcCodec.h"      // 20261011 ZJH Q2a-T6 plcmap::kSpan：基址上界
 #include "AsmStageMotion.h"   // 20261012 ZJH Q9a asmStageKindName：点名平台构型
-#include "Solution.h"         // 20261010 ZJH 评审 I2：setAssemblyProduct 写回方案
+#include "Solution.h"         // 20261010 ZJH 评审 I2：setAssemblyProduct 写回方案（20261102 ZJH 第 2 刀去掉了；setAssemblyMachine 照用）
 #include "Station.h"          // vision::StationDef、kAssemblyKey
 #include <QCoreApplication>   // QCoreApplication::translate：报错文字过翻译
 #include <QJsonArray>         // 品种表、拍照位置表
@@ -1781,33 +1781,6 @@ bool setAssemblyMachine(vision::Solution* pSol, const QString& strStation, const
     storeAssemblyDef(pSt, def);                          // 20261012 ZJH 写回工位 extra
     pSol->markDirty();                                   // 20261012 ZJH 置脏（关程序时提示保存）
     return true;   // 20261012 ZJH 成功
-}
-
-// 20261031 ZJH 改装配工位的当前品种：核过越界再写回，并置方案脏
-bool setAssemblyProduct(vision::Solution* pSol, const QString& strStation, int nProduct, QString* pErr) {
-    vision::StationDef* pSt = pSol ? pSol->station(strStation) : nullptr;   // 20261010 ZJH 工位
-    if (!pSt) {         // 20261031 ZJH 工位不在方案里
-        // 20261031 ZJH 拒因：点名工位
-        if (pErr) *pErr = QCoreApplication::translate("AssemblyDef", "工位「%1」不在方案里").arg(strStation);
-        return false;   // 20261010 ZJH 不在：方案不动
-    }
-    if (!vision::isAssemblyStation(*pSt)) {  // 20261031 ZJH 不是装配工位
-        // 20261031 ZJH 拒因：点名工位
-        if (pErr) *pErr = QCoreApplication::translate("AssemblyDef", "工位「%1」不是装配工位").arg(strStation);
-        return false;   // 20261010 ZJH 普通工位：方案不动
-    }
-    AssemblyDef def;   // 20261010 ZJH 现行定义
-    if (!assemblyDefOf(*pSt, &def, pErr)) return false;   // 20261010 ZJH 读不出：方案不动
-    if (nProduct < 0 || nProduct >= def.lstProducts.size()) {  // 20261031 ZJH 品种号越界
-        // 20261031 ZJH 拒因：品种号按从 1 起报
-        if (pErr) *pErr = QCoreApplication::translate("AssemblyDef", "品种号 %1 越界（共 %2 个品种）").arg(nProduct + 1).arg(def.lstProducts.size());
-        return false;   // 20261010 ZJH 越界：方案不动
-    }
-    if (def.nProduct == nProduct) return true;   // 20261010 ZJH 本来就是：不置脏
-    def.nProduct = nProduct;                     // 20261010 ZJH 换上
-    storeAssemblyDef(pSt, def);                  // 20261010 ZJH 写回工位 extra
-    pSol->markDirty();                           // 20261010 ZJH 置脏（关程序时提示保存）
-    return true;   // 20261010 ZJH 成功
 }
 
 // 20261014 ZJH Q11b-T3 运动插件实际用的轴映射：方案给了就用它，没给按平台实轴根数取 0..n−1（组合根、独占核对、看板、点动借中枢共用这一个口径）

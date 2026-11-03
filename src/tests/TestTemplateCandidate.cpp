@@ -1,5 +1,6 @@
 // 20261011 ZJH Q2c-T5：模板候选的用例（设计 §6.1）。新名不覆盖、没改的沿用、清空置空、源 png 直接拷、
-// 原点换算、多模板写 origin、BV 按内容命名、灰度匹配模型文件带标签、丢弃删干净不碰别的。
+// 原点换算、多模板写 origin、灰度匹配模型文件带标签、丢弃删干净不碰别的。
+// 20261102 ZJH U2 删 BV：BV 按内容命名那一条用例随那一路删了。
 #include <doctest/doctest.h>
 #include "PluginHost.h"
 #include "TemplateCandidate.h"
@@ -10,7 +11,6 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
-#include <QRegularExpression>
 #include <QUuid>
 
 using namespace quartz;
@@ -173,28 +173,6 @@ TEST_CASE("Q2c-T5 候选：单模板原点是相对训练域重心的偏移；�
     REQUIRE(buildCandidate(candEntry(QStringLiteral("灰度"), QStringLiteral("NccMatch"), TrainKind::Template), keysOf(QStringLiteral("NccMatch")), online,
                            TemplateDraft(), CandidateImage{candImage(), QString(), QString()}, d.strDir, QStringLiteral("assets"), 2, kNow, &bn, &strErr));
     CHECK(bn.model.value(QStringLiteral("modelFile")).toString() == QStringLiteral("assets/工位1/灰度.v2-20261011T081500.ncm"));
-}
-
-TEST_CASE("Q2c-T5 候选：BV 按内容命名，同一张图同一个文件、已在就沿用不算新写") {
-    CandDir d;
-    TemplateEntry e = candEntry(QStringLiteral("Mark"), QStringLiteral("BvRoughLocate"), TrainKind::BvSlot);
-    e.strStation = QStringLiteral("装配1·左目标");
-    e.nProduct = 1;
-    e.nSlot = 0;
-    const QVariantMap online{{QStringLiteral("refImage"), QString()}, {QStringLiteral("modelRoi"), candRoi(1, 1, 40, 40)}};
-    QString strErr;
-    CandidateBuild b1;
-    REQUIRE_MESSAGE(buildCandidate(e, keysOf(QStringLiteral("BvRoughLocate")), online, TemplateDraft(), CandidateImage{candImage(), QString(), QString()},
-                                   d.strDir, QStringLiteral("assets"), 1, kNow, &b1, &strErr),
-                    strErr.toStdString());
-    CHECK(QRegularExpression(QStringLiteral("^assets/装配1·左目标/Mark\\.p1c0_[0-9a-f]{12}\\.ref\\.png$")).match(b1.strRefRel).hasMatch());
-    CHECK(b1.lstWritten.contains(b1.strRefRel));
-    CHECK(b1.strTag.isEmpty());
-    CandidateBuild b2;
-    REQUIRE(buildCandidate(e, keysOf(QStringLiteral("BvRoughLocate")), online, TemplateDraft(), CandidateImage{candImage(), QString(), QString()}, d.strDir,
-                           QStringLiteral("assets"), 2, kNow.addSecs(60), &b2, &strErr));
-    CHECK(b2.strRefRel == b1.strRefRel);              // 20261011 ZJH 同内容同名
-    CHECK_FALSE(b2.lstWritten.contains(b2.strRefRel));   // 20261011 ZJH 已在：不算这次写的（丢弃时不能删——别的品种可能也在用）
 }
 
 TEST_CASE("Q2c-T5 候选：丢弃删掉这次写的文件与候选主干下派生的模型文件，不碰别的") {

@@ -18,10 +18,10 @@ qint64 nowMs() {
 
 }   // namespace
 
-AsmPlcMotion::AsmPlcMotion(align::IBvWordIo* pIo, int nBase, int nPollMs) : AsmPlcMotion(pIo, nBase, nPollMs, 3, align::StageKind::Xyd) {}   // 20261014 ZJH 三轴 XYθ
+AsmPlcMotion::AsmPlcMotion(vision::IWordIo* pIo, int nBase, int nPollMs) : AsmPlcMotion(pIo, nBase, nPollMs, 3, align::StageKind::Xyd) {}   // 20261014 ZJH 三轴 XYθ
 
 // 20261014 ZJH Q11a-T1 任意轴数：构型必填（评审 A-M2）
-AsmPlcMotion::AsmPlcMotion(align::IBvWordIo* pIo, int nBase, int nPollMs, int nAxes, align::StageKind eKind)
+AsmPlcMotion::AsmPlcMotion(vision::IWordIo* pIo, int nBase, int nPollMs, int nAxes, align::StageKind eKind)
     : m_pIo(pIo), m_nBase(nBase), m_nPollMs(nPollMs < 1 ? 1 : nPollMs), m_nAxes(nAxes == 4 ? 4 : 3), m_eKind(eKind) {}   // 20261011 ZJH Q4-T3 只认 3 / 4 根；20261014 ZJH Q11a-T1 记住构型
 
 // 20261014 ZJH 评审 A-M6 单笔最多读写的字数（组合根核通道上限）
@@ -36,7 +36,7 @@ AsmDriveInfo AsmPlcMotion::driveInfo() const {
 
 // 20261031 ZJH 写一个字到基址加偏移处，失败时点名地址
 bool AsmPlcMotion::writeOne(int nOff, quint16 nValue, QString* pErr) {
-    align::BvIoError eErr = align::BvIoError::None;   // 20261010 ZJH 失败分类
+    vision::WordIoError eErr = vision::WordIoError::None;   // 20261010 ZJH 失败分类
     QString strMsg;                                   // 20261010 ZJH 通道原文
     if (m_pIo->writeWords(m_nBase + nOff, QVector<quint16>{nValue}, &eErr, &strMsg)) return true;   // 20261010 ZJH 写成
     // 20261031 ZJH 原因：点名绝对地址与通道原文
@@ -53,7 +53,7 @@ bool AsmPlcMotion::waitInPos(quint16 nWant, qint64 nDeadlineMs, const std::atomi
             return false;  // 20261031 ZJH 被停：交回失败
         }
         QVector<quint16> vec;                             // 20261010 ZJH 读到的到位字
-        align::BvIoError eErr = align::BvIoError::None;   // 20261010 ZJH 失败分类
+        vision::WordIoError eErr = vision::WordIoError::None;   // 20261010 ZJH 失败分类
         QString strMsg;                                   // 20261010 ZJH 通道原文
         if (!m_pIo->readWords(m_nBase + plcmap::kInPos, 1, &vec, &eErr, &strMsg)) {  // 20261031 ZJH 读一个到位字
             if (pErr) *pErr = QCoreApplication::translate("AsmPlcMotion", "读到位信号失败：%1").arg(strMsg);  // 20261031 ZJH 原因：读失败，带通道原文
@@ -142,7 +142,7 @@ bool AsmPlcMotion::moveAxes(const align::AxisVec& target, int nTimeoutMs, const 
         vecTarget4 = QVector<quint16>(2, 0);     // 20261031 ZJH 两个字的缓冲
         putI32(&vecTarget4, 0, n4);              // 20261031 ZJH 第 4 根按低字在前写进去
     }
-    align::BvIoError eErr = align::BvIoError::None;  // 20261031 ZJH 通道失败分类
+    vision::WordIoError eErr = vision::WordIoError::None;  // 20261031 ZJH 通道失败分类
     QString strMsg;  // 20261031 ZJH 通道原文
     // 20261031 ZJH 写前三根的目标（六个字一次写）
     if (!m_pIo->writeWords(m_nBase + plcmap::kMoveTarget, vecTarget, &eErr, &strMsg)) {
@@ -238,7 +238,7 @@ bool AsmPlcMotion::readAxes(align::AxisVec* pOut, QString* pErr) {
         return false;  // 20261031 ZJH 读不了
     }
     QVector<quint16> vec;                             // 20261010 ZJH 当前轴位六个字（四轴时一直读到 B+49）
-    align::BvIoError eErr = align::BvIoError::None;   // 20261031 ZJH 通道失败分类
+    vision::WordIoError eErr = vision::WordIoError::None;   // 20261031 ZJH 通道失败分类
     QString strMsg;  // 20261031 ZJH 通道原文
     // 20261012 ZJH Q4 评审 A-11：四轴时 B+4..49 一次读完——分两次读，平台在动或 PLC 刷新跨在两次之间时四根读数不是同一帧
     const int nWords = m_nAxes == 4 ? plcmap::kAxisCur4 + 2 - plcmap::kAxisCur : 6;
