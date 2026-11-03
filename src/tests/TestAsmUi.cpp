@@ -2202,7 +2202,24 @@ int scenarioSideParams() {
     const int nCamsY = pCams ? pCams->mapTo(pPanel, QPoint(0, 0)).y() : -1;            // 20261104 ZJH 相机区在面板里的上沿
     const int nHintY = pHintLabel && pHintLabel->isVisible() ? pHintLabel->geometry().top() : -1;   // 20261104 ZJH 说明的上沿（没有说明 = -1）
     std::printf("info source order hint=%d cams=%d rows=%d keys=%s\n", nHintY, nCamsY, pRows ? pRows->geometry().top() : -1, qPrintable(pPanel->rowKeys().join(QLatin1Char(','))));
-    expect(nCamsY > nHintY && (!pRows || pRows->geometry().top() > nCamsY), "the cameras sit under the hint and above the parameter groups");
+    // 20261104 ZJH P2 评审第 7 条：原来没说明时 nHintY = -1、这一条恒真——图像源有说明就要求说明露着（就是目录那一句）、相机区在它下面；
+    // 没有说明就要求说明行藏着、相机区在露着的各块最上面。两种都要参数行在相机区下面
+    const QString strSrcHint = ToolCatalog::info(QStringLiteral("ImageSource")).strHint;   // 20261104 ZJH 目录里图像源的说明
+    QWidget* pSrcPage = pCams;   // 20261104 ZJH 相机区所在的那一块（面板竖排里的直接子部件）
+    while (pSrcPage && pSrcPage->parentWidget() != pPanel) pSrcPage = pSrcPage->parentWidget();
+    int nTopOther = 1 << 30;     // 20261104 ZJH 别的露着的块里最靠上的上沿
+    for (QObject* pObj : pPanel->children()) {
+        auto* w = qobject_cast<QWidget*>(pObj);   // 20261104 ZJH 面板的直接子部件
+        if (w && w != pSrcPage && !w->isHidden() && !w->isWindow()) nTopOther = std::min(nTopOther, w->geometry().top());
+    }
+    const bool bRowsBelow = !pRows || pRows->geometry().top() > nCamsY;   // 20261104 ZJH 参数行在相机区下面
+    if (!strSrcHint.isEmpty()) {   // 20261104 ZJH 图像源有说明：说明露着、相机区在它下面
+        expect(nHintY >= 0 && pPanel->hintText() == strSrcHint && nCamsY > nHintY && bRowsBelow, "the cameras sit under the hint and above the parameter groups",
+               QStringLiteral("hint=%1 cams=%2").arg(nHintY).arg(nCamsY));
+    } else {                       // 20261104 ZJH 没有说明：说明行藏着、相机区在最上
+        expect(nHintY < 0 && pPanel->hintText().isEmpty() && pSrcPage && pSrcPage->geometry().top() <= nTopOther && bRowsBelow,
+               "no hint: the hint row is hidden and the cameras are on top", QStringLiteral("cams=%1 other=%2").arg(nCamsY).arg(nTopOther));
+    }
     pEd->focusNode(kPlain, strCal);
     pump(200);
     expect(pCams && !pCams->isVisible(), "back on the caliper: the cameras hide");
@@ -2221,9 +2238,34 @@ int scenarioSideParams() {
     if (!strGroup.isEmpty()) pView->clickNode(strGroup);   // 20261104 ZJH 点群组
     pump(200);
     expect(!strGroup.isEmpty() && pPanel->model().bGroup && pPanel->groupTitles().isEmpty() && pPanel->noteText().contains(QStringLiteral("群组没有"))
-               && pCol->paramHeader()->title() == QStringLiteral("参数 · ") + strGroup && !pPanel->calibHintShown(),
+               && pCol->paramHeader()->title() == QStringLiteral("参数 · ") + strGroup,
            "a group: 群组没有参数, no groups", strGroup + QStringLiteral(" | ") + pPanel->noteText());
+    // 20261104 ZJH P2 评审第 1 条：群组同一个判据（wsCalibHintDue）——群组露着的结果里没有像素单位的：不露
+    expect(pTw->model().bGroup && !wsHasPixelResult(pTw->model()) && !pTw->calibHintDue() && !pPanel->calibHintShown(),
+           "a group without pixel results: no uncalibrated hint");
     pEd->undoRedo(true);   // 20261104 ZJH 撤销组合
+    pump(200);
+    // 20261104 ZJH ⑦b P2 评审第 1 条：群组露着像素结果（卡尺的量测值开放成配方结果，群组照露）、工位没标定——右栏露「未标定」、「去标定」点得着（原来群组一律排除）
+    pEd->focusNode(kPlain, strCal);
+    pump(200);
+    expect(pTw->exposeTab(QStringLiteral("value"), false), "expose the caliper's measured value as a recipe result", pTw->exposeRefusal(QStringLiteral("value"), false));
+    pump(200);
+    expect(pEd->groupNodes({strCal, strBlob}, &strWhy), "group the caliper and the blob again", strWhy);
+    pump(200);
+    strGroup.clear();   // 20261104 ZJH 新群组的名字
+    for (const QString& n : pView->shownNodes()) {
+        if (pView->isGroup(n)) strGroup = n;   // 20261104 ZJH 画着的不是工具的那一个
+    }
+    if (!strGroup.isEmpty()) pView->clickNode(strGroup);   // 20261104 ZJH 点群组
+    pump(200);
+    expect(!strGroup.isEmpty() && pPanel->model().bGroup && wsHasPixelResult(pTw->model()) && pTw->calibHintDue() && pPanel->calibHintShown()
+               && pPanel->calibHintText().contains(QStringLiteral("未标定")),
+           "a group showing a pixel result on an uncalibrated station: the side column shows the hint", pPanel->calibHintText());
+    QSignalSpy spyCalibGroup(pPanel, &SideParamPanel::calibRequested);   // 20261104 ZJH 群组上的「去标定」
+    expect(pPanel->clickCalib() && spyCalibGroup.count() == 1, "去标定 works on a group too", QString::number(spyCalibGroup.count()));
+    pEd->undoRedo(true);   // 20261104 ZJH 撤销组合
+    pump(200);
+    pEd->undoRedo(true);   // 20261104 ZJH 撤销开放
     pump(200);
     // 20261104 ZJH ⑧ 窗口最小尺寸：选卡尺、选图像源都不超过 1600×900
     for (const QString& strNode : {strCal, strSrc}) {
@@ -2476,8 +2518,10 @@ int scenarioFieldCards() {
     QWidget* pTrigIn = pTw->findChild<QWidget*>(QStringLiteral("wsTrigIn"));    // 20261104 ZJH 输入触发页签
     expect(pDrop && pSuccRow && pTrigIn, "wiring parts exist");
     if (!pDrop || !pSuccRow || !pTrigIn) return g_nFails;
-    expect(pView->flowMode() == ToolFlowMode::List && !pTw->canvasMode() && !pTw->wiringShown() && !pDrop->isVisible() && !pSuccRow->isVisible() && !pTrigIn->isVisible(),
-           "list view: no succ cards, drop zone or trigger tabs");
+    // 20261104 ZJH P2 评审第 2 条：设计只让列表模式藏输出端口条、下游卡片、放置区——输入 / 输出触发页签照露（触发连接在列表模式下也能改）
+    expect(pView->flowMode() == ToolFlowMode::List && !pTw->canvasMode() && !pTw->wiringShown() && !pDrop->isVisible() && !pSuccRow->isVisible()
+               && pTrigIn->isVisible() && pTw->triggerTabsShown(),
+           "list view: no succ cards, port strip or drop zone; the trigger tabs stay");
     s1bExpectMinSize(pRig, "list view keeps the window minimum within 1600x900");
     pView->flowModeButton(ToolFlowMode::Canvas)->click();   // 20261104 ZJH 点「画布」（与人点同一颗）
     pump(200);
@@ -2487,6 +2531,48 @@ int scenarioFieldCards() {
     pView->flowModeButton(ToolFlowMode::List)->click();     // 20261104 ZJH 点回「列表」
     pump(200);
     expect(!pTw->wiringShown() && !pDrop->isVisible(), "back to the list: hidden again");
+    // 20261104 ZJH ⑧b P2 评审第 2 条：有输入图又有触发的工具（另插一个斑点并在图像源下面，再在列表模式下用「触发器」页签加一条：等卡尺跑完）——
+    // 列表模式下标题那一句只说输入图，触发连接要看得见（触发卡片 + 「触发器」页签）、改得了（页签菜单：加 / 断开）；读数据的前序卡片照设计藏（标题那一句已说接在谁后面）
+    const QString strBlob2 = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strSrc, &strWhy, true);   // 20261104 ZJH 并列分支：图像源下面
+    pump(300);
+    expect(!strBlob2.isEmpty(), "insert a second blob under the image source", strWhy);
+    pEd->focusNode(kPlain, strBlob2);
+    pump(200);
+    expect(pTw->triggerTabsShown() && pTw->triggerInMenuTexts().contains(QStringLiteral("加触发：等它跑完")), "list view: the trigger tab offers to add a trigger",
+           pTw->triggerInMenuTexts().join(QLatin1Char('|')));
+    expect(pTw->addTriggerFrom(strCal), "add a trigger from the caliper (the trigger tab's add menu)");
+    pump(300);
+    bool bTrigIn = false;   // 20261104 ZJH 模型里第二个斑点由卡尺触发
+    for (const WsCard& c : pTw->model().vecTrigIn) bTrigIn = bTrigIn || c.strNode == strCal;
+    QWidget* pTrigCard = nullptr;    // 20261104 ZJH 露着的「卡尺」触发卡片
+    bool bDataPredShown = false;     // 20261104 ZJH 有没有露着的数据前序卡片
+    for (QWidget* w : pTw->findChildren<QWidget*>()) {
+        if (!w->objectName().startsWith(QStringLiteral("pred:")) || w->isHidden() || !w->isVisible()) continue;   // 20261104 ZJH 只看露着的前序 / 输入触发卡片
+        if (w->property("wsTrigger").toBool() && w->objectName().startsWith(QStringLiteral("pred:") + strCal + QLatin1Char(':'))) pTrigCard = w;
+        if (!w->property("wsTrigger").toBool()) bDataPredShown = true;
+    }
+    expect(bTrigIn && pTw->inputLineText() == QStringLiteral("← 接在「") + strSrc + QStringLiteral("」后面"), "the blob reads the source image and runs after the caliper",
+           pTw->inputLineText());
+    expect(pTrigCard && !bDataPredShown && pTrigIn->isVisible(), "list view: the trigger card and the trigger tab show, data cards stay hidden");
+    const QStringList lstTrigMenu = pTw->triggerInMenuTexts();   // 20261104 ZJH 「触发器」页签的右键菜单
+    expect(lstTrigMenu.contains(QStringLiteral("断开触发「") + strCal + QStringLiteral("」")) && lstTrigMenu.contains(QStringLiteral("加触发：等它跑完")),
+           "list view: the trigger tab menu can disconnect and add", lstTrigMenu.join(QLatin1Char('|')));
+    pView->flowModeButton(ToolFlowMode::Canvas)->click();   // 20261104 ZJH 画布：数据前序卡片也露
+    pump(200);
+    bDataPredShown = false;
+    for (QWidget* w : pTw->findChildren<QWidget*>()) {
+        if (w->objectName().startsWith(QStringLiteral("pred:")) && w->isVisible() && !w->property("wsTrigger").toBool()) bDataPredShown = true;
+    }
+    expect(bDataPredShown, "canvas view: the data card shows too");
+    pView->flowModeButton(ToolFlowMode::List)->click();     // 20261104 ZJH 回「列表」
+    pump(200);
+    pEd->undoRedo(true);   // 20261104 ZJH 撤销加触发
+    pump(300);
+    pEd->undoRedo(true);   // 20261104 ZJH 撤销插第二个斑点
+    pump(300);
+    expect(pEd->toolFlowView()->flow().node(strBlob2) == nullptr, "the second blob is undone", strBlob2);
+    pEd->focusNode(kPlain, strCal);                         // 20261104 ZJH 回卡尺（后面几步照旧按卡尺）
+    pump(200);
     // 20261104 ZJH ⑨ 判定 / 输出步骤页开着：右栏上块写一句、参数面板藏、标题只写「参数」；点回工具恢复
     SideParamPanel* pPanel = pEd->sideParamPanel();   // 20261104 ZJH 右栏参数面板
     expect(pSteps->clickStep(InspectStep::Judge), "click judge");
@@ -2508,6 +2594,28 @@ int scenarioFieldCards() {
     expect(pTw->readoutFields().contains(QStringLiteral("image")) && pTw->clickReadoutImage(QStringLiteral("image")) && spyImg.count() == 1
                && spyImg.at(0).at(0).toString() == strSrc && spyImg.at(0).at(1).toString() == QStringLiteral("image"),
            "the image readout is a chip that asks the preview to show it", pTw->readoutFields().join(QLatin1Char(',')));
+    // 20261104 ZJH ⑩b P2 评审第 6 条：没有卡片的工具（判定：规则都在右栏、连接收在标题那一句）——卡片行露一行次要色提示，右键那里就是「加到卡片上」；
+    // 有卡片的工具不露
+    const QString strJudge = pEd->insertTool(QStringLiteral("Judge"), QStringLiteral("判定"), strBlob, &strWhy);   // 20261104 ZJH 判定
+    pump(300);
+    expect(!strJudge.isEmpty(), "insert a judge", strWhy);
+    pEd->focusNode(kPlain, strJudge);
+    pump(200);
+    QLabel* pCardsHint = nullptr;   // 20261104 ZJH 露着的那一行提示
+    for (QLabel* l : pTw->findChildren<QLabel*>(QStringLiteral("wsCardsHint"))) {
+        if (!l->isHidden()) pCardsHint = l;
+    }
+    QWidget* pCardsRow = pTw->findChild<QWidget*>(QStringLiteral("wsCards"));   // 20261104 ZJH 卡片行
+    expect(pTw->cardKeys().isEmpty() && pTw->cardsHintText().contains(QStringLiteral("右栏")) && pTw->cardsHintText().contains(QStringLiteral("右键")),
+           "a tool without cards says its parameters are in the side column and how to add one", pTw->cardsHintText());
+    expect(pCardsHint && pCardsHint->isVisible() && pCardsRow && pCardsRow->isAncestorOf(pCardsHint) && pCardsHint->contextMenuPolicy() == Qt::NoContextMenu
+               && pTw->blankCardsMenuTexts().contains(QStringLiteral("加到卡片上")) && !pTw->addCardMenuTexts().isEmpty(),
+           "right-clicking the hint is right-clicking the card row: 加到卡片上 with the judge's rules", pTw->blankCardsMenuTexts().join(QLatin1Char('|')));
+    pEd->focusNode(kPlain, strCal);
+    pump(200);
+    expect(pTw->cardsHintText().isEmpty() && !pTw->cardKeys().isEmpty(), "a tool with cards has no hint", pTw->cardsHintText());
+    pEd->undoRedo(true);   // 20261104 ZJH 撤销插判定
+    pump(300);
     // 20261104 ZJH ⑪ 装配工位：节点工作区照旧（「+」露、不按检测排法、没有卡片行与读数）；回检测工位又按检测排法
     pRig->selectStation(kAsm);
     pump(300);

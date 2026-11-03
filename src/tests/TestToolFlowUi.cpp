@@ -52,6 +52,8 @@
 #include "SampleLibrary.h"       // 20261027 ZJH A3-a3b：样本库（核盘上的图）
 #include "BatchRunner.h"         // 20261027 ZJH A3-a3b：挑图用的专用批跑器
 #include "SourceCameraPanel.h"   // 20261026 ZJH P2-c3：「图像源」页的相机区
+#include "SideParamPanel.h"      // 20261104 ZJH P2 评审第 3、4 条：整页右栏的参数面板（场景 sidepick）
+#include <QTreeWidgetItemIterator>   // 20261104 ZJH 场景 sidepick：在引用选择器的候选树里找那一项
 #include "CaliperWaveChart.h"    // 20261103 ZJH 卡尺波形图（场景 pinprofile / wavelock）
 #include "StationEdit.h"         // 20261103 ZJH 单工位多相机：组合根那一跳（场景 multicam 的钩子直接用它）
 #include "AppMode.h"             // 20261026 ZJH P2-c3：生产态改相机不登记
@@ -6189,6 +6191,66 @@ int scenarioFieldWs(const QString& strRoot) {
     expect(!pWs->wiringShown(), "list view hides the wiring");
     pWs->setCanvasMode(true);
     expect(pWs->wiringShown(), "canvas view shows it again");
+    // 20261104 ZJH ⑤b P2 评审第 5 条（性能）：同一工具连续两次试跑只改值——读数原地改字、卡片部件一个不换、不整块重建；
+    // 卡片上改一个数只换那一张（别的卡片部件不换），也不整块重建
+    {
+        markWsResultNg(mNg, {});                         // 20261104 ZJH 先把④注入的标红撤掉（回到编辑器自己出的模型）
+        pWs->setModel(mNg, pRig->live(), &pRig->registry);
+        auto* pRunner = pEd->findChild<LocalFlowRunner*>();                   // 20261104 ZJH 本地试跑执行器
+        auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());      // 20261104 ZJH 顶栏（「试跑一帧」）
+        expect(pRunner != nullptr && pBar != nullptr, "runner and tool bar found");
+        if (!pRunner || !pBar) return 1;
+        AppSettings::setAutoRunOnChange(false);   // 20261104 ZJH 改参不自动重跑（真跑会换掉注入的试跑结果）
+        QSignalSpy spyRun(pRunner, &LocalFlowRunner::finished);   // 20261104 ZJH 等没帧那一轮回来
+        emit pBar->trialRunClicked();             // 20261104 ZJH 没帧时点一次：执行器当场回、编辑器记下世代号，后面注入的结果才认
+        for (int i = 0; i < 100 && spyRun.isEmpty(); ++i) pump(50);
+        expect(!spyRun.isEmpty(), "the frameless trial run comes back");
+        pump(50);
+        // 20261104 ZJH 注入一轮试跑：卡尺的量测值 dValue
+        auto fnTrial = [pRunner](int nSeq, double dValue) {
+            quartz::ui::LocalRunResult lr;   // 20261104 ZJH 一轮试跑
+            lr.bOk = true;
+            lr.view.strStation = QString::fromLatin1(kSt);
+            lr.view.nRunSeq = nSeq;
+            lr.view.bOk = true;
+            lr.view.bHasFrame = true;
+            lr.view.pFrame = touchFrame(touchFrameBytes());
+            lr.view.pDisplay = std::make_shared<qv::DisplayPack>();
+            lr.scalars.insert(QStringLiteral("卡尺.value"), QVariantList{dValue});
+            emit pRunner->finished(lr);
+            pump(100);
+        };
+        // 20261104 ZJH 露着的某张卡（同名的新旧两张都可能在：取没藏起来的）
+        auto fnCard = [pWs](const QString& strKey) -> QWidget* {
+            for (QWidget* w : pWs->findChildren<QWidget*>(QStringLiteral("param:") + strKey)) {
+                if (!w->isHidden()) return w;
+            }
+            return nullptr;
+        };
+        fnTrial(3, 2.5);   // 20261104 ZJH 第一轮
+        expect(pWs->readoutText(QStringLiteral("value")).startsWith(QStringLiteral("2.5 | ")), "the first trial value is on the readout", pWs->readoutText(QStringLiteral("value")));
+        QWidget* pModeCard = fnCard(QStringLiteral("mode"));   // 20261104 ZJH 「量测模式」那张卡
+        const int nRb = pWs->rebuildCount();                    // 20261104 ZJH 此刻的重建次数
+        fnTrial(4, 3.5);   // 20261104 ZJH 第二轮：只有值变了
+        expect(pWs->readoutText(QStringLiteral("value")).startsWith(QStringLiteral("3.5 | ")), "the second trial value is on the readout", pWs->readoutText(QStringLiteral("value")));
+        expect(pModeCard && fnCard(QStringLiteral("mode")) == pModeCard && pWs->rebuildCount() == nRb,
+               "a second trial that only changes values keeps every card widget and does not rebuild", QString::number(pWs->rebuildCount() - nRb));
+        // 20261104 ZJH 卡片上改一个数（第一张没开放的数值卡点 ›）：只换那一张
+        QString strNum;   // 20261104 ZJH 那张数值卡
+        for (const WsParamTab& t : pWs->model().vecParams) {
+            if (t.eKind == WsTabKind::Number && t.strExposed.isEmpty() && strNum.isEmpty()) strNum = t.strKey;
+        }
+        QWidget* pNumCard = fnCard(strNum);   // 20261104 ZJH 改之前那一张
+        const QString strNumBefore = pWs->paramTabText(strNum);   // 20261104 ZJH 改之前卡上的字
+        expect(!strNum.isEmpty() && pNumCard && pWs->stepNumber(strNum, 1), "step a number card", strNum);
+        pump(100);
+        expect(pWs->rebuildCount() == nRb && fnCard(QStringLiteral("mode")) == pModeCard && fnCard(strNum) && fnCard(strNum) != pNumCard
+                   && pWs->paramTabText(strNum) != strNumBefore,
+               "a card value change replaces just that card, no rebuild", strNum + QStringLiteral(": ") + strNumBefore + QStringLiteral(" -> ") + pWs->paramTabText(strNum));
+        pEd->undoRedo(true);   // 20261104 ZJH 撤回去
+        pump(100);
+        expect(pWs->paramTabText(strNum) == strNumBefore && pWs->rebuildCount() == nRb, "undo puts the value back in place too", pWs->paramTabText(strNum));
+    }
     // 20261104 ZJH ⑥ 装配模式压过检测排法：回旧样子、发一次信号；出了装配模式又按检测排法
     spyLayout.clear();
     pWs->setAssemblyMode(true);
@@ -6201,6 +6263,95 @@ int scenarioFieldWs(const QString& strRoot) {
     expect(!pWs->fieldLayout() && pWs->addButtonsShown() && pWs->cardKeys().isEmpty() && pWs->readoutFields().isEmpty() && pWs->paramTabKeys().contains(QStringLiteral("imageFrom")),
            "turning it off brings the classic workspace back");
     if (g_nFails == 0) std::printf("PASS fieldws\n");
+    return g_nFails;
+}
+
+// 20261104 ZJH P2 评审第 3、4 条 场景 sidepick：整页右栏的行——引用格式的文字行右键「选引用…」开工作区页签那同一个选择器，选了写进方案、一步撤销；
+// 写的是摘要的行（与原值不同，如 PLC 分配表）框只读、悬停说去哪改、改不了。眼下判定 / 专家档没有引用格式的文字参数，也没有摘要行：
+// 拿发送结果的「报文模板」（现场档、引用格式）造一份右栏模型摆进去，行为与将来那种行同一条路
+int scenarioSidePick(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261104 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261104 ZJH 真编辑器
+    QString strWhy;                                  // 20261104 ZJH 原因
+    const QString strSend = pEd->insertTool(QStringLiteral("SendResult"), QStringLiteral("发送结果"), QStringLiteral("判定"), &strWhy);   // 20261104 ZJH 接在判定后面
+    pump(100);
+    expect(!strSend.isEmpty(), "insert a send result", strWhy);
+    pEd->focusNode(QString::fromLatin1(kSt), strSend);
+    pump(50);
+    SideParamPanel* pPanel = pEd->sideParamPanel();   // 20261104 ZJH 被测
+    ToolWorkspace* pWs = pEd->toolWorkspace();        // 20261104 ZJH 工作区（取报文模板那一格的模型）
+    expect(pPanel && pWs && pPanel->model().bValid && pPanel->model().strNode == strSend, "the side panel shows the send result");
+    if (!pPanel || !pWs) return 1;
+    const WsParamTab* pTplWs = nullptr;   // 20261104 ZJH 工作区里报文模板那一格
+    for (const WsParamTab& t : pWs->model().vecParams) {
+        if (t.strKey == QStringLiteral("template")) pTplWs = &t;
+    }
+    expect(pTplWs && pTplWs->eKind == WsTabKind::Text && pTplWs->nRefFormat == static_cast<int>(qv::NodeRefFormat::Template), "the template is a reference-format text");
+    if (!pTplWs) return 1;
+    const WsParamTab tTpl = *pTplWs;                          // 20261104 ZJH 拷一份（工作区重给模型后指针失效）
+    const QString strTplBefore = pRig->liveParam(strSend, QStringLiteral("template"));   // 20261104 ZJH 方案里此刻的模板
+    // 20261104 ZJH 造右栏模型：专家组里放报文模板（引用格式）+ 一行摘要（显示「1 项 · D100–D101」、原值是 JSON）
+    WsParamTab tSum;                                          // 20261104 ZJH 摘要行
+    tSum.strKey = QStringLiteral("rowsSummary");
+    tSum.strLabel = QStringLiteral("输出分配表");
+    tSum.eKind = WsTabKind::Text;
+    tSum.varValue = QString::fromUtf8(R"([{"key":"卡尺.value","format":"s32"}])");
+    tSum.strValue = QString::fromUtf8("1 项 · D100–D101");
+    WsSideModel m = pPanel->model();                          // 20261104 ZJH 编辑器出的那一份（发送结果的专家档）
+    WsSideGroup g;                                            // 20261104 ZJH 造的一组
+    g.eTier = quartz::abi::ParamTier::Expert;
+    g.strTier = QStringLiteral("专家");
+    g.vecRows << tTpl << tSum;
+    m.vecGroups.prepend(g);
+    pPanel->setModel(m, &pRig->registry);
+    expect(pPanel->rowKeys().contains(QStringLiteral("template")) && pPanel->rowKeys().contains(QStringLiteral("rowsSummary")), "the made-up rows are shown",
+           pPanel->rowKeys().join(QLatin1Char(',')));
+    // 20261104 ZJH ① 第 4 条：摘要行框只读、写的是摘要、悬停说去哪改；editRow 改不了
+    QLineEdit* pSumEdit = pPanel->rowEditor(QStringLiteral("rowsSummary")) ? pPanel->rowEditor(QStringLiteral("rowsSummary"))->findChild<QLineEdit*>(QStringLiteral("sideText")) : nullptr;
+    expect(pSumEdit && pSumEdit->isReadOnly() && pSumEdit->text() == tSum.strValue && pSumEdit->toolTip().contains(QStringLiteral("摘要")),
+           "a summary row is read-only and says where to change it", pSumEdit ? pSumEdit->toolTip() : QString());
+    expect(!pPanel->editRow(QStringLiteral("rowsSummary"), QStringLiteral("[]")), "a summary row cannot be edited in place");
+    QLineEdit* pTplEdit = pPanel->rowEditor(QStringLiteral("template")) ? pPanel->rowEditor(QStringLiteral("template"))->findChild<QLineEdit*>(QStringLiteral("sideText")) : nullptr;
+    expect(pTplEdit && pTplEdit->isReadOnly() == tTpl.bMultiLine && !pTplEdit->toolTip().contains(QStringLiteral("摘要")),
+           "a row that is not a summary keeps its usual editor (read-only only when multi-line)", pTplEdit ? pTplEdit->toolTip() : QString());
+    // 20261104 ZJH ② 第 3 条：引用格式的行右键有「选引用…」，别的行没有
+    expect(pPanel->rowMenuTexts(QStringLiteral("template")).contains(QStringLiteral("选引用…")), "a reference row offers 选引用…",
+           pPanel->rowMenuTexts(QStringLiteral("template")).join(QLatin1Char('|')));
+    expect(!pPanel->rowMenuTexts(QStringLiteral("rowsSummary")).contains(QStringLiteral("选引用…")), "a plain row does not");
+    // 20261104 ZJH ③ 选引用：选择器一露面就选「卡尺.value」点确定（同人点）；写进方案（模板末尾追加）、一步撤销
+    auto pstrPicked = std::make_shared<QString>();   // 20261104 ZJH 选中的那一项（没弹 / 没找到 = 空）
+    auto* pTimer = new QTimer();                      // 20261104 ZJH 盯框的表（处理完自删）
+    auto pnLeft = std::make_shared<int>(200);         // 20261104 ZJH 最多看 200 次
+    QObject::connect(pTimer, &QTimer::timeout, [pTimer, pnLeft, pstrPicked] {
+        auto* pDlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());   // 20261104 ZJH 此刻的模态框
+        if (!pDlg && --*pnLeft > 0) return;           // 20261104 ZJH 还没来：下一拍再看
+        if (pDlg) {
+            if (auto* pTree = pDlg->findChild<QTreeWidget*>()) {   // 20261104 ZJH 候选树
+                for (QTreeWidgetItemIterator it(pTree); *it; ++it) {
+                    if ((*it)->data(0, Qt::UserRole).toString() != QStringLiteral("卡尺.value")) continue;   // 20261104 ZJH 不是它
+                    pTree->setCurrentItem(*it);       // 20261104 ZJH 选中
+                    *pstrPicked = QStringLiteral("卡尺.value");
+                }
+            }
+            if (pstrPicked->isEmpty()) pDlg->reject(); // 20261104 ZJH 没找到：取消
+            else pDlg->accept();                       // 20261104 ZJH 点确定
+        }
+        pTimer->stop();
+        pTimer->deleteLater();
+    });
+    pTimer->start(30);
+    const int nUndo0 = pEd->draftModel().undoStack()->index();   // 20261104 ZJH 撤销栈此刻的步数
+    expect(pPanel->pickRef(QStringLiteral("template")), "pick a reference from the side row");
+    pump(100);
+    const QString strTplAfter = pRig->liveParam(strSend, QStringLiteral("template"));   // 20261104 ZJH 方案里此刻的模板
+    expect(*pstrPicked == QStringLiteral("卡尺.value") && strTplAfter == strTplBefore + QStringLiteral("{卡尺.value}"),
+           "the picked reference is appended to the template in the solution", strTplAfter);
+    expect(pEd->draftModel().undoStack()->index() == nUndo0 + 1, "as one undo step", QString::number(pEd->draftModel().undoStack()->index() - nUndo0));
+    pEd->undoRedo(true);   // 20261104 ZJH 撤一步
+    pump(100);
+    expect(pRig->liveParam(strSend, QStringLiteral("template")) == strTplBefore, "undo puts the template back", pRig->liveParam(strSend, QStringLiteral("template")));
+    if (g_nFails == 0) std::printf("PASS sidepick\n");
     return g_nFails;
 }
 
@@ -6269,6 +6420,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("pathfolder")) nRc = scenarioPathFolder(strRoot);       // 20261102 ZJH P4-4 图片文件夹来源选目录
     else if (strScenario == QStringLiteral("libdblclick")) nRc = scenarioLibDblClick(strRoot);     // 20261102 ZJH P4-8 工具库真双击插入
     else if (strScenario == QStringLiteral("listdblclick")) nRc = scenarioListDblClick(strRoot);   // 20261104 ZJH P1 评审第 9 条：清单双击（独立 = 只运行本节点，宿主接管 = 画布双击）
+    else if (strScenario == QStringLiteral("sidepick")) nRc = scenarioSidePick(strRoot);          // 20261104 ZJH P2 评审第 3、4 条 右栏「选引用…」与摘要行只读
     else if (strScenario == QStringLiteral("fieldws")) nRc = scenarioFieldWs(strRoot);            // 20261104 ZJH P2b 工作区的检测排法开关（缺省旧样子）
     else if (strScenario == QStringLiteral("pinsetup")) nRc = scenarioPinSetup(strRoot);           // 20261102 ZJH 钉图 P1 调机图钉住、试跑不换图、记进配方
     else if (strScenario == QStringLiteral("pinlive")) nRc = scenarioPinLive(strRoot);             // 20261102 ZJH 钉图 P2 改了当场重算、调手柄时结果上屏
@@ -6643,6 +6795,15 @@ TEST_CASE("P2b workspace field layout switch: the standalone editor keeps the cl
     INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261104 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS fieldws")));   // 20261104 ZJH 结论行
+}
+
+// 20261104 ZJH P2 评审第 3、4 条：整页右栏引用格式的文字行右键「选引用…」开工作区那同一个选择器、写进方案一步撤销；摘要行只读、悬停说去哪改
+TEST_CASE("P2 review side pick: a reference-format side row offers 选引用… with the workspace's picker and writes the pick as one undo step; a row showing a summary is read-only and says where to change it") {
+    QString strOut;   // 20261104 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("sidepick"), &strOut);   // 20261104 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261104 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS sidepick")));   // 20261104 ZJH 结论行
 }
 
 // 20261102 ZJH 钉图 P2（用户 11-02「卡尺没有像 visionpro 一样直接生效能看到抓到的边」「还是不对每次都要运行」）：改了就在调机图上当场重算

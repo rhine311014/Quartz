@@ -1282,3 +1282,87 @@ TEST_CASE("P2b readouts: the first four results with their units, — when there
     CHECK(mSrc.vecResults[0].bImage);
     CHECK_FALSE(mSrc.vecResults[0].bNg);
 }
+
+// ============================================================================
+// 20261104 ZJH P2 评审第 5 条（性能）：只有值变了（试跑出了新结果、卡片上改了一个数、没过标红）= 样子一样——检测排法原地改值、不整块重建；
+// 卡片集合（依赖链露 / 藏）、读数集合（加一项）、开放、连线、换工具 = 样子变了（整块重建）
+// ============================================================================
+TEST_CASE("P2 review 5 same shape: new trial values, a card value and the red mark keep the shape; dependencies, added readouts, exposes, connections and another tool change it") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("卡尺"));
+    f.nodes[1].params.set(QStringLiteral("method"), QStringLiteral("threshold"));   // 20261104 ZJH 阈值档：平滑 σ 露
+    auto fnA = [](const QString& strKey) { return strKey == QStringLiteral("卡尺.value") ? QStringLiteral("2.5") : QString(); };   // 20261104 ZJH 第一轮试跑
+    auto fnB = [](const QString& strKey) { return strKey == QStringLiteral("卡尺.value") ? QStringLiteral("3.5") : QString(); };   // 20261104 ZJH 第二轮试跑
+    const WsModel mA = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, fnA, WsLayout::Field);
+    const WsModel mB = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, fnB, WsLayout::Field);
+    REQUIRE(mA.bValid);
+    CHECK_FALSE(mA == mB);         // 20261104 ZJH 值不同：模型不相等（原来就整块重建）
+    CHECK(wsSameShape(mA, mB));    // 20261104 ZJH 只有结果的值变了：样子一样
+    CHECK(wsSameShape(mA, mA));    // 20261104 ZJH 自己和自己
+    // 20261104 ZJH 没过标红：值
+    WsModel mNg = mB;
+    markWsResultNg(mNg, {QStringLiteral("卡尺.value")});
+    CHECK_FALSE(mNg == mB);
+    CHECK(wsSameShape(mNg, mB));
+    // 20261104 ZJH 一张数值卡改了值（平滑 σ）：样子一样
+    REQUIRE(tabOf(mA, QStringLiteral("sigma")) != nullptr);
+    Flow fSig = f;
+    fSig.nodes[1].params.set(QStringLiteral("sigma"), tabOf(mA, QStringLiteral("sigma"))->dValue + 1.0);
+    const WsModel mSig = buildWorkspace(fSig, reg(), QStringLiteral("卡尺"), {}, {}, fnA, WsLayout::Field);
+    CHECK_FALSE(mSig == mA);
+    CHECK(wsSameShape(mSig, mA));
+    // 20261104 ZJH 依赖链：找边方法换到自动档——σ 藏、信噪比门槛露：卡片集合变了
+    Flow fAuto = f;
+    fAuto.nodes[1].params.set(QStringLiteral("method"), QStringLiteral("auto"));
+    CHECK_FALSE(wsSameShape(buildWorkspace(fAuto, reg(), QStringLiteral("卡尺"), {}, {}, fnA, WsLayout::Field), mA));
+    // 20261104 ZJH 读数集合：结果「+」加了一项
+    REQUIRE_FALSE(mA.lstMoreResults.isEmpty());
+    CHECK_FALSE(wsSameShape(buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {mA.lstMoreResults.first()}, fnA, WsLayout::Field), mA));
+    // 20261104 ZJH 开放了一个结果：读数带开放名
+    Flow fExp = f;
+    ExposeItem it;
+    it.eKind = ExposeKind::Result;
+    it.strRef = QStringLiteral("value");
+    it.strName = QStringLiteral("卡尺量测值");
+    it.eType = ExposeType::Real;
+    writeNodeExposes(*fExp.node(QStringLiteral("卡尺")), {it});
+    CHECK_FALSE(wsSameShape(buildWorkspace(fExp, reg(), QStringLiteral("卡尺"), {}, {}, fnA, WsLayout::Field), mA));
+    // 20261104 ZJH 连线：输入图断开（连接器的值就是连线）
+    Flow fCut = f;
+    fCut.nodes[1].params.set(QStringLiteral("imageFrom"), QString());
+    CHECK_FALSE(wsSameShape(buildWorkspace(fCut, reg(), QStringLiteral("卡尺"), {}, {}, fnA, WsLayout::Field), mA));
+    // 20261104 ZJH 换了工具
+    CHECK_FALSE(wsSameShape(buildWorkspace(f, reg(), QStringLiteral("图像源"), {}, {}, fnA, WsLayout::Field), mA));
+}
+
+// 20261104 ZJH P2 评审第 4 条：右栏的文字行写的是摘要（PLC 写的输出分配表：显示「N 项 · D起–D止」、原值是 JSON）时框只读、不当原文写回；
+// 普通文字行、多行文字（有自己的编辑框）、数值不算摘要
+TEST_CASE("P2 review 4 summary rows: a text row showing a summary instead of its raw value (the PLC rows table) is marked; plain text, multi-line text and numbers are not") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("写"), QStringLiteral("PlcWrite"));
+    f.nodes[1].params.set(QStringLiteral("address"), 100);
+    f.nodes[1].params.set(QStringLiteral("rows"), QString::fromUtf8(R"([{"key":"卡尺.a","format":"s32"}])"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("写"));
+    const WsModel m = buildWorkspace(f, reg(), QStringLiteral("写"), {}, {}, lastValue, WsLayout::Field);
+    const WsParamTab* pRows = tabOf(m, QStringLiteral("rows"));   // 20261104 ZJH 分配表那一行
+    REQUIRE(pRows != nullptr);
+    CHECK(pRows->strValue != pRows->varValue.toString());   // 20261104 ZJH 前提：写的是摘要
+    CHECK(wsRowShowsSummary(*pRows));
+    // 20261104 ZJH 普通文字：显示的就是原值
+    Flow fp;
+    fp.nodes << mk(QStringLiteral("探"), QStringLiteral("SideProbe"));
+    const WsSideModel side = buildSideParams(fp, sideReg(), QStringLiteral("探"));
+    const WsParamTab* pNote = sideRow(side, QStringLiteral("eNote"));
+    REQUIRE(pNote != nullptr);
+    CHECK_FALSE(wsRowShowsSummary(*pNote));
+    // 20261104 ZJH 多行文字：有自己的编辑框（不算摘要）；数值：不算
+    WsParamTab tMulti = *pNote;
+    tMulti.varValue = QStringLiteral("a\nb");
+    tMulti.strValue = QStringLiteral("a b");
+    tMulti.bMultiLine = true;
+    CHECK_FALSE(wsRowShowsSummary(tMulti));
+    const WsParamTab* pLow = sideRow(side, QStringLiteral("jLow"));
+    REQUIRE(pLow != nullptr);
+    CHECK_FALSE(wsRowShowsSummary(*pLow));
+}

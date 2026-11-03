@@ -15,6 +15,15 @@ WrapLayout::~WrapLayout() {
 }
 
 void WrapLayout::addItem(QLayoutItem* pItem) { m_lstItems.append(pItem); }                    // 20261104 ZJH 接到末尾
+
+// 20261104 ZJH P2 评审第 5 条：插一个部件到第 nIndex 项（同 QBoxLayout::insertWidget：先认作本布局的子部件、再包成布局项插进去、作废缓存）
+void WrapLayout::insertWidget(int nIndex, QWidget* pWidget) {
+    if (!pWidget) return;                                                            // 20261104 ZJH 没给：不动
+    addChildWidget(pWidget);                                                         // 20261104 ZJH 换父到本布局的部件下（已经是的不动）
+    const qsizetype nAt = (nIndex < 0 || nIndex > m_lstItems.size()) ? m_lstItems.size() : nIndex;   // 20261104 ZJH 越界接到末尾
+    m_lstItems.insert(nAt, new QWidgetItem(pWidget));                                // 20261104 ZJH 包成布局项插进去
+    invalidate();                                                                    // 20261104 ZJH 缓存作废、重排
+}
 int WrapLayout::count() const { return static_cast<int>(m_lstItems.size()); }                  // 20261104 ZJH 项数
 QLayoutItem* WrapLayout::itemAt(int nIndex) const { return m_lstItems.value(nIndex); }         // 20261104 ZJH 越界交空
 

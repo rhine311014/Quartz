@@ -17,6 +17,7 @@ public:
     ~WrapLayout() override;                                       // 20261104 ZJH 布局项归本布局（部件本身归父部件）
 
     void addItem(QLayoutItem* pItem) override;                    // 20261104 ZJH addWidget 最终走这里
+    void insertWidget(int nIndex, QWidget* pWidget);              // 20261104 ZJH P2 评审第 5 条：插在第 nIndex 项（越界 = 接到末尾；卡片行单张换卡用）
     int count() const override;                                   // 20261104 ZJH 项数
     QLayoutItem* itemAt(int nIndex) const override;               // 20261104 ZJH 第 nIndex 项（越界交空）
     QLayoutItem* takeAt(int nIndex) override;                     // 20261104 ZJH 摘下第 nIndex 项（越界交空）

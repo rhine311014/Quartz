@@ -774,4 +774,33 @@ void markWsResultNg(WsModel& model, const QSet<QString>& setNgSources) {
     }
 }
 
+namespace {
+// 20261104 ZJH P2 评审第 5 条：把一份模型里的「值」抹掉，只剩样子（口径见头文件 wsSameShape）
+WsModel shapeOnly(WsModel m) {
+    for (WsParamTab& t : m.vecParams) {   // 20261104 ZJH 逐个参数页签 / 卡片
+        if (t.eKind == WsTabKind::Image || t.eKind == WsTabKind::Ref) continue;   // 20261104 ZJH 连接器的值就是连线：算样子，不抹
+        t.strValue.clear();      // 20261104 ZJH 显示的字
+        t.dValue = 0.0;          // 20261104 ZJH 数值
+        t.varValue = QVariant(); // 20261104 ZJH 下拉 / 开关 / 文字 / 路径 / 区域的值
+    }
+    for (WsResultTab& r : m.vecResults) {   // 20261104 ZJH 逐个结果
+        r.strValue.clear();   // 20261104 ZJH 上次的值
+        r.bNg = false;        // 20261104 ZJH 没过标红
+    }
+    for (WsMoreItem& it : m.vecMoreParams) it.strValue.clear();   // 20261104 ZJH 「+」候选右列此刻的值（菜单弹出时按此刻的模型摆）
+    return m;   // 20261104 ZJH 交回只剩样子的那一份
+}
+}  // namespace
+
+// 20261104 ZJH P2 评审第 5 条：样子一样不一样（口径见头文件）——两份都把值抹掉再逐字段比
+bool wsSameShape(const WsModel& a, const WsModel& b) {
+    return shapeOnly(a) == shapeOnly(b);   // 20261104 ZJH 抹掉值以后全部相同 = 只有值变了
+}
+
+// 20261104 ZJH P2 评审第 4 条：这一行写的是摘要（口径见头文件）
+bool wsRowShowsSummary(const WsParamTab& t) {
+    // 20261104 ZJH 文字行、不按多行弹框（多行有自己的编辑框，本来就只读）、显示的字与原值不同（buildWorkspace / buildSideParams 换成了摘要）
+    return t.eKind == WsTabKind::Text && !t.bMultiLine && t.strValue != t.varValue.toString();
+}
+
 }  // namespace quartz::ui

@@ -56,6 +56,10 @@ QString wsExposeRefusal(const vision::Flow& flow, const vision::ToolRegistry* pR
 // 工作区页签右键（addExposeActions）与整页右栏行的右键共用这一份（菜单前面已有项时先加分隔线）
 void addWsExposeActions(QMenu& menu, QObject* pCtx, const QString& strExposed, const QString& strWhy, bool bParam,
                         const std::function<void()>& fnExpose, const std::function<void()>& fnUnexpose);
+// 20261104 ZJH P2 评审第 3 条：引用格式文字参数（发送模板这类，t.nRefFormat >= 0）的「选引用…」——候选按「这个参数要什么」收（上游节点、上游字段），
+// 弹 pickNodeRef（同属性面板「选…」）。strNode = 写到哪个工具（群组里是成员）。点了确定且值变了 = 真、*pOut 是新值；取消 / 没改 / 不是引用格式 = 假。
+// 工作区页签右键与整页右栏行的右键共用这一份（结果都经 paramEdited 交编辑器：过引用闸、进撤销栈）
+bool wsPickRef(QWidget* pParent, const vision::Flow& flow, const vision::ToolRegistry& registry, const QString& strNode, const WsParamTab& t, QString* pOut);
 
 // 20261031 ZJH 工具面板：选中工具四周摆参数与结果页签和前后卡片，只发信号不写方案
 class ToolWorkspace : public QWidget {
@@ -190,7 +194,11 @@ public:
     bool fieldLayout() const { return m_bFieldLayout && !m_bAsmMode; }   // 此刻按检测排法摆（开着且不在装配模式）——编辑器出模型时按它选 WsLayout
     void setCanvasMode(bool bCanvas);                                // 宿主给：左栏工具流程此刻是不是「画布」（缺省真；旧样子不看它）
     bool canvasMode() const { return m_bCanvasMode; }                // 用例看
-    bool wiringShown() const;                                        // 用例看：连接部件此刻露没露（后续卡片行、放置区、输入 / 输出触发页签、输出端口条都按这一条）
+    bool wiringShown() const;                                        // 用例看：数据连接部件此刻露没露（后续卡片行、放置区、输出端口条都按这一条；20261104 ZJH P2 评审第 2 条：触发页签不归它）
+    bool triggerTabsShown() const;                                   // 20261104 ZJH P2 评审第 2 条 用例看：输入 / 输出触发页签露着没有（列表模式也露）
+    QStringList triggerInMenuTexts();                                // 20261104 ZJH 用例看：输入「触发器」页签右键菜单各项（子菜单写标题；分隔线不算；弹不出 = 空）
+    QString cardsHintText() const;                                   // 20261104 ZJH P2 评审第 6 条 用例看：卡片行空时那一行提示（不露 = 空）
+    QStringList blankCardsMenuTexts();                               // 20261104 ZJH 用例看：卡片行空白处（含那一行提示）右键菜单各项（弹不出 = 空）
     bool addButtonsShown() const;                                    // 用例看：参数 / 结果「+」有一颗露着没有（看自己的藏起标志，不看父窗口显没显示）
     QStringList cardKeys() const;                                    // 用例看：卡片行里的卡（tabId，顺序；旧样子 = 空）
     QString inputLineText() const;                                   // 用例看：标题条上那一句（不露 = 空）
@@ -252,6 +260,11 @@ private:
     void clearRow(QLayout* pRow);                                         // 删掉一行里的全部部件（20261104 ZJH P2b：横排与换行排布都收）
     // ---- 20261104 ZJH P2b ----
     void applyWiring();                                                   // 按排法与「列表 / 画布」摆连接部件的露藏（不重建页签）
+    void fitScrollHeights();                                              // 20261104 ZJH P2 评审第 2 条：横向滚动区的高度按此刻露着的内容重算（露藏变了要跟）
+    bool fillTriggerInMenu(QMenu& menu);                                  // 20261104 ZJH 输入「触发器」页签的菜单本体（原 showTriggerInMenu 的身子；没选工具 = 假）
+    bool fillBlankCardsMenu(QMenu& menu);                                 // 20261104 ZJH 卡片行空白处右键的菜单本体（「加到卡片上」；没选 / 群组 = 假）
+    void updateValuesInPlace(const WsModel& oldModel);                    // 20261104 ZJH P2 评审第 5 条：只有值变了——读数 / 结果页签原地改字、值变了的卡片单张换掉（不整块重建）
+    void replaceCard(const WsParamTab& t);                                // 20261104 ZJH P2 评审第 5 条：卡片行里换掉这一张（同位置；旧的藏起、排着删）
     QWidget* makeImageCard(const WsParamTab& t);                          // 检测排法的输入图卡：名字 + 一颗下拉（点了列能读的图；多张输入图开有序选择器）
     QWidget* makeReadout(const WsResultTab& r);                           // 图下一项读数（数值：大字 + 名 + 单位；图像：能点的小签）
     void refreshInputLine();                                              // 按模型摆标题条上那一句

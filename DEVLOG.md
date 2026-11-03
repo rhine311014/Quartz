@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 07:00 - P2 评审修复
+- **修改文件**: `src/09界面/工具流程/SideParamPanel.h/.cpp`、`ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`、`src/09界面/主题/WrapLayout.h/.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`src/tests/TestAsmUi.cpp`、`TestToolFlowUi.cpp`、`TestToolWorkspaceRows.cpp`、`resources/i18n/quartz_en.ts`、`HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: P2 闸门全量 4331 ×2 绿、变异 12 处全红后按评审（`.tmp_test/fix/review-p2.md`）七条全修：群组结果有像素单位时右栏照样露未标定提示与去标定；列表模式下输入 / 输出触发页签照露（前序行只露触发卡片，数据卡片、输出端口条、下游卡片、放置区仍只在画布）；右栏引用行右键「选引用…」（与工作区共用 wsPickRef、同一写入口）；摘要行只读并说去哪改；检测排法下只有值变时读数 / 页签原地改字、只换变了的那张卡，不整块重建，右栏不再每次拷一份流程；没有卡片的工具露一行提示、右键可加到卡片上；修一条恒真断言
+- **关联功能**: 调机界面重排 P2
+
 ### 05:10 - 常用参数全上卡、「+」退役（P2 第二刀）
 - **修改文件**: `src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`、`ToolWorkspace.h/.cpp`、`ToolFlowView.h/.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`ToolBox.cpp`、`src/09界面/主题/WrapLayout.h/.cpp`（新增，从 ToolBox 挪出共用）、`ThemedWidgets.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`SetupSideColumn.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestAsmUi.cpp`、`TestToolFlowUi.cpp`、`TestToolWorkspaceRows.cpp`、`TestSourceRules.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 新增

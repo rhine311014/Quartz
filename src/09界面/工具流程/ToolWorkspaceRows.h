@@ -284,4 +284,14 @@ QString wsReadoutText(const WsResultTab& r);
 // 宿主出完模型、交给工作区之前调（buildWorkspace 不看检查项）
 void markWsResultNg(WsModel& model, const QSet<QString>& setNgSources);
 
+// ============================================================================
+// 20261104 ZJH P2 评审第 5 条（性能）：两份工作区模型「样子」一样不一样——只有值变了算一样。值 = 可编辑参数（数值 / 下拉 / 开关 / 文字 / 路径 / 区域 / 按钮）的
+// strValue / dValue / varValue、结果的上次值与「没过」标记、「+」候选右列此刻的值；其余全算样子：工具、卡片 / 读数集合与顺序、依赖链露藏、开放名、单位、小标、
+// 卡片（前后 / 触发）、跟随谁；连接器（输入图 / 引用）的值就是连线，也算样子。检测排法拿它判「卡片 / 读数原地改值、不整块重建」
+// ============================================================================
+bool wsSameShape(const WsModel& a, const WsModel& b);
+// 20261104 ZJH P2 评审第 4 条：这一行显示的是摘要、不是原值（文字行、不按多行弹框、显示的字与原值不同——PLC 写的输出分配表）。
+// 整页右栏拿它把框设成只读（摘要不能当原文写回）、悬停说去哪改
+bool wsRowShowsSummary(const WsParamTab& t);
+
 }  // namespace quartz::ui

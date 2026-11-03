@@ -4,7 +4,7 @@
 // §4 P2「判定档、专家档进右栏，按分组一行一项，改了就生效」；效果原型 docs/prototypes/调机界面重排/quartz-field-layout.html 的 paramsHtml：prow / pgrp）。
 // 从上到下：
 //   ① 工具说明（目录里那句人话，一行、放不下省略，全文在悬停）；没选工具时换成「还没选工具」空状态，群组写一句「群组没有参数」
-//   ② 「未标定：结果是像素（px）」+「去标定」（判据在工作区 wsCalibHintDue，宿主转过来；快速信息页交出去时不再露这一条）
+//   ② 「未标定：结果是像素（px）」+「去标定」（判据在工作区 wsCalibHintDue，宿主转过来；快速信息页交出去时不再露这一条；20261104 ZJH P2 评审第 1 条：群组同判据，不另排除）
 //   ③ 图像源页（一行摘要 + ⓘ、相机区；只在选中图像源时露，P3 才重排）
 //   ④ 判定 / 专家 / 显示三组参数，一行一项：左参数名（定宽、省略、悬停全名 + 规格说明）、中编辑器（数值 / 下拉 / 开关 / 文字 / 路径）、右单位与小标
 // 本部件不写方案：改值只发信号（与工作区页签同名同参的 valueEdited / paramEdited），编辑器接到工作区页签那同一条写入口（撤销、钳位提示、权限、锁、热更新）。
@@ -12,6 +12,8 @@
 // ============================================================================
 #include "Flow.h"
 #include "ToolWorkspaceRows.h"   // WsSideModel
+
+#include <functional>   // 20261104 ZJH P2 评审第 5 条：有效流程按需取（不每次重给都拷一份）
 
 #include <QHash>
 #include <QPointer>
@@ -40,8 +42,10 @@ class SideParamPanel : public QWidget {
 public:
     explicit SideParamPanel(QWidget* pParent = nullptr);   // 20261104 ZJH 构造：说明、提示、图像源位、参数网格（缺省「还没选工具」）
 
-    // 20261104 ZJH 换内容（选中、参数、流程、撤销 / 重做都重给）；flowEff 与注册表给右键开放的判定用（不拥有注册表）
-    void setModel(const WsSideModel& model, const vision::Flow& flowEff, const vision::ToolRegistry* pRegistry);
+    // 20261104 ZJH 换内容（选中、参数、流程、撤销 / 重做都重给）；注册表给右键开放的判定与「选引用…」用（不拥有注册表）。
+    // 20261104 ZJH P2 评审第 5 条：不再随模型收一份有效流程（每次重给都拷一整份 Flow）——要用时（右键、选引用）按 setFlowSource 给的现取
+    void setModel(const WsSideModel& model, const vision::ToolRegistry* pRegistry);
+    void setFlowSource(std::function<vision::Flow()> fnFlow) { m_fnFlow = std::move(fnFlow); }   // 20261104 ZJH 宿主给：此刻的有效流程（草稿拓扑 + 方案参数）
     const WsSideModel& model() const { return m_model; }   // 20261104 ZJH 此刻的模型（宿主读标题、用例读）
     void setSourcePage(QWidget* pPage);    // 20261104 ZJH 图像源页放进来（换父，只此一次；选中图像源才露）
     void setCalibHint(bool bShown);        // 20261104 ZJH 「未标定」提示露不露（宿主接工作区的 calibHintDueChanged）
@@ -58,6 +62,9 @@ public:
     QStringList rowMenuTexts(const QString& strKey);    // 某一行右键菜单各项的字（分隔线不算；行不在 = 空）
     bool exposeRow(const QString& strKey);              // 右键「设为配方参数」（灰着 / 已开放 / 行不在 = 假）
     bool unexposeRow(const QString& strKey);            // 右键「取消开放」（没开放 / 行不在 = 假）
+    // 20261104 ZJH P2 评审第 3 条：右键「选引用…」——开工作区页签那同一个引用选择器（wsPickRef），选了经 paramEdited 交同一条写入口（过引用闸、进撤销栈）。
+    // 菜单项推到下一拍再调它；行不在 / 不是引用格式 = 假（开了选择器 = 真，取消也算）
+    bool pickRef(const QString& strKey);
     QString hintText() const;                           // 工具说明全文（没选工具 / 群组 / 没有说明 = 空）
     QString noteText() const;                           // 说明位置上的那一句（群组「群组没有参数」、没有可调参数的说明；没有 = 空）
     bool emptyShown() const;                            // 「还没选工具」露着没有
@@ -90,7 +97,7 @@ private:
     QWidget* makeTail(const WsParamTab& t, QWidget* pParent);     // 20261104 ZJH 尾巴：单位、小标「方案 / 配方」、开放记号
     void setEditorValue(QWidget* pEditor, const WsParamTab& t);   // 20261104 ZJH 把模型里的值写进编辑器（挡着信号）
     bool editorBusy(QWidget* pEditor) const;           // 20261104 ZJH 这个编辑器正在打字（有焦点、框里的字还没交）
-    void showRowMenu(const QString& strKey, const QPoint& ptGlobal);   // 20261104 ZJH 行的右键菜单（开放 / 取消开放）
+    void showRowMenu(const QString& strKey, const QPoint& ptGlobal);   // 20261104 ZJH 行的右键菜单（开放 / 取消开放；引用格式的文字行另有「选引用…」）
     bool fillRowMenu(QMenu& menu, const QString& strKey);              // 20261104 ZJH 摆右键菜单各项（弹出与用例看同一份；行不在 = 假）
     const Row* rowOf(const QString& strKey) const;     // 20261104 ZJH 按键找摆着的行（没有 = 空）
     void commitNumber(const QString& strKey, double dValue);           // 20261104 ZJH 数值框交值：发 valueEdited（工具名按建行时抓下的）
@@ -98,8 +105,10 @@ private:
     void resyncRow(const QString& strKey);             // 20261104 ZJH 交值之后按模型把这一行摆回（被钳成原值 / 被拒时模型没变、不会重给）
     void choosePath(const QString& strKey);            // 20261104 ZJH 路径行「…」：弹选文件 / 选目录框
 
+    vision::Flow flowNow() const { return m_fnFlow ? m_fnFlow() : vision::Flow(); }   // 20261104 ZJH 此刻的有效流程（宿主没给 = 空流程）
+
     WsSideModel m_model;                                // 20261104 ZJH 此刻摆着的模型
-    vision::Flow m_flow;                                // 20261104 ZJH 右键开放判定按它（草稿拓扑 + 方案参数）
+    std::function<vision::Flow()> m_fnFlow;             // 20261104 ZJH P2 评审第 5 条：右键开放判定、选引用按它现取（原来每次重给都拷一份 m_flow）
     const vision::ToolRegistry* m_pRegistry = nullptr;  // 20261104 ZJH 注册表（不拥有）
     QVBoxLayout* m_pMainL = nullptr;                    // 20261104 ZJH 整体竖排
     QLabel* m_pHint = nullptr;                          // 20261104 ZJH 工具说明（一行，省略，全文在悬停；本体是 .cpp 里会自己省略的标签）

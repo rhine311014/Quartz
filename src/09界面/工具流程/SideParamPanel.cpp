@@ -96,7 +96,8 @@ bool sameRowShape(const WsParamTab& a, const WsParamTab& b) {
     return a.strKey == b.strKey && a.eKind == b.eKind && a.strLabel == b.strLabel && a.lstEnumValues == b.lstEnumValues && a.lstEnumTexts == b.lstEnumTexts
         && a.lstEnumRaw == b.lstEnumRaw && a.bInt == b.bInt && a.nDecimals == b.nDecimals && a.dStep == b.dStep && a.bOddOnly == b.bOddOnly && a.bFolder == b.bFolder
         && a.strFileFilter == b.strFileFilter && a.bMultiLine == b.bMultiLine && a.strSuffix == b.strSuffix && a.strExposed == b.strExposed && a.eScope == b.eScope
-        && a.nRefFormat == b.nRefFormat;   // 20261104 ZJH 值（dValue / varValue / strValue）与悬停不算样子
+        && a.nRefFormat == b.nRefFormat   // 20261104 ZJH 值（dValue / varValue / strValue）与悬停不算样子
+        && wsRowShowsSummary(a) == wsRowShowsSummary(b);   // 20261104 ZJH P2 评审第 4 条：摘要 / 原值换了，框的只读跟着换（重建）
 }
 
 // 20261104 ZJH 整份模型的样子一样不一样（工具、组、每一行的样子）
@@ -171,9 +172,8 @@ SideParamPanel::SideParamPanel(QWidget* pParent) : QWidget(pParent) {
 }
 
 // 20261104 ZJH 换内容：没变不动；只有值变了原地改；样子变了整排重建
-void SideParamPanel::setModel(const WsSideModel& model, const vision::Flow& flowEff, const vision::ToolRegistry* pRegistry) {
-    m_flow = flowEff;          // 20261104 ZJH 开放判定按它（模型没变也换：别的工具改了不影响行，但判定要新的）
-    m_pRegistry = pRegistry;   // 20261104 ZJH 注册表
+void SideParamPanel::setModel(const WsSideModel& model, const vision::ToolRegistry* pRegistry) {
+    m_pRegistry = pRegistry;   // 20261104 ZJH 注册表（流程不再随模型收：右键 / 选引用时按 setFlowSource 现取）
     if (model == m_model) return;   // 20261104 ZJH 一模一样：不动（编辑器、焦点都留着）
     const bool bNodeChanged = model.bValid != m_model.bValid || model.strNode != m_model.strNode;   // 20261104 ZJH 换了工具（标题要跟）
     const bool bSameShape = sameShape(model, m_model);   // 20261104 ZJH 只有值变了
@@ -195,8 +195,9 @@ void SideParamPanel::setSourcePage(QWidget* pPage) {
 // 20261104 ZJH 「未标定」提示露 / 藏（判据在工作区；这里只摆）
 void SideParamPanel::setCalibHint(bool bShown) {
     m_bCalibShown = bShown;   // 20261104 ZJH 记下
-    // 20261104 ZJH 露：与快速信息页那一条同一句（同一个翻译）；不露：空字 = 藏
-    m_pCalib->setMessage(InlineBanner::Level::Warn, bShown && m_model.bValid && !m_model.bGroup
+    // 20261104 ZJH 露：与快速信息页那一条同一句（同一个翻译）；不露：空字 = 藏。
+    // 20261104 ZJH P2 评审第 1 条：群组不再另排除——判据只有 wsCalibHintDue 一个（群组露着的结果有像素单位、工位没标定就露，同原来快速信息页）
+    m_pCalib->setMessage(InlineBanner::Level::Warn, bShown && m_model.bValid
                                                         ? QCoreApplication::translate("quartz::ui::ToolWorkspace", "未标定：结果是像素（px）") : QString());
 }
 
@@ -216,7 +217,7 @@ void SideParamPanel::refreshHead() {
     m_pNote->setVisible(!strNote.isEmpty());                // 20261104 ZJH 没有就藏
     const bool bSource = bTool && m_model.strType == QLatin1String("ImageSource");   // 20261104 ZJH 选中的是图像源
     if (m_pSourcePage) m_pSourcePage->setVisible(bSource);  // 20261104 ZJH 图像源页只在选中图像源时露（P3 才重排）
-    setCalibHint(m_bCalibShown);                            // 20261104 ZJH 提示跟着（没选 / 群组不露）
+    setCalibHint(m_bCalibShown);                            // 20261104 ZJH 提示跟着（没选不露；群组同判据）
 }
 
 // 20261104 ZJH 整排重建：旧容器连子部件先挡信号（藏起时失焦交值的那一下丢掉）、藏、排着删；按模型摆新的；原来焦点在哪一行就还给那一行
@@ -376,6 +377,8 @@ QWidget* SideParamPanel::makeEditor(const WsParamTab& t, QWidget* pParent) {
                     commitParam(strKey, strNew);                        // 20261104 ZJH 交值
                 });
             });
+        } else if (wsRowShowsSummary(t)) {   // 20261104 ZJH P2 评审第 4 条：写的是摘要（PLC 分配表这类）——框只读，摘要不能当原文写回；悬停说去哪改（setEditorValue 里写）
+            pEdit->setReadOnly(true);        // 20261104 ZJH 不就地改
         } else {   // 20261104 ZJH 单行 / 路径：回车或失焦交（改过才交）
             connect(pEdit, &QLineEdit::editingFinished, this, [this, strKey, pEdit] {
                 if (!pEdit->isModified()) return;   // 20261104 ZJH 没改过（回车之后失焦还会再来一次）
@@ -461,7 +464,8 @@ void SideParamPanel::setEditorValue(QWidget* pEditor, const WsParamTab& t) {
         // 20261104 ZJH PLC 分配表这类写的是摘要（模型里换过）、多行压成一行看；其余写原值
         const QString strShown = (t.bMultiLine || t.strValue != t.varValue.toString()) ? t.strValue.simplified() : t.varValue.toString();
         pEdit->setText(strShown);            // 20261104 ZJH 写上（setText 顺带清掉「改过」标记）
-        pEdit->setToolTip(t.varValue.toString());   // 20261104 ZJH 全文在悬停
+        // 20261104 ZJH 全文在悬停；P2 评审第 4 条：摘要行不露原文（JSON），说这是摘要、去哪改
+        pEdit->setToolTip(wsRowShowsSummary(t) ? tr("这里只显示摘要、不能在这一格改：到中间工具面板的卡片上点开改") : t.varValue.toString());
         pEdit->setCursorPosition(0);         // 20261104 ZJH 从头看
     }
 }
@@ -521,13 +525,19 @@ void SideParamPanel::choosePath(const QString& strKey) {
     });
 }
 
-// 20261104 ZJH 摆右键菜单：开放 / 取消开放（与工作区页签同一份菜单本体与判定）
+// 20261104 ZJH 摆右键菜单：开放 / 取消开放（与工作区页签同一份菜单本体与判定）；20261104 ZJH P2 评审第 3 条：引用格式的文字行另有「选引用…」（同工作区页签右键）
 bool SideParamPanel::fillRowMenu(QMenu& menu, const QString& strKey) {
     const Row* p = rowOf(strKey);   // 20261104 ZJH 这一行
     if (!p || !m_model.bValid) return false;   // 20261104 ZJH 行不在
     const QString strNode = m_model.strNode;   // 20261104 ZJH 工具
+    if (p->tab.eKind == WsTabKind::Text && p->tab.nRefFormat >= 0) {   // 20261104 ZJH 引用格式的文字（发送模板这类）
+        // 20261104 ZJH 推到下一拍再开选择器（菜单的嵌套事件循环里这一行可能被重建）；同工作区页签那一项的字（同一个翻译）
+        menu.addAction(QCoreApplication::translate("quartz::ui::ToolWorkspace", "选引用…"), this, [this, strKey] {
+            QTimer::singleShot(0, this, [this, strKey] { pickRef(strKey); });   // 20261104 ZJH 下一拍开
+        });
+    }
     const QString strExposed = p->tab.strExposed;   // 20261104 ZJH 开放名
-    const QString strWhy = strExposed.isEmpty() ? wsExposeRefusal(m_flow, m_pRegistry, strNode, strKey, true) : QString();   // 20261104 ZJH 不能开放的原因
+    const QString strWhy = strExposed.isEmpty() ? wsExposeRefusal(flowNow(), m_pRegistry, strNode, strKey, true) : QString();   // 20261104 ZJH 不能开放的原因（流程此刻现取）
     addWsExposeActions(menu, this, strExposed, strWhy, true, [this, strNode, strKey] { emit exposeRequested(strNode, strKey, true); },
                        [this, strNode, strKey] { emit unexposeRequested(strNode, strKey, true); });   // 20261104 ZJH 点了发请求，编辑器起名、分位号、进撤销栈
     return true;   // 20261104 ZJH 有菜单
@@ -620,7 +630,7 @@ bool SideParamPanel::editRow(const QString& strKey, const QVariant& value) {
     if (auto* pEdit = pEd->findChild<QLineEdit*>(QStringLiteral("sideText"))) {   // 20261104 ZJH 文字 / 路径
         const Row* p = rowOf(strKey);                         // 20261104 ZJH 这一行
         if (pEdit->isReadOnly()) {                            // 20261104 ZJH 多行：同编辑框点了确定
-            if (!p) return false;                             // 20261104 ZJH 行不在
+            if (!p || !p->tab.bMultiLine) return false;       // 20261104 ZJH 行不在；P2 评审第 4 条：摘要行只读、没有编辑框——人改不了，这里也不改
             commitParam(strKey, value.toString());            // 20261104 ZJH 交值
             return true;                                      // 20261104 ZJH 交了
         }
@@ -647,11 +657,25 @@ QStringList SideParamPanel::rowMenuTexts(const QString& strKey) {
 bool SideParamPanel::exposeRow(const QString& strKey) {
     const Row* p = rowOf(strKey);   // 20261104 ZJH 这一行
     if (!p || !m_model.bValid || !p->tab.strExposed.isEmpty()) return false;   // 20261104 ZJH 行不在 / 已开放
-    if (!wsExposeRefusal(m_flow, m_pRegistry, m_model.strNode, strKey, true).isEmpty()) return false;   // 20261104 ZJH 灰着
+    if (!wsExposeRefusal(flowNow(), m_pRegistry, m_model.strNode, strKey, true).isEmpty()) return false;   // 20261104 ZJH 灰着（流程此刻现取）
     const QString strNode = m_model.strNode;   // 20261104 ZJH 发信号前拷出来（接收方写方案后会重给模型）
     const QString strRef = strKey;             // 20261104 ZJH 同上（调用方给的可能是行里的字段）
     emit exposeRequested(strNode, strRef, true);   // 20261104 ZJH 同菜单项
     return true;   // 20261104 ZJH 发了
+}
+
+// 20261104 ZJH P2 评审第 3 条：右键「选引用…」（口径见头文件）
+bool SideParamPanel::pickRef(const QString& strKey) {
+    const Row* p = rowOf(strKey);   // 20261104 ZJH 这一行
+    if (!p || !m_model.bValid || p->tab.nRefFormat < 0 || !m_pRegistry) return false;   // 20261104 ZJH 行不在 / 不是引用格式 / 没注册表：不弹
+    const WsParamTab t = p->tab;                  // 20261104 ZJH 拷一份（选择器的嵌套事件循环里这一行可能被重建）
+    const QString strNodeAt = m_model.strNode;    // 20261104 ZJH 打开这一刻摆着的工具（回来时换了工具就作废）
+    QString strNew;                               // 20261104 ZJH 选择器给回的新值
+    // 20261104 ZJH 与工作区页签同一个选择器（候选：上游节点、按这个参数要什么收的上游字段）；流程此刻现取
+    if (!wsPickRef(this, flowNow(), *m_pRegistry, strNodeAt, t, &strNew)) return true;   // 20261104 ZJH 取消 / 没改：不写（开过了）
+    if (m_model.strNode != strNodeAt || !rowOf(strKey)) return true;                      // 20261104 ZJH 期间换了工具 / 行没了：作废
+    commitParam(strKey, strNew);   // 20261104 ZJH 交值：paramEdited → 编辑器那同一条写入口（过引用闸、进撤销栈）
+    return true;                   // 20261104 ZJH 开过、写了
 }
 
 // 20261104 ZJH 右键「取消开放」

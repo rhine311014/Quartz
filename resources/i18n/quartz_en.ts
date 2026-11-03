@@ -28933,6 +28933,10 @@ Starting now will judge every part NG. Start anyway?</translation>
             <source>选文件</source>
             <translation>Choose File</translation>
         </message>
+        <message>
+            <source>这里只显示摘要、不能在这一格改：到中间工具面板的卡片上点开改</source>
+            <translation>This shows a summary only and cannot be edited here: open it from the card in the tool panel in the middle</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::SolutionLock</name>
@@ -32906,6 +32910,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>群组</source>
             <translation>Group</translation>
+        </message>
+        <message>
+            <source>这个工具没有可调的参数</source>
+            <translation>This tool has no adjustable parameters</translation>
+        </message>
+        <message>
+            <source>这个工具的参数都在右栏；右键这里可以把参数加到卡片上</source>
+            <translation>This tool's parameters are in the right column; right-click here to add a parameter as a card</translation>
         </message>
         <message>
             <source>输入图：没连</source>

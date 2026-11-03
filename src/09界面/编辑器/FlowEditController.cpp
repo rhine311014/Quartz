@@ -783,6 +783,9 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     m_pSideParams->setSourcePage(m_pSourceHost);    // 20261104 ZJH 图像源页换父进面板（普通部件，没有原生窗口）
     // 20261104 ZJH 面板会被宿主换父摆走：宿主先没的话面板跟着没——指针当场清掉，之后 refreshWorkspace 不再碰它
     connect(m_pSideParams, &QObject::destroyed, this, [this] { m_pSideParams = nullptr; });
+    // 20261104 ZJH P2 评审第 5 条：有效流程（同 refreshWorkspace 交工作区的那一份）只在右键开放判定、选引用时现取——不随每次重给拷一份
+    // 20261104 ZJH 面板被宿主换父摆走后可能比编辑器活得久：编辑器先没了就给空流程（守卫指针，不悬空）
+    m_pSideParams->setFlowSource([pSelf = QPointer<FlowEditController>(this)] { return pSelf ? pSelf->m_model.effectiveFlow() : vision::Flow(); });
     connect(m_pSideParams, &SideParamPanel::valueEdited, this, &FlowEditController::onWsValueEdited);   // 20261104 ZJH 数值行：同工作区数值页签
     connect(m_pSideParams, &SideParamPanel::paramEdited, this, &FlowEditController::onWsParamEdited);   // 20261104 ZJH 别的种类：同工作区页签
     // 20261104 ZJH 行上右键开放 / 取消开放：同工作区页签（编辑器起名、分位号、进撤销栈）
@@ -4454,10 +4457,11 @@ void FlowEditController::refreshWorkspace() {
         m_pWorkspace->setModel(model, flowEff, &m_registry);             // 20261031 ZJH 交给工作区摆
     };
     // 20261104 ZJH P2a：整页右栏参数面板的唯一出口（同上：老方案清小标）——与工作区同一时机、同一份有效流程，撤 / 重做、换工具、换工位、重载都经这里
-    const auto fnShowSide = [this, &flowEff](WsSideModel side) {
+    // 20261104 ZJH P2 评审第 5 条：面板不再随模型拷一份有效流程（右键 / 选引用时按构造里给的 setFlowSource 现取）
+    const auto fnShowSide = [this](WsSideModel side) {
         if (!m_pSideParams) return;                                       // 20261104 ZJH 还没建（构造早期）
         if (!vision::isRecipeLayered(m_solution)) clearWsSideScopes(side);   // 20261104 ZJH 老的单文件方案不分层
-        m_pSideParams->setModel(side, flowEff, &m_registry);              // 20261104 ZJH 交给面板摆（样子没变原地改值）
+        m_pSideParams->setModel(side, &m_registry);                       // 20261104 ZJH 交给面板摆（样子没变原地改值）
     };
     // 20261011 ZJH Q2d-T11：工具流程里选中的是群组 → 工作区按群组出（只露跨边界的连接器；MERLIC：群组不显示耗时）。
     // 先把视图的选中对齐画布（画布的选中信号先到这里、后到视图）：画布选中组外的工具时不能还按旧的群组出
