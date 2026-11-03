@@ -456,11 +456,20 @@ void upgradeCavityFingerprints(Solution* pSol, const ToolRegistry& registry) {
     for (StationDef& st : pSol->stations) upgradeLegacyCavityFingerprints(st.flow, &registry);
 }
 
+// 20261103 ZJH 第 3 刀删 BV 留下的三份老存法换算一起做（主文件与备份两条路同一份）：BV 粗定位换形状匹配、pcLinkBv 换 pcLink、对位配置段拿掉。
+// 各自置脏、审计、往 pNotes 里写一句；pNotes 为空 = 比对读：照换、置脏，不记审计
+void upgradeLegacyStorage(Solution* pSol, QStringList* pNotes) {
+    upgradeLegacyLocateNodes(pSol, pNotes);    // 20261102 ZJH 第 3 刀 P1（D1）：BV 粗定位节点换成形状匹配
+    upgradeLegacyPcLinkBv(pSol, pNotes);       // 20261102 ZJH 第 3 刀 P3（D2）：pcLinkBv 通道换成 pcLink
+    upgradeLegacyAlignSection(pSol, pNotes);   // 20261102 ZJH 第 3 刀：BV 对位配置段拿掉、点名它生成的位置工位
+}
+
 }   // namespace
 
 // 20261031 ZJH 装载方案文件（老的整份方案或配方都认），允许时主文件坏了退备份
 bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
-                      Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pRecovered, QStringList* pConnConflicts) {
+                      Solution* pOut, QString* pErr, QStringList* pWarn, QStringList* pRecovered, QStringList* pConnConflicts,
+                      QStringList* pUpgraded) {
     // 20261031 ZJH 没有输出位置：算调用方用错
     if (!pOut) { if (pErr) *pErr = QCoreApplication::translate("RecipeDoc", "loadSolutionFile: 输出指针为空"); return false; }
     QString strMainErr;   // 20261021 ZJH 主文件那一次的原因
@@ -471,9 +480,8 @@ bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const T
     if (eMain == LoadOutcome::Ok) {   // 20261021 ZJH 主文件好好的（或只有流程退了备份）
         if (pConnConflicts) *pConnConflicts << lstConn;   // 20261024 ZJH 交出连线说明
         upgradeCavityFingerprints(pOut, registry);   // 20261029 ZJH 全仓审核 A2-8：老算法的穴位指纹换成新算法的
-        upgradeLegacyLocateNodes(pOut, pWarn);       // 20261102 ZJH 第 3 刀 P1（D1）：BV 粗定位节点换成形状匹配（置脏、审计、告警）
-        upgradeLegacyPcLinkBv(pOut, pWarn);          // 20261102 ZJH 第 3 刀 P3（D2）：pcLinkBv 通道换成 pcLink（置脏、审计、告警一句）
-        upgradeLegacyAlignSection(pOut, pWarn);      // 20261102 ZJH 第 3 刀：BV 对位配置段拿掉（置脏、审计、告警一句点名位置工位）
+        // 20261103 ZJH 老存法换算：调用方要换算说明就只进它（挂报警台账），否则并进一般告警（无头写日志）；两张都没给 = 比对读、不记审计
+        upgradeLegacyStorage(pOut, pUpgraded ? pUpgraded : pWarn);
         return true;                  // 20261031 ZJH 装成
     }
     // 20261021 ZJH HC13-P1（设计 R1-3）：不允许退备份（调用方没给 pRecovered：编辑器打开、比对盘上内容这类人在场的读）、
@@ -496,9 +504,8 @@ bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const T
     *pOut = fromBak;      // 20261021 ZJH 交出备份读到的方案
     pOut->markDirty();    // 20261021 ZJH 置脏：下次存盘把主文件修好
     upgradeCavityFingerprints(pOut, registry);   // 20261029 ZJH 全仓审核 A2-8：老算法的穴位指纹换成新算法的（同主文件那条路）
-    upgradeLegacyLocateNodes(pOut, &lstBakWarn);  // 20261102 ZJH 第 3 刀 P1（D1）：同主文件那条路
-    upgradeLegacyPcLinkBv(pOut, &lstBakWarn);     // 20261102 ZJH 第 3 刀 P3（D2）：同主文件那条路
-    upgradeLegacyAlignSection(pOut, &lstBakWarn); // 20261102 ZJH 第 3 刀：同主文件那条路
+    // 20261103 ZJH 老存法换算同主文件那条路；退备份一定是真装载（给了 pRecovered），没要换算说明时并进备份告警、照记审计
+    upgradeLegacyStorage(pOut, pUpgraded ? pUpgraded : &lstBakWarn);
     if (pWarn) *pWarn << lstBakWarn;   // 20261021 ZJH 合成告警照常交出去
     if (pConnConflicts) *pConnConflicts << lstConn;   // 20261024 ZJH 连线说明也交出去
     *pRecovered << QCoreApplication::translate("RecipeDoc", "方案文件「%1」读不了（%2），已从备份载入").arg(QFileInfo(strPath).fileName(), strMainErr);   // 20261021 ZJH 调用方报警 / 审计用

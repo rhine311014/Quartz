@@ -523,9 +523,10 @@ int main(int argc, char* argv[]) {
         QStringList lstWarn;
         QStringList lstRecovered;   // 20261021 ZJH HC13-P1（设计 R1-4）：方案 / 流程读坏了、退了备份的说明（报警 + 审计）
         QStringList lstConnConflicts;   // 20261024 ZJH P2-a5：配方里的连线与方案不同、以方案为准的说明（报警 + 审计）
+        QStringList lstUpgraded;   // 20261103 ZJH 老存法换算说明（BV 粗定位 / pcLinkBv / 对位配置段；要人动手：报警台账）
         const QString strFlowDir = quartz::vision::flowDirOf(quartz::foundation::Paths::recipes());  // 20261031 ZJH 流程文件目录
-        // 20261031 ZJH 与换型同一个装载器读入方案，收集告警、退备份与连线冲突说明
-        const bool bBootLoaded = quartz::vision::loadSolutionFile(strSolutionPath, strFlowDir, registry, &solution, &strErr, &lstWarn, &lstRecovered, &lstConnConflicts);
+        // 20261031 ZJH 与换型同一个装载器读入方案，收集告警、退备份、连线冲突与换算说明
+        const bool bBootLoaded = quartz::vision::loadSolutionFile(strSolutionPath, strFlowDir, registry, &solution, &strErr, &lstWarn, &lstRecovered, &lstConnConflicts, &lstUpgraded);
         // 20261024 ZJH P2-a5（评审重要 1）：判定规则的左右字段归方案、上下限还在配方，对不上会误判——现场必须知道：审计 + 报警（不只进日志）
         if (bBootLoaded) {
             // 20261031 ZJH 每条连线冲突记一条审计
@@ -536,6 +537,13 @@ int main(int argc, char* argv[]) {
                 // 20261031 ZJH 排到事件循环起来后再报警
                 QTimer::singleShot(0, &alarmCenter, [&alarmCenter, lstConnConflicts] {
                     for (const QString& strNote : lstConnConflicts) alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "配方连线"), strNote);   // 20261024 ZJH 来源「配方连线」
+                });
+            }
+            // 20261103 ZJH 换算说明：日志照写；报警同上排到事件循环起来后（审计已由换算函数各记一条）
+            for (const QString& strNote : lstUpgraded) QZ_LOGW("配方", strNote);
+            if (!lstUpgraded.isEmpty()) {   // 20261103 ZJH 有换算才排
+                QTimer::singleShot(0, &alarmCenter, [&alarmCenter, lstUpgraded] {
+                    for (const QString& strNote : lstUpgraded) alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "方案换算"), strNote);   // 20261103 ZJH 来源「方案换算」
                 });
             }
         }
@@ -2591,15 +2599,22 @@ int main(int argc, char* argv[]) {
         QStringList lstWarn;        // 20261031 ZJH 装载告警（如配方里有已删节点）
         QStringList lstRecovered;   // 20261021 ZJH HC13-P1（设计 R1-4）：换型读的配方 / 流程坏了、退了备份的说明
         QStringList lstConnConflicts;   // 20261024 ZJH P2-a5：配方里的连线与方案不同、以方案为准的说明
+        QStringList lstUpgraded;   // 20261103 ZJH 老存法换算说明（BV 粗定位 / pcLinkBv / 对位配置段；要人动手：报警台账）
         const QString strFlowDir = quartz::vision::flowDirOf(quartz::foundation::Paths::recipes());  // 20261031 ZJH 流程文件所在目录
-        // 20261031 ZJH 按配方或老格式整份读入并合成方案，收集告警、退备份与连线冲突说明
-        const bool bOk = quartz::vision::loadSolutionFile(strPath, strFlowDir, registry, pOut, pErr, &lstWarn, &lstRecovered, &lstConnConflicts);
+        // 20261031 ZJH 按配方或老格式整份读入并合成方案，收集告警、退备份、连线冲突与换算说明
+        const bool bOk = quartz::vision::loadSolutionFile(strPath, strFlowDir, registry, pOut, pErr, &lstWarn, &lstRecovered, &lstConnConflicts, &lstUpgraded);
         // 20261024 ZJH P2-a5（评审重要 1）：同开机——报警 + 审计（装成了才报：没装成这些说法作废）
         if (bOk) {
             // 20261031 ZJH 逐条报警并记审计
             for (const QString& strNote : lstConnConflicts) {
                 alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "配方连线"), strNote);   // 20261024 ZJH 来源「配方连线」
                 quartz::foundation::Audit::record(QStringLiteral("配方连线以方案为准"), strPath, strNote);   // 20261024 ZJH 审计
+            }
+            // 20261103 ZJH 换算说明：原来只进日志，现场看不到「去模板页点训练」「固定点方式要重框」——报警台账（警告）+ 日志；
+            // 审计已由换算函数各记一条，这里不重复
+            for (const QString& strNote : lstUpgraded) {
+                alarmCenter.raise(quartz::ui::AlarmLevel::Warn, QCoreApplication::translate("quartz::app::main", "方案换算"), strNote);   // 20261103 ZJH 来源「方案换算」
+                QZ_LOGW("配方", strNote);   // 20261103 ZJH 日志照写一份（现场追查）
             }
         }
         // 20260922 ZJH 告警不拦装载（流程加了节点、配方里有已删节点，都不该让换型失败），

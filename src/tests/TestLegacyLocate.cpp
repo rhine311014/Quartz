@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QMutex>
 #include <QUuid>
+#include <QJsonArray>   // 20261103 ZJH 老方案的通道表
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
@@ -302,4 +303,96 @@ TEST_CASE("K3 legacy locate: a comparison read (no warning list) converts and ma
     CHECK(upgradeLegacyLocateNodes(&sol, &lstWarn) == 1);
     CHECK(cap.auditCount(strKey) == 1);   // 20261102 ZJH 真装载记一条
     CHECK(lstWarn.size() == 1);
+}
+
+// 20261103 ZJH 上机准备时发现：换算提醒只进日志，界面上看不到。装载器另交一张换算说明表（pUpgraded），开机 / 换型的调用方挂报警台账。
+// 钉住：给了它，换算提醒只进它、不进一般告警；只给一般告警（无头运行）照旧进告警；只给它也算真装载、记审计；
+// 两张都不给的比对读照换不记；主文件坏了退备份那条路同样进它
+TEST_CASE("K3 legacy load notes: conversion notes go to their own list when one is given, stay in the warning list otherwise, on the main and the backup path") {
+    LegacyAuditCapture cap;   // 20261103 ZJH 收审计行
+    const QString strKey = QStringLiteral("BV 粗定位换形状匹配");   // 20261103 ZJH 粗定位换算的审计事件名
+    QTemporaryDir dir;   // 20261103 ZJH 临时方案目录
+    REQUIRE(dir.isValid());
+    const QString strFlowDir = dir.path() + QStringLiteral("/flows");   // 20261103 ZJH 流程目录（老的整份方案用不上）
+    // 20261103 ZJH 老方案：一个 BV 粗定位节点 + 一条 pcLinkBv 通道（两类换算各出一句）
+    Solution sol = Solution::makeEmpty(QStringLiteral("老方案"));
+    StationDef st;
+    st.strName = QStringLiteral("装配1·目标1");
+    st.flow.nodes = {nodeOf(QStringLiteral("Mark"), QStringLiteral("BvRoughLocate"), regionBv())};
+    sol.stations = {st};
+    const QJsonObject proto{{QStringLiteral("type"), QStringLiteral("pcLinkBv")}};   // 20261103 ZJH BV 口径，其余全缺省（没有没带过去的设置）
+    sol.comm = QJsonObject{{QStringLiteral("channels"), QJsonArray{QJsonObject{{QStringLiteral("name"), QStringLiteral("kvOld")}, {QStringLiteral("protocol"), proto}}}}};
+    const QString strPath = dir.path() + QStringLiteral("/old.json");   // 20261103 ZJH 主文件
+    QString strErr;   // 20261103 ZJH 装载原因
+    REQUIRE_MESSAGE(sol.save(strPath, &strErr), strErr.toStdString());
+    const QString strMark = QStringLiteral("装配1·目标1/Mark");   // 20261103 ZJH 粗定位换算点的名
+    const QString strChannel = QStringLiteral("kvOld");            // 20261103 ZJH 通道换算点的名
+
+    // 20261103 ZJH ① 两张都给（开机 / 换型）：换算提醒只进换算说明，一般告警里没有
+    {
+        Solution out;
+        QStringList lstWarn;       // 20261103 ZJH 一般告警
+        QStringList lstUpgraded;   // 20261103 ZJH 换算说明
+        REQUIRE_MESSAGE(loadSolutionFile(strPath, strFlowDir, legacyRegistry(), &out, &strErr, &lstWarn, nullptr, nullptr, &lstUpgraded), strErr.toStdString());
+        const std::string strUpg = lstUpgraded.join(QLatin1Char('\n')).toStdString();   // 20261103 ZJH 先拷出来再给 INFO（INFO 是惰性的）
+        const std::string strWarn = lstWarn.join(QLatin1Char('\n')).toStdString();
+        INFO(strUpg);
+        INFO(strWarn);
+        CHECK(lstUpgraded.size() == 2);   // 20261103 ZJH 粗定位一句、通道一句
+        CHECK(lstUpgraded.join(QLatin1Char('\n')).contains(strMark));
+        CHECK(lstUpgraded.join(QLatin1Char('\n')).contains(strChannel));
+        CHECK_FALSE(lstWarn.join(QLatin1Char('\n')).contains(strMark));      // 20261103 ZJH 不重复进一般告警
+        CHECK_FALSE(lstWarn.join(QLatin1Char('\n')).contains(strChannel));
+        CHECK(out.isDirty());   // 20261103 ZJH 照样置脏
+        CHECK(cap.auditCount(strKey) == 1);   // 20261103 ZJH 真装载记一条
+    }
+    // 20261103 ZJH ② 只给一般告警（无头运行）：换算提醒照旧进一般告警
+    {
+        Solution out;
+        QStringList lstWarn;
+        REQUIRE_MESSAGE(loadSolutionFile(strPath, strFlowDir, legacyRegistry(), &out, &strErr, &lstWarn), strErr.toStdString());
+        const std::string strWarn = lstWarn.join(QLatin1Char('\n')).toStdString();
+        INFO(strWarn);
+        CHECK(lstWarn.join(QLatin1Char('\n')).contains(strMark));
+        CHECK(lstWarn.join(QLatin1Char('\n')).contains(strChannel));
+        CHECK(cap.auditCount(strKey) == 2);
+    }
+    // 20261103 ZJH ③ 只给换算说明：也是真装载，记审计
+    {
+        Solution out;
+        QStringList lstUpgraded;
+        REQUIRE_MESSAGE(loadSolutionFile(strPath, strFlowDir, legacyRegistry(), &out, &strErr, nullptr, nullptr, nullptr, &lstUpgraded), strErr.toStdString());
+        CHECK(lstUpgraded.size() == 2);
+        CHECK(cap.auditCount(strKey) == 3);
+    }
+    // 20261103 ZJH ④ 两张都不给（比对读）：照换、置脏，不记审计
+    {
+        Solution out;
+        REQUIRE_MESSAGE(loadSolutionFile(strPath, strFlowDir, legacyRegistry(), &out, &strErr), strErr.toStdString());
+        REQUIRE(out.station(QStringLiteral("装配1·目标1")) != nullptr);
+        CHECK(out.station(QStringLiteral("装配1·目标1"))->flow.node(QStringLiteral("Mark"))->strType == QStringLiteral("ShapeMatch"));
+        CHECK(out.isDirty());
+        CHECK(cap.auditCount(strKey) == 3);   // 20261103 ZJH 没多
+    }
+    // 20261103 ZJH ⑤ 主文件坏了退备份：备份里的老方案换算提醒同样只进换算说明
+    const QString strPath2 = dir.path() + QStringLiteral("/old2.json");
+    REQUIRE_MESSAGE(sol.save(strPath2, &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(sol.save(strPath2, &strErr), strErr.toStdString());   // 20261103 ZJH 第二次存：上一版留成 .bak
+    {
+        QFile f(strPath2);   // 20261103 ZJH 把主文件写坏
+        REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("{ not json");
+    }
+    Solution fromBak;
+    QStringList lstWarnBak;      // 20261103 ZJH 一般告警
+    QStringList lstRecovered;    // 20261103 ZJH 给了 = 允许退备份
+    QStringList lstUpgradedBak;  // 20261103 ZJH 换算说明
+    REQUIRE_MESSAGE(loadSolutionFile(strPath2, strFlowDir, legacyRegistry(), &fromBak, &strErr, &lstWarnBak, &lstRecovered, nullptr, &lstUpgradedBak), strErr.toStdString());
+    CHECK_FALSE(lstRecovered.isEmpty());   // 20261103 ZJH 确实走的备份
+    const std::string strUpgBak = lstUpgradedBak.join(QLatin1Char('\n')).toStdString();
+    INFO(strUpgBak);
+    CHECK(lstUpgradedBak.size() == 2);
+    CHECK(lstUpgradedBak.join(QLatin1Char('\n')).contains(strMark));
+    CHECK_FALSE(lstWarnBak.join(QLatin1Char('\n')).contains(strMark));
+    CHECK_FALSE(lstWarnBak.join(QLatin1Char('\n')).contains(strChannel));
 }

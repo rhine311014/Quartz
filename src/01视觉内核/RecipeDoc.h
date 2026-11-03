@@ -145,9 +145,11 @@ bool sameFlowTopology(const Solution& a, const Solution& b);
 // 流程文件读不了时读它自己的 .bak；退了就往 pRecovered 里记一句（界面语言，调用方报警 + 审计）并把结果置脏（下次存盘修好主文件）。
 // 格式太新不退（不是损坏）。pRecovered 为空 = 与原来逐字相同（编辑器打开、比对盘上内容这类人在场的读不自动退）
 // 20261024 ZJH P2-a5：pConnConflicts 同 composeSolution（配方里的连线与方案不同、以方案为准的逐条说明）
+// 20261103 ZJH pUpgraded：老存法换算说明（BV 粗定位换形状匹配、pcLinkBv 换 pcLink、对位配置段拿掉；界面语言，要人动手，调用方挂报警台账）。
+// 给了就只进它、不进 pWarn；没给就照旧并进 pWarn（无头运行写日志）。pWarn 与它都没给 = 比对读：照换、置脏，不记审计
 bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
                       Solution* pOut, QString* pErr, QStringList* pWarn = nullptr, QStringList* pRecovered = nullptr,
-                      QStringList* pConnConflicts = nullptr);
+                      QStringList* pConnConflicts = nullptr, QStringList* pUpgraded = nullptr);
 
 // 20260922 ZJH **两种格式都认的存盘出口**，与 loadSolutionFile 严格对称。
 //

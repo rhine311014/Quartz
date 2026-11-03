@@ -14374,6 +14374,10 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <translation>Image files (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;All files (*)</translation>
         </message>
         <message>
+            <source>方案换算</source>
+            <translation>Solution conversion</translation>
+        </message>
+        <message>
             <source>选一张图当调机图</source>
             <translation>Choose a setup image</translation>
         </message>
