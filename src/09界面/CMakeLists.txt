@@ -369,6 +369,9 @@ add_library(quartz_ui STATIC
     编辑器/EditorStationList.cpp
     编辑器/PreviewStrip.h
     编辑器/PreviewStrip.cpp
+    # 20261103 ZJH 卡尺波形图（用户 11-03 照 DEMO：拉直区域图 + 投影 / 滤波 / 门槛 / 峰 / 量到的边，单击锁边）
+    编辑器/CaliperWaveChart.h
+    编辑器/CaliperWaveChart.cpp
     # 20260907 ZJH SM Task 8：区域编辑会话纯状态机
     编辑器/RegionEditSession.h
     编辑器/RegionEditSession.cpp

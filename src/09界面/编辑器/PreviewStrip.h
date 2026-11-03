@@ -24,6 +24,7 @@ namespace quartz::ui {
 class HalconView;   // 20261031 ZJH 前置声明：本类拥有的图像视图
 class ElidedChip;   // 20260925 ZJH 摘要行（会让路的标签）
 class ProfileChart;   // 20261102 ZJH 钉图 P4b：大图下面的幅值曲线
+class CaliperWaveChart;   // 20261103 ZJH 卡尺波形图
 
 // 20261031 ZJH 预览条：一个图像视图加标题行工具、区域编辑条与检查项摘要
 class PreviewStrip : public QWidget {
@@ -110,11 +111,14 @@ public:
     // bAvailable 假 = 两颗都灰、提示写 strWhy（工具不支持取样、正在编辑掩模……）；bActive = 取样开着（按钮按下）
     // 20261021 ZJH Q16b：bTunable 假 = 「调优」单独灰（斑点 / 读码 / OCR 能取样、没有一键调优，取舍 B-c）；strTouchTip 非空 = 取样按钮按工具写的提示
     //（斑点的 Ctrl 是放宽）。两个参数有缺省，老调用方不变
-    void setTouchState(bool bAvailable, bool bActive, const QString& strWhy, bool bTunable = true, const QString& strTouchTip = QString());
+    // 20261103 ZJH strTuneWhy 非空 = 「调优」灰着时说这句（如自动找边的卡尺不用调阈值），空 = 照旧说「这个工具没有一键调优」
+    void setTouchState(bool bAvailable, bool bActive, const QString& strWhy, bool bTunable = true, const QString& strTouchTip = QString(),
+                       const QString& strTuneWhy = QString());
     bool touchButtonEnabled() const;   // 用例读
     bool touchButtonChecked() const;   // 用例读
     bool tuneButtonEnabled() const;    // 用例读
     QString touchButtonTip() const;    // 用例读
+    QString tuneButtonTip() const;     // 20261103 ZJH 用例读：调优按钮的提示（灰着时是原因）
     void clickTouchButton();           // 用例按（与用户点同一条路）
     void clickTuneButton();            // 用例按
     // 20261021 ZJH Q17 交测后用户 21:31：装配节点工作区用不着图上编辑——藏掉 ROI、取样、调优（缩放留着）；假 = 照常
@@ -148,6 +152,11 @@ public:
                      int nProfileLen, double dThreshold, int nInst, bool bCavity);
     void hideProfile();                                   // 20261102 ZJH 收起曲线（清数据）
     ProfileChart* profileChart() const { return m_pProfile; }   // 20261102 ZJH 用例读
+    // 20261103 ZJH 用户 11-03「这个曲线图不友好，不像 visionpro」：卡尺换成照 DEMO 的波形图（CaliperWaveChart）——与幅值曲线同一个位置，
+    // 露一个收另一个；单击峰发 waveClicked（宿主锁边），阈值档拖阈值线发 profileThresholdChanged（同幅值曲线）
+    void showWave(const QVariantMap& mapWave, const QString& strNote);
+    void hideWave();                                         // 20261103 ZJH 收起波形图（清数据）
+    CaliperWaveChart* waveChart() const { return m_pWave; }  // 20261103 ZJH 用例读
 
 signals:
     void roiToolClicked(const QString& strKey);   // 20260930 ZJH 选了某个区域参数（宿主据此进入画框）
@@ -160,6 +169,7 @@ signals:
     void setupOpenRequested();             // 20261102 ZJH 钉图 P1：点了「从文件打开…」
     void setupLatestRequested();           // 20261102 ZJH 钉图 P1：点了「用最新一帧」
     void profileThresholdChanged(double dThreshold);   // 20261102 ZJH 钉图 P4b：大图下面的幅值曲线上拖阈值线松手（正数）
+    void waveClicked(double dT);                       // 20261103 ZJH 卡尺波形图上单击（吸附到峰）：线上位置
 
     // 20260907 ZJH SM Task 7：区域编辑条六个动作按钮的转发信号，Task 8 的编辑会话据此驱动 Halcon 交互式绘制
     void regionNewShape();   // 「新图形」：开始画一个新的候选图形
@@ -199,6 +209,7 @@ private:
     // 十来项），调机态底带里这一句把主窗口撑到 2282 px、比屏幕还宽（记忆 qt-fullscreen-window-outgrows-screen 同一机制）
     ElidedChip*  m_pSummary   = nullptr;
     ProfileChart* m_pProfile  = nullptr;   // 20261102 ZJH 钉图 P4b：大图正下方的幅值曲线（缺省收着）
+    CaliperWaveChart* m_pWave = nullptr;   // 20261103 ZJH 卡尺波形图（同一位置，缺省收着）
     QString      m_strNode;                // 最近一次 showRecord 的节点名，供 refreshTitle 复用
     QVector<abi::CheckItem> m_vecLastItems;   // 20260926 ZJH P3 复查 R13：最近一次记录的全部检查项——换节点时摘要要按新节点重筛
 

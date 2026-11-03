@@ -36,6 +36,10 @@
             <translation>*_strongest is only available in edge-pair (width) mode (measure_pos does not accept these three options); the parameter check rejects it otherwise</translation>
         </message>
         <message>
+            <source>+1 暗→亮、−1 亮→暗、0 没锁</source>
+            <translation>+1 dark→bright, −1 bright→dark, 0 not locked</translation>
+        </message>
+        <message>
             <source>0 = auto。书 11.2：层数越多顶层越小、越快，但太小的模板到顶层就认不出来了</source>
             <translation>0 = auto. Book §11.2: more levels make the top level smaller and faster, but a template that is too small can no longer be recognized at the top level</translation>
         </message>
@@ -1120,6 +1124,14 @@
             <translation>Position</translation>
         </message>
         <message>
+            <source>位置先验的标准差：锁定时取最近同极性邻峰距离的一半；0 = 自动 max(5, 0.15 × 框长)</source>
+            <translation>Standard deviation of the position prior: half the distance to the nearest same-polarity peak when locked; 0 = automatic max(5, 0.15 × box length)</translation>
+        </message>
+        <message>
+            <source>位置容差</source>
+            <translation>Position tolerance</translation>
+        </message>
+        <message>
             <source>位置极差</source>
             <translation>Position range</translation>
         </message>
@@ -1166,6 +1178,10 @@
         <message>
             <source>使用极性</source>
             <translation>Use polarity</translation>
+        </message>
+        <message>
+            <source>信噪比门槛</source>
+            <translation>Signal gate</translation>
         </message>
         <message>
             <source>偏离上限</source>
@@ -3276,6 +3292,10 @@
             <translation>Find Rectangle</translation>
         </message>
         <message>
+            <source>找边方法</source>
+            <translation>Edge finding</translation>
+        </message>
+        <message>
             <source>找顶点</source>
             <translation>Find Corner</translation>
         </message>
@@ -3454,6 +3474,10 @@
         <message>
             <source>指定</source>
             <translation>Fixed</translation>
+        </message>
+        <message>
+            <source>指定位置（波形上单击锁定）</source>
+            <translation>Given position (click on the waveform to lock)</translation>
         </message>
         <message>
             <source>指定区域</source>
@@ -4768,6 +4792,10 @@
             <translation>Normal · row component</translation>
         </message>
         <message>
+            <source>波形</source>
+            <translation>Waveform</translation>
+        </message>
+        <message>
             <source>浅底深码</source>
             <translation>Dark on light</translation>
         </message>
@@ -4850,6 +4878,14 @@
         <message>
             <source>滞后阈值的高档：一条线至少要有一点比它强才算数。**必须 ≥ 低阈值**。书 16.2 用 calculate_lines_gauss_parameters 从线宽与对比度反推这两个数</source>
             <translation>High hysteresis threshold: a line counts only if at least one of its points is stronger than this. **Must be ≥ the low threshold**. Book 16.2 uses calculate_lines_gauss_parameters to derive both numbers from line width and contrast</translation>
+        </message>
+        <message>
+            <source>灰度</source>
+            <translation>Intensity</translation>
+        </message>
+        <message>
+            <source>灰度 = 亮度台阶；纹理 = 粗糙 / 光滑分界（平均亮度几乎不变的网点区边界）；自动 = 两个都找、挑可靠的</source>
+            <translation>Intensity = brightness step; texture = rough / smooth boundary (dot-pattern borders where the mean brightness hardly changes); automatic = try both and take the reliable one</translation>
         </message>
         <message>
             <source>灰度 ≤ 它就算被压黑。暗部一旦压到底，后面再怎么拉伸也只是放大量化台阶</source>
@@ -5352,6 +5388,10 @@
             <translation>Distance from origin</translation>
         </message>
         <message>
+            <source>离框中心最近</source>
+            <translation>Nearest the box centre</translation>
+        </message>
+        <message>
             <source>离示教抓取位</source>
             <translation>From taught grip</translation>
         </message>
@@ -5510,6 +5550,10 @@
         <message>
             <source>纵轴是半径。高 / (外半径−内半径) 就是径向放大倍数——量壁厚时读数要按它换算回像素</source>
             <translation>The vertical axis is the radius. Height / (outer radius − inner radius) is the radial magnification — when measuring wall thickness, convert readings back to pixels with it</translation>
+        </message>
+        <message>
+            <source>纹理</source>
+            <translation>Texture</translation>
         </message>
         <message>
             <source>纹理模板</source>
@@ -5812,12 +5856,20 @@
             <translation>**The single most important number** in auto segmentation: anything shorter than this is never treated as a character. Raising it filters out most noise and texture in one go; lowering it makes stains get read as characters too</translation>
         </message>
         <message>
+            <source>自动档锁定时选的尺度 σ（1 / 2 / 4 / 8）；0 = 没锁</source>
+            <translation>Scale σ chosen when locked in automatic mode (1 / 2 / 4 / 8); 0 = not locked</translation>
+        </message>
+        <message>
             <source>自动阈值</source>
             <translation>Auto threshold</translation>
         </message>
         <message>
             <source>自动（找文本行）</source>
             <translation>Auto (find text lines)</translation>
+        </message>
+        <message>
+            <source>自动（按信噪比）</source>
+            <translation>Automatic (signal-to-noise)</translation>
         </message>
         <message>
             <source>自动（按点数）</source>
@@ -5830,6 +5882,10 @@
         <message>
             <source>自动：1 点用单点 + 角度，2–5 点照 BV，6–8 点刚体；刚体：2 点起都用刚体最小二乘</source>
             <translation>Auto: 1 point uses the single point + angle, 2–5 points as in BV, 6–8 points rigid; Rigid: rigid least squares from 2 points up</translation>
+        </message>
+        <message>
+            <source>自动：σ 1/2/4/8 多尺度、按信噪比选边、跨尺度确认，纹理强 / 边弱也找得到，不可靠就直说不给数（新建卡尺的缺省）；阈值：HALCON measure 按固定平滑 σ 与幅值阈值找边（老卡尺的做法，测量值不变）</source>
+            <translation>Automatic: multi-scale σ 1/2/4/8, edges chosen by signal-to-noise and confirmed across scales; finds edges in strong texture and weak edges, and says unreliable instead of giving a number (default for new calipers). Threshold: HALCON measure with a fixed smoothing σ and amplitude threshold (the old caliper behaviour, measured values unchanged)</translation>
         </message>
         <message>
             <source>自动：先按图像训，训出来碎点多（纹理、颗粒）就自动改从轮廓，干净的图照从图像——新建节点的缺省；从图像：HALCON 自己在训练域里提边缘；从轮廓：先用 Canny 提亚像素轮廓、按长度扔掉碎段，只拿剩下的主轮廓建模——要细调「颗粒度」「最短轮廓长度」时选它（自动档用的是这组参数的当前值）</source>
@@ -5990,6 +6046,14 @@
         <message>
             <source>要提颜色的图的结果键，**必须是三通道彩色图**。连线时会自动绑到上游（09-18 起）</source>
             <translation>Result key of the image to extract colors from; **it must be a 3-channel color image**. Bound to the upstream node automatically when you draw a link (since 09-18)</translation>
+        </message>
+        <message>
+            <source>要量的边上一点在参考图上的列（相对基准坐标系，同量测矩形）；锁定极性为 0 时不看</source>
+            <translation>Column of a point on the edge to measure in the reference image (relative to the base frame, like the measuring box); ignored when the lock polarity is 0</translation>
+        </message>
+        <message>
+            <source>要量的边上一点在参考图上的行（相对基准坐标系，同量测矩形）；锁定极性为 0 时不看</source>
+            <translation>Row of a point on the edge to measure in the reference image (relative to the base frame, like the measuring box); ignored when the lock polarity is 0</translation>
         </message>
         <message>
             <source>规则</source>
@@ -6452,6 +6516,10 @@
             <translation>Edge polarity</translation>
         </message>
         <message>
+            <source>边的响应要超过「门槛 × 局部噪声」才算可靠（波形上红虚线）；局部噪声含纹理，随位置起伏</source>
+            <translation>An edge counts as reliable only when its response exceeds gate × local noise (red dashed line on the waveform); local noise includes texture and varies along the box</translation>
+        </message>
+        <message>
             <source>边缘占比</source>
             <translation>Edge ratio</translation>
         </message>
@@ -6806,6 +6874,30 @@
             <translation>Pyramid levels</translation>
         </message>
         <message>
+            <source>锁定对比度</source>
+            <translation>Lock contrast</translation>
+        </message>
+        <message>
+            <source>锁定尺度</source>
+            <translation>Lock scale</translation>
+        </message>
+        <message>
+            <source>锁定时那条边的对比度；量到的边弱到它的一半以下判不可靠（多半抓到了旁边的弱边）；0 = 不比</source>
+            <translation>Contrast of the edge when it was locked; a measured edge below half of it is unreliable (probably a weaker edge nearby); 0 = do not compare</translation>
+        </message>
+        <message>
+            <source>锁定极性</source>
+            <translation>Lock polarity</translation>
+        </message>
+        <message>
+            <source>锁定点列</source>
+            <translation>Lock point column</translation>
+        </message>
+        <message>
+            <source>锁定点行</source>
+            <translation>Lock point row</translation>
+        </message>
+        <message>
             <source>锐化</source>
             <translation>Sharpen</translation>
         </message>
@@ -6920,6 +7012,10 @@
         <message>
             <source>阈值方式</source>
             <translation>Threshold method</translation>
+        </message>
+        <message>
+            <source>阈值（HALCON）</source>
+            <translation>Threshold (HALCON)</translation>
         </message>
         <message>
             <source>阴影校正</source>

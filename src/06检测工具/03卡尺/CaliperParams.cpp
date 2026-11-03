@@ -15,11 +15,13 @@ const QVector<abi::ParamSpec>& CaliperParams::specs() {
         roi.lstEnumText = {QStringLiteral("rect2")}; roi.strTip = QStringLiteral("相对基准坐标系；phi 为弧度，len1 沿量测方向的半长"); v.push_back(roi);
         // 20261031 ZJH 平滑 σ：量程 0.4 到 10
         abi::ParamSpec sg = spec("sigma", "平滑 σ", T::Field, "边提取", P::Double, 1.0); sg.varMin = 0.4; sg.varMax = 10.0;
+        sg.strDependKey = QStringLiteral("method"); sg.lstShowWhen = {QStringLiteral("threshold")};   // 20261103 ZJH 自动档自己挑尺度：只在阈值档露
         // 20260910 ZJH 提示里点名 HALCON 的硬约束：gen_measure_rectangle2 要求 Sigma ≤ 0.5×Length1（量测半长），
         // 超了滤波核比量测框还长，一条边都量不到；applyParams 会按这条拒绝，提示先在界面上把话讲清楚
         sg.strTip = QStringLiteral("HALCON measure 的 Sigma：须 ≤ 0.5×量测半长（len1），否则量不到边"); v.push_back(sg);
         // 20261031 ZJH 边幅值阈值：量程 1 到 255，直接入表
-        abi::ParamSpec th = spec("threshold", "边幅值阈值", T::Field, "边提取", P::Double, 20.0); th.varMin = 1.0; th.varMax = 255.0; v.push_back(th);
+        abi::ParamSpec th = spec("threshold", "边幅值阈值", T::Field, "边提取", P::Double, 20.0); th.varMin = 1.0; th.varMax = 255.0;
+        th.strDependKey = QStringLiteral("method"); th.lstShowWhen = {QStringLiteral("threshold")}; v.push_back(th);   // 20261103 ZJH 自动档按信噪比：只在阈值档露
         // 20261031 ZJH 边极性：缺省 all，两种极性都要
         abi::ParamSpec tr = spec("transition", "边极性", T::Field, "边提取", P::Enum, QStringLiteral("all"));
         // 20260910 ZJH T2 P1 追加三个 *_strongest：measure_pairs 的 Transition 认这六个取值。「最强」档的真实语义
@@ -61,7 +63,9 @@ const QVector<abi::ParamSpec>& CaliperParams::specs() {
         // 20261031 ZJH 取边（只在单边模式用）：缺省首边
         abi::ParamSpec es = spec("edgeSelect", "取边", T::Field, "量测", P::Enum, QStringLiteral("first"));
         // 20261031 ZJH 三档取边的显示文字与取值
-        es.lstEnumText = {QStringLiteral("首边"), QStringLiteral("末边"), QStringLiteral("最强")}; es.lstEnumValue = {QStringLiteral("first"), QStringLiteral("last"), QStringLiteral("strongest")};
+        // 20261103 ZJH 加两档：离框中心最近（DEMO「离中点最近」，自动档新建缺省）、指定位置（波形上单击锁定那条边）
+        es.lstEnumText = {QStringLiteral("首边"), QStringLiteral("末边"), QStringLiteral("最强"), QStringLiteral("离框中心最近"), QStringLiteral("指定位置（波形上单击锁定）")};
+        es.lstEnumValue = {QStringLiteral("first"), QStringLiteral("last"), QStringLiteral("strongest"), QStringLiteral("center"), QStringLiteral("position")};
         // 20260910 ZJH 「最强」HALCON 的 measure_pos Select 里没有这一档，实现里先用 all 取回全部边再按 |Amplitude| 挑
         es.strTip = QStringLiteral("measure_pos 的 Select；最强=幅值绝对值最大的那条边（并列取先出现的）");
         // 20261031 ZJH 只在量测模式为单边找位时显示这一行，然后入表
@@ -112,6 +116,37 @@ const QVector<abi::ParamSpec>& CaliperParams::specs() {
         // 20261031 ZJH 显示条件同最小节距下限
         ph.strDependKey = QStringLiteral("pairSelect"); ph.lstShowWhen = {QStringLiteral("widest"), QStringLiteral("all")};
         v.push_back(ph);  // 20261031 ZJH 入表
+        // 20261103 ZJH 用户 11-03「还有找不到边的情况」：找边方法。缺省阈值（老卡尺不变）；新建节点由界面写成自动（ToolCatalog::newNodeParams）
+        abi::ParamSpec me = spec("method", "找边方法", T::Field, "边提取", P::Enum, QStringLiteral("threshold"));
+        me.lstEnumText = {QStringLiteral("自动（按信噪比）"), QStringLiteral("阈值（HALCON）")}; me.lstEnumValue = {QStringLiteral("auto"), QStringLiteral("threshold")};
+        me.strTip = QStringLiteral("自动：σ 1/2/4/8 多尺度、按信噪比选边、跨尺度确认，纹理强 / 边弱也找得到，不可靠就直说不给数（新建卡尺的缺省）；"
+                                   "阈值：HALCON measure 按固定平滑 σ 与幅值阈值找边（老卡尺的做法，测量值不变）");
+        v.push_back(me);  // 20261103 ZJH 入表
+        abi::ParamSpec ms = spec("minSnr", "信噪比门槛", T::Field, "边提取", P::Double, 4.0); ms.varMin = 2.0; ms.varMax = 50.0; ms.nDecimals = 1;
+        ms.strTip = QStringLiteral("边的响应要超过「门槛 × 局部噪声」才算可靠（波形上红虚线）；局部噪声含纹理，随位置起伏");
+        ms.strDependKey = QStringLiteral("method"); ms.lstShowWhen = {QStringLiteral("auto")}; v.push_back(ms);   // 20261103 ZJH 只在自动档露
+        abi::ParamSpec ch = spec("channel", "通道", T::Expert, "边提取", P::Enum, QStringLiteral("auto"));
+        ch.lstEnumText = {QStringLiteral("自动"), QStringLiteral("灰度"), QStringLiteral("纹理")}; ch.lstEnumValue = {QStringLiteral("auto"), QStringLiteral("gray"), QStringLiteral("texture")};
+        ch.strTip = QStringLiteral("灰度 = 亮度台阶；纹理 = 粗糙 / 光滑分界（平均亮度几乎不变的网点区边界）；自动 = 两个都找、挑可靠的");
+        ch.strDependKey = QStringLiteral("method"); ch.lstShowWhen = {QStringLiteral("auto")}; v.push_back(ch);   // 20261103 ZJH 只在自动档露
+        // 20261103 ZJH 锁定的边：波形上单击一个峰写进来（取边 = 指定位置时用；手改也行）
+        // 20261103 ZJH 评审：锁的是那条边在参考图上的点（挪框 / 改框长 / 基准带尺度都跟得上），不是「离框起点多远」
+        abi::ParamSpec lr = spec("lockRow", "锁定点行", T::Expert, "量测", P::Double, 0.0); lr.varMin = -1e6; lr.varMax = 1e6; lr.strSuffix = QStringLiteral("px"); lr.nDecimals = 2;
+        lr.strTip = QStringLiteral("要量的边上一点在参考图上的行（相对基准坐标系，同量测矩形）；锁定极性为 0 时不看");
+        lr.strDependKey = QStringLiteral("edgeSelect"); lr.lstShowWhen = {QStringLiteral("position")}; v.push_back(lr);
+        abi::ParamSpec lk = spec("lockCol", "锁定点列", T::Expert, "量测", P::Double, 0.0); lk.varMin = -1e6; lk.varMax = 1e6; lk.strSuffix = QStringLiteral("px"); lk.nDecimals = 2;
+        lk.strTip = QStringLiteral("要量的边上一点在参考图上的列（相对基准坐标系，同量测矩形）；锁定极性为 0 时不看");
+        lk.strDependKey = QStringLiteral("edgeSelect"); lk.lstShowWhen = {QStringLiteral("position")}; v.push_back(lk);
+        abi::ParamSpec lo = spec("lockPolarity", "锁定极性", T::Expert, "量测", P::Int, 0); lo.varMin = -1; lo.varMax = 1;
+        lo.strTip = QStringLiteral("+1 暗→亮、−1 亮→暗、0 没锁"); lo.strDependKey = QStringLiteral("edgeSelect"); lo.lstShowWhen = {QStringLiteral("position")}; v.push_back(lo);
+        abi::ParamSpec ls = spec("lockSigma", "锁定尺度", T::Expert, "量测", P::Double, 0.0); ls.varMin = 0.0; ls.varMax = 8.0;
+        ls.strTip = QStringLiteral("自动档锁定时选的尺度 σ（1 / 2 / 4 / 8）；0 = 没锁"); ls.strDependKey = QStringLiteral("edgeSelect"); ls.lstShowWhen = {QStringLiteral("position")}; v.push_back(ls);
+        abi::ParamSpec lc = spec("lockContrast", "锁定对比度", T::Expert, "量测", P::Double, 0.0); lc.varMin = 0.0; lc.varMax = 1e6; lc.nDecimals = 2;
+        lc.strTip = QStringLiteral("锁定时那条边的对比度；量到的边弱到它的一半以下判不可靠（多半抓到了旁边的弱边）；0 = 不比");
+        lc.strDependKey = QStringLiteral("edgeSelect"); lc.lstShowWhen = {QStringLiteral("position")}; v.push_back(lc);
+        abi::ParamSpec lt = spec("lockTol", "位置容差", T::Expert, "量测", P::Double, 0.0); lt.varMin = 0.0; lt.varMax = 1e6; lt.strSuffix = QStringLiteral("px"); lt.nDecimals = 1;
+        lt.strTip = QStringLiteral("位置先验的标准差：锁定时取最近同极性邻峰距离的一半；0 = 自动 max(5, 0.15 × 框长)");
+        lt.strDependKey = QStringLiteral("edgeSelect"); lt.lstShowWhen = {QStringLiteral("position")}; v.push_back(lt);
         return v;         // 20261031 ZJH 交出建好的规格表
     }();
     return s_vecSpecs;    // 20261031 ZJH 返回全进程共享的那一份
@@ -129,7 +164,8 @@ bool CaliperParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     const QString strTransition = c.value(QStringLiteral("transition")).toString();  // 20261031 ZJH 边极性，校验 2 要用
     // 20260910 ZJH 校验 1：HALCON gen_measure_rectangle2 要求 Sigma ≤ 0.5×Length1。越界时 HALCON 不报错，
     // 只是**一条边都量不到**——现场看到的是「零件明明没问题却一直 NG」，最难查。宁可在 applyParams 就拦下来说清楚
-    if (dSigma > 0.5 * dLen1) {
+    // 20261103 ZJH 评审 Minor：自动档不用 sigma（参数也藏着），别拿它拦改框
+    if (c.value(QStringLiteral("method")).toString() != QStringLiteral("auto") && dSigma > 0.5 * dLen1) {
         // 20261031 ZJH 拒绝原因带上当前 σ 与半长，现场一看就知道改哪个
         if (pErr) *pErr = QCoreApplication::translate("CaliperParams", "sigma=%1 过大：须 ≤ 0.5×量测半长（当前半长 %2）").arg(dSigma, 0, 'f', 2).arg(dLen1, 0, 'f', 2);
         return false;  // 20261031 ZJH 拒绝，成员保持原样
@@ -158,6 +194,15 @@ bool CaliperParams::fromSet(const abi::ParamSet& params, QString* pErr) {
     m_dMax = c.value(QStringLiteral("max")).toDouble();                     // 20261031 ZJH 量测值上限
     m_dPitchMinMin = c.value(QStringLiteral("pitchMinMin")).toDouble();     // 20261021 ZJH Q16a-P2：节距判定
     m_dPitchMaxMax = c.value(QStringLiteral("pitchMaxMax")).toDouble();     // 20261031 ZJH 最大节距上限
+    m_strMethod = c.value(QStringLiteral("method")).toString();             // 20261103 ZJH 找边方法
+    m_dMinSnr = c.value(QStringLiteral("minSnr")).toDouble();               // 20261103 ZJH 信噪比门槛
+    m_strChannel = c.value(QStringLiteral("channel")).toString();           // 20261103 ZJH 通道
+    m_dLockRow = c.value(QStringLiteral("lockRow")).toDouble();             // 20261103 ZJH 锁定点行（参考图）
+    m_dLockCol = c.value(QStringLiteral("lockCol")).toDouble();             // 20261103 ZJH 锁定点列（参考图）
+    m_nLockPolarity = c.value(QStringLiteral("lockPolarity")).toInt();      // 20261103 ZJH 锁定极性
+    m_dLockSigma = c.value(QStringLiteral("lockSigma")).toDouble();         // 20261103 ZJH 锁定尺度
+    m_dLockContrast = c.value(QStringLiteral("lockContrast")).toDouble();   // 20261103 ZJH 锁定对比度
+    m_dLockTol = c.value(QStringLiteral("lockTol")).toDouble();             // 20261103 ZJH 位置容差
     return true;  // 20261031 ZJH 接受
 }
 // 20261031 ZJH 把成员按键名写进 JSON 存配方，键名与规格表一一对应
@@ -174,6 +219,10 @@ void CaliperParams::toJson(QJsonObject& o) const {
     o.insert(QStringLiteral("outputProfile"), m_bOutputProfile);   // 20260913 ZJH U-06
     o.insert(QStringLiteral("min"), m_dMin); o.insert(QStringLiteral("max"), m_dMax);  // 20261031 ZJH 量测值上下限
     o.insert(QStringLiteral("pitchMinMin"), m_dPitchMinMin); o.insert(QStringLiteral("pitchMaxMax"), m_dPitchMaxMax);   // 20261021 ZJH Q16a-P2
+    o.insert(QStringLiteral("method"), m_strMethod); o.insert(QStringLiteral("minSnr"), m_dMinSnr); o.insert(QStringLiteral("channel"), m_strChannel);   // 20261103 ZJH 自动找边
+    o.insert(QStringLiteral("lockRow"), m_dLockRow); o.insert(QStringLiteral("lockCol"), m_dLockCol);   // 20261103 ZJH 锁定的边（参考图上的点）
+    o.insert(QStringLiteral("lockPolarity"), m_nLockPolarity); o.insert(QStringLiteral("lockSigma"), m_dLockSigma);   // 20261103 ZJH 锁定的边
+    o.insert(QStringLiteral("lockContrast"), m_dLockContrast); o.insert(QStringLiteral("lockTol"), m_dLockTol);   // 20261103 ZJH 锁定的边
 }
 // 20261031 ZJH 从配方 JSON 读回：经 fromSet 校验，缺键取缺省。被拒时原因丢掉，成员保持原样
 void CaliperParams::fromJson(const QJsonObject& o) { QString strErr; fromSet(abi::ParamSet::fromJson(o), &strErr); }

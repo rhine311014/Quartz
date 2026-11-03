@@ -186,6 +186,12 @@ abi::ParamSet ToolCatalog::newNodeParams(const QString& strType) {
     abi::ParamSet ps;   // 20261103 ZJH 要覆盖的键值
     // 20261103 ZJH 轮廓匹配：模板提取缺省自动（碎点多就改从轮廓），用户 11-03 拍板
     if (strType == QLatin1String("ShapeMatch")) ps.set(QStringLiteral("modelSource"), QStringLiteral("auto"));
+    // 20261103 ZJH 卡尺：找边方法自动（多尺度 + 信噪比，照用户 DEMO）、单边找位、离框中心最近，用户 11-03 拍板「加自动档作新建缺省」
+    if (strType == QLatin1String("Caliper")) {
+        ps.set(QStringLiteral("method"), QStringLiteral("auto"));      // 20261103 ZJH 自动找边
+        ps.set(QStringLiteral("mode"), QStringLiteral("pos"));         // 20261103 ZJH 单边找位（DEMO 一把卡尺找一条边）
+        ps.set(QStringLiteral("edgeSelect"), QStringLiteral("center"));   // 20261103 ZJH 离框中心最近（DEMO「离中点最近」）
+    }
     return ps;          // 20261103 ZJH 交回（别的类型为空集）
 }
 

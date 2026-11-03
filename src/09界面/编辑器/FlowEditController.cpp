@@ -1039,6 +1039,11 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
         if (m_strPreviewNode.isEmpty()) return;   // 20261102 ZJH 没有选中的工具：无处可写
         setParamValue(m_strPreviewNode, QStringLiteral("threshold"), dThreshold, nullptr);   // 20261102 ZJH 写阈值
     });
+    // 20261103 ZJH 卡尺波形图上单击一个峰：锁定那条边（同 DEMO lockCaliperToEdge），一步撤销、改了就跑
+    connect(m_pPreview, &PreviewStrip::waveClicked, this, [this](double dT) {
+        QString strWhy;   // 20261103 ZJH 没锁成的原因（顶栏已写）
+        lockCaliperEdge(m_strPreviewNode, dT, &strWhy);
+    });
     // 20261012 ZJH Q5 easyTouch：「取样」开关、「调优」按钮；视图的悬停 / 离开 / 单击；Esc 退出
     connect(m_pPreview, &PreviewStrip::touchToggled, this, [this](bool bOn) {
         QString strWhy;          // 20261012 ZJH 开不了的原因（顶栏已写、按钮已摆回）
@@ -1201,6 +1206,7 @@ void FlowEditController::afterParamWritten(const QString& strStation, const QStr
     if (strKey == QStringLiteral("imageFrom")) m_model.dropImagePendingLive(strNode);
     m_pCanvas->refreshNodeBadges();   // 20260926 ZJH D1-A1：改参撤掉了方案里的「尚未设定」标记，角标跟上
     refreshRoiTools();   // 20260930 ZJH 改的若是形状枚举这类开关，哪几个区域参数可框跟着变
+    if (strKey == QLatin1String("method")) refreshTouchState();   // 20261103 ZJH 卡尺换了找边方法：自动档「调优」灰着、阈值档放开，当场重摆
     // 20261102 ZJH 钉图 P4b：阈值改了（框里输入 / 拖曲线上的线 / 撤销）——曲线上的阈值线当场挪过去（候选过不过阈值的配色跟着变，不等重算）
     if (strKey == QLatin1String("threshold") && strStation == m_strStation) refreshProfileChart();
     // 20261102 ZJH 钉图 P1：当前工位图像源的调机图参数写了（换图按钮那一下；撤销 / 重做把它换回去也走这里）——
@@ -3468,6 +3474,16 @@ void FlowEditController::onAutoRunToggled(bool bWant) {
 // 20261102 ZJH 钉图 P4b（用户 11-02「我的曲线图你怎么搞没了」）：大图下面的幅值曲线（见头文件）
 void FlowEditController::refreshProfileChart() {
     const QString strNode = m_strPreviewNode;   // 20261102 ZJH 选中的工具（草稿名，与结果表的键同一套）
+    // 20261103 ZJH 用户 11-03「这个曲线图不友好，不像 visionpro，跟你参考的 demo 也不一样」：卡尺这一轮出了波形（wave）就画照 DEMO 的波形图
+    const QVariantList lstWave = strNode.isEmpty() ? QVariantList() : m_mapLastScalars.value(strNode + QStringLiteral(".wave"));
+    if (!lstWave.isEmpty() && !lstWave.first().toMap().isEmpty()) {
+        const QVariantList lstInstW = m_mapLastScalars.value(strNode + QLatin1Char('.') + QLatin1String(abi::kFieldPayloadInst));   // 20261103 ZJH 逐个检测第几个
+        const int nInstW = lstInstW.isEmpty() ? -1 : lstInstW.first().toInt();   // 20261103 ZJH -1 = 不是逐个的
+        const QString strNote = nInstW >= 0 ? tr("卡尺波形 · %1 · #%2").arg(strNode).arg(nInstW + 1) : tr("卡尺波形 · %1").arg(strNode);   // 20261103 ZJH 顶行
+        m_pPreview->showWave(lstWave.first().toMap(), strNote);   // 20261103 ZJH 画（幅值曲线随之收起）
+        return;
+    }
+    m_pPreview->hideWave();   // 20261103 ZJH 没有波形：波形图收起，下面照旧（拟合直线等的幅值曲线）
     // 20261102 ZJH 这一轮它的剖面（不出曲线的工具 / 还没跑到它 / 换了工位：没有）
     const QVariantList lstProfile = strNode.isEmpty() ? QVariantList() : m_mapLastScalars.value(strNode + QStringLiteral(".profile"));
     if (lstProfile.isEmpty()) {
@@ -3504,6 +3520,50 @@ void FlowEditController::refreshProfileChart() {
     // 20261102 ZJH 喂数据、露出来
     m_pPreview->showProfile(fnDoubles(lstProfile), fnDoubles(m_mapLastScalars.value(strNode + QStringLiteral(".edgePos"))),
                             fnDoubles(m_mapLastScalars.value(strNode + QStringLiteral(".edgeAmp"))), nLen, dThreshold, nInst, false);
+}
+
+// 20261103 ZJH 卡尺波形图上单击（见头文件）
+bool FlowEditController::lockCaliperEdge(const QString& strNode, double dT, QString* pWhy) {
+    const QVariantList lstWave = strNode.isEmpty() ? QVariantList() : m_mapLastScalars.value(strNode + QStringLiteral(".wave"));   // 20261103 ZJH 这一轮的波形
+    const QVariantMap mapWave = lstWave.isEmpty() ? QVariantMap() : lstWave.first().toMap();
+    if (mapWave.isEmpty()) return failEdit(tr("「%1」这一轮没有波形：先试跑一帧").arg(strNode), pWhy);   // 20261103 ZJH 没有
+    if (!mapWave.value(QStringLiteral("clickable")).toBool()) return failEdit(tr("单击锁边只在「单边找位」：边对模式量的是一对边"), pWhy);   // 20261103 ZJH 边对
+    const bool bAuto = mapWave.value(QStringLiteral("method")).toString() == QLatin1String("auto");   // 20261103 ZJH 自动档
+    const double dSnap = std::max(3.0, 2.0 * mapWave.value(QStringLiteral("sigma")).toDouble());     // 20261103 ZJH 找峰的范围（同 DEMO：max(3, 2σ)）
+    QVariantMap mapPeak;   // 20261103 ZJH 点到的峰
+    double dBest = dSnap;  // 20261103 ZJH 最近距离
+    for (const QVariant& v : mapWave.value(QStringLiteral("peaks")).toList()) {   // 20261103 ZJH 逐个峰
+        const QVariantMap m = v.toMap();
+        const double dDist = std::abs(m.value(QStringLiteral("t")).toDouble() - dT);   // 20261103 ZJH 到点击处
+        if (dDist <= dBest) { dBest = dDist; mapPeak = m; }
+    }
+    if (mapPeak.isEmpty()) return failEdit(tr("单击波形上的峰（三角）锁定那条边"), pWhy);   // 20261103 ZJH 附近没有峰
+    // 20261103 ZJH 自动档：不可选的峰（不够显著或相邻尺度上不存在）点了也选不到它
+    if (bAuto && !mapPeak.value(QStringLiteral("sel")).toBool()) return failEdit(tr("这个峰不可选（不够显著，或相邻尺度上不存在）：点实心的三角"), pWhy);
+    const int nPol = mapPeak.value(QStringLiteral("r")).toDouble() > 0.0 ? 1 : -1;   // 20261103 ZJH 极性
+    abi::ParamSet ps;   // 20261103 ZJH 要写的键
+    ps.set(QStringLiteral("edgeSelect"), QStringLiteral("position"));   // 20261103 ZJH 取边 = 指定位置
+    // 20261103 ZJH 锁的是那条边在参考图上的点（卡尺试跑时已换算好；挪框 / 改框长 / 基准带尺度都跟得上）
+    ps.set(QStringLiteral("lockRow"), mapPeak.value(QStringLiteral("lr")).toDouble());
+    ps.set(QStringLiteral("lockCol"), mapPeak.value(QStringLiteral("lk")).toDouble());
+    ps.set(QStringLiteral("lockPolarity"), nPol);   // 20261103 ZJH 极性（不为 0 = 锁了）
+    if (bAuto) {   // 20261103 ZJH 自动档：再写通道 / 尺度 / 对比度 / 位置容差 / 信噪比门槛（卡尺试选时已算好）
+        ps.set(QStringLiteral("lockSigma"), mapPeak.value(QStringLiteral("ls")).toDouble());
+        ps.set(QStringLiteral("lockContrast"), mapPeak.value(QStringLiteral("lc")).toDouble());
+        ps.set(QStringLiteral("lockTol"), mapPeak.value(QStringLiteral("lt")).toDouble());
+        ps.set(QStringLiteral("minSnr"), mapPeak.value(QStringLiteral("lm")).toDouble());
+        ps.set(QStringLiteral("channel"), mapWave.value(QStringLiteral("channel")).toInt() == 1 ? QStringLiteral("texture") : QStringLiteral("gray"));
+    } else {   // 20261103 ZJH 阈值档：再写边极性（HALCON 取全部过阈值的边，挑离锁定点最近的）
+        ps.set(QStringLiteral("transition"), nPol > 0 ? QStringLiteral("positive") : QStringLiteral("negative"));
+    }
+    const QString strPolText = nPol > 0 ? tr("暗→亮") : tr("亮→暗");   // 20261103 ZJH 极性的说法
+    const double dLockT = mapPeak.value(QStringLiteral("lp"), mapPeak.value(QStringLiteral("t"))).toDouble();  // 20261103 ZJH 锁定的边此刻在框上的位置（提示用）
+    return writeParamsLive(strNode, ps, tr("锁定边：%1 t=%2").arg(strNode).arg(dLockT, 0, 'f', 1),
+                           bAuto ? tr("「%1」锁定 t=%2 那条%3的边（尺度 σ=%4、位置容差 %5 px、信噪比门槛 %6）：换件拍照时不被旁边的边抢走，这条边不见或明显变弱就判不可靠")
+                                       .arg(strNode).arg(dLockT, 0, 'f', 1).arg(strPolText).arg(ps.value(QStringLiteral("lockSigma")).toDouble(), 0, 'g', 3)
+                                       .arg(ps.value(QStringLiteral("lockTol")).toDouble(), 0, 'f', 1).arg(ps.value(QStringLiteral("minSnr")).toDouble(), 0, 'f', 1)
+                                 : tr("「%1」改量 t=%2 那条%3的边（过阈值的边里离它最近的）").arg(strNode).arg(dLockT, 0, 'f', 1).arg(strPolText),
+                           pWhy);
 }
 
 // 20261102 ZJH 钉图 P2：调机图的身份——同 LocalFlowRunner 认帧的那几样（相机名 | 帧号 | 时刻 | 件号），再带上工位标定（换了标定结果也变）
@@ -6851,6 +6911,16 @@ bool FlowEditController::touchFrameFor(const QString& strNode, TouchFrame* pOut,
     return true;  // 20261031 ZJH 图与需要的基准都拿到了
 }
 
+namespace {
+// 20261103 ZJH 自动找边的卡尺不给一键调优：它按信噪比找边，调优写的阈值 / σ 在自动档不起作用（写了也白写、顶栏还说「已调优」）。
+// 没有 method 键的老卡尺按规格缺省算阈值档。返回空 = 能调优；非空 = 不能调的原因
+QString autoCaliperTuneWhy(const vision::FlowNode* pNode, const QVariantMap& mapParams) {
+    if (!pNode || pNode->strType != QStringLiteral("Caliper")) return QString();   // 20261103 ZJH 不是卡尺：不归这里管
+    if (mapParams.value(QStringLiteral("method"), QStringLiteral("threshold")).toString() != QStringLiteral("auto")) return QString();   // 20261103 ZJH 阈值档照旧能调
+    return QCoreApplication::translate("quartz::ui::FlowEditController", "自动找边不用调阈值（按信噪比自动找边）：要量哪条边，在波形上单击那个峰锁定；嫌找到的太多 / 太少，改「信噪比门槛」");   // 20261103 ZJH 说清改什么
+}
+}   // namespace
+
 // 20261031 ZJH 取样状态对齐：跟着视图、选中工具、工位的变化收掉或跟过去，再重摆预览条上的取样按钮
 void FlowEditController::refreshTouchState() {
     // 视图那边已经不在取样（别的路径开了 ROI 编辑 / 拖框，视图先收掉了取样）：本类跟着收，两边状态不分叉
@@ -6885,9 +6955,10 @@ void FlowEditController::refreshTouchState() {
     }
     // 按钮：能用 / 按下 / 灰着时的原因；20261021 ZJH Q16b：调优只给有一键调优的类别，取样提示按工具写
     const vision::FlowNode* pSel = strNode.isEmpty() ? nullptr : m_model.flow().node(strNode);   // 20261021 ZJH 选中的工具
-    const bool bTunable = pSel && vision::touch::touchTraits(vision::touch::touchToolOf(pSel->strType)).bTunable;   // 20261021 ZJH 有没有一键调优
+    const QString strTuneWhy = pSel ? autoCaliperTuneWhy(pSel, effectiveParamMap(strNode)) : QString();   // 20261103 ZJH 自动找边的卡尺：调优灰着说原因
+    const bool bTunable = pSel && strTuneWhy.isEmpty() && vision::touch::touchTraits(vision::touch::touchToolOf(pSel->strType)).bTunable;   // 20261021 ZJH 有没有一键调优
     // 20261031 ZJH 交给预览条：能否取样、是否按下、灰着的原因、能否调优、按钮提示
-    m_pPreview->setTouchState(strWhy.isEmpty(), m_touch.bActive, strWhy, bTunable, touchButtonTip(strNode));
+    m_pPreview->setTouchState(strWhy.isEmpty(), m_touch.bActive, strWhy, bTunable, touchButtonTip(strNode), strTuneWhy);
 }
 
 // 20261031 ZJH 开 / 关取样（预览条「取样」按钮与快捷入口）。开不了时写原因返回假
@@ -7178,6 +7249,8 @@ bool FlowEditController::tuneCurrent(QString* pWhy) {
     // 20261021 ZJH Q16b 取舍 B-c：一键调优只给卡尺 / 找圆 / 拟合直线（按钮本来就灰着，这里兜底：用例 / 快捷入口）
     if (!vision::touch::touchTraits(eTool).bTunable) return failEdit(tr("「%1」没有一键调优（只给卡尺、找圆、拟合直线）：用「取样」单击定参").arg(strNode), pWhy);
     const QVariantMap mapCur = effectiveParamMap(strNode);   // 工具此刻的参数（ROI 就在里面，调优不动它）
+    const QString strAutoWhy = autoCaliperTuneWhy(pNode, mapCur);   // 20261103 ZJH 自动找边的卡尺：按钮本来就灰着，这里兜底（用例 / 快捷入口 / 刚换档还没重摆按钮）
+    if (!strAutoWhy.isEmpty()) return failEdit(tr("没调「%1」：%2").arg(strNode, strAutoWhy), pWhy);
     // Q5 评审 A-5：跟随基准的工具，ROI 在参考系里——换到这一帧再量（只拿来量，不写回）
     const QVariantMap roiHere = frame.bHasBase ? vision::touch::touchRoiFromBase(eTool, mapCur.value(vision::touch::touchRoiKey(eTool)).toMap(), frame.hoBase)
                                                : QVariantMap();

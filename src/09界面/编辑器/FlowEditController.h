@@ -817,6 +817,12 @@ private:
     void    queueAfterUndo();                                 // 20261102 ZJH 钉图 P3：撤销 / 重做做成了——排一次「补旧的」重算（撤销也是改了）
     // 20261102 ZJH 钉图 P4b：按选中的工具与上一轮试跑的结果表摆大图下面的幅值曲线（这一轮有 <工具>.profile 就露、阈值线摆在工具此刻的阈值上；没有就收起）
     void    refreshProfileChart();
+public:
+    // 20261103 ZJH 用户 11-03 照 DEMO：卡尺波形图上单击 dT（线上位置）——吸附到 max(3, 2σ) 内最近的峰，锁定那条边：
+    // 自动档写通道 / 极性 / 尺度 / 位置 / 对比度 / 位置容差 / 信噪比门槛（卡尺试选时已在波形里给好），阈值档写位置与边极性；取边改「指定位置」。
+    // 一步撤销、改了就跑。边对模式、附近没有峰、自动档点了不可选的峰：不写、顶栏说为什么
+    bool    lockCaliperEdge(const QString& strNode, double dT, QString* pWhy);
+private:
     QString pinRunKey(const abi::FramePtr& pFrame) const;     // 20261102 ZJH 调机图的身份（相机名 | 帧号 | 时刻 | 件号 | 标定）
     QHash<QString, QString> runSigs(const vision::Flow& flow, const QString& strPinKey) const;   // 20261102 ZJH 流程里每个节点的来历
     QHash<QString, QString> currentRunSigs();                 // 20261102 ZJH 此刻（草稿 + 方案参数 + 钉着的调机图）各节点的来历；没有调机图为空

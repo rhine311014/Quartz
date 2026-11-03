@@ -58,6 +58,23 @@ TEST_CASE("FlowCanvasModel 11-03: 新建轮廓匹配的模板提取写自动，�
     CHECK_FALSE(m.flow().node(QStringLiteral("旧匹配"))->params.contains(QStringLiteral("modelSource")));
 }
 
+// 20261103 ZJH 用户 11-03 卡尺「加自动档作新建缺省」：新建卡尺写自动找边 + 单边找位 + 离框中心最近；规格缺省仍是阈值档（老卡尺不变）
+TEST_CASE("FlowCanvasModel 11-03: a new caliper finds edges automatically, single edge, nearest the box centre; the spec default stays threshold") {
+    FlowCanvasModel m;
+    m.load(Flow{}, registry());
+    const QString strName = m.addNode(QStringLiteral("Caliper"), QStringLiteral("卡尺"), 0, 0);
+    REQUIRE(m.flow().node(strName));
+    const quartz::abi::ParamSet& ps = m.flow().node(strName)->params;
+    CHECK(ps.value(QStringLiteral("method")).toString() == QStringLiteral("auto"));
+    CHECK(ps.value(QStringLiteral("mode")).toString() == QStringLiteral("pos"));
+    CHECK(ps.value(QStringLiteral("edgeSelect")).toString() == QStringLiteral("center"));
+    bool bThresholdDefault = false;   // 20261103 ZJH 规格缺省
+    for (const quartz::abi::ParamSpec& spec : registry().paramSpecs(QStringLiteral("Caliper"))) {
+        if (spec.strKey == QStringLiteral("method")) bThresholdDefault = spec.varDefault.toString() == QStringLiteral("threshold");
+    }
+    CHECK(bThresholdDefault);
+}
+
 TEST_CASE("FlowCanvasModel: 连线写边、成环拒绝并给出环上节点、删节点连带删边") {
     FlowCanvasModel m;
     m.load(Flow{}, registry());

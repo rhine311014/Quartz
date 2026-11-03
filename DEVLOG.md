@@ -2,6 +2,30 @@
 
 ## [2026-11-03]
 
+### 17:04 - 自动档卡尺的调优与追加照抄
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp`、`PreviewStrip.h/.cpp`、`src/01视觉内核/取样/TouchSample.cpp`、`src/tests/TestToolFlowUi.cpp`、`TestTouchSample.cpp`、`TestTouchContract.cpp`、`TestEdgeScan.cpp`、`TestFlowCanvasModel.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 16:05 那一刀的闸门红 3 例（取样 / 调优高亮 / 行内输入换工具三个界面场景）查因：新建卡尺缺省改成自动 + 单边后，场景按老缺省（阈值 + 边对）验，场景里新加的卡尺改成显式切阈值档 + 边对。顺带查出两处真缺口并补上：① 自动档卡尺点「调优」会去调阈值（自动档不用阈值，写了白写、顶栏还说已调优）——改成灰着并说原因（悬停提示），`tuneCurrent` 兜底拒绝，换找边方法当场重摆按钮；② 取样 Ctrl 追加卡尺只照抄 σ / 模式 / 取边，阈值档卡尺追加出来变成自动档——再抄找边方法、信噪比门槛、通道，锁定的「指定位置」换成离框中心最近。补「孤立峰没有跨尺度确认不算边」的直测（变异 M1 原来存活）。变异 16 处全红
+- **关联功能**: 卡尺 / 取样与调优
+
+### 16:35 - 原型卡尺改自动找边与波形
+- **修改文件**: `docs/prototypes/从零调试主线/quartz-zero-commission.html`、`index.html`（build.py 生成）、`README.md`
+- **修改类型**: 修改
+- **修改内容**: 「从零调试主线」可点原型升到第 14 版，跟上真软件今天的卡尺改动：找边方式「自动」（新建缺省，DEMO 算法简化版：σ 1/2/4 导数 + 局部噪声，信噪比 ≥ 下限、幅值够显著、跨尺度确认、逐级追到最细尺度、亚像素）/「阈值」；新建卡尺 = 自动 + 单边 + 离框中心最近；取边、通道、信噪比门槛三项（参数名照真软件：找边方法 / 取边 / 首边 / 末边）；图下 DEMO 式波形（拉直区域图、投影、滤波、门槛包络、候选峰、量到的边、锁定位置、悬停读数、图例），单击峰锁边（记件上的点，挪框照样量、挪出框说「不在框里了」），阈值档红线可拖；测量按画面亮度量（曝光 / 增益改了重算：曝光降到 30% 时阈值档 0/40 帧量到、自动档 38/40）。对位 PLC 页去掉「照 BV」字样。Playwright 验收：8 个引导页签「替我做」全绿、真鼠标拖卡尺波形跟着变、Ctrl+Z / Ctrl+Y、390 宽无横向滚动、控制台无报错；发布到原链接（Artifact 第 15 个版本）
+- **关联功能**: 界面原型 / 卡尺
+
+### 16:05 - 卡尺自动找边与 DEMO 波形图
+- **修改文件**: 新增 `src/06检测工具/00公共/EdgeScan.h`（照用户 DEMO 的多尺度信噪比找边，header-only）、`src/09界面/编辑器/CaliperWaveChart.h/.cpp`（卡尺波形图）、`src/tests/TestEdgeScan.cpp`；改 `src/06检测工具/03卡尺/CaliperParams.h/.cpp`（找边方法 / 信噪比门槛 / 通道 / 锁定五项、取边加两档）、`CaliperTool.cpp`（自动档采样与选边、边对、阈值档没量到的诊断、wave 输出）、`src/09界面/主题/ToolCatalog.cpp`（新建卡尺推荐值）、`src/09界面/编辑器/PreviewStrip.h/.cpp`（大图下面的波形图）、`FlowEditController.h/.cpp`（选卡尺画波形、单击峰锁边）、`src/09界面/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`TestCaliper.cpp`、`TestToolFlowUi.cpp`（pinprofile 改看波形图、新场景 wavelock）、两份 .ts
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-03「这个曲线图不友好，不像 visionpro，跟你参考的 demo 也不一样，还有找不到边的情况」，拍「加自动档作新建缺省」。①找边「自动」档照 DEMO（C:\Users\XL\Desktop\DEMO vision/Caliper.cpp）：沿框逐像素采样、横向平均，σ 1/2/4/8 尺度归一化导数，局部 MAD（两侧保护带）算信噪比，跨尺度确认，灰度 / 纹理两通道，按取边规则选（新增「离框中心最近」「指定位置」），在不把邻边平滑到一起的尺度里取最准的；信噪比不够判不可靠、不给数。边对：站得住的边相邻反极性配对（同 measure_pairs），凑不成说清「只找到 N 条、各什么极性」。锁定（波形上单击一个峰）记通道 / 极性 / 尺度 / 位置 / 对比度 / 位置容差 / 信噪比门槛，之后按「同极性 + 位置先验 + 对比度相似」量；比 DEMO 多一道位置门（离锁定位置超过 1.5 个容差的候选不要：锁定的边没了、旁边又有一条一样强的同极性边时 DEMO 会去量旁边那条）。规格缺省仍是阈值档（老卡尺测量值不变），新建卡尺由界面写自动 + 单边找位 + 离框中心最近。阈值档没量到时报文后面接诊断（过阈值的边几条、各什么极性、最强多少）。②卡尺波形图照 DEMO 的 CaliperWaveformView：上面拉直的区域图（横竖同比例、+n 侧在上、太宽只显示中间）与下面的曲线逐列对齐、外延区遮暗；投影黄、滤波绿、± 门槛红虚线（自动档 = 门槛 × 局部噪声随噪声起伏，阈值档 = 阈值直线、照旧能拖）、峰三角（实心可选）、测到的边青线贯穿（不可靠橙色、标信噪比）、锁定位置白虚线、图例、悬停读数；单击峰锁边（一步撤销、改了就跑）。拟合直线那张多条叠画的幅值曲线不动。评审（Sonnet）修：锁定位置改存那条边在参考图上的点（lockRow / lockCol，运行时经基准变到当前图再投到此刻的框上——原来存「离框起点多远」，挪框 / 改框长 / 基准带尺度就对不上；框挪开够不着它时说「不在框里了」）；补上 DEMO 的纹理边自动加宽到半宽 15；选边门槛跟着信噪比门槛降（低于 5 原来不起作用）；波形里锁边要写的值改用同一个 lockAt；各尺度只算一遍共用（边对每帧原来每个种子整套重算）；彩图只裁框附近转灰度；采样点设 400 万上限；边对档报文补「量不到边对」前缀；框中心出图时波形图上说一句；阈值档波形列出幅值 1–2 的峰；隐藏的 sigma 不再拦改框；拖线状态在换数据时复位
+- **关联功能**: 卡尺调参、找边可靠性、调机画面
+
+### 15:40 - 合入 k123（三刀删 BV）
+- **修改文件**: 合并提交 c173f18e；解冲突 `src/10应用/main.cpp`（钩子工厂留本分支的位置、reassemble 用 k123 的新签名）、`resources/i18n/quartz_en.ts`（取 k123、重新 update 后补回 P1 英文）、`DEVLOG.md`、`HANDOFF.md`；构建目录删陈旧插件 quartz_tool_bvroughlocate.dll
+- **修改类型**: 合并
+- **修改内容**: 用户 11-03 拍「BV 粗定位：等另一个会话合完」。另一会话把三刀合在 k123-into-audit（75317bd2，含 a24f40dd），本分支此后又有 P1，做一次 --no-ff 合并。合并后全目标构建 0 警告，相关 138 例全过；全量随 P2/P3 一起跑
+- **关联功能**: 删 BV、原型对照
+
 ### 14:12 - 单工位多相机
 - **修改文件**: `src/10应用/StationEdit.h/.cpp`（setStationCamerasOnLine）, `src/10应用/main.cpp`（工位编辑钩子工厂挪前共用、图像源页改相机表钩子、从机不给）, `src/09界面/编辑器/SourceCameraEdit.h`（fnSetStationCameras）, `src/09界面/编辑器/SourceCameraPanel.h/.cpp`（加 / 移除相机、读哪台列全、新增一台）, `src/09界面/编辑器/FlowEditController.h/.cpp`（改相机表一步结构撤销、图像源自成一支自动配相机、页面签名）, `src/09界面/工具流程/ToolConnect.h/.cpp`（图像源不接锚点）, `src/09界面/系统页/NewSolution.h/.cpp`（inspectionCamerasOf）, `src/09界面/系统页/AddStationDialog.h/.cpp`、`NewSolutionDialog.h/.cpp`（台数）, `resources/i18n/quartz_en.ts`, 用例 `TestStationEdit`、`TestNewSolution`、`TestUiDesignerUi`（stlist、新建方案）、`TestToolFlowUi`（新场景 multicam）、`TestSourceRules`（折行预算）
 - **修改类型**: 新增 / 修改

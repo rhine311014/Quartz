@@ -33,6 +33,18 @@ public:
     // 20261021 ZJH Q16a-P2：节距判定（最小节距 ≥ pitchMinMin、最大节距 ≤ pitchMaxMax；缺省 ∓1e9 = 不判）
     double  pitchMinMin() const { return m_dPitchMinMin; }
     double  pitchMaxMax() const { return m_dPitchMaxMax; }  // 20261031 ZJH 最大节距上限，缺省 1e9 即不判
+    // 20261103 ZJH 用户 11-03「还有找不到边的情况」：找边方法 auto（多尺度 + 信噪比，照用户 DEMO，见 00公共/EdgeScan.h）/ threshold（HALCON measure，老卡尺）
+    QString method() const { return m_strMethod; }
+    double  minSnr() const { return m_dMinSnr; }            // 20261103 ZJH 自动档：判「可靠」的信噪比门槛
+    QString channel() const { return m_strChannel; }        // 20261103 ZJH 自动档：通道 auto / gray / texture
+    // 20261103 ZJH 锁定的边（波形上单击一个峰写进来；取边 = position 时用）：那条边上一点的**参考图坐标**（运行时经基准变到当前图、再投到此刻的框上——
+    // 评审：原来存「离框起点多远」，挪框 / 改框长 / 基准带尺度就对不上）、极性（0 = 没锁）、尺度、对比度、位置容差
+    double  lockRow() const { return m_dLockRow; }
+    double  lockCol() const { return m_dLockCol; }             // 20261103 ZJH 参考图列
+    int     lockPolarity() const { return m_nLockPolarity; }   // 20261103 ZJH −1 / 0 / +1
+    double  lockSigma() const { return m_dLockSigma; }         // 20261103 ZJH 0 = 没锁
+    double  lockContrast() const { return m_dLockContrast; }   // 20261103 ZJH 0 = 不比对比度
+    double  lockTol() const { return m_dLockTol; }             // 20261103 ZJH 0 = 自动
 private:
     QString m_strImageFrom = QStringLiteral("图像源.image");   // 20261031 ZJH 缺省读「图像源」节点的输出图
     Rect2   m_roi;  // 20261031 ZJH 量测矩形，缺省值见 Rect2
@@ -45,5 +57,11 @@ private:
     bool    m_bOutputProfile = false;   // 20260913 ZJH U-06：缺省关，产线上没人看、白占结果表
     double  m_dMin = -1e9, m_dMax = 1e9;                   // 20261031 ZJH 量测值上下限，缺省 ∓1e9 即不判
     double  m_dPitchMinMin = -1e9, m_dPitchMaxMax = 1e9;   // 20261021 ZJH Q16a-P2：与 specs() 缺省一致（不判）
+    QString m_strMethod = QStringLiteral("threshold");     // 20261103 ZJH 缺省阈值：老卡尺测量值不变（新建节点由界面写成 auto）
+    double  m_dMinSnr = 4.0;                               // 20261103 ZJH 信噪比门槛缺省（同 DEMO）
+    QString m_strChannel = QStringLiteral("auto");         // 20261103 ZJH 通道缺省自动
+    double  m_dLockRow = 0.0, m_dLockCol = 0.0;            // 20261103 ZJH 锁定的边在参考图上的点（锁定极性为 0 时不看）
+    int     m_nLockPolarity = 0;                           // 20261103 ZJH 没锁极性
+    double  m_dLockSigma = 0.0, m_dLockContrast = 0.0, m_dLockTol = 0.0;   // 20261103 ZJH 没锁
 };
 }

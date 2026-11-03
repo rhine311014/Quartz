@@ -5770,12 +5770,116 @@
     <context>
         <name>CaliperTool</name>
         <message>
+            <source>量测框太大（采样点超过 400 万）：缩短或收窄</source>
+            <translation>The measuring box is too large (over 4 million sample points): shorten or narrow it</translation>
+        </message>
+        <message>
+            <source>量测框整个在图外</source>
+            <translation>The measuring box is entirely outside the image</translation>
+        </message>
+        <message>
+            <source>量测框大半在图外</source>
+            <translation>Most of the measuring box is outside the image</translation>
+        </message>
+        <message>
+            <source>暗→亮</source>
+            <translation>dark→light</translation>
+        </message>
+        <message>
+            <source>亮→暗</source>
+            <translation>light→dark</translation>
+        </message>
+        <message>
+            <source>框里没有清楚的边：最强的边信噪比只有 %1（要 ≥ 5）——框要跨过边，或边太弱</source>
+            <translation>No clear edge in the box: the strongest edge has a signal-to-noise ratio of only %1 (needs ≥ 5) - the box must cross the edge, or the edge is too weak</translation>
+        </message>
+        <message>
+            <source>框里没有站得住的边：信噪比够的峰都是孤立的（噪声或纹理，在相邻尺度上找不到）</source>
+            <translation>No edge holds up in the box: the peaks with enough signal are isolated (noise or texture, not found at the neighbouring scales)</translation>
+        </message>
+        <message>
+            <source>框里没有%1的边（边极性限定了）：改边极性，或把框挪到那条边上</source>
+            <translation>No %1 edge in the box (the edge polarity is restricted): change the polarity, or move the box onto that edge</translation>
+        </message>
+        <message>
+            <source>要量的边离旁边的边太近、分不开：把框缩短，只留这一条边</source>
+            <translation>The edge to measure is too close to its neighbour to separate: shorten the box so only this edge is in it</translation>
+        </message>
+        <message>
+            <source>指定尺度上没有这条边</source>
+            <translation>This edge is not present at the given scale</translation>
+        </message>
+        <message>
+            <source>锁定的那条边不在框里了（离框起点 %1 px，框长 %2 px）：把框挪回去，或在波形上重新单击锁定</source>
+            <translation>The locked edge is no longer in the box (%1 px from the box start, box length %2 px): move the box back, or click on the waveform again to lock</translation>
+        </message>
+        <message>
+            <source>锁定的那条边不见了（框里一条%1的边都没有）：缺料、遮挡或打光变了</source>
+            <translation>The locked edge is gone (no %1 edge in the box at all): missing material, occlusion or lighting changed</translation>
+        </message>
+        <message>
+            <source>边太弱：信噪比 %1 &lt; 门槛 %2</source>
+            <translation>Edge too weak: signal-to-noise ratio %1 &lt; gate %2</translation>
+        </message>
+        <message>
+            <source>锁定的边对比度只剩锁定时的 %1%：多半抓到了旁边较弱的边</source>
+            <translation>The locked edge has only %1% of its locked contrast: it has probably picked up a weaker edge nearby</translation>
+        </message>
+        <message>
+            <source>有两条差不多的边（另一条在框起点 %1 px 处）：在波形上单击要量的那条</source>
+            <translation>Two edges are about equally good (the other one is %1 px from the box start): click the one to measure on the waveform</translation>
+        </message>
+        <message>
+            <source>量不到边对：框里没有清楚的边（信噪比都不到 %1）——框要跨过两条边</source>
+            <translation>No edge pair: no clear edge in the box (all below signal-to-noise %1) - the box must cross two edges</translation>
+        </message>
+        <message>
+            <source>量不到边对：框里只找到 %1 条边（暗→亮 %2 条、亮→暗 %3 条），边对要一条暗→亮加一条亮→暗（边极性定了先哪一种）——把框拉长跨过两条边，或改成「单边找位」</source>
+            <translation>No edge pair: only %1 edges found in the box (%2 dark→bright, %3 bright→dark); a pair needs one dark→bright and one bright→dark (the polarity setting decides which comes first) - lengthen the box across two edges, or switch to single edge</translation>
+        </message>
+        <message>
+            <source>框里一条边都没有（幅值都不到 1）——框要跨过边</source>
+            <translation>No edge in the box at all (all amplitudes below 1) - the box must cross the edge</translation>
+        </message>
+        <message>
+            <source>框里最强的边幅值 %1，低于阈值——阈值调低，或改用「自动」找边</source>
+            <translation>The strongest edge in the box has amplitude %1, below the threshold - lower the threshold, or use automatic edge finding</translation>
+        </message>
+        <message>
+            <source>过阈值的边有 %1 条（暗→亮 %2、亮→暗 %3），没有%4的——改边极性</source>
+            <translation>%1 edges pass the threshold (%2 dark→bright, %3 bright→dark), none %4 - change the edge polarity</translation>
+        </message>
+        <message>
+            <source>过阈值的边只有 %1 条（暗→亮 %2、亮→暗 %3），边对要一条暗→亮加一条亮→暗——把框拉长跨过两条边、阈值调低，或改成「单边找位」</source>
+            <translation>Only %1 edges pass the threshold (%2 dark→bright, %3 bright→dark); a pair needs one dark→bright and one bright→dark - lengthen the box across two edges, lower the threshold, or switch to single edge</translation>
+        </message>
+        <message>
             <source>没有输入图：%1</source>
             <translation>No input image: %1</translation>
         </message>
         <message>
+            <source>量测框太短（&lt; 6 px）：拉长到跨过边</source>
+            <translation>The measuring box is too short (&lt; 6 px): lengthen it across the edge</translation>
+        </message>
+        <message>
+            <source>量测框中心出了图像（定位是否失败？）</source>
+            <translation>The measuring box centre is outside the image (did locating fail?)</translation>
+        </message>
+        <message>
             <source>量测框超出图像（定位是否失败？）中心 (%1, %2)，图 %3×%4</source>
             <translation>The measure rectangle extends outside the image (did locating fail?): center (%1, %2), image %3×%4</translation>
+        </message>
+        <message>
+            <source>量不到边</source>
+            <translation>No edge found</translation>
+        </message>
+        <message>
+            <source>量不到边：%1</source>
+            <translation>No edge found: %1</translation>
+        </message>
+        <message>
+            <source>量不到边对：%1</source>
+            <translation>No edge pair: %1</translation>
         </message>
         <message>
             <source>量不到边（threshold=%1）</source>
@@ -5784,6 +5888,10 @@
         <message>
             <source>量不到边对（threshold=%1）</source>
             <translation>No edge pair found (threshold=%1)</translation>
+        </message>
+        <message>
+            <source>：%1</source>
+            <translation>: %1</translation>
         </message>
         <message>
             <source>未判：不足两对，没有节距（这一侧没设限）</source>
@@ -17389,6 +17497,89 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         </message>
     </context>
     <context>
+        <name>quartz::ui::CaliperWaveChart</name>
+        <message>
+            <source>试跑一帧后显示波形</source>
+            <translation>Run one trial frame to see the waveform</translation>
+        </message>
+        <message>
+            <source>显示中间 ±%1 px（共 ±%2）</source>
+            <translation>Showing the middle ±%1 px (of ±%2)</translation>
+        </message>
+        <message>
+            <source>边 t=%1（不可靠）</source>
+            <translation>Edge t=%1 (unreliable)</translation>
+        </message>
+        <message>
+            <source>边 t=%1  信噪比 %2</source>
+            <translation>Edge t=%1  SNR %2</translation>
+        </message>
+        <message>
+            <source>边 t=%1</source>
+            <translation>Edge t=%1</translation>
+        </message>
+        <message>
+            <source>  宽 %1</source>
+            <translation>  width %1</translation>
+        </message>
+        <message>
+            <source>滤波 ±%1</source>
+            <translation>Filtered ±%1</translation>
+        </message>
+        <message>
+            <source>t=%1  投影 %2  滤波 %3  门槛 ±%4</source>
+            <translation>t=%1  projection %2  filtered %3  gate ±%4</translation>
+        </message>
+        <message>
+            <source>  峰信噪比 %1，可选</source>
+            <translation>  peak SNR %1, selectable</translation>
+        </message>
+        <message>
+            <source>  峰信噪比 %1，不可选（不够显著或相邻尺度上不存在）</source>
+            <translation>  peak SNR %1, not selectable (not significant enough or absent at the neighbouring scales)</translation>
+        </message>
+        <message>
+            <source>  峰幅值 %1，过阈值</source>
+            <translation>  peak amplitude %1, passes the threshold</translation>
+        </message>
+        <message>
+            <source>  峰幅值 %1，不到阈值</source>
+            <translation>  peak amplitude %1, below the threshold</translation>
+        </message>
+        <message>
+            <source>（单击改测这里的边）</source>
+            <translation> (click to measure this edge)</translation>
+        </message>
+        <message>
+            <source>门槛 ×%1</source>
+            <translation>Gate ×%1</translation>
+        </message>
+        <message>
+            <source>阈值 %1</source>
+            <translation>Threshold %1</translation>
+        </message>
+        <message>
+            <source>投影</source>
+            <translation>projective</translation>
+        </message>
+        <message>
+            <source>滤波 σ=%1</source>
+            <translation>Filtered σ=%1</translation>
+        </message>
+        <message>
+            <source>峰（实心=可选）</source>
+            <translation>Peaks (filled = selectable)</translation>
+        </message>
+        <message>
+            <source>测到的边</source>
+            <translation>Measured edge</translation>
+        </message>
+        <message>
+            <source>锁定的位置</source>
+            <translation>Locked position</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::Capability</name>
         <message>
             <source>切换方案</source>
@@ -20880,6 +21071,50 @@ Rename anyway?</translation>
             <translation>Auto run is off: after changing a parameter, click "Trial Run" to run</translation>
         </message>
         <message>
+            <source>卡尺波形 · %1 · #%2</source>
+            <translation>Caliper waveform · %1 · #%2</translation>
+        </message>
+        <message>
+            <source>卡尺波形 · %1</source>
+            <translation>Caliper waveform · %1</translation>
+        </message>
+        <message>
+            <source>「%1」这一轮没有波形：先试跑一帧</source>
+            <translation>"%1" has no waveform this round: run one trial frame first</translation>
+        </message>
+        <message>
+            <source>单击锁边只在「单边找位」：边对模式量的是一对边</source>
+            <translation>Click-to-lock works only in single edge mode: edge pair mode measures a pair</translation>
+        </message>
+        <message>
+            <source>单击波形上的峰（三角）锁定那条边</source>
+            <translation>Click a peak (triangle) on the waveform to lock that edge</translation>
+        </message>
+        <message>
+            <source>这个峰不可选（不够显著，或相邻尺度上不存在）：点实心的三角</source>
+            <translation>This peak cannot be selected (not significant enough, or absent at the neighbouring scales): click a filled triangle</translation>
+        </message>
+        <message>
+            <source>暗→亮</source>
+            <translation>dark→light</translation>
+        </message>
+        <message>
+            <source>亮→暗</source>
+            <translation>light→dark</translation>
+        </message>
+        <message>
+            <source>锁定边：%1 t=%2</source>
+            <translation>Lock edge: %1 t=%2</translation>
+        </message>
+        <message>
+            <source>「%1」锁定 t=%2 那条%3的边（尺度 σ=%4、位置容差 %5 px、信噪比门槛 %6）：换件拍照时不被旁边的边抢走，这条边不见或明显变弱就判不可靠</source>
+            <translation>"%1" locked to the %3 edge at t=%2 (scale σ=%4, position tolerance %5 px, signal gate %6): edges nearby cannot take it over on the next part, and it is judged unreliable when the edge is gone or clearly weaker</translation>
+        </message>
+        <message>
+            <source>「%1」改量 t=%2 那条%3的边（过阈值的边里离它最近的）</source>
+            <translation>"%1" now measures the %3 edge at t=%2 (the closest of the edges passing the threshold)</translation>
+        </message>
+        <message>
             <source>「%1」：%2</source>
             <translation>"%1": %2</translation>
         </message>
@@ -20966,6 +21201,10 @@ Rename anyway?</translation>
         <message>
             <source>正在跑上一轮：这一次跑完接着跑</source>
             <translation>The previous run is still going: this one runs as soon as it is done</translation>
+        </message>
+        <message>
+            <source>自动找边不用调阈值（按信噪比自动找边）：要量哪条边，在波形上单击那个峰锁定；嫌找到的太多 / 太少，改「信噪比门槛」</source>
+            <translation>Auto edge finding needs no threshold tuning (edges are picked by signal-to-noise): to measure a particular edge, click its peak on the waveform to lock it; if it finds too many or too few, change "Signal gate"</translation>
         </message>
         <message>
             <source>记下的调机图找不到了：%1</source>

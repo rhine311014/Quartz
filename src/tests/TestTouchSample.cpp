@@ -448,6 +448,24 @@ TEST_CASE("Q5-T5 取样选项与照抄键：模式与 σ 从工具参数来、�
     CHECK(touchCarryParams(TouchTool::None, cur).isEmpty());
 }
 
+TEST_CASE("11-03 Ctrl append carries the caliper's find method: a threshold caliper appends a threshold caliper, an auto one carries its SNR gate and channel; a locked edge is not carried") {
+    // 20261103 ZJH 阈值档：method 抄过去（新建卡尺缺省是自动档，不抄会变成自动档）
+    const QVariantMap thr{{QStringLiteral("mode"), QStringLiteral("pairs")}, {QStringLiteral("sigma"), 1.0}, {QStringLiteral("edgeSelect"), QStringLiteral("first")},
+                          {QStringLiteral("method"), QStringLiteral("threshold")}, {QStringLiteral("minSnr"), 4.0}, {QStringLiteral("channel"), QStringLiteral("auto")}};
+    const QVariantMap c1 = touchCarryParams(TouchTool::Caliper, thr);
+    CHECK(c1.value(QStringLiteral("method")).toString() == QStringLiteral("threshold"));
+    CHECK(c1.size() == 6);
+    // 20261103 ZJH 自动档：信噪比门槛与通道一起抄；锁定的「指定位置」换成离框中心最近（锁的是原卡尺那条边的点）
+    const QVariantMap aut{{QStringLiteral("mode"), QStringLiteral("pos")}, {QStringLiteral("sigma"), 1.0}, {QStringLiteral("edgeSelect"), QStringLiteral("position")},
+                          {QStringLiteral("method"), QStringLiteral("auto")}, {QStringLiteral("minSnr"), 7.5}, {QStringLiteral("channel"), QStringLiteral("texture")}};
+    const QVariantMap c2 = touchCarryParams(TouchTool::Caliper, aut);
+    CHECK(c2.value(QStringLiteral("method")).toString() == QStringLiteral("auto"));
+    CHECK(c2.value(QStringLiteral("minSnr")).toDouble() == doctest::Approx(7.5));
+    CHECK(c2.value(QStringLiteral("channel")).toString() == QStringLiteral("texture"));
+    CHECK(c2.value(QStringLiteral("edgeSelect")).toString() == QStringLiteral("center"));
+    CHECK_FALSE(touchCarryParams(TouchTool::Circle, aut).contains(QStringLiteral("method")));   // 20261103 ZJH 找圆不抄
+}
+
 // ============================================================================
 // 20261012 ZJH Q5 评审修正（报告 .superpowers/sdd/2026-10-12-q5-easytouch/review-report-A.md）
 // ============================================================================

@@ -319,7 +319,8 @@ TEST_CASE("Q5-T5 合同：照抄键与取样选项读的键都在三个插件里
         const TouchTool eTool = touchToolOf(QString::fromLatin1(szType));
         const QVariantMap mapCarry = touchCarryParams(eTool, mapDef);
         CHECK(mapCarry.contains(QStringLiteral("sigma")));
-        CHECK(mapCarry.size() == (eTool == TouchTool::Caliper ? 3 : 1));   // 20261012 ZJH Q5 评审 A-6：卡尺另抄 edgeSelect
+        CHECK(mapCarry.size() == (eTool == TouchTool::Caliper ? 6 : 1));   // 20261012 ZJH Q5 评审 A-6：卡尺另抄 edgeSelect；20261103 ZJH 再抄 method / minSnr / channel（键都在插件里）
+        if (eTool == TouchTool::Caliper) CHECK(mapCarry.value(QStringLiteral("method")).toString() == QStringLiteral("threshold"));   // 20261103 ZJH 规格缺省是阈值档
         const TouchOptions o = touchOptionsFrom(mapDef, 6.0, 160.0);
         CHECK(o.dSigma == doctest::Approx(mapDef.value(QStringLiteral("sigma")).toDouble()));
         if (eTool == TouchTool::Caliper) CHECK(o.strCaliperMode == QStringLiteral("pairs"));

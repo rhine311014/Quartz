@@ -52,6 +52,7 @@
 #include "SampleLibrary.h"       // 20261027 ZJH A3-a3b：样本库（核盘上的图）
 #include "BatchRunner.h"         // 20261027 ZJH A3-a3b：挑图用的专用批跑器
 #include "SourceCameraPanel.h"   // 20261026 ZJH P2-c3：「图像源」页的相机区
+#include "CaliperWaveChart.h"    // 20261103 ZJH 卡尺波形图（场景 pinprofile / wavelock）
 #include "StationEdit.h"         // 20261103 ZJH 单工位多相机：组合根那一跳（场景 multicam 的钩子直接用它）
 #include "AppMode.h"             // 20261026 ZJH P2-c3：生产态改相机不登记
 #include <QComboBox>             // 20261026 ZJH P2-c3：图像源读哪台
@@ -1234,6 +1235,21 @@ int scenarioTouch(const QString& strRoot) {
     const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy, true);   // 20261029 ZJH 并列（不进主链）
     pump(100);
     expect(!strCal.isEmpty() && pRig->live().node(strCal) != nullptr, "a caliper under the image source", strCal + QStringLiteral(" ") + strWhy);
+    // 20261103 ZJH 新建卡尺缺省是自动找边：能取样，「调优」灰着并说原因（自动档按信噪比找边，阈值不起作用）；硬调也拒绝、不推命令
+    pEd->focusNode(QString::fromLatin1(kSt), strCal);
+    pump(100);
+    expect(pStrip->touchButtonEnabled() && !pStrip->tuneButtonEnabled() && pStrip->tuneButtonTip().contains(QStringLiteral("自动找边")),
+           "a new auto caliper can be sampled but not tuned, and says why", pStrip->tuneButtonTip());
+    {
+        const int nIndexAuto = pEd->draftModel().undoStack()->index();   // 20261103 ZJH 调之前撤销栈在哪
+        expect(!pEd->tuneCurrent(&strWhy) && strWhy.contains(QStringLiteral("自动找边")) && pEd->draftModel().undoStack()->index() == nIndexAuto,
+               "tuning an auto caliper is refused and pushes nothing", strWhy);
+    }
+    // 20261103 ZJH 下面测的是阈值档 + 边对的取样（老方案的卡尺）：切过去；换了找边方法「调优」当场放开
+    expect(pEd->setParamValue(strCal, QStringLiteral("method"), QStringLiteral("threshold"), &strWhy), "switch the sampled caliper to the threshold method", strWhy);
+    expect(pEd->setParamValue(strCal, QStringLiteral("mode"), QStringLiteral("pairs"), &strWhy), "and to pairs", strWhy);
+    pump(80);
+    expect(pStrip->tuneButtonEnabled(), "a threshold caliper can be tuned again (re-evaluated on the method change)", pStrip->tuneButtonTip());
     // 20261012 ZJH ① 不支持的工具：按钮灰、说原因、开不了（20261021 ZJH Q16b：斑点能取样了，换成判定）
     pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("判定"));
     pump(100);
@@ -1425,6 +1441,11 @@ int scenarioTouch(const QString& strRoot) {
     expect(!strPre.isEmpty() && !strCalPre.isEmpty(), "a caliper below a preprocess", strPre + QStringLiteral(" / ") + strCalPre + QStringLiteral(" ") + strWhy);
     const QString strPreKey = strPre + QStringLiteral(".image");   // 20261012 ZJH 预处理的输出图键
     expect(fnEff(strCalPre, "imageFrom").toString() == strPreKey, "the caliper reads the preprocess output", fnEff(strCalPre, "imageFrom").toString());
+    // 20261103 ZJH 新建卡尺缺省是自动 + 单边：下面按边对的暗条中心验，切成阈值档 + 边对（同 ② 那把）
+    expect(pEd->setParamValue(strCalPre, QStringLiteral("method"), QStringLiteral("threshold"), &strWhy)
+               && pEd->setParamValue(strCalPre, QStringLiteral("mode"), QStringLiteral("pairs"), &strWhy),
+           "the derived-image caliper uses threshold pairs", strWhy);
+    pump(50);
     pEd->focusNode(QString::fromLatin1(kSt), strCalPre);
     pump(100);
     expect(!pEd->setTouch(true, &strWhy) && !pEd->touchActive() && strWhy.contains(QStringLiteral("试跑")), "a caliper on a derived image needs a trial run first", strWhy);
@@ -2007,6 +2028,13 @@ int scenarioTuned(const QString& strRoot) {
     const QString strCal2 = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("图像源"), &strWhy);
     pump(100);
     expect(!strCal.isEmpty() && !strCal2.isEmpty() && strCal2 != strCal, "two calipers under the image source", strCal + QStringLiteral(" / ") + strCal2 + QStringLiteral(" ") + strWhy);
+    // 20261103 ZJH 本场景测阈值页签与「调优」（阈值档的事）：新建卡尺缺省是自动找边（阈值藏着、调优灰着），两把都切成阈值档 + 边对（老方案的卡尺）
+    for (const QString& strOne : {strCal, strCal2}) {
+        expect(pEd->setParamValue(strOne, QStringLiteral("method"), QStringLiteral("threshold"), &strWhy)
+                   && pEd->setParamValue(strOne, QStringLiteral("mode"), QStringLiteral("pairs"), &strWhy),
+               "switch to threshold pairs", strOne + QStringLiteral(" ") + strWhy);
+    }
+    pump(80);
     // 20261012 ZJH Q5 评审 B-5：阈值页签（露着的那个；重建后旧的藏着等 deleteLater）里有没有字是强调色
     auto fnWsTextLit = [pWs, colAccent]() {
         for (QWidget* pTab : pWs->findChildren<QWidget*>(QStringLiteral("param:threshold"))) {
@@ -4171,6 +4199,10 @@ int scenarioWsSwitch(const QString& strRoot) {
     // 20261029 ZJH 第二把卡尺：与第一把同类型、页签同名同键（缺陷正是「按新工具找到同名页签就写进去」）
     const QString strCal2 = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), QStringLiteral("几何运算"), &strWhy, true);
     expect(!strCal2.isEmpty() && strCal2 != strCal1, "insert a second caliper", strWhy);
+    // 20261103 ZJH 新建卡尺缺省是自动找边（阈值 / σ 页签藏着）：切成与第一把相同的阈值档 + 边对，两把的页签才同名同键（本场景的前提）
+    expect(pEd->setParamValue(strCal2, QStringLiteral("method"), QStringLiteral("threshold"), &strWhy)
+               && pEd->setParamValue(strCal2, QStringLiteral("mode"), QStringLiteral("pairs"), &strWhy),
+           "the second caliper uses the same threshold pairs as the first", strWhy);
     pump(100);
     pEd->focusNode(QString::fromLatin1(kSt), strCal1);   // 20261029 ZJH 选中第一把卡尺
     pump(80);
@@ -5299,6 +5331,7 @@ int scenarioPinBusy(const QString& strRoot) {
 // 20261102 ZJH 钉图 P4b 场景 pinprofile：幅值曲线搬回调机画面（用户 11-02「我的曲线图你怎么搞没了」）
 //   图像源（文件夹）→ 卡尺（框横穿竖边；方案里没勾「输出幅值曲线」）
 //   ① 选中卡尺：大图正下方露出曲线（有剖面、有边候选、阈值线 = 方案阈值 20）；方案里的 outputProfile 没被写
+//   20261103 ZJH 卡尺换成照 DEMO 的波形图（CaliperWaveChart）：阈值档照样拖阈值线写阈值，老的幅值曲线对卡尺收着
 //   ② 拖阈值线松手到 255（手发 thresholdChanged）：写进方案、自动重算量不到边、曲线还在（量不到边时剖面照出）且线跟到 255；撤销回 20 又量到
 //   ③ 选中图像源（不出曲线）：曲线收起；再选中卡尺：曲线回来，不重跑
 // ============================================================================
@@ -5315,18 +5348,19 @@ int scenarioPinProfile(const QString& strRoot) {
     PreviewStrip* pStrip = showPinStrip(pEd);                              // 20261102 ZJH 大图露面
     expect(pBar && pRunner && pStrip, "tool bar, runner and preview strip found");
     if (!pBar || !pRunner || !pStrip) return 1;                            // 20261102 ZJH 缺一样就测不下去
-    ProfileChart* pChart = pStrip->profileChart();                         // 20261102 ZJH 大图下面那张曲线
-    expect(pChart != nullptr, "the preview strip has a profile chart");
+    CaliperWaveChart* pChart = pStrip->waveChart();                        // 20261103 ZJH 大图下面那张卡尺波形图
+    expect(pChart != nullptr, "the preview strip has a caliper waveform chart");
     if (!pChart) return 1;                                                 // 20261102 ZJH 没有就测不下去
     QString strWhy;                                                        // 20261102 ZJH 失败原因（不用）
     expect(waitPinRuns(vecRuns, 1), "the entry run comes back", pBar->hintText());
     // 20261102 ZJH ① 选中卡尺：曲线露出来
     pEd->focusNode(QString::fromLatin1(kSt), kCal);                        // 20261102 ZJH 选中
     pump(700);                                                             // 20261102 ZJH 过去抖（有结果就不跑）
-    expect(!pChart->isHidden() && pChart->sampleCount() > 10 && pChart->candidateCount() >= 1,
-           "selecting the caliper shows its profile and edge candidates under the image",
-           QStringLiteral("%1 / %2").arg(pChart->sampleCount()).arg(pChart->candidateCount()));
-    expect(std::abs(pChart->threshold() - 20.0) < 1e-9, "the threshold line sits at the tool's threshold", QString::number(pChart->threshold()));
+    expect(!pChart->isHidden() && pChart->sampleCount() > 10 && pChart->peakCount() >= 1,
+           "selecting the caliper shows its waveform and peaks under the image",
+           QStringLiteral("%1 / %2").arg(pChart->sampleCount()).arg(pChart->peakCount()));
+    expect(pStrip->profileChart()->isHidden(), "the old profile chart stays hidden for the caliper");   // 20261103 ZJH 同一位置只露一张
+    expect(std::abs(pChart->gate() - 20.0) < 1e-9, "the threshold line sits at the tool's threshold", QString::number(pChart->gate()));
     expect(pRig->liveParam(kCal, QStringLiteral("outputProfile")) != QStringLiteral("true"), "the solution's 'output profile' switch is not written",
            pRig->liveParam(kCal, QStringLiteral("outputProfile")));
     // 20261102 ZJH ② 拖阈值线松手到 255：写进方案、自动重算、曲线跟着
@@ -5337,13 +5371,13 @@ int scenarioPinProfile(const QString& strRoot) {
            pRig->liveParam(kCal, QStringLiteral("threshold")));
     expect(waitPinRuns(vecRuns, nBefore2 + 1), "the drag recomputes by itself", pBar->hintText());
     expect(std::isnan(vecRuns.value(nBefore2).dEdgeCol), "with threshold 255 no edge is found", QString::number(vecRuns.value(nBefore2).dEdgeCol));
-    expect(!pChart->isHidden() && pChart->sampleCount() > 10 && std::abs(pChart->threshold() - 255.0) < 1e-9,
-           "the chart stays (the profile is there even without an edge) with the line at 255", QString::number(pChart->threshold()));
+    expect(!pChart->isHidden() && pChart->sampleCount() > 10 && std::abs(pChart->gate() - 255.0) < 1e-9,
+           "the chart stays (the profile is there even without an edge) with the line at 255", QString::number(pChart->gate()));
     pEd->undoRedo(true);                                                   // 20261102 ZJH 撤销那一下拖
     expect(waitPinRuns(vecRuns, nBefore2 + 2), "undoing the drag recomputes by itself", pBar->hintText());
     expect(vecRuns.value(nBefore2 + 1).dEdgeCol > 95.0 && vecRuns.value(nBefore2 + 1).dEdgeCol < 105.0, "after undo the edge is found again",
            QString::number(vecRuns.value(nBefore2 + 1).dEdgeCol));
-    expect(std::abs(pChart->threshold() - 20.0) < 1e-9, "the chart's line is back at 20", QString::number(pChart->threshold()));
+    expect(std::abs(pChart->gate() - 20.0) < 1e-9, "the chart's line is back at 20", QString::number(pChart->gate()));
     // 20261102 ZJH ③ 选中图像源（不出曲线）：收起；回到卡尺：回来，不重跑
     const int nBefore3 = static_cast<int>(vecRuns.size());                 // 20261102 ZJH 之前回来几次
     pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("图像源"));    // 20261102 ZJH 选中图像源
@@ -5354,6 +5388,79 @@ int scenarioPinProfile(const QString& strRoot) {
     expect(!pChart->isHidden() && pChart->sampleCount() > 10, "back on the caliper the chart is back", QString::number(pChart->sampleCount()));
     expect(static_cast<int>(vecRuns.size()) == nBefore3, "switching tools back and forth does not rerun", QString::number(vecRuns.size() - nBefore3));
     return g_nFails == 0 ? 0 : 1;   // 20261102 ZJH 子进程按它退出（expect 只计数）
+}
+
+// ============================================================================
+// 20261103 ZJH 场景 wavelock（用户 11-03 照 DEMO：波形上单击一个峰 = 锁定那条边）：
+//   图像源（文件夹）→ 卡尺（框横穿第 100 列竖边；单边找位）
+//   ① 换成「自动」找边：大图下面露出照 DEMO 的波形图（有区域图、能单击、边上有峰）
+//   ② 单击边上那个峰：取边改「指定位置」、锁定位置 ≈ 39.5（框起点 60 列起算）、极性 +1、尺度 / 对比度 / 信噪比门槛写上；一步撤销回去
+//   ③ 单击没有峰的地方：不写参数，顶栏说单击峰
+// ============================================================================
+int scenarioWaveLock(const QString& strRoot) {
+    const QString strDir = strRoot + QStringLiteral("/imgs");   // 20261103 ZJH 图片文件夹
+    writeEdgeImages(strDir);                                    // 20261103 ZJH 两张带竖边的图
+    const QString kCal = QStringLiteral("卡尺");                // 20261103 ZJH 节点名
+    ToolUiRig* pRig = pinLiveRig(strRoot, strDir, caliperRoi(110.0, 50.0), false);   // 20261103 ZJH 框跨列 60..160，竖边在 99.5
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261103 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());       // 20261103 ZJH 顶栏（提示）
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                    // 20261103 ZJH 本地试跑的执行器
+    QVector<PinRun> vecRuns;                                               // 20261103 ZJH 每轮结果
+    if (pRunner) recordPinRuns(pEd, pRunner, &vecRuns);                    // 20261103 ZJH 露面之前就接上
+    PreviewStrip* pStrip = showPinStrip(pEd);                              // 20261103 ZJH 大图露面
+    expect(pBar && pRunner && pStrip, "tool bar, runner and preview strip found");
+    if (!pBar || !pRunner || !pStrip) return 1;
+    CaliperWaveChart* pWave = pStrip->waveChart();                         // 20261103 ZJH 波形图
+    expect(pWave != nullptr, "the preview strip has a waveform chart");
+    if (!pWave) return 1;
+    QString strWhy;                                                        // 20261103 ZJH 失败原因
+    expect(waitPinRuns(vecRuns, 1), "the entry run comes back", pBar->hintText());
+    // 20261103 ZJH ① 换成自动找边
+    const int nBefore1 = static_cast<int>(vecRuns.size());
+    expect(pEd->setParamValue(kCal, QStringLiteral("method"), QStringLiteral("auto"), &strWhy), "switch to auto edge finding", strWhy);
+    expect(waitPinRuns(vecRuns, nBefore1 + 1), "the switch recomputes by itself", pBar->hintText());
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);                        // 20261103 ZJH 选中卡尺
+    pump(700);                                                             // 20261103 ZJH 过去抖
+    expect(!pWave->isHidden() && pWave->clickable() && pWave->peakCount() >= 1, "the auto caliper shows a clickable waveform with peaks",
+           QStringLiteral("%1 / %2").arg(pWave->peakCount()).arg(pWave->sampleCount()));
+    // 20261103 ZJH ② 单击边上那个峰（线上位置 39.5）
+    const auto fnClick = [pWave](double dT) {   // 20261103 ZJH 在波形图上单击线上位置 dT
+        const QPointF pt(pWave->xForPosition(dT), 0.5 * pWave->height());
+        QMouseEvent evPress(QEvent::MouseButtonPress, pt, pWave->mapToGlobal(pt), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(pWave, &evPress);
+        QMouseEvent evRelease(QEvent::MouseButtonRelease, pt, pWave->mapToGlobal(pt), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(pWave, &evRelease);
+    };
+    const QString strSelBefore = pRig->liveParam(kCal, QStringLiteral("edgeSelect"));   // 20261103 ZJH 锁之前的取边
+    const int nBefore2 = static_cast<int>(vecRuns.size());
+    fnClick(39.5);
+    pump(50);
+    expect(pRig->liveParam(kCal, QStringLiteral("edgeSelect")) == QStringLiteral("position"), "the click sets edge select to the given position",
+           pRig->liveParam(kCal, QStringLiteral("edgeSelect")) + QStringLiteral(" / ") + pBar->hintText());
+    // 20261103 ZJH 锁的是那条边在参考图上的点（竖边列 99.5、框中线行 100）
+    expect(std::abs(pRig->liveParam(kCal, QStringLiteral("lockCol")).toDouble() - 99.5) < 0.5 && std::abs(pRig->liveParam(kCal, QStringLiteral("lockRow")).toDouble() - 100.0) < 0.5,
+           "the lock point is the edge in reference coordinates", pRig->liveParam(kCal, QStringLiteral("lockRow")) + QStringLiteral(" / ") + pRig->liveParam(kCal, QStringLiteral("lockCol")));
+    expect(pRig->liveParam(kCal, QStringLiteral("lockPolarity")) == QStringLiteral("1"), "dark to bright is locked", pRig->liveParam(kCal, QStringLiteral("lockPolarity")));
+    expect(pRig->liveParam(kCal, QStringLiteral("lockSigma")).toDouble() > 0.0 && pRig->liveParam(kCal, QStringLiteral("lockContrast")).toDouble() > 0.0
+               && pRig->liveParam(kCal, QStringLiteral("minSnr")).toDouble() >= 4.0,
+           "scale, contrast and the signal gate are written",
+           QStringLiteral("%1 / %2 / %3").arg(pRig->liveParam(kCal, QStringLiteral("lockSigma")), pRig->liveParam(kCal, QStringLiteral("lockContrast")),
+                                             pRig->liveParam(kCal, QStringLiteral("minSnr"))));
+    expect(waitPinRuns(vecRuns, nBefore2 + 1), "the lock recomputes by itself", pBar->hintText());
+    expect(vecRuns.value(nBefore2).dEdgeCol > 98.5 && vecRuns.value(nBefore2).dEdgeCol < 100.5, "the locked run measures the edge",
+           QString::number(vecRuns.value(nBefore2).dEdgeCol));
+    pEd->undoRedo(true);   // 20261103 ZJH 一步撤销
+    pump(50);
+    expect(pRig->liveParam(kCal, QStringLiteral("edgeSelect")) == strSelBefore, "one undo takes the whole lock back", pRig->liveParam(kCal, QStringLiteral("edgeSelect")));
+    expect(waitPinRuns(vecRuns, nBefore2 + 2), "the undo recomputes by itself", pBar->hintText());
+    pump(700);
+    // 20261103 ZJH ③ 单击没有峰的地方（框起点附近是平的）：不写，顶栏说单击峰
+    fnClick(5.0);
+    pump(50);
+    expect(pRig->liveParam(kCal, QStringLiteral("edgeSelect")) == strSelBefore, "a click away from peaks writes nothing", pRig->liveParam(kCal, QStringLiteral("edgeSelect")));
+    expect(pBar->hintText().contains(QStringLiteral("峰")), "the top bar says to click a peak", pBar->hintText());
+    if (g_nFails == 0) std::printf("PASS wavelock\n");
+    return g_nFails;
 }
 
 // ============================================================================
@@ -6003,6 +6110,7 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("pinbusy")) nRc = scenarioPinBusy(strRoot);             // 20261102 ZJH 钉图 P2 忙时合并不丢最后一次
     else if (strScenario == QStringLiteral("pinselect")) nRc = scenarioPinSelect(strRoot);         // 20261102 ZJH 钉图 P2 点进工具就有结果、记录流不顶掉、训练存调机图
     else if (strScenario == QStringLiteral("pinprofile")) nRc = scenarioPinProfile(strRoot);       // 20261102 ZJH 钉图 P4b 幅值曲线在大图下面、拖线写阈值
+    else if (strScenario == QStringLiteral("wavelock")) nRc = scenarioWaveLock(strRoot);           // 20261103 ZJH 卡尺波形图单击峰锁边
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -6387,4 +6495,13 @@ TEST_CASE("pin P4b profile: selecting a caliper shows its amplitude profile unde
     INFO(strOut.toStdString());   // 20261102 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261102 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS pinprofile")));   // 20261102 ZJH 结论行
+}
+
+// 20261103 ZJH 用户 11-03「这个曲线图不友好，不像 visionpro，跟你参考的 demo 也不一样」
+TEST_CASE("11-03 caliper waveform chart: an auto caliper shows the DEMO-style waveform, a click on the edge peak locks that edge in one undo step, a click away from peaks says to click a peak") {
+    QString strOut;
+    const int nRc = runToolUiChildProcess(QStringLiteral("wavelock"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wavelock")));
 }

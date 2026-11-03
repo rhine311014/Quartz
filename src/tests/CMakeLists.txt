@@ -244,6 +244,8 @@ add_executable(quartz_tests
     # 精确给出，不靠另一套算法反推；系统偏差与重复性分开判，门槛留实测值 1.5–3 倍余量并各自注了实测数
     TestSubpixelAccuracy.cpp
     TestCaliper.cpp
+    # 20261103 ZJH 卡尺「自动」找边（00公共/EdgeScan.h，照用户 DEMO）的纯剖面用例
+    TestEdgeScan.cpp
     TestFindCircle.cpp
     # 20261012 ZJH Q5 easyTouch 取样与一键调优：合成图上的算法用例（光标处候选、极性、阈值、原因）与
     # 合同用例（装真插件，把建议写进卡尺 / 找圆 / 拟合直线跑，量到的与真值对得上；键名一致性也在这里钉住）

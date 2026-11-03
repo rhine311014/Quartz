@@ -8,6 +8,7 @@
 #include "IconNames.h"   // 20261028 ZJH P3-b：缩放按钮与区域形状的图标名
 #include "Icons.h"       // 20261028 ZJH P3-b：themedIcon
 #include "ProfileChart.h"   // 20261102 ZJH 钉图 P4b：大图下面的幅值曲线
+#include "CaliperWaveChart.h"   // 20261103 ZJH 卡尺波形图
 
 #include <QAbstractButton>   // 20260925 ZJH B5：QButtonGroup::buttonClicked 的形参类型
 #include <QButtonGroup>      // 20260925 ZJH B5：「底图 | 输入 | 输出」三颗互斥
@@ -350,6 +351,14 @@ PreviewStrip::PreviewStrip(QWidget* pParent) : QWidget(pParent) {
     pLayout->addWidget(m_pProfile, 0);             // 20261102 ZJH 排在大图下面、摘要上面
     // 20261102 ZJH 拖阈值线松手：转给宿主（写不写、跑不跑由它定）
     connect(m_pProfile, &ProfileChart::thresholdChanged, this, &PreviewStrip::profileThresholdChanged);
+    // 20261103 ZJH 卡尺波形图：同一位置（大图下面），缺省收着；高度比幅值曲线高（上面多一条区域图）
+    m_pWave = new CaliperWaveChart(this);
+    m_pWave->setObjectName(QStringLiteral("psWave"));   // 20261103 ZJH 对象名：用例按名找
+    m_pWave->setMinimumHeight(200);                     // 20261103 ZJH 区域图 + 曲线 + 图例放得下
+    m_pWave->hide();                                    // 20261103 ZJH 缺省收着
+    pLayout->insertWidget(pLayout->indexOf(m_pProfile) + 1, m_pWave, 0);   // 20261103 ZJH 紧挨幅值曲线（两者只露一个）
+    connect(m_pWave, &CaliperWaveChart::positionClicked, this, &PreviewStrip::waveClicked);             // 20261103 ZJH 单击锁边
+    connect(m_pWave, &CaliperWaveChart::thresholdChanged, this, &PreviewStrip::profileThresholdChanged);   // 20261103 ZJH 阈值档拖阈值线
 
     // ---- 底部：检查项摘要 ----
     m_pSummary = new ElidedChip(this);
@@ -410,6 +419,20 @@ void PreviewStrip::showProfile(const QVector<double>& vecProfile, const QVector<
     m_pProfile->show();                                                     // 20261102 ZJH 露出来
 }
 
+// 20261103 ZJH 喂一轮卡尺波形并露出来（幅值曲线收起：两者同一位置只露一个）
+void PreviewStrip::showWave(const QVariantMap& mapWave, const QString& strNote) {
+    hideProfile();                      // 20261103 ZJH 收起幅值曲线
+    m_pWave->setWave(mapWave, strNote);   // 20261103 ZJH 喂数据
+    m_pWave->show();                    // 20261103 ZJH 露出来
+}
+
+// 20261103 ZJH 收起波形图并清掉数据
+void PreviewStrip::hideWave() {
+    if (m_pWave->isHidden()) return;   // 20261103 ZJH 已经收着
+    m_pWave->clear();                  // 20261103 ZJH 清数据
+    m_pWave->hide();                   // 20261103 ZJH 收起
+}
+
 // 20261102 ZJH 钉图 P4b：收起曲线并清掉数据（下次露出不会先闪一下旧曲线）
 void PreviewStrip::hideProfile() {
     if (m_pProfile->isHidden()) return;   // 20261102 ZJH 已经收着：不动（免得每次选中都重排版面）
@@ -446,7 +469,7 @@ void PreviewStrip::setRoiButtonsVisible(bool bVisible) {
 }
 
 // 20261031 ZJH 摆取样与调优两颗按钮的可用、按下与提示
-void PreviewStrip::setTouchState(bool bAvailable, bool bActive, const QString& strWhy, bool bTunable, const QString& strTouchTip) {
+void PreviewStrip::setTouchState(bool bAvailable, bool bActive, const QString& strWhy, bool bTunable, const QString& strTouchTip, const QString& strTuneWhy) {
     const QSignalBlocker blk(m_pBtnTouch);   // 20261012 ZJH 摆状态不发信号
     m_pBtnTouch->setEnabled(bAvailable);     // 20261031 ZJH 能不能取样
     m_pBtnTouch->setChecked(bAvailable && bActive);  // 20261031 ZJH 能用且取样开着才按下
@@ -458,6 +481,7 @@ void PreviewStrip::setTouchState(bool bAvailable, bool bActive, const QString& s
     // 20261031 ZJH 调优的提示：灰着说原因，能用说做什么，这类工具不支持就说改用取样
     m_pBtnTune->setToolTip(!bAvailable ? strWhy
                                        : (bTunable ? tr("一键调优：按当前框估阈值、边极性与最小分数（不动框）")
+                                                   : !strTuneWhy.isEmpty() ? strTuneWhy   // 20261103 ZJH 宿主给了具体原因就说它
                                                    : tr("这个工具没有一键调优（只给卡尺、找圆、拟合直线）：用「取样」单击定参")));
 }
 
@@ -465,6 +489,7 @@ bool PreviewStrip::touchButtonEnabled() const { return m_pBtnTouch->isEnabled();
 bool PreviewStrip::touchButtonChecked() const { return m_pBtnTouch->isChecked(); }  // 20261031 ZJH 用例读：取样是否开着
 bool PreviewStrip::tuneButtonEnabled() const { return m_pBtnTune->isEnabled(); }    // 20261031 ZJH 用例读：调优按钮能不能按
 QString PreviewStrip::touchButtonTip() const { return m_pBtnTouch->toolTip(); }     // 20261031 ZJH 用例读：取样按钮的提示
+QString PreviewStrip::tuneButtonTip() const { return m_pBtnTune->toolTip(); }       // 20261103 ZJH 用例读：调优按钮的提示
 void PreviewStrip::clickTouchButton() { m_pBtnTouch->click(); }                     // 20261031 ZJH 用例按：与用户点取样同一条路
 void PreviewStrip::clickTuneButton() { m_pBtnTune->click(); }                       // 20261031 ZJH 用例按：与用户点调优同一条路
 

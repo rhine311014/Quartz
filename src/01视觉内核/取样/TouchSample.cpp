@@ -1266,7 +1266,13 @@ QVariantMap touchCarryParams(TouchTool eTool, const QVariantMap& curParams) {
     // 20261012 ZJH 卡尺另抄模式：单边 / 边对的建议长得不一样，模式不抄过去新卡尺会按缺省（边对）去量单边的框
     if (eTool == TouchTool::Caliper && curParams.contains(kKeyMode)) map.insert(kKeyMode, curParams.value(kKeyMode));
     // 20261012 ZJH Q5 评审 A-6：卡尺另抄选边口径（单边的建议按它压竞争边）
-    if (eTool == TouchTool::Caliper && curParams.contains(QStringLiteral("edgeSelect"))) map.insert(QStringLiteral("edgeSelect"), curParams.value(QStringLiteral("edgeSelect")));
+    // 20261103 ZJH 「指定位置」锁的是当前卡尺那一条边的点，抄过去不对（新卡尺量的是单击处）——换成离框中心最近
+    if (eTool == TouchTool::Caliper && curParams.contains(QStringLiteral("edgeSelect"))) {
+        const QString strSel = curParams.value(QStringLiteral("edgeSelect")).toString();   // 20261103 ZJH 当前卡尺的取边
+        map.insert(QStringLiteral("edgeSelect"), strSel == QStringLiteral("position") ? QStringLiteral("center") : strSel);
+    }
+    // 20261103 ZJH 卡尺另抄找边方法与自动档两项：新建卡尺缺省是自动档，不抄的话从阈值档卡尺 Ctrl 追加出来的会变成自动档、写进去的阈值白写
+    if (eTool == TouchTool::Caliper) fnCarry({"method", "minSnr", "channel"});
     return map;                                 // 20261012 ZJH 照抄清单
 }
 
