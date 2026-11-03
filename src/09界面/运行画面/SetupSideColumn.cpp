@@ -37,11 +37,10 @@ QVector<RecentRunRow> recentRunRows(const vision::Flow& flow, const QVector<visi
         RecentRunRow row;                     // 20261103 ZJH 这一行
         row.strNode = r.strName;              // 20261103 ZJH 工具名（点它选中的就是它）
         row.strName = r.strName;              // 20261103 ZJH 第一列写工具名
-        row.strResult = flowRowResultText(r); // 20261103 ZJH 结果：与流程清单逐字一样
+        // 20261103 ZJH 结果：与流程清单逐字一样；要人管的补上为什么（20261104 ZJH S2：这条口径收进 flowRowLineText，清单行的「一行结果」同一份）
+        row.strResult = flowRowLineText(r);
         row.strTime = flowRowTimeText(r);     // 20261103 ZJH 耗时：同上
         row.tone = flowRowResultTone(r);      // 20261103 ZJH 成没成：同上
-        const QString strWhy = r.strError.section(QLatin1Char('\n'), 0, 0).trimmed();   // 20261103 ZJH 算子写的原因第一行（同流程框上那句）
-        if (row.tone == ResultTone::Ng && !strWhy.isEmpty()) row.strResult += QStringLiteral(" · ") + strWhy;   // 20261103 ZJH 要人管的补上为什么
         if (r.bHasResult) ++nRan;             // 20261103 ZJH 有结论
         if (row.tone == ResultTone::Ng || row.tone == ResultTone::Warn) ++nBad;   // 20261103 ZJH 没过（超差 / 没量出来 / 超时）
         if (r.bHasResult && r.status != abi::ToolStatus::Skipped) nSumUs += r.nUs;   // 20261103 ZJH 真跑了的才算进合计

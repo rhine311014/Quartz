@@ -425,6 +425,7 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pFlowList, &FlowListView::runToNodeRequested, this, &FlowEditController::onRunToNode);
     // 20260925 ZJH A4 修复：清单双击（与卡片 ▶ 同语义「只运行本节点」）原先**没接线**——
     // 信号一直在发（FlowListView.cpp 双击那段），只有画布那一路接了，双击清单什么都不发生
+    // 20261104 ZJH S2：双击改成同画布双击（nodeActivated，见下面工具流程那段）；这条信号如今只由右键「只运行本节点」发
     connect(m_pFlowList, &FlowListView::runOnlyNodeRequested, this, &FlowEditController::onRunOnlyNode);
     // 20260925 ZJH A4：清单右键新增「停用/启用」，与卡片勾选框、画布右键走**同一个**画布方法（命令 + 重画 + 播报）
     // 20261010 ZJH Q1-13：停用 / 删除 / 改名先过装配主干的锁（锁着只在顶栏说原因，不改模型）
@@ -492,6 +493,18 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     });
     // 20261031 ZJH 画布选中变了：工具流程高亮跟上
     connect(m_pCanvas, &FlowCanvas::nodeSelected, m_pToolFlow, &ToolFlowView::setSelectedNode);
+    // 20261104 ZJH S2（设计 2026-11-03-quartz-field-layout-design §4 P1「左栏」）：宿主接管时清单是工具流程区的「列表」那一页——
+    // 鼠标点一行 = 在工具流程上点它（发工具流程的 nodeClicked：点的就是已选中的那个时画布没有选中信号，宿主靠它从步骤页换回工作区）。
+    // 选中本身仍走上面「清单 nodeSelected → 画布 selectNode」那条（画布是唯一的选中源与写入方）；独立编辑器版面里工具流程不露，不转
+    connect(m_pFlowList, &FlowListView::rowClicked, this, [this](const QString& strNode) {
+        if (m_bPanelsDetached) m_pToolFlow->clickFromList(strNode);   // 20261104 ZJH 只在宿主接管时
+    });
+    // 20261104 ZJH S2：清单双击一行 = 画布上双击卡片 / 工具流程上双击方框（选中它、没建过模的模板类直接进框选）；原来是只运行本节点，那件事留在右键
+    connect(m_pFlowList, &FlowListView::nodeActivated, this, &FlowEditController::onNodeCardActivated);
+    // 20261104 ZJH S2：从工具库拖到清单上 = 拖到工具流程画布上（插到落点那一行后面、接进链里；落在空白插到最后）——同 insertRequested 那条路
+    connect(m_pFlowList, &FlowListView::toolDropped, this, [this](const QString& strType, const QString& strAnchor) {
+        insertTool(strType, ToolCatalog::info(strType).strDisplay, strAnchor, nullptr);   // 20261104 ZJH 显示名从目录取（同画布拖放）；失败原因在顶栏
+    });
     // 20261031 ZJH 工具流程插入工具：接在锚点后面
     connect(m_pToolFlow, &ToolFlowView::insertRequested, this, [this](const QString& strType, const QString& strDisplay, const QString& strAnchor) {
         insertTool(strType, strDisplay, strAnchor, nullptr);   // 20261011 ZJH 失败原因在顶栏
@@ -1204,6 +1217,7 @@ QWidget* FlowEditController::toolBoxWidget()  const { return m_pToolBox; }  // 2
 QWidget* FlowEditController::canvasWidget()   const { return m_pCanvas; }   // 20261031 ZJH 节点画布部件
 QWidget* FlowEditController::previewWidget()  const { return m_pPreview; }  // 20261031 ZJH 预览条部件
 // 20260925 ZJH B2：交出页签容器（参数｜结果）。20260930 ZJH 调机界面改版：交出去之后还多一页「流程」（见 setPanelsDetached）
+// 20261104 ZJH S2：「流程」那一页撤了（清单进工具流程区），这里只剩「参数｜结果」
 QWidget* FlowEditController::propsWidget()    const { return m_pPropsTabs; }
 QWidget* FlowEditController::toolBarWidget()  const { return m_pToolBar; }    // 20261031 ZJH 编辑器顶栏部件
 QWidget* FlowEditController::toolFlowWidget() const { return m_pToolFlow; }   // 20261011 ZJH Q2b-T4
@@ -1264,7 +1278,7 @@ bool FlowEditController::baseChainSame(const vision::Flow& flowNow, const QStrin
     return true;   // 20261101 ZJH 同一条
 }
 
-// 20261031 ZJH 部件交给宿主摆或收回：顶栏收品牌字，流程清单装进右栏页签
+// 20261031 ZJH 部件交给宿主摆或收回：顶栏收品牌字，流程清单装进右栏页签（20261104 ZJH S2：改装进工具流程区「列表」那一页）
 void FlowEditController::setPanelsDetached(bool bDetached) {
     m_bPanelsDetached = bDetached;  // 20261031 ZJH 记下部件归不归宿主
     // 20260922 ZJH 部件交出去 = 工具栏从"独立窗口的顶栏"变成"主窗口里的一条"，
@@ -1275,16 +1289,24 @@ void FlowEditController::setPanelsDetached(bool bDetached) {
     // 为什么进右栏而不是左栏：它是四列表（序/节点/结果/耗时），左栏只有 2 列宽，结果与耗时会被挤掉，
     // 而调参时要盯的恰恰是耗时那一列；右栏 3 列宽，与它原先在底带里占的宽度一样。
     // 清单是普通部件（不含原生窗口），换父无妨——「只许启动期换一次父」那条约束只管预览条里的 HALCON 窗口
-    if (!m_pPropsTabs || !m_pFlowList) return;   // 构造期之前被调到（不会发生）：什么都不动
-    const int nTab = m_pPropsTabs->indexOf(m_pFlowList);   // 清单此刻是不是已经在页签里（-1 = 不在）
+    // 20261104 ZJH S2（设计 2026-11-03-quartz-field-layout-design §4 P1「左栏」：工具流程缺省显示 FlowListView，标题栏可切「列表 / 画布」）：
+    // 上面那段 09-30 的去处作废——右栏页签容器早就不上屏了（Q17-P3），清单一直躺在看不见的「流程」页里。交出去时改装进工具流程区当「列表」那一页，
+    // 缺省就看它（左栏 3 列宽：清单行改成小卡片，状态 / 名字 / 类别 / 一行结果 / 耗时两行摆得下）；收回来照旧放回左栏工具箱底下，独立编辑器的样子不变
+    if (!m_pToolFlow || !m_pFlowList) return;   // 构造期之前被调到（不会发生）：什么都不动
     // 20261031 ZJH 交出去
     if (bDetached) {
-        // 交出去：没装过才装，重复调用不会多出一页
-        if (nTab < 0) m_pPropsTabs->addTab(m_pFlowList, tr("流程"));
-    } else if (nTab >= 0) {  // 20261031 ZJH 收回来且清单在页签里
-        // 收回来（独立窗口版面）：从页签里摘下，放回左栏工具箱底下原来那格
-        m_pPropsTabs->removeTab(nTab);
+        // 交出去：没装过才装（setListView 同一个清单重复交不会多出一页）
+        if (m_pToolFlow->listView() != m_pFlowList) {
+            m_pToolFlow->setListView(m_pFlowList);            // 20261104 ZJH 换父进工具流程区（普通部件，换父无妨）
+            m_pToolFlow->setFlowMode(ToolFlowMode::List);     // 20261104 ZJH 宿主接管时缺省「列表」（只在第一次交出去时定，之后用户切的看法留着）
+        }
+        m_pFlowList->setHosted(true);                         // 20261104 ZJH 「流程」标题与底部合计让给工具流程区
+    } else if (m_pToolFlow->listView() == m_pFlowList) {      // 20261031 ZJH 收回来且清单在工具流程区里
+        // 收回来（独立窗口版面）：从工具流程区摘下，放回左栏工具箱底下原来那格
+        m_pToolFlow->setListView(nullptr);                    // 20261104 ZJH 摘下（工具流程退回画布）
+        m_pFlowList->setHosted(false);                        // 20261104 ZJH 标题与合计回来
         if (m_pLeftSplit) m_pLeftSplit->addWidget(m_pFlowList);  // 20261031 ZJH 放回左栏工具箱底下
+        m_pFlowList->show();                                  // 20261104 ZJH 叠放摘下时藏了它：分割器里要露
     }
 }
 

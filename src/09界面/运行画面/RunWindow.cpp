@@ -2377,6 +2377,7 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     m_pFlowToolBox = pEditor->toolBoxWidget();         // 20261031 ZJH 工具目录
     m_pFlowCanvas  = pEditor->canvasWidget();          // 20261031 ZJH 节点画布
     // 20260930 ZJH 流程清单不再单独接管：下面 setPanelsDetached(true) 时编辑器自己把它装进 m_pFlowProps 页签
+    // 20261104 ZJH S2：改装进工具流程区（m_pFlowToolFlow）当「列表」那一页，跟着工具流程区摆
     m_pFlowPreview = pEditor->previewWidget();
     m_pFlowBar     = pEditor->toolBarWidget();         // 20261031 ZJH 编辑器顶栏
     wireWizardEntry();      // 20261011 ZJH Q2e-T6：向导页先到的话，这里接上入口
@@ -3278,6 +3279,7 @@ void RunWindow::applyPanels() {
     // （QGridLayout::removeWidget 只解除布局关系，父子关系不动），于是 m_pGrid 里那个带 GL 上下文的
     // 视图全程不会被重新挂父，设计 §3.4 那条"中央画面一个实例原地不动"在两态之间都成立
     // 20260930 ZJH 流程清单不在这张名单里：它住在 m_pFlowProps 页签里，对它 hide() 会让那一页变成空白（见头文件 m_pFlowPreview 上方那段）
+    // 20261104 ZJH S2：如今住在工具流程区「列表」那一页里（叠放管它露藏），同理不进名单
     const QVector<QWidget*> vecAll = {m_pRail, m_pStationList, m_pNav, m_pGrid, m_pVerdict, m_pChecks,   // 20261024 ZJH P2-a3：工位列表只在调机态摆
                                       m_pStats, m_pProps, m_pSpcPanel, m_pSetupPanels,
                                       m_pAlarmPanel, m_pLogPanel, m_pHistoryPanel,   // 20260915 ZJH M3-T5 / M3-T4
@@ -4762,7 +4764,10 @@ void RunWindow::placeSetupLayout() {
         // 20261103 ZJH S1b（设计 §3 第二行、§4 P1「步骤条行」）：编辑器顶栏那一行改成「步骤条 + 右端按钮」——检测模式藏方案标签、工位下拉、新建装配、精度体检、添加工具；
         // 「添加工具…」挪到工具库标题条
         if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar)) pBar->setInspectionMode(true);   // 20261103 ZJH 顶栏检测模式
-        if (auto* pBox = qobject_cast<ToolBox*>(m_pFlowToolBox)) pBox->setAddToolShown(true);      // 20261103 ZJH 工具库标题条露「添加工具…」
+        if (auto* pBox = qobject_cast<ToolBox*>(m_pFlowToolBox)) {
+            pBox->setAddToolShown(true);      // 20261103 ZJH 工具库标题条露「添加工具…」
+            pBox->setQuickToolsShown(true);   // 20261104 ZJH S2（设计 §4 P1「左栏」）：标题条下露一排常用签（点一下插在选中工具后面）
+        }
         if (m_pStepBar) m_pStepBar->show();                                                        // 20261103 ZJH 步骤条露
         if (m_pSideColumn) {   // 20261103 ZJH S1a：整页右栏（接了编辑器才有）
             setSideTabsOnColumn(true);   // 20261103 ZJH 说明栏交到右栏下块、「最近一次」露
@@ -4785,7 +4790,10 @@ void RunWindow::placeSetupLayout() {
         // 20261103 ZJH S1b：装配排法照旧——顶栏回旧样子（方案标签、工位下拉、新建装配、精度体检、添加工具按各自的规则回来）、步骤条藏、工具库标题条不露「添加工具…」；
         // 步骤页上面已摘下藏起，切回检测工位时先看工作区
         if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar)) pBar->setInspectionMode(false);   // 20261103 ZJH 顶栏旧样子
-        if (auto* pBox = qobject_cast<ToolBox*>(m_pFlowToolBox)) pBox->setAddToolShown(false);      // 20261103 ZJH 「添加工具…」回顶栏
+        if (auto* pBox = qobject_cast<ToolBox*>(m_pFlowToolBox)) {
+            pBox->setAddToolShown(false);      // 20261103 ZJH 「添加工具…」回顶栏
+            pBox->setQuickToolsShown(false);   // 20261104 ZJH S2：装配排法不露常用签（工具库照旧，挂卡槽从树里拖）
+        }
         if (m_pStepBar) m_pStepBar->hide();                                                        // 20261103 ZJH 步骤条藏
         m_pStepPageOn = nullptr;                                                                   // 20261103 ZJH 不在步骤页上
         m_pPanelGrid->addWidget(m_pStationList, 0, 0, kStationListRows, 2);

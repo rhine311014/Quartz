@@ -7,6 +7,7 @@
 // 20261028 ZJH P3-z（设计 §2，原型 A）订正：类别色从工具行的圆点挪到类别行——一级项挂「类别色方块 + 白色类别图标」，二级项只有中文名
 #include "ToolCatalog.h"   // 20261103 ZJH S1b：focusCategories 的参数类型（ToolCategory）
 
+#include <QPair>   // 20261104 ZJH S2：常用签表（类型名, 签）
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -51,6 +52,17 @@ public:
     // 20261103 ZJH S1b：步骤条点「定位 / 测量」而流程里还没有这类工具——清掉搜索词、只展开这几类（别的收起）、滚到第一类并选中它、搜索框拿焦点
     void focusCategories(const QVector<ToolCategory>& vecCategories);
     QStringList expandedCategories() const;   // 20261103 ZJH 用例：此刻展开着的类别名（树上的顺序）
+    // 20261104 ZJH S2（设计 2026-11-03-quartz-field-layout-design §4 P1「工具库……顶上加一排常用」）：搜索框上方一排常用签——
+    // 图像源 / 轮廓匹配 / 卡尺 / 找圆 / 斑点 / 判定 / 发送结果。点一下 = 双击树里那一项（发 toolActivated，编辑器插在选中工具后面）；
+    // 窄了换行、不撑最小宽。缺省藏（独立编辑器与装配排法照旧）；检测工位调机态由运行画面打开（同 setAddToolShown）
+    void setQuickToolsShown(bool bShown);
+    bool quickToolsShown() const;                                   // 20261104 ZJH 用例：常用签那一排开没开（宿主要不要）
+    QStringList quickTools() const;                                 // 20261104 ZJH 用例：签上的工具类型名（摆的顺序；目录里没有 / 缺省隐藏的不摆）
+    QPushButton* quickToolButton(const QString& strType) const;     // 20261104 ZJH 用例：某个工具的签（没有 = 空）
+    QWidget* quickToolStrip() const { return m_pQuickStrip; }       // 20261104 ZJH 用例：签那一排（换行看它的 heightForWidth）
+    // 20261104 ZJH S2：本部件不往外报「高随宽变」——常用签那一排会随宽换行，但只在本部件里面由竖排按宽度分高（树让出来），
+    // 往外照旧按最小尺寸摆；否则网格与主窗口一路都变成按宽算高，主窗口的最小尺寸算法不认它
+    bool hasHeightForWidth() const override { return false; }
 
 signals:
     // 20261011 ZJH Q2b-T4（MERLIC 工具库）：双击 / 回车 / 空格一个工具 = 把它加进流程（编辑器插到选中工具下方，没选中插到最后）
@@ -62,8 +74,12 @@ private:
     void rebuildTree();                       // 按 ToolCatalog::all() 分组重建一级/二级项；受 m_bShowHidden 影响
     void applyFilter(const QString& strText);  // 搜索框 textChanged：逐项按中文名过滤，类别项在全部子项隐藏时也隐藏
 
+    void rebuildQuickTools();              // 20261104 ZJH S2：按目录重摆常用签（缺省隐藏的工具跟着 m_bShowHidden）
     RegionHeader* m_pHeader   = nullptr;   // 20261028 ZJH P3-i：「工具库」区块标题条
     QPushButton* m_pBtnAddTool = nullptr;  // 20261103 ZJH S1b：标题条右侧「添加工具…」（缺省藏）
+    QWidget*     m_pQuickStrip = nullptr;  // 20261104 ZJH S2：常用签那一排（缺省藏；里面是换行排布）
+    bool         m_bQuickShown = false;    // 20261104 ZJH S2：宿主要不要常用签（检测排法要、装配排法与独立编辑器不要）
+    QVector<QPair<QString, QPushButton*>> m_vecQuick;   // 20261104 ZJH S2：（类型名, 签）按摆的顺序
     QLineEdit*   m_pSearch    = nullptr;   // 20261031 ZJH 顶部搜索框
     ToolBoxTree* m_pTree      = nullptr;   // 20261031 ZJH 工具树（自定义子类，负责拖出）
     bool         m_bShowHidden = false;    // 20261031 ZJH 是否连缺省隐藏的工具也列出

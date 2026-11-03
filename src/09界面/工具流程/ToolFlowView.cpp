@@ -12,8 +12,13 @@
 #include "FlowGroups.h"    // 20261029 ZJH 审核 A8-3：groupTailMember（插到群组之后的锚点，与 planToolInsert 共用）
 #include "ToolRegistry.h"
 #include "ElidedChip.h"    // 20261102 ZJH 钉图 P3：底部试跑合计按实际宽度省略、不撑左栏
+#include "ThemedWidgets.h" // 20261104 ZJH S2：顶上的「工具流程」标题条（RegionHeader）
 
+#include <QAbstractButton>   // 20261104 ZJH S2：QButtonGroup::buttonClicked 的形参
+#include <QButtonGroup>      // 20261104 ZJH S2：「列表 / 画布」两段互斥
 #include <QContextMenuEvent>
+#include <QPushButton>       // 20261104 ZJH S2：「列表 / 画布」两段
+#include <QStyle>            // 20261104 ZJH S2：换按下态后重套样式表（unpolish / polish）
 #include <QDragEnterEvent>
 #include <QHBoxLayout>
 #include <QJsonArray>   // 20261015 ZJH Q13c-T3：读节点的开放标记数组
@@ -496,22 +501,45 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     pV->setContentsMargins(0, 0, 0, 0);  // 20261031 ZJH 四周不留边
     pV->setSpacing(0);                   // 20261031 ZJH 各区之间不留缝
     // 20261011 ZJH 顶上：页签 + 右上放大镜
-    auto* pHead = new QWidget(this);
-    auto* pHeadL = new QHBoxLayout(pHead);  // 20261031 ZJH 顶上一行横排
-    pHeadL->setContentsMargins(uiTokens().nSpace1, uiTokens().nSpace1, uiTokens().nSpace1, 0);   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 2, 4, 0)
-    m_pTabs = new QTabBar(pHead);           // 20261031 ZJH 顶上页签条
-    m_pTabs->setDrawBase(false);            // 20261031 ZJH 不画页签条底下那根基线
-    m_pTabs->addTab(tr("工具流程"));            // 20261031 ZJH 第一页：工具流程
-    pHeadL->addWidget(m_pTabs);             // 20261031 ZJH 摆上页签
-    pHeadL->addStretch(1);                  // 20261031 ZJH 中间撑开，放大镜靠右
-    m_pBtnFind = new QToolButton(pHead);    // 20261031 ZJH 放大镜按钮
+    // 20261104 ZJH S2（设计 2026-11-03-quartz-field-layout-design §4 P1「左栏」，原型 leftCol「工具流程 [列表|画布]」）：顶上改成「工具流程」标题条
+    //（同工位列表、工具库那条 28 px 的），右侧挂「列表 / 画布」两段（宿主交了清单才露）与放大镜；页签条挪到标题条下面、只在多于一页时露
+    //（S1b 之后只剩「工具流程」一页，页签条只是重复标题）
+    m_pHeader = new RegionHeader(QString::fromLatin1(icons::kWorkbench), tr("工具流程"), this);   // 20261104 ZJH 图标 + 「工具流程」
+    m_pModeSeg = new QWidget(m_pHeader);                    // 20261104 ZJH 两段装进一个间距 0 的小容器（挨在一起才像一个开关，同顶栏「生产 / 调机」）
+    auto* pSegL = new QHBoxLayout(m_pModeSeg);              // 20261104 ZJH 横排
+    pSegL->setContentsMargins(0, 0, 0, 0);                  // 20261104 ZJH 不留边
+    pSegL->setSpacing(0);                                   // 20261104 ZJH 两段无缝
+    m_pBtnList = new QPushButton(tr("列表"), m_pModeSeg);    // 20261104 ZJH 「列表」段
+    m_pBtnList->setObjectName(QStringLiteral("tfModeList"));   // 20261104 ZJH 用例按名字找
+    m_pBtnList->setCheckable(true);                         // 20261104 ZJH 两段式可按下
+    m_pBtnList->setProperty("segment", QStringLiteral("first"));   // 20261104 ZJH 左段只留左圆角（样式表 [segment]）
+    m_pBtnList->setToolTip(tr("列表：按执行顺序一行一个工具——状态、类别、一行结果、耗时；并列的分支缩进一级"));   // 20261104 ZJH 悬停说明
+    m_pBtnCanvas = new QPushButton(tr("画布"), m_pModeSeg);  // 20261104 ZJH 「画布」段
+    m_pBtnCanvas->setObjectName(QStringLiteral("tfModeCanvas"));   // 20261104 ZJH 用例按名字找
+    m_pBtnCanvas->setCheckable(true);                       // 20261104 ZJH 两段式可按下
+    m_pBtnCanvas->setProperty("segment", QStringLiteral("last"));  // 20261104 ZJH 右段只留右圆角
+    m_pBtnCanvas->setToolTip(tr("画布：照连线自动排的方框图——看分支怎么接、从工具库拖进来插到两个工具之间、组合群组"));   // 20261104 ZJH 悬停说明
+    pSegL->addWidget(m_pBtnList);                           // 20261104 ZJH 左段
+    pSegL->addWidget(m_pBtnCanvas);                         // 20261104 ZJH 右段
+    m_pModeGroup = new QButtonGroup(this);                  // 20261104 ZJH 两段互斥
+    m_pModeGroup->setExclusive(true);                       // 20261104 ZJH 同一时刻只按下一段
+    m_pModeGroup->addButton(m_pBtnList);                    // 20261104 ZJH 「列表」入组
+    m_pModeGroup->addButton(m_pBtnCanvas);                  // 20261104 ZJH 「画布」入组
+    m_pBtnCanvas->setChecked(true);                         // 20261104 ZJH 没有清单时只有画布
+    m_pModeSeg->hide();                                     // 20261104 ZJH 宿主交了清单才露
+    m_pHeader->addTrailing(m_pModeSeg);                     // 20261104 ZJH 挂在标题条右侧
+    m_pBtnFind = new QToolButton(m_pHeader);    // 20261031 ZJH 放大镜按钮
     m_pBtnFind->setIcon(themedIcon(QString::fromLatin1(icons::kSearch)));   // 20261028 ZJH P3-b：放大镜图标（原 🔍 字）
     m_pBtnFind->setIconSize(QSize(16, 16));                                  // 20261028 ZJH 16 逻辑像素
     m_pBtnFind->setToolTip(tr("在工具流程里搜索工具"));                      // 20261031 ZJH 悬停说明
     m_pBtnFind->setAccessibleName(tr("在工具流程里搜索工具"));               // 20261028 ZJH 只有图标：读屏说它做什么
     m_pBtnFind->setAutoRaise(true);  // 20261031 ZJH 平时不显按钮框
-    pHeadL->addWidget(m_pBtnFind);   // 20261031 ZJH 摆上放大镜
-    pV->addWidget(pHead);            // 20261031 ZJH 顶上一行摆进视图
+    m_pHeader->addTrailing(m_pBtnFind);   // 20261031 ZJH 摆上放大镜（20261104 ZJH S2：挂在标题条最右；列表看法下照样能搜：搜到的选中，清单跟着高亮）
+    pV->addWidget(m_pHeader);             // 20261031 ZJH 顶上一行摆进视图（20261104 ZJH S2：标题条）
+    m_pTabs = new QTabBar(this);           // 20261031 ZJH 顶上页签条（20261104 ZJH S2：在标题条下面）
+    m_pTabs->setDrawBase(false);            // 20261031 ZJH 不画页签条底下那根基线
+    m_pTabs->addTab(tr("工具流程"));            // 20261031 ZJH 第一页：工具流程
+    pV->addWidget(m_pTabs);                 // 20261104 ZJH S2：页签条单占一行（多于一页才露，见 refreshTabsShown）
     // 20261011 ZJH 搜索条：↑ ↓ 输入框 n/m ×
     m_pFindBar = new QWidget(this);
     auto* pFindL = new QHBoxLayout(m_pFindBar);                       // 20261031 ZJH 搜索条横排
@@ -554,13 +582,16 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     pV->addWidget(m_pIncoming);                // 20261031 ZJH 摆进视图
     // 20261011 ZJH 中间：页签内容（工具流程 = 滚动区里的画布）
     m_pStack = new QStackedWidget(this);
-    m_pScroll = new QScrollArea(m_pStack);     // 20261031 ZJH 工具流程的滚动区
+    // 20261104 ZJH S2：「工具流程」页里再分两种看法——第 0 张画布（滚动区里的方框图），第 1 张宿主交进来的清单（setListView）
+    m_pFlowStack = new QStackedWidget(m_pStack);
+    m_pScroll = new QScrollArea(m_pFlowStack);     // 20261031 ZJH 工具流程的滚动区
     m_pScroll->setWidgetResizable(false);      // 20261031 ZJH 画布按自己的尺寸，不随视口拉伸
     m_pScroll->setFrameShape(QFrame::NoFrame);  // 20261031 ZJH 不要边框
     m_pScroll->setAlignment(Qt::AlignHCenter | Qt::AlignTop);  // 20261031 ZJH 画布比视口小时水平居中、靠上
     m_pCanvas = new ToolFlowCanvas(this);                      // 20261031 ZJH 画布（构造时记下本视图）
     m_pScroll->setWidget(m_pCanvas);            // 20261031 ZJH 画布放进滚动区
-    m_pStack->addWidget(m_pScroll);             // 20261031 ZJH 工具流程是第 0 页
+    m_pFlowStack->addWidget(m_pScroll);         // 20261104 ZJH S2：画布是「工具流程」页的第 0 张
+    m_pStack->addWidget(m_pFlowStack);          // 20261031 ZJH 工具流程是第 0 页（20261104 ZJH S2：页里是两种看法）
     pV->addWidget(m_pStack, 1);                 // 20261031 ZJH 页签内容吃满剩余高度
     // 20261011 ZJH 底下：缩放条（滑块、读数、1:1）
     m_pZoomBar = new QWidget(this);
@@ -574,21 +605,26 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     m_pRunFooter->setObjectName(QStringLiteral("tfRunFooter"));                      // 20261031 ZJH 对象名：样式与用例按名找
     pZoomL->addWidget(m_pRunFooter, 1);      // 20261031 ZJH 合计在最左，吃剩余宽度
     pZoomL->addStretch(1);                   // 20261031 ZJH 撑开，缩放控件靠右
-    pZoomL->addWidget(new QLabel(tr("缩放"), m_pZoomBar));  // 20261031 ZJH 「缩放」字样
-    m_pZoomSlider = new QSlider(Qt::Horizontal, m_pZoomBar);  // 20261031 ZJH 横向滑块
+    // 20261104 ZJH S2：缩放控件（「缩放」、滑块、读数、1:1）收进一个小容器——列表看法下整组藏，左边的试跑合计照旧露
+    m_pZoomCtl = new QWidget(m_pZoomBar);
+    auto* pCtlL = new QHBoxLayout(m_pZoomCtl);   // 20261104 ZJH 横排（间距照样式缺省，与原来排在缩放条上一样）
+    pCtlL->setContentsMargins(0, 0, 0, 0);       // 20261104 ZJH 不留边（缩放条自己有边）
+    pCtlL->addWidget(new QLabel(tr("缩放"), m_pZoomCtl));  // 20261031 ZJH 「缩放」字样
+    m_pZoomSlider = new QSlider(Qt::Horizontal, m_pZoomCtl);  // 20261031 ZJH 横向滑块
     m_pZoomSlider->setRange(kZoomMin, kZoomMax);              // 20261031 ZJH 范围 50 到 200（百分比）
     m_pZoomSlider->setSingleStep(10);                     // 20261031 ZJH 方向键一步 10
     m_pZoomSlider->setPageStep(10);                       // 20261031 ZJH 翻页一步 10
     m_pZoomSlider->setValue(100);  // 20261031 ZJH 起始 100%
     m_pZoomSlider->setFixedWidth(110);                    // 20261031 ZJH 定宽
-    pZoomL->addWidget(m_pZoomSlider);                     // 20261031 ZJH 摆上滑块
-    m_pZoomLabel = new QLabel(QStringLiteral("100%"), m_pZoomBar);   // i18n: skip（读数）
+    pCtlL->addWidget(m_pZoomSlider);                      // 20261031 ZJH 摆上滑块
+    m_pZoomLabel = new QLabel(QStringLiteral("100%"), m_pZoomCtl);   // i18n: skip（读数）
     m_pZoomLabel->setMinimumWidth(m_pZoomLabel->fontMetrics().horizontalAdvance(QStringLiteral("200%")) + 4);   // i18n: skip（量宽）
-    pZoomL->addWidget(m_pZoomLabel);        // 20261031 ZJH 摆上读数
-    auto* pOne = new QToolButton(m_pZoomBar);                        // 20261031 ZJH 「1:1」按钮
+    pCtlL->addWidget(m_pZoomLabel);         // 20261031 ZJH 摆上读数
+    auto* pOne = new QToolButton(m_pZoomCtl);                        // 20261031 ZJH 「1:1」按钮
     pOne->setText(QStringLiteral("1:1"));   // i18n: skip（读数）
     pOne->setToolTip(tr("缩放复位到 100%"));     // 20261031 ZJH 悬停说明
-    pZoomL->addWidget(pOne);                // 20261031 ZJH 摆上「1:1」
+    pCtlL->addWidget(pOne);                 // 20261031 ZJH 摆上「1:1」
+    pZoomL->addWidget(m_pZoomCtl);          // 20261104 ZJH S2：整组靠右
     pV->addWidget(m_pZoomBar);              // 20261031 ZJH 缩放条摆进视图
     // 20261011 ZJH 接线
     connect(m_pTabs, &QTabBar::currentChanged, this, [this](int nIdx) {
@@ -596,7 +632,12 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
         emit pageShown(m_pStack->widget(nIdx));   // 20261021 ZJH Q17 评审 A-2：宿主挂的页（上下限）切到时重建
         m_pZoomBar->setVisible(nIdx == 0);   // 20261011 ZJH 缩放条只属于工具流程页
         m_pBtnFind->setVisible(nIdx == 0);   // 20261031 ZJH 放大镜只属于工具流程页
+        m_pModeSeg->setVisible(nIdx == 0 && m_pListView);   // 20261104 ZJH S2：「列表 / 画布」也只属于工具流程页（交了清单才有）
         if (nIdx != 0) openFindBar(false);   // 20261031 ZJH 切走了就收起搜索条
+    });
+    // 20261104 ZJH S2：点了「列表 / 画布」某一段（buttonClicked 只由人点触发；程序化切走 setFlowMode）
+    connect(m_pModeGroup, &QButtonGroup::buttonClicked, this, [this](QAbstractButton* pButton) {
+        setFlowMode(pButton == m_pBtnList ? ToolFlowMode::List : ToolFlowMode::Canvas);   // 20261104 ZJH 按点的那段切
     });
     // 20261031 ZJH 放大镜：开关搜索条
     connect(m_pBtnFind, &QToolButton::clicked, this, [this] { openFindBar(!m_pFindBar->isVisible()); });
@@ -632,6 +673,8 @@ ToolFlowView::ToolFlowView(QWidget* pParent) : QWidget(pParent) {
     };
     fnBg();                   // 20261031 ZJH 先上一次色
     connect(&Theme::instance(), &Theme::changed, this, fnBg);  // 20261031 ZJH 换主题重设底色
+    refreshTabsShown();       // 20261104 ZJH S2：只有「工具流程」一页：页签条藏（标题条已经写了它）
+    applyFlowMode();          // 20261104 ZJH S2：没有清单：画布看法（两段按下态、缩放控件露）
     relayout();               // 20261031 ZJH 按当前流程排一次（空流程画提示）
 }
 
@@ -705,6 +748,7 @@ void ToolFlowView::addPage(QWidget* pPage, const QString& strTitle) {
     if (!pPage) return;           // 20261031 ZJH 空页不加
     m_pStack->addWidget(pPage);   // 20261011 ZJH 页签内容
     m_pTabs->addTab(strTitle);    // 20261011 ZJH 页签
+    refreshTabsShown();           // 20261104 ZJH S2：多于一页了：页签条露出来
 }
 
 // 20261031 ZJH 底部本地试跑合计：长了省略，全文放悬停，颜色由调用方给
@@ -1223,6 +1267,75 @@ void ToolFlowView::showContextMenu(const QString& strNode, const QPoint& ptGloba
         if (bLocked) menu.setToolTip(lockOf(strNode));  // 20261031 ZJH 锁着：菜单悬停说原因
     }
     menu.exec(ptGlobal);  // 20261031 ZJH 弹出菜单（空白处只有插入两项）
+}
+
+}  // namespace quartz::ui
+
+namespace quartz::ui {
+
+// ============================================================================
+// 20261104 ZJH S2（设计 2026-11-03-quartz-field-layout-design §4 P1「左栏」）：「列表 / 画布」两种看法、页签条露藏
+// ============================================================================
+
+// 20261104 ZJH 页签条露没露（只看本区里显没显，不管窗口此刻在不在屏上）
+bool ToolFlowView::tabsShown() const { return m_pTabs->isVisibleTo(this); }
+
+// 20261104 ZJH 页签条只在多于一页时露：只剩「工具流程」一页时它只是在重复标题条
+void ToolFlowView::refreshTabsShown() {
+    m_pTabs->setVisible(m_pTabs->count() > 1);   // 20261104 ZJH 多于一页才露
+}
+
+// 20261104 ZJH 宿主交进来 / 收回清单：交了露两段切换；收回时从「工具流程」页摘下（不删、父对象留给调用方再摆），退回画布
+void ToolFlowView::setListView(QWidget* pList) {
+    if (pList == m_pListView) return;                // 20261104 ZJH 没变
+    if (m_pListView) {                               // 20261104 ZJH 先把旧的摘下
+        m_pFlowStack->removeWidget(m_pListView);     // 20261104 ZJH 只摘出叠放（不删；调用方接着换父摆回去）
+        m_pListView = nullptr;                       // 20261104 ZJH 忘掉
+    }
+    if (pList) {                                     // 20261104 ZJH 交了新的
+        m_pFlowStack->addWidget(pList);              // 20261104 ZJH 换父进来当第 1 张（不是当前页时叠放自己藏它；不另调 show）
+        m_pListView = pList;                         // 20261104 ZJH 记下
+    }
+    m_pModeSeg->setVisible(m_pListView != nullptr && m_pTabs->currentIndex() == 0);   // 20261104 ZJH 有清单、在「工具流程」页才露两段
+    if (!m_pListView) m_eFlowMode = ToolFlowMode::Canvas;   // 20261104 ZJH 没清单只有画布
+    applyFlowMode();                                 // 20261104 ZJH 按看法摆
+}
+
+// 20261104 ZJH 切看法（与人点那一段同一条路）；没有清单时只认画布。只是看法：不进撤销栈、不落盘
+void ToolFlowView::setFlowMode(ToolFlowMode eMode) {
+    if (eMode == ToolFlowMode::List && !m_pListView) eMode = ToolFlowMode::Canvas;   // 20261104 ZJH 没清单可看
+    m_eFlowMode = eMode;   // 20261104 ZJH 记下
+    applyFlowMode();       // 20261104 ZJH 摆
+}
+
+// 20261104 ZJH 用例：标题条上那一段
+QPushButton* ToolFlowView::flowModeButton(ToolFlowMode eMode) const {
+    return eMode == ToolFlowMode::List ? m_pBtnList : m_pBtnCanvas;   // 20261104 ZJH 按看法交回那一颗
+}
+
+// 20261104 ZJH 按看法摆：「工具流程」页换张、两段按下态（选中那段主色白字）、缩放控件只在画布下露
+void ToolFlowView::applyFlowMode() {
+    const bool bList = m_eFlowMode == ToolFlowMode::List && m_pListView;   // 20261104 ZJH 此刻看列表
+    m_pFlowStack->setCurrentWidget(bList ? m_pListView : static_cast<QWidget*>(m_pScroll));   // 20261104 ZJH 换张
+    (bList ? m_pBtnList : m_pBtnCanvas)->setChecked(true);   // 20261104 ZJH 互斥组：按下这一段，另一段自己弹起
+    // 20261104 ZJH 同顶栏「生产 / 调机」：按下那段挂 [primary="true"]（主色底 + 白字；:checked 只换底色，浅色主题下字压不住）
+    for (QPushButton* pBtn : {m_pBtnList, m_pBtnCanvas}) {
+        if (pBtn->property("primary").toBool() == pBtn->isChecked()) continue;   // 20261104 ZJH 没变不重套样式
+        pBtn->setProperty("primary", pBtn->isChecked());   // 20261104 ZJH 记下
+        pBtn->style()->unpolish(pBtn);                     // 20261104 ZJH 让属性选择器重新匹配
+        pBtn->style()->polish(pBtn);                       // 20261104 ZJH 按新属性重新套样式表
+        pBtn->update();                                    // 20261104 ZJH 重画
+    }
+    m_pZoomCtl->setVisible(!bList);   // 20261104 ZJH 缩放只对方框图有意义（左边的试跑合计两种看法都露）
+}
+
+// 20261104 ZJH 清单里点了一行 = 在工具流程上点它：方框跟着高亮（收在群组里的高亮群组框）、发 nodeClicked（编辑器选中它；宿主换回工作区）
+void ToolFlowView::clickFromList(const QString& strNode) {
+    if (strNode.isEmpty()) return;             // 20261104 ZJH 点空白不算
+    m_strSelected = shownNameOf(strNode);      // 20261104 ZJH 同 setSelectedNode：成员认它的群组框
+    m_lstMulti.clear();                        // 20261104 ZJH 普通点一下清掉多选（同鼠标点方框）
+    m_pCanvas->update();                       // 20261104 ZJH 重画选中框
+    emit nodeClicked(strNode);                 // 20261104 ZJH 与鼠标点方框同一个信号（发的是成员本身：编辑器选中的就是它）
 }
 
 }  // namespace quartz::ui

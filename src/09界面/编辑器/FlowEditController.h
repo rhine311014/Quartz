@@ -216,10 +216,11 @@ public:
     // 交出去之后本窗口**不再 show 自己**，但仍然是这些部件的逻辑主人：
     // 信号照接、草稿照管、应用/试跑/保存照走。它从"一个窗口"变成"一个不露面的控制器"。
     // 20260930 ZJH 流程清单不再单独交出（原 flowListWidget() 已删）：它随 propsWidget() 那个页签容器一起走
+    // 20261104 ZJH S2：改随 toolFlowWidget() 走——交出去时装进工具流程区当「列表」那一页（见 setPanelsDetached）
     QWidget* toolBoxWidget()  const;
     QWidget* canvasWidget()   const;  // 20261031 ZJH 节点画布
     QWidget* previewWidget()  const;  // 20261031 ZJH 预览条（大图）
-    QWidget* propsWidget()    const;  // 20261031 ZJH 右栏页签容器（参数、结果、流程）
+    QWidget* propsWidget()    const;  // 20261031 ZJH 右栏页签容器（参数、结果、流程；20261104 ZJH S2：「流程」页撤了，清单进工具流程区）
     QWidget* toolBarWidget()  const;                     // 20261031 ZJH 编辑器顶栏
     QWidget* toolFlowWidget() const;                     // 20261011 ZJH Q2b-T4：工具流程视图（检测工位调机态替画布露面）
     ToolFlowView* toolFlowView() const { return m_pToolFlow; }   // 20261011 ZJH 用例
@@ -229,6 +230,7 @@ public:
     // 20260922 ZJH 部件已经被宿主接管：本窗口从此不该再被 show()。
     // 置真之后 openStation 只切工位、不摆窗口（原实现末尾会 show + raise + activateWindow）
     // 20260930 ZJH 置真同时把流程清单装进右栏页签第三页「流程」；置假摘回左栏工具箱底下
+    // 20261104 ZJH S2：置真改成装进工具流程区当「列表」那一页（缺省看它）；置假照旧摘回左栏工具箱底下
     void setPanelsDetached(bool bDetached);
     // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §4 P1「右栏」）：「图像源」页（一行说明 + ⓘ、相机区）不再是工具流程区的页签——
     // 宿主选中图像源时摆进整页右栏上块（换父一次，普通部件）；原来挂图集的 addSourcePanel 撤掉（图集挪到中间工作区下方，宿主自己摆）
@@ -623,7 +625,7 @@ private:
 
     EditorToolBar* m_pToolBar  = nullptr;   // 20261031 ZJH 编辑器顶栏
     ToolBox*       m_pToolBox  = nullptr;   // 20261031 ZJH 左侧工具箱
-    FlowListView*  m_pFlowList = nullptr;   // 20260914 ZJH M1-T7c：左栏下半的向导视图（拓扑序列表，与画布双向同步选中）；20260930 ZJH 部件交出去后改住右栏页签「流程」
+    FlowListView*  m_pFlowList = nullptr;   // 20260914 ZJH M1-T7c：左栏下半的向导视图（拓扑序列表，与画布双向同步选中）；20260930 ZJH 部件交出去后改住右栏页签「流程」；20261104 ZJH S2：改住工具流程区「列表」那一页
     QSplitter*     m_pLeftSplit = nullptr;  // 20260930 ZJH 独立窗口版面的左栏 { 工具箱 | 流程清单 }；留成员是为了 setPanelsDetached(false) 能把清单放回来
     QVector<vision::NodeBrief> m_vecLastBriefs;   // 20260914 ZJH M1-T7c：最近一次喂给画布的结果，模型变了重摆列表时结果列不清空
     std::shared_ptr<const vision::DisplayPack> m_pTrialDisplay;   // 20261102 ZJH P3-4：最近一次本地试跑的显示包（检查项按草稿名；换工位清掉）
@@ -701,7 +703,7 @@ private:
     void applyImageView();             // 按「想看哪张」与「这一轮有哪些」摆切换器并换画面
     NodeImageViews currentImageViews() const;   // 选中节点这一轮能切到哪几张（按试跑用的那份合并流程算）
     // 20260925 ZJH B2 第三段：右栏「参数｜结果」。propsWidget() 交出去的是这个页签容器，运行画面照旧只当一个部件摆
-    // 20260930 ZJH 部件交出去之后多一页「流程」（m_pFlowList），见 setPanelsDetached
+    // 20260930 ZJH 部件交出去之后多一页「流程」（m_pFlowList），见 setPanelsDetached（20261104 ZJH S2：这一页撤了，清单进工具流程区）
     QTabWidget*      m_pPropsTabs = nullptr;
     ToolFlowView*    m_pToolFlow = nullptr;   // 20261011 ZJH Q2b-T4：工具流程视图（运行画面接管后摆进左栏上半）
     ToolWorkspace*   m_pWorkspace = nullptr;  // 20261011 ZJH Q2b-T5：工具工作区（运行画面接管后摆在中间）

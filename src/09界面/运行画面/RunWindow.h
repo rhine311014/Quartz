@@ -797,6 +797,8 @@ private:
     // 清单改住 m_pFlowProps 那个页签容器的第三页「流程」，由编辑器自己装（FlowEditController::setPanelsDetached），
     // 本窗口不再单独摆它。**千万别再把它加回 applyPanels 的摆放名单**：那里会对每个部件 hide()，
     // 一个住在页签里的页被 hide() 之后，页签切到它也是一片空白
+    // 20261104 ZJH S2（设计 2026-11-03-quartz-field-layout-design §4 P1「左栏」）：清单改住工具流程区（m_pFlowToolFlow）「列表」那一页（编辑器装），
+    // 跟着工具流程区一起摆；同理别加进摆放名单
     QWidget*                       m_pFlowPreview = nullptr;   // 预览条 = 实时画面 + 试跑结果（20260930 ZJH 改版后是中央上半的大图）
     QWidget*                       m_pFlowBar     = nullptr;   // 编辑器顶栏（添加工具/试跑/应用/保存 + 提示区）
     QWidget*                       m_pFlowProps   = nullptr;   // 编辑器那份**可编辑**的属性面板（本窗口自己那份是只读的）；页签「参数｜结果｜流程」

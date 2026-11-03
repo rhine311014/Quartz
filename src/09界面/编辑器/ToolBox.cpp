@@ -10,6 +10,9 @@
 
 #include <QAbstractItemView>
 #include <QDrag>
+#include <QLabel>    // 20261104 ZJH S2：常用签前那句「常用」
+#include <QLayout>   // 20261104 ZJH S2：常用签的换行排布（WrapLayout 派生自 QLayout）
+#include <algorithm> // 20261104 ZJH S2：std::max
 #include <QLineEdit>
 #include <QMimeData>
 #include <QPushButton>   // 20261103 ZJH S1b：标题条右侧「添加工具…」
@@ -25,6 +28,74 @@
 #include <functional>  // 20261011 ZJH Q2b-T4：ToolBoxTree::fnActivate
 
 namespace quartz::ui {
+
+namespace {
+
+// 20261104 ZJH S2：常用签上的工具（设计 §4 P1 原文的顺序：图像源 / 轮廓匹配 / 卡尺 / 找圆 / 斑点 / 判定 / 发送结果；类型名逐个对过 ToolCatalog 的表）
+const char* const kQuickToolTypes[] = {"ImageSource", "ShapeMatch", "Caliper", "FindCircle", "Blob", "Judge", "SendResult"};
+
+// 20261104 ZJH S2：换行排布（照 Qt 示例 FlowLayout）——一行排不下就折到下一行。最小宽 = 最宽的一项（不撑工具库的最小宽），
+// 理想尺寸也只报一项那么宽（不往网格要宽度）；高随宽变（heightForWidth），由外层竖排按此刻的宽度分高
+class WrapLayout : public QLayout {
+public:
+    WrapLayout(QWidget* pParent, int nHSpacing, int nVSpacing) : QLayout(pParent), m_nHSpacing(nHSpacing), m_nVSpacing(nVSpacing) {}   // 20261104 ZJH 记下横竖间距
+    ~WrapLayout() override {
+        while (QLayoutItem* pItem = takeAt(0)) delete pItem;   // 20261104 ZJH 布局项归本布局（部件本身归父部件）
+    }
+    void addItem(QLayoutItem* pItem) override { m_lstItems.append(pItem); }   // 20261104 ZJH addWidget 最终走这里
+    int count() const override { return static_cast<int>(m_lstItems.size()); }   // 20261104 ZJH 项数
+    QLayoutItem* itemAt(int nIndex) const override { return m_lstItems.value(nIndex); }   // 20261104 ZJH 越界交空
+    // 20261104 ZJH 摘下一项（越界交空）
+    QLayoutItem* takeAt(int nIndex) override {
+        return nIndex >= 0 && nIndex < m_lstItems.size() ? m_lstItems.takeAt(nIndex) : nullptr;
+    }
+    Qt::Orientations expandingDirections() const override { return {}; }   // 20261104 ZJH 不抢多余空间
+    bool hasHeightForWidth() const override { return true; }                // 20261104 ZJH 高随宽变
+    int heightForWidth(int nWidth) const override { return doLayout(QRect(0, 0, nWidth, 0), true); }   // 20261104 ZJH 按这个宽排一遍、只量不摆
+    QSize sizeHint() const override { return minimumSize(); }               // 20261104 ZJH 理想也只要一项宽（宽度由网格列给，不往上要）
+    // 20261104 ZJH 最小尺寸：最宽、最高的一项 + 边距
+    QSize minimumSize() const override {
+        QSize sz;                                                                  // 20261104 ZJH 累计
+        for (const QLayoutItem* pItem : m_lstItems) sz = sz.expandedTo(pItem->minimumSize());   // 20261104 ZJH 取最大
+        const QMargins m = contentsMargins();                                      // 20261104 ZJH 边距
+        return sz + QSize(m.left() + m.right(), m.top() + m.bottom());            // 20261104 ZJH 交回
+    }
+    // 20261104 ZJH 摆：按给的矩形逐项排、排不下折行
+    void setGeometry(const QRect& rc) override {
+        QLayout::setGeometry(rc);   // 20261104 ZJH 基类记下矩形
+        doLayout(rc, false);        // 20261104 ZJH 真摆
+    }
+
+private:
+    // 20261104 ZJH 排一遍：bTestOnly 只量总高不摆；交回占的总高（含上下边距）
+    int doLayout(const QRect& rc, bool bTestOnly) const {
+        const QMargins m = contentsMargins();                                            // 20261104 ZJH 边距
+        const QRect rcIn = rc.adjusted(m.left(), m.top(), -m.right(), -m.bottom());     // 20261104 ZJH 能摆的地方
+        int nX = rcIn.x();         // 20261104 ZJH 下一项的左边
+        int nY = rcIn.y();         // 20261104 ZJH 这一排的上边
+        int nLineH = 0;            // 20261104 ZJH 这一排最高的一项
+        for (QLayoutItem* pItem : m_lstItems) {   // 20261104 ZJH 逐项
+            if (pItem->isEmpty()) continue;       // 20261104 ZJH 藏着的签不占位
+            const QSize sz = pItem->sizeHint();   // 20261104 ZJH 这一项要多大
+            // 20261104 ZJH 这一排已经有东西且放不下：折到下一排
+            if (nLineH > 0 && nX + sz.width() > rcIn.right() + 1) {
+                nX = rcIn.x();                    // 20261104 ZJH 回到左边
+                nY += nLineH + m_nVSpacing;       // 20261104 ZJH 下一排
+                nLineH = 0;                       // 20261104 ZJH 新的一排还没东西
+            }
+            if (!bTestOnly) pItem->setGeometry(QRect(QPoint(nX, nY), sz));   // 20261104 ZJH 真摆
+            nX += sz.width() + m_nHSpacing;                                  // 20261104 ZJH 往右挪
+            nLineH = std::max(nLineH, sz.height());                          // 20261104 ZJH 这一排的高
+        }
+        return nY + nLineH - rc.y() + m.bottom();   // 20261104 ZJH 总高
+    }
+
+    QList<QLayoutItem*> m_lstItems;   // 20261104 ZJH 各项（按加进来的顺序）
+    int m_nHSpacing = 4;              // 20261104 ZJH 横向间距
+    int m_nVSpacing = 4;              // 20261104 ZJH 竖向间距
+};
+
+}   // namespace
 
 // 20260907 ZJH 真正的 QTreeWidget：只有这个子类需要重写 mimeData()/startDrag()，ToolBox 本体（QWidget）
 // 把它当子部件持有。列宽/表头/图标尺寸等在 ToolBox 构造函数里统一设置，本类只管拖拽这一件事
@@ -90,6 +161,15 @@ ToolBox::ToolBox(QWidget* pParent) : QWidget(pParent) {
     m_pBtnAddTool->hide();                                                       // 20261103 ZJH 缺省藏（检测工位调机态才露）
     connect(m_pBtnAddTool, &QPushButton::clicked, this, &ToolBox::addToolClicked);   // 20261103 ZJH 只报点了（编辑器接到原来那条路）
     m_pHeader->addTrailing(m_pBtnAddTool);                                       // 20261103 ZJH 挂在标题条右侧
+    // 20261104 ZJH S2（设计 2026-11-03-quartz-field-layout-design §4 P1「工具库……顶上加一排常用」）：标题条下、搜索框上一排常用签（缺省藏）。
+    // 直接挂在外层竖排里（不进内容层）：外层按宽度给它分高（换行几排就多高），内容层（搜索框 + 树）照常让出来
+    m_pQuickStrip = new QWidget(this);                                           // 20261104 ZJH 签那一排
+    m_pQuickStrip->setObjectName(QStringLiteral("toolBoxQuick"));                // 20261104 ZJH 用例按名字找
+    auto* pWrap = new WrapLayout(m_pQuickStrip, uiTokens().nSpace1, uiTokens().nSpace1);   // 20261104 ZJH 换行排布：签与签横竖都隔 4
+    pWrap->setContentsMargins(uiTokens().nSpace1, uiTokens().nSpace1, uiTokens().nSpace1, 0);   // 20261104 ZJH 左右上 4（与下面内容层的边对齐），下面贴着搜索框那层的 4
+    m_pQuickStrip->hide();                                                       // 20261104 ZJH 缺省藏（检测工位调机态才露）
+    pOuter->addWidget(m_pQuickStrip);                                            // 20261104 ZJH 标题条下面
+    rebuildQuickTools();                                                         // 20261104 ZJH 按目录摆签
     auto* pLayout = new QVBoxLayout();      // 20261028 ZJH 内容层：搜索框 + 树
     pLayout->setContentsMargins(uniformMargins(uiTokens().nSpace1));   // 20261028 ZJH P3-i：四周 4 px（刻度令牌）
     pLayout->setSpacing(uiTokens().nSpace1);                           // 20261028 ZJH P3-i：搜索框与树之间 4 px（刻度令牌）
@@ -145,6 +225,7 @@ void ToolBox::setHiddenTypesShown(bool bShown) {
     if (m_bShowHidden == bShown) return;   // 20260907 ZJH 值未变化：不必重建一遍树，避免无意义地丢弃当前展开/滚动状态
     m_bShowHidden = bShown;                // 20261031 ZJH 记下新值
     rebuildTree();  // 20261031 ZJH 按新值重建树
+    rebuildQuickTools();   // 20261104 ZJH S2：常用签跟着（缺省隐藏的工具与树同一规则）
 }
 
 // 20261031 ZJH 按目录重建全部类别项与工具项，再套上当前搜索词
@@ -260,6 +341,75 @@ QStringList ToolBox::expandedCategories() const {
         if (pCat->isExpanded() && !pCat->isHidden()) lst << pCat->text(0);   // 20261103 ZJH 展开着且看得见
     }
     return lst;   // 20261103 ZJH 交回
+}
+
+}
+
+namespace quartz::ui {
+
+// 20261104 ZJH S2：常用签那一排露不露（宿主说了算；一个签都摆不出来时也不露空条）
+void ToolBox::setQuickToolsShown(bool bShown) {
+    m_bQuickShown = bShown;                                       // 20261104 ZJH 记下宿主要不要
+    m_pQuickStrip->setVisible(bShown && !m_vecQuick.isEmpty());   // 20261104 ZJH 要、且有签才露
+}
+
+bool ToolBox::quickToolsShown() const { return m_bQuickShown; }   // 20261104 ZJH 用例：宿主要不要
+
+// 20261104 ZJH S2：签上的工具类型名（摆的顺序）
+QStringList ToolBox::quickTools() const {
+    QStringList lst;                                       // 20261104 ZJH 交回的类型名
+    for (const auto& pr : m_vecQuick) lst << pr.first;     // 20261104 ZJH 逐个签
+    return lst;                                            // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH S2：某个工具的签（没有 = 空）
+QPushButton* ToolBox::quickToolButton(const QString& strType) const {
+    for (const auto& pr : m_vecQuick) {                    // 20261104 ZJH 逐个签找
+        if (pr.first == strType) return pr.second;         // 20261104 ZJH 找到
+    }
+    return nullptr;                                        // 20261104 ZJH 没有
+}
+
+// 20261104 ZJH S2：按目录重摆常用签——「常用」一句 + 每个工具一个签（字取目录里的中文名，目录里没有 / 缺省隐藏的不摆）；
+// 点一下走与双击树里那一项同一条路（activateTool → toolActivated → 编辑器插在选中工具后面）
+void ToolBox::rebuildQuickTools() {
+    QLayout* pWrap = m_pQuickStrip->layout();                        // 20261104 ZJH 换行排布
+    while (QLayoutItem* pItem = pWrap->takeAt(0)) {                  // 20261104 ZJH 旧的逐项摘下
+        if (QWidget* pOld = pItem->widget()) pOld->deleteLater();    // 20261104 ZJH 旧签 / 旧那句延后删（可能正在它自己的点击信号里：换显隐不会，防御）
+        delete pItem;                                                // 20261104 ZJH 布局项本身
+    }
+    m_vecQuick.clear();                                              // 20261104 ZJH 清表
+    const QFont fontChip = Theme::fontFor(Theme::instance().tokens(), FontRole::Caption);   // 20261104 ZJH 签用辅助字号（原型 12 px）
+    auto* pLabel = new QLabel(tr("常用"), m_pQuickStrip);             // 20261104 ZJH 签前那一句（原型「常用 · 点一下插到…后面」，后半句进签的悬停）
+    pLabel->setObjectName(QStringLiteral("toolBoxQuickLabel"));       // 20261104 ZJH 样式表给次要字色
+    pLabel->setFont(fontChip);                                       // 20261104 ZJH 辅助字号
+    pLabel->setMinimumHeight(QFontMetrics(fontChip).height() + 4);   // 20261104 ZJH 与签同高、竖直居中对齐（签 = 字高 + 上下内边距各 1 + 上下边各 1）
+    pWrap->addWidget(pLabel);                                        // 20261104 ZJH 排在最前
+    const QVector<ToolInfo> vecAll = ToolCatalog::all();             // 20261104 ZJH 目录（按界面语言译过）
+    for (const char* szType : kQuickToolTypes) {                     // 20261104 ZJH 按设计的顺序
+        const QString strType = QString::fromLatin1(szType);         // 20261104 ZJH 类型名
+        const ToolInfo* pInfo = nullptr;                             // 20261104 ZJH 目录里那一条
+        for (const ToolInfo& ti : vecAll) {                          // 20261104 ZJH 线性找（目录几十条）
+            if (ti.strType == strType) { pInfo = &ti; break; }       // 20261104 ZJH 找到
+        }
+        if (!pInfo || (pInfo->bHiddenByDefault && !m_bShowHidden)) continue;   // 20261104 ZJH 目录里没有 / 缺省隐藏：不摆（与树同一规则）
+        auto* pChip = new QPushButton(pInfo->strDisplay, m_pQuickStrip);        // 20261104 ZJH 签：目录里的中文名
+        pChip->setObjectName(QStringLiteral("toolBoxQuickChip"));               // 20261104 ZJH 用例按名字找
+        pChip->setProperty("chip", true);                                       // 20261104 ZJH 样式表 [chip="true"]：胶囊
+        pChip->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));           // 20261104 ZJH 「＋」图标（原型「＋ 卡尺」）
+        pChip->setIconSize(QSize(12, 12));                                      // 20261104 ZJH 小图标配小字
+        pChip->setFont(fontChip);                                               // 20261104 ZJH 辅助字号
+        pChip->setFocusPolicy(Qt::TabFocus);                                    // 20261104 ZJH 点了不抢走流程里的焦点（键盘 Tab 照样能到）
+        // 20261104 ZJH 悬停：插到哪 + 这个工具干什么（目录里那句人话）
+        pChip->setToolTip(pInfo->strHint.isEmpty()
+                              ? tr("点一下插到选中工具后面（没选中插到最后），同双击工具库里的「%1」").arg(pInfo->strDisplay)
+                              : tr("点一下插到选中工具后面（没选中插到最后），同双击工具库里的「%1」\n%2").arg(pInfo->strDisplay, pInfo->strHint));
+        // 20261104 ZJH 点一下 = 双击树里那一项（同一条路）
+        connect(pChip, &QPushButton::clicked, this, [this, strType] { activateTool(strType); });
+        pWrap->addWidget(pChip);                                                // 20261104 ZJH 排进去
+        m_vecQuick.push_back({strType, pChip});                                 // 20261104 ZJH 记下
+    }
+    m_pQuickStrip->setVisible(m_bQuickShown && !m_vecQuick.isEmpty());          // 20261104 ZJH 露不露照宿主的意思
 }
 
 }

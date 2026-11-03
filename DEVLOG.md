@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 01:25 - 左栏列表 / 画布与常用工具（P1 第三刀）
+- **修改文件**: `src/09界面/编辑器/FlowListRows.h/.cpp`、`FlowListView.h/.cpp`、`ToolBox.h/.cpp`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/ToolFlowView.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`SetupSideColumn.cpp`、`src/09界面/主题/Theme.cpp`、`DotIcon.h`、`src/09界面/README.md`、`src/tests/TestAsmUi.cpp`、`TestFlowListRows.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 工具流程区顶上换成「工具流程」标题条 + 「列表 / 画布」两段，宿主接管时缺省「列表」（独立编辑器照旧）。列表一行一张小卡片：状态点、名字、类别、一行结果、耗时；分支缩进（封顶 3 级）标「并列」，上方一行「和 X 并列，都接在 Y 后面」，合流写接在哪几个后面。列表与画布选中双向同步（画布仍是唯一写入方），双击同画布双击，原右键照旧；从工具库拖到列表上插在落点那一行后面（缺省换成列表后拖放不丢）。工具库顶上一排常用签（图像源 / 轮廓匹配 / 卡尺 / 找圆 / 斑点 / 判定 / 发送结果），点一下同双击，检测排法露、装配排法藏
+- **关联功能**: 调机界面重排 P1
+
 ### 00:30 - 步骤条与三个步骤页（P1 第二刀）
 - **修改文件**: `src/09界面/运行画面/InspectSteps.h/.cpp`、`StepBar.h/.cpp`、`StepPages.h/.cpp`（新增）、`RunWindow.h/.cpp`、`SetupStationList.h/.cpp`、`src/09界面/编辑器/EditorToolBar.h/.cpp`、`ToolBox.h/.cpp`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/ToolFlowView.h`、`ToolWorkspace.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestInspectSteps.cpp`（新增）、`CMakeLists.txt`、`TestAsmUi.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 新增

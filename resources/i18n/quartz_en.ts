@@ -20467,10 +20467,6 @@ In Run, engineers can also double-click a check item to change its limits, or cl
             <translation>Trial live send is not connected on this machine</translation>
         </message>
         <message>
-            <source>流程</source>
-            <translation>Flow</translation>
-        </message>
-        <message>
             <source>正在编辑掩模 / 负区域，先点编辑条上的「完成」或「取消」</source>
             <translation>Editing the mask / clutter region: click "Done" or "Cancel" on the editing bar first</translation>
         </message>
@@ -22274,6 +22270,26 @@ Turn it on?</translation>
     <context>
         <name>quartz::ui::FlowListRows</name>
         <message>
+            <source>「%1」</source>
+            <translation>"%1"</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
+        </message>
+        <message>
+            <source>汇合：接在%1后面</source>
+            <translation>Merge: runs after %1</translation>
+        </message>
+        <message>
+            <source>接在「%1」后面</source>
+            <translation>Runs after “%1”</translation>
+        </message>
+        <message>
+            <source>和「%1」并列，都接在「%2」后面</source>
+            <translation>Parallel to “%1”, both run after “%2”</translation>
+        </message>
+        <message>
             <source>%1 个 · %2</source>
             <translation>%1 items · %2</translation>
         </message>
@@ -22365,26 +22381,6 @@ Turn it on?</translation>
             <translation>Flow</translation>
         </message>
         <message>
-            <source>序</source>
-            <translation>#</translation>
-        </message>
-        <message>
-            <source>节点</source>
-            <translation>Node</translation>
-        </message>
-        <message>
-            <source>结果</source>
-            <translation>Result</translation>
-        </message>
-        <message>
-            <source>耗时</source>
-            <translation>Time</translation>
-        </message>
-        <message>
-            <source>按执行顺序列出流程里的节点；点一行 = 画布上选中它；双击 = 只运行本节点；右键：只运行本节点 / 运行到此 / 停用启用 / 上移下移 / 重命名 / 删除</source>
-            <translation>Lists the flow's nodes in execution order; click a row = select it on the canvas; double-click = run this node only; right-click: run this node only / run to here / disable-enable / move up-down / rename / delete</translation>
-        </message>
-        <message>
             <source>还没有节点</source>
             <translation>No nodes yet</translation>
         </message>
@@ -22395,6 +22391,22 @@ Turn it on?</translation>
         <message>
             <source>（已停用）</source>
             <translation> (disabled)</translation>
+        </message>
+        <message>
+            <source>并列</source>
+            <translation>Parallel</translation>
+        </message>
+        <message>
+            <source>按执行顺序列出流程里的工具；点一行 = 选中它；双击 = 同画布上双击；右键：只运行本节点 / 运行到此 / 停用启用 / 上移下移 / 重命名 / 删除</source>
+            <translation>Tools of the flow in run order; click a row to select it; double-click = double-click on the canvas; right-click: run this node only / run to here / disable or enable / move up or down / rename / delete</translation>
+        </message>
+        <message>
+            <source>还没有工具</source>
+            <translation>No tools yet</translation>
+        </message>
+        <message>
+            <source>在下面的工具库点一个常用工具，或双击树里的工具</source>
+            <translation>Click a quick tool in the library below, or double-click a tool in the tree</translation>
         </message>
         <message>
             <source>只运行本节点</source>
@@ -31288,6 +31300,20 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <source>搜索工具…</source>
             <translation>Search tools…</translation>
         </message>
+        <message>
+            <source>常用</source>
+            <translation>Quick</translation>
+        </message>
+        <message>
+            <source>点一下插到选中工具后面（没选中插到最后），同双击工具库里的「%1」</source>
+            <translation>Click to insert after the selected tool (or at the end if none is selected), same as double-clicking “%1” in the library</translation>
+        </message>
+        <message>
+            <source>点一下插到选中工具后面（没选中插到最后），同双击工具库里的「%1」
+%2</source>
+            <translation>Click to insert after the selected tool (or at the end if none is selected), same as double-clicking “%1” in the library
+%2</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::ToolCatalog</name>
@@ -32609,6 +32635,22 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>工具流程</source>
             <translation>Tool flow</translation>
+        </message>
+        <message>
+            <source>列表</source>
+            <translation>List</translation>
+        </message>
+        <message>
+            <source>列表：按执行顺序一行一个工具——状态、类别、一行结果、耗时；并列的分支缩进一级</source>
+            <translation>List: one row per tool in run order with status, category, one-line result and time; parallel branches are indented one level</translation>
+        </message>
+        <message>
+            <source>画布</source>
+            <translation>Canvas</translation>
+        </message>
+        <message>
+            <source>画布：照连线自动排的方框图——看分支怎么接、从工具库拖进来插到两个工具之间、组合群组</source>
+            <translation>Canvas: box diagram laid out from the connections; see how branches join, drag from the library to insert between two tools, group tools</translation>
         </message>
         <message>
             <source>在工具流程里搜索工具</source>

@@ -194,6 +194,12 @@
 #include <QTimer>   // 20261011 ZJH Q2e 评审修正：假产线 50 ms 后回完成
 #include <QVariantAnimation>   // 20261026 ZJH 收尾自测场景 exitrace：让主线程带着 QAnimationTimer 进收尾
 #include <QMouseEvent>   // 20261011 ZJH Q2a-T8 真鼠标点卡片
+#include <QContextMenuEvent>   // 20261104 ZJH S2：流程清单上右键
+#include <QDragEnterEvent>     // 20261104 ZJH S2：从工具库拖到流程清单上
+#include <QDropEvent>          // 20261104 ZJH S2：同上，松手
+#include <QMimeData>           // 20261104 ZJH S2：拖拽负载
+#include <QScrollArea>   // 20261104 ZJH S2：工具流程区的画布（滚动区）露没露
+#include <QSlider>       // 20261104 ZJH S2：缩放滑块只在画布看法下露
 #include <QTabWidget>    // 20261011 ZJH Q2a-T8 右栏页签
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -1437,8 +1443,9 @@ int scenarioLock() {
     pRig->selectStation(kAsm);
     pRig->enterSetup();
     // 20261010 ZJH 流程清单在编辑区交出去的页签容器第三页（setPanelsDetached），不再是编辑器的子部件
-    FlowListView* pList = pRig->pEditor->propsWidget()->findChild<FlowListView*>();
-    expect(pList != nullptr, "flow list exists");
+    // 20261104 ZJH S2（设计 §4 P1「左栏」）：宿主接管时清单改住工具流程区（「列表」那一页），不在不上屏的属性页签里了
+    FlowListView* pList = pRig->pEditor->toolFlowWidget()->findChild<FlowListView*>();
+    expect(pList != nullptr && !pRig->pEditor->propsWidget()->isAncestorOf(pList), "flow list exists in the tool flow area");
     if (!pList) return 1;
     const qsizetype nBefore = pRig->sol.station(kAsm)->flow.nodes.size();
     // 20261010 ZJH 删 / 改名 / 移动 / 停用：都应被拦下，方案不变
@@ -1458,7 +1465,7 @@ int scenarioLock() {
     expect(pBar && pBar->hintText().contains(QStringLiteral("锁定")), "toolbar explains the trunk is locked");
     // 20261010 ZJH 评审 C1：编辑区试跑 / 单跑装配工位一律拦下（说用阶段板的动作按钮），平台不动
     const int nMovesBefore = pRig->pStage->moveCount();   // 20261010 ZJH 平台动过几次
-    emit pList->runOnlyNodeRequested(qa::trunk::kLoop);   // 20261010 ZJH 流程清单双击「闭环对位」= 单跑
+    emit pList->runOnlyNodeRequested(qa::trunk::kLoop);   // 20261010 ZJH 流程清单双击「闭环对位」= 单跑（20261104 ZJH S2：双击改成同画布双击，单跑留在右键「只运行本节点」，发的是同一个信号）
     if (pBar) emit pBar->trialRunClicked();               // 20261010 ZJH 顶栏「试跑一帧」
     pump(1500);
     std::printf("info trialHint=%s moves=%d\n", qPrintable(pBar ? pBar->hintText() : QString()), pRig->pStage->moveCount());
@@ -1750,8 +1757,8 @@ int scenarioSlot() {
     expect(pBoard->slotCards(1).isEmpty() && pObj1 && !pObj1->flow.node(strCode), "slot removed from board and station");
     // 20261011 ZJH ⑥ 位置工位里的图像源、定位节点与卡槽区节点加结构锁（设计 §6）：清单删 / 停用都拦下、顶栏说原因，方案不动
     pRig->selectStation(kAsm + QStringLiteral("·对象1"));
-    FlowListView* pList = pRig->pEditor->propsWidget()->findChild<FlowListView*>();
-    expect(pList != nullptr, "flow list exists on the position station");
+    FlowListView* pList = pRig->pEditor->toolFlowWidget()->findChild<FlowListView*>();   // 20261104 ZJH S2：清单改住工具流程区
+    expect(pList != nullptr && !pRig->pEditor->propsWidget()->isAncestorOf(pList), "flow list exists on the position station");
     if (!pList) return 1;
     const qsizetype nNodes = pObj1 ? pObj1->flow.nodes.size() : 0;   // 20261011 ZJH 删之前的节点数（斑点还挂着：图像源、Mark、拍照阶段、门、斑点）
     emit pList->deleteRequested(QStringLiteral("图像源"));
@@ -1883,7 +1890,13 @@ int scenarioLayout2b() {
     // 20261103 ZJH S1b（设计 §4 P1「左栏页签去掉」）：「配方参数和结果」「上下限」两个页签也去掉——上下限总表进「判定」步骤页、配方参数和结果进「输出」步骤页
     //（步骤条点过去，中间那一格换成它；步骤页的摆法与功能由场景 steppages 钉）。工具流程区只剩「工具流程」一页
     if (auto* pView = qobject_cast<ToolFlowView*>(pFlow)) {
-        expect(pView->pageTitles() == QStringList({QStringLiteral("工具流程")}), "tool flow pages: only the tool flow", pView->pageTitles().join(QLatin1Char(',')));
+        // 20261104 ZJH S2（设计 §4 P1「左栏」）：只剩一页时页签条藏起，换成「工具流程」标题条 + 「列表 / 画布」两段（宿主接管缺省列表，流程清单就在本区里）
+        expect(pView->pageTitles() == QStringList({QStringLiteral("工具流程")}) && !pView->tabsShown() && pView->regionHeader()
+                   && pView->regionHeader()->isVisible() && pView->regionHeader()->title() == QStringLiteral("工具流程"),
+               "tool flow pages: only the tool flow, no tab bar, a 工具流程 header", pView->pageTitles().join(QLatin1Char(',')));
+        expect(pView->flowMode() == ToolFlowMode::List && pView->listView() && pView->listView()->isVisible() && pView->isAncestorOf(pView->listView())
+                   && pView->flowModeButton(ToolFlowMode::List) && pView->flowModeButton(ToolFlowMode::List)->isVisible(),
+               "tool flow defaults to the flow list, with the list / canvas switch");
         auto* pImageSet = pRig->pWin->findChild<ImageSetPanel*>();
         auto* pLimits = pRig->pWin->findChild<LimitSheetPanel*>();
         QWidget* pExpose = pRig->pEditor->exposePage();   // 20261103 ZJH S1b：配方参数和结果页
@@ -2336,7 +2349,11 @@ int scenarioStepBar() {
     expect(pBar->inspectionMode() && pSteps->isVisible() && !pChip->isVisible() && !pAddTool->isVisible() && pBox->addToolButton()->isVisible(),
            "back on the inspection station: inspection mode again");
     // 20261103 ZJH ⑧ 工具流程区只剩「工具流程」一页
-    expect(pEd->toolFlowView()->pageTitles() == QStringList({QStringLiteral("工具流程")}), "the tool flow area has a single page",
+    // 20261104 ZJH S2：一页时页签条藏起，标题条写「工具流程」、挂「列表 / 画布」两段
+    expect(pEd->toolFlowView()->pageTitles() == QStringList({QStringLiteral("工具流程")}) && !pEd->toolFlowView()->tabsShown()
+               && pEd->toolFlowView()->regionHeader() && pEd->toolFlowView()->regionHeader()->title() == QStringLiteral("工具流程")
+               && pEd->toolFlowView()->flowModeButton(ToolFlowMode::Canvas) && pEd->toolFlowView()->flowModeButton(ToolFlowMode::Canvas)->isVisible(),
+           "the tool flow area has a single page under a header with the list / canvas switch",
            pEd->toolFlowView()->pageTitles().join(QLatin1Char(',')));
     if (g_nFails == 0) std::printf("PASS stepbar\n");
     return g_nFails;
@@ -11070,6 +11087,271 @@ int scenarioSpcCompare() {
     return g_nFails;   // 20261029 ZJH 失败数（0 = 全过）
 }
 
+// 20261104 ZJH S2：流程清单里某个工具在第几行（没有 = -1）
+int s2RowOf(FlowListView* pList, const QString& strNode) {
+    for (int i = 0; pList && i < pList->rowCount(); ++i) {   // 20261104 ZJH 逐行找
+        if (pList->row(i).strName == strNode) return i;      // 20261104 ZJH 找到
+    }
+    return -1;   // 20261104 ZJH 没有
+}
+
+// 20261104 ZJH S2 场景 flowlist（设计 2026-11-03-quartz-field-layout-design §4 P1「左栏」，原型 leftCol / flowList）：检测工位调机态的工具流程区——
+// 标题条「工具流程」带两段「列表 / 画布」（页签条只剩一页时藏），缺省列表、一行一个工具（并列分支缩进、上方一行说接在谁后面）；切画布再切回（不进撤销栈、不落盘）；
+// 列表里点一行（用例口与真鼠标）= 编辑器选中：画布框、右栏「最近一次」、步骤条当前步都跟着；画布上选中 / 程序化选中 → 列表当前行跟着；
+// 停在步骤页上再点已选中的那一行 = 回工作区（同在画布上点）；双击一行 = 画布上双击（不是只运行本节点）；右键菜单那几项都在、选「停用本节点」真停用；
+// 生产 ⇄ 调机来回看法不变；从工具库拖一个工具落在某一行上 = 插在它后面（同画布上的拖放）；窗口最小尺寸不超台架窗口
+int scenarioFlowList() {
+    auto* pRig = new AsmUiRig();   // 20261104 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    FlowEditController* pEd = pRig->pEditor.get();                     // 20261104 ZJH 真编辑器
+    ToolFlowView* pView = pEd->toolFlowView();                         // 20261104 ZJH 工具流程区
+    StepBar* pSteps = pRig->pWin->stepBar();                           // 20261104 ZJH 步骤条
+    SetupSideColumn* pCol = pRig->pWin->setupSideColumn();             // 20261104 ZJH 整页右栏
+    auto* pList = pView ? pView->findChild<FlowListView*>() : nullptr;   // 20261104 ZJH 流程清单（宿主接管后住在工具流程区里）
+    expect(pView && pSteps && pCol && pList, "tool flow, step bar, side column and the flow list inside the tool flow area exist");
+    if (!pView || !pSteps || !pCol || !pList) return g_nFails;
+    expect(!pEd->propsWidget()->isAncestorOf(pList), "the flow list no longer sits in the off-screen props tabs");
+    // 20261104 ZJH ① 三个工具：图像源 → 卡尺，斑点是图像源的并列分支
+    QString strWhy;   // 20261104 ZJH 插工具的原因
+    const QString strSrc = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261104 ZJH 图像源
+    const QString strCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strSrc, &strWhy);           // 20261104 ZJH 卡尺接在它后面
+    const QString strBlob = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strSrc, &strWhy, true);       // 20261104 ZJH 斑点从图像源再拉一支
+    pump(300);
+    expect(!strSrc.isEmpty() && !strCal.isEmpty() && !strBlob.isEmpty(), "three tools inserted", strWhy);
+    // 20261104 ZJH ② 标题条：「工具流程」+ 两段；页签条只剩一页藏起；缺省列表
+    RegionHeader* pHead = pView->regionHeader();                                 // 20261104 ZJH 标题条
+    QPushButton* pBtnList = pView->flowModeButton(ToolFlowMode::List);           // 20261104 ZJH 「列表」那一段
+    QPushButton* pBtnCanvas = pView->flowModeButton(ToolFlowMode::Canvas);       // 20261104 ZJH 「画布」那一段
+    auto* pScroll = pView->findChild<QScrollArea*>();                            // 20261104 ZJH 画布所在的滚动区
+    expect(pHead && pHead->isVisible() && pHead->title() == QStringLiteral("工具流程"), "the tool flow area has a 工具流程 header", pHead ? pHead->title() : QString());
+    expect(pBtnList && pBtnCanvas && pBtnList->isVisible() && pBtnCanvas->isVisible() && pBtnList->text() == QStringLiteral("列表") && pBtnCanvas->text() == QStringLiteral("画布")
+               && pHead && pHead->isAncestorOf(pBtnList),
+           "a two-segment 列表 / 画布 switch on the header");
+    expect(!pView->tabsShown() && pView->pageTitles() == QStringList({QStringLiteral("工具流程")}), "the single-page tab bar is hidden", pView->pageTitles().join(QLatin1Char(',')));
+    expect(pView->flowMode() == ToolFlowMode::List && pBtnList && pBtnList->isChecked() && pList->isVisible() && pScroll && !pScroll->isVisible(),
+           "the host defaults the tool flow to the list");
+    // 20261104 ZJH ③ 一行一个工具（与草稿同一份）；并列那一行缩进、上方一行说接在谁后面；类别取目录
+    const int nTools = static_cast<int>(pEd->draftModel().flow().nodes.size());   // 20261104 ZJH 工具数
+    expect(nTools == 3 && pList->rowCount() == nTools, "one list row per tool", QString::number(pList->rowCount()));
+    const int nBlobRow = s2RowOf(pList, strBlob);   // 20261104 ZJH 斑点那一行
+    const FlowListRow rowBlob = pList->row(nBlobRow);
+    expect(nBlobRow == 2 && rowBlob.bBranch && rowBlob.nIndent == 1 && rowBlob.strLink == QStringLiteral("和「%1」并列，都接在「%2」后面").arg(strCal, strSrc),
+           "the branch row is indented and says what it runs alongside", rowBlob.strLink);
+    expect(pList->row(0).strCategory == QStringLiteral("采集") && pList->row(s2RowOf(pList, strCal)).strCategory == QStringLiteral("测量"), "categories from the tool catalog");
+    expect(pList->table()->rowHeight(nBlobRow) > pList->table()->rowHeight(0), "the branch row is taller (it carries the link line)",
+           QStringLiteral("%1 vs %2").arg(pList->table()->rowHeight(nBlobRow)).arg(pList->table()->rowHeight(0)));
+    // 20261104 ZJH ④ 切画布：方框图露、清单藏、缩放露；再切回列表。不进撤销栈、不写设置
+    QSettings settings;                                                               // 20261104 ZJH 子进程的设置（临时目录）
+    const QStringList lstKeysBefore = settings.allKeys();                            // 20261104 ZJH 切之前有哪些键
+    const int nUndoBefore = pEd->draftModel().undoStack() ? pEd->draftModel().undoStack()->count() : -1;   // 20261104 ZJH 撤销栈步数
+    auto* pSlider = pView->findChild<QSlider*>();                                     // 20261104 ZJH 缩放滑块
+    expect(pSlider && !pSlider->isVisible(), "no zoom slider in list mode");
+    if (pBtnCanvas) pBtnCanvas->click();   // 20261104 ZJH 与人点同一条路
+    pump(100);
+    expect(pView->flowMode() == ToolFlowMode::Canvas && pScroll && pScroll->isVisible() && !pList->isVisible() && pSlider && pSlider->isVisible(),
+           "canvas mode shows the box diagram and the zoom bar");
+    if (pBtnList) pBtnList->click();       // 20261104 ZJH 切回列表
+    pump(100);
+    expect(pView->flowMode() == ToolFlowMode::List && pList->isVisible() && pScroll && !pScroll->isVisible(), "back to the list");
+    settings.sync();                                                                  // 20261104 ZJH 读盘上的
+    expect(settings.allKeys() == lstKeysBefore, "switching the view writes no setting", settings.allKeys().join(QLatin1Char(',')));
+    expect(pEd->draftModel().undoStack() && pEd->draftModel().undoStack()->count() == nUndoBefore, "switching the view is not an undo step");
+    // 20261104 ZJH ⑤ 列表里点一行（用例口）：编辑器选中、画布框、列表当前行、右栏「最近一次」、步骤条当前步都跟上
+    const int nCalRow = s2RowOf(pList, strCal);   // 20261104 ZJH 卡尺那一行
+    expect(pList->clickRow(nCalRow), "click the caliper row");
+    pump(200);
+    expect(pEd->currentNode() == strCal && pView->selectedNode() == strCal && pList->currentNode() == strCal, "a list click selects the tool in the editor", pEd->currentNode());
+    expect(pCol->recentList()->selectedNode() == strCal, "the recent runs row follows", pCol->recentList()->selectedNode());
+    expect(pSteps->currentStep() == InspectStep::Measure, "the step bar lights measure");
+    // 20261104 ZJH 真鼠标点第一行（图像源）
+    QTableWidget* pTable = pList->table();                                           // 20261104 ZJH 表本体
+    expect(pTable && pTable->rowCount() == nTools && pTable->item(0, 0) != nullptr, "the list table has one item per row");
+    if (!pTable || pTable->rowCount() != nTools || !pTable->item(0, 0)) return g_nFails;
+    const QRect rcSrc = pTable->visualItemRect(pTable->item(0, 0));                 // 20261104 ZJH 第一行的格子（视口坐标）
+    QMouseEvent evPress(QEvent::MouseButtonPress, QPointF(rcSrc.center()), pTable->viewport()->mapToGlobal(QPointF(rcSrc.center())), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(pTable->viewport(), &evPress);
+    QMouseEvent evRelease(QEvent::MouseButtonRelease, QPointF(rcSrc.center()), pTable->viewport()->mapToGlobal(QPointF(rcSrc.center())), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(pTable->viewport(), &evRelease);
+    pump(200);
+    expect(pEd->currentNode() == strSrc && pSteps->currentStep() == InspectStep::Camera && pCol->recentList()->selectedNode() == strSrc,
+           "a mouse click on the first row selects the image source", pEd->currentNode());
+    // 20261104 ZJH ⑥ 画布上选中 / 程序化选中 → 列表当前行跟着（列表不回发）
+    expect(pView->clickNode(strBlob), "click the blob box");
+    pump(200);
+    expect(pEd->currentNode() == strBlob && pList->currentNode() == strBlob, "selecting on the canvas moves the list row", pList->currentNode());
+    pEd->focusNode(kPlain, strCal);
+    pump(200);
+    expect(pList->currentNode() == strCal, "a programmatic selection moves the list row too", pList->currentNode());
+    // 20261104 ZJH ⑦ 停在「判定」步骤页上，再点已选中的那一行：回工作区（选中没变，没有选中信号——同在画布上点）
+    expect(pSteps->clickStep(InspectStep::Judge), "click judge");
+    pump(200);
+    expect(pRig->pWin->shownStepPage() != nullptr, "the judge step page is shown");
+    expect(pList->clickRow(s2RowOf(pList, strCal)), "click the already selected row");
+    pump(200);
+    expect(pRig->pWin->shownStepPage() == nullptr && pEd->workspaceWidget()->isVisible(), "clicking the selected row swaps the workspace back");
+    // 20261104 ZJH ⑧ 双击一行 = 画布上双击（选中它；不是只运行本节点）
+    QSignalSpy spyRunOnly(pList, &FlowListView::runOnlyNodeRequested);   // 20261104 ZJH 只运行本节点的请求
+    QSignalSpy spyActivated(pList, &FlowListView::nodeActivated);        // 20261104 ZJH 双击的请求
+    expect(pList->doubleClickRow(s2RowOf(pList, strSrc)), "double-click the image source row");
+    pump(200);
+    expect(spyActivated.count() == 1 && spyRunOnly.count() == 0 && pEd->currentNode() == strSrc, "a double-click goes the canvas double-click way",
+           QStringLiteral("activated=%1 runOnly=%2 current=%3").arg(spyActivated.count()).arg(spyRunOnly.count()).arg(pEd->currentNode()));
+    // 20261104 ZJH ⑨ 右键：原有那几项都在；选「停用本节点」真停用（走画布那条带锁的路）
+    auto fnContext = [pList, pTable](int nRow) {   // 20261104 ZJH 在某一行上右键（与人右键同一条路）
+        const QRect rc = pTable->visualItemRect(pTable->item(nRow, 0));                    // 20261104 ZJH 那一行（视口坐标）
+        const QPoint pt = pTable->viewport()->mapTo(pList, rc.center());                  // 20261104 ZJH 换成清单坐标（视口是清单的子孙：用 mapTo）
+        QContextMenuEvent ev(QContextMenuEvent::Mouse, pt, pList->mapToGlobal(pt));       // 20261104 ZJH 右键事件
+        QApplication::sendEvent(pList, &ev);                                              // 20261104 ZJH 菜单 exec 到关掉为止
+    };
+    QStringList lstMenu;   // 20261104 ZJH 菜单里的字
+    inspectPopupLater([&lstMenu](QMenu* pMenu) {
+        if (!pMenu) return;
+        for (QAction* pAct : pMenu->actions()) {
+            if (!pAct->isSeparator()) lstMenu << pAct->text();
+        }
+    });
+    fnContext(nBlobRow);
+    pump(100);
+    const QString strMenu = lstMenu.join(QLatin1Char('|'));   // 20261104 ZJH 菜单字连成一串
+    expect(strMenu.contains(QStringLiteral("只运行本节点")) && strMenu.contains(QStringLiteral("运行到此")) && strMenu.contains(QStringLiteral("停用本节点"))
+               && strMenu.contains(QStringLiteral("上移")) && strMenu.contains(QStringLiteral("下移")) && strMenu.contains(QStringLiteral("重命名")) && strMenu.contains(QStringLiteral("删除")),
+           "the right-click menu keeps run only / run to / disable / move up / move down / rename / delete", strMenu);
+    choosePopupLater(QStringLiteral("停用本节点"));
+    fnContext(s2RowOf(pList, strBlob));
+    pump(300);
+    const qv::FlowNode* pBlobNode = pEd->draftModel().flow().node(strBlob);   // 20261104 ZJH 草稿里的斑点
+    expect(pBlobNode && !pBlobNode->bEnabled && !pList->row(s2RowOf(pList, strBlob)).bEnabled, "disable from the list menu disables the tool");
+    // 20261104 ZJH ⑩ 切画布后生产 ⇄ 调机来回：看法不变（只是看法，用户选的留着）；再切回列表
+    if (pBtnCanvas) pBtnCanvas->click();
+    pump(100);
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(200);
+    pRig->enterSetup();
+    expect(pView->flowMode() == ToolFlowMode::Canvas && pScroll && pScroll->isVisible(), "the chosen view survives a run/setup round trip");
+    if (pBtnList) pBtnList->click();
+    pump(100);
+    expect(pView->flowMode() == ToolFlowMode::List && pList->isVisible() && pList->rowCount() == nTools, "list again after the round trip");
+    // 20261104 ZJH ⑪ 从工具库拖一个找圆落在卡尺那一行上（同画布上的拖放）：经过时卡尺下面画插入线，松手插在卡尺后面
+    {
+        const int nCalNow = s2RowOf(pList, strCal);                                      // 20261104 ZJH 卡尺此刻那一行
+        QTableWidgetItem* pCalItem = pTable->item(nCalNow, 0);                           // 20261104 ZJH 那一格
+        expect(pCalItem != nullptr, "the caliper row has an item");
+        if (!pCalItem) return g_nFails;
+        const QPoint ptDrop = pTable->visualItemRect(pCalItem).center();                 // 20261104 ZJH 落点（视口坐标）
+        QMimeData mime;                                                                  // 20261104 ZJH 工具库的拖拽负载（同 ToolBox 拖出时那份）
+        mime.setData(QLatin1String(FlowCanvas::kMimeToolType), QByteArrayLiteral("FindCircle"));
+        QDragEnterEvent evEnter(ptDrop, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);   // 20261104 ZJH 拖进来
+        QApplication::sendEvent(pTable->viewport(), &evEnter);
+        expect(evEnter.isAccepted() && pList->dropIndicatorRow() == nCalNow, "a tool dragged over the caliper row is accepted with the insert line under it",
+               QString::number(pList->dropIndicatorRow()));
+        const QStringList lstNamesBefore = [pEd] {   // 20261104 ZJH 放之前的工具名
+            QStringList lst;
+            for (const qv::FlowNode& n : pEd->draftModel().flow().nodes) lst << n.strName;
+            return lst;
+        }();
+        QDropEvent evDrop(QPointF(ptDrop), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);   // 20261104 ZJH 松手
+        QApplication::sendEvent(pTable->viewport(), &evDrop);
+        pump(300);
+        QString strCircle;   // 20261104 ZJH 新插的找圆
+        for (const qv::FlowNode& n : pEd->draftModel().flow().nodes) {
+            if (!lstNamesBefore.contains(n.strName)) strCircle = n.strName;
+        }
+        const qv::Flow flowAfter = pEd->draftModel().flow();   // 20261104 ZJH 放之后的草稿
+        expect(evDrop.isAccepted() && !strCircle.isEmpty() && flowAfter.node(strCircle) && flowAfter.node(strCircle)->strType == QStringLiteral("FindCircle")
+                   && flowAfter.predecessors(strCircle) == QStringList({strCal}) && pList->dropIndicatorRow() == -1 && pList->rowCount() == nTools + 1,
+               "dropping on the list inserts after that row's tool", flowAfter.predecessors(strCircle).join(QLatin1Char(',')));
+    }
+    s1bExpectMinSize(pRig, "the list in the tool flow keeps the window minimum within 1600x900");
+    // 20261104 ZJH 设了 QUARTZ_SHOT_DIR 就把左栏（工位列表、工具流程清单、工具库常用签）抓一张（人看效果用，用例本身不依赖）
+    const QString strShotDir = qEnvironmentVariable("QUARTZ_SHOT_DIR");
+    if (!strShotDir.isEmpty()) {
+        Theme::instance().apply(ThemeKind::Dark);   // 20261104 ZJH 套上全局样式表（子进程缺省没套，抓图要看真样子；设置已指到临时目录）
+        pump(200);
+        pEd->focusNode(kPlain, strCal);   // 20261104 ZJH 选中卡尺（看选中样子）
+        pump(200);
+        pView->grab().save(strShotDir + QStringLiteral("/s2-flowlist.png"));                  // 20261104 ZJH 工具流程区
+        pEd->toolBoxWidget()->grab().save(strShotDir + QStringLiteral("/s2-toolbox.png"));     // 20261104 ZJH 工具库
+    }
+    if (g_nFails == 0) std::printf("PASS flowlist\n");
+    return g_nFails;
+}
+
+// 20261104 ZJH S2 场景 quicktools（设计 §4 P1「工具库保留搜索与树，顶上加一排常用」，原型 leftCol 的 chips）：检测排法下工具库露一排常用签——
+// 图像源 / 轮廓匹配 / 卡尺 / 找圆 / 斑点 / 判定 / 发送结果（按目录的类型名，顺序照设计）；点一下 = 双击树里那一项（发 toolActivated），编辑器插在选中工具后面、接进链里；
+// 窄了换行（每个签都在条里、不撑最小宽）；装配排法不露；窗口最小尺寸不超台架窗口
+int scenarioQuickTools() {
+    auto* pRig = new AsmUiRig();   // 20261104 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261104 ZJH 真编辑器
+    auto* pBox = qobject_cast<ToolBox*>(pEd->toolBoxWidget());             // 20261104 ZJH 工具库
+    QWidget* pStrip = pBox ? pBox->quickToolStrip() : nullptr;             // 20261104 ZJH 常用签那一排
+    expect(pBox && pStrip, "tool library and its quick tool strip exist");
+    if (!pBox || !pStrip) return g_nFails;
+    // 20261104 ZJH ① 检测排法：一排常用签露着，七个、顺序照设计
+    const QStringList lstWant({QStringLiteral("ImageSource"), QStringLiteral("ShapeMatch"), QStringLiteral("Caliper"), QStringLiteral("FindCircle"),
+                               QStringLiteral("Blob"), QStringLiteral("Judge"), QStringLiteral("SendResult")});   // 20261104 ZJH 设计里那七个（目录里的类型名）
+    expect(pStrip->isVisible() && pBox->quickTools() == lstWant, "inspection layout shows the seven quick tools in order", pBox->quickTools().join(QLatin1Char(',')));
+    for (const QString& strType : lstWant) {   // 20261104 ZJH 每个签写目录里的中文名、露着、在条里不被切掉
+        QPushButton* pChip = pBox->quickToolButton(strType);
+        expect(pChip && pChip->isVisible() && pChip->text().contains(ToolCatalog::info(strType).strDisplay) && pStrip->rect().contains(pChip->geometry()),
+               "a quick tool chip shows the catalog name inside the strip", strType + QStringLiteral(" ") + (pChip ? pChip->text() : QString()));
+    }
+    // 20261104 ZJH ② 窄了换行：条按宽度报高（窄的更高）；不撑工具库的最小宽
+    expect(pStrip->hasHeightForWidth() && pStrip->heightForWidth(140) > pStrip->heightForWidth(1200), "the strip wraps when narrow",
+           QStringLiteral("%1 vs %2").arg(pStrip->heightForWidth(140)).arg(pStrip->heightForWidth(1200)));
+    pBox->setQuickToolsShown(false);
+    pump(50);
+    const int nMinOff = pBox->minimumSizeHint().width();   // 20261104 ZJH 不露常用签时的最小宽
+    pBox->setQuickToolsShown(true);
+    pump(50);
+    expect(pBox->minimumSizeHint().width() <= nMinOff, "the chips do not widen the tool library minimum",
+           QStringLiteral("%1 vs %2").arg(pBox->minimumSizeHint().width()).arg(nMinOff));
+    // 20261104 ZJH ③ 图像源 → 斑点；选中图像源，点「卡尺」：发 toolActivated（同双击树），插在图像源后面、接进链里（图像源 → 卡尺 → 斑点）
+    QString strWhy;   // 20261104 ZJH 插工具的原因
+    const QString strSrc = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261104 ZJH 图像源
+    const QString strBlob = pEd->insertTool(QStringLiteral("Blob"), QStringLiteral("斑点"), strSrc, &strWhy);             // 20261104 ZJH 斑点
+    pump(300);
+    expect(!strSrc.isEmpty() && !strBlob.isEmpty(), "two tools inserted", strWhy);
+    pEd->focusNode(kPlain, strSrc);
+    pump(150);
+    const QStringList lstBefore = [pEd] {   // 20261104 ZJH 点之前的工具名
+        QStringList lst;
+        for (const qv::FlowNode& n : pEd->draftModel().flow().nodes) lst << n.strName;
+        return lst;
+    }();
+    QSignalSpy spyAct(pBox, &ToolBox::toolActivated);   // 20261104 ZJH 双击树那个信号
+    QPushButton* pCalChip = pBox->quickToolButton(QStringLiteral("Caliper"));   // 20261104 ZJH 「卡尺」签
+    if (pCalChip) pCalChip->click();                                           // 20261104 ZJH 与人点同一条路
+    pump(300);
+    expect(spyAct.count() == 1 && spyAct.value(0).value(0).toString() == QStringLiteral("Caliper"), "the chip emits toolActivated like a tree double-click",
+           QString::number(spyAct.count()));
+    QString strNew;   // 20261104 ZJH 新插的那个工具
+    for (const qv::FlowNode& n : pEd->draftModel().flow().nodes) {
+        if (!lstBefore.contains(n.strName)) strNew = n.strName;
+    }
+    const qv::Flow flowNow = pEd->draftModel().flow();   // 20261104 ZJH 此刻的草稿
+    const qv::FlowNode* pNew = flowNow.node(strNew);
+    expect(pNew && pNew->strType == QStringLiteral("Caliper") && flowNow.nodes.size() == lstBefore.size() + 1, "one caliper more in the flow", strNew);
+    expect(flowNow.predecessors(strNew) == QStringList({strSrc}) && flowNow.predecessors(strBlob) == QStringList({strNew}),
+           "inserted after the selected tool and spliced into the chain", flowNow.predecessors(strBlob).join(QLatin1Char(',')));
+    s1bExpectMinSize(pRig, "the quick tool strip keeps the window minimum within 1600x900");
+    // 20261104 ZJH ④ 装配排法不露常用签；切回检测工位又露
+    pRig->selectStation(kAsm);
+    pump(200);
+    expect(!pStrip->isVisible() && !pBox->quickToolsShown(), "no quick tools on an assembly station");
+    pRig->selectStation(kPlain);
+    pump(200);
+    expect(pStrip->isVisible() && pBox->quickToolsShown(), "quick tools back on the inspection station");
+    if (g_nFails == 0) std::printf("PASS quicktools\n");
+    return g_nFails;
+}
+
 int runAsmUiChild(int argc, char** argv) {
 #ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -11116,6 +11398,8 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("stepbar")) nRc = scenarioStepBar();         // 20261103 ZJH S1b 步骤条六步与顶栏检测模式
     else if (strScenario == QStringLiteral("steppages")) nRc = scenarioStepPages();     // 20261103 ZJH S1b 判定 / 输出 / 运行步骤页
     else if (strScenario == QStringLiteral("stepentries")) nRc = scenarioStepEntries(); // 20261103 ZJH S1b 工位列表菜单、工具库「添加工具…」
+    else if (strScenario == QStringLiteral("flowlist")) nRc = scenarioFlowList();       // 20261104 ZJH S2 工具流程「列表 / 画布」
+    else if (strScenario == QStringLiteral("quicktools")) nRc = scenarioQuickTools();   // 20261104 ZJH S2 工具库常用一排
     else if (strScenario == QStringLiteral("tplpage")) nRc = scenarioTplPage();       // 20261011 ZJH Q2c-T9
     else if (strScenario == QStringLiteral("tplentry")) nRc = scenarioTplEntry();     // 20261011 ZJH Q2c-T10
     else if (strScenario == QStringLiteral("tpltouch")) nRc = scenarioTplTouch();     // 20261021 ZJH Q16b-P3 模板页匹配取样
@@ -11356,6 +11640,24 @@ TEST_CASE("S1b entries: the station list add menu offers add inspection station 
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS stepentries")));
+}
+
+// 20261104 ZJH S2：工具流程区缺省列表、两段切画布、选中双向同步、双击 / 右键照旧
+TEST_CASE("S2 flow list: the tool flow area defaults to the list (one row per tool, branch rows indented with a link line) under a list / canvas header switch that is no undo step and writes no setting; a list click selects the tool everywhere (canvas box, recent runs row, step bar) and swaps a step page back; canvas selection moves the list row; double-click goes the canvas way; the right-click menu is intact; a tool dropped from the library on a row inserts after it; window minimum within 1600x900") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("flowlist"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS flowlist")));
+}
+
+// 20261104 ZJH S2：工具库常用一排（检测排法露、装配排法藏；点一下 = 双击树那一项）
+TEST_CASE("S2 quick tools: the inspection layout shows seven quick tool chips above the library (catalog names, wrapping when narrow without widening the minimum); a chip inserts after the selected tool and splices into the chain like a tree double-click; hidden on assembly stations; window minimum within 1600x900") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("quicktools"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS quicktools")));
 }
 
 // 20261103 ZJH S1a：图集带随选中图像源露 / 藏、工作区格子跟着变
