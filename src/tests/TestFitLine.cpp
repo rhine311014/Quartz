@@ -87,7 +87,8 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、参考角+容差判定、
     CHECK(items[1].bOk);                                       // 缺省不判 ⇒ 恒放行
     CHECK(CheckItem::unlimited(items[1].dMax));
     // 合成的是一条笔直的边，直线度应当只剩亚像素级的抖动
-    INFO("直线度 " << table.scalar("拟合线.straightness")[0].toDouble() << " px");
+    const double dStraightness = table.scalar("拟合线.straightness")[0].toDouble();   // 20261103 ZJH 先拷出来：INFO 是惰性的，下面同一张表还要重跑多次（含 ROI 出图、空图、BadInput），再有断言失败时会回头读重跑后的表（缺键就是空表取 [0]、Debug 断言弹框挂住整个进程）
+    INFO("直线度 " << dStraightness << " px");
     CHECK(table.scalar("拟合线.straightness")[0].toDouble() < 1.0);
     const QVector<OverlayItem> ov = overlaysFromList(table.scalar("拟合线.overlay"));
     REQUIRE(ov.size() >= 2);                                   // 拟合线段 + 量测点折线

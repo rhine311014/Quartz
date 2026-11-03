@@ -339,7 +339,8 @@ TEST_CASE("卡尺: 单边找位在带角度的框上符号正确（φ=90° 的�
     ps.set("min", -1e9); ps.set("max", 1e9);
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
     REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
-    INFO("首边有符号位置 " << table.scalar("卡尺.value")[0].toDouble() << "（真值 −11.5；写成 +sin 会给 +11.5）");
+    const double dFirstValue = table.scalar("卡尺.value")[0].toDouble();   // 20261103 ZJH 先拷出来：INFO 是惰性的，下面同一张表还要换边、换图重跑，再有断言失败时会回头读重跑后的表（缺键就是空表取 [0]、Debug 断言弹框挂住整个进程）
+    INFO("首边有符号位置 " << dFirstValue << "（真值 −11.5；写成 +sin 会给 +11.5）");
     CHECK(table.scalar("卡尺.value")[0].toDouble() == doctest::Approx(-11.5).epsilon(0.02));
     CHECK(table.scalar("卡尺.edge1Row")[0].toDouble() == doctest::Approx(111.5).epsilon(0.02));
 

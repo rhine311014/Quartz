@@ -290,8 +290,10 @@ TEST_CASE("差分比对 ④: 资产落盘/装载，文件夹训练先清空累�
     REQUIRE_MESSAGE(pFresh->applyParams(psLoad, &strErr), strErr.toStdString());
     ResultTable tab2;
     REQUIRE(runTool(pFresh.get(), tab2, okPart(60)) == ToolStatus::Ok);
-    INFO("装载后 OK 图检出 " << tab2.scalar("比对.count")[0].toDouble() << " 个，trainCount "
-         << tab2.scalar("比对.trainCount")[0].toDouble());
+    // 20261103 ZJH 先拷出来：INFO 是惰性的，下面 tab2 还要换缺陷图重跑，再有断言失败时会回头读重跑后的表；res() 缺键给 NaN 不越界
+    const double dLoadedCount = res(tab2, "count");             // 装载后 OK 图检出个数（这一次运行的值）
+    const double dLoadedTrainCount = res(tab2, "trainCount");   // 装载后读回的训练图张数
+    INFO("装载后 OK 图检出 " << dLoadedCount << " 个，trainCount " << dLoadedTrainCount);
     CHECK(tab2.scalar("比对.count")[0].toDouble() == doctest::Approx(0.0));
     CHECK(tab2.scalar("比对.trainCount")[0].toDouble() == doctest::Approx(4.0));
     // 装载的模型照样检得出缺陷
