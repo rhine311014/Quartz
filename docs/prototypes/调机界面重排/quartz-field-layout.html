@@ -1,0 +1,910 @@
+<title>Quartz 调机界面重排</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<style>
+/* 版式：照真软件的 12×8 网格重排——顶栏 / 步骤条 / 左 3 · 中 7 · 右 2 三栏 / 底栏；配色是 10-28 定的方案 A 蓝灰层次 */
+:root {
+  --page: #e3e8ef;      /* 页面底 */
+  --panel: #ffffff;     /* 面板 */
+  --raised: #f1f4f8;    /* 凸起：标题条、卡片 */
+  --sunken: #f8fafc;    /* 凹陷：输入框 */
+  --line: #cfd6e0;      /* 细分隔线 */
+  --line-strong: #98a4b5; /* 方案 A 的边框色 */
+  --ink: #1c2633;
+  --muted: #5b6878;
+  --accent: #2f5ea8;    /* 选中、主按钮 */
+  --accent-soft: #dbe6f6;
+  --on-accent: #ffffff;
+  --ok: #1e7b45;
+  --ok-soft: #dcefe3;
+  --ng: #c62828;
+  --ng-soft: #f8dede;
+  --warn: #a5610a;
+  --warn-soft: #f6e8d3;
+  --recipe: #7a4fcf;    /* 「配方」角标 */
+  --recipe-soft: #ece4fa;
+  --view: #d6dce5;      /* 图像区衬底 */
+  --wave: #121820;      /* 波形图底（两种主题都暗） */
+  --font: "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "SFMono-Regular", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0b0e13; --panel: #1a212e; --raised: #262f40; --sunken: #0e1219; --line: #2e384a; --line-strong: #465267;
+    --ink: #e2e8ef; --muted: #98a5b5; --accent: #6fa0e8; --accent-soft: #22324d; --on-accent: #0b0e13;
+    --ok: #4cc68a; --ok-soft: #173326; --ng: #f06a6a; --ng-soft: #3a1c1f; --warn: #e3a64f; --warn-soft: #3a2c17;
+    --recipe: #b39cf0; --recipe-soft: #2c2443; --view: #0e1219; --wave: #0a0d12; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0b0e13; --panel: #1a212e; --raised: #262f40; --sunken: #0e1219; --line: #2e384a; --line-strong: #465267;
+  --ink: #e2e8ef; --muted: #98a5b5; --accent: #6fa0e8; --accent-soft: #22324d; --on-accent: #0b0e13;
+  --ok: #4cc68a; --ok-soft: #173326; --ng: #f06a6a; --ng-soft: #3a1c1f; --warn: #e3a64f; --warn-soft: #3a2c17;
+  --recipe: #b39cf0; --recipe-soft: #2c2443; --view: #0e1219; --wave: #0a0d12; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { background: var(--page); color: var(--ink); font-family: var(--font); font-size: 13px; line-height: 1.45; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.app { height: 100%; min-height: 680px; display: flex; flex-direction: column; gap: 8px; padding-block: 8px; padding-left: max(8px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
+
+/* 顶栏 */
+.bar { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; display: flex; align-items: center; gap: 4px; padding: 5px 8px; flex-wrap: wrap; min-height: 44px; }
+.bar .btn { padding: 3px 8px; }
+.bar .seg button { padding: 3px 8px; }
+.brand { font-weight: 700; color: var(--accent); font-size: 16px; margin-right: 2px; }
+.fld { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--sunken); border-radius: 6px; padding: 2px 8px; min-height: 28px; white-space: nowrap; }
+.fld small { color: var(--muted); }
+.btn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 3px 10px; min-height: 28px; white-space: nowrap; }
+.btn:hover { border-color: var(--line-strong); }
+.btn.pri { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.btn.go { background: var(--ok); color: var(--on-accent); border-color: var(--ok); }
+.btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.btn.ghost { background: transparent; }
+.btn[disabled] { opacity: .45; cursor: default; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; background: var(--raised); padding: 3px 10px; min-height: 26px; white-space: nowrap; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--accent); color: var(--on-accent); }
+.seg.sm button { padding: 1px 8px; min-height: 22px; font-size: 12px; }
+.spacer { flex: 1 1 auto; }
+.alarm { color: var(--warn); border-color: var(--warn); background: var(--warn-soft); }
+.vchip { font-weight: 700; border-radius: 6px; padding: 3px 12px; min-height: 28px; display: inline-flex; align-items: center; }
+.vchip.ok { background: var(--ok); color: var(--on-accent); }
+.vchip.ng { background: var(--ng); color: var(--on-accent); }
+.dim { color: var(--muted); }
+
+/* 步骤条 */
+.steps { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.step { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--raised); border-radius: 999px; padding: 2px 12px 2px 4px; min-height: 28px; }
+.step .ic { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--sunken); border: 1px solid var(--line-strong); color: var(--muted); }
+.step.done .ic { background: var(--ok); border-color: var(--ok); color: var(--on-accent); }
+.step.warn .ic { background: var(--warn); border-color: var(--warn); color: var(--on-accent); }
+.step.cur { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.step .why { color: var(--muted); font-size: 12px; }
+.step.warn .why { color: var(--warn); }
+.arrow { color: var(--muted); }
+
+/* 三栏 */
+.main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 3fr 7fr 2fr; gap: 8px; }
+.main.wide-right { grid-template-columns: 3fr 6fr 3fr; }
+.col { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.box.grow { flex: 1 1 auto; }
+.hd { height: 28px; flex: 0 0 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px; background: var(--raised); border-bottom: 1px solid var(--line); font-weight: 700; white-space: nowrap; }
+.hd .sub { font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hd .act { margin-left: auto; display: flex; gap: 4px; align-items: center; font-weight: 400; }
+.hd .act .btn { min-height: 22px; padding: 0 8px; font-size: 12px; }
+.body { padding: 8px; overflow: auto; min-height: 0; }
+.body.flush { padding: 0; }
+
+/* 左栏：工位 / 流程 / 工具库 */
+.stlist { display: flex; flex-direction: column; }
+.st { text-align: left; border: 0; border-bottom: 1px solid var(--line); background: transparent; padding: 5px 10px; display: flex; flex-direction: column; }
+.st small { color: var(--muted); }
+.st.on { background: var(--accent); color: var(--on-accent); }
+.st.on small { color: var(--on-accent); opacity: .85; }
+.menu { position: absolute; z-index: 30; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.18); display: flex; flex-direction: column; min-width: 190px; padding: 4px; }
+.menu button { text-align: left; border: 0; background: transparent; padding: 6px 10px; border-radius: 4px; }
+.menu button:hover { background: var(--raised); }
+.menu small { display: block; color: var(--muted); }
+.rel { position: relative; }
+.frow { display: grid; grid-template-columns: 22px 1fr auto; gap: 2px 8px; align-items: center; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; }
+.frow .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); justify-self: center; }
+.frow.bad .dot { background: var(--ng); }
+.frow .nm { font-weight: 700; }
+.frow .cat { font-size: 12px; color: var(--muted); }
+.frow .res { grid-column: 2 / 3; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frow.bad .res { color: var(--ng); }
+.frow .ms { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.frow.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.frow.branch { margin-left: 22px; width: calc(100% - 22px); }
+.btag { font-size: 11px; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 0 4px; margin-left: 4px; font-weight: 400; }
+.flink { color: var(--muted); font-size: 12px; margin: -2px 0 4px 30px; }
+.canvasflow { width: 100%; height: 100%; min-height: 220px; display: block; }
+.lib input { width: 100%; border: 1px solid var(--line); background: var(--sunken); border-radius: 6px; padding: 4px 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+.chip { border: 1px solid var(--line); background: var(--raised); border-radius: 999px; padding: 1px 9px; font-size: 12px; }
+.chip:hover { border-color: var(--accent); color: var(--accent); }
+.tree { font-size: 13px; }
+.tree details { margin-bottom: 2px; }
+.tree summary { cursor: pointer; padding: 2px 0; font-weight: 500; }
+.tree .leaf { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 1px 0 1px 22px; color: var(--ink); }
+.tree .leaf:hover { color: var(--accent); }
+.lbl { font-size: 12px; color: var(--muted); margin: 6px 0 2px; }
+
+/* 中间：工具页 */
+.cards { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
+.card { border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 3px 7px 5px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.card .cl { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.scope { font-size: 10px; border-radius: 3px; padding: 0 4px; border: 1px solid var(--line-strong); color: var(--muted); }
+.scope.r { border-color: var(--recipe); color: var(--recipe); background: var(--recipe-soft); }
+.card select, .card input[type=number], .card input[type=text] { border: 1px solid var(--line); background: var(--sunken); border-radius: 4px; padding: 2px 6px; min-height: 26px; }
+.card input[type=number] { width: 84px; font-variant-numeric: tabular-nums; }
+.card input[type=range] { width: 130px; }
+.card .val { font-variant-numeric: tabular-nums; min-width: 64px; display: inline-block; }
+.card .row { display: flex; align-items: center; gap: 6px; }
+.card.off { opacity: .5; }
+.view { position: relative; flex: 1 1 auto; min-height: 240px; background: var(--view); }
+.view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.vtool { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; font-size: 12px; }
+.vtool .btn { min-height: 22px; padding: 0 8px; font-size: 12px; }
+.pin { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.reads { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.read { display: flex; flex-direction: column; }
+.read b { font-size: 18px; font-variant-numeric: tabular-nums; font-weight: 700; }
+.read span { font-size: 12px; color: var(--muted); }
+.read.ng b { color: var(--ng); }
+.read.ok b { color: var(--ok); }
+.wave { flex: 0 0 34%; min-height: 190px; background: var(--wave); position: relative; border-top: 1px solid var(--line); }
+.wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+.bars { padding: 6px 10px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; }
+.meter { height: 8px; border-radius: 4px; background: var(--sunken); border: 1px solid var(--line); position: relative; }
+.meter i { position: absolute; top: -1px; bottom: -1px; left: 0; border-radius: 4px; background: var(--ok); }
+.meter em { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--warn); }
+.meter u { position: absolute; top: -1px; bottom: -1px; background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.meter s { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--accent); }
+.minfo { font-size: 12px; color: var(--muted); }
+.minfo.ok { color: var(--ok); }
+.strip { border-top: 1px solid var(--line); }
+.strip > .shd { display: flex; align-items: center; gap: 8px; padding: 5px 10px; flex-wrap: wrap; }
+.strip > .shd .dim { overflow-wrap: anywhere; min-width: 0; }
+table.t { border-collapse: collapse; width: 100%; font-size: 12px; }
+table.t th, table.t td { border-bottom: 1px solid var(--line); padding: 4px 8px; text-align: left; white-space: nowrap; }
+table.t th { color: var(--muted); font-weight: 500; background: var(--raised); position: sticky; top: 0; }
+table.t td.num { font-variant-numeric: tabular-nums; text-align: right; }
+table.t input { width: 70px; border: 1px solid var(--line); background: var(--sunken); border-radius: 4px; padding: 1px 4px; text-align: right; font-variant-numeric: tabular-nums; }
+.tw { overflow: auto; min-height: 0; }
+.pill { display: inline-block; border-radius: 4px; padding: 0 6px; font-size: 11px; font-weight: 700; }
+.pill.ok { background: var(--ok); color: var(--on-accent); }
+.pill.ng { background: var(--ng); color: var(--on-accent); }
+.pill.miss { background: var(--warn); color: var(--on-accent); }
+.empty { color: var(--muted); padding: 14px 10px; }
+.checklist { display: flex; flex-direction: column; gap: 6px; padding: 10px; }
+.ck { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 8px 10px; }
+.ck .ic { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; color: var(--on-accent); background: var(--line-strong); }
+.ck.done .ic { background: var(--ok); }
+.ck.warn .ic { background: var(--warn); }
+
+/* 右栏 */
+.prow { display: grid; grid-template-columns: minmax(96px, max-content) 1fr auto; align-items: center; gap: 4px 8px; padding: 3px 0; }
+.prow .pn { white-space: nowrap; }
+.prow input[type=number], .prow select, .prow input[type=text] { width: 100%; min-width: 0; border: 1px solid var(--line); background: var(--sunken); border-radius: 4px; padding: 1px 6px; min-height: 24px; font-variant-numeric: tabular-nums; }
+.prow input:disabled { opacity: .55; }
+.prow label { font-size: 12px; color: var(--muted); white-space: nowrap; display: inline-flex; gap: 3px; align-items: center; }
+.pgrp { font-size: 12px; color: var(--muted); margin: 8px 0 2px; display: flex; gap: 6px; align-items: center; }
+.pgrp:first-child { margin-top: 0; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; font-size: 12px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+.note { font-size: 12px; color: var(--warn); margin: 6px 0; }
+.ver { display: flex; justify-content: space-between; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); padding: 4px 0; font-size: 12px; }
+.tabs { display: flex; gap: 2px; padding: 4px 6px 0; border-bottom: 1px solid var(--line); background: var(--raised); }
+.tabs button { border: 0; background: transparent; padding: 3px 10px; border-bottom: 2px solid transparent; }
+.tabs button.on { border-bottom-color: var(--accent); color: var(--accent); font-weight: 700; }
+.last { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 12px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.last b { font-weight: 500; }
+.last .v { font-variant-numeric: tabular-nums; text-align: right; }
+.last .v.ng { color: var(--ng); }
+.last .v.ok { color: var(--ok); }
+.last .ms { color: var(--muted); }
+
+/* 生产 */
+.runmain { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 9fr 3fr; gap: 8px; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-height: 0; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; display: flex; flex-direction: column; min-height: 0; }
+.tile.ng { border-color: var(--ng); }
+.big { border-radius: 6px; color: var(--on-accent); display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 150px; }
+.big.ng { background: var(--ng); }
+.big.ok { background: var(--ok); }
+.big b { font-size: 64px; line-height: 1; }
+
+/* 底栏、抽屉、对话框、提示 */
+.status { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; }
+.status .fld { min-height: 22px; padding: 0 8px; }
+.drawer { position: fixed; z-index: 40; right: max(12px, env(safe-area-inset-right, 0px)); bottom: max(48px, calc(env(safe-area-inset-bottom, 0px) + 48px)); width: min(440px, calc(100vw - 24px)); max-height: 70vh; overflow: auto; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.25); padding: 12px 14px; }
+.drawer h3 { margin: 0 0 6px; font-size: 15px; }
+.drawer ol { margin: 0; padding-left: 1.3em; }
+.drawer li { margin-bottom: 6px; }
+.drawer .p { font-weight: 700; color: var(--accent); }
+.scrim { position: fixed; inset: 0; z-index: 50; background: rgba(8, 11, 15, .45); display: grid; place-items: center; padding: 16px; }
+.dlg { width: min(760px, 100%); background: var(--panel); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.3); display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
+.dlg .db { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+.dlg .dr { display: grid; grid-template-columns: 90px 1fr; gap: 8px; align-items: center; }
+.dlg input[type=text], .dlg select { border: 1px solid var(--line); background: var(--sunken); border-radius: 4px; padding: 3px 8px; min-height: 28px; width: 100%; min-width: 0; }
+.dlg .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.strow { display: grid; grid-template-columns: 90px 140px 1fr 28px; gap: 8px; align-items: center; }
+.camchips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; border: 1px solid var(--line); background: var(--sunken); border-radius: 4px; padding: 3px 4px; min-height: 30px; }
+.camchip { display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--line-strong); background: var(--raised); border-radius: 4px; padding: 0 6px; font-size: 12px; }
+.camchip button { border: 0; background: transparent; padding: 0; color: var(--muted); }
+.toast { position: fixed; z-index: 60; left: 50%; transform: translateX(-50%); bottom: max(56px, calc(env(safe-area-inset-bottom, 0px) + 56px)); background: var(--ink); color: var(--panel); padding: 7px 14px; border-radius: 6px; font-size: 13px; max-width: calc(100vw - 32px); }
+
+@media (max-width: 980px) {
+  .app { height: auto; }
+  .main, .main.wide-right, .runmain, .tiles { grid-template-columns: 1fr; }
+  .view { min-height: 260px; }
+  .col { min-height: auto; }
+  .strow { grid-template-columns: 1fr 1fr; }
+}
+@media (prefers-reduced-motion: no-preference) { .frow, .step, .btn { transition: background-color .12s, border-color .12s; } }
+</style>
+
+<div class="app" id="app"></div>
+<div id="layer"></div>
+
+<script>
+// ===== 数据：照试用方案「test · 配方1」的真实工位、工具与数值 =====
+const STATIONS = {
+  st1: { name: "工位1", sub: "检测 · Sim1", tools: [
+    { id: "src", name: "图像源", type: "source", cat: "采集", parent: null, ms: 0.05, ok: true, res: "5472×3648 · 文件夹第 23 张" },
+    { id: "shape", name: "轮廓匹配", type: "shape", cat: "定位", parent: "src", ms: 28.8, ok: true, res: "分数 0.998 · 1 个" },
+    { id: "cal", name: "卡尺", type: "caliper", cat: "测量", parent: "shape", ms: 9.8, ok: true, res: "边位置 −4.528 px" },
+    { id: "cal2", name: "卡尺 2", type: "caliper2", cat: "测量", parent: "shape", ms: 4.9, ok: false, res: "量不到边对" },
+  ] },
+  st2: { name: "工位2", sub: "检测 · 相机4", tools: [
+    { id: "src2", name: "图像源", type: "source", cat: "采集", parent: null, ms: 0.05, ok: true, res: "640×480 · 相机4" },
+  ] },
+};
+const LIB = [
+  ["采集", ["图像源", "预处理", "几何校正", "表面纹理", "二值化", "图像运算", "图像变换", "边缘图", "颜色提取", "光度立体", "景深融合", "去模糊"]],
+  ["匹配", ["轮廓匹配", "灰度匹配", "形变匹配"]],
+  ["定位", ["拟合直线", "找圆", "找椭圆", "找矩形", "找顶点", "点集拟合", "像素转物理"]],
+  ["测量", ["卡尺", "卡尺阵列", "趋势边缘", "几何运算", "计算"]],
+  ["检测", ["斑点", "浓淡检测", "轮廓缺陷", "差分比对", "划痕", "成像质量", "颜色识别"]],
+  ["识别", ["一维码", "二维码", "OCR"]],
+  ["深度学习", ["深度学习分类", "深度学习异常检测", "深度学习分割"]],
+  ["判定与输出", ["判定", "条件", "发送结果", "PLC 读", "PLC 写", "数据历史"]],
+];
+const COMMON = ["图像源", "轮廓匹配", "卡尺", "找圆", "斑点", "判定", "发送结果"];
+const IMGSET = [
+  ["W681P8609B0408 -CH3_44-08-479_.bmp"], ["W681PB919A0501 -CH3_44-08-512_.bmp"], ["W681PB919A0501 -CH3_44-09-020_.bmp"],
+  ["W681PC124A0519 -CH3_44-09-133_.bmp"], ["W681PC311A0509 -CH3_44-09-301_.bmp"], ["W681PC726B0113 -CH3_44-09-447_.bmp"],
+];
+const S = {
+  mode: "setup", station: "st1", tool: "cal", page: null, flowView: "list",
+  src: { source: "folder", trigger: "continuous", exposure: 5000, gain: 0, toGray: true, fps: 10, frame: 0 },
+  src2: { source: "camera", trigger: "continuous", exposure: 5000, gain: 0, toGray: true, fps: 10, frame: 0 },
+  cal: { method: "threshold", sigma: 1.0, thr: 32.89, snr: 4, transition: "all", mode: "pos", pair: "widest", edge: "first", lock: null },
+  tpl: { adv: false, autoStart: false, autoScore: false, autoLevels: true, extent: 5.0, start: 0.0, score: 0.50, sim: 0.70, levels: 6, num: 1 },
+  limits: { score: [0.7, null], count: [1, null], edge: [null, null], width: [null, null] },
+  imgsetOpen: false, rightTab: "last", runTab: "tpl", drawer: false, dialog: false, menu: false,
+  ns: { cams: [["Sim1"]], kinds: ["检测"] },
+};
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmt = (v, d = 2) => (v == null ? "—" : Number(v).toFixed(d));
+function stTools() { return STATIONS[S.station].tools; }
+function curTool() { return stTools().find(t => t.id === S.tool) || stTools()[0]; }
+function srcState() { return S.station === "st1" ? S.src : S.src2; }
+
+// ===== 判定：上下限总表 =====
+function judgeRows() {
+  return [
+    { key: "score", item: "轮廓匹配 · 分数", val: 0.998, unit: "", d: 3 },
+    { key: "count", item: "轮廓匹配 · 个数", val: 1, unit: " 个", d: 0 },
+    { key: "edge", item: "卡尺 · 边位置", val: -4.528, unit: " px", d: 3 },
+    { key: "width", item: "卡尺 2 · 宽度", val: null, unit: " px", d: 3, why: "量不到边对" },
+  ].map(r => {
+    const [lo, hi] = S.limits[r.key];
+    r.lo = lo; r.hi = hi;
+    r.v = r.val == null ? "miss" : ((lo != null && r.val < lo) || (hi != null && r.val > hi) ? "ng" : "ok");
+    return r;
+  });
+}
+function stationVerdict() {
+  if (S.station === "st2") return "ok";
+  return judgeRows().some(r => r.v !== "ok") ? "ng" : "ok";
+}
+
+// ===== 步骤条：按工具类别判断每一步 =====
+function stepList() {
+  if (S.station === "st2") {
+    return [
+      { id: "cam", name: "相机", st: "done", why: "相机4 · 连续" },
+      { id: "loc", name: "定位", st: "todo", why: "还没有定位工具" },
+      { id: "mea", name: "测量", st: "todo", why: "" },
+      { id: "jud", name: "判定", st: "todo", why: "" },
+      { id: "out", name: "输出", st: "todo", why: "" },
+      { id: "run", name: "运行", st: "todo", why: "" },
+    ];
+  }
+  const miss = judgeRows().filter(r => r.v !== "ok").length;
+  return [
+    { id: "cam", name: "相机", st: "done", why: "文件夹回放" },
+    { id: "loc", name: "定位", st: "done", why: "轮廓匹配 v4" },
+    { id: "mea", name: "测量", st: "warn", why: "卡尺 2 没量到" },
+    { id: "jud", name: "判定", st: miss ? "warn" : "done", why: miss ? `${miss} 项没过` : "4 项" },
+    { id: "out", name: "输出", st: "todo", why: "还没配" },
+    { id: "run", name: "运行", st: "todo", why: "" },
+  ];
+}
+function stepTarget(id) {
+  const t = stTools();
+  if (id === "cam") return { tool: t[0].id, page: null };
+  if (id === "loc") return t.find(x => x.cat === "定位") ? { tool: t.find(x => x.cat === "定位").id, page: null } : { page: "addloc", what: "定位" };
+  if (id === "mea") return t.find(x => x.cat === "测量") ? { tool: t.find(x => x.cat === "测量").id, page: null } : { page: "addloc", what: "测量" };
+  return { page: id === "jud" ? "judge" : id === "out" ? "output" : "run" };
+}
+function curStepId() {
+  if (S.page === "judge") return "jud";
+  if (S.page === "output") return "out";
+  if (S.page === "run") return "run";
+  if (S.page) return null;
+  const c = curTool();
+  return c.cat === "采集" ? "cam" : c.cat === "定位" ? "loc" : c.cat === "测量" ? "mea" : null;
+}
+
+// ===== 顶栏 =====
+function topBar() {
+  const setup = S.mode === "setup";
+  return `<div class="bar">
+    <span class="brand" title="v0.1">Quartz</span>
+    <span class="fld" title="方案"><small>方案</small> test ▾</span>
+    <span class="fld" title="配方：按尺寸的全量参数与模板"><small>配方</small> 12 · 配方1 ▾</span>
+    <button class="btn ghost" data-act="toast" data-msg="配方管理（同真软件）" title="配方管理">☰</button>
+    <button class="btn" data-act="newsol">＋ 新建方案…</button>
+    <span class="fld" title="当前工位与触发方式">${esc(STATIONS[S.station].name)} · ${trigText(srcState().trigger)}</span>
+    <div class="seg"><button class="${setup ? "" : "on"}" data-act="mode" data-v="run">▣ 生产</button><button class="${setup ? "on" : ""}" data-act="mode" data-v="setup">✎ 调机</button></div>
+    <button class="btn ghost" data-act="toast" data-msg="撤销（同真软件：Ctrl+Z）" title="撤销">↶</button><button class="btn ghost" data-act="toast" data-msg="重做（Ctrl+Y）" title="重做">↷</button>
+    <span class="spacer"></span>
+    <button class="btn go" data-act="toast" data-msg="启动整线（原型不真跑）">▶ 启动</button>
+    <button class="btn" data-act="toast" data-msg="单次：跑一帧（原型不真跑）">▷ 单次</button>
+    <span class="fld">○ 就绪 ▾</span>
+    <button class="btn" data-act="toast" data-msg="实时画面">▤ 实时</button>
+    <button class="btn alarm" data-act="toast" data-msg="报警台账（同真软件）">⚠ 报警 1</button>
+    ${setup ? `<div class="seg"><button class="on">工作台</button><button data-act="toast" data-msg="设备页（同真软件，不在这次改动里）">设备</button><button data-act="toast" data-msg="标定页（同真软件）">标定</button><button data-act="toast" data-msg="界面页：生产画面布局在这里改">界面</button></div>` : ""}
+    <span class="fld" title="当前登录">◎ 管理员</span>
+    <button class="btn ghost" title="系统设置" data-act="toast" data-msg="系统设置（同真软件；注销 / 退出也在这一组）">⚙</button>
+    <button class="btn ghost" title="浅色 / 深色" data-act="theme">◐</button>
+  </div>`;
+}
+function trigText(t) { return { continuous: "连续", software: "软触发", hardware: "硬触发" }[t]; }
+
+// ===== 步骤条行（原第二行按钮挪到右端） =====
+function stepBar() {
+  const cur = curStepId();
+  const steps = stepList().map((s, i) => `${i ? '<span class="arrow">›</span>' : ""}<button class="step ${s.st} ${cur === s.id ? "cur" : ""}" data-act="step" data-v="${s.id}" title="${esc(s.why || s.name)}"><span class="ic">${s.st === "done" ? "✓" : s.st === "warn" ? "!" : i + 1}</span>${s.name}${s.why ? ` <span class="why">${esc(s.why)}</span>` : ""}</button>`).join("");
+  const v = stationVerdict();
+  return `<div class="bar">
+    <div class="steps" title="检测工位「${esc(STATIONS[S.station].name)}」· 配方1">${steps}</div>
+    <span class="spacer"></span>
+    <button class="btn" data-act="toast" data-msg="试跑一帧：在钉住的调机图上跑一遍">▷ 试跑一帧</button>
+    <button class="btn on" data-act="toast" data-msg="改了就跑：改参数后当场重算（开着）">⟳ 改了就跑</button>
+    <button class="btn" data-act="toast" data-msg="试跑真发：结果真发给 PLC（同真软件）">➤ 试跑真发</button>
+    <button class="btn" data-act="toast" data-msg="已保存（原型不写盘）">💾 保存</button>
+    <span class="vchip ${v}" title="件号 1 · 耗时 74 ms">${v === "ok" ? "OK" : "NG"}</span>
+  </div>`;
+}
+
+// ===== 左栏 =====
+function leftCol() {
+  const st = Object.entries(STATIONS).map(([k, s]) => `<button class="st ${k === S.station ? "on" : ""}" data-act="station" data-v="${k}"><span>${s.name}</span><small>${s.sub}</small></button>`).join("");
+  const menu = S.menu ? `<div class="menu" style="right:6px;top:30px">
+      <button data-act="toast" data-msg="加检测工位：建好后自带一个图像源">检测工位<small>相机 › 定位 › 测量 › 判定 › 输出</small></button>
+      <button data-act="toast" data-msg="装配工位走装配向导（P5，这次先不做，等你定）">装配工位（向导）<small>原第二行「+ 新建装配工位」挪到这里</small></button>
+      <button data-act="toast" data-msg="改名 / 删除工位：在工位上右键（同真软件的改名… / 删除工位）">改名、删除…<small>工位上右键</small></button>
+    </div>` : "";
+  return `<div class="col">
+    <section class="box rel" style="flex:0 0 auto;overflow:visible"><div class="hd">工位 <span class="sub">（2 个）</span><span class="act"><button class="btn" data-act="menu">＋ 加工位 ▾</button></span></div>${menu}<div class="stlist">${st}</div></section>
+    <section class="box grow"><div class="hd">工具流程<span class="act"><div class="seg sm"><button class="${S.flowView === "list" ? "on" : ""}" data-act="flowview" data-v="list">列表</button><button class="${S.flowView === "canvas" ? "on" : ""}" data-act="flowview" data-v="canvas">画布</button></div></span></div>
+      <div class="body ${S.flowView === "canvas" ? "flush" : ""}" style="flex:1 1 auto">${S.flowView === "list" ? flowList() : `<canvas class="canvasflow" data-draw="flow"></canvas>`}</div></section>
+    <section class="box lib" style="flex:0 0 auto;max-height:42%"><div class="hd">工具库<span class="act"><button class="btn" data-act="toast" data-msg="添加工具…：原第二行的按钮挪到这里，打开选工具框">添加工具…</button></span></div>
+      <div class="body"><input id="libq" type="search" placeholder="搜索工具（拼音首字母也行）" value="">
+        <div class="lbl">常用 · 点一下插到「${esc(curTool().name)}」后面</div>
+        <div class="chips">${COMMON.map(n => `<button class="chip" data-act="insert" data-v="${n}">＋ ${n}</button>`).join("")}</div>
+        <div class="tree" id="tree">${treeHtml("")}</div></div></section>
+  </div>`;
+}
+function treeHtml(q) {
+  return LIB.map(([cat, items]) => {
+    const hit = items.filter(n => !q || n.includes(q));
+    if (!hit.length) return "";
+    return `<details ${q || cat === "采集" ? "open" : ""}><summary>${cat} <span class="dim">${hit.length}</span></summary>${hit.map(n => `<button class="leaf" data-act="insert" data-v="${n}">${n}</button>`).join("")}</details>`;
+  }).join("") || `<div class="empty">没有叫「${esc(q)}」的工具</div>`;
+}
+function flowList() {
+  const t = stTools();
+  return t.map((x, i) => {
+    const prev = t[i - 1];
+    const branch = x.parent && prev && x.parent !== prev.id;
+    const par = branch ? t.find(p => p.id === x.parent) : null;
+    const on = !S.page && x.id === S.tool;
+    return `${branch ? `<div class="flink">↳ 和「${esc(t[i - 1].name)}」并列，都接在「${esc(par.name)}」后面</div>` : ""}<button class="frow ${x.ok ? "" : "bad"} ${on ? "on" : ""} ${branch ? "branch" : ""}" data-act="tool" data-v="${x.id}">
+      <span class="dot"></span><span class="nm">${esc(x.name)}${branch ? '<span class="btag">并列</span>' : ""}</span><span class="cat">${x.cat}</span>
+      <span class="res">${esc(x.res)}</span><span class="ms">${x.ms} ms</span></button>`;
+  }).join("");
+}
+
+// ===== 中间：工具页 / 步骤页 =====
+function centerCol() {
+  if (S.page === "judge") return judgePage();
+  if (S.page === "output") return outputPage();
+  if (S.page === "run") return runReadyPage();
+  if (S.page === "addloc") return `<section class="box grow"><div class="hd">${esc(STATIONS[S.station].name)} · 还没有${S.addWhat}工具</div><div class="empty">在左下工具库点「＋ ${S.addWhat === "定位" ? "轮廓匹配" : "卡尺"}」，会接在「${esc(stTools()[stTools().length - 1].name)}」后面，输入图自动连好。</div></section>`;
+  const t = curTool();
+  if (t.type === "source") return sourcePage();
+  if (t.type === "shape") return shapePage();
+  return caliperPage(t.type === "caliper2");
+}
+function head(t, extra = "") {
+  const par = t.parent ? stTools().find(p => p.id === t.parent) : null;
+  return `<div class="hd">工具页 · ${esc(t.name)} <span class="sub">${par ? `← 接在「${esc(par.name)}」后面${t.cat === "测量" ? "，跟着它的位置走" : ""}` : "工位的第一个工具"}</span>
+    <span class="act">${extra}<button class="btn" data-act="toast" data-msg="更多设置…：节点设置窗口，这次留着兜底">更多设置…</button><button class="btn" data-act="toast" data-msg="删除这个工具（可撤销）">删除</button></span></div>`;
+}
+function scope(r) { return r ? '<span class="scope r" title="随配方：每个尺寸一份">配方</span>' : '<span class="scope" title="方案：所有配方共用">方案</span>'; }
+function viewTools(label) {
+  return `<div class="vtool"><span class="pin" title="调机在钉住的这张图上做；改参数当场重算">📌 调机图：W62CPE607A0218-CH3_44-08-479_.bmp</span><span class="spacer"></span>
+    <span class="dim">${label}</span><button class="btn" title="缩小">−</button><span class="dim">14%</span><button class="btn" title="放大">＋</button><button class="btn">适应</button>
+    <button class="btn" title="上一张" data-act="toast" data-msg="上一张（钉图换成上一张）">‹</button><button class="btn" title="下一张" data-act="toast" data-msg="下一张">›</button>
+    <button class="btn" title="从文件打开一张当调机图" data-act="toast" data-msg="从文件打开一张当调机图">打开…</button><button class="btn" title="用相机最新一帧当调机图" data-act="toast" data-msg="用相机最新一帧当调机图">最新帧</button></div>`;
+}
+function sourcePage() {
+  const t = curTool(), s = srcState(), cam = s.source === "camera";
+  const camName = S.station === "st1" ? "Sim1 · 模拟相机" : "相机4 · 海康 MV-CA013";
+  return `<section class="box grow">${head(t)}
+    <div class="cards">
+      <div class="card"><div class="cl">图像来源 ${scope(false)}</div><div class="seg">${[["camera", "相机采集"], ["file", "单张图片"], ["folder", "图片文件夹"]].map(([k, n]) => `<button class="${s.source === k ? "on" : ""}" data-act="srcsrc" data-v="${k}">${n}</button>`).join("")}</div></div>
+      ${s.source === "folder" ? `<div class="card"><div class="cl">图片路径 ${scope(false)}</div><div class="row"><input type="text" value="C:/Users/XL/Desktop/红外同轴光 AA区(1)(1)/23" style="width:230px"><button class="btn">选目录…</button></div></div>` : ""}
+      <div class="card ${cam ? "" : "off"}" title="${cam ? "" : "图像来源不是相机：相机这几项先不起作用"}"><div class="cl">相机 ${scope(false)}</div><select ${cam ? "" : "disabled"}><option>${camName}</option><option>相机4 · 海康 MV-CA013</option><option>Sim2 · 模拟相机</option></select></div>
+      <div class="card ${cam ? "" : "off"}"><div class="cl">曝光 ${scope(true)}</div><div class="row"><input type="range" min="50" max="20000" step="50" value="${s.exposure}" data-in="exposure" ${cam ? "" : "disabled"}><span class="val" id="v-exposure">${s.exposure} µs</span></div></div>
+      <div class="card ${cam ? "" : "off"}"><div class="cl">增益 ${scope(true)}</div><div class="row"><input type="range" min="0" max="24" step="0.5" value="${s.gain}" data-in="gain" ${cam ? "" : "disabled"}><span class="val" id="v-gain">${s.gain.toFixed(1)} dB</span></div></div>
+      <div class="card"><div class="cl">触发（工位） ${scope(false)}</div><div class="seg">${["continuous", "software", "hardware"].map(k => `<button class="${s.trigger === k ? "on" : ""}" data-act="trig" data-v="${k}">${trigText(k)}</button>`).join("")}</div></div>
+      <div class="card"><div class="cl">转灰度 ${scope(false)}</div><div class="seg"><button class="${s.toGray ? "on" : ""}" data-act="gray" data-v="1">开</button><button class="${s.toGray ? "" : "on"}" data-act="gray" data-v="0">关</button></div></div>
+      <div class="card"><div class="cl">像素当量</div><div class="row"><span class="dim">没标定（结果是像素）</span><button class="btn" data-act="toast" data-msg="去标定页（同真软件）">去标定…</button></div></div>
+    </div>
+    ${viewTools(S.station === "st1" ? "底图 5472×3648" : "底图 640×480")}
+    <div class="view"><canvas data-draw="${S.station === "st1" ? "img:src" : "grad"}"></canvas></div>
+    <div class="reads"><div class="read"><b>${S.station === "st1" ? "5472" : "640"}</b><span>图宽 px</span></div><div class="read"><b>${S.station === "st1" ? "3648" : "480"}</b><span>图高 px</span></div>
+      <div class="read"><b style="font-size:14px">${S.station === "st1" ? "W62CPE607A0218-CH3_44-08-479_.bmp" : "相机4 第 1 帧"}</b><span>来源</span></div><span class="spacer"></span><button class="btn pri" data-act="toast" data-msg="抓一帧：按当前来源取一张">◉ 抓一帧</button></div>
+    ${S.station === "st1" ? imgSetStrip() : ""}
+  </section>`;
+}
+function imgSetStrip() {
+  return `<div class="strip"><div class="shd"><b>图集</b><span class="dim">67 张图，其中 0 张带原判定 · C:/Users/XL/Desktop/红外同轴光 AA区(1)(1)/13</span><span class="spacer"></span>
+    <button class="btn">选目录…</button><button class="btn" data-act="toast" data-msg="模拟运行：按现在的参数把 67 张图全跑一遍，对比原判定">模拟运行</button>
+    <button class="btn" data-act="imgset">${S.imgsetOpen ? "收起 ▴" : "展开对比表 ▾"}</button></div>
+    ${S.imgsetOpen ? `<div class="tw" style="max-height:130px"><table class="t"><thead><tr><th>文件</th><th>原判定</th><th>现判定</th><th>耗时</th><th>变化</th></tr></thead><tbody>${IMGSET.map(r => `<tr><td>${esc(r[0])}</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>`).join("")}<tr><td class="dim" colspan="5">… 共 67 张；点「模拟运行」后这里列出每张的判定和变化</td></tr></tbody></table></div>` : ""}</div>`;
+}
+function shapePage() {
+  const t = curTool();
+  return `<section class="box grow">${head(t, `<button class="btn" data-act="toast" data-msg="新增模板（多模板）">＋ 新增模板</button><button class="btn" disabled>删除模板</button>`)}
+    <div class="cards">
+      <div class="card"><div class="cl">输入图 ${scope(false)}</div><select><option>图像源 · 图像</option></select></div>
+      <div class="card"><div class="cl">画模板 <span class="dim">在图上拖；改了马上重训</span></div><div class="row"><div class="seg"><button class="on">模型框</button><button>掩模</button><button>负区域</button><button>原点</button><button>擦边</button></div><button class="btn" data-act="toast" data-msg="重新框：清掉模型框重画">重新框</button><button class="btn" data-act="toast" data-msg="取样：从图上取一块当模板">取样</button></div></div>
+      <div class="card"><div class="cl">模板版本 ${scope(true)}</div><div class="row"><select><option>v4 · 线上</option><option>v3</option><option>v2</option></select><button class="btn pri" data-act="toast" data-msg="训练：按现在的框和参数训一版">训练</button><button class="btn" disabled>放弃改动</button></div></div>
+    </div>
+    ${viewTools("底图 5472×3648")}
+    <div class="view"><canvas data-draw="img:shape"></canvas></div>
+    <div class="bars"><div><div class="minfo">分数 0.998 · 判定线 0.70</div><div class="meter"><i style="width:99.8%"></i><em style="left:70%"></em></div></div>
+      <div><div class="minfo">角度 −0.0° · 查找 ${fmt(S.tpl.start, 1)}° ~ ${fmt(S.tpl.start + S.tpl.extent, 1)}°</div><div class="meter"><u style="left:${50 + S.tpl.start / 0.36}%;width:${S.tpl.extent / 0.36}%"></u><s style="left:50%"></s></div></div>
+      <div class="minfo ok">找到 1 个 · 分数 1.00 ≥ 判定线 0.70 · 角度 −0.0°</div><div class="minfo">v4 · 6263 点 / 顶层 130 · 金字塔 ${S.tpl.levels} 层 · 评估 33.1 ms</div></div>
+  </section>`;
+}
+function caliperPage(is2) {
+  const t = curTool(), c = S.cal, auto = c.method === "auto";
+  const cards = is2 ? `
+      <div class="card"><div class="cl">量测矩形 ${scope(true)}</div><button class="btn" data-act="toast" data-msg="在图上画：拖框改位置、角上改大小、圆点转角度">在图上画</button></div>
+      <div class="card"><div class="cl">找边方法 ${scope(true)}</div><div class="seg"><button>自动</button><button class="on">阈值</button></div></div>
+      <div class="card"><div class="cl">平滑 σ ${scope(true)}</div><input type="number" value="1.00" step="0.1"></div>
+      <div class="card"><div class="cl">边幅值阈值 ${scope(true)}</div><input type="number" value="25.34" step="0.5"></div>
+      <div class="card"><div class="cl">边极性 ${scope(true)}</div><select><option>全部</option></select></div>
+      <div class="card"><div class="cl">量测模式 ${scope(true)}</div><div class="seg"><button class="on">边对量宽</button><button>单边找位</button></div></div>
+      <div class="card"><div class="cl">取对 ${scope(true)}</div><select><option>最宽的一对</option></select></div>` : `
+      <div class="card"><div class="cl">量测矩形 ${scope(true)}</div><button class="btn" data-act="toast" data-msg="在图上画：拖框改位置、角上改大小、圆点转角度">在图上画</button></div>
+      <div class="card"><div class="cl">找边方法 ${scope(true)}</div><div class="seg"><button class="${auto ? "on" : ""}" data-act="calm" data-v="auto">自动</button><button class="${auto ? "" : "on"}" data-act="calm" data-v="threshold">阈值</button></div></div>
+      ${auto ? `<div class="card"><div class="cl">信噪比门槛 ${scope(true)}</div><input type="number" value="${c.snr}" step="0.5" data-in="snr"></div>`
+             : `<div class="card"><div class="cl">平滑 σ ${scope(true)}</div><input type="number" value="${c.sigma.toFixed(2)}" step="0.1" data-in="sigma"></div><div class="card"><div class="cl">边幅值阈值 ${scope(true)}</div><input type="number" value="${c.thr}" step="0.5" data-in="thr"></div>`}
+      <div class="card"><div class="cl">边极性 ${scope(true)}</div><select data-in="transition"><option value="all">全部</option><option value="positive">暗→亮</option><option value="negative">亮→暗</option></select></div>
+      <div class="card"><div class="cl">量测模式 ${scope(true)}</div><div class="seg"><button class="${c.mode === "pairs" ? "on" : ""}" data-act="calmode" data-v="pairs">边对量宽</button><button class="${c.mode === "pos" ? "on" : ""}" data-act="calmode" data-v="pos">单边找位</button></div></div>
+      ${c.mode === "pos" ? `<div class="card"><div class="cl">取边 ${scope(true)}</div><select data-in="edge">${[["first", "第一条"], ["last", "最后一条"], ["strongest", "最强"], ["center", "最靠中间"], ["position", "指定位置（波形上点峰）"]].map(([k, n]) => `<option value="${k}" ${c.edge === k ? "selected" : ""}>${n}</option>`).join("")}</select></div>`
+                         : `<div class="card"><div class="cl">取对 ${scope(true)}</div><select><option>最宽的一对</option><option>第一对</option><option>最后一对</option><option>全部</option></select></div>`}`;
+  return `<section class="box grow">${head(t)}
+    <div class="cards">${cards}</div>
+    ${viewTools("底图 5472×3648")}
+    <div class="view"><canvas data-draw="img:${is2 ? "cal2" : "cal"}"></canvas></div>
+    <div class="wave"><canvas data-draw="wave:${is2 ? 2 : 1}" title="波形上单击一个峰 = 锁定量这条边"></canvas></div>
+    <div class="reads" id="calreads">${caliperReads(is2)}</div>
+  </section>`;
+}
+function caliperReads(is2) {
+  const w = waveModel(is2);
+  if (is2) return `<div class="read ng"><b>—</b><span>宽度 px</span></div><div class="read"><b>${w.edges.length}</b><span>过阈值的边</span></div><div class="minfo" style="align-self:center;color:var(--ng)">量不到边对（阈值 25.34）：过阈值的边只有 1 条，边对要一明一暗两条</div>`;
+  return `<div class="read ${w.chosen ? "ok" : "ng"}"><b>${w.chosen ? fmt(w.chosen.val, 3) : "—"}</b><span>边位置 px</span></div><div class="read"><b>779.03</b><span>边 1 行</span></div><div class="read"><b>2711.15</b><span>边 1 列</span></div>
+     <div class="read"><b>${w.edges.length}</b><span>可选的边</span></div><div class="read"><b style="font-size:14px">跟着「轮廓匹配」</b><span>位置</span></div>${w.chosen ? "" : '<div class="minfo" style="align-self:center;color:var(--ng)">没有峰过门槛：调低门槛或换找边方法</div>'}`;
+}
+function judgePage() {
+  const rows = judgeRows();
+  return `<section class="box grow"><div class="hd">判定 · 上下限 <span class="sub">工位「工位1」· 4 项判定限，0 项有图集统计</span><span class="act"><button class="btn" data-act="toast" data-msg="判定工具也开这一页">说明</button></span></div>
+    ${viewTools("底图 5472×3648")}
+    <div class="view" style="flex:1 1 45%"><canvas data-draw="img:all"></canvas></div>
+    <div class="tw" style="flex:0 0 auto;border-top:1px solid var(--line)"><table class="t"><thead><tr><th>检查项</th><th style="text-align:right">实测</th><th>下限 <span class="scope r">配方</span></th><th>上限 <span class="scope r">配方</span></th><th>判定</th><th>实测来源</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td>${esc(r.item)}</td><td class="num">${r.val == null ? `<span style="color:var(--ng)">${esc(r.why)}</span>` : fmt(r.val, r.d) + r.unit}</td>
+        <td><input type="number" step="any" data-lim="${r.key}:0" value="${r.lo ?? ""}" placeholder="不限"></td><td><input type="number" step="any" data-lim="${r.key}:1" value="${r.hi ?? ""}" placeholder="不限"></td>
+        <td>${r.v === "ok" ? '<span class="pill ok">OK</span>' : r.v === "ng" ? '<span class="pill ng">NG</span>' : '<span class="pill miss">缺值</span>'}</td><td class="dim">产线近 1 件</td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="reads" style="align-items:center"><button class="btn" data-act="toast" data-msg="全部按图集：用图集统计的最小 / 最大加边距定上下限（同真软件）">全部按图集</button>
+      <button class="btn" data-act="toast" data-msg="按最近 20 件定上下限：新加，用产线近期实测（现在只有 1 件，不够）">按最近 20 件定上下限</button>
+      <span class="fld"><small>边距</small> 10.0 %</span><button class="btn" data-act="lreset">撤回本页改动</button><span class="spacer"></span><span class="dim">下限、上限改完就生效；空着 = 不限</span></div>
+  </section>`;
+}
+function outputPage() {
+  return `<section class="box grow"><div class="hd">输出 · 配方参数和结果 <span class="sub">原左栏「配方参数和结果」页签搬到这一步</span><span class="act"><button class="btn" data-act="toast" data-msg="添加：选一个工具参数或结果">添加 ▾</button><button class="btn" disabled>删除</button></span></div>
+    <div class="body" style="display:flex;flex-direction:column;gap:10px">
+      <div><b>配方参数</b> <span class="dim">PLC / 上位机按位号改这些参数</span><table class="t"><thead><tr><th>类型</th><th>位号</th><th>名字</th><th>引用（工位 · 节点 · 显示名）</th><th>值</th><th>说明</th></tr></thead><tbody><tr><td colspan="6" class="empty">还没有。在工具参数卡上点「配方」角标，或点上面「添加 ▾」。</td></tr></tbody></table></div>
+      <div><b>配方结果</b> <span class="dim">每件跑完按位号送出去</span><table class="t"><thead><tr><th>类型</th><th>位号</th><th>名字</th><th>引用</th><th>值</th><th>说明</th></tr></thead><tbody><tr><td colspan="6" class="empty">还没有。要送 PLC：在工具库「判定与输出」加「发送结果」，或在这里添加结果。</td></tr></tbody></table></div>
+      <div class="chips"><button class="chip" data-act="insert" data-v="发送结果">＋ 发送结果</button><button class="chip" data-act="insert" data-v="PLC 写">＋ PLC 写</button></div>
+    </div></section>`;
+}
+function runReadyPage() {
+  const items = [
+    ["done", "相机", "图片文件夹回放 67 张（不开相机）"], ["done", "定位", "轮廓匹配 v4 线上，回测通过"],
+    ["warn", "测量", "卡尺 2 量不到边对"], ["warn", "判定", "卡尺 2 · 宽度 缺值"], ["todo", "输出", "还没配 PLC 结果"],
+  ];
+  return `<section class="box grow"><div class="hd">运行 · 开跑前核一遍</div>
+    <div class="checklist">${items.map(([s, n, w]) => `<div class="ck ${s}"><span class="ic">${s === "done" ? "✓" : s === "warn" ? "!" : "·"}</span><span><b>${n}</b> <span class="dim">${w}</span></span><button class="btn" data-act="step" data-v="${{ 相机: "cam", 定位: "loc", 测量: "mea", 判定: "jud", 输出: "out" }[n]}">去这一步</button></div>`).join("")}</div>
+    <div class="reads" style="align-items:center"><button class="btn" data-act="toast" data-msg="精度体检：原第二行的按钮挪到这一步（同真软件）">◎ 精度体检</button><button class="btn" data-act="toast" data-msg="试跑一帧">▷ 试跑一帧</button><span class="spacer"></span><button class="btn go" data-act="toast" data-msg="有 2 项没过：先去处理，或确认带着它开跑">▶ 启动</button></div></section>`;
+}
+
+// ===== 右栏：参数（当前工具）+ 最近一次（全站） =====
+function rightCol() {
+  return `<div class="col">
+    <section class="box" style="flex:1 1 55%"><div class="hd">参数 <span class="sub">${S.page ? "" : "· " + esc(curTool().name)}</span></div><div class="body">${paramsHtml()}</div></section>
+    <section class="box" style="flex:1 1 45%"><div class="tabs">${[["last", "最近一次"], ["all", "全部结果"], ["sample", "样本"]].map(([k, n]) => `<button class="${S.rightTab === k ? "on" : ""}" data-act="rtab" data-v="${k}">${n}</button>`).join("")}</div><div class="body">${lastHtml()}</div></section>
+  </div>`;
+}
+function prow(name, ctl, extra = "") { return `<div class="prow"><span class="pn">${name}</span>${ctl}${extra || "<span></span>"}</div>`; }
+function paramsHtml() {
+  if (S.page === "judge") return `<div class="dim">判定这一页没有工具参数。上下限在左边表里改；每个工具自己的判定限也在它的参数里「判定」一组。</div>`;
+  if (S.page === "output" || S.page === "run" || S.page === "addloc") return `<div class="dim">这一步没有工具参数。</div>`;
+  const t = curTool();
+  if (t.type === "source") {
+    const s = srcState();
+    return `<div class="pgrp">采集</div>${prow("帧率", `<input type="number" value="${s.fps}">`, '<span class="dim">fps</span>')}${prow("帧序号", `<input type="number" value="${s.frame}">`)}
+      <div class="pgrp">工位 · 改了与设备页同一处</div>${prow("等帧超时", '<input type="number" value="500">', '<span class="dim">ms</span>')}${prow("图像源读", `<select><option>第一台（${S.station === "st1" ? "Sim1" : "相机4"}）</option></select>`)}
+      <div class="dim" style="margin-top:8px">边沿、延时、IO 触发与接真相机在顶栏「设备」里改。</div>`;
+  }
+  if (t.type === "shape") {
+    const p = S.tpl;
+    const adv = ["对比度", "轮廓高阈", "轮廓低阈", "最小段长", "明暗", "模板平滑", "只保留最长的几条", "缩放模式", "结果顺序"];
+    return `<dl class="kv"><dt>状态</dt><dd>v4 · 线上</dd><dt>用在</dt><dd>工位1 / 轮廓匹配</dd><dt>保存在</dt><dd>assets/配方1/工位1</dd><dt>掩模 · 负区域</dt><dd>无 · 无</dd></dl>
+      <div class="pgrp">查找 · 改了就生效 ${scope(true)}</div>
+      ${prow("角度范围", `<input type="number" value="${p.extent.toFixed(1)}" step="1" data-in="extent">`, '<span class="dim">°</span>')}
+      ${prow("起始角", `<input type="number" value="${p.start.toFixed(1)}" step="1" data-in="start" ${p.autoStart ? "disabled" : ""}>`, `<label><input type="checkbox" data-chk="autoStart" ${p.autoStart ? "checked" : ""}>自动</label>`)}
+      ${prow("最低分数", `<input type="number" value="${p.score.toFixed(2)}" step="0.05" ${p.autoScore ? "disabled" : ""}>`, `<label><input type="checkbox" data-chk="autoScore" ${p.autoScore ? "checked" : ""}>自动</label>`)}
+      ${prow("查找个数", `<input type="number" value="${p.num}">`)}
+      ${p.start >= 0 && !p.autoStart ? `<div class="note">角度只查 ${p.start.toFixed(1)}° ~ ${(p.start + p.extent).toFixed(1)}°（正方向）：来料往负方向偏一点就找不到。勾「自动」按实际对称留余量。</div>` : ""}
+      <div class="pgrp">建模 · 改了马上重训 ${scope(true)}</div>
+      ${prow("场景", "<select><option>常规</option><option>纹理</option></select>")}
+      ${prow("金字塔层数", `<input type="number" value="${p.levels}" ${p.autoLevels ? "disabled" : ""}>`, `<label><input type="checkbox" data-chk="autoLevels" ${p.autoLevels ? "checked" : ""}>自动</label>`)}
+      ${prow("模板提取", "<select><option>从图像</option><option>从轮廓</option></select>")}
+      ${prow("颗粒度", '<input type="number" value="1">')}${prow("最短轮廓长度", '<input type="number" value="20">', '<span class="dim">px</span>')}
+      <button class="btn" style="margin-top:6px" data-act="tpladv">高级（${adv.length} 项）${p.adv ? "▴" : "▾"}</button>
+      ${p.adv ? adv.map(n => prow(n, '<input type="text" value="自动">')).join("") : ""}
+      <div class="pgrp">判定 ${scope(true)}</div>${prow("相似度", `<input type="number" value="${p.sim.toFixed(2)}" step="0.05">`)}${prow("个数下限", '<input type="number" value="1">')}
+      <div class="pgrp">回测（最近的生产图）</div><div class="dim">没有可回测的生产图，只核了训练图（分数 1.00）· 11-03 13:07</div>
+      <div class="pgrp">版本 ${scope(true)}</div>
+      <div class="ver"><span><b>v4</b> · 11-03 13:07 · 调机重训</span><span class="pill ok">线上</span></div>
+      <div class="ver"><span>v3 · 11-03 13:06 · 调机重训</span><button class="btn" data-act="toast" data-msg="撤回到 v3（可撤销）">撤回到这一版</button></div>
+      <div class="ver"><span>v2 · 11-03 13:06 · 调机重训</span><button class="btn" data-act="toast" data-msg="撤回到 v2（可撤销）">撤回到这一版</button></div>`;
+  }
+  const c = S.cal, is2 = t.type === "caliper2";
+  return `<div class="pgrp">边提取 ${scope(true)}</div>
+      ${!is2 && c.method === "auto" ? prow("通道", "<select><option>自动</option><option>灰度</option><option>纹理</option></select>") : prow("通道", '<span class="dim">阈值档不用（自动档才有）</span>')}
+      <div class="pgrp">量测 ${scope(true)}</div>${prow("插值", "<select><option>双线性</option><option>最近邻</option><option>双三次</option></select>")}
+      ${!is2 && c.edge === "position" ? `${prow("锁定点行", `<input type="number" value="${c.lock ? "779.03" : "0"}">`, '<span class="dim">px</span>')}${prow("锁定点列", `<input type="number" value="${c.lock ? fmt(2711.15 + (c.lock.t - 121.6), 2) : "0"}">`, '<span class="dim">px</span>')}${prow("位置容差", '<input type="number" value="3.0">', '<span class="dim">px</span>')}` : ""}
+      <div class="pgrp">判定 ${scope(true)}</div>${prow(is2 ? "宽度下限" : "量测值下限", '<input type="number" placeholder="不限">', '<span class="dim">px</span>')}${prow(is2 ? "宽度上限" : "量测值上限", '<input type="number" placeholder="不限">', '<span class="dim">px</span>')}
+      ${is2 ? `${prow("最小节距下限", '<input type="number" placeholder="不限">')}${prow("最大节距上限", '<input type="number" placeholder="不限">')}` : ""}
+      <div class="pgrp">输出</div>${prow("输出幅值曲线", '<select><option>开</option><option>关</option></select>')}
+      <div class="pgrp">输入</div>${prow("输入图键", "<select><option>图像源 · 图像</option></select>")}
+      <div class="dim" style="margin-top:8px">常用参数在图上方的卡片里；这里是其余全部，改了就生效。</div>`;
+}
+function lastHtml() {
+  if (S.rightTab === "sample") return `<div class="dim">样本：AI 工具的训练样本在这里（这份方案没有 AI 工具）。</div>`;
+  if (S.rightTab === "all") {
+    const t = curTool();
+    if (S.page || t.type !== "caliper") return `<div class="dim">选中一个工具，这里列它的全部结果。</div>`;
+    return `<table class="t"><tbody>${[["量测值", "−4.52813 px"], ["边 1 行", "779.025"], ["边 1 列", "2711.15"], ["边 2 行", "—"], ["边数", "1"], ["耗时", "9.80 ms"]].map(([k, v]) => `<tr><td>${k}</td><td class="num">${v}</td></tr>`).join("")}</tbody></table>`;
+  }
+  const v = stationVerdict();
+  return stTools().map(x => `<div class="last"><b>${esc(x.name)}</b><span class="v ${x.ok ? "ok" : "ng"}">${esc(x.res)}</span><span class="ms">${x.cat}</span><span class="ms">${x.ms} ms</span></div>`).join("")
+    + (S.station === "st1" ? `<div class="last"><b>判定</b><span class="v ${v}">${v === "ok" ? "OK" : "NG · " + judgeRows().filter(r => r.v !== "ok").length + " 项没过"}</span></div>` : "")
+    + `<div class="dim" style="margin-top:8px">每改一次参数当场重算，这里跟着变。点一行跳到那个工具。</div>`;
+}
+
+// ===== 生产画面 =====
+function runView() {
+  const v1 = "ng";
+  return `<div class="runmain">
+    <div class="tiles">
+      <div class="tile ng"><div class="hd">工位1 · 连续<span class="act"><button class="btn" data-act="toast" data-msg="改模板：就地快修（同真软件）">改模板</button><span class="dim">1</span><span class="pill ng">NG</span></span></div><div class="view"><canvas data-draw="img:run"></canvas></div></div>
+      <div class="tile"><div class="hd">工位2 · 连续<span class="act"><span class="dim">—</span><span class="pill ok">OK</span></span></div><div class="view"><canvas data-draw="grad"></canvas></div></div>
+    </div>
+    <div class="col">
+      <div class="big ${v1}"><b>NG</b><span>件号 1 · 耗时 74 ms</span></div>
+      <section class="box"><div class="hd">检查项</div><div class="tw"><table class="t"><thead><tr><th>序号</th><th>检查项</th><th style="text-align:right">实测</th><th>合格范围</th><th>判定</th></tr></thead><tbody>
+        <tr><td>1</td><td>分数</td><td class="num">0.997786</td><td>≥ 0.7</td><td><span class="pill ok">OK</span></td></tr>
+        <tr><td>2</td><td>个数</td><td class="num">1 个</td><td>≥ 1 个</td><td><span class="pill ok">OK</span></td></tr>
+        <tr><td>3</td><td>边位置</td><td class="num">−4.52813 px</td><td>—</td><td><span class="pill ok">OK</span></td></tr>
+        <tr><td>4</td><td>宽度 · 量不到边对</td><td class="num">—</td><td>—</td><td><span class="pill miss">缺值</span></td></tr></tbody></table></div></section>
+      <section class="box grow"><div class="tabs">${[["tpl", "模板状态"], ["his", "历史"], ["alm", "报警 1"]].map(([k, n]) => `<button class="${S.runTab === k ? "on" : ""}" data-act="runtab" data-v="${k}">${n}</button>`).join("")}</div>
+        <div class="body">${S.runTab === "tpl" ? `<table class="t"><thead><tr><th>条目</th><th>版本</th><th>状态</th></tr></thead><tbody><tr><td>● 轮廓匹配</td><td>v4</td><td>回测通过 · 11-03 13:07</td></tr></tbody></table>` : S.runTab === "his" ? `<div class="dim">件号 1 · NG · 20:22:45</div>` : `<div class="dim">⚠ 账户口令还是出厂缺省：去系统设置 › 用户里改。</div>`}</div></section>
+    </div></div>`;
+}
+
+// ===== 底栏 / 抽屉 / 对话框 =====
+function statusBar() {
+  return `<div class="status"><span class="fld">▦ 文件回放（不开相机）</span><span class="fld">件号 1</span><span class="fld">本工位累计 OK 0 / NG 1</span><span class="fld">节拍 70 ms</span><span class="fld">丢帧 0</span>
+    <span class="spacer"></span><span class="fld">存图 只存 NG · 余 502 GB</span><span class="fld">内存 738 MB</span>
+    <button class="btn pri" data-act="drawer">效果原型 · 改了什么 ${S.drawer ? "▾" : "▴"}</button></div>`;
+}
+function drawerHtml() {
+  return `<div class="drawer" role="dialog" aria-label="改了什么"><h3>这版原型对应改动方案 P1–P4</h3>
+    <p class="dim" style="margin:0 0 8px">用的是你试用方案「test · 配方1」的真实工位、工具和数；按钮不真跑、不写盘。对位工位（P5）不在这版，等你定。</p>
+    <ol>
+      <li><span class="p">P1 骨架</span>：第二行换成步骤条（相机 › 定位 › 测量 › 判定 › 输出 › 运行），试跑、保存挪到右端；左栏工位 / 工具流程（列表缺省，可切画布）/ 工具库（常用一排）；左栏四个页签去掉，内容进步骤页；新加整页右栏：参数 + 最近一次。</li>
+      <li><span class="p">P2 参数卡</span>：常用档参数全部上卡（不再只露 3 个），其余在右栏一行一项；输入连接收成标题里一句「← 接在 X 后面」。</li>
+      <li><span class="p">P3 四个工具页</span>：图像源（相机 / 曝光 / 增益 / 触发 / 像素当量卡片，图集收成图下一条）、轮廓匹配（右栏放宽、名字不折行、「自动」一列）、卡尺（波形放大、读数一排，波形上单击峰锁边）、判定（图在上、上下限表在下，加判定列）。</li>
+      <li><span class="p">P4</span>：生产画面去掉左栏、多工位并排；新建方案相机改小签（点「＋ 新建方案…」看）。</li>
+    </ol>
+    <p class="dim" style="margin:8px 0 0">试试：点左栏各工具、点步骤条每一步、工具流程切「画布」、卡尺切「自动 / 阈值」、在波形上点第二个峰、判定页改下限、顶栏切「生产」。</p></div>`;
+}
+function dialogHtml() {
+  const ns = S.ns;
+  const rows = ns.cams.map((cams, i) => `<div class="strow"><select data-nsk="${i}"><option ${ns.kinds[i] === "检测" ? "selected" : ""}>检测</option><option ${ns.kinds[i] === "对位" ? "selected" : ""}>对位</option></select><input type="text" value="工位${i + 1}">
+      <div class="camchips">${cams.map((c, j) => `<span class="camchip">${esc(c)}<button data-act="nsdel" data-v="${i}:${j}" aria-label="去掉 ${esc(c)}">×</button></span>`).join("")}<select data-nsadd="${i}"><option value="">＋ 加相机 ▾</option><option>相机4</option><option>Sim1</option><option>Sim2</option><option>空着（之后再接）</option></select></div>
+      <button class="btn ghost" data-act="nsrow" data-v="${i}" ${ns.cams.length < 2 ? "disabled" : ""} aria-label="删这一行">×</button></div>`).join("");
+  return `<div class="scrim" data-act="nsclose"><div class="dlg" role="dialog" aria-label="新建方案" data-stop="1"><div class="hd">新建方案</div><div class="db">
+    <div class="dr"><span>方案名</span><input type="text" value="方案1"></div>
+    <div class="dr"><span>第一个配方</span><input type="text" value="配方2"></div>
+    <div style="display:flex;align-items:center;gap:8px"><b>工位</b><span class="dim">（${ns.cams.length} 个，现场自己定；建好后也能再加减）</span><span class="spacer"></span><button class="btn" data-act="nsaddrow">＋ 再加一个工位</button></div>
+    <div class="strow dim"><span>类型</span><span>名字</span><span>相机 / 拍照位置（每台一个小签）</span><span></span></div>${rows}
+    <div class="dr"><span>图像来源</span><div style="display:flex;gap:6px"><select><option>图片文件夹</option><option>相机采集</option><option>单张图片</option></select><button class="btn">选…</button></div></div>
+    </div><div class="foot"><button class="btn" data-act="nsclose">取消</button><button class="btn pri" data-act="nsok">新建</button></div></div></div>`;
+}
+
+// ===== 画图：零件、叠加、波形、流程画布 =====
+const VW = 1500, VH = 1000;
+function rnd(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+function cornerPath(ctx, x0, y1, r, d) {
+  ctx.beginPath(); ctx.moveTo(x0 - d, -10); ctx.lineTo(x0 - d, y1 - r);
+  ctx.arc(x0 + r - d + d, y1 - r, r + d, Math.PI, Math.PI / 2, true);
+  ctx.lineTo(VW + 10, y1 + d); ctx.lineTo(VW + 10, -10); ctx.closePath();
+}
+function drawPart(ctx) {
+  const x0 = 0.50 * VW, y1 = 0.755 * VH, r = 0.21 * VW;
+  ctx.fillStyle = "#0a0a0a"; ctx.fillRect(0, 0, VW, VH);
+  ctx.fillStyle = "#030303"; ctx.fillRect(0.165 * VW, 0, 0.035 * VW, VH);
+  const g = ctx.createRadialGradient(0.5 * VW, 1.05 * VH, 20, 0.5 * VW, 1.05 * VH, 0.6 * VW); g.addColorStop(0, "rgba(40,40,40,.55)"); g.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH);
+  cornerPath(ctx, x0, y1, r, 0.052 * VW); ctx.fillStyle = "#1b1b1b"; ctx.fill();
+  cornerPath(ctx, x0, y1, r, 0.013 * VW); ctx.fillStyle = "#000"; ctx.fill();
+  cornerPath(ctx, x0, y1, r, 0); ctx.fillStyle = "#f3f3f3"; ctx.fill();
+  ctx.save(); cornerPath(ctx, x0, y1, r, 0); ctx.clip(); const R = rnd(7); ctx.fillStyle = "#d4d4d4";
+  for (let i = 0; i < 2600; i++) ctx.fillRect(x0 + R() * 0.52 * VW, R() * y1, 2, 2); ctx.restore();
+  ctx.fillStyle = "#3b3b3b"; roundRect(ctx, 0.81 * VW, y1 + 0.018 * VW, 0.085 * VW, 0.022 * VW, 8); ctx.fill();
+}
+function roundRect(ctx, x, y, w, h, rr) { ctx.beginPath(); ctx.moveTo(x + rr, y); ctx.arcTo(x + w, y, x + w, y + h, rr); ctx.arcTo(x + w, y + h, x, y + h, rr); ctx.arcTo(x, y + h, x, y, rr); ctx.arcTo(x, y, x + w, y, rr); ctx.closePath(); }
+function overlay(ctx, kind) {
+  const x0 = 0.50 * VW, y1 = 0.755 * VH, r = 0.21 * VW;
+  const box = [0.44 * VW, 0.21 * VH, 0.89 * VW, 0.85 * VH];
+  const contour = (w, a) => { ctx.save(); ctx.beginPath(); ctx.rect(box[0], box[1], box[2] - box[0], box[3] - box[1]); ctx.clip(); cornerPath(ctx, x0, y1, r, 0); ctx.strokeStyle = `rgba(25,195,125,${a})`; ctx.lineWidth = w; ctx.stroke(); ctx.restore(); };
+  const calBox = (cx, cy, w, h, vert, col, bold, dashed) => {
+    ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = bold ? 4 : 2; if (dashed) ctx.setLineDash([10, 6]);
+    ctx.strokeRect(cx - w / 2, cy - h / 2, w, h); ctx.setLineDash([]); ctx.beginPath();
+    if (vert) { ctx.moveTo(cx, cy - h / 2 + 6); ctx.lineTo(cx, cy + h / 2 - 6); ctx.lineTo(cx - 8, cy + h / 2 - 18); ctx.moveTo(cx, cy + h / 2 - 6); ctx.lineTo(cx + 8, cy + h / 2 - 18); }
+    else { ctx.moveTo(cx - w / 2 + 6, cy); ctx.lineTo(cx + w / 2 - 6, cy); ctx.lineTo(cx + w / 2 - 18, cy - 8); ctx.moveTo(cx + w / 2 - 6, cy); ctx.lineTo(cx + w / 2 - 18, cy + 8); }
+    ctx.stroke();
+    if (bold) { ctx.fillStyle = "#fff"; [[cx - w / 2, cy - h / 2], [cx + w / 2, cy - h / 2], [cx - w / 2, cy + h / 2], [cx + w / 2, cy + h / 2]].forEach(([a, b]) => { ctx.fillRect(a - 6, b - 6, 12, 12); ctx.strokeRect(a - 6, b - 6, 12, 12); }); ctx.beginPath(); ctx.arc(cx + w / 2 + 24, cy, 8, 0, 7); ctx.fill(); ctx.stroke(); }
+    ctx.restore();
+  };
+  const cal1 = () => calBox(x0 - 4, 0.33 * VH, 0.11 * VW, 0.05 * VH, false, "#f5a623", kind === "cal", false);
+  const cal2 = () => calBox(0.74 * VW, y1 + 0.004 * VW, 0.04 * VW, 0.13 * VH, true, kind === "cal2" ? "#f06a6a" : "rgba(240,106,106,.8)", kind === "cal2", true);
+  const edgeMark = () => { ctx.save(); ctx.strokeStyle = "#19c37d"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x0 - 4, 0.33 * VH - 26); ctx.lineTo(x0 - 4, 0.33 * VH + 26); ctx.stroke(); ctx.restore(); };
+  if (kind === "shape") {
+    contour(3, 1);
+    ctx.save(); ctx.strokeStyle = "#e53935"; ctx.lineWidth = 3; ctx.strokeRect(box[0], box[1], box[2] - box[0], box[3] - box[1]);
+    const mx = (box[0] + box[2]) / 2, my = (box[1] + box[3]) / 2;
+    [[box[0], box[1]], [mx, box[1]], [box[2], box[1]], [box[0], my], [box[2], my], [box[0], box[3]], [mx, box[3]], [box[2], box[3]]].forEach(([a, b]) => ctx.strokeRect(a - 7, b - 7, 14, 14));
+    ctx.beginPath(); ctx.moveTo(mx - 14, my); ctx.lineTo(mx + 14, my); ctx.moveTo(mx, my - 14); ctx.lineTo(mx, my + 14); ctx.stroke();
+    ctx.fillStyle = "rgba(229,57,53,.95)"; ctx.font = "bold 30px sans-serif"; ctx.fillText("模板 v4 · 6263 点", box[0] + 8, box[1] - 12); ctx.restore();
+  } else if (kind === "cal") { contour(2, .5); cal2(); cal1(); edgeMark(); }
+  else if (kind === "cal2") { contour(2, .5); cal1(); cal2(); }
+  else if (kind === "all" || kind === "run") { contour(2.5, .9); cal1(); edgeMark(); cal2(); }
+}
+function fitCanvas(cv) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return null;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); return { ctx, w, h };
+}
+function drawImg(cv, kind) {
+  const f = fitCanvas(cv); if (!f) return; const { ctx, w, h } = f;
+  const s = Math.min((w - 16) / VW, (h - 16) / VH), ox = (w - VW * s) / 2, oy = (h - VH * s) / 2;
+  ctx.save(); ctx.translate(ox, oy); ctx.scale(s, s); ctx.beginPath(); ctx.rect(0, 0, VW, VH); ctx.clip(); drawPart(ctx); if (kind !== "src") overlay(ctx, kind); ctx.restore();
+}
+function drawGrad(cv) {
+  const f = fitCanvas(cv); if (!f) return; const { ctx, w, h } = f;
+  const s = Math.min((w - 16) / 640, (h - 16) / 480), ox = (w - 640 * s) / 2, oy = (h - 480 * s) / 2;
+  const g = ctx.createLinearGradient(0, oy, 0, oy + 480 * s); g.addColorStop(0, "#000"); g.addColorStop(1, "#fff");
+  ctx.fillStyle = g; ctx.fillRect(ox, oy, 640 * s, 480 * s); ctx.fillStyle = "#fff"; ctx.fillRect(ox + 6 * s, oy, 12 * s, 480 * s);
+  ctx.strokeStyle = "#98a4b5"; ctx.strokeRect(ox, oy, 640 * s, 480 * s);
+}
+// 20261103 波形模型：投影两级下降（主边 t=121.6，弱边 t=136），滤波 = 高斯平滑后的一阶差分
+function waveModel(is2) {
+  const N = 240, proj = [], R = rnd(is2 ? 11 : 5);
+  const sig = (x, k) => 1 / (1 + Math.exp(-x / k));
+  for (let t = 0; t < N; t++) {
+    const p = is2 ? 250 - 246 * sig(t - 150, 1.3) : 250 - 210 * sig(t - 121.6, 1.4) - 37 * sig(t - 136, 1.0);
+    proj.push(p + (R() - 0.5) * 3.6);
+  }
+  const k = [0.054, 0.242, 0.399, 0.242, 0.054], sm = proj.map((_, t) => k.reduce((a, w, j) => a + w * proj[Math.min(N - 1, Math.max(0, t + j - 2))], 0));
+  const filt = sm.map((_, t) => t === 0 ? 0 : 1.8 * (sm[Math.min(N - 1, t + 1)] - sm[t - 1]) / 2);
+  const c = S.cal, auto = !is2 && c.method === "auto";
+  const thr = is2 ? 25.34 : auto ? c.snr * 1.8 : c.thr;
+  const peaks = [];
+  for (let t = 2; t < N - 2; t++) { const a = Math.abs(filt[t]); if (a > 2.2 && a >= Math.abs(filt[t - 1]) && a >= Math.abs(filt[t + 1])) peaks.push({ t, a, s: Math.sign(filt[t]) }); }
+  const edges = peaks.filter(p => p.a >= thr);
+  let chosen = null;
+  if (!is2) {
+    if (c.edge === "position" && c.lock) chosen = edges.reduce((b, e) => (!b || Math.abs(e.t - c.lock.t) < Math.abs(b.t - c.lock.t) ? e : b), null);
+    else if (c.edge === "last") chosen = edges[edges.length - 1] || null;
+    else if (c.edge === "strongest") chosen = edges.reduce((b, e) => (!b || e.a > b.a ? e : b), null);
+    else chosen = edges[0] || null;
+    if (chosen) chosen.val = -4.528 + (chosen.t - 121.6) * (chosen.t === 122 ? 0 : 1);
+  }
+  return { N, proj, filt, thr, peaks, edges, chosen, auto };
+}
+function drawWave(cv, which) {
+  const f = fitCanvas(cv); if (!f) return; const { ctx, w, h } = f;
+  const is2 = which === 2, m = waveModel(is2), N = m.N;
+  const L = 44, Rm = 12, T = 22, stripH = Math.max(28, h * 0.2), top = T + stripH + 8, bot = h - 22, pw = w - L - Rm;
+  const X = t => L + (t / (N - 1)) * pw, Yp = v => bot - (v / 256) * (bot - top), mid = (top + bot) / 2, Yf = v => mid - (v / 70) * ((bot - top) / 2);
+  ctx.fillStyle = "#121820"; ctx.fillRect(0, 0, w, h);
+  ctx.font = "12px sans-serif"; ctx.fillStyle = "#c9d3df";
+  const title = is2 ? "卡尺 2 · 阈值找边 · 平滑 σ=1 · 阈值 25.34 · 边对量宽 → 量不到边对" : `卡尺 · ${m.auto ? `自动找边 · 信噪比门槛 ${S.cal.snr}` : `阈值找边 · 平滑 σ=${S.cal.sigma.toFixed(1)} · 阈值 ${S.cal.thr}`} · 单边找位 → 边位置 ${m.chosen ? fmt(m.chosen.val, 3) + " px" : "没量到"}`;
+  ctx.fillText(title, L, 15);
+  for (let t = 0; t < N; t++) { const v = Math.max(0, Math.min(255, m.proj[t])) | 0; ctx.fillStyle = `rgb(${v},${v},${v})`; ctx.fillRect(X(t), T, pw / N + 1, stripH); }
+  ctx.strokeStyle = "#2a3442"; ctx.strokeRect(L, top, pw, bot - top);
+  ctx.fillStyle = "#8a96a6"; ctx.fillText("254", 8, Yp(254) + 4); ctx.fillText("0", 28, mid + 4); ctx.fillText("3", 30, Yp(3) + 4);
+  ctx.setLineDash([6, 5]); ctx.strokeStyle = "#e05656"; ctx.lineWidth = 1.2; [m.thr, -m.thr].forEach(v => { ctx.beginPath(); ctx.moveTo(L, Yf(v)); ctx.lineTo(L + pw, Yf(v)); ctx.stroke(); }); ctx.setLineDash([]);
+  ctx.strokeStyle = "#f0b429"; ctx.lineWidth = 1.6; ctx.beginPath(); m.proj.forEach((v, t) => (t ? ctx.lineTo(X(t), Yp(v)) : ctx.moveTo(X(t), Yp(v)))); ctx.stroke();
+  ctx.strokeStyle = "#34c77b"; ctx.beginPath(); m.filt.forEach((v, t) => (t ? ctx.lineTo(X(t), Yf(v)) : ctx.moveTo(X(t), Yf(v)))); ctx.stroke();
+  m.peaks.forEach(p => { const x = X(p.t), y = Yf(p.s * p.a); const sel = m.edges.includes(p); ctx.beginPath(); ctx.moveTo(x, y + (p.s < 0 ? 9 : -9)); ctx.lineTo(x - 6, y + (p.s < 0 ? -2 : 2)); ctx.lineTo(x + 6, y + (p.s < 0 ? -2 : 2)); ctx.closePath(); if (sel) { ctx.fillStyle = "#f08c2a"; ctx.fill(); } else { ctx.strokeStyle = "#9aa6b6"; ctx.stroke(); } });
+  if (m.chosen) { const x = X(m.chosen.t); ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, bot); ctx.stroke(); ctx.fillStyle = "#22d3ee"; ctx.fillText(`边 t=${m.chosen.t === 122 ? "121.6" : m.chosen.t}`, x + 5, top + 14); }
+  if (!is2 && S.cal.lock) { const x = X(S.cal.lock.t); ctx.setLineDash([4, 4]); ctx.strokeStyle = "#ffffff"; ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, bot); ctx.stroke(); ctx.setLineDash([]); }
+  const leg = [["#f0b429", "投影"], ["#34c77b", `滤波 σ=${S.cal.sigma.toFixed(0)}`], ["#e05656", m.auto ? `门槛 ±${m.thr.toFixed(1)}` : `阈值 ${m.thr}`], ["#f08c2a", "峰（实心=过门槛）"], ["#22d3ee", "量到的边"], ["#ffffff", "锁定的位置"]];
+  let lx = L; leg.forEach(([c, n]) => { ctx.fillStyle = c; ctx.fillRect(lx, h - 13, 10, 3); ctx.fillStyle = "#c9d3df"; ctx.fillText(n, lx + 14, h - 8); lx += ctx.measureText(n).width + 30; });
+  cv._hit = { X, N, L, pw, m };
+}
+function drawFlow(cv) {
+  const f = fitCanvas(cv); if (!f) return; const { ctx, w, h } = f;
+  const css = getComputedStyle(document.documentElement), ink = css.getPropertyValue("--ink").trim(), line = css.getPropertyValue("--line-strong").trim(), acc = css.getPropertyValue("--accent").trim(), raised = css.getPropertyValue("--raised").trim(), ok = css.getPropertyValue("--ok").trim(), ng = css.getPropertyValue("--ng").trim();
+  const t = stTools(), bw = Math.min(150, w * 0.42), bh = 46, pos = {};
+  const layer = {}, rowsAt = {};
+  t.forEach(x => { layer[x.id] = x.parent ? layer[x.parent] + 1 : 0; (rowsAt[layer[x.id]] = rowsAt[layer[x.id]] || []).push(x.id); });
+  Object.entries(rowsAt).forEach(([ly, ids]) => ids.forEach((id, i) => { pos[id] = { x: (w / (ids.length + 1)) * (i + 1) - bw / 2, y: 18 + ly * (bh + 34) }; }));
+  ctx.strokeStyle = line; ctx.lineWidth = 1.5;
+  t.forEach(x => { if (!x.parent) return; const a = pos[x.parent], b = pos[x.id]; ctx.beginPath(); ctx.moveTo(a.x + bw / 2, a.y + bh); ctx.lineTo(a.x + bw / 2, a.y + bh + 14); ctx.lineTo(b.x + bw / 2, a.y + bh + 14); ctx.lineTo(b.x + bw / 2, b.y); ctx.stroke(); });
+  t.forEach(x => { const p = pos[x.id], on = !S.page && x.id === S.tool; ctx.fillStyle = raised; ctx.strokeStyle = on ? acc : line; ctx.lineWidth = on ? 2.5 : 1; roundRect(ctx, p.x, p.y, bw, bh, 6); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = ink; ctx.font = "bold 13px sans-serif"; ctx.fillText(x.name, p.x + 20, p.y + 20); ctx.font = "11px sans-serif"; ctx.fillStyle = x.ok ? ok : ng; ctx.fillText(`${x.ms} ms · ${x.ok ? "通过" : x.res}`, p.x + 20, p.y + 36);
+    ctx.beginPath(); ctx.arc(p.x + 10, p.y + 16, 4, 0, 7); ctx.fill(); });
+  cv._flow = { pos, bw, bh };
+}
+function drawAll() {
+  document.querySelectorAll("canvas[data-draw]").forEach(cv => {
+    const d = cv.dataset.draw;
+    if (d.startsWith("img:")) drawImg(cv, d.slice(4)); else if (d === "grad") drawGrad(cv);
+    else if (d.startsWith("wave:")) drawWave(cv, Number(d.slice(5))); else if (d === "flow") drawFlow(cv);
+  });
+}
+
+// ===== 组装与事件 =====
+function render() {
+  const app = $("#app"), t = S.page ? null : curTool();
+  const wide = S.mode === "setup" && t && t.type === "shape";
+  app.innerHTML = topBar() + (S.mode === "setup" ? stepBar() + `<div class="main ${wide ? "wide-right" : ""}">${leftCol()}<div class="col">${centerCol()}</div>${rightCol()}</div>` : runView()) + statusBar();
+  const sel = app.querySelector('select[data-in="transition"]'); if (sel) sel.value = S.cal.transition;
+  $("#layer").innerHTML = (S.drawer ? drawerHtml() : "") + (S.dialog ? dialogHtml() : "") + (S.toastMsg ? `<div class="toast" role="status">${esc(S.toastMsg)}</div>` : "");
+  requestAnimationFrame(drawAll);
+}
+let toastTimer = 0;
+function toast(m) { S.toastMsg = m; clearTimeout(toastTimer); toastTimer = setTimeout(() => { S.toastMsg = ""; render(); }, 2600); render(); }
+const ACT = {
+  mode: v => { S.mode = v; S.menu = false; },
+  station: v => { S.station = v; S.tool = stTools()[0].id; S.page = null; },
+  tool: v => { S.tool = v; S.page = null; },
+  step: v => { const g = stepTarget(v); S.page = g.page || null; S.addWhat = g.what || ""; if (g.tool) S.tool = g.tool; },
+  flowview: v => { S.flowView = v; },
+  menu: () => { S.menu = !S.menu; },
+  insert: v => { toast(`会把「${v}」插在「${S.page ? "工具流程末尾" : curTool().name}」后面，输入图自动接好（原型不真插）`); return true; },
+  srcsrc: v => { srcState().source = v; },
+  trig: v => { srcState().trigger = v; },
+  gray: v => { srcState().toGray = v === "1"; },
+  imgset: () => { S.imgsetOpen = !S.imgsetOpen; },
+  calm: v => { S.cal.method = v; },
+  calmode: v => { S.cal.mode = v; },
+  tpladv: () => { S.tpl.adv = !S.tpl.adv; },
+  rtab: v => { S.rightTab = v; },
+  runtab: v => { S.runTab = v; },
+  drawer: () => { S.drawer = !S.drawer; },
+  newsol: () => { S.dialog = true; },
+  nsclose: () => { S.dialog = false; },
+  nsok: () => { S.dialog = false; toast("原型：不真建方案。真软件里新建方案进撤销栈，撤销 = 回到原方案"); return true; },
+  nsaddrow: () => { S.ns.cams.push(["空着（之后再接）"]); S.ns.kinds.push("检测"); },
+  nsrow: v => { S.ns.cams.splice(Number(v), 1); S.ns.kinds.splice(Number(v), 1); },
+  nsdel: v => { const [i, j] = v.split(":").map(Number); S.ns.cams[i].splice(j, 1); },
+  lreset: () => { S.limits = { score: [0.7, null], count: [1, null], edge: [null, null], width: [null, null] }; },
+  theme: () => { const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; r.dataset.theme = dark ? "light" : "dark"; },
+  toast: (v, el) => { toast(el.dataset.msg); return true; },
+};
+document.addEventListener("click", ev => {
+  const el = ev.target.closest("[data-act]");
+  if (!el) { if (S.menu && !ev.target.closest(".menu")) { S.menu = false; render(); } return; }
+  if (el.dataset.act === "nsclose" && ev.target.closest("[data-stop]") && el.classList.contains("scrim")) return;
+  const fn = ACT[el.dataset.act]; if (!fn) return;
+  if (el.dataset.act !== "menu") S.menu = false;
+  if (!fn(el.dataset.v, el)) render();
+});
+document.addEventListener("input", ev => {
+  const k = ev.target.dataset.in; if (!k) return;
+  const v = ev.target.type === "range" || ev.target.type === "number" ? Number(ev.target.value) : ev.target.value;
+  if (k === "exposure") { srcState().exposure = v; $("#v-exposure").textContent = v + " µs"; return; }
+  if (k === "gain") { srcState().gain = v; $("#v-gain").textContent = v.toFixed(1) + " dB"; return; }
+  if (k === "snr" || k === "sigma" || k === "thr") { if (!Number.isFinite(v)) return; S.cal[k] = v; drawAll(); const r = $("#calreads"); if (r) r.innerHTML = caliperReads(false); return; }
+  if (k === "extent" || k === "start") { if (!Number.isFinite(v)) return; S.tpl[k] = v; return; }
+});
+document.addEventListener("change", ev => {
+  const t = ev.target;
+  if (t.dataset.in === "transition") { S.cal.transition = t.value; render(); return; }
+  if (t.dataset.in === "edge") { S.cal.edge = t.value; if (t.value !== "position") S.cal.lock = null; render(); return; }
+  if (t.dataset.in === "extent" || t.dataset.in === "start") { render(); return; }
+  if (t.dataset.chk) { S.tpl[t.dataset.chk] = t.checked; render(); return; }
+  if (t.dataset.lim) { const [k, i] = t.dataset.lim.split(":"); S.limits[k][Number(i)] = t.value === "" ? null : Number(t.value); render(); return; }
+  if (t.dataset.nsadd) { if (t.value) S.ns.cams[Number(t.dataset.nsadd)].push(t.value); render(); return; }
+  if (t.dataset.nsk) { S.ns.kinds[Number(t.dataset.nsk)] = t.value; return; }
+});
+document.addEventListener("input", ev => { if (ev.target.id === "libq") $("#tree").innerHTML = treeHtml(ev.target.value.trim()); });
+document.addEventListener("click", ev => {
+  const cv = ev.target.closest('canvas[data-draw^="wave:1"]');
+  if (cv && cv._hit) {
+    const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, { L, pw, N, m } = cv._hit;
+    const t = ((x - L) / pw) * (N - 1);
+    const near = m.peaks.filter(p => m.edges.includes(p)).reduce((b, p) => (!b || Math.abs(p.t - t) < Math.abs(b.t - t) ? p : b), null);
+    if (near && Math.abs(near.t - t) < 8) { S.cal.lock = { t: near.t }; S.cal.edge = "position"; S.cal.mode = "pos"; toast(`锁定 t=${near.t} 这条边：取边改成「指定位置」，换图也量这条`); }
+    else toast("点在峰（实心三角）附近才锁边；没过门槛的峰先调低门槛");
+    return;
+  }
+  const fc = ev.target.closest('canvas[data-draw="flow"]');
+  if (fc && fc._flow) {
+    const r = fc.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, { pos, bw, bh } = fc._flow;
+    const hit = Object.entries(pos).find(([, p]) => x >= p.x && x <= p.x + bw && y >= p.y && y <= p.y + bh);
+    if (hit) { S.tool = hit[0]; S.page = null; render(); }
+  }
+});
+document.addEventListener("keydown", ev => { if (ev.key === "Escape") { S.dialog = false; S.drawer = false; S.menu = false; render(); } });
+let rz = 0; window.addEventListener("resize", () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(drawAll); });
+try { if (matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawAll); } catch (e) {}
+render();
+</script>

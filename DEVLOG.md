@@ -2,6 +2,12 @@
 
 ## [2026-11-03]
 
+### 21:55 - 调机界面重排开工（P0）
+- **修改文件**: `docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md`、`docs/prototypes/调机界面重排/quartz-field-layout.html`、`README.md`、`src/tests/TestBlob.cpp` 等 7 个测试文件、`HANDOFF.md`
+- **修改类型**: 新增
+- **修改内容**: 用户看过原型与真软件对照页、效果原型后拍「按方案开始做，对位另起一轮会话并行，全部做完合回 main 再测」。U5 本地提交 f8119485；并入 claude/determined-bhaskara-d9d370 @ 996c0fc7 对 7 个测试文件的 INFO 取下标修复（那条分支没合进任何地方）；开分支 `ui-field-layout`；写设计（P1 骨架：步骤条行 + 左栏列表 / 画布 + 整页右栏、去左栏页签；P2 参数卡；P3 图像源 / 模板 / 卡尺 / 判定四页；P4 生产缺省去左栏、新建方案相机小签；P5 对位另一会话）与效果原型存档
+- **关联功能**: 调机界面
+
 ### 19:40 - 图像源页能改工位触发
 - **修改文件**: `src/10应用/StationEdit.h/.cpp`、`main.cpp`、`src/09界面/编辑器/SourceCameraEdit.h`、`SourceCameraPanel.h/.cpp`、`FlowEditController.h/.cpp`、`src/tests/TestStationEdit.cpp`、`TestToolFlowUi.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 新增
