@@ -11,6 +11,7 @@
 #include "AsmTypes.h"        // assembly::AsmRole、AsmAction
 #include "AsmAutoTune.h"     // 20261012 ZJH Q5-T7：一键调优的汇总
 #include "AsmVars.h"         // 20261026 ZJH P2-g3 设基准：引擎变量快照（基准、最近一拍的对象）
+#include <QImage>            // 20261104 ZJH P5-2 Mark 卡的小图
 #include <QSize>             // 20261026 ZJH P2-g3「用图像中心」：图幅
 
 #include <QString>       // 工位名
@@ -89,6 +90,8 @@ struct AsmWizardHooks {
     std::function<bool(const QString& strStation, const QString& strOwner, const QString& strPosition, const align::Pose& pose, QString* pErr)> fnSetReference;
     // 20261026 ZJH P2-g3「用图像中心」：位置工位最近一帧的图幅（没有 = 无效尺寸）
     std::function<QSize(const QString& strPositionStation)> fnImageSize;
+    // 20261104 ZJH P5-2 Mark 卡的小图：位置工位最近一帧缩好的小图（没有帧 = 空图；本页每秒问一回，组合根按帧记着、同一帧不重缩）
+    std::function<QImage(const QString& strPositionStation)> fnThumbnail;
 };
 
 }  // namespace quartz::ui

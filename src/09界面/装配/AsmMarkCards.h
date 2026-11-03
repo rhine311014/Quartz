@@ -1,0 +1,79 @@
+#pragma once
+// ============================================================================
+// 20261104 ZJH P5-2（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §5；原型「从零调试主线」产品 Mark / 标定那两页）：
+// 一排 Mark 卡——每个拍照位置（③ 产品 Mark）或每个标定来源（② 标定）一张：位置名 + 相机、用途 / 看哪个 Mark、最近一帧的小图、
+// 定位方式（产品 Mark：Mark 模板 / 找顶点）、训没训。「训练」= 在中间就地做这一条的模板（宿主把模板页摆在卡片下面，参数在模板图右边）；
+// 开着的那张框出来、按钮换成「收起」（再点一下收起下面的模板页）。卡片多了横着滚，不撑宽窗口。
+// 本类不判断业务：卡片内容由页面按方案里那份定义算好递进来，这里只画与发点击
+// ============================================================================
+#include <QImage>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+#include <QWidget>
+#include <functional>
+
+class QHBoxLayout;   // 20261104 ZJH 卡片横排
+
+namespace quartz::ui {
+
+class AsmMarkCardFrame;   // 20261104 ZJH 一张卡（cpp 里定义）
+
+// 20261104 ZJH 一张 Mark 卡要显示的全部
+struct AsmMarkCardRow {
+    QString strPosition;            // 位置名（卡的身份）
+    QString strStation;             // 位置工位名（小图、模板页按它找）
+    QString strNode;                // Mark 节点名（模板页对准它）
+    QString strCamera;              // 相机
+    QString strSub;                 // 用途 · 看哪个 Mark（一行）
+    QString strLocator;             // 定位方式：空 = Mark 模板，corner = 找顶点
+    bool bLocatorEditable = false;  // 这张卡能不能换定位方式（产品 Mark 能；标定来源不能：标定只认 Mark）
+    int nTrained = -1;              // 1 训过 / 0 没训 / -1 看不到（钩子没接上）
+};
+
+// 20261104 ZJH 一排 Mark 卡
+class AsmMarkCards : public QWidget {
+    Q_OBJECT
+public:
+    explicit AsmMarkCards(QWidget* pParent = nullptr);   // 20261104 ZJH 建滚动区与横排
+    ~AsmMarkCards() override;                            // 20261104 ZJH 卡片挂在本部件下
+    // 20261104 ZJH 最近一帧小图的取法（宿主给：按位置工位名取，没有交回空图）；空 = 不画小图
+    void setThumbFn(std::function<QImage(const QString& strStation)> fn) { m_fnThumb = std::move(fn); }
+    // 20261104 ZJH 全量刷：卡片的位置与顺序没变就只改内容（不删不建：展开着的下拉、焦点不丢）
+    void setCards(const QVector<AsmMarkCardRow>& vecCards);
+    void refreshThumbs();                                // 20261104 ZJH 只重取小图（拍了新的一帧）
+    void setOpen(const QString& strPosition);            // 20261104 ZJH 程序化标出模板开着的那张（不回发；空 = 谁都没开）
+    QString openPosition() const { return m_strOpen; }   // 20261104 ZJH 模板开着的那张的位置名（空 = 没有）
+    void setBusy(bool bBusy, const QString& strWhy);     // 20261104 ZJH 忙（标定 / 试跑在跑）：「训练」灰、悬停说原因
+
+    // ---- 20261104 ZJH 用例口子（与用户点同一条路）----
+    QStringList positions() const;                       // 各卡的位置名（按显示顺序）
+    QString cardStatus(const QString& strPosition) const;   // 那张卡的训练状态那一行
+    QString trainText(const QString& strPosition) const;    // 那张卡按钮上的字（训练 / 收起）
+    bool trainEnabled(const QString& strPosition) const;    // 那张卡的按钮能不能点（没有这张 = 假）
+    bool pressTrain(const QString& strPosition);          // 点那张卡的「训练」/「收起」（没有 / 灰着 = 假）
+    bool pickLocator(const QString& strPosition, const QString& strLocator);   // 那张卡的定位方式下拉选一项（没有 / 不能换 = 假）
+    bool hasThumb(const QString& strPosition) const;      // 那张卡画上小图没有
+
+signals:
+    // 20261104 ZJH 开没开只由宿主 setOpen 说了算（它可能拒：正在画掩模；或者走整页兜底）——这两个只是请求
+    void trainRequested(const QString& strPosition);                               // 20261104 ZJH 点了「训练」：请在下面开它
+    void closeRequested();                                                         // 20261104 ZJH 开着的那张点了「收起」：请收起
+    void locatorPicked(const QString& strPosition, const QString& strLocator);     // 20261104 ZJH 换了定位方式
+
+private:
+    void onTrain(int nIndex);       // 20261104 ZJH 第 nIndex 张卡点了按钮
+    void syncOpen();                // 20261104 ZJH 框与按钮字跟 m_strOpen
+    void syncMinHeight();           // 20261104 ZJH 评审 6：最小高 = 一张卡 + 横向滚动条（三行高的格子里不被压扁、按钮不被滚动条盖住）
+    int indexOf(const QString& strPosition) const;   // 20261104 ZJH 这张卡在第几（没有 = -1）
+
+    std::function<QImage(const QString&)> m_fnThumb;   // 20261104 ZJH 小图取法
+    QHBoxLayout* m_pLay = nullptr;                      // 20261104 ZJH 卡片横排
+    QVector<AsmMarkCardFrame*> m_vecFrames;             // 20261104 ZJH 卡片，顺序同 m_vecRows
+    QVector<AsmMarkCardRow> m_vecRows;                  // 20261104 ZJH 此刻的内容
+    QString m_strOpen;                                  // 20261104 ZJH 模板开着的那张的位置名
+    bool m_bBusy = false;                               // 20261104 ZJH 忙
+    QString m_strBusyWhy;                               // 20261104 ZJH 忙的原因
+};
+
+}  // namespace quartz::ui

@@ -6,6 +6,7 @@
 #include "AlarmJournal.h"  // 20261021 ZJH HC13-P5：报警台账落盘
 #include "Logger.h"        // 20260915 ZJH M3-T5：日志面板拿 RingSink 快照
 #include "HistoryStore.h"  // 20260915 ZJH M3-T4：历史台账（内存版）
+#include "Thumbnail.h"     // 20261104 ZJH P5-2 Mark 卡的小图（HImage → 小 QImage 的唯一换算口子）
 #include "BatchRunner.h"   // 20260915 ZJH M3-T3：图集批跑（持一个 LocalFlowRunner）
 #include "TrainRunner.h"   // 20261027 ZJH A4：送去训练（姊妹项目命令行 + 作业记录）
 #include "ImageSetStats.h"  // 20260915 ZJH M3-T3：批跑结果 → 判定页「按图集」的统计
@@ -2510,6 +2511,18 @@ int main(int argc, char* argv[]) {
         // 20261031 ZJH 位置工位最近一帧的图幅，没有帧时为空尺寸
         // 20261102 ZJH 第 2 刀 P1：与检查器基准段同一份（挪到装配钩子上了）
         wizHooks.fnImageSize = asmHooks.fnImageSize;
+        // 20261104 ZJH P5-2 Mark 卡的小图：位置工位最近一帧缩到长边 216。同一帧只缩一次——按帧记着（弱指针：帧释放了就重缩，
+        // 不按地址认——新帧可能落在旧帧的地址上），六步页每秒问一回不重复缩大图
+        auto pThumbCache = std::make_shared<QHash<QString, QPair<std::weak_ptr<const quartz::abi::Frame>, QImage>>>();
+        wizHooks.fnThumbnail = [&window, pThumbCache](const QString& strPosSt) {
+            const quartz::abi::FramePtr pFrame = window.latestFrame(strPosSt);                 // 20261104 ZJH 最近一帧
+            if (!pFrame || !pFrame->hoImage.IsInitialized()) return QImage();                  // 20261104 ZJH 没有帧 / 帧里没图
+            const auto it = pThumbCache->constFind(strPosSt);                                  // 20261104 ZJH 上回缩过的
+            if (it != pThumbCache->constEnd() && it->first.lock() == pFrame) return it->second;   // 20261104 ZJH 还是那一帧：直接给
+            const QImage img = quartz::ui::thumbnailOf(pFrame->hoImage, 216);                  // 20261104 ZJH 缩一次（拷一次像素）
+            pThumbCache->insert(strPosSt, qMakePair(std::weak_ptr<const quartz::abi::Frame>(pFrame), img));   // 20261104 ZJH 记下
+            return img;                                                                         // 20261104 ZJH 交回
+        };
         // 20261023 ZJH P2-f1 第 3 步标定开始门：位置工位上的 Mark 训没训——与模板制作页、A 面模板状态同一个判法（isNodeTrained）
         wizHooks.fnMarkTrained = [&solution, &registry](const QString& strSt, const QString& strNode) {   // 20261102 ZJH 删 BV：不再带品种
             return quartz::ui::isNodeTrained(solution, registry, strSt, strNode, quartz::foundation::Paths::recipes());   // 20261023 ZJH 训过 / 不是模板节点 = 真

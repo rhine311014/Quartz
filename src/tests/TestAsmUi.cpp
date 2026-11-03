@@ -59,6 +59,7 @@
 #include "AsmCreate.h"           // 20261011 ZJH Q2e-T6 台架的向导钩子（新建 / 删除 / 改设置，与组合根同一套方案层函数）
 #include "AsmWizardPage.h"       // 20261011 ZJH Q2e-T6 被测：调机态第三页「新建装配工位」（20261103 ZJH P5 对位工位六步页）
 #include "AsmStepStrip.h"        // 20261103 ZJH P5 被测：六步步骤条
+#include "AsmMarkCards.h"   // 20261104 ZJH P5-2 被测：一排 Mark 卡
 #include "AsmTrunkRail.h"        // 20261103 ZJH P5 被测：左栏对位主干
 #include "NewSolution.h"         // 20261103 ZJH P5 newAlignDef：建对位工位同「加工位」框的口径
 #include "AddStationDialog.h"    // 20261103 ZJH P5 被测：「加工位」框的工艺模板 / 平台两格
@@ -565,6 +566,15 @@ QString applyNowUi(AsmWizardPage* pWiz) {
     pWiz->flushPendingForUndo();
     pump(400);
     return pWiz->problemText();
+}
+
+// 20261104 ZJH P5-2：某部件在它父部件那张网格里的「行,列,跨行,跨列」；不在 = 全 -1（同 aligngrid 的 fnPos）
+QString gridCell(QWidget* w) {
+    auto* pGrid = (w && w->parentWidget()) ? qobject_cast<QGridLayout*>(w->parentWidget()->layout()) : nullptr;
+    const int nIdx = pGrid ? pGrid->indexOf(w) : -1;
+    int nR = -1, nC = -1, nRs = -1, nCs = -1;
+    if (nIdx >= 0) pGrid->getItemPosition(nIdx, &nR, &nC, &nRs, &nCs);
+    return QStringLiteral("%1,%2,%3,%4").arg(nR).arg(nC).arg(nRs).arg(nCs);
 }
 
 // 20261103 ZJH P5：方案里这个工位现行那份定义（读不到 = 假）
@@ -3409,27 +3419,43 @@ int scenarioWizard() {
     expect(lstCal.join(QLatin1Char('\n')).contains(QStringLiteral("相机3 · 对象")), "calibration rows follow the solution", lstCal.join(QLatin1Char('\n')));
     pLine->bRunning = true;
     pump(500);
-    // 20261023 ZJH P2-f1 标定来源的 Mark 没训：「全部开始」灰并点名、② 就地列「训练」按钮，点了跳模板制作页选中那一条；训好回来门放开
+    // 20261023 ZJH P2-f1 标定来源的 Mark 没训：「全部开始」灰并点名。20261104 ZJH P5-2：② 每个标定来源一张卡，点「训练」在六步页下面
+    // 就地做（不跳页：六步页上三行、模板页下四行），开着的卡写「收起」；训好、收起回来门放开
     expect(!pWiz->calibStartEnabled() && pWiz->calibStartTip().contains(QStringLiteral("还没训练")) && pWiz->calibStartTip().contains(QStringLiteral("对象1")),
            "P2-f1: untrained source Mark keeps calibrate greyed and names the position", pWiz->calibStartTip());
     expect(pWiz->calibMarkPositions().contains(QStringLiteral("对象1")) && !pWiz->calibMarkPositions().contains(QStringLiteral("目标1")),
-           "P2-f1: step 2 lists only the calibration sources (objects), not the targets", pWiz->calibMarkPositions().join(QLatin1Char(',')));
+           "P5-2: step 2 has a template card per calibration source (objects), not the targets", pWiz->calibMarkPositions().join(QLatin1Char(',')));
+    expect(pWiz->calibCards()->cardStatus(QStringLiteral("对象1")) == QStringLiteral("没训练"), "P5-2: the source card says untrained",
+           pWiz->calibCards()->cardStatus(QStringLiteral("对象1")));
     const QString strAsked = QStringLiteral("%1/Mark").arg(qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("对象1")));   // 20261023 ZJH 该问的那一条（20261102 ZJH 删 BV：不带品种）
     expect(pMarkAsked->contains(strAsked), "P2-f1: the hook is asked for the position station's Mark", pMarkAsked->join(QLatin1Char(',')));
-    expect(pWiz->pressCalibMark(QStringLiteral("对象1")), "P2-f1: press train on step 2");
-    pump(500);                                   // 20261023 ZJH 等跳页、模板页选中条目
+    expect(pWiz->pressCalibMark(QStringLiteral("对象1")), "P5-2: press train on the source card");
+    pump(500);                                   // 20261023 ZJH 等摆好、模板页选中条目
     const TemplateEntry* pE3 = pCtl->current();  // 20261023 ZJH 模板页此刻选中的那一条
-    expect(pRig->pWin->setupPage() == 1 && pE3 && pE3->strStation == qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("对象1")) && pE3->strNode == QStringLiteral("Mark"),
-           "P2-f1: template page focuses the calibration source's Mark",
+    expect(pRig->pWin->setupPage() == 0 && pTpl->isVisible() && pTpl->embedded() && pWiz->isVisible() && pE3
+               && pE3->strStation == qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("对象1")) && pE3->strNode == QStringLiteral("Mark"),
+           "P5-2: the template opens in place under the cards, on the calibration source's Mark",
            QStringLiteral("page=%1 station=%2 node=%3").arg(pRig->pWin->setupPage()).arg(pE3 ? pE3->strStation : QString(), pE3 ? pE3->strNode : QString()));
+    expect(gridCell(pWiz) == QStringLiteral("1,3,3,9") && gridCell(pTpl) == QStringLiteral("4,3,4,9"), "P5-2: six steps on the top three rows, the template below",
+           gridCell(pWiz) + QStringLiteral(" / ") + gridCell(pTpl));
+    expect(pTpl->backButton() && !pTpl->backButton()->isVisible() && pTpl->workspaceButton() && !pTpl->workspaceButton()->isVisible(),
+           "P5-2: in place there is no back button and no tool-panel button");
+    expect(pWiz->calibCards()->height() >= 180, "P5-2: in the three-row page the cards keep their height (the page scrolls instead)",
+           QString::number(pWiz->calibCards()->height()));   // 20261104 ZJH 评审 6：小图 140 + 按钮一行，压扁了按钮就看不见
+    expect(pWiz->calibCards()->trainText(QStringLiteral("对象1")) == QStringLiteral("收起"), "P5-2: the open card offers to close it",
+           pWiz->calibCards()->trainText(QStringLiteral("对象1")));
     *pMarksTrained = true;   // 20261023 ZJH 当它在模板页训好了
-    // 20261103 ZJH P5：位置工位的 Mark 在模板页整页做（P5-2 改就地），页顶「返回对位」；点它回到 ② 标定
-    expect(pTpl->backButton() && pTpl->backButton()->isVisible() && pTpl->backButton()->text() == QStringLiteral("返回对位") && !pTpl->embedded(),
-           "the full template page from the six steps offers back to them", pTpl->backButton() ? pTpl->backButton()->text() : QString());
-    if (pTpl->backButton()) pTpl->backButton()->click();
-    pump(500);               // 20261023 ZJH 轮询刷一次门
-    expect(pRig->pWin->setupPage() == 0 && pWiz->isVisible() && !pTpl->backButton()->isVisible(), "back on the six-step page, the back button gone", QString::number(pRig->pWin->setupPage()));
-    expect(pWiz->step() == 2 && pWiz->calibMarkPositions().isEmpty(), "P2-f1: back on step 2 the train row is gone once trained", QString::number(pWiz->step()));
+    emit pCtl->trainFinished(true);   // 20261104 ZJH P5-2 训练结束（同模板页训完发的那一声）：开着的卡当场改「已训练」，不用先收起
+    pump(300);
+    expect(pWiz->calibCards()->cardStatus(QStringLiteral("对象1")) == QStringLiteral("已训练") && pWiz->calibCards()->trainText(QStringLiteral("对象1")) == QStringLiteral("收起"),
+           "P5-2: training finished, the open card says trained right away", pWiz->calibCards()->cardStatus(QStringLiteral("对象1")));
+    expect(pWiz->pressCalibMark(QStringLiteral("对象1")), "P5-2: press close on the open card");
+    pump(500);               // 20261023 ZJH 重摆、露面重问训没训、轮询刷一次门
+    expect(!pTpl->isVisible() && pWiz->isVisible() && gridCell(pWiz) == QStringLiteral("1,3,7,9"), "P5-2: closed, the six steps take the middle again", gridCell(pWiz));
+    expect(!pTpl->embedded(), "P5-2: closed, the template page is back to its full-page look");
+    expect(pWiz->step() == 2 && pWiz->calibCards()->cardStatus(QStringLiteral("对象1")) == QStringLiteral("已训练")
+               && pWiz->calibCards()->trainText(QStringLiteral("对象1")) == QStringLiteral("训练"),
+           "P5-2: back on step 2 the card says trained", pWiz->calibCards()->cardStatus(QStringLiteral("对象1")));
     expect(pWiz->calibStartEnabled(), "calibrate enabled once the line runs", pWiz->calibStartTip());
     expect(pWiz->pressCalibStart(), "press calibrate");
     expect(pumpUntil([&] { return pWiz->messageText().contains(QStringLiteral("标定完成")); }, 3000), "calibration completion seen", pWiz->messageText());
@@ -3444,24 +3470,83 @@ int scenarioWizard() {
     expect(!pWiz->autoTuneEnabled() && pWiz->autoTuneTip().contains(QStringLiteral("一键调优在跑")) && !pWiz->trialEnabled(),
            "auto tune and trial greyed while tuning", pWiz->autoTuneTip() + QStringLiteral(" / ") + pWiz->trialTip());
     expect(pWiz->autoTuneResultText().isEmpty(), "no summary before the job comes back", pWiz->autoTuneResultText());
+    expect(!pWiz->markCards()->trainEnabled(QStringLiteral("目标1")), "P5-2: the Mark cards cannot train while tuning");
     pump(600);
     expect(pWiz->autoTuneEnabled(), "auto tune available again once it comes back", pWiz->autoTuneTip());
+    expect(pWiz->markCards()->trainEnabled(QStringLiteral("目标1")), "P5-2: the Mark cards can train again");
     expect(*pTuneCalls == 1 && pWiz->autoTuneResultText().contains(QStringLiteral("调了 1 个"))
                && pWiz->autoTuneResultText().contains(QStringLiteral("阈值 250 → 40")),
            "auto tune hook called once and the summary shown", pWiz->autoTuneResultText());
     expect(!pWiz->pressTrainMark(dNew.vecPositions.value(4).strName), "P2-f2c: step 3 lists only product Marks (calib points train on step 2)");
+    expect(pWiz->markCards()->positions().size() == 4 && pWiz->markCards()->cardStatus(QStringLiteral("目标1")) == QStringLiteral("已训练"),
+           "P5-2: one card per shot position with its trained state", pWiz->markCards()->positions().join(QLatin1Char(',')));
     expect(pWiz->pressTrainMark(QStringLiteral("目标1")), "press train mark");
     pump(500);
     const TemplateEntry* pE = pCtl->current();
-    expect(pRig->pWin->setupPage() == 1 && pTpl->isVisible() && pE && pE->strStation == qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("目标1"))
+    expect(pRig->pWin->setupPage() == 0 && pTpl->isVisible() && pTpl->embedded() && pE && pE->strStation == qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("目标1"))
                && pE->strNode == QStringLiteral("Mark"),
-           "template page focuses the position's Mark",
+           "P5-2: the product Mark's template opens in place",
            QStringLiteral("page=%1 station=%2 node=%3").arg(pRig->pWin->setupPage()).arg(pE ? pE->strStation : QString(), pE ? pE->strNode : QString()));
-    // 20261103 ZJH 顶栏点「工作台」也回到六步页的同一步（不用再点入口）
-    pBtnWork->click();
+    // 20261104 ZJH P5-2 开着一张再点另一张：换成那一条，框跟过去；点开着的那张「收起」
+    expect(pWiz->pressTrainMark(QStringLiteral("目标2")), "P5-2: press train on another card while one is open");
+    pump(500);
+    pE = pCtl->current();
+    expect(pTpl->isVisible() && pE && pE->strStation == qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("目标2"))
+               && pWiz->markCards()->trainText(QStringLiteral("目标2")) == QStringLiteral("收起") && pWiz->markCards()->trainText(QStringLiteral("目标1")) == QStringLiteral("训练"),
+           "P5-2: the template switches to the other card, the frame follows", pE ? pE->strStation : QString());
+    // 20261104 ZJH P5-2 评审 5：模板上画着掩模（画过一笔）——换卡、收起、换一步都不动（笔画不丢），底栏说为什么
+    {
+        const QString strSt2 = qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("目标2"));   // 20261104 ZJH 开着的那一条
+        expect(pTpl->focusEntry(strSt2, QStringLiteral("Mark"), TplTool::Mask), "P5-2: start a mask on the open template");
+        pump(100);
+        emit pTpl->strip()->regionNewShape();
+        pump(100);
+        emit pTpl->strip()->view()->roiEdited(QVariantMap{{QStringLiteral("r1"), 150.0}, {QStringLiteral("c1"), 150.0}, {QStringLiteral("r2"), 200.0}, {QStringLiteral("c2"), 220.0}});   // 20261104 ZJH 一笔（同 tplundo）
+        pump(150);
+        expect(pTpl->regionSessionActive() && !pTpl->regionSessionEmpty(), "P5-2: a mask stroke is drawn");
+        auto* pFooterP52 = pRig->pWin->findChild<StatusFooter*>();
+        expect(pWiz->pressTrainMark(QStringLiteral("目标1")), "P5-2: press another card mid-stroke");
+        pump(300);
+        expect(pCtl->current() && pCtl->current()->strStation == strSt2 && !pTpl->regionSessionEmpty()
+                   && pWiz->markCards()->trainText(QStringLiteral("目标2")) == QStringLiteral("收起") && pWiz->markCards()->trainText(QStringLiteral("目标1")) == QStringLiteral("训练"),
+               "P5-2: another card mid-stroke keeps the stroke and the frame", pCtl->current() ? pCtl->current()->strStation : QString());
+        expect(pFooterP52 && pFooterP52->hintText().contains(QStringLiteral("掩模")), "P5-2: the footer says why", pFooterP52 ? pFooterP52->hintText() : QString());
+        expect(pWiz->pressTrainMark(QStringLiteral("目标2")), "P5-2: press close mid-stroke");
+        pump(300);
+        expect(pTpl->isVisible() && !pTpl->regionSessionEmpty() && pWiz->markCards()->trainText(QStringLiteral("目标2")) == QStringLiteral("收起"),
+               "P5-2: closing mid-stroke is refused");
+        expect(pWiz->pressStep(4), "P5-2: another step mid-stroke");
+        pump(400);
+        expect(pWiz->step() == 3 && pTpl->isVisible() && !pTpl->regionSessionEmpty(), "P5-2: another step mid-stroke goes back to step 3", QString::number(pWiz->step()));
+        pTpl->undoStroke();   // 20261104 ZJH 收掉那一笔（后面照旧）
+        pump(100);
+    }
+    expect(pWiz->pressTrainMark(QStringLiteral("目标2")), "P5-2: press close on step 3");
     pump(400);
-    expect(pRig->pWin->setupPage() == 0 && pWiz->isVisible() && pWiz->step() == 3, "the workbench button returns to step 3",
-           QStringLiteral("page=%1 step=%2").arg(pRig->pWin->setupPage()).arg(pWiz->step()));
+    expect(!pTpl->isVisible() && gridCell(pWiz) == QStringLiteral("1,3,7,9") && pWiz->markCards()->openPosition().isEmpty(), "P5-2: closed on step 3", gridCell(pWiz));
+    // 20261104 ZJH P5-2 评审 2：开着模板切到检测工位再回来——模板收了，回来还在 ③、没有开着的卡、模板页不在格子里
+    expect(pWiz->pressTrainMark(QStringLiteral("目标1")), "P5-2: open again before switching stations");
+    pump(400);
+    pRig->selectStation(kPlain);
+    pump(400);
+    pRig->selectStation(QStringLiteral("装配2"));
+    pump(500);
+    expect(pWiz->isVisible() && pWiz->step() == 3 && !pTpl->isVisible() && gridCell(pTpl) == QStringLiteral("-1,-1,-1,-1") && pWiz->markCards()->openPosition().isEmpty(),
+           "P5-2: an inspection station in between closes the template", QStringLiteral("step=%1 tpl=%2").arg(pWiz->step()).arg(gridCell(pTpl)));
+    // 20261104 ZJH P5-2 评审 1：模板页接不住的条目——不开、六步页照旧占满（走一遍那条失败分支）
+    emit pWiz->templateRequested(qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("目标1")), QStringLiteral("没有这个节点"));
+    pump(400);
+    expect(!pTpl->isVisible() && gridCell(pWiz) == QStringLiteral("1,3,7,9") && pWiz->markCards()->openPosition().isEmpty(), "P5-2: an entry the template page cannot take is not opened",
+           gridCell(pWiz));
+    // 20261104 ZJH P5-2 换一步就收起（就地的模板属于那一页的卡）；回来时没有开着的卡
+    expect(pWiz->pressTrainMark(QStringLiteral("目标1")), "P5-2: open once more before changing step");
+    pump(400);
+    expect(pWiz->pressStep(4), "P5-2: to another step");
+    pump(400);
+    expect(!pTpl->isVisible() && pWiz->isVisible() && gridCell(pWiz) == QStringLiteral("1,3,7,9"), "P5-2: another step closes the template", gridCell(pWiz));
+    expect(pWiz->pressStep(3), "P5-2: back to step 3");
+    pump(400);
+    expect(pWiz->markCards()->openPosition().isEmpty() && pWiz->markCards()->trainText(QStringLiteral("目标1")) == QStringLiteral("训练"), "P5-2: no card open after coming back");
     expect(pStrip->chipState(AsmStep::Mark) == AsmStepState::Done, "step 3 ticked once the Marks are trained", QString::number(static_cast<int>(pStrip->chipState(AsmStep::Mark))));
     // 20261011 ZJH ⑨ ④ 闭环试对：没有拾取段时示教一行藏着；试跑 3 次——每次依次发「拍目标」「拍对象」「计算」并等各自完成；汇总 3 次通过
     expect(pWiz->pressStep(4), "to step 4");
@@ -6435,6 +6520,11 @@ int scenarioWizardRef() {
         return true;
     };
     wh.fnImageSize = [](const QString&) { return QSize(640, 480); };
+    wh.fnThumbnail = [](const QString&) {   // 20261104 ZJH P5-2 每个位置工位都有一帧小图
+        QImage img(64, 48, QImage::Format_Grayscale8);
+        img.fill(128);
+        return img;
+    };
     wh.fnFire = [pLine](const QString&, qa::AsmAction eA, quint64* pReq, QString*) {   // 20261026 ZJH 发动作：记下就算发了（不回完成：场景只看门）
         pLine->vecFired << eA;
         if (pReq) *pReq = ++pLine->nNextReq;
@@ -6536,20 +6626,18 @@ int scenarioWizardRef() {
         expect(pStrip && pStrip->chipState(AsmStep::Mark) == AsmStepState::Done, "assembled again: step 3 ticked again");
     }
     // 20261027 ZJH A2-a2b 第 1 步把这一行改成找顶点：草稿记下、位置工位的定位节点换成 FindCorner、产品 Mark 那一步（20261103 ZJH P5 ③）不列它的「去训练 Mark」；改回来按钮回来
-    auto fnTrainButtons = [pWiz](const QString& strPos) {
-        int n = 0;   // 20261027 ZJH 第 4 步这个位置露着的「去训练」按钮数
-        for (QPushButton* b : pWiz->findChildren<QPushButton*>()) {
-            if (!b->isHidden() && b->property("position").toString() == strPos && b->text().startsWith(QStringLiteral("去训练「"))) ++n;
-        }
-        return n;
+    // 20261104 ZJH P5-2 ③ 这个位置的 Mark 卡能不能点「训练」（1 能 / 0 不能或没有这张卡；找顶点的卡还在、按钮灰）
+    auto fnTrainable = [pWiz](const QString& strPos) {
+        AsmMarkCards* pCards = pWiz->markCards();
+        return (pCards && pCards->trainEnabled(strPos)) ? 1 : 0;
     };
     auto fnNodeType = [pRig] {
         const qv::StationDef* pSt = pRig->sol.station(QStringLiteral("装配2·上料1"));
         const qv::FlowNode* pNode = pSt ? pSt->flow.node(QStringLiteral("Mark")) : nullptr;
         return pNode ? pNode->strType : QString();
     };
-    expect(fnTrainButtons(QStringLiteral("上料1")) == 1 && fnNodeType() == QStringLiteral("ShapeMatch"), "A2: a Mark position lists its train button",
-           fnNodeType() + QStringLiteral(" / ") + QString::number(fnTrainButtons(QStringLiteral("上料1"))));
+    expect(fnTrainable(QStringLiteral("上料1")) == 1 && fnNodeType() == QStringLiteral("ShapeMatch"), "A2: a Mark position lists its train button",
+           fnNodeType() + QStringLiteral(" / ") + QString::number(fnTrainable(QStringLiteral("上料1"))));
     expect(pWiz->pressStep(1), "A2: back to step 1");
     pump(200);
     expect(pWiz->setLocatorUi(nRefRow, QLatin1String(qa::kAsmLocatorCorner)), "A2: pick find corner");
@@ -6558,7 +6646,9 @@ int scenarioWizardRef() {
     expect(fnNodeType() == QStringLiteral("FindCorner"), "A2: the position station's locating node is FindCorner", fnNodeType());
     expect(pWiz->pressStep(3), "A2: to step 3");
     pump(400);
-    expect(fnTrainButtons(QStringLiteral("上料1")) == 0, "A2: no train button for a find-corner position", QString::number(fnTrainButtons(QStringLiteral("上料1"))));
+    expect(fnTrainable(QStringLiteral("上料1")) == 0, "A2: no train button for a find-corner position", QString::number(fnTrainable(QStringLiteral("上料1"))));
+    expect(pWiz->markCards()->positions().contains(QStringLiteral("上料1")) && pWiz->markCards()->cardStatus(QStringLiteral("上料1")) == QStringLiteral("找顶点"),
+           "P5-2: the find-corner position keeps its card, marked find corner", pWiz->markCards()->cardStatus(QStringLiteral("上料1")));
     expect(pWiz->pressStep(1), "A2: back to step 1 again");
     pump(200);
     expect(pWiz->setLocatorUi(nRefRow, QString()), "A2: back to the Mark template");
@@ -6566,7 +6656,28 @@ int scenarioWizardRef() {
     expect(fnNodeType() == QStringLiteral("ShapeMatch"), "A2: the locating node is back to ShapeMatch", fnNodeType());   // 20261102 ZJH 第 3 刀：Mark 模板是形状匹配
     expect(pWiz->pressStep(3), "A2: to step 3 again");
     pump(400);
-    expect(fnTrainButtons(QStringLiteral("上料1")) == 1, "A2: the train button is back", QString::number(fnTrainButtons(QStringLiteral("上料1"))));
+    expect(fnTrainable(QStringLiteral("上料1")) == 1, "A2: the train button is back", QString::number(fnTrainable(QStringLiteral("上料1"))));
+    // 20261104 ZJH P5-2 卡上也能换定位方式（与 ① 那一列同一处：草稿记下、停手生效、位置工位的定位节点跟着换）；卡上带最近一帧的小图
+    {
+        AsmMarkCards* pCards = pWiz->markCards();
+        expect(pCards->hasThumb(QStringLiteral("上料1")), "P5-2: the card shows the latest frame");
+        expect(pCards->pickLocator(QStringLiteral("上料1"), QLatin1String(qa::kAsmLocatorCorner)), "P5-2: pick find corner on the card");
+        pump(50);
+        expect(pCards->cardStatus(QStringLiteral("上料1")) == QStringLiteral("找顶点") && fnTrainable(QStringLiteral("上料1")) == 0,
+               "P5-2: before it takes effect the card already shows the picked locator", pCards->cardStatus(QStringLiteral("上料1")));
+        pWiz->refreshFacts();   // 20261104 ZJH 停手期里整页刷一次（模板训完那一路）：卡上还是草稿的，不跳回方案里的
+        expect(pCards->cardStatus(QStringLiteral("上料1")) == QStringLiteral("找顶点"), "P5-2: a refresh while waiting keeps the draft's locator on the card",
+               pCards->cardStatus(QStringLiteral("上料1")));
+        pump(1500);
+        expect(fnNodeType() == QStringLiteral("FindCorner") && pCards->cardStatus(QStringLiteral("上料1")) == QStringLiteral("找顶点") && fnTrainable(QStringLiteral("上料1")) == 0,
+               "P5-2: the card switched the locator", fnNodeType());
+        auto* pLocCell = qobject_cast<QComboBox*>(pWiz->positionCellWidget(nRefRow, 7));   // 20261104 ZJH 评审 3：① 表那一行的定位方式下拉
+        expect(pLocCell && pLocCell->currentData().toString() == QLatin1String(qa::kAsmLocatorCorner), "P5-2: step 1's table row follows the card",
+               pLocCell ? pLocCell->currentText() : QString());
+        expect(pCards->pickLocator(QStringLiteral("上料1"), QString()), "P5-2: back to the Mark template on the card");
+        pump(1500);
+        expect(fnNodeType() == QStringLiteral("ShapeMatch") && fnTrainable(QStringLiteral("上料1")) == 1, "P5-2: the card switched back", fnNodeType());
+    }
     // 20261027 ZJH A2：别处（阶段板位置表）把定位方式改成找顶点——向导读回方案后第 1 步表整张重摆、下拉显示找顶点
     expect(pWiz->pressStep(1), "A2: back to step 1 for an outside change");
     pump(200);

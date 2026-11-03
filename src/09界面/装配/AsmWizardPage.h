@@ -46,6 +46,8 @@ namespace quartz::ui {
 class AsmRefPanel;    // 20261102 ZJH 第 2 刀 P1：第 4 步的基准面板（与检查器共用），只用指针故前置声明
 class AsmStepStrip;   // 20261103 ZJH P5 六步步骤条
 class AsmTrunkRail;   // 20261103 ZJH P5 左栏对位主干（宿主建、交给本页驱动）
+class AsmMarkCards;   // 20261104 ZJH P5-2 一排 Mark 卡（② 标定模板、③ 产品 Mark）
+struct AsmMarkCardRow;   // 20261104 ZJH P5-2 一张卡的内容
 class ElidedChip;     // 20261031 ZJH 会让路的提示行，只用指针故前置声明
 class InfoTip;   // 20261028 ZJH P3-h：口径说明收进 ⓘ
 
@@ -79,6 +81,8 @@ public:
     void goToStep(AsmStep eStep);                     // 20261103 ZJH 去某一步（步骤条 / 主干卡 / 宿主都走这里；停手里的改动先生效）
     AsmStepFacts stepFacts() const { return m_facts; }   // 20261103 ZJH 此刻六步的事实（步骤条与主干卡同一份）
     void refreshFacts();                              // 20261103 ZJH 重算事实（训没训、标没标也重问）并刷步骤条与主干卡；宿主在模板训完回来时调
+    // 20261104 ZJH P5-2：宿主说下面就地开着哪一条模板（位置工位 + Mark 节点；空 = 收了）——两排 Mark 卡里对得上的那张框出来、按钮写「收起」
+    void setTemplateOpen(const QString& strStation, const QString& strNode);
     const assembly::AssemblyDef& appliedDef() const { return m_defApplied; }   // 20261103 ZJH 方案里现行那份定义（运行画面摆第 ⑥ 步的阶段板用）
 
     // ---- 20261011 ZJH 用例与截图夹具（与用户点控件同一条路）----
@@ -109,7 +113,7 @@ public:
     QString autoTuneResultText() const;                    // 20261012 ZJH Q5-T7：按完之后的汇总（按钮下面那段）
     bool trialEnabled() const;                             // 第 ④ 步「试跑」
     QString trialTip() const;  // 20261031 ZJH 「试跑」不能按的原因或进度
-    bool pressTrainMark(const QString& strPosition);       // 按某个位置的「去训练 Mark」
+    bool pressTrainMark(const QString& strPosition);       // 20261104 ZJH P5-2 按 ③ 某个位置 Mark 卡的按钮（训练 / 开着时收起；没有 / 灰着 = 假）
     // 20261026 ZJH P2-g3 第 ③ 步基准行的用例口子（与点按钮同一条路）
     // 20261102 ZJH 第 2 刀 P1（A8）：基准行挪进共用面板 AsmRefPanel（检查器也用它），去掉「填入」——数框改完离开就生效
     QString refRowText(const QString& strPosition) const;  // 那一行的说法（没有这一行 = 空）
@@ -118,8 +122,10 @@ public:
     bool setLookAtUi(int nRow, const QString& strLookAt);  // 20261026 ZJH P2-g3 第 ① 步某一行「看哪个 Mark」格里打字
     bool setTargetEveryUi(int nRow, bool bEvery);          // 20261026 ZJH P2-g3 第 ① 步某一行「目标从哪来」（只目标行能选）
     bool setLocatorUi(int nRow, const QString& strLocator);  // 20261027 ZJH A2-a2b 第 ① 步某一行「定位方式」（空 = Mark 模板，corner = 找顶点）
-    QStringList calibMarkPositions() const;                // 20261023 ZJH P2-f1 第 ② 步「训练标定要拍的 Mark」按钮对应的位置名（行露着时）
-    bool pressCalibMark(const QString& strPosition);       // 20261023 ZJH P2-f1 按第 ② 步某个位置的「训练」
+    QStringList calibMarkPositions() const;                // 20261104 ZJH P5-2 ② 标定模板卡的位置名（每个标定来源一张）
+    bool pressCalibMark(const QString& strPosition);       // 20261104 ZJH P5-2 按 ② 某张标定模板卡的按钮（训练 / 收起）
+    AsmMarkCards* markCards() const { return m_pMarkCards; }     // 20261104 ZJH P5-2 ③ 那排产品 Mark 卡（用例读状态、小图、换定位方式）
+    AsmMarkCards* calibCards() const { return m_pCalibCards; }   // 20261104 ZJH P5-2 ② 那排标定模板卡
     QWidget* positionCellWidget(int nRow, int nCol) const;  // 拍照位置表某一格的部件（相机 / 用途 / 点号；用例核「没整张重摆」）
     bool setTrialCountUi(int n);                           // 改试跑次数
     bool pressTrial();                                     // 按「试跑」
@@ -183,6 +189,7 @@ protected:
 
 signals:
     void templateRequested(const QString& strStation, const QString& strNode);    // 去训练 Mark：宿主让模板页对准这一条（位置工位 + Mark 节点）
+    void templateClosed();                                                        // 20261104 ZJH P5-2 开着的那张 Mark 卡点了「收起」（宿主收起下面的模板页）
     void pageMessage(const QString& strText, int nLevel);                         // 提示（也进底栏；0 普通 / 1 成功 / 2 警告 / 3 错误）
     void stepChanged(AsmStep eStep);                                              // 20261103 ZJH P5 换了一步（宿主按步重摆中间：⑥ 摆阶段板）
     void factsChanged();                                                          // 20261103 ZJH P5 六步的事实变了
@@ -252,9 +259,15 @@ private:
     void showMessage(const QString& strText, int nLevel);   // 提示行（按级别上色）+ 发信号
     void editPosition(int nRow, const std::function<void(assembly::AsmPosition&)>& fn);   // 改一行（单元格回调用：只改模型、不重摆）
     void refreshCalibGate();                 // 「全部开始」的可用与原因
-    // 20261023 ZJH P2-f1 标定来源里 Mark 还没训的位置（按标定同一套来源规则；fnMarkTrained 没接上 = 空，不核）
-    QVector<assembly::AsmPosition> untrainedCalibSources(const assembly::AssemblyDef& def) const;
-    void syncCalibMarkRow(const QVector<assembly::AsmPosition>& vecUntrained);   // 20261023 ZJH P2-f1 第 ② 步「标定用的 Mark」一行（没训的才列，列表没变不重摆）
+    // 20261104 ZJH P5-2 重问各位置的 Mark 训没训（重：每问一个要重列全方案模板清单），顺带算没训的标定来源（fnMarkTrained 没接上 = 空，不核）
+    void refreshTrainedCache(const assembly::AssemblyDef& def);
+    int trainedOf(const assembly::AsmPosition& p) const;   // 20261104 ZJH P5-2 缓存里这个位置的 Mark：1 训过 / 0 没训 / -1 看不到（钩子没接上、还没问过）
+    AsmMarkCardRow cardRowOf(const assembly::AsmPosition& p, bool bProduct) const;   // 20261104 ZJH P5-2 一张卡的内容（bProduct：③ 的产品 Mark 卡，能换定位方式）
+    void syncCalibCards();                   // 20261104 ZJH P5-2 ② 标定模板卡（每个标定来源一张；位置没变只改字）
+    void syncMarkCards();                    // 20261104 ZJH P5-2 ③ 产品 Mark 卡（每个拍照位置一张；位置没变只改字）
+    void syncCardsOpen();                    // 20261104 ZJH P5-2 两排卡里开着的那张跟宿主说的对齐
+    void syncCardsBusy();                    // 20261104 ZJH P5-2 评审 4：忙态变了两排卡的「训练」都跟上（标定 / 试跑 / 一键调优 / 示教在跑时灰）
+    void requestTemplateFor(const QString& strPosition);   // 20261104 ZJH P5-2 卡片点了「训练」：按位置名找到位置工位与 Mark 节点，请宿主就地开
     QString positionStationOf(const assembly::AsmPosition& p) const;   // 20261023 ZJH P2-f1 位置工位名（没写按装配工位名拼；三处共用）
     void refreshTrialGate();                 // 「试跑」的可用与原因、拾取示教一行
     void startTrialRun();                    // 20261011 ZJH Q2e 评审 B-S1：开始一次试跑（从「拍目标」起）
@@ -270,7 +283,9 @@ private:
     bool m_bSyncing = false;                 // 程序化刷控件（不当成用户改动）
     AsmStep m_eStep = AsmStep::Shots;        // 20261103 ZJH P5 此刻在哪一步
     AsmStepFacts m_facts;                    // 20261103 ZJH P5 此刻六步的事实
-    int m_nMarksTrainedCache = -1;           // 20261103 ZJH P5 训过的产品 Mark 数（问一次要重列全方案模板清单：只在重的那一回问）
+    QHash<QString, bool> m_mapTrained;       // 20261104 ZJH P5-2 「位置工位|Mark 节点」→ 训过没有（问一次要重列全方案模板清单：只在重的那一回问）
+    QString m_strTplOpenStation;             // 20261104 ZJH P5-2 宿主说下面开着的模板：位置工位（空 = 没开）
+    QString m_strTplOpenNode;                // 20261104 ZJH P5-2 同上：Mark 节点
     int m_nCalibDoneCache = 0;               // 20261103 ZJH P5 标完的标定行（读标定库：只在重的那一回读）
     int m_nCalibCanCache = 0;                // 20261103 ZJH P5 能标的标定行
     int m_nPollTicks = 0;                    // 20261103 ZJH P5 轮询跳数（每 5 跳 = 1 s 算一次轻的事实）
@@ -364,11 +379,9 @@ private:
     QTableWidget* m_pCalib = nullptr;        // 标定表
     QPushButton* m_pCalibStart = nullptr;    // 全部开始
     ElidedChip* m_pCalibWhy = nullptr;       // 它的原因 / 进度
-    QWidget* m_pCalibMarkRow = nullptr;      // 20261023 ZJH P2-f1「标定用的 Mark」一行（全训过时藏起来）
-    QVBoxLayout* m_pCalibMarkLay = nullptr;  // 20261023 ZJH P2-f1 它的布局（竖排：相机多时不撑宽，同第 ③ 步；训练按钮挂在这里）
+    AsmMarkCards* m_pCalibCards = nullptr;   // 20261104 ZJH P5-2 标定模板卡（每个标定来源一张：训没训、小图、就地训练）
     QVector<assembly::AsmPosition> m_vecUntrainedCache;   // 20261023 ZJH P2-f1 评审 A-2：没训的标定来源（问一次要重列全方案模板清单，轮询不重算）
     bool m_bUntrainedDirty = true;           // 20261023 ZJH P2-f1 要重算：进第 ② 步、页面露面、点「全部开始」时置上
-    QStringList m_lstCalibMarkKeys;          // 20261023 ZJH P2-f1 按钮对应的「位置名|位置工位」（重摆时比对，没变不重摆）
     QComboBox*   m_pCalibMethod = nullptr;   // 20261026 ZJH P2-f2c 第 ② 步「标定方式」（只有模板可选，其余灰「P6」）
     // 20261012 ZJH Q9b-T3 标定基准位编辑区（设计 §1.2）：选相机 → 勾「单独基准位」→ 三个数手填或「读当前」
     QComboBox* m_pBaseCam = nullptr;              // 相机（能标的相机；数据 = 标定用的位置名）
@@ -384,9 +397,7 @@ private:
     QPushButton* m_pAutoTune = nullptr;      // 一键调优
     QLabel* m_pAutoTuneWhy = nullptr;        // 它的出处
     QLabel* m_pAutoTuneResult = nullptr;     // 20261012 ZJH Q5-T7：按完之后的汇总（逐个工具一行）
-    QWidget* m_pTrainBox = nullptr;          // 「去训练 Mark」按钮们的容器
-    QVBoxLayout* m_pTrainLay = nullptr;      // 它的布局
-    QStringList m_lstTrainPositions;         // 按钮对应的位置名（重摆按钮时比对，没变不重摆）
+    AsmMarkCards* m_pMarkCards = nullptr;    // 20261104 ZJH P5-2 产品 Mark 卡（每个拍照位置一张：训没训、小图、定位方式、就地训练）
     AsmRefPanel* m_pRefPanel = nullptr;      // 20261102 ZJH 第 2 刀 P1：目标+对象的基准面板（与检查器共用；原来的基准行容器、布局、位置表都在它里面）
 
     // ---- ④ ----

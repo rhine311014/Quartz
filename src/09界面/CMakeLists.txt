@@ -69,6 +69,9 @@ add_library(quartz_ui STATIC
     装配/AsmStepStrip.cpp
     装配/AsmTrunkRail.h
     装配/AsmTrunkRail.cpp
+    # 20261104 ZJH P5-2 一排 Mark 卡（② 标定模板、③ 产品 Mark：训没训、小图、定位方式、就地训练 / 收起）
+    装配/AsmMarkCards.h
+    装配/AsmMarkCards.cpp
     # 20261025 ZJH P2-b5c：引擎变量与装配标定的撤销步（只换回这一次改的那一段；运行时按工位现取）
     装配/AsmVarsUndo.h
     装配/AsmVarsUndo.cpp

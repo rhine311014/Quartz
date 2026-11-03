@@ -821,6 +821,11 @@ private:
     bool m_bHeldForce = false;         // 20261104 ZJH P5 评审 4：挡掉过强制摆中间
     bool m_bOpeningAsm = false;        // 20261104 ZJH P5 评审 1：placeSetupCenter 正在让六步页对着工位（换工位会先生效上一个工位的改动、那一跳重铺）
     bool m_bCenterRedo = false;        // 20261104 ZJH P5 评审 1：上面那一跳里重铺过——外层摆完 openStation 之后按此刻重摆
+    QString m_strAlignTplOwner;        // 20261104 ZJH P5-2 对位工位就地开着模板时，开它的那个对位工位（空 = 没开；换工位 / 换一步就收）
+    bool m_bAsmTplPlaced = false;      // 20261104 ZJH P5-2 上回按「就地开着模板」摆的中间（变了才重摆）
+    QString m_strAlignTplStation;      // 20261104 ZJH P5-2 就地开着的那一条：位置工位（拒绝换卡时把卡的框选还原）
+    QString m_strAlignTplNode;         // 20261104 ZJH P5-2 同上：Mark 节点
+    int m_nAlignTplStep = 0;           // 20261104 ZJH P5-2 开它时在哪一步（AsmStep 的下标；画着笔时换步要退回这一步）
     void refreshPrecisionEntry();      // 20261012 ZJH Q6-T7：编辑器顶栏「精度体检」的显隐（接了体检页 + 「做标定」能力）
     void wirePrecisionEntry();         // 20261012 ZJH Q6-T7：编辑器顶栏入口 → 第四页（只接一次）
     void onPrecisionRequested();       // 20261012 ZJH Q6-T7：点了入口：去第四页（唯一连接要求槽是成员函数，不能是 lambda）
@@ -1047,6 +1052,10 @@ private:
     void placeSetupCenter(bool bForce);
     // 20261104 ZJH P5 评审 4：放开「重铺留在某工位」之后按挡掉的补摆（挡过整套布局就整套重摆，否则摆中间、带上挡掉的那次强不强制）
     void replayHeldPlace();
+    // 20261104 ZJH P5-2 收起对位就地的模板页（只清状态、不重摆：调用方接着摆）
+    void closeAlignTemplate();
+    // 20261104 ZJH P5-2 评审 5：对位就地的模板上正在画掩模 / 负区域（画过笔）——换卡、收起、换一步都会丢掉笔画，拒
+    bool alignTplHasStrokes() const;
     // 20261011 ZJH Q2a-T8 右栏页签里的「检查器」：装配工位加上（并换到这个工位），普通工位摘掉
     void syncAsmInspectorTab(bool bAsm, const QString& strStation, const assembly::AssemblyDef& def);
     bool m_bAsmPlaced = false;   // 20261010 ZJH 中央两格此刻摆的是不是阶段板
