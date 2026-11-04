@@ -1,6 +1,7 @@
 # HANDOFF - 会话遗留工作
 
-> 保存时间: 2026-11-04 12:10
+> 保存时间: 2026-11-04 14:23
+> 触发原因（最新，对位会话 ui-align-steps）: 用户 11-04 14:22「测过了，没问题」——在本工作树构建上测完 P5-4「拍」，**P5-4 交测通过**；对位会话这边又没有待做的了。P1 会话此刻已到 P4（cca87cbb），main 仍是 2c45e46d；仍照设计 §6 由它把 ui-align-steps 合进 ui-field-layout，合完给用户主检出那条 merge 命令。
 > 对位会话已不用屏幕（11-04 11:3x 用户「没在用，你走」，12:03–12:06 真软件走查，已关掉实例、屏幕放回）
 > 触发原因（最新，对位会话 ui-align-steps）: 用户 11-04 09:59 测试时问「这个图像源都没有怎么做」——**P5-4 六步页补「拍」本地提交**（提交号见 `git log ui-align-steps`）：① 拍照一行（全部位置一起拍、曝光、每个位置一张卡）、② ③ 卡上「拍」，停线走相机预览单抓一帧钉成位置工位调机图（编辑器 pinSetupFrameFor，会话撤销栈一步），就地模板与从文件打开都认名下位置工位。闸门全量 4332 ×2 全绿（之后只加强了一句 P5-4 断言、单跑绿）；变异 20 处全红；评审（Sonnet）中等 5 条全修。真软件（--root 临时目录、模拟相机）走查：全部位置一起拍 → ③ 就地模板用这张图 → 框选训练 0.9999 → 模板开着单拍一张当场换图。**给 P1 会话合并时**：P5-4 动了 FlowEditController（加 pinSetupFrameFor / setupFrameOf / ownsPosition / setupImageChangedFor，pinLatestFrame 的存资产抽成 writeSetupAsset）与 RunWindow::setAsmWizardPage / setFlowEditor 附近的接线；ui-align-steps 仍等 ui-field-layout 做完合进去。
 > 触发原因（最新，对位会话 ui-align-steps）: 用户 11-04 09:48「测过了，没问题」——在本工作树构建上测完对位从零主线，**P5 交测通过**；对位会话这边没有待做的了，只等 P1 会话做完 P3 / P4 后合进 ui-align-steps（设计 §6），合完给用户主检出那条 merge 命令。
