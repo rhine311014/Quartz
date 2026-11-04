@@ -1,7 +1,9 @@
 // 20261103 ZJH S1b 检测工位调机态的三个步骤页（见头文件）
 #include "StepPages.h"
+#include "HalconView.h"      // 20261104 ZJH P3d：判定页的图（含 HalconCpp → windows.h：本文件不用叫 far / near 的名字）
 #include "IconNames.h"       // 20261103 ZJH 标题条与按钮的图标名
 #include "Icons.h"           // 20261103 ZJH themedIcon
+#include "RecordView.h"      // 20261104 ZJH P3d：判定页的图画哪一条
 #include "Theme.h"           // 20261103 ZJH 主题令牌（状态色）
 #include "ThemedWidgets.h"   // 20261103 ZJH 区块标题条
 #include "UiMetrics.h"       // 20261103 ZJH 边距、间隔取刻度令牌
@@ -57,6 +59,60 @@ void StepPageFrame::setBody(QWidget* pBody) {
     m_pBodyL->addWidget(pBody, 1);    // 20261103 ZJH 吃满页身
     pBody->show();                    // 20261103 ZJH 露出（页本身藏着时它跟着不可见）
 }
+
+// ============================================================================
+// 20261104 ZJH P3d 判定步骤页
+// ============================================================================
+
+// 20261104 ZJH 构造：标题条右端挂「工具页」（藏）；页身上面插图块（一行小字 + 本页自己的图），表随后由 setBody 摆在下面、各占一半高
+JudgeStepPage::JudgeStepPage(QWidget* pParent)
+    : StepPageFrame(QString::fromLatin1(icons::kCatJudge), tr("判定 · 上下限"), pParent) {
+    m_pBtnTool = new QPushButton(tr("工具页"), this);              // 20261104 ZJH 「工具页」：这个判定工具的工作区（输入、卡片、读数、更多设置……）
+    m_pBtnTool->setObjectName(QStringLiteral("judgeToolPage"));   // 20261104 ZJH 用例按名字找
+    m_pBtnTool->hide();                                           // 20261104 ZJH 缺省藏（从步骤条进的没有「这个工具」）
+    connect(m_pBtnTool, &QPushButton::clicked, this, &JudgeStepPage::toolPageRequested);   // 20261104 ZJH 只报点了
+    header()->addTrailing(m_pBtnTool);                            // 20261104 ZJH 挂标题条右端（换父进标题条，普通按钮）
+    m_pImageBox = new QWidget(this);                              // 20261104 ZJH 图块
+    m_pImageBox->setObjectName(QStringLiteral("judgeImageBlock")); // 20261104 ZJH 用例按名字找
+    auto* pImgL = new QVBoxLayout(m_pImageBox);                   // 20261104 ZJH 竖排：小字、图
+    pImgL->setContentsMargins(uiTokens().nSpace2, uiTokens().nSpace1, uiTokens().nSpace2, 0);   // 20261104 ZJH 小字离边一点（图贴下沿接表）
+    pImgL->setSpacing(uiTokens().nSpace1);                        // 20261104 ZJH 小字与图之间 4 px
+    m_pCaption = new QLabel(m_pImageBox);                         // 20261104 ZJH 图上方那一行
+    m_pCaption->setObjectName(QStringLiteral("judgeImageCaption")); // 20261104 ZJH 用例按名字找
+    m_pCaption->setTextFormat(Qt::PlainText);                     // 20261104 ZJH 文件名、工具名是人起的：纯文本
+    m_pCaption->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // 20261104 ZJH 横向不报最小宽：长文件名不撑窗口（全文在悬停）
+    applyFontRole(m_pCaption, FontRole::Caption);                 // 20261104 ZJH 辅助字号
+    // 20261104 ZJH 次要字色，跟主题
+    const auto fnCaptionColor = [this] { m_pCaption->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorTextDim.name())); };   // i18n: skip（样式表）
+    fnCaptionColor();                                             // 20261104 ZJH 先套一次
+    connect(&Theme::instance(), &Theme::changed, m_pCaption, fnCaptionColor);   // 20261104 ZJH 主题一换就重套
+    pImgL->addWidget(m_pCaption);                                 // 20261104 ZJH 小字在上
+    // 20261104 ZJH 本页自己的图：**构造时就建在图块里**（原生 HALCON 窗口不许换父）；不复用工具页那张预览图（它住在工作区里，换父会让 HALCON 窗口失效）
+    m_pView = new HalconView(m_pImageBox);
+    m_pView->setObjectName(QStringLiteral("judgeImageView"));     // 20261104 ZJH 用例按名字找
+    m_pView->setMinimumSize(160, 120);                            // 20261104 ZJH 比缺省 320 × 240 小：与表各占一半时不撑窗口最小高（1600 × 900 台架）
+    m_pView->setNodeFilter(QString());                            // 20261104 ZJH 叠加画全站（不按某个工具过滤）
+    pImgL->addWidget(m_pView, 1);                                 // 20261104 ZJH 图吃满图块
+    bodyLayout()->addWidget(m_pImageBox, 1);                      // 20261104 ZJH 图块在页身最上（表由 setBody 加在它下面，同样伸缩 1：各占一半）
+}
+
+// 20261104 ZJH 图换成这一条（帧空 = 留原图只换叠加：HalconView::showRecord 的口径）、小字换成这一行
+void JudgeStepPage::showRecord(const RecordView& view, const QString& strCaption) {
+    m_pCaption->setText(strCaption);      // 20261104 ZJH 小字
+    m_pCaption->setToolTip(strCaption);   // 20261104 ZJH 截断时悬停看全
+    m_pView->showRecord(view);            // 20261104 ZJH 画（页藏着时视图只记下，露出时补画）
+}
+
+// 20261104 ZJH 选中判定工具开的：露「工具页」；空 = 藏
+void JudgeStepPage::setTool(const QString& strTool) {
+    m_strTool = strTool;                                    // 20261104 ZJH 记下
+    m_pBtnTool->setVisible(!strTool.isEmpty());             // 20261104 ZJH 有工具才露
+    // 20261104 ZJH 悬停说去哪、怎么回来（工具名是人起的，按纯文本拼进去）
+    m_pBtnTool->setToolTip(strTool.isEmpty() ? QString() : tr("开「%1」的工具页（输入、卡片、读数、更多设置……）；左上「‹ 判定」回到这一页").arg(strTool));
+}
+
+// 20261104 ZJH 用例：图上方那一行
+QString JudgeStepPage::captionText() const { return m_pCaption->text(); }
 
 // ============================================================================
 // 20261103 ZJH 运行步骤页

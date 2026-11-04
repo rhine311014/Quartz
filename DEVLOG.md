@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 11:00 - 判定页（P3 第四刀）
+- **修改文件**: `src/09界面/运行画面/LimitSheet.h/.cpp`、`LimitSheetPanel.h/.cpp`、`StepPages.h/.cpp`、`RunWindow.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/tests/TestLimitSheet.cpp`、`TestUiDesignerUi.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 步骤条「判定」与选中判定类工具（判定 / 计算 / 数据历史）都开判定页：图在上（页里自建的显示，不碰工具页的预览条；上方写调机图名与叠加来自试跑还是产线），上下限总表在下；从判定工具进来时这个工具的项排前加粗，标题条「工具页」进它的工作区、「‹ 判定」回来。总表加「判定」列（最近一次 OK / NG / 缺值，与步骤条同源）。新按钮「按最近 20 件定上下限」：取产线快照按件数，算法与「全部按图集」同一套，不够 20 件说「只有 N 件」，0 件灰掉并说原因；整批一步撤销（「全部按图集」也改成整批一步）
+- **关联功能**: 调机界面重排 P3
+
 ### 10:05 - 卡尺工具页（P3 第三刀）
 - **修改文件**: `src/09界面/编辑器/CaliperWaveText.h/.cpp`（新增）、`CaliperWaveChart.h/.cpp`、`PreviewStrip.h/.cpp`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestCaliperWaveText.cpp`（新增）、`CMakeLists.txt`、`TestToolWorkspaceRows.cpp`、`TestToolFlowUi.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 修改

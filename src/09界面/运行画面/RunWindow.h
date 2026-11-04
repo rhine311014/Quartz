@@ -96,6 +96,7 @@ class SetupStationList;      // 20261024 ZJH P2-a3：调机态左栏工位列表
 class SetupSideColumn;       // 20261103 ZJH S1a：调机态整页右栏（只在 .cpp 里 new）
 class StepBar;               // 20261103 ZJH S1b：检测工位调机态的步骤条（挂在编辑器顶栏行首，只在 .cpp 里 new）
 class StepPageFrame;         // 20261103 ZJH S1b：判定 / 输出步骤页的框（只在 .cpp 里 new）
+class JudgeStepPage;         // 20261104 ZJH P3d：判定步骤页（图在上、上下限总表在下；只在 .cpp 里 new）
 class RunReadyPage;          // 20261103 ZJH S1b：运行步骤页（只在 .cpp 里 new）
 struct NewStationRow;        // 20261024 ZJH P2-a3：「加工位」框交来的一行（NewSolution.h）
 class TemplateStatusService;  // 20261015 ZJH Q12c-T3：模板状态服务（后台读版本库，两块面板共用一份）
@@ -167,7 +168,8 @@ public:
     SetupSideColumn* setupSideColumn() const { return m_pSideColumn; }      // 20261103 ZJH S1a 用例：调机态整页右栏（没接编辑器 = 空）
     // ---- 20261103 ZJH S1b（设计 2026-11-03-quartz-field-layout-design §4 P1「步骤条行」「左栏页签去掉」）：检测工位调机态的步骤条与三个步骤页 ----
     StepBar* stepBar() const { return m_pStepBar; }                  // 20261103 ZJH 用例：编辑器顶栏行首的步骤条（没接编辑器 = 空）
-    StepPageFrame* judgeStepPage() const { return m_pJudgePage; }    // 20261103 ZJH 用例：判定步骤页（上下限总表在里面）
+    JudgeStepPage* judgeStepPage() const { return m_pJudgePage; }    // 20261103 ZJH 用例：判定步骤页（上下限总表在里面；20261104 ZJH P3d：图在上）
+    QString judgeTool() const { return m_strJudgeTool; }             // 20261104 ZJH P3d 用例：判定页此刻按哪个判定工具开的（空 = 步骤条进的 / 没开）
     StepPageFrame* outputStepPage() const { return m_pOutputPage; }  // 20261103 ZJH 用例：输出步骤页（配方参数和结果在里面）
     RunReadyPage* runStepPage() const { return m_pRunPage; }         // 20261103 ZJH 用例：运行步骤页
     QWidget* shownStepPage() const { return m_pStepPageOn; }         // 20261103 ZJH 用例：中间那一格此刻摆的步骤页（空 = 工作区 / 模板页）
@@ -866,6 +868,15 @@ private:
     bool showStepPage(QWidget* pPage);      // 20261103 ZJH 中间那一格换成这个步骤页（不在检测排法 = 假）；进判定页 = 按当前工位重建上下限总表
     void leaveStepPage();                   // 20261103 ZJH 中间那一格换回工作区 / 模板页（本来就没摆步骤页 = 不动）
     void syncSideStepNote();                // 20261104 ZJH P2b：整页右栏上块跟着步骤页——开着写「这一步没有工具参数」、关了回当前工具的参数
+    // 20261104 ZJH P3d（设计 §4 P3「判定」：「判定」步骤和选中判定工具都开这一页）：摆判定页。strTool = 选中的判定工具（表里它的项排前、加粗，
+    // 标题条露「工具页」，右栏上块照旧是它的参数）；空 = 步骤条 / 「设上下限…」进的（右栏写「判定这一页没有工具参数」）。摆不出来（不在检测排法）= 假
+    bool showJudgePage(const QString& strTool);
+    // 20261104 ZJH P3d：编辑区选中 / 点了一个工具（选中变了、在工具流程上点、点「最近一次」的行）——判定类工具开判定页（人点过「工具页」就看工作区），
+    // 别的工具换回工作区；空 = 选中清空（判定页正按某个判定工具开着 = 改成步骤条进的样子，别的不动）
+    void followToolSelection(const QString& strNode);
+    // 20261104 ZJH P3d：判定页的图——画最近一次（与 latestCheckItems 同一个取法：试跑认试跑、否则产线最近一条、再否则试跑），帧是那一次的图，
+    // 没有就用工具页预览条此刻那张（调机图）；图上方写调机图是哪张、叠加是哪一次。refreshLimitSheet 每次重建都调（进页、试跑完、新记录、改参数）
+    void refreshJudgeView();
     QVector<abi::CheckItem> latestCheckItems(const QString& strStation) const;   // 20261103 ZJH 这个工位最近一次的检查项（产线记录优先，没有用编辑器的试跑；上下限总表与步骤条共用）（20261104 ZJH P1 评审第 2 条：工具流程摆着的是试跑时认试跑）
     void stepLimitCounts(const QString& strStation, int* pnRows, int* pnFails) const;   // 20261103 ZJH 上下限总表有几项、最近一次几项没过（判定那一步）
     void wirePrecisionEntry();         // 20261012 ZJH Q6-T7：编辑器顶栏入口 → 第四页（只接一次）
@@ -940,7 +951,9 @@ private:
     SetupStationList*              m_pStationList = nullptr;     // 20261024 ZJH P2-a3：调机态左栏工位列表（只在调机态摆）
     SetupSideColumn*               m_pSideColumn = nullptr;      // 20261103 ZJH S1a：调机态整页右栏（接了编辑器才建；只在检测工位调机态摆）
     StepBar*                       m_pStepBar = nullptr;         // 20261103 ZJH S1b：步骤条（接了编辑器才建，挂编辑器顶栏行首；只在检测排法露）
-    StepPageFrame*                 m_pJudgePage = nullptr;       // 20261103 ZJH S1b：判定步骤页（上下限总表换父进来；认中央区作父）
+    JudgeStepPage*                 m_pJudgePage = nullptr;       // 20261103 ZJH S1b：判定步骤页（上下限总表换父进来；认中央区作父）（20261104 ZJH P3d：图在上的那一种）
+    QString                        m_strJudgeTool;               // 20261104 ZJH P3d：判定页按哪个判定工具开的（编辑区选中判定类工具时；空 = 步骤条进的）
+    bool                           m_bJudgeToolWs = false;       // 20261104 ZJH P3d：人点了判定页的「工具页」——这个判定工具看工作区（左上「‹ 判定」回判定页）
     StepPageFrame*                 m_pOutputPage = nullptr;      // 20261103 ZJH S1b：输出步骤页（编辑器的配方参数和结果页换父进来）
     RunReadyPage*                  m_pRunPage = nullptr;         // 20261103 ZJH S1b：运行步骤页
     QWidget*                       m_pStepPageOn = nullptr;      // 20261103 ZJH S1b：中间那一格此刻摆的步骤页（空 = 工作区 / 模板页）

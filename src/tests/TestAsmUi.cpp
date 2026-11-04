@@ -2612,6 +2612,13 @@ int scenarioFieldCards() {
     expect(!strJudge.isEmpty(), "insert a judge", strWhy);
     pEd->focusNode(kPlain, strJudge);
     pump(200);
+    // 20261104 ZJH P3d（设计 §4 P3「判定」：选中判定工具开判定页）：选中判定先摆判定页，它的工具页（卡片行、读数、连接那一句……）从标题条「工具页」进——功能一个不少
+    JudgeStepPage* pJudgePage = pRig->pWin->judgeStepPage();   // 20261104 ZJH 判定步骤页
+    expect(pJudgePage && pRig->pWin->shownStepPage() == pJudgePage && pJudgePage->toolPageButton() && pJudgePage->toolPageButton()->isVisible(),
+           "selecting a judge opens the judge page with a tool page button");
+    if (pJudgePage && pJudgePage->toolPageButton()) pJudgePage->toolPageButton()->click();   // 20261104 ZJH 与人点同一条路
+    pump(200);
+    expect(pRig->pWin->shownStepPage() == nullptr && pTw->isVisible() && pEd->currentNode() == strJudge, "the tool page button shows the judge's workspace");
     QLabel* pCardsHint = nullptr;   // 20261104 ZJH 露着的那一行提示
     for (QLabel* l : pTw->findChildren<QLabel*>(QStringLiteral("wsCardsHint"))) {
         if (!l->isHidden()) pCardsHint = l;

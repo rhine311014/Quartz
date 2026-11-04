@@ -1406,6 +1406,13 @@ bool FlowEditController::briefsFromTrial(const QString& strStation) const {
     return m_bBriefsFromTrial && m_pTrialDisplay && !strStation.isEmpty() && strStation == m_strTrialStation && strStation == m_strStation;
 }
 
+// 20261104 ZJH P3d：这个工位最近一次本地试跑的显示包（判定页的图画叠加用；条件同 trialCheckItems）
+std::shared_ptr<const vision::DisplayPack> FlowEditController::trialDisplay(const QString& strStation) const {
+    // 20261104 ZJH 没试跑过、不是那次试跑的工位、或编辑器已不在这个工位：没有
+    if (!m_pTrialDisplay || strStation.isEmpty() || strStation != m_strTrialStation || strStation != m_strStation) return {};
+    return m_pTrialDisplay;   // 20261104 ZJH 隐式共享（不拷图元）
+}
+
 // 20261031 ZJH 别处改过参数之后：面板、框选条、图像源页、工作区标定提示重读
 void FlowEditController::refreshParams() {
     // 20260909 ZJH U1-d Task 6：设置窗口改过参数（面板提交 / 训练两连击 / 区域会话写盘）之后，main.cpp 把

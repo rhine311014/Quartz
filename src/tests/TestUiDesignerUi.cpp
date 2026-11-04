@@ -178,6 +178,10 @@
 #include <QTabWidget>           // 20261022 ZJH 界面 P1-b：页签文字
 
 #include <HalconCpp.h>           // 造一帧（喂图像显示）
+#include "HalconView.h"          // 20261104 ZJH P3d：判定页自己的图（场景 judgepage 核它画的帧与叠加）
+#include "SpcStore.h"            // 20261104 ZJH P3d：喂产线实测（场景 judgerecent「按最近 20 件」）
+#include <cmath>                 // 20261104 ZJH P3d：std::abs
+#include <QGridLayout>           // 20261104 ZJH P3d：中央区网格（判定页摆在哪一格）
 #include <QAbstractButton>
 #include <QApplication>
 #include <QCheckBox>
@@ -7971,6 +7975,377 @@ int scenarioJudgeSource(const QString& strRoot) {
     return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
 }
 
+// 20261104 ZJH P3d：两个判定页场景共用——在临时根写一张暗底竖亮条的图（卡尺量它的宽度约 40 px），交回路径
+QString p3dWriteBarImage(const QString& strRoot) {
+    const QString strImg = strRoot + QStringLiteral("/bar.png");   // 20261104 ZJH 图像源读的图（同 limitsheet）
+    HalconCpp::HImage img;                                          // 20261104 ZJH 底图 640 × 512（卡尺缺省量测框在图内）
+    img.GenImageConst("byte", 640, 512);                            // 20261104 ZJH 全 0
+    img = img.ScaleImage(0.0, 30.0);                                // 20261104 ZJH 暗底 30
+    HalconCpp::HRegion bar;                                         // 20261104 ZJH 一条竖亮条
+    bar.GenRectangle1(0.0, 300.0, 511.0, 339.0);                    // 20261104 ZJH 列 300–339
+    img = img.PaintRegion(bar, 220.0, "fill");                      // 20261104 ZJH 涂亮
+    img.WriteImage("png", 0, strImg.toStdString().c_str());         // 20261104 ZJH 写进临时根
+    return strImg;                                                  // 20261104 ZJH 交回路径
+}
+
+// 20261104 ZJH P3d：等条件成立（最多 nMs 毫秒，推着事件循环）
+bool p3dUntil(const std::function<bool()>& fn, int nMs) {
+    QElapsedTimer t;                                   // 20261104 ZJH 计时
+    t.start();                                         // 20261104 ZJH 开始计
+    while (!fn() && t.elapsed() < nMs) pump(50);       // 20261104 ZJH 推事件循环
+    return fn();                                       // 20261104 ZJH 最后再问一次
+}
+
+// 20261104 ZJH P3d：控件在祖先 pAnc 里的矩形（量上下关系）
+QRect p3dRectIn(QWidget* w, QWidget* pAnc) {
+    if (!w || !pAnc) return QRect();                               // 20261104 ZJH 缺一个：空矩形
+    return QRect(w->mapTo(pAnc, QPoint(0, 0)), w->size());         // 20261104 ZJH 左上角映射到祖先 + 自己的尺寸
+}
+
+// 20261104 ZJH P3d：总表里检查项格同时含 strA、strB 的那一行（没有 = -1）
+int p3dRowOf(LimitSheetPanel* pSheet, const QString& strA, const QString& strB) {
+    auto* pTable = pSheet ? pSheet->findChild<QTableWidget*>() : nullptr;   // 20261104 ZJH 总表里的表格
+    for (int i = 0; pTable && i < pTable->rowCount(); ++i) {                // 20261104 ZJH 逐行找
+        if (pSheet->rowText(i).contains(strA) && pSheet->rowText(i).contains(strB)) return i;   // 20261104 ZJH 找到
+    }
+    return -1;   // 20261104 ZJH 没有
+}
+
+// ============================================================================
+// 20261104 ZJH P3d 场景 judgepage（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §4 P3「判定」，原型 judgePage）：
+//   S1 = 图像源（单张图片）→ 卡尺（上限 10：量出约 40 px 判 NG）→ 判定（判定类工具）——
+//   ① 点步骤条「判定」：中间那一格 (1,3,7,7) 摆判定页、工作区摘下；页里图在上（本页自己的图，不是工具页那张预览图）、上下限总表在下；
+//      窗口最小 ≤ 1600 × 900；从步骤条进的：标题条不露「工具页」、右栏上块写「判定这一页没有工具参数」
+//   ② 还没试跑、图集统计里有卡尺「宽度」：表里这一行判定格「缺值」（琥珀）
+//   ③ 试跑一帧：判定格变「NG」（红）；图上是这一轮的叠加（显示包就是试跑那一份）、底图是调机图（640 × 512）
+//   ④ 上限放宽到 1000（只改限不重跑：还是上一轮判的 NG），再试跑：判定格变「OK」（绿）
+//   ⑤ 在工具流程上点「判定」工具：还是判定页（中间那一格不换、网格不叠），标题条露「工具页」、右栏上块回到工具参数、步骤条亮判定
+//   ⑥ 点「工具页」：中间换成这个判定工具的工作区（功能一个不少），左上「‹ 判定」回判定页
+//   ⑦ 点卡尺：换回工作区；在「最近一次」点判定那一行：又开判定页；再点步骤条「判定」：改成步骤条进的样子（不露「工具页」）
+// ============================================================================
+int scenarioJudgePage(const QString& strRoot) {
+    const QString strImg = p3dWriteBarImage(strRoot);   // 20261104 ZJH 调机图
+    const QString kSrc = QStringLiteral("图像源"), kCal = QStringLiteral("卡尺"), kJudge = QStringLiteral("判定");   // 20261104 ZJH 节点名
+    auto* pRig = new DesignUiRig();   // 20261104 ZJH 故意不释放（进程收尾一把杀）
+    // 20261104 ZJH 台架：S1 的流程在建窗口与编辑器之前写进方案
+    expect(pRig->setUp(true, strRoot, [&](qv::Solution& sol) {
+        qv::StationDef& st = sol.stations[0];   // 20261104 ZJH S1
+        qv::FlowNode src;                       // 20261104 ZJH 图像源：单张图片（试跑不要相机）
+        src.strName = kSrc;                                                  // 20261104 ZJH 节点名
+        src.strType = QStringLiteral("ImageSource");                         // 20261104 ZJH 类型
+        src.params.set(QStringLiteral("source"), QStringLiteral("file"));    // 20261104 ZJH 来源：单张图片
+        src.params.set(QStringLiteral("imageFile"), strImg);                 // 20261104 ZJH 读这张图
+        qv::FlowNode cal;                       // 20261104 ZJH 卡尺：上限 10（量出约 40 px：NG）
+        cal.strName = kCal;                                                  // 20261104 ZJH 节点名
+        cal.strType = QStringLiteral("Caliper");                             // 20261104 ZJH 类型
+        cal.params.set(QStringLiteral("max"), 10.0);                         // 20261104 ZJH 上限 10
+        qv::FlowNode judge;                     // 20261104 ZJH 判定：判定类工具（选中它也开判定页）
+        judge.strName = kJudge;                                              // 20261104 ZJH 节点名
+        judge.strType = QStringLiteral("Judge");                             // 20261104 ZJH 类型
+        st.flow.nodes << src << cal << judge;                                // 20261104 ZJH 三个节点
+        st.flow.edges << qv::FlowEdge{kSrc, kCal} << qv::FlowEdge{kCal, kJudge};   // 20261104 ZJH 图像源 → 卡尺 → 判定
+    }), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();             // 20261104 ZJH 运行画面
+    FlowEditController* pEd = pRig->pEditor.get();  // 20261104 ZJH 编辑器
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261104 ZJH 工程师：能进调机态、能改参数
+    AppSettings::setAutoRunOnChange(false);                                   // 20261104 ZJH 改参不自动重跑：试跑只由场景发起
+    AppMode::instance().setMode(AppMode::Mode::Setup);                        // 20261104 ZJH 调机态
+    pump(400);                                                                // 20261104 ZJH 摆好
+    auto* pView = qobject_cast<ToolFlowView*>(pEd->toolFlowWidget());   // 20261104 ZJH 工具流程区
+    auto* pSheet = pWin->findChild<LimitSheetPanel*>();                  // 20261104 ZJH 上下限总表
+    ToolWorkspace* pTw = pEd->toolWorkspace();                           // 20261104 ZJH 工具工作区
+    QWidget* pWs = pEd->workspaceWidget();                               // 20261104 ZJH 工作区（网格里那一项）
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());     // 20261104 ZJH 编辑器顶栏（试跑一帧）
+    StepBar* pSteps = pWin->stepBar();                                   // 20261104 ZJH 步骤条
+    JudgeStepPage* pJudge = pWin->judgeStepPage();                       // 20261104 ZJH 判定步骤页
+    SetupSideColumn* pCol = pWin->setupSideColumn();                     // 20261104 ZJH 整页右栏
+    auto* pGrid = qobject_cast<QGridLayout*>(pWin->panelHost() ? pWin->panelHost()->layout() : nullptr);   // 20261104 ZJH 中央区网格
+    expect(pView && pSheet && pTw && pWs && pBar && pSteps && pJudge && pCol && pGrid, "tool flow, limit sheet, workspace, editor bar, step bar, judge page, side column and grid found");
+    if (!pView || !pSheet || !pTw || !pWs || !pBar || !pSteps || !pJudge || !pCol || !pGrid) return g_nFails;   // 20261104 ZJH 缺一样做不下去
+    // 20261104 ZJH 网格里的位置「行,列,行数,列数」（不在 = -1,-1,-1,-1）
+    const auto fnPos = [pGrid](QWidget* w) {
+        const int nIdx = w ? pGrid->indexOf(w) : -1;                 // 20261104 ZJH 下标
+        int r = -1, c = -1, rs = -1, cs = -1;                        // 20261104 ZJH 位置
+        if (nIdx >= 0) pGrid->getItemPosition(nIdx, &r, &c, &rs, &cs);   // 20261104 ZJH 取位置
+        return QStringLiteral("%1,%2,%3,%4").arg(r).arg(c).arg(rs).arg(cs);
+    };
+    const QString strCell = QStringLiteral("1,3,7,7");   // 20261104 ZJH 中间那一格
+    const QString strNone = QStringLiteral("-1,-1,-1,-1");   // 20261104 ZJH 不在网格里
+    pEd->focusNode(QStringLiteral("S1"), kCal);   // 20261104 ZJH 先选卡尺（中间是工作区）
+    pump(200);
+    const int nItems = pGrid->count();            // 20261104 ZJH 此刻网格项数（来回摆不许叠）
+    // 20261104 ZJH ① 点步骤条「判定」：判定页占中间那一格、图在上表在下
+    expect(pSteps->clickStep(InspectStep::Judge), "click the judge step");
+    pump(250);
+    expect(pWin->shownStepPage() == pJudge && fnPos(pJudge) == strCell && pJudge->isVisible() && fnPos(pWs) == strNone && !pWs->isVisible(),
+           "the judge page takes the middle cell, the workspace is off", fnPos(pJudge) + QStringLiteral(" / ") + fnPos(pWs));
+    HalconView* pImg = pJudge->imageView();   // 20261104 ZJH 判定页自己的图
+    expect(pImg && pImg->isVisible() && pJudge->isAncestorOf(pImg) && !pWs->isAncestorOf(pImg) && pWs->isAncestorOf(pEd->previewWidget()),
+           "the judge page has its own image (the tool page's preview never leaves the workspace)");
+    const QRect rcImg = p3dRectIn(pJudge->imageBlock(), pJudge);   // 20261104 ZJH 图块在页里的矩形
+    const QRect rcSheet = p3dRectIn(pSheet, pJudge);               // 20261104 ZJH 总表在页里的矩形
+    expect(pJudge->body() == pSheet && pSheet->isVisible() && rcImg.height() >= 120 && rcSheet.height() >= 120 && rcImg.bottom() < rcSheet.top()
+               && rcImg.left() == rcSheet.left() && rcImg.width() == rcSheet.width(),
+           "image on top, limit sheet below, same width", rectText(rcImg) + QStringLiteral(" / ") + rectText(rcSheet));
+    expect(pGrid->count() == nItems, "the judge page swaps with the workspace, no extra grid items", QString::number(pGrid->count()) + QStringLiteral(" vs ") + QString::number(nItems));
+    {
+        const QSize szMin = pWin->centralWidget() ? pWin->centralWidget()->minimumSizeHint() : QSize();   // 20261104 ZJH 中央区最小尺寸
+        std::printf("info judgepage minSize=%dx%d\n", szMin.width(), szMin.height());   // 20261104 ZJH 记一笔
+        expect(szMin.width() <= 1600 && szMin.height() <= 900, "the judge page keeps the window minimum within 1600x900",
+               QString::number(szMin.width()) + QLatin1Char('x') + QString::number(szMin.height()));
+    }
+    expect(pJudge->tool().isEmpty() && pJudge->toolPageButton() && !pJudge->toolPageButton()->isVisible() && !pCol->stepNote().isEmpty(),
+           "from the step bar: no tool page button, the side column says the page has no tool parameters", pCol->stepNote());
+    // 20261104 ZJH ② 还没试跑：图集统计里有卡尺「宽度」→ 表里这一行判定格「缺值」（琥珀）
+    ItemStats stat;                                   // 20261104 ZJH 卡尺「宽度」的一份图集统计
+    stat.strStation = QStringLiteral("S1");           // 20261104 ZJH 工位
+    stat.strNode = kCal;                              // 20261104 ZJH 节点
+    stat.strName = QStringLiteral("宽度");            // 20261104 ZJH 项名（同卡尺算子）
+    stat.strSource = kCal + QStringLiteral(".value"); // 20261104 ZJH 来源「节点.字段」
+    stat.strUnit = QStringLiteral("px");              // 20261104 ZJH 单位
+    stat.n = 3;                                       // 20261104 ZJH 三个样本
+    stat.nImages = 3;                                 // 20261104 ZJH 三张图
+    stat.dMin = 39.0;                                 // 20261104 ZJH 最小
+    stat.dMax = 41.0;                                 // 20261104 ZJH 最大
+    stat.dMean = 40.0;                                // 20261104 ZJH 均值
+    pWin->setImageSetStats(QStringLiteral("S1"), {stat});   // 20261104 ZJH 总表开着：当场重建
+    pump(150);
+    int nRow = p3dRowOf(pSheet, kCal, QStringLiteral("宽度"));   // 20261104 ZJH 卡尺「宽度」那一行
+    const ThemeTokens& tk = Theme::instance().tokens();          // 20261104 ZJH 主题色
+    expect(nRow >= 0 && pSheet->verdictText(nRow) == QStringLiteral("缺值") && pSheet->verdictColor(nRow) == tk.colorWarnText,
+           "before any run the image-set row says missing in amber", nRow >= 0 ? pSheet->verdictText(nRow) : QStringLiteral("no row"));
+    // 20261104 ZJH ③ 试跑一帧：判定格变 NG（红）；图上是这一轮的叠加、底图是调机图
+    emit pBar->trialRunClicked();   // 20261104 ZJH 顶栏「试跑一帧」
+    expect(p3dUntil([&] {
+               const int n = p3dRowOf(pSheet, kCal, QStringLiteral("宽度"));
+               return n >= 0 && pSheet->verdictText(n) == QStringLiteral("NG");
+           }, 20000),
+           "after a trial run over the limit the verdict column says NG", pBar->hintText());
+    nRow = p3dRowOf(pSheet, kCal, QStringLiteral("宽度"));   // 20261104 ZJH 刷过之后重取行号
+    expect(nRow >= 0 && pSheet->verdictColor(nRow) == tk.colorNgText, "NG is red like the recent runs page");
+    expect(pImg->displayPack() && pImg->displayPack() == pEd->trialDisplay(QStringLiteral("S1")), "the judge image shows the trial's overlays");
+    expect(pImg->currentFrame() && pImg->currentFrame()->hoImage.IsInitialized() && pImg->currentFrame()->hoImage.Width().L() == 640,
+           "the judge image is the pinned setup image (640x512)");
+    expect(!pJudge->captionText().isEmpty() && pJudge->captionText().contains(QStringLiteral("bar.png")), "the caption names the setup image", pJudge->captionText());
+    // 20261104 ZJH ④ 上限放宽（只改限：还是上一轮判的 NG），再试跑：OK（绿）
+    QString strWhy;   // 20261104 ZJH 写不进的原因
+    expect(pEd->setParamValue(kCal, QStringLiteral("max"), 1000.0, &strWhy), "the caliper upper limit is widened to 1000", strWhy);
+    pump(300);
+    nRow = p3dRowOf(pSheet, kCal, QStringLiteral("宽度"));
+    expect(nRow >= 0 && pSheet->verdictText(nRow) == QStringLiteral("NG"), "a limit change alone keeps the last run's NG (it was judged then)",
+           nRow >= 0 ? pSheet->verdictText(nRow) : QString());
+    emit pBar->trialRunClicked();   // 20261104 ZJH 再试跑
+    expect(p3dUntil([&] {
+               const int n = p3dRowOf(pSheet, kCal, QStringLiteral("宽度"));
+               return n >= 0 && pSheet->verdictText(n) == QStringLiteral("OK");
+           }, 20000),
+           "the verdict column follows the trial result: OK", pBar->hintText());
+    nRow = p3dRowOf(pSheet, kCal, QStringLiteral("宽度"));
+    expect(nRow >= 0 && pSheet->verdictColor(nRow) == tk.colorOkText, "OK is green like the recent runs page");
+    // 20261104 ZJH ⑤ 在工具流程上点「判定」工具：还是判定页（工具模式）
+    expect(pView->clickNode(kJudge), "click the judge tool on the tool flow");
+    pump(250);
+    expect(pWin->shownStepPage() == pJudge && fnPos(pJudge) == strCell && pJudge->isVisible() && !pWs->isVisible() && pEd->currentNode() == kJudge,
+           "selecting a judge tool opens the judge page too", fnPos(pJudge) + QStringLiteral(" ") + pEd->currentNode());
+    expect(pJudge->tool() == kJudge && pWin->judgeTool() == kJudge && pJudge->toolPageButton()->isVisible(), "the header offers the tool page", pJudge->tool());
+    expect(pCol->stepNote().isEmpty(), "the side column shows the judge tool's parameters (no step note)", pCol->stepNote());
+    expect(pSteps->currentStep() == InspectStep::Judge, "the step bar lights judge");
+    expect(pGrid->count() == nItems, "no extra grid items after the tool entry", QString::number(pGrid->count()));
+    // 20261104 ZJH ⑥ 「工具页」：中间换成这个判定工具的工作区；「‹ 判定」回来
+    pJudge->toolPageButton()->click();   // 20261104 ZJH 与人点同一条路
+    pump(250);
+    expect(pWin->shownStepPage() == nullptr && fnPos(pWs) == strCell && pWs->isVisible() && !pJudge->isVisible() && pEd->currentNode() == kJudge,
+           "the tool page shows the judge tool's workspace", fnPos(pWs));
+    expect(pTw->clickBack(), "the workspace offers back to the judge page");
+    pump(250);
+    expect(pWin->shownStepPage() == pJudge && pJudge->isVisible() && !pWs->isVisible() && pJudge->tool() == kJudge, "back on the judge page in tool mode");
+    // 20261104 ZJH ⑦ 点卡尺：换回工作区；「最近一次」点判定那一行：又开判定页；点步骤条「判定」：步骤条进的样子
+    expect(pView->clickNode(kCal), "click the caliper");
+    pump(250);
+    expect(pWin->shownStepPage() == nullptr && pWs->isVisible() && !pJudge->isVisible() && pWin->judgeTool().isEmpty(), "a measuring tool swaps the workspace back");
+    expect(!pTw->clickBack(), "no back button on the caliper's workspace");
+    RecentRunList* pRecent = pCol->recentList();   // 20261104 ZJH 「最近一次」
+    int nJudgeRow = -1;                            // 20261104 ZJH 判定那一行
+    for (int i = 0; pRecent && i < pRecent->rowCount(); ++i) {
+        if (pRecent->row(i).strNode == kJudge) nJudgeRow = i;   // 20261104 ZJH 找到
+    }
+    expect(pRecent && nJudgeRow >= 0 && pRecent->clickRow(nJudgeRow), "click the judge row in recent runs");
+    pump(250);
+    expect(pWin->shownStepPage() == pJudge && pJudge->isVisible() && pJudge->tool() == kJudge && pEd->currentNode() == kJudge, "a recent-runs row of a judge tool opens the judge page");
+    expect(pSteps->clickStep(InspectStep::Judge), "click the judge step while the judge tool is selected");
+    pump(250);
+    expect(pWin->shownStepPage() == pJudge && pJudge->tool().isEmpty() && !pJudge->toolPageButton()->isVisible() && !pCol->stepNote().isEmpty(),
+           "the step entry is the plain judge page", pJudge->tool());
+    AppMode::instance().setMode(AppMode::Mode::Run);   // 20261104 ZJH 回生产态收尾
+    pump(100);
+    return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
+}
+
+// ============================================================================
+// 20261104 ZJH P3d 场景 judgerecent（设计 §4 P3「判定」：「按最近 20 件」——数据取产线近期实测（SPC 序列），不够 20 件按有的算并说明；
+// 改了就生效、一步撤销；0 件灰掉并悬停说原因）。S1 = 图像源（单张图片）→ 卡尺；接方案会话的撤销栈——
+//   ① 判定页、试跑一帧出卡尺那一行；SPC 里一件都没有：「按最近 20 件」灰着、悬停说原因（开线跑几件）、旁边不说话
+//   ② SPC 来 5 件（40..44）：重进判定页——按钮可点、旁边「只有 5 件，按这 5 件算」
+//   ③ 点它：方案里卡尺上下限 = 「全部按图集」那套算法（极值 ± 10% 极差）、表上跟着、撤销栈只多一步
+//   ④ 撤销一次：上下限两边都退回原值
+//   ⑤ 再来 20 件（100..119）：重进——旁边不说话（够 20 件）；点：只按最近 20 件算（前 5 件不算）
+//   ⑥ 突出一个工具：它的行排前、加粗（总表单独核）
+// ============================================================================
+int scenarioJudgeRecent(const QString& strRoot) {
+    const QString strImg = p3dWriteBarImage(strRoot);   // 20261104 ZJH 调机图
+    const QString kSrc = QStringLiteral("图像源"), kCal = QStringLiteral("卡尺");   // 20261104 ZJH 节点名
+    auto* pRig = new DesignUiRig();   // 20261104 ZJH 故意不释放（进程收尾一把杀）
+    // 20261104 ZJH 台架：S1 的流程在建窗口与编辑器之前写进方案
+    expect(pRig->setUp(true, strRoot, [&](qv::Solution& sol) {
+        qv::StationDef& st = sol.stations[0];   // 20261104 ZJH S1
+        qv::FlowNode src;                       // 20261104 ZJH 图像源：单张图片
+        src.strName = kSrc;                                                  // 20261104 ZJH 节点名
+        src.strType = QStringLiteral("ImageSource");                         // 20261104 ZJH 类型
+        src.params.set(QStringLiteral("source"), QStringLiteral("file"));    // 20261104 ZJH 来源：单张图片
+        src.params.set(QStringLiteral("imageFile"), strImg);                 // 20261104 ZJH 读这张图
+        qv::FlowNode cal;                       // 20261104 ZJH 卡尺（限值缺省）
+        cal.strName = kCal;                                                  // 20261104 ZJH 节点名
+        cal.strType = QStringLiteral("Caliper");                             // 20261104 ZJH 类型
+        st.flow.nodes << src << cal;                                         // 20261104 ZJH 两个节点
+        st.flow.edges << qv::FlowEdge{kSrc, kCal};                           // 20261104 ZJH 图像源 → 卡尺
+    }), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();             // 20261104 ZJH 运行画面
+    FlowEditController* pEd = pRig->pEditor.get();  // 20261104 ZJH 编辑器
+    auto* pSession = new UndoSession(pRig->sol);    // 20261104 ZJH 方案会话的撤销栈（故意不释放：同组合根，活得比编辑器久）
+    pEd->setUndoSession(pSession);
+    pWin->setUndoSession(pSession);
+    pSession->setGateFn([pWin, pEd](QString* pWhy) { return pWin->undoGate(pWhy) && pEd->undoAllowed(pWhy); });   // 20261104 ZJH 同组合根
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261104 ZJH 工程师
+    AppSettings::setAutoRunOnChange(false);                                   // 20261104 ZJH 改参不自动重跑
+    AppMode::instance().setMode(AppMode::Mode::Setup);                        // 20261104 ZJH 调机态
+    pump(400);
+    auto* pView = qobject_cast<ToolFlowView*>(pEd->toolFlowWidget());   // 20261104 ZJH 工具流程区
+    auto* pSheet = pWin->findChild<LimitSheetPanel*>();                  // 20261104 ZJH 上下限总表
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());     // 20261104 ZJH 编辑器顶栏
+    StepBar* pSteps = pWin->stepBar();                                   // 20261104 ZJH 步骤条
+    expect(pView && pSheet && pBar && pSteps && pSheet->recentButton(), "tool flow, limit sheet, editor bar, step bar and the recent button found");
+    if (!pView || !pSheet || !pBar || !pSteps || !pSheet->recentButton()) return g_nFails;   // 20261104 ZJH 缺一样做不下去
+    QPushButton* pRecentBtn = pSheet->recentButton();   // 20261104 ZJH 「按最近 20 件定上下限」
+    // 20261104 ZJH 方案里卡尺的一个参数（每次现找：撤销会整份换方案）
+    const auto fnLive = [pRig, kCal](const char* szKey) {
+        const qv::StationDef* pSt = pRig->sol.station(QStringLiteral("S1"));      // 20261104 ZJH 工位
+        const qv::FlowNode* pN = pSt ? pSt->flow.node(kCal) : nullptr;          // 20261104 ZJH 卡尺
+        return pN ? pN->params.value(QString::fromLatin1(szKey)) : QVariant();  // 20261104 ZJH 值（没写 = 空）
+    };
+    // 20261104 ZJH 重进判定页（先点卡尺换回工作区，再点「判定」：进页那一刻现取 SPC）
+    const auto fnReenter = [&] {
+        pView->clickNode(kCal);                      // 20261104 ZJH 离开
+        pump(150);
+        pSteps->clickStep(InspectStep::Judge);       // 20261104 ZJH 再进
+        pump(250);
+    };
+    // 20261104 ZJH ① 判定页 + 试跑一帧：出卡尺那一行
+    expect(pSteps->clickStep(InspectStep::Judge), "click the judge step");
+    pump(250);
+    emit pBar->trialRunClicked();   // 20261104 ZJH 试跑一帧
+    expect(p3dUntil([&] { return pSheet->hasRowsFor(kCal); }, 20000), "after a trial run the caliper row is in the sheet", pBar->hintText());
+    quartz::abi::CheckItem calItem;   // 20261104 ZJH 试跑出的卡尺那一项（名字与来源照它喂 SPC）
+    for (const quartz::abi::CheckItem& ci : pEd->trialCheckItems(QStringLiteral("S1"))) {
+        if (ci.strNode == kCal && calItem.strName.isEmpty()) calItem = ci;   // 20261104 ZJH 第一项
+    }
+    expect(!calItem.strName.isEmpty(), "the trial produced a caliper check item");
+    expect(!pRecentBtn->isEnabled() && pRecentBtn->toolTip().contains(QStringLiteral("开线")) && pSheet->recentNoteText().isEmpty(),
+           "no line data: the recent button is grey and its hover says why", pRecentBtn->toolTip());
+    // 20261104 ZJH 喂一件产线记录进 SPC（与组合根把桥的 recordReady 接到 SpcStore::onRecord 同一个口）；限值哨兵不变——不让 SPC 当成换了尺清零
+    int nRuns = 0;   // 20261104 ZJH 喂过几件
+    const auto fnSpc = [pWin, &nRuns, &calItem](double dValue) {
+        auto pPack = std::make_shared<qv::DisplayPack>();   // 20261104 ZJH 显示包
+        quartz::abi::CheckItem ci = calItem;                 // 20261104 ZJH 同名同源
+        ci.dValue = dValue;                                  // 20261104 ZJH 实测
+        ci.dMin = -1e9;                                      // 20261104 ZJH 规格下限（不变）
+        ci.dMax = 1e9;                                       // 20261104 ZJH 规格上限（不变）
+        ci.bOk = true;                                       // 20261104 ZJH 合格
+        pPack->items << ci;                                  // 20261104 ZJH 收进显示包
+        RecordView rv;                                       // 20261104 ZJH 一条记录（不带帧）
+        rv.strStation = QStringLiteral("S1");                // 20261104 ZJH 工位
+        rv.nRunSeq = static_cast<quint64>(++nRuns);          // 20261104 ZJH 运行序号（件号）
+        rv.bOk = true;                                       // 20261104 ZJH 合格
+        rv.bEngineOk = true;                                 // 20261104 ZJH 引擎全过
+        rv.pDisplay = pPack;                                 // 20261104 ZJH 显示包
+        pWin->spcStore()->onRecord(rv);                      // 20261104 ZJH 进 SPC
+    };
+    // 20261104 ZJH ② SPC 来 5 件：重进判定页——按钮可点、旁边说只有 5 件
+    for (int i = 0; i < 5; ++i) fnSpc(40.0 + i);   // 20261104 ZJH 40..44
+    fnReenter();
+    expect(pRecentBtn->isEnabled() && pSheet->recentNoteText() == QStringLiteral("只有 5 件，按这 5 件算"), "five pieces: the button is live and says only 5",
+           pSheet->recentNoteText());
+    // 20261104 ZJH ③ 点它：方案里的上下限 = 「全部按图集」那套算法；撤销栈只多一步
+    int nDecimals = 2;   // 20261104 ZJH 卡尺上下限的小数位（跟规格）
+    for (const quartz::abi::ParamSpec& s : pRig->registry.paramSpecs(QStringLiteral("Caliper"))) {
+        if (s.strKey == QStringLiteral("min")) nDecimals = s.nDecimals;   // 20261104 ZJH 下限键的小数位
+    }
+    ItemStats st5;          // 20261104 ZJH 5 件的统计（只用极值与均值）
+    st5.n = 5;
+    st5.dMin = 40.0;
+    st5.dMax = 44.0;
+    st5.dMean = 42.0;
+    const LimitProposal want5 = proposeLimits(st5, 10.0, nDecimals);   // 20261104 ZJH 期望值（边距缺省 10%）
+    const QVariant varMin0 = fnLive("min"), varMax0 = fnLive("max");    // 20261104 ZJH 点之前的方案值（可能没写 = 缺省）
+    const int nIdx0 = pSession->stack()->index();                       // 20261104 ZJH 撤销栈此刻
+    pRecentBtn->click();                                                // 20261104 ZJH 与人点同一条路
+    pump(300);
+    expect(std::abs(fnLive("min").toDouble() - want5.dMin) < 1e-9 && std::abs(fnLive("max").toDouble() - want5.dMax) < 1e-9,
+           "the limits in the solution are the image-set algorithm over the 5 pieces",
+           QStringLiteral("%1 / %2 vs %3 / %4").arg(fnLive("min").toDouble()).arg(fnLive("max").toDouble()).arg(want5.dMin).arg(want5.dMax));
+    const int nRow = p3dRowOf(pSheet, kCal, calItem.strName);   // 20261104 ZJH 卡尺那一行
+    expect(nRow >= 0 && pSheet->cellText(nRow, 1) == limitCellText(want5.dMin, true, nDecimals) && pSheet->cellText(nRow, 3) == limitCellText(want5.dMax, true, nDecimals),
+           "the sheet shows the new limits", nRow >= 0 ? pSheet->cellText(nRow, 1) + QStringLiteral(" / ") + pSheet->cellText(nRow, 3) : QString());
+    expect(pSession->stack()->index() == nIdx0 + 1, "both limits are one undo step", QString::number(pSession->stack()->index() - nIdx0));
+    // 20261104 ZJH ④ 撤销一次：两边都退回
+    pWin->undoRedo(true);   // 20261104 ZJH 与顶栏撤销同一条路
+    pump(300);
+    expect(fnLive("min") == varMin0 && fnLive("max") == varMax0, "one undo puts both limits back",
+           fnLive("min").toString() + QStringLiteral(" / ") + fnLive("max").toString());
+    // 20261104 ZJH ⑤ 再来 20 件（100..119）：够 20 件、旁边不说话；只按最近 20 件算
+    for (int i = 0; i < 20; ++i) fnSpc(100.0 + i);   // 20261104 ZJH 100..119
+    fnReenter();
+    expect(pRecentBtn->isEnabled() && pSheet->recentNoteText().isEmpty(), "twenty-five pieces: no note", pSheet->recentNoteText());
+    ItemStats st20;         // 20261104 ZJH 最近 20 件的统计
+    st20.n = 20;
+    st20.dMin = 100.0;
+    st20.dMax = 119.0;
+    st20.dMean = 109.5;
+    const LimitProposal want20 = proposeLimits(st20, 10.0, nDecimals);   // 20261104 ZJH 期望值（前 5 件 40..44 不算）
+    pRecentBtn->click();
+    pump(300);
+    expect(std::abs(fnLive("min").toDouble() - want20.dMin) < 1e-9 && std::abs(fnLive("max").toDouble() - want20.dMax) < 1e-9,
+           "only the last 20 pieces count",
+           QStringLiteral("%1 / %2 vs %3 / %4").arg(fnLive("min").toDouble()).arg(fnLive("max").toDouble()).arg(want20.dMin).arg(want20.dMax));
+    // 20261104 ZJH ⑥ 总表单独核：突出一个工具——它的行排前、加粗；取消突出回原顺序
+    auto* pLone = new LimitSheetPanel();   // 20261104 ZJH 故意不释放
+    pLone->resize(800, 300);
+    QVector<LimitSheetRow> vecRows;        // 20261104 ZJH A、B、A 三行
+    for (const char* sz : {"A", "B", "A"}) {
+        LimitSheetRow r;                                   // 20261104 ZJH 一行
+        r.strNode = QString::fromLatin1(sz);               // 20261104 ZJH 节点
+        r.strItem = QStringLiteral("项%1").arg(vecRows.size());   // 20261104 ZJH 项名各不相同
+        r.strSource = r.strNode + QStringLiteral(".v%1").arg(vecRows.size());   // 20261104 ZJH 来源
+        r.keys.strMinKey = QStringLiteral("min");          // 20261104 ZJH 有键
+        r.keys.strMaxKey = QStringLiteral("max");
+        vecRows << r;
+    }
+    pLone->setRows(QStringLiteral("S9"), vecRows, QString());
+    pLone->setFocusNode(QStringLiteral("B"));
+    expect(pLone->focusNode() == QStringLiteral("B") && pLone->rowText(0).startsWith(QStringLiteral("B")) && pLone->rowEmphasized(0) && !pLone->rowEmphasized(1)
+               && pLone->rowText(1).contains(QStringLiteral("项0")) && pLone->rowText(2).contains(QStringLiteral("项2")),
+           "the focused tool's rows come first and bold, the rest keep their order", pLone->rowText(0) + QStringLiteral(" | ") + pLone->rowText(1));
+    pLone->setRows(QStringLiteral("S9"), vecRows, QString());   // 20261104 ZJH 换一批行（同样的）：照样按突出排
+    expect(pLone->rowText(0).startsWith(QStringLiteral("B")) && pLone->rowEmphasized(0), "a new batch of rows keeps the focus order");
+    expect(pLone->verdictText(0) == QStringLiteral("缺值"), "rows without a latest run say missing", pLone->verdictText(0));
+    pLone->setFocusNode(QString());   // 20261104 ZJH 取消突出：回原顺序 A、B、A，都不加粗
+    expect(pLone->rowText(0).contains(QStringLiteral("项0")) && pLone->rowText(1).startsWith(QStringLiteral("B")) && pLone->rowText(2).contains(QStringLiteral("项2"))
+               && !pLone->rowEmphasized(0) && !pLone->rowEmphasized(1),
+           "no focus: the original order, nothing bold", pLone->rowText(0) + QStringLiteral(" | ") + pLone->rowText(1));
+    AppMode::instance().setMode(AppMode::Mode::Run);   // 20261104 ZJH 回生产态收尾
+    pump(100);
+    return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
+}
+
 // 20261019 ZJH 子进程入口（TestMain 见到 --uidesign-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
 int runUiDesignUiChild(int argc, char** argv) {
 #ifdef _WIN32
@@ -8029,6 +8404,8 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("undorecipes")) nRc = scenarioUndoRecipes(strRoot);     // 20261025 ZJH P2-b2b 配方进栈
     else if (strScenario == QStringLiteral("limitsheet")) nRc = scenarioLimitSheet(strRoot);       // 20261102 ZJH P3-3 / P3-4 上下限入口、认试跑、开着就刷新
     else if (strScenario == QStringLiteral("judgesource")) nRc = scenarioJudgeSource(strRoot);     // 20261104 ZJH P1 评审第 2 条：判定那一步与别的步同源（试跑更新就认试跑）
+    else if (strScenario == QStringLiteral("judgepage")) nRc = scenarioJudgePage(strRoot);         // 20261104 ZJH P3d：判定页两个入口、图在上表在下、判定列
+    else if (strScenario == QStringLiteral("judgerecent")) nRc = scenarioJudgeRecent(strRoot);     // 20261104 ZJH P3d：按最近 20 件定上下限、一步撤销、突出工具
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -8264,4 +8641,23 @@ TEST_CASE("S1b judge source: with a failing production record from before setup,
     INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261104 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS judgesource")));   // 20261104 ZJH 结论行
+}
+
+// 20261104 ZJH P3d（设计 §4 P3「判定」）：步骤条「判定」与选中判定工具都开判定页——图在上（自己的图：调机图 + 试跑叠加）、上下限总表在下；
+// 判定列随试跑结果变（缺值 → NG → OK，颜色同「最近一次」）；判定工具的「工具页」与「‹ 判定」来回；窗口最小不超 1600 × 900
+TEST_CASE("P3d judge page: the judge step and a selected judge tool both open the judge page with the image on top and the limit sheet below; the verdict column follows the trial runs; the tool page and back") {
+    QString strOut;   // 20261104 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("judgepage"), &strOut);   // 20261104 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261104 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS judgepage")));   // 20261104 ZJH 结论行
+}
+
+// 20261104 ZJH P3d：「按最近 20 件定上下限」——0 件灰掉并说原因、不够 20 件说只有 N 件、算法同按图集、方案里改了且一步撤销、只算最近 20 件；突出工具排前加粗
+TEST_CASE("P3d judge recent: set limits from the last 20 line pieces - grey with a reason at zero, says only N when short, same algorithm as the image set, one undo step, only the last 20 count; the focused tool comes first") {
+    QString strOut;   // 20261104 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("judgerecent"), &strOut);   // 20261104 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261104 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS judgerecent")));   // 20261104 ZJH 结论行
 }

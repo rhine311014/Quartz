@@ -1,12 +1,14 @@
 // 20260925 ZJH B8：判定上下限总表面板（见 LimitSheetPanel.h 头注）
 #include "LimitSheetPanel.h"
 #include "I18n.h"   // 20260930 ZJH P6g：trTool（插件给的检查项名 / 单位按界面语言上屏）
+#include "RunSummary.h"   // 20261104 ZJH P3d：resultToneColor（判定格与「最近一次」页同一套颜色档）
 #include "Theme.h"   // 越限的实测用 NG 字色、说明用次要字色
 #include "IconNames.h"       // 20261028 ZJH P3-g：空状态图标名
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-g：空状态（20261028 ZJH P3-h：口径收进 ⓘ，InfoTip 也在这里）
 #include "UiMetrics.h"       // 20261102 ZJH P3-3：applyFontRole（表头下那行小字报「辅助」字号）
 
 #include <QDoubleSpinBox>
+#include <QFont>          // 20261104 ZJH P3d：突出的工具那几行加粗
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -17,6 +19,7 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include <algorithm>   // 20261104 ZJH P3d：stable_sort（突出的工具排前）、min / max
 #include <cmath>
 
 namespace quartz::ui {
@@ -26,6 +29,18 @@ constexpr int kColItem = 0;   // 检查项（节点 · 名字 单位）
 constexpr int kColMin  = 1;   // 下限（可改）
 constexpr int kColSeen = 2;   // 实测（只读）
 constexpr int kColMax  = 3;   // 上限（可改）
+constexpr int kColVerdict = 4;   // 20261104 ZJH P3d：判定（只读：最近一次 OK / NG / 缺值）
+
+// 20261104 ZJH P3d：判定格的颜色档——与「最近一次」页同一套（合格绿、不合格红、缺值琥珀、不判次要色）
+ResultTone verdictTone(LatestVerdict verdict) {
+    switch (verdict) {   // 20261104 ZJH 逐种
+    case LatestVerdict::Ok:      return ResultTone::Ok;     // 20261104 ZJH 合格：绿
+    case LatestVerdict::Ng:      return ResultTone::Ng;     // 20261104 ZJH 不合格：红
+    case LatestVerdict::Missing: return ResultTone::Warn;   // 20261104 ZJH 缺值：琥珀（同原型 pill.miss）
+    case LatestVerdict::None:    break;                     // 20261104 ZJH 不判：落到下面
+    }
+    return ResultTone::Dim;   // 20261104 ZJH AI 说明行：次要色
+}
 
 QString undoKey(const QString& strNode, const QString& strKey) { return strNode + QLatin1Char('|') + strKey; }  // 20261031 ZJH 撤回记录的键「节点|参数键」
 
@@ -73,8 +88,8 @@ LimitSheetPanel::LimitSheetPanel(QWidget* pParent) : QWidget(pParent) {
     pRoot->addWidget(m_pEditHint);    // 20261102 ZJH 摆在表头下、表格上
 
     m_pTable = new LimitTable(this);                  // 20261031 ZJH 限值总表（20261102 ZJH P3-4：能问编辑态的那一种）
-    m_pTable->setColumnCount(4);                      // 20261031 ZJH 四列：检查项、下限、实测、上限
-    m_pTable->setHorizontalHeaderLabels({tr("检查项"), tr("下限"), tr("实测"), tr("上限")});  // 20261031 ZJH 四列表头
+    m_pTable->setColumnCount(5);                      // 20261031 ZJH 四列：检查项、下限、实测、上限（20261104 ZJH P3d：加第五列「判定」）
+    m_pTable->setHorizontalHeaderLabels({tr("检查项"), tr("下限"), tr("实测"), tr("上限"), tr("判定")});  // 20261031 ZJH 列表头（20261104 ZJH P3d：判定列排最后，前四列下标不变）
     m_pTable->verticalHeader()->setVisible(false);    // 20261031 ZJH 不要行号列
     m_pTable->setSelectionBehavior(QAbstractItemView::SelectItems);                  // 20261031 ZJH 按格子选，好双击改某一格
     // 20260925 ZJH 双击（或选中后再点、或按 F2）进编辑；列宽 Interactive、填完量一次（ResizeToContents 配逐项 setItem 是 O(n²)）
@@ -105,14 +120,32 @@ LimitSheetPanel::LimitSheetPanel(QWidget* pParent) : QWidget(pParent) {
     m_pMargin->setSuffix(QStringLiteral(" %"));  // 20261031 ZJH 后缀百分号
     m_pBtnRevert = new QPushButton(this);        // 20261031 ZJH 「撤回本页改动」按钮，文字由 refreshRevertButton 定
     connect(m_pBtnRevert, &QPushButton::clicked, this, &LimitSheetPanel::onRevert);  // 20261031 ZJH 点了：逐键写回原值
+    // 20261104 ZJH P3d（设计 §4 P3「判定」：按钮 全部按图集 / 按最近 20 件定上下限 / 边距 / 撤回本页改动）：「按最近 20 件」用产线近期实测（SPC 序列），
+    // 算法同「全部按图集」（极值 ± 边距，按极差）；改了就生效、整批一步撤销（不弹确认：Ctrl+Z 一步退回）
+    m_pBtnRecent = new QPushButton(tr("按最近 %1 件定上下限").arg(kRecentPieces), this);
+    m_pBtnRecent->setObjectName(QStringLiteral("limitRecentButton"));   // 20261104 ZJH 用例按名字找
+    connect(m_pBtnRecent, &QPushButton::clicked, this, &LimitSheetPanel::onApplyRecent);   // 20261104 ZJH 点了：按最近 20 件给有产线实测的项定限
+    m_pRecentNote = new QLabel(this);            // 20261104 ZJH 「只有 N 件，按这 N 件算」
+    m_pRecentNote->setObjectName(QStringLiteral("limitRecentNote"));    // 20261104 ZJH 用例按名字找
+    m_pRecentNote->setTextFormat(Qt::PlainText); // 20261104 ZJH 纯文本
+    m_pRecentNote->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // 20261104 ZJH 横向不报最小宽：这一句不撑窗口（全文在悬停）
+    applyFontRole(m_pRecentNote, FontRole::Caption);   // 20261104 ZJH 辅助字号
+    // 20261104 ZJH 琥珀字（不够数是要人留意的事），跟主题
+    const auto fnNoteColor = [this] { m_pRecentNote->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().tokens().colorWarnText.name())); };   // i18n: skip（样式表）
+    fnNoteColor();   // 20261104 ZJH 先套一次
+    connect(&Theme::instance(), &Theme::changed, m_pRecentNote, fnNoteColor);   // 20261104 ZJH 主题一换就重套
+    m_pRecentNote->hide();                       // 20261104 ZJH 起始没有行：不露
     pRow->addWidget(m_pBtnImageSet);             // 20261031 ZJH 从左到右：按图集
-    pRow->addWidget(m_pMargin);                  // 20261031 ZJH 边距框
+    pRow->addWidget(m_pBtnRecent);               // 20261104 ZJH P3d：按最近 20 件
+    pRow->addWidget(m_pMargin);                  // 20261031 ZJH 边距框（两颗共用）
+    pRow->addWidget(m_pRecentNote, 1);           // 20261104 ZJH P3d：「只有 N 件」吃掉中间（藏着时弹簧顶上）
     pRow->addStretch(1);  // 20261031 ZJH 中间留空，撤回按钮靠右
     pRow->addWidget(m_pBtnRevert);               // 20261031 ZJH 撤回按钮
     pRoot->addLayout(pRow);                      // 20261031 ZJH 按钮行放在最下面
 
     // 20261028 ZJH P3-h：原来这里表下的口径说明（次要色，P3-e 登记成跟主题）挪到表头右端的 ⓘ
     refreshRevertButton();
+    refreshRecentButton();   // 20261104 ZJH P3d：起始没有行——灰着、悬停说原因
 }
 
 // 20261031 ZJH 换一批行：重写表头、按有没有行换表格或空状态、重铺并刷撤回按钮
@@ -121,6 +154,11 @@ void LimitSheetPanel::setRows(const QString& strStation, const QVector<LimitShee
     if (strStation != m_strStation) m_mapOriginal.clear();   // 换了工位：撤回记录属于另一个工位，作废
     m_strStation = strStation;  // 20261031 ZJH 记下工位
     m_vecRows = vecRows;        // 20261031 ZJH 记下行
+    m_mapOrder.clear();         // 20261104 ZJH P3d：记下给的原顺序（突出 / 取消突出按它排）
+    for (int i = 0; i < m_vecRows.size(); ++i) {   // 20261104 ZJH 逐行记「节点|来源|名称」→ 第几
+        const LimitSheetRow& r = m_vecRows.at(i);  // 20261104 ZJH 这一行
+        m_mapOrder.insert(r.strNode + QLatin1Char('|') + r.strSource + QLatin1Char('|') + r.strItem, i);   // 20261104 ZJH 同 buildLimitSheet 的去重键
+    }
     m_bReadOnly = !strReadOnlyNote.isEmpty();                // 20261031 ZJH 有只读原因就整表只读
     // 表头：哪个工位、多少项、有几项有图集；只读时写原因
     int nImageSet = 0;
@@ -139,7 +177,8 @@ void LimitSheetPanel::setRows(const QString& strStation, const QVector<LimitShee
     m_pHead->setText(strHead);                    // 20261031 ZJH 写上表头
     m_pEditHint->setVisible(!m_vecRows.isEmpty() && !m_bReadOnly);   // 20261102 ZJH P3-3：有行且可改才说怎么改（只读时表头已写原因）
     m_pBtnImageSet->setEnabled(!m_bReadOnly && nImageSet > 0);       // 20261031 ZJH 有图集且可改时才能「全部按图集」
-    m_pMargin->setEnabled(!m_bReadOnly && nImageSet > 0);            // 20261031 ZJH 边距框跟着同一条件
+    applyFocusOrder();      // 20261104 ZJH P3d：突出的工具排前（换了一批行照样按它排）
+    refreshRecentButton();  // 20261104 ZJH P3d：「按最近 20 件」按新行的产线实测摆（边距框按两颗任一能点摆）
     refill();  // 20261031 ZJH 按新行重铺表格
     refreshRevertButton();  // 20261031 ZJH 撤回按钮跟着刷新
 }
@@ -165,6 +204,11 @@ void LimitSheetPanel::refill() {
                                           : tr("%1\n下限键：%2\n上限键：%3").arg(row.strSource,
                           row.keys.strMinKey.isEmpty() ? QStringLiteral("—") : row.keys.strMinKey,
                           row.keys.strMaxKey.isEmpty() ? QStringLiteral("—") : row.keys.strMaxKey));
+        if (!m_strFocusNode.isEmpty() && row.strNode == m_strFocusNode) {   // 20261104 ZJH P3d：选中的判定工具自己的项——加粗（已排在最前）
+            QFont fBold = m_pTable->font();   // 20261104 ZJH 跟表的字号
+            fBold.setBold(true);              // 20261104 ZJH 粗
+            pItem->setFont(fBold);            // 20261104 ZJH 用上
+        }
         m_pTable->setItem(i, kColItem, pItem);  // 20261031 ZJH 放进检查项列
         // 下限 / 上限：没有这一边的键、或只读时不可编辑
         auto makeLimit = [&](bool bLower) {
@@ -195,6 +239,21 @@ void LimitSheetPanel::refill() {
                                        row.seen == LimitSheetRow::Seen::ImageSet ? QStringLiteral("  σ %1").arg(QString::number(row.dSigma, 'g', 4)) : QString()));
         }
         m_pTable->setItem(i, kColSeen, pSeen);  // 20261031 ZJH 放进实测列
+        // 20261104 ZJH P3d：判定格——最近一次这一项 OK / NG / 缺值（与步骤条「判定」那一步同一份检查项），颜色同「最近一次」页
+        auto* pVerdict = new QTableWidgetItem(latestVerdictText(row.latest));   // 20261104 ZJH 判定格
+        pVerdict->setFlags(pVerdict->flags() & ~Qt::ItemIsEditable);            // 20261104 ZJH 只读
+        pVerdict->setTextAlignment(Qt::AlignCenter);                            // 20261104 ZJH 居中（同原型的小胶囊）
+        pVerdict->setForeground(resultToneColor(verdictTone(row.latest), tk));  // 20261104 ZJH 颜色档同「最近一次」
+        // 20261104 ZJH 悬停：量到的写实测；缺值说为什么；说明行说判定在工具里
+        if (row.latest == LatestVerdict::None) {
+            pVerdict->setToolTip(tr("这个 AI 工具自己判（阈值在工具里），这里不另判"));
+        } else if (row.latest == LatestVerdict::Missing) {
+            pVerdict->setToolTip(tr("缺值：最近一次（试跑或产线）没有这一项的实测——没跑到这个工具，或者没量出来"));
+        } else {
+            pVerdict->setToolTip(tr("最近一次（试跑或产线）的判定，实测 %1；改了上下限，下一次试跑 / 下一件起按新限判")
+                                     .arg(QString::number(row.dLatest, 'g', 6)));
+        }
+        m_pTable->setItem(i, kColVerdict, pVerdict);   // 20261104 ZJH 放进判定列
     }
     m_pTable->resizeColumnsToContents();   // 填完量一次
     for (int c = 0; c < m_pTable->columnCount(); ++c) {  // 20261031 ZJH 每列封顶 220 像素
@@ -284,27 +343,125 @@ void LimitSheetPanel::onApplyImageSet() {
     if (box.clickedButton() != pGo) return;            // 20261031 ZJH 没点「写入」：不改
     // 20260925 ZJH P3 复查 R8：**确认之后按此刻的表重新算**，不用确认前记下的行号。确认框是嵌套事件循环，
     // 期间一批图集跑完就会重建整张表（行数、行序都可能变），按旧行号写会把 C 的建议值写进 D 的键、或者越界
-    int nDone = 0;  // 20261031 ZJH 写成的项数
+    // 20261104 ZJH P3d：逐行写的身子抽成 writeProposals（与「按最近 20 件」共用；整批登记成一步撤销）
+    const double dMargin = m_pMargin->value();   // 20261104 ZJH 边距（确认之后的值）
     QStringList lstFail;  // 20261031 ZJH 没写成的项与原因
-    for (int i = 0; i < m_vecRows.size(); ++i) {     // 20261031 ZJH 按此刻的表逐行处理
-        const LimitSheetRow row = m_vecRows.at(i);   // 拷贝：writeLimit 会改 m_vecRows[i]
-        if (!row.bHasImageSet) continue;             // 20261031 ZJH 没图集统计的不改
-        const LimitProposal prop = proposeLimits(row.imageSet, m_pMargin->value(), row.nDecimals);  // 20261031 ZJH 按图集统计与边距算出建议限
-        const double dMin = row.keys.strMinKey.isEmpty() ? row.dMin : prop.dMin;                    // 20261031 ZJH 没有下限键的保留原值，否则用建议值
-        const double dMax = row.keys.strMaxKey.isEmpty() ? row.dMax : prop.dMax;                    // 20261031 ZJH 没有上限键的保留原值，否则用建议值
-        QString strErr = limitEditError(row.keys, dMin, dMax);  // 20261031 ZJH 先查一对建议值合法不合法
-        // 先下限后上限，第一个失败就停（只写一半会造出 min>max 这种比不改更糟的状态，与判定页同款）
-        if (strErr.isEmpty() && !row.keys.strMinKey.isEmpty() && dMin != row.dMin) writeLimit(i, true, dMin, nullptr, &strErr);
-        if (strErr.isEmpty() && !row.keys.strMaxKey.isEmpty() && dMax != row.dMax) writeLimit(i, false, dMax, nullptr, &strErr);  // 20261031 ZJH 再写上限（变了才写）
-        if (strErr.isEmpty()) ++nDone;  // 20261031 ZJH 都写成了：计数
-        else lstFail << tr("%1：%2").arg(trTool(row.strItem), strErr);  // 20261031 ZJH 没写成：记项名与原因
-    }
-    refill();  // 20261031 ZJH 写完整表重铺一次
+    const int nDone = writeProposals([dMargin](const LimitSheetRow& row, LimitProposal* pProp) {
+        if (!row.bHasImageSet) return false;                              // 20261031 ZJH 没图集统计的不改
+        *pProp = proposeLimits(row.imageSet, dMargin, row.nDecimals);     // 20261031 ZJH 按图集统计与边距算出建议限
+        return true;                                                      // 20261104 ZJH 这一行要改
+    }, tr("全部按图集定上下限"), &lstFail);
     // 20261031 ZJH 底栏汇报：全成功说几项，有失败列出原因并停留更久
     emit hintRequested(lstFail.isEmpty()
                            ? tr("已按图集给 %1 项定限，下一件起生效（未存盘）").arg(nDone)
                            : tr("按图集定限：%1 项写入，%2 项没写：%3").arg(nDone).arg(lstFail.size()).arg(lstFail.join(tr("；"))),
                        lstFail.isEmpty() ? 5000 : 12000);
+}
+
+// 20261104 ZJH P3d：「按最近 20 件定上下限」——有产线实测的行按最近 20 件（不够按有的）的极值 ± 边距定限，算法同「全部按图集」；
+// 改了就生效、整批一步撤销（不弹确认）
+void LimitSheetPanel::onApplyRecent() {
+    if (m_bReadOnly) return;                     // 20261104 ZJH 只读：不处理（按钮也灰着）
+    const double dMargin = m_pMargin->value();   // 20261104 ZJH 边距（与按图集共用那一格）
+    QStringList lstFail;                         // 20261104 ZJH 没写成的项与原因
+    int nNoData = 0;                             // 20261104 ZJH 没有产线实测、没改的项数
+    const int nDone = writeProposals([dMargin, &nNoData](const LimitSheetRow& row, LimitProposal* pProp) {
+        if (row.bSelfJudged || !row.keys.found()) return false;              // 20261104 ZJH 说明行 / 没有键：不改
+        int nPieces = 0;                                                     // 20261104 ZJH 这一项取到几件
+        const ItemStats st = recentLineStats(row, kRecentPieces, &nPieces);  // 20261104 ZJH 最近 20 件的统计（同图集统计的口径）
+        if (nPieces <= 0 || st.n <= 0) {                                     // 20261104 ZJH 一件都没有
+            ++nNoData;                                                       // 20261104 ZJH 记一项
+            return false;                                                    // 20261104 ZJH 不改
+        }
+        *pProp = proposeLimits(st, dMargin, row.nDecimals);                  // 20261104 ZJH 同「全部按图集」：极值 ± 边距（按极差），下限向下、上限向上取整
+        return true;                                                         // 20261104 ZJH 这一行要改
+    }, tr("按最近 %1 件定上下限").arg(kRecentPieces), &lstFail);
+    QString strHint = lstFail.isEmpty()   // 20261104 ZJH 底栏那一句
+        ? tr("已按产线最近的实测给 %1 项定限，下一件起生效（未存盘；Ctrl+Z 一步撤回）").arg(nDone)
+        : tr("按最近 %1 件定限：%2 项写入，%3 项没写：%4").arg(kRecentPieces).arg(nDone).arg(lstFail.size()).arg(lstFail.join(tr("；")));
+    if (!m_pRecentNote->isHidden()) strHint += tr("（%1）").arg(m_pRecentNote->text());   // 20261104 ZJH 不够 20 件：照实说按几件算的
+    if (nNoData > 0) strHint += tr("；%1 项还没有产线实测，没改").arg(nNoData);           // 20261104 ZJH 没数据的项说一句
+    emit hintRequested(strHint, lstFail.isEmpty() ? 5000 : 12000);   // 20261104 ZJH 有失败停留更久
+}
+
+// 20261104 ZJH P3d：一批建议限值写进方案（口径见头文件）
+int LimitSheetPanel::writeProposals(const std::function<bool(const LimitSheetRow&, LimitProposal*)>& fnPropose, const QString& strUndoText, QStringList* pFails) {
+    int nDone = 0;           // 20261031 ZJH 写成的项数
+    bool bWrote = false;     // 20261104 ZJH 至少写成一个键（才登记一步撤销）
+    m_bBatch = true;         // 20261104 ZJH 进批：宿主收到逐键的 limitWritten 不各登记一步
+    for (int i = 0; i < m_vecRows.size(); ++i) {     // 20261031 ZJH 按此刻的表逐行处理
+        const LimitSheetRow row = m_vecRows.at(i);   // 拷贝：writeLimit 会改 m_vecRows[i]
+        LimitProposal prop;                          // 20261104 ZJH 这一行的建议值
+        if (!fnPropose(row, &prop)) continue;        // 20261104 ZJH 这一行不改
+        const double dMin = row.keys.strMinKey.isEmpty() ? row.dMin : prop.dMin;   // 20261031 ZJH 没有下限键的保留原值，否则用建议值
+        const double dMax = row.keys.strMaxKey.isEmpty() ? row.dMax : prop.dMax;   // 20261031 ZJH 没有上限键的保留原值，否则用建议值
+        QString strErr = limitEditError(row.keys, dMin, dMax);  // 20261031 ZJH 先查一对建议值合法不合法
+        // 先下限后上限，第一个失败就停（只写一半会造出 min>max 这种比不改更糟的状态，与判定页同款）
+        if (strErr.isEmpty() && !row.keys.strMinKey.isEmpty() && dMin != row.dMin && writeLimit(i, true, dMin, nullptr, &strErr)) bWrote = true;
+        if (strErr.isEmpty() && !row.keys.strMaxKey.isEmpty() && dMax != row.dMax && writeLimit(i, false, dMax, nullptr, &strErr)) bWrote = true;  // 20261031 ZJH 再写上限（变了才写）
+        if (strErr.isEmpty()) ++nDone;  // 20261031 ZJH 都写成了：计数
+        else if (pFails) *pFails << tr("%1：%2").arg(trTool(row.strItem), strErr);  // 20261031 ZJH 没写成：记项名与原因
+    }
+    m_bBatch = false;        // 20261104 ZJH 出批
+    if (bWrote) emit limitsBatchWritten(m_strStation, strUndoText);   // 20261104 ZJH 整批登记成一步撤销（一个键都没写成不登记）
+    refill();  // 20261031 ZJH 写完整表重铺一次
+    return nDone;            // 20261104 ZJH 交回写成了几行
+}
+
+// 20261104 ZJH P3d：突出的工具（选中判定工具开的这一页）
+void LimitSheetPanel::setFocusNode(const QString& strNode) {
+    if (strNode == m_strFocusNode) return;   // 20261104 ZJH 没变：不动
+    m_strFocusNode = strNode;                // 20261104 ZJH 记下
+    if (editing()) return;                   // 20261104 ZJH 有格子开着输入框：不当场重排（下一次 setRows 按它排）
+    applyFocusOrder();                       // 20261104 ZJH 这个工具的行挪到最前
+    refill();                                // 20261104 ZJH 重铺（加粗跟着换）
+}
+
+// 20261104 ZJH P3d：突出的工具的行挪到最前，其余按 setRows 给的原顺序（取消突出 = 回原顺序）；撤回记录按「节点|键」记，行序变了不影响
+void LimitSheetPanel::applyFocusOrder() {
+    const QString strFocus = m_strFocusNode;   // 20261104 ZJH 按值捕获
+    // 20261104 ZJH 一行在原顺序里排第几（setRows 那一刻记的；不在表里的排最后）
+    const auto fnOrder = [this](const LimitSheetRow& r) {
+        return m_mapOrder.value(r.strNode + QLatin1Char('|') + r.strSource + QLatin1Char('|') + r.strItem, static_cast<int>(m_mapOrder.size()));
+    };
+    // 20261104 ZJH 先按「是不是突出的工具」，再按原顺序（稳定排序：同键的不乱）
+    std::stable_sort(m_vecRows.begin(), m_vecRows.end(), [&strFocus, &fnOrder](const LimitSheetRow& a, const LimitSheetRow& b) {
+        const bool bA = !strFocus.isEmpty() && a.strNode == strFocus;   // 20261104 ZJH a 是突出的工具
+        const bool bB = !strFocus.isEmpty() && b.strNode == strFocus;   // 20261104 ZJH b 是突出的工具
+        if (bA != bB) return bA;                                        // 20261104 ZJH 突出的排前
+        return fnOrder(a) < fnOrder(b);                                 // 20261104 ZJH 其余按原顺序
+    });
+}
+
+// 20261104 ZJH P3d：按各行产线实测的件数摆「按最近 20 件」：一件都没有 = 灰、悬停说原因；不够 20 件 = 旁边说「只有 N 件」
+void LimitSheetPanel::refreshRecentButton() {
+    int nMin = 0;   // 20261104 ZJH 有实测的项里最少几件
+    int nMax = 0;   // 20261104 ZJH 最多几件
+    bool bAny = false;   // 20261104 ZJH 有没有一项有实测
+    // 20261104 ZJH 逐行数件（能改限的才算）
+    for (const LimitSheetRow& row : m_vecRows) {
+        if (row.bSelfJudged || !row.keys.found()) continue;   // 20261104 ZJH 说明行 / 没有键：不算
+        int nPieces = 0;                                       // 20261104 ZJH 这一项几件
+        recentLineStats(row, kRecentPieces, &nPieces);         // 20261104 ZJH 数一数（统计不要）
+        if (nPieces <= 0) continue;                            // 20261104 ZJH 没有实测：不算进「最少」
+        nMin = bAny ? std::min(nMin, nPieces) : nPieces;       // 20261104 ZJH 最少
+        nMax = std::max(nMax, nPieces);                        // 20261104 ZJH 最多
+        bAny = true;                                           // 20261104 ZJH 有了
+    }
+    m_pBtnRecent->setEnabled(!m_bReadOnly && bAny);   // 20261104 ZJH 可改且有实测才能点
+    if (!bAny) {   // 20261104 ZJH 0 件：灰着，悬停说原因与怎么办（试跑不进 SPC）
+        m_pBtnRecent->setToolTip(tr("产线还没有这几项的实测（SPC 里一件都没有）：开线跑几件再按它定。试跑一帧不进 SPC"));
+    } else {       // 20261104 ZJH 有实测：说怎么算
+        m_pBtnRecent->setToolTip(tr("用产线最近 %1 件的实测（SPC 序列），按极值 ± 边距（按极差）定上下限——与「全部按图集」同一套算法。"
+                                    "改完立即生效（下一件起），Ctrl+Z 一步撤回").arg(kRecentPieces));
+    }
+    const QString strNote = recentPiecesNote(nMin, nMax, kRecentPieces);   // 20261104 ZJH 不够 20 件那一句
+    m_pRecentNote->setText(strNote);                                       // 20261104 ZJH 写上
+    m_pRecentNote->setToolTip(strNote);                                    // 20261104 ZJH 窄了截断时悬停看全
+    m_pRecentNote->setVisible(!strNote.isEmpty());                         // 20261104 ZJH 有话才露
+    int nImageSet = 0;   // 20261104 ZJH 有图集统计的项数（边距框按两颗任一能点摆）
+    for (const LimitSheetRow& row : m_vecRows) if (row.bHasImageSet) ++nImageSet;   // 20261104 ZJH 数
+    m_pMargin->setEnabled(!m_bReadOnly && (nImageSet > 0 || bAny));        // 20261104 ZJH 两颗任一能点，边距就能改
 }
 
 // 20261031 ZJH 「撤回本页改动」：逐键写回第一次改之前的值
@@ -399,6 +556,24 @@ QString LimitSheetPanel::cellText(int nRow, int nCol) const {
 
 // 20261102 ZJH 用例口：表头下那行小字
 QString LimitSheetPanel::editHintText() const { return m_pEditHint->isHidden() ? QString() : m_pEditHint->text(); }   // 20261102 ZJH 藏着交空
+
+// 20261104 ZJH P3d 用例口：这一行「判定」格的字
+QString LimitSheetPanel::verdictText(int nRow) const { return cellText(nRow, kColVerdict); }
+
+// 20261104 ZJH P3d 用例口：这一行「判定」格的字色
+QColor LimitSheetPanel::verdictColor(int nRow) const {
+    const QTableWidgetItem* p = m_pTable->item(nRow, kColVerdict);   // 20261104 ZJH 这一格（越界为空）
+    return p ? p->foreground().color() : QColor();                   // 20261104 ZJH 有就交回字色
+}
+
+// 20261104 ZJH P3d 用例口：这一行检查项格加粗了没有
+bool LimitSheetPanel::rowEmphasized(int nRow) const {
+    const QTableWidgetItem* p = m_pTable->item(nRow, kColItem);   // 20261104 ZJH 这一格（越界为空）
+    return p && p->font().bold();                                 // 20261104 ZJH 加粗 = 突出的工具
+}
+
+// 20261104 ZJH P3d 用例口：「只有 N 件」那一句
+QString LimitSheetPanel::recentNoteText() const { return m_pRecentNote->isHidden() ? QString() : m_pRecentNote->text(); }   // 20261104 ZJH 藏着交空
 
 // 20261031 ZJH 按撤回记录的条数改按钮文字与可用性
 void LimitSheetPanel::refreshRevertButton() {

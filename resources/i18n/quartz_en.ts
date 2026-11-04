@@ -23381,6 +23381,21 @@ Connection status appears here after starting</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::JudgeStepPage</name>
+        <message>
+            <source>判定 · 上下限</source>
+            <translation>Judge · limits</translation>
+        </message>
+        <message>
+            <source>工具页</source>
+            <translation>Tool page</translation>
+        </message>
+        <message>
+            <source>开「%1」的工具页（输入、卡片、读数、更多设置……）；左上「‹ 判定」回到这一页</source>
+            <translation>Open the tool page of "%1" (inputs, cards, readouts, more settings...); "‹ Judge" at the top left comes back here</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::LayoutSet</name>
         <message>
             <source>操作员画面</source>
@@ -23532,6 +23547,18 @@ Connection status appears here after starting</translation>
             <source>未运行</source>
             <translation>Not run</translation>
         </message>
+        <message>
+            <source>缺值</source>
+            <translation>No value</translation>
+        </message>
+        <message>
+            <source>只有 %1 件，按这 %1 件算</source>
+            <translation>Only %1 parts, computed from these %1</translation>
+        </message>
+        <message>
+            <source>有的项只有 %1 件，按各自有的算</source>
+            <translation>Some items have only %1 parts, each computed from what it has</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::LimitSheetPanel</name>
@@ -23576,8 +23603,16 @@ Connection status appears here after starting</translation>
             <translation>Double-click a Min / Max cell to type, Enter applies</translation>
         </message>
         <message>
+            <source>判定</source>
+            <translation>Verdict</translation>
+        </message>
+        <message>
             <source>先点「试跑一帧」，或启动产线跑一轮</source>
             <translation>Click "Trial Run" first, or start the line for one cycle</translation>
+        </message>
+        <message>
+            <source>按最近 %1 件定上下限</source>
+            <translation>Limits from Last %1 Parts</translation>
         </message>
         <message>
             <source>工位「%1」</source>
@@ -23624,6 +23659,18 @@ Min %3  Max %4  Mean %5%6</translation>
             <translation>Line, recent</translation>
         </message>
         <message>
+            <source>这个 AI 工具自己判（阈值在工具里），这里不另判</source>
+            <translation>This AI tool judges by itself (thresholds are in the tool); not judged again here</translation>
+        </message>
+        <message>
+            <source>缺值：最近一次（试跑或产线）没有这一项的实测——没跑到这个工具，或者没量出来</source>
+            <translation>No value: the latest run (trial or line) has no measurement for this item - the tool was not reached, or nothing was measured</translation>
+        </message>
+        <message>
+            <source>最近一次（试跑或产线）的判定，实测 %1；改了上下限，下一次试跑 / 下一件起按新限判</source>
+            <translation>Verdict of the latest run (trial or line), measured %1; after a limit change the next trial / next part is judged by the new limits</translation>
+        </message>
+        <message>
             <source>「%1」不是数——写数，或清空 / 写「不限」放开这一边</source>
             <translation>"%1" is not a number — type a number, or clear the cell / type "Unlimited" to open that side</translation>
         </message>
@@ -23664,6 +23711,22 @@ Min %3  Max %4  Mean %5%6</translation>
             <translation>Cancel</translation>
         </message>
         <message>
+            <source>全部按图集定上下限</source>
+            <translation>Set all limits from the image set</translation>
+        </message>
+        <message>
+            <source>已按产线最近的实测给 %1 项定限，下一件起生效（未存盘；Ctrl+Z 一步撤回）</source>
+            <translation>Limits set for %1 items from the latest line measurements, effective from the next part (not saved; Ctrl+Z undoes it in one step)</translation>
+        </message>
+        <message>
+            <source>按最近 %1 件定限：%2 项写入，%3 项没写：%4</source>
+            <translation>Limits from last %1 parts: %2 items written, %3 not written: %4</translation>
+        </message>
+        <message>
+            <source>；%1 项还没有产线实测，没改</source>
+            <translation>; %1 items have no line measurements yet and were left unchanged</translation>
+        </message>
+        <message>
             <source>%1：%2</source>
             <translation>%1: %2</translation>
         </message>
@@ -23678,6 +23741,14 @@ Min %3  Max %4  Mean %5%6</translation>
         <message>
             <source>；</source>
             <translation>; </translation>
+        </message>
+        <message>
+            <source>产线还没有这几项的实测（SPC 里一件都没有）：开线跑几件再按它定。试跑一帧不进 SPC</source>
+            <translation>The line has no measurements for these items yet (nothing in SPC): run a few parts on the line first. Trial runs do not go into SPC</translation>
+        </message>
+        <message>
+            <source>用产线最近 %1 件的实测（SPC 序列），按极值 ± 边距（按极差）定上下限——与「全部按图集」同一套算法。改完立即生效（下一件起），Ctrl+Z 一步撤回</source>
+            <translation>Set limits from the last %1 line measurements (SPC series): extremes ± margin (of the range) - the same algorithm as "All from Image Set". Takes effect at once (from the next part); Ctrl+Z undoes it in one step</translation>
         </message>
         <message>
             <source>%1.%2：%3</source>
@@ -28374,10 +28445,6 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Assembly trunk steps have no more settings: click the card on the stage board to edit its parameters</translation>
         </message>
         <message>
-            <source>判定 · 上下限</source>
-            <translation>Judge · limits</translation>
-        </message>
-        <message>
             <source>输出 · 配方参数和结果</source>
             <translation>Output · recipe parameters and results</translation>
         </message>
@@ -28402,12 +28469,36 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Template</translation>
         </message>
         <message>
+            <source>判定</source>
+            <translation>Verdict</translation>
+        </message>
+        <message>
             <source>判定这一页没有工具参数。上下限在中间的表里改；每个工具自己的判定限在它的参数里「判定」那一组。</source>
             <translation>This page has no tool parameters. Edit the limits in the table in the middle; each tool's own judge limits are in its "Judge" parameter group.</translation>
         </message>
         <message>
             <source>这一步没有工具参数。</source>
             <translation>This step has no tool parameters.</translation>
+        </message>
+        <message>
+            <source>叠加：最近一次试跑</source>
+            <translation>Overlay: latest trial run</translation>
+        </message>
+        <message>
+            <source>产线最近一件的图与叠加</source>
+            <translation>Image and overlay of the latest line part</translation>
+        </message>
+        <message>
+            <source>叠加：产线最近一件</source>
+            <translation>Overlay: latest line part</translation>
+        </message>
+        <message>
+            <source>还没跑过：先点「试跑一帧」</source>
+            <translation>Not run yet: click "Trial Run" first</translation>
+        </message>
+        <message>
+            <source>%1 · %2</source>
+            <translation>%1 · %2</translation>
         </message>
         <message>
             <source>还没有图像源：在左下工具库「采集」里双击「图像源」加进来</source>
