@@ -7913,6 +7913,12 @@ int scenarioJudgeSource(const QString& strRoot) {
         ci.strUnit = QStringLiteral("px");                   // 20261104 ZJH 单位
         ci.bOk = false;                                      // 20261104 ZJH 没过
         pPack->items << ci;                                  // 20261104 ZJH 收进显示包
+        // 20261104 ZJH P3 评审第 4 条：再一项没量出来（NaN，检查项照例判不合格）——总表判定列写「缺值」，步骤条不能把它算成「没过」
+        quartz::abi::CheckItem ciMiss = ci;                  // 20261104 ZJH 同节点同来源、另一个名字（总表另起一行）
+        ciMiss.strName = QStringLiteral("宽度2");            // 20261104 ZJH 项名
+        ciMiss.dValue = std::numeric_limits<double>::quiet_NaN();   // 20261104 ZJH 没量出来
+        ciMiss.bOk = false;                                  // 20261104 ZJH NaN 一律判不合格
+        pPack->items << ciMiss;                              // 20261104 ZJH 收进显示包
         pPack->bOk = false;                                  // 20261104 ZJH 工位不合格
         RecordView rv;                       // 20261104 ZJH 一条记录（不带帧：只更新判定与缓存）
         rv.strStation = QStringLiteral("S1");                // 20261104 ZJH 工位
@@ -7936,8 +7942,9 @@ int scenarioJudgeSource(const QString& strRoot) {
     expect(pSteps && pBar && pSheet, "step bar, editor bar and limit sheet found");
     if (!pSteps || !pBar || !pSheet) return g_nFails;   // 20261104 ZJH 缺一样做不下去
     const auto fnStep = [pSteps](InspectStep e) { return pSteps->steps().value(static_cast<int>(e)); };   // 20261104 ZJH 取一步（拷贝）
-    expect(fnStep(InspectStep::Judge).state == InspectStepState::Warn && fnStep(InspectStep::Judge).strWhy == QStringLiteral("1 项没过"),
-           "before any trial the judge step follows the production record (1 item failed)", fnStep(InspectStep::Judge).strWhy);
+    // 20261104 ZJH P3 评审第 4 条：与总表判定列同一口径——NG 的那一项算没过，NaN 那一项是缺值（另说一句，不算没过）
+    expect(fnStep(InspectStep::Judge).state == InspectStepState::Warn && fnStep(InspectStep::Judge).strWhy == QStringLiteral("1 项没过，1 项缺值"),
+           "before any trial the judge step follows the production record (1 item failed, 1 missing)", fnStep(InspectStep::Judge).strWhy);
     // 20261104 ZJH ③ 改限：卡尺上下限放宽到 1–1000（工作区改值那一路：校验、写方案、可撤销）
     QString strWhy;   // 20261104 ZJH 写不进的原因
     expect(pEd->setParamValue(kCal, QStringLiteral("min"), 1.0, &strWhy) && pEd->setParamValue(kCal, QStringLiteral("max"), 1000.0, &strWhy),
@@ -8026,6 +8033,7 @@ int p3dRowOf(LimitSheetPanel* pSheet, const QString& strA, const QString& strB) 
 int scenarioJudgePage(const QString& strRoot) {
     const QString strImg = p3dWriteBarImage(strRoot);   // 20261104 ZJH 调机图
     const QString kSrc = QStringLiteral("图像源"), kCal = QStringLiteral("卡尺"), kJudge = QStringLiteral("判定");   // 20261104 ZJH 节点名
+    const QString kCalc = QStringLiteral("计算");       // 20261104 ZJH P3 评审第 8 条：计算节点
     auto* pRig = new DesignUiRig();   // 20261104 ZJH 故意不释放（进程收尾一把杀）
     // 20261104 ZJH 台架：S1 的流程在建窗口与编辑器之前写进方案
     expect(pRig->setUp(true, strRoot, [&](qv::Solution& sol) {
@@ -8042,8 +8050,18 @@ int scenarioJudgePage(const QString& strRoot) {
         qv::FlowNode judge;                     // 20261104 ZJH 判定：判定类工具（选中它也开判定页）
         judge.strName = kJudge;                                              // 20261104 ZJH 节点名
         judge.strType = QStringLiteral("Judge");                             // 20261104 ZJH 类型
-        st.flow.nodes << src << cal << judge;                                // 20261104 ZJH 三个节点
-        st.flow.edges << qv::FlowEdge{kSrc, kCal} << qv::FlowEdge{kCal, kJudge};   // 20261104 ZJH 图像源 → 卡尺 → 判定
+        // 20261104 ZJH P3 评审第 11 条：一条规则（卡尺宽度 0–1000）——它的项进总表（限值键 rule1Min / rule1Max）
+        judge.params.set(QStringLiteral("rule1Left"), kCal + QStringLiteral(".value"));   // 20261104 ZJH 左字段：卡尺的值
+        judge.params.set(QStringLiteral("rule1Min"), 0.0);                                // 20261104 ZJH 下限
+        judge.params.set(QStringLiteral("rule1Max"), 1000.0);                             // 20261104 ZJH 上限
+        judge.params.set(QStringLiteral("rule1Name"), QStringLiteral("宽度复核"));       // 20261104 ZJH 显示名
+        // 20261104 ZJH P3 评审第 8 条：计算节点（判定类，但选中它进它的工作区，不开判定页）——一条规则，它的项也进总表（限值在 rules 原文）
+        qv::FlowNode calc;
+        calc.strName = kCalc;                                                // 20261104 ZJH 节点名
+        calc.strType = QStringLiteral("Calc");                               // 20261104 ZJH 类型
+        calc.params.set(QStringLiteral("rules"), QStringLiteral(R"js([{"name": "间距", "expr": "{%1.value}", "min": 0, "max": 1000}])js").arg(kCal));   // 20261104 ZJH 一条规则
+        st.flow.nodes << src << cal << judge << calc;                        // 20261104 ZJH 四个节点
+        st.flow.edges << qv::FlowEdge{kSrc, kCal} << qv::FlowEdge{kCal, kJudge} << qv::FlowEdge{kCal, kCalc};   // 20261104 ZJH 图像源 → 卡尺 → 判定 / 计算
     }), "rig set up");
     RunWindow* pWin = pRig->pWin.get();             // 20261104 ZJH 运行画面
     FlowEditController* pEd = pRig->pEditor.get();  // 20261104 ZJH 编辑器
@@ -8142,6 +8160,19 @@ int scenarioJudgePage(const QString& strRoot) {
            "the verdict column follows the trial result: OK", pBar->hintText());
     nRow = p3dRowOf(pSheet, kCal, QStringLiteral("宽度"));
     expect(nRow >= 0 && pSheet->verdictColor(nRow) == tk.colorOkText, "OK is green like the recent runs page");
+    // 20261104 ZJH P3 评审第 11 条：判定工具的规则、计算工具的规则也进总表（原来取键对不上：这两类工具的项一行都没有）
+    expect(p3dRowOf(pSheet, kJudge, QStringLiteral("宽度复核")) >= 0 && p3dRowOf(pSheet, kCalc, QStringLiteral("间距")) >= 0,
+           "the judge tool's rule and the calc tool's rule are rows of the sheet", pSheet->rowText(0));
+    // 20261104 ZJH P3 评审第 6 条：判定页开着、同一条记录（这一轮试跑）再刷两次（图集统计又来了：总表当场重建、图跟着刷）——大图不重画
+    {
+        const int nDraws0 = pJudge->drawCount();   // 20261104 ZJH 此刻画过几回
+        pWin->setImageSetStats(QStringLiteral("S1"), {stat});
+        pump(150);
+        pWin->setImageSetStats(QStringLiteral("S1"), {stat});
+        pump(150);
+        expect(pJudge->drawCount() == nDraws0, "the same record refreshed twice does not redraw the big image",
+               QStringLiteral("%1 -> %2").arg(nDraws0).arg(pJudge->drawCount()));
+    }
     // 20261104 ZJH ⑤ 在工具流程上点「判定」工具：还是判定页（工具模式）
     expect(pView->clickNode(kJudge), "click the judge tool on the tool flow");
     pump(250);
@@ -8150,6 +8181,9 @@ int scenarioJudgePage(const QString& strRoot) {
     expect(pJudge->tool() == kJudge && pWin->judgeTool() == kJudge && pJudge->toolPageButton()->isVisible(), "the header offers the tool page", pJudge->tool());
     expect(pCol->stepNote().isEmpty(), "the side column shows the judge tool's parameters (no step note)", pCol->stepNote());
     expect(pSteps->currentStep() == InspectStep::Judge, "the step bar lights judge");
+    // 20261104 ZJH P3 评审第 11 条：选中判定工具开的判定页——它自己的项（规则「宽度复核」）排在最前、加粗
+    expect(pSheet->focusNode() == kJudge && pSheet->rowText(0).startsWith(kJudge) && pSheet->rowEmphasized(0),
+           "the judge tool's own rows come first and bold", pSheet->rowText(0));
     expect(pGrid->count() == nItems, "no extra grid items after the tool entry", QString::number(pGrid->count()));
     // 20261104 ZJH ⑥ 「工具页」：中间换成这个判定工具的工作区；「‹ 判定」回来
     pJudge->toolPageButton()->click();   // 20261104 ZJH 与人点同一条路
@@ -8176,6 +8210,18 @@ int scenarioJudgePage(const QString& strRoot) {
     pump(250);
     expect(pWin->shownStepPage() == pJudge && pJudge->tool().isEmpty() && !pJudge->toolPageButton()->isVisible() && !pCol->stepNote().isEmpty(),
            "the step entry is the plain judge page", pJudge->tool());
+    // 20261104 ZJH ⑧ P3 评审第 8 条（裁定）：只有「判定」类型开判定页——点计算工具进它的工作区（卡片在那里）；
+    // 再点步骤条「判定」：判定页里它的项排前、加粗（步骤条进的样子：不露「工具页」）
+    expect(pView->clickNode(kCalc), "click the calc tool on the tool flow");
+    pump(250);
+    expect(pWin->shownStepPage() == nullptr && fnPos(pWs) == strCell && pWs->isVisible() && !pJudge->isVisible() && pEd->currentNode() == kCalc,
+           "a calc tool opens its workspace, not the judge page", fnPos(pWs) + QStringLiteral(" ") + pEd->currentNode());
+    expect(pSteps->clickStep(InspectStep::Judge), "click the judge step while the calc tool is selected");
+    pump(250);
+    expect(pWin->shownStepPage() == pJudge && pJudge->tool().isEmpty() && !pJudge->toolPageButton()->isVisible(), "the step entry is still the plain judge page");
+    expect(pSheet->focusNode() == kCalc && pSheet->rowText(0).startsWith(kCalc) && pSheet->rowEmphasized(0),
+           "the judge page puts the selected calc tool's rows first and bold", pSheet->rowText(0));
+    expect(pGrid->count() == nItems, "no extra grid items after the calc entry", QString::number(pGrid->count()));
     AppMode::instance().setMode(AppMode::Mode::Run);   // 20261104 ZJH 回生产态收尾
     pump(100);
     return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
@@ -8194,6 +8240,7 @@ int scenarioJudgePage(const QString& strRoot) {
 int scenarioJudgeRecent(const QString& strRoot) {
     const QString strImg = p3dWriteBarImage(strRoot);   // 20261104 ZJH 调机图
     const QString kSrc = QStringLiteral("图像源"), kCal = QStringLiteral("卡尺");   // 20261104 ZJH 节点名
+    const QString kJudge = QStringLiteral("判定"), kCalc = QStringLiteral("计算");  // 20261104 ZJH P3 评审第 11 条：判定、计算两个工具
     auto* pRig = new DesignUiRig();   // 20261104 ZJH 故意不释放（进程收尾一把杀）
     // 20261104 ZJH 台架：S1 的流程在建窗口与编辑器之前写进方案
     expect(pRig->setUp(true, strRoot, [&](qv::Solution& sol) {
@@ -8206,8 +8253,20 @@ int scenarioJudgeRecent(const QString& strRoot) {
         qv::FlowNode cal;                       // 20261104 ZJH 卡尺（限值缺省）
         cal.strName = kCal;                                                  // 20261104 ZJH 节点名
         cal.strType = QStringLiteral("Caliper");                             // 20261104 ZJH 类型
-        st.flow.nodes << src << cal;                                         // 20261104 ZJH 两个节点
-        st.flow.edges << qv::FlowEdge{kSrc, kCal};                           // 20261104 ZJH 图像源 → 卡尺
+        // 20261104 ZJH P3 评审第 11 条：判定工具一条规则（限值键 rule1Min / rule1Max）、计算工具一条规则（限值在 rules 原文）——总表里改它们
+        qv::FlowNode judge;
+        judge.strName = kJudge;                                              // 20261104 ZJH 节点名
+        judge.strType = QStringLiteral("Judge");                             // 20261104 ZJH 类型
+        judge.params.set(QStringLiteral("rule1Left"), kCal + QStringLiteral(".value"));   // 20261104 ZJH 左字段：卡尺的值
+        judge.params.set(QStringLiteral("rule1Min"), 0.0);                                // 20261104 ZJH 下限
+        judge.params.set(QStringLiteral("rule1Max"), 1000.0);                             // 20261104 ZJH 上限
+        judge.params.set(QStringLiteral("rule1Name"), QStringLiteral("宽度复核"));       // 20261104 ZJH 显示名
+        qv::FlowNode calc;
+        calc.strName = kCalc;                                                // 20261104 ZJH 节点名
+        calc.strType = QStringLiteral("Calc");                               // 20261104 ZJH 类型
+        calc.params.set(QStringLiteral("rules"), QStringLiteral(R"js([{"name": "间距", "expr": "{%1.value}", "min": 0, "max": 1000}])js").arg(kCal));   // 20261104 ZJH 一条规则
+        st.flow.nodes << src << cal << judge << calc;                        // 20261104 ZJH 四个节点
+        st.flow.edges << qv::FlowEdge{kSrc, kCal} << qv::FlowEdge{kCal, kJudge} << qv::FlowEdge{kCal, kCalc};   // 20261104 ZJH 图像源 → 卡尺 → 判定 / 计算
     }), "rig set up");
     RunWindow* pWin = pRig->pWin.get();             // 20261104 ZJH 运行画面
     FlowEditController* pEd = pRig->pEditor.get();  // 20261104 ZJH 编辑器
@@ -8274,6 +8333,9 @@ int scenarioJudgeRecent(const QString& strRoot) {
     fnReenter();
     expect(pRecentBtn->isEnabled() && pSheet->recentNoteText() == QStringLiteral("只有 5 件，按这 5 件算"), "five pieces: the button is live and says only 5",
            pSheet->recentNoteText());
+    // 20261104 ZJH P3 评审第 9 条：悬停写明「件」的口径——同一记录号算一件；穴位模式一件含几个穴的值
+    expect(pRecentBtn->toolTip().contains(QStringLiteral("同一记录号算一件")) && pRecentBtn->toolTip().contains(QStringLiteral("穴")),
+           "the hover says what a piece is (one record number; a piece holds every cavity's value)", pRecentBtn->toolTip());
     // 20261104 ZJH ③ 点它：方案里的上下限 = 「全部按图集」那套算法；撤销栈只多一步
     int nDecimals = 2;   // 20261104 ZJH 卡尺上下限的小数位（跟规格）
     for (const quartz::abi::ParamSpec& s : pRig->registry.paramSpecs(QStringLiteral("Caliper"))) {
@@ -8316,6 +8378,44 @@ int scenarioJudgeRecent(const QString& strRoot) {
     expect(std::abs(fnLive("min").toDouble() - want20.dMin) < 1e-9 && std::abs(fnLive("max").toDouble() - want20.dMax) < 1e-9,
            "only the last 20 pieces count",
            QStringLiteral("%1 / %2 vs %3 / %4").arg(fnLive("min").toDouble()).arg(fnLive("max").toDouble()).arg(want20.dMin).arg(want20.dMax));
+    // 20261104 ZJH ⑤b P3 评审第 11 条：判定工具的规则、计算工具的规则在总表里改得动——写回方案（判定：rule1Max；计算：rules 原文那一条）、一步撤销
+    {
+        const auto fnParam = [pRig](const QString& strNode, const QString& strKey) {   // 20261104 ZJH 方案里某个节点的参数（每次现找：撤销会整份换方案）
+            const qv::StationDef* pSt = pRig->sol.station(QStringLiteral("S1"));
+            const qv::FlowNode* pN = pSt ? pSt->flow.node(strNode) : nullptr;
+            return pN ? pN->params.value(strKey) : QVariant();
+        };
+        const auto fnRuleMax = [&fnParam, kCalc] {   // 20261104 ZJH 计算节点规则原文里第一条的上限
+            const QJsonArray arr = QJsonDocument::fromJson(fnParam(kCalc, QStringLiteral("rules")).toString().toUtf8()).array();
+            return arr.isEmpty() ? -1.0 : arr.at(0).toObject().value(QStringLiteral("max")).toDouble(-1.0);
+        };
+        auto* pTable = pSheet->findChild<QTableWidget*>();   // 20261104 ZJH 总表里的表格
+        int nJ = p3dRowOf(pSheet, kJudge, QStringLiteral("宽度复核"));   // 20261104 ZJH 判定规则那一行
+        expect(pTable && nJ >= 0 && pSheet->cellText(nJ, 3) == QStringLiteral("1000"), "the judge rule is a row with its upper limit", nJ >= 0 ? pSheet->cellText(nJ, 3) : QString());
+        if (pTable && nJ >= 0) {
+            const int nIdx1 = pSession->stack()->index();   // 20261104 ZJH 撤销栈此刻
+            pTable->item(nJ, 3)->setText(QStringLiteral("900"));   // 20261104 ZJH 上限格敲 900（同双击输入回车）
+            pump(300);
+            expect(std::abs(fnParam(kJudge, QStringLiteral("rule1Max")).toDouble() - 900.0) < 1e-9 && pSession->stack()->index() == nIdx1 + 1,
+                   "the judge rule's upper limit is written (rule1Max) in one undo step", fnParam(kJudge, QStringLiteral("rule1Max")).toString());
+            pWin->undoRedo(true);   // 20261104 ZJH 撤销
+            pump(300);
+            expect(std::abs(fnParam(kJudge, QStringLiteral("rule1Max")).toDouble() - 1000.0) < 1e-9, "undo puts the judge rule's limit back",
+                   fnParam(kJudge, QStringLiteral("rule1Max")).toString());
+        }
+        const int nC = p3dRowOf(pSheet, kCalc, QStringLiteral("间距"));   // 20261104 ZJH 计算规则那一行（撤销后表重建过：重找）
+        expect(pTable && nC >= 0 && pSheet->cellText(nC, 3) == QStringLiteral("1000"), "the calc rule is a row with its upper limit", nC >= 0 ? pSheet->cellText(nC, 3) : QString());
+        if (pTable && nC >= 0) {
+            const int nIdx2 = pSession->stack()->index();   // 20261104 ZJH 撤销栈此刻
+            pTable->item(nC, 3)->setText(QStringLiteral("800"));   // 20261104 ZJH 上限格敲 800
+            pump(300);
+            expect(std::abs(fnRuleMax() - 800.0) < 1e-9 && pSession->stack()->index() == nIdx2 + 1, "the calc rule's upper limit is written into the rules text in one undo step",
+                   fnParam(kCalc, QStringLiteral("rules")).toString());
+            pWin->undoRedo(true);   // 20261104 ZJH 撤销
+            pump(300);
+            expect(std::abs(fnRuleMax() - 1000.0) < 1e-9, "undo puts the calc rule's limit back", fnParam(kCalc, QStringLiteral("rules")).toString());
+        }
+    }
     // 20261104 ZJH ⑥ 总表单独核：突出一个工具——它的行排前、加粗；取消突出回原顺序
     auto* pLone = new LimitSheetPanel();   // 20261104 ZJH 故意不释放
     pLone->resize(800, 300);

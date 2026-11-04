@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 13:12 - P3 评审修复
+- **修改文件**: `src/09界面/编辑器/SourceCameraPanel.h/.cpp`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/SideParamPanel.h/.cpp`、`ToolWorkspaceRows.h`、`src/09界面/模板制作/TemplatePage.cpp`、`src/09界面/节点设置/JudgeMath.h/.cpp`、`src/09界面/运行画面/InspectSteps.h/.cpp`、`LimitSheet.h/.cpp`、`LimitSheetPanel.h/.cpp`、`RunWindow.h/.cpp`、`StepPages.h/.cpp`、`src/tests/TestAsmUi.cpp`、`TestUiDesignerUi.cpp`、`TestLimitSheet.cpp`、`TestInspectSteps.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 图像源卡片：路径框打字没回车就点别的卡，先把路径交了再写别的，重摆时挡住旧框的信号，卡片不再建两遍、撤销顺序对；来源 / 路径 / 转灰度卡按权限与锁灰掉并说原因，右栏「图像源读」锁住时「加进本工位 / 新增一台」灰掉、入口也查锁。右栏等帧超时停手 0.3 s 或回车 / 失焦才交，连点只重装一次、撤销一步。步骤条没过的项与判定列同一判据（NG 才算，缺值另计）。判定工具的 ruleN 限值、计算工具 rules 里的限值进上下限总表，能改能撤销；只有「判定」类型选中时开判定页，计算 / 数据历史进它们的工作区。判定页每秒刷新不再逐行重数件数、同一条记录不重画大图。延后刷新改判 QPointer（宿主先销毁不崩）；「按最近 20 件」悬停写明口径；模板页右栏收的键与参数区一致
+- **关联功能**: 调机界面重排 P3
+
 ### 11:00 - 判定页（P3 第四刀）
 - **修改文件**: `src/09界面/运行画面/LimitSheet.h/.cpp`、`LimitSheetPanel.h/.cpp`、`StepPages.h/.cpp`、`RunWindow.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/tests/TestLimitSheet.cpp`、`TestUiDesignerUi.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 新增

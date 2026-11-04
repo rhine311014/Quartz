@@ -14,6 +14,7 @@
 #include <QString>
 #include <QVector>
 #include <QWidget>
+#include <memory>   // 20261104 ZJH P3 评审第 6 条：判定页记着上一回画的帧与显示包
 
 class QLabel;        // 20261103 ZJH 前向声明：检查单每行的字
 class QPushButton;   // 20261103 ZJH 前向声明：「去这一步」与两颗动作按钮
@@ -62,6 +63,7 @@ public:
     QWidget* imageBlock() const { return m_pImageBox; }        // 20261104 ZJH 用例：图块（小字 + 图；量它在表上面）
     QPushButton* toolPageButton() const { return m_pBtnTool; } // 20261104 ZJH 用例：「工具页」
     QString captionText() const;                               // 20261104 ZJH 用例：图上方那一行
+    int drawCount() const { return m_nDraws; }                 // 20261104 ZJH P3 评审第 6 条用例：大图真画过几回（同一条记录再给不重画）
 
 signals:
     void toolPageRequested();   // 20261104 ZJH 点了「工具页」（宿主把中间那一格换成这个判定工具的工作区，左上「‹ 判定」回来）
@@ -70,6 +72,13 @@ private:
     QWidget* m_pImageBox = nullptr;     // 20261104 ZJH 图块：小字 + 图
     QLabel* m_pCaption = nullptr;       // 20261104 ZJH 图上方那一行（调机图 · 叠加来自哪一次）
     HalconView* m_pView = nullptr;      // 20261104 ZJH 本页自己的图（构造时建在图块里，之后不换父）
+    int m_nDraws = 0;                   // 20261104 ZJH P3 评审第 6 条：大图画过几回（用例数）
+    // 20261104 ZJH P3 评审第 6 条：上一回画的那一条的帧与显示包（攥着引用：认「同一条」靠它们，攥着就不会被释放后地址复用骗过；图本来就攥着这一帧）
+    bool m_bHasLast = false;                         // 20261104 ZJH 画过没有
+    std::shared_ptr<const void> m_pLastFrame;        // 20261104 ZJH 上一回的帧
+    std::shared_ptr<const void> m_pLastDisplay;      // 20261104 ZJH 上一回的显示包
+    QString m_strLastStation;                        // 20261104 ZJH 上一回的工位
+    quint64 m_nLastSeq = 0;                          // 20261104 ZJH 上一回的运行序号
     QPushButton* m_pBtnTool = nullptr;  // 20261104 ZJH 「工具页」（选中判定工具开的才露）
     QString m_strTool;                  // 20261104 ZJH 此刻按哪个判定工具开的
 };

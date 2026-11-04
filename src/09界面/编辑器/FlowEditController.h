@@ -172,7 +172,7 @@ public:
     void setAdvancedSetupAvailable(bool bOn);
     // 20261010 ZJH Q1-13：当前工位的结构锁（装配工位的主干：非空 = 锁着，内容是给人看的原因）
     QString structureLock() const { return m_strStructLock; }
-    ToolWorkspace* workspaceForTest() const { return m_pWorkspace; }   // 20261027 ZJH P2-h4：用例点「更多设置…」
+    ToolWorkspace* workspaceForTest() const;   // 20261027 ZJH P2-h4：用例点「更多设置…」（20261104 ZJH P3 评审第 5 条：成员改成守卫指针，定义挪进 .cpp：这里只有前置声明）
     // 20260909 ZJH U1-d Task 3：预览条此刻显示的那一帧（可空）。给 Task 6 的节点设置窗口当"初始工作图"用——
     // 从编辑器打开设置窗口时，用户看着的就是这一帧，窗口该拿同一张图开工，而不是自己再去要一帧。只读访问器，
     // 不改任何状态；帧本身是 shared_ptr，取出来的这一份会把池块多钉住一会儿（设置窗口拿去深拷贝后即释放）
@@ -234,8 +234,8 @@ public:
     QWidget* toolFlowWidget() const;                     // 20261011 ZJH Q2b-T4：工具流程视图（检测工位调机态替画布露面）
     ToolFlowView* toolFlowView() const;   // 20261011 ZJH 用例（20261104 ZJH P3a：成员改成守卫指针，定义挪进 .cpp：这里 ToolFlowView 只有前置声明）
     QWidget* workspaceWidget() const;                    // 20261011 ZJH Q2b-T5：工具工作区（检测工位调机态的中间那块，预览条住在它里面）
-    ToolWorkspace* toolWorkspace() const { return m_pWorkspace; }   // 20261011 ZJH 用例
-    ExposePage* exposePage() const { return m_pExposePage; }       // 20261015 ZJH Q13c-T4：用例（20261103 ZJH S1b：运行画面也用它——换父进「输出」步骤页）
+    ToolWorkspace* toolWorkspace() const;   // 20261011 ZJH 用例（20261104 ZJH P3 评审第 5 条：宿主先没了 = 空；定义在 .cpp）
+    ExposePage* exposePage() const;   // 20261015 ZJH Q13c-T4：用例（20261103 ZJH S1b：运行画面也用它——换父进「输出」步骤页；20261104 ZJH P3 评审第 5 条：守卫指针，宿主先没了 = 空，定义在 .cpp）
     // 20260922 ZJH 部件已经被宿主接管：本窗口从此不该再被 show()。
     // 置真之后 openStation 只切工位、不摆窗口（原实现末尾会 show + raise + activateWindow）
     // 20260930 ZJH 置真同时把流程清单装进右栏页签第三页「流程」；置假摘回左栏工具箱底下
@@ -247,7 +247,7 @@ public:
     QWidget* sourcePageWidget() const { return m_pSourceHost; }
     // 20261104 ZJH P2a（设计 §4 P2「判定档、专家档进右栏」）：整页右栏上块的参数面板（工具说明、未标定提示、图像源页、判定 / 专家 / 显示三组一行一项）。
     // 编辑器随工作区一起刷它（refreshWorkspace）、接它的改值 / 开放信号走工作区页签同一条写入口；宿主（运行画面）换父摆进右栏上块。没宿主接时认本对象作父、藏着
-    SideParamPanel* sideParamPanel() const { return m_pSideParams; }
+    SideParamPanel* sideParamPanel() const;   // 20261104 ZJH P3 评审第 5 条：宿主先没了 = 空（定义在 .cpp）
     QString nodeTypeOf(const QString& strNode) const;   // 20261103 ZJH S1a：草稿里这个工具的类型（没有 = 空；宿主认「选中的是不是图像源」）
     // 20261026 ZJH P2-c3（设计 2026-10-26-quartz-p2c-multicam-design「c3」）：「图像源」页就地改相机的钩子（组合根接装配器；
     // 不给 = 页上的曝光 / 增益显示方案值、改不了）。撤 / 重做换回相机参数之后页面自己刷新、发 cameraFeatureEdited
@@ -352,7 +352,7 @@ public:
     // 20261027 ZJH 评审 I6：批跑器第一次挑时才向组合根要（它常驻一条工作线程、可能再装一份模型：不挑就不建）
     using SampleRunnerFn = std::function<BatchRunner*()>;
     void setSampleSupport(SampleSourcesFn fn, SampleRunnerFn fnRunner);  // 20261031 ZJH 接上「从生产里挑」要的生产图来源与批跑器取法
-    SamplePanel* samplePanelForTest() const { return m_pSamplePanel; }   // 20261027 ZJH 用例口子
+    SamplePanel* samplePanelForTest() const;   // 20261027 ZJH 用例口子（20261104 ZJH P3 评审第 5 条：守卫指针，定义在 .cpp）
     bool samplePickingForTest() const { return m_pPick != nullptr; }     // 20261027 ZJH 用例口子：在挑
     // 20261027 ZJH A4 训练（设计 docs/superpowers/specs/2026-10-27-quartz-a4-train-deploy-design.md）：执行器（组合根给、不拥有）、产线在不在跑
     //（本机训练只在停线时）、本机工程与交付包放哪、选路径的口子（缺省系统对话框；用例换掉）、姊妹项目路径改了（组合根换命令行）
@@ -721,8 +721,12 @@ private:
     QTabWidget*      m_pPropsTabs = nullptr;
     // 20261011 ZJH Q2b-T4：工具流程视图（运行画面接管后摆进左栏上半）。20261104 ZJH P3a：守卫指针——宿主换父摆走后先于编辑器销毁时自动清空（刷新图像源页会碰它）
     QPointer<ToolFlowView> m_pToolFlow;
-    ToolWorkspace*   m_pWorkspace = nullptr;  // 20261011 ZJH Q2b-T5：工具工作区（运行画面接管后摆在中间）
-    ExposePage*      m_pExposePage = nullptr;  // 20261015 ZJH Q13c-T4：「配方参数和结果」页（挂在工具流程面板的页签上；20261103 ZJH S1b：不挂页签了，运行画面换父进「输出」步骤页，没人接时认本对象作父藏着）
+    // 20261011 ZJH Q2b-T5：工具工作区（运行画面接管后摆在中间）。20261104 ZJH P3 评审第 5 条：守卫指针——宿主先于编辑器销毁时自动清空
+    //（延后排的工作区刷新到点、开关「更多设置」都会碰它；原来是裸指针，悬空了还判非空）
+    QPointer<ToolWorkspace> m_pWorkspace;
+    // 20261015 ZJH Q13c-T4：「配方参数和结果」页（挂在工具流程面板的页签上；20261103 ZJH S1b：不挂页签了，运行画面换父进「输出」步骤页，没人接时认本对象作父藏着）
+    // 20261104 ZJH P3 评审第 5 条：守卫指针——随宿主没了自动清空（工作区刷新一开头就刷它，原来裸指针悬空就崩）
+    QPointer<ExposePage> m_pExposePage;
     QHash<QString, QVector<vision::ExposedValue>> m_mapLastExposed;   // 20261015 ZJH Q13c-T4：工位 → 产线最近一轮的开放结果值（换型清空）
     QHash<QString, QStringList> m_mapWsExtraParams;    // 20261011 ZJH Q2b-T5：工作区「+」加的参数页签（节点 → 键；会话内）
     QHash<QString, QStringList> m_mapWsExtraResults;   // 20261011 ZJH Q2b-T5：工作区「+」加的结果页签（节点 → 字段；会话内）
@@ -730,7 +734,7 @@ private:
     bool m_bGateBypass = false;   // 20261021 ZJH 「仍然写入」那一次：引用闸放行
     quint64 m_nGateGen = 0;       // 20261021 ZJH Q17 评审 A-4：载入代号（换工位 / 换型重载 / 撤销重做 +1）——顶栏「仍然写入」认它，变了就作废
     bool routeRoiToTemplatePage(const QString& strKey);   // 20261021 ZJH Q17 评审 B-F7：训练区点的是模型框类区域、接了模板页——转过去（真 = 已转 / 已说原因）
-    NodeResultView* m_pWsResult = nullptr;   // 20261021 ZJH Q17-P2（设计 R2）：工作区说明栏的「全部结果」（与右栏那份同一份数据）
+    QPointer<NodeResultView> m_pWsResult;   // 20261021 ZJH Q17-P2（设计 R2）：工作区说明栏的「全部结果」（与右栏那份同一份数据；20261104 ZJH P3 评审第 5 条：随工作区没了自动清空）
     void changeWsTabs(const QString& strNode, const QString& strParam, const QString& strResult, bool bAdd);   // 「+」加 / 收起页签：节点在方案里就存进方案（取舍 D-b），否则记会话
     bool ensurePanelOn(const QString& strNode);   // 训练区要的「当前节点」= 属性面板承载的那个（取舍 D-c）：没对上就让面板换过去；节点不在方案 = 假（已报原因）
     void hintCorrection(const QString& strNode, const QString& strKey, const QVariant& requested);   // 写成之后方案里的值与要写的不同（被钳了）：顶栏说改成了多少
@@ -738,7 +742,8 @@ private:
     // 参数按值收（同原来的接法）：发信号的给的常是它模型里字段的引用，写值之后它重建、旧模型没了，引用随之悬空
     void onWsValueEdited(QString strNode, QString strKey, double dValue);
     void onWsParamEdited(QString strNode, QString strKey, QVariant value);
-    SideParamPanel* m_pSideParams = nullptr;  // 20261104 ZJH P2a：整页右栏上块的参数面板（宿主换父摆走；没宿主时认本对象作父、藏着）
+    // 20261104 ZJH P2a：整页右栏上块的参数面板（宿主换父摆走；没宿主时认本对象作父、藏着）。20261104 ZJH P3 评审第 5 条：守卫指针（同工作区）
+    QPointer<SideParamPanel> m_pSideParams;
     void refreshWorkspace();                  // 20261011 ZJH Q2b-T5：按此刻的选中、草稿、方案参数、上次结果重给工作区
     int m_nWsRefreshDepth = 0;                // 20261104 ZJH P3a：正在 refreshWorkspace 里几层（图像源页从别处刷新时才另排一次工作区刷新：右栏「图像源读」的选项跟上）
     void refreshWorkspaceCalib();             // 20261102 ZJH P3-2：工作区「未标定」提示按这个工位此刻标没标定（refreshWorkspace / refreshParams 都调）
@@ -748,7 +753,7 @@ private:
     QPointer<QWidget> m_pSourceHost;          // 20261021 ZJH Q17-P3：「图像源」页本身（20261104 ZJH P3a：只剩一行说明 + ⓘ，住在参数面板里；相机区挪进工具面板卡片）
     bool m_bPreviewPinned = false;            // 20261021 ZJH Q17-P4：预览条钉着宿主给的图
     // ---- 20261027 ZJH A3-a3b 样本库 ----
-    SamplePanel*    m_pSamplePanel = nullptr;  // 工作区说明栏「样本」页
+    QPointer<SamplePanel> m_pSamplePanel;  // 工作区说明栏「样本」页（20261104 ZJH P3 评审第 5 条：随工作区没了自动清空）
     SampleSourcesFn m_fnSampleSources;         // 最近的生产图（组合根给）
     SampleRunnerFn  m_fnSampleRunner;          // 挑图用的专用批跑器（组合根给；第一次挑时才要）
     BatchRunner*    m_pSampleRunner = nullptr;  // 要来的那个（不拥有）

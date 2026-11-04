@@ -2374,6 +2374,8 @@ void FlowEditController::setUndoSession(UndoSession* pSession) {
         pSession->addFlushFn([pSelf, pSession] {
             // 20261031 ZJH 编辑器还在且仍接着这个会话：交掉相机区停手中的改动
             if (pSelf && pSelf->m_pUndoSession == pSession && pSelf->m_pSourceCams) pSelf->m_pSourceCams->flushPending();
+            // 20261104 ZJH P3 评审第 2 条：右栏工位级数值行（等帧超时）停手中的那一下同理先交（撤的就是它）
+            if (pSelf && pSelf->m_pUndoSession == pSession && pSelf->m_pSideParams) pSelf->m_pSideParams->flushPending();
         });
         // 20261031 ZJH 撤 / 重做之前先把手上的框收掉
         pSession->addStepCloser([pSelf, pSession] {
@@ -3771,6 +3773,9 @@ QString FlowEditController::quietRunError(const LocalRunResult& result) const {
 
 // 20261031 ZJH 载入一个工位：收掉图上编辑与真发，清掉上一站的试跑结果与预览，按方案重载草稿、画布、清单、面板与结果页
 void FlowEditController::loadStation(const QString& strStation) {
+    // 20261104 ZJH P3 评审第 2 条：右栏工位级数值行（等帧超时）停手中的那一下——属于此刻这个工位：换走之前先交（m_strStation 还是它；
+    // 交出去的那一跳若重铺、嵌套进来一次本函数，那时已经没有停手中的了）
+    if (m_pSideParams) m_pSideParams->flushPending();
     // 20260930 ZJH 大图框选进行中先按「取消」收掉——必须排在最前：下面 leaveLocalResult / 清预览会动画面，
     // 而 HalconView::clear() 不摘 drawing object，留着就是一个挂在新工位画面上的孤儿手柄；
     // 框的目标钉的是**上一个**工位的节点，跨工位收尾会把框写到别处
@@ -4180,14 +4185,25 @@ void FlowEditController::refreshSourcePage() {
         for (const WsParamTab& t : model.vecTabs) {   // 20261104 ZJH 三格各自能不能开放（同工作区页签的判定）
             if (t.strExposed.isEmpty()) model.mapExposeWhy.insert(t.strKey, wsExposeRefusal(flowEff, &m_registry, model.strNode, t.strKey, true));
         }
+        // 20261104 ZJH P3 评审第 3 条（原相机区 bEditSource / setLockedSources 搬回来）：三格是图像源的参数——同写路 setParamValue 的闸：
+        // 调机态 + 改参数权限，键没锁（锁按草稿里的节点认，同 setParamValue）
+        const vision::FlowNode* pDraft = m_model.flow().node(model.strNode);   // 20261104 ZJH 草稿里的它
+        for (const WsParamTab& t : model.vecTabs) {   // 20261104 ZJH 逐格看锁
+            // 20261104 ZJH 锁了：原因用参数显示名（同 setParamValue 被拒那一句）
+            if (pDraft && pDraft->paramLocked(t.strKey)) model.mapLockedWhy.insert(t.strKey, tr("「%1」的参数「%2」锁定").arg(model.strNode, trTool(t.strLabel)));
+        }
     }
+    model.bEditParams = bSetup && PermGuard::instance().can(Capability::EditParams);   // 20261104 ZJH P3 评审第 3 条：能改图像源的参数
+    // 20261104 ZJH 不能改的原因（卡片悬停说）：生产态 / 没有改参数权限
+    model.strNoParamsWhy = !bSetup ? tr("改参数只在调机态") : (model.bEditParams ? QString() : tr("当前身份不能改参数"));
     if (m_pSourceCams) m_pSourceCams->setModel(model, m_solution, m_srcHooks);   // 20261026 ZJH 摆（现读相机）
     m_strSourceSig = sourcePageSignature();                   // 20261026 ZJH 记下这一份
     refreshToolFlowCameras();   // 20261026 ZJH P2-c2 评审 I3：相机表 / 图像源变了（签名同含这几样）——工具流程框上的「读哪台」也跟上
     // 20261104 ZJH P3a：右栏「图像源读」那一行的选项也看这几样（调机态、改流程权限、相机表）——不是从工作区刷新那一路来的（切态、换人、撤销后、换钩子）：
     // 排一次工作区刷新让右栏跟上（面板随宿主没了就不排：那时工作区也跟着没了）
     if (m_nWsRefreshDepth == 0 && m_pSideParams && !model.strNode.isEmpty()) {
-        QTimer::singleShot(0, this, [this] { if (m_pSideParams) refreshWorkspace(); });   // 20261104 ZJH 延后：可能正在卡片自己的信号里
+        // 20261104 ZJH 延后：可能正在卡片自己的信号里。20261104 ZJH P3 评审第 5 条：到点时判两样守卫指针——参数面板、工作区都还在才刷（宿主先没了：不碰）
+        QTimer::singleShot(0, this, [this] { if (m_pSideParams && m_pWorkspace) refreshWorkspace(); });
     }
 }
 
@@ -4263,6 +4279,14 @@ void FlowEditController::addSourceSideRows(const WsModel& wsModel, WsSideModel* 
             t.lstEnumValues << strNow;
             t.lstEnumTexts << tr("%1（不在工位相机里）").arg(strNow);
         }
+        // 20261104 ZJH P3 评审第 3 条（原相机区 setLockedSources / bEditSource）：这个图像源的「相机」锁住、或没有改参数权限——
+        // 「加进本工位」「新增一台相机…」列着但灰掉（选了要改它读哪台：同写路的闸；编辑器入口 editStationCameras 也查）
+        QString strCamOffWhy;   // 20261104 ZJH 灰掉的原因（空 = 能选）
+        if (const vision::FlowNode* pDraft = m_model.flow().node(wsModel.strNode); pDraft && pDraft->paramLocked(QStringLiteral("camera"))) {
+            strCamOffWhy = tr("「%1」的参数「%2」锁定").arg(wsModel.strNode, tr("图像源读"));   // 20261104 ZJH 锁了（同 setParamValue 被拒那一句）
+        } else if (AppMode::instance().mode() != AppMode::Mode::Setup || !PermGuard::instance().can(Capability::EditParams)) {
+            strCamOffWhy = tr("当前身份不能改参数");   // 20261104 ZJH 没权限（生产态右栏不露：同一句）
+        }
         if (stationCamerasNoEditWhy().isEmpty()) {   // 20261103 ZJH 能改相机表：方案里别的相机（加进本工位）与新增一台
             QHash<QString, QString> mapUsers;        // 20261103 ZJH 评审：别的工位用着的相机 → 那些工位
             for (const vision::StationDef& st : m_solution.stations) {
@@ -4278,9 +4302,11 @@ void FlowEditController::addSourceSideRows(const WsModel& wsModel, WsSideModel* 
                 t.lstEnumValues << strCam;
                 // 20261103 ZJH 选了 = 工位相机表追加它、这个图像源读它；别的工位用着的标出来（共用要触发方式一致，不一致组合根会拒并说原因）
                 t.lstEnumTexts << (strUsers.isEmpty() ? tr("%1（加进本工位）").arg(strCam) : tr("%1（加进本工位；%2 也在用）").arg(strCam, strUsers));
+                if (!strCamOffWhy.isEmpty()) t.lstEnumOff << strCam;   // 20261104 ZJH P3 评审第 3 条：锁了 / 没权限：灰掉
             }
             t.lstEnumValues << SourceCameraPanel::newCameraTag();   // 20261103 ZJH 选了 = 工位加一台新相机、这个图像源读它
             t.lstEnumTexts << tr("新增一台相机…");
+            if (!strCamOffWhy.isEmpty()) t.lstEnumOff << SourceCameraPanel::newCameraTag();   // 20261104 ZJH P3 评审第 3 条：锁了 / 没权限：灰掉
         }
         t.lstEnumRaw.clear();   // 20261104 ZJH 写回原值 = 取值本身（字符串）
         for (const QString& strValue : t.lstEnumValues) t.lstEnumRaw << strValue;
@@ -4288,6 +4314,7 @@ void FlowEditController::addSourceSideRows(const WsModel& wsModel, WsSideModel* 
         t.strValue = t.lstEnumTexts.value(static_cast<int>(t.lstEnumValues.indexOf(strNow)));   // 20261104 ZJH 显示字
         // 20261104 ZJH 悬停：管什么、特别的两种选项
         t.strHover = tr("这个图像源读哪台相机的图（多相机工位）。选方案里别的相机 = 加进本工位；「新增一台相机…」= 工位加一台、它读新的（一步撤销）");
+        if (!t.lstEnumOff.isEmpty()) t.strHover += QStringLiteral("\n") + strCamOffWhy;   // 20261104 ZJH P3 评审第 3 条：灰掉的那几项为什么灰
         grpSt.vecRows << t;   // 20261104 ZJH 进组
     }
     QVector<WsSideGroup> vecGroups;   // 20261104 ZJH 这两组排在最前（图像源没有判定 / 专家档）
@@ -4323,8 +4350,11 @@ QString FlowEditController::sourcePageSignature() const {
         lst << QString::number(pDef->nTriggerTimeoutMs);   // 20261104 ZJH P3a：等帧超时（ⓘ 全文里写着）
         // 20261104 ZJH P3a：选中的图像源与它的来源 / 图片路径 / 转灰度三格（值、开放名、小标、选目录还是选文件；换选中、改来源、撤销都要重摆卡片）
         QString strSel;   // 20261104 ZJH 选中的图像源（不是 = 空）
+        const vision::FlowNode* pSelDraft = nullptr;   // 20261104 ZJH P3 评审第 3 条：草稿里选中的图像源（三格锁没锁：锁上 / 解锁要重摆卡片）
         for (const WsParamTab& t : sourceNodeTabs(&strSel)) {
-            lst << t.strKey << t.varValue.toString() << t.strExposed << QString::number(static_cast<int>(t.eScope)) << (t.bFolder ? QStringLiteral("D") : QString());
+            if (!pSelDraft) pSelDraft = m_model.flow().node(strSel);   // 20261104 ZJH 第一格时取一次
+            lst << t.strKey << t.varValue.toString() << t.strExposed << QString::number(static_cast<int>(t.eScope)) << (t.bFolder ? QStringLiteral("D") : QString())
+                << ((pSelDraft && pSelDraft->paramLocked(t.strKey)) ? QStringLiteral("L") : QString());   // 20261104 ZJH 锁没锁
         }
         lst << strSel << QString::number(static_cast<int>(vision::isRecipeLayered(m_solution)));   // 20261104 ZJH 选中谁、分不分层（小标）
     }
@@ -4489,6 +4519,13 @@ bool FlowEditController::editStationCameras(const QStringList& lstCameras, const
         return false;                                        // 20261103 ZJH 没改
     };
     if (const QString strNo = stationCamerasNoEditWhy(); !strNo.isEmpty()) return fnRefuse(strNo);   // 20261103 ZJH 此刻不能改（页开着时可能注销 / 切了生产态）
+    // 20261104 ZJH P3 评审第 3 条：顺带改一个图像源读哪台 = 改它的参数「相机」——同写路 setParamValue 的闸：锁了不改、没有改参数权限不改
+    //（原来只查相机表能不能改：右栏「图像源读」选「加进本工位 / 新增一台相机…」绕过了锁）
+    if (!strNode.isEmpty()) {
+        const vision::FlowNode* pDraft = m_model.flow().node(strNode);   // 20261104 ZJH 草稿里的它（刚插进来的图像源也在草稿里）
+        if (pDraft && pDraft->paramLocked(QStringLiteral("camera"))) return fnRefuse(tr("「%1」的参数「%2」锁定").arg(strNode, tr("图像源读")));   // 20261104 ZJH 锁了
+        if (!PermGuard::instance().can(Capability::EditParams)) return fnRefuse(tr("当前身份不能改参数"));   // 20261104 ZJH 没权限
+    }
     if (m_pSourceCams) m_pSourceCams->flushPending();   // 20261103 ZJH 停手中的曝光 / 增益先交（别被下面的重装吞掉）
     // 20261103 ZJH 草稿先有个了断（改相机表要整份重装、重铺，编辑区按方案重载；同左栏「＋ 加工位」）
     if (!settleDraftBeforeRecipeSwitch()) return fnRefuse(tr("画布上还有没应用的改动：先应用或丢弃，再改相机"));
@@ -7127,6 +7164,11 @@ QString FlowEditController::nodeTypeOf(const QString& strNode) const {
 // 20261104 ZJH P3a：两个用例口挪到这里（成员改成守卫指针：头文件里只有前置声明，取指针要完整类型）
 ToolFlowView* FlowEditController::toolFlowView() const { return m_pToolFlow.data(); }   // 20261011 ZJH 工具流程视图（宿主先没了 = 空）
 SourceCameraPanel* FlowEditController::sourceCameraPanel() const { return m_pSourceCams.data(); }   // 20261026 ZJH 图像源的相机卡片（宿主先没了 = 空）
+ToolWorkspace* FlowEditController::toolWorkspace() const { return m_pWorkspace.data(); }            // 20261104 ZJH P3 评审第 5 条：工具工作区（宿主先没了 = 空）
+ToolWorkspace* FlowEditController::workspaceForTest() const { return m_pWorkspace.data(); }         // 20261104 ZJH P3 评审第 5 条：同上（用例点「更多设置…」）
+SideParamPanel* FlowEditController::sideParamPanel() const { return m_pSideParams.data(); }         // 20261104 ZJH P3 评审第 5 条：右栏参数面板（宿主先没了 = 空）
+ExposePage* FlowEditController::exposePage() const { return m_pExposePage.data(); }                // 20261104 ZJH P3 评审第 5 条：「配方参数和结果」页（宿主先没了 = 空）
+SamplePanel* FlowEditController::samplePanelForTest() const { return m_pSamplePanel.data(); }      // 20261104 ZJH P3 评审第 5 条：样本页（随工作区没了 = 空）
 
 
 // ============================================================================

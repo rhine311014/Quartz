@@ -13,6 +13,7 @@
 
 #include <QColor>     // 20261104 ZJH P3d：判定格字色（用例口）
 #include <QHash>
+#include <QPair>      // 20261104 ZJH P3 评审第 11 条：规则撤回记录的（下限, 上限）
 #include <QString>
 #include <QStringList>   // 20261104 ZJH P3d：一批写入没写成的项
 #include <QWidget>
@@ -39,6 +40,10 @@ public:
     using WriteFn = std::function<bool(const QString& strStation, const QString& strNode, const QString& strKey, double dValue,
                                        double* pWritten, QString* pErr)>;
     void setWriteFn(WriteFn fn) { m_fnWrite = std::move(fn); }  // 20261031 ZJH 宿主注入写回方案的函数
+    // 20261104 ZJH P3 评审第 11 条：写计算节点一条规则的上下限（行的键是 rules：宿主取方案里此刻的原文、按检查项名改那一条、整段写回 rules）。
+    // 两边一起给（没改的那一边给现值）；±1e9 = 不限。返回真 = 写进去了；假时 pErr 是原因
+    using WriteRuleFn = std::function<bool(const QString& strStation, const QString& strNode, const QString& strRuleItem, double dMin, double dMax, QString* pErr)>;
+    void setWriteRuleFn(WriteRuleFn fn) { m_fnWriteRule = std::move(fn); }   // 20261104 ZJH 宿主注入
 
     // 20260925 ZJH 换一批行（进入这一步、换了工位、图集跑完、方案换了）。strNote 非空时整表只读并把原因写在表头。
     // 换了工位时撤回记录作废：那些键属于另一个工位，按钮不能拿它们去写这个工位
@@ -101,6 +106,9 @@ private:
     WriteFn                 m_fnWrite;               // 20261031 ZJH 注入的写回函数，空 = 不能写
     // 20260925 ZJH 撤回记录：「节点|键」→ 本页第一次改它之前的值。同一个键改了几次，撤回的是最早那个
     QHash<QString, double>  m_mapOriginal;
+    WriteRuleFn             m_fnWriteRule;           // 20261104 ZJH P3 评审第 11 条：注入的写规则限值函数（空 = 计算节点的行写不了）
+    // 20261104 ZJH P3 评审第 11 条：计算节点规则的撤回记录「节点|规则名」→ 本页第一次改它之前的（下限, 上限）——键都是 rules，不能混进上面按键记的那一份
+    QHash<QString, QPair<double, double>> m_mapRuleOriginal;
 
     int             m_nFills = 0;                    // 20261102 ZJH P3-4：setRows 换过几回（用例数刷新次数）
     QLabel*         m_pEditHint = nullptr;           // 20261102 ZJH P3-3：表头下一行小字「双击下限 / 上限格子输入，回车生效」（有行且可改才露）

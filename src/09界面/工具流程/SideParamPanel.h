@@ -28,6 +28,7 @@
 class QGridLayout;   // 20261104 ZJH 前向声明：参数行的网格
 class QLabel;        // 20261104 ZJH 前向声明：说明、组标题、参数名、单位
 class QMenu;         // 20261104 ZJH 前向声明：行的右键菜单
+class QTimer;        // 20261104 ZJH P3 评审第 2 条前向声明：工位级数值行的停手计时
 class QVBoxLayout;   // 20261104 ZJH 前向声明：整体竖排
 
 namespace quartz::vision {
@@ -55,6 +56,10 @@ public:
     // 同一个键两个编辑器、两条写路（模板页是草稿 + 重训，这里直写）会互相打架。空 = 全列（缺省）
     void setSkipKeys(const QStringList& lstKeys);
     QStringList skipKeys() const;          // 20261104 ZJH P3b 用例：此刻跳过的键（排过序）
+    // 20261104 ZJH P3 评审第 2 条：工位级的数值行（键「@」开头：等帧超时——改了整份重装）不按每一下 valueChanged 交：回车 / 失焦当场交，
+    // 箭头 / 滚轮连着改停手 0.3 s 再交（合成一次重装、一步撤销）。宿主在撤 / 重做之前、换工位之前叫它把停手中的那一下交掉
+    void flushPending();
+    bool hasPending() const { return m_pending.bValid; }   // 20261104 ZJH 有没有停手中的（用例看）
 
     // ---- 20261104 ZJH 用例（与人点 / 输入 / 选同一条路）----
     QStringList groupTitles() const;                    // 露着的组标题（界面语言，顺序）
@@ -109,6 +114,7 @@ private:
     const Row* rowOf(const QString& strKey) const;     // 20261104 ZJH 按键找摆着的行（没有 = 空）
     void commitNumber(const QString& strKey, double dValue);           // 20261104 ZJH 数值框交值：发 valueEdited（工具名按建行时抓下的）
     void commitParam(const QString& strKey, const QVariant& value);    // 20261104 ZJH 别的种类交值：发 paramEdited
+    void pendStation(const QString& strKey, double dValue);            // 20261104 ZJH P3 评审第 2 条：工位级数值行改了一下——记下、重新计时（停手再交）
     void resyncRow(const QString& strKey);             // 20261104 ZJH 交值之后按模型把这一行摆回（被钳成原值 / 被拒时模型没变、不会重给）
     void choosePath(const QString& strKey);            // 20261104 ZJH 路径行「…」：弹选文件 / 选目录框
 
@@ -132,6 +138,15 @@ private:
     QStringList m_lstGroupTitles;                       // 20261104 ZJH 摆着的组标题
     int m_nRebuilds = 0;                                // 20261104 ZJH 整排重建次数（用例看）
     int m_nNameWidth = 0;                               // 20261104 ZJH 参数名一列的定宽（按字宽算一次）
+    // 20261104 ZJH P3 评审第 2 条：工位级数值行停手中的那一下（同一时刻只有一行：换了一行先交上一行）
+    struct Pending {
+        bool bValid = false;     // 20261104 ZJH 有没有
+        QString strNode;         // 20261104 ZJH 改的时候摆着的工具（交给编辑器认的名字）
+        QString strKey;          // 20261104 ZJH 哪一行（「@」开头的键）
+        double dValue = 0.0;     // 20261104 ZJH 最新的值
+    };
+    Pending m_pending;                                  // 20261104 ZJH 停手中的
+    QTimer* m_pPendTimer = nullptr;                     // 20261104 ZJH 停手 0.3 s
 };
 
 }  // namespace quartz::ui

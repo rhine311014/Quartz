@@ -152,6 +152,7 @@ LimitSheetPanel::LimitSheetPanel(QWidget* pParent) : QWidget(pParent) {
 void LimitSheetPanel::setRows(const QString& strStation, const QVector<LimitSheetRow>& vecRows, const QString& strReadOnlyNote) {
     ++m_nFills;   // 20261102 ZJH P3-4：换过一回（用例数刷新次数）
     if (strStation != m_strStation) m_mapOriginal.clear();   // 换了工位：撤回记录属于另一个工位，作废
+    if (strStation != m_strStation) m_mapRuleOriginal.clear();   // 20261104 ZJH P3 评审第 11 条：规则那一份同理
     m_strStation = strStation;  // 20261031 ZJH 记下工位
     m_vecRows = vecRows;        // 20261031 ZJH 记下行
     m_mapOrder.clear();         // 20261104 ZJH P3d：记下给的原顺序（突出 / 取消突出按它排）
@@ -308,6 +309,22 @@ void LimitSheetPanel::onCellChanged(int nRow, int nCol) {
 // 20261031 ZJH 写一边的限值进方案：记撤回、更新行与实测、发信号
 bool LimitSheetPanel::writeLimit(int nRow, bool bLower, double dValue, double* pWritten, QString* pErr) {
     LimitSheetRow& row = m_vecRows[nRow];  // 20261031 ZJH 这一行（要改它）
+    // 20261104 ZJH P3 评审第 11 条：计算节点的规则项——两边一起交宿主（改 rules 原文那一条、整段写回），撤回按「节点|规则名」另记
+    if (row.keys.isRule()) {
+        if (!m_fnWriteRule) { if (pErr) *pErr = tr("这一项的限值在计算工具的规则里：这里接不上写回，到它的规则页改"); return false; }   // 20261104 ZJH 没接写回
+        const double dMinNew = bLower ? dValue : row.dMin;   // 20261104 ZJH 改后的下限（改的是上限就照旧）
+        const double dMaxNew = bLower ? row.dMax : dValue;   // 20261104 ZJH 改后的上限（改的是下限就照旧）
+        if (!m_fnWriteRule(m_strStation, row.strNode, row.keys.strRuleItem, dMinNew, dMaxNew, pErr)) return false;   // 20261104 ZJH 宿主写回，失败时原因填进 pErr
+        if (pWritten) *pWritten = dValue;                    // 20261104 ZJH 规则原文不钳：写进去的就是这个
+        const QString strUndo = undoKey(row.strNode, row.keys.strRuleItem);   // 20261104 ZJH 撤回记录的键「节点|规则名」
+        if (!m_mapRuleOriginal.contains(strUndo)) m_mapRuleOriginal.insert(strUndo, qMakePair(row.dMin, row.dMax));   // 20261104 ZJH 只记第一次改之前的一对
+        row.dMin = dMinNew;    // 20261104 ZJH 行里的现值跟上
+        row.dMax = dMaxNew;    // 20261104 ZJH 同上
+        recomputeSeen(row);    // 20261104 ZJH 超限件数按新限值重算
+        emit limitWritten(m_strStation, row.strNode, QStringLiteral("rules"));   // 20261104 ZJH 宿主登记撤销、刷新（键就是参数 rules）
+        refreshRevertButton(); // 20261104 ZJH 撤回按钮上的条数跟着变
+        return true;           // 20261104 ZJH 写成了
+    }
     const QString strKey = bLower ? row.keys.strMinKey : row.keys.strMaxKey;  // 20261031 ZJH 这一边的参数键
     if (strKey.isEmpty() || !m_fnWrite) { if (pErr) *pErr = tr("这一项没有这一边的限值参数"); return false; }  // 20261031 ZJH 没这一边的键或没注入写回函数：失败
     const double dOld = bLower ? row.dMin : row.dMax;  // 20261031 ZJH 写之前的值，撤回用
@@ -441,8 +458,8 @@ void LimitSheetPanel::refreshRecentButton() {
     // 20261104 ZJH 逐行数件（能改限的才算）
     for (const LimitSheetRow& row : m_vecRows) {
         if (row.bSelfJudged || !row.keys.found()) continue;   // 20261104 ZJH 说明行 / 没有键：不算
-        int nPieces = 0;                                       // 20261104 ZJH 这一项几件
-        recentLineStats(row, kRecentPieces, &nPieces);         // 20261104 ZJH 数一数（统计不要）
+        // 20261104 ZJH P3 评审第 6 条：件数建表时数好存在行里（每秒刷新不再逐行建集合、排序）；手拼的行没数过才现数（O(n)）
+        const int nPieces = row.nRecentPieces >= 0 ? row.nRecentPieces : recentPieceCount(row.vecLine, row.vecLineRecords, kRecentPieces);
         if (nPieces <= 0) continue;                            // 20261104 ZJH 没有实测：不算进「最少」
         nMin = bAny ? std::min(nMin, nPieces) : nPieces;       // 20261104 ZJH 最少
         nMax = std::max(nMax, nPieces);                        // 20261104 ZJH 最多
@@ -452,7 +469,9 @@ void LimitSheetPanel::refreshRecentButton() {
     if (!bAny) {   // 20261104 ZJH 0 件：灰着，悬停说原因与怎么办（试跑不进 SPC）
         m_pBtnRecent->setToolTip(tr("产线还没有这几项的实测（SPC 里一件都没有）：开线跑几件再按它定。试跑一帧不进 SPC"));
     } else {       // 20261104 ZJH 有实测：说怎么算
+        // 20261104 ZJH P3 评审第 9 条：写明「件」的口径——同一记录号算一件（与改限小窗数件同一口径）；穴位模式一件含它各个穴的值（限值是各穴共用的）
         m_pBtnRecent->setToolTip(tr("用产线最近 %1 件的实测（SPC 序列），按极值 ± 边距（按极差）定上下限——与「全部按图集」同一套算法。"
+                                    "同一记录号算一件；穴位模式一件含它各个穴的值（逐个检测的含它各个个的值），都参与定限。"
                                     "改完立即生效（下一件起），Ctrl+Z 一步撤回").arg(kRecentPieces));
     }
     const QString strNote = recentPiecesNote(nMin, nMax, kRecentPieces);   // 20261104 ZJH 不够 20 件那一句
@@ -466,11 +485,11 @@ void LimitSheetPanel::refreshRecentButton() {
 
 // 20261031 ZJH 「撤回本页改动」：逐键写回第一次改之前的值
 void LimitSheetPanel::onRevert() {
-    if (m_mapOriginal.isEmpty() || !m_fnWrite) return;  // 20261031 ZJH 没有可撤回的或没注入写回函数：不处理
+    if (m_mapOriginal.isEmpty() && m_mapRuleOriginal.isEmpty()) return;  // 20261031 ZJH 没有可撤回的：不处理（20261104 ZJH P3 评审第 11 条：规则那一份也算）
     int nBack = 0;  // 20261031 ZJH 退回成功的条数
     QStringList lstFail;  // 20261031 ZJH 退回失败的键与原因
     // 逐键写回第一次改之前的值；写成功的从记录里拿掉，失败的留着（再点一次还能试）
-    const QHash<QString, double> mapTodo = m_mapOriginal;  // 20261031 ZJH 拷一份来遍历：循环里要从原表删
+    const QHash<QString, double> mapTodo = m_fnWrite ? m_mapOriginal : QHash<QString, double>();  // 20261031 ZJH 拷一份来遍历：循环里要从原表删（没注入写回函数：这一份不动）
     for (auto it = mapTodo.cbegin(); it != mapTodo.cend(); ++it) {  // 20261031 ZJH 每个改过的键都写回
         const QString strNode = it.key().section(QLatin1Char('|'), 0, 0);  // 20261031 ZJH 从键里拆出节点名
         const QString strKey = it.key().section(QLatin1Char('|'), 1);      // 20261031 ZJH 从键里拆出参数键
@@ -487,6 +506,23 @@ void LimitSheetPanel::onRevert() {
         }
         emit limitWritten(m_strStation, strNode, strKey);          // 20261031 ZJH 通知宿主这个键变了
     }
+    // 20261104 ZJH P3 评审第 11 条：计算节点的规则逐条写回第一次改之前的一对（写成的拿掉，失败的留着）
+    const QHash<QString, QPair<double, double>> mapRuleTodo = m_fnWriteRule ? m_mapRuleOriginal : QHash<QString, QPair<double, double>>();   // 20261104 ZJH 拷一份来遍历
+    for (auto it = mapRuleTodo.cbegin(); it != mapRuleTodo.cend(); ++it) {   // 20261104 ZJH 每条改过的规则
+        const QString strNode = it.key().section(QLatin1Char('|'), 0, 0);   // 20261104 ZJH 节点名
+        const QString strItem = it.key().section(QLatin1Char('|'), 1);      // 20261104 ZJH 规则名
+        QString strErr;   // 20261104 ZJH 写回失败的原因
+        if (!m_fnWriteRule(m_strStation, strNode, strItem, it.value().first, it.value().second, &strErr)) { lstFail << tr("%1.%2：%3").arg(strNode, strItem, strErr); continue; }   // 20261104 ZJH 写不进：留着
+        m_mapRuleOriginal.remove(it.key());      // 20261104 ZJH 写回成功：拿掉
+        ++nBack;                                 // 20261104 ZJH 计数
+        for (LimitSheetRow& row : m_vecRows) {   // 20261104 ZJH 表上这一条的现值跟着退回
+            if (row.strNode != strNode || !row.keys.isRule() || row.keys.strRuleItem != strItem) continue;   // 20261104 ZJH 不是这一条
+            row.dMin = it.value().first;         // 20261104 ZJH 退回下限
+            row.dMax = it.value().second;        // 20261104 ZJH 退回上限
+            recomputeSeen(row);                  // 20261104 ZJH 按退回后的限值重算实测
+        }
+        emit limitWritten(m_strStation, strNode, QStringLiteral("rules"));   // 20261104 ZJH 通知宿主
+    }
     refill();  // 20261031 ZJH 全部写完重铺表格
     refreshRevertButton();  // 20261031 ZJH 撤回按钮的条数跟着变
     // 20261031 ZJH 底栏汇报撤回结果，有失败列出原因并停留更久
@@ -498,6 +534,7 @@ void LimitSheetPanel::onRevert() {
 // 20261031 ZJH 换了配方：撤回记录作废
 void LimitSheetPanel::resetUndo() {
     m_mapOriginal.clear();   // 20260925 ZJH P3 复查 R8：换了配方，旧配方的原值一个都不能再写（见头文件）
+    m_mapRuleOriginal.clear();   // 20261104 ZJH P3 评审第 11 条：规则那一份同理
     refreshRevertButton();   // 20261031 ZJH 撤回按钮跟着刷新
 }
 
@@ -577,9 +614,10 @@ QString LimitSheetPanel::recentNoteText() const { return m_pRecentNote->isHidden
 
 // 20261031 ZJH 按撤回记录的条数改按钮文字与可用性
 void LimitSheetPanel::refreshRevertButton() {
-    m_pBtnRevert->setText(m_mapOriginal.isEmpty() ? tr("撤回本页改动")  // 20261031 ZJH 有记录时在括号里写条数
-                                                  : tr("撤回本页改动（%1）").arg(m_mapOriginal.size()));
-    m_pBtnRevert->setEnabled(!m_mapOriginal.isEmpty() && !m_bReadOnly);  // 20261031 ZJH 有记录且不只读才能点
+    const qsizetype nRecords = m_mapOriginal.size() + m_mapRuleOriginal.size();   // 20261104 ZJH P3 评审第 11 条：按键的与按规则的两份一起数
+    m_pBtnRevert->setText(nRecords == 0 ? tr("撤回本页改动")  // 20261031 ZJH 有记录时在括号里写条数
+                                        : tr("撤回本页改动（%1）").arg(nRecords));
+    m_pBtnRevert->setEnabled(nRecords > 0 && !m_bReadOnly);  // 20261031 ZJH 有记录且不只读才能点
     m_pBtnRevert->setToolTip(tr("把这一页改过的限值退回到第一次改之前（逐键写回，审计照记）"));       // 20261031 ZJH 悬停说明撤回的做法
 }
 

@@ -78,13 +78,51 @@ SourceCameraPanel::SourceCameraPanel(QWidget* pParent) : QWidget(pParent) {
     connect(m_pTimer, &QTimer::timeout, this, &SourceCameraPanel::flushPending);   // 20261026 ZJH 到点交
 }
 
-// 20261031 ZJH 把停手中记下的那一次改值交给编辑器
+// 20261031 ZJH 把停手中记下的那一次改值交给编辑器（20261104 ZJH P3 评审第 1 条：路径框里打了字没回车的也一并交）
 void SourceCameraPanel::flushPending() {
+    flushFeature();   // 20261104 ZJH 曝光 / 增益停手中的那一下
+    commitPath();     // 20261104 ZJH 路径框改过没交的（正在重摆时不交：重摆那一头延后补交）
+}
+
+// 20261104 ZJH P3 评审第 1 条：只交停手中的曝光 / 增益（原 flushPending 的身子；换模型时用它——那时路径框由重摆那一头管）
+void SourceCameraPanel::flushFeature() {
     m_pTimer->stop();                    // 20261026 ZJH 不管谁叫的：表停
     if (!m_pending.bValid) return;       // 20261026 ZJH 没有停手中的
     const Pending p = m_pending;         // 20261026 ZJH 先拷出来再清（交出去的那一下里可能又改值）
     m_pending = Pending();               // 20261031 ZJH 清掉记账，交出去的那一下里再改值也不会丢
     emit featureEdited(p.strCamera, p.strKey, p.strValue);   // 20261026 ZJH 交编辑器写
+}
+
+// 20261104 ZJH P3 评审第 1 条：路径框改过没交就交给编辑器（同回车那一下）。正在重摆时不交（假）：那是旧框藏起失焦，重摆那一头挡住并延后补交
+bool SourceCameraPanel::commitPath() {
+    if (m_bRebuilding) return false;                              // 20261104 ZJH 正在重摆：不在这里交（嵌套重摆会把卡建两遍）
+    if (!m_pPathEdit || !m_pPathEdit->isModified()) return false; // 20261104 ZJH 没有路径框 / 没改过
+    m_pPathEdit->setModified(false);                              // 20261104 ZJH 交过了（回车之后失焦还会再来一次）
+    const QString strNode = m_strPathNode;                        // 20261104 ZJH 发信号前拷出来（接收方会重给模型、重摆）
+    const QString strText = m_pPathEdit->text();                  // 20261104 ZJH 框里的字
+    emit paramEdited(strNode, QStringLiteral("imageFile"), strText);   // 20261104 ZJH 交编辑器（同工作区路径页签那一条写路）
+    resyncChoices();                                              // 20261104 ZJH 编辑器拒了（锁 / 权限）、模型没重给：框按模型摆回
+    return true;                                                  // 20261104 ZJH 交了
+}
+
+// 20261104 ZJH P3 评审第 3 条：来源 / 转灰度两组按钮、路径框按此刻的模型摆回——交出去之后编辑器写成了（已重摆：新卡本来就对）或拒了（模型没重给：按下那段还停在没写成的值上）
+void SourceCameraPanel::resyncChoices() {
+    if (const WsParamTab* pTab = tabOf(QStringLiteral("source"))) {   // 20261104 ZJH 来源：此刻的那一段按下
+        QWidget* pCard = m_mapCards.value(QStringLiteral("source"));   // 20261104 ZJH 来源卡
+        auto* pBtn = pCard ? pCard->findChild<QToolButton*>(QStringLiteral("srcSource:") + pTab->varValue.toString()) : nullptr;   // 20261104 ZJH 模型里的那一段
+        if (pBtn) pBtn->setChecked(true);   // 20261104 ZJH 互斥组：按下它，别的自动弹起（程序改不发 clicked）
+    }
+    if (const WsParamTab* pTab = tabOf(QStringLiteral("toGray"))) {   // 20261104 ZJH 转灰度：开 / 关按模型
+        QWidget* pCard = m_mapCards.value(QStringLiteral("toGray"));   // 20261104 ZJH 转灰度卡
+        auto* pBtn = pCard ? pCard->findChild<QToolButton*>(QStringLiteral("srcGray:") + (pTab->varValue.toBool() ? QStringLiteral("1") : QStringLiteral("0"))) : nullptr;   // 20261104 ZJH 那一段
+        if (pBtn) pBtn->setChecked(true);   // 20261104 ZJH 按下
+    }
+    if (const WsParamTab* pTab = tabOf(QStringLiteral("imageFile")); pTab && m_pPathEdit && !m_pPathEdit->isModified()) {   // 20261104 ZJH 路径框：没在打字才摆回
+        if (m_pPathEdit->text() != pTab->varValue.toString()) {   // 20261104 ZJH 与模型不同（被拒了）
+            m_pPathEdit->setText(pTab->varValue.toString());      // 20261104 ZJH 摆回（setText 顺带清掉「改过」）
+            m_pPathEdit->setCursorPosition(0);                    // 20261104 ZJH 从头看
+        }
+    }
 }
 
 // 20261031 ZJH 建一个相机参数的数值框：按相机此刻的值与范围摆好，改值停手后交出
@@ -217,6 +255,7 @@ void SourceCameraPanel::setCardOff(QWidget* pCard, const QString& strWhy) {
         w->setToolTip(strWhy);                             // 20261104 ZJH 指到哪里都说同一句（灰着的控件也弹悬停）
         // 20261104 ZJH 能点的控件灰掉（标签、框只是摆设）
         if (qobject_cast<QAbstractButton*>(w) || qobject_cast<QComboBox*>(w) || qobject_cast<QAbstractSpinBox*>(w) || qobject_cast<QSlider*>(w)) w->setEnabled(false);
+        if (auto* pEdit = qobject_cast<QLineEdit*>(w)) pEdit->setReadOnly(true);   // 20261104 ZJH P3 评审第 3 条：路径框只读（锁了 / 没权限：还能看、能复制，不能改）
     }
 }
 
@@ -230,7 +269,9 @@ const WsParamTab* SourceCameraPanel::tabOf(const QString& strKey) const {
 
 // 20261031 ZJH 按编辑器给的一份重摆整页（20261104 ZJH P3a：记下来，换相机时按它重摆）
 void SourceCameraPanel::setModel(const Model& model, const vision::Solution& sol, const SourceCameraHooks& hooks) {
-    flushPending();                    // 20261026 ZJH 停手中的先交掉（换工位 / 重摆不丢那一下）
+    // 20261026 ZJH 停手中的先交掉（换工位 / 重摆不丢那一下）。20261104 ZJH P3 评审第 1 条：这里只交曝光 / 增益——路径框改过没交的不在这里交
+    //（setModel 多半正处在编辑器刷新里，这里再写参会嵌套刷新、拿旧模型盖掉新的）：由下面重摆那一头挡住它藏起时那一次，延后补交
+    flushFeature();
     const bool bSameStation = model.strStation == m_model.strStation;               // 20261104 ZJH 还是这个工位
     const bool bSameNode = bSameStation && model.strNode == m_model.strNode;        // 20261104 ZJH 还是这个图像源
     const QStringList lstOld = m_model.lstCameras;                                  // 20261104 ZJH 上一份的相机表（看有没有刚加的）
@@ -262,7 +303,7 @@ void SourceCameraPanel::setModel(const Model& model, const vision::Solution& sol
 bool SourceCameraPanel::chooseCamera(const QString& strCamera) {
     if (!m_model.lstCameras.contains(strCamera)) return false;   // 20261104 ZJH 不在工位相机里
     if (strCamera == m_strChosen) return true;                   // 20261104 ZJH 就是它：不动
-    flushPending();                                              // 20261104 ZJH 上一台停手中的先交
+    flushPending();                                              // 20261104 ZJH 上一台停手中的先交（20261104 ZJH P3 评审第 1 条：路径框打了字没回车的也先交，自成一步）
     m_strChosen = strCamera;                                     // 20261104 ZJH 换上
     rebuild();                                                   // 20261104 ZJH 重摆（旧卡排着删：可能正在下拉自己的信号里）
     return true;                                                 // 20261104 ZJH 换了
@@ -270,6 +311,24 @@ bool SourceCameraPanel::chooseCamera(const QString& strCamera) {
 
 // 20261104 ZJH P3a：按记下的模型重摆全部卡（整块换掉旧容器：可能正是旧卡里某个控件的信号走到这里，同步删会删在它自己的信号里——延后删）
 void SourceCameraPanel::rebuild() {
+    // 20261104 ZJH P3 评审第 1 条：正在重摆——这期间谁来交路径都不交（嵌套重摆会把卡建两遍、m_mapCards 只记外层）；出这个函数自动放下
+    struct RebuildGuard {
+        bool& bFlag;                                 // 20261104 ZJH 闸
+        explicit RebuildGuard(bool& b) : bFlag(b) { bFlag = true; }   // 20261104 ZJH 进：合上
+        ~RebuildGuard() { bFlag = false; }           // 20261104 ZJH 出（含中途 return）：放下
+    } guard(m_bRebuilding);
+    // 20261104 ZJH 旧路径框打了字没交（焦点还在里面、没回车）：挡住它下面藏起时失焦那一次交（那一次会嵌套写参、嵌套重摆），值推到下一拍补交（自成一步）
+    if (m_pPathEdit) {
+        if (m_pPathEdit->isModified()) {
+            const QString strNode = m_strPathNode;      // 20261104 ZJH 它属于哪个图像源
+            const QString strText = m_pPathEdit->text();   // 20261104 ZJH 打的字
+            m_pPathEdit->setModified(false);            // 20261104 ZJH 记账清掉（下面补交）
+            // 20261104 ZJH 下一拍补交（同回车那一条写路）
+            QTimer::singleShot(0, this, [this, strNode, strText] { emit paramEdited(strNode, QStringLiteral("imageFile"), strText); });
+        }
+        m_pPathEdit->blockSignals(true);   // 20261104 ZJH 旧框要被删了：藏起失焦的 editingFinished 不再发
+    }
+    m_pPathEdit = nullptr;   // 20261104 ZJH 这一轮的路径框下面再记
     QWidget* pOld = m_pRows;           // 20261026 ZJH 旧的一批
     m_pRows = new QWidget(this);       // 20261026 ZJH 新的一批
     m_pCardsL = new WrapLayout(m_pRows, uiTokens().nSpace2, uiTokens().nSpace1);   // 20261104 ZJH 换行排布（同构造）
@@ -296,6 +355,17 @@ void SourceCameraPanel::rebuild() {
     else if (bFile) strOffWhy = tr("来源是单张图片：相机、曝光、增益只对相机采集有效（图像来源改成「相机采集」才起作用）");   // 20261104 ZJH 单张
     else if (!bCam) strOffWhy = tr("这个工位没接相机：相机、曝光、增益先不起作用");   // 20261104 ZJH 没选图像源、工位读文件
     const WsScope eSol = WsScope::Solution;   // 20261104 ZJH 相机参数、触发、相机表都存在方案（流程层：所有配方共用）
+    // 20261104 ZJH P3 评审第 3 条（原相机区 bEditSource / setLockedSources 的语义搬回来）：来源 / 图片路径 / 转灰度是图像源的参数——
+    // 没有改参数权限（或不在调机态）、或这个键锁了：那张卡灰掉，悬停说为什么（空 = 能改）
+    const auto fnParamOffWhy = [this](const QString& strKey) -> QString {
+        if (!m_model.bEditParams) return m_model.strNoParamsWhy;   // 20261104 ZJH 没权限 / 生产态（原因由编辑器给）
+        return m_model.mapLockedWhy.value(strKey);                 // 20261104 ZJH 锁了：原因；没锁：空
+    };
+    // 20261104 ZJH 灰掉那张卡（没权限时原因可能是空的：也灰）
+    const auto fnOffIfBlocked = [this, &fnParamOffWhy](QWidget* pCard, const QString& strKey) {
+        if (m_model.bEditParams && !m_model.mapLockedWhy.contains(strKey)) return;   // 20261104 ZJH 能改：不动
+        setCardOff(pCard, fnParamOffWhy(strKey));                                   // 20261104 ZJH 灰掉、悬停说为什么
+    };
     // ---- 20261104 ZJH ① 图像来源三段（相机采集 / 单张图片 / 图片文件夹；字是规格里的，按界面语言）----
     if (const WsParamTab* pTab = tabOf(QStringLiteral("source")); pTab && bNode) {
         QWidget* pBody = nullptr;   // 20261104 ZJH 本体
@@ -317,10 +387,13 @@ void SourceCameraPanel::rebuild() {
             const QString strNow = pTab->varValue.toString();          // 20261104 ZJH 此刻的值
             // 20261104 ZJH 人点了另一段：交编辑器（同工作区下拉卡那一条写路）
             connect(pBtn, &QToolButton::clicked, this, [this, strNode, strValue, strNow, varRaw] {
+                flushPending();                    // 20261104 ZJH P3 评审第 1 条：路径框打了字没回车的先交（自成一步，在来源这一步前面）
                 if (strValue != strNow) emit paramEdited(strNode, QStringLiteral("source"), varRaw);   // 20261104 ZJH 点的就是此刻的：不写
+                resyncChoices();                   // 20261104 ZJH P3 评审第 3 条：编辑器拒了（模型没重给）——按下那段摆回模型的值
             });
         }
         pCard->setToolTip(pTab->strHover);   // 20261104 ZJH 悬停：规格说明（三种来源各取什么图）
+        fnOffIfBlocked(pCard, QStringLiteral("source"));   // 20261104 ZJH P3 评审第 3 条：没权限 / 锁了灰掉
     }
     // ---- 20261104 ZJH ② 图片路径（文件 / 文件夹时才有这一格）：框里手输回车交，或点按钮选（单张选文件、文件夹选目录，同属性表口径）----
     if (const WsParamTab* pTab = tabOf(QStringLiteral("imageFile")); pTab && bNode) {
@@ -332,13 +405,10 @@ void SourceCameraPanel::rebuild() {
         pEdit->setToolTip(pTab->varValue.toString());                    // 20261104 ZJH 悬停看完整路径
         pEdit->setCursorPosition(0);                                     // 20261104 ZJH 从头看
         static_cast<QHBoxLayout*>(pBody->layout())->addWidget(pEdit, 1);  // 20261104 ZJH 框吃满
-        const QString strNode = m_model.strNode;                         // 20261104 ZJH 改的时候的图像源
-        // 20261104 ZJH 回车 / 离开：改过才交（回车之后失焦还会再来一次）
-        connect(pEdit, &QLineEdit::editingFinished, this, [this, pEdit, strNode] {
-            if (!pEdit->isModified()) return;   // 20261104 ZJH 没改过
-            pEdit->setModified(false);          // 20261104 ZJH 交过了
-            emit paramEdited(strNode, QStringLiteral("imageFile"), pEdit->text());   // 20261104 ZJH 交编辑器
-        });
+        m_pPathEdit = pEdit;                                             // 20261104 ZJH P3 评审第 1 条：记下这一轮的路径框（动作入口先交它）
+        m_strPathNode = m_model.strNode;                                 // 20261104 ZJH 它属于哪个图像源
+        // 20261104 ZJH 回车 / 离开：改过才交（回车之后失焦还会再来一次）。20261104 ZJH P3 评审第 1 条：走 commitPath——正在重摆时不交（重摆那一头延后补交）
+        connect(pEdit, &QLineEdit::editingFinished, this, [this] { commitPath(); });
         auto* pPick = new QToolButton(pBody);                            // 20261104 ZJH 选文件 / 选目录
         pPick->setObjectName(QStringLiteral("srcPathPick"));             // 20261104 ZJH 用例按名字找
         pPick->setIcon(themedIcon(QString::fromLatin1(pTab->bFolder ? icons::kFolderOpen : icons::kFile)));   // 20261104 ZJH 目录 / 文件图标
@@ -348,6 +418,7 @@ void SourceCameraPanel::rebuild() {
         static_cast<QHBoxLayout*>(pBody->layout())->addWidget(pPick);    // 20261104 ZJH 框右边
         connect(pPick, &QToolButton::clicked, this, &SourceCameraPanel::pickPath);   // 20261104 ZJH 点了弹选择框（推到下一拍）
         pCard->setToolTip(pTab->strHover);                               // 20261104 ZJH 悬停：规格说明
+        fnOffIfBlocked(pCard, QStringLiteral("imageFile"));              // 20261104 ZJH P3 评审第 3 条：没权限 / 锁了灰掉（框只读、按钮灰）
     }
     // ---- 20261104 ZJH ③ 相机：下拉切换下面曝光 / 增益改的是哪台；旁边「加一台相机」与这台的「移除」（主帧那台不在这里移）----
     {
@@ -379,7 +450,11 @@ void SourceCameraPanel::rebuild() {
                                                        "要让工具读它：工具库里再加一个图像源（自动读空着的那台），或在右栏「图像源读」里选")
                                                   : m_model.strNoCamerasWhy);
             const QString strSt = m_model.strStation;   // 20261103 ZJH 按下时的工位
-            connect(pAdd, &QPushButton::clicked, this, [this, strSt] { emit addCameraRequested(strSt); });   // 20261103 ZJH 交编辑器
+            // 20261103 ZJH 交编辑器（20261104 ZJH P3 评审第 1 条：路径框打了字没回车的先交，自成一步）
+            connect(pAdd, &QPushButton::clicked, this, [this, strSt] {
+                flushPending();                      // 20261104 ZJH 先交路径
+                emit addCameraRequested(strSt);      // 20261104 ZJH 再加相机
+            });
             pBodyL->addWidget(pAdd);                    // 20261104 ZJH 下拉右边
         }
         const int nChosen = static_cast<int>(m_model.lstCameras.indexOf(m_strChosen));   // 20261104 ZJH 指着的那台是第几台
@@ -397,7 +472,11 @@ void SourceCameraPanel::rebuild() {
             else pRemove->setToolTip(tr("把 %1 从这个工位拿掉（一次触发不再拍它；方案里的相机参数留着，顶栏「设备」里还看得见）").arg(m_strChosen));   // 20261103 ZJH 说清拿掉的是什么
             const QString strSt = m_model.strStation;   // 20261103 ZJH 按下时的工位
             const QString strCam = m_strChosen;         // 20261104 ZJH 按下时指着的那台
-            connect(pRemove, &QPushButton::clicked, this, [this, strSt, strCam] { emit removeCameraRequested(strSt, strCam); });   // 20261103 ZJH 交编辑器
+            // 20261103 ZJH 交编辑器（20261104 ZJH P3 评审第 1 条：路径框打了字没回车的先交）
+            connect(pRemove, &QPushButton::clicked, this, [this, strSt, strCam] {
+                flushPending();                              // 20261104 ZJH 先交路径
+                emit removeCameraRequested(strSt, strCam);   // 20261104 ZJH 再移除
+            });
             pBodyL->addWidget(pRemove);                 // 20261104 ZJH 最右
         }
         if (!bCam) setCardOff(pCard, strOffWhy);        // 20261104 ZJH 来源不是相机：灰掉、说为什么
@@ -447,6 +526,7 @@ void SourceCameraPanel::rebuild() {
             const M eNow = m_model.eTrigger;                 // 20261104 ZJH 此刻的
             // 20261104 ZJH 人点了另一段：交编辑器（数据 = 枚举值）
             connect(pBtn, &QToolButton::clicked, this, [this, strStation, m, eNow] {
+                flushPending();   // 20261104 ZJH P3 评审第 1 条：路径框打了字没回车的先交（自成一步；触发那一步的改前快照在它之后取）
                 if (m != eNow) emit triggerChosen(strStation, static_cast<int>(m));   // 20261104 ZJH 点的就是此刻的：不改
             });
         }
@@ -476,10 +556,13 @@ void SourceCameraPanel::rebuild() {
             const QString strNode = m_model.strNode;   // 20261104 ZJH 点的时候的图像源
             // 20261104 ZJH 人点了另一段：交编辑器（同工作区开关卡那一条写路）
             connect(pBtn, &QToolButton::clicked, this, [this, strNode, bOn, bNow] {
+                flushPending();   // 20261104 ZJH P3 评审第 1 条：路径框打了字没回车的先交（自成一步）
                 if (bOn != bNow) emit paramEdited(strNode, QStringLiteral("toGray"), bOn);   // 20261104 ZJH 点的就是此刻的：不写
+                resyncChoices();  // 20261104 ZJH P3 评审第 3 条：编辑器拒了（模型没重给）——按下那段摆回模型的值
             });
         }
         pCard->setToolTip(pTab->strHover);   // 20261104 ZJH 悬停：规格说明
+        fnOffIfBlocked(pCard, QStringLiteral("toGray"));   // 20261104 ZJH P3 评审第 3 条：没权限 / 锁了灰掉
     }
     // ---- 20261104 ZJH ⑧ 像素当量：工位一份（工位标定文件的 mm/px），只读 +「去标定…」；评审 N3：配了标定文件却是 0 = 没装载（工位没起来 / 文件坏了）----
     {
@@ -498,7 +581,11 @@ void SourceCameraPanel::rebuild() {
         pCalib->setObjectName(QStringLiteral("srcCalib"));   // 20261026 ZJH 用例按名字找
         pCalib->setEnabled(m_model.bCanCalib);               // 20261026 ZJH 评审 I5：调机态 + 标定权限（同顶栏「标定」）
         const QString strSt = m_model.strStation;   // 20261026 ZJH 按下时的工位
-        connect(pCalib, &QPushButton::clicked, this, [this, strSt] { emit calibRequested(strSt); });   // 20261026 ZJH 交编辑器（组合根再过一遍闸）
+        // 20261026 ZJH 交编辑器（组合根再过一遍闸）。20261104 ZJH P3 评审第 1 条：路径框打了字没回车的先交（标定窗开着时它不该悬着）
+        connect(pCalib, &QPushButton::clicked, this, [this, strSt] {
+            flushPending();                 // 20261104 ZJH 先交路径
+            emit calibRequested(strSt);     // 20261104 ZJH 再去标定
+        });
         static_cast<QHBoxLayout*>(pBody->layout())->addWidget(pCalib);   // 20261104 ZJH 字右边
     }
     // 20261104 ZJH 来源 / 路径 / 转灰度三张卡右键：开放成配方参数（同工作区页签那一份菜单本体与判定）
@@ -603,7 +690,7 @@ bool SourceCameraPanel::chooseGray(bool bOn) {
 bool SourceCameraPanel::typePath(const QString& strPath) {
     QWidget* pCard = card(QStringLiteral("imageFile"));   // 20261104 ZJH 路径卡
     auto* pEdit = pCard ? pCard->findChild<QLineEdit*>(QStringLiteral("srcPath")) : nullptr;   // 20261104 ZJH 路径框
-    if (!pEdit) return false;          // 20261104 ZJH 没这张卡
+    if (!pEdit || pEdit->isReadOnly()) return false;   // 20261104 ZJH 没这张卡（20261104 ZJH P3 评审第 3 条：只读——锁了 / 没权限，人也打不进去）
     pEdit->setText(strPath);           // 20261104 ZJH 填字
     pEdit->setModified(true);          // 20261104 ZJH 当作人打过
     emit pEdit->editingFinished();     // 20261104 ZJH 回车

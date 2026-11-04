@@ -86,6 +86,8 @@ struct WsParamTab {
     QString strTip;                                                  // 悬停提示（插件原文）
     QString strSuffix;                                               // 数值单位后缀（°、px、% ……）
     WsScope eScope = WsScope::None;                                  // 20261024 ZJH P2-a5：存在哪一层（小标；编辑器开着老的单文件方案时清成不标）
+    // 20261104 ZJH P3 评审第 3 条：下拉里列着但点不了的取值（右栏「图像源读」相机锁住 / 没权限时「加进本工位」「新增一台相机…」；为什么写在 strHover 里）。**尾部追加**
+    QStringList lstEnumOff;
     // 20261011 ZJH Q2d-T11：页签的标识——普通工具 = 参数键；群组 = 「成员.参数键」（部件按它认页签、发信号时拆回成员与键）
     QString tabId() const { return strOwner.isEmpty() ? strKey : strOwner + QLatin1Char('.') + strKey; }
 };
@@ -174,7 +176,8 @@ inline bool operator==(const WsParamTab& a, const WsParamTab& b) {
         && a.strFileFilter == b.strFileFilter && a.bMultiLine == b.bMultiLine && a.bTraining == b.bTraining && a.strTier == b.strTier
         && a.strTip == b.strTip && a.strSuffix == b.strSuffix && a.bMultiKey == b.bMultiKey
         && a.lstEnumRaw == b.lstEnumRaw && a.strHover == b.strHover && a.nRefFormat == b.nRefFormat && a.bOddOnly == b.bOddOnly   // 20261021 ZJH Q17 评审
-        && a.eScope == b.eScope;   // 20261024 ZJH P2-a5：小标变了要重建
+        && a.eScope == b.eScope    // 20261024 ZJH P2-a5：小标变了要重建
+        && a.lstEnumOff == b.lstEnumOff;   // 20261104 ZJH P3 评审第 3 条：灰掉的选项变了要重建
 }
 // 20261031 ZJH 结果页签逐字段相等
 inline bool operator==(const WsResultTab& a, const WsResultTab& b) {

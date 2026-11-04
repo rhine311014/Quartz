@@ -6,6 +6,7 @@
 //
 // 行从哪来（审查意见）：**不从 ParamSpec 反推**——卡尺、浓淡的限值键是裸 min/max，反推不出字段，也拿不到中文名与单位；
 // 行取最近一条记录的检查项，并上图集统计里出现过的项，再经 fieldOfSource + limitKeysFor 找到判定档的键。
+// 20261104 ZJH P3 评审第 11 条：改经 limitKeysOf——判定节点（ruleNValue ↔ ruleNMin / ruleNMax）、计算节点（rules 原文那一条，键是 rules）的项也列。
 // 找不到判定档键的项不列（这张表只管能改的限值）。
 // 实测优先取图集统计（新型号上线时只有它；与节点设置窗口判定页「按图集」同一套数），没有才取产线近期实测（SPC 序列）。
 // 20261104 ZJH P3d：产线近期那一份每行都取（有图集的行也留着 vecLine）——实测格照旧图集优先，「按最近 20 件定上下限」用产线这一份。
@@ -67,6 +68,9 @@ struct LimitSheetRow {
     // 20261104 ZJH P3d：「判定」列——最近一次这一项过没过（建表时按 vecLatest 定，见 latestVerdictOf）。**尾部追加**
     LatestVerdict latest = LatestVerdict::Missing;
     double    dLatest = std::numeric_limits<double>::quiet_NaN();   // 20261104 ZJH P3d：最近一次这一项的实测（第一个有限值；没有 = NaN，悬停用）
+    // 20261104 ZJH P3 评审第 6 条：产线快照里最近几件（封顶 kRecentPieces；建表时数一次存在这里，「按最近 20 件」按钮每次刷新不再逐行重数）。
+    // -1 = 没数过（手拼的行）：用的地方现数。**尾部追加**
+    int       nRecentPieces = -1;
 };
 
 // 20260925 ZJH P3 复查 R8：按行里现在的限值（dMin/dMax）重算实测那几项：图集优先（只有极值，重算越限标记），
@@ -79,6 +83,7 @@ struct LineValues {
     QVector<double>  vecValues;  // 20261031 ZJH 产线近期的值
     QVector<quint64> vecRecords;  // 20261031 ZJH 与值平行的记录号，用来数件
     int              nCavities = 0;  // 20261031 ZJH 几个穴位合计，0 = 不是固定穴位
+    int              nRecentPieces = -1;   // 20261104 ZJH P3 评审第 6 条：取快照时数好的最近几件（-1 = 没数：建表时数）——宿主的快照记着它，每秒重建不重数
     LineValues() = default;          // 20261031 ZJH 空的一份：没有产线数据
     LineValues(QVector<double> vec) : vecValues(std::move(vec)) {}   // NOLINT：有意隐式
 };
@@ -117,5 +122,12 @@ ItemStats recentLineStats(const LimitSheetRow& row, int nPieces, int* pnPieces);
 // 页上那一句：nMinPieces / nMaxPieces = 有实测的那些项里最少 / 最多几件。没有实测（nMax ≤ 0）或都够 nWant = 空；
 // 都只有 N 件 =「只有 N 件，按这 N 件算」；有的项不够 =「有的项只有 N 件，按各自有的算」
 QString recentPiecesNote(int nMinPieces, int nMaxPieces, int nWant);
+// 20261104 ZJH P3 评审第 6 条：产线序列里最近 nPieces 件有几件（同 recentLineStats 交回的件数：记录号与值平行时按不同记录号数、否则一个有限值一件；
+// 非有限值不算；封顶 nPieces）。只数不排序（O(n)）：建表 / 取快照时数一次
+int recentPieceCount(const QVector<double>& vecValues, const QVector<quint64>& vecRecords, int nPieces);
+
+// ---- 20261104 ZJH P3 评审第 4 条：步骤条「判定」那一步与总表判定列同一个口径 ----
+// 总表有几项（AI 说明行不算）、判定列 NG 几项、缺值几项（缺值不算没过，另计）。指针可空
+void limitSheetCounts(const QVector<LimitSheetRow>& vecRows, int* pnRows, int* pnFails, int* pnMissing);
 
 }

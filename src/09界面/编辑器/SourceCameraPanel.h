@@ -29,6 +29,7 @@
 class QDoubleSpinBox;  // 20261031 ZJH 前置声明：曝光与增益数值框
 class QLabel;          // 20261031 ZJH 前置声明：标签与页脚
 class QLayout;         // 20261104 ZJH P3a 前置声明：卡片的换行排布
+class QLineEdit;       // 20261104 ZJH P3 评审第 1 条前置声明：图片路径框
 class QMenu;           // 20261104 ZJH P3a 前置声明：卡片右键菜单
 class QSlider;         // 20261104 ZJH P3a 前置声明：曝光 / 增益滑条
 class QTimer;          // 20261031 ZJH 前置声明：停手计时器
@@ -66,6 +67,10 @@ public:
         QVector<WsParamTab> vecTabs;                     // 20261104 ZJH 它的来源 / 图片路径 / 转灰度三格（取工作区检测排法那一份：值、小标、开放名、悬停；路径只在文件 / 文件夹时有）
         QHash<QString, QString> mapExposeWhy;            // 20261104 ZJH 这几格不能开放成配方参数的原因（键 → 原因；空 = 能开放）
         bool bScopeTags = false;                         // 20261104 ZJH 分层方案（流程 + 配方）才标「方案 / 配方」小标（老的单文件方案不标，同工作区）
+        // ---- 20261104 ZJH P3 评审第 3 条：原相机区 bEditSource / setLockedSources 的语义搬回来（来源 / 图片路径 / 转灰度是图像源的参数）----
+        bool bEditParams = false;                        // 20261104 ZJH 能改图像源的参数（调机态 + 改参数权限；同写路 setParamValue 的闸）
+        QString strNoParamsWhy;                          // 20261104 ZJH 不能改的原因（卡片灰掉时悬停说）
+        QHash<QString, QString> mapLockedWhy;            // 20261104 ZJH 选中的图像源锁定了的参数键 → 原因（source / imageFile / toGray 里的；锁了那张卡灰掉、悬停说它）
     };
     // 20261103 ZJH 「读哪台」下拉里「新增一台相机…」那一项的数据（相机名不会是它：控制字符开头；20261104 ZJH P3a：右栏「图像源读」那一行用）
     static QString newCameraTag() { return QStringLiteral("\x01new"); }
@@ -74,6 +79,7 @@ public:
     void setStatus(const QString& strText, bool bError);   // 20261026 ZJH 页脚一句（写成了 / 没写成的原因；出错标红）
     QString statusText() const;                            // 20261026 ZJH 页脚此刻的话（用例看）
     // 20261026 ZJH 评审 I2：停手里还没交出去的那一下当场交（撤 / 重做之前、换工位之前）
+    // 20261104 ZJH P3 评审第 1 条：图片路径框里打了字没回车的也算停手中的——一并交（各卡片的动作入口先叫它：路径先成一步，动作再成一步）
     void flushPending();
     bool hasPending() const { return m_pending.bValid; }   // 20261026 ZJH 有没有停手中的（用例看）
 
@@ -119,6 +125,9 @@ private:
     const WsParamTab* tabOf(const QString& strKey) const;   // 20261104 ZJH P3a：模型里这一格（没有 = 空）
     bool fillCardMenu(QMenu& menu, const QString& strKey);  // 20261104 ZJH P3a：卡片右键的菜单本体（弹出与用例看同一份；没菜单 = 假）
     void pickPath();                                        // 20261104 ZJH P3a：路径卡的按钮——推到下一拍弹选文件 / 选目录框
+    void flushFeature();                                    // 20261104 ZJH P3 评审第 1 条：只交停手中的曝光 / 增益（换模型时用：路径框由重摆那一头挡、延后补交）
+    bool commitPath();                                      // 20261104 ZJH P3 评审第 1 条：路径框改过没交就交（正在重摆 / 没改过 = 假）
+    void resyncChoices();                                   // 20261104 ZJH P3 评审第 3 条：来源 / 转灰度 / 路径按此刻的模型摆回（编辑器拒了、模型没重给时）
     // 20261026 ZJH 停手中的一下（同一时刻只有一个：换了参数先把上一个交掉）
     struct Pending {
         bool bValid = false;   // 20261026 ZJH 有没有
@@ -140,6 +149,9 @@ private:
     QString m_strChosen;                          // 20261104 ZJH 「相机」卡指着的那台
     QHash<QString, QPointer<QWidget>> m_mapCards; // 20261104 ZJH 这一轮的各张卡（键 → 卡）
     QStringList m_lstCardKeys;                    // 20261104 ZJH 这一轮露着的卡（顺序）
+    QPointer<QLineEdit> m_pPathEdit;              // 20261104 ZJH P3 评审第 1 条：这一轮的图片路径框（没有路径卡 = 空）
+    QString m_strPathNode;                        // 20261104 ZJH 路径框属于哪个图像源（建卡那一刻的）
+    bool m_bRebuilding = false;                   // 20261104 ZJH P3 评审第 1 条：正在重摆（这时不交路径：旧框藏起失焦那一次挡住、延后补交）
 };
 
 }   // namespace quartz::ui

@@ -158,6 +158,23 @@ TEST_CASE("InspectSteps judge: limit sheet rows make it done ('N 项'), rows tha
     CHECK(stepOf(inspectSteps(Flow{}, {}, false, facts), InspectStep::Judge).state == InspectStepState::Todo);
 }
 
+// 20261104 ZJH P3 评审第 4 条：与总表判定列同一个口径——缺值不算没过（不标黄），说明里另带一句「N 项缺值」，与表上的琥珀「缺值」对得上
+TEST_CASE("P3fix InspectSteps judge: missing items are not failures; the line says how many are missing next to how many failed") {
+    InspectStepFacts facts;     // 20261104 ZJH 3 项：1 项 NG、1 项缺值
+    facts.nLimitRows = 3;
+    facts.nLimitFails = 1;
+    facts.nLimitMissing = 1;
+    const InspectStepInfo s = stepOf(inspectSteps(Flow{}, {}, false, facts), InspectStep::Judge);
+    CHECK(s.state == InspectStepState::Warn);
+    CHECK(s.strWhy == QStringLiteral("1 项没过，1 项缺值"));
+    facts.nLimitFails = 0;      // 20261104 ZJH 没有 NG、只有缺值：不标黄，说几项、几项缺值
+    const InspectStepInfo s2 = stepOf(inspectSteps(Flow{}, {}, false, facts), InspectStep::Judge);
+    CHECK(s2.state == InspectStepState::Done);
+    CHECK(s2.strWhy == QStringLiteral("3 项，1 项缺值"));
+    facts.nLimitMissing = 0;    // 20261104 ZJH 都量到、都过：原样「3 项」
+    CHECK(stepOf(inspectSteps(Flow{}, {}, false, facts), InspectStep::Judge).strWhy == QStringLiteral("3 项"));
+}
+
 TEST_CASE("InspectSteps output: open recipe results or a send-result / PLC-write tool make it done; a failed one turns it yellow; PLC read alone does not count") {
     {
         InspectStepFacts facts;     // 20261103 ZJH 3 个开放的配方结果

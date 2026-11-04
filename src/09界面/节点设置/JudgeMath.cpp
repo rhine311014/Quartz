@@ -75,6 +75,28 @@ LimitKeys limitKeysOf(const QString& strType, const QVector<abi::ParamSpec>& vec
         keys.strRuleItem = strItemName;            // 20261031 ZJH 按检查项名找规则里那一条
         return keys;  // 20261031 ZJH 返回计算节点的键
     }
+    // 20261104 ZJH P3 评审第 11 条：判定节点（类型 Judge）的检查项来源是「节点.ruleNValue」，上下限在 ruleNMin / ruleNMax——
+    // 不合 `<字段>Min/Max` 惯例（会去找 rule1ValueMin），也没有裸 min/max：单独认。只认判定档里真有的那一边
+    if (strType == QLatin1String("Judge")) {
+        const QString strField = fieldOfSource(strSource);   // 20261104 ZJH 「rule2Value」
+        // 20261104 ZJH 形如 rule<数字>Value 才是规则值（别的字段 ok / items 不是判定限）
+        if (strField.startsWith(QLatin1String("rule")) && strField.endsWith(QLatin1String("Value")) && strField.size() > 9) {
+            const QString strSlot = strField.mid(4, strField.size() - 9);   // 20261104 ZJH 中间的槽号（「2」）
+            bool bNum = false;                                             // 20261104 ZJH 槽号是不是数
+            strSlot.toInt(&bNum);                                          // 20261104 ZJH 只验是不是数
+            if (bNum) {   // 20261104 ZJH 是规则值
+                LimitKeys keys;                                                         // 20261104 ZJH 判定节点的结果
+                const QString strMin = QStringLiteral("rule") + strSlot + QStringLiteral("Min");   // 20261104 ZJH 这一槽的下限键
+                const QString strMax = QStringLiteral("rule") + strSlot + QStringLiteral("Max");   // 20261104 ZJH 这一槽的上限键
+                for (const abi::ParamSpec& spec : vecSpecs) {   // 20261104 ZJH 只在判定档里找（同 limitKeysFor 的立场）
+                    if (spec.tier != abi::ParamTier::Judge) continue;          // 20261104 ZJH 别的档跳过
+                    if (spec.strKey == strMin) keys.strMinKey = spec.strKey;   // 20261104 ZJH 下限键
+                    else if (spec.strKey == strMax) keys.strMaxKey = spec.strKey;   // 20261104 ZJH 上限键
+                }
+                return keys;   // 20261104 ZJH 交回（规格里没有这一槽 = 两边都空，不列）
+            }
+        }
+    }
     return limitKeysFor(vecSpecs, fieldOfSource(strSource));   // 别的算子：判定档的键
 }
 

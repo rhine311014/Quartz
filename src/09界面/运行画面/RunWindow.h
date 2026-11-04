@@ -872,13 +872,15 @@ private:
     // 标题条露「工具页」，右栏上块照旧是它的参数）；空 = 步骤条 / 「设上下限…」进的（右栏写「判定这一页没有工具参数」）。摆不出来（不在检测排法）= 假
     bool showJudgePage(const QString& strTool);
     // 20261104 ZJH P3d：编辑区选中 / 点了一个工具（选中变了、在工具流程上点、点「最近一次」的行）——判定类工具开判定页（人点过「工具页」就看工作区），
-    // 别的工具换回工作区；空 = 选中清空（判定页正按某个判定工具开着 = 改成步骤条进的样子，别的不动）
+    // 别的工具换回工作区；空 = 选中清空（判定页正按某个判定工具开着 = 改成步骤条进的样子，别的不动）。
+    // 20261104 ZJH P3 评审第 8 条（裁定）：「判定类」只认判定（Judge）类型；计算 / 数据历史进它们的工作区（步骤条进判定页时它们的项排前、加粗）
     void followToolSelection(const QString& strNode);
     // 20261104 ZJH P3d：判定页的图——画最近一次（与 latestCheckItems 同一个取法：试跑认试跑、否则产线最近一条、再否则试跑），帧是那一次的图，
     // 没有就用工具页预览条此刻那张（调机图）；图上方写调机图是哪张、叠加是哪一次。refreshLimitSheet 每次重建都调（进页、试跑完、新记录、改参数）
     void refreshJudgeView();
     QVector<abi::CheckItem> latestCheckItems(const QString& strStation) const;   // 20261103 ZJH 这个工位最近一次的检查项（产线记录优先，没有用编辑器的试跑；上下限总表与步骤条共用）（20261104 ZJH P1 评审第 2 条：工具流程摆着的是试跑时认试跑）
-    void stepLimitCounts(const QString& strStation, int* pnRows, int* pnFails) const;   // 20261103 ZJH 上下限总表有几项、最近一次几项没过（判定那一步）
+    // 20261103 ZJH 上下限总表有几项、最近一次几项没过（判定那一步）；20261104 ZJH P3 评审第 4 条：与判定列同一口径（NG 才算没过）、缺值几项另交
+    void stepLimitCounts(const QString& strStation, int* pnRows, int* pnFails, int* pnMissing) const;
     void wirePrecisionEntry();         // 20261012 ZJH Q6-T7：编辑器顶栏入口 → 第四页（只接一次）
     void onPrecisionRequested();       // 20261012 ZJH Q6-T7：点了入口：去第四页（唯一连接要求槽是成员函数，不能是 lambda）
     void onGoldenPatrolRequested(QString strStation);   // 20261012 ZJH Q6-T7：看板「金标巡检」：交体检页控制器跑第 1 步，结论回看板

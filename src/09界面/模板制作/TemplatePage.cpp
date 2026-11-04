@@ -1700,8 +1700,13 @@ QPushButton* TemplatePage::toolButton(TplTool eTool) const {
 QStringList TemplatePage::sideKeys() const {
     const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261104 ZJH 选中的条目
     if (!pE) return QStringList();                                    // 20261104 ZJH 没选中：一个都不管
-    QStringList lst = m_pCtl->liveParams().keys();                    // 20261104 ZJH 查找期（「参数」一节）
-    for (const TplParamRow& r : m_pCtl->modelRows()) lst << r.strKey;   // 20261104 ZJH 建模参数（含高级）
+    QStringList lst;                                                  // 20261104 ZJH 交回的键
+    // 20261104 ZJH P3 评审第 10 条：与 rebuildSide 收同样的键——查找期、建模两节只在模板类条目列（训练集 / 交付包条目右栏不列它们：
+    // 这里也收了的话整页右栏的参数面板跳过、模板页右栏又不列，两边都不显示）
+    if (pE->eKind == TrainKind::Template) {
+        lst << m_pCtl->liveParams().keys();                           // 20261104 ZJH 查找期（「参数」一节）
+        for (const TplParamRow& r : m_pCtl->modelRows()) lst << r.strKey;   // 20261104 ZJH 建模参数（含高级）
+    }
     if (pE->eKind == TrainKind::Template) {                           // 20261104 ZJH 模板类：图上工具管的那几样
         const TrainKeys keys = m_pCtl->currentKeys();                 // 20261104 ZJH 选中条目的键集
         for (const QString& strKey : {keys.strRoiKey, keys.strMaskKey, keys.strClutterKey, keys.strRefKey, keys.strModelFileKey}) {

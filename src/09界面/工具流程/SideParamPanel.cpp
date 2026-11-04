@@ -25,6 +25,7 @@
 #include <QMenu>
 #include <QResizeEvent>
 #include <QSignalBlocker>
+#include <QStandardItemModel>   // 20261104 ZJH P3 评审第 3 条：下拉里灰掉的选项
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -97,7 +98,8 @@ bool sameRowShape(const WsParamTab& a, const WsParamTab& b) {
         && a.lstEnumRaw == b.lstEnumRaw && a.bInt == b.bInt && a.nDecimals == b.nDecimals && a.dStep == b.dStep && a.bOddOnly == b.bOddOnly && a.bFolder == b.bFolder
         && a.strFileFilter == b.strFileFilter && a.bMultiLine == b.bMultiLine && a.strSuffix == b.strSuffix && a.strExposed == b.strExposed && a.eScope == b.eScope
         && a.nRefFormat == b.nRefFormat   // 20261104 ZJH 值（dValue / varValue / strValue）与悬停不算样子
-        && wsRowShowsSummary(a) == wsRowShowsSummary(b);   // 20261104 ZJH P2 评审第 4 条：摘要 / 原值换了，框的只读跟着换（重建）
+        && wsRowShowsSummary(a) == wsRowShowsSummary(b)    // 20261104 ZJH P2 评审第 4 条：摘要 / 原值换了，框的只读跟着换（重建）
+        && a.lstEnumOff == b.lstEnumOff;                   // 20261104 ZJH P3 评审第 3 条：灰掉的选项变了（锁上 / 解锁、权限变了）：重建
 }
 
 // 20261104 ZJH 整份模型的样子一样不一样（工具、组、每一行的样子）
@@ -166,6 +168,10 @@ SideParamPanel::SideParamPanel(QWidget* pParent) : QWidget(pParent) {
     m_pCalib->setMessage(InlineBanner::Level::Warn, QString());   // 20261104 ZJH 缺省藏（空字 = 藏）
     m_pMainL->addWidget(m_pCalib);              // 20261104 ZJH 说明下面
     m_pMainL->addStretch(1);                    // 20261104 ZJH 内容少时靠上（图像源页、参数行插在弹簧前面）
+    m_pPendTimer = new QTimer(this);            // 20261104 ZJH P3 评审第 2 条：工位级数值行的停手计时（同相机卡片的曝光 / 增益：0.3 s）
+    m_pPendTimer->setSingleShot(true);          // 20261104 ZJH 只响一次，每改一下重新计时
+    m_pPendTimer->setInterval(300);             // 20261104 ZJH 停手 300 毫秒后交
+    connect(m_pPendTimer, &QTimer::timeout, this, &SideParamPanel::flushPending);   // 20261104 ZJH 到点交
     // 20261104 ZJH 切主题：小标与开放记号的颜色跟着换——原地重摆一遍行（样子没变也重建：颜色写在各标签上）
     connect(&Theme::instance(), &Theme::changed, this, [this] { rebuildRows(); });
     rebuildRows();   // 20261104 ZJH 先按空模型摆一次（「还没选工具」）
@@ -353,14 +359,26 @@ QWidget* SideParamPanel::makeEditor(const WsParamTab& t, QWidget* pParent) {
         pSpin->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);   // 20261104 ZJH 横向不报宽（上下限放宽后宽度提示很长，不撑右栏）
         pSpin->setMinimumWidth(fontMetrics().horizontalAdvance(QStringLiteral("00000.00")));   // i18n: skip（量宽：窄到放不下几位数字时不再缩）
         pSpin->setAlignment(Qt::AlignRight);                         // 20261104 ZJH 数字右对齐
-        // 20261104 ZJH 值变了（回车 / 失焦 / 箭头）：交给编辑器（数值那条路：钳了顶栏说改成多少）；整数取整
-        connect(pSpin, &QDoubleSpinBox::valueChanged, this, [this, strKey, bInt = t.bInt](double dValue) { commitNumber(strKey, bInt ? std::round(dValue) : dValue); });
+        if (strKey.startsWith(QLatin1String(kWsStationKeyPrefix))) {   // 20261104 ZJH P3 评审第 2 条：工位级的行（等帧超时：改了整份重装、重开相机）
+            // 20261104 ZJH 箭头 / 长按 / 滚轮每一下都发 valueChanged——不当场交：记下、停手 0.3 s 再交（连着改合成一次重装、一步撤销）
+            connect(pSpin, &QDoubleSpinBox::valueChanged, this, [this, strKey, bInt = t.bInt](double dValue) { pendStation(strKey, bInt ? std::round(dValue) : dValue); });
+            connect(pSpin, &QDoubleSpinBox::editingFinished, this, &SideParamPanel::flushPending);   // 20261104 ZJH 回车 / 失焦：当场交
+        } else {   // 20261104 ZJH 工具参数
+            // 20261104 ZJH 值变了（回车 / 失焦 / 箭头）：交给编辑器（数值那条路：钳了顶栏说改成多少）；整数取整
+            connect(pSpin, &QDoubleSpinBox::valueChanged, this, [this, strKey, bInt = t.bInt](double dValue) { commitNumber(strKey, bInt ? std::round(dValue) : dValue); });
+        }
         pEd = pSpin;   // 20261104 ZJH 交回它
     } else if (t.eKind == WsTabKind::Enum) {   // 20261104 ZJH 下拉
         auto* pCombo = new SideCombo(pParent);   // 20261104 ZJH 下拉（没焦点滚轮不换）
         for (qsizetype i = 0; i < t.lstEnumValues.size(); ++i) {   // 20261104 ZJH 逐个选项
             const QString strText = i < t.lstEnumTexts.size() ? t.lstEnumTexts.at(i) : t.lstEnumValues.at(i);   // 20261104 ZJH 显示文字（插件原文；缺了写取值）
             pCombo->addItem(trTool(strText), static_cast<int>(i));  // 20261104 ZJH 按界面语言；数据 = 第几项
+            // 20261104 ZJH P3 评审第 3 条：列着但点不了的那几项（相机锁住 / 没权限时的「加进本工位」「新增一台相机…」）灰掉——为什么在行的悬停里
+            if (t.lstEnumOff.contains(t.lstEnumValues.at(i))) {
+                if (auto* pItems = qobject_cast<QStandardItemModel*>(pCombo->model())) {   // 20261104 ZJH 下拉缺省的条目模型
+                    if (QStandardItem* pItem = pItems->item(static_cast<int>(i))) pItem->setEnabled(false);   // 20261104 ZJH 这一项灰掉（列表里点不了）
+                }
+            }
         }
         pCombo->setFocusPolicy(Qt::StrongFocus);                         // 20261104 ZJH 点了才拿焦点
         pCombo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);   // 20261104 ZJH 长选项不撑右栏
@@ -502,6 +520,8 @@ void SideParamPanel::setEditorValue(QWidget* pEditor, const WsParamTab& t) {
 // 20261104 ZJH 这个编辑器正在打字：有焦点、框里的字与它的值对不上（还没交）
 bool SideParamPanel::editorBusy(QWidget* pEditor) const {
     if (!pEditor) return false;   // 20261104 ZJH 没有编辑器
+    // 20261104 ZJH P3 评审第 2 条：工位级的行停手中（箭头点了、还没交）——不按模型摆回（不然框里先跳回旧值、交了再跳到新值）
+    if (m_pending.bValid && pEditor->property("sideKey").toString() == m_pending.strKey) return true;
     if (auto* pSpin = qobject_cast<QDoubleSpinBox*>(pEditor)) {   // 20261104 ZJH 数值框：框里的字 ≠ 它的值的字 = 打了没交
         return pSpin->hasFocus() && pSpin->cleanText() != pSpin->textFromValue(pSpin->value());   // 20261104 ZJH 交回
     }
@@ -518,6 +538,27 @@ void SideParamPanel::commitNumber(const QString& strKey, double dValue) {
     const QString strRowKey = strKey;                // 20261104 ZJH 同上（调用方给的可能是行里的字段）
     emit valueEdited(strNode, strRowKey, dValue);    // 20261104 ZJH 编辑器：写方案、进撤销栈、钳了顶栏说
     resyncRow(strRowKey);                            // 20261104 ZJH 被钳 / 被拒时模型没变、不会重给：框里按模型摆回
+}
+
+// 20261104 ZJH P3 评审第 2 条：工位级数值行改了一下——记下（工具名按此刻摆着的）、重新计时；换了一行先把上一行交掉
+void SideParamPanel::pendStation(const QString& strKey, double dValue) {
+    if (!m_model.bValid || !rowOf(strKey)) return;                                   // 20261104 ZJH 没选工具 / 行没了：不记
+    if (m_pending.bValid && m_pending.strKey != strKey) flushPending();             // 20261104 ZJH 换了一行：上一行先交
+    m_pending.bValid = true;                // 20261104 ZJH 记下这一下
+    m_pending.strNode = m_model.strNode;    // 20261104 ZJH 此刻摆着的工具（交的时候换了工具也交给它：工位属性不分工具）
+    m_pending.strKey = strKey;              // 20261104 ZJH 哪一行
+    m_pending.dValue = dValue;              // 20261104 ZJH 最新的值（连着点只留最后一下）
+    m_pPendTimer->start();                  // 20261104 ZJH 重新计时
+}
+
+// 20261104 ZJH P3 评审第 2 条：停手中的那一下当场交（回车 / 失焦 / 到点 / 撤销之前 / 换工位之前）
+void SideParamPanel::flushPending() {
+    m_pPendTimer->stop();                 // 20261104 ZJH 不管谁叫的：表停
+    if (!m_pending.bValid) return;        // 20261104 ZJH 没有停手中的
+    const Pending p = m_pending;          // 20261104 ZJH 先拷出来再清（交出去的那一下里会重给模型、可能又改值）
+    m_pending = Pending();                // 20261104 ZJH 清掉记账
+    emit valueEdited(p.strNode, p.strKey, p.dValue);   // 20261104 ZJH 编辑器：工位写路（组合根写方案、重装、一步撤销）
+    resyncRow(p.strKey);                  // 20261104 ZJH 被拒时模型没变、不会重给：框里按模型摆回
 }
 
 // 20261104 ZJH 别的种类交值：同上，发 paramEdited
@@ -642,6 +683,7 @@ bool SideParamPanel::editRow(const QString& strKey, const QVariant& value) {
         const double dValue = value.toDouble(&bOk);           // 20261104 ZJH 要填的数
         if (!bOk) return false;                               // 20261104 ZJH 不是数
         pSpin->setValue(dValue);                              // 20261104 ZJH 同回车交值：值变了发 valueChanged → commitNumber
+        emit pSpin->editingFinished();                        // 20261104 ZJH P3 评审第 2 条：同回车——工位级的行停手中的那一下当场交（工具参数行不接它）
         return true;                                          // 20261104 ZJH 交了
     }
     if (auto* pCombo = qobject_cast<QComboBox*>(pEd)) {       // 20261104 ZJH 下拉：选那一项

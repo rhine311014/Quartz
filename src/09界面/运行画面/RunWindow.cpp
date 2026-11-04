@@ -362,6 +362,31 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         }
         return true;  // 20261031 ZJH 写成了
     });
+    // 20261104 ZJH P3 评审第 11 条：总表写计算节点一条规则的上下限——取方案里此刻的 rules 原文、按检查项名改那一条（limitWrites，同改限小窗）、写回 rules
+    m_pLimitSheet->setWriteRuleFn([this](const QString& strStation, const QString& strNode, const QString& strRuleItem, double dMin, double dMax, QString* pErr) {
+        const vision::StationDef* pDef = m_solution.station(strStation);           // 20261104 ZJH 方案里的这个工位
+        const vision::FlowNode* pNode = pDef ? pDef->flow.node(strNode) : nullptr;  // 20261104 ZJH 这个计算节点
+        if (!pNode) {   // 20261104 ZJH 节点没了
+            if (pErr) *pErr = tr("找不到节点「%1」，这一项改不了").arg(strNode);   // 20261104 ZJH 说原因（同改限小窗那一句）
+            return false;
+        }
+        LimitKeys keys;                                   // 20261104 ZJH 计算节点的键：两边都是 rules、按规则名找那一条
+        keys.strMinKey = QStringLiteral("rules");
+        keys.strMaxKey = QStringLiteral("rules");
+        keys.strRuleItem = strRuleItem;
+        QVector<QPair<QString, QVariant>> vecWrites;      // 20261104 ZJH 要写的（只有一条：新的 rules 原文）
+        QString strErr;                                   // 20261104 ZJH 原文坏了 / 没有这一条的原因
+        if (!limitWrites(keys, pNode->params.value(QStringLiteral("rules")).toString(), dMin, dMax, true, true, &vecWrites, &strErr)) {
+            if (pErr) *pErr = strErr;                     // 20261104 ZJH 交回原因
+            return false;
+        }
+        QStringList lstFixes;                             // 20261104 ZJH 写入时被修正的项
+        // 20261104 ZJH 审计不在这里记——Solution::setParam 自己记「从 A 到 B」（同上面按键写的那一条）
+        for (const QPair<QString, QVariant>& w : vecWrites) {
+            if (!m_solution.setParam(strStation, strNode, w.first, w.second, m_registry, pErr, &lstFixes)) return false;   // 20261104 ZJH 写不进：原因已在 pErr
+        }
+        return true;   // 20261104 ZJH 写成了
+    });
     // 20261031 ZJH 总表写成一个限值：登记撤销、刷参数页签、通知别的窗口
     connect(m_pLimitSheet, &LimitSheetPanel::limitWritten, this, [this](const QString& strStation, const QString& strNode, const QString& strKey) {
         // 20261025 ZJH P2-b：总表直写方案——事后登记成一步（同一个键连着改合成一步）
@@ -3262,25 +3287,21 @@ QVector<abi::CheckItem> RunWindow::latestCheckItems(const QString& strStation) c
 }
 
 // 20261103 ZJH S1b：上下限总表有几项（AI 自带判定的说明行不算）、最近一次几项没过——与判定步骤页里那张表同一个建法（不配产线实测：只数项）
-void RunWindow::stepLimitCounts(const QString& strStation, int* pnRows, int* pnFails) const {
-    int nRows = 0;    // 20261103 ZJH 项数
-    int nFails = 0;   // 20261103 ZJH 没过的项数
+// 20261104 ZJH P3 评审第 4 条：没过 / 缺值按表上判定列同一个判据数（limitSheetCounts：NG 才算没过，缺值另计）——原来把「没量出来」（NaN 判不合格）也算没过，
+// 表上写「缺值」、步骤条却说「没过」
+void RunWindow::stepLimitCounts(const QString& strStation, int* pnRows, int* pnFails, int* pnMissing) const {
+    int nRows = 0;      // 20261103 ZJH 项数
+    int nFails = 0;     // 20261103 ZJH 没过的项数
+    int nMissing = 0;   // 20261104 ZJH 缺值的项数
     if (const vision::StationDef* pDef = m_solution.station(strStation)) {   // 20261103 ZJH 方案里有这个工位
         const QVector<abi::CheckItem> vecLatest = latestCheckItems(strStation);   // 20261103 ZJH 最近一次的检查项
         // 20261103 ZJH 同 refreshLimitSheet 的建法（流程、最近检查项、图集统计）；产线实测不取（这里只数项，不碰 SPC 快照）
         const QVector<LimitSheetRow> vecRows = buildLimitSheet(pDef->flow, m_registry, vecLatest, m_mapImageSetStats.value(strStation), LineValuesFn());
-        for (const LimitSheetRow& r : vecRows) {   // 20261103 ZJH 逐项
-            if (r.bSelfJudged) continue;           // 20261103 ZJH AI 工具的说明行：没有限值可改，不算
-            ++nRows;                               // 20261103 ZJH 数一项
-            for (const abi::CheckItem& ci : vecLatest) {   // 20261103 ZJH 找最近一次里这一项
-                const QString strNode = ci.strNode.isEmpty() ? ci.strSource.section(QLatin1Char('.'), 0, 0) : ci.strNode;   // 20261103 ZJH 节点名（算子留空时从来源拆）
-                if (strNode != r.strNode || ci.strSource != r.strSource || ci.strName != r.strItem) continue;   // 20261103 ZJH 不是这一项
-                if (!ci.bOk) { ++nFails; break; }  // 20261103 ZJH 逐个检测的同一项只要有一个没过就算这一项没过
-            }
-        }
+        limitSheetCounts(vecRows, &nRows, &nFails, &nMissing);   // 20261104 ZJH 与判定列同一个判据（建表时每行已按 vecLatest 定了 OK / NG / 缺值）
     }
-    if (pnRows) *pnRows = nRows;      // 20261103 ZJH 交回项数
-    if (pnFails) *pnFails = nFails;   // 20261103 ZJH 交回没过的项数
+    if (pnRows) *pnRows = nRows;            // 20261103 ZJH 交回项数
+    if (pnFails) *pnFails = nFails;         // 20261103 ZJH 交回没过的项数
+    if (pnMissing) *pnMissing = nMissing;   // 20261104 ZJH 交回缺值的项数
 }
 
 // 20261103 ZJH S1b：按此刻的流程、简报（与流程框上的状态同一份）、上下限总表、开放的配方结果重算六步，喂步骤条与运行步骤页
@@ -3291,7 +3312,7 @@ void RunWindow::refreshStepBar() {
     if (AppMode::instance().mode() != AppMode::Mode::Setup) return;
     const QString strStation = m_pFlowEditor->currentStation();                      // 20261103 ZJH 编辑区此刻的工位（与那份流程同一个）
     InspectStepFacts facts;                                                          // 20261103 ZJH 判定、输出两步要的数
-    stepLimitCounts(strStation, &facts.nLimitRows, &facts.nLimitFails);              // 20261103 ZJH 上下限总表
+    stepLimitCounts(strStation, &facts.nLimitRows, &facts.nLimitFails, &facts.nLimitMissing);   // 20261103 ZJH 上下限总表（20261104 ZJH P3 评审第 4 条：缺值另计）
     facts.nRecipeResults = static_cast<int>(vision::flowResultExposes(strStation, pView->flow()).size());   // 20261103 ZJH 开放的配方结果（按草稿流程数）
     m_vecSteps = inspectSteps(pView->flow(), pView->briefs(), pView->haveRun(), facts);   // 20261103 ZJH 六步
     m_pStepBar->setSteps(m_vecSteps);                                                // 20261103 ZJH 步骤条
@@ -3364,7 +3385,14 @@ bool RunWindow::showJudgePage(const QString& strTool) {
     m_strJudgeTool = strTool;                 // 20261104 ZJH 记下按谁开的
     if (strTool.isEmpty()) m_bJudgeToolWs = false;   // 20261104 ZJH 步骤条进的：工作区那一态作废
     m_pJudgePage->setTool(strTool);           // 20261104 ZJH 标题条露 / 藏「工具页」
-    if (m_pLimitSheet) m_pLimitSheet->setFocusNode(strTool);   // 20261104 ZJH 这个工具的项排前、加粗（空 = 原顺序）
+    // 20261104 ZJH 这个工具的项排前、加粗（空 = 原顺序）。P3 评审第 8 条（裁定）：步骤条 / 「设上下限…」进的、此刻选中的是判定类工具
+    //（计算 / 数据历史：选中它们进的是它们的工作区，不开这一页）——判定页里照样把它的项排前、加粗
+    QString strFocus = strTool;   // 20261104 ZJH 突出谁
+    if (strFocus.isEmpty() && m_pFlowEditor) {   // 20261104 ZJH 不是按某个判定工具开的
+        const QString strSel = m_pFlowEditor->currentNode();   // 20261104 ZJH 此刻选中的工具
+        if (!strSel.isEmpty() && inspectStepOfType(m_pFlowEditor->nodeTypeOf(strSel)) == InspectStep::Judge) strFocus = strSel;   // 20261104 ZJH 判定类：突出它
+    }
+    if (m_pLimitSheet) m_pLimitSheet->setFocusNode(strFocus);   // 20261104 ZJH 交总表
     const bool bOk = showStepPage(m_pJudgePage);   // 20261104 ZJH 那一格换成判定页（刚进页按当前工位重建总表、画图）
     syncSideStepNote();                       // 20261104 ZJH 已经在判定页上时 showStepPage 不重写右栏：按新的开法再写一次
     return bOk;                               // 20261104 ZJH 摆上了没有
@@ -3377,8 +3405,9 @@ void RunWindow::followToolSelection(const QString& strNode) {
         if (m_pStepPageOn && m_pStepPageOn == m_pJudgePage && !m_strJudgeTool.isEmpty()) showJudgePage(QString());
         return;                // 20261103 ZJH 别的不动（点空白不换那一格）
     }
-    // 20261104 ZJH 判定类工具（判定 / 计算 / 数据历史：inspectStepOfType 归「判定」那几类）
-    const bool bJudgeTool = m_pJudgePage && m_pFlowEditor && inspectStepOfType(m_pFlowEditor->nodeTypeOf(strNode)) == InspectStep::Judge;
+    // 20261104 ZJH P3 评审第 8 条（裁定）：只有「判定」类型（Judge）开判定页——计算 / 数据历史虽同归「判定」那一步，选中它们进它们的工作区（卡片在那里），
+    // 判定页里照样能看到它们的项（步骤条进判定页时它们排前，见 showJudgePage）
+    const bool bJudgeTool = m_pJudgePage && m_pFlowEditor && m_pFlowEditor->nodeTypeOf(strNode) == QLatin1String("Judge");
     if (!bJudgeTool) {         // 20261104 ZJH 别的工具：换回工作区（原 S1b 那一条）
         const bool bHadBack = m_bJudgeToolWs;   // 20261104 ZJH 判定工具的工作区开着（左上「‹ 判定」要收）
         m_strJudgeTool.clear();                 // 20261104 ZJH 不再按判定工具开
@@ -5271,6 +5300,7 @@ void RunWindow::refreshLimitSheet(bool bKeepMeasured) {
             lv.vecRecords = merged.vecRecords;  // 20261031 ZJH 对应的记录号
             lv.nCavities = merged.nCavities;    // 20261031 ZJH 合并了几个穴位
         }
+        lv.nRecentPieces = recentPieceCount(lv.vecValues, lv.vecRecords, kRecentPieces);   // 20261104 ZJH P3 评审第 6 条：最近几件取快照时数一次（每秒按快照重建不再重数）
         m_mapLineSnapshot.insert(strSnapKey, lv);  // 20261031 ZJH 记进快照
         return lv;  // 20261031 ZJH 交回这一项的产线实测
     };

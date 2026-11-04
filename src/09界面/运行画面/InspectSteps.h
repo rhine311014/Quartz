@@ -27,8 +27,9 @@ enum class InspectStepGo { Tool, Library, Page };
 // 20261103 ZJH 判定、输出两步要的、流程与简报里看不出来的三个数（调用方从上下限总表与开放项摘）
 struct InspectStepFacts {
     int nLimitRows = 0;       // 20261103 ZJH 上下限总表里的项数（AI 工具自带判定的说明行不算：那一行没有限值可改）
-    int nLimitFails = 0;      // 20261103 ZJH 其中最近一次没过的项数（量出来超差、没量出来都算）
+    int nLimitFails = 0;      // 20261103 ZJH 其中最近一次没过的项数（20261104 ZJH P3 评审第 4 条：与总表判定列同一口径——量出来超差的才算；没量出来的另计在下面）
     int nRecipeResults = 0;   // 20261103 ZJH 开放的配方结果个数（每件跑完按位号送出去的那些）
+    int nLimitMissing = 0;    // 20261104 ZJH P3 评审第 4 条：其中最近一次缺值的项数（判定列「缺值」：没量出来 / 这一轮没有这一项；不算没过、不标黄，说明里带一句）
 };
 
 // 20261103 ZJH 一步此刻的样子
