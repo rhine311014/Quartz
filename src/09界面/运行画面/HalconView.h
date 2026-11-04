@@ -99,6 +99,26 @@ public:
     void setEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor);   // 半透明填充；空区域等于清除
     void clearEditRegion();  // 20261031 ZJH 去掉编辑区域叠显
     bool editRegionShown() const { return m_bEditRegion; }   // 20261025 ZJH P2-b4b2：此刻叠着编辑区域没有（用例核撤销后画面跟上）
+    // 20261104 ZJH P5-6（照 VisionPro 掩模编辑器：不关注红、不关注但计分黄同时看得见）：第二层编辑区域，画在第一层之上；空区域 = 不画这一层
+    void setSecondEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor);
+    void clearSecondEditRegion();   // 20261104 ZJH 去掉第二层
+    bool secondEditRegionShown() const { return m_bEditRegion2; }   // 20261104 ZJH 用例读
+    // 20261104 ZJH P5-6 逐点画多边形（原来「多边形」交的是矩形键，beginRoiEdit 拿不到顶点、一声不响就取消了）：左键点一下放一个顶点，
+    // 移动时从最后一个顶点拉一根线到光标，双击（≥ 3 个顶点）闭合、交出 roiDrawn({rows, cols})；cancelPolygonDraw / Esc（宿主转来）取消
+    void beginPolygonDraw();
+    void cancelPolygonDraw();
+    bool polygonDrawing() const { return m_bPolyDrawing; }   // 20261104 ZJH 此刻在逐点画多边形
+    int polygonVertexCount() const { return static_cast<int>(m_vecPoly.size()); }   // 20261104 ZJH 已放的顶点数
+    bool popPolygonVertex();   // 20261104 ZJH 撤掉最后一个顶点（撤销键转来）；没有顶点交回假
+    // 20261104 ZJH P5-6 粘贴落点：光标处预览一个 dHeight × dWidth 的框（左上角 = 光标），左键单击交出 stampPlaced(左上行, 左上列)、退出；cancelStamp 取消
+    void beginStamp(double dHeight, double dWidth);
+    void cancelStamp();
+    bool stamping() const { return m_bStamp; }   // 20261104 ZJH 此刻在等粘贴落点
+    // 20261104 ZJH P5-6 接着画：手柄挂着时在手柄外（图形外接框外一圈）左键按下——先按「确定」收起手柄（交出 roiEdited），
+    // 再按 strShape 从这一点接着画下一个（rect1 / ellipse 拖、polygon 从这一点起逐点画）；空 = 不接（缺省）
+    void setChainDraw(const QString& strShape) { m_strChainShape = strShape; }
+    // 20261104 ZJH P5-6 评审 1：画笔单击（不拖）也落一笔——一个点的圆（VisionPro 的笔点一下就是一个点）；缺省关（别的页面照旧：两点以下当误触取消）
+    void setBrushClickDot(bool bOn) { m_bBrushDot = bOn; }
 
     // 20260925 ZJH B5（阿丘 txcz.png / gdlt.png：多图算子画布上方可切图）：**显示替身**——只换画面上画的是哪张，
     // 底图（m_hoStatic / m_pFrame）一个字都不动：currentFrame()、宿主的工作图、训练、ROI 编辑、下一轮试跑的帧
@@ -157,6 +177,7 @@ signals:
     void touchHover(double dRow, double dCol);
     void touchHoverLeft();  // 20261031 ZJH 取样中光标离开了控件
     void touchClicked(double dRow, double dCol, bool bCtrl);  // 20261031 ZJH 取样中单击：图像坐标与是否按着 Ctrl
+    void stampPlaced(double dRow, double dCol);   // 20261104 ZJH P5-6 粘贴落点：单击处（块的左上角，图像坐标）
 
 protected:
     // 20260904 ZJH 原生窗口：Qt 不替它画，paintEngine() 返回空就是告诉 Qt「这块区域由本类自己负责显示内容」
@@ -270,6 +291,25 @@ private:
     void pollRoiLive(bool bForceSettle);            // 读一次手柄：变了报「在动」，停住 / 强制时报「停住」
     void reportZoomIfChanged();                     // 倍率变了才发 zoomChanged
     bool                                       m_bPartValid = false;      // 20261031 ZJH 视野已初始化过
+    // 20261104 ZJH P5-6 掩模涂抹的几样图上交互
+    HalconCpp::HRegion                         m_hoEditRegion2;           // 第二层编辑区域（不关注但计分）
+    QString                                    m_strEditColor2;           // 第二层的颜色
+    bool                                       m_bEditRegion2 = false;    // 第二层有没有内容
+    bool                                       m_bPolyDrawing = false;    // 逐点画多边形中
+    QVector<QPointF>                           m_vecPoly;                 // 已放的顶点（x = 行、y = 列，同画笔）
+    QPointF                                    m_ptPolyCursor;            // 光标此刻的图像坐标（橡皮线的另一头）
+    bool                                       m_bPolyCursor = false;     // 光标在图上（橡皮线画不画）
+    bool                                       m_bStamp = false;          // 等粘贴落点中
+    double                                     m_dStampH = 0.0;           // 粘贴块的高
+    double                                     m_dStampW = 0.0;           // 粘贴块的宽
+    QPointF                                    m_ptStamp;                 // 光标此刻的图像坐标（预览框左上角）
+    bool                                       m_bStampCursor = false;    // 光标在图上
+    QString                                    m_strChainShape;           // 手柄外按下接着画什么（空 = 不接）
+    bool                                       m_bSidePan = false;        // 右键 / 中键按着在平移（任何模式下都能）
+    bool                                       m_bBrushDot = false;       // 20261104 ZJH P5-6 评审 1：画笔单击也落一笔（setBrushClickDot）
+    void panStep(const QPoint& ptNow);         // 20261104 ZJH 从上一点平移到 ptNow（左键平移与右键平移共用）
+    void drawPaintPreviews();                  // 20261104 ZJH 多边形橡皮线与粘贴预览框（redraw 末尾画）
+    bool chainDrawAt(const QPoint& ptWidget);  // 20261104 ZJH 手柄外按下：收手柄、接着画；按在手柄上交回假
     // 20261104 ZJH 视野是「整图适配」来的、之后没人缩放 / 平移过：控件改尺寸时重新适配（整图照旧放得下）；缩放 / 平移过的保住倍率
     bool                                       m_bFitted = false;
     // 20261012 ZJH Q5 取样模式

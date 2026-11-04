@@ -130,6 +130,11 @@ public:
     void onRoiDrawn(const QVariantMap& roi);         // 模型框画好 / 改好
     void onMaskFinished(const HalconCpp::HRegion& hoMask);   // 掩模会话完成（空区域 = 清空）
     void onClutterFinished(const HalconCpp::HRegion& hoClutter);   // 20261011 ZJH Q2c-T10 负区域会话完成（空区域 = 清空）
+    // 20261104 ZJH P5-6（用户 11-04「掩膜功能不好用」，照 VisionPro 三色涂抹）：两层一起进草稿——掩模（不关注）与负区域（不关注但计分），
+    // 空区域 = 清空；没变不记步。一步撤销（strMergeKey 非空：同键 1 s 内合成一步——拖手柄再调最近一笔）；调机态眼前是训练图 / 调机图就马上重训（防抖）
+    void setMaskLayers(const HalconCpp::HRegion& hoMask, const HalconCpp::HRegion& hoClutter, const QString& strStep, const QString& strMergeKey = QString());
+    bool maskCapable() const;      // 20261104 ZJH P5-6 选中的这一条有掩模键（不关注能涂）
+    bool clutterCapable() const;   // 20261104 ZJH P5-6 选中的这一条有负区域键（不关注但计分能涂）
     void onOriginClicked(double dRow, double dCol);  // 20261102 ZJH 单击设原点（进草稿）
     // 草稿里的建模键（灰度匹配角度窗、形状匹配的层数 / 对比度…）。20261026 ZJH P2-t1：值回到线上那个数 = 从草稿里拿掉（勾回自动不留改动）
     void setDraftModelParam(const QString& strKey, const QVariant& value);
@@ -274,6 +279,7 @@ private:
         QString        strUser;          // 20261011 ZJH Q2c 评审 F14：点「训练」的人（版本与审计记他）
         bool           bLive = false;    // 20261026 ZJH P2-t4 评审 I6：改了马上重训触发的（撤销时不把草稿放回）
         bool           bGateWorse = true;   // 20261026 ZJH P2-t3 评审：点训练那一刻门开没开（中途换生产 / 调机不改判法）
+        bool           bDraftMoved = false;  // 20261104 ZJH P5-6 训练开始后这一条的草稿又改过（边训边涂）：回来的结果作废、按最新的再训
     };
     // 20261011 ZJH 一次在途的撤回
     struct PendingRevert {

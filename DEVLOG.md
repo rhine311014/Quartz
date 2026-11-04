@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 20:50 - 掩模照 VisionPro 改成涂抹
+- **修改文件**: `src/09界面/模板制作/MaskPaint.h/.cpp`（新）、`TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`src/09界面/运行画面/HalconView.h/.cpp`、`ViewGeometry.cpp`、`RunWindow.cpp`、`src/09界面/编辑器/RegionEditSession.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`src/tests/TestMaskPaint.cpp`（新）、`TestTemplatePageController.cpp`、`TestAsmUi.cpp`、`TestViewGeometry.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-04「掩膜功能不好用，搜索 visionpro 的掩膜功能和操作进行修改」→「全做」。照 VisionPro Image Mask Editor：一个掩模工具三种颜色（不关注红 = 掩模、不关注但计分黄 = 负区域、关注 = 擦），同一像素只属于一层、涂完裁到图内；画法五种（画笔按住拖 / 单击落点、矩形、椭圆、逐点单击双击闭合的多边形、选区复制 / 剪切 / 粘贴单击落点）+「全部设为当前颜色」；每一笔直接进草稿、一步撤销（步名带模板名）、调机马上重训；最近一个矩形 / 椭圆 / 多边形留手柄可再调（同键并进那一步），在手柄外按下接着画下一个；右键 / 中键拖动平移；涂的时候画出模型框一圈。原来「新图形 → 加入 / 擦除 → 完成」的区域会话撤了，负区域那颗按钮并进掩模（工作台「编辑负区域」进来预选黄）。运行窗口画一半的守卫只剩逐点画了一半的多边形 / 等落点的粘贴，Ctrl+Z 撤一个顶点。控制器：训练在途时又涂了，那次结果作废、按最新的再训；自动重训用掉掩模草稿时撤销放回草稿（连按撤销一路变少）。模板页右栏在本页时按内容最窄定宽（不再被裁）。评审（Sonnet）1 高 3 中 3 低全修：画笔单击卡死 / 两点画笔涂不上、撤回后再调按旧两层重涂、边训边涂与连涂几笔后撤销不单调、训练中 Ctrl+Z 收掉涂抹、编辑掩模沿用黄、竖长椭圆长短轴、右键松手丢了一直平移。新场景 tplmask 用真鼠标事件走全流程；旧会话的五处用例按新设计改写
+- **关联功能**: 模板制作（P5-6）
+
 ### 18:15 - 合并调机界面重排 P1–P4
 - **修改文件**: `src/09界面/运行画面/RunWindow.cpp`、`src/09界面/模板制作/TemplatePage.cpp`、`resources/i18n/quartz_en.ts`、`DEVLOG.md`、`HANDOFF.md`（其余随 ui-field-layout 自动合进）
 - **修改类型**: 合并

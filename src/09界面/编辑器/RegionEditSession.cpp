@@ -164,6 +164,18 @@ bool RegionEditSession::shapeToRegion(const QString& strShape, const QVariantMap
             pOut->GenCircle(roi.value("row").toDouble(), roi.value("col").toDouble(), roi.value("radius").toDouble());  // 20261031 ZJH 按圆心与半径生成圆区域
             return true;  // 20261031 ZJH 换算成功
         }
+        // 20261104 ZJH P5-6 椭圆（模板掩模涂抹的「椭圆」画法）：中心、长半轴方向角、长短半轴（同 ViewGeometry 的 ellipse 键）
+        if (strShape == QStringLiteral("ellipse")) {
+            // 20261104 ZJH P5-6 评审 6：Radius1 是长半轴——给反了（手写 / 老数据）就对调并把角度转 90°
+            double dRa = std::max(0.5, roi.value("ra").toDouble()), dRb = std::max(0.5, roi.value("rb").toDouble());   // 20261104 ZJH 半轴至少半个像素
+            double dPhi = roi.value("phi").toDouble();
+            if (dRb > dRa) {
+                std::swap(dRa, dRb);
+                dPhi += 1.5707963267948966;
+            }
+            pOut->GenEllipse(roi.value("row").toDouble(), roi.value("col").toDouble(), dPhi, dRa, dRb);
+            return true;  // 20261104 ZJH 换算成功
+        }
         // 20260921 ZJH 全图填充：不需要任何交互，区域就是整幅图（用户 09-21）。
         // 图幅由调用方按当前工作图填进 roi 的四个角（见 HalconView::beginRoiEdit 的 fullimage 分支）——
         // 本函数不认识"当前是哪张图"，也不该认识：它只做「形状描述 → 区域」这一件纯换算
@@ -183,10 +195,20 @@ bool RegionEditSession::shapeToRegion(const QString& strShape, const QVariantMap
         // 而膨胀是一次形态学运算，形状上两者等价（圆形结构元扫过折线 = 所有圆的并集）
         if (strShape == QStringLiteral("freehand")) {
             HalconCpp::HTuple htR, htC;  // 20261031 ZJH 轨迹点的行坐标与列坐标
-            if (!polygonRoiToTuples(roi, &htR, &htC, pErr)) return false;  // 20261031 ZJH 拆不出顶点：原因已写进 pErr
+            // 20261104 ZJH P5-6 评审 1：画笔不是多边形——一个点（单击）、两个点（短短一划）也是一笔，不走「至少 3 个顶点」
+            const QVariantList lstR = roi.value(QStringLiteral("rows")).toList(), lstC = roi.value(QStringLiteral("cols")).toList();
+            if (lstR.isEmpty() || lstR.size() != lstC.size()) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::ui::RegionEditSession", "画笔没有轨迹点");
+                return false;
+            }
+            for (int i = 0; i < lstR.size(); ++i) { htR.Append(lstR[i].toDouble()); htC.Append(lstC[i].toDouble()); }
             // 画笔直径由调用方随 roi 一起传进来；缺了就按 30（与界面缺省一致，不静默退化成 1 px 的发丝线）
             const double dBrush = roi.contains(QStringLiteral("brush")) ? roi.value(QStringLiteral("brush")).toDouble() : 30.0;
             const double dRadius = std::max(0.5, dBrush / 2.0);            // 20261031 ZJH 画笔半径，至少半个像素
+            if (lstR.size() == 1) {      // 20261104 ZJH 一个点：笔宽那么大的一个圆
+                pOut->GenCircle(lstR[0].toDouble(), lstC[0].toDouble(), dRadius);
+                return true;
+            }
             HalconCpp::HXLDCont cont;  // 20261031 ZJH 轨迹折线轮廓
             cont.GenContourPolygonXld(htR, htC);  // 20261031 ZJH 用轨迹点连成折线
             // "margin" = 只要轮廓线本身（不填充内部）——这正是笔迹的骨架

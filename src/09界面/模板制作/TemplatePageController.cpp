@@ -63,6 +63,18 @@ Hlong regionAreaOf(const HalconCpp::HRegion& ho) {
         return 0;               // 20261031 ZJH 当空区域
     }
 }
+// 20261104 ZJH P5-6 两个区域一模一样（对称差为空；都没有也算一样）
+bool sameRegionAs(const HalconCpp::HRegion& a, bool bHaveA, const HalconCpp::HRegion& b, bool bHaveB) {
+    const bool bA = bHaveA && regionAreaOf(a) > 0;   // 20261104 ZJH a 有内容
+    const bool bB = bHaveB && regionAreaOf(b) > 0;   // 20261104 ZJH b 有内容
+    if (bA != bB) return false;                      // 20261104 ZJH 一个有一个没有
+    if (!bA) return true;                            // 20261104 ZJH 都没有
+    try {
+        return regionAreaOf(a.Union1().SymmDifference(b.Union1())) <= 0;   // 20261104 ZJH 对称差为空
+    } catch (HalconCpp::HException&) {               // 20261104 ZJH 算不出：按不一样（宁可多记一步）
+        return false;
+    }
+}
 // 20261011 ZJH Q2c-T10 读 recipes 下的区域文件（路径空 / 文件不在 / 读坏都交回假）
 bool readRegionRel(const QString& strRecipesDir, const QString& strRel, HalconCpp::HRegion* pOut) {
     if (strRel.isEmpty()) return false;  // 20261031 ZJH 路径空：没有
@@ -672,6 +684,59 @@ void TemplatePageController::onClutterFinished(const HalconCpp::HRegion& hoClutt
     emit changed();  // 20261031 ZJH 通知页面刷新
 }
 
+// 20261104 ZJH P5-6 掩模涂抹：两层一起进草稿（见头文件）
+void TemplatePageController::setMaskLayers(const HalconCpp::HRegion& hoMask, const HalconCpp::HRegion& hoClutter, const QString& strStep, const QString& strMergeKey) {
+    if (!current()) return;                                  // 20261104 ZJH 没选中：不记
+    const bool bMaskKey = maskCapable();                     // 20261104 ZJH 这一条有掩模键
+    const bool bClutterKey = clutterCapable();               // 20261104 ZJH 这一条有负区域键
+    HalconCpp::HRegion hoOldMask, hoOldClutter;              // 20261104 ZJH 此刻该画的两层（草稿的，否则线上的）
+    const bool bOldMask = currentMaskRegion(&hoOldMask);
+    const bool bOldClutter = currentClutterRegion(&hoOldClutter);
+    // 20261104 ZJH 哪一层真变了（没有那个键的层不管）
+    const bool bMaskChanged = bMaskKey && !sameRegionAs(hoMask, true, hoOldMask, bOldMask);
+    const bool bClutterChanged = bClutterKey && !sameRegionAs(hoClutter, true, hoOldClutter, bOldClutter);
+    if (!bMaskChanged && !bClutterChanged) return;           // 20261104 ZJH 都没变（关注涂在空白上、同一张再贴一次）：不记步、不重训
+    const bool bHad = m_mapDraft.contains(m_strSelected);    // 20261104 ZJH 改之前有没有草稿（撤销放回）
+    const TemplateDraft before = m_mapDraft.value(m_strSelected);   // 20261104 ZJH 改之前那份草稿
+    TemplateDraft& d = m_mapDraft[m_strSelected];            // 20261104 ZJH 这条的草稿，没有就新建
+    if (bMaskChanged) {                                      // 20261104 ZJH 掩模层
+        const bool bHave = regionAreaOf(hoMask) > 0;         // 20261104 ZJH 还有内容
+        d.bMask = bHave;                                     // 20261104 ZJH 有 = 草稿里的掩模
+        d.bMaskCleared = !bHave;                             // 20261104 ZJH 没了 = 清空（训练时写空）
+        d.hoMask = bHave ? hoMask : HalconCpp::HRegion();
+    }
+    if (bClutterChanged) {                                   // 20261104 ZJH 负区域层
+        const bool bHave = regionAreaOf(hoClutter) > 0;
+        d.bClutter = bHave;
+        d.bClutterCleared = !bHave;
+        d.hoClutter = bHave ? hoClutter : HalconCpp::HRegion();
+    }
+    // 20261104 ZJH 一步撤销（再调最近一笔：同键 1 s 内合成一步）；步名带上模板名（同「改模板「X」的掩模」）
+    recordDraftStep(QCoreApplication::translate("quartz::ui::TemplatePageController", "模板「%1」：%2").arg(entryTitle(*current()), strStep), m_strSelected, bHad, before, strMergeKey);
+    // 20261104 ZJH 正在训这一条（上一笔触发的重训还没回来）：记下草稿又动过——写入时不清草稿（不然训练期间涂的这几笔被一起清掉）
+    if (m_pending.bActive && m_pending.entry.key() == m_strSelected) m_pending.bDraftMoved = true;
+    // 20261104 ZJH 改了就生效（用户「改了就生效，不要应用按钮」）：调机态在训练图 / 调机图上马上重训（防抖合并连着的几笔，同建模参数那一路）
+    if (m_bLiveRetrain) {
+        if (liveRetrainImageOk()) {                          // 20261104 ZJH 眼前是训练图 / 调机图
+            scheduleRetrain();
+        } else {                                             // 20261104 ZJH 眼前这张会变：只进草稿（同建模参数，评审 S1）
+            m_retrainTimer.stop();
+            emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "改动进了草稿：换回「训练图」或工位的调机图才会马上重训（或点「训练」用眼前这张图训）"), 2);
+        }
+    }
+    emit changed();                                          // 20261104 ZJH 通知页面刷新
+}
+
+// 20261104 ZJH P5-6 这一条有没有掩模 / 负区域键（多模板那一份两样都有）
+bool TemplatePageController::maskCapable() const {
+    const TemplateEntry* pE = current();
+    return pE && pE->eKind == TrainKind::Template && (pE->nTemplate >= 0 || !currentKeys().strMaskKey.isEmpty());
+}
+bool TemplatePageController::clutterCapable() const {
+    const TemplateEntry* pE = current();
+    return pE && pE->eKind == TrainKind::Template && (pE->nTemplate >= 0 || !currentKeys().strClutterKey.isEmpty());
+}
+
 // 20261102 ZJH 单击设原点：进草稿（训练生效；U2 删 BV 后没有「参考点直接写进方案」那一路）
 void TemplatePageController::onOriginClicked(double dRow, double dCol) {
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
@@ -1159,6 +1224,18 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
         emit changed();             // 20261031 ZJH 通知页面刷新
         return;                     // 20261031 ZJH 不再往下
     }
+    // 20261104 ZJH P5-6 评审 3：训练在途时这一条的草稿又改过（边训边涂）——这次是按旧草稿训的，作废：删候选、草稿留着、按最新的再训。
+    // 不作废的话训练步排在后涂的笔后面、训的却是之前的草稿，连按撤销会看到掩模忽有忽无
+    if (p.bDraftMoved) {
+        discardCandidate(p.build, m_hooks.strRecipesDir);   // 20261104 ZJH 没生效的候选不留在盘上
+        emit message(QCoreApplication::translate("quartz::ui::TemplatePageController", "训练期间又改了：这次不用，按最新的再训"), 0);
+        emit trainFinished(false);   // 20261104 ZJH 通知页面与宿主：训练结束、没生效
+        startQueued();               // 20261104 ZJH 补上排着的作业
+        // 20261104 ZJH 还在调机、还选着这一条、眼前还是能拿来重训的图：按最新草稿再训（防抖照常合并接着涂的）
+        if (m_bLiveRetrain && current() && current()->key() == p.entry.key() && liveRetrainImageOk() && m_mapDraft.value(p.entry.key()).dirty()) scheduleRetrain();
+        emit changed();              // 20261104 ZJH 通知页面刷新
+        return;
+    }
     // 20261011 ZJH Q2c 评审 F14：这一段写的参数与审计记在点「训练」的人头上（回测期间可能换了人）
     const ScopedAuditActor actor(p.strUser.isEmpty() ? foundation::Audit::user() : p.strUser);
     const BacktestResult r = judgeBacktest(in);  // 20261031 ZJH 按判据判这次回测
@@ -1252,7 +1329,7 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
     // 20261025 ZJH P2-b4b：登记在喊别处之前（评审 6）；训练用掉的草稿（下面清掉）撤销时放回
     // 20261026 ZJH P2-t4 评审 I6：自动重训用掉的草稿撤销时不放回（不然下一次改别的键会把已撤的改动一起训进去）
     undoCommitTrain(QCoreApplication::translate("quartz::ui::TemplatePageController", "训练模板「%1」（v%2）").arg(strTitle).arg(p.nVersion), baUndo, p.entry.key(),
-                    p.bLive ? TemplateDraft() : m_mapDraft.value(p.entry.key()));
+                    (p.bLive && !(p.draft.bMask || p.draft.bMaskCleared || p.draft.bClutter || p.draft.bClutterCleared)) ? TemplateDraft() : m_mapDraft.value(p.entry.key()));
     emit paramsWritten(p.entry.strStation, p.entry.strNode);   // 20261102 ZJH Q2c 评审 F17：别的参数视图跟上
     const QVariantMap after = readEntryModel(m_solution, m_registry, p.entry);   // 20261011 ZJH 写进去之后的有效值（快照以它为准）
     vision::TemplateVersion v;  // 20261031 ZJH 新版本记录
@@ -1266,7 +1343,7 @@ void TemplatePageController::onBacktestFinished(const BacktestInputs& in) {
     if (!st.append(p.entry.strStation, p.entry.fileKey(), p.entry.key(), &v, &strErr)) emit message(strErr, 3);   // 20261011 ZJH 参数已生效：清单写不了如实报
     // 20261031 ZJH 记成最近一次回测
     st.setLastBacktest(p.entry.strStation, p.entry.fileKey(), p.entry.key(), js, &strErr);
-    m_mapDraft.remove(p.entry.key());     // 20261031 ZJH 训练用掉的草稿清掉
+    m_mapDraft.remove(p.entry.key());     // 20261031 ZJH 训练用掉的草稿清掉（20261104 ZJH 训练期间又改过的在上面已作废、不走到这里）
     const QString strKeep = m_strSelected;                        // 20261031 ZJH 记下重列前选中的键
     refresh();        // 20261031 ZJH 按方案重列清单
     if (!strKeep.isEmpty() && current()) m_bEvalPending = true;   // 20261011 ZJH 图还是那张：用新的线上版本再评一遍

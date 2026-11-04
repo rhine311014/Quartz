@@ -204,6 +204,8 @@ void HalconView::clear() {
     m_vecStaticOverlays.clear();            // 20261031 ZJH 清掉静态叠加
     m_bEditRegion = false;                  // 20261031 ZJH 不再叠编辑区域
     m_hoEditRegion = HalconCpp::HRegion();  // 20260907 ZJH 同上，释放编辑区域对象
+    m_bEditRegion2 = false;                 // 20261104 ZJH P5-6 第二层一起清
+    m_hoEditRegion2 = HalconCpp::HRegion();
     m_strEditColor.clear();        // 20261031 ZJH 清掉编辑区域的颜色
     dropOverrideForBaseChange();   // 20260925 ZJH B5：画面归零，替身一并撤（它描述的是被清掉的那张底图）
     redraw();                      // 20261031 ZJH 重画：没帧可画就涂黑
@@ -283,6 +285,8 @@ void HalconView::endStaticImage() {
     m_bEditRegion = false;
     m_hoEditRegion = HalconCpp::HRegion();  // 同上，释放编辑区域对象
     m_strEditColor.clear();                 // 20261031 ZJH 清掉编辑区域的颜色
+    m_bEditRegion2 = false;                 // 20261104 ZJH P5-6 第二层一起清
+    m_hoEditRegion2 = HalconCpp::HRegion();
     // 20260907 ZJH 回到实况帧：尺寸可能与静态图不同，按 showRecord 同一套规则重新适配
     if (m_pFrame) {
         try {  // 20261031 ZJH 读图幅失败只记日志
@@ -318,6 +322,8 @@ void HalconView::popStaticImage() {
     // 编辑区域是**本层**独有的（会话画出来的那块），无条件清掉——与 endStaticImage 同款处理
     m_bEditRegion = false;
     m_hoEditRegion = HalconCpp::HRegion();     // 20261031 ZJH 释放编辑区域
+    m_bEditRegion2 = false;                    // 20261104 ZJH P5-6 第二层一起清
+    m_hoEditRegion2 = HalconCpp::HRegion();
     m_strEditColor.clear();                    // 20261031 ZJH 清掉编辑区域的颜色
     m_vecStaticOverlays = layer.vecOverlays;   // 宿主那一层的叠加原样还回去
     // 压栈时宿主根本不在静态模式：弹回去就该回实况帧，交给 endStaticImage 走它那条既有的路
@@ -413,6 +419,140 @@ void HalconView::setEditRegion(const HalconCpp::HRegion& hoRegion, const QString
     m_hoEditRegion = hoRegion; m_strEditColor = strColor; m_bEditRegion = !bEmpty; redraw();  // 20261031 ZJH 记下区域与颜色，非空才叠显，立刻重画
 }
 void HalconView::clearEditRegion() { m_bEditRegion = false; redraw(); }                       // 20261031 ZJH 去掉编辑区域叠显并重画
+
+// 20261104 ZJH P5-6 第二层编辑区域（见头文件）：判空同第一层
+void HalconView::setSecondEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor) {
+    bool bEmpty = true;                       // 20261104 ZJH 判空失败按空处理
+    try {
+        if (hoRegion.IsInitialized()) {       // 20261104 ZJH 初始化过才问面积
+            double dRow = 0.0, dCol = 0.0;    // 20261104 ZJH 面积重心（只要面积）
+            bEmpty = hoRegion.AreaCenter(&dRow, &dCol) <= 0;
+        }
+    } catch (HalconCpp::HException&) {        // 20261104 ZJH 判空失败
+        bEmpty = true;
+    }
+    m_hoEditRegion2 = hoRegion; m_strEditColor2 = strColor; m_bEditRegion2 = !bEmpty; redraw();   // 20261104 ZJH 记下，非空才叠显
+}
+void HalconView::clearSecondEditRegion() { m_bEditRegion2 = false; redraw(); }   // 20261104 ZJH 去掉第二层
+
+// 20261104 ZJH P5-6 逐点画多边形（见头文件）：与其它图上交互互斥
+void HalconView::beginPolygonDraw() {
+    endTouch();                                   // 20261104 ZJH 与取样互斥
+    if (m_bRoiEditing) endRoiEdit(false);         // 20261104 ZJH 手柄挂着：先收掉
+    cancelRoiDraw();                              // 20261104 ZJH 拖框中：退出
+    cancelStamp();                                // 20261104 ZJH 等粘贴落点：退出
+    if (hasDisplayOverride()) {                   // 20261104 ZJH 画在底图上（同 beginRoiDraw）
+        clearDisplayOverride();
+        emit displayOverrideCleared();
+    }
+    m_bPolyDrawing = true;                        // 20261104 ZJH 进逐点画
+    m_vecPoly.clear();                            // 20261104 ZJH 一个顶点都还没有
+    m_bPolyCursor = false;                        // 20261104 ZJH 光标还没进来
+    setCursor(Qt::CrossCursor);                   // 20261104 ZJH 十字光标：点一下放一个顶点
+}
+void HalconView::cancelPolygonDraw() {
+    if (!m_bPolyDrawing) return;                  // 20261104 ZJH 本来就没在画
+    m_bPolyDrawing = false;                       // 20261104 ZJH 退出
+    m_vecPoly.clear();                            // 20261104 ZJH 丢掉放过的顶点
+    unsetCursor();                                // 20261104 ZJH 光标复原
+    redraw();                                     // 20261104 ZJH 擦掉橡皮线
+}
+bool HalconView::popPolygonVertex() {
+    if (!m_bPolyDrawing || m_vecPoly.isEmpty()) return false;   // 20261104 ZJH 没有可撤的顶点
+    m_vecPoly.removeLast();                       // 20261104 ZJH 撤掉最后一个
+    redraw();                                     // 20261104 ZJH 橡皮线跟上
+    return true;
+}
+
+// 20261104 ZJH P5-6 粘贴落点（见头文件）
+void HalconView::beginStamp(double dHeight, double dWidth) {
+    endTouch();                                   // 20261104 ZJH 与取样互斥
+    if (m_bRoiEditing) endRoiEdit(false);         // 20261104 ZJH 手柄挂着：先收掉
+    cancelRoiDraw();                              // 20261104 ZJH 拖框中：退出
+    cancelPolygonDraw();                          // 20261104 ZJH 逐点画中：退出
+    m_bStamp = true;                              // 20261104 ZJH 等落点
+    m_dStampH = dHeight;                          // 20261104 ZJH 块高
+    m_dStampW = dWidth;                           // 20261104 ZJH 块宽
+    m_bStampCursor = false;                       // 20261104 ZJH 光标还没进来
+    setCursor(Qt::CrossCursor);                   // 20261104 ZJH 十字光标：点一下放下
+}
+void HalconView::cancelStamp() {
+    if (!m_bStamp) return;                        // 20261104 ZJH 本来就没在等
+    m_bStamp = false;                             // 20261104 ZJH 退出
+    unsetCursor();                                // 20261104 ZJH 光标复原
+    redraw();                                     // 20261104 ZJH 擦掉预览框
+}
+
+// 20261104 ZJH P5-6 手柄外按下接着画（见头文件）：按在图形外接框外一圈（12 个逻辑像素）才算「外」，按在手柄上交给 HALCON 拖
+bool HalconView::chainDrawAt(const QPoint& ptWidget) {
+    if (!m_bRoiEditing || m_strChainShape.isEmpty() || m_bFreehand) return false;   // 20261104 ZJH 没挂手柄 / 不接 / 画笔
+    QPointF pt;                                   // 20261104 ZJH 按下点的图像坐标（x = 行、y = 列）
+    if (!freehandPointAt(ptWidget, &pt)) return false;   // 20261104 ZJH 换算不出（没图）
+    QVariantMap roi;                              // 20261104 ZJH 手柄此刻框着哪里
+    if (!readDrawingRoi(&roi, false)) return false;   // 20261104 ZJH 读不出：交给 HALCON
+    const auto v = [&roi](const char* pszKey) { return roi.value(QString::fromLatin1(pszKey)).toDouble(); };
+    double dR1 = 0.0, dC1 = 0.0, dR2 = 0.0, dC2 = 0.0;   // 20261104 ZJH 外接框
+    if (m_strRoiShape == QStringLiteral("rect1")) {
+        dR1 = v("r1"); dC1 = v("c1"); dR2 = v("r2"); dC2 = v("c2");
+    } else if (m_strRoiShape == QStringLiteral("ellipse") || m_strRoiShape == QStringLiteral("circle") || m_strRoiShape == QStringLiteral("rect2")) {
+        // 20261104 ZJH 中心加最长的半轴（旋转矩形取半对角线）
+        const double dR = m_strRoiShape == QStringLiteral("circle") ? v("radius")
+                        : m_strRoiShape == QStringLiteral("ellipse") ? std::max(v("ra"), v("rb"))
+                                                                    : std::hypot(v("len1"), v("len2"));
+        dR1 = v("row") - dR; dR2 = v("row") + dR; dC1 = v("col") - dR; dC2 = v("col") + dR;
+    } else if (m_strRoiShape == QStringLiteral("polygon")) {
+        const QVariantList lstR = roi.value(QStringLiteral("rows")).toList();   // 20261104 ZJH 顶点行
+        const QVariantList lstC = roi.value(QStringLiteral("cols")).toList();   // 20261104 ZJH 顶点列
+        if (lstR.isEmpty() || lstR.size() != lstC.size()) return false;
+        dR1 = dR2 = lstR.first().toDouble(); dC1 = dC2 = lstC.first().toDouble();
+        for (int i = 1; i < lstR.size(); ++i) {   // 20261104 ZJH 逐个顶点撑开外接框
+            dR1 = std::min(dR1, lstR.at(i).toDouble()); dR2 = std::max(dR2, lstR.at(i).toDouble());
+            dC1 = std::min(dC1, lstC.at(i).toDouble()); dC2 = std::max(dC2, lstC.at(i).toDouble());
+        }
+    } else {
+        return false;                             // 20261104 ZJH 别的形状不接
+    }
+    const QSize szDev = deviceExtent();           // 20261104 ZJH 物理像素尺寸
+    const double dScale = szDev.height() > 0 ? m_part.height() / static_cast<double>(szDev.height()) : 1.0;   // 20261104 ZJH 每个物理像素多少图像像素
+    const double dMargin = 12.0 * devicePixelRatioF() * dScale;   // 20261104 ZJH 手柄那一圈（12 逻辑像素）
+    if (pt.x() >= dR1 - dMargin && pt.x() <= dR2 + dMargin && pt.y() >= dC1 - dMargin && pt.y() <= dC2 + dMargin) return false;   // 20261104 ZJH 按在图形上 / 手柄上
+    const QString strShape = m_strChainShape;     // 20261104 ZJH 接着画什么（endRoiEdit 里宿主可能改它）
+    endRoiEdit(true);                             // 20261104 ZJH 先按「确定」收起（交出 roiEdited：宿主按最后的手柄位置定这一笔）
+    if (strShape == QStringLiteral("polygon")) {  // 20261104 ZJH 多边形：从这一点起逐点画
+        beginPolygonDraw();
+        m_vecPoly.push_back(pt);                  // 20261104 ZJH 这一下就是第一个顶点
+        redraw();
+    } else {                                      // 20261104 ZJH 矩形 / 椭圆：从这一点起拖
+        beginRoiDraw(strShape);
+        m_ptDraw0 = pt;                           // 20261104 ZJH 起点
+        m_ptDraw1 = pt;                           // 20261104 ZJH 终点先与起点重合
+        m_bDrawDragging = true;                   // 20261104 ZJH 已经按下：直接进拖
+    }
+    return true;                                  // 20261104 ZJH 接上了
+}
+
+// 20261104 ZJH 从上一点平移到 ptNow（左键平移与右键 / 中键平移共用；原样从 mouseMoveEvent 抽出）
+void HalconView::panStep(const QPoint& ptNow) {
+    const QPoint ptDelta = ptNow - m_ptDragFrom;   // 20260904 ZJH 只算"这一小步"相对上一帧的增量，不是相对按下点的总位移
+    // 20260904 ZJH 控件像素位移 → 图像位移：两个方向共用 m_part.height()/height() 这一个比例（Step 2.10
+    // 原文），与 fitRect 保持宽高比一致的前提吻合。符号取负——鼠标往下拖，画面内容应跟着往下走（像抓着
+    // 图拖），也就是可视矩形往上（行变小的方向）挪
+    // 20260907 ZJH 评审修复轮 1 I1：dScale 的分母改用 deviceExtent().height()（物理像素，同 SetWindowExtents
+    // 的基准），分子 ptDelta 也一并乘 devicePixelRatioF() 换成物理像素——两者必须同源改、不能只改一边：
+    // 只改分母不改分子会让 dScale 变成"图像单位 / 物理像素"却仍然乘一个"逻辑像素"位移，凭空多除一次
+    // devicePixelRatioF()，150% 缩放下拖拽手感会变慢 1.5 倍（同分子一起乘回来，效果与原始全逻辑像素写法
+    // 完全等价，这里只是把"分子分母必须同一套单位"这件事显式钉死，不依赖两处以后一直被人同步维护）
+    const qreal dDpr = devicePixelRatioF();
+    const double dScale = m_part.height() / static_cast<double>(deviceExtent().height());  // 20261031 ZJH 每个物理像素对应多少图像像素
+    m_part = panRect(m_part, -(ptDelta.y() * dDpr) * dScale, -(ptDelta.x() * dDpr) * dScale, m_nImgW, m_nImgH);  // 20261031 ZJH 按这一小步挪视野（方向取反，像抓着图拖）
+    // 20260921 ZJH 平移不改倍率，但会让范围起点离开格子，于是重新贴回去。
+    // 副作用是平移以"一个屏幕像素"为最小步长（格距 = 1/倍率 个图像像素 = 恰好 1 个屏幕像素）——
+    // 这正是应该的：比一个屏幕像素更细的平移，画面上本来就看不出来
+    { const QSize szDevPan = deviceExtent(); m_part = snapRect(m_part, szDevPan.width(), szDevPan.height()); }
+    if (!ptDelta.isNull()) m_bFitted = false;   // 20261104 ZJH P5-5 用户拖过：改尺寸保住倍率与中心（评审 L4：按下没挪的不算）
+    m_ptDragFrom = ptNow;   // 20260904 ZJH 更新为本次位置：下一次移动只算"下一小步"，不重复应用已经挪过的部分
+    redraw();               // 20261031 ZJH 按新视野重画
+}
 
 // 20261031 ZJH 开始 ROI 编辑：按形状挂 HALCON 绘制对象（非阻塞），画笔走自采，全图填充开一个盖满整图的矩形
 void HalconView::beginRoiEdit(const QString& strShape, const QVariantMap& roiInit) {
@@ -677,6 +817,8 @@ void HalconView::endRoiEdit(bool bAccept) {
 void HalconView::beginRoiDraw(const QString& strShape) {
     endTouch();   // 20261012 ZJH Q5：与取样互斥（宿主也会先收，这里兜底）
     if (m_bRoiEditing) endRoiEdit(false);   // 手柄还挂着：先按取消收掉，同一时刻只有一种图上交互
+    cancelPolygonDraw();                    // 20261104 ZJH P5-6 逐点画多边形中：退出
+    cancelStamp();                          // 20261104 ZJH P5-6 等粘贴落点：退出
     // ROI 一律画在底图上（训练、算子读的都是它）：画面此刻若是「输入 / 输出」替身，先撤回底图（理由同 beginRoiEdit）
     if (hasDisplayOverride()) {
         clearDisplayOverride();             // 20261031 ZJH 撤掉替身
@@ -977,6 +1119,37 @@ bool HalconView::freehandPointAt(const QPoint& ptWidget, QPointF* pOut) const {
 
 // 20261031 ZJH 按下：画笔开始收点、画框记起点，否则记下按下点准备平移或判点击
 void HalconView::mousePressEvent(QMouseEvent* pEvent) {
+    // 20261104 ZJH P5-6 右键 / 中键按住拖 = 平移（任何模式下都行：画笔、拖框、逐点画时左键只管画，看不到别处就用右键挪）
+    if ((pEvent->button() == Qt::RightButton || pEvent->button() == Qt::MiddleButton) && m_pWindow && (m_pFrame || m_bStatic)) {
+        m_bSidePan = true;                            // 20261104 ZJH 右键平移开始
+        m_ptDragFrom = pEvent->position().toPoint();  // 20261104 ZJH 从按下点算增量
+        pEvent->accept();
+        return;
+    }
+    if (m_bStamp && pEvent->button() == Qt::LeftButton) {   // 20261104 ZJH P5-6 粘贴落点：单击放下
+        QPointF pt;                                         // 20261104 ZJH 单击处的图像坐标（x = 行、y = 列）
+        if (freehandPointAt(pEvent->position().toPoint(), &pt)) {
+            m_bStamp = false;                               // 20261104 ZJH 一次性
+            unsetCursor();
+            redraw();                                       // 20261104 ZJH 擦掉预览框
+            emit stampPlaced(pt.x(), pt.y());               // 20261104 ZJH 交出落点（块左上角）
+        }
+        pEvent->accept();
+        return;
+    }
+    if (m_bPolyDrawing && pEvent->button() == Qt::LeftButton) {   // 20261104 ZJH P5-6 逐点画：放一个顶点
+        QPointF pt;                                               // 20261104 ZJH 单击处的图像坐标
+        if (freehandPointAt(pEvent->position().toPoint(), &pt)) {
+            m_vecPoly.push_back(pt);                              // 20261104 ZJH 收下
+            redraw();                                             // 20261104 ZJH 橡皮线跟上
+        }
+        pEvent->accept();
+        return;
+    }
+    if (pEvent->button() == Qt::LeftButton && chainDrawAt(pEvent->position().toPoint())) {   // 20261104 ZJH P5-6 手柄外按下：接着画下一个
+        pEvent->accept();
+        return;
+    }
     // 20260921 ZJH 自由路径采点：按下开始收，此时**不能**让下面那段平移逻辑接手（否则拖的是画面不是轨迹）
     if (m_bFreehand && pEvent->button() == Qt::LeftButton) {
         m_vecFreehand.clear();  // 20261031 ZJH 新的一笔：清掉上一笔的点
@@ -1013,6 +1186,21 @@ void HalconView::mousePressEvent(QMouseEvent* pEvent) {
 void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
     // 20260925 ZJH B1：读数排在最前——下面画笔、平移两支都会提前 return，放后面就只有"什么都没在做"时才有读数
     emitCursorReadout(pEvent->position().toPoint(), true);
+    if (m_bSidePan && !(pEvent->buttons() & (Qt::RightButton | Qt::MiddleButton))) m_bSidePan = false;   // 20261104 ZJH P5-6 评审 7：松手事件丢了，复位
+    if (m_bSidePan) {                                     // 20261104 ZJH P5-6 右键 / 中键平移
+        if (m_pWindow && (m_pFrame || m_bStatic) && height() > 0) panStep(pEvent->position().toPoint());
+        pEvent->accept();
+        return;
+    }
+    if (m_bPolyDrawing || m_bStamp) {                     // 20261104 ZJH P5-6 逐点画的橡皮线 / 粘贴预览框跟着光标
+        QPointF pt;                                       // 20261104 ZJH 光标的图像坐标
+        const bool bIn = freehandPointAt(pEvent->position().toPoint(), &pt);
+        if (m_bPolyDrawing) { m_bPolyCursor = bIn; m_ptPolyCursor = pt; }
+        if (m_bStamp) { m_bStampCursor = bIn; m_ptStamp = pt; }
+        redraw();
+        pEvent->accept();
+        return;
+    }
     // 20261012 ZJH Q5 取样：没按着左键时记下光标的图像坐标，停手 60 ms 才发 touchHover（移动中只更新坐标）
     if (m_bTouch && !(pEvent->buttons() & Qt::LeftButton)) {
         double dRow = 0.0, dCol = 0.0;  // 20261031 ZJH 光标的图像坐标
@@ -1061,26 +1249,7 @@ void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
     // （用户 09-22：「在空白的地方长按鼠标左键不能拖动」）。dScale 用 m_part 与视口尺寸算，
     // 与底图是实况还是静态无关，所以放开这个判据不需要改别的
     if (m_bDragging && m_pWindow && (m_pFrame || m_bStatic) && height() > 0) {
-        const QPoint ptNow = pEvent->position().toPoint();   // 逻辑像素，与 m_ptDragFrom 同一套坐标系
-        const QPoint ptDelta = ptNow - m_ptDragFrom;   // 20260904 ZJH 只算"这一小步"相对上一帧的增量，不是相对按下点的总位移
-        // 20260904 ZJH 控件像素位移 → 图像位移：两个方向共用 m_part.height()/height() 这一个比例（Step 2.10
-        // 原文），与 fitRect 保持宽高比一致的前提吻合。符号取负——鼠标往下拖，画面内容应跟着往下走（像抓着
-        // 图拖），也就是可视矩形往上（行变小的方向）挪
-        // 20260907 ZJH 评审修复轮 1 I1：dScale 的分母改用 deviceExtent().height()（物理像素，同 SetWindowExtents
-        // 的基准），分子 ptDelta 也一并乘 devicePixelRatioF() 换成物理像素——两者必须同源改、不能只改一边：
-        // 只改分母不改分子会让 dScale 变成"图像单位 / 物理像素"却仍然乘一个"逻辑像素"位移，凭空多除一次
-        // devicePixelRatioF()，150% 缩放下拖拽手感会变慢 1.5 倍（同分子一起乘回来，效果与原始全逻辑像素写法
-        // 完全等价，这里只是把"分子分母必须同一套单位"这件事显式钉死，不依赖两处以后一直被人同步维护）
-        const qreal dDpr = devicePixelRatioF();
-        const double dScale = m_part.height() / static_cast<double>(deviceExtent().height());  // 20261031 ZJH 每个物理像素对应多少图像像素
-        m_part = panRect(m_part, -(ptDelta.y() * dDpr) * dScale, -(ptDelta.x() * dDpr) * dScale, m_nImgW, m_nImgH);  // 20261031 ZJH 按这一小步挪视野（方向取反，像抓着图拖）
-        // 20260921 ZJH 平移不改倍率，但会让范围起点离开格子，于是重新贴回去。
-        // 副作用是平移以"一个屏幕像素"为最小步长（格距 = 1/倍率 个图像像素 = 恰好 1 个屏幕像素）——
-        // 这正是应该的：比一个屏幕像素更细的平移，画面上本来就看不出来
-        { const QSize szDevPan = deviceExtent(); m_part = snapRect(m_part, szDevPan.width(), szDevPan.height()); }
-        if (!ptDelta.isNull()) m_bFitted = false;   // 20261104 ZJH P5-5 用户拖过：改尺寸保住倍率与中心（评审 L4：按下没挪的不算）
-        m_ptDragFrom = ptNow;   // 20260904 ZJH 更新为本次位置：下一次移动只算"下一小步"，不重复应用已经挪过的部分
-        redraw();               // 20261031 ZJH 按新视野重画
+        panStep(pEvent->position().toPoint());   // 20261104 ZJH P5-6 抽成 panStep（右键平移共用），下面原样留着的注释见它
     }
     QWidget::mouseMoveEvent(pEvent);  // 20261031 ZJH 交给基类
 }
@@ -1174,15 +1343,30 @@ void HalconView::emitCursorReadout(const QPoint& ptWidget, bool bInsideWidget) {
 
 // 20261031 ZJH 松开：画笔交一笔、画框交一个框，否则收尾平移，位移很小当点击
 void HalconView::mouseReleaseEvent(QMouseEvent* pEvent) {
+    if (m_bSidePan && (pEvent->button() == Qt::RightButton || pEvent->button() == Qt::MiddleButton)) {   // 20261104 ZJH P5-6 右键平移收尾
+        m_bSidePan = false;
+        pEvent->accept();
+        return;
+    }
     // 20260921 ZJH 自由路径：松手收尾，把轨迹当**多边形顶点**报出去（首尾自动相接，与多边形同构）
     if (m_bFreehand && pEvent->button() == Qt::LeftButton) {
+        // 20261104 ZJH P5-6 评审 1：这一笔没按下过（按下归了别的交互——粘贴落点、撤销后刚重装）：这个松手不算，画笔照旧装着
+        if (m_vecFreehand.isEmpty()) {
+            pEvent->accept();
+            return;
+        }
         m_bFreehand = false;  // 20261031 ZJH 这一笔收尾
         unsetCursor();   // 20260921 ZJH m_bRoiEditing **不在这里清**：下面要接着建 drawing object，编辑态是连着的
         // 20260921 ZJH 画笔只要**两个点**就能刷出一段（一个点也能点一个圆，但那更可能是误触，
         // 所以下限取 2）。这与多边形"少于 3 点围不出面积"是两码事，别沿用那条判据
-        if (m_vecFreehand.size() < 2) {
+        // 20261104 ZJH P5-6 评审 1：开了「单击也落一笔」一个点就够
+        if (m_vecFreehand.size() < (m_bBrushDot ? 1 : 2)) {
             QZ_LOGW("HalconView", QStringLiteral("画笔取消：只收到 %1 个点").arg(m_vecFreehand.size()));  // 20261031 ZJH 记一条：点太少，取消
             m_vecFreehand.clear();  // 20261031 ZJH 清掉轨迹
+            // 20261104 ZJH P5-6 评审 1：编辑态一起收掉（原来只清了 m_bFreehand：没有绘制对象、endRoiEdit 清不掉 m_bRoiEditing，左键平移与单击从此全被挡）
+            m_bRoiEditing = false;
+            m_bBrushCurValid = false;   // 20261104 ZJH 笔尖圆收掉
+            redraw();                   // 20261104 ZJH 擦掉那一点残影
             emit roiEditCancelled();  // 20261031 ZJH 告诉宿主这一笔取消了
             pEvent->accept();         // 20261031 ZJH 事件到此为止
             return;                   // 20261031 ZJH 不再往下
@@ -1340,6 +1524,20 @@ void HalconView::setPickMarker(bool bShow, double dRow, double dCol) {
 
 // 20261031 ZJH 双击：整张图放进窗口（取样态除外）
 void HalconView::mouseDoubleClickEvent(QMouseEvent* pEvent) {
+    // 20261104 ZJH P5-6 逐点画多边形：双击闭合（第一下的按下已经放了最后一个顶点）；不足 3 个顶点接着画
+    if (m_bPolyDrawing && pEvent->button() == Qt::LeftButton) {
+        if (m_vecPoly.size() >= 3) {
+            QVariantList lstRows, lstCols;                    // 20261104 ZJH 顶点拆成行、列两串（同画笔交的口径）
+            for (const QPointF& pt : m_vecPoly) { lstRows << pt.x(); lstCols << pt.y(); }
+            m_bPolyDrawing = false;                           // 20261104 ZJH 画完了
+            m_vecPoly.clear();
+            unsetCursor();
+            redraw();                                         // 20261104 ZJH 擦掉橡皮线
+            emit roiDrawn(QVariantMap{{QStringLiteral("rows"), lstRows}, {QStringLiteral("cols"), lstCols}});   // 20261104 ZJH 交出多边形
+        }
+        pEvent->accept();
+        return;
+    }
     // 20261012 ZJH Q5 评审 B-1：取样态下双击什么都不做——第一下已经按单击写过了；适应窗口会改缩放，再转调「按下」会让第二次松手
     // 按新缩放换算出别处的坐标、再写一次（Ctrl 双击会连加两把工具）
     if (m_bTouch) {
@@ -1605,6 +1803,16 @@ void HalconView::redraw() {
             catch (HalconCpp::HException&) { m_pWindow->SetDraw("margin"); m_pWindow->SetColor("yellow"); m_pWindow->DispObj(m_hoEditRegion); }  // 20261031 ZJH 设不了带透明度的色：退回黄色轮廓
             m_pWindow->SetDraw("margin");   // ensureWindow 设的缺省，正常路径画完也要还回去（catch 分支已经设过一次，这里对它是幂等的）
         }
+        if (m_bEditRegion2) {  // 20261104 ZJH P5-6 第二层（不关注但计分）：同第一层的画法，叠在它上面
+            try {
+                m_pWindow->SetColor(m_strEditColor2.toUtf8().constData());   // 20261104 ZJH 带透明度的填充色
+                m_pWindow->SetDraw("fill");                                  // 20261104 ZJH 填充
+                if (nShownW > 0 && nShownH > 0) m_pWindow->DispObj(m_hoEditRegion2.ClipRegion(0, 0, nShownH - 1, nShownW - 1));
+                else m_pWindow->DispObj(m_hoEditRegion2);
+            }
+            catch (HalconCpp::HException&) { m_pWindow->SetDraw("margin"); m_pWindow->SetColor("orange"); m_pWindow->DispObj(m_hoEditRegion2); }   // 20261104 ZJH 退回实线边框
+            m_pWindow->SetDraw("margin");   // 20261104 ZJH 还回缺省
+        }
         // 20260922 ZJH 画笔的**实时预览**（用户 09-22：「绘画时不显示大小」）。两样东西：
         //   · **笔尖圆**：直径就是当前笔宽，一眼看出笔多粗——这是用户点名要的那个；
         //   · **已刷轨迹**：这一笔刷到哪里了，松手之前就看得见，不必等落下才知道刷歪没有。
@@ -1673,6 +1881,7 @@ void HalconView::redraw() {
             }
             try { m_pWindow->SetLineWidth(overlayLinePx(2.0, devicePixelRatioF())); } catch (HalconCpp::HException&) {}   // 20261004 ZJH 同画笔预览：衬边的 4 px 不许泄漏
         }
+        drawPaintPreviews();        // 20261104 ZJH P5-6 逐点画的橡皮线、粘贴预览框
         drawTouchPreview();         // 20261012 ZJH Q5 取样预览：盖在全部叠加与编辑区域之上
         m_pWindow->FlushBuffer();   // 20260904 ZJH 手动 flush（配 ensureWindow 里关掉的自动 flush）：清屏 + 底图 + 叠加一次性呈现，不会看见半张图
         reportZoomIfChanged();      // 20260930 ZJH 方案 G：适配 / 滚轮 / 按钮 / 改尺寸之后都会走到这里，倍率变了才报（缩放按钮旁的百分比）
@@ -1683,6 +1892,31 @@ void HalconView::redraw() {
     } catch (...) {  // 20261031 ZJH 其它异常
         QZ_LOGW("HalconView", QStringLiteral("redraw 失败：未知异常"));  // 20261031 ZJH 记警告
     }
+}
+
+// 20261104 ZJH P5-6 逐点画的橡皮线与粘贴预览框：先黑衬边再编辑色（同拖框预览），画不出来只记日志
+void HalconView::drawPaintPreviews() {
+    if (!m_pWindow || (!m_bPolyDrawing && !(m_bStamp && m_bStampCursor))) return;   // 20261104 ZJH 没有要画的
+    try {
+        m_pWindow->SetDraw("margin");                                                // 20261104 ZJH 只画线
+        for (const bool bHalo : {true, false}) {                                     // 20261104 ZJH 衬边一遍、本色一遍
+            m_pWindow->SetColor(bHalo ? "black" : overlayEditColor().name().toUtf8().constData());
+            m_pWindow->SetLineWidth(overlayLinePx(bHalo ? 4.0 : 2.0, devicePixelRatioF()));
+            if (m_bPolyDrawing && !m_vecPoly.isEmpty()) {                            // 20261104 ZJH 已放的顶点连线 + 到光标的橡皮线
+                HalconCpp::HTuple htRows, htCols;                                    // 20261104 ZJH 折线的行、列
+                for (const QPointF& pt : m_vecPoly) { htRows.Append(pt.x()); htCols.Append(pt.y()); }
+                if (m_bPolyCursor) { htRows.Append(m_ptPolyCursor.x()); htCols.Append(m_ptPolyCursor.y()); }
+                if (htRows.Length() >= 2) m_pWindow->DispPolygon(htRows, htCols);   // 20261104 ZJH 折线（不闭合）
+                for (const QPointF& pt : m_vecPoly) m_pWindow->DispCross(pt.x(), pt.y(), 8.0 * m_part.height() / std::max(1, deviceExtent().height()), 0.785398);   // 20261104 ZJH 顶点打叉
+            }
+            if (m_bStamp && m_bStampCursor) {                                        // 20261104 ZJH 粘贴块的落点预览（左上角 = 光标）
+                m_pWindow->DispRectangle1(m_ptStamp.x(), m_ptStamp.y(), m_ptStamp.x() + m_dStampH - 1.0, m_ptStamp.y() + m_dStampW - 1.0);
+            }
+        }
+    } catch (HalconCpp::HException& e) {
+        QZ_LOGW("HalconView", QStringLiteral("涂抹预览失败：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())));
+    }
+    try { m_pWindow->SetLineWidth(overlayLinePx(2.0, devicePixelRatioF())); } catch (HalconCpp::HException&) {}   // 20261104 ZJH 衬边的 4 px 不许泄漏
 }
 
 // 20261031 ZJH 画实况显示包的叠加，按节点过滤

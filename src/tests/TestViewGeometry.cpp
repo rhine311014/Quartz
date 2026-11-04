@@ -553,6 +553,18 @@ TEST_CASE("视图几何 09-21: 坏输入不崩、原样返回") {
 
 // 20260930 ZJH 方案 G（像猫头鹰那样框选）：按下 ROI 按钮后直接在图上拖出新框。拖的方向随意（从右下往左上拖也得是同一个框），
 // 手滑点一下（拖不出 2 像素）不算画成
+// 20261104 ZJH P5-6 评审 6：拖椭圆——ra 是长半轴（HALCON Radius1 约定）；竖着拖得长的长轴转到竖直（φ = π/2），横着的照旧 φ = 0
+TEST_CASE("P5-6 ViewGeometry: a tall ellipse drag keeps the long half axis first and turns it upright; a wide one stays at phi 0") {
+    const QVariantMap eTall = roiFromDrag(QStringLiteral("ellipse"), 100.0, 100.0, 160.0, 130.0);
+    CHECK(eTall.value(QStringLiteral("ra")).toDouble() == doctest::Approx(60.0));
+    CHECK(eTall.value(QStringLiteral("rb")).toDouble() == doctest::Approx(30.0));
+    CHECK(eTall.value(QStringLiteral("phi")).toDouble() == doctest::Approx(1.5707963267948966));
+    const QVariantMap eWide = roiFromDrag(QStringLiteral("ellipse"), 100.0, 100.0, 130.0, 160.0);
+    CHECK(eWide.value(QStringLiteral("ra")).toDouble() == doctest::Approx(60.0));
+    CHECK(eWide.value(QStringLiteral("rb")).toDouble() == doctest::Approx(30.0));
+    CHECK(eWide.value(QStringLiteral("phi")).toDouble() == doctest::Approx(0.0));
+}
+
 TEST_CASE("视图几何 09-30: 拖拽画框——两点换成各形状的 ROI，方向随意，太小算没画成") {
     // 矩形：两点围成的轴向矩形，反着拖结果一样
     const QVariantMap r1 = roiFromDrag(QStringLiteral("rect1"), 50.0, 40.0, 150.0, 240.0);

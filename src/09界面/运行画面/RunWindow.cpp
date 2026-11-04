@@ -2396,8 +2396,9 @@ QString RunWindow::undoRedo(bool bUndo, bool* pOk) {
             bPage = true;  // 20261031 ZJH 这一下归页面
             bOk = bUndo && m_pTemplatePage->undoStroke();   // 20261025 ZJH 重做不撤笔
             // 20261031 ZJH 撤成撤不成各说一句，重做时说先收掉会话
-            strMsg = bUndo ? (bOk ? tr("撤掉了上一笔（整个不要了点编辑条上的「取消」）") : tr("这一次还没有画过笔可撤（整个不要了点编辑条上的「取消」）"))
-                           : tr("正在编辑掩模 / 负区域：先点编辑条上的「完成」或「取消」再重做");   // 20261025 ZJH 结果说给人听
+            // 20261104 ZJH P5-6 涂掩模：每一笔已进草稿、在撤销栈里；归页面的只有逐点画了一半的多边形与等落点的粘贴
+            strMsg = bUndo ? (bOk ? tr("撤掉了多边形的上一个顶点 / 退出了粘贴（涂好的每一笔照常 Ctrl+Z 撤）") : tr("没有可撤的顶点"))
+                           : tr("掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再重做");   // 20261025 ZJH 结果说给人听
         } else if (bUndo && m_pTemplatePage->cancelRoiDrawForUndo()) {  // 20261031 ZJH 点了重新框还没拖出来：只退出画框态
             bPage = true;   // 20261025 ZJH 只退出了画框态
             bOk = true;     // 20261025 ZJH 退出画框态算做成
@@ -2735,7 +2736,7 @@ void RunWindow::setAsmWizardPage(AsmWizardPage* pPage) {
     // 20261104 ZJH P5-4 评审 M4：就地模板正画着掩模 / 负区域的那一条不拍（拍了配方里的调机图换了、模板还停在旧图上，Mark 会在旧图上训）
     pPage->setGrabGate([this](const QString& strSt) {
         if (!alignTplHasStrokes() || m_strAlignTplStation != strSt) return QString();   // 20261104 ZJH 不是它：放行
-        return tr("「%1」的模板上正在画掩模 / 负区域：先点「完成」或「取消」再拍").arg(strSt);   // 20261104 ZJH 说原因
+        return tr("「%1」的模板上掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再拍").arg(strSt);   // 20261104 ZJH 说原因（20261104 ZJH P5-6：涂好的每一笔已进草稿，手上只剩半截多边形 / 粘贴落点）
     });
     if (!m_pAsmRail) {               // 20261103 ZJH P5 左栏对位主干（只建一次）
         m_pAsmRail = new AsmTrunkRail(m_pPanelHost);   // 20261103 ZJH 认中央区作父
@@ -2767,7 +2768,7 @@ void RunWindow::setAsmWizardPage(AsmWizardPage* pPage) {
             if (static_cast<int>(eStep) != m_nAlignTplStep) {   // 20261104 ZJH 真换了（退回来那一声不再管）
                 const AsmStep eBack = static_cast<AsmStep>(m_nAlignTplStep);   // 20261104 ZJH 退回这一步
                 QTimer::singleShot(0, this, [this, eBack] { if (m_pAsmWizard) m_pAsmWizard->goToStep(eBack); });
-                m_pFooter->showHint(tr("模板上正在画掩模 / 负区域：先点「完成」或「取消」再换一步"), 4000);
+                m_pFooter->showHint(tr("模板上掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再换一步"), 4000);   // 20261104 ZJH P5-6 说法跟着改
             }
             return;
         }
@@ -2783,7 +2784,7 @@ void RunWindow::setAsmWizardPage(AsmWizardPage* pPage) {
     connect(pPage, &AsmWizardPage::templateRequested, this, &RunWindow::openAlignTemplate);
     connect(pPage, &AsmWizardPage::templateClosed, this, [this] {   // 20261104 ZJH P5-2 卡片点了「收起」
         if (alignTplHasStrokes()) {   // 20261104 ZJH 评审 5：画着笔不收（笔画会丢）
-            m_pFooter->showHint(tr("模板上正在画掩模 / 负区域：先点「完成」或「取消」再收起"), 4000);
+            m_pFooter->showHint(tr("模板上掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再收起"), 4000);   // 20261104 ZJH P5-6 说法跟着改
             if (m_pAsmWizard) m_pAsmWizard->setTemplateOpen(m_strAlignTplStation, m_strAlignTplNode);   // 20261104 ZJH 卡还框着它
             return;
         }
@@ -2818,7 +2819,7 @@ void RunWindow::openAlignTemplate(const QString& strStationIn, const QString& st
     // 20261104 ZJH 评审 5：已经开着另一条、上面正在画掩模 / 负区域——不换（focusEntry 会不提交就结束画笔）：卡还框着原来那张，底栏说一句
     if (alignTplHasStrokes() && (strStation != m_strAlignTplStation || strNode != m_strAlignTplNode)) {
         m_pAsmWizard->setTemplateOpen(m_strAlignTplStation, m_strAlignTplNode);
-        m_pFooter->showHint(tr("模板上正在画掩模 / 负区域：先点「完成」或「取消」再换"), 4000);
+        m_pFooter->showHint(tr("模板上掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再换"), 4000);   // 20261104 ZJH P5-6 说法跟着改
         return;
     }
     m_pTemplatePage->setBackButton(QString());  // 20261104 ZJH 就地做不要返回
@@ -3184,7 +3185,7 @@ void RunWindow::syncTemplateEmbed() {
             QTimer::singleShot(0, this, [this, strBackSt, strBackNode] {
                 if (m_pFlowEditor) m_pFlowEditor->focusNode(strBackSt, strBackNode);
             });
-            m_pFooter->showHint(tr("模板上正在画掩模 / 负区域：先点「完成」或「取消」再换工具"), 4000);   // 20261103 ZJH 说为什么没换
+            m_pFooter->showHint(tr("模板上掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再换工具"), 4000);   // 20261103 ZJH 说为什么没换（20261104 ZJH P5-6 说法跟着改）
             return;   // 20261103 ZJH 模板页不动
         }
     }
@@ -5516,7 +5517,7 @@ void RunWindow::syncAsmInspectorTab(bool bAsm, const QString& strStation, const 
 void RunWindow::setAsmNodeView(bool bOn) {
     // 20261104 ZJH P5-3 评审 2：对位就地的模板上正在画掩模 / 负区域——不进节点工作区（进了会收起模板、笔画丢掉），底栏说一句
     if (bOn && alignTplHasStrokes()) {
-        m_pFooter->showHint(tr("模板上正在画掩模 / 负区域：先点「完成」或「取消」再看节点"), 4000);
+        m_pFooter->showHint(tr("模板上掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再看节点"), 4000);   // 20261104 ZJH P5-6 说法跟着改
         return;
     }
     ToolWorkspace* pWs = m_pFlowEditor ? m_pFlowEditor->toolWorkspace() : nullptr;  // 20261031 ZJH 编辑器的工具工作区

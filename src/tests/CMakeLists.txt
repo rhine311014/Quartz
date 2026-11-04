@@ -874,6 +874,8 @@ add_executable(quartz_tests
     TestTemplateVersions.cpp
     # 20261011 ZJH Q2c-T5 候选
     TestTemplateCandidate.cpp
+    # 20261104 ZJH P5-6 模板掩模的涂抹账目（三色互斥、裁到图内、全部填色、选区复制剪切粘贴）
+    TestMaskPaint.cpp
     # 20261011 ZJH Q2c-T6 最近生产图
     TestRecentImages.cpp
     # 20261011 ZJH Q2c-T7 回测判据与离线评估 / 回测作业

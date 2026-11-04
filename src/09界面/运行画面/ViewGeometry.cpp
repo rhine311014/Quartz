@@ -420,8 +420,10 @@ QVariantMap roiFromDrag(const QString& strShape, double dRow0, double dCol0, dou
         const double dRa = std::abs(dCol1 - dCol0), dRb = std::abs(dRow1 - dRow0);   // 两个方向的偏移 = 两个半轴
         if (dRa < kMinDragPx || dRb < kMinDragPx) return out;                        // 20261031 ZJH 任一半轴太小：没画成
         out.insert(QStringLiteral("row"), dRow0); out.insert(QStringLiteral("col"), dCol0);  // 20261031 ZJH 中心行列
-        out.insert(QStringLiteral("phi"), 0.0);     // 20261031 ZJH 角度 0
-        out.insert(QStringLiteral("ra"), round2(dRa)); out.insert(QStringLiteral("rb"), round2(dRb));  // 20261031 ZJH 两个半轴取到 0.01 像素
+        // 20261104 ZJH P5-6 评审 6：ra 是长半轴（HALCON 的 Radius1 约定）——竖着拖得长的，长轴转到竖直方向（角度 π/2）
+        const bool bTall = dRb > dRa;
+        out.insert(QStringLiteral("phi"), bTall ? 1.5707963267948966 : 0.0);     // 20261031 ZJH 角度 0（20261104 ZJH 竖长 π/2）
+        out.insert(QStringLiteral("ra"), round2(bTall ? dRb : dRa)); out.insert(QStringLiteral("rb"), round2(bTall ? dRa : dRb));  // 20261031 ZJH 两个半轴取到 0.01 像素
     } else if (strShape == QStringLiteral("annulus")) {  // 20261031 ZJH 圆环：按下点是圆心，拖出的距离是外径
         if (dDist < 2.0 * kMinDragPx) return out;   // 内径取一半，外径至少 4 像素内径才有 2 像素
         out.insert(QStringLiteral("row"), dRow0); out.insert(QStringLiteral("col"), dCol0);            // 20261031 ZJH 圆心行列

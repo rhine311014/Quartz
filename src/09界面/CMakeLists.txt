@@ -124,6 +124,9 @@ add_library(quartz_ui STATIC
     # 20261026 ZJH P2-t5 点选擦边（最近那条轮廓的那一段 → 带状掩模，见 TestTemplateErase.cpp）
     模板制作/TemplateErase.h
     模板制作/TemplateErase.cpp
+    # 20261104 ZJH P5-6 模板掩模的涂抹账目（照 VisionPro 三色：不关注 / 不关注但计分 / 关注；选区复制粘贴，见 TestMaskPaint.cpp）
+    模板制作/MaskPaint.h
+    模板制作/MaskPaint.cpp
     模板制作/TemplateEntries.h
     模板制作/TemplateEntries.cpp
     # 20261011 ZJH Q2c-T3 条目读写（单份 / 多模板平键同步 / BV 按品种经编辑器，见 TestTemplateAccess.cpp）

@@ -12,6 +12,7 @@
 #include "I18n.h"   // 20261011 ZJH Q2c 评审 F15：装英文译文，看审计是不是照旧中文
 #include "TemplateVersions.h"   // 20261011 ZJH Q2c 评审 F6：读版本里的文件指纹
 #include "TemplatePageController.h"
+#include "MaskPaint.h"   // 20261104 ZJH P5-6：maskRegionArea
 #include "ToolRegistry.h"
 #include "UndoSession.h"   // 20261025 ZJH P2-b4b：方案会话的撤销栈
 #include "TemplateAccess.h"   // 20261031 ZJH 审核 P3e：templateEvalTempDir（离线评估临时目录，控制器析构时删）
@@ -1739,6 +1740,84 @@ TEST_CASE("P2-t4 controller: a live retrain is one undo step back to the old mod
     REQUIRE(session.undo(&strWhy));
     CHECK(rig.refImage() == strOrig);   // 20261026 ZJH 回到旧模型（候选文件从不覆盖：旧主干逐字节还在）
     CHECK(ctlNode(rig)->params.value(QStringLiteral("numLevels")).toInt() == 0);
+}
+
+// 20261104 ZJH P5-6 掩模涂抹的两层一次进草稿（页面每涂一笔交一次）：一步撤销、步名带模板名；两层都没变不记步；擦光记成清空；
+// 调机马上重训——训练在途时又涂了（边训边涂）：那次结果作废、草稿留着、按最新的再训；撤掉这次重训草稿放回（连按撤销掩模一路变少，不忽有忽无）
+TEST_CASE("P5-6 controller: setMaskLayers puts both layers in the draft as one undo step; no change records nothing; a retrain overtaken by a new stroke is dropped and redone; undo goes back stroke by stroke") {
+    CtlRig rig;
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    rig.pCtl->setGateWorse(false);
+    const auto rect = [](double dR1, double dC1, double dR2, double dC2) {   // 20261104 ZJH 一个轴对齐矩形（含端点）
+        HalconCpp::HRegion ho;
+        ho.GenRectangle1(dR1, dC1, dR2, dC2);
+        return ho;
+    };
+    // 20261104 ZJH ① 两层一次进草稿：一步，步名带模板名
+    const int nIdx0 = session.stack()->index();
+    rig.pCtl->setMaskLayers(rect(10, 10, 19, 19), rect(30, 30, 39, 39), QStringLiteral("涂一笔"));
+    CHECK(session.stack()->index() == nIdx0 + 1);
+    CHECK(session.stack()->text(nIdx0).contains(QStringLiteral("形状匹配")));
+    CHECK(session.stack()->text(nIdx0).contains(QStringLiteral("涂一笔")));
+    CHECK(rig.pCtl->draft().bMask);
+    CHECK(rig.pCtl->draft().bClutter);
+    // 20261104 ZJH ② 同样的两层再交一次（关注涂在空白上、同一块再贴一次）：不记步、不通知刷新（也就不排重训）
+    {
+        QSignalSpy spyChanged(rig.pCtl.get(), &TemplatePageController::changed);
+        rig.pCtl->setMaskLayers(rect(10, 10, 19, 19), rect(30, 30, 39, 39), QStringLiteral("涂一笔"));
+        CHECK(session.stack()->index() == nIdx0 + 1);
+        CHECK(spyChanged.count() == 0);
+    }
+    // 20261104 ZJH ③ 擦光：记成清空（训练时写空）
+    rig.pCtl->setMaskLayers(HalconCpp::HRegion(), HalconCpp::HRegion(), QStringLiteral("全擦"));
+    CHECK(session.stack()->index() == nIdx0 + 2);
+    CHECK_FALSE(rig.pCtl->draft().bMask);
+    CHECK(rig.pCtl->draft().bMaskCleared);
+    CHECK(rig.pCtl->draft().bClutterCleared);
+    // 20261104 ZJH ④ 边训边涂：涂一笔 → 防抖到点开训 → 训练在途时又涂一笔 → 训完后涂的还在、接着再训 → 再训完草稿清掉、线上两块都在
+    rig.pCtl->setLiveRetrain(true);
+    rig.pCtl->setMaskLayers(rect(10, 10, 19, 19), HalconCpp::HRegion(), QStringLiteral("涂一笔"));
+    CHECK(rig.pCtl->retrainScheduled());
+    {
+        QElapsedTimer t;   // 20261104 ZJH 等防抖到点、训练开跑
+        t.start();
+        while (!rig.pCtl->busy() && t.elapsed() < 5000) QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+    }
+    REQUIRE(rig.pCtl->busy());
+    const int nIdxStrokes = session.stack()->index();   // 20261104 ZJH 「涂一笔」之后
+    rig.pCtl->setMaskLayers(rect(10, 10, 19, 19).Union2(rect(50, 50, 59, 59)), HalconCpp::HRegion(), QStringLiteral("又涂一笔"));   // 20261104 ZJH 训练在途时又涂
+    QSignalSpy spy(rig.pCtl.get(), &TemplatePageController::trainFinished);
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    REQUIRE(spy.count() == 1);
+    CHECK_FALSE(spy.at(0).at(0).toBool());                    // 20261104 ZJH 那次按旧草稿训的：作废
+    CHECK(session.stack()->index() == nIdxStrokes + 1);       // 20261104 ZJH 没登记训练步
+    HalconCpp::HRegion hoNow;   // 20261104 ZJH 此刻该画的掩模
+    REQUIRE(rig.pCtl->currentMaskRegion(&hoNow));
+    CHECK(maskRegionArea(hoNow) == doctest::Approx(200.0));   // 20261104 ZJH 后涂的那一块还在（草稿）
+    CHECK(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->retrainScheduled());                      // 20261104 ZJH 按最新的再训
+    REQUIRE(waitSignal(rig.pCtl.get(), &TemplatePageController::trainFinished));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(spy.count() == 2);
+    CHECK(spy.at(1).at(0).toBool());                          // 20261104 ZJH 这次生效
+    CHECK_FALSE(rig.pCtl->draft().dirty());                   // 20261104 ZJH 训完：草稿清掉
+    REQUIRE(rig.pCtl->currentMaskRegion(&hoNow));
+    CHECK(maskRegionArea(hoNow) == doctest::Approx(200.0));   // 20261104 ZJH 线上就是两块
+    REQUIRE(session.stack()->index() == nIdxStrokes + 2);     // 20261104 ZJH 栈：…[涂一笔][又涂一笔][训练]
+    // 20261104 ZJH 连按撤销：掩模一路变少——撤训练（两块回到草稿，照样看得见）→ 撤「又涂一笔」（剩一块）→ 撤「涂一笔」（没有）
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    REQUIRE(rig.pCtl->currentMaskRegion(&hoNow));
+    CHECK(maskRegionArea(hoNow) == doctest::Approx(200.0));
+    CHECK(rig.pCtl->draft().dirty());
+    REQUIRE(session.undo(&strWhy));
+    REQUIRE(rig.pCtl->currentMaskRegion(&hoNow));
+    CHECK(maskRegionArea(hoNow) == doctest::Approx(100.0));
+    REQUIRE(session.undo(&strWhy));
+    CHECK((!rig.pCtl->currentMaskRegion(&hoNow) || maskRegionArea(hoNow) == 0.0));
 }
 
 // 20261026 ZJH P2-t5（裁定 P2t-7）：训练图上点模型轮廓——那一段并进掩模草稿、自动的对比度键锁成读回值、原点钉在原来的参考点；

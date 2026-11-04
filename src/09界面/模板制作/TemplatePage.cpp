@@ -17,6 +17,8 @@
 
 #include <QButtonGroup>
 #include <QCheckBox>
+#include <QCoreApplication>   // 20261104 ZJH P5-6 匿名空间里的撤销步名走 translate
+#include <QPainter>      // 20261104 ZJH P5-6 掩模颜色按钮上的色块
 #include <QComboBox>
 #include <QDateTime>
 #include <QDoubleSpinBox>
@@ -31,6 +33,8 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>   // 20261104 ZJH P5-6 右栏被横着滚走过时拉回最左
+#include <QStyle>       // 20261104 ZJH P5-6 竖滚动条的宽
 #include <QShortcut>   // 20261021 ZJH Q16b-P3：取样时 Esc 退出
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -58,6 +62,42 @@ QLabel* sectionLabel(const QString& strText, QWidget* pParent) {
     f.setBold(true);  // 20261031 ZJH 小节标题用粗体，和下面的键值行分开
     p->setFont(f);    // 20261031 ZJH 粗体字体设回标签才生效
     return p;         // 20261031 ZJH 交回建好的标题
+}
+// 20261104 ZJH P5-6 掩模颜色按钮上的小色块（关注 = 只画边、不填）
+QIcon maskSwatch(const QColor& color, bool bFill, qreal dDpr) {
+    const int nSide = 14;                                     // 20261104 ZJH 色块边长（逻辑像素）
+    QPixmap pm(QSize(nSide, nSide) * dDpr);                   // 20261104 ZJH 按屏幕缩放出物理像素（150 % 不糊）
+    pm.setDevicePixelRatio(dDpr);
+    pm.fill(Qt::transparent);                                 // 20261104 ZJH 底透明
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, false);
+    p.setPen(QColor(128, 128, 128));                          // 20261104 ZJH 中灰描边（两套主题都看得见）
+    p.setBrush(bFill ? QBrush(color) : QBrush(Qt::NoBrush));  // 20261104 ZJH 不关注 / 不关注但计分填色，关注只画框
+    p.drawRect(0, 0, nSide - 1, nSide - 1);
+    return QIcon(pm);
+}
+
+// 20261104 ZJH P5-6 涂掩模时把模型框画成一圈（框外的掩模不起作用，涂的时候要看得见模型在哪）；点是 (列, 行)，见 Overlay.h
+QVector<abi::OverlayItem> modelBoxOutline(const QVariantMap& roi, const QString& strNode) {
+    QVector<QPointF> pts;   // 20261104 ZJH 四个角，回到起点闭合
+    const auto v = [&roi](const char* pszKey) { return roi.value(QString::fromLatin1(pszKey)).toDouble(); };
+    if (roi.contains(QStringLiteral("r1"))) {            // 20261104 ZJH 轴对齐矩形
+        pts = {{v("c1"), v("r1")}, {v("c2"), v("r1")}, {v("c2"), v("r2")}, {v("c1"), v("r2")}, {v("c1"), v("r1")}};
+    } else if (roi.contains(QStringLiteral("len1"))) {   // 20261104 ZJH 旋转矩形：长轴方向 (cos φ, −sin φ)（行朝下、角度逆时针），短轴与它垂直
+        const double dPhi = v("phi"), dL1 = v("len1"), dL2 = v("len2"), dR = v("row"), dC = v("col");
+        const QPointF u(std::cos(dPhi) * dL1, -std::sin(dPhi) * dL1);   // 20261104 ZJH 半长轴（列, 行）
+        const QPointF w(std::sin(dPhi) * dL2, std::cos(dPhi) * dL2);    // 20261104 ZJH 半短轴（列, 行）
+        const QPointF c(dC, dR);
+        pts = {c - u - w, c + u - w, c + u + w, c - u + w, c - u - w};
+    } else {
+        return {};                                       // 20261104 ZJH 别的形状不画
+    }
+    abi::OverlayItem it;
+    it.strNode = strNode;                    // 20261104 ZJH 预览条按节点过滤图元
+    it.kind = abi::OverlayKind::Polyline;    // 20261104 ZJH 闭合折线
+    it.color = abi::OverlayColor::Info;      // 20261104 ZJH 信息色（不抢掩模的红 / 黄）
+    it.pts = pts;
+    return {it};
 }
 }   // namespace
 
@@ -107,10 +147,12 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
     });
     // 20261031 ZJH 撤回结束：同样重挂手柄
     connect(m_pCtl, &TemplatePageController::revertFinished, this, [this](bool) {
+        if (m_bPainting) armMaskPaint();   // 20261104 ZJH P5-6 评审 2：撤回换了两层，最近一笔的手柄 / 选区作废，按画法重装
         m_strRoiKey.clear();  // 20261031 ZJH 手柄要重挂
         applyTool();          // 20261031 ZJH 按当前工具重挂
     });
     connect(m_pCtl, &TemplatePageController::restoredByUndo, this, [this] {   // 20261025 ZJH P2-b4b 评审 2：撤 / 重做换回了模型框：手柄重挂（不然再碰一下把旧框放进草稿）
+        if (m_bPainting) armMaskPaint();   // 20261104 ZJH P5-6 评审 2：同撤回
         m_strRoiKey.clear();  // 20261031 ZJH 手柄要重挂
         applyTool();          // 20261031 ZJH 按当前工具重挂
     });
@@ -239,7 +281,8 @@ void TemplatePage::buildUi() {
     auto* pCardHint = new QLabel(tr("在图上画；画好点「训练」"), m_pDrawHead);
     pCardHint->setObjectName(QStringLiteral("tplDrawCardHint"));     // 20261104 ZJH 样式表按名字上次要色
     applyFontRole(pCardHint, FontRole::Caption);                     // 20261104 ZJH 辅助字号
-    m_pDrawHead->setToolTip(tr("模型框、掩模、负区域、原点画了先进草稿，点「训练」才生效（回测、留版本）；擦边在调机时马上重训"));   // 20261104 ZJH 悬停说全
+    // 20261104 ZJH 悬停说全（20261104 ZJH P5-6：掩模每一笔也在调机时马上重训）
+    m_pDrawHead->setToolTip(tr("模型框、原点画了先进草稿，点「训练」才生效（回测、留版本）；掩模（三种颜色）、擦边在调机时马上重训"));
     pHeadL->addWidget(pCardTitle);   // 20261104 ZJH 标题在左
     pHeadL->addWidget(pCardHint);    // 20261104 ZJH 说明跟着
     pHeadL->addStretch(1);           // 20261104 ZJH 靠左
@@ -265,11 +308,12 @@ void TemplatePage::buildUi() {
         m_pToolGroup->addButton(p, static_cast<int>(eTool));   // 20261011 ZJH 编号 = TplTool 的值（摆放顺序与编号无关）
         pToolsL->addWidget(p);  // 20261031 ZJH 摆进工具条（20261104 ZJH P3b：画模板卡的按钮行）
     }
-    // 20261031 ZJH 负区域按钮的悬停说明
-    m_pBtnClutter->setToolTip(tr("画负区域（模型外不该出现边缘的地方，形状匹配据此压低误匹配的分数）：新图形 → 加入 / 擦除 → 完成；改了要训练"));
+    // 20261104 ZJH P5-6：负区域并进掩模工具（VisionPro 的「不关注但计分」那一色）——这一颗不再露；按钮与编号留着（工作台「编辑负区域」仍按 Clutter 进来，进来就是掩模工具、颜色选好黄）
+    m_pBtnClutter->hide();
     m_pBtnBox->setToolTip(tr("拖手柄改模型框；改了要训练，回测通过才生效"));  // 20261031 ZJH 模型框按钮的悬停说明
     // 20261031 ZJH 掩模按钮的悬停说明
-    m_pBtnMask->setToolTip(tr("画掩模（挡住不想参与建模的部分）：新图形 → 加入 / 擦除 → 完成；改了要训练"));
+    // 20261104 ZJH P5-6 照 VisionPro 掩模编辑器改说法
+    m_pBtnMask->setToolTip(tr("涂掩模：不关注（红，不参与建模）、不关注但计分（黄，这里有边缘会压低分数）、关注（擦掉）；按住拖就涂，每一笔都能撤销，调机时马上重训"));
     m_pBtnOrigin->setToolTip(tr("单击设原点：改了要训练"));  // 20261102 ZJH 原点按钮的悬停说明
     // 20261031 ZJH 擦边按钮的悬停说明
     m_pBtnErase->setToolTip(tr("在训练图上点模型的边（绿色轮廓）：短的整条、长的那一段去掉（落到掩模里），对比度锁住、原点不动，调机时马上重训"));
@@ -289,6 +333,7 @@ void TemplatePage::buildUi() {
     connect(&Theme::instance(), &Theme::changed, this, [this] { applyDrawCardChrome(); });
     m_pTouchEsc = new QShortcut(QKeySequence(Qt::Key_Escape), this);   // 20261021 ZJH 取样时 Esc 退出
     m_pTouchEsc->setContext(Qt::WidgetWithChildrenShortcut);            // 20261031 ZJH 本页或子控件有焦点时才触发
+    m_pTouchEsc->setObjectName(QStringLiteral("tplTouchEsc"));          // 20261104 ZJH P5-6：页上还有涂抹那个 Esc，各起名字（用例按名字找）
     m_pTouchEsc->setEnabled(false);                                     // 20261021 ZJH 平时关着
     pBar->addStretch(1);  // 20261031 ZJH 弹簧：后面的靠右
     m_pBtnTrain = new QPushButton(tr("训练"), pCenter);               // 20261031 ZJH 「训练」
@@ -302,6 +347,7 @@ void TemplatePage::buildUi() {
     pBar->addWidget(m_pBtnDiscard);              // 20261031 ZJH 摆进工具条
     pBar->addWidget(m_pBtnStop);                 // 20261031 ZJH 摆进工具条
     pCenterLay->addLayout(pBar);                 // 20261031 ZJH 工具条摆进中栏
+    buildMaskBar(pCenterLay);                    // 20261104 ZJH P5-6 涂抹条（掩模工具开着才露）
     // 20261101 ZJH P1-2：图像来源单独一排（工具条已满，原来下拉挤在训练按钮左边）——「图像 [来源▾] 从文件打开… 上一张 下一张 图：…」
     auto* pSrcRow = new QHBoxLayout();           // 20261101 ZJH 图像来源这一排
     pSrcRow->addWidget(new QLabel(tr("图像"), pCenter));                 // 20261031 ZJH 「图像」字样
@@ -474,16 +520,32 @@ void TemplatePage::buildUi() {
         applyTool();               // 20261031 ZJH 按当前工具挂编辑
     });
     HalconView* pView = m_pStrip->view();  // 20261031 ZJH 本页的大图视图
+    pView->setBrushClickDot(true);         // 20261104 ZJH P5-6 评审 1：涂掩模的画笔单击也落一点（同 VisionPro）
+    // 20261104 ZJH P5-6 评审 1：画笔这一笔被视图取消（点太少）——下一拍重装画笔，不然左键从此没反应
+    connect(pView, &HalconView::roiEditCancelled, this, [this] {
+        QTimer::singleShot(0, this, [this] {
+            HalconView* pV = m_pStrip->view();   // 20261104 ZJH 本页的大图视图
+            if (m_bPainting && m_eMaskMode == MaskMode::Brush && !pV->roiEditing() && !pV->stamping()) armMaskPaint();
+        });
+    });
     // 20261031 ZJH 拖框松手：新框进草稿，接着挂手柄
     connect(pView, &HalconView::roiDrawn, this, [this](const QVariantMap& roi) {
         if (!m_pCtl) return;       // 20261031 ZJH 没有控制器：不理
+        if (m_bPainting) {         // 20261104 ZJH P5-6 在涂掩模：拖出 / 点出的形状按颜色涂上（选区：记下）
+            onMaskShapeDrawn(roi);
+            return;
+        }
         m_pCtl->onRoiDrawn(roi);   // 20261011 ZJH 新框进草稿
         m_strRoiKey.clear();       // 20261031 ZJH 手柄要重挂
         applyTool();               // 20261011 ZJH 接着挂手柄，可以再微调
     });
     // 20261031 ZJH 手柄改动：停住或松手、且手柄挂在选中条目上才进草稿
     connect(pView, &HalconView::roiLiveChanged, this, [this](const QVariantMap& roi, bool bSettled) {
-        if (!m_pCtl || !bSettled || m_session.active()) return;        // 20261031 ZJH 没控制器、还在拖、或在区域会话里：不理
+        if (!m_pCtl || !bSettled) return;                              // 20261031 ZJH 没控制器、还在拖：不理
+        if (m_bPainting) {                                             // 20261104 ZJH P5-6 在涂掩模：是最近一笔 / 选区的手柄停住了
+            adjustMaskLastShape(roi);
+            return;
+        }
         const TemplateEntry* pE = m_pCtl->current();                   // 20261031 ZJH 选中的条目
         if (pE && m_strRoiKey == pE->key()) m_pCtl->onRoiDrawn(roi);   // 20261011 ZJH 停住 / 松手：进草稿
     });
@@ -498,37 +560,13 @@ void TemplatePage::buildUi() {
     // 20261031 ZJH 图上单击：原点工具设原点，擦边工具擦掉点中的那段轮廓
     connect(pView, &HalconView::pixelClicked, this, [this](double dRow, double dCol) {
         // 20261031 ZJH 原点工具且不在会话里：交控制器设原点
-        if (m_pCtl && m_pCtl->tool() == TplTool::Origin && !m_session.active()) m_pCtl->onOriginClicked(dRow, dCol);
+        if (m_pCtl && m_pCtl->tool() == TplTool::Origin && !m_bPainting) m_pCtl->onOriginClicked(dRow, dCol);
         // 20261026 ZJH P2-t5：擦边——点中半径按缩放换成图像像素（屏幕上 12 px）
-        if (m_pCtl && m_pCtl->tool() == TplTool::Erase && !m_session.active())
+        if (m_pCtl && m_pCtl->tool() == TplTool::Erase && !m_bPainting)
             if (m_pCtl->eraseContourAt(dRow, dCol, kErasePickRadius / std::max(0.05, m_pStrip->view()->currentZoom()))) showImage();   // 20261026 ZJH 评审：擦完掩模当场画上
     });
-    connect(m_pStrip, &PreviewStrip::regionNewShape, this, &TemplatePage::onRegionNewShape);  // 20261031 ZJH 编辑条「新图形」
-    // 20261031 ZJH 编辑条「加入」：按加入模式折这一笔
-    connect(m_pStrip, &PreviewStrip::regionAdd, this, [this] { onRegionStroke(RegionEditSession::StrokeMode::Add); });
-    // 20261031 ZJH 编辑条「擦除」：按擦除模式折这一笔
-    connect(m_pStrip, &PreviewStrip::regionErase, this, [this] { onRegionStroke(RegionEditSession::StrokeMode::Erase); });
-    // 20261031 ZJH 编辑条「撤销」：撤掉会话里最近一笔
-    connect(m_pStrip, &PreviewStrip::regionUndo, this, [this] {
-        if (!m_session.active()) return;  // 20261031 ZJH 没开会话：不理
-        m_session.undo();                 // 20261031 ZJH 撤一笔
-        refreshRegionOverlay();           // 20261031 ZJH 累计区域重画
-    });
-    // 20261031 ZJH 编辑条「还原」：丢掉这一轮画的笔，回到会话开始时载入的区域
-    connect(m_pStrip, &PreviewStrip::regionRestore, this, [this] {
-        if (!m_session.active()) return;  // 20261031 ZJH 没开会话：不理
-        if (m_pStrip->view()->roiEditing()) m_pStrip->view()->endRoiEdit(false);  // 20261031 ZJH 有没加入的一笔：丢掉
-        m_session.restore();              // 20261031 ZJH 回到载入时的区域
-        refreshRegionOverlay();           // 20261031 ZJH 累计区域重画
-    });
-    // 20261031 ZJH 编辑条「清空」：连载入的区域一起清
-    connect(m_pStrip, &PreviewStrip::regionClear, this, [this] {
-        if (!m_session.active()) return;  // 20261031 ZJH 没开会话：不理
-        m_session.clear();                // 20261031 ZJH 清空
-        refreshRegionOverlay();           // 20261031 ZJH 累计区域重画
-    });
-    connect(m_pStrip, &PreviewStrip::regionFinish, this, &TemplatePage::onRegionFinish);  // 20261031 ZJH 编辑条「完成」
-    connect(m_pStrip, &PreviewStrip::regionCancel, this, [this] { endRegionSession(); });  // 20261031 ZJH 编辑条「取消」：收会话不提交
+    // 20261104 ZJH P5-6 粘贴落点：块的左上角放在单击处（原来的「新图形 → 加入 → 完成」编辑条接线撤了：每一笔直接进草稿）
+    connect(pView, &HalconView::stampPlaced, this, &TemplatePage::onMaskStampPlaced);
     rebuildSide();  // 20261031 ZJH 右栏先建一份（没选中时是空状态）
 }
 
@@ -547,6 +585,7 @@ void TemplatePage::activate() {
 
 // 20261031 ZJH 统一入口：选中这个节点的条目并按下对应工具，找不到交回假
 bool TemplatePage::focusEntry(const QString& strStation, const QString& strNode, TplTool eTool) {
+    if (eTool == TplTool::Mask) m_eMaskColor = MaskColor::DontCare;   // 20261104 ZJH P5-6 评审 5：「编辑掩模」= 涂不关注（负区域那条路在 beginRegionSession 里选黄）
     if (!m_pCtl) return false;  // 20261031 ZJH 没有控制器：做不了
     endRoiUi();                 // 20261031 ZJH 收起模型框手柄
     endRegionSession();         // 20261031 ZJH 收掉区域会话（不提交）
@@ -693,8 +732,9 @@ void TemplatePage::syncCenter() {
         const QSignalBlocker blockTouch(m_pBtnTouch);  // 20261031 ZJH 程序化改勾选不发信号
         m_pBtnTouch->setChecked(m_bTouch);             // 20261031 ZJH 按下状态跟着取样开没开
     }
-    // 20261031 ZJH 掩模：多模板那份都有，单份看能力表有没有掩模键
-    m_pBtnMask->setEnabled(bModel && !bBusy && (pE->nTemplate >= 0 || !keys.strMaskKey.isEmpty()));
+    // 20261031 ZJH 掩模：多模板那份都有，单份看能力表有没有掩模键（20261104 ZJH P5-6：负区域并进掩模工具，两层有一层能涂就能点）
+    // 20261104 ZJH 评审 4：训练中还在涂抹时这一颗照亮（涂抹不随训练收起；训练期间涂的笔回来作废那次、按最新的再训）
+    m_pBtnMask->setEnabled(bModel && (!bBusy || m_bPainting) && (m_pCtl->maskCapable() || m_pCtl->clutterCapable()));
     // 20261011 ZJH Q2c-T10 负区域：单份看能力表有没有这个键；多模板那一份（形状匹配）每份都有
     m_pBtnClutter->setEnabled(bModel && !bBusy && (pE->nTemplate >= 0 || !keys.strClutterKey.isEmpty()));
     m_pBtnOrigin->setEnabled(bModel && !bBusy && keys.bOrigin);            // 20261031 ZJH 原点：能力表里有原点才可点
@@ -721,6 +761,7 @@ void TemplatePage::syncCenter() {
     const QString strImgLabel = m_pCtl->imageLabel();   // 20261101 ZJH 控制器给的来源说明
     m_pImageCaption->setChipText((m_pCtl->image().IsInitialized() || !strImgLabel.isEmpty()) ? tr("图：%1").arg(strImgLabel) : tr("图：（没有）"));
     if (!bBusy) m_pProgress->setVisible(false);                    // 20261031 ZJH 不忙时进度条藏起
+    syncMaskBar();       // 20261104 ZJH P5-6 涂抹条（颜色哪颗能点、有没有选区 / 复制过）
     m_bSyncing = false;  // 20261031 ZJH 程序化改完
 }
 
@@ -1046,6 +1087,19 @@ void TemplatePage::rebuildSide() {
     }
     pLay->addStretch(1);  // 20261031 ZJH 余下的高度给弹簧，内容靠上
     fnInstall();          // 20261011 ZJH Q2c 评审 F2：旧的推迟删（编辑器 / 按钮可能正在自己的信号里）；20261104 ZJH P3b：换进常驻容器
+    syncSideWidth();      // 20261104 ZJH P5-6：右栏在本页时按新内容定最窄
+}
+
+// 20261104 ZJH P5-6（用户 11-04 截图：对位就地模板右边参数栏左半截看不见）：右栏在本页时，最窄 = 内容要的最窄 + 竖滚动条。
+// P3b 起参数行不折行（名字定宽一列、编辑器一列），内容最窄约 310 px，而右栏最窄 260、横向滚动条关着——布局只给 260 时内容被裁，
+// 焦点进了右边的数值框还会把内容横着滚走（左边的名字没了）。交给整页右栏时不管（那边自己定宽）
+void TemplatePage::syncSideWidth() {
+    if (!m_pSideScroll || !m_pSideHost || m_bSideOut) return;   // 20261104 ZJH 交出去了 / 还没建好
+    const int nBar = m_pSideScroll->style()->pixelMetric(QStyle::PM_ScrollBarExtent);   // 20261104 ZJH 竖滚动条的宽
+    const int nNeed = m_pSideHost->minimumSizeHint().width() + nBar + 2 * m_pSideScroll->frameWidth();   // 20261104 ZJH 内容最窄 + 滚动条 + 边框
+    m_pSideScroll->setMinimumWidth(std::max(260, nNeed));                        // 20261104 ZJH 不比原来的 260 窄
+    m_pSideScroll->setMaximumWidth(std::max(360, m_pSideScroll->minimumWidth()));   // 20261104 ZJH 最宽跟着放开（不比原来的 360 窄）
+    m_pSideScroll->horizontalScrollBar()->setValue(0);                           // 20261104 ZJH 先前被横着滚走过：回到最左
 }
 
 // 20261104 ZJH P3b：右栏网格第一列的参数名——定宽（同整页右栏参数面板的名字一列）、不折行、放不下从右边省略；悬停是全名（+ 规格说明）
@@ -1151,8 +1205,7 @@ void TemplatePage::addModelRow(QGridLayout* pGrid, int nRow, const TplParamRow& 
 void TemplatePage::showImage() {
     if (!m_pCtl) return;              // 20261031 ZJH 没有控制器：不画
     HalconView* pView = m_pStrip->view();  // 20261031 ZJH 本页的大图视图
-    if (m_session.active()) return;   // 20261011 ZJH 会话铺着静态底图：画面归会话
-    const TemplateEntry* pE = m_pCtl->current();  // 20261031 ZJH 选中的条目
+    const TemplateEntry* pE = m_pCtl->current();  // 20261031 ZJH 选中的条目（20261104 ZJH P5-6：涂掩模不再铺静态底图，图照常随评估重画）
     // 20261031 ZJH 没选条目或还没取到图：画面清空
     if (!pE || !m_pCtl->image().IsInitialized()) {
         pView->clear();               // 20261031 ZJH 清掉画面
@@ -1181,18 +1234,18 @@ void TemplatePage::showImage() {
             m_bRefContoursShown = true;  // 20261031 ZJH 记下画着参考轮廓（用例读）
         }
     }
+    // 20261104 ZJH P5-6 涂掩模时补上模型框一圈（框手柄这时收着；框外的掩模不起作用，要看得见模型在哪）
+    if (m_bPainting) {
+        const QVector<abi::OverlayItem> vecBox = modelBoxOutline(m_pCtl->displayRoi(), pE->strNode);
+        if (!vecBox.isEmpty()) {
+            auto pPack = v.pDisplay ? std::make_shared<vision::DisplayPack>(*v.pDisplay) : std::make_shared<vision::DisplayPack>();   // 20261104 ZJH 拷一份再补
+            pPack->overlays += vecBox;
+            v.pDisplay = pPack;
+        }
+    }
     m_pStrip->showRecord(v, pE->strNode);            // 20261031 ZJH 预览条按这个节点画图与叠加
     m_pEffect->setEffect(m_pCtl->currentEffect());   // 20261026 ZJH P2-t2：效果条跟着这一轮
-    // 20261011 ZJH 掩模（草稿的，否则线上的）半透明；Q2c-T10 负区域工具按着时换成负区域（两种颜色不同）
-    const bool bClutterTool = m_pCtl->tool() == TplTool::Clutter;
-    HalconCpp::HRegion hoOverlay;                    // 20261031 ZJH 要叠加的区域
-    // 20261031 ZJH 负区域工具按着画负区域，否则画掩模，都没有就清掉
-    if (bClutterTool ? m_pCtl->currentClutterRegion(&hoOverlay) : m_pCtl->currentMaskRegion(&hoOverlay)) {
-        // 20261031 ZJH 半透明铺上，颜色按区域种类取
-        pView->setEditRegion(hoOverlay, RegionEditSession::fillColor(bClutterTool ? RegionEditSession::Kind::Clutter : RegionEditSession::Kind::Mask));
-    } else {  // 20261031 ZJH 没有可画的区域
-        pView->clearEditRegion();  // 20261031 ZJH 清掉半透明区域
-    }
+    refreshRegionOverlay();   // 20261104 ZJH P5-6 掩模（不关注红）与负区域（不关注但计分黄）两层一起画（草稿的，否则线上的）
     const TemplateDraft& d = m_pCtl->draft();                      // 20261031 ZJH 草稿（原点在里面）
     pView->setPickMarker(d.bOrigin, d.dOriginRow, d.dOriginCol);   // 20261011 ZJH 草稿里的原点
 }
@@ -1207,6 +1260,11 @@ void TemplatePage::applyTool() {
     const bool bModel = pE && pE->eKind == TrainKind::Template;   // 20261102 ZJH 只有模板类能图上编辑
     // 20261021 ZJH Q16b-P3：取样开着但条目换了 / 工具换了 / 忙了 / 没图了：先收掉取样
     if (m_bTouch && (!touchable() || !pE || pE->key() != m_strTouchKey)) endTouch();
+    // 20261104 ZJH P5-6 评审 4：训练中正在涂掩模——涂抹留着（训练中按撤销被拒后作用域守卫会走到这里，原来把涂抹整个收了）
+    if (m_bPainting && bModel && m_pCtl->busy() && m_pCtl->tool() == TplTool::Mask && m_pCtl->image().IsInitialized() && isVisible()) {
+        syncCenter();        // 20261104 ZJH 按钮跟上
+        return;
+    }
     // 20261031 ZJH 不能编辑、忙、没图或页面藏着：图上编辑全收起
     if (!bModel || m_pCtl->busy() || !m_pCtl->image().IsInitialized() || !isVisible()) {
         endRoiUi();  // 20261031 ZJH 收起模型框手柄
@@ -1236,12 +1294,9 @@ void TemplatePage::applyTool() {
         break;
     }
     case TplTool::Mask:        // 20261031 ZJH 掩模工具
-    case TplTool::Clutter: {   // 20261011 ZJH Q2c-T10 两种区域会话：种类不同先收掉旧的
-        endRoiUi();            // 20261031 ZJH 收起模型框手柄
-        // 20261031 ZJH 按工具定会话种类
-        const RegionEditSession::Kind eKind = m_pCtl->tool() == TplTool::Clutter ? RegionEditSession::Kind::Clutter : RegionEditSession::Kind::Mask;
-        if (m_session.active() && m_session.kind() != eKind) endRegionSession();  // 20261031 ZJH 开着的会话种类不同：先收掉
-        if (!m_session.active()) beginRegionSession(eKind);                       // 20261031 ZJH 没开着就开一个
+    case TplTool::Clutter: {   // 20261104 ZJH P5-6 负区域并进掩模工具：进来就是掩模、颜色预选「不关注但计分」
+        if (!m_bPainting) endRoiUi();   // 20261104 ZJH 还没在涂：先收起模型框手柄（涂着时手柄 / 拖框归涂抹，别收）
+        beginRegionSession(m_pCtl->tool() == TplTool::Clutter ? RegionEditSession::Kind::Clutter : RegionEditSession::Kind::Mask);
         break;
     }
     case TplTool::Origin:  // 20261031 ZJH 原点工具
@@ -1266,170 +1321,604 @@ bool TemplatePage::cancelRoiDrawForUndo() {
     return true;                              // 20261025 ZJH 这一下归页面了
 }
 
-// 20261031 ZJH 撤销时：撤掉区域会话里最近的一笔
-bool TemplatePage::undoStroke() {
-    if (!m_session.active()) return false;   // 20261025 ZJH 没有会话：不归这里
-    const bool bUndone = m_session.undo();   // 20261025 ZJH 一笔都没有（只有载入的区域）：假
-    refreshRegionOverlay();                  // 20261025 ZJH 累计区域重画
-    if (bUndone) m_pStrip->setRegionInfo(tr("已画 %1 笔").arg(m_session.shapeCount()));   // 20261025 ZJH 编辑条上的笔数跟上
-    return bUndone;                          // 20261025 ZJH 撤掉了一笔没有
+// 20261104 ZJH P5-6 在涂抹时：颜色是「不关注但计分」报负区域，其余报掩模；没在涂 = 没有（运行窗口 / 用例读）
+RegionEditSession::Kind TemplatePage::regionSessionKind() const {
+    if (!m_bPainting) return RegionEditSession::Kind::None;   // 20261104 ZJH 没在涂
+    return m_eMaskColor == MaskColor::Score ? RegionEditSession::Kind::Clutter : RegionEditSession::Kind::Mask;   // 20261104 ZJH 按此刻的颜色
 }
 
-// 20261031 ZJH 撤销时：收掉一笔都没画的区域会话
+// 20261104 ZJH P5-6 在涂抹、手上又没有没交出去的（逐点画了一半的多边形、等落点的粘贴）：撤销放行到撤销栈（涂好的每一笔都在栈里）
+bool TemplatePage::regionSessionEmpty() const {
+    if (!m_bPainting) return false;                 // 20261104 ZJH 没在涂：不归这里（同原来「会话没开」）
+    const HalconView* pView = m_pStrip->view();     // 20261104 ZJH 本页的大图视图
+    const bool bPolygon = pView->polygonDrawing() && pView->polygonVertexCount() > 0;   // 20261104 ZJH 多边形放了顶点还没闭合
+    return !bPolygon && !pView->stamping();         // 20261104 ZJH 两样都没有 = 手上是空的
+}
+
+// 20261104 ZJH P5-6 撤销时：撤掉逐点画的多边形最后一个顶点、或退出粘贴落点；手上没有这两样交回假（交给撤销栈）
+bool TemplatePage::undoStroke() {
+    if (!m_bPainting) return false;               // 20261104 ZJH 没在涂：不归这里
+    HalconView* pView = m_pStrip->view();         // 20261104 ZJH 本页的大图视图
+    if (pView->stamping()) {                      // 20261104 ZJH 等落点的粘贴：退出，回到此刻的画法
+        armMaskPaint();                           // 20261104 ZJH 收掉落点、按画法重装
+        syncMaskBar();                            // 20261104 ZJH 说明跟上
+        return true;                              // 20261104 ZJH 这一下归页面
+    }
+    // 20261104 ZJH 逐点画的多边形：撤一个顶点（撤光了还在画多边形，再按撤销就落到栈上）
+    if (pView->polygonDrawing() && pView->polygonVertexCount() > 0 && pView->popPolygonVertex()) {
+        syncMaskBar();                            // 20261104 ZJH 说明跟上
+        return true;                              // 20261104 ZJH 这一下归页面
+    }
+    return false;                                 // 20261104 ZJH 手上没有没交出去的
+}
+
+// 20261104 ZJH P5-6 撤销放行到栈之前：收起最近一笔的手柄与选区（撤掉的可能正是它；撤完 reapplyToolAfterUndo 按画法重装）
 void TemplatePage::closeRegionSessionForUndo() {
-    endRegionSession();   // 20261025 ZJH 一笔没画：收掉不提交（没有可丢的）
+    if (m_bPainting) disarmMaskTransient();       // 20261104 ZJH 涂好的都在草稿里，这里只收图上的交互
 }
 
 // 20261031 ZJH 撤 / 重做之后：手柄、会话、叠加按新状态重来
 void TemplatePage::reapplyToolAfterUndo() {
     m_strRoiKey.clear();   // 20261025 ZJH 手柄按此刻的草稿 / 线上那份重挂
-    applyTool();           // 20261025 ZJH 按工具重进图上编辑（掩模工具：重开会话，载入的是撤之后的掩模）
-    showImage();           // 20261025 ZJH 掩模 / 负区域叠加与原点标记重画（会话开着它自己不画）
+    // 20261104 ZJH P5-6 在涂抹：最近一笔的手柄、选区作废（底下的两层换了，再拖手柄会按旧的重涂），按画法重装
+    if (m_bPainting) armMaskPaint();
+    applyTool();           // 20261025 ZJH 按工具重进图上编辑（涂抹开着就留着）
+    showImage();           // 20261025 ZJH 两层叠加与原点标记重画
 }
 
 // 20261031 ZJH 收起模型框手柄与拖框（区域会话里挂着的笔不动）
 void TemplatePage::endRoiUi() {
     HalconView* pView = m_pStrip->view();  // 20261031 ZJH 本页的大图视图
     if (pView->roiDrawing()) pView->cancelRoiDraw();  // 20261031 ZJH 正在拖新框：取消
-    if (pView->roiEditing() && !m_session.active()) pView->endRoiEdit(false);  // 20261031 ZJH 挂着模型框手柄（不是会话的笔）：收起不提交
+    if (pView->roiEditing() && !m_bPainting) pView->endRoiEdit(false);  // 20261031 ZJH 挂着模型框手柄（不是涂抹的笔）：收起不提交
     pView->setRoiLiveReport(false);                   // 20261031 ZJH 关掉停住即报
     m_strRoiKey.clear();  // 20261031 ZJH 手柄不再挂在任何条目上
 }
 
-// 20261031 ZJH 进区域会话：载入现有的掩模 / 负区域，底图固定成当前图，编辑条换成编辑态
+// ============================================================================
+// 20261104 ZJH P5-6 掩模涂抹（用户 11-04「掩膜功能不好用，搜索 visionpro 的掩膜功能和操作进行修改」）：照 VisionPro Image Mask Editor——
+// 颜色三选一：不关注（红，= 掩模，不参与建模）、不关注但计分（黄，= 负区域，有边缘压低分数）、关注（擦掉两层）；
+// 画法五选一：画笔 / 矩形 / 椭圆 / 多边形（逐点）/ 选区（复制、剪切、粘贴）；按住拖就涂，松手那一笔直接进草稿、记一步撤销、调机马上重训；
+// 最近一个矩形 / 椭圆 / 多边形留着手柄可再调（同一步撤销），在它外面按下接着画下一个；右键 / 中键拖动平移
+// 原来的「新图形 → 拖好 → 加入 / 擦除 → 完成」区域会话撤了：画一笔要点四下，画完不点「完成」全丢
+// ============================================================================
+
+namespace {
+// 20261104 ZJH 颜色的名字（撤销步、提示里用）
+QString maskColorName(MaskColor eColor) {
+    switch (eColor) {
+    case MaskColor::DontCare: return QCoreApplication::translate("quartz::ui::TemplatePage", "不关注");
+    case MaskColor::Score:    return QCoreApplication::translate("quartz::ui::TemplatePage", "不关注但计分");
+    case MaskColor::Care:     break;
+    }
+    return QCoreApplication::translate("quartz::ui::TemplatePage", "关注");   // 20261104 ZJH 关注 = 擦
+}
+// 20261104 ZJH 涂一笔的撤销步名
+QString maskStrokeStep(MaskColor eColor) {
+    if (eColor == MaskColor::Care) return QCoreApplication::translate("quartz::ui::TemplatePage", "掩模擦一笔（关注）");
+    return QCoreApplication::translate("quartz::ui::TemplatePage", "掩模涂一笔「%1」").arg(maskColorName(eColor));
+}
+}   // namespace
+
+// 20261104 ZJH P5-6 进涂抹：涂抹条露出、按画法装好图上交互；已在涂只认颜色（工作台「编辑负区域」进来预选黄）
 void TemplatePage::beginRegionSession(RegionEditSession::Kind eKind) {
     const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;    // 20261031 ZJH 选中的条目（没有控制器时为空）
     if (!pE || !m_pCtl->image().IsInitialized()) return;               // 20261031 ZJH 没选中或没图：不开
-    HalconCpp::HRegion hoInit;  // 20261031 ZJH 会话的初始区域
-    const bool bClutter = eKind == RegionEditSession::Kind::Clutter;   // 20261011 ZJH Q2c-T10 负区域
-    const bool bHasInit = bClutter ? m_pCtl->currentClutterRegion(&hoInit) : m_pCtl->currentMaskRegion(&hoInit);  // 20261031 ZJH 载入该画的那份（草稿的，否则线上的）
-    m_session.begin(eKind, pE->strStation, pE->strNode, hoInit, bHasInit);  // 20261031 ZJH 开会话，记下工位、节点与初始区域
-    m_eNextStroke = RegionEditSession::StrokeMode::Add;                     // 20261031 ZJH 下一笔缺省是加入
-    HalconView* pView = m_pStrip->view();      // 20261031 ZJH 本页的大图视图
-    pView->pushStaticImage(m_pCtl->image());   // 20261011 ZJH 会话期间底图固定成这一张
-    m_bStaticPushed = true;                    // 20261031 ZJH 记下铺了静态底图（收会话时弹掉）
-    // 20261031 ZJH 预览条的区域编辑条换成编辑态，标题按种类
-    m_pStrip->setRegionBarMode(PreviewStrip::RegionBarMode::Edit, bClutter ? tr("负区域编辑") : tr("掩模编辑"));
-    // 20261031 ZJH 编辑条说明：有载入的说可接着改，没有的说怎么画
-    m_pStrip->setRegionInfo(bHasInit ? (bClutter ? tr("已载入现在的负区域，可继续加 / 擦；画完点「完成」") : tr("已载入现在的掩模，可继续加 / 擦；画完点「完成」"))
-                                     : tr("选形状 → 新图形 → 拖好 → 加入；画完点「完成」"));
-    refreshRegionOverlay();  // 20261031 ZJH 画出初始的累计区域
+    if (eKind == RegionEditSession::Kind::Clutter) {                   // 20261104 ZJH 按负区域进来
+        if (m_pCtl->clutterCapable()) m_eMaskColor = MaskColor::Score;  // 20261104 ZJH 颜色选「不关注但计分」
+        m_pCtl->setTool(TplTool::Mask);                                // 20261104 ZJH 工具记成掩模（负区域那颗不露）
+    }
+    if (!m_bPainting) {               // 20261104 ZJH 还没在涂：装上
+        m_bPainting = true;           // 20261104 ZJH 记下在涂
+        m_pMaskEsc->setEnabled(true);   // 20261104 ZJH Esc 归涂抹
+        armMaskPaint();               // 20261104 ZJH 按画法装好图上交互
+        showImage();                  // 20261104 ZJH 模型框一圈画上
+    }
+    syncMaskBar();                    // 20261104 ZJH 涂抹条跟上（颜色这一条涂不了就换一个能涂的）
 }
 
-// 20261031 ZJH 出区域会话（不提交）：丢掉没加入的笔、编辑条藏起、弹掉静态底图、回到页面显示
+// 20261104 ZJH P5-6 出涂抹：涂过的都已在草稿里；收起手柄 / 拖框 / 逐点画 / 粘贴落点，涂抹条藏起
 void TemplatePage::endRegionSession() {
-    if (!m_session.active()) return;  // 20261031 ZJH 没开着：不动
-    HalconView* pView = m_pStrip->view();  // 20261031 ZJH 本页的大图视图
-    if (pView->roiEditing()) pView->endRoiEdit(false);  // 20261031 ZJH 有没加入的一笔：丢掉
-    m_session.end();                       // 20261031 ZJH 结束会话
-    m_pStrip->setRegionBarMode(PreviewStrip::RegionBarMode::Hidden, QString());  // 20261031 ZJH 编辑条藏起
-    pView->clearEditRegion();              // 20261031 ZJH 清掉会话的累计区域叠加
-    if (m_bStaticPushed) {                 // 20261031 ZJH 铺过静态底图才弹
-        pView->popStaticImage();           // 20261031 ZJH 弹掉会话铺的底图
-        m_bStaticPushed = false;           // 20261031 ZJH 记下已弹
-    }
-    showImage();   // 20261011 ZJH 回到页面的显示（草稿掩模、原点）
+    if (!m_bPainting) return;         // 20261104 ZJH 没在涂：不动
+    disarmMaskTransient();            // 20261104 ZJH 图上的交互全收（不交：停住时已进草稿）
+    m_bPainting = false;              // 20261104 ZJH 记下不在涂
+    m_pMaskEsc->setEnabled(false);    // 20261104 ZJH Esc 还回去
+    syncMaskBar();                    // 20261104 ZJH 涂抹条藏起
+    showImage();                      // 20261104 ZJH 模型框那一圈去掉（两层照常画）
 }
 
-// 20261031 ZJH 把会话的累计区域重画到图上
+// 20261104 ZJH P5-6 两层叠加重画：掩模 = 不关注（红）、负区域 = 不关注但计分（黄）；各自草稿的，否则线上的
 void TemplatePage::refreshRegionOverlay() {
-    HalconCpp::HRegion hoAcc;  // 20261031 ZJH 累计区域
-    QString strErr;            // 20261031 ZJH 运算失败的原因
-    if (!m_session.tryAccumulated(&hoAcc, &strErr)) {  // 20261031 ZJH 按顺序折叠各笔，失败时
-        m_pHint->setText(tr("区域运算失败，画面没有更新：%1").arg(strErr));  // 20261031 ZJH 提示里说原因
-        return;                // 20261031 ZJH 画面保持原样
-    }
-    m_pStrip->view()->setEditRegion(hoAcc, RegionEditSession::fillColor(m_session.kind()));   // 20261011 ZJH 掩模黄、负区域红
+    if (!m_pCtl) return;                       // 20261104 ZJH 没有控制器：不画
+    HalconView* pView = m_pStrip->view();      // 20261104 ZJH 本页的大图视图
+    HalconCpp::HRegion hoMask;                 // 20261104 ZJH 掩模层
+    HalconCpp::HRegion hoClutter;              // 20261104 ZJH 负区域层
+    if (m_pCtl->currentMaskRegion(&hoMask)) pView->setEditRegion(hoMask, maskFillColor(MaskColor::DontCare));   // 20261104 ZJH 有就铺红
+    else pView->clearEditRegion();             // 20261104 ZJH 没有就清
+    if (m_pCtl->currentClutterRegion(&hoClutter)) pView->setSecondEditRegion(hoClutter, maskFillColor(MaskColor::Score));   // 20261104 ZJH 有就铺黄
+    else pView->clearSecondEditRegion();       // 20261104 ZJH 没有就清
 }
 
-// 20261031 ZJH 「新图形」：按选的形状在图中心摆一个候选图形，挂手柄给人调
-void TemplatePage::onRegionNewShape() {
-    if (!m_session.active() || !m_pCtl) return;          // 20261031 ZJH 没开会话或没控制器：不动
-    HalconView* pView = m_pStrip->view();                // 20261031 ZJH 本页的大图视图
-    if (pView->roiEditing()) pView->endRoiEdit(false);   // 20261011 ZJH 上一笔没加入就丢掉
-    m_strSessionShape = m_pStrip->regionShape();         // 20261031 ZJH 编辑条上选的形状
-    double dH = 100.0, dW = 100.0;                       // 20261031 ZJH 图高图宽，读不到时按 100×100
-    try {  // 20261031 ZJH 读图幅可能抛异常
-        dH = static_cast<double>(m_pCtl->image().Height().L());  // 20261031 ZJH 图高
-        dW = static_cast<double>(m_pCtl->image().Width().L());   // 20261031 ZJH 图宽
-    } catch (HalconCpp::HException&) {  // 20261031 ZJH 读图幅失败：保留缺省值
-        // 20261011 ZJH 读不到图幅：按 100×100 摆候选图形
-    }
-    const double dCr = dH / 2.0, dCc = dW / 2.0, dR = std::min(dH, dW) / 8.0;   // 20261011 ZJH 图中心一块
-    QVariantMap init;  // 20261031 ZJH 候选图形的初值
-    // 20261031 ZJH 矩形：以图中心为心、边长为短边四分之一的方框
-    if (m_strSessionShape == QStringLiteral("rect1")) init = {{"r1", dCr - dR}, {"c1", dCc - dR}, {"r2", dCr + dR}, {"c2", dCc + dR}};
-    else if (m_strSessionShape == QStringLiteral("rect2")) init = {{"row", dCr}, {"col", dCc}, {"phi", 0.0}, {"len1", dR}, {"len2", dR / 2.0}};  // 20261031 ZJH 旋转矩形：中心、角 0、半长与半宽
-    else if (m_strSessionShape == QStringLiteral("circle")) init = {{"row", dCr}, {"col", dCc}, {"radius", dR}};  // 20261031 ZJH 圆：中心与半径
-    else if (m_strSessionShape == QStringLiteral("freehand")) init = {{QStringLiteral("brush"), m_pStrip->regionBrushSize()}};                   // 20261031 ZJH 画笔：只给笔宽
-    else if (m_strSessionShape == QStringLiteral("fullimage")) init = {};                   // 20261031 ZJH 全图：不要初值
-    else init = {{"r1", dCr - dR}, {"c1", dCc - dR}, {"r2", dCr + dR}, {"c2", dCc + dR}};   // 20261011 ZJH 多边形等：先给个矩形候选
-    pView->beginRoiEdit(m_strSessionShape, init);  // 20261031 ZJH 按形状挂手柄，等人调好再点「加入 / 擦除」
+// 20261104 ZJH P5-6 叠加色（半透明 0x80，底下的零件看得见）：不关注 = 叠加红、不关注但计分 = 叠加黄（同 VisionPro 的两色）
+QString TemplatePage::maskFillColor(MaskColor eColor) {
+    const ThemeTokens& t = Theme::instance().tokens();   // 20261104 ZJH 图像叠加令牌（两套主题同值）
+    return (eColor == MaskColor::Score ? t.colorOverlayWarn : t.colorOverlayNg).name() + QStringLiteral("80");
 }
 
-// 20261031 ZJH 「加入 / 擦除」：画笔只换笔模式，其余形状把挂着的这一笔按模式折进会话
-void TemplatePage::onRegionStroke(RegionEditSession::StrokeMode eMode) {
-    if (!m_session.active()) return;  // 20261031 ZJH 没开会话：不动
-    HalconView* pView = m_pStrip->view();                    // 20261031 ZJH 本页的大图视图
-    if (m_strSessionShape == QStringLiteral("freehand")) {   // 20261011 ZJH 画笔：只换笔模式（刷完就落下）
-        m_eNextStroke = eMode;        // 20261031 ZJH 记下画笔的模式
-        // 20261031 ZJH 编辑条上说此刻是擦还是加
-        m_pStrip->setRegionInfo(eMode == RegionEditSession::StrokeMode::Erase ? tr("画笔：擦除") : tr("画笔：加入"));
-        return;                       // 20261031 ZJH 画笔不用提交
+// 20261104 ZJH P5-6 涂抹条：两行（颜色 / 笔宽 / 全部设为当前颜色；画法 / 复制 / 剪切 / 粘贴）+ 一句说明；掩模工具开着才露
+void TemplatePage::buildMaskBar(QVBoxLayout* pCenterLay) {
+    m_pMaskBar = new QWidget(this);                           // 20261104 ZJH 涂抹条（摆进中栏时换父）
+    m_pMaskBar->setObjectName(QStringLiteral("tplMaskBar"));  // 20261104 ZJH 用例按名字找
+    auto* pV = new QVBoxLayout(m_pMaskBar);                   // 20261104 ZJH 两行加一句说明竖排
+    pV->setContentsMargins(0, 0, 0, 0);                       // 20261104 ZJH 不留边（中栏自己有边距）
+    pV->setSpacing(uiTokens().nSpace1);                       // 20261104 ZJH 行距取最小刻度
+    auto* pRowA = new QHBoxLayout();                          // 20261104 ZJH 第一行：颜色、笔宽、全部设为当前颜色
+    auto* pRowB = new QHBoxLayout();                          // 20261104 ZJH 第二行：画法、复制 / 剪切 / 粘贴
+    pRowA->setSpacing(uiTokens().nSpace1);
+    pRowB->setSpacing(uiTokens().nSpace1);
+    pV->addLayout(pRowA);
+    pV->addLayout(pRowB);
+    // ---- 颜色三颗（按钮上一个色块）
+    m_pMaskColors = new QButtonGroup(this);                   // 20261104 ZJH 颜色互斥
+    m_pMaskColors->setExclusive(true);
+    const ThemeTokens& t = Theme::instance().tokens();        // 20261104 ZJH 色块取叠加令牌
+    struct ColorSpec {
+        MaskColor eColor;      // 20261104 ZJH 哪一色
+        const char* pszName;   // 20261104 ZJH 对象名
+        QString strText;       // 20261104 ZJH 按钮字
+        QString strTip;        // 20261104 ZJH 悬停说明
+        QColor color;          // 20261104 ZJH 色块颜色
+        bool bFill;            // 20261104 ZJH 色块填不填
+    };
+    const ColorSpec arrColors[] = {
+        {MaskColor::DontCare, "tplMaskColor:dontcare", tr("不关注"),
+         tr("不关注（红）：这里的边缘不参与建模、也不计分——挡住会变的字符、反光、毛刺"), t.colorOverlayNg, true},
+        {MaskColor::Score, "tplMaskColor:score", tr("不关注但计分"),
+         tr("不关注但计分（黄）：不参与建模，但运行时这里出现边缘会压低匹配分数——防止认到相似的件上（原来的「负区域」）"), t.colorOverlayWarn, true},
+        {MaskColor::Care, "tplMaskColor:care", tr("关注"), tr("关注：擦掉红 / 黄，这里回到正常参与建模"), QColor(), false},
+    };
+    pRowA->addWidget(new QLabel(tr("颜色"), m_pMaskBar));     // 20261104 ZJH 行首字样
+    for (const ColorSpec& c : arrColors) {                    // 20261104 ZJH 逐颗建
+        auto* p = new QPushButton(maskSwatch(c.color, c.bFill, devicePixelRatioF()), c.strText, m_pMaskBar);
+        p->setCheckable(true);                                // 20261104 ZJH 可按下
+        p->setObjectName(QLatin1String(c.pszName));           // 20261104 ZJH 对象名
+        p->setToolTip(c.strTip);                              // 20261104 ZJH 悬停说全
+        m_pMaskColors->addButton(p, static_cast<int>(c.eColor));   // 20261104 ZJH 编号 = 颜色
+        pRowA->addWidget(p);
     }
-    if (!pView->roiEditing()) {       // 20261031 ZJH 还没挂图形
-        m_pStrip->setRegionInfo(tr("先点「新图形」在图上画一笔"));  // 20261031 ZJH 提示先画一笔
-        return;                       // 20261031 ZJH 没东西可加
+    // 20261104 ZJH 换颜色：只记下（下一笔按它涂；最近一笔的手柄照旧按它自己的颜色再调）
+    connect(m_pMaskColors, &QButtonGroup::idClicked, this, [this](int nId) {
+        m_eMaskColor = static_cast<MaskColor>(nId);   // 20261104 ZJH 记下
+        syncMaskBar();                                // 20261104 ZJH 说明跟上
+    });
+    // ---- 笔宽
+    pRowA->addSpacing(uiTokens().nSpace3);                    // 20261104 ZJH 与颜色隔开
+    pRowA->addWidget(new QLabel(tr("笔宽"), m_pMaskBar));
+    m_pBrushSpin = new QSpinBox(m_pMaskBar);                  // 20261104 ZJH 画笔直径（图像像素）
+    m_pBrushSpin->setObjectName(QStringLiteral("tplMaskBrush"));
+    m_pBrushSpin->setRange(1, 500);                           // 20261104 ZJH 1～500 px（20 MP 图上 500 px 一笔也够宽）
+    m_pBrushSpin->setSuffix(tr(" px"));
+    m_pBrushSpin->setValue(m_nBrushPx);
+    m_pBrushSpin->setToolTip(tr("画笔的直径（图像像素）"));
+    // 20261104 ZJH 改笔宽：画笔装着就按新笔宽重装（笔尖圆当场跟上）
+    connect(m_pBrushSpin, qOverload<int>(&QSpinBox::valueChanged), this, [this](int nPx) {
+        m_nBrushPx = nPx;                                                 // 20261104 ZJH 记下
+        if (m_bPainting && m_eMaskMode == MaskMode::Brush) armMaskPaint();   // 20261104 ZJH 重装画笔
+    });
+    pRowA->addWidget(m_pBrushSpin);
+    m_pBtnFillAll = new QPushButton(tr("全部设为当前颜色"), m_pMaskBar);   // 20261104 ZJH VisionPro 的 Erase All
+    m_pBtnFillAll->setObjectName(QStringLiteral("tplMaskFillAll"));
+    m_pBtnFillAll->setToolTip(tr("整张图涂成当前颜色（选「关注」= 红黄全部清掉）；能撤销"));
+    connect(m_pBtnFillAll, &QPushButton::clicked, this, [this] { pressMaskFillAll(); });
+    pRowA->addSpacing(uiTokens().nSpace3);
+    pRowA->addWidget(m_pBtnFillAll);
+    pRowA->addStretch(1);                                     // 20261104 ZJH 靠左
+    // ---- 画法五颗
+    m_pMaskModes = new QButtonGroup(this);                    // 20261104 ZJH 画法互斥
+    m_pMaskModes->setExclusive(true);
+    struct ModeSpec {
+        MaskMode eMode;        // 20261104 ZJH 哪一种
+        const char* pszName;   // 20261104 ZJH 对象名
+        QString strText;       // 20261104 ZJH 按钮字
+        QString strTip;        // 20261104 ZJH 悬停说明
+    };
+    const ModeSpec arrModes[] = {
+        {MaskMode::Brush, "tplMaskMode:brush", tr("画笔"), tr("按住拖就涂，笔宽在上一行改")},
+        {MaskMode::Rect, "tplMaskMode:rect", tr("矩形"), tr("按住拖出一个矩形就涂上；拖手柄可再调，在它外面按下画下一个")},
+        {MaskMode::Ellipse, "tplMaskMode:ellipse", tr("椭圆"), tr("从中心按住往外拖就涂上；拖手柄可再调，在它外面按下画下一个")},
+        {MaskMode::Polygon, "tplMaskMode:polygon", tr("多边形"), tr("逐点单击放顶点，双击闭合就涂上；Ctrl+Z 撤一个顶点，Esc 放弃")},
+        {MaskMode::Select, "tplMaskMode:select", tr("选区"), tr("拖出一块，再点「复制」或「剪切」；「粘贴」后单击落点")},
+    };
+    pRowB->addWidget(new QLabel(tr("画法"), m_pMaskBar));     // 20261104 ZJH 行首字样
+    for (const ModeSpec& m : arrModes) {                      // 20261104 ZJH 逐颗建
+        auto* p = new QPushButton(m.strText, m_pMaskBar);
+        p->setCheckable(true);
+        p->setObjectName(QLatin1String(m.pszName));
+        p->setToolTip(m.strTip);
+        m_pMaskModes->addButton(p, static_cast<int>(m.eMode));   // 20261104 ZJH 编号 = 画法
+        pRowB->addWidget(p);
     }
-    const int nBefore = m_session.shapeCount();        // 20261031 ZJH 加之前的笔数（判这一笔进没进去）
-    m_eNextStroke = eMode;     // 20261031 ZJH 这一笔按点的模式折
-    pView->endRoiEdit(true);   // 20261011 ZJH → roiEdited → onRoiEdited 把这一笔折进去
-    if (m_session.shapeCount() == nBefore) {                  // 20261031 ZJH 笔数没变：这一笔没进去
-        m_eNextStroke = RegionEditSession::StrokeMode::Add;   // 20261011 ZJH 没进去：模式掰回来，别挂到下一笔上
-        m_pStrip->setRegionInfo(tr("这一笔没能加进去"));              // 20261031 ZJH 编辑条上说没加进去
+    // 20261104 ZJH 换画法：图上交互按新画法重装（最近一笔的手柄、选区收起）
+    connect(m_pMaskModes, &QButtonGroup::idClicked, this, [this](int nId) {
+        m_eMaskMode = static_cast<MaskMode>(nId);   // 20261104 ZJH 记下
+        if (m_bPainting) armMaskPaint();            // 20261104 ZJH 重装
+        syncMaskBar();                              // 20261104 ZJH 按钮与说明跟上
+    });
+    // ---- 复制 / 剪切 / 粘贴
+    pRowB->addSpacing(uiTokens().nSpace3);
+    m_pBtnCopy = new QPushButton(tr("复制"), m_pMaskBar);
+    m_pBtnCopy->setObjectName(QStringLiteral("tplMaskCopy"));
+    m_pBtnCopy->setToolTip(tr("复制选区里的红 / 黄（先用「选区」框一块）"));
+    m_pBtnCut = new QPushButton(tr("剪切"), m_pMaskBar);
+    m_pBtnCut->setObjectName(QStringLiteral("tplMaskCut"));
+    m_pBtnCut->setToolTip(tr("复制选区，再把选区擦成「关注」；能撤销"));
+    m_pBtnPaste = new QPushButton(tr("粘贴"), m_pMaskBar);
+    m_pBtnPaste->setObjectName(QStringLiteral("tplMaskPaste"));
+    m_pBtnPaste->setToolTip(tr("把复制的那一块贴到图上：单击落点（块的左上角），块里按块重涂；能撤销"));
+    connect(m_pBtnCopy, &QPushButton::clicked, this, [this] { pressMaskCopy(); });
+    connect(m_pBtnCut, &QPushButton::clicked, this, [this] { pressMaskCut(); });
+    connect(m_pBtnPaste, &QPushButton::clicked, this, [this] { pressMaskPaste(); });
+    pRowB->addWidget(m_pBtnCopy);
+    pRowB->addWidget(m_pBtnCut);
+    pRowB->addWidget(m_pBtnPaste);
+    pRowB->addStretch(1);                                     // 20261104 ZJH 靠左
+    // ---- 一句说明（会让路，不撑宽中栏）
+    m_pMaskHint = new ElidedChip(m_pMaskBar);
+    m_pMaskHint->setObjectName(QStringLiteral("tplMaskHint"));
+    applyFontRole(m_pMaskHint, FontRole::Caption);            // 20261104 ZJH 辅助字号
+    pV->addWidget(m_pMaskHint);
+    // ---- Esc：不要正在画的多边形 / 粘贴落点 / 手柄（涂好的照旧）
+    m_pMaskEsc = new QShortcut(QKeySequence(Qt::Key_Escape), this);
+    m_pMaskEsc->setContext(Qt::WidgetWithChildrenShortcut);   // 20261104 ZJH 本页或子控件有焦点时才触发
+    m_pMaskEsc->setObjectName(QStringLiteral("tplMaskEsc"));  // 20261104 ZJH 与取样那个 Esc 分开叫
+    m_pMaskEsc->setEnabled(false);                            // 20261104 ZJH 涂抹时才开（取样的 Esc 只在取样时开，两个不会同时开）
+    connect(m_pMaskEsc, &QShortcut::activated, this, [this] {
+        if (!m_bPainting) return;   // 20261104 ZJH 没在涂：不理
+        armMaskPaint();             // 20261104 ZJH 按画法重装
+        syncMaskBar();              // 20261104 ZJH 说明跟上
+    });
+    m_pMaskBar->hide();                  // 20261104 ZJH 缺省藏
+    pCenterLay->addWidget(m_pMaskBar);   // 20261104 ZJH 摆在工具条下面
+}
+
+// 20261104 ZJH P5-6 按此刻的画法装好图上交互（先收掉手柄、拖框、逐点画、粘贴落点）
+void TemplatePage::armMaskPaint() {
+    disarmMaskTransient();                    // 20261104 ZJH 先全收
+    if (!m_bPainting) return;                 // 20261104 ZJH 没在涂：收完就完
+    HalconView* pView = m_pStrip->view();     // 20261104 ZJH 本页的大图视图
+    switch (m_eMaskMode) {
+    case MaskMode::Brush:                     // 20261104 ZJH 画笔：按住拖一笔
+        pView->beginRoiEdit(QStringLiteral("freehand"), {{QStringLiteral("brush"), static_cast<double>(m_nBrushPx)}});
+        break;
+    case MaskMode::Rect:                      // 20261104 ZJH 矩形 / 选区：拖框
+    case MaskMode::Select:
+        pView->beginRoiDraw(QStringLiteral("rect1"));
+        break;
+    case MaskMode::Ellipse:                   // 20261104 ZJH 椭圆：从中心往外拖
+        pView->beginRoiDraw(QStringLiteral("ellipse"));
+        break;
+    case MaskMode::Polygon:                   // 20261104 ZJH 多边形：逐点单击
+        pView->beginPolygonDraw();
+        break;
     }
 }
 
-// 20261031 ZJH 视图交回一笔图形：换成区域、按模式折进会话、画笔接着刷
+// 20261104 ZJH P5-6 收起手柄、拖框、逐点画、粘贴落点（不动草稿：停住时最近一笔已进草稿）；最近一笔、选区作废
+void TemplatePage::disarmMaskTransient() {
+    HalconView* pView = m_pStrip->view();          // 20261104 ZJH 本页的大图视图
+    pView->setChainDraw(QString());                // 20261104 ZJH 先关「在手柄外按下接着画」（下面收手柄时别再接）
+    if (pView->stamping()) pView->cancelStamp();   // 20261104 ZJH 粘贴落点
+    if (pView->polygonDrawing()) pView->cancelPolygonDraw();   // 20261104 ZJH 逐点画
+    if (pView->roiDrawing()) pView->cancelRoiDraw();           // 20261104 ZJH 拖框
+    if (pView->roiEditing()) pView->endRoiEdit(false);         // 20261104 ZJH 手柄 / 画笔收起不交
+    pView->setRoiLiveReport(false);                // 20261104 ZJH 停住即报关掉
+    m_bLastShape = false;                          // 20261104 ZJH 最近一笔不能再调了
+    m_bSelection = false;                          // 20261104 ZJH 选区没了
+    m_selRoi.clear();
+}
+
+// 20261104 ZJH P5-6 涂抹条跟上：露不露、颜色哪颗能点（此刻颜色这一条涂不了就换一个能涂的）、画法、笔宽、复制 / 剪切 / 粘贴、一句说明
+void TemplatePage::syncMaskBar() {
+    if (!m_pMaskBar) return;                       // 20261104 ZJH 还没建
+    m_pMaskBar->setVisible(m_bPainting);           // 20261104 ZJH 在涂才露
+    if (!m_bPainting || !m_pCtl) return;           // 20261104 ZJH 没在涂：其余不用管
+    const bool bMask = m_pCtl->maskCapable();      // 20261104 ZJH 这一条能涂不关注（有掩模键）
+    const bool bClutter = m_pCtl->clutterCapable();   // 20261104 ZJH 这一条能涂不关注但计分（有负区域键）
+    if (m_eMaskColor == MaskColor::DontCare && !bMask) m_eMaskColor = bClutter ? MaskColor::Score : MaskColor::Care;   // 20261104 ZJH 换一个能涂的
+    if (m_eMaskColor == MaskColor::Score && !bClutter) m_eMaskColor = bMask ? MaskColor::DontCare : MaskColor::Care;
+    m_pMaskColors->button(static_cast<int>(MaskColor::DontCare))->setEnabled(bMask);
+    m_pMaskColors->button(static_cast<int>(MaskColor::Score))->setEnabled(bClutter);
+    m_pMaskColors->button(static_cast<int>(m_eMaskColor))->setChecked(true);   // 20261104 ZJH 此刻的颜色按下（setChecked 不发 idClicked）
+    m_pMaskModes->button(static_cast<int>(m_eMaskMode))->setChecked(true);     // 20261104 ZJH 此刻的画法按下
+    {
+        const QSignalBlocker block(m_pBrushSpin);  // 20261104 ZJH 程序化改不回发
+        m_pBrushSpin->setValue(m_nBrushPx);
+    }
+    m_pBrushSpin->setEnabled(m_eMaskMode == MaskMode::Brush);   // 20261104 ZJH 只有画笔用得上
+    m_pBtnCopy->setEnabled(m_bSelection);          // 20261104 ZJH 框了选区才能复制
+    m_pBtnCut->setEnabled(m_bSelection);           // 20261104 ZJH 同上
+    m_pBtnPaste->setEnabled(m_clip.bValid);        // 20261104 ZJH 复制过才能粘贴
+    // 20261104 ZJH 一句说明：粘贴落点优先，其次按画法
+    QString strHint;
+    if (m_pStrip->view()->stamping()) {
+        strHint = tr("粘贴：单击落点（块的左上角）；Esc 放弃");
+    } else {
+        switch (m_eMaskMode) {
+        case MaskMode::Brush:   strHint = tr("画笔：按住拖就涂「%1」").arg(maskColorName(m_eMaskColor)); break;
+        case MaskMode::Rect:    strHint = tr("矩形：按住拖出一个就涂「%1」；拖手柄再调，在它外面按下画下一个").arg(maskColorName(m_eMaskColor)); break;
+        case MaskMode::Ellipse: strHint = tr("椭圆：从中心按住往外拖就涂「%1」；拖手柄再调，在它外面按下画下一个").arg(maskColorName(m_eMaskColor)); break;
+        case MaskMode::Polygon: strHint = tr("多边形：逐点单击、双击闭合就涂「%1」；Ctrl+Z 撤一个顶点，Esc 放弃").arg(maskColorName(m_eMaskColor)); break;
+        case MaskMode::Select:  strHint = m_bSelection ? tr("选区：点「复制」或「剪切」；在选区外按下另框一块") : tr("选区：拖出一块，再点「复制」或「剪切」"); break;
+        }
+    }
+    m_pMaskHint->setChipText(strHint + tr(" · 右键拖动平移、滚轮缩放"));   // 20261104 ZJH 左键归涂抹，平移走右键
+}
+
+// 20261104 ZJH P5-6 眼前这张图的宽高（涂完裁到图内用）
+bool TemplatePage::maskImageSize(int* pnW, int* pnH) const {
+    if (!m_pCtl || !m_pCtl->image().IsInitialized()) return false;   // 20261104 ZJH 没图
+    try {
+        *pnW = static_cast<int>(m_pCtl->image().Width().L());    // 20261104 ZJH 图宽
+        *pnH = static_cast<int>(m_pCtl->image().Height().L());   // 20261104 ZJH 图高
+    } catch (HalconCpp::HException&) {                           // 20261104 ZJH 读不出图幅
+        return false;
+    }
+    return *pnW > 0 && *pnH > 0;                                 // 20261104 ZJH 有效图幅
+}
+
+// 20261104 ZJH P5-6 此刻的两层：草稿的，否则线上的；没有的那层留空
+MaskLayers TemplatePage::currentMaskLayers() const {
+    MaskLayers layers;                     // 20261104 ZJH 交回的两层
+    if (!m_pCtl) return layers;            // 20261104 ZJH 没有控制器：两层都空
+    HalconCpp::HRegion hoMask;             // 20261104 ZJH 掩模层
+    if (m_pCtl->currentMaskRegion(&hoMask)) layers.hoMask = hoMask;
+    HalconCpp::HRegion hoClutter;          // 20261104 ZJH 负区域层
+    if (m_pCtl->currentClutterRegion(&hoClutter)) layers.hoClutter = hoClutter;
+    return layers;
+}
+
+// 20261104 ZJH P5-6 两层交控制器进草稿（一步撤销、调机马上重训），叠加当场重画
+void TemplatePage::commitMaskLayers(const MaskLayers& layers, const QString& strStep, const QString& strMergeKey) {
+    if (!m_pCtl) return;                                                        // 20261104 ZJH 没有控制器：不交
+    m_pCtl->setMaskLayers(layers.hoMask, layers.hoClutter, strStep, strMergeKey);   // 20261104 ZJH 两层都没变它不记步
+    refreshRegionOverlay();                                                     // 20261104 ZJH 叠加跟上（changed 不重画图）
+}
+
+// 20261104 ZJH P5-6 此刻画法对应的形状键
+QString TemplatePage::maskModeShape() const {
+    switch (m_eMaskMode) {
+    case MaskMode::Brush:   return QStringLiteral("freehand");
+    case MaskMode::Ellipse: return QStringLiteral("ellipse");
+    case MaskMode::Polygon: return QStringLiteral("polygon");
+    case MaskMode::Rect:
+    case MaskMode::Select:  break;
+    }
+    return QStringLiteral("rect1");   // 20261104 ZJH 矩形 / 选区
+}
+
+// 20261104 ZJH P5-6 拖 / 点出一个形状：选区记下；其余按此刻的颜色涂上、进草稿，挂手柄可再调、在手柄外按下接着画下一个
+void TemplatePage::onMaskShapeDrawn(const QVariantMap& roi) {
+    if (!m_bPainting || !m_pCtl || !m_pCtl->current()) return;   // 20261104 ZJH 没在涂 / 没选中
+    HalconView* pView = m_pStrip->view();                       // 20261104 ZJH 本页的大图视图
+    if (m_eMaskMode == MaskMode::Select) {                       // 20261104 ZJH 选区：记下、挂手柄
+        m_selRoi = roi;                                          // 20261104 ZJH 选区
+        m_bSelection = true;
+        pView->setRoiLiveReport(true);                           // 20261104 ZJH 拖手柄改选区：停住即报
+        pView->beginRoiEdit(QStringLiteral("rect1"), roi);
+        pView->setChainDraw(QStringLiteral("rect1"));            // 20261104 ZJH 在它外面按下另框一块
+        // 20261104 ZJH 手柄挂不上（没有 HALCON 窗口、形状无效）：选区照样记着，图上回到拖框（不然左键什么都不做）
+        if (!pView->roiEditing()) {
+            pView->setChainDraw(QString());
+            pView->beginRoiDraw(QStringLiteral("rect1"));
+        }
+        syncMaskBar();
+        return;
+    }
+    const QString strShape = maskModeShape();                    // 20261104 ZJH rect1 / ellipse / polygon
+    const MaskLayers before = currentMaskLayers();               // 20261104 ZJH 涂这一笔之前的两层（再调从它重涂）
+    HalconCpp::HRegion hoShape;                                  // 20261104 ZJH 这一笔的区域
+    MaskLayers after;                                            // 20261104 ZJH 涂完的两层
+    QString strErr;                                              // 20261104 ZJH 涂不上的原因
+    int nW = 0, nH = 0;                                          // 20261104 ZJH 图幅
+    if (!maskImageSize(&nW, &nH) || !RegionEditSession::shapeToRegion(strShape, roi, &hoShape, &strErr)
+        || !paintStroke(before, hoShape, m_eMaskColor, nW, nH, &after, &strErr)) {
+        m_pHint->setText(tr("这一笔没涂上：%1").arg(strErr));    // 20261104 ZJH 提示行说原因
+        armMaskPaint();                                          // 20261104 ZJH 接着等下一笔
+        return;
+    }
+    ++m_nStrokeSeq;                                              // 20261104 ZJH 新的一笔
+    m_bLastShape = true;                                         // 20261104 ZJH 手柄挂着可再调
+    m_strLastShape = strShape;
+    m_eLastColor = m_eMaskColor;                                 // 20261104 ZJH 再调按这一笔自己的颜色
+    m_layersBeforeLast = before;
+    m_lastRoi = roi;
+    m_strLastEntry = m_pCtl->current()->key();                   // 20261104 ZJH 涂在哪一条上
+    commitMaskLayers(after, maskStrokeStep(m_eMaskColor), QStringLiteral("tplmask/%1/%2").arg(m_strLastEntry).arg(m_nStrokeSeq));
+    m_layersAfterLast = currentMaskLayers();                     // 20261104 ZJH 评审 2：涂完的两层（再调前核对）
+    pView->setRoiLiveReport(true);                               // 20261104 ZJH 拖手柄：停住即报（再调）
+    pView->beginRoiEdit(strShape, roi);                          // 20261104 ZJH 手柄挂在这一笔上
+    pView->setChainDraw(strShape);                               // 20261104 ZJH 在它外面按下接着画下一个
+    if (!pView->roiEditing()) armMaskPaint();                    // 20261104 ZJH 手柄挂不上（没有 HALCON 窗口、形状无效）：这一笔不能再调，直接等下一笔
+    syncMaskBar();
+}
+
+// 20261104 ZJH P5-6 画笔一笔：按此刻的颜色涂上、进草稿，接着刷
+void TemplatePage::onMaskBrushStroke(const QVariantMap& roi) {
+    if (!m_bPainting || !m_pCtl || !m_pCtl->current()) return;   // 20261104 ZJH 没在涂 / 没选中
+    HalconCpp::HRegion hoShape;                                  // 20261104 ZJH 这一笔的区域
+    MaskLayers after;                                            // 20261104 ZJH 涂完的两层
+    QString strErr;                                              // 20261104 ZJH 涂不上的原因
+    int nW = 0, nH = 0;                                          // 20261104 ZJH 图幅
+    if (maskImageSize(&nW, &nH) && RegionEditSession::shapeToRegion(QStringLiteral("freehand"), roi, &hoShape, &strErr)
+        && paintStroke(currentMaskLayers(), hoShape, m_eMaskColor, nW, nH, &after, &strErr)) {
+        ++m_nStrokeSeq;                                          // 20261104 ZJH 新的一笔（每一笔一步撤销）
+        m_strLastEntry = m_pCtl->current()->key();
+        commitMaskLayers(after, maskStrokeStep(m_eMaskColor), QStringLiteral("tplmask/%1/%2").arg(m_strLastEntry).arg(m_nStrokeSeq));
+    } else {
+        m_pHint->setText(tr("这一笔没涂上：%1").arg(strErr));    // 20261104 ZJH 提示行说原因
+    }
+    if (m_bPainting && m_eMaskMode == MaskMode::Brush) {         // 20261104 ZJH 还在画笔：接着刷下一笔
+        m_pStrip->view()->beginRoiEdit(QStringLiteral("freehand"), {{QStringLiteral("brush"), static_cast<double>(m_nBrushPx)}});
+    }
+}
+
+// 20261104 ZJH P5-6 最近一笔 / 选区的手柄停住了：选区只换选区；最近一笔按「这一笔之前的两层 + 新形状」重涂（同一步撤销）
+void TemplatePage::adjustMaskLastShape(const QVariantMap& roi) {
+    if (!m_bPainting || !m_pCtl) return;                         // 20261104 ZJH 没在涂
+    if (m_eMaskMode == MaskMode::Select) {                       // 20261104 ZJH 选区的手柄
+        if (m_bSelection) m_selRoi = roi;                        // 20261104 ZJH 选区跟上
+        return;
+    }
+    if (!m_bLastShape || roi == m_lastRoi) return;               // 20261104 ZJH 没有可调的 / 手柄没动
+    const TemplateEntry* pE = m_pCtl->current();                 // 20261104 ZJH 选中的条目
+    if (!pE || pE->key() != m_strLastEntry) return;              // 20261104 ZJH 条目换了：不按旧的重涂
+    // 20261104 ZJH 评审 2：两层在这一笔之后被别处改过（撤回、撤销、别的工具）——按旧的「笔前两层」重涂会盖掉那次改动：手柄作废
+    if (!sameMaskLayers(currentMaskLayers(), m_layersAfterLast)) {
+        armMaskPaint();
+        syncMaskBar();
+        return;
+    }
+    HalconCpp::HRegion hoShape;                                  // 20261104 ZJH 改过的这一笔
+    MaskLayers after;                                            // 20261104 ZJH 重涂完的两层
+    QString strErr;                                              // 20261104 ZJH 涂不上的原因
+    int nW = 0, nH = 0;                                          // 20261104 ZJH 图幅
+    if (!maskImageSize(&nW, &nH) || !RegionEditSession::shapeToRegion(m_strLastShape, roi, &hoShape, &strErr)
+        || !paintStroke(m_layersBeforeLast, hoShape, m_eLastColor, nW, nH, &after, &strErr)) {
+        m_pHint->setText(tr("这一笔没能改：%1").arg(strErr));    // 20261104 ZJH 提示行说原因（草稿里还是改之前那样）
+        return;
+    }
+    m_lastRoi = roi;                                             // 20261104 ZJH 记下此刻的形状
+    commitMaskLayers(after, maskStrokeStep(m_eLastColor), QStringLiteral("tplmask/%1/%2").arg(m_strLastEntry).arg(m_nStrokeSeq));   // 20261104 ZJH 同键：1 s 内并进那一步
+    m_layersAfterLast = currentMaskLayers();                     // 20261104 ZJH 评审 2：再调完的两层
+}
+
+// 20261031 ZJH 视图交回一笔图形（20261104 ZJH P5-6：涂抹时 = 画笔一笔，或最近一笔 / 选区的手柄收起时的终值）
 void TemplatePage::onRoiEdited(const QVariantMap& roi) {
-    if (!m_session.active()) return;   // 20261011 ZJH 模型框走 roiLiveChanged / roiDrawn，这里只收掩模 / 负区域的笔
-    HalconCpp::HRegion hoShape;        // 20261031 ZJH 这一笔的区域
-    QString strErr;                    // 20261031 ZJH 换算失败的原因
-    if (!RegionEditSession::shapeToRegion(m_strSessionShape, roi, &hoShape, &strErr)) {  // 20261031 ZJH 图形换成区域失败时
-        m_pStrip->setRegionInfo(tr("图形无效：%1").arg(strErr));  // 20261031 ZJH 编辑条上说原因
-        return;                        // 20261031 ZJH 这一笔不要
+    if (!m_bPainting) return;                                    // 20261011 ZJH 模型框走 roiLiveChanged / roiDrawn
+    if (roi.contains(QStringLiteral("brush"))) {                 // 20261104 ZJH 画笔一笔
+        onMaskBrushStroke(roi);
+        return;
     }
-    const RegionEditSession::StrokeMode eMode = m_eNextStroke;  // 20261031 ZJH 取出这一笔的模式
-    if (m_strSessionShape != QStringLiteral("freehand")) m_eNextStroke = RegionEditSession::StrokeMode::Add;   // 20261011 ZJH 一笔一用（画笔除外）
-    m_session.addStroke(hoShape, eMode);                        // 20261031 ZJH 这一笔折进会话
-    refreshRegionOverlay();  // 20261031 ZJH 累计区域重画
-    if (m_strSessionShape == QStringLiteral("freehand")) {      // 20261031 ZJH 画笔
-        m_pStrip->view()->beginRoiEdit(m_strSessionShape, {{QStringLiteral("brush"), m_pStrip->regionBrushSize()}});   // 20261011 ZJH 接着刷下一笔
+    if (m_eMaskMode == MaskMode::Select) {                       // 20261104 ZJH 选区手柄收起（在它外面按下另框一块）：选区作废，等新框
+        m_bSelection = false;
+        m_selRoi.clear();
+        syncMaskBar();
+        return;
     }
-    m_pStrip->setRegionInfo(tr("已画 %1 笔").arg(m_session.shapeCount()));  // 20261031 ZJH 编辑条上的笔数跟上
+    adjustMaskLastShape(roi);                                    // 20261104 ZJH 最近一笔按手柄最后的位置定
+    m_bLastShape = false;                                        // 20261104 ZJH 手柄收了：不能再调
+    syncMaskBar();
 }
 
-// 20261031 ZJH 「完成」：累计区域交控制器进草稿，工具回到模型框，收会话
-void TemplatePage::onRegionFinish() {
-    if (!m_session.active() || !m_pCtl) return;          // 20261031 ZJH 没开会话或没控制器：不动
-    HalconView* pView = m_pStrip->view();                // 20261031 ZJH 本页的大图视图
-    if (pView->roiEditing()) pView->endRoiEdit(false);   // 20261011 ZJH 没加入的那一笔丢掉
-    HalconCpp::HRegion hoAcc;  // 20261031 ZJH 累计区域
-    QString strErr;            // 20261031 ZJH 运算失败的原因
-    if (!m_session.tryAccumulated(&hoAcc, &strErr)) {    // 20261031 ZJH 折叠失败时
-        m_pHint->setText(tr("区域运算失败：%1").arg(strErr));   // 20261031 ZJH 提示里说原因（会话留着）
-        return;                // 20261031 ZJH 不提交
+// 20261104 ZJH P5-6 粘贴落点：复制的那一块左上角放在这里，块里按块重涂（裁到图内）；完了回到此刻的画法
+void TemplatePage::onMaskStampPlaced(double dRow, double dCol) {
+    if (!m_bPainting) return;                                    // 20261104 ZJH 没在涂
+    MaskLayers after;                                            // 20261104 ZJH 贴完的两层
+    QString strErr;                                              // 20261104 ZJH 贴不上的原因
+    int nW = 0, nH = 0;                                          // 20261104 ZJH 图幅
+    if (m_pCtl && m_pCtl->current() && maskImageSize(&nW, &nH) && pasteMaskClip(currentMaskLayers(), m_clip, dRow, dCol, nW, nH, &after, &strErr)) {
+        ++m_nStrokeSeq;                                          // 20261104 ZJH 新的一步
+        m_strLastEntry = m_pCtl->current()->key();
+        commitMaskLayers(after, tr("掩模粘贴一块"), QStringLiteral("tplmask/%1/%2").arg(m_strLastEntry).arg(m_nStrokeSeq));
+    } else {
+        m_pHint->setText(tr("没贴上：%1").arg(strErr));          // 20261104 ZJH 提示行说原因
     }
-    // 20261011 ZJH 进草稿（空区域 = 清空）；Q2c-T10 负区域进负区域的草稿
-    if (m_session.kind() == RegionEditSession::Kind::Clutter) {
-        m_pCtl->onClutterFinished(hoAcc);  // 20261031 ZJH 负区域进草稿
-    } else {  // 20261031 ZJH 掩模会话
-        m_pCtl->onMaskFinished(hoAcc);     // 20261031 ZJH 掩模进草稿
-    }
-    m_pCtl->setTool(TplTool::Box);         // 20261031 ZJH 工具切回模型框
-    endRegionSession();                    // 20261031 ZJH 收会话（已提交过）
-    applyTool();  // 20261031 ZJH 按模型框工具挂手柄
+    armMaskPaint();                                              // 20261104 ZJH 回到此刻的画法
+    syncMaskBar();
 }
+
+// ---- 20261104 ZJH P5-6 涂抹条按钮（用例口子与按钮走同一个函数）
+
+bool TemplatePage::setMaskColorUi(MaskColor eColor) {
+    QAbstractButton* p = m_pMaskColors ? m_pMaskColors->button(static_cast<int>(eColor)) : nullptr;   // 20261104 ZJH 那一颗
+    if (!maskBarShown() || !p || !p->isEnabled()) return false;   // 20261104 ZJH 条没露 / 灰着
+    p->click();                                                   // 20261104 ZJH 同用户点
+    return m_eMaskColor == eColor;
+}
+
+bool TemplatePage::setMaskModeUi(MaskMode eMode) {
+    QAbstractButton* p = m_pMaskModes ? m_pMaskModes->button(static_cast<int>(eMode)) : nullptr;   // 20261104 ZJH 那一颗
+    if (!maskBarShown() || !p || !p->isEnabled()) return false;   // 20261104 ZJH 条没露 / 灰着
+    p->click();                                                   // 20261104 ZJH 同用户点
+    return m_eMaskMode == eMode;
+}
+
+bool TemplatePage::setBrushSizeUi(int nPx) {
+    if (!maskBarShown() || !m_pBrushSpin->isEnabled()) return false;   // 20261104 ZJH 条没露 / 不是画笔
+    m_pBrushSpin->setValue(nPx);                                       // 20261104 ZJH 同用户改
+    return m_nBrushPx == nPx;                                          // 20261104 ZJH 超范围被钳住 = 假
+}
+
+// 20261104 ZJH P5-6「全部设为当前颜色」（VisionPro 的 Erase All）：整张图涂成当前颜色；手柄 / 半截多边形先收（这一下盖过它们）
+bool TemplatePage::pressMaskFillAll() {
+    if (!m_bPainting || !m_pCtl || !m_pCtl->current()) return false;   // 20261104 ZJH 没在涂 / 没选中
+    int nW = 0, nH = 0;                                                  // 20261104 ZJH 图幅
+    if (!maskImageSize(&nW, &nH)) return false;                          // 20261104 ZJH 没图
+    armMaskPaint();                                                      // 20261104 ZJH 收手柄、按画法重装
+    MaskLayers after;                                                    // 20261104 ZJH 涂完的两层
+    QString strErr;                                                      // 20261104 ZJH 涂不上的原因
+    if (!paintAll(currentMaskLayers(), m_eMaskColor, nW, nH, &after, &strErr)) {
+        m_pHint->setText(tr("没涂上：%1").arg(strErr));                  // 20261104 ZJH 提示行说原因
+        return false;
+    }
+    ++m_nStrokeSeq;                                                      // 20261104 ZJH 新的一步
+    m_strLastEntry = m_pCtl->current()->key();
+    commitMaskLayers(after, tr("掩模全部设为「%1」").arg(maskColorName(m_eMaskColor)), QStringLiteral("tplmask/%1/%2").arg(m_strLastEntry).arg(m_nStrokeSeq));
+    syncMaskBar();
+    return true;
+}
+
+// 20261104 ZJH P5-6「复制」：选区里的两层拷一份（按下这一刻以手柄为准——停住即报每 150 ms 才读一次）
+bool TemplatePage::pressMaskCopy() {
+    if (!m_bPainting || !m_bSelection) return false;   // 20261104 ZJH 没在涂 / 没框选区
+    QVariantMap roi = m_selRoi;                        // 20261104 ZJH 选区
+    QVariantMap roiNow;                                // 20261104 ZJH 手柄此刻的位置
+    if (m_pStrip->view()->currentRoi(&roiNow) && roiNow.contains(QStringLiteral("r1"))) roi = roiNow;
+    int nW = 0, nH = 0;                                // 20261104 ZJH 图幅
+    MaskClip clip;                                     // 20261104 ZJH 拷出来的那一块
+    QString strErr;                                    // 20261104 ZJH 拷不了的原因
+    const auto v = [&roi](const char* pszKey) { return roi.value(QString::fromLatin1(pszKey)).toDouble(); };
+    if (!maskImageSize(&nW, &nH) || !copyMaskRect(currentMaskLayers(), v("r1"), v("c1"), v("r2"), v("c2"), nW, nH, &clip, &strErr)) {
+        m_pHint->setText(tr("没复制上：%1").arg(strErr));   // 20261104 ZJH 提示行说原因
+        return false;
+    }
+    m_selRoi = roi;                                    // 20261104 ZJH 选区以这一刻为准（剪切接着擦它）
+    m_clip = clip;                                     // 20261104 ZJH 记下
+    m_pHint->setText(tr("复制了 %1 × %2 的一块：点「粘贴」再单击落点").arg(qRound(clip.dWidth)).arg(qRound(clip.dHeight)));
+    syncMaskBar();
+    return true;
+}
+
+// 20261104 ZJH P5-6「剪切」：复制，再把选区擦成「关注」（一步撤销）
+bool TemplatePage::pressMaskCut() {
+    if (!m_pCtl || !m_pCtl->current()) return false;   // 20261104 ZJH 没选中
+    if (!pressMaskCopy()) return false;                // 20261104 ZJH 复制不成就不擦
+    HalconCpp::HRegion hoSel;                          // 20261104 ZJH 选区
+    MaskLayers after;                                  // 20261104 ZJH 擦完的两层
+    QString strErr;                                    // 20261104 ZJH 擦不了的原因
+    int nW = 0, nH = 0;                                // 20261104 ZJH 图幅
+    if (!maskImageSize(&nW, &nH) || !RegionEditSession::shapeToRegion(QStringLiteral("rect1"), m_selRoi, &hoSel, &strErr)
+        || !paintStroke(currentMaskLayers(), hoSel, MaskColor::Care, nW, nH, &after, &strErr)) {
+        m_pHint->setText(tr("复制了，但选区没擦掉：%1").arg(strErr));   // 20261104 ZJH 提示行说原因
+        return false;
+    }
+    ++m_nStrokeSeq;                                    // 20261104 ZJH 新的一步
+    m_strLastEntry = m_pCtl->current()->key();
+    commitMaskLayers(after, tr("掩模剪切一块"), QStringLiteral("tplmask/%1/%2").arg(m_strLastEntry).arg(m_nStrokeSeq));
+    return true;
+}
+
+// 20261104 ZJH P5-6「粘贴」：进落点（光标处预览一个同样大的框，单击放下）
+bool TemplatePage::pressMaskPaste() {
+    if (!m_bPainting || !m_clip.bValid) return false;   // 20261104 ZJH 没在涂 / 没复制过
+    disarmMaskTransient();                              // 20261104 ZJH 手柄 / 拖框先收（左键归落点）
+    m_pStrip->view()->beginStamp(m_clip.dHeight, m_clip.dWidth);   // 20261104 ZJH 进落点
+    syncMaskBar();                                      // 20261104 ZJH 说明换成「单击落点」
+    return true;
+}
+
+bool TemplatePage::maskBarShown() const { return m_pMaskBar && !m_pMaskBar->isHidden(); }   // 20261104 ZJH 显式藏没藏（不看父部件露没露）
+QString TemplatePage::maskHint() const { return m_pMaskHint ? m_pMaskHint->chipText() : QString(); }   // 20261104 ZJH 涂抹条上那一句
 
 // ---------------------------------------------------------------- 20261011 ZJH Q3-T6 现场改模板
 
@@ -1691,6 +2180,7 @@ void TemplatePage::setSideHandedOut(bool bOut) {
     m_pSideScroll->setWidget(m_pSideHost);            // 20261104 ZJH 放回滚动区（换父回来、露出）
     m_pSideScroll->show();                            // 20261104 ZJH 滚动区露出
     applyDrawCardChrome();                            // 20261104 ZJH 合并 ui-align-steps：右栏收回本页——工具条回一排按钮的旧样子
+    syncSideWidth();                                  // 20261104 ZJH P5-6：收回本页按内容定最窄
 }
 
 // 20261104 ZJH P3b 用例：某个图上工具的按钮（编号 = TplTool 的值；没有 = 空）

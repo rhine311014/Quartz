@@ -9036,6 +9036,33 @@
         </message>
     </context>
     <context>
+        <name>MaskPaint</name>
+        <message>
+            <source>没有图：涂不了</source>
+            <translation>No image: cannot paint</translation>
+        </message>
+        <message>
+            <source>这一笔没有形状</source>
+            <translation>This stroke has no shape</translation>
+        </message>
+        <message>
+            <source>没有图：复制不了</source>
+            <translation>No image: cannot copy</translation>
+        </message>
+        <message>
+            <source>选区太小：先在图上拖出一块</source>
+            <translation>Selection too small: drag out an area on the image first</translation>
+        </message>
+        <message>
+            <source>还没复制：先用「选区」框一块再点「复制」</source>
+            <translation>Nothing copied yet: drag an area with "Select", then click "Copy"</translation>
+        </message>
+        <message>
+            <source>没有图：粘贴不了</source>
+            <translation>No image: cannot paste</translation>
+        </message>
+    </context>
+    <context>
         <name>MasterChannel</name>
         <message>
             <source>通道 %1 链路未连接（重连中，已重试 %2 次）</source>
@@ -27775,6 +27802,10 @@ Some recipes were not written; see the log</translation>
             <translation>Mask editing</translation>
         </message>
         <message>
+            <source>画笔没有轨迹点</source>
+            <translation>The brush stroke has no points</translation>
+        </message>
+        <message>
             <source>未知图形：%1</source>
             <translation>Unknown shape: %1</translation>
         </message>
@@ -28566,18 +28597,6 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
             <translation>System settings are open: press "Back" before undo / redo</translation>
         </message>
         <message>
-            <source>撤掉了上一笔（整个不要了点编辑条上的「取消」）</source>
-            <translation>Undid the last stroke (to drop the whole edit, click "Cancel" on the edit bar)</translation>
-        </message>
-        <message>
-            <source>这一次还没有画过笔可撤（整个不要了点编辑条上的「取消」）</source>
-            <translation>No stroke drawn yet to undo (to drop the whole edit, click "Cancel" on the edit bar)</translation>
-        </message>
-        <message>
-            <source>正在编辑掩模 / 负区域：先点编辑条上的「完成」或「取消」再重做</source>
-            <translation>Editing a mask / clutter region: click "Finish" or "Cancel" on the edit bar before redoing</translation>
-        </message>
-        <message>
             <source>退出了重新框（没有改动；再按一次撤销上一步）</source>
             <translation>Left redraw mode (nothing changed; press undo again to undo the previous step)</translation>
         </message>
@@ -28596,18 +28615,6 @@ Switch to "%1" now? (The file of "%2" stays as it is.)</translation>
         <message>
             <source>已放弃之前的撤销记录</source>
             <translation>Dropped the earlier undo history</translation>
-        </message>
-        <message>
-            <source>模板上正在画掩模 / 负区域：先点「完成」或「取消」再换一步</source>
-            <translation>A mask / clutter region is being drawn on the template: press "Done" or "Cancel" before changing step</translation>
-        </message>
-        <message>
-            <source>模板上正在画掩模 / 负区域：先点「完成」或「取消」再收起</source>
-            <translation>A mask / clutter region is being drawn on the template: press "Done" or "Cancel" before closing</translation>
-        </message>
-        <message>
-            <source>模板上正在画掩模 / 负区域：先点「完成」或「取消」再换</source>
-            <translation>A mask / clutter region is being drawn on the template: press "Done" or "Cancel" before switching</translation>
         </message>
         <message>
             <source>模板页接不住「%1」的「%2」：位置工位里没有这个 Mark 节点</source>
@@ -28882,8 +28889,32 @@ Take over?</translation>
             <translation>The current user cannot change parameters: log in as a user with the "Change Parameters" permission</translation>
         </message>
         <message>
+            <source>「%1」的模板上掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再拍</source>
+            <translation>A mask polygon on the template of "%1" is not finished (or a paste is waiting for its spot): double-click to close it or press Esc, then grab</translation>
+        </message>
+        <message>
+            <source>模板上掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再换一步</source>
+            <translation>A mask polygon on the template is not finished (or a paste is waiting for its spot): double-click to close it or press Esc, then change the step</translation>
+        </message>
+        <message>
+            <source>模板上掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再收起</source>
+            <translation>A mask polygon on the template is not finished (or a paste is waiting for its spot): double-click to close it or press Esc, then collapse</translation>
+        </message>
+        <message>
+            <source>模板上掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再换</source>
+            <translation>A mask polygon on the template is not finished (or a paste is waiting for its spot): double-click to close it or press Esc, then switch</translation>
+        </message>
+        <message>
+            <source>模板上掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再换工具</source>
+            <translation>A mask polygon on the template is not finished (or a paste is waiting for its spot): double-click to close it or press Esc, then change the tool</translation>
+        </message>
+        <message>
             <source>正在中止金标巡检…</source>
             <translation>Aborting the golden sample check…</translation>
+        </message>
+        <message>
+            <source>模板上掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再看节点</source>
+            <translation>A mask polygon on the template is not finished (or a paste is waiting for its spot): double-click to close it or press Esc, then open the node</translation>
         </message>
         <message>
             <source>阶段板</source>
@@ -29108,6 +29139,18 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Switched to "%1"</translation>
         </message>
         <message>
+            <source>撤掉了多边形的上一个顶点 / 退出了粘贴（涂好的每一笔照常 Ctrl+Z 撤）</source>
+            <translation>Took back the polygon's last vertex / left the paste (painted strokes undo with Ctrl+Z as usual)</translation>
+        </message>
+        <message>
+            <source>没有可撤的顶点</source>
+            <translation>No vertex to take back</translation>
+        </message>
+        <message>
+            <source>掩模多边形还没画完（或在等粘贴落点）：双击闭合或按 Esc 放弃再重做</source>
+            <translation>A mask polygon is not finished (or a paste is waiting for its spot): double-click to close it or press Esc, then redo</translation>
+        </message>
+        <message>
             <source>打开更多设置</source>
             <translation>open more settings</translation>
         </message>
@@ -29124,10 +29167,6 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Last run</translation>
         </message>
         <message>
-            <source>「%1」的模板上正在画掩模 / 负区域：先点「完成」或「取消」再拍</source>
-            <translation>A mask / negative region is being drawn on the template of “%1”: click “Done” or “Cancel” before shooting</translation>
-        </message>
-        <message>
             <source>选不中「%1」：流程里没有它，或编辑区此刻不让换选中</source>
             <translation>Cannot select "%1": it is not in the flow, or the editor does not allow changing the selection right now</translation>
         </message>
@@ -29138,10 +29177,6 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>返回对位</source>
             <translation>Back to alignment</translation>
-        </message>
-        <message>
-            <source>模板上正在画掩模 / 负区域：先点「完成」或「取消」再换工具</source>
-            <translation>A mask / clutter region is being drawn on the template: click "Finish" or "Cancel" before switching tools</translation>
         </message>
         <message>
             <source>模板</source>
@@ -29226,10 +29261,6 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>生产态不能%1；先切到「调机」</source>
             <translation>Cannot %1 in Run; switch to “Setup” first</translation>
-        </message>
-        <message>
-            <source>模板上正在画掩模 / 负区域：先点「完成」或「取消」再看节点</source>
-            <translation>A mask / clutter region is being drawn on the template: press "Done" or "Cancel" before looking at a node</translation>
         </message>
         <message>
             <source>上下限总表按左栏选中的工位「%1」建：先在左栏选「%2」</source>
@@ -31350,16 +31381,8 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Erase edge</translation>
         </message>
         <message>
-            <source>画负区域（模型外不该出现边缘的地方，形状匹配据此压低误匹配的分数）：新图形 → 加入 / 擦除 → 完成；改了要训练</source>
-            <translation>Draw the clutter region (where no edges should appear outside the model; shape matching lowers the score of false matches there): New shape → Add / Erase → Done; changes need training</translation>
-        </message>
-        <message>
             <source>拖手柄改模型框；改了要训练，回测通过才生效</source>
             <translation>Drag the handles to change the model box; changes need training and go live only when the backtest passes</translation>
-        </message>
-        <message>
-            <source>画掩模（挡住不想参与建模的部分）：新图形 → 加入 / 擦除 → 完成；改了要训练</source>
-            <translation>Draw the mask (blocks parts that should not be modeled): New shape → Add / Erase → Done; changes need training</translation>
         </message>
         <message>
             <source>在训练图上点模型的边（绿色轮廓）：短的整条、长的那一段去掉（落到掩模里），对比度锁住、原点不动，调机时马上重训</source>
@@ -31400,6 +31423,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>训练</source>
             <translation>Train</translation>
+        </message>
+        <message>
+            <source>模型框、原点画了先进草稿，点「训练」才生效（回测、留版本）；掩模（三种颜色）、擦边在调机时马上重训</source>
+            <translation>The model box and origin go into the draft and take effect on "Train" (back-test, keeps a version); the mask (three colours) and edge erasing retrain right away during setup</translation>
+        </message>
+        <message>
+            <source>涂掩模：不关注（红，不参与建模）、不关注但计分（黄，这里有边缘会压低分数）、关注（擦掉）；按住拖就涂，每一笔都能撤销，调机时马上重训</source>
+            <translation>Paint the mask: Don't Care (red, left out of the model), Don't Care But Score (yellow, edges here lower the score), Care (erase); drag to paint, every stroke can be undone, retrains right away during setup</translation>
         </message>
         <message>
             <source>单击设原点：改了要训练</source>
@@ -31526,6 +31557,202 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Auto (%1)</translation>
         </message>
         <message>
+            <source>不关注</source>
+            <translation>Don't Care</translation>
+        </message>
+        <message>
+            <source>不关注但计分</source>
+            <translation>Don't Care But Score</translation>
+        </message>
+        <message>
+            <source>关注</source>
+            <translation>Care</translation>
+        </message>
+        <message>
+            <source>掩模擦一笔（关注）</source>
+            <translation>Mask: erase a stroke (Care)</translation>
+        </message>
+        <message>
+            <source>掩模涂一笔「%1」</source>
+            <translation>Mask: paint a stroke "%1"</translation>
+        </message>
+        <message>
+            <source>不关注（红）：这里的边缘不参与建模、也不计分——挡住会变的字符、反光、毛刺</source>
+            <translation>Don't Care (red): edges here are left out of the model and not scored — cover changing print, glare, burrs</translation>
+        </message>
+        <message>
+            <source>不关注但计分（黄）：不参与建模，但运行时这里出现边缘会压低匹配分数——防止认到相似的件上（原来的「负区域」）</source>
+            <translation>Don't Care But Score (yellow): left out of the model, but edges found here at run time lower the match score — keeps it off look-alike parts (the former "clutter" region)</translation>
+        </message>
+        <message>
+            <source>关注：擦掉红 / 黄，这里回到正常参与建模</source>
+            <translation>Care: erase red / yellow, the area takes part in the model again</translation>
+        </message>
+        <message>
+            <source>颜色</source>
+            <translation>color</translation>
+        </message>
+        <message>
+            <source>笔宽</source>
+            <translation>Size</translation>
+        </message>
+        <message>
+            <source> px</source>
+            <translation> px</translation>
+        </message>
+        <message>
+            <source>画笔的直径（图像像素）</source>
+            <translation>Brush diameter (image pixels)</translation>
+        </message>
+        <message>
+            <source>全部设为当前颜色</source>
+            <translation>Fill all with colour</translation>
+        </message>
+        <message>
+            <source>整张图涂成当前颜色（选「关注」= 红黄全部清掉）；能撤销</source>
+            <translation>Paints the whole image in the current colour ("Care" clears all red and yellow); can be undone</translation>
+        </message>
+        <message>
+            <source>画笔</source>
+            <translation>Brush</translation>
+        </message>
+        <message>
+            <source>按住拖就涂，笔宽在上一行改</source>
+            <translation>Drag to paint; change the brush size on the row above</translation>
+        </message>
+        <message>
+            <source>矩形</source>
+            <translation>Rectangle</translation>
+        </message>
+        <message>
+            <source>按住拖出一个矩形就涂上；拖手柄可再调，在它外面按下画下一个</source>
+            <translation>Drag out a rectangle to paint it; drag its handles to adjust, press outside it to draw the next</translation>
+        </message>
+        <message>
+            <source>椭圆</source>
+            <translation>ellipse</translation>
+        </message>
+        <message>
+            <source>从中心按住往外拖就涂上；拖手柄可再调，在它外面按下画下一个</source>
+            <translation>Drag outwards from the centre to paint it; drag its handles to adjust, press outside it to draw the next</translation>
+        </message>
+        <message>
+            <source>多边形</source>
+            <translation>Polygon</translation>
+        </message>
+        <message>
+            <source>逐点单击放顶点，双击闭合就涂上；Ctrl+Z 撤一个顶点，Esc 放弃</source>
+            <translation>Click to place vertices, double-click to close and paint; Ctrl+Z takes back a vertex, Esc cancels</translation>
+        </message>
+        <message>
+            <source>选区</source>
+            <translation>Select</translation>
+        </message>
+        <message>
+            <source>拖出一块，再点「复制」或「剪切」；「粘贴」后单击落点</source>
+            <translation>Drag out an area, then click "Copy" or "Cut"; after "Paste" click where it goes</translation>
+        </message>
+        <message>
+            <source>画法</source>
+            <translation>Shape</translation>
+        </message>
+        <message>
+            <source>复制</source>
+            <translation>Copy</translation>
+        </message>
+        <message>
+            <source>复制选区里的红 / 黄（先用「选区」框一块）</source>
+            <translation>Copy the red / yellow inside the selection (drag an area with "Select" first)</translation>
+        </message>
+        <message>
+            <source>剪切</source>
+            <translation>Cut</translation>
+        </message>
+        <message>
+            <source>复制选区，再把选区擦成「关注」；能撤销</source>
+            <translation>Copy the selection, then erase it to "Care"; can be undone</translation>
+        </message>
+        <message>
+            <source>粘贴</source>
+            <translation>Paste</translation>
+        </message>
+        <message>
+            <source>把复制的那一块贴到图上：单击落点（块的左上角），块里按块重涂；能撤销</source>
+            <translation>Paste the copied block: click where its top-left corner goes, the area under it is repainted as the block; can be undone</translation>
+        </message>
+        <message>
+            <source>粘贴：单击落点（块的左上角）；Esc 放弃</source>
+            <translation>Paste: click where the block's top-left corner goes; Esc cancels</translation>
+        </message>
+        <message>
+            <source>画笔：按住拖就涂「%1」</source>
+            <translation>Brush: drag to paint "%1"</translation>
+        </message>
+        <message>
+            <source>矩形：按住拖出一个就涂「%1」；拖手柄再调，在它外面按下画下一个</source>
+            <translation>Rectangle: drag one out to paint "%1"; drag its handles to adjust, press outside it to draw the next</translation>
+        </message>
+        <message>
+            <source>椭圆：从中心按住往外拖就涂「%1」；拖手柄再调，在它外面按下画下一个</source>
+            <translation>Ellipse: drag outwards from the centre to paint "%1"; drag its handles to adjust, press outside it to draw the next</translation>
+        </message>
+        <message>
+            <source>多边形：逐点单击、双击闭合就涂「%1」；Ctrl+Z 撤一个顶点，Esc 放弃</source>
+            <translation>Polygon: click the vertices, double-click to close and paint "%1"; Ctrl+Z takes back a vertex, Esc cancels</translation>
+        </message>
+        <message>
+            <source>选区：点「复制」或「剪切」；在选区外按下另框一块</source>
+            <translation>Select: click "Copy" or "Cut"; press outside the selection to drag a new one</translation>
+        </message>
+        <message>
+            <source>选区：拖出一块，再点「复制」或「剪切」</source>
+            <translation>Select: drag out an area, then click "Copy" or "Cut"</translation>
+        </message>
+        <message>
+            <source> · 右键拖动平移、滚轮缩放</source>
+            <translation> · right-drag to pan, wheel to zoom</translation>
+        </message>
+        <message>
+            <source>这一笔没涂上：%1</source>
+            <translation>This stroke was not painted: %1</translation>
+        </message>
+        <message>
+            <source>这一笔没能改：%1</source>
+            <translation>This stroke could not be changed: %1</translation>
+        </message>
+        <message>
+            <source>掩模粘贴一块</source>
+            <translation>Mask: paste a block</translation>
+        </message>
+        <message>
+            <source>没贴上：%1</source>
+            <translation>Not pasted: %1</translation>
+        </message>
+        <message>
+            <source>没涂上：%1</source>
+            <translation>Not painted: %1</translation>
+        </message>
+        <message>
+            <source>掩模全部设为「%1」</source>
+            <translation>Mask: fill all with "%1"</translation>
+        </message>
+        <message>
+            <source>没复制上：%1</source>
+            <translation>Not copied: %1</translation>
+        </message>
+        <message>
+            <source>复制了 %1 × %2 的一块：点「粘贴」再单击落点</source>
+            <translation>Copied a %1 × %2 block: click "Paste", then click where it goes</translation>
+        </message>
+        <message>
+            <source>复制了，但选区没擦掉：%1</source>
+            <translation>Copied, but the selection was not erased: %1</translation>
+        </message>
+        <message>
+            <source>掩模剪切一块</source>
+            <translation>Mask: cut a block</translation>
+        </message>
+        <message>
             <source>现场改模板 · %1</source>
             <translation>Template fix on site · %1</translation>
         </message>
@@ -31588,10 +31815,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>在图上画；画好点「训练」</source>
             <translation>Draw on the image; press Train when done</translation>
-        </message>
-        <message>
-            <source>模型框、掩模、负区域、原点画了先进草稿，点「训练」才生效（回测、留版本）；擦边在调机时马上重训</source>
-            <translation>Model box, mask, clutter region and origin go into the draft first and take effect when you press Train (backtest, new version); erasing an edge retrains right away during setup</translation>
         </message>
         <message>
             <source>用当前这张图训练：自动拿最近的生产图回测、留一个版本；比之前差也照样换上并标红（训练图上都找不到才不换），后悔用「撤回」或 Ctrl+Z</source>
@@ -31702,58 +31925,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Auto (shown after retraining)</translation>
         </message>
         <message>
-            <source>负区域编辑</source>
-            <translation>Clutter region editing</translation>
-        </message>
-        <message>
-            <source>掩模编辑</source>
-            <translation>Mask editing</translation>
-        </message>
-        <message>
-            <source>已载入现在的负区域，可继续加 / 擦；画完点「完成」</source>
-            <translation>Current clutter region loaded; keep adding / erasing, then click "Done"</translation>
-        </message>
-        <message>
-            <source>已载入现在的掩模，可继续加 / 擦；画完点「完成」</source>
-            <translation>Current mask loaded; keep adding / erasing, then click "Done"</translation>
-        </message>
-        <message>
-            <source>选形状 → 新图形 → 拖好 → 加入；画完点「完成」</source>
-            <translation>Pick a shape → New shape → drag → Add; click "Done" when finished</translation>
-        </message>
-        <message>
-            <source>区域运算失败，画面没有更新：%1</source>
-            <translation>Region operation failed; the view was not updated: %1</translation>
-        </message>
-        <message>
-            <source>画笔：擦除</source>
-            <translation>Brush: erase</translation>
-        </message>
-        <message>
-            <source>画笔：加入</source>
-            <translation>Brush: add</translation>
-        </message>
-        <message>
-            <source>先点「新图形」在图上画一笔</source>
-            <translation>First click "New Shape" and draw a stroke on the image</translation>
-        </message>
-        <message>
-            <source>这一笔没能加进去</source>
-            <translation>This stroke could not be added</translation>
-        </message>
-        <message>
-            <source>图形无效：%1</source>
-            <translation>Invalid shape: %1</translation>
-        </message>
-        <message>
-            <source>已画 %1 笔</source>
-            <translation>%1 strokes drawn</translation>
-        </message>
-        <message>
-            <source>区域运算失败：%1</source>
-            <translation>Region operation failed: %1</translation>
-        </message>
-        <message>
             <source>把鼠标停在件上看模型框建议（浅蓝；红 = 不理想），单击当模型框，再点「训练」；Ctrl 单击同单击；Esc 或再点「取样」退出</source>
             <translation>Rest the mouse on a part to see a model box suggestion (light blue; red = not ideal), click to use it as the model box, then click Train; Ctrl+click works like a click; Esc or click Sample again to exit</translation>
         </message>
@@ -31861,6 +32032,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Change the clutter region of template "%1"</translation>
         </message>
         <message>
+            <source>模板「%1」：%2</source>
+            <translation>Template "%1": %2</translation>
+        </message>
+        <message>
             <source>设模板「%1」的原点</source>
             <translation>Set the origin of template "%1"</translation>
         </message>
@@ -31911,6 +32086,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>撤回已停止</source>
             <translation>Revert stopped</translation>
+        </message>
+        <message>
+            <source>训练期间又改了：这次不用，按最新的再训</source>
+            <translation>Changed again while training: this result is dropped, retraining with the latest</translation>
         </message>
         <message>
             <source>训练模板「%1」（没写全）</source>

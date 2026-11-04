@@ -803,6 +803,17 @@ void viewMouse(QWidget* pView, QEvent::Type eType, const QPointF& pt, Qt::MouseB
     QMouseEvent ev(eType, pt, pView->mapToGlobal(pt), eButton, eButtons, Qt::NoModifier);
     QCoreApplication::sendEvent(pView, &ev);
 }
+// 20261104 ZJH P5-6 按住 eButton 从 a 拖到 b（中间走三步，同用户拖）
+void viewDrag(QWidget* pView, const QPointF& a, const QPointF& b, Qt::MouseButton eButton = Qt::LeftButton) {
+    viewMouse(pView, QEvent::MouseButtonPress, a, eButton, eButton);
+    for (int i = 1; i <= 3; ++i) viewMouse(pView, QEvent::MouseMove, a + (b - a) * (i / 3.0), Qt::NoButton, eButton);
+    viewMouse(pView, QEvent::MouseButtonRelease, b, eButton, Qt::NoButton);
+}
+// 20261104 ZJH P5-6 左键点一下
+void viewClick(QWidget* pView, const QPointF& pt) {
+    viewMouse(pView, QEvent::MouseButtonPress, pt, Qt::LeftButton, Qt::LeftButton);
+    viewMouse(pView, QEvent::MouseButtonRelease, pt, Qt::LeftButton, Qt::NoButton);
+}
 
 // 20261012 ZJH Q8-T5 场景 machine：调机态阶段板切到「机台」页——标定带图幅、拍过目标与对象：视野 2、Mark 4、基线 2、摘要对；
 // 滚轮以光标为中心缩放（锚点下的机台点不动）、拖动平移按像素、双击回适配；导入 DXF 后有外形、设置栏回填、文件进数据目录、记审计；
@@ -4518,8 +4529,9 @@ int scenarioTplTouch() {
     pBtnTouch->click();
     pump(50);
     QShortcut* pEsc = nullptr;   // 20261021 ZJH 本页的 Esc（只在取样时启用）
+    // 20261104 ZJH P5-6：页上还有涂抹的 Esc（只在涂掩模时启用）——按名字认取样那个
     for (QShortcut* pS : pPage->findChildren<QShortcut*>()) {
-        if (pS->key() == QKeySequence(Qt::Key_Escape)) pEsc = pS;
+        if (pS->key() == QKeySequence(Qt::Key_Escape) && pS->objectName() == QStringLiteral("tplTouchEsc")) pEsc = pS;
     }
     expect(pEsc != nullptr && pEsc->isEnabled() && pPage->touchActive(), "esc armed while touching");
     if (pEsc) emit pEsc->activated();
@@ -4640,27 +4652,36 @@ int scenarioTplEntry() {
     expect(fnSelect(strA), "back on the workbench with A");
     emit pProps->buttonPressed(QStringLiteral("editMask"));
     fnOnPage(strA, TplTool::Mask, "editMask opens the mask tool");
-    expect(pPage->regionSessionKind() == RegionEditSession::Kind::Mask, "mask session running on the template page");
-    // 20261103 ZJH U4 评审 3：画了一笔掩模时在工具流程里点别的工具——不换（笔画不丢）：编辑区退回 A、模板还是 A、底栏说为什么
+    expect(pPage->regionSessionKind() == RegionEditSession::Kind::Mask && pPage->maskBarShown() && pPage->maskColor() == MaskColor::DontCare,
+           "mask painting on the template page (paint bar shown, don't care picked)");
+    // 20261103 ZJH U4 评审 3：画了一半时在工具流程里点别的工具——不换（画的不丢）：编辑区退回 A、模板还是 A、底栏说为什么
     {
-        emit pPage->strip()->regionNewShape();
-        pump(100);
-        emit pPage->strip()->view()->roiEdited(QVariantMap{{QStringLiteral("r1"), 150.0}, {QStringLiteral("c1"), 150.0}, {QStringLiteral("r2"), 200.0}, {QStringLiteral("c2"), 220.0}});   // 20261103 ZJH 一笔（同 tplundo）
+        expect(pPage->setMaskModeUi(TemplatePage::MaskMode::Polygon), "U4: polygon mode");   // 20261104 ZJH P5-6 涂好的每一笔直接进草稿不会丢；还拦的只剩逐点画了一半的多边形
+        {
+            HalconView* pPolyView = pPage->strip()->view();   // 20261104 ZJH 模板页的大图
+            viewClick(pPolyView, QPointF(pPolyView->width() / 2.0, pPolyView->height() / 2.0));   // 20261104 ZJH 真鼠标点一下：放一个顶点
+        }
         pump(150);
-        expect(pPage->regionSessionActive() && !pPage->regionSessionEmpty(), "a mask stroke is drawn");
+        expect(pPage->regionSessionActive() && !pPage->regionSessionEmpty(), "a polygon vertex is placed (not closed yet)");
         pFlow->clickNode(strB);   // 20261103 ZJH 点 B（同用户点工具流程）
         pump(400);
         auto* pFooterU4 = pRig->pWin->findChild<StatusFooter*>();
         expect(pRig->pEditor->currentNode() == strA && pCtl->current() && pCtl->current()->strNode == strA && !pPage->regionSessionEmpty(),
                "picking another tool mid-stroke keeps the stroke and goes back to A", pRig->pEditor->currentNode());
         expect(pFooterU4 && pFooterU4->hintText().contains(QStringLiteral("掩模")), "the footer says why", pFooterU4 ? pFooterU4->hintText() : QString());
-        pPage->undoStroke();   // 20261103 ZJH 收掉那一笔（后面照旧）
+        expect(pPage->undoStroke() && pPage->regionSessionEmpty(), "undo takes the vertex back");   // 20261104 ZJH 收掉那个顶点（后面照旧）
         pump(100);
     }
     expect(fnSelect(strA), "back on the workbench with A (2)");
     emit pProps->buttonPressed(QStringLiteral("editClutter"));
-    fnOnPage(strA, TplTool::Clutter, "editClutter opens the clutter tool");
-    expect(pPage->regionSessionKind() == RegionEditSession::Kind::Clutter, "clutter session running on the template page");
+    // 20261104 ZJH P5-6：负区域并进掩模工具——进来就是掩模、颜色是「不关注但计分」
+    fnOnPage(strA, TplTool::Mask, "editClutter opens the mask tool");
+    expect(pPage->regionSessionKind() == RegionEditSession::Kind::Clutter && pPage->maskColor() == MaskColor::Score,
+           "editClutter paints in don't care but score (the old clutter)");
+    expect(fnSelect(strA), "back on the workbench with A (3)");
+    emit pProps->buttonPressed(QStringLiteral("editMask"));   // 20261104 ZJH 评审 5：反过来再点「编辑掩模」
+    fnOnPage(strA, TplTool::Mask, "editMask again opens the mask tool");
+    expect(pPage->regionSessionKind() == RegionEditSession::Kind::Mask && pPage->maskColor() == MaskColor::DontCare, "editMask after editClutter paints don't care again");
     // 20261011 ZJH ③ 多模板节点：选平键那一份（第 2 份）
     expect(fnSelect(strC), "C selected on the workbench");
     emit pProps->buttonPressed(QStringLiteral("train"));
@@ -5091,9 +5112,10 @@ int scenarioTplCols() {
         auto* pTitle = pCard ? pCard->findChild<QLabel*>(QStringLiteral("tplDrawCardTitle")) : nullptr;   // 20261104 ZJH 卡标题
         expect(pCard && pCard->isVisible() && pTitle && pTitle->isVisible() && pTitle->text() == QStringLiteral("画模板"), "the draw card shows with its title",
                pTitle ? pTitle->text() : QString());
-        bool bAll = pCard != nullptr;   // 20261104 ZJH 七颗都在卡里、露着
+        bool bAll = pCard != nullptr;   // 20261104 ZJH 六颗都在卡里、露着（20261104 ZJH P5-6：负区域并进掩模工具，那一颗不露）
         QStringList lstSeen;            // 20261104 ZJH 看到的字（汇报用）
-        for (TplTool e : {TplTool::Box, TplTool::Mask, TplTool::Clutter, TplTool::Origin, TplTool::Erase}) {
+        expect(!pPage->toolButtonShown(TplTool::Clutter), "P5-6: no separate clutter button (it is the score colour of the mask tool)");
+        for (TplTool e : {TplTool::Box, TplTool::Mask, TplTool::Origin, TplTool::Erase}) {
             QPushButton* p = pPage->toolButton(e);   // 20261104 ZJH 这颗工具
             if (!p || !pCard || !pCard->isAncestorOf(p) || !p->isVisible() || !p->isEnabled()) bAll = false;   // 20261104 ZJH 不在 / 藏着 / 灰着
             if (p) lstSeen << p->text();
@@ -5102,9 +5124,9 @@ int scenarioTplCols() {
             if (!p || !pCard || !pCard->isAncestorOf(p) || !p->isVisible()) bAll = false;
             if (p) lstSeen << p->text();
         }
-        expect(bAll && lstSeen == QStringList{QStringLiteral("模型框"), QStringLiteral("掩模"), QStringLiteral("负区域"), QStringLiteral("原点"), QStringLiteral("擦边"),
+        expect(bAll && lstSeen == QStringList{QStringLiteral("模型框"), QStringLiteral("掩模"), QStringLiteral("原点"), QStringLiteral("擦边"),
                                               QStringLiteral("重新框"), QStringLiteral("取样")},
-               "all seven drawing buttons are in the card", lstSeen.join(QLatin1Char(',')));
+               "all six drawing buttons are in the card", lstSeen.join(QLatin1Char(',')));
         bool bAdd = false, bRemove = false;   // 20261104 ZJH 增删模板露着
         for (QPushButton* p : pPage->findChildren<QPushButton*>()) {
             if (p->text() == QStringLiteral("新增模板") && p->isVisible()) bAdd = true;
@@ -5117,13 +5139,12 @@ int scenarioTplCols() {
         HalconView* pView = pPage->strip()->view();   // 20261104 ZJH 本页的大图视图
         pPage->toolButton(TplTool::Mask)->click();
         pump(100);
-        expect(pCtl->tool() == TplTool::Mask && pPage->regionSessionKind() == RegionEditSession::Kind::Mask, "mask: the mask session opens");
-        pPage->toolButton(TplTool::Clutter)->click();
-        pump(100);
-        expect(pCtl->tool() == TplTool::Clutter && pPage->regionSessionKind() == RegionEditSession::Kind::Clutter, "clutter: the clutter session opens");
+        expect(pCtl->tool() == TplTool::Mask && pPage->regionSessionKind() == RegionEditSession::Kind::Mask && pPage->maskBarShown(), "mask: painting starts, the paint bar shows");
+        expect(pPage->setMaskColorUi(MaskColor::Score) && pPage->regionSessionKind() == RegionEditSession::Kind::Clutter, "mask: the score colour paints the clutter");
+        expect(pPage->setMaskColorUi(MaskColor::DontCare), "mask: back to don't care");
         pPage->toolButton(TplTool::Origin)->click();
         pump(100);
-        expect(pCtl->tool() == TplTool::Origin && !pPage->regionSessionActive(), "origin: the origin tool, no region session");
+        expect(pCtl->tool() == TplTool::Origin && !pPage->regionSessionActive() && !pPage->maskBarShown(), "origin: the origin tool, painting ends, the paint bar hides");
         pPage->toolButton(TplTool::Erase)->click();
         pump(100);
         expect(pCtl->tool() == TplTool::Erase && !pPage->regionSessionActive(), "erase: the erase tool");
@@ -6073,11 +6094,13 @@ int scenarioWizard() {
         const QString strSt2 = qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("目标2"));   // 20261104 ZJH 开着的那一条
         expect(pTpl->focusEntry(strSt2, QStringLiteral("Mark"), TplTool::Mask), "P5-2: start a mask on the open template");
         pump(100);
-        emit pTpl->strip()->regionNewShape();
-        pump(100);
-        emit pTpl->strip()->view()->roiEdited(QVariantMap{{QStringLiteral("r1"), 150.0}, {QStringLiteral("c1"), 150.0}, {QStringLiteral("r2"), 200.0}, {QStringLiteral("c2"), 220.0}});   // 20261104 ZJH 一笔（同 tplundo）
+        expect(pTpl->setMaskModeUi(TemplatePage::MaskMode::Polygon), "P5-2: polygon mode");   // 20261104 ZJH P5-6 涂好的每一笔直接进草稿不会丢；还拦的只剩逐点画了一半的多边形
+        {
+            HalconView* pPolyView = pTpl->strip()->view();   // 20261104 ZJH 模板页的大图
+            viewClick(pPolyView, QPointF(pPolyView->width() / 2.0, pPolyView->height() / 2.0));   // 20261104 ZJH 真鼠标点一下：放一个顶点
+        }
         pump(150);
-        expect(pTpl->regionSessionActive() && !pTpl->regionSessionEmpty(), "P5-2: a mask stroke is drawn");
+        expect(pTpl->regionSessionActive() && !pTpl->regionSessionEmpty(), "P5-2: a polygon vertex is placed (not closed yet)");
         auto* pFooterP52 = pRig->pWin->findChild<StatusFooter*>();
         expect(pWiz->pressTrainMark(QStringLiteral("目标1")), "P5-2: press another card mid-stroke");
         pump(300);
@@ -6100,7 +6123,7 @@ int scenarioWizard() {
         expect(!pRig->pWin->asmNodeView() && pTpl->isVisible() && !pTpl->regionSessionEmpty(), "P5-3: a node on the canvas mid-stroke does not open (the stroke stays)");
         expect(pRail->pressViewMode(false), "P5-3: back to the trunk mid-stroke");
         pump(300);
-        pTpl->undoStroke();   // 20261104 ZJH 收掉那一笔（后面照旧）
+        expect(pTpl->undoStroke() && pTpl->regionSessionEmpty(), "P5-2: undo takes the vertex back");   // 20261104 ZJH 收掉那个顶点（后面照旧）
         pump(100);
     }
     expect(pWiz->pressTrainMark(QStringLiteral("目标2")), "P5-2: press close on step 3");
@@ -9316,6 +9339,15 @@ int scenarioWizardGrab() {
                                      .arg(pWiz->height()).arg(pWiz->minimumSizeHint().height()).arg(pTpl->height()).arg(pTpl->minimumSizeHint().height())
                                      .arg(pBig ? pBig->height() : -1).arg(pSide ? pSide->minimumSizeHint().height() : -1);
         expect(pBig && nCenterH > 0 && pBig->height() * 10 >= nCenterH * 4, "P5-5: with the template open in place its image gets at least 40% of the middle height", strSizes);
+        {   // 20261104 ZJH P5-6（用户 11-04 截图：就地模板右边参数栏左半截看不见）：模板页自己的右栏装得下内容——内容不比看得见的宽、没被横着滚走
+            QWidget* pHost = pTpl->findChild<QWidget*>(QStringLiteral("tplSideHost"));
+            auto* pScroll = pHost && pHost->parentWidget() ? qobject_cast<QScrollArea*>(pHost->parentWidget()->parentWidget()) : nullptr;
+            const QString strSide = pScroll ? QStringLiteral("content %1 (min %2) viewport %3 hbar %4").arg(pHost->width()).arg(pHost->minimumSizeHint().width())
+                                                  .arg(pScroll->viewport()->width()).arg(pScroll->horizontalScrollBar()->value())
+                                            : QStringLiteral("no side scroll");
+            expect(pScroll && pHost->width() <= pScroll->viewport()->width() && pScroll->horizontalScrollBar()->value() == 0,
+                   "P5-6: the in-place template's own right column fits its content (nothing clipped on the left)", strSide);
+        }
         expect(pSide && !pSide->isVisible(), "P5-5: the right column steps aside while the template is open in place");
     }
     if (const QString strShot = qEnvironmentVariable("QUARTZ_SHOT_DIR"); !strShot.isEmpty()) {   // 20261104 ZJH P5-4 设了就存截图（用例本身不依赖）
@@ -9349,16 +9381,18 @@ int scenarioWizardGrab() {
         const QString strMarkSt = mapSt.value(strMarkPos);   // 20261104 ZJH 开着的那一条
         expect(pTpl->focusEntry(strMarkSt, QStringLiteral("Mark"), TplTool::Mask), "P5-4: start a mask on the open template");
         pump(100);
-        emit pTpl->strip()->regionNewShape();
-        pump(100);
-        emit pTpl->strip()->view()->roiEdited(QVariantMap{{QStringLiteral("r1"), 150.0}, {QStringLiteral("c1"), 150.0}, {QStringLiteral("r2"), 200.0}, {QStringLiteral("c2"), 220.0}});
+        expect(pTpl->setMaskModeUi(TemplatePage::MaskMode::Polygon), "P5-4: polygon mode");   // 20261104 ZJH P5-6 涂好的每一笔直接进草稿不会丢；还拦的只剩逐点画了一半的多边形
+        {
+            HalconView* pPolyView = pTpl->strip()->view();   // 20261104 ZJH 模板页的大图
+            viewClick(pPolyView, QPointF(pPolyView->width() / 2.0, pPolyView->height() / 2.0));   // 20261104 ZJH 真鼠标点一下：放一个顶点
+        }
         pump(150);
-        expect(pTpl->regionSessionActive() && !pTpl->regionSessionEmpty(), "P5-4: a mask stroke is drawn");
+        expect(pTpl->regionSessionActive() && !pTpl->regionSessionEmpty(), "P5-4: a polygon vertex is placed (not closed yet)");
         pGrab->lstCalls.clear();
         expect(pMarks->pressGrab(strMarkPos), "P5-4: press 「拍」 mid-stroke");
         for (int i = 0; i < 40 && pWiz->grabbing(); ++i) pump(50);
         expect(pGrab->lstCalls.isEmpty() && pWiz->shotNote().contains(QStringLiteral("掩模")), "P5-4: mid-stroke the open template's position is not shot, and says why", pWiz->shotNote());
-        pTpl->undoStroke();   // 20261104 ZJH 收掉那一笔
+        expect(pTpl->undoStroke() && pTpl->regionSessionEmpty(), "P5-4: undo takes the vertex back");   // 20261104 ZJH 收掉那个顶点
         pump(100);
         expect(pMarks->pressGrab(strMarkPos), "P5-4: press 「拍」 after the stroke is gone");
         for (int i = 0; i < 60 && pWiz->grabbing(); ++i) pump(50);
@@ -10750,7 +10784,8 @@ int scenarioTplUndo() {
            "stack and draft untouched by leaving the drawing mode");
     expect(pFooter->hintText().contains(QStringLiteral("重新框")), "footer says the drawing mode was left", pFooter->hintText());
     // 20261025 ZJH ③ 掩模会话：一笔没画——撤 / 重做放行到栈（一条探针步撤了再重做），会话按工具重开；
-    // 画过一笔：重做说先收会话、撤销撤这一笔（栈不动、会话还开着）
+    // 20261104 ZJH P5-6 涂抹：涂好的每一笔直接进草稿、在栈里；归页面的只剩逐点画了一半的多边形——重做说先画完、撤销撤一个顶点（栈不动）
+    pCtl->setLiveRetrain(false);   // 20261104 ZJH 这里只核撤销的去向（涂一笔马上重训另由 tplmask 场景核），别让防抖到点训出一步来
     expect(pPage->focusEntry(kPlain, strShape, TplTool::Mask), "mask tool focused");
     expect(pumpUntil([&] { return pPage->regionSessionKind() == RegionEditSession::Kind::Mask; }, 5000), "mask session running");
     const int nIdx2 = pSession->stack()->index();
@@ -10767,30 +10802,29 @@ int scenarioTplUndo() {
     strMsg = pRig->pWin->undoRedo(true, &bOk);   // 20261025 ZJH 探针撤掉（下面画完掩模那一步截掉它）
     pump(200);
     expect(bOk && pSession->stack()->index() == nIdx2 && pPage->regionSessionKind() == RegionEditSession::Kind::Mask, "probe undone again, session open", strMsg);
-    emit pPage->strip()->regionNewShape();
-    pump(100);
-    emit pView->roiEdited(QVariantMap{{QStringLiteral("r1"), 150.0}, {QStringLiteral("c1"), 150.0}, {QStringLiteral("r2"), 200.0}, {QStringLiteral("c2"), 220.0}});   // 20261025 ZJH 一笔（离屏挂不上手柄：直接发视图收笔的信号）
+    expect(pPage->setMaskModeUi(TemplatePage::MaskMode::Polygon), "polygon mode");
+    viewClick(pView, QPointF(pView->width() / 2.0, pView->height() / 2.0));   // 20261104 ZJH 真鼠标点一下：放一个顶点
     pump(150);
+    expect(pView->polygonVertexCount() == 1 && !pPage->regionSessionEmpty(), "a polygon vertex is placed", QString::number(pView->polygonVertexCount()));
     strMsg = pRig->pWin->undoRedo(false, &bOk);
-    expect(!bOk && strMsg.contains(QStringLiteral("完成")), "redo in the mask session with a stroke asks to finish first", strMsg);
+    expect(!bOk && strMsg.contains(QStringLiteral("多边形")) && pView->polygonVertexCount() == 1, "redo with a half-drawn polygon asks to finish it first", strMsg);
     strMsg = pRig->pWin->undoRedo(true, &bOk);
     pump(150);
-    expect(bOk && strMsg.contains(QStringLiteral("上一笔")) && pPage->regionSessionKind() == RegionEditSession::Kind::Mask, "undo in the mask session takes back the stroke", strMsg);
-    expect(pPage->regionSessionEmpty(), "the stroke is really gone from the session");
-    expect(pSession->stack()->index() == nIdx2 && pCtl->draft().dirty() && !pCtl->draft().bMask, "stroke undo and refused redo never touch the stack");
-    // 20261025 ZJH ④ 再画一笔、完成：一步；撤销把掩模草稿撤回去（框的草稿还在）
-    emit pPage->strip()->regionNewShape();
-    pump(100);
-    emit pView->roiEdited(QVariantMap{{QStringLiteral("r1"), 150.0}, {QStringLiteral("c1"), 150.0}, {QStringLiteral("r2"), 200.0}, {QStringLiteral("c2"), 220.0}});   // 20261025 ZJH 一笔（离屏挂不上手柄：直接发视图收笔的信号）
-    pump(150);
-    emit pPage->strip()->regionFinish();
+    expect(bOk && strMsg.contains(QStringLiteral("顶点")) && pPage->regionSessionKind() == RegionEditSession::Kind::Mask, "undo with a half-drawn polygon takes back the vertex", strMsg);
+    expect(pPage->regionSessionEmpty() && pView->polygonVertexCount() == 0 && pView->polygonDrawing(), "the vertex is really gone, still drawing a polygon");
+    expect(pSession->stack()->index() == nIdx2 && pCtl->draft().dirty() && !pCtl->draft().bMask, "vertex undo and refused redo never touch the stack");
+    // 20261025 ZJH ④ 涂一笔（20261104 ZJH P5-6：矩形按住拖，松手就进草稿）：一步；撤销把掩模草稿撤回去（框的草稿还在）
+    expect(pPage->setMaskModeUi(TemplatePage::MaskMode::Rect) && pView->roiDrawing(), "rect mode drags a box");
+    viewDrag(pView, QPointF(pView->width() * 0.4, pView->height() * 0.4), QPointF(pView->width() * 0.6, pView->height() * 0.6));
     pump(250);
-    expect(pCtl->draft().bMask && pSession->stack()->index() == nIdx2 + 1, "finishing the mask is one step", QString::number(pSession->stack()->index()));
-    expect(pView->editRegionShown(), "the finished mask is drawn on the image");
+    expect(pCtl->draft().bMask && pSession->stack()->index() == nIdx2 + 1, "a mask stroke is one step", QString::number(pSession->stack()->index()));
+    expect(pView->editRegionShown(), "the mask is drawn on the image");
     strMsg = pRig->pWin->undoRedo(true, &bOk);
     pump(200);
     expect(bOk && !pCtl->draft().bMask && pCtl->draft().bRoi, "undo takes the mask out of the draft, the box stays", strMsg);
     expect(!pView->editRegionShown(), "the mask overlay goes away with the undo (same entry: no new image to redraw it)");
+    expect(pPage->regionSessionActive() && pView->roiDrawing(), "after the undo painting goes on: rect mode drags again");
+    pCtl->setLiveRetrain(true);   // 20261104 ZJH 还回去（同页面构造时的调机态）
     // 20261025 ZJH ⑤ 一个框都没有的条目：框工具本来就是画框态——撤销照常撤上一步（框那一步，选回第一条），不被「退出重新框」吞掉
     expect(pPage->focusEntry(kPlain, strShape2, TplTool::Box), "boxless entry focused with the box tool");
     expect(pumpUntil([&] { return pCtl->image().IsInitialized(); }, 10000), "boxless entry has an image");
@@ -10803,6 +10837,322 @@ int scenarioTplUndo() {
            "undo on a boxless entry undoes the previous step (the box) and selects its entry", strMsg);
     return g_nFails;
 }
+
+// 20261104 ZJH P5-6 场景 tplmask（用户 11-04「掩膜功能不好用，搜索 visionpro 的掩膜功能和操作进行修改」）：照 VisionPro 掩模编辑器涂掩模——
+// 鼠标事件真发给视图（拖画笔、拖矩形 / 椭圆、逐点单击加双击、在手柄外按下接着画、单击落点、右键拖动）；离屏开内存窗口，手柄挂得上
+int scenarioTplMask() {
+    HalconView::setBufferWindowForTest(true);   // 20261104 ZJH 离屏开内存窗口：手柄挂得上（大图露面之前设）
+    auto* pRig = new AsmUiRig();   // 20261104 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    QString strWhy;
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
+    pump(200);
+    expect(!strShape.isEmpty(), "shape match inserted", strWhy);
+    if (strShape.isEmpty()) return 1;
+    const QString strRel = QStringLiteral("assets/%1/%2.ref.png").arg(kPlain, strShape);   // 20261104 ZJH 参考图（相对 recipes；同 tplundo）
+    const QString strAbs = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel;
+    QDir().mkpath(QFileInfo(strAbs).absolutePath());
+    tplGrayImage(50).WriteImage("png", 0, strAbs.toStdString().c_str());
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("refImage"), strRel, pRig->registry, &strWhy), "refImage set", strWhy);
+    const QVariantMap roiModel{{QStringLiteral("r1"), 100.0}, {QStringLiteral("c1"), 100.0}, {QStringLiteral("r2"), 300.0}, {QStringLiteral("c2"), 400.0}};
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("modelRoi"), roiModel, pRig->registry, &strWhy), "modelRoi set", strWhy);
+    TemplatePageHooks h;   // 20261104 ZJH 钩子同 tplundo（评估器换假的、没有生产图）
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };
+    h.fnCurrentFrame = [](const QString&) {
+        auto p = std::make_shared<quartz::abi::Frame>();
+        p->hoImage = tplGrayImage(80);
+        return p;
+    };
+    h.fnPermitEdit = [] { return true; };
+    h.fnUser = [] { return QStringLiteral("uichild"); };
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };
+    h.strRecipesDir = quartz::foundation::Paths::recipes();
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261104 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);                                    // 20261104 ZJH 窗口收下当子部件
+    pRig->pWin->setTemplatePage(pPage);
+    auto* pSession = new UndoSession(pRig->sol);   // 20261104 ZJH 故意不释放
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    pCtl->setUndoSession(pSession, [] { return true; });
+    pump(150);
+    QPushButton* pBtnTpl = topButton(pRig->pWin.get(), QStringLiteral("模板制作"));
+    expect(pBtnTpl != nullptr, "template segment found");
+    if (!pBtnTpl) return 1;
+    pBtnTpl->click();
+    pump(300);
+    expect(pPage->focusEntry(kPlain, strShape, TplTool::Box), "entry focused with the box tool");
+    expect(pumpUntil([&] { return pCtl->image().IsInitialized() && pCtl->lastEval().bRan; }, 10000), "image loaded and evaluated");
+    pump(200);
+    HalconView* pView = pPage->strip()->view();   // 20261104 ZJH 本页的大图
+    const auto fnAt = [pView](double dFx, double dFy) { return QPointF(pView->width() * dFx, pView->height() * dFy); };   // 20261104 ZJH 控件上的相对位置
+    // 20261104 ZJH 两层此刻的面积、交集
+    const auto fnArea = [pCtl](bool bClutter) {
+        HalconCpp::HRegion ho;
+        const bool bHave = bClutter ? pCtl->currentClutterRegion(&ho) : pCtl->currentMaskRegion(&ho);
+        return bHave ? maskRegionArea(ho) : 0.0;
+    };
+    const auto fnOverlap = [pCtl] {
+        HalconCpp::HRegion hoM, hoC;
+        if (!pCtl->currentMaskRegion(&hoM) || !pCtl->currentClutterRegion(&hoC)) return 0.0;
+        return maskRegionArea(hoM.Union1().Intersection(hoC.Union1()));
+    };
+    static qint64 s_nUndoClock = 1000000;            // 20261104 ZJH 撤销合并用的假钟：钉住不走——同键的再调一定并进那一步（评审：别拿真钟赌 1 s 窗口）
+    pSession->setClockFn([] { return s_nUndoClock; });
+    const auto fnIdx = [pSession] { return pSession->stack()->index(); };
+    // ---- ① 点「掩模」：涂抹条露出，负区域那一颗不再单独露；缺省不关注 + 画笔，画笔装着
+    pPage->toolButton(TplTool::Mask)->click();
+    pump(200);
+    expect(pCtl->tool() == TplTool::Mask && pPage->regionSessionActive() && pPage->maskBarShown(), "mask tool: painting starts, the paint bar shows");
+    expect(!pPage->toolButtonShown(TplTool::Clutter), "no separate clutter button");
+    expect(pPage->maskColor() == MaskColor::DontCare && pPage->maskMode() == TemplatePage::MaskMode::Brush && pView->roiEditing(), "starts with don't care and the brush, armed");
+    QWidget* pBar = pPage->findChild<QWidget*>(QStringLiteral("tplMaskBar"));
+    QPushButton* pScore = pBar ? pBar->findChild<QPushButton*>(QStringLiteral("tplMaskColor:score")) : nullptr;
+    QPushButton* pPaste = pBar ? pBar->findChild<QPushButton*>(QStringLiteral("tplMaskPaste")) : nullptr;
+    QPushButton* pCopy = pBar ? pBar->findChild<QPushButton*>(QStringLiteral("tplMaskCopy")) : nullptr;
+    expect(pScore && pScore->isEnabled() && pPaste && !pPaste->isEnabled() && pCopy && !pCopy->isEnabled(),
+           "score colour enabled (shape match has a clutter key); copy / paste grey before a selection / copy");
+    expect(pPage->maskHint().contains(QStringLiteral("画笔")) && pPage->maskHint().contains(QStringLiteral("右键")), "the hint says how to paint and pan", pPage->maskHint());
+    // ---- ② 画笔按住拖一笔：进草稿、一步（步名带模板名与颜色）、红色叠着、马上排重训，画笔接着装着
+    expect(pCtl->imageSource() == TplImageSource::Train, "the training image is shown (live retrain uses it)");
+    const int nIdx0 = fnIdx();
+    expect(pPage->setBrushSizeUi(20), "brush 20 px");
+    viewDrag(pView, fnAt(0.15, 0.2), fnAt(0.35, 0.2));
+    pump(200);
+    expect(fnArea(false) > 0.0 && fnIdx() == nIdx0 + 1 && pView->editRegionShown(), "a brush stroke is one step, drawn red", QString::number(fnIdx() - nIdx0));
+    const QString strStep0 = pSession->stack()->text(nIdx0);   // 20261104 ZJH 这一步的名字
+    expect(strStep0.contains(strShape) && strStep0.contains(QStringLiteral("不关注")), "the step names the template and the colour", strStep0);
+    expect(pCtl->retrainScheduled(), "the stroke schedules a live retrain");
+    pCtl->setLiveRetrain(false);   // 20261104 ZJH 后面只核涂抹（常数灰图训不出模型，防抖到点会训一次失败、提示行被改写）
+    expect(pView->roiEditing() && pPage->maskMode() == TemplatePage::MaskMode::Brush, "the brush is armed again for the next stroke");
+    // ---- ③ 不关注但计分 + 矩形：盖住画笔那一笔的右半——那一半从红挪到黄（一个像素只属于一层）；手柄挂着
+    expect(pPage->setMaskColorUi(MaskColor::Score) && pPage->setMaskModeUi(TemplatePage::MaskMode::Rect) && pView->roiDrawing(), "score colour, rect mode drags");
+    expect(!pPage->setBrushSizeUi(40), "the brush size is grey outside the brush");
+    const double dRed0 = fnArea(false);
+    viewDrag(pView, fnAt(0.25, 0.1), fnAt(0.45, 0.35));
+    pump(200);
+    expect(fnIdx() == nIdx0 + 2 && fnArea(true) > 0.0 && pView->secondEditRegionShown(), "a rect stroke in score is one step, drawn yellow", QString::number(fnIdx() - nIdx0));
+    expect(fnArea(false) < dRed0 && fnOverlap() == 0.0, "the yellow rect takes over the red under it", QString::number(fnOverlap()));
+    expect(pPage->maskLastShapeEditable() && pView->roiEditing(), "the rect keeps its handles");
+    // ---- ④ 拖手柄再调（手柄写到新位置，视图停住即报）：按这一笔之前的两层 + 新形状重涂、并进同一步
+    QVariantMap roiNow;
+    expect(pView->currentRoi(&roiNow) && roiNow.contains(QStringLiteral("r2")), "the handles are readable");
+    QVariantMap roiBig = roiNow;   // 20261104 ZJH 往右下撑大
+    roiBig[QStringLiteral("r2")] = roiNow.value(QStringLiteral("r2")).toDouble() + 30.0;
+    roiBig[QStringLiteral("c2")] = roiNow.value(QStringLiteral("c2")).toDouble() + 40.0;
+    const double dYellow0 = fnArea(true);
+    expect(pView->setCurrentRoi(roiBig), "handles moved");   // 20261104 ZJH 手柄写到新位置（数值框那条路：视图不回报，上一拍对齐到新框）
+    QVariantMap roiMoved;                                    // 20261104 ZJH 手柄此刻的位置（同视图停住时读的那一份）
+    expect(pView->currentRoi(&roiMoved), "moved handles readable");
+    emit pView->roiLiveChanged(roiMoved, true);              // 20261104 ZJH 同用户拖完手柄停住：视图报「停住」
+    expect(pumpUntil([&] { return fnArea(true) > dYellow0; }, 3000), "re-adjusting the last rect repaints it", QString::number(fnArea(true)));
+    const int nIdxA = fnIdx();   // 20261104 ZJH 再调之后的栈位（同键并进那一步：假钟钉住，一定在窗口里）
+    expect(nIdxA == nIdx0 + 2 && fnOverlap() == 0.0, "the re-adjust goes into the same step", QString::number(nIdxA - nIdx0));
+    // ---- ⑤ 手快：手柄又挪了一下、没等停住就在外面按下——收起时按手柄最后的位置定这一笔，再从这一点接着拖下一个（它挂手柄）
+    QVariantMap roiQuick = roiMoved;   // 20261104 ZJH 右边收回 20 px
+    roiQuick[QStringLiteral("c2")] = roiMoved.value(QStringLiteral("c2")).toDouble() - 20.0;
+    expect(pView->setCurrentRoi(roiQuick), "handles moved again (not settled yet)");
+    const int nIdxQ = fnIdx();
+    viewDrag(pView, fnAt(0.7, 0.7), fnAt(0.85, 0.85));
+    pump(250);
+    {
+        HalconCpp::HRegion hoC, hoStrip;   // 20261104 ZJH 负区域；收回去的那一条
+        hoStrip.GenRectangle1(roiQuick.value(QStringLiteral("r1")).toDouble(), roiQuick.value(QStringLiteral("c2")).toDouble() + 2.0,
+                              roiQuick.value(QStringLiteral("r2")).toDouble(), roiMoved.value(QStringLiteral("c2")).toDouble());
+        const double dLeft = pCtl->currentClutterRegion(&hoC) ? maskRegionArea(hoC.Union1().Intersection(hoStrip)) : -1.0;
+        expect(dLeft == 0.0, "the quick move counts: the strip it pulled back is no longer yellow", QString::number(dLeft));
+    }
+    expect(fnIdx() - nIdxQ == 1 && pPage->maskLastShapeEditable() && pView->roiEditing(),
+           "pressing outside the handles draws the next rect (the quick move joins the old step, handles on the new one)", QString::number(fnIdx() - nIdxQ));
+    const int nIdxB = fnIdx() - 1;   // 20261104 ZJH 下一个之前的栈位
+    viewClick(pView, fnAt(0.775, 0.775));   // 20261104 ZJH 按在刚画的那一个上面：归手柄，不接着画
+    pump(200);
+    expect(fnIdx() == nIdxB + 1 && pPage->maskLastShapeEditable() && pView->roiEditing(), "pressing on the shape itself leaves it to the handles (no new stroke)",
+           QString::number(fnIdx() - nIdxB));
+    // ---- ⑥ Ctrl+Z：撤掉刚画的那一个（栈退一步），手柄作废、回到拖框
+    const double dYellow1 = fnArea(true);
+    bool bOk = false;
+    QString strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(250);
+    expect(bOk && fnIdx() == nIdxB && fnArea(true) < dYellow1, "undo takes back the last rect", strMsg);
+    expect(!pPage->maskLastShapeEditable() && pView->roiDrawing(), "after the undo its handles are gone, rect mode drags again");
+    strMsg = pRig->pWin->undoRedo(false, &bOk);
+    pump(250);
+    expect(bOk && fnIdx() == nIdxB + 1 && fnArea(true) == doctest::Approx(dYellow1), "redo puts it back", strMsg);
+    // 20261104 ZJH 再撤两步：新的那一个、再是并了几次再调的那一个——回到它之前（没有黄、红回到盖之前）；再重做两步回来
+    pRig->pWin->undoRedo(true, &bOk);
+    pump(150);
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(250);
+    expect(bOk && fnIdx() == nIdxB - 1 && fnArea(true) == 0.0 && fnArea(false) == doctest::Approx(dRed0), "one undo takes the re-adjusted rect back to before it was drawn", strMsg);
+    pRig->pWin->undoRedo(false, &bOk);
+    pump(150);
+    strMsg = pRig->pWin->undoRedo(false, &bOk);
+    pump(250);
+    expect(bOk && fnIdx() == nIdxB + 1 && fnArea(true) == doctest::Approx(dYellow1), "redo twice puts both back", strMsg);
+    // ---- ⑦ 椭圆：从中心往外拖；关注（擦）盖在黄上，黄少一块
+    expect(pPage->setMaskModeUi(TemplatePage::MaskMode::Ellipse) && pPage->setMaskColorUi(MaskColor::Care) && pView->roiDrawing(), "ellipse mode, care colour");
+    const double dYellow2 = fnArea(true);
+    viewDrag(pView, fnAt(0.35, 0.22), fnAt(0.42, 0.3));
+    pump(250);
+    expect(fnIdx() == nIdxB + 2 && fnArea(true) < dYellow2 && pSession->stack()->text(nIdxB + 1).contains(QStringLiteral("擦")), "a care ellipse erases yellow, one step",
+           pSession->stack()->text(nIdxB + 1));
+    {
+        expect(pPage->maskLastShapeEditable() && pView->roiEditing(), "the ellipse keeps its handles");
+        HalconCpp::HRegion hoM0, hoC0, hoExtra;   // 20261104 ZJH 此刻的两层；别处加的一块
+        if (!pCtl->currentMaskRegion(&hoM0)) hoM0.GenEmptyRegion();
+        if (!pCtl->currentClutterRegion(&hoC0)) hoC0.GenEmptyRegion();
+        hoExtra.GenRectangle1(5.0, 5.0, 25.0, 25.0);
+        pCtl->setMaskLayers(hoM0.Union2(hoExtra), hoC0, QStringLiteral("别处改"));   // 20261104 ZJH 同撤回 / 撤销换了两层（页面没收到手柄作废）
+        const double dRedX = fnArea(false);
+        QVariantMap roiEll;   // 20261104 ZJH 椭圆手柄此刻
+        expect(pView->currentRoi(&roiEll), "ellipse handles readable");
+        roiEll[QStringLiteral("ra")] = roiEll.value(QStringLiteral("ra")).toDouble() + 15.0;
+        emit pView->roiLiveChanged(roiEll, true);   // 20261104 ZJH 拖手柄停住
+        pump(150);
+        expect(fnArea(false) == doctest::Approx(dRedX) && fnIdx() == nIdxB + 3 && !pPage->maskLastShapeEditable() && pView->roiDrawing(),
+               "after the layers changed elsewhere, re-adjusting the last shape does not repaint from the old layers (its handles drop)", QString::number(fnIdx() - nIdxB));
+        strMsg = pRig->pWin->undoRedo(true, &bOk);   // 20261104 ZJH 撤掉「别处改」（后面的栈位照旧）
+        pump(250);
+        expect(bOk && fnIdx() == nIdxB + 2, "the outside change undone", strMsg);
+        expect(pPage->setMaskModeUi(TemplatePage::MaskMode::Ellipse), "ellipse mode again");
+    }
+    // ---- ⑧ 多边形：逐点单击；撤一个顶点不碰栈；三个顶点双击闭合 = 一步
+    expect(pPage->setMaskColorUi(MaskColor::DontCare) && pPage->setMaskModeUi(TemplatePage::MaskMode::Polygon) && pView->polygonDrawing(), "polygon mode, don't care");
+    const double dRed1 = fnArea(false);
+    viewClick(pView, fnAt(0.55, 0.15));
+    viewClick(pView, fnAt(0.65, 0.15));
+    pump(100);
+    expect(pView->polygonVertexCount() == 2 && !pPage->regionSessionEmpty(), "two vertices placed", QString::number(pView->polygonVertexCount()));
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(100);
+    expect(bOk && pView->polygonVertexCount() == 1 && fnIdx() == nIdxB + 2, "undo takes back one vertex, not a step", strMsg);
+    viewClick(pView, fnAt(0.65, 0.15));
+    viewMouse(pView, QEvent::MouseButtonDblClick, fnAt(0.65, 0.15), Qt::LeftButton, Qt::LeftButton);   // 20261104 ZJH 两个顶点就双击：不闭合
+    viewMouse(pView, QEvent::MouseButtonRelease, fnAt(0.65, 0.15), Qt::LeftButton, Qt::NoButton);
+    pump(100);
+    expect(pView->polygonDrawing() && pView->polygonVertexCount() == 2 && fnIdx() == nIdxB + 2, "a double click with two vertices does not close", QString::number(pView->polygonVertexCount()));
+    viewClick(pView, fnAt(0.6, 0.3));
+    viewMouse(pView, QEvent::MouseButtonDblClick, fnAt(0.6, 0.3), Qt::LeftButton, Qt::LeftButton);   // 20261104 ZJH 双击闭合
+    viewMouse(pView, QEvent::MouseButtonRelease, fnAt(0.6, 0.3), Qt::LeftButton, Qt::NoButton);
+    pump(250);
+    expect(fnIdx() == nIdxB + 3 && fnArea(false) > dRed1 && pPage->maskLastShapeEditable(), "a double click closes the polygon: painted red, one step, handles on it",
+           QString::number(fnIdx() - nIdxB));
+    // ---- ⑨ 选区：拖一块盖住黄的地方 → 复制 → 粘贴（单击落点）：块里的黄贴到右下；剪切：选区擦成关注
+    expect(pPage->setMaskModeUi(TemplatePage::MaskMode::Select) && pView->roiDrawing() && !pPage->maskLastShapeEditable(), "selection mode drags (the polygon handles are dropped)");
+    viewDrag(pView, fnAt(0.24, 0.08), fnAt(0.5, 0.42));
+    pump(200);
+    expect(pPage->maskHasSelection() && pCopy->isEnabled() && fnIdx() == nIdxB + 3, "a selection is made (not a step), copy enabled");
+    expect(pPage->pressMaskCopy() && pPage->maskHasClip() && pPaste->isEnabled(), "copy takes the block, paste enabled");
+    const double dYellow3 = fnArea(true);
+    expect(pPage->pressMaskPaste() && pView->stamping() && pPage->maskHint().contains(QStringLiteral("落点")), "paste waits for a click", pPage->maskHint());
+    viewClick(pView, fnAt(0.05, 0.6));
+    pump(250);
+    expect(fnIdx() == nIdxB + 4 && fnArea(true) > dYellow3 && !pView->stamping() && pView->roiDrawing(), "a click places the block (more yellow, one step), back to dragging a selection",
+           QString::number(fnIdx() - nIdxB));
+    viewDrag(pView, fnAt(0.24, 0.08), fnAt(0.5, 0.42));
+    pump(200);
+    const double dYellow4 = fnArea(true);
+    QVariantMap roiSel;   // 20261104 ZJH 选区此刻的位置（剪切按它擦）
+    expect(pView->currentRoi(&roiSel), "selection readable");
+    expect(pPage->maskHasSelection() && pPage->pressMaskCut() && fnIdx() == nIdxB + 5 && fnArea(true) < dYellow4, "cut erases the selection (one step)", QString::number(fnIdx() - nIdxB));
+    {
+        HalconCpp::HRegion hoSel, hoM, hoC;   // 20261104 ZJH 选区；两层
+        hoSel.GenRectangle1(roiSel.value(QStringLiteral("r1")).toDouble(), roiSel.value(QStringLiteral("c1")).toDouble(),
+                            roiSel.value(QStringLiteral("r2")).toDouble(), roiSel.value(QStringLiteral("c2")).toDouble());
+        const double dRedIn = pCtl->currentMaskRegion(&hoM) ? maskRegionArea(hoM.Union1().Intersection(hoSel)) : 0.0;
+        const double dYellowIn = pCtl->currentClutterRegion(&hoC) ? maskRegionArea(hoC.Union1().Intersection(hoSel)) : 0.0;
+        expect(dRedIn == 0.0 && dYellowIn == 0.0, "after the cut the selection is care (no red, no yellow)", QStringLiteral("%1 / %2").arg(dRedIn).arg(dYellowIn));
+    }
+    // ---- ⑩ 全部设为当前颜色：关注 = 两层清空（一步）；撤回来两层都在
+    expect(pPage->setMaskColorUi(MaskColor::Care) && pPage->pressMaskFillAll(), "fill all with care");
+    pump(200);
+    expect(fnIdx() == nIdxB + 6 && fnArea(false) == 0.0 && fnArea(true) == 0.0 && !pView->editRegionShown() && !pView->secondEditRegionShown(), "fill all with care clears both layers (one step)");
+    strMsg = pRig->pWin->undoRedo(true, &bOk);
+    pump(250);
+    expect(bOk && fnArea(false) > 0.0 && fnArea(true) > 0.0 && pView->editRegionShown() && pView->secondEditRegionShown(), "undo brings both layers back", strMsg);
+    // ---- ⑪ 右键按住拖：平移视野（左键归涂抹）；先放大一档（适应窗口时整张图都在里面，没得挪）
+    pView->zoomStep(true);
+    pump(150);
+    const ViewRect part0 = pView->partForTest();
+    viewDrag(pView, fnAt(0.5, 0.5), fnAt(0.3, 0.3), Qt::RightButton);
+    pump(150);
+    const ViewRect part1 = pView->partForTest();
+    expect(std::abs(part1.dRow1 - part0.dRow1) > 1.0 && std::abs(part1.dCol1 - part0.dCol1) > 1.0 && fnIdx() == nIdxB + 5, "a right drag pans and paints nothing",
+           QStringLiteral("%1,%2 -> %3,%4").arg(part0.dRow1).arg(part0.dCol1).arg(part1.dRow1).arg(part1.dCol1));
+    // ---- ⑫ 换到原点工具：涂抹收起，两层照常叠着
+    pPage->toolButton(TplTool::Origin)->click();
+    pump(200);
+    expect(!pPage->regionSessionActive() && !pPage->maskBarShown() && !pView->roiDrawing() && !pView->roiEditing(), "the origin tool ends painting, the paint bar hides");
+    expect(pView->editRegionShown() && pView->secondEditRegionShown(), "both layers stay drawn on the image");
+    // ---- ⑬ 再点「掩模」接着涂（画法、复制的那一块都还在）
+    pPage->toolButton(TplTool::Mask)->click();
+    pump(200);
+    expect(pPage->regionSessionActive() && pPage->maskMode() == TemplatePage::MaskMode::Select && pPage->maskHasClip(), "mask again: painting resumes, mode and the copied block kept");
+    // 20261104 ZJH 竖着拖长的椭圆（长半轴转到竖直）：照样涂上一笔
+    expect(pPage->setMaskModeUi(TemplatePage::MaskMode::Ellipse) && pPage->setMaskColorUi(MaskColor::DontCare), "ellipse, don't care");
+    int nIdxC = fnIdx();
+    double dRedC = fnArea(false);
+    viewDrag(pView, fnAt(0.62, 0.5), fnAt(0.64, 0.66));
+    pump(250);
+    expect(fnIdx() == nIdxC + 1 && fnArea(false) > dRedC, "a tall ellipse paints (one step)", QString::number(fnIdx() - nIdxC));
+    // 20261104 ZJH 画笔单击（不拖）：落一个点、一步，画笔照旧装着；接着拖一笔照常
+    expect(pPage->setMaskModeUi(TemplatePage::MaskMode::Brush), "brush");
+    nIdxC = fnIdx();
+    dRedC = fnArea(false);
+    viewClick(pView, fnAt(0.08, 0.9));
+    pump(250);
+    expect(fnIdx() == nIdxC + 1 && fnArea(false) > dRedC && pView->roiEditing(), "a brush click paints a dot (one step), the brush stays armed", QString::number(fnIdx() - nIdxC));
+    viewDrag(pView, fnAt(0.08, 0.8), fnAt(0.18, 0.8));
+    pump(250);
+    expect(fnIdx() == nIdxC + 2 && pView->roiEditing(), "a drag after the click paints again", QString::number(fnIdx() - nIdxC));
+    // 20261104 ZJH 视图缺省（别的页面）：画笔单击当误触取消——取消之后不能卡死（原来编辑态没清，左键从此没反应）
+    pView->setBrushClickDot(false);
+    viewClick(pView, fnAt(0.12, 0.95));
+    pump(150);
+    expect(fnIdx() == nIdxC + 2 && pView->roiEditing(), "with click dots off a brush click is dropped and the brush is armed again", QString::number(fnIdx() - nIdxC));
+    viewDrag(pView, fnAt(0.12, 0.85), fnAt(0.22, 0.85));
+    pump(250);
+    pView->setBrushClickDot(true);   // 20261104 ZJH 还回去（同页面构造时）
+    expect(fnIdx() == nIdxC + 3, "a drag after a dropped click still paints", QString::number(fnIdx() - nIdxC));
+    nIdxC = fnIdx() - 2;   // 20261104 ZJH 后面的栈位照旧按「单击、拖」两步之后算
+    // 20261104 ZJH 画笔下粘贴：单击落点（这一下的松手不归画笔），之后拖一笔照常
+    expect(pPage->pressMaskPaste() && pView->stamping(), "paste in brush mode waits for a click");
+    viewClick(pView, fnAt(0.5, 0.02));
+    pump(250);
+    expect(fnIdx() == nIdxC + 3 && !pView->stamping() && pView->roiEditing(), "the click places the block, the brush is armed again", QString::number(fnIdx() - nIdxC));
+    viewDrag(pView, fnAt(0.3, 0.92), fnAt(0.4, 0.92));
+    pump(250);
+    expect(fnIdx() == nIdxC + 4, "a drag after the paste paints", QString::number(fnIdx() - nIdxC));
+    // 20261104 ZJH 右键按下、松手事件丢了（切窗口 / 弹框）：再移动不平移
+    {
+        const ViewRect partA = pView->partForTest();
+        viewMouse(pView, QEvent::MouseButtonPress, fnAt(0.5, 0.5), Qt::RightButton, Qt::RightButton);
+        viewMouse(pView, QEvent::MouseMove, fnAt(0.3, 0.3), Qt::NoButton, Qt::NoButton);   // 20261104 ZJH 键已松开（没收到松手）
+        viewMouse(pView, QEvent::MouseMove, fnAt(0.2, 0.2), Qt::NoButton, Qt::NoButton);
+        pump(100);
+        const ViewRect partB = pView->partForTest();
+        expect(partB.dRow1 == partA.dRow1 && partB.dCol1 == partA.dCol1, "a right press whose release got lost does not keep panning",
+               QStringLiteral("%1,%2 -> %3,%4").arg(partA.dRow1).arg(partA.dCol1).arg(partB.dRow1).arg(partB.dCol1));
+    }
+    // 20261104 ZJH 训练中按 Ctrl+Z：涂抹不收（涂抹条、画笔都在）
+    pCtl->setLiveRetrain(true);
+    viewDrag(pView, fnAt(0.45, 0.92), fnAt(0.55, 0.92));
+    pump(100);
+    expect(pumpUntil([&] { return pCtl->busy(); }, 5000), "the stroke starts a live retrain");
+    pRig->pWin->undoRedo(true, &bOk);   // 20261104 ZJH 撤销在训练中被拒；撤销返回之前作用域守卫已按工具重进（不 pump：别等训练收尾那次 applyTool 把涂抹又开回来）
+    expect(pCtl->busy() && pPage->regionSessionActive() && pPage->maskBarShown() && pView->roiEditing(), "Ctrl+Z while training keeps painting (bar and brush)");
+    expect(pumpUntil([&] { return !pCtl->busy(); }, 30000), "the retrain ends");
+    pump(200);
+    expect(pPage->regionSessionActive() && pPage->maskBarShown() && pView->roiEditing(), "after the retrain painting goes on");
+    pCtl->setLiveRetrain(false);
+    HalconView::setBufferWindowForTest(false);
+    return g_nFails;
+}
+
 
 // 20261102 ZJH P3-1 场景 tplnewbox（用户 11-01 现场走查第 6 条「新模板拖框没反应」）：模板页选中没训练过的形状匹配（模型框还是插进来时的规格缺省值，
 // 现场看到的就是左上角那个小红点）、工具是模型框——视图当场就在拖框态（不用先点「重新框」，也不在缺省框上挂手柄）；
@@ -14363,6 +14713,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("acqimport")) nRc = scenarioAcqImport();         // 20261014 ZJH Q10c-T4
     else if (strScenario == QStringLiteral("deviceundo")) nRc = scenarioDeviceUndo();       // 20261025 ZJH P2-b3a
     else if (strScenario == QStringLiteral("tplundo")) nRc = scenarioTplUndo();             // 20261025 ZJH P2-b4b2
+    else if (strScenario == QStringLiteral("tplmask")) nRc = scenarioTplMask();             // 20261104 ZJH P5-6 照 VisionPro 涂掩模
     else if (strScenario == QStringLiteral("tplnewbox")) nRc = scenarioTplNewBox();         // 20261102 ZJH P3-1 没训练的模板直接拖就能画
     else if (strScenario == QStringLiteral("nsundo")) nRc = scenarioNsUndo();               // 20261025 ZJH P2-b4c
     else if (strScenario == QStringLiteral("asmundo")) nRc = scenarioAsmUndo();             // 20261025 ZJH P2-b5a
@@ -15048,6 +15399,15 @@ TEST_CASE("P2-b4b2 template page undo: a drawn box is one step and undo moves th
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tplundo")));
+}
+
+// 20261104 ZJH P5-6（用户 11-04「掩膜功能不好用，搜索 visionpro 的掩膜功能和操作进行修改」）：照 VisionPro 掩模编辑器涂掩模
+TEST_CASE("P5-6 template page mask painting like VisionPro: three colours kept exclusive, brush / rect / ellipse / click polygon / selection copy-cut-paste / fill all, every stroke one undo step and a live retrain, the last shape keeps handles, pressing outside starts the next, right drag pans") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplmask"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS tplmask")));
 }
 
 // 20261102 ZJH P3-1（用户 11-01 现场走查第 6 条）：没训练的模板选中后直接拖就能画
