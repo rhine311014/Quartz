@@ -450,7 +450,8 @@ void TemplatePageController::loadImage() {
             m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "没有图：图像源的图片读不出（%1）；也可以「从文件打开…」").arg(si.strProblem);
         } else {  // 20261031 ZJH 没有帧（相机来源、没试跑也没开线）
             // 20261101 ZJH P1-1：说人话——怎么拿到一张图（原来「没有当前帧（工位没在跑）」）
-            m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "没有图：相机来源先点「试跑一帧」或启动产线；也可以「从文件打开…」");
+            // 20261104 ZJH P5-4：对位工位的位置在六步页卡上点「拍」（不用开线）
+            m_strImageLabel = QCoreApplication::translate("quartz::ui::TemplatePageController", "没有图：相机来源先点「试跑一帧」或启动产线（对位工位在卡上点「拍」）；也可以「从文件打开…」");
         }
         break;
     }

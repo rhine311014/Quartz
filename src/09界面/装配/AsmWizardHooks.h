@@ -92,6 +92,13 @@ struct AsmWizardHooks {
     std::function<QSize(const QString& strPositionStation)> fnImageSize;
     // 20261104 ZJH P5-2 Mark 卡的小图：位置工位最近一帧缩好的小图（没有帧 = 空图；本页每秒问一回，组合根按帧记着、同一帧不重缩）
     std::function<QImage(const QString& strPositionStation)> fnThumbnail;
+    // 20261104 ZJH P5-4（用户 11-04「这个图像源都没有怎么做」）：卡上「拍」——取这个位置工位一帧、钉成它的调机图（不用开线）。
+    // 异步：交回真 = 已开始，结果回 fnDone（界面线程，bOk + 一句说明）；交回假 = 没开始，*pErr 说原因
+    std::function<bool(const QString& strPositionStation, std::function<void(bool bOk, const QString& strMsg)> fnDone, QString* pErr)> fnGrabPosition;
+    // 20261104 ZJH P5-4 ① 曝光（同原型「对位工位的曝光是工位级」）：读这台相机此刻的曝光（µs；读不到 = 负）/ 改这几台（下发相机、写方案、
+    // 几台合记一步撤销——评审 M2；*pMsg 说结果，没成的点名相机）。要「设备设置」权限、调机态（评审 M1：组合根再核一次）
+    std::function<double(const QString& strCamera)> fnExposureOf;
+    std::function<bool(const QStringList& lstCameras, double dUs, QString* pMsg)> fnSetExposure;
     // 20261104 ZJH P5-3 ④ 关键参数卡：方案里这个工位流程节点此刻的参数（读方案那份——产线没装配上也看得到；空 = 退回 fnNodeParams 的运行时镜像）
     std::function<abi::ParamSet(const QString& strStation, const QString& strNode)> fnFlowParams;
 };

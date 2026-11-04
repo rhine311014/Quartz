@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 12:10 - 对位六步页补「拍」
+- **修改文件**: `src/09界面/装配/AsmMarkCards.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmWizardHooks.h`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/09界面/模板制作/TemplatePageController.cpp`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-04 测试时问「这个图像源都没有怎么做」——③ 卡上「还没拍过」却没有地方拍（P5 漏了原型 ① ③ 每个位置的图与「拍」、① 的「全部位置一起拍」）。① 位置表下面加「拍照」一行：「全部位置一起拍」（一个一个来）、曝光（位置用到的全部相机，合记一步撤销）、每个位置一张卡（图、「拍」、拍到了 / 没拍）；② ③ 卡底行「拍 | 训练」。拍 = 组合根取一帧：停线走相机预览单抓第一帧（3 s 兜底，曝光长时放宽），产线在跑钉它最近一帧；交编辑器 pinSetupFrameFor 钉成位置工位的调机图（存配方资产 PNG、写图像源 setupImage、会话撤销栈记一步），编辑器只认当前对位工位名下的位置工位；模板页「从文件打开」也放行名下位置工位（不再说「调机图没换」）；开着的就地模板跟着换图。卡上小图取定下来的调机图与产线最近一帧里新的那张。评审（Sonnet）中等 5 条全修：曝光核「设备设置」权限与调机态并刷设备窗口、几台合一步撤销、小图不自动钉产线帧、就地模板画着笔时那一条不拍、在拍时不开标定 / 试跑 / 调优 / 示教；轻微按条修（拍前核权限、兜底随曝光、回调认编辑器、同值不写方案、空原因）
+- **关联功能**: 对位工位调机（P5-4）
+
 ### 08:45 - 对位主线真软件走查修正
 - **修改文件**: `src/09界面/运行画面/RunWindow.cpp`、`src/10应用/main.cpp`、`src/09界面/装配/AsmTrunkRail.h/.cpp`、`AsmWizardModel.cpp`、`AsmWizardPage.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestAsmUi.cpp`
 - **修改类型**: 修改

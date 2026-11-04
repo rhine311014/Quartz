@@ -20,6 +20,8 @@
 #include "Icons.h"           // 20261028 ZJH P3-b：themedIcon
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-h：口径说明 / 步骤说明收进 ⓘ（InfoTip / withInfoTip）
 #include "WheelGuard.h"      // 20261012 ZJH Q9a 评审 B-S1：没焦点的数值框、下拉、滑块不吃滚轮
+#include "AppMode.h"         // 20261104 ZJH P5-4 评审 M1：改曝光只在调机态
+#include "PermGuard.h"       // 20261104 ZJH P5-4 评审 M1：改曝光要「设备设置」权限
 
 #include <QApplication>      // 20261012 ZJH Q9a 评审 B-I1：换工位时收回页内的焦点
 #include <QCheckBox>
@@ -177,6 +179,13 @@ void AsmWizardPage::setHooks(AsmWizardHooks hooks) {
         rh.fnImageSize = m_hooks.fnImageSize;       // 20261102 ZJH 位置工位最近一帧的图幅
         m_pRefPanel->setHooks(rh);                  // 20261102 ZJH 交给面板
     }
+    // 20261104 ZJH P5-4 接上了取帧才露「拍」与「全部位置一起拍」
+    const bool bGrab = static_cast<bool>(m_hooks.fnGrabPosition);
+    for (AsmMarkCards* pCards : {m_pShotCards, m_pCalibCards, m_pMarkCards}) {
+        if (pCards) pCards->setGrabAvailable(bGrab);   // 20261104 ZJH 三排卡
+    }
+    if (m_pGrabAll) m_pGrabAll->setVisible(bGrab);     // 20261104 ZJH 「全部位置一起拍」
+    syncExposureRow();                                 // 20261104 ZJH 曝光框露不露
 }
 
 // ============================================================================
@@ -533,6 +542,39 @@ void AsmWizardPage::buildFormPages(QWidget** ppShots, QWidget** ppCalibForm, QWi
     });
     pPosV->addWidget(m_pTable);  // 20261031 ZJH 表加进这一格
     addRow(tr("拍照位置"), pPos);    // 20261031 ZJH 进表单
+    // ---- 20261104 ZJH P5-4（用户 11-04「这个图像源都没有怎么做」；原型 ① 拍照位置：曝光、「全部位置一起拍」、每个位置一张图与「拍」）----
+    // 拍 = 从这个位置的相机取一帧（不用开线），钉成位置工位的调机图：② ③ 的卡、就地模板都用这一张
+    auto* pShot = new QWidget(pPage);                // 20261104 ZJH 这一格：按钮一行 + 位置卡
+    auto* pShotV = new QVBoxLayout(pShot);           // 20261104 ZJH 竖排
+    pShotV->setContentsMargins(0, 0, 0, 0);          // 20261104 ZJH 不留边
+    QHBoxLayout* pShotLay = nullptr;                 // 20261104 ZJH 按钮一行的横排
+    QWidget* pShotRow = hbox(&pShotLay);             // 20261104 ZJH 按钮一行的容器
+    pShotRow->setParent(pShot);                      // 20261104 ZJH 挂到这一格下
+    m_pGrabAll = new QPushButton(tr("全部位置一起拍"), pShotRow);   // 20261104 ZJH 每个位置各取一帧
+    m_pGrabAll->setObjectName(QStringLiteral("asmGrabAll"));        // 20261104 ZJH 用例 / 截图按名字找
+    m_pGrabAll->setProperty("primary", true);        // 20261104 ZJH 这一步的主按钮
+    m_pGrabAll->setToolTip(tr("每个位置从自己的相机取一帧（不用开线），钉成它的调机图：② ③ 训练、框 Mark 都用这一张"));
+    connect(m_pGrabAll, &QPushButton::clicked, this, [this] { startGrabs(m_pShotCards->positions()); });   // 20261104 ZJH 全部位置排队拍
+    m_pExpo = new QSpinBox(pShotRow);                // 20261104 ZJH 曝光（工位级：下发到位置用到的全部相机）
+    m_pExpo->setObjectName(QStringLiteral("asmExposure"));          // 20261104 ZJH 用例按名字找
+    m_pExpo->setRange(0, 10000000);                  // 20261104 ZJH 0 = 读不到（下面的特殊字）；上限 10 s
+    m_pExpo->setSpecialValueText(tr("曝光读不到"));  // 20261104 ZJH 读不到时框里写这句
+    m_pExpo->setPrefix(tr("曝光 "));                 // 20261104 ZJH 框里写「曝光 3000 µs」
+    m_pExpo->setSuffix(QStringLiteral(" µs"));       // 20261104 ZJH 单位   // i18n: skip（单位）
+    m_pExpo->setKeyboardTracking(false);             // 20261104 ZJH 敲完才算改（不是每个键一次）
+    connect(m_pExpo, &QSpinBox::valueChanged, this, &AsmWizardPage::onExposureEdited);   // 20261104 ZJH 改了就下发（程序化刷值由信号阻断挡掉）
+    m_pShotWhy = new ElidedChip(pShotRow);           // 20261104 ZJH 说明 / 结果（会让路，不撑宽）
+    m_pShotWhy->setObjectName(QStringLiteral("asmShotWhy"));        // 20261104 ZJH 用例按名字找
+    pShotLay->addWidget(m_pGrabAll);                 // 20261104 ZJH 左边主按钮
+    pShotLay->addWidget(m_pExpo);                    // 20261104 ZJH 曝光
+    pShotLay->addWidget(m_pShotWhy, 1);              // 20261104 ZJH 说明吃余下的宽
+    pShotV->addWidget(pShotRow);                     // 20261104 ZJH 按钮一行
+    m_pShotCards = new AsmMarkCards(pShot);          // 20261104 ZJH 每个位置一张卡（不训：只露图、「拍」、拍没拍到）
+    m_pShotCards->setObjectName(QStringLiteral("asmShotCards"));    // 20261104 ZJH 用例 / 截图按名字找
+    m_pShotCards->setThumbFn([this](const QString& strSt) { return m_hooks.fnThumbnail ? m_hooks.fnThumbnail(strSt) : QImage(); });   // 20261104 ZJH 小图走组合根
+    connect(m_pShotCards, &AsmMarkCards::grabRequested, this, [this](const QString& strPos) { startGrabs({strPos}); });   // 20261104 ZJH 点了「拍」：拍这一个
+    pShotV->addWidget(m_pShotCards);                 // 20261104 ZJH 卡片一排
+    addRow(tr("拍照"), pShot);                       // 20261104 ZJH 进表单（位置表下面）
     // 20261014 ZJH Q10b-T6：「安装方式」不再是工位级的一行——挂在拍照位置表每一行（「安装」列，按相机联动）
     // ---- 20261013 ZJH Q10a-T6 相机同步（设计 docs/superpowers/specs/2026-10-13-quartz-q10a-sync-capture-design.md §5）：并行软触发 / IO 硬触发同步 ----
     // 20261014 ZJH Q10a 评审 B-M2：放在「安装方式」之后（相机与位置那一块），机器人请求说明紧跟触发来源（20261014 ZJH Q10b-T6 安装方式进了位置表）
@@ -947,6 +989,7 @@ QWidget* AsmWizardPage::buildCalibPage(QWidget* pPlatformForm) {
     m_pCalibCards->setThumbFn([this](const QString& strSt) { return m_hooks.fnThumbnail ? m_hooks.fnThumbnail(strSt) : QImage(); });   // 20261104 ZJH 小图走组合根（没接上 = 不画）
     connect(m_pCalibCards, &AsmMarkCards::trainRequested, this, &AsmWizardPage::requestTemplateFor);   // 20261104 ZJH 点了「训练」：请宿主就地开
     connect(m_pCalibCards, &AsmMarkCards::closeRequested, this, &AsmWizardPage::templateClosed);       // 20261104 ZJH 点了「收起」
+    connect(m_pCalibCards, &AsmMarkCards::grabRequested, this, [this](const QString& strPos) { startGrabs({strPos}); });   // 20261104 ZJH P5-4 点了「拍」
     pV->addWidget(m_pCalibCards);              // 20261104 ZJH 摆在「全部开始」上面
     auto* pRunRow = new QWidget(pPage);   // 20261031 ZJH 全部开始一行
     auto* pRun = new QHBoxLayout(pRunRow);  // 20261031 ZJH 横排
@@ -994,6 +1037,7 @@ QWidget* AsmWizardPage::buildMarkPage() {
     m_pMarkCards->setThumbFn([this](const QString& strSt) { return m_hooks.fnThumbnail ? m_hooks.fnThumbnail(strSt) : QImage(); });   // 20261104 ZJH 小图走组合根
     connect(m_pMarkCards, &AsmMarkCards::trainRequested, this, &AsmWizardPage::requestTemplateFor);   // 20261104 ZJH 点了「训练」：请宿主就地开
     connect(m_pMarkCards, &AsmMarkCards::closeRequested, this, &AsmWizardPage::templateClosed);       // 20261104 ZJH 点了「收起」
+    connect(m_pMarkCards, &AsmMarkCards::grabRequested, this, [this](const QString& strPos) { startGrabs({strPos}); });   // 20261104 ZJH P5-4 点了「拍」
     // 20261104 ZJH 卡上换定位方式：与 ① 位置表那一列同一处（草稿里按位置名找到那一行改，停手 0.8 s 生效）
     connect(m_pMarkCards, &AsmMarkCards::locatorPicked, this, [this](const QString& strPos, const QString& strLoc) {
         for (int i = 0; i < m_model.positionCount(); ++i) {                                   // 20261104 ZJH 草稿里逐行找
@@ -1131,6 +1175,7 @@ QWidget* AsmWizardPage::buildRunPage() {
 
 // 20261103 ZJH P5：对着方案里的一个对位工位（见头文件）
 void AsmWizardPage::openStation(const QString& strStation) {
+    m_lstGrabQueue.clear();   // 20261104 ZJH P5-4 排着要拍的是上一个工位的位置：不拍了（在拍的那一张回来照常收尾）
     // 20261011 ZJH 没有权限：页面只读（入口本来就要「编辑流程」，这是第二道闸）
     const bool bPermit = !m_hooks.fnPermit || m_hooks.fnPermit();  // 20261031 ZJH 钩子没接上按有权限
     m_pPages->setEnabled(bPermit);  // 20261031 ZJH 没权限：各页只读
@@ -1437,6 +1482,8 @@ void AsmWizardPage::syncStep1() {
         return true;   // 20261031 ZJH 都一样
     };
     if (!sameShown(m_vecTableRows, m_model.def().vecPositions) || m_lstTableCameras != m_model.cameras()) rebuildPositionTable();  // 20261031 ZJH 表上的行或相机候选变了才整张重摆
+    syncShotCards();     // 20261104 ZJH P5-4 拍照位置卡（位置没变只改字）
+    syncExposureRow();   // 20261104 ZJH P5-4 曝光框
     syncTriggerRow();  // 20261011 ZJH 触发来源下拉与通道（20261012 ZJH Q9a-T4 候选按来源种类、机器人请求说明）
     syncSyncRow();     // 20261013 ZJH Q10a-T6 相机同步
     syncAcqRow();      // 20261014 ZJH Q10c-T4 采集序列
@@ -2376,12 +2423,194 @@ void AsmWizardPage::syncCalibCards() {
 
 // 20261104 ZJH P5-2 评审 4 见头文件（setBusy 没变不动：轮询每一跳叫也便宜）
 void AsmWizardPage::syncCardsBusy() {
-    const bool bBusy = m_eBusy != Busy::None;                            // 20261104 ZJH 有动作 / 调优在跑
-    const QString strWhy = tr("标定 / 试跑 / 一键调优在跑：跑完再训");    // 20261104 ZJH 悬停说为什么灰
-    for (AsmMarkCards* pCards : {m_pCalibCards, m_pMarkCards}) {         // 20261104 ZJH 两排
+    const bool bGrabbing = !m_strGrabbing.isEmpty();                     // 20261104 ZJH P5-4 有一张在拍
+    const bool bBusy = m_eBusy != Busy::None || bGrabbing;               // 20261104 ZJH 有动作 / 调优在跑，或在拍
+    // 20261104 ZJH 悬停说为什么灰（在拍点名哪一个）
+    const QString strWhy = bGrabbing ? tr("正在拍「%1」：拍回来再点").arg(m_strGrabbing) : tr("标定 / 试跑 / 一键调优在跑：跑完再拍、再训");
+    for (AsmMarkCards* pCards : {m_pShotCards, m_pCalibCards, m_pMarkCards}) {   // 20261104 ZJH 三排
         if (pCards) pCards->setBusy(bBusy, strWhy);
     }
+    // 20261104 ZJH P5-4 「全部位置一起拍」：有位置、不忙才能点
+    if (m_pGrabAll) {
+        m_pGrabAll->setEnabled(!bBusy && m_pShotCards && !m_pShotCards->positions().isEmpty());
+        m_pGrabAll->setToolTip(bBusy ? strWhy : tr("每个位置从自己的相机取一帧（不用开线），钉成它的调机图：② ③ 训练、框 Mark 都用这一张"));
+    }
 }
+
+// 20261104 ZJH P5-4 ① 拍照位置卡：每个位置（标定点也列：标定模板也要它的图）一张；没对着工位时位置工位还不存在，不列
+void AsmWizardPage::syncShotCards() {
+    if (!m_pShotCards) return;                // 20261104 ZJH 构造期还没建好
+    QVector<AsmMarkCardRow> vec;              // 20261104 ZJH 这一回的卡
+    if (m_model.created()) {                  // 20261104 ZJH 对着工位才列
+        for (const assembly::AsmPosition& p : m_defApplied.vecPositions) {   // 20261104 ZJH 按方案里那份（位置工位名是真的）
+            AsmMarkCardRow r = cardRowOf(p, false);                          // 20261104 ZJH 名字、工位、相机同 ② ③
+            const QString strRole = assembly::roleText(p.eRole);             // 20261104 ZJH 用途
+            r.strSub = p.strLookAt.isEmpty() ? strRole : tr("%1 · %2").arg(strRole, p.strLookAt);   // 20261104 ZJH 用途 · 看哪个 Mark
+            r.bTrainable = false;                                            // 20261104 ZJH 这一排不训
+            vec << r;                                                        // 20261104 ZJH 一张
+        }
+    }
+    m_pShotCards->setCards(vec);              // 20261104 ZJH 位置没变只改字
+    syncCardsBusy();                          // 20261104 ZJH 「拍」「全部位置一起拍」跟忙态
+}
+
+// 20261104 ZJH P5-4 位置用到的相机（去重、按表顺序）
+QStringList AsmWizardPage::positionCameras() const {
+    QStringList lst;                                                       // 20261104 ZJH 结果
+    for (const assembly::AsmPosition& p : m_defApplied.vecPositions) {     // 20261104 ZJH 按方案里那份
+        if (!p.strCamera.isEmpty() && !lst.contains(p.strCamera)) lst << p.strCamera;   // 20261104 ZJH 没见过的才加
+    }
+    return lst;                                                            // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH P5-4 ① 曝光框跟方案：接上了、对着工位、有相机才露；正在敲时不覆盖
+void AsmWizardPage::syncExposureRow() {
+    if (!m_pExpo) return;                                                    // 20261104 ZJH 构造期还没建好
+    const QStringList lstCams = m_model.created() ? positionCameras() : QStringList();   // 20261104 ZJH 位置用到的相机
+    const bool bOn = m_hooks.fnExposureOf && m_hooks.fnSetExposure && !lstCams.isEmpty();   // 20261104 ZJH 露不露
+    m_pExpo->setVisible(bOn);                                                // 20261104 ZJH 露 / 藏
+    if (!bOn || m_pExpo->hasFocus()) return;                                 // 20261104 ZJH 藏着 / 正在敲：不刷值
+    const double dUs = m_hooks.fnExposureOf(lstCams.first());                // 20261104 ZJH 第一台的曝光（几台不一样时悬停说）
+    {
+        const QSignalBlocker blk(m_pExpo);                                   // 20261104 ZJH 程序化刷值不下发
+        m_pExpo->setValue(dUs > 0 ? qRound(dUs) : 0);                        // 20261104 ZJH 读不到写「曝光读不到」
+    }
+    // 20261104 ZJH 悬停：下发到哪几台
+    m_pExpo->setToolTip(tr("曝光（µs）：改了下发到这个对位工位用的全部相机（%1）、写进方案，能撤销；显示的是第一台的").arg(lstCams.join(tr("、"))));
+}
+
+// 20261104 ZJH P5-4 ① 改了曝光：逐台下发、写方案（每台记一步撤销），说结果；完了按方案重刷框
+void AsmWizardPage::onExposureEdited(int nUs) {
+    if (nUs <= 0 || !m_hooks.fnSetExposure) return;    // 20261104 ZJH 「曝光读不到」那一格 / 没接上：不写
+    // 20261104 ZJH 评审 M1：同图像源页——调机态、有「设备设置」权限才改（页开着时可能注销 / 降权了）；不改就把框退回此刻的值
+    if (AppMode::instance().mode() != AppMode::Mode::Setup || !PermGuard::instance().can(Capability::EditDevice)) {
+        showMessage(tr("改曝光要在调机态、有「设备设置」权限"), 2);   // 20261104 ZJH 说原因
+        QTimer::singleShot(0, this, [this] { syncExposureRow(); });   // 20261104 ZJH 下一拍退回（别在框自己的信号里改它的值）
+        return;                                        // 20261104 ZJH 不写
+    }
+    QString strMsg;                                    // 20261104 ZJH 结果（没成的点名相机）
+    // 20261104 ZJH 评审 M2：位置用到的几台一次交给组合根（合记一步撤销）
+    const bool bOk = m_hooks.fnSetExposure(positionCameras(), nUs, &strMsg);
+    setChip(m_pShotWhy, strMsg, bOk ? 1 : 3);          // 20261104 ZJH 这一行：成了绿、有没成的红
+    showMessage(strMsg, bOk ? 1 : 3);                  // 20261104 ZJH 提示行 / 底栏
+    QTimer::singleShot(0, this, [this] { syncExposureRow(); }); // 20261104 ZJH 下一拍按方案重刷（别在框自己的信号里改它的值）
+}
+
+// 20261104 ZJH P5-4 评审 M5 见头文件
+bool AsmWizardPage::refuseWhileGrabbing() {
+    if (m_strGrabbing.isEmpty() && m_lstGrabQueue.isEmpty()) return false;   // 20261104 ZJH 没在拍：放行
+    showMessage(tr("正在拍「%1」：拍完再开始").arg(m_strGrabbing), 2);       // 20261104 ZJH 说一句
+    return true;                                                             // 20261104 ZJH 拦下
+}
+
+// 20261104 ZJH P5-4 排队拍（见头文件）：忙着不拍，说一句
+void AsmWizardPage::startGrabs(const QStringList& lstPositions) {
+    if (!m_hooks.fnGrabPosition || lstPositions.isEmpty()) return;   // 20261104 ZJH 没接上 / 没有位置
+    if (!m_strGrabbing.isEmpty() || m_eBusy != Busy::None) {         // 20261104 ZJH 在拍 / 标定 / 试跑：不插队
+        showMessage(tr("正在拍或标定 / 试跑在跑：做完再拍"), 2);     // 20261104 ZJH 说一句
+        return;                                                      // 20261104 ZJH 不排
+    }
+    m_lstGrabQueue = lstPositions;    // 20261104 ZJH 排上
+    m_lstGrabFails.clear();           // 20261104 ZJH 这一轮的账清零
+    m_nGrabOk = 0;                    // 20261104 ZJH 拍到的个数清零
+    m_strGrabLastMsg.clear();         // 20261104 ZJH 最后一句清掉
+    grabNext();                       // 20261104 ZJH 拍第一个
+}
+
+// 20261104 ZJH P5-4 拍下一个；钩子当场拒的记下原因接着下一个；队列空了收尾
+void AsmWizardPage::grabNext() {
+    // 20261104 ZJH 评审 M5：标定 / 试跑 / 调优 / 示教开始了（别处点的）——剩下的不拍（产线在跑时拍到的会是走位途中的图）
+    if (m_eBusy != Busy::None && !m_lstGrabQueue.isEmpty()) {
+        m_lstGrabFails << tr("标定 / 试跑开始了：剩下 %1 个没拍").arg(m_lstGrabQueue.size());   // 20261104 ZJH 记一句
+        m_lstGrabQueue.clear();                                       // 20261104 ZJH 不拍了
+    }
+    while (!m_lstGrabQueue.isEmpty()) {                               // 20261104 ZJH 逐个拍（当场拒的接着下一个）
+        const QString strPos = m_lstGrabQueue.takeFirst();            // 20261104 ZJH 下一个位置
+        QString strSt;                                                // 20261104 ZJH 它的位置工位
+        for (const assembly::AsmPosition& p : m_defApplied.vecPositions) {   // 20261104 ZJH 按方案里那份找
+            if (p.strName == strPos) strSt = positionStationOf(p);    // 20261104 ZJH 对上了
+        }
+        if (strSt.isEmpty()) continue;                                // 20261104 ZJH 位置没了（改过表）：跳过
+        if (m_fnGrabGate) {                                           // 20261104 ZJH 评审 M4：宿主的拍照闸（就地模板正画着笔的那一条）
+            const QString strGate = m_fnGrabGate(strSt);              // 20261104 ZJH 不能拍的原因
+            if (!strGate.isEmpty()) {                                 // 20261104 ZJH 拦下：记原因，接着下一个
+                m_lstGrabFails << strGate;
+                continue;
+            }
+        }
+        m_strGrabbing = strPos;                                       // 20261104 ZJH 在拍它
+        syncCardsBusy();                                              // 20261104 ZJH 「拍」「训练」灰
+        setChip(m_pShotWhy, tr("正在拍「%1」…").arg(strPos), 0);      // 20261104 ZJH 这一行说一句
+        QString strErr;                                               // 20261104 ZJH 当场拒的原因
+        const QPointer<AsmWizardPage> pSelf(this);                    // 20261104 ZJH 回调晚于本次调用：页可能已经没了
+        if (m_hooks.fnGrabPosition(strSt, [pSelf, strPos](bool bOk, const QString& strMsg) {
+                if (pSelf) pSelf->onGrabDone(strPos, bOk, strMsg);    // 20261104 ZJH 拍回来了
+            }, &strErr)) {
+            return;                                                   // 20261104 ZJH 开始了：等它回来（回来时接着拍下一个）
+        }
+        if (m_strGrabbing == strPos) m_strGrabbing.clear();           // 20261104 ZJH 当场拒了：不在拍了
+        m_lstGrabFails << strErr;                                     // 20261104 ZJH 记原因，接着下一个
+    }
+    if (!m_strGrabbing.isEmpty()) return;                             // 20261104 ZJH 防御：还有一张在拍（回调同步回来时外层不再收一次尾）
+    // 20261104 ZJH 队列空了：收尾——卡换图、步骤条跟上、说结果
+    syncCardsBusy();                                                  // 20261104 ZJH 「拍」「训练」亮回来
+    refreshAllThumbs();                                               // 20261104 ZJH 三排卡换图
+    computeFacts(false);                                              // 20261104 ZJH ① 拍到没有
+    syncStrip();                                                      // 20261104 ZJH 步骤条跟上
+    if (m_nGrabOk == 0 && m_lstGrabFails.isEmpty()) return;           // 20261104 ZJH 一个都没拍（位置都没了）：不说
+    const bool bHadFails = !m_lstGrabFails.isEmpty();                 // 20261104 ZJH 有没拍到的
+    m_lstGrabFails.removeAll(QString());                              // 20261104 ZJH 评审 L9：空原因不拼进去（不留空的「；」段）
+    if (bHadFails && m_lstGrabFails.isEmpty()) m_lstGrabFails << tr("没拍到（没说原因）");   // 20261104 ZJH 有没拍到的、原因全空：至少说一句
+    QString strText;                                                  // 20261104 ZJH 结果那句
+    int nLevel = 1;                                                   // 20261104 ZJH 全拍到：绿
+    if (m_lstGrabFails.isEmpty()) {                                   // 20261104 ZJH 全拍到
+        strText = m_nGrabOk == 1 ? m_strGrabLastMsg : tr("拍了 %1 个位置，各自钉成了调机图").arg(m_nGrabOk);
+    } else {                                                          // 20261104 ZJH 有没拍到的：点名原因
+        strText = (m_nGrabOk > 0 ? tr("拍到 %1 个；").arg(m_nGrabOk) : QString()) + m_lstGrabFails.join(tr("；"));
+        nLevel = m_nGrabOk > 0 ? 2 : 3;                               // 20261104 ZJH 拍到一部分黄、全没拍到红
+    }
+    setChip(m_pShotWhy, strText, nLevel);                             // 20261104 ZJH 这一行
+    showMessage(strText, nLevel);                                     // 20261104 ZJH 提示行 / 底栏
+}
+
+// 20261104 ZJH P5-4 一张拍回来了：记账、换图、接着下一个
+void AsmWizardPage::onGrabDone(const QString& strPosition, bool bOk, const QString& strMsg) {
+    if (strPosition != m_strGrabbing) return;   // 20261104 ZJH 不是在等的那张（防御）
+    m_strGrabbing.clear();                      // 20261104 ZJH 不在拍了
+    if (bOk) {                                  // 20261104 ZJH 拍到了
+        ++m_nGrabOk;                            // 20261104 ZJH 记一个
+        m_strGrabLastMsg = strMsg;              // 20261104 ZJH 只拍一个时原样说
+    } else {                                    // 20261104 ZJH 没拍到
+        m_lstGrabFails << strMsg;               // 20261104 ZJH 记原因
+    }
+    refreshAllThumbs();                         // 20261104 ZJH 先换上这一张
+    grabNext();                                 // 20261104 ZJH 接着下一个 / 收尾
+}
+
+// 20261104 ZJH P5-4 宿主叫（见头文件）
+void AsmWizardPage::refreshCardImages() {
+    refreshAllThumbs();     // 20261104 ZJH 三排卡换图
+    if (!m_model.created()) return;   // 20261104 ZJH 没对着工位：步骤条不用算（到此为止）
+    computeFacts(false);    // 20261104 ZJH ① 拍到没有（轻的）
+    syncStrip();            // 20261104 ZJH 步骤条跟上
+}
+
+// 20261104 ZJH P5-4 三排卡都换图
+void AsmWizardPage::refreshAllThumbs() {
+    for (AsmMarkCards* pCards : {m_pShotCards, m_pCalibCards, m_pMarkCards}) {   // 20261104 ZJH 三排
+        if (pCards) pCards->refreshThumbs();   // 20261104 ZJH 重取小图（① 的卡拍没拍到跟着变）
+    }
+}
+
+// 20261104 ZJH P5-4 用例口子：点「全部位置一起拍」
+bool AsmWizardPage::pressGrabAll() {
+    if (!m_pGrabAll || m_pGrabAll->isHidden() || !m_pGrabAll->isEnabled()) return false;   // 20261104 ZJH 藏着 / 灰着
+    m_pGrabAll->click();   // 20261104 ZJH 与用户点同一条路
+    return true;           // 20261104 ZJH 点到了
+}
+
+// 20261104 ZJH P5-4 用例口子：① 拍照那一行的说明
+QString AsmWizardPage::shotNote() const { return m_pShotWhy ? m_pShotWhy->chipText() : QString(); }
 
 // 20261104 ZJH P5-2 宿主说下面开着哪一条（见头文件）
 void AsmWizardPage::setTemplateOpen(const QString& strStation, const QString& strNode) {
@@ -2713,6 +2942,7 @@ void AsmWizardPage::refreshTuneGate() {
 
 // 20261031 ZJH 第 3 步「全部开始」：先让没生效的改动生效，再发动作 6 标定
 void AsmWizardPage::onCalibStart() {
+    if (refuseWhileGrabbing()) return;   // 20261104 ZJH P5-4 评审 M5：在拍时不开（相机正被预览占着）
     // 20261013 ZJH Q9b 评审 B-S1：没生效的改动（刚敲完的基准位、刚读的当前位姿——数框失焦在按下、点击在松开，停手定时器还没到）先生效：
     // 动作 6 按方案里那份走，不然走的是旧基准位、界面却显示新的
     if (m_bApplyPending) {
@@ -2903,6 +3133,7 @@ void AsmWizardPage::onRecordGrip() {
 
 // 20261031 ZJH 第 5 步「拾取示教」：发动作 7，之后由轮询等它完成
 void AsmWizardPage::onPickTeach() {
+    if (refuseWhileGrabbing()) return;   // 20261104 ZJH P5-4 评审 M5：在拍时不开
     QString strErr;     // 20261031 ZJH 发不出去时的原因
     quint64 nReq = 0;   // 20261013 ZJH 请求号（按它认完成）
     if (!m_hooks.fnFire || !m_hooks.fnFire(m_model.createdName(), assembly::AsmAction::PickTeach, &nReq, &strErr)) {  // 20261031 ZJH 钩子没接上或产线拒了：说原因
@@ -2931,6 +3162,7 @@ void AsmWizardPage::onTeachTick() {
 
 // 20261031 ZJH 第 5 步「拾取」：发动作 8，示教完看抓取位姿
 void AsmWizardPage::onPickTry() {
+    if (refuseWhileGrabbing()) return;   // 20261104 ZJH P5-4 评审 M5：在拍时不开
     QString strErr;     // 20261031 ZJH 发不出去时的原因
     quint64 nReq = 0;   // 20261013 ZJH 请求号（按它认完成）
     if (!m_hooks.fnFire || !m_hooks.fnFire(m_model.createdName(), assembly::AsmAction::Pick, &nReq, &strErr)) {  // 20261031 ZJH 钩子没接上或产线拒了：说原因
@@ -2969,6 +3201,7 @@ void AsmWizardPage::onPickTryTick() {
 
 // 20261031 ZJH 开始一次试跑：从第一发起，按模板串行发
 void AsmWizardPage::startTrialRun() {
+    if (refuseWhileGrabbing()) return;   // 20261104 ZJH P5-4 评审 M5：在拍时不开
     // 20261011 ZJH Q2e 评审 B-S1：一次试跑 = 拍目标 → 拍对象 → 计算三发串行（各等各的完成）。原来只发「计算」：计算段只用
     // 引擎变量里存着的 Mark，新工位从没拍过，必然全败；拍过的也只是对同一组旧 Mark 重算 N 遍，用时与偏差没有意义
     m_nRunStartMs = QDateTime::currentMSecsSinceEpoch();   // 20261011 ZJH 这一次从拍目标算起
@@ -3074,8 +3307,9 @@ void AsmWizardPage::onPoll() {
         m_nPollTicks = 0;        // 20261103 ZJH 重新数
         computeFacts(false);     // 20261103 ZJH 只算轻的（训没训、标没标用上回问到的）
         syncStrip();             // 20261103 ZJH 步骤条、主干卡跟上
-        if (m_eStep == AsmStep::Calib) m_pCalibCards->refreshThumbs();   // 20261104 ZJH P5-2 ② 的卡换上最近一帧
-        if (m_eStep == AsmStep::Mark) m_pMarkCards->refreshThumbs();     // 20261104 ZJH P5-2 ③ 的卡换上最近一帧
+        if (m_eStep == AsmStep::Shots) m_pShotCards->refreshThumbs();    // 20261104 ZJH P5-4 ① 的卡（产线拍了、别处钉了调机图）
+        if (m_eStep == AsmStep::Calib) m_pCalibCards->refreshThumbs();   // 20261104 ZJH P5-2 ② 的卡换上最近一帧（20261104 ZJH P5-4：与拍的那张取新的）
+        if (m_eStep == AsmStep::Mark) m_pMarkCards->refreshThumbs();     // 20261104 ZJH P5-2 ③ 的卡换上最近一帧（同上）
     }
 }
 
@@ -3398,6 +3632,7 @@ QString AsmWizardPage::autoTuneResultText() const { return m_pAutoTuneResult->te
 
 // 20261031 ZJH 第 4 步「一键调优」：经钩子异步调，跑完从 onAutoTuneDone 回来写汇总
 void AsmWizardPage::onAutoTune() {
+    if (refuseWhileGrabbing()) return;   // 20261104 ZJH P5-4 评审 M5：在拍时不开
     refreshTuneGate();   // 20261012 ZJH Q5 评审 B-8：发之前再核一次（此刻忙了就不发）
     if (!m_pAutoTune->isEnabled() || !m_hooks.fnAutoTune || !m_model.created()) return;   // 20261012 ZJH 没接上 / 没建 / 忙（按钮本来就灰着，兜底）
     const QString strAsm = stationName();   // 20261012 ZJH 调哪个装配工位（交回时核对还是不是它）

@@ -109,6 +109,9 @@
 #include <QScreen>   // 20260920 ZJH 兜底：窗口不许比屏幕大
 #include <QTimer>
 #include "SolutionAssembler.h"
+#include "SourceCameraEdit.h"    // 20261104 ZJH P5-4 六步页 ① 曝光：与图像源页同一份读写（solutionCameraFeature / writeSourceCameraFeature）
+#include "StationFrameSource.h"  // 20261104 ZJH P5-4 位置工位图从哪来（读盘来源没有可拍的）
+#include <atomic>                // 20261104 ZJH P5-4 「拍」：相机取流线程上抢第一帧
 #include "TrialCommAdapter.h"   // 20260927 ZJH ③ P3：试跑校验件与试跑自有真通道池（组合根接线）
 #include "CommConfig.h"         // 20261101 ZJH P2-2：编辑器「新建 PLC 通道」的 comm 段校验（注入 CommConfig::fromJson）
 #include "AppSettings.h"      // 20260909 ZJH 启动后自动运行开关
@@ -2369,8 +2372,10 @@ int main(int argc, char* argv[]) {
         asmHooks.fnRuntime = [](const QString& strSt) -> std::shared_ptr<quartz::assembly::AsmRuntime> { return s_pAsmAsm ? s_pAsmAsm->runtime(strSt) : nullptr; };
         // 20261031 ZJH 位置工位最近一帧的图幅，没有帧时为空尺寸
         // 20261102 ZJH 第 2 刀 P1（A8）：从向导钩子挪到这里——检查器基准段的「用图像中心」也要它（向导取同一份）
-        asmHooks.fnImageSize = [&window](const QString& strPosSt) {
-            const quartz::abi::FramePtr pFrame = window.latestFrame(strPosSt);   // 20261026 ZJH 记录缓存里那条带的帧
+        // 20261104 ZJH P5-4：没有产线帧时看这个位置的调机图（六步页卡上「拍」钉的那张；不开线也算拍到过图）
+        asmHooks.fnImageSize = [&window, &editor](const QString& strPosSt) {
+            quartz::abi::FramePtr pFrame = window.latestFrame(strPosSt);         // 20261026 ZJH 记录缓存里那条带的帧
+            if (!pFrame || !pFrame->hoImage.IsInitialized()) pFrame = editor.setupFrameOf(strPosSt);   // 20261104 ZJH 没有：调机图
             if (!pFrame || !pFrame->hoImage.IsInitialized()) return QSize();     // 20261031 ZJH 没有帧或帧里没图：给空尺寸
             Hlong nW = 0;   // 20261026 ZJH 宽
             Hlong nH = 0;   // 20261026 ZJH 高
@@ -2526,14 +2531,170 @@ int main(int argc, char* argv[]) {
         // 20261104 ZJH P5-2 Mark 卡的小图：位置工位最近一帧缩到长边 216。同一帧只缩一次——按帧记着（弱指针：帧释放了就重缩，
         // 不按地址认——新帧可能落在旧帧的地址上），六步页每秒问一回不重复缩大图
         auto pThumbCache = std::make_shared<QHash<QString, QPair<std::weak_ptr<const quartz::abi::Frame>, QImage>>>();
-        wizHooks.fnThumbnail = [&window, pThumbCache](const QString& strPosSt) {
-            const quartz::abi::FramePtr pFrame = window.latestFrame(strPosSt);                 // 20261104 ZJH 最近一帧
-            if (!pFrame || !pFrame->hoImage.IsInitialized()) return QImage();                  // 20261104 ZJH 没有帧 / 帧里没图
+        // 20261104 ZJH P5-4：这个位置定下来的调机图（卡上「拍」/ 从文件打开钉的那张 = 模板页训练用的那张）与产线最近一帧取时刻新的那张
+        // （评审 M3：产线 / 标定走位在拍时卡上跟着新帧走；拍过之后卡上就是拍的那张）
+        wizHooks.fnThumbnail = [&window, &editor, pThumbCache](const QString& strPosSt) {
+            quartz::abi::FramePtr pPin = editor.setupFrameOf(strPosSt);                         // 20261104 ZJH P5-4 调机图
+            if (pPin && !pPin->hoImage.IsInitialized()) pPin.reset();                           // 20261104 ZJH 没像素不算
+            quartz::abi::FramePtr pRun = window.latestFrame(strPosSt);                          // 20261104 ZJH 产线最近一帧
+            if (pRun && !pRun->hoImage.IsInitialized()) pRun.reset();                           // 20261104 ZJH 没像素不算
+            const quartz::abi::FramePtr pFrame = (pPin && pRun) ? (pRun->nTsUs > pPin->nTsUs ? pRun : pPin) : (pPin ? pPin : pRun);   // 20261104 ZJH 新的赢
+            if (!pFrame) return QImage();                                                       // 20261104 ZJH 两样都没有
             const auto it = pThumbCache->constFind(strPosSt);                                  // 20261104 ZJH 上回缩过的
             if (it != pThumbCache->constEnd() && it->first.lock() == pFrame) return it->second;   // 20261104 ZJH 还是那一帧：直接给
             const QImage img = quartz::ui::thumbnailOf(pFrame->hoImage, 216);                  // 20261104 ZJH 缩一次（拷一次像素）
             pThumbCache->insert(strPosSt, qMakePair(std::weak_ptr<const quartz::abi::Frame>(pFrame), img));   // 20261104 ZJH 记下
             return img;                                                                         // 20261104 ZJH 交回
+        };
+        // 20261104 ZJH P5-4（用户 11-04「这个图像源都没有怎么做」）：卡上「拍」——取这个位置工位一帧、钉成它的调机图。
+        // 产线在跑：钉它最近一帧（不打断检测取流）；停着：走相机预览单抓一帧（同设备窗口预览那一路：停检测取流、连续出图，第一帧到了就退预览），3 s 没出图算失败。
+        // 读盘来源（文件 / 文件夹）没有可拍的：图就是图像源那张，换图在模板页「从文件打开」
+        wizHooks.fnGrabPosition = [&solution, &assembler, &editor, &window](const QString& strPosSt, std::function<void(bool, const QString&)> fnDone, QString* pErr) -> bool {
+            const QString strSt = strPosSt;                                                 // 20261104 ZJH 拷一份（下面的回调晚于本次调用）
+            // 20261104 ZJH 评审 L5：先核调机态与改参数权限（拍了要写配方），再动相机
+            if (quartz::ui::AppMode::instance().mode() != quartz::ui::AppMode::Mode::Setup || !quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditParams)) {
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "拍照要在调机态、有「改参数」权限");
+                return false;                                                               // 20261104 ZJH 不拍
+            }
+            const quartz::vision::StationDef* pDef = solution.station(strSt);               // 20261104 ZJH 方案里的位置工位
+            if (!pDef) {                                                                    // 20261104 ZJH 没有
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "方案里没有位置工位「%1」").arg(strSt);
+                return false;                                                               // 20261104 ZJH 不拍
+            }
+            const quartz::vision::FrameSourceKind eKind = quartz::vision::frameSourceOf(*pDef).kind;   // 20261104 ZJH 图从哪来
+            if (eKind == quartz::vision::FrameSourceKind::File || eKind == quartz::vision::FrameSourceKind::Folder) {   // 20261104 ZJH 读盘来源
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "「%1」的图像源读盘（文件 / 文件夹）：图就是那一张，换图在模板页「从文件打开…」").arg(strSt);
+                return false;                                                               // 20261104 ZJH 不拍
+            }
+            const QString strCam = pDef->lstCameras.value(0);                               // 20261104 ZJH 它的相机
+            if (strCam.isEmpty()) {                                                         // 20261104 ZJH 没配相机
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "「%1」没配相机：先在 ① 位置表里选一台").arg(strSt);
+                return false;                                                               // 20261104 ZJH 不拍
+            }
+            if (assembler.started()) {                                                      // 20261104 ZJH 产线在跑：不抢检测取流，钉最近一帧
+                const quartz::abi::FramePtr pLatest = window.latestFrame(strSt);            // 20261104 ZJH 最近一帧
+                if (!pLatest || !pLatest->hoImage.IsInitialized()) {                        // 20261104 ZJH 还没拍过
+                    if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "产线在跑，「%1」还没拍过：等它拍一次（或先停线再拍）").arg(strSt);
+                    return false;                                                           // 20261104 ZJH 不拍
+                }
+                // 20261104 ZJH 下一拍再钉、再回报（与停线那一路一样是异步：调用方先记下「在拍」）；评审 L3：认编辑器（它先没了就不回）
+                QTimer::singleShot(0, &editor, [&editor, strSt, pLatest, fnDone] {
+                    QString strWhy;                                                         // 20261104 ZJH 钉不上的原因
+                    const bool bOk = editor.pinSetupFrameFor(strSt, pLatest, &strWhy);      // 20261104 ZJH 钉成调机图
+                    if (fnDone) fnDone(bOk, bOk ? QCoreApplication::translate("quartz::app::main", "产线在跑：「%1」钉的是它最近一帧").arg(strSt) : strWhy);
+                });
+                return true;                                                                // 20261104 ZJH 开始了
+            }
+            // 20261104 ZJH 停着：相机预览单抓一帧。bGot 在相机取流线程上抢（只投第一帧），收尾只在界面线程上做一次
+            struct GrabState {
+                std::atomic<bool> bGot{false};   // 20261104 ZJH 第一帧投出去了
+                bool bDone = false;              // 20261104 ZJH 收过尾（界面线程）
+            };
+            auto pState = std::make_shared<GrabState>();                                    // 20261104 ZJH 回调与兜底定时器共用
+            // 20261104 ZJH 收尾：退预览、钉图、回报（空帧 = 兜底到点没出图）
+            auto pFinish = std::make_shared<std::function<void(const quartz::abi::FramePtr&)>>(
+                [pState, &assembler, &editor, strSt, strCam, fnDone](const quartz::abi::FramePtr& pFrame) {
+                    if (pState->bDone) return;                                              // 20261104 ZJH 收过了（帧与兜底只认先到的）
+                    pState->bDone = true;                                                   // 20261104 ZJH 记下
+                    QString strEndErr;                                                      // 20261104 ZJH 退预览的原因（停线时退了相机就停着，不用管）
+                    assembler.endPreview(strCam, &strEndErr);                               // 20261104 ZJH 退预览
+                    if (!pFrame) {                                                          // 20261104 ZJH 兜底到点
+                            if (fnDone) fnDone(false, QCoreApplication::translate("quartz::app::main", "相机「%1」到时没出图：看相机连接、触发与光源").arg(strCam));
+                        return;                                                             // 20261104 ZJH 收完
+                    }
+                    QString strWhy;                                                         // 20261104 ZJH 钉不上的原因
+                    const bool bOk = editor.pinSetupFrameFor(strSt, pFrame, &strWhy);       // 20261104 ZJH 钉成调机图（里面深拷贝，池块随帧释放）
+                    if (fnDone) fnDone(bOk, bOk ? QCoreApplication::translate("quartz::app::main", "「%1」拍了一张（%2），已钉成它的调机图").arg(strSt, strCam) : strWhy);
+                });
+            QString strErr;                                                                 // 20261104 ZJH 起不了预览的原因
+            // 20261104 ZJH 回调在相机取流线程上：只抢第一张有像素的帧，投回界面线程收尾
+            const bool bStarted = assembler.beginPreview(strCam, [pState, pFinish, &editor](const quartz::abi::FramePtr& pFrame) {
+                if (!pFrame || !pFrame->hoImage.IsInitialized()) return;                    // 20261104 ZJH 空帧不算
+                if (pState->bGot.exchange(true)) return;                                    // 20261104 ZJH 已经投过一张
+                QMetaObject::invokeMethod(&editor, [pFinish, pFrame] { (*pFinish)(pFrame); }, Qt::QueuedConnection);   // 20261104 ZJH 回界面线程（评审 L3：认编辑器）
+            }, &strErr);
+            if (!bStarted) {                                                                // 20261104 ZJH 相机不在 / 正在预览 / 打不开
+                if (pErr) *pErr = QCoreApplication::translate("quartz::app::main", "相机「%1」拍不了：%2").arg(strCam, strErr);
+                return false;                                                               // 20261104 ZJH 不拍
+            }
+            // 20261104 ZJH 兜底时限：3 s，曝光长时按两倍曝光 + 1 s 放宽（评审 L4：曝光框上限 10 s）
+            bool bExpoOk = false;                                                           // 20261104 ZJH 方案里写没写曝光
+            const double dExpoUs = quartz::ui::solutionCameraFeature(solution, strCam, QStringLiteral("ExposureTime")).toDouble(&bExpoOk);   // 20261104 ZJH 方案里的曝光
+            const int nWaitMs = std::max(3000, bExpoOk ? static_cast<int>(dExpoUs / 1000.0 * 2.0) + 1000 : 0);   // 20261104 ZJH 等多久
+            QTimer::singleShot(nWaitMs, &editor, [pFinish] { (*pFinish)(quartz::abi::FramePtr()); });   // 20261104 ZJH 兜底（评审 L3：认编辑器）
+            return true;                                                                    // 20261104 ZJH 开始了
+        };
+        // 20261104 ZJH P5-4 ① 曝光：方案里写了就是它，没写问相机此刻的值（读不到 = -1）
+        wizHooks.fnExposureOf = [&solution, &devHooks](const QString& strCam) {
+            bool bOk = false;                                                                // 20261104 ZJH 读成数没有
+            double dUs = quartz::ui::solutionCameraFeature(solution, strCam, QStringLiteral("ExposureTime")).toDouble(&bOk);   // 20261104 ZJH 方案里的
+            if (bOk) return dUs;                                                             // 20261104 ZJH 有就是它
+            quartz::vision::FeatureInfo fi;                                                  // 20261104 ZJH 相机此刻
+            QString strErr;                                                                  // 20261104 ZJH 读不到的原因（不用）
+            if (devHooks.fnFeatureInfo && devHooks.fnFeatureInfo(strCam, QStringLiteral("ExposureTime"), &fi, &strErr)) dUs = fi.strValue.toDouble(&bOk);
+            return bOk ? dUs : -1.0;                                                         // 20261104 ZJH 读不到 = -1
+        };
+        // 20261104 ZJH P5-4 ① 曝光：逐台与图像源页同一条写法（先下发相机、再写方案），这几台合记一步撤销（评审 M2：原来每台一步、交错着合不上，
+        // 撤一次只回一台）；合并键按这几台：连点 1 s 内合一步。评审 M1：同图像源页核「设备设置」权限与调机态；写完设备窗口开着就刷参数表
+        wizHooks.fnSetExposure = [&solution, &undoSession, &devHooks, &deviceWin](const QStringList& lstCams, double dUs, QString* pMsg) {
+            if (quartz::ui::AppMode::instance().mode() != quartz::ui::AppMode::Mode::Setup || !quartz::ui::PermGuard::instance().can(quartz::ui::Capability::EditDevice)) {
+                if (pMsg) *pMsg = QCoreApplication::translate("quartz::app::main", "改曝光要在调机态、有「设备设置」权限");
+                return false;                                                                // 20261104 ZJH 不改
+            }
+            quartz::ui::SourceCameraHooks h;                                                 // 20261104 ZJH 只要读与下发
+            h.fnFeatureInfo = devHooks.fnFeatureInfo;                                        // 20261104 ZJH 读相机此刻的值（撤销要下发的旧值）
+            h.fnApplyLive = devHooks.fnApplyLive;                                            // 20261104 ZJH 在线下发
+            const QString strKey = QStringLiteral("ExposureTime");                           // 20261104 ZJH 曝光的参数名
+            const QString strLabel = QCoreApplication::translate("quartz::app::main", "曝光");   // 20261104 ZJH 提示里的参数名
+            const QString strNew = QString::number(dUs, 'f', 0);                             // 20261104 ZJH 要写的值
+            QVector<QPair<QString, QString>> vecBefore;                                      // 20261104 ZJH 写成的相机与它原来的值（撤销放回）
+            QStringList lstFail;                                                             // 20261104 ZJH 没成的（点名相机，评审 L9）
+            for (const QString& strCam : lstCams) {                                          // 20261104 ZJH 逐台
+                QString strBefore;                                                           // 20261104 ZJH 原来的值：先问相机此刻的，问不到用方案里的
+                quartz::vision::FeatureInfo fi;                                              // 20261104 ZJH 相机此刻
+                QString strInfoErr;                                                          // 20261104 ZJH 问不到的原因（不用）
+                if (h.fnFeatureInfo && h.fnFeatureInfo(strCam, strKey, &fi, &strInfoErr)) strBefore = fi.strValue;
+                if (strBefore.isEmpty()) strBefore = quartz::ui::solutionCameraFeature(solution, strCam, strKey);
+                QString strOne;                                                              // 20261104 ZJH 这一台的结果
+                if (quartz::ui::writeSourceCameraFeature(solution, nullptr, h, strCam, strKey, strNew, strLabel, &strOne)) {   // 20261104 ZJH 不各记各的撤销
+                    vecBefore.append(qMakePair(strCam, strBefore));                          // 20261104 ZJH 成了：记下原值
+                } else {                                                                     // 20261104 ZJH 没成
+                    lstFail << QCoreApplication::translate("quartz::app::main", "相机「%1」：%2").arg(strCam, strOne.isEmpty() ? QCoreApplication::translate("quartz::app::main", "没写成") : strOne);
+                }
+                deviceWin.refreshFeatureTableFor(strCam);                                    // 20261104 ZJH 设备窗口开着、看的正是这台：刷参数表
+            }
+            // 20261104 ZJH 写成的那几台合记一步：撤销逐台放回原值、重做逐台再写（撤 / 重做途中不登记）
+            if (!vecBefore.isEmpty() && !undoSession.stepping()) {
+                quartz::vision::Solution* pSol = &solution;                                  // 20261104 ZJH 方案活得比栈久（组合根栈上）
+                auto fnPut = [pSol, h, strKey, strLabel, &deviceWin](const QString& strCam, const QString& strValue, QString* pW) {   // 20261104 ZJH 放一台
+                    QString strOne;                                                          // 20261104 ZJH 结果
+                    const bool bOk = strValue.isEmpty() || quartz::ui::writeSourceCameraFeature(*pSol, nullptr, h, strCam, strKey, strValue, strLabel, &strOne);   // 20261104 ZJH 原来没有值：不放
+                    deviceWin.refreshFeatureTableFor(strCam);                                // 20261104 ZJH 设备窗口跟上
+                    if (!bOk && pW) *pW = strOne;                                            // 20261104 ZJH 交回原因
+                    return bOk;                                                              // 20261104 ZJH 放成没有
+                };
+                QStringList lstDone;                                                         // 20261104 ZJH 写成的相机（合并键、步名）
+                for (const auto& pr : vecBefore) lstDone << pr.first;
+                undoSession.recordAction(QCoreApplication::translate("quartz::app::main", "改对位相机 %1 的曝光").arg(lstDone.join(QStringLiteral("、"))),
+                                         [fnPut, vecBefore](QString* pW) {                   // 20261104 ZJH 撤销：逐台放回原值
+                                             bool bAll = true;                               // 20261104 ZJH 都放成了
+                                             for (const auto& pr : vecBefore) bAll = fnPut(pr.first, pr.second, pW) && bAll;
+                                             return bAll;
+                                         },
+                                         [fnPut, vecBefore, strNew](QString* pW) {           // 20261104 ZJH 重做：逐台再写
+                                             bool bAll = true;                               // 20261104 ZJH 都写成了
+                                             for (const auto& pr : vecBefore) bAll = fnPut(pr.first, strNew, pW) && bAll;
+                                             return bAll;
+                                         },
+                                         QStringLiteral("asmExpo/%1").arg(lstDone.join(QLatin1Char('|'))));   // 20261104 ZJH 连点 1 s 合一步
+            }
+            QStringList lstDone;                                                             // 20261104 ZJH 写成的相机（提示用）
+            for (const auto& pr : vecBefore) lstDone << pr.first;
+            if (pMsg) {                                                                      // 20261104 ZJH 说结果：没成的点名、成的列出
+                *pMsg = lstFail.isEmpty() ? QCoreApplication::translate("quartz::app::main", "曝光 %1 µs 已下发：%2").arg(strNew, lstDone.join(QStringLiteral("、")))
+                                          : lstFail.join(QStringLiteral("；"));
+            }
+            return lstFail.isEmpty();                                                        // 20261104 ZJH 都成了才算
         };
         // 20261023 ZJH P2-f1 第 3 步标定开始门：位置工位上的 Mark 训没训——与模板制作页、A 面模板状态同一个判法（isNodeTrained）
         wizHooks.fnMarkTrained = [&solution, &registry](const QString& strSt, const QString& strNode) {   // 20261102 ZJH 删 BV：不再带品种

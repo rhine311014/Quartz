@@ -4,6 +4,8 @@
 // 一排 Mark 卡——每个拍照位置（③ 产品 Mark）或每个标定来源（② 标定）一张：位置名 + 相机、用途 / 看哪个 Mark、最近一帧的小图、
 // 定位方式（产品 Mark：Mark 模板 / 找顶点）、训没训。「训练」= 在中间就地做这一条的模板（宿主把模板页摆在卡片下面，参数在模板图右边）；
 // 开着的那张框出来、按钮换成「收起」（再点一下收起下面的模板页）。卡片多了横着滚，不撑宽窗口。
+// 20261104 ZJH P5-4（用户 11-04「这个图像源都没有怎么做」）：每张卡加「拍」（同原型每个位置一张图、底下「拍」）——取这个位置一帧、钉成它的调机图；
+// ① 拍照位置那排卡不能训（bTrainable 假）：只露图、「拍」与「拍到了 / 没拍」
 // 本类不判断业务：卡片内容由页面按方案里那份定义算好递进来，这里只画与发点击
 // ============================================================================
 #include <QImage>
@@ -29,6 +31,7 @@ struct AsmMarkCardRow {
     QString strLocator;             // 定位方式：空 = Mark 模板，corner = 找顶点
     bool bLocatorEditable = false;  // 这张卡能不能换定位方式（产品 Mark 能；标定来源不能：标定只认 Mark）
     int nTrained = -1;              // 1 训过 / 0 没训 / -1 看不到（钩子没接上）
+    bool bTrainable = true;         // 20261104 ZJH P5-4 能不能训（① 拍照位置的卡不能：不露定位方式与「训练」，状态写拍没拍到）
 };
 
 // 20261104 ZJH 一排 Mark 卡
@@ -44,7 +47,8 @@ public:
     void refreshThumbs();                                // 20261104 ZJH 只重取小图（拍了新的一帧）
     void setOpen(const QString& strPosition);            // 20261104 ZJH 程序化标出模板开着的那张（不回发；空 = 谁都没开）
     QString openPosition() const { return m_strOpen; }   // 20261104 ZJH 模板开着的那张的位置名（空 = 没有）
-    void setBusy(bool bBusy, const QString& strWhy);     // 20261104 ZJH 忙（标定 / 试跑在跑）：「训练」灰、悬停说原因
+    void setBusy(bool bBusy, const QString& strWhy);     // 20261104 ZJH 忙（标定 / 试跑在跑）：「训练」灰、悬停说原因（20261104 ZJH P5-4「拍」一起灰）
+    void setGrabAvailable(bool bOn);                     // 20261104 ZJH P5-4 「拍」露不露（宿主没接上取帧 = 不露）
 
     // ---- 20261104 ZJH 用例口子（与用户点同一条路）----
     QStringList positions() const;                       // 各卡的位置名（按显示顺序）
@@ -54,12 +58,16 @@ public:
     bool pressTrain(const QString& strPosition);          // 点那张卡的「训练」/「收起」（没有 / 灰着 = 假）
     bool pickLocator(const QString& strPosition, const QString& strLocator);   // 那张卡的定位方式下拉选一项（没有 / 不能换 = 假）
     bool hasThumb(const QString& strPosition) const;      // 那张卡画上小图没有
+    bool grabEnabled(const QString& strPosition) const;   // 20261104 ZJH P5-4 那张卡的「拍」露着且能点（没有这张 = 假）
+    bool pressGrab(const QString& strPosition);           // 20261104 ZJH P5-4 点那张卡的「拍」（没有 / 藏着 / 灰着 = 假）
+    bool trainVisible(const QString& strPosition) const;  // 20261104 ZJH P5-4 那张卡露不露「训练」（① 的卡不露）
 
 signals:
     // 20261104 ZJH 开没开只由宿主 setOpen 说了算（它可能拒：正在画掩模；或者走整页兜底）——这两个只是请求
     void trainRequested(const QString& strPosition);                               // 20261104 ZJH 点了「训练」：请在下面开它
     void closeRequested();                                                         // 20261104 ZJH 开着的那张点了「收起」：请收起
     void locatorPicked(const QString& strPosition, const QString& strLocator);     // 20261104 ZJH 换了定位方式
+    void grabRequested(const QString& strPosition);                                // 20261104 ZJH P5-4 点了「拍」：请取这个位置一帧
 
 private:
     void onTrain(int nIndex);       // 20261104 ZJH 第 nIndex 张卡点了按钮
@@ -74,6 +82,7 @@ private:
     QString m_strOpen;                                  // 20261104 ZJH 模板开着的那张的位置名
     bool m_bBusy = false;                               // 20261104 ZJH 忙
     QString m_strBusyWhy;                               // 20261104 ZJH 忙的原因
+    bool m_bGrab = false;                               // 20261104 ZJH P5-4 「拍」露不露
 };
 
 }  // namespace quartz::ui

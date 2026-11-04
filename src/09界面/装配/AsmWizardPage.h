@@ -127,6 +127,14 @@ public:
     bool pressCalibMark(const QString& strPosition);       // 20261104 ZJH P5-2 按 ② 某张标定模板卡的按钮（训练 / 收起）
     AsmMarkCards* markCards() const { return m_pMarkCards; }     // 20261104 ZJH P5-2 ③ 那排产品 Mark 卡（用例读状态、小图、换定位方式）
     AsmMarkCards* calibCards() const { return m_pCalibCards; }   // 20261104 ZJH P5-2 ② 那排标定模板卡
+    AsmMarkCards* shotCards() const { return m_pShotCards; }     // 20261104 ZJH P5-4 ① 那排拍照位置卡（用例读拍没拍到、点「拍」）
+    bool pressGrabAll();                                         // 20261104 ZJH P5-4 点「全部位置一起拍」（藏着 / 灰着 = 假）
+    QSpinBox* exposureSpin() const { return m_pExpo; }           // 20261104 ZJH P5-4 ① 曝光框（用例改值、看露没露）
+    bool grabbing() const { return !m_strGrabbing.isEmpty(); }   // 20261104 ZJH P5-4 有一张在拍
+    void refreshCardImages();                                    // 20261104 ZJH P5-4 宿主叫：位置工位换了调机图——三排卡换图、步骤条跟上（不重问训没训）
+    // 20261104 ZJH P5-4 评审 M4：宿主装的拍照闸——给位置工位名，交回不能拍的原因（空 = 能拍）。就地模板正画着笔的那一条不拍（拍了配方里的调机图换了、模板还在旧图上训）
+    void setGrabGate(std::function<QString(const QString& strPositionStation)> fn) { m_fnGrabGate = std::move(fn); }
+    QString shotNote() const;                                    // 20261104 ZJH P5-4 ① 拍照那一行的说明 / 结果
     AsmKeyParams* keyParams() const { return m_pKeyParams; }     // 20261104 ZJH P5-3 ④ 那排关键参数卡
     QWidget* positionCellWidget(int nRow, int nCol) const;  // 拍照位置表某一格的部件（相机 / 用途 / 点号；用例核「没整张重摆」）
     bool setTrialCountUi(int n);                           // 改试跑次数
@@ -270,7 +278,17 @@ private:
     void syncCalibCards();                   // 20261104 ZJH P5-2 ② 标定模板卡（每个标定来源一张；位置没变只改字）
     void syncMarkCards();                    // 20261104 ZJH P5-2 ③ 产品 Mark 卡（每个拍照位置一张；位置没变只改字）
     void syncCardsOpen();                    // 20261104 ZJH P5-2 两排卡里开着的那张跟宿主说的对齐
-    void syncCardsBusy();                    // 20261104 ZJH P5-2 评审 4：忙态变了两排卡的「训练」都跟上（标定 / 试跑 / 一键调优 / 示教在跑时灰）
+    void syncCardsBusy();                    // 20261104 ZJH P5-2 评审 4：忙态变了两排卡的「训练」都跟上（标定 / 试跑 / 一键调优 / 示教在跑时灰；20261104 ZJH P5-4 在拍时「拍」「训练」也灰）
+    // ---- 20261104 ZJH P5-4（用户 11-04「这个图像源都没有怎么做」）：① 拍照一行与位置卡、三排卡上的「拍」 ----
+    void syncShotCards();                    // 20261104 ZJH ① 拍照位置卡（每个位置一张：图、「拍」、拍没拍到）
+    void syncExposureRow();                  // 20261104 ZJH ① 曝光框跟方案（位置用到的相机；正在敲时不覆盖）
+    void onExposureEdited(int nUs);          // 20261104 ZJH ① 改了曝光：位置用到的每台相机都下发、写方案
+    void startGrabs(const QStringList& lstPositions);   // 20261104 ZJH 排队拍这些位置（一个一个来：几个位置可能共用一台相机）
+    void grabNext();                         // 20261104 ZJH 拍队列里下一个（空了收尾说一句）
+    void onGrabDone(const QString& strPosition, bool bOk, const QString& strMsg);   // 20261104 ZJH 一张拍回来了
+    void refreshAllThumbs();                 // 20261104 ZJH 三排卡都换图（拍了新的一张）
+    QStringList positionCameras() const;     // 20261104 ZJH 位置用到的相机（去重、按表顺序）
+    bool refuseWhileGrabbing();              // 20261104 ZJH 评审 M5：在拍 / 排着要拍时不开标定、试跑、调优、示教——说一句，交回真
     void requestTemplateFor(const QString& strPosition);   // 20261104 ZJH P5-2 卡片点了「训练」：按位置名找到位置工位与 Mark 节点，请宿主就地开
     QString positionStationOf(const assembly::AsmPosition& p) const;   // 20261023 ZJH P2-f1 位置工位名（没写按装配工位名拼；三处共用）
     void refreshTrialGate();                 // 「试跑」的可用与原因、拾取示教一行
@@ -331,6 +349,17 @@ private:
     QSlider* m_pCount = nullptr;             // 位置数
     QLabel* m_pCountLbl = nullptr;           // 「4 个」
     QTableWidget* m_pTable = nullptr;        // 拍照位置表
+    // 20261104 ZJH P5-4 ① 拍照一行（原型：曝光、「全部位置一起拍」、每个位置一张图与「拍」）
+    AsmMarkCards* m_pShotCards = nullptr;    // 20261104 ZJH 拍照位置卡
+    QPushButton* m_pGrabAll = nullptr;       // 20261104 ZJH 全部位置一起拍
+    QSpinBox* m_pExpo = nullptr;             // 20261104 ZJH 曝光（µs；0 = 读不到）
+    ElidedChip* m_pShotWhy = nullptr;        // 20261104 ZJH 这一行的说明 / 结果
+    QStringList m_lstGrabQueue;              // 20261104 ZJH 排着要拍的位置
+    QString m_strGrabbing;                   // 20261104 ZJH 正在拍的位置（空 = 没在拍）
+    QStringList m_lstGrabFails;              // 20261104 ZJH 这一轮没拍到的（原因）
+    int m_nGrabOk = 0;                       // 20261104 ZJH 这一轮拍到的个数
+    QString m_strGrabLastMsg;                // 20261104 ZJH 这一轮最后拍到的那张的说明（只拍一个时原样说）
+    std::function<QString(const QString&)> m_fnGrabGate;   // 20261104 ZJH 评审 M4 宿主装的拍照闸（空 = 不拦）
     QComboBox* m_pTrigger = nullptr;         // 触发来源
     QComboBox* m_pTrigChannel = nullptr;     // 触发通道
     QComboBox* m_pSync = nullptr;            // 20261013 ZJH Q10a-T6 相机同步（软触发并行 / IO 硬触发同步）

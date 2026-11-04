@@ -196,7 +196,14 @@ public:
     // 来源 Pinned、strLabel = 芯片上那句；没有图时 pFrame 空、strLabel 说为什么
     SetupImage setupImageFor(const QString& strStation);
     // 把调机图换成盘上这张（模板页翻图 / 从文件打开走这里）：只换编辑器正打开的那个工位（别的工位交回假、*pWhy 说原因）
+    // 20261104 ZJH P5-4：编辑器开着对位工位时，它名下的位置工位也能换（见 pinSetupFrameFor）
     bool pinSetupImageFile(const QString& strStation, const QString& strFile, QString* pWhy);
+    // 20261104 ZJH P5-4（用户 11-04「这个图像源都没有怎么做」）：对位工位调机时编辑器停在主干上，位置工位的调机图由六步页卡上「拍」换——
+    // 这一帧深拷贝、存成配方资产 PNG（同「用最新一帧」），写进它图像源的 setupImage。只认编辑器此刻的工位、或它名下的位置工位（assemblyOwner 对得上）：
+    // 位置工位的流程不在画布上，直接写方案（接了会话撤销栈记一步，撤销 / 重做按参数里记的那张重定）。换了发 setupImageChangedFor
+    bool pinSetupFrameFor(const QString& strStation, const abi::FramePtr& pFrame, QString* pWhy);
+    abi::FramePtr setupFrameOf(const QString& strStation);   // 20261104 ZJH P5-4 这个工位此刻定下来的调机图原图（来自盘上一张；不转灰度、不刷芯片、不自动钉产线帧；六步页小图 / 拍没拍到用，没有为空）
+    bool ownsPosition(const QString& strStation) const;      // 20261104 ZJH P5-4 是编辑器此刻那个对位工位名下的位置工位
     bool stepSetupImage(int nDelta, QString* pWhy);   // 「‹ 上一张」（−1）/「下一张 ›」（+1）：同一文件夹里前后翻，到头循环
     bool openSetupImageFile(QString* pWhy);           // 「从文件打开…」：起始目录 = 调机图所在目录或图像源的目录；取消交回假、不报错
     bool pinLatestFrame(QString* pWhy);               // 「用最新一帧」：运行格子帧与编辑器收到的记录帧取新的，存成配方资产 assets/<工位>/…png
@@ -433,6 +440,8 @@ signals:
     void limitSheetRequested(const QString& strStation, const QString& strNode, const QString& strField);
     // 20261102 ZJH P3-4（第 11 条「上下限页不认试跑」）：本地试跑跑完、结果画上了（有显示包才发）——宿主开着的上下限总表据此刷新
     void trialFinished(const QString& strStation);
+    // 20261104 ZJH P5-4 编辑器当前工位名下的位置工位换了调机图（六步页「拍」、模板页从文件打开、撤销 / 重做那一步）——宿主刷卡上的图、开着的模板页
+    void setupImageChangedFor(const QString& strStation);
     void topologyApplied(const QString& strStation);                                              // 20260907 ZJH replaceFlow 成功、且需要重建时 fnApplyTopology 也成功之后（仅版面变化不重建也会发）
     // 20260930 ZJH 原来这里还有 nodeSetupRequested(工位, 节点, 动作, 键)：属性面板的训练 / 编辑掩模 / 编辑负区域与
     // 双击画布卡片都喊它去开节点设置窗口。用户 09-30「点训练有弹出面板了，不用弹出了，后面都用这种模式」之后
@@ -603,6 +612,12 @@ private:
     // 20261102 ZJH 换调机图：先把 pinNew 钉上，再把 strValue 写进图像源的 setupImage（一步撤销，strText = 撤销栈里的说法），排一次整条跑。写不进去退回原来那张
     bool changeSetupImage(const PinnedImage& pinNew, const QString& strValue, const QString& strText, QString* pWhy);
     bool pinFileAsSetup(const QString& strFile, QString* pWhy);   // 20261102 ZJH 读这张盘上的图、钉成调机图（翻图 / 从文件打开 / 模板页共用）
+    bool pinFileAsSetupFor(const QString& strStation, const QString& strFile, QString* pWhy);   // 20261104 ZJH P5-4 同上，指定工位（当前工位走画布命令，名下位置工位直写方案）
+    // 20261104 ZJH P5-4 名下位置工位换调机图：钉上、写方案、记一步撤销（strText = 撤销栈里的说法）；写不进去退回原来那张
+    bool changeOwnedSetupImage(const QString& strStation, const PinnedImage& pinNew, const QString& strValue, const QString& strText, QString* pWhy);
+    bool writeOwnedSetupParam(const QString& strStation, const QString& strSrcNode, const QString& strValue, QString* pWhy);   // 20261104 ZJH P5-4 撤销 / 重做：只写参数（钉着的按来源签名自动重定）
+    // 20261104 ZJH P5-4 相机帧存成配方资产 <资产前缀>/<工位>/<图像源>.setup_<时刻>.png（「用最新一帧」与「拍」共用）：*pRel = 写进参数的相对路径
+    bool writeSetupAsset(const QString& strStation, const QString& strSrcNode, const abi::FramePtr& pCopy, QString* pRel, QString* pAbs, QString* pWhy);
     void queuePinnedRun(const QString& strLabel);                 // 20261102 ZJH 排一次「换图后整条跑一遍」
     void runQueuedPinned();                                       // 20261102 ZJH 排着的那一遍到点：执行器忙就等这一轮回来
     bool isLocalStation(const QString& strStation) const;  // 20260907 ZJH M2：这个工位是不是本机执行（strExecutor=="local"），与工位下拉同一份来源

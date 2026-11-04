@@ -30,12 +30,12 @@ constexpr int kThumbH = 140;       // 20261104 ZJH 小图高
 
 }  // namespace
 
-// 20261104 ZJH 一张 Mark 卡：顶行「位置名 相机 …… 状态」、用途一行、小图、定位方式、「训练」/「收起」
+// 20261104 ZJH 一张 Mark 卡：顶行「位置名 相机 …… 状态」、用途一行、小图、定位方式、「拍」「训练」/「收起」（20261104 ZJH P5-4 加「拍」）
 class AsmMarkCardFrame : public QFrame {
 public:
     // 20261104 ZJH 构造：建各行；点按钮、换定位方式交给 Mark 卡排
-    AsmMarkCardFrame(std::function<void()> fnTrain, std::function<void(const QString&)> fnLocator, QWidget* pParent)
-        : QFrame(pParent), m_fnTrain(std::move(fnTrain)), m_fnLocator(std::move(fnLocator)) {
+    AsmMarkCardFrame(std::function<void()> fnTrain, std::function<void()> fnGrab, std::function<void(const QString&)> fnLocator, QWidget* pParent)
+        : QFrame(pParent), m_fnTrain(std::move(fnTrain)), m_fnGrab(std::move(fnGrab)), m_fnLocator(std::move(fnLocator)) {
         setObjectName(QStringLiteral("asmMarkCard"));   // 20261104 ZJH 样式表按名字选中（裸类名选择器不命中）
         setFixedWidth(kCardWidth);                       // 20261104 ZJH 定宽：一排横着滚
         auto* pV = new QVBoxLayout(this);                // 20261104 ZJH 竖排
@@ -71,20 +71,30 @@ public:
             if (m_fnLocator) m_fnLocator(m_pLocator->currentData().toString());   // 20261104 ZJH 报给卡排
         });
         pV->addWidget(m_pLocator);                       // 20261104 ZJH 第四行
+        auto* pBtns = new QHBoxLayout();                 // 20261104 ZJH P5-4 最后一行：「拍」与「训练」并排（不加卡高）
+        pBtns->setSpacing(uiTokens().nSpace1);           // 20261104 ZJH 两颗之间
+        m_pGrab = new QPushButton(QCoreApplication::translate("AsmMarkCards", "拍"), this);   // 20261104 ZJH P5-4 取这个位置一帧
+        m_pGrab->setObjectName(QStringLiteral("asmMarkGrab"));     // 20261104 ZJH 用例按名字找
+        connect(m_pGrab, &QPushButton::clicked, this, [this] {     // 20261104 ZJH 点了交给卡排
+            if (m_fnGrab) m_fnGrab();
+        });
+        pBtns->addWidget(m_pGrab, 1);                    // 20261104 ZJH 左边
         m_pTrain = new QPushButton(this);                // 20261104 ZJH 训练 / 收起（字在 syncButton 里写）
         m_pTrain->setObjectName(QStringLiteral("asmMarkTrain"));   // 20261104 ZJH 用例按名字找
         connect(m_pTrain, &QPushButton::clicked, this, [this] {    // 20261104 ZJH 点了交给卡排
             if (m_fnTrain) m_fnTrain();
         });
-        pV->addWidget(m_pTrain);                         // 20261104 ZJH 最后一行
+        pBtns->addWidget(m_pTrain, 1);                   // 20261104 ZJH 右边
+        pV->addLayout(pBtns);                            // 20261104 ZJH 最后一行
         syncButton();                                    // 20261104 ZJH 按钮字与可用
         restyle();                                       // 20261104 ZJH 外框按主题
     }
-    // 20261104 ZJH 换内容（忙不忙一起给）
-    void setRow(const AsmMarkCardRow& r, bool bBusy, const QString& strBusyWhy) {
+    // 20261104 ZJH 换内容（忙不忙、「拍」露不露一起给）
+    void setRow(const AsmMarkCardRow& r, bool bBusy, const QString& strBusyWhy, bool bGrab) {
         m_row = r;                                       // 20261104 ZJH 记下
         m_bBusy = bBusy;                                 // 20261104 ZJH 忙
         m_strBusyWhy = strBusyWhy;                       // 20261104 ZJH 忙的原因
+        m_bGrabOn = bGrab;                               // 20261104 ZJH P5-4 「拍」露不露
         m_pName->setText(r.strPosition);                 // 20261104 ZJH 位置名
         m_pCam->setText(r.strCamera);                    // 20261104 ZJH 相机
         m_pSub->setChipText(r.strSub);                   // 20261104 ZJH 用途一行
@@ -94,7 +104,23 @@ public:
             const QSignalBlocker blk(m_pLocator);        // 20261104 ZJH 程序化选不发
             m_pLocator->setCurrentIndex(isCorner() ? 1 : 0);   // 20261104 ZJH 对到这一张的定位方式
         }
-        m_pLocator->setVisible(r.bLocatorEditable);      // 20261104 ZJH 标定来源不露（标定只认 Mark）
+        m_pLocator->setVisible(r.bLocatorEditable && r.bTrainable);   // 20261104 ZJH 标定来源不露（标定只认 Mark）；20261104 ZJH P5-4 ① 的卡不露
+        m_pTrain->setVisible(r.bTrainable);              // 20261104 ZJH P5-4 ① 的卡不训
+        m_pGrab->setVisible(m_bGrabOn);                  // 20261104 ZJH P5-4 接上了取帧才露
+        syncStatus();                                    // 20261104 ZJH 状态字与颜色
+        syncButton();                                    // 20261104 ZJH 按钮跟上
+    }
+    // 20261104 ZJH 状态字与颜色：能训的卡写训没训；20261104 ZJH P5-4 ① 的卡写拍没拍到（按画上图没有）
+    void syncStatus() {
+        const AsmMarkCardRow& r = m_row;                 // 20261104 ZJH 此刻的内容
+        if (!r.bTrainable) {                             // 20261104 ZJH P5-4 ① 拍照位置的卡
+            m_pStatus->setText(m_bThumb ? QCoreApplication::translate("AsmMarkCards", "拍到了") : QCoreApplication::translate("AsmMarkCards", "没拍"));
+            const bool bShot = m_bThumb;                 // 20261104 ZJH 按值捕获
+            bindThemedStyle(m_pStatus, [bShot](const ThemeTokens& tk) {   // 20261104 ZJH 拍到了绿、没拍次要色
+                return QStringLiteral("color:%1;").arg((bShot ? tk.colorOkText : tk.colorTextDim).name());   // i18n: skip（样式）
+            });
+            return;
+        }
         QString strStatus;                               // 20261104 ZJH 状态字
         if (isCorner()) {                                // 20261104 ZJH 找顶点不用训
             strStatus = QCoreApplication::translate("AsmMarkCards", "找顶点");
@@ -113,7 +139,6 @@ public:
             const QColor col = bCorner ? tk.colorTextDim : nTrained > 0 ? tk.colorOkText : nTrained == 0 ? tk.colorWarnText : tk.colorTextDim;   // 20261104 ZJH 同上面的判法
             return QStringLiteral("color:%1;").arg(col.name());   // i18n: skip（样式）
         });
-        syncButton();                                    // 20261104 ZJH 按钮跟上
     }
     // 20261104 ZJH 换小图（空图 = 「还没拍过」）
     void setThumb(const QImage& img) {
@@ -122,12 +147,15 @@ public:
             m_pThumb->setPixmap(QPixmap::fromImage(img.scaled(kThumbW, kThumbH, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
         } else {                                         // 20261104 ZJH 没有：清图写占位字
             m_pThumb->setPixmap(QPixmap());
-            m_pThumb->setText(QCoreApplication::translate("AsmMarkCards", "还没拍过"));
+            // 20261104 ZJH P5-4：露着「拍」时说点它（不用开线）
+            m_pThumb->setText(m_bGrabOn ? QCoreApplication::translate("AsmMarkCards", "还没拍过：点「拍」取一张") : QCoreApplication::translate("AsmMarkCards", "还没拍过"));
         }
+        if (!m_row.bTrainable) syncStatus();             // 20261104 ZJH P5-4 ① 的卡：拍没拍到跟着图
     }
     bool hasThumb() const { return m_bThumb; }           // 20261104 ZJH 画上小图没有
     QString statusText() const { return m_pStatus->text(); }   // 20261104 ZJH 状态那一行
     QPushButton* trainButton() const { return m_pTrain; }      // 20261104 ZJH 「训练」/「收起」
+    QPushButton* grabButton() const { return m_pGrab; }        // 20261104 ZJH P5-4 「拍」
     QComboBox* locatorCombo() const { return m_pLocator; }     // 20261104 ZJH 定位方式
     // 20261104 ZJH 模板开着没有：框与按钮字跟上
     void setOpen(bool bOn) {
@@ -141,6 +169,9 @@ private:
     bool isCorner() const { return m_row.strLocator == QLatin1String(assembly::kAsmLocatorCorner); }   // 20261104 ZJH 找顶点
     // 20261104 ZJH 按钮：开着写「收起」（随时能点）；否则「训练」，找顶点不用训、忙时灰，悬停说原因或去哪做
     void syncButton() {
+        m_pGrab->setEnabled(!m_bBusy);   // 20261104 ZJH P5-4 「拍」：忙时灰（相机在被标定 / 试跑用，或上一张还没拍回来）
+        m_pGrab->setToolTip(m_bBusy ? m_strBusyWhy
+                                    : QCoreApplication::translate("AsmMarkCards", "从这个位置的相机取一帧（不用开线），钉成它的调机图：下面训练、图上框 Mark 都用这一张"));
         if (m_bOpen) {                // 20261104 ZJH 下面开着这一条的模板
             m_pTrain->setText(QCoreApplication::translate("AsmMarkCards", "收起"));
             m_pTrain->setEnabled(true);   // 20261104 ZJH 收起不受忙限制
@@ -167,12 +198,14 @@ private:
     }
 
     std::function<void()> m_fnTrain;                  // 20261104 ZJH 点了按钮
+    std::function<void()> m_fnGrab;                   // 20261104 ZJH P5-4 点了「拍」
     std::function<void(const QString&)> m_fnLocator;  // 20261104 ZJH 换了定位方式
     AsmMarkCardRow m_row;                             // 20261104 ZJH 此刻的内容
     bool m_bOpen = false;                             // 20261104 ZJH 下面开着这一条的模板
     bool m_bBusy = false;                             // 20261104 ZJH 忙
     QString m_strBusyWhy;                             // 20261104 ZJH 忙的原因
     bool m_bThumb = false;                            // 20261104 ZJH 画上小图没有
+    bool m_bGrabOn = false;                           // 20261104 ZJH P5-4 「拍」露不露
     QLabel* m_pName = nullptr;                        // 20261104 ZJH 位置名
     QLabel* m_pCam = nullptr;                         // 20261104 ZJH 相机
     QLabel* m_pStatus = nullptr;                      // 20261104 ZJH 训没训
@@ -180,6 +213,7 @@ private:
     QLabel* m_pThumb = nullptr;                       // 20261104 ZJH 小图
     QComboBox* m_pLocator = nullptr;                  // 20261104 ZJH 定位方式
     QPushButton* m_pTrain = nullptr;                  // 20261104 ZJH 训练 / 收起
+    QPushButton* m_pGrab = nullptr;                   // 20261104 ZJH P5-4 拍
 };
 
 // 20261104 ZJH 建滚动区与横排（卡片多了横着滚，不撑宽窗口）
@@ -220,13 +254,14 @@ void AsmMarkCards::setCards(const QVector<AsmMarkCardRow>& vecCards) {
             const int nIndex = static_cast<int>(i);         // 20261104 ZJH 第几张
             const QString strPos = vecCards.at(i).strPosition;   // 20261104 ZJH 位置名（下拉回调按它报）
             auto* p = new AsmMarkCardFrame([this, nIndex] { onTrain(nIndex); },
+                                           [this, strPos] { emit grabRequested(strPos); },   // 20261104 ZJH P5-4 点了「拍」：报位置名
                                            [this, strPos](const QString& strLoc) { emit locatorPicked(strPos, strLoc); }, m_pLay->parentWidget());
             m_pLay->insertWidget(m_pLay->count() - 1, p);   // 20261104 ZJH 插在弹簧之前
             m_vecFrames << p;                               // 20261104 ZJH 记下
         }
     }
     m_vecRows = vecCards;                               // 20261104 ZJH 记下内容
-    for (qsizetype i = 0; i < vecCards.size(); ++i) m_vecFrames.at(i)->setRow(vecCards.at(i), m_bBusy, m_strBusyWhy);   // 20261104 ZJH 逐张换内容
+    for (qsizetype i = 0; i < vecCards.size(); ++i) m_vecFrames.at(i)->setRow(vecCards.at(i), m_bBusy, m_strBusyWhy, m_bGrab);   // 20261104 ZJH 逐张换内容
     if (!bSame) refreshThumbs();                        // 20261104 ZJH 新卡取一次小图
     if (!bSame) syncMinHeight();                        // 20261104 ZJH 张数变了：最小高跟上
     if (indexOf(m_strOpen) < 0) m_strOpen.clear();      // 20261104 ZJH 开着的那张没了
@@ -251,7 +286,15 @@ void AsmMarkCards::setBusy(bool bBusy, const QString& strWhy) {
     if (m_bBusy == bBusy && m_strBusyWhy == strWhy) return;   // 20261104 ZJH 没变
     m_bBusy = bBusy;                                          // 20261104 ZJH 记下
     m_strBusyWhy = strWhy;                                    // 20261104 ZJH 原因
-    for (qsizetype i = 0; i < m_vecFrames.size(); ++i) m_vecFrames.at(i)->setRow(m_vecRows.at(i), m_bBusy, m_strBusyWhy);   // 20261104 ZJH 逐张重设
+    for (qsizetype i = 0; i < m_vecFrames.size(); ++i) m_vecFrames.at(i)->setRow(m_vecRows.at(i), m_bBusy, m_strBusyWhy, m_bGrab);   // 20261104 ZJH 逐张重设
+}
+
+// 20261104 ZJH P5-4 「拍」露不露：各张跟上（占位字一起换：露着时说点「拍」）
+void AsmMarkCards::setGrabAvailable(bool bOn) {
+    if (m_bGrab == bOn) return;   // 20261104 ZJH 没变
+    m_bGrab = bOn;                // 20261104 ZJH 记下
+    for (qsizetype i = 0; i < m_vecFrames.size(); ++i) m_vecFrames.at(i)->setRow(m_vecRows.at(i), m_bBusy, m_strBusyWhy, m_bGrab);   // 20261104 ZJH 逐张重设
+    refreshThumbs();              // 20261104 ZJH 占位字跟上
 }
 
 // 20261104 ZJH 第 nIndex 张点了按钮：开着的点 = 收起，别的点 = 开它
@@ -332,6 +375,27 @@ bool AsmMarkCards::pickLocator(const QString& strPosition, const QString& strLoc
 bool AsmMarkCards::hasThumb(const QString& strPosition) const {
     const int n = indexOf(strPosition);              // 20261104 ZJH 第几张
     return n >= 0 && m_vecFrames.at(n)->hasThumb();  // 20261104 ZJH 有这张且画上了
+}
+
+// 20261104 ZJH P5-4 用例口子：那张卡的「拍」露着且能点（isHidden 不看祖先：页没露时也能问）
+bool AsmMarkCards::grabEnabled(const QString& strPosition) const {
+    const int n = indexOf(strPosition);                     // 20261104 ZJH 第几张
+    if (n < 0) return false;                                // 20261104 ZJH 没有这张
+    QPushButton* p = m_vecFrames.at(n)->grabButton();       // 20261104 ZJH 它的「拍」
+    return !p->isHidden() && p->isEnabled();                // 20261104 ZJH 露着且亮着
+}
+
+// 20261104 ZJH P5-4 用例口子：点那张卡的「拍」
+bool AsmMarkCards::pressGrab(const QString& strPosition) {
+    if (!grabEnabled(strPosition)) return false;            // 20261104 ZJH 没有 / 藏着 / 灰着
+    m_vecFrames.at(indexOf(strPosition))->grabButton()->click();   // 20261104 ZJH 与用户点同一条路
+    return true;                                            // 20261104 ZJH 点到了
+}
+
+// 20261104 ZJH P5-4 用例口子：那张卡露不露「训练」
+bool AsmMarkCards::trainVisible(const QString& strPosition) const {
+    const int n = indexOf(strPosition);                                  // 20261104 ZJH 第几张
+    return n >= 0 && !m_vecFrames.at(n)->trainButton()->isHidden();      // 20261104 ZJH 有这张且没藏
 }
 
 }  // namespace quartz::ui

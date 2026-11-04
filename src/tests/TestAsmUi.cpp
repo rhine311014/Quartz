@@ -60,6 +60,7 @@
 #include "AsmWizardPage.h"       // 20261011 ZJH Q2e-T6 被测：调机态第三页「新建装配工位」（20261103 ZJH P5 对位工位六步页）
 #include "AsmStepStrip.h"        // 20261103 ZJH P5 被测：六步步骤条
 #include "AsmMarkCards.h"   // 20261104 ZJH P5-2 被测：一排 Mark 卡
+#include "PathExpand.h"     // 20261104 ZJH P5-4 资产相对路径展开（abi::resolveRecipePath）
 #include "AsmKeyParams.h"   // 20261104 ZJH P5-3 被测：④ 关键参数卡
 #include "ElidedChip.h"     // 20261104 ZJH P5 走查：主干栏画布时那一句
 #include "AsmTrunkRail.h"        // 20261103 ZJH P5 被测：左栏对位主干
@@ -7482,6 +7483,277 @@ int scenarioWizardPick() {
 
 // 20261026 ZJH P2-g3 / g4 向导「上料定位」：芯片 → 一行目标+对象、闭环 / 复检关 →「看哪个 Mark」进草稿 → 生成（补了标定点）→ 第 4 步基准行没设、
 // 产线没起时灰 → 第 5 步试跑门点名没设基准 → 用图像中心 / 填数（钩子收到、行上写出来）→ 当前这件没拍过说先拍 → 试跑门放开
+// 20261104 ZJH P5-4（用户 11-04「这个图像源都没有怎么做」）：六步页上「拍」——① 每个位置一张卡、「全部位置一起拍」、曝光；② ③ 卡上「拍」；
+// 拍 = 组合根取一帧交编辑器钉成位置工位的调机图（真编辑器：写方案参数、存资产、记一步撤销）；就地模板用这张图，从文件打开也钉得上
+int scenarioWizardGrab() {
+    auto* pRig = new AsmUiRig();   // 20261104 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    auto* pSession = new UndoSession(pRig->sol);   // 20261104 ZJH 方案会话的撤销栈（故意不释放：同组合根，活得比编辑器久）
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    // 20261104 ZJH 假取帧：记调用、同时在拍的最多几张、拒哪几个；拍回来照组合根交编辑器钉图
+    struct GrabLog {
+        QStringList lstCalls;        // 被叫的位置工位（按顺序）
+        int nInFlight = 0;           // 此刻在拍的
+        int nMaxInFlight = 0;        // 同时在拍的最多几张
+        QSet<QString> setRefuse;     // 当场拒的位置工位
+    };
+    auto* pGrab = new GrabLog();     // 20261104 ZJH 故意不释放
+    auto* pExpo = new QHash<QString, double>{{QStringLiteral("相机1"), 3000.0}, {QStringLiteral("相机2"), 4000.0}};   // 20261104 ZJH 假相机曝光
+    auto* pExpoSets = new QStringList();   // 20261104 ZJH 下发过哪几台
+    AsmWizardHooks wh;
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStationsStayPut(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList(); };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };   // 20261104 ZJH 没开线
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    wh.fnMarkTrained = [](const QString&, const QString&) { return false; };
+    // 20261104 ZJH 图幅与小图同组合根：先看编辑器里这个位置的调机图
+    wh.fnImageSize = [r](const QString& strSt) {
+        const quartz::abi::FramePtr p = r->pEditor->setupFrameOf(strSt);
+        if (!p || !p->hoImage.IsInitialized()) return QSize();
+        Hlong nW = 0, nH = 0;
+        p->hoImage.GetImageSize(&nW, &nH);
+        return QSize(static_cast<int>(nW), static_cast<int>(nH));
+    };
+    wh.fnThumbnail = [r](const QString& strSt) {
+        const quartz::abi::FramePtr p = r->pEditor->setupFrameOf(strSt);
+        if (!p || !p->hoImage.IsInitialized()) return QImage();
+        QImage img(64, 48, QImage::Format_Grayscale8);
+        img.fill(128);
+        return img;
+    };
+    wh.fnGrabPosition = [r, pGrab](const QString& strSt, std::function<void(bool, const QString&)> fnDone, QString* pErr) {
+        pGrab->lstCalls << strSt;
+        if (pGrab->setRefuse.contains(strSt)) {   // 20261104 ZJH 当场拒
+            if (pErr) *pErr = QStringLiteral("假相机拒了「%1」").arg(strSt);
+            return false;
+        }
+        ++pGrab->nInFlight;
+        pGrab->nMaxInFlight = std::max(pGrab->nMaxInFlight, pGrab->nInFlight);
+        QTimer::singleShot(40, qApp, [r, pGrab, strSt, fnDone] {   // 20261104 ZJH 晚一点回来（同真相机）
+            --pGrab->nInFlight;
+            auto p = std::make_shared<quartz::abi::Frame>();
+            HalconCpp::HImage img;
+            img.GenImageConst("byte", 640, 480);
+            p->hoImage = img;
+            p->strCamera = QStringLiteral("相机1");
+            QString strWhy;
+            const bool bOk = r->pEditor->pinSetupFrameFor(strSt, p, &strWhy);
+            fnDone(bOk, bOk ? QStringLiteral("钉上了「%1」").arg(strSt) : strWhy);
+        });
+        return true;
+    };
+    wh.fnExposureOf = [pExpo](const QString& strCam) { return pExpo->value(strCam, -1.0); };
+    auto* pExpoCalls = new int(0);   // 20261104 ZJH 改曝光的钩子被叫了几次（几台一次交）
+    wh.fnSetExposure = [pExpo, pExpoSets, pExpoCalls](const QStringList& lstCams, double dUs, QString* pMsg) {
+        ++*pExpoCalls;
+        for (const QString& strCam : lstCams) {
+            pExpo->insert(strCam, dUs);
+            *pExpoSets << strCam;
+        }
+        if (pMsg) *pMsg = QStringLiteral("ok");
+        return true;
+    };
+    auto* pWiz = new AsmWizardPage();   // 20261104 ZJH 运行画面认它作父
+    pWiz->setHooks(wh);
+    pRig->pWin->setAsmWizardPage(pWiz);
+    // 20261104 ZJH 模板页：「当前帧」与从文件打开同组合根——走编辑器的调机图
+    TemplatePageHooks th;
+    th.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };
+    th.fnSetupImage = [r](const QString& strSt) { return r->pEditor->setupImageFor(strSt); };
+    th.fnPinSetupImage = [r](const QString& strSt, const QString& strFile, QString* pWhy) { return r->pEditor->pinSetupImageFile(strSt, strFile, pWhy); };
+    th.fnPermitEdit = [] { return true; };
+    th.fnUser = [] { return QStringLiteral("uichild"); };
+    th.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };
+    th.strRecipesDir = quartz::foundation::Paths::recipes();
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, th);   // 20261104 ZJH 故意不释放
+    auto* pTpl = new TemplatePage(pCtl);
+    pRig->pWin->setTemplatePage(pTpl);
+    pump(150);
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    expect(createAlignStation(pRig, QStringLiteral("装配2"), 4, {QStringLiteral("相机1"), QStringLiteral("相机2")}), "align station added");
+    expect(openAlignSteps(pRig, pWiz, QStringLiteral("装配2"), 1), "six-step page at step 1");
+    expect(pRig->pEditor->currentStation() == QStringLiteral("装配2"), "the editor sits on the align station", pRig->pEditor->currentStation());
+    // 20261104 ZJH 位置名 → 位置工位（按方案）
+    QHash<QString, QString> mapSt;
+    {
+        qa::AssemblyDef d;
+        const qv::StationDef* pAsm = pRig->sol.station(QStringLiteral("装配2"));
+        if (pAsm && qa::assemblyDefOf(*pAsm, &d, nullptr)) {
+            for (const qa::AsmPosition& p : d.vecPositions) mapSt.insert(p.strName, qa::positionStationOf(QStringLiteral("装配2"), p));
+        }
+    }
+    // 20261104 ZJH 位置工位图像源记下的调机图（方案参数）
+    auto fnSetupParam = [pRig](const QString& strSt) {
+        const qv::StationDef* pSt = pRig->sol.station(strSt);
+        const qv::FlowNode* pSrc = pSt ? pSt->flow.node(QStringLiteral("图像源")) : nullptr;
+        return pSrc ? pSrc->params.value(QStringLiteral("setupImage")).toString() : QStringLiteral("<no source>");
+    };
+    AsmMarkCards* pShots = pWiz->shotCards();
+    const QStringList lstPos = pShots ? pShots->positions() : QStringList();
+    // ① 每个位置一张卡（标定点也列）：露「拍」、不露「训练」、没拍
+    expect(!lstPos.isEmpty() && lstPos.size() == mapSt.size(), "P5-4: step 1 has one shot card per position (calib points too)",
+           lstPos.join(QLatin1Char(',')) + QStringLiteral(" / ") + QString::number(mapSt.size()));
+    bool bAllFresh = !lstPos.isEmpty();
+    for (const QString& strPos : lstPos) {
+        bAllFresh = bAllFresh && pShots->grabEnabled(strPos) && !pShots->trainVisible(strPos) && !pShots->hasThumb(strPos)
+                    && pShots->cardStatus(strPos) == QStringLiteral("没拍");
+    }
+    expect(bAllFresh, "P5-4: each shot card offers 「拍」, no 「训练」, says not shot yet");
+    // 曝光：露着、显示第一台的
+    QSpinBox* pExpoSpin = pWiz->exposureSpin();
+    expect(pExpoSpin && !pExpoSpin->isHidden() && pExpoSpin->value() == 3000, "P5-4: exposure shows the first camera's value",
+           pExpoSpin ? QString::number(pExpoSpin->value()) : QStringLiteral("none"));
+    // 不是名下的位置工位：编辑器不替它钉
+    {
+        auto p = std::make_shared<quartz::abi::Frame>();
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", 64, 48);
+        p->hoImage = img;
+        QString strWhy;
+        expect(!pRig->pEditor->pinSetupFrameFor(kAsm, p, &strWhy) && strWhy.contains(QStringLiteral("名下")), "P5-4: a station not owned by the open align station is refused", strWhy);
+    }
+    // 全部位置一起拍：一个一个来，拍完每张卡都有图、拍到了，方案里记下资产路径，步骤条 ① 完成
+    const int nUndoBefore = pSession->stack()->index();
+    expect(pWiz->pressGrabAll() && pWiz->grabbing(), "P5-4: grab all starts (asynchronously)");
+    expect(!pShots->grabEnabled(lstPos.value(0)) && !pWiz->markCards()->grabEnabled(pWiz->markCards()->positions().value(0)),
+           "P5-4: while grabbing every 「拍」 is grey");
+    for (int i = 0; i < 60 && pWiz->grabbing(); ++i) pump(50);
+    expect(!pWiz->grabbing() && pGrab->lstCalls.size() == lstPos.size() && pGrab->nMaxInFlight == 1, "P5-4: every position grabbed once, one at a time",
+           QStringLiteral("calls=%1 max=%2").arg(pGrab->lstCalls.size()).arg(pGrab->nMaxInFlight));
+    bool bAllShot = true;
+    QString strBad;
+    for (const QString& strPos : lstPos) {
+        const QString strSt = mapSt.value(strPos);
+        const QString strParam = fnSetupParam(strSt);
+        const bool bFile = QFileInfo::exists(quartz::abi::resolveRecipePath(strParam));
+        const bool bOk = pShots->hasThumb(strPos) && pShots->cardStatus(strPos) == QStringLiteral("拍到了") && strParam.contains(QStringLiteral(".setup_")) && bFile;
+        if (!bOk) strBad += strPos + QLatin1Char('=') + strParam + QLatin1Char(' ');
+        bAllShot = bAllShot && bOk;
+    }
+    expect(bAllShot, "P5-4: each card shows its image and 拍到了; the position's image source keeps the saved asset", strBad);
+    expect(pWiz->shotNote().contains(QStringLiteral("拍了 %1 个位置").arg(lstPos.size())), "P5-4: the row says how many were shot", pWiz->shotNote());
+    if (const QString strShot = qEnvironmentVariable("QUARTZ_SHOT_DIR"); !strShot.isEmpty()) {   // 20261104 ZJH P5-4 设了就存截图（用例本身不依赖）
+        QDir().mkpath(strShot);
+        pRig->pWin->grab().save(strShot + QStringLiteral("/p54-step1-shots.png"));
+    }
+    expect(pSession->stack()->index() == nUndoBefore + lstPos.size(), "P5-4: one undo step per position",
+           QStringLiteral("%1 -> %2").arg(nUndoBefore).arg(pSession->stack()->index()));
+    pWiz->refreshCardImages();
+    expect(pWiz->stepStrip()->chipState(AsmStep::Shots) == AsmStepState::Done, "P5-4: step 1 done once every position has an image");
+    // 撤销最后一步：那个位置的参数回空、图没了；重做回来
+    const QString strLastPos = lstPos.last();
+    QString strWhy;
+    expect(pSession->undo(&strWhy) && fnSetupParam(mapSt.value(strLastPos)).isEmpty(), "P5-4: undo clears the last position's setup image", fnSetupParam(mapSt.value(strLastPos)));
+    pump(100);
+    expect(!pShots->hasThumb(strLastPos) && pShots->cardStatus(strLastPos) == QStringLiteral("没拍"), "P5-4: after undo its card is back to not shot");
+    expect(pSession->redo(&strWhy) && fnSetupParam(mapSt.value(strLastPos)).contains(QStringLiteral(".setup_")), "P5-4: redo pins it again", strWhy);
+    pump(100);
+    expect(pShots->hasThumb(strLastPos), "P5-4: after redo the card shows the image again (read back from the asset)");
+    // 当场拒的照常往下拍、说原因
+    pGrab->lstCalls.clear();
+    pGrab->setRefuse.insert(mapSt.value(lstPos.first()));
+    expect(pWiz->pressGrabAll(), "P5-4: grab all again");
+    for (int i = 0; i < 60 && pWiz->grabbing(); ++i) pump(50);
+    expect(pGrab->lstCalls.size() == lstPos.size() && pWiz->shotNote().contains(QStringLiteral("假相机拒了")) && pWiz->shotNote().contains(QStringLiteral("拍到 %1 个").arg(lstPos.size() - 1)),
+           "P5-4: a refused position is named and the rest are still shot", pWiz->shotNote());
+    pGrab->setRefuse.clear();
+    // 曝光：改一次下发到位置用到的每台相机
+    pExpoSets->clear();
+    *pExpoCalls = 0;
+    if (pExpoSpin) pExpoSpin->setValue(5000);
+    pump(100);
+    expect(pExpoSets->contains(QStringLiteral("相机1")) && pExpoSets->contains(QStringLiteral("相机2")) && pExpo->value(QStringLiteral("相机2")) == 5000.0 && *pExpoCalls == 1,
+           "P5-4: exposure is sent to every camera the positions use, in one call (one undo step)", pExpoSets->join(QLatin1Char(',')) + QStringLiteral(" calls=") + QString::number(*pExpoCalls));
+    // ③ 卡上「拍」只拍那一个
+    expect(pWiz->pressStep(3), "go to step 3");
+    pump(200);
+    AsmMarkCards* pMarks = pWiz->markCards();
+    const QString strMarkPos = pMarks ? pMarks->positions().value(0) : QString();
+    pGrab->lstCalls.clear();
+    expect(pMarks && pMarks->hasThumb(strMarkPos) && pMarks->pressGrab(strMarkPos), "P5-4: a Mark card shows the image and offers 「拍」");
+    for (int i = 0; i < 60 && pWiz->grabbing(); ++i) pump(50);
+    expect(pGrab->lstCalls == QStringList{mapSt.value(strMarkPos)}, "P5-4: 「拍」 on a Mark card grabs only that position", pGrab->lstCalls.join(QLatin1Char(',')));
+    // 就地模板用这张调机图（640×480），从文件打开钉进位置工位（不再说「调机图没换」），撤销回拍的那张
+    expect(pWiz->pressTrainMark(strMarkPos), "P5-4: open the Mark template in place");
+    pump(400);
+    auto fnTplWidth = [pCtl] {
+        if (!pCtl->image().IsInitialized()) return -1;
+        Hlong nW = 0, nH = 0;
+        pCtl->image().GetImageSize(&nW, &nH);
+        return static_cast<int>(nW);
+    };
+    expect(pCtl->imageSource() == TplImageSource::Current && fnTplWidth() == 640, "P5-4: the in-place template shows the position's setup image",
+           QString::number(fnTplWidth()));
+    if (const QString strShot = qEnvironmentVariable("QUARTZ_SHOT_DIR"); !strShot.isEmpty()) {   // 20261104 ZJH P5-4 设了就存截图（用例本身不依赖）
+        QDir().mkpath(strShot);
+        pRig->pWin->grab().save(strShot + QStringLiteral("/p54-mark-template.png"));
+    }
+    const QString strFile = pRig->tmp.path() + QStringLiteral("/p54_open.png");
+    {
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", 321, 257);
+        img.WriteImage("png", 0, strFile.toStdString().c_str());
+    }
+    strWhy.clear();
+    expect(pRig->pEditor->pinSetupImageFile(mapSt.value(strMarkPos), strFile, &strWhy) && fnSetupParam(mapSt.value(strMarkPos)) == QFileInfo(strFile).absoluteFilePath(),
+           "P5-4: opening a file pins it into the owned position station", strWhy + QStringLiteral(" / ") + fnSetupParam(mapSt.value(strMarkPos)));
+    pump(300);
+    expect(fnTplWidth() == 321, "P5-4: the open in-place template reloads the new setup image", QString::number(fnTplWidth()));
+    {   // 20261104 ZJH 评审 L6：同一张再钉一次——不写方案（不置脏、不记审计）、不加撤销步
+        const int nIdxAfterFile = pSession->stack()->index();
+        pRig->sol.clearDirty();   // 20261104 ZJH 当存过盘：再钉同一张不该置脏
+        expect(pRig->pEditor->pinSetupImageFile(mapSt.value(strMarkPos), strFile, &strWhy) && pSession->stack()->index() == nIdxAfterFile && !pRig->sol.isDirty(),
+               "P5-4: pinning the same file again writes nothing (no undo step, solution stays clean)",
+               QStringLiteral("%1 -> %2 dirty=%3").arg(nIdxAfterFile).arg(pSession->stack()->index()).arg(pRig->sol.isDirty() ? 1 : 0));
+        pump(300);
+    }
+    expect(pSession->undo(&strWhy), "P5-4: undo the file pin", strWhy);
+    pump(300);
+    expect(fnTplWidth() == 640, "P5-4: after undo the template is back on the grabbed image", QString::number(fnTplWidth()));
+    // 20261104 ZJH 评审 M4：开着的模板上画着掩模——那一条不拍（说为什么），收掉笔画再拍就拍
+    {
+        const QString strMarkSt = mapSt.value(strMarkPos);   // 20261104 ZJH 开着的那一条
+        expect(pTpl->focusEntry(strMarkSt, QStringLiteral("Mark"), TplTool::Mask), "P5-4: start a mask on the open template");
+        pump(100);
+        emit pTpl->strip()->regionNewShape();
+        pump(100);
+        emit pTpl->strip()->view()->roiEdited(QVariantMap{{QStringLiteral("r1"), 150.0}, {QStringLiteral("c1"), 150.0}, {QStringLiteral("r2"), 200.0}, {QStringLiteral("c2"), 220.0}});
+        pump(150);
+        expect(pTpl->regionSessionActive() && !pTpl->regionSessionEmpty(), "P5-4: a mask stroke is drawn");
+        pGrab->lstCalls.clear();
+        expect(pMarks->pressGrab(strMarkPos), "P5-4: press 「拍」 mid-stroke");
+        for (int i = 0; i < 40 && pWiz->grabbing(); ++i) pump(50);
+        expect(pGrab->lstCalls.isEmpty() && pWiz->shotNote().contains(QStringLiteral("掩模")), "P5-4: mid-stroke the open template's position is not shot, and says why", pWiz->shotNote());
+        pTpl->undoStroke();   // 20261104 ZJH 收掉那一笔
+        pump(100);
+        expect(pMarks->pressGrab(strMarkPos), "P5-4: press 「拍」 after the stroke is gone");
+        for (int i = 0; i < 60 && pWiz->grabbing(); ++i) pump(50);
+        expect(pGrab->lstCalls == QStringList{strMarkSt}, "P5-4: without a stroke it is shot", pGrab->lstCalls.join(QLatin1Char(',')));
+    }
+    if (g_nFails == 0) std::printf("PASS wizardgrab\n");
+    return g_nFails == 0 ? 0 : 1;
+}
+
 int scenarioWizardRef() {
     auto* pRig = new AsmUiRig();   // 20261026 ZJH 故意不释放（_Exit 退出，不走析构）
     expect(pRig->bOk, "rig built");
@@ -12117,6 +12389,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tablecalib")) nRc = scenarioTableCalib();               // 20261012 ZJH Q9b-T3
     else if (strScenario == QStringLiteral("wizardpick")) nRc = scenarioWizardPick();               // 20261013 ZJH Q9c-T6
     else if (strScenario == QStringLiteral("wizardref")) nRc = scenarioWizardRef();                 // 20261026 ZJH P2-g3 / g4
+    else if (strScenario == QStringLiteral("wizardgrab")) nRc = scenarioWizardGrab();               // 20261104 ZJH P5-4 六步页上「拍」
     else if (strScenario == QStringLiteral("tableref")) nRc = scenarioTableRef();                   // 20261026 ZJH P2-g3
     else if (strScenario == QStringLiteral("inspref")) nRc = scenarioInspRef();                     // 20261102 ZJH 第 2 刀 P1（A8）
     else if (strScenario == QStringLiteral("tablecorner")) nRc = scenarioTableCorner();             // 20261027 ZJH A2-a2b
@@ -12831,6 +13104,14 @@ TEST_CASE("P2-g3 wizard feed preset and reference: feed chip gives one target+ob
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wizardref")));
+}
+
+TEST_CASE("P5-4 six steps grab: step 1 one shot card per position, grab all one at a time pins each image into its position station (asset + undo step), undo / redo, a refused one is named, exposure to every camera; a Mark card grabs only its own; the in-place template uses that image and a file opened there pins too") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizardgrab"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizardgrab")));
 }
 
 TEST_CASE("k2-P1 (A8) inspector object-capture page sets the target+object reference without the wizard: shown only there, greyed until assembled or while busy, image centre / typed numbers written on leave with no fill-in button, same numbers not rewritten, idle 0.8 s commits, card line names the missing reference") {

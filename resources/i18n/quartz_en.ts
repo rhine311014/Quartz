@@ -2154,8 +2154,20 @@
             <translation>Find corner: fits a line to each of two edges and intersects them; the corner + edge 1 direction is this position's point (no Mark training)</translation>
         </message>
         <message>
+            <source>拍</source>
+            <translation>Shoot</translation>
+        </message>
+        <message>
             <source>位置工位：%1</source>
             <translation>Position station: %1</translation>
+        </message>
+        <message>
+            <source>拍到了</source>
+            <translation>Shot</translation>
+        </message>
+        <message>
+            <source>没拍</source>
+            <translation>Not shot</translation>
         </message>
         <message>
             <source>已训练</source>
@@ -2172,6 +2184,14 @@
         <message>
             <source>还没拍过</source>
             <translation>No shot yet</translation>
+        </message>
+        <message>
+            <source>还没拍过：点「拍」取一张</source>
+            <translation>Not shot yet: click “Shoot” to take one</translation>
+        </message>
+        <message>
+            <source>从这个位置的相机取一帧（不用开线），钉成它的调机图：下面训练、图上框 Mark 都用这一张</source>
+            <translation>Take one frame from this position's camera (no need to start the line) and pin it as its setup image: training and drawing the Mark box below use this one</translation>
         </message>
         <message>
             <source>收起</source>
@@ -14699,6 +14719,42 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <translation>Settings of assembly station "%1" changed: trunk and position stations rearranged to match</translation>
         </message>
         <message>
+            <source>拍照要在调机态、有「改参数」权限</source>
+            <translation>Shooting needs setup mode and the “Edit parameters” permission</translation>
+        </message>
+        <message>
+            <source>方案里没有位置工位「%1」</source>
+            <translation>The solution has no position station “%1”</translation>
+        </message>
+        <message>
+            <source>「%1」的图像源读盘（文件 / 文件夹）：图就是那一张，换图在模板页「从文件打开…」</source>
+            <translation>The image source of “%1” reads from disk (file / folder): the image is that one; change it on the template page with “Open from file…”</translation>
+        </message>
+        <message>
+            <source>「%1」没配相机：先在 ① 位置表里选一台</source>
+            <translation>“%1” has no camera: pick one in the step ① position table first</translation>
+        </message>
+        <message>
+            <source>产线在跑，「%1」还没拍过：等它拍一次（或先停线再拍）</source>
+            <translation>The line is running and “%1” has not been shot yet: wait for it to shoot once (or stop the line and shoot)</translation>
+        </message>
+        <message>
+            <source>产线在跑：「%1」钉的是它最近一帧</source>
+            <translation>Line running: “%1” pinned its latest frame</translation>
+        </message>
+        <message>
+            <source>「%1」拍了一张（%2），已钉成它的调机图</source>
+            <translation>“%1” shot one frame (%2) and pinned it as its setup image</translation>
+        </message>
+        <message>
+            <source>相机「%1」拍不了：%2</source>
+            <translation>Camera “%1” cannot shoot: %2</translation>
+        </message>
+        <message>
+            <source>曝光</source>
+            <translation>exposure</translation>
+        </message>
+        <message>
             <source>本机是从机：配方由主机下发，不收准备 / 卸载配方</source>
             <translation>This machine is a slave: recipes come from the master, so prepare / unprepare recipe commands are not accepted</translation>
         </message>
@@ -14833,6 +14889,30 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         <message>
             <source>装配工位在忙</source>
             <translation>The assembly station is busy</translation>
+        </message>
+        <message>
+            <source>相机「%1」到时没出图：看相机连接、触发与光源</source>
+            <translation>Camera “%1” gave no image in time: check the camera connection, trigger and lighting</translation>
+        </message>
+        <message>
+            <source>改曝光要在调机态、有「设备设置」权限</source>
+            <translation>Changing exposure needs setup mode and the “Device settings” permission</translation>
+        </message>
+        <message>
+            <source>相机「%1」：%2</source>
+            <translation>Camera “%1”: %2</translation>
+        </message>
+        <message>
+            <source>没写成</source>
+            <translation>not written</translation>
+        </message>
+        <message>
+            <source>改对位相机 %1 的曝光</source>
+            <translation>Change the exposure of alignment cameras %1</translation>
+        </message>
+        <message>
+            <source>曝光 %1 µs 已下发：%2</source>
+            <translation>Exposure %1 µs sent: %2</translation>
         </message>
         <message>
             <source>产线正在运行：先停线</source>
@@ -16488,6 +16568,22 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Cannot read the current pose: %1 — type in the three numbers (takes effect once filled in)</translation>
         </message>
         <message>
+            <source>改曝光要在调机态、有「设备设置」权限</source>
+            <translation>Changing exposure needs setup mode and the “Device settings” permission</translation>
+        </message>
+        <message>
+            <source>正在拍「%1」：拍完再开始</source>
+            <translation>Shooting “%1”: start when it is done</translation>
+        </message>
+        <message>
+            <source>标定 / 试跑开始了：剩下 %1 个没拍</source>
+            <translation>Calibration / trial started: %1 left not shot</translation>
+        </message>
+        <message>
+            <source>没拍到（没说原因）</source>
+            <translation>Not shot (no reason given)</translation>
+        </message>
+        <message>
             <source>一键调优在跑：跑完再标定</source>
             <translation>Auto tune is running: calibrate after it finishes</translation>
         </message>
@@ -16804,6 +16900,26 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>; </translation>
         </message>
         <message>
+            <source>全部位置一起拍</source>
+            <translation>Shoot all positions</translation>
+        </message>
+        <message>
+            <source>每个位置从自己的相机取一帧（不用开线），钉成它的调机图：② ③ 训练、框 Mark 都用这一张</source>
+            <translation>Each position takes one frame from its own camera (no need to start the line) and pins it as its setup image: training and the Mark box in ② ③ use this one</translation>
+        </message>
+        <message>
+            <source>曝光读不到</source>
+            <translation>Exposure unreadable</translation>
+        </message>
+        <message>
+            <source>曝光 </source>
+            <translation>Exposure </translation>
+        </message>
+        <message>
+            <source>拍照</source>
+            <translation>Shoot</translation>
+        </message>
+        <message>
             <source>标定模板</source>
             <translation>Calibration templates</translation>
         </message>
@@ -16976,6 +17092,34 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Cannot read the current pose: %1</translation>
         </message>
         <message>
+            <source>正在拍「%1」：拍回来再点</source>
+            <translation>Shooting “%1”: click again when it is back</translation>
+        </message>
+        <message>
+            <source>标定 / 试跑 / 一键调优在跑：跑完再拍、再训</source>
+            <translation>Calibration / trial / one-click tuning running: shoot and train when it finishes</translation>
+        </message>
+        <message>
+            <source>曝光（µs）：改了下发到这个对位工位用的全部相机（%1）、写进方案，能撤销；显示的是第一台的</source>
+            <translation>Exposure (µs): a change is sent to every camera this alignment station uses (%1), written to the solution and undoable; the value shown is the first camera's</translation>
+        </message>
+        <message>
+            <source>正在拍或标定 / 试跑在跑：做完再拍</source>
+            <translation>Shooting, or calibration / trial running: shoot when it is done</translation>
+        </message>
+        <message>
+            <source>正在拍「%1」…</source>
+            <translation>Shooting “%1”…</translation>
+        </message>
+        <message>
+            <source>拍了 %1 个位置，各自钉成了调机图</source>
+            <translation>Shot %1 positions, each pinned as its setup image</translation>
+        </message>
+        <message>
+            <source>拍到 %1 个；</source>
+            <translation>Shot %1; </translation>
+        </message>
+        <message>
             <source>还没生效：%1</source>
             <translation>Not applied yet: %1</translation>
         </message>
@@ -17086,10 +17230,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>%1 · 标定走位拍它</source>
             <translation>%1 · captured by the calibration moves</translation>
-        </message>
-        <message>
-            <source>标定 / 试跑 / 一键调优在跑：跑完再训</source>
-            <translation>Calibration / trial / auto tune running: train after it finishes</translation>
         </message>
         <message>
             <source>；运控平台改了：已做的标定是按原来的平台标的，在「② 标定」重标</source>
@@ -21542,8 +21682,36 @@ Rename anyway?</translation>
             <translation>Cannot change the setup image: %1</translation>
         </message>
         <message>
+            <source>换「%1」的调机图：%2</source>
+            <translation>Change the setup image of “%1”: %2</translation>
+        </message>
+        <message>
             <source>换调机图：%1</source>
             <translation>Change setup image: %1</translation>
+        </message>
+        <message>
+            <source>「%1」不是编辑器此刻那个对位工位「%2」名下的位置工位：调机图换不了</source>
+            <translation>“%1” is not a position station of the alignment station “%2” open in the editor: its setup image cannot be changed</translation>
+        </message>
+        <message>
+            <source>位置工位「%1」没有图像源：没有调机图可换</source>
+            <translation>Position station “%1” has no image source: no setup image to change</translation>
+        </message>
+        <message>
+            <source>调机图没写进方案：%1</source>
+            <translation>The setup image was not written to the solution: %1</translation>
+        </message>
+        <message>
+            <source>「%1」没有图像源：没有调机图可换</source>
+            <translation>“%1” has no image source: no setup image to change</translation>
+        </message>
+        <message>
+            <source>调机图换成刚拍的一帧</source>
+            <translation>Setup image changed to the frame just shot</translation>
+        </message>
+        <message>
+            <source>「%1」的调机图换成刚拍的一帧</source>
+            <translation>Setup image of “%1” changed to the frame just shot</translation>
         </message>
         <message>
             <source>编辑器此刻在「%1」，调机图只换编辑器正打开的工位：先在调机里切到「%2」</source>
@@ -28455,6 +28623,10 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Last run</translation>
         </message>
         <message>
+            <source>「%1」的模板上正在画掩模 / 负区域：先点「完成」或「取消」再拍</source>
+            <translation>A mask / negative region is being drawn on the template of “%1”: click “Done” or “Cancel” before shooting</translation>
+        </message>
+        <message>
             <source>选不中「%1」：流程里没有它，或编辑区此刻不让换选中</source>
             <translation>Cannot select "%1": it is not in the flow, or the editor does not allow changing the selection right now</translation>
         </message>
@@ -31041,6 +31213,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Current frame</translation>
         </message>
         <message>
+            <source>没有图：相机来源先点「试跑一帧」或启动产线（对位工位在卡上点「拍」）；也可以「从文件打开…」</source>
+            <translation>No image: for a camera source click “Trial run one frame” or start the line first (on an alignment station, click “Shoot” on the card); or “Open from file…”</translation>
+        </message>
+        <message>
             <source>最近一张 NG 图 %1</source>
             <translation>Latest NG image %1</translation>
         </message>
@@ -31207,10 +31383,6 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>没有图：图像源的图片读不出（%1）；也可以「从文件打开…」</source>
             <translation>No image: the image source picture cannot be read (%1); you can also use "Open from file…"</translation>
-        </message>
-        <message>
-            <source>没有图：相机来源先点「试跑一帧」或启动产线；也可以「从文件打开…」</source>
-            <translation>No image: with a camera source click "Trial Run" or start the line first; you can also use "Open from file…"</translation>
         </message>
         <message>
             <source>还没选图：点「从文件打开…」</source>

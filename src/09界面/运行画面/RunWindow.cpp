@@ -2378,6 +2378,18 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
     connect(pEditor, &FlowEditController::trialFinished, this, [this](const QString& strStation) {
         if (strStation == currentStation()) scheduleLimitSheetRefresh();   // 20261102 ZJH 1 秒节流
     });
+    // 20261104 ZJH P5-4：对位工位名下的位置工位换了调机图（六步页「拍」、模板页从文件打开、撤销 / 重做）——
+    // 就地模板开着的正是它：按「当前帧」重取一次（模板在新图上做）；六步页三排卡换图、步骤条跟上
+    disconnect(pEditor, &FlowEditController::setupImageChangedFor, this, nullptr);   // 20261104 ZJH 再接一次不叠：先断开
+    connect(pEditor, &FlowEditController::setupImageChangedFor, this, [this](const QString& strStation) {
+        if (!m_strAlignTplOwner.isEmpty() && m_strAlignTplStation == strStation && m_pTemplatePage) {   // 20261104 ZJH 就地模板开着这一条
+            if (TemplatePageController* pCtl = m_pTemplatePage->controller()) {   // 20261104 ZJH 它的控制器（已被销毁时为空）
+                // 20261104 ZJH 正在框选 / 画掩模时不换底图（同编辑器换图的规矩）；本来看的就是调机图才重取（看着训练图 / NG 图时不打断）
+                if (!alignTplHasStrokes() && pCtl->imageSource() == TplImageSource::Current) pCtl->setImageSource(TplImageSource::Current);
+            }
+        }
+        if (m_pAsmWizard) m_pAsmWizard->refreshCardImages();   // 20261104 ZJH 三排卡换图
+    });
 
     m_pFlowToolBox = pEditor->toolBoxWidget();         // 20261031 ZJH 工具目录
     m_pFlowCanvas  = pEditor->canvasWidget();          // 20261031 ZJH 节点画布
@@ -2594,6 +2606,11 @@ void RunWindow::setAsmWizardPage(AsmWizardPage* pPage) {
     pPage->setUndoStepFns([this] { return undoStepBegin(); }, [this](const QString& strText, const QByteArray& baBefore) { undoStepEnd(strText, baBefore, false); });
     pPage->setParent(m_pPanelHost);  // 20261031 ZJH 认中央区作父
     pPage->hide();                   // 20261031 ZJH 先藏起
+    // 20261104 ZJH P5-4 评审 M4：就地模板正画着掩模 / 负区域的那一条不拍（拍了配方里的调机图换了、模板还停在旧图上，Mark 会在旧图上训）
+    pPage->setGrabGate([this](const QString& strSt) {
+        if (!alignTplHasStrokes() || m_strAlignTplStation != strSt) return QString();   // 20261104 ZJH 不是它：放行
+        return tr("「%1」的模板上正在画掩模 / 负区域：先点「完成」或「取消」再拍").arg(strSt);   // 20261104 ZJH 说原因
+    });
     if (!m_pAsmRail) {               // 20261103 ZJH P5 左栏对位主干（只建一次）
         m_pAsmRail = new AsmTrunkRail(m_pPanelHost);   // 20261103 ZJH 认中央区作父
         m_pAsmRail->hide();                            // 20261103 ZJH 先藏起（调机态装配排法才摆）

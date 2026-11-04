@@ -7636,6 +7636,11 @@ bool FlowEditController::changeSetupImage(const PinnedImage& pinNew, const QStri
 
 // 20261102 ZJH 读这张盘上的图钉成调机图：配方资产目录下的存相对路径（另存配方按 assets/ 前缀拷走），别处的存绝对路径
 bool FlowEditController::pinFileAsSetup(const QString& strFile, QString* pWhy) {
+    return pinFileAsSetupFor(m_strStation, strFile, pWhy);   // 20261104 ZJH P5-4 当前工位
+}
+
+// 20261104 ZJH P5-4 同上，指定工位（见头文件）
+bool FlowEditController::pinFileAsSetupFor(const QString& strStation, const QString& strFile, QString* pWhy) {
     const QString strAbs = QFileInfo(strFile).absoluteFilePath();       // 20261102 ZJH 绝对路径
     QString strErr;                                                     // 20261102 ZJH 读不出的原因
     const abi::FramePtr pRead = frameFromImageFile(strAbs, false, nullptr, &strErr);   // 20261102 ZJH 读原图（不转灰度）
@@ -7650,12 +7655,124 @@ bool FlowEditController::pinFileAsSetup(const QString& strFile, QString* pWhy) {
         strValue = strAbs.mid(strRecipes.size());                       // 20261102 ZJH 去掉配方目录前缀
         pin.bAsset = true;                                              // 20261102 ZJH 配方资产
     }
+    if (strStation != m_strStation) {   // 20261104 ZJH P5-4 名下的位置工位：直写方案
+        return changeOwnedSetupImage(strStation, pin, strValue, tr("换「%1」的调机图：%2").arg(strStation, QFileInfo(strAbs).fileName()), pWhy);
+    }
     return changeSetupImage(pin, strValue, tr("换调机图：%1").arg(QFileInfo(strAbs).fileName()), pWhy);   // 20261102 ZJH 钉上、写进配方、整条跑
+}
+
+// 20261104 ZJH P5-4 是编辑器此刻那个对位工位名下的位置工位（编辑器自己的工位不算：它走画布命令）
+bool FlowEditController::ownsPosition(const QString& strStation) const {
+    if (m_strStation.isEmpty() || strStation.isEmpty() || strStation == m_strStation) return false;   // 20261104 ZJH 没开工位 / 就是它自己
+    const vision::StationDef* pDef = std::as_const(m_solution).station(strStation);                    // 20261104 ZJH 方案里的那个工位
+    return pDef && vision::assemblyOwnerOf(*pDef) == m_strStation;                                     // 20261104 ZJH 归属对得上
+}
+
+// 20261104 ZJH P5-4 名下位置工位换调机图（见头文件）。不在画布上：不排整条跑（主干不取图），不摆大图
+bool FlowEditController::changeOwnedSetupImage(const QString& strStation, const PinnedImage& pinNew, const QString& strValue, const QString& strText, QString* pWhy) {
+    if (!ownsPosition(strStation)) {   // 20261104 ZJH 防御：调用方已核过
+        return failEdit(tr("「%1」不是编辑器此刻那个对位工位「%2」名下的位置工位：调机图换不了").arg(strStation, m_strStation), pWhy);
+    }
+    if (!PermGuard::instance().can(Capability::EditParams)) return failEdit(tr("当前身份不能改参数"), pWhy);   // 20261104 ZJH 换图要写配方：要改参数权限
+    const vision::StationDef* pDef = m_solution.station(strStation);    // 20261104 ZJH 方案里的位置工位
+    const QString strSrc = pDef ? primarySourceNode(*pDef) : QString(); // 20261104 ZJH 认定来源的图像源
+    const vision::FlowNode* pSrcNode = strSrc.isEmpty() ? nullptr : pDef->flow.node(strSrc);   // 20261104 ZJH 它的节点
+    if (!pSrcNode) return failEdit(tr("位置工位「%1」没有图像源：没有调机图可换").arg(strStation), pWhy);   // 20261104 ZJH 换不了
+    const QString strOld = pSrcNode->params.value(QStringLiteral("setupImage")).toString();   // 20261104 ZJH 撤销要放回的值
+    if (strOld == strValue) {                                           // 20261104 ZJH 评审 L6：值没变——只换钉着的那张，不写方案（不记审计、不让方案与撤销栈对不上）
+        PinnedImage pinSame = pinNew;                                   // 20261104 ZJH 要钉的这张
+        pinSame.strSourceSig = setupSourceSig(*pDef);                   // 20261104 ZJH 签名照此刻
+        m_mapPinned.insert(strStation, pinSame);                        // 20261104 ZJH 钉上
+        emit setupImageChangedFor(strStation);                          // 20261104 ZJH 宿主刷
+        return true;                                                    // 20261104 ZJH 换了（参数原样）
+    }
+    const bool bHadOld = m_mapPinned.contains(strStation);              // 20261104 ZJH 原来钉没钉过（写不进去时还原）
+    const PinnedImage pinOld = m_mapPinned.value(strStation);           // 20261104 ZJH 原来那张
+    PinnedImage pinSet = pinNew;                                        // 20261104 ZJH 要钉的这张
+    pinSet.strSourceSig = setupSourceSig(*pDef, &strValue);             // 20261104 ZJH 签名按写进去之后算（下回 ensurePinned 对得上，不重读）
+    m_mapPinned.insert(strStation, pinSet);                             // 20261104 ZJH 先钉上
+    QString strErr;                                                     // 20261104 ZJH 写不进去的原因
+    if (!m_solution.setParam(strStation, strSrc, QStringLiteral("setupImage"), strValue, m_registry, &strErr)) {   // 20261104 ZJH 校验 / 置脏 / 审计
+        if (bHadOld) m_mapPinned.insert(strStation, pinOld);            // 20261104 ZJH 原来有：放回
+        else m_mapPinned.remove(strStation);                            // 20261104 ZJH 原来没有：拿掉
+        return failEdit(tr("调机图没写进方案：%1").arg(strErr), pWhy);  // 20261104 ZJH 说原因
+    }
+    // 20261104 ZJH 接了会话撤销栈、值真变了：记一步（编辑器活得比栈久——都在组合根栈上；防御起见按 QPointer 认）
+    if (m_pUndoSession && strOld != strValue) {
+        const QPointer<FlowEditController> pSelf(this);                 // 20261104 ZJH 编辑器
+        m_pUndoSession->recordAction(strText,
+                                     [pSelf, strStation, strSrc, strOld](QString* pW) {     // 20261104 ZJH 撤销：放回原来的值
+                                         return pSelf && pSelf->writeOwnedSetupParam(strStation, strSrc, strOld, pW);
+                                     },
+                                     [pSelf, strStation, strSrc, strValue](QString* pW) {   // 20261104 ZJH 重做：再写这张
+                                         return pSelf && pSelf->writeOwnedSetupParam(strStation, strSrc, strValue, pW);
+                                     });
+    }
+    emit setupImageChangedFor(strStation);                              // 20261104 ZJH 宿主刷卡上的图、开着的模板页
+    return true;                                                        // 20261104 ZJH 换了
+}
+
+// 20261104 ZJH P5-4 撤销 / 重做那一步：写参数（钉着的那张不用手动丢：ensurePinned 按来源签名比，参数一变就按参数里记的重定——读盘那张）
+bool FlowEditController::writeOwnedSetupParam(const QString& strStation, const QString& strSrcNode, const QString& strValue, QString* pWhy) {
+    QString strErr;                                                     // 20261104 ZJH 写不进去的原因
+    if (!m_solution.setParam(strStation, strSrcNode, QStringLiteral("setupImage"), strValue, m_registry, &strErr)) {   // 20261104 ZJH 工位 / 节点没了之类
+        if (pWhy) *pWhy = strErr;                                       // 20261104 ZJH 交回原因（会话栈据此作废这一步）
+        return false;                                                   // 20261104 ZJH 没写成
+    }
+    emit setupImageChangedFor(strStation);                              // 20261104 ZJH 宿主刷
+    return true;                                                        // 20261104 ZJH 写成
+}
+
+// 20261104 ZJH P5-4 六步页卡上「拍」：这一帧钉成调机图（见头文件）
+bool FlowEditController::pinSetupFrameFor(const QString& strStation, const abi::FramePtr& pFrame, QString* pWhy) {
+    // 20261104 ZJH 只认编辑器此刻的工位或它名下的位置工位
+    if (strStation.isEmpty() || (strStation != m_strStation && !ownsPosition(strStation))) {
+        return failEdit(tr("「%1」不是编辑器此刻那个对位工位「%2」名下的位置工位：调机图换不了").arg(strStation, m_strStation), pWhy);
+    }
+    const vision::StationDef* pDef = m_solution.station(strStation);    // 20261104 ZJH 方案里的这个工位
+    const QString strSrc = pDef ? primarySourceNode(*pDef) : QString(); // 20261104 ZJH 认定来源的图像源
+    if (strSrc.isEmpty()) return failEdit(tr("「%1」没有图像源：没有调机图可换").arg(strStation), pWhy);   // 20261104 ZJH 换不了
+    const abi::FramePtr pCopy = detachedFrame(pFrame);                  // 20261104 ZJH 深拷贝（不占相机池块）
+    if (!pCopy) return failEdit(tr("这一帧拷不下来"), pWhy);            // 20261104 ZJH 没像素 / 拷不下来
+    QString strRel;                                                     // 20261104 ZJH 写进参数的相对路径
+    QString strAbs;                                                     // 20261104 ZJH 盘上的绝对路径
+    if (!writeSetupAsset(strStation, strSrc, pCopy, &strRel, &strAbs, pWhy)) return false;   // 20261104 ZJH 存不下：原因已写
+    PinnedImage pin;                                                    // 20261104 ZJH 要钉的这张
+    pin.pFrame = pCopy;                                                 // 20261104 ZJH 深拷贝的那一帧
+    pin.strFile = strAbs;                                               // 20261104 ZJH 资产的绝对路径
+    pin.bAsset = true;                                                  // 20261104 ZJH 配方资产：不翻
+    pin.strCamera = pCopy->strCamera;                                   // 20261104 ZJH 哪台相机
+    pin.strTime = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));   // 20261104 ZJH 钉的时刻
+    const bool bOk = strStation == m_strStation ? changeSetupImage(pin, strRel, tr("调机图换成刚拍的一帧"), pWhy)
+                                                : changeOwnedSetupImage(strStation, pin, strRel, tr("「%1」的调机图换成刚拍的一帧").arg(strStation), pWhy);
+    if (!bOk) QFile::remove(strAbs);                                    // 20261104 ZJH 没写进参数：刚存的那张没人引用，删掉
+    return bOk;                                                         // 20261104 ZJH 换没换
+}
+
+// 20261104 ZJH P5-4 这个工位此刻定下来的调机图原图（见头文件）。评审 M3：只认来自盘上一张的（「拍」/ 从文件打开存的、参数里记的、
+// 读盘来源自己的图）——不走 ③ 自动把产线最近一帧钉住（那样卡上的小图会冻在第一次问到的那一帧、每次问都深拷一份大图）
+abi::FramePtr FlowEditController::setupFrameOf(const QString& strStation) {
+    const vision::StationDef* pDef = m_solution.station(strStation);    // 20261104 ZJH 方案里的这个工位
+    if (!pDef) return abi::FramePtr();                                  // 20261104 ZJH 工位没了
+    const auto it = m_mapPinned.constFind(strStation);                  // 20261104 ZJH 本次调机里钉过的
+    // 20261104 ZJH 钉着、来源没变、来自盘上一张：就是它
+    if (it != m_mapPinned.cend() && it->pFrame && !it->strFile.isEmpty() && it->strSourceSig == setupSourceSig(*pDef)) return it->pFrame;
+    const QString strSrc = primarySourceNode(*pDef);                    // 20261104 ZJH 认定来源的图像源
+    const vision::FlowNode* pSrc = strSrc.isEmpty() ? nullptr : pDef->flow.node(strSrc);   // 20261104 ZJH 它的节点
+    if (!pSrc) return abi::FramePtr();                                  // 20261104 ZJH 没有图像源
+    const vision::FrameSourceKind eKind = vision::frameSourceOf(*pDef).kind;   // 20261104 ZJH 来源种类
+    const bool bDisk = eKind == vision::FrameSourceKind::File || eKind == vision::FrameSourceKind::Folder;   // 20261104 ZJH 读盘来源
+    // 20261104 ZJH 相机来源又没记调机图：没有定下来的（不自动钉产线帧，小图由宿主取产线最近一帧）
+    if (!bDisk && pSrc->params.value(QStringLiteral("setupImage")).toString().trimmed().isEmpty()) return abi::FramePtr();
+    const PinnedImage pin = ensurePinned(strStation);                   // 20261104 ZJH 按 ② 参数里记的 / 读盘来源自己的图定
+    return pin.strFile.isEmpty() ? abi::FramePtr() : pin.pFrame;        // 20261104 ZJH 记的那张读不到时退到了产线帧：不算
 }
 
 // 20261102 ZJH 模板页翻图 / 从文件打开：只换编辑器正打开的那个工位
 bool FlowEditController::pinSetupImageFile(const QString& strStation, const QString& strFile, QString* pWhy) {
     // 20261102 ZJH 别的工位：不替它写（写参命令、整条跑、撤销栈都认编辑器当前工位）——交回原因，模板页退回只在页上看
+    // 20261104 ZJH P5-4：编辑器开着对位工位时，它名下的位置工位照换（直写方案）
+    if (ownsPosition(strStation)) return pinFileAsSetupFor(strStation, strFile, pWhy);
     if (strStation != m_strStation) {
         if (pWhy) *pWhy = tr("编辑器此刻在「%1」，调机图只换编辑器正打开的工位：先在调机里切到「%2」").arg(m_strStation, strStation);   // 20261102 ZJH 说原因
         return false;                                                   // 20261102 ZJH 没换
@@ -7698,8 +7815,24 @@ bool FlowEditController::pinLatestFrame(QString* pWhy) {
     if (!pLatest) return failEdit(tr("没有最新一帧：产线或相机没在出图"), pWhy);                // 20261102 ZJH 没有：说为什么
     const abi::FramePtr pCopy = detachedFrame(pLatest);                                         // 20261102 ZJH 深拷贝（不占池块）
     if (!pCopy) return failEdit(tr("这一帧拷不下来"), pWhy);                                    // 20261102 ZJH 拷不下来
+    QString strRel;                                                                             // 20261104 ZJH 写进参数的相对路径
+    QString strAbs;                                                                             // 20261104 ZJH 盘上的绝对路径
+    if (!writeSetupAsset(m_strStation, strSrcNode, pCopy, &strRel, &strAbs, pWhy)) return false;   // 20261104 ZJH P5-4 抽成共用（「拍」也走它）
+    PinnedImage pin;                                                                            // 20261102 ZJH 要钉的这张
+    pin.pFrame = pCopy;                                                                         // 20261102 ZJH 深拷贝的那一帧（相机帧身份原样）
+    pin.strFile = strAbs;                                                                       // 20261102 ZJH 资产的绝对路径（「当前图加为」记来源）
+    pin.bAsset = true;                                                                          // 20261102 ZJH 配方资产：不翻
+    pin.strCamera = pCopy->strCamera;                                                           // 20261102 ZJH 哪台相机
+    pin.strTime = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));                    // 20261102 ZJH 钉的时刻
+    const bool bOk = changeSetupImage(pin, strRel, tr("调机图换成最新一帧"), pWhy);             // 20261102 ZJH 钉上、写进配方、整条跑
+    if (!bOk) QFile::remove(strAbs);                                                            // 20261102 ZJH 没写进参数：刚存的那张没人引用，删掉
+    return bOk;                                                                                 // 20261102 ZJH 换没换
+}
+
+// 20261104 ZJH P5-4 相机帧存成配方资产（见头文件；原来写在 pinLatestFrame 里）
+bool FlowEditController::writeSetupAsset(const QString& strStation, const QString& strSrcNode, const abi::FramePtr& pCopy, QString* pRel, QString* pAbs, QString* pWhy) {
     // 20261102 ZJH 资产目录：配方的资产前缀（vision::assetPrefixOf，全项目唯一出处）/ 工位（同模板参考图的写法）
-    const QString strDirRel = vision::assetPrefixOf(m_solution) + QLatin1Char('/') + m_strStation;
+    const QString strDirRel = vision::assetPrefixOf(m_solution) + QLatin1Char('/') + strStation;
     const QString strDirAbs = foundation::Paths::recipes() + QLatin1Char('/') + strDirRel;     // 20261102 ZJH 盘上的目录
     QString strDirErr;                                                                          // 20261102 ZJH 建不了目录的原因
     if (!foundation::Paths::ensureDir(strDirAbs, &strDirErr)) return failEdit(tr("建不了调机图的目录：%1").arg(strDirErr), pWhy);   // 20261102 ZJH 建不了
@@ -7713,15 +7846,9 @@ bool FlowEditController::pinLatestFrame(QString* pWhy) {
     } catch (HalconCpp::HException& e) {                                                        // 20261102 ZJH 写不下
         return failEdit(tr("调机图没存下来：%1").arg(QString::fromUtf8(e.ErrorMessage().Text())), pWhy);   // 20261102 ZJH 说原因
     }
-    PinnedImage pin;                                                                            // 20261102 ZJH 要钉的这张
-    pin.pFrame = pCopy;                                                                         // 20261102 ZJH 深拷贝的那一帧（相机帧身份原样）
-    pin.strFile = strAbs;                                                                       // 20261102 ZJH 资产的绝对路径（「当前图加为」记来源）
-    pin.bAsset = true;                                                                          // 20261102 ZJH 配方资产：不翻
-    pin.strCamera = pCopy->strCamera;                                                           // 20261102 ZJH 哪台相机
-    pin.strTime = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));                    // 20261102 ZJH 钉的时刻
-    const bool bOk = changeSetupImage(pin, strDirRel + QLatin1Char('/') + strName, tr("调机图换成最新一帧"), pWhy);   // 20261102 ZJH 钉上、写进配方、整条跑
-    if (!bOk) QFile::remove(strAbs);                                                            // 20261102 ZJH 没写进参数：刚存的那张没人引用，删掉
-    return bOk;                                                                                 // 20261102 ZJH 换没换
+    if (pRel) *pRel = strDirRel + QLatin1Char('/') + strName;                                   // 20261104 ZJH 写进参数的相对路径
+    if (pAbs) *pAbs = strAbs;                                                                   // 20261104 ZJH 盘上的绝对路径
+    return true;                                                                                // 20261104 ZJH 存下了
 }
 
 // 20261102 ZJH 工位的调机图给模板页：图按图像源「转灰度」交（模板在图像源输出的那张图上建），来源 Pinned、说法照芯片
