@@ -34,8 +34,11 @@ constexpr int kThumbH = 140;       // 20261104 ZJH 小图高
 class AsmMarkCardFrame : public QFrame {
 public:
     // 20261104 ZJH 构造：建各行；点按钮、换定位方式交给 Mark 卡排
-    AsmMarkCardFrame(std::function<void()> fnTrain, std::function<void()> fnGrab, std::function<void(const QString&)> fnLocator, QWidget* pParent)
-        : QFrame(pParent), m_fnTrain(std::move(fnTrain)), m_fnGrab(std::move(fnGrab)), m_fnLocator(std::move(fnLocator)) {
+    // 20261104 ZJH P5-5 加两个：来源下拉选了一项、点了「选…」
+    AsmMarkCardFrame(std::function<void()> fnTrain, std::function<void()> fnGrab, std::function<void(const QString&)> fnLocator,
+                     std::function<void(const QString&)> fnSource, std::function<void()> fnBrowse, QWidget* pParent)
+        : QFrame(pParent), m_fnTrain(std::move(fnTrain)), m_fnGrab(std::move(fnGrab)), m_fnLocator(std::move(fnLocator)),
+          m_fnSource(std::move(fnSource)), m_fnBrowse(std::move(fnBrowse)) {
         setObjectName(QStringLiteral("asmMarkCard"));   // 20261104 ZJH 样式表按名字选中（裸类名选择器不命中）
         setFixedWidth(kCardWidth);                       // 20261104 ZJH 定宽：一排横着滚
         auto* pV = new QVBoxLayout(this);                // 20261104 ZJH 竖排
@@ -71,6 +74,29 @@ public:
             if (m_fnLocator) m_fnLocator(m_pLocator->currentData().toString());   // 20261104 ZJH 报给卡排
         });
         pV->addWidget(m_pLocator);                       // 20261104 ZJH 第四行
+        // 20261104 ZJH P5-5 ① 的卡：图像来源（相机 / 图片文件夹 / 单张图片）+「选…」——同检测图像源（定位方式那一行在 ① 的卡上不露，不加卡高）
+        auto* pSrcRow = new QHBoxLayout();               // 20261104 ZJH 来源一行
+        pSrcRow->setSpacing(uiTokens().nSpace1);         // 20261104 ZJH 下拉与按钮之间
+        m_pSource = new QComboBox(this);                 // 20261104 ZJH 来源下拉
+        m_pSource->setObjectName(QStringLiteral("asmShotSource"));   // 20261104 ZJH 用例按名字找
+        m_pSource->addItem(QCoreApplication::translate("AsmMarkCards", "相机"), QStringLiteral("camera"));        // 20261104 ZJH 存盘取值同图像源
+        m_pSource->addItem(QCoreApplication::translate("AsmMarkCards", "图片文件夹"), QStringLiteral("folder"));  // 20261104 ZJH 按名字排一张张读
+        m_pSource->addItem(QCoreApplication::translate("AsmMarkCards", "单张图片"), QStringLiteral("file"));      // 20261104 ZJH 一直读这一张
+        m_pSource->setFocusPolicy(Qt::StrongFocus);      // 20261104 ZJH 滚轮不给焦点
+        m_pSource->installEventFilter(new WheelGuard(m_pSource));   // 20261104 ZJH 没焦点不吃滚轮
+        connect(m_pSource, qOverload<int>(&QComboBox::activated), this, [this] {   // 20261104 ZJH 用户选了一项才发（程序化选不发）
+            const QString strPicked = m_pSource->currentData().toString();          // 20261104 ZJH 选的那一项
+            selectSource(m_row.strSource);               // 20261104 ZJH 先退回方案里那一项：宿主写成了会按方案刷回来（取消选文件 / 被拒时不留假象）
+            if (m_fnSource && strPicked != m_row.strSource) m_fnSource(strPicked);   // 20261104 ZJH 真换了才报
+        });
+        pSrcRow->addWidget(m_pSource, 1);                // 20261104 ZJH 下拉占余下的宽
+        m_pBrowse = new QPushButton(QCoreApplication::translate("AsmMarkCards", "选…"), this);   // 20261104 ZJH 重选文件夹 / 图片
+        m_pBrowse->setObjectName(QStringLiteral("asmShotBrowse"));   // 20261104 ZJH 用例按名字找
+        connect(m_pBrowse, &QPushButton::clicked, this, [this] {   // 20261104 ZJH 点了交给卡排
+            if (m_fnBrowse) m_fnBrowse();
+        });
+        pSrcRow->addWidget(m_pBrowse);                   // 20261104 ZJH 靠右
+        pV->addLayout(pSrcRow);                          // 20261104 ZJH 第五行（只 ① 的卡露）
         auto* pBtns = new QHBoxLayout();                 // 20261104 ZJH P5-4 最后一行：「拍」与「训练」并排（不加卡高）
         pBtns->setSpacing(uiTokens().nSpace1);           // 20261104 ZJH 两颗之间
         m_pGrab = new QPushButton(QCoreApplication::translate("AsmMarkCards", "拍"), this);   // 20261104 ZJH P5-4 取这个位置一帧
@@ -107,6 +133,17 @@ public:
         m_pLocator->setVisible(r.bLocatorEditable && r.bTrainable);   // 20261104 ZJH 标定来源不露（标定只认 Mark）；20261104 ZJH P5-4 ① 的卡不露
         m_pTrain->setVisible(r.bTrainable);              // 20261104 ZJH P5-4 ① 的卡不训
         m_pGrab->setVisible(m_bGrabOn);                  // 20261104 ZJH P5-4 接上了取帧才露
+        // 20261104 ZJH P5-5 来源：① 的卡、宿主接上了才露；「选…」只在读盘来源时露
+        const bool bSrc = r.bSourceEditable && !r.bTrainable;   // 20261104 ZJH 露不露来源一行
+        const bool bDisk = r.strSource == QLatin1String("folder") || r.strSource == QLatin1String("file");   // 20261104 ZJH 读盘来源
+        m_pSource->setVisible(bSrc);
+        m_pBrowse->setVisible(bSrc && bDisk);
+        selectSource(r.strSource);                       // 20261104 ZJH 对到方案里那一项（程序化选不发）
+        // 20261104 ZJH 悬停：读盘的写路径全文；相机写读哪台
+        m_pSource->setToolTip(diskWithoutPath() ? QCoreApplication::translate("AsmMarkCards", "还没选路径：点「选…」选图片文件夹 / 图片")
+                              : bDisk ? QCoreApplication::translate("AsmMarkCards", "读：%1（「选…」重选；改回「相机」从 %2 取图）").arg(r.strSourcePath, r.strCamera)
+                                    : QCoreApplication::translate("AsmMarkCards", "从相机 %1 取图；选「图片文件夹」/「单张图片」用自己的图调（不用开相机）").arg(r.strCamera));
+        m_pBrowse->setToolTip(r.strSourcePath);          // 20261104 ZJH 「选…」悬停看此刻读的路径
         syncStatus();                                    // 20261104 ZJH 状态字与颜色
         syncButton();                                    // 20261104 ZJH 按钮跟上
     }
@@ -148,7 +185,9 @@ public:
         } else {                                         // 20261104 ZJH 没有：清图写占位字
             m_pThumb->setPixmap(QPixmap());
             // 20261104 ZJH P5-4：露着「拍」时说点它（不用开线）
-            m_pThumb->setText(m_bGrabOn ? QCoreApplication::translate("AsmMarkCards", "还没拍过：点「拍」取一张") : QCoreApplication::translate("AsmMarkCards", "还没拍过"));
+            // 20261104 ZJH P5-5 评审 M3：读盘来源还没选路径（新建框里选了图片文件夹却没选目录）——说去点「选…」
+            if (diskWithoutPath()) m_pThumb->setText(QCoreApplication::translate("AsmMarkCards", "还没选图片：点「选…」"));
+            else m_pThumb->setText(m_bGrabOn ? QCoreApplication::translate("AsmMarkCards", "还没拍过：点「拍」取一张") : QCoreApplication::translate("AsmMarkCards", "还没拍过"));
         }
         if (!m_row.bTrainable) syncStatus();             // 20261104 ZJH P5-4 ① 的卡：拍没拍到跟着图
     }
@@ -157,6 +196,8 @@ public:
     QPushButton* trainButton() const { return m_pTrain; }      // 20261104 ZJH 「训练」/「收起」
     QPushButton* grabButton() const { return m_pGrab; }        // 20261104 ZJH P5-4 「拍」
     QComboBox* locatorCombo() const { return m_pLocator; }     // 20261104 ZJH 定位方式
+    QComboBox* sourceCombo() const { return m_pSource; }       // 20261104 ZJH P5-5 图像来源
+    QPushButton* browseButton() const { return m_pBrowse; }    // 20261104 ZJH P5-5 「选…」
     // 20261104 ZJH 模板开着没有：框与按钮字跟上
     void setOpen(bool bOn) {
         if (m_bOpen == bOn) return;   // 20261104 ZJH 没变
@@ -167,11 +208,25 @@ public:
 
 private:
     bool isCorner() const { return m_row.strLocator == QLatin1String(assembly::kAsmLocatorCorner); }   // 20261104 ZJH 找顶点
+    bool isDisk() const { return m_row.strSource == QLatin1String("folder") || m_row.strSource == QLatin1String("file"); }   // 20261104 ZJH P5-5 读盘来源
+    bool diskWithoutPath() const { return m_row.bSourceEditable && isDisk() && m_row.strSourcePath.trimmed().isEmpty(); }   // 20261104 ZJH P5-5 读盘却没选路径
+    // 20261104 ZJH P5-5 来源下拉对到某一项（程序化选不发：activated 只在用户选时发）；认不得的值按相机（同 frameSourceOf）
+    void selectSource(const QString& strSource) {
+        const int nIdx = m_pSource->findData(strSource);   // 20261104 ZJH 第几项
+        m_pSource->setCurrentIndex(nIdx >= 0 ? nIdx : 0);  // 20261104 ZJH 没有 = 相机
+    }
     // 20261104 ZJH 按钮：开着写「收起」（随时能点）；否则「训练」，找顶点不用训、忙时灰，悬停说原因或去哪做
     void syncButton() {
+        m_pSource->setEnabled(!m_bBusy);   // 20261104 ZJH P5-5 来源：忙时灰（拍着 / 标定 / 试跑时换来源要重装运行）
+        m_pBrowse->setEnabled(!m_bBusy);   // 20261104 ZJH P5-5 「选…」同上
         m_pGrab->setEnabled(!m_bBusy);   // 20261104 ZJH P5-4 「拍」：忙时灰（相机在被标定 / 试跑用，或上一张还没拍回来）
+        // 20261104 ZJH P5-5 悬停按来源说「拍」做什么（评审 L7：读盘的不是取相机）
         m_pGrab->setToolTip(m_bBusy ? m_strBusyWhy
-                                    : QCoreApplication::translate("AsmMarkCards", "从这个位置的相机取一帧（不用开线），钉成它的调机图：下面训练、图上框 Mark 都用这一张"));
+                            : m_row.strSource == QLatin1String("folder")
+                                ? QCoreApplication::translate("AsmMarkCards", "图片文件夹：换到下一张（按名字排，到头回第一张），钉成调机图：下面训练、图上框 Mark 都用这一张")
+                            : m_row.strSource == QLatin1String("file")
+                                ? QCoreApplication::translate("AsmMarkCards", "单张图片：重读这一张（盘上换了图也跟上）")
+                                : QCoreApplication::translate("AsmMarkCards", "从这个位置的相机取一帧（不用开线），钉成它的调机图：下面训练、图上框 Mark 都用这一张"));
         if (m_bOpen) {                // 20261104 ZJH 下面开着这一条的模板
             m_pTrain->setText(QCoreApplication::translate("AsmMarkCards", "收起"));
             m_pTrain->setEnabled(true);   // 20261104 ZJH 收起不受忙限制
@@ -200,6 +255,8 @@ private:
     std::function<void()> m_fnTrain;                  // 20261104 ZJH 点了按钮
     std::function<void()> m_fnGrab;                   // 20261104 ZJH P5-4 点了「拍」
     std::function<void(const QString&)> m_fnLocator;  // 20261104 ZJH 换了定位方式
+    std::function<void(const QString&)> m_fnSource;   // 20261104 ZJH P5-5 来源下拉选了一项
+    std::function<void()> m_fnBrowse;                 // 20261104 ZJH P5-5 点了「选…」
     AsmMarkCardRow m_row;                             // 20261104 ZJH 此刻的内容
     bool m_bOpen = false;                             // 20261104 ZJH 下面开着这一条的模板
     bool m_bBusy = false;                             // 20261104 ZJH 忙
@@ -214,6 +271,8 @@ private:
     QComboBox* m_pLocator = nullptr;                  // 20261104 ZJH 定位方式
     QPushButton* m_pTrain = nullptr;                  // 20261104 ZJH 训练 / 收起
     QPushButton* m_pGrab = nullptr;                   // 20261104 ZJH P5-4 拍
+    QComboBox* m_pSource = nullptr;                   // 20261104 ZJH P5-5 图像来源
+    QPushButton* m_pBrowse = nullptr;                 // 20261104 ZJH P5-5 选…
 };
 
 // 20261104 ZJH 建滚动区与横排（卡片多了横着滚，不撑宽窗口）
@@ -255,7 +314,10 @@ void AsmMarkCards::setCards(const QVector<AsmMarkCardRow>& vecCards) {
             const QString strPos = vecCards.at(i).strPosition;   // 20261104 ZJH 位置名（下拉回调按它报）
             auto* p = new AsmMarkCardFrame([this, nIndex] { onTrain(nIndex); },
                                            [this, strPos] { emit grabRequested(strPos); },   // 20261104 ZJH P5-4 点了「拍」：报位置名
-                                           [this, strPos](const QString& strLoc) { emit locatorPicked(strPos, strLoc); }, m_pLay->parentWidget());
+                                           [this, strPos](const QString& strLoc) { emit locatorPicked(strPos, strLoc); },
+                                           [this, strPos](const QString& strSrc) { emit sourcePicked(strPos, strSrc); },   // 20261104 ZJH P5-5 换了来源
+                                           [this, strPos] { emit browseRequested(strPos); },                               // 20261104 ZJH P5-5 点了「选…」
+                                           m_pLay->parentWidget());
             m_pLay->insertWidget(m_pLay->count() - 1, p);   // 20261104 ZJH 插在弹簧之前
             m_vecFrames << p;                               // 20261104 ZJH 记下
         }
@@ -263,7 +325,7 @@ void AsmMarkCards::setCards(const QVector<AsmMarkCardRow>& vecCards) {
     m_vecRows = vecCards;                               // 20261104 ZJH 记下内容
     for (qsizetype i = 0; i < vecCards.size(); ++i) m_vecFrames.at(i)->setRow(vecCards.at(i), m_bBusy, m_strBusyWhy, m_bGrab);   // 20261104 ZJH 逐张换内容
     if (!bSame) refreshThumbs();                        // 20261104 ZJH 新卡取一次小图
-    if (!bSame) syncMinHeight();                        // 20261104 ZJH 张数变了：最小高跟上
+    syncMinHeight();                                    // 20261104 ZJH 最小高跟上（20261104 ZJH P5-5 来源一行露 / 藏会改卡高：每次都算）
     if (indexOf(m_strOpen) < 0) m_strOpen.clear();      // 20261104 ZJH 开着的那张没了
     syncOpen();                                         // 20261104 ZJH 框与按钮字跟上
 }
@@ -396,6 +458,42 @@ bool AsmMarkCards::pressGrab(const QString& strPosition) {
 bool AsmMarkCards::trainVisible(const QString& strPosition) const {
     const int n = indexOf(strPosition);                                  // 20261104 ZJH 第几张
     return n >= 0 && !m_vecFrames.at(n)->trainButton()->isHidden();      // 20261104 ZJH 有这张且没藏
+}
+
+// 20261104 ZJH P5-5 那张卡的位置工位
+QString AsmMarkCards::stationOf(const QString& strPosition) const {
+    const int n = indexOf(strPosition);                                  // 20261104 ZJH 第几张
+    return n >= 0 ? m_vecRows.at(n).strStation : QString();              // 20261104 ZJH 没有这张 = 空
+}
+
+// 20261104 ZJH P5-5 用例口子：那张卡来源下拉此刻选的
+QString AsmMarkCards::sourceShown(const QString& strPosition) const {
+    const int n = indexOf(strPosition);                                  // 20261104 ZJH 第几张
+    if (n < 0 || m_vecFrames.at(n)->sourceCombo()->isHidden()) return QString();   // 20261104 ZJH 没有 / 没露
+    return m_vecFrames.at(n)->sourceCombo()->currentData().toString();   // 20261104 ZJH 选的那一项
+}
+
+// 20261104 ZJH P5-5 用例口子：来源下拉选一项（与用户选同一条路）
+bool AsmMarkCards::pickSource(const QString& strPosition, const QString& strSource) {
+    const int n = indexOf(strPosition);                                  // 20261104 ZJH 第几张
+    if (n < 0) return false;                                             // 20261104 ZJH 没有这张
+    QComboBox* p = m_vecFrames.at(n)->sourceCombo();                     // 20261104 ZJH 它的下拉
+    if (p->isHidden() || !p->isEnabled()) return false;                  // 20261104 ZJH 没露 / 灰着
+    const int nIdx = p->findData(strSource);                             // 20261104 ZJH 要选的那一项
+    if (nIdx < 0) return false;                                          // 20261104 ZJH 不认识
+    p->setCurrentIndex(nIdx);   // 20261104 ZJH 选上
+    emit p->activated(nIdx);    // 20261104 ZJH 程序化 setCurrentIndex 不发 activated
+    return true;                // 20261104 ZJH 选到了
+}
+
+// 20261104 ZJH P5-5 用例口子：点「选…」
+bool AsmMarkCards::pressBrowse(const QString& strPosition) {
+    const int n = indexOf(strPosition);                                  // 20261104 ZJH 第几张
+    if (n < 0) return false;                                             // 20261104 ZJH 没有这张
+    QPushButton* p = m_vecFrames.at(n)->browseButton();                  // 20261104 ZJH 它的按钮
+    if (p->isHidden() || !p->isEnabled()) return false;                  // 20261104 ZJH 藏着 / 灰着
+    p->click();                 // 20261104 ZJH 与用户点同一条路
+    return true;                // 20261104 ZJH 点到了
 }
 
 }  // namespace quartz::ui

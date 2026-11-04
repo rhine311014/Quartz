@@ -28,6 +28,10 @@ struct NewStationRow {
     // 20261103 ZJH P5（原型 stationDialog）：对位的工艺模板（guide 引导对位 / place 贴装 / pick 只拾取；空 = 引导对位）与运控平台（xyd / uvw / dxy / robot；空 = XYθ）
     QString strTemplate;
     QString strPlatform;
+    // 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：这一行的图像来源（camera / folder / file；
+    // 空 = 按新建方案框整表那一项）与路径。检测行写进它的每个图像源，对位行写进它名下每个位置工位的图像源
+    QString strImageSource;
+    QString strImageFile;
 };
 
 // 20261023 ZJH 「新建方案」框交来的全部
@@ -48,6 +52,8 @@ bool buildNewSolution(const NewSolutionSpec& spec, const QJsonObject& oCameraCat
 
 // 20261024 ZJH P2-a3：「新建方案」框的每一行与左栏「＋ 加工位」共用的检查与搭法
 QStringList cleanCameraNames(const QStringList& lstCameras);   // 20261024 ZJH 相机名去首尾空白、去空名、去重（保持先后）
+// 20261104 ZJH P5-5 新检测工位的每个图像源带上来源与路径（folder / file；空或 camera 不写 = 算子缺省相机采集）——新建方案框与加工位框共用
+void applyImageSource(vision::StationDef* pStation, const QString& strSource, const QString& strFile);
 // 20261026 ZJH P2-c4：新建方案 / 加工位的相机格里一次填多台——按顿号、逗号、分号（中英文）切开，再按 cleanCameraNames 清。
 // 评审 I4：整格（去首尾空白）正好是目录里的一个名字时不切（手改 / 导入的方案里相机名可能带这些字符：切开会静默变成两台模拟相机）
 QStringList splitCameraNames(const QString& strText, const QStringList& lstKnown = {});

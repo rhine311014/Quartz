@@ -204,6 +204,15 @@ public:
     bool pinSetupFrameFor(const QString& strStation, const abi::FramePtr& pFrame, QString* pWhy);
     abi::FramePtr setupFrameOf(const QString& strStation);   // 20261104 ZJH P5-4 这个工位此刻定下来的调机图原图（来自盘上一张；不转灰度、不刷芯片、不自动钉产线帧；六步页小图 / 拍没拍到用，没有为空）
     bool ownsPosition(const QString& strStation) const;      // 20261104 ZJH P5-4 是编辑器此刻那个对位工位名下的位置工位
+    // 20261104 ZJH P5-5（用户 11-04「没办法像检测一样选自己的文件」）：名下位置工位的图像来源——相机 / 图片文件夹 / 单张图片（同检测图像源的「图像来源」与「图片路径」）。
+    // 读：第一个图像源的 source（缺键 = camera）与 imageFile（展开前的原文）；没有这个工位 / 图像源交回假
+    bool positionImageSource(const QString& strStation, QString* pSource, QString* pPath) const;
+    // 写：只认名下位置工位、要改参数权限；source 只认三种，读盘来源要给路径。一次写 source / imageFile 并清掉 setupImage（换了来源调机图按新来源重定：
+    // 不然相机拍的那张资产还算调机图）——一步撤销；运行欠一次重装（同改流程：产线在跑停手 1.5 s 跟上，停着等「启动」）。值没变不写；换了发 setupImageChangedFor
+    bool setPositionImageSource(const QString& strStation, const QString& strSource, const QString& strPath, QString* pWhy);
+    // 20261104 ZJH P5-5 读盘来源的「拍」：图片文件夹换到下一张（按名字排、到头回第一张）钉成调机图；单张图片重读那一张。
+    // 只认名下位置工位与编辑器此刻的工位；相机来源交回假（那条路在组合根：预览单抓一帧）。*pMsg 说换到了哪张 / 为什么没成
+    bool grabDiskSourceFor(const QString& strStation, QString* pMsg);
     bool stepSetupImage(int nDelta, QString* pWhy);   // 「‹ 上一张」（−1）/「下一张 ›」（+1）：同一文件夹里前后翻，到头循环
     bool openSetupImageFile(QString* pWhy);           // 「从文件打开…」：起始目录 = 调机图所在目录或图像源的目录；取消交回假、不报错
     bool pinLatestFrame(QString* pWhy);               // 「用最新一帧」：运行格子帧与编辑器收到的记录帧取新的，存成配方资产 assets/<工位>/…png
@@ -616,6 +625,8 @@ private:
     // 20261104 ZJH P5-4 名下位置工位换调机图：钉上、写方案、记一步撤销（strText = 撤销栈里的说法）；写不进去退回原来那张
     bool changeOwnedSetupImage(const QString& strStation, const PinnedImage& pinNew, const QString& strValue, const QString& strText, QString* pWhy);
     bool writeOwnedSetupParam(const QString& strStation, const QString& strSrcNode, const QString& strValue, QString* pWhy);   // 20261104 ZJH P5-4 撤销 / 重做：只写参数（钉着的按来源签名自动重定）
+    // 20261104 ZJH P5-5 setPositionImageSource 与它的撤销 / 重做：整批写图像源的几个键、欠一次重装、发 setupImageChangedFor
+    bool writePositionSource(const QString& strStation, const QString& strSrcNode, const QVariantMap& values, QString* pWhy);
     // 20261104 ZJH P5-4 相机帧存成配方资产 <资产前缀>/<工位>/<图像源>.setup_<时刻>.png（「用最新一帧」与「拍」共用）：*pRel = 写进参数的相对路径
     bool writeSetupAsset(const QString& strStation, const QString& strSrcNode, const abi::FramePtr& pCopy, QString* pRel, QString* pAbs, QString* pWhy);
     void queuePinnedRun(const QString& strLabel);                 // 20261102 ZJH 排一次「换图后整条跑一遍」

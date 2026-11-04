@@ -947,13 +947,14 @@ void HalconView::wheelEvent(QWheelEvent* pEvent) {
         // 推导：设新倍率 z、光标在屏幕 (x, y)、它指的图像点是 (aRow, aCol)，
         // 要让该点缩放后仍落在 (x, y)，视野中心就应当是 a + (视图中心 − 光标) / z
         const bool bIn = pEvent->angleDelta().y() > 0;   // 向前（远离用户）= 放大
-        const double dNewZoom = stepZoom(zoomOf(m_part, szDev.width()), bIn);  // 20261031 ZJH 按当前倍率往上或往下走一档
+        const double dOldZoom = zoomOf(m_part, szDev.width());   // 20261104 ZJH P5-5 滚之前的倍率（到顶 / 到底时走不动）
+        const double dNewZoom = stepZoom(dOldZoom, bIn);  // 20261031 ZJH 按当前倍率往上或往下走一档
         const double dCenterRow = dAnchorRow + (szDev.height() / 2.0 - ptPos.y() * dDpr) / dNewZoom;  // 20261031 ZJH 新视野中心行：让锚点仍落在光标底下
         const double dCenterCol = dAnchorCol + (szDev.width()  / 2.0 - ptPos.x() * dDpr) / dNewZoom;  // 20261031 ZJH 新视野中心列
         m_part = rectAtZoom(dNewZoom, dCenterRow, dCenterCol, szDev.width(), szDev.height());         // 20261031 ZJH 按新倍率与新中心重建视野
         // 借 panRect(0,0) 那道"图像至少一半还在视野里"的夹持，不另写一套边界规则
         m_part = panRect(m_part, 0.0, 0.0, m_nImgW, m_nImgH);
-        m_bFitted = false;   // 20261104 ZJH P5-5 用户滚轮缩放过：改尺寸保住倍率
+        if (dNewZoom != dOldZoom) m_bFitted = false;   // 20261104 ZJH P5-5 用户滚轮缩放过：改尺寸保住倍率（评审 L4：到顶 / 到底没变的不算）
         redraw();  // 20261031 ZJH 按新视野重画
     }
     pEvent->accept();  // 20261031 ZJH 吞掉事件，不让外层滚动
@@ -1077,7 +1078,7 @@ void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
         // 副作用是平移以"一个屏幕像素"为最小步长（格距 = 1/倍率 个图像像素 = 恰好 1 个屏幕像素）——
         // 这正是应该的：比一个屏幕像素更细的平移，画面上本来就看不出来
         { const QSize szDevPan = deviceExtent(); m_part = snapRect(m_part, szDevPan.width(), szDevPan.height()); }
-        m_bFitted = false;      // 20261104 ZJH P5-5 用户拖过：改尺寸保住倍率与中心
+        if (!ptDelta.isNull()) m_bFitted = false;   // 20261104 ZJH P5-5 用户拖过：改尺寸保住倍率与中心（评审 L4：按下没挪的不算）
         m_ptDragFrom = ptNow;   // 20260904 ZJH 更新为本次位置：下一次移动只算"下一小步"，不重复应用已经挪过的部分
         redraw();               // 20261031 ZJH 按新视野重画
     }

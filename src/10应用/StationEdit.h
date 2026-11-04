@@ -38,8 +38,9 @@ struct SiblingRecipes {
 bool addInspectionStation(vision::Solution* pSol, const vision::StationDef& st, const AssemblyAssembler* pAsm, const StationEditHooks& hooks, QString* pErr);
 
 // 20261024 ZJH 加对位工位：产线闸 → createAssembly（装配工位 + 位置工位 + 主干 + 卡槽、重装、收尾）。返回同上
+// 20261104 ZJH P5-5：strImageSource / strImageFile 非相机——建好之后、重装之前名下每个位置工位都读它（加工位框选了图片文件夹 / 单张图片）
 bool addAlignStation(vision::Solution* pSol, const QString& strName, const assembly::AssemblyDef& def, const AssemblyAssembler* pAsm,
-                     const StationEditHooks& hooks, QString* pErr);
+                     const StationEditHooks& hooks, QString* pErr, const QString& strImageSource = QString(), const QString& strImageFile = QString());
 
 // 20261024 ZJH 左栏「＋ 加工位」交来的一行（检测 / 对位、名字、相机、拍照位置数）：产线闸 → 行检查（同「新建方案」框）→
 // 方案里没有的相机名记成模拟相机（拒了退掉，方案一个字节不动）→ 检测 addInspectionStation / 对位 addAlignStation（运动输出模拟）。返回同上

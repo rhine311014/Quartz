@@ -4983,8 +4983,10 @@ void RunWindow::placeSetupCenter(bool bForce) {
         if (bTpl) {                                  // 20261104 ZJH 开着模板（bTpl 已排除 ⑥ 与节点工作区）：整列让给六步页与模板页
             m_pSideColumn->hide();
         } else {                                     // 20261104 ZJH 没开模板：满高摆回、露出
+            const bool bWasHidden = m_pSideColumn->isHidden();   // 20261104 ZJH 评审 L5：开着模板时藏过（藏着时「最近一次」不刷）
             m_pPanelGrid->addWidget(m_pSideColumn, kSetupBarRows, 3 + kBenchCols, kLayoutRows - kSetupBarRows, kSideCols);
             m_pSideColumn->show();
+            if (bWasHidden) refreshRecentRuns();     // 20261104 ZJH 露出这一刻按此刻的流程与简报补算（同 placeSetupLayout 露出右栏那一处）
         }
     }
 }

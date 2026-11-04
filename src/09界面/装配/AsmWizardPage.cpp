@@ -22,12 +22,16 @@
 #include "WheelGuard.h"      // 20261012 ZJH Q9a 评审 B-S1：没焦点的数值框、下拉、滑块不吃滚轮
 #include "AppMode.h"         // 20261104 ZJH P5-4 评审 M1：改曝光只在调机态
 #include "PermGuard.h"       // 20261104 ZJH P5-4 评审 M1：改曝光要「设备设置」权限
+#include "PathExpand.h"      // 20261104 ZJH P5-5 abi::expandEnv：选文件框从图像源此刻的路径起
 
 #include <QApplication>      // 20261012 ZJH Q9a 评审 B-I1：换工位时收回页内的焦点
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>   // 20261011 ZJH Q4-T6 UVW 连接点、允许转角
 #include <QDateTime>
+#include <QDir>          // 20261104 ZJH P5-5 路径按系统分隔符写
+#include <QFileDialog>   // 20261104 ZJH P5-5 ① 卡上选图片文件夹 / 单张图片
+#include <QFileInfo>     // 20261104 ZJH P5-5 起始目录
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -573,6 +577,8 @@ void AsmWizardPage::buildFormPages(QWidget** ppShots, QWidget** ppCalibForm, QWi
     m_pShotCards->setObjectName(QStringLiteral("asmShotCards"));    // 20261104 ZJH 用例 / 截图按名字找
     m_pShotCards->setThumbFn([this](const QString& strSt) { return m_hooks.fnThumbnail ? m_hooks.fnThumbnail(strSt) : QImage(); });   // 20261104 ZJH 小图走组合根
     connect(m_pShotCards, &AsmMarkCards::grabRequested, this, [this](const QString& strPos) { startGrabs({strPos}); });   // 20261104 ZJH 点了「拍」：拍这一个
+    connect(m_pShotCards, &AsmMarkCards::sourcePicked, this, &AsmWizardPage::onSourcePicked);      // 20261104 ZJH P5-5 换了图像来源
+    connect(m_pShotCards, &AsmMarkCards::browseRequested, this, &AsmWizardPage::onSourceBrowse);   // 20261104 ZJH P5-5 点了「选…」
     pShotV->addWidget(m_pShotCards);                 // 20261104 ZJH 卡片一排
     addRow(tr("拍照"), pShot);                       // 20261104 ZJH 进表单（位置表下面）
     // 20261014 ZJH Q10b-T6：「安装方式」不再是工位级的一行——挂在拍照位置表每一行（「安装」列，按相机联动）
@@ -2447,6 +2453,12 @@ void AsmWizardPage::syncShotCards() {
             const QString strRole = assembly::roleText(p.eRole);             // 20261104 ZJH 用途
             r.strSub = p.strLookAt.isEmpty() ? strRole : tr("%1 · %2").arg(strRole, p.strLookAt);   // 20261104 ZJH 用途 · 看哪个 Mark
             r.bTrainable = false;                                            // 20261104 ZJH 这一排不训
+            // 20261104 ZJH P5-5 图像来源：两个钩子都接上、读得到才露（读不到 = 没有图像源）
+            QString strSrc;                                                  // 20261104 ZJH camera / folder / file
+            QString strPath;                                                 // 20261104 ZJH 路径原文
+            r.bSourceEditable = m_hooks.fnPositionSourceOf && m_hooks.fnSetPositionSource && m_hooks.fnPositionSourceOf(r.strStation, &strSrc, &strPath);
+            r.strSource = strSrc;                                            // 20261104 ZJH 下拉选这一项
+            r.strSourcePath = strPath;                                       // 20261104 ZJH 悬停看全文
             vec << r;                                                        // 20261104 ZJH 一张
         }
     }
@@ -2454,10 +2466,12 @@ void AsmWizardPage::syncShotCards() {
     syncCardsBusy();                          // 20261104 ZJH 「拍」「全部位置一起拍」跟忙态
 }
 
-// 20261104 ZJH P5-4 位置用到的相机（去重、按表顺序）
+// 20261104 ZJH P5-4 位置用到的相机（去重、按表顺序）；20261104 ZJH P5-5 评审 L7：读图片文件夹 / 单张图片的位置不读相机，它的相机不算（曝光不下发给它）
 QStringList AsmWizardPage::positionCameras() const {
     QStringList lst;                                                       // 20261104 ZJH 结果
     for (const assembly::AsmPosition& p : m_defApplied.vecPositions) {     // 20261104 ZJH 按方案里那份
+        QString strSrc;                                                    // 20261104 ZJH P5-5 这个位置的图像来源
+        if (m_hooks.fnPositionSourceOf && m_hooks.fnPositionSourceOf(positionStationOf(p), &strSrc, nullptr) && strSrc != QLatin1String("camera")) continue;   // 20261104 ZJH 读盘：跳过
         if (!p.strCamera.isEmpty() && !lst.contains(p.strCamera)) lst << p.strCamera;   // 20261104 ZJH 没见过的才加
     }
     return lst;                                                            // 20261104 ZJH 交回
@@ -2501,6 +2515,73 @@ bool AsmWizardPage::refuseWhileGrabbing() {
     if (m_strGrabbing.isEmpty() && m_lstGrabQueue.isEmpty()) return false;   // 20261104 ZJH 没在拍：放行
     showMessage(tr("正在拍「%1」：拍完再开始").arg(m_strGrabbing), 2);       // 20261104 ZJH 说一句
     return true;                                                             // 20261104 ZJH 拦下
+}
+
+// 20261104 ZJH P5-5 ① 卡上换了图像来源：相机直接写；读盘的先选路径（从此刻的路径起）
+void AsmWizardPage::onSourcePicked(QString strPosition, QString strSource) {
+    // 20261104 ZJH 评审 M2：下一拍再做——此刻还在卡上下拉自己的 activated 里，弹模态框的嵌套事件循环里卡排重建会删掉正在发信号的那张卡
+    QTimer::singleShot(0, this, [this, strPosition, strSource] {
+        QString strNow;                                                          // 20261104 ZJH 此刻的来源（用不上）
+        QString strPath;                                                         // 20261104 ZJH 此刻的路径：选文件框从它起
+        const QString strSt = m_pShotCards ? m_pShotCards->stationOf(strPosition) : QString();   // 20261104 ZJH 位置工位
+        if (m_hooks.fnPositionSourceOf && !strSt.isEmpty()) m_hooks.fnPositionSourceOf(strSt, &strNow, &strPath);
+        applyPositionSource(strPosition, strSource, abi::expandEnv(strPath));
+    });
+}
+
+// 20261104 ZJH P5-5 ① 卡上点了「选…」：按此刻的来源（图片文件夹 / 单张图片）重选路径
+void AsmWizardPage::onSourceBrowse(QString strPosition) {
+    QTimer::singleShot(0, this, [this, strPosition] {                        // 20261104 ZJH 评审 M2：下一拍再弹框（同 onSourcePicked）
+        QString strSrc;                                                      // 20261104 ZJH 此刻的来源
+        QString strPath;                                                     // 20261104 ZJH 此刻的路径
+        const QString strSt = m_pShotCards ? m_pShotCards->stationOf(strPosition) : QString();   // 20261104 ZJH 位置工位
+        if (!m_hooks.fnPositionSourceOf || strSt.isEmpty() || !m_hooks.fnPositionSourceOf(strSt, &strSrc, &strPath)) return;   // 20261104 ZJH 读不到：不管
+        if (strSrc == QLatin1String("camera")) return;                      // 20261104 ZJH 相机来源没有路径可选（按钮本来就藏着）
+        applyPositionSource(strPosition, strSrc, abi::expandEnv(strPath));
+    });
+}
+
+// 20261104 ZJH P5-5 选路径（读盘时）→ 交组合根写 → 说结果、刷卡（见头文件）
+void AsmWizardPage::applyPositionSource(QString strPosition, QString strSource, QString strStart) {
+    if (!m_hooks.fnSetPositionSource || !m_pShotCards) return;               // 20261104 ZJH 没接上
+    const QString strSt = m_pShotCards->stationOf(strPosition);             // 20261104 ZJH 位置工位
+    if (strSt.isEmpty()) return;                                             // 20261104 ZJH 卡没了（重建中途）
+    // 20261104 ZJH 在拍 / 标定 / 试跑：换来源要重装运行，不在半路换（卡上的下拉此刻也是灰的，这里防程序化调用）
+    if (!m_strGrabbing.isEmpty() || !m_lstGrabQueue.isEmpty() || m_eBusy != Busy::None) {
+        showMessage(tr("正在拍或标定 / 试跑在跑：做完再换图像来源"), 2);
+        return;
+    }
+    // 20261104 ZJH 评审 L8：先核调机态与改参数权限再弹选路径框（不然选完了才被拒；组合根再核一次）
+    if (AppMode::instance().mode() != AppMode::Mode::Setup || !PermGuard::instance().can(Capability::EditParams)) {
+        setChip(m_pShotWhy, tr("改图像来源要在调机态、有「改参数」权限"), 3);
+        return;
+    }
+    QString strPath;                                                         // 20261104 ZJH 要写的路径（相机来源空）
+    if (strSource != QLatin1String("camera")) {                              // 20261104 ZJH 读盘：先选路径
+        const bool bFolder = strSource == QLatin1String("folder");           // 20261104 ZJH 选目录还是选图
+        if (m_fnPickImagePath) {                                             // 20261104 ZJH 用例注入
+            strPath = m_fnPickImagePath(bFolder, strStart);
+        } else if (bFolder) {                                                // 20261104 ZJH 选目录（起始：此刻那张所在目录 / 此刻的目录）
+            strPath = QFileDialog::getExistingDirectory(this, tr("选「%1」读的图片文件夹").arg(strPosition), QFileInfo(strStart).isFile() ? QFileInfo(strStart).absolutePath() : strStart);
+        } else {                                                             // 20261104 ZJH 选一张图（与新建方案框认同一组扩展名）
+            strPath = QFileDialog::getOpenFileName(this, tr("选「%1」读的图片").arg(strPosition), strStart,
+                                                   tr("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
+        }
+        if (strPath.isEmpty()) return;                                       // 20261104 ZJH 取消：什么都不改（下拉已退回方案里那一项）
+    }
+    QString strMsg;                                                          // 20261104 ZJH 结果 / 原因
+    const bool bOk = m_hooks.fnSetPositionSource(strSt, strSource, strPath, &strMsg);   // 20261104 ZJH 组合根：再核调机态与权限、写方案、记一步撤销、欠重装
+    if (!bOk) {                                                              // 20261104 ZJH 没成：说原因（下拉已退回）
+        setChip(m_pShotWhy, strMsg.isEmpty() ? tr("「%1」的图像来源没改成").arg(strPosition) : strMsg, 3);
+        return;
+    }
+    // 20261104 ZJH 成了：这一行说读的是什么，卡按方案刷（下拉、「选…」、小图）
+    const QString strText = strSource == QLatin1String("camera") ? tr("「%1」改回从相机取图").arg(strPosition)
+                            : strSource == QLatin1String("folder") ? tr("「%1」读图片文件夹 %2：点「拍」换下一张").arg(strPosition, QDir::toNativeSeparators(strPath))
+                                                                   : tr("「%1」读单张图片 %2").arg(strPosition, QDir::toNativeSeparators(strPath));
+    setChip(m_pShotWhy, strText, 1);
+    syncShotCards();                                                         // 20261104 ZJH 下拉对到新来源
+    refreshAllThumbs();                                                      // 20261104 ZJH 小图换成新来源的那张
 }
 
 // 20261104 ZJH P5-4 排队拍（见头文件）：忙着不拍，说一句
@@ -2589,6 +2670,7 @@ void AsmWizardPage::onGrabDone(const QString& strPosition, bool bOk, const QStri
 
 // 20261104 ZJH P5-4 宿主叫（见头文件）
 void AsmWizardPage::refreshCardImages() {
+    syncShotCards();        // 20261104 ZJH P5-5 ① 的卡来源下拉跟方案（撤销 / 重做换回了来源）
     refreshAllThumbs();     // 20261104 ZJH 三排卡换图
     if (!m_model.created()) return;   // 20261104 ZJH 没对着工位：步骤条不用算（到此为止）
     computeFacts(false);    // 20261104 ZJH ① 拍到没有（轻的）

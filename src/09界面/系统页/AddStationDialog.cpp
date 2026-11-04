@@ -6,6 +6,7 @@
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-h：说明收进 ⓘ（withInfoTip）
 
 #include <QComboBox>
+#include <QFileDialog>          // 20261104 ZJH P5-5 选图片文件夹 / 单张图片
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -14,6 +15,7 @@
 #include <QSpinBox>
 #include <QStandardItemModel>   // 20261103 ZJH P5 灰掉这个版本不支持的平台
 #include <QVBoxLayout>
+#include <algorithm>            // 20261104 ZJH P5-5 std::clamp
 
 namespace quartz::ui {
 
@@ -103,6 +105,32 @@ AddStationDialog::AddStationDialog(const QJsonObject& oCameraCatalog, const QStr
     }
     m_pPlatform->setToolTip(tr("平台的轴向、UVW 连接点、机械手基座在「② 标定」里设（标定走位与运动输出按它换算）"));   // 20261103 ZJH 悬停说在哪设细节
     pForm->addRow(tr("运控平台"), m_pPlatform);             // 20261103 ZJH 运控平台一行
+    // 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：图像来源一行（同新建方案框）——
+    // 相机 / 图片文件夹 / 单张图片；选文件夹或图片当场弹选择框，路径写在后面。检测写进它的图像源、对位写进名下每个位置工位；缺省相机（往已有方案里加）
+    auto* pSrcBox = new QWidget(this);                     // 20261104 ZJH 下拉 + 路径 + 选… 并排
+    auto* pSrcLay = new QHBoxLayout(pSrcBox);              // 20261104 ZJH 横排
+    pSrcLay->setContentsMargins(0, 0, 0, 0);               // 20261104 ZJH 贴边（与别的行对齐）
+    m_pSource = new QComboBox(pSrcBox);                    // 20261104 ZJH 来源下拉
+    m_pSource->addItems({tr("相机"), tr("图片文件夹"), tr("单张图片")});   // 20261104 ZJH 0 相机 / 1 图片文件夹 / 2 单张图片（次序与 onCreate 的取值一一对应）
+    m_pSource->setToolTip(tr("这个工位先从哪儿取图：相机；或者先用图片文件夹 / 单张图片调（不用开相机）。对位工位每个拍照位置都读它；建好后检测在图像源里、对位在「① 拍照位置」的卡上随时改"));
+    pSrcLay->addWidget(m_pSource);                         // 20261104 ZJH 下拉
+    m_pSourcePath = new QLabel(pSrcBox);                   // 20261104 ZJH 选好的路径
+    m_pSourcePath->setTextFormat(Qt::PlainText);           // 20261104 ZJH 路径按纯文本显示
+    m_pSourcePath->setStyleSheet(QStringLiteral("color: %1;").arg(t.colorTextDim.name()));   // i18n: skip（样式）
+    pSrcLay->addWidget(m_pSourcePath, 1);                  // 20261104 ZJH 路径占余下的宽
+    m_pSourcePick = new QPushButton(tr("选…"), pSrcBox);   // 20261104 ZJH 重选文件夹 / 图片
+    m_pSourcePick->setAutoDefault(false);                  // 20261104 ZJH 回车不点它
+    pSrcLay->addWidget(m_pSourcePick);                     // 20261104 ZJH 放在最右
+    pForm->addRow(buddyLabel(tr("图像来源"), m_pSource, this), pSrcBox);   // 20261104 ZJH 图像来源一行
+    // 20261104 ZJH 用户换了来源：选文件夹 / 图片当场弹选择框
+    connect(m_pSource, &QComboBox::currentIndexChanged, this, [this](int nIndex) {
+        // 20261104 ZJH 评审 M3：换了种类先丢掉原来的路径（不然文件夹换成单张图片再取消，建出来 source=file、imageFile=目录）
+        m_strSourcePath.clear();
+        syncSourcePath();                     // 20261104 ZJH 先按新来源显隐
+        if (nIndex != 0) pickSourcePath();    // 20261104 ZJH 文件夹 / 图片：当场选路径
+    });
+    connect(m_pSourcePick, &QPushButton::clicked, this, [this] { pickSourcePath(); });   // 20261104 ZJH 点「选…」：重选
+    syncSourcePath();                                      // 20261104 ZJH 按缺省（相机）摆一遍
     pOuter->addLayout(pForm);  // 20261031 ZJH 表单放进外层竖排
     // 20261024 ZJH 说明（20261026 ZJH P2-c4：多相机每台一个图像源）——20261028 ZJH P3-h：挪进上面「类型」后面的 ⓘ
     m_pError = new QLabel(this);                           // 20261024 ZJH 拒绝原因
@@ -181,6 +209,11 @@ void AddStationDialog::onCreate() {
         row.strTemplate = m_pTemplate->currentData().toString();   // 20261103 ZJH guide / place / pick
         row.strPlatform = m_pPlatform->currentData().toString();   // 20261103 ZJH xyd / uvw / dxy / robot
     }
+    // 20261104 ZJH P5-5 图像来源与路径（相机来源不写路径；读盘没选路径照样建，图像源会说去哪儿填，同新建方案框）
+    static const char* const s_szSources[] = {"camera", "folder", "file"};   // 20261104 ZJH 与图像源「图像来源」的存盘取值一致
+    const int nSource = std::clamp(m_pSource->currentIndex(), 0, 2);           // 20261104 ZJH 防御：越界按相机
+    row.strImageSource = QString::fromLatin1(s_szSources[nSource]);           // 20261104 ZJH 来源
+    row.strImageFile = nSource == 0 ? QString() : m_strSourcePath;            // 20261104 ZJH 路径
     QString strErr;                                     // 20261024 ZJH 拒绝原因 / 告警
     if (!m_fnCreate || !m_fnCreate(row, &strErr)) {     // 20261024 ZJH 拒了（没给落盘的也算拒）：写红字、框不关
         m_pError->setText(strErr.isEmpty() ? tr("加不了这个工位") : strErr);  // 20261031 ZJH 没给原因时给一句通用的
@@ -189,6 +222,37 @@ void AddStationDialog::onCreate() {
     }
     m_strWarning = strErr;   // 20261024 ZJH 加成了：告警（重装没成）交给开框的人
     accept();                // 20261024 ZJH 关框
+}
+
+// 20261104 ZJH P5-5 来源一行：相机藏路径与「选…」，读盘的写选了什么（长路径中间省略、全文进悬停；没选写一句）
+void AddStationDialog::syncSourcePath() {
+    const bool bCamera = m_pSource->currentIndex() == 0;   // 20261104 ZJH 相机来源
+    m_pSourcePath->setVisible(!bCamera);                   // 20261104 ZJH 相机不要路径
+    m_pSourcePick->setVisible(!bCamera);                   // 20261104 ZJH 相机不要「选…」
+    if (m_strSourcePath.isEmpty()) {                       // 20261104 ZJH 还没选
+        m_pSourcePath->setText(tr("（还没选：点「选…」）"));
+        m_pSourcePath->setToolTip(QString());              // 20261104 ZJH 没有全文可看
+        return;                                            // 20261104 ZJH 摆完
+    }
+    m_pSourcePath->setText(m_pSourcePath->fontMetrics().elidedText(m_strSourcePath, Qt::ElideMiddle, 260));   // 20261104 ZJH 长路径中间省略（框不被撑宽）
+    m_pSourcePath->setToolTip(m_strSourcePath);            // 20261104 ZJH 全文
+}
+
+// 20261104 ZJH P5-5 弹选择框——图片文件夹选目录、单张图片选文件；口子注入时交给口子（用例免弹）。取消不动原来的
+void AddStationDialog::pickSourcePath() {
+    const int nIndex = m_pSource->currentIndex();   // 20261104 ZJH 此刻的来源
+    if (nIndex == 0) return;                         // 20261104 ZJH 相机来源不选路径
+    const bool bFolder = nIndex == 1;                // 20261104 ZJH 图片文件夹 = 选目录
+    QString strPicked;                               // 20261104 ZJH 选到的
+    if (m_fnPickPath) {                              // 20261104 ZJH 用例口子
+        strPicked = m_fnPickPath(bFolder, m_strSourcePath);
+    } else if (bFolder) {                            // 20261104 ZJH 真弹：选目录框
+        strPicked = QFileDialog::getExistingDirectory(this, tr("选图片文件夹"), m_strSourcePath);
+    } else {                                         // 20261104 ZJH 真弹：选图片文件框（过滤器同新建方案框）
+        strPicked = QFileDialog::getOpenFileName(this, tr("选图片"), m_strSourcePath, tr("图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)"));
+    }
+    if (!strPicked.isEmpty()) m_strSourcePath = strPicked;   // 20261104 ZJH 选了才换（取消留着原来的）
+    syncSourcePath();                                        // 20261104 ZJH 路径写进标签
 }
 
 }  // namespace quartz::ui

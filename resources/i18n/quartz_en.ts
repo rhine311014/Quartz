@@ -872,6 +872,14 @@
             <translation>Pick only</translation>
         </message>
         <message>
+            <source>图像来源只能是相机 / 图片文件夹 / 单张图片：%1</source>
+            <translation>Image source must be camera / image folder / single image: %1</translation>
+        </message>
+        <message>
+            <source>方案里没有装配工位「%1」</source>
+            <translation>The solution has no assembly station “%1”</translation>
+        </message>
+        <message>
             <source>上料定位</source>
             <translation>Feed locating</translation>
         </message>
@@ -2154,12 +2162,40 @@
             <translation>Find corner: fits a line to each of two edges and intersects them; the corner + edge 1 direction is this position's point (no Mark training)</translation>
         </message>
         <message>
+            <source>相机</source>
+            <translation>Camera</translation>
+        </message>
+        <message>
+            <source>图片文件夹</source>
+            <translation>Image folder</translation>
+        </message>
+        <message>
+            <source>单张图片</source>
+            <translation>Single image</translation>
+        </message>
+        <message>
+            <source>选…</source>
+            <translation>Pick…</translation>
+        </message>
+        <message>
             <source>拍</source>
             <translation>Shoot</translation>
         </message>
         <message>
             <source>位置工位：%1</source>
             <translation>Position station: %1</translation>
+        </message>
+        <message>
+            <source>还没选路径：点「选…」选图片文件夹 / 图片</source>
+            <translation>No path yet: click “Pick…” to choose an image folder / image</translation>
+        </message>
+        <message>
+            <source>读：%1（「选…」重选；改回「相机」从 %2 取图）</source>
+            <translation>Reads: %1 (“Pick…” to choose again; switch back to “Camera” to grab from %2)</translation>
+        </message>
+        <message>
+            <source>从相机 %1 取图；选「图片文件夹」/「单张图片」用自己的图调（不用开相机）</source>
+            <translation>Grabs from camera %1; choose “Image folder” / “Single image” to set up on your own images (no camera needed)</translation>
         </message>
         <message>
             <source>拍到了</source>
@@ -2182,12 +2218,24 @@
             <translation>Training state unknown</translation>
         </message>
         <message>
+            <source>还没选图片：点「选…」</source>
+            <translation>No image chosen yet: click “Pick…”</translation>
+        </message>
+        <message>
             <source>还没拍过</source>
             <translation>No shot yet</translation>
         </message>
         <message>
             <source>还没拍过：点「拍」取一张</source>
             <translation>Not shot yet: click “Shoot” to take one</translation>
+        </message>
+        <message>
+            <source>图片文件夹：换到下一张（按名字排，到头回第一张），钉成调机图：下面训练、图上框 Mark 都用这一张</source>
+            <translation>Image folder: move to the next picture (by name, wraps to the first) and pin it as the setup image: training below and drawing the Mark on the image both use it</translation>
+        </message>
+        <message>
+            <source>单张图片：重读这一张（盘上换了图也跟上）</source>
+            <translation>Single image: read this picture again (follows a change on disk)</translation>
         </message>
         <message>
             <source>从这个位置的相机取一帧（不用开线），钉成它的调机图：下面训练、图上框 Mark 都用这一张</source>
@@ -4532,10 +4580,6 @@
             <translation>Position station "%2" of assembly station "%1" is not in the solution</translation>
         </message>
         <message>
-            <source>位置工位「%1」要软触发、从相机取图</source>
-            <translation>Position station "%1" must use a software trigger and take images from a camera</translation>
-        </message>
-        <message>
             <source>装配工位「%1」的%2：%3</source>
             <translation>Assembly station "%1", %2: %3</translation>
         </message>
@@ -4698,6 +4742,10 @@
         <message>
             <source>；</source>
             <translation>; </translation>
+        </message>
+        <message>
+            <source>位置工位「%1」要软触发、从相机或图片取图</source>
+            <translation>Position station “%1” needs a soft trigger and must read from a camera or images</translation>
         </message>
         <message>
             <source>装配工位「%1」的运动输出走周期交换，可通道「%2」不读写字（文本 / ASCII 模板通道只收发文本）：要配能读写寄存器的通道</source>
@@ -14727,10 +14775,6 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <translation>The solution has no position station “%1”</translation>
         </message>
         <message>
-            <source>「%1」的图像源读盘（文件 / 文件夹）：图就是那一张，换图在模板页「从文件打开…」</source>
-            <translation>The image source of “%1” reads from disk (file / folder): the image is that one; change it on the template page with “Open from file…”</translation>
-        </message>
-        <message>
             <source>「%1」没配相机：先在 ① 位置表里选一台</source>
             <translation>“%1” has no camera: pick one in the step ① position table first</translation>
         </message>
@@ -14753,6 +14797,10 @@ These tools in the target recipe are not trained yet: %1. Train them before star
         <message>
             <source>曝光</source>
             <translation>exposure</translation>
+        </message>
+        <message>
+            <source>、</source>
+            <translation>, </translation>
         </message>
         <message>
             <source>本机是从机：配方由主机下发，不收准备 / 卸载配方</source>
@@ -14893,6 +14941,10 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         <message>
             <source>相机「%1」到时没出图：看相机连接、触发与光源</source>
             <translation>Camera “%1” gave no image in time: check the camera connection, trigger and lighting</translation>
+        </message>
+        <message>
+            <source>改图像来源要在调机态、有「改参数」权限</source>
+            <translation>Changing the image source needs setup mode and the “Edit parameters” permission</translation>
         </message>
         <message>
             <source>改曝光要在调机态、有「设备设置」权限</source>
@@ -15108,6 +15160,26 @@ Fix the cause, then press "Reset" on the top bar.</translation>
             <translation>Motion platform</translation>
         </message>
         <message>
+            <source>图片文件夹</source>
+            <translation>Image folder</translation>
+        </message>
+        <message>
+            <source>单张图片</source>
+            <translation>Single image</translation>
+        </message>
+        <message>
+            <source>这个工位先从哪儿取图：相机；或者先用图片文件夹 / 单张图片调（不用开相机）。对位工位每个拍照位置都读它；建好后检测在图像源里、对位在「① 拍照位置」的卡上随时改</source>
+            <translation>Where this station gets its images first: a camera, or an image folder / single image to set up with (no camera needed). For an align station every shot position reads it; afterwards change it in the image source (inspection) or on the “① Shot positions” cards (align)</translation>
+        </message>
+        <message>
+            <source>选…</source>
+            <translation>Pick…</translation>
+        </message>
+        <message>
+            <source>图像来源</source>
+            <translation>Image source</translation>
+        </message>
+        <message>
             <source>取消</source>
             <translation>Cancel</translation>
         </message>
@@ -15122,6 +15194,22 @@ Fix the cause, then press "Reset" on the top bar.</translation>
         <message>
             <source>相机按点分：%1（建好后在拍照位置表里逐行改）</source>
             <translation>Cameras per point: %1 (change them row by row in the shot position table later)</translation>
+        </message>
+        <message>
+            <source>（还没选：点「选…」）</source>
+            <translation>(not chosen yet: click “Pick…”)</translation>
+        </message>
+        <message>
+            <source>选图片文件夹</source>
+            <translation>Choose image folder</translation>
+        </message>
+        <message>
+            <source>选图片</source>
+            <translation>Pick an image</translation>
+        </message>
+        <message>
+            <source>图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)</source>
+            <translation>Image files (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;All files (*)</translation>
         </message>
         <message>
             <source>、</source>
@@ -17102,6 +17190,42 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>曝光（µs）：改了下发到这个对位工位用的全部相机（%1）、写进方案，能撤销；显示的是第一台的</source>
             <translation>Exposure (µs): a change is sent to every camera this alignment station uses (%1), written to the solution and undoable; the value shown is the first camera's</translation>
+        </message>
+        <message>
+            <source>正在拍或标定 / 试跑在跑：做完再换图像来源</source>
+            <translation>Grabbing, or a calibration / trial run is running: change the image source when it is done</translation>
+        </message>
+        <message>
+            <source>改图像来源要在调机态、有「改参数」权限</source>
+            <translation>Changing the image source needs setup mode and the “Edit parameters” permission</translation>
+        </message>
+        <message>
+            <source>选「%1」读的图片文件夹</source>
+            <translation>Pick the image folder “%1” reads</translation>
+        </message>
+        <message>
+            <source>选「%1」读的图片</source>
+            <translation>Pick the image “%1” reads</translation>
+        </message>
+        <message>
+            <source>图像文件 (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;所有文件 (*)</source>
+            <translation>Image files (*.png *.bmp *.jpg *.jpeg *.tif *.tiff);;All files (*)</translation>
+        </message>
+        <message>
+            <source>「%1」的图像来源没改成</source>
+            <translation>The image source of “%1” was not changed</translation>
+        </message>
+        <message>
+            <source>「%1」改回从相机取图</source>
+            <translation>“%1” grabs from the camera again</translation>
+        </message>
+        <message>
+            <source>「%1」读图片文件夹 %2：点「拍」换下一张</source>
+            <translation>“%1” reads the image folder %2: click “Shoot” for the next picture</translation>
+        </message>
+        <message>
+            <source>「%1」读单张图片 %2</source>
+            <translation>“%1” reads the single image %2</translation>
         </message>
         <message>
             <source>正在拍或标定 / 试跑在跑：做完再拍</source>
@@ -21702,6 +21826,66 @@ Rename anyway?</translation>
             <translation>The setup image was not written to the solution: %1</translation>
         </message>
         <message>
+            <source>「%1」不是编辑器此刻那个对位工位「%2」名下的位置工位：图像来源改不了</source>
+            <translation>“%1” is not a position station of the align station “%2” the editor has open: its image source cannot be changed</translation>
+        </message>
+        <message>
+            <source>图像来源只能是相机 / 图片文件夹 / 单张图片</source>
+            <translation>Image source must be camera / image folder / single image</translation>
+        </message>
+        <message>
+            <source>选了图片文件夹 / 单张图片，还没选路径</source>
+            <translation>Image folder / single image chosen, but no path picked yet</translation>
+        </message>
+        <message>
+            <source>位置工位「%1」没有图像源：图像来源改不了</source>
+            <translation>Position station “%1” has no image source: nothing to change</translation>
+        </message>
+        <message>
+            <source>「%1」改成从相机取图</source>
+            <translation>“%1” now grabs from the camera</translation>
+        </message>
+        <message>
+            <source>「%1」改成读图片文件夹</source>
+            <translation>“%1” now reads an image folder</translation>
+        </message>
+        <message>
+            <source>「%1」改成读单张图片</source>
+            <translation>“%1” now reads a single image</translation>
+        </message>
+        <message>
+            <source>图像来源没写进方案：%1</source>
+            <translation>The image source was not written into the solution: %1</translation>
+        </message>
+        <message>
+            <source>「%1」没有图像源</source>
+            <translation>“%1” has no image source</translation>
+        </message>
+        <message>
+            <source>「%1」从相机取图：不是读盘来源</source>
+            <translation>“%1” grabs from a camera: not an image file source</translation>
+        </message>
+        <message>
+            <source>「%1」的图片不在了：%2</source>
+            <translation>The image of “%1” is gone: %2</translation>
+        </message>
+        <message>
+            <source>「%1」的图片读不出来：%2</source>
+            <translation>The image of “%1” cannot be read: %2</translation>
+        </message>
+        <message>
+            <source>「%1」读的是单张图片：%2</source>
+            <translation>“%1” reads the single image: %2</translation>
+        </message>
+        <message>
+            <source>「%1」的图片文件夹里没有图（png / bmp / jpg / tif）：%2</source>
+            <translation>The image folder of “%1” has no images (png / bmp / jpg / tif): %2</translation>
+        </message>
+        <message>
+            <source>「%1」换到文件夹里的 %2（第 %3 / %4 张）</source>
+            <translation>“%1” moved to %2 in the folder (%3 / %4)</translation>
+        </message>
+        <message>
             <source>「%1」没有图像源：没有调机图可换</source>
             <translation>“%1” has no image source: no setup image to change</translation>
         </message>
@@ -24729,6 +24913,14 @@ This is not a fault and usually needs no action</translation>
             <translation>Camera / shot positions</translation>
         </message>
         <message>
+            <source>工位先从哪儿取图：相机；或者先用图片文件夹 / 单张图片调（不用开相机）。建好后检测在图像源里、对位在「① 拍照位置」的卡上随时改</source>
+            <translation>Where the stations get their images first: a camera, or an image folder / single image to set up with (no camera needed). Afterwards change it in the image source (inspection) or on the “① Shot positions” cards (align)</translation>
+        </message>
+        <message>
+            <source>对表里每个工位生效：检测工位的每个图像源、对位工位的每个拍照位置都按这里取图。相机下拉里的「模拟相机」是没有真相机时先占位的，到图像源里再选真相机。</source>
+            <translation>Applies to every station in the table: every image source of an inspection station and every shot position of an align station reads from here. A “simulated camera” in the camera list is a placeholder for when there is no real camera; pick the real one in the image source later.</translation>
+        </message>
+        <message>
             <source>产线正在跑：点「新建」后会停线，切到新方案。</source>
             <translation>The line is running: "Create" stops the line and switches to the new solution.</translation>
         </message>
@@ -24789,16 +24981,8 @@ This is not a fault and usually needs no action</translation>
             <translation>Single image</translation>
         </message>
         <message>
-            <source>检测工位先从哪儿取图：相机；或者先用图片文件夹 / 单张图片调（不用开相机）。建好后在图像源里随时改</source>
-            <translation>Where inspection stations take images from: the camera, or tune with an image folder / a single image first (no camera needed). Change it in the image source any time after creating</translation>
-        </message>
-        <message>
             <source>图像来源</source>
             <translation>Image source</translation>
-        </message>
-        <message>
-            <source>对检测工位生效：每个检测工位的图像源都按这里取图。对位工位按拍照位置取图，不受影响。相机下拉里的「模拟相机」是没有真相机时先占位的，到图像源里再选真相机。</source>
-            <translation>Applies to inspection stations: each inspection station's image source takes images this way. Alignment stations take images per capture position and are not affected. A "simulated camera" in the camera list is a placeholder until a real camera is chosen in the image source.</translation>
         </message>
         <message>
             <source>选…</source>

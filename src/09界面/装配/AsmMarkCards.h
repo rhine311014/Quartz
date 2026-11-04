@@ -32,6 +32,10 @@ struct AsmMarkCardRow {
     bool bLocatorEditable = false;  // 这张卡能不能换定位方式（产品 Mark 能；标定来源不能：标定只认 Mark）
     int nTrained = -1;              // 1 训过 / 0 没训 / -1 看不到（钩子没接上）
     bool bTrainable = true;         // 20261104 ZJH P5-4 能不能训（① 拍照位置的卡不能：不露定位方式与「训练」，状态写拍没拍到）
+    // 20261104 ZJH P5-5（用户 11-04「没办法像检测一样选自己的文件」）：① 的卡上选这个位置从哪取图（同检测图像源的「图像来源」）
+    QString strSource;              // camera / folder / file
+    QString strSourcePath;          // 读盘来源的路径（悬停看全文）
+    bool bSourceEditable = false;   // 露不露来源下拉与「选…」（① 的卡、宿主接上了改来源才露）
 };
 
 // 20261104 ZJH 一排 Mark 卡
@@ -61,6 +65,10 @@ public:
     bool grabEnabled(const QString& strPosition) const;   // 20261104 ZJH P5-4 那张卡的「拍」露着且能点（没有这张 = 假）
     bool pressGrab(const QString& strPosition);           // 20261104 ZJH P5-4 点那张卡的「拍」（没有 / 藏着 / 灰着 = 假）
     bool trainVisible(const QString& strPosition) const;  // 20261104 ZJH P5-4 那张卡露不露「训练」（① 的卡不露）
+    QString stationOf(const QString& strPosition) const;     // 20261104 ZJH P5-5 那张卡的位置工位（没有这张 = 空；页面按位置名找工位）
+    QString sourceShown(const QString& strPosition) const;   // 20261104 ZJH P5-5 那张卡来源下拉此刻选的（camera / folder / file；没露 / 没有这张 = 空）
+    bool pickSource(const QString& strPosition, const QString& strSource);   // 20261104 ZJH P5-5 那张卡的来源下拉选一项（没有 / 没露 / 灰着 = 假）
+    bool pressBrowse(const QString& strPosition);         // 20261104 ZJH P5-5 点那张卡的「选…」（没有 / 藏着 / 灰着 = 假）
 
 signals:
     // 20261104 ZJH 开没开只由宿主 setOpen 说了算（它可能拒：正在画掩模；或者走整页兜底）——这两个只是请求
@@ -68,6 +76,9 @@ signals:
     void closeRequested();                                                         // 20261104 ZJH 开着的那张点了「收起」：请收起
     void locatorPicked(const QString& strPosition, const QString& strLocator);     // 20261104 ZJH 换了定位方式
     void grabRequested(const QString& strPosition);                                // 20261104 ZJH P5-4 点了「拍」：请取这个位置一帧
+    // 20261104 ZJH P5-5 来源下拉选了一项（用户选的才发；下拉不先当真——宿主写成了再按方案刷回来，没成照旧）
+    void sourcePicked(const QString& strPosition, const QString& strSource);
+    void browseRequested(const QString& strPosition);                              // 20261104 ZJH P5-5 点了「选…」：请重选这个位置读的文件夹 / 图片
 
 private:
     void onTrain(int nIndex);       // 20261104 ZJH 第 nIndex 张卡点了按钮

@@ -2,6 +2,7 @@
 #include "StationEdit.h"
 
 #include "AssemblyAssembler.h"   // createAssembly / removeAssembly：装配工位那一跳
+#include "AsmCreate.h"           // 20261104 ZJH P5-5 assembly::setPositionImageSources：新对位工位的位置工位带上图像来源
 #include "Audit.h"               // foundation::Audit：清了哪几份配方记一条
 #include "Logger.h"              // QZ_LOGI
 #include "RecipeDoc.h"           // vision::RecipeDoc：配方文件
@@ -74,12 +75,19 @@ bool addInspectionStation(vision::Solution* pSol, const vision::StationDef& st, 
 
 // 20261031 ZJH 加一个对位（装配）工位：过产线闸后交给装配那一跳去建
 bool addAlignStation(vision::Solution* pSol, const QString& strName, const assembly::AssemblyDef& def, const AssemblyAssembler* pAsm,
-                     const StationEditHooks& hooks, QString* pErr) {
+                     const StationEditHooks& hooks, QString* pErr, const QString& strImageSource, const QString& strImageFile) {
     if (pErr) pErr->clear();                       // 20261024 ZJH 成功时 *pErr 只装告警
     if (!lineGateOk(hooks, pErr)) return false;    // 20261024 ZJH ① 产线闸
     AsmTableApplyHooks asmHooks;                   // 20261024 ZJH 装配那一跳的重装 / 收尾就是这里的
     asmHooks.fnReassemble = hooks.fnReassemble;    // 20261031 ZJH 重装用调用方给的
     asmHooks.fnAfter = hooks.fnAfter;              // 20261031 ZJH 收尾用调用方给的
+    // 20261104 ZJH P5-5 选了图片文件夹 / 单张图片：建好之后、重装之前名下位置工位都读它（相机 / 没选什么都不做）
+    asmHooks.fnBeforeReassemble = [pSol, strName, strImageSource, strImageFile] {
+        QString strWhy;                            // 20261104 ZJH 没成的原因（来源已在框里核过，只记日志）
+        if (!assembly::setPositionImageSources(pSol, strName.trimmed(), strImageSource, strImageFile, &strWhy)) {
+            QZ_LOGW("StationEdit", QStringLiteral("对位工位 %1 的位置工位没带上图像来源：%2").arg(strName, strWhy));
+        }
+    };
     return createAssembly(pSol, strName, def, pAsm, asmHooks, pErr);   // 20261024 ZJH ② 忙时拒 → 方案里建 → 重装 → 收尾
 }
 
@@ -98,8 +106,12 @@ bool addStationRow(vision::Solution* pSol, const ui::NewStationRow& row, const A
     }
     StationEditHooks hooksNoGate = hooks;   // 20261024 ZJH 闸已经过了：下面不再问一次（中间没有事件循环）
     hooksNoGate.fnLineGate = nullptr;       // 20261031 ZJH 去掉闸
-    const bool bOk = row.bAlign ? addAlignStation(pSol, row.strName, ui::newAlignDef(row.nPositions, lstCams, row.strTemplate, row.strPlatform), pAsm, hooksNoGate, pErr)   // 20261024 ZJH ④ 对位
-                                : addInspectionStation(pSol, vision::Solution::makeInspectionStation(row.strName, lstCams), pAsm, hooksNoGate, pErr);   // 20261024 ZJH ④ 检测
+    // 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件」）：加工位框这一行的图像来源——检测写进它的图像源，对位写进名下位置工位
+    vision::StationDef stInspect = vision::Solution::makeInspectionStation(row.strName, lstCams);   // 20261104 ZJH 检测行要加的工位（对位行不用）
+    ui::applyImageSource(&stInspect, row.strImageSource, row.strImageFile);                         // 20261104 ZJH 相机 / 没选不写
+    const bool bOk = row.bAlign ? addAlignStation(pSol, row.strName, ui::newAlignDef(row.nPositions, lstCams, row.strTemplate, row.strPlatform), pAsm, hooksNoGate, pErr,
+                                                  row.strImageSource, row.strImageFile)   // 20261024 ZJH ④ 对位
+                                : addInspectionStation(pSol, stInspect, pAsm, hooksNoGate, pErr);   // 20261024 ZJH ④ 检测
     if (!bOk) {   // 20261024 ZJH 拒了：刚记进去的相机退掉（方案一个字节不动）
         for (const QString& strCam : lstNewCams) pSol->cameras.remove(strCam);  // 20261031 ZJH 只退这次新记的
     }

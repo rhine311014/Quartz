@@ -139,6 +139,68 @@ TEST_CASE("P2-a3 add inspection station: the line gate refuses before anything c
     CHECK(pLog->nAfter == 1);
 }
 
+// 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：加工位框这一行的图像来源——
+// 对位行：建好之后、重装之前名下每个位置工位都读它（重装那一刻看得到）；检测行：写进它的图像源；相机：什么都不写
+TEST_CASE("P5-5 addStationRow: an align row's image source reaches every position station before the reassembly; an inspection row's reaches its image source; camera writes nothing") {
+    Solution sol = twoStations();
+    auto pLog = std::make_shared<HookLog>();
+    app::StationEditHooks h = hooksOf(pLog);
+    QStringList lstSeen;   // 20261104 ZJH 重装那一刻各位置工位第一个图像源的「来源|路径」
+    h.fnReassemble = [&sol, &lstSeen, pLog](QString*) {
+        ++pLog->nReassemble;
+        lstSeen.clear();
+        for (const StationDef& st : sol.stations) {
+            if (vision::assemblyOwnerOf(st) != QStringLiteral("对位1")) continue;   // 20261104 ZJH 只看新对位工位名下的
+            for (const FlowNode& n : st.flow.nodes) {
+                if (n.strType != QLatin1String("ImageSource")) continue;
+                lstSeen << n.params.value(QStringLiteral("source")).toString() + QLatin1Char('|') + n.params.value(QStringLiteral("imageFile")).toString();
+                break;
+            }
+        }
+        return true;
+    };
+    ui::NewStationRow row;   // 20261104 ZJH 对位行、2 个位置、读图片文件夹
+    row.bAlign = true;
+    row.strName = QStringLiteral("对位1");
+    row.lstCameras = {QStringLiteral("C1")};
+    row.nPositions = 2;
+    row.strImageSource = QStringLiteral("folder");
+    row.strImageFile = QStringLiteral("D:/样图/对位");
+    QString strErr;
+    REQUIRE_MESSAGE(app::addStationRow(&sol, row, nullptr, h, &strErr), strErr.toStdString());
+    REQUIRE(pLog->nReassemble == 1);
+    CHECK(lstSeen.size() >= 2);
+    CHECK(lstSeen == QStringList(lstSeen.size(), QStringLiteral("folder|D:/样图/对位")));   // 20261104 ZJH 重装那一刻已经带上
+    ui::NewStationRow rowInsp;   // 20261104 ZJH 检测行、单张图片
+    rowInsp.strName = QStringLiteral("S3");
+    rowInsp.lstCameras = {QStringLiteral("C3")};
+    rowInsp.strImageSource = QStringLiteral("file");
+    rowInsp.strImageFile = QStringLiteral("D:/样图/1.png");
+    REQUIRE_MESSAGE(app::addStationRow(&sol, rowInsp, nullptr, h, &strErr), strErr.toStdString());
+    const StationDef* pS3 = sol.station(QStringLiteral("S3"));
+    REQUIRE(pS3 != nullptr);
+    CHECK(pS3->flow.nodes[0].params.value(QStringLiteral("source")).toString() == QStringLiteral("file"));
+    CHECK(pS3->flow.nodes[0].params.value(QStringLiteral("imageFile")).toString() == QStringLiteral("D:/样图/1.png"));
+    ui::NewStationRow rowCam;    // 20261104 ZJH 对位行、相机：位置工位不写来源
+    rowCam.bAlign = true;
+    rowCam.strName = QStringLiteral("对位2");
+    rowCam.lstCameras = {QStringLiteral("C2")};
+    rowCam.nPositions = 2;
+    rowCam.strImageSource = QStringLiteral("camera");
+    rowCam.strImageFile = QStringLiteral("D:/样图/对位");
+    REQUIRE_MESSAGE(app::addStationRow(&sol, rowCam, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    int nCamSources = 0;   // 20261104 ZJH 评审 L9：真看到了对位2 名下的图像源（不是一个都没遍历到）
+    for (const StationDef& st : sol.stations) {
+        if (vision::assemblyOwnerOf(st) != QStringLiteral("对位2")) continue;
+        for (const FlowNode& n : st.flow.nodes) {
+            if (n.strType != QLatin1String("ImageSource")) continue;
+            ++nCamSources;
+            CHECK_FALSE(n.params.contains(QStringLiteral("imageFile")));
+        }
+    }
+    CHECK(nCamSources >= 2);
+}
+
 TEST_CASE("P2-a3 addStationRow: row checks like the new-solution dialog, unknown cameras become simulated, a refusal backs them out byte for byte") {
     Solution sol = twoStations();
     const QByteArray baBefore = QJsonDocument(sol.toJson()).toJson();   // 20261024 ZJH 改前逐字节

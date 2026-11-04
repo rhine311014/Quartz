@@ -99,6 +99,10 @@ struct AsmWizardHooks {
     // 几台合记一步撤销——评审 M2；*pMsg 说结果，没成的点名相机）。要「设备设置」权限、调机态（评审 M1：组合根再核一次）
     std::function<double(const QString& strCamera)> fnExposureOf;
     std::function<bool(const QStringList& lstCameras, double dUs, QString* pMsg)> fnSetExposure;
+    // 20261104 ZJH P5-5（用户 11-04「没办法像检测一样选自己的文件」）：位置工位的图像来源——读：*pSource = camera / folder / file、*pPath = 路径原文
+    // （没有这个工位 / 图像源交回假）；改：写来源与路径（一步撤销、运行欠一次重装；要调机态与改参数权限，组合根再核），*pMsg 说结果 / 原因。两个都接上 ① 的卡才露来源
+    std::function<bool(const QString& strPositionStation, QString* pSource, QString* pPath)> fnPositionSourceOf;
+    std::function<bool(const QString& strPositionStation, const QString& strSource, const QString& strPath, QString* pMsg)> fnSetPositionSource;
     // 20261104 ZJH P5-3 ④ 关键参数卡：方案里这个工位流程节点此刻的参数（读方案那份——产线没装配上也看得到；空 = 退回 fnNodeParams 的运行时镜像）
     std::function<abi::ParamSet(const QString& strStation, const QString& strNode)> fnFlowParams;
 };

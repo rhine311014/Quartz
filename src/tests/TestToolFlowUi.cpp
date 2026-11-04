@@ -1062,8 +1062,16 @@ int scenarioTouchView(const QString&) {
     // 20261012 ZJH Q5 评审 B-1：取样态下双击不「适应窗口」、不再转调「按下」（原来第二次松手会按新缩放在别处再写一次，Ctrl 双击连加两把）。
     // 离屏没有 HALCON 窗口：发不出 touchClicked（换算要窗口），缩放也只有适应窗口改得动——先把预览条放大（视野不跟着变，按新宽度读出的倍率
     // 就不再是「适应」），双击后倍率不变、按下没被重新记上；退出取样后双击照旧适应窗口
+    // 20261104 ZJH P5-5 改了做法：「放大预览条视野不跟着变」靠的正是这次修掉的缺陷（窗口不在时改尺寸跳过视野重算，用户 11-04「图像被压缩了」）——
+    // 现在整图适配来的视野改尺寸就重新适配，放大后仍是「适应」。改成只在这一段开 HALCON 内存窗口、按「放大」按钮缩放一档（= 用户缩放过，不是适应），
+    // 要测的还是同一件事：取样态下双击倍率不变、退出取样后双击照旧适应窗口
+    HalconView::setBufferWindowForTest(true);   // 20261104 ZJH 下一次 paint 开内存窗口（缩放按钮要窗口）
     pStrip->resize(1300, 900);
+    pView->update();
+    pump(200);
+    pView->zoomStep(true);                      // 20261104 ZJH 放大一档：视野不再是「适应窗口」
     pump(100);
+    HalconView::setBufferWindowForTest(false);  // 20261104 ZJH 只管这一段（之后再开的窗口照旧）
     expect(pView->beginTouch(), "touch on for the double-click test");
     const double dZoom0 = pView->currentZoom();   // 20261012 ZJH 放大预览条之后、双击之前的倍率
     const QPointF ptLocal(200.0, 150.0);           // 20261012 ZJH 视图里点的位置

@@ -7723,6 +7723,107 @@ bool FlowEditController::writeOwnedSetupParam(const QString& strStation, const Q
     return true;                                                        // 20261104 ZJH 写成
 }
 
+// 20261104 ZJH P5-5 名下位置工位的图像来源（见头文件）
+bool FlowEditController::positionImageSource(const QString& strStation, QString* pSource, QString* pPath) const {
+    const vision::StationDef* pDef = m_solution.station(strStation);    // 20261104 ZJH 方案里的位置工位
+    const QString strSrc = pDef ? primarySourceNode(*pDef) : QString(); // 20261104 ZJH 认定来源的图像源
+    const vision::FlowNode* pNode = strSrc.isEmpty() ? nullptr : pDef->flow.node(strSrc);   // 20261104 ZJH 它的节点
+    if (!pNode) return false;                                           // 20261104 ZJH 没有图像源
+    const QString strKey = pNode->params.value(QStringLiteral("source")).toString();   // 20261104 ZJH 来源键（缺键 = 相机）
+    // 20261104 ZJH 同 frameSourceOf：只有 file / folder 不读相机，别的（缺键、拼错的）都当相机
+    if (pSource) *pSource = (strKey == QLatin1String("file") || strKey == QLatin1String("folder")) ? strKey : QStringLiteral("camera");
+    if (pPath) *pPath = pNode->params.value(QStringLiteral("imageFile")).toString();   // 20261104 ZJH 路径原文（${VAR} 不展开）
+    return true;                                                        // 20261104 ZJH 读到了
+}
+
+// 20261104 ZJH P5-5 改名下位置工位的图像来源（见头文件）
+bool FlowEditController::setPositionImageSource(const QString& strStation, const QString& strSource, const QString& strPath, QString* pWhy) {
+    if (!ownsPosition(strStation)) {                                    // 20261104 ZJH 只认编辑器此刻那个对位工位名下的
+        return failEdit(tr("「%1」不是编辑器此刻那个对位工位「%2」名下的位置工位：图像来源改不了").arg(strStation, m_strStation), pWhy);
+    }
+    if (!PermGuard::instance().can(Capability::EditParams)) return failEdit(tr("当前身份不能改参数"), pWhy);   // 20261104 ZJH 写配方：要改参数权限
+    // 20261104 ZJH 只认图像源声明的三个值（拼错的会被 frameSourceOf 当相机，悄悄换了来源）
+    if (strSource != QLatin1String("camera") && strSource != QLatin1String("folder") && strSource != QLatin1String("file")) {
+        return failEdit(tr("图像来源只能是相机 / 图片文件夹 / 单张图片"), pWhy);
+    }
+    const bool bDisk = strSource != QLatin1String("camera");            // 20261104 ZJH 读盘来源
+    if (bDisk && strPath.trimmed().isEmpty()) return failEdit(tr("选了图片文件夹 / 单张图片，还没选路径"), pWhy);   // 20261104 ZJH 没路径不写
+    const vision::StationDef* pDef = m_solution.station(strStation);    // 20261104 ZJH 方案里的位置工位
+    const QString strSrc = pDef ? primarySourceNode(*pDef) : QString(); // 20261104 ZJH 认定来源的图像源
+    const vision::FlowNode* pNode = strSrc.isEmpty() ? nullptr : pDef->flow.node(strSrc);   // 20261104 ZJH 它的节点
+    if (!pNode) return failEdit(tr("位置工位「%1」没有图像源：图像来源改不了").arg(strStation), pWhy);
+    QString strOldSource;                                               // 20261104 ZJH 规整过的原来源（缺键 / 拼错 = 相机，同 frameSourceOf）
+    positionImageSource(strStation, &strOldSource, nullptr);
+    // 20261104 ZJH 撤销要放回的三个键（来源按规整过的写回：缺键的写空串过不了枚举校验；imageFile / setupImage 空 = 没设，与缺省同义）
+    const QVariantMap mapOld{{QStringLiteral("source"), strOldSource},
+                             {QStringLiteral("imageFile"), pNode->params.value(QStringLiteral("imageFile")).toString()},
+                             {QStringLiteral("setupImage"), pNode->params.value(QStringLiteral("setupImage")).toString()}};
+    // 20261104 ZJH 要写的：相机来源只改来源、路径原样留着（同 Solution::useCameraSource：改回读盘时还用得上）；调机图一律清掉（按新来源重定）
+    QVariantMap mapNew{{QStringLiteral("source"), strSource}, {QStringLiteral("setupImage"), QString()}};
+    mapNew.insert(QStringLiteral("imageFile"), bDisk ? strPath.trimmed() : mapOld.value(QStringLiteral("imageFile")));
+    if (strOldSource == strSource && mapOld.value(QStringLiteral("imageFile")) == mapNew.value(QStringLiteral("imageFile"))) return true;   // 20261104 ZJH 没变：不写
+    if (!writePositionSource(strStation, strSrc, mapNew, pWhy)) return false;   // 20261104 ZJH 写不进去：原因已写
+    if (m_pUndoSession) {                                               // 20261104 ZJH 接了会话撤销栈：记一步（按 QPointer 认编辑器，同 changeOwnedSetupImage）
+        const QPointer<FlowEditController> pSelf(this);                 // 20261104 ZJH 编辑器
+        const QString strText = strSource == QLatin1String("camera") ? tr("「%1」改成从相机取图").arg(strStation)
+                                : strSource == QLatin1String("folder") ? tr("「%1」改成读图片文件夹").arg(strStation)
+                                                                       : tr("「%1」改成读单张图片").arg(strStation);   // 20261104 ZJH 撤销菜单上那一句
+        m_pUndoSession->recordAction(strText,
+                                     [pSelf, strStation, strSrc, mapOld](QString* pW) {   // 20261104 ZJH 撤销：三个键放回
+                                         return pSelf && pSelf->writePositionSource(strStation, strSrc, mapOld, pW);
+                                     },
+                                     [pSelf, strStation, strSrc, mapNew](QString* pW) {   // 20261104 ZJH 重做：再写一遍
+                                         return pSelf && pSelf->writePositionSource(strStation, strSrc, mapNew, pW);
+                                     });
+    }
+    return true;                                                        // 20261104 ZJH 改了
+}
+
+// 20261104 ZJH P5-5 整批写图像源的几个键（见头文件）
+bool FlowEditController::writePositionSource(const QString& strStation, const QString& strSrcNode, const QVariantMap& values, QString* pWhy) {
+    QString strErr;                                                     // 20261104 ZJH 写不进去的原因
+    // 20261104 ZJH 一批写（一个不过一个字不写）：校验 / 置脏 / 审计 / 热更新
+    if (!m_solution.setParams(strStation, strSrcNode, values, m_registry, &strErr)) return failEdit(tr("图像来源没写进方案：%1").arg(strErr), pWhy);
+    m_mapPinned.remove(strStation);                                     // 20261104 ZJH 钉着的那张作废（来源签名也变了，这里只是不留旧帧）
+    // 20261104 ZJH 换来源要重装运行才生效（相机工位 ⇄ 节拍器工位）：同改流程欠一次——产线在跑停手 1.5 s 跟上，停着等「启动」时先重装
+    m_bRebuildPending = true;
+    scheduleRuntimeFollow();
+    emit setupImageChangedFor(strStation);                              // 20261104 ZJH 宿主刷卡上的图、来源下拉与开着的模板页
+    return true;                                                        // 20261104 ZJH 写成
+}
+
+// 20261104 ZJH P5-5 读盘来源的「拍」（见头文件）
+bool FlowEditController::grabDiskSourceFor(const QString& strStation, QString* pMsg) {
+    if (strStation.isEmpty() || (strStation != m_strStation && !ownsPosition(strStation))) {   // 20261104 ZJH 同 pinSetupFrameFor 只认这两种
+        return failEdit(tr("「%1」不是编辑器此刻那个对位工位「%2」名下的位置工位：调机图换不了").arg(strStation, m_strStation), pMsg);
+    }
+    QString strSource;                                                  // 20261104 ZJH 此刻的来源
+    QString strPath;                                                    // 20261104 ZJH 路径原文
+    if (!positionImageSource(strStation, &strSource, &strPath)) return failEdit(tr("「%1」没有图像源").arg(strStation), pMsg);
+    if (strSource == QLatin1String("camera")) return failEdit(tr("「%1」从相机取图：不是读盘来源").arg(strStation), pMsg);   // 20261104 ZJH 防御：调用方先分流
+    const QString strAbs = abi::expandEnv(strPath).trimmed();          // 20261104 ZJH 展开后的路径
+    if (strSource == QLatin1String("file")) {                           // 20261104 ZJH 单张图片：重读那一张（盘上换了图也跟上）
+        if (!QFileInfo(strAbs).isFile()) return failEdit(tr("「%1」的图片不在了：%2").arg(strStation, strAbs), pMsg);   // 20261104 ZJH 文件没了
+        m_mapPinned.remove(strStation);                                 // 20261104 ZJH 丢掉缓存，下面按盘上重读
+        const PinnedImage pin = ensurePinned(strStation);               // 20261104 ZJH 按图像源重定（单张 = 它自己）
+        if (!pin.pFrame) return failEdit(pin.strProblem.isEmpty() ? tr("「%1」的图片读不出来：%2").arg(strStation, strAbs) : pin.strProblem, pMsg);
+        emit setupImageChangedFor(strStation);                          // 20261104 ZJH 宿主刷
+        // 20261104 ZJH 评审 L6：说的是真钉上的那张（从文件打开另钉过一张时，调机图记的不是图像源那张）
+        if (pMsg) *pMsg = tr("「%1」读的是单张图片：%2").arg(strStation, QFileInfo(pin.strFile.isEmpty() ? strAbs : pin.strFile).fileName());
+        return true;                                                    // 20261104 ZJH 重读了
+    }
+    // 20261104 ZJH 图片文件夹：从此刻的调机图往后一张（还没定过 / 不在这个目录里：从第一张起，steppedImageFile 的规则）
+    const PinnedImage pinNow = ensurePinned(strStation);                // 20261104 ZJH 此刻的调机图
+    const QStringList lstImgs = sourceFolderImages(QFileInfo(strAbs).isFile() ? QFileInfo(strAbs).absolutePath() : strAbs);   // 20261104 ZJH 目录里的图（给的是文件取它的目录，同图像源工具）
+    if (lstImgs.isEmpty()) return failEdit(tr("「%1」的图片文件夹里没有图（png / bmp / jpg / tif）：%2").arg(strStation, strAbs), pMsg);
+    const bool bInDir = !pinNow.strFile.isEmpty() && !pinNow.bAsset && lstImgs.contains(QFileInfo(pinNow.strFile).absoluteFilePath());   // 20261104 ZJH 此刻那张在这个目录里
+    const QString strNext = bInDir ? steppedImageFile(pinNow.strFile, 1) : lstImgs.first();   // 20261104 ZJH 下一张 / 第一张
+    QString strWhy;                                                     // 20261104 ZJH 钉不上的原因
+    if (!pinSetupImageFile(strStation, strNext, &strWhy)) return failEdit(strWhy, pMsg);   // 20261104 ZJH 钉成调机图（写 setupImage、记一步撤销）
+    if (pMsg) *pMsg = tr("「%1」换到文件夹里的 %2（第 %3 / %4 张）").arg(strStation, QFileInfo(strNext).fileName()).arg(lstImgs.indexOf(QFileInfo(strNext).absoluteFilePath()) + 1).arg(lstImgs.size());
+    return true;                                                        // 20261104 ZJH 换了
+}
+
 // 20261104 ZJH P5-4 六步页卡上「拍」：这一帧钉成调机图（见头文件）
 bool FlowEditController::pinSetupFrameFor(const QString& strStation, const abi::FramePtr& pFrame, QString* pWhy) {
     // 20261104 ZJH 只认编辑器此刻的工位或它名下的位置工位

@@ -244,14 +244,17 @@ bool AssemblyAssembler::build(const vision::Solution& sol, SolutionAssembler& sa
         // 20261031 ZJH 没有运行器：点名工位
         if (!pRunner) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」没有运行器（不在本机执行？）").arg(st.strName));
         // 20261010 ZJH ② 位置工位：要在本机、软触发、相机来源
+        // 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：放行单张图片 / 图片文件夹来源——
+        // 位置端口对它们本来就走「推节拍器出一帧」（AssemblerPositionPort::triggerCameraOf 空、fireTrigger），软触发的文件来源工位装配器也建节拍器
+        // （SolutionAssembler::build 文件来源那一支）。仍要软触发；装配节拍（Tick）是装配工位自己的来源，不能当位置
         for (const assembly::AsmPosition& p : pSlot->def.vecPositions) {
             vision::StationRunner* pPos = sa.runner(p.strStation);  // 20261031 ZJH 位置工位的运行器
             // 20261031 ZJH 位置工位不在：点名
             if (!pPos) return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "装配工位「%1」的位置工位「%2」不在方案里").arg(st.strName, p.strStation));
-            // 20261031 ZJH 位置工位要等触发、从相机取图
-            if (!vision::waitsForTrigger(pPos->def().trigger) || vision::frameSourceOf(pPos->def()).kind != vision::FrameSourceKind::Camera) {
+            // 20261031 ZJH 位置工位要等触发、从相机或图片取图
+            if (!vision::waitsForTrigger(pPos->def().trigger) || vision::frameSourceOf(pPos->def()).kind == vision::FrameSourceKind::Tick) {
                 // 20261031 ZJH 点名不合格的位置工位
-                return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "位置工位「%1」要软触发、从相机取图").arg(p.strStation));
+                return fail(pErr, QCoreApplication::translate("AssemblyAssembler", "位置工位「%1」要软触发、从相机或图片取图").arg(p.strStation));
             }
         }
         // 20261014 ZJH Q10c-T3 ②b 采集序列（裁定 Q10c-R5）：拍照阶段引用的序列要在方案里且可用（同 MERLIC「引用了有问题的序列，准备配方失败」）；
@@ -731,6 +734,7 @@ bool createAssembly(vision::Solution* pSol, const QString& strName, const assemb
     // 20261031 ZJH 在方案里建，失败方案原样
     if (!assembly::createAssemblyStation(pSol, strName, def, &chg, &strErr)) return fail(pErr, strErr);
     QZ_LOGI("Assembly", QStringLiteral("新建装配工位 %1：位置工位 %2 个").arg(strName.trimmed()).arg(chg.lstAdded.size()));   // i18n: skip（日志）
+    if (hooks.fnBeforeReassemble) hooks.fnBeforeReassemble();   // 20261104 ZJH P5-5 重装之前的补充（位置工位的图像来源）
     // 20261011 ZJH ③ 全量重装 → 收尾（重装没成工位照样留在方案里，告警交出去）
     reassembleAndFinish(hooks, QStringList(), pErr);
     return true;   // 20261011 ZJH 已进方案

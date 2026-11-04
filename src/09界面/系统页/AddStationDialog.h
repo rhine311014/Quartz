@@ -51,8 +51,15 @@ public:
     QLabel*      errorLabel() const { return m_pError; }             // 20261031 ZJH 拒绝原因的红字标签
     QPushButton* createButton() const { return m_pCreate; }          // 20261031 ZJH 「加工位」按钮
     QPushButton* cancelButton() const { return m_pCancel; }          // 20261031 ZJH 「取消」按钮
+    // 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：图像来源（同新建方案框）
+    QComboBox*   sourceCombo() const { return m_pSource; }           // 20261104 ZJH 0 相机 / 1 图片文件夹 / 2 单张图片
+    QString      sourcePath() const { return m_strSourcePath; }      // 20261104 ZJH 选好的路径（相机来源不用）
+    // 20261104 ZJH 用例口子：换掉选路径的真框（bFolder 真 = 选目录；交回路径，取消交回空）
+    void setPickPathFn(std::function<QString(bool bFolder, const QString& strStart)> fn) { m_fnPickPath = std::move(fn); }
 
 private:
+    void syncSourcePath();  // 20261104 ZJH P5-5 来源一行：相机藏路径、读盘的写选了什么
+    void pickSourcePath();  // 20261104 ZJH P5-5 选文件夹 / 图片（换成读盘来源时当场弹，「选…」再弹）
     void onKindChanged();   // 20261024 ZJH 切检测 / 对位：格子显隐、没改过的缺省名跟着换
     void syncAlign();       // 20261024 ZJH 对位：按点重分相机
     QStringList alignCameras() const;   // 20261024 ZJH 对位：按点分到的相机
@@ -82,6 +89,11 @@ private:
     QLabel*      m_pError = nullptr;       // 20261024 ZJH 拒绝原因（红字）
     QPushButton* m_pCancel = nullptr;      // 20261024 ZJH 取消
     QPushButton* m_pCreate = nullptr;      // 20261024 ZJH 加工位
+    QComboBox*   m_pSource = nullptr;      // 20261104 ZJH P5-5 图像来源
+    QPushButton* m_pSourcePick = nullptr;  // 20261104 ZJH P5-5 「选…」
+    QLabel*      m_pSourcePath = nullptr;  // 20261104 ZJH P5-5 选好的路径（中间省略）
+    QString      m_strSourcePath;          // 20261104 ZJH P5-5 选好的路径全文
+    std::function<QString(bool, const QString&)> m_fnPickPath;   // 20261104 ZJH P5-5 用例换掉真框（空 = 弹系统文件框）
 };
 
 }  // namespace quartz::ui

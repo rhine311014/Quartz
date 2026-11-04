@@ -36,6 +36,10 @@ AssemblyDef defaultAssemblyDef(const QStringList& lstCameras, const QStringList&
 int addMissingCalibPoints(AssemblyDef* pDef);
 // 20261011 ZJH 新建：放一个装配工位（软触发、本机、不带相机）→ applyPositionTable（位置工位、主干、卡槽）；失败方案原样、成功记审计
 bool createAssemblyStation(vision::Solution* pSol, const QString& strName, const AssemblyDef& def, AsmTableChange* pChange, QString* pErr);
+// 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：这个装配工位名下的每个位置工位，
+// 第一个图像源改读 strSource（folder / file）+ strFile——新建方案框 / 加工位框选了图片文件夹 / 单张图片时，建好之后、重装之前叫。
+// strSource 空或 camera：什么都不动（缺省就是相机）。不记审计（新建那一条已记）；不是装配工位 / 来源不认得交回假、*pErr 说原因
+bool setPositionImageSources(vision::Solution* pSol, const QString& strAsm, const QString& strSource, const QString& strFile, QString* pErr);
 // 20261011 ZJH 删除：只认装配工位；连它拥有的位置工位、记录工位一起删（标定目录不动）；pRemoved 收删掉的工位名；成功记审计
 bool removeAssemblyStation(vision::Solution* pSol, const QString& strName, QStringList* pRemoved, QString* pErr);
 // 20261011 ZJH Q2e-T4 向导改设置：位置表、平台轴向、运动输出（种类 / 通道）、PLC 命令字触发（开关 / 通道）、可选工段取 def 的，

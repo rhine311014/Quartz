@@ -360,6 +360,32 @@ bool createAssemblyStation(vision::Solution* pSol, const QString& strName, const
     return true;                   // 20261011 ZJH 成功
 }
 
+// 20261104 ZJH P5-5 名下位置工位都改读这个图像来源（见头文件）
+bool setPositionImageSources(vision::Solution* pSol, const QString& strAsm, const QString& strSource, const QString& strFile, QString* pErr) {
+    const QString strSrc = strSource.trimmed();                       // 20261104 ZJH 来源键
+    if (strSrc.isEmpty() || strSrc == QLatin1String("camera")) return true;   // 20261104 ZJH 相机：缺省就是，不动
+    // 20261104 ZJH 只认图像源声明的两种读盘来源（拼错的会被 frameSourceOf 当相机，悄悄没生效）
+    if (strSrc != QLatin1String("folder") && strSrc != QLatin1String("file")) {
+        return fail(pErr, QCoreApplication::translate("AsmCreate", "图像来源只能是相机 / 图片文件夹 / 单张图片：%1").arg(strSrc));
+    }
+    const vision::StationDef* pAsm = pSol ? pSol->station(strAsm) : nullptr;   // 20261104 ZJH 装配工位
+    if (!pAsm) return fail(pErr, QCoreApplication::translate("AsmCreate", "方案里没有装配工位「%1」").arg(strAsm));
+    AssemblyDef def;                                                  // 20261104 ZJH 它的定义（位置表）
+    if (!assemblyDefOf(*pAsm, &def, pErr)) return false;              // 20261104 ZJH 不是装配工位 / 读不出（原因已写）
+    for (const AsmPosition& p : def.vecPositions) {                   // 20261104 ZJH 逐个位置
+        vision::StationDef* pPos = pSol->station(positionStationOf(strAsm, p));   // 20261104 ZJH 它的位置工位
+        if (!pPos) continue;                                          // 20261104 ZJH 防御：applyPositionTable 刚建过
+        for (vision::FlowNode& n : pPos->flow.nodes) {                // 20261104 ZJH 同 frameSourceOf：第一个图像源说了算
+            if (n.strType != QLatin1String("ImageSource")) continue;  // 20261104 ZJH 不是图像源
+            n.params.set(QStringLiteral("source"), strSrc);           // 20261104 ZJH 来源
+            n.params.set(QStringLiteral("imageFile"), strFile);       // 20261104 ZJH 路径（没选 = 空，图像源会说去哪儿填）
+            break;                                                    // 20261104 ZJH 只改第一个
+        }
+    }
+    pSol->markDirty();   // 20261104 ZJH 方案改过
+    return true;         // 20261104 ZJH 改了
+}
+
 // 20261031 ZJH 删除装配工位连同它名下的位置工位与记录工位，标定目录不动
 bool removeAssemblyStation(vision::Solution* pSol, const QString& strName, QStringList* pRemoved, QString* pErr) {
     if (!pSol) return fail(pErr, QCoreApplication::translate("AsmCreate", "没有方案"));   // 20261011 ZJH 防御

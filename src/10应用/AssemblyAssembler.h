@@ -113,6 +113,8 @@ private:
 struct AsmTableApplyHooks {
     std::function<bool(QString* pErr)> fnReassemble;   // 全量重装（停链路 → 停装配器 → 装配；原来在跑的再起）
     std::function<void()>               fnAfter;        // 重装之后（运行画面重铺、留在这个装配工位上）
+    // 20261104 ZJH P5-5 新建装配工位：方案里建好之后、重装之前（加工位框选了图片文件夹 / 单张图片：给名下位置工位带上来源）。只 createAssembly 叫
+    std::function<void()>               fnBeforeReassemble;
 };
 // 20261031 ZJH 改拍照位置表：忙时拒，改完全量重装再回调，返回真表示已进方案
 bool applyAssemblyTable(vision::Solution* pSol, const QString& strStation, const QVector<assembly::AsmPosition>& vecRows,

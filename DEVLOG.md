@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 18:08 - 对位位置能读自己的图
+- **修改文件**: `src/10应用/AssemblyAssembler.h/.cpp`、`src/10应用/StationEdit.h/.cpp`、`src/10应用/main.cpp`、`src/01视觉内核/装配/AsmCreate.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/装配/AsmMarkCards.h/.cpp`、`AsmWizardHooks.h`、`AsmWizardPage.h/.cpp`、`src/09界面/系统页/AddStationDialog.h/.cpp`、`NewSolution.h/.cpp`、`NewSolutionDialog.cpp`、`src/09界面/运行画面/HalconView.cpp`、`RunWindow.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestAsmUi.cpp`、`TestAsmAssembler.cpp`、`TestNewSolution.cpp`、`TestStationEdit.cpp`、`TestToolFlowUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」。装配层放行位置工位读单张图片 / 图片文件夹（仍要软触发）；① 每张卡加「图像来源」下拉 +「选…」（编辑器 setPositionImageSource 一批写来源与路径、清调机图，一步撤销，运行欠一次重装）；读盘来源的「拍」文件夹换下一张、单张重读（grabDiskSourceFor）；新建方案框的图像来源对对位行也生效，加工位框加同一行（对位在重装之前带上：fnBeforeReassemble / setPositionImageSources）。评审（Sonnet）高 1 中 2 全修，轻微按条修（见提交说明）；两条旧用例跟着设计改（六步场景格子、touchview 的非适配态）
+- **关联功能**: 对位工位调机（P5-5）
+
 ### 15:34 - 就地模板图不再被压扁
 - **修改文件**: `src/09界面/运行画面/HalconView.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/tests/TestAsmUi.cpp`
 - **修改类型**: 修改

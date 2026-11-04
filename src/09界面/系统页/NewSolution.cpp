@@ -81,6 +81,17 @@ QString newStationRowProblem(const NewStationRow& row) {
     return QString();   // 20261024 ZJH 没问题（名字由 addStation / createAssemblyStation 查）
 }
 
+// 20261104 ZJH P5-5 新检测工位的图像源带上来源与路径（原样从 buildNewSolution 检测那一支抽出来，见头文件）
+void applyImageSource(vision::StationDef* pStation, const QString& strSource, const QString& strFile) {
+    const QString strSrc = strSource.trimmed();                              // 20261102 ZJH 来源
+    if (!pStation || strSrc.isEmpty() || strSrc == QLatin1String("camera")) return;   // 20261104 ZJH 相机（或没选）：不写
+    for (vision::FlowNode& n : pStation->flow.nodes) {                       // 20261102 ZJH 逐个节点（新工位只有图像源）
+        if (n.strType != QLatin1String("ImageSource")) continue;             // 20261102 ZJH 防御：只改图像源
+        n.params.set(QStringLiteral("source"), strSrc);                      // 20261102 ZJH 来源
+        n.params.set(QStringLiteral("imageFile"), strFile);                  // 20261102 ZJH 路径（没选 = 空，图像源会说去哪儿填）
+    }
+}
+
 // 20261031 ZJH 新对位工位的装配定义：缺省定义换上这一行的拍照位置表，再按工艺模板 / 运控平台换（20261103 ZJH P5），最后补齐标定点
 assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras, const QString& strTemplate, const QString& strPlatform) {
     // 20261024 ZJH 评审 A-6：运动输出一律模拟——新方案 / 新工位没有现成的通道可指，传通道名会写出指着不存在通道的 PLC 输出（装配期才报）
@@ -152,22 +163,21 @@ bool buildNewSolution(const NewSolutionSpec& spec, const QJsonObject& oCameraCat
         const QStringList lstCams = cleanCameraNames(row.lstCameras);   // 20261024 ZJH 这一行的相机
         QString strErr;                                                 // 20261023 ZJH 这一行的拒绝原因
         if (const QString strWhy = newStationRowProblem(row); !strWhy.isEmpty()) return fail(pErr, rowWhy(i + 1, strWhy));   // 20261024 ZJH 没相机、位置数不对：点名第几行
+        // 20261104 ZJH P5-5：这一行的图像来源——行上自己给了用它（加工位框），否则用框里整表那一项（新建方案框）
+        const bool bRowSource = !row.strImageSource.trimmed().isEmpty();                       // 20261104 ZJH 行上给了
+        const QString strSource = bRowSource ? row.strImageSource.trimmed() : spec.strImageSource.trimmed();   // 20261102 ZJH 来源
+        const QString strImageFile = bRowSource ? row.strImageFile : spec.strImageFile;        // 20261104 ZJH 路径
         if (row.bAlign) {   // 20261023 ZJH 对位行：装配工位（位置工位、主干、卡槽一起生成）
             // 20261024 ZJH 缺省定义 + 这一行的拍照位置表（运动输出模拟）；20261104 ZJH 评审：工艺模板 / 平台照这一行选的（同「加工位」框那一路）
             const assembly::AssemblyDef def = newAlignDef(row.nPositions, lstCams, row.strTemplate, row.strPlatform);
             if (!assembly::createAssemblyStation(&sol, row.strName, def, nullptr, &strErr)) return fail(pErr, rowWhy(i + 1, strErr));   // 20261023 ZJH 拒了：点名第几行
+            // 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件」）：选了图片文件夹 / 单张图片——名下每个位置工位都读它（原来对位行不受影响，一律相机）
+            if (!assembly::setPositionImageSources(&sol, row.strName.trimmed(), strSource, strImageFile, &strErr)) return fail(pErr, rowWhy(i + 1, strErr));
         } else {   // 20261023 ZJH 检测行
             vision::StationDef st = vision::Solution::makeInspectionStation(row.strName, lstCams);   // 20261102 ZJH 先搭好（P4-2 要改它的图像源）
             // 20261102 ZJH P4-2（用户 11-01 现场走查第 2 条）：框里选了图片文件夹 / 单张图片——每个图像源直接带上来源与路径（不用再进图像源里改）；
             // 相机来源（或没选）不写这两个键 = 算子缺省相机采集，与原来一样
-            const QString strSource = spec.strImageSource.trimmed();   // 20261102 ZJH 来源
-            if (!strSource.isEmpty() && strSource != QLatin1String("camera")) {   // 20261102 ZJH 文件夹 / 单张图片
-                for (vision::FlowNode& n : st.flow.nodes) {                   // 20261102 ZJH 逐个节点（新工位只有图像源）
-                    if (n.strType != QLatin1String("ImageSource")) continue;  // 20261102 ZJH 防御：只改图像源
-                    n.params.set(QStringLiteral("source"), strSource);        // 20261102 ZJH 来源
-                    n.params.set(QStringLiteral("imageFile"), spec.strImageFile);   // 20261102 ZJH 路径（没选 = 空，图像源会说去哪儿填）
-                }
-            }
+            applyImageSource(&st, strSource, strImageFile);   // 20261104 ZJH P5-5 抽成函数（加工位框那一路共用）
             if (!sol.addStation(st, -1, &strErr)) return fail(pErr, rowWhy(i + 1, strErr));   // 20261023 ZJH 拒了：点名第几行
         }
     }

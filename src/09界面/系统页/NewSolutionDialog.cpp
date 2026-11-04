@@ -107,14 +107,16 @@ NewSolutionDialog::NewSolutionDialog(const QJsonObject& oCameraCatalog, const QS
     });
 
     // 20261102 ZJH P4-2（用户 11-01 现场走查第 2 条「没有先用图片文件夹调的选项」）：② 之后一行「图像来源」——相机 / 图片文件夹 / 单张图片；
-    // 选文件夹或图片当场弹选择框，路径写在后面；建好的检测工位图像源带上来源与路径（对位工位不受影响）
+    // 选文件夹或图片当场弹选择框，路径写在后面；建好的检测工位图像源带上来源与路径
+    // 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件」）：对位工位名下每个位置工位也带上（原来对位不受影响、一律相机）
     auto* pSrcRow = new QHBoxLayout();                       // 20261102 ZJH 横排：字段名 | 下拉 | 路径 | 选…
     m_pSource = new QComboBox(this);                         // 20261102 ZJH 来源下拉
     m_pSource->addItems({tr("相机"), tr("图片文件夹"), tr("单张图片")});   // 20261102 ZJH 0 相机 / 1 图片文件夹 / 2 单张图片（次序与 onCreate 的取值一一对应）
     m_pSource->setCurrentIndex(1);                           // 20261102 ZJH 缺省图片文件夹（开框的人报找到真相机再改成相机：setCameraFound）
-    m_pSource->setToolTip(tr("检测工位先从哪儿取图：相机；或者先用图片文件夹 / 单张图片调（不用开相机）。建好后在图像源里随时改"));   // 20261102 ZJH 悬停说明
+    // 20261104 ZJH P5-5：悬停与 ⓘ 改说对位也生效
+    m_pSource->setToolTip(tr("工位先从哪儿取图：相机；或者先用图片文件夹 / 单张图片调（不用开相机）。建好后检测在图像源里、对位在「① 拍照位置」的卡上随时改"));   // 20261102 ZJH 悬停说明
     pSrcRow->addWidget(withInfoTip(buddyLabel(tr("图像来源"), m_pSource, this),
-                                   tr("对检测工位生效：每个检测工位的图像源都按这里取图。对位工位按拍照位置取图，不受影响。"
+                                   tr("对表里每个工位生效：检测工位的每个图像源、对位工位的每个拍照位置都按这里取图。"
                                       "相机下拉里的「模拟相机」是没有真相机时先占位的，到图像源里再选真相机。"), this));   // 20261102 ZJH 字段名后面的 ⓘ
     pSrcRow->addWidget(m_pSource);                           // 20261102 ZJH 下拉
     m_pSourcePath = makeNote(QString(), t.colorTextDim, this);   // 20261102 ZJH 选好的路径（次要色；syncSource 填）
@@ -127,6 +129,8 @@ NewSolutionDialog::NewSolutionDialog(const QJsonObject& oCameraCatalog, const QS
     // 20261102 ZJH 用户换了来源：记下亲手选过；选文件夹 / 图片当场弹选择框（程序化的缺省设置挡了信号，不会走到这里）
     connect(m_pSource, &QComboBox::currentIndexChanged, this, [this](int nIndex) {
         m_bSourceTouched = true;              // 20261102 ZJH 亲手选过
+        // 20261104 ZJH P5-5 评审 M3：换了种类先丢掉原来的路径（文件夹换成单张图片再取消，建出来 source=file、imageFile=目录——对位位置工位也吃它了）
+        m_strSourcePath.clear();
         syncSource();                         // 20261102 ZJH 先按新来源显隐
         if (nIndex != 0) pickSourcePath();    // 20261102 ZJH 文件夹 / 图片：当场选路径
     });

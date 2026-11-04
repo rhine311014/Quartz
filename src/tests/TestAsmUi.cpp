@@ -4394,10 +4394,12 @@ int scenarioWizard() {
                && pE3->strStation == qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("对象1")) && pE3->strNode == QStringLiteral("Mark"),
            "P5-2: the template opens in place under the cards, on the calibration source's Mark",
            QStringLiteral("page=%1 station=%2 node=%3").arg(pRig->pWin->setupPage()).arg(pE3 ? pE3->strStation : QString(), pE3 ? pE3->strNode : QString()));
-    // 20261104 ZJH P5 走查：模板页通到右边（右栏缩到上三行），7 列时模板图右边的参数栏被挤成一字一行
-    expect(gridCell(pRig->pWin->setupSideColumn()) == QStringLiteral("1,10,3,2"), "P5: while the template is open the side column keeps the top three rows",
-           gridCell(pRig->pWin->setupSideColumn()));
-    expect(gridCell(pWiz) == QStringLiteral("1,3,3,7") && gridCell(pTpl) == QStringLiteral("4,3,4,9"), "P5-2: six steps on the top three rows, the template below (out to the right edge)",
+    // 20261104 ZJH P5 走查：模板页通到右边，7 列时模板图右边的参数栏被挤成一字一行
+    // 20261104 ZJH P5-5（用户 11-04「图像被压缩了」）改了设计：右栏原来缩到上三行，它约 450 px 的最小高度把上面几行撑高、大图只剩约 160 px——
+    // 改成开着模板时右栏整列让开（摘下藏起），六步页占顶栏下 2 行、与模板页都通到右边（模板页下面 5 行）
+    expect(gridCell(pRig->pWin->setupSideColumn()) == QStringLiteral("-1,-1,-1,-1") && !pRig->pWin->setupSideColumn()->isVisible(),
+           "P5-5: while the template is open the side column steps aside", gridCell(pRig->pWin->setupSideColumn()));
+    expect(gridCell(pWiz) == QStringLiteral("1,3,2,9") && gridCell(pTpl) == QStringLiteral("3,3,5,9"), "P5-5: six steps on the top two rows, the template below (both out to the right edge)",
            gridCell(pWiz) + QStringLiteral(" / ") + gridCell(pTpl));
     expect(pTpl->backButton() && !pTpl->backButton()->isVisible() && pTpl->workspaceButton() && !pTpl->workspaceButton()->isVisible(),
            "P5-2: in place there is no back button and no tool-panel button");
@@ -4405,7 +4407,7 @@ int scenarioWizard() {
         QDir().mkpath(strShot);
         pRig->pWin->grab().save(strShot + QStringLiteral("/p5-calib-template.png"));
     }
-    expect(pWiz->calibCards()->height() >= 180, "P5-2: in the three-row page the cards keep their height (the page scrolls instead)",
+    expect(pWiz->calibCards()->height() >= 180, "P5-2: in the short page (template open) the cards keep their height (the page scrolls instead)",
            QString::number(pWiz->calibCards()->height()));   // 20261104 ZJH 评审 6：小图 140 + 按钮一行，压扁了按钮就看不见
     expect(pWiz->calibCards()->trainText(QStringLiteral("对象1")) == QStringLiteral("收起"), "P5-2: the open card offers to close it",
            pWiz->calibCards()->trainText(QStringLiteral("对象1")));
@@ -7829,6 +7831,259 @@ int scenarioViewAspect() {
     pump(200);
     expect(fnAspect() < 0.01 && fnWhole(), "P5-5: after fitting again a resize refits", fnPartText());
     if (g_nFails == 0) std::printf("PASS viewaspect\n");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：① 每个位置的卡上选图像来源——
+// 相机 / 图片文件夹 / 单张图片（同检测图像源）：选了读盘的先弹选路径（取消什么都不改），写进位置工位的图像源（来源 + 路径、清掉调机图，一步撤销），
+// 卡上小图换成那张；读盘来源的「拍」= 文件夹换下一张（到头回第一张）/ 单张重读；「选…」重选路径；撤销回相机；在拍时不能换
+int scenarioWizardSource() {
+    auto* pRig = new AsmUiRig();   // 20261104 ZJH 故意不释放（_Exit 退出，不走析构）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    AsmUiRig* r = pRig;
+    auto* pSession = new UndoSession(pRig->sol);   // 20261104 ZJH 方案会话的撤销栈（故意不释放）
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    // 20261104 ZJH 图：文件夹两张（300×200、320×240）、另一个文件夹一张（100×80）、单张图片（200×150）
+    const QString strDir = pRig->tmp.path() + QStringLiteral("/p55_dir");
+    const QString strDir2 = pRig->tmp.path() + QStringLiteral("/p55_dir2");
+    const QString strFile = pRig->tmp.path() + QStringLiteral("/p55_single.png");
+    QDir().mkpath(strDir);
+    QDir().mkpath(strDir2);
+    auto fnWrite = [](const QString& strPath, int nW, int nH) {
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", nW, nH);
+        img.WriteImage("png", 0, strPath.toStdString().c_str());
+    };
+    fnWrite(strDir + QStringLiteral("/p_01.png"), 300, 200);
+    fnWrite(strDir + QStringLiteral("/p_02.png"), 320, 240);
+    fnWrite(strDir2 + QStringLiteral("/q_01.png"), 100, 80);
+    fnWrite(strFile, 200, 150);
+    // 20261104 ZJH 假选路径：记下每次选的是目录还是图、从哪起，交回 strNext（空 = 取消）
+    struct PickLog {
+        QString strNext;
+        QList<bool> lstFolder;
+        QStringList lstStart;
+    };
+    auto* pPick = new PickLog();   // 20261104 ZJH 故意不释放
+    AsmWizardHooks wh;
+    wh.fnApplyDef = [r](const QString& strName, const qa::AssemblyDef& def, QString* pErr) {
+        quartz::app::AsmTableApplyHooks h;
+        h.fnAfter = [r, strName] { r->pWin->reloadStationsStayPut(QStringLiteral("装配工位设置改了"), strName); };
+        return quartz::app::applyAssemblyDef(&r->sol, strName, def, nullptr, h, pErr);
+    };
+    wh.fnDefOf = [r](const QString& strName, qa::AssemblyDef* pOut) {
+        const qv::StationDef* pSt = r->sol.station(strName);
+        return pSt && qa::assemblyDefOf(*pSt, pOut, nullptr);
+    };
+    wh.fnStations = [r] {
+        QStringList lst;
+        for (const qv::StationDef& st : r->sol.stations) lst << st.strName;
+        return lst;
+    };
+    wh.fnCameras = [r] { return r->sol.cameras.keys(); };
+    wh.fnChannels = [] { return QStringList(); };
+    wh.fnBusy = [] { return false; };
+    wh.fnStatus = [](const QString&) { return AsmStatusView(); };
+    wh.fnCalibKeys = [](const QString&) { return QVector<AsmWizardCalibKey>(); };
+    wh.fnPermit = [] { return true; };
+    wh.fnMarkTrained = [](const QString&, const QString&) { return false; };
+    wh.fnThumbnail = [r](const QString& strSt) {   // 20261104 ZJH 同组合根：有调机图就有小图
+        const quartz::abi::FramePtr p = r->pEditor->setupFrameOf(strSt);
+        if (!p || !p->hoImage.IsInitialized()) return QImage();
+        QImage img(64, 48, QImage::Format_Grayscale8);
+        img.fill(128);
+        return img;
+    };
+    // 20261104 ZJH 「拍」同组合根分流：读盘来源交编辑器换图，相机来源这里假装拍不了（本场景不测相机那一路）
+    wh.fnGrabPosition = [r](const QString& strSt, std::function<void(bool, const QString&)> fnDone, QString* pErr) {
+        QString strSrc;
+        r->pEditor->positionImageSource(strSt, &strSrc, nullptr);
+        if (strSrc == QStringLiteral("camera")) {
+            if (pErr) *pErr = QStringLiteral("假相机：本场景不拍相机");
+            return false;
+        }
+        QTimer::singleShot(0, qApp, [r, strSt, fnDone] {
+            QString strMsg;
+            const bool bOk = r->pEditor->grabDiskSourceFor(strSt, &strMsg);
+            fnDone(bOk, strMsg);
+        });
+        return true;
+    };
+    // 20261104 ZJH 图像来源：同组合根走编辑器（组合根另核调机态与权限，这里夹具已是调机态）
+    wh.fnPositionSourceOf = [r](const QString& strSt, QString* pSrc, QString* pPath) { return r->pEditor->positionImageSource(strSt, pSrc, pPath); };
+    wh.fnSetPositionSource = [r](const QString& strSt, const QString& strSrc, const QString& strPath, QString* pMsg) {
+        return r->pEditor->setPositionImageSource(strSt, strSrc, strPath, pMsg);
+    };
+    auto* pWiz = new AsmWizardPage();   // 20261104 ZJH 运行画面认它作父
+    pWiz->setHooks(wh);
+    pWiz->setPickImagePathFn([pPick](bool bFolder, const QString& strStart) {
+        pPick->lstFolder << bFolder;
+        pPick->lstStart << strStart;
+        return pPick->strNext;
+    });
+    pRig->pWin->setAsmWizardPage(pWiz);
+    pump(150);
+    pRig->selectStation(kAsm);
+    pRig->enterSetup();
+    expect(createAlignStation(pRig, QStringLiteral("装配2"), 4, {QStringLiteral("相机1"), QStringLiteral("相机2")}), "align station added");
+    expect(openAlignSteps(pRig, pWiz, QStringLiteral("装配2"), 1), "six-step page at step 1");
+    QHash<QString, QString> mapSt;   // 20261104 ZJH 位置名 → 位置工位
+    {
+        qa::AssemblyDef d;
+        const qv::StationDef* pAsm = pRig->sol.station(QStringLiteral("装配2"));
+        if (pAsm && qa::assemblyDefOf(*pAsm, &d, nullptr)) {
+            for (const qa::AsmPosition& p : d.vecPositions) mapSt.insert(p.strName, qa::positionStationOf(QStringLiteral("装配2"), p));
+        }
+    }
+    // 20261104 ZJH 位置工位图像源的一个键（方案里）
+    auto fnParam = [pRig](const QString& strSt, const QString& strKey) {
+        const qv::StationDef* pSt = pRig->sol.station(strSt);
+        const qv::FlowNode* pSrc = pSt ? pSt->flow.node(QStringLiteral("图像源")) : nullptr;
+        return pSrc ? pSrc->params.value(strKey).toString() : QStringLiteral("<no source>");
+    };
+    // 20261104 ZJH 编辑器给这个位置定下来的调机图多大（没有 = 0×0）
+    auto fnSetupSize = [pRig](const QString& strSt) {
+        const quartz::abi::FramePtr p = pRig->pEditor->setupFrameOf(strSt);
+        if (!p || !p->hoImage.IsInitialized()) return QSize();
+        Hlong nW = 0, nH = 0;
+        p->hoImage.GetImageSize(&nW, &nH);
+        return QSize(static_cast<int>(nW), static_cast<int>(nH));
+    };
+    auto fnSizeText = [](const QSize& sz) { return QStringLiteral("%1x%2").arg(sz.width()).arg(sz.height()); };
+    AsmMarkCards* pShots = pWiz->shotCards();
+    const QStringList lstPos = pShots ? pShots->positions() : QStringList();
+    expect(lstPos.size() >= 2, "P5-5: step 1 lists the positions", QString::number(lstPos.size()));
+    if (lstPos.size() < 2) return 1;
+    const QString strPos0 = lstPos.at(0), strPos1 = lstPos.at(1);
+    const QString strSt0 = mapSt.value(strPos0), strSt1 = mapSt.value(strPos1);
+    // ⓪ 每张卡露来源、都是相机
+    bool bAllCam = true;
+    for (const QString& strPos : lstPos) bAllCam = bAllCam && pShots->sourceShown(strPos) == QStringLiteral("camera");
+    expect(bAllCam, "P5-5: each step-1 card shows its image source, all camera at first");
+    expect(!pShots->pressBrowse(strPos0), "P5-5: a camera card has no 「选…」");
+    // 20261104 ZJH 运行跟不跟得上：换来源要重装——「启动」前补的那一次（flushRuntimeBeforeStart）数一下
+    auto* pnApply = new int(0);   // 20261104 ZJH 重装了几次（故意不释放）
+    pRig->pEditor->setApplyTopology([pnApply](const QString&, QString*) { ++*pnApply; return true; });
+    QString strFlush;             // 20261104 ZJH 补重装的原因（用不上）
+    pRig->pEditor->flushRuntimeBeforeStart(&strFlush);   // 20261104 ZJH 先把前面建工位欠的清掉
+    *pnApply = 0;
+    // 20261104 ZJH 先在相机来源下给第一个位置钉一张拍来的（640×480 资产）：换成读盘时它要被清掉，调机图按新来源重定
+    {
+        auto p = std::make_shared<quartz::abi::Frame>();
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", 640, 480);
+        p->hoImage = img;
+        p->strCamera = QStringLiteral("相机1");
+        QString strPinWhy;
+        expect(pRig->pEditor->pinSetupFrameFor(strSt0, p, &strPinWhy) && fnParam(strSt0, QStringLiteral("setupImage")).contains(QStringLiteral(".setup_")),
+               "P5-5: a camera grab is pinned on the first position first", strPinWhy);
+    }
+    // ① 选图片文件夹：弹选目录、写进图像源、清调机图，一步撤销；卡上露「选…」、有图（文件夹第一张 300×200）
+    const int nUndo0 = pSession->stack()->index();
+    pPick->strNext = strDir;
+    expect(pShots->pickSource(strPos0, QStringLiteral("folder")), "P5-5: pick 「图片文件夹」 on the first card");
+    pump(200);
+    expect(pPick->lstFolder.value(0, false), "P5-5: picking a folder asks for a directory");
+    expect(fnParam(strSt0, QStringLiteral("source")) == QStringLiteral("folder") && fnParam(strSt0, QStringLiteral("imageFile")) == strDir
+               && fnParam(strSt0, QStringLiteral("setupImage")).isEmpty(),
+           "P5-5: the position station's image source reads that folder, setup image cleared",
+           fnParam(strSt0, QStringLiteral("source")) + QStringLiteral(" / ") + fnParam(strSt0, QStringLiteral("imageFile")));
+    expect(pSession->stack()->index() == nUndo0 + 1, "P5-5: one undo step", QStringLiteral("%1 -> %2").arg(nUndo0).arg(pSession->stack()->index()));
+    expect(pShots->sourceShown(strPos0) == QStringLiteral("folder") && pShots->hasThumb(strPos0) && fnSetupSize(strSt0) == QSize(300, 200),
+           "P5-5: the card says folder and shows the folder's first picture", fnSizeText(fnSetupSize(strSt0)));
+    expect(pWiz->shotNote().contains(QStringLiteral("p55_dir")), "P5-5: the row says what it reads", pWiz->shotNote());
+    expect(pRig->pEditor->flushRuntimeBeforeStart(&strFlush) && *pnApply == 1, "P5-5: switching to files leaves the runtime one rebuild behind (made up before the line starts)",
+           QString::number(*pnApply));
+    expect(pRig->pEditor->flushRuntimeBeforeStart(&strFlush) && *pnApply == 1, "P5-5: nothing more is owed after that", QString::number(*pnApply));
+    // ② 读盘的「拍」：文件夹换下一张（320×240），再拍回第一张
+    expect(pShots->pressGrab(strPos0), "P5-5: 「拍」 on a folder card");
+    for (int i = 0; i < 40 && pWiz->grabbing(); ++i) pump(50);
+    expect(fnSetupSize(strSt0) == QSize(320, 240) && pWiz->shotNote().contains(QStringLiteral("2 / 2")), "P5-5: grabbing a folder steps to its next picture",
+           fnSizeText(fnSetupSize(strSt0)) + QStringLiteral(" ") + pWiz->shotNote());
+    expect(pShots->pressGrab(strPos0), "P5-5: 「拍」 again");
+    for (int i = 0; i < 40 && pWiz->grabbing(); ++i) pump(50);
+    expect(fnSetupSize(strSt0) == QSize(300, 200) && pWiz->shotNote().contains(QStringLiteral("1 / 2")), "P5-5: past the last picture it wraps to the first",
+           fnSizeText(fnSetupSize(strSt0)) + QStringLiteral(" ") + pWiz->shotNote());
+    // ③ 选单张图片但取消选文件：什么都不改
+    {
+        const int nIdx = pSession->stack()->index();
+        pPick->strNext.clear();
+        expect(pShots->pickSource(strPos1, QStringLiteral("file")), "P5-5: pick 「单张图片」 on the second card");
+        pump(150);
+        expect(fnParam(strSt1, QStringLiteral("source")) != QStringLiteral("file") && pShots->sourceShown(strPos1) == QStringLiteral("camera")
+                   && pSession->stack()->index() == nIdx,
+               "P5-5: cancelling the file dialog changes nothing (the card still says camera)", pShots->sourceShown(strPos1));
+        expect(!pPick->lstFolder.value(1, true), "P5-5: picking a single image asks for a file");
+    }
+    // ④ 单张图片：选上一张，读它（200×150）
+    pPick->strNext = strFile;
+    expect(pShots->pickSource(strPos1, QStringLiteral("file")), "P5-5: pick 「单张图片」 again");
+    pump(200);
+    expect(fnParam(strSt1, QStringLiteral("source")) == QStringLiteral("file") && fnParam(strSt1, QStringLiteral("imageFile")) == strFile
+               && fnSetupSize(strSt1) == QSize(200, 150) && pShots->sourceShown(strPos1) == QStringLiteral("file"),
+           "P5-5: the second position reads the single image", fnSizeText(fnSetupSize(strSt1)));
+    // ⑤ 「选…」重选文件夹：从此刻的路径起，换成另一个文件夹（100×80）
+    pPick->strNext = strDir2;
+    expect(pShots->pressBrowse(strPos0), "P5-5: 「选…」 on the folder card");
+    pump(200);
+    expect(pPick->lstStart.last() == strDir && pPick->lstFolder.last(), "P5-5: 「选…」 starts from the current folder", pPick->lstStart.last());
+    expect(fnParam(strSt0, QStringLiteral("imageFile")) == strDir2 && fnSetupSize(strSt0) == QSize(100, 80), "P5-5: 「选…」 switches to the new folder",
+           fnSizeText(fnSetupSize(strSt0)));
+    // ⑥ 在拍时不能换来源（下拉灰着）
+    expect(pWiz->pressGrabAll() && pWiz->grabbing(), "P5-5: grab all starts");
+    expect(!pShots->pickSource(strPos0, QStringLiteral("camera")), "P5-5: while grabbing the source cannot be changed");
+    for (int i = 0; i < 80 && pWiz->grabbing(); ++i) pump(50);
+    // ⑦ 撤销一路撤回：两个位置都回相机，卡上跟着；重做一步回文件夹
+    QString strWhy;
+    for (int i = 0; i < 40 && pSession->stack()->index() > nUndo0; ++i) {
+        if (!pSession->undo(&strWhy)) break;
+        pump(50);
+    }
+    pump(200);
+    expect(pSession->stack()->index() == nUndo0 && fnParam(strSt0, QStringLiteral("source")) == QStringLiteral("camera")
+               && fnParam(strSt1, QStringLiteral("source")) != QStringLiteral("file"),
+           "P5-5: undoing all the way puts both positions back on the camera", fnParam(strSt0, QStringLiteral("source")) + QStringLiteral(" ") + strWhy);
+    expect(pShots->sourceShown(strPos0) == QStringLiteral("camera") && pShots->sourceShown(strPos1) == QStringLiteral("camera"), "P5-5: the cards follow the undo");
+    {
+        const int nBefore = *pnApply;   // 20261104 ZJH 撤回相机也欠一次重装
+        expect(pRig->pEditor->flushRuntimeBeforeStart(&strFlush) && *pnApply == nBefore + 1, "P5-5: undoing back to the camera owes the runtime a rebuild too",
+               QStringLiteral("%1 -> %2").arg(nBefore).arg(*pnApply));
+    }
+    expect(pSession->redo(&strWhy) && fnParam(strSt0, QStringLiteral("source")) == QStringLiteral("folder") && fnParam(strSt0, QStringLiteral("imageFile")) == strDir,
+           "P5-5: redo reads the folder again", strWhy);
+    pump(200);
+    expect(pShots->sourceShown(strPos0) == QStringLiteral("folder"), "P5-5: the card follows the redo");
+    // ⑧ 不是编辑器那个对位工位名下的：不改
+    expect(!pRig->pEditor->setPositionImageSource(kAsm, QStringLiteral("folder"), strDir, &strWhy) && strWhy.contains(QStringLiteral("名下")),
+           "P5-5: a station not owned by the open align station is refused", strWhy);
+    // ⑨ 「加工位」框也有图像来源一行：缺省相机；选图片文件夹当场弹选目录，「加工位」交出去的那一行带着来源与路径
+    {
+        auto* pRow = new NewStationRow();   // 20261104 ZJH 交出去的那一行（故意不释放）
+        auto* pDlg = new AddStationDialog(pRig->sol.cameras, QStringList(), QStringList(), [pRow](const NewStationRow& row, QString*) {
+            *pRow = row;
+            return true;
+        });
+        QList<bool>* pFolderAsk = new QList<bool>();   // 20261104 ZJH 问的是目录还是图（故意不释放）
+        QStringList* pAnswers = new QStringList{strDir, QString(), strDir};   // 20261104 ZJH 依次交回：选目录、取消、再选目录（故意不释放）
+        pDlg->setPickPathFn([pFolderAsk, pAnswers](bool bFolder, const QString&) {
+            *pFolderAsk << bFolder;
+            return pAnswers->isEmpty() ? QString() : pAnswers->takeFirst();
+        });
+        pDlg->kindCombo()->setCurrentIndex(1);   // 20261104 ZJH 对位
+        expect(pDlg->sourceCombo() && pDlg->sourceCombo()->currentIndex() == 0, "P5-5: the add-station dialog has an image source row, camera by default");
+        pDlg->sourceCombo()->setCurrentIndex(1);   // 20261104 ZJH 图片文件夹：当场弹选目录
+        expect(pFolderAsk->value(0, false) && pDlg->sourcePath() == strDir, "P5-5: picking 「图片文件夹」 in the dialog asks for a directory", pDlg->sourcePath());
+        pDlg->sourceCombo()->setCurrentIndex(2);   // 20261104 ZJH 评审 M3：换成单张图片、取消选文件——原来那个目录不能留着（会建成 file + 目录）
+        expect(!pFolderAsk->value(1, true) && pDlg->sourcePath().isEmpty(), "P5-5: switching to 「单张图片」 and cancelling drops the folder path", pDlg->sourcePath());
+        pDlg->sourceCombo()->setCurrentIndex(1);   // 20261104 ZJH 再回图片文件夹、选上目录
+        expect(pDlg->sourcePath() == strDir, "P5-5: back to 「图片文件夹」 with a directory", pDlg->sourcePath());
+        pDlg->createButton()->click();
+        expect(pRow->bAlign && pRow->strImageSource == QStringLiteral("folder") && pRow->strImageFile == strDir,
+               "P5-5: the dialog hands over the row with its image source and path", pRow->strImageSource + QStringLiteral(" / ") + pRow->strImageFile);
+    }
+    if (g_nFails == 0) std::printf("PASS wizardsource\n");
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -12512,6 +12767,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("loginfail")) nRc = scenarioLoginFail();         // 20261029 ZJH 审核 A8-7：登录失败记审计、连错递增延时
     else if (strScenario == QStringLiteral("spccompare")) nRc = scenarioSpcCompare();       // 20261029 ZJH 审核 P3b2：各穴对比表写明基线没有波动
     else if (strScenario == QStringLiteral("viewaspect")) nRc = scenarioViewAspect();       // 20261104 ZJH P5-5：窗口重建前改尺寸，图不被拉扁
+    else if (strScenario == QStringLiteral("wizardsource")) nRc = scenarioWizardSource();   // 20261104 ZJH P5-5：① 卡上选图像来源
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（不走 std::_Exit，见 UiChildSupport.h）
 }
@@ -13191,6 +13447,14 @@ TEST_CASE("P5-4 six steps grab: step 1 one shot card per position, grab all one 
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wizardgrab")));
+}
+
+TEST_CASE("P5-5 six steps image source: a step-1 card picks camera / image folder / single image (asks for a path, cancel changes nothing), writes the position station's source in one undo step, grab on a folder steps to the next picture and wraps, 「选…」 repicks, undo goes back to the camera, no change while grabbing") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wizardsource"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS wizardsource")));
 }
 
 TEST_CASE("P5-5 image view: resized while its window is being rebuilt the view keeps the image's proportions; a fitted image refits (whole, grows with the view), a zoomed one keeps its zoom") {

@@ -19,6 +19,7 @@
 #include "PluginHost.h"           // 插件（图像源、粗定位、条件）
 #include "SimCamera.h"            // SimCameraConfig
 #include "SolutionAssembler.h"    // 装配器
+#include <HalconCpp.h>            // 20261104 ZJH P5-5 写图片文件夹里的图
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -109,6 +110,65 @@ TEST_CASE("Q1-11 组合根: 主干被改过的方案装配期点名拒绝；位�
     CHECK(strErr.contains(trunk::kRecheck));
     CHECK_FALSE(asmAsm.isActive());
     sa.stopAll();
+}
+
+// 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：位置工位读图片文件夹 / 单张图片也能装配
+// （原来点名拒「要软触发、从相机取图」）；仍要软触发——连续触发的照旧点名拒
+TEST_CASE("P5-5 assembler: a position station reading an image folder or a single image assembles (soft trigger); a continuous one is still refused by name") {
+    ImageRig rig(1);
+    AssemblyDef def;
+    REQUIRE(assemblyDefOf(*rig.sol.station(QStringLiteral("装配1")), &def, nullptr));
+    REQUIRE(def.vecPositions.size() >= 2);
+    const QString strPos0 = positionStationOf(QStringLiteral("装配1"), def.vecPositions.at(0));   // 20261104 ZJH 第一个位置工位：改读文件夹
+    const QString strPos1 = positionStationOf(QStringLiteral("装配1"), def.vecPositions.at(1));   // 20261104 ZJH 第二个：改读单张图片
+    const QString strDir = rig.strRoot + QStringLiteral("/p55_imgs");                              // 20261104 ZJH 图片文件夹
+    REQUIRE(QDir().mkpath(strDir));
+    {
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", 64, 48);
+        img.WriteImage("png", 0, (strDir + QStringLiteral("/a_01.png")).toStdString().c_str());
+        img.WriteImage("png", 0, (strDir + QStringLiteral("/a_02.png")).toStdString().c_str());
+    }
+    // 20261104 ZJH 第一个图像源改成文件夹、第二个改成单张图片（同六步页 ① 卡上那一下写的键）
+    auto fnSetSource = [&rig](const QString& strSt, const QString& strSource, const QString& strPath) {
+        StationDef* pSt = rig.sol.station(strSt);
+        REQUIRE(pSt);
+        for (quartz::vision::FlowNode& n : pSt->flow.nodes) {
+            if (n.strType != QLatin1String("ImageSource")) continue;
+            n.params.set(QStringLiteral("source"), strSource);
+            n.params.set(QStringLiteral("imageFile"), strPath);
+            return;
+        }
+        FAIL("no image source in " << strSt.toStdString());
+    };
+    fnSetSource(strPos0, QStringLiteral("folder"), strDir);
+    fnSetSource(strPos1, QStringLiteral("file"), strDir + QStringLiteral("/a_01.png"));
+    {
+        SolutionAssembler sa(rig.registry);
+        AssemblyAssembler asmAsm(rig.pDir);
+        asmAsm.setDataRoot(rig.strRoot);
+        QString strErr;
+        REQUIRE(asmAsm.prepare(rig.sol, &strErr));
+        REQUIRE(sa.build(rig.sol, quartz::vision::SimCameraConfig(), &strErr));
+        INFO(strErr.toStdString());
+        CHECK(asmAsm.build(rig.sol, sa, &strErr));   // 20261104 ZJH 读盘的位置工位装得上
+        CHECK(asmAsm.isActive());
+        asmAsm.stop();
+        sa.stopAll();
+    }
+    // 20261104 ZJH 连续触发的读盘位置工位：照旧点名拒（位置要按一下出一帧）
+    rig.sol.station(strPos0)->trigger = quartz::vision::TriggerMode::Continuous;
+    {
+        SolutionAssembler sa(rig.registry);
+        AssemblyAssembler asmAsm(rig.pDir);
+        asmAsm.setDataRoot(rig.strRoot);
+        QString strErr;
+        REQUIRE(asmAsm.prepare(rig.sol, &strErr));
+        REQUIRE(sa.build(rig.sol, quartz::vision::SimCameraConfig(), &strErr));
+        CHECK_FALSE(asmAsm.build(rig.sol, sa, &strErr));
+        CHECK(strErr.contains(strPos0));
+        sa.stopAll();
+    }
 }
 
 TEST_CASE("Q1-11 PLC 命令字端到端: FakePlc（Modbus TCP）写命令 5 → 状态 1 → 全流程 → 结果字 + 状态 2 → 清命令 → 状态 0") {
