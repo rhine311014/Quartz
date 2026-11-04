@@ -951,17 +951,45 @@ RunWindow::RecipeStepOutcome RunWindow::recordRecipeStep(const QString& strText,
     // 普通切换信盘上（评审 3：对齐会盖掉配方管理之后推进来的合法改动）
     m_pUndoSession->recordAction(strText,
                                  [this, strFromPath, strFromFlow, baBefore, bForked](QString* pWhy) {
-                                     return switchRecipeForUndo(strFromPath, strFromFlow, baBefore, bForked, Policy::SaveFirst, pWhy);  // 20261031 ZJH 撤销：切回原来那份
+                                     return switchRecipeForUndo(strFromPath, strFromFlow, baBefore, bForked, Policy::SaveFirst, false, pWhy);  // 20261031 ZJH 撤销：切回原来那份（20261104 ZJH U3：同方案内，不是切方案）
                                  },
                                  [this, strToPath, strToFlow, baAfter, bForked](QString* pWhy) {
-                                     return switchRecipeForUndo(strToPath, strToFlow, baAfter, bForked, bForked ? Policy::AlreadyForked : Policy::SaveFirst, pWhy);  // 20261031 ZJH 重做：再切到这份
+                                     return switchRecipeForUndo(strToPath, strToFlow, baAfter, bForked, bForked ? Policy::AlreadyForked : Policy::SaveFirst, false, pWhy);  // 20261031 ZJH 重做：再切到这份
                                  });
     return RecipeStepOutcome::Recorded;  // 20261031 ZJH 登记成了
 }
 
+// 20261104 ZJH U3：新建方案切过去之后决定撤销栈怎么办（见头文件）
+RunWindow::RecipeStepOutcome RunWindow::recordNewSolutionStep(const QString& strText, const QString& strFromPath, const QString& strFromFlow) {
+    if (!m_pUndoSession || !m_pRecipes) return RecipeStepOutcome::None;   // 20261104 ZJH 没有会话 / 方案库：无从登记
+    const bool bHad = m_pUndoSession->stack()->count() > 0;               // 20261104 ZJH 栈里原来有没有东西（清了调用方要说一句）
+    // 20261104 ZJH 栈里的步属于建之前那个方案：照旧作废（跨方案保留旧步不做：撤到它们之前要先换回那个方案、换回去又是一步，太绕）。
+    // 静默清：调用方把「之前的撤销记录已作废」接在「已新建方案」那句后面（不然那句会被清栈的提示盖掉）
+    m_pUndoSession->clear(QString());
+    const RecipeStepOutcome eDropped = bHad ? RecipeStepOutcome::ClearedOld : RecipeStepOutcome::None;   // 20261104 ZJH 不登记时交回的结论
+    // 20261104 ZJH 生产态建的不登记（同 recordRecipeStep：生产态不进栈、底栏不挂撤不了的按钮）
+    if (AppMode::instance().mode() != AppMode::Mode::Setup) return eDropped;
+    const QString strToFlow = undoFlowIdentity();   // 20261104 ZJH 新方案的流程身份（新建的一定是分层配方；空 = 不该发生，不登记）
+    // 20261104 ZJH 建之前没有可回的：开机没有方案（临时空方案没有配方路径）、老的单文件方案（不算一个可撤的方案）——照旧不登记
+    if (strFromPath.isEmpty() || strFromFlow.isEmpty() || strToFlow.isEmpty()) return eDropped;
+    const QString strToPath = m_pRecipes->currentPath();   // 20261104 ZJH 新方案的第一份配方（重做切回它）
+    using Policy = vision::RecipeManager::UnsavedPolicy;   // 20261104 ZJH 未存改动的处理策略
+    // 20261104 ZJH 两头都按「脏则存」切、都不对齐快照：撤销时新方案上没存的改动先存进新方案（它是对的去处），旧方案按盘上读回
+    //（切到新方案那一下已经把旧方案没存的改动存回它）；重做时旧方案上没存的改动存回旧方案，新方案按盘上读回。
+    // 两头都不经 recordRecipeStep（它见流程不同就清栈）、都在 m_bOwnRecipeSwitch 下切（换型信号那头不当外来换型清栈）——撤完栈还在，才重做得回去
+    m_pUndoSession->recordAction(strText,
+                                 [this, strFromPath, strFromFlow](QString* pWhy) {
+                                     return switchRecipeForUndo(strFromPath, strFromFlow, QByteArray(), false, Policy::SaveFirst, true, pWhy);   // 20261104 ZJH 撤销：重新打开建之前那份
+                                 },
+                                 [this, strToPath, strToFlow](QString* pWhy) {
+                                     return switchRecipeForUndo(strToPath, strToFlow, QByteArray(), false, Policy::SaveFirst, true, pWhy);       // 20261104 ZJH 重做：再打开新方案那份
+                                 });
+    return RecipeStepOutcome::Recorded;   // 20261104 ZJH 登记成了（旧栈有没有被作废由调用方在清之前自己看）
+}
+
 // 20261031 ZJH 撤销或重做时切到指定配方：核产线与方案库，切过去后按需对齐到记下的方案
 bool RunWindow::switchRecipeForUndo(const QString& strPath, const QString& strFlow, const QByteArray& baAlign, bool bAlign,
-                                    vision::RecipeManager::UnsavedPolicy policy, QString* pWhy) {
+                                    vision::RecipeManager::UnsavedPolicy policy, bool bSolution, QString* pWhy) {
     if (pWhy) pWhy->clear();                // 20261031 ZJH 先清空原因
     if (!m_pRecipes || !m_pUndoSession) {   // 20261025 ZJH 方案库 / 会话没了（不该发生）
         if (pWhy) *pWhy = tr("没接方案库");      // 20261031 ZJH 说明原因
@@ -969,7 +997,9 @@ bool RunWindow::switchRecipeForUndo(const QString& strPath, const QString& strFl
     }
     if (!lineAllowsRecipeSwitch(pWhy)) return false;   // 20261025 ZJH 同下拉换型的产线闸（受控没接管、忙、停机）
     if (lineRunning()) {   // 20261025 ZJH 评审 4：下拉换型有确认框（缺省取消），撤销没有——误按一下 Ctrl+Z 不该停线换型
-        if (pWhy) *pWhy = tr("产线在跑：撤销 / 重做切配方会停线换型——先停线再撤，或在顶栏配方下拉里换");  // 20261031 ZJH 说明在跑时不切
+        // 20261104 ZJH U3：切方案（新建方案那一步）指方案下拉——配方下拉只列开着的方案的配方，那里换不到别的方案
+        if (pWhy) *pWhy = bSolution ? tr("产线在跑：撤销 / 重做切方案会停线换型——先停线再撤，或在顶栏方案下拉里换")
+                                    : tr("产线在跑：撤销 / 重做切配方会停线换型——先停线再撤，或在顶栏配方下拉里换");  // 20261031 ZJH 说明在跑时不切
         return false;      // 20261031 ZJH 切不了
     }
     // 20261025 ZJH 评审 7：按路径认的配方要还是这个方案的（配方管理里删了、改了名、路径被别的配方占了：不切，说清）
@@ -982,6 +1012,7 @@ bool RunWindow::switchRecipeForUndo(const QString& strPath, const QString& strFl
         if (pWhy) *pWhy = tr("配方「%1」已经不在方案库里了（删了，或改了名？）").arg(QFileInfo(strPath).completeBaseName());             // 20261031 ZJH 说明配方没了
         return false;  // 20261031 ZJH 切不了
     }
+    // 20261104 ZJH U3：比的是这份配方记下时挂的流程（不是此刻开着的）——新建方案撤 / 重做跨方案切，照样用它认「路径上还是不是那份」
     if (pInfo->strFlow != strFlow) {  // 20261031 ZJH 流程对不上
         if (pWhy) *pWhy = tr("「%1」已经不是这个方案的配方了").arg(QFileInfo(strPath).completeBaseName());  // 20261031 ZJH 说明已不属于这个方案
         return false;                 // 20261031 ZJH 切不了
@@ -1049,6 +1080,8 @@ void RunWindow::setRecipeManager(vision::RecipeManager* pManager, const QString&
     // 旧方案的工位名在新方案里多半根本不存在，留着就是一堆点了没反应的行
     connect(m_pRecipes, &vision::RecipeManager::recipeChanged, this, [this](const vision::RecipeInfo& info) {
         // 20261025 ZJH P2-b2b：不是本窗口自己换的（PLC 按号换型、远程换型）——栈里的步属于换之前那份：清栈（原来组合根那条「换型就清」挪到这里按来源判）
+        // 20261104 ZJH U3：撤 / 重做「新建方案」那一步跨方案切（switchRecipeForUndo 里置了 m_bOwnRecipeSwitch）——不走这里清；本窗口自己换的
+        //（下拉、新建配方 / 方案、另存为）清不清由各自的登记函数定（recordRecipeStep 见流程不同就清）
         const bool bDropUndo = m_pUndoSession && !m_bOwnRecipeSwitch && m_pUndoSession->stack()->count() > 0;   // 20261025 ZJH 有东西要作废（底栏要说）
         if (m_pUndoSession && !m_bOwnRecipeSwitch) m_pUndoSession->clear(tr("换了配方（PLC / 远程换型），之前的撤销记录已作废"));    // 20261031 ZJH 外部换的型：清栈并说原因
         rebuildForNewSolution();  // 20261031 ZJH 按新方案整块重铺
@@ -1116,12 +1149,19 @@ bool RunWindow::showNewSolutionDialog() {
     }
     // 20261024 ZJH 评审 A-5：落盘交到这里——框开着时事件循环照转（闲置登出、PLC 接管 / 停机），写之前再核一次权限与产线闸（不弹登录：那是第 3 级）。
     // 撤销（P2-b）也在这一侧记
-    const NewSolutionDialog::CreateFn fnCreate = [this](const vision::Solution& sol, const QString& strRecipe, QString* pPath, QString* pErr) {
+    // 20261104 ZJH U3：撤销要回的那份（建之前开着的配方、它的流程）与新方案的名字——同新建配方评审 6：在真写盘那一刻取（框开着时可能被 PLC 换过型）
+    QString strFromPath;    // 20261104 ZJH 建之前开着的那份配方（临时空方案为空）
+    QString strFromFlow;    // 20261104 ZJH 建之前的流程身份（临时空方案、老单文件方案为空）
+    QString strNewName;     // 20261104 ZJH 新方案的名字（撤销步的名字里用）
+    const NewSolutionDialog::CreateFn fnCreate = [this, &strFromPath, &strFromFlow, &strNewName](const vision::Solution& sol, const QString& strRecipe, QString* pPath, QString* pErr) {
         if (!PermGuard::instance().can(Capability::ManageRecipe)) {   // 20261024 ZJH 框开着时登出了
             if (pErr) *pErr = tr("没有「增删配方」权限了（框开着时登出了？）：关掉这个框、登录后再建");  // 20261031 ZJH 说明权限没了
             return false;  // 20261031 ZJH 不写
         }
         if (!lineAllowsRecipeSwitch(pErr)) return false;   // 20261024 ZJH 框开着时 PLC 接管 / 产线在忙：不写（建成就要切）
+        strFromPath = m_pRecipes->currentPath();   // 20261104 ZJH U3：从哪一份来（撤销重新打开它）
+        strFromFlow = undoFlowIdentity();          // 20261104 ZJH U3：它的流程身份（空 = 没有可回的方案，不进栈）
+        strNewName = sol.strName;                  // 20261104 ZJH U3：新方案叫什么
         return writeNewSolution(sol, m_strRecipeDir, strRecipe, pPath, pErr);   // 20261024 ZJH 两份文件（不覆盖、不留半套、记审计）
     };
     NewSolutionDialog dlg(m_solution.cameras, m_strRecipeDir, fnCreate, this);   // 20261024 ZJH 相机目录 = 当前方案的相机
@@ -1137,8 +1177,9 @@ bool RunWindow::showNewSolutionDialog() {
     QString strErr;                             // 20261024 ZJH 没切过去的原因
     bool bOpened = false;                       // 20261025 ZJH P2-b2b：切过去了没有
     {
-        const QScopedValueRollback<bool> guardOwn(m_bOwnRecipeSwitch, true);   // 20261025 ZJH 自己换的（下面按「新建了方案」清栈）
-        bOpened = m_pRecipes->openPath(strPath, &strErr);                      // 20261031 ZJH 打开新方案并切过去
+        const QScopedValueRollback<bool> guardOwn(m_bOwnRecipeSwitch, true);   // 20261025 ZJH 自己换的（下面按「新建了方案」清栈；20261104 ZJH U3：清旧步、登记这一步）
+        // 20261031 ZJH 打开新方案并切过去；20261104 ZJH U3：缺省「脏则存」——建之前那份没存的改动先存回它，撤销重新打开它时就带着这些改动
+        bOpened = m_pRecipes->openPath(strPath, &strErr);
     }
     if (!bOpened) {   // 20261024 ZJH 切过去（停线 → 读 → 装配 → 开线；失败 RecipeManager 已回滚）
         refreshRecipeCombo();   // 20261024 ZJH 下拉跟着方案库变（新的那份已在库里）
@@ -1148,9 +1189,13 @@ bool RunWindow::showNewSolutionDialog() {
     }
     refreshRecipeCombo();   // 20261024 ZJH 下拉选中新的那份、「新建方案…」让开
     // 20261025 ZJH P2-b2b：换了方案（P2b-1）——清栈；评审 5：静默清、接在这句后面说（不然「已新建方案」会盖掉清栈那句）
-    const bool bDropUndo = m_pUndoSession && m_pUndoSession->stack()->count() > 0;
-    if (m_pUndoSession) m_pUndoSession->clear(QString());  // 20261031 ZJH 静默清栈，下面一句里说
-    m_pFooter->showHint(tr("已新建方案并切过去：%1").arg(QFileInfo(strPath).fileName()) + (bDropUndo ? tr("；之前的撤销记录已作废") : QString()), bDropUndo ? 8000 : 5000);  // 20261031 ZJH 底栏说已新建并切过去，清过栈时补一句
+    // 20261104 ZJH U3（推翻 P2b-1 在这一处）：旧方案的步照旧作废，但这一步本身进栈（撤销 = 重新打开建之前那份）——见 recordNewSolutionStep
+    const bool bDropUndo = m_pUndoSession && m_pUndoSession->stack()->count() > 0;   // 20261104 ZJH 旧栈有步：底栏要补一句
+    const RecipeStepOutcome eOut = recordNewSolutionStep(tr("新建方案「%1」").arg(strNewName), strFromPath, strFromFlow);   // 20261104 ZJH 清旧栈、按需登记
+    const bool bRecorded = eOut == RecipeStepOutcome::Recorded;   // 20261104 ZJH 登记上了：底栏带「撤销这一步」
+    // 20261031 ZJH 底栏说已新建并切过去，清过栈时补一句；20261104 ZJH U3：登记上了带「撤销这一步」、多摆一会（同新建配方 12 s）
+    hintUndoable(tr("已新建方案并切过去：%1").arg(QFileInfo(strPath).fileName()) + (bDropUndo ? tr("；之前的撤销记录已作废") : QString()),
+                 bRecorded ? 12000 : (bDropUndo ? 8000 : 5000), bRecorded);
     return true;   // 20261024 ZJH 建成并切过去
 }
 

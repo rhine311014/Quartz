@@ -596,8 +596,15 @@ private:
     RecipeStepOutcome recordRecipeStep(const QString& strText, const QString& strFromPath, const QString& strFromFlow, const QByteArray& baBefore, bool bForked);
     // 20261025 ZJH P2-b2b：撤 / 重做切配方：产线闸 → 线在跑拒 → 方案库里认得这份（同一方案）→ 编辑区草稿了断 → 按 policy 切过去（自己换的）→ bAlign 时对齐到快照。
     // 交回假 = 没切成（原因写 *pWhy）
+    // 20261104 ZJH U3：strFlow 是「那份配方记下时挂的流程」（不是此刻开着的流程）——跨方案的那一步（新建方案）照样用它核「路径上还是不是那份」；
+    // bSolution 真 = 这一步切的是方案（新建方案撤 / 重做）：在跑拒的那句指方案下拉
     bool switchRecipeForUndo(const QString& strPath, const QString& strFlow, const QByteArray& baAlign, bool bAlign,
-                             vision::RecipeManager::UnsavedPolicy policy, QString* pWhy);
+                             vision::RecipeManager::UnsavedPolicy policy, bool bSolution, QString* pWhy);
+    // 20261104 ZJH U3（用户 11-02 裁定，推翻 P2b-1 在新建方案这一处）：新建方案切过去之后——旧方案的步静默作废（跨方案不留旧步）；
+    // 调机态、建之前开着一份分层配方（strFromPath / strFromFlow 都在）时登记一步反向命令：撤销 = 重新打开建之前那份（盘上版本：
+    // 切过来时缺省「脏则存」已把没存的改动存回它）、重做 = 再打开新方案那份；新方案文件撤销后留在方案库。
+    // 开机没有方案（临时空方案）、老的单文件方案、生产态：不登记。交回 Recorded / ClearedOld（旧栈有步、没登记）/ None
+    RecipeStepOutcome recordNewSolutionStep(const QString& strText, const QString& strFromPath, const QString& strFromFlow);
     QString undoFlowIdentity() const;   // 20261025 ZJH P2-b2b：撤销认的「方案」= 分层配方的流程名；临时空方案、老的单文件方案交回空（换进换出都清栈）
     void refreshSetupFacts();   // 从方案与最近一条记录摘出五步导航要的那几个数
     void refreshSetupPanel();   // 按当前选中的那一步刷右栏（本切片是一句占位文字）

@@ -53,7 +53,9 @@
 //   undostations 20261025 ZJH P2-b2a 加 / 删 / 改名工位进栈：底栏「撤销这一步」、删排第一的工位撤回按原位放回、改名撤回 = 反改名、
 //             撤销被产线闸拒时栈不动、底栏按钮过时（之后又做了别的）不跳着撤
 //   undorecipes 20261025 ZJH P2-b2b 配方进栈：照抄新建配方撤回 = 切回原来那份、没存的改动也回来；下拉切配方撤 / 重做；删工位撤回时同流程其它配方文件逐字节写回；
-//             换到别的方案、PLC 直接换型清栈
+//             换到别的方案、PLC 直接换型清栈；20261104 ZJH U3：新建方案进栈（旧步作废、撤销 = 重新打开建之前那份且带着「脏则存」存下的改动、
+//             重做 = 再打开新方案、跨方案撤 / 重做栈留着；在跑 / 原配方删了拒；新方案文件撤销后留在库里；外来换型、方案下拉照旧清；生产态建不进栈）
+//   undonewsolboot 20261104 ZJH U3：开机没有方案建第一个不进栈（没有可回的）；从它再建第二个照常进栈、撤回第一个
 //   undocmds  20261025 ZJH P2-b1 表驱动：编辑器各种命令（加工具、改参数值、加 / 删先后边、组群组 / 改名 / 拆开、开放 / 改名 / 取消开放、删工具）
 //             各做一次 → 编辑器切到别的工位 → 撤（会话先切回来）→ 方案逐字节等于做之前 → 重做 → 逐字节等于做之后
 #include <doctest/doctest.h>
@@ -7143,21 +7145,214 @@ int scenarioUndoRecipes(const QString& strRoot) {
     pump(400);
     expect(pSession->stack()->count() == 0 && pFooter->hintText().contains(QStringLiteral("撤销记录已作废")), "a remote switch clears the stack and says so", pFooter->hintText());
     // 20261025 ZJH ⑥ 新建方案（换了方案）：清栈
+    // 20261104 ZJH U3（用户 11-02 裁定，推翻 P2b-1 在新建方案这一处）：旧方案的步照旧作废，但「新建方案」这一步进栈——
+    // 撤销 = 重新打开建之前那份（盘上版本：切过去时「脏则存」已把没存的改动存回去）、重做 = 再打开新方案；撤 / 重做跨方案切，栈留着
+    auto namesOf = [pSol] {   // 20261104 ZJH 此刻方案的工位名（按方案里的顺序）
+        QStringList lst;
+        for (const qv::StationDef& st : pSol->stations) lst << st.strName;
+        return lst;
+    };
+    auto fnSolIndexOf = [pSolCombo](const QString& strName) {   // 20261104 ZJH 方案下拉里这个方案的下标（-1 = 没列）
+        for (int i = 0; i < pSolCombo->count(); ++i) {
+            if (pSolCombo->itemText(i) == strName) return i;
+        }
+        return -1;
+    };
+    auto fnCreateDefault = [](const char* szWhat) {   // 20261104 ZJH 等「新建方案」框：缺省一行检测、直接「新建」
+        onModalLater([](QWidget* pModal) {
+            auto* pDlgM = qobject_cast<NewSolutionDialog*>(pModal);
+            if (!pDlgM) return false;
+            pDlgM->createButton()->click();
+            return true;
+        }, szWhat);
+    };
     for (qv::StationDef& st : pSol->stations) {
         if (!st.flow.nodes.isEmpty()) st.flow.nodes[0].params.set(QStringLiteral("undoProbe"), 11);
     }
+    pSol->markDirty();   // 20261104 ZJH U3：A1 上没存的改动（切到新方案时「脏则存」要把它存回 A1）
     pWin->recordUndoStep(QStringLiteral("改探针 2"));
     expect(pSession->stack()->count() == 1, "a step before the new solution");
-    onModalLater([](QWidget* pModal) {
-        auto* pDlgM = qobject_cast<NewSolutionDialog*>(pModal);
-        if (!pDlgM) return false;
-        pDlgM->createButton()->click();   // 20261025 ZJH 缺省一行检测、直接「新建」
-        return true;
-    }, "new solution: the dialog showed up");
+    const QStringList lstStationsA = namesOf();          // 20261104 ZJH 建之前 A1 的工位
+    const QString strFlowA = qv::flowNameOf(*pSol);      // 20261104 ZJH 建之前的流程
+    expect(fileOf() == QStringLiteral("A1.recipe.json") && strFlowA == QStringLiteral("线A") && lstStationsA.size() == 2, "on A1 (line A, two stations) before the new solution",
+           fileOf() + QLatin1Char(' ') + strFlowA + QLatin1Char(' ') + lstStationsA.join(QLatin1Char(',')));
+    fnCreateDefault("new solution: the dialog showed up");
     expect(pWin->showNewSolutionDialog(), "a new solution created and opened");
     pump(400);
-    expect(pSession->stack()->count() == 0, "a new solution clears the stack", QString::number(pSession->stack()->count()));
+    const QString strNewFile = fileOf();                 // 20261104 ZJH 新方案的第一份配方
+    const QString strNewFlow = qv::flowNameOf(*pSol);    // 20261104 ZJH 新方案（流程）
+    const QString strNewStep = QStringLiteral("新建方案「%1」").arg(strNewFlow);   // 20261104 ZJH 撤销步的名字
+    expect(!strNewFlow.isEmpty() && strNewFlow != strFlowA && strNewFile != QStringLiteral("A1.recipe.json"), "now on the new solution", strNewFlow + QLatin1Char(' ') + strNewFile);
+    expect(pSession->stack()->count() == 1 && pSession->undoText() == strNewStep && !pSession->canRedo(),
+           "U3: the old step is dropped and the only step is the new solution", QString::number(pSession->stack()->count()) + QLatin1Char(' ') + pSession->undoText());
     expect(pFooter->hintText().contains(QStringLiteral("已新建方案")) && pFooter->hintText().contains(QStringLiteral("撤销记录已作废")), "and says so after the success hint", pFooter->hintText());
+    expect(pFooter->hintActionButton()->isVisible() && pFooter->hintActionButton()->text() == QStringLiteral("撤销这一步"), "U3: the footer offers to undo it",
+           pFooter->hintActionButton()->text());
+    expect(pBar->undoButton()->toolTip().contains(strNewStep), "U3: the undo button's hover names the step", pBar->undoButton()->toolTip());
+    // 20261104 ZJH ⑥a Ctrl+Z：回到 A1——流程、工位与建之前一致，没存的那个改动按「脏则存」存下的版本回来；栈留着、能重做
+    pWin->activateWindow();   // 20261104 ZJH 刚关了框：窗口级快捷键要主窗口是活动窗口
+    pWin->setFocus();         // 20261104 ZJH 焦点别落在文字框里（文字框里的 Ctrl+Z 归它自己）
+    pump(100);
+    QTest::keyClick(pWin, Qt::Key_Z, Qt::ControlModifier);
+    pump(600);
+    expect(fileOf() == QStringLiteral("A1.recipe.json") && qv::flowNameOf(*pSol) == strFlowA && namesOf() == lstStationsA,
+           "U3 Ctrl+Z: back on A1, same flow and stations", fileOf() + QLatin1Char(' ') + qv::flowNameOf(*pSol) + QLatin1Char(' ') + namesOf().join(QLatin1Char(',')));
+    expect(probeOf() == 11 && !pSol->isDirty(), "U3: A1 comes back with the change that save-if-dirty stored", QString::number(probeOf()));
+    expect(pSession->stack()->count() == 1 && pSession->canRedo() && pSession->redoText() == strNewStep && !pSession->canUndo(),
+           "U3: the stack survives the solution switch: redo is there", QString::number(pSession->stack()->count()) + QLatin1Char(' ') + pSession->redoText());
+    expect(QFile::exists(strDir + QLatin1Char('/') + strNewFile) && fnSolIndexOf(strNewFlow) >= 0, "U3: the new solution's file stays in the library and the solution list");
+    // 20261104 ZJH ⑥b 重做：再打开新方案；再撤一次又回 A1；再重做停在新方案上（下面从这里往下测）
+    pBar->redoButton()->click();
+    pump(600);
+    expect(fileOf() == strNewFile && qv::flowNameOf(*pSol) == strNewFlow && pSession->stack()->count() == 1 && pSession->undoText() == strNewStep,
+           "U3 redo: on the new solution again", fileOf());
+    pBar->undoButton()->click();
+    pump(600);
+    expect(fileOf() == QStringLiteral("A1.recipe.json") && probeOf() == 11 && pSession->canRedo(), "U3 undo again: A1 again", fileOf());
+    pBar->redoButton()->click();
+    pump(600);
+    expect(fileOf() == strNewFile && pSession->canUndo(), "U3 redo again: the new solution", fileOf());
+    // 20261104 ZJH ⑥c 产线在跑时撤销：拒、说原因（指方案下拉）、还在新方案上、栈不动
+    auto* pLineFake = new SystemLineFake;   // 20261104 ZJH 假产线（不释放）
+    auto* pLineRt = new qv::LineRuntime;    // 20261104 ZJH 产线运行时（不释放）
+    pLineRt->setSteps(pLineFake->steps());
+    expect(pLineRt->boot(true, nullptr) && pLineRt->running(), "the line boots running", qv::lineStateName(pLineRt->state()));
+    pWin->setLineRuntime(pLineRt);
+    pump(100);
+    pBar->undoButton()->click();
+    pump(400);
+    expect(fileOf() == strNewFile && pSession->stack()->index() == 1 && pSession->stack()->count() == 1, "U3 running: the undo is refused, still on the new solution, the stack stays", fileOf());
+    expect(pFooter->hintText().contains(QStringLiteral("产线在跑")) && pFooter->hintText().contains(QStringLiteral("方案下拉")), "U3 running: and says why", pFooter->hintText());
+    pWin->setLineRuntime(nullptr);   // 20261104 ZJH 摘掉（下面不再要产线）
+    pump(50);
+    // 20261104 ZJH ⑥d 建之前那份被删了（配方管理里删 / 改名）：拒、说原因、栈不动；放回来之后照常撤得回去
+    const QByteArray baA1File = [&strA1] { QFile f(strA1); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); }();
+    expect(!baA1File.isEmpty() && QFile::remove(strA1), "A1's file deleted");
+    pMgr->rescan(strDir);
+    pump(50);
+    pBar->undoButton()->click();
+    pump(400);
+    expect(fileOf() == strNewFile && pSession->stack()->index() == 1, "U3: undo to a deleted A1 is refused, still on the new solution", fileOf());
+    expect(pFooter->hintText().contains(QStringLiteral("不在方案库")) && pFooter->hintActionButton()->text() == QStringLiteral("放弃撤销记录"),
+           "U3: says why and offers to drop the history", pFooter->hintText());
+    {
+        QFile f(strA1);   // 20261104 ZJH 放回去（逐字节，号也一样）
+        expect(f.open(QIODevice::WriteOnly) && f.write(baA1File) == baA1File.size(), "A1's file put back");
+    }
+    pMgr->rescan(strDir);
+    pump(50);
+    pBar->undoButton()->click();
+    pump(600);
+    expect(fileOf() == QStringLiteral("A1.recipe.json") && pSession->canRedo(), "U3: A1 back in the library, the undo goes through", fileOf());
+    // 20261104 ZJH ⑥e 外来换型照旧清栈：栈里有「新建方案」那一步（此刻可重做）时 PLC 按号换到 B1
+    int nB1 = 0;   // 20261104 ZJH B1 的号
+    for (const qv::RecipeInfo& info : pMgr->recipes()) {
+        if (QFileInfo(info.strPath).fileName() == QStringLiteral("B1.recipe.json")) nB1 = info.nRecipeNo;
+    }
+    expect(pMgr->switchTo(nB1, &strSwErr), "PLC switches to B1", strSwErr);
+    pump(400);
+    expect(fileOf() == QStringLiteral("B1.recipe.json") && pSession->stack()->count() == 0 && pFooter->hintText().contains(QStringLiteral("撤销记录已作废")),
+           "U3: a remote switch still clears the stack (the new solution step too)", pFooter->hintText());
+    // 20261104 ZJH ⑥f 方案下拉换到别的方案照旧清栈：在 B1 上再建一个方案（进栈），再从方案下拉换到线A
+    fnCreateDefault("second new solution: the dialog showed up");
+    expect(pWin->showNewSolutionDialog(), "a second new solution created and opened");
+    pump(400);
+    const QString strNewFlow2 = qv::flowNameOf(*pSol);   // 20261104 ZJH 第二个新方案
+    expect(pSession->stack()->count() == 1 && pSession->undoText() == QStringLiteral("新建方案「%1」").arg(strNewFlow2), "U3: built from B1, recorded as well", pSession->undoText());
+    answerModalLater(QStringLiteral("切换"));
+    emit pSolCombo->activated(fnSolIndexOf(QStringLiteral("线A")));
+    pump(600);
+    expect(qv::flowNameOf(*pSol) == QStringLiteral("线A") && pSession->stack()->count() == 0, "U3: the solution dropdown still clears the stack",
+           qv::flowNameOf(*pSol) + QLatin1Char(' ') + QString::number(pSession->stack()->count()));
+    expect(pFooter->hintText().contains(QStringLiteral("撤销记录已作废")), "and says so", pFooter->hintText());
+    // 20261104 ZJH ⑥g 生产态建的不进栈（顶栏入口生产态藏着，这里直调守住口径）：调机态先记一步，回生产态再建——旧步作废、不登记、底栏不挂按钮
+    for (qv::StationDef& st : pSol->stations) {
+        if (!st.flow.nodes.isEmpty()) st.flow.nodes[0].params.set(QStringLiteral("undoProbe"), 13);
+    }
+    pWin->recordUndoStep(QStringLiteral("改探针 3"));
+    expect(pSession->stack()->count() == 1, "a step before going to run mode");
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(300);
+    fnCreateDefault("run mode new solution: the dialog showed up");
+    expect(pWin->showNewSolutionDialog(), "run mode: a new solution created and opened");
+    pump(400);
+    expect(qv::flowNameOf(*pSol) != QStringLiteral("线A") && pSession->stack()->count() == 0 && !pFooter->hintActionButton()->isVisible(),
+           "U3 run mode: not recorded, the old step dropped, no undo button", QString::number(pSession->stack()->count()));
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(300);
+    return g_nFails;
+}
+
+// 20261104 ZJH U3 场景 undonewsolboot：开机没有方案（临时空方案、没有配方路径）建第一个方案——没有可回的，不进栈（照旧）；
+// 从它再建第二个照常进栈，撤销回到第一个（口子开在「建之前有没有可回的」，不是一律不记）
+int scenarioUndoNewSolutionBoot(const QString& strRoot) {
+    const QString strDir = strRoot + QStringLiteral("/recipesN");   // 20261104 ZJH 方案库（空）
+    QDir().mkpath(strDir);
+    auto* pReg = new qv::ToolRegistry();   // 20261104 ZJH 真插件 + 内置流程工具（不释放）
+    {
+        qv::PluginHost host;
+        host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), *pReg);
+        QString strErr;
+        qv::registerBuiltinFlowTools(*pReg, &strErr);
+    }
+    auto* pSol = new qv::Solution(qv::Solution::makeEmpty(QStringLiteral("（没有打开方案）")));   // 20261104 ZJH 同组合根开机没方案
+    qv::markBootFallback(*pSol);
+    auto* pMgr = new qv::RecipeManager(*pSol, QString());
+    pMgr->setLoader([pReg, strDir](const QString& strPath, qv::Solution* pOut, QString* pErr) {
+        return qv::loadSolutionFile(strPath, qv::flowDirOf(strDir), *pReg, pOut, pErr);
+    });
+    pMgr->setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });   // 20261104 ZJH 不真装配
+    pMgr->setSaver([pSol, pMgr, strDir](QString* pErr) {   // 20261104 ZJH 同组合根「脏则存」：临时空方案不存
+        if (qv::isBootFallback(*pSol)) return true;
+        return qv::saveSolutionFile(*pSol, pMgr->currentPath(), qv::flowDirOf(strDir), pErr);
+    });
+    auto* pWin = new RunWindow(*pSol, *pReg, QVector<qv::PluginRecord>());
+    pWin->resize(1600, 900);
+    pWin->show();
+    pump(150);
+    pWin->setRecipeManager(pMgr, strDir);
+    auto* pSession = new UndoSession(*pSol);   // 20261104 ZJH 故意不释放
+    pWin->setUndoSession(pSession);
+    pSession->setGateFn([pWin](QString* pWhy) { return pWin->undoGate(pWhy); });
+    pSession->setAfterRestoreFn([pWin](bool bStructural, QString*) {   // 20261104 ZJH 同组合根（重装不真跑）
+        if (bStructural) pWin->reloadStations(QStringLiteral("撤销 / 重做换回了方案结构"), QString());
+        else pWin->refreshParams();
+        return true;
+    });
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261104 ZJH 调机态（会登记的那一态）
+    pump(300);
+    auto* pBar = pWin->findChild<TopBar*>();
+    auto* pFooter = pWin->findChild<StatusFooter*>();
+    if (!pBar || !pFooter) { expect(false, "top bar and footer"); return g_nFails; }
+    auto fnCreateDefault = [](const char* szWhat) {   // 20261104 ZJH 等「新建方案」框：缺省一行检测、直接「新建」
+        onModalLater([](QWidget* pModal) {
+            auto* pDlgM = qobject_cast<NewSolutionDialog*>(pModal);
+            if (!pDlgM) return false;
+            pDlgM->createButton()->click();
+            return true;
+        }, szWhat);
+    };
+    fnCreateDefault("boot: the dialog showed up");
+    expect(pWin->showNewSolutionDialog(), "boot: the first solution created and opened");
+    pump(400);
+    expect(!qv::isBootFallback(*pSol) && qv::isRecipeLayered(*pSol), "no longer the placeholder");
+    expect(pSession->stack()->count() == 0 && !pSession->canUndo(), "U3 boot: nothing to go back to, not on the stack", QString::number(pSession->stack()->count()));
+    expect(pFooter->hintText().contains(QStringLiteral("已新建方案")) && !pFooter->hintText().contains(QStringLiteral("撤销记录已作废")) && !pFooter->hintActionButton()->isVisible(),
+           "U3 boot: the success hint, no drop sentence, no undo button", pFooter->hintText());
+    const QString strFirst = QFileInfo(pMgr->currentPath()).fileName();   // 20261104 ZJH 第一个方案的配方
+    const QString strFirstFlow = qv::flowNameOf(*pSol);                   // 20261104 ZJH 第一个方案
+    fnCreateDefault("second: the dialog showed up");
+    expect(pWin->showNewSolutionDialog(), "the second solution created and opened");
+    pump(400);
+    const QString strSecondFlow = qv::flowNameOf(*pSol);   // 20261104 ZJH 第二个方案
+    expect(strSecondFlow != strFirstFlow && pSession->stack()->count() == 1 && pSession->undoText() == QStringLiteral("新建方案「%1」").arg(strSecondFlow),
+           "U3: built from a real solution, recorded", pSession->undoText());
+    expect(pFooter->hintActionButton()->isVisible() && !pFooter->hintText().contains(QStringLiteral("撤销记录已作废")), "U3: the footer offers undo, nothing dropped", pFooter->hintText());
+    pFooter->hintActionButton()->click();   // 20261104 ZJH 底栏「撤销这一步」
+    pump(600);
+    expect(QFileInfo(pMgr->currentPath()).fileName() == strFirst && qv::flowNameOf(*pSol) == strFirstFlow && pSession->canRedo(),
+           "U3: the footer undo goes back to the first solution", pMgr->currentPath());
     return g_nFails;
 }
 
@@ -8938,6 +9133,7 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("undocmds")) nRc = scenarioUndoCmds(strRoot);     // 20261025 ZJH P2-b1 编辑器各种命令跨工位撤 / 重做
     else if (strScenario == QStringLiteral("undostations")) nRc = scenarioUndoStations(strRoot);   // 20261025 ZJH P2-b2a 加 / 删 / 改名工位进栈
     else if (strScenario == QStringLiteral("undorecipes")) nRc = scenarioUndoRecipes(strRoot);     // 20261025 ZJH P2-b2b 配方进栈
+    else if (strScenario == QStringLiteral("undonewsolboot")) nRc = scenarioUndoNewSolutionBoot(strRoot);   // 20261104 ZJH U3：开机没有方案建第一个不进栈
     else if (strScenario == QStringLiteral("limitsheet")) nRc = scenarioLimitSheet(strRoot);       // 20261102 ZJH P3-3 / P3-4 上下限入口、认试跑、开着就刷新
     else if (strScenario == QStringLiteral("judgesource")) nRc = scenarioJudgeSource(strRoot);     // 20261104 ZJH P1 评审第 2 条：判定那一步与别的步同源（试跑更新就认试跑）
     else if (strScenario == QStringLiteral("judgepage")) nRc = scenarioJudgePage(strRoot);         // 20261104 ZJH P3d：判定页两个入口、图在上表在下、判定列
@@ -9135,9 +9331,18 @@ TEST_CASE("P2-b1 undo ui: steps on two stations stay on one stack; Ctrl+Z / the 
     CHECK(nRc == 0);
 }
 
-TEST_CASE("P2-b2b undorecipes ui: undoing a copied new recipe goes back to the old one with the unsaved change, a recipe switch undoes / redoes, a removed station's sibling recipe file comes back byte for byte, another solution or a PLC switch clears the stack") {
+// 20261104 ZJH U3：同一场景末段改成新建方案进栈（原来断言清栈）
+TEST_CASE("P2-b2b undorecipes ui: undoing a copied new recipe goes back to the old one with the unsaved change, a recipe switch undoes / redoes, a removed station's sibling recipe file comes back byte for byte, another solution or a PLC switch clears the stack; U3 a new solution goes onto the stack (undo reopens the old one as saved, redo the new one, refused while running or when the old one is gone, run mode not recorded)") {
     QString strOut;
     const int nRc = runDesignUiChildProcess(QStringLiteral("undorecipes"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+}
+
+// 20261104 ZJH U3：开机没有方案建的第一个不进栈（没有可回的）；从它再建第二个照常进栈
+TEST_CASE("U3 undonewsolboot ui: the first solution built with none open is not recorded; the next one built from it is, and the footer undo goes back to the first") {
+    QString strOut;
+    const int nRc = runDesignUiChildProcess(QStringLiteral("undonewsolboot"), &strOut);
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
 }

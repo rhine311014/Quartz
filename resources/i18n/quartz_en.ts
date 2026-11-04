@@ -28379,6 +28379,10 @@ Halt now?</translation>
             <translation>; switched to another solution, so the earlier undo history was discarded</translation>
         </message>
         <message>
+            <source>产线在跑：撤销 / 重做切方案会停线换型——先停线再撤，或在顶栏方案下拉里换</source>
+            <translation>The line is running: undoing / redoing a solution switch would stop the line to switch — stop the line first, or switch with the solution menu in the top bar</translation>
+        </message>
+        <message>
             <source>产线在跑：撤销 / 重做切配方会停线换型——先停线再撤，或在顶栏配方下拉里换</source>
             <translation>The line is running: undoing / redoing a recipe switch would stop the line to switch — stop the line first, or switch with the recipe menu in the top bar</translation>
         </message>
@@ -28419,6 +28423,10 @@ Halt now?</translation>
 在顶栏的配方下拉里选它就能切过去。</source>
             <translation>The solution was created (%1) but could not be switched to: %2
 Pick it in the recipe list in the top bar to switch to it.</translation>
+        </message>
+        <message>
+            <source>新建方案「%1」</source>
+            <translation>New solution “%1”</translation>
         </message>
         <message>
             <source>；之前的撤销记录已作废</source>

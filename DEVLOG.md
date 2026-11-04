@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 16:25 - 新建方案进栈
+- **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`、`src/tests/TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 调机态新建方案切过去后，旧方案的撤销记录照旧作废，但「新建方案「名」」这一步进撤销栈：撤销 = 重新打开建之前那份配方（切到新方案时已按「脏则存」存回，带着当时没存的改动），重做 = 再打开新方案；产线在跑、那份配方被删 / 改名时拒绝并说原因；底栏提示带「撤销这一步」。新建的方案文件撤销后留在方案库。开机没有方案建的第一个、生产态建的不进栈；PLC / 远程换型与下拉换到别的方案照旧清栈
+- **关联功能**: 用户 11-02 裁定 U3（11-04 说一起做）
+
 ### 15:52 - P4 评审修复
 - **修改文件**: `src/09界面/布局/UiDoc.h/.cpp`、`UiEditSession.h/.cpp`、`src/09界面/系统页/NewSolutionDialog.h/.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`SourceCameraPanel.h/.cpp`、`src/09界面/运行画面/LimitSheetPanel.h/.cpp`、`RunWindow.cpp`、`StepPages.h/.cpp`、`src/tests/TestUiDoc.cpp`、`TestUiEditSession.cpp`、`TestUiDesignerUi.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 修改
