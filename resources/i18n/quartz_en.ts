@@ -17640,6 +17640,69 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         </message>
     </context>
     <context>
+        <name>quartz::ui::CaliperWaveText</name>
+        <message>
+            <source>自动找边</source>
+            <translation>Auto edge finding</translation>
+        </message>
+        <message>
+            <source>信噪比门槛 %1</source>
+            <translation>Signal gate %1</translation>
+        </message>
+        <message>
+            <source>阈值找边</source>
+            <translation>Threshold edge finding</translation>
+        </message>
+        <message>
+            <source>平滑 σ=%1</source>
+            <translation>Smoothing σ=%1</translation>
+        </message>
+        <message>
+            <source>阈值 %1</source>
+            <translation>Threshold %1</translation>
+        </message>
+        <message>
+            <source>边位置</source>
+            <translation>Edge position</translation>
+        </message>
+        <message>
+            <source>宽度</source>
+            <translation>width</translation>
+        </message>
+        <message>
+            <source>没量到</source>
+            <translation>Not measured</translation>
+        </message>
+        <message>
+            <source>可选的边</source>
+            <translation>Selectable edges</translation>
+        </message>
+        <message>
+            <source>波形上能选的峰（实心三角）有几个；单边找位时单击一个 = 改测那一条并锁定</source>
+            <translation>How many peaks on the waveform can be selected (filled triangles); in single-edge mode a click on one measures that edge and locks it</translation>
+        </message>
+        <message>
+            <source>位置</source>
+            <translation>Position</translation>
+        </message>
+        <message>
+            <source>不跟随</source>
+            <translation>Not following</translation>
+        </message>
+        <message>
+            <source>框固定在图上：上游没有发基准的定位工具（轮廓匹配等）</source>
+            <translation>The box is fixed on the image: no locating tool upstream (contour match etc.) provides a base</translation>
+        </message>
+        <message>
+            <source>跟随：%1</source>
+            <translation>Follows: %1</translation>
+        </message>
+        <message>
+            <source>这个工具的框跟着「%1」找到的位置走</source>
+            <translation>This tool's boxes move with the position found by "%1"</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::Capability</name>
         <message>
             <source>切换方案</source>
@@ -21117,14 +21180,6 @@ Rename anyway?</translation>
         <message>
             <source>改了就跑：已关——改了参数点「试跑一帧」才跑</source>
             <translation>Auto run is off: after changing a parameter, click "Trial Run" to run</translation>
-        </message>
-        <message>
-            <source>卡尺波形 · %1 · #%2</source>
-            <translation>Caliper waveform · %1 · #%2</translation>
-        </message>
-        <message>
-            <source>卡尺波形 · %1</source>
-            <translation>Caliper waveform · %1</translation>
         </message>
         <message>
             <source>「%1」这一轮没有波形：先试跑一帧</source>

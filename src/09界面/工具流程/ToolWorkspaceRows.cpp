@@ -306,6 +306,15 @@ QStringList wsSideKeys(const WsSideModel& model) {
     return lst;   // 20261104 ZJH 交回
 }
 
+// 20261104 ZJH P3c：检测排法里某一类工具缺省露哪几项结果（口径见头文件）
+QStringList wsFieldBasicResults(const QString& strType, const abi::ParamSet& filled) {
+    if (strType != QLatin1String("Caliper")) return {};   // i18n: skip（类型名）——别的工具照旧取前四个
+    // 20261104 ZJH 卡尺：量测值 + 边 1 的行列；边对量宽才有第二条边（单边找位的 edge2* 恒是 NaN，露着只是一格「—」）
+    QStringList lst{QStringLiteral("value"), QStringLiteral("edge1Row"), QStringLiteral("edge1Col")};
+    if (filled.value(QStringLiteral("mode")).toString() != QLatin1String("pos")) lst << QStringLiteral("edge2Row") << QStringLiteral("edge2Col");   // 20261104 ZJH 边对：再加边 2
+    return lst;   // 20261104 ZJH 交回
+}
+
 // 20261031 ZJH 出单个工具的工作区模型：参数与结果页签、前后卡片、触发卡片与加号候选
 WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& registry, const QString& strNode,
                        const QStringList& lstExtraParams, const QStringList& lstExtraResults,
@@ -437,11 +446,24 @@ WsModel buildWorkspace(const vision::Flow& flowEff, const vision::ToolRegistry& 
         r.strUnit = fd.strUnit;   // 20261102 ZJH P3-2：字段描述里的单位（「未标定」提示认像素结果用）
         return r;           // 20261031 ZJH 返回建好的结果页签
     };
-    // 20261031 ZJH 缺省露出前四个结果
-    for (const abi::FieldDesc& fd : vecCand) {
-        if (lstShownRes.size() >= kWsBasicResults) break;  // 20261031 ZJH 露够四个就停
-        m.vecResults.push_back(resultTab(fd, false));      // 20261031 ZJH 建结果页签，不是加号加的
-        lstShownRes << fd.strName;                // 20261031 ZJH 记为已露
+    // 20261104 ZJH P3c：检测排法里这一类工具有自己的缺省读数（卡尺按量测模式），没有就照旧取前四个
+    const QStringList lstFieldBasic = bField ? wsFieldBasicResults(pNode->strType, filled) : QStringList();
+    if (!lstFieldBasic.isEmpty()) {
+        // 20261104 ZJH 按给的顺序露（候选里没有的字段跳过：插件改了输出也不出空读数）
+        for (const QString& strField : lstFieldBasic) {
+            for (const abi::FieldDesc& fd : vecCand) {
+                if (fd.strName != strField || lstShownRes.contains(strField)) continue;   // 20261104 ZJH 不是它 / 已露
+                m.vecResults.push_back(resultTab(fd, false));                            // 20261104 ZJH 建结果页签，不是加号加的
+                lstShownRes << strField;                                                 // 20261104 ZJH 记为已露
+            }
+        }
+    } else {
+        // 20261031 ZJH 缺省露出前四个结果
+        for (const abi::FieldDesc& fd : vecCand) {
+            if (lstShownRes.size() >= kWsBasicResults) break;  // 20261031 ZJH 露够四个就停
+            m.vecResults.push_back(resultTab(fd, false));      // 20261031 ZJH 建结果页签，不是加号加的
+            lstShownRes << fd.strName;                // 20261031 ZJH 记为已露
+        }
     }
     for (const QString& strField : lstExtraR) {   // 20261021 ZJH Q17-P1：节点上存的 + 会话里加的
         if (lstShownRes.contains(strField)) continue;  // 20261031 ZJH 已经露着的跳过
@@ -788,6 +810,11 @@ WsModel shapeOnly(WsModel m) {
         r.bNg = false;        // 20261104 ZJH 没过标红
     }
     for (WsMoreItem& it : m.vecMoreParams) it.strValue.clear();   // 20261104 ZJH 「+」候选右列此刻的值（菜单弹出时按此刻的模型摆）
+    // 20261104 ZJH P3c：图下说明项的大字与悬停（可选的边几条每轮都变；标识与名算样子）
+    for (WsReadoutNote& n : m.vecNotes) {
+        n.strValue.clear();   // 20261104 ZJH 大字
+        n.strTip.clear();     // 20261104 ZJH 悬停（可能带着值）
+    }
     return m;   // 20261104 ZJH 交回只剩样子的那一份
 }
 }  // namespace

@@ -378,6 +378,9 @@ add_library(quartz_ui STATIC
     # 20261103 ZJH 卡尺波形图（用户 11-03 照 DEMO：拉直区域图 + 投影 / 滤波 / 门槛 / 峰 / 量到的边，单击锁边）
     编辑器/CaliperWaveChart.h
     编辑器/CaliperWaveChart.cpp
+    # 20261104 ZJH P3c 卡尺工具页的波形标题行与图下读数说明（纯函数，见 TestCaliperWaveText.cpp）
+    编辑器/CaliperWaveText.h
+    编辑器/CaliperWaveText.cpp
     # 20260907 ZJH SM Task 8：区域编辑会话纯状态机
     编辑器/RegionEditSession.h
     编辑器/RegionEditSession.cpp

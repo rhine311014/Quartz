@@ -5601,6 +5601,173 @@ int scenarioWaveLock(const QString& strRoot) {
 }
 
 // ============================================================================
+// 20261104 ZJH P3c 场景 wavefield（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §4 P3「卡尺」，原型卡尺页）：
+//   图像源（文件夹）→ 卡尺（单边找位、阈值档；框横穿第 100 列竖边），预览条照 RunWindow 放进工作区图像位、开检测排法
+//   ① 选中卡尺：波形与大图约 1:2 分高——波形 / (大图 + 波形) = 1/3 ± 0.04；工作区压到最矮时波形 ≥ 200、大图 ≥ 160；工作区最小尺寸 ≤ 1600×900
+//   ② 波形顶上一行标题「卡尺 · 阈值找边 · 平滑 σ=1 · 阈值 20 · 边位置 <值> px」——值与图下读数同一个字；改阈值当场变（不等重算）、量不到写原因第一行；
+//      撤销回来；改 σ 变；换自动档写「自动找边 · 信噪比门槛 4」、不写 σ 与阈值
+//   ③ 图下读数：量测值、边 1 行列（单边找位没有边 2）、可选的边几条（= 波形上实心峰的个数）、位置「不跟随」（上游没有定位工具）
+//   ④ 检测排法里单击峰锁边照旧：取边改「指定位置」、重算量到那条边；一步撤销
+// ============================================================================
+int scenarioWaveField(const QString& strRoot) {
+    const QString strDir = strRoot + QStringLiteral("/imgs");   // 20261104 ZJH 图片文件夹
+    writeEdgeImages(strDir);                                    // 20261104 ZJH 两张带竖边的图（p_01 竖边在第 100 列）
+    const QString kCal = QStringLiteral("卡尺");                // 20261104 ZJH 节点名
+    ToolUiRig* pRig = pinLiveRig(strRoot, strDir, caliperRoi(110.0, 50.0), false);   // 20261104 ZJH 框跨列 60..160
+    FlowEditController* pEd = pRig->pEditor.get();                         // 20261104 ZJH 被测编辑器
+    auto* pBar = qobject_cast<EditorToolBar*>(pEd->toolBarWidget());       // 20261104 ZJH 顶栏（提示）
+    auto* pRunner = pEd->findChild<LocalFlowRunner*>();                    // 20261104 ZJH 本地试跑的执行器
+    ToolWorkspace* pWs = pEd->toolWorkspace();                             // 20261104 ZJH 工具页
+    auto* pStrip = qobject_cast<PreviewStrip*>(pEd->previewWidget());      // 20261104 ZJH 预览条
+    expect(pBar && pRunner && pWs && pStrip, "tool bar, runner, workspace and preview strip found");
+    if (!pBar || !pRunner || !pWs || !pStrip) return 1;
+    CaliperWaveChart* pWave = pStrip->waveChart();                         // 20261104 ZJH 波形图
+    HalconView* pView = pStrip->view();                                    // 20261104 ZJH 大图
+    QVector<PinRun> vecRuns;                                               // 20261104 ZJH 每轮结果
+    recordPinRuns(pEd, pRunner, &vecRuns);                                 // 20261104 ZJH 露面之前就接上
+    // 20261104 ZJH 同 RunWindow 检测排法：预览条放进工作区图像位（之后不换父）、开检测排法、工作区露面（自动重算只在调机画面露着时跑）
+    pWs->setImageWidget(pStrip);
+    pWs->setFieldLayout(true);
+    pWs->resize(1100, 1300);   // 20261104 ZJH 高一点：卡片几行、读数、标题条之外图区要过 600 px，三分之一才不被波形的最小高 200 顶住
+    pWs->show();
+    pump(150);
+    expect(pStrip->waveShare(), "the inspection layout turns the 1:2 split on");
+    QString strWhy;   // 20261104 ZJH 写参数失败的原因
+    expect(waitPinRuns(vecRuns, 1), "the entry run comes back", pBar->hintText());
+    pEd->focusNode(QString::fromLatin1(kSt), kCal);                        // 20261104 ZJH 选中卡尺
+    pump(700);                                                             // 20261104 ZJH 过去抖（有结果就不跑）
+    expect(!pWave->isHidden() && pWave->sampleCount() > 10, "the caliper's waveform shows under the image", QString::number(pWave->sampleCount()));
+    // 20261104 ZJH ① 分高：波形占图区（大图 + 波形）约三分之一
+    auto fnShare = [pWave, pView] { return static_cast<double>(pWave->height()) / std::max(1, pWave->height() + pView->height()); };
+    std::printf("info wavefield tall: view=%d wave=%d share=%.3f\n", pView->height(), pWave->height(), fnShare());
+    expect(std::abs(fnShare() - 1.0 / 3.0) <= 0.04, "the waveform takes about a third of the image area (1/3 +- 0.04)",
+           QStringLiteral("%1 / %2").arg(pWave->height()).arg(pView->height()));
+    pWs->resize(1100, 200);                                                // 20261104 ZJH 压到最矮（顶层部件不会小过最小尺寸）
+    pump(150);
+    std::printf("info wavefield short: ws=%dx%d view=%d wave=%d\n", pWs->width(), pWs->height(), pView->height(), pWave->height());
+    expect(pWave->height() >= 200 && pView->height() >= 160, "at its shortest the waveform keeps 200 px and the image keeps 160 px",
+           QStringLiteral("%1 / %2").arg(pWave->height()).arg(pView->height()));
+    const QSize szMin = pWs->minimumSizeHint();                            // 20261104 ZJH 工作区最小尺寸（调机态中间那一格）
+    expect(szMin.width() <= 1600 && szMin.height() <= 900, "the workspace minimum stays within 1600x900",
+           QString::number(szMin.width()) + QLatin1Char('x') + QString::number(szMin.height()));
+    pWs->resize(1100, 1300);                                               // 20261104 ZJH 回到高的
+    pump(150);
+    // 20261104 ZJH ② 标题：值与图下读数同一个字
+    const auto fnReadValue = [pWs](const QString& strField) { return pWs->readoutText(strField).section(QStringLiteral(" | "), 0, 0); };   // 20261104 ZJH 读数大字
+    const QString strVal = fnReadValue(QStringLiteral("value"));          // 20261104 ZJH 量到的值
+    expect(strVal != QStringLiteral("—") && pWave->note() == QStringLiteral("卡尺 · 阈值找边 · 平滑 σ=1 · 阈值 20 · 边位置 %1 px").arg(strVal),
+           "the title reads method, sigma, threshold and the measured value with its unit", pWave->note());
+    const int nBefore1 = static_cast<int>(vecRuns.size());                // 20261104 ZJH 之前回来几次
+    expect(pEd->setParamValue(kCal, QStringLiteral("threshold"), 255.0, &strWhy), "raise the threshold to 255", strWhy);
+    expect(pWave->note().contains(QStringLiteral(" · 阈值 255 · ")), "the title follows the threshold at once (before the rerun)", pWave->note());
+    expect(waitPinRuns(vecRuns, nBefore1 + 1), "the change recomputes by itself", pBar->hintText());
+    expect(fnReadValue(QStringLiteral("value")) == QStringLiteral("—") && pWave->note().contains(QStringLiteral(" · 阈值 255 · 量不到边"))
+               && !pWave->note().contains(QLatin1Char('\n')),
+           "nothing measured: the title shows the first line of the reason", pWave->note());
+    pEd->undoRedo(true);                                                   // 20261104 ZJH 撤销回 20
+    expect(waitPinRuns(vecRuns, nBefore1 + 2), "the undo recomputes by itself", pBar->hintText());
+    expect(pWave->note() == QStringLiteral("卡尺 · 阈值找边 · 平滑 σ=1 · 阈值 20 · 边位置 %1 px").arg(fnReadValue(QStringLiteral("value"))),
+           "after undo the title is back", pWave->note());
+    expect(pEd->setParamValue(kCal, QStringLiteral("sigma"), 2.0, &strWhy), "smooth with sigma 2", strWhy);
+    expect(pWave->note().contains(QStringLiteral(" · 平滑 σ=2 · ")), "the title follows sigma", pWave->note());
+    expect(waitPinRuns(vecRuns, nBefore1 + 3), "the sigma change recomputes by itself", pBar->hintText());
+    expect(pEd->setParamValue(kCal, QStringLiteral("method"), QStringLiteral("auto"), &strWhy), "switch to auto edge finding", strWhy);
+    expect(waitPinRuns(vecRuns, nBefore1 + 4), "the method change recomputes by itself", pBar->hintText());
+    expect(pWave->note().startsWith(QStringLiteral("卡尺 · 自动找边 · 信噪比门槛 4 · 边位置 ")) && !pWave->note().contains(QStringLiteral("σ"))
+               && !pWave->note().contains(QStringLiteral("阈值")),
+           "auto: the title shows the signal gate instead of sigma and threshold", pWave->note());
+    // 20261104 ZJH ③ 图下读数：量测值、边 1 行列（没有边 2）、可选的边几条、位置跟谁
+    expect(pWs->readoutFields() == QStringList{QStringLiteral("value"), QStringLiteral("edge1Row"), QStringLiteral("edge1Col")},
+           "single-edge readouts: the value and edge 1 row / column", pWs->readoutFields().join(QLatin1Char(',')));
+    const double dCol = fnReadValue(QStringLiteral("edge1Col")).toDouble();   // 20261104 ZJH 边 1 列
+    const double dRow = fnReadValue(QStringLiteral("edge1Row")).toDouble();   // 20261104 ZJH 边 1 行
+    expect(dCol > 98.5 && dCol < 100.5 && dRow > 95.0 && dRow < 105.0 && pWs->readoutText(QStringLiteral("edge1Col")).endsWith(QStringLiteral(" px")),
+           "edge 1 is read at the vertical edge with its unit", pWs->readoutText(QStringLiteral("edge1Row")) + QStringLiteral(" / ") + pWs->readoutText(QStringLiteral("edge1Col")));
+    expect(pWs->readoutNoteIds() == QStringList{QStringLiteral("edges"), QStringLiteral("follow")}, "the readouts end with selectable edges and the position note",
+           pWs->readoutNoteIds().join(QLatin1Char(',')));
+    expect(pWave->selectablePeakCount() >= 1 && pWs->readoutNoteText(QStringLiteral("edges")) == QStringLiteral("%1 | 可选的边").arg(pWave->selectablePeakCount()),
+           "selectable edges = the solid peaks on the waveform", pWs->readoutNoteText(QStringLiteral("edges")));
+    expect(pWs->readoutNoteText(QStringLiteral("follow")) == QStringLiteral("不跟随 | 位置"), "no locating tool upstream: the position does not follow",
+           pWs->readoutNoteText(QStringLiteral("follow")));
+    // 20261104 ZJH ④ 单击峰锁边照旧（检测排法：波形在工作区里）
+    const auto fnClick = [pWave](double dT) {   // 20261104 ZJH 在波形图上单击线上位置 dT
+        const QPointF pt(pWave->xForPosition(dT), 0.5 * pWave->height());
+        QMouseEvent evPress(QEvent::MouseButtonPress, pt, pWave->mapToGlobal(pt), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(pWave, &evPress);
+        QMouseEvent evRelease(QEvent::MouseButtonRelease, pt, pWave->mapToGlobal(pt), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(pWave, &evRelease);
+    };
+    const QString strSelBefore = pRig->liveParam(kCal, QStringLiteral("edgeSelect"));   // 20261104 ZJH 锁之前的取边
+    const int nBefore4 = static_cast<int>(vecRuns.size());                // 20261104 ZJH 之前回来几次
+    expect(pWave->clickable(), "the single-edge waveform is clickable");
+    fnClick(39.5);                                                         // 20261104 ZJH 竖边那个峰（框起点 60 列起算）
+    pump(50);
+    expect(pRig->liveParam(kCal, QStringLiteral("edgeSelect")) == QStringLiteral("position"), "a click on the peak locks that edge",
+           pRig->liveParam(kCal, QStringLiteral("edgeSelect")) + QStringLiteral(" / ") + pBar->hintText());
+    expect(waitPinRuns(vecRuns, nBefore4 + 1), "the lock recomputes by itself", pBar->hintText());
+    expect(vecRuns.value(nBefore4).dEdgeCol > 98.5 && vecRuns.value(nBefore4).dEdgeCol < 100.5, "the locked run measures that edge",
+           QString::number(vecRuns.value(nBefore4).dEdgeCol));
+    pEd->undoRedo(true);                                                   // 20261104 ZJH 一步撤销
+    pump(50);
+    expect(pRig->liveParam(kCal, QStringLiteral("edgeSelect")) == strSelBefore, "one undo takes the lock back", pRig->liveParam(kCal, QStringLiteral("edgeSelect")));
+    if (g_nFails == 0) std::printf("PASS wavefield\n");
+    return g_nFails;
+}
+
+// ============================================================================
+// 20261104 ZJH P3c 场景 calfollow（设计 §4 P3「卡尺：图下读数……位置跟着谁走」）：夹具缺省流程（图像源 → 形状匹配 → 几何运算 → 卡尺）
+//   ① 独立编辑器（旧样子）没有读数说明项
+//   ② 开检测排法：卡尺读数末尾「可选的边 —」（还没试跑）、「跟随：形状匹配」（与标题条那一句同一个字）；量测模式缺省边对量宽——读数有边 2 的行列
+//   ③ 卡片上换成单边找位：读数当场去掉边 2；撤销回来
+//   ④ 选斑点：没有说明项（只卡尺有）；关检测排法：卡尺也没有
+// ============================================================================
+int scenarioCalFollow(const QString& strRoot) {
+    auto* pRig = new ToolUiRig();   // 20261104 ZJH 故意不释放（_Exit 收尾）
+    expect(pRig->setUp(strRoot), "rig set up");
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261104 ZJH 真编辑器
+    ToolWorkspace* pWs = pEd->toolWorkspace();       // 20261104 ZJH 被测
+    expect(pWs != nullptr, "editor owns a workspace");
+    if (!pWs) return 1;
+    const QStringList lstPos{QStringLiteral("value"), QStringLiteral("edge1Row"), QStringLiteral("edge1Col")};   // 20261104 ZJH 单边找位的读数
+    const QStringList lstPairs = lstPos + QStringList{QStringLiteral("edge2Row"), QStringLiteral("edge2Col")};    // 20261104 ZJH 边对量宽的读数
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));   // 20261104 ZJH 选卡尺
+    pump(50);
+    // 20261104 ZJH ① 旧样子：没有说明项
+    expect(!pWs->fieldLayout() && pWs->readoutNoteIds().isEmpty(), "classic workspace: no readout notes", pWs->readoutNoteIds().join(QLatin1Char(',')));
+    // 20261104 ZJH ② 检测排法
+    pWs->setFieldLayout(true);
+    pWs->resize(1100, 700);
+    pWs->show();
+    pump(100);
+    expect(pWs->followText() == QStringLiteral("跟随：形状匹配"), "the title bar says the caliper follows the shape match", pWs->followText());
+    expect(pWs->readoutNoteIds() == QStringList{QStringLiteral("edges"), QStringLiteral("follow")}, "inspection layout: the caliper's readout notes",
+           pWs->readoutNoteIds().join(QLatin1Char(',')));
+    expect(pWs->readoutNoteText(QStringLiteral("follow")) == pWs->followText() + QStringLiteral(" | 位置"), "the position note uses the title bar's wording",
+           pWs->readoutNoteText(QStringLiteral("follow")));
+    expect(pWs->readoutNoteText(QStringLiteral("edges")) == QStringLiteral("— | 可选的边"), "no trial yet: selectable edges is a dash", pWs->readoutNoteText(QStringLiteral("edges")));
+    expect(pWs->readoutFields() == lstPairs && pWs->resultTabFields() == lstPairs, "pair mode (the default): readouts include edge 2", pWs->readoutFields().join(QLatin1Char(',')));
+    // 20261104 ZJH ③ 卡片上换成单边找位：边 2 当场去掉；撤销回来
+    expect(pWs->setParam(QStringLiteral("mode"), QStringLiteral("pos")), "switch the measure mode on its card");
+    pump(200);
+    expect(pWs->readoutFields() == lstPos, "single-edge mode: no edge 2 readouts", pWs->readoutFields().join(QLatin1Char(',')));
+    expect(pWs->readoutNoteIds() == QStringList{QStringLiteral("edges"), QStringLiteral("follow")}, "the notes stay", pWs->readoutNoteIds().join(QLatin1Char(',')));
+    pEd->undoRedo(true);
+    pump(200);
+    expect(pWs->readoutFields() == lstPairs, "undo brings edge 2 back", pWs->readoutFields().join(QLatin1Char(',')));
+    // 20261104 ZJH ④ 斑点没有说明项；关检测排法卡尺也没有
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("斑点"));
+    pump(50);
+    expect(pWs->readoutNoteIds().isEmpty(), "the blob has no caliper notes", pWs->readoutNoteIds().join(QLatin1Char(',')));
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("卡尺"));
+    pump(50);
+    pWs->setFieldLayout(false);
+    pump(50);
+    expect(pWs->readoutNoteIds().isEmpty(), "classic again: no notes", pWs->readoutNoteIds().join(QLatin1Char(',')));
+    if (g_nFails == 0) std::printf("PASS calfollow\n");
+    return g_nFails;
+}
+
+// ============================================================================
 // 20261102 ZJH 钉图 P2 场景 pinselect：点进工具就有结果；记录流不顶掉调机画面；训练存的是调机图
 //   图像源（文件夹）→ 卡尺（框横穿竖边）
 //   ① 插一把新卡尺（插入即选中、还没跑过）→ 自动跑到它；再选中它（已有结果）不重跑
@@ -6488,6 +6655,8 @@ int runToolFlowUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("pinselect")) nRc = scenarioPinSelect(strRoot);         // 20261102 ZJH 钉图 P2 点进工具就有结果、记录流不顶掉、训练存调机图
     else if (strScenario == QStringLiteral("pinprofile")) nRc = scenarioPinProfile(strRoot);       // 20261102 ZJH 钉图 P4b 幅值曲线在大图下面、拖线写阈值
     else if (strScenario == QStringLiteral("wavelock")) nRc = scenarioWaveLock(strRoot);           // 20261103 ZJH 卡尺波形图单击峰锁边
+    else if (strScenario == QStringLiteral("wavefield")) nRc = scenarioWaveField(strRoot);         // 20261104 ZJH P3c 检测排法的卡尺页：1:2 分高、标题行、读数、锁边
+    else if (strScenario == QStringLiteral("calfollow")) nRc = scenarioCalFollow(strRoot);         // 20261104 ZJH P3c 卡尺读数说明项（跟随谁）与按量测模式出读数
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -6908,4 +7077,22 @@ TEST_CASE("11-03 caliper waveform chart: an auto caliper shows the DEMO-style wa
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wavelock")));
+}
+
+// 20261104 ZJH P3c（设计 §4 P3「卡尺」）：检测排法的卡尺页
+TEST_CASE("P3c caliper page: the waveform takes a third of the image area and keeps its minimum, the title follows method / sigma / threshold / result, readouts show the value, edge 1 and selectable edges, a peak click still locks") {
+    QString strOut;   // 20261104 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("wavefield"), &strOut);   // 20261104 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261104 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS wavefield")));   // 20261104 ZJH 结论行
+}
+
+// 20261104 ZJH P3c：卡尺读数末尾「位置跟随谁」、按量测模式出读数
+TEST_CASE("P3c caliper readouts: the position note says which locating tool it follows in the title bar's wording, edge 2 only in pair mode, classic and other tools have no notes") {
+    QString strOut;   // 20261104 ZJH 子进程输出
+    const int nRc = runToolUiChildProcess(QStringLiteral("calfollow"), &strOut);   // 20261104 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261104 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS calfollow")));   // 20261104 ZJH 结论行
 }

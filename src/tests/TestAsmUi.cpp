@@ -116,6 +116,7 @@
 #include "Audit.h"                // 20261012 ZJH Q6-T7：假审计钩子写真审计（auditCount 读）
 #include <HalconCpp.h>            // 20261012 ZJH Q6-T7：假取帧钩子的合成图
 #include "PreviewStrip.h"         // 20261011 ZJH Q2c-T9：模板制作页自己的预览条
+#include "CaliperWaveChart.h"     // 20261104 ZJH P3c：卡尺波形图（场景 wavesplit）
 #include "TemplateEval.h"         // 20261011 ZJH Q2c-T9：评估器接口（台架换假的）
 #include "TemplatePage.h"         // 20261011 ZJH Q2c-T9 被测：调机态第二页「模板制作」
 #include "TemplateEffectBar.h"    // 20261026 ZJH P2-t2：图下沿效果条
@@ -4729,6 +4730,76 @@ int scenarioTplCols() {
     fnNarrowSide("caliper again: middle 7, side 2, the template side back home");
     s1bExpectMinSize(pRig, "caliper again keeps the window minimum within 1600x900");
     if (g_nFails == 0) std::printf("PASS tplcols\n");   // 20261104 ZJH 全过
+    return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
+}
+
+// 20261104 ZJH P3c：一份阈值档的卡尺波形（键同 CaliperTool 的 waveThreshold：框长 80、两端各外延 10 个样本，第 40 px 处一条暗→亮的边）
+QVariantMap p3cSyntheticWave() {
+    QVariantList lstProj, lstFilt, lstEnv;   // 20261104 ZJH 投影 / 滤波 / 门槛（等长）
+    for (int k = 0; k <= 100; ++k) {         // 20261104 ZJH 101 个样本 = 80 + 2 × 10 + 1
+        lstProj << (k < 50 ? 30.0 : 220.0);   // 20261104 ZJH 左暗右亮
+        lstFilt << (k == 50 ? 190.0 : 0.0);   // 20261104 ZJH 边上一个峰
+        lstEnv << 20.0;                        // 20261104 ZJH 阈值 20 一条直线
+    }
+    const QVariantList lstPeaks{QVariantMap{{QStringLiteral("t"), 40.0}, {QStringLiteral("r"), 190.0}, {QStringLiteral("snr"), 190.0}, {QStringLiteral("sel"), true}}};   // 20261104 ZJH 一个过阈值的峰
+    return QVariantMap{{QStringLiteral("method"), QStringLiteral("threshold")}, {QStringLiteral("proj"), lstProj}, {QStringLiteral("filt"), lstFilt},
+                       {QStringLiteral("env"), lstEnv}, {QStringLiteral("peaks"), lstPeaks}, {QStringLiteral("pad"), 10}, {QStringLiteral("length"), 80.0},
+                       {QStringLiteral("sigma"), 1.0}, {QStringLiteral("gate"), 20.0}, {QStringLiteral("edges"), QVariantList{40.0}},
+                       {QStringLiteral("reliable"), true}, {QStringLiteral("clickable"), true}};
+}
+
+// 20261104 ZJH P3c 场景 wavesplit（设计 2026-11-03-quartz-field-layout-design §4 P3「卡尺：CaliperWaveChart 占图区下方约三分之一高」）：
+// 真运行画面、检测工位调机态选中卡尺，大图下面露出波形（台架没有调机图、跑不出真波形：直接喂一份，同编辑器 refreshProfileChart 那一跳）——
+//   ① 检测排法开着 1:2 分高：窗口拉高（1600×1300）时波形 / (大图 + 波形) = 1/3 ± 0.04；
+//   ② 台架窗口 1600×900：波形不低于 200、大图不低于 160；窗口最小尺寸 ≤ 1600×900；
+//   ③ 装配工位不按检测排法：不分（旧样子）；回检测工位又分
+int scenarioWaveSplit() {
+    auto* pRig = new AsmUiRig();   // 20261104 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");   // 20261104 ZJH 台架搭成
+    if (!pRig->bOk) return 1;         // 20261104 ZJH 没搭成：做不下去
+    pRig->selectStation(kPlain);      // 20261104 ZJH 检测工位
+    pRig->enterSetup();               // 20261104 ZJH 调机态
+    QString strWhy;                   // 20261104 ZJH 插入失败的原因
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261104 ZJH 图像源
+    const QString strCal = pRig->pEditor->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strSrc, &strWhy);           // 20261104 ZJH 卡尺
+    pump(300);   // 20261104 ZJH 进方案
+    expect(!strSrc.isEmpty() && !strCal.isEmpty(), "image source and caliper inserted", strWhy);
+    if (strSrc.isEmpty() || strCal.isEmpty()) return g_nFails;   // 20261104 ZJH 没插进来：做不下去
+    auto* pStrip = qobject_cast<PreviewStrip*>(pRig->pEditor->previewWidget());   // 20261104 ZJH 工作区里的预览条
+    CaliperWaveChart* pWave = pStrip ? pStrip->waveChart() : nullptr;               // 20261104 ZJH 波形图
+    HalconView* pView = pStrip ? pStrip->view() : nullptr;                          // 20261104 ZJH 大图
+    expect(pStrip && pWave && pView, "preview strip, waveform chart and image view exist");
+    if (!pStrip || !pWave || !pView) return g_nFails;   // 20261104 ZJH 缺一样做不下去
+    pRig->pEditor->focusNode(kPlain, strCal);   // 20261104 ZJH 选中卡尺
+    pump(200);
+    expect(pStrip->waveShare(), "the inspection layout splits the image area 2:1");
+    // 20261104 ZJH 喂一份波形、摆好
+    auto fnShow = [&] {
+        pStrip->showWave(p3cSyntheticWave(), strCal);   // 20261104 ZJH 同编辑器那一跳
+        pump(150);                                      // 20261104 ZJH 摆好
+    };
+    auto fnShare = [pWave, pView] { return static_cast<double>(pWave->height()) / std::max(1, pWave->height() + pView->height()); };   // 20261104 ZJH 波形占图区几成
+    // 20261104 ZJH ① 窗口拉高：约三分之一
+    pRig->pWin->resize(1600, 1300);
+    fnShow();
+    std::printf("info wavesplit tall: win=%dx%d view=%d wave=%d share=%.3f\n", pRig->pWin->width(), pRig->pWin->height(), pView->height(), pWave->height(), fnShare());
+    expect(pWave->isVisible() && std::abs(fnShare() - 1.0 / 3.0) <= 0.04, "a tall window: the waveform takes about a third of the image area (1/3 +- 0.04)",
+           QStringLiteral("%1 / %2").arg(pWave->height()).arg(pView->height()));
+    // 20261104 ZJH ② 台架窗口：最小高都在、窗口最小尺寸不超
+    pRig->pWin->resize(1600, 900);
+    fnShow();
+    std::printf("info wavesplit rig: win=%dx%d view=%d wave=%d share=%.3f\n", pRig->pWin->width(), pRig->pWin->height(), pView->height(), pWave->height(), fnShare());
+    expect(pWave->isVisible() && pWave->height() >= 200 && pView->height() >= 160, "the 1600x900 rig: the waveform keeps 200 px and the image keeps 160 px",
+           QStringLiteral("%1 / %2").arg(pWave->height()).arg(pView->height()));
+    s1bExpectMinSize(pRig, "the caliper waveform keeps the window minimum within 1600x900");
+    // 20261104 ZJH ③ 装配工位：旧样子；回检测工位又分
+    pRig->selectStation(kAsm);
+    pump(300);
+    expect(!pStrip->waveShare(), "assembly station: no 2:1 split (the old look)");
+    pRig->selectStation(kPlain);
+    pump(300);
+    expect(pStrip->waveShare(), "back on the inspection station: split again");
+    if (g_nFails == 0) std::printf("PASS wavesplit\n");   // 20261104 ZJH 全过
     return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
 }
 
@@ -12729,6 +12800,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tplpage")) nRc = scenarioTplPage();       // 20261011 ZJH Q2c-T9
     else if (strScenario == QStringLiteral("tplentry")) nRc = scenarioTplEntry();     // 20261011 ZJH Q2c-T10
     else if (strScenario == QStringLiteral("tplcols")) nRc = scenarioTplCols();       // 20261104 ZJH P3b 模板就地中 6 / 右 3、模板区进整页右栏、画模板卡
+    else if (strScenario == QStringLiteral("wavesplit")) nRc = scenarioWaveSplit();   // 20261104 ZJH P3c 卡尺波形与大图 1:2 分高
     else if (strScenario == QStringLiteral("tpltouch")) nRc = scenarioTplTouch();     // 20261021 ZJH Q16b-P3 模板页匹配取样
     else if (strScenario == QStringLiteral("protect")) nRc = scenarioProtect();       // 20261011 ZJH Q2c-T11
     else if (strScenario == QStringLiteral("sections")) nRc = scenarioSections();     // 20261011 ZJH Q2e-T2
@@ -13082,6 +13154,15 @@ TEST_CASE("P3b template in place: the middle cell narrows to 6 columns and the s
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tplcols")));
+}
+
+// 20261104 ZJH P3c（设计 §4 P3「卡尺」）：真运行画面里的波形分高
+TEST_CASE("P3c caliper waveform split in the real window: a third of the image area when the window is tall, at least 200 px with the image at least 160 px at 1600x900, the window minimum within 1600x900, the assembly layout keeps the old look") {
+    QString strOut;   // 20261104 ZJH 子进程输出
+    const int nRc = runAsmUiChildProcess(QStringLiteral("wavesplit"), &strOut);   // 20261104 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261104 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS wavesplit")));   // 20261104 ZJH 结论行
 }
 
 TEST_CASE("Q16b-P3 template page touch: hovering a part previews the model box, a click puts it into the draft and ends touch, ctrl-click is the same, the mask tool ends touch") {

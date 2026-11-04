@@ -207,6 +207,9 @@ public:
     QStringList readoutFields() const;                               // 用例看：图下读数（tabId，顺序；不露 = 空）
     QString readoutText(const QString& strTabId) const;              // 用例看：某一项读数上的字「值 | 名 单位」（没有这一项 = 空）
     bool readoutNg(const QString& strTabId) const;                   // 用例看：某一项标红了没有
+    // 20261104 ZJH P3c（设计 §4 P3「卡尺」：图下读数补「可选的边几条、位置跟着谁走」）：读数末尾的说明项（WsModel::vecNotes；不是结果字段，没有右键连接 / 上下限）
+    QStringList readoutNoteIds() const;                              // 用例看：说明项的标识（顺序；不露 = 空）
+    QString readoutNoteText(const QString& strId) const;             // 用例看：某一项上的字「大字 | 名」（没有这一项 = 空）
     bool clickReadoutImage(const QString& strTabId);                 // 用例口：点图像类读数小签（不是图像类 / 没有 = 假；与人点同一条路）
     QStringList cardMenuTexts(const QString& strTabId);              // 用例看：某张卡右键菜单各项的字（子菜单写标题；分隔线不算；没有这张卡 = 空）
     QStringList addCardMenuTexts();                                  // 用例看：「加到卡片上」子菜单各项（档名小节不算）
@@ -273,6 +276,7 @@ private:
     void replaceCard(const WsParamTab& t);                                // 20261104 ZJH P2 评审第 5 条：卡片行里换掉这一张（同位置；旧的藏起、排着删）
     QWidget* makeImageCard(const WsParamTab& t);                          // 检测排法的输入图卡：名字 + 一颗下拉（点了列能读的图；多张输入图开有序选择器）
     QWidget* makeReadout(const WsResultTab& r);                           // 图下一项读数（数值：大字 + 名 + 单位；图像：能点的小签）
+    QWidget* makeReadoutNote(const WsReadoutNote& n);                     // 20261104 ZJH P3c：读数末尾的一项说明（大字 + 名；右键交给读数行）
     void refreshInputLine();                                              // 按模型摆标题条上那一句
     bool fillSourceMenu(QMenu& menu, const QString& strTabId);            // 摆连接器的「连接自… / 断开」（原 showSourceMenu 的菜单本体；装配模式 / 没选 = 假）
     bool fillNumberMenu(QMenu& menu, const QString& strTabId);            // 摆可编辑页签的右键（原 showNumberMenu 的菜单本体；检测排法另加「加到卡片上」）

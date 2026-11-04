@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 10:05 - 卡尺工具页（P3 第三刀）
+- **修改文件**: `src/09界面/编辑器/CaliperWaveText.h/.cpp`（新增）、`CaliperWaveChart.h/.cpp`、`PreviewStrip.h/.cpp`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestCaliperWaveText.cpp`（新增）、`CMakeLists.txt`、`TestToolWorkspaceRows.cpp`、`TestToolFlowUi.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 检测排法下卡尺波形与大图按 1:2 分高（波形不低于 200、大图不低于 160；1600×900 时波形顶在底线）；波形顶上一行标题「找边方法 · 平滑 σ / 信噪比门槛 · 阈值 · 量到的值」，没量到写原因第一行，参数改了当场变；图下读数单边写量测值与边 1 行列、边对加边 2，末尾补「可选的边 N 条」「位置：跟随 X / 不跟随」。改任何参数都当场刷新波形，单击峰锁边照旧。装配排法与独立编辑器保持旧样子
+- **关联功能**: 调机界面重排 P3
+
 ### 09:25 - 模板页重排（P3 第二刀）
 - **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`SetupSideColumn.h/.cpp`、`StepBar.cpp`、`src/09界面/工具流程/SideParamPanel.h/.cpp`、`src/tests/TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 修改

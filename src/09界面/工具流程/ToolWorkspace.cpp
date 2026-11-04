@@ -914,6 +914,7 @@ void ToolWorkspace::rebuild() {
         for (const WsResultTab& r : m_model.vecResults) m_pResultL->addWidget(makeResultTab(r), 0, Qt::AlignBottom);
         if (bField) {   // 20261104 ZJH P2b：图下大读数（前四项 + 老方案「+」加过的 + 开放了的，同结果页签那一份）
             for (const WsResultTab& r : m_model.vecResults) m_pReadoutsL->addWidget(makeReadout(r));
+            for (const WsReadoutNote& n : m_model.vecNotes) m_pReadoutsL->addWidget(makeReadoutNote(n));   // 20261104 ZJH P3c：末尾的说明项（卡尺：可选的边、位置跟随谁）
         }
         for (const WsCard& c : m_model.vecPred) m_pPredL->addWidget(makeCard(c, true));  // 20261031 ZJH 前序卡片
         for (const WsCard& c : m_model.vecTrigIn) m_pTrigInL->addWidget(makeCard(c, true));      // 20261031 ZJH 输入触发卡片
@@ -2996,6 +2997,15 @@ void ToolWorkspace::updateValuesInPlace(const WsModel& oldModel) {
             if (auto* pValue = w->findChild<QLabel*>(QStringLiteral("wsResultValue"))) pValue->setText(r.strValue.isEmpty() ? QStringLiteral("—") : r.strValue);   // i18n: skip（值 / 占位）
         }
     }
+    // 20261104 ZJH P3c ③ 读数末尾的说明项：同序同数（样子一样），大字与悬停原地改
+    for (const WsReadoutNote& n : m_model.vecNotes) {
+        for (int k = 0; k < m_pReadoutsL->count(); ++k) {           // 20261104 ZJH 图下读数行
+            QWidget* w = m_pReadoutsL->itemAt(k)->widget();         // 20261104 ZJH 这一项
+            if (!w || w->objectName() != QStringLiteral("readnote:") + n.strId) continue;   // i18n: skip（对象名）——不是它
+            if (auto* pValue = w->findChild<QLabel*>(QStringLiteral("wsReadValue"))) pValue->setText(n.strValue);   // 20261104 ZJH 新的大字
+            w->setToolTip(n.strTip);                                // 20261104 ZJH 新的悬停
+        }
+    }
     applyTunedMarks();   // 20261104 ZJH 换上来的卡片照「调过」高亮（期内）
     update();            // 20261104 ZJH 弧线重画（换上来的卡片同位置）
 }
@@ -3277,6 +3287,54 @@ bool ToolWorkspace::readoutNg(const QString& strTabId) const {
         return pValue && pValue->property("ng").toBool();                                // 20261104 ZJH 标没标
     }
     return false;   // 20261104 ZJH 没有这一项
+}
+
+// 20261104 ZJH P3c（设计 §4 P3「卡尺：图下读数……可选的边几条、位置跟着谁走」，原型 caliperReads）：读数末尾的一项说明——同数值读数的样子（大字 + 名），
+// 但不是结果字段：没有自己的右键（交给读数行：「加一项读数」）、不标红。数字（「2」「—」）用标题字号，文字（「跟随：轮廓匹配」）小一号，免得一行放不下
+QWidget* ToolWorkspace::makeReadoutNote(const WsReadoutNote& n) {
+    auto* pBox = new QFrame(m_pReadouts);
+    pBox->setObjectName(QStringLiteral("readnote:") + n.strId);   // i18n: skip（对象名）——不与结果读数「readout:」同名（readoutFields 只列结果）
+    pBox->setContextMenuPolicy(Qt::NoContextMenu);                // 20261104 ZJH 右键交给读数行
+    pBox->setToolTip(n.strTip);                                   // 20261104 ZJH 悬停全文
+    auto* pV = new QVBoxLayout(pBox);                 // 20261104 ZJH 竖排：大字在上、名在下
+    pV->setContentsMargins(0, 0, 0, 0);               // 20261104 ZJH 不留边
+    pV->setSpacing(0);                                // 20261104 ZJH 不留缝
+    auto* pValue = new QLabel(n.strValue, pBox);      // 20261104 ZJH 大字
+    pValue->setObjectName(QStringLiteral("wsReadValue"));   // 20261104 ZJH 同数值读数的样式（不打 ng：说明项不判过不过）
+    bool bNum = false;                                // 20261104 ZJH 是不是数（或占位横线）
+    static_cast<void>(n.strValue.toDouble(&bNum));    // 20261104 ZJH 试着按数读（只要读没读成）
+    pValue->setFont(Theme::fontFor(Theme::instance().tokens(), bNum || n.strValue == QStringLiteral("—") ? FontRole::Title : FontRole::Subtitle));   // i18n: skip（占位横线）——数大、字小一号
+    pValue->setContextMenuPolicy(Qt::NoContextMenu);  // 20261104 ZJH 右键交给读数行
+    pV->addWidget(pValue);                            // 20261104 ZJH 大字
+    auto* pCap = new QLabel(n.strCaption, pBox);      // 20261104 ZJH 名
+    pCap->setObjectName(QStringLiteral("wsReadCaption"));   // 20261104 ZJH 样式表给次要色
+    applyFontRole(pCap, FontRole::Caption);           // 20261104 ZJH 辅助字号
+    pCap->setContextMenuPolicy(Qt::NoContextMenu);    // 20261104 ZJH 右键交给读数行
+    pV->addWidget(pCap);                              // 20261104 ZJH 放在大字下面
+    return pBox;   // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH P3c 用例看：读数末尾的说明项（按摆的顺序；读数行藏着 = 空）
+QStringList ToolWorkspace::readoutNoteIds() const {
+    QStringList lst;                                       // 20261104 ZJH 交回的标识
+    if (m_pReadouts->isHidden()) return lst;               // 20261104 ZJH 不露：空
+    for (int i = 0; i < m_pReadoutsL->count(); ++i) {      // 20261104 ZJH 逐项（clearRow 已把旧的摘出布局）
+        QWidget* w = m_pReadoutsL->itemAt(i)->widget();    // 20261104 ZJH 这一项
+        if (w && w->objectName().startsWith(QStringLiteral("readnote:"))) lst << w->objectName().mid(9);   // i18n: skip（对象名前缀）——去掉「readnote:」
+    }
+    return lst;   // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH P3c 用例看：某一项说明上的字「大字 | 名」
+QString ToolWorkspace::readoutNoteText(const QString& strId) const {
+    for (int i = 0; i < m_pReadoutsL->count(); ++i) {      // 20261104 ZJH 逐项
+        QWidget* w = m_pReadoutsL->itemAt(i)->widget();    // 20261104 ZJH 这一项
+        if (!w || w->objectName() != QStringLiteral("readnote:") + strId) continue;   // 20261104 ZJH 不是它
+        auto* pValue = w->findChild<QLabel*>(QStringLiteral("wsReadValue"));          // 20261104 ZJH 大字
+        auto* pCap = w->findChild<QLabel*>(QStringLiteral("wsReadCaption"));          // 20261104 ZJH 名
+        return (pValue ? pValue->text() : QString()) + QStringLiteral(" | ") + (pCap ? pCap->text() : QString());   // i18n: skip（用例拼接）
+    }
+    return QString();   // 20261104 ZJH 没有这一项
 }
 
 // 20261104 ZJH 用例口：点图像类读数小签——按成员 / 字段交编辑器（预览条显示那张图）

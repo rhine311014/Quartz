@@ -57,6 +57,7 @@
 #include "SideParamPanel.h"    // 20261104 ZJH P2a：整页右栏上块的参数面板
 #include <QLabel>              // 20261011 ZJH Q2b-T6：「图像源」页
 #include "ToolWorkspaceRows.h"  // 20261011 ZJH Q2b-T5：工作区显示模型
+#include "CaliperWaveText.h"    // 20261104 ZJH P3c：卡尺波形标题行与图下读数说明的拼法
 #include "UndoSession.h"       // 20261025 ZJH P2-b：方案会话的撤销栈
 #include "RecipeDiff.h"    // 20260926 ZJH D1-A2：paramPushable——粘贴参数到已应用节点时哪些键能搬
 
@@ -764,7 +765,10 @@ FlowEditController::FlowEditController(vision::Solution& solution, const vision:
     connect(m_pWorkspace, &ToolWorkspace::exposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { exposeTool(strNode, strRef, bParam, nullptr); });
     connect(m_pWorkspace, &ToolWorkspace::unexposeRequested, this, [this](const QString& strNode, const QString& strRef, bool bParam) { unexposeTool(strNode, strRef, bParam, nullptr); });  // 20261015 ZJH 取消开放：工作区给的已是草稿名
     // 20261104 ZJH P2b（设计 2026-11-03-quartz-field-layout-design §4 P2）：工作区的排法变了（宿主开 / 关检测排法、装配模式进出）——按新出法重出模型
-    connect(m_pWorkspace, &ToolWorkspace::fieldLayoutChanged, this, [this] { refreshWorkspace(); });
+    connect(m_pWorkspace, &ToolWorkspace::fieldLayoutChanged, this, [this](bool bOn) {
+        m_pPreview->setWaveShare(bOn);   // 20261104 ZJH P3c（设计 §4 P3「卡尺」）：检测排法里卡尺波形与大图按 1:2 分高；装配排法 / 独立编辑器照旧
+        refreshWorkspace();              // 20261104 ZJH 按新出法重出模型
+    });
     // 20261104 ZJH P2b：左栏工具流程「列表 / 画布」切了——工具页的连接部件（前后卡片、放置区、触发页签、输出端口条）跟着露 / 藏（检测排法才看它）
     connect(m_pToolFlow, &ToolFlowView::flowModeChanged, m_pWorkspace, [this](ToolFlowMode eMode) { m_pWorkspace->setCanvasMode(eMode == ToolFlowMode::Canvas); });
     m_pWorkspace->setCanvasMode(m_pToolFlow->flowMode() == ToolFlowMode::Canvas);   // 20261104 ZJH 先抄一遍此刻的（建好时都是画布）
@@ -1295,7 +1299,8 @@ void FlowEditController::afterParamWritten(const QString& strStation, const QStr
     refreshRoiTools();   // 20260930 ZJH 改的若是形状枚举这类开关，哪几个区域参数可框跟着变
     if (strKey == QLatin1String("method")) refreshTouchState();   // 20261103 ZJH 卡尺换了找边方法：自动档「调优」灰着、阈值档放开，当场重摆
     // 20261102 ZJH 钉图 P4b：阈值改了（框里输入 / 拖曲线上的线 / 撤销）——曲线上的阈值线当场挪过去（候选过不过阈值的配色跟着变，不等重算）
-    if (strKey == QLatin1String("threshold") && strStation == m_strStation) refreshProfileChart();
+    // 20261104 ZJH P3c：不只阈值——卡尺波形顶上的标题写着找边方法、σ、信噪比门槛、量测模式，改了哪个都当场跟上（不等重算；重算回来再按新结果写一遍）
+    if (strStation == m_strStation) refreshProfileChart();
     // 20261102 ZJH 钉图 P1：当前工位图像源的调机图参数写了（换图按钮那一下；撤销 / 重做把它换回去也走这里）——
     // 调机图按参数重定（换图按钮那一下事先已钉好、签名对得上，不重读），上一张图上的试跑结果作废，大图换上新图、在它上面整条跑一遍
     if (strKey == QLatin1String("setupImage") && strStation == m_strStation) {
@@ -3580,8 +3585,8 @@ void FlowEditController::refreshProfileChart() {
     if (!lstWave.isEmpty() && !lstWave.first().toMap().isEmpty()) {
         const QVariantList lstInstW = m_mapLastScalars.value(strNode + QLatin1Char('.') + QLatin1String(abi::kFieldPayloadInst));   // 20261103 ZJH 逐个检测第几个
         const int nInstW = lstInstW.isEmpty() ? -1 : lstInstW.first().toInt();   // 20261103 ZJH -1 = 不是逐个的
-        const QString strNote = nInstW >= 0 ? tr("卡尺波形 · %1 · #%2").arg(strNode).arg(nInstW + 1) : tr("卡尺波形 · %1").arg(strNode);   // 20261103 ZJH 顶行
-        m_pPreview->showWave(lstWave.first().toMap(), strNote);   // 20261103 ZJH 画（幅值曲线随之收起）
+        // 20261104 ZJH P3c：顶行改成标题「工具名 · 找边方法 · σ / 信噪比门槛 · 阈值 · 量到的值」（原来只写「卡尺波形 · 工具名」）
+        m_pPreview->showWave(lstWave.first().toMap(), caliperWaveTitleFor(strNode, nInstW));   // 20261103 ZJH 画（幅值曲线随之收起）
         return;
     }
     m_pPreview->hideWave();   // 20261103 ZJH 没有波形：波形图收起，下面照旧（拟合直线等的幅值曲线）
@@ -3621,6 +3626,31 @@ void FlowEditController::refreshProfileChart() {
     // 20261102 ZJH 喂数据、露出来
     m_pPreview->showProfile(fnDoubles(lstProfile), fnDoubles(m_mapLastScalars.value(strNode + QStringLiteral(".edgePos"))),
                             fnDoubles(m_mapLastScalars.value(strNode + QStringLiteral(".edgeAmp"))), nLen, dThreshold, nInst, false);
+}
+
+// 20261104 ZJH P3c：卡尺波形顶上那一行（见头文件）
+QString FlowEditController::caliperWaveTitleFor(const QString& strNode, int nInst) const {
+    CaliperTitleIn in;      // 20261104 ZJH 拼法的输入
+    in.strNode = strNode;   // 20261104 ZJH 工具名（草稿名）
+    in.nInst = nInst;       // 20261104 ZJH 逐个检测第几个
+    const vision::StationDef* pDef = m_solution.station(m_strStation);                       // 20261104 ZJH 方案里这个工位
+    const vision::Flow flowNow = pDef ? m_model.flowForApply(pDef->flow) : m_model.flow();   // 20261104 ZJH 草稿拓扑 + 方案参数（同试跑那一份；改了参数当场就是新值）
+    if (const vision::FlowNode* pNode = flowNow.node(strNode)) {
+        in.params = pNode->params;   // 20261104 ZJH 写过的
+        for (const abi::ParamSpec& spec : m_registry.paramSpecs(pNode->strType)) {
+            if (!in.params.contains(spec.strKey)) in.params.set(spec.strKey, spec.varDefault);   // 20261104 ZJH 没写的取规格缺省
+        }
+        for (const abi::FieldDesc& fd : m_registry.outputFields(pNode->strType)) {
+            if (fd.strName == QLatin1String("value")) in.strUnit = fd.strUnit;   // 20261104 ZJH 量测值的单位（字段描述原样）
+        }
+    }
+    const QVariantList lstValue = m_mapLastScalars.value(strNode + QStringLiteral(".value"));   // 20261104 ZJH 上一轮的量测值
+    // 20261104 ZJH 写法同图下读数（scalarPreview：NaN = 「—」）；逐个检测画的是哪一个就写哪一个的值
+    in.strValue = (nInst >= 0 && nInst < lstValue.size()) ? scalarPreview(QVariantList{lstValue.at(nInst)}) : scalarPreview(lstValue);
+    for (const vision::NodeBrief& b : m_vecLastBriefs) {
+        if (b.strNode == strNode) in.strWhy = b.strError;   // 20261104 ZJH 这一轮它的错误串（没量到时就是原因）
+    }
+    return caliperWaveTitle(in);   // 20261104 ZJH 拼
 }
 
 // 20261103 ZJH 卡尺波形图上单击（见头文件）
@@ -4620,7 +4650,13 @@ void FlowEditController::refreshWorkspace() {
         return;  // 20261031 ZJH 群组到此为止
     }
     // 20261031 ZJH 按选中的单个工具建工作区模型
-    const WsModel wsModel = buildWorkspace(flowEff, m_registry, strNode, m_mapWsExtraParams.value(strNode), m_mapWsExtraResults.value(strNode), fnValue, eLayout);   // 20261104 ZJH P2b：按此刻的排法出
+    WsModel wsModel = buildWorkspace(flowEff, m_registry, strNode, m_mapWsExtraParams.value(strNode), m_mapWsExtraResults.value(strNode), fnValue, eLayout);   // 20261104 ZJH P2b：按此刻的排法出
+    // 20261104 ZJH P3c（设计 §4 P3「卡尺：图下读数……可选的边几条、位置跟着谁走」）：检测排法里卡尺的读数末尾补两项说明——
+    // 可选的边几条（上一轮波形里能选的峰；没有波形「—」）、位置跟随谁（同标题条「跟随：X」那一份 strFollowBase）
+    if (eLayout == WsLayout::Field && wsModel.bValid && wsModel.strType == QLatin1String("Caliper")) {
+        const QVariantList lstWave = m_mapLastScalars.value(strNode + QStringLiteral(".wave"));   // 20261104 ZJH 上一轮它的波形
+        wsModel.vecNotes = caliperReadoutNotes(caliperSelectableEdges(lstWave.isEmpty() ? QVariantMap() : lstWave.first().toMap()), wsModel.strFollowBase);
+    }
     WsSideModel side = buildSideParams(flowEff, m_registry, strNode);   // 20261104 ZJH P2a：右栏的判定 / 专家 / 显示三组（没选 = 「还没选工具」）
     // 20261104 ZJH P3a（设计 §4 P3「帧率、帧序号、等帧超时、图像源读哪台进右栏」）：检测排法里选中图像源——它的现场档参数由工具面板的专用卡片摆，
     // 帧率 / 帧序号、等帧超时、图像源读进右栏两组（行出自同一份工作区模型：显隐、小标、开放名同卡片）

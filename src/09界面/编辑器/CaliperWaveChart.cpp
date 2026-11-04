@@ -111,6 +111,13 @@ void CaliperWaveChart::setWave(const QVariantMap& mapWave, const QString& strNot
     update();   // 20261103 ZJH 重画
 }
 
+// 20261104 ZJH P3c 用例读：能选的峰几个
+int CaliperWaveChart::selectablePeakCount() const {
+    int nSel = 0;   // 20261104 ZJH 个数
+    for (const Peak& pk : m_vecPeaks) nSel += pk.bSel ? 1 : 0;   // 20261104 ZJH 实心的才数
+    return nSel;    // 20261104 ZJH 交回
+}
+
 // 20261103 ZJH 样本间距：可用宽度 ÷ (样本数 − 1)
 double CaliperWaveChart::sampleSpacing() const {
     const double dWidth = std::max(1.0, width() - kMarginLeft - kMarginRight);   // 20261103 ZJH 可用宽度
@@ -127,9 +134,14 @@ int CaliperWaveChart::visibleStripRows() const {
     return nRows;   // 20261103 ZJH 交回
 }
 
+// 20261104 ZJH P3c：标题那一行的高（正文字号一行加 4 px 留白；没有标题 0）
+double CaliperWaveChart::noteHeight() const {
+    return m_strNote.isEmpty() ? 0.0 : fontMetrics().height() + 4.0;   // 20261104 ZJH 控件自己的字体（画标题用的就是它）
+}
+
 // 20261103 ZJH 区域图矩形（没有区域图时高度 0）
 QRectF CaliperWaveChart::stripRect() const {
-    const double dTop = kMarginTop + (m_strNote.isEmpty() ? 0.0 : 16.0);   // 20261103 ZJH 有顶行时让一行
+    const double dTop = kMarginTop + noteHeight();   // 20261103 ZJH 有顶行时让一行（20261104 ZJH P3c：按标题字号的行高让）
     const double dHeight = m_nStripRows > 0 ? std::max(kStripMin, visibleStripRows() * sampleSpacing()) : 0.0;   // 20261103 ZJH 真实比例
     return QRectF(kMarginLeft, dTop, std::max(1.0, width() - kMarginLeft - kMarginRight), dHeight);
 }
@@ -170,13 +182,15 @@ void CaliperWaveChart::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.fillRect(rect(), kBack);   // 20261103 ZJH 深底
-    QFont fontSmall = font();    // 20261103 ZJH 小字
+    if (!m_strNote.isEmpty()) {   // 20261103 ZJH 顶行
+        // 20261104 ZJH P3c（设计 §4 P3「波形顶上加一行标题」）：标题用正文字号（原来是小字、只写节点名）；从左边距 8 起写满一行，窄了右端省略
+        p.setPen(kText);
+        const QRectF rcNote(8.0, 2.0, std::max(1.0, width() - 8.0 - kMarginRight), noteHeight());   // 20261104 ZJH 标题那一行
+        p.drawText(rcNote, Qt::AlignLeft | Qt::AlignVCenter, p.fontMetrics().elidedText(m_strNote, Qt::ElideRight, static_cast<int>(rcNote.width())));
+    }
+    QFont fontSmall = font();    // 20261103 ZJH 小字（刻度、图例、标注）
     fontSmall.setPointSizeF(std::max(7.0, fontSmall.pointSizeF() - 1.0));
     p.setFont(fontSmall);
-    if (!m_strNote.isEmpty()) {   // 20261103 ZJH 顶行
-        p.setPen(kText);
-        p.drawText(QRectF(kMarginLeft, 2.0, width() - kMarginLeft - kMarginRight, 16.0), Qt::AlignLeft | Qt::AlignVCenter, m_strNote);
-    }
     if (!m_bOk) {   // 20261103 ZJH 没数据：提示
         p.setPen(kText);
         p.drawText(rect().adjusted(12, 8, -12, -8), Qt::AlignCenter | Qt::TextWordWrap, m_strHint);

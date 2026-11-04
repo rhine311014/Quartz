@@ -116,6 +116,19 @@ struct WsResultTab {
     QString tabId() const { return strOwner.isEmpty() ? strField : strOwner + QLatin1Char('.') + strField; }   // 20261011 ZJH Q2d-T11：同参数页签
 };
 
+// 20261104 ZJH P3c（设计 §4 P3「卡尺」：图下读数补「可选的边几条、位置跟着谁走」）：图下读数末尾的说明项——不是结果字段（不进结果页签 / 输出端口条，
+// 没有「连接至 / 设上下限」），只给人看；宿主出完模型之后填（卡尺：caliperReadoutNotes）。值算「值」（wsSameShape 只换字），标识与名算样子
+struct WsReadoutNote {
+    QString strId;        // 20261104 ZJH 标识（部件对象名「readnote:」+ 它；用例按它认）
+    QString strValue;     // 20261104 ZJH 大字（界面语言；没有 = 「—」）
+    QString strCaption;   // 20261104 ZJH 下面一行小字（名）
+    QString strTip;       // 20261104 ZJH 悬停全文
+};
+// 20261104 ZJH 一项逐字段相等（模型比较用）
+inline bool operator==(const WsReadoutNote& a, const WsReadoutNote& b) {
+    return a.strId == b.strId && a.strValue == b.strValue && a.strCaption == b.strCaption && a.strTip == b.strTip;   // 20261104 ZJH 四样都相同才相等
+}
+
 // 20261011 ZJH 一张卡片（前序 / 后续 / 触发）
 struct WsCard {
     QString strNode;                           // 另一头的工具
@@ -147,6 +160,7 @@ struct WsModel {
     bool bGroup = false;              // 20261011 ZJH Q2d-T11：这是一个群组（strNode = 群组名；不能加触发、不能加参数、不显示耗时）
     QStringList lstMembers;           // 20261011 ZJH Q2d-T11：群组的成员（流程顺序；不是群组 = 空）
     QString strFollowBase;            // 20261101 ZJH F2：这个工具跟随谁的基准（实际的提供者，NodeRefs::baseProducerOf；不跟随 / 没有 = 空）
+    QVector<WsReadoutNote> vecNotes;  // 20261104 ZJH P3c：图下读数末尾的说明项（buildWorkspace 不填，宿主按工具补；检测排法才摆）
 };
 
 
@@ -183,7 +197,8 @@ inline bool operator==(const WsModel& a, const WsModel& b) {
         && a.vecParams == b.vecParams && a.vecResults == b.vecResults && a.vecPred == b.vecPred && a.vecSucc == b.vecSucc && a.vecTrigIn == b.vecTrigIn
         && a.vecTrigOut == b.vecTrigOut && a.vecElseOut == b.vecElseOut && a.lstMoreParams == b.lstMoreParams && a.lstMoreResults == b.lstMoreResults
         && a.bGroup == b.bGroup && a.lstMembers == b.lstMembers && a.vecMoreParams == b.vecMoreParams   // 20261021 ZJH Q17-P1
-        && a.strFollowBase == b.strFollowBase;   // 20261101 ZJH F2：跟随谁变了要重摆标题旁那一句
+        && a.strFollowBase == b.strFollowBase   // 20261101 ZJH F2：跟随谁变了要重摆标题旁那一句
+        && a.vecNotes == b.vecNotes;            // 20261104 ZJH P3c：图下说明项变了要重摆（只有字变了 wsSameShape 判样子一样、原地改字）
 }
 
 // 20261021 ZJH Q17-P1：参数此刻显不显示——沿依赖链往上走（依赖键那一行自己藏了，它也藏；限深 8 防规格写成环）。与属性面板同一口径
@@ -247,6 +262,11 @@ void clearWsSideScopes(WsSideModel& model);
 // 20261104 ZJH 右栏所有行的键（组的顺序、组内顺序；用例与部件认行用）
 QStringList wsSideKeys(const WsSideModel& model);
 
+// 20261104 ZJH P3c（设计 §4 P3「卡尺」：图下读数 = 量测值、边 1 的行列、边 2 若有）：检测排法里某一类工具缺省露哪几项结果（按此刻的有效参数）——
+// 卡尺：单边找位 value / edge1Row / edge1Col（没有第二条边），边对量宽再加 edge2Row / edge2Col；别的工具 = 空（照旧取前 kWsBasicResults 项）。
+// 旧样子（WsLayout::Classic）不看它；「+」加过的、开放了的照旧排在后面
+QStringList wsFieldBasicResults(const QString& strType, const abi::ParamSet& filled);
+
 // 20261011 ZJH 出工作区模型。flowEff = 草稿拓扑 + 方案参数；lstExtra* = 「+」加过的（会话内）；fnValue(「节点.字段」) 给上次的值文字（空 = 没有）。
 // 20261021 ZJH Q17-P1：节点附加键 wsTabs 里存的页签（取舍 D-b）与 lstExtra* 合起来算（存的在前）
 // 20261015 ZJH Q13c-T3：节点上开放了的数值参数 / 结果一律露成页签（同「+」加的，跨会话也在）并带开放名（flowEff 里已有节点的附加键取方案的）
@@ -293,7 +313,7 @@ void markWsResultNg(WsModel& model, const QSet<QString>& setNgSources);
 
 // ============================================================================
 // 20261104 ZJH P2 评审第 5 条（性能）：两份工作区模型「样子」一样不一样——只有值变了算一样。值 = 可编辑参数（数值 / 下拉 / 开关 / 文字 / 路径 / 区域 / 按钮）的
-// strValue / dValue / varValue、结果的上次值与「没过」标记、「+」候选右列此刻的值；其余全算样子：工具、卡片 / 读数集合与顺序、依赖链露藏、开放名、单位、小标、
+// strValue / dValue / varValue、结果的上次值与「没过」标记、「+」候选右列此刻的值、图下说明项的大字（20261104 ZJH P3c）；其余全算样子：工具、卡片 / 读数集合与顺序、依赖链露藏、开放名、单位、小标、
 // 卡片（前后 / 触发）、跟随谁；连接器（输入图 / 引用）的值就是连线，也算样子。检测排法拿它判「卡片 / 读数原地改值、不整块重建」
 // ============================================================================
 bool wsSameShape(const WsModel& a, const WsModel& b);

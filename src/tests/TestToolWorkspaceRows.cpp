@@ -1264,7 +1264,13 @@ TEST_CASE("P2b readouts: the first four results with their units, — when there
     WsModel m = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue, WsLayout::Field);
     REQUIRE(m.bValid);
     REQUIRE(m.vecResults.size() >= 2);
-    CHECK(m.vecResults.size() <= kWsBasicResults);    // 20261104 ZJH 前四项（其余在「全部结果」页）
+    // 20261104 ZJH P3c：卡尺在检测排法里按量测模式出（缺省边对量宽：量测值 + 两条边的行列，见末尾 P3c 那一例）；别的工具照旧前四项（其余在「全部结果」页）
+    QStringList lstCalFields;   // 20261104 ZJH 卡尺这几项的字段
+    for (const WsResultTab& r : m.vecResults) lstCalFields << r.strField;
+    CHECK(lstCalFields == QStringList{QStringLiteral("value"), QStringLiteral("edge1Row"), QStringLiteral("edge1Col"), QStringLiteral("edge2Row"), QStringLiteral("edge2Col")});
+    const WsModel mBlob = buildWorkspace(f, reg(), QStringLiteral("斑点"), {}, {}, lastValue, WsLayout::Field);   // 20261104 ZJH 斑点：前四项
+    REQUIRE(mBlob.bValid);
+    CHECK(mBlob.vecResults.size() == kWsBasicResults);
     CHECK(m.vecResults[0].strField == QStringLiteral("value"));
     CHECK(m.vecResults[0].strUnit == QStringLiteral("px"));     // 20261104 ZJH 读数带单位
     CHECK(wsReadoutText(m.vecResults[0]) == QStringLiteral("12.03"));
@@ -1365,4 +1371,61 @@ TEST_CASE("P2 review 4 summary rows: a text row showing a summary instead of its
     const WsParamTab* pLow = sideRow(side, QStringLiteral("jLow"));
     REQUIRE(pLow != nullptr);
     CHECK_FALSE(wsRowShowsSummary(*pLow));
+}
+
+// ============================================================================
+// 20261104 ZJH P3c（设计 §4 P3「卡尺」：图下读数 = 量测值、边 1 的行列、边 2 若有、可选的边几条、位置跟着谁走）：
+// 检测排法里卡尺的缺省读数按量测模式出——单边找位 value / edge1Row / edge1Col，边对量宽再加 edge2Row / edge2Col；旧样子照旧前四项；
+// 结果页签（输出端口条）与读数同一份；其余进「加一项读数」候选
+// ============================================================================
+TEST_CASE("P3c caliper readouts: single-edge mode shows the value and edge 1 row / column, pair mode adds edge 2, the classic layout keeps the first four") {
+    Flow f;
+    f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
+    link(f, QStringLiteral("图像源"), QStringLiteral("卡尺"));
+    // 20261104 ZJH 结果字段的顺序（模型里读数那几项）
+    auto fnFields = [](const WsModel& m) {
+        QStringList lst;   // 20261104 ZJH 字段
+        for (const WsResultTab& r : m.vecResults) lst << r.strField;
+        return lst;
+    };
+    const QStringList lstPos{QStringLiteral("value"), QStringLiteral("edge1Row"), QStringLiteral("edge1Col")};   // 20261104 ZJH 单边找位
+    const QStringList lstPairs = lstPos + QStringList{QStringLiteral("edge2Row"), QStringLiteral("edge2Col")};    // 20261104 ZJH 边对量宽
+    // 20261104 ZJH ① 单边找位：没有第二条边
+    f.nodes[1].params.set(QStringLiteral("mode"), QStringLiteral("pos"));
+    const WsModel mPos = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue, WsLayout::Field);
+    REQUIRE(mPos.bValid);
+    CHECK(fnFields(mPos) == lstPos);
+    CHECK(mPos.vecResults[0].strUnit == QStringLiteral("px"));   // 20261104 ZJH 量测值带单位
+    CHECK(mPos.lstMoreResults.contains(QStringLiteral("edge2Row")));   // 20261104 ZJH 没露的进「加一项读数」候选
+    CHECK(mPos.lstMoreResults.contains(QStringLiteral("amplitude")));
+    CHECK(wsFieldBasicResults(QStringLiteral("Caliper"), f.nodes[1].params) == lstPos);
+    // 20261104 ZJH ② 边对量宽：再加边 2 的行列
+    f.nodes[1].params.set(QStringLiteral("mode"), QStringLiteral("pairs"));
+    const WsModel mPairs = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue, WsLayout::Field);
+    CHECK(fnFields(mPairs) == lstPairs);
+    CHECK_FALSE(mPairs.lstMoreResults.contains(QStringLiteral("edge2Col")));
+    CHECK_FALSE(wsSameShape(mPos, mPairs));   // 20261104 ZJH 换量测模式：读数集合变了（整块重建）
+    // 20261104 ZJH ③ 「加一项读数」加过的照旧排在后面
+    f.nodes[1].params.set(QStringLiteral("mode"), QStringLiteral("pos"));
+    const WsModel mExtra = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {QStringLiteral("amplitude")}, lastValue, WsLayout::Field);
+    CHECK(fnFields(mExtra) == lstPos + QStringList{QStringLiteral("amplitude")});
+    // 20261104 ZJH ④ 旧样子（装配节点工作区、独立编辑器）不变：前四项
+    const WsModel mClassic = buildWorkspace(f, reg(), QStringLiteral("卡尺"), {}, {}, lastValue);
+    CHECK(mClassic.vecResults.size() == kWsBasicResults);
+    CHECK(fnFields(mClassic).mid(0, 3) == lstPos);
+    // 20261104 ZJH ⑤ 别的工具没有自己的缺省读数
+    CHECK(wsFieldBasicResults(QStringLiteral("Blob"), abi::ParamSet()).isEmpty());
+    // 20261104 ZJH ⑥ 图下说明项：只有字变了样子一样（原地改字），换了一项 / 名变了样子变了；buildWorkspace 自己不填
+    CHECK(mPos.vecNotes.isEmpty());
+    WsModel mN1 = mPos;
+    mN1.vecNotes = {WsReadoutNote{QStringLiteral("edges"), QStringLiteral("1"), QStringLiteral("可选的边"), QStringLiteral("t1")}};
+    WsModel mN2 = mN1;
+    mN2.vecNotes[0].strValue = QStringLiteral("3");
+    mN2.vecNotes[0].strTip = QStringLiteral("t2");
+    CHECK_FALSE(mN1 == mN2);
+    CHECK(wsSameShape(mN1, mN2));
+    WsModel mN3 = mN1;
+    mN3.vecNotes[0].strCaption = QStringLiteral("别的");
+    CHECK_FALSE(wsSameShape(mN1, mN3));
+    CHECK_FALSE(wsSameShape(mN1, mPos));   // 20261104 ZJH 多了一项
 }
