@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 14:15 - 生产出厂与新建方案相机（P4）
+- **修改文件**: `src/09界面/布局/ScreenLayout.h/.cpp`、`LayoutSet.h/.cpp`、`UiDoc.h/.cpp`、`src/09界面/系统页/NewSolution.h/.cpp`、`NewSolutionDialog.h/.cpp`、`src/09界面/主题/Theme.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/09界面/README.md`、`src/tests/TestScreenLayout.cpp`、`TestUiDoc.cpp`、`TestUiP1.cpp`、`TestNewSolution.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 生产画面出厂缺省不摆左栏（工位栏隐藏留在原格），画面铺满左边 9 列、两个工位左右并排，右栏不变；「界面」页能从控件库放回左栏。已存过的布局照原样读：出厂分两代、只在自己那一代里随方案换（存过的都是带左栏那一代），运行画面记下收到的原样、方案重铺从原样重新适配；装配出厂照旧带左栏。新建方案框检测行的相机改成小签 +「加相机」下拉（枚举到的相机、「空着（之后再接）」、也能打新名字回车），台数 = 小签个数（1–8 台，只剩一台时 × 灰掉说原因），建出的方案与原来按台数建的同构；对位行不变
+- **关联功能**: 调机界面重排 P4
+
 ### 13:12 - P3 评审修复
 - **修改文件**: `src/09界面/编辑器/SourceCameraPanel.h/.cpp`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/SideParamPanel.h/.cpp`、`ToolWorkspaceRows.h`、`src/09界面/模板制作/TemplatePage.cpp`、`src/09界面/节点设置/JudgeMath.h/.cpp`、`src/09界面/运行画面/InspectSteps.h/.cpp`、`LimitSheet.h/.cpp`、`LimitSheetPanel.h/.cpp`、`RunWindow.h/.cpp`、`StepPages.h/.cpp`、`src/tests/TestAsmUi.cpp`、`TestUiDesignerUi.cpp`、`TestLimitSheet.cpp`、`TestInspectSteps.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 修改

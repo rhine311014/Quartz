@@ -793,7 +793,8 @@ void RunWindow::rebuildForNewSolution(const QString& strDropHint) {
     refreshProtectionMarks();   // 20261011 ZJH Q2c-T11：「已保护」与编辑器顶栏方案名
     // 20261011 ZJH Q3-T5：没被人改过的出厂布局随方案里有没有装配工位换成对应那套（不落盘；人改过的不动）
     // 20261019 ZJH Q14a：同一条规则搬到画面文档上（某个视图与某套出厂一模一样才换）
-    m_uiDoc = adaptUiDocToSolution(m_uiDoc, solutionHasAssembly());   // 20261019 ZJH 换成适配后的文档（没被人改过的出厂随方案换；人改过的原样）
+    // 20261104 ZJH 调机界面重排 P4：从收到的原样重新适配（不从适配过的 m_uiDoc：没存过布局的那份在装配方案里是装配出厂，装配工位删光后要回到新出厂、不是带左栏的老出厂）
+    m_uiDoc = adaptUiDocToSolution(m_uiDocSource, solutionHasAssembly());   // 20261019 ZJH 换成适配后的文档（没被人改过的出厂随方案换；人改过的原样）
     // 20261019 ZJH 评审 A-M11：方案重铺了，实例一律拆掉重建——图像显示的抬头（触发方式）与绑的工位要按新方案；原来文档没变就不重建，抬头停在旧方案
     dropBoundWidgets();
     // 20261019 ZJH 生产态：实例刚拆掉，当场按当前角色重摆（重建实例）。调机态：实例本来就藏着，进生产态时 applyPanels 再建——
@@ -2754,7 +2755,10 @@ void RunWindow::applyDesignerDoc(bool bClose) {
     m_pUiDesigner->flushSave(bClose);              // 20261019 ZJH 没存的先存（存到打开时的方案旁边）
     const UiDoc doc = m_pUiDesigner->doc();        // 20261019 ZJH 先拷出来再关会话
     if (bClose) m_pUiDesigner->close();   // 20261019 ZJH 顺带关会话（「完成」/ 换型 / 换人）
-    setUiDoc(doc);                                 // 20261019 ZJH 运行画面换成这份（没被人改过的出厂照旧随方案换）
+    // 20261019 ZJH 运行画面换成这份（没被人改过的出厂照旧随方案换）。
+    // 20261104 ZJH P4：设计页拿的是适配过的文档，一处没改就交回原来收到的那份（原样不换成适配过的，免得没存过布局的出厂被当成带左栏那一代）
+    const UiDoc docHand = (doc == m_uiDoc) ? m_uiDocSource : doc;   // 20261104 ZJH 拷一份再交（setUiDoc 要改 m_uiDocSource，不拿它自己的引用去赋给它）
+    setUiDoc(docHand);
 }
 AsmWizardPage* RunWindow::asmWizardPage() const { return m_pAsmWizard.data(); }   // 20261011 ZJH Q2e-T6：向导页（用例与截图核对）
 PrecisionCheckPage* RunWindow::precisionPage() const { return m_pPrecisionPage.data(); }   // 20261012 ZJH Q6-T7：体检页（用例核对）
@@ -3788,6 +3792,7 @@ void RunWindow::setLinkBridge(LinkBridge* pBridge, std::function<void()> fnReali
 
 // 20261019 ZJH 收整份画面文档（见头文件，R3 / R13）
 void RunWindow::setUiDoc(const UiDoc& doc) {
+    m_uiDocSource = doc;   // 20261104 ZJH P4：记下原样（方案重铺时从它重新适配）
     m_uiDoc = adaptUiDocToSolution(doc, solutionHasAssembly());   // 20261011 ZJH Q3-T5：没被人改过的出厂随方案换（不落盘；20261019 ZJH Q14a 搬到画面文档上）
     dropBoundWidgets();   // 20260915 ZJH M8-T3 第三刀：文档换了，控件实例的绑定可能变了，整批重建
     applyRoleView();   // 20261019 ZJH 按当前角色挑运行视图上屏

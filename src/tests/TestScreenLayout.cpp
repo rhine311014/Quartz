@@ -24,14 +24,17 @@ TEST_CASE("ScreenLayout: 出厂布局本身合法，且铺的是熟悉的那一�
 
     // 20260914 ZJH 出厂布局要等于今天那一屏（左栏窄 / 中间画面 / 右栏判定在上）。
     // 第一次打开编辑器的人看到的必须是他熟悉的屏幕——从一片空白开始的编辑器，现场十有八九是关掉走人
+    // 20261104 ZJH 调机界面重排 P4（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §4 P4，原型对照块 13）：
+    // 生产出厂去掉左栏工位节点栏，中间画面从左缘铺到右栏（多工位并排），右栏不变。工位栏还在表里、只是不上屏（隐藏不是删除）
     const PanelPlacement* pRail = layout.find(QLatin1String(PanelId::kRail));
     const PanelPlacement* pImage = layout.find(QLatin1String(PanelId::kImage));
     const PanelPlacement* pVerdict = layout.find(QLatin1String(PanelId::kVerdict));
     REQUIRE(pRail); REQUIRE(pImage); REQUIRE(pVerdict);
-    CHECK(pRail->nCol == 0);                      // 工位栏贴左
-    CHECK(pImage->nCol > pRail->nCol);            // 画面在它右边
+    CHECK_FALSE(pRail->bVisible);                                   // 20261104 ZJH 工位栏出厂不上屏（「界面」里从控件库放回）
+    CHECK(pImage->nCol == 0);                                       // 20261104 ZJH 画面贴左（吃掉原来的左栏）
+    CHECK(pImage->nCol + pImage->nColSpan == pVerdict->nCol);       // 20261104 ZJH 画面一直铺到右栏，中间不留空
     CHECK(pVerdict->nCol > pImage->nCol);         // 判定块在最右
-    CHECK(pImage->nColSpan > pRail->nColSpan);    // 画面是最宽的一块
+    CHECK(pImage->nColSpan > pVerdict->nColSpan); // 20261104 ZJH 画面是最宽的一块（原来与工位栏比）
     CHECK(pVerdict->nRow == 0);                   // 判定块在右栏最上（最容易看到的位置）
 
     // 20260914 ZJH SPC 与参数缺省不上屏：摊平到网格上会把判定块与检查项挤小。
@@ -240,8 +243,9 @@ TEST_CASE("Q3-T3 两套出厂布局：都合法、面板一样多；检测出厂
         return *p;
     };
     // 20261011 ZJH 检测出厂
-    CHECK(at(insp, PanelId::kRail) == PanelPlacement{QStringLiteral("rail"), 0, 0, 2, 8, true});
-    CHECK(at(insp, PanelId::kImage) == PanelPlacement{QStringLiteral("image"), 2, 0, 7, 8, true});
+    // 20261104 ZJH P4：工位栏隐藏留在原格（0–1 列通高）、画面 0–8 列通高（原来 rail 0,0,2,8 上屏、画面 2,0,7,8）
+    CHECK(at(insp, PanelId::kRail) == PanelPlacement{QStringLiteral("rail"), 0, 0, 2, 8, false});
+    CHECK(at(insp, PanelId::kImage) == PanelPlacement{QStringLiteral("image"), 0, 0, 9, 8, true});
     CHECK(at(insp, PanelId::kVerdict) == PanelPlacement{QStringLiteral("verdict"), 9, 0, 3, 2, true});
     CHECK(at(insp, PanelId::kChecks) == PanelPlacement{QStringLiteral("checks"), 9, 2, 3, 4, true});
     // 20261022 ZJH 界面 P1-b：右下由模板状态改成右栏页签（同一格）；模板状态隐藏留在原格（进页签第一页）
@@ -250,8 +254,9 @@ TEST_CASE("Q3-T3 两套出厂布局：都合法、面板一样多；检测出厂
     CHECK(at(insp, PanelId::kStats) == PanelPlacement{QStringLiteral("stats"), 9, 6, 3, 2, false});
     CHECK(at(insp, PanelId::kAsmBoard) == PanelPlacement{QStringLiteral("asmBoard"), 9, 0, 3, 8, false});
     // 20261011 ZJH 装配出厂
-    CHECK(at(asmL, PanelId::kRail) == at(insp, PanelId::kRail));
-    CHECK(at(asmL, PanelId::kImage) == at(insp, PanelId::kImage));
+    // 20261104 ZJH P4：装配出厂左栏照旧（装配工位在生产网格里没有格子，只能从左栏选；对位工位另一会话改）——工位栏 0–1 列通高上屏、画面 2–8 列
+    CHECK(at(asmL, PanelId::kRail) == PanelPlacement{QStringLiteral("rail"), 0, 0, 2, 8, true});
+    CHECK(at(asmL, PanelId::kImage) == PanelPlacement{QStringLiteral("image"), 2, 0, 7, 8, true});
     // 20261102 ZJH 第 1 刀 A9（docs/界面与原型操作对照-2026-11-02.md）：装配看板让出右栏下 2 行给右栏页签（模板 / 历史 / 报警 / 检查项），
     // 混线时报警、历史、检测工位的检查项不再无处可看
     CHECK(at(asmL, PanelId::kAsmBoard) == PanelPlacement{QStringLiteral("asmBoard"), 9, 0, 3, 6, true});
@@ -265,4 +270,34 @@ TEST_CASE("Q3-T3 两套出厂布局：都合法、面板一样多；检测出厂
     // 20261011 ZJH 中文名（编辑器勾选清单里显示）
     CHECK(panelTitle(QLatin1String(PanelId::kAsmBoard)) == QStringLiteral("装配看板"));
     CHECK(panelTitle(QLatin1String(PanelId::kTplStatus)) == QStringLiteral("模板状态"));
+}
+
+// 20261104 ZJH 调机界面重排 P4（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §4 P4「已存过的布局不动」）：
+// 带左栏的出厂 = 11-04 之前的检测出厂（老现场存下来的就是这一屏）。它与新检测出厂只差两块：工位栏 0–1 列通高上屏、画面让回 2–8 列；
+// 其余每一块（含隐藏面板的出厂位置）一模一样；装配出厂的左栏与画面同它；老文件读回来左栏照旧在
+TEST_CASE("P4 rail factory: the pre-11-04 inspection factory differs from the new one only by the rail and the image, the assembly factory keeps it, an old file still reads with the rail") {
+    const ScreenLayout rail = ScreenLayout::railFactoryLayout();      // 20261104 ZJH 带左栏的出厂
+    const ScreenLayout insp = ScreenLayout::defaultLayout();          // 20261104 ZJH 新检测出厂
+    const ScreenLayout asmL = ScreenLayout::defaultAssemblyLayout();  // 20261104 ZJH 装配出厂
+    QString strErr;   // 20261104 ZJH 校验说明
+    CHECK_MESSAGE(rail.validate(&strErr), strErr.toStdString());     // 20261104 ZJH 本身合法
+    REQUIRE(rail.panels().size() == insp.panels().size());           // 20261104 ZJH 面板集合一样（换来换去不丢面板）
+    const auto at = [](const ScreenLayout& l, const QString& strId) {   // 20261104 ZJH 取一块（没有就让用例当场停）
+        const PanelPlacement* p = l.find(strId);
+        REQUIRE_MESSAGE(p != nullptr, strId.toStdString());
+        return *p;
+    };
+    CHECK(at(rail, QLatin1String(PanelId::kRail)) == PanelPlacement{QStringLiteral("rail"), 0, 0, 2, 8, true});     // 20261104 ZJH 左栏上屏
+    CHECK(at(rail, QLatin1String(PanelId::kImage)) == PanelPlacement{QStringLiteral("image"), 2, 0, 7, 8, true});   // 20261104 ZJH 画面 2–8 列
+    for (const PanelPlacement& p : insp.panels()) {   // 20261104 ZJH 其余每一块与新检测出厂一样
+        if (p.strId == QLatin1String(PanelId::kRail) || p.strId == QLatin1String(PanelId::kImage)) continue;   // 20261104 ZJH 上面单独核过
+        CHECK_MESSAGE(at(rail, p.strId) == p, p.strId.toStdString());
+    }
+    CHECK(at(asmL, QLatin1String(PanelId::kRail)) == at(rail, QLatin1String(PanelId::kRail)));     // 20261104 ZJH 装配出厂的左栏同它
+    CHECK(at(asmL, QLatin1String(PanelId::kImage)) == at(rail, QLatin1String(PanelId::kImage)));   // 20261104 ZJH 画面也同它
+    // 20261104 ZJH 老文件（11-04 之前存的那一屏）原样读回：左栏照旧上屏、画面照旧 2–8 列，不报错、不回落出厂
+    const ScreenLayout back = ScreenLayout::fromJson(rail.toJson(), &strErr);
+    CHECK_MESSAGE(strErr.isEmpty(), strErr.toStdString());
+    CHECK(at(back, QLatin1String(PanelId::kRail)).bVisible);
+    CHECK(at(back, QLatin1String(PanelId::kImage)).nCol == 2);
 }

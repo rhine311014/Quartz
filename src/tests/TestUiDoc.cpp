@@ -706,7 +706,8 @@ TEST_CASE("Q14a UiCatalog: widget titles keep the old naming (kind and binding)"
 TEST_CASE("Q14a UiDoc: a legacy two-screen file becomes two views with pixel-exact rects and the same run views") {
     QJsonObject legacy;   // 20261019 ZJH M8-T3 的两套画面格式
     legacy.insert(QStringLiteral("version"), 1);
-    legacy.insert(QStringLiteral("operator"), ScreenLayout::defaultLayout().toJson());
+    // 20261104 ZJH P4：那时存下来的是带左栏的检测出厂（新出厂去掉了左栏，老文件不是它）
+    legacy.insert(QStringLiteral("operator"), ScreenLayout::railFactoryLayout().toJson());
     const QVariantMap cfg{{QStringLiteral("station"), QStringLiteral("工位1")}, {QStringLiteral("source"), QStringLiteral("找圆.diameter")}};
     legacy.insert(QStringLiteral("engineer"), legacyScreen({legacyPanel("rail", 0, 0, 2, 8), legacyPanel("image", 2, 0, 7, 4),
                                                             legacyPanel("spc", 2, 4, 7, 4), legacyPanel("verdict", 9, 0, 3, 4),
@@ -747,7 +748,7 @@ TEST_CASE("Q14a UiDoc: a legacy two-screen file becomes two views with pixel-exa
 }
 
 TEST_CASE("Q14a UiDoc: the 09-14 single-screen file migrates to identical operator and engineer views") {
-    ScreenLayout single = ScreenLayout::defaultLayout();
+    ScreenLayout single = ScreenLayout::railFactoryLayout();   // 20261104 ZJH P4：09-14 的老文件带左栏（新出厂去掉了左栏）
     single.setVisible(QLatin1String(PanelId::kSideTabs), false);   // 20261019 ZJH 关掉一块：两视图都不该有它（20261022 ZJH 界面 P1-b：右下那块现在是右栏页签）
     QString strErr;
     const UiDoc doc = UiDoc::fromJson(single.toJson(), &strErr);   // 20261019 ZJH 顶层直接是 panels
@@ -936,6 +937,15 @@ TEST_CASE("Q14a UiDoc: factory docs are the old factory layouts converted; the d
     REQUIRE(insp.vecViews.size() == 2);
     CHECK(insp.vecViews.at(0).vecWidgets == uiViewFromLegacy(ScreenLayout::defaultLayout(), QStringLiteral("t"), QStringLiteral("t")).vecWidgets);
     CHECK(insp.vecViews.at(0).vecWidgets == insp.vecViews.at(1).vecWidgets);   // 20261019 ZJH 两个视图出厂一样（同旧两套）
+    // 20261104 ZJH P4（原型对照块 13）：检测出厂没有左栏工位节点栏，画面 0–8 列通高（贴左缘不缩、右边与判定块各缩 2 px），右栏不变
+    for (const UiView& v : insp.vecViews) {   // 20261104 ZJH 操作员 / 工程师两个视图都是
+        CHECK_FALSE(v.find(QStringLiteral("rail")));
+        CHECK(rectOf(v, "image") == QRect(0, 0, 898, 800));
+        CHECK(rectOf(v, "verdict") == QRect(902, 0, 298, 198));
+        CHECK(rectOf(v, "checks") == QRect(902, 202, 298, 396));
+        CHECK(rectOf(v, "sideTabs") == QRect(902, 602, 298, 198));
+        CHECK(v.vecWidgets.size() == 4);   // 20261104 ZJH 画面、判定块、检查项、右栏页签
+    }
     REQUIRE(asmDoc.vecViews.size() == 2);
     const UiView& a = asmDoc.vecViews.at(0);
     // 20261102 ZJH 第 1 刀 A9：看板让出右栏下 2 行给页签（原 800 高占满右栏）
@@ -944,13 +954,17 @@ TEST_CASE("Q14a UiDoc: factory docs are the old factory layouts converted; the d
     CHECK_FALSE(a.find(QStringLiteral("verdict")));
     CHECK_FALSE(a.find(QStringLiteral("checks")));
     CHECK(rectOf(a, "image") == QRect(202, 0, 696, 800));
+    CHECK(rectOf(a, "rail") == QRect(0, 0, 198, 800));   // 20261104 ZJH P4：装配出厂左栏照旧（装配工位在生产网格里没有格子，只能从左栏选）
 }
 
 TEST_CASE("Q14a UiDoc: untouched factory views follow the solution type, edited views stay, widget order does not matter") {
     const UiDoc insp = UiDoc::factoryDoc(false);
     const UiDoc asmDoc = UiDoc::factoryDoc(true);
     CHECK(adaptUiDocToSolution(insp, true) == asmDoc);    // 20261019 ZJH 检测出厂 + 有装配工位 → 装配出厂
-    CHECK(adaptUiDocToSolution(asmDoc, false) == insp);   // 20261019 ZJH 反过来
+    // 20261019 ZJH 反过来。20261104 ZJH P4：装配出厂带左栏、属于带左栏那一代——换成带左栏的检测出厂（视图编号、名字、运行视图同出厂），不是没有左栏的新出厂
+    UiDoc inspRail = insp;
+    for (UiView& v : inspRail.vecViews) v.vecWidgets = uiViewFromLegacy(ScreenLayout::railFactoryLayout(), v.strId, v.strName).vecWidgets;
+    CHECK(adaptUiDocToSolution(asmDoc, false) == inspRail);
     CHECK(adaptUiDocToSolution(insp, false) == insp);     // 20261019 ZJH 类型没变：不动
 
     LayoutSet legacySet;   // 20261019 ZJH Q3 之前的检测出厂（统计可见）也认作没改过
@@ -958,7 +972,9 @@ TEST_CASE("Q14a UiDoc: untouched factory views follow the solution type, edited 
     legacySet.setLayout(Screen::Engineer, legacyInspectionFactoryLayout());
     const UiDoc legacy = UiDoc::fromLegacy(legacySet);
     CHECK(legacy.vecViews.at(0).find(QStringLiteral("stats")));
-    CHECK(adaptUiDocToSolution(legacy, false).vecViews.at(0).vecWidgets == insp.vecViews.at(0).vecWidgets);
+    // 20261104 ZJH P4：Q3 之前的老出厂是存过的布局（带左栏），换成带左栏的检测出厂（11-04 之前它就是换成这一屏），不换成新出厂
+    const QVector<UiWidget> vecRail = uiViewFromLegacy(ScreenLayout::railFactoryLayout(), QStringLiteral("t"), QStringLiteral("t")).vecWidgets;
+    CHECK(adaptUiDocToSolution(legacy, false).vecViews.at(0).vecWidgets == vecRail);
 
     UiDoc edited = insp;   // 20261019 ZJH 第一个视图挪过一块：留着；第二个视图没动：跟着换
     edited.vecViews[0].vecWidgets[0].rc.translate(10, 0);
@@ -969,6 +985,44 @@ TEST_CASE("Q14a UiDoc: untouched factory views follow the solution type, edited 
     UiDoc reversed = insp;   // 20261019 ZJH 先后倒过来（Z 顺序不同）也认出厂
     std::reverse(reversed.vecViews[0].vecWidgets.begin(), reversed.vecViews[0].vecWidgets.end());
     CHECK(adaptUiDocToSolution(reversed, true).vecViews.at(0).vecWidgets == asmDoc.vecViews.at(0).vecWidgets);
+}
+
+// 20261104 ZJH 调机界面重排 P4（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §4 P4「已存过的布局不动」）：
+// 出厂分两代——新一代只有不带左栏的检测出厂（没存过布局的走它）；带左栏一代是 11-04 之前的各套出厂与装配出厂（存过的布局都是这一代）。
+// 没被人改过的出厂照旧随方案类型换，但只在自己那一代里换：存过的带左栏的那屏换来换去都带左栏，没存过的才是新样子
+TEST_CASE("P4 adapt: untouched factory views follow the solution type within their generation - saved rail layouts keep the rail, only the unsaved factory is new") {
+    const auto viewOf = [](const ScreenLayout& l) { return uiViewFromLegacy(l, QStringLiteral("t"), QStringLiteral("t")).vecWidgets; };   // 20261104 ZJH 一套旧布局的控件表
+    const QVector<UiWidget> vecNew = viewOf(ScreenLayout::defaultLayout());           // 20261104 ZJH 新检测出厂（不带左栏）
+    const QVector<UiWidget> vecRail = viewOf(ScreenLayout::railFactoryLayout());      // 20261104 ZJH 带左栏的检测出厂（11-04 之前）
+    const QVector<UiWidget> vecAsm = viewOf(ScreenLayout::defaultAssemblyLayout());   // 20261104 ZJH 装配出厂（带左栏）
+    REQUIRE(vecNew != vecRail);   // 20261104 ZJH 两代确实不一样
+    const auto docOf = [](const QVector<UiWidget>& vec) {   // 20261104 ZJH 两个视图都是这一套的文档
+        UiDoc d;
+        for (UiView& v : d.vecViews) v.vecWidgets = vec;
+        return d;
+    };
+    const auto firstAfter = [&docOf](const QVector<UiWidget>& vec, bool bAsm) { return adaptUiDocToSolution(docOf(vec), bAsm).vecViews.at(0).vecWidgets; };   // 20261104 ZJH 适配后第一个视图
+    // 20261104 ZJH 新一代：检测 ↔ 装配
+    CHECK(firstAfter(vecNew, false) == vecNew);
+    CHECK(firstAfter(vecNew, true) == vecAsm);
+    // 20261104 ZJH 带左栏一代：存过的老检测出厂在检测方案里原样（左栏还在），有装配工位换装配出厂
+    CHECK(firstAfter(vecRail, false) == vecRail);
+    CHECK(firstAfter(vecRail, true) == vecAsm);
+    // 20261104 ZJH 装配出厂（带左栏）回到检测方案：换成带左栏的检测出厂（它属于带左栏这一代，不换成没有左栏的新出厂）
+    CHECK(firstAfter(vecAsm, false) == vecRail);
+    CHECK(firstAfter(vecAsm, true) == vecAsm);
+    // 20261104 ZJH 更老的三套（Q3 之前、P1 之前、11-02 之前的装配）照旧认出厂，换成带左栏的那一代（11-04 之前就是这样换的）
+    for (const ScreenLayout& old : {legacyInspectionFactoryLayout(), q3InspectionFactoryLayout(), p1AssemblyFactoryLayout()}) {
+        const QVector<UiWidget> vecOld = viewOf(old);   // 20261104 ZJH 那一套
+        CHECK(vecOld.size() > 0);
+        CHECK(std::any_of(vecOld.cbegin(), vecOld.cend(), [](const UiWidget& w) { return w.strKind == QStringLiteral("rail"); }));   // 20261104 ZJH 那时都有左栏
+        CHECK(firstAfter(vecOld, false) == vecRail);
+        CHECK(firstAfter(vecOld, true) == vecAsm);
+    }
+    // 20261104 ZJH 带左栏的老出厂被人挪过一块：人改过的，原样
+    QVector<UiWidget> vecMoved = vecRail;
+    vecMoved[0].rc.translate(0, 10);
+    CHECK(firstAfter(vecMoved, true) == vecMoved);
 }
 
 TEST_CASE("Q14a UiDoc: load and save through a file; a missing file is not an error, invalid JSON is") {

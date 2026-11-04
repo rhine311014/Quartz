@@ -257,4 +257,25 @@ QStringList inspectionCamerasOf(const QString& strText, int nCount, const QStrin
     return lstOut;   // 20261103 ZJH 交回（第一台是主帧）
 }
 
+// 20261104 ZJH P4：小签 → 相机（见头文件）——写了名字的原样，空着的按先后起新名字
+QStringList slotCamerasOf(const QStringList& lstSlots, const QStringList& lstKnown, const QStringList& lstTaken, const QString& strPrefix) {
+    QStringList lstAvoid = lstKnown + lstTaken;   // 20261104 ZJH 新名字要避开的：相机目录 + 别的行占的
+    for (const QString& strSlot : lstSlots) {     // 20261104 ZJH 本行明写的也避开（写在后面的也不抢）
+        const QString strName = strSlot.trimmed();   // 20261104 ZJH 去首尾空白
+        if (!strName.isEmpty()) lstAvoid << strName; // 20261104 ZJH 收下
+    }
+    QStringList lstOut;                           // 20261104 ZJH 与小签一一对应
+    for (const QString& strSlot : lstSlots) {     // 20261104 ZJH 按小签先后
+        const QString strName = strSlot.trimmed();   // 20261104 ZJH 写了的名字
+        if (!strName.isEmpty()) {                 // 20261104 ZJH 写了名字：原样
+            lstOut << strName;
+            continue;
+        }
+        const QString strNew = nextFreeName(strPrefix, lstAvoid);   // 20261104 ZJH 空着：第一个没被占的「相机N」（不分大小写比）
+        lstOut << strNew;                         // 20261104 ZJH 交给这个小签
+        lstAvoid << strNew;                       // 20261104 ZJH 后面的空着避开它
+    }
+    return lstOut;   // 20261104 ZJH 交回（空表 = 一个小签都没有）
+}
+
 }  // namespace quartz::ui

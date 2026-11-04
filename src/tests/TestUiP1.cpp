@@ -127,6 +127,8 @@ TEST_CASE("UIP1-migrate-untouched-factory: an untouched pre-P1 factory view beco
     const UiDoc out = adaptUiDocToSolution(doc, false);   // 20261022 ZJH 检测方案
     CHECK(viewHas(out.vecViews[0], PanelId::kSideTabs));            // 20261022 ZJH 没动过的：换成新出厂
     CHECK_FALSE(viewHas(out.vecViews[0], PanelId::kTplStatus));
+    // 20261104 ZJH P4：存过的老布局左栏照旧——换成的是带左栏的那一代检测出厂（不是没有左栏的新出厂）
+    CHECK(out.vecViews[0].vecWidgets == uiViewFromLegacy(ScreenLayout::railFactoryLayout(), QStringLiteral("t"), QStringLiteral("t")).vecWidgets);
     CHECK(out.vecViews[1].vecWidgets == doc.vecViews[1].vecWidgets);   // 20261022 ZJH 改过的：原样
     const UiDoc outAsm = adaptUiDocToSolution(doc, true);   // 20261022 ZJH 装配方案：没动过的换成装配出厂
     CHECK(viewHas(outAsm.vecViews[0], PanelId::kAsmBoard));
@@ -202,5 +204,6 @@ TEST_CASE("Cut 1 A9 adapt: an untouched pre-11-02 assembly factory view is upgra
     CHECK(viewHas(up.vecViews.at(0), PanelId::kSideTabs));                 // 20261102 ZJH 换成新装配出厂
     CHECK(up.vecViews.at(0).vecWidgets == UiDoc::factoryDoc(true).vecViews.at(0).vecWidgets);
     const UiDoc toInsp = adaptUiDocToSolution(oldAsm, false);             // 20261102 ZJH 方案里装配工位没了：换成检测出厂
-    CHECK(toInsp.vecViews.at(0).vecWidgets == UiDoc().vecViews.at(0).vecWidgets);
+    // 20261104 ZJH P4：存过的老布局属于带左栏那一代——换成带左栏的检测出厂（左栏照旧），不是没有左栏的新出厂
+    CHECK(toInsp.vecViews.at(0).vecWidgets == uiViewFromLegacy(ScreenLayout::railFactoryLayout(), QStringLiteral("t"), QStringLiteral("t")).vecWidgets);
 }

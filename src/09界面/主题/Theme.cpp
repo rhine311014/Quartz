@@ -826,6 +826,16 @@ QString Theme::buildStyleSheet(const ThemeTokens& t) {
     ).arg(t.colorRaised.name()).arg(t.colorBorder.name()).arg(t.nRadiusLg).arg(t.nSpace2)   // 20261104 ZJH %1 凸起底、%2 细边、%3 大圆角（签高约 20：胶囊）、%4 左右内边距 8
      .arg(t.colorAccent.name()).arg(t.colorSunken.name()).arg(t.colorTextDim.name());       // 20261104 ZJH %5 悬停强调色、%6 按下凹底、%7 「常用」次要字色
 
+    // ---- 20261104 ZJH 调机界面重排 P4（设计 2026-11-03-quartz-field-layout-design §4 P4，原型 .camchip）：新建方案框检测行的相机小签——
+    // 凸起底、细边、小圆角（不是按钮：点字不做事，只有右边的 × 去掉）；字号跟框里别的字（样式表不写字号，见 UIP1-theme-font）
+    str += QStringLiteral(
+        "QFrame[camChip=\"true\"] {"
+        "  background-color: %1;"
+        "  border: 1px solid %2;"
+        "  border-radius: %3px;"
+        "}"
+    ).arg(t.colorRaised.name()).arg(t.colorBorder.name()).arg(t.nRadiusSm);   // 20261104 ZJH %1 凸起底、%2 细边（边框色）、%3 小圆角
+
     // ---- QComboBox 下拉弹出列表：独立顶层窗口，不受 QWidget 基底规则限制，要单独给底色/文字/边框 ----
     str += QStringLiteral(
         "QComboBox QAbstractItemView {"

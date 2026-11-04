@@ -35,6 +35,8 @@
 //             连了结果的标签 / 灯随记录变（无效值、没算到的说原因）；找不到的显示「—」；受控时灰、拒写，接管后可改；
 //             操作员改要登录（取消不写）；属性面板的开放项下拉按种类过滤；预览是真控件
 //   newsol    20261024 ZJH P2-a2「新建方案」框：缺省名与相机、对位行按点分相机、拒了红字不关框、加减行；方案库空时顶栏入口、权限闸、取消、建成即切过去
+//   newsolchips 20261104 ZJH 调机界面重排 P4：「新建方案」框检测行的相机小签 +「＋ 加相机 ▾」（空着、打新名字、× 去掉、一台到八台）、对位行照旧、建出来绑的是选的相机
+//   p4prod    20261104 ZJH 调机界面重排 P4：生产出厂去掉左栏、多工位并排、右栏不变、窗口最小不超 1600 × 900；存过的带左栏老布局照旧；「界面」页能加回左栏
 //   p3h       20261028 ZJH P3-h：常驻折行说明收进 ⓘ——系统设置页（常规四项、标题旁一句、存储页数据根与「磁盘与清理」页签）、上下限总表表头、
 //             「改工位名」小框；ⓘ 提示是原句、紧跟它解释的控件、普通标签不再带这些长句
 //   p3z       20261028 ZJH P3-z 终审规范轴补缺：工具库类别图标、运行态 chip 不带字形（左状态图标 + 右下拉箭头）、节点设置条按钮图标、
@@ -218,6 +220,7 @@
 #include <QStyle>
 #include <QTimer>
 #include <QToolButton>
+#include <QStandardItemModel>   // 20261104 ZJH P4：新建方案框「＋ 加相机 ▾」列表里哪项灰着（场景 newsolchips）
 #include <QDoubleSpinBox>      // 20261019 ZJH Q14c：数字调整框里面的框
 #include <QMutex>              // 20261019 ZJH Q14c：内存日志槽的锁
 #include <QJsonArray>          // 20261019 ZJH Q14c：锁定参数的清单
@@ -900,7 +903,10 @@ int scenarioRunPlace2() {
     // 20261019 ZJH 评审 B-6：没被人改过的出厂随方案类型换（检测方案收到装配出厂 → 检测出厂）
     pWin->setUiDoc(UiDoc::factoryDoc(true));
     pump(50);
-    expect(pWin->uiDoc() == UiDoc::factoryDoc(false), "an untouched assembly factory document follows the inspection solution");
+    // 20261104 ZJH 调机界面重排 P4：装配出厂带左栏，属于带左栏那一代——回检测方案换成带左栏的检测出厂（存过的布局左栏照旧），不是没有左栏的新出厂
+    UiDoc docRailInsp = UiDoc::factoryDoc(false);   // 20261104 ZJH 视图编号、名字、运行视图同出厂
+    for (UiView& v : docRailInsp.vecViews) v.vecWidgets = uiViewFromLegacy(ScreenLayout::railFactoryLayout(), v.strId, v.strName).vecWidgets;   // 20261104 ZJH 控件换成带左栏的检测出厂
+    expect(pWin->uiDoc() == docRailInsp, "an untouched assembly factory document follows the inspection solution (to the inspection factory of its generation, with the rail)");
     // 20261019 ZJH 评审 B-12：生产态调 openUiDesigner 不开（工程师也不开——操作员先被权限那道闸挡掉，照不出态那道闸；变异 R11）
     PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261019 ZJH 工程师：view2
     pump(150);
@@ -5532,8 +5538,9 @@ int scenarioNewSolution(const QString& strRoot) {
     expect(pDlg->recipeEdit()->text() == QStringLiteral("配方2"), "default recipe name skips the existing recipe", pDlg->recipeEdit()->text());
     expect(pDlg->rowCount() == 1, "one row to start with");
     expect(pDlg->rowKind(0)->currentIndex() == 0 && pDlg->rowName(0)->text() == QStringLiteral("工位1"), "row 1: inspection 工位1", pDlg->rowName(0)->text());
-    expect(pDlg->rowCamera(0)->currentText() == QStringLiteral("C1"), "row 1 takes the first catalog camera", pDlg->rowCamera(0)->currentText());
-    expect(pDlg->rowCamera(0)->isVisible() && !pDlg->rowPositions(0)->isVisible(), "inspection row: camera shown, positions hidden");
+    // 20261104 ZJH 调机界面重排 P4：相机格换成小签 +「＋ 加相机 ▾」（rowCamera / rowCameraCount 撤了）
+    expect(pDlg->rowChipCameras(0) == QStringList{QStringLiteral("C1")}, "row 1 takes the first catalog camera", pDlg->rowChipCameras(0).join(QLatin1Char(',')));
+    expect(pDlg->rowAddCamera(0)->isVisible() && !pDlg->rowPositions(0)->isVisible(), "inspection row: camera shown, positions hidden");
     expect(!pDlg->rowRemove(0)->isEnabled(), "a single row cannot be removed");
     // 20261102 ZJH P4-2（用户 11-01 现场走查第 2 条）：「图像来源」三选一——没枚举到真相机时缺省图片文件夹；选文件夹 / 单张图片当场弹选择框（口子注入），路径写在框里；
     // 用户亲手选过之后开框的人再报「找到真相机」不改它
@@ -5564,20 +5571,28 @@ int scenarioNewSolution(const QString& strRoot) {
     pump(50);
     expect(nextTabStop(pDlg->rowRemove(1)) == pDlg->addRowButton(), "Tab from the last row goes to 再加一个工位 (rows sit between the names and the buttons)");
     expect(pDlg->rowCount() == 2 && pDlg->rowName(1)->text() == QStringLiteral("工位2"), "added row 2: 工位2", pDlg->rowName(1)->text());
-    expect(pDlg->rowCamera(1)->currentText() == QStringLiteral("C2"), "row 2 takes the camera still free", pDlg->rowCamera(1)->currentText());
+    expect(pDlg->rowChipCameras(1) == QStringList{QStringLiteral("C2")}, "row 2 takes the camera still free", pDlg->rowChipCameras(1).join(QLatin1Char(',')));
     expect(pDlg->rowRemove(0)->isEnabled(), "two rows: either can be removed");
     pDlg->rowKind(1)->setCurrentIndex(1);   // 20261024 ZJH 第 2 行改成对位
     pump(50);
     expect(pDlg->rowName(1)->text() == QStringLiteral("对位1"), "an untouched default name follows the kind", pDlg->rowName(1)->text());
-    expect(!pDlg->rowCamera(1)->isVisible() && pDlg->rowPositions(1)->isVisible() && pDlg->rowAlignCameras(1)->isVisible(), "alignment row: positions and assigned cameras shown");
+    expect(!pDlg->rowAddCamera(1)->isVisible() && pDlg->rowPositions(1)->isVisible() && pDlg->rowAlignCameras(1)->isVisible(), "alignment row: positions and assigned cameras shown");
     expect(pDlg->rowPositions(1)->value() == 4 && pDlg->rowPositions(1)->singleStep() == 2, "positions default 4, step 2");
     // 20261024 ZJH 两个点：C1 被检测行占了 → C2、再起新名字「相机1」
     expect(pDlg->rowAlignCameras(1)->text().contains(QStringLiteral("C2、相机1")), "alignment cameras: free catalog camera first, then a new name", pDlg->rowAlignCameras(1)->text());
     pDlg->rowPositions(1)->setValue(6);
     pump(50);
     expect(pDlg->rowAlignCameras(1)->text().contains(QStringLiteral("C2、相机1、相机2")), "six positions: three cameras", pDlg->rowAlignCameras(1)->text());
-    pDlg->rowCamera(0)->setCurrentText(QStringLiteral("C2"));   // 20261024 ZJH 检测行改用 C2：对位行重分
+    {   // 20261024 ZJH 检测行改用 C2：对位行重分（20261104 ZJH P4：小签上加 C2、去掉 C1）
+        QComboBox* pAdd0 = pDlg->rowAddCamera(0);                  // 20261104 ZJH 第 1 行的下拉
+        const int nC2 = pAdd0->findData(QStringLiteral("C2"));     // 20261104 ZJH 列表里的 C2
+        pAdd0->setCurrentIndex(nC2);
+        emit pAdd0->activated(nC2);                                // 20261104 ZJH 同用户点了它
+        pump(30);
+        pDlg->rowChipRemove(0, 0)->click();                        // 20261104 ZJH 去掉 C1
+    }
     pump(50);
+    expect(pDlg->rowChipCameras(0) == QStringList{QStringLiteral("C2")}, "the inspection row is now on C2", pDlg->rowChipCameras(0).join(QLatin1Char(',')));
     expect(pDlg->rowAlignCameras(1)->text().contains(QStringLiteral("C1、相机1、相机2")), "the alignment row re-assigns when the inspection camera changes", pDlg->rowAlignCameras(1)->text());
     pDlg->rowName(1)->setText(QStringLiteral("贴合"));   // 20261024 ZJH 用户改过的名字：换类型不动它
     pDlg->rowKind(1)->setCurrentIndex(0);
@@ -5608,26 +5623,27 @@ int scenarioNewSolution(const QString& strRoot) {
         QApplication::sendEvent(pDlg->solutionEdit(), &evEnter);
         pump(300);   // 20261024 ZJH 默认按钮被回车「点」是 animateClick（约 100 ms 后才松开发 clicked）：等够
         expect(pDlg->isVisible() && !QFileInfo::exists(qv::flowDirOf(strDirA) + QStringLiteral("/方案2.flow.json")), "Enter in the name field neither creates nor closes");
-        const int nItems = pDlg->rowCamera(0)->count();   // 20261024 ZJH 列表里原有几项（相机目录）
-        pDlg->rowCamera(0)->setCurrentText(QStringLiteral("新相机"));
+        // 20261104 ZJH P4：相机打新名字改在「＋ 加相机 ▾」里——回车收成一个小签，不塞进列表
+        QComboBox* pAdd0 = pDlg->rowAddCamera(0);   // 20261104 ZJH 第 1 行的下拉
+        const int nItems = pAdd0->count();          // 20261024 ZJH 列表里原有几项（相机目录 + 空着）
+        pAdd0->lineEdit()->setText(QStringLiteral("新相机"));
         QKeyEvent evEnter2(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
-        QApplication::sendEvent(pDlg->rowCamera(0)->lineEdit(), &evEnter2);
+        QApplication::sendEvent(pAdd0->lineEdit(), &evEnter2);
         pump(50);
-        expect(pDlg->rowCamera(0)->count() == nItems, "a typed camera name is not inserted into the list", QString::number(pDlg->rowCamera(0)->count()));
-        // 20261024 ZJH 改回（20261026 ZJH P2-c4：一格填两台：C2 与目录里没有的「新3」——建成两台相机的检测工位、每台一个图像源）
-        pDlg->rowCamera(0)->setCurrentText(QStringLiteral("C2、新3"));
+        expect(pAdd0->count() == nItems, "a typed camera name is not inserted into the list", QString::number(pAdd0->count()));
+        expect(pDlg->rowChipCameras(0) == (QStringList{QStringLiteral("C2"), QStringLiteral("新相机")}), "the typed name becomes a chip", pDlg->rowChipCameras(0).join(QLatin1Char(',')));
+        pDlg->rowChipRemove(0, 1)->click();   // 20261104 ZJH 去掉它
+        pump(30);
+        // 20261024 ZJH 改回（20261026 ZJH P2-c4：两台：C2 与目录里没有的「新3」——建成两台相机的检测工位、每台一个图像源）
+        pAdd0->lineEdit()->setText(QStringLiteral("新3"));
+        QKeyEvent evEnter3(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QApplication::sendEvent(pAdd0->lineEdit(), &evEnter3);
         pump(50);
-        // 20261103 ZJH 用户 11-03 单工位多相机：台数 4 → 本行列出全部 4 台（格里两台在前，补的避开对位行没占的目录相机不受限）；改回 1 → 按格里的两台
-        expect(pDlg->rowCameraCount(0) != nullptr && pDlg->rowCameraCount(0)->isVisible(), "inspection row: a camera count spin");
-        pDlg->rowCameraCount(0)->setValue(4);
-        pump(20);
-        expect(pDlg->rowAlignCameras(0)->isVisible() && pDlg->rowAlignCameras(0)->text().contains(QStringLiteral("共 4 台"))
-                   && pDlg->rowAlignCameras(0)->text().contains(QStringLiteral("新3")),
-               "count 4: the row lists four cameras", pDlg->rowAlignCameras(0)->text());
-        pDlg->rowCameraCount(0)->setValue(1);
-        pump(20);
-        expect(pDlg->rowAlignCameras(0)->text().contains(QStringLiteral("共 2 台")), "count 1 with two typed: the two typed ones", pDlg->rowAlignCameras(0)->text());
-        expect(!pDlg->rowCameraCount(1)->isVisible(), "alignment row: no camera count");
+        // 20261104 ZJH P4：台数 = 小签个数（台数框撤了，检测多台也不再另列一句「共 N 台」）；对位行不摆下拉
+        expect(pDlg->rowChipCount(0) == 2 && pDlg->rowChipCameras(0) == (QStringList{QStringLiteral("C2"), QStringLiteral("新3")}), "two chips: C2 and the typed 新3",
+               pDlg->rowChipCameras(0).join(QLatin1Char(',')));
+        expect(!pDlg->rowAlignCameras(0)->isVisible(), "an inspection row lists no extra camera sentence (the chips are the cameras)");
+        expect(!pDlg->rowAddCamera(1)->isVisible(), "alignment row: no camera chips");
     }
     expect(!pDlg->runningLabel()->isVisible(), "line not running: no running note");
     pDlg->setLineRunning(true);
@@ -5667,12 +5683,13 @@ int scenarioNewSolution(const QString& strRoot) {
     auto* pDlg2 = new NewSolutionDialog(QJsonObject(), strRoot + QStringLiteral("/recipesEmpty"));   // 20261024 ZJH 空目录、空相机目录（开机没方案）
     pDlg2->show();
     pump(50);
-    expect(pDlg2->solutionEdit()->text() == QStringLiteral("方案1") && pDlg2->rowCamera(0)->currentText() == QStringLiteral("相机1"),
-           "empty catalog: 方案1 and a new camera name", pDlg2->rowCamera(0)->currentText());
+    expect(pDlg2->solutionEdit()->text() == QStringLiteral("方案1") && pDlg2->rowChipCameras(0) == QStringList{QStringLiteral("相机1")},
+           "empty catalog: 方案1 and a new camera name", pDlg2->rowChipCameras(0).join(QLatin1Char(',')));
+    expect(pDlg2->rowChipText(0, 0).contains(QStringLiteral("空着")), "empty catalog: the default chip is an empty slot", pDlg2->rowChipText(0, 0));   // 20261104 ZJH P4
     pDlg2->addRowButton()->click();
     pDlg2->addRowButton()->click();
     pump(50);
-    expect(pDlg2->rowCount() == 3 && pDlg2->rowCamera(2)->currentText() == QStringLiteral("相机3"), "three rows, cameras 相机1–3", pDlg2->rowCamera(2)->currentText());
+    expect(pDlg2->rowCount() == 3 && pDlg2->rowChipCameras(2) == QStringList{QStringLiteral("相机3")}, "three rows, cameras 相机1–3", pDlg2->rowChipCameras(2).join(QLatin1Char(',')));
     pDlg2->rowRemove(1)->click();   // 20261024 ZJH 删中间那行（在它自己的点击信号里）
     pump(50);
     expect(pDlg2->rowCount() == 2 && pDlg2->rowName(0)->text() == QStringLiteral("工位1") && pDlg2->rowName(1)->text() == QStringLiteral("工位3"),
@@ -5714,8 +5731,8 @@ int scenarioNewSolution(const QString& strRoot) {
         expect(pDlgS->sourcePathLabel() && !pDlgS->sourcePathLabel()->isVisible(), "P4-2: camera source: no path shown");
         pDlgS->addRowButton()->click();   // 20261102 ZJH 第 2 行分到空着的 Sim1
         pump(50);
-        expect(pDlgS->rowCamera(1)->currentText() == QStringLiteral("模拟相机（Sim1）"), "P4-2: a simulated catalog camera reads 模拟相机（Sim1）", pDlgS->rowCamera(1)->currentText());
-        expect(pDlgS->rowCamera(0)->findText(QStringLiteral("模拟相机（Sim1）")) >= 0 && pDlgS->rowCamera(0)->findText(QStringLiteral("Sim1")) < 0,
+        expect(pDlgS->rowChipText(1, 0) == QStringLiteral("模拟相机（Sim1）"), "P4-2: a simulated catalog camera reads 模拟相机（Sim1）", pDlgS->rowChipText(1, 0));   // 20261104 ZJH P4：小签上的字
+        expect(pDlgS->rowAddCamera(0)->findText(QStringLiteral("模拟相机（Sim1）")) >= 0 && pDlgS->rowAddCamera(0)->findText(QStringLiteral("Sim1")) < 0,
                "P4-2: the camera list shows it by that label");
         pDlgS->createButton()->click();
         pump(50);
@@ -8446,6 +8463,246 @@ int scenarioJudgeRecent(const QString& strRoot) {
     return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
 }
 
+// ============================================================================
+// 20261104 ZJH 调机界面重排 P4（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §4 P4，原型对照块 13）场景 p4prod：
+// ① 没存过布局（出厂）：生产画面没有左栏工位节点栏，工位画面从左缘铺到右栏、两个工位左右并排，右栏照旧（判定块在上）；窗口最小尺寸不超过 1600 × 900；
+// ② 存过的老布局（11-04 之前的检测出厂，带左栏）照原样读：从方案旁的文件读回来，左栏照旧在、画面照旧 2–8 列；
+// ③ 「界面」页能把左栏加回来：控件库里工位节点栏可插（出厂视图里没有它），插进去点「完成」，生产画面上它就在插的地方
+// ============================================================================
+int scenarioP4Production(const QString& strRoot) {
+    auto* pRig = new DesignUiRig();   // 20261104 ZJH 两个本机工位 S1 / S2、带编辑器（调机态要开设计页）；故意不释放（_Exit 收尾）
+    expect(pRig->setUp(true, strRoot), "rig set up");
+    RunWindow* pWin = pRig->pWin.get();       // 20261104 ZJH 运行画面
+    QWidget* pHost = pWin->panelHost();       // 20261104 ZJH 中央区
+    PermGuard::instance().logout();           // 20261104 ZJH 操作员：看 view1（出厂两个视图一样）
+    pump(150);
+    auto* pRail = pWin->findChild<RailBar*>();          // 20261104 ZJH 左栏工位节点栏
+    auto* pGrid = pWin->findChild<StationGrid*>();      // 20261104 ZJH 工位画面网格
+    auto* pVerdict = pWin->findChild<VerdictBlock*>();  // 20261104 ZJH 判定块
+    expect(pRail && pGrid && pVerdict && pHost, "built-in panels exist");
+    if (!pRail || !pGrid || !pVerdict || !pHost) return g_nFails;
+    // ---- ① 出厂 ----
+    expect(pWin->uiDoc() == UiDoc(), "no saved layout: the run window holds the factory document");
+    expect(!pRail->isVisible(), "factory: no station rail on the production screen");
+    expect(pGrid->isVisible() && pGrid->geometry() == pRig->mapped(QRect(0, 0, 898, 800)), "factory: the station grid spans from the left edge to the right column",
+           rectText(pGrid->geometry()) + QStringLiteral(" host ") + rectText(pHost->rect()));
+    expect(pVerdict->isVisible() && pVerdict->geometry() == pRig->mapped(QRect(902, 0, 298, 198)), "factory: the right column is unchanged (verdict on top)", rectText(pVerdict->geometry()));
+    QList<StationTile*> lstTiles;   // 20261104 ZJH 网格里上屏的格
+    for (StationTile* p : pGrid->findChildren<StationTile*>()) {
+        if (p->isVisible()) lstTiles << p;   // 20261104 ZJH 只认上屏的
+    }
+    std::sort(lstTiles.begin(), lstTiles.end(), [](StationTile* a, StationTile* b) { return a->x() < b->x(); });   // 20261104 ZJH 从左到右
+    expect(lstTiles.size() == 2, "two stations: two tiles on screen", QString::number(lstTiles.size()));
+    if (lstTiles.size() == 2) {   // 20261104 ZJH 两格才比位置
+        const QRect rcA = lstTiles.at(0)->geometry(), rcB = lstTiles.at(1)->geometry();   // 20261104 ZJH 左格、右格（网格内坐标）
+        expect(lstTiles.at(0)->station() == QStringLiteral("S1") && lstTiles.at(1)->station() == QStringLiteral("S2"), "S1 on the left, S2 on the right",
+               lstTiles.at(0)->station() + QLatin1Char(',') + lstTiles.at(1)->station());
+        expect(rcA.top() == rcB.top() && rcA.height() == rcB.height() && rcA.right() < rcB.left(), "the two stations sit side by side (same row, no overlap)",
+               rectText(rcA) + QLatin1Char(' ') + rectText(rcB));
+        expect(rcA.width() * 5 >= pGrid->width() * 2 && rcB.width() * 5 >= pGrid->width() * 2, "each tile takes about half the grid width", rectText(rcA) + QStringLiteral(" of ") + QString::number(pGrid->width()));
+    }
+    {   // 20261104 ZJH 窗口最小尺寸：去掉左栏后照样不超过台架窗口
+        const QSize szMin = pWin->centralWidget() ? pWin->centralWidget()->minimumSizeHint() : QSize();   // 20261104 ZJH 中央区最小尺寸
+        expect(szMin.isValid() && szMin.width() <= 1600 && szMin.height() <= 900, "factory production keeps the window minimum within 1600x900",
+               QString::number(szMin.width()) + QLatin1Char('x') + QString::number(szMin.height()));
+        expect(pWin->width() == 1600 && pWin->height() <= 900, "the window keeps 1600 x 900", QStringLiteral("%1 x %2").arg(pWin->width()).arg(pWin->height()));
+    }
+    devShot(pWin, "p4_production_factory");   // 20261104 ZJH 开发看样子：出厂生产画面
+
+    // ---- ② 存过的老布局：11-04 之前的检测出厂（带左栏），像那时「界面」存下来的那样写在方案旁边，再按方案读回来 ----
+    UiDoc docOld;   // 20261104 ZJH 两个视图的编号、名字、运行视图同出厂
+    const QVector<UiWidget> vecOld{UiWidget{QStringLiteral("rail"), QStringLiteral("rail"), QRect(0, 0, 198, 800), {}},          // 20261104 ZJH 左栏 0–1 列通高
+                                   UiWidget{QStringLiteral("image"), QStringLiteral("image"), QRect(202, 0, 696, 800), {}},       // 20261104 ZJH 画面 2–8 列
+                                   UiWidget{QStringLiteral("verdict"), QStringLiteral("verdict"), QRect(902, 0, 298, 198), {}},   // 20261104 ZJH 判定块
+                                   UiWidget{QStringLiteral("checks"), QStringLiteral("checks"), QRect(902, 202, 298, 396), {}},   // 20261104 ZJH 检查项
+                                   UiWidget{QStringLiteral("sideTabs"), QStringLiteral("sideTabs"), QRect(902, 602, 298, 198), {}}};   // 20261104 ZJH 右栏页签
+    for (UiView& v : docOld.vecViews) v.vecWidgets = vecOld;   // 20261104 ZJH 两个视图都是它
+    const QString strLayout = strRoot + QStringLiteral("/old.layout.json");   // 20261104 ZJH 方案旁那份
+    QString strErr;   // 20261104 ZJH 存 / 读的说明
+    expect(docOld.save(strLayout, &strErr), "the old layout file is written", strErr);
+    pWin->setUiDoc(uiLoadDocFor(strLayout, QString(), &strErr));   // 20261104 ZJH 同组合根：方案旁那份在就只认它
+    pump(250);
+    const UiView* pV1 = pWin->uiDoc().view(QStringLiteral("view1"));   // 20261104 ZJH 读回来、随方案适配过的操作员视图
+    expect(pV1 && pV1->find(QStringLiteral("rail")) && pV1->find(QStringLiteral("rail"))->rc == QRect(0, 0, 198, 800), "a saved layout with the rail keeps it (not swapped for the new factory)");
+    expect(pRail->isVisible() && pRail->geometry() == pRig->mapped(QRect(0, 0, 198, 800)), "the saved layout shows the rail where it was", rectText(pRail->geometry()));
+    expect(pGrid->isVisible() && pGrid->geometry() == pRig->mapped(QRect(202, 0, 696, 800)), "and the grid in columns 2-8 as before", rectText(pGrid->geometry()));
+
+    // ---- ③ 「界面」页把左栏加回来 ----
+    pWin->setUiDoc(UiDoc());   // 20261104 ZJH 回到没存过布局（出厂）
+    pump(150);
+    expect(!pRail->isVisible(), "back to the factory: no rail again");
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261104 ZJH 工程师才能改界面
+    AppMode::instance().setMode(AppMode::Mode::Setup);   // 20261104 ZJH 设计页只在调机态开
+    pump(300);
+    auto* pLog = new SaveLog();   // 20261104 ZJH 存盘记录（不释放）
+    pWin->openUiDesigner(designContext(pWin, pLog));
+    pump(200);
+    UiDesignerPage* pPage = pWin->uiDesigner();   // 20261104 ZJH 设计页
+    expect(pPage && pPage->isOpen(), "designer opened");
+    if (!pPage || !pPage->isOpen()) return g_nFails;
+    QTreeWidgetItem* pItRail = libraryItem(pPage->library(), QStringLiteral("rail"));   // 20261104 ZJH 控件库里的工位节点栏
+    expect(pItRail && (pItRail->flags() & Qt::ItemIsEnabled), "the factory view has no station rail: the library offers it");
+    pPage->insertFromLibrary(QStringLiteral("rail"));   // 20261104 ZJH 同双击：插到左上角
+    pump(100);
+    const QRect rcRail = designRect(pPage, "rail");   // 20261104 ZJH 插进来的设计矩形
+    expect(rcRail.isValid() && rcRail.width() > 0, "inserting puts the rail back into the view", rectText(rcRail));
+    QPushButton* pFinish = nullptr;   // 20261104 ZJH 「完成」
+    for (QPushButton* p : pPage->findChildren<QPushButton*>()) if (p->text() == QStringLiteral("完成")) pFinish = p;
+    expect(pFinish != nullptr, "finish button exists");
+    if (pFinish) pFinish->click();
+    pump(200);
+    AppMode::instance().setMode(AppMode::Mode::Run);   // 20261104 ZJH 生产态：操作员看 view1（设计页改的就是主视图）
+    PermGuard::instance().logout();
+    pump(250);
+    expect(pRail->isVisible() && pRail->geometry() == pRig->mapped(rcRail), "production shows the rail where it was put in 界面", rectText(pRail->geometry()));
+    expect(pLog->vecDocs.size() >= 1 && pLog->vecDocs.last().vecViews.at(0).find(QStringLiteral("rail")), "and the layout with the rail was saved");
+
+    // ---- ④ 没存过布局、方案里来了装配工位又删光：先换装配出厂（左栏照旧），删光后回到没有左栏的新出厂（不落进存过布局那一代的带左栏检测出厂）----
+    pWin->setUiDoc(UiDoc());   // 20261104 ZJH 回到没存过布局
+    pump(100);
+    qv::StationDef stAsm;   // 20261104 ZJH 一个装配工位（装配段是对象就算，isAssemblyStation 的口径）
+    stAsm.strName = QStringLiteral("A1");
+    stAsm.strExecutor = QStringLiteral("local");
+    stAsm.trigger = qv::TriggerMode::Software;
+    stAsm.extra.insert(QStringLiteral("assembly"), QJsonObject());
+    pRig->sol.stations.push_back(stAsm);
+    pWin->reloadStations();   // 20261104 ZJH 同组合根：工位整批换过之后重铺
+    pump(200);
+    expect(pWin->uiDoc().vecViews.at(0).vecWidgets == UiDoc::factoryDoc(true).vecViews.at(0).vecWidgets, "an assembly station arrives: the assembly factory (the rail stays for assembly)");
+    pRig->sol.stations.removeLast();   // 20261104 ZJH 装配工位删光
+    pWin->reloadStations();
+    pump(200);
+    expect(pWin->uiDoc() == UiDoc(), "the assembly station goes: back to the new factory without the rail");
+    expect(!pRail->isVisible(), "and the production screen has no rail again");
+    return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
+}
+
+// ============================================================================
+// 20261104 ZJH 调机界面重排 P4（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §4 P4，原型对照块 14）场景 newsolchips：
+// 新建方案框检测行的相机 / 拍照位置列改成「小签 + ＋ 加相机 ▾」（台数 = 小签个数，替代原来的台数框）：
+//   缺省一个小签（目录里空着的第一台）；下拉列目录里的相机与「空着（之后再接）」，本行已有的灰掉；选一台 = 多一个小签、× 可点；
+//   「空着」起一个新名字（建成模拟相机，之后在图像源里接）；打新名字回车也收、不塞进列表；× 去掉一台、台数减一；只剩一台时 × 灰着并说为什么；
+//   满 8 台下拉灰着并说上限；对位行不摆小签、拍照位置数照旧；建出来的工位相机 = 小签、每台一个图像源、绑的就是选的那几台
+// ============================================================================
+int scenarioNewSolutionChips(const QString& strRoot) {
+    const QString strDir = strRoot + QStringLiteral("/recipesChips");   // 20261104 ZJH 配方目录（空）
+    QDir().mkpath(strDir);   // 20261104 ZJH 要先在
+    QJsonObject oCatalog;    // 20261104 ZJH 相机目录：两台真的 C1 / C2、一台模拟 Sim1
+    oCatalog.insert(QStringLiteral("C1"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Hik")}});
+    oCatalog.insert(QStringLiteral("C2"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Hik")}});
+    oCatalog.insert(QStringLiteral("Sim1"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Sim")}});
+    auto* pDlg = new NewSolutionDialog(oCatalog, strDir);   // 20261104 ZJH 不释放（_Exit 收尾）
+    pDlg->show();
+    pump(100);
+    QComboBox* pAdd = pDlg->rowAddCamera(0);   // 20261104 ZJH 第 1 行的「＋ 加相机 ▾」
+    expect(pAdd != nullptr && pAdd->isVisible(), "an inspection row has a + add camera drop-down");
+    if (!pAdd) return g_nFails;
+    expect(pDlg->rowChipCameras(0) == QStringList{QStringLiteral("C1")} && pDlg->rowChipText(0, 0) == QStringLiteral("C1"),
+           "one chip to start with: the first free catalog camera", pDlg->rowChipCameras(0).join(QLatin1Char(',')));
+    QToolButton* pX = pDlg->rowChipRemove(0, 0);   // 20261104 ZJH 唯一那个小签的 ×
+    expect(pX && !pX->isEnabled() && pX->toolTip().contains(QStringLiteral("至少")), "a single chip cannot be removed: its x is greyed and says why",
+           pX ? pX->toolTip() : QString());
+    const int nC1 = pAdd->findData(QStringLiteral("C1"));                      // 20261104 ZJH 列表里的 C1
+    const int nC2 = pAdd->findData(QStringLiteral("C2"));                      // 20261104 ZJH C2
+    const int nSim = pAdd->findData(QStringLiteral("Sim1"));                   // 20261104 ZJH Sim1
+    const int nEmpty = pAdd->findText(QStringLiteral("空着（之后再接）"));     // 20261104 ZJH 「空着」
+    expect(nC1 >= 0 && nC2 >= 0 && nSim >= 0 && nEmpty >= 0 && pAdd->count() == 4, "the list has the three catalog cameras and 空着（之后再接）", QString::number(pAdd->count()));
+    if (nC1 < 0 || nC2 < 0 || nSim < 0 || nEmpty < 0) return g_nFails;
+    expect(pAdd->itemText(nSim) == QStringLiteral("模拟相机（Sim1）"), "a simulated catalog camera reads 模拟相机（Sim1）", pAdd->itemText(nSim));
+    auto* pModel = qobject_cast<QStandardItemModel*>(pAdd->model());   // 20261104 ZJH 列表的模型（看哪项灰着）
+    expect(pModel && !(pModel->item(nC1)->flags() & Qt::ItemIsEnabled) && (pModel->item(nC2)->flags() & Qt::ItemIsEnabled),
+           "the camera already on the row is greyed in the list, the others are not");
+    const int nItems = pAdd->count();   // 20261104 ZJH 列表原有几项
+    const auto pick = [pAdd](int nIndex) {   // 20261104 ZJH 同用户在下拉里点一项
+        pAdd->setCurrentIndex(nIndex);
+        emit pAdd->activated(nIndex);
+        pump(30);
+    };
+    pick(nC2);   // 20261104 ZJH 加 C2
+    expect(pDlg->rowChipCameras(0) == (QStringList{QStringLiteral("C1"), QStringLiteral("C2")}), "picking C2 adds a second chip", pDlg->rowChipCameras(0).join(QLatin1Char(',')));
+    expect(pAdd->currentText().isEmpty(), "the drop-down goes back to its prompt", pAdd->currentText());
+    expect(pDlg->rowChipRemove(0, 0)->isEnabled() && pDlg->rowChipRemove(0, 1)->isEnabled(), "two chips: either can be removed");
+    pick(nEmpty);   // 20261104 ZJH 加一个空着的
+    expect(pDlg->rowChipCameras(0) == (QStringList{QStringLiteral("C1"), QStringLiteral("C2"), QStringLiteral("相机1")}), "空着 adds a slot under a new name that clashes with nothing",
+           pDlg->rowChipCameras(0).join(QLatin1Char(',')));
+    expect(pDlg->rowChipText(0, 2).contains(QStringLiteral("空着")) && pDlg->rowChipText(0, 2).contains(QStringLiteral("相机1")), "the empty chip says it is empty and its name",
+           pDlg->rowChipText(0, 2));
+    {   // 20261104 ZJH 打一个新名字回车：收成小签，不塞进列表（原来相机格可以直接打目录里没有的名字，这条路留着）
+        pAdd->lineEdit()->setText(QStringLiteral("顶相机"));
+        QKeyEvent evEnter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QApplication::sendEvent(pAdd->lineEdit(), &evEnter);
+        pump(50);
+        expect(pDlg->rowChipCameras(0).value(3) == QStringLiteral("顶相机") && pAdd->count() == nItems && pAdd->currentText().isEmpty(),
+               "a typed name becomes a chip and is not inserted into the list", pDlg->rowChipCameras(0).join(QLatin1Char(',')));
+        expect(pDlg->isVisible() && !QFileInfo::exists(qv::flowDirOf(strDir) + QStringLiteral("/方案1.flow.json")), "Enter in the add box neither creates nor closes");
+    }
+    pDlg->rowChipRemove(0, 1)->click();   // 20261104 ZJH × 去掉 C2（在它自己的点击信号里）
+    pump(50);
+    expect(pDlg->rowChipCameras(0) == (QStringList{QStringLiteral("C1"), QStringLiteral("相机1"), QStringLiteral("顶相机")}), "x removes that camera: one fewer",
+           pDlg->rowChipCameras(0).join(QLatin1Char(',')));
+    for (int i = 0; i < 10 && pDlg->rowChipCount(0) < 8; ++i) pick(nEmpty);   // 20261104 ZJH 加到 8 台
+    expect(pDlg->rowChipCount(0) == 8 && !pAdd->isEnabled() && pAdd->toolTip().contains(QStringLiteral("8")), "eight cameras: the drop-down is greyed and says the limit",
+           QString::number(pDlg->rowChipCount(0)) + QLatin1Char(' ') + pAdd->toolTip());
+    pick(nEmpty);   // 20261104 ZJH 灰着也程序化点一次：不加第 9 台
+    expect(pDlg->rowChipCount(0) == 8, "no ninth camera even when forced", QString::number(pDlg->rowChipCount(0)));
+    while (pDlg->rowChipCount(0) > 1 && pDlg->rowChipRemove(0, pDlg->rowChipCount(0) - 1)) {   // 20261104 ZJH 从后往前去掉，只留 C1
+        pDlg->rowChipRemove(0, pDlg->rowChipCount(0) - 1)->click();
+        pump(20);
+    }
+    expect(pDlg->rowChipCameras(0) == QStringList{QStringLiteral("C1")} && pAdd->isEnabled(), "back to one chip, the drop-down works again", pDlg->rowChipCameras(0).join(QLatin1Char(',')));
+    pDlg->rowChipRemove(0, 0)->click();   // 20261104 ZJH 灰着点也不去掉最后一台
+    pump(30);
+    expect(pDlg->rowChipCount(0) == 1, "the last camera stays");
+    pick(nC2);   // 20261104 ZJH 第 1 行定成 C1 + C2（选的两台）
+    // 20261104 ZJH 第 2 行：缺省分到目录里还空着的 Sim1；换成「空着」
+    pDlg->addRowButton()->click();
+    pump(50);
+    expect(pDlg->rowChipCameras(1) == QStringList{QStringLiteral("Sim1")}, "row 2 takes the catalog camera still free", pDlg->rowChipCameras(1).join(QLatin1Char(',')));
+    QComboBox* pAdd2 = pDlg->rowAddCamera(1);   // 20261104 ZJH 第 2 行的下拉
+    expect(pAdd2 != nullptr, "row 2 has its own drop-down");
+    if (!pAdd2) return g_nFails;
+    pAdd2->setCurrentIndex(pAdd2->findText(QStringLiteral("空着（之后再接）")));
+    emit pAdd2->activated(pAdd2->findText(QStringLiteral("空着（之后再接）")));
+    pump(30);
+    pDlg->rowChipRemove(1, 0)->click();   // 20261104 ZJH 去掉 Sim1，只留空着的
+    pump(50);
+    expect(pDlg->rowChipCameras(1) == QStringList{QStringLiteral("相机1")}, "row 2: only the empty slot, named 相机1", pDlg->rowChipCameras(1).join(QLatin1Char(',')));
+    // 20261104 ZJH 第 3 行：对位——不摆小签与下拉，拍照位置数照旧（缺省 4、步进 2），相机按点分（避开检测行的 C1 / C2 / 相机1）
+    pDlg->addRowButton()->click();
+    pump(50);
+    pDlg->rowKind(2)->setCurrentIndex(1);
+    pump(50);
+    expect(pDlg->rowAddCamera(2) && !pDlg->rowAddCamera(2)->isVisible() && pDlg->rowChipRemove(2, 0) && !pDlg->rowChipRemove(2, 0)->isVisible(),
+           "alignment row: no chips and no drop-down");
+    expect(pDlg->rowPositions(2)->isVisible() && pDlg->rowPositions(2)->value() == 4 && pDlg->rowPositions(2)->singleStep() == 2, "alignment row: positions as before (4, step 2)");
+    expect(pDlg->rowAlignCameras(2)->isVisible() && pDlg->rowAlignCameras(2)->text().contains(QStringLiteral("Sim1、相机2")), "alignment cameras skip the inspection rows' cameras",
+           pDlg->rowAlignCameras(2)->text());
+    pDlg->createButton()->click();   // 20261104 ZJH 新建
+    pump(50);
+    expect(!pDlg->isVisible() && pDlg->result() == QDialog::Accepted, "created: the dialog closes accepted", pDlg->errorLabel()->text());
+    qv::Solution flowBack;   // 20261104 ZJH 读回流程文件
+    QString strErr;          // 20261104 ZJH 读不回的原因
+    expect(flowBack.load(qv::flowDirOf(strDir) + QStringLiteral("/方案1.flow.json"), &strErr), "the flow file loads", strErr);
+    const qv::StationDef* pSt1 = flowBack.station(QStringLiteral("工位1"));   // 20261104 ZJH 两台选的相机
+    expect(pSt1 && pSt1->lstCameras == (QStringList{QStringLiteral("C1"), QStringLiteral("C2")}), "row 1 built with the two picked cameras",
+           pSt1 ? pSt1->lstCameras.join(QLatin1Char(',')) : QString());
+    expect(pSt1 && pSt1->flow.nodes.size() == 2 && pSt1->flow.nodes[1].params.value(QStringLiteral("camera")).toString() == QStringLiteral("C2"),
+           "an image source per camera, the second one bound to C2");
+    expect(flowBack.cameras.value(QStringLiteral("C2")).toObject().value(QStringLiteral("brand")).toString() == QStringLiteral("Hik"), "a picked catalog camera is copied from the catalog");
+    const qv::StationDef* pSt2 = flowBack.station(QStringLiteral("工位2"));   // 20261104 ZJH 空着的那个
+    expect(pSt2 && pSt2->lstCameras == QStringList{QStringLiteral("相机1")} && pSt2->flow.nodes.size() == 1, "row 2 built with its empty slot as one camera and one image source",
+           pSt2 ? pSt2->lstCameras.join(QLatin1Char(',')) : QString());
+    expect(flowBack.cameras.value(QStringLiteral("相机1")).toObject().value(QStringLiteral("brand")).toString() == QStringLiteral("Sim"),
+           "the empty slot is a simulated camera for now (connect the real one later in the image source)");
+    const qv::StationDef* pAsm = flowBack.station(QStringLiteral("对位1"));   // 20261104 ZJH 对位行
+    quartz::assembly::AssemblyDef def;   // 20261104 ZJH 读回装配定义
+    const bool bAsm = pAsm && qv::isAssemblyStation(*pAsm) && quartz::assembly::assemblyDefOf(*pAsm, &def, &strErr);
+    const auto nCalib = std::count_if(def.vecPositions.cbegin(), def.vecPositions.cend(), [](const quartz::assembly::AsmPosition& p) { return p.eRole == quartz::assembly::AsmRole::Calib; });
+    expect(bAsm && def.vecPositions.size() - nCalib == 4 && def.vecPositions.value(0).strCamera == QStringLiteral("Sim1") && def.vecPositions.value(2).strCamera == QStringLiteral("相机2"),
+           "the alignment row: four positions on Sim1 / 相机2 as shown", QString::number(def.vecPositions.size()));
+    return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
+}
+
 // 20261019 ZJH 子进程入口（TestMain 见到 --uidesign-ui-child 就调它，不进 doctest）。argv[2] = 场景，argv[3] = 根目录
 int runUiDesignUiChild(int argc, char** argv) {
 #ifdef _WIN32
@@ -8506,6 +8763,8 @@ int runUiDesignUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("judgesource")) nRc = scenarioJudgeSource(strRoot);     // 20261104 ZJH P1 评审第 2 条：判定那一步与别的步同源（试跑更新就认试跑）
     else if (strScenario == QStringLiteral("judgepage")) nRc = scenarioJudgePage(strRoot);         // 20261104 ZJH P3d：判定页两个入口、图在上表在下、判定列
     else if (strScenario == QStringLiteral("judgerecent")) nRc = scenarioJudgeRecent(strRoot);     // 20261104 ZJH P3d：按最近 20 件定上下限、一步撤销、突出工具
+    else if (strScenario == QStringLiteral("p4prod")) nRc = scenarioP4Production(strRoot);         // 20261104 ZJH P4：生产出厂去掉左栏、多工位并排；老布局不动；「界面」能加回
+    else if (strScenario == QStringLiteral("newsolchips")) nRc = scenarioNewSolutionChips(strRoot);   // 20261104 ZJH P4：新建方案框相机小签
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（见 UiChildSupport.h）
 }
@@ -8760,4 +9019,23 @@ TEST_CASE("P3d judge recent: set limits from the last 20 line pieces - grey with
     INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
     CHECK(nRc == 0);              // 20261104 ZJH 场景全过
     CHECK(strOut.contains(QStringLiteral("PASS judgerecent")));   // 20261104 ZJH 结论行
+}
+
+// 20261104 ZJH 调机界面重排 P4（原型对照块 13）：生产出厂去掉左栏、工位画面从左缘铺到右栏、两个工位左右并排、右栏不变、窗口最小不超 1600 × 900；
+// 存过的老布局（带左栏）从文件读回来照旧有左栏；「界面」页能把左栏加回来
+TEST_CASE("P4 p4prod: the production factory drops the station rail and puts the stations side by side up to the unchanged right column; a saved layout with the rail keeps it; 界面 can put the rail back") {
+    QString strOut;   // 20261104 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("p4prod"), &strOut);   // 20261104 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261104 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS p4prod")));   // 20261104 ZJH 结论行
+}
+
+// 20261104 ZJH 调机界面重排 P4（原型对照块 14）：新建方案框检测行的相机改成小签 +「＋ 加相机 ▾」，台数 = 小签个数；对位行照旧
+TEST_CASE("P4 newsolchips: inspection rows pick cameras as chips from a + add camera drop-down (catalog cameras and an empty slot, typed names too), x removes one down to one, eight at most; alignment rows keep their positions; the built stations bind the picked cameras") {
+    QString strOut;   // 20261104 ZJH 子进程输出
+    const int nRc = runDesignUiChildProcess(QStringLiteral("newsolchips"), &strOut);   // 20261104 ZJH 跑场景
+    INFO(strOut.toStdString());   // 20261104 ZJH 失败时带上输出
+    CHECK(nRc == 0);              // 20261104 ZJH 场景全过
+    CHECK(strOut.contains(QStringLiteral("PASS newsolchips")));   // 20261104 ZJH 结论行
 }

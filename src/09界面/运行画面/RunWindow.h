@@ -759,6 +759,9 @@ private:
     QWidget*                       m_pPanelHost = nullptr;
     QGridLayout*                   m_pPanelGrid = nullptr;    // 20261031 ZJH 面板区的网格布局
     UiDoc                          m_uiDoc;                   // 20261019 ZJH Q14a：画面文档（缺省 = 检测出厂；取代 m_screenLayout / m_layoutSet 两套画面）
+    // 20261104 ZJH 调机界面重排 P4：setUiDoc 收到的原样（读到的文件 / 没读到时的出厂 / 设计页交回的）。方案重铺时从它重新适配，不从已适配过的 m_uiDoc——
+    // 出厂分了两代（没存过布局的新出厂 / 带左栏的老出厂），装配出厂两代共用：从适配过的装配出厂再换回检测会分不清是哪一代
+    UiDoc                          m_uiDocSource;
     QString                        m_strRunView;              // 20261019 ZJH Q14a：此刻上屏的运行视图编号（applyPanels 按登录角色挑）
     FreePlacer*                    m_pFreePlacer = nullptr;   // 20261019 ZJH Q14a：生产态自由摆放（中央区改尺寸时重算，R13）
     SetupNavigator*                m_pNav = nullptr;          // 20261031 ZJH 调机态五步导航

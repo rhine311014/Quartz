@@ -282,17 +282,26 @@ QStringList uiSideTabsPages(const UiView& view) {
 // 20261019 ZJH 没被人改过的出厂随方案类型换（见头文件，R12）
 UiDoc adaptUiDocToSolution(const UiDoc& doc, bool bAssembly) {
     const QString strTmp = QStringLiteral("t");   // 20261019 ZJH 换算出厂视图时的临时编号（只取控件表）
-    const QVector<UiWidget> vecInsp = uiViewFromLegacy(ScreenLayout::defaultLayout(), strTmp, strTmp).vecWidgets;           // 20261019 ZJH 检测出厂
-    const QVector<UiWidget> vecAsm = uiViewFromLegacy(ScreenLayout::defaultAssemblyLayout(), strTmp, strTmp).vecWidgets;    // 20261019 ZJH 装配出厂
+    const QVector<UiWidget> vecInsp = uiViewFromLegacy(ScreenLayout::defaultLayout(), strTmp, strTmp).vecWidgets;           // 20261019 ZJH 检测出厂（20261104 ZJH P4 起不带左栏）
+    const QVector<UiWidget> vecAsm = uiViewFromLegacy(ScreenLayout::defaultAssemblyLayout(), strTmp, strTmp).vecWidgets;    // 20261019 ZJH 装配出厂（带左栏，P4 没改）
+    const QVector<UiWidget> vecRail = uiViewFromLegacy(ScreenLayout::railFactoryLayout(), strTmp, strTmp).vecWidgets;       // 20261104 ZJH P4：11-04 之前的检测出厂（带左栏）
     const QVector<UiWidget> vecLegacy = uiViewFromLegacy(legacyInspectionFactoryLayout(), strTmp, strTmp).vecWidgets;       // 20261019 ZJH Q3 之前的检测出厂
     const QVector<UiWidget> vecQ3 = uiViewFromLegacy(q3InspectionFactoryLayout(), strTmp, strTmp).vecWidgets;               // 20261022 ZJH 界面 P1-b：P1 之前的检测出厂（单独模板状态）
     const QVector<UiWidget> vecAsmP1 = uiViewFromLegacy(p1AssemblyFactoryLayout(), strTmp, strTmp).vecWidgets;           // 20261102 ZJH 第 1 刀 A9：11-02 之前的装配出厂（看板占满、没有页签）
-    const QVector<UiWidget>& vecTo = bAssembly ? vecAsm : vecInsp;   // 20261019 ZJH 换成的那套
+    // 20261104 ZJH 调机界面重排 P4（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §4 P4「已存过的布局不动」）：出厂分两代，只在自己那一代里换——
+    // 新一代只有不带左栏的检测出厂（没存过布局的走它：UiDoc() / uiLoadDocFor 读不到文件时）；
+    // 带左栏一代 = 11-04 之前的各套出厂 + 装配出厂（存过的布局都是这一代）。存过的那屏换来换去左栏照旧，只有没存过的才是新样子
+    const QVector<UiWidget>& vecToNew = bAssembly ? vecAsm : vecInsp;    // 20261019 ZJH 新一代换成的那套
+    const QVector<UiWidget>& vecToRail = bAssembly ? vecAsm : vecRail;   // 20261104 ZJH 带左栏一代换成的那套
     UiDoc out = doc;   // 20261019 ZJH 人改过的原样
     for (UiView& v : out.vecViews) {   // 20261019 ZJH 每个视图各自看
+        if (sameWidgets(v.vecWidgets, vecInsp)) {   // 20261104 ZJH 新一代（没存过布局的检测出厂）
+            v.vecWidgets = vecToNew;                // 20261104 ZJH 随方案换（有装配工位换装配出厂）
+            continue;                               // 20261104 ZJH 这个视图看完了
+        }
         // 20261022 ZJH 界面 P1-b：P1 之前没动过的出厂也认——升级后自动换成带右栏页签的出厂（操作员才看得到报警与历史）
-        if (sameWidgets(v.vecWidgets, vecInsp) || sameWidgets(v.vecWidgets, vecAsm) || sameWidgets(v.vecWidgets, vecLegacy)
-            || sameWidgets(v.vecWidgets, vecQ3) || sameWidgets(v.vecWidgets, vecAsmP1)) v.vecWidgets = vecTo;   // 20261019 ZJH 没被人改过：随方案换（20261102 ZJH 旧装配出厂也认）
+        if (sameWidgets(v.vecWidgets, vecAsm) || sameWidgets(v.vecWidgets, vecRail) || sameWidgets(v.vecWidgets, vecLegacy)
+            || sameWidgets(v.vecWidgets, vecQ3) || sameWidgets(v.vecWidgets, vecAsmP1)) v.vecWidgets = vecToRail;   // 20261019 ZJH 没被人改过：随方案换（20261102 ZJH 旧装配出厂也认；20261104 ZJH P4：换成带左栏那一代）
     }
     return out;   // 20261019 ZJH 返回适配后的文档（不落盘）
 }

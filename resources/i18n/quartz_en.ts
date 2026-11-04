@@ -24615,20 +24615,8 @@ This is not a fault and usually needs no action</translation>
             <translation>Station</translation>
         </message>
         <message>
-            <source>这个检测工位的第一台相机（主帧）；目录里没有的名字先记成模拟相机。要几台在右边「台数」里选</source>
-            <translation>The first camera of this inspection station (main frame); a name not in the catalog starts as a simulated camera. Choose how many cameras in Count on the right</translation>
-        </message>
-        <message>
-            <source> 台</source>
-            <translation> cam(s)</translation>
-        </message>
-        <message>
-            <source>这个工位用几台相机：一次触发每台各拍一张，每台一个图像源；补的相机先挑目录里空着的，不够起新名字（先记成模拟相机）</source>
-            <translation>How many cameras this station uses: each trigger takes one shot per camera, one image source per camera; extra cameras take free catalog cameras first, then new names (simulated at first)</translation>
-        </message>
-        <message>
-            <source>共 %1 台：%2</source>
-            <translation>%1 cameras: %2</translation>
+            <source>加相机</source>
+            <translation>Add camera</translation>
         </message>
         <message>
             <source>相机</source>
@@ -24687,6 +24675,10 @@ This is not a fault and usually needs no action</translation>
             <translation>Simulated camera (%1)</translation>
         </message>
         <message>
+            <source>空着（之后再接）</source>
+            <translation>Empty (connect later)</translation>
+        </message>
+        <message>
             <source> 个拍照位置</source>
             <translation> shot positions</translation>
         </message>
@@ -24709,6 +24701,34 @@ This is not a fault and usually needs no action</translation>
         <message>
             <source>、</source>
             <translation>, </translation>
+        </message>
+        <message>
+            <source>%1（空着）</source>
+            <translation>%1 (empty)</translation>
+        </message>
+        <message>
+            <source>这一台先空着：建好后先记成模拟相机「%1」，之后在图像源里接真相机</source>
+            <translation>This slot stays empty for now: it is created as the simulated camera "%1"; connect the real camera later in the image source</translation>
+        </message>
+        <message>
+            <source>相机目录里没有「%1」：先记成模拟相机，到图像源里再选真相机</source>
+            <translation>"%1" is not in the camera list: it is created as a simulated camera; pick the real camera later in the image source</translation>
+        </message>
+        <message>
+            <source>去掉这一台（%1）</source>
+            <translation>Remove this camera (%1)</translation>
+        </message>
+        <message>
+            <source>检测工位至少要一台相机：先加一台，再去掉这一台</source>
+            <translation>An inspection station needs at least one camera: add another one first, then remove this one</translation>
+        </message>
+        <message>
+            <source>一个检测工位最多 %1 台相机：先去掉一台再加</source>
+            <translation>An inspection station takes at most %1 cameras: remove one before adding another</translation>
+        </message>
+        <message>
+            <source>加一台相机：选相机目录里的，或「空着（之后再接）」先占一个位；也可以直接打一个新名字回车（先记成模拟相机）。一次触发每台各拍一张，每台一个图像源</source>
+            <translation>Add a camera: pick one from the camera list, or "Empty (connect later)" to hold a slot; you can also type a new name and press Enter (created as a simulated camera). One trigger takes one image per camera, each camera gets its own image source</translation>
         </message>
     </context>
     <context>

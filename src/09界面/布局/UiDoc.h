@@ -142,6 +142,8 @@ QStringList uiSideTabsPages(const UiView& view);
 
 // 20261019 ZJH Q3-R5 延续（R12）：某个视图的控件与某套出厂（检测 / 装配 / Q3 之前的检测）一模一样（顺序不论）→ 换成方案类型对应的那套；
 // 人改过的原样。纯函数，不落盘
+// 20261104 ZJH 调机界面重排 P4：出厂分两代、只在自己那一代里换——没有左栏的检测出厂（新一代，没存过布局的走它）↔ 装配出厂；
+// 带左栏的各套（ScreenLayout::railFactoryLayout、更老的三套、装配出厂）↔ 带左栏的检测出厂 / 装配出厂。存过的布局都是带左栏那一代，换来换去左栏照旧
 UiDoc adaptUiDocToSolution(const UiDoc& doc, bool bAssembly);
 
 // 20261019 ZJH 存盘函数（评审 B-3 / A-7 / A-M10）：返回空 = 存好；非空 = 存不到的原因（设计页说出来，不记成已存，下一次再试）。bFinal = 完成 / 关页那一次

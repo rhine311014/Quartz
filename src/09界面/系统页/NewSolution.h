@@ -74,4 +74,10 @@ QStringList autoAlignCameras(int nPoints, const QStringList& lstKnown, const QSt
 // 补的先挑目录里空着的（不在 lstTaken、不与格里重名），不够再起 strPrefix + N 的新名字（同 autoAlignCameras）。格里填的比台数多时按格里的
 QStringList inspectionCamerasOf(const QString& strText, int nCount, const QStringList& lstKnown, const QStringList& lstTaken, const QString& strPrefix);
 
+// 20261104 ZJH 调机界面重排 P4（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §4 P4，原型对照块 14）：
+// 「新建方案」框检测行的相机小签 → 这一行的相机（与 lstSlots 一一对应、先后不变）。写了名字的小签原样（去首尾空白）；
+// 空串 = 「空着（之后再接）」：起 strPrefix + N 的新名字，避开相机目录 lstKnown、lstTaken（各行明写的与前面行起好的）、本行的其余小签与本行先起的——
+// 新名字不在目录里，buildNewSolution 把它建成模拟相机，建好后在图像源里接真相机
+QStringList slotCamerasOf(const QStringList& lstSlots, const QStringList& lstKnown, const QStringList& lstTaken, const QString& strPrefix);
+
 }  // namespace quartz::ui
