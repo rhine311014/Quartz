@@ -88,7 +88,8 @@ QString StepBar::stepToolTip(InspectStep step) const {
     const int nIndex = static_cast<int>(step);   // 20261103 ZJH 下标
     if (nIndex < 0 || nIndex >= m_vecSteps.size()) return QString();   // 20261103 ZJH 越界：没有
     const InspectStepInfo& s = m_vecSteps.at(nIndex);   // 20261103 ZJH 这一步
-    const QString strHead = s.strWhy.isEmpty() ? inspectStepName(s.step) : inspectStepName(s.step) + QStringLiteral("：") + s.strWhy;   // 20261103 ZJH 第一行
+    // 20261103 ZJH 第一行（20261104 ZJH P3b 顺手：「名字：说明」的冒号原来是裸字面量，i18n check 报漏包——放进 translate，英文界面用半角冒号）
+    const QString strHead = s.strWhy.isEmpty() ? inspectStepName(s.step) : QCoreApplication::translate("quartz::ui::StepBar", "%1：%2").arg(inspectStepName(s.step), s.strWhy);
     QString strGo;   // 20261103 ZJH 第二行：点了去哪
     switch (s.eGo) {   // 20261103 ZJH 按去处
     case InspectStepGo::Tool:    strGo = QCoreApplication::translate("quartz::ui::StepBar", "点一下选中「%1」").arg(s.strTool); break;   // 20261103 ZJH 选中工具

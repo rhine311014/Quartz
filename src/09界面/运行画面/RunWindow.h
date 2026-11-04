@@ -818,6 +818,8 @@ private:
     // 20261104 ZJH P1 评审第 8 条：placeTemplateCell 的闸——正在摆（摆的过程中藏工作区会让正在敲的输入框交值、交值又经信号回来要摆）或在一次合批里时，
     // 再来的只记一笔，摆完 / 合批结束按最新状态再摆一次；真摆在 placeTemplateCellNow，样子没变（部件、格子、显隐都对）就不动网格
     void placeTemplateCellNow();       // 20261104 ZJH 真摆那一格（样子没变跳过）
+    // 20261104 ZJH P3b：模板页的右栏交到整页右栏上块最前（参数面板跳过模板区已有的键）/ 收回模板页（参数面板列全）；幂等
+    void setTemplateSideOnColumn(bool bOut);
     int  m_nCellHold = 0;              // 20261104 ZJH >0 = 正在摆或在合批里：再来的摆放只记一笔
     bool m_bCellPending = false;       // 20261104 ZJH 闸住期间有人要摆：放闸时按最新状态补摆一次
     int  m_nCellPlacements = 0;        // 20261104 ZJH 中间那一格真动过几回（用例看一次选中摆了几次）
@@ -838,6 +840,7 @@ private:
     // 右 2 列是整页右栏（SetupSideColumn）：上块选中图像源时装图像源页；下块是工作区说明栏整个交过来（「最近一次」在最前）。
     // 20261104 ZJH P2a：上块改装编辑器的参数面板（SideParamPanel：说明、未标定、图像源页、判定 / 专家 / 显示三组），一直露、标题跟着面板
     // 图集不在左栏页签里了：选中图像源时摆在中间工作区下方 (6,3,2,7)，工作区让成 (1,3,5,7)
+    // 20261104 ZJH P3b：模板页就地摆着时中 6 / 右 3——模板页 (1,3,7,6)、整页右栏 (1,9,7,3)，模板页的右栏交到整页右栏上块（setTemplateSideOnColumn）
     bool benchSourceSelected() const;  // 20261103 ZJH 编辑区此刻单选的是不是图像源
     void syncBenchSelection();         // 20261103 ZJH 选中变了（或流程变了）：「最近一次」选中行、图集带该不该摆（变了才重摆那一格）；20261104 ZJH P2a：上块不再由这里露 / 藏
     void refreshRecentRuns();          // 20261103 ZJH 「最近一次」按工具流程那一份流程与简报重排

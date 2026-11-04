@@ -29669,6 +29669,10 @@ Starting now will judge every part NG. Start anyway?</translation>
     <context>
         <name>quartz::ui::StepBar</name>
         <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
+        <message>
             <source>点一下选中「%1」</source>
             <translation>Click to select "%1"</translation>
         </message>
@@ -30743,6 +30747,18 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>换到这个工具的工作区：输入图、连线、结果、触发都在那里（左上「‹ 模板」回来）</source>
             <translation>Switch to this tool's workspace: input image, connections, results and triggers are there ("‹ Template" at the top left brings you back)</translation>
+        </message>
+        <message>
+            <source>画模板</source>
+            <translation>Draw template</translation>
+        </message>
+        <message>
+            <source>在图上画；画好点「训练」</source>
+            <translation>Draw on the image; press Train when done</translation>
+        </message>
+        <message>
+            <source>模型框、掩模、负区域、原点画了先进草稿，点「训练」才生效（回测、留版本）；擦边在调机时马上重训</source>
+            <translation>Model box, mask, clutter region and origin go into the draft first and take effect when you press Train (backtest, new version); erasing an edge retrains right away during setup</translation>
         </message>
         <message>
             <source>用当前这张图训练：自动拿最近的生产图回测、留一个版本；比之前差也照样换上并标红（训练图上都找不到才不换），后悔用「撤回」或 Ctrl+Z</source>

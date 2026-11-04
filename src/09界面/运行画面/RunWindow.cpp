@@ -65,6 +65,7 @@
 #include "RenameStationDialog.h"   // 20261024 ZJH P2-a5「改工位名」小框    // 20261024 ZJH P2-a3：「加工位」小框
 #include "SetupStationList.h"    // 20261024 ZJH P2-a3：调机态左栏工位列表
 #include "SetupSideColumn.h"     // 20261103 ZJH S1a：调机态整页右栏
+#include "SideParamPanel.h"      // 20261104 ZJH P3b：模板区交到右栏时让参数面板跳过模板区已有的键
 #include "StepBar.h"             // 20261103 ZJH S1b：检测工位调机态的步骤条
 #include "StepPages.h"           // 20261103 ZJH S1b：判定 / 输出 / 运行三个步骤页
 #include "ExposePage.h"          // 20261103 ZJH S1b：配方参数和结果页（换父进「输出」步骤页）
@@ -140,10 +141,18 @@ constexpr int kSetupBarRows = 1;     // 编辑器顶栏（添加工具/试跑/�
 constexpr int kSetupImageRows = 4;   // 中央：图像（预览条），顶栏下面；装配工位时摆阶段板
 constexpr int kStationListRows = 2;  // 20261024 ZJH P2-a3：调机态左栏顶上的工位列表（检测工位时工具流程、装配工位时工具库各让出这几行）
 // 20261103 ZJH S1a（设计 2026-11-03-quartz-field-layout-design §3）：检测工位调机态 左 3 / 中 7 / 右 2
-constexpr int kBenchCols = 7;        // 中间：工具工作区 / 模板就地那一格 / 图集带（第 3–9 列）
+constexpr int kBenchCols = 7;        // 中间：工具工作区 / 步骤页 / 图集带（第 3–9 列）
 constexpr int kSideCols = 2;         // 右边：整页右栏（第 10–11 列）
+// 20261104 ZJH P3b（设计 §3「选中模板类工具（形状匹配、产品 Mark、标定模板）时右栏放宽到 3 列、中间 6 列」）：模板页就地摆着时
+// 中间 6 列（第 3–8 列）、整页右栏 3 列（第 9–11 列，模板页的右栏交到它上块）；换回别的工具恢复 7 / 2
+constexpr int kBenchColsTpl = 6;     // 中间：模板就地那一格
+constexpr int kSideColsTpl = 3;      // 右边：整页右栏（装模板区 + 参数面板）
 constexpr int kImageSetRows = 2;     // 选中图像源时图集带占工作区下面这几行
 static_assert(3 + kBenchCols + kSideCols == 12, "inspection setup columns must add up to 12");   // 左 3 + 中 + 右 = 网格 12 列
+static_assert(3 + kBenchColsTpl + kSideColsTpl == 12, "template-in-place columns must add up to 12");   // 20261104 ZJH P3b：模板就地时也是 12 列
+// 20261104 ZJH P3b：中间那一格 / 整页右栏此刻各占几列——按「此刻那一格是不是模板就地」取
+constexpr int benchColsFor(bool bTplInCell) { return bTplInCell ? kBenchColsTpl : kBenchCols; }   // 20261104 ZJH 中间
+constexpr int sideColsFor(bool bTplInCell) { return bTplInCell ? kSideColsTpl : kSideCols; }      // 20261104 ZJH 右栏
 
 // 20260907 ZJH U1-c Task 3：一条记录 → 格子顶部那块迷你判定块该显示什么（简报口径）。与右栏大判定块
 // （onFlushed/replayStationFromCache 里那两处 setVerdict）**故意不同**：大判定块对 bHasFrame==false 的超时
@@ -2558,6 +2567,11 @@ void RunWindow::setTemplatePage(TemplatePage* pPage) {
         m_bTplShowWorkspace = true;    // 20261103 ZJH 那一格换成工具面板
         placeTemplateCell();           // 20261103 ZJH 当场摆
     });
+    // 20261104 ZJH P3b：模板页右栏重建过（换了条目 / 结构变了）——交在整页右栏时，参数面板跳过的键跟着换（换个工具，模板区列的键不一样）
+    connect(pPage, &TemplatePage::sideRebuilt, this, [this] {
+        if (!m_pTemplatePage || !m_pTemplatePage->sideHandedOut() || !m_pSideColumn || !m_pSideColumn->paramPanel()) return;   // 20261104 ZJH 没交出去：参数面板列全，不管
+        m_pSideColumn->paramPanel()->setSkipKeys(m_pTemplatePage->sideKeys());   // 20261104 ZJH 键集没变时它自己不动
+    });
     // 20261103 ZJH 整页做（向导 / 位置工位 Mark）时的返回：回到来的那一页
     connect(pPage, &TemplatePage::backRequested, this, [this] {
         if (m_pTemplatePage) m_pTemplatePage->setBackButton(QString());   // 20261103 ZJH 返回按钮收起
@@ -2958,6 +2972,7 @@ void RunWindow::syncTemplateEmbed() {
     if (!m_bTplEmbedded) return;   // 20261103 ZJH 本来就没就地
     m_bTplEmbedded = false;        // 20261103 ZJH 不再就地
     m_bTplShowWorkspace = false;   // 20261103 ZJH 工具面板态也清掉
+    setTemplateSideOnColumn(false);        // 20261104 ZJH P3b：右栏收回模板页、参数面板列全（去生产态 / 整页时 placeTemplateCell 不摆，这里先收）
     m_pTemplatePage->setEmbedded(false);   // 20261103 ZJH 模板页回整页的样子
     placeTemplateCell();                   // 20261103 ZJH 那一格换回工作区
 }
@@ -3057,20 +3072,33 @@ void RunWindow::placeTemplateCell() {
 // 部件、格子、显隐都对就不动网格（不摘不挂、不藏不露：工作区与模板页里嵌着原生 HALCON 窗口，一次选中连摆几次会闪）
 void RunWindow::placeTemplateCellNow() {
     if (AppMode::instance().mode() != AppMode::Mode::Setup || !m_bInspectionLayout || setupCoverPage() || !m_pFlowWorkspace || !m_pPanelGrid) return;   // 20261103 ZJH 只管工作台的检测两栏
-    // 20261104 ZJH w 此刻摆在中间那一格（行 nRow 起、占 nRows 行、中间 7 列）且露着
-    auto fnAt = [this](QWidget* w, int nRow, int nRows) {
+    // 20261104 ZJH w 此刻摆在中间那一格（行 nRow 起、占 nRows 行、中间 nCols 列）且露着（20261104 ZJH P3b：列数随模板就地 6 / 别的 7）
+    auto fnAt = [this](QWidget* w, int nRow, int nRows, int nCols) {
         const int nIdx = w ? m_pPanelGrid->indexOf(w) : -1;          // 20261104 ZJH 在网格里的下标
         if (nIdx < 0 || w->isHidden()) return false;                  // 20261104 ZJH 不在网格 / 藏着
         int r = -1, c = -1, rs = -1, cs = -1;                         // 20261104 ZJH 格子位置
         m_pPanelGrid->getItemPosition(nIdx, &r, &c, &rs, &cs);        // 20261104 ZJH 取位置
-        return r == nRow && c == 3 && rs == nRows && cs == kBenchCols;   // 20261104 ZJH 格子对上
+        return r == nRow && c == 3 && rs == nRows && cs == nCols;     // 20261104 ZJH 格子对上
     };
     // 20261104 ZJH w 此刻不在网格里且藏着（没建 = 算对）
     auto fnOff = [this](QWidget* w) { return !w || (m_pPanelGrid->indexOf(w) < 0 && w->isHidden()); };
+    // 20261104 ZJH P3b：整页右栏按此刻的列宽摆在中间那一格右边（模板就地 3 列、别的 2 列）——格子对就不动；右栏是普通部件，只 removeWidget / addWidget。
+    // 右栏此刻不在网格里（还没摆 / 装配排法摘掉了）不归这里摆
+    auto fnPlaceSide = [this](bool bTplCell) {
+        const int nIdx = m_pSideColumn ? m_pPanelGrid->indexOf(m_pSideColumn) : -1;   // 20261104 ZJH 右栏在网格里的下标
+        if (nIdx < 0) return;                                                         // 20261104 ZJH 不在网格：不归这里
+        const int nCol = 3 + benchColsFor(bTplCell);                                  // 20261104 ZJH 从第几列起
+        const int nCols = sideColsFor(bTplCell);                                      // 20261104 ZJH 占几列
+        int r = -1, c = -1, rs = -1, cs = -1;                                         // 20261104 ZJH 此刻的格子
+        m_pPanelGrid->getItemPosition(nIdx, &r, &c, &rs, &cs);                        // 20261104 ZJH 取位置
+        if (r == kSetupBarRows && c == nCol && rs == kLayoutRows - kSetupBarRows && cs == nCols) return;   // 20261104 ZJH 已经对：不动
+        m_pPanelGrid->removeWidget(m_pSideColumn);                                    // 20261104 ZJH 摘下（父子关系不动，仍露着）
+        m_pPanelGrid->addWidget(m_pSideColumn, kSetupBarRows, nCol, kLayoutRows - kSetupBarRows, nCols);   // 20261104 ZJH 按新列宽摆回
+    };
     QWidget* const arrSteps[] = {m_pJudgePage, m_pOutputPage, m_pRunPage};   // 20261104 ZJH 三个步骤页（没建 = 空）
     if (m_pStepPageOn) {   // 20261103 ZJH S1b：摆步骤页——工作区、模板页、图集带摘下藏起（只 removeWidget，不换父：工作区与模板页里都嵌着原生 HALCON 窗口）
         // 20261104 ZJH 样子没变：步骤页在那一格露着，别的步骤页、工作区、模板页、图集带都摘着藏着
-        bool bSame = fnAt(m_pStepPageOn, kSetupBarRows, kLayoutRows - kSetupBarRows) && fnOff(m_pFlowWorkspace) && fnOff(m_pTemplatePage.data())
+        bool bSame = fnAt(m_pStepPageOn, kSetupBarRows, kLayoutRows - kSetupBarRows, kBenchCols) && fnOff(m_pFlowWorkspace) && fnOff(m_pTemplatePage.data())
                      && (!m_bStepPagesInTabs || fnOff(m_pImageSet));
         for (QWidget* w : arrSteps) {   // 20261104 ZJH 别的步骤页
             if (w && w != m_pStepPageOn && !fnOff(w)) bSame = false;   // 20261104 ZJH 还在网格里 / 露着
@@ -3094,6 +3122,8 @@ void RunWindow::placeTemplateCellNow() {
         }
         m_bImageSetPlaced = false;                // 20261103 ZJH 图集带摘了
         setImageStripShown(false);                // 20261104 ZJH P3a：图下那一条也藏（工作区摘下了）
+        fnPlaceSide(false);                       // 20261104 ZJH P3b：步骤页那一格 7 列，右栏回 2 列
+        setTemplateSideOnColumn(false);           // 20261104 ZJH P3b：模板页摘下了——它的右栏收回模板页
         // 20261103 ZJH 顶栏排到网格最后（理由见下面同一段；20261104 ZJH 已经在最后就不动）
         if (m_pFlowBar && m_pPanelGrid->indexOf(m_pFlowBar) >= 0 && m_pPanelGrid->indexOf(m_pFlowBar) != m_pPanelGrid->count() - 1) {
             m_pPanelGrid->removeWidget(m_pFlowBar);                      // 20261103 ZJH 摘下（父子关系不动，仍露着）
@@ -3109,8 +3139,9 @@ void RunWindow::placeTemplateCellNow() {
     const bool bStrip = !bTpl && m_bStepPagesInTabs && m_pImageSet && benchSourceSelected();   // 20261104 ZJH 图下那一条该露
     const bool bImageSet = bStrip && m_bImageSetOpen;   // 20261104 ZJH 整块图集面板该摆（展开着）
     const int nCellRows = kLayoutRows - kSetupBarRows - (bImageSet ? kImageSetRows : 0);   // 20261103 ZJH 这一格占几行
+    const int nCellCols = benchColsFor(bTpl);   // 20261104 ZJH P3b：这一格占几列（模板就地 6、工作区 7）
     // 20261104 ZJH 样子没变：要露的在那一格露着、要藏的摘着藏着、三个步骤页都摘着藏着、图集带该摆在下面就摆着（不该就摘着藏着）
-    bool bSame = fnAt(pOn, kSetupBarRows, nCellRows) && fnOff(pOff);
+    bool bSame = fnAt(pOn, kSetupBarRows, nCellRows, nCellCols) && fnOff(pOff);
     for (QWidget* w : arrSteps) {   // 20261104 ZJH 三个步骤页
         if (!fnOff(w)) bSame = false;   // 20261104 ZJH 还有步骤页在网格里 / 露着
     }
@@ -3119,7 +3150,7 @@ void RunWindow::placeTemplateCellNow() {
         int r = -1, c = -1, rs = -1, cs = -1;                     // 20261104 ZJH 它的格子
         if (nIdxSet >= 0) m_pPanelGrid->getItemPosition(nIdxSet, &r, &c, &rs, &cs);   // 20261104 ZJH 在网格里才取
         // 20261104 ZJH 该摆就摆对了、不该摆就摘着藏着
-        const bool bSetOk = bImageSet ? (nIdxSet >= 0 && !m_pImageSet->isHidden() && r == kSetupBarRows + nCellRows && c == 3 && rs == kImageSetRows && cs == kBenchCols)
+        const bool bSetOk = bImageSet ? (nIdxSet >= 0 && !m_pImageSet->isHidden() && r == kSetupBarRows + nCellRows && c == 3 && rs == kImageSetRows && cs == nCellCols)
                                       : fnOff(m_pImageSet);
         if (!bSetOk) bSame = false;   // 20261104 ZJH 图集带不对
     }
@@ -3135,12 +3166,13 @@ void RunWindow::placeTemplateCellNow() {
             pOff->hide();                       // 20261103 ZJH 藏起
         }
         m_pPanelGrid->removeWidget(pOn);        // 20261103 ZJH 先摘再摆，免得同一部件在布局里两项
-        m_pPanelGrid->addWidget(pOn, kSetupBarRows, 3, nCellRows, kBenchCols);   // 20261103 ZJH 同工作区那一格（中间 7 列、顶栏下面；20261103 ZJH S1a：原右 9 列，右 2 列让给整页右栏）
+        // 20261103 ZJH 同工作区那一格（中间 7 列、顶栏下面；20261103 ZJH S1a：原右 9 列，右 2 列让给整页右栏）（20261104 ZJH P3b：模板就地 6 列，右栏放宽到 3 列）
+        m_pPanelGrid->addWidget(pOn, kSetupBarRows, 3, nCellRows, nCellCols);
         pOn->show();                            // 20261103 ZJH 露出
         if (m_pImageSet && m_bStepPagesInTabs) {   // 20261103 ZJH S1a：图集带（接了编辑器、挪进了网格才归这里管）
             m_pPanelGrid->removeWidget(m_pImageSet);   // 20261103 ZJH 先摘（不在布局里时无事）
             if (bImageSet) {                           // 20261103 ZJH 选中图像源：摆在工作区下面
-                m_pPanelGrid->addWidget(m_pImageSet, kSetupBarRows + nCellRows, 3, kImageSetRows, kBenchCols);
+                m_pPanelGrid->addWidget(m_pImageSet, kSetupBarRows + nCellRows, 3, kImageSetRows, nCellCols);
                 m_pImageSet->show();                   // 20261103 ZJH 露出
             } else {
                 m_pImageSet->hide();                   // 20261103 ZJH 别的工具 / 模板就地：藏起
@@ -3150,6 +3182,10 @@ void RunWindow::placeTemplateCellNow() {
     }
     m_bImageSetPlaced = bStrip;             // 20261103 ZJH 记下（选中变了比它决定要不要重摆；20261104 ZJH P3a：记的是图下那一条）
     setImageStripShown(bStrip);             // 20261104 ZJH P3a：图下那一条露 / 藏（不动网格：它住在工作区里）
+    // 20261104 ZJH P3b（设计 §3、§4 P3「模板：右栏放宽到 3 列」）：模板就地时右栏 3 列、模板页的右栏交到它上块（参数面板在下面、不重复列模板区的键）；
+    // 摆工作区时右栏回 2 列、模板区收回模板页。都只动普通部件（右栏、模板区），模板页本身只在网格里挪
+    fnPlaceSide(bTpl);
+    setTemplateSideOnColumn(bTpl);
     // 20261103 ZJH S1a：编辑器顶栏重新排到网格最后——QGridLayout 按加入先后把跨列部件的最小宽摊到列上：顶栏（9 列、最小约 1040）先摊，
     // 右栏 2 列各分到 1/9，中间 7 列随后又按工作区的最小宽撑开，两份叠起来把窗口最小宽撑过台架的 1600（实测 1603）；
     // 顶栏最后摊时中间 + 右栏已经够它，它不再往上加（实测 1534）。只是换个先后，格子位置不变；顶栏是普通部件，不换父、不藏
@@ -3168,6 +3204,23 @@ void RunWindow::placeTemplateCellNow() {
             if (pPage && m_bTplEmbedded && !m_bTplShowWorkspace && pPage->isVisible()) pPage->activate();   // 20261103 ZJH 还就地着才刷
         });
     }
+}
+
+// 20261104 ZJH P3b（设计 §4 P3「模板」，原型 paramsHtml 的 shape 分支在整页右栏）：模板页的右栏（普通部件：状态、键值、查找 / 建模参数、回测、版本）
+// 交到整页右栏上块最前 / 收回模板页。交出去时参数面板不再列模板区已有的键（同一个键两个编辑器、两条写路）；收回时参数面板列全。
+// 模板页本身（嵌着原生 HALCON 窗口）不换父，换父的只有它的右栏那一块
+void RunWindow::setTemplateSideOnColumn(bool bOut) {
+    if (!m_pTemplatePage || !m_pSideColumn) return;          // 20261104 ZJH 没接模板页 / 没有整页右栏
+    SideParamPanel* pPanel = m_pSideColumn->paramPanel();    // 20261104 ZJH 参数面板（编辑器先没了时为空）
+    if (bOut) {                                              // 20261104 ZJH 交出去
+        m_pTemplatePage->setSideHandedOut(true);             // 20261104 ZJH 模板页取出它（已交出去时不动）
+        if (QWidget* pSide = m_pTemplatePage->sidePanel(); pSide && m_pSideColumn->templatePanel() != pSide) m_pSideColumn->setTemplatePanel(pSide);   // 20261104 ZJH 换父进上块最前
+        if (pPanel) pPanel->setSkipKeys(m_pTemplatePage->sideKeys());   // 20261104 ZJH 参数面板别再列模板区已有的键
+        return;                                              // 20261104 ZJH 交完
+    }
+    if (pPanel) pPanel->setSkipKeys(QStringList());          // 20261104 ZJH 参数面板列全
+    m_pSideColumn->setTemplatePanel(nullptr);                // 20261104 ZJH 右栏忘掉它
+    m_pTemplatePage->setSideHandedOut(false);                // 20261104 ZJH 模板页收回（换父回滚动区；没交出去时不动）
 }
 
 // 20261103 ZJH S1b：这个工位最近一次的检查项——产线上最近一条记录优先；没有就用编辑器最近一次本地试跑的（节点名已换成方案名；编辑器不在这个工位 / 没试跑过给空）。
@@ -4847,6 +4900,7 @@ void RunWindow::placeSetupLayout() {
         }
         m_bImageSetPlaced = false;     // 20261103 ZJH S1a：图集带摘了
         setImageStripShown(false);     // 20261104 ZJH P3a：图下那一条也藏（工作区回原样子）
+        setTemplateSideOnColumn(false);   // 20261104 ZJH P3b：整页右栏摘了——模板页的右栏收回（整页做要它自己的右栏）
         m_pPanelGrid->addWidget(pCover, 0, 0, kLayoutRows, 12);  // 20261031 ZJH 子页占满 12 列全部行
         pCover->show();                // 20261031 ZJH 显示子页
         m_bInspectionLayout = false;   // 20261011 ZJH 切回工作台时整套重摆
@@ -4931,6 +4985,7 @@ void RunWindow::placeSetupLayout() {
         //   右 10 列：编辑器顶栏（0 行）/ 阶段板 + 工步追踪（1–7 行；点卡片换成那个节点的工作区，见 placeSetupCenter）
         // 20261024 ZJH P2-a3：左栏顶上 2 行放工位列表，工具库让出 2 行
         setSideTabsOnColumn(false);   // 20261103 ZJH S1a：装配排法不动——说明栏收回工作区（图像右边）、「最近一次」藏，整页右栏上面已摘下藏起
+        setTemplateSideOnColumn(false);   // 20261104 ZJH P3b：装配排法不就地——模板页的右栏收回（下面 syncTemplateEmbed 也会收，这里先收：右栏已摘下）
         // 20261103 ZJH S1b：装配排法照旧——顶栏回旧样子（方案标签、工位下拉、新建装配、精度体检、添加工具按各自的规则回来）、步骤条藏、工具库标题条不露「添加工具…」；
         // 步骤页上面已摘下藏起，切回检测工位时先看工作区
         if (auto* pBar = qobject_cast<EditorToolBar*>(m_pFlowBar)) pBar->setInspectionMode(false);   // 20261103 ZJH 顶栏旧样子

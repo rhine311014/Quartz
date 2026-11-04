@@ -4,6 +4,8 @@
 //   左：按工位分组的模板清单（右侧状态字）+ 新增 / 删除模板；
 //   中：工具「模型框 | 掩模 | 原点」、图像来源、训练 / 放弃改动 / 停止；自己的一份预览条（不与编辑器那份共用、不换父）；状态行与回测进度；
 //   右：标题与状态、用在 / 掩模 / 原点、查找期参数（改了就生效）、最近一次回测、版本（撤回到这一版）、训练集的专用按钮。
+//   20261104 ZJH P3b：右栏键值 / 查找期 / 建模参数同一张三列网格（名称定宽不折行、值、「自动」勾一列）；工作台上就地做时图上工具收成「画模板」卡，
+//   右栏整个交给整页右栏（运行画面摆在网格右 3 列；中间 6 列只剩画模板卡、图像来源、图、效果条）。
 // 决策全在 TemplatePageController；本类只摆、只转发。掩模会话照节点设置那一套（新图形 → 加入 / 擦除 → 完成），完成时只进草稿。
 // ============================================================================
 #include "RegionEditSession.h"        // 掩模会话（纯状态机）
@@ -13,11 +15,12 @@
 #include <QHash>
 #include <QPointer>
 #include <QString>
+#include <QVector>   // 20261104 ZJH P3b：建模参数一行摆进去的部件（「高级」开合）
 #include <QWidget>
 
 class QButtonGroup;  // 20261031 ZJH 前置声明：工具按钮组（几种图上工具互斥）
 class QComboBox;     // 20261102 ZJH 前置声明：图像来源下拉、枚举参数编辑器
-class QFormLayout;   // 20261031 ZJH 前置声明：右栏键值表单
+class QFrame;        // 20261104 ZJH P3b 前置声明：「画模板」卡
 class QGridLayout;   // 20261026 ZJH P2-t1：建模参数网格
 class QHBoxLayout;   // 20261103 ZJH U4：增删模板那一行（就地做时挪到页顶）
 class QLabel;        // 20261031 ZJH 前置声明：状态行、提示、右栏标题
@@ -63,6 +66,19 @@ public:
     QPushButton* backButton() const { return m_pBtnBack; }             // 20261103 ZJH 用例点返回
     QComboBox* entryCombo() const { return m_pEntryCombo; }            // 20261103 ZJH 用例读：这个工具的几份模板
     bool listShown() const;   // 20261103 ZJH 用例读：左栏清单露没露（就地做时藏）
+    // 20261104 ZJH P3b（设计 §4 P3「模板」：右栏放宽到 3 列；原型 paramsHtml 的 shape 分支在整页右栏）：本页右栏（标题、状态、键值、参数、建模参数、
+    // 回测、版本——普通部件，不含 HALCON 窗口）交给宿主摆进整页右栏 / 收回。交出去：从本页滚动区里取出（父清空）、滚动区藏起，宿主随后
+    // addWidget 换父、show；收回：放回本页滚动区、露出（宿主布局里那一项随换父自动摘掉）。就地做关掉（setEmbedded(false)）时自动收回
+    void setSideHandedOut(bool bOut);
+    bool sideHandedOut() const { return m_bSideOut; }        // 20261104 ZJH P3b：此刻交出去了没有
+    QWidget* sidePanel() const { return m_pSideHost.data(); }   // 20261104 ZJH P3b：右栏内容的常驻容器（交出去的就是它；宿主先销毁时为空）
+    // 20261104 ZJH P3b（设计 §4 P3「顶上一行工具按钮收成『画模板』卡」）：模型框 / 掩模 / 负区域 / 原点 / 擦边 + 重新框 / 取样都在这张卡里；
+    // 就地做时露卡的标题与描边，整页 / 现场改模板照旧（「工具」字样 + 一排按钮）
+    QFrame* drawCard() const { return m_pDrawCard; }
+    QPushButton* toolButton(TplTool eTool) const;              // 20261104 ZJH P3b 用例：某个图上工具的按钮（没有 = 空）
+    QPushButton* redrawButton() const { return m_pBtnRedraw; }   // 20261104 ZJH P3b 用例：「重新框」
+    // 20261104 ZJH P3b：右栏此刻列着 / 管着的参数键（查找期、建模、框 / 掩模 / 负区域 / 原点 / 模板表）——交到整页右栏时宿主让参数面板别再列这些
+    QStringList sideKeys() const;
 
     // ---- 测试口（界面子进程用例读）----
     QTreeWidget* listWidget() const { return m_pTree; }
@@ -101,6 +117,7 @@ signals:
     void collapseRequested();   // 20261011 ZJH Q3-T6 精简态点了「收起」（宿主收回生产画面）
     void workspaceRequested();  // 20261103 ZJH U4 就地做时点了「工具面板」（宿主把那一格换回这个工具的工作区）
     void backRequested();       // 20261103 ZJH 整页做时点了返回（宿主回到来的那一页）
+    void sideRebuilt();         // 20261104 ZJH P3b 右栏整份重建过（换了条目 / 结构变了；宿主据此重给参数面板跳过的键）
 
 protected:
     void hideEvent(QHideEvent* pEvent) override;   // 20261021 ZJH Q16b 评审 A-9 / B-6：离页收取样
@@ -115,7 +132,11 @@ private:
     void scheduleRefresh();
     void syncLiveEditors();      // 20261031 ZJH 把右栏查找期参数编辑器原地刷成当前值
     // 20261026 ZJH P2-t1：右栏「建模参数」的一行（名称 | 值或自动值 | ☑自动）摆进网格第 nRow 行；bEditable = 能进草稿
-    void addModelRow(QGridLayout* pGrid, int nRow, const TplParamRow& row, bool bEditable, bool bBusy);
+    // 20261104 ZJH P3b：与键值、查找期参数同一张网格（名称一列定宽、「自动」一列对齐）；pvecAdded 非空时收下这一行摆进去的部件（「高级」开合用）
+    void addModelRow(QGridLayout* pGrid, int nRow, const TplParamRow& row, bool bEditable, bool bBusy, QVector<QWidget*>* pvecAdded = nullptr);
+    // 20261104 ZJH P3b：右栏网格第一列的参数名——定宽、不折行、放不下省略，悬停是全名（与整页右栏的参数行同一个宽：编辑器一列对齐）
+    QLabel* nameLabel(const QString& strText, const QString& strKey, const QString& strTip);
+    void applyDrawCardChrome();   // 20261104 ZJH P3b：「画模板」卡的标题与描边按就地做露 / 藏（整页照旧）
     void disarmRemove();         // 20261011 ZJH Q2c 评审 F22：「删除模板」回到没按过的样子
     void syncEmbedRow();         // 20261103 ZJH U4：页顶那一行按选中条目刷新（标题、几份模板的下拉；签名不变不重灌）
     void showImage();            // 图 + 线上评估的叠加 + 草稿（掩模、原点）
@@ -158,6 +179,9 @@ private:
     bool          m_bEmbedded = false;        // 20261103 ZJH U4：就地做
     QString       m_strEmbedSig;              // 20261103 ZJH U4：页顶下拉的签名（不变不重灌，免得正点着的下拉被清掉）
     // 中栏
+    QLabel*       m_pToolLabel = nullptr;  // 20261104 ZJH P3b：「工具」字样（整页做时露，就地做时卡有标题、它藏）
+    QFrame*       m_pDrawCard = nullptr;   // 20261104 ZJH P3b：「画模板」卡（图上工具 + 重新框 + 取样都在里面）
+    QWidget*      m_pDrawHead = nullptr;   // 20261104 ZJH P3b：卡的标题行「画模板 · 在图上拖；改了马上重训」（就地做才露）
     QButtonGroup* m_pToolGroup = nullptr;  // 模型框 / 掩模 / 负区域 / 原点（编号 = TplTool 的值）
     QPushButton*  m_pBtnBox = nullptr;     // 20261031 ZJH 「模型框」工具按钮
     QPushButton*  m_pBtnMask = nullptr;    // 20261031 ZJH 「掩模」工具按钮
@@ -188,7 +212,11 @@ private:
     QProgressBar* m_pProgress = nullptr;   // 回测进度
     // 右栏
     QScrollArea*  m_pSideScroll = nullptr;
-    QWidget*      m_pSide = nullptr;       // 右栏内容（按签名重建）
+    // 20261104 ZJH P3b：右栏内容的常驻容器（滚动区里装的是它；交给整页右栏时整个换父）。守卫指针：交出去后宿主先销毁会连它一起删
+    QPointer<QWidget> m_pSideHost;
+    bool          m_bSideOut = false;      // 20261104 ZJH P3b：右栏交给宿主了
+    int           m_nNameWidth = 0;        // 20261104 ZJH P3b：参数名一列的定宽（按字宽算一次，同整页右栏参数行）
+    QPointer<QWidget> m_pSide;             // 右栏内容（按签名重建；20261104 ZJH P3b：住在 m_pSideHost 里，改守卫指针）
     QLabel*       m_pSideTitle = nullptr;  // 20261031 ZJH 右栏标题（选中条目的名字）
     int           m_nVersionRows = 0;                     // 20261031 ZJH 右栏版本表的行数（用例读）
     QHash<QString, QPointer<QWidget>> m_mapLiveEditors;   // 20261011 ZJH Q2c 评审 F2：查找期参数的编辑器（值变了原地刷）

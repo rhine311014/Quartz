@@ -294,4 +294,20 @@ void SetupSideColumn::setLowerWidget(QWidget* pLower) {
     pLower->show();                                        // 20261103 ZJH 换父会藏起：重新露出
 }
 
+// 20261104 ZJH P3b：模板页交来的右栏放进上块滚动区最前（参数面板排在它下面）；给空 = 忘掉（模板页收回时自己换父走，布局里那一项随换父自动摘掉）
+void SetupSideColumn::setTemplatePanel(QWidget* pPanel) {
+    if (pPanel && pPanel == m_pTplPanel.data() && pPanel->parentWidget() == m_pParamBody) return;   // 20261104 ZJH 已经摆在这里：不动（反复摆不抖）
+    m_pTplPanel = pPanel;                        // 20261104 ZJH 记下（空 = 忘掉）
+    if (pPanel) {                                // 20261104 ZJH 给了一块
+        m_pParamBodyL->insertWidget(0, pPanel);  // 20261104 ZJH 换父进滚动区内容、排在最前（普通部件，不含原生窗口）
+        pPanel->show();                          // 20261104 ZJH 换父会藏起：重新露出
+    }
+    fitParamHeight();                            // 20261104 ZJH 内容变了：上块高度上限跟着
+}
+
+// 20261104 ZJH P3b：此刻摆在上块里的模板区——记下的那一块还住在滚动区内容里才算（已被模板页收回 / 删掉 = 空）
+QWidget* SetupSideColumn::templatePanel() const {
+    return (m_pTplPanel && m_pTplPanel->parentWidget() == m_pParamBody) ? m_pTplPanel.data() : nullptr;   // 20261104 ZJH 交回
+}
+
 }  // namespace quartz::ui

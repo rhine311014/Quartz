@@ -3,7 +3,8 @@
 // 20261103 ZJH S1a 调机态整页右栏（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §3 目标布局、§4 P1「右栏（新）」；
 // 效果原型 docs/prototypes/调机界面重排/quartz-field-layout.html 的 rightCol）。检测工位调机态摆在网格 (1,10,7,2)，上下两块：
 //   上块「参数 · <工具名>」：28 px 区块标题条 + 滚动区。20261104 ZJH P2a：一直露，装编辑器交出来的 SideParamPanel——工具说明、未标定提示、
-//                           图像源页（选中图像源时）、判定 / 专家 / 显示三组参数；没选工具时是「还没选工具」。高度按内容、最多约占右栏 60%，长了自己滚
+//                           图像源页（选中图像源时）、判定 / 专家 / 显示三组参数；没选工具时是「还没选工具」。高度按内容、最多约占右栏 60%，长了自己滚。
+//                           20261104 ZJH P3b：模板页就地摆着时（右栏放宽到 3 列），模板页的右栏（状态、键值、查找 / 建模参数、回测、版本）排在参数面板上面
 //   下块：页签——运行画面把工具工作区的说明栏（ToolWorkspace::sideTabs：快速信息 / 全部结果 / 样本 / 检查器）整个交过来摆在这里；
 //         第一页「最近一次」是本文件的 RecentRunList（全站每个工具一行 + 最后一行工位判定，点一行选中那个工具）；至少露得出页签条 + 几行
 // 只摆、只报「点了」：上块的内容与标题跟着参数面板（它摆着哪个工具），说明栏交不交过来由运行画面按工位类型定
@@ -12,6 +13,7 @@
 #include "Flow.h"
 #include "FlowListRows.h"   // ResultTone（成没成的颜色档，与流程清单 / 流程框同一套）
 
+#include <QPointer>   // 20261104 ZJH P3b：模板页交来的右栏（守卫指针）
 #include <QString>
 #include <QVector>
 #include <QWidget>
@@ -84,6 +86,10 @@ public:
     // 给一句话 = 藏参数面板、标题只写「参数」、露这一句；空 = 换回工作区，参数面板与「参数 · <工具名>」回来
     void setStepNote(const QString& strNote);
     QString stepNote() const { return m_strStepNote; }   // 20261104 ZJH 用例看：此刻那一句（没开步骤页 = 空）
+    // 20261104 ZJH P3b（设计 §4 P3「模板」、原型 paramsHtml 的 shape 分支）：模板页就地摆着时，它的右栏（模板状态、键值、查找 / 建模参数、回测、版本）
+    // 放进上块滚动区最前（参数面板在它下面：判定 / 专家 / 显示照旧）。给空 = 忘掉（模板页收回时自己换父走，布局那一项随换父自动摘掉）
+    void setTemplatePanel(QWidget* pPanel);
+    QWidget* templatePanel() const;   // 20261104 ZJH P3b 用例：此刻摆在上块里的模板区（没摆 / 已被收回 = 空）
 
     RecentRunList* recentList() const { return m_pRecent; }    // 20261103 ZJH 「最近一次」页（宿主挂到说明栏最前）
     QWidget* paramBlock() const { return m_pParamBox; }        // 20261103 ZJH 上块（用例看露没露）
@@ -105,6 +111,7 @@ private:
     QVBoxLayout* m_pParamBodyL = nullptr;    // 20261103 ZJH 滚动区内容的竖排（参数面板插在最前，底下一根弹簧）
     QWidget* m_pParamBody = nullptr;         // 20261104 ZJH P2a：滚动区的内容部件（量内容高度用）
     SideParamPanel* m_pPanel = nullptr;      // 20261104 ZJH P2a：放进来的参数面板（没给 = 空）
+    QPointer<QWidget> m_pTplPanel;           // 20261104 ZJH P3b：模板页交来的右栏（守卫指针：模板页先销毁会连它一起删）
     QWidget* m_pLowerHost = nullptr;         // 20261103 ZJH 下块：宿主交来的说明栏住在这里
     QLabel* m_pStepNote = nullptr;           // 20261104 ZJH P2b：步骤页开着时上块的那一句（缺省藏）
     QString m_strStepNote;                   // 20261104 ZJH P2b：那一句（空 = 没开步骤页）

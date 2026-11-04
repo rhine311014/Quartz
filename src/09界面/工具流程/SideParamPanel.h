@@ -18,6 +18,7 @@
 
 #include <QHash>
 #include <QPointer>
+#include <QSet>   // 20261104 ZJH P3b：跳过的键
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -50,6 +51,10 @@ public:
     const WsSideModel& model() const { return m_model; }   // 20261104 ZJH 此刻的模型（宿主读标题、用例读）
     void setSourcePage(QWidget* pPage);    // 20261104 ZJH 图像源页放进来（换父，只此一次；选中图像源才露）
     void setCalibHint(bool bShown);        // 20261104 ZJH 「未标定」提示露不露（宿主接工作区的 calibHintDueChanged）
+    // 20261104 ZJH P3b：模板页的右栏摆在本面板上面时（模板就地、右栏 3 列）——它已经列的键（查找期、建模、框 / 掩模 / 原点 / 模板表）这里不再列：
+    // 同一个键两个编辑器、两条写路（模板页是草稿 + 重训，这里直写）会互相打架。空 = 全列（缺省）
+    void setSkipKeys(const QStringList& lstKeys);
+    QStringList skipKeys() const;          // 20261104 ZJH P3b 用例：此刻跳过的键（排过序）
 
     // ---- 20261104 ZJH 用例（与人点 / 输入 / 选同一条路）----
     QStringList groupTitles() const;                    // 露着的组标题（界面语言，顺序）
@@ -90,6 +95,7 @@ private:
         QWidget* pEditor = nullptr;    // 20261104 ZJH 中间编辑器（数值框 / 下拉 / 开关 / 文字框 / 路径框）
         QWidget* pTail = nullptr;      // 20261104 ZJH 右边单位、小标、开放记号
     };
+    void showModel(const WsSideModel& model);          // 20261104 ZJH P3b：滤掉跳过的键后换上（原 setModel 的身子：没变不动、只值变原地改、样子变重建）
     void rebuildRows();                                // 20261104 ZJH 按模型整排重建（行的样子变了）
     void refreshValues();                              // 20261104 ZJH 行的样子没变：原地改各编辑器的值（正在打字的跳过）
     void refreshHead();                                // 20261104 ZJH 说明 / 空状态 / 群组那一句 / 图像源页的露藏
@@ -108,7 +114,9 @@ private:
 
     vision::Flow flowNow() const { return m_fnFlow ? m_fnFlow() : vision::Flow(); }   // 20261104 ZJH 此刻的有效流程（宿主没给 = 空流程）
 
-    WsSideModel m_model;                                // 20261104 ZJH 此刻摆着的模型
+    WsSideModel m_model;                                // 20261104 ZJH 此刻摆着的模型（20261104 ZJH P3b：已滤掉跳过的键）
+    WsSideModel m_modelRaw;                             // 20261104 ZJH P3b：宿主给的原样模型（跳过的键变了按它重滤）
+    QSet<QString> m_setSkip;                            // 20261104 ZJH P3b：跳过的键（空 = 全列）
     std::function<vision::Flow()> m_fnFlow;             // 20261104 ZJH P2 评审第 5 条：右键开放判定、选引用按它现取（原来每次重给都拷一份 m_flow）
     const vision::ToolRegistry* m_pRegistry = nullptr;  // 20261104 ZJH 注册表（不拥有）
     QVBoxLayout* m_pMainL = nullptr;                    // 20261104 ZJH 整体竖排

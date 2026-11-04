@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 09:25 - 模板页重排（P3 第二刀）
+- **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`SetupSideColumn.h/.cpp`、`StepBar.cpp`、`src/09界面/工具流程/SideParamPanel.h/.cpp`、`src/tests/TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 选中模板类工具（模板就地）时中间 6 列、右栏 3 列，换回别的工具回 7 / 2（模板页仍只 removeWidget / addWidget，不换父）。模板页的参数区（普通部件）摆进整页右栏上块最前：键值、查找期、建模、高级合成一张三列网格，名称定宽不折行（放不下省略、悬停全名），「自动」勾单独一列对齐；参数面板不再重复列模板区已有的键。顶上那排工具按钮收成「画模板」卡（模型框 / 掩模 / 负区域 / 原点 / 擦边 + 重新框 / 取样，训练 / 放弃 / 停止在卡右），增删模板、条目下拉、版本照旧；整页与现场改模板保持旧样子。顺手修步骤条一处冒号漏包翻译
+- **关联功能**: 调机界面重排 P3
+
 ### 08:25 - 图像源工具页（P3 第一刀）
 - **修改文件**: `src/09界面/编辑器/SourceCameraPanel.h/.cpp`、`SourceCameraEdit.h`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h`、`SideParamPanel.h/.cpp`、`src/09界面/图集/ImageSetPanel.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/10应用/StationEdit.h/.cpp`、`main.cpp`、`src/tests/TestAsmUi.cpp`、`TestToolFlowUi.cpp`、`TestStationEdit.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 新增

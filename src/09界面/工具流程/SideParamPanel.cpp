@@ -175,6 +175,33 @@ SideParamPanel::SideParamPanel(QWidget* pParent) : QWidget(pParent) {
 // 20261104 ZJH 换内容：没变不动；只有值变了原地改；样子变了整排重建
 void SideParamPanel::setModel(const WsSideModel& model, const vision::ToolRegistry* pRegistry) {
     m_pRegistry = pRegistry;   // 20261104 ZJH 注册表（流程不再随模型收：右键 / 选引用时按 setFlowSource 现取）
+    m_modelRaw = model;        // 20261104 ZJH P3b：原样记下（跳过的键变了按它重滤）
+    showModel(model);          // 20261104 ZJH P3b：滤掉跳过的键后换上
+}
+
+// 20261104 ZJH P3b：模板页右栏已经列的键这里不再列（同一个键两个编辑器、两条写路）；键集没变不动
+void SideParamPanel::setSkipKeys(const QStringList& lstKeys) {
+    const QSet<QString> setNew(lstKeys.cbegin(), lstKeys.cend());   // 20261104 ZJH 新键集
+    if (setNew == m_setSkip) return;   // 20261104 ZJH 没变：不动（模板页每次重建右栏都会来一次）
+    m_setSkip = setNew;                // 20261104 ZJH 换上
+    showModel(m_modelRaw);             // 20261104 ZJH 按原样模型重滤（行少了 / 回来了 = 样子变了，整排重建）
+    refreshHead();                     // 20261104 ZJH 「没有判定 / 专家参数」那一句跟着跳过与否（重滤后模型没变时 showModel 不刷它）
+}
+
+// 20261104 ZJH P3b 用例：此刻跳过的键（排过序，好比对）
+QStringList SideParamPanel::skipKeys() const {
+    QStringList lst(m_setSkip.cbegin(), m_setSkip.cend());   // 20261104 ZJH 拷出
+    lst.sort();                                              // 20261104 ZJH 排序（集合无序）
+    return lst;                                              // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH P3b：滤掉跳过的键（空组不列）后换上——原 setModel 的身子：没变不动；只有值变了原地改；样子变了整排重建
+void SideParamPanel::showModel(const WsSideModel& modelIn) {
+    WsSideModel model = modelIn;   // 20261104 ZJH 拷一份来滤
+    if (!m_setSkip.isEmpty()) {    // 20261104 ZJH 有要跳过的键
+        for (WsSideGroup& g : model.vecGroups) g.vecRows.removeIf([this](const WsParamTab& t) { return m_setSkip.contains(t.strKey); });   // 20261104 ZJH 逐组去掉
+        model.vecGroups.removeIf([](const WsSideGroup& g) { return g.vecRows.isEmpty(); });   // 20261104 ZJH 去空了的组不列（同 buildSideParams「空组不列」）
+    }
     if (model == m_model) return;   // 20261104 ZJH 一模一样：不动（编辑器、焦点都留着）
     const bool bNodeChanged = model.bValid != m_model.bValid || model.strNode != m_model.strNode;   // 20261104 ZJH 换了工具（标题要跟）
     const bool bSameShape = sameShape(model, m_model);   // 20261104 ZJH 只有值变了
@@ -212,7 +239,8 @@ void SideParamPanel::refreshHead() {
     m_pHint->setVisible(!m_strHintFull.isEmpty());          // 20261104 ZJH 没有说明不占地方
     QString strNote;                                        // 20261104 ZJH 说明位置的那一句
     if (m_model.bValid && m_model.bGroup) strNote = tr("群组没有自己的参数：成员的常用数值在中间的工具面板上改");   // 20261104 ZJH 群组
-    else if (bTool && m_model.vecGroups.isEmpty()) strNote = tr("这个工具没有判定 / 专家参数：常用参数在中间的工具面板上");   // 20261104 ZJH 一行都没有：说一句，不留白
+    // 20261104 ZJH 一行都没有：说一句，不留白（20261104 ZJH P3b：跳过了模板区已列的键之后空了不说——参数都在上面模板区里，这句反而误导）
+    else if (bTool && m_model.vecGroups.isEmpty() && m_setSkip.isEmpty()) strNote = tr("这个工具没有判定 / 专家参数：常用参数在中间的工具面板上");
     m_pNote->setText(strNote);                              // 20261104 ZJH 写上
     m_pNote->setToolTip(strNote);                           // 20261104 ZJH 窄了省略时悬停看全
     m_pNote->setVisible(!strNote.isEmpty());                // 20261104 ZJH 没有就藏

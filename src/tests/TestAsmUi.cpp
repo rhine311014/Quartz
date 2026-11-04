@@ -3827,11 +3827,13 @@ int scenarioTplPage() {
         pump(200);
         expect(!pCtl->draft().dirty(), "ticking auto again leaves nothing in the draft");
         auto* pAdv = pPage->findChild<QPushButton*>(QStringLiteral("tplModelAdvancedToggle"));
-        auto* pAdvBox = pPage->findChild<QWidget*>(QStringLiteral("tplModelAdvanced"));
-        expect(pAdv != nullptr && pAdvBox != nullptr && !pAdvBox->isVisible(), "expert model keys sit folded under Advanced");
+        // 20261104 ZJH P3b：高级几行与别的参数同一张网格（「自动」一列对齐）——没有单独的「高级」容器了，看那几行自己露没露
+        auto* pAdvAuto = pPage->findChild<QCheckBox*>(QStringLiteral("tplAuto_contrast"));   // 20261104 ZJH 高级里「对比度」的自动勾
+        auto* pAdvValue = pPage->findChild<QWidget*>(QStringLiteral("tplModel_contrast"));   // 20261104 ZJH 它的值
+        expect(pAdv != nullptr && pAdvAuto != nullptr && pAdvValue != nullptr && !pAdvAuto->isVisible() && !pAdvValue->isVisible(), "expert model keys sit folded under Advanced");
         if (pAdv) pAdv->click();
         pump(50);
-        expect(pAdvBox && pAdvBox->isVisible() && pPage->findChild<QCheckBox*>(QStringLiteral("tplAuto_contrast")) != nullptr, "Advanced unfolds and has the contrast auto tick");
+        expect(pAdvAuto && pAdvAuto->isVisible() && pAdvValue && pAdvValue->isVisible(), "Advanced unfolds and has the contrast auto tick");
         if (pAdv) pAdv->click();   // 20261026 ZJH 收回去（后面的宽度探针照旧）
         pump(50);
     }
@@ -3917,16 +3919,21 @@ int scenarioTplPage() {
     pRig->pEditor->focusNode(kPlain, strShape);
     pump(300);
     // 20261103 ZJH S1a：中间 7 列（右 2 列是整页右栏），模板就地那一格同工作区那一格
-    expect(pRig->pWin->templateEmbedded() && pPage->isVisible() && fnPos(pPage) == QStringLiteral("1,3,7,7") && !pWs->isVisible(),
-           "back on the workbench the selected shape match keeps its template in place", fnPos(pPage));
+    // 20261104 ZJH P3b（设计 §3「选中模板类工具时右栏放宽到 3 列、中间 6 列」）：模板就地时中间 6 列 (1,3,7,6)、整页右栏 3 列 (1,9,7,3)，模板区交到右栏上块
+    expect(pRig->pWin->templateEmbedded() && pPage->isVisible() && fnPos(pPage) == QStringLiteral("1,3,7,6") && !pWs->isVisible()
+               && fnPos(pRig->pWin->setupSideColumn()) == QStringLiteral("1,9,7,3") && pPage->sideHandedOut()
+               && pRig->pWin->setupSideColumn()->templatePanel() == pPage->sidePanel(),
+           "back on the workbench the selected shape match keeps its template in place", fnPos(pPage) + QStringLiteral(" / ") + fnPos(pRig->pWin->setupSideColumn()));
     pRig->pEditor->focusNode(kPlain, strSrc);
     pump(300);
     expect(!pPage->isVisible() && fnPos(pPage) == QStringLiteral("-1,-1,-1,-1"), "template page hidden and out of the grid", fnPos(pPage));
     // 20261103 ZJH S1a：选中的是图像源——工作区让出下面 2 行给图集带
     auto* pSetTpl = pRig->pWin->findChild<ImageSetPanel*>();
     // 20261104 ZJH P3a：图集带缺省收起——工作区占满那一格、图集面板摘着，图下那一条露着
+    // 20261104 ZJH P3b：换到不是模板的工具——右栏回 2 列 (1,10,7,2)，模板区收回模板页
     expect(fnPos(pFlow) == QStringLiteral("2,0,3,3") && fnPos(pWs) == QStringLiteral("1,3,7,7") && pSetTpl && fnPos(pSetTpl) == QStringLiteral("-1,-1,-1,-1")
-               && pRig->pWin->imageSetStrip() && pRig->pWin->imageSetStrip()->isVisible(),
+               && pRig->pWin->imageSetStrip() && pRig->pWin->imageSetStrip()->isVisible()
+               && fnPos(pRig->pWin->setupSideColumn()) == QStringLiteral("1,10,7,2") && !pPage->sideHandedOut() && pPage->isAncestorOf(pPage->sidePanel()),
            "workbench columns back in place", fnPos(pFlow) + QStringLiteral(" / ") + fnPos(pWs) + QStringLiteral(" / ") + (pSetTpl ? fnPos(pSetTpl) : QString()));   // 20261024 ZJH P2-a3：工具流程在工位列表下面
     expect(pFlow->isVisible() && pWs->isVisible(), "workbench shown again");
     expect(pWs->isAncestorOf(pRig->pEditor->previewWidget()), "editor preview never left the workspace");
@@ -4439,6 +4446,290 @@ int scenarioTplEntry() {
         expect(pWs && !pWs->clickMore(), "no more-settings button on the image source");
     }
     return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261104 ZJH P3b 场景 tplcols（设计 2026-11-03-quartz-field-layout-design §3「选中模板类工具时右栏放宽到 3 列、中间 6 列」、§4 P3「模板」；
+// 原型 shapePage / paramsHtml 的 shape 分支）：选中形状匹配——模板就地 (1,3,7,6)、整页右栏 (1,9,7,3)，模板页的右栏（键值、查找 / 建模参数、回测、版本）
+// 交到整页右栏上块最前、参数面板在它下面且不重复列模板区已有的键；参数名一列不折行、定宽（长的省略、悬停全名），「自动」勾一列对齐，
+// 与参数面板的名字一列也对齐；改了就生效、一步撤销；「画模板」卡里七颗按钮都在、点了走原来那条路，训练 / 放弃改动 / 增删模板照旧；
+// 「工具面板」、步骤页、整页、生产态来回：中 7 / 右 2 时右栏收回模板页，回来又交出去；选卡尺 7 / 2；两种列宽窗口最小尺寸都 ≤ 1600×900
+int scenarioTplCols() {
+    auto* pRig = new AsmUiRig();   // 20261104 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");   // 20261104 ZJH 台架搭成
+    if (!pRig->bOk) return 1;         // 20261104 ZJH 台架没搭成：做不下去
+    pRig->selectStation(kPlain);      // 20261104 ZJH 检测工位
+    pRig->enterSetup();               // 20261104 ZJH 调机态
+    QString strWhy;                   // 20261104 ZJH 插入 / 写参数失败的原因
+    // 20261104 ZJH 图像源 → 形状匹配（训过的样子）→ 卡尺
+    const QString strSrc = pRig->pEditor->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);
+    const QString strShape = pRig->pEditor->insertTool(QStringLiteral("ShapeMatch"), QStringLiteral("形状匹配"), strSrc, &strWhy);
+    const QString strCal = pRig->pEditor->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺"), strShape, &strWhy);
+    pump(300);   // 20261104 ZJH 进方案
+    expect(!strSrc.isEmpty() && !strShape.isEmpty() && !strCal.isEmpty(), "three tools inserted", strWhy);   // 20261104 ZJH 三个都插进来了
+    if (strSrc.isEmpty() || strShape.isEmpty() || strCal.isEmpty()) return g_nFails;   // 20261104 ZJH 没插进来：做不下去
+    const QString strRel = QStringLiteral("assets/%1/%2.ref.png").arg(kPlain, strShape);   // 20261104 ZJH 参考图（相对 recipes）
+    const QString strAbs = quartz::foundation::Paths::recipes() + QLatin1Char('/') + strRel;   // 20261104 ZJH 绝对路径
+    QDir().mkpath(QFileInfo(strAbs).absolutePath());   // 20261104 ZJH 建资产目录
+    tplGrayImage(50).WriteImage("png", 0, strAbs.toStdString().c_str());   // 20261104 ZJH 写参考图（有参考图 = 训练过）
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("refImage"), strRel, pRig->registry, &strWhy), "refImage set", strWhy);
+    const QVariantMap roi{{QStringLiteral("r1"), 100.0}, {QStringLiteral("c1"), 100.0}, {QStringLiteral("r2"), 300.0}, {QStringLiteral("c2"), 400.0}};   // 20261104 ZJH 模型框
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("modelRoi"), roi, pRig->registry, &strWhy), "modelRoi set", strWhy);
+    // 20261104 ZJH 模板提取「从轮廓」：建模「高级」里多出轮廓提取那几行（「只保留最长的几条」名字长，核省略 + 悬停全名）
+    expect(pRig->sol.setParam(kPlain, strShape, QStringLiteral("modelSource"), QStringLiteral("contour"), pRig->registry, &strWhy), "model source from contours", strWhy);
+    TemplatePageHooks h;   // 20261104 ZJH 钩子同 tplpage（评估器换假的、没有生产图）
+    h.fnRecentImages = [](const QString&, int, bool) { return RecentSamples(); };   // 20261104 ZJH 没有生产图
+    // 20261104 ZJH 当前帧：灰度 80 的一张
+    h.fnCurrentFrame = [](const QString&) {
+        auto p = std::make_shared<quartz::abi::Frame>();   // 20261104 ZJH 一帧
+        p->hoImage = tplGrayImage(80);                      // 20261104 ZJH 灰度 80
+        return p;                                           // 20261104 ZJH 交回
+    };
+    h.fnPermitEdit = [] { return true; };                  // 20261104 ZJH 有权限
+    h.fnUser = [] { return QStringLiteral("uichild"); };   // 20261104 ZJH 操作人
+    h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<TplPageFakeEvaluator>()); };   // 20261104 ZJH 假评估器
+    h.strRecipesDir = quartz::foundation::Paths::recipes();   // 20261104 ZJH recipes 目录（临时根下）
+    auto* pCtl = new TemplatePageController(pRig->sol, pRig->registry, h);   // 20261104 ZJH 故意不释放
+    auto* pPage = new TemplatePage(pCtl);                                    // 20261104 ZJH 窗口收下当子部件
+    pRig->pWin->setTemplatePage(pPage);                                      // 20261104 ZJH 挂进运行画面
+    auto* pSession = new UndoSession(pRig->sol);   // 20261104 ZJH 故意不释放（同组合根：活得比编辑器久）
+    pRig->pEditor->setUndoSession(pSession);       // 20261104 ZJH 编辑器
+    pRig->pWin->setUndoSession(pSession);          // 20261104 ZJH 运行画面（Ctrl+Z 走它）
+    pCtl->setUndoSession(pSession, [] { return true; });   // 20261104 ZJH 模板页的写入也进这一个栈
+    pump(150);   // 20261104 ZJH 摆好
+    QWidget* pWs = pRig->pEditor->workspaceWidget();         // 20261104 ZJH 工具工作区
+    SetupSideColumn* pCol = pRig->pWin->setupSideColumn();   // 20261104 ZJH 整页右栏
+    auto* pGrid = qobject_cast<QGridLayout*>(pWs && pWs->parentWidget() ? pWs->parentWidget()->layout() : nullptr);   // 20261104 ZJH 中央区网格
+    ToolFlowView* pFlow = pRig->pEditor->toolFlowView();     // 20261104 ZJH 工具流程（点它选工具，同用户）
+    expect(pCol && pGrid && pFlow && pPage->sidePanel(), "side column, grid, tool flow and the template side exist");
+    if (!pCol || !pGrid || !pFlow || !pPage->sidePanel()) return g_nFails;   // 20261104 ZJH 缺一样做不下去
+    const QString strNone = QStringLiteral("-1,-1,-1,-1");   // 20261104 ZJH 不在网格里
+    // 20261104 ZJH 中 7 / 右 2 的样子：工作区 (1,3,7,7)、右栏 (1,10,7,2)、模板页不在网格里、模板区收在模板页自己的滚动区里、参数面板不跳过任何键
+    auto fnNarrowSide = [&](const char* szWhat) {
+        pump(200);   // 20261104 ZJH 摆好
+        const bool bGrid = s1bGridPos(pGrid, pWs) == QStringLiteral("1,3,7,7") && s1bGridPos(pGrid, pCol) == QStringLiteral("1,10,7,2") && s1bGridPos(pGrid, pPage) == strNone;
+        const bool bHome = !pPage->sideHandedOut() && pPage->isAncestorOf(pPage->sidePanel()) && !pCol->isAncestorOf(pPage->sidePanel()) && pCol->templatePanel() == nullptr;
+        expect(bGrid && bHome, szWhat,
+               s1bGridPos(pGrid, pWs) + QStringLiteral(" / ") + s1bGridPos(pGrid, pCol) + QStringLiteral(" / ") + s1bGridPos(pGrid, pPage)
+                   + QStringLiteral(" out=%1").arg(pPage->sideHandedOut()));
+    };
+    // 20261104 ZJH 中 6 / 右 3 的样子：模板页 (1,3,7,6)、右栏 (1,9,7,3)、工作区不在网格里；模板区在右栏上块最前、露着，参数面板在它下面
+    auto fnWideSide = [&](const char* szWhat) {
+        pump(300);   // 20261104 ZJH 摆好（模板页的右栏下一拍重建）
+        const bool bGrid = s1bGridPos(pGrid, pPage) == QStringLiteral("1,3,7,6") && s1bGridPos(pGrid, pCol) == QStringLiteral("1,9,7,3") && s1bGridPos(pGrid, pWs) == strNone
+                           && pPage->isVisible() && !pWs->isVisible();
+        QWidget* pSide = pPage->sidePanel();   // 20261104 ZJH 模板区
+        const bool bOut = pPage->sideHandedOut() && pCol->templatePanel() == pSide && pCol->paramBlock()->isAncestorOf(pSide) && !pPage->isAncestorOf(pSide) && pSide->isVisible();
+        SideParamPanel* pPanel = pCol->paramPanel();   // 20261104 ZJH 参数面板
+        const bool bUnder = pPanel && pPanel->isVisible() && pSide->parentWidget() == pPanel->parentWidget() && pSide->geometry().bottom() < pPanel->geometry().top();
+        expect(bGrid && bOut && bUnder, szWhat,
+               s1bGridPos(pGrid, pPage) + QStringLiteral(" / ") + s1bGridPos(pGrid, pCol) + QStringLiteral(" / ") + s1bGridPos(pGrid, pWs)
+                   + QStringLiteral(" out=%1 colHas=%2 under=%3").arg(pPage->sideHandedOut()).arg(pCol->templatePanel() == pSide).arg(bUnder));
+    };
+    // 20261104 ZJH ① 选卡尺：中 7 / 右 2（模板页不就地）
+    pFlow->clickNode(strCal);
+    fnNarrowSide("caliper: middle 7 cols, side 2 cols, the template side stays home");
+    expect(!pRig->pWin->templateEmbedded(), "caliper: no template in place");
+    s1bExpectMinSize(pRig, "caliper keeps the window minimum within 1600x900");
+    // 20261104 ZJH ② 选形状匹配：模板就地，中 6 / 右 3，模板区交到右栏上块
+    pFlow->clickNode(strShape);
+    expect(pumpUntil([&] { return pCtl->image().IsInitialized() && pCtl->lastEval().bRan && pPage->liveEditor(QStringLiteral("minScore")) != nullptr; }, 10000),
+           "shape match selected: template image loaded, evaluated, side built");
+    expect(pRig->pWin->templateEmbedded() && pPage->embedded(), "shape match: its template is in place");
+    fnWideSide("shape match: middle 6 cols, side 3 cols, the template side in the side column's upper block over the param panel");
+    s1bExpectMinSize(pRig, "template in place keeps the window minimum within 1600x900");
+    QWidget* pSide = pPage->sidePanel();   // 20261104 ZJH 模板区（交出去的那一个，之后一直是它）
+    // 20261104 ZJH 参数面板不重复列模板区已有的键（最低分数、相似度在模板区「参数」、对比度在建模「高级」）；模板区没有的照旧（个数下限、结果顺序）
+    {
+        const QStringList lstKeys = pCol->paramPanel()->rowKeys();   // 20261104 ZJH 参数面板露着的行
+        std::printf("info panel keys while the template side is out: %s\n", qPrintable(lstKeys.join(QLatin1Char(','))));
+        expect(!lstKeys.contains(QStringLiteral("scoreMin")) && !lstKeys.contains(QStringLiteral("contrast")) && lstKeys.contains(QStringLiteral("countMin"))
+                   && lstKeys.contains(QStringLiteral("sortBy")),
+               "the param panel skips what the template side shows and keeps the rest", lstKeys.join(QLatin1Char(',')));
+    }
+    // 20261104 ZJH ③ 参数名一列：不折行、一行高、同一个定宽、放得下就不省略；与参数面板的名字一列 x 一样、编辑器一列 x 一样
+    {
+        QList<QLabel*> lstNames;   // 20261104 ZJH 露着的参数名
+        for (QLabel* p : pSide->findChildren<QLabel*>()) {
+            if (p->objectName().startsWith(QStringLiteral("tplName:")) && p->isVisible()) lstNames << p;   // 20261104 ZJH 按名字认
+        }
+        bool bOneLine = !lstNames.isEmpty();   // 20261104 ZJH 都是一行
+        bool bSameWidth = true;                // 20261104 ZJH 都同宽
+        bool bFull = true;                     // 20261104 ZJH 悬停是全名、放得下的不省略
+        for (QLabel* p : lstNames) {
+            const QString strFull = p->property("fullName").toString();   // 20261104 ZJH 全名
+            if (p->wordWrap() || p->sizeHint().height() >= 2 * p->fontMetrics().height() || p->text().contains(QLatin1Char('\n'))) bOneLine = false;   // 20261104 ZJH 折行了
+            if (p->width() != lstNames.first()->width()) bSameWidth = false;   // 20261104 ZJH 宽不一样
+            if (!p->toolTip().startsWith(strFull) || (p->fontMetrics().horizontalAdvance(strFull) <= p->width() && p->text() != strFull)) bFull = false;   // 20261104 ZJH 悬停不是全名 / 放得下却省略了
+        }
+        std::printf("info template side names=%d width=%d\n", static_cast<int>(lstNames.size()), lstNames.isEmpty() ? -1 : lstNames.first()->width());
+        expect(lstNames.size() >= 8 && bOneLine && bSameWidth && bFull, "template side names: one line each, one fixed width, the full name on hover",
+               QStringLiteral("n=%1 oneLine=%2 sameWidth=%3 full=%4").arg(lstNames.size()).arg(bOneLine).arg(bSameWidth).arg(bFull));
+        auto* pLiveAuto = pSide->findChild<QCheckBox*>(QStringLiteral("tplLiveAuto_minScore"));   // 20261104 ZJH 查找期「最低分数」的自动勾
+        auto* pModelAuto = pSide->findChild<QCheckBox*>(QStringLiteral("tplAuto_numLevels"));     // 20261104 ZJH 建模「金字塔层数」的自动勾
+        QWidget* pLiveEd = pPage->liveEditor(QStringLiteral("minScore"));                          // 20261104 ZJH 最低分数的编辑器
+        QWidget* pModelVal = pSide->findChild<QWidget*>(QStringLiteral("tplModel_numLevels"));    // 20261104 ZJH 金字塔层数的值
+        const int nAutoX1 = pLiveAuto ? pLiveAuto->mapTo(pCol, QPoint(0, 0)).x() : -1;    // 20261104 ZJH 两颗勾的 x
+        const int nAutoX2 = pModelAuto ? pModelAuto->mapTo(pCol, QPoint(0, 0)).x() : -2;
+        const int nValX1 = pLiveEd ? pLiveEd->mapTo(pCol, QPoint(0, 0)).x() : -1;        // 20261104 ZJH 两个值的 x
+        const int nValX2 = pModelVal ? pModelVal->mapTo(pCol, QPoint(0, 0)).x() : -2;
+        expect(pLiveAuto && pModelAuto && pLiveAuto->isVisible() && pModelAuto->isVisible() && nAutoX1 == nAutoX2 && nValX1 == nValX2,
+               "the auto ticks line up in their own column, the values in theirs", QStringLiteral("auto %1/%2 value %3/%4").arg(nAutoX1).arg(nAutoX2).arg(nValX1).arg(nValX2));
+        QWidget* pTplName = pSide->findChild<QLabel*>(QStringLiteral("tplName:minScore"));                // 20261104 ZJH 模板区的一个名字
+        QWidget* pPanelName = pCol->paramPanel()->findChild<QLabel*>(QStringLiteral("sideName:countMin"));   // 20261104 ZJH 参数面板的一个名字
+        QWidget* pPanelEd = pCol->paramPanel()->rowEditor(QStringLiteral("countMin"));                     // 20261104 ZJH 参数面板那一行的编辑器
+        const int nNameX1 = pTplName ? pTplName->mapTo(pCol, QPoint(0, 0)).x() : -1;
+        const int nNameX2 = pPanelName ? pPanelName->mapTo(pCol, QPoint(0, 0)).x() : -2;
+        const int nEdX2 = pPanelEd ? pPanelEd->mapTo(pCol, QPoint(0, 0)).x() : -2;
+        expect(nNameX1 == nNameX2 && nValX1 == nEdX2 && pTplName && pTplName->width() == (pPanelName ? pPanelName->width() : -1),
+               "template names and the param panel's names share one column, and so do their editors",
+               QStringLiteral("name %1/%2 editor %3/%4").arg(nNameX1).arg(nNameX2).arg(nValX1).arg(nEdX2));
+        // 20261104 ZJH 长名字（专家档「只保留最长的几条」在「高级」里）：打开高级，省略号 + 悬停全名
+        auto* pAdv = pSide->findChild<QPushButton*>(QStringLiteral("tplModelAdvancedToggle"));   // 20261104 ZJH 「高级」
+        auto* pLongName = pSide->findChild<QLabel*>(QStringLiteral("tplName:keepLongest"));       // 20261104 ZJH 长名字那一行
+        expect(pAdv && pLongName && !pLongName->isVisible(), "the long-named expert row sits folded under Advanced");
+        if (pAdv) pAdv->click();   // 20261104 ZJH 打开
+        pump(50);
+        const QString strLongFull = pLongName ? pLongName->property("fullName").toString() : QString();   // 20261104 ZJH 全名
+        expect(pLongName && pLongName->isVisible() && pLongName->text() != strLongFull && pLongName->text().endsWith(QChar(0x2026)) && pLongName->toolTip().startsWith(strLongFull)
+                   && !pLongName->wordWrap(),
+               "a name too long for the column is elided with the full name on hover", pLongName ? pLongName->text() + QStringLiteral(" / ") + strLongFull : QString());
+        auto* pAdvAuto = pSide->findChild<QCheckBox*>(QStringLiteral("tplAuto_contrast"));   // 20261104 ZJH 高级里「对比度」的自动勾
+        expect(pAdvAuto && pAdvAuto->isVisible() && pAdvAuto->mapTo(pCol, QPoint(0, 0)).x() == nAutoX1, "advanced rows use the same auto column",
+               pAdvAuto ? QString::number(pAdvAuto->mapTo(pCol, QPoint(0, 0)).x()) : QString());
+        if (pAdv) pAdv->click();   // 20261104 ZJH 收回去
+        pump(50);
+        expect(pLongName && !pLongName->isVisible() && pAdvAuto && !pAdvAuto->isVisible(), "folding Advanced hides its rows again");
+    }
+    // 20261104 ZJH ④ 改了就生效、一步撤销：右栏里的最低分数回车就写进方案，窗口撤销撤回原值
+    {
+        auto* pSpin = qobject_cast<QDoubleSpinBox*>(pPage->liveEditor(QStringLiteral("minScore")));   // 20261104 ZJH 右栏里的编辑器
+        const double dOld = pRig->sol.station(kPlain)->flow.node(strShape)->params.value(QStringLiteral("minScore")).toDouble();   // 20261104 ZJH 改之前
+        expect(pSpin && pCol->isAncestorOf(pSpin), "the minScore editor sits in the side column");
+        if (!pSpin) return g_nFails;   // 20261104 ZJH 没有编辑器：做不下去
+        pSpin->setFocus();             // 20261104 ZJH 同人点进去
+        pSpin->setValue(0.63);         // 20261104 ZJH 填一个新值
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);       // 20261104 ZJH 回车
+        QCoreApplication::sendEvent(pSpin, &press);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+        QCoreApplication::sendEvent(pSpin, &release);
+        pump(300);   // 20261104 ZJH 写进方案、右栏原地刷
+        const double dNow = pRig->sol.station(kPlain)->flow.node(strShape)->params.value(QStringLiteral("minScore")).toDouble();   // 20261104 ZJH 改之后
+        expect(std::abs(dNow - 0.63) < 1e-6, "Enter in the side column writes the live param at once", QString::number(dNow));
+        bool bOk = false;   // 20261104 ZJH 撤销成没成
+        const QString strMsg = pRig->pWin->undoRedo(true, &bOk);   // 20261104 ZJH 窗口撤销（同 Ctrl+Z）
+        pump(300);
+        const double dBack = pRig->sol.station(kPlain)->flow.node(strShape)->params.value(QStringLiteral("minScore")).toDouble();   // 20261104 ZJH 撤之后
+        expect(bOk && std::abs(dBack - dOld) < 1e-6, "one undo puts the old value back", strMsg + QStringLiteral(" ") + QString::number(dBack));
+        fnWideSide("after the edit and the undo the layout is unchanged");
+    }
+    // 20261104 ZJH ⑤ 「画模板」卡：标题露着，模型框 / 掩模 / 负区域 / 原点 / 擦边 + 重新框 / 取样都在卡里；训练 / 放弃改动在卡外照旧、增删模板在页顶
+    {
+        QWidget* pCard = pPage->drawCard();   // 20261104 ZJH 卡
+        auto* pTitle = pCard ? pCard->findChild<QLabel*>(QStringLiteral("tplDrawCardTitle")) : nullptr;   // 20261104 ZJH 卡标题
+        expect(pCard && pCard->isVisible() && pTitle && pTitle->isVisible() && pTitle->text() == QStringLiteral("画模板"), "the draw card shows with its title",
+               pTitle ? pTitle->text() : QString());
+        bool bAll = pCard != nullptr;   // 20261104 ZJH 七颗都在卡里、露着
+        QStringList lstSeen;            // 20261104 ZJH 看到的字（汇报用）
+        for (TplTool e : {TplTool::Box, TplTool::Mask, TplTool::Clutter, TplTool::Origin, TplTool::Erase}) {
+            QPushButton* p = pPage->toolButton(e);   // 20261104 ZJH 这颗工具
+            if (!p || !pCard || !pCard->isAncestorOf(p) || !p->isVisible() || !p->isEnabled()) bAll = false;   // 20261104 ZJH 不在 / 藏着 / 灰着
+            if (p) lstSeen << p->text();
+        }
+        for (QPushButton* p : {pPage->redrawButton(), pPage->touchButton()}) {   // 20261104 ZJH 重新框、取样
+            if (!p || !pCard || !pCard->isAncestorOf(p) || !p->isVisible()) bAll = false;
+            if (p) lstSeen << p->text();
+        }
+        expect(bAll && lstSeen == QStringList{QStringLiteral("模型框"), QStringLiteral("掩模"), QStringLiteral("负区域"), QStringLiteral("原点"), QStringLiteral("擦边"),
+                                              QStringLiteral("重新框"), QStringLiteral("取样")},
+               "all seven drawing buttons are in the card", lstSeen.join(QLatin1Char(',')));
+        bool bAdd = false, bRemove = false;   // 20261104 ZJH 增删模板露着
+        for (QPushButton* p : pPage->findChildren<QPushButton*>()) {
+            if (p->text() == QStringLiteral("新增模板") && p->isVisible()) bAdd = true;
+            if (p->text() == QStringLiteral("删除模板") && p->isVisible()) bRemove = true;
+        }
+        expect(pPage->trainButton()->isVisible() && pPage->discardButton()->isVisible() && pCard && !pCard->isAncestorOf(pPage->trainButton()) && bAdd && bRemove
+                   && pPage->sideText().contains(QStringLiteral("版本")),
+               "train / discard, add / remove template and the versions stay");
+        // 20261104 ZJH 点了走原来那条路：工具按钮 = 控制器换工具（掩模 / 负区域开区域会话），重新框 = 视图进拖框态，取样 = 进取样
+        HalconView* pView = pPage->strip()->view();   // 20261104 ZJH 本页的大图视图
+        pPage->toolButton(TplTool::Mask)->click();
+        pump(100);
+        expect(pCtl->tool() == TplTool::Mask && pPage->regionSessionKind() == RegionEditSession::Kind::Mask, "mask: the mask session opens");
+        pPage->toolButton(TplTool::Clutter)->click();
+        pump(100);
+        expect(pCtl->tool() == TplTool::Clutter && pPage->regionSessionKind() == RegionEditSession::Kind::Clutter, "clutter: the clutter session opens");
+        pPage->toolButton(TplTool::Origin)->click();
+        pump(100);
+        expect(pCtl->tool() == TplTool::Origin && !pPage->regionSessionActive(), "origin: the origin tool, no region session");
+        pPage->toolButton(TplTool::Erase)->click();
+        pump(100);
+        expect(pCtl->tool() == TplTool::Erase && !pPage->regionSessionActive(), "erase: the erase tool");
+        pPage->toolButton(TplTool::Box)->click();
+        pump(100);
+        expect(pCtl->tool() == TplTool::Box && !pView->roiDrawing(), "box: the box tool with handles (trained entry)");
+        pPage->redrawButton()->click();
+        pump(100);
+        expect(pView->roiDrawing(), "redraw: dragging a new box");
+        pPage->touchButton()->click();
+        pump(100);
+        expect(pPage->touchActive() && pView->touchActive() && !pView->roiDrawing(), "touch: sampling on (the redraw ends)");
+        pPage->touchButton()->click();
+        pump(100);
+        expect(!pPage->touchActive(), "touch again: sampling off");
+    }
+    // 20261104 ZJH ⑥ 「工具面板」：工作区回来、中 7 / 右 2、模板区收回、参数面板列全；「‹ 模板」又是 6 / 3
+    pPage->workspaceButton()->click();
+    fnNarrowSide("tool panel: middle 7, side 2, the template side back home");
+    {
+        const QStringList lstKeys = pCol->paramPanel()->rowKeys();   // 20261104 ZJH 不再跳过
+        expect(lstKeys.contains(QStringLiteral("scoreMin")) && lstKeys.contains(QStringLiteral("contrast")), "tool panel: the param panel lists everything again", lstKeys.join(QLatin1Char(',')));
+    }
+    s1bExpectMinSize(pRig, "tool panel keeps the window minimum within 1600x900");
+    {
+        QToolButton* pBack = nullptr;   // 20261104 ZJH 工作区左上「‹ 模板」
+        for (QToolButton* p : pWs->findChildren<QToolButton*>()) {
+            if (p->isVisible() && p->text() == QStringLiteral("模板")) pBack = p;
+        }
+        expect(pBack != nullptr, "the back-to-template button shows");
+        if (pBack) pBack->click();
+    }
+    fnWideSide("back to the template: middle 6, side 3 again");
+    // 20261104 ZJH ⑦ 判定步骤页：中 7 / 右 2、模板区收回；点回形状匹配又是 6 / 3
+    StepBar* pSteps = pRig->pWin->stepBar();   // 20261104 ZJH 步骤条
+    expect(pSteps && pSteps->clickStep(InspectStep::Judge), "click the judge step");
+    pump(300);
+    {
+        QWidget* pJudge = pRig->pWin->shownStepPage();   // 20261104 ZJH 判定步骤页
+        expect(pJudge && s1bGridPos(pGrid, pJudge) == QStringLiteral("1,3,7,7") && s1bGridPos(pGrid, pCol) == QStringLiteral("1,10,7,2") && !pPage->sideHandedOut()
+                   && pPage->isAncestorOf(pSide) && pCol->templatePanel() == nullptr,
+               "the judge step page: middle 7, side 2, the template side back home", s1bGridPos(pGrid, pJudge) + QStringLiteral(" / ") + s1bGridPos(pGrid, pCol));
+    }
+    pFlow->clickNode(strShape);   // 20261104 ZJH 点回形状匹配（选中没变：工具流程自己换回）
+    fnWideSide("leaving the step page for the shape match: middle 6, side 3 again");
+    // 20261104 ZJH ⑧ 整页做（藏着的「模板制作」那一段，同向导 / 位置工位 Mark）：模板区回本页、整页 (0,0,8,12)；回工作台又就地 6 / 3
+    QPushButton* pBtnTpl = topButton(pRig->pWin.get(), QStringLiteral("模板制作"));    // 20261104 ZJH 子页那一段（藏着，程序化点）
+    QPushButton* pBtnWork = topButton(pRig->pWin.get(), QStringLiteral("工作台"));     // 20261104 ZJH 工作台那一段
+    expect(pBtnTpl && pBtnWork, "top bar segments found");
+    if (!pBtnTpl || !pBtnWork) return g_nFails;   // 20261104 ZJH 没有就做不下去
+    pBtnTpl->click();
+    pump(300);
+    expect(s1bGridPos(pGrid, pPage) == QStringLiteral("0,0,8,12") && !pPage->sideHandedOut() && pPage->isAncestorOf(pSide) && pSide->isVisible() && !pCol->isVisible()
+               && pPage->drawCard() && pPage->drawCard()->findChild<QLabel*>(QStringLiteral("tplDrawCardTitle")) && !pPage->drawCard()->findChild<QLabel*>(QStringLiteral("tplDrawCardTitle"))->isVisible(),
+           "the full page keeps its own side and the old tool row", s1bGridPos(pGrid, pPage));
+    pBtnWork->click();
+    fnWideSide("back on the workbench: the shape match is in place again, middle 6, side 3");
+    // 20261104 ZJH ⑨ 生产态：模板区回本页；回调机又交出去
+    AppMode::instance().setMode(AppMode::Mode::Run);
+    pump(300);
+    expect(!pPage->sideHandedOut() && pPage->isAncestorOf(pSide) && pCol->templatePanel() == nullptr, "production: the template side is back home");
+    pRig->enterSetup();
+    fnWideSide("back in setup: middle 6, side 3 again");
+    // 20261104 ZJH ⑩ 换回卡尺：7 / 2、模板区收回
+    pFlow->clickNode(strCal);
+    fnNarrowSide("caliper again: middle 7, side 2, the template side back home");
+    s1bExpectMinSize(pRig, "caliper again keeps the window minimum within 1600x900");
+    if (g_nFails == 0) std::printf("PASS tplcols\n");   // 20261104 ZJH 全过
+    return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
 }
 
 // 20261011 ZJH Q2c-T11：方案保护（ADR 0009）——口令从注入的函数来（不弹模态框）
@@ -12437,6 +12728,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("quicktools")) nRc = scenarioQuickTools();   // 20261104 ZJH S2 工具库常用一排
     else if (strScenario == QStringLiteral("tplpage")) nRc = scenarioTplPage();       // 20261011 ZJH Q2c-T9
     else if (strScenario == QStringLiteral("tplentry")) nRc = scenarioTplEntry();     // 20261011 ZJH Q2c-T10
+    else if (strScenario == QStringLiteral("tplcols")) nRc = scenarioTplCols();       // 20261104 ZJH P3b 模板就地中 6 / 右 3、模板区进整页右栏、画模板卡
     else if (strScenario == QStringLiteral("tpltouch")) nRc = scenarioTplTouch();     // 20261021 ZJH Q16b-P3 模板页匹配取样
     else if (strScenario == QStringLiteral("protect")) nRc = scenarioProtect();       // 20261011 ZJH Q2c-T11
     else if (strScenario == QStringLiteral("sections")) nRc = scenarioSections();     // 20261011 ZJH Q2e-T2
@@ -12782,6 +13074,14 @@ TEST_CASE("Q2c-T10 训练统一入口：工作台的训练 / 编辑掩模 / 编�
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tplentry")));
+}
+
+TEST_CASE("P3b template in place: the middle cell narrows to 6 columns and the side column widens to 3, the template side moves into the side column over the param panel (no duplicated keys), names are one line in one fixed width with the auto ticks in their own column, the draw card holds all seven drawing buttons; tool panel, step page, full page and production hand the side back; caliper is 7 / 2; both widths fit 1600x900") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("tplcols"), &strOut);   // 20261104 ZJH 跑场景
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS tplcols")));
 }
 
 TEST_CASE("Q16b-P3 template page touch: hovering a part previews the model box, a click puts it into the draft and ends touch, ctrl-click is the same, the mask tool ends touch") {
