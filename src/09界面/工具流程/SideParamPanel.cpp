@@ -108,6 +108,7 @@ bool sameShape(const WsSideModel& a, const WsSideModel& b) {
         const WsSideGroup& ga = a.vecGroups.at(g);                // 20261104 ZJH 这一组（旧）
         const WsSideGroup& gb = b.vecGroups.at(g);                // 20261104 ZJH 这一组（新）
         if (ga.eTier != gb.eTier || ga.vecRows.size() != gb.vecRows.size()) return false;   // 20261104 ZJH 档或行数变了（依赖链露 / 藏）
+        if (ga.strTitle != gb.strTitle) return false;   // 20261104 ZJH P3a：组标题变了（编辑器出的那两组）：重建
         for (qsizetype r = 0; r < ga.vecRows.size(); ++r) {       // 20261104 ZJH 逐行
             if (!sameRowShape(ga.vecRows.at(r), gb.vecRows.at(r))) return false;   // 20261104 ZJH 一行的样子变了
         }
@@ -216,7 +217,7 @@ void SideParamPanel::refreshHead() {
     m_pNote->setToolTip(strNote);                           // 20261104 ZJH 窄了省略时悬停看全
     m_pNote->setVisible(!strNote.isEmpty());                // 20261104 ZJH 没有就藏
     const bool bSource = bTool && m_model.strType == QLatin1String("ImageSource");   // 20261104 ZJH 选中的是图像源
-    if (m_pSourcePage) m_pSourcePage->setVisible(bSource);  // 20261104 ZJH 图像源页只在选中图像源时露（P3 才重排）
+    if (m_pSourcePage) m_pSourcePage->setVisible(bSource);  // 20261104 ZJH 图像源页只在选中图像源时露（20261104 ZJH P3a：只剩一行摘要 + ⓘ，相机区在工具面板卡片上）
     setCalibHint(m_bCalibShown);                            // 20261104 ZJH 提示跟着（没选不露；群组同判据）
 }
 
@@ -246,7 +247,7 @@ void SideParamPanel::rebuildRows() {
     pGrid->setColumnStretch(1, 1);                // 20261104 ZJH 编辑器那一列吃剩下的宽
     int nRow = 0;   // 20261104 ZJH 网格行号
     for (const WsSideGroup& g : m_model.vecGroups) {   // 20261104 ZJH 逐组
-        auto* pTitle = new QLabel(groupTitleOf(g.strTier), m_pRowsHost);   // 20261104 ZJH 组标题（原型 .pgrp：辅助字号、次要字色）
+        auto* pTitle = new QLabel(g.strTitle.isEmpty() ? groupTitleOf(g.strTier) : g.strTitle, m_pRowsHost);   // 20261104 ZJH 组标题（原型 .pgrp：辅助字号、次要字色；20261104 ZJH P3a：编辑器给了标题用它）
         pTitle->setObjectName(QStringLiteral("sideGroup"));                // 20261104 ZJH 用例按名字找
         applyFontRole(pTitle, FontRole::Caption);                          // 20261104 ZJH 辅助字号
         applyDimText(pTitle);                                              // 20261104 ZJH 次要字色
@@ -529,6 +530,7 @@ void SideParamPanel::choosePath(const QString& strKey) {
 bool SideParamPanel::fillRowMenu(QMenu& menu, const QString& strKey) {
     const Row* p = rowOf(strKey);   // 20261104 ZJH 这一行
     if (!p || !m_model.bValid) return false;   // 20261104 ZJH 行不在
+    if (strKey.startsWith(QLatin1String(kWsStationKeyPrefix))) return false;   // 20261104 ZJH P3a：工位属性的行（等帧超时）：不是工具参数，没有开放菜单
     const QString strNode = m_model.strNode;   // 20261104 ZJH 工具
     if (p->tab.eKind == WsTabKind::Text && p->tab.nRefFormat >= 0) {   // 20261104 ZJH 引用格式的文字（发送模板这类）
         // 20261104 ZJH 推到下一拍再开选择器（菜单的嵌套事件循环里这一行可能被重建）；同工作区页签那一项的字（同一个翻译）
@@ -657,6 +659,7 @@ QStringList SideParamPanel::rowMenuTexts(const QString& strKey) {
 bool SideParamPanel::exposeRow(const QString& strKey) {
     const Row* p = rowOf(strKey);   // 20261104 ZJH 这一行
     if (!p || !m_model.bValid || !p->tab.strExposed.isEmpty()) return false;   // 20261104 ZJH 行不在 / 已开放
+    if (strKey.startsWith(QLatin1String(kWsStationKeyPrefix))) return false;   // 20261104 ZJH P3a：工位属性的行不能开放
     if (!wsExposeRefusal(flowNow(), m_pRegistry, m_model.strNode, strKey, true).isEmpty()) return false;   // 20261104 ZJH 灰着（流程此刻现取）
     const QString strNode = m_model.strNode;   // 20261104 ZJH 发信号前拷出来（接收方写方案后会重给模型）
     const QString strRef = strKey;             // 20261104 ZJH 同上（调用方给的可能是行里的字段）

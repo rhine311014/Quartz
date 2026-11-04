@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 08:25 - 图像源工具页（P3 第一刀）
+- **修改文件**: `src/09界面/编辑器/SourceCameraPanel.h/.cpp`、`SourceCameraEdit.h`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h`、`SideParamPanel.h/.cpp`、`src/09界面/图集/ImageSetPanel.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/10应用/StationEdit.h/.cpp`、`main.cpp`、`src/tests/TestAsmUi.cpp`、`TestToolFlowUi.cpp`、`TestStationEdit.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 选中图像源时工作区图上方是一排专用卡片：来源三段、图片路径（选文件 / 选目录）、相机（下拉切换改哪台 + 加一台 / 移除）、曝光与增益（滑条 + 数值框，停手 0.3 s 再交）、触发三段、转灰度、像素当量 + 去标定…；来源不是相机时相机 / 曝光 / 增益卡灰掉并说原因。右栏多「采集」（帧率 / 帧序号）与「工位 · 改了与设备页同一处」（等帧超时、图像源读哪台）两组；等帧超时走新组合根 `setStationTimeoutOnLine`（过闸 → 写方案 → 重装，结构快照一步撤销）。图集收成图下一条可展开的带，缺省收起、工作区占满。图像源页相关指针改 QPointer，宿主先销毁不崩
+- **关联功能**: 调机界面重排 P3
+
 ### 07:00 - P2 评审修复
 - **修改文件**: `src/09界面/工具流程/SideParamPanel.h/.cpp`、`ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`、`src/09界面/主题/WrapLayout.h/.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`src/tests/TestAsmUi.cpp`、`TestToolFlowUi.cpp`、`TestToolWorkspaceRows.cpp`、`resources/i18n/quartz_en.ts`、`HANDOFF.md`
 - **修改类型**: 修改

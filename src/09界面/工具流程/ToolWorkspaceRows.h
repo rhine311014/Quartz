@@ -212,11 +212,18 @@ struct WsSideGroup {
     abi::ParamTier eTier = abi::ParamTier::Judge;   // 20261104 ZJH 这一组的档（判定 / 专家 / 显示）
     QString strTier;                                 // 20261104 ZJH 档名（插件原文写法，同 wsTierName；部件按界面语言翻成组标题）
     QVector<WsParamTab> vecRows;                     // 20261104 ZJH 这一组的行（规格顺序）
+    QString strTitle;                                // 20261104 ZJH P3a：组标题（已按界面语言；空 = 按档名翻）——图像源的「采集」「工位 · 改了与设备页同一处」两组由编辑器出
 };
 // 20261104 ZJH 一组逐字段相等（右栏拿它判「模型没变不动」）
 inline bool operator==(const WsSideGroup& a, const WsSideGroup& b) {
-    return a.eTier == b.eTier && a.strTier == b.strTier && a.vecRows == b.vecRows;   // 20261104 ZJH 档、档名、每一行都相同才相等
+    return a.eTier == b.eTier && a.strTier == b.strTier && a.vecRows == b.vecRows && a.strTitle == b.strTitle;   // 20261104 ZJH 档、档名、每一行、标题都相同才相等
 }
+
+// 20261104 ZJH P3a（设计 §4 P3「帧率、帧序号、等帧超时、图像源读哪台进右栏」）：右栏行的键以它打头 = 工位的属性（不是工具参数）——
+// 改值由编辑器接走（写工位、整份重装、一步撤销），右键不给开放菜单（工位属性不能开放成配方参数）
+inline constexpr const char* kWsStationKeyPrefix = "@";
+// 20261104 ZJH P3a：右栏「等帧超时」那一行的键（工位 nTriggerTimeoutMs；与设备页工位表写同一处）
+inline constexpr const char* kWsStationTimeoutKey = "@timeoutMs";
 
 // 20261104 ZJH 右栏上块的整份模型
 struct WsSideModel {

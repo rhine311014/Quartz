@@ -214,6 +214,12 @@ public:
     QStringList addReadoutMenuTexts();                               // 用例看：「加一项读数」子菜单各项
     QStringList imageCardChoices(const QString& strTabId);           // 用例看：输入图卡下拉里的各项「工具 · 图」（不是输入图卡 = 空；选一项走 chooseSource，同人点）
     QString imageCardText(const QString& strTabId) const;            // 用例看：输入图卡上写的此刻读哪张（不是输入图卡 = 空）
+    // ---- 20261104 ZJH P3a（设计 §4 P3「图像源」）：某一类工具的专用卡片——宿主给一块部件（图像源的相机 / 曝光 / 增益 / 触发……卡片），
+    // 选中这一类工具、按检测排法摆时代替通用卡片行（同一位置；换父进面板一次，普通部件）；别的时候藏着。旧样子、装配模式照旧用通用页签 ----
+    void setTypeCards(const QString& strType, QWidget* pCards);
+    bool typeCardsShown() const;                                     // 用例看：专用卡片此刻露着没有（看自己的藏起标志）
+    // ---- 20261104 ZJH P3a（设计 §4 P3「图集收成图下一条可展开的带」）：图下一条带（宿主给，摆在读数下面；露不露归宿主）----
+    void setImageStrip(QWidget* pStrip);
     RegionHeader* regionHeader() const { return m_pHeader; }         // 20261028 ZJH P3-i：顶上的「工具面板」区块标题条（用例看）
     EmptyState* runEmptyState() const { return m_pRunEmpty; }        // 20261028 ZJH P3-g：「还没试跑」空状态（用例看）
     EmptyState* emptyState() const { return m_pEmptyHint; }          // 20261028 ZJH P3-g：「还没选工具」空状态（用例看）
@@ -332,6 +338,10 @@ private:
     QHBoxLayout* m_pInputLineL = nullptr;   // 20261104 ZJH P2b：那一句的横排
     QVector<WsInputSeg> m_vecInputSegs;     // 20261104 ZJH P2b：那一句此刻的各段
     bool m_bFieldLayout = false;            // 20261104 ZJH P2b：宿主开了检测排法
+    QHBoxLayout* m_pTopL = nullptr;         // 20261104 ZJH P3a：面板上沿那一行（专用卡片插在卡片行旁边）
+    QPointer<QWidget> m_pTypeCards;         // 20261104 ZJH P3a：宿主给的专用卡片（没给 = 空；宿主先没了也不悬空）
+    QString m_strTypeCardsType;             // 20261104 ZJH P3a：专用卡片归哪一类工具（类型名）
+    QPointer<QWidget> m_pImageStrip;        // 20261104 ZJH P3a：图下那一条带（宿主给；没给 = 空）
     bool m_bCanvasMode = true;              // 20261104 ZJH P2b：左栏工具流程此刻是「画布」（缺省真）
     QHBoxLayout* m_pTrainL = nullptr;       // 20261021 ZJH Q17-P1：右上训练区（区域 / 按钮页签）
     QToolButton* m_pBtnAddParam = nullptr;  // 参数「+」

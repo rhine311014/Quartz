@@ -262,6 +262,40 @@ bool setStationTriggerOnLine(vision::Solution* pSol, const QString& strStation, 
     return true;   // 20261103 ZJH 已改
 }
 
+// 20261104 ZJH P3a：图像源工具页右栏改工位的等帧超时（见头文件）
+bool setStationTimeoutOnLine(vision::Solution* pSol, const QString& strStation, int nTimeoutMs, const AssemblyAssembler* pAsm,
+                             const StationEditHooks& hooks, QString* pErr) {
+    if (pErr) pErr->clear();   // 20261104 ZJH 成功时 *pErr 只装告警
+    const vision::StationDef* pDef = pSol->station(strStation);   // 20261104 ZJH 要改的工位
+    if (!pDef) return fail(pErr, QCoreApplication::translate("StationEdit", "没有工位「%1」").arg(strStation));   // 20261104 ZJH 不在：拒
+    if (pDef->nTriggerTimeoutMs == nTimeoutMs) return true;   // 20261104 ZJH 没变：什么都不做（不过闸、不重装）
+    // 20261104 ZJH 范围：下限 1 ms 同方案校验（0 / 负数等于不等帧）；上限挡手滑
+    if (nTimeoutMs < 1 || nTimeoutMs > kStationTimeoutMaxMs) {
+        return fail(pErr, QCoreApplication::translate("StationEdit", "等帧超时要在 1 – %1 毫秒之间（填的是 %2）").arg(kStationTimeoutMaxMs).arg(nTimeoutMs));
+    }
+    QString strGate;           // 20261104 ZJH 产线闸不放行的原因
+    if (hooks.fnLineGate && !hooks.fnLineGate(&strGate)) {   // 20261104 ZJH ① 产线闸（没给 = 不拦）
+        return fail(pErr, QCoreApplication::translate("StationEdit", "现在不能改工位的等帧超时：%1（接管产线后再改）").arg(strGate));
+    }
+    const QString strBusy = pAsm ? pAsm->busyStation() : QString();   // 20261104 ZJH ① 装配工位动作进行中：拒（整份重装会中止它）
+    if (!strBusy.isEmpty()) {   // 20261104 ZJH 有工位在忙：点名拒
+        return fail(pErr, QCoreApplication::translate("StationEdit", "装配工位「%1」动作进行中：跑完再改等帧超时（改了要整份重装，会把在跑的动作中止）").arg(strBusy));
+    }
+    // 20261104 ZJH ② 只改本机检测工位：对位工位的位置工位超时由装配主干定，从机的流程由主机推来
+    if (vision::isAssemblyStation(*pDef) || !vision::assemblyOwnerOf(*pDef).isEmpty()) {
+        return fail(pErr, QCoreApplication::translate("StationEdit", "「%1」是对位工位的一部分：等帧超时在顶栏「设备」里改").arg(strStation));
+    }
+    if (pDef->strExecutor != QStringLiteral("local")) {   // 20261104 ZJH 从机工位
+        return fail(pErr, QCoreApplication::translate("StationEdit", "「%1」在从机上跑：等帧超时在主机的方案里改").arg(strStation));
+    }
+    QString strErr;   // 20261104 ZJH 方案拒的原因
+    // 20261104 ZJH ③ 写方案：触发方式、边沿、延时照旧（同设备页写的那一处：校验、置脏、审计）
+    if (!pSol->setStationTrigger(strStation, pDef->trigger, nTimeoutMs, pDef->strTriggerActivation, pDef->nTriggerDelayUs, &strErr)) return fail(pErr, strErr);
+    QZ_LOGI("StationEdit", QStringLiteral("工位 %1 等帧超时改成 %2 ms").arg(strStation).arg(nTimeoutMs));   // i18n: skip（日志）
+    reassembleAndFinish(hooks, QStringList(), pErr);   // 20261104 ZJH ④ 重装 → 收尾
+    return true;   // 20261104 ZJH 已改
+}
+
 // 20261031 ZJH 从产线删一个工位：装配工位连它的位置与记录工位一起删，再清配方键、重装
 bool removeStationFromLine(vision::Solution* pSol, const QString& strStation, const AssemblyAssembler* pAsm, const SiblingRecipes& sib,
                            const StationEditHooks& hooks, QString* pErr) {

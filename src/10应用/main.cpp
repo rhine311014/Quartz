@@ -2145,6 +2145,14 @@ int main(int argc, char* argv[]) {
             if (bOk) deviceWin.refreshAfterUndo(true);   // 20261103 ZJH 设备页开着就按方案重读（触发那一列跟上）
             return bOk;   // 20261103 ZJH 交回
         };
+        // 20261104 ZJH P3a（设计 2026-11-03-quartz-field-layout-design §4 P3「等帧超时进右栏」）：图像源工具页右栏改工位的等帧超时——同改触发那一跳
+        //（产线闸 → 写方案 → 重装 → 重铺，留在这个工位）；从机不给（同上）
+        if (!bIsSlave) srcHooks.fnSetStationTimeout = [&solution, &deviceWin, fnStationEditHooks](const QString& strSt, int nTimeoutMs, QString* pWhy) {
+            const bool bOk = quartz::app::setStationTimeoutOnLine(&solution, strSt, nTimeoutMs, s_pAsmAsm,
+                                                                  fnStationEditHooks(QCoreApplication::translate("quartz::app::main", "改了工位「%1」的等帧超时").arg(strSt), strSt), pWhy);
+            if (bOk) deviceWin.refreshAfterUndo(true);   // 20261104 ZJH 设备页开着就按方案重读（超时那一列跟上）
+            return bOk;   // 20261104 ZJH 交回
+        };
         editor.setSourceCameraHooks(srcHooks);   // 20261026 ZJH 交编辑器（它再加一个撤销后刷新）
     }
     // 20261026 ZJH 页上改了 / 撤回了相机参数：设备窗口开着就按方案重读（轻量：不枚举相机）

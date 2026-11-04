@@ -415,6 +415,7 @@ ToolWorkspace::ToolWorkspace(QWidget* pParent) : QWidget(pParent) {
     pGrid->addWidget(pName, 0, 0, 3, 1);             // 20261031 ZJH 名称签占左列、跨三行
     // 20261011 ZJH 上沿：参数页签 + 「+」 + … + 「⚡ 触发器」 + ×
     auto* pTop = new QHBoxLayout();
+    m_pTopL = pTop;   // 20261104 ZJH P3a：记下（专用卡片插在卡片行旁边）
     // 20261021 ZJH Q17-P4：装配工位左上「‹ 阶段板」（缺省不露；宿主 setBackButton 给字才露）。
     // 20261021 ZJH Q17 交测后用户 21:31：放进参数行最左（原来单独占一行，面板上面空出一条）
     m_pBtnBack = new QToolButton(m_pPanel);
@@ -860,7 +861,10 @@ void ToolWorkspace::rebuild() {
     m_pBtnAddParam->setVisible(bValid && !m_model.bGroup && !bField);
     m_pBtnAddResult->setVisible(bValid && !m_model.bGroup && !bField);
     m_pParamScroll->setVisible(!bField);             // 20261104 ZJH P2b：旧样子的页签行（检测排法换成卡片行）
-    m_pCardsHost->setVisible(bField && bValid);      // 20261104 ZJH P2b：卡片行
+    // 20261104 ZJH P3a：选中的是宿主给了专用卡片的那一类（图像源）、按检测排法摆——专用卡片代替通用卡片行（同一位置）
+    const bool bTypeCards = bField && bValid && !m_model.bGroup && m_pTypeCards && m_model.strType == m_strTypeCardsType;
+    m_pCardsHost->setVisible(bField && bValid && !bTypeCards);   // 20261104 ZJH P2b：卡片行（20261104 ZJH P3a：专用卡片露着时让位）
+    if (m_pTypeCards) m_pTypeCards->setVisible(bTypeCards);      // 20261104 ZJH P3a：专用卡片
     m_pReadouts->setVisible(bField && bValid);       // 20261104 ZJH P2b：图下读数
     // 20261104 ZJH P2b 的连接部件露藏（applyWiring）挪到下面卡片都建好、当场露出来之后：P2 评审第 2 条起列表模式要逐张卡片分「数据 / 触发」露藏
     // 20261011 ZJH Q2d 评审 B-M3：群组上的 × 删的是全部成员——提示说清（原来写「删除这个工具」）
@@ -891,12 +895,13 @@ void ToolWorkspace::rebuild() {
                 continue;    // 20261104 ZJH 下一个
             }
             if (t.eKind == WsTabKind::Ref) continue;   // 20261104 ZJH P2b：检测排法——引用收进标题条那一句（点开能改连接），不上卡
+            if (bTypeCards) continue;                  // 20261104 ZJH P3a：专用卡片露着：通用卡片不造（参数由专用卡片与整页右栏摆）
             // 20261104 ZJH P2b：输入图做一张下拉卡；其余（含区域 / 按钮）都是卡片，按模型顺序进卡片行
             m_pCardsL->addWidget(t.eKind == WsTabKind::Image ? makeImageCard(t) : makeParamTab(t));
         }
         // 20261104 ZJH P2 评审第 6 条：检测排法里一张卡都没有的工具（判定：规则在右栏、连接收在标题那一句）——卡片行露一行次要色提示，
         // 让「右键加到卡片上」看得见；提示本身不接右键（交给卡片行，同空白处）。群组不能加参数：不露
-        if (bField && !m_model.bGroup && m_pCardsL->count() == 0) {
+        if (bField && !m_model.bGroup && !bTypeCards && m_pCardsL->count() == 0) {   // 20261104 ZJH P3a：专用卡片露着时不露这一行
             // 20261104 ZJH 有候选：说参数在右栏、右键这里能加；一个可调参数都没有：只说没有
             auto* pHint = new QLabel(m_model.vecMoreParams.isEmpty() ? tr("这个工具没有可调的参数")
                                                                      : tr("这个工具的参数都在右栏；右键这里可以把参数加到卡片上"), m_pCardsHost);
@@ -3021,6 +3026,28 @@ QStringList ToolWorkspace::blankCardsMenuTexts() {
         if (!pAct->isSeparator()) lst << pAct->text();  // 20261104 ZJH 分隔线不算
     }
     return lst;   // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH P3a：宿主给某一类工具的专用卡片——插进面板上沿、卡片行旁边（换父进面板这一次），先藏着；按此刻的模型重摆一次（选着的正是这一类就露）
+void ToolWorkspace::setTypeCards(const QString& strType, QWidget* pCards) {
+    if (!pCards || m_pTypeCards == pCards) return;        // 20261104 ZJH 没给 / 已给过：不动
+    m_strTypeCardsType = strType;                          // 20261104 ZJH 归哪一类
+    m_pTypeCards = pCards;                                 // 20261104 ZJH 记下
+    m_pTopL->insertWidget(m_pTopL->indexOf(m_pCardsHost) + 1, pCards, 1);   // 20261104 ZJH 紧挨着卡片行、同样吃满上沿剩下的宽（两者只露一个）
+    pCards->hide();                                        // 20261104 ZJH 先藏
+    rebuild();                                             // 20261104 ZJH 按此刻的模型摆（选着的正是这一类就露）
+}
+
+// 20261104 ZJH P3a 用例看：专用卡片此刻露着没有
+bool ToolWorkspace::typeCardsShown() const { return m_pTypeCards && !m_pTypeCards->isHidden(); }
+
+// 20261104 ZJH P3a：宿主给图下那一条带——插在读数下面（图位竖排的最后），先藏着；露不露归宿主
+void ToolWorkspace::setImageStrip(QWidget* pStrip) {
+    if (!pStrip || m_pImageStrip == pStrip) return;   // 20261104 ZJH 没给 / 已给过：不动
+    m_pImageStrip = pStrip;                           // 20261104 ZJH 记下
+    auto* pImageL = static_cast<QVBoxLayout*>(m_pImageHost->layout());   // 20261104 ZJH 图像位的竖排（构造时建的就是它）
+    pImageL->insertWidget(pImageL->indexOf(m_pReadouts) + 1, pStrip, 0);  // 20261104 ZJH 读数下面（换父进图位）
+    pStrip->hide();                                   // 20261104 ZJH 先藏（宿主按选中摆）
 }
 
 // 20261104 ZJH 用例看：卡片行里的卡（按摆的顺序；旧样子 = 空）

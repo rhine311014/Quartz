@@ -67,6 +67,13 @@ bool setStationCamerasOnLine(vision::Solution* pSol, const StationCameraEdit& ed
 bool setStationTriggerOnLine(vision::Solution* pSol, const QString& strStation, vision::TriggerMode mode, const AssemblyAssembler* pAsm,
                              const StationEditHooks& hooks, QString* pErr);
 
+// 20261104 ZJH P3a（设计 2026-11-03-quartz-field-layout-design §4 P3「等帧超时进右栏」）：图像源工具页右栏改工位的等帧超时（毫秒）。
+// 没变 = 真（不过闸、不重装）→ 范围 1–kStationTimeoutMaxMs → 产线闸 → 装配动作空闲 → 只改本机检测工位（对位工位、从机工位说去哪改）
+// → Solution::setStationTrigger（触发方式、边沿、延时照旧，同设备页写的那一处）→ 整份重装（运行器构造时抄一份工位定义，不重装不生效）→ 收尾
+inline constexpr int kStationTimeoutMaxMs = 600000;   // 20261104 ZJH 等帧超时上限 10 分钟（挡手滑多打几个 0；现场最慢的硬触发也在秒级）
+bool setStationTimeoutOnLine(vision::Solution* pSol, const QString& strStation, int nTimeoutMs, const AssemblyAssembler* pAsm,
+                             const StationEditHooks& hooks, QString* pErr);
+
 // 20261024 ZJH 删工位：产线闸 → 检测工位走 removeStation、装配工位走 removeAssembly（连它的位置 / 记录工位）→ 清同一流程其它配方文件里
 // 被删的这些工位的参数键（P2a-4：同名再建时不让旧键被新节点捡回去；记一条审计）→ 重装 → 收尾。返回同上（清不成的那几份写进告警）
 bool removeStationFromLine(vision::Solution* pSol, const QString& strStation, const AssemblyAssembler* pAsm, const SiblingRecipes& sib,

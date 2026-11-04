@@ -2431,6 +2431,16 @@ void RunWindow::setFlowEditor(FlowEditController* pEditor) {
         // 选中图像源时由 placeTemplateCell 摆在中间工作区下方（普通部件，换父这一次）；选目录、模拟运行、对比表照旧在它身上
         m_pImageSet->setParent(m_pPanelHost);   // 20261103 ZJH 认中央区作父（与网格里别的部件同一个父）
         m_pImageSet->hide();                    // 20261103 ZJH 先藏起，选中图像源才摆
+        // 20261104 ZJH P3a（设计 §4 P3「图集收成图下一条可展开的带」）：图像源工具页图下一条图集带（张数 · 目录 · 展开钮）交给工作区摆（普通部件）；
+        // 收起时工作区占满中间那一格，展开时整块图集面板摆在工作区下面（同 S1a 的分法）。展开 / 收起不进撤销栈、不写注册表
+        if (ToolWorkspace* pWs = pEditor->toolWorkspace(); pWs && !m_pImageSetStrip) {
+            m_pImageSetStrip = new ImageSetStrip(m_pImageSet);   // 20261104 ZJH 跟着图集面板换字
+            pWs->setImageStrip(m_pImageSetStrip);                 // 20261104 ZJH 交给工作区（换父进图位、读数下面；先藏着）
+            connect(m_pImageSetStrip, &ImageSetStrip::toggleRequested, this, [this] {
+                m_bImageSetOpen = !m_bImageSetOpen;   // 20261104 ZJH 展开 ⇄ 收起（界面状态）
+                placeTemplateCell();                  // 20261104 ZJH 那一格按新分法重摆（工作区让 / 不让两行）
+            });
+        }
         // 20261031 ZJH（原）上下限总表单开一页「上下限」。20261103 ZJH S1b（设计 §4 P1「左栏页签去掉」）：工具流程区剩下两个页签「配方参数和结果」「上下限」撤掉，
         // 内容进步骤页——上下限总表换父进「判定」步骤页、配方参数和结果页换父进「输出」步骤页（都是普通部件，换父这一次）；中间那一格由 placeTemplateCell 摆。
         // 20261021 ZJH Q17 评审 A-2 / A-3 原意不变、搬到步骤页上：露不露全归步骤页（页藏着它就看不见、不在后台跟着重建）；
@@ -2952,6 +2962,14 @@ void RunWindow::syncTemplateEmbed() {
     placeTemplateCell();                   // 20261103 ZJH 那一格换回工作区
 }
 
+// 20261104 ZJH P3a：图下那一条图集带露 / 藏，按钮字跟着此刻展开没有（没建 = 什么都不做）
+void RunWindow::setImageStripShown(bool bShown) {
+    if (!m_pImageSetStrip) return;               // 20261104 ZJH 没接编辑器 / 工作区先没了
+    m_pImageSetStrip->setExpanded(m_bImageSetOpen);   // 20261104 ZJH 「收起」/「展开对比表」
+    if (m_pImageSetStrip->isHidden() == !bShown) return;   // 20261104 ZJH 没变：不动（工作区里嵌着原生 HALCON 窗口，少一次重排）
+    m_pImageSetStrip->setVisible(bShown);        // 20261104 ZJH 露 / 藏
+}
+
 // 20261103 ZJH S1a：编辑区此刻单选的是不是图像源（右栏上块装图像源页、中间下面摆图集带都按它）
 bool RunWindow::benchSourceSelected() const {
     if (!m_pFlowEditor) return false;   // 20261103 ZJH 没接编辑器
@@ -3075,6 +3093,7 @@ void RunWindow::placeTemplateCellNow() {
             ++m_nCellPlacements;                      // 20261104 ZJH 记一回（用例看一次选中摆了几次）
         }
         m_bImageSetPlaced = false;                // 20261103 ZJH 图集带摘了
+        setImageStripShown(false);                // 20261104 ZJH P3a：图下那一条也藏（工作区摘下了）
         // 20261103 ZJH 顶栏排到网格最后（理由见下面同一段；20261104 ZJH 已经在最后就不动）
         if (m_pFlowBar && m_pPanelGrid->indexOf(m_pFlowBar) >= 0 && m_pPanelGrid->indexOf(m_pFlowBar) != m_pPanelGrid->count() - 1) {
             m_pPanelGrid->removeWidget(m_pFlowBar);                      // 20261103 ZJH 摘下（父子关系不动，仍露着）
@@ -3086,7 +3105,9 @@ void RunWindow::placeTemplateCellNow() {
     QWidget* pOn = bTpl ? static_cast<QWidget*>(m_pTemplatePage.data()) : m_pFlowWorkspace;    // 20261103 ZJH 要露的
     QWidget* pOff = bTpl ? m_pFlowWorkspace : static_cast<QWidget*>(m_pTemplatePage.data());   // 20261103 ZJH 要藏的
     // 20261103 ZJH S1a：选中的是图像源（那一格摆的是工具面板）——工作区让出下面 kImageSetRows 行给图集带（选目录、模拟运行、对比表）
-    const bool bImageSet = !bTpl && m_bStepPagesInTabs && m_pImageSet && benchSourceSelected();
+    // 20261104 ZJH P3a（设计 §4 P3「图集收成图下一条可展开的带」）：选中图像源时图下露一条（张数 · 目录 · 展开钮）；展开着才让出两行摆整块图集面板，收起时工作区占满
+    const bool bStrip = !bTpl && m_bStepPagesInTabs && m_pImageSet && benchSourceSelected();   // 20261104 ZJH 图下那一条该露
+    const bool bImageSet = bStrip && m_bImageSetOpen;   // 20261104 ZJH 整块图集面板该摆（展开着）
     const int nCellRows = kLayoutRows - kSetupBarRows - (bImageSet ? kImageSetRows : 0);   // 20261103 ZJH 这一格占几行
     // 20261104 ZJH 样子没变：要露的在那一格露着、要藏的摘着藏着、三个步骤页都摘着藏着、图集带该摆在下面就摆着（不该就摘着藏着）
     bool bSame = fnAt(pOn, kSetupBarRows, nCellRows) && fnOff(pOff);
@@ -3127,7 +3148,8 @@ void RunWindow::placeTemplateCellNow() {
         }
         ++m_nCellPlacements;                    // 20261104 ZJH 记一回（用例看一次选中摆了几次）
     }
-    m_bImageSetPlaced = bImageSet;          // 20261103 ZJH 记下（选中变了比它决定要不要重摆）
+    m_bImageSetPlaced = bStrip;             // 20261103 ZJH 记下（选中变了比它决定要不要重摆；20261104 ZJH P3a：记的是图下那一条）
+    setImageStripShown(bStrip);             // 20261104 ZJH P3a：图下那一条露 / 藏（不动网格：它住在工作区里）
     // 20261103 ZJH S1a：编辑器顶栏重新排到网格最后——QGridLayout 按加入先后把跨列部件的最小宽摊到列上：顶栏（9 列、最小约 1040）先摊，
     // 右栏 2 列各分到 1/9，中间 7 列随后又按工作区的最小宽撑开，两份叠起来把窗口最小宽撑过台架的 1600（实测 1603）；
     // 顶栏最后摊时中间 + 右栏已经够它，它不再往上加（实测 1534）。只是换个先后，格子位置不变；顶栏是普通部件，不换父、不藏
@@ -3425,6 +3447,7 @@ void RunWindow::applyPanels() {
         w->hide();                      // 20261031 ZJH 藏起
     }
     m_bImageSetPlaced = false;   // 20261103 ZJH S1a：图集带摘了（调机态下面按选中再摆）
+    setImageStripShown(false);   // 20261104 ZJH P3a：图下那一条也藏
     if (AppMode::instance().mode() != AppMode::Mode::Setup) syncTemplateEmbed();   // 20261103 ZJH U4：去生产态——不再就地（现场改模板是自己那一套样子）
     for (auto itB = m_mapBound.constBegin(); itB != m_mapBound.constEnd(); ++itB) {   // 20260915 ZJH M8-T3 第三刀：控件实例也先藏起（20261019 ZJH Q14a：实例不进网格，只藏）
         if (!dialogViewOfKey(itB.key()).isEmpty()) continue;   // 20261019 ZJH Q14d：对话框里的不藏（开着的对话框照常显示；调机态 / 换角色另由 closeViewDialogs 关）
@@ -4823,6 +4846,7 @@ void RunWindow::placeSetupLayout() {
             w->hide();                      // 20261031 ZJH 藏起
         }
         m_bImageSetPlaced = false;     // 20261103 ZJH S1a：图集带摘了
+        setImageStripShown(false);     // 20261104 ZJH P3a：图下那一条也藏（工作区回原样子）
         m_pPanelGrid->addWidget(pCover, 0, 0, kLayoutRows, 12);  // 20261031 ZJH 子页占满 12 列全部行
         pCover->show();                // 20261031 ZJH 显示子页
         m_bInspectionLayout = false;   // 20261011 ZJH 切回工作台时整套重摆
@@ -4855,6 +4879,7 @@ void RunWindow::placeSetupLayout() {
         w->hide();                      // 20261031 ZJH 藏起
     }
     m_bImageSetPlaced = false;   // 20261103 ZJH S1a：图集带摘了（检测排法下面 placeTemplateCell 按选中再摆）
+    setImageStripShown(false);   // 20261104 ZJH P3a：图下那一条也藏（装配排法的节点工作区不要它）
     refreshSetupStationList();   // 20261024 ZJH P2-a3：左栏工位列表按方案重灌、选中当前工位
     m_bInspectionLayout = bInspection;                       // 20261031 ZJH 记下此刻是不是检测两栏
     if (bInspection && m_bAsmNodeView) resetAsmNodeView();   // 20261021 ZJH Q17-P4：从装配节点工作区换到检测工位——工作区回普通样子

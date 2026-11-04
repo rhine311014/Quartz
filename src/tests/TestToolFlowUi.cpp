@@ -58,6 +58,7 @@
 #include "StationEdit.h"         // 20261103 ZJH 单工位多相机：组合根那一跳（场景 multicam 的钩子直接用它）
 #include "AppMode.h"             // 20261026 ZJH P2-c3：生产态改相机不登记
 #include <QComboBox>             // 20261026 ZJH P2-c3：图像源读哪台
+#include <QSlider>               // 20261104 ZJH P3a：图像源卡片上的曝光 / 增益滑条
 #include <QDoubleSpinBox>        // 20261026 ZJH P2-c3：曝光 / 增益
 #include <QJsonArray>
 #include <QLabel>
@@ -3022,13 +3023,31 @@ int scenarioSourceCams(const QString& strRoot) {
         return pRig->sol.cameras.value(strCam).toObject().value(QStringLiteral("features")).toObject().value(strKey);
     };
     QString strWhy;   // 20261026 ZJH 撤 / 重做的原因
-    // 20261026 ZJH ① 两台各一行，值按相机此刻（不是方案值）；只读参数灰着
+    // 20261104 ZJH P3a：工作区按检测排法摆（宿主接管时的样子：右栏有「图像源读」那一行）；选中图像源B——卡片上的「相机」先指着它读的 CamB
+    pEd->toolWorkspace()->setFieldLayout(true);
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("图像源B"));
+    pump(100);
+    auto* pCamCombo = pPanel->findChild<QComboBox*>(QStringLiteral("srcCamera"));   // 20261104 ZJH 「相机」卡的下拉
+    expect(pCamCombo != nullptr && pCamCombo->count() == 2 && pCamCombo->findData(QStringLiteral("CamA")) >= 0 && pCamCombo->findData(QStringLiteral("CamB")) >= 0
+               && pPanel->chosenCamera() == QStringLiteral("CamB") && pCamCombo->currentData().toString() == QStringLiteral("CamB"),
+           "P3a: the camera card lists both station cameras and points at the camera the selected source reads", pPanel->chosenCamera());
+    // 20261026 ZJH ① 指着的那台：值按相机此刻（不是方案值）；只读参数灰着（20261104 ZJH P3a：一次只摆一台的曝光 / 增益，下拉换台）
     QDoubleSpinBox* pExpB = fnSpin(QStringLiteral("srcExposure:CamB"));
-    expect(pExpB != nullptr && fnSpin(QStringLiteral("srcExposure:CamA")) != nullptr && fnSpin(QStringLiteral("srcGain:CamA")) != nullptr, "a row per camera");
+    expect(pExpB != nullptr && fnSpin(QStringLiteral("srcExposure:CamA")) == nullptr && fnSpin(QStringLiteral("srcGain:CamB")) != nullptr, "P3a: exposure / gain of the chosen camera only");
     if (!pExpB) return 1;
     expect(std::abs(pExpB->value() - 8100.0) < 1e-6 && pExpB->isEnabled(), "exposure shows the camera value (not the solution's)", QString::number(pExpB->value()));
     QDoubleSpinBox* pGainB = fnSpin(QStringLiteral("srcGain:CamB"));
     expect(pGainB != nullptr && !pGainB->isEnabled(), "a read-only camera parameter is greyed");
+    auto* pSliderGainB = pPanel->findChild<QSlider*>(QStringLiteral("srcGainSlider:CamB"));    // 20261104 ZJH P3a：增益滑条跟数值框一样灰
+    auto* pSliderExpB = pPanel->findChild<QSlider*>(QStringLiteral("srcExposureSlider:CamB"));  // 20261104 ZJH P3a：曝光滑条
+    expect(pSliderGainB != nullptr && !pSliderGainB->isEnabled() && pSliderExpB != nullptr && pSliderExpB->isEnabled(), "P3a: sliders follow the spins (read-only greyed)");
+    // 20261104 ZJH P3a：下拉换到 CamA——摆 CamA 的；再换回 CamB；不认的相机拒
+    expect(pPanel->chooseCamera(QStringLiteral("CamA")) && fnSpin(QStringLiteral("srcExposure:CamA")) != nullptr && fnSpin(QStringLiteral("srcExposure:CamB")) == nullptr
+               && fnSpin(QStringLiteral("srcGain:CamA")) != nullptr && fnSpin(QStringLiteral("srcGain:CamA"))->isEnabled(),
+           "P3a: switching the camera card shows CamA's exposure and gain");
+    expect(pPanel->chooseCamera(QStringLiteral("CamB")) && !pPanel->chooseCamera(QStringLiteral("CamX")), "P3a: back to CamB; an unknown camera is refused");
+    pExpB = fnSpin(QStringLiteral("srcExposure:CamB"));   // 20261104 ZJH 换台重摆过：重找
+    if (!pExpB) return 1;
     // 20261026 ZJH P2-c2：工具流程框上第二行写读哪台相机（图像源、顺着输入图往下的工具）
     ToolFlowView* pFlowView = pEd->toolFlowView();
     expect(pFlowView != nullptr && pFlowView->cameraNote(QStringLiteral("图像源B")) == QStringLiteral("读 CamB")
@@ -3037,6 +3056,11 @@ int scenarioSourceCams(const QString& strRoot) {
     expect(pFlowView != nullptr && pFlowView->cameraNote(QStringLiteral("判定")).isEmpty(), "a judge has no camera note");
     // 20261026 ZJH ② 改 CamB 曝光：停手之前不下发；停手后相机收到、方案写进、一步
     const int nIdx0 = pSession->stack()->index();
+    // 20261104 ZJH P3a：先拖一下滑条（对数刻度：相机给的 10..1e6 µs）——数值框跟着变、记成停手中的；再落到 5000（同一停手，合成一次下发）
+    pSliderExpB = pPanel->findChild<QSlider*>(QStringLiteral("srcExposureSlider:CamB"));
+    if (pSliderExpB) pSliderExpB->setValue(pSliderExpB->value() + 50);
+    expect(pSliderExpB != nullptr && std::abs(pExpB->value() - 8100.0) > 1.0 && pPanel->hasPending() && pLog->isEmpty(),
+           "P3a: dragging the slider moves the spin and waits for the pause", QString::number(pExpB->value()));
     pExpB->setValue(5000.0);
     pump(100);
     expect(pLog->isEmpty() && pPanel->hasPending(), "not sent before the 0.3 s pause", pLog->join(QLatin1Char(' ')));
@@ -3064,11 +3088,12 @@ int scenarioSourceCams(const QString& strRoot) {
     // 20261026 ZJH ④ 生产态：灰着（生产态的改动不进撤销、编辑区也不在屏上）
     AppMode::instance().setMode(AppMode::Mode::Run);
     pump(100);
-    QDoubleSpinBox* pGainA = fnSpin(QStringLiteral("srcGain:CamA"));
+    QDoubleSpinBox* pGainA = fnSpin(QStringLiteral("srcExposure:CamB"));   // 20261104 ZJH P3a：卡片此刻指着 CamB（平时可写的那一格）
     expect(pGainA != nullptr && !pGainA->isEnabled(), "run mode: greyed");
     AppMode::instance().setMode(AppMode::Mode::Setup);
     pump(1100);   // 20261026 ZJH 过了合并窗口
-    // 20261026 ZJH ⑤ 相机拒收：方案不动、不登记、页脚说原因、控件退回此刻的值
+    // 20261026 ZJH ⑤ 相机拒收：方案不动、不登记、页脚说原因、控件退回此刻的值（20261104 ZJH P3a：先把「相机」卡换到 CamA）
+    pPanel->chooseCamera(QStringLiteral("CamA"));
     QDoubleSpinBox* pExpA = fnSpin(QStringLiteral("srcExposure:CamA"));
     const int nIdx2 = pSession->stack()->index();
     if (pExpA) pExpA->setValue(7777.0);
@@ -3092,9 +3117,14 @@ int scenarioSourceCams(const QString& strRoot) {
     QDoubleSpinBox* pExpA3 = fnSpin(QStringLiteral("srcExposure:CamA"));
     expect(pExpA3 != nullptr && std::abs(pExpA3->value() - 9100.0) < 1e-6, "the page follows a change made elsewhere", pExpA3 ? QString::number(pExpA3->value()) : QString());
     // 20261026 ZJH ⑦ 给第一个图像源选 CamB：写节点参数、可撤销，撤销后下拉回位
-    auto* pCombo = pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:图像源"));
-    expect(pCombo != nullptr && pCombo->currentIndex() == 0, "image source camera combo (first = empty)");
-    if (pCombo) pCombo->setCurrentIndex(pCombo->findData(QStringLiteral("CamB")));
+    // 20261104 ZJH P3a：「读哪台」挪进整页右栏的参数行「图像源读」（选中那个图像源时露）
+    SideParamPanel* pSide = pEd->sideParamPanel();
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("图像源"));
+    pump(100);
+    auto* pCombo = pSide ? qobject_cast<QComboBox*>(pSide->rowEditor(QStringLiteral("camera"))) : nullptr;
+    expect(pCombo != nullptr && pCombo->currentIndex() == 0 && pSide->rowNameText(QStringLiteral("camera")) == QStringLiteral("图像源读"),
+           "image source camera row in the side panel (first = empty)", pSide ? pSide->rowKeys().join(QLatin1Char(',')) : QString());
+    if (pSide) pSide->editRow(QStringLiteral("camera"), QStringLiteral("CamB"));
     pump(150);
     expect(pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")) == QStringLiteral("CamB"), "the image source now reads CamB",
            pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")));
@@ -3104,16 +3134,19 @@ int scenarioSourceCams(const QString& strRoot) {
     pump(150);
     expect(pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")).isEmpty(), "undo: back to the first camera",
            pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")));
-    auto* pCombo2 = pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:图像源"));
+    auto* pCombo2 = pSide ? qobject_cast<QComboBox*>(pSide->rowEditor(QStringLiteral("camera"))) : nullptr;   // 20261104 ZJH P3a：右栏那一行（可能重建过：重取）
     expect(pCombo2 != nullptr && pCombo2->currentIndex() == 0, "undo: the combo is back on the first camera");
     expect(pEd->toolFlowView()->cameraNote(QStringLiteral("卡尺")) == QStringLiteral("读 CamA"), "undo: the caliper subtitle is back on CamA",
            pEd->toolFlowView()->cameraNote(QStringLiteral("卡尺")));   // 20261026 ZJH P2-c2 评审：撤销后字幕回位
-    auto* pComboB = pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:图像源B"));
-    expect(pComboB != nullptr && pComboB->currentData().toString() == QStringLiteral("CamB"), "the second image source shows CamB");
-    // 20261026 ZJH ⑧ 新插一个图像源：页上「读哪台」跟上
+    pEd->focusNode(QString::fromLatin1(kSt), QStringLiteral("图像源B"));   // 20261104 ZJH P3a：选第二个图像源，右栏那一行换成它的
+    pump(100);
+    auto* pComboB = pSide ? qobject_cast<QComboBox*>(pSide->rowEditor(QStringLiteral("camera"))) : nullptr;
+    expect(pComboB != nullptr && pComboB->currentText() == QStringLiteral("CamB"), "the second image source shows CamB", pComboB ? pComboB->currentText() : QString());
+    // 20261026 ZJH ⑧ 新插一个图像源：选中它时右栏「图像源读」跟上（20261104 ZJH P3a：插入后选中的就是它）
     const QString strNewSrc = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源C"), QString(), &strWhy);
     pump(200);
-    expect(!strNewSrc.isEmpty() && pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:") + strNewSrc) != nullptr, "a new image source appears on the page", strWhy);
+    expect(!strNewSrc.isEmpty() && pEd->currentNode() == strNewSrc && pSide && pSide->rowKeys().contains(QStringLiteral("camera")), "a new image source appears on the page",
+           strWhy + QStringLiteral(" | ") + (pSide ? pSide->rowKeys().join(QLatin1Char(',')) : QString()));
     // 20261026 ZJH P2-c2：新插一把卡尺接在图像源B 下面（不动图像源，页面不重摆）——工作区刷新那一路给它写上 CamB
     const QString strNewCal = pEd->insertTool(QStringLiteral("Caliper"), QStringLiteral("卡尺B"), QStringLiteral("图像源B"), &strWhy);
     pump(200);
@@ -3131,7 +3164,7 @@ int scenarioSourceCams(const QString& strRoot) {
     PermGuard::instance().login(QStringLiteral("op"), Role::Operator);
     pEd->refreshParams();
     pump(100);
-    QDoubleSpinBox* pExpOp = fnSpin(QStringLiteral("srcExposure:CamA"));
+    QDoubleSpinBox* pExpOp = fnSpin(QStringLiteral("srcExposure:") + pPanel->chosenCamera());   // 20261104 ZJH P3a：卡片此刻指着的那台
     auto* pCalibOp = pPanel->findChild<QPushButton*>(QStringLiteral("srcCalib"));
     expect(pExpOp != nullptr && !pExpOp->isEnabled() && pCalibOp != nullptr && !pCalibOp->isEnabled(), "operator: greyed");
     PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);
@@ -3183,39 +3216,61 @@ int scenarioMultiCam(const QString& strRoot) {
     SourceCameraPanel* pPanel = pEd->sourceCameraPanel();
     expect(pPanel != nullptr, "source camera panel");
     if (!pPanel) return 1;
+    SideParamPanel* pSide = pEd->sideParamPanel();   // 20261104 ZJH P3a：「读哪台」在整页右栏的参数行「图像源读」
+    expect(pSide != nullptr, "side param panel");
+    if (!pSide) return 1;
+    pEd->toolWorkspace()->setFieldLayout(true);      // 20261104 ZJH P3a：按检测排法摆（宿主接管时的样子：右栏才有那一行）
+    pump(50);
     const auto fnCams = [pRig] { return pRig->sol.station(QString::fromLatin1(kSt))->lstCameras; };   // 20261103 ZJH 工位相机表
-    const auto fnCombo = [pPanel](const QString& strNode) { return pPanel->findChild<QComboBox*>(QStringLiteral("srcCamFor:") + strNode); };   // 20261103 ZJH 每次重找（页面会重摆）
+    // 20261104 ZJH P3a：某个图像源的「读哪台」下拉——先选中它（右栏跟着选中的工具），再取右栏那一行（每次重找：行会重建）
+    const auto fnCombo = [pEd, pSide](const QString& strNode) {
+        pEd->focusNode(QString::fromLatin1(kSt), strNode);
+        pump(100);
+        return qobject_cast<QComboBox*>(pSide->rowEditor(QStringLiteral("camera")));
+    };
+    // 20261104 ZJH P3a：右栏「图像源读」那一行此刻的取值（下拉的数据是第几项，取值看模型）
+    const auto fnRowValues = [pSide] {
+        for (const WsSideGroup& g : pSide->model().vecGroups) {
+            for (const WsParamTab& t : g.vecRows) {
+                if (t.strKey == QLatin1String("camera")) return t.lstEnumValues;
+            }
+        }
+        return QStringList();
+    };
+    // 20261104 ZJH P3a：选右栏那一行的一项（同人选：activated）
+    const auto fnPick = [pSide](const QString& strValue) { return pSide->editRow(QStringLiteral("camera"), strValue); };
     const auto fnButton = [pPanel](const QString& strName) { return pPanel->findChild<QPushButton*>(strName); };
     const auto fnSettle = [pEd] { pEd->refreshParams(); pump(150); };   // 20261103 ZJH 撤 / 重做后（组合根的重铺这里没有）页面跟上
     QString strWhy;
     // 20261103 ZJH ① 单相机：「读哪台」也列出，下拉里有 CamZ（加进本工位）与「新增一台相机…」；「加一台相机」能点
     QComboBox* pCombo = fnCombo(QStringLiteral("图像源"));
-    expect(pCombo != nullptr && pCombo->findData(QStringLiteral("CamZ")) >= 0 && pCombo->findData(SourceCameraPanel::newCameraTag()) >= 0,
-           "single camera: the combo is there with other cameras and a new one");
+    expect(pCombo != nullptr && fnRowValues().contains(QStringLiteral("CamZ")) && fnRowValues().contains(SourceCameraPanel::newCameraTag()),
+           "single camera: the combo is there with other cameras and a new one", fnRowValues().join(QLatin1Char(',')));
     QPushButton* pAdd = fnButton(QStringLiteral("srcCamAdd"));
     expect(pAdd != nullptr && pAdd->isEnabled(), "add camera button enabled", pAdd ? pAdd->toolTip() : QString());
     expect(fnButton(QStringLiteral("srcCamRemove:CamA")) == nullptr, "the first camera has no remove button");
     // 20261103 ZJH U5（11-02 裁定「图像源页签能换相机、改触发，与设备页写同一处、进栈」）：「触发」一行——连续 → 硬触发：方案改、一步撤销；撤销回连续、页跟上
     {
-        QComboBox* pTrig = pPanel->findChild<QComboBox*>(QStringLiteral("srcTrigger"));
-        // 20261103 ZJH 评审 2：只列连续 / 软触发 / 硬触发（通信还没接上，选了必拒）；评审 1：不收键盘（方向键 / 首字母会改触发）
-        expect(pTrig != nullptr && pTrig->isEnabled() && pTrig->count() == 3 && pTrig->currentData().toInt() == static_cast<int>(qv::TriggerMode::Continuous)
-                   && pTrig->findData(static_cast<int>(qv::TriggerMode::Comm)) < 0 && pTrig->focusPolicy() == Qt::NoFocus,
-               "U5: the trigger row shows continuous among three choices, is editable and takes no keyboard focus", pTrig ? pTrig->toolTip() : QString());
+        // 20261104 ZJH P3a：「触发」改成三段按钮（原型）——只列连续 / 软触发 / 硬触发（评审 2：通信还没接上）；按下的是此刻的；不收键盘（评审 1）
+        QWidget* pTrigCard = pPanel->card(QStringLiteral("trigger"));
+        QList<QToolButton*> lstSegs = pTrigCard ? pTrigCard->findChildren<QToolButton*>() : QList<QToolButton*>();
+        auto* pCont = pTrigCard ? pTrigCard->findChild<QToolButton*>(QStringLiteral("srcTrigger:") + QString::number(static_cast<int>(qv::TriggerMode::Continuous))) : nullptr;
+        bool bNoFocus = !lstSegs.isEmpty();   // 20261104 ZJH 每一段都不收键盘
+        for (QToolButton* pSeg : lstSegs) bNoFocus = bNoFocus && pSeg->focusPolicy() == Qt::NoFocus && pSeg->isEnabled();
+        expect(lstSegs.size() == 3 && pCont != nullptr && pCont->isChecked() && bNoFocus
+                   && pTrigCard->findChild<QToolButton*>(QStringLiteral("srcTrigger:") + QString::number(static_cast<int>(qv::TriggerMode::Comm))) == nullptr,
+               "U5: the trigger card shows continuous among three choices, is editable and takes no keyboard focus", pPanel->cardTip(QStringLiteral("trigger")));
         const int nIdxT = pSession->stack()->index();   // 20261103 ZJH 改之前撤销栈在哪
-        if (pTrig) {   // 20261103 ZJH 与用户选下拉同一条路（activated）
-            const int nHw = pTrig->findData(static_cast<int>(qv::TriggerMode::Hardware));
-            pTrig->setCurrentIndex(nHw);
-            emit pTrig->activated(nHw);
-        }
+        expect(pPanel->chooseTrigger(qv::TriggerMode::Hardware), "U5: click hardware");   // 20261104 ZJH 与用户点那一段同一条路
         pump(150);
         expect(pRig->sol.station(QString::fromLatin1(kSt))->trigger == qv::TriggerMode::Hardware && pSession->stack()->index() == nIdxT + 1
                    && pSession->undoText().contains(QStringLiteral("触发")),
                "U5: picking hardware writes the station trigger in one undo step", pSession->undoText());
         expect(pSession->undo(&strWhy), "U5: undo the trigger", strWhy);
         fnSettle();
-        QComboBox* pTrig2 = pPanel->findChild<QComboBox*>(QStringLiteral("srcTrigger"));   // 20261103 ZJH 页重摆过：重找
-        expect(pRig->sol.station(QString::fromLatin1(kSt))->trigger == qv::TriggerMode::Continuous && pTrig2 && pTrig2->currentData().toInt() == static_cast<int>(qv::TriggerMode::Continuous),
+        QWidget* pTrigCard2 = pPanel->card(QStringLiteral("trigger"));   // 20261103 ZJH 页重摆过：重找
+        auto* pCont2 = pTrigCard2 ? pTrigCard2->findChild<QToolButton*>(QStringLiteral("srcTrigger:") + QString::number(static_cast<int>(qv::TriggerMode::Continuous))) : nullptr;
+        expect(pRig->sol.station(QString::fromLatin1(kSt))->trigger == qv::TriggerMode::Continuous && pCont2 && pCont2->isChecked(),
                "U5: undo brings continuous back on the page");
     }
     pAdd = fnButton(QStringLiteral("srcCamAdd"));   // 20261103 ZJH 改触发重摆过页：前面取的那颗已删，重取
@@ -3226,7 +3281,9 @@ int scenarioMultiCam(const QString& strRoot) {
     expect(fnCams() == (QStringList{QStringLiteral("CamA"), QStringLiteral("相机1")}), "add: the station lists 相机1", fnCams().join(QLatin1Char(',')));
     expect(pRig->sol.cameras.value(QStringLiteral("相机1")).toObject().value(QStringLiteral("brand")).toString() == QStringLiteral("Sim"), "add: recorded as a simulated camera");
     expect(pSession->stack()->index() == nIdx0 + 1 && pSession->undoText().contains(QStringLiteral("相机1")), "add: one undo step", pSession->undoText());
-    expect(pPanel->findChild<QDoubleSpinBox*>(QStringLiteral("srcExposure:相机1")) != nullptr, "add: the page has a row for it");
+    // 20261104 ZJH P3a：「相机」卡指向刚加的那台（马上能调它的曝光）
+    expect(pPanel->chosenCamera() == QStringLiteral("相机1") && pPanel->findChild<QDoubleSpinBox*>(QStringLiteral("srcExposure:相机1")) != nullptr, "add: the page has a row for it",
+           pPanel->chosenCamera());
     QPushButton* pRm1 = fnButton(QStringLiteral("srcCamRemove:相机1"));
     expect(pRm1 != nullptr && pRm1->isEnabled(), "nobody reads 相机1: remove enabled");
     expect(pSession->undo(&strWhy), "undo add camera", strWhy);
@@ -3263,11 +3320,12 @@ int scenarioMultiCam(const QString& strRoot) {
     expect(pRig->live().node(strSrc3) == nullptr, "second undo: the image source goes");
     // 20261103 ZJH ⑤ 第二个图像源改读 CamZ（加进本工位）：CamZ 进表、它读 CamZ；相机1 没人读了 → 移除能点 → 拿掉
     pCombo = fnCombo(strSrc2);
-    expect(pCombo != nullptr && pCombo->findData(QStringLiteral("CamZ")) >= 0, "second source combo offers CamZ");
-    if (pCombo) pCombo->setCurrentIndex(pCombo->findData(QStringLiteral("CamZ")));
+    expect(pCombo != nullptr && fnRowValues().contains(QStringLiteral("CamZ")), "second source combo offers CamZ", fnRowValues().join(QLatin1Char(',')));
+    fnPick(QStringLiteral("CamZ"));
     pump(250);
     expect(fnCams() == (QStringList{QStringLiteral("CamA"), QStringLiteral("相机1"), QStringLiteral("CamZ")}) && pRig->liveParam(strSrc2, QStringLiteral("camera")) == QStringLiteral("CamZ"),
            "choosing CamZ adds it to the station and the source reads it", fnCams().join(QLatin1Char(',')));
+    pPanel->chooseCamera(QStringLiteral("相机1"));   // 20261104 ZJH P3a：「相机」卡换到相机1（「移除」是指着的那台的）
     QPushButton* pRm1c = fnButton(QStringLiteral("srcCamRemove:相机1"));
     expect(pRm1c != nullptr && pRm1c->isEnabled(), "相机1 no longer read: remove enabled");
     if (pRm1c) pRm1c->click();
@@ -3276,7 +3334,7 @@ int scenarioMultiCam(const QString& strRoot) {
     // 20261103 ZJH ⑥ 第一个图像源选「新增一台相机…」：工位加一台（相机段里留着相机1：新的起「相机2」）、它读新的
     const int nCallsBefore = *pnCalls;
     pCombo = fnCombo(QStringLiteral("图像源"));
-    if (pCombo) pCombo->setCurrentIndex(pCombo->findData(SourceCameraPanel::newCameraTag()));
+    fnPick(SourceCameraPanel::newCameraTag());   // 20261104 ZJH P3a：右栏那一行选「新增一台相机…」
     pump(250);
     expect(*pnCalls == nCallsBefore + 1 && fnCams().size() == 3 && fnCams().last() == QStringLiteral("相机2"), "new camera from the combo", fnCams().join(QLatin1Char(',')));
     expect(pRig->liveParam(QStringLiteral("图像源"), QStringLiteral("camera")) == QStringLiteral("相机2"), "the first source reads the new one",
@@ -3288,12 +3346,13 @@ int scenarioMultiCam(const QString& strRoot) {
     expect(pAddRun != nullptr && !pAddRun->isEnabled() && pAddRun->toolTip().contains(QStringLiteral("调机态")), "run mode: add greyed and says why",
            pAddRun ? pAddRun->toolTip() : QString());
     QComboBox* pComboRun = fnCombo(QStringLiteral("图像源"));
-    expect(pComboRun != nullptr && pComboRun->findData(SourceCameraPanel::newCameraTag()) < 0, "run mode: no new-camera item");
+    expect(pComboRun != nullptr && !fnRowValues().contains(SourceCameraPanel::newCameraTag()), "run mode: no new-camera item", fnRowValues().join(QLatin1Char(',')));
+    pPanel->chooseCamera(QStringLiteral("CamZ"));   // 20261104 ZJH P3a：「相机」卡换到 CamZ
     QPushButton* pRmRun = fnButton(QStringLiteral("srcCamRemove:CamZ"));   // 20261103 ZJH 评审：生产态「移除」也灰
     expect(pRmRun != nullptr && !pRmRun->isEnabled(), "run mode: remove greyed");
-    QComboBox* pTrigRun = pPanel->findChild<QComboBox*>(QStringLiteral("srcTrigger"));   // 20261103 ZJH U5 评审 6：生产态「触发」也灰、说原因
-    expect(pTrigRun != nullptr && !pTrigRun->isEnabled() && pTrigRun->toolTip().contains(QStringLiteral("调机态")), "run mode: trigger greyed and says why",
-           pTrigRun ? pTrigRun->toolTip() : QString());
+    // 20261103 ZJH U5 评审 6：生产态「触发」也灰、说原因（20261104 ZJH P3a：三段都灰，卡上悬停说）
+    expect(!pPanel->chooseTrigger(qv::TriggerMode::Software) && pPanel->cardTip(QStringLiteral("trigger")).contains(QStringLiteral("调机态")), "run mode: trigger greyed and says why",
+           pPanel->cardTip(QStringLiteral("trigger")));
     AppMode::instance().setMode(AppMode::Mode::Setup);
     pump(50);
     // 20261103 ZJH ⑧ 评审 Important：插图像源时接新相机被拒（这里让钩子拒一次，现场是产线闸 / 绑定冲突）——顶栏说清，不只写在图像源页页脚
@@ -3322,6 +3381,7 @@ int scenarioMultiCam(const QString& strRoot) {
     hooksSlave.fnSetStationCameras = nullptr;
     pEd->setSourceCameraHooks(hooksSlave);
     pump(50);
+    pPanel->chooseCamera(QStringLiteral("CamZ"));   // 20261104 ZJH P3a：「相机」卡换到 CamZ（「移除」是指着的那台的）
     QPushButton* pAddSlave = fnButton(QStringLiteral("srcCamAdd"));
     QPushButton* pRmSlave = fnButton(QStringLiteral("srcCamRemove:CamZ"));
     expect(pAddSlave != nullptr && !pAddSlave->isEnabled() && pAddSlave->toolTip().contains(QStringLiteral("主机")), "slave: add greyed, says change it on the master",

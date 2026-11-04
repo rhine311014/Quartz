@@ -6,8 +6,14 @@
 #include "ThemedWidgets.h"   // 20261028 ZJH P3-g：空状态
 #include "UiMetrics.h"       // 20261028 ZJH P3-i：边距 / 间隔取刻度令牌
 
+#include "Icons.h"           // 20261104 ZJH P3a：图集带展开 / 收起钮的箭头图标（themedIcon）
+
+#include <QDir>               // 20261104 ZJH P3a：图集带里的目录按本机分隔符写
 #include <QFileDialog>
 #include <QHBoxLayout>
+#include <QResizeEvent>       // 20261104 ZJH P3a：图集带宽度变了重新省略
+#include <QToolButton>        // 20261104 ZJH P3a：图集带的展开 / 收起钮
+#include <algorithm>          // 20261104 ZJH P3a：std::max
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -111,8 +117,77 @@ bool ImageSetPanel::loadDirectory(const QString& strDir) {
                                                    : tr("%1 张图，其中 %2 张带原判定；点「模拟运行」对比").arg(m_set.vecEntries.size()).arg(nHinted));
     m_pRun->setEnabled(m_pRunner && !m_set.vecEntries.isEmpty());                 // 20261031 ZJH 有执行器且有图才能点模拟运行
     m_pProgress->clear();  // 20261031 ZJH 进度清空
+    emit loaded();         // 20261104 ZJH P3a：图集带那一行跟着换张数、目录
     return true;           // 20261031 ZJH 载入成功
 }
+
+// 20261104 ZJH P3a：带原判定的张数
+int ImageSetPanel::hintedCount() const {
+    int nHinted = 0;   // 20261104 ZJH 张数
+    for (const ImageSetEntry& e : m_set.vecEntries) {
+        if (e.nHint >= 0) ++nHinted;   // 20261104 ZJH 带原判定
+    }
+    return nHinted;   // 20261104 ZJH 交回
+}
+
+// ============================================================================
+// 20261104 ZJH P3a 图集带（见头文件）
+// ============================================================================
+
+// 20261104 ZJH 构造：一行——「图集」、张数与目录（省略，全文悬停）、展开 / 收起钮；跟着面板载入换字
+ImageSetStrip::ImageSetStrip(ImageSetPanel* pPanel, QWidget* pParent) : QFrame(pParent), m_pPanel(pPanel) {
+    setObjectName(QStringLiteral("imageSetStrip"));   // 20261104 ZJH 用例按名字找
+    auto* pL = new QHBoxLayout(this);                 // 20261104 ZJH 横排一行
+    pL->setContentsMargins(uiTokens().nSpace2, uiTokens().nSpace1, uiTokens().nSpace2, uiTokens().nSpace1);   // 20261104 ZJH 左右 8、上下 4
+    pL->setSpacing(uiTokens().nSpace2);               // 20261104 ZJH 之间 8
+    auto* pTitle = new QLabel(tr("图集"), this);      // 20261104 ZJH 名字（原型 .shd 的 b）
+    pTitle->setObjectName(QStringLiteral("imageSetStripTitle"));   // 20261104 ZJH 用例按名字找
+    QFont fnt = pTitle->font();                       // 20261104 ZJH 加粗
+    fnt.setBold(true);
+    pTitle->setFont(fnt);
+    pL->addWidget(pTitle);                            // 20261104 ZJH 最左
+    m_pInfo = new QLabel(this);                       // 20261104 ZJH 张数 · 目录
+    m_pInfo->setObjectName(QStringLiteral("imageSetStripInfo"));   // 20261104 ZJH 用例按名字找
+    m_pInfo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // 20261104 ZJH 横向不报宽：目录长短不撑工作区（省略按此刻的宽现算）
+    pL->addWidget(m_pInfo, 1);                        // 20261104 ZJH 吃满中间
+    m_pToggle = new QToolButton(this);                // 20261104 ZJH 展开 / 收起
+    m_pToggle->setObjectName(QStringLiteral("imageSetStripToggle"));   // 20261104 ZJH 用例按名字找
+    m_pToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);       // 20261104 ZJH 图标 + 字
+    m_pToggle->setAutoRaise(true);                    // 20261104 ZJH 扁平
+    connect(m_pToggle, &QToolButton::clicked, this, &ImageSetStrip::toggleRequested);   // 20261104 ZJH 点了交宿主（宿主改网格、再回来 setExpanded）
+    pL->addWidget(m_pToggle);                         // 20261104 ZJH 最右
+    if (m_pPanel) connect(m_pPanel, &ImageSetPanel::loaded, this, &ImageSetStrip::refresh);   // 20261104 ZJH 面板换了图集：跟着换字
+    setExpanded(false);                               // 20261104 ZJH 缺省收起（原型 imgsetOpen: false）
+    refresh();                                        // 20261104 ZJH 先写一遍此刻的
+}
+
+// 20261104 ZJH 按面板此刻的图集写那一句：张数（几张带原判定）· 目录；没选目录说一句
+void ImageSetStrip::refresh() {
+    const QString strDir = m_pPanel ? m_pPanel->directory() : QString();   // 20261104 ZJH 目录
+    QString strText;   // 20261104 ZJH 那一句
+    if (strDir.isEmpty()) strText = tr("还没选图集目录：展开后点「选目录…」");   // 20261104 ZJH 没选
+    else strText = tr("%1 张图，其中 %2 张带原判定 · %3").arg(m_pPanel->imageCount()).arg(m_pPanel->hintedCount()).arg(QDir::toNativeSeparators(strDir));   // 20261104 ZJH 张数 · 目录
+    m_strFull = strText;   // 20261104 ZJH 记下全文
+    m_pInfo->setToolTip(strText);   // 20261104 ZJH 全文在悬停
+    m_pInfo->setText(fontMetrics().elidedText(strText, Qt::ElideMiddle, std::max(1, m_pInfo->width())));   // 20261104 ZJH 放不下中间省略（目录头尾都有用）
+}
+
+// 20261104 ZJH 展开 / 收起之后按钮换字与图标（宿主摆完网格调）
+void ImageSetStrip::setExpanded(bool bOpen) {
+    m_bOpen = bOpen;   // 20261104 ZJH 记下
+    m_pToggle->setText(bOpen ? tr("收起") : tr("展开对比表"));   // 20261104 ZJH 字（原型：展开对比表 / 收起）
+    m_pToggle->setIcon(themedIcon(QString::fromLatin1(bOpen ? icons::kChevronUp : icons::kChevronDown)));   // 20261104 ZJH 箭头走图标（界面文字里不放 ▾ ▴）
+    m_pToggle->setToolTip(bOpen ? tr("收起图集：工作区占满中间那一格") : tr("展开图集：选目录、模拟运行、对比表摆在工作区下面"));   // 20261104 ZJH 悬停说会怎样
+}
+
+// 20261104 ZJH 宽度变了：按新宽重新省略
+void ImageSetStrip::resizeEvent(QResizeEvent* pEvent) {
+    QFrame::resizeEvent(pEvent);   // 20261104 ZJH 先照常
+    m_pInfo->setText(fontMetrics().elidedText(m_strFull, Qt::ElideMiddle, std::max(1, m_pInfo->width())));   // 20261104 ZJH 再省略
+}
+
+// 20261104 ZJH 用例口：点展开 / 收起（与人点同一颗）
+void ImageSetStrip::clickToggle() { m_pToggle->click(); }
 
 // 20261031 ZJH 弹目录框选图集，载入成功就记进设置
 void ImageSetPanel::onPickDir() {

@@ -55,10 +55,12 @@
 #include "UndoSession.h"   // 20261025 ZJH P2-b4a：就地会话一步的改前文件快照（FileSnap）
 #include "PlcEdit.h"       // 20261101 ZJH P2：PLC 通道的表单、comm 段校验函数的类型
 #include "SourceCameraEdit.h"   // 20261026 ZJH P2-c3：图像源页就地改相机的钩子（成员按值）
+#include "ToolWorkspaceRows.h"   // 20261104 ZJH P3a：WsParamTab / WsModel / WsSideModel（图像源卡片的三格、右栏多出的两组）
 #include "SetupImage.h"         // 20261102 ZJH 钉图 P1：setupImageFor 的返回类型（工位的调机图，模板页「当前帧」用）
 #include "TouchSample.h"   // 20261012 ZJH Q5 easyTouch：取样会话记着最近一次建议（TouchProposal）
 // 20260909 ZJH U1-d Task 6：原来这里还有 <QList> 与 <QVariantMap>——前者只给 m_lstMidSizesBeforeRoi 用，
 // 后者只给控制器 ApplyRoiFn 钩子的 roi 形参用，两者随图上编辑那一整块移出后在本类里再无使用点，一并删除
+#include <QPointer>   // 20261104 ZJH P3a：图像源页、相机卡片、工具流程视图的守卫指针
 #include <QVariantMap>   // 20260930 ZJH 大图框选：beginInlineRoiEdit 的 roi 形参（上面那句删除的来由已不成立）
 #include <QWidget>   // 20260922 ZJH 窗口收敛第③步：本类不再是窗口，见类头注释
 #include <QString>
@@ -227,7 +229,7 @@ public:
     QWidget* propsWidget()    const;  // 20261031 ZJH 右栏页签容器（参数、结果、流程；20261104 ZJH S2：「流程」页撤了，清单进工具流程区）
     QWidget* toolBarWidget()  const;                     // 20261031 ZJH 编辑器顶栏
     QWidget* toolFlowWidget() const;                     // 20261011 ZJH Q2b-T4：工具流程视图（检测工位调机态替画布露面）
-    ToolFlowView* toolFlowView() const { return m_pToolFlow; }   // 20261011 ZJH 用例
+    ToolFlowView* toolFlowView() const;   // 20261011 ZJH 用例（20261104 ZJH P3a：成员改成守卫指针，定义挪进 .cpp：这里 ToolFlowView 只有前置声明）
     QWidget* workspaceWidget() const;                    // 20261011 ZJH Q2b-T5：工具工作区（检测工位调机态的中间那块，预览条住在它里面）
     ToolWorkspace* toolWorkspace() const { return m_pWorkspace; }   // 20261011 ZJH 用例
     ExposePage* exposePage() const { return m_pExposePage; }       // 20261015 ZJH Q13c-T4：用例（20261103 ZJH S1b：运行画面也用它——换父进「输出」步骤页）
@@ -247,7 +249,7 @@ public:
     // 20261026 ZJH P2-c3（设计 2026-10-26-quartz-p2c-multicam-design「c3」）：「图像源」页就地改相机的钩子（组合根接装配器；
     // 不给 = 页上的曝光 / 增益显示方案值、改不了）。撤 / 重做换回相机参数之后页面自己刷新、发 cameraFeatureEdited
     void setSourceCameraHooks(SourceCameraHooks hooks);
-    SourceCameraPanel* sourceCameraPanel() const { return m_pSourceCams; }   // 20261026 ZJH 用例
+    SourceCameraPanel* sourceCameraPanel() const;   // 20261026 ZJH 用例（20261104 ZJH P3a：图像源工具页图上方的卡片；成员改成守卫指针，定义挪进 .cpp）
     // 20261021 ZJH Q17-P4（设计 R4）：宿主把一条外来记录钉在预览条上（装配拍照工步：某个拍照位置这一轮的图，strNodeFilter = 它的 Mark 节点）；
     // 钉着时产线记录流不换画面。unpinPreview 收回并清空（下一条记录照常上屏）
     void pinPreview(const RecordView& v, const QString& strNodeFilter);
@@ -714,7 +716,8 @@ private:
     // 20260925 ZJH B2 第三段：右栏「参数｜结果」。propsWidget() 交出去的是这个页签容器，运行画面照旧只当一个部件摆
     // 20260930 ZJH 部件交出去之后多一页「流程」（m_pFlowList），见 setPanelsDetached（20261104 ZJH S2：这一页撤了，清单进工具流程区）
     QTabWidget*      m_pPropsTabs = nullptr;
-    ToolFlowView*    m_pToolFlow = nullptr;   // 20261011 ZJH Q2b-T4：工具流程视图（运行画面接管后摆进左栏上半）
+    // 20261011 ZJH Q2b-T4：工具流程视图（运行画面接管后摆进左栏上半）。20261104 ZJH P3a：守卫指针——宿主换父摆走后先于编辑器销毁时自动清空（刷新图像源页会碰它）
+    QPointer<ToolFlowView> m_pToolFlow;
     ToolWorkspace*   m_pWorkspace = nullptr;  // 20261011 ZJH Q2b-T5：工具工作区（运行画面接管后摆在中间）
     ExposePage*      m_pExposePage = nullptr;  // 20261015 ZJH Q13c-T4：「配方参数和结果」页（挂在工具流程面板的页签上；20261103 ZJH S1b：不挂页签了，运行画面换父进「输出」步骤页，没人接时认本对象作父藏着）
     QHash<QString, QVector<vision::ExposedValue>> m_mapLastExposed;   // 20261015 ZJH Q13c-T4：工位 → 产线最近一轮的开放结果值（换型清空）
@@ -734,10 +737,12 @@ private:
     void onWsParamEdited(QString strNode, QString strKey, QVariant value);
     SideParamPanel* m_pSideParams = nullptr;  // 20261104 ZJH P2a：整页右栏上块的参数面板（宿主换父摆走；没宿主时认本对象作父、藏着）
     void refreshWorkspace();                  // 20261011 ZJH Q2b-T5：按此刻的选中、草稿、方案参数、上次结果重给工作区
+    int m_nWsRefreshDepth = 0;                // 20261104 ZJH P3a：正在 refreshWorkspace 里几层（图像源页从别处刷新时才另排一次工作区刷新：右栏「图像源读」的选项跟上）
     void refreshWorkspaceCalib();             // 20261102 ZJH P3-2：工作区「未标定」提示按这个工位此刻标没标定（refreshWorkspace / refreshParams 都调）
-    QLabel* m_pSourcePage = nullptr;          // 20261011 ZJH Q2b-T6：工具流程面板的「图像源」页（只读）（20261103 ZJH S1a：只剩一行摘要）
-    InfoTip* m_pSourceTip = nullptr;          // 20261103 ZJH S1a：说明全文的 ⓘ（相机、触发、超时、同步线、去哪改）
-    QWidget* m_pSourceHost = nullptr;         // 20261021 ZJH Q17-P3：「图像源」页本身（容器：上说明、下相机区；20261103 ZJH S1a：宿主摆进整页右栏）
+    // 20261104 ZJH P3a（P2a 报的相邻问题）：图像源页的三个指针改成守卫指针——页换父进了参数面板、面板又被宿主（运行画面）摆走，宿主先于编辑器销毁时它们自动清空；用到处一律判空
+    QPointer<QLabel> m_pSourcePage;           // 20261011 ZJH Q2b-T6：工具流程面板的「图像源」页（只读）（20261103 ZJH S1a：只剩一行摘要）
+    QPointer<InfoTip> m_pSourceTip;           // 20261103 ZJH S1a：说明全文的 ⓘ（相机、触发、超时、同步线、去哪改）
+    QPointer<QWidget> m_pSourceHost;          // 20261021 ZJH Q17-P3：「图像源」页本身（20261104 ZJH P3a：只剩一行说明 + ⓘ，住在参数面板里；相机区挪进工具面板卡片）
     bool m_bPreviewPinned = false;            // 20261021 ZJH Q17-P4：预览条钉着宿主给的图
     // ---- 20261027 ZJH A3-a3b 样本库 ----
     SamplePanel*    m_pSamplePanel = nullptr;  // 工作区说明栏「样本」页
@@ -781,7 +786,9 @@ private:
     // 已落盘的一批新图：落索引、登记一步撤销（文件：索引改前 + 新图）、记审计；交回索引落没落盘（没落 *pIndexErr 说原因）
     bool recordSampleStep(const QString& strStation, const QString& strNode, SampleLibrary& lib, const QStringList& lstNewFiles, bool bOk, QString* pIndexErr);
     void refreshSourcePage();                 // 20261011 ZJH Q2b-T6：按当前工位重写「图像源」页
-    SourceCameraPanel* m_pSourceCams = nullptr;   // 20261026 ZJH P2-c3：「图像源」页的相机区（曝光、增益、像素当量、图像源读哪台）
+    // 20261026 ZJH P2-c3：「图像源」页的相机区（曝光、增益、像素当量）。20261104 ZJH P3a：图像源工具页图上方的卡片，交给工具工作区摆（换父进工作区，工作区又被宿主摆走）——
+    // 守卫指针：宿主先于编辑器销毁时自动清空，用到处一律判空
+    QPointer<SourceCameraPanel> m_pSourceCams;
     SourceCameraHooks m_srcHooks;                 // 20261026 ZJH P2-c3：组合根给的钩子（加了一个撤销后刷新）
     QString m_strSourceSig;                       // 20261026 ZJH P2-c3 评审 S1：上一次摆页面时的签名（没变不重摆：重摆要现读相机）
     QString sourcePageSignature() const;          // 20261026 ZJH 页面依赖的东西摆成一串（工位、相机表、图像源与它读哪台、方案里的曝光增益、像素当量、能不能改）——不碰相机
@@ -799,6 +806,16 @@ private:
     // 20261103 ZJH U5：图像源页「触发」——此刻能不能改（能 = 空串）、改（同改相机表：草稿先了断 → 改前快照 → 组合根写方案并重装 → 一步撤销）
     QString stationTriggerNoEditWhy() const;
     bool editStationTrigger(vision::TriggerMode mode, QString* pWhy = nullptr);
+    // 20261104 ZJH P3a（设计 §4 P3「等帧超时进右栏」）：右栏「等帧超时」——此刻能不能改（能 = 空串）、改（同改触发：草稿先了断 → 改前快照 → 组合根写方案并重装 → 一步撤销）
+    QString stationTimeoutNoEditWhy() const;
+    bool editStationTimeout(int nTimeoutMs, QString* pWhy = nullptr);
+    // 20261104 ZJH P3a：选中的是图像源时它的来源 / 图片路径 / 转灰度三格（取检测排法的工作区模型那一份；不是图像源 = 空，*pNode 交回它的名字）
+    QVector<WsParamTab> sourceNodeTabs(QString* pNode) const;
+    // 20261104 ZJH P3a：图像源选中、按检测排法摆时右栏多两组——「采集」（帧率 / 帧序号，照参数显隐）与「工位 · 改了与设备页同一处」（等帧超时、图像源读）
+    void addSourceSideRows(const WsModel& wsModel, WsSideModel* pSide) const;
+    // 20261104 ZJH P3a：右栏参数面板的两个改值入口——工位属性的行（等帧超时）、图像源「读哪台」先截下（结构 / 工位写路），其余同工作区页签
+    void onSideValueEdited(QString strNode, QString strKey, double dValue);
+    void onSideParamEdited(QString strNode, QString strKey, QVariant value);
     QString freshCameraName() const;           // 20261103 ZJH 新相机名（相机N，避开方案里全部相机名）
     QString unusedSourceCamera() const;        // 20261103 ZJH 工位里还没有图像源在读的那台（插图像源时自动配；没有 = 空）
     bool sourceReadsCamera(const QString& strNode) const;   // 20261103 ZJH 这个图像源读不读相机（不是 file / folder）

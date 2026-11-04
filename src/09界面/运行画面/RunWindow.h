@@ -173,6 +173,9 @@ public:
     QWidget* shownStepPage() const { return m_pStepPageOn; }         // 20261103 ZJH 用例：中间那一格此刻摆的步骤页（空 = 工作区 / 模板页）
     const QVector<InspectStepInfo>& inspectStepInfos() const { return m_vecSteps; }   // 20261103 ZJH 用例：步骤条此刻的六步
     int benchCellPlacements() const { return m_nCellPlacements; }    // 20261104 ZJH P1 评审第 8 条 用例：中间那一格真动过几回（样子没变跳过的不算；看一次选中摆了几次）
+    // 20261104 ZJH P3a（设计 §4 P3「图集收成图下一条可展开的带」）：图像源工具页图下的图集带（没接编辑器 = 空）与它展开着没有（界面状态：不进撤销栈、不写注册表）
+    ImageSetStrip* imageSetStrip() const { return m_pImageSetStrip.data(); }
+    bool imageSetOpen() const { return m_bImageSetOpen; }
     // 20261024 ZJH P2-a2：开「新建方案」框（第 2 级）——过权限闸（管理配方）与产线闸（同换型），建成后重扫方案库、切到新方案的第一个配方。
     // 顶栏「新建方案…」与组合根「开机没有方案」两处调；没接方案库时什么都不做。交回是否建成并切过去
     bool showNewSolutionDialog();
@@ -839,7 +842,10 @@ private:
     void syncBenchSelection();         // 20261103 ZJH 选中变了（或流程变了）：「最近一次」选中行、图集带该不该摆（变了才重摆那一格）；20261104 ZJH P2a：上块不再由这里露 / 藏
     void refreshRecentRuns();          // 20261103 ZJH 「最近一次」按工具流程那一份流程与简报重排
     void setSideTabsOnColumn(bool bOut);   // 20261103 ZJH 说明栏交给右栏（检测排法）/ 收回工作区（装配排法，「最近一次」藏：装配排法看上去不变）
-    bool m_bImageSetPlaced = false;    // 20261103 ZJH 图集带此刻摆在工作区下方（placeTemplateCell 记；选中变了比它决定要不要重摆）
+    bool m_bImageSetPlaced = false;    // 20261103 ZJH 图集带此刻摆在工作区下方（placeTemplateCell 记；选中变了比它决定要不要重摆）（20261104 ZJH P3a：意思改成「图下那一条露着」）
+    QPointer<ImageSetStrip> m_pImageSetStrip;    // 20261104 ZJH P3a：图下那一条图集带（交给工具工作区摆，跟着工作区走——编辑器先没了它跟着没：守卫指针；露不露归 placeTemplateCell）
+    bool m_bImageSetOpen = false;      // 20261104 ZJH P3a：图集带展开着（整块图集面板摆在工作区下面；缺省收起，同原型 imgsetOpen: false）
+    void setImageStripShown(bool bShown);   // 20261104 ZJH P3a：图下那一条露 / 藏（按此刻展开没有换按钮字）
     bool m_bSideTabsShownOnce = false; // 20261103 ZJH 说明栏第一次交到右栏时切到「最近一次」（之后人翻到哪页就停哪页）
     bool m_bTplEmbedded = false;       // 20261103 ZJH U4：模板页就地摆着
     bool m_bTplShowWorkspace = false;  // 20261103 ZJH U4：就地做时人点了「工具面板」：那一格摆回工作区（左上「‹ 模板」回来）
