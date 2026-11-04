@@ -52,6 +52,8 @@ QString fieldOfSource(const QString& strSource);
 
 // 20260929 ZJH P5e-4：一项检查项的上下限在哪——计算节点（类型 Calc）的在 rules 原文那一条（按检查项名）；别的算子按判定档的键（limitKeysFor）。
 // 判定页、运行画面改限都走这一条，不各自判类型
+// 20261104 ZJH P3 评审第 11 条：判定节点（类型 Judge）的项来源是「节点.ruleNValue」——限值在判定档的 ruleNMin / ruleNMax（同一槽）；
+// 上下限总表也改走这一条（原来用 limitKeysFor：判定 / 计算节点的项都不列）
 LimitKeys limitKeysOf(const QString& strType, const QVector<abi::ParamSpec>& vecSpecs, const QString& strSource, const QString& strItemName);
 // 20260929 ZJH P5e-4：改限落成要写的参数（键 → 值，按顺序写，第一个失败就停）。普通的：改了哪边写哪边（先下后上，没有那一边的键不写）；
 // 计算节点的：只写一次 rules（值 = 改过那一条的新原文；strRulesNow 是方案里现在的原文）。两边都没改给空表。原文坏了 / 没有这一条返回假、*pErr 说明

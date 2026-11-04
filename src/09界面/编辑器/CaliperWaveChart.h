@@ -23,6 +23,7 @@ class CaliperWaveChart : public QWidget {
 public:
     explicit CaliperWaveChart(QWidget* pParent = nullptr);   // 20261103 ZJH 构造：开鼠标跟踪
     // 20261103 ZJH 换一份波形（卡尺结果表的 wave）；strNote = 顶上一行（节点名、逐个检测第几个），空 = 不写
+    // 20261104 ZJH P3c：顶上一行改成标题（找边方法 · σ / 信噪比门槛 · 阈值 · 量到的值，宿主按 caliperWaveTitle 拼），正文字号、窄了省略
     void setWave(const QVariantMap& mapWave, const QString& strNote = QString());
     void clear();                                            // 20261103 ZJH 清空（显示提示）
     bool clickable() const { return m_bClickable; }          // 20261103 ZJH 能不能单击锁边（用例读）
@@ -30,6 +31,8 @@ public:
     int  sampleCount() const { return static_cast<int>(m_vecProj.size()); }  // 20261103 ZJH 样本个数（用例读）
     double xForPosition(double dT) const;                    // 20261103 ZJH 线上位置 → 控件横坐标（用例点峰用）；没数据 −1
     double gate() const { return m_dGate; }                  // 20261103 ZJH 门槛（自动档信噪比门槛 / 阈值档幅值阈值；用例读）
+    QString note() const { return m_strNote; }               // 20261104 ZJH P3c 用例读：顶上一行标题（全文；画的时候窄了省略）
+    int selectablePeakCount() const;                         // 20261104 ZJH P3c 用例读：能选的峰（实心三角）几个
     QSize sizeHint() const override { return QSize(420, 220); }          // 20261103 ZJH 建议尺寸
     QSize minimumSizeHint() const override { return QSize(240, 160); }   // 20261103 ZJH 再小画不下区域图与图例
 
@@ -51,6 +54,7 @@ private:
         double dSnr = 0.0;       // 20261103 ZJH 信噪比（阈值档是幅值 / 阈值）
         bool bSel = false;       // 20261103 ZJH 能选中（自动档）/ 过阈值（阈值档）
     };
+    double noteHeight() const;      // 20261104 ZJH P3c：顶上标题那一行的高（没有标题 0）
     double sampleSpacing() const;   // 20261103 ZJH 样本间距（像素）：区域图横竖同比例用
     int visibleStripRows() const;   // 20261103 ZJH 区域图显示几行
     QRectF stripRect() const;       // 20261103 ZJH 区域图矩形

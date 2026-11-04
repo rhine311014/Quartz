@@ -605,3 +605,47 @@ TEST_CASE("U5 station trigger on line: IO and comm are not offered as targets (e
     CHECK_FALSE(app::setStationTriggerOnLine(&sol, QStringLiteral("S2"), TriggerMode::Software, nullptr, hooksOf(pLog), &strErr));
     CHECK(strErr.contains(QStringLiteral("从机")));
 }
+
+// 20261104 ZJH P3a（设计 2026-11-03-quartz-field-layout-design §4 P3「等帧超时进右栏」）：图像源工具页右栏改等帧超时的组合根那一跳
+TEST_CASE("P3a station timeout on line: the same value does nothing, out of range and the line gate refuse before anything changes; a value is written like the device page (mode / edge / delay kept) and reassembled once; slave and unknown stations say where") {
+    Solution sol = twoStations();
+    REQUIRE(sol.setStationTrigger(QStringLiteral("S1"), TriggerMode::Software, 500, QStringLiteral("FallingEdge"), 7, nullptr));   // 20261104 ZJH 触发 / 边沿 / 延时都不是缺省
+    sol.clearDirty();
+    const QByteArray baBefore = QJsonDocument(sol.toJson()).toJson();   // 20261104 ZJH 改前逐字节
+    auto pLog = std::make_shared<HookLog>();
+    QString strErr;
+    // 20261104 ZJH 没变：真、不问闸、不重装
+    CHECK(app::setStationTimeoutOnLine(&sol, QStringLiteral("S1"), 500, nullptr, hooksOf(pLog), &strErr));
+    CHECK(pLog->nGate == 0);
+    CHECK(pLog->nReassemble == 0);
+    // 20261104 ZJH 越界：0 与上限以上都拒、方案不动
+    CHECK_FALSE(app::setStationTimeoutOnLine(&sol, QStringLiteral("S1"), 0, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("1 –")));
+    CHECK_FALSE(app::setStationTimeoutOnLine(&sol, QStringLiteral("S1"), app::kStationTimeoutMaxMs + 1, nullptr, hooksOf(pLog), &strErr));
+    CHECK(QJsonDocument(sol.toJson()).toJson() == baBefore);
+    // 20261104 ZJH 产线闸关着：拒、一个字节不动
+    pLog->bGateOk = false;
+    CHECK_FALSE(app::setStationTimeoutOnLine(&sol, QStringLiteral("S1"), 1500, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("等帧超时")));
+    CHECK(QJsonDocument(sol.toJson()).toJson() == baBefore);
+    CHECK(pLog->nReassemble == 0);
+    // 20261104 ZJH 放行：写进方案（触发、边沿、延时照旧）、置脏、重装一次、收尾一次
+    pLog->bGateOk = true;
+    REQUIRE_MESSAGE(app::setStationTimeoutOnLine(&sol, QStringLiteral("S1"), 1500, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    const StationDef* pS1 = sol.station(QStringLiteral("S1"));
+    REQUIRE(pS1 != nullptr);
+    CHECK(pS1->nTriggerTimeoutMs == 1500);
+    CHECK(pS1->trigger == TriggerMode::Software);                       // 20261104 ZJH 照旧
+    CHECK(pS1->strTriggerActivation == QStringLiteral("FallingEdge"));  // 20261104 ZJH 照旧
+    CHECK(pS1->nTriggerDelayUs == 7);                                   // 20261104 ZJH 照旧
+    CHECK(sol.isDirty());
+    CHECK(pLog->nReassemble == 1);
+    CHECK(pLog->nAfter == 1);
+    // 20261104 ZJH 不在 / 从机：说去哪
+    CHECK_FALSE(app::setStationTimeoutOnLine(&sol, QStringLiteral("没有"), 800, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("没有工位")));
+    sol.station(QStringLiteral("S2"))->strExecutor = QStringLiteral("slave1");
+    CHECK_FALSE(app::setStationTimeoutOnLine(&sol, QStringLiteral("S2"), 800, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("从机")));
+    CHECK(pLog->nReassemble == 1);   // 20261104 ZJH 拒了不重装
+}

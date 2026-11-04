@@ -147,6 +147,7 @@ public:
     QString title() const;                            // 20261028 ZJH 当前标题字（用例读）
     QLabel* titleLabel() const { return m_pTitle; }   // 20261028 ZJH P3-i：标题字那个标签（宿主要读写它的字、挂提示时用）
     void addTrailing(QWidget* pWidget);   // 20261028 ZJH 右侧挂按钮 / ⓘ（从左往右依次排在弹簧之后）
+    void insertAfterTitle(QWidget* pWidget, int nStretch = 0);   // 20261104 ZJH P2b：标题字后面紧跟着插一个（换父到标题条；排在弹簧前面，nStretch 分剩下的宽）
 
 private:
     void refreshIcon();                   // 20261028 ZJH 按当前主题与缩放比重画图标

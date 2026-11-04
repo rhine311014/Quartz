@@ -99,6 +99,9 @@ add_library(quartz_ui STATIC
     # 20261011 ZJH Q2b-T5 工具工作区部件（名称签、连接器页签、前后卡片与弧线、放置区、快速信息、状态栏、图像位；只发信号）
     工具流程/ToolWorkspace.h
     工具流程/ToolWorkspace.cpp
+    # 20261104 ZJH P2a 整页右栏上块的参数（工具说明、未标定提示、图像源位、判定 / 专家 / 显示三组一行一项；只发信号，写走工作区页签同一条写入口）
+    工具流程/SideParamPanel.h
+    工具流程/SideParamPanel.cpp
     # 20261015 ZJH Q13c-T4「配方参数和结果」页：显示模型（纯函数，见 TestExposePageRows.cpp）与部件（两张表、添加 / 删除；只发信号）
     工具流程/ExposePageRows.h
     工具流程/ExposePageRows.cpp
@@ -333,6 +336,9 @@ add_library(quartz_ui STATIC
     # 20261028 ZJH P3-e / g / h / i：行内横幅、空状态、ⓘ 悬停说明、区块标题条
     主题/ThemedWidgets.h
     主题/ThemedWidgets.cpp
+    # 20261104 ZJH P2b：换行排布（原 ToolBox.cpp 内部类，工具页卡片行与图下读数也用）
+    主题/WrapLayout.h
+    主题/WrapLayout.cpp
     # 20261028 ZJH P3-e：跟主题走的行内样式表（登记按令牌生成样式表的函数，切主题重设；审核 V18）
     主题/ThemedStyle.h
     # 20260907 ZJH U1-b Task 2：流程编辑器画布的纯模型层（不依赖 QGraphicsScene，Task 3 场景层消费它）
@@ -386,6 +392,9 @@ add_library(quartz_ui STATIC
     # 20261103 ZJH 卡尺波形图（用户 11-03 照 DEMO：拉直区域图 + 投影 / 滤波 / 门槛 / 峰 / 量到的边，单击锁边）
     编辑器/CaliperWaveChart.h
     编辑器/CaliperWaveChart.cpp
+    # 20261104 ZJH P3c 卡尺工具页的波形标题行与图下读数说明（纯函数，见 TestCaliperWaveText.cpp）
+    编辑器/CaliperWaveText.h
+    编辑器/CaliperWaveText.cpp
     # 20260907 ZJH SM Task 8：区域编辑会话纯状态机
     编辑器/RegionEditSession.h
     编辑器/RegionEditSession.cpp

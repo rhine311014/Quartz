@@ -58,5 +58,7 @@ ScreenLayout q3InspectionFactoryLayout();
 // 20261102 ZJH 第 1 刀 A9：11-02 之前的装配出厂（装配看板占满右栏、没有右栏页签）——「没被人改过的出厂」的第五种样子，
 // adaptUiDocToSolution 认出来后换成现在的装配出厂（看板 + 页签）
 ScreenLayout p1AssemblyFactoryLayout();
+// 20261104 ZJH 调机界面重排 P4：上面三套都是那时的样子——那时检测出厂带左栏工位节点栏，所以三套都从带左栏的出厂（ScreenLayout::railFactoryLayout）出发，
+// 不从 defaultLayout 出发（P4 起它去掉了左栏，从它出发就认不出老现场存下来的文件了）；认出来后换成带左栏那一代（见 adaptUiDocToSolution）
 
 }

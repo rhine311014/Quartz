@@ -157,6 +157,10 @@ public:
     void showWave(const QVariantMap& mapWave, const QString& strNote);
     void hideWave();                                         // 20261103 ZJH 收起波形图（清数据）
     CaliperWaveChart* waveChart() const { return m_pWave; }  // 20261103 ZJH 用例读
+    // 20261104 ZJH P3c（设计 §4 P3「卡尺：CaliperWaveChart 占图区下方约三分之一高」）：检测排法——波形露着时与大图按 1:2 分高（波形不低于 200、大图不低于 160）；
+    // 缺省关 = 旧样子（波形按自己的建议高、大图吃剩下的；装配节点工作区、节点设置窗口照旧）。波形藏着时大图照旧吃满，不受它影响
+    void setWaveShare(bool bOn);
+    bool waveShare() const { return m_bWaveShare; }           // 20261104 ZJH 用例读：此刻按不按 1:2 分
 
 signals:
     void roiToolClicked(const QString& strKey);   // 20260930 ZJH 选了某个区域参数（宿主据此进入画框）
@@ -210,6 +214,7 @@ private:
     ElidedChip*  m_pSummary   = nullptr;
     ProfileChart* m_pProfile  = nullptr;   // 20261102 ZJH 钉图 P4b：大图正下方的幅值曲线（缺省收着）
     CaliperWaveChart* m_pWave = nullptr;   // 20261103 ZJH 卡尺波形图（同一位置，缺省收着）
+    bool m_bWaveShare = false;             // 20261104 ZJH P3c：波形与大图按 1:2 分高（检测排法开）
     QString      m_strNode;                // 最近一次 showRecord 的节点名，供 refreshTitle 复用
     QVector<abi::CheckItem> m_vecLastItems;   // 20260926 ZJH P3 复查 R13：最近一次记录的全部检查项——换节点时摘要要按新节点重筛
 

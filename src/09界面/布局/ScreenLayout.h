@@ -115,10 +115,17 @@ class ScreenLayout {
 public:
     // 20260914 ZJH 出厂布局：左边工位栏、中间画面、右边判定 + 检查项。与今天 QSplitter 那一版的比例一致，
     // 这样第一次打开编辑器的人看到的就是他熟悉的屏幕，改动是从"现状"出发而不是从一片空白出发
+    // 20261104 ZJH 调机界面重排 P4（原型对照块 13）：工位栏不上屏（隐藏留在原格），画面 0–8 列通高、多工位并排，右栏不变
     static ScreenLayout defaultLayout();
     // 20261011 ZJH Q3-T3：装配出厂布局——工位栏、画面同检测出厂，右栏整条是装配看板，判定 / 检查项 / 模板状态 / 统计隐藏。
     // 面板集合与检测出厂一样（换来换去不丢面板）。方案里有装配工位时用它（20261019 ZJH Q14a：现在经 UiDoc::factoryDoc / adaptUiDocToSolution 换算成像素视图用；原来的 adaptLayoutSetToSolution 与旧编辑器「恢复出厂布局」已删）
+    // 20261104 ZJH 调机界面重排 P4：工位栏、画面改同 railFactoryLayout（左栏照旧上屏）——检测出厂去掉了左栏，装配不跟着去
     static ScreenLayout defaultAssemblyLayout();
+    // 20261104 ZJH 调机界面重排 P4（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §4 P4）：带左栏的出厂——
+    // 11-04 之前的检测出厂（左栏工位节点栏 0–1 列通高上屏、画面 2–8 列，其余同 defaultLayout）。P4 起 defaultLayout 去掉了左栏，这一屏留作两用：
+    // ① 装配出厂从它出发（装配工位在生产网格里没有格子，只能从左栏选，左栏照旧）；② 老现场存下来的布局就是它，adaptUiDocToSolution 认它、
+    // 不换成新出厂（「已存过的布局不动」）
+    static ScreenLayout railFactoryLayout();
 
     const QVector<PanelPlacement>& panels() const { return m_vecPanels; }  // 20261031 ZJH 全部面板，按存盘顺序
     // 20260914 ZJH 按 id 找。返回指针而不是下标：调用方拿到就改，不必再回头 operator[] 一次

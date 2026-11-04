@@ -426,6 +426,17 @@ void PreviewStrip::showWave(const QVariantMap& mapWave, const QString& strNote) 
     m_pWave->show();                    // 20261103 ZJH 露出来
 }
 
+// 20261104 ZJH P3c：波形与大图按 1:2 分高的开关（见头文件）。分法交给竖排布局的伸缩比：大图 2、波形 1——两项按比例分它们俩的总高，
+// 各自的底是最小高（Qt 布局对伸缩比 > 0 的项以最小高、不以建议高为底：波形 200、大图 160），图区不到 600 px 时波形停在 200、余下给大图。
+// 波形藏着时不占布局（大图仍是唯一伸缩的那一项、吃满）；幅值曲线（拟合直线）不伸缩，照旧
+void PreviewStrip::setWaveShare(bool bOn) {
+    if (m_bWaveShare == bOn) return;   // 20261104 ZJH 没变（反复摆不重排）
+    m_bWaveShare = bOn;                // 20261104 ZJH 记下
+    auto* pLayout = static_cast<QVBoxLayout*>(layout());   // 20261104 ZJH 构造时建的竖排
+    pLayout->setStretchFactor(m_pView, bOn ? 2 : 1);       // 20261104 ZJH 大图：分 2 份（旧样子 1 份 = 吃剩下的全部）
+    pLayout->setStretchFactor(m_pWave, bOn ? 1 : 0);       // 20261104 ZJH 波形：分 1 份（旧样子不伸缩、按建议高 220）
+}
+
 // 20261103 ZJH 收起波形图并清掉数据
 void PreviewStrip::hideWave() {
     if (m_pWave->isHidden()) return;   // 20261103 ZJH 已经收着

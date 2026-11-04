@@ -115,6 +115,7 @@ QString panelTitleOf(const PanelPlacement& p) {
 }
 
 // 20261031 ZJH 检测出厂布局：工位栏、画面、判定、检查项与右栏页签上屏，其余隐藏
+// 20261104 ZJH 调机界面重排 P4：工位栏改成不上屏、画面铺满左边 9 列（判定、检查项与右栏页签照旧）；11-04 之前那一屏见 railFactoryLayout
 ScreenLayout ScreenLayout::defaultLayout() {
     // 20260914 ZJH 出厂布局 = 今天 QSplitter 那一版的比例（左栏窄、中间画面吃满、右栏判定在上检查项在下）。
     // 第一次打开编辑器的人看到的就是他熟悉的屏幕，改动从"现状"出发而不是从一片空白出发——
@@ -123,9 +124,12 @@ ScreenLayout ScreenLayout::defaultLayout() {
     // 20261031 ZJH 逐块列出出厂摆放：id、列、行、列宽、行高、是否上屏
     layout.m_vecPanels = {
         // 左栏：工位节点栏，2 列宽、通高
-        {QLatin1String(PanelId::kRail),    0, 0, 2, 8, true},
+        // 20261104 ZJH 调机界面重排 P4（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §4 P4，原型对照块 13）：
+        // 生产出厂不摆左栏——隐藏留在原格（隐藏不是删除），现场要就在「界面」里从控件库放回来；生产网格点格子照样切工位
+        {QLatin1String(PanelId::kRail),    0, 0, 2, 8, false},
         // 中间：画面，7 列宽、通高（今天分割器给的是 180 : 1060 : 360，约 2 : 7 : 3）
-        {QLatin1String(PanelId::kImage),   2, 0, 7, 8, true},
+        // 20261104 ZJH P4：画面从第 0 列起占 9 列，吃掉原来的左栏——多工位按 gridShape 左右并排（两个工位 = 1 × 2）
+        {QLatin1String(PanelId::kImage),   0, 0, 9, 8, true},
         // 右栏上：判定块，3 列宽、2 行高
         {QLatin1String(PanelId::kVerdict), 9, 0, 3, 2, true},
         // 右栏中：检查项，3 列宽、4 行高
@@ -155,11 +159,24 @@ ScreenLayout ScreenLayout::defaultLayout() {
     return layout;  // 20261031 ZJH 返回出厂布局
 }
 
+// 20261104 ZJH P4：带左栏的出厂（见头文件）——11-04 之前的检测出厂：从新检测出厂出发，只把左栏放回、画面让回 2–8 列（其余一块不动，面板集合一样）
+ScreenLayout ScreenLayout::railFactoryLayout() {
+    ScreenLayout layout = defaultLayout();   // 20261104 ZJH 从新检测出厂出发
+    if (PanelPlacement* pRail = layout.find(QLatin1String(PanelId::kRail))) pRail->bVisible = true;   // 20261104 ZJH 左栏上屏（出厂位置本来就是 0–1 列通高）
+    if (PanelPlacement* pImage = layout.find(QLatin1String(PanelId::kImage))) {   // 20261104 ZJH 画面
+        pImage->nCol = 2;       // 20261104 ZJH 从第 2 列起（让出左栏）
+        pImage->nColSpan = 7;   // 20261104 ZJH 7 列宽，右边照旧挨着右栏
+    }
+    return layout;   // 20261104 ZJH 带左栏的出厂
+}
+
 // 20261031 ZJH 装配出厂布局：右栏换成装配看板
 ScreenLayout ScreenLayout::defaultAssemblyLayout() {
     // 20261011 ZJH Q3-T3：从检测出厂出发——面板集合、隐藏面板的出厂位置都一样，换来换去不丢面板；
     // 右栏三块（判定 / 检查项 / 模板状态）与统计藏起来，装配看板亮出来占满右栏
-    ScreenLayout layout = defaultLayout();
+    // 20261104 ZJH 调机界面重排 P4：改从带左栏的出厂出发——装配工位在生产网格里没有格子（planGridTiles 只摆有图的格），只能从左栏选，
+    // 左栏照旧（检测出厂 P4 起去掉了左栏；对位工位的画面另一会话改）
+    ScreenLayout layout = railFactoryLayout();
     // 20261022 ZJH 界面 P1-b：右栏页签与模板状态同一格，装配出厂一起藏（装配看板占满右栏）
     // 20261102 ZJH 第 1 刀 A9（docs/界面与原型操作对照-2026-11-02.md）：页签不再藏——原来方案里有一个装配工位，报警、历史、
     // 检测工位的检查项就全看不到了（原型的生产画面不论怎么组合都有）。判定块、检查项、模板状态、统计照旧不单独摆（检查项进页签）

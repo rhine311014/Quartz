@@ -138,6 +138,10 @@ QVector<InspectStepInfo> inspectSteps(const vision::Flow& flow, const QVector<vi
             info.state = InspectStepState::Done;   // 20261103 ZJH 做完
             info.strWhy = QCoreApplication::translate("quartz::ui::InspectSteps", "%1 项").arg(facts.nLimitRows);   // 20261103 ZJH 写有几项
         }
+        // 20261104 ZJH P3 评审第 4 条：与总表判定列同一口径——缺值不算没过（不因它标黄），说明后面另带一句，与表上的琥珀「缺值」对得上
+        if (facts.nLimitRows > 0 && facts.nLimitMissing > 0) {
+            info.strWhy = QCoreApplication::translate("quartz::ui::InspectSteps", "%1，%2 项缺值").arg(info.strWhy, QString::number(facts.nLimitMissing));   // 20261104 ZJH 「1 项没过，1 项缺值」（多参一次替换）
+        }
         vecOut.push_back(info);   // 20261103 ZJH 收下
     }
     // ---- 20261103 ZJH 输出：有配方结果或发送结果 / PLC 写 ----

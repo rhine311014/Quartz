@@ -270,6 +270,13 @@ void RegionHeader::addTrailing(QWidget* pWidget) {
     m_pLayout->addWidget(pWidget, 0, Qt::AlignVCenter);   // 20261028 ZJH 竖直居中接到末尾
 }
 
+// 20261104 ZJH P2b：标题字后面紧跟着插（工具页标题条上「← 接在「X」后面」那一句）：换父到标题条，排在标题与弹簧之间
+void RegionHeader::insertAfterTitle(QWidget* pWidget, int nStretch) {
+    if (!pWidget) return;   // 20261104 ZJH 防御：空指针不插
+    pWidget->setParent(this);   // 20261104 ZJH 换父到标题条（随标题条一起销毁）
+    m_pLayout->insertWidget(m_pLayout->indexOf(m_pTitle) + 1, pWidget, nStretch, Qt::AlignVCenter);   // 20261104 ZJH 紧跟在标题字后面、竖直居中
+}
+
 // 20261028 ZJH 按当前主题与缩放比重画图标
 void RegionHeader::refreshIcon() {
     if (!m_strIcon.isEmpty()) m_pIcon->setPixmap(tintedPixmap(m_strIcon, IconTone::Dim, 16, this));   // 20261028 ZJH 有图标名才画：16 px、次要字色

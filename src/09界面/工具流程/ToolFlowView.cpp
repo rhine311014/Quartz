@@ -1327,6 +1327,12 @@ void ToolFlowView::applyFlowMode() {
         pBtn->update();                                    // 20261104 ZJH 重画
     }
     m_pZoomCtl->setVisible(!bList);   // 20261104 ZJH 缩放只对方框图有意义（左边的试跑合计两种看法都露）
+    // 20261104 ZJH P2b：摆出来的看法变了——告诉宿主（工具页的后续卡片、放置区、触发页签、输出端口条只在画布时露）
+    const ToolFlowMode eShown = bList ? ToolFlowMode::List : ToolFlowMode::Canvas;   // 20261104 ZJH 此刻露着的
+    if (eShown != m_eShownMode) {     // 20261104 ZJH 变了才发（反复摆同一个不发）
+        m_eShownMode = eShown;        // 20261104 ZJH 记下
+        emit flowModeChanged(eShown); // 20261104 ZJH 发
+    }
 }
 
 // 20261104 ZJH 清单里点了一行 = 在工具流程上点它：方框跟着高亮（收在群组里的高亮群组框）、发 nodeClicked（编辑器选中它；宿主换回工作区）

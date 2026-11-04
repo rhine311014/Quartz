@@ -1,9 +1,13 @@
 #include "LimitSheet.h"
+#include "CalcRulesTable.h"   // 20261104 ZJH P3 评审第 11 条：计算节点的限值在 rules 原文里（rowsFromJson / ruleItemName）
 #include "ToolCatalog.h"   // 20261027 ZJH A1-a1c：认 AI 类节点
+#include <QHash>           // 20261104 ZJH P3 评审第 6 条：建表时同一条序列只取一次
 
 #include <QSet>
 
+#include <algorithm>    // 20261104 ZJH P3d：std::sort / min / max
 #include <cmath>
+#include <functional>   // 20261104 ZJH P3d：std::greater
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
@@ -32,7 +36,8 @@ bool makeRow(const vision::Flow& flow, const vision::ToolRegistry& registry, con
     const vision::FlowNode* pNode = flow.node(strNode);    // 20261031 ZJH 在流程里找这个节点
     if (!pNode) return false;   // 流程里已经没有这个节点了（记录是改流程之前的）
     const QVector<abi::ParamSpec> vecSpecs = registry.paramSpecs(pNode->strType);  // 20261031 ZJH 这个节点算子的参数规格
-    const LimitKeys keys = limitKeysFor(vecSpecs, fieldOfSource(strSource));       // 20261031 ZJH 按字段名找判定档的上下限键
+    // 20261104 ZJH P3 评审第 11 条：改走 limitKeysOf（同改限小窗、判定页）——判定节点的 ruleNValue ↔ ruleNMin / ruleNMax、计算节点的 rules 原文都认得
+    const LimitKeys keys = limitKeysOf(pNode->strType, vecSpecs, strSource, strItem);
     if (!keys.found()) return false;   // 不是判定参数（只能在流程里改），这张表不列
     LimitSheetRow row;                 // 20261031 ZJH 要交回的行
     row.strNode = strNode;             // 20261031 ZJH 节点名
@@ -40,6 +45,26 @@ bool makeRow(const vision::Flow& flow, const vision::ToolRegistry& registry, con
     row.strSource = strSource;         // 20261031 ZJH 节点.字段
     row.strUnit = strUnit;             // 20261031 ZJH 单位
     row.keys = keys;                   // 20261031 ZJH 限值存在哪两个键
+    if (keys.isRule()) {   // 20261104 ZJH 计算节点：现值从 rules 原文里「这一条」取（没写的一边 = 不限），4 位小数（同改限小窗）
+        QVector<RuleRow> vecRules;   // 20261104 ZJH 原文解析出的各条
+        QString strErr;              // 20261104 ZJH 原文坏了的原因（不列：这张表改不了坏原文）
+        if (!rowsFromJson(pNode->params.value(QStringLiteral("rules")).toString(), &vecRules, &strErr)) return false;
+        bool bFound = false;   // 20261104 ZJH 找到这一条没有
+        // 20261104 ZJH 按检查项名找（没名字的叫「规则k」，与计算节点起的名同一写法）
+        for (int i = 0; i < vecRules.size() && !bFound; ++i) {
+            if (ruleItemName(vecRules.at(i), i) != keys.strRuleItem) continue;   // 20261104 ZJH 不是这一条
+            bFound = true;                                                       // 20261104 ZJH 就是它
+            bool bNum = false;                                                   // 20261104 ZJH 写的是不是数
+            const double dMinRule = vecRules.at(i).strMin.trimmed().toDouble(&bNum);   // 20261104 ZJH 下限原文
+            row.dMin = bNum ? dMinRule : -1e9;                                         // 20261104 ZJH 空 / 不是数 = 不限
+            const double dMaxRule = vecRules.at(i).strMax.trimmed().toDouble(&bNum);   // 20261104 ZJH 上限原文
+            row.dMax = bNum ? dMaxRule : 1e9;                                          // 20261104 ZJH 空 / 不是数 = 不限
+        }
+        if (!bFound) return false;   // 20261104 ZJH 原文里已经没有这一条（改了名 / 删了）：不列
+        row.nDecimals = 4;           // 20261104 ZJH 规则的上下限没有规格小数位（同改限小窗取 4 位）
+        *pRow = row;                 // 20261104 ZJH 交出建好的行
+        return true;                 // 20261104 ZJH 这一项能列
+    }
     for (const abi::ParamSpec& spec : vecSpecs) {  // 20261031 ZJH 在规格里找这两个键，读现值与小数位
         // 现值：方案里写了用写的，没写按规格缺省（参数可以是稀疏的）；小数位跟规格
         if (spec.strKey == keys.strMinKey) {
@@ -121,9 +146,16 @@ QVector<LimitSheetRow> buildLimitSheet(const vision::Flow& flow, const vision::T
         setSeen.insert(keyOf(row.strNode, row.strSource, row.strItem));  // 20261031 ZJH 记下已列
         vecRows.push_back(row);   // 20260928 ZJH ⑤b P3d：是不是逐个的由下面 ③ 配图集时一并定（图集统计的项至少有一个样本，必配得上）
     }
+    // 20261104 ZJH P3 评审第 6 条：同一条产线序列（节点 + 项名）只取一次——几行同节点同名（来源不同）时不重复拷、不重复数
+    QHash<QString, LineValues> mapLine;
     // 20260925 ZJH ③ 给每行配实测：图集优先，没有才用产线近期（逐件值留在行里，改限后重算要用）
     for (LimitSheetRow& row : vecRows) {
-        if (row.bSelfJudged) continue;   // 20261027 ZJH A1-a1c 说明行不配实测
+        if (row.bSelfJudged) {           // 20261027 ZJH A1-a1c 说明行不配实测
+            row.latest = LatestVerdict::None;   // 20261104 ZJH P3d：说明行也不判
+            continue;
+        }
+        // 20261104 ZJH P3d：判定列——最近一次这一项过没过（与步骤条「判定」那一步同一份检查项）
+        row.latest = latestVerdictOf(row.strNode, row.strSource, row.strItem, vecLatest, &row.dLatest);
         for (const ItemStats& st : vecImageSet) {  // 20261031 ZJH 在图集统计里找同节点、同来源、同名、有样本的那份
             if (nodeOf(st.strNode, st.strSource) != row.strNode || st.strSource != row.strSource || st.strName != row.strItem || st.n <= 0) continue;  // 20261031 ZJH 不是这一项或没样本：看下一份
             row.bHasImageSet = true;                        // 20261031 ZJH 有图集统计
@@ -131,11 +163,22 @@ QVector<LimitSheetRow> buildLimitSheet(const vision::Flow& flow, const vision::T
             if (st.bPerInstance) row.bPerInstance = true;   // 20260928 ZJH ⑤b P3d：图集里是逐个的也算
             break;
         }
-        if (!row.bHasImageSet && fnLineValues) {  // 20261031 ZJH 没图集且注入了产线数据：取产线近期实测
-            const LineValues lv = fnLineValues(row.strNode, row.strItem);  // 20261031 ZJH 按节点与项名取最近的值
+        // 20261104 ZJH P3d：有图集的行也取产线近期实测（实测格照旧按图集写，recomputeSeen 图集优先）——「按最近 20 件定上下限」要用产线这一份
+        row.nRecentPieces = 0;   // 20261104 ZJH P3 评审第 6 条：没有产线数据 = 0 件（建表时定下，「按最近 20 件」按钮不再逐行重数）
+        if (fnLineValues) {  // 20261031 ZJH 注入了产线数据：取产线近期实测
+            const QString strLineKey = row.strNode + QLatin1Char('|') + row.strItem;   // 20261104 ZJH 序列的键（同 fnLineValues 的口径）
+            auto itLine = mapLine.find(strLineKey);                                     // 20261104 ZJH 这一轮取过没有
+            if (itLine == mapLine.end()) {                                              // 20261104 ZJH 没取过：取一次
+                LineValues lvNew = fnLineValues(row.strNode, row.strItem);              // 20261031 ZJH 按节点与项名取最近的值
+                // 20261104 ZJH 宿主快照里没数过件数：这里数一次（O(n)，不排序）
+                if (lvNew.nRecentPieces < 0) lvNew.nRecentPieces = recentPieceCount(lvNew.vecValues, lvNew.vecRecords, kRecentPieces);
+                itLine = mapLine.insert(strLineKey, lvNew);                             // 20261104 ZJH 记下（同名的下一行直接用）
+            }
+            const LineValues& lv = itLine.value();   // 20261104 ZJH 这一条序列
             row.vecLine = lv.vecValues;           // 20261031 ZJH 逐件值留在行里，改限后重算要用
             row.vecLineRecords = lv.vecRecords;   // 20260928 ZJH ⑤b P7c：数件用
             row.nCavities = lv.nCavities;         // 20261031 ZJH 几个穴位合计
+            row.nRecentPieces = lv.nRecentPieces;   // 20261104 ZJH 最近几件（建表 / 取快照时数的那一次）
         }
         recomputeSeen(row);                       // 20261031 ZJH 按现限值算实测那几格
     }
@@ -229,6 +272,144 @@ QString seenCellText(const LimitSheetRow& row) {
     default:  // 20261031 ZJH 没有数据
         return QCoreApplication::translate("quartz::ui::LimitSheet", "未运行");  // 20261031 ZJH 写「未运行」
     }
+}
+
+// ---- 20261104 ZJH P3d 判定列 ----
+
+// 20261104 ZJH 这一项在最近一次里过没过：量到的有一个不合格 = NG；没有不合格、但有没量到的（或根本没有这一项）= 缺值；都量到且合格 = OK
+LatestVerdict latestVerdictOf(const QString& strNode, const QString& strSource, const QString& strItem,
+                              const QVector<abi::CheckItem>& vecLatest, double* pValue) {
+    if (pValue) *pValue = std::numeric_limits<double>::quiet_NaN();   // 20261104 ZJH 先当没有实测
+    bool bSeen = false;     // 20261104 ZJH 最近一次里有这一项
+    bool bAnyNg = false;    // 20261104 ZJH 量到了、不合格的
+    bool bAnyMiss = false;  // 20261104 ZJH 没量到的（值不是有限数）
+    // 20261104 ZJH 逐项找这一项（逐个检测的同一项有好几条）
+    for (const abi::CheckItem& ci : vecLatest) {
+        // 20261104 ZJH 节点按建表同一个口径认（算子留空时从来源拆）、来源与名称都对上才是这一项
+        if (nodeOf(ci.strNode, ci.strSource) != strNode || ci.strSource != strSource || ci.strName != strItem) continue;
+        bSeen = true;                                      // 20261104 ZJH 有这一项
+        if (!std::isfinite(ci.dValue)) {                   // 20261104 ZJH 没量出来（NaN / 无穷）
+            bAnyMiss = true;                               // 20261104 ZJH 记缺值
+            continue;                                      // 20261104 ZJH 不看它的合不合格（NaN 一律判不合格，那是「没量到」不是「量到超差」）
+        }
+        if (pValue && std::isnan(*pValue)) *pValue = ci.dValue;   // 20261104 ZJH 第一个有限值留给悬停
+        if (!ci.bOk) bAnyNg = true;                        // 20261104 ZJH 量到了、不合格
+    }
+    if (bAnyNg) return LatestVerdict::Ng;                  // 20261104 ZJH 量到的有一个不过：NG（压过缺值——人先看超差的）
+    if (!bSeen || bAnyMiss) return LatestVerdict::Missing; // 20261104 ZJH 这一轮没有这一项 / 有没量出来的：缺值
+    return LatestVerdict::Ok;                              // 20261104 ZJH 都量到、都合格
+}
+
+// 20261104 ZJH 判定格的字（OK / NG 不分语言：与「最近一次」页、判定块同一个词）
+QString latestVerdictText(LatestVerdict verdict) {
+    switch (verdict) {   // 20261104 ZJH 逐种
+    case LatestVerdict::Ok:      return QStringLiteral("OK");   // 20261104 ZJH 合格
+    case LatestVerdict::Ng:      return QStringLiteral("NG");   // 20261104 ZJH 不合格
+    case LatestVerdict::Missing: return QCoreApplication::translate("quartz::ui::LimitSheet", "缺值");   // 20261104 ZJH 这一轮没有实测
+    case LatestVerdict::None:    break;                         // 20261104 ZJH 不判：落到下面
+    }
+    return QStringLiteral("—");   // 20261104 ZJH AI 说明行：不判
+}
+
+// ---- 20261104 ZJH P3d 按最近 N 件 ----
+
+// 20261104 ZJH 产线快照里最近 nPieces 件的统计（口径见头文件）
+ItemStats recentLineStats(const LimitSheetRow& row, int nPieces, int* pnPieces) {
+    QVector<double> vecPick;   // 20261104 ZJH 取到的值
+    int nGot = 0;              // 20261104 ZJH 取到几件
+    const bool bByRecord = !row.vecLineRecords.isEmpty() && row.vecLineRecords.size() == row.vecLine.size();   // 20261104 ZJH 记录号与值平行：按件数
+    if (nPieces > 0 && bByRecord) {   // 20261104 ZJH 按记录号数件（穴位合并的序列各穴首尾相接，最后几个值不是最近几件）
+        QSet<quint64> setAll;         // 20261104 ZJH 有有限值的记录号（去重：SPC 一条序列最多 2000 点、几个穴接起来，用集合不逐个比）
+        // 20261104 ZJH 收有有限值的记录号
+        for (int i = 0; i < row.vecLine.size(); ++i) {
+            if (std::isfinite(row.vecLine.at(i))) setAll.insert(row.vecLineRecords.at(i));   // 20261104 ZJH 没量到的不算
+        }
+        QVector<quint64> vecRecs(setAll.cbegin(), setAll.cend());             // 20261104 ZJH 摊成数组好排序
+        std::sort(vecRecs.begin(), vecRecs.end(), std::greater<quint64>());   // 20261104 ZJH 记录号从新到旧（号只增不减）
+        if (vecRecs.size() > nPieces) vecRecs.resize(nPieces);              // 20261104 ZJH 只留最近 nPieces 件
+        nGot = static_cast<int>(vecRecs.size());                            // 20261104 ZJH 实际几件
+        const QSet<quint64> setRecs(vecRecs.cbegin(), vecRecs.cend());      // 20261104 ZJH 查表用
+        // 20261104 ZJH 这几件的全部有限值（一件几个穴 / 几个个都算进去：限值是它们共用的）
+        for (int i = 0; i < row.vecLine.size(); ++i) {
+            if (std::isfinite(row.vecLine.at(i)) && setRecs.contains(row.vecLineRecords.at(i))) vecPick.push_back(row.vecLine.at(i));
+        }
+    } else if (nPieces > 0) {   // 20261104 ZJH 没给记录号：一个值一件，从尾往前取 nPieces 个有限值
+        for (int i = static_cast<int>(row.vecLine.size()) - 1; i >= 0 && nGot < nPieces; --i) {
+            if (!std::isfinite(row.vecLine.at(i))) continue;   // 20261104 ZJH 没量到的不算
+            vecPick.push_back(row.vecLine.at(i));              // 20261104 ZJH 收下
+            ++nGot;                                            // 20261104 ZJH 一件
+        }
+    }
+    if (pnPieces) *pnPieces = nGot;   // 20261104 ZJH 交回几件
+    ItemStats st;                     // 20261104 ZJH 交回的统计（与图集统计同一个结构，交给 proposeLimits）
+    st.strNode = row.strNode;         // 20261104 ZJH 节点
+    st.strName = row.strItem;         // 20261104 ZJH 检查项名
+    st.strSource = row.strSource;     // 20261104 ZJH 来源
+    st.strUnit = row.strUnit;         // 20261104 ZJH 单位
+    st.n = static_cast<int>(vecPick.size());   // 20261104 ZJH 样本数
+    st.nImages = nGot;                // 20261104 ZJH 「张数」= 件数
+    st.bPerInstance = row.bPerInstance;   // 20261104 ZJH 逐个检测照抄
+    if (st.n == 0) return st;         // 20261104 ZJH 一个值都没有：全零
+    double dSum = 0.0;                // 20261104 ZJH 和
+    st.dMin = vecPick.first();        // 20261104 ZJH 最小从第一个起
+    st.dMax = vecPick.first();        // 20261104 ZJH 最大从第一个起
+    // 20261104 ZJH 累加并更新最小、最大
+    for (double d : vecPick) {
+        dSum += d;                    // 20261104 ZJH 累加
+        st.dMin = std::min(st.dMin, d);   // 20261104 ZJH 最小
+        st.dMax = std::max(st.dMax, d);   // 20261104 ZJH 最大
+    }
+    st.dMean = dSum / st.n;           // 20261104 ZJH 均值
+    double dSq = 0.0;                 // 20261104 ZJH 离差平方和
+    for (double d : vecPick) dSq += (d - st.dMean) * (d - st.dMean);   // 20261104 ZJH 累加离差平方
+    st.dSigma = std::sqrt(dSq / st.n);   // 20261104 ZJH 总体标准差（同 imageSetStats）
+    return st;                        // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH 页上那一句（口径见头文件）
+QString recentPiecesNote(int nMinPieces, int nMaxPieces, int nWant) {
+    if (nMaxPieces <= 0 || nMinPieces >= nWant) return QString();   // 20261104 ZJH 没有实测（按钮灰着、悬停说）/ 都够：不说
+    if (nMinPieces == nMaxPieces)                                   // 20261104 ZJH 各项一样多
+        return QCoreApplication::translate("quartz::ui::LimitSheet", "只有 %1 件，按这 %1 件算").arg(nMinPieces);
+    return QCoreApplication::translate("quartz::ui::LimitSheet", "有的项只有 %1 件，按各自有的算").arg(nMinPieces);   // 20261104 ZJH 有的项少
+}
+
+// 20261104 ZJH P3 评审第 6 条：最近 nPieces 件有几件（口径见头文件；与 recentLineStats 交回的件数一致，只是不排序）
+int recentPieceCount(const QVector<double>& vecValues, const QVector<quint64>& vecRecords, int nPieces) {
+    if (nPieces <= 0) return 0;   // 20261104 ZJH 不要件：0
+    const bool bByRecord = !vecRecords.isEmpty() && vecRecords.size() == vecValues.size();   // 20261104 ZJH 记录号与值平行：按件数
+    if (bByRecord) {   // 20261104 ZJH 按不同记录号数（一件几个穴 / 几个个只算一件）
+        QSet<quint64> setRecs;   // 20261104 ZJH 有有限值的记录号
+        // 20261104 ZJH 收有有限值的记录号（没量到的不算）
+        for (qsizetype i = 0; i < vecValues.size(); ++i) {
+            if (std::isfinite(vecValues.at(i))) setRecs.insert(vecRecords.at(i));
+        }
+        return std::min(static_cast<int>(setRecs.size()), nPieces);   // 20261104 ZJH 封顶 nPieces
+    }
+    int nGot = 0;   // 20261104 ZJH 一个有限值一件
+    // 20261104 ZJH 数有限值，够数就停
+    for (double d : vecValues) {
+        if (!std::isfinite(d)) continue;   // 20261104 ZJH 没量到的不算
+        if (++nGot >= nPieces) break;      // 20261104 ZJH 够了
+    }
+    return nGot;   // 20261104 ZJH 交回件数
+}
+
+// 20261104 ZJH P3 评审第 4 条：总表几项、几项没过（判定列 NG）、几项缺值——与判定列同一个判据（latestVerdictOf）
+void limitSheetCounts(const QVector<LimitSheetRow>& vecRows, int* pnRows, int* pnFails, int* pnMissing) {
+    int nRows = 0;      // 20261104 ZJH 项数
+    int nFails = 0;     // 20261104 ZJH NG 的项数
+    int nMissing = 0;   // 20261104 ZJH 缺值的项数
+    // 20261104 ZJH 逐行数（说明行没有限值可改：不算一项）
+    for (const LimitSheetRow& r : vecRows) {
+        if (r.bSelfJudged) continue;                            // 20261104 ZJH AI 说明行
+        ++nRows;                                                // 20261104 ZJH 一项
+        if (r.latest == LatestVerdict::Ng) ++nFails;            // 20261104 ZJH 量到了、没过
+        else if (r.latest == LatestVerdict::Missing) ++nMissing;   // 20261104 ZJH 最近一次没量到 / 没有这一项（不算没过）
+    }
+    if (pnRows) *pnRows = nRows;            // 20261104 ZJH 交回项数
+    if (pnFails) *pnFails = nFails;         // 20261104 ZJH 交回没过的项数
+    if (pnMissing) *pnMissing = nMissing;   // 20261104 ZJH 交回缺值的项数
 }
 
 }

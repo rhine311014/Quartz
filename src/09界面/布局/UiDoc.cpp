@@ -282,19 +282,41 @@ QStringList uiSideTabsPages(const UiView& view) {
 // 20261019 ZJH 没被人改过的出厂随方案类型换（见头文件，R12）
 UiDoc adaptUiDocToSolution(const UiDoc& doc, bool bAssembly) {
     const QString strTmp = QStringLiteral("t");   // 20261019 ZJH 换算出厂视图时的临时编号（只取控件表）
-    const QVector<UiWidget> vecInsp = uiViewFromLegacy(ScreenLayout::defaultLayout(), strTmp, strTmp).vecWidgets;           // 20261019 ZJH 检测出厂
-    const QVector<UiWidget> vecAsm = uiViewFromLegacy(ScreenLayout::defaultAssemblyLayout(), strTmp, strTmp).vecWidgets;    // 20261019 ZJH 装配出厂
+    const QVector<UiWidget> vecInsp = uiViewFromLegacy(ScreenLayout::defaultLayout(), strTmp, strTmp).vecWidgets;           // 20261019 ZJH 检测出厂（20261104 ZJH P4 起不带左栏）
+    const QVector<UiWidget> vecAsm = uiViewFromLegacy(ScreenLayout::defaultAssemblyLayout(), strTmp, strTmp).vecWidgets;    // 20261019 ZJH 装配出厂（带左栏，P4 没改）
+    const QVector<UiWidget> vecRail = uiViewFromLegacy(ScreenLayout::railFactoryLayout(), strTmp, strTmp).vecWidgets;       // 20261104 ZJH P4：11-04 之前的检测出厂（带左栏）
     const QVector<UiWidget> vecLegacy = uiViewFromLegacy(legacyInspectionFactoryLayout(), strTmp, strTmp).vecWidgets;       // 20261019 ZJH Q3 之前的检测出厂
     const QVector<UiWidget> vecQ3 = uiViewFromLegacy(q3InspectionFactoryLayout(), strTmp, strTmp).vecWidgets;               // 20261022 ZJH 界面 P1-b：P1 之前的检测出厂（单独模板状态）
     const QVector<UiWidget> vecAsmP1 = uiViewFromLegacy(p1AssemblyFactoryLayout(), strTmp, strTmp).vecWidgets;           // 20261102 ZJH 第 1 刀 A9：11-02 之前的装配出厂（看板占满、没有页签）
-    const QVector<UiWidget>& vecTo = bAssembly ? vecAsm : vecInsp;   // 20261019 ZJH 换成的那套
+    // 20261104 ZJH 调机界面重排 P4（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §4 P4「已存过的布局不动」）：出厂分两代，只在自己那一代里换——
+    // 新一代只有不带左栏的检测出厂（没存过布局的走它：UiDoc() / uiLoadDocFor 读不到文件时）；
+    // 带左栏一代 = 11-04 之前的各套出厂 + 装配出厂（存过的布局都是这一代）。存过的那屏换来换去左栏照旧，只有没存过的才是新样子
+    const QVector<UiWidget> vecToNew = uiFactoryWidgets(bAssembly, kUiFactoryGenNoRail);   // 20261019 ZJH 新一代换成的那套
+    const QVector<UiWidget> vecToRail = uiFactoryWidgets(bAssembly, kUiFactoryGenRail);    // 20261104 ZJH 带左栏一代换成的那套
+    // 20261104 ZJH P4 评审修复第 1 条：装配出厂两代共用——新代号的文档里它是新一代（没存过布局的出厂在装配方案里换成的，或本版存下的那份）；
+    // 老代号（11-04 之前存的）里它是带左栏那一代
+    const bool bNewGen = doc.nFactoryGen >= kUiFactoryGenNoRail;   // 20261104 ZJH 这份文档是不是新代号
     UiDoc out = doc;   // 20261019 ZJH 人改过的原样
     for (UiView& v : out.vecViews) {   // 20261019 ZJH 每个视图各自看
+        // 20261104 ZJH 新一代（没存过布局的检测出厂；20261104 ZJH 评审修复第 1 条：新代号文档里的装配出厂也是）
+        if (sameWidgets(v.vecWidgets, vecInsp) || (bNewGen && sameWidgets(v.vecWidgets, vecAsm))) {   // 20261104 ZJH 认出新一代的出厂
+            v.vecWidgets = vecToNew;                // 20261104 ZJH 随方案换（有装配工位换装配出厂）
+            continue;                               // 20261104 ZJH 这个视图看完了
+        }
         // 20261022 ZJH 界面 P1-b：P1 之前没动过的出厂也认——升级后自动换成带右栏页签的出厂（操作员才看得到报警与历史）
-        if (sameWidgets(v.vecWidgets, vecInsp) || sameWidgets(v.vecWidgets, vecAsm) || sameWidgets(v.vecWidgets, vecLegacy)
-            || sameWidgets(v.vecWidgets, vecQ3) || sameWidgets(v.vecWidgets, vecAsmP1)) v.vecWidgets = vecTo;   // 20261019 ZJH 没被人改过：随方案换（20261102 ZJH 旧装配出厂也认）
+        if (sameWidgets(v.vecWidgets, vecAsm) || sameWidgets(v.vecWidgets, vecRail) || sameWidgets(v.vecWidgets, vecLegacy)
+            || sameWidgets(v.vecWidgets, vecQ3) || sameWidgets(v.vecWidgets, vecAsmP1)) v.vecWidgets = vecToRail;   // 20261019 ZJH 没被人改过：随方案换（20261102 ZJH 旧装配出厂也认；20261104 ZJH P4：换成带左栏那一代）
     }
     return out;   // 20261019 ZJH 返回适配后的文档（不落盘）
+}
+
+// 20261104 ZJH P4 评审修复第 1 条：某一代的出厂视图控件表（见头文件）
+QVector<UiWidget> uiFactoryWidgets(bool bAssembly, int nFactoryGen) {
+    const QString strTmp = QStringLiteral("t");   // 20261104 ZJH 换算时的临时编号（只取控件表）
+    // 20261104 ZJH 装配出厂两代一样；检测出厂：新一代不带左栏，带左栏那一代（老代号）是 11-04 之前那一屏
+    const ScreenLayout layout = bAssembly ? ScreenLayout::defaultAssemblyLayout()   // 20261104 ZJH 装配：两代共用那一套
+                                          : (nFactoryGen >= kUiFactoryGenNoRail ? ScreenLayout::defaultLayout() : ScreenLayout::railFactoryLayout());   // 20261104 ZJH 检测：按代号挑
+    return uiViewFromLegacy(layout, strTmp, strTmp).vecWidgets;   // 20261104 ZJH 换算成像素控件表
 }
 
 // ============================================================================ UiDoc
@@ -403,6 +425,7 @@ QJsonObject UiDoc::toJson() const {
     oGrid.insert(QStringLiteral("snap"), grid.bSnap);   // 20261019 ZJH 吸附网格
     QJsonObject root;   // 20261019 ZJH 整份
     root.insert(QStringLiteral("version"), 2);   // 20261019 ZJH 只写 version 2（R11）
+    root.insert(QStringLiteral("factoryGen"), nFactoryGen);   // 20261104 ZJH P4 评审修复第 1 条：出厂代号原样写（老文件读进来再存还是老一代）
     root.insert(QStringLiteral("views"), arrViews);   // 20261019 ZJH 视图表
     root.insert(QStringLiteral("runViews"), oRun);   // 20261019 ZJH 运行视图
     root.insert(QStringLiteral("grid"), oGrid);   // 20261019 ZJH 网格
@@ -498,8 +521,23 @@ UiDoc UiDoc::fromJson(const QJsonObject& obj, QString* pErr) {
     }
     if (doc.vecViews.isEmpty()) {   // 20261019 ZJH 一个视图都没有：整份出厂
         lstNotes << QStringLiteral("布局里一个视图都没有，已回落出厂");   // 20261019 ZJH 只进日志（i18n: skip）
-        doc = UiDoc();   // 20261019 ZJH 出厂
+        doc = UiDoc();   // 20261019 ZJH 出厂（20261104 ZJH 出厂代号随出厂 = 本版：视图都是本版的出厂，不算「存过」）
     } else {
+        // 20261104 ZJH P4 评审修复第 1 条：出厂代号——没写 = 11-04 之前存的（带左栏那一代）；写坏了（不是整数 / 小于 1）也按它（存过的布局不动）；
+        // 比本版新的按本版读（本版只认得两代）。后两种记一条说明
+        const QJsonValue jGen = obj.value(QStringLiteral("factoryGen"));   // 20261104 ZJH 文件里写的代号
+        doc.nFactoryGen = kUiFactoryGenRail;                                // 20261104 ZJH 缺省：带左栏那一代
+        if (!jGen.isUndefined()) {                                          // 20261104 ZJH 写了
+            const int nGen = jsonInt(jGen, 0);                              // 20261104 ZJH 不是数的当 0
+            if (nGen > kUiFactoryGenCurrent) {                              // 20261104 ZJH 比本版新
+                doc.nFactoryGen = kUiFactoryGenCurrent;                     // 20261104 ZJH 按本版读
+                lstNotes << QStringLiteral("布局的出厂代号 factoryGen = %1 比本版新，按 %2 读").arg(nGen).arg(kUiFactoryGenCurrent);   // 20261104 ZJH 只进日志（i18n: skip）
+            } else if (nGen >= kUiFactoryGenRail) {                         // 20261104 ZJH 认得的
+                doc.nFactoryGen = nGen;                                     // 20261104 ZJH 原样
+            } else {                                                        // 20261104 ZJH 写坏了
+                lstNotes << QStringLiteral("布局的出厂代号 factoryGen 认不出，按带左栏那一代（%1）读").arg(kUiFactoryGenRail);   // 20261104 ZJH 只进日志（i18n: skip）
+            }
+        }
         // 20261019 ZJH 运行视图：指向存在的视图才收；写了但指空了说一声；没写的静默退主视图
         const QJsonObject oRun = obj.value(QStringLiteral("runViews")).toObject();
         for (Role r : {Role::Operator, Role::Engineer, Role::Admin}) {   // 20261019 ZJH 三种角色各看一次
@@ -531,6 +569,7 @@ UiDoc UiDoc::fromLegacy(const LayoutSet& set) {
     doc.vecViews = {uiViewFromLegacy(set.layoutFor(Screen::Operator), QStringLiteral("view1"), screenTitle(Screen::Operator)),   // 20261019 ZJH 操作员画面
                     uiViewFromLegacy(set.layoutFor(Screen::Engineer), QStringLiteral("view2"), screenTitle(Screen::Engineer))};   // 20261019 ZJH 工程师画面
     doc.arrRunViews = {QStringLiteral("view1"), QStringLiteral("view2"), QStringLiteral("view2")};   // 20261019 ZJH 同旧 screenForRole：工程师与管理员看同一屏
+    doc.nFactoryGen = kUiFactoryGenRail;   // 20261104 ZJH P4 评审修复第 1 条：老格式都是 11-04 之前存的，带左栏那一代
     return doc;   // 20261019 ZJH 返回文档（网格取缺省）
 }
 
@@ -540,7 +579,9 @@ UiDoc UiDoc::factoryDoc(bool bAssembly) {
     const ScreenLayout layout = bAssembly ? ScreenLayout::defaultAssemblyLayout() : ScreenLayout::defaultLayout();   // 20261019 ZJH 按方案类型取旧出厂
     set.setLayout(Screen::Operator, layout);   // 20261019 ZJH 操作员一套
     set.setLayout(Screen::Engineer, layout);   // 20261019 ZJH 工程师一套
-    return fromLegacy(set);   // 20261019 ZJH 按 R11 换算
+    UiDoc doc = fromLegacy(set);   // 20261019 ZJH 按 R11 换算
+    doc.nFactoryGen = kUiFactoryGenCurrent;   // 20261104 ZJH P4 评审修复第 1 条：出厂是本版这一代（fromLegacy 记的是老格式那一代）
+    return doc;   // 20261104 ZJH 返回出厂文档
 }
 
 // 20261019 ZJH 读文件（见头文件）
@@ -584,7 +625,8 @@ bool UiDoc::save(const QString& strPath, QString* pErr) const {
 
 // 20261019 ZJH 文档逐字段相等
 bool UiDoc::operator==(const UiDoc& o) const {
-    return vecViews == o.vecViews && arrRunViews == o.arrRunViews && grid == o.grid;   // 20261019 ZJH 逐字段
+    return vecViews == o.vecViews && arrRunViews == o.arrRunViews && grid == o.grid   // 20261019 ZJH 逐字段
+        && nFactoryGen == o.nFactoryGen;   // 20261104 ZJH P4 评审修复第 1 条：出厂代号也是存盘内容
 }
 
 // ============================================================================ 组合根的读存（评审 B-3 / A-7）

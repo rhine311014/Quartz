@@ -13,6 +13,7 @@
 #include "DisplayPack.h"    // 20261026 ZJH P2-t2：没找到时往显示包里补参考轮廓
 #include "TemplateEffectBar.h"   // 20261026 ZJH P2-t2：图下沿效果条
 #include "TemplateErase.h"       // 20261026 ZJH P2-t5：擦边的点中半径
+#include "TemplateList.h"        // 20261104 ZJH P3b：keyTemplates（右栏管着的模板表键）
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -20,8 +21,8 @@
 #include <QDateTime>
 #include <QDoubleSpinBox>
 #include <QFileInfo>     // 20261011 ZJH Q2c 评审 F23：「保存在」取目录
-#include <QFormLayout>
-#include <QGridLayout>   // 20261026 ZJH P2-t1：建模参数一行三格
+#include <QFrame>        // 20261104 ZJH P3b：「画模板」卡
+#include <QGridLayout>   // 20261026 ZJH P2-t1：建模参数一行三格（20261104 ZJH P3b：键值、查找期、建模、高级同一张）
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QHideEvent>
@@ -118,7 +119,15 @@ TemplatePage::TemplatePage(TemplatePageController* pCtl, QWidget* pParent) : QWi
 }
 
 // 20261031 ZJH 析构：控件都挂在本页下，随父子关系回收
-TemplatePage::~TemplatePage() = default;
+// 20261104 ZJH P3b：右栏交给宿主时它不在本页下——连它一起删（宿主布局里那一项随删自动摘掉；宿主先没了时守卫指针已空，不碰）。
+// 删之前先挡住它和里面编辑器的信号：删的过程中失焦 / 收尾的信号别再回到正在析构的本页
+TemplatePage::~TemplatePage() {
+    if (!m_bSideOut || !m_pSideHost) return;   // 20261104 ZJH 没交出去：随本页回收
+    QWidget* pHost = m_pSideHost.data();       // 20261104 ZJH 交出去的那一块
+    pHost->blockSignals(true);                 // 20261104 ZJH 它自己
+    for (QWidget* w : pHost->findChildren<QWidget*>()) w->blockSignals(true);   // 20261104 ZJH 里面的编辑器、按钮
+    delete pHost;                              // 20261104 ZJH 删掉（从宿主布局里摘下）
+}
 
 // 20261031 ZJH 建三栏控件：左清单、中工具条与图、右栏滚动区，并接好页内的全部信号
 void TemplatePage::buildUi() {
@@ -210,14 +219,43 @@ void TemplatePage::buildUi() {
     m_pBtnCollapse->hide();  // 20261031 ZJH 缺省藏起
     connect(m_pBtnCollapse, &QPushButton::clicked, this, &TemplatePage::collapseRequested);  // 20261031 ZJH 点「收起」直接转发给宿主
     auto* pBar = new QHBoxLayout();  // 20261031 ZJH 工具条一行
-    pBar->addWidget(new QLabel(tr("工具"), pCenter));  // 20261031 ZJH 「工具」字样
+    m_pToolLabel = new QLabel(tr("工具"), pCenter);  // 20261031 ZJH 「工具」字样（20261104 ZJH P3b：记下——就地做时卡有自己的标题，它藏）
+    pBar->addWidget(m_pToolLabel);                   // 20261104 ZJH P3b：摆在最前（整页做时同原来）
+    // 20261104 ZJH P3b（设计 §4 P3「顶上一行工具按钮收成『画模板』卡」，原型 shapePage 的「画模板」卡）：
+    // 模型框 / 掩模 / 负区域 / 原点 / 擦边 + 重新框 / 取样都装进这张卡；就地做时露卡标题与描边，整页 / 现场改模板照旧一排（卡没有边、没有标题）
+    m_pDrawCard = new QFrame(pCenter);
+    m_pDrawCard->setObjectName(QStringLiteral("tplDrawCard"));   // 20261104 ZJH 样式表与用例按名字找
+    auto* pCardL = new QVBoxLayout(m_pDrawCard);   // 20261104 ZJH 卡里竖排：标题行、按钮行
+    pCardL->setContentsMargins(0, 0, 0, 0);        // 20261104 ZJH 缺省贴边（就地做时 applyDrawCardChrome 留边）
+    pCardL->setSpacing(uiTokens().nSpace1);        // 20261104 ZJH 标题与按钮之间 4
+    m_pDrawHead = new QWidget(m_pDrawCard);        // 20261104 ZJH 卡标题行
+    auto* pHeadL = new QHBoxLayout(m_pDrawHead);   // 20261104 ZJH 横排：标题、一句说明
+    pHeadL->setContentsMargins(0, 0, 0, 0);        // 20261104 ZJH 不留边
+    pHeadL->setSpacing(uiTokens().nSpace2);        // 20261104 ZJH 标题与说明之间 8
+    auto* pCardTitle = new QLabel(tr("画模板"), m_pDrawHead);   // 20261104 ZJH 卡标题（原型 .cl）
+    pCardTitle->setObjectName(QStringLiteral("tplDrawCardTitle"));   // 20261104 ZJH 用例按名字找
+    applyFontRole(pCardTitle, FontRole::Caption);                    // 20261104 ZJH 辅助字号（同工作区卡片名）
+    // 20261104 ZJH 一句说明（次要色）：框、掩模、负区域、原点画了进草稿，点「训练」才生效；擦边调机时马上重训——细的放悬停
+    auto* pCardHint = new QLabel(tr("在图上画；画好点「训练」"), m_pDrawHead);
+    pCardHint->setObjectName(QStringLiteral("tplDrawCardHint"));     // 20261104 ZJH 样式表按名字上次要色
+    applyFontRole(pCardHint, FontRole::Caption);                     // 20261104 ZJH 辅助字号
+    m_pDrawHead->setToolTip(tr("模型框、掩模、负区域、原点画了先进草稿，点「训练」才生效（回测、留版本）；擦边在调机时马上重训"));   // 20261104 ZJH 悬停说全
+    pHeadL->addWidget(pCardTitle);   // 20261104 ZJH 标题在左
+    pHeadL->addWidget(pCardHint);    // 20261104 ZJH 说明跟着
+    pHeadL->addStretch(1);           // 20261104 ZJH 靠左
+    pCardL->addWidget(m_pDrawHead);  // 20261104 ZJH 标题行在上
+    m_pDrawHead->hide();             // 20261104 ZJH 缺省藏（整页做照旧；就地做才露）
+    auto* pToolsL = new QHBoxLayout();         // 20261104 ZJH 按钮行
+    pToolsL->setContentsMargins(0, 0, 0, 0);   // 20261104 ZJH 不留边
+    pCardL->addLayout(pToolsL);                // 20261104 ZJH 按钮行在下
+    pBar->addWidget(m_pDrawCard);              // 20261104 ZJH 卡摆进工具条（训练 / 放弃改动在它右边，照旧）
     m_pToolGroup = new QButtonGroup(this);           // 20261031 ZJH 工具按钮组
     m_pToolGroup->setExclusive(true);                // 20261031 ZJH 互斥：同时只按下一颗
-    m_pBtnBox = new QPushButton(tr("模型框"), pCenter);       // 20261031 ZJH 「模型框」
-    m_pBtnMask = new QPushButton(tr("掩模"), pCenter);       // 20261031 ZJH 「掩模」
-    m_pBtnOrigin = new QPushButton(tr("原点"), pCenter);     // 20261031 ZJH 「原点」
-    m_pBtnClutter = new QPushButton(tr("负区域"), pCenter);   // 20261011 ZJH Q2c-T10
-    m_pBtnErase = new QPushButton(tr("擦边"), pCenter);       // 20261026 ZJH P2-t5
+    m_pBtnBox = new QPushButton(tr("模型框"), m_pDrawCard);       // 20261031 ZJH 「模型框」（20261104 ZJH P3b：父改成画模板卡）
+    m_pBtnMask = new QPushButton(tr("掩模"), m_pDrawCard);       // 20261031 ZJH 「掩模」
+    m_pBtnOrigin = new QPushButton(tr("原点"), m_pDrawCard);     // 20261031 ZJH 「原点」
+    m_pBtnClutter = new QPushButton(tr("负区域"), m_pDrawCard);   // 20261011 ZJH Q2c-T10
+    m_pBtnErase = new QPushButton(tr("擦边"), m_pDrawCard);       // 20261026 ZJH P2-t5
     // 20261031 ZJH 按钮与工具编号的对照表
     const std::pair<QPushButton*, TplTool> arrTools[] = {{m_pBtnBox, TplTool::Box}, {m_pBtnMask, TplTool::Mask},
                                                          {m_pBtnClutter, TplTool::Clutter}, {m_pBtnOrigin, TplTool::Origin}, {m_pBtnErase, TplTool::Erase}};
@@ -225,7 +263,7 @@ void TemplatePage::buildUi() {
     for (const auto& [p, eTool] : arrTools) {
         p->setCheckable(true);  // 20261031 ZJH 可按下
         m_pToolGroup->addButton(p, static_cast<int>(eTool));   // 20261011 ZJH 编号 = TplTool 的值（摆放顺序与编号无关）
-        pBar->addWidget(p);     // 20261031 ZJH 摆进工具条
+        pToolsL->addWidget(p);  // 20261031 ZJH 摆进工具条（20261104 ZJH P3b：画模板卡的按钮行）
     }
     // 20261031 ZJH 负区域按钮的悬停说明
     m_pBtnClutter->setToolTip(tr("画负区域（模型外不该出现边缘的地方，形状匹配据此压低误匹配的分数）：新图形 → 加入 / 擦除 → 完成；改了要训练"));
@@ -235,13 +273,20 @@ void TemplatePage::buildUi() {
     m_pBtnOrigin->setToolTip(tr("单击设原点：改了要训练"));  // 20261102 ZJH 原点按钮的悬停说明
     // 20261031 ZJH 擦边按钮的悬停说明
     m_pBtnErase->setToolTip(tr("在训练图上点模型的边（绿色轮廓）：短的整条、长的那一段去掉（落到掩模里），对比度锁住、原点不动，调机时马上重训"));
-    m_pBtnRedraw = new QPushButton(tr("重新框"), pCenter);        // 20261031 ZJH 「重新框」
+    m_pBtnRedraw = new QPushButton(tr("重新框"), m_pDrawCard);    // 20261031 ZJH 「重新框」（20261104 ZJH P3b：父改成画模板卡）
     m_pBtnRedraw->setToolTip(tr("在图上按住拖出一个新的模型框"));            // 20261031 ZJH 悬停说怎么拖
-    pBar->addWidget(m_pBtnRedraw);  // 20261031 ZJH 摆进工具条
+    pToolsL->addWidget(m_pBtnRedraw);  // 20261031 ZJH 摆进工具条（20261104 ZJH P3b：画模板卡的按钮行）
     // 20261021 ZJH Q16b-P3「取样」：匹配条目的模型框，鼠标停在件上看建议、单击当草稿框（训练仍由用户点，取舍 B-b）
-    m_pBtnTouch = new QPushButton(tr("取样"), pCenter);
+    m_pBtnTouch = new QPushButton(tr("取样"), m_pDrawCard);   // 20261104 ZJH P3b：父改成画模板卡
     m_pBtnTouch->setCheckable(true);  // 20261031 ZJH 可按下（开关）
-    pBar->addWidget(m_pBtnTouch);     // 20261031 ZJH 摆进工具条
+    pToolsL->addWidget(m_pBtnTouch);  // 20261031 ZJH 摆进工具条（20261104 ZJH P3b：画模板卡的按钮行）
+    // 20261104 ZJH P3b：各颗起对象名（用例按名字找；字随界面语言变）
+    for (const auto& [p, strName] : {std::pair<QPushButton*, const char*>{m_pBtnBox, "tplTool:box"}, {m_pBtnMask, "tplTool:mask"}, {m_pBtnClutter, "tplTool:clutter"},
+                                     {m_pBtnOrigin, "tplTool:origin"}, {m_pBtnErase, "tplTool:erase"}, {m_pBtnRedraw, "tplRedraw"}, {m_pBtnTouch, "tplTouch"}}) {
+        p->setObjectName(QLatin1String(strName));   // 20261104 ZJH 对象名
+    }
+    // 20261104 ZJH P3b：卡的描边、次要色随主题换
+    connect(&Theme::instance(), &Theme::changed, this, [this] { applyDrawCardChrome(); });
     m_pTouchEsc = new QShortcut(QKeySequence(Qt::Key_Escape), this);   // 20261021 ZJH 取样时 Esc 退出
     m_pTouchEsc->setContext(Qt::WidgetWithChildrenShortcut);            // 20261031 ZJH 本页或子控件有焦点时才触发
     m_pTouchEsc->setEnabled(false);                                     // 20261021 ZJH 平时关着
@@ -304,7 +349,17 @@ void TemplatePage::buildUi() {
     m_pSideScroll->setMinimumWidth(260);            // 20261031 ZJH 右栏最窄
     m_pSideScroll->setMaximumWidth(360);            // 20261031 ZJH 右栏最宽
     m_pSideScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);  // 20261031 ZJH 不要横向滚动条（内容自己折行）
+    // 20261104 ZJH P3b：右栏内容的常驻容器——滚动区里装它、按签名重建的内容换在它里面（原来每次 setWidget 换一份）；
+    // 交给整页右栏时整个换父（普通部件，不含原生 HALCON 窗口）
+    m_pSideHost = new QWidget();
+    m_pSideHost->setObjectName(QStringLiteral("tplSideHost"));   // 20261104 ZJH 用例按名字找
+    auto* pHostL = new QVBoxLayout(m_pSideHost);   // 20261104 ZJH 竖排：只放此刻那一份内容
+    pHostL->setContentsMargins(0, 0, 0, 0);        // 20261104 ZJH 在本页时贴边（交出去时 setSideHandedOut 留边，与整页右栏的参数面板对齐）
+    pHostL->setSpacing(0);                         // 20261104 ZJH 不留缝
+    m_pSideScroll->setWidget(m_pSideHost);         // 20261104 ZJH 装进滚动区（只此一次，之后换内容不换它）
     pRoot->addWidget(m_pSideScroll, 0);             // 20261031 ZJH 右栏不拉伸
+    // 20261104 ZJH P3b：参数名一列的定宽——同整页右栏参数面板（六个字的参数名一行放得下；两边的编辑器一列对齐）
+    m_nNameWidth = fontMetrics().horizontalAdvance(QStringLiteral("最小节距下限")) + uiTokens().nSpace1;   // i18n: skip（量宽：同 SideParamPanel 的参数名一列）
 
     // ---- 接线 ----
     // 20261031 ZJH 清单换了选中：收起图上编辑，选中新条目，按工具重挂
@@ -564,7 +619,11 @@ void TemplatePage::disarmRemove() {
 QString TemplatePage::sideText() const {
     QStringList lst;   // 20261011 ZJH 右栏里所有标签的字（按出现顺序）
     if (m_pSide) {     // 20261031 ZJH 右栏建过才读
-        for (const QLabel* p : m_pSide->findChildren<QLabel*>()) lst << p->text();  // 20261031 ZJH 逐个标签取字
+        // 20261031 ZJH 逐个标签取字（20261104 ZJH P3b：参数名放不下会省略——有全名的取全名）
+        for (const QLabel* p : m_pSide->findChildren<QLabel*>()) {
+            const QVariant varFull = p->property("fullName");   // 20261104 ZJH 参数名的全名（别的标签没有）
+            lst << (varFull.isValid() ? varFull.toString() : p->text());   // 20261104 ZJH 有全名取全名
+        }
     }
     return lst.join(QLatin1Char('\n'));  // 20261031 ZJH 按换行连起来
 }
@@ -696,9 +755,24 @@ void TemplatePage::rebuildSide() {
         syncLiveEditors();   // 20261011 ZJH Q2c 评审 F2：结构没变，只把编辑器刷成新值
         return;              // 20261031 ZJH 不重建
     }
+    if (!m_pSideHost) return;  // 20261104 ZJH P3b：容器交给宿主后宿主先没了（窗口收尾）：不再建
     m_strSideSig = strSig;     // 20261031 ZJH 记下新签名
     m_nVersionRows = 0;        // 20261031 ZJH 版本行数从零重数
-    m_pSide = new QWidget();   // 20261011 ZJH setWidget 会删掉旧的那个
+    QWidget* pOld = m_pSide.data();   // 20261104 ZJH P3b：旧的那一份（新的建好后换下、推迟删）
+    m_pSide = new QWidget();   // 20261011 ZJH setWidget 会删掉旧的那个（20261104 ZJH P3b：建好后换进常驻容器，旧的由下面 fnInstall 换下）
+    // 20261104 ZJH P3b：新内容换进常驻容器——旧的先摘下藏起、推迟删（编辑器 / 按钮可能正在自己的信号里：Q2c 评审 F2），新的摆进去露出；
+    // 原来是滚动区 takeWidget / setWidget 换一份，容器交到整页右栏后滚动区不在了，换在容器里两处都成立
+    auto fnInstall = [this, pOld] {
+        QLayout* pHostL = m_pSideHost->layout();   // 20261104 ZJH 容器的竖排
+        if (pOld) {                       // 20261104 ZJH 有旧的
+            pHostL->removeWidget(pOld);   // 20261104 ZJH 摘出竖排
+            pOld->hide();                 // 20261104 ZJH 藏起（同原来 takeWidget 换父时的藏）
+            pOld->deleteLater();          // 20261104 ZJH 等回到事件循环再删
+        }
+        pHostL->addWidget(m_pSide);       // 20261104 ZJH 新的摆进去（换父进容器）
+        m_pSide->show();                  // 20261104 ZJH 当场露出（同原来 setWidget 里的 show；不等排着的显示）
+        emit sideRebuilt();               // 20261104 ZJH 宿主据此重给参数面板跳过的键
+    };
     auto* pLay = new QVBoxLayout(m_pSide);                        // 20261031 ZJH 右栏竖排
     pLay->setContentsMargins(hvMargins(uiTokens().nSpace1, 0));   // 20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 0, 4, 0)
     m_pSideTitle = sectionLabel(pE ? pE->strLabel : tr("左边选一个模板"), m_pSide);  // 20261031 ZJH 标题：选中条目的名字，没选时一句提示
@@ -711,54 +785,65 @@ void TemplatePage::rebuildSide() {
         auto* pEmpty = new EmptyState(m_pSide);   // 20261028 ZJH 空状态（随右栏一起换）
         pEmpty->setContent(QString::fromLatin1(icons::kEmptySelect), tr("左边选一个模板"), tr("它的模型框、参数、回测与版本列在这里"));   // 20261028 ZJH 图标 + 标题 + 说明
         pLay->addWidget(pEmpty, 1);   // 20261028 ZJH 占满右栏（空状态自己上下居中，不再要弹簧）
-        QWidget* pOld = m_pSideScroll->takeWidget();   // 20261011 ZJH Q2c 评审 F2：旧的推迟删（不在它自己的信号里删）
-        m_pSideScroll->setWidget(m_pSide);             // 20261031 ZJH 新内容装进滚动区
-        if (pOld) pOld->deleteLater();                 // 20261031 ZJH 旧的等回到事件循环再删
+        m_mapLiveEditors.clear();     // 20261104 ZJH P3b：编辑器表清空（旧编辑器随旧内容删；守卫指针本来也会空，这里不留旧键）
+        fnInstall();                  // 20261011 ZJH Q2c 评审 F2：旧的推迟删（不在它自己的信号里删）；20261104 ZJH P3b：换进常驻容器
         return;  // 20261031 ZJH 没选条目，到此为止
     }
     const bool bBusy = m_pCtl->busy();                 // 20261031 ZJH 忙时编辑器都灰
     pLay->addWidget(valueLabel(tr("状态：%1").arg(m_pCtl->pillOf(pE->key())), m_pSide));  // 20261031 ZJH 状态字（同清单右侧那列）
-    auto* pForm = new QFormLayout();                   // 20261031 ZJH 键值表单
-    pForm->addRow(tr("用在"), valueLabel(tr("%1 / %2").arg(pE->strStation, pE->strNode), m_pSide));  // 20261031 ZJH 用在：工位 / 节点
-    pForm->addRow(tr("方式"), valueLabel(trainKindText(pE->eKind), m_pSide));                        // 20261031 ZJH 方式：训练方式的中文名
+    // 20261104 ZJH P3b（设计 §4 P3「参数名列定宽、不折行……『自动』勾单独一列对齐」，原型 paramsHtml 的 prow：名称 | 值 | 尾巴）：
+    // 键值、告警、查找期参数、建模参数（含高级）摆进同一张三列网格——名称一列定宽（同整页右栏的参数面板，两边编辑器一列对齐）、
+    // 值一列吃剩下的宽、「自动」勾单独一列。原来键值与查找期各一个表单、建模一张网格、高级再一张，名称用会折行的标签：
+    // 右栏窄时第一列被挤成一字一行，三处的「自动」勾也各在各的位置
+    auto* pGrid = new QGridLayout();                     // 20261104 ZJH 三列网格
+    pGrid->setContentsMargins(0, 0, 0, 0);               // 20261104 ZJH 贴边（外面竖排留了边）
+    pGrid->setHorizontalSpacing(uiTokens().nSpace2);     // 20261104 ZJH 列与列之间 8（同参数面板）
+    pGrid->setVerticalSpacing(uiTokens().nSpace1);       // 20261104 ZJH 行与行之间 4（同参数面板）
+    pGrid->setColumnStretch(1, 1);                       // 20261104 ZJH 值一列吃剩下的宽
+    int nGridRow = 0;                                    // 20261104 ZJH 网格行号
+    // 20261104 ZJH 一行键值：名称 | 值（跨值与「自动」两列；长路径折行）
+    auto fnKv = [&](const QString& strKey, const QString& strName, const QString& strValue) {
+        pGrid->addWidget(nameLabel(strName, strKey, QString()), nGridRow, 0);    // 20261104 ZJH 名称
+        pGrid->addWidget(valueLabel(strValue, m_pSide), nGridRow, 1, 1, 2);     // 20261104 ZJH 值
+        ++nGridRow;                                                              // 20261104 ZJH 下一行
+    };
+    // 20261104 ZJH 一行通栏：告警、小节标题、场景、「高级」开关
+    auto fnSpan = [&](QWidget* w) { pGrid->addWidget(w, nGridRow++, 0, 1, 3); };
+    fnKv(QStringLiteral("@at"), tr("用在"), tr("%1 / %2").arg(pE->strStation, pE->strNode));   // 20261031 ZJH 用在：工位 / 节点
+    fnKv(QStringLiteral("@kind"), tr("方式"), trainKindText(pE->eKind));                       // 20261031 ZJH 方式：训练方式的中文名
     if (pE->eKind == TrainKind::Template) {                      // 20261102 ZJH 模板类条目
         // 20261011 ZJH Q2c 评审 F23（规格 §7 键值）：保存在——参考图所在目录（相对 recipes）
         const QString strRef = m_pCtl->onlineModel().value(QStringLiteral("refImage")).toString();
         // 20261031 ZJH 参考图路径只取目录，没有参考图写破折号
-        pForm->addRow(tr("保存在"), valueLabel(strRef.isEmpty() ? tr("—") : QFileInfo(strRef).path(), m_pSide));
+        fnKv(QStringLiteral("@saved"), tr("保存在"), strRef.isEmpty() ? tr("—") : QFileInfo(strRef).path());
         HalconCpp::HRegion hoMask;  // 20261031 ZJH 该画的掩模（只用来判有没有）
         // 20261031 ZJH 掩模一行：已清空、已改、有、无四种说法
-        pForm->addRow(tr("掩模"), valueLabel(m_pCtl->draft().bMaskCleared ? tr("已清空（未训练）")
-                                                                           : (m_pCtl->currentMaskRegion(&hoMask) ? (m_pCtl->draft().bMask ? tr("已改（未训练）") : tr("有"))
-                                                                                                                 : tr("无")),
-                                             m_pSide));
+        fnKv(QStringLiteral("@mask"), tr("掩模"), m_pCtl->draft().bMaskCleared ? tr("已清空（未训练）")
+                                                   : (m_pCtl->currentMaskRegion(&hoMask) ? (m_pCtl->draft().bMask ? tr("已改（未训练）") : tr("有")) : tr("无")));
         const TemplateDraft& d = m_pCtl->draft();  // 20261031 ZJH 草稿（负区域、原点都在里面）
         // 20261011 ZJH Q2c-T10 负区域（有这个键的才列）
         if (pE->nTemplate >= 0 || !m_pCtl->currentKeys().strClutterKey.isEmpty()) {
             HalconCpp::HRegion hoClutter;          // 20261031 ZJH 该画的负区域（只用来判有没有）
             // 20261031 ZJH 负区域一行：已清空、已改、有、无四种说法
-            pForm->addRow(tr("负区域"), valueLabel(d.bClutterCleared ? tr("已清空（未训练）")
-                                                                     : (m_pCtl->currentClutterRegion(&hoClutter) ? (d.bClutter ? tr("已改（未训练）") : tr("有")) : tr("无")),
-                                                   m_pSide));
+            fnKv(QStringLiteral("@clutter"), tr("负区域"), d.bClutterCleared ? tr("已清空（未训练）")
+                                                           : (m_pCtl->currentClutterRegion(&hoClutter) ? (d.bClutter ? tr("已改（未训练）") : tr("有")) : tr("无")));
         }
         // 20261031 ZJH 原点一行：草稿里设过写列与行（像素，未训练），没设写破折号
-        pForm->addRow(tr("原点"), valueLabel(d.bOrigin ? tr("(%1, %2) px（未训练）").arg(d.dOriginCol, 0, 'f', 1).arg(d.dOriginRow, 0, 'f', 1) : tr("—"), m_pSide));
+        fnKv(QStringLiteral("@origin"), tr("原点"), d.bOrigin ? tr("(%1, %2) px（未训练）").arg(d.dOriginCol, 0, 'f', 1).arg(d.dOriginRow, 0, 'f', 1) : tr("—"));
     }
-    pLay->addLayout(pForm);  // 20261031 ZJH 表单摆进右栏
+    m_mapLiveEditors.clear();   // 20261031 ZJH 编辑器表重来（旧编辑器随旧右栏删）（20261104 ZJH P3b：挪到这里——训练集 / 交付包条目也清）
 
-    if (pE->eKind == TrainKind::Template) {  // 20261102 ZJH 模板类：告警、参数、建模参数、回测、版本
+    if (pE->eKind == TrainKind::Template) {  // 20261102 ZJH 模板类：告警、参数、建模参数（20261104 ZJH P3b：同一张网格；回测、版本在网格下面）
         // ---- 20261026 ZJH P2-t3（D-o）：告警带建议 ----
         for (const QString& strWarn : m_pCtl->warnings()) {
             QLabel* pWarn = valueLabel(strWarn, m_pSide);                      // 20261031 ZJH 一条告警一行
             pWarn->setObjectName(QStringLiteral("tplWarn"));                   // 20261031 ZJH 起对象名，便于按名找到告警行
             pWarn->setProperty("level", 2);   // 20261026 ZJH 黄 / 橙（主题按 level 着色）
-            pLay->addWidget(pWarn);           // 20261031 ZJH 摆进右栏
+            fnSpan(pWarn);                    // 20261031 ZJH 摆进右栏（20261104 ZJH P3b：网格里通栏一行）
         }
         // ---- 参数：改了就生效 ----
-        pLay->addWidget(sectionLabel(tr("参数（改了就生效，记审计）"), m_pSide));
-        auto* pParams = new QFormLayout();  // 20261031 ZJH 查找期参数的表单
+        fnSpan(sectionLabel(tr("参数（改了就生效，记审计）"), m_pSide));   // 20261104 ZJH P3b：网格里通栏一行
         const QVariantMap live = m_pCtl->liveParams();  // 20261031 ZJH 查找期键当前值
-        m_mapLiveEditors.clear();                       // 20261031 ZJH 编辑器表重来（旧编辑器随旧右栏删）
         // 20261031 ZJH 每个查找期键一行编辑器，按规格类型挑控件
         for (auto it = live.cbegin(); it != live.cend(); ++it) {
             const QString strKey = it.key();            // 20261031 ZJH 键
@@ -809,6 +894,9 @@ void TemplatePage::rebuildSide() {
             pEditor->setEnabled(!bBusy);  // 20261031 ZJH 忙时灰
             pEditor->setToolTip(s.strTip);                   // 20261031 ZJH 悬停取规格说明
             m_mapLiveEditors.insert(strKey, pEditor);        // 20261031 ZJH 记进编辑器表（值变了原地刷）
+            // 20261104 ZJH P3b：名称（定宽、不折行、悬停全名 + 规格说明）在第一列、编辑器在第二列
+            pGrid->addWidget(nameLabel(m_pCtl->specLabel(strKey), strKey, s.strTip), nGridRow, 0);
+            pGrid->addWidget(pEditor, nGridRow, 1);
             // 20261026 ZJH P2-t3（裁定 P2t-3）：最低分数、角度范围可以「自动（按实拍）」——勾着时值由训练按最近的生产图定，编辑器灰着
             const QString strFlag = tplAutoFlagOf(strKey);   // 20261026 ZJH 这一行归哪个自动标志
             if (!strFlag.isEmpty() && m_pCtl->liveAutoCapable(strFlag)) {  // 20261031 ZJH 这一行有自动档且这条能开
@@ -820,11 +908,8 @@ void TemplatePage::rebuildSide() {
                 // 20261031 ZJH 自动开着时悬停说依据，没有依据说下次训练定
                 if (bAutoOn) pEditor->setToolTip(strBasis.isEmpty() ? tr("自动：下次训练按最近的生产图定") : tr("自动：%1").arg(strBasis));
                 if (strKey != QLatin1String("angleExtent")) {   // 20261026 ZJH 角度一个勾管两行（挂在起始角那行）
-                    auto* pRow = new QWidget(m_pSide);          // 20261031 ZJH 编辑器与勾放进同一行
-                    auto* pRowLay = new QHBoxLayout(pRow);      // 20261031 ZJH 横排
-                    pRowLay->setContentsMargins(0, 0, 0, 0);    // 20261031 ZJH 行内不留边距
-                    pRowLay->addWidget(pEditor, 1);             // 20261031 ZJH 编辑器吃剩下的宽
-                    auto* pAuto = new QCheckBox(tr("自动"), pRow);  // 20261031 ZJH 「自动」勾
+                    // 20261104 ZJH P3b：「自动」勾单独摆在第三列（原来与编辑器挤在同一行的小横排里，和建模参数那一列对不齐）
+                    auto* pAuto = new QCheckBox(tr("自动"), m_pSide);  // 20261031 ZJH 「自动」勾
                     pAuto->setObjectName(QStringLiteral("tplLiveAuto_") + strFlag);  // 20261031 ZJH 对象名带标志（用例按名找）
                     pAuto->setChecked(bAutoOn);                   // 20261031 ZJH 勾上此刻开没开
                     pAuto->setEnabled(!bBusy);                    // 20261031 ZJH 忙时灰
@@ -837,61 +922,59 @@ void TemplatePage::rebuildSide() {
                         m_pCtl->setLiveAuto(strFlag, bOn);    // 20261031 ZJH 让控制器开 / 关这个自动
                         scheduleRefresh();                    // 20261026 ZJH 推到下一轮（勾选框正在自己的信号里）
                     });
-                    pRowLay->addWidget(pAuto);                // 20261031 ZJH 勾摆在行尾
-                    pParams->addRow(m_pCtl->specLabel(strKey), pRow);  // 20261031 ZJH 这一行摆进表单
-                    continue;
+                    pGrid->addWidget(pAuto, nGridRow, 2);     // 20261031 ZJH 勾摆在行尾（20261104 ZJH P3b：第三列）
                 }
             }
-            pParams->addRow(m_pCtl->specLabel(strKey), pEditor);  // 20261031 ZJH 普通行：名称加编辑器
+            ++nGridRow;   // 20261104 ZJH P3b：下一行
         }
-        pLay->addLayout(pParams);  // 20261031 ZJH 表单摆进右栏
 
         // ---- 20261011 ZJH Q2c 评审 F23（规格 §7）：建模参数；灰度匹配的角度窗是建模输入，在这里改进草稿、训练生效才写 ----
         // 20261026 ZJH P2-t1（D-o）：一行 = 名称 | 值（自动时写自动成了多少）| ☑自动；形状匹配的建模键都能改；专家 / 隐藏档折进「高级」
         const QVector<TplParamRow> vecModelRows = m_pCtl->modelRows();   // 20261026 ZJH 建模参数行（下面的版本表另有 rows）
         if (!vecModelRows.isEmpty()) {                      // 20261031 ZJH 有建模参数才列这一节
-            // 20261026 ZJH P2-t4：调机态改了马上重训（D-p），生产态要点「用当前帧重训」
-            pLay->addWidget(sectionLabel(m_pCtl->liveRetrain() ? tr("建模参数（改了马上重训）") : tr("建模参数（改了要训练）"), m_pSide));
+            // 20261026 ZJH P2-t4：调机态改了马上重训（D-p），生产态要点「用当前帧重训」（20261104 ZJH P3b：网格里通栏一行）
+            fnSpan(sectionLabel(m_pCtl->liveRetrain() ? tr("建模参数（改了马上重训）") : tr("建模参数（改了要训练）"), m_pSide));
             const QString strScene = m_pCtl->sceneText();   // 20261026 ZJH 场景（P2t-9）
-            // 20261031 ZJH 有场景才写一行
-            if (!strScene.isEmpty()) pLay->addWidget(valueLabel(tr("场景：%1").arg(strScene), m_pSide));
+            // 20261031 ZJH 有场景才写一行（20261104 ZJH P3b：网格里通栏一行）
+            if (!strScene.isEmpty()) fnSpan(valueLabel(tr("场景：%1").arg(strScene), m_pSide));
             const QStringList lstDraftable = m_pCtl->draftModelKeys();  // 20261031 ZJH 能进草稿的建模键
-            auto* pGrid = new QGridLayout();      // 20261026 ZJH 现场档
-            auto* pAdvBox = new QWidget(m_pSide);   // 20261026 ZJH 高级（缺省折叠）
-            pAdvBox->setObjectName(QStringLiteral("tplModelAdvanced"));  // 20261031 ZJH 对象名（用例按名找）
-            auto* pAdvGrid = new QGridLayout(pAdvBox);                   // 20261031 ZJH 高级区的网格
-            pAdvGrid->setContentsMargins(0, 0, 0, 0);                    // 20261031 ZJH 网格不留边距
-            int nRow = 0, nAdv = 0;   // 20261026 ZJH 两张网格各自的行号
-            // 20261031 ZJH 每行按档摆进现场档或高级网格
+            // 20261104 ZJH P3b：现场档几行先摆，再摆「高级」开关，高级几行摆在同一张网格里（缺省藏）——原来高级是另一张网格，三列各宽各的、「自动」一列对不齐
+            int nAdv = 0;   // 20261026 ZJH 高级项数
             for (const TplParamRow& row : vecModelRows) {
+                if (row.bAdvanced) {   // 20261104 ZJH 高级档：后面摆
+                    ++nAdv;            // 20261104 ZJH 数一项
+                    continue;          // 20261104 ZJH 先跳过
+                }
                 // 20261026 ZJH 评审 M5：生产精简态只看不改（建模键回调机页改，同掩模 / 负区域）
                 const bool bEditable = lstDraftable.contains(row.strKey) && !m_bProduction;
-                if (row.bAdvanced) addModelRow(pAdvGrid, nAdv++, row, bEditable, bBusy);  // 20261031 ZJH 高级档摆进高级网格
-                else addModelRow(pGrid, nRow++, row, bEditable, bBusy);                   // 20261031 ZJH 其余摆进现场档网格
+                addModelRow(pGrid, nGridRow++, row, bEditable, bBusy);   // 20261031 ZJH 其余摆进现场档网格（20261104 ZJH P3b：同一张网格）
             }
-            pGrid->setColumnStretch(1, 1);  // 20261031 ZJH 值那列吃剩下的宽
-            pAdvGrid->setColumnStretch(1, 1);  // 20261031 ZJH 高级网格同样
-            pLay->addLayout(pGrid);            // 20261031 ZJH 现场档网格摆进右栏
             if (nAdv > 0) {   // 20261026 ZJH 有高级项才给开关
                 auto* pAdvBtn = new QPushButton(tr("高级（%1 项）").arg(nAdv), m_pSide);   // 20261028 ZJH P3-b：字里去掉了 ▾ ▸（开合由箭头图标表示）
                 pAdvBtn->setObjectName(QStringLiteral("tplModelAdvancedToggle"));     // 20261031 ZJH 对象名（用例按名找）
                 pAdvBtn->setFlat(true);  // 20261031 ZJH 扁平按钮，像一行可点的字
                 pAdvBtn->setIcon(themedIcon(QString::fromLatin1(m_bAdvancedOpen ? icons::kChevronDown : icons::kChevronRight)));   // 20261028 ZJH 开着朝下、收着朝右
                 pAdvBtn->setLayoutDirection(Qt::RightToLeft);   // 20261028 ZJH 箭头摆在字后面（同原来 ▾ ▸ 在字后）
+                fnSpan(pAdvBtn);                                // 20261031 ZJH 开关摆进右栏（20261104 ZJH P3b：网格里通栏一行）
+                QVector<QWidget*> vecAdv;                       // 20261104 ZJH P3b：高级几行摆进去的部件（开合一起露 / 藏）
+                for (const TplParamRow& row : vecModelRows) {   // 20261104 ZJH 高级档逐行
+                    if (!row.bAdvanced) continue;               // 20261104 ZJH 现场档上面摆过了
+                    const bool bEditable = lstDraftable.contains(row.strKey) && !m_bProduction;   // 20261026 ZJH 评审 M5：生产精简态只看不改
+                    addModelRow(pGrid, nGridRow++, row, bEditable, bBusy, &vecAdv);   // 20261031 ZJH 高级档摆进网格，部件收下
+                }
+                for (QWidget* w : vecAdv) w->setVisible(m_bAdvancedOpen);   // 20261031 ZJH 高级区按记住的状态显隐
                 // 20261028 ZJH 点「高级」：开合切换，同步换箭头图标
-                connect(pAdvBtn, &QPushButton::clicked, this, [this, pAdvBtn, pAdvBox] {
+                connect(pAdvBtn, &QPushButton::clicked, this, [this, pAdvBtn, vecAdv] {
                     m_bAdvancedOpen = !m_bAdvancedOpen;   // 20261026 ZJH 记住（重建右栏时保持）
-                    pAdvBox->setVisible(m_bAdvancedOpen);  // 20261031 ZJH 高级区按新状态显隐
+                    for (QWidget* w : vecAdv) w->setVisible(m_bAdvancedOpen);   // 20261031 ZJH 高级区按新状态显隐（20261104 ZJH P3b：逐个部件）
                     pAdvBtn->setIcon(themedIcon(QString::fromLatin1(m_bAdvancedOpen ? icons::kChevronDown : icons::kChevronRight)));   // 20261028 ZJH P3-b：只换箭头（字不变）
                 });
-                pLay->addWidget(pAdvBtn);                  // 20261031 ZJH 开关摆进右栏
-                pAdvBox->setVisible(m_bAdvancedOpen);      // 20261031 ZJH 高级区按记住的状态显隐
-                pLay->addWidget(pAdvBox);                  // 20261031 ZJH 高级区摆在开关下
-            } else {              // 20261031 ZJH 一项高级都没有
-                delete pAdvBox;   // 20261026 ZJH 没有高级项
             }
         }
+    }
+    pLay->addLayout(pGrid);   // 20261104 ZJH P3b：键值 + 参数网格摆进右栏（回测、版本、训练集按钮在它下面）
 
+    if (pE->eKind == TrainKind::Template) {  // 20261104 ZJH P3b：模板类接着摆回测、版本
         // ---- 最近一次回测 ----
         pLay->addWidget(sectionLabel(tr("回测（最近的生产图）"), m_pSide));
         const QJsonObject last = m_pCtl->lastBacktest();  // 20261031 ZJH 最近一次回测的摘要
@@ -962,18 +1045,26 @@ void TemplatePage::rebuildSide() {
         pLay->addWidget(valueLabel(tr("外部训练；交付包目录在工作台属性里换"), m_pSide));  // 20261031 ZJH 只说明交付包在哪换，这里没有操作
     }
     pLay->addStretch(1);  // 20261031 ZJH 余下的高度给弹簧，内容靠上
-    QWidget* pOld = m_pSideScroll->takeWidget();   // 20261011 ZJH Q2c 评审 F2：旧的推迟删（编辑器 / 按钮可能正在自己的信号里）
-    m_pSideScroll->setWidget(m_pSide);             // 20261031 ZJH 新内容装进滚动区
-    if (pOld) pOld->deleteLater();                 // 20261031 ZJH 旧的等回到事件循环再删
+    fnInstall();          // 20261011 ZJH Q2c 评审 F2：旧的推迟删（编辑器 / 按钮可能正在自己的信号里）；20261104 ZJH P3b：换进常驻容器
+}
+
+// 20261104 ZJH P3b：右栏网格第一列的参数名——定宽（同整页右栏参数面板的名字一列）、不折行、放不下从右边省略；悬停是全名（+ 规格说明）
+QLabel* TemplatePage::nameLabel(const QString& strText, const QString& strKey, const QString& strTip) {
+    auto* p = new QLabel(fontMetrics().elidedText(strText, Qt::ElideRight, m_nNameWidth), m_pSide);   // 20261104 ZJH 放不下省略（宽是定的，算一次就够）
+    p->setObjectName(QStringLiteral("tplName:") + strKey);    // 20261104 ZJH 用例按名字找（键值行是 @ 开头的假键）
+    p->setFixedWidth(m_nNameWidth);                           // 20261104 ZJH 定宽：值一列、「自动」一列对齐
+    p->setToolTip(strTip.isEmpty() ? strText : strText + QLatin1Char('\n') + strTip);   // 20261104 ZJH 悬停：全名（+ 规格说明）
+    p->setProperty("fullName", strText);                      // 20261104 ZJH 全名（sideText 与用例读）
+    return p;                                                 // 20261104 ZJH 交回（调用方摆进网格）
 }
 
 // 20261031 ZJH 右栏「建模参数」的一行：名称 | 值或自动值 | 自动勾，bEditable 为真才给编辑器、改了进草稿
-void TemplatePage::addModelRow(QGridLayout* pGrid, int nRow, const TplParamRow& row, bool bEditable, bool bBusy) {
+void TemplatePage::addModelRow(QGridLayout* pGrid, int nRow, const TplParamRow& row, bool bEditable, bool bBusy, QVector<QWidget*>* pvecAdded) {
     const QString strKey = row.strKey;   // 20261026 ZJH 这一行的键
-    // 20261026 ZJH 名称：草稿里改过的带「*」（还没训练）
-    auto* pName = valueLabel(row.bDrafted ? row.spec.strLabel + QStringLiteral(" *") : row.spec.strLabel, m_pSide);
-    pName->setToolTip(row.spec.strTip);  // 20261031 ZJH 悬停看规格里的说明
+    // 20261026 ZJH 名称：草稿里改过的带「*」（还没训练）（20261104 ZJH P3b：定宽不折行，悬停全名 + 规格说明）
+    QLabel* pName = nameLabel(row.bDrafted ? row.spec.strLabel + QStringLiteral(" *") : row.spec.strLabel, strKey, row.spec.strTip);
     pGrid->addWidget(pName, nRow, 0);    // 20261031 ZJH 第一格：名称
+    if (pvecAdded) pvecAdded->push_back(pName);   // 20261104 ZJH P3b：高级行的部件收下（开合一起露 / 藏）
     // 20261026 ZJH 依据与自动值放悬停（右栏窄，一行只摆三格）
     QString strTip = row.spec.strTip;
     if (row.bAutoCapable) {              // 20261031 ZJH 有自动档：悬停换成依据与自动值
@@ -1037,6 +1128,7 @@ void TemplatePage::addModelRow(QGridLayout* pGrid, int nRow, const TplParamRow& 
     pValue->setToolTip(strTip);      // 20261031 ZJH 悬停说明
     pValue->setEnabled(!bBusy || qobject_cast<QLabel*>(pValue) != nullptr);   // 20261026 ZJH 忙时编辑器灰（标签照常）
     pGrid->addWidget(pValue, nRow, 1);  // 20261031 ZJH 第二格摆进网格
+    if (pvecAdded) pvecAdded->push_back(pValue);   // 20261104 ZJH P3b：高级行的部件收下
     if (!row.bAutoCapable) return;   // 20261026 ZJH 没有自动档：没有勾
     // 20261026 ZJH 第三格：☑自动（手填时括号里给出自动值，灰字的那个数）
     auto* pAuto = new QCheckBox(row.bAuto || row.strAutoValue.isEmpty() ? tr("自动") : tr("自动（%1）").arg(row.strAutoValue), m_pSide);
@@ -1051,6 +1143,7 @@ void TemplatePage::addModelRow(QGridLayout* pGrid, int nRow, const TplParamRow& 
         scheduleRefresh();      // 20261026 ZJH 草稿没变时控制器的 changed 也会来；没来也要重建
     });
     pGrid->addWidget(pAuto, nRow, 2);  // 20261031 ZJH 第三格摆进网格
+    if (pvecAdded) pvecAdded->push_back(pAuto);   // 20261104 ZJH P3b：高级行的部件收下
 }
 
 // ---------------------------------------------------------------- 图与图上编辑
@@ -1385,6 +1478,8 @@ void TemplatePage::setEmbedded(bool bOn) {
         return;
     }
     m_bEmbedded = bOn;          // 20261103 ZJH 记下
+    if (!bOn) setSideHandedOut(false);   // 20261104 ZJH P3b：不就地了——右栏若还在整页右栏，收回来（整页 / 现场改模板要自己的右栏）
+    applyDrawCardChrome();      // 20261104 ZJH P3b：「画模板」卡的标题与描边跟着（就地露、整页照旧）
     m_pLeft->setVisible(!bOn);  // 20261103 ZJH 左栏清单：就地做时藏（工具流程就在左边，选哪个工具就做哪个的模板）
     if (bOn) {   // 20261103 ZJH 增删模板挪到页顶「工具面板」前面（左栏藏了它们得有地方）
         const int nAt = m_pEmbedRowLay->indexOf(m_pBtnWorkspace);   // 20261103 ZJH 插在它前面
@@ -1574,6 +1669,74 @@ void TemplatePage::onTouchClicked(double dRow, double dCol, bool bCtrl) {
     // 20261031 ZJH 提示已框好，按有没有按 Ctrl 换说法
     m_pHint->setText(bCtrl ? tr("已框模型：%1——点「训练」生效（本页一次框一个模型，Ctrl 单击同单击）").arg(strSummary)
                            : tr("已框模型：%1——点「训练」生效").arg(strSummary));
+}
+
+// ---------------------------------------------------------------- 20261104 ZJH P3b 右栏交给整页右栏、「画模板」卡
+
+// 20261104 ZJH P3b：右栏交给宿主 / 收回。交出去：从滚动区取出（父清空）、滚动区藏起，宿主随后 addWidget 换父、show；
+// 收回：放回滚动区（换父回来，宿主布局里那一项随换父自动摘掉）、滚动区露出。只动父子关系与露藏，内容一概不碰
+void TemplatePage::setSideHandedOut(bool bOut) {
+    if (bOut == m_bSideOut || !m_pSideHost) return;   // 20261104 ZJH 没变 / 容器已没了：不动（反复摆不抖）
+    m_bSideOut = bOut;                                // 20261104 ZJH 记下此刻在哪
+    QLayout* pHostL = m_pSideHost->layout();          // 20261104 ZJH 容器的竖排
+    if (bOut) {                                       // 20261104 ZJH 交出去
+        m_pSideScroll->takeWidget();                  // 20261104 ZJH 从滚动区取出（父清空；宿主马上换父进它的布局）
+        m_pSideScroll->hide();                        // 20261104 ZJH 本页的滚动区藏起（中间一格只剩画模板卡、图像来源、图、效果条）
+        // 20261104 ZJH 左右留边与整页右栏的参数面板一样（它左右 12；本页内容自己左右各 4，容器补上差）：两边的名字、编辑器一列对齐
+        pHostL->setContentsMargins(uiTokens().nSpace3 - uiTokens().nSpace1, uiTokens().nSpace2, uiTokens().nSpace3 - uiTokens().nSpace1, 0);
+        applyDrawCardChrome();                        // 20261104 ZJH 合并 ui-align-steps：右栏交出去了才是「画模板」卡的样子（见 applyDrawCardChrome）
+        return;                                       // 20261104 ZJH 交给宿主
+    }
+    pHostL->setContentsMargins(0, 0, 0, 0);           // 20261104 ZJH 在本页时贴边（同原来）
+    m_pSideScroll->setWidget(m_pSideHost);            // 20261104 ZJH 放回滚动区（换父回来、露出）
+    m_pSideScroll->show();                            // 20261104 ZJH 滚动区露出
+    applyDrawCardChrome();                            // 20261104 ZJH 合并 ui-align-steps：右栏收回本页——工具条回一排按钮的旧样子
+}
+
+// 20261104 ZJH P3b 用例：某个图上工具的按钮（编号 = TplTool 的值；没有 = 空）
+QPushButton* TemplatePage::toolButton(TplTool eTool) const {
+    return qobject_cast<QPushButton*>(m_pToolGroup->button(static_cast<int>(eTool)));   // 20261104 ZJH 按编号取
+}
+
+// 20261104 ZJH P3b：右栏此刻列着 / 管着的参数键——查找期、建模（右栏列的那些）、框 / 掩模 / 负区域 / 参考图 / 模型文件、原点、模板表；没选中 = 空
+QStringList TemplatePage::sideKeys() const {
+    const TemplateEntry* pE = m_pCtl ? m_pCtl->current() : nullptr;   // 20261104 ZJH 选中的条目
+    if (!pE) return QStringList();                                    // 20261104 ZJH 没选中：一个都不管
+    QStringList lst;                                                  // 20261104 ZJH 交回的键
+    // 20261104 ZJH P3 评审第 10 条：与 rebuildSide 收同样的键——查找期、建模两节只在模板类条目列（训练集 / 交付包条目右栏不列它们：
+    // 这里也收了的话整页右栏的参数面板跳过、模板页右栏又不列，两边都不显示）
+    if (pE->eKind == TrainKind::Template) {
+        lst << m_pCtl->liveParams().keys();                           // 20261104 ZJH 查找期（「参数」一节）
+        for (const TplParamRow& r : m_pCtl->modelRows()) lst << r.strKey;   // 20261104 ZJH 建模参数（含高级）
+    }
+    if (pE->eKind == TrainKind::Template) {                           // 20261104 ZJH 模板类：图上工具管的那几样
+        const TrainKeys keys = m_pCtl->currentKeys();                 // 20261104 ZJH 选中条目的键集
+        for (const QString& strKey : {keys.strRoiKey, keys.strMaskKey, keys.strClutterKey, keys.strRefKey, keys.strModelFileKey}) {
+            if (!strKey.isEmpty()) lst << strKey;                     // 20261104 ZJH 有这个键才算
+        }
+        if (keys.bOrigin) lst << QStringLiteral("originRow") << QStringLiteral("originCol");   // 20261104 ZJH 原点（单份是节点级原点偏移）
+        if (pE->strToolType == QLatin1String("ShapeMatch")) lst << keyTemplates();            // 20261104 ZJH 模板表（增删模板在页顶）
+    }
+    lst.removeDuplicates();   // 20261104 ZJH 去重
+    return lst;               // 20261104 ZJH 交回
+}
+
+// 20261104 ZJH P3b：「画模板」卡的标题与描边——就地做时露（原型 shapePage 的卡），整页 / 现场改模板照旧（「工具」字样 + 一排按钮）
+void TemplatePage::applyDrawCardChrome() {
+    if (!m_pDrawCard || !m_pDrawHead || !m_pToolLabel) return;   // 20261104 ZJH 构造期还没建好
+    // 20261104 ZJH 就地做、且右栏交给了宿主（检测工位中间 6 列 / 右栏 3 列）才是卡的样子。
+    // 合并 ui-align-steps：对位就地开着模板时整页右栏整列让开（P5-5）、模板页带着自己的右栏——那里照旧一排按钮，卡的标题行省下来给大图
+    //（用户 11-04「图像被压缩了」：卡多占的一行让大图掉到中间高度的四成以下）
+    const bool bCard = m_bEmbedded && m_bSideOut;
+    m_pDrawHead->setVisible(bCard);                               // 20261104 ZJH 卡标题行
+    m_pToolLabel->setVisible(!bCard);                             // 20261104 ZJH 「工具」字样（卡有自己的标题）
+    // 20261104 ZJH 卡里留边（左右 8、上下 4，同工作区卡片本体）；整页贴边，看上去同原来
+    m_pDrawCard->layout()->setContentsMargins(bCard ? hvMargins(uiTokens().nSpace2, uiTokens().nSpace1) : QMargins());
+    const ThemeTokens& t = Theme::instance().tokens();   // 20261104 ZJH 当前主题令牌
+    // 20261104 ZJH 描边同工作区卡片本体（次要色细边、面板底、小圆角），说明那一句次要色；整页不描边
+    m_pDrawCard->setStyleSheet(bCard ? QStringLiteral("QFrame#tplDrawCard{border:1px solid %1;border-radius:%2px;background:%3;}QLabel#tplDrawCardHint{color:%1;}")
+                                           .arg(t.colorTextDim.name()).arg(t.nRadiusSm).arg(t.colorPanel.name())
+                                     : QString());   // i18n: skip（样式表）
 }
 
 }   // namespace quartz::ui

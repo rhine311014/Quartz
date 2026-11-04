@@ -245,3 +245,9 @@ XXVision 的连线是端口对端口、**带数据**；我们的连线只定执�
 
 - **已删（2026-11-03，用户「位置修正老是要跑一帧……或者你把位置修正删了，所有形状匹配、轮廓匹配后面的工具都会根据粗定位来修正」）**：插进来自动接来源（`FlowCanvas::setLinkHook` / `autoWireFixtures` / `fixtureAutoSource`）、来源下拉（`fixtureSourceCandidates` / `chooseFixtureSource`）、黄条「把这一帧设为基准」（`WsTeachBar` / `teachFixtureBase` / `abi/FixtureRef.h`）连同算子一起删。匹配自己就发基准，下游沿首前驱接力跟它走；老方案装载时 `01视觉内核/RetiredTools` 摘掉位置修正、前后接上、报警一次（来源「工具退役」）并记审计
 - **跟随看得见**：跟随基准的工具在标题条右侧写「跟随：X」（`WsModel::strFollowBase` = `NodeRefs::baseProducerOf`，与引擎 `producesBase` 同口径）
+
+## 生产出厂与新建方案相机（调机界面重排 P4，2026-11-04，设计 `docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md` §4 P4）
+
+- **生产出厂去掉左栏**：`ScreenLayout::defaultLayout` 里工位节点栏隐藏（留在原格，「界面」里从控件库放回），画面 0–8 列通高、多工位按 `gridShape` 并排，右栏不变。装配出厂照旧带左栏（装配工位在生产网格里没有格子，只能从左栏选），从 `ScreenLayout::railFactoryLayout`（11-04 之前的检测出厂）出发。
+- **已存过的布局不动**：出厂分两代、只在自己那一代里换（`adaptUiDocToSolution`）——没有左栏的新检测出厂 ↔ 装配出厂；带左栏的各套（`railFactoryLayout`、更老的三套、装配出厂）↔ 带左栏的检测出厂 / 装配出厂。存过的布局都是带左栏那一代，读回来换来换去左栏照旧；文件一个字不改写（适配不落盘）。`RunWindow` 记着 `setUiDoc` 收到的原样（`m_uiDocSource`），方案重铺时从它重新适配。
+- **新建方案框相机小签**：检测行的相机 = 一排小签 +「＋ 加相机 ▾」（列相机目录与「空着（之后再接）」，可直接打新名字回车），台数 = 小签个数（1–8，替代原来的台数框）；空着的按 `slotCamerasOf` 起新名字、建成模拟相机，之后在图像源里接真相机。对位行的拍照位置数照旧。

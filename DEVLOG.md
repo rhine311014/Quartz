@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 18:15 - 合并调机界面重排 P1–P4
+- **修改文件**: `src/09界面/运行画面/RunWindow.cpp`、`src/09界面/模板制作/TemplatePage.cpp`、`resources/i18n/quartz_en.ts`、`DEVLOG.md`、`HANDOFF.md`（其余随 ui-field-layout 自动合进）
+- **修改类型**: 合并
+- **修改内容**: 用户 11-04 18:05「子会话已经完成，你来合并」——ui-field-layout（7b618568：P1–P4 与评审修复、U3 新建方案进栈）合进 ui-align-steps。冲突三处：DEVLOG / HANDOFF 两边都留按时间排；RunWindow 四块两边各留（去生产态收对位就地模板 + 藏图下那一条；装配排法藏六步步骤条 + 图下那一条；对位三栏照旧 + P3b 模板页右栏收回；P2b 右栏那一句 + 对位三栏分支）。右栏接口换了（P2a 起上块一直是参数面板）：对位三栏改用 syncSideStepNote 写「对位工位的参数在中间的六步页里改。」（同 P1 会话合并里的写法）。带上 P1 会话没提交的合并里那条修复：「画模板」卡只在模板页交出右栏时露（对位就地模板带着自己的右栏，卡标题行让大图掉到四成以下）
+- **关联功能**: 调机界面按现场重排（设计 §6 合并）
+
 ### 18:20 - 点「拍」卡片排不再滚到头
 - **修改文件**: `src/09界面/装配/AsmMarkCards.cpp`、`src/09界面/装配/AsmWizardPage.cpp`、`src/tests/TestAsmUi.cpp`
 - **修改类型**: 修改
@@ -14,11 +20,35 @@
 - **修改内容**: 用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」。装配层放行位置工位读单张图片 / 图片文件夹（仍要软触发）；① 每张卡加「图像来源」下拉 +「选…」（编辑器 setPositionImageSource 一批写来源与路径、清调机图，一步撤销，运行欠一次重装）；读盘来源的「拍」文件夹换下一张、单张重读（grabDiskSourceFor）；新建方案框的图像来源对对位行也生效，加工位框加同一行（对位在重装之前带上：fnBeforeReassemble / setPositionImageSources）。评审（Sonnet）高 1 中 2 全修，轻微按条修（见提交说明）；两条旧用例跟着设计改（六步场景格子、touchview 的非适配态）
 - **关联功能**: 对位工位调机（P5-5）
 
+### 16:25 - 新建方案进栈
+- **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`、`src/tests/TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 调机态新建方案切过去后，旧方案的撤销记录照旧作废，但「新建方案「名」」这一步进撤销栈：撤销 = 重新打开建之前那份配方（切到新方案时已按「脏则存」存回，带着当时没存的改动），重做 = 再打开新方案；产线在跑、那份配方被删 / 改名时拒绝并说原因；底栏提示带「撤销这一步」。新建的方案文件撤销后留在方案库。开机没有方案建的第一个、生产态建的不进栈；PLC / 远程换型与下拉换到别的方案照旧清栈
+- **关联功能**: 用户 11-02 裁定 U3（11-04 说一起做）
+
+### 15:52 - P4 评审修复
+- **修改文件**: `src/09界面/布局/UiDoc.h/.cpp`、`UiEditSession.h/.cpp`、`src/09界面/系统页/NewSolutionDialog.h/.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`SourceCameraPanel.h/.cpp`、`src/09界面/运行画面/LimitSheetPanel.h/.cpp`、`RunWindow.cpp`、`StepPages.h/.cpp`、`src/tests/TestUiDoc.cpp`、`TestUiEditSession.cpp`、`TestUiDesignerUi.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 画面文档存盘带出厂代号 factoryGen（没写的老文件 = 带左栏那一代，本版 = 新一代），装配出厂按代号归代：没存过布局的人在装配方案里存过一次、再删光装配工位也不会冒出左栏；「恢复出厂」恢复本文档那一代的出厂。新建方案框打了相机名没回车就点「新建」，先按回车的规则收成小签再建；重名 / 满 8 台不再静默不加，红字行说原因。路径框没交的字切工位前先交，延后补交时已切走就丢掉不写进别的工位。上下限总表改规则限值的撤销合并键带规则名（同节点两条规则 = 两步）。判定页按运行序号 + 件号去重重画
+- **关联功能**: 调机界面重排 P4
+
 ### 15:34 - 就地模板图不再被压扁
 - **修改文件**: `src/09界面/运行画面/HalconView.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/tests/TestAsmUi.cpp`
 - **修改类型**: 修改
 - **修改内容**: 用户 11-04「图像被压缩了」（对位就地模板里 640×512 的刹车盘成了扁椭圆、大图只有约 160 px 高）。① 大图 resizeEvent 原来整段包在「HALCON 窗口开着且没置脏」里，窗口被放掉、等 paint 重建之前改的尺寸被跳过，重建后沿用旧尺寸的视野，set_part 不保宽高比把图拉扁——视野改成先按新尺寸重算（纯几何，拆出 fitPartGeometry / resizePart）；整图适配来的（没人缩放 / 平移过，新标志 m_bFitted）改尺寸重新适配，缩放过的照旧保住倍率与中心。② 就地开着模板时右栏整列藏起（它约 450 px 的最小高度撑高了上面几行，模板页被压到自己的最小高度），六步页与模板页通到右边，六步页只占顶栏下 2 行（kAlignTplTopRows）；收起模板右栏满高回来。用例：界面场景 viewaspect（窗口重建前缩成扁条宽高比不变、整图适配跟着放大、缩放过的保住倍率），wizardgrab 补大图至少占中间四成、右栏让开与收起回来
 - **关联功能**: 对位工位调机（P5-5）
+
+### 14:15 - 生产出厂与新建方案相机（P4）
+- **修改文件**: `src/09界面/布局/ScreenLayout.h/.cpp`、`LayoutSet.h/.cpp`、`UiDoc.h/.cpp`、`src/09界面/系统页/NewSolution.h/.cpp`、`NewSolutionDialog.h/.cpp`、`src/09界面/主题/Theme.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/09界面/README.md`、`src/tests/TestScreenLayout.cpp`、`TestUiDoc.cpp`、`TestUiP1.cpp`、`TestNewSolution.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 生产画面出厂缺省不摆左栏（工位栏隐藏留在原格），画面铺满左边 9 列、两个工位左右并排，右栏不变；「界面」页能从控件库放回左栏。已存过的布局照原样读：出厂分两代、只在自己那一代里随方案换（存过的都是带左栏那一代），运行画面记下收到的原样、方案重铺从原样重新适配；装配出厂照旧带左栏。新建方案框检测行的相机改成小签 +「加相机」下拉（枚举到的相机、「空着（之后再接）」、也能打新名字回车），台数 = 小签个数（1–8 台，只剩一台时 × 灰掉说原因），建出的方案与原来按台数建的同构；对位行不变
+- **关联功能**: 调机界面重排 P4
+
+### 13:12 - P3 评审修复
+- **修改文件**: `src/09界面/编辑器/SourceCameraPanel.h/.cpp`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/SideParamPanel.h/.cpp`、`ToolWorkspaceRows.h`、`src/09界面/模板制作/TemplatePage.cpp`、`src/09界面/节点设置/JudgeMath.h/.cpp`、`src/09界面/运行画面/InspectSteps.h/.cpp`、`LimitSheet.h/.cpp`、`LimitSheetPanel.h/.cpp`、`RunWindow.h/.cpp`、`StepPages.h/.cpp`、`src/tests/TestAsmUi.cpp`、`TestUiDesignerUi.cpp`、`TestLimitSheet.cpp`、`TestInspectSteps.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 图像源卡片：路径框打字没回车就点别的卡，先把路径交了再写别的，重摆时挡住旧框的信号，卡片不再建两遍、撤销顺序对；来源 / 路径 / 转灰度卡按权限与锁灰掉并说原因，右栏「图像源读」锁住时「加进本工位 / 新增一台」灰掉、入口也查锁。右栏等帧超时停手 0.3 s 或回车 / 失焦才交，连点只重装一次、撤销一步。步骤条没过的项与判定列同一判据（NG 才算，缺值另计）。判定工具的 ruleN 限值、计算工具 rules 里的限值进上下限总表，能改能撤销；只有「判定」类型选中时开判定页，计算 / 数据历史进它们的工作区。判定页每秒刷新不再逐行重数件数、同一条记录不重画大图。延后刷新改判 QPointer（宿主先销毁不崩）；「按最近 20 件」悬停写明口径；模板页右栏收的键与参数区一致
+- **关联功能**: 调机界面重排 P3
 
 ### 12:10 - 对位六步页补「拍」
 - **修改文件**: `src/09界面/装配/AsmMarkCards.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmWizardHooks.h`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/09界面/模板制作/TemplatePageController.cpp`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestAsmUi.cpp`
@@ -26,11 +56,41 @@
 - **修改内容**: 用户 11-04 测试时问「这个图像源都没有怎么做」——③ 卡上「还没拍过」却没有地方拍（P5 漏了原型 ① ③ 每个位置的图与「拍」、① 的「全部位置一起拍」）。① 位置表下面加「拍照」一行：「全部位置一起拍」（一个一个来）、曝光（位置用到的全部相机，合记一步撤销）、每个位置一张卡（图、「拍」、拍到了 / 没拍）；② ③ 卡底行「拍 | 训练」。拍 = 组合根取一帧：停线走相机预览单抓第一帧（3 s 兜底，曝光长时放宽），产线在跑钉它最近一帧；交编辑器 pinSetupFrameFor 钉成位置工位的调机图（存配方资产 PNG、写图像源 setupImage、会话撤销栈记一步），编辑器只认当前对位工位名下的位置工位；模板页「从文件打开」也放行名下位置工位（不再说「调机图没换」）；开着的就地模板跟着换图。卡上小图取定下来的调机图与产线最近一帧里新的那张。评审（Sonnet）中等 5 条全修：曝光核「设备设置」权限与调机态并刷设备窗口、几台合一步撤销、小图不自动钉产线帧、就地模板画着笔时那一条不拍、在拍时不开标定 / 试跑 / 调优 / 示教；轻微按条修（拍前核权限、兜底随曝光、回调认编辑器、同值不写方案、空原因）
 - **关联功能**: 对位工位调机（P5-4）
 
+### 11:00 - 判定页（P3 第四刀）
+- **修改文件**: `src/09界面/运行画面/LimitSheet.h/.cpp`、`LimitSheetPanel.h/.cpp`、`StepPages.h/.cpp`、`RunWindow.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/tests/TestLimitSheet.cpp`、`TestUiDesignerUi.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 步骤条「判定」与选中判定类工具（判定 / 计算 / 数据历史）都开判定页：图在上（页里自建的显示，不碰工具页的预览条；上方写调机图名与叠加来自试跑还是产线），上下限总表在下；从判定工具进来时这个工具的项排前加粗，标题条「工具页」进它的工作区、「‹ 判定」回来。总表加「判定」列（最近一次 OK / NG / 缺值，与步骤条同源）。新按钮「按最近 20 件定上下限」：取产线快照按件数，算法与「全部按图集」同一套，不够 20 件说「只有 N 件」，0 件灰掉并说原因；整批一步撤销（「全部按图集」也改成整批一步）
+- **关联功能**: 调机界面重排 P3
+
+### 10:05 - 卡尺工具页（P3 第三刀）
+- **修改文件**: `src/09界面/编辑器/CaliperWaveText.h/.cpp`（新增）、`CaliperWaveChart.h/.cpp`、`PreviewStrip.h/.cpp`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestCaliperWaveText.cpp`（新增）、`CMakeLists.txt`、`TestToolWorkspaceRows.cpp`、`TestToolFlowUi.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 检测排法下卡尺波形与大图按 1:2 分高（波形不低于 200、大图不低于 160；1600×900 时波形顶在底线）；波形顶上一行标题「找边方法 · 平滑 σ / 信噪比门槛 · 阈值 · 量到的值」，没量到写原因第一行，参数改了当场变；图下读数单边写量测值与边 1 行列、边对加边 2，末尾补「可选的边 N 条」「位置：跟随 X / 不跟随」。改任何参数都当场刷新波形，单击峰锁边照旧。装配排法与独立编辑器保持旧样子
+- **关联功能**: 调机界面重排 P3
+
+### 09:25 - 模板页重排（P3 第二刀）
+- **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`SetupSideColumn.h/.cpp`、`StepBar.cpp`、`src/09界面/工具流程/SideParamPanel.h/.cpp`、`src/tests/TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 选中模板类工具（模板就地）时中间 6 列、右栏 3 列，换回别的工具回 7 / 2（模板页仍只 removeWidget / addWidget，不换父）。模板页的参数区（普通部件）摆进整页右栏上块最前：键值、查找期、建模、高级合成一张三列网格，名称定宽不折行（放不下省略、悬停全名），「自动」勾单独一列对齐；参数面板不再重复列模板区已有的键。顶上那排工具按钮收成「画模板」卡（模型框 / 掩模 / 负区域 / 原点 / 擦边 + 重新框 / 取样，训练 / 放弃 / 停止在卡右），增删模板、条目下拉、版本照旧；整页与现场改模板保持旧样子。顺手修步骤条一处冒号漏包翻译
+- **关联功能**: 调机界面重排 P3
+
 ### 08:45 - 对位主线真软件走查修正
 - **修改文件**: `src/09界面/运行画面/RunWindow.cpp`、`src/10应用/main.cpp`、`src/09界面/装配/AsmTrunkRail.h/.cpp`、`AsmWizardModel.cpp`、`AsmWizardPage.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestAsmUi.cpp`
 - **修改类型**: 修改
 - **修改内容**: 用户 11-04 08:02「没在用，你走」。在这份构建上（--root 临时目录，插件拷一份，不碰现场方案）走对位从零主线：「加工位 ▾ → 新建装配工位」开加工位框（类型对位、工艺模板、运控平台）→ 建好落在 ② 标定 → ① 位置表 → ③ 卡上「训练」就地开模板、从文件打开一张图框选训练（0.95，卡当场改「已训练」、主干卡训了 1 / 4）→ ④ 关键参数卡「打开」判定节点、「返回对位」→ ⑤ → ⑥ 阶段板 → 画布点「补偿」进工作区。看到的五处当场修：就地模板在中间 7 列里参数栏被挤成一字一行（模板页通到右边、右栏缩到上三行，同设计 §3「选中模板类工具时右栏放宽」）；④ 卡上全写「缺省」（组合根按工具声明补缺省值，节点工作区里就是这些数）；画布时主干栏标题被挤到按钮下面、空一块（标题行贴顶、下面一句怎么用）；一键调优旁「Mark 点下面『去训练』」过时（卡上点「训练」）；① 位置表只露 5 行（最小高跟行数）。另记一条没改的：就地模板从文件打开图时底栏说「调机图没换（编辑器在对位工位）」，是模板页共用的钉图逻辑，留给 P1 那边一起看。用例补就地模板通到右边 / 右栏缩回、画布那一句，场景加 ① / 画布 / ② ③ 就地模板的截图点（设 QUARTZ_SHOT_DIR 才存）
 - **关联功能**: 对位工位调机（P5）
+
+### 08:25 - 图像源工具页（P3 第一刀）
+- **修改文件**: `src/09界面/编辑器/SourceCameraPanel.h/.cpp`、`SourceCameraEdit.h`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h`、`SideParamPanel.h/.cpp`、`src/09界面/图集/ImageSetPanel.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/10应用/StationEdit.h/.cpp`、`main.cpp`、`src/tests/TestAsmUi.cpp`、`TestToolFlowUi.cpp`、`TestStationEdit.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 选中图像源时工作区图上方是一排专用卡片：来源三段、图片路径（选文件 / 选目录）、相机（下拉切换改哪台 + 加一台 / 移除）、曝光与增益（滑条 + 数值框，停手 0.3 s 再交）、触发三段、转灰度、像素当量 + 去标定…；来源不是相机时相机 / 曝光 / 增益卡灰掉并说原因。右栏多「采集」（帧率 / 帧序号）与「工位 · 改了与设备页同一处」（等帧超时、图像源读哪台）两组；等帧超时走新组合根 `setStationTimeoutOnLine`（过闸 → 写方案 → 重装，结构快照一步撤销）。图集收成图下一条可展开的带，缺省收起、工作区占满。图像源页相关指针改 QPointer，宿主先销毁不崩
+- **关联功能**: 调机界面重排 P3
+
+### 07:00 - P2 评审修复
+- **修改文件**: `src/09界面/工具流程/SideParamPanel.h/.cpp`、`ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`、`src/09界面/主题/WrapLayout.h/.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`src/tests/TestAsmUi.cpp`、`TestToolFlowUi.cpp`、`TestToolWorkspaceRows.cpp`、`resources/i18n/quartz_en.ts`、`HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: P2 闸门全量 4331 ×2 绿、变异 12 处全红后按评审（`.tmp_test/fix/review-p2.md`）七条全修：群组结果有像素单位时右栏照样露未标定提示与去标定；列表模式下输入 / 输出触发页签照露（前序行只露触发卡片，数据卡片、输出端口条、下游卡片、放置区仍只在画布）；右栏引用行右键「选引用…」（与工作区共用 wsPickRef、同一写入口）；摘要行只读并说去哪改；检测排法下只有值变时读数 / 页签原地改字、只换变了的那张卡，不整块重建，右栏不再每次拷一份流程；没有卡片的工具露一行提示、右键可加到卡片上；修一条恒真断言
+- **关联功能**: 调机界面重排 P2
 
 ### 06:55 - P5 补两句英文、步骤条那句话的说明
 - **修改文件**: `resources/i18n/quartz_en.ts`、`src/09界面/装配/AsmStepStrip.cpp`
@@ -38,11 +98,24 @@
 - **修改内容**: P5-3 评审修正加的两句提示（「选不中」「画着掩模时先完成再看节点」）补英文（补翻译那一轮在评审修正之前）。离屏截图看到六步步骤条挂进顶栏那一行后「下一步：…」在 1600 宽时被挤成只剩图标：试过给它设最小宽度，顶栏那一行的最小宽度跟着抬高、把左栏工位列表与主干卡挤窄，得不偿失——不设下限，写明原因（放不下省略、悬停看全文；用户 2560×1600@150% 的屏逻辑宽约 1707，比台架宽）
 - **关联功能**: 对位工位调机（P5）
 
+### 05:10 - 常用参数全上卡、「+」退役（P2 第二刀）
+- **修改文件**: `src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`、`ToolWorkspace.h/.cpp`、`ToolFlowView.h/.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`ToolBox.cpp`、`src/09界面/主题/WrapLayout.h/.cpp`（新增，从 ToolBox 挪出共用）、`ThemedWidgets.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`SetupSideColumn.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestAsmUi.cpp`、`TestToolFlowUi.cpp`、`TestToolWorkspaceRows.cpp`、`TestSourceRules.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 检测排法下工具工作区换成现场样子（WsLayout::Field）：现场档参数全部上卡（可换行，依赖链当场露藏，老方案「+」加过的照样上卡），判定 / 专家 / 显示档只在右栏；「+」藏起，原「+」能做的改成卡片 / 读数右键「加到卡片上 ▸」「加一项读数 ▸」；输入连接收成标题条一句「← 接在「X」后面」（点它改连接），输入图卡是下拉；结果前四项做成图下大读数（带单位、没过标红、图像类小签点了预览条显示）；前序 / 后续卡片、放置区、触发页签、输出端口条只在左栏「画布」时露。步骤页开着时右栏上块写「这一步没有工具参数」。独立编辑器、装配节点工作区保持旧样子
+- **关联功能**: 调机界面重排 P2
+
 ### 04:30 - 对位工位放进 P1 骨架（P5-3）
 - **修改文件**: `src/09界面/装配/AsmKeyParams.h/.cpp`（新）、`AsmTrunkRail.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmWizardHooks.h`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`、`src/tests/TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 新增
 - **修改内容**: 设计 §5「放进同一个三栏骨架」。合进 P1 之后对位工位与检测工位同一套格子：左 3 列（工位列表 + 对位主干）/ 中 7 列 / 右 2 列整页右栏（最近一次、检查器）；编辑器顶栏那一行同检测改成步骤条 + 右端按钮——六步步骤条挂到顶栏行首（原在六步页最上面），方案标签、工位下拉、新建装配、精度体检、添加工具藏起（新建装配工位并进「加工位 ▾」菜单，精度体检在 ⑥）。左栏主干栏标题行加「主干 | 画布」：画布 = 主干栏只剩标题行、下面是这个对位工位的流程画布（每一步背后的节点整张看），点节点中间换成它的工作区；切回主干，工具流程原来的看法还回去（检测工位不受影响）。④ 闭环试对加一排关键参数卡（对位求解 / 补偿 / 超限判定 / 闭环 / 复检：精度、最多下发次数、补偿组…，值读方案里那份流程节点——新钩子 fnFlowParams，产线没装配上也看得到），「打开」= 中间换成那个节点的工作区（同阶段板点工步卡），左上「返回对位」。用例：aligngrid 改 7 列 + 右栏 + 步骤条在顶栏那一行 + 主干 / 画布（画布格子、点节点进工作区、切回看法还原、不叠格子），wizard 场景入口改在菜单、④ 关键参数卡（跟着段、卡上的精度、「打开」进节点、主干卡回来），stepentries 对位工位的入口按新骨架改。主干卡 / 顶栏当前那一步都能从节点工作区退回（同一步时六步页不发「换了一步」）。评审（Opus）：装配排法先收说明栏再交出去会冲掉人选的页签（三个开关按有没有六步页只调一次）、画着掩模时画布上点节点会丢笔画（进节点工作区前核）、节点工作区里点当前那一步不退回、已在节点工作区时画布上点节点重摆中间（不重摆）、「打开」没核真选中了、卡片五张放不下 7 列（168 px）、按流程顺序排、对位画布里藏工具流程自己的「列表 | 画布」、主干栏两段键盘可达与主色白字、步骤条改 QPointer、画布连接只接一次，对位排法点「最近一次」的一行也进节点工作区；用例补关键参数的值与枚举名、画布开着切检测再回来、画着笔点节点、点当前那一步退回、说明栏页签留住、老排法「加工位」普通按钮。P5 新串 113 条补了英文（resources/i18n/quartz_en.ts）
 - **关联功能**: 对位工位调机（P5）
+
+### 04:15 - 右栏装当前工具的其余参数（P2 第一刀）
+- **修改文件**: `src/09界面/工具流程/SideParamPanel.h/.cpp`（新增）、`ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`SetupSideColumn.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestAsmUi.cpp`、`TestToolWorkspaceRows.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 整页右栏上块对所有工具露：工具说明一行（悬停全文）、「未标定」提示 + 去标定（与工作区共用 wsCalibHintDue 判据）、图像源页（选中图像源时）、判定 / 专家 / 显示三组参数一行一项（数值 / 下拉 / 勾选 / 文字 / 路径；依赖链当场重算露藏；「方案 / 配方」小标；右键开放 / 取消开放）。写值与工作区卡片同一个入口（onWsValueEdited / onWsParamEdited），被钳、被拒后摆回模型值，正在打字的框不被刷新打断。说明栏交给右栏时说明、未标定提示、「还没选工具」搬到上块，快速信息页只留停用、上次状态与完整报错、试跑入口、群组说明；装配排法照旧。P1 评审第 1 条（未标定提示要翻页）一并修、断言改回不翻页
+- **关联功能**: 调机界面重排 P2
+
 
 ### 03:20 - P1 评审与变异存活修复
 - **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`、`InspectSteps.h/.cpp`、`SetupStationList.h/.cpp`、`StepBar.cpp`、`StepPages.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`FlowListRows.cpp`、`FlowListView.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`src/tests/TestAsmUi.cpp`、`TestFlowListRows.cpp`、`TestInspectSteps.cpp`、`TestToolFlowUi.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`、`HANDOFF.md`

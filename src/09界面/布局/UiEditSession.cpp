@@ -603,10 +603,12 @@ bool UiEditSession::setViewAccess(Role role, UiAccess eAccess, QString* pWhy) {
 // 20261019 ZJH 当前视图恢复出厂（见头文件）
 bool UiEditSession::restoreFactory() {
     const Snapshot before = snapshot();   // 20261019 ZJH 改之前的样子
-    const UiView factory = UiDoc::factoryDoc(m_bAssembly).vecViews.first();   // 20261019 ZJH 按方案类型取出厂（检测 / 装配）
+    // 20261019 ZJH 按方案类型取出厂（检测 / 装配）。20261104 ZJH P4 评审修复第 1 条：取这份文档那一代的出厂——老文件（带左栏那一代）恢复成带左栏的，
+    // 新文档恢复成没有左栏的；同一份文档里不混两代（恢复出来的装配出厂回检测方案时，换成的也是这一代的检测出厂）
+    const QVector<UiWidget> vecFactory = uiFactoryWidgets(m_bAssembly, m_doc.nFactoryGen);   // 20261104 ZJH 这一代、这种方案的出厂控件表
     UiView& v = view();   // 20261019 ZJH 当前视图（可写）
-    v.vecWidgets = factory.vecWidgets;   // 20261019 ZJH 控件换成出厂
-    v.sz = factory.sz;                   // 20261019 ZJH 尺寸回 1200 × 800（出厂控件是按它摆的）；名字、背景不动
+    v.vecWidgets = vecFactory;   // 20261019 ZJH 控件换成出厂
+    v.sz = QSize(kUiDefaultViewW, kUiDefaultViewH);   // 20261019 ZJH 尺寸回 1200 × 800（出厂控件是按它摆的）；名字、背景不动
     m_lstSel.clear();   // 20261019 ZJH 控件全换了：清选中
     return finishEdit(before);   // 20261019 ZJH 一步撤销
 }

@@ -849,6 +849,8 @@ add_executable(quartz_tests
     TestUiDesignerUi.cpp
     # 20261011 ZJH Q2b-T5 工具工作区显示模型（参数 / 结果页签、前后卡片、触发卡片）
     TestToolWorkspaceRows.cpp
+    # 20261104 ZJH P3c 卡尺波形标题行与图下读数说明的拼法
+    TestCaliperWaveText.cpp
     # 20261015 ZJH Q13c-T4「配方参数和结果」页的显示模型（分组排序、可改、值、问题、候选）
     TestExposePageRows.cpp
     # 20261011 ZJH Q2c-T1 形状匹配「参考图路径与建模输入同变先读盘」（模板制作页的候选离线建好，生效时产线不重训）

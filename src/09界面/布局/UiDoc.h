@@ -8,6 +8,8 @@
 //   - 没有「隐藏」：不要的删掉。
 // 存盘仍是 `<方案>.layout.json`（version 2）；读到 version 1 / 09-14 的单份格式先按旧规则读成两套画面再换算（fromLegacy）。
 // 读 version 2 能修就修、修了什么进 pErr（取舍 T1-a），不整视图回落。
+// 20261104 ZJH 调机界面重排 P4 评审修复第 1 条：version 2 顶层多一个键 factoryGen（出厂代号，见 kUiFactoryGenRail）——版本号不升：
+// 老版本读到不认的键照样按 version 2 读（它只有带左栏那一代，读成那一代本来就对）；没写这个键的文件（11-04 之前存的）按带左栏那一代读
 // 不含 QWidget——用例在 QCoreApplication 里跑（TestUiDoc.cpp）。
 #include "LayoutSet.h"   // 20261019 ZJH 旧格式读入（迁移）与 Role
 
@@ -35,6 +37,11 @@ constexpr int kUiViewMaxH = 4320;   // 20261019 ZJH 工作区高上限（8K）
 constexpr int kUiGridMin = 4;
 constexpr int kUiGridMax = 100;   // 20261019 ZJH 网格大小上限
 constexpr int kUiGridDefault = 10;   // 20261019 ZJH 网格大小缺省
+// 20261104 ZJH 调机界面重排 P4 评审修复第 1 条：出厂代号——一份画面文档里没被人改过的视图属于哪一代出厂（adaptUiDocToSolution 只在同一代里换）。
+// 装配出厂两代共用，只有看文档的代号才分得清它回检测方案时该换成哪一套检测出厂
+constexpr int kUiFactoryGenRail = 1;     // 20261104 ZJH 带左栏那一代：11-04 之前存的文件（没写代号）、09-14 / version 1 的老格式
+constexpr int kUiFactoryGenNoRail = 2;   // 20261104 ZJH 11-04 起：检测出厂不带左栏（没存过布局的出厂文档、本版存的文件）
+constexpr int kUiFactoryGenCurrent = kUiFactoryGenNoRail;   // 20261104 ZJH 本版的出厂是哪一代（UiDoc() / factoryDoc 用它）
 
 // 20261019 ZJH 一个控件
 struct UiWidget {
@@ -89,6 +96,9 @@ struct UiDoc {
     QVector<UiView> vecViews;            // 20261019 ZJH 第一个是主视图（不能删，R3）
     std::array<QString, 3> arrRunViews;  // 20261019 ZJH 按 Role 下标（操作员 / 工程师 / 管理员）各自的运行视图编号
     UiGrid grid;   // 20261019 ZJH 网格设置
+    // 20261104 ZJH P4 评审修复第 1 条：出厂代号（存盘键 factoryGen）。缺省 = 本版（新建的、出厂的文档）；读文件按文件里写的（没写 = 带左栏那一代）；
+    // 存盘原样写回——老文件读进来再存还是老一代（已存过的布局不动），不因为本版存过一次就换代
+    int nFactoryGen = kUiFactoryGenCurrent;   // 20261104 ZJH 出厂代号（kUiFactoryGenRail / kUiFactoryGenNoRail）
 
     UiDoc();   // 20261019 ZJH 缺省 = 检测出厂（factoryDoc(false)）
 
@@ -107,8 +117,9 @@ struct UiDoc {
     // 修了什么、回落了什么写进 pErr（只进日志）
     static UiDoc fromJson(const QJsonObject& obj, QString* pErr = nullptr);
     // 20261019 ZJH 两套画面 → 两个视图（「操作员画面」= 操作员的运行视图，「工程师画面」= 工程师、管理员的运行视图），格子 → 像素（R11）
+    // 20261104 ZJH P4 评审修复第 1 条：老格式都是 11-04 之前存的——出厂代号 = 带左栏那一代
     static UiDoc fromLegacy(const LayoutSet& set);
-    // 20261019 ZJH 出厂：两个视图都是旧出厂（检测 / 装配）按 R11 换算
+    // 20261019 ZJH 出厂：两个视图都是旧出厂（检测 / 装配）按 R11 换算（20261104 ZJH 出厂代号 = 本版）
     static UiDoc factoryDoc(bool bAssembly);
 
     // 20261019 ZJH 文件不存在返回假且 pErr 为空（这份方案还没自己的画面，不是错误）；不是合法 JSON 返回假且 pErr 说明；
@@ -142,7 +153,15 @@ QStringList uiSideTabsPages(const UiView& view);
 
 // 20261019 ZJH Q3-R5 延续（R12）：某个视图的控件与某套出厂（检测 / 装配 / Q3 之前的检测）一模一样（顺序不论）→ 换成方案类型对应的那套；
 // 人改过的原样。纯函数，不落盘
+// 20261104 ZJH 调机界面重排 P4：出厂分两代、只在自己那一代里换——没有左栏的检测出厂（新一代，没存过布局的走它）↔ 装配出厂；
+// 带左栏的各套（ScreenLayout::railFactoryLayout、更老的三套、装配出厂）↔ 带左栏的检测出厂 / 装配出厂。存过的布局都是带左栏那一代，换来换去左栏照旧
+// 20261104 ZJH P4 评审修复第 1 条：装配出厂两代共用，归哪一代看文档的出厂代号（doc.nFactoryGen）——新代号的文档里它归新一代（回检测方案是没有左栏的新出厂），
+// 老代号的文档里它归带左栏那一代。别的几套不看代号（各自只属于一代：新检测出厂总是新一代，带左栏的各套总是带左栏那一代）
 UiDoc adaptUiDocToSolution(const UiDoc& doc, bool bAssembly);
+
+// 20261104 ZJH P4 评审修复第 1 条：某一代的出厂视图控件表（检测 / 装配）——检测出厂：新一代不带左栏（ScreenLayout::defaultLayout）、
+// 带左栏那一代 = ScreenLayout::railFactoryLayout；装配出厂两代一样。adaptUiDocToSolution 换成的那套、「恢复出厂」恢复出来的那套都是它
+QVector<UiWidget> uiFactoryWidgets(bool bAssembly, int nFactoryGen);
 
 // 20261019 ZJH 存盘函数（评审 B-3 / A-7 / A-M10）：返回空 = 存好；非空 = 存不到的原因（设计页说出来，不记成已存，下一次再试）。bFinal = 完成 / 关页那一次
 using UiDocSaveFn = std::function<QString(const UiDoc& doc, bool bFinal)>;

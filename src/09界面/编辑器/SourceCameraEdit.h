@@ -37,6 +37,9 @@ struct SourceCameraHooks {
     // 20261103 ZJH U5（11-02 裁定）：改工位的触发方式——组合根走 app::setStationTriggerOnLine（产线闸 → 绑定预检 → 写方案 → 整份重装 → 重铺），
     // 同设备页写的那一处；撤销步由编辑器在调用前后取快照登记。返回同上；没给 = 页上的「触发」灰着
     std::function<bool(const QString& strStation, vision::TriggerMode mode, QString* pWhy)> fnSetStationTrigger;
+    // 20261104 ZJH P3a（设计 §4 P3「等帧超时进右栏」）：改工位的等帧超时（毫秒）——组合根走 app::setStationTimeoutOnLine（产线闸 → 写方案 → 整份重装 → 重铺），
+    // 同设备页工位表写的那一处；撤销步由编辑器在调用前后取快照登记。返回同上；没给 = 右栏那一行改了说原因、不写
+    std::function<bool(const QString& strStation, int nTimeoutMs, QString* pWhy)> fnSetStationTimeout;
 };
 
 // 20261026 ZJH 改一个即时相机参数（曝光 / 增益）。顺序同设备窗口：相机先收、再写方案（相机不收就不改方案，免得两边对不上）；

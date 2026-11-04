@@ -79,7 +79,7 @@ QString LayoutSet::pathForRecipe(const QString& strRecipePath) {
 // 升级前在「界面」里没动过就点了确定的现场，文件读回来就是这一份——它也是「没被人改过的出厂」
 // 20261019 ZJH Q14a：从匿名命名空间挪出、改名 legacyInspectionFactoryLayout（UiDoc 的 adaptUiDocToSolution 同用）
 ScreenLayout legacyInspectionFactoryLayout() {
-    ScreenLayout layout = ScreenLayout::defaultLayout();           // 20261031 ZJH 从当前出厂出发再改成老样子
+    ScreenLayout layout = ScreenLayout::railFactoryLayout();       // 20261031 ZJH 从当前出厂出发再改成老样子（20261104 ZJH P4：那时带左栏，从带左栏的出厂出发）
     layout.setVisible(QLatin1String(PanelId::kTplStatus), false);  // 20261031 ZJH 那时还没有模板状态，藏起来
     layout.setVisible(QLatin1String(PanelId::kSideTabs), false);   // 20261022 ZJH 界面 P1-b：那时也没有右栏页签（与统计同格，不藏会重叠）
     layout.setVisible(QLatin1String(PanelId::kStats), true);       // 20261031 ZJH 那时统计在右下可见
@@ -89,7 +89,7 @@ ScreenLayout legacyInspectionFactoryLayout() {
 // 20261022 ZJH 界面 P1-b：P1 之前（Q3 起）的检测出厂——右下单独一块模板状态、没有右栏页签。
 // 没动过「界面」的现场存下来的就是这一份，adaptUiDocToSolution 认出来后换成现在的出厂（右栏页签）
 ScreenLayout q3InspectionFactoryLayout() {
-    ScreenLayout layout = ScreenLayout::defaultLayout();            // 20261031 ZJH 从当前出厂出发再改成 Q3 那时的样子
+    ScreenLayout layout = ScreenLayout::railFactoryLayout();        // 20261031 ZJH 从当前出厂出发再改成 Q3 那时的样子（20261104 ZJH P4：那时带左栏，从带左栏的出厂出发）
     layout.setVisible(QLatin1String(PanelId::kSideTabs), false);    // 20261022 ZJH 那时没有右栏页签
     layout.setVisible(QLatin1String(PanelId::kTplStatus), true);    // 20261022 ZJH 模板状态单独上屏
     return layout;  // 20261031 ZJH 返回 Q3 检测出厂
@@ -97,7 +97,7 @@ ScreenLayout q3InspectionFactoryLayout() {
 
 // 20261102 ZJH 第 1 刀 A9：11-02 之前的装配出厂——从检测出厂出发，判定 / 检查项 / 模板状态 / 统计 / 右栏页签全藏，装配看板占满右栏 8 行
 ScreenLayout p1AssemblyFactoryLayout() {
-    ScreenLayout layout = ScreenLayout::defaultLayout();   // 20261102 ZJH 从检测出厂出发（面板集合同那时）
+    ScreenLayout layout = ScreenLayout::railFactoryLayout();   // 20261102 ZJH 从检测出厂出发（面板集合同那时；20261104 ZJH P4：那时带左栏，从带左栏的出厂出发）
     // 20261102 ZJH 那时右栏这几块全藏
     for (const char* szId : {PanelId::kVerdict, PanelId::kChecks, PanelId::kTplStatus, PanelId::kStats, PanelId::kSideTabs}) layout.setVisible(QLatin1String(szId), false);
     if (PanelPlacement* pBoard = layout.find(QLatin1String(PanelId::kAsmBoard))) {   // 20261102 ZJH 装配看板

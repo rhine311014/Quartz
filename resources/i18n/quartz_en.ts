@@ -12329,6 +12329,26 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <translation>The trigger cannot be changed like this: %1</translation>
         </message>
         <message>
+            <source>等帧超时要在 1 – %1 毫秒之间（填的是 %2）</source>
+            <translation>The frame timeout must be between 1 and %1 ms (got %2)</translation>
+        </message>
+        <message>
+            <source>现在不能改工位的等帧超时：%1（接管产线后再改）</source>
+            <translation>Cannot change the station's frame timeout now: %1 (take over the line first)</translation>
+        </message>
+        <message>
+            <source>装配工位「%1」动作进行中：跑完再改等帧超时（改了要整份重装，会把在跑的动作中止）</source>
+            <translation>Assembly station "%1" is busy: change the frame timeout after it finishes (a change reloads everything and would abort the running action)</translation>
+        </message>
+        <message>
+            <source>「%1」是对位工位的一部分：等帧超时在顶栏「设备」里改</source>
+            <translation>"%1" belongs to an alignment station: change the frame timeout under Devices in the top bar</translation>
+        </message>
+        <message>
+            <source>「%1」在从机上跑：等帧超时在主机的方案里改</source>
+            <translation>"%1" runs on a slave: change the frame timeout in the master's solution</translation>
+        </message>
+        <message>
             <source>改名没存成（%1）：方案与盘上都已退回</source>
             <translation>The rename could not be saved (%1): the solution and the files on disk have been rolled back</translation>
         </message>
@@ -14737,6 +14757,10 @@ These tools in the target recipe are not trained yet: %1. Train them before star
         <message>
             <source>改了工位「%1」的触发</source>
             <translation>Changed the trigger of station "%1"</translation>
+        </message>
+        <message>
+            <source>改了工位「%1」的等帧超时</source>
+            <translation>Changed the frame timeout of station "%1"</translation>
         </message>
         <message>
             <source>产线正忙（%1）：手动动作先不发</source>
@@ -18131,6 +18155,69 @@ Reload the station after saving for it to take effect (calibration is not hot-up
         </message>
     </context>
     <context>
+        <name>quartz::ui::CaliperWaveText</name>
+        <message>
+            <source>自动找边</source>
+            <translation>Auto edge finding</translation>
+        </message>
+        <message>
+            <source>信噪比门槛 %1</source>
+            <translation>Signal gate %1</translation>
+        </message>
+        <message>
+            <source>阈值找边</source>
+            <translation>Threshold edge finding</translation>
+        </message>
+        <message>
+            <source>平滑 σ=%1</source>
+            <translation>Smoothing σ=%1</translation>
+        </message>
+        <message>
+            <source>阈值 %1</source>
+            <translation>Threshold %1</translation>
+        </message>
+        <message>
+            <source>边位置</source>
+            <translation>Edge position</translation>
+        </message>
+        <message>
+            <source>宽度</source>
+            <translation>width</translation>
+        </message>
+        <message>
+            <source>没量到</source>
+            <translation>Not measured</translation>
+        </message>
+        <message>
+            <source>可选的边</source>
+            <translation>Selectable edges</translation>
+        </message>
+        <message>
+            <source>波形上能选的峰（实心三角）有几个；单边找位时单击一个 = 改测那一条并锁定</source>
+            <translation>How many peaks on the waveform can be selected (filled triangles); in single-edge mode a click on one measures that edge and locks it</translation>
+        </message>
+        <message>
+            <source>位置</source>
+            <translation>Position</translation>
+        </message>
+        <message>
+            <source>不跟随</source>
+            <translation>Not following</translation>
+        </message>
+        <message>
+            <source>框固定在图上：上游没有发基准的定位工具（轮廓匹配等）</source>
+            <translation>The box is fixed on the image: no locating tool upstream (contour match etc.) provides a base</translation>
+        </message>
+        <message>
+            <source>跟随：%1</source>
+            <translation>Follows: %1</translation>
+        </message>
+        <message>
+            <source>这个工具的框跟着「%1」找到的位置走</source>
+            <translation>This tool's boxes move with the position found by "%1"</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::Capability</name>
         <message>
             <source>切换方案</source>
@@ -21174,6 +21261,10 @@ Rename anyway?</translation>
             <translation>That blocked change is no longer valid (the station or solution changed): make the change again</translation>
         </message>
         <message>
+            <source>「%1」这一轮还没有这张图：先试跑一帧</source>
+            <translation>"%1" has no such image in this run yet: run one frame first</translation>
+        </message>
+        <message>
             <source>已退出取样</source>
             <translation>Sampling ended</translation>
         </message>
@@ -21606,14 +21697,6 @@ Rename anyway?</translation>
             <translation>Auto run is off: after changing a parameter, click "Trial Run" to run</translation>
         </message>
         <message>
-            <source>卡尺波形 · %1 · #%2</source>
-            <translation>Caliper waveform · %1 · #%2</translation>
-        </message>
-        <message>
-            <source>卡尺波形 · %1</source>
-            <translation>Caliper waveform · %1</translation>
-        </message>
-        <message>
             <source>「%1」这一轮没有波形：先试跑一帧</source>
             <translation>"%1" has no waveform this round: run one trial frame first</translation>
         </message>
@@ -21666,8 +21749,8 @@ Rename anyway?</translation>
             <translation>"%1" is generated by the assembly (the position station's image source, locating node and slot area): only parameters can be changed here; mount / remove slots on the stage board</translation>
         </message>
         <message>
-            <source>工位 %1 · 等帧超时 %2 毫秒</source>
-            <translation>Station %1 · frame timeout %2 ms</translation>
+            <source>改参数只在调机态</source>
+            <translation>Parameters can only be changed in setup mode</translation>
         </message>
         <message>
             <source>%1、%2</source>
@@ -22082,14 +22165,6 @@ Rename anyway?</translation>
             <translation>Sync line: IO device %1 · output %2 · pulse width %3 ms</translation>
         </message>
         <message>
-            <source>硬触发同步在装配向导「相机同步」里改；超时、边沿与接真相机在顶栏「设备」里改；曝光、增益、加 / 移除相机在下面改（改了就生效）</source>
-            <translation>Hardware sync is set in the assembly wizard's "Camera sync"; timeout, edge and connecting real cameras under "Devices" on the top bar; exposure, gain and adding / removing cameras below (takes effect right away)</translation>
-        </message>
-        <message>
-            <source>超时、边沿、IO 触发与接真相机在顶栏「设备」里改；触发、曝光、增益、加 / 移除相机在下面改（改了就生效）</source>
-            <translation>Timeout, edge, IO trigger and connecting real cameras are under "Devices" on the top bar; trigger, exposure, gain and adding / removing cameras are below (takes effect right away)</translation>
-        </message>
-        <message>
             <source>%1（工位没有）</source>
             <translation>%1 (not in station)</translation>
         </message>
@@ -22262,6 +22337,70 @@ Rename anyway?</translation>
             <translation>Channel “%1” is not in the solution or cannot read / write registers: pick another one in the dropdown, or choose “New PLC channel…”</translation>
         </message>
         <message>
+            <source>硬触发同步在装配向导「相机同步」里改；边沿与接真相机在顶栏「设备」里改；曝光、增益、加 / 移除相机在中间图上方的卡片上改，等帧超时、图像源读哪台在右栏改（改了就生效）</source>
+            <translation>Hardware sync is set in the assembly wizard (Camera sync); edge and real cameras under Devices in the top bar; exposure, gain and adding / removing cameras on the cards above the image; frame timeout and which camera the source reads in the right column (changes take effect at once)</translation>
+        </message>
+        <message>
+            <source>边沿、延时、IO 触发与接真相机在顶栏「设备」里改；触发、曝光、增益、加 / 移除相机在中间图上方的卡片上改，等帧超时、图像源读哪台在右栏改（改了就生效）</source>
+            <translation>Edge, delay, IO trigger and real cameras are set under Devices in the top bar; trigger, exposure, gain and adding / removing cameras on the cards above the image; frame timeout and which camera the source reads in the right column (changes take effect at once)</translation>
+        </message>
+        <message>
+            <source>工位 %1 · 相机与触发在中间的卡片上改</source>
+            <translation>Station %1 · cameras and trigger are on the cards in the middle</translation>
+        </message>
+        <message>
+            <source>采集</source>
+            <translation>Acquire</translation>
+        </message>
+        <message>
+            <source>工位 · 改了与设备页同一处</source>
+            <translation>Station · same setting as the Devices page</translation>
+        </message>
+        <message>
+            <source>等帧超时</source>
+            <translation>Frame timeout</translation>
+        </message>
+        <message>
+            <source>ms</source>
+            <translation>ms</translation>
+        </message>
+        <message>
+            <source>一次触发之后等帧的上限（毫秒，1 – 600000）；与顶栏「设备」工位表写同一处，改了整份重装、一步撤销</source>
+            <translation>How long to wait for a frame after a trigger (ms, 1 – 600000); the same setting as the station table under Devices; a change reloads everything and is one undo step</translation>
+        </message>
+        <message>
+            <source>图像源读</source>
+            <translation>Source reads</translation>
+        </message>
+        <message>
+            <source>第一台</source>
+            <translation>First camera</translation>
+        </message>
+        <message>
+            <source>第一台（%1）</source>
+            <translation>First camera (%1)</translation>
+        </message>
+        <message>
+            <source>%1（不在工位相机里）</source>
+            <translation>%1 (not a station camera)</translation>
+        </message>
+        <message>
+            <source>%1（加进本工位）</source>
+            <translation>%1 (add to this station)</translation>
+        </message>
+        <message>
+            <source>%1（加进本工位；%2 也在用）</source>
+            <translation>%1 (add to this station; also used by %2)</translation>
+        </message>
+        <message>
+            <source>新增一台相机…</source>
+            <translation>New camera…</translation>
+        </message>
+        <message>
+            <source>这个图像源读哪台相机的图（多相机工位）。选方案里别的相机 = 加进本工位；「新增一台相机…」= 工位加一台、它读新的（一步撤销）</source>
+            <translation>Which camera this image source reads (multi-camera stations). Picking another camera of the solution adds it to this station; "New camera…" adds one and makes this source read it (one undo step)</translation>
+        </message>
+        <message>
             <source>已开放为配方参数「%1」（%2 第 %3 位）：改名、改位号在步骤条「输出」那一页</source>
             <translation>Exposed as recipe parameter "%1" (%2, slot %3): rename it or change the slot on the "Output" step page</translation>
         </message>
@@ -22312,6 +22451,38 @@ Rename anyway?</translation>
         <message>
             <source>已新建 PLC 通道「%1」（%2）并选进「%3」（Ctrl+Z 可撤回）</source>
             <translation>Created PLC channel “%1” (%2) and chose it for “%3” (Ctrl+Z undoes it)</translation>
+        </message>
+        <message>
+            <source>本机改不了工位的等帧超时（从机：在主机的方案里改）</source>
+            <translation>This machine cannot change the station's frame timeout (slave: change it in the master's solution)</translation>
+        </message>
+        <message>
+            <source>改等帧超时只在调机态</source>
+            <translation>The frame timeout can only be changed in setup mode</translation>
+        </message>
+        <message>
+            <source>改等帧超时要「设备设置」权限</source>
+            <translation>Changing the frame timeout needs the Device settings permission</translation>
+        </message>
+        <message>
+            <source>对位工位的等帧超时在顶栏「设备」里改</source>
+            <translation>Alignment station frame timeouts are changed under Devices in the top bar</translation>
+        </message>
+        <message>
+            <source>从机工位的等帧超时在主机的方案里改</source>
+            <translation>Slave station frame timeouts are changed in the master's solution</translation>
+        </message>
+        <message>
+            <source>画布上还有没应用的改动：先应用或丢弃，再改等帧超时</source>
+            <translation>The canvas has unapplied changes: apply or discard them before changing the frame timeout</translation>
+        </message>
+        <message>
+            <source>工位「%1」等帧超时改成 %2 毫秒</source>
+            <translation>Station "%1" frame timeout set to %2 ms</translation>
+        </message>
+        <message>
+            <source>等帧超时没改成</source>
+            <translation>The frame timeout was not changed</translation>
         </message>
         <message>
             <source>画布上没有节点，无可试跑</source>
@@ -23462,6 +23633,37 @@ Connection status appears here after starting</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::ImageSetStrip</name>
+        <message>
+            <source>图集</source>
+            <translation>Img set</translation>
+        </message>
+        <message>
+            <source>还没选图集目录：展开后点「选目录…」</source>
+            <translation>No image set folder yet: expand and click "Choose folder…"</translation>
+        </message>
+        <message>
+            <source>%1 张图，其中 %2 张带原判定 · %3</source>
+            <translation>%1 images, %2 with a recorded verdict · %3</translation>
+        </message>
+        <message>
+            <source>收起</source>
+            <translation>Close</translation>
+        </message>
+        <message>
+            <source>展开对比表</source>
+            <translation>Expand comparison</translation>
+        </message>
+        <message>
+            <source>收起图集：工作区占满中间那一格</source>
+            <translation>Collapse the image set: the workspace takes the whole middle cell</translation>
+        </message>
+        <message>
+            <source>展开图集：选目录、模拟运行、对比表摆在工作区下面</source>
+            <translation>Expand the image set: folder, simulated run and comparison table below the workspace</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::InspectSteps</name>
         <message>
             <source>%1 等 %2 个</source>
@@ -23494,6 +23696,10 @@ Connection status appears here after starting</translation>
         <message>
             <source>%1 项</source>
             <translation>%1 items</translation>
+        </message>
+        <message>
+            <source>%1，%2 项缺值</source>
+            <translation>%1, %2 missing</translation>
         </message>
         <message>
             <source>%1 个配方结果</source>
@@ -23786,6 +23992,21 @@ Connection status appears here after starting</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::JudgeStepPage</name>
+        <message>
+            <source>判定 · 上下限</source>
+            <translation>Judge · limits</translation>
+        </message>
+        <message>
+            <source>工具页</source>
+            <translation>Tool page</translation>
+        </message>
+        <message>
+            <source>开「%1」的工具页（输入、卡片、读数、更多设置……）；左上「‹ 判定」回到这一页</source>
+            <translation>Open the tool page of "%1" (inputs, cards, readouts, more settings...); "‹ Judge" at the top left comes back here</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::LayoutSet</name>
         <message>
             <source>操作员画面</source>
@@ -23937,6 +24158,18 @@ Connection status appears here after starting</translation>
             <source>未运行</source>
             <translation>Not run</translation>
         </message>
+        <message>
+            <source>缺值</source>
+            <translation>No value</translation>
+        </message>
+        <message>
+            <source>只有 %1 件，按这 %1 件算</source>
+            <translation>Only %1 parts, computed from these %1</translation>
+        </message>
+        <message>
+            <source>有的项只有 %1 件，按各自有的算</source>
+            <translation>Some items have only %1 parts, each computed from what it has</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::LimitSheetPanel</name>
@@ -23981,8 +24214,16 @@ Connection status appears here after starting</translation>
             <translation>Double-click a Min / Max cell to type, Enter applies</translation>
         </message>
         <message>
+            <source>判定</source>
+            <translation>Verdict</translation>
+        </message>
+        <message>
             <source>先点「试跑一帧」，或启动产线跑一轮</source>
             <translation>Click "Trial Run" first, or start the line for one cycle</translation>
+        </message>
+        <message>
+            <source>按最近 %1 件定上下限</source>
+            <translation>Limits from Last %1 Parts</translation>
         </message>
         <message>
             <source>工位「%1」</source>
@@ -24029,6 +24270,18 @@ Min %3  Max %4  Mean %5%6</translation>
             <translation>Line, recent</translation>
         </message>
         <message>
+            <source>这个 AI 工具自己判（阈值在工具里），这里不另判</source>
+            <translation>This AI tool judges by itself (thresholds are in the tool); not judged again here</translation>
+        </message>
+        <message>
+            <source>缺值：最近一次（试跑或产线）没有这一项的实测——没跑到这个工具，或者没量出来</source>
+            <translation>No value: the latest run (trial or line) has no measurement for this item - the tool was not reached, or nothing was measured</translation>
+        </message>
+        <message>
+            <source>最近一次（试跑或产线）的判定，实测 %1；改了上下限，下一次试跑 / 下一件起按新限判</source>
+            <translation>Verdict of the latest run (trial or line), measured %1; after a limit change the next trial / next part is judged by the new limits</translation>
+        </message>
+        <message>
             <source>「%1」不是数——写数，或清空 / 写「不限」放开这一边</source>
             <translation>"%1" is not a number — type a number, or clear the cell / type "Unlimited" to open that side</translation>
         </message>
@@ -24043,6 +24296,10 @@ Min %3  Max %4  Mean %5%6</translation>
         <message>
             <source>「%1」%2已改为 %3，下一件起生效（未存盘）</source>
             <translation>"%1" %2 changed to %3, effective from the next part (not saved)</translation>
+        </message>
+        <message>
+            <source>这一项的限值在计算工具的规则里：这里接不上写回，到它的规则页改</source>
+            <translation>This item's limits live in the calculation tool's rules and cannot be written back from here: change them on its rules page</translation>
         </message>
         <message>
             <source>这一项没有这一边的限值参数</source>
@@ -24069,8 +24326,28 @@ Min %3  Max %4  Mean %5%6</translation>
             <translation>Cancel</translation>
         </message>
         <message>
+            <source>全部按图集定上下限</source>
+            <translation>Set all limits from the image set</translation>
+        </message>
+        <message>
+            <source>已按产线最近的实测给 %1 项定限，下一件起生效（未存盘；Ctrl+Z 一步撤回）</source>
+            <translation>Limits set for %1 items from the latest line measurements, effective from the next part (not saved; Ctrl+Z undoes it in one step)</translation>
+        </message>
+        <message>
+            <source>按最近 %1 件定限：%2 项写入，%3 项没写：%4</source>
+            <translation>Limits from last %1 parts: %2 items written, %3 not written: %4</translation>
+        </message>
+        <message>
+            <source>；%1 项还没有产线实测，没改</source>
+            <translation>; %1 items have no line measurements yet and were left unchanged</translation>
+        </message>
+        <message>
             <source>%1：%2</source>
             <translation>%1: %2</translation>
+        </message>
+        <message>
+            <source>用产线最近 %1 件的实测（SPC 序列），按极值 ± 边距（按极差）定上下限——与「全部按图集」同一套算法。同一记录号算一件；穴位模式一件含它各个穴的值（逐个检测的含它各个个的值），都参与定限。改完立即生效（下一件起），Ctrl+Z 一步撤回</source>
+            <translation>Sets the limits from the production measurements of the last %1 parts (SPC series): extremes ± margin (of the range), the same algorithm as "All from Image Set". One record number counts as one part; in cavity mode a part holds the values of all its cavities (per-instance checks: all its instances), and all of them count. Takes effect at once (from the next part); Ctrl+Z undoes it in one step</translation>
         </message>
         <message>
             <source>已按图集给 %1 项定限，下一件起生效（未存盘）</source>
@@ -24083,6 +24360,10 @@ Min %3  Max %4  Mean %5%6</translation>
         <message>
             <source>；</source>
             <translation>; </translation>
+        </message>
+        <message>
+            <source>产线还没有这几项的实测（SPC 里一件都没有）：开线跑几件再按它定。试跑一帧不进 SPC</source>
+            <translation>The line has no measurements for these items yet (nothing in SPC): run a few parts on the line first. Trial runs do not go into SPC</translation>
         </message>
         <message>
             <source>%1.%2：%3</source>
@@ -24945,20 +25226,8 @@ This is not a fault and usually needs no action</translation>
             <translation>Station</translation>
         </message>
         <message>
-            <source>这个检测工位的第一台相机（主帧）；目录里没有的名字先记成模拟相机。要几台在右边「台数」里选</source>
-            <translation>The first camera of this inspection station (main frame); a name not in the catalog starts as a simulated camera. Choose how many cameras in Count on the right</translation>
-        </message>
-        <message>
-            <source> 台</source>
-            <translation> cam(s)</translation>
-        </message>
-        <message>
-            <source>这个工位用几台相机：一次触发每台各拍一张，每台一个图像源；补的相机先挑目录里空着的，不够起新名字（先记成模拟相机）</source>
-            <translation>How many cameras this station uses: each trigger takes one shot per camera, one image source per camera; extra cameras take free catalog cameras first, then new names (simulated at first)</translation>
-        </message>
-        <message>
-            <source>共 %1 台：%2</source>
-            <translation>%1 cameras: %2</translation>
+            <source>加相机</source>
+            <translation>Add camera</translation>
         </message>
         <message>
             <source>相机</source>
@@ -25009,6 +25278,10 @@ This is not a fault and usually needs no action</translation>
             <translation>Simulated camera (%1)</translation>
         </message>
         <message>
+            <source>空着（之后再接）</source>
+            <translation>Empty (connect later)</translation>
+        </message>
+        <message>
             <source> 个拍照位置</source>
             <translation> shot positions</translation>
         </message>
@@ -25031,6 +25304,46 @@ This is not a fault and usually needs no action</translation>
         <message>
             <source>、</source>
             <translation>, </translation>
+        </message>
+        <message>
+            <source>%1（空着）</source>
+            <translation>%1 (empty)</translation>
+        </message>
+        <message>
+            <source>这一台先空着：建好后先记成模拟相机「%1」，之后在图像源里接真相机</source>
+            <translation>This slot stays empty for now: it is created as the simulated camera "%1"; connect the real camera later in the image source</translation>
+        </message>
+        <message>
+            <source>相机目录里没有「%1」：先记成模拟相机，到图像源里再选真相机</source>
+            <translation>"%1" is not in the camera list: it is created as a simulated camera; pick the real camera later in the image source</translation>
+        </message>
+        <message>
+            <source>去掉这一台（%1）</source>
+            <translation>Remove this camera (%1)</translation>
+        </message>
+        <message>
+            <source>检测工位至少要一台相机：先加一台，再去掉这一台</source>
+            <translation>An inspection station needs at least one camera: add another one first, then remove this one</translation>
+        </message>
+        <message>
+            <source>一个检测工位最多 %1 台相机：先去掉一台再加</source>
+            <translation>An inspection station takes at most %1 cameras: remove one before adding another</translation>
+        </message>
+        <message>
+            <source>加一台相机：选相机目录里的，或「空着（之后再接）」先占一个位；也可以直接打一个新名字回车（先记成模拟相机）。一次触发每台各拍一张，每台一个图像源</source>
+            <translation>Add a camera: pick one from the camera list, or "Empty (connect later)" to hold a slot; you can also type a new name and press Enter (created as a simulated camera). One trigger takes one image per camera, each camera gets its own image source</translation>
+        </message>
+        <message>
+            <source>「%1」最多 %2 台相机：%3 没加上，先去掉一台再加</source>
+            <translation>"%1" takes at most %2 cameras: %3 not added; remove one before adding another</translation>
+        </message>
+        <message>
+            <source>「%1」已经有 %2：没有再加</source>
+            <translation>"%1" already has %2: not added again</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
         </message>
     </context>
     <context>
@@ -28685,6 +28998,10 @@ Halt now?</translation>
             <translation>; switched to another solution, so the earlier undo history was discarded</translation>
         </message>
         <message>
+            <source>产线在跑：撤销 / 重做切方案会停线换型——先停线再撤，或在顶栏方案下拉里换</source>
+            <translation>The line is running: undoing / redoing a solution switch would stop the line to switch — stop the line first, or switch with the solution menu in the top bar</translation>
+        </message>
+        <message>
             <source>产线在跑：撤销 / 重做切配方会停线换型——先停线再撤，或在顶栏配方下拉里换</source>
             <translation>The line is running: undoing / redoing a recipe switch would stop the line to switch — stop the line first, or switch with the recipe menu in the top bar</translation>
         </message>
@@ -28725,6 +29042,10 @@ Halt now?</translation>
 在顶栏的配方下拉里选它就能切过去。</source>
             <translation>The solution was created (%1) but could not be switched to: %2
 Pick it in the recipe list in the top bar to switch to it.</translation>
+        </message>
+        <message>
+            <source>新建方案「%1」</source>
+            <translation>New solution “%1”</translation>
         </message>
         <message>
             <source>；之前的撤销记录已作废</source>
@@ -28795,10 +29116,6 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
             <translation>Assembly trunk steps have no more settings: click the card on the stage board to edit its parameters</translation>
         </message>
         <message>
-            <source>判定 · 上下限</source>
-            <translation>Judge · limits</translation>
-        </message>
-        <message>
             <source>输出 · 配方参数和结果</source>
             <translation>Output · recipe parameters and results</translation>
         </message>
@@ -28829,6 +29146,42 @@ Pick it in the recipe list in the top bar to switch to it.</translation>
         <message>
             <source>模板</source>
             <translation>Template</translation>
+        </message>
+        <message>
+            <source>判定</source>
+            <translation>Verdict</translation>
+        </message>
+        <message>
+            <source>对位工位的参数在中间的六步页里改。</source>
+            <translation>Alignment station parameters are edited in the six-step page in the middle.</translation>
+        </message>
+        <message>
+            <source>判定这一页没有工具参数。上下限在中间的表里改；每个工具自己的判定限在它的参数里「判定」那一组。</source>
+            <translation>This page has no tool parameters. Edit the limits in the table in the middle; each tool's own judge limits are in its "Judge" parameter group.</translation>
+        </message>
+        <message>
+            <source>这一步没有工具参数。</source>
+            <translation>This step has no tool parameters.</translation>
+        </message>
+        <message>
+            <source>叠加：最近一次试跑</source>
+            <translation>Overlay: latest trial run</translation>
+        </message>
+        <message>
+            <source>产线最近一件的图与叠加</source>
+            <translation>Image and overlay of the latest line part</translation>
+        </message>
+        <message>
+            <source>叠加：产线最近一件</source>
+            <translation>Overlay: latest line part</translation>
+        </message>
+        <message>
+            <source>还没跑过：先点「试跑一帧」</source>
+            <translation>Not run yet: click "Trial Run" first</translation>
+        </message>
+        <message>
+            <source>%1 · %2</source>
+            <translation>%1 · %2</translation>
         </message>
         <message>
             <source>还没有图像源：在左下工具库「采集」里双击「图像源」加进来</source>
@@ -29515,6 +29868,49 @@ Starting now will judge every part NG. Start anyway?</translation>
         </message>
     </context>
     <context>
+        <name>quartz::ui::SideParamPanel</name>
+        <message>
+            <source>判定</source>
+            <translation>Verdict</translation>
+        </message>
+        <message>
+            <source>专家</source>
+            <translation>Expert</translation>
+        </message>
+        <message>
+            <source>显示</source>
+            <translation>Show</translation>
+        </message>
+        <message>
+            <source>在左边的工具流程里点一个工具：判定与专家参数在这里，常用参数与前后连接在中间的工具面板</source>
+            <translation>Click a tool in the tool flow on the left: its judge and expert parameters are here; common parameters and connections are in the tool panel in the middle</translation>
+        </message>
+        <message>
+            <source>群组没有自己的参数：成员的常用数值在中间的工具面板上改</source>
+            <translation>A group has no parameters of its own: edit the members' common values in the tool panel in the middle</translation>
+        </message>
+        <message>
+            <source>这个工具没有判定 / 专家参数：常用参数在中间的工具面板上</source>
+            <translation>This tool has no judge / expert parameters: common parameters are in the tool panel in the middle</translation>
+        </message>
+        <message>
+            <source>打开编辑框改这一项</source>
+            <translation>Open an editor to change this item</translation>
+        </message>
+        <message>
+            <source>选目录</source>
+            <translation>Choose Folder</translation>
+        </message>
+        <message>
+            <source>选文件</source>
+            <translation>Choose File</translation>
+        </message>
+        <message>
+            <source>这里只显示摘要、不能在这一格改：到中间工具面板的卡片上点开改</source>
+            <translation>This shows a summary only and cannot be edited here: open it from the card in the tool panel in the middle</translation>
+        </message>
+    </context>
+    <context>
         <name>quartz::ui::SolutionLock</name>
         <message>
             <source>两次输入的口令不一致</source>
@@ -29583,16 +29979,8 @@ Starting now will judge every part NG. Start anyway?</translation>
             <translation>Camera %1 is not in the solution (it is the default simulated camera): add it to the solution in Devices on the top bar first</translation>
         </message>
         <message>
-            <source>触发</source>
-            <translation>Trigger</translation>
-        </message>
-        <message>
             <source>硬触发同步在装配向导「相机同步」里改</source>
             <translation>Hardware sync is changed in the assembly wizard's "Camera sync"</translation>
-        </message>
-        <message>
-            <source>这个工位怎么出图：连续 = 一直拍；软触发 = 软件 / 单次按钮叫一张；硬触发 = 相机等外部信号。超时、边沿、延时与 IO 触发在顶栏「设备」里改</source>
-            <translation>How this station gets images: Continuous = keeps grabbing; Software trigger = software / the single-shot button asks for one; Hardware trigger = the camera waits for an external signal. Timeout, edge, delay and IO trigger are under "Devices" on the top bar</translation>
         </message>
         <message>
             <source>相机</source>
@@ -29611,6 +29999,42 @@ Starting now will judge every part NG. Start anyway?</translation>
             <translation>%1 (main)</translation>
         </message>
         <message>
+            <source>来源是图片文件夹：相机、曝光、增益只对相机采集有效（图像来源改成「相机采集」才起作用）</source>
+            <translation>The source is an image folder: camera, exposure and gain only apply to camera capture (switch the image source to Camera to use them)</translation>
+        </message>
+        <message>
+            <source>来源是单张图片：相机、曝光、增益只对相机采集有效（图像来源改成「相机采集」才起作用）</source>
+            <translation>The source is a single image: camera, exposure and gain only apply to camera capture (switch the image source to Camera to use them)</translation>
+        </message>
+        <message>
+            <source>这个工位没接相机：相机、曝光、增益先不起作用</source>
+            <translation>This station has no camera: camera, exposure and gain have no effect yet</translation>
+        </message>
+        <message>
+            <source>选目录</source>
+            <translation>Choose Folder</translation>
+        </message>
+        <message>
+            <source>选文件</source>
+            <translation>Choose File</translation>
+        </message>
+        <message>
+            <source>曝光、增益改的是这台；这个图像源读哪台在右栏「图像源读」里改</source>
+            <translation>Exposure and gain apply to this camera; which camera this source reads is set in the right column (Source reads)</translation>
+        </message>
+        <message>
+            <source>给这个工位再加一台相机（先记成模拟相机，在顶栏「设备」里接真相机）；一次触发每台各拍一张。要让工具读它：工具库里再加一个图像源（自动读空着的那台），或在右栏「图像源读」里选</source>
+            <translation>Add another camera to this station (recorded as a simulated camera; connect the real one under Devices in the top bar); each trigger takes one image per camera. To have a tool read it, add another image source from the tool library (it takes the free camera) or pick it in the right column (Source reads)</translation>
+        </message>
+        <message>
+            <source>图像源「%1」在读它：先在右栏「图像源读」里把它改读别的相机，或者删掉那个图像源</source>
+            <translation>Image source "%1" reads it: first make it read another camera in the right column (Source reads), or delete that image source</translation>
+        </message>
+        <message>
+            <source>%1 · %2</source>
+            <translation>%1 · %2</translation>
+        </message>
+        <message>
             <source> µs</source>
             <translation> µs</translation>
         </message>
@@ -29619,12 +30043,44 @@ Starting now will judge every part NG. Start anyway?</translation>
             <translation> dB</translation>
         </message>
         <message>
-            <source>移除</source>
-            <translation>Remove</translation>
+            <source>触发（工位）</source>
+            <translation>Trigger (station)</translation>
         </message>
         <message>
-            <source>图像源「%1」在读它：先在下面把它改读别的相机，或者删掉那个图像源</source>
-            <translation>Image source "%1" reads it: point it at another camera below, or delete that image source</translation>
+            <source>这个工位怎么出图：连续 = 一直拍；软触发 = 软件 / 单次按钮叫一张；硬触发 = 相机等外部信号。超时在右栏「等帧超时」改；边沿、延时与 IO 触发在顶栏「设备」里改</source>
+            <translation>How this station gets images: continuous = keeps capturing; software = the software / single-shot button asks for one; hardware = the camera waits for an external signal. The timeout is in the right column (Frame timeout); edge, delay and IO trigger under Devices in the top bar</translation>
+        </message>
+        <message>
+            <source>来源是图片：连续 = 按右栏「帧率」逐张回放；软触发 = 叫一次出一张；硬触发要相机等外部信号</source>
+            <translation>The source is pictures: continuous = replays them at the frame rate in the right column; software = one image per request; hardware needs a camera waiting for an external signal</translation>
+        </message>
+        <message>
+            <source>开</source>
+            <translation>on</translation>
+        </message>
+        <message>
+            <source>关</source>
+            <translation>off</translation>
+        </message>
+        <message>
+            <source>像素当量</source>
+            <translation>Pixel size</translation>
+        </message>
+        <message>
+            <source>%1 mm/px（工位标定）</source>
+            <translation>%1 mm/px (station calibration)</translation>
+        </message>
+        <message>
+            <source>标定文件没装载（工位没起来，或文件坏了）</source>
+            <translation>Calibration file not loaded (the station did not start, or the file is broken)</translation>
+        </message>
+        <message>
+            <source>没标定（结果是像素）</source>
+            <translation>Not calibrated (results are in pixels)</translation>
+        </message>
+        <message>
+            <source>移除</source>
+            <translation>Remove</translation>
         </message>
         <message>
             <source>、</source>
@@ -29639,52 +30095,8 @@ Starting now will judge every part NG. Start anyway?</translation>
             <translation>Add a camera</translation>
         </message>
         <message>
-            <source>给这个工位再加一台相机（先记成模拟相机，在顶栏「设备」里接真相机）；一次触发每台各拍一张。要让工具读它：工具库里再加一个图像源（自动读空着的那台），或在下面「读哪台」里选</source>
-            <translation>Add another camera to this station (simulated at first; connect the real camera under Devices in the top bar); each trigger takes one shot per camera. To let tools read it, add another image source from the tool library (it takes the free camera) or pick it under Reads below</translation>
-        </message>
-        <message>
-            <source>像素当量：%1 mm/px（工位标定）</source>
-            <translation>Pixel size: %1 mm/px (station calibration)</translation>
-        </message>
-        <message>
-            <source>像素当量：标定文件没装载（工位没起来，或文件坏了）</source>
-            <translation>Pixel size: the calibration file is not loaded (station not running, or the file is broken)</translation>
-        </message>
-        <message>
-            <source>像素当量：没标定</source>
-            <translation>Pixel size: not calibrated</translation>
-        </message>
-        <message>
             <source>去标定…</source>
             <translation>Calibrate…</translation>
-        </message>
-        <message>
-            <source>%1 读</source>
-            <translation>%1 reads</translation>
-        </message>
-        <message>
-            <source>第一台（%1）</source>
-            <translation>First camera (%1)</translation>
-        </message>
-        <message>
-            <source>第一台</source>
-            <translation>First camera</translation>
-        </message>
-        <message>
-            <source>%1（不在工位相机里）</source>
-            <translation>%1 (not one of the station cameras)</translation>
-        </message>
-        <message>
-            <source>%1（加进本工位）</source>
-            <translation>%1 (add to this station)</translation>
-        </message>
-        <message>
-            <source>%1（加进本工位；%2 也在用）</source>
-            <translation>%1 (add to this station; also used by %2)</translation>
-        </message>
-        <message>
-            <source>新增一台相机…</source>
-            <translation>New camera…</translation>
         </message>
     </context>
     <context>
@@ -30089,6 +30501,10 @@ Starting now will judge every part NG. Start anyway?</translation>
     </context>
     <context>
         <name>quartz::ui::StepBar</name>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
+        </message>
         <message>
             <source>点一下选中「%1」</source>
             <translation>Click to select "%1"</translation>
@@ -31164,6 +31580,18 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>换到这个工具的工作区：输入图、连线、结果、触发都在那里（左上「‹ 模板」回来）</source>
             <translation>Switch to this tool's workspace: input image, connections, results and triggers are there ("‹ Template" at the top left brings you back)</translation>
+        </message>
+        <message>
+            <source>画模板</source>
+            <translation>Draw template</translation>
+        </message>
+        <message>
+            <source>在图上画；画好点「训练」</source>
+            <translation>Draw on the image; press Train when done</translation>
+        </message>
+        <message>
+            <source>模型框、掩模、负区域、原点画了先进草稿，点「训练」才生效（回测、留版本）；擦边在调机时马上重训</source>
+            <translation>Model box, mask, clutter region and origin go into the draft first and take effect when you press Train (backtest, new version); erasing an edge retrains right away during setup</translation>
         </message>
         <message>
             <source>用当前这张图训练：自动拿最近的生产图回测、留一个版本；比之前差也照样换上并标红（训练图上都找不到才不换），后悔用「撤回」或 Ctrl+Z</source>
@@ -33444,6 +33872,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>More settings...</translation>
         </message>
         <message>
+            <source>加到卡片上</source>
+            <translation>Add as a card</translation>
+        </message>
+        <message>
             <source>规则表、穴位示教、幅值曲线拖阈值、标准形状、模板包导出导入这几样还在节点设置窗口里：从这里打开</source>
             <translation>The rule table, cavity teaching, profile threshold dragging, standard shapes and template bundle export/import are still in the node setup window: open it from here</translation>
         </message>
@@ -33454,6 +33886,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>删除这个工具</source>
             <translation>Delete this tool</translation>
+        </message>
+        <message>
+            <source>加一项读数</source>
+            <translation>Add a readout</translation>
         </message>
         <message>
             <source>把其余结果加成页签</source>
@@ -33478,6 +33914,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>群组</source>
             <translation>Group</translation>
+        </message>
+        <message>
+            <source>这个工具没有可调的参数</source>
+            <translation>This tool has no adjustable parameters</translation>
+        </message>
+        <message>
+            <source>这个工具的参数都在右栏；右键这里可以把参数加到卡片上</source>
+            <translation>This tool's parameters are in the right column; right-click here to add a parameter as a card</translation>
         </message>
         <message>
             <source>输入图：没连</source>
@@ -33832,6 +34276,34 @@ Recipe result "%2"</translation>
             <translation>Pick the results to write to the PLC</translation>
         </message>
         <message>
+            <source>%1 张（点开排顺序）</source>
+            <translation>%1 images (open to set the order)</translation>
+        </message>
+        <message>
+            <source>输入图还没连上：点下拉选一张</source>
+            <translation>The input image is not connected: pick one from the drop-down</translation>
+        </message>
+        <message>
+            <source>点下拉换一张输入图；右键「连接自…」</source>
+            <translation>Use the drop-down to pick another input image; right-click for "Connect from..."</translation>
+        </message>
+        <message>
+            <source>（上游没有能读的图）</source>
+            <translation>(no readable image upstream)</translation>
+        </message>
+        <message>
+            <source>点一下：预览条显示「%1」这张图</source>
+            <translation>Click: show the "%1" image in the preview</translation>
+        </message>
+        <message>
+            <source>右键：连接至… / 设上下限… / 设为配方结果 / 加一项读数</source>
+            <translation>Right-click: Connect to... / Set limits... / Make recipe result / Add a readout</translation>
+        </message>
+        <message>
+            <source>点一下：改连接（连接自… / 断开）</source>
+            <translation>Click: change the connection (Connect from... / Disconnect)</translation>
+        </message>
+        <message>
             <source>未标定：结果是像素（px）</source>
             <translation>Not calibrated: results are in pixels (px)</translation>
         </message>
@@ -33925,6 +34397,34 @@ Recipe result "%2"</translation>
         <message>
             <source>触发</source>
             <translation>Trigger</translation>
+        </message>
+        <message>
+            <source>← 接在%1后面</source>
+            <translation>← after %1</translation>
+        </message>
+        <message>
+            <source>工位的第一个工具</source>
+            <translation>First tool of the station</translation>
+        </message>
+        <message>
+            <source>必填，还没连</source>
+            <translation>required, not connected yet</translation>
+        </message>
+        <message>
+            <source>没连</source>
+            <translation>not connected</translation>
+        </message>
+        <message>
+            <source>%1连不上</source>
+            <translation>%1 cannot be reached</translation>
+        </message>
+        <message>
+            <source>接在%1后面</source>
+            <translation>after %1</translation>
+        </message>
+        <message>
+            <source>%1：%2</source>
+            <translation>%1: %2</translation>
         </message>
     </context>
     <context>

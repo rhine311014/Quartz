@@ -521,6 +521,40 @@ TEST_CASE("Q14a UiEditSession: restoring the factory replaces the current view o
     CHECK(s.doc() == doc);
 }
 
+// 20261104 ZJH 调机界面重排 P4 评审修复第 1 条：「恢复出厂」也照出厂代号走——恢复出来的是这份文档那一代的出厂；
+// 装配方案里恢复的装配出厂存下来，装配工位删光后回的是那一代的检测出厂（新文档：没有左栏；老文件：带左栏）
+TEST_CASE("P4 fix: restoring the factory follows the factory generation of the document") {
+    const QVector<UiWidget> vecNew = uiViewFromLegacy(ScreenLayout::defaultLayout(), QStringLiteral("t"), QStringLiteral("t")).vecWidgets;       // 20261104 ZJH 新检测出厂
+    const QVector<UiWidget> vecRail = uiViewFromLegacy(ScreenLayout::railFactoryLayout(), QStringLiteral("t"), QStringLiteral("t")).vecWidgets;  // 20261104 ZJH 带左栏的检测出厂
+    const QVector<UiWidget> vecAsm = uiViewFromLegacy(ScreenLayout::defaultAssemblyLayout(), QStringLiteral("t"), QStringLiteral("t")).vecWidgets;   // 20261104 ZJH 装配出厂
+    // 20261104 ZJH ① 没存过布局的文档、装配方案：view2 被人改过，恢复出厂 → 装配出厂；存盘后在检测方案里读回 → 新出厂（没有左栏）
+    UiDoc docNew = adaptUiDocToSolution(UiDoc(), true);   // 20261104 ZJH 没存过布局 + 装配工位
+    docNew.vecViews[1].vecWidgets.removeFirst();          // 20261104 ZJH view2 被人改过
+    UiEditSession sNew(docNew, true);
+    REQUIRE(sNew.setCurrentView(1));
+    CHECK(sNew.restoreFactory());
+    CHECK(sNew.currentView().vecWidgets == vecAsm);
+    CHECK(adaptUiDocToSolution(UiDoc::fromJson(sNew.doc().toJson()), false).vecViews.at(1).vecWidgets == vecNew);
+    // 20261104 ZJH ② 老文件（没有出厂代号）读出来的文档：装配方案里恢复 → 装配出厂；读回检测方案 → 带左栏那一代
+    QJsonObject jsOld = docNew.toJson();
+    jsOld.remove(QStringLiteral("factoryGen"));   // 20261104 ZJH 11-04 之前存的没有代号
+    UiEditSession sOld(UiDoc::fromJson(jsOld), true);
+    REQUIRE(sOld.setCurrentView(1));
+    CHECK(sOld.restoreFactory());
+    CHECK(sOld.currentView().vecWidgets == vecAsm);
+    CHECK(adaptUiDocToSolution(UiDoc::fromJson(sOld.doc().toJson()), false).vecViews.at(1).vecWidgets == vecRail);
+    // 20261104 ZJH ③ 老文件、检测方案里恢复出厂：带左栏的检测出厂（那一代的出厂；不在同一份文档里混两代）
+    UiEditSession sOldInsp(UiDoc::fromJson(jsOld), false);
+    REQUIRE(sOldInsp.setCurrentView(1));
+    CHECK(sOldInsp.restoreFactory());
+    CHECK(sOldInsp.currentView().vecWidgets == vecRail);
+    // 20261104 ZJH ④ 新文档、检测方案里恢复出厂：新检测出厂
+    UiEditSession sNewInsp(docNew, false);
+    REQUIRE(sNewInsp.setCurrentView(1));
+    CHECK(sNewInsp.restoreFactory());
+    CHECK(sNewInsp.currentView().vecWidgets == vecNew);
+}
+
 TEST_CASE("Q14a UiEditSession: coverage warnings name covered data widgets and widgets drawn over image widgets") {
     UiDoc doc = oneViewDoc();
     put(&doc, "rect#1", "rect", QRect(0, 0, 50, 50));         // 20261019 ZJH 在判定块下面：不算压
