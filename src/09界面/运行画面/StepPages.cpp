@@ -101,8 +101,10 @@ void JudgeStepPage::showRecord(const RecordView& view, const QString& strCaption
     m_pCaption->setText(strCaption);      // 20261104 ZJH 小字
     m_pCaption->setToolTip(strCaption);   // 20261104 ZJH 截断时悬停看全
     // 20261104 ZJH P3 评审第 6 条：判定页开着时每秒一轮（新记录 / 试跑排的总表刷新）都来这里——同一条（同一帧、同一份显示包、同工位同序号）不再整幅重画
+    // 20261104 ZJH P4 评审修复第 7 条：「同一条记录」再认件号——运行序号、件号任一个不同就是另一条，重画（别的字段变了、帧与显示包与记录号都同：还是这一条）
     const bool bSame = m_bHasLast && m_pLastFrame.get() == static_cast<const void*>(view.pFrame.get())
-                       && m_pLastDisplay.get() == static_cast<const void*>(view.pDisplay.get()) && m_strLastStation == view.strStation && m_nLastSeq == view.nRunSeq;
+                       && m_pLastDisplay.get() == static_cast<const void*>(view.pDisplay.get()) && m_strLastStation == view.strStation && m_nLastSeq == view.nRunSeq
+                       && m_nLastPartNo == view.nPartNo;   // 20261104 ZJH 件号也同
     if (bSame) return;                    // 20261104 ZJH 同一条：小字换了就够了
     m_pView->showRecord(view);            // 20261104 ZJH 画（页藏着时视图只记下，露出时补画）
     ++m_nDraws;                           // 20261104 ZJH P3 评审第 6 条：数一回（用例看同一条记录重不重画）
@@ -111,6 +113,7 @@ void JudgeStepPage::showRecord(const RecordView& view, const QString& strCaption
     m_pLastDisplay = view.pDisplay;       // 20261104 ZJH 同上
     m_strLastStation = view.strStation;   // 20261104 ZJH 工位
     m_nLastSeq = view.nRunSeq;            // 20261104 ZJH 序号
+    m_nLastPartNo = view.nPartNo;         // 20261104 ZJH P4 评审修复第 7 条：件号
 }
 
 // 20261104 ZJH 选中判定工具开的：露「工具页」；空 = 藏

@@ -151,6 +151,7 @@ private:
     QStringList m_lstCardKeys;                    // 20261104 ZJH 这一轮露着的卡（顺序）
     QPointer<QLineEdit> m_pPathEdit;              // 20261104 ZJH P3 评审第 1 条：这一轮的图片路径框（没有路径卡 = 空）
     QString m_strPathNode;                        // 20261104 ZJH 路径框属于哪个图像源（建卡那一刻的）
+    QString m_strPathStation;                     // 20261104 ZJH P4 评审修复第 3 条：路径框属于哪个工位（建卡那一刻的；延后补交到点时核对）
     bool m_bRebuilding = false;                   // 20261104 ZJH P3 评审第 1 条：正在重摆（这时不交路径：旧框藏起失焦那一次挡住、延后补交）
 };
 

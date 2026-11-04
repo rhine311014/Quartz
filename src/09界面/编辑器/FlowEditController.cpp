@@ -3776,6 +3776,10 @@ void FlowEditController::loadStation(const QString& strStation) {
     // 20261104 ZJH P3 评审第 2 条：右栏工位级数值行（等帧超时）停手中的那一下——属于此刻这个工位：换走之前先交（m_strStation 还是它；
     // 交出去的那一跳若重铺、嵌套进来一次本函数，那时已经没有停手中的了）
     if (m_pSideParams) m_pSideParams->flushPending();
+    // 20261104 ZJH P4 评审修复第 3 条：图像源卡片停手中的曝光 / 增益、路径框打了字没回车的——也属于此刻这个工位：换走之前先交
+    //（不抢焦点的入口换工位——远程换型、PLC 切显示、程序化点格子——路径框不失焦，原来要到重摆那一下才延后补交，那时已是新工位，按节点名写进了新工位的同名图像源）。
+    // 卡片随宿主没了时守卫指针为空，跳过
+    if (m_pSourceCams) m_pSourceCams->flushPending();
     // 20260930 ZJH 大图框选进行中先按「取消」收掉——必须排在最前：下面 leaveLocalResult / 清预览会动画面，
     // 而 HalconView::clear() 不摘 drawing object，留着就是一个挂在新工位画面上的孤儿手柄；
     // 框的目标钉的是**上一个**工位的节点，跨工位收尾会把框写到别处

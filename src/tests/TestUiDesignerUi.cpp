@@ -903,10 +903,17 @@ int scenarioRunPlace2() {
     // 20261019 ZJH 评审 B-6：没被人改过的出厂随方案类型换（检测方案收到装配出厂 → 检测出厂）
     pWin->setUiDoc(UiDoc::factoryDoc(true));
     pump(50);
-    // 20261104 ZJH 调机界面重排 P4：装配出厂带左栏，属于带左栏那一代——回检测方案换成带左栏的检测出厂（存过的布局左栏照旧），不是没有左栏的新出厂
+    // 20261104 ZJH 调机界面重排 P4 评审修复第 1 条：装配出厂两代共用，看文档的出厂代号——本版的出厂文档回检测方案换成没有左栏的新出厂
+    expect(pWin->uiDoc() == UiDoc::factoryDoc(false), "an untouched assembly factory document of this version follows the inspection solution (to the new factory without the rail)");
+    // 20261104 ZJH 老文件（11-04 之前存的，带左栏那一代）里的装配出厂：回检测方案换成带左栏的检测出厂（存过的布局左栏照旧）
+    UiDoc docAsmOld = UiDoc::factoryDoc(true);
+    docAsmOld.nFactoryGen = kUiFactoryGenRail;
+    pWin->setUiDoc(docAsmOld);
+    pump(50);
     UiDoc docRailInsp = UiDoc::factoryDoc(false);   // 20261104 ZJH 视图编号、名字、运行视图同出厂
+    docRailInsp.nFactoryGen = kUiFactoryGenRail;    // 20261104 ZJH 适配不改代号
     for (UiView& v : docRailInsp.vecViews) v.vecWidgets = uiViewFromLegacy(ScreenLayout::railFactoryLayout(), v.strId, v.strName).vecWidgets;   // 20261104 ZJH 控件换成带左栏的检测出厂
-    expect(pWin->uiDoc() == docRailInsp, "an untouched assembly factory document follows the inspection solution (to the inspection factory of its generation, with the rail)");
+    expect(pWin->uiDoc() == docRailInsp, "an untouched assembly factory view of an old file follows the inspection solution (to the inspection factory of its generation, with the rail)");
     // 20261019 ZJH 评审 B-12：生产态调 openUiDesigner 不开（工程师也不开——操作员先被权限那道闸挡掉，照不出态那道闸；变异 R11）
     PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261019 ZJH 工程师：view2
     pump(150);
@@ -6663,7 +6670,7 @@ int scenarioUndo(const QString& strRoot) {
         expect(pSession->stack()->index() == nStart + 1, "two quick property panel commits of one key are one step", QString::number(pSession->stack()->index() - nStart));
         const QString strNode = s2Node()->strName;
         s2Node()->params.set(QStringLiteral("undoProbe2"), 5);   // 20261025 ZJH 上下限总表写了
-        emit pSheet->limitWritten(QStringLiteral("S2"), strNode, QStringLiteral("undoProbe2"));
+        emit pSheet->limitWritten(QStringLiteral("S2"), strNode, QStringLiteral("undoProbe2"), QString());
         pump(50);
         expect(pSession->stack()->index() == nStart + 2, "a limit sheet write is one more step", QString::number(pSession->stack()->index() - nStart));
         expect(pTop->undoButton()->toolTip().contains(QStringLiteral("undoProbe2")), "hover names the limit sheet step", pTop->undoButton()->toolTip());
@@ -8189,6 +8196,26 @@ int scenarioJudgePage(const QString& strRoot) {
         pump(150);
         expect(pJudge->drawCount() == nDraws0, "the same record refreshed twice does not redraw the big image",
                QStringLiteral("%1 -> %2").arg(nDraws0).arg(pJudge->drawCount()));
+        // 20261104 ZJH P4 评审修复第 7 条：去重认「同一条记录」——同一份帧与显示包、别的字段变了不重画；记录号（运行序号 / 件号）不同就重画
+        RecordView rvA;                                                  // 20261104 ZJH 一条记录（不带帧：留原图只换叠加）
+        rvA.strStation = QStringLiteral("S1");                           // 20261104 ZJH 工位
+        rvA.nRunSeq = 70;                                                // 20261104 ZJH 运行序号
+        rvA.nPartNo = 700;                                               // 20261104 ZJH 件号
+        rvA.pDisplay = std::make_shared<qv::DisplayPack>();              // 20261104 ZJH 显示包
+        pJudge->showRecord(rvA, QStringLiteral("A"));
+        const int nDrawsA = pJudge->drawCount();                         // 20261104 ZJH 画了这一条之后
+        RecordView rvSame = rvA;                                         // 20261104 ZJH 同一条：只是结果字段变了
+        rvSame.bOk = !rvA.bOk;
+        pJudge->showRecord(rvSame, QStringLiteral("A2"));
+        RecordView rvSeq = rvA;                                          // 20261104 ZJH 同一份帧与显示包、运行序号不同
+        rvSeq.nRunSeq = 71;
+        pJudge->showRecord(rvSeq, QStringLiteral("B"));
+        RecordView rvPart = rvSeq;                                       // 20261104 ZJH 再换件号（运行序号同上一条）
+        rvPart.nPartNo = 701;
+        pJudge->showRecord(rvPart, QStringLiteral("C"));
+        expect(nDrawsA == nDraws0 + 1 && pJudge->drawCount() == nDrawsA + 2,
+               "same frame and pack: another field changed does not redraw, a different run number or part number does",
+               QStringLiteral("%1 -> %2 -> %3").arg(nDraws0).arg(nDrawsA).arg(pJudge->drawCount()));
     }
     // 20261104 ZJH ⑤ 在工具流程上点「判定」工具：还是判定页（工具模式）
     expect(pView->clickNode(kJudge), "click the judge tool on the tool flow");
@@ -8281,7 +8308,8 @@ int scenarioJudgeRecent(const QString& strRoot) {
         qv::FlowNode calc;
         calc.strName = kCalc;                                                // 20261104 ZJH 节点名
         calc.strType = QStringLiteral("Calc");                               // 20261104 ZJH 类型
-        calc.params.set(QStringLiteral("rules"), QStringLiteral(R"js([{"name": "间距", "expr": "{%1.value}", "min": 0, "max": 1000}])js").arg(kCal));   // 20261104 ZJH 一条规则
+        // 20261104 ZJH 两条规则（20261104 ZJH P4 评审修复第 4 条：第二条「偏移」——1 s 内改同一节点的两条规则要是两步撤销）
+        calc.params.set(QStringLiteral("rules"), QStringLiteral(R"js([{"name": "间距", "expr": "{%1.value}", "min": 0, "max": 1000}, {"name": "偏移", "expr": "{%1.value}", "min": 0, "max": 500}])js").arg(kCal));
         st.flow.nodes << src << cal << judge << calc;                        // 20261104 ZJH 四个节点
         st.flow.edges << qv::FlowEdge{kSrc, kCal} << qv::FlowEdge{kCal, kJudge} << qv::FlowEdge{kCal, kCalc};   // 20261104 ZJH 图像源 → 卡尺 → 判定 / 计算
     }), "rig set up");
@@ -8432,6 +8460,31 @@ int scenarioJudgeRecent(const QString& strRoot) {
             pump(300);
             expect(std::abs(fnRuleMax() - 1000.0) < 1e-9, "undo puts the calc rule's limit back", fnParam(kCalc, QStringLiteral("rules")).toString());
         }
+        // 20261104 ZJH ⑤c P4 评审修复第 4 条：1 s 内改同一个计算节点的两条规则——合并键带规则名，是两步（原来只到 rules，合成一步、一次撤销两条全退）
+        const auto fnRuleMaxOf = [&fnParam, kCalc](const QString& strRule) {   // 20261104 ZJH 规则原文里某一条的上限
+            for (const QJsonValue& v : QJsonDocument::fromJson(fnParam(kCalc, QStringLiteral("rules")).toString().toUtf8()).array()) {
+                if (v.toObject().value(QStringLiteral("name")).toString() == strRule) return v.toObject().value(QStringLiteral("max")).toDouble(-1.0);
+            }
+            return -1.0;   // 20261104 ZJH 没有这一条
+        };
+        pump(1100);   // 20261104 ZJH 与上面那几步隔开 1 s 以上（只看下面两次之间合不合）
+        const int nIdx3 = pSession->stack()->index();   // 20261104 ZJH 撤销栈此刻
+        const int nA = p3dRowOf(pSheet, kCalc, QStringLiteral("间距"));   // 20261104 ZJH 第一条那一行
+        if (pTable && nA >= 0) pTable->item(nA, 3)->setText(QStringLiteral("700"));   // 20261104 ZJH 间距上限 700
+        pump(150);
+        const int nB = p3dRowOf(pSheet, kCalc, QStringLiteral("偏移"));   // 20261104 ZJH 第二条那一行（表重建过：重找）
+        if (pTable && nB >= 0) pTable->item(nB, 3)->setText(QStringLiteral("400"));   // 20261104 ZJH 偏移上限 400（距上一次不到 1 s）
+        pump(300);
+        expect(nA >= 0 && nB >= 0 && std::abs(fnRuleMaxOf(QStringLiteral("间距")) - 700.0) < 1e-9 && std::abs(fnRuleMaxOf(QStringLiteral("偏移")) - 400.0) < 1e-9,
+               "both rules of the calc node are written", fnParam(kCalc, QStringLiteral("rules")).toString());
+        expect(pSession->stack()->index() == nIdx3 + 2, "two rules of one node edited within a second are two undo steps", QString::number(pSession->stack()->index() - nIdx3));
+        pWin->undoRedo(true);   // 20261104 ZJH 撤销一次：只退第二条
+        pump(300);
+        expect(std::abs(fnRuleMaxOf(QStringLiteral("偏移")) - 500.0) < 1e-9 && std::abs(fnRuleMaxOf(QStringLiteral("间距")) - 700.0) < 1e-9,
+               "one undo takes back only the second rule", fnParam(kCalc, QStringLiteral("rules")).toString());
+        pWin->undoRedo(true);   // 20261104 ZJH 再撤一次：第一条也退回
+        pump(300);
+        expect(std::abs(fnRuleMaxOf(QStringLiteral("间距")) - 1000.0) < 1e-9, "the next undo takes back the first rule", fnParam(kCalc, QStringLiteral("rules")).toString());
     }
     // 20261104 ZJH ⑥ 总表单独核：突出一个工具——它的行排前、加粗；取消突出回原顺序
     auto* pLone = new LimitSheetPanel();   // 20261104 ZJH 故意不释放
@@ -8500,6 +8553,21 @@ int scenarioP4Production(const QString& strRoot) {
         expect(rcA.top() == rcB.top() && rcA.height() == rcB.height() && rcA.right() < rcB.left(), "the two stations sit side by side (same row, no overlap)",
                rectText(rcA) + QLatin1Char(' ') + rectText(rcB));
         expect(rcA.width() * 5 >= pGrid->width() * 2 && rcB.width() * 5 >= pGrid->width() * 2, "each tile takes about half the grid width", rectText(rcA) + QStringLiteral(" of ") + QString::number(pGrid->width()));
+        // 20261104 ZJH P4 评审修复第 5 条：没有左栏，点格子照样切工位（格子 → 隐藏的左栏程序化选中 → 同左栏点行那一份切工位逻辑）。真鼠标按在格子上
+        const auto fnClickTile = [](StationTile* pTile) {
+            const QPointF pt(4, 4);   // 20261104 ZJH 格子左上角（顶部条）
+            QMouseEvent press(QEvent::MouseButtonPress, pt, pTile->mapToGlobal(pt), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(pTile, &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, pt, pTile->mapToGlobal(pt), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(pTile, &release);
+            pump(100);
+        };
+        fnClickTile(lstTiles.at(1));   // 20261104 ZJH 点右边 S2 那一格
+        expect(!pRail->isVisible() && pWin->currentStation() == QStringLiteral("S2") && pRail->currentStation() == QStringLiteral("S2") && pGrid->selected() == QStringLiteral("S2"),
+               "no rail on screen: clicking S2's tile switches to S2 (the hidden rail follows, the frame moves to the tile)",
+               pWin->currentStation() + QLatin1Char(' ') + pRail->currentStation() + QLatin1Char(' ') + pGrid->selected());
+        fnClickTile(lstTiles.at(0));   // 20261104 ZJH 点回 S1
+        expect(pWin->currentStation() == QStringLiteral("S1") && pGrid->selected() == QStringLiteral("S1"), "clicking S1's tile switches back", pWin->currentStation() + QLatin1Char(' ') + pGrid->selected());
     }
     {   // 20261104 ZJH 窗口最小尺寸：去掉左栏后照样不超过台架窗口
         const QSize szMin = pWin->centralWidget() ? pWin->centralWidget()->minimumSizeHint() : QSize();   // 20261104 ZJH 中央区最小尺寸
@@ -8517,6 +8585,7 @@ int scenarioP4Production(const QString& strRoot) {
                                    UiWidget{QStringLiteral("checks"), QStringLiteral("checks"), QRect(902, 202, 298, 396), {}},   // 20261104 ZJH 检查项
                                    UiWidget{QStringLiteral("sideTabs"), QStringLiteral("sideTabs"), QRect(902, 602, 298, 198), {}}};   // 20261104 ZJH 右栏页签
     for (UiView& v : docOld.vecViews) v.vecWidgets = vecOld;   // 20261104 ZJH 两个视图都是它
+    docOld.nFactoryGen = kUiFactoryGenRail;   // 20261104 ZJH P4 评审修复第 1 条：那时存下的文件是带左栏那一代
     const QString strLayout = strRoot + QStringLiteral("/old.layout.json");   // 20261104 ZJH 方案旁那份
     QString strErr;   // 20261104 ZJH 存 / 读的说明
     expect(docOld.save(strLayout, &strErr), "the old layout file is written", strErr);
@@ -8574,6 +8643,51 @@ int scenarioP4Production(const QString& strRoot) {
     pump(200);
     expect(pWin->uiDoc() == UiDoc(), "the assembly station goes: back to the new factory without the rail");
     expect(!pRail->isVisible(), "and the production screen has no rail again");
+
+    // ---- ⑤ 20261104 ZJH P4 评审修复第 1 条：没存过布局、装配方案里「界面」只改 view1、点「完成」——存下的 view2 是装配出厂；
+    // 装配工位删光后 view2（工程师看的那屏）回到没有左栏的新出厂，按方案重读那份文件（重启）也一样（原来落进带左栏那一代，冒出左栏）----
+    pWin->setUiDoc(UiDoc());   // 20261104 ZJH 没存过布局
+    pRig->sol.stations.push_back(stAsm);   // 20261104 ZJH 装配工位来了
+    pWin->reloadStations();
+    pump(200);
+    const QVector<UiWidget> vecAsmFactory = UiDoc::factoryDoc(true).vecViews.at(0).vecWidgets;   // 20261104 ZJH 装配出厂
+    const QVector<UiWidget> vecNewFactory = UiDoc::factoryDoc(false).vecViews.at(0).vecWidgets;  // 20261104 ZJH 新检测出厂（没有左栏）
+    expect(pWin->uiDoc().view(QStringLiteral("view2")) && pWin->uiDoc().view(QStringLiteral("view2"))->vecWidgets == vecAsmFactory, "with an assembly station view2 is the assembly factory");
+    PermGuard::instance().login(QStringLiteral("uichild"), Role::Engineer);   // 20261104 ZJH 工程师改界面
+    AppMode::instance().setMode(AppMode::Mode::Setup);
+    pump(300);
+    auto* pLog2 = new SaveLog();   // 20261104 ZJH 这一回的存盘记录（不释放）
+    pWin->openUiDesigner(designContext(pWin, pLog2));
+    pump(200);
+    UiDesignerPage* pPage2 = pWin->uiDesigner();   // 20261104 ZJH 设计页（重开过：重取）
+    expect(pPage2 && pPage2->isOpen() && pPage2->session() && pPage2->session()->currentView().strId == QStringLiteral("view1"), "designer opened on view1");
+    if (!pPage2 || !pPage2->isOpen()) return g_nFails;
+    pPage2->insertFromLibrary(QStringLiteral("label"));   // 20261104 ZJH 只改 view1：插一个标签
+    pump(100);
+    QPushButton* pFinish2 = nullptr;   // 20261104 ZJH 「完成」
+    for (QPushButton* p : pPage2->findChildren<QPushButton*>()) if (p->text() == QStringLiteral("完成")) pFinish2 = p;
+    if (pFinish2) pFinish2->click();
+    pump(200);
+    const bool bSaved = !pLog2->vecDocs.isEmpty();   // 20261104 ZJH 存过
+    expect(bSaved && pLog2->vecDocs.last().view(QStringLiteral("view1"))->find(QStringLiteral("label#1")) && pLog2->vecDocs.last().view(QStringLiteral("view2"))->vecWidgets == vecAsmFactory,
+           "the saved document: view1 edited, view2 still the assembly factory");
+    pRig->sol.stations.removeLast();   // 20261104 ZJH 装配工位删光
+    pWin->reloadStations();
+    pump(200);
+    const UiView* pV2 = pWin->uiDoc().view(QStringLiteral("view2"));   // 20261104 ZJH 工程师看的那屏
+    expect(pV2 && pV2->vecWidgets == vecNewFactory, "the assembly station goes: view2 back to the new factory without the rail", pV2 ? QString::number(pV2->vecWidgets.size()) : QString());
+    expect(pWin->uiDoc().view(QStringLiteral("view1")) && pWin->uiDoc().view(QStringLiteral("view1"))->find(QStringLiteral("label#1")), "view1 keeps the edit");
+    AppMode::instance().setMode(AppMode::Mode::Run);   // 20261104 ZJH 生产态：工程师看 view2
+    pump(250);
+    expect(pWin->runViewId() == QStringLiteral("view2") && !pRail->isVisible(), "the engineer's production screen (view2) has no rail", pWin->runViewId());
+    if (bSaved) {   // 20261104 ZJH 重启：按方案重读存下的那份
+        const QString strSaved = strRoot + QStringLiteral("/asm-once.layout.json");   // 20261104 ZJH 方案旁那份
+        expect(pLog2->vecDocs.last().save(strSaved, &strErr), "the saved document is written", strErr);
+        pWin->setUiDoc(uiLoadDocFor(strSaved, QString(), &strErr));
+        pump(250);
+        pV2 = pWin->uiDoc().view(QStringLiteral("view2"));
+        expect(pV2 && pV2->vecWidgets == vecNewFactory && !pRail->isVisible(), "reading it back after a restart: view2 still without the rail");
+    }
     return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
 }
 
@@ -8700,6 +8814,71 @@ int scenarioNewSolutionChips(const QString& strRoot) {
     const auto nCalib = std::count_if(def.vecPositions.cbegin(), def.vecPositions.cend(), [](const quartz::assembly::AsmPosition& p) { return p.eRole == quartz::assembly::AsmRole::Calib; });
     expect(bAsm && def.vecPositions.size() - nCalib == 4 && def.vecPositions.value(0).strCamera == QStringLiteral("Sim1") && def.vecPositions.value(2).strCamera == QStringLiteral("相机2"),
            "the alignment row: four positions on Sim1 / 相机2 as shown", QString::number(def.vecPositions.size()));
+
+    // ---- 20261104 ZJH P4 评审修复第 6、2 条：另开一个框——打的名字与本行重名、满 8 台截掉的，框里红字说一句（原来静默不加）；
+    // 打了新名字没回车就点「新建」：先按回车那一套收成小签再建（原来名字丢掉、建出缺省那一台） ----
+    const QString strDir2 = strRoot + QStringLiteral("/recipesChips2");   // 20261104 ZJH 另一个配方目录（空）
+    QDir().mkpath(strDir2);
+    auto* pDlg2 = new NewSolutionDialog(oCatalog, strDir2);   // 20261104 ZJH 不释放（_Exit 收尾）
+    pDlg2->show();
+    pump(100);
+    QComboBox* pAddB = pDlg2->rowAddCamera(0);   // 20261104 ZJH 第 1 行的「＋ 加相机 ▾」
+    expect(pAddB != nullptr && pDlg2->rowChipCameras(0) == QStringList{QStringLiteral("C1")}, "second dialog: one chip C1 to start with");
+    if (!pAddB) return g_nFails;
+    const auto fnEnter = [pAddB](const QString& strText) {   // 20261104 ZJH 在加相机框里打字回车
+        pAddB->lineEdit()->setText(strText);
+        QKeyEvent evEnter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QApplication::sendEvent(pAddB->lineEdit(), &evEnter);
+        pump(50);
+    };
+    QLabel* pErr2 = pDlg2->errorLabel();   // 20261104 ZJH 框里的红字行
+    // 20261104 ZJH ⑥a 打本行已有的 C1 回车：不加，红字说已经有了
+    fnEnter(QStringLiteral("C1"));
+    expect(pDlg2->rowChipCameras(0) == QStringList{QStringLiteral("C1")} && pErr2->isVisible() && pErr2->text().contains(QStringLiteral("C1")) && pErr2->text().contains(QStringLiteral("已经有")),
+           "typing a camera the row already has: not added, the box says so", pErr2->text());
+    // 20261104 ZJH ⑥b 打一个新名字回车：收下，那句话收起
+    fnEnter(QStringLiteral("顶相机"));
+    expect(pDlg2->rowChipCameras(0) == (QStringList{QStringLiteral("C1"), QStringLiteral("顶相机")}) && !pErr2->isVisible(), "a new name is added and the note goes away",
+           pDlg2->rowChipCameras(0).join(QLatin1Char(',')) + QLatin1Char(' ') + pErr2->text());
+    // 20261104 ZJH ⑥c 加到 7 台，再一次打两台（甲、乙）：甲是第 8 台收下，乙截掉——红字点名乙、说上限
+    const int nEmpty2 = pAddB->findText(QStringLiteral("空着（之后再接）"));   // 20261104 ZJH 「空着」
+    for (int i = 0; i < 10 && pDlg2->rowChipCount(0) < 7; ++i) {
+        pAddB->setCurrentIndex(nEmpty2);
+        emit pAddB->activated(nEmpty2);
+        pump(20);
+    }
+    fnEnter(QStringLiteral("甲、乙"));
+    const QStringList lstFull = pDlg2->rowChipCameras(0);   // 20261104 ZJH 此刻的 8 台
+    expect(pDlg2->rowChipCount(0) == 8 && lstFull.value(7) == QStringLiteral("甲") && !lstFull.contains(QStringLiteral("乙")) && pErr2->isVisible()
+               && pErr2->text().contains(QStringLiteral("乙")) && pErr2->text().contains(QStringLiteral("8")),
+           "typing two names at seven cameras: the eighth is added, the ninth is cut and the box says so", lstFull.join(QLatin1Char(',')) + QLatin1Char(' ') + pErr2->text());
+    while (pDlg2->rowChipCount(0) > 2 && pDlg2->rowChipRemove(0, pDlg2->rowChipCount(0) - 1)) {   // 20261104 ZJH 从后往前去掉，留 C1、顶相机
+        pDlg2->rowChipRemove(0, pDlg2->rowChipCount(0) - 1)->click();
+        pump(20);
+    }
+    expect(pDlg2->rowChipCameras(0) == (QStringList{QStringLiteral("C1"), QStringLiteral("顶相机")}) && !pErr2->isVisible(), "back to C1 and 顶相机; removing a camera puts the note away",
+           pDlg2->rowChipCameras(0).join(QLatin1Char(',')) + QLatin1Char(' ') + pErr2->text());
+    const QString strFlow2 = qv::flowDirOf(strDir2) + QStringLiteral("/方案1.flow.json");   // 20261104 ZJH 新建出来的流程文件
+    // 20261104 ZJH ②a 框里打了本行已有的名字、没回车就点「新建」：收的时候撞了重名——说一句、不建（改了再点）
+    pAddB->lineEdit()->setText(QStringLiteral("顶相机"));
+    pDlg2->createButton()->click();
+    pump(50);
+    expect(pDlg2->isVisible() && !QFileInfo::exists(strFlow2) && pErr2->isVisible() && pErr2->text().contains(QStringLiteral("顶相机")) && pAddB->currentText().isEmpty(),
+           "a duplicate left in the add box at 新建: the box says so and nothing is created", pErr2->text());
+    // 20261104 ZJH ②b 打了新名字没回车就点「新建」：先收成小签再建——建出的工位绑的就是打的那台
+    pAddB->lineEdit()->setText(QStringLiteral("侧相机"));
+    pump(30);
+    expect(pDlg2->rowChipCount(0) == 2, "typed but not entered: not a chip yet");
+    pDlg2->createButton()->click();
+    pump(50);
+    expect(!pDlg2->isVisible() && pDlg2->result() == QDialog::Accepted, "新建 with a typed name: created", pErr2->text());
+    qv::Solution flowBack2;   // 20261104 ZJH 读回流程文件
+    expect(flowBack2.load(strFlow2, &strErr), "the second flow file loads", strErr);
+    const qv::StationDef* pStT = flowBack2.station(QStringLiteral("工位1"));   // 20261104 ZJH 那一行建出的工位
+    expect(pStT && pStT->lstCameras == (QStringList{QStringLiteral("C1"), QStringLiteral("顶相机"), QStringLiteral("侧相机")}), "the station is built with the typed camera too",
+           pStT ? pStT->lstCameras.join(QLatin1Char(',')) : QString());
+    expect(pStT && pStT->flow.nodes.size() == 3 && pStT->flow.nodes[2].params.value(QStringLiteral("camera")).toString() == QStringLiteral("侧相机"),
+           "and its third image source is bound to the typed camera");
     return g_nFails;   // 20261104 ZJH 失败数（0 = 全过）
 }
 

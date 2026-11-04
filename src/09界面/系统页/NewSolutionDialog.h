@@ -119,8 +119,12 @@ private:
     Row* rowOf(const QWidget* pRowWidget);                // 20261104 ZJH 按整行部件找表里那一行（行会删、下标会变）；找不到交空
     void addChip(Row* pRow, const QString& strCamera);    // 20261104 ZJH 给这一行加一个小签（空名 = 空着），插在「＋ 加相机 ▾」前面；不重排（调用方接着 syncRows）
     void removeChip(QWidget* pChipWidget);                // 20261104 ZJH 去掉这个小签（至少留一台），剩下的重排
-    void onAddPicked(QWidget* pRowWidget, int nIndex);    // 20261104 ZJH 「＋ 加相机 ▾」里点了一项：加一台（满 8 台 / 本行已有的不加）
-    void onAddTyped(QWidget* pRowWidget);                 // 20261104 ZJH 「＋ 加相机 ▾」里打了名字回车：按名字加（可一次写几台，切法同 splitCameraNames）
+    void onAddPicked(QWidget* pRowWidget, int nIndex);    // 20261104 ZJH 「＋ 加相机 ▾」里点了一项：加一台（满 8 台 / 本行已有的不加；20261104 ZJH 评审修复第 6 条：不加时框里说一句）
+    void onAddTyped(QWidget* pRowWidget);                 // 20261104 ZJH 「＋ 加相机 ▾」里打了名字回车：按名字加（可一次写几台，切法同 splitCameraNames；没打字不做事）
+    // 20261104 ZJH P4 评审修复第 2、6 条：上面两个的身子——加了能加的，交回没加上的那句话（本行已有 / 满 8 台截掉；空 = 都加上了）。onCreate 收框里没回车的字也走它
+    QString addPicked(Row* pRow, int nIndex);
+    QString addTyped(Row* pRow);                          // 20261104 ZJH 按框里打的字加（框里是空的交回空）
+    void showAddNote(const QString& strNote);             // 20261104 ZJH 加相机那句话写进红字行（空 = 原来说的是加相机的那句就收起；别的拒绝原因不动）
     void resetAddBox(QComboBox* pAdd);                    // 20261104 ZJH 下拉回到提示字（不选中任何一项、清掉打的字）
 
     QJsonObject  m_oCameraCatalog;           // 20261024 ZJH 相机目录
@@ -137,6 +141,7 @@ private:
     QLabel*      m_pRowsTitle = nullptr;     // 20261024 ZJH 「工位（N 个……）」
     QLabel*      m_pRunning = nullptr;       // 20261024 ZJH 产线在跑的提醒
     QLabel*      m_pError = nullptr;         // 20261024 ZJH 拒绝原因（红字）
+    bool         m_bAddNote = false;         // 20261104 ZJH P4 评审修复第 6 条：红字行此刻说的是加相机没加上的那句（下一次加成了就收起；「新建」的拒绝原因不收）
     QPushButton* m_pCancel = nullptr;        // 20261024 ZJH 「取消」
     QPushButton* m_pCreate = nullptr;        // 20261024 ZJH 「新建」
     QVector<Row> m_vecRows;                  // 20261024 ZJH 工位表（界面顺序）

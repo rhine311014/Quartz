@@ -388,10 +388,13 @@ RunWindow::RunWindow(vision::Solution& solution, const vision::ToolRegistry& reg
         return true;   // 20261104 ZJH 写成了
     });
     // 20261031 ZJH 总表写成一个限值：登记撤销、刷参数页签、通知别的窗口
-    connect(m_pLimitSheet, &LimitSheetPanel::limitWritten, this, [this](const QString& strStation, const QString& strNode, const QString& strKey) {
+    connect(m_pLimitSheet, &LimitSheetPanel::limitWritten, this, [this](const QString& strStation, const QString& strNode, const QString& strKey, const QString& strRuleItem) {
         // 20261025 ZJH P2-b：总表直写方案——事后登记成一步（同一个键连着改合成一步）
         // 20261104 ZJH P3d：一批写（全部按图集 / 按最近 20 件）时逐键不登记——整批写完收 limitsBatchWritten 登记一步（一次 Ctrl+Z 全退）
-        if (!m_pLimitSheet->batching()) recordUndoStep(tr("改上下限：%1 · %2").arg(strNode, strKey), strStation + QLatin1Char('/') + strNode + QLatin1Char('/') + strKey);
+        // 20261104 ZJH P4 评审修复第 4 条：计算工具的规则项键都是 rules——合并键带上规则名（同一条连着改合一步；1 s 内改两条是两步），说法也写规则名
+        QString strMergeKey = strStation + QLatin1Char('/') + strNode + QLatin1Char('/') + strKey;   // 20261104 ZJH 工位 / 节点 / 键
+        if (!strRuleItem.isEmpty()) strMergeKey += QLatin1Char('|') + strRuleItem;                    // 20261104 ZJH 规则项再带规则名
+        if (!m_pLimitSheet->batching()) recordUndoStep(tr("改上下限：%1 · %2").arg(strNode, strRuleItem.isEmpty() ? strKey : strRuleItem), strMergeKey);   // 20261104 ZJH 不在一批里：登记一步
         refreshParams();                                   // 本窗口的只读参数页签
         emit paramCommitted(strStation, strNode, strKey);  // 别的窗口（节点设置、编辑器属性表）跟着刷新
         refreshStepBar();                                  // 20261103 ZJH S1b：步骤条「判定」那一步跟着（改了限值，没过的项数可能变了）

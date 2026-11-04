@@ -321,10 +321,15 @@ void SourceCameraPanel::rebuild() {
     if (m_pPathEdit) {
         if (m_pPathEdit->isModified()) {
             const QString strNode = m_strPathNode;      // 20261104 ZJH 它属于哪个图像源
+            const QString strStation = m_strPathStation;   // 20261104 ZJH P4 评审修复第 3 条：它属于哪个工位（此刻 m_model 可能已是新工位的）
             const QString strText = m_pPathEdit->text();   // 20261104 ZJH 打的字
             m_pPathEdit->setModified(false);            // 20261104 ZJH 记账清掉（下面补交）
-            // 20261104 ZJH 下一拍补交（同回车那一条写路）
-            QTimer::singleShot(0, this, [this, strNode, strText] { emit paramEdited(strNode, QStringLiteral("imageFile"), strText); });
+            // 20261104 ZJH 下一拍补交（同回车那一条写路）。20261104 ZJH P4 评审修复第 3 条：编辑器按节点名写此刻打开的工位——到点时卡片已不在那个工位 / 图像源
+            //（远程换型、不抢焦点的入口切了工位、选了别的节点）就丢掉，不写进新工位的同名图像源。换工位之前编辑器先 flushPending，正常换走的走不到这里
+            QTimer::singleShot(0, this, [this, strStation, strNode, strText] {
+                if (m_model.strStation != strStation || m_model.strNode != strNode) return;   // 20261104 ZJH 已不在那里：丢掉（不写错地方）
+                emit paramEdited(strNode, QStringLiteral("imageFile"), strText);   // 20261104 ZJH 还在那里：同回车那一条写路
+            });
         }
         m_pPathEdit->blockSignals(true);   // 20261104 ZJH 旧框要被删了：藏起失焦的 editingFinished 不再发
     }
@@ -407,6 +412,7 @@ void SourceCameraPanel::rebuild() {
         static_cast<QHBoxLayout*>(pBody->layout())->addWidget(pEdit, 1);  // 20261104 ZJH 框吃满
         m_pPathEdit = pEdit;                                             // 20261104 ZJH P3 评审第 1 条：记下这一轮的路径框（动作入口先交它）
         m_strPathNode = m_model.strNode;                                 // 20261104 ZJH 它属于哪个图像源
+        m_strPathStation = m_model.strStation;                           // 20261104 ZJH P4 评审修复第 3 条：它属于哪个工位
         // 20261104 ZJH 回车 / 离开：改过才交（回车之后失焦还会再来一次）。20261104 ZJH P3 评审第 1 条：走 commitPath——正在重摆时不交（重摆那一头延后补交）
         connect(pEdit, &QLineEdit::editingFinished, this, [this] { commitPath(); });
         auto* pPick = new QToolButton(pBody);                            // 20261104 ZJH 选文件 / 选目录

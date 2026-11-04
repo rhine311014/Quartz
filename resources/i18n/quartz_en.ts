@@ -24730,6 +24730,18 @@ This is not a fault and usually needs no action</translation>
             <source>加一台相机：选相机目录里的，或「空着（之后再接）」先占一个位；也可以直接打一个新名字回车（先记成模拟相机）。一次触发每台各拍一张，每台一个图像源</source>
             <translation>Add a camera: pick one from the camera list, or "Empty (connect later)" to hold a slot; you can also type a new name and press Enter (created as a simulated camera). One trigger takes one image per camera, each camera gets its own image source</translation>
         </message>
+        <message>
+            <source>「%1」最多 %2 台相机：%3 没加上，先去掉一台再加</source>
+            <translation>"%1" takes at most %2 cameras: %3 not added; remove one before adding another</translation>
+        </message>
+        <message>
+            <source>「%1」已经有 %2：没有再加</source>
+            <translation>"%1" already has %2: not added again</translation>
+        </message>
+        <message>
+            <source>；</source>
+            <translation>; </translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::NodeAlign</name>

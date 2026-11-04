@@ -79,6 +79,7 @@ private:
     std::shared_ptr<const void> m_pLastDisplay;      // 20261104 ZJH 上一回的显示包
     QString m_strLastStation;                        // 20261104 ZJH 上一回的工位
     quint64 m_nLastSeq = 0;                          // 20261104 ZJH 上一回的运行序号
+    quint64 m_nLastPartNo = 0;                       // 20261104 ZJH P4 评审修复第 7 条：上一回的件号（记录号之一：与运行序号任一个不同就重画）
     QPushButton* m_pBtnTool = nullptr;  // 20261104 ZJH 「工具页」（选中判定工具开的才露）
     QString m_strTool;                  // 20261104 ZJH 此刻按哪个判定工具开的
 };

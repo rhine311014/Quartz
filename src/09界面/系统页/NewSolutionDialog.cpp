@@ -523,53 +523,97 @@ void NewSolutionDialog::removeChip(QWidget* pChipWidget) {
             pChipWidget->hide();                                // 20261104 ZJH 先藏
             pChipWidget->deleteLater();                         // 20261104 ZJH 晚一拍删
             syncRows();                                         // 20261104 ZJH 剩下的重排（空着的名字可能跟着变、对位行重分）
+            showAddNote(QString());                             // 20261104 ZJH P4 评审修复第 6 条：去掉了一台，加相机没加上的那句不再作数——收起（「新建」的拒绝原因不动）
             return;                                             // 20261104 ZJH 找到了
         }
     }
 }
 
 // 20261104 ZJH P4：「＋ 加相机 ▾」里点了一项——目录里的相机加那一台、「空着」加一个空位；满 8 台、本行已有的不加
+// 20261104 ZJH P4 评审修复第 6 条：不加的时候框里说一句（原来静默不加）
 void NewSolutionDialog::onAddPicked(QWidget* pRowWidget, int nIndex) {
     Row* pRow = rowOf(pRowWidget);               // 20261104 ZJH 哪一行
     if (!pRow) return;                           // 20261104 ZJH 行已经去掉了
+    showAddNote(addPicked(pRow, nIndex));        // 20261104 ZJH 加；没加上的那句写进红字行（都加上了：原来那句收起）
+}
+
+// 20261104 ZJH P4 评审修复第 2、6 条：点了一项的身子（见头文件）
+QString NewSolutionDialog::addPicked(Row* pRow, int nIndex) {
     QComboBox* pAdd = pRow->pAddCam;             // 20261104 ZJH 这一行的下拉
     const bool bEmpty = pAdd->itemData(nIndex, kRoleEmptySlot).toBool();   // 20261104 ZJH 点的是不是「空着」
     const QString strCam = pAdd->itemData(nIndex).toString();              // 20261104 ZJH 点的相机名（「空着」那一项为空）
+    const QString strText = pAdd->itemText(nIndex);                         // 20261104 ZJH 那一项的字（说的时候用：模拟相机写「模拟相机（名字）」）
     resetAddBox(pAdd);                           // 20261104 ZJH 下拉回到提示字（点哪一项都只是「加一台」，不留选中）
-    if (nIndex < 0 || nIndex >= pAdd->count()) return;   // 20261104 ZJH 没点到项
-    if (pRow->vecChips.size() >= kMaxCameras) return;    // 20261104 ZJH 满 8 台（下拉也灰着；这里再挡程序化调用）
+    if (nIndex < 0 || nIndex >= pAdd->count()) return QString();   // 20261104 ZJH 没点到项：没什么可说
+    const QString strName = pRow->pName->text().trimmed();          // 20261104 ZJH 这一行的工位名（说的时候点名哪一行）
+    if (pRow->vecChips.size() >= kMaxCameras) {          // 20261104 ZJH 满 8 台（下拉也灰着；这里再挡程序化调用、框里打的字）
+        // 20261104 ZJH 说上限、没加上的是哪一台、怎么办（名字是人起的：多参 arg，不让名字里的 %1 被下一次替换）
+        return tr("「%1」最多 %2 台相机：%3 没加上，先去掉一台再加").arg(strName, QString::number(kMaxCameras), strText);   // 20261104 ZJH 交回那句话
+    }
     if (!bEmpty) {                                       // 20261104 ZJH 目录里的一台
         for (const Chip& chip : pRow->vecChips) {
-            if (chip.strCamera == strCam) return;        // 20261104 ZJH 本行已经有它（列表里也灰着）：不加两次
+            if (chip.strCamera == strCam) return tr("「%1」已经有 %2：没有再加").arg(strName, strText);   // 20261104 ZJH 本行已经有它（列表里也灰着；框里打它的字会走到这里）：不加两次，说一句
         }
     }
     addChip(pRow, bEmpty ? QString() : strCam);          // 20261104 ZJH 加一台
     syncRows();                                          // 20261104 ZJH 字、×、下拉、对位行重分
+    return QString();                                    // 20261104 ZJH 加上了：没什么可说
 }
 
 // 20261104 ZJH P4：「＋ 加相机 ▾」里打了名字回车——正好是列表里一项的字就当点了那一项；否则按名字加（一次可写几台，切法同 splitCameraNames）
 void NewSolutionDialog::onAddTyped(QWidget* pRowWidget) {
     Row* pRow = rowOf(pRowWidget);                       // 20261104 ZJH 哪一行
     if (!pRow) return;                                   // 20261104 ZJH 行已经去掉了
+    // 20261104 ZJH 没打字（或 Qt 已按列表里那一项处理过、字已清空、那一句已经说过）：什么都不动（不把刚说的那句收掉）
+    if (pRow->pAddCam->lineEdit()->text().trimmed().isEmpty()) return;   // 20261104 ZJH 框里没字：不动
+    showAddNote(addTyped(pRow));                         // 20261104 ZJH 加；没加上的那句写进红字行
+}
+
+// 20261104 ZJH P4 评审修复第 2、6 条：打了名字的身子（见头文件）——本行已有的、满 8 台截掉的都点名说
+QString NewSolutionDialog::addTyped(Row* pRow) {
     QComboBox* pAdd = pRow->pAddCam;                     // 20261104 ZJH 这一行的下拉
     const QString strText = pAdd->lineEdit()->text().trimmed();   // 20261104 ZJH 打的字
-    if (strText.isEmpty()) return;                       // 20261104 ZJH 没打字（或 Qt 已按列表里那一项处理过、字已清空）
+    if (strText.isEmpty()) return QString();             // 20261104 ZJH 没打字：没什么可加
     const int nIdx = pAdd->findText(strText);            // 20261104 ZJH 是不是列表里一项的字（如「模拟相机（Sim1）」）
-    if (nIdx >= 0) {                                     // 20261104 ZJH 是：同点了那一项
-        onAddPicked(pRowWidget, nIdx);
-        return;
-    }
+    if (nIdx >= 0) return addPicked(pRow, nIdx);         // 20261104 ZJH 是：同点了那一项
     resetAddBox(pAdd);                                   // 20261104 ZJH 下拉回到提示字
     bool bAdded = false;                                 // 20261104 ZJH 加了没有
+    QStringList lstDup;                                  // 20261104 ZJH 本行已经有、没再加的
+    QStringList lstCut;                                  // 20261104 ZJH 满 8 台截掉的
     for (const QString& strCam : splitCameraNames(strText, m_lstKnownCameras)) {   // 20261104 ZJH 打的每一台（整格正好是目录名不切）
-        if (pRow->vecChips.size() >= kMaxCameras) break;   // 20261104 ZJH 满 8 台：后面的不加
         bool bOnRow = false;                               // 20261104 ZJH 本行有没有它
         for (const Chip& chip : pRow->vecChips) bOnRow = bOnRow || chip.strCamera == strCam;
-        if (bOnRow) continue;                              // 20261104 ZJH 已经有：不加两次
+        if (bOnRow) {                                      // 20261104 ZJH 已经有：不加两次（记下说）
+            if (!lstDup.contains(strCam)) lstDup << strCam;   // 20261104 ZJH 同一个名字只记一次
+            continue;                                         // 20261104 ZJH 看下一台
+        }
+        if (pRow->vecChips.size() >= kMaxCameras) {        // 20261104 ZJH 满 8 台：这一台截掉（记下说）
+            lstCut << strCam;                                 // 20261104 ZJH 记下没加上的
+            continue;                                         // 20261104 ZJH 看下一台（后面的照样记下）
+        }
         addChip(pRow, strCam);                             // 20261104 ZJH 加这一台
         bAdded = true;                                     // 20261104 ZJH 记下
     }
     if (bAdded) syncRows();                              // 20261104 ZJH 加了才重排
+    const QString strName = pRow->pName->text().trimmed();   // 20261104 ZJH 这一行的工位名
+    QStringList lstNotes;                                // 20261104 ZJH 要说的（重名一句、截掉一句）
+    if (!lstDup.isEmpty()) lstNotes << tr("「%1」已经有 %2：没有再加").arg(strName, lstDup.join(tr("、")));   // 20261104 ZJH 名字是人起的：多参 arg
+    if (!lstCut.isEmpty()) lstNotes << tr("「%1」最多 %2 台相机：%3 没加上，先去掉一台再加").arg(strName, QString::number(kMaxCameras), lstCut.join(tr("、")));   // 20261104 ZJH 说上限与截掉的
+    return lstNotes.join(tr("；"));                      // 20261104 ZJH 空 = 都加上了
+}
+
+// 20261104 ZJH P4 评审修复第 6 条：加相机那句话写进红字行（同「新建」拒绝原因那一行）；空 = 原来说的是加相机那句就收起（「新建」的拒绝原因留着，改了再点时还要看）
+void NewSolutionDialog::showAddNote(const QString& strNote) {
+    if (!strNote.isEmpty()) {          // 20261104 ZJH 有话说
+        m_pError->setText(strNote);    // 20261104 ZJH 写上
+        m_pError->show();              // 20261104 ZJH 露出红字行
+        m_bAddNote = true;             // 20261104 ZJH 记下：这一句是加相机的
+        return;                        // 20261104 ZJH 说完
+    }
+    if (!m_bAddNote) return;           // 20261104 ZJH 红字行说的不是加相机那句（或什么都没说）：不动
+    m_pError->clear();                 // 20261104 ZJH 加成了：那句话收起
+    m_pError->hide();                  // 20261104 ZJH 藏起红字行
+    m_bAddNote = false;                // 20261104 ZJH 不再说着
 }
 
 // 20261104 ZJH P4：下拉回到提示字——不选中任何一项、清掉打的字（显示「＋ 加相机 ▾」）
@@ -594,6 +638,19 @@ QStringList NewSolutionDialog::alignCamerasOf(int nRow) const {
 
 // 20261031 ZJH 点「新建」：收齐框里的表，先在内存里搭，再落盘，拒了写红字不关框，成了记下配方路径再关框
 void NewSolutionDialog::onCreate() {
+    // 20261104 ZJH P4 评审修复第 2 条：各检测行「＋ 加相机 ▾」里打了名字没回车的，先按回车那一套收成小签（原来只读小签，打的名字丢掉、建出缺省那一台）。
+    // 收的时候有没加上的（本行已有 / 满 8 台截掉）：框里说、不建——改了再点（框里的拒绝都是这个口径）
+    QStringList lstNotes;   // 20261104 ZJH 各行没加上的那几句
+    for (int i = 0; i < m_vecRows.size(); ++i) {   // 20261104 ZJH 逐行（只加小签，不增删行：下标、地址都稳）
+        Row* pRow = &m_vecRows[i];                   // 20261104 ZJH 第 i 行
+        if (pRow->pKind->currentIndex() == 1) continue;   // 20261104 ZJH 对位行：没有小签（框藏着），打过的字不算
+        const QString strNote = addTyped(pRow);      // 20261104 ZJH 框里有字就收（没字什么都不做）
+        if (!strNote.isEmpty()) lstNotes << strNote; // 20261104 ZJH 记下没加上的
+    }
+    if (!lstNotes.isEmpty()) {   // 20261104 ZJH 有没加上的：说、框留着
+        showAddNote(lstNotes.join(QLatin1Char('\n')));   // 20261104 ZJH 一行一句
+        return;                                           // 20261104 ZJH 不建：改了再点
+    }
     NewSolutionSpec spec;                          // 20261024 ZJH 框里填的全部
     spec.strSolution = m_pSolution->text();        // 20261024 ZJH 方案名（buildNewSolution 去空白、查文件名）
     spec.strRecipe = m_pRecipe->text();            // 20261024 ZJH 第一个配方名
@@ -626,6 +683,7 @@ void NewSolutionDialog::onCreate() {
     if (!bOk) {   // 20261024 ZJH 拒了：不弹框（框里只有这一级），写在红字上，改了再点
         m_pError->setText(strErr);  // 20261031 ZJH 原因写在红字上
         m_pError->show();           // 20261031 ZJH 露出红字行
+        m_bAddNote = false;         // 20261104 ZJH 红字行此刻说的是「新建」的拒绝原因（再加一台相机不把它收掉）
         return;   // 20261024 ZJH 框留着
     }
     m_strRecipePath = strPath;   // 20261024 ZJH 交给开框的人切过去

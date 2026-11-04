@@ -3156,6 +3156,95 @@ int scenarioSourcePathFirst() {
     return g_nFails;
 }
 
+// 20261104 ZJH 调机界面重排 P4 评审修复第 3 条 场景 srcpathstation：图片路径框打了字、没回车（焦点还在框里），工位被不抢焦点的入口换走
+// （远程换型、PLC 切显示、程序化点格子）——两个检测工位流程同构，图像源同名。
+//   ① 换走之前先交：打的字写进原来那个工位，新工位同名图像源的路径不动；撤销一步退回。
+//   ② 卡片刚重摆（换钩子会刷）、延后补交排着的那一拍里就换了工位：到点时已不在那个工位——丢掉，不写进新工位（原来写进新工位的同名图像源）
+int scenarioSourcePathStation() {
+    auto* pRig = new AsmUiRig();   // 20261104 ZJH 故意不释放（_Exit 退出）
+    expect(pRig->bOk, "rig built");
+    if (!pRig->bOk) return 1;
+    auto* pSession = new UndoSession(pRig->sol);   // 20261104 ZJH 方案会话的撤销栈（故意不释放）
+    pRig->pEditor->setUndoSession(pSession);
+    pRig->pWin->setUndoSession(pSession);
+    FlowEditController* pEd = pRig->pEditor.get();   // 20261104 ZJH 真编辑器
+    pRig->selectStation(kPlain);
+    pRig->enterSetup();
+    QString strWhy;   // 20261104 ZJH 插工具 / 撤销的原因
+    const QString strSrc = pEd->insertTool(QStringLiteral("ImageSource"), QStringLiteral("图像源"), QString(), &strWhy);   // 20261104 ZJH 图像源
+    pump(300);
+    pEd->focusNode(kPlain, strSrc);
+    pump(200);
+    expect(!strSrc.isEmpty() && pEd->sourceCameraPanel() && pEd->sourceCameraPanel()->chooseSource(QStringLiteral("folder")), "an image source switched to a folder", strWhy);
+    pump(300);
+    // 20261104 ZJH 第二个检测工位：同一份流程（同名图像源、也读文件夹），整批重铺进来、留在检测1
+    const QString kPlain2 = QStringLiteral("检测2");   // 20261104 ZJH 第二个检测工位
+    if (const qv::StationDef* pDef = pRig->sol.station(kPlain)) {
+        qv::StationDef st2 = *pDef;   // 20261104 ZJH 拷一份（流程同构）
+        st2.strName = kPlain2;
+        pRig->sol.stations.push_back(st2);
+    }
+    pRig->pWin->reloadStations(QStringLiteral("加工位"), kPlain);
+    pump(300);
+    const auto fnPath = [pRig, strSrc](const QString& strSt) {   // 20261104 ZJH 方案里某个工位那个图像源的路径
+        const qv::StationDef* pSt = pRig->sol.station(strSt);
+        const qv::FlowNode* pN = pSt ? pSt->flow.node(strSrc) : nullptr;
+        return pN ? pN->params.value(QStringLiteral("imageFile")).toString() : QStringLiteral("?");
+    };
+    // 20261104 ZJH 路径框里打字（同人敲键：框拿着焦点、逐字按下、不回车）
+    const auto fnType = [pRig, pEd](const QString& strText) {
+        SourceCameraPanel* pCards = pEd->sourceCameraPanel();                                         // 20261104 ZJH 此刻的卡片
+        QWidget* pCard = pCards ? pCards->card(QStringLiteral("imageFile")) : nullptr;                // 20261104 ZJH 路径卡
+        auto* pEdit = pCard ? pCard->findChild<QLineEdit*>(QStringLiteral("srcPath")) : nullptr;      // 20261104 ZJH 路径框
+        if (!pEdit) return false;                                                                     // 20261104 ZJH 没有路径卡
+        pRig->pWin->activateWindow();
+        pump(30);
+        pEdit->setFocus();
+        pump(30);
+        pEdit->selectAll();   // 20261104 ZJH 全选（打字换掉原来的）
+        for (const QChar ch : strText) {
+            QKeyEvent evKey(QEvent::KeyPress, 0, Qt::NoModifier, QString(ch));   // 20261104 ZJH 一个字符
+            QApplication::sendEvent(pEdit, &evKey);
+        }
+        pump(30);
+        return pEdit->hasFocus() && pEdit->isModified() && pEdit->text() == strText;   // 20261104 ZJH 打进去了、还没交
+    };
+    // ---- ① 打字不回车 → 程序化换到检测2（同点网格格子 / PLC 切显示那条路：不碰焦点） ----
+    pEd->focusNode(kPlain, strSrc);
+    pump(200);
+    const QString strP1 = fnPath(kPlain), strP2 = fnPath(kPlain2);   // 20261104 ZJH 两个工位此刻的路径
+    expect(pRig->sol.station(kPlain2) && strP2 != QStringLiteral("?") && pEd->currentStation() == kPlain, "two inspection stations with the same-named image source, editor on 检测1",
+           pEd->currentStation());
+    const QString strTyped = pRig->tmp.path() + QStringLiteral("/typedStationA");   // 20261104 ZJH 打的路径
+    const int nIdx = pSession->stack()->index();   // 20261104 ZJH 动手之前
+    expect(fnType(strTyped), "the path is typed, not committed");
+    pRig->selectStation(kPlain2);   // 20261104 ZJH 换工位（同步：左栏程序化选中 + 选中信号，编辑器当场载入检测2）
+    pump(400);
+    expect(pEd->currentStation() == kPlain2, "the editor is on 检测2 now", pEd->currentStation());
+    expect(fnPath(kPlain2) == strP2, "检测2's same-named image source keeps its path (the typed path is not written there)", fnPath(kPlain2));
+    expect(fnPath(kPlain) == strTyped, "the typed path went to 检测1, committed before the switch", fnPath(kPlain));
+    expect(pSession->stack()->index() == nIdx + 1, "one undo step for the path", QString::number(pSession->stack()->index() - nIdx));
+    expect(pSession->undo(&strWhy), "undo the path", strWhy);
+    pump(300);
+    expect(fnPath(kPlain) == strP1 && fnPath(kPlain2) == strP2, "undo takes 检测1's path back; 检测2 untouched", fnPath(kPlain) + QStringLiteral(" | ") + fnPath(kPlain2));
+    // ---- ② 卡片当场重摆（换钩子会刷图像源页：旧路径框打的字推到下一拍补交），同一拍里换走工位——到点时已不在那个工位：丢掉 ----
+    pRig->selectStation(kPlain);
+    pump(200);
+    pEd->focusNode(kPlain, strSrc);
+    pump(200);
+    const int nIdx2 = pSession->stack()->index();   // 20261104 ZJH 动手之前
+    expect(fnType(strTyped + QStringLiteral("B")), "typed again on 检测1, not committed");
+    pEd->setSourceCameraHooks(SourceCameraHooks());   // 20261104 ZJH 卡片当场重摆（补交排到下一拍）
+    pRig->selectStation(kPlain2);                     // 20261104 ZJH 同一拍里换工位（补交还没到点）
+    pump(400);
+    expect(pEd->currentStation() == kPlain2, "the editor is on 检测2 again", pEd->currentStation());
+    expect(fnPath(kPlain2) == strP2, "the deferred commit does not land in 检测2's same-named image source", fnPath(kPlain2));
+    expect(fnPath(kPlain) == strP1 && pSession->stack()->index() == nIdx2, "it is dropped: 检测1 unchanged, no undo step",
+           fnPath(kPlain) + QStringLiteral(" | ") + QString::number(pSession->stack()->index() - nIdx2));
+    if (g_nFails == 0) std::printf("PASS srcpathstation\n");
+    return g_nFails;
+}
+
 // 20261104 ZJH P3 评审第 2 条 场景 srctimeout：右栏「等帧超时」是工位级的行（改了整份重装）——箭头连点 5 下：停手 0.3 s 才交、只重装一次、撤销栈只多一步；
 // 回车当场交（又一步）；撤销两次依次退回
 int scenarioSourceTimeout() {
@@ -13088,6 +13177,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("srcexposure")) nRc = scenarioSourceExposure();   // 20261104 ZJH P3a 卡片改曝光（滑条）、多相机下拉切换、右栏图像源读
     else if (strScenario == QStringLiteral("srchostfirst")) nRc = scenarioSourceHostFirst(); // 20261104 ZJH P3a 宿主先于编辑器销毁：再刷新图像源页不崩
     else if (strScenario == QStringLiteral("srcpathfirst")) nRc = scenarioSourcePathFirst(); // 20261104 ZJH P3 评审第 1 条：路径框打字没回车就点卡片——先交路径、卡片不翻倍、撤销次序对
+    else if (strScenario == QStringLiteral("srcpathstation")) nRc = scenarioSourcePathStation();   // 20261104 ZJH P4 评审修复第 3 条：路径框打字没回车就被换走工位——交给原工位、补交不写错工位
     else if (strScenario == QStringLiteral("srctimeout")) nRc = scenarioSourceTimeout();     // 20261104 ZJH P3 评审第 2 条：等帧超时停手 0.3 s / 回车才交，连点只重装一次
     else if (strScenario == QStringLiteral("srclock")) nRc = scenarioSourceLock();           // 20261104 ZJH P3 评审第 3 条：来源 / 转灰度 / 相机锁住与没权限
     else if (strScenario == QStringLiteral("stepbar")) nRc = scenarioStepBar();         // 20261103 ZJH S1b 步骤条六步与顶栏检测模式
@@ -13438,6 +13528,15 @@ TEST_CASE("P3fix source path first: a typed but uncommitted path is committed be
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS srcpathfirst")));
+}
+
+// 20261104 ZJH 调机界面重排 P4 评审修复第 3 条
+TEST_CASE("P4fix source path station: a typed but uncommitted path goes to its own station when the station is switched without a focus change, never into the same-named image source of the new station; a deferred commit that comes due on another station is dropped") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("srcpathstation"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS srcpathstation")));
 }
 
 // 20261104 ZJH P3 评审第 2 条

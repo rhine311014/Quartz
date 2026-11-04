@@ -79,7 +79,9 @@ public:
 
 signals:
     // 20260925 ZJH 写成功一个键之后发（宿主据此刷新参数页签、别的窗口）；strHint 是给底栏的一句话
-    void limitWritten(const QString& strStation, const QString& strNode, const QString& strKey);
+    // 20261104 ZJH P4 评审修复第 4 条：strRuleItem = 计算工具规则项的规则名（键是 rules 那一种；按键写的为空）——宿主的撤销合并键带上它，
+    // 1 s 内改同一节点的两条规则是两步（只到 rules 会合成一步）
+    void limitWritten(const QString& strStation, const QString& strNode, const QString& strKey, const QString& strRuleItem);
     void hintRequested(const QString& strText, int nMs);  // 20261031 ZJH 要底栏显示一句话：文字与停留毫秒
     // 20261104 ZJH P3d：一批限值写完（至少写成一个键才发）——宿主把整批登记成一步撤销（strText = 撤销栈里的说法）
     void limitsBatchWritten(const QString& strStation, const QString& strText);

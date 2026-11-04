@@ -100,7 +100,7 @@ public:
     bool setRunView(Role role, const QString& strViewId, QString* pWhy = nullptr);   // 20261019 ZJH 视图不存在拒；Q14d：该角色不能访问的拒（R10）
     // 20261019 ZJH Q14d（R1 / R10）：当前视图对某角色的访问权限；是该角色的运行视图时不能设成「不能访问」（拒并说原因）
     bool setViewAccess(Role role, UiAccess eAccess, QString* pWhy = nullptr);
-    bool restoreFactory();                                                // 20261019 ZJH 当前视图换成出厂（按方案类型）：一步撤销
+    bool restoreFactory();                                                // 20261019 ZJH 当前视图换成出厂（按方案类型；20261104 ZJH 按文档的出厂代号取那一代）：一步撤销
 
     // ---- 翻译（Q14g，设计 docs/superpowers/specs/2026-10-19-quartz-q14g-translate-zoom-design.md R4 / R5）----
     // 20261019 ZJH 当前视图里某控件某键某语言的译文（去空白后空 = 去掉）；键此刻不可翻 / 源语言 / 没这个控件拒；没变不留空步

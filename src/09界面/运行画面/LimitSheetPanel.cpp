@@ -321,7 +321,7 @@ bool LimitSheetPanel::writeLimit(int nRow, bool bLower, double dValue, double* p
         row.dMin = dMinNew;    // 20261104 ZJH 行里的现值跟上
         row.dMax = dMaxNew;    // 20261104 ZJH 同上
         recomputeSeen(row);    // 20261104 ZJH 超限件数按新限值重算
-        emit limitWritten(m_strStation, row.strNode, QStringLiteral("rules"));   // 20261104 ZJH 宿主登记撤销、刷新（键就是参数 rules）
+        emit limitWritten(m_strStation, row.strNode, QStringLiteral("rules"), row.keys.strRuleItem);   // 20261104 ZJH 宿主登记撤销、刷新（键就是参数 rules；20261104 ZJH 评审修复第 4 条：带规则名，合并键按条分）
         refreshRevertButton(); // 20261104 ZJH 撤回按钮上的条数跟着变
         return true;           // 20261104 ZJH 写成了
     }
@@ -336,7 +336,7 @@ bool LimitSheetPanel::writeLimit(int nRow, bool bLower, double dValue, double* p
     if (bLower) row.dMin = dActual; else row.dMax = dActual;                     // 20261031 ZJH 行里的现值换成实际写成的值
     recomputeSeen(row);   // 20260925 ZJH P3 复查 R8：超限件数按保存的逐件值重算，不再按极值估
     // 发信号放在最后：宿主收到后会（延后一拍）按方案重建整张表，本函数里对 row 的引用不能在那之后再用
-    emit limitWritten(m_strStation, row.strNode, strKey);
+    emit limitWritten(m_strStation, row.strNode, strKey, QString());   // 20261104 ZJH 按键写的：没有规则名
     refreshRevertButton();  // 20261031 ZJH 撤回按钮上的条数跟着变
     return true;            // 20261031 ZJH 写成了
 }
@@ -504,7 +504,7 @@ void LimitSheetPanel::onRevert() {
             if (row.keys.strMaxKey == strKey) row.dMax = dActual;  // 20261031 ZJH 是上限键：退回上限
             recomputeSeen(row);                    // 20261031 ZJH 按退回后的限值重算实测
         }
-        emit limitWritten(m_strStation, strNode, strKey);          // 20261031 ZJH 通知宿主这个键变了
+        emit limitWritten(m_strStation, strNode, strKey, QString());   // 20261031 ZJH 通知宿主这个键变了（按键写的：没有规则名）
     }
     // 20261104 ZJH P3 评审第 11 条：计算节点的规则逐条写回第一次改之前的一对（写成的拿掉，失败的留着）
     const QHash<QString, QPair<double, double>> mapRuleTodo = m_fnWriteRule ? m_mapRuleOriginal : QHash<QString, QPair<double, double>>();   // 20261104 ZJH 拷一份来遍历
@@ -521,7 +521,7 @@ void LimitSheetPanel::onRevert() {
             row.dMax = it.value().second;        // 20261104 ZJH 退回上限
             recomputeSeen(row);                  // 20261104 ZJH 按退回后的限值重算实测
         }
-        emit limitWritten(m_strStation, strNode, QStringLiteral("rules"));   // 20261104 ZJH 通知宿主
+        emit limitWritten(m_strStation, strNode, QStringLiteral("rules"), strItem);   // 20261104 ZJH 通知宿主（20261104 ZJH 评审修复第 4 条：带规则名）
     }
     refill();  // 20261031 ZJH 全部写完重铺表格
     refreshRevertButton();  // 20261031 ZJH 撤回按钮的条数跟着变

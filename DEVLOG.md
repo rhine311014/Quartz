@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 15:52 - P4 评审修复
+- **修改文件**: `src/09界面/布局/UiDoc.h/.cpp`、`UiEditSession.h/.cpp`、`src/09界面/系统页/NewSolutionDialog.h/.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`SourceCameraPanel.h/.cpp`、`src/09界面/运行画面/LimitSheetPanel.h/.cpp`、`RunWindow.cpp`、`StepPages.h/.cpp`、`src/tests/TestUiDoc.cpp`、`TestUiEditSession.cpp`、`TestUiDesignerUi.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 画面文档存盘带出厂代号 factoryGen（没写的老文件 = 带左栏那一代，本版 = 新一代），装配出厂按代号归代：没存过布局的人在装配方案里存过一次、再删光装配工位也不会冒出左栏；「恢复出厂」恢复本文档那一代的出厂。新建方案框打了相机名没回车就点「新建」，先按回车的规则收成小签再建；重名 / 满 8 台不再静默不加，红字行说原因。路径框没交的字切工位前先交，延后补交时已切走就丢掉不写进别的工位。上下限总表改规则限值的撤销合并键带规则名（同节点两条规则 = 两步）。判定页按运行序号 + 件号去重重画
+- **关联功能**: 调机界面重排 P4
+
 ### 14:15 - 生产出厂与新建方案相机（P4）
 - **修改文件**: `src/09界面/布局/ScreenLayout.h/.cpp`、`LayoutSet.h/.cpp`、`UiDoc.h/.cpp`、`src/09界面/系统页/NewSolution.h/.cpp`、`NewSolutionDialog.h/.cpp`、`src/09界面/主题/Theme.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/09界面/README.md`、`src/tests/TestScreenLayout.cpp`、`TestUiDoc.cpp`、`TestUiP1.cpp`、`TestNewSolution.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
 - **修改类型**: 修改
