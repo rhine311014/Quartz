@@ -43,6 +43,7 @@ public:
     // drawing object 照样挂得上、读得出——界面子进程用例才测得到「调手柄期间重画手柄不丢」。产品代码不调（缺省关）
     static void setBufferWindowForTest(bool bOn);
     HalconCpp::HImage dumpWindowForTest() const;   // 20261102 ZJH 用例读：窗口此刻的内容（DumpWindowImage；没开窗或读不出交回未初始化的图）
+    ViewRect partForTest() const { return m_part; }   // 20261104 ZJH 用例读：此刻的视野（图像坐标下的可见矩形；宽高比要跟控件一致，不然图被拉扁）
     // 20260904 ZJH 终审 C2：丢掉当前帧与显示包并把窗口涂黑。切到一个还没出过记录的工位时必须显式调它——
     // 否则视图会一直显示上一个工位的零件与叠加，而窄栏/抽屉已经换成了新工位，操作员会把旧工位的画面
     // 当成新工位的实况读。顺带释放那一块相机池块（持帧账，见 src/07适配层/README.md）
@@ -204,6 +205,9 @@ private:
     void drawOverlays();  // 20261031 ZJH 画实况显示包里的图元
     void drawOverlayItems(const QVector<abi::OverlayItem>& items, bool bApplyNodeFilter);   // 20260907 ZJH drawOverlays 的主体抽出来，静态叠加复用
     void applyPart();     // 20261031 ZJH 把当前视野（m_part）设给 HALCON 窗口
+    bool fitPartGeometry();   // 20261104 ZJH P5-5 整图适配的几何（只算 m_part、置有效与「适配来的」，不画）；图幅或控件尺寸还没有交回假
+    // 20261104 ZJH P5-5 改尺寸时的视野（不碰 HALCON，窗口重建之前也算）：缩放 / 平移过的保住倍率与中心，整图适配来的或还没视野的按新尺寸重新适配
+    void resizePart(const QSize& szOld);
     // 20260907 ZJH 评审修复轮 1 I1 根因：本控件设了 WA_NativeWindow，winId() 是一个真 HWND；HWindow 构造与
     // SetWindowExtents 直接把这个 HWND 的尺寸告诉 HALCON 的 Win32 层，而原生 HWND 的尺寸单位是**物理像素**——
     // width()/height() 是 Qt 的**逻辑像素**（HighDPI 缩放前的设备无关像素）。本机 150% 缩放下两者相差 1.5 倍，
@@ -266,6 +270,8 @@ private:
     void pollRoiLive(bool bForceSettle);            // 读一次手柄：变了报「在动」，停住 / 强制时报「停住」
     void reportZoomIfChanged();                     // 倍率变了才发 zoomChanged
     bool                                       m_bPartValid = false;      // 20261031 ZJH 视野已初始化过
+    // 20261104 ZJH 视野是「整图适配」来的、之后没人缩放 / 平移过：控件改尺寸时重新适配（整图照旧放得下）；缩放 / 平移过的保住倍率
+    bool                                       m_bFitted = false;
     // 20261012 ZJH Q5 取样模式
     bool                                       m_bTouch = false;          // 取样开着
     double                                     m_dTouchRow = 0.0;         // 最近一次光标的图像行

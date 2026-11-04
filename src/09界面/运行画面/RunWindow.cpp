@@ -146,6 +146,9 @@ constexpr int kStationListRows = 2;  // 20261024 ZJH P2-a3：调机态左栏顶�
 constexpr int kBenchCols = 7;        // 中间：工具工作区 / 模板就地那一格 / 图集带（第 3–9 列）
 constexpr int kSideCols = 2;         // 右边：整页右栏（第 10–11 列）
 constexpr int kImageSetRows = 2;     // 选中图像源时图集带占工作区下面这几行
+// 20261104 ZJH P5-5（用户 11-04「图像被压缩了」）：对位就地开着模板时六步页与右栏占顶栏下面几行（下面整宽让给模板页）。
+// 原来是 3：六步页与右栏的最小高度再把这三行撑高，模板页只剩一半、扣掉工具行和说明行大图只有约 160 px 高
+constexpr int kAlignTplTopRows = 2;
 static_assert(3 + kBenchCols + kSideCols == 12, "inspection setup columns must add up to 12");   // 左 3 + 中 + 右 = 网格 12 列
 
 // 20260907 ZJH U1-c Task 3：一条记录 → 格子顶部那块迷你判定块该显示什么（简报口径）。与右栏大判定块
@@ -4941,13 +4944,14 @@ void RunWindow::placeSetupCenter(bool bForce) {
         m_pFlowWorkspace->show();  // 20261031 ZJH 显示节点工作区
     } else if (bSteps && !bRun) {  // 20261103 ZJH P5 ①–⑤：六步页占满中间
         // 20261104 ZJH P5-2 就地开着模板：六步页上三行（步骤条 + 那排卡），模板页下面四行
-        constexpr int kTplWizardRows = 3;   // 20261104 ZJH 开着模板时六步页占几行
-        const int nWizRows = bTpl ? kTplWizardRows : kLayoutRows - kSetupBarRows;   // 20261104 ZJH 六步页这回占几行
-        m_pPanelGrid->addWidget(m_pAsmWizard, kSetupBarRows, nCol, nWizRows, nCols);
+        const int nWizRows = bTpl ? kAlignTplTopRows : kLayoutRows - kSetupBarRows;   // 20261104 ZJH 六步页这回占几行（开着模板时见 kAlignTplTopRows）
+        // 20261104 ZJH P5-5：开着模板时右栏整列让出来（藏起，见本函数末尾）——它的最小高度（最近一次的表约 450 px）把上面几行撑高、模板页被压到
+        // 自己的最小高度，大图只剩约 160 px；六步页与模板页都通到右边
+        const int nTplCols = (bTpl && m_pSideColumn) ? nCols + kSideCols : nCols;   // 20261104 ZJH 有右栏才有得让
+        m_pPanelGrid->addWidget(m_pAsmWizard, kSetupBarRows, nCol, nWizRows, nTplCols);
         m_pAsmWizard->show();      // 20261103 ZJH 显示六步页
         if (bTpl) {                // 20261104 ZJH 模板页接在下面（只做 removeWidget / addWidget，不换父：预览条嵌着原生 HALCON 窗口）
-            // 20261104 ZJH P5 走查：模板页通到右边（右栏让出下四行）——中间 7 列时模板图右边的参数栏被挤成一字一行；同设计 §3「选中模板类工具时右栏放宽」
-            const int nTplCols = (m_pSideColumn && !m_pSideColumn->isHidden()) ? nCols + kSideCols : nCols;   // 20261104 ZJH 有右栏才让
+            // 20261104 ZJH P5 走查：模板页通到右边——中间 7 列时模板图右边的参数栏被挤成一字一行；同设计 §3「选中模板类工具时右栏放宽」
             m_pPanelGrid->addWidget(m_pTemplatePage, kSetupBarRows + nWizRows, nCol, kLayoutRows - kSetupBarRows - nWizRows, nTplCols);
             m_pTemplatePage->show();   // 20261104 ZJH 露出
             QPointer<TemplatePage> pPage = m_pTemplatePage;   // 20261104 ZJH 露面之后再刷（布局落定、预览条有了尺寸），同检测工位就地那一路
@@ -4971,10 +4975,17 @@ void RunWindow::placeSetupCenter(bool bForce) {
     m_strAsmPlaced = strStation;                 // 20261031 ZJH 记下摆的是哪个装配工位
     m_bAsmRunPlaced = bRun;                      // 20261103 ZJH P5 记下按不按 ⑥ 摆的
     m_bAsmTplPlaced = bTpl;                      // 20261104 ZJH P5-2 记下摆没摆模板页
-    // 20261104 ZJH P5 走查：整页右栏跟着——就地开着模板时缩到上三行（下面让给模板页），收了回满高（同检测排法那一格 (1,10,7,2)）
-    if (bSteps && m_pSideColumn && !m_pSideColumn->isHidden()) {
+    // 20261104 ZJH P5 走查：整页右栏跟着——就地开着模板时让出来，收了回满高（同检测排法那一格 (1,10,7,2)）。
+    // 20261104 ZJH P5-5：原来开着模板时缩到上三行，它约 450 px 的最小高度撑高了上面几行（见上面六步页那一段）——改成整列藏起，收了再露。
+    // 判据不再看「露没露着」：藏起的是这里自己，收模板时还要靠这一句摆回来（对位三栏排法里右栏一直在用，见 placeSetupLayout）
+    if (bSteps && m_pSideColumn) {
         m_pPanelGrid->removeWidget(m_pSideColumn);   // 20261104 ZJH 先摘再摆（不留两项）
-        m_pPanelGrid->addWidget(m_pSideColumn, kSetupBarRows, 3 + kBenchCols, (bTpl && !bRun && !m_bAsmNodeView) ? 3 : kLayoutRows - kSetupBarRows, kSideCols);
+        if (bTpl) {                                  // 20261104 ZJH 开着模板（bTpl 已排除 ⑥ 与节点工作区）：整列让给六步页与模板页
+            m_pSideColumn->hide();
+        } else {                                     // 20261104 ZJH 没开模板：满高摆回、露出
+            m_pPanelGrid->addWidget(m_pSideColumn, kSetupBarRows, 3 + kBenchCols, kLayoutRows - kSetupBarRows, kSideCols);
+            m_pSideColumn->show();
+        }
     }
 }
 

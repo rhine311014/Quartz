@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 15:34 - 就地模板图不再被压扁
+- **修改文件**: `src/09界面/运行画面/HalconView.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-04「图像被压缩了」（对位就地模板里 640×512 的刹车盘成了扁椭圆、大图只有约 160 px 高）。① 大图 resizeEvent 原来整段包在「HALCON 窗口开着且没置脏」里，窗口被放掉、等 paint 重建之前改的尺寸被跳过，重建后沿用旧尺寸的视野，set_part 不保宽高比把图拉扁——视野改成先按新尺寸重算（纯几何，拆出 fitPartGeometry / resizePart）；整图适配来的（没人缩放 / 平移过，新标志 m_bFitted）改尺寸重新适配，缩放过的照旧保住倍率与中心。② 就地开着模板时右栏整列藏起（它约 450 px 的最小高度撑高了上面几行，模板页被压到自己的最小高度），六步页与模板页通到右边，六步页只占顶栏下 2 行（kAlignTplTopRows）；收起模板右栏满高回来。用例：界面场景 viewaspect（窗口重建前缩成扁条宽高比不变、整图适配跟着放大、缩放过的保住倍率），wizardgrab 补大图至少占中间四成、右栏让开与收起回来
+- **关联功能**: 对位工位调机（P5-5）
+
 ### 12:10 - 对位六步页补「拍」
 - **修改文件**: `src/09界面/装配/AsmMarkCards.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmWizardHooks.h`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/09界面/模板制作/TemplatePageController.cpp`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestAsmUi.cpp`
 - **修改类型**: 新增 / 修改

@@ -7704,6 +7704,16 @@ int scenarioWizardGrab() {
     };
     expect(pCtl->imageSource() == TplImageSource::Current && fnTplWidth() == 640, "P5-4: the in-place template shows the position's setup image",
            QString::number(fnTplWidth()));
+    {   // 20261104 ZJH P5-5（用户 11-04「图像被压缩了」，截图里大图只剩约 160 px 高）：就地模板开着时六步页让出高度，大图至少占中间四成
+        QWidget* pBig = pTpl->strip() ? static_cast<QWidget*>(pTpl->strip()->view()) : nullptr;
+        const int nCenterH = pWiz->height() + pTpl->height();   // 20261104 ZJH 中间这一格上下两块
+        QWidget* pSide = pRig->pWin->setupSideColumn();          // 20261104 ZJH 右栏（最小高度也撑上面几行）
+        const QString strSizes = QStringLiteral("wizard %1 (min %2) template %3 (min %4) image %5 side min %6")
+                                     .arg(pWiz->height()).arg(pWiz->minimumSizeHint().height()).arg(pTpl->height()).arg(pTpl->minimumSizeHint().height())
+                                     .arg(pBig ? pBig->height() : -1).arg(pSide ? pSide->minimumSizeHint().height() : -1);
+        expect(pBig && nCenterH > 0 && pBig->height() * 10 >= nCenterH * 4, "P5-5: with the template open in place its image gets at least 40% of the middle height", strSizes);
+        expect(pSide && !pSide->isVisible(), "P5-5: the right column steps aside while the template is open in place");
+    }
     if (const QString strShot = qEnvironmentVariable("QUARTZ_SHOT_DIR"); !strShot.isEmpty()) {   // 20261104 ZJH P5-4 设了就存截图（用例本身不依赖）
         QDir().mkpath(strShot);
         pRig->pWin->grab().save(strShot + QStringLiteral("/p54-mark-template.png"));
@@ -7750,7 +7760,75 @@ int scenarioWizardGrab() {
         for (int i = 0; i < 60 && pWiz->grabbing(); ++i) pump(50);
         expect(pGrab->lstCalls == QStringList{strMarkSt}, "P5-4: without a stroke it is shot", pGrab->lstCalls.join(QLatin1Char(',')));
     }
+    // 20261104 ZJH P5-5：收起模板，右栏满高回来
+    expect(pWiz->pressTrainMark(strMarkPos), "P5-5: fold the in-place template");
+    pump(300);
+    expect(pRig->pWin->setupSideColumn() && pRig->pWin->setupSideColumn()->isVisible(), "P5-5: folding the template brings the right column back");
     if (g_nFails == 0) std::printf("PASS wizardgrab\n");
+    return g_nFails == 0 ? 0 : 1;
+}
+
+// 20261104 ZJH P5-5（用户 11-04「图像被压缩了」：就地模板摆到六步页下面变扁长，刹车盘被压成扁椭圆）：
+// 大图在 HALCON 窗口重建之前改了尺寸——视野也要按新尺寸重算（宽高比跟控件走，不然 set_part 把图拉扁）；
+// 整图适配来的（没人缩放过）改尺寸后重新适配，整图照旧放得下、变大了图跟着变大；缩放过的照旧保住倍率
+int scenarioViewAspect() {
+    HalconView::setBufferWindowForTest(true);   // 20261104 ZJH 离屏开内存窗口（同 pinlive）
+    auto* pView = new HalconView();              // 20261104 ZJH 故意不释放（_Exit 退出）
+    pView->resize(800, 640);
+    pView->show();
+    pump(150);
+    HalconCpp::HImage img;
+    img.GenImageConst("byte", 640, 512);         // 20261104 ZJH 640×512（同 brake_disk）
+    pView->beginStaticImage(img);
+    pump(150);
+    // 20261104 ZJH 视野宽高比 = 控件宽高比（相对误差）；视野盖住整张图
+    auto fnAspect = [pView] {
+        const ViewRect p = pView->partForTest();
+        const double dPartW = p.dCol2 - p.dCol1 + 1.0;
+        const double dPartH = p.dRow2 - p.dRow1 + 1.0;
+        const double dViewA = static_cast<double>(pView->width()) / std::max(1, pView->height());
+        return dPartH > 0.0 ? std::abs(dPartW / dPartH - dViewA) / dViewA : 1e9;
+    };
+    auto fnWhole = [pView] {
+        const ViewRect p = pView->partForTest();
+        return p.dRow1 <= 0.5 && p.dCol1 <= 0.5 && p.dRow2 >= 510.5 && p.dCol2 >= 638.5;
+    };
+    auto fnPartText = [pView] {
+        const ViewRect p = pView->partForTest();
+        return QStringLiteral("part r%1..%2 c%3..%4 view %5x%6").arg(p.dRow1).arg(p.dRow2).arg(p.dCol1).arg(p.dCol2).arg(pView->width()).arg(pView->height());
+    };
+    expect(fnAspect() < 0.01 && fnWhole(), "the first fit matches the view and shows the whole image", fnPartText());
+    // 20261104 ZJH 窗口被放掉（换句柄 / 换父）之后、重建之前缩成扁长条：重建后不能沿用旧视野
+    {
+        QEvent ev(QEvent::WinIdChange);
+        QCoreApplication::sendEvent(pView, &ev);
+    }
+    pView->resize(1140, 160);
+    pump(200);
+    expect(pView->dumpWindowForTest().IsInitialized(), "P5-5: the window is open again after the paint");
+    expect(fnAspect() < 0.01, "P5-5: resized while the window was being rebuilt, the view keeps the image's proportions", fnPartText());
+    expect(fnWhole(), "P5-5: a fitted image is refitted: still whole in the flat strip", fnPartText());
+    const double dZoomFlat = zoomOf(pView->partForTest(), pView->width());   // 20261104 ZJH 扁条里的倍率
+    // 20261104 ZJH 窗口开着时再变高：整图适配来的跟着放大（不是留在扁条那一档的小图）
+    pView->resize(1140, 600);
+    pump(200);
+    const double dZoomTall = zoomOf(pView->partForTest(), pView->width());
+    expect(fnAspect() < 0.01 && fnWhole() && dZoomTall > dZoomFlat, "P5-5: growing again, a fitted image grows with the view",
+           fnPartText() + QStringLiteral(" zoom %1 -> %2").arg(dZoomFlat).arg(dZoomTall));
+    // 20261104 ZJH 用户缩放过：改尺寸保住倍率（原样）
+    pView->zoomStep(true);
+    pump(100);
+    const double dZoomUser = zoomOf(pView->partForTest(), pView->width());
+    pView->resize(1000, 560);
+    pump(200);
+    expect(std::abs(zoomOf(pView->partForTest(), pView->width()) - dZoomUser) < 1e-6 && fnAspect() < 0.01,
+           "P5-5: after the user zooms, a resize keeps the zoom", fnPartText() + QStringLiteral(" zoom %1").arg(dZoomUser));
+    // 20261104 ZJH 双击（适配）之后又算整图适配来的：改尺寸重新适配
+    pView->fitToWindow();
+    pView->resize(700, 300);
+    pump(200);
+    expect(fnAspect() < 0.01 && fnWhole(), "P5-5: after fitting again a resize refits", fnPartText());
+    if (g_nFails == 0) std::printf("PASS viewaspect\n");
     return g_nFails == 0 ? 0 : 1;
 }
 
@@ -12433,6 +12511,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("usermgr")) nRc = scenarioUserMgr();             // 20261029 ZJH 审核 A8-4/5/6：用户管理口令规矩、存盘失败还原、改自己
     else if (strScenario == QStringLiteral("loginfail")) nRc = scenarioLoginFail();         // 20261029 ZJH 审核 A8-7：登录失败记审计、连错递增延时
     else if (strScenario == QStringLiteral("spccompare")) nRc = scenarioSpcCompare();       // 20261029 ZJH 审核 P3b2：各穴对比表写明基线没有波动
+    else if (strScenario == QStringLiteral("viewaspect")) nRc = scenarioViewAspect();       // 20261104 ZJH P5-5：窗口重建前改尺寸，图不被拉扁
     else std::printf("FAIL unknown scenario\n");
     quartz::test::uiChildFinish(nRc, argv[2]);   // 20261026 ZJH 打结论行、直接终止本进程（不走 std::_Exit，见 UiChildSupport.h）
 }
@@ -13112,6 +13191,14 @@ TEST_CASE("P5-4 six steps grab: step 1 one shot card per position, grab all one 
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS wizardgrab")));
+}
+
+TEST_CASE("P5-5 image view: resized while its window is being rebuilt the view keeps the image's proportions; a fitted image refits (whole, grows with the view), a zoomed one keeps its zoom") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("viewaspect"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS viewaspect")));
 }
 
 TEST_CASE("k2-P1 (A8) inspector object-capture page sets the target+object reference without the wizard: shown only there, greyed until assembled or while busy, image centre / typed numbers written on leave with no fill-in button, same numbers not rewritten, idle 0.8 s commits, card line names the missing reference") {

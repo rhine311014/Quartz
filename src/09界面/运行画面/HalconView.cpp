@@ -226,11 +226,17 @@ void HalconView::setFrozen(bool bFrozen) {
 
 // 20261031 ZJH 把整张图放进窗口，倍率吸到整数档并重画
 void HalconView::fitToWindow() {
+    if (!fitPartGeometry()) return;   // 20261104 ZJH 图幅或控件尺寸还没有：不算也不画（原因见 fitPartGeometry）
+    redraw();             // 20261031 ZJH 按新视野重画
+}
+
+// 20261104 ZJH P5-5 从 fitToWindow 拆出来的几何那一半：只算视野、不碰 HALCON（resizeEvent 在窗口重建之前也要算）
+bool HalconView::fitPartGeometry() {
     // 20260904 ZJH 图幅为 0（还没收到过带尺寸的帧）或控件自身尚无有效尺寸（第一帧恰好在控件还没铺开、
     // width()/height() 仍是 0 时到达）时，fitRect 内部的除零保护都会直接返回全零矩形——那样的矩形毫无意义，
     // 也不该被当成"已适配过"，故提前返回：既不误置 m_bPartValid，也不必再画一次空窗口。少了控件尺寸这半句
     // 判断的话，m_bPartValid 会被错误地置真，直到下一次真正 resize 之前，SetPart(0,0,0,0) 会一直生效
-    if (m_nImgW <= 0 || m_nImgH <= 0 || width() <= 0 || height() <= 0) return;
+    if (m_nImgW <= 0 || m_nImgH <= 0 || width() <= 0 || height() <= 0) return false;
     // 20260921 ZJH 适配之后把倍率吸到档位（整数倍缩放吸附）。
     // 代价是**图不再正好占满窗口**：640 宽的图放进 1584 宽的窗口，连续倍率是 2.414，吸附到 2 之后
     // 只占 1280，两侧各留 152 px 白边。这是这个特性本身要的——整数倍才能让每个图像像素是均匀方块，
@@ -245,7 +251,8 @@ void HalconView::fitToWindow() {
         m_part = snapRect(fitRect(m_nImgW, m_nImgH, width(), height()), szDev.width(), szDev.height());  // 20261031 ZJH 按宽高比适配，再按物理像素把倍率吸到档位
     }
     m_bPartValid = true;  // 20261031 ZJH 视野有效
-    redraw();             // 20261031 ZJH 按新视野重画
+    m_bFitted = true;     // 20261104 ZJH P5-5 整图适配来的：之后改尺寸重新适配（缩放 / 平移时清掉）
+    return true;          // 20261104 ZJH 算好了
 }
 
 // 20261031 ZJH 底图换成一张静态图，此后不再接实况帧
@@ -800,6 +807,7 @@ void HalconView::zoomStep(bool bIn) {
     m_part = rectAtZoom(dNewZoom, dCenterRow, dCenterCol, szDev.width(), szDev.height());  // 20261031 ZJH 按新倍率与原中心重建视野
     m_part = panRect(m_part, 0.0, 0.0, m_nImgW, m_nImgH);   // 同滚轮：借「图像至少一半还在视野里」的夹持
     m_bPartValid = true;  // 20261031 ZJH 视野有效
+    m_bFitted = false;    // 20261104 ZJH P5-5 用户缩放过：改尺寸保住倍率
     redraw();             // 20261031 ZJH 按新视野重画
 }
 
@@ -846,6 +854,10 @@ void HalconView::showEvent(QShowEvent* pEvent) {
 
 // 20261031 ZJH 尺寸变了：同步 HALCON 窗口尺寸，保住倍率与中心重画，或重新适配
 void HalconView::resizeEvent(QResizeEvent* pEvent) {
+    // 20261104 ZJH P5-5（用户 11-04「图像被压缩了」）：视野先按新尺寸重算——纯几何、不碰 HALCON，窗口被放掉 / 置脏（等下一次 paint 重建）时也算。
+    // 原来这一步整段包在下面「窗口开着且没置脏」里：重建之前改的尺寸被跳过，paint 按新尺寸开窗却沿用旧尺寸的视野，set_part 不保宽高比，
+    // 图被拉扁（对位就地模板摆到六步页下面变成扁长条时正好撞上：640×512 的刹车盘成了扁椭圆）
+    resizePart(pEvent->oldSize());
     if (m_pWindow && !m_bWindowDirty) {  // 20261031 ZJH 窗口开着且没置脏才同步
         // 20260904 ZJH SetWindowExtents 作用在一个存活的原生句柄上，控件在 resize/reparent/销毁前后都可能触发
         // 这个事件，恰恰是句柄最容易失效的几个时机；Qt 的事件处理函数绝不能让 HException 穿过事件循环（会直接
@@ -864,29 +876,10 @@ void HalconView::resizeEvent(QResizeEvent* pEvent) {
             // 整段（含后面的清屏/重画）都掐掉
             if (szDev.width() <= 0 || szDev.height() <= 0) { QWidget::resizeEvent(pEvent); return; }
             m_pWindow->SetWindowExtents(0, 0, szDev.width(), szDev.height());  // 20261031 ZJH 窗口按新物理尺寸
-            if (m_bPartValid) {  // 20261031 ZJH 已有视野：保住倍率与中心
-                // 20260904 ZJH 已经有一个用户在意的可视矩形（缩放/平移过，或至少 fit 过一次）：控件变大变小时要
-                // 保持这个矩形代表的"图像范围"不变，只是显示尺寸变了——不能借机偷偷跳回 fit，否则用户刚放大看
-                // 完细节，一拖窗口边框就前功尽弃。redraw() 内部第一步就是 applyPart()，m_bPartValid 已真，
-                // 它会走 SetPart 分支，不会重新触发 fitToWindow()
-                // 20260908 ZJH 用户实测：拖预览分割条后图像被拉伸成椭圆。set_part 不保宽高比，旧矩形原样喂给新尺寸的窗口就会变形；
-                // 用 resizeRect 保住缩放级别与中心、按新控件宽高比重算（旧尺寸取事件里的 oldSize，逻辑像素与新尺寸同基准）
-                // 20260921 ZJH resizeRect 保住倍率、只换视野范围，所以这里**不重新吸附倍率**，
-                // 只把范围起点重新贴回 1/倍率 的格子——否则窗口每动一下，像素块边界就偏离整数屏幕像素一点点
-                // 20260930 ZJH 订正上一句：原写法 resizeRect(逻辑像素) → snapRect(物理像素) 其实**会**重新定档，而且两边口径差一点点，
-                // 宽度一变窄就掉一档、变宽回不去——用户 09-30 实测「一直运行图像会变小」（1/9 → 1/18）。
-                // 改走 resizeSnapped：倍率按旧物理宽读回、同档位同中心按新物理尺寸重建（推导与用例见 ViewGeometry.cpp / TestViewGeometry.cpp）
-                m_part = resizeSnapped(m_part, pEvent->oldSize().width(), pEvent->oldSize().height(), width(), height(), devicePixelRatioF());
-                redraw();  // 20261031 ZJH 按新视野重画
-            } else if (m_nImgW > 0 && m_nImgH > 0) {  // 20261031 ZJH 还没视野但知道图幅：重新适配
-                // 20260904 ZJH 还没有可视矩形但已经知道图幅：按新的控件尺寸重新居中适配（fitToWindow 内部会 redraw）
-                fitToWindow();
-            } else {  // 20261031 ZJH 一帧都还没来过
-                // 20260904 ZJH 缺陷 1 修复配套：一帧都还没来过（m_nImgW/H 仍是 0）时 fitToWindow() 会在开头直接
-                // 返回、一笔都不画，而 SetWindowExtents 刚把窗口改成新尺寸——新露出来的那块是没人画过的区域。
-                // 这里直接 redraw() 走「没有帧」分支把整窗涂黑，保证任何时刻 resize 之后窗口内容都是确定的
-                redraw();
-            }
+            // 20261104 ZJH P5-5 视野上面已按新尺寸算好（resizePart），这里只按它重画。
+            // 20260904 ZJH 缺陷 1 修复配套：一帧都还没来过（m_nImgW/H 仍是 0）时视野算不出来，而 SetWindowExtents 刚把窗口改成新尺寸——
+            // 新露出来的那块是没人画过的区域。redraw() 走「没有帧」分支把整窗涂黑，保证任何时刻 resize 之后窗口内容都是确定的
+            redraw();
         } catch (HalconCpp::HException& e) {  // 20261031 ZJH 同步失败
             // 20260908 ZJH 用户实测拖分割条时这里抛过 #5154（Wrong values for image area），只有一句原因查不出是哪组
             // 尺寸触发的——把当时的逻辑尺寸与物理尺寸一并记下，日志本身就是复现证据
@@ -899,6 +892,30 @@ void HalconView::resizeEvent(QResizeEvent* pEvent) {
         }
     }
     QWidget::resizeEvent(pEvent);  // 20261031 ZJH 交给基类
+}
+
+// 20261104 ZJH P5-5 改尺寸时的视野（见头文件）
+void HalconView::resizePart(const QSize& szOld) {
+    if (m_bPartValid && !m_bFitted) {  // 20261031 ZJH 缩放 / 平移过：保住倍率与中心
+        // 20260904 ZJH 已经有一个用户在意的可视矩形（缩放/平移过）：控件变大变小时要
+        // 保持这个矩形代表的"图像范围"不变，只是显示尺寸变了——不能借机偷偷跳回 fit，否则用户刚放大看
+        // 完细节，一拖窗口边框就前功尽弃。redraw() 内部第一步就是 applyPart()，m_bPartValid 已真，
+        // 它会走 SetPart 分支，不会重新触发 fitToWindow()
+        // 20260908 ZJH 用户实测：拖预览分割条后图像被拉伸成椭圆。set_part 不保宽高比，旧矩形原样喂给新尺寸的窗口就会变形；
+        // 用 resizeRect 保住缩放级别与中心、按新控件宽高比重算（旧尺寸取事件里的 oldSize，逻辑像素与新尺寸同基准）
+        // 20260921 ZJH resizeRect 保住倍率、只换视野范围，所以这里**不重新吸附倍率**，
+        // 只把范围起点重新贴回 1/倍率 的格子——否则窗口每动一下，像素块边界就偏离整数屏幕像素一点点
+        // 20260930 ZJH 订正上一句：原写法 resizeRect(逻辑像素) → snapRect(物理像素) 其实**会**重新定档，而且两边口径差一点点，
+        // 宽度一变窄就掉一档、变宽回不去——用户 09-30 实测「一直运行图像会变小」（1/9 → 1/18）。
+        // 改走 resizeSnapped：倍率按旧物理宽读回、同档位同中心按新物理尺寸重建（推导与用例见 ViewGeometry.cpp / TestViewGeometry.cpp）
+        m_part = resizeSnapped(m_part, szOld.width(), szOld.height(), width(), height(), devicePixelRatioF());
+        return;   // 20261104 ZJH 算好了
+    }
+    // 20261104 ZJH 整图适配来的（没人缩放过），或还没有视野但已经知道图幅：按新尺寸整图重新适配——整图照旧放得下，控件变大图跟着变大。
+    // 原来适配过之后也走上面那一支保住倍率：控件从扁条变回高的，图还停在扁条那一档的小图。重新适配每次只由图幅与控件尺寸算出，
+    // 不在上一次的矩形上累积（09-30 一档一档往下缩的病根是在旧矩形上反复重新定档，这里没有）
+    // 图幅或控件尺寸还没有时（一帧都还没来过）什么都不动
+    fitPartGeometry();
 }
 
 // 20261031 ZJH 滚轮：以光标指着的像素为锚走一档缩放
@@ -936,6 +953,7 @@ void HalconView::wheelEvent(QWheelEvent* pEvent) {
         m_part = rectAtZoom(dNewZoom, dCenterRow, dCenterCol, szDev.width(), szDev.height());         // 20261031 ZJH 按新倍率与新中心重建视野
         // 借 panRect(0,0) 那道"图像至少一半还在视野里"的夹持，不另写一套边界规则
         m_part = panRect(m_part, 0.0, 0.0, m_nImgW, m_nImgH);
+        m_bFitted = false;   // 20261104 ZJH P5-5 用户滚轮缩放过：改尺寸保住倍率
         redraw();  // 20261031 ZJH 按新视野重画
     }
     pEvent->accept();  // 20261031 ZJH 吞掉事件，不让外层滚动
@@ -1059,6 +1077,7 @@ void HalconView::mouseMoveEvent(QMouseEvent* pEvent) {
         // 副作用是平移以"一个屏幕像素"为最小步长（格距 = 1/倍率 个图像像素 = 恰好 1 个屏幕像素）——
         // 这正是应该的：比一个屏幕像素更细的平移，画面上本来就看不出来
         { const QSize szDevPan = deviceExtent(); m_part = snapRect(m_part, szDevPan.width(), szDevPan.height()); }
+        m_bFitted = false;      // 20261104 ZJH P5-5 用户拖过：改尺寸保住倍率与中心
         m_ptDragFrom = ptNow;   // 20260904 ZJH 更新为本次位置：下一次移动只算"下一小步"，不重复应用已经挪过的部分
         redraw();               // 20261031 ZJH 按新视野重画
     }
