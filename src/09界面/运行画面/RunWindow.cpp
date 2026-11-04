@@ -4929,7 +4929,9 @@ void RunWindow::placeSetupCenter(bool bForce) {
         m_pPanelGrid->addWidget(m_pAsmWizard, kSetupBarRows, nCol, nWizRows, nCols);
         m_pAsmWizard->show();      // 20261103 ZJH 显示六步页
         if (bTpl) {                // 20261104 ZJH 模板页接在下面（只做 removeWidget / addWidget，不换父：预览条嵌着原生 HALCON 窗口）
-            m_pPanelGrid->addWidget(m_pTemplatePage, kSetupBarRows + nWizRows, nCol, kLayoutRows - kSetupBarRows - nWizRows, nCols);
+            // 20261104 ZJH P5 走查：模板页通到右边（右栏让出下四行）——中间 7 列时模板图右边的参数栏被挤成一字一行；同设计 §3「选中模板类工具时右栏放宽」
+            const int nTplCols = (m_pSideColumn && !m_pSideColumn->isHidden()) ? nCols + kSideCols : nCols;   // 20261104 ZJH 有右栏才让
+            m_pPanelGrid->addWidget(m_pTemplatePage, kSetupBarRows + nWizRows, nCol, kLayoutRows - kSetupBarRows - nWizRows, nTplCols);
             m_pTemplatePage->show();   // 20261104 ZJH 露出
             QPointer<TemplatePage> pPage = m_pTemplatePage;   // 20261104 ZJH 露面之后再刷（布局落定、预览条有了尺寸），同检测工位就地那一路
             QTimer::singleShot(0, this, [this, pPage] {
@@ -4952,6 +4954,11 @@ void RunWindow::placeSetupCenter(bool bForce) {
     m_strAsmPlaced = strStation;                 // 20261031 ZJH 记下摆的是哪个装配工位
     m_bAsmRunPlaced = bRun;                      // 20261103 ZJH P5 记下按不按 ⑥ 摆的
     m_bAsmTplPlaced = bTpl;                      // 20261104 ZJH P5-2 记下摆没摆模板页
+    // 20261104 ZJH P5 走查：整页右栏跟着——就地开着模板时缩到上三行（下面让给模板页），收了回满高（同检测排法那一格 (1,10,7,2)）
+    if (bSteps && m_pSideColumn && !m_pSideColumn->isHidden()) {
+        m_pPanelGrid->removeWidget(m_pSideColumn);   // 20261104 ZJH 先摘再摆（不留两项）
+        m_pPanelGrid->addWidget(m_pSideColumn, kSetupBarRows, 3 + kBenchCols, (bTpl && !bRun && !m_bAsmNodeView) ? 3 : kLayoutRows - kSetupBarRows, kSideCols);
+    }
 }
 
 // 20261031 ZJH 调机态整块布局：子页占满时只摆子页，否则按检测工位两栏或装配工位排法摆

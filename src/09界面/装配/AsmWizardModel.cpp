@@ -1027,7 +1027,7 @@ assembly::AsmChoice AsmWizardModel::autoTuneChoice(const QStringList& lstTunable
     }
     if (lstTunable.isEmpty()) {   // 20261012 ZJH 位置 / 记录工位里一个卡尺、找圆、拟合直线都没有
         // 20261031 ZJH 说没有可调的工具
-        c.strWhyNot = QCoreApplication::translate("AsmWizardModel", "位置工位与记录工位里没有卡尺、找圆、拟合直线，没有可调的（Mark 点下面「去训练」）");
+        c.strWhyNot = QCoreApplication::translate("AsmWizardModel", "位置工位与记录工位里没有卡尺、找圆、拟合直线，没有可调的（Mark 在下面那排卡上点「训练」）");
         return c;          // 20261031 ZJH 灰着交回
     }
     c.bAvailable = true;   // 20261012 ZJH 能调

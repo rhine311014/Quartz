@@ -3748,6 +3748,10 @@
             <source>这个对位工位的整张流程图（主干锁定）；点一个节点，中间换成它的工作区</source>
             <translation>This alignment station's whole flow chart (trunk locked); click a node to show its workspace in the middle</translation>
         </message>
+        <message>
+            <source>整张流程图在下面：点一个节点，中间换成它的工作区（主干锁定，参数在那里改）</source>
+            <translation>The whole flow chart is below: click a node to show its workspace in the middle (the trunk is locked; edit parameters there)</translation>
+        </message>
     </context>
     <context>
         <name>AsmTuneJob</name>
@@ -4217,10 +4221,6 @@
             <translation>Auto tune is not connected: this launch mode has no run view (no latest frame per station)</translation>
         </message>
         <message>
-            <source>位置工位与记录工位里没有卡尺、找圆、拟合直线，没有可调的（Mark 点下面「去训练」）</source>
-            <translation>No caliper, find circle or fit line in the position and record stations, nothing to tune (train the Marks below)</translation>
-        </message>
-        <message>
             <source>调 %1 个工具（%2%3）：按各工位最近一帧估阈值、极性、最小分数，ROI 不动；没拍过的工位跳过</source>
             <translation>Tune %1 tools (%2%3): threshold, polarity and min score from each station's latest frame, ROI unchanged; stations never captured are skipped</translation>
         </message>
@@ -4287,6 +4287,10 @@
         <message>
             <source>先在左栏加一个对位工位（主干、位置工位一起生成）</source>
             <translation>Add an alignment station in the left column first (the trunk and position stations are generated with it)</translation>
+        </message>
+        <message>
+            <source>位置工位与记录工位里没有卡尺、找圆、拟合直线，没有可调的（Mark 在下面那排卡上点「训练」）</source>
+            <translation>The position and record stations have no caliper, find-circle or fit-line tools — nothing to tune (train Marks with the cards below)</translation>
         </message>
         <message>
             <source>方案里还没有相机：先在顶栏「设备」里加相机</source>

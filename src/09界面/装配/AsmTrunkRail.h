@@ -58,6 +58,7 @@ private:
     QPushButton* m_pBtnTrunk = nullptr;            // 20261104 ZJH P5-3「主干」那一段
     QPushButton* m_pBtnCanvas = nullptr;           // 20261104 ZJH P5-3「画布」那一段
     QWidget* m_pCardsArea = nullptr;               // 20261104 ZJH P5-3 卡片区（画布时收起）
+    ElidedChip* m_pCanvasHint = nullptr;           // 20261104 ZJH P5 走查：画布时标题行下面那一句（点节点进工作区）
     bool m_bCanvas = false;                        // 20261104 ZJH P5-3 此刻是不是画布
     void syncViewButtons();                        // 20261104 ZJH P5-3 两段的按下态跟 m_bCanvas
     QVBoxLayout* m_pCardsLay = nullptr;            // 20261103 ZJH 卡片的竖排

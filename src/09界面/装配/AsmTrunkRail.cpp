@@ -192,12 +192,21 @@ AsmTrunkRail::AsmTrunkRail(QWidget* pParent) : QWidget(pParent) {
     pScroll->setWidget(pInner);                      // 20261103 ZJH 容器交给滚动区
     pV->addWidget(pScroll, 1);                       // 20261103 ZJH 卡片区吃满余下的高
     m_pCardsArea = pScroll;                          // 20261104 ZJH P5-3 画布时收起它
+    // 20261104 ZJH P5 走查：画布时卡片区收起，只剩标题行——下面一句说明画布怎么用（窄栏两行），再一根弹簧把这两样顶到上面
+    m_pCanvasHint = new ElidedChip(this);            // 20261104 ZJH 画布那一句
+    m_pCanvasHint->setMaxLines(2);                   // 20261104 ZJH 窄栏里两行
+    m_pCanvasHint->setChipText(QCoreApplication::translate("AsmTrunkRail", "整张流程图在下面：点一个节点，中间换成它的工作区（主干锁定，参数在那里改）"));
+    m_pCanvasHint->setToolTip(m_pCanvasHint->chipText());   // 20261104 ZJH 悬停看全文
+    m_pCanvasHint->hide();                           // 20261104 ZJH 主干时不露
+    pV->addWidget(m_pCanvasHint);                    // 20261104 ZJH 接在卡片区下面（卡片区藏着时就在标题行下面）
+    pV->addStretch(0);                               // 20261104 ZJH 卡片区藏着时余下的高给它（标题行贴顶）；卡片区露着时它分不到（卡片区伸缩 1）
 }
 
 // 20261104 ZJH P5-3 程序化切（见头文件）
 void AsmTrunkRail::setCanvasMode(bool bCanvas) {
     m_bCanvas = bCanvas;                    // 20261104 ZJH 记下
     m_pCardsArea->setVisible(!bCanvas);     // 20261104 ZJH 画布时卡片区收起（宿主把画布摆在下面）
+    m_pCanvasHint->setVisible(bCanvas);     // 20261104 ZJH P5 走查：画布时露那一句
     syncViewButtons();                      // 20261104 ZJH 按下态跟上
 }
 

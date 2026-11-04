@@ -1990,6 +1990,13 @@ void AsmWizardPage::rebuildPositionTable() {
         });
         m_pTable->setCellWidget(i, 7, pLoc);   // 20261031 ZJH 第 7 列：定位方式
     }
+    // 20261104 ZJH P5 走查：表的最小高跟着行数（全露出来，不用在表里滚）；封顶约 16 行（最多 16 个位置）、托底原来的 170
+    {
+        const int nHead = m_pTable->horizontalHeader()->sizeHint().height();      // 20261104 ZJH 表头高
+        const int nRowH = m_pTable->verticalHeader()->defaultSectionSize();       // 20261104 ZJH 一行高
+        const int nWant = nHead + nRowH * m_pTable->rowCount() + 2 * m_pTable->frameWidth() + 2;   // 20261104 ZJH 全露要的高
+        m_pTable->setMinimumHeight(std::clamp(nWant, 170, nHead + nRowH * assembly::kAsmMaxPositions + 2 * m_pTable->frameWidth() + 2));
+    }
     m_vecTableRows = vec;                      // 20261011 ZJH Q2e 评审 B-I3：表上这一份（没变就不再整张重摆）
     m_lstTableCameras = m_model.cameras();     // 20261031 ZJH 记下这次相机下拉的候选（变了才重摆）
     m_bSyncing = bWasSyncing;                  // 20261031 ZJH 还原同步标志

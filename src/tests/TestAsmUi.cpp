@@ -61,6 +61,7 @@
 #include "AsmStepStrip.h"        // 20261103 ZJH P5 被测：六步步骤条
 #include "AsmMarkCards.h"   // 20261104 ZJH P5-2 被测：一排 Mark 卡
 #include "AsmKeyParams.h"   // 20261104 ZJH P5-3 被测：④ 关键参数卡
+#include "ElidedChip.h"     // 20261104 ZJH P5 走查：主干栏画布时那一句
 #include "AsmTrunkRail.h"        // 20261103 ZJH P5 被测：左栏对位主干
 #include "NewSolution.h"         // 20261103 ZJH P5 newAlignDef：建对位工位同「加工位」框的口径
 #include "AddStationDialog.h"    // 20261103 ZJH P5 被测：「加工位」框的工艺模板 / 平台两格
@@ -3862,6 +3863,15 @@ int scenarioAlignGrid() {
     };
     fnCheckSteps("first");
     expect(pWiz->step() == 2, "opens at the first unfinished step (calibration)", QString::number(pWiz->step()));
+    if (!qEnvironmentVariable("QUARTZ_SHOT_DIR").isEmpty()) {   // 20261104 ZJH P5 走查：① 的截图（位置表按行数撑开）
+        pWiz->pressStep(1);
+        pump(400);
+        const QString strShot1 = qEnvironmentVariable("QUARTZ_SHOT_DIR");   // 20261104 ZJH 截图目录
+        QDir().mkpath(strShot1);
+        pRig->pWin->grab().save(strShot1 + QStringLiteral("/p5-step1-shots.png"));
+        pWiz->pressStep(2);
+        pump(300);
+    }
     // 20261103 ZJH ② ⑥ 运行：六步页一行、下面阶段板与追踪
     expect(pWiz->pressStep(6), "to step 6");
     pump(400);
@@ -3910,6 +3920,16 @@ int scenarioAlignGrid() {
                "canvas: the flow canvas under the rail's header", fnPos(pRail) + QStringLiteral(" / ") + fnPos(pFlow));
         QScrollArea* pRailCards = pRail->findChild<QScrollArea*>();   // 20261104 ZJH 主干栏的卡片区
         expect(pRailCards && !pRailCards->isVisible(), "canvas: the rail's cards are folded away (only its header row stays)");
+    if (const QString strShot = qEnvironmentVariable("QUARTZ_SHOT_DIR"); !strShot.isEmpty()) {   // 20261104 ZJH P5 走查：设了就存截图（用例本身不依赖）
+        QDir().mkpath(strShot);
+        pRig->pWin->grab().save(strShot + QStringLiteral("/p5-canvas.png"));
+    }
+        bool bHintShown = false;   // 20261104 ZJH P5 走查：画布时标题行下面那一句（点节点进工作区）露着
+        for (QLabel* pLabel : pRail->findChildren<QLabel*>()) {   // 20261104 ZJH ElidedChip 没有 Q_OBJECT：按 QLabel 找、dynamic_cast 取全文
+            auto* pChip = dynamic_cast<ElidedChip*>(pLabel);
+            if (pChip && pChip->isVisible() && pChip->chipText().contains(QStringLiteral("点一个节点"))) bHintShown = true;
+        }
+        expect(bHintShown, "canvas: the rail says how to use the canvas under its header");
         if (!pView) return 1;
         expect(pView->flowModeButton(ToolFlowMode::List) && !pView->flowModeButton(ToolFlowMode::List)->isVisible(),
                "the flow view's own list / canvas segments are hidden (the rail's segments rule)");
@@ -4373,10 +4393,17 @@ int scenarioWizard() {
                && pE3->strStation == qa::positionStationName(QStringLiteral("装配2"), QStringLiteral("对象1")) && pE3->strNode == QStringLiteral("Mark"),
            "P5-2: the template opens in place under the cards, on the calibration source's Mark",
            QStringLiteral("page=%1 station=%2 node=%3").arg(pRig->pWin->setupPage()).arg(pE3 ? pE3->strStation : QString(), pE3 ? pE3->strNode : QString()));
-    expect(gridCell(pWiz) == QStringLiteral("1,3,3,7") && gridCell(pTpl) == QStringLiteral("4,3,4,7"), "P5-2: six steps on the top three rows, the template below",
+    // 20261104 ZJH P5 走查：模板页通到右边（右栏缩到上三行），7 列时模板图右边的参数栏被挤成一字一行
+    expect(gridCell(pRig->pWin->setupSideColumn()) == QStringLiteral("1,10,3,2"), "P5: while the template is open the side column keeps the top three rows",
+           gridCell(pRig->pWin->setupSideColumn()));
+    expect(gridCell(pWiz) == QStringLiteral("1,3,3,7") && gridCell(pTpl) == QStringLiteral("4,3,4,9"), "P5-2: six steps on the top three rows, the template below (out to the right edge)",
            gridCell(pWiz) + QStringLiteral(" / ") + gridCell(pTpl));
     expect(pTpl->backButton() && !pTpl->backButton()->isVisible() && pTpl->workspaceButton() && !pTpl->workspaceButton()->isVisible(),
            "P5-2: in place there is no back button and no tool-panel button");
+    if (const QString strShot = qEnvironmentVariable("QUARTZ_SHOT_DIR"); !strShot.isEmpty()) {   // 20261104 ZJH P5 走查：设了就存截图（用例本身不依赖）
+        QDir().mkpath(strShot);
+        pRig->pWin->grab().save(strShot + QStringLiteral("/p5-calib-template.png"));
+    }
     expect(pWiz->calibCards()->height() >= 180, "P5-2: in the three-row page the cards keep their height (the page scrolls instead)",
            QString::number(pWiz->calibCards()->height()));   // 20261104 ZJH 评审 6：小图 140 + 按钮一行，压扁了按钮就看不见
     expect(pWiz->calibCards()->trainText(QStringLiteral("对象1")) == QStringLiteral("收起"), "P5-2: the open card offers to close it",
@@ -4389,6 +4416,7 @@ int scenarioWizard() {
     expect(pWiz->pressCalibMark(QStringLiteral("对象1")), "P5-2: press close on the open card");
     pump(500);               // 20261023 ZJH 重摆、露面重问训没训、轮询刷一次门
     expect(!pTpl->isVisible() && pWiz->isVisible() && gridCell(pWiz) == QStringLiteral("1,3,7,7"), "P5-2: closed, the six steps take the middle again", gridCell(pWiz));
+    expect(gridCell(pRig->pWin->setupSideColumn()) == QStringLiteral("1,10,7,2"), "P5: closed, the side column is full height again", gridCell(pRig->pWin->setupSideColumn()));
     expect(!pTpl->embedded(), "P5-2: closed, the template page is back to its full-page look");
     expect(pWiz->step() == 2 && pWiz->calibCards()->cardStatus(QStringLiteral("对象1")) == QStringLiteral("已训练")
                && pWiz->calibCards()->trainText(QStringLiteral("对象1")) == QStringLiteral("训练"),
@@ -4424,6 +4452,10 @@ int scenarioWizard() {
                && pE->strNode == QStringLiteral("Mark"),
            "P5-2: the product Mark's template opens in place",
            QStringLiteral("page=%1 station=%2 node=%3").arg(pRig->pWin->setupPage()).arg(pE ? pE->strStation : QString(), pE ? pE->strNode : QString()));
+    if (const QString strShot = qEnvironmentVariable("QUARTZ_SHOT_DIR"); !strShot.isEmpty()) {   // 20261104 ZJH P5 走查：设了就存截图（用例本身不依赖）
+        QDir().mkpath(strShot);
+        pRig->pWin->grab().save(strShot + QStringLiteral("/p5-mark-template.png"));
+    }
     // 20261104 ZJH P5-2 开着一张再点另一张：换成那一条，框跟过去；点开着的那张「收起」
     expect(pWiz->pressTrainMark(QStringLiteral("目标2")), "P5-2: press train on another card while one is open");
     pump(500);
