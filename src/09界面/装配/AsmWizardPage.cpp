@@ -2438,6 +2438,8 @@ void AsmWizardPage::syncCardsBusy() {
     }
     // 20261104 ZJH P5-4 「全部位置一起拍」：有位置、不忙才能点
     if (m_pGrabAll) {
+        // 20261104 ZJH P5-5 真软件走查：灰掉之前放掉它身上的焦点（不然 Qt 把焦点挪到下一个，页面跟着滚到曝光框 / 卡片那头）
+        if (bBusy && m_pGrabAll->hasFocus()) m_pGrabAll->clearFocus();
         m_pGrabAll->setEnabled(!bBusy && m_pShotCards && !m_pShotCards->positions().isEmpty());
         m_pGrabAll->setToolTip(bBusy ? strWhy : tr("每个位置从自己的相机取一帧（不用开线），钉成它的调机图：② ③ 训练、框 Mark 都用这一张"));
     }

@@ -2,6 +2,12 @@
 
 ## [2026-11-04]
 
+### 18:20 - 点「拍」卡片排不再滚到头
+- **修改文件**: `src/09界面/装配/AsmMarkCards.cpp`、`src/09界面/装配/AsmWizardPage.cpp`、`src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 真软件走查发现：点第 2 张卡的「拍」，整排卡滚到最后一张、看不见它换了图。变忙时各张卡的按钮 / 下拉一张张灰掉，焦点在卡上时 Qt 每灰掉一个有焦点的就把焦点挪到后面还亮着的那个，滚动区跟着焦点一路滚到头。改成变忙前把卡上的焦点放掉；「全部位置一起拍」灰掉前同样放掉（P5-4 记过的焦点跳到曝光框）。用例 wizardsource 补「焦点在第一张卡的拍上点它，卡片排不滚」（去掉修复复跑红）
+- **关联功能**: 对位工位调机（P5-5）
+
 ### 18:08 - 对位位置能读自己的图
 - **修改文件**: `src/10应用/AssemblyAssembler.h/.cpp`、`src/10应用/StationEdit.h/.cpp`、`src/10应用/main.cpp`、`src/01视觉内核/装配/AsmCreate.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/装配/AsmMarkCards.h/.cpp`、`AsmWizardHooks.h`、`AsmWizardPage.h/.cpp`、`src/09界面/系统页/AddStationDialog.h/.cpp`、`NewSolution.h/.cpp`、`NewSolutionDialog.cpp`、`src/09界面/运行画面/HalconView.cpp`、`RunWindow.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestAsmUi.cpp`、`TestAsmAssembler.cpp`、`TestNewSolution.cpp`、`TestStationEdit.cpp`、`TestToolFlowUi.cpp`
 - **修改类型**: 新增 / 修改

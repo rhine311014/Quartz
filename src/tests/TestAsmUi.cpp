@@ -207,6 +207,7 @@
 #include <QDropEvent>          // 20261104 ZJH S2：同上，松手
 #include <QMimeData>           // 20261104 ZJH S2：拖拽负载
 #include <QScrollArea>   // 20261104 ZJH S2：工具流程区的画布（滚动区）露没露
+#include <QScrollBar>    // 20261104 ZJH P5-5 卡片排的横向滚动位置
 #include <QSlider>       // 20261104 ZJH S2：缩放滑块只在画布看法下露
 #include <QTabWidget>    // 20261011 ZJH Q2a-T8 右栏页签
 #include <QCoreApplication>
@@ -7998,7 +7999,19 @@ int scenarioWizardSource() {
            QString::number(*pnApply));
     expect(pRig->pEditor->flushRuntimeBeforeStart(&strFlush) && *pnApply == 1, "P5-5: nothing more is owed after that", QString::number(*pnApply));
     // ② 读盘的「拍」：文件夹换下一张（320×240），再拍回第一张
+    // 20261104 ZJH 真软件走查：焦点在第一张卡的「拍」上点它——变忙一张张灰掉时焦点不能一路挪到最后一张、把卡片排滚到头
+    QScrollArea* pShotScroll = pShots->findChild<QScrollArea*>();
+    QPushButton* pGrab0 = pShots->findChildren<QPushButton*>(QStringLiteral("asmMarkGrab")).value(0);
+    pRig->pWin->activateWindow();
+    if (pGrab0) pGrab0->setFocus(Qt::MouseFocusReason);
+    pump(50);
+    expect(pShotScroll && pGrab0 && pGrab0->hasFocus() && pShotScroll->horizontalScrollBar()->maximum() > 0 && pShotScroll->horizontalScrollBar()->value() == 0,
+           "P5-5: the first card's 「拍」 has focus and the card row can scroll (precondition)",
+           pShotScroll ? QStringLiteral("max=%1 value=%2").arg(pShotScroll->horizontalScrollBar()->maximum()).arg(pShotScroll->horizontalScrollBar()->value()) : QStringLiteral("no scroll"));
     expect(pShots->pressGrab(strPos0), "P5-5: 「拍」 on a folder card");
+    pump(100);
+    expect(pShotScroll && pShotScroll->horizontalScrollBar()->value() == 0, "P5-5: grabbing does not scroll the card row to the end",
+           pShotScroll ? QString::number(pShotScroll->horizontalScrollBar()->value()) : QString());
     for (int i = 0; i < 40 && pWiz->grabbing(); ++i) pump(50);
     expect(fnSetupSize(strSt0) == QSize(320, 240) && pWiz->shotNote().contains(QStringLiteral("2 / 2")), "P5-5: grabbing a folder steps to its next picture",
            fnSizeText(fnSetupSize(strSt0)) + QStringLiteral(" ") + pWiz->shotNote());

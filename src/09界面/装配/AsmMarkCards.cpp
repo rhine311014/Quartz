@@ -8,6 +8,7 @@
 #include "UiMetrics.h"     // 边距 / 间隔刻度令牌
 #include "WheelGuard.h"    // 没焦点的下拉不吃滚轮（横着滚卡片时指针扫过不换定位方式）
 
+#include <QApplication>   // 20261104 ZJH P5-5 focusWidget：变忙前放掉卡上的焦点
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QFrame>
@@ -346,6 +347,12 @@ void AsmMarkCards::setOpen(const QString& strPosition) {
 // 20261104 ZJH 忙：各张「训练」跟上
 void AsmMarkCards::setBusy(bool bBusy, const QString& strWhy) {
     if (m_bBusy == bBusy && m_strBusyWhy == strWhy) return;   // 20261104 ZJH 没变
+    // 20261104 ZJH P5-5 真软件走查：变忙要把各张卡的按钮 / 下拉一张张灰掉——焦点在卡上时，Qt 每灰掉一个有焦点的就把焦点挪到后面还亮着的那个，
+    // 滚动区跟着焦点一路滚到最后一张（点了第 2 张的「拍」，整排滚到头，看不见它换了图）：先把卡上的焦点放掉
+    if (bBusy) {
+        QWidget* pFocus = QApplication::focusWidget();          // 20261104 ZJH 此刻的焦点
+        if (pFocus && isAncestorOf(pFocus)) pFocus->clearFocus();   // 20261104 ZJH 在卡上：放掉（不挪到别处）
+    }
     m_bBusy = bBusy;                                          // 20261104 ZJH 记下
     m_strBusyWhy = strWhy;                                    // 20261104 ZJH 原因
     for (qsizetype i = 0; i < m_vecFrames.size(); ++i) m_vecFrames.at(i)->setRow(m_vecRows.at(i), m_bBusy, m_strBusyWhy, m_bGrab);   // 20261104 ZJH 逐张重设
