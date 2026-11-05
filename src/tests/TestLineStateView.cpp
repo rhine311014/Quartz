@@ -20,27 +20,27 @@ using quartz::vision::LineState;
 TEST_CASE("Q13a-T5 line view: each state maps to its dot, tone, text, button label and command") {
     struct Row {
         LineState   eState;   // 20261015 ZJH 状态
-        const char* szDot;    // 20261015 ZJH 圆点
+        const char* szIcon;   // 20261015 ZJH 圆点（20261028 ZJH P3-z：改成状态图标名，原来是 ● ○ ✕ 字符）
         LineTone    eTone;    // 20261015 ZJH 色调
         const char* szText;   // 20261015 ZJH 文字
         const char* szBtn;    // 20261015 ZJH 按钮字样
         LineCommand eCmd;     // 20261015 ZJH 按下去的命令
-        bool        bEnabled; // 20261015 ZJH 能不能按
+        bool        bEnabled;  // 20261015 ZJH 能不能按
     };
     const Row arr[] = {
-        {LineState::Ready, "○", LineTone::Neutral, "就绪", "启动", LineCommand::StartContinuous, true},
-        {LineState::Running, "●", LineTone::Good, "运行中", "停止", LineCommand::Stop, true},
-        {LineState::Error, "✕", LineTone::Bad, "出错", "复位", LineCommand::Reset, true},
-        {LineState::Halted, "○", LineTone::Neutral, "停机", "复位", LineCommand::Reset, true},
-        {LineState::Initialized, "○", LineTone::Neutral, "未装配", "复位", LineCommand::Reset, true},
-        {LineState::Preoperational, "○", LineTone::Neutral, "启动中", "启动", LineCommand::StartContinuous, false},
+        {LineState::Ready, "circle", LineTone::Neutral, "就绪", "启动", LineCommand::StartContinuous, true},
+        {LineState::Running, "circle-dot", LineTone::Good, "运行中", "停止", LineCommand::Stop, true},
+        {LineState::Error, "circle-x", LineTone::Bad, "出错", "复位", LineCommand::Reset, true},
+        {LineState::Halted, "circle", LineTone::Neutral, "停机", "复位", LineCommand::Reset, true},
+        {LineState::Initialized, "circle", LineTone::Neutral, "未装配", "复位", LineCommand::Reset, true},
+        {LineState::Preoperational, "circle", LineTone::Neutral, "启动中", "启动", LineCommand::StartContinuous, false},
     };
     for (const Row& r : arr) {
         INFO("state ", quartz::vision::lineStateName(r.eState).toStdString());
         LineViewInput in;
         in.eState = r.eState;
         const LineViewState v = lineViewOf(in);
-        CHECK(v.strDot == QString::fromUtf8(r.szDot));
+        CHECK(v.strIcon == QString::fromLatin1(r.szIcon));   // 20261028 ZJH P3-z：状态图标名
         CHECK(v.eTone == r.eTone);
         CHECK(v.strText == QString::fromUtf8(r.szText));
         CHECK(v.strSuffix.isEmpty());                          // 20261015 ZJH 不受控：没有后缀
@@ -59,6 +59,7 @@ TEST_CASE("Q13a-T5 line view: busy shows the short label in the busy tone and gr
     in.strBusyWhat = QStringLiteral("停止中：等动作做完");
     const LineViewState v = lineViewOf(in);
     CHECK(v.eTone == LineTone::Busy);
+    CHECK(v.strIcon == QStringLiteral("timer"));   // 20261028 ZJH P3-z：忙的状态图标（原来是「…」字）
     CHECK(v.strText == QStringLiteral("停止中"));
     CHECK_FALSE(v.bButtonEnabled);
     CHECK(v.strButtonTip.contains(QStringLiteral("等动作做完")));
@@ -109,7 +110,7 @@ TEST_CASE("Q13a review B-V25: a single job counts as running (stop button, good 
     in.eState = LineState::SingleExecution;   // 20261015 ZJH 单次执行（Q13c 起会出现）
     const LineViewState v = lineViewOf(in);
     CHECK(v.eTone == LineTone::Good);
-    CHECK(v.strDot == QStringLiteral("●"));
+    CHECK(v.strIcon == QStringLiteral("circle-dot"));   // 20261028 ZJH P3-z：在跑的状态图标（原来是「●」字）
     CHECK(v.eButtonCmd == LineCommand::Stop);
 }
 

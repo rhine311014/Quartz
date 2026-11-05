@@ -7,6 +7,7 @@
 //   · 20261024 ZJH 评审 A-1…A-7：奇数拍照位置、试搭留审计、方案名当文件名、配方目录为空、共用相机与行序、悬空通道都要有用例钉住。
 #include <doctest/doctest.h>
 #include "AssemblyDef.h"     // assembly::assemblyDefOf / AsmRole
+#include "AsmTrunk.h"        // 20261104 ZJH P5-5 assembly::positionStationOf：对位行的位置工位
 #include "Audit.h"           // foundation::Audit / ScopedAuditMute
 #include "Logger.h"          // 审计收进内存
 #include "NewSolution.h"     // 被测
@@ -77,7 +78,7 @@ QJsonObject catalog() {
 // 20261024 ZJH 读一份 JSON 文件的顶层对象（读不了交回空对象）
 QJsonObject readJson(const QString& strPath) {
     QFile f(strPath);                                       // 20261024 ZJH 文件
-    if (!f.open(QIODevice::ReadOnly)) return QJsonObject(); // 20261024 ZJH 打不开：空
+    if (!f.open(QIODevice::ReadOnly)) return QJsonObject();  // 20261024 ZJH 打不开：空
     return QJsonDocument::fromJson(f.readAll()).object();   // 20261024 ZJH 顶层对象
 }
 
@@ -162,6 +163,64 @@ TEST_CASE("P2-a2 dialog defaults: nextFreeName skips taken names; alignment came
     CHECK(autoAlignCameras(2, {QStringLiteral("相机1")}, {}, QStringLiteral("相机")) == QStringList{QStringLiteral("相机1"), QStringLiteral("相机2")});
 }
 
+// 20261103 ZJH 用户 11-03「我无法配置单工位 4 相机」：检测行按台数补相机
+TEST_CASE("11-03 inspection cameras by count: the typed camera leads, free catalog cameras fill up, then new names; typing more than the count keeps them all; taken names are skipped") {
+    const QStringList lstKnown = {QStringLiteral("C1"), QStringLiteral("C2"), QStringLiteral("C3")};   // 20261103 ZJH 相机目录
+    CHECK(inspectionCamerasOf(QStringLiteral("C2"), 1, lstKnown, {}, QStringLiteral("相机")) == QStringList{QStringLiteral("C2")});   // 20261103 ZJH 一台 = 格里那台
+    // 20261103 ZJH 四台：C2 打头，补目录里空着的 C1、C3（C2 不重复），不够起「相机1」
+    CHECK(inspectionCamerasOf(QStringLiteral("C2"), 4, lstKnown, {}, QStringLiteral("相机"))
+          == (QStringList{QStringLiteral("C2"), QStringLiteral("C1"), QStringLiteral("C3"), QStringLiteral("相机1")}));
+    // 20261103 ZJH 别的行占了 C1、相机1：跳过
+    CHECK(inspectionCamerasOf(QStringLiteral("C2"), 4, lstKnown, {QStringLiteral("C1"), QStringLiteral("相机1")}, QStringLiteral("相机"))
+          == (QStringList{QStringLiteral("C2"), QStringLiteral("C3"), QStringLiteral("相机2"), QStringLiteral("相机3")}));
+    // 20261103 ZJH 格里用顿号写了三台、台数 2：按格里的三台
+    CHECK(inspectionCamerasOf(QStringLiteral("A、B、C"), 2, lstKnown, {}, QStringLiteral("相机")) == (QStringList{QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C")}));
+    // 20261103 ZJH 格是空的、两台：全补
+    CHECK(inspectionCamerasOf(QString(), 2, {}, {}, QStringLiteral("相机")) == (QStringList{QStringLiteral("相机1"), QStringLiteral("相机2")}));
+}
+
+// 20261104 ZJH 调机界面重排 P4（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §4 P4，原型对照块 14）：检测行的相机小签 → 这一行的相机。
+// 写了名字的原样；空着的（空串）起新名字——避开目录、别的行、本行其余的小签与本行先起的；结果与小签一一对应（台数 = 小签个数）
+TEST_CASE("P4 slot cameras: named chips stay as they are, empty slots get new names that dodge the catalog, other rows and the row itself, one camera per chip") {
+    const QStringList lstKnown = {QStringLiteral("C1"), QStringLiteral("C2"), QStringLiteral("相机1")};   // 20261104 ZJH 相机目录（恰好有一台叫「相机1」）
+    // 20261104 ZJH 选了两台：原样两台（台数 = 两个小签）
+    CHECK(slotCamerasOf({QStringLiteral("C1"), QStringLiteral(" C2 ")}, lstKnown, {}, QStringLiteral("相机")) == (QStringList{QStringLiteral("C1"), QStringLiteral("C2")}));
+    // 20261104 ZJH 一台 + 两个空着：空着的不挑目录里的（那是「先空着」，不是「分一台」），起新名字，避开目录里的「相机1」
+    CHECK(slotCamerasOf({QStringLiteral("C1"), QString(), QString()}, lstKnown, {}, QStringLiteral("相机"))
+          == (QStringList{QStringLiteral("C1"), QStringLiteral("相机2"), QStringLiteral("相机3")}));
+    // 20261104 ZJH 别的行占了「相机2」、本行后面明写了「相机3」：空着的跳过它们
+    CHECK(slotCamerasOf({QString(), QStringLiteral("相机3")}, lstKnown, {QStringLiteral("相机2")}, QStringLiteral("相机"))
+          == (QStringList{QStringLiteral("相机4"), QStringLiteral("相机3")}));
+    // 20261104 ZJH 空目录、全空着：相机1、相机2（同原来空目录时的缺省）
+    CHECK(slotCamerasOf({QString(), QString()}, {}, {}, QStringLiteral("相机")) == (QStringList{QStringLiteral("相机1"), QStringLiteral("相机2")}));
+    // 20261104 ZJH 一个小签都没有：没有相机（「新建」时 buildNewSolution 拒「至少要一台」；框里最后一台的 × 灰着，走不到这里）
+    CHECK(slotCamerasOf({}, lstKnown, {}, QStringLiteral("相机")).isEmpty());
+    // 20261104 ZJH 写了名字的跟别的行同名照样原样（两个工位共用一台相机是允许的，触发冲突由 buildNewSolution 整表查）
+    CHECK(slotCamerasOf({QStringLiteral("C1")}, lstKnown, {QStringLiteral("C1")}, QStringLiteral("相机")) == QStringList{QStringLiteral("C1")});
+    // 20261104 ZJH 建出来同构：两个小签的检测行 = 两台相机、每台一个图像源、第二个读 C2（与原来按台数框建的同一条路）
+    NewSolutionSpec spec;   // 20261104 ZJH 一行检测
+    spec.strSolution = QStringLiteral("线P4");
+    spec.strRecipe = QStringLiteral("配方P4");
+    NewStationRow row;
+    row.strName = QStringLiteral("工位1");
+    row.lstCameras = slotCamerasOf({QStringLiteral("C1"), QStringLiteral("C2"), QString()}, lstKnown, {}, QStringLiteral("相机"));
+    spec.vecRows << row;
+    QJsonObject oCat;   // 20261104 ZJH 目录：C1 / C2 真相机
+    oCat.insert(QStringLiteral("C1"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Hik")}});
+    oCat.insert(QStringLiteral("C2"), QJsonObject{{QStringLiteral("brand"), QStringLiteral("Hik")}});
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(buildNewSolution(spec, oCat, &sol, &strErr), strErr.toStdString());
+    const StationDef* pSt = sol.station(QStringLiteral("工位1"));
+    REQUIRE(pSt);
+    CHECK(pSt->lstCameras == (QStringList{QStringLiteral("C1"), QStringLiteral("C2"), QStringLiteral("相机2")}));
+    REQUIRE(pSt->flow.nodes.size() == 3);   // 20261104 ZJH 每台一个图像源
+    CHECK(pSt->flow.nodes[1].params.value(QStringLiteral("camera")).toString() == QStringLiteral("C2"));
+    CHECK(pSt->flow.nodes[2].params.value(QStringLiteral("camera")).toString() == QStringLiteral("相机2"));
+    CHECK(sol.cameras.value(QStringLiteral("C2")).toObject().value(QStringLiteral("brand")).toString() == QStringLiteral("Hik"));   // 20261104 ZJH 选的目录相机照抄
+    CHECK(sol.cameras.value(QStringLiteral("相机2")).toObject().value(QStringLiteral("brand")).toString() == QStringLiteral("Sim"));   // 20261104 ZJH 空着的先是模拟相机
+}
+
 TEST_CASE("P2-a2 buildNewSolution: inspection row + alignment row; used cameras copied from the catalog, unknown ones simulated, unused not copied; clean solution") {
     Solution sol;
     QString strErr;
@@ -193,6 +252,87 @@ TEST_CASE("P2-a2 buildNewSolution: inspection row + alignment row; used cameras 
     CHECK(def.motion.eKind == assembly::AsmMotionKind::Sim);   // 20261024 ZJH 评审 A-6：运动输出是模拟（新方案没有通道可指）
     CHECK(def.motion.strChannel.isEmpty());
     CHECK_FALSE(sol.isDirty());
+}
+
+// 20261102 ZJH P4-2（用户 11-01 现场走查第 2 条）：新建方案框选「图片文件夹 / 单张图片」时，建好的检测工位图像源直接带上来源与路径（不用再进图像源里改）；
+// 相机来源照旧（不写这两个键 = 算子缺省相机采集）；对位工位不碰——20261104 ZJH P5-5 改了：对位工位的位置工位也带上（见下一条用例）
+TEST_CASE("P4-2 buildNewSolution: the image source choice lands on every inspection image source (source + imageFile); camera leaves the keys unset") {
+    NewSolutionSpec spec = twoRows();                                    // 20261102 ZJH 一检测一对位
+    spec.vecRows[0].lstCameras = {QStringLiteral("C1"), QStringLiteral("C9")};   // 20261102 ZJH 检测行两台相机：两个图像源
+    spec.strImageSource = QStringLiteral("folder");                      // 20261102 ZJH 图片文件夹
+    spec.strImageFile = QStringLiteral("D:/样图/外壳");                   // 20261102 ZJH 选好的目录
+    Solution sol;   // 20261102 ZJH 搭出来的方案
+    QString strErr;   // 20261102 ZJH 拒绝原因
+    REQUIRE_MESSAGE(buildNewSolution(spec, catalog(), &sol, &strErr), strErr.toStdString());
+    const StationDef* pInsp = sol.station(QStringLiteral("工位1"));   // 20261102 ZJH 检测工位
+    REQUIRE(pInsp != nullptr);
+    REQUIRE(pInsp->flow.nodes.size() == 2);
+    for (const FlowNode& n : pInsp->flow.nodes) {   // 20261102 ZJH 两个图像源都带上
+        CHECK(n.strType == QStringLiteral("ImageSource"));
+        CHECK(n.params.value(QStringLiteral("source")).toString() == QStringLiteral("folder"));
+        CHECK(n.params.value(QStringLiteral("imageFile")).toString() == QStringLiteral("D:/样图/外壳"));
+    }
+    CHECK(pInsp->flow.nodes[1].params.value(QStringLiteral("camera")).toString() == QStringLiteral("C9"));   // 20261102 ZJH 第二个图像源读哪台照旧
+    spec.strImageSource = QStringLiteral("file");                        // 20261102 ZJH 单张图片
+    spec.strImageFile = QStringLiteral("D:/样图/1.png");
+    REQUIRE_MESSAGE(buildNewSolution(spec, catalog(), &sol, &strErr), strErr.toStdString());
+    CHECK(sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.value(QStringLiteral("source")).toString() == QStringLiteral("file"));
+    CHECK(sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.value(QStringLiteral("imageFile")).toString() == QStringLiteral("D:/样图/1.png"));
+    spec.strImageSource = QStringLiteral("camera");                      // 20261102 ZJH 相机：不写这两个键
+    spec.strImageFile = QStringLiteral("D:/样图/1.png");
+    REQUIRE_MESSAGE(buildNewSolution(spec, catalog(), &sol, &strErr), strErr.toStdString());
+    CHECK_FALSE(sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.contains(QStringLiteral("source")));
+    CHECK_FALSE(sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.contains(QStringLiteral("imageFile")));
+}
+
+// 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：新建方案框的图像来源对对位行也生效——
+// 名下每个位置工位的图像源带上来源与路径；行上自己给了来源（加工位框那一路）用行上的；相机照旧不写
+TEST_CASE("P5-5 buildNewSolution: the image source choice also lands on every position station of an align row; a row's own choice wins; camera writes nothing") {
+    // 20261104 ZJH 对位1 的每个位置工位：第一个图像源的某个键
+    auto fnPosKeys = [](const Solution& sol, const QString& strKey) {
+        QStringList lst;
+        assembly::AssemblyDef def;
+        const StationDef* pAsm = sol.station(QStringLiteral("对位1"));
+        if (!pAsm || !assembly::assemblyDefOf(*pAsm, &def, nullptr)) return lst;
+        for (const assembly::AsmPosition& p : def.vecPositions) {
+            const StationDef* pPos = sol.station(assembly::positionStationOf(QStringLiteral("对位1"), p));
+            QString strVal = QStringLiteral("<no station>");
+            if (pPos) {
+                for (const FlowNode& n : pPos->flow.nodes) {
+                    if (n.strType != QLatin1String("ImageSource")) continue;
+                    strVal = n.params.contains(strKey) ? n.params.value(strKey).toString() : QStringLiteral("<unset>");
+                    break;
+                }
+            }
+            lst << strVal;
+        }
+        return lst;
+    };
+    NewSolutionSpec spec = twoRows();                       // 20261104 ZJH 一检测一对位（4 个位置）
+    spec.strImageSource = QStringLiteral("folder");         // 20261104 ZJH 框里选图片文件夹
+    spec.strImageFile = QStringLiteral("D:/样图/对位");
+    Solution sol;
+    QString strErr;
+    REQUIRE_MESSAGE(buildNewSolution(spec, catalog(), &sol, &strErr), strErr.toStdString());
+    const QStringList lstSrc = fnPosKeys(sol, QStringLiteral("source"));
+    REQUIRE(lstSrc.size() >= 4);
+    CHECK(lstSrc == QStringList(lstSrc.size(), QStringLiteral("folder")));   // 20261104 ZJH 每个位置都读文件夹
+    CHECK(fnPosKeys(sol, QStringLiteral("imageFile")) == QStringList(lstSrc.size(), QStringLiteral("D:/样图/对位")));
+    CHECK_FALSE(sol.isDirty());                             // 20261104 ZJH 新搭的：照旧不算没存的改动
+    spec.vecRows[1].strImageSource = QStringLiteral("file");   // 20261104 ZJH 对位行自己选了单张图片
+    spec.vecRows[1].strImageFile = QStringLiteral("D:/样图/1.png");
+    REQUIRE_MESSAGE(buildNewSolution(spec, catalog(), &sol, &strErr), strErr.toStdString());
+    CHECK(fnPosKeys(sol, QStringLiteral("source")) == QStringList(lstSrc.size(), QStringLiteral("file")));
+    CHECK(fnPosKeys(sol, QStringLiteral("imageFile")) == QStringList(lstSrc.size(), QStringLiteral("D:/样图/1.png")));
+    CHECK(sol.station(QStringLiteral("工位1"))->flow.nodes[0].params.value(QStringLiteral("source")).toString() == QStringLiteral("folder"));   // 20261104 ZJH 检测行照框里的
+    spec.vecRows[1].strImageSource.clear();                 // 20261104 ZJH 行上不选
+    spec.strImageSource = QStringLiteral("camera");         // 20261104 ZJH 框里选相机：不写
+    REQUIRE_MESSAGE(buildNewSolution(spec, catalog(), &sol, &strErr), strErr.toStdString());
+    CHECK(fnPosKeys(sol, QStringLiteral("source")) == QStringList(lstSrc.size(), QStringLiteral("<unset>")));
+    spec.vecRows[1].strImageSource = QStringLiteral("films");   // 20261104 ZJH 对位行上不认得的来源：拒，点名第几行与那个值
+    CHECK_FALSE(buildNewSolution(spec, catalog(), &sol, &strErr));
+    CHECK(strErr.contains(QStringLiteral("films")));
+    CHECK(strErr.contains(QStringLiteral("第 2 行")));   // 20261104 ZJH 评审 L9：点名第 2 行（rowWhy 的写法）
 }
 
 TEST_CASE("P2-c4 splitCameraNames: one cell takes several cameras separated by the Chinese / English comma, the enumeration comma or semicolon; trimmed, blanks and repeats dropped; a two-camera inspection row builds a station with an image source per camera") {

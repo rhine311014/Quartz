@@ -26,57 +26,58 @@ namespace quartz::tools {
 // 那些滤波它自己已经向量化且多线程，自研只会更慢还更容易错。
 class PreprocessParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表（静态，只建一次）
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 校验后写进成员，拒绝时一个字都不改
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 参数写成方案文件的 JSON
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从方案 JSON 装回（走 fromSet 校验）
 
-    QString imageFrom() const { return m_strImageFrom; }
+    QString imageFrom() const { return m_strImageFrom; }  // 20261031 ZJH 输入图键（节点名.字段）
     // 20260913 ZJH 1 = 关（每帧原样出图）；≥2 = 攒够这么多帧出一张平均图
     int     frameAvg() const { return m_nFrameAvg; }
-    QString shading() const { return m_strShading; }
-    int     shadingMask() const { return m_nShadingMask; }
-    double  shadingFactor() const { return m_dShadingFactor; }
-    QString denoise() const { return m_strDenoise; }
-    int     denoiseMask() const { return m_nDenoiseMask; }
-    int     gaussSize() const { return m_nGaussSize; }
-    QString enhance() const { return m_strEnhance; }
-    int     enhanceMask() const { return m_nEnhanceMask; }
-    double  enhanceFactor() const { return m_dEnhanceFactor; }
-    QString morph() const { return m_strMorph; }
-    int     morphMask() const { return m_nMorphMask; }
+    QString shading() const { return m_strShading; }      // 20261031 ZJH 阴影校正：off / illuminate
+    int     shadingMask() const { return m_nShadingMask; }  // 20261031 ZJH 阴影校正掩码边长（奇数）
+    double  shadingFactor() const { return m_dShadingFactor; }  // 20261031 ZJH 阴影校正强度
+    QString denoise() const { return m_strDenoise; }            // 20261031 ZJH 去噪方式：off / mean / median / gauss
+    int     denoiseMask() const { return m_nDenoiseMask; }      // 20261031 ZJH 均值、中值的掩码边长（奇数）
+    int     gaussSize() const { return m_nGaussSize; }          // 20261031 ZJH 高斯尺寸（3 到 11 的奇数）
+    QString enhance() const { return m_strEnhance; }            // 20261031 ZJH 增强方式：off / emphasize / equHisto / scaleMax
+    int     enhanceMask() const { return m_nEnhanceMask; }      // 20261031 ZJH 锐化掩码边长（奇数）
+    double  enhanceFactor() const { return m_dEnhanceFactor; }  // 20261031 ZJH 锐化强度
+    QString morph() const { return m_strMorph; }                // 20261031 ZJH 灰度形态学：off / open / close / dilate / erode
+    int     morphMask() const { return m_nMorphMask; }          // 20261031 ZJH 结构元边长（奇数）
     // 20261021 ZJH Q16c-P4（设计 R4）：⑥ 灰度映射
     QString grayMap() const { return m_strGrayMap; }         // off / invert / gainOffset / byteScaled / byteClipped / range8
     double  gain() const { return m_dGain; }                 // 增益（0.2–5）
     double  offset() const { return m_dOffset; }             // 偏移（−255–255）
-    QString rangeSource() const { return m_strRangeSource; } // 20261021 ZJH Q16c 评审 B-4：image（整幅里量，缺省）/ roi（区域里量）/ fixed（指定）
+    QString rangeSource() const { return m_strRangeSource; }  // 20261021 ZJH Q16c 评审 B-4：image（整幅里量，缺省）/ roi（区域里量）/ fixed（指定）
     double  rangeR1() const { return m_dRangeR1; }           // 量区间的区域（rect1）
-    double  rangeC1() const { return m_dRangeC1; }
-    double  rangeR2() const { return m_dRangeR2; }
-    double  rangeC2() const { return m_dRangeC2; }
+    double  rangeC1() const { return m_dRangeC1; }           // 20261031 ZJH 区域左上角列
+    double  rangeR2() const { return m_dRangeR2; }           // 20261031 ZJH 区域右下角行
+    double  rangeC2() const { return m_dRangeC2; }           // 20261031 ZJH 区域右下角列
     double  rangeMin() const { return m_dRangeMin; }         // 指定区间
-    double  rangeMax() const { return m_dRangeMax; }
+    double  rangeMax() const { return m_dRangeMax; }         // 20261031 ZJH 指定区间的上限
     double  rangeExpand() const { return m_dRangeExpand; }   // 外扩（%）
 
 private:
-    QString m_strImageFrom = QStringLiteral("图像源.image");
-    int     m_nFrameAvg = 1;
-    QString m_strShading = QStringLiteral("off");
-    int     m_nShadingMask = 101;
-    double  m_dShadingFactor = 1.0;
-    QString m_strDenoise = QStringLiteral("off");
-    int     m_nDenoiseMask = 5;
-    int     m_nGaussSize = 5;
-    QString m_strEnhance = QStringLiteral("off");
-    int     m_nEnhanceMask = 7;
-    double  m_dEnhanceFactor = 1.0;
+    QString m_strImageFrom = QStringLiteral("图像源.image");    // 20261031 ZJH 缺省读图像源节点的图
+    int     m_nFrameAvg = 1;  // 20261031 ZJH 帧平均缺省 1 = 关
+    QString m_strShading = QStringLiteral("off");            // 20261031 ZJH 阴影校正缺省关
+    int     m_nShadingMask = 101;  // 20261031 ZJH 校正掩码缺省 101 px
+    double  m_dShadingFactor = 1.0;  // 20261031 ZJH 校正强度缺省 1 = 完全压平
+    QString m_strDenoise = QStringLiteral("off");            // 20261031 ZJH 去噪缺省关
+    int     m_nDenoiseMask = 5;      // 20261031 ZJH 去噪掩码缺省 5 px
+    int     m_nGaussSize = 5;        // 20261031 ZJH 高斯尺寸缺省 5
+    QString m_strEnhance = QStringLiteral("off");   // 20261031 ZJH 增强缺省关
+    int     m_nEnhanceMask = 7;                     // 20261031 ZJH 锐化掩码缺省 7 px
+    double  m_dEnhanceFactor = 1.0;                 // 20261031 ZJH 锐化强度缺省 1
     QString m_strGrayMap = QStringLiteral("off");   // 20261021 ZJH Q16c-P4 ⑥（缺省同 specs()）
-    double  m_dGain = 1.0, m_dOffset = 0.0;
-    QString m_strRangeSource = QStringLiteral("image");
+    double  m_dGain = 1.0, m_dOffset = 0.0;         // 20261031 ZJH 增益缺省 1、偏移缺省 0
+    QString m_strRangeSource = QStringLiteral("image");  // 20261031 ZJH 区间来源缺省整幅里量
+    // 20261031 ZJH 量区间的区域，缺省 (0,0)–(100,100)
     double  m_dRangeR1 = 0.0, m_dRangeC1 = 0.0, m_dRangeR2 = 100.0, m_dRangeC2 = 100.0;
-    double  m_dRangeMin = 0.0, m_dRangeMax = 4095.0, m_dRangeExpand = 0.0;
-    QString m_strMorph = QStringLiteral("off");
-    int     m_nMorphMask = 5;
+    double  m_dRangeMin = 0.0, m_dRangeMax = 4095.0, m_dRangeExpand = 0.0;  // 20261031 ZJH 指定区间缺省 0–4095，外扩缺省 0
+    QString m_strMorph = QStringLiteral("off");          // 20261031 ZJH 灰度形态学缺省关
+    int     m_nMorphMask = 5;  // 20261031 ZJH 结构元缺省 5 px
 };
 
 }   // namespace quartz::tools

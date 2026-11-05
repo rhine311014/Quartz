@@ -19,10 +19,10 @@ struct ColorRect1 {
 // 20260903 ZJH 参数声明与「ParamSet 到成员」的映射单独一对文件（06检测工具 README 的分工）：算法文件里不出现字符串键
 class ColorRecognizeParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr, QStringList* pCorrections = nullptr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表，全进程共用一份
+    bool fromSet(const abi::ParamSet& params, QString* pErr, QStringList* pCorrections = nullptr);  // 20261031 ZJH 校验并装入参数，可选收钳位记录
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 参数写成 JSON
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从 JSON 读回，走同一条校验
     QString imageFrom() const { return m_strImageFrom; }                 // 20261021 ZJH 输入图键（要三通道）
     const ColorRect1& roi() const { return m_roi; }                      // 20261021 ZJH 识别框（跟随基准）
     int cells() const { return m_nCells; }                               // 20261021 ZJH 等分几格
@@ -36,19 +36,19 @@ public:
     bool showName() const { return m_bShowName; }                        // 20261021 ZJH 叠加里写颜色名
     QStringList expect() const { return m_lstExpect; }                   // 20261021 ZJH 期望（一格一个，* = 不管；空 = 只要求不 unknown）
 private:
-    QString m_strImageFrom = QStringLiteral("图像源.image");
-    ColorRect1 m_roi;
-    int     m_nCells = 1;
-    bool    m_bAlongRows = false;
-    QString m_strTeachName = QStringLiteral("颜色1");
-    QString m_strClasses;
-    QVector<abi::ColorClass> m_vecClasses;
-    double  m_dMinScore = 0.01;
-    double  m_dMinRatio = 0.5;
-    double  m_dNoiseAug = 0.0;
-    bool    m_bShowName = true;
-    QString m_strExpect;
-    QStringList m_lstExpect;
+    QString m_strImageFrom = QStringLiteral("图像源.image");                // 20261031 ZJH 输入图键，缺省接图像源的图
+    ColorRect1 m_roi;  // 20261031 ZJH 识别框
+    int     m_nCells = 1;  // 20261031 ZJH 格数，缺省 1
+    bool    m_bAlongRows = false;  // 20261031 ZJH 缺省横排（沿列向分格）
+    QString m_strTeachName = QStringLiteral("颜色1");  // 20261031 ZJH 取样教的颜色名，缺省「颜色1」
+    QString m_strClasses;          // 20261031 ZJH 颜色类的 JSON 原文
+    QVector<abi::ColorClass> m_vecClasses;           // 20261031 ZJH 解析好的颜色类
+    double  m_dMinScore = 0.01;                      // 20261031 ZJH 像素分数下限，缺省 0.01
+    double  m_dMinRatio = 0.5;                       // 20261031 ZJH 归类占比下限，缺省 0.5
+    double  m_dNoiseAug = 0.0;                       // 20261031 ZJH 噪声扩展，缺省 0
+    bool    m_bShowName = true;                      // 20261031 ZJH 图上写颜色名，缺省写
+    QString m_strExpect;  // 20261031 ZJH 期望颜色原文
+    QStringList m_lstExpect;  // 20261031 ZJH 期望颜色按逗号拆开的列表
 };
 
 }

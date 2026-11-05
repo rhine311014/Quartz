@@ -25,10 +25,12 @@
 
 namespace quartz::link {
 
+// 20261031 ZJH 工位执行器的抽象基类：主机调度只认它，本机与远程各有一个实现
 class IStationExecutor {
 public:
-    virtual ~IStationExecutor() = default;
+    virtual ~IStationExecutor() = default;  // 20261031 ZJH 虚析构，经基类指针删派生执行器时才能析构干净
 
+    // 20261031 ZJH 本执行器负责的工位名，主机按它把结果与工位对上
     virtual QString station() const = 0;
 
     // 20260913 ZJH 能不能接活。本机看工位跑没跑起来，远程看会话在不在线。
@@ -39,6 +41,7 @@ public:
     // 解释它是工位那一端的事，中间层多解释一次就多一处版本要对齐
     virtual bool pushFlow(const QByteArray& flowJson, quint32 nFlowVersion, QString* pErr) = 0;
 
+    // 20261031 ZJH 改单个节点的单个参数：strNode 节点名、strKey 参数键、value 新值，失败原因写进 pErr
     virtual bool setParam(const QString& strNode, const QString& strKey, const QVariant& value, QString* pErr) = 0;
 
     // 20260913 ZJH 触发一次。nPartNo 是主机给这一件的号，**结果必须带着它回来**，

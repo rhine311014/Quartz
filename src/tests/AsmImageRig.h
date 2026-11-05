@@ -1,12 +1,12 @@
 #pragma once
 // 20261011 ZJH Q2a-T9 图像级装配场景夹具（原在 TestAsmAssembler.cpp 里，卡槽用例也要用，抽成共享头文件；只改了 Mark 节点按名字取）。
-// 整条链和真机一样走图像：虚拟场景按平台位姿画 PNG → 模拟相机文件夹回放 → 位置工位里的粗定位节点（参考图训练的模板）定位 →
+// 整条链和真机一样走图像：虚拟场景按平台位姿画 PNG → 模拟相机文件夹回放 → 位置工位里的 Mark 节点（参考图训练的模板；20261102 ZJH 第 3 刀起是形状匹配）定位 →
 // 装配工位主干（触发中枢下发动作）→ 闭环对位驱动仿真平台 → 平台到位后场景重画 → 复检
 #include <doctest/doctest.h>
+#include "AsmMarkParams.h"        // 20261102 ZJH 第 3 刀：Mark 的形状匹配参数
 #include "AsmToolRegistry.h"      // 注册内置工具
 #include "AsmTrunk.h"             // 主干生成、位置工位
 #include "AssemblyAssembler.h"    // 组合根
-#include "BvRoughModel.h"         // 粗定位模板参数（位置工位的 Mark 节点）
 #include "PluginHost.h"           // 插件（图像源、粗定位、条件）
 #include "SimCamera.h"            // SimCameraConfig
 #include "SolutionAssembler.h"    // 装配器
@@ -41,7 +41,7 @@ struct AsmImageRig {
     quartz::vision::ToolRegistry registry;               // 20261010 ZJH 插件 + 内置工具
     quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("图像级装配"));
     quartz::assembly::AssemblyDef def;                   // 20261010 ZJH 装配定义
-    std::unique_ptr<quartz::app::SolutionAssembler> pSa; // 20261010 ZJH 装配器（先建后拆：组合根在它之后析构）
+    std::unique_ptr<quartz::app::SolutionAssembler> pSa;  // 20261010 ZJH 装配器（先建后拆：组合根在它之后析构）
     std::unique_ptr<quartz::app::AssemblyAssembler> pAsm;   // 20261010 ZJH 组合根
     const quartz::vision::MotionPluginHost* pMotionHost = nullptr;   // 20261014 ZJH Q11b-T3 运动插件宿主（方案有 motion.devices 时 start 之前设）
     const quartz::vision::IoPluginHost* pIoHost = nullptr;           // 20261018 ZJH Q13e-T4 IO 插件宿主（方案有 io.devices 时 start 之前设）
@@ -133,28 +133,24 @@ struct AsmImageRig {
         AsmTableChange chg;
         REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), def, &chg, &strErr), strErr.toStdString());
         REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &def, &strErr));
-        // 20261010 ZJH 先把场景读出来，按参考图的几何给每个位置工位的 Mark 节点配粗定位模板
+        // 20261010 ZJH 先把场景读出来，按参考图的几何给每个位置工位的 Mark 节点配模板（20261102 ZJH 第 3 刀：BV 区域模板换成形状匹配）
         AsmSceneRenderer sc;
         REQUIRE_MESSAGE(AsmSceneRenderer::fromJson(scene, strRoot, def.platform.sign, &sc, &strErr), strErr.toStdString());
+        // 20261102 ZJH 第 3 刀：参考图先写出来——形状匹配在装参数时就训练，参考图不在就装不起来（BV 那份到跑时才训，没暴露）。
+        // 仿真运动时组合根 prepare 会按同样的几何再写一遍；改成 PLC / 插件 / 机械手运动的用例没有这一步，靠这里
+        REQUIRE_MESSAGE(sc.writeReferences(&strErr), strErr.toStdString());
         for (const AsmPosition& pos : def.vecPositions) {
-            namespace bv = quartz::tools::bv;
             const bool bTarget = pos.eRole == AsmRole::Target;
             const bool bPart = pos.eRole == AsmRole::Part;   // 20261013 ZJH Q9c-T5 料按料盘的参考图配模板
             const QRectF r = bPart ? sc.trayMarkRect(pos.nPoint) : sc.markRect(pos.nPoint, bTarget);
             const quartz::align::Vec2 c = bPart ? sc.trayMarkCenterPx(pos.nPoint) : sc.markCenterPx(pos.nPoint, bTarget);
-            bv::BvRoughTemplate t;
-            t.mode = bv::BvRoughMode::Region;
-            t.strRefImage = bPart ? sc.trayRefImagePath(pos.nPoint) : sc.refImagePath(pos.nPoint, bTarget);
-            t.patternRect = bv::BvRect{r.x(), r.y(), r.width(), r.height()};
-            t.bModelPointCustom = true;
-            t.dModelX = c.dX;
-            t.dModelY = c.dY;
-            t.dAcceptScore = 0.6;
+            const QString strRef = bPart ? sc.trayRefImagePath(pos.nPoint) : sc.refImagePath(pos.nPoint, bTarget);   // 20261102 ZJH 参考图
             quartz::vision::StationDef* pPos = sol.station(pos.strStation);
             REQUIRE(pPos != nullptr);
             quartz::vision::FlowNode* pMark = pPos->flow.node(pos.strMarkNode);   // 20261011 ZJH 按名字取（卡槽挂进来之后下标不一定是 1）
             REQUIRE(pMark != nullptr);
-            pMark->params = quartz::abi::ParamSet::fromJson(QJsonObject::fromVariantMap(bv::templateToParams(t)));
+            REQUIRE(pMark->strType == QStringLiteral("ShapeMatch"));   // 20261102 ZJH 生成器出的就是形状匹配
+            pMark->params = asmMarkShapeParams(strRef, r, c);   // 20261102 ZJH 报出的 row / col 是 Mark 中心
         }
     }
 

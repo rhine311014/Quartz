@@ -11,38 +11,44 @@
 
 namespace quartz::comm {
 
+// 20261031 ZJH Modbus TCP 协议：只管报文的编码、解码与分帧，字节怎么收发归传输层
 class ModbusTcp final : public IProtocol {
 public:
     // 20260913 ZJH bForceFc16：有些老 PLC 只认 FC16 不认 FC06，打开后单字也走 FC16
     explicit ModbusTcp(quint8 nUnitId = 1, bool bForceFc16 = false);
 
-    QString name() const override { return QStringLiteral("modbusTcp"); }
-    int  frameLength(const QByteArray& buf, const Pending& req) const override;
-    QByteArray encodeReadWords(const QString& strAddr, int nCount) const override;
+    QString name() const override { return QStringLiteral("modbusTcp"); }  // 20261031 ZJH 协议名，与方案配置里的协议类型「modbusTcp」同名
+    int  frameLength(const QByteArray& buf, const Pending& req) const override;  // 20261031 ZJH 按 MBAP 长度字段分帧，读写应答同一规则，不够一帧返回 -1
+    QByteArray encodeReadWords(const QString& strAddr, int nCount) const override;  // 20261031 ZJH 编 FC03 读请求，地址非法或字数不在 1 到 125 返回空，编成才自增事务号
+    // 20261031 ZJH 解 FC03 读应答：异常应答报出原始异常码，功能码不是 03 或字节数不等于请求字数的两倍都算失败
     bool decodeReadWords(const QByteArray& frame, int nCount, QVector<quint16>* pOut, QString* pErr) const override;
+    // 20261102 ZJH 编一笔写请求：单字走 FC06，多字或开了强制 FC16 走 FC16。地址非法、没有数据或超过 123 字返回空，编成才自增事务号
     QByteArray encodeWriteWords(const QString& strAddr, const QVector<quint16>& data) const override;
-    bool decodeWriteAck(const QByteArray& frame, QString* pErr) const override;
+    bool decodeWriteAck(const QByteArray& frame, QString* pErr) const override;     // 20261102 ZJH 解写应答：认 FC06 / FC16，不核回显的起址与数量
     // 20260913 ZJH 读上限 125、写上限 123，返回**较小**的 123：这个值给调用方拆分长请求用，取小才两边都安全
     int  maxWordsPerRequest() const override { return 123; }
     // 20261005 ZJH BV 复刻 P1-2（错误分类）：功能码最高位置 1 的异常应答 = PLC 明确拒绝
     bool isRejectFrame(const QByteArray& frame) const override;
 
-    quint8 unitId() const { return m_nUnitId; }
+    quint8 unitId() const { return m_nUnitId; }  // 20261031 ZJH 构造时给定的单元号，构造后不变
 
     // 20260913 ZJH 两个 MBAP 工具做成 static：从站通道与假 PLC 夹具都要拼/拆同样的头，
     // 各写一份迟早改歪一边。**从站与主站共用同一份 MBAP 实现**，这也是「两边对同一份报文规格
     // 理解一致」的保证——若各写各的解析器，两边一起错也照样能互通
     static QByteArray buildMbap(quint16 nTransId, quint8 nUnitId, const QByteArray& pdu);
+    // 20261031 ZJH 拆 MBAP 头：长度字段至少为 1 且实收字节够数才成功，拆出事务号、单元号与 PDU，不要的出参传空指针
     static bool       parseMbap(const QByteArray& frame, quint16* pTransId, quint8* pUnitId,
                                 QByteArray* pPdu, QString* pErr);
     // 20260913 ZJH 异常码 → 中文说明。从站要用它拼错误应答，主站要用它写错误文案
     static QString    exceptionText(quint8 nCode);
 
 private:
-    const quint8    m_nUnitId;
-    const bool      m_bForceFc16;
+    const quint8    m_nUnitId;  // 20261031 ZJH 单元号：每笔请求 MBAP 头的末字节
+    const bool      m_bForceFc16;  // 20261031 ZJH 真 = 单字写也走 FC16，给不认 FC06 的老 PLC
     // 20260913 ZJH 事务号是本协议**唯一**的状态。每次编码自增并回绕，用 mutable 让接口保持 const。
     // 解码时**不校验**它：通道是严格串行的一问一答，校验只会在半包恢复后制造假失败
+    // 20261102 ZJH 决定 U2 删 BV：「超时不断链」口径删了，上面的前提重新成立——超时即断链，上一笔的迟到应答到不了新连接。
+    // 只为那个口径加的事务号核对与写回显核对（全仓审核 A4-2）一并删了，不回显事务号（恒回 0）的网关照常通
     mutable quint16 m_nTransId = 0;
 };
 

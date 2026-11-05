@@ -146,6 +146,10 @@ HC2 的设计（`docs/superpowers/specs/2026-09-13-quartz-hc2-display-outlet-des
 | UI 主线程上的模板训练 | **未动**：归界面线；且 §4 实测训练本身不并行（1～16 线程都是 326 ms），设预算只影响界面线程上别的 HALCON 调用 |
 
 取 2 的依据是 §4 的表（查找 2 线程 6.4 ms / 16 线程 7.0 ms，高斯 7.2 / 5.3 ms）。另查到 set_system 文档的一句要紧话：
-`tsp_thread_num` 会为调用线程**独占预留**这么多个 aop 线程，各线程预留之和超过 `thread_num` 时 HALCON 自动把后者调大——
-所以预算之和略超核数不会出错，只是回到「抢核」。诊断口 `LocalFlowRunner::workerHalconThreads()` 可随时读工作线程上的实际值。
+`tsp_thread_num` 会为调用线程**独占预留**这么多个 aop 线程，各线程预留之和超过 `thread_num` 时 HALCON 自动把后者调大。
+~~所以预算之和略超核数不会出错，只是回到「抢核」。~~ **订正（2026-10-29，审核 A2-18 / A6-3）**：与 Q12b（10-15）实测不符——各线程专属预算之和一超过逻辑处理器数，
+后设的那些线程 `set_system` 不抛异常、`get_system('tsp_thread_num')` 读回 −1，也就是**静默没设上**，按全局 `thread_num` 跑（与产线抢核）。
+现在 `HalconEngine::setThreadNum` 设完读回核对，不一致返回假并带读回值（调用方的 WARN 报得出来）；装配器的工位预算先扣组合根告诉的非工位预留
+（常驻试跑执行器个数 × `kHalconThreadBudget`，见 `main.cpp` 的 `setHalconReservedThreads`）再按工位数分。
+诊断口 `LocalFlowRunner::workerHalconThreads()` 可随时读工作线程上的实际值。
 缺口②（逻辑核 vs 物理核）未动。提交与用例见 DEVLOG 2026-09-28「试跑线程设 HALCON 线程预算」。

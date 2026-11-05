@@ -23,7 +23,7 @@
 
 namespace quartz::vision {
 
-class ToolRegistry;
+class ToolRegistry;  // 20261031 ZJH 前置声明：体检只用注册表的引用，不必拖进整个头
 
 // 20260927 ZJH 输出字段的**种类**（K1 约定法，不改 ABI）：FieldDesc 只有 QMetaType，图和坐标系都声明成 UnknownType——
 // 名字是 base 的是坐标系，其余 UnknownType 是图（守护用例钉住白名单）；数值口径含 Bool（判定可以拿「找到没有」当 0/1 比）
@@ -35,7 +35,7 @@ enum class FieldKind {
     List,      // QVariantList：多值 / 检查项 / 叠加
     Other      // 其它
 };
-FieldKind fieldKindOf(const abi::FieldDesc& fd);
+FieldKind fieldKindOf(const abi::FieldDesc& fd);  // 20261031 ZJH 判一个输出字段属于哪一种（按上面的白名单约定）
 // 20260928 ZJH ⑤a：元素是数值（含 Bool）的列表（FieldDesc::nElemType，abi v3）。判定「多值取法」的拾取器与体检按它收——
 // 检查项 / 叠加（结构）、文本列表、位姿列表都不算
 bool isNumericList(const abi::FieldDesc& fd);
@@ -96,11 +96,12 @@ enum class RefIssueCode {
     TriggerTargetEmpty    // 20261011 ZJH Q2d：触发工位没填目标工位（提醒：跑到它报配置错；目标合不合法由方案检查管）
 };
 
+// 20261031 ZJH 一条引用问题：谁持有、哪个键、什么级别与种类、指向谁、给人看的话
 struct RefIssue {
     QString       strNode;          // 持有这个引用的节点
     QString       strKey;           // 参数键（判定「只填一侧」挂在空着的那一侧）
-    RefIssueLevel level = RefIssueLevel::Error;
-    RefIssueCode  code = RefIssueCode::NodeMissing;
+    RefIssueLevel level = RefIssueLevel::Error;  // 20261031 ZJH 缺省按错误算，构造方必须显式改成提示才降级
+    RefIssueCode  code = RefIssueCode::NodeMissing;  // 20261031 ZJH 问题种类，差集比较认它而不认文案
     QString       strTargetNode;    // 被引用的节点（没有时为空）
     QString       strTargetField;   // 被引用的字段（整节点引用时为空）
     QString       strText;          // 给人看的一句话（不含持有者名，调用方自己拼）

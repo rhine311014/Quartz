@@ -10,11 +10,11 @@ namespace quartz::ui {
 
 // 20260929 ZJH 绑定表的一行（一个工位）
 struct StationBindingRow {
-    QString             strStation;
+    QString             strStation;  // 20261031 ZJH 工位名（行的键）
     QString             strCamera;                                    // 工位的第一台相机（空 = 无）；多相机工位只编第一台，其余原样保留
-    vision::TriggerMode mode = vision::TriggerMode::Continuous;
+    vision::TriggerMode mode = vision::TriggerMode::Continuous;       // 20261031 ZJH 工位触发模式
     QString             strTriggerLine = QStringLiteral("Line0");     // 这台相机的硬触发线（相机级属性，显示与改的都是相机的）
-    QString             strActivation = QStringLiteral("RisingEdge"); // 硬触发边沿
+    QString             strActivation = QStringLiteral("RisingEdge");  // 硬触发边沿
     int                 nDelayUs = 0;                                 // 触发延时 µs
     int                 nTimeoutMs = 500;                             // 软触发 / 硬触发等帧超时
     bool                bFileSource = false;                          // 文件 / 文件夹来源：不开相机、不能硬触发（界面据此提示）
@@ -30,10 +30,10 @@ struct StationBindingRow {
     int                 nCaptureSteps = 0;                            // 多帧采集步数（0 = 单帧）
     // 20261014 ZJH Q10a 评审 B-M6：硬触发同步的同步线（只读显示；在装配向导「相机同步」里改）
     QString             strSyncDevice;
-    int                 nSyncLine = 0;
+    int                 nSyncLine = 0;  // 20261031 ZJH 同步线号
 };
 
-QVector<StationBindingRow> bindingRowsOf(const vision::Solution& solution);
+QVector<StationBindingRow> bindingRowsOf(const vision::Solution& solution);  // 20261031 ZJH 方案里每个工位出一行，按方案顺序
 
 // 20261013 ZJH Q10a-T6 绑定表触发模式下拉列哪几项（顺序即下拉顺序；DeviceWindow 按它填）：连续 / 软触发 / 硬触发总列；
 // 通信只在本来就是它时列（还没接上）；IO 触发在方案里有 IO 设备（bOfferIo）或本来就是它时列；
@@ -58,7 +58,7 @@ QStringList deviceCameraNames(const vision::Solution& solution);
 struct BindChoice {
     QString strStation;          // 工位名
     QString strCurrentCamera;    // 它现在的第一台相机（空 = 没绑）
-    bool    bFileSource = false; // 图像源是文件 / 文件夹：绑这台相机会一并改成相机取图（选项文字要说出来）
+    bool    bFileSource = false;  // 图像源是文件 / 文件夹：绑这台相机会一并改成相机取图（选项文字要说出来）
 };
 // 本机工位按方案里的顺序（从机工位本机不装配，绑了也不开，不列）
 QVector<BindChoice> bindChoicesOf(const vision::Solution& solution);

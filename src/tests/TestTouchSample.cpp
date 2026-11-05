@@ -448,6 +448,24 @@ TEST_CASE("Q5-T5 取样选项与照抄键：模式与 σ 从工具参数来、�
     CHECK(touchCarryParams(TouchTool::None, cur).isEmpty());
 }
 
+TEST_CASE("11-03 Ctrl append carries the caliper's find method: a threshold caliper appends a threshold caliper, an auto one carries its SNR gate and channel; a locked edge is not carried") {
+    // 20261103 ZJH 阈值档：method 抄过去（新建卡尺缺省是自动档，不抄会变成自动档）
+    const QVariantMap thr{{QStringLiteral("mode"), QStringLiteral("pairs")}, {QStringLiteral("sigma"), 1.0}, {QStringLiteral("edgeSelect"), QStringLiteral("first")},
+                          {QStringLiteral("method"), QStringLiteral("threshold")}, {QStringLiteral("minSnr"), 4.0}, {QStringLiteral("channel"), QStringLiteral("auto")}};
+    const QVariantMap c1 = touchCarryParams(TouchTool::Caliper, thr);
+    CHECK(c1.value(QStringLiteral("method")).toString() == QStringLiteral("threshold"));
+    CHECK(c1.size() == 6);
+    // 20261103 ZJH 自动档：信噪比门槛与通道一起抄；锁定的「指定位置」换成离框中心最近（锁的是原卡尺那条边的点）
+    const QVariantMap aut{{QStringLiteral("mode"), QStringLiteral("pos")}, {QStringLiteral("sigma"), 1.0}, {QStringLiteral("edgeSelect"), QStringLiteral("position")},
+                          {QStringLiteral("method"), QStringLiteral("auto")}, {QStringLiteral("minSnr"), 7.5}, {QStringLiteral("channel"), QStringLiteral("texture")}};
+    const QVariantMap c2 = touchCarryParams(TouchTool::Caliper, aut);
+    CHECK(c2.value(QStringLiteral("method")).toString() == QStringLiteral("auto"));
+    CHECK(c2.value(QStringLiteral("minSnr")).toDouble() == doctest::Approx(7.5));
+    CHECK(c2.value(QStringLiteral("channel")).toString() == QStringLiteral("texture"));
+    CHECK(c2.value(QStringLiteral("edgeSelect")).toString() == QStringLiteral("center"));
+    CHECK_FALSE(touchCarryParams(TouchTool::Circle, aut).contains(QStringLiteral("method")));   // 20261103 ZJH 找圆不抄
+}
+
 // ============================================================================
 // 20261012 ZJH Q5 评审修正（报告 .superpowers/sdd/2026-10-12-q5-easytouch/review-report-A.md）
 // ============================================================================
@@ -660,6 +678,20 @@ TEST_CASE("Q5R-A3 一键调优尊重当前极性：指定了就只在那个极�
     INFO(s.strSummary.toStdString());
     CHECK_FALSE(s.params.contains(QStringLiteral("transition")));
     CHECK(rv(s.params, "threshold") < 70.0);
+}
+
+// 20261029 ZJH 全仓审核 A1-2：找圆 / 拟合直线的一键调优指定了极性、量测框里只有反号的边时，该框 nBest 停在 −1，
+// 修前噪声循环照样读 vec[−1]（Debug 断言 "vector subscript out of range" 后进程终止；Release 读越界内存，阈值随机偏）
+TEST_CASE("A1-2 审核 找圆一键调优：指定暗→亮、亮盘每个量测框里只有亮→暗的边——不越界读，不改并说出极性") {
+    // 20261029 ZJH 亮盘暗底、不加噪：由内向外每个径向框里只有一条亮→暗（negative）的边、没有任何正号候选
+    const HalconCpp::HImage imgDisc = quartz::testing::renderDisc(320, 300, 150.3, 160.7, 60.4, 0.8, 0.0, 5);
+    // 20261029 ZJH 工具参数：圆 ROI 与真值一致、阈值偏高、极性指定 positive（暗→亮，与盘的边反号）
+    const QVariantMap curC{{QStringLiteral("circleRoi"), QVariantMap{{QStringLiteral("row"), 150.3}, {QStringLiteral("col"), 160.7}, {QStringLiteral("radius"), 60.4}}},
+                           {QStringLiteral("threshold"), 200.0}, {QStringLiteral("transition"), QStringLiteral("positive")}, {QStringLiteral("minScore"), 0.5}};
+    const TouchProposal p = touchTune(imgDisc, TouchTool::Circle, QVariantMap(), curC);   // 20261029 ZJH 修前在这里越界
+    INFO(p.strWhy.toStdString());                                                       // 20261029 ZJH 失败时打出原因
+    CHECK_FALSE(p.bOk);                                                                 // 20261029 ZJH 指定的极性一条都没有：不改
+    CHECK(p.strWhy.contains(QStringLiteral("暗→亮")));                                  // 20261029 ZJH 原因里点名指定的极性
 }
 
 TEST_CASE("Q5R-A7 拟合直线的明暗口径不随 φ 归一跳号：89.7° 与 90.3° 两条同样左亮右暗的边 nPolarity 相同") {

@@ -22,9 +22,10 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 机台示意视图：自画机台系，滚轮缩放、拖动平移、双击回适配
 class AsmMachineView : public QWidget {
 public:
-    explicit AsmMachineView(QWidget* pParent = nullptr);
+    explicit AsmMachineView(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：开鼠标跟踪（悬停坐标）、订阅换主题重画
 
     // 20261012 ZJH 换示意（没动过视口就重新适配）；与手上的逐字段相同就不重画（每秒取一次，多半没变）
     void setScene(const assembly::AsmMachineScene& scene);
@@ -43,18 +44,18 @@ public:
     QString hoverText() const { return m_strHover; }      // 20261012 ZJH 悬停坐标的字（空 = 鼠标不在上面）
     int outlinePointsDrawn() const;                       // 20261012 ZJH 工件外形最近一帧真画的点数（去重之后；用例核去重）
 
-    QSize sizeHint() const override { return QSize(480, 320); }
+    QSize sizeHint() const override { return QSize(480, 320); }          // 20261031 ZJH 缺省大小（逻辑像素）
     QSize minimumSizeHint() const override { return QSize(160, 120); }   // 20261012 ZJH 小一点也能看，不撑窗口
 
 protected:
-    void paintEvent(QPaintEvent* pEvent) override;
+    void paintEvent(QPaintEvent* pEvent) override;        // 20261031 ZJH 画全部图层、图例、刻度尺与悬停坐标
     void changeEvent(QEvent* pEvent) override;            // 20261012 ZJH 字体 / 语言变了：图例宽度变，适配视口重算
-    void wheelEvent(QWheelEvent* pEvent) override;
-    void mousePressEvent(QMouseEvent* pEvent) override;
-    void mouseMoveEvent(QMouseEvent* pEvent) override;
-    void mouseReleaseEvent(QMouseEvent* pEvent) override;
-    void mouseDoubleClickEvent(QMouseEvent* pEvent) override;
-    void leaveEvent(QEvent* pEvent) override;
+    void wheelEvent(QWheelEvent* pEvent) override;        // 20261031 ZJH 以光标为中心缩放
+    void mousePressEvent(QMouseEvent* pEvent) override;   // 20261031 ZJH 左键按下：记起点，准备拖动
+    void mouseMoveEvent(QMouseEvent* pEvent) override;    // 20261031 ZJH 拖过起拖距离才平移，同时更新悬停坐标
+    void mouseReleaseEvent(QMouseEvent* pEvent) override;  // 20261031 ZJH 松开左键：结束拖动
+    void mouseDoubleClickEvent(QMouseEvent* pEvent) override;  // 20261031 ZJH 双击回到适配
+    void leaveEvent(QEvent* pEvent) override;                  // 20261031 ZJH 鼠标离开：清悬停坐标
 
 private:
     QRectF legendRect() const;                 // 20261012 ZJH 左上图例占的地方（按字体量）

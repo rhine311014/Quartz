@@ -35,6 +35,46 @@ TEST_CASE("FlowCanvasModel: 拖入节点名字去重、参数取规格缺省、�
     m.markApplied();
     CHECK_FALSE(m.dirty());
 }
+// 20261103 ZJH 用户 11-03「轮廓匹配杂点太多」：新建的轮廓匹配「模板提取」写自动（ToolCatalog::newNodeParams 覆盖规格缺省）；
+// 规格缺省仍是从图像，所以老方案里缺这个键的节点读进来不补、照旧按从图像理解（不悄悄重训）
+TEST_CASE("FlowCanvasModel 11-03: 新建轮廓匹配的模板提取写自动，老方案缺键不补") {
+    FlowCanvasModel m;
+    m.load(Flow{}, registry());
+    const QString strName = m.addNode(QStringLiteral("ShapeMatch"), QStringLiteral("轮廓匹配"), 0, 0);
+    REQUIRE(m.flow().node(strName));
+    CHECK(m.flow().node(strName)->params.value(QStringLiteral("modelSource")).toString() == QStringLiteral("auto"));
+    // 20261103 ZJH 别的类型不受影响：灰度匹配没有这个键
+    const QString strNcc = m.addNode(QStringLiteral("NccMatch"), QStringLiteral("灰度匹配"), 0, 0);
+    REQUIRE(m.flow().node(strNcc));
+    CHECK_FALSE(m.flow().node(strNcc)->params.contains(QStringLiteral("modelSource")));
+    // 20261103 ZJH 老方案：缺键的节点读进来不补
+    Flow flowOld;
+    FlowNode nodeOld;
+    nodeOld.strName = QStringLiteral("旧匹配");
+    nodeOld.strType = QStringLiteral("ShapeMatch");
+    flowOld.nodes.push_back(nodeOld);
+    m.load(flowOld, registry());
+    REQUIRE(m.flow().node(QStringLiteral("旧匹配")));
+    CHECK_FALSE(m.flow().node(QStringLiteral("旧匹配"))->params.contains(QStringLiteral("modelSource")));
+}
+
+// 20261103 ZJH 用户 11-03 卡尺「加自动档作新建缺省」：新建卡尺写自动找边 + 单边找位 + 离框中心最近；规格缺省仍是阈值档（老卡尺不变）
+TEST_CASE("FlowCanvasModel 11-03: a new caliper finds edges automatically, single edge, nearest the box centre; the spec default stays threshold") {
+    FlowCanvasModel m;
+    m.load(Flow{}, registry());
+    const QString strName = m.addNode(QStringLiteral("Caliper"), QStringLiteral("卡尺"), 0, 0);
+    REQUIRE(m.flow().node(strName));
+    const quartz::abi::ParamSet& ps = m.flow().node(strName)->params;
+    CHECK(ps.value(QStringLiteral("method")).toString() == QStringLiteral("auto"));
+    CHECK(ps.value(QStringLiteral("mode")).toString() == QStringLiteral("pos"));
+    CHECK(ps.value(QStringLiteral("edgeSelect")).toString() == QStringLiteral("center"));
+    bool bThresholdDefault = false;   // 20261103 ZJH 规格缺省
+    for (const quartz::abi::ParamSpec& spec : registry().paramSpecs(QStringLiteral("Caliper"))) {
+        if (spec.strKey == QStringLiteral("method")) bThresholdDefault = spec.varDefault.toString() == QStringLiteral("threshold");
+    }
+    CHECK(bThresholdDefault);
+}
+
 TEST_CASE("FlowCanvasModel: 连线写边、成环拒绝并给出环上节点、删节点连带删边") {
     FlowCanvasModel m;
     m.load(Flow{}, registry());
@@ -48,7 +88,7 @@ TEST_CASE("FlowCanvasModel: 连线写边、成环拒绝并给出环上节点、�
     CHECK_FALSE(m.connect(b, b, &strErr));            // 自环
     CHECK_FALSE(m.connect(a, b, &strErr));            // 重复
     QStringList lstCycle;
-    CHECK_FALSE(m.connect(c, a, &strErr, &lstCycle)); // 成环
+    CHECK_FALSE(m.connect(c, a, &strErr, &lstCycle));  // 成环
     CHECK(m.flow().edges.size() == 2);                // 未写入
     CHECK(lstCycle.contains(a)); CHECK(lstCycle.contains(b)); CHECK(lstCycle.contains(c));
     REQUIRE(m.removeNode(b));

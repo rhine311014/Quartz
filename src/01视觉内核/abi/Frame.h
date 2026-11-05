@@ -7,7 +7,7 @@
 
 namespace quartz::abi {
 
-enum class TriggerSource { Continuous, Hardware, Software, Comm };
+enum class TriggerSource { Continuous, Hardware, Software, Comm };  // 20261031 ZJH 这一帧是怎么触发的：连续采集、硬触发、软触发、通信触发
 
 // 20260902 ZJH 不可变帧（spec §5.1）：跨线程只传 FramePtr；HImage 引用池块或 HALCON 自有内存，
 // HImage 到 QImage 的转换只在适配层且显式拷贝一次
@@ -22,7 +22,7 @@ struct Frame {
     qint64             nTsUs    = 0;                       // 采集时刻微秒，主机单调时钟 nowUs（Clock.h）：插件相机 = 回调到达时刻，假相机 / SimCamera / 文件来源同源
     quint64            nPartNo  = 0;                       // 件号，0 表示未知
     QString            strCamera;                          // 相机名
-    TriggerSource      source   = TriggerSource::Continuous;
+    TriggerSource      source   = TriggerSource::Continuous;  // 20261031 ZJH 本帧的触发来源
     // 20260903 ZJH 持住像素所在的池：帧活着池就不会死（S0-b2 终审建议 4）。类型用 void 是因为 abi 不认识 ByteBlockPool，
     // 也不该认识；谁建帧谁往里放自己的池
     // 20260903 ZJH 顺序有意义：池必须比引用它内存的 HImage 后析构，别调换（终审 C1）。成员按声明逆序析构，
@@ -34,7 +34,7 @@ struct Frame {
     // 必须同时持住 pKeepAlive，或者先 hoImage.CopyImage() 深拷贝——HImage 自己是 HALCON 引用计数的，能活得比
     // Frame 久，而池只被 Frame 持有，Frame 一死池就没人管了
     std::shared_ptr<void> pKeepAlive;
-    HalconCpp::HImage     hoImage;
+    HalconCpp::HImage     hoImage;  // 20261031 ZJH 帧图像本体，可能引用池块里的像素（见上面的顺序约定）
     // 20260929 ZJH M9 C2（裁定 M9-a）：相机自己的时间戳（厂商纪元，海康 = nHostTimeStamp×1000）；0 = 来源没有（假相机 / SimCamera / 文件来源）。
     // 只追加在末尾：旧算子插件按旧布局读前面的字段不受影响。帧龄、过期、时延一律用 nTsUs，不用它
     qint64                nDeviceTsUs = 0;
@@ -46,6 +46,6 @@ struct Frame {
     // 只追加在末尾（同 nDeviceTsUs）；尺寸变了按 v4 的规矩升 kAbiVersion 到 5（没重建的旧插件注册前就被拒）。图像源按自己的「相机」参数在本帧与这里挑一帧
     std::vector<std::shared_ptr<const Frame>> vecPeers;
 };
-using FramePtr = std::shared_ptr<const Frame>;
+using FramePtr = std::shared_ptr<const Frame>;  // 20261031 ZJH 跨线程传帧一律用这个只读共享指针
 
 }

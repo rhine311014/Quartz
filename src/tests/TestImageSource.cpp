@@ -27,7 +27,7 @@ TEST_CASE("图像源: 灰度直通、RGB 转灰度、无帧 BadInput、load(save
     REQUIRE(pTool);
     CHECK(pTool->category() == "采集");
     // 20260918 ZJH P2：pickImage 按钮已删（「图片路径」改 File/Folder 型，属性表自带「浏览…」），少一个参数
-    CHECK(pTool->paramSpecs().size() == 6);   // 20260909 ZJH U1-e A：toGray + source + imageFile + fps；20260929 ZJH M9 C6c：+ frameIndex；20261026 ZJH P2-c1：+ camera
+    CHECK(pTool->paramSpecs().size() == 7);   // 20260909 ZJH U1-e A：toGray + source + imageFile + fps；20260929 ZJH M9 C6c：+ frameIndex；20261026 ZJH P2-c1：+ camera；20261102 ZJH 钉图 P1：+ setupImage
     CHECK(pTool->paramSpecs()[0].strKey == "toGray");
     CHECK(pTool->paramSpecs()[0].tier == ParamTier::Field);
     CHECK_FALSE(pTool->paramSpecs()[0].strGroup.isEmpty());
@@ -84,7 +84,9 @@ TEST_CASE("图像源: 单张图片来源读盘上的图代替相机帧，缺文�
     // 20260918 ZJH P2：pickImage 已删，键表少一项（顺序与 specs() 返回的列表逐字对应）
     // 20260929 ZJH M9 C6c：末尾加了 frameIndex（多帧采集取第几帧）
     // 20261026 ZJH P2-c1：末尾加了 camera（多相机工位读哪台）
-    CHECK(lstKeys == QStringList{QStringLiteral("toGray"), QStringLiteral("source"), QStringLiteral("imageFile"), QStringLiteral("fps"), QStringLiteral("frameIndex"), QStringLiteral("camera")});
+    // 20261102 ZJH 钉图 P1：末尾加了 setupImage（调机图，隐藏，产线不读）
+    CHECK(lstKeys == QStringList{QStringLiteral("toGray"), QStringLiteral("source"), QStringLiteral("imageFile"), QStringLiteral("fps"), QStringLiteral("frameIndex"), QStringLiteral("camera"),
+                                 QStringLiteral("setupImage")});
     const ParamSpec& src = pTool->paramSpecs()[1];
     CHECK(src.type == ParamType::Enum);
     CHECK(src.varDefault.toString() == "camera");
@@ -191,7 +193,7 @@ TEST_CASE("图像源: 文件夹回放逐张前进并循环，输出 sourceFile")
     // 枚举补了 folder；folder 只是 source 的一个取值，不新增参数（第 5 个参数 fps 是 U1-e A 加的节拍器帧率，与本条无关）
     // 20260918 ZJH P2：pickImage 按钮已删（「图片路径」改 File/Folder 型，属性表自带「浏览…」）——
     // 4 个 = toGray + source + imageFile + fps
-    CHECK(pTool->paramSpecs().size() == 6);   // 20260929 ZJH M9 C6c：+ frameIndex；20261026 ZJH P2-c1：+ camera
+    CHECK(pTool->paramSpecs().size() == 7);   // 20260929 ZJH M9 C6c：+ frameIndex；20261026 ZJH P2-c1：+ camera；20261102 ZJH 钉图 P1：+ setupImage
     CHECK(pTool->paramSpecs()[1].lstEnumValue.contains(QStringLiteral("folder")));
 
     ParamSet ps;
@@ -367,7 +369,7 @@ TEST_CASE("M9 C6c 图像源帧序号：组帧取第 k 帧、-1 取整组多通�
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadTool(registry, "ImageSource");
     REQUIRE(pTool);
-    REQUIRE(pTool->paramSpecs().size() == 6);   // 20261026 ZJH P2-c1：末尾多了 camera（frameIndex 仍是第 5 个）
+    REQUIRE(pTool->paramSpecs().size() == 7);   // 20261026 ZJH P2-c1：末尾多了 camera（frameIndex 仍是第 5 个）；20261102 ZJH 钉图 P1：再多 setupImage
     CHECK(pTool->paramSpecs()[4].strKey == "frameIndex");
     HalconCpp::HImage c1, c2, c3;
     c1.GenImageConst("byte", 32, 24);
@@ -423,4 +425,52 @@ TEST_CASE("M9 C6c 图像源帧序号：组帧取第 k 帧、-1 取整组多通�
     ToolContext ctx6(rc6); ctx6.strNode = "图像源";
     REQUIRE(pOther->run(ctx6) == ToolStatus::Ok);
     CHECK(static_cast<int>(t6.image("图像源.image").GetGrayval(0, 0).D()) == 30);   // 第 2 帧
+}
+
+// 20261102 ZJH 钉图 P1（用户 11-02「模板之所以叫模板就是在固定的一张图上做所有工具」）：调机图记进配方——图像源多一个隐藏的 setupImage
+// （文件类、缺省空）；没钉过不写进存盘（老方案逐字节不变）、钉过跟着 save / load 走一圈；**跑图不读它**（单张图片照旧读 imageFile）
+TEST_CASE("pin P1 image source setupImage: a hidden file-type key, empty by default, saved only when set, round-trips, and never read by the run") {
+    ToolRegistry registry;                                                  // 20261102 ZJH 插件注册表
+    std::unique_ptr<ITool> pTool = loadTool(registry, "ImageSource");      // 20261102 ZJH 被测：图像源
+    REQUIRE(pTool);                                                         // 20261102 ZJH 插件要在
+    const ParamSpec* pSpec = nullptr;   // 20261102 ZJH setupImage 那条规格
+    for (const ParamSpec& s : pTool->paramSpecs()) {
+        if (s.strKey == QStringLiteral("setupImage")) pSpec = &s;   // 20261102 ZJH 找到就记下
+    }
+    REQUIRE(pSpec);                                    // 20261102 ZJH 有这条规格
+    CHECK(pSpec->tier == ParamTier::Hidden);           // 20261102 ZJH 不上属性表
+    CHECK(pSpec->type == ParamType::File);             // 20261102 ZJH 文件类（粘贴参数不跨节点粘）
+    CHECK(pSpec->varDefault.toString().isEmpty());     // 20261102 ZJH 缺省没钉过
+    QJsonObject o0;                                    // 20261102 ZJH 没钉过：存盘不带这个键
+    pTool->save(o0);
+    CHECK_FALSE(o0.contains(QStringLiteral("setupImage")));
+    // 20261102 ZJH 单张图片来源 + 一张不存在的调机图：照旧读 imageFile（产线不读调机图）
+    QTemporaryDir tmp;                                 // 20261102 ZJH 临时目录
+    REQUIRE(tmp.isValid());                            // 20261102 ZJH 建得出来
+    const QString strImg = tmp.path() + QStringLiteral("/a.png");   // 20261102 ZJH 图像源真读的图（灰 77）
+    HalconCpp::HImage img;                             // 20261102 ZJH 造图
+    img.GenImageConst("byte", 32, 24);                 // 20261102 ZJH 32×24 全 0
+    img = img.ScaleImage(0.0, 77.0);                   // 20261102 ZJH 全换成 77
+    img.WriteImage("png", 0, strImg.toStdString().c_str());   // 20261102 ZJH 落盘
+    ParamSet ps;                                       // 20261102 ZJH 参数
+    ps.set(QStringLiteral("source"), QStringLiteral("file"));   // 20261102 ZJH 单张图片
+    ps.set(QStringLiteral("imageFile"), strImg);                // 20261102 ZJH 读这张
+    ps.set(QStringLiteral("setupImage"), QStringLiteral("assets/S1/no_such_setup.png"));   // 20261102 ZJH 调机图指着一张不存在的
+    QString strErr;                                    // 20261102 ZJH 应用失败的原因
+    REQUIRE(pTool->applyParams(ps, &strErr));          // 20261102 ZJH 应用得上
+    ResultTable table;                                 // 20261102 ZJH 结果表
+    RunContext rc; rc.pTable = &table;                 // 20261102 ZJH 没帧（文件来源只当节拍）
+    ToolContext ctx(rc); ctx.strNode = "图像源";        // 20261102 ZJH 节点名
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);        // 20261102 ZJH 跑得通（不碰调机图）
+    CHECK(static_cast<int>(table.image("图像源.image").GetGrayval(0, 0).D()) == 77);   // 20261102 ZJH 读的是 imageFile
+    // 20261102 ZJH 钉过：存盘带上、读回来还是它
+    QJsonObject o;                                     // 20261102 ZJH 存盘
+    pTool->save(o);                                    // 20261102 ZJH 写出
+    CHECK(o.value(QStringLiteral("setupImage")).toString() == QStringLiteral("assets/S1/no_such_setup.png"));
+    std::unique_ptr<ITool> pOther = registry.create("ImageSource");   // 20261102 ZJH 另一个实例
+    REQUIRE(pOther);                                   // 20261102 ZJH 建得出来
+    pOther->load(o);                                   // 20261102 ZJH 读回
+    QJsonObject o2;                                    // 20261102 ZJH 再存一次
+    pOther->save(o2);                                  // 20261102 ZJH 写出
+    CHECK(o2 == o);                                    // 20261102 ZJH 恒等
 }

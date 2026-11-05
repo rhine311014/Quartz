@@ -75,6 +75,24 @@ TEST_CASE("P2-a4 recipe menus: solutions in library order (old single-file solut
     CHECK(ui::firstRecipeOfGroup(vecUnsorted, QStringLiteral("没有")) == -1);
 }
 
+// 20261102 ZJH P4-1（用户 11-01 现场走查第 1 条）：方案下拉里老格式单文件方案那一组原来写「（老格式方案）」，现场看不懂是哪份——改写文件名加「（单文件方案）」
+TEST_CASE("P4-1 solution menu labels: flow solutions show their flow name; the old single-file group shows its file names with （单文件方案）, the first two and a count when more") {
+    // 20261102 ZJH 一份老格式：写它的文件名（不带 .json）
+    QVector<RecipeInfo> vec = {info(1, QStringLiteral("线A")), info(2, QString())};   // 20261102 ZJH 线A + 一份老格式（文件 r2.json）
+    vec[1].strPath = QStringLiteral("C:/x/default.json");                             // 20261102 ZJH 老格式那份的文件
+    ui::RecipeMenus m = ui::buildRecipeMenus(vec, 1);                                   // 20261102 ZJH 开着线A
+    QStringList lst = ui::solutionMenuLabels(m, vec);                                   // 20261102 ZJH 被测
+    CHECK(lst == (QStringList{QStringLiteral("线A"), QStringLiteral("default（单文件方案）")}));
+    CHECK_FALSE(lst.join(QLatin1Char('|')).contains(QStringLiteral("老格式")));         // 20261102 ZJH 不再写「老格式」
+    // 20261102 ZJH 两份老格式：两个名字都写；三份：前两个加「等 3 个」
+    vec << info(3, QString());                                                          // 20261102 ZJH 第二份老格式（r3.json）
+    m = ui::buildRecipeMenus(vec, 1);   // 20261102 ZJH 重算两个下拉
+    CHECK(ui::solutionMenuLabels(m, vec).value(1) == QStringLiteral("default、r3（单文件方案）"));
+    vec << info(4, QString());                                                          // 20261102 ZJH 第三份老格式（r4.json）
+    m = ui::buildRecipeMenus(vec, 1);   // 20261102 ZJH 重算两个下拉
+    CHECK(ui::solutionMenuLabels(m, vec).value(1) == QStringLiteral("default、r3 等 3 个（单文件方案）"));
+}
+
 TEST_CASE("P2-a4 recipeSwitchHowText: running block names the word addresses from the base and says the line must be stopped; configured-but-down and not-enabled say so") {
     const QString strOn = app::recipeSwitchHowText(true, true, 100, QStringLiteral("cfg.json"), QString());   // 20261024 ZJH 基址 100
     CHECK(strOn.contains(QStringLiteral("102–103")));   // 20261024 ZJH 配方号 B+2..3

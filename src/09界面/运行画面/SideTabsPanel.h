@@ -8,21 +8,22 @@
 #include <QVector>
 #include <QWidget>
 
-class QTabWidget;
+class QTabWidget;  // 20261031 ZJH 前向声明：页签本体
 
 namespace quartz::ui {
 
+// 20261031 ZJH 右栏页签容器：把视图里没单独摆的内建面板收成页签
 class SideTabsPanel : public QWidget {
     Q_OBJECT
 public:
     // 20261022 ZJH 一页：面板编号（PanelId）、面板部件、页签名
     struct Page {
-        QString  strId;               // 20261022 ZJH 面板编号（tplStatus / history / alarm）
+        QString  strId;               // 20261022 ZJH 面板编号（tplStatus / history / alarm；20261102 ZJH 第 1 刀 A9 起还有 checks）
         QWidget* pWidget = nullptr;   // 20261022 ZJH 面板部件（运行窗口的单例）
         QString  strTitle;            // 20261022 ZJH 页签名（不含后缀）
     };
 
-    explicit SideTabsPanel(QWidget* pParent = nullptr);
+    explicit SideTabsPanel(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建页签本体，并记下用户自己点的页
 
     // 20261022 ZJH 收下这几页（先后即页签先后）。原来的当前页还在就留在它上面（换视图 / 回生产态不跳页）；调用前先 releaseAll
     void adopt(const QVector<Page>& vecPages);

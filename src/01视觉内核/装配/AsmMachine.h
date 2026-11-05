@@ -69,7 +69,7 @@ struct AsmMachineAxis {
     QString     strName;        // 20261012 ZJH 轴名（数据，不译）
     align::Vec2 vAt;            // 20261012 ZJH 画在哪（XYθ / θXY：原点；UVW：连接点）
     align::Vec2 vDir;           // 20261012 ZJH 正向（单位向量；角度轴为零向量）
-    bool        bAngle = false; // 20261012 ZJH 角度轴（画转向弧）
+    bool        bAngle = false;  // 20261012 ZJH 角度轴（画转向弧）
     int         nSign = 1;      // 20261012 ZJH 角度轴的转向：+1 = 正向顺时针，−1 = 逆时针
 
     bool operator==(const AsmMachineAxis&) const = default;   // 20261012 ZJH Q8 评审 B 次要 3：逐字段相等

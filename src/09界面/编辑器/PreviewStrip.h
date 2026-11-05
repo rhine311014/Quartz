@@ -13,21 +13,24 @@
 class QDoubleSpinBox;   // 20260930 ZJH 方案 G：数值框
 class QMenu;            // 20260930 ZJH 方案 G：ROI 按钮的 ▾ 表
 class QToolButton;      // 20260930 ZJH 方案 G：ROI 按钮（主体 + ▾）
-class QLabel;
-class QPushButton;
-class QComboBox;
-class QSpinBox;
-class QButtonGroup;
+class QLabel;           // 20261031 ZJH 前置声明：标题、读数、信息等文字
+class QPushButton;      // 20261031 ZJH 前置声明：各个按钮
+class QComboBox;        // 20261031 ZJH 前置声明：形状与输出图下拉
+class QSpinBox;         // 20261031 ZJH 前置声明：顶点数与画笔直径框
+class QButtonGroup;     // 20261031 ZJH 前置声明：底图、输入、输出三键互斥组
 
 namespace quartz::ui {
 
-class HalconView;
+class HalconView;   // 20261031 ZJH 前置声明：本类拥有的图像视图
 class ElidedChip;   // 20260925 ZJH 摘要行（会让路的标签）
+class ProfileChart;   // 20261102 ZJH 钉图 P4b：大图下面的幅值曲线
+class CaliperWaveChart;   // 20261103 ZJH 卡尺波形图
 
+// 20261031 ZJH 预览条：一个图像视图加标题行工具、区域编辑条与检查项摘要
 class PreviewStrip : public QWidget {
     Q_OBJECT
 public:
-    explicit PreviewStrip(QWidget* pParent = nullptr);
+    explicit PreviewStrip(QWidget* pParent = nullptr);  // 20261031 ZJH 建标题行、图像视图、区域编辑条与摘要行，并接好按钮信号
 
     // 20260907 ZJH SM Task 7：区域编辑条的三态——Hidden 缺省不占高度；Edit 供 Task 8 的掩模/负区域编辑会话
     // 全部控件现身；Inspect 供 Task 9「检视」模式只看标题+信息、按钮收敛成一个「关闭」
@@ -43,9 +46,12 @@ public:
     // 那时 onFlushed 整条早退、再没有 showRecord，标题与过滤会一直停在试跑那一刻的节点上，而切换器已经按新选中
     // 节点出选项——「输入」图上画的却是另一个节点的叠加
     void setNode(const QString& strNode);
+    // 20261102 ZJH 钉图 P2：只换叠加与摘要——标题、节点过滤、显示包、检查项摘要按这条记录换，底图与冻结不动（HalconView::setDisplayPack）。
+    // 框选 / 调手柄期间重算回来用：手底下的调机图不换、手柄不丢，抓到的边照样上屏
+    void showOverlays(const RecordView& v, const QString& strNode);
     void setRoiButtonsVisible(bool bVisible);   // 确定/取消：只在 ROI 编辑期可见，缺省隐藏
     void setFrozen(bool bFrozen);               // 20260916 ZJH 「冻结」按钮已删（用户指令）：只转发到 view，供 ROI 编辑期与本地试跑结果态用
-    bool frozen() const;
+    bool frozen() const;                        // 20261031 ZJH 视图此刻是否冻住
     // 20260907 ZJH 评审修复轮 1（I3 / Ruling 13）：冻结键的可用性。为什么需要这个方法——本类的冻结键是
     // 也拦不住它换帧；而 FlowEditController 在 ROI 编辑期必须堵死这个入口，否则用户能在 ROI 手柄底下把底图换成
     // 下一帧，画好的框落在另一张图上。原先 FlowEditController 靠 findChildren + isCheckable 从外面摸这个按钮，
@@ -54,7 +60,7 @@ public:
     // 20260907 ZJH SM Task 7：区域编辑条对外接口，Task 8/9 消费。setRegionBarMode 切三态并按模式收放控件与
     // 「取消/关闭」文案；setRegionInfo 只改右侧信息文本；regionShape/regionVertexCount 读当前形状选择与顶点数
     void setRegionBarMode(RegionBarMode mode, const QString& strTitle);
-    void setRegionInfo(const QString& strText);
+    void setRegionInfo(const QString& strText);  // 20261031 ZJH 只改区域编辑条右侧的信息文字
     QString regionShape() const;          // "rect1" / "rect2" / "circle" / "polygon"
     int     regionVertexCount() const;    // polygon 的顶点数：4 / 6 / 8 / 12
     // 20260921 ZJH 自由路径的**画笔直径**（px，缺省 30）。用户 09-21：「像画笔一样直接画，
@@ -91,7 +97,7 @@ public:
         bool    bActive = true;     // 假 = 同组的另一种形状（此刻没在用，选它会先把形状切过去再框）
     };
     void setRoiBarEnabled(bool bEnabled);               // 真 = 标题行出缩放与 ROI 工具（常驻）
-    void setRoiTools(const QVector<RoiTool>& vecTools); // 换一组可框的区域（换节点 / 参数变了时宿主重给）；空 = ROI 按钮置灰
+    void setRoiTools(const QVector<RoiTool>& vecTools);  // 换一组可框的区域（换节点 / 参数变了时宿主重给）；空 = ROI 按钮置灰
     void setRoiToolEditing(const QString& strKey);      // 正在框哪个：ROI 按钮按下、完成 / 取消出现；空串 = 没在框
     QStringList roiToolKeys() const;                    // 20261011 ZJH Q2c-T10 用例：此刻这组可框区域的键
     // 20260930 ZJH 暂时锁住 ROI 按钮（掩模 / 负区域会话占着大图时）。只灰这一颗、提示写原因，缩放那组照常可用、
@@ -105,24 +111,69 @@ public:
     // bAvailable 假 = 两颗都灰、提示写 strWhy（工具不支持取样、正在编辑掩模……）；bActive = 取样开着（按钮按下）
     // 20261021 ZJH Q16b：bTunable 假 = 「调优」单独灰（斑点 / 读码 / OCR 能取样、没有一键调优，取舍 B-c）；strTouchTip 非空 = 取样按钮按工具写的提示
     //（斑点的 Ctrl 是放宽）。两个参数有缺省，老调用方不变
-    void setTouchState(bool bAvailable, bool bActive, const QString& strWhy, bool bTunable = true, const QString& strTouchTip = QString());
+    // 20261103 ZJH strTuneWhy 非空 = 「调优」灰着时说这句（如自动找边的卡尺不用调阈值），空 = 照旧说「这个工具没有一键调优」
+    void setTouchState(bool bAvailable, bool bActive, const QString& strWhy, bool bTunable = true, const QString& strTouchTip = QString(),
+                       const QString& strTuneWhy = QString());
     bool touchButtonEnabled() const;   // 用例读
     bool touchButtonChecked() const;   // 用例读
     bool tuneButtonEnabled() const;    // 用例读
     QString touchButtonTip() const;    // 用例读
+    QString tuneButtonTip() const;     // 20261103 ZJH 用例读：调优按钮的提示（灰着时是原因）
     void clickTouchButton();           // 用例按（与用户点同一条路）
     void clickTuneButton();            // 用例按
     // 20261021 ZJH Q17 交测后用户 21:31：装配节点工作区用不着图上编辑——藏掉 ROI、取样、调优（缩放留着）；假 = 照常
     void setEditToolsHidden(bool bHidden);
     bool editToolsShown() const;       // 20261021 ZJH 用例看：三颗都露着（不管灰不灰）
 
+    // 20261102 ZJH 钉图 P1（用户 11-02「模板之所以叫模板就是在固定的一张图上做所有工具」）：**调机图条**（标题行下面一行）——
+    // 芯片「调机图：<文件名>」（相机帧「调机图：<相机> <时刻>」，悬停看全路径）+「‹ 上一张」「下一张 ›」「从文件打开…」「用最新一帧」。
+    // 只换图：点了发信号，钉哪张、写不写进配方、跑不跑由宿主（FlowEditController）定。**只有调机态主界面那份预览条启用它**；
+    // 模板设置窗口那份从不调 setSetupBarEnabled，版面一个像素都不变
+    struct SetupBarState {
+        QString strChip;              // 20261102 ZJH 芯片上的字（「调机图：…」/「没有调机图：…」）
+        QString strTip;               // 20261102 ZJH 芯片悬停（全路径 / 原因全文）
+        bool    bProblem = false;     // 20261102 ZJH 有问题（没有调机图 / 记下的找不到）：芯片挂警示图标
+        bool    bCanStep = false;     // 20261102 ZJH 「上一张 / 下一张」能按（调机图来自盘上某个文件夹里的图）
+        QString strStepTip;           // 20261102 ZJH 翻图键的悬停（灰着时说为什么）
+        bool    bCanOpen = false;     // 20261102 ZJH 「从文件打开…」能按
+        bool    bCanLatest = false;   // 20261102 ZJH 「用最新一帧」能按（产线 / 相机在出图）
+        QString strLatestTip;         // 20261102 ZJH 它的悬停（灰着时说为什么）
+    };
+    void setSetupBarEnabled(bool bEnabled);               // 20261102 ZJH 真 = 调机图条露面（常驻）
+    void setSetupBarState(const SetupBarState& state);    // 20261102 ZJH 摆芯片与四颗按钮
+    QString setupChipText() const;                        // 20261102 ZJH 用例读：芯片全文
+    QString setupChipTip() const;                         // 20261102 ZJH 用例读：芯片悬停
+    bool setupBarShown() const;                           // 20261102 ZJH 用例读：条露着
+
+    // 20261102 ZJH 钉图 P4b（用户 11-02「我的曲线图你怎么搞没了」）：大图正下方的**幅值曲线**（ProfileChart：灰度剖面 + 全部边候选 + 可拖阈值线，
+    // 原来只在节点设置窗口里）。缺省收着；宿主 showProfile 喂一轮的数据才露，hideProfile 收起。拖阈值线松手发 profileThresholdChanged，
+    // 写不写、跑不跑由宿主定。只有调机态主界面那份预览条调它；节点设置窗口有自己那一张，不调
+    void showProfile(const QVector<double>& vecProfile, const QVector<double>& vecEdgePos, const QVector<double>& vecEdgeAmp,
+                     int nProfileLen, double dThreshold, int nInst, bool bCavity);
+    void hideProfile();                                   // 20261102 ZJH 收起曲线（清数据）
+    ProfileChart* profileChart() const { return m_pProfile; }   // 20261102 ZJH 用例读
+    // 20261103 ZJH 用户 11-03「这个曲线图不友好，不像 visionpro」：卡尺换成照 DEMO 的波形图（CaliperWaveChart）——与幅值曲线同一个位置，
+    // 露一个收另一个；单击峰发 waveClicked（宿主锁边），阈值档拖阈值线发 profileThresholdChanged（同幅值曲线）
+    void showWave(const QVariantMap& mapWave, const QString& strNote);
+    void hideWave();                                         // 20261103 ZJH 收起波形图（清数据）
+    CaliperWaveChart* waveChart() const { return m_pWave; }  // 20261103 ZJH 用例读
+    // 20261104 ZJH P3c（设计 §4 P3「卡尺：CaliperWaveChart 占图区下方约三分之一高」）：检测排法——波形露着时与大图按 1:2 分高（波形不低于 200、大图不低于 160）；
+    // 缺省关 = 旧样子（波形按自己的建议高、大图吃剩下的；装配节点工作区、节点设置窗口照旧）。波形藏着时大图照旧吃满，不受它影响
+    void setWaveShare(bool bOn);
+    bool waveShare() const { return m_bWaveShare; }           // 20261104 ZJH 用例读：此刻按不按 1:2 分
+
 signals:
     void roiToolClicked(const QString& strKey);   // 20260930 ZJH 选了某个区域参数（宿主据此进入画框）
-    void roiFieldsEdited(const QVariantMap& roi); // 20260930 ZJH 用户在数值框里改了数（已换成 ROI；坏值不发）
+    void roiFieldsEdited(const QVariantMap& roi);  // 20260930 ZJH 用户在数值框里改了数（已换成 ROI；坏值不发）
     void roiAccept();               // 「确定」按钮：直接转发，不自己调 endRoiEdit——由 FlowEditController 统一收尾（同 S1-b）
     void roiCancel();               // 「取消」按钮：同上
     void touchToggled(bool bOn);    // 20261012 ZJH Q5：点了「取样」（真开没开由宿主随后 setTouchState 摆正）
     void tuneClicked();             // 20261012 ZJH Q5：点了「调优」
+    void setupStepRequested(int nDelta);   // 20261102 ZJH 钉图 P1：点了「‹ 上一张」（−1）/「下一张 ›」（+1）
+    void setupOpenRequested();             // 20261102 ZJH 钉图 P1：点了「从文件打开…」
+    void setupLatestRequested();           // 20261102 ZJH 钉图 P1：点了「用最新一帧」
+    void profileThresholdChanged(double dThreshold);   // 20261102 ZJH 钉图 P4b：大图下面的幅值曲线上拖阈值线松手（正数）
+    void waveClicked(double dT);                       // 20261103 ZJH 卡尺波形图上单击（吸附到峰）：线上位置
 
     // 20260907 ZJH SM Task 7：区域编辑条六个动作按钮的转发信号，Task 8 的编辑会话据此驱动 Halcon 交互式绘制
     void regionNewShape();   // 「新图形」：开始画一个新的候选图形
@@ -142,7 +193,7 @@ signals:
 
 private:
     void refreshTitle();   // 按 m_strNode 刷新顶部「预览 · <节点>」标签；节点名为空时只显示「预览」
-    void refreshSummary(); // 20260926 ZJH P3 复查 R13：按 m_strNode 从最近一次记录的检查项里筛出摘要（showRecord 与 setNode 共用）
+    void refreshSummary();  // 20260926 ZJH P3 复查 R13：按 m_strNode 从最近一次记录的检查项里筛出摘要（showRecord 与 setNode 共用）
     void emitImageViewChosen();   // 20260925 ZJH B5：按当前按钮与下拉发 imageViewChosen，并刷新标题
     // 20261012 ZJH Q5 评审 B-11：标题行让位。框选期间（数值框或完成 / 取消露着）切换器（框选期间本来灰着、画面固定底图）与取样 / 调优
     // （框选期间用不了）藏起来，收尾按「有没有可切的图」摆回——两样同时露，检测工位调机态的中央会被撑过 1600、无边框全屏的主窗口不缩回
@@ -153,14 +204,17 @@ private:
     ImageView currentImageView() const;   // 20260925 ZJH B5：三颗按钮里此刻选中的是哪个
 
     ElidedChip*  m_pTitle     = nullptr;   // 20260930 ZJH 标题行也改会让路的 chip：每轮都变的长标题不许撑宽调机态中央列
-    QPushButton* m_pBtnAccept = nullptr;
-    QPushButton* m_pBtnCancel = nullptr;
-    HalconView*  m_pView      = nullptr;
+    QPushButton* m_pBtnAccept = nullptr;   // 20261031 ZJH ROI 编辑期的「确定」
+    QPushButton* m_pBtnCancel = nullptr;   // 20261031 ZJH ROI 编辑期的「取消」
+    HalconView*  m_pView      = nullptr;   // 20261031 ZJH 本类拥有的图像视图
     QLabel*      m_pReadout   = nullptr;   // 20260925 ZJH B1：顶行右侧常驻的像素读数（HalconView::cursorReadout）
     // 「名 实测 判定 · 名 实测 判定 · …」，该节点无检查项时显示「—」。
     // 20260925 ZJH 改用会让路的 ElidedChip：普通 QLabel 的最小宽度就是整句话的宽度，检查项一多（aa_corner 那条 AA 区圆角流程
     // 十来项），调机态底带里这一句把主窗口撑到 2282 px、比屏幕还宽（记忆 qt-fullscreen-window-outgrows-screen 同一机制）
     ElidedChip*  m_pSummary   = nullptr;
+    ProfileChart* m_pProfile  = nullptr;   // 20261102 ZJH 钉图 P4b：大图正下方的幅值曲线（缺省收着）
+    CaliperWaveChart* m_pWave = nullptr;   // 20261103 ZJH 卡尺波形图（同一位置，缺省收着）
+    bool m_bWaveShare = false;             // 20261104 ZJH P3c：波形与大图按 1:2 分高（检测排法开）
     QString      m_strNode;                // 最近一次 showRecord 的节点名，供 refreshTitle 复用
     QVector<abi::CheckItem> m_vecLastItems;   // 20260926 ZJH P3 复查 R13：最近一次记录的全部检查项——换节点时摘要要按新节点重筛
 
@@ -168,9 +222,9 @@ private:
     QWidget*      m_pViewBar     = nullptr;   // 整组的容器：没有可切的图时整组隐藏
     bool          m_bViewBarWanted = false;   // 20261012 ZJH Q5 评审 B-11：有可切的图（框选期间藏着时记着，收尾按它摆回）
     QButtonGroup* m_pViewGroup   = nullptr;   // 三颗按钮互斥
-    QPushButton*  m_pBtnViewBase   = nullptr;
-    QPushButton*  m_pBtnViewInput  = nullptr;
-    QPushButton*  m_pBtnViewOutput = nullptr;
+    QPushButton*  m_pBtnViewBase   = nullptr;  // 20261031 ZJH 「底图」
+    QPushButton*  m_pBtnViewInput  = nullptr;  // 20261031 ZJH 「输入」
+    QPushButton*  m_pBtnViewOutput = nullptr;  // 20261031 ZJH 「输出」
     QComboBox*    m_pOutputBox   = nullptr;   // 输出图多于一张时才出现，选哪张
     QString       m_strInputName;             // 「输入」那张的键名，标题后缀用
 
@@ -199,20 +253,28 @@ private:
     QString       m_strRoiLockWhy;              // 20260930 ZJH 锁住的原因（按钮提示）
     void          refreshRoiButton();           // 按「正在框谁 / 有没有可框的」刷新 ROI 按钮的字、勾与可用
 
+    // 20261102 ZJH 钉图 P1：调机图条（见 setSetupBarEnabled）
+    QWidget*     m_pSetupBar      = nullptr;   // 20261102 ZJH 整条（缺省隐藏）
+    ElidedChip*  m_pSetupChip     = nullptr;   // 20261102 ZJH 「调机图：…」芯片（会让路：长文件名不撑宽中央列）
+    QToolButton* m_pBtnSetupPrev  = nullptr;   // 20261102 ZJH 「‹ 上一张」
+    QToolButton* m_pBtnSetupNext  = nullptr;   // 20261102 ZJH 「下一张 ›」
+    QToolButton* m_pBtnSetupOpen  = nullptr;   // 20261102 ZJH 「从文件打开…」
+    QToolButton* m_pBtnSetupLatest = nullptr;  // 20261102 ZJH 「用最新一帧」
+
     QWidget*     m_pRegionBar    = nullptr;   // 20260907 ZJH 区域编辑条：掩模/负区域会话与检视共用，缺省隐藏
-    QLabel*      m_pRegionTitle  = nullptr;
-    QComboBox*   m_pShapeBox     = nullptr;
+    QLabel*      m_pRegionTitle  = nullptr;   // 20261031 ZJH 区域编辑条的标题
+    QComboBox*   m_pShapeBox     = nullptr;   // 20261031 ZJH 形状下拉
     QSpinBox*    m_pVertexBox    = nullptr;   // 只在 polygon 时可见（裁定 R6）
     QSpinBox*    m_pBrushBox  = nullptr;   // 20260921 ZJH 自由路径的画笔直径
-    QPushButton* m_pBtnNewShape  = nullptr;
-    QPushButton* m_pBtnAdd       = nullptr;
+    QPushButton* m_pBtnNewShape  = nullptr;   // 20261031 ZJH 「新图形」
+    QPushButton* m_pBtnAdd       = nullptr;   // 20261031 ZJH 「加入」
     QPushButton* m_pBtnErase     = nullptr;   // 20260919 ZJH 擦除一笔
-    QPushButton* m_pBtnUndo      = nullptr;
+    QPushButton* m_pBtnUndo      = nullptr;   // 20261031 ZJH 「撤销」
     QPushButton* m_pBtnRestore   = nullptr;   // 20260919 ZJH 还原成刚进来的样子
-    QPushButton* m_pBtnClear     = nullptr;
-    QPushButton* m_pBtnFinish    = nullptr;
+    QPushButton* m_pBtnClear     = nullptr;   // 20261031 ZJH 「清空」
+    QPushButton* m_pBtnFinish    = nullptr;      // 20261031 ZJH 「完成」
     QPushButton* m_pBtnRegionCancel = nullptr;   // Edit 模式文案「取消」，Inspect 模式「关闭」
-    QLabel*      m_pRegionInfo   = nullptr;
+    QLabel*      m_pRegionInfo   = nullptr;      // 20261031 ZJH 区域编辑条右侧的信息文字
 };
 
 }

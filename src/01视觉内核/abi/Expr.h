@@ -26,10 +26,10 @@ struct Value {
     QString            strText;                    // 文字（kind == Text）
     std::vector<Value> vecList;                    // 列表元素（kind == List；元素只会是数 / 布尔 / 文字）
 
-    QUARTZ_ABI_API static Value number(double d);
-    QUARTZ_ABI_API static Value boolean(bool b);
-    QUARTZ_ABI_API static Value text(const QString& s);
-    QUARTZ_ABI_API static Value list(std::vector<Value> v);
+    QUARTZ_ABI_API static Value number(double d);  // 20261031 ZJH 造一个数值
+    QUARTZ_ABI_API static Value boolean(bool b);   // 20261031 ZJH 造一个布尔值
+    QUARTZ_ABI_API static Value text(const QString& s);  // 20261031 ZJH 造一个文字值
+    QUARTZ_ABI_API static Value list(std::vector<Value> v);  // 20261031 ZJH 造一个列表值
 };
 
 // 20260929 ZJH 出错的位置与原因
@@ -58,7 +58,7 @@ struct Reference {
 // 20260929 ZJH 取引用的值：Found = 取到了（*pValues 是结果表里的那一串值）；Missing = 结果表里没有（*pErr 可给原因）；
 // Skipped = 这个节点这一件不适用（分支没走到）——整条表达式随之不适用（被短路跳过的除外）
 enum class Lookup { Found, Missing, Skipped };
-using Resolver = std::function<Lookup(const Reference& ref, QVariantList* pValues, QString* pErr)>;
+using Resolver = std::function<Lookup(const Reference& ref, QVariantList* pValues, QString* pErr)>;  // 20261031 ZJH 取引用值的回调：按引用查结果表，三种结局见上
 
 // 20260929 ZJH 求值结果：Ok = *pOut 有值；Skipped = 不适用；Error = *pErr 说明位置与原因
 enum class EvalStatus { Ok, Skipped, Error };
@@ -68,20 +68,20 @@ struct Node;   // 内部节点（Expr.cpp 里定义）
 // 20260929 ZJH 编译好的表达式：只读，可多线程同时求值
 class Program {
 public:
-    QUARTZ_ABI_API Program();
-    QUARTZ_ABI_API ~Program();
-    QUARTZ_ABI_API EvalStatus evaluate(const Resolver& fnResolve, Value* pOut, Error* pErr) const;
+    QUARTZ_ABI_API Program();  // 20261031 ZJH 构造空程序，内容由解析器在编译时填入
+    QUARTZ_ABI_API ~Program();  // 20261031 ZJH 析构（节点类型在 cpp 里才完整，故不内联）
+    QUARTZ_ABI_API EvalStatus evaluate(const Resolver& fnResolve, Value* pOut, Error* pErr) const;  // 20261031 ZJH 求值：查引用靠回调，成功写结果，失败写位置与原因
     const QVector<Reference>& references() const { return m_vecRefs; }   // 按出现顺序，同一引用出现几次记几次
-    const QString& text() const { return m_strText; }
+    const QString& text() const { return m_strText; }                    // 20261031 ZJH 编译时的原文
 
 private:
-    friend class Parser;
+    friend class Parser;             // 20261031 ZJH 只有解析器能往里填节点
     QString            m_strText;    // 原文
     std::vector<Node>  m_vecNodes;   // 扁平节点表（子节点用下标互指）
-    int                m_nRoot = -1; // 根节点下标
+    int                m_nRoot = -1;  // 根节点下标
     QVector<Reference> m_vecRefs;    // 引用（Ref 节点按下标指这里）
 };
-using ProgramPtr = std::shared_ptr<const Program>;
+using ProgramPtr = std::shared_ptr<const Program>;  // 20261031 ZJH 编译好的程序用只读共享指针传，多线程共用
 
 // 20260929 ZJH 编译：语法错返回空，*pErr 说明第几行第几列
 QUARTZ_ABI_API ProgramPtr compile(const QString& strText, Error* pErr);

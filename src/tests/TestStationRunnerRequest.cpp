@@ -656,7 +656,7 @@ TEST_CASE("S-RT-02 评审 F3 requestRun 与 stop 交错：「返回真 ⇒ 恰�
     std::atomic<int> nReplies{0};    // 20261006 ZJH 收到的回复数（回调可能在工位线程、取消线程或 stop 的线程上）
     std::atomic<int> nAccepted{0};   // 20261006 ZJH requestRun 返回真的次数
     std::atomic<bool> bQuit{false};  // 20261006 ZJH 让上膛线程收工
-    std::atomic<quint64> nNextId{1}; // 20261006 ZJH 请求号
+    std::atomic<quint64> nNextId{1};  // 20261006 ZJH 请求号
     const RunReplyFn fnCount = [&nReplies](const RunReply&) { nReplies.fetch_add(1); };   // 20261006 ZJH 只计数
     QString strErr;
     REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());

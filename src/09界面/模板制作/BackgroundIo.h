@@ -24,6 +24,7 @@ namespace quartz::ui {
 
 struct BackgroundIoState;   // 20261015 ZJH 与线程共享的状态（定义在 .cpp）
 
+// 20261031 ZJH 界面层的一条后台读写线程：活在后台按先后跑，收尾排队回界面线程（约定见文件头）
 class BackgroundIo {
 public:
     using Done = std::function<void()>;                           // 20261015 ZJH 界面线程上的收尾（可空 = 不用收尾）
@@ -33,8 +34,8 @@ public:
 
     explicit BackgroundIo(const QString& strName);   // 20261015 ZJH 起线程（名字进日志）
     ~BackgroundIo();                                 // 20261015 ZJH 限时停（见文件头）
-    BackgroundIo(const BackgroundIo&) = delete;
-    BackgroundIo& operator=(const BackgroundIo&) = delete;
+    BackgroundIo(const BackgroundIo&) = delete;      // 20261031 ZJH 持有线程与共享状态，不许拷贝
+    BackgroundIo& operator=(const BackgroundIo&) = delete;  // 20261031 ZJH 同上，不许拷贝赋值
 
     void post(Work fnWork, Failed fnFailed = Failed());   // 20261015 ZJH 排一件活（界面线程调）；已停则丢掉
     void shutdown(int nWaitMs = kStopWaitMs);             // 20261015 ZJH 限时停（析构自动调；可提前调，重复调无害）

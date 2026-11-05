@@ -175,14 +175,14 @@ TEST_CASE("Q10c review B-I2 / B-m5 wizard step 1 checks the live sequences; a cl
     QString strWhy;
     m.setName(QStringLiteral("装配9"));                                       // 20261014 ZJH 工位名（第 1 步要有名字）
     REQUIRE_MESSAGE(m.setAcqSequence(qa::AsmShot::Recheck, QStringLiteral("双曝光"), &strWhy), strWhy.toStdString());
-    REQUIRE(m.canAdvance(1, &strWhy));                                       // 20261014 ZJH 序列在、没问题
+    REQUIRE(m.draftValid(&strWhy));                                       // 20261014 ZJH 序列在、没问题
     map.insert(QStringLiteral("双曝光"), {QStringLiteral("相机「CamX」不在方案里")});   // 20261014 ZJH 序列改坏了
     m.setAcqSequences(map);
-    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK_FALSE(m.draftValid(&strWhy));
     CHECK(strWhy.contains(QStringLiteral("复检")));
     CHECK(strWhy.contains(QStringLiteral("CamX")));
     m.setAcqSequences({});                                                  // 20261014 ZJH 序列被删了：点名不在方案里
-    CHECK_FALSE(m.canAdvance(1, &strWhy));
+    CHECK_FALSE(m.draftValid(&strWhy));
     CHECK(strWhy.contains(QStringLiteral("不在方案里")));
     const QVector<qa::AsmChoice> vecChoices = m.acqSequenceChoices();        // 20261014 ZJH 先存下来：指针不能指进临时容器
     const qa::AsmChoice* pMissing = choiceOf(vecChoices, QStringLiteral("双曝光"));   // 20261014 ZJH B-m5：下拉里照实列出
@@ -191,7 +191,7 @@ TEST_CASE("Q10c review B-I2 / B-m5 wizard step 1 checks the live sequences; a cl
     CHECK_FALSE(m.setSync(QStringLiteral("io"), QStringLiteral("IO1"), 0, 5, &strWhy));   // 20261014 ZJH 复检用着：点名复检
     CHECK(strWhy.contains(QStringLiteral("复检")));
     m.setRecheck(false);                                                    // 20261014 ZJH 关掉复检段：那一项不算现有阶段
-    CHECK(m.canAdvance(1, &strWhy));
+    CHECK(m.draftValid(&strWhy));
     REQUIRE_MESSAGE(m.setSync(QStringLiteral("io"), QStringLiteral("IO1"), 0, 5, &strWhy), strWhy.toStdString());   // 20261014 ZJH 不挡
     CHECK(m.def().acqSequenceOf(qa::AsmShot::Recheck) == QStringLiteral("双曝光"));   // 20261014 ZJH 留着（复检段再开时还在）
 }

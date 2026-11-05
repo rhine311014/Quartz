@@ -18,7 +18,7 @@ namespace quartz::assembly {
 
 // 20261011 ZJH 向导里的一个选项（工艺模板、运控平台、安装方式、触发来源、运动输出）
 struct AsmChoice {
-    QString strId;            // 选项键（guide / recheck / pick / place；xyd / uvw / robot；fixed / follow；manual / plc / bv / io / robot / opcua；sim / plc）
+    QString strId;            // 选项键（guide / recheck / pick / place；xyd / uvw / robot；fixed / follow；manual / plc / io / robot / opcua；sim / plc）  // 20261102 ZJH 触发来源去掉 bv（BV 兼容随 BV 删了）
     QString strLabel;         // 显示名（界面语言）
     bool bAvailable = true;   // 现在能不能选
     QString strWhyNot;        // 不能选的原因（哪一段提供 / 缺什么）
@@ -36,6 +36,10 @@ AssemblyDef defaultAssemblyDef(const QStringList& lstCameras, const QStringList&
 int addMissingCalibPoints(AssemblyDef* pDef);
 // 20261011 ZJH 新建：放一个装配工位（软触发、本机、不带相机）→ applyPositionTable（位置工位、主干、卡槽）；失败方案原样、成功记审计
 bool createAssemblyStation(vision::Solution* pSol, const QString& strName, const AssemblyDef& def, AsmTableChange* pChange, QString* pErr);
+// 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：这个装配工位名下的每个位置工位，
+// 第一个图像源改读 strSource（folder / file）+ strFile——新建方案框 / 加工位框选了图片文件夹 / 单张图片时，建好之后、重装之前叫。
+// strSource 空或 camera：什么都不动（缺省就是相机）。不记审计（新建那一条已记）；不是装配工位 / 来源不认得交回假、*pErr 说原因
+bool setPositionImageSources(vision::Solution* pSol, const QString& strAsm, const QString& strSource, const QString& strFile, QString* pErr);
 // 20261011 ZJH 删除：只认装配工位；连它拥有的位置工位、记录工位一起删（标定目录不动）；pRemoved 收删掉的工位名；成功记审计
 bool removeAssemblyStation(vision::Solution* pSol, const QString& strName, QStringList* pRemoved, QString* pErr);
 // 20261011 ZJH Q2e-T4 向导改设置：位置表、平台轴向、运动输出（种类 / 通道）、PLC 命令字触发（开关 / 通道）、可选工段取 def 的，
@@ -81,5 +85,8 @@ bool asmCheckTextChannelClaims(const QVector<QPair<QString, AssemblyDef>>& vecDe
 // 塔灯、普通工位的结果输出线同一根）；数字 I/O 的动作输入线只许一个读者（不能与别的装配工位的动作线、普通工位的 IO 触发线同一根）。
 // 不涉及数字 I/O 的共用（普通工位之间、塔灯与结果线之间）照旧不管——那是老方案里就有的写法。撞了返回 false 并点名设备、线号与双方
 bool asmCheckIoLineClaims(const vision::Solution& sol, const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr);
+// 20261029 ZJH 审核 A6-6：同一套占用口径里，IO 设备 strDevice 的输出线 nLine 被谁占着（给人看的占用方，如「工位「X」的 OK 输出」「塔灯（黄）」
+// 「装配工位「X」的数字 I/O「忙」」「装配工位「X」的相机同步线」；按收集顺序；没人占 = 空）。设备窗口手动写输出前用（产线在跑时拒写被占用的线）
+QStringList asmIoOutputClaimants(const vision::Solution& sol, const QVector<QPair<QString, AssemblyDef>>& vecDefs, const QString& strDevice, int nLine);
 
 }   // namespace quartz::assembly

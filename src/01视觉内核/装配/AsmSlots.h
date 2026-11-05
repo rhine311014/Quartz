@@ -14,7 +14,7 @@
 #include <QVector>
 
 namespace quartz::vision {
-class Solution;
+class Solution;  // 20261031 ZJH 前置声明：这里只用到指针和引用，免得引入整份方案头
 }
 
 namespace quartz::assembly {
@@ -39,7 +39,7 @@ bool mountSlots(vision::Flow* pFlow, const QString& strMarkNode, const QVector<A
 
 // 20261011 ZJH Q2a-T10 记录工位（只记录的卡槽挂在这里）：归属键与它跟的拍照位置（与位置工位的 assemblyOwner 分开——改拍照位置表只删位置工位）
 inline constexpr const char* kRecordOwnerKey = "assemblyRecordOwner";
-inline constexpr const char* kRecordPositionKey = "assemblyRecordPosition";
+inline constexpr const char* kRecordPositionKey = "assemblyRecordPosition";  // 20261031 ZJH 记录工位跟的拍照位置名（存在工位 extra 里）
 // 20261011 ZJH 评审 C1：记录工位跟的位置工位名（身份：按它认记录工位，位置改名、互换名字时记录工位跟着原来的位置工位走、改名）
 inline constexpr const char* kRecordForKey = "assemblyRecordFor";
 // 20261011 ZJH Q2a-T10 记录工位名：「<装配工位>·<位置名>·记录」

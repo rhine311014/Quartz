@@ -16,16 +16,23 @@
 
 namespace quartz::app {
 
-class AssemblyAssembler;
-class SolutionAssembler;
+class AssemblyAssembler;  // 20261031 ZJH 前置声明：装配工位的装配器（钩子里借用）
+class SolutionAssembler;  // 20261031 ZJH 前置声明：方案装配器（钩子里借用）
 
 // 20261014 ZJH 点动等到位的缺省上限（一步很短；等不到就中止这根轴并说明）
 inline constexpr int kMotionJogWaitMs = 5000;
+// 20261029 ZJH 审核 A6-5：没有任何装配工位给这根轴定单次移动限位时，点动单步的上限（设备轴的单位：mm 或 °）。
+// 20261029 ZJH 依据：BV / 装配定义的单次移动防撞限位缺省 ±5 mm / ±5°（align::AxisMoveLimit），UVW 平台缺省允许转角 10°——调机点动给到 10，
+// 20261029 ZJH 比缺省限位宽一倍、够调机用；步长输入框最大 100（设备窗口），原来这一步什么都不核、一下就能走 100 mm / 100°
+inline constexpr double kMotionFreeJogMaxStep = 10.0;
 
 // 20261014 ZJH 往 pHooks 里装 fnMotionSnapshot / fnMotionJog / fnMotionJogState / fnMotionHalt / fnMotionRelease / fnMotionReset。
 // pAssembler（设备、停止锁存）与 pAsm（装配工位的中枢，可空 = 点动不借、停止不中止动作）要比钩子活得久（组合根里同一个栈帧）；
 // 点动驱动挂一个拆工位钩子（重装 / 停机前收掉在途点动、还中枢），钩子随最后一份 DeviceHooks 的拷贝析构时摘掉。
 // nJogWaitMs 是点动等到位的上限（组合根用缺省；用例给短的，好测超时那条路）
-void installMotionHooks(ui::DeviceHooks* pHooks, SolutionAssembler* pAssembler, AssemblyAssembler* pAsm, int nJogWaitMs = kMotionJogWaitMs);
+// 20261029 ZJH 审核 A6-5：点动下发前核限位——用到这根轴的装配工位按它定义的单次移动限位核（越界拒、点名工位与哪条限位）；
+// 20261029 ZJH 没有工位给这根轴定限位时单步最多 dFreeJogMaxStep（组合根用缺省 kMotionFreeJogMaxStep；用例要走得久的给大的）
+void installMotionHooks(ui::DeviceHooks* pHooks, SolutionAssembler* pAssembler, AssemblyAssembler* pAsm, int nJogWaitMs = kMotionJogWaitMs,
+                        double dFreeJogMaxStep = kMotionFreeJogMaxStep);
 
 }

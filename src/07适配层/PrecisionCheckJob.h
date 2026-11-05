@@ -142,27 +142,31 @@ vision::precision::PrecisionResult precisionManualResult(const PrecisionTarget& 
 // 20261012 ZJH 一步在一个对象上怎么测（阻塞；中止标志在每一拍之间看）
 class PrecisionRunner {
 public:
-    PrecisionRunner(PrecisionHooks hooks, const vision::precision::PrecisionThresholds& thr);
+    PrecisionRunner(PrecisionHooks hooks, const vision::precision::PrecisionThresholds& thr);  // 20261031 ZJH 构造：hooks 是注入的钩子，thr 是判通过的阈值
     // 20261012 ZJH 跑一步：不适用 → NotApplicable（不碰任何钩子）；缺钩子 / 拍不成 / 中止 → Error；测出来 → Pass / Fail
     vision::precision::PrecisionResult run(vision::precision::PrecisionStep eStep, const PrecisionTarget& t, const PrecisionParams& p,
                                            const std::atomic_bool& bAbort);
 
 private:
-    using Result = vision::precision::PrecisionResult;
-    bool stepOds(const PrecisionTarget& t, Result* pR);
+    using Result = vision::precision::PrecisionResult;  // 20261031 ZJH 结果类型的简写
+    bool stepOds(const PrecisionTarget& t, Result* pR);  // 20261031 ZJH 第 1 步：对金样的光学成像一致性
+    // 20261031 ZJH 第 2 步：静止时连拍或连跑，算特征坐标的 3σ
     bool stepRepeat(const PrecisionTarget& t, const PrecisionParams& p, const std::atomic_bool& bAbort, Result* pR);
-    bool stepFeatureFit(const PrecisionTarget& t, Result* pR);
-    bool stepIntrinsics(const PrecisionTarget& t, const PrecisionParams& p, Result* pR);
-    bool stepHandEye(const PrecisionTarget& t, Result* pR);
+    bool stepFeatureFit(const PrecisionTarget& t, Result* pR);  // 20261031 ZJH 第 3 步：读拟合直线、找圆的拟合残差
+    bool stepIntrinsics(const PrecisionTarget& t, const PrecisionParams& p, Result* pR);  // 20261031 ZJH 第 5 步：按已有内参回算板图的重投影误差
+    bool stepHandEye(const PrecisionTarget& t, Result* pR);     // 20261031 ZJH 第 6 步（不能走位时）：读上次标定的残差
     // 20261012 ZJH 走位三步：在借到中枢、记下起始轴位之后调；返回后由 runMotion 负责回起点、还中枢
     bool stepSettle(const PrecisionTarget& t, const align::Axis3& axisStart, const PrecisionParams& p, const std::atomic_bool& bAbort, Result* pR);
+    // 20261031 ZJH 第 7 步：正反各转一角，解出真旋转中心相对标定中心的偏心
     bool stepRotation(const PrecisionTarget& t, const align::Axis3& axisStart, const PrecisionParams& p, const std::atomic_bool& bAbort, Result* pR);
+    // 20261031 ZJH 第 8 步：沿 X、Y 小步长去回，拟合线性误差与死区
     bool stepLinearity(const PrecisionTarget& t, const align::Axis3& axisStart, const PrecisionParams& p, const std::atomic_bool& bAbort, Result* pR);
     // 20261012 ZJH Q9b-T5 第 6 步走位反向验证（runMotion 里调）
     bool stepHandEyeVerify(const PrecisionTarget& t, const align::Axis3& axisStart, const PrecisionParams& p, const std::atomic_bool& bAbort, Result* pR);
     // 20261012 ZJH Q9b-T5 第 6 步的走位步长（mm）：参数给了用参数；否则按视野与 Mark 起点像素自动取、再按标定走位步长 × 3 封顶（Q9b-R13）；
     // 视野取不到退回标定走位步长 × 3。*pstrHow 说怎么取的
     bool handEyeStep(const PrecisionTarget& t, const PrecisionParams& p, double dPxX, double dPxY, double* pdStep, QString* pstrHow, QString* pErr);
+    // 20261031 ZJH 走位步的固定套路：借中枢、记起始轴位、调对应的步，无论成败回起点再还中枢
     bool runMotion(vision::precision::PrecisionStep eStep, const PrecisionTarget& t, const PrecisionParams& p, const std::atomic_bool& bAbort, Result* pR);
     // 20261012 ZJH 评审 B-S2 / A-M13：走位前预检（vecMoves 是相对起始轴位的平台增量）。一处走不了返回假、*pErr 是钩子的原因；没注入 fnCheckMove 照过
     bool checkMoves(const PrecisionTarget& t, const align::Axis3& axisStart, const QVector<align::Pose>& vecMoves, QString* pErr);
@@ -171,7 +175,7 @@ private:
     // 20261012 ZJH 拍 n 次取平均的平台坐标（要平台坐标；任一张失败 / 中止返回假）
     bool snapPlatAverage(const PrecisionTarget& t, int nShots, const std::atomic_bool& bAbort, double* pdX, double* pdY, double* pdSpread, QString* pErr,
                          double* pdPxX = nullptr, double* pdPxY = nullptr);   // 20261012 ZJH Q9b-T5 顺带交回平均像素
-    void sleepMs(int nMs, const std::atomic_bool& bAbort);
+    void sleepMs(int nMs, const std::atomic_bool& bAbort);                    // 20261031 ZJH 等待：有注入的就用它，否则真睡并看中止
 
     PrecisionHooks m_hooks;                                   // 20261012 ZJH 钩子
     int m_nMovesIssued = 0;                                   // 20261012 ZJH 这一步发出去的走位次数（runMotion 开头清零；0 = 不用回起点）
@@ -180,9 +184,9 @@ private:
 
 // 20261012 ZJH 一条任务：哪一步、对谁、用什么参数
 struct PrecisionTask {
-    vision::precision::PrecisionStep eStep = vision::precision::PrecisionStep::Ods;
-    PrecisionTarget target;
-    PrecisionParams params;
+    vision::precision::PrecisionStep eStep = vision::precision::PrecisionStep::Ods;  // 20261031 ZJH 哪一步
+    PrecisionTarget target;  // 20261031 ZJH 对谁测
+    PrecisionParams params;  // 20261031 ZJH 这一步的参数
 };
 
 // 20261012 ZJH 体检作业：自己一条线程按任务表跑，结果逐条回界面线程
@@ -191,7 +195,7 @@ public:
     using ResultFn = std::function<void(int nIndex, const vision::precision::PrecisionResult& r)>;   // 20261012 ZJH 一条测完（界面线程）
     using ProgressFn = std::function<void(int nIndex)>;                                               // 20261012 ZJH 开始测第几条（界面线程）
     using DoneFn = std::function<void(bool bAborted)>;                                                // 20261012 ZJH 全部完（界面线程）
-    explicit PrecisionCheckJob(QObject* pParent = nullptr);
+    explicit PrecisionCheckJob(QObject* pParent = nullptr);  // 20261031 ZJH 构造：不起线程，start 才起
     ~PrecisionCheckJob() override;   // 20261012 ZJH 中止并等作业线程收尾（排队中的回调随对象一起作废）
     bool busy() const { return m_bBusy.load(); }   // 20261012 ZJH 有一次在跑
     // 20261012 ZJH 发起一次：已在跑 / 任务表空 → 假并说原因。真 = 已开跑（回调一定在之后的事件循环里调，不会在本函数里同步调）。
@@ -204,8 +208,8 @@ public:
     // 20261012 ZJH Q6-T7 在作业线程上做一件别的事（设为金样：取帧、量指标、存盘）。fnWork 在作业线程跑，*pbOk 写成没成，
     // 返回一句话；fnDone 在界面线程拿到这两样。与 start 互斥（busy 时拒）
     using WorkFn = std::function<QString(const std::atomic_bool& bAbort, bool* pbOk)>;
-    using WorkDoneFn = std::function<void(bool bOk, const QString& strMsg)>;
-    bool startWork(WorkFn fnWork, WorkDoneFn fnDone, QString* pErr);
+    using WorkDoneFn = std::function<void(bool bOk, const QString& strMsg)>;  // 20261031 ZJH 另一件事做完的回调（界面线程）
+    bool startWork(WorkFn fnWork, WorkDoneFn fnDone, QString* pErr);          // 20261031 ZJH 发起另一件事：在跑或没活就拒绝并说原因
 
 private:
     void joinThread();   // 20261012 ZJH 等上一次的线程收尾
@@ -214,8 +218,8 @@ private:
     std::atomic_bool m_bAbort{false};   // 20261012 ZJH 中止标志
     std::atomic_bool m_bBusy{false};    // 20261012 ZJH 在跑
     ResultFn m_fnResult;                // 20261012 ZJH 这一次的回调（界面线程用）
-    ProgressFn m_fnProgress;
-    DoneFn m_fnDone;
+    ProgressFn m_fnProgress;            // 20261031 ZJH 开始测第几条的回调（界面线程用）
+    DoneFn m_fnDone;                    // 20261031 ZJH 全部完的回调（界面线程用）
 };
 
 }   // 20261012 ZJH namespace quartz::ui

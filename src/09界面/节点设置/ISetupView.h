@@ -21,6 +21,7 @@ namespace quartz::ui {
 // 拖进控制器与单元测试（测试进程不能碰部件）。数值与 PreviewStrip::RegionBarMode 的枚举值逐一对应，
 // PreviewStripSetupView.cpp 里有 static_assert 钉住两者，改歪一边会编译期报错而不是运行期悄悄画错模式
 namespace SetupRegionBar {
+// 20261031 ZJH 区域编辑条的三种模式
 enum Mode {
     Hidden  = 0,   // 缺省：区域编辑条不占高度
     Edit    = 1,   // 掩模/负区域编辑会话：形状下拉 + 新图形/加入/撤销/清空/完成/取消
@@ -28,9 +29,10 @@ enum Mode {
 };
 }
 
+// 20261031 ZJH 控制器对画面的全部要求：编辑器给预览条适配器，测试给假视图
 class ISetupView {
 public:
-    virtual ~ISetupView() = default;
+    virtual ~ISetupView() = default;  // 20261031 ZJH 虚析构：经接口指针删除时也能走到实现类的析构
 
     // 20260909 ZJH 当前工作图（训练参考图的来源）。编辑器的适配器给预览条当前那一帧的图，设置窗口给它自己
     // 那张静态工作图；两边都可能没有图，此时返回一张**未初始化**的 HImage（调用方用 IsInitialized() 判）。
@@ -50,28 +52,28 @@ public:
     // 因为那里工位根本没在跑、实况帧是空的——用户 09-21 撞的就是它）
     virtual void pushStaticImage(const HalconCpp::HImage& hoImage) = 0;    // 在宿主底图之上再铺一层
     virtual void popStaticImage() = 0;                                     // 弹回宿主那一层
-    virtual void setStaticOverlays(const QVector<abi::OverlayItem>& vec) = 0;
+    virtual void setStaticOverlays(const QVector<abi::OverlayItem>& vec) = 0;  // 20261031 ZJH 静态叠加：检视时把 ROI、轮廓、原点一并画在底图上
 
     // ---- 半透明编辑区域（掩模/负区域的累计区域、检视里的只读掩模）----
     virtual void setEditRegion(const HalconCpp::HRegion& hoRegion, const QString& strColor) = 0;
-    virtual void clearEditRegion() = 0;
+    virtual void clearEditRegion() = 0;  // 20261031 ZJH 撤掉半透明编辑区域
 
     // ---- 图上交互式绘制（HALCON drawing object）----
     virtual void beginRoiEdit(const QString& strShape, const QVariantMap& roi) = 0;
-    virtual void endRoiEdit(bool bAccept) = 0;
-    virtual bool roiEditing() const = 0;
+    virtual void endRoiEdit(bool bAccept) = 0;  // 20261031 ZJH 结束图上绘制：真 = 确认落值，假 = 取消
+    virtual bool roiEditing() const = 0;        // 20261031 ZJH 此刻是否正在图上绘制 ROI
 
     // ---- 区域编辑条 ----
     virtual void setRegionBarMode(int nMode, const QString& strTitle) = 0;   // nMode 取 SetupRegionBar::Mode
-    virtual void setRegionInfo(const QString& strText) = 0;
+    virtual void setRegionInfo(const QString& strText) = 0;                  // 20261031 ZJH 区域编辑条上的说明文字
     virtual QString regionShape() const = 0;         // "rect1" / "rect2" / "circle" / "polygon"
     virtual int     regionVertexCount() const = 0;   // polygon 的顶点数
     virtual int     regionBrushSize() const = 0;     // 20260921 ZJH 自由路径的画笔直径（px，缺省 30）
 
     // ---- ROI 编辑期的画面收放 ----
     virtual void setRoiButtonsVisible(bool bVisible) = 0;   // 确定/取消
-    virtual void setFrozen(bool bFrozen) = 0;
-    virtual bool frozen() const = 0;
+    virtual void setFrozen(bool bFrozen) = 0;               // 20261031 ZJH 冻结或解冻画面，冻住时不再换新帧
+    virtual bool frozen() const = 0;                        // 20261031 ZJH 画面此刻是否冻结
 };
 
 }

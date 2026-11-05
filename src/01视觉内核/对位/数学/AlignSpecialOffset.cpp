@@ -44,6 +44,7 @@ AlignStatus eightShapeMarkDistance(const std::vector<CoordPos>& vecSide, const A
     return AlignStatus::Ok;                                     // 20261006 ZJH 成功
 }
 
+// 20261031 ZJH 八字补偿：由目标与对象两点间距之差和八字角算出 Y 方向补偿量
 AlignStatus eightShapeDeltaY(double dTargetDistance, double dObjectDistance, const EightShapeParam& param, double* pdDeltaY) {
     // 20261006 ZJH 输出指针校验
     if (pdDeltaY == nullptr) {
@@ -65,6 +66,7 @@ AlignStatus eightShapeDeltaY(double dTargetDistance, double dObjectDistance, con
     return AlignStatus::Ok;  // 20261006 ZJH 成功
 }
 
+// 20261031 ZJH 八字补偿：参与的对象点沿产品角平移 −ΔY，结果写进 pvecOut
 AlignStatus applyEightShape(const std::vector<CoordPos>& vecObject, const AlignLayout& layout, const AlignSolveParam& solve, double dDeltaY,
                             std::vector<CoordPos>* pvecOut) {
     // 20261006 ZJH 输出指针校验
@@ -104,6 +106,7 @@ AlignStatus applyEightShape(const std::vector<CoordPos>& vecObject, const AlignL
 
 CoordPos targetFixOffsetSourcePoint(const CoordPos& posTarget, const Axis3& axisTarget, const Axis3& axisTargetCalibHalf,
                                     const AxisSign& sign) {
+    // 20261031 ZJH 目标轴位相对标定中间位的偏移，逐轴乘上轴向符号
     const Vec2 vShift{static_cast<double>(sign.nX) * (axisTarget.dX - axisTargetCalibHalf.dX),
                       static_cast<double>(sign.nY) * (axisTarget.dY - axisTargetCalibHalf.dY)};  // 20261006 ZJH s⊙(A_tar,i − Q_{N/2})
     CoordPos pos = posTarget;      // 20261006 ZJH 拷一份
@@ -115,6 +118,7 @@ CoordPos targetFixOffsetSourcePoint(const CoordPos& posTarget, const Axis3& axis
     return pos;  // 20261006 ZJH 返回（角度不动）
 }
 
+// 20261031 ZJH 分离工位的目标固定补偿：求解取产品偏差角，再由对象与转后目标的质心差得补偿量
 AlignStatus computeTargetFixOffset(const std::vector<CoordPos>& vecObject, const std::vector<CoordPos>& vecTarget, const AlignLayout& layout,
                                    const AlignSolveParam& solve, PlatformType eType, OffsetEntry* pFix, AlignSolveResult* pSolve) {
     // 20261006 ZJH 输出指针校验
@@ -131,6 +135,7 @@ AlignStatus computeTargetFixOffset(const std::vector<CoordPos>& vecObject, const
         return AlignStatus::InvalidArgument;  // 20261006 ZJH 参数非法
     }
     AlignSolveResult result;  // 20261006 ZJH ① 用当前对位方式完整求解（GetAlginOffset）取产品偏差角
+    // 20261031 ZJH 按当前对位方式求解一次，不用内部基准
     const AlignStatus eSolve = solveAlign(vecObject, vecTarget, layout, solve, eType, false, &result);
     // 20261006 ZJH 求解失败：BV「计算目标固定补偿(失败)」返回 FALSE
     if (eSolve != AlignStatus::Ok) {
@@ -138,7 +143,7 @@ AlignStatus computeTargetFixOffset(const std::vector<CoordPos>& vecObject, const
     }
     // 20261006 ZJH P2-2b 评审 m9：调用方要这次求解的偏差（写对位工具的产品 / 平台偏差）
     if (pSolve != nullptr) {
-        *pSolve = result;
+        *pSolve = result;  // 20261031 ZJH 交出这次求解的完整结果
     }
     const double dThetaP = result.poseProduct.dDeg;  // 20261006 ZJH θp（已 SN，与 BV m_ProductOffset.m_dAngle 一致）
     double dObjX = 0.0;  // 20261006 ZJH 对象 X 累加
@@ -160,6 +165,7 @@ AlignStatus computeTargetFixOffset(const std::vector<CoordPos>& vecObject, const
     return AlignStatus::Ok;  // 20261006 ZJH 成功
 }
 
+// 20261031 ZJH 对目标点施加固定补偿：绕平台原点转 f_D 再平移 f_XY，未开启时原样返回
 std::vector<CoordPos> applyTargetFixOffset(const std::vector<CoordPos>& vecTarget, bool bEnable, bool bInnerAlignBench, const OffsetEntry& fix) {
     std::vector<CoordPos> vecOut = vecTarget;  // 20261006 ZJH 拷一份
     // 20261006 ZJH 未开启、内部基准、或三个分量都精确为 0：原样（BAT:34739-34743）
@@ -198,16 +204,19 @@ AlignStatus validateRegionOffsetConfig(const AlignOffsetByArea& cfg) {
     return AlignStatus::Ok;  // 20261006 ZJH 合法
 }
 
+// 20261031 ZJH 分区域补偿此刻是否适用：只在不分离的两点工位上生效
 bool isRegionOffsetApplicable(const AlignOffsetByArea& cfg, const AlignLayout& layout) {
     // 20261006 ZJH 启用 ∧ 不分离 ∧ N=2 ∧ 中点来源 0/1（XVA:34485、34491）
     return cfg.bEnable && !layout.bSeparate && layout.nMarkNum == 2 && (cfg.nSearchType == 0 || cfg.nSearchType == 1);  // 20261006 ZJH 返回
 }
 
+// 20261031 ZJH 两个图像点的中点，作为分区域补偿查区号的依据
 Vec2 regionOffsetMidpoint(const CoordPos& posImage0, const CoordPos& posImage1) {
     // 20261006 ZJH ((x0 + x1)/2, (y0 + y1)/2)，与 BV 的运算顺序一致
     return Vec2{(posImage0.vPos.dX + posImage1.vPos.dX) / 2.0, (posImage0.vPos.dY + posImage1.vPos.dY) / 2.0};
 }
 
+// 20261031 ZJH 按网格算出该点落在哪个区域，pnIndex 输出区号，都不在时为 0
 AlignStatus regionOffsetIndex(const AlignOffsetByArea& cfg, const Vec2& vPoint, int* pnIndex) {
     // 20261006 ZJH 输出指针校验
     if (pnIndex == nullptr) {
@@ -249,6 +258,7 @@ CoordPos crossBenchImagePoint(int nImageWidth, int nImageHeight) {
     return pos;    // 20261006 ZJH 返回十字
 }
 
+// 20261031 ZJH 居中基准取哪一种平台偏差：显示用的 C 或运动用的 O
 Pose selectBenchOffset(const AlignOutputs& outputs, BenchOffsetSource eSource) {
     // 20261006 ZJH FAAL / FAAC 取 C、FACO / FALG 取 O
     if (eSource == BenchOffsetSource::PlatformDisplay) {

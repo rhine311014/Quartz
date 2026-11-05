@@ -10,12 +10,13 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 一个检查项在图集批跑里的统计
 struct ItemStats {
-    QString strStation;
-    QString strNode;
+    QString strStation;   // 20261031 ZJH 工位名
+    QString strNode;      // 20261031 ZJH 节点名
     QString strName;      // 显示名（「直径」）
     QString strSource;    // 节点.字段（「找圆.diameter」）——与判定页的行按它对上
-    QString strUnit;
+    QString strUnit;      // 20261031 ZJH 单位
     int     n = 0;        // 有效样本数（跑通且值不是 NaN）
     double  dMin = 0.0, dMax = 0.0, dMean = 0.0, dSigma = 0.0;   // σ 是总体标准差
     // 20260928 ZJH ⑤b P3d（设计修订 v2 R12）：逐个检测的项一张图里有 N 个样本——张数与测量次数分开记，文案写「图集 20 张 · 测量 120 次」。
@@ -28,9 +29,10 @@ struct ItemStats {
 // 20260928 ZJH ⑤b P3d：键再加名称（读码的「码文比对」「码文正则」来源同为 .text，只按来源会并错，R12）
 QVector<ItemStats> imageSetStats(const QString& strStation, const QVector<BatchItemResult>& vecResults);
 
+// 20261031 ZJH 按统计提出的上下限
 struct LimitProposal {
-    double dMin = 0.0;
-    double dMax = 0.0;
+    double dMin = 0.0;  // 20261031 ZJH 下限
+    double dMax = 0.0;  // 20261031 ZJH 上限
 };
 // 20260915 ZJH 边距 dMarginPct（%），按 nDecimals 位小数：下限向下取整、上限向上取整——四舍五入可能把最小样本本身挤出限外
 LimitProposal proposeLimits(const ItemStats& stats, double dMarginPct, int nDecimals);

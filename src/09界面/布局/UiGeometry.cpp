@@ -112,7 +112,7 @@ QRect uiResizeRect(const QRect& rcStart, UiHandle eHandle, const QPoint& ptDelta
     const bool bL = (eHandle == UiHandle::TopLeft || eHandle == UiHandle::Left || eHandle == UiHandle::BottomLeft);       // 20261019 ZJH 左边
     const bool bR = (eHandle == UiHandle::TopRight || eHandle == UiHandle::Right || eHandle == UiHandle::BottomRight);    // 20261019 ZJH 右边
     const bool bT = (eHandle == UiHandle::TopLeft || eHandle == UiHandle::Top || eHandle == UiHandle::TopRight);          // 20261019 ZJH 上边
-    const bool bB = (eHandle == UiHandle::BottomLeft || eHandle == UiHandle::Bottom || eHandle == UiHandle::BottomRight); // 20261019 ZJH 下边
+    const bool bB = (eHandle == UiHandle::BottomLeft || eHandle == UiHandle::Bottom || eHandle == UiHandle::BottomRight);  // 20261019 ZJH 下边
     const int nMinW = std::max(1, szMin.width());    // 20261019 ZJH 宽下限（至少 1）
     const int nMinH = std::max(1, szMin.height());   // 20261019 ZJH 高下限
     // 20261019 ZJH 挪过的边：先挪、再吸网格、再夹进工作区、最后让最小尺寸（不够时这条边让步）
@@ -148,7 +148,7 @@ QVector<QRect> uiMoveGroup(const QVector<QRect>& vecStart, int nPrimary, const Q
     // 20261019 ZJH 外接框不出工作区：先收右 / 下，再收左 / 上（比工作区还大的一群贴左上，左上优先）
     if (rcBox.x() + rcBox.width() + ptD.x() > szView.width()) ptD.rx() -= rcBox.x() + rcBox.width() + ptD.x() - szView.width();     // 20261019 ZJH 右缘出界：往回收
     if (rcBox.x() + ptD.x() < 0) ptD.rx() -= rcBox.x() + ptD.x();                                                                   // 20261019 ZJH 左缘出界：往回收（左优先）
-    if (rcBox.y() + rcBox.height() + ptD.y() > szView.height()) ptD.ry() -= rcBox.y() + rcBox.height() + ptD.y() - szView.height(); // 20261019 ZJH 下缘出界：往回收
+    if (rcBox.y() + rcBox.height() + ptD.y() > szView.height()) ptD.ry() -= rcBox.y() + rcBox.height() + ptD.y() - szView.height();  // 20261019 ZJH 下缘出界：往回收
     if (rcBox.y() + ptD.y() < 0) ptD.ry() -= rcBox.y() + ptD.y();                                                                   // 20261019 ZJH 上缘出界：往回收（上优先）
     QVector<QRect> vecOut;               // 20261019 ZJH 挪好的一群
     vecOut.reserve(vecStart.size());     // 20261019 ZJH 一次分配够

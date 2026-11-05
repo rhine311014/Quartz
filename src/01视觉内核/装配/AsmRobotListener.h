@@ -18,6 +18,7 @@
 #include <QMutex>
 #include <QString>
 #include <atomic>
+#include <functional>   // 20261029 ZJH 审核 A3-4：用例钩子
 #include <thread>
 
 namespace quartz::assembly {
@@ -34,14 +35,15 @@ QByteArray asmRobotFormatOk(const AsmRobotReqDef& def, const QString& strCmd, co
 // 20261012 ZJH NG 回复：{err} = 错误码数字（同 PLC）、{part} = 件号
 QByteArray asmRobotFormatNg(const AsmRobotReqDef& def, const QString& strCmd, AsmErr eErr, quint64 nPartNo);
 
+// 20261031 ZJH 机器人请求监听器：自己一条线程取请求行、交中枢、在本线程回结果
 class AsmRobotListener {
 public:
     // 20261012 ZJH pHub / pIo 借用（组合根保证活得比监听器久）
     // 20261012 ZJH Q9a 评审 A-I4：devSign = 回复里偏差 / 残差的轴向（机械手平台传控制器轴向，见 asmControllerSign）
     AsmRobotListener(AsmTriggerHub* pHub, IAsmLineIo* pIo, AsmRobotReqDef def, align::AxisSign devSign = align::AxisSign{1, 1, 1});
-    ~AsmRobotListener();
-    AsmRobotListener(const AsmRobotListener&) = delete;
-    AsmRobotListener& operator=(const AsmRobotListener&) = delete;
+    ~AsmRobotListener();  // 20261031 ZJH 析构时停监听线程并等它退出，再摘掉中枢监听
+    AsmRobotListener(const AsmRobotListener&) = delete;  // 20261031 ZJH 禁止拷贝：持有线程与中枢登记号
+    AsmRobotListener& operator=(const AsmRobotListener&) = delete;  // 20261031 ZJH 禁止拷贝赋值
 
     bool start(QString* pErr);   // 起监听线程（已起返回 false）；起线程之前先把队列里启动期间到的请求回「被中止」（同步做完）
     void stop();                 // 停并等线程退出（幂等）；动作在跑时不一走了之（同 AsmPlcPoller::stop）
@@ -50,6 +52,8 @@ public:
 
     QString lastRequestText() const;   // 最近一次请求与回复（阶段板悬停用；没有 = 空）
     bool busy() const;                 // 手上有一单在等完成
+    // 20261029 ZJH 审核 A3-4：只给用例——过了「拆工位中」检查、交中枢之前调一下（在这个窗口里造拆工位的时序；同 AsmIoListener）。生产不接
+    void setBeforeFireForTest(std::function<void()> fn) { m_fnBeforeFire = std::move(fn); }
 
 private:
     enum class Phase { Init, Idle, Busy };   // 20261012 ZJH 起监听第一拍 / 空闲 / 动作在跑
@@ -77,6 +81,7 @@ private:
     std::thread        m_thread;               // 20261012 ZJH 监听线程
     std::atomic<bool>  m_bStop{false};         // 20261012 ZJH 停止旗
     std::atomic<bool>  m_bQuiesce{false};      // 20261012 ZJH 拆工位中，不接新请求
+    std::function<void()> m_fnBeforeFire;      // 20261029 ZJH 审核 A3-4：用例钩子（空 = 不调；见 setBeforeFireForTest）
 };
 
 }   // namespace quartz::assembly

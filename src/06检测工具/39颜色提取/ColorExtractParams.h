@@ -27,30 +27,30 @@ namespace quartz::tools {
 // 换成"这个节点要彩色图，你上游给的是灰度"，现场少查半小时。
 class ColorExtractParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表（静态，全部实例共用一份）
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 校验值集并写进成员，失败时带回原因
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 全部参数写进 JSON（存盘用）
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从 JSON 读回参数（缺键用缺省）
 
-    QString imageFrom() const { return m_strImageFrom; }
-    QString mode() const { return m_strMode; }
-    QString channel() const { return m_strChannel; }
-    double  refR() const { return m_dRefR; }
-    double  refG() const { return m_dRefG; }
-    double  refB() const { return m_dRefB; }
-    double  tolerance() const { return m_dTolerance; }
-    bool    binaryOut() const { return m_bBinaryOut; }
-    double  ratioMin() const { return m_dRatioMin; }
-    double  ratioMax() const { return m_dRatioMax; }
+    QString imageFrom() const { return m_strImageFrom; }  // 20261031 ZJH 输入图键（节点.字段），要三通道彩图
+    QString mode() const { return m_strMode; }            // 20261031 ZJH 提取方式：channel / distance / split / gray
+    QString channel() const { return m_strChannel; }      // 20261031 ZJH 通道：s / h / v / r / g / b
+    double  refR() const { return m_dRefR; }              // 20261031 ZJH 参考色红分量（0..255）
+    double  refG() const { return m_dRefG; }              // 20261031 ZJH 参考色绿分量
+    double  refB() const { return m_dRefB; }              // 20261031 ZJH 参考色蓝分量
+    double  tolerance() const { return m_dTolerance; }    // 20261031 ZJH 颜色容差（RGB 欧氏距离）
+    bool    binaryOut() const { return m_bBinaryOut; }    // 20261031 ZJH 输出二值选中图（假为输出距离图）
+    double  ratioMin() const { return m_dRatioMin; }      // 20261031 ZJH 判定：选中占比下限
+    double  ratioMax() const { return m_dRatioMax; }      // 20261031 ZJH 判定：选中占比上限
 
 private:
-    QString m_strImageFrom = QStringLiteral("图像源.image");
-    QString m_strMode = QStringLiteral("channel");
-    QString m_strChannel = QStringLiteral("s");
+    QString m_strImageFrom = QStringLiteral("图像源.image");    // 20261031 ZJH 输入图键，缺省接图像源的输出图
+    QString m_strMode = QStringLiteral("channel");           // 20261031 ZJH 提取方式，缺省通道提取
+    QString m_strChannel = QStringLiteral("s");              // 20261031 ZJH 通道，缺省 S 饱和度
     double  m_dRefR = 255.0, m_dRefG = 0.0, m_dRefB = 0.0;   // 缺省参考色取纯红：最常见的指示灯/线色
-    double  m_dTolerance = 60.0;
-    bool    m_bBinaryOut = false;
-    double  m_dRatioMin = -1.0e9, m_dRatioMax = 1.0e9;
+    double  m_dTolerance = 60.0;  // 20261031 ZJH 颜色容差，缺省 60
+    bool    m_bBinaryOut = false;  // 20261031 ZJH 缺省输出距离图
+    double  m_dRatioMin = -1.0e9, m_dRatioMax = 1.0e9;       // 20261031 ZJH 选中占比上下限，缺省 ±1e9 表示不限
 };
 
 }   // namespace quartz::tools

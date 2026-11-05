@@ -61,17 +61,6 @@
       }
      },
      {
-      "name": "粗基准",
-      "type": "Fixture",
-      "params": {
-       "sourceKind": "point",
-       "nodeA": "件定位",
-       "refRow": 2356.5,
-       "refCol": 4061.6,
-       "shiftMax": 800.0
-      }
-     },
-     {
       "name": "左边",
       "type": "FitLine",
       "params": {
@@ -123,21 +112,6 @@
       }
      },
      {
-      "name": "精基准",
-      "type": "Fixture",
-      "params": {
-       "sourceKind": "pointAngle",
-       "nodeA": "角点",
-       "nodeB": "上边",
-       "angleField": "phi",
-       "refRow": 912.7,
-       "refCol": 2449.5,
-       "refAngle": -0.357,
-       "shiftMax": 400.0,
-       "rotTol": 5.0
-      }
-     },
-     {
       "name": "判定",
       "type": "Judge",
       "params": {
@@ -152,14 +126,10 @@
      },
      {
       "from": "件定位",
-      "to": "粗基准"
-     },
-     {
-      "from": "粗基准",
       "to": "左边"
      },
      {
-      "from": "粗基准",
+      "from": "件定位",
       "to": "上边"
      },
      {
@@ -172,10 +142,6 @@
      },
      {
       "from": "角点",
-      "to": "精基准"
-     },
-     {
-      "from": "精基准",
       "to": "判定"
      }
     ]

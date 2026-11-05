@@ -31,15 +31,17 @@
 
 namespace quartz::link {
 
+// 20261031 ZJH 一条链路一条线程：在自己的线程上造传输、跑会话、代发别的线程送来的消息
 class LinkWorker : public ILinkSender {
 public:
-    using TransportFactory = std::function<std::unique_ptr<ILinkTransport>()>;
-    using TickFn  = std::function<void(qint64 nNowUs)>;
-    using FrameFn = std::function<void(const LinkFrame&)>;
+    using TransportFactory = std::function<std::unique_ptr<ILinkTransport>()>;  // 20261031 ZJH 传输工厂，在链路线程上被调，造出的传输归会话所有
+    using TickFn  = std::function<void(qint64 nNowUs)>;  // 20261031 ZJH 每拍要推进的回调，参数是当前时刻微秒
+    using FrameFn = std::function<void(const LinkFrame&)>;                      // 20261031 ZJH 业务帧回调，在链路线程上被调
 
+    // 20261031 ZJH 链路线程参数
     struct Config {
         QString             strName;          // 日志与错误文案里的「哪一条链路」，如「从机A」
-        LinkSession::Config session;
+        LinkSession::Config session;          // 20261031 ZJH 交给链路线程上那条会话的参数
         // 20260914 ZJH 推进周期。5 ms：心跳 500 ms 有 100 拍的分辨率，够；再快只是白烧 CPU。
         // 读是不阻塞的（`CommLinkTransport` 的读超时为 0），所以这一拍的代价就是一次
         // 空的 `readAvailable`——微秒级
@@ -49,23 +51,28 @@ public:
         int                 nOutboxMax = 4096;
     };
 
+    // 20261031 ZJH 链路线程的累计计数，任意线程经 stats 读快照
     struct Stats {
-        quint64 nTicks          = 0;
+        quint64 nTicks          = 0;   // 20261031 ZJH 链路线程推进的拍数
         quint64 nSentDirect     = 0;   // 调用方就在链路线程上，直发
         quint64 nSentQueued     = 0;   // 别的线程发起，入队后由链路线程代发
         quint64 nOutboxRejected = 0;   // 队列满而被拒
-        int     nOutboxPeak     = 0;
+        int     nOutboxPeak     = 0;   // 20261031 ZJH 待发队列出现过的最大长度
+        // 20261029 ZJH 审核 A3-6：入了队、链路线程取出来却没发出去（没上线）而丢掉的累计条数（start() 不清零）。
+        // 等应答的一方入队前后各取一次：变了就说明排在队里的有一条没送出去（lastQueuedSeq 不会为它动，不能拿应答序号判「收下了」）
+        quint64 nOutboxDropped  = 0;
     };
 
+    // 20261031 ZJH cfg 是链路参数，factory 是传输工厂，start 之后才在链路线程上调它
     LinkWorker(const Config& cfg, TransportFactory factory);
-    ~LinkWorker() override;
-    LinkWorker(const LinkWorker&) = delete;
-    LinkWorker& operator=(const LinkWorker&) = delete;
+    ~LinkWorker() override;  // 20261031 ZJH 析构时停链路线程
+    LinkWorker(const LinkWorker&) = delete;  // 20261031 ZJH 持有线程与会话，禁止拷贝
+    LinkWorker& operator=(const LinkWorker&) = delete;  // 20261031 ZJH 同上，禁止拷贝赋值
 
     // 20260914 ZJH 这两个必须在 start() **之前**接好。工作线程一跑起来就会读它们，
     // 之后再换就是在跨线程改一个正在被调用的 std::function
     void setFrameSink(FrameFn fn);
-    void addTick(TickFn fn);
+    void addTick(TickFn fn);  // 20261031 ZJH 登记一个每拍推进的回调，start 之前登记
     // 20260914 ZJH 心跳载荷（从机侧接 SlaveAgent::heartbeatPayload）。会话在链路线程上，
     // 所以这里只是存下来，由 onStarted 在那条线程上装进会话
     void setHeartbeatPayload(LinkSession::PayloadFn fn);
@@ -76,18 +83,19 @@ public:
     // 铁定漏掉它，而那恰恰是排查「为什么上不了线」最有用的一档。转变点只有这里知道得准——
     // `publishState()` 本来就在这里比新旧状态（记日志用），推送顺着同一处发
     using StateFn = std::function<void(SessionState)>;
-    void setStateFn(StateFn fn) { m_stateFn = std::move(fn); }
+    void setStateFn(StateFn fn) { m_stateFn = std::move(fn); }  // 20261031 ZJH 记下状态回调，start 之前接好
 
+    // 20261031 ZJH 起链路线程，已经起过返回 false
     bool start();
-    foundation::StopResult stop(int nTimeoutMs = 3000);
-    bool isRunning() const;
+    foundation::StopResult stop(int nTimeoutMs = 3000);         // 20261031 ZJH 停链路线程，最多等 nTimeoutMs 毫秒，返回停的结果
+    bool isRunning() const;  // 20261031 ZJH 链路线程是否在跑
 
     // ILinkSender：**任意线程可调**
     bool send(LinkMsgType type, const QByteArray& payload, QString* pErr) override;
     // 20260914 ZJH 读的是原子快照而不是会话里那个成员：会话只属于链路线程
     SessionState state() const override { return m_state.load(); }
 
-    Stats stats() const;
+    Stats stats() const;  // 20261031 ZJH 计数的快照，加锁读
     // 20261018 ZJH Q13f-T1（设计 R6）：等待发队列被链路线程取空（发出去或因没上线丢掉），最多 nMaxMs。**任意线程，不能在链路线程上调**（会等自己）。
     // 没在跑 / 本来就空：立即回真；超时回假。主机停线前给从机发 Stop、等它送出再停链路用
     // 20261019 ZJH Q13f 评审 A-I1 / B-I1：一条发完、序号记好才摘出队列——等到空的那一刻，lastQueuedSeq 已经是排在最后那一条的
@@ -105,27 +113,27 @@ public:
     ToolSpecMap remoteToolSpecs() const;
 
 private:
-    class Worker;
-    Worker* worker() const;
+    class Worker;  // 20261031 ZJH 链路线程上的工作对象，定义在 cpp 里
+    Worker* worker() const;  // 20261031 ZJH 当前的工作对象，没起或已停时为空
 
     // 20260914 ZJH 待发的一条。别的线程塞进来，链路线程取走代发
     struct Pending { LinkMsgType type; QByteArray payload; };
 
-    Config                           m_cfg;
-    TransportFactory                 m_factory;
-    FrameFn                          m_frameSink;
-    LinkSession::PayloadFn           m_heartbeatPayload;
-    LinkSession::HeartbeatFn         m_heartbeatSink;
-    StateFn                          m_stateFn;
-    std::vector<TickFn>              m_vecTicks;
-    std::unique_ptr<foundation::WorkerHost> m_pHost;
+    Config                           m_cfg;  // 20261031 ZJH 链路参数，构造时已夹过一次
+    TransportFactory                 m_factory;  // 20261031 ZJH 传输工厂
+    FrameFn                          m_frameSink;  // 20261031 ZJH 业务帧回调
+    LinkSession::PayloadFn           m_heartbeatPayload;  // 20261031 ZJH 心跳内容提供者
+    LinkSession::HeartbeatFn         m_heartbeatSink;     // 20261031 ZJH 收到心跳时的回调
+    StateFn                          m_stateFn;           // 20261031 ZJH 状态变化回调
+    std::vector<TickFn>              m_vecTicks;          // 20261031 ZJH 每拍推进的回调表
+    std::unique_ptr<foundation::WorkerHost> m_pHost;        // 20261031 ZJH 线程宿主，管工作线程的起停
     Worker*                          m_pWorker = nullptr;   // 归 WorkerHost 所有
-    std::atomic<SessionState>        m_state{SessionState::Offline};
+    std::atomic<SessionState>        m_state{SessionState::Offline};  // 20261031 ZJH 会话阶段的原子快照，任意线程可读
     // 20260914 ZJH 一把锁同时护待发队列与统计。两者都是每拍碰一下的小结构，
     // 分成两把锁只会多一处要想「谁先谁后」的地方
     mutable QMutex                   m_statsMutex;
-    QList<Pending>                   m_lstOutbox;
-    Stats                            m_stats;
+    QList<Pending>                   m_lstOutbox;  // 20261031 ZJH 别的线程送来、等链路线程代发的消息
+    Stats                            m_stats;      // 20261031 ZJH 累计计数
     // 20260914 ZJH 会话统计的**快照**，每拍由链路线程更新。直接去读会话里那份是跨线程读，
     // 而 LinkSession 的统计没有锁——它本来就只打算被一条线程碰
     LinkSession::Stats               m_sessionStats;

@@ -17,10 +17,10 @@
 #include <QVector>
 #include <QWidget>
 
-class QComboBox;
-class QPushButton;
-class QStackedWidget;
-class QTabBar;
+class QComboBox;  // 20261031 ZJH 前向声明：语言下拉
+class QPushButton;  // 20261031 ZJH 前向声明：对话框按钮
+class QStackedWidget;  // 20261031 ZJH 前向声明：选项卡视图的页栈
+class QTabBar;         // 20261031 ZJH 前向声明：选项卡视图的页签条
 
 namespace quartz::ui {
 

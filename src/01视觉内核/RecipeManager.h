@@ -20,6 +20,7 @@ namespace quartz::vision {
 
 class ToolRegistry;   // 20260927 ZJH ②：改名点名按有效值探引用（只用指针）
 
+// 20261031 ZJH 换型编排者：按号或路径切方案，停机、装配、启动，失败整体回滚，并管方案库的增删改名
 class RecipeManager : public QObject {
     Q_OBJECT
 public:
@@ -27,14 +28,14 @@ public:
     // 长算子里停不下来，那时候**绝不能**接着往下换方案——旧流程还在跑，新方案的参数灌进去就是两不像
     using StopAllFn  = std::function<bool(QString* pErr)>;
     using BuildFn    = std::function<bool(QString* pErr)>;    // 按 m_solution 当前内容重建装配
-    using StartAllFn = std::function<bool(QString* pErr)>;
+    using StartAllFn = std::function<bool(QString* pErr)>;    // 20261031 ZJH 按装配好的内容启动全部工位
 
     // 20260914 ZJH strCurrentPath 是启动时那份方案的来源路径（main.cpp 已经知道它）。
     // 20261024 ZJH P2-a2 注：界面开机已不装内建缺省方案——路径空时是临时空方案（saveSolutionFile 一律不存）；下面说的「内建缺省方案」只剩老调用 / 无头路径
     // 空串 = 内建缺省方案，此时换型仍可用，只是"回滚目标"退化成内存里那份快照
     RecipeManager(Solution& solution, const QString& strCurrentPath, QObject* pParent = nullptr);
 
-    void setAssembler(StopAllFn fnStop, BuildFn fnBuild, StartAllFn fnStart);
+    void setAssembler(StopAllFn fnStop, BuildFn fnBuild, StartAllFn fnStart);  // 20261031 ZJH 注入停机 / 重建装配 / 启动三件事，换型按这个顺序调
 
     // 20260922 ZJH **装载器**（配方层，用户 09-22）。缺省是 Solution::load，也就是今天的行为；
     // 组合根注入一个认得 `.recipe.json` 的版本（loadSolutionFile）之后，换型就能切到配方上。
@@ -42,7 +43,7 @@ public:
     // 为的是回滚那条几乎撞不到的路径可以被完整单测（见类头注释）；认配方要拖进 ToolRegistry
     // 与流程目录两样东西，那条测试上的好处就没了。装载器同理——注进来的是"怎么装"，不是装配器
     using LoadFn = std::function<bool(const QString& strPath, Solution* pOut, QString* pErr)>;
-    void setLoader(LoadFn fnLoad) { m_fnLoad = std::move(fnLoad); }
+    void setLoader(LoadFn fnLoad) { m_fnLoad = std::move(fnLoad); }  // 20261031 ZJH 注入装载器
 
     // 20260925 ZJH **存盘器**（A1，阿丘 AQVision 对照时挖出的真缺陷）。
     // 换型前若当前方案有未存改动，先经它把改动存回**当前这一份**文件，再停机换型——与关窗「脏则存」同一口径。
@@ -52,7 +53,7 @@ public:
     // 为什么是注入：本类刻意不认识配方文件格式与路径规则（见 setLoader 的理由），怎么存、存到哪由组合根定。
     // 不注入 = 今天的行为（不存直接换），既有用例与无头路径不受影响
     using SaveFn = std::function<bool(QString* pErr)>;
-    void setSaver(SaveFn fnSave) { m_fnSave = std::move(fnSave); }
+    void setSaver(SaveFn fnSave) { m_fnSave = std::move(fnSave); }  // 20261031 ZJH 注入存盘器
 
     // 20260925 ZJH 换型时未存改动怎么处理。
     //   SaveFirst     —— 缺省：脏则先存回当前那份，存不下就不换（还没停机，什么都不用回滚）
@@ -92,12 +93,12 @@ public:
     // 写了就记审计「配方编号固化」（记在「系统」头上）；最后发 catalogChanged（控制块报的配方数跟着变）。
     // Q13b 评审 A-C1 / B-C1：撞号的按本机号归属记录认原件、拷贝用临时号、不改写任何文件，说明每次扫描都进 scanErrors；扫完更新归属记录
     void rescan(const QString& strDir);
-    const QVector<RecipeInfo>& recipes() const { return m_vecRecipes; }
+    const QVector<RecipeInfo>& recipes() const { return m_vecRecipes; }  // 20261031 ZJH 上一次扫描得到的方案清单
     // 20261015 ZJH Q13b-T1：方案库里 PLC 换得到的配方数（PLC 的 NumberOfRecipes）——撞号的那几份用的是临时号，不算
     int recipeCount() const;
-    const QStringList& scanErrors() const { return m_lstScanErrors; }
+    const QStringList& scanErrors() const { return m_lstScanErrors; }    // 20261031 ZJH 上一次扫描的问题说明（撞号、写不进号等）
 
-    QString currentPath() const { return m_strCurrentPath; }
+    QString currentPath() const { return m_strCurrentPath; }             // 20261031 ZJH 当前方案的来源路径，空串表示没有文件
     // 20260914 ZJH 当前方案的型号。扫过表才知道（要拿路径去表里查），没扫过或不在表里返回 0（界面按它选中下拉，撞号的临时号也算）
     int currentRecipeNo() const;
     // 20261015 ZJH Q13b 评审 A-C1：PLC 认的当前配方号——当前那份撞了号（用的是临时号）报 0：临时号不写进文件、下次扫描可能变，不能报给 PLC
@@ -125,6 +126,7 @@ public:
     //      不做的话删掉中间一份会让其后所有型号号前移，PLC 型号表当场对不上、且毫无报错
     //   ③ **只删那一个文件，绝不碰 recipes/assets/**。资产按工位名存放，多份配方只要工位同名
     //      就共用同一批参考图与模板——跟着删会把别的配方一起弄坏。宁可留孤儿文件
+    //      （20261029 ZJH 全仓审核 A2-14：它的 <文件>.bak 一起删；留下的 assets/<名> 不删，之后同名另存为时没人引用才整个挪开，见 saveAsRecipe）
     // 删完自动 rescan（修掉「新增/删除的文件不重启看不见」这个既有毛病）
     bool removeRecipe(const QString& strPath, QString* pErr);
 
@@ -137,8 +139,20 @@ public:
     // 而"切回旧配方也能生产旧型号"正是用户提这件事的初衷
     // 20261024 ZJH P2-a4「＋ 新建配方…」两种起点：照抄当前（就是另存为，上面三件事全做）/ 全部用缺省（流程照样落盘，配方里一个参数都不写——
     // 合成时各节点按规格缺省、标「本配方尚未设定」；不拷资产，没有参数引用它们）。*pNewPath 交回新配方文件
+    // 20261029 ZJH 全仓审核 A2-6 / A2-7 / A2-14：写任何东西之前先拒两种：要写新流程文件而流程名当不了文件名（flowNameProblem）；
+    // 当前是老的整份方案、盘上已有同名流程而拓扑不同或读不出（sameFlowTopology）——都请用户先给方案改名。
+    // 新配方的资产目录 assets/<名>：还有别的配方 / 流程 / 当前方案引用它就拒绝另存为（请换名）；没人引用而目录已在（删掉的同名配方留下的）
+    // 不删，整个挪成 assets/<名>.残留-<时间>，挪不动也拒绝，挪了记日志与审计。目标配方文件的残留 .bak 清掉
+    // 20261029 ZJH 审核 P3c：同一份资产被引用多次（多模板的平键与清单、共用的掩模）只拷一次、都指新拷的；资产文件真拷不成 = 整次另存为失败并退回
+    // 20261029 ZJH （删这一次拷出的文件与建的目录、这一次新写的流程文件，配方文件不写）；引用的是目录的照旧不拷、指着原目录，*pErr 写提醒
     enum class RecipeStart { CopyCurrent, AllDefaults };
+    // 20261031 ZJH 另存为新配方：按起点抄参数或全用缺省，成功时把新文件路径交回 pNewPath
     bool saveAsRecipe(const QString& strNewName, QString* pErr, RecipeStart eStart = RecipeStart::CopyCurrent, QString* pNewPath = nullptr);
+    // 20261102 ZJH 第 2 刀 P3（U1 / D2）：配方资产目录里本类不认识的那部分（装配引擎变量：基准、补偿、拾取示教……）另存为时怎么带——组合根注入
+    //（同 setLoader / setSaver：本类刻意不认识装配）。strFromPrefix = 当前配方的资产前缀（assetPrefixOf），strToPrefix = 新配方的（assets/<名>）；
+    // eStart 照传（全部缺省 = 什么都不带）。新配方文件写成之后才调；带不过去的写进 *pWarn（另存为照样算成，结尾提醒）。空 = 不带
+    using AssetForkFn = std::function<void(const QString& strFromPrefix, const QString& strToPrefix, RecipeStart eStart, QStringList* pWarn)>;
+    void setAssetForker(AssetForkFn fn) { m_fnAssetFork = std::move(fn); }   // 20261102 ZJH 注入资产分叉
 
     // 20260925 ZJH B2：**同一流程的其它配方里，谁存着「工位/节点」的参数**（改节点名之前点名用）。
     // 20260925 ZJH P3 复查 R7：也算上「没存它的参数、但别的节点引用了它」的配方（改名后那些引用失效，切过去判 NG）。
@@ -149,11 +163,12 @@ public:
     QStringList otherRecipesHoldingNode(const QString& strStation, const QString& strNode, const ToolRegistry* pRegistry = nullptr) const;
 
     // 20260922 ZJH 重命名。只改显示名（文件里的 name 与文件名），不动编号、不动参数
+    // 20261029 ZJH 全仓审核 A2-12：改的就是正在跑的那一份时，内存里方案的名字一起改（老格式方案存盘按内存名整份写出）
     bool renameRecipe(const QString& strPath, const QString& strNewName, QString* pErr);
 
     // 20260922 ZJH 方案目录。删除/另存都要用它拼路径；rescan 已经收过一次，这里对外暴露
     QString recipeDir() const { return m_strRecipeDir; }
-    void    setRecipeDir(const QString& strDir) { m_strRecipeDir = strDir; }
+    void    setRecipeDir(const QString& strDir) { m_strRecipeDir = strDir; }  // 20261031 ZJH 改方案目录（不重扫）
 
 signals:
     // 20260914 ZJH 换成了。带上新方案的名片，界面据此刷标题/下拉选中项
@@ -171,17 +186,21 @@ private:
     // 20260914 ZJH 把 m_solution 恢复成快照并重新装配启动。返回回滚本身成不成
     // 20260925 ZJH P1 复查 R2：bWasDirty = 换型前方案是不是脏的，回滚后按它恢复（fromJson 会清零）
     bool rollback(const QJsonObject& snapshot, const QString& strPath, QString* pErr, bool bWasDirty);
+    // 20261029 ZJH 全仓审核 A2-14：还有谁引用 strAssetRel（"assets/<名>"）本身或其下的路径——方案目录里的 *.json（配方与老格式方案）、
+    // flows 下的流程文件、内存里的当前方案（可能有未存的引用）。交回它们的文件名（当前方案没文件时是方案名），去重；读不开的文件当作在用（宁可多拦）
+    QStringList assetDirUsers(const QString& strAssetRel) const;
 
-    Solution&           m_solution;
-    QString             m_strCurrentPath;
-    QVector<RecipeInfo> m_vecRecipes;
-    QStringList         m_lstScanErrors;
+    Solution&           m_solution;  // 20261031 ZJH 正在跑的方案（组合根持有，本类只引用）
+    QString             m_strCurrentPath;  // 20261031 ZJH 当前方案的来源路径，换型成功后跟着变
+    QVector<RecipeInfo> m_vecRecipes;      // 20261031 ZJH 上一次扫描的方案清单
+    QStringList         m_lstScanErrors;   // 20261031 ZJH 上一次扫描的问题说明
     QString     m_strRecipeDir;   // 20260922 ZJH 方案目录，rescan 时记下，删除/另存要用
     LoadFn      m_fnLoad;   // 20260922 ZJH 空 = 用 Solution::load（今天的行为）
     SaveFn      m_fnSave;   // 20260925 ZJH 空 = 换型前不存（今天的行为）
-    StopAllFn           m_fnStop;
-    BuildFn             m_fnBuild;
-    StartAllFn          m_fnStart;
+    AssetForkFn m_fnAssetFork;   // 20261102 ZJH 第 2 刀 P3：另存为时带资产目录里本类不认识的那部分（空 = 不带）
+    StopAllFn           m_fnStop;  // 20261031 ZJH 停全部工位
+    BuildFn             m_fnBuild;  // 20261031 ZJH 按当前方案重建装配
+    StartAllFn          m_fnStart;  // 20261031 ZJH 启动全部工位
     PrecheckFn          m_fnPrecheck;                              // 20261015 ZJH Q13b-T2：预检（可空）
     SwitchFailure       m_eLastFailure = SwitchFailure::None;      // 20261015 ZJH 上一次换型败在哪
     bool                m_bLastRollbackOk = true;                  // 20261015 ZJH 上一次回滚成没成
@@ -215,7 +234,10 @@ QString solutionSavePath(const QString& strCurrentRecipePath, const QString& str
 //   strToFlow                 —— 目标配方引用的流程名；老的整份方案没有这一层，传空串
 //   bUnsaved                  —— 当前方案 isDirty()
 // 20261015 ZJH Q13a-T3：bRunning = 产线此刻在不在跑——换型保持原运行态之后，停着时不能再说「切完自动重新启动」
+// 20261102 ZJH 第 1 刀 A10：lstUntrained = 目标配方里还没训练的模板类工具「工位/节点」（调用方先读目标配方查好）；
+//   非空时点名它们（多于 6 个只点前 6 个加「等 N 个」），在跑时说切完重启会一直判 NG，停着时说启动前先训练
 QString recipeSwitchPrompt(const QString& strFromLabel, const QString& strToLabel,
-                           const QString& strToFlow, bool bUnsaved, bool bRunning = true);
+                           const QString& strToFlow, bool bUnsaved, bool bRunning = true,
+                           const QStringList& lstUntrained = QStringList());
 
 }

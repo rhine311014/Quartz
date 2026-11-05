@@ -30,27 +30,27 @@ namespace quartz::tools {
 // 这不是实现偷懒：空间变化的 PSF 需要知道每个像素的离焦量，而那个量本身就要靠多张图才能测出来。
 class DeblurParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表（静态，全部实例共用一份）
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 解析值集并写进成员（不会拒绝）
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 全部参数写进 JSON（存盘用）
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从 JSON 读回参数
 
-    QString imageFrom() const { return m_strImageFrom; }
-    QString method() const { return m_strMethod; }
-    int     maskSize() const { return m_nMaskSize; }
-    double  factor() const { return m_dFactor; }
-    double  blurRadius() const { return m_dBlurRadius; }
-    int     motionAngle() const { return m_nMotionAngle; }
-    int     noiseMask() const { return m_nNoiseMask; }
+    QString imageFrom() const { return m_strImageFrom; }  // 20261031 ZJH 输入图键（节点.字段）
+    QString method() const { return m_strMethod; }        // 20261031 ZJH 方式：emphasize / defocus / motion
+    int     maskSize() const { return m_nMaskSize; }      // 20261031 ZJH 锐化窗口（奇数）
+    double  factor() const { return m_dFactor; }          // 20261031 ZJH 锐化强度
+    double  blurRadius() const { return m_dBlurRadius; }  // 20261031 ZJH 模糊半径（像素）：散焦圆斑半径或拖影长度
+    int     motionAngle() const { return m_nMotionAngle; }  // 20261031 ZJH 运动方向（度），0 为水平
+    int     noiseMask() const { return m_nNoiseMask; }      // 20261031 ZJH 维纳滤波估噪声的窗口（奇数）
 
 private:
-    QString m_strMethod    = QStringLiteral("emphasize");
-    QString m_strImageFrom = QStringLiteral("图像源.image");
-    int     m_nMaskSize    = 7;
-    double  m_dFactor      = 1.5;
-    double  m_dBlurRadius  = 3.0;
-    int     m_nMotionAngle = 0;
-    int     m_nNoiseMask   = 15;
+    QString m_strMethod    = QStringLiteral("emphasize");   // 20261031 ZJH 方式，缺省锐化
+    QString m_strImageFrom = QStringLiteral("图像源.image");   // 20261031 ZJH 输入图键，缺省接图像源的输出图
+    int     m_nMaskSize    = 7;  // 20261031 ZJH 锐化窗口，缺省 7
+    double  m_dFactor      = 1.5;  // 20261031 ZJH 锐化强度，缺省 1.5
+    double  m_dBlurRadius  = 3.0;  // 20261031 ZJH 模糊半径，缺省 3
+    int     m_nMotionAngle = 0;    // 20261031 ZJH 运动方向，缺省 0
+    int     m_nNoiseMask   = 15;   // 20261031 ZJH 噪声估计窗口，缺省 15
 };
 
 }   // namespace quartz::tools

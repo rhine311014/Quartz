@@ -31,7 +31,7 @@ namespace quartz::vision {
 // 20260913 ZJH 一个内参的不确定度。报**相对**不确定度而不是裸 σ：焦距的 σ 是 1e-6 m 量级、
 // 主点的 σ 是 0.1 px 量级，两个裸数并排放着没人读得懂，除以各自的量值才可比
 struct CalibParamUncertainty {
-    CamParSlot slot = CamParSlot::Focus;
+    CamParSlot slot = CamParSlot::Focus;  // 20261031 ZJH 是哪一个内参槽位
     QString    strName;        // 「焦距」「主点列 Cx」这类中文名，界面直接显示
     double     dValue = 0.0;   // 估计值（HALCON 原始单位：长度是米、角度是度、主点是像素）
     double     dSigma = 0.0;   // 标准差，同单位
@@ -47,13 +47,13 @@ struct CalibCoverage {
     // 「怕拍不全总把板摆正中」的后果是边缘畸变**根本没有观测**，外插出去的读数没有依据
     double dHullRatio = 0.0;
     int    nCornerQuadrantsHit = 0;   // 四个边角区各有没有点（0–4）。中间铺满而四角全空是最典型的坏样本
-    int    nTotalPoints = 0;
-    int    nPoseCount = 0;
+    int    nTotalPoints = 0;          // 20261031 ZJH 全部姿态的标记点总数
+    int    nPoseCount = 0;            // 20261031 ZJH 参与标定的姿态数
     // 20260913 ZJH 各姿态的板法向与光轴夹角（度）。看**分布**不看均值：
     // 全部 < 5° 就是「所有姿态都摆正了」，那时焦距与工作距离在数学上分不开
     //（同一组观测既能解释成"镜头长、离得远"也能解释成"镜头短、离得近"），焦距的 σ 会大得离谱
     double dTiltMinDeg = 0.0;
-    double dTiltMaxDeg = 0.0;
+    double dTiltMaxDeg = 0.0;         // 20261031 ZJH 板面倾角的最大值（度）
     double dTiltSpreadDeg = 0.0;      // max − min，就是「姿态多样性」这一项的判据
 };
 
@@ -100,18 +100,18 @@ struct CalibImageQuality {
 
 // 20260929 ZJH 评估的可选输入。缺省 = 旧行为（不做逐图检查、张数按通用下限提示），旧调用点不必改
 struct CalibQualityOptions {
-    CalibBoardKind                    eBoard = CalibBoardKind::Unknown;
+    CalibBoardKind                    eBoard = CalibBoardKind::Unknown;  // 20261031 ZJH 板型，决定官方建议张数
     const QVector<HalconCpp::HImage>* pImages = nullptr;   // 下标 = 姿态号；为空则不做逐图检查
 };
 
 // 20260913 ZJH 总评。bUsable 是给界面一个红/绿灯，lstAdvice 才是现场真正要看的东西
 struct CalibQualityReport {
-    bool                          bValid = false;
-    QString                       strError;
+    bool                          bValid = false;          // 20261031 ZJH 报告是否有效（读句柄成功）
+    QString                       strError;                // 20261031 ZJH 无效时的原因
     double                        dReprojectionPx = 0.0;   // HALCON 的重投影误差，照实带着
-    QVector<CalibParamUncertainty> vecUncertainty;
-    CalibCoverage                 coverage;
-    bool                          bUsable = false;
+    QVector<CalibParamUncertainty> vecUncertainty;         // 20261031 ZJH 各内参的不确定度
+    CalibCoverage                 coverage;                // 20261031 ZJH 观测覆盖度与姿态多样性
+    bool                          bUsable = false;         // 20261031 ZJH 这套标定能不能用（界面的红绿灯）
     QString                       strVerdict;              // 一句人话
     QStringList                   lstAdvice;               // 具体到动作的改进建议，可能为空
     // 20260929 ZJH 官方采图门槛那一组（只进 lstAdvice，不进 bUsable，理由见上）

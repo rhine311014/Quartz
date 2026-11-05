@@ -13,28 +13,31 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 图集里一张图的批跑结果
 struct BatchItemResult {
-    ImageSetEntry entry;
+    ImageSetEntry entry;      // 20261031 ZJH 这张图的条目（路径、原判定、件号）
     bool    bRan = false;     // 假 = 读图失败或执行器报错（strError 说明），没有结论
     bool    bOk = false;      // 工位结果（判定口径，同 RecordView::bOk）
-    QString strError;
+    QString strError;         // 20261031 ZJH 没跑成时的原因
     qint64  nUs = 0;          // 这一轮引擎耗时
-    std::shared_ptr<const vision::DisplayPack> pDisplay;
+    std::shared_ptr<const vision::DisplayPack> pDisplay;  // 20261031 ZJH 显示包（检查项与节点简报），不留帧
 };
 
+// 20261031 ZJH 一批的汇总计数
 struct BatchSummary {
-    int nTotal = 0, nRan = 0, nOk = 0, nNg = 0, nFailed = 0;
+    int nTotal = 0, nRan = 0, nOk = 0, nNg = 0, nFailed = 0;  // 20261031 ZJH 总张数、跑成、OK、NG、没跑成
     int nHinted = 0;      // 有原判定的张数
     int nMismatch = 0;    // 有原判定且与现判定不一致（"误判"）
 };
 BatchSummary batchSummaryOf(const QVector<BatchItemResult>& vecResults);   // 纯函数
 
+// 20261031 ZJH 图集批跑器：一张接一张交本地执行器跑当前流程，进度与结果经信号回主线程
 class BatchRunner : public QObject {
     Q_OBJECT
 public:
-    explicit BatchRunner(const vision::ToolRegistry& registry, QObject* pParent = nullptr);
+    explicit BatchRunner(const vision::ToolRegistry& registry, QObject* pParent = nullptr);  // 20261031 ZJH registry 交给自持的本地执行器
 
-    bool busy() const { return m_bBusy; }
+    bool busy() const { return m_bBusy; }              // 20261031 ZJH 有一批正在跑
     QString station() const { return m_strStation; }   // 20260915 ZJH 最近一批是哪个工位的（finished 之后组合根算统计要用）
     // 20260915 ZJH 异步：忙则忽略并返回假。完成（含取消）发 finished
     bool start(const vision::Flow& flow, const QString& strStation, const QVector<ImageSetEntry>& vecEntries);
@@ -49,7 +52,7 @@ public:
     // 样本库「从生产里挑」在这里当场裁图落盘，本类不留帧（m_vecResults 只有判定与数值，几十张 20 MP 不常驻）。读图失败的那张不回调。
     // 空 = 不回调。下一次 start 前可以换
     using ItemHook = std::function<void(int nIndex, const ImageSetEntry& entry, const LocalRunResult& result)>;
-    void setItemHook(ItemHook fn) { m_fnItemHook = std::move(fn); }
+    void setItemHook(ItemHook fn) { m_fnItemHook = std::move(fn); }  // 20261031 ZJH 接每张跑完的回调，空表示不回调
     // 20261027 ZJH A3（评审 I6）：每张只「运行到此」这个节点（它与它的上游）；空 = 整条跑（缺省，图集批跑照旧）
     void setStopAfter(const QString& strNode) { m_strStopAfter = strNode; }
     // 20261027 ZJH A3 评审二：读进来的帧记成哪台相机（多相机工位的图像源按「相机」挑帧，记成「图集」它一张都认不出）；空 = 照旧「图集」
@@ -60,30 +63,30 @@ public:
     static abi::FramePtr frameFromFile(const ImageSetEntry& entry, QString* pErr, const QString& strCamera = QString());
 
 signals:
-    void itemDone(int nIndex, const quartz::ui::BatchItemResult& result);
-    void progress(int nDone, int nTotal);
-    void finished(const QVector<quartz::ui::BatchItemResult>& vecResults, bool bCancelled);
+    void itemDone(int nIndex, const quartz::ui::BatchItemResult& result);  // 20261031 ZJH 一张跑完（含读图失败），nIndex 是它在本批里的下标
+    void progress(int nDone, int nTotal);  // 20261031 ZJH 进度：已完成几张、共几张
+    void finished(const QVector<quartz::ui::BatchItemResult>& vecResults, bool bCancelled);  // 20261031 ZJH 整批跑完或被取消，带全部结果
 
 private:
-    void runNext();
-    void onRunnerFinished(const quartz::ui::LocalRunResult& result);
-    static BatchItemResult fromLocal(const ImageSetEntry& entry, const LocalRunResult& res);
+    void runNext();  // 20261031 ZJH 跑下一张，跑完或取消就收尾
+    void onRunnerFinished(const quartz::ui::LocalRunResult& result);  // 20261031 ZJH 执行器交回一张的结果（主线程）
+    static BatchItemResult fromLocal(const ImageSetEntry& entry, const LocalRunResult& res);  // 20261031 ZJH 执行器结果转成批跑结果
 
-    LocalFlowRunner          m_runner;
+    LocalFlowRunner          m_runner;          // 20261031 ZJH 自持的本地执行器（一次只在途一张）
     TrialDryRunFn            m_fnTrialDryRun;   // 20260927 ZJH ③ P3：见 setTrialDryRunProvider
     std::function<QString(const QString&)> m_fnCalibrationOf;   // 20260927 ZJH ③ P4：见 setCalibrationProvider
     ItemHook                 m_fnItemHook;      // 20261027 ZJH A3：见 setItemHook
     QString                  m_strStopAfter;    // 20261027 ZJH A3：见 setStopAfter
     QString                  m_strFrameCamera;  // 20261027 ZJH A3 评审二：见 setFrameCamera
-    vision::Flow             m_flow;
-    QString                  m_strStation;
-    QVector<ImageSetEntry>   m_vecEntries;
-    QVector<BatchItemResult> m_vecResults;
-    int                      m_nIndex = 0;
-    bool                     m_bBusy = false;
-    bool                     m_bCancel = false;
+    vision::Flow             m_flow;            // 20261031 ZJH 这一批要跑的流程快照
+    QString                  m_strStation;      // 20261031 ZJH 这一批是哪个工位
+    QVector<ImageSetEntry>   m_vecEntries;      // 20261031 ZJH 这一批的图
+    QVector<BatchItemResult> m_vecResults;      // 20261031 ZJH 已跑完的结果，顺序同图
+    int                      m_nIndex = 0;      // 20261031 ZJH 下一张（或正在跑那张）的下标
+    bool                     m_bBusy = false;   // 20261031 ZJH 有一批在跑
+    bool                     m_bCancel = false;  // 20261031 ZJH 已请求取消，当前这张跑完就停
 };
 
 }
 
-Q_DECLARE_METATYPE(quartz::ui::BatchItemResult)
+Q_DECLARE_METATYPE(quartz::ui::BatchItemResult)  // 20261031 ZJH 让 BatchItemResult 能装进排队信号

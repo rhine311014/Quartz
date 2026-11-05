@@ -11,29 +11,30 @@
 #include <QVector>
 #include <QWidget>
 
-class QLabel;
+class QLabel;  // 20261031 ZJH 前置声明：chip 的两块文字只用指针
 
 namespace quartz::ui {
 
+// 20261031 ZJH 调机态五步导航条：只把纯函数算出的状态画成 chip，并把用户点击发出去
 class SetupNavigator : public QWidget {
     Q_OBJECT
 public:
-    explicit SetupNavigator(QWidget* pParent = nullptr);
+    explicit SetupNavigator(QWidget* pParent = nullptr);  // 20261031 ZJH 建五个 chip，接主题重上色
 
     // 20260914 ZJH 用新的事实重算五个 chip 的状态与提示。调用方（主窗口）每次给的是**全量快照**，
     // 与 CheckItemTable::setContent 同一个约定——没有增量接口，也就没有"忘了更新其中一半"的可能
     void setFacts(const SetupFacts& facts);
-    const SetupFacts& facts() const { return m_facts; }
+    const SetupFacts& facts() const { return m_facts; }  // 20261031 ZJH 此刻的事实快照
 
     // 20260914 ZJH 程序化选中某一步（切态、或别处的动作把用户带到某一步时用）。
     // **不回发 stepChanged**，同 RailBar::selectStation 的既有约定：回发会让"界面同步自己"和
     // "用户点了"两件事在槽里分不开，接线方只能加标志位去猜
     void selectStep(SetupStep step);
-    SetupStep currentStep() const { return m_current; }
+    SetupStep currentStep() const { return m_current; }  // 20261031 ZJH 此刻选中的那一步
     // 20261011 ZJH Q2b-T6：紧凑模式（检测工位调机态摆在右栏顶上那一行）——五个小签横排、只写标题、提示进悬停提示、整条高 44 px；
     // 退出紧凑回到竖排带提示的样子。只改摆法，不改状态与选中
     void setCompact(bool bCompact);
-    bool compact() const { return m_bCompact; }
+    bool compact() const { return m_bCompact; }  // 20261031 ZJH 是否处在紧凑模式
 
 signals:
     // 20260914 ZJH 用户**真的点了**某一步时发。程序化的 selectStep() 不发，见上
@@ -51,14 +52,14 @@ private:
     // 20260914 ZJH 一个 chip 的两块文字。状态与提示都是**算出来的**，不在本类里存——
     // 存一份就会与 SetupSteps 的判据脱钩，那正是"手算颜色不订阅主题"那一类缺陷的同款成因
     struct Chip {
-        QWidget* pRoot = nullptr;
-        QLabel*  pTitle = nullptr;
-        QLabel*  pHint = nullptr;
+        QWidget* pRoot = nullptr;  // 20261031 ZJH chip 的外框，点击靠事件过滤器收
+        QLabel*  pTitle = nullptr;  // 20261031 ZJH 标题行「① 方案」之类
+        QLabel*  pHint = nullptr;   // 20261031 ZJH 提示行：这一步还缺什么
     };
 
     QVector<Chip> m_vecChips;                 // 下标 = SetupStep 的数字值
-    SetupFacts    m_facts;
-    SetupStep     m_current = SetupStep::Recipe;
+    SetupFacts    m_facts;                    // 20261031 ZJH 最近一次给的事实快照
+    SetupStep     m_current = SetupStep::Recipe;  // 20261031 ZJH 选中的那一步，缺省第一步
     bool          m_bCompact = false;   // 20261011 ZJH Q2b-T6：紧凑模式
 };
 

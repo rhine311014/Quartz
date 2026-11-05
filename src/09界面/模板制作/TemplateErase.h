@@ -15,7 +15,7 @@ namespace quartz::ui {
 inline constexpr double kEraseShortLen = 60.0;   // 20261026 ZJH 这么长以内整条擦
 inline constexpr double kEraseHalfLen = 30.0;    // 20261026 ZJH 长的擦点击处两边各这么长
 inline constexpr double kEraseBand = 5.0;        // 20261026 ZJH 带宽（两侧各 5 px）
-inline constexpr double kErasePickRadius = 12.0; // 20261026 ZJH 点击离轮廓多远以内算点中（屏幕像素；页面按缩放换成图像像素）
+inline constexpr double kErasePickRadius = 12.0;  // 20261026 ZJH 点击离轮廓多远以内算点中（屏幕像素；页面按缩放换成图像像素）
 
 // 20261026 ZJH 多条轮廓里离 (dRow, dCol) 最近的点：交回真并写条号、点下标、距离；一条都没有交回假
 bool nearestContourPoint(const QVector<QVector<QPointF>>& contours, double dRow, double dCol, int* pContour, int* pIndex, double* pDist);

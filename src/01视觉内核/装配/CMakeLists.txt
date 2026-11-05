@@ -31,6 +31,8 @@ add_library(quartz_assembly STATIC
     AsmMotion.h
     AsmRuntime.h
     AsmRuntime.cpp
+    # 20261102 ZJH 决定 U2 删 BV：位置端口接口（原在 对位/引擎/，引擎删除后搬来；实现在组合根 AssemblerPositionPort，用例用场景端口）
+    IPositionPort.h
     AsmToolsAction.h
     AsmToolsAction.cpp
     # 20261010 ZJH Q1-6 PLC 通用映射地址表与 32 位 × 1000 编解码、仿真平台、PLC 寄存器运动输出（四相握手）
@@ -112,7 +114,8 @@ add_library(quartz_assembly STATIC
 )
 # 20261010 ZJH 头文件按文件名直接包含（全仓头文件名唯一），本目录作为 PUBLIC include 目录
 target_include_directories(quartz_assembly PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-# 20261010 ZJH quartz_vision：Flow / StationDef / StationRunner / ToolRegistry；quartz_align：IPositionPort / IBvWordIo；数学库经 quartz_align 传过来
-target_link_libraries(quartz_assembly PUBLIC quartz_vision quartz_align quartz_align_math quartz_abi Qt6::Core)
+# 20261010 ZJH quartz_vision：Flow / StationDef / StationRunner / ToolRegistry；quartz_align_math：对位数学（求解、补偿、标定、平台构型）。
+# 20261102 ZJH 决定 U2 删 BV：quartz_align 库删除；字读写接口改在运行时库（vision::IWordIo，PLC 运动输出与命令字轮询用），改链 quartz_runtime
+target_link_libraries(quartz_assembly PUBLIC quartz_vision quartz_runtime quartz_align_math quartz_abi Qt6::Core)
 # 20261010 ZJH 没有 Q_OBJECT，关掉 AutoMoc 省一趟扫描
 set_target_properties(quartz_assembly PROPERTIES AUTOMOC OFF)

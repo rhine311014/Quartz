@@ -9,6 +9,7 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 标签控件：自画一段文字，可连开放项显示实时值
 class LabelWidget : public QWidget {
     Q_OBJECT
 public:
@@ -34,6 +35,7 @@ private:
     int     m_nDecimals = 3;        // 20261019 ZJH Q14c：小数位数
 };
 
+// 20261031 ZJH 矩形控件：自画圆角底框，用作分区背景
 class RectWidget : public QWidget {
     Q_OBJECT
 public:

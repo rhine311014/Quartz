@@ -25,6 +25,13 @@ struct NewStationRow {
     QString strName;            // 工位名
     QStringList lstCameras;     // 相机（至少一台；检测：20261026 ZJH P2-c1 起每台都拍、一次触发凑齐每台一帧；对位：拍照位置按点轮流分给它们）
     int nPositions = 4;         // 对位：拍照位置数（2–16 的偶数：一个点 = 目标 + 对象两个位置）
+    // 20261103 ZJH P5（原型 stationDialog）：对位的工艺模板（guide 引导对位 / place 贴装 / pick 只拾取；空 = 引导对位）与运控平台（xyd / uvw / dxy / robot；空 = XYθ）
+    QString strTemplate;
+    QString strPlatform;
+    // 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：这一行的图像来源（camera / folder / file；
+    // 空 = 按新建方案框整表那一项）与路径。检测行写进它的每个图像源，对位行写进它名下每个位置工位的图像源
+    QString strImageSource;
+    QString strImageFile;
 };
 
 // 20261023 ZJH 「新建方案」框交来的全部
@@ -32,6 +39,9 @@ struct NewSolutionSpec {
     QString strSolution;              // 方案名（= 流程名 = 流程文件名，不许含文件名里不许有的字符）
     QString strRecipe;                // 第一个配方名
     QVector<NewStationRow> vecRows;   // 工位表（至少一行）
+    // 20261102 ZJH P4-2：检测工位图像源的来源（"camera" / "folder" / "file"；空 = 相机，同算子缺省）与路径（相机来源不写）
+    QString strImageSource;   // 20261102 ZJH 来源：camera / folder / file（空 = 相机）
+    QString strImageFile;     // 20261102 ZJH 路径：图片文件夹 = 目录，单张图片 = 文件（相机来源不用）
 };
 
 // 20261023 ZJH 工位表 → 内存方案。oCameraCatalog = 相机目录（本机认得的相机：当前方案的 cameras 段、设备窗口发现的）：用到的相机连品牌 / 序列号一起抄，
@@ -42,11 +52,14 @@ bool buildNewSolution(const NewSolutionSpec& spec, const QJsonObject& oCameraCat
 
 // 20261024 ZJH P2-a3：「新建方案」框的每一行与左栏「＋ 加工位」共用的检查与搭法
 QStringList cleanCameraNames(const QStringList& lstCameras);   // 20261024 ZJH 相机名去首尾空白、去空名、去重（保持先后）
+// 20261104 ZJH P5-5 新检测工位的每个图像源带上来源与路径（folder / file；空或 camera 不写 = 算子缺省相机采集）——新建方案框与加工位框共用
+void applyImageSource(vision::StationDef* pStation, const QString& strSource, const QString& strFile);
 // 20261026 ZJH P2-c4：新建方案 / 加工位的相机格里一次填多台——按顿号、逗号、分号（中英文）切开，再按 cleanCameraNames 清。
 // 评审 I4：整格（去首尾空白）正好是目录里的一个名字时不切（手改 / 导入的方案里相机名可能带这些字符：切开会静默变成两台模拟相机）
 QStringList splitCameraNames(const QString& strText, const QStringList& lstKnown = {});
 QString newStationRowProblem(const NewStationRow& row);         // 20261024 ZJH 一行的问题（名字带「/」、没相机、对位位置数不是 2–16 的偶数）；没有交回空（空名、重名由方案查）
-assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras);   // 20261024 ZJH 对位行的装配定义：缺省 + 拍照位置表、运动输出模拟
+// 20261024 ZJH 对位行的装配定义：缺省 + 拍照位置表、运动输出模拟；20261103 ZJH P5 再按工艺模板与运控平台换（空 = 缺省；上料定位只认引导对位）
+assembly::AssemblyDef newAlignDef(int nPositions, const QStringList& lstCameras, const QString& strTemplate = QString(), const QString& strPlatform = QString());
 
 // 20261023 ZJH 对位行的拍照位置表：n 个位置，第 k 个（0 起）点号 k/2 + 1、偶数是目标奇数是对象，相机按点轮流（点 1 第一台、点 2 第二台……）
 QVector<assembly::AsmPosition> newAlignPositions(int nPositions, const QStringList& lstCameras);
@@ -66,5 +79,15 @@ QString nextFreeName(const QString& strPrefix, const QStringList& lstTaken);
 // 20261024 ZJH 对位行按点分相机（原型「按点分配空闲相机」）：nPoints 个点各要一台——先挑相机目录里没被别的行占的（lstKnown 按顺序），
 // 不够再按 strPrefix + N 起新名字（避开 lstKnown 与 lstTaken；新名字落成模拟相机）。建好后在拍照位置表里逐行改
 QStringList autoAlignCameras(int nPoints, const QStringList& lstKnown, const QStringList& lstTaken, const QString& strPrefix);
+
+// 20261103 ZJH 用户 11-03「我无法配置单工位 4 相机」：检测行的相机 = 相机格里填的（可填多台，切法同 splitCameraNames）按台数 nCount 补齐——
+// 补的先挑目录里空着的（不在 lstTaken、不与格里重名），不够再起 strPrefix + N 的新名字（同 autoAlignCameras）。格里填的比台数多时按格里的
+QStringList inspectionCamerasOf(const QString& strText, int nCount, const QStringList& lstKnown, const QStringList& lstTaken, const QString& strPrefix);
+
+// 20261104 ZJH 调机界面重排 P4（设计 docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md §4 P4，原型对照块 14）：
+// 「新建方案」框检测行的相机小签 → 这一行的相机（与 lstSlots 一一对应、先后不变）。写了名字的小签原样（去首尾空白）；
+// 空串 = 「空着（之后再接）」：起 strPrefix + N 的新名字，避开相机目录 lstKnown、lstTaken（各行明写的与前面行起好的）、本行的其余小签与本行先起的——
+// 新名字不在目录里，buildNewSolution 把它建成模拟相机，建好后在图像源里接真相机
+QStringList slotCamerasOf(const QStringList& lstSlots, const QStringList& lstKnown, const QStringList& lstTaken, const QString& strPrefix);
 
 }  // namespace quartz::ui

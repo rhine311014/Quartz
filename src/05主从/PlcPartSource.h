@@ -25,8 +25,10 @@
 
 namespace quartz::link {
 
+// 20261031 ZJH 线级件号源：轮询 PLC 件号寄存器，件号变了就出一件
 class PlcPartSource {
 public:
+    // 20261031 ZJH 件号源参数，由方案的 partSource 段换算而来
     struct Config {
         QString strChannel;          // 通道名，与方案 comm 段里的一致
         int     nAddress = 0;        // 件号寄存器地址
@@ -40,8 +42,9 @@ public:
         quint64 nIdleValue = 0;
     };
 
+    // 20261031 ZJH 件号源的累计计数，界面要显示漏件数
     struct Stats {
-        quint64 nPolls        = 0;
+        quint64 nPolls        = 0;   // 20261031 ZJH 已轮询的次数
         quint64 nReadFailures = 0;   // 读不到（PLC 掉线 / 超时）。连着涨就是链路问题
         quint64 nParts        = 0;   // 真正出去的件数
         quint64 nDuplicates   = 0;   // 读到与上一件相同的值：正常，边沿检测靠它挡住
@@ -52,17 +55,18 @@ public:
         // 20260914 ZJH 件号变小：PLC 复位、换班清零、或者 16 位回绕。**照常当新件触发**——
         // 复位是合法操作，把它当错误丢掉会让复位之后整条线不再出件
         quint64 nRewinds      = 0;
-        quint64 nLastPartNo   = 0;
-        qint64  nLastPartUs   = 0;
+        quint64 nLastPartNo   = 0;  // 20261031 ZJH 最近出去的那一件的件号
+        qint64  nLastPartUs   = 0;  // 20261031 ZJH 最近出件的时刻，主机时钟微秒
     };
 
     // 20260914 ZJH 出一件。nAtUs 是**读到它的时刻**（主机时钟），随触发一起发给从机，
     // 从机按时钟偏移折算——这是 TimeSync 那一套的消费点
     using PartFn = std::function<void(quint64 nPartNo, qint64 nAtUs)>;
 
+    // 20261031 ZJH cfg 是件号源参数，comm 是读 PLC 的通讯访问接口（借用不持有）
     PlcPartSource(const Config& cfg, abi::ICommAccess& comm);
 
-    void setPartSink(PartFn fn) { m_sink = std::move(fn); }
+    void setPartSink(PartFn fn) { m_sink = std::move(fn); }  // 20261031 ZJH 接收出件的回调，tick 线程上被调
     // 20260914 ZJH 推进一拍。没到轮询周期就直接返回，所以拥有者可以比 nPollMs 调得更勤
     void tick(qint64 nNowUs);
 
@@ -70,19 +74,21 @@ public:
     // 上屏（架构文档 §7：「漏触发计数必须在屏上可见」）——不加锁就是一次跨线程读撕裂的结构体，
     // Release 版上表现为屏幕上偶尔闪一个不可能的数字，而那种缺陷没人会去怀疑是统计本身
     Stats stats() const { QMutexLocker locker(&m_statsMutex); return m_stats; }
-    const Config& config() const { return m_cfg; }
+    const Config& config() const { return m_cfg; }  // 20261031 ZJH 返回构造时给的参数
 
 private:
+    // 20261031 ZJH 读一次件号寄存器并按字数和字序拼成件号，读失败写 pErr
     bool readPartNo(quint64* pOut, QString* pErr);
 
     mutable QMutex         m_statsMutex;   // 只护 m_stats：tick 线程写、界面线程读
-    Config                 m_cfg;
-    abi::ICommAccess*      m_pComm;
-    PartFn                 m_sink;
-    Stats                  m_stats;
-    qint64                 m_nNextPollUs = 0;
-    bool                   m_bHasLast = false;
-    quint64                m_nLast = 0;
+    Config                 m_cfg;          // 20261031 ZJH 构造时给的参数
+    abi::ICommAccess*      m_pComm;        // 20261031 ZJH 读寄存器用的通讯接口，借用
+    PartFn                 m_sink;         // 20261031 ZJH 出件回调
+    Stats                  m_stats;        // 20261031 ZJH 累计计数，受 m_statsMutex 保护
+    qint64                 m_nNextPollUs = 0;           // 20261031 ZJH 下一次该轮询的时刻
+    // 20261031 ZJH 下面这个标志为假时不做重复、倒退、跳号判断，第一次读到的非空闲值直接当新件出
+    bool                   m_bHasLast = false;          // 20261031 ZJH 是否已读到过一个有效值（假时不比较上一次的值）
+    quint64                m_nLast = 0;                 // 20261031 ZJH 上一次读到的件号值，用于边沿检测
     vision::LogThrottle    m_readThrottle{5'000'000};   // 读失败刷屏没意义，5 s 一条
 };
 

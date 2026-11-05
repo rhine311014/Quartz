@@ -4,7 +4,7 @@
 // 控制块的命令投回界面线程交给产线运行时；运行时的状态推给控制块；运行时的自发错误（不是 PLC / 界面下的命令引起的）报给 PLC。
 // **配置在本机、不随配方走**（照 MERLIC：通讯插件在 RTE Setup 里配，不在 MVApp 里）——它要在停线时、换型过程中一直在线，
 // PLC 才能下「启动」「换型」；方案里的通道停线时随装配器一起停（SolutionAssembler::stopAll 最后停通道池），接不了这个活
-#include "AlignAssembler.h"     // 20261015 ZJH BvChannelWordIo（04 通道 → 01 字读写）
+#include "ChannelWordIo.h"      // 20261102 ZJH 决定 U2 删 BV：ChannelWordIo（04 通道 → 01 字读写；原 AlignAssembler.h 里的 BvChannelWordIo）
 #include "CommConfig.h"         // 20261015 ZJH 通道配置（与方案 comm 段同一个格式）
 #include "CommPool.h"           // 20261015 ZJH 通道池
 #include "LineControlBlock.h"   // 20261015 ZJH 产线控制块
@@ -29,7 +29,7 @@ struct LineControlConfig {
     comm::ChannelConfig channel;            // 20261015 ZJH channel：与方案 comm 段的通道同一个格式（主站 / 从站、TCP / 串口 / UDP）
     int                 nBase = 0;          // 20261015 ZJH base：控制块基址（字地址）
     int                 nPollMs = 20;       // 20261015 ZJH pollMs：轮询周期（钳到 [5, 1000]）
-    int                 nHeartbeatMs = 500; // 20261015 ZJH heartbeatMs：心跳周期（钳到 [100, 10000]）
+    int                 nHeartbeatMs = 500;  // 20261015 ZJH heartbeatMs：心跳周期（钳到 [100, 10000]）
     // 20261015 ZJH Q13a 评审 B-M3：不拦启用、但现场该知道的事（拼错 / 认不得的键、类型不对用了缺省、被钳过的周期、心跳比轮询还快、缺 enabled）——组合根写进日志
     QStringList         lstWarnings;
     // 20261015 ZJH Q13d-T6（设计 docs/superpowers/specs/2026-10-15-quartz-q13d-single-job-results-design.md §3）：
@@ -49,10 +49,11 @@ QString lineControlConfigPath();
 // bConfigured = 配置里启用了；bStarted = 起来了（strProblem 是没起来的原因）；没启用时指出配置文件、并提一句数字 I/O 控制线
 QString recipeSwitchHowText(bool bConfigured, bool bStarted, int nBase, const QString& strConfigPath, const QString& strProblem);
 
+// 20261031 ZJH PLC 控制块服务：按配置开通道、跑控制块线程，让 PLC 启停换型
 class LineControlService : public QObject {
     Q_OBJECT
 public:
-    explicit LineControlService(vision::LineRuntime* pRuntime, QObject* pParent = nullptr);
+    explicit LineControlService(vision::LineRuntime* pRuntime, QObject* pParent = nullptr);  // 20261031 ZJH pRuntime 为借用的产线运行时
     ~LineControlService() override;   // 20261015 ZJH 停（同 stop）
 
     // 20261015 ZJH 按配置起：不启用的配置什么都不做、返回真。起来之后运行时置「受 PLC 控制」（界面启停换型要先接管）
@@ -81,14 +82,14 @@ public:
 signals:
     // 20261015 ZJH Q13a 评审 B-I6：读写断开连续超过 3 s（PLC 掉线、网线、配置的地址不通）——组合根记一条报警；恢复时撤
     void linkLost(const QString& strWhy);
-    void linkRestored();
+    void linkRestored();  // 20261031 ZJH 断开后读写又恢复时发，组合根撤掉那条报警
     // 20261015 ZJH Q13d-T6：有开放结果的位号超出结果区预留（PLC 读不到）——组合根进报警台账；清单变了重核，同一份只报一次
     void resultAreaShort(const QString& strWhy);
 
 private:
     QPointer<vision::LineRuntime>              m_pRuntime;    // 20261015 ZJH 产线运行时（借用）
     std::unique_ptr<comm::CommPool>            m_pPool;       // 20261015 ZJH 自己的通道池（只有一条）——先建后拆
-    std::unique_ptr<BvChannelWordIo>           m_pIo;         // 20261015 ZJH 字读写适配器（借通道池的通道）
+    std::unique_ptr<ChannelWordIo>             m_pIo;         // 20261015 ZJH 字读写适配器（借通道池的通道）
     std::unique_ptr<vision::LineControlBlock>  m_pBlock;      // 20261015 ZJH 控制块（借适配器）——最后建、最先拆
     std::function<qint32()>                    m_fnRecipeNo;  // 20261015 ZJH 当前配方号
     std::function<qint32()>                    m_fnRecipeCount;   // 20261015 ZJH Q13b：配方数

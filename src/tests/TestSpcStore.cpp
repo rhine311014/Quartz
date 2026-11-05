@@ -344,3 +344,59 @@ TEST_CASE("⑤b P7c SpcStore: 一项全部穴位的点并起来，记录号平�
     CHECK(none.vecValues.isEmpty());
     CHECK(none.nFirstTsUs == 0);
 }
+
+// ============================================================================
+// 20261029 ZJH 审核 A7-3：基线全同值（σ̂ = 0）不冻结——冻住的话之后任何偏离 sigmaOffset 都返回 0，八条规则永不报。
+// 用户拍板：σ̂ = 0 时继续攒（攒满之后滚动取最近 N 点），等基线里出现波动再算控制限；「重算基线」语义不变（拿最近的点重算，同样不冻同值）
+// ============================================================================
+TEST_CASE("audit A7-3 SpcStore: a flat baseline (sigma 0) is not frozen; it keeps rolling over the latest N points until variation shows, then the rules fire") {
+    qRegisterMetaType<quartz::ui::SpcKey>("quartz::ui::SpcKey");   // 20261029 ZJH 信号带 SpcKey 参数，QSignalSpy 要认得它
+    SpcStore store(50, 2000);                                        // 20261029 ZJH 基线 50 点，缓冲 2000
+    QSignalSpy spy(&store, &SpcStore::violation);                    // 20261029 ZJH 收判异信号
+    // 20261029 ZJH 80 件全同值（计数类读数恒 0、量化读数落同一档的那种）：攒满 50 之后仍然没有波动
+    for (int i = 0; i < 80; ++i) {   // 20261029 ZJH 80 件，超过基线 50 件
+        store.onRecord(makeRecord(kKey.strStation, kKey.strNode, kKey.strItem, 10.0, 9.0, 11.0, static_cast<quint64>(i + 1)));
+    }
+    const SpcSeries* pFlat = store.series(kKey);   // 20261029 ZJH 这条序列
+    REQUIRE(pFlat != nullptr);                     // 20261029 ZJH 序列在
+    CHECK_FALSE(pFlat->bFrozen);                   // 20261029 ZJH 核心：σ̂ = 0 不冻结（冻住就永远不报）
+    CHECK(pFlat->bFlatBaseline);                   // 20261029 ZJH 记下「基线没有波动」（面板写「暂不判异」）
+    CHECK_FALSE(pFlat->limits.bValid);             // 20261029 ZJH 不留限线（没冻结 ⇒ 限线无效，面板与判异不用另判）
+    CHECK(spy.count() == 0);                       // 20261029 ZJH 同值本身不算违规
+    // 20261029 ZJH 第 81 件偏了 0.5（规格内，是一次明显的跳变）：滚动窗口 = 最近 50 点（49 个 10.0 + 这一点）出现波动 → 算限线、冻结、当场判这一点
+    store.onRecord(makeRecord(kKey.strStation, kKey.strNode, kKey.strItem, 10.5, 9.0, 11.0, 81));
+    const SpcSeries* pNow = store.series(kKey);    // 20261029 ZJH 重取（指针不跨调用缓存，见 series() 头注）
+    REQUIRE(pNow != nullptr);                      // 20261029 ZJH 序列在
+    CHECK(pNow->bFrozen);                                          // 20261029 ZJH 有波动了：冻结
+    CHECK_FALSE(pNow->bFlatBaseline);                              // 20261029 ZJH 「基线没有波动」撤掉
+    CHECK(pNow->limits.dSigmaWithin > 0.0);                        // 20261029 ZJH σ̂ 不再是 0
+    CHECK(pNow->limits.nPoints == 50);                             // 20261029 ZJH 限线来自 50 点
+    CHECK(pNow->limits.dCenter == doctest::Approx(10.01));         // 20261029 ZJH 取的是最近 50 点（49×10.0 + 10.5），不是最早的 50 点（那是全 10.0）
+    REQUIRE(spy.count() >= 1);                                     // 20261029 ZJH 偏离被报出来了
+    CHECK(spy.at(0).at(1).toInt() == static_cast<int>(SpcRule::R1Beyond3Sigma));   // 20261029 ZJH 报的是 ①超 3σ
+}
+
+TEST_CASE("audit A7-3 SpcStore: recompute baseline on a flat buffer does not freeze either; it keeps collecting and freezes once variation shows") {
+    SpcStore store(50, 2000);   // 20261029 ZJH 基线 50 点
+    // 20261029 ZJH 先正常冻一次（有波动），再来 60 件全同值，点「重算基线」——最近 50 点全同值
+    for (int i = 0; i < 50; ++i) {   // 20261029 ZJH 50 件两侧交替
+        const double dV = 10.0 + ((i % 2 == 0) ? 0.1 : -0.1);   // 20261029 ZJH 两侧交替：有波动
+        store.onRecord(makeRecord(kKey.strStation, kKey.strNode, kKey.strItem, dV, 9.0, 11.0, static_cast<quint64>(i + 1)));
+    }
+    REQUIRE(store.series(kKey) != nullptr);   // 20261029 ZJH 序列在
+    REQUIRE(store.series(kKey)->bFrozen);     // 20261029 ZJH 前提：有波动的基线照常冻结
+    for (int i = 0; i < 60; ++i) {   // 20261029 ZJH 之后 60 件全同值
+        store.onRecord(makeRecord(kKey.strStation, kKey.strNode, kKey.strItem, 10.0, 9.0, 11.0, static_cast<quint64>(51 + i)));
+    }
+    store.recomputeBaseline(kKey);   // 20261029 ZJH 「重算基线」：最近 50 点全是 10.0
+    const SpcSeries* pS = store.series(kKey);   // 20261029 ZJH 重取
+    REQUIRE(pS != nullptr);          // 20261029 ZJH 序列在
+    CHECK_FALSE(pS->bFrozen);        // 20261029 ZJH 同值的重算不冻结（冻了就永不报）
+    CHECK(pS->bFlatBaseline);        // 20261029 ZJH 记下「基线没有波动」
+    // 20261029 ZJH 再来一件偏离：滚动窗口出现波动 → 冻结
+    store.onRecord(makeRecord(kKey.strStation, kKey.strNode, kKey.strItem, 10.4, 9.0, 11.0, 111));
+    pS = store.series(kKey);                      // 20261029 ZJH 重取
+    REQUIRE(pS != nullptr);                       // 20261029 ZJH 序列在
+    CHECK(pS->bFrozen);                           // 20261029 ZJH 有波动了：冻结
+    CHECK(pS->limits.dSigmaWithin > 0.0);         // 20261029 ZJH σ̂ 不再是 0
+}

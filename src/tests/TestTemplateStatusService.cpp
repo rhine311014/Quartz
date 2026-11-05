@@ -88,7 +88,7 @@ Solution svcSolution(const QStringList& lstNodes = {QStringLiteral("A"), QString
 
 // 20261015 ZJH 按节点找一条清单条目（没有就停：不能对空取值）
 TemplateEntry svcEntry(const Solution& sol, const QString& strNode) {
-    const TemplateEntryList lst = templateEntries(sol, svcReg(), -1);   // 20261015 ZJH 清单
+    const TemplateEntryList lst = templateEntries(sol, svcReg());   // 20261015 ZJH 清单
     const auto it = std::find_if(lst.vecEntries.cbegin(), lst.vecEntries.cend(), [&](const TemplateEntry& e) { return e.strNode == strNode; });
     REQUIRE_MESSAGE(it != lst.vecEntries.cend(), "no entry for " << strNode.toStdString());
     return *it;   // 20261015 ZJH 交回
@@ -167,8 +167,8 @@ TEST_CASE("Q12c-T3 template status: snapshot plus read gives the same rows as th
     const TemplateEntry eE = svcEntry(sol, QStringLiteral("E"));
     REQUIRE(store.setLastBacktest(eE.strStation, eE.fileKey(), eE.key(), QJsonObject{{QStringLiteral("pass"), false}, {QStringLiteral("stopped"), true}}, &strErr));
 
-    const QVector<TemplateStatusRow> vecRowsOne = templateStatusRows(sol, svcReg(), tmp.path(), -1);   // 20261015 ZJH 一次到底（基准）
-    const TemplateStatusSnapshot snap = templateStatusSnapshot(sol, svcReg(), tmp.path(), -1);         // 20261015 ZJH 拆开：先拍快照
+    const QVector<TemplateStatusRow> vecRowsOne = templateStatusRows(sol, svcReg(), tmp.path());   // 20261015 ZJH 一次到底（基准）
+    const TemplateStatusSnapshot snap = templateStatusSnapshot(sol, svcReg(), tmp.path());         // 20261015 ZJH 拆开：先拍快照
     CHECK(snap.strRecipesDir == tmp.path());
     CHECK(snap.strAssetPrefix == assetPrefixOf(sol));
     REQUIRE(snap.vecItems.size() == 5);
@@ -202,7 +202,7 @@ TEST_CASE("Q12c-T3 template status read stops at once when the cancel flag is al
     QTemporaryDir tmp;
     REQUIRE(tmp.isValid());
     const Solution sol = svcSolution();
-    const TemplateStatusSnapshot snap = templateStatusSnapshot(sol, svcReg(), tmp.path(), -1);
+    const TemplateStatusSnapshot snap = templateStatusSnapshot(sol, svcReg(), tmp.path());
     REQUIRE(snap.vecItems.size() == 5);
     std::atomic_bool bCancel{true};   // 20261015 ZJH 宿主在停（服务析构置的那个标志）
     TemplateManifestCache cache;
@@ -375,10 +375,10 @@ TEST_CASE("Q12c-T3 manifest cache: a corrupt manifest keeps failing with its rea
     CHECK(cache.parseCount() == 3);
     // 20261015 ZJH 一轮读完丢掉方案里已经没有的条目：两条 → 删掉 D → 一条
     TemplateManifestCache cache2;
-    templateStatusRead(templateStatusSnapshot(sol, svcReg(), tmp.path(), -1), &cache2);
+    templateStatusRead(templateStatusSnapshot(sol, svcReg(), tmp.path()), &cache2);
     CHECK(cache2.size() == 2);
     const Solution solOnlyA = svcSolution({QStringLiteral("A")});
-    templateStatusRead(templateStatusSnapshot(solOnlyA, svcReg(), tmp.path(), -1), &cache2);
+    templateStatusRead(templateStatusSnapshot(solOnlyA, svcReg(), tmp.path()), &cache2);
     CHECK(cache2.size() == 1);
 }
 
@@ -413,7 +413,7 @@ TEST_CASE("Q12c-T3 template status service: requests in the same turn merge into
     const QString strRecipes = tmp.path();
     QString strTag = QStringLiteral("before");   // 20261015 ZJH 「方案」的状态：拍快照时写进显示文字
     TemplateStatusService svc([&sol, &strTag, strRecipes] {
-        TemplateStatusSnapshot s = templateStatusSnapshot(sol, svcReg(), strRecipes, -1);
+        TemplateStatusSnapshot s = templateStatusSnapshot(sol, svcReg(), strRecipes);
         if (!s.vecItems.isEmpty()) s.vecItems[0].row.strLabel = strTag;
         return s;
     });
@@ -434,7 +434,7 @@ TEST_CASE("Q12c-T3 template status service: requests during a slow read coalesce
     const QString strRecipes = tmp.path();
     int nSnaps = 0;   // 20261015 ZJH 拍了几次快照（第几次写进行的显示文字，认得出结果出自哪一次）
     TemplateStatusService svc([&sol, &nSnaps, strRecipes] {
-        TemplateStatusSnapshot s = templateStatusSnapshot(sol, svcReg(), strRecipes, -1);
+        TemplateStatusSnapshot s = templateStatusSnapshot(sol, svcReg(), strRecipes);
         ++nSnaps;
         if (!s.vecItems.isEmpty()) s.vecItems[0].row.strLabel = QStringLiteral("snap%1").arg(nSnaps);
         return s;
@@ -466,7 +466,7 @@ TEST_CASE("Q12c-T3 template status service: invalidate drops the in-flight resul
     const QString strRecipes = tmp.path();
     QString strTag = QStringLiteral("old");   // 20261015 ZJH 「方案」的版本：拍快照时写进显示文字
     TemplateStatusService svc([&sol, &strTag, strRecipes] {
-        TemplateStatusSnapshot s = templateStatusSnapshot(sol, svcReg(), strRecipes, -1);
+        TemplateStatusSnapshot s = templateStatusSnapshot(sol, svcReg(), strRecipes);
         if (!s.vecItems.isEmpty()) s.vecItems[0].row.strLabel = strTag;
         return s;
     });
@@ -505,7 +505,7 @@ TEST_CASE("Q12c-T3 template status service: a slow read does not hold the UI thr
     const Solution sol = svcSolution({QStringLiteral("A")});
     const QString strRecipes = tmp.path();
     svcReg();   // 20261015 ZJH Q12c 评审 B-M5：先把插件装好（第一次拍快照会装插件，不算进界面线程的计时）
-    TemplateStatusService svc([&sol, strRecipes] { return templateStatusSnapshot(sol, svcReg(), strRecipes, -1); });
+    TemplateStatusService svc([&sol, strRecipes] { return templateStatusSnapshot(sol, svcReg(), strRecipes); });
     int nSlow = 0;   // 20261015 ZJH 收到几次「读得慢」
     QObject::connect(&svc, &TemplateStatusService::readSlow, [&nSlow] { ++nSlow; });
     svc.setReadDelayForTest(1000);
@@ -536,7 +536,7 @@ TEST_CASE("Q12c-T3 template status service: a read that throws clears the in-fli
     REQUIRE(tmp.isValid());
     const Solution sol = svcSolution({QStringLiteral("A")});
     const QString strRecipes = tmp.path();
-    TemplateStatusService svc([&sol, strRecipes] { return templateStatusSnapshot(sol, svcReg(), strRecipes, -1); });
+    TemplateStatusService svc([&sol, strRecipes] { return templateStatusSnapshot(sol, svcReg(), strRecipes); });
     svc.setReadThrowForTest(true);
     svc.request();
     REQUIRE(pumpUntil([&svc] { return svc.idle(); }, 5000));
@@ -555,7 +555,7 @@ TEST_CASE("Q12c-T3 template status service: the snapshot source cleared while a 
     REQUIRE(tmp.isValid());
     const Solution sol = svcSolution({QStringLiteral("A")});
     const QString strRecipes = tmp.path();
-    TemplateStatusService svc([&sol, strRecipes] { return templateStatusSnapshot(sol, svcReg(), strRecipes, -1); });
+    TemplateStatusService svc([&sol, strRecipes] { return templateStatusSnapshot(sol, svcReg(), strRecipes); });
     svc.setReadDelayForTest(300);
     svc.request();
     REQUIRE(pumpUntil([&svc] { return svc.reading(); }, 3000));   // 20261015 ZJH 在读
@@ -575,7 +575,7 @@ TEST_CASE("Q12c-T3 template status service: appends on the UI thread never fail 
     TemplateVersionStore store(strRecipes, assetPrefixOf(sol));
     const TemplateEntry eA = svcEntry(sol, QStringLiteral("A"));
     const QVariantMap model = readEntryModel(sol, svcReg(), eA);
-    TemplateStatusService svc([&sol, strRecipes] { return templateStatusSnapshot(sol, svcReg(), strRecipes, -1); });
+    TemplateStatusService svc([&sol, strRecipes] { return templateStatusSnapshot(sol, svcReg(), strRecipes); });
     int nFails = 0;          // 20261015 ZJH 追加失败次数
     QString strFirstErr;     // 20261015 ZJH 第一次失败的原因
     for (int i = 0; i < 100; ++i) {   // 20261015 ZJH 一边追加、一边叫服务读（读在后台线程，与追加撞同一份清单）
@@ -602,7 +602,7 @@ TEST_CASE("Q12c-T3 template status service: destroying it while a read is in fli
     REQUIRE(tmp.isValid());
     const Solution sol = svcSolution({QStringLiteral("A")});
     const QString strRecipes = tmp.path();
-    auto* pSvc = new TemplateStatusService([&sol, strRecipes] { return templateStatusSnapshot(sol, svcReg(), strRecipes, -1); });
+    auto* pSvc = new TemplateStatusService([&sol, strRecipes] { return templateStatusSnapshot(sol, svcReg(), strRecipes); });
     auto pReady = std::make_shared<int>(0);   // 20261015 ZJH 收到几次 rowsReady（服务删了之后也能读）
     QObject::connect(pSvc, &TemplateStatusService::rowsReady, [pReady] { ++*pReady; });
     pSvc->setReadDelayForTest(3000);

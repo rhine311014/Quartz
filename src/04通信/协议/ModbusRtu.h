@@ -20,23 +20,26 @@
 
 namespace quartz::comm {
 
+// 20261031 ZJH Modbus RTU 协议：从站地址加 PDU 加 CRC16，没有长度字段，按请求推期望帧长
 class ModbusRtu final : public IProtocol {
 public:
     // 20260913 ZJH nSlaveId 是**从站地址**，占报文第一个字节。与 TCP 的 unitId 概念相同，
     // 但在 RTU 上它是总线寻址的唯一依据（一条 RS-485 上挂多台从站），不能省
     explicit ModbusRtu(quint8 nSlaveId = 1, bool bForceFc16 = false);
 
-    QString name() const override { return QStringLiteral("modbusRtu"); }
-    int  frameLength(const QByteArray& buf, const Pending& req) const override;
-    QByteArray encodeReadWords(const QString& strAddr, int nCount) const override;
+    QString name() const override { return QStringLiteral("modbusRtu"); }  // 20261031 ZJH 协议代号，与方案配置里的协议类型同名
+    int  frameLength(const QByteArray& buf, const Pending& req) const override;  // 20261031 ZJH 先看功能码最高位，异常应答期望 5 字节，否则按请求推长度
+    QByteArray encodeReadWords(const QString& strAddr, int nCount) const override;  // 20261031 ZJH 编 FC03 读请求，地址非法或字数不在 1 到 125 返回空
+    // 20261031 ZJH 解 FC03 读应答：先验 CRC 与从站地址，异常应答报原始异常码
     bool decodeReadWords(const QByteArray& frame, int nCount, QVector<quint16>* pOut, QString* pErr) const override;
+    // 20261031 ZJH 编写请求：单字走 FC06，多字或强制时走 FC16，至多 123 字
     QByteArray encodeWriteWords(const QString& strAddr, const QVector<quint16>& data) const override;
-    bool decodeWriteAck(const QByteArray& frame, QString* pErr) const override;
+    bool decodeWriteAck(const QByteArray& frame, QString* pErr) const override;     // 20261031 ZJH 解写应答：验 CRC 与从站地址，功能码须为 06 或 16
     int  maxWordsPerRequest() const override { return 123; }   // 读 125 写 123，取小，与 TCP 同口径
     // 20261005 ZJH BV 复刻 P1-2（错误分类）：CRC 对、功能码最高位置 1 的异常应答 = PLC 明确拒绝
     bool isRejectFrame(const QByteArray& frame) const override;
 
-    quint8 slaveId() const { return m_nSlaveId; }
+    quint8 slaveId() const { return m_nSlaveId; }  // 20261031 ZJH 构造时给定的从站地址
 
     // 20260913 ZJH 给报文尾部追加 CRC16（**低字节在前**）。从站夹具与用例都要用，
     // 各写一份的话两边一起写错也照样互通
@@ -46,8 +49,8 @@ public:
     static bool stripCrc(const QByteArray& frame, QByteArray* pBody, QString* pErr);
 
 private:
-    const quint8 m_nSlaveId;
-    const bool   m_bForceFc16;
+    const quint8 m_nSlaveId;  // 20261031 ZJH 从站地址：每帧第一个字节
+    const bool   m_bForceFc16;  // 20261031 ZJH 真 = 单字写也走 FC16，给只认 FC16 的老设备
 };
 
 }   // namespace quartz::comm

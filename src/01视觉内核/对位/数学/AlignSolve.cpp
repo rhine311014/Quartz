@@ -155,18 +155,18 @@ AlignStatus pose3v3(const std::vector<CoordPos>& vecPoints, Align3v3Mode e3v3, P
     const double dDeg = avgLineDeg(vP0, vP1, vP0, vP2);  // 20261006 ZJH θ = avg(∠01, ∠02)
     // 20261006 ZJH 按方式取位置
     switch (e3v3) {
-        case Align3v3Mode::MainPosOptimize: {
+        case Align3v3Mode::MainPosOptimize: {            // 20261031 ZJH 方式 0：取三点质心作位置
             const Vec2 vSum = vP0 + vP1 + vP2;                               // 20261006 ZJH 三点和
             *pPose = Pose{vSum.dX / 3.0, vSum.dY / 3.0, dDeg};               // 20261006 ZJH 方式 0：质心 (pt0+pt1+pt2)/3
             return AlignStatus::Ok;                                          // 20261006 ZJH 成功
         }
-        case Align3v3Mode::MainPos123C1:
+        case Align3v3Mode::MainPos123C1:          // 20261031 ZJH 方式 1：位置取 P0
             *pPose = Pose{vP0.dX, vP0.dY, dDeg};  // 20261006 ZJH 方式 1：P0
             return AlignStatus::Ok;                // 20261006 ZJH 成功
-        case Align3v3Mode::MainPos123C2:
+        case Align3v3Mode::MainPos123C2:          // 20261031 ZJH 方式 2：位置取 P1
             *pPose = Pose{vP1.dX, vP1.dY, dDeg};  // 20261006 ZJH 方式 2：P1
             return AlignStatus::Ok;                // 20261006 ZJH 成功
-        case Align3v3Mode::MainPos123C3:
+        case Align3v3Mode::MainPos123C3:          // 20261031 ZJH 方式 3：位置取 P2
             *pPose = Pose{vP2.dX, vP2.dY, dDeg};  // 20261006 ZJH 方式 3：P2
             return AlignStatus::Ok;                // 20261006 ZJH 成功
     }
@@ -199,11 +199,11 @@ AlignStatus pose4v4(const std::vector<CoordPos>& vecPoints, const AlignSolvePara
         // 20261006 ZJH 按圆所在相机选两条边（BAT:39169-39235）
         if (nCircle == 0) {
             dDeg = avgLineDeg(vP0, vP1, vP0, vP2);  // 20261006 ZJH avg(01, 02)
-        } else if (nCircle == 1) {
+        } else if (nCircle == 1) {                  // 20261031 ZJH 圆在相机 1：取上边与右边
             dDeg = avgLineDeg(vP0, vP1, vP1, vP3);  // 20261006 ZJH avg(01, 13)
-        } else if (nCircle == 2) {
+        } else if (nCircle == 2) {                  // 20261031 ZJH 圆在相机 2：取下边与左边
             dDeg = avgLineDeg(vP2, vP3, vP0, vP2);  // 20261006 ZJH avg(23, 02)
-        } else {
+        } else {  // 20261031 ZJH 圆在相机 3：取下边与右边
             dDeg = avgLineDeg(vP2, vP3, vP1, vP3);  // 20261006 ZJH avg(23, 13)
         }
         *pPose = Pose{vCircle.dX, vCircle.dY, dDeg};  // 20261006 ZJH 写出
@@ -298,7 +298,7 @@ int restructQuad(std::vector<CoordPos>* pvecPoints, std::size_t uA, std::size_t 
         // 20261006 ZJH 求得才覆盖，否则保持原值（BV 线退化时 SetFromStartEnd 失败、直线留缺省 x 轴照样求交写垃圾值，【修】D-122）
         if (arrOk[i]) {
             vec[i].vPos = arrNew[i];  // 20261006 ZJH 覆盖主点
-        } else {
+        } else {            // 20261031 ZJH 交点求不出，这一槽保持原值并计数
             ++nUnresolved;  // 20261006 ZJH 记一槽
         }
     }
@@ -321,13 +321,13 @@ AlignStatus restructQuadVirtual(std::vector<CoordPos>* pvecPoints, int nVirtualM
     // 20261006 ZJH 按虚拟模式选边与点（拍到的两个位置在已知边上，补出另外两个）
     if (nVirtualMode == 0) {
         uFirst = 0; uSecond = 1; vLineA = vL0a; vLineB = vL0b; uAux = 1;  // 20261006 ZJH 1 2 拍、(3)(4) 虚：aux1 投到上边
-    } else if (nVirtualMode == 1) {
+    } else if (nVirtualMode == 1) {  // 20261031 ZJH 下边两点实拍、上边虚拟：重构槽 2 与槽 3
         uFirst = 2; uSecond = 3; vLineA = vL2a; vLineB = vL2b; uAux = 1;  // 20261006 ZJH (1)(2) 虚、3 4 拍：aux1 投到下边
-    } else if (nVirtualMode == 2) {
+    } else if (nVirtualMode == 2) {  // 20261031 ZJH 左边两点实拍、右边虚拟：重构槽 0 与槽 2
         uFirst = 0; uSecond = 2; vLineA = vL3a; vLineB = vL3b; uAux = 0;  // 20261006 ZJH 1 3 拍、(2)(4) 虚：aux0 投到左边
-    } else if (nVirtualMode == 3) {
+    } else if (nVirtualMode == 3) {           // 20261031 ZJH 右边两点实拍、左边虚拟：重构槽 1 与槽 3
         uFirst = 1; uSecond = 3; vLineA = vL1a; vLineB = vL1b; uAux = 0;  // 20261006 ZJH (1)(3) 虚、2 4 拍：aux0 投到右边
-    } else {
+    } else {          // 20261031 ZJH 其余模式值不认
         return AlignStatus::InvalidArgument;  // 20261006 ZJH 模式非法：BV default 返回 FALSE（BAT:20333-20336）
     }
     Vec2 vNewFirst;   // 20261006 ZJH 第一个槽的新主点
@@ -375,6 +375,7 @@ int alignPairCount(const AlignLayout& layout) {
     return 0;  // 20261005 ZJH 其余组合 BV 返回 FALSE
 }
 
+// 20261031 ZJH 求两条直线（各由两点给出）的交点，平行或退化时返回假
 bool intersectLines(const Vec2& a0, const Vec2& a1, const Vec2& b0, const Vec2& b1, Vec2* pOut) {
     // 20261005 ZJH 输出指针校验
     if (pOut == nullptr) {
@@ -439,6 +440,7 @@ AlignStatus alignProductPose(const std::vector<CoordPos>& vecPoints, const Align
     return pose5v5(vecPoints, param, bAuxiliary, bTargetSide, pPose);  // 20261006 ZJH 5v5（alignPairCount 最大 5）
 }
 
+// 20261031 ZJH 只指定 2v2 方式的便捷重载：其余方式取缺省，按对象侧主点求位姿
 AlignStatus alignProductPose(const std::vector<CoordPos>& vecPoints, const AlignLayout& layout, Align2v2Mode e2v2, Pose* pPose) {
     AlignSolveParam param;  // 20261006 ZJH 其余方式取缺省（全 0）
     param.e2v2 = e2v2;      // 20261006 ZJH 只设 2v2 方式
@@ -468,6 +470,7 @@ bool isRestructRequired(const AlignLayout& layout, const AlignSolveParam& param)
     return false;  // 20261005 ZJH 1v1、3v3、不分离 5v5 与形态无效：不重构
 }
 
+// 20261031 ZJH 按对位方式用辅助点重构主点位置，pnUnresolved 输出求不出、保持原值的槽数
 AlignStatus restructPoints(std::vector<CoordPos>* pvecPoints, const AlignLayout& layout, const AlignSolveParam& param,
                            int nPositionVirtualMode, int* pnUnresolved) {
     int nUnresolvedLocal = 0;  // 20261006 ZJH 调用方不要时的落脚处
@@ -518,6 +521,7 @@ AlignStatus restructPoints(std::vector<CoordPos>* pvecPoints, const AlignLayout&
     Vec2 vNew1;  // 20261005 ZJH L0 ∩ L2
     // 20261005 ZJH 两个交点都用改写前的主点算（BV 先建好三条线再依次覆盖 P0、P1）
     const bool bNew0 = restructCorner(vL0a, vL0b, pos0.arrAux[uSide], pos0.vPos, param.e2v2, &vNew0);
+    // 20261031 ZJH 位置 1 的新主点：公共边与位置 1 侧边的交点
     const bool bNew1 = restructCorner(vL0a, vL0b, pos1.arrAux[uSide], pos1.vPos, param.e2v2, &vNew1);
     // 20261005 ZJH 交点求得才覆盖 P0（只改位置，BAT:20170-20175）
     if (bNew0) {
@@ -582,6 +586,7 @@ SolveBranch selectSolveBranch(const AlignLayout& layout, const AlignSolveParam& 
     return SolveBranch::Geometry;  // 20261005 ZJH 1v1、2v2 全部九种都是几何法
 }
 
+// 20261031 ZJH 当前对位方式被关闭时，改选表中第一个开放的方式，返回改选后的方式值
 int resolveOpenAlignMode(int nCurrent, const std::vector<bool>& vecOpen) {
     // 20261005 ZJH 当前值不在表内：BV 遍历找不到匹配项，什么都不改
     if (nCurrent < 0 || static_cast<std::size_t>(nCurrent) >= vecOpen.size()) {
@@ -617,6 +622,7 @@ double applyVerticalMode(double dTargetDeg, VerticalMode eMode) {
     return dTargetDeg;  // 20261005 ZJH 模式 2（缺省）与其它值：原样，不规范化
 }
 
+// 20261031 ZJH 几何法求对位偏差：由对象与目标的位姿算出产品偏差与平台偏差
 AlignStatus solveGeometry(const Pose& poseObject, const Pose& poseTarget, const AlignSolveParam& param, PlatformType eType,
                           bool bInnerAlignBench, Pose* pProduct, Pose* pPlatform) {
     // 20261005 ZJH 输出指针校验
@@ -641,20 +647,20 @@ AlignStatus solveGeometry(const Pose& poseObject, const Pose& poseTarget, const 
             }
             dPlatformDeg = -dProductDeg;                                 // 20261005 ZJH D 转的是目标：θ = −Δθp
             vPlatformXY = rotateDeg(vTar, dPlatformDeg) - vObj;          // 20261005 ZJH XY = R(θ)T − O
-        } else {
+        } else {  // 20261031 ZJH 内部基准对位
             // 20261005 ZJH 内部基准：无论何种移动类型都清零（BAT:41371-41394，前一个 if 冗余照抄）
             dProductDeg = 0.0;                // 20261005 ZJH 清零
             dPlatformDeg = 0.0;               // 20261005 ZJH θ = 0
             vPlatformXY = vTar - vObj;        // 20261005 ZJH XY = T − O
         }
-    } else if (isXyClassPlatform(eType)) {
+    } else if (isXyClassPlatform(eType)) {    // 20261031 ZJH 只有平移轴的平台
         // 20261005 ZJH XY / X / Y：没有 D 轴，θ 只记账
         if (bMoveXyOnly) {
             dProductDeg = 0.0;  // 20261005 ZJH K-06 清零
         }
         dPlatformDeg = dProductDeg;   // 20261005 ZJH θ 照填 Δθp
         vPlatformXY = vTar - vObj;    // 20261005 ZJH XY = T − O
-    } else {
+    } else {                    // 20261031 ZJH 其余带旋转轴的平台
         // 20261005 ZJH XYD 类（XYD、UVW、XD、YD、XDPY、XDPY1 及其它值）：绕原点转 θ 再平移
         if (bMoveXyOnly) {
             dProductDeg = 0.0;  // 20261005 ZJH K-06 清零（产品偏差角也清，影响 XYD 的精度判定）
@@ -691,9 +697,10 @@ AlignStatus solveOptimizePoints(const std::vector<Vec2>& vecObj, const std::vect
     if (bMoveXyOnly) {
         poseProduct.dDeg = 0.0;      // 20261006 ZJH 产品角清零
         posePlatform = poseProduct;  // 20261006 ZJH 平台 = 产品（XY 是以质心为中心的平移）
-    } else if (eType == PlatformType::XYPD) {
+    } else if (eType == PlatformType::XYPD) {  // 20261031 ZJH 平台为 XYPD 时走两步法
         // 20261006 ZJH ③ XYPD 两步法（BAT:41224-41258）：先求目标转到对象的角 θd（原点为中心）
         Pose poseBack;  // 20261006 ZJH 目标 → 对象
+        // 20261031 ZJH 目标点集刚体变换到对象点集，以原点为中心
         const AlignStatus eBack = rigidTransform(vecTar, vecObj, Vec2{}, eMethod, &poseBack);
         // 20261006 ZJH 求不出：透传
         if (eBack != AlignStatus::Ok) {
@@ -706,13 +713,14 @@ AlignStatus solveOptimizePoints(const std::vector<Vec2>& vecObj, const std::vect
             vecTarRot.push_back(rotateDeg(v, poseBack.dDeg));  // 20261006 ZJH T' = R(θd)T
         }
         Pose poseFwd;  // 20261006 ZJH 对象 → 转后目标，只取平移（其角度丢弃）
+        // 20261031 ZJH 对象点集刚体变换到转后的目标点集，只要平移
         const AlignStatus eFwd = rigidTransform(vecObj, vecTarRot, Vec2{}, eMethod, &poseFwd);
         // 20261006 ZJH 求不出：透传
         if (eFwd != AlignStatus::Ok) {
             return eFwd;  // 20261006 ZJH 透传
         }
         posePlatform = Pose{poseFwd.dX, poseFwd.dY, poseBack.dDeg};  // 20261006 ZJH 平台 = (X, Y, θd)
-    } else {
+    } else {              // 20261031 ZJH 其余平台类型
         // 20261006 ZJH ④ 其它平台：以平台原点为旋转中心直接求 (X, Y, θ)（BAT:41280-41288）
         const AlignStatus ePlat = rigidTransform(vecObj, vecTar, Vec2{}, eMethod, &posePlatform);
         // 20261006 ZJH 求不出：透传
@@ -725,6 +733,7 @@ AlignStatus solveOptimizePoints(const std::vector<Vec2>& vecObj, const std::vect
     return AlignStatus::Ok;     // 20261006 ZJH 成功
 }
 
+// 20261031 ZJH 权重点的平台 XY：按平台类型把对象与目标权重点做平台变换后求差
 Vec2 weightPlatformXY(const Pose& poseObjectWeight, const Pose& poseTargetWeight, double dBasePlatformDeg, PlatformType eType) {
     const Vec2 vObj{poseObjectWeight.dX, poseObjectWeight.dY};  // 20261006 ZJH O_w
     const Vec2 vTar{poseTargetWeight.dX, poseTargetWeight.dY};  // 20261006 ZJH T_w
@@ -811,7 +820,7 @@ AlignStatus solveAlign(const std::vector<CoordPos>& vecObject, const std::vector
         if (eGeo != AlignStatus::Ok) {
             return eGeo;  // 20261006 ZJH 透传
         }
-    } else {
+    } else {              // 20261031 ZJH 分支 A、B、C 不走几何法
         // 20261006 ZJH 分支 A / B / C：最优化基础解。先挑参与的主点（A、B 取前 nPairs 个；C 去掉圆相机）
         std::vector<Vec2> vecObjPts;  // 20261006 ZJH 对象主点
         std::vector<Vec2> vecTarPts;  // 20261006 ZJH 目标主点
@@ -826,7 +835,7 @@ AlignStatus solveAlign(const std::vector<CoordPos>& vecObject, const std::vector
                 vecObjPts.push_back(vecObject[uIdx].vPos);  // 20261006 ZJH 对象
                 vecTarPts.push_back(vecTarget[uIdx].vPos);  // 20261006 ZJH 目标
             }
-        } else {
+        } else {  // 20261031 ZJH 分支 A、B
             // 20261006 ZJH 分支 A / B：前 nPairs 个主点（BV 用容器全部点，引擎传的恰是 nPairs 个）
             for (int i = 0; i < nPairs; ++i) {
                 vecObjPts.push_back(vecObject[static_cast<std::size_t>(i)].vPos);  // 20261006 ZJH 对象
@@ -867,6 +876,7 @@ AlignStatus solveAlign(const std::vector<CoordPos>& vecObject, const std::vector
     }
     Pose poseProductWeight;   // 20261006 ZJH 权重几何解：产品偏差（只用 XY = T_w − O_w）
     Pose posePlatformUnused;  // 20261006 ZJH 权重几何解：平台偏差（BV 随后用平台变换覆盖其 XY、角改取基础解，不用）
+    // 20261031 ZJH 用权重点位姿走一次几何法，只取产品偏差 XY
     const AlignStatus eGeoW =
         solveGeometry(poseObjectWeight, poseTargetWeight, param, eType, bInnerAlignBench, &poseProductWeight, &posePlatformUnused);
     // 20261006 ZJH 只在输出空时失败，兜底透传
@@ -912,6 +922,7 @@ std::vector<CoordPos> alignedObjectPoints(const std::vector<CoordPos>& vecObject
     return vecOut;  // 20261005 ZJH 返回理论点
 }
 
+// 20261031 ZJH 对位后目标点的理论位置：只有 XYPD 平台的目标随 D 轴转，其余原样返回
 std::vector<CoordPos> alignedTargetPoints(const std::vector<CoordPos>& vecTarget, const Pose& posePlatform, PlatformType eType) {
     std::vector<CoordPos> vecOut = vecTarget;  // 20261005 ZJH 拷一份
     // 20261005 ZJH 只有 XYPD 的目标随 D 转，其余平台目标不动

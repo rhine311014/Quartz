@@ -34,13 +34,13 @@ add_executable(quartz
     # 那个管「相机 → 本机工位」，这个管「工位在哪台机器上跑」，失败模式与启停顺序都不一样
     LinkAssembler.h
     LinkAssembler.cpp
-    # 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：对位接线——方案 align 段 → 每个 BV 工位一个引擎（PLC 字读写适配器包 04 通道、
-    # 运行数据、线程），全部引擎共用一个位置端口（拆工位门 + 按请求运行 + 共用相机一帧多站）。照 LinkAssembler 另起一类，不塞进装配器
-    AlignAssembler.h
-    AlignAssembler.cpp
+    # 20261102 ZJH 决定 U2 删 BV：对位接线（AlignAssembler）删除；它里面的通道 → 字读写适配器搬成 ChannelWordIo（装配工位与产线控制服务用）
+    ChannelWordIo.h
+    ChannelWordIo.cpp
+    # 20261006 ZJH 位置端口（拆工位门 + 按请求运行 + 共用相机一帧多站），装配工位经它拍照（20261102 ZJH 原随对位接线而建，删 BV 后只剩装配用）
     AssemblerPositionPort.h
     AssemblerPositionPort.cpp
-    # 20261010 ZJH Q1 装配工艺引擎底座：装配工位的组合根接线（虚拟场景、运行时、位置端口、运动输出、触发中枢、PLC 命令字），照 AlignAssembler 另起一类
+    # 20261010 ZJH Q1 装配工艺引擎底座：装配工位的组合根接线（虚拟场景、运行时、位置端口、运动输出、触发中枢、PLC 命令字），照 LinkAssembler 另起一类
     AssemblyAssembler.h
     AssemblyAssembler.cpp
     # 20261012 ZJH Q9a-T3：01 装配的一行一问一答 → 04 文本通道（机械手运动输出）
@@ -64,6 +64,8 @@ add_executable(quartz
     # 20261024 ZJH P2-a5 工位改名的盘上那一层（资产路径 / 配方 / 布局 / 版本清单改写、搬目录、失败整体退回）
     StationRename.h
     StationRename.cpp
+    # 20261029 ZJH 审核 A6-2：不跟随链接 / 联接点的目录树操作（StationRename 收回源与拷 / 比对前核用；20261102 ZJH 原来共用的 AlignImport 随删 BV 删除）
+    # 20261031 ZJH 审核 P3e：TreeNoFollow.h/.cpp 已下沉到 00工程底座（09界面 也要用），经 quartz_foundation 链接，这里不再列
     # 20261020 ZJH Q15a-T2 通讯插件的纯逻辑（机器级配置 config/comm_plugins.json、声明式参数、动作 / 事件 JSON、事件队列、结果仓库）
     CommPluginModel.h
     CommPluginModel.cpp
@@ -73,23 +75,6 @@ add_executable(quartz
     # 20261012 ZJH Q8 机台示意的组合根接线（取示意：运行时 / 读盘两条路；改机台设置、导入 DXF 进工位数据目录，记审计）
     AsmMachineWiring.h
     AsmMachineWiring.cpp
-    # 20261006 ZJH BetterVision 对位复刻 P1-5b：BV 配置导入的组合根——导入器（01）+ BV 模板 → 节点参数（06/00公共）+ 重训校验（注册表）+
-    # 停引擎 / 重新加载运行数据（对位接线），三样只有组合根同时看得见；P1-6b 的界面钩子 fnImport 调它
-    AlignImport.h
-    AlignImport.cpp
-    # 20261006 ZJH BetterVision 对位复刻 P1-6b：对位界面钩子的组合根实现（只重装对位 / 导入后全量重装 / 状态取桥缓存 / 起停跟产线），
-    # 从 main.cpp 抽出来好测（TestAlignAssembler / TestAlignImport / TestAlignWiring）
-    AlignWiring.h
-    AlignWiring.cpp
-    # 20261007 ZJH BetterVision 对位复刻 P2-5a：按品种编辑模板的组合根钩子（模板缺省 / 跨键校验 / 精定位规范化 / 取图变换，
-    # 用插件同一份 header-only 模型；界面层看不见 06检测工具/00公共，只拿 std::function）
-    BvTemplateWiring.h
-    BvTemplateWiring.cpp
-    # 20261007 ZJH BetterVision 对位复刻 P2-5b：手动选点端口（引擎线程 ↔ 运行画面就地点选，坐标按取图变换换算）与 PLC 品种动作 → 定位模板跟着清 / 拷
-    ManualPickBroker.h
-    ManualPickBroker.cpp
-    AlignProductOps.h
-    AlignProductOps.cpp
     # 20260927 ZJH ③ P2：试跑通信的组合根接线——把 04通信 的 CommDryRun 包成 07适配层 的 ICommDryRun，
     # 外加「试跑真发」用的试跑自有真通道池（只建能主动去连的主站）。两层互不认识，只有组合根同时看得见
     TrialCommAdapter.h
@@ -143,17 +128,13 @@ target_include_directories(quartz PRIVATE "${CMAKE_SOURCE_DIR}/src/12通讯插�
 # 20260927 ZJH ① 结果落库：加链 Qt6::Sql（写库）。find_package 就在下一行——导入目标是目录作用域的，本目录要自己找一次
 find_package(Qt6 REQUIRED COMPONENTS Sql)
 target_link_libraries(quartz PRIVATE quartz_ui quartz_vision quartz_comm Qt6::Core Qt6::Widgets Qt6::Sql psapi)
-# 20261006 ZJH BetterVision 对位复刻 P1-4（D 阶段）：对位引擎库（协议 / 配置 / 导入 / 引擎，头文件目录经 PUBLIC 传过来）。
-# 只链进 quartz 与 quartz_tests；quartz_host 编了 SolutionAssembler.cpp 但不需要对位（装配器只认拆工位钩子这个 std::function）
-target_link_libraries(quartz PRIVATE quartz_align)
+# 20261102 ZJH 第 3 刀 P3：原来链对位库 quartz_align（协议 / 配置 / 引擎）随 BV 删除；ChannelWordIo 用的字读写接口（vision::IWordIo）
+# 在 quartz_runtime、位置端口的接口（align::IPositionPort）在 quartz_assembly，下面两行已链；对位数学经 quartz_ui / quartz_assembly 传过来
 # 20261010 ZJH Q1 装配工艺引擎底座：装配库（内置工步、运行时、触发中枢、运动输出、虚拟场景；头文件目录经 PUBLIC 传过来）
 target_link_libraries(quartz PRIVATE quartz_assembly)
 # 20261015 ZJH Q13 运行时与流程集成：quartz_runtime（产线运行时、产线控制块）
 target_link_libraries(quartz PRIVATE quartz_runtime)
-# 20261006 ZJH P1-5b：AlignImport.cpp 要读 BV 101 模板（06检测工具/00公共/BvRoughModel.h，header-only、只用 QtCore）
-# 20261007 ZJH P2-4b 评审 Minor 6：组合根只许包含这里只用 QtCore 的头（BvRoughModel.h、取图变换的参数与几何 BvImageTransferModel.h）；
-# 唯一例外是 BvTemplateWiring.cpp 包含 BvImageTransfer.h（调机态的变换后工作图跑插件同一条 HALCON 管线）——TestSourceRules 按例外清单钉住
-target_include_directories(quartz PRIVATE "${CMAKE_SOURCE_DIR}/src/06检测工具/00公共")
+# 20261102 ZJH 第 3 刀 P3：原来这里给组合根加 06检测工具/00公共 的包含路径（位置端口用 BvImageTransferModel.h），最后一个使用方随 BV 删了，路径一并去掉
 # 20260929 ZJH P6a：界面语言的英文译文（resources/i18n/quartz_en.ts）——lrelease 成 .qm、嵌进程序的 :/i18n/（i18n::install 装它；切换重启生效）
 find_package(Qt6 REQUIRED COMPONENTS LinguistTools)
 # 20260930 ZJH P6g：tools_en.ts = 插件给界面的显示串（上下文 Tools，scripts/i18n.py tools-update 生成），同样 lrelease 进 :/i18n/
@@ -165,6 +146,8 @@ add_custom_command(TARGET quartz POST_BUILD
     # 20260913 ZJH H1 P1：Qt6OpenGL.dll / Qt6OpenGLWidgets.dll 一并拷（quartz_ui 链了它们）。
     # 漏拷的表现是 exe 双击即"找不到 Qt6OpenGLWidgets.dll"——与 CLAUDE.md #9 记的 HttpServer 同一类坑
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::Core> $<TARGET_FILE:Qt6::Gui> $<TARGET_FILE:Qt6::Widgets> $<TARGET_FILE:Qt6::OpenGL> $<TARGET_FILE:Qt6::OpenGLWidgets> $<TARGET_FILE_DIR:quartz>
+    # 20261028 ZJH P3-b：界面图标用 QSvgRenderer（quartz_ui 链了 Qt6::Svg），Qt6Svg.dll 同样拷到 exe 旁
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::Svg> $<TARGET_FILE_DIR:quartz>
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:quartz>/platforms
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::QWindowsIntegrationPlugin> $<TARGET_FILE_DIR:quartz>/platforms
     # 20260903 ZJH S1：仓库里的 recipes/ 拷到 exe 旁（Paths::recipes() 的缺省根），缺省方案随构建走

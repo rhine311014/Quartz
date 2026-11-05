@@ -12,13 +12,13 @@ namespace quartz::tools {
 // 共用五个（交付包、设备、检测区域、检测框、输入图，见 DlNode.h）+ 判定两个（合格类别、置信度下限）
 class DlClassifyParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr, QStringList* pCorrections = nullptr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
-    const dl::DlCommonParams& common() const { return m_common; }
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表，全进程共用一份
+    bool fromSet(const abi::ParamSet& params, QString* pErr, QStringList* pCorrections = nullptr);  // 20261031 ZJH 校验并装入参数，可选收钳位记录
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 参数写成 JSON
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从 JSON 读回，走同一条校验
+    const dl::DlCommonParams& common() const { return m_common; }  // 20261031 ZJH 共用参数：交付包、设备、区域、输入图
     QStringList okClasses() const { return m_lstOkClasses; }   // 拆开的合格类别；空 = 包里的第一个类别
-    double confidenceMin() const { return m_dConfidenceMin; }
+    double confidenceMin() const { return m_dConfidenceMin; }  // 20261031 ZJH 置信度下限，0 = 只看类别
 private:
     dl::DlCommonParams m_common;          // 共用参数
     QString     m_strOkClasses;           // 合格类别原文（存盘照原样）

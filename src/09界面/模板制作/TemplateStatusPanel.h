@@ -15,19 +15,20 @@
 #include <QWidget>
 #include <functional>
 
-class QTimer;
-class QTreeWidget;
-class QTreeWidgetItem;
+class QTimer;  // 20261031 ZJH 前置声明：轮询与合并重涂的定时器
+class QTreeWidget;  // 20261031 ZJH 前置声明：状态表
+class QTreeWidgetItem;  // 20261031 ZJH 前置声明：状态表的一行
 
 namespace quartz::ui {
 
 class ElidedChip;              // 会让路的 chip（没有行时的说明）
 class TemplateStatusService;   // 20261015 ZJH Q12c-T3 模板状态服务（后台读版本库）
 
+// 20261031 ZJH 模板状态面板：列各模板的版本与最近回测，连续没找到的整行标红，双击一行去改模板
 class TemplateStatusPanel : public QWidget {
     Q_OBJECT
 public:
-    explicit TemplateStatusPanel(QWidget* pParent = nullptr);
+    explicit TemplateStatusPanel(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建表、说明行与两个定时器
     using StreakFn = std::function<int(const QString& strStation, const QString& strNode)>;  // 连续定位失败件数
     void setStreakFn(StreakFn fn);    // 20261011 ZJH 宿主的计数器；空 = 都按 0
     // 20261015 ZJH Q12c-T3：接上模板状态服务（宿主建、与看板共用）。只向它要、收到 rowsReady 再重建；空 = 写「没接上」

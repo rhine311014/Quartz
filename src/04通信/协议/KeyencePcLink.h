@@ -14,16 +14,19 @@
 
 namespace quartz::comm {
 
+// 20261031 ZJH 基恩士 KV 上位链路协议（无后缀十进制口径）：ASCII 报文，行尾 CR 分帧
 class KeyencePcLink final : public IProtocol {
 public:
-    KeyencePcLink() = default;
+    KeyencePcLink() = default;  // 20261031 ZJH 无状态，缺省构造即可
 
-    QString name() const override { return QStringLiteral("pcLink"); }
-    int  frameLength(const QByteArray& buf, const Pending& req) const override;
-    QByteArray encodeReadWords(const QString& strAddr, int nCount) const override;
+    QString name() const override { return QStringLiteral("pcLink"); }  // 20261031 ZJH 协议代号，与方案配置里的协议类型同名
+    int  frameLength(const QByteArray& buf, const Pending& req) const override;  // 20261031 ZJH 见到行尾 CR 即为一帧
+    QByteArray encodeReadWords(const QString& strAddr, int nCount) const override;  // 20261031 ZJH 单点编 RD、多点编 RDS，地址空或点数越界返回空
+    // 20261031 ZJH 解读应答：E 码报 PLC 拒绝，点数须与请求一致，数值按十进制解
     bool decodeReadWords(const QByteArray& frame, int nCount, QVector<quint16>* pOut, QString* pErr) const override;
+    // 20261031 ZJH 编写请求：单点 WR、多点 WRS，数值按十进制写
     QByteArray encodeWriteWords(const QString& strAddr, const QVector<quint16>& data) const override;
-    bool decodeWriteAck(const QByteArray& frame, QString* pErr) const override;
+    bool decodeWriteAck(const QByteArray& frame, QString* pErr) const override;     // 20261031 ZJH 解写应答：OK 为成功，E 码为 PLC 拒绝
 
     // 20260913 ZJH 64 是**本实现自定的保守上限**，不是协议硬限：KV 各机型的成批点数上限按机型分表，
     // 取一个各型都容得下的值。现场确认机型后可以按型放宽

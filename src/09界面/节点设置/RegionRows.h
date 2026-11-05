@@ -20,11 +20,11 @@ namespace quartz::ui {
 
 // 20260914 ZJH 「区域」页上的一行 ROI：键、标签、形状（rect1/rect2/circle/polygon/ellipse/annulus）、提示、当前值
 struct RegionRoiRow {
-    QString     strKey;
-    QString     strLabel;
-    QString     strShape;
-    QString     strTip;
-    QVariantMap roi;
+    QString     strKey;  // 20261031 ZJH 参数键
+    QString     strLabel;  // 20261031 ZJH 显示标签
+    QString     strShape;  // 20261031 ZJH 区域形状名
+    QString     strTip;    // 20261031 ZJH 算子写的提示，可能为空
+    QVariantMap roi;       // 20261031 ZJH 当前区域值
 };
 
 // 20260914 ZJH 「区域」页要显示的全部内容
@@ -32,7 +32,7 @@ struct RegionView {
     QString               strShapeKey;      // 形状枚举参数的键；空 = 这个算子不给选形状（下拉整行隐藏）
     QStringList           lstShapeText;     // 下拉的显示文字（算子给的中文名）
     QVariantList          lstShapeValue;    // 与上面一一对应的存储值（形状名）
-    int                   nShapeIndex = -1; // 当前值在 lstShapeValue 里的下标；-1 = 当前值不在表里（方案手改坏了）
+    int                   nShapeIndex = -1;  // 当前值在 lstShapeValue 里的下标；-1 = 当前值不在表里（方案手改坏了）
     QVector<RegionRoiRow> vecRois;          // 当前可见的 Roi 行，保持算子声明的顺序
 };
 

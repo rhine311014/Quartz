@@ -29,9 +29,17 @@ struct EvalOutcome {
     double     dAngleDeg = std::numeric_limits<double>::quiet_NaN();   // 20261026 ZJH P2-t2：这一件的角度（度；找到第一个的；没有为 NaN）
     int        nCount = 0;       // 20261026 ZJH P2-t2：找到几个
     qint64     nUs = 0;          // 20261026 ZJH P2-t2：目标节点这一跑的耗时（微秒；评估时下限放宽过，比产线慢）
-    double     dThreshold = 0.0; // 20261026 ZJH P2-t2 评审 I4：这次判「找到」用的门限（最低分数与相似度取大的那个）
+    double     dThreshold = 0.0;  // 20261026 ZJH P2-t2 评审 I4：这次判「找到」用的门限（最低分数与相似度取大的那个）
+    // 20261102 ZJH 第 1 刀 A5：线上那一次没找到时，模板页在后台把角度窗放到整圈再找一次（只为说清「是不是转到查找范围外了」）
+    bool       bWidePending = false;   // 20261102 ZJH 全角度那一次已发出、还没回来
+    bool       bWideRan = false;       // 20261102 ZJH 全角度那一次跑成了
+    bool       bWideFound = false;     // 20261102 ZJH 全角度那一次找到了（同一个门限）
+    double     dWideAngleDeg = std::numeric_limits<double>::quiet_NaN();   // 20261102 ZJH 全角度那一次找到的角度（度；没有为 NaN）
     QString    strError;         // 没跑成的原因
     RecordView view;             // 那一轮的显示数据（叠加、检查项）
+    // 20261105 ZJH P6-2 几何定位读到的位置（像素：x = 列、y = 行；没读到为 NaN）
+    double     dX = std::numeric_limits<double>::quiet_NaN();
+    double     dY = std::numeric_limits<double>::quiet_NaN();
 };
 
 // 20261011 ZJH 一张样本在线上 / 候选两个版本下的结果

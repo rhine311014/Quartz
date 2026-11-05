@@ -11,13 +11,15 @@ enum class CheckRowState { Ok, Ng, Missing, Warn };
 
 // 20260906 ZJH 检查项表的一行（U1 设计 §5）：五列文本 + 行状态，纯数据，表格控件只负责上色
 struct CheckItemRow {
-    QString strIndex, strName, strValue, strRange, strVerdict;
-    CheckRowState state = CheckRowState::Ok;
+    QString strIndex, strName, strValue, strRange, strVerdict;  // 20261031 ZJH 五列显示文字：序号、检查项、实测、合格范围、判定
+    CheckRowState state = CheckRowState::Ok;                    // 20261031 ZJH 行状态，表格据此画色条与胶囊
     // 20260915 ZJH M8-T2（U-17）：这一行对应 checkItemRows 输入表里的第几项（按过滤前的原始下标）。表格双击某行
     // 要找回那条检查项去改上下限——按行号回查不行，节点过滤会让行号与原始下标错开。失败节点行是 -1：没有检查项可改
     int nItemIndex = -1;
     // 20260928 ZJH ⑤b P3b：给「检查项」列的悬停提示多补一句（引擎给没跑成的个补的 NaN 项写这一个为什么没量）；空 = 没有要补的
     QString strTip;
+    // 20261028 ZJH P3 终审（规范轴）：这一行是「未判」（判定停用 / 没有判定参与）——检查项表画红描边胶囊靠它认，不再按翻译后的判定字比对
+    bool bNotJudged = false;
 };
 
 // nodeFilter 空 = 全部；序号从 1 起；值 NaN → strValue "—" 且 Missing；±1e9 视为不限：范围显示「≥min」「≤max」「—」
@@ -38,7 +40,7 @@ struct CheckItemGroup {
     double       dLo = 0.0, dHi = 0.0;          // 合格项实测的最小 / 最大（nOk > 0 时才有意义；20260929 ZJH P5d：不含提示项，nOk > nWarn 时才有意义）
     int          nWarn = 0;                     // 20260929 ZJH P5d：其中提示的个数（提示也算合格——不改结论；不进实测范围、不当最差）
 };
-QVector<CheckItemGroup> groupCheckItems(const QVector<quartz::abi::CheckItem>& vecItems, const QString& strNodeFilter);
+QVector<CheckItemGroup> groupCheckItems(const QVector<quartz::abi::CheckItem>& vecItems, const QString& strNodeFilter);  // 20261031 ZJH 按节点过滤后把检查项分组，组内记合格数、最差项与实测范围
 // 20260928 ZJH ⑤b P3b：一项的序号写法——逐个的「#k」、穴位「k 号穴」（R1）；不是逐个的空串
 QString instanceTag(const quartz::abi::CheckItem& ci);
 // 20260928 ZJH ⑤b P3c：一项在本件里的同组实测范围（同节点、同来源、同名的逐个项）——改限小窗「本件 6 个 11.9 ~ 12.8」。
@@ -49,7 +51,7 @@ struct ItemSpread {
     double dLo = 0.0, dHi = 0.0;   // 有值的最小 / 最大（nValid > 0 时才有意义）
     double dMedian = 0.0;       // 20260928 ZJH ⑤b P3d：有值的中位数（偶数个取中间两个的平均）——判定页「±」的基准
 };
-ItemSpread itemSpread(const QVector<quartz::abi::CheckItem>& vecItems, const quartz::abi::CheckItem& ci);
+ItemSpread itemSpread(const QVector<quartz::abi::CheckItem>& vecItems, const quartz::abi::CheckItem& ci);  // 20261031 ZJH 求某一项在本件里同组逐个项的个数、有值数、范围与中位数
 // 20260928 ZJH ⑤b P3b：预览条摘要（R12），每组一段、用 · 连：不是逐个的「名 值 判定」；逐个都合格「宽度（6 个）11.9 ~ 12.4 mm OK」；
 // 有不合格「宽度（6 个）最差 #3 12.9 mm NG」。没有检查项返回空串
 QString checkItemSummary(const QVector<quartz::abi::CheckItem>& vecItems, const QString& strNodeFilter);
@@ -58,8 +60,8 @@ QString checkItemSummary(const QVector<quartz::abi::CheckItem>& vecItems, const 
 // 刻意**不**直接吃 vision::NodeBrief——本文件是纯格式化层，只认 abi 的检查项，
 // 把内核的显示包类型拖进来会让它跟着内核头文件一起变动；调用方摘两个字符串出来即可
 struct NodeError {
-    QString strNode;
-    QString strError;
+    QString strNode;  // 20261031 ZJH 节点名
+    QString strError;  // 20261031 ZJH 这一轮的原因文字（空 = 不出行）
     // 20260927 ZJH ④ J1 / J3：这一行不是「节点跑失败了」，而是「本件没有判」（判定停用、一个判定都没参与）。
     // 判定列写「未判」不写「失败」——判定节点根本没跑，说它失败会让人去查一个没毛病的算子
     bool    bNotJudged = false;
@@ -67,7 +69,7 @@ struct NodeError {
     // 状态 Ok / NotFound = 跑成了——原因是在解释检查项（未找到、量不到边对、缺字段、提示），不是失败；
     // 其余（缺省 Failed）= 真失败。bNodeOk = 节点自己的结论（ok 标量）：跑成了又没有不合格项时，按它分「NG」与中性「说明」
     abi::ToolStatus status = abi::ToolStatus::Failed;
-    bool            bNodeOk = false;
+    bool            bNodeOk = false;  // 20261031 ZJH 节点自己的 ok 结论，跑成了时用来分 NG 与说明
 };
 
 // 20260914 ZJH 把失败节点变成接在检查项之后的几行。nFirstIndex 是起始序号（调用方传"检查项行数 + 1"，

@@ -63,6 +63,28 @@ TEST_CASE("M9 C4 工位触发：边沿与延时从 JSON 读出、只在非缺省
     CHECK(strErr.contains(QStringLiteral("延时")));
 }
 
+// 20261029 ZJH 审核 A2-9：方案 JSON 的 trigger.timeoutMs 小于 1（0 / 负数）要拒绝并点名——与界面入口 Solution::setStationTrigger 同口径；
+// 原来照收，软触发截止就是当下或已过，每件一次 pop(50) 落空就判超时（无帧 NG）。缺键仍是 500、1 ms 是下界照收
+TEST_CASE("Audit A2-9 station JSON: trigger.timeoutMs below 1 is refused by name like setStationTrigger; a missing key is still 500") {
+    QString strErr;   // 20261029 ZJH 拒的原因
+    // 20261029 ZJH 这段测：0 与负数都拒，原因点名工位与键
+    for (const char* szJson : {R"({"name": "工位9", "trigger": {"mode": "Software", "timeoutMs": 0}, "flow": {"nodes": [], "edges": []}})",
+                               R"({"name": "工位9", "trigger": {"mode": "Software", "timeoutMs": -20}, "flow": {"nodes": [], "edges": []}})"}) {   // 20261029 ZJH 两种非法值逐个过
+        StationDef bad;   // 20261029 ZJH 每次新造一个，免得上一次读到一半的字段干扰
+        strErr.clear();   // 20261029 ZJH 清掉上一次的原因
+        CHECK_FALSE(bad.fromJson(QJsonDocument::fromJson(szJson).object(), &strErr));   // 20261029 ZJH 非法值要拒（原来照收）
+        CHECK(strErr.contains(QStringLiteral("工位9")));       // 20261029 ZJH 原因点名工位
+        CHECK(strErr.contains(QStringLiteral("timeoutMs")));   // 20261029 ZJH 原因点名键
+    }
+    // 20261029 ZJH 这段测：缺键 = 500（老方案语义不变）、1 ms 是下界照收
+    StationDef plain;   // 20261029 ZJH 缺键的工位
+    REQUIRE(plain.fromJson(QJsonDocument::fromJson(R"({"name": "工位9", "trigger": {"mode": "Software"}, "flow": {"nodes": [], "edges": []}})").object(), &strErr));   // 20261029 ZJH 缺键照收
+    CHECK(plain.nTriggerTimeoutMs == 500);   // 20261029 ZJH 缺省 500 ms
+    StationDef edge;   // 20261029 ZJH 下界的工位
+    REQUIRE(edge.fromJson(QJsonDocument::fromJson(R"({"name": "工位9", "trigger": {"mode": "Software", "timeoutMs": 1}, "flow": {"nodes": [], "edges": []}})").object(), &strErr));   // 20261029 ZJH 1 ms 照收
+    CHECK(edge.nTriggerTimeoutMs == 1);   // 20261029 ZJH 原样读出
+}
+
 TEST_CASE("M9 C4 触发序列：硬触发带边沿、延时 > 0 时追加 TriggerDelay（排在触发源之后）；软触发也带延时；延时 0 不下发") {
     const auto vecHw = SolutionAssembler::triggerFeatureSequence(TriggerMode::Hardware, QStringLiteral("Line2"), QStringLiteral("FallingEdge"), 500);
     REQUIRE(indexOf(vecHw, QStringLiteral("TriggerActivation")) >= 0);

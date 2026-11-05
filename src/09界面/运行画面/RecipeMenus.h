@@ -19,7 +19,7 @@ QString recipeGroupKey(const vision::RecipeInfo& info);
 struct RecipeMenus {
     QStringList lstSolutionKeys;                 // 20261024 ZJH 方案组（按方案库里第一次出现的先后）
     int nCurrentSolution = -1;                   // 20261024 ZJH 开着的那个组（-1 = 没打开方案）
-    QVector<vision::RecipeInfo> vecShownRecipes; // 20261024 ZJH 配方下拉列的（开着的组的；没打开方案时全部）
+    QVector<vision::RecipeInfo> vecShownRecipes;  // 20261024 ZJH 配方下拉列的（开着的组的；没打开方案时全部）
     int nCurrentRecipe = -1;                     // 20261024 ZJH 开着的那份在 vecShownRecipes 里的下标（-1 = 不在）
 };
 
@@ -28,5 +28,9 @@ RecipeMenus buildRecipeMenus(const QVector<vision::RecipeInfo>& vecAll, int nCur
 
 // 20261024 ZJH 某个方案组里号最小的那份在 vecAll 里的下标（选了方案就换到它）；组里没有交回 -1
 int firstRecipeOfGroup(const QVector<vision::RecipeInfo>& vecAll, const QString& strKey);
+
+// 20261102 ZJH P4-1（用户 11-01 现场走查第 1 条「（老格式方案）看不懂」）：方案下拉每一项的字，与 menus.lstSolutionKeys 一一对应。
+// 流程方案写流程名；老格式单文件方案那一组写它的文件名（不带 .json）加「（单文件方案）」——一份写一个名字，两份写两个，多了写前两个加「等 N 个」
+QStringList solutionMenuLabels(const RecipeMenus& menus, const QVector<vision::RecipeInfo>& vecAll);
 
 }  // namespace quartz::ui

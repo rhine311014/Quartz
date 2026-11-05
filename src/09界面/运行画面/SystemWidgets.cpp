@@ -187,7 +187,7 @@ void RunControlWidget::mousePressEvent(QMouseEvent* pEvent) {
     if (pEvent->button() != Qt::LeftButton) return;   // 20261019 ZJH 只认左键
     const int nHit = hitButton(pEvent->position().toPoint());   // 20261019 ZJH 按在哪颗上
     if (nHit == 1 && m_state.bSingleEnabled) m_nPressed = 1;   // 20261019 ZJH 单次且可按
-    else if (nHit == 2 && m_state.bRunEnabled) m_nPressed = 2; // 20261019 ZJH 连续且可按
+    else if (nHit == 2 && m_state.bRunEnabled) m_nPressed = 2;  // 20261019 ZJH 连续且可按
     update();   // 20261019 ZJH 画按下的样子
 }
 
@@ -265,10 +265,10 @@ void LineStateWidget::configure(const QVariantMap& mapProps) {
     m_strBgRunning = mapProps.value(QStringLiteral("bgRunning")).toString();       // 20261019 ZJH 运行那套的底色
     m_strBgStopped = mapProps.value(QStringLiteral("bgStopped")).toString();       // 20261019 ZJH 停止那套的底色
     m_strColor = mapProps.value(QStringLiteral("color")).toString();               // 20261019 ZJH 字色
-    m_nFontPt = std::max(1, mapProps.value(QStringLiteral("fontPt"), 20).toInt()); // 20261019 ZJH 字号（至少 1，防 0 号字体告警）
+    m_nFontPt = std::max(1, mapProps.value(QStringLiteral("fontPt"), 20).toInt());  // 20261019 ZJH 字号（至少 1，防 0 号字体告警）
     m_bBold = mapProps.value(QStringLiteral("bold")).toBool();                     // 20261019 ZJH 加粗
     const QString strAlign = mapProps.value(QStringLiteral("align")).toString();   // 20261019 ZJH 水平对齐
-    const QString strValign = mapProps.value(QStringLiteral("valign")).toString(); // 20261019 ZJH 垂直对齐
+    const QString strValign = mapProps.value(QStringLiteral("valign")).toString();  // 20261019 ZJH 垂直对齐
     Qt::Alignment eH = Qt::AlignHCenter;   // 20261019 ZJH 缺省居中
     if (strAlign == QLatin1String("left")) eH = Qt::AlignLeft;          // 20261019 ZJH 靠左
     else if (strAlign == QLatin1String("right")) eH = Qt::AlignRight;   // 20261019 ZJH 靠右

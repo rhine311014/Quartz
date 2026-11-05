@@ -18,8 +18,9 @@ enum class IdleAction {
     Logout    // 到点：退回操作员
 };
 
+// 20261031 ZJH 一次闲置检查的结论：要做的动作，预警时再带上剩几秒
 struct IdleDecision {
-    IdleAction action = IdleAction::None;
+    IdleAction action = IdleAction::None;  // 20261031 ZJH 要做的动作，缺省什么都不做
     int        nSecondsLeft = 0;   // 只在 Warn 时有意义：离退回还有几秒（向上取整，不会写出「还有 0 秒」）
 };
 

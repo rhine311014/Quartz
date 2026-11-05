@@ -28,12 +28,12 @@ QVector<PrecisionStep> allPrecisionSteps();   // 20261012 ZJH 1–9 按步号
 
 // 20261012 ZJH 层（自底向上：成像 → 特征 → 标定 → 对位 → 贴合）
 enum class PrecisionLayer { Imaging, Feature, Calibration, Alignment, Placement };
-QString precisionLayerName(PrecisionLayer eLayer);
+QString precisionLayerName(PrecisionLayer eLayer);  // 20261031 ZJH 层的中文名，用于界面与报告
 
 // 20261012 ZJH 一步的说明
 struct PrecisionStepInfo {
-    PrecisionStep eStep = PrecisionStep::Ods;
-    PrecisionLayer eLayer = PrecisionLayer::Imaging;
+    PrecisionStep eStep = PrecisionStep::Ods;  // 20261031 ZJH 这是第几步
+    PrecisionLayer eLayer = PrecisionLayer::Imaging;  // 20261031 ZJH 这一步所在的层
     QString strName;            // 20261012 ZJH 名字（界面清单与报告）
     QString strMethod;          // 20261012 ZJH 测法一句话
     QString strCauses;          // 20261012 ZJH 超差常见原因
@@ -42,7 +42,7 @@ struct PrecisionStepInfo {
     bool bManual = false;       // 20261012 ZJH 手工录入（9）
     bool bPureVision = false;   // 20261012 ZJH 「一键测纯视觉项」包含它（1、2、3、5，§9.6）
 };
-PrecisionStepInfo precisionStepInfo(PrecisionStep eStep);
+PrecisionStepInfo precisionStepInfo(PrecisionStep eStep);  // 20261031 ZJH 按步号查这一步的说明
 
 // 20261012 ZJH 工位种类
 enum class PrecisionStationKind { Assembly, Inspection };
@@ -83,21 +83,21 @@ struct PrecisionThresholds {
     double dLinearityPct = 2.0;        // 20261012 ZJH 8：线性误差（%）
     double dDeadZoneUm = 1.0;          // 20261012 ZJH 8：死区（µm）
     double dPlacementJumpUm = 8.0;     // 20261012 ZJH 9：贴合释放跳变（µm）
-    QJsonObject toJson() const;
+    QJsonObject toJson() const;        // 20261031 ZJH 阈值写成 JSON，存进 precision.json
     static PrecisionThresholds fromJson(const QJsonObject& o);   // 20261012 ZJH 缺键、非数、非正取缺省
 };
 bool loadPrecisionThresholds(const QString& strFile, PrecisionThresholds* pOut, QString* pErr);   // 20261012 ZJH 文件不存在 = 缺省、返回真
-bool savePrecisionThresholds(const QString& strFile, const PrecisionThresholds& t, QString* pErr);
+bool savePrecisionThresholds(const QString& strFile, const PrecisionThresholds& t, QString* pErr);  // 20261031 ZJH 阈值写回文件，失败时写原因
 
 // 20261012 ZJH 一步在一个对象上的结局
 enum class PrecisionStatus { NotRun, Pass, Fail, NotApplicable, Error, Manual };
-QString precisionStatusText(PrecisionStatus eStatus);
+QString precisionStatusText(PrecisionStatus eStatus);  // 20261031 ZJH 结局的中文说法，用于界面与报告
 
 // 20261012 ZJH 一步在一个对象上的结果（一步可对多个对象各一条：装配的每个位置、每台相机 / 用途）
 struct PrecisionResult {
-    PrecisionStep eStep = PrecisionStep::Ods;
+    PrecisionStep eStep = PrecisionStep::Ods;   // 20261031 ZJH 这条结果属于第几步
     QString strTarget;                          // 20261012 ZJH 对象：工位 / 位置工位 / 「相机1 · 对象」……
-    PrecisionStatus eStatus = PrecisionStatus::NotRun;
+    PrecisionStatus eStatus = PrecisionStatus::NotRun;  // 20261031 ZJH 结局，缺省为还没测
     double dValue = 0.0;                        // 20261012 ZJH 主测值（单位见 strUnit；没有测值时 NaN）
     double dLimit = 0.0;                        // 20261012 ZJH 判定用的阈值（测值 ≤ 它算通过）
     QString strUnit;                            // 20261012 ZJH 「px」「µm」「%」「DN」

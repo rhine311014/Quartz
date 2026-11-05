@@ -623,8 +623,8 @@ TEST_CASE("OCR: M6d 字符正则——整串匹配、非法正则参数层就拒
 namespace {
 struct OcrRead {
     QString strText;          // 识别文本
-    double  dCharCount = 0.0; // 字符数
-    double  dConfidence = 0.0;// 最小置信度
+    double  dCharCount = 0.0;  // 字符数
+    double  dConfidence = 0.0;  // 最小置信度
 };
 
 // 20260929 ZJH 用给定参数在给定图上跑一次 OCR，取文本 / 字符数 / 置信度

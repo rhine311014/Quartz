@@ -135,6 +135,84 @@ TEST_CASE("Q2c-T7 评估：线上与候选在同一张图上各自的分数；�
 }
 
 // 20261026 ZJH P2-t2：评估结果带这一件的角度、个数、目标节点耗时（效果条的针与「查找 x ms」）
+// 20261105 ZJH P6-2：几何定位（找圆 / Blob）不看分数——按对位端口的口径判找到（状态 Ok、x / y 有、ok 不假、count > 0），读出位置；空白图没找到
+TEST_CASE("P6-2 evaluation of geometric locators: found by the assembly port's rule, position read through the locator keys") {
+    HImage img;   // 20261105 ZJH 暗底上一个亮圆（圆心 行 100、列 120，半径 30）
+    img.GenImageConst("byte", 240, 240);
+    img = img.ScaleImage(0.0, 30.0);
+    HRegion disc;
+    disc.GenCircle(100.0, 120.0, 30.0);
+    img = img.PaintRegion(disc, 220.0, "fill");
+    HImage blank;
+    blank.GenImageConst("byte", 240, 240);
+    LocalTemplateEvaluator ev(evalReg());
+    const auto fnTarget = [](const FlowNode& mark, const QString& strX, const QString& strY, const QString& strCount) {
+        Flow f;
+        FlowNode src;
+        src.strName = QStringLiteral("图像源");
+        src.strType = QStringLiteral("ImageSource");
+        src.params.set(QStringLiteral("source"), QStringLiteral("folder"));
+        f.nodes << src << mark;
+        f.edges << FlowEdge{QStringLiteral("图像源"), mark.strName};
+        EvalTarget t;
+        t.flow = f;
+        t.strStation = QStringLiteral("装配1·对象1");
+        t.strNode = mark.strName;
+        t.bLocator = true;
+        t.strXKey = strX;
+        t.strYKey = strY;
+        t.strCountKey = strCount;
+        t.dThreshold = 0.5;
+        return t;
+    };
+    {   // 20261105 ZJH 找圆：圆心
+        FlowNode c;
+        c.strName = QStringLiteral("Mark");
+        c.strType = QStringLiteral("FindCircle");
+        c.params.set(QStringLiteral("circleRoi"), QVariantMap{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 120.0}, {QStringLiteral("radius"), 30.0}});
+        const EvalTarget t = fnTarget(c, QStringLiteral("col"), QStringLiteral("row"), QString());
+        const EvalOutcome o = ev.evaluate(t, img);
+        INFO(o.strError.toStdString());
+        REQUIRE(o.bRan);
+        CHECK(o.bFound);
+        CHECK(std::abs(o.dX - 120.0) < 1.0);
+        CHECK(std::abs(o.dY - 100.0) < 1.0);
+        CHECK_FALSE(std::isfinite(o.dAngleDeg));   // 20261105 ZJH 找圆不出角度
+        CHECK(o.dScore == 1.0);
+        const EvalOutcome none = ev.evaluate(t, blank);
+        CHECK_FALSE(none.bFound);
+        // 20261105 ZJH 变异补漏：节点自己判 NG（直径上限 10 px，这个圆 60 px）——位置照读、算没找到（同端口：ok 为假不算）
+        FlowNode cNg = c;
+        cNg.params.set(QStringLiteral("diameterMax"), 10.0);
+        const EvalOutcome ng = ev.evaluate(fnTarget(cNg, QStringLiteral("col"), QStringLiteral("row"), QString()), img);
+        INFO(ng.strError.toStdString());
+        REQUIRE(ng.bRan);
+        CHECK_FALSE(ng.bFound);
+        CHECK(std::abs(ng.dX - 120.0) < 1.0);
+    }
+    {   // 20261105 ZJH Blob：最大斑的中心；一个斑都没有 = 没找到（跑成了）
+        FlowNode b;
+        b.strName = QStringLiteral("Mark");
+        b.strType = QStringLiteral("Blob");
+        b.params.set(QStringLiteral("shape"), QStringLiteral("rect1"));
+        b.params.set(QStringLiteral("roiRect1"), QVariantMap{{QStringLiteral("r1"), 0.0}, {QStringLiteral("c1"), 0.0}, {QStringLiteral("r2"), 239.0}, {QStringLiteral("c2"), 239.0}});
+        b.params.set(QStringLiteral("grayMin"), 128);
+        b.params.set(QStringLiteral("grayMax"), 255);
+        const EvalTarget t = fnTarget(b, QStringLiteral("col"), QStringLiteral("row"), QStringLiteral("count"));
+        const EvalOutcome o = ev.evaluate(t, img);
+        INFO(o.strError.toStdString());
+        REQUIRE(o.bRan);
+        CHECK(o.bFound);
+        CHECK(o.nCount == 1);
+        CHECK(std::abs(o.dX - 120.0) < 1.0);
+        CHECK(std::abs(o.dY - 100.0) < 1.0);
+        const EvalOutcome none = ev.evaluate(t, blank);
+        INFO(none.strError.toStdString());
+        CHECK_FALSE(none.bFound);
+        CHECK(none.nCount == 0);
+    }
+}
+
 TEST_CASE("P2-t2 evaluation carries the angle, the count and the node time") {
     EvalDir d;
     const QString strA = d.path("形状匹配.ref.png");

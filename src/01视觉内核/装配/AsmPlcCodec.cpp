@@ -13,6 +13,7 @@ constexpr double kI32Min = -2147483648.0;       // 20261010 ZJH int32 下界
 constexpr double kI32Max = 2147483647.0;        // 20261010 ZJH int32 上界
 }
 
+// 20261031 ZJH 浮点乘 1000 后取整成 32 位整数：非有限或越界返回假
 bool scaleToInt(double dValue, qint32* pOut) {
     const double dScaled = dValue * kScale;   // 20261010 ZJH 放大
     if (!std::isfinite(dScaled)) return false;   // 20261010 ZJH NaN / 无穷
@@ -23,10 +24,12 @@ bool scaleToInt(double dValue, qint32* pOut) {
     return true;   // 20261010 ZJH 成功
 }
 
+// 20261031 ZJH 32 位整数除以 1000 还原成浮点
 double intToScale(qint32 nValue) {
     return static_cast<double>(nValue) / kScale;   // 20261010 ZJH ÷ 1000
 }
 
+// 20261031 ZJH 一个 32 位整数写进两个字（低字在前），越界不写
 void putI32(QVector<quint16>* pWords, int nOff, qint32 nValue) {
     if (!pWords || nOff < 0 || nOff + 1 >= pWords->size()) return;   // 20261010 ZJH 越界：什么都不做
     const quint32 u = static_cast<quint32>(nValue);                   // 20261010 ZJH 按位重解释（补码）
@@ -34,6 +37,7 @@ void putI32(QVector<quint16>* pWords, int nOff, qint32 nValue) {
     (*pWords)[nOff + 1] = static_cast<quint16>((u >> 16) & 0xFFFFu);  // 20261010 ZJH 高字在后
 }
 
+// 20261031 ZJH 两个字（低字在前）拼回 32 位整数，越界给 0
 qint32 getI32(const QVector<quint16>& vecWords, int nOff) {
     if (nOff < 0 || nOff + 1 >= vecWords.size()) return 0;   // 20261010 ZJH 越界
     const quint32 u = static_cast<quint32>(vecWords.at(nOff)) | (static_cast<quint32>(vecWords.at(nOff + 1)) << 16);   // 20261010 ZJH 低字在前
@@ -44,12 +48,13 @@ namespace {
 // 20261010 ZJH 三个值 → 六个字
 bool encodeTriple(double d0, double d1, double d2, QVector<quint16>* pOut, QString* pErr) {
     QVector<quint16> vec(6, 0);    // 20261010 ZJH 结果
-    const double arr[3] = {d0, d1, d2};
-    for (int i = 0; i < 3; ++i) {
+    const double arr[3] = {d0, d1, d2};  // 20261031 ZJH 三个值排成数组，好逐个编码
+    for (int i = 0; i < 3; ++i) {        // 20261031 ZJH 逐个值整数化，写进各自那对字
         qint32 n = 0;   // 20261010 ZJH 整数化
-        if (!scaleToInt(arr[i], &n)) {
+        if (!scaleToInt(arr[i], &n)) {   // 20261031 ZJH 整数化失败：值太大或不是有限数
+            // 20261031 ZJH 说清哪个值写不进
             if (pErr) *pErr = QCoreApplication::translate("AsmPlcCodec", "值 %1 放大 1000 倍后超出 32 位整数，写不进 PLC").arg(arr[i]);
-            return false;
+            return false;         // 20261031 ZJH 有一个写不进就整体失败，不写出
         }
         putI32(&vec, i * 2, n);   // 20261010 ZJH 写进第 i 对字
     }
@@ -58,13 +63,15 @@ bool encodeTriple(double d0, double d1, double d2, QVector<quint16>* pOut, QStri
 }
 }   // namespace
 
+// 20261031 ZJH 平台轴位编成六个字（X / Y / D 各两个字）
 bool encodeAxis(const align::Axis3& axis, QVector<quint16>* pOut, QString* pErr) {
     return encodeTriple(axis.dX, axis.dY, axis.dD, pOut, pErr);   // 20261010 ZJH X / Y / D
 }
 
+// 20261031 ZJH 从第 nOff 个字起解出三个轴位，字不够返回假
 bool decodeAxis(const QVector<quint16>& vecWords, int nOff, align::Axis3* pOut) {
     if (nOff < 0 || nOff + 6 > vecWords.size()) return false;   // 20261010 ZJH 字不够
-    if (pOut) {
+    if (pOut) {  // 20261031 ZJH 调用方要结果时才写
         pOut->dX = intToScale(getI32(vecWords, nOff));       // 20261010 ZJH X
         pOut->dY = intToScale(getI32(vecWords, nOff + 2));   // 20261010 ZJH Y
         pOut->dD = intToScale(getI32(vecWords, nOff + 4));   // 20261010 ZJH D
@@ -72,6 +79,7 @@ bool decodeAxis(const QVector<quint16>& vecWords, int nOff, align::Axis3* pOut) 
     return true;   // 20261010 ZJH 成功
 }
 
+// 20261031 ZJH 位姿编成六个字（X / Y / 角度 各两个字）
 bool encodePose(const align::Pose& pose, QVector<quint16>* pOut, QString* pErr) {
     return encodeTriple(pose.dX, pose.dY, pose.dDeg, pOut, pErr);   // 20261010 ZJH X / Y / 角度
 }
@@ -92,7 +100,7 @@ bool putValue(QVector<quint16>* pWords, int nOff, double dValue, AsmWordFormat e
     const quint16 nLow = static_cast<quint16>(u & 0xFFFFu);                 // 20261014 ZJH 低字
     const quint16 nHigh = static_cast<quint16>((u >> 16) & 0xFFFFu);        // 20261014 ZJH 高字
     (*pWords)[nOff] = eOrder == AsmWordOrder::HighFirst ? nHigh : nLow;     // 20261014 ZJH 前一个字
-    (*pWords)[nOff + 1] = eOrder == AsmWordOrder::HighFirst ? nLow : nHigh; // 20261014 ZJH 后一个字
+    (*pWords)[nOff + 1] = eOrder == AsmWordOrder::HighFirst ? nLow : nHigh;  // 20261014 ZJH 后一个字
     return true;                                                            // 20261014 ZJH 写成
 }
 

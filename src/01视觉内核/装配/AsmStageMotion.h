@@ -12,14 +12,15 @@
 
 namespace quartz::assembly {
 
+// 20261031 ZJH 平台换算层：引擎只看虚拟 XYD，这里与物理平台实轴互换
 class AsmStageMotion : public IAsmMotion {
 public:
     // 20261011 ZJH pDrive 共享（仿真平台还要交给组合根重画场景）；stage = 工位定义里的物理平台。
     // 20261014 ZJH Q11a-T1：驱动的实轴根数与构型的不符时记下原因、之后每次调用都拒（只经 asmMotionOf 装配时到不了，防御）
     AsmStageMotion(std::shared_ptr<IAsmAxisDrive> pDrive, const align::StageParam& stage);
 
-    bool moveAbsolute(const align::Axis3& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;
-    bool currentAxis(align::Axis3* pOut, QString* pErr) override;
+    bool moveAbsolute(const align::Axis3& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;  // 20261031 ZJH 虚拟目标逆解成实轴再交驱动，超时与叫停由驱动处理
+    bool currentAxis(align::Axis3* pOut, QString* pErr) override;  // 20261031 ZJH 读实轴再正解成虚拟 XYD 位姿，解不出就读轴失败
     AsmDriveInfo driveInfo() const override;   // 20261014 ZJH Q11a-T1 转交实轴驱动（没接驱动 = 不详）
 
     IAsmAxisDrive* drive() const { return m_pDrive.get(); }     // 20261011 ZJH 实轴驱动（借用）

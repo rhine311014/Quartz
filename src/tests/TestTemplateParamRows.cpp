@@ -140,6 +140,15 @@ TEST_CASE("P2-t1 template param rows: never trained means no auto value and unti
     CHECK(templateSceneText(QVariantMap{{QStringLiteral("modelSource"), QStringLiteral("contour")}}, QJsonObject{{QStringLiteral("textureMode"), true}}).contains(QStringLiteral("从轮廓")));
     CHECK(templateSceneText(QVariantMap(), QJsonObject{{QStringLiteral("textureMode"), true}}).contains(QStringLiteral("纹理")));
     CHECK(templateSceneText(QVariantMap(), QJsonObject{{QStringLiteral("textureMode"), false}}) == QStringLiteral("常规"));
+    // 20261103 ZJH 用户 11-03：「自动」档要说这次实际走了哪条——碎点多改从轮廓说「从轮廓」，图干净说常规；两句都带「自动」
+    const QVariantMap mapAuto{{QStringLiteral("modelSource"), QStringLiteral("auto")}};
+    const QString strAutoContour = templateSceneText(mapAuto, QJsonObject{{QStringLiteral("modelSourceApplied"), QStringLiteral("contour")}});
+    CHECK(strAutoContour.contains(QStringLiteral("自动")));
+    CHECK(strAutoContour.contains(QStringLiteral("从轮廓")));
+    const QString strAutoImage = templateSceneText(mapAuto, QJsonObject{{QStringLiteral("modelSourceApplied"), QStringLiteral("image")}});
+    CHECK(strAutoImage.contains(QStringLiteral("自动")));
+    CHECK(strAutoImage.contains(QStringLiteral("常规")));
+    CHECK_FALSE(strAutoImage.contains(QStringLiteral("从轮廓")));
 }
 
 // 20261026 ZJH P2-t1 评审 S1 / I2 / 钳位：手填训出来的值不是自动值；此刻不起作用的依赖键不列；读回越界钳进规格、整数四舍五入
@@ -183,21 +192,4 @@ TEST_CASE("P2-t1 template param rows: a hand-set value trained is not an auto va
     CHECK(autoToggleValue(*rowOf(rowsBig, "numLevels"), false).toInt() == 10);
     CHECK(autoToggleValue(*rowOf(rowsBig, "contrast"), false).toInt() == 34);
     CHECK(rowOf(rowsBig, "contrast")->strAutoValue == QStringLiteral("34"));
-}
-
-// 20261026 ZJH P2-t5（裁定 P2t-8）：产品 Mark（BV 粗定位）同一张行表——键照规格、没有自动勾（BV 键没有 0 = 自动）
-TEST_CASE("P2-t5 template param rows: BV Mark rows follow its spec and carry no auto ticks") {
-    const QVector<abi::ParamSpec> bv = rowsReg().paramSpecs(QStringLiteral("BvRoughLocate"));
-    REQUIRE_FALSE(bv.isEmpty());
-    const QStringList lstKeys{QStringLiteral("coarseScale"), QStringLiteral("noiseThre"), QStringLiteral("lengthThre"), QStringLiteral("grau")};
-    // 20261026 ZJH 区域方式：只列区域那一项（几何的三项此刻不起作用）
-    const QVector<TplParamRow> rows = templateParamRows(QStringLiteral("BvRoughLocate"), bv, lstKeys,
-                                                        QVariantMap{{QStringLiteral("mode"), QStringLiteral("region")}, {QStringLiteral("coarseScale"), 5}}, QVariantMap(), QJsonObject());
-    REQUIRE(rows.size() == 1);
-    CHECK(rowOf(rows, "coarseScale")->varValue.toInt() == 5);
-    // 20261026 ZJH 几何方式：几何的三项
-    const QVector<TplParamRow> rowsGeo = templateParamRows(QStringLiteral("BvRoughLocate"), bv, lstKeys,
-                                                           QVariantMap{{QStringLiteral("mode"), QStringLiteral("geometry")}}, QVariantMap(), QJsonObject());
-    REQUIRE(rowsGeo.size() == 3);
-    for (const TplParamRow& r : rows + rowsGeo) CHECK_FALSE(r.bAutoCapable);
 }

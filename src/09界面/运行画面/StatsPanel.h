@@ -4,11 +4,11 @@
 #include <QWidget>
 #include <functional>
 
-class QTreeWidget;
-class QTreeWidgetItem;
-class QTimer;
-class QShowEvent;
-class QHideEvent;
+class QTreeWidget;  // 20261031 ZJH 前向声明：两列统计树
+class QTreeWidgetItem;  // 20261031 ZJH 前向声明：树上的一行
+class QTimer;           // 20261031 ZJH 前向声明：可见时的 1 秒轮询定时器
+class QShowEvent;       // 20261031 ZJH 前向声明：显示事件
+class QHideEvent;       // 20261031 ZJH 前向声明：隐藏事件
 
 namespace quartz::ui {
 
@@ -21,8 +21,8 @@ namespace quartz::ui {
 class StatsPanel : public QWidget {
     Q_OBJECT
 public:
-    explicit StatsPanel(QWidget* pParent = nullptr);
-    using ProviderFn = std::function<vision::RuntimeStats()>;
+    explicit StatsPanel(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建两列树与轮询定时器
+    using ProviderFn = std::function<vision::RuntimeStats()>;  // 20261031 ZJH 统计源：调一次返回一份运行统计快照
     // 20260905 ZJH main.cpp 注入。面板此刻若已经可见（理论上不该发生的时序，但代价很低），立刻用新源刷一次
     void setProvider(ProviderFn fn);
 
@@ -38,22 +38,23 @@ private:
     // 新建的子项默认展开，已存在的子项这里绝不touch 展开状态——用户手动折叠过的下一秒刷新不会被强制弹开
     static QTreeWidgetItem* findOrCreateChild(QTreeWidgetItem* pParent, const QString& strLabel);
     static void setRowAlarm(QTreeWidgetItem* pItem, bool bAlarm);   // 红/默认色切换，两列一起上色，brief 指定 QBrush(Qt::red)
+    // 20261031 ZJH 在某组下写一行「指标 | 值」，没有就新建，告警时整行标红
     void setLeaf(QTreeWidgetItem* pParent, const QString& strLabel, const QString& strValue, bool bAlarm);
     // 20260905 ZJH 删掉这一轮数据里已经不存在的旧子项（防御性：正常运行期实例集合不会变，但换方案/相机拔插等
     // 边界场景不该在面板里留幽灵行）
     static void pruneStale(QTreeWidgetItem* pParent, const QSet<QString>& setKeep);
 
-    void refreshCameras(const QVector<vision::CameraStats>& vecCameras);
-    void refreshQueues(const QVector<QPair<QString, foundation::QueueStats>>& vecQueues);
-    void refreshStations(const QVector<QPair<QString, vision::StationStats>>& vecStations);
-    void refreshWorkers(const QVector<foundation::Watchdog::WorkerStatus>& vecWorkers);
+    void refreshCameras(const QVector<vision::CameraStats>& vecCameras);  // 20261031 ZJH 刷新相机组：每台相机一棵子树
+    void refreshQueues(const QVector<QPair<QString, foundation::QueueStats>>& vecQueues);  // 20261031 ZJH 刷新队列组：每条队列一棵子树
+    void refreshStations(const QVector<QPair<QString, vision::StationStats>>& vecStations);  // 20261031 ZJH 刷新工位组：每个工位一棵子树
+    void refreshWorkers(const QVector<foundation::Watchdog::WorkerStatus>& vecWorkers);      // 20261031 ZJH 刷新看门狗组：每个 worker 一棵子树
 
-    QTreeWidget*     m_pTree = nullptr;
-    QTreeWidgetItem* m_pCatCameras  = nullptr;
-    QTreeWidgetItem* m_pCatQueues   = nullptr;
-    QTreeWidgetItem* m_pCatStations = nullptr;
-    QTreeWidgetItem* m_pCatWorkers  = nullptr;
-    QTimer*          m_pTimer = nullptr;
+    QTreeWidget*     m_pTree = nullptr;  // 20261031 ZJH 两列「项 | 值」统计树
+    QTreeWidgetItem* m_pCatCameras  = nullptr;  // 20261031 ZJH 顶层分组「相机」
+    QTreeWidgetItem* m_pCatQueues   = nullptr;  // 20261031 ZJH 顶层分组「队列」
+    QTreeWidgetItem* m_pCatStations = nullptr;  // 20261031 ZJH 顶层分组「工位」
+    QTreeWidgetItem* m_pCatWorkers  = nullptr;  // 20261031 ZJH 顶层分组「看门狗」
+    QTimer*          m_pTimer = nullptr;        // 20261031 ZJH 可见时每秒触发一次刷新
     ProviderFn       m_fnProvider;   // 空 = 未接统计源（refresh() 此时只显示占位提示行）
 };
 

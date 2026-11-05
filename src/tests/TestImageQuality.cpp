@@ -244,3 +244,91 @@ TEST_CASE("成像质量: ROI 生效、判定四条、在场性、随基准系、
     QJsonObject o2; pOther->save(o2);
     CHECK(o2 == o);
 }
+
+// 20261029 ZJH 全仓审核 A5 第 7 条（先红后绿）：削顶 / 压黑电平按 0–255 定（highLevel 上限钉在 255），原先对 16 位图照样
+// threshold(highLevel, 255)——12 位相机满幅 4095 的削顶像素一个都数不进来，过曝图判合格，闸门静默放行。
+// 帧不带有效位深（FrameBuilder：Mono10 / 12 / 16 都装进低位对齐的 uint2），按 65535 满量程换算对 Mono10/12 照样失效，
+// 所以裁定为拒绝非 8 位图（ConfigError），报文说清去预处理第⑥段按相机量程转 8 位
+TEST_CASE("成像质量 A5-7: 16 位图（相机 Mono10/12）拒绝——不许把 12 位满幅过曝图判成零削顶合格") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    std::unique_ptr<ITool> pTool = loadIq(registry);                           // 20261029 ZJH 被测实例
+    REQUIRE(pTool);
+    QString strErr;                                                            // 20261029 ZJH applyParams 的拒绝原因
+    ParamSet ps;                                                               // 20261029 ZJH 与「削顶电平是参数」那条同一组参数
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 20.0}, {"c1", 20.0}, {"r2", 491.0}, {"c2", 491.0}});
+    ps.set("highLevel", 250); ps.set("lowLevel", 5);
+    ps.set("clipHighMax", 1.0);                                                // 20261029 ZJH 削顶超 1% 判不合格
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    // 20261029 ZJH 8 位版：一半像素削在 252（前提：8 位下闸门照常拦住，修前修后都成立）
+    const HImage img8 = clipAt(stripes(80.0, 160.0, 8).ScaleImage(2.0, 0.0), 252.0);
+    ResultTable t8; runOn(pTool.get(), img8, t8);                              // 20261029 ZJH 8 位照常量
+    CHECK(res(t8, "clipHigh") == doctest::Approx(50.0).epsilon(0.05));
+    CHECK_FALSE(t8.scalar("质量.ok")[0].toBool());                             // 20261029 ZJH 过曝判 NG
+    // 20261029 ZJH 12 位版：同一张图 ×16（252 → 4032，接近 12 位满幅 4095）装进 uint2——相机 Mono12 送来的样子
+    const HImage img16 = img8.ConvertImageType("uint2").ScaleImage(16.0, 0.0);
+    ResultTable t16;                                                           // 20261029 ZJH 自建上下文：要读 ctx.strError
+    t16.setImage("图像源", "image", img16);
+    RunContext rc; rc.pTable = &t16;
+    ToolContext ctx(rc); ctx.strNode = "质量";
+    const ToolStatus st = pTool->run(ctx);                                     // 20261029 ZJH 跑一帧
+    INFO("16 位图：状态 " << static_cast<int>(st) << "，削顶 " << res(t16, "clipHigh") << "%，通过 "
+         << (t16.scalar("质量.ok").isEmpty() ? -1 : static_cast<int>(t16.scalar("质量.ok")[0].toBool())) << "，报文 " << ctx.strError.toStdString());
+    // 20261029 ZJH 关键判据：拒绝（配置问题），不出读数、不通过——修前是 Ok、削顶 0%、判合格
+    CHECK(st == ToolStatus::ConfigError);
+    CHECK(ctx.strError.contains(QStringLiteral("8 位")));                      // 20261029 ZJH 说清只收 8 位
+    CHECK(ctx.strError.contains(QStringLiteral("uint2")));                     // 20261029 ZJH 点名这张是什么类型
+    CHECK(std::isnan(res(t16, "clipHigh")));                                   // 20261029 ZJH 读数留开头清好的 NaN
+    CHECK_FALSE(t16.scalar("质量.ok")[0].toBool());                            // 20261029 ZJH 不通过
+}
+
+// 20261029 ZJH 审核 P3b2（P3b1 报的相邻问题；主控裁定口径）：多通道 8 位彩图。修前 intensity / min_max_gray / sobel 之后的 intensity
+// 都只看第 1 通道，threshold 也只数第 1 通道——蓝通道满屏削顶读出「零削顶、亮度 = 红通道」，过曝的彩图判合格。裁定（不拒收：
+// 现场彩色相机直连本节点时升级后不至于整站停判）：削顶按「像素任一通道 ≥ highLevel」计、压黑按「像素所有通道 ≤ lowLevel」计
+//（两者都 = 各通道逐像素取最大合成一张再阈值）；亮度 / 标准差 / 对比度 / 清晰度按 Rgb1ToGray 的亮度灰度图算。非 8 位照旧拒收（A5-7）
+TEST_CASE("成像质量 P3b2: 彩图削顶按任一通道、压黑按所有通道，亮度 / 对比度 / 清晰度按灰度图——蓝通道满屏削顶判出 100%") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    std::unique_ptr<ITool> pTool = loadIq(registry);                           // 20261029 ZJH 被测实例
+    REQUIRE(pTool);
+    QString strErr;                                                            // 20261029 ZJH applyParams 的拒绝原因
+    ParamSet ps;                                                               // 20261029 ZJH 整幅 ROI、削顶 250 起、压黑 5 以下、超 1% 不合格
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 20.0}, {"c1", 20.0}, {"r2", 491.0}, {"c2", 491.0}});
+    ps.set("highLevel", 250); ps.set("lowLevel", 5);
+    ps.set("clipHighMax", 1.0);
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    // 20261029 ZJH 跑一张图（自建上下文：要读状态与报文）
+    auto fnRun = [&pTool](const HImage& img, ResultTable* pTable) {
+        pTable->setImage("图像源", "image", img);                              // 20261029 ZJH 输入图
+        RunContext rc; rc.pTable = pTable;
+        ToolContext ctx(rc); ctx.strNode = "质量";
+        const ToolStatus st = pTool->run(ctx);                                 // 20261029 ZJH 跑一帧
+        INFO(ctx.strError.toStdString());                                      // 20261029 ZJH 失败时带上报文
+        CHECK(st == ToolStatus::Ok);                                           // 20261029 ZJH 彩图照常出数（不拒收）
+    };
+    // ---- ① 三通道：R、G 是条纹（有反差、没削顶），B 满屏 255 ----
+    const HImage imgR = stripes(40.0, 80.0, 8);                                // 20261029 ZJH 红：暗 40 / 亮 80
+    const HImage imgG = stripes(100.0, 140.0, 8);                              // 20261029 ZJH 绿：暗 100 / 亮 140
+    HImage imgB; imgB.GenImageConst("byte", 512, 512); imgB = imgB.ScaleImage(0.0, 255.0);   // 20261029 ZJH 蓝：满屏 255
+    const HImage imgRgb = imgR.Compose3(imgG, imgB);                           // 20261029 ZJH 合成三通道
+    ResultTable tRgb; fnRun(imgRgb, &tRgb);                                    // 20261029 ZJH 彩图：被测
+    ResultTable tGray; fnRun(imgRgb.Rgb1ToGray(), &tGray);                     // 20261029 ZJH 同图的亮度灰度版：亮度 / 对比度 / 清晰度的期望值
+    INFO("彩图：削顶 " << res(tRgb, "clipHigh") << "%，亮度 " << res(tRgb, "mean") << "（灰度版 " << res(tGray, "mean") << "），清晰度 "
+         << res(tRgb, "sharpness") << "（灰度版 " << res(tGray, "sharpness") << "），对比度 " << res(tRgb, "contrast") << "（灰度版 " << res(tGray, "contrast") << "）");
+    CHECK(res(tRgb, "clipHigh") == doctest::Approx(100.0).epsilon(0.001));    // 20261029 ZJH 每个像素的蓝通道都顶在 255：削顶 100%（修前 0%）
+    CHECK_FALSE(tRgb.scalar("质量.ok")[0].toBool());                           // 20261029 ZJH 过曝判 NG（修前判合格）
+    CHECK(res(tRgb, "clipLow") == doctest::Approx(0.0).scale(1.0));           // 20261029 ZJH 没有压黑
+    CHECK(res(tRgb, "mean") == doctest::Approx(res(tGray, "mean")).epsilon(1e-9));             // 20261029 ZJH 亮度 = 灰度版（修前 = 红通道）
+    CHECK(res(tRgb, "deviation") == doctest::Approx(res(tGray, "deviation")).epsilon(1e-9));   // 20261029 ZJH 标准差 = 灰度版
+    CHECK(res(tRgb, "sharpness") == doctest::Approx(res(tGray, "sharpness")).epsilon(1e-9));   // 20261029 ZJH 清晰度 = 灰度版
+    CHECK(res(tRgb, "contrast") == doctest::Approx(res(tGray, "contrast")).epsilon(1e-9));     // 20261029 ZJH 对比度 = 灰度版
+    CHECK(res(tGray, "sharpness") > 0.0);                                      // 20261029 ZJH 前提：灰度版有条纹（清晰度非零）
+    // ---- ② 压黑按「所有通道 ≤ lowLevel」：左半三通道都是 3，右半只有红是 3（绿 / 蓝 100）——只有左半算压黑 ----
+    HImage imgDark; imgDark.GenImageConst("byte", 512, 512); imgDark = imgDark.ScaleImage(0.0, 3.0);   // 20261029 ZJH 整幅 3
+    HRegion hoRight; hoRight.GenRectangle1(0.0, 256.0, 511.0, 511.0);         // 20261029 ZJH 右半
+    const HImage imgGB = imgDark.PaintRegion(hoRight, 100.0, "fill");         // 20261029 ZJH 绿 / 蓝：左 3、右 100
+    ResultTable tLow; fnRun(imgDark.Compose3(imgGB, imgGB), &tLow);           // 20261029 ZJH 红整幅 3
+    INFO("压黑 " << res(tLow, "clipLow") << "%，削顶 " << res(tLow, "clipHigh") << "%");
+    CHECK(res(tLow, "clipLow") == doctest::Approx(50.0).epsilon(0.001));      // 20261029 ZJH ROI 左右各 236 列：只有左半算（修前按红通道是 100%）
+    CHECK(res(tLow, "clipHigh") == doctest::Approx(0.0).scale(1.0));          // 20261029 ZJH 没有削顶
+}

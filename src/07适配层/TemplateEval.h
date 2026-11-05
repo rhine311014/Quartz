@@ -22,10 +22,10 @@
 #include <atomic>
 #include <memory>
 
-class QThread;
+class QThread;  // 20261031 ZJH 前置声明：头里只用到它的指针
 
 namespace quartz::vision {
-class ToolRegistry;
+class ToolRegistry;  // 20261031 ZJH 前置声明：评估器构造时引用的算子注册表
 }
 
 namespace quartz::ui {
@@ -40,6 +40,15 @@ struct EvalTarget {
     QString      strScoreKey = QStringLiteral("score");   // 单实例分数字段
     QString      strScoresKey;    // 多实例分数字段（空 = 没有）
     double       dThreshold = 0.5;   // 判「找到」的门限（分数 ≥ 它）
+    // 20261105 ZJH P6-2 几何定位（找圆 / 找矩形 / 找顶点 / Blob）：不看分数，按对位端口同一个口径判「找到」——目标节点状态 Ok、
+    // x / y 有、ok 不为假、found 不为假、count > 0（键由界面按 assembly::asmLocatorOutputs 给；空 = 这种节点不出）
+    bool         bLocator = false;
+    QString      strXKey;         // x（列）
+    QString      strYKey;         // y（行）
+    QString      strAngleKey;     // 角度（空 = 不出角度）
+    bool         bNegateAngle = false;   // 角度取反（HALCON 逆时针为正 → 对位库正向）
+    QString      strFoundKey;     // 找到标志（匹配类）
+    QString      strCountKey;     // 个数（Blob）
 };
 
 // 20261011 ZJH 流程拷贝：目标节点换参、全部图像源改相机来源
@@ -48,14 +57,16 @@ vision::Flow prepareEvalFlow(const vision::Flow& flow, const QString& strNode, c
 // 20261011 ZJH 评估器接口（在调用线程上同步跑）
 class ITemplateEvaluator {
 public:
-    virtual ~ITemplateEvaluator() = default;
+    virtual ~ITemplateEvaluator() = default;  // 20261031 ZJH 虚析构：作业经基类指针删掉具体评估器
+    // 20261031 ZJH 拿一张图按目标跑一次评估，返回是否跑成、分数与是否找到
     virtual EvalOutcome evaluate(const EvalTarget& target, const HalconCpp::HImage& hoImage) = 0;
 };
 
 // 20261011 ZJH 产线用的评估器：自带一个本地执行器，runSync 在调用线程（回测作业的线程）上跑；第一次跑时给这条线程设 HALCON 线程预算
 class LocalTemplateEvaluator : public ITemplateEvaluator {
 public:
-    explicit LocalTemplateEvaluator(const vision::ToolRegistry& registry);
+    explicit LocalTemplateEvaluator(const vision::ToolRegistry& registry);  // 20261031 ZJH 注册表交给自带的执行器，用来实例化算子
+    // 20261031 ZJH 在流程拷贝上跑到目标节点，取分数、角度、个数与耗时
     EvalOutcome evaluate(const EvalTarget& target, const HalconCpp::HImage& hoImage) override;
 
 private:
@@ -83,6 +94,7 @@ class TemplateBacktestWorker;   // 作业线程上的干活对象（cpp 里定�
 class TemplateBacktestJob : public QObject {
     Q_OBJECT
 public:
+    // 20261031 ZJH 构造：接管评估器，起作业线程并把干活对象挪过去
     explicit TemplateBacktestJob(std::unique_ptr<ITemplateEvaluator> pEvaluator, QObject* pParent = nullptr);
     ~TemplateBacktestJob() override;   // 20261011 ZJH 先停、再等线程收尾（绝不在线程还活着时删干活对象）
 

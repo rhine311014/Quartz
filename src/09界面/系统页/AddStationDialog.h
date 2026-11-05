@@ -1,7 +1,8 @@
 #pragma once
 // ============================================================================
 // 20261024 ZJH P2-a3 「加工位」小框（第 2 级，从调机态左栏「＋ 加工位」开；原型 v13 stationDialog）。
-// 一行：检测 / 对位、名字；检测填相机（20261026 ZJH P2-c4：多台用顿号隔开、每台一个图像源），对位填拍照位置数（2–16 的偶数）、相机按点自动分空闲的。
+// 20261103 ZJH P5：对位另选工艺模板、运控平台（照原型 stationDialog；建好后在六步页里照样能改）。
+// 一行：检测 / 对位、名字；检测填相机（20261026 ZJH P2-c4：多台用顿号隔开、每台一个图像源；20261103 ZJH 另有台数框，补的自动起名），对位填拍照位置数（2–16 的偶数）、相机按点自动分空闲的。
 // 规则与「新建方案」框的一行同一套（NewSolution.h：nextFreeName / autoAlignCameras / newStationRowProblem）。
 // 「加工位」= 交给开框的人（fnCreate：组合根过产线闸、改方案、重装、重铺），拒了写红字、框不关；回车不等于「加工位」。
 // 原型的「照抄某工位的工具」「触发方式」a3 不做（新检测工位只带图像源、连续采集；触发在图像源里改）
@@ -15,14 +16,16 @@
 
 #include <functional>
 
-class QComboBox;
-class QLabel;
-class QLineEdit;
-class QPushButton;
-class QSpinBox;
+class QComboBox;  // 20261031 ZJH 前置声明：只用指针，免得头文件拖进整套控件头
+class QFormLayout;  // 20261103 ZJH 前置声明：表单（整行显隐）
+class QLabel;     // 20261031 ZJH 前置声明：标签
+class QLineEdit;  // 20261031 ZJH 前置声明：单行输入框
+class QPushButton;  // 20261031 ZJH 前置声明：按钮
+class QSpinBox;     // 20261031 ZJH 前置声明：整数调整框
 
 namespace quartz::ui {
 
+// 20261031 ZJH 「加工位」小框：选检测或对位、填名字与相机或拍照位置数，落进方案交给开框的人
 class AddStationDialog : public QDialog {
     Q_OBJECT
 public:
@@ -37,18 +40,31 @@ public:
 
     // 20261024 ZJH 用例入口
     QComboBox*   kindCombo() const { return m_pKind; }
-    QLineEdit*   nameEdit() const { return m_pName; }
-    QComboBox*   cameraCombo() const { return m_pCamera; }
-    QSpinBox*    positionsSpin() const { return m_pPositions; }
-    QLabel*      alignCamerasLabel() const { return m_pAlignCams; }
-    QLabel*      errorLabel() const { return m_pError; }
-    QPushButton* createButton() const { return m_pCreate; }
-    QPushButton* cancelButton() const { return m_pCancel; }
+    QLineEdit*   nameEdit() const { return m_pName; }  // 20261031 ZJH 名字输入框
+    QComboBox*   cameraCombo() const { return m_pCamera; }  // 20261031 ZJH 检测工位的相机下拉框
+    QSpinBox*    cameraCountSpin() const { return m_pCamCount; }      // 20261103 ZJH 检测工位的相机台数
+    QLabel*      inspectionCamerasLabel() const { return m_pInspectCams; }   // 20261103 ZJH 检测工位多台时列出的全部相机
+    QSpinBox*    positionsSpin() const { return m_pPositions; }  // 20261031 ZJH 对位工位的拍照位置数
+    QComboBox*   templateCombo() const { return m_pTemplate; }   // 20261103 ZJH P5 对位工位的工艺模板
+    QComboBox*   platformCombo() const { return m_pPlatform; }   // 20261103 ZJH P5 对位工位的运控平台
+    QLabel*      alignCamerasLabel() const { return m_pAlignCams; }  // 20261031 ZJH 对位工位按点分到的相机那行字
+    QLabel*      errorLabel() const { return m_pError; }             // 20261031 ZJH 拒绝原因的红字标签
+    QPushButton* createButton() const { return m_pCreate; }          // 20261031 ZJH 「加工位」按钮
+    QPushButton* cancelButton() const { return m_pCancel; }          // 20261031 ZJH 「取消」按钮
+    // 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：图像来源（同新建方案框）
+    QComboBox*   sourceCombo() const { return m_pSource; }           // 20261104 ZJH 0 相机 / 1 图片文件夹 / 2 单张图片
+    QString      sourcePath() const { return m_strSourcePath; }      // 20261104 ZJH 选好的路径（相机来源不用）
+    // 20261104 ZJH 用例口子：换掉选路径的真框（bFolder 真 = 选目录；交回路径，取消交回空）
+    void setPickPathFn(std::function<QString(bool bFolder, const QString& strStart)> fn) { m_fnPickPath = std::move(fn); }
 
 private:
+    void syncSourcePath();  // 20261104 ZJH P5-5 来源一行：相机藏路径、读盘的写选了什么
+    void pickSourcePath();  // 20261104 ZJH P5-5 选文件夹 / 图片（换成读盘来源时当场弹，「选…」再弹）
     void onKindChanged();   // 20261024 ZJH 切检测 / 对位：格子显隐、没改过的缺省名跟着换
     void syncAlign();       // 20261024 ZJH 对位：按点重分相机
     QStringList alignCameras() const;   // 20261024 ZJH 对位：按点分到的相机
+    void syncInspect();     // 20261103 ZJH 检测：按台数重列相机
+    QStringList inspectionCameras() const;   // 20261103 ZJH 检测：相机格按台数补齐后的全部相机
     void onCreate();        // 20261024 ZJH 「加工位」
 
     QStringList m_lstKnownCameras;   // 20261024 ZJH 方案里的相机名
@@ -59,14 +75,25 @@ private:
     QString     m_strWarning;        // 20261024 ZJH 加成了的附带告警
     QComboBox*   m_pKind = nullptr;        // 20261024 ZJH 检测 / 对位
     QLineEdit*   m_pName = nullptr;        // 20261024 ZJH 名字
-    QLabel*      m_pCameraLabel = nullptr; // 20261024 ZJH 「相机」标签（对位时藏）
+    QLabel*      m_pCameraLabel = nullptr;  // 20261024 ZJH 「相机」标签（对位时藏）
     QComboBox*   m_pCamera = nullptr;      // 20261024 ZJH 检测：相机
+    QSpinBox*    m_pCamCount = nullptr;    // 20261103 ZJH 检测：相机台数
+    QWidget*     m_pCameraBox = nullptr;   // 20261103 ZJH 检测：相机格 + 台数那一块（对位时藏）
+    QLabel*      m_pInspectCams = nullptr; // 20261103 ZJH 检测：多台时列出的全部相机
+    QFormLayout* m_pForm = nullptr;        // 20261103 ZJH 表单（整行显隐）
     QLabel*      m_pPosLabel = nullptr;    // 20261024 ZJH 「拍照位置」标签（检测时藏）
     QSpinBox*    m_pPositions = nullptr;   // 20261024 ZJH 对位：拍照位置数
     QLabel*      m_pAlignCams = nullptr;   // 20261024 ZJH 对位：按点分到的相机
+    QComboBox*   m_pTemplate = nullptr;    // 20261103 ZJH P5 对位：工艺模板（引导对位 / 贴装 / 只拾取）
+    QComboBox*   m_pPlatform = nullptr;    // 20261103 ZJH P5 对位：运控平台（XYθ / UVW / θXY / 机械手；这个版本不支持的灰着）
     QLabel*      m_pError = nullptr;       // 20261024 ZJH 拒绝原因（红字）
     QPushButton* m_pCancel = nullptr;      // 20261024 ZJH 取消
     QPushButton* m_pCreate = nullptr;      // 20261024 ZJH 加工位
+    QComboBox*   m_pSource = nullptr;      // 20261104 ZJH P5-5 图像来源
+    QPushButton* m_pSourcePick = nullptr;  // 20261104 ZJH P5-5 「选…」
+    QLabel*      m_pSourcePath = nullptr;  // 20261104 ZJH P5-5 选好的路径（中间省略）
+    QString      m_strSourcePath;          // 20261104 ZJH P5-5 选好的路径全文
+    std::function<QString(bool, const QString&)> m_fnPickPath;   // 20261104 ZJH P5-5 用例换掉真框（空 = 弹系统文件框）
 };
 
 }  // namespace quartz::ui

@@ -61,7 +61,7 @@ bool parseImport(const QString& strName, const QByteArray& baJson, QJsonObject* 
         return false;                                               // 20261014 ZJH 读不进
     }
     QJsonParseError pe;                                             // 20261014 ZJH JSON 解析结果
-    const QJsonDocument doc = QJsonDocument::fromJson(baJson, &pe); // 20261014 ZJH 解析文件内容
+    const QJsonDocument doc = QJsonDocument::fromJson(baJson, &pe);  // 20261014 ZJH 解析文件内容
     if (pe.error != QJsonParseError::NoError || !doc.isObject()) {  // 20261014 ZJH 不是 JSON 对象（MERLIC 手册样例三少逗号就是这种）
         if (pErr) *pErr = QCoreApplication::translate("AcqSequenceListModel", "「%1」不是合法的 JSON 对象：%2（第 %3 个字符附近）").arg(strName, pe.errorString()).arg(pe.offset);   // 20261014 ZJH 点名序列名、解析器原因与位置
         return false;                                               // 20261014 ZJH 读不进

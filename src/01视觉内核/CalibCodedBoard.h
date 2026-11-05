@@ -53,7 +53,7 @@ struct CalibCodedBoardSpec {
     // 其余几个参数（掩模、两个 sigma、最小夹角）用 HALCON 文档缺省值，且 sigma 有硬性取值区间
     // （SigmaW ∈ [2,3]、SigmaD ∈ [0.6,1]），越界报的是「控制参数 3 取值错误」这种看不出是哪一个的错
     double  dMinGrad = 20.0;
-    double  dMinApparentness = 90.0;
+    double  dMinApparentness = 90.0;  // 20261031 ZJH 角点显著度下限
     // 20260913 ZJH DataMatrix 模块尺寸的**搜索梯队**（像素）。不是「开一个大范围」——实测
     // 开成 2–100 时 3648×5472 的真图上**一个码都解不出来**（搜索空间炸了），
     // 缩到 15–60 立刻解出 13 个。而不同放大倍率下模块能差一个数量级
@@ -76,7 +76,11 @@ struct CalibBoardCode {
     double  dRow = 0.0, dCol = 0.0;      // 码中心像素
     // 20260913 ZJH 码内容里那对数字的原值。**单位看 bUnitFromCode**：
     // 为假时是「格」，为真时是 strUnit 所写的物理单位（目前只见过 MM）
+    // 20261029 ZJH 全仓审核 A2-17：这一对是取整后的（给界面显示）；折算格坐标用下面不取整的原值
     int     nCellX = 0, nCellY = 0;
+    // 20261029 ZJH 全仓审核 A2-17：码文里那对数字的原值（不取整）。小数毫米格距的板（0.5 mm 板写「2.5,5 … MM」）先取整就错格：
+    // lround(2.5) = 3 → 6 格，真值 5 格。折成格坐标一律用它（calibBoardCodeCell）
+    double  dCodeX = 0.0, dCodeY = 0.0;
     // 20260913 ZJH 内容里带了单位字段（如 MM）时为 true。此时上面那对数字是**毫米**，
     // 检测器会先除以格距把它折成「格」再去拟板→像素映射——折在入口一处，
     // 下游的吸附、去重、物理坐标就只有一条路径，不必到处判这个标志
@@ -84,11 +88,19 @@ struct CalibBoardCode {
     QString strUnit;                     // 内容里写的单位，没有则空
 };
 
+// 20261029 ZJH 全仓审核 A2-17：码文本 → CalibBoardCode（检测器内部原来的 parseCodeText，公开出来给用例直接钉）。
+// 参数：strText - 码原文；strSep - X 与 Y 之间的分隔符；pOut - 解析结果。返回：对得上约定（两段数字，可带 V/P/单位字段）
+bool calibParseBoardCode(const QString& strText, const QString& strSep, CalibBoardCode* pOut);
+// 20261029 ZJH 全仓审核 A2-17：一个码在板上的格坐标（拟板→像素映射用的那一对数）。码带单位（MM）时按格距折成格，简式就是格本身。
+// 参数：code - 解析好的码；dCellPitchMm - 格距（mm，> 0）；pCellX / pCellY - 回写格坐标
+void calibBoardCodeCell(const CalibBoardCode& code, double dCellPitchMm, double* pCellX, double* pCellY);
+
+// 20261031 ZJH 一张图的检测结果：成败、解出的码、定了身份的角点，以及诊断数
 struct CalibBoardDetection {
-    bool                      bOk = false;
-    QString                   strError;
-    QVector<CalibBoardCode>   vecCodes;
-    QVector<CalibBoardCorner> vecCorners;
+    bool                      bOk = false;  // 20261031 ZJH 检测是否成功
+    QString                   strError;     // 20261031 ZJH 失败原因，成功时为空
+    QVector<CalibBoardCode>   vecCodes;     // 20261031 ZJH 解出的全部码
+    QVector<CalibBoardCorner> vecCorners;   // 20261031 ZJH 定了身份的角点
     // ---- 诊断。现场看这几个数判断「这张图能不能用」 ----
     int    nRawCorners = 0;              // points_sojka 原始检出数（含码内部与噪声）
     double dCellPitchPx = 0.0;           // 实测格距（像素），与标称对不上就是板/镜头选错了
@@ -104,14 +116,15 @@ struct CalibBoardDetection {
     // 加密后远多于整格 ⇒ 格距填大了；放粗后仍与整格相当 ⇒ 格距填小了。
     // 留在结构体里是为了排障时能直接看见判据本身，而不是只看到一句结论
     int    nSnapAtFullPeriod = 0;
-    int    nSnapAtHalfPeriod = 0;
-    int    nSnapAtDoublePeriod = 0;
+    int    nSnapAtHalfPeriod = 0;  // 20261031 ZJH 格距按一半吸附时吸到的格点数
+    int    nSnapAtDoublePeriod = 0;  // 20261031 ZJH 格距按两倍吸附时吸到的格点数
     // 20260913 ZJH 最终用上的是 vecModuleWindows 里的第几档（-1 = 一个码都没解出）。
     // 现场排障时这个数最有用：它直接告诉你这套光学放大下模块有多大，下次可以把梯队调窄
     int    nModuleWindowUsed = -1;
-    QString strHint;
+    QString strHint;  // 20261031 ZJH 给操作员看的一句提示
 };
 
+// 20261031 ZJH 编码棋盘格检测器，只有一个静态入口
 class CalibCodedBoardDetector {
 public:
     // 20260913 ZJH 检出一张图上的全部角点与身份。至少要 2 个码才定得出板的姿态；

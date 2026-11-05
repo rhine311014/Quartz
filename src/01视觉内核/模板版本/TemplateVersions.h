@@ -46,22 +46,26 @@ QString versionStoreSegment(const QString& strText);
 // 20261011 ZJH 版本库：管一个资产前缀下全部条目的清单
 class TemplateVersionStore {
 public:
-    TemplateVersionStore(const QString& strRecipesDir, const QString& strAssetPrefix);
+    TemplateVersionStore(const QString& strRecipesDir, const QString& strAssetPrefix);  // 20261031 ZJH strRecipesDir 是 recipes 目录，strAssetPrefix 是资产前缀
     // 20261011 ZJH 某条目的清单文件（绝对路径）
     QString manifestPath(const QString& strStation, const QString& strFileKey) const;
     // 20261011 ZJH 读清单。文件不在 = 空表、返回真；文件坏了返回假并说原因（**不当空表**——当空会让下一次追加把历史整份冲掉）
-    bool load(const QString& strStation, const QString& strFileKey, QVector<TemplateVersion>* pOut, QJsonObject* pLastBacktest, QString* pErr) const;
-    // 20261011 ZJH 追加一版：号 = 已有最大号 + 1（写进 *pV）；清单坏了拒绝追加
+    // 20261029 ZJH 全仓审核 A1-6：给了 strEntryKey 就核清单里记的条目键——文件名净化后会撞名（「形状匹配 2」与「形状匹配_2」），
+    // 清单记的是别的条目时返回假并说原因（不把别人的版本当自己的列出 / 撤回）。清单没记条目键（更早的格式）照读；不给 = 不核（只看状态的读）
+    bool load(const QString& strStation, const QString& strFileKey, QVector<TemplateVersion>* pOut, QJsonObject* pLastBacktest, QString* pErr,
+              const QString& strEntryKey = QString()) const;
+    // 20261011 ZJH 追加一版：号 = 已有最大号 + 1（写进 *pV）；清单坏了拒绝追加。20261029 ZJH A1-6：清单记的是别的条目时同样拒绝
     bool append(const QString& strStation, const QString& strFileKey, const QString& strEntryKey, TemplateVersion* pV, QString* pErr);
-    // 20261011 ZJH 记「最近一次回测」（通过与没通过都记）
+    // 20261011 ZJH 记「最近一次回测」（通过与没通过都记）。20261029 ZJH A1-6：清单记的是别的条目时拒绝
     bool setLastBacktest(const QString& strStation, const QString& strFileKey, const QString& strEntryKey, const QJsonObject& o, QString* pErr);
     QString recipesDir() const { return m_strRecipesDir; }   // 20261011 ZJH recipes 目录（文件相对它）
 
 private:
     // 20261015 ZJH Q12c-T2（裁定 Q12c-R3）：同一份清单的读与写在本进程里按清单路径互斥——模板状态挪到后台线程读之后，界面线程同时追加会撞上
     // （Windows 上读的一方开着文件，QSaveFile 提交的改名替换就失败）。公开的 load / append / setLastBacktest 各取一次锁，下面两个不取锁、只在锁内调
-    bool loadUnlocked(const QString& strPath, QVector<TemplateVersion>* pOut, QJsonObject* pLastBacktest, QString* pErr) const;
-    bool save(const QString& strPath, const QString& strEntryKey, const QVector<TemplateVersion>& vec, const QJsonObject& last, QString* pErr) const;
+    // 20261029 ZJH 全仓审核 A1-6：strEntryKey 非空时核清单里记的条目键（见 load）
+    bool loadUnlocked(const QString& strPath, const QString& strEntryKey, QVector<TemplateVersion>* pOut, QJsonObject* pLastBacktest, QString* pErr) const;
+    bool save(const QString& strPath, const QString& strEntryKey, const QVector<TemplateVersion>& vec, const QJsonObject& last, QString* pErr) const;  // 20261031 ZJH 把整份清单原子写回文件（不取锁，只在锁内调）
     QString m_strRecipesDir;    // recipes 目录
     QString m_strAssetPrefix;   // 资产前缀（assetPrefixOf）
 };

@@ -11,6 +11,9 @@
 #include <QVariantMap>
 #include <HalconCpp.h>
 #include <cmath>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 #include <limits>
 using namespace quartz::vision;
 using namespace quartz::abi;
@@ -336,7 +339,8 @@ TEST_CASE("卡尺: 单边找位在带角度的框上符号正确（φ=90° 的�
     ps.set("min", -1e9); ps.set("max", 1e9);
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
     REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
-    INFO("首边有符号位置 " << table.scalar("卡尺.value")[0].toDouble() << "（真值 −11.5；写成 +sin 会给 +11.5）");
+    const double dFirstValue = table.scalar("卡尺.value")[0].toDouble();   // 20261103 ZJH 先拷出来：INFO 是惰性的，下面同一张表还要换边、换图重跑，再有断言失败时会回头读重跑后的表（缺键就是空表取 [0]、Debug 断言弹框挂住整个进程）
+    INFO("首边有符号位置 " << dFirstValue << "（真值 −11.5；写成 +sin 会给 +11.5）");
     CHECK(table.scalar("卡尺.value")[0].toDouble() == doctest::Approx(-11.5).epsilon(0.02));
     CHECK(table.scalar("卡尺.edge1Row")[0].toDouble() == doctest::Approx(111.5).epsilon(0.02));
 
@@ -611,4 +615,287 @@ TEST_CASE("Q16a review caliper: uneven spacing gives different min and max pitch
     CHECK(first(table, "卡尺.pitchMin") == doctest::Approx(18.0).epsilon(0.01));
     CHECK(first(table, "卡尺.pitchMax") == doctest::Approx(22.0).epsilon(0.01));
     CHECK(first(table, "卡尺.pitchMean") == doctest::Approx(20.0).epsilon(0.01));
+}
+
+// ============================================================================
+// 20261103 ZJH 用户 11-03「这个曲线图不友好…还有找不到边的情况」：卡尺「自动」找边（多尺度 + 信噪比，照用户 DEMO）与新波形
+// ============================================================================
+namespace {
+// 20261103 ZJH 跑一帧卡尺：ps 套进去、图放进「图像源.image」，交回状态，错误写 *pErr
+ToolStatus runCaliperOnce(ITool& tool, const ParamSet& ps, const HImage& img, ResultTable* pTable, QString* pErr, const HHomMat2D* pBase = nullptr) {
+    QString strErr;
+    REQUIRE_MESSAGE(tool.applyParams(ps, &strErr), strErr.toStdString());
+    pTable->setImage("图像源", "image", img);
+    RunContext rc; rc.pTable = pTable;
+    ToolContext ctx(rc); ctx.strNode = "cal";
+    if (pBase) ctx.hoBase = *pBase;   // 20261103 ZJH 给了基准就用它
+    const ToolStatus st = tool.run(ctx);
+    if (pErr) *pErr = ctx.strError;
+    return st;
+}
+}   // namespace
+
+TEST_CASE("11-03 caliper auto: single edge nearest the box centre, the polarity filter, first and last; values are the signed position like the threshold mode") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCaliper(registry);
+    REQUIRE(pTool);
+    ParamSet ps;
+    ps.set("measureRoi", rect2(100, 100, 0.0, 60, 10));   // 20261103 ZJH 框跨列 40..160：79.5 ↑、119.5 ↓
+    ps.set("method", "auto");
+    ps.set("mode", "pos");
+    ps.set("edgeSelect", "center");   // 20261103 ZJH 离框中心（列 100）最近：119.5（19.5）比 79.5（20.5）近
+    ResultTable table;
+    QString strErr;
+    CHECK(runCaliperOnce(*pTool, ps, barImage(), &table, &strErr) == ToolStatus::Ok);
+    CHECK(table.scalar("cal.ok").value(0).toBool());
+    CHECK(std::abs(table.scalar("cal.value").value(0).toDouble() - 19.5) < 0.2);
+    CHECK(std::abs(table.scalar("cal.edge1Col").value(0).toDouble() - 119.5) < 0.2);
+    CHECK(table.scalar("cal.amplitude").value(0).toDouble() < -100.0);   // 20261103 ZJH 亮→暗、台阶约 190（估计值）
+    ps.set("transition", "positive");   // 20261103 ZJH 只要暗→亮
+    CHECK(runCaliperOnce(*pTool, ps, barImage(), &table, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("cal.value").value(0).toDouble() + 20.5) < 0.2);
+    ps.set("transition", "all");
+    ps.set("edgeSelect", "first");
+    CHECK(runCaliperOnce(*pTool, ps, barImage(), &table, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("cal.edge1Col").value(0).toDouble() - 79.5) < 0.2);
+    ps.set("edgeSelect", "last");
+    CHECK(runCaliperOnce(*pTool, ps, barImage(), &table, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("cal.edge1Col").value(0).toDouble() - 119.5) < 0.2);
+    // 20261103 ZJH 均匀图：没有清楚的边——业务 NG、状态 Ok、报文以「量不到边」开头、说清是信噪比不够
+    HImage flat; flat.GenImageConst("byte", 200, 200); flat = flat.ScaleImage(0.0, 100.0);
+    CHECK(runCaliperOnce(*pTool, ps, flat, &table, &strErr) == ToolStatus::Ok);
+    CHECK(std::isnan(table.scalar("cal.value").value(0).toDouble()));
+    CHECK_FALSE(table.scalar("cal.ok").value(0).toBool());
+    CHECK(strErr.startsWith(QStringLiteral("量不到边")));
+    CHECK(strErr.contains(QStringLiteral("信噪比")));
+}
+
+TEST_CASE("11-03 caliper auto: pairs give the width like measure_pairs; a box holding one edge says it found only one and which polarity; the threshold mode now says the same") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCaliper(registry);
+    REQUIRE(pTool);
+    ParamSet ps;
+    ps.set("measureRoi", rect2(100, 100, 0.0, 60, 10));
+    ps.set("method", "auto");   // 20261103 ZJH 缺省边对
+    ResultTable table;
+    QString strErr;
+    CHECK(runCaliperOnce(*pTool, ps, barImage(), &table, &strErr) == ToolStatus::Ok);
+    CHECK(table.scalar("cal.ok").value(0).toBool());
+    CHECK(std::abs(table.scalar("cal.value").value(0).toDouble() - 40.0) < 0.2);   // 20261103 ZJH 同 measure_pairs 的 40
+    CHECK(table.scalar("cal.count").value(0).toInt() == 1);
+    // 20261103 ZJH 两条竖条：两对、同宽 20（全部边对与 widest 并列取先出现的）
+    CHECK(runCaliperOnce(*pTool, ps, twoBarImage(), &table, &strErr) == ToolStatus::Ok);
+    CHECK(table.scalar("cal.count").value(0).toInt() == 2);
+    CHECK(std::abs(table.scalar("cal.value").value(0).toDouble() - 20.0) < 0.2);
+    // 20261103 ZJH 框只罩住一条边（列 45..95：79.5 ↑）：凑不成对——说只找到 1 条、暗→亮 1 条
+    ps.set("measureRoi", rect2(100, 70, 0.0, 25, 10));
+    CHECK(runCaliperOnce(*pTool, ps, barImage(), &table, &strErr) == ToolStatus::Ok);
+    CHECK(std::isnan(table.scalar("cal.value").value(0).toDouble()));
+    CHECK(strErr.startsWith(QStringLiteral("量不到边对")));
+    CHECK(strErr.contains(QStringLiteral("只找到 1 条边")));
+    CHECK(strErr.contains(QStringLiteral("暗→亮 1 条")));
+    // 20261103 ZJH 阈值档同一个框：报文前半照旧（量不到边对（threshold=20）），后面接为什么
+    ps.set("method", "threshold");
+    CHECK(runCaliperOnce(*pTool, ps, barImage(), &table, &strErr) == ToolStatus::Ok);
+    CHECK(strErr.startsWith(QStringLiteral("量不到边对（threshold=20）")));
+    CHECK(strErr.contains(QStringLiteral("过阈值的边只有 1 条")));
+}
+
+TEST_CASE("11-03 caliper waveform: one map per trial run — strip, projection, filtered and gate of equal length, a selectable peak at the edge carrying its lock values, the measured edge; off in production") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCaliper(registry);
+    REQUIRE(pTool);
+    ParamSet ps;
+    ps.set("measureRoi", rect2(100, 100, 0.0, 60, 10));
+    ps.set("method", "auto");
+    ps.set("mode", "pos");
+    ps.set("edgeSelect", "center");
+    ResultTable table;
+    QString strErr;
+    CHECK(runCaliperOnce(*pTool, ps, barImage(), &table, &strErr) == ToolStatus::Ok);
+    CHECK(table.scalar("cal.wave").isEmpty());   // 20261103 ZJH 产线上（没开幅值曲线）不写
+    ps.set("outputProfile", true);
+    CHECK(runCaliperOnce(*pTool, ps, barImage(), &table, &strErr) == ToolStatus::Ok);
+    const QVariantList lstWave = table.scalar("cal.wave");
+    REQUIRE(lstWave.size() == 1);
+    const QVariantMap w = lstWave.first().toMap();
+    CHECK(w.value("method").toString() == QStringLiteral("auto"));
+    const int nCols = w.value("cols").toInt();
+    CHECK(nCols == w.value("proj").toList().size());
+    CHECK(nCols == w.value("filt").toList().size());
+    CHECK(nCols == w.value("env").toList().size());
+    CHECK(w.value("rows").toInt() == 21);   // 20261103 ZJH 2 × 半宽 10 + 1
+    CHECK(QByteArray::fromBase64(w.value("strip64").toString().toLatin1()).size() == 21 * nCols);
+    CHECK(w.value("clickable").toBool());
+    CHECK(w.value("reliable").toBool());
+    const QVariantList lstEdges = w.value("edges").toList();
+    REQUIRE(lstEdges.size() == 1);
+    CHECK(std::abs(lstEdges.first().toDouble() - 79.5) < 0.2);   // 20261103 ZJH 线上位置：119.5 − 40
+    bool bFound = false;   // 20261103 ZJH 边上有一个可选的峰、带着锁定要写的值
+    for (const QVariant& v : w.value("peaks").toList()) {
+        const QVariantMap pk = v.toMap();
+        if (std::abs(pk.value("t").toDouble() - 79.5) > 1.0) continue;
+        bFound = pk.value("sel").toBool() && pk.value("ls").toDouble() > 0.0 && pk.value("lc").toDouble() > 0.0 && pk.value("lm").toDouble() >= 4.0;
+    }
+    CHECK(bFound);
+    // 20261103 ZJH 阈值档：门槛是一条直线（= 阈值），峰的幅值口径同 HALCON
+    ps.set("method", "threshold");
+    CHECK(runCaliperOnce(*pTool, ps, barImage(), &table, &strErr) == ToolStatus::Ok);
+    const QVariantMap wt = table.scalar("cal.wave").value(0).toMap();
+    CHECK(wt.value("method").toString() == QStringLiteral("threshold"));
+    CHECK(wt.value("env").toList().value(0).toDouble() == doctest::Approx(20.0));
+    CHECK(wt.value("edges").toList().size() == 1);
+}
+
+TEST_CASE("11-03 caliper auto lock: locked to the rising edge it measures that one; when the part lacks it the caliper says the locked edge is gone instead of measuring the other") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCaliper(registry);
+    REQUIRE(pTool);
+    ParamSet ps;
+    ps.set("measureRoi", rect2(100, 100, 0.0, 60, 10));
+    ps.set("method", "auto");
+    ps.set("mode", "pos");
+    ps.set("edgeSelect", "position");   // 20261103 ZJH 锁定列 79.5 那条暗→亮（参考图上的点；基准是单位阵）
+    ps.set("lockRow", 100.0);
+    ps.set("lockCol", 79.5);
+    ps.set("lockPolarity", 1);
+    ps.set("lockSigma", 1.0);
+    ps.set("lockContrast", 70.0);
+    ps.set("lockTol", 15.0);
+    ResultTable table;
+    QString strErr;
+    CHECK(runCaliperOnce(*pTool, ps, barImage(), &table, &strErr) == ToolStatus::Ok);
+    CHECK(table.scalar("cal.ok").value(0).toBool());
+    CHECK(std::abs(table.scalar("cal.edge1Col").value(0).toDouble() - 79.5) < 0.2);
+    // 20261103 ZJH 评审：挪框（中心右移 10 列）——锁的是参考图上的点，照样量那一条
+    ps.set("measureRoi", rect2(100, 110, 0.0, 60, 10));
+    CHECK(runCaliperOnce(*pTool, ps, barImage(), &table, &strErr) == ToolStatus::Ok);
+    CHECK(table.scalar("cal.ok").value(0).toBool());
+    CHECK(std::abs(table.scalar("cal.edge1Col").value(0).toDouble() - 79.5) < 0.2);
+    // 20261103 ZJH 框挪开到够不着它（列 130..190）：说「不在框里了」，不量别的
+    ps.set("measureRoi", rect2(100, 160, 0.0, 30, 10));
+    CHECK(runCaliperOnce(*pTool, ps, barImage(), &table, &strErr) == ToolStatus::Ok);
+    CHECK(std::isnan(table.scalar("cal.value").value(0).toDouble()));
+    CHECK(strErr.contains(QStringLiteral("不在框里了")));
+    ps.set("measureRoi", rect2(100, 100, 0.0, 60, 10));
+    // 20261103 ZJH 换一件：只有右边那条亮→暗（左边整片亮）——暗→亮那条没了
+    HImage img; img.GenImageConst("byte", 200, 200); img = img.ScaleImage(0.0, 30.0);
+    HRegion half; half.GenRectangle1(0.0, 0.0, 199.0, 119.0);
+    img = img.PaintRegion(half, 220.0, "fill");
+    CHECK(runCaliperOnce(*pTool, ps, img, &table, &strErr) == ToolStatus::Ok);
+    CHECK(std::isnan(table.scalar("cal.value").value(0).toDouble()));
+    CHECK(strErr.contains(QStringLiteral("不见了")));
+}
+
+TEST_CASE("11-03 caliper auto review: a vertical box (phi = 90 degrees) measures along -row with the right sign; auto pairs give gaps and pitches; the threshold mode picks nearest the centre or the lock numerically") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCaliper(registry);
+    REQUIRE(pTool);
+    ResultTable table;
+    QString strErr;
+    // 20261103 ZJH 横条（行 80..119 亮）+ 竖直框：主轴 (−sinφ, cosφ) = (−1, 0)，从行 160 往上量到行 40——119.5 是暗→亮（t = 40.5）、79.5 是亮→暗（t = 80.5）
+    HImage imgH; imgH.GenImageConst("byte", 200, 200); imgH = imgH.ScaleImage(0.0, 30.0);
+    HRegion barH; barH.GenRectangle1(80.0, 0.0, 119.0, 199.0);
+    imgH = imgH.PaintRegion(barH, 220.0, "fill");
+    ParamSet ps;
+    ps.set("measureRoi", rect2(100, 100, M_PI / 2.0, 60, 10));
+    ps.set("method", "auto");
+    ps.set("mode", "pos");
+    ps.set("edgeSelect", "center");   // 20261103 ZJH 离框中心最近：t = 40.5（19.5）比 80.5（20.5）近
+    CHECK(runCaliperOnce(*pTool, ps, imgH, &table, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("cal.value").value(0).toDouble() + 19.5) < 0.2);   // 20261103 ZJH 有符号位置 = t − len1
+    CHECK(std::abs(table.scalar("cal.edge1Row").value(0).toDouble() - 119.5) < 0.2);
+    CHECK(std::abs(table.scalar("cal.edge1Col").value(0).toDouble() - 100.0) < 0.2);
+    CHECK(table.scalar("cal.amplitude").value(0).toDouble() > 0.0);   // 20261103 ZJH 沿量测方向暗→亮
+    // 20261103 ZJH 自动档边对：两条竖条 → 两对同宽 20、间隙 40（79.5 → 119.5）、中心距 60
+    ParamSet pp;
+    pp.set("measureRoi", rect2(100, 100, 0.0, 60, 10));
+    pp.set("method", "auto");
+    CHECK(runCaliperOnce(*pTool, pp, twoBarImage(), &table, &strErr) == ToolStatus::Ok);
+    CHECK(table.scalar("cal.count").value(0).toInt() == 2);
+    REQUIRE(table.scalar("cal.gaps").size() == 1);
+    CHECK(std::abs(table.scalar("cal.gaps").value(0).toDouble() - 40.0) < 0.3);
+    REQUIRE(table.scalar("cal.pitches").size() == 1);
+    CHECK(std::abs(table.scalar("cal.pitches").value(0).toDouble() - 60.0) < 0.3);
+    // 20261103 ZJH 阈值档的两档新取边：离框中心最近（119.5）、指定位置（锁 79.5 那条）
+    ParamSet pt;
+    pt.set("measureRoi", rect2(100, 100, 0.0, 60, 10));
+    pt.set("mode", "pos");
+    pt.set("edgeSelect", "center");
+    CHECK(runCaliperOnce(*pTool, pt, barImage(), &table, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("cal.edge1Col").value(0).toDouble() - 119.5) < 0.2);
+    pt.set("edgeSelect", "position");
+    pt.set("lockRow", 100.0);
+    pt.set("lockCol", 79.5);
+    pt.set("lockPolarity", 1);
+    CHECK(runCaliperOnce(*pTool, pt, barImage(), &table, &strErr) == ToolStatus::Ok);
+    CHECK(std::abs(table.scalar("cal.edge1Col").value(0).toDouble() - 79.5) < 0.2);
+}
+
+TEST_CASE("11-03 caliper auto review: the lock follows the base frame (the part moved 30 columns); a texture boundary with no brightness step is found through the texture channel") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadCaliper(registry);
+    REQUIRE(pTool);
+    ResultTable table;
+    QString strErr;
+    // 20261103 ZJH 锁定参考图上列 79.5 那条暗→亮；这一件整体右移 30 列、基准平移 (0, 30)：量到的是 109.5，不是参考图坐标原样的 79.5
+    ParamSet ps;
+    ps.set("measureRoi", rect2(100, 100, 0.0, 60, 10));
+    ps.set("method", "auto");
+    ps.set("mode", "pos");
+    ps.set("edgeSelect", "position");
+    ps.set("lockRow", 100.0);
+    ps.set("lockCol", 79.5);
+    ps.set("lockPolarity", 1);
+    ps.set("lockSigma", 1.0);
+    ps.set("lockContrast", 70.0);
+    ps.set("lockTol", 15.0);
+    HHomMat2D base;
+    base.HomMat2dIdentity();
+    base = base.HomMat2dTranslate(0.0, 30.0);
+    CHECK(runCaliperOnce(*pTool, ps, barImage(30.0), &table, &strErr, &base) == ToolStatus::Ok);
+    CHECK(table.scalar("cal.ok").value(0).toBool());
+    CHECK(std::abs(table.scalar("cal.edge1Col").value(0).toDouble() - 109.5) < 0.2);
+    // 20261103 ZJH 纹理分界：左边一像素一格的棋盘（60 / 200，均值 130）、右边平的 130——亮度没有台阶，只有粗糙 → 光滑；框半宽 5（会自动加宽到 15）
+    HImage tex; tex.GenImageConst("byte", 200, 200);
+    {
+        std::vector<Hlong> vecR, vecC;    // 20261103 ZJH 坐标
+        std::vector<double> vecV;         // 20261103 ZJH 灰度
+        for (Hlong r = 0; r < 200; ++r) {
+            for (Hlong c = 0; c < 200; ++c) {
+                vecR.push_back(r); vecC.push_back(c);
+                vecV.push_back(c < 100 ? (((r + c) % 2) == 0 ? 60.0 : 200.0) : 130.0);
+            }
+        }
+        tex.SetGrayval(HTuple(vecR.data(), static_cast<Hlong>(vecR.size())), HTuple(vecC.data(), static_cast<Hlong>(vecC.size())),
+                       HTuple(vecV.data(), static_cast<Hlong>(vecV.size())));
+    }
+    ParamSet pt;
+    pt.set("measureRoi", rect2(100, 100, 0.0, 40, 5));
+    pt.set("method", "auto");
+    pt.set("mode", "pos");
+    pt.set("edgeSelect", "center");
+    pt.set("outputProfile", true);
+    CHECK(runCaliperOnce(*pTool, pt, tex, &table, &strErr) == ToolStatus::Ok);
+    CHECK_MESSAGE(table.scalar("cal.ok").value(0).toBool(), strErr.toStdString());
+    CHECK(std::abs(table.scalar("cal.edge1Col").value(0).toDouble() - 99.5) < 2.0);
+    const QVariantMap w = table.scalar("cal.wave").value(0).toMap();
+    CHECK(w.value("channel").toInt() == 1);   // 20261103 ZJH 纹理通道
+    CHECK(w.value("rows").toInt() == 31);     // 20261103 ZJH 加宽到半宽 15（2 × 15 + 1 条）
+    // 20261103 ZJH 区域图方向（同 DEMO）：沿量测方向从左往右看，左手边（φ=0 时是图像上方）画在上面——上暗下亮的图，区域图第 0 行暗、最后一行亮
+    HImage half; half.GenImageConst("byte", 200, 200); half = half.ScaleImage(0.0, 50.0);
+    HRegion lower; lower.GenRectangle1(100.0, 0.0, 199.0, 199.0);
+    half = half.PaintRegion(lower, 200.0, "fill");
+    ParamSet pw;
+    pw.set("measureRoi", rect2(100, 100, 0.0, 40, 10));
+    pw.set("method", "auto");
+    pw.set("mode", "pos");
+    pw.set("outputProfile", true);
+    runCaliperOnce(*pTool, pw, half, &table, &strErr);
+    const QVariantMap wh = table.scalar("cal.wave").value(0).toMap();
+    const QByteArray baStrip = QByteArray::fromBase64(wh.value("strip64").toString().toLatin1());
+    const int nCols = wh.value("cols").toInt();
+    REQUIRE(baStrip.size() == wh.value("rows").toInt() * nCols);
+    CHECK(static_cast<unsigned char>(baStrip.at(nCols / 2)) < 128);                    // 20261103 ZJH 第 0 行（行 90）暗
+    CHECK(static_cast<unsigned char>(baStrip.at(baStrip.size() - nCols / 2)) > 128);    // 20261103 ZJH 最后一行（行 110）亮
 }

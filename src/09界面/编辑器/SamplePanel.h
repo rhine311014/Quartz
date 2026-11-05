@@ -4,9 +4,9 @@
 // 只摆字与按钮、发信号；做事（存图、挑图、撤销）在编辑器控制器里
 #include <QWidget>
 
-class QComboBox;
-class QLabel;
-class QPushButton;
+class QComboBox;  // 20261031 ZJH 前置声明：训练在哪的下拉
+class QLabel;     // 20261031 ZJH 前置声明：各行文字
+class QPushButton;  // 20261031 ZJH 前置声明：各个按钮
 
 namespace quartz::ui {
 
@@ -50,22 +50,23 @@ struct SamplePanelState {
     QString strSettingsWhy;           // 灰的原因
 };
 
+// 20261031 ZJH 工作区说明栏的「样本」页：只摆字与按钮、发信号，做事在编辑器控制器
 class SamplePanel : public QWidget {
     Q_OBJECT
 public:
-    explicit SamplePanel(QWidget* pParent = nullptr);
-    void setState(const SamplePanelState& s);
-    const SamplePanelState& state() const { return m_state; }
+    explicit SamplePanel(QWidget* pParent = nullptr);  // 20261031 ZJH 建样本段与训练段的全部控件并接好信号
+    void setState(const SamplePanelState& s);          // 20261031 ZJH 按控制器算好的状态刷新整页文字、可用与显隐
+    const SamplePanelState& state() const { return m_state; }  // 20261031 ZJH 最近一次交进来的状态，用例读它核对
     // ---- 20261027 ZJH 用例口子（与点按钮同一条路；灰着 = 假）----
     bool pressAddCurrent(bool bOk);
-    bool pressPick(bool bOk);
+    bool pressPick(bool bOk);  // 20261031 ZJH 按「从生产里挑 OK / NG」，灰着返回假
     bool pressCancel();   // 20261027 ZJH 「停止挑图」（没在挑 = 假）
     // ---- 20261027 ZJH A4 用例口子（与点按钮同一条路；灰着 = 假）----
     bool pressSend();
-    bool pressDeploy();
-    bool pressAbandon();
-    bool pressRollback();
-    bool pressImport();
+    bool pressDeploy();   // 20261031 ZJH 按「部署到本配方」，藏着返回假
+    bool pressAbandon();  // 20261031 ZJH 按「放弃」，藏着返回假
+    bool pressRollback();           // 20261031 ZJH 按「退回上一版」，藏着返回假
+    bool pressImport();             // 20261031 ZJH 按「导入交付包」，灰着返回假
     void chooseWhere(int nWhere);   // 20261027 ZJH 选「训练在哪」（同用户选下拉）
 
 signals:
@@ -84,16 +85,16 @@ signals:
     void sharedRootRequested();           // 20261027 ZJH 点了「共享目录…」（选训练机共享目录）
 
 private:
-    SamplePanelState m_state;
-    QLabel*      m_pTitle = nullptr;
-    QLabel*      m_pModel = nullptr;
-    QLabel*      m_pCounts = nullptr;
-    QLabel*      m_pGate = nullptr;
-    QPushButton* m_pAddOk = nullptr;
-    QPushButton* m_pAddNg = nullptr;
-    QPushButton* m_pPickOk = nullptr;
-    QPushButton* m_pPickNg = nullptr;
-    QPushButton* m_pOpen = nullptr;
+    SamplePanelState m_state;             // 20261031 ZJH 最近一次交进来的状态
+    QLabel*      m_pTitle = nullptr;      // 20261031 ZJH 小标题「分类 · 样本」之类
+    QLabel*      m_pModel = nullptr;      // 20261031 ZJH 模型一行
+    QLabel*      m_pCounts = nullptr;     // 20261031 ZJH 样本计数一行
+    QLabel*      m_pGate = nullptr;       // 20261031 ZJH 门槛一句
+    QPushButton* m_pAddOk = nullptr;      // 20261031 ZJH 「当前图加为 OK」
+    QPushButton* m_pAddNg = nullptr;      // 20261031 ZJH 「当前图加为 NG」
+    QPushButton* m_pPickOk = nullptr;     // 20261031 ZJH 「从生产里挑 OK」
+    QPushButton* m_pPickNg = nullptr;     // 20261031 ZJH 「从生产 NG 里挑」
+    QPushButton* m_pOpen = nullptr;     // 20261031 ZJH 「打开样本文件夹」
     QPushButton* m_pCancel = nullptr;   // 20261027 ZJH 「停止挑图」（挑的时候才露）
     // ---- 20261027 ZJH A4 训练段 ----
     QLabel*      m_pTrainTitle = nullptr;   // 「训练」小标题
@@ -107,7 +108,7 @@ private:
     QPushButton* m_pExe = nullptr;          // 训练设置：姊妹项目…
     QPushButton* m_pShare = nullptr;        // 训练设置：共享目录…
     bool         m_bSyncing = false;        // 正在按状态摆下拉（不发 whereChanged）
-    QLabel*      m_pMessage = nullptr;
+    QLabel*      m_pMessage = nullptr;      // 20261031 ZJH 最近一次动作的结果一句
 };
 
 }   // namespace quartz::ui

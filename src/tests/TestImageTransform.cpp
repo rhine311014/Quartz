@@ -360,7 +360,7 @@ TEST_CASE("Q16c-P4 image transform: tile two images side by side or stacked, pad
         CHECK(out.Width().L() == 220);
         CHECK(out.Height().L() == 80);
         CHECK(out.GetGrayval(70, 50)[0].D() == doctest::Approx(0.0));    // 20261021 ZJH A 下面补的黑边
-        CHECK(out.GetGrayval(79, 219)[0].D() == doctest::Approx(100.0)); // 20261021 ZJH B 的右下角
+        CHECK(out.GetGrayval(79, 219)[0].D() == doctest::Approx(100.0));  // 20261021 ZJH B 的右下角
         imgB = imgB0;
     }
     // 20261021 ZJH 评审 A-8：像素类型不一样（8 位 + 16 位）：输入错、说像素类型（不是算子异常）

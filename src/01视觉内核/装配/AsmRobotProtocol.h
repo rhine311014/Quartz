@@ -42,7 +42,7 @@ struct AsmRobotMotionDef {
 // 20261012 ZJH Q9a-T4 机器人请求的设置（方案 robotReq 段，只在开着时写；设计 §1.6）：
 //   机械手 → 视觉：REQ <动作> [品种] [件号]        动作 = 命令号 1–8（同 PLC 命令字）或名字 TARGET / OBJECT / COMPUTE / RECHECK / FULL / CALIB /
 //                                                   PICKTEACH（TEACH）/ PICK；20261013 ZJH Q9c 评审 A-I2：GRIP（或 9）= 记抓取位；
-//                                                   品种 1 起（0 = 不换），件号无符号整数
+//                                                   品种 1 起（0 = 不换；20261102 ZJH 第 2 刀 D3：只认不换，2 起回错误码 3），件号无符号整数
 //   视觉 → 机械手：OK <动作> x,y,rz,dx,dy,dd,loops（成功：实轴目标 = 控制器坐标、偏差 / 残差、闭环次数）
 //                 NG <动作> <错误码>（判 NG / 出错 / 忙 / 被中止；错误码同 PLC 的错误码表）
 struct AsmRobotReqDef {
@@ -50,7 +50,7 @@ struct AsmRobotReqDef {
     QString strChannel;                               // 20261012 ZJH 文本通道（不许与机械手运动输出同一条，裁定 Q9a-R5）
     QString strRequest = QStringLiteral("REQ");       // 20261012 ZJH 请求关键字（行首，不分大小写）
     QString strOk = QStringLiteral("OK {cmd} {x},{y},{rz},{dx},{dy},{dd},{loops}");   // 20261012 ZJH 成功回复：占位 {cmd} {x} {y} {rz} {dx} {dy} {dd} {loops} {part}
-    QString strNg = QStringLiteral("NG {cmd} {err}"); // 20261012 ZJH 判 NG / 出错回复：占位 {cmd} {err} {part}
+    QString strNg = QStringLiteral("NG {cmd} {err}");  // 20261012 ZJH 判 NG / 出错回复：占位 {cmd} {err} {part}
     int     nDecimals = 3;                            // 20261012 ZJH 回复里数的小数位（0–6）
 
     bool operator==(const AsmRobotReqDef&) const = default;   // 20261012 ZJH 逐字段相等（向导「没变不重装」）

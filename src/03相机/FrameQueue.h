@@ -17,13 +17,15 @@ namespace quartz::vision {
 // DropOldest：宁可直接清掉旧帧，也不要让画面滞后于产线真实进度。方案文件里每个工位可在 queue 段覆盖这两个
 // 缺省值（spec §5.6）。
 inline constexpr int    kDefaultFrameQueueCapacity = 4;
-inline constexpr qint64 kDefaultFrameMaxAgeMs      = 500;
+inline constexpr qint64 kDefaultFrameMaxAgeMs      = 500;  // 20261031 ZJH 缺省帧龄上限（毫秒）：拍完超过这个岁数的帧直接丢
 // ========================================================================================
 
 // 20260903 ZJH 每工位一条有界帧队列（spec §2 原则 2）：满了丢最旧，帧有年龄上限，六个数在界面可见
 using FrameQueue = foundation::BoundedQueue<abi::FramePtr>;
 
+// 20261031 ZJH 建一条工位帧队列：满了丢最旧，超龄的帧也丢
 inline std::unique_ptr<FrameQueue> makeFrameQueue(int nCapacity = kDefaultFrameQueueCapacity, qint64 nMaxAgeMs = kDefaultFrameMaxAgeMs) {
+    // 20261031 ZJH 帧龄上限换成微秒交给队列，帧龄 = 当前主机时刻减去出帧时刻
     return std::make_unique<FrameQueue>(nCapacity, foundation::DropPolicy::DropOldest, nMaxAgeMs * 1000,
                                         [](const abi::FramePtr& p) { return foundation::nowUs() - p->nTsUs; });
 }

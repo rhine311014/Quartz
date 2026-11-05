@@ -40,14 +40,14 @@ inline constexpr int kSoftTriggerTimeoutPolicy = 0;   // 0 = 无帧超时记录�
 // ========================================================================================
 
 struct StationStats {
-    quint64 nRuns = 0;
-    quint64 nOk = 0;
+    quint64 nRuns = 0;   // 20261031 ZJH 跑过流程的轮次
+    quint64 nOk = 0;     // 20261031 ZJH 引擎口径成功的轮次
     quint64 nPass = 0;   // 20260903 ZJH 工位结果 bOk 为真的轮次（判定口径），nOk 是引擎口径
-    quint64 nNotOk = 0;
-    quint64 nAborted = 0;
-    quint64 nTimeouts = 0;
-    qint64  nLastUs = 0;
-    qint64  nAvgUs = 0;
+    quint64 nNotOk = 0;  // 20261031 ZJH 引擎口径不成功且没被中止的轮次
+    quint64 nAborted = 0;  // 20261031 ZJH 被中止的轮次
+    quint64 nTimeouts = 0;  // 20261031 ZJH 无帧超时记录条数：等帧超时、多帧没拍齐、多相机没凑齐
+    qint64  nLastUs = 0;    // 20261031 ZJH 最近一轮耗时微秒
+    qint64  nAvgUs = 0;     // 20261031 ZJH 平均每轮耗时微秒
     // 20260913 ZJH HC1-T3（HC1 设计 §3.1）：均值掩盖长尾——7×24「不降速」的判据是 P99 与最大值，不是平均。
     // 现场典型形态是绝大多数帧 5 ms、偶尔一帧 300 ms，这种分布下均值几乎不动而 P99 早已翻倍。
     // 四个数由 stats() 在 m_mutex 内从 m_latency 现算，与上面的计数量是**同一瞬间**的快照，
@@ -56,12 +56,13 @@ struct StationStats {
     // 不进直方图（超时另有 nTimeouts 记，见 publishTimeout 的口径注释）。
     // **尾部追加**，既有字段顺序一个不动：界面线正在同一片区域改 StatsPanel
     qint64  nP50Us = 0;
-    qint64  nP95Us = 0;
-    qint64  nP99Us = 0;
-    qint64  nMaxUs = 0;
+    qint64  nP95Us = 0;  // 20261031 ZJH 95 分位耗时微秒
+    qint64  nP99Us = 0;  // 20261031 ZJH 99 分位耗时微秒
+    qint64  nMaxUs = 0;  // 20261031 ZJH 最长一轮耗时微秒
     // 20261005 ZJH BV 对位 P1-4A：按请求运行时被判成陈帧丢掉的帧数（帧的时刻早于上膛时刻：上膛之前就已到达主机、还在队列 / 流水线里的帧）。
     // 20261006 ZJH 评审 F4：真相机的帧时刻是回调到达主机的时刻，「上一轮超时之后、本次上膛之后才到的迟到帧」不会被计在这里、会被收下（同 BV，S-RT-03）。
     // 现场「请求老是超时」时先看它：涨个不停说明相机出帧的时刻总在上膛之前（连续模式、或触发线被别人抢先按了）。尾部追加
+    // 20261029 ZJH 全仓审核 A2-1：普通上膛（softTrigger / armTrigger：软触发、IO、硬触发同步）判出的陈帧也计在这里
     quint64 nStaleDropped = 0;
     // 20261021 ZJH HC13-P3（设计 R3-2）：发出的漏检记录条数（硬触发工位的帧在队列里被挤掉 / 过期丢掉，一帧一件 = 这一件没检）。尾部追加
     quint64 nMissed = 0;
@@ -144,28 +145,28 @@ class StationRunner {
 public:
     using TriggerFn = std::function<bool()>;   // 20260903 ZJH Software 模式：让相机发一次软触发
 
-    StationRunner(const StationDef& def, ToolRegistry& registry, int nHalconThreads = 1);
-    ~StationRunner();
-    StationRunner(const StationRunner&) = delete;
-    StationRunner& operator=(const StationRunner&) = delete;
+    StationRunner(const StationDef& def, ToolRegistry& registry, int nHalconThreads = 1);  // 20261031 ZJH 按工位定义构造，nHalconThreads 是工位线程给 HALCON 的线程数
+    ~StationRunner();  // 20261031 ZJH 析构前会停线程
+    StationRunner(const StationRunner&) = delete;     // 20261031 ZJH 不可拷贝：持有线程与队列
+    StationRunner& operator=(const StationRunner&) = delete;  // 20261031 ZJH 不可赋值
 
     bool start(QString* pErr);                        // 20260903 ZJH 实例化流程失败返回 false；已在跑返回 false
-    foundation::StopResult stop(int nTimeoutMs = 3000);
+    foundation::StopResult stop(int nTimeoutMs = 3000);       // 20261031 ZJH 停工位线程并在限时内等它退出
     // 20261021 ZJH HC13-P2（设计 R2-2）：只喊停、不等——置停止与本轮中止标志、叫醒等上膛的工作线程、停队列（之后的 stop() 才 join）。
     // 幂等；没在跑什么都不做。装配器停线时先给全部工位喊一遍、再逐个 stop：各工位同时收手，总等待 ≈ 最慢那一帧，
     // 不再是「前一个停完后一个才收到停止、期间还在排空自己的队列」的总和。同 stop 不得在工作线程上调
     void requestStop();
-    bool isRunning() const;
+    bool isRunning() const;  // 20261031 ZJH 工位线程是否在跑
     // 20261011 ZJH Q2d：正在跑（或刚跑完）的这一轮的件号——帧上有号以帧为准，没有就是软触发挂的号（与 RunRecord::nPartNo 同一个数）。
     // 「触发工位」按它把件号带给目标工位：RunContext 不带件号（ABI 冻结），帧又是几个工位共享的只读对象，算子自己拿不到软触发挂的号
     quint64 currentPartNo() const { return m_nCurrentPartNo.load(); }
-    FrameQueue& queue() { return *m_pQueue; }
+    FrameQueue& queue() { return *m_pQueue; }         // 20261031 ZJH 本工位的帧队列，装配层往里推帧
     void setPublisher(RecordPublisher fn);            // 任意时刻可换，锁内拷贝
-    void setTriggerFn(TriggerFn fn);
+    void setTriggerFn(TriggerFn fn);                  // 20261031 ZJH 设软触发函数（锁内拷贝）
     // 20260929 ZJH M9 C6c：多帧采集的一步——装配层钩子（改相机参数、设光源），在工位线程上按步调；失败返回假并说明，这一组记超时。
     // 只对配了 capture.steps 的工位有意义；start() 之前设
     using CaptureStepFn = std::function<bool(int nStep, QString* pErr)>;
-    void setCaptureStepFn(CaptureStepFn fn);
+    void setCaptureStepFn(CaptureStepFn fn);  // 20261031 ZJH 设多帧采集的单步钩子
     // 20260913 ZJH M4-P4：本工位的通信访问（`RunContext::pComm` 的生产来源）。传 nullptr 表示本方案
     // 没有 comm 段，通信类算子会各自报 Failed 并说明原因。与 setPublisher / setTriggerFn 同款语义：
     // 任意时刻可换、锁内拷贝；中毒后直接返回。
@@ -178,11 +179,13 @@ public:
     // 否则 PartAggregator 按件号汇总就落空了。而件号平时是 FrameClock/相机打在帧上的，
     // 软触发这条路上没有任何人打——主机触发的工位于是永远报 0 号件。
     // 缺省 0 = 不挂号，既有调用方一个字不用改
+    // 20261029 ZJH 全仓审核 A2-1：上膛（softTrigger / armTrigger 同）与 requestRun 同口径——清空本工位帧队列、记上膛时刻，
+    // 工位线程只认到达时刻不早于上膛时刻的帧（早于的按陈帧丢、计 StationStats::nStaleDropped）
     bool softTrigger(quint64 nPartNo = 0);            // 20260903 ZJH 非 Software 模式或未运行返回 false
     // 20261015 ZJH Q13d 评审 B-I1：只上膛、不戳（闸门与判忙同 softTrigger）。单次运行先给参与工位全部上膛、再按触发源（同一台相机 / 同一根同步线）
     // 只让一个工位 fireTrigger 一次：一帧扇给全部已上膛的工位，不多曝光、不在同步线上连打脉冲（第二个会撞最小间隔被拒）
     bool armTrigger(quint64 nPartNo = 0);
-    bool setParam(const QString& strNode, const QString& strKey, const QVariant& value, QString* pErr, QStringList* pCorrections = nullptr);
+    bool setParam(const QString& strNode, const QString& strKey, const QVariant& value, QString* pErr, QStringList* pCorrections = nullptr);  // 20261031 ZJH 改一个节点的一个参数：调用线程校验，工作线程下一轮前应用
     // 20261007 ZJH BV 对位复刻 P2-5a 评审 M1：一次改一个节点的多个键（Solution::setParams 的下一跳）——同一把锁里改镜像、整批校验，
     // **只入队一份**整套参数（逐键 setParam 会入队 N 份、工作线程两拍之间逐份 applyParams）。一个键不认识 / 校验不过：镜像不动、什么都不入队
     bool setParams(const QString& strNode, const QVariantMap& values, QString* pErr);
@@ -193,7 +196,7 @@ public:
     // 没在跑的工位按 1——镜像已经含这些值，下次 start 整套回放之后才会出帧
     int paramsAppliedState(quint64 nSince, quint64 nUpTo, QString* pErr) const;
     StationStats stats() const;                      // 20260903 ZJH 中毒（见类注释）后返回全零且不取锁
-    const StationDef& def() const { return m_def; }
+    const StationDef& def() const { return m_def; }  // 20261031 ZJH 本工位的定义（只读）
     // 20260913 ZJH M5：本工位的标定（`RunContext::pCalib` 的生产来源）。没有标定时返回 nullptr。
     // 构造时按 StationDef::calibration 一次性加载，之后只读——标定不是热更新对象：换标定等于换测量口径，
     // 必须整方案重载，不能在产线跑着的时候悄悄换掉（否则前后两批件的读数不可比，追溯时无从分辨）
@@ -224,9 +227,9 @@ public:
     // 两个都在工位线程上调：必须线程安全、不得阻塞、不得调本工位的 stop()；抛异常只记日志、不影响这一轮。
     // 与 setPublisher 同款语义：任意时刻可换、锁内拷贝，中毒后直接返回
     using NodeStartFn = std::function<void(quint64 nRunSeq, const QString& strNode)>;
-    using RunDoneFn = std::function<void(const RunRecord& rec)>;
-    void setNodeStartFn(NodeStartFn fn);
-    void setRunDoneFn(RunDoneFn fn);
+    using RunDoneFn = std::function<void(const RunRecord& rec)>;  // 20261031 ZJH 一轮结束钩子的类型，带本轮记录
+    void setNodeStartFn(NodeStartFn fn);  // 20261031 ZJH 设节点开始钩子
+    void setRunDoneFn(RunDoneFn fn);      // 20261031 ZJH 设一轮结束钩子
 
     // ---------------- 20261015 ZJH Q13c-T2：开放结果清单（设计 2026-10-15-quartz-q13c-interface-design R7，尾部追加） ----------------
     // 构造时从本工位流程读出（凡是从工位定义建的运行器都有，不靠装配器每处记得注入）；改开放标记时装配器经方案回调热换（锁内换，下一轮生效）。
@@ -254,43 +257,46 @@ public:
     // 见 noteTriggerRejected；IO 工位不装队列观察者（帧都是被接下的触发拍的，有人在等）。
     // 组合根在装配之后按「出结果的工位」打开；缺省关（无头、用例行为不变）。任意时刻可调
     void setMissedPartRecords(bool bOn);
-    bool missedPartRecords() const { return m_bMissedRecords.load(); }
+    bool missedPartRecords() const { return m_bMissedRecords.load(); }  // 20261031 ZJH 漏检记录开没开
     // 20261021 ZJH HC13-P3（评审 B-I4）：IO 触发被拒（装配器的 IO 沿处理里 softTrigger 回假、而工位在跑）——记一条待发的漏检（原因「触发被拒」），
     // 工作线程下一轮开头发。任意线程可调（IO 插件线程）；没打开 / 不是 IO 触发工位时什么都不做。nPartNo = 这一下挂的件号（不知道 = 0）
     void noteTriggerRejected(quint64 nPartNo);
 
 private:
-    class Worker;
-    friend class Worker;
+    class Worker;  // 20261031 ZJH 工作线程的实现类
+    friend class Worker;  // 20261031 ZJH 工作线程要访问私有成员
     void loopOnce();                                  // 工作线程：一轮
     bool armImpl(quint64 nPartNo, bool bFire);        // 20261015 ZJH Q13d 评审 B-I1：softTrigger / armTrigger 共用（bFire = 上膛后戳不戳）
     void applyPendingParams();                        // 工作线程
-    void runOne(const abi::FramePtr& pFrame);         // 工作线程
+    // 工作线程。20261029 ZJH 全仓审核 A2-4：nTriggerPartNo = 这一轮触发挂的件号，由调用方在放等帧位的请求锁里取走后传进来
+    //（claimFrame / runCaptureSequence；连续 / 硬触发传 0）；帧上有号以帧为准、请求那一轮用请求自己的号
+    void runOne(const abi::FramePtr& pFrame, quint64 nTriggerPartNo);
     // 工作线程：软触发超时。20261026 ZJH P2-c1：strMissing = 多相机工位没凑齐时缺的相机（日志与请求回复点名）；
-    // nPartNoHint = 连续 / 硬触发的不齐组带组里帧上的件号（软触发挂的号优先）
-    void publishTimeout(const QString& strMissing = QString(), quint64 nPartNoHint = 0);
+    // 20261029 ZJH 全仓审核 A2-4：nPartNo = 这一条超时记录的件号（原 nPartNoHint）——软触发类由调用方在判超时 / 放等帧位的请求锁里取走后传进来，
+    // 连续 / 硬触发的不齐组传组里帧上的件号；请求超时仍以请求自己的号为准。放第一个参数、不给缺省：每个调用点都得想清楚件号从哪来
+    void publishTimeout(quint64 nPartNo, const QString& strMissing = QString());
     void runCaptureSequence();                        // 20260929 ZJH M9 C6c 工作线程：多帧采集按步改参 → 触发 → 收帧，收齐拼组跑一轮，否则记超时
-    void publish(const RunRecord& rec);
+    void publish(const RunRecord& rec);               // 20261031 ZJH 把一条记录交给发布回调
     void notifyRunDone(const RunRecord& rec);         // 20261010 ZJH Q1 装配：一轮结束钩子（回复与发布之前）
 
-    StationDef                                 m_def;
-    ToolRegistry&                              m_registry;
-    int                                        m_nHalconThreads;
-    std::unique_ptr<FrameQueue>                m_pQueue;
+    StationDef                                 m_def;  // 20261031 ZJH 工位定义（参数镜像另存）
+    ToolRegistry&                              m_registry;  // 20261031 ZJH 算子注册表，建流程时用
+    int                                        m_nHalconThreads;  // 20261031 ZJH 工位线程给 HALCON 的线程数
+    std::unique_ptr<FrameQueue>                m_pQueue;          // 20261031 ZJH 本工位的帧队列
     // 20260913 ZJH M5：本工位的标定。用 unique_ptr 而不是按值——CalibTable 的完整类型只在 .cpp 里要，
     // 头文件保持不引 CalibTable.h（它带 HalconCpp 与 QJson，没必要让所有包含本头的翻译单元都背上）
     std::unique_ptr<CalibTable>                m_pCalib;
     std::unique_ptr<FlowInstance>              m_pFlow;             // 20260903 ZJH start 时在调用线程建，之后只有工作线程碰
-    std::unique_ptr<foundation::WorkerHost>    m_pHost;
+    std::unique_ptr<foundation::WorkerHost>    m_pHost;             // 20261031 ZJH 承载工位线程的宿主，负责看门狗与强杀
     mutable QMutex                             m_mutex;             // 20260903 ZJH 护 m_publisher、m_triggerFn、m_stats、m_vecPending、m_mapParamMirror、m_pHost
     QMutex                                      m_lifecycleMutex;    // 20260903 ZJH 串行化 start/stop 全程（含 join）；工作线程从不取它，不会死锁
-    RecordPublisher                            m_publisher;
-    TriggerFn                                  m_triggerFn;
+    RecordPublisher                            m_publisher;          // 20261031 ZJH 记录发布回调
+    TriggerFn                                  m_triggerFn;       // 20261031 ZJH 软触发函数
     CaptureStepFn                              m_captureStepFn;   // 20260929 ZJH M9 C6c：受 m_mutex 保护（同 m_triggerFn）
     NodeStartFn                                m_nodeStartFn;     // 20261010 ZJH Q1 装配：节点开始钩子（受 m_mutex 保护，每轮锁内拷一次）
     RunDoneFn                                  m_runDoneFn;       // 20261010 ZJH Q1 装配：一轮结束钩子（同上）
     QVector<ExposeItem>                        m_vecExposes;      // 20261015 ZJH Q13c-T2：开放结果清单（受 m_mutex 保护，每轮锁内拷一次）
-    StationStats                               m_stats;
+    StationStats                               m_stats;           // 20261031 ZJH 工位统计计数（受 m_mutex 保护）
     // 20261007 ZJH P2 收口 M2：一份待应用的参数（节点、已校验值集、入队序号）
     struct PendingParams {
         QString       strNode;    // 20261007 ZJH 节点
@@ -307,14 +313,16 @@ private:
     abi::ICommAccess*                          m_pComm = nullptr;
     std::atomic<quint64>                       m_nCurrentPartNo{0};   // 20261011 ZJH Q2d：本轮件号（见 currentPartNo）
     std::atomic<bool>                          m_bStop{false};      // 20260903 ZJH 兼作 RunContext::pStop（20261005 ZJH P1-4A 起 rc.pStop 改指 m_bRunAbort，stop() 两个都置）
-    std::atomic<bool>                          m_bRunning{false};
+    std::atomic<bool>                          m_bRunning{false};   // 20261031 ZJH 工位线程是否在跑
     std::atomic<bool>                          m_bPoisoned{false};  // 20260903 ZJH 工作线程被强杀过：m_mutex 可能永远拿不到，见类注释
-    std::atomic<bool>                          m_bWaitingFrame{false};
-    std::atomic<qint64>                        m_nWaitDeadlineUs{0};
-    std::atomic<quint64>                       m_nRunSeq{0};
+    std::atomic<bool>                          m_bWaitingFrame{false};  // 20261031 ZJH 已上膛、正在等帧
+    std::atomic<qint64>                        m_nWaitDeadlineUs{0};    // 20261031 ZJH 等帧截止时刻（单调时钟微秒）
+    std::atomic<quint64>                       m_nRunSeq{0};            // 20261031 ZJH 工位内运行序号，单调递增
     // 20260913 ZJH HC6-T5：本次软触发挂的件号，被随后那一轮取走（exchange 成 0，只用一次）。
     // 与 m_nWaitDeadlineUs 一样在置等帧位**之前**写：工作线程只有看到 waiting=true 才会去读它
     // （20261011 ZJH Q2d 评审 A-C1：softTrigger 在请求锁里判忙再写——忙的时候一个字节都不写）
+    // 20261029 ZJH 全仓审核 A2-4：「取走」也在请求锁里、放等帧位**之前**做（claimFrame 认领帧、loopOnce 判超时、runCaptureSequence 收组），
+    // 随帧 / 随超时传下去——原来放位之后才在 runOne / publishTimeout 里取，中间来的下一次触发会改写它
     std::atomic<quint64>                       m_nPendingPartNo{0};
     // 20260905 ZJH S2-b Task 3：软触发超时 Warn 节流，键="timeout:"+工位名，窗口 1 s（见 publishTimeout()/runOne()
     // 用法）。LogThrottle 类注释「不加锁」要求单线程独占访问——publishTimeout()/runOne() 都只在工作线程调用
@@ -339,7 +347,9 @@ private:
     };
     // 20261005 ZJH 工作线程：认领刚弹出的一帧（软触发类工位：核对等帧位与陈帧、把上膛的请求挪成「正在跑」；所有工位：在请求锁里复位本轮中止标志）。
     // 返回假 = 这一帧不跑（陈帧 / 等待已被取消），调用方丢掉它
-    bool claimFrame(const abi::FramePtr& pFrame, bool bSoftware);
+    // 20261029 ZJH 全仓审核 A2-1 / A2-4：陈帧判定对普通上膛（softTrigger / armTrigger）也做（按 m_nArmTsUs）；认领成功时把软触发挂的件号
+    // 在锁里取走写进 *pPartNo（没有 / 不是软触发类 = 0），调用方随帧传给 runOne
+    bool claimFrame(const abi::FramePtr& pFrame, bool bSoftware, quint64* pPartNo);
     void resetRunAbort();                                   // 20261005 ZJH 工作线程：请求锁里把本轮中止标志复位成「工位是否在停」
     void finishRunningRequest();                            // 20261005 ZJH 工作线程：一轮（或一次超时）收尾，放掉「正在跑」的请求
     // 20261005 ZJH 临时参数：按节点合并成「镜像值 + 覆盖键」整套，依次应用；pApplied 记下已经应用过的节点（失败时也要恢复它们）
@@ -383,7 +393,7 @@ private:
     static constexpr int                       kMaxPendingMissed = 256;   // 20261021 ZJH 待发上限（超了只计数：采集侧在洪水里，不让它攒内存）
     QMutex                                     m_missedMutex;         // 20261021 ZJH 护下面两项（推帧线程写、工作线程取）
     std::deque<MissedFrame>                    m_deqMissed;           // 20261021 ZJH 待发的漏检
-    quint64                                    m_nMissedOverflow = 0; // 20261021 ZJH 超了上限没记下身份的条数
+    quint64                                    m_nMissedOverflow = 0;  // 20261021 ZJH 超了上限没记下身份的条数
     std::atomic<bool>                          m_bMissedRecords{false};   // 20261021 ZJH 漏检记录开没开（已按触发方式过滤）
 
     // ---------------- 20261026 ZJH P2-c1：多相机凑组（设计 docs/superpowers/specs/2026-10-26-quartz-p2c-multicam-design.md 裁定 P2c-2，尾部追加） ----------------
@@ -405,7 +415,7 @@ private:
     int                                        m_nGroupHave = 0;       // 20261026 ZJH 组里已有几台（工作线程独占）
     qint64                                     m_nGroupFirstUs = 0;    // 20261026 ZJH 组里第一帧放进来的时刻（nowUs；0 = 组空；工作线程独占）
     qint64                                     m_nGroupArmUs = 0;      // 20261026 ZJH 组属于哪一膛（上膛时刻；工作线程独占）
-    std::atomic<qint64>                        m_nArmTsUs{0};          // 20261026 ZJH 最近一次上膛时刻（armImpl / requestRun 在请求锁里写，工作线程读）
+    std::atomic<qint64>                        m_nArmTsUs{0};          // 20261026 ZJH 最近一次上膛时刻（armImpl / requestRun 在请求锁里写，工作线程读；20261029 ZJH 普通上膛的陈帧判定也按它）
 };
 
 }

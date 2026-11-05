@@ -14,6 +14,7 @@
 #include "CommPool.h"
 #include "ITool.h"
 #include "ParamSet.h"
+#include "PlcRows.h"   // 20261101 ZJH P2-3：输出分配表的行模型、读写与地址跨度（界面表格编辑写出 rows 用的那一份）
 #include "PluginHost.h"
 #include "ResultTable.h"
 #include "RunContext.h"
@@ -490,6 +491,102 @@ TEST_CASE("PLC 写：超出整数或 float 范围的有限大数按超量程拒�
     }
 }
 
+// 20261029 ZJH 审核 S7（A5 第 1 条）：分配表是现场手敲的 JSON，format / wordOrder 写错（大小写、别名）原来静默回落成 u16 / highFirst——
+// 32 位的一行只占 1 个字，这一行之后每一行整体前移一个寄存器写进 PLC，值在 0–65535 内时整条还报 Ok。
+// 有键但不认识要整表拒绝（配置错）并点名第几行、写的是什么；缺键才取缺省（u16 / highFirst）
+TEST_CASE("审核 S7 PLC 写：format / wordOrder 写错整表拒绝并点名行与原文，寄存器不动；缺键仍取缺省") {
+    Harness h;                                                                     // 20261029 ZJH 从站通道 s1，256 个寄存器
+    h.table.setScalar(QStringLiteral("src"), QStringLiteral("v"), {7.0});          // 20261029 ZJH 一个在 u16 量程内的值：原实现不会因量程拒绝
+    // 20261029 ZJH 每组：rows 文本、报错里必须出现的原文、出错的行号
+    struct Case { const char* szRows; const char* szWord; int nRow; };
+    const Case arrCases[] = {
+        {R"([{"key":"src.v","format":"u16"},{"key":"src.v","format":"S32"},{"key":"src.v","format":"u16"}])", "S32", 2},   // 大小写
+        {R"([{"key":"src.v","format":"int32"}])", "int32", 1},                                                             // 别名
+        {R"([{"key":"src.v","format":"float"}])", "float", 1},                                                             // 别名
+        {R"([{"key":"src.v","format":"u16"},{"key":"src.v","format":"s32","wordOrder":"LowFirst"}])", "LowFirst", 2},      // 字序大小写
+        {R"([{"key":"src.v","format":"s32","wordOrder":"little"}])", "little", 1},                                         // 字序别名
+        {R"([{"key":"src.v","format":32}])", "32", 1},                                                                     // 不是字符串
+    };
+    int nAddr = 120;   // 20261029 ZJH 每组用独立的三个寄存器，互不干扰
+    // 20261029 ZJH 逐组跑：每组都必须配置错、点名、寄存器不动
+    for (const Case& c : arrCases) {
+        const std::string strCase = std::string("rows ") + c.szRows;   // 20261029 ZJH 先拼成 std::string 再交 INFO（裸 const char* 会被打成地址）
+        INFO(strCase);
+        QString strErr;                                                // 20261029 ZJH 夹具读写的错误文案
+        // 20261029 ZJH 三个寄存器先写成哨兵 0xBEEF：原实现写出的 7 / 0 与寄存器初值区分得开
+        REQUIRE(h.pool.writeWords(QStringLiteral("s1"), nAddr, {0xBEEF, 0xBEEF, 0xBEEF}, &strErr));
+        auto pTool = makeTool(QStringLiteral("PlcWrite"));            // 20261029 ZJH 每组一个新算子
+        setParams(*pTool, {{QStringLiteral("channel"), QStringLiteral("s1")},
+                           {QStringLiteral("address"), nAddr},
+                           {QStringLiteral("rows"),    QString::fromUtf8(c.szRows)}});
+        abi::ToolContext ctx(h.rc);                                    // 20261029 ZJH 一轮的上下文
+        ctx.strNode = QStringLiteral("写1");                           // 20261029 ZJH 节点名
+        const abi::ToolStatus st = pTool->run(ctx);                    // 20261029 ZJH 跑一轮
+        CHECK_MESSAGE(st == abi::ToolStatus::ConfigError, "状态 " << static_cast<int>(st) << "，报错「" << ctx.strError.toStdString() << "」");
+        CHECK(ctx.strError.contains(QStringLiteral("第 %1 行").arg(c.nRow)));   // 20261029 ZJH 点名第几行
+        CHECK(ctx.strError.contains(QString::fromUtf8(c.szWord)));               // 20261029 ZJH 点名写的是什么
+        QVector<quint16> out;                                          // 20261029 ZJH 读回三个寄存器：必须仍是哨兵
+        REQUIRE(h.pool.readWords(QStringLiteral("s1"), nAddr, 3, &out, &strErr));
+        REQUIRE(out.size() == 3);
+        CHECK(out[0] == 0xBEEF);
+        CHECK(out[1] == 0xBEEF);
+        CHECK(out[2] == 0xBEEF);
+        nAddr += 3;   // 20261029 ZJH 下一组换地址
+    }
+
+    // 20261029 ZJH 对照：缺 format / wordOrder 键时取缺省 u16 / highFirst，照常写一个字
+    h.table.setScalar(QStringLiteral("src"), QStringLiteral("w"), {9.0});   // 20261029 ZJH 第二个值
+    auto pTool = makeTool(QStringLiteral("PlcWrite"));                      // 20261029 ZJH 新算子
+    setParams(*pTool, {{QStringLiteral("channel"), QStringLiteral("s1")},
+                       {QStringLiteral("address"), 200},
+                       {QStringLiteral("rows"),    QStringLiteral(R"([{"key":"src.v"},{"key":"src.w","format":"u32","wordOrder":"lowFirst"}])")}});
+    abi::ToolContext ctx(h.rc);                                             // 20261029 ZJH 一轮的上下文
+    ctx.strNode = QStringLiteral("写1");                                    // 20261029 ZJH 节点名
+    REQUIRE_MESSAGE(pTool->run(ctx) == abi::ToolStatus::Ok, ctx.strError.toStdString());
+    CHECK(h.table.scalar(QStringLiteral("写1.wordCount")).first().toInt() == 3);   // 20261029 ZJH u16 一个字 + u32 两个字
+    QString strErr;                                                         // 20261029 ZJH 读回的错误文案
+    QVector<quint16> out;                                                   // 20261029 ZJH 读回三个寄存器
+    REQUIRE(h.pool.readWords(QStringLiteral("s1"), 200, 3, &out, &strErr));
+    REQUIRE(out.size() == 3);
+    CHECK(out[0] == 7);   // 20261029 ZJH 缺省 u16
+    CHECK(out[1] == 9);   // 20261029 ZJH lowFirst：低位字在低地址
+    CHECK(out[2] == 0);
+}
+
+// 20261029 ZJH 审核 A5「违反模块规定」1（06检测工具 README 检查清单第 12 条）：每轮开头先把声明的输出 wordCount 清成缺省（空列表）。
+// 单跑沿用上一轮的结果表，失败路径不清就挂着上一轮的字数，下游读到的是一次没发生的写
+TEST_CASE("审核 A5 PLC 写：每轮开头清 wordCount——成功一轮后再失败，表里不许留上一轮的字数") {
+    Harness h;                                                               // 20261029 ZJH 从站通道 s1
+    h.table.setScalar(QStringLiteral("src"), QStringLiteral("v"), {5.0});    // 20261029 ZJH 一个可写的值
+    auto pTool = makeTool(QStringLiteral("PlcWrite"));                       // 20261029 ZJH 同一个算子跑两轮
+    setParams(*pTool, {{QStringLiteral("channel"), QStringLiteral("s1")},
+                       {QStringLiteral("address"), 230},
+                       {QStringLiteral("rows"),    QStringLiteral(R"([{"key":"src.v","format":"s32"}])")}});
+    {
+        abi::ToolContext ctx(h.rc);                                          // 20261029 ZJH 第一轮：成功
+        ctx.strNode = QStringLiteral("写1");
+        REQUIRE_MESSAGE(pTool->run(ctx) == abi::ToolStatus::Ok, ctx.strError.toStdString());
+        REQUIRE(h.table.scalar(QStringLiteral("写1.wordCount")).first().toInt() == 2);   // 20261029 ZJH s32 两个字
+    }
+    // 20261029 ZJH 第二轮：同一张表、上游字段没了（onMissing 缺省整条失败）
+    h.table.clear();                                                          // 20261029 ZJH 清掉上游字段
+    h.table.setScalar(QStringLiteral("写1"), QStringLiteral("wordCount"), {2});   // 20261029 ZJH 模拟单跑沿用上一轮的表：上一轮的字数还在
+    abi::ToolContext ctx(h.rc);                                              // 20261029 ZJH 第二轮的上下文
+    ctx.strNode = QStringLiteral("写1");
+    CHECK(pTool->run(ctx) == abi::ToolStatus::Failed);                       // 20261029 ZJH 字段缺失：失败
+    // 20261029 ZJH 失败路径上 wordCount 必须是缺省（空列表），不是上一轮的 2
+    CHECK_MESSAGE(h.table.scalar(QStringLiteral("写1.wordCount")).isEmpty(),
+                  "失败一轮后 wordCount 仍是 " << h.table.scalar(QStringLiteral("写1.wordCount")).value(0).toInt());
+    // 20261029 ZJH 没有通信那条更早的失败路径也一样要清
+    abi::RunContext rcNoComm = h.rc;                                         // 20261029 ZJH 复制上下文
+    rcNoComm.pComm = nullptr;                                                // 20261029 ZJH 去掉通信
+    h.table.setScalar(QStringLiteral("写1"), QStringLiteral("wordCount"), {2});   // 20261029 ZJH 再放一个旧字数
+    abi::ToolContext ctxNoComm(rcNoComm);                                    // 20261029 ZJH 没有通信的上下文
+    ctxNoComm.strNode = QStringLiteral("写1");
+    CHECK(pTool->run(ctxNoComm) == abi::ToolStatus::Failed);                 // 20261029 ZJH 没有通信：失败
+    CHECK(h.table.scalar(QStringLiteral("写1.wordCount")).isEmpty());        // 20261029 ZJH 也清了
+}
+
 TEST_CASE("PLC 写：空表合法，写零个字") {
     Harness h;
     auto pTool = makeTool(QStringLiteral("PlcWrite"));
@@ -499,6 +596,101 @@ TEST_CASE("PLC 写：空表合法，写零个字") {
     ctx.strNode = QStringLiteral("写1");
     REQUIRE(pTool->run(ctx) == abi::ToolStatus::Ok);
     CHECK(h.table.scalar(QStringLiteral("写1.wordCount")).first().toInt() == 0);
+}
+
+// 20261101 ZJH P2-3（用户 11-01 现场走查：输出分配表是 JSON 原文）：界面的表格编辑用 abi/PlcRows.h 写出 rows——
+// 写出来的文本必须被真算子原样解析（参数键与 JSON 形状不改），每行的起始地址 / 整表字数与算子真写进寄存器的位置一一对上；读回原文得到同一张表
+TEST_CASE("P2-3 PLC write rows table: rows written by the table editor are parsed by the real tool, row start addresses and the word count match the registers, and reading the text back gives the same table") {
+    // 20261101 ZJH 三行：s32（两个字、高位字在前、×100）、u16（一个字）、f32（两个字、低位字在前）
+    QVector<abi::PlcRowSpec> vecRows(3);
+    vecRows[0].strKey = QStringLiteral("找圆1.diameter");   // 20261101 ZJH 第 1 行：直径
+    vecRows[0].strFormat = QStringLiteral("s32");          // 20261101 ZJH 32 位整数
+    vecRows[0].dScale = 100.0;                             // 20261101 ZJH ×100 留两位小数
+    vecRows[1].strKey = QStringLiteral("计数.count");       // 20261101 ZJH 第 2 行：个数
+    vecRows[1].strFormat = QStringLiteral("u16");          // 20261101 ZJH 16 位无符号
+    vecRows[2].strKey = QStringLiteral("拟合1.angle");      // 20261101 ZJH 第 3 行：角度
+    vecRows[2].strFormat = QStringLiteral("f32");          // 20261101 ZJH 32 位小数
+    vecRows[2].strOrder = QStringLiteral("lowFirst");      // 20261101 ZJH 低位字在前
+    // 20261101 ZJH 地址跨度：从 100 起 → 100、102、103，共 5 个字
+    CHECK(abi::plcFormatWords(QStringLiteral("u16")) == 1);
+    CHECK(abi::plcFormatWords(QStringLiteral("s32")) == 2);
+    CHECK(abi::plcRowStarts(100, vecRows) == QVector<int>{100, 102, 103});
+    CHECK(abi::plcRowsWordCount(vecRows) == 5);
+    const QString strJson = abi::plcRowsToJson(vecRows);   // 20261101 ZJH 表格编辑写回 rows 的原文
+    INFO(strJson.toStdString());
+    // 20261101 ZJH 形状：键名与运行期解析的一致；16 位格式不写字序
+    CHECK(strJson == QString::fromUtf8(R"([{"format":"s32","key":"找圆1.diameter","scale":100,"wordOrder":"highFirst"},)"
+                                       R"({"format":"u16","key":"计数.count","scale":1},)"
+                                       R"({"format":"f32","key":"拟合1.angle","scale":1,"wordOrder":"lowFirst"}])"));
+    QVector<abi::PlcRowSpec> vecBack;   // 20261101 ZJH 读回来的表
+    CHECK(abi::plcRowsFromJson(strJson, &vecBack));
+    CHECK(vecBack == vecRows);          // 20261101 ZJH 往返不丢不改
+    CHECK(abi::plcRowsFromJson(QString(), &vecBack));   // 20261101 ZJH 空文本 = 空表
+    CHECK(vecBack.isEmpty());
+    CHECK_FALSE(abi::plcRowsFromJson(QStringLiteral("{\"key\":1}"), &vecBack));   // 20261101 ZJH 不是数组：读不了
+    // 20261101 ZJH 真算子写进从站映像：按每行起始地址读回，值与格式对得上
+    Harness h;
+    h.table.setScalar(QStringLiteral("找圆1"), QStringLiteral("diameter"), {12.34});   // 20261101 ZJH 12.34 × 100 = 1234
+    h.table.setScalar(QStringLiteral("计数"), QStringLiteral("count"), {7});           // 20261101 ZJH 7
+    h.table.setScalar(QStringLiteral("拟合1"), QStringLiteral("angle"), {-1.5});       // 20261101 ZJH -1.5 的 f32 位模式
+    auto pTool = makeTool(QStringLiteral("PlcWrite"));
+    setParams(*pTool, {{QStringLiteral("channel"), QStringLiteral("s1")}, {QStringLiteral("address"), 100}, {QStringLiteral("rows"), strJson}});
+    abi::ToolContext ctx(h.rc);
+    ctx.strNode = QStringLiteral("写1");
+    REQUIRE_MESSAGE(pTool->run(ctx) == abi::ToolStatus::Ok, ctx.strError.toStdString());
+    CHECK(h.table.scalar(QStringLiteral("写1.wordCount")).first().toInt() == abi::plcRowsWordCount(vecRows));   // 20261101 ZJH 字数一致
+    QString strErr;
+    QVector<quint16> out;
+    REQUIRE(h.pool.readWords(QStringLiteral("s1"), 100, 5, &out, &strErr));
+    REQUIRE(out.size() == 5);
+    CHECK(out[0] == 0x0000);   // 20261101 ZJH 第 1 行起于 100：1234 = 0x000004D2，高位字在前
+    CHECK(out[1] == 0x04D2);
+    CHECK(out[2] == 7);        // 20261101 ZJH 第 2 行起于 102
+    // 20261101 ZJH 第 3 行起于 103：-1.5f = 0xBFC00000，低位字在前
+    CHECK(out[3] == 0x0000);
+    CHECK(out[4] == 0xBFC0);
+}
+
+// 20261101 ZJH P2-4（用户 11-01 现场走查：试跑报「未指定通道名」、整站 NG，没说去哪里配）：没选通道、通道不在方案里，都说清在哪选、没有怎么建
+TEST_CASE("P2-4 PLC read / write channel errors: no channel chosen and a channel missing from the solution both say where to pick one and how to create one") {
+    const QString strPick = QString::fromUtf8("工具面板「通道」下拉");   // 20261101 ZJH 两句都要指到这里
+    const QString strNew = QString::fromUtf8("新建 PLC 通道…");          // 20261101 ZJH 没有就建
+    for (const QString& strType : {QStringLiteral("PlcWrite"), QStringLiteral("PlcRead")}) {   // 20261101 ZJH 两个算子同一口径
+        INFO(strType.toStdString());
+        Harness h;   // 20261101 ZJH 方案里只有一条从站通道 s1
+        auto pTool = makeTool(strType);
+        // 20261101 ZJH ① 没选通道：配置错，说还没选、在哪选、没有怎么建
+        setParams(*pTool, {{QStringLiteral("channel"), QString()}, {QStringLiteral("rows"), QStringLiteral("[]")}});
+        abi::ToolContext ctx(h.rc);
+        ctx.strNode = QStringLiteral("节点");
+        CHECK(pTool->run(ctx) == abi::ToolStatus::ConfigError);
+        INFO(ctx.strError.toStdString());
+        CHECK(ctx.strError.startsWith(QString::fromUtf8("还没选 PLC 通道")));
+        CHECK(ctx.strError.contains(strPick));
+        CHECK(ctx.strError.contains(strNew));
+        // 20261101 ZJH ② 通道不在方案里：照旧判失败，话换成「不在方案里」+ 在哪重选、没有怎么建
+        h.table.setScalar(QStringLiteral("src"), QStringLiteral("v"), {1.0});
+        setParams(*pTool, {{QStringLiteral("channel"), QStringLiteral("nope")},
+                           {QStringLiteral("rows"), QStringLiteral(R"([{"key":"src.v","format":"u16"}])")}});
+        abi::ToolContext ctx2(h.rc);
+        ctx2.strNode = QStringLiteral("节点");
+        CHECK(pTool->run(ctx2) == abi::ToolStatus::Failed);
+        INFO(ctx2.strError.toStdString());
+        CHECK(ctx2.strError.contains(QString::fromUtf8("通道「nope」不在方案里")));
+        CHECK(ctx2.strError.contains(strPick));
+        CHECK(ctx2.strError.contains(strNew));
+        // 20261101 ZJH ③ 通道在、只是别的原因失败（这里地址越界）：保留通道层的原话，不说「不在方案里」
+        setParams(*pTool, {{QStringLiteral("channel"), QStringLiteral("s1")}, {QStringLiteral("address"), 65535},
+                           {QStringLiteral("count"), 16}, {QStringLiteral("rows"), QStringLiteral(R"([{"key":"src.v","format":"s32"}])")}});
+        abi::ToolContext ctx3(h.rc);
+        ctx3.strNode = QStringLiteral("节点");
+        CHECK(pTool->run(ctx3) == abi::ToolStatus::Failed);
+        CHECK_FALSE(ctx3.strError.contains(QString::fromUtf8("不在方案里")));
+    }
+    // 20261101 ZJH 通道池回答「有没有这条通道」（算子据此换话）
+    Harness h;
+    CHECK(h.pool.hasChannel(QStringLiteral("s1")));
+    CHECK_FALSE(h.pool.hasChannel(QStringLiteral("nope")));
 }
 
 // ===================== 发送结果 =====================
@@ -745,4 +937,31 @@ TEST_CASE("发送结果：没有通信、空模板、从站通道都给出恰当
         CHECK(pTool->run(ctx) == abi::ToolStatus::Failed);
         CHECK(ctx.strError.contains(QString::fromUtf8("不发字节")));
     }
+}
+
+// 20261101 ZJH P2 追加（主控 11-01）：「发送结果」没选通道、通道不在方案里，报错与 PLC 写同一口径——说清在哪选、没有怎么办
+//（界面不能新建文本 / ASCII 通道：说去方案文件的通信配置里加）
+TEST_CASE("P2-5 send result channel errors: no channel chosen and a channel missing from the solution say where to pick one and where such channels are configured") {
+    const QString strPick = QString::fromUtf8("工具面板「通道」下拉");   // 20261101 ZJH 都要指到这里
+    const QString strWhere = QString::fromUtf8("通信配置");              // 20261101 ZJH 没有时去哪儿加
+    SendFixture f;   // 20261101 ZJH 方案里只有一条 ASCII 主站通道 up
+    auto pTool = makeTool(QStringLiteral("SendResult"));
+    // 20261101 ZJH ① 没选通道：配置错，说还没选、在哪选、没有去哪儿加
+    setParams(*pTool, {{QStringLiteral("channel"), QString()}, {QStringLiteral("template"), QStringLiteral("x")}});
+    abi::ToolContext ctx(f.rc);
+    ctx.strNode = QStringLiteral("发送1");
+    CHECK(pTool->run(ctx) == abi::ToolStatus::ConfigError);
+    INFO(ctx.strError.toStdString());
+    CHECK(ctx.strError.startsWith(QString::fromUtf8("还没选通道")));
+    CHECK(ctx.strError.contains(strPick));
+    CHECK(ctx.strError.contains(strWhere));
+    // 20261101 ZJH ② 通道不在方案里：照旧判失败，话换成「不在方案里」+ 在哪重选、没有去哪儿加
+    setParams(*pTool, {{QStringLiteral("channel"), QStringLiteral("nope")}, {QStringLiteral("template"), QStringLiteral("x")}});
+    abi::ToolContext ctx2(f.rc);
+    ctx2.strNode = QStringLiteral("发送1");
+    CHECK(pTool->run(ctx2) == abi::ToolStatus::Failed);
+    INFO(ctx2.strError.toStdString());
+    CHECK(ctx2.strError.contains(QString::fromUtf8("通道「nope」不在方案里")));
+    CHECK(ctx2.strError.contains(strPick));
+    CHECK(ctx2.strError.contains(strWhere));
 }

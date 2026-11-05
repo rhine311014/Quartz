@@ -105,7 +105,7 @@ struct IoRig {
     std::deque<Call> dqCalls;            // 20261018 ZJH 交出去、还没回的命令
     QVector<LineCommand> vecFailedCmd;   // 20261018 ZJH 报「没做成」的命令
     QStringList    lstFailed;            // 20261018 ZJH 报「没做成」的原因
-    std::unique_ptr<LineIoControl> pCtl; // 20261018 ZJH 被测
+    std::unique_ptr<LineIoControl> pCtl;  // 20261018 ZJH 被测
 
     explicit IoRig(const LineIoMap& map = fullMap(), LineIoOptions opt = LineIoOptions{}) : board(memIoFresh("lio")) {
         REQUIRE(dev.open(QStringLiteral("lio"), nullptr));
@@ -918,6 +918,51 @@ TEST_CASE("Q13e review line io: a stop while not running and a start continuous 
     rig.tick();
     CHECK(rig.pCtl->errorLatched());
     CHECK(rig.lstFailed.size() == 1);
+}
+
+// 20261029 ZJH 审核 A2-11：界面接管、产线停着时，PLC 在 stop 线上给上升沿——运行时回「界面已接管」（0x2403），但产线已在 PLC 要的状态，
+// 照 line-io.md §3 算做成：不锁存 Error、不报没做成（§5 已写明这一例外）。不在目标状态的启动连续照 §5 算没做成、锁存 Error
+TEST_CASE("Audit A2-11 line io: during a takeover a stop while already stopped counts as done (the section 3 exception noted in section 5); a start continuous is refused and latches Error") {
+    using quartz::vision::LineState;          // 20261029 ZJH 产线状态（造接管时的状态快照）
+    using quartz::vision::lineIoStatusOf;     // 20261029 ZJH 运行时状态 → 控制线状态（同组合根的换算）
+    using quartz::vision::lineStatusBits;     // 20261029 ZJH 状态位字（接管时就绪位为 0）
+    namespace linecode = quartz::vision::linecode;   // 20261029 ZJH 运行时回的错误码
+    IoRig rig;   // 20261029 ZJH 板子 + 被测 + 假执行器
+    // 20261029 ZJH 回最早那一条命令：照运行时接管期间的回法——没做成、0x2403「界面已接管」
+    const auto answerTakenOver = [&rig] {
+        REQUIRE_FALSE(rig.dqCalls.empty());   // 20261029 ZJH 要有在途的命令
+        IoRig::Call c = std::move(rig.dqCalls.front());   // 20261029 ZJH 取出最早那条
+        rig.dqCalls.pop_front();                          // 20261029 ZJH 从在途表摘掉
+        c.fnDone(LineResult{false, linecode::kFrontendAccess, QStringLiteral("界面已接管（eng）：IO 命令不执行")});   // 20261029 ZJH 回拒
+        return c.eCmd;   // 20261029 ZJH 交回是哪条命令
+    };   // 20261029 ZJH 回拒的小工具到此
+    // 20261029 ZJH 界面接管、产线停在就绪：控制线看到的 Ready 为 0、没在跑
+    const LineIoStatus stTaken = lineIoStatusOf(LineState::Ready, lineStatusBits(LineState::Ready, false, true), true, 0);   // 20261029 ZJH 不忙、接管着、没有作业
+    REQUIRE_FALSE(stTaken.bReady);     // 20261029 ZJH 前提：接管期间就绪位为 0
+    REQUIRE_FALSE(stTaken.bRunning);   // 20261029 ZJH 前提：停着
+    rig.pCtl->setStatus(stTaken);   // 20261029 ZJH 推给控制线
+    rig.tick();   // 20261029 ZJH 基准拍（读成输入）
+    // 20261029 ZJH 这段测：停着时来的停止——交给运行时、被回 0x2403，按「已在目标状态」算做成：不锁存、Error 0、不报没做成
+    rig.in(kInStop, true);   // 20261029 ZJH stop 上升沿
+    rig.tick();              // 20261029 ZJH 这一拍出命令
+    REQUIRE(rig.dqCalls.size() == 1);                 // 20261029 ZJH 接管期间沿命令照样交给运行时
+    CHECK(answerTakenOver() == LineCommand::Stop);    // 20261029 ZJH 交出去的是停止，回「界面已接管」
+    rig.tick();   // 20261029 ZJH 收结果的那一拍
+    CHECK_FALSE(rig.pCtl->errorLatched());   // 20261029 ZJH 已在目标状态：不锁存
+    CHECK(rig.out(kOutError) == 0);          // 20261029 ZJH 线上 Error 仍为 0
+    CHECK(rig.lstFailed.isEmpty());          // 20261029 ZJH 不报没做成
+    // 20261029 ZJH 这段测：同样接管、停着，来的是启动连续——不在目标状态，照 §5 算没做成：锁存 Error、报没做成
+    rig.in(kInStop, false);   // 20261029 ZJH stop 回 0
+    rig.tick(100);            // 20261029 ZJH 过拉低期
+    rig.in(kInStartCont, true);   // 20261029 ZJH startContinuous 上升沿
+    rig.tick();                   // 20261029 ZJH 这一拍出命令
+    REQUIRE(rig.dqCalls.size() == 1);                           // 20261029 ZJH 交给了运行时
+    CHECK(answerTakenOver() == LineCommand::StartContinuous);   // 20261029 ZJH 交出去的是启动连续，回「界面已接管」
+    rig.tick();   // 20261029 ZJH 收结果的那一拍
+    CHECK(rig.pCtl->errorLatched());   // 20261029 ZJH 没做成：锁存
+    CHECK(rig.out(kOutError) == 1);    // 20261029 ZJH 线上 Error 置 1
+    REQUIRE(rig.vecFailedCmd.size() == 1);                              // 20261029 ZJH 报了一条没做成
+    CHECK(rig.vecFailedCmd.first() == LineCommand::StartContinuous);   // 20261029 ZJH 报的是启动连续
 }
 
 TEST_CASE("Q13e review line io: a successful command clears the latch and busy before Ready rises in the same tick (C24); a callback from before a restart is not taken for the new command (C29)") {

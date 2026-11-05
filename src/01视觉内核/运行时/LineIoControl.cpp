@@ -290,6 +290,7 @@ void LineIoControl::collectDone() {
     }
     // 20261018 ZJH Q13e 评审 B-I2：已经在目标状态的不算没做成——没在跑时的停止、连续运行中再启动连续（PLC 常「保险起见先停一次」，
     // 锁存会让 Error 无端置 1）。按此刻推来的状态判（运行时拒的时候产线就是这个状态）
+    // 20261029 ZJH 审核 A2-11：界面接管期间回「界面已接管」（0x2403）的也照此算做成——line-io.md §5 已写明这一例外（与 §3 同口径）
     LineIoStatus stNow;   // 20261018 ZJH 此刻的产线状态
     {
         QMutexLocker lock(&m_mutex);   // 20261018 ZJH 与 setStatus 互斥

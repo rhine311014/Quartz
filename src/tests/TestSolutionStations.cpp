@@ -11,7 +11,6 @@
 #include "Solution.h"            // 被测
 #include "TriggerStationTool.h"  // kTriggerStationType：触发工位
 #include <QDir>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMutex>
@@ -182,15 +181,7 @@ TEST_CASE("P2-a1 removeStation: assembly stations and the stations they own are 
         s.stations << pos;
         CHECK_MESSAGE(s.removeStation(QStringLiteral("装配9·对象1"), nullptr, nullptr, &strErr), strErr.toStdString());
     }
-    SUBCASE("a station named by the alignment config (align.workstations[].positions[].station) is refused naming the BV station") {
-        QJsonObject pos{{QStringLiteral("station"), QStringLiteral("工位2")}};
-        QJsonObject ws{{QStringLiteral("name"), QStringLiteral("贴合")}, {QStringLiteral("positions"), QJsonArray{pos}}};
-        s.align.insert(QStringLiteral("workstations"), QJsonArray{ws});
-        const QByteArray before = dump(s);
-        CHECK_FALSE(s.removeStation(QStringLiteral("工位2"), nullptr, nullptr, &strErr));
-        CHECK(strErr.contains(QStringLiteral("贴合")));
-        CHECK(dump(s) == before);
-    }
+    // 20261102 ZJH 决定 U2 删 BV：原来这里测「对位配置（align 段）的拍照位置用着的工位拒删」，随 align 段删了（老文件的段装载时拿掉，见 TestLegacyAlign）
     SUBCASE("removing does not trip over a camera clash the solution already had (only the first problem's text changes)") {
         StationDef d3 = Solution::makeInspectionStation(QStringLiteral("工位3"), {QStringLiteral("C1")});
         d3.trigger = TriggerMode::Software;   // 20261023 ZJH 工位1、工位3 共用 C1 而触发源不同（原有问题）
@@ -217,7 +208,8 @@ TEST_CASE("P2-a1 removeStation: assembly stations and the stations they own are 
 }
 
 // ============================================================================
-// 20261024 ZJH P2-a5 工位改名（设计 §2 P2a-5 / P2a-13）：方案内存里的那一层——工位名、别的工位触发工位的目标、对位配置的位置工位
+// 20261024 ZJH P2-a5 工位改名（设计 §2 P2a-5 / P2a-13）：方案内存里的那一层——工位名、别的工位触发工位的目标
+//（20261102 ZJH 删 BV：原来还有对位配置的位置工位，随 align 段删了）
 // ============================================================================
 namespace {
 
@@ -255,7 +247,7 @@ struct RenameAuditCapture {
     std::shared_ptr<MemorySink> pMem;
 };
 
-// 20261024 ZJH 工位1 的触发工位节点触发工位2（工位2 软触发）；对位配置「贴合」的拍照位置用着工位2
+// 20261024 ZJH 工位1 的触发工位节点触发工位2（工位2 软触发）（20261102 ZJH 删 BV：原来还配一段对位配置「贴合」指着工位2）
 Solution renameRig() {
     Solution s = twoStations();
     s.stations[1].trigger = TriggerMode::Software;
@@ -264,28 +256,19 @@ Solution renameRig() {
     trig.strType = QString::fromLatin1(kTriggerStationType);
     trig.params.set(QStringLiteral("target"), QStringLiteral("工位2"));
     s.stations[0].flow.nodes << trig;
-    QJsonObject pos{{QStringLiteral("station"), QStringLiteral("工位2")}, {QStringLiteral("name"), QStringLiteral("位置1")}};
-    QJsonObject ws{{QStringLiteral("name"), QStringLiteral("贴合")}, {QStringLiteral("positions"), QJsonArray{pos}}};
-    s.align.insert(QStringLiteral("workstations"), QJsonArray{ws});
     s.clearDirty();
     return s;
 }
 
-// 20261024 ZJH 对位配置第一个拍照位置的工位名
-QString alignStation(const Solution& s) {
-    return s.align.value(QStringLiteral("workstations")).toArray().first().toObject().value(QStringLiteral("positions")).toArray().first().toObject().value(QStringLiteral("station")).toString();
-}
-
 }   // namespace
 
-TEST_CASE("P2-a5 renameStation: renames the station, the trigger targets pointing at it and the alignment positions; dirty; one audit line old -> new; case-only and same-name") {
+TEST_CASE("P2-a5 renameStation: renames the station and the trigger targets pointing at it; dirty; one audit line old -> new; case-only and same-name") {
     RenameAuditCapture audit;
     Solution s = renameRig();
     QString strErr;
     REQUIRE_MESSAGE(s.renameStation(QStringLiteral("工位2"), QStringLiteral("  终检 "), &strErr), strErr.toStdString());   // 20261024 ZJH 去首尾空白
     CHECK(names(s) == QStringList{QStringLiteral("工位1"), QStringLiteral("终检")});
     CHECK(s.stations[0].flow.node(QStringLiteral("触发工位"))->params.value(QStringLiteral("target")).toString() == QStringLiteral("终检"));
-    CHECK(alignStation(s) == QStringLiteral("终检"));
     CHECK(s.isDirty());
     CHECK(s.stationTriggerProblem().isEmpty());   // 20261024 ZJH 触发关系照旧接着
     const QStringList lst = audit.lines(QStringLiteral("工位改名/工位2"));
@@ -347,7 +330,7 @@ TEST_CASE("P2-a5 renameStation: refusals leave the solution byte for byte -- emp
         CHECK(strErr.contains(QStringLiteral("从机")));
         CHECK(dump(s) == b);
     }
-    SUBCASE("the new name is already a target nobody had (a dangling trigger target / alignment position): renaming would quietly hook it up") {
+    SUBCASE("the new name is already a target nobody had (a dangling trigger target): renaming would quietly hook it up") {
         StationDef d3 = Solution::makeInspectionStation(QStringLiteral("工位3"), {QStringLiteral("C3")});
         FlowNode trig;
         trig.strName = QStringLiteral("触发工位");
@@ -359,13 +342,7 @@ TEST_CASE("P2-a5 renameStation: refusals leave the solution byte for byte -- emp
         CHECK_FALSE(s.renameStation(QStringLiteral("工位2"), QStringLiteral("后检"), &strErr));
         CHECK(strErr.contains(QStringLiteral("工位3")));
         CHECK(dump(s) == b);
-        QJsonObject pos{{QStringLiteral("station"), QStringLiteral("侧检")}};   // 20261024 ZJH 对位配置指着一个不在的工位
-        QJsonObject ws{{QStringLiteral("name"), QStringLiteral("对位2")}, {QStringLiteral("positions"), QJsonArray{pos}}};
-        QJsonArray arr = s.align.value(QStringLiteral("workstations")).toArray();
-        arr << ws;
-        s.align.insert(QStringLiteral("workstations"), arr);
-        CHECK_FALSE(s.renameStation(QStringLiteral("工位2"), QStringLiteral("侧检"), &strErr));
-        CHECK(strErr.contains(QStringLiteral("对位2")));
+        // 20261102 ZJH 删 BV：原来这里再测「对位配置的拍照位置指着不在的工位」，随 align 段删了
     }
 }
 
@@ -376,25 +353,6 @@ TEST_CASE("P2-a5 renameStation: a problem the solution already had (even one nam
     QString strErr;
     REQUIRE_MESSAGE(s.renameStation(QStringLiteral("工位2"), QStringLiteral("终检"), &strErr), strErr.toStdString());
     CHECK(s.stationTriggerProblem().contains(QStringLiteral("终检")));
-}
-
-TEST_CASE("P2-a5 renameStation: every alignment position naming the station is renamed, in every BV station; other positions are left alone") {
-    Solution s = renameRig();
-    QJsonObject p1{{QStringLiteral("station"), QStringLiteral("工位1")}};
-    QJsonObject p2{{QStringLiteral("station"), QStringLiteral("工位2")}};
-    QJsonObject ws1{{QStringLiteral("name"), QStringLiteral("贴合")}, {QStringLiteral("positions"), QJsonArray{p1, p2, p2}}};
-    QJsonObject ws2{{QStringLiteral("name"), QStringLiteral("复检")}, {QStringLiteral("positions"), QJsonArray{p2}}, {QStringLiteral("other"), 7}};
-    s.align.insert(QStringLiteral("workstations"), QJsonArray{ws1, ws2});
-    QString strErr;
-    REQUIRE_MESSAGE(s.renameStation(QStringLiteral("工位2"), QStringLiteral("终检"), &strErr), strErr.toStdString());
-    const QJsonArray arrWs = s.align.value(QStringLiteral("workstations")).toArray();
-    REQUIRE(arrWs.size() == 2);
-    const QJsonArray arr1 = arrWs.at(0).toObject().value(QStringLiteral("positions")).toArray();
-    CHECK(arr1.at(0).toObject().value(QStringLiteral("station")).toString() == QStringLiteral("工位1"));
-    CHECK(arr1.at(1).toObject().value(QStringLiteral("station")).toString() == QStringLiteral("终检"));
-    CHECK(arr1.at(2).toObject().value(QStringLiteral("station")).toString() == QStringLiteral("终检"));
-    CHECK(arrWs.at(1).toObject().value(QStringLiteral("positions")).toArray().at(0).toObject().value(QStringLiteral("station")).toString() == QStringLiteral("终检"));
-    CHECK(arrWs.at(1).toObject().value(QStringLiteral("other")).toInt() == 7);   // 20261024 ZJH 别的键原样
 }
 
 TEST_CASE("P2-a5 stationNameProblem and addStation: file-name characters and a clash ignoring case are refused for new stations too") {

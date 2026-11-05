@@ -78,7 +78,7 @@ struct MiniLine {
             if (!bAssembleOk && pErr) *pErr = QStringLiteral("assemble broke");
             return bAssembleOk;
         };
-        s.fnStart = [this](bool, QString* pErr) {
+        s.fnStart = [this](QString* pErr) {
             if (!bStartOk) {
                 if (pErr) *pErr = QStringLiteral("camera failed");
                 return false;
@@ -144,6 +144,48 @@ TEST_CASE("Q13a-T4 line control config: missing file disables; bad enabled, miss
     CHECK(cfg.channel.nPort == 502);
 }
 
+// 20261102 ZJH 第 3 刀 P3（D2）：基恩士上位链路的 BV 口径（pcLinkBv）随 BV 删了。机器级的 line_control.json 不经 loadSolutionFile，
+// 通道还写着 pcLinkBv 时解析当场换成 pcLink（不换的话 CommConfig 不认协议、整份拒、控制块起不来），告警点名没带过去的设置；盘上的文件不改写
+TEST_CASE("K3 line control config: a pcLinkBv channel is read as pcLink with a warning naming the dropped settings; the file on disk is untouched") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    QJsonObject chBv = channelJson(8501);   // 20261102 ZJH 同一条 TCP 主站通道，协议换成 BV 口径（结束符 CRLF、一帧 200 个字：都和普通口径不一样）
+    chBv.insert(QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("pcLinkBv")}, {QStringLiteral("terminator"), QStringLiteral("CRLF")},
+                                                       {QStringLiteral("maxWords"), 200}});
+    const QByteArray baFile = QJsonDocument(QJsonObject{{QStringLiteral("enabled"), true}, {QStringLiteral("channel"), chBv}, {QStringLiteral("base"), 100}}).toJson();
+    const QString strPath = tmp.path() + QStringLiteral("/line_control.json");
+    {
+        QFile f(strPath);   // 20261102 ZJH 现场的老配置文件
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(baFile);
+    }
+    LineControlConfig cfg;
+    QString strErr;
+    REQUIRE_MESSAGE(loadLineControlConfig(strPath, &cfg, &strErr), strErr.toStdString());   // 20261102 ZJH 不拒
+    CHECK(cfg.bEnabled);
+    CHECK(cfg.channel.strProtocol == QStringLiteral("pcLink"));   // 20261102 ZJH 换成普通上位链路
+    CHECK(cfg.channel.strName == QStringLiteral("产线控制"));     // 20261102 ZJH 通道级的设置原样
+    CHECK(cfg.channel.nPort == 8501);
+    CHECK(cfg.nBase == 100);
+    const QString strWarn = cfg.lstWarnings.join(QLatin1Char('\n'));
+    INFO(strWarn.toStdString());
+    CHECK(strWarn.contains(QStringLiteral("pcLinkBv")));   // 20261102 ZJH 告警说了换口径
+    CHECK(strWarn.contains(QStringLiteral("CRLF")));       // 20261102 ZJH 点名没带过去的结束符
+    CHECK(strWarn.contains(QStringLiteral("200")));        // 20261102 ZJH 与一帧字数
+    {
+        QFile f(strPath);   // 20261102 ZJH 盘上的文件一个字节没动
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        CHECK(f.readAll() == baFile);
+    }
+    // 20261102 ZJH 已经是普通上位链路：照常读，不提 BV 口径
+    QJsonObject chPlain = channelJson(8501);
+    chPlain.insert(QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("pcLink")}});
+    LineControlConfig cfgPlain;
+    REQUIRE_MESSAGE(parseLineControlConfig(QJsonObject{{QStringLiteral("enabled"), true}, {QStringLiteral("channel"), chPlain}}, &cfgPlain, &strErr), strErr.toStdString());
+    CHECK(cfgPlain.channel.strProtocol == QStringLiteral("pcLink"));
+    CHECK_FALSE(cfgPlain.lstWarnings.join(QLatin1Char('\n')).contains(QStringLiteral("pcLinkBv")));
+}
+
 TEST_CASE("Q13a-T4 line control service: end to end over Modbus TCP — start, stop, takeover refusal, spontaneous error, shutdown state") {
     quartz::test::FakePlc plc(quartz::test::FakePlc::Dialect::ModbusTcp, 1024);
     QString strErr;
@@ -200,13 +242,13 @@ TEST_CASE("Q13a-T4 line control service: end to end over Modbus TCP — start, s
     REQUIRE(pumpWait([&] { return word(lcbmap::kAck) == 0; }, 3000));
     // 20261015 ZJH Q13a 评审 A-I5：受 PLC 控制、界面没接管——界面 / 编辑器来的重装不做（不停 PLC 正控制的线），记成欠装、不报 PLC
     const int nAssembleBefore = line.nAssemble;
-    CHECK_FALSE(rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, quartz::vision::ReassemblePolicy::KeepState, true, nullptr));
+    CHECK_FALSE(rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, quartz::vision::ReassemblePolicy::KeepState, nullptr));
     CHECK(line.nAssemble == nAssembleBefore);
     CHECK(rt.reassemblyOwed());
     CHECK(word(lcbmap::kErrCode) == 1);
     // 20261015 ZJH 自发错误：主从推送后重装失败（不是 PLC 下的命令）→ 报给 PLC，原因 0；状态码出错 4
     line.bAssembleOk = false;
-    CHECK_FALSE(rt.reassemble(LineCaller{LineSource::Link, QString()}, quartz::vision::ReassemblePolicy::KeepState, true, nullptr));
+    CHECK_FALSE(rt.reassemble(LineCaller{LineSource::Link, QString()}, quartz::vision::ReassemblePolicy::KeepState, nullptr));
     REQUIRE(pumpWait([&] { return word(lcbmap::kErrCode) == linecode::kAssembleFailed; }, 3000));
     CHECK(word(lcbmap::kErrCause) == 0);
     CHECK(word(lcbmap::kState) == 4);
@@ -227,9 +269,12 @@ TEST_CASE("Q13a-T4 line control service: a channel whose frame is too small for 
     CHECK(svc.start(LineControlConfig{}, &strErr));
     CHECK_FALSE(svc.active());
     CHECK_FALSE(rt.remoteControlled());
-    // 20261015 ZJH 上位链路 BV 口径一帧只许 8 个字：状态块要 20 个（Q13d 起 B+10..29）
-    QJsonObject ch = channelJson(8501);
-    ch.insert(QStringLiteral("protocol"), QJsonObject{{QStringLiteral("type"), QStringLiteral("pcLinkBv")}, {QStringLiteral("terminator"), QStringLiteral("CR")}, {QStringLiteral("maxWords"), 8}});
+    // 20261102 ZJH 一帧只许 8 个字的通道：状态块要 20 个（Q13d 起 B+10..29）。原来用上位链路 BV 口径的 maxWords 8 造，
+    // 第 3 刀 P3 那个口径删了，改用从站——从站单帧上限 = 寄存器映像字数（只建不起，核字数在起通道之前）
+    QJsonObject ch = channelJson(0);
+    ch.insert(QStringLiteral("kind"), QStringLiteral("slave"));
+    ch.insert(QStringLiteral("transport"), QJsonObject{{QStringLiteral("type"), QStringLiteral("tcpServer")}, {QStringLiteral("port"), 0}});
+    ch.insert(QStringLiteral("registerSize"), 8);
     LineControlConfig cfg;
     REQUIRE(parseLineControlConfig(QJsonObject{{QStringLiteral("enabled"), true}, {QStringLiteral("channel"), ch}}, &cfg, &strErr));
     CHECK_FALSE(svc.start(cfg, &strErr));
@@ -308,7 +353,7 @@ TEST_CASE("Q13a review B-I11: over the PLC a failing start and a failing hook re
     // 20261015 ZJH ③ PLC 启动前的钩子（编辑器欠的重装）失败：只报一次、原因 5（评审 B-I3：原来先以「重装」来源报一遍原因 0）
     line.fnBefore = [&rt, &line](QString* pErr) {
         line.bAssembleOk = false;
-        return rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, quartz::vision::ReassemblePolicy::KeepState, true, pErr);
+        return rt.reassemble(LineCaller{LineSource::Reassemble, QString()}, quartz::vision::ReassemblePolicy::KeepState, pErr);
     };
     plcCommand(5, [&] { return word(lcbmap::kErrCode) == linecode::kAssembleFailed; });
     CHECK(word(lcbmap::kErrCause) == 5);

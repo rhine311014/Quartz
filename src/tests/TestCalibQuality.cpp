@@ -239,6 +239,24 @@ TEST_CASE("标定质量 ④: 非法输入给得出原因") {
     CHECK(q3.strError.contains(QStringLiteral("姿态")));
 }
 
+// 20261029 ZJH 全仓审核 A2-16：QString::arg 与 translate 都不处理 %%——写成「%1%%」界面上就是「覆盖 35.0%%」。
+// 结论里一定带覆盖率，建议里的覆盖 / 焦距不确定度两条也带百分号：一律只许一个 %
+TEST_CASE("A2-16 审核 标定质量：结论与建议里的百分号只出一个") {
+    CalibTable c1;   // 20261029 ZJH 4 张：覆盖不足、判不达标，结论与建议都会带百分数
+    const CalibSolveReport r1 = solve(4, QStringLiteral("area_scan_division"), &c1);
+    REQUIRE_MESSAGE(r1.bOk, r1.strError.toStdString());   // 20261029 ZJH 前提：解得出
+    const CalibQualityReport& q = r1.quality;   // 20261029 ZJH 质量报告
+    INFO("结论：", q.strVerdict.toStdString());   // 20261029 ZJH 失败时看得到原文
+    CHECK(q.strVerdict.contains(QStringLiteral("覆盖")));   // 20261029 ZJH 结论里带覆盖率
+    CHECK(q.strVerdict.contains(QLatin1Char('%')));         // 20261029 ZJH 有百分号
+    CHECK_FALSE(q.strVerdict.contains(QStringLiteral("%%")));   // 20261029 ZJH 只许一个
+    // 20261029 ZJH 每条建议同样只许一个 %
+    for (const QString& s : q.lstAdvice) {
+        INFO("建议：", s.toStdString());   // 20261029 ZJH 哪一条
+        CHECK_FALSE(s.contains(QStringLiteral("%%")));   // 20261029 ZJH 只许一个
+    }
+}
+
 // ============================================================================
 // ⑤ ⑥ 20260929 ZJH 讲义精读 P1 段 3：官方采图门槛
 // ============================================================================

@@ -65,13 +65,13 @@ struct VarsRig {
 
 }   // namespace
 
-TEST_CASE("P2-b5c engine vars undo: an offset edit is one step that puts only the offsets back (what the trial runs learned meanwhile stays), redo brings it again; nothing changed is not pushed; a product switch in between refuses the undo; no session just runs the action") {
+TEST_CASE("P2-b5c engine vars undo: an offset edit is one step that puts only the offsets back (what the trial runs learned meanwhile stays), redo brings it again; nothing changed is not pushed; a recipe switch in between refuses the undo; no session just runs the action") {
     VarsRig rig;
     UndoSession session(rig.sol);
     QString strWhy;
     // 20261025 ZJH 改第 0 组 X 补偿：一步
     REQUIRE(runAsmVarsStep(&session, QStringLiteral("改补偿"), QStringLiteral("装配1"), rig.fnRuntime, AsmVarsPart::Offsets,
-                           [&] { return rig.pRt->setOffset(0, 0, 0.125, &strWhy); }));
+                           [&] { return rig.pRt->setOffset(rig.pRt->vars().owner(), 0, 0, 0.125, &strWhy); }));
     CHECK(session.stack()->count() == 1);
     CHECK(rig.pRt->vars().snapshot().vecOffsetGroups.at(0).dX == doctest::Approx(0.125).epsilon(1e-12));
     // 20261025 ZJH 试跑学到了东西（目标 Mark 拍过）：撤销补偿时它留着
@@ -91,15 +91,22 @@ TEST_CASE("P2-b5c engine vars undo: an offset edit is one step that puts only th
     // 20261025 ZJH 改成一样的值：这一段没变，不压
     const int nCount = session.stack()->count();
     REQUIRE(runAsmVarsStep(&session, QStringLiteral("改补偿"), QStringLiteral("装配1"), rig.fnRuntime, AsmVarsPart::Offsets,
-                           [&] { return rig.pRt->setOffset(0, 0, 0.125, &strWhy); }));
+                           [&] { return rig.pRt->setOffset(rig.pRt->vars().owner(), 0, 0, 0.125, &strWhy); }));
     CHECK(session.stack()->count() == nCount);
     // 20261025 ZJH 撤之前换了品种：拒、说原因（不往别的品种里写）
-    REQUIRE(rig.pRt->selectProduct(1, &strWhy));
+    // 20261102 ZJH 第 2 刀 P2（U1）：换配方 = 整份重装、运行时换新的一个（另一份配方的文件、owner 不同）——拒、说原因
+    const qa::AssemblyDef defNow = rig.pRt->def();
+    rig.pRt = std::make_shared<qa::AsmRuntime>(QStringLiteral("装配1"), defNow, rig.tmp.path() + QStringLiteral("/装配1"),
+                                               qa::asmRecipeVarsFile(rig.tmp.path(), QStringLiteral("assets/P2"), QStringLiteral("装配1")), QStringLiteral("assets/P2"));
+    {
+        QStringList lstWarn;
+        REQUIRE(rig.pRt->open(&lstWarn));
+    }
     CHECK_FALSE(session.undo(&strWhy));
-    CHECK(strWhy.contains(QStringLiteral("品种")));
+    CHECK(strWhy.contains(QStringLiteral("换过配方")));
     // 20261025 ZJH 没有会话：只做动作
     REQUIRE(runAsmVarsStep(nullptr, QStringLiteral("改补偿"), QStringLiteral("装配1"), rig.fnRuntime, AsmVarsPart::Offsets,
-                           [&] { return rig.pRt->setOffset(0, 1, 0.5, &strWhy); }));
+                           [&] { return rig.pRt->setOffset(rig.pRt->vars().owner(), 0, 1, 0.5, &strWhy); }));
     CHECK(rig.pRt->vars().snapshot().vecOffsetGroups.at(0).dY == doctest::Approx(0.5).epsilon(1e-12));
 }
 
@@ -183,8 +190,8 @@ TEST_CASE("P2-b5c review: undo / redo refuse when the part was changed after the
         UndoSession session(rig.sol);   // 20261026 ZJH 这一段的会话
         // 20261026 ZJH 补偿一步；之后别处（生产态 / PLC）又改了补偿——撤销拒、后来的值留着
         REQUIRE(runAsmVarsStep(&session, QStringLiteral("改补偿"), QStringLiteral("装配1"), rig.fnRuntime, AsmVarsPart::Offsets,
-                               [&] { return rig.pRt->setOffset(0, 0, 0.125, &strWhy); }));
-        REQUIRE(rig.pRt->setOffset(0, 0, 0.75, &strWhy));   // 20261026 ZJH 栈外改
+                               [&] { return rig.pRt->setOffset(rig.pRt->vars().owner(), 0, 0, 0.125, &strWhy); }));
+        REQUIRE(rig.pRt->setOffset(rig.pRt->vars().owner(), 0, 0, 0.75, &strWhy));   // 20261026 ZJH 栈外改
         CHECK_FALSE(session.undo(&strWhy));
         CHECK(strWhy.contains(QStringLiteral("又被改过")));
         CHECK(rig.pRt->vars().snapshot().vecOffsetGroups.at(0).dX == doctest::Approx(0.75).epsilon(1e-12));

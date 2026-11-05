@@ -13,6 +13,12 @@
 #include <QFileInfo>
 #include <QString>
 #include <QTemporaryDir>
+#include <QThread>              // 20261029 ZJH 审核 A2-18：逻辑处理器数
+#include <algorithm>            // 20261029 ZJH std::max
+#include <condition_variable>   // 20261029 ZJH 审核 A2-18：让设了预算的线程都活着
+#include <mutex>
+#include <thread>
+#include <vector>
 
 using namespace quartz::vision;
 using Policy = HalconEngine::MemCachePolicy;
@@ -136,4 +142,67 @@ TEST_CASE("HalconEngine 讲义精读 P4: 生成优化数据写到给定路径、
     CHECK_FALSE(HalconEngine::loadFftOptimization(tmp.filePath(QStringLiteral("no_such.dat")), &strErr));
     CHECK_FALSE(strErr.isEmpty());
     CHECK_FALSE(HalconEngine::optimizeRftAndSave({}, strPath, &strErr));
+}
+
+// ============================================================================
+// 20261029 ZJH 审核 A2-18 / A6-3：setThreadNum 设完要读回核对。各线程的 HALCON 专属线程预算（tsp_thread_num）之和超过逻辑处理器数时，
+// 20261029 ZJH 后设的线程 SetSystem 不抛异常、读回 -1（Q12b 10-15 实测）——原来照样返回真，调用方的 Warn 永远报不出来
+// ============================================================================
+TEST_CASE("Audit A2-18 HalconEngine::setThreadNum reads tsp_thread_num back: a thread whose budget did not take (sum over the processors) gets false with the read-back value; budgets are released when the threads end") {
+    REQUIRE(HalconEngine::init(nullptr));
+    const int nThreads = std::max(2, QThread::idealThreadCount());   // 20261029 ZJH 线程数 = 逻辑处理器数：每条设 2，总和必超
+    struct Row {
+        bool    bOk = false;      // 20261029 ZJH setThreadNum 的返回
+        Hlong   nRead = 0;        // 20261029 ZJH 设完读回的值
+        QString strErr;           // 20261029 ZJH setThreadNum 交出的原因
+    };
+    std::vector<Row> vecRows(static_cast<size_t>(nThreads));   // 20261029 ZJH 每条线程一行
+    std::mutex mtx;                 // 20261029 ZJH 护下面两个
+    std::condition_variable cv;     // 20261029 ZJH 放线程走 / 等线程设完
+    bool bRelease = false;          // 20261029 ZJH 放它们结束（之前一直活着：专属预留随线程活着）
+    int nSet = 0;                   // 20261029 ZJH 设完了几条
+    std::vector<std::thread> vecTh;  // 20261029 ZJH 线程
+    for (int i = 0; i < nThreads; ++i) {   // 20261029 ZJH 逐条起
+        vecTh.emplace_back([&, i] {
+            Row& r = vecRows[static_cast<size_t>(i)];                  // 20261029 ZJH 本线程那一行
+            r.bOk = HalconEngine::setThreadNum(2, &r.strErr);          // 20261029 ZJH 被测：设 2
+            try {
+                r.nRead = HalconCpp::HSystem::GetSystem("tsp_thread_num")[0].L();   // 20261029 ZJH 自己再读一次（对照）
+            } catch (...) {
+                r.nRead = 0;                                           // 20261029 ZJH 读不到
+            }
+            std::unique_lock<std::mutex> lk(mtx);                      // 20261029 ZJH 报到、等放行
+            ++nSet;
+            cv.notify_all();
+            cv.wait(lk, [&] { return bRelease; });                     // 20261029 ZJH 活到放行（预留不提前放掉）
+        });
+    }
+    {
+        std::unique_lock<std::mutex> lk(mtx);                          // 20261029 ZJH 等全部设完
+        cv.wait(lk, [&] { return nSet == nThreads; });
+    }
+    int nFallen = 0;                // 20261029 ZJH 没设上（读回 ≠ 2）的条数
+    for (int i = 0; i < nThreads; ++i) {   // 20261029 ZJH 逐条核：返回值与读回一致
+        const Row& r = vecRows[static_cast<size_t>(i)];
+        INFO("thread " << i << " read " << static_cast<long long>(r.nRead) << " err " << r.strErr.toStdString());
+        CHECK(r.bOk == (r.nRead == 2));                                // 20261029 ZJH 读回 ≠ 所设就得返回假（原来一律真）
+        if (r.nRead != 2) {                                            // 20261029 ZJH 落空的那条
+            ++nFallen;
+            CHECK(r.strErr.contains(QString::number(r.nRead)));        // 20261029 ZJH 原因里带读回值
+        }
+    }
+    CHECK(nFallen > 0);             // 20261029 ZJH 前提：总和超了，确有落空的（否则这条用例什么都没测到）
+    {
+        std::lock_guard<std::mutex> lk(mtx);                           // 20261029 ZJH 放行
+        bRelease = true;
+    }
+    cv.notify_all();
+    for (std::thread& th : vecTh) th.join();   // 20261029 ZJH 收线程
+    // 20261029 ZJH 这段测：线程结束后专属预留放掉了——新起一条线程设 2 照样设得上（也保证本用例不把后面的用例拖进「总和已超」）
+    bool bFreshOk = false;          // 20261029 ZJH 新线程设成了没有
+    QString strFreshErr;            // 20261029 ZJH 新线程的原因
+    std::thread thFresh([&] { bFreshOk = HalconEngine::setThreadNum(2, &strFreshErr); });
+    thFresh.join();
+    INFO("fresh thread: " << strFreshErr.toStdString());
+    CHECK(bFreshOk);
 }

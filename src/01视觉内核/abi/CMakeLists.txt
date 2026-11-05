@@ -33,10 +33,13 @@ add_library(quartz_abi SHARED
     BaseTransform.h
     # 20260914 ZJH HC11：算子参数规格签名，主从握手比对用；同样 header-only，不进导出表
     ParamSignature.h
-    # 20261007 ZJH BV 对位复刻 P2 收口 m4：「品种模板」外层的解析 / 写出与品种下标上限（界面、插件、导入共用）；header-only，不进导出表
-    BvProductTable.h
+    # 20261102 ZJH 第 3 刀 P3：BV 粗定位「品种模板」外层的解析（BvProductTable.h）随 BV 删除
     # 20261027 ZJH A3：DL 工具「送进模型的那张图」的裁剪数学（推理与样本库取图共用）；header-only，不进导出表
     DlCropMath.h
+    # 20261029 ZJH 全仓审核：「PLC 写」分配表 format / wordOrder 白名单与 scale 规则（运行期插件与编辑期体检共用）；header-only，不进导出表
+    PlcWordNames.h
+    # 20261101 ZJH P2-3「PLC 写」输出分配表的行模型、读写与地址跨度（界面表格编辑、摘要与用例共用一份）；header-only，不进导出表
+    PlcRows.h
     # 20260902 ZJH 进程唯一件：头文件留在 00工程底座，源码由本 DLL 编译，保证每进程只有一份单例
     ${QZ_FOUNDATION_DIR}/Foundation.cpp
     # 20260902 ZJH Paths 的 s_strRoot 同理是进程唯一状态，混进静态库会被 DLL 与 exe 各链一份（终审 Ruling 5）

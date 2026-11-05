@@ -66,6 +66,7 @@ bool otherFlowsHaveStation(const QString& strFlowDir, const QString& strCurrentF
 
 // 20261024 ZJH 盘上计划
 struct RenameDiskPlan {
+    // 20261031 ZJH 一步目录操作：搬、拷或收回源
     struct DirStep {
         QString strFrom;      // 绝对路径
         QString strTo;        // 绝对路径（上级目录不在时执行时先建）
@@ -75,12 +76,13 @@ struct RenameDiskPlan {
         // 别的流程也有旧名工位，当初拷到新名、旧的留着）。执行 = 删掉源；退回 = 从目标拷回来（版本清单按反方向改写回去）
         bool bDrop = false;
     };
+    // 20261031 ZJH 一步文件改写：目录搬完后按新内容原子写
     struct FileStep {
         QString strPath;      // 绝对路径（目录搬完之后的位置）
         QByteArray baNew;     // 改后的内容
     };
     QVector<DirStep> vecDirs;     // 先做
-    StationRenameNames dropNames; // 20261025 ZJH P2-b2：收回源退回时把版本清单改写回源的名字用（新名 → 旧名）
+    StationRenameNames dropNames;  // 20261025 ZJH P2-b2：收回源退回时把版本清单改写回源的名字用（新名 → 旧名）
     QVector<FileStep> vecFiles;   // 后做
     QStringList lstTouched;       // 给人看的：改了哪些（相对 recipes 的路径），审计与确认框用
     QString strNewCalibration;    // 20261024 ZJH 评审 8：标定文件跟着改了名——工位的 calibration 要换成它（空 = 没动）
@@ -99,6 +101,7 @@ struct RenamePlanInput {
     bool bCopyDirs = false;         // 共享前缀（「assets」与别的流程配方的资产目录）下的目录拷而不搬
     QString strCalibration;         // 20261024 ZJH 评审 8：改名工位此刻的 calibration（相对 recipes；空 = 没有标定文件）
 };
+// 20261031 ZJH 定计划：只读盘、不写盘，成功时回填计划与新旧名对照
 bool planStationRename(const RenamePlanInput& in, const vision::Solution& solAfter, const QString& strOld, const QString& strNew,
                        RenameDiskPlan* pPlan, StationRenameNames* pNames, QString* pErr);
 

@@ -17,23 +17,24 @@
 
 namespace quartz::comm {
 
+// 20261031 ZJH UDP 传输：open 只绑本地端口并记下目的地址，一次写一个数据报，没有「对端断开」
 class UdpTransport final : public ITransport {
 public:
     // 20261005 ZJH nConnectTimeoutMs：只在主机名需要解析时才真用得上（IP 字面量立即就绪）；非正值按 1 s
     UdpTransport(QString strHost, quint16 nPort, int nConnectTimeoutMs);
-    ~UdpTransport() override;
+    ~UdpTransport() override;  // 20261031 ZJH 析构时关掉 socket，释放本地端口
 
-    bool      open(QString* pErr) override;
-    void      close() override;
-    bool      isOpen() const override;
-    LinkState state() const override;
-    bool      writeAll(const QByteArray& data, int nTimeoutMs, QString* pErr) override;
-    bool      readAvailable(QByteArray* pBuf, int nTimeoutMs, QString* pErr) override;
+    bool      open(QString* pErr) override;  // 20261031 ZJH 绑定本地端口并定下目的地址，不发任何报文
+    void      close() override;              // 20261031 ZJH 关掉 socket，可重复调
+    bool      isOpen() const override;       // 20261031 ZJH socket 已绑定且目的地址已定即为开着
+    LinkState state() const override;        // 20261031 ZJH 只给 Offline / Connected 两档
+    bool      writeAll(const QByteArray& data, int nTimeoutMs, QString* pErr) override;  // 20261031 ZJH 一次写一个数据报，超时参数不用
+    bool      readAvailable(QByteArray* pBuf, int nTimeoutMs, QString* pErr) override;   // 20261031 ZJH 限时收数据报，追加到 pBuf 尾部
     // 20261005 ZJH S-FRM-05：把已经到了的数据报全部收下丢掉（迟到应答），返回丢弃的字节数
     qint64    discardInput() override;
 
     QString host() const { return m_strHost; }   // 20261005 ZJH 日志与错误文案要带上「发给谁」
-    quint16 port() const { return m_nPort; }
+    quint16 port() const { return m_nPort; }     // 20261031 ZJH 对端端口，用途同上
     quint16 localPort() const;                   // 20261005 ZJH 本地绑定的端口（用例核对、现场抓包对照用）；没开返回 0
 
 private:

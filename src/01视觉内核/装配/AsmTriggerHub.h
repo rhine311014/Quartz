@@ -18,7 +18,7 @@ namespace quartz::assembly {
 struct AsmRequest {
     AsmAction eAction = AsmAction::None;      // 动作（只认 1–kAsmMaxAction）
     AsmSource eSource = AsmSource::Manual;    // 来源
-    int       nProduct = -1;                  // 品种下标（−1 = 不换）
+    int       nProduct = -1;                  // 品种下标（−1 = 不换）；20261102 ZJH 第 2 刀 P2（U1 / D3）：品种已并进配方——只认「不换」（−1、0、或装配定义里记着的那个），别的回品种号越界
     quint64   nPartNo = 0;                    // 件号（0 = 不知道）
 };
 
@@ -43,11 +43,12 @@ struct AsmCompletion {
 // 20261010 ZJH 运行口：中枢要的那一点运行器能力（生产里是 StationRunner，用例里是假的）
 class IAsmRunPort {
 public:
-    virtual ~IAsmRunPort() = default;
-    virtual bool requestRun(const vision::RunRequest& req, vision::RunReplyFn fn, QString* pErr) = 0;
-    virtual void abortRequest(quint64 nReqId) = 0;
+    virtual ~IAsmRunPort() = default;  // 20261031 ZJH 虚析构：经接口指针删除实现时能完整析构
+    virtual bool requestRun(const vision::RunRequest& req, vision::RunReplyFn fn, QString* pErr) = 0;  // 20261031 ZJH 带临时参数请求跑一次工位，回复经 fn 在工位线程送回
+    virtual void abortRequest(quint64 nReqId) = 0;  // 20261031 ZJH 中止指定请求号的那一次运行
 };
 
+// 20261031 ZJH 触发中枢：一个装配工位一个，统管发动作、借用、换品种与完成通知
 class AsmTriggerHub {
 public:
     // 20261010 ZJH pPort 借用（组合根保证活得比中枢久）
@@ -70,19 +71,18 @@ public:
     // 20261013 ZJH Q9c 评审 A-I2：远程记抓取位（PLC 命令字 9、机器人请求 GRIP）——记下来、交回回复用的完成：
     // 成功时轴位 = 记下的位姿（转得到时带实轴，同动作 8 的回复口径），失败时错误码与原因；不跑工位、不进追踪
     AsmCompletion recordGripRemote(const QString& strWho);
-    // 20261010 ZJH 评审 I2 / M3：换当前品种（界面那条路）。与发动作同一把「忙」：有动作在跑拒（错误码忙）、越界拒（品种号越界）。
-    // 换成了运行时会通知品种出口（组合根写回方案、记审计）
-    bool selectProduct(int nProduct, AsmErr* pErr, QString* pMsg);
+    // 20261102 ZJH 第 2 刀 P2（U1）：换当前品种（selectProduct）去掉了——品种并进配方，换型走配方号
     void abort();                           // 中止在跑的动作（协作退出，回复「被中止」）
+    // 20261029 ZJH 审核 A3-4：fire 抢到忙、还没交完工位的那一单也中止——交之前看见就不交（fire 回「被中止」），交的途中来的交完补一次
 
     using CompletionFn = std::function<void(const AsmCompletion&)>;
     int addListener(CompletionFn fn);       // 返回登记号
-    void removeListener(int nId);
+    void removeListener(int nId);           // 20261031 ZJH 按登记号注销监听者
     AsmCompletion last() const;             // 最近一次完成
     // 20261011 ZJH Q3-T1：最近成功的复检 / 全流程的残差（最旧在前，最多 kResidualHistory 个；A 面看板的贴合残差散点）
     static constexpr int kResidualHistory = 50;
-    QVector<align::Pose> residualHistory() const;
-    std::shared_ptr<AsmRuntime> runtime() const { return m_pRuntime; }
+    QVector<align::Pose> residualHistory() const;  // 20261031 ZJH 返回残差环的拷贝
+    std::shared_ptr<AsmRuntime> runtime() const { return m_pRuntime; }  // 20261031 ZJH 运行时（共享）
 
 private:
     void onReply(const vision::RunReply& reply);   // 工位线程：整理完成、放开忙、通知监听者
@@ -95,18 +95,21 @@ private:
     QString                       m_strBorrower;       // 20261012 ZJH Q6：借用者（空 = 没借出；借出时 m_bBusy 一直为真）
     AsmRequest                    m_reqRunning;        // 在跑的请求
     quint64                       m_nReqRunning = 0;   // 在跑的请求号（0 = 没有）
+    quint64                       m_nFireSeq = 0;      // 20261029 ZJH 审核 A3-4：fire 抢到忙的次数（认「正在交出」的是哪一次）
+    quint64                       m_nFiring = 0;       // 20261029 ZJH 审核 A3-4：抢到了忙、还没交完工位的那一次（0 = 没有）
+    bool                          m_bAbortPending = false;   // 20261029 ZJH 审核 A3-4：那一次交完之前来了中止（待中止）
     AsmCompletion                 m_last;              // 最近一次完成
     QVector<align::Pose>          m_vecResiduals;      // 20261011 ZJH Q3-T1：最近成功的复检 / 全流程的残差（最旧在前，至多 kResidualHistory）
     QHash<int, CompletionFn>      m_mapListeners;      // 监听者
-    int                           m_nNextListener = 0; // 登记号计数
+    int                           m_nNextListener = 0;  // 登记号计数
 };
 
 // 20261010 ZJH 把一个 StationRunner 包成运行口
 class AsmRunnerPort : public IAsmRunPort {
 public:
-    explicit AsmRunnerPort(vision::StationRunner* pRunner) : m_pRunner(pRunner) {}
-    bool requestRun(const vision::RunRequest& req, vision::RunReplyFn fn, QString* pErr) override;
-    void abortRequest(quint64 nReqId) override;
+    explicit AsmRunnerPort(vision::StationRunner* pRunner) : m_pRunner(pRunner) {}  // 20261031 ZJH pRunner 借用，由组合根保证寿命
+    bool requestRun(const vision::RunRequest& req, vision::RunReplyFn fn, QString* pErr) override;  // 20261031 ZJH 转交运行器的 requestRun
+    void abortRequest(quint64 nReqId) override;  // 20261031 ZJH 转交运行器的中止
 private:
     vision::StationRunner* m_pRunner;   // 借用
 };

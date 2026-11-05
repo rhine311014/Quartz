@@ -31,28 +31,28 @@ namespace quartz::tools {
 // 工位没有标定时本节点报 ConfigError，**不静默退化成 1 mm/px**——后者会给出一个看着正常的错值。
 class PixelToPhysicalParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表：属性表的行、量程与缺省，全进程一份
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 校验后写进成员，必填项没填时返回假
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 全部参数按键名写进 JSON，存配方用
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从配方 JSON 读回，缺键取缺省
 
     QString unit() const { return m_strUnit; }            // "mm" 或 "um"
-    QString kind() const { return m_strKind; }
-    QString nodeA() const { return m_strNodeA; }
-    QString nodeB() const { return m_strNodeB; }
-    QString valueField() const { return m_strValueField; }
-    double  dirDeg() const { return m_dDirDeg; }
-    double  valueMin() const { return m_dValueMin; }
-    double  valueMax() const { return m_dValueMax; }
+    QString kind() const { return m_strKind; }            // 20261031 ZJH 换算对象：twoPoints / point / circle / length / area
+    QString nodeA() const { return m_strNodeA; }          // 20261031 ZJH 上游节点名（必填）
+    QString nodeB() const { return m_strNodeB; }          // 20261031 ZJH 两点距离的第二个点所在节点，可留空
+    QString valueField() const { return m_strValueField; }  // 20261031 ZJH 长度 / 面积档读的标量字段名
+    double  dirDeg() const { return m_dDirDeg; }            // 20261031 ZJH 近似长度档的量测方向（度）
+    double  valueMin() const { return m_dValueMin; }        // 20261031 ZJH 物理单位下的下限，-1e9 即不判
+    double  valueMax() const { return m_dValueMax; }        // 20261031 ZJH 物理单位下的上限，1e9 即不判
 
 private:
     // 20260913 ZJH 缺省 µm 而不是 mm：本项目的目标场景是半导体测量，读数普遍在几百 µm 到几十 µm，
     // 用 mm 显示会是 0.2498 这种一串前导零的数，现场读起来费劲也容易看错小数点
     QString m_strUnit = QStringLiteral("um");
-    QString m_strKind = QStringLiteral("twoPoints");
-    QString m_strNodeA, m_strNodeB;
+    QString m_strKind = QStringLiteral("twoPoints");     // 20261031 ZJH 缺省换算两点距离
+    QString m_strNodeA, m_strNodeB;                      // 20261031 ZJH 上游节点与第二节点，缺省都空
     QString m_strValueField = QStringLiteral("value");   // 20260929 ZJH ③ 修复：与规格缺省同（卡尺出的叫 value）
-    double  m_dDirDeg = 0.0;
+    double  m_dDirDeg = 0.0;  // 20261031 ZJH 缺省沿列方向（水平）
     // 20260913 ZJH 哨兵纪律（全仓库一致）：varDefault 是 ∓1e9 时 varMin/varMax 必须原样等于哨兵，
     // 否则 FlowEngine 的两级 validate 级联会把它静默钳成 varMax（Ruling 18 的坑）
     double  m_dValueMin = -1e9, m_dValueMax = 1e9;

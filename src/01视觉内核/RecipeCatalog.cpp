@@ -25,31 +25,33 @@ bool isSidecarFileName(const QString& strFile) {
 }
 }   // namespace
 
+// 20261031 ZJH 读一份方案文件的名片（名字、编号、流程名、是不是配方），不解析工位
 bool readRecipeInfo(const QString& strPath, RecipeInfo* pOut, QString* pErr) {
-    if (!pOut) return false;
-    QFile file(strPath);
-    if (!file.open(QIODevice::ReadOnly)) {
+    if (!pOut) return false;  // 20261031 ZJH 没有出参无处可写，直接算失败
+    QFile file(strPath);      // 20261031 ZJH 方案文件
+    if (!file.open(QIODevice::ReadOnly)) {  // 20261031 ZJH 打不开
         // 20260914 ZJH 带上系统给的原因（权限不足 / 被占用 / 路径不存在）：只说"读不开"用户无从下手
         if (pErr) *pErr = QCoreApplication::translate("RecipeCatalog", "打不开 %1：%2").arg(QFileInfo(strPath).fileName(), file.errorString());
-        return false;
+        return false;                       // 20261031 ZJH 读不开
     }
-    QJsonParseError parseErr{};
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseErr);
-    if (parseErr.error != QJsonParseError::NoError) {
+    QJsonParseError parseErr{};             // 20261031 ZJH JSON 解析错误信息（含偏移）
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseErr);  // 20261031 ZJH 整份读进来解析
+    if (parseErr.error != QJsonParseError::NoError) {  // 20261031 ZJH 解析失败
         // 20260914 ZJH 把**偏移量**一起报出来：方案 JSON 常常是手改坏的，"第 N 个字符附近"能让人直接跳过去
         if (pErr) *pErr = QCoreApplication::translate("RecipeCatalog", "%1 不是合法 JSON：%2（位置 %3）")
                               .arg(QFileInfo(strPath).fileName(), parseErr.errorString())
                               .arg(parseErr.offset);
-        return false;
+        return false;  // 20261031 ZJH 不是合法 JSON
     }
-    if (!doc.isObject()) {
+    if (!doc.isObject()) {  // 20261031 ZJH 顶层必须是对象
+        // 20261031 ZJH 顶层是数组等其它类型：不是方案
         if (pErr) *pErr = QCoreApplication::translate("RecipeCatalog", "%1 的顶层不是对象").arg(QFileInfo(strPath).fileName());
-        return false;
+        return false;       // 20261031 ZJH 结构不对
     }
-    const QJsonObject obj = doc.object();
-    pOut->strPath = strPath;
-    pOut->strName = obj.value(QStringLiteral("name")).toString();
-    if (pOut->strName.isEmpty()) {
+    const QJsonObject obj = doc.object();  // 20261031 ZJH 顶层对象
+    pOut->strPath = strPath;               // 20261031 ZJH 记下来源路径，换型按它装载
+    pOut->strName = obj.value(QStringLiteral("name")).toString();  // 20261031 ZJH 显示名取 name 键
+    if (pOut->strName.isEmpty()) {         // 20261031 ZJH 没写名字
         // 20260914 ZJH 没写 name：退回文件名（不带扩展名）。空着不行——下拉菜单里会出现一条没有字的项，
         // 用户根本选不了它，也不知道那是什么
         pOut->strName = QFileInfo(strPath).completeBaseName();
@@ -57,9 +59,9 @@ bool readRecipeInfo(const QString& strPath, RecipeInfo* pOut, QString* pErr) {
     // 20260914 ZJH recipeNo 是 D4 新增的键，老方案没有。toInt 缺省 0 = "没写"，由 assignRecipeNumbers 补。
     // 只认 >0 的整数：0 与负数都不是合法型号，当成没写处理（而不是原样留着让 PLC 去问一个负数）
     const int nNo = obj.value(QStringLiteral("recipeNo")).toInt(0);
-    pOut->nRecipeNo = nNo > 0 ? nNo : 0;
-    pOut->bExplicitNo = nNo > 0;
-    pOut->bNoConflict = false;
+    pOut->nRecipeNo = nNo > 0 ? nNo : 0;  // 20261031 ZJH 只认正整数，其余记 0 表示没写
+    pOut->bExplicitNo = nNo > 0;          // 20261031 ZJH 文件里是否写着显式编号
+    pOut->bNoConflict = false;            // 20261031 ZJH 撞号标记留给 assignRecipeNumbers 分号时再定
     // 20260922 ZJH **配方层**（用户 09-22）：有 flow 键就说明这是一份 `.recipe.json`——它只装参数，
     // 装载时要先读 flows/<flow>.flow.json 再合成。老的整份方案没有这个键，strFlow 留空。
     // 这里只**认出**是哪一种，不去读那个流程文件：名片函数的约定是"只读 name 与 recipeNo、
@@ -71,12 +73,12 @@ bool readRecipeInfo(const QString& strPath, RecipeInfo* pOut, QString* pErr) {
     // completeBaseName() 对 "φ8小件.recipe.json" 给出的是 "φ8小件.recipe"（它只去掉最后一个扩展名），
     // 下拉里会显示成「φ8小件.recipe」。只在没写 name 时才走到这里
     if (!pOut->strFlow.isEmpty() && obj.value(QStringLiteral("name")).toString().isEmpty()) {
-        const QString strFile = QFileInfo(strPath).fileName();
-        if (strFile.endsWith(QStringLiteral(".recipe.json"), Qt::CaseInsensitive)) {
-            pOut->strName = strFile.left(strFile.size() - static_cast<int>(qstrlen(".recipe.json")));
+        const QString strFile = QFileInfo(strPath).fileName();  // 20261031 ZJH 文件名（含扩展名）
+        if (strFile.endsWith(QStringLiteral(".recipe.json"), Qt::CaseInsensitive)) {  // 20261031 ZJH 配方文件
+            pOut->strName = strFile.left(strFile.size() - static_cast<int>(qstrlen(".recipe.json")));  // 20261031 ZJH 去掉整个双段扩展名作显示名
         }
     }
-    return true;
+    return true;  // 20261031 ZJH 名片读成
 }
 
 void assignRecipeNumbers(QVector<RecipeInfo>& vecRecipes, const QMap<int, QString>& mapOwners, QStringList* pConflicts) {   // 20261015 ZJH 见头文件（规则 ①②③）
@@ -138,8 +140,8 @@ void assignRecipeNumbers(QVector<RecipeInfo>& vecRecipes, const QMap<int, QStrin
         if (info.nRecipeNo > 0) continue;                  // 20261015 ZJH 已有号（显式留住的 / 按记录还回的）
         while (setTaken.contains(nNext) || setRetired.contains(nNext)) ++nNext;   // 跳过已被占住的、记录里出现过的
         info.nRecipeNo = nNext;                            // 20261015 ZJH 新号（撞号的那几份是临时号：不写进文件）
-        setTaken.insert(nNext);
-        ++nNext;
+        setTaken.insert(nNext);  // 20261031 ZJH 这个号已分出去
+        ++nNext;                 // 20261031 ZJH 下一个候选号
     }
     if (!pConflicts) return;   // 20261015 ZJH 调用方不要说明
     // 20261015 ZJH 撞号的说明：每次扫描都报，直到有人删掉多余的或给它「重新分号」
@@ -183,18 +185,19 @@ QMap<int, QString> updatedRecipeOwners(const QMap<int, QString>& mapOld, const Q
 }
 
 QVector<RecipeInfo> scanRecipes(const QString& strDir, QStringList* pErrors, const QMap<int, QString>& mapOwners) {   // 20261015 ZJH 见头文件
+    // 20261031 ZJH 扫到的方案名片表
     QVector<RecipeInfo> vec;
-    QDir dir(strDir);
-    if (!dir.exists()) {
+    QDir dir(strDir);  // 20261031 ZJH 方案目录
+    if (!dir.exists()) {  // 20261031 ZJH 目录不存在
         // 20260914 ZJH 目录不存在不是错误（第一次启动、或者用户把 recipes 整个搬走了）：返回空表。
         // 但要说一声——空表与"目录没了"在界面上长得一样，而后者用户该知道
         if (pErrors) *pErrors << QCoreApplication::translate("RecipeCatalog", "方案目录不存在：%1").arg(strDir);
-        return vec;
+        return vec;  // 20261031 ZJH 交回空表
     }
     // 20260914 ZJH 按**文件名**排序（QDir::Name），不是修改时间。编号要稳定：按时间排会让"今天改过
     // 哪份方案"影响到 PLC 的型号对应关系——改一下参数，型号号就变了，这是绝不能有的
     const QFileInfoList lstFiles = dir.entryInfoList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);
-    for (const QFileInfo& fi : lstFiles) {
+    for (const QFileInfo& fi : lstFiles) {  // 20261031 ZJH 逐个文件（已按文件名排好）
         // 20260922 ZJH **流程文档不是配方**，不进换型下拉（用户 09-22：「流程是流程配方是配方」）。
         // 流程本来住在 flows/ 目录，正常不会出现在这里；但现场手工拷文件是常事，
         // 一份 .flow.json 落进 recipes/ 就会在换型下拉里多出一个"切过去会把参数全变成基准值"的
@@ -203,25 +206,28 @@ QVector<RecipeInfo> scanRecipes(const QString& strDir, QStringList* pErrors, con
         // 原来它们也被编了号：PLC 按号换型可能换到一个零工位的空方案上，号还会让真配方的自动号整体后移。
         // 按后缀先挡（不用读整份大标定表）；按内容的判据（下面 bIsRecipe）挡以后新加的旁挂 JSON
         if (isSidecarFileName(fi.fileName())) continue;
-        RecipeInfo info;
-        QString strErr;
-        if (!readRecipeInfo(fi.absoluteFilePath(), &info, &strErr)) {
+        RecipeInfo info;  // 20261031 ZJH 这一份的名片
+        QString strErr;   // 20261031 ZJH 读不成的原因
+        if (!readRecipeInfo(fi.absoluteFilePath(), &info, &strErr)) {  // 20261031 ZJH 主文件读不成
             // 20261021 ZJH HC13-P1（评审 B-I5）：主文件读不了、旁边的 .bak 读得了——按备份列进方案库（路径仍是主文件：换型 / PLC 按号准备时
             // 装载器读主文件，内容坏了就退 .bak 并报警）。原来坏的那一份从方案库里直接消失，按号换型根本走不到退备份那一步
             RecipeInfo infoBak;   // 20261021 ZJH 从备份读到的
             QString strBakErr;    // 20261021 ZJH 备份也读不了的原因（不报：报主文件的）
+            // 20261031 ZJH 旁边有备份、备份读得成、且备份是配方：按备份列进方案库
             if (QFileInfo::exists(foundation::backupPathOf(fi.absoluteFilePath()))
                 && readRecipeInfo(foundation::backupPathOf(fi.absoluteFilePath()), &infoBak, &strBakErr) && infoBak.bIsRecipe) {
                 infoBak.strPath = fi.absoluteFilePath();   // 20261021 ZJH 路径指回主文件
                 // 20261021 ZJH 文件里没写 name 时名字按「备份」的文件名兜底成了「x.json」/「x.recipe.json」——按主文件名重算（同 readRecipeInfo 的口径）
                 if (infoBak.strName == QFileInfo(foundation::backupPathOf(fi.absoluteFilePath())).completeBaseName()) {
                     const QString strFile = fi.fileName();   // 20261021 ZJH 主文件名
+                    // 20261031 ZJH 按主文件名重算显示名，规则同读名片
                     infoBak.strName = strFile.endsWith(QStringLiteral(".recipe.json"), Qt::CaseInsensitive)
                                           ? strFile.left(strFile.size() - static_cast<int>(qstrlen(".recipe.json")))
                                           : fi.completeBaseName();
                 }
+                // 20261031 ZJH 报一句「按备份列出」，原因写主文件的
                 if (pErrors) *pErrors << QCoreApplication::translate("RecipeCatalog", "%1（按备份列出，换型时从备份载入）").arg(strErr);
-                vec.push_back(infoBak);
+                vec.push_back(infoBak);  // 20261031 ZJH 按备份读到的名片进表
                 continue;
             }
             // 20260914 ZJH 一份坏方案不该让整个列表打不开：跳过它，把原因交给调用方。
@@ -237,10 +243,10 @@ QVector<RecipeInfo> scanRecipes(const QString& strDir, QStringList* pErrors, con
             }
             continue;   // 20261015 ZJH 跳过这一条
         }
-        vec.push_back(info);
+        vec.push_back(info);                        // 20261031 ZJH 读成且是配方：进表
     }
     assignRecipeNumbers(vec, mapOwners, pErrors);   // 20261015 ZJH Q13b：撞号的说明也进 pErrors
-    return vec;
+    return vec;  // 20261031 ZJH 交回编好号的方案清单
 }
 
 bool pinRecipeNumbers(const QVector<RecipeInfo>& vecRecipes, QString* pErr, QStringList* pFailedPaths, QStringList* pPinned) {   // 20261015 ZJH 见头文件
@@ -250,7 +256,7 @@ bool pinRecipeNumbers(const QVector<RecipeInfo>& vecRecipes, QString* pErr, QStr
         lstFailed << strWhy;   // 20261015 ZJH 收进总说明
         if (pFailedPaths) *pFailedPaths << info.strPath;   // 20261015 ZJH 路径另收（调用方据此剔除）
     };
-    for (const RecipeInfo& info : vecRecipes) {
+    for (const RecipeInfo& info : vecRecipes) {            // 20261031 ZJH 逐份把自动分到的号写进文件
         // 20260922 ZJH 已经有显式号的跳过：它本来就不漂移，重写一遍只会平白改动一个好好的文件
         if (info.bExplicitNo) continue;
         // 20261015 ZJH Q13b 评审 A-C1 / B-C1：撞号的那几份不写——文件里已经写着号，它此刻用的是临时号；写进去就是把原件（或拷贝）永久改了号
@@ -263,34 +269,35 @@ bool pinRecipeNumbers(const QVector<RecipeInfo>& vecRecipes, QString* pErr, QStr
             continue;   // 20261015 ZJH 跳过这一条
         }
 
-        QFile fin(info.strPath);
+        QFile fin(info.strPath);  // 20261031 ZJH 先读原文
         if (!fin.open(QIODevice::ReadOnly)) { failed(info, QCoreApplication::translate("RecipeCatalog", "%1（读不开）").arg(info.strName)); continue; }   // 20261015 ZJH 读不开：算没写成
-        QJsonParseError parseErr{};
-        const QJsonDocument doc = QJsonDocument::fromJson(fin.readAll(), &parseErr);
-        fin.close();
-        if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
+        QJsonParseError parseErr{};  // 20261031 ZJH 解析错误信息
+        const QJsonDocument doc = QJsonDocument::fromJson(fin.readAll(), &parseErr);  // 20261031 ZJH 整份读进来解析
+        fin.close();                 // 20261031 ZJH 读完就关，后面用原子写
+        if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {          // 20261031 ZJH 读坏了或不是对象
             failed(info, QCoreApplication::translate("RecipeCatalog", "%1（不是合法 JSON）").arg(info.strName));   // 20261015 ZJH 记下没写成的这一份
             continue;
         }
-        QJsonObject obj = doc.object();
+        QJsonObject obj = doc.object();  // 20261031 ZJH 原文对象，只改编号键
         obj.insert(QStringLiteral("recipeNo"), info.nRecipeNo);   // **只动这一个键**，其余原样
 
         // 20260922 ZJH QSaveFile：固化编号会连着改好几份文件，中途断电/断网盘的话，
         // 用 QFile 会留下一份截断的方案——那比编号漂移严重得多。原子改名，要么旧的完整要么新的完整
         QSaveFile fout(info.strPath);
         if (!fout.open(QIODevice::WriteOnly)) { failed(info, QCoreApplication::translate("RecipeCatalog", "%1（写不了）").arg(info.strName)); continue; }   // 20261015 ZJH 写不了（只读、被占用）：算没写成
-        fout.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
+        fout.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));  // 20261031 ZJH 缩进写出（还在临时文件里，提交才替换）
         if (!fout.commit()) {   // 20261015 ZJH 改名失败
             failed(info, QCoreApplication::translate("RecipeCatalog", "%1（保存失败）").arg(info.strName));   // 20261015 ZJH 记下没写成的这一份
             continue;   // 20261015 ZJH 跳过这一条
         }
         if (pPinned) *pPinned << QStringLiteral("%1 → %2").arg(QFileInfo(info.strPath).fileName()).arg(info.nRecipeNo);   // 20261015 ZJH 审计用
     }
-    if (!lstFailed.isEmpty()) {
+    if (!lstFailed.isEmpty()) {  // 20261031 ZJH 有写不成的
+        // 20261031 ZJH 把写不成的几份一起报
         if (pErr) *pErr = QCoreApplication::translate("RecipeCatalog", "这几份的编号没能固化：%1").arg(lstFailed.join(QCoreApplication::translate("RecipeCatalog", "、")));
-        return false;
+        return false;            // 20261031 ZJH 有任一份没固化
     }
-    return true;
+    return true;                 // 20261031 ZJH 全部写成
 }
 
 bool clearRecipeNumber(const QString& strPath, QString* pErr) {   // 20261015 ZJH 见头文件
@@ -409,9 +416,10 @@ QString resolveStartupRecipe(const QString& strRecipeDir, const RecipeStartup& s
     return QString();   // 20261015 ZJH 都没有：调用方退回 recipes/default.json / 内建缺省
 }
 
+// 20261031 ZJH 按编号找方案清单里的下标
 int indexOfRecipeNo(const QVector<RecipeInfo>& vecRecipes, int nRecipeNo) {
-    for (int i = 0; i < vecRecipes.size(); ++i) {
-        if (vecRecipes[i].nRecipeNo == nRecipeNo) return i;
+    for (int i = 0; i < vecRecipes.size(); ++i) {  // 20261031 ZJH 逐条比编号
+        if (vecRecipes[i].nRecipeNo == nRecipeNo) return i;  // 20261031 ZJH 找到即返回下标
     }
     return -1;   // 20260914 ZJH 找不到返回 -1，不是 0——0 是合法下标，返回它会让调用方拿到第一份方案
 }

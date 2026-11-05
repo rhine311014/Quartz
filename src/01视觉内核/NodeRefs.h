@@ -35,10 +35,11 @@ enum class NodeRefFormat {
     JsonRowsExpr,   // 20260929 ZJH P5c：JSON 数组，每个对象的 "expr" 是表达式，里面的 {名.字段} 是引用（计算节点的规则；文字里的花括号不算）
 };
 
+// 20261031 ZJH 一条引用槽登记：哪种算子的哪个参数键存的是引用、按什么格式写
 struct NodeRefSlot {
     QString       strType;   // 算子类型名；空串 = 所有类型都有这个键（输入图键）
     QString       strKey;    // 参数键
-    NodeRefFormat format;
+    NodeRefFormat format;    // 20261031 ZJH 这个键的值怎么解析（裸名 / 名单 / 字段 / 模板 / 表）
 };
 
 // 20260925 ZJH 全部登记。见头注：新算子带引用参数必须加在这里
@@ -98,6 +99,11 @@ QStringList refItemsIn(NodeRefFormat format, const QString& strValue);
 // 原是 NodeRefCheck.cpp 的内部函数，挪到这里给引擎的汇合检查共用：两处判据必须是同一个，否则体检不报的引擎却报（或反过来）
 bool refSlotActive(const abi::ParamSpec& spec, const QVector<abi::ParamSpec>& vecSpecs, const abi::ParamSet& params);
 
+// 20261102 ZJH P4-4（用户 11-01 现场走查第 4 条「图片文件夹选成了文件」）：参数此刻在界面上按哪种类型摆——图像源的「图片路径」（imageFile，规格写 File）
+// 在「图像来源 = 图片文件夹」（source = folder）时按 Folder 摆（选目录），其余照规格。属性表（PropertyModel::reload）与工作区路径页签共用这一处，口径不分家。
+// 不写进 ParamSpec：规格是算子的静态声明，主从两端靠它算参数签名，同一个键的类型不能随别的参数漂移。params 给节点存的值或有效值都行（source 缺键 = 相机采集）
+abi::ParamType effectiveParamType(const abi::ParamSpec& spec, const abi::ParamSet& params);
+
 // 20260927 ZJH ④ 条件跳过：这个节点的参数此刻引用了哪些节点（去重、按槽位顺序）。只看用着的槽（refSlotActive），
 // 值按有效值（没写的键取规格缺省，去模糊的空 imageFrom 回退「图像源.image」）。引擎在 instantiate 与 applyParams 两处都重算——
 // 只在建实例时算的话，热改参数之后汇合检查会拿着旧引用误报或漏报（三路评审的 BLOCKER）
@@ -110,6 +116,7 @@ struct NodeRefHit {
     NodeRefFormat format;   // 这个槽的格式
     NodeRefTarget target;   // 引用目标；整节点引用（BareName / NameList）时 strField 为空
 };
+// 20261031 ZJH 带槽位键与格式的引用目标清单，逐个检测区据此分辨读的是逐个字段还是节点级字段
 QVector<NodeRefHit> referencedTargets(const QString& strType, const abi::ParamSet& params, const QVector<abi::ParamSpec>& vecSpecs);
 
 // 20260926 ZJH P3 复查 R14：结果表的键「节点.字段」（ResultTable::keyOf）在节点改名后的新键。与 renameFieldRef 同口径：
@@ -127,15 +134,23 @@ struct BaseFollowSpec {
     QString     strDependKey;   // 读不读基准取决于哪个参数；空 = 一直读
     QStringList lstWhen;        // 依赖键取这些值时才读；空（且依赖键不空）= 依赖键「有内容」就读（非空、不是空数组 []——cavities 这类列表参数）
 };
-const QVector<BaseFollowSpec>& baseFollowerSpecs();
+const QVector<BaseFollowSpec>& baseFollowerSpecs();  // 20261031 ZJH 全部读基准的算子登记表（进程内只建一次）
 // 这个节点此刻读不读基准（参数没写的键按规格缺省；pRegistry 为空时没写的键当空串）
 bool followsBase(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry);
+// 20261101 ZJH 与上面对称：**发基准**的算子登记（同一个结构：依赖键空 = 跑成了就发；不空 = 依赖键取这些值时才发）。
+// 引擎拿它认「基准提供者」：提供者这一轮没发基准（失败 / 配置错 / 没找到），跟随它的下游不在错误位置量、按失败报真原因（用户 11-01）。
+// 为什么不按「输出字段里声明了 base」认：找顶点声明了 base、却只在开了「输出基准」时才发——按声明认，它没开时失败一次就会把下游全挡下。
+// 漏登记的后果是退回老行为（下游拿单位阵 / 更上游的基准照量），不会误挡；TestFieldDecl 扫算子源码对账，漏登记会红
+const QVector<BaseFollowSpec>& baseProducerSpecs();
+// 这个节点此刻是不是基准提供者（口径同 followsBase）
+bool producesBase(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry);
 // 20260928 ZJH ⑤a：实例源（形状 / 灰度 / 形变匹配）此刻会不会找到多个——numMatches 有效值 ≠ 1（0 = 找全部）。
 // *pnMax 回写上限（0 = 全部）；读不出有效值（插件没加载、没有缺省）不下结论（返回假）。其余类型恒假
 bool isMultiInstanceSource(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry, int* pnMax = nullptr);
 // 20261012 ZJH Q5 评审 A-5：节点 strNode 这一轮的基准由谁发——沿首前驱往上，第一个启用且声明了 base 输出的节点（与引擎的基准接力同一规矩：
 // 停用的、不发基准的节点只是把基准原样传下去；注册表里没有的类型不算）。到根都没有返回空串（基准恒为单位阵：参考系就是图像坐标）。
-// 取样 / 一键调优据此判断「ROI 在参考系里、要这一帧的基准才换算得了」
+// 取样 / 一键调优据此判断「ROI 在参考系里、要这一帧的基准才换算得了」。
+// 20261101 ZJH F2：「发不发」改按 producesBase 判（与引擎同口径：找顶点只有开了「输出基准」才算），工具面板「跟随：X」也用它
 QString baseProducerOf(const Flow& flow, const ToolRegistry& registry, const QString& strNode);
 
 }   // namespace quartz::vision

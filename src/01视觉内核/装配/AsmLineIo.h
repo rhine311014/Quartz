@@ -2,7 +2,7 @@
 // ============================================================================
 // 20261012 ZJH Q9a 一行一问一答的文本接口（设计 docs/superpowers/specs/2026-10-12-quartz-q9a-robot-stage-design.md §1.4、裁定 Q9a-R3 / R4）。
 // 机械手运动输出（AsmRobotDrive）与机器人请求（AsmRobotListener）只认它；实现在组合根（10 应用的 TextLineIo 绑 04 的文本通道），
-// 01 不含 04（分层规则，同 align::IBvWordIo / BvChannelWordIo）。一行不带结束符。
+// 01 不含 04（分层规则，同 vision::IWordIo / ChannelWordIo）。一行不带结束符。
 // 约定（实现必须守住）：
 //   · request：先丢掉之前已经到了、还没被取走的行（上一笔超时后迟到的应答不能被这一笔当成自己的），再发一行，等对端回的下一行。
 //     20261012 ZJH Q9a 评审 A-I1：丢得掉的只是**发之前已经到了**的；发出之后才到的迟到行分不出来（文本协议没有序号）——
@@ -16,9 +16,10 @@
 
 namespace quartz::assembly {
 
+// 20261031 ZJH 一行一问一答的文本接口：机械手驱动与机器人请求监听都只认它
 class IAsmLineIo {
 public:
-    virtual ~IAsmLineIo() = default;
+    virtual ~IAsmLineIo() = default;  // 20261031 ZJH 虚析构：经接口指针删除实现时能完整析构
     // 20261012 ZJH 发一行等一行（发前丢掉之前到的行；不重发）。成功写 *pReply；超时写 *pbTimeout = true（可空）；失败写原因
     virtual bool request(const QByteArray& line, QByteArray* pReply, int nTimeoutMs, bool* pbTimeout, QString* pErr) = 0;
     // 20261012 ZJH 只发一行（回机器人请求的结果用）

@@ -13,17 +13,18 @@
 
 #include <functional>
 
-class QLabel;
-class QLineEdit;
-class QPushButton;
-class QRadioButton;
+class QLabel;  // 20261031 ZJH 前置声明：标签
+class QLineEdit;  // 20261031 ZJH 前置声明：单行输入框
+class QPushButton;  // 20261031 ZJH 前置声明：按钮
+class QRadioButton;  // 20261031 ZJH 前置声明：单选按钮
 
 namespace quartz::ui {
 
+// 20261031 ZJH 「新建配方」小框：填名字、选起点，交给开框的人写配方文件，建成后由开框的人切过去
 class NewRecipeDialog : public QDialog {
     Q_OBJECT
 public:
-    using RecipeStart = vision::RecipeManager::RecipeStart;
+    using RecipeStart = vision::RecipeManager::RecipeStart;  // 20261031 ZJH 起点：照抄当前配方，或全部用缺省
     // 20261024 ZJH 交回真 = 配方文件已写好，*pPath 是它（*pErr 非空时是附带的告警）；假 = 没写、*pErr 写原因（红字、框不关）
     using CreateFn = std::function<bool(const QString& strName, RecipeStart eStart, QString* pPath, QString* pErr)>;
 
@@ -38,12 +39,12 @@ public:
 
     // 20261024 ZJH 用例入口
     QLineEdit*    nameEdit() const { return m_pName; }
-    QRadioButton* copyRadio() const { return m_pCopy; }
-    QRadioButton* defaultsRadio() const { return m_pDefaults; }
-    QLabel*       plcLabel() const { return m_pPlc; }
-    QLabel*       errorLabel() const { return m_pError; }
-    QPushButton*  createButton() const { return m_pCreate; }
-    QPushButton*  cancelButton() const { return m_pCancel; }
+    QRadioButton* copyRadio() const { return m_pCopy; }  // 20261031 ZJH 「照抄当前配方」单选
+    QRadioButton* defaultsRadio() const { return m_pDefaults; }  // 20261031 ZJH 「全部用缺省」单选
+    QLabel*       plcLabel() const { return m_pPlc; }            // 20261031 ZJH PLC 换型那句话（没给时为空指针）
+    QLabel*       errorLabel() const { return m_pError; }        // 20261031 ZJH 拒绝原因的红字标签
+    QPushButton*  createButton() const { return m_pCreate; }     // 20261031 ZJH 「建好并换过去」按钮
+    QPushButton*  cancelButton() const { return m_pCancel; }     // 20261031 ZJH 「取消」按钮
 
 private:
     void onCreate();   // 20261024 ZJH 「建好并换过去」

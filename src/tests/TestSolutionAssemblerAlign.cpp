@@ -1,5 +1,5 @@
 // 20261005 ZJH BV 对位 P1-4A：装配层给对位引擎的三样——setCameraFeatureTransient（控制锁内直写、不进重连回放副本）、
-// triggerCamera（控制锁内软触发：共用相机一帧多站、与重连串行）、setBeforeTeardownHook（stopAll / build 拆工位之前调）。
+// triggerCamera（控制锁内软触发：共用相机一帧多站、与重连串行）、拆工位钩子（stopAll / build 拆工位之前调；20261102 ZJH 引擎删后测 setExtraTeardownHook）。
 // 用例名以规格编号开头（10 章 S-RT）
 #include <doctest/doctest.h>
 #include "CameraPluginHost.h"   // 20261005 ZJH 假插件相机（Fake 品牌）
@@ -284,6 +284,7 @@ TEST_CASE("S-RT-09 triggerCamera 与断线重连串行：两条线程并发触�
     assembler.stopAll();
 }
 
+// 20261102 ZJH 第 3 刀 P3：BV 对位引擎专用的 setBeforeTeardownHook 删了，同一套契约改测按键挂的 setExtraTeardownHook（装配工位与位置端口用它）
 TEST_CASE("S-RT-02 拆工位钩子：stopAll 与 build 开头、拆工位之前调用；钩子里中止挂起请求回 Aborted；钩子里重入 stopAll 被跳过") {
     REQUIRE(HalconEngine::init(nullptr));
     // 20261005 ZJH 钩子观察到的现场（声明在装配器之前：装配器析构时还会调 stopAll）
@@ -295,12 +296,12 @@ TEST_CASE("S-RT-02 拆工位钩子：stopAll 与 build 开头、拆工位之前�
     } probe;
     ReplyBox box;
     SolutionAssembler assembler(alignRegistry());
-    assembler.setBeforeTeardownHook([&] {
+    assembler.setExtraTeardownHook(QStringLiteral("probe"), [&] {
         ++probe.nCalls;
         probe.lstStations = assembler.stationNames();
         StationRunner* pRunner = assembler.runner(QStringLiteral("位置1"));
         probe.bRunning = pRunner && pRunner->isRunning();
-        if (pRunner && probe.nAbortId != 0) pRunner->abortRequest(probe.nAbortId);   // 20261005 ZJH 引擎的做法：拆之前先中止
+        if (pRunner && probe.nAbortId != 0) pRunner->abortRequest(probe.nAbortId);   // 20261005 ZJH 位置端口的做法：拆之前先中止
     });
     Solution solution = Solution::makeEmpty(QStringLiteral("钩子"));
     solution.stations.push_back(alignStation(QStringLiteral("位置1"), QStringLiteral("CamS"), TriggerMode::Software));
@@ -331,11 +332,11 @@ TEST_CASE("S-RT-02 拆工位钩子：stopAll 与 build 开头、拆工位之前�
     CHECK_FALSE(probe.bRunning);                             // 20261005 ZJH 停过了
     // 20261005 ZJH 钩子里重入 stopAll：跳过重入那一次钩子，不无限递归
     int nReentrant = 0;   // 20261005 ZJH 重入钩子被调次数
-    assembler.setBeforeTeardownHook([&] { ++nReentrant; assembler.stopAll(); });
+    assembler.setExtraTeardownHook(QStringLiteral("probe"), [&] { ++nReentrant; assembler.stopAll(); });
     assembler.stopAll();
     CHECK(nReentrant == 1);
     // 20261005 ZJH 停机兜底：钩子没取消的请求，stop 也会回 Aborted
-    assembler.setBeforeTeardownHook({});                     // 20261005 ZJH 摘掉（析构还会调 stopAll）
+    assembler.setExtraTeardownHook(QStringLiteral("probe"), {});   // 20261005 ZJH 摘掉（析构还会调 stopAll）
     REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
     StationRunner* pRunner2 = assembler.runner(QStringLiteral("位置1"));
     REQUIRE(pRunner2);
@@ -470,6 +471,52 @@ TEST_CASE("Q10a-T3 position port: one shot fires its cameras in parallel and eac
     fnShot(&nSpread);
     INFO("serial spread us = " << nSpread);
     CHECK(nSpread >= 59000);
+    port.close();
+    assembler.stopAll();
+}
+
+// 20261102 ZJH 删 BV 后图幅缓存由位置端口 open 清（原来 BV 对位接线的 resetBaselines 清，删了之后没人清）：
+// 拍过一帧（64 × 48 进缓存）→ 关门 → 相机按 128 × 96 重建 → 开门，imageSize 不能再报上一轮缓存的 64 × 48（标定拿它算会静默偏掉）
+TEST_CASE("K3 position port: reopening after a reassembly forgets the cached image size, so a camera rebuilt at another size is asked again") {
+    REQUIRE(HalconEngine::init(nullptr));
+    SolutionAssembler assembler(alignRegistry(), &alignCamHost());
+    Solution solution = multiFakeSolution(1, QStringLiteral("0"));   // 20261102 ZJH 一台假相机 Cam1（64 × 48）喂「位置1」
+    QString strErr;
+    REQUIRE_MESSAGE(assembler.build(solution, smallSimTemplate(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    quartz::app::AssemblerPositionPort port;
+    port.open(&assembler);
+    quartz::align::PosRequest req;   // 20261102 ZJH 拍一帧的请求
+    req.nPosition = 0;
+    req.strStation = QStringLiteral("位置1");
+    req.strMarkNode = QStringLiteral("模板");
+    const std::atomic<bool> bStop{false};
+    QVector<quartz::align::PosResult> vecRes;
+    REQUIRE_MESSAGE(port.snapAndSearch(QVector<quartz::align::PosRequest>{req}, &vecRes, bStop, 3000, &strErr), strErr.toStdString());   // 20261102 ZJH 拍过：图幅进缓存
+    REQUIRE(vecRes.size() == 1);
+    REQUIRE(vecRes[0].eSnap == quartz::align::PosSnapStatus::Ok);
+    int nW = 0;   // 20261102 ZJH 图宽
+    int nH = 0;   // 20261102 ZJH 图高
+    REQUIRE_MESSAGE(port.imageSize(QStringLiteral("位置1"), &nW, &nH, bStop, &strErr), strErr.toStdString());
+    CHECK(nW == 64);
+    CHECK(nH == 48);
+    // 20261102 ZJH 重装（同组合根：拆工位钩子里关门 → 装配 → 开门），相机宽高改成 128 × 96（结构参数，相机整个重建）
+    port.close();
+    assembler.stopAll();
+    QJsonObject cam = solution.cameras.value(QStringLiteral("Cam1")).toObject();
+    QJsonObject feats = cam.value(QStringLiteral("features")).toObject();
+    feats.insert(QStringLiteral("Width"), QStringLiteral("128"));
+    feats.insert(QStringLiteral("Height"), QStringLiteral("96"));
+    cam.insert(QStringLiteral("features"), feats);
+    solution.cameras.insert(QStringLiteral("Cam1"), cam);
+    REQUIRE_MESSAGE(assembler.build(solution, smallSimTemplate(), &strErr), strErr.toStdString());
+    REQUIRE_MESSAGE(assembler.startAll(&strErr), strErr.toStdString());
+    port.open(&assembler);
+    nW = 0;
+    nH = 0;
+    REQUIRE_MESSAGE(port.imageSize(QStringLiteral("位置1"), &nW, &nH, bStop, &strErr), strErr.toStdString());   // 20261102 ZJH 新一轮还没拍：问相机
+    CHECK(nW == 128);   // 20261102 ZJH 不是上一轮缓存的 64
+    CHECK(nH == 96);
     port.close();
     assembler.stopAll();
 }

@@ -462,9 +462,9 @@ TEST_CASE("轮廓缺陷 规范审查 P0-4: 提边阈值带小数时按小数用�
         const double dFrac = dLo - std::floor(dLo);      // 峰值的小数部分
         if (dFrac < 0.1 || dFrac > 0.8) continue;        // 太贴整数，一位小数夹不进去
         dPeak = dLo;
-        dHigh = std::ceil((dPeak + 0.02) * 10.0) / 10.0; // 峰值之上最近的一位小数
+        dHigh = std::ceil((dPeak + 0.02) * 10.0) / 10.0;  // 峰值之上最近的一位小数
         img = cand;
-        bFound = std::floor(dHigh) == std::floor(dPeak); // 还在同一个整数格里才合用
+        bFound = std::floor(dHigh) == std::floor(dPeak);  // 还在同一个整数格里才合用
     }
     REQUIRE_MESSAGE(bFound, "找不到峰值离整数够远的图");
     INFO("峰值 ", dPeak, "，高阈值 ", dHigh);

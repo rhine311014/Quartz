@@ -71,8 +71,9 @@ QString missedPartsText(quint64 nMissed);
 struct LineVerdictText {
     QString strChip;   // 「全线 OK · 件 4211」或「全线 NG · 件 4211（超时）」
     QString strTip;    // 到了几个/该到几个、未到的是谁、不合格的是谁、跨度
-    bool    bOk = false;
+    bool    bOk = false;  // 20261031 ZJH 这一件整体是否合格，决定 chip 字色
 };
+// 20261031 ZJH 把一件的全线判定排成 chip 短句与 tooltip 明细
 LineVerdictText lineVerdictText(const link::PartVerdict& verdict);
 
 }

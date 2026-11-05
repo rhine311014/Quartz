@@ -7,15 +7,18 @@
 //   ③ 界面层（07 / 08 / 09）在白名单之外直接调 HALCON 绘图算子（§3「adapter + ui 禁止直接调 HALCON 绘图算子」）；
 //   ④ 注释里写本项目文件的「文件:行号」——行号随增删漂移，审查逐条核过 64 处里 31 处已指错（P1-4 已全部改成引用符号名）；
 //   ⑤ 20261007 ZJH P2-4b 评审 Minor 6：组合根（10 / 11）包含了带 HALCON 的 06/00公共 头（10应用/CMakeLists.txt 约定这条包含路径只用 QtCore 的头）。
+//   （20261028 ZJH 其后陆续加的规则见各用例；P3-b：界面字符串字面量里不许拿 emoji / 符号字当图标）
 // 现有违例逐条列在例外清单里；**例外一旦消掉，用例要求同时从清单删掉**——清单只会越收越短，不会悄悄变成白名单
 #include <doctest/doctest.h>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QHash>
+#include <QPair>     // 20261028 ZJH P3-b：字面量（起点, 原文）
 #include <QRegularExpression>
 #include <QSet>
 #include <QStringList>
+#include <QVector>   // 20261028 ZJH P3-b：字面量表
 #include <algorithm>   // std::remove_if
 #include <functional>  // 20261007 ZJH std::function（P2-4b 评审 Minor 6 的传递包含查找）
 #include <string>
@@ -35,6 +38,7 @@ struct Lexed {
     QString codeKeepStrings;
     QString codeNoStrings;
     QString commentsOnly;
+    QVector<QPair<qsizetype, QString>> vecStrings;   // 20261028 ZJH P3-b：每个字符串字面量（起点下标, 引号 / 原始串括号之间的原文，转义照原样）
 };
 
 bool isIdentChar(QChar c) { return c.isLetterOrNumber() || c == QLatin1Char('_'); }
@@ -47,6 +51,7 @@ Lexed lex(const QString& s) {
     out.commentsOnly.reserve(s.size());
     St st = St::Code;       // 当前状态
     QString strRawEnd;      // 原始字符串的结束标记 )delim"
+    qsizetype nLitStart = 0;   // 20261028 ZJH P3-b：正在读的字符串字面量内容从哪个下标起（引号 / 原始串左括号之后）
     const qsizetype n = s.size();   // 20260929 ZJH 源码字符数；下标一律 qsizetype，与 QString 同型
     // 20260929 ZJH 往三份输出各写一个字符：kind 0 = 代码、1 = 字符串、2 = 注释；换行在三份里都保留
     auto put = [&out](QChar c, int nKind) {
@@ -69,11 +74,12 @@ Lexed lex(const QString& s) {
                     strRawEnd = QLatin1Char(')') + s.mid(i + 2, nOpen - (i + 2)) + QLatin1Char('"');
                     for (qsizetype k = i; k <= nOpen; ++k) put(s[k], 1);
                     i = nOpen;
+                    nLitStart = nOpen + 1;   // 20261028 ZJH P3-b：内容从左括号后面起
                     st = St::RawString;
                     break;
                 }
             }
-            if (c == QLatin1Char('"')) { st = St::String; put(c, 1); break; }
+            if (c == QLatin1Char('"')) { st = St::String; nLitStart = i + 1; put(c, 1); break; }   // 20261028 ZJH P3-b：记下内容起点
             // 20260929 ZJH 数字分隔符 1'000'000 不是字符字面量：前一个是数字、后一个也是数字 / 字母就留在代码里
             if (c == QLatin1Char('\'') && i > 0 && s[i - 1].isDigit() && next.isLetterOrNumber()) { put(c, 0); break; }
             if (c == QLatin1Char('\'')) { st = St::Char; put(c, 1); break; }
@@ -89,7 +95,10 @@ Lexed lex(const QString& s) {
             break;
         case St::String:
             if (c == QLatin1Char('\\') && i + 1 < n) { put(c, 1); put(next, 1); ++i; break; }
-            if (c == QLatin1Char('"') || c == QLatin1Char('\n')) st = St::Code;   // 换行兜底：不让坏行把后面全吞掉
+            if (c == QLatin1Char('"') || c == QLatin1Char('\n')) {
+                out.vecStrings.push_back({nLitStart, s.mid(nLitStart, i - nLitStart)});   // 20261028 ZJH P3-b：收下这个字面量的内容
+                st = St::Code;   // 换行兜底：不让坏行把后面全吞掉
+            }
             put(c, 1);
             break;
         case St::Char:
@@ -99,6 +108,7 @@ Lexed lex(const QString& s) {
             break;
         case St::RawString:
             if (s.mid(i, strRawEnd.size()) == strRawEnd) {
+                out.vecStrings.push_back({nLitStart, s.mid(nLitStart, i - nLitStart)});   // 20261028 ZJH P3-b：收下原始串的内容
                 for (int k = 0; k < strRawEnd.size(); ++k) put(s[i + k], 1);
                 i += static_cast<int>(strRawEnd.size()) - 1;
                 st = St::Code;
@@ -268,10 +278,8 @@ TEST_CASE("源码规则 P2-4b 评审 Minor 6: 组合根只包含 06/00公共 里
             if (fnPulls(strInc, setSeen)) setFound.insert(f.strRel + QLatin1Char('|') + strInc);   // 20261007 ZJH 带进了 HALCON
         }
     }
-    // 20261007 ZJH 例外：P2-5a 的调机态工作图要跑插件同一条 HALCON 管线（bv::applyImageTransfer），只有组合根同时看得见插件的头与界面钩子
-    const QSet<QString> setAllowed = {
-        QStringLiteral("10应用/BvTemplateWiring.cpp|BvImageTransfer.h"),
-    };
+    // 20261007 ZJH 例外清单（20261102 ZJH 决定 U2 删 BV：唯一一条 10应用/BvTemplateWiring.cpp|BvImageTransfer.h 随文件删除，清单空了）
+    const QSet<QString> setAllowed;
     checkAgainstExceptions(setFound, setAllowed, "组合根带进 HALCON 的 06/00公共 头");
 }
 
@@ -396,11 +404,58 @@ TEST_CASE("source rule Q13a: main builds the line steps with makeLineSteps and s
     CHECK(strSrc.contains(QStringLiteral("attachRecipeManager(")));
     // 20261015 ZJH 每条重装路都按策略表（B-V32）取策略
     const qsizetype nCalls = strSrc.count(QStringLiteral("lineRt.reassemble(")) + strSrc.count(QStringLiteral("lineRt.reassembleWhenIdle("));
-    CHECK(nCalls >= 8);
-    CHECK(strSrc.count(QStringLiteral("reassemblePolicyFor(")) == nCalls);
+    // 20261029 ZJH 全仓审核 A6-1：界面来源的五条重装（标定保存 / 撤销重做、改拍照位置表、改卡槽、fnReassembleAll）改走 LineSteps 的 reassembleFromUi，
+    // 它在内部按路径查策略表——这几条也算按策略表取策略的重装路，一起计数（总数下限照旧 8）
+    // 20261029 ZJH 审核 P3c（P2e 报）：BV 导入、撤销 / 重做的结构还原也改走 reassembleFromUi（共七条）——直调运行时重装的只剩自带欠装或闸的三条
+    // 20261102 ZJH 决定 U2 删 BV：BV 导入那条随之删除，剩六条
+    const qsizetype nUiCalls = strSrc.count(QStringLiteral("reassembleFromUi("));   // 20261029 ZJH main 里经 reassembleFromUi 的重装路
+    CHECK(nCalls + nUiCalls >= 8);
+    CHECK(strSrc.count(QStringLiteral("reassemblePolicyFor(")) == nCalls);   // 20261029 ZJH 直接调运行时的那几条各自查表（reassembleFromUi 的在 LineSteps 里查）
+    // 20261029 ZJH 审核 P3c：直调 lineRt.reassemble 的只许这三条——编辑器应用（被拒时编辑器自己欠着，下一笔改动 / 回生产态 / 启动时再切）、
+    // 20261029 ZJH 设备窗口重建（失败时退回原绑定再装，方案与运行对得上）、增删 / 改名工位（fnLineGate 先判忙，闸到重装之间没有事件循环）。
+    // 20261029 ZJH BV 导入原来没有忙闸：导入写进方案后重装被「忙」拒、不记欠装，只在导入报告里告警；撤销的闸在切工位之前，切工位可能弹「没应用的改动」三选一，
+    // 20261029 ZJH 模态框里产线照常推进（PLC 停止 / 换型让它变忙），之后的重装同样被拒、不记欠装
+    CHECK(strSrc.count(QStringLiteral("lineRt.reassemble(")) == 3);   // 20261029 ZJH 直调的条数（修复前 5）
+    CHECK(strSrc.count(QStringLiteral("reassembleFromUi(lineRt, quartz::app::ReassemblePath::ApplyTopology, &strErr)")) == 1);   // 20261029 ZJH 撤销 / 重做的结构还原（同编辑器应用的策略）
+    {
+        // 20261029 ZJH reassembleFromUi 本身必须按策略表取策略、走「忙就记欠装」的 reassembleWhenIdle——不许在里面手写策略或直接 reassemble
+        QFile fSteps(srcRoot() + QStringLiteral("/10应用/LineSteps.cpp"));   // 20261029 ZJH 它的实现所在
+        REQUIRE(fSteps.open(QIODevice::ReadOnly));
+        const QString strSteps = lex(QString::fromUtf8(fSteps.readAll())).codeNoStrings;   // 20261029 ZJH 只扫代码
+        const qsizetype nAt = strSteps.indexOf(QStringLiteral("bool reassembleFromUi("));    // 20261029 ZJH 函数定义起点
+        REQUIRE(nAt >= 0);
+        const qsizetype nEnd = strSteps.indexOf(QStringLiteral("makeLineSteps("), nAt);   // 20261029 ZJH 紧跟其后的下一个函数（体内的 LineCaller{…} 自带右花括号，不能按第一个 } 截）
+        REQUIRE(nEnd > nAt);
+        const QString strBody = strSteps.mid(nAt, nEnd - nAt);   // 20261029 ZJH 函数体
+        CHECK(strBody.contains(QStringLiteral("reassemblePolicyFor(")));     // 20261029 ZJH 按策略表
+        CHECK(strBody.contains(QStringLiteral("reassembleWhenIdle(")));      // 20261029 ZJH 忙时记欠装
+        CHECK_FALSE(strBody.contains(QStringLiteral("ReassemblePolicy::")));  // 20261029 ZJH 不手写策略
+    }
     CHECK_FALSE(strSrc.contains(QStringLiteral("ReassemblePolicy::")));         // 20261015 ZJH 不在 main 里手写策略
     // 20261015 ZJH 出错进报警台账
     CHECK(strSrc.contains(QStringLiteral("LineRuntime::errorRaised, &alarmCenter")));
+}
+
+// 20261029 ZJH 审核 P3c（P2e 报）：10应用 与 01视觉内核 的产品代码删目录树一律用 TreeNoFollow.h 的 removeTreeNoFollow，不许用 QDir::removeRecursively——
+// 20261029 ZJH Windows 上它会钻进联接点（mklink /J），把链接指向的别处一并删掉（现场常把大目录挪到别的盘再链回来；审核 A6-2、DiskJanitor 同一条）。
+// 20261029 ZJH 扫剥掉注释与字符串之后的代码（注释里讲历史会提到它）；键 =「文件 ×次数」，例外逐条写理由，消掉一条删一条
+// 20261031 ZJH 审核 P3e：扫描范围扩到 09界面（部署模型拷了一半 / 换不上时删目标、模板页析构删离线评估临时目录，原来三处都用 removeRecursively）；
+// 20261031 ZJH removeTreeNoFollow 随之从 10应用 下沉到 00工程底座（09界面 依赖不到 10应用）
+TEST_CASE("source rule audit P3c: product code in 10应用, 01视觉内核 and 09界面 removes directory trees with removeTreeNoFollow, not QDir::removeRecursively") {
+    const QVector<SrcFile> vecSrc = loadSources(false);   // 20261029 ZJH 产品源码（不含 src/tests）
+    REQUIRE(vecSrc.size() > 500);                         // 20261029 ZJH 读到了整棵源码树
+    QSet<QString> setFound;                               // 20261029 ZJH 用了 removeRecursively 的「文件 ×次数」
+    // 20261029 ZJH 逐个文件数
+    for (const SrcFile& f : vecSrc) {
+        // 20261031 ZJH 审核 P3e：只扫这三个模块（10应用、01视觉内核、09界面），别的模块跳过
+        if (!f.strRel.startsWith(QStringLiteral("10应用/")) && !f.strRel.startsWith(QStringLiteral("01视觉内核/"))
+            && !f.strRel.startsWith(QStringLiteral("09界面/"))) continue;
+        const qsizetype nUses = f.lexed.codeNoStrings.count(QStringLiteral("removeRecursively("));   // 20261029 ZJH 代码里调了几次
+        if (nUses > 0) setFound.insert(QStringLiteral("%1 ×%2").arg(f.strRel).arg(nUses));   // 20261029 ZJH 有就记下
+    }
+    // 20261029 ZJH 例外清单（20261102 ZJH 决定 U2 删 BV：唯一一条 10应用/AlignImport.cpp ×1（导入旁路守卫）随文件删除，清单空了）
+    const QSet<QString> setAllowed;
+    checkAgainstExceptions(setFound, setAllowed, "removeRecursively");   // 20261029 ZJH 多出来的是新违例、少了的是已消掉的例外
 }
 
 // 20261015 ZJH Q13b 评审 B-I6：组合根的 Q13b 接线没有用例跑得到，靠源码核——开机候选顺序、装不上退回临时空方案（打标记、清路径、一步进出错 0x2202）、
@@ -607,12 +662,11 @@ TEST_CASE("source rule Q13f: the slave line status reaches the alarm list, the r
     CHECK(codeOf(QStringLiteral("/10应用/LineSteps.cpp")).contains(QStringLiteral("deps.pLink->setSlaveLineFn(")));
 }
 
-// 20261026 ZJH 界面子进程的收尾与等待（tests/UiChildSupport.h）：五个 --*-ui-child 入口一律经 uiChildFinish 打结论行并直接终止本进程、
+// 20261026 ZJH 界面子进程的收尾与等待（tests/UiChildSupport.h）：三个 --*-ui-child 入口（20261102 ZJH 原第五个 TestBvTemplateUi、第四个 TestAlignUi 随 BV 删除）一律经 uiChildFinish 打结论行并直接终止本进程、
 // 不直接调 std::_Exit（std::_Exit 仍跑各 DLL 的静态与 thread_local 析构：10-26 实抓，被杀的 WINMM 定时器线程攥着主线程投递队列的 QMutex，
 // QAnimationTimer 的 thread_local 析构去拿它，永久卡住）；父进程一侧一律经共用的两段等待，不再各写一份 waitForFinished
 TEST_CASE("source rule ui-child-exit: UI child processes finish through uiChildFinish and their parents wait through the shared two-stage runner") {
-    const QStringList lstFiles{QStringLiteral("TestAsmUi.cpp"), QStringLiteral("TestAlignUi.cpp"), QStringLiteral("TestBvTemplateUi.cpp"),
-                               QStringLiteral("TestToolFlowUi.cpp"), QStringLiteral("TestUiDesignerUi.cpp")};   // 20261026 ZJH 五个界面子进程用例文件
+    const QStringList lstFiles{QStringLiteral("TestAsmUi.cpp"), QStringLiteral("TestToolFlowUi.cpp"), QStringLiteral("TestUiDesignerUi.cpp")};   // 20261102 ZJH 三个界面子进程用例文件
     // 20261026 ZJH 会走 ExitProcess（DLL 卸载、thread_local 析构）的几种退法，入口文件里一律不许直接调
     const QStringList lstExits{QStringLiteral("_Exit("), QStringLiteral("std::exit("), QStringLiteral("quick_exit("), QStringLiteral("ExitProcess(")};
     // 20261026 ZJH 逐个文件核四条：不走 ExitProcess 的退法、入口经 uiChildFinish、父进程经共用 runner、不自己 waitForFinished
@@ -630,4 +684,312 @@ TEST_CASE("source rule ui-child-exit: UI child processes finish through uiChildF
         CHECK(strSrc.contains(QStringLiteral("quartz::test::runUiChildProcess(")));    // 20261026 ZJH 父进程经共用的两段等待
         CHECK_FALSE(strSrc.contains(QStringLiteral("waitForFinished(")));             // 20261026 ZJH 不再各写一份等待
     }
+}
+
+// 20261028 ZJH P3-b 视觉体系（设计 2026-10-28-quartz-p3-visual-system-design.md §2）：界面代码（src/09界面 下的 .cpp）的字符串字面量里
+// 不再拿 emoji 和符号字当图标——图标一律走 Icons.h（Lucide SVG，按主题着色、按缩放比渲染；符号字随字体走样、150% 屏发糊、切主题不变色）。拦两类：
+//   (a) 任何 emoji（码位 ≥ U+1F300）或 U+2600–U+27BF 的杂项符号 / 装饰符号（⚡ ⚠ ★ ✓ ✕ ☀ ☾ ……），出现在字面量任何位置都算；
+//   (b) 整个字面量就是、或以「符号 + 空格」开头的当图标用的几何符号 / 箭头（＋ ‹ › ↳ ✓ ✕ × ◆ ◇ □ ○ ◯ ◎ △ ▶ ◀ ▸ ●）。
+// 句子里的排版符号（数里的负号 −、占位 —、「A → B」、尺寸 640×480）不拦。故意留着的逐条列在例外清单里（文件 | 字面量 → 理由），
+// 消掉一条删一条（checkAgainstExceptions 同时报「新违例」与「已消掉的例外」）
+TEST_CASE("P3-b no emoji or glyph icons in UI string literals") {
+    // 20261028 ZJH 例外清单：键 = 相对 src/09界面 的路径 +「|」+ 字面量原文；值 = 为什么留着（只给人看，比对只用键）
+    // 20261028 ZJH P3-z：原来的六条例外（LineStateView 的 ● ○ ✕、TopBar 的 ● ○ 与「 ▾」）都消掉了——运行 chip 的状态改挂左边图标、
+    // 菜单箭头改挂右边的 chevron-down 图标（ElidedChip::setChipTrailingIcon），字里不再有符号。清单现在是空的，新加的要写清理由
+    const QHash<QString, QString> mapAllowed{};
+    // 20261028 ZJH (b) 类：当图标用的前导符号（评审补了 ↶ ↷ ⟳ ■ ◉）
+    const QString strLead = QStringLiteral("＋‹›↳✓✕×◆◇□○◯◎△▶◀▸●↶↷⟳■◉");
+    // 20261028 ZJH 把 \uXXXX / \UXXXXXXXX 转义还原成字（免得写成转义绕过规则）；别的转义照原样
+    auto fnDecode = [](const QString& strRaw) {
+        QString strOut;   // 20261028 ZJH 还原后的文字
+        for (qsizetype i = 0; i < strRaw.size(); ++i) {   // 20261028 ZJH 逐字扫
+            const qsizetype nRest = strRaw.size() - i - 2;   // 20261028 ZJH 转义字母后面还剩几个字
+            if (strRaw[i] == QLatin1Char('\\') && nRest >= 0) {   // 20261028 ZJH 反斜杠且后面还有字：看是不是 \u / \U
+                const QChar cEsc = strRaw[i + 1];   // 20261028 ZJH 转义字母
+                const int nLen = cEsc == QLatin1Char('u') ? 4 : (cEsc == QLatin1Char('U') ? 8 : 0);   // 20261028 ZJH 十六进制位数（0 = 不是）
+                bool bOk = false;   // 20261028 ZJH 十六进制解析成没成
+                const uint nCode = (nLen > 0 && nRest >= nLen) ? strRaw.mid(i + 2, nLen).toUInt(&bOk, 16) : 0u;   // 20261028 ZJH 码位
+                if (bOk) {   // 20261028 ZJH 是 \u / \U：换成那个字
+                    const char32_t c32 = static_cast<char32_t>(nCode);   // 20261028 ZJH fromUcs4 要 char32_t
+                    strOut += QString::fromUcs4(&c32, 1);
+                    i += 1 + nLen;   // 20261028 ZJH 跳过转义字母与十六进制位
+                    continue;
+                }
+                strOut += strRaw[i];   // 20261028 ZJH 别的转义：反斜杠与转义字母照原样
+                strOut += cEsc;
+                ++i;
+                continue;
+            }
+            strOut += strRaw[i];   // 20261028 ZJH 普通字
+        }
+        return strOut;   // 20261028 ZJH 还原后的字面量
+    };
+    // 20261028 ZJH 一个字面量违不违规：(a) emoji / 杂项符号在任何位置，(b) 整个就是或以「前导符号 + 空格」开头
+    auto fnBad = [&strLead](const QString& strLit) {
+        const QList<uint> lstCodes = strLit.toUcs4();   // 20261028 ZJH 按码位看（emoji 是代理对）
+        for (const uint nCode : lstCodes) {   // 20261028 ZJH (a) 类
+            if (nCode >= 0x1F300u || (nCode >= 0x2600u && nCode <= 0x27BFu)) return true;   // 20261028 ZJH emoji / 杂项与装饰符号
+        }
+        for (const QChar cLead : strLead) {   // 20261028 ZJH (b) 类
+            if (strLit == QString(cLead) || strLit.startsWith(QString(cLead) + QLatin1Char(' '))) return true;   // 20261028 ZJH 就是它 / 它 + 空格开头
+        }
+        // 20261028 ZJH P3-b2 评审：(c) 类——结尾挂一个方向 / 展开符号当图标（「下一页 ▶」「高级（3 项）▸」），换回去照样拦
+        for (const QChar cTrail : QStringLiteral("▶◀▸▾▴▲▼")) {
+            if (strLit.size() > 1 && strLit.endsWith(cTrail)) return true;
+        }
+        return false;   // 20261028 ZJH 不违规
+    };
+    // 20261028 ZJH 判据自检（变异复核：仓里已经没有违例时，判据被改坏了整条用例照样绿——拿已知的好坏样本钉住它）
+    CHECK(fnBad(QStringLiteral("🖼")));            // 20261028 ZJH emoji
+    CHECK(fnBad(QStringLiteral("⚡ 触发器")));     // 20261028 ZJH 杂项符号当前导图标
+    CHECK(fnBad(QStringLiteral("＋ 加工位")));     // 20261028 ZJH 前导「＋ 」
+    CHECK(fnBad(QStringLiteral("✕")));             // 20261028 ZJH 整个字面量就是一个符号
+    CHECK_FALSE(fnBad(QStringLiteral("配方 A → B")));   // 20261028 ZJH 句中箭头是排版，不算
+    CHECK_FALSE(fnBad(QStringLiteral("−1")));           // 20261028 ZJH 数字的负号不算
+    CHECK_FALSE(fnBad(QStringLiteral("3×2")));          // 20261028 ZJH 乘号不在开头、后面没空格：不算
+    CHECK(fnBad(QStringLiteral("下一页 ▶")));           // 20261028 ZJH 评审：结尾挂符号
+    CHECK(fnBad(QStringLiteral("高级（%1 项）▸")));      // 20261028 ZJH 评审：结尾挂符号（无空格）
+    CHECK(fnBad(QStringLiteral("↶ 撤销")));             // 20261028 ZJH 评审：补进前导集合的
+    const QString strUiRoot = srcRoot() + QStringLiteral("/09界面");   // 20261028 ZJH 界面层源码目录
+    QSet<QString> setFound;   // 20261028 ZJH 扫到的违例（键同例外清单）
+    int nFiles = 0;           // 20261028 ZJH 扫了几个文件（防目录读空了假绿）
+    QDirIterator it(strUiRoot, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);   // 20261028 ZJH 评审：头文件里的内联字面量也扫
+    while (it.hasNext()) {   // 20261028 ZJH 逐个源文件
+        const QString strPath = it.next();   // 20261028 ZJH 绝对路径
+        QFile f(strPath);
+        if (!f.open(QIODevice::ReadOnly)) continue;   // 20261028 ZJH 读不了：跳过（下面按文件数兜底）
+        ++nFiles;
+        const QString strRel = QDir(strUiRoot).relativeFilePath(strPath);   // 20261028 ZJH 相对 09界面 的路径
+        for (const auto& lit : lex(QString::fromUtf8(f.readAll())).vecStrings) {   // 20261028 ZJH 逐个字符串字面量
+            const QString strLit = fnDecode(lit.second);   // 20261028 ZJH 还原转义
+            if (fnBad(strLit)) setFound.insert(strRel + QLatin1Char('|') + strLit);   // 20261028 ZJH 记下违例
+        }
+    }
+    REQUIRE(nFiles > 100);   // 20261028 ZJH 读到了整个界面层
+    const QStringList lstAllowedKeys = mapAllowed.keys();   // 20261028 ZJH 例外的键
+    checkAgainstExceptions(setFound, QSet<QString>(lstAllowedKeys.cbegin(), lstAllowedKeys.cend()), "P3-b 界面字面量里的图标字");
+}
+
+// 20261028 ZJH P3-e 视觉体系（设计 2026-10-28-quartz-p3-visual-system-design.md §1.2 §5，审核 V8）：界面代码（src/09界面 下、主题/ 以外）不写颜色字面量——
+// 状态色、横幅色、叠加色一律从令牌取（ThemeTokens：colorOk / colorNg / colorOkText / colorNgText / colorWarnText / colorBanner* / colorOverlay* ……）。
+// 原来设备页一套 GitHub / Bootstrap 色、设计器控件缺省 MERLIC 色、区域编辑写死的红黄，各管各的，切深浅也不跟。拦两类（注释里的不算）：
+//   (a) 代码或字符串里的 #rrggbb / #rrggbbaa 十六进制颜色；
+//   (b) Qt 的具名颜色 Qt::red / green / blue / magenta / cyan / yellow / darkGreen / darkRed。
+// 故意留着的逐条列在例外清单里（文件 | 原文 → 理由），消掉一条删一条
+// 20261028 ZJH P3-e 评审：本规则的范围只到上面两类。不拦：HALCON 颜色名字符串（SetColor("yellow") 回落、"black" 衬边）、
+// QColor(r, g, b[, a]) 数字构造（如叠加黑衬 QColor(0, 0, 0, 230)）、样式串里的 rgb() / rgba()（目前仓里没有）——这几类靠评审看
+TEST_CASE("P3-e no colour literals in UI code outside the theme") {
+    // 20261028 ZJH 例外清单：键 = 相对 src/09界面 的路径 +「|」+ 命中的原文；值 = 为什么留着（只给人看，比对只用键）。新加的要写清理由
+    const QHash<QString, QString> mapAllowed{
+        {QStringLiteral("布局/UiEditSession.cpp|#1e88e5"), QStringLiteral("颜色写错时的提示语里举的格式示例（「颜色要写成 #rrggbb（如 #1e88e5）」），是给人看的字，不是界面配色")},
+    };
+    static const QRegularExpression s_reHex(QStringLiteral("#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?(?![0-9A-Za-z_])"));   // 20261028 ZJH (a) 类：6 / 8 位十六进制，后面不能再接字母数字
+    static const QRegularExpression s_reNamed(QStringLiteral("\\bQt::(?:red|green|blue|magenta|cyan|yellow|darkGreen|darkRed)\\b"));   // 20261028 ZJH (b) 类：具名颜色
+    // 20261028 ZJH 一段代码里命中的原文（a 类扫保留字符串的那份、b 类扫纯代码那份；注释两份里都已换成空格）
+    auto fnHits = [](const Lexed& lx) {
+        QStringList lst;   // 20261028 ZJH 命中的原文
+        for (auto it = s_reHex.globalMatch(lx.codeKeepStrings); it.hasNext();) lst << it.next().captured(0);   // 20261028 ZJH 十六进制颜色（多在字符串里）
+        for (auto it = s_reNamed.globalMatch(lx.codeNoStrings); it.hasNext();) lst << it.next().captured(0);   // 20261028 ZJH 具名颜色（只认代码）
+        return lst;   // 20261028 ZJH 交回
+    };
+    // 20261028 ZJH 判据自检（变异复核：仓里没有违例时判据被改坏了用例照样绿——拿已知样本钉住它）
+    CHECK(fnHits(lex(QStringLiteral("p->setStyleSheet(\"color: #d9534f;\");"))) == QStringList{QStringLiteral("#d9534f")});   // 20261028 ZJH 字符串里的 6 位
+    CHECK(fnHits(lex(QStringLiteral("return QStringLiteral(\"#ff3b3080\");"))) == QStringList{QStringLiteral("#ff3b3080")});   // 20261028 ZJH 带 alpha 的 8 位
+    CHECK(fnHits(lex(QStringLiteral("pen.setColor(Qt::magenta);"))) == QStringList{QStringLiteral("Qt::magenta")});              // 20261028 ZJH 具名颜色
+    CHECK(fnHits(lex(QStringLiteral("x = 1;   // 原来是 #6e7681 与 Qt::red"))).isEmpty());                                       // 20261028 ZJH 注释里的不算
+    CHECK(fnHits(lex(QStringLiteral("#include \"Theme.h\"\nQFrame#wsPanel{} tr(\"#rrggbb\"); Qt::redirect;"))).isEmpty());   // 20261028 ZJH 预处理、对象名、格式说明、更长的标识符都不算
+    const QString strUiRoot = srcRoot() + QStringLiteral("/09界面");   // 20261028 ZJH 界面层源码目录
+    QSet<QString> setFound;   // 20261028 ZJH 扫到的违例（键同例外清单）
+    int nFiles = 0;           // 20261028 ZJH 扫了几个文件（防目录读空了假绿）
+    QDirIterator it(strUiRoot, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);   // 20261028 ZJH 头文件里的内联代码也扫
+    while (it.hasNext()) {   // 20261028 ZJH 逐个源文件
+        const QString strPath = it.next();   // 20261028 ZJH 绝对路径
+        const QString strRel = QDir(strUiRoot).relativeFilePath(strPath);   // 20261028 ZJH 相对 09界面 的路径
+        if (strRel.startsWith(QStringLiteral("主题/"))) continue;   // 20261028 ZJH 主题目录就是定义令牌值的地方：不扫
+        QFile f(strPath);
+        if (!f.open(QIODevice::ReadOnly)) continue;   // 20261028 ZJH 读不了：跳过（下面按文件数兜底）
+        ++nFiles;
+        for (const QString& strHit : fnHits(lex(QString::fromUtf8(f.readAll())))) setFound.insert(strRel + QLatin1Char('|') + strHit);   // 20261028 ZJH 记下违例
+    }
+    REQUIRE(nFiles > 100);   // 20261028 ZJH 读到了整个界面层
+    const QStringList lstAllowedKeys = mapAllowed.keys();   // 20261028 ZJH 例外的键
+    checkAgainstExceptions(setFound, QSet<QString>(lstAllowedKeys.cbegin(), lstAllowedKeys.cend()), "P3-e 界面代码里的颜色字面量");
+}
+
+// 20261028 ZJH P3-i（设计 docs/superpowers/specs/2026-10-28-quartz-p3-visual-system-design.md §9，审核 V10：边距 25 种组合、间隔 9 种）：
+// 界面代码里布局的边距 / 间隔只许写 0 或刻度令牌（uiTokens().nSpace1..5 = 4 / 8 / 12 / 16 / 24、nRegionGapPx），不许再写 2 / 6 / 10 这类数字。
+// 扫 setContentsMargins / setSpacing / setHorizontalSpacing / setVerticalSpacing / setMargin / setIndent（20261028 ZJH 评审 1 补后两种）调用的实参（去掉注释与字符串），里面出现非 0 的整数字面量就算违例；
+// 有意不走刻度的几处列在例外清单里，写清理由（键 = 相对 src/09界面 的路径 +「|」+ 调用原文（空白规整））
+TEST_CASE("P3-i layout margins and spacing in UI code are 0 or spacing tokens") {
+    const QHash<QString, QString> mapAllowed{
+        {QStringLiteral("运行画面/StationTile.cpp|setContentsMargins(2, 2, 2, 2)"),
+         QStringLiteral("选中外框与状态条画在 HalconView 原生窗口外面这一圈 2 px 里（见 StationTile.h），放大会让每格的图缩小、外框变粗")},
+        {QStringLiteral("运行画面/ExposeWidgets.cpp|setContentsMargins(2, 2, 2, 2)"),
+         QStringLiteral("界面设计器控件按现场画的设计矩形摆，2 px 只为不压边框；放到 4 px 会让 20 px 高的小控件放不下内容")},
+        {QStringLiteral("运行画面/InteractWidgets.cpp|setContentsMargins(2, 2, 2, 2)"),
+         QStringLiteral("同上（设计器的滑条 / 单选组 / 文本框）")},
+        // 20261028 ZJH P3-h：原来这里还有 SystemSettingsPage 说明文字缩进 22 px 那一条——说明收进 ⓘ 之后那段标签没了，不再是例外
+        {QStringLiteral("工具流程/ToolWorkspace.cpp|setContentsMargins(uiTokens().nSpace2, 2, uiTokens().nSpace2, 2)"),
+         QStringLiteral("工具面板的参数 / 结果 / 触发页签竖向只留 2 px：调机态这一列竖向吃紧（12 个后续卡片时整窗最小高度贴着 900），放到 4 px 两排页签就多 8 px")},
+        // 20261028 ZJH 评审 6：原来这里还有 ToolWorkspace 卡片行的 setContentsMargins(36, 0, 0, 0)——改成按几何算（cardRowIndent()，与参数列对齐），不再是例外
+        {QStringLiteral("运行画面/ElidedChip.cpp|setIndent(m_strIconName.isEmpty() ? -1 : iconPad())"),
+         QStringLiteral("−1 是 QLabel 的缺省缩进（按字宽自动），没有图标时还原缺省，不是留边；有图标时让出图标位按图标算")},
+    };
+    // 20261028 ZJH 评审 1：QLabel::setMargin / setIndent 也是留边——「图像源」说明的 setMargin(10) 没被收口，与下面收成 12 的相机区错开 2 px
+    static const QRegularExpression s_reCall(QStringLiteral("\\b(setContentsMargins|setSpacing|setHorizontalSpacing|setVerticalSpacing|setMargin|setIndent)\\s*\\("));   // 20261028 ZJH 六种调用
+    static const QRegularExpression s_reLit(QStringLiteral("(?<![\\w.])\\d+(?![\\w.])"));   // 20261028 ZJH 独立的整数字面量（nSpace1 里的 1、0.5 里的数字都不算）
+    // 20261028 ZJH 一段代码里违例的调用（调用名 + 实参原文，空白规整）
+    auto fnHits = [](const Lexed& lx) {
+        QStringList lst;                            // 20261028 ZJH 违例
+        const QString& s = lx.codeNoStrings;        // 20261028 ZJH 去掉注释与字符串的代码
+        for (auto it = s_reCall.globalMatch(s); it.hasNext();) {   // 20261028 ZJH 逐个调用
+            const QRegularExpressionMatch m = it.next();
+            qsizetype i = m.capturedEnd();   // 20261028 ZJH 左括号之后
+            int nDepth = 1;                  // 20261028 ZJH 括号层数（实参里可能有嵌套调用）
+            while (i < s.size() && nDepth > 0) {   // 20261028 ZJH 找配对的右括号
+                if (s[i] == QLatin1Char('(')) ++nDepth;
+                else if (s[i] == QLatin1Char(')')) --nDepth;
+                ++i;
+            }
+            if (nDepth != 0) continue;   // 20261028 ZJH 括号没配上（不会发生）：跳过
+            const QString strArgs = s.mid(m.capturedEnd(), i - 1 - m.capturedEnd());   // 20261028 ZJH 实参原文
+            bool bBad = false;   // 20261028 ZJH 有没有非 0 的字面量
+            for (auto it2 = s_reLit.globalMatch(strArgs); it2.hasNext();) {
+                if (it2.next().captured(0).toInt() != 0) bBad = true;
+            }
+            if (bBad) lst << m.captured(1) + QLatin1Char('(') + strArgs.simplified() + QLatin1Char(')');   // 20261028 ZJH 记下（空白规整，与例外清单的键同写法）
+        }
+        return lst;   // 20261028 ZJH 交回
+    };
+    // 20261028 ZJH 判据自检（变异复核：仓里没有违例时判据被改坏了用例照样绿——拿已知样本钉住它）
+    CHECK(fnHits(lex(QStringLiteral("pL->setContentsMargins(6, 2, 6, 2);"))) == QStringList{QStringLiteral("setContentsMargins(6, 2, 6, 2)")});   // 20261028 ZJH 字面量边距
+    CHECK(fnHits(lex(QStringLiteral("pL->setSpacing(bCompact ? 3 : n);"))) == QStringList{QStringLiteral("setSpacing(bCompact ? 3 : n)")});      // 20261028 ZJH 三目里的字面量
+    CHECK(fnHits(lex(QStringLiteral("g->setHorizontalSpacing(\n  10);"))) == QStringList{QStringLiteral("setHorizontalSpacing(10)")});           // 20261028 ZJH 折行的调用
+    CHECK(fnHits(lex(QStringLiteral("pLabel->setMargin(10); pLabel->setIndent(6);"))) == QStringList{QStringLiteral("setMargin(10)"), QStringLiteral("setIndent(6)")});   // 20261028 ZJH 评审 1：标签的留边
+    CHECK(fnHits(lex(QStringLiteral("pL->setContentsMargins(0, 0, 0, 0); pL->setSpacing(0);"))).isEmpty());                                      // 20261028 ZJH 0 照写
+    CHECK(fnHits(lex(QStringLiteral("pL->setContentsMargins(hvMargins(uiTokens().nSpace3, 0)); pL->setSpacing(uiTokens().nSpace1);"))).isEmpty());   // 20261028 ZJH 令牌
+    CHECK(fnHits(lex(QStringLiteral("x = 1;   // 原来 setSpacing(4)\nauto s = QStringLiteral(\"setSpacing(6)\");"))).isEmpty());                // 20261028 ZJH 注释与字符串里的不算
+    const QString strUiRoot = srcRoot() + QStringLiteral("/09界面");   // 20261028 ZJH 界面层源码目录（主题目录也扫：部件底座同样走刻度）
+    QSet<QString> setFound;   // 20261028 ZJH 扫到的违例（键同例外清单）
+    int nFiles = 0;           // 20261028 ZJH 扫了几个文件（防目录读空了假绿）
+    int nCalls = 0;           // 20261028 ZJH 扫到几处调用（防判据把调用整个漏掉了假绿）
+    QDirIterator it(strUiRoot, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);   // 20261028 ZJH 头文件里的内联代码也扫
+    while (it.hasNext()) {   // 20261028 ZJH 逐个源文件
+        const QString strPath = it.next();   // 20261028 ZJH 绝对路径
+        const QString strRel = QDir(strUiRoot).relativeFilePath(strPath);   // 20261028 ZJH 相对 09界面 的路径
+        QFile f(strPath);
+        if (!f.open(QIODevice::ReadOnly)) continue;   // 20261028 ZJH 读不了：跳过（下面按文件数兜底）
+        ++nFiles;
+        const Lexed lx = lex(QString::fromUtf8(f.readAll()));   // 20261028 ZJH 拆出纯代码
+        nCalls += static_cast<int>(s_reCall.globalMatch(lx.codeNoStrings).hasNext() ? 1 : 0);   // 20261028 ZJH 这个文件里有没有调用
+        for (const QString& strHit : fnHits(lx)) setFound.insert(strRel + QLatin1Char('|') + strHit);   // 20261028 ZJH 记下违例
+    }
+    REQUIRE(nFiles > 100);   // 20261028 ZJH 读到了整个界面层
+    REQUIRE(nCalls > 50);    // 20261028 ZJH 有调用的文件够多（约 70 个）
+    const QStringList lstAllowedKeys = mapAllowed.keys();   // 20261028 ZJH 例外的键
+    checkAgainstExceptions(setFound, QSet<QString>(lstAllowedKeys.cbegin(), lstAllowedKeys.cend()), "P3-i 界面代码里布局边距 / 间隔的数字字面量");
+}
+
+// 20261028 ZJH P3-h（设计 docs/superpowers/specs/2026-10-28-quartz-p3-visual-system-design.md §8，审核 V13：约 150 个常驻折行说明标签，页面像说明书）：
+// 解释 / 原理 / 注意事项收进紧跟在它解释的东西后面的 ⓘ（InfoTip），界面上只留短的下一步提示（一行、次要字色）。留下来的折行（setWordWrap(true)）
+// 都是运行时会变的状态 / 结果 / 出错行、数据值、空状态，或部件底座自己。本用例给 src/09界面 下每个文件的 setWordWrap(true) 个数定预算（表里没有的文件 = 0）：
+//   超预算 = 新加了常驻折行段落 → 先想能不能收进 ⓘ；真要常驻（动态状态行之类）就有意识地提预算、写清理由；
+//   低于预算 = 又收掉了几处 → 把预算一起降下来（表只会越收越紧，同 checkAgainstExceptions「消掉一条删一条」的取向）
+TEST_CASE("P3-h resident explanation labels are budgeted") {
+    struct Budget {
+        int nMax;            // 20261028 ZJH 这个文件里最多几处 setWordWrap(true)
+        const char* szWhy;   // 20261028 ZJH 为什么还留着（只给人看，比对只用个数）
+    };
+    // 20261028 ZJH 预算表：键 = 相对 src/09界面 的路径
+    const QHash<QString, Budget> mapBudget{
+        {QStringLiteral("主题/ThemedWidgets.cpp"), {3, "部件底座自己：行内横幅的字、空状态的标题与说明（P3-e / g 的部件，不是说明标签）"}},
+        {QStringLiteral("图集/ImageSetPanel.cpp"), {1, "模拟运行的汇总行（载入 / 跑完才填）"}},
+        {QStringLiteral("工具流程/ExposePage.cpp"), {1, "说明行：数量、问题数与拒绝原因（setHint 随操作换）"}},
+        {QStringLiteral("工具流程/ToolFlowView.cpp"), {1, "「被哪个工位触发」来源行（工位名长度不可控）"}},
+        {QStringLiteral("工具流程/ToolWorkspace.cpp"), {1, "快速信息页（选中工具的说明与结果，随选中换）；20261103 ZJH 位置修正黄条随位置修正删掉，2 → 1"}},
+        {QStringLiteral("标定页/CalibWizard.cpp"), {3, "每步提示行（随步骤与进度换）、「已有标定会被覆盖」的警示、保存页摘要（模式说明已收进 ⓘ）"}},
+        {QStringLiteral("模板制作/TemplatePage.cpp"), {4, "右栏键值（路径）、训练状态行、提示行、右栏标题（模板名），都随选中项 / 训练进度变"}},
+        {QStringLiteral("登录/ChangePasswordDialog.cpp"), {1, "口令不合格的原因行"}},
+        {QStringLiteral("登录/LoginDialog.cpp"), {2, "调用方给的登录原因（每次不同）、登录失败原因行"}},
+        {QStringLiteral("登录/SetupGateDialog.cpp"), {2, "开头一句（点名这次要过什么，带参数）、拒绝原因行（接管说明已收进 ⓘ）"}},
+        {QStringLiteral("登录/UserManagerPanel.cpp"), {1, "结果 / 提醒行（十几处 setText）；「只有管理员能看」那句改成一行次要字色"}},
+        {QStringLiteral("精度体检/PrecisionCheckPage.cpp"), {1, "wrapLabel 帮手：右栏逐项的层 / 测法 / 原因 / 结果（随选中项重建的数据）"}},
+        {QStringLiteral("系统页/AddStationDialog.cpp"), {3, "对位按点分到的相机（随拍照位置数变）、检测多台时列出的全部相机（随台数变，20261103 ZJH 单工位多相机）、拒绝原因红字（说明已收进「类型」后的 ⓘ）"}},
+        {QStringLiteral("系统页/FirstRunGuide.cpp"), {1, "向导正文（每页换，是向导的内容本身）"}},
+        {QStringLiteral("系统页/NewRecipeDialog.cpp"), {1, "makeText 帮手：配方号格里的值、组合根给的 PLC 换型说法、拒绝原因（方案层说明已收进「起点」后的 ⓘ）"}},
+        {QStringLiteral("系统页/NewSolutionDialog.cpp"), {1, "makeNote 帮手：工位表标题（带个数）、产线在跑的提醒、拒绝原因、对位按点分到的相机（说明已收进「方案名」后的 ⓘ）"}},
+        {QStringLiteral("系统页/RenameStationDialog.cpp"), {1, "拒绝原因红字（说明已收进「改成」后的 ⓘ）"}},
+        {QStringLiteral("系统页/StorageSettingsPanel.cpp"), {3, "结果行（生效 / 被拒原因）、导出进度与结论、状态页（四段说明已收进 ⓘ）"}},
+        {QStringLiteral("系统页/SystemSettingsPage.cpp"), {2, "常规页结果行、诊断包导出结论（路径）（逐项说明已收进 ⓘ）"}},
+        {QStringLiteral("统计/SpcPanel.cpp"), {1, "过程能力读数行（现场要抄数）"}},
+        {QStringLiteral("编辑器/FieldPickerDialog.cpp"), {1, "列表空时的空状态说明（只在空时露；底部补的说明已收进 ⓘ）"}},
+        {QStringLiteral("编辑器/FlowListView.cpp"), {1, "清单页脚（行数 / 问题）"}},
+        {QStringLiteral("编辑器/NodeResultView.cpp"), {1, "结果视图的提示行（随试跑结果换）"}},
+        {QStringLiteral("编辑器/SamplePanel.cpp"), {5, "样本面板的模型 / 张数 / 门槛 / 消息 / 训练状态（全由状态刷新）"}},
+        {QStringLiteral("编辑器/SourceCameraPanel.cpp"), {1, "相机区页脚（写入结果 / 原因）"}},
+        {QStringLiteral("节点设置/CavityPage.cpp"), {1, "wrapLabel 帮手：模型改过的提醒、容差 / 核对结论、消息行（页顶说明已收进 ⓘ）"}},
+        {QStringLiteral("节点设置/JudgePage.cpp"), {1, "提示 / 结果行（按「±」之后换成结论）"}},
+        {QStringLiteral("节点设置/ModelPage.cpp"), {3, "五步各自的原因、建议消息、模型区体检结论"}},
+        {QStringLiteral("节点设置/NodeSetupWindow.cpp"), {1, "试跑 / 训练失败原因行"}},
+        {QStringLiteral("节点设置/OutputPage.cpp"), {1, "提示 / 结论行"}},
+        {QStringLiteral("节点设置/RegionPage.cpp"), {1, "提示 / 结论行"}},
+        {QStringLiteral("节点设置/RulesPage.cpp"), {1, "消息行（原文拆分的结论）"}},
+        {QStringLiteral("节点设置/TemplatePane.cpp"), {1, "训练摘要 / 失败原因（含路径）"}},
+        {QStringLiteral("装配/AsmDashboard.cpp"), {2, "wrapLabel 帮手（没有装配工位的空状态、金标结论、拍照行、提示、判定原因、运动说明、模板状态、残差、EWMA，全是运行数据）、运动格里非 XYθ 平台那一句"}},
+        {QStringLiteral("装配/AsmInspector.cpp"), {1, "makeWrapLabel 帮手：检查器的抬头、名称、节点实现说明（随选中节点换）与各类结论"}},
+        {QStringLiteral("装配/AsmMachinePanel.cpp"), {2, "状态行（原因）、缺项清单（机械手平台的说明已收进 ⓘ）"}},
+        {QStringLiteral("装配/AsmStageBoard.cpp"), {7, "卡片的逐行细节 / 原因 / 标题 / 位置挂法、门段标题（已译数据）、空卡槽占位（随定义）（主干说明已收进 ⓘ）"}},
+        {QStringLiteral("装配/AsmWizardPage.cpp"), {3, "noteLabel 帮手（只剩一键调优不可用的原因）、调优汇总、试跑汇总（口径与步骤说明已收进 ⓘ）"}},
+        {QStringLiteral("设备页/CommPage.cpp"), {8, "配置读坏提示、运行中提示、页脚、内置条目状态、插件描述（插件给的）、访问等级警示、实例状态、插件没加载时的原样参数"}},
+        {QStringLiteral("设备页/DeviceWindow.cpp"), {7, "预览状态、参数 / 工位 / IO / 运动 / 采集序列五页的页脚、运动设备状态行（页说明已收进 ⓘ）"}},
+        {QStringLiteral("设置导航/SetupNavigator.cpp"), {1, "导航 chip 的提示语（还有几条没设，随方案变）"}},
+        {QStringLiteral("运行画面/HistoryPanel.cpp"), {1, "NG 墙（QListWidget 的图名折行，不是标签）"}},
+        {QStringLiteral("运行画面/LimitEditDialog.cpp"), {2, "写不进时的原因行、改限依据行（按两个数字框实时重算）（口径已收进 ⓘ）"}},
+        {QStringLiteral("运行画面/LimitSheetPanel.cpp"), {1, "表头（工位 + 数据来源 + 只读原因）（口径已收进表头右端的 ⓘ）"}},
+        {QStringLiteral("运行画面/RecipeDiffPanel.cpp"), {2, "表头（比的两份、差几项）、结果行（口径已收进表头右端的 ⓘ）"}},
+        {QStringLiteral("运行画面/RecipeManagerPage.cpp"), {2, "当前在跑哪一份、操作结果行"}},
+        {QStringLiteral("运行画面/RecipePushPanel.cpp"), {2, "表头、写入结果"}},
+        {QStringLiteral("运行画面/RunWindow.cpp"), {1, "调机态占位提示（按页换）"}},
+        {QStringLiteral("运行画面/SetupSideColumn.cpp"), {1, "20261104 ZJH P2b：步骤页开着时整页右栏上块那一句（随步骤页换：判定页说上下限在哪改、输出 / 运行页说没有工具参数；右栏只有两列宽，要折行）"}},
+    };
+    // 20261028 ZJH 一处 setWordWrap(true)：只认代码里的调用（注释、字符串里的不算；setWordWrap(false) / 传变量的不算）
+    static const QRegularExpression s_reWrap(QStringLiteral("\\bsetWordWrap\\s*\\(\\s*true\\s*\\)"));
+    // 20261028 ZJH 一段代码里有几处
+    auto fnCount = [](const Lexed& lx) {
+        int n = 0;   // 20261028 ZJH 个数
+        for (auto it = s_reWrap.globalMatch(lx.codeNoStrings); it.hasNext(); it.next()) ++n;   // 20261028 ZJH 逐个数
+        return n;   // 20261028 ZJH 交回
+    };
+    // 20261028 ZJH 判据自检（变异复核：判据被改坏了用例照样绿——拿已知样本钉住它）
+    CHECK(fnCount(lex(QStringLiteral("p->setWordWrap(true); q->setWordWrap( true );"))) == 2);                                     // 20261028 ZJH 两处（带空格的也认）
+    CHECK(fnCount(lex(QStringLiteral("// p->setWordWrap(true)\nauto s = \"setWordWrap(true)\"; p->setWordWrap(false); p->setWordWrap(b);"))) == 0);   // 20261028 ZJH 注释、字符串、false、变量都不算
+    const QString strUiRoot = srcRoot() + QStringLiteral("/09界面");   // 20261028 ZJH 界面层源码目录
+    QHash<QString, int> mapCount;   // 20261028 ZJH 每个文件实际几处
+    int nFiles = 0;                 // 20261028 ZJH 扫了几个文件（防目录读空了假绿）
+    QDirIterator it(strUiRoot, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);   // 20261028 ZJH 头文件里的内联代码也扫
+    while (it.hasNext()) {   // 20261028 ZJH 逐个源文件
+        const QString strPath = it.next();   // 20261028 ZJH 绝对路径
+        QFile f(strPath);
+        if (!f.open(QIODevice::ReadOnly)) continue;   // 20261028 ZJH 读不了：跳过（下面按文件数兜底）
+        ++nFiles;
+        const int n = fnCount(lex(QString::fromUtf8(f.readAll())));   // 20261028 ZJH 这个文件几处
+        if (n > 0) mapCount.insert(QDir(strUiRoot).relativeFilePath(strPath), n);   // 20261028 ZJH 有才记
+    }
+    REQUIRE(nFiles > 100);   // 20261028 ZJH 读到了整个界面层
+    QStringList lstOver;    // 20261028 ZJH 超预算的文件
+    QStringList lstUnder;   // 20261028 ZJH 预算没跟着收紧的文件
+    for (auto itC = mapCount.cbegin(); itC != mapCount.cend(); ++itC) {   // 20261028 ZJH 实际有的
+        const int nMax = mapBudget.contains(itC.key()) ? mapBudget.value(itC.key()).nMax : 0;   // 20261028 ZJH 不在表里 = 0
+        if (itC.value() > nMax) lstOver << QStringLiteral("%1：%2 处 > 预算 %3").arg(itC.key()).arg(itC.value()).arg(nMax);
+    }
+    for (auto itB = mapBudget.cbegin(); itB != mapBudget.cend(); ++itB) {   // 20261028 ZJH 表里有的
+        const int n = mapCount.value(itB.key(), 0);   // 20261028 ZJH 实际（文件没了 / 一处不剩 = 0）
+        if (n < itB.value().nMax) lstUnder << QStringLiteral("%1：只剩 %2 处 < 预算 %3").arg(itB.key()).arg(n).arg(itB.value().nMax);
+    }
+    lstOver.sort();
+    lstUnder.sort();
+    INFO("P3-h 常驻折行超预算（说明收进 ⓘ；真是动态状态行就提预算并写理由）：\n", lstOver.join(QLatin1Char('\n')).toStdString());
+    CHECK(lstOver.isEmpty());
+    INFO("P3-h 预算没跟着收紧（把表里这几项降下来）：\n", lstUnder.join(QLatin1Char('\n')).toStdString());
+    CHECK(lstUnder.isEmpty());
 }

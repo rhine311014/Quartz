@@ -41,15 +41,16 @@ enum class InstanceIssueCode {
     EmptyRegion,        // 提醒：开了逐个检测，但没有节点跟着它量
     SingleMatch,        // 提醒：查找个数是 1
     SortByScore,        // 提醒：结果按分数排，同一位置每件的编号会变
-    FixtureLimits,      // 提醒：区内位置修正开了偏移 / 旋转上限（相对单一示教位姿，#2 起会超限）
+    // 20261103 ZJH 原有 FixtureLimits（区内位置修正开了偏移 / 旋转上限）随位置修正算子删掉（用户 11-03）；只在内存里用、不落盘，删值不影响老数据
     FindAll,            // 提醒：查找个数 0 = 找全部，节拍与记录量随个数增加
 };
 
+// 20261031 ZJH 体检发现的一条逐个检测问题：挂在哪个节点、是错误还是提醒、怎么说
 struct InstanceIssue {
     QString           strNode;       // 挂在哪个节点上
     QString           strKey;        // 哪个参数键（没有就空）
-    bool              bError = true; // 错误（区本轮不展开）/ 提醒
-    InstanceIssueCode code = InstanceIssueCode::Nested;
+    bool              bError = true;  // 错误（区本轮不展开）/ 提醒
+    InstanceIssueCode code = InstanceIssueCode::Nested;  // 20261031 ZJH 问题种类
     QString           strText;       // 给人看的话（含「怎么改」；不含持有者名，调用方自己拼——与 RefIssue 同约定，持有者自称「本节点」）
     QString           strSource;     // 相关的源节点
     // 20260930 ZJH P6h：运行期由源节点报的那一份——不带「逐个检测：」前缀、主语是持有者名。原来由 strText 按中文原文去前缀、
@@ -57,6 +58,7 @@ struct InstanceIssue {
     QString           strRuntimeText;
 };
 
+// 20261031 ZJH 一个逐个检测区：源节点与跟着它逐个跑的区内节点
 struct InstanceRegion {
     QString     strSource;       // 源节点（打开了「逐个检测」的匹配）
     QStringList lstMembers;      // 区内节点（按传入的拓扑序）
@@ -64,6 +66,7 @@ struct InstanceRegion {
     QString     strFirstError;   // 不展开时源节点报的原因（第一条错误的原文）
 };
 
+// 20261031 ZJH 整条流程的逐个检测区计算结果：各区、执行顺序与体检问题
 struct InstanceRegions {
     QVector<InstanceRegion> vecRegions;   // 每个源一个（含不合法的），按拓扑序
     QHash<QString, QString> mapRegionOf;  // **合法区**的区内节点 → 源（不合法的区运行期不展开，字段照原声明看）
@@ -83,7 +86,7 @@ enum class PerInstanceClass {
     Consumer,   // 在外面用区的结果：判定、条件、PLC 读 / 写、发送结果、图像源——不逐个跑也不报错
     Cannot,     // 不能逐个跑：比单一参考的差分比对、多图算子；跟着源的位置时报错
 };
-PerInstanceClass perInstanceClassOf(const QString& strType);
+PerInstanceClass perInstanceClassOf(const QString& strType);  // 20261031 ZJH 查一个算子类型的逐个分类，没登记的返回 Unknown
 // 这个节点此刻能不能逐个跑。*pstrWhy 回写不能的原因（Consumer / Unknown 时为空——它们本就在外面用）。
 // 预处理带条件：帧平均 ≥ 2 有跨次状态（会把 N 个当 N 帧攒），不能逐个跑
 bool canRunPerInstance(const FlowNode& node, const InstanceTypeInfo& info, QString* pstrWhy);
@@ -103,18 +106,26 @@ InstanceRegions computeInstanceRegions(const Flow& flow, const QStringList& lstT
 QVector<abi::FieldDesc> readerFieldsOf(const InstanceRegions& regions, const QString& strReader, const QString& strTarget,
                                        const QVector<abi::FieldDesc>& vecDeclared);
 
-class ToolRegistry;
+class ToolRegistry;  // 20261031 ZJH 前置声明，下面几个函数只用它的指针或引用
 // 20260928 ZJH ⑤b P6（R9 / R11）：示教的穴位数——cavities 参数（JSON [{r,c}]）里有 r / c 的元素个数（与算子的解析同口径：缺坐标的不认）；空 / 坏 JSON = 0
 int cavityCountOf(const QString& strJson);
 // 20260928 ZJH ⑤b P6（R11）：模型指纹——决定「找到的件落在哪」的参数（参考图、模型文件、模型区域、训练计数；形状匹配另加模板列表与原点偏移；
 // 形变匹配另加模式）的有效值摘要。示教穴位时存进 cavityFp；与现值对不上 = 穴位是按旧模型示教的（体检提醒）。不是三个匹配返回空
+// 20261029 ZJH 全仓审核 A2-8：模型区域是 QVariantMap，原来取 toString 得空串、拖了区域指纹不变——复合值改为紧凑 JSON（键序稳定）再拼
 QString cavityModelFingerprint(const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry);
+// 20261029 ZJH 全仓审核 A2-8：存的指纹 strStored 与现值对不对得上（体检与「穴位」页的过期判定都走它，不再直接比 cavityModelFingerprint）。
+// 新算法对得上，或 10-29 之前的老算法（复合值取空串）对得上，都算没过期——老指纹里模型区域那一段本来就是空的，比不了它，
+// 不能因为换了算法把已示教的穴位一次性全报「模型改过」
+bool cavityFingerprintMatches(const QString& strStored, const QString& strType, const abi::ParamSet& params, const ToolRegistry* pRegistry);
+// 20261029 ZJH 全仓审核 A2-8：把流程里按老算法存的穴位指纹（老算法对得上、新算法对不上）换成新算法的，返回换了几个。
+// 装载方案 / 配方时调（loadSolutionFile）：以装载这一刻的模型区域为准，之后再拖区域就查得出。老算法也对不上的（真过期）不碰，留给体检报
+int upgradeLegacyCavityFingerprints(Flow& flow, const ToolRegistry* pRegistry);
 // 20260928 ZJH ⑤b P6（R11）：穴位改动的审计摘要——「6 个穴」→「5 个穴（删 3 号）」；示教 / 清空 / 加 / 改位置各有说法（整段 JSON 进审计看不懂）
 struct CavityChange {
     QString strFrom;   // 改之前（「6 个穴」）
     QString strTo;     // 改之后（「5 个穴（删 3 号）」）
 };
-CavityChange cavityChangeSummary(const QString& strOldJson, const QString& strNewJson);
+CavityChange cavityChangeSummary(const QString& strOldJson, const QString& strNewJson);  // 20261031 ZJH 由前后两份穴位 JSON 生成审计用的改动摘要
 
 // 20260928 ZJH 体检 / 拾取器 / 画布 / 用例用：按 ToolRegistry 取类型信息（参数有效值按规格缺省补齐）。
 // 返回的回调按指针捕获 registry——registry 必须比返回值活得久（它们都是在同一个函数里现用现丢）

@@ -41,10 +41,10 @@ struct RectifyMap {
 // ============================================================================
 class ICalibView {
 public:
-    virtual ~ICalibView() = default;
-    virtual bool hasScale() const = 0;
-    virtual double mmPerPixel() const = 0;
-    virtual HalconCpp::HHomMat2D worldFromPixel() const = 0;
+    virtual ~ICalibView() = default;  // 20261031 ZJH 虚析构：经接口指针销毁实现类
+    virtual bool hasScale() const = 0;  // 20261031 ZJH 有没有可用的标定（没有时下面几个函数的结果不可用）
+    virtual double mmPerPixel() const = 0;  // 20261031 ZJH 整幅图的平均比例，mm 每像素
+    virtual HalconCpp::HHomMat2D worldFromPixel() const = 0;  // 20261031 ZJH 像素到世界的 2×3 矩阵，非线性标定下只是近似
     // 新虚函数只准追加在末尾
 
     // 20260913 ZJH M5 追加 ①：worldFromPixel() 是不是只是一阶近似。
@@ -75,11 +75,11 @@ public:
     // 只有带内参与位姿的标定（标定板模式）做得出；别的返回假并在 pWhy 说原因。nImgW / nImgH = 待校正的图幅。
     // 不是纯虚函数：给个缺省（不支持），用例里的假实现与以后别的实现不必非补不可；只追加在末尾，老插件的虚表不受影响
     virtual bool rectifyMap(int nImgW, int nImgH, RectifyMap* pOut, QString* pWhy) const {
-        (void)nImgW;
-        (void)nImgH;
-        (void)pOut;
-        if (pWhy) *pWhy = QCoreApplication::translate("ICalibView", "这个标定不支持出校正图");
-        return false;
+        (void)nImgW;  // 20261031 ZJH 缺省实现用不到参数，显式丢弃以免未用告警
+        (void)nImgH;  // 20261031 ZJH 同上
+        (void)pOut;   // 20261031 ZJH 同上
+        if (pWhy) *pWhy = QCoreApplication::translate("ICalibView", "这个标定不支持出校正图");  // 20261031 ZJH 调用方要原因就写「不支持」
+        return false;  // 20261031 ZJH 缺省一律做不出校正图
     }
 };
 }

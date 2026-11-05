@@ -15,12 +15,12 @@
 #include <QVector>
 #include <QWidget>
 
-class QComboBox;
-class QDoubleSpinBox;
-class QLabel;
-class QPushButton;
-class QTableWidget;
-class QWidget;
+class QComboBox;  // 20261031 ZJH 编号方式与起点角两个下拉
+class QDoubleSpinBox;  // 20261031 ZJH 手填坐标与容差的输入框
+class QLabel;          // 20261031 ZJH 说明文字
+class QPushButton;     // 20261031 ZJH 按钮
+class QTableWidget;    // 20261031 ZJH 穴位表
+class QWidget;         // 20261031 ZJH 一整行控件的容器
 
 namespace quartz::ui {
 
@@ -33,10 +33,11 @@ struct CavityView {
     QString strVerify;               // 最近一次核对（这一轮不是穴位模式 / 还没跑为空）
 };
 
+// 20261031 ZJH 节点设置窗口的「穴位」页：示教、编号、增删、容差、核对，只摆内容与转发
 class CavityPage : public QWidget {
     Q_OBJECT
 public:
-    explicit CavityPage(QWidget* pParent = nullptr);
+    explicit CavityPage(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：从上到下摆好各行，信号一次接好，先喂一份空视图
 
     // 20260928 ZJH 全量刷新页面内容（表格、容差、过期提醒、核对）；最近一次动作的结果文字不动
     void setView(const CavityView& view);
@@ -46,7 +47,7 @@ public:
     void setMessage(const QString& strText, bool bError);
     // 20260928 ZJH 当前选的编号方式（示教回来按它编号）
     CavityOrder  order() const;
-    CavityCorner corner() const;
+    CavityCorner corner() const;  // 20261031 ZJH 当前选的起点角（从哪个角数起）
 
 signals:
     // 20260928 ZJH 示教：bOnReference 真 = 在参考图上（临时流程，找到的就是参考系坐标）、假 = 在当前工作图上（真流程跑到本节点，按输入基准反投影）
@@ -65,34 +66,34 @@ signals:
 private:
     void rebuildTable();                        // 按 m_view 重摆表格（程序设值，不回发改坐标）
     void onCellChanged(int nRow, int nCol);     // 用户改了某格的行 / 列
-    void onDeleteSelected();
-    void onClear();
-    void onAddByHand();
-    void onRenumber();
-    void onTolChanged(double dValue);
+    void onDeleteSelected();                    // 20261031 ZJH 「删除选中」：删掉表里选中的穴
+    void onClear();  // 20261031 ZJH 「清空穴位」：确认后清空，回到按个数判
+    void onAddByHand();  // 20261031 ZJH 「加一个穴」：按手填坐标加
+    void onRenumber();   // 20261031 ZJH 「重新编号」：按选的方式重排穴位号
+    void onTolChanged(double dValue);           // 20261031 ZJH 容差框的值变了
     void refreshEnabled();                      // 按忙 / 有没有穴 / 有没有参考图算各按钮可用性
 
-    CavityView      m_view;
-    bool            m_bBusy = false;
+    CavityView      m_view;                      // 20261031 ZJH 当前页面内容
+    bool            m_bBusy = false;             // 20261031 ZJH 执行器忙或图上编辑进行中
     bool            m_bFilling = false;          // 程序正在填表：cellChanged 不当用户改
     QPushButton*    m_pTeachRef = nullptr;       // 在参考图上示教
     QPushButton*    m_pTeachWork = nullptr;      // 在当前工作图上示教
     QWidget*        m_pStaleRow = nullptr;       // 模型改过的提醒 + 「按新模型重新归位」（不过期时整行藏）
-    QPushButton*    m_pRelocate = nullptr;
+    QPushButton*    m_pRelocate = nullptr;       // 20261031 ZJH 「按新模型重新归位」按钮
     QComboBox*      m_pOrder = nullptr;          // 先行后列 / 先列后行
     QComboBox*      m_pCorner = nullptr;         // 从哪个角数起
-    QPushButton*    m_pRenumber = nullptr;
+    QPushButton*    m_pRenumber = nullptr;       // 20261031 ZJH 「重新编号」按钮
     QTableWidget*   m_pTable = nullptr;          // 号 / 行 / 列（行、列可改）
-    QPushButton*    m_pDelete = nullptr;
-    QPushButton*    m_pClear = nullptr;
-    QPushButton*    m_pMerge = nullptr;
+    QPushButton*    m_pDelete = nullptr;         // 20261031 ZJH 「删除选中」按钮
+    QPushButton*    m_pClear = nullptr;          // 20261031 ZJH 「清空穴位」按钮
+    QPushButton*    m_pMerge = nullptr;          // 20261031 ZJH 「补上这次找到的新件」按钮
     QDoubleSpinBox* m_pAddRow = nullptr;         // 手填加穴的行
     QDoubleSpinBox* m_pAddCol = nullptr;         // ……与列
-    QPushButton*    m_pAdd = nullptr;
+    QPushButton*    m_pAdd = nullptr;            // 20261031 ZJH 「加一个穴」按钮
     QDoubleSpinBox* m_pTol = nullptr;            // 容差（0 = 自动）
     QLabel*         m_pTolHint = nullptr;        // 自动值 / 超半间距提醒
     QLabel*         m_pVerify = nullptr;         // 核对结果
-    QPushButton*    m_pVerifyBtn = nullptr;
+    QPushButton*    m_pVerifyBtn = nullptr;      // 20261031 ZJH 「核对」按钮
     QLabel*         m_pMessage = nullptr;        // 最近一次动作的结果
 };
 

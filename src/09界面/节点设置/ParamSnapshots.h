@@ -14,10 +14,10 @@
 #include <QPair>
 #include <QString>
 #include <QVector>
-#include <functional>   // 20261007 ZJH P2-5a 评审 M3：回滚时跳过哪些键
 
 namespace quartz::ui {
 
+// 20261031 ZJH 节点设置窗口的参数快照集：按工位与节点各存一份，取消时各退各的
 class ParamSnapshots {
 public:
     // 20260925 ZJH 记下（工位, 节点）此刻的参数。**同一节点已有快照则不动**：
@@ -27,8 +27,8 @@ public:
 
     // 20260925 ZJH 丢掉全部快照（「确定」、回滚完之后、换了配方之后）
     void clear() { m_vecSnaps.clear(); }
-    bool isEmpty() const { return m_vecSnaps.isEmpty(); }
-    int  count() const { return static_cast<int>(m_vecSnaps.size()); }
+    bool isEmpty() const { return m_vecSnaps.isEmpty(); }  // 20261031 ZJH 一份快照都没有
+    int  count() const { return static_cast<int>(m_vecSnaps.size()); }  // 20261031 ZJH 已记了几个节点
 
     // 20260925 ZJH 逐节点退回快照，返回写回了几个键。
     // 走 Solution::setParam（校验、置脏、审计、热更新全在那一层），只写**真的变过**的键（abi::paramsToRollback）。
@@ -39,19 +39,17 @@ public:
     // 开窗时带着 A3c「本配方尚未设定」标记的节点，退完把标记还回去
     // 20260927 ZJH ② 复查 R2（K17）：pTouched 非空时回填真的写回过键的 (工位, 节点)——快照可以跨工位，
     // 调用方要逐个通知（只报当前那一个，别的工位的编辑器角标 / 应用高亮停在回滚前）
-    // 20261007 ZJH BV 对位复刻 P2-5a 评审 M3：fnSkipKey（可空）对某个（工位, 节点, 键）返回真 = 这个键不退（模板设置窗口里按品种 BV 节点锁着的键：
-    // 开窗以来改动它们的是主界面「BV 模板」条，退回去等于把别的目标的值写进当前目标）
-    using SkipKeyFn = std::function<bool(const QString& strStation, const QString& strNode, const QString& strKey)>;
-    int rollback(vision::Solution& sol, const vision::ToolRegistry& registry, QVector<QPair<QString, QString>>* pTouched = nullptr,
-                 const SkipKeyFn& fnSkipKey = SkipKeyFn()) const;
+    // 20261102 ZJH U2 删 BV：去掉「按品种 BV 节点锁着的键不退」那个跳过函数
+    int rollback(vision::Solution& sol, const vision::ToolRegistry& registry, QVector<QPair<QString, QString>>* pTouched = nullptr) const;
 
 private:
+    // 20261031 ZJH 一个节点开窗以来第一次被碰到时的样子
     struct Snap {
         QString       strStation;   // 快照属于哪个工位……
         QString       strNode;      // ……哪个节点
         QString       strType;      // 取快照时的算子类型；回滚时对不上就跳过
         abi::ParamSet params;       // 那一刻的参数（原样，可能是稀疏的；回滚时再按规格补齐）
-        bool          bRecipeUnset; // 那一刻是否带 A3c 的「本配方尚未设定」标记；回滚后要恢复
+        bool          bRecipeUnset;  // 那一刻是否带 A3c 的「本配方尚未设定」标记；回滚后要恢复
     };
     QVector<Snap> m_vecSnaps;   // 开窗以来碰过的节点，按首次碰到的先后排
 };

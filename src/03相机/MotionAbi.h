@@ -28,19 +28,19 @@
 //   · 返回 int 的一律 0 = 成功、非 0 = 失败（原因写进 pErr，UTF-8）；轴号越界拒。
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
+#ifdef __cplusplus  // 20261031 ZJH 按 C++ 编译时才包一层 C 链接，纯 C 编译单元看不到它
+extern "C" {        // 20261031 ZJH 块内声明一律按 C 链接，导出名不做 C++ 名字修饰
 #endif
 
 // 20261014 ZJH 版本号 = (主 << 16) | 次。主版本必须相等才加载；次版本插件可小于等于宿主
 #define QUARTZ_MOTION_ABI_VERSION  ((1u << 16) | 0u)
-#define QUARTZ_MOTION_ABI_MAJOR(v) ((v) >> 16)
-#define QUARTZ_MOTION_ABI_MINOR(v) ((v) & 0xFFFFu)
+#define QUARTZ_MOTION_ABI_MAJOR(v) ((v) >> 16)  // 20261031 ZJH 从版本号取主版本（高 16 位）
+#define QUARTZ_MOTION_ABI_MINOR(v) ((v) & 0xFFFFu)  // 20261031 ZJH 从版本号取次版本（低 16 位）
 
-#ifdef _WIN32
-#  define QUARTZ_MOTION_EXPORT __declspec(dllexport)
-#else
-#  define QUARTZ_MOTION_EXPORT
+#ifdef _WIN32  // 20261031 ZJH Windows 编译：导出入口要标成从 DLL 导出
+#  define QUARTZ_MOTION_EXPORT __declspec(dllexport)  // 20261031 ZJH 标成从 DLL 导出
+#else          // 20261031 ZJH 其它平台：不需要导出修饰
+#  define QUARTZ_MOTION_EXPORT                        // 20261031 ZJH 定义成空
 #endif
 
 // 20261014 ZJH 状态位（status 把给定的几根轴合起来报）
@@ -53,15 +53,16 @@ extern "C" {
 typedef struct QuartzMotionHostApi {
     void* pUser;                                                  // 宿主上下文，原样传回
     void (*log)(void* pUser, int nLevel, const char* szText);     // 0 调试、1 信息、2 警告、3 错误
-} QuartzMotionHostApi;
+} QuartzMotionHostApi;  // 20261031 ZJH 宿主回调表的类型名
 
 // 20261014 ZJH 函数表。返回 int 的一律 0 = 成功、非 0 = 失败（原因写进 pErr，UTF-8）
 typedef struct QuartzMotionVTable {
     unsigned int nStructSize;                                                                            // = 插件编译时的 sizeof(QuartzMotionVTable)
     const char* (*brand)(void);                                                                          // 品牌名（登记用），如 "Fake"
     int   (*enumerate)(char* pOut, int nOutBytes);                                                        // 设备名，'\n' 分隔；返回个数
-    void* (*create)(void);
-    void  (*destroy)(void* h);
+    void* (*create)(void);  // 20261031 ZJH 新建一个控制器实例，返回实例句柄
+    void  (*destroy)(void* h);  // 20261031 ZJH 销毁 create 建出的实例
+    // 20261031 ZJH 按设备名打开并登记宿主回调表
     int   (*open)(void* h, const char* szDevice, const QuartzMotionHostApi* pApi, char* pErr, int nErrBytes);
     void  (*close)(void* h);                                                                              // 先中止本句柄下发过、还在走的轴；返回后不再回调
     int   (*isConnected)(void* h);                                                                        // 1 = 连着
@@ -69,10 +70,11 @@ typedef struct QuartzMotionVTable {
     int   (*axisName)(void* h, int nAxis, char* pOut, int nOutBytes);                                     // 轴名（"X"、"T1"…，界面与报错用）
     int   (*moveAbs)(void* h, const int* pAxes, const double* pTargets, int nCount, char* pErr, int nErrBytes);   // 不阻塞；返回 0 前清这几根轴的到位
     int   (*readPos)(void* h, const int* pAxes, double* pOut, int nCount, char* pErr, int nErrBytes);            // 实际位置（成功时写满 nCount 个）
+    // 20261031 ZJH 给定几根轴合起来的状态位与故障码
     int   (*status)(void* h, const int* pAxes, int nCount, unsigned int* pFlags, int* pFaultCode, char* pErr, int nErrBytes);
     int   (*halt)(void* h, const int* pAxes, int nCount, char* pErr, int nErrBytes);                       // 中止（不续走）
     int   (*resetFault)(void* h, const int* pAxes, int nCount, char* pErr, int nErrBytes);                 // 复位故障（可空 = 不支持）
-} QuartzMotionVTable;
+} QuartzMotionVTable;  // 20261031 ZJH 函数表的类型名
 
 // 20261014 ZJH 各版函数表的大小（该版最后一个函数指针的末尾）。宿主判据同 IO：≥ 1.0 大小就认；以后末尾追加的函数，宿主用前先判表大小
 // （nStructSize 够不够到这一项——1.0 插件被 1.1 宿主加载时函数表更短，只判空会读到表外），再判空指针（Q11b 评审 B-M3）
@@ -80,7 +82,7 @@ typedef struct QuartzMotionVTable {
 
 // 20261014 ZJH 插件只导出这两个符号
 QUARTZ_MOTION_EXPORT unsigned int              quartzMotionAbiVersion(void);
-QUARTZ_MOTION_EXPORT const QuartzMotionVTable* quartzMotionVTable(void);
+QUARTZ_MOTION_EXPORT const QuartzMotionVTable* quartzMotionVTable(void);  // 20261031 ZJH 交出插件的函数表，宿主按 nStructSize 判可用范围
 
 // 20261014 ZJH 插件与宿主共用的安全字符串拷贝：截断并保证结尾 '\0'（static inline，不产生跨 DLL 符号）
 static inline void quartzMotionCopyStr(char* pDst, int nDstBytes, const char* szSrc) {
@@ -90,6 +92,6 @@ static inline void quartzMotionCopyStr(char* pDst, int nDstBytes, const char* sz
     pDst[i] = '\0';                                                        // 20261014 ZJH 收尾
 }
 
-#ifdef __cplusplus
+#ifdef __cplusplus  // 20261031 ZJH 与开头配对：按 C++ 编译时收起 C 链接块
 }
 #endif

@@ -21,13 +21,14 @@
 #include <memory>
 
 namespace quartz::vision {
-class Solution;
+class Solution;  // 20261031 ZJH 方案（前置声明，本头只存引用）
 }
 namespace quartz::app {
 
-class AssemblyAssembler;
-class SolutionAssembler;
+class AssemblyAssembler;  // 20261031 ZJH 装配组合根（前置声明，本头只存指针）
+class SolutionAssembler;  // 20261031 ZJH 装配器（前置声明，本头只存引用）
 
+// 20261031 ZJH 精度体检的组合根接线：给页面钩子与作业钩子，拆工位前先停体检
 class PrecisionWiring {
 public:
     // 20261012 ZJH 参数: sa - 装配器（活得比本对象久）；pAsm - 装配组合根（可空：没有装配工位的程序）；sol - 方案（界面线程读）；
@@ -35,8 +36,6 @@ public:
     PrecisionWiring(SolutionAssembler& sa, AssemblyAssembler* pAsm, const vision::Solution& sol, QString strRecipesRoot, QString strReportsDir);
     ~PrecisionWiring();   // 20261012 ZJH 摘拆工位钩子
 
-    // 20261012 ZJH 别的引擎独占触发的工位（对位引擎的位置工位）：不列进体检（体检的请求会和引擎抢帧）
-    void setEngineOwnedStations(std::function<QStringList()> fn) { m_fnEngineOwned = std::move(fn); }
     // 20261012 ZJH 拆工位前怎么停体检（组合根接到页面控制器的「中止并等收尾」）
     void setStopper(std::function<void()> fn) { m_fnStopAndWait = std::move(fn); }
 
@@ -66,13 +65,12 @@ private:
     const vision::Solution& m_sol;                         // 20261012 ZJH 方案（界面线程读）
     QString m_strRecipesRoot;                              // 20261012 ZJH 配方根
     QString m_strReportsDir;                               // 20261012 ZJH 报告缺省目录
-    std::function<QStringList()> m_fnEngineOwned;          // 20261012 ZJH 别的引擎独占的工位
     std::function<void()> m_fnStopAndWait;                 // 20261012 ZJH 停体检并等收尾
     mutable QMutex m_mutexSnap;                            // 20261012 ZJH 护快照指针
     std::shared_ptr<const Snapshot> m_pSnap;               // 20261012 ZJH 快照（prepare 换、拆工位清）
     std::atomic_bool m_bClosing{false};                    // 20261012 ZJH 正在拆工位：作业线程上的等待每片都看，看到就收场
     std::atomic_bool m_bNeverStop{false};                  // 20261012 ZJH 回起点那一下用的停止旗：恒假（拆工位时也要走完回起点）
-    std::atomic<quint64> m_nNextReqId{(quint64(1) << 48)}; // 20261012 ZJH 请求号（高位起，日志里一眼认出是体检发的）
+    std::atomic<quint64> m_nNextReqId{(quint64(1) << 48)};  // 20261012 ZJH 请求号（高位起，日志里一眼认出是体检发的）
 };
 
 }   // 20261012 ZJH namespace quartz::app

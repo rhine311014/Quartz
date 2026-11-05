@@ -1,6 +1,7 @@
 // 20260913 ZJH H2 P1：SPC 纯函数。全部用**手算的精确期望值**——SPC 的每个常数都有出处
 // （d₂=1.128、I 图 3/d₂=2.660、MR 图 D₄=3.267），用"自洽往返"式的判据照不出常数写错。
 // 基准序列刻意选成算出来是整数的那种：X̄=10.0、整体 s=0.2 恰好，便于手工复核。
+#include "SpcChart.h"   // 20261028 ZJH P3-f：spreadLabelYs
 #include <doctest/doctest.h>
 #include "SpcMath.h"
 #include <QVector>
@@ -265,4 +266,34 @@ TEST_CASE("SpcMath: 判异规则 ④⑥⑧ 各有恰好命中与差一个点不�
     QVector<double> vecOutBroken = vecOut7;
     vecOutBroken.push_back(0.5);   // 20260913 ZJH 0.5 在 ±1σ 内，打断规则
     CHECK_FALSE(hasRule(evaluateRules(vecOutBroken, lim, nAll), SpcRule::R8EightOutC));
+}
+
+// 20261028 ZJH P3-f（审核 V16）：UCL / CL / LCL 靠得很近时标签不互压——相邻至少一行字高，且都在图里
+TEST_CASE("P3-f SPC labels: close limit labels are spread one line apart and stay inside the chart") {
+    using quartz::ui::spreadLabelYs;
+    const QVector<double> vec = spreadLabelYs({50.0, 52.0, 55.0}, 14.0, 0.0, 200.0);
+    REQUIRE(vec.size() == 3);
+    CHECK(vec[1] - vec[0] >= 14.0);
+    CHECK(vec[2] - vec[1] >= 14.0);
+    CHECK(vec[0] == doctest::Approx(50.0));   // 20261028 ZJH 第一个不动
+    const QVector<double> vecBottom = spreadLabelYs({190.0, 195.0, 198.0}, 14.0, 0.0, 200.0);
+    CHECK(vecBottom.last() <= 200.0 - 7.0);   // 20261028 ZJH 推出了底：整串往上收
+    CHECK(vecBottom[2] - vecBottom[1] >= 14.0);
+    CHECK(vecBottom[1] - vecBottom[0] >= 14.0);
+    const QVector<double> vecFar = spreadLabelYs({20.0, 100.0}, 14.0, 0.0, 200.0);
+    CHECK(vecFar == QVector<double>{20.0, 100.0});   // 20261028 ZJH 离得远：原样
+}
+
+
+// 20261028 ZJH P3-z（设计 §6「UCL / CL / LCL 标签挪到右端并避让」）：版面——标签列在绘图区右边、隔一道空，整列落在右半边；左边只留一点边
+TEST_CASE("P3-z SPC layout: the limit label column sits at the right end, right of the plot") {
+    using quartz::ui::spcChartLayout;
+    const QRectF rcWidget(0, 0, 320, 140);   // 20261028 ZJH sizeHint 那么大
+    const auto lay = spcChartLayout(rcWidget);
+    CHECK(lay.rectLabelCol.left() > rcWidget.center().x());          // 20261028 ZJH 标签列在右半边
+    CHECK(lay.rectLabelCol.right() <= rcWidget.right() + 1.0);        // 20261028 ZJH 不出控件
+    CHECK(lay.rectPlot.right() < lay.rectLabelCol.left());            // 20261028 ZJH 限线画到绘图区右缘为止，不压标签
+    CHECK(lay.rectPlot.left() < 10.0);                                // 20261028 ZJH 左边不再留 38 px 的标签列
+    CHECK(lay.rectLabelCol.width() >= 30.0);                          // 20261028 ZJH 放得下「UCL」
+    CHECK(lay.rectPlot.height() > 0.0);                               // 20261028 ZJH 绘图区有高度
 }

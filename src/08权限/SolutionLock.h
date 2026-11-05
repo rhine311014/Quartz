@@ -17,7 +17,7 @@
 #include <QString>
 
 namespace quartz::vision {
-class Solution;
+class Solution;  // 20261031 ZJH 前置声明：本头只用它的引用与指针
 }
 
 namespace quartz::ui {
@@ -45,11 +45,13 @@ bool clearProtection(vision::Solution* pSol, const QString& strPassword, QString
 // 20261011 ZJH 本会话解过的锁（按锁号）。换型、换人时宿主 clear()
 class SolutionUnlocks {
 public:
+    // 20261031 ZJH 这把锁本会话解过没有，空锁号一律算没解
     bool unlocked(const QString& strId) const { return !strId.isEmpty() && m_set.contains(strId); }
+    // 20261031 ZJH 记下这把锁已解：口令核对通过、刚设好口令、换型留锁时调
     void markUnlocked(const QString& strId) {
-        if (!strId.isEmpty()) m_set.insert(strId);
+        if (!strId.isEmpty()) m_set.insert(strId);  // 20261031 ZJH 空锁号（没上锁或段坏了）不记
     }
-    void clear() { m_set.clear(); }
+    void clear() { m_set.clear(); }                 // 20261031 ZJH 全部忘掉，换型、换人时宿主调
 
 private:
     QSet<QString> m_set;   // 解过的锁号

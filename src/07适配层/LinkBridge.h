@@ -18,10 +18,11 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 主从推送出口的跨线程桥：链路线程与汇总线程的回调经它转到主线程发信号
 class LinkBridge : public QObject {
     Q_OBJECT
 public:
-    explicit LinkBridge(QObject* pParent = nullptr);
+    explicit LinkBridge(QObject* pParent = nullptr);  // 20261031 ZJH 构造时就注册两个主从类型的元类型
 
     // 20260914 ZJH 链路状态每一档的转变。**在那条链路自己的线程上**被调
     void postLinkState(const QString& strLink, link::SessionState state);
@@ -41,8 +42,8 @@ signals:
     // 的分别正是排查时最有用的信息，压成布尔就把它丢了。`link::SessionState` 是 05主从 的纯枚举
     // （不带任何实现），界面认识它不算破分层
     void linkStateChanged(const QString& strLink, quartz::link::SessionState state);
-    void partAlignChanged(const QString& strStation, bool bAligned, const QString& strWhy);
-    void verdictReady(const quartz::link::PartVerdict& verdict);
+    void partAlignChanged(const QString& strStation, bool bAligned, const QString& strWhy);  // 20261031 ZJH 件号错位（bAligned 为假）或复位后恢复，strWhy 是原因
+    void verdictReady(const quartz::link::PartVerdict& verdict);  // 20261031 ZJH 一件的全线判定，带没到与不合格的工位清单
     // 20261018 ZJH Q13f-T5：在主线程发——从机产线状态变了（bKnown = 假：离线 / 刚上线 / 老版本从机）
     void slaveLineChanged(const QString& strLink, bool bKnown, int nBits, const QString& strError);
 };

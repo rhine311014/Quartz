@@ -3,10 +3,11 @@
 // 原来 main.cpp 里有 assembleOnly / assembleAndStart 两个静态函数，外加顶栏启动、换型启动两份 lambda——启动顺序各写一份，
 // 换型那一份漏了装配工位（PLC 命令字轮询、机器人请求监听换型后不起）。现在只有这一份：main 与组合根用例都用 makeLineSteps 造，
 // 用例测的就是 main 真用的那一份。
-// 顺序与原来逐字一致：装配 = 装配工位主干升级 → 装配工位准备 → 装配器 build → bindSolution → 主从 build → 对位 build（位置工位不许被件号源驱动）
-// → 装配工位 build → 主从推送出口 → 记录出口 → 相机链路告警；起 = 空容器拒 → 装配工位重接 → 链路 → 工位与相机 → 装配工位轮询 / 监听 → 对位（可选），
-// 任一步失败整条回滚到停着；停 = 对位引擎（急停：停机中不回 PLC）→ 链路 → 装配器（拆工位钩子：装配工位不接新命令 → 中止 → 等收尾）；
-// 重装 / 复位前的停 = 链路 → 装配器（对位交给拆工位钩子：在途指令把失败回给 PLC，Q13a 评审 A-I4——原来各条重装路就是这么停的）
+// 顺序与原来逐字一致：装配 = 装配工位主干升级 → 装配工位准备 → 装配器 build → bindSolution → 主从 build
+// → 装配工位 build → 主从推送出口 → 记录出口 → 相机链路告警；起 = 空容器拒 → 装配工位重接 → 链路 → 工位与相机 → 装配工位轮询 / 监听，
+// 任一步失败整条回滚到停着；停 = 链路 → 装配器（拆工位钩子：装配工位不接新命令 → 中止 → 等收尾）；
+// 重装 / 复位前的停 = 链路 → 装配器（Q13a 评审 A-I4——原来各条重装路就是这么停的）。
+// 20261102 ZJH 决定 U2 删 BV：原来夹在中间的对位接线（build / 起 / 停 / 作废）随 BV 一起删了
 #include "LineRuntime.h"   // 20261015 ZJH vision::LineSteps
 
 #include <QJsonObject>
@@ -14,23 +15,22 @@
 #include <functional>
 
 namespace quartz::vision {
-class Solution;
-struct SimCameraConfig;
+class Solution;        // 20261031 ZJH 前置声明：方案
+struct SimCameraConfig;  // 20261031 ZJH 前置声明：模拟相机模板配置
 class LineResultHub;   // 20261015 ZJH Q13d-T4：结果汇集器
 class LineVerdictHub;  // 20261026 ZJH P2-e1：单机整线判定
 }
 namespace quartz::ui {
-class SignalBridge;
-class AlarmBridge;
-class LinkBridge;
+class SignalBridge;    // 20261031 ZJH 前置声明：信号桥（界面侧）
+class AlarmBridge;     // 20261031 ZJH 前置声明：报警桥（界面侧）
+class LinkBridge;      // 20261031 ZJH 前置声明：主从链路桥（界面侧）
 }
 
 namespace quartz::app {
 
-class SolutionAssembler;
-class LinkAssembler;
-class AlignAssembler;
-class AssemblyAssembler;
+class SolutionAssembler;  // 20261031 ZJH 前置声明：方案装配器
+class LinkAssembler;      // 20261031 ZJH 前置声明：主从装配器
+class AssemblyAssembler;  // 20261031 ZJH 前置声明：装配工位装配器
 
 // 20261015 ZJH 造步骤要的东西（全是借用：组合根保证都比运行时活得久）
 struct LineStepDeps {
@@ -38,7 +38,6 @@ struct LineStepDeps {
     vision::Solution*              pSol = nullptr;           // 20261015 ZJH 方案（必需；换型后内容会换，按指针现读）
     const vision::SimCameraConfig* pCamTemplate = nullptr;   // 20261015 ZJH 模拟相机模板（必需）
     LinkAssembler*                 pLink = nullptr;          // 20261015 ZJH 主从（可空：用例）
-    AlignAssembler*                pAlign = nullptr;         // 20261015 ZJH 对位（可空：用例）
     AssemblyAssembler*             pAsm = nullptr;           // 20261015 ZJH 装配工位（可空：没有装配工位的用例）
     ui::SignalBridge*              pBridge = nullptr;        // 20261015 ZJH 记录出口（可空：用例不接界面）
     ui::AlarmBridge*               pAlarmBridge = nullptr;   // 20261015 ZJH 相机链路告警（可空）
@@ -63,13 +62,18 @@ enum class ReassemblePath {
     Calibration,     // 20261015 ZJH 标定保存后：保持原运行态（原来无条件起线，Q13a-T3 改）
     AsmTable,        // 20261015 ZJH 改拍照位置表 / 卡槽 / 新建删除装配工位：保持原运行态
     DeviceRebuild,   // 20261015 ZJH 设备窗口重建：照它传的（它记得绑定之前在不在跑）
-    BvImport,        // 20261015 ZJH BV 导入：照它传的（产线与对位分开说）
     // 20261015 ZJH 从机收主机推来的流程：保持原运行态（Q13a 评审 A-C2 / B-I4）。推送只在从机在跑时到得了（停线时链路已停），
     // 平时等同装完就起；中间被 PLC / 菜单停了就不起（原来一律装完就起，会推翻 PLC 刚下的停止）
     SlavePush,
 };
-// 20261015 ZJH 策略表：bRunAfter 只对「照传入」的两条路有意义
+// 20261015 ZJH 策略表：bRunAfter 只对「照传入」的那条路（设备窗口重建）有意义（20261102 ZJH 原来的另一条 BV 导入随删 BV 删除）
 vision::ReassemblePolicy reassemblePolicyFor(ReassemblePath ePath, bool bRunAfter);
+// 20261029 ZJH 审核 A6-1：界面来源的重装（标定保存 / 标定撤销重做、改拍照位置表 / 卡槽、新建 / 删除 / 改装配工位）都经这一个入口。
+// 20261029 ZJH 产线正忙（停止在等动作 / 单次运行做完、换型、别的重装）时不拒，记成欠装、忙完补做——原来直接拒、不记欠装，方案已改、工位一直用旧标定 / 旧表；
+// 20261029 ZJH 策略按 reassemblePolicyFor(ePath, false)。真 = 已装上或已记下；假 = 当场没装成（受 PLC 控制没接管时运行时已记成欠装），*pErr 写原因
+// 20261029 ZJH 审核 P3c（P2e 报）：撤销 / 重做的结构还原也经它。
+// 20261102 ZJH 决定 U2 删 BV：BV 导入那条路与「起不起对位」（bStartAlign）、「照传入」的 bRunAfter 一起删了——剩下的调用方都用缺省策略
+bool reassembleFromUi(vision::LineRuntime& rt, ReassemblePath ePath, QString* pErr);
 
 // 20261015 ZJH 按依赖造一套生命周期步骤（LineRuntime::setSteps 用）
 vision::LineSteps makeLineSteps(const LineStepDeps& deps);
@@ -77,20 +81,20 @@ vision::LineSteps makeLineSteps(const LineStepDeps& deps);
 // 20261015 ZJH 下面三个是步骤本体（makeLineSteps 的各个 lambda 就是转调它们），单独导出给用例直接测
 // 装配、不启动（原 main 的 assembleOnly）
 bool lineAssemble(const LineStepDeps& deps, QString* pErr);
-// 起（原 main 的顶栏启动 + assembleAndStart 的启动段，两者合一）；bStartAlign 假 = 对位引擎留着停（BV 导入）
-bool lineStart(const LineStepDeps& deps, bool bStartAlign, QString* pErr);
+// 起（原 main 的顶栏启动 + assembleAndStart 的启动段，两者合一）
+bool lineStart(const LineStepDeps& deps, QString* pErr);
 // 停（原 main 的顶栏停止 / 换型停机）
 void lineStop(const LineStepDeps& deps);
-// 重装 / 复位前的停（原 main 各条重装路的 linkAsm.stop + assembler.stopAll）：对位不急停，交给拆工位钩子（Q13a 评审 A-I4）
+// 重装 / 复位前的停（原 main 各条重装路的 linkAsm.stop + assembler.stopAll；Q13a 评审 A-I4）
 void lineStopForRebuild(const LineStepDeps& deps);
 // 产线有没有工位：本机工位，或主机派给从机的工位（纯主机本机零工位，Q13a 评审 A-I1）
 bool lineHasStations(const LineStepDeps& deps);
-// 停机：停 + 拆掉对位、主从与装配容器（相机、IO、运动设备、通道关掉），回到「从未装配」
+// 停机：停 + 拆掉主从与装配容器（相机、IO、运动设备、通道关掉），回到「从未装配」
 void lineRelease(const LineStepDeps& deps);
 // ---- 20261015 ZJH Q13d-T4（设计 docs/superpowers/specs/2026-10-15-quartz-q13d-single-job-results-design.md R2、R7、R10）----
-// 出结果的工位：本机工位去掉装配工位、拍照位置工位、记录工位、对位位置工位（各有自己的引擎驱动）；按装配器里的顺序
+// 出结果的工位：本机工位去掉装配工位、拍照位置工位、记录工位（各有自己的引擎驱动）；按装配器里的顺序
 QStringList lineJobStations(const LineStepDeps& deps);
-// 单次运行起：只起装配器（相机、工位线程、方案通道；装配工位轮询、对位、主从都不起），软触发 / 硬触发同步的参与工位各戳一下
+// 单次运行起：只起装配器（相机、工位线程、方案通道；装配工位轮询、主从都不起），软触发 / 硬触发同步的参与工位各戳一下
 // （连续 / 硬触发 / IO 触发的等各自的帧）；戳不出去整条回滚到停着
 bool lineSingleStart(const LineStepDeps& deps, const QStringList& lstStations, QString* pErr);
 void lineSingleStop(const LineStepDeps& deps);   // 单次运行停：停装配器（拆工位钩子照常）

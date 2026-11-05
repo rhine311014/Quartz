@@ -350,7 +350,7 @@ LineResultRecord LineResultHub::mergeSingleLocked(LineResultState eMissing, qint
         }
         eState = worseOf(eState, it.value().eState);   // 20261015 ZJH 取更差的
         bAllOk = bAllOk && it.value().bOk;             // 20261015 ZJH 判定与
-        bAnyMissed = bAnyMissed || it.value().bMissed; // 20261021 ZJH HC13-P3：漏检
+        bAnyMissed = bAnyMissed || it.value().bMissed;  // 20261021 ZJH HC13-P3：漏检
         mapValues.insert(s, it.value().vecValues);     // 20261015 ZJH 它的值
         vecTimings.push_back(it.value().timing);       // 20261020 ZJH Q15f-P1：它的计时
     }

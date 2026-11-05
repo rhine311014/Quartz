@@ -15,10 +15,10 @@
 #include <functional>
 #include <optional>
 
-class QWidget;
+class QWidget;  // 20261031 ZJH 前置声明：弹口令框时的父窗口
 
 namespace quartz::vision {
-class Solution;
+class Solution;  // 20261031 ZJH 前置声明：方案（闸门只读它的保护段）
 }
 
 namespace quartz::ui {
@@ -29,13 +29,14 @@ using ProtectionPasswordFn = std::function<std::optional<QString>(QWidget* pPare
 // 20261011 ZJH 缺省的问法：模态口令框（密文输入）
 std::optional<QString> askProtectionPassword(QWidget* pParent, const QString& strTitle, const QString& strPrompt);
 
+// 20261031 ZJH 方案保护的界面闸：锁着就问口令，本会话解过的锁记住不再问
 class SolutionGate : public QObject {
     Q_OBJECT
 public:
-    explicit SolutionGate(const vision::Solution& solution, QObject* pParent = nullptr);
+    explicit SolutionGate(const vision::Solution& solution, QObject* pParent = nullptr);  // 20261031 ZJH 构造：绑定组合根那份当前方案，闸门只引用不拷贝
 
     void setPasswordFn(ProtectionPasswordFn fn) { m_fnPassword = std::move(fn); }   // 用例注入；空 = 缺省口令框
-    const ProtectionPasswordFn& passwordFn() const { return m_fnPassword; }
+    const ProtectionPasswordFn& passwordFn() const { return m_fnPassword; }         // 20261031 ZJH 取当前的口令来源（空表示用缺省口令框）
     bool locked() const;                                       // 受保护且本会话没解过
     bool require(QWidget* pParent, const QString& strWhat);    // 锁着就问口令：对了解锁放行；错了 / 取消返回假（strWhat：要干什么，进框也进审计）
     // 20261027 ZJH P2-h5：口令已经在别处问过（进调机的闸门框）——按它核：没锁 / 对了放行（对了解锁、记审计）；错了返回假、记审计、lastError 写原因
@@ -58,8 +59,8 @@ private:
     bool checkPassword(const vision::Solution& sol, const QString& strPassword, const QString& strWhat);   // 20261027 ZJH 核口令、解锁、审计（require / unlockWith 共用）
     const vision::Solution& m_solution;   // 当前方案（组合根那一份，换型时内容整体换掉）
     SolutionUnlocks         m_unlocks;    // 本会话解过的锁
-    ProtectionPasswordFn    m_fnPassword; // 口令从哪来
-    QString                 m_strLastError;
+    ProtectionPasswordFn    m_fnPassword;  // 口令从哪来
+    QString                 m_strLastError;  // 20261031 ZJH 上一次核口令没过的原因
 };
 
 // 20261011 ZJH 配方管理「保护」按钮的三件事

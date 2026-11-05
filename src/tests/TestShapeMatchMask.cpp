@@ -10,6 +10,9 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QDateTime>   // 20261105 ZJH P6 评审 1：模型文件时刻（没重训）
+#include <QFileInfo>
+#include <QThread>     // 20261105 ZJH P6 评审 1：等过文件时刻分辨率
 #include <QUuid>
 #include <QVariantMap>
 #include <HalconCpp.h>
@@ -142,7 +145,8 @@ TEST_CASE("形状匹配 掩模: 盖住亮圆后模型轮廓与掩模区域面积
     CHECK_FALSE(pTool->applyParams(ps, &strErr));
     CHECK(strErr.contains("nope.hobj"));
 }
-TEST_CASE("形状匹配 负区域: 区域内有杂波则剔除、无杂波则找到且 clutterScore 有限；与轮廓相交的负区域训练失败") {
+// 20261105 ZJH P6-3（用户 11-05 拍板）：与轮廓相交 / 过近的负区域不再训练失败——自动让开轮廓再训；整块贴着轮廓的让掉、不带负区域训
+TEST_CASE("形状匹配 负区域: 区域内有杂波则剔除、无杂波则找到且 clutterScore 有限；与轮廓相交的负区域自动让开") {
     ToolRegistry registry;
     std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
     REQUIRE(pTool);
@@ -179,9 +183,41 @@ TEST_CASE("形状匹配 负区域: 区域内有杂波则剔除、无杂波则找
     HRegion bad; bad.GenRectangle1(75.0, 65.0, 90.0, 80.0);   // 压住矩形左上角
     bad.WriteRegion((strDir + QStringLiteral("/bad.hobj")).toStdString().c_str());
     ps.set("clutterFile", strDir + QStringLiteral("/bad.hobj"));
-    CHECK_FALSE(pTool->applyParams(ps, &strErr));
-    // 20260907 ZJH 裁定 T4-2：这个相交程度下 HALCON 自己在 TrainGenericShapeModel 里先抛 #8515（H_ERR_SM_CL_CONT），
-    // train() 的 catch 块现在按错误码把它译成中文「负区域与模型轮廓相交或过近」（ShapeMatchTool.cpp kErrClutterTooNear），
-    // 不再是裸的英文 HALCON 异常文案——断言恢复成 spec §5.6 要求的「错误文案指名原因」
-    CHECK(strErr.contains("相交"));
+    // 20260907 ZJH 裁定 T4-2：这个相交程度下 HALCON 自己在 TrainGenericShapeModel 里先抛 #8515（H_ERR_SM_CL_CONT）——
+    // 20261105 ZJH P6-3：不再拒，先不带负区域训一份拿轮廓、负区域扣掉轮廓外扩一圈再训：训成、干净件照样找到、负区域还在（剩下的那块在亮矩形内部的平坦处）
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    rig.setImage(synthPart());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK_FALSE(std::isnan(rig.d("clutterScore")));   // 20261105 ZJH 还带着负区域
+    // 20261105 ZJH 整块贴着轮廓（亮矩形上沿那条边上一窄条）：让开后一点不剩——不带负区域训，照样找到（clutterScore = NaN）
+    HRegion hug; hug.GenRectangle1(79.0, 90.0, 81.0, 100.0);
+    hug.WriteRegion((strDir + QStringLiteral("/hug.hobj")).toStdString().c_str());
+    ps.set("clutterFile", strDir + QStringLiteral("/hug.hobj"));
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
+    CHECK(std::isnan(rig.d("clutterScore")));
+    // 20261105 ZJH P6 评审 1：摘要记着「整块让掉」；新实例读回盘上那份（不重训：模型文件不被重写），照样找到
+    QString strGshm, strJson;
+    for (const QFileInfo& fi : QDir(strDir).entryInfoList(QDir::Files)) {
+        if (fi.fileName().endsWith(QStringLiteral(".gshm")) && !fi.fileName().contains(QStringLiteral(".tmp"))) strGshm = fi.absoluteFilePath();
+        if (fi.fileName().endsWith(QStringLiteral(".model.json"))) strJson = fi.absoluteFilePath();
+    }
+    REQUIRE_FALSE(strGshm.isEmpty());
+    REQUIRE_FALSE(strJson.isEmpty());
+    {
+        QFile f(strJson);
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+        CHECK(o.value(QStringLiteral("clutterDropped")).toBool());
+        CHECK(o.value(QStringLiteral("clutterTrimPx")).toInt() >= 3);
+    }
+    const QDateTime tBefore = QFileInfo(strGshm).lastModified();
+    QThread::msleep(1100);   // 20261105 ZJH 文件时刻分辨率：重写了时刻一定变
+    std::unique_ptr<ITool> pFresh = registry.create("ShapeMatch");
+    REQUIRE_MESSAGE(pFresh->applyParams(ps, &strErr), strErr.toStdString());
+    CHECK(QFileInfo(strGshm).lastModified() == tBefore);   // 20261105 ZJH 没重训
+    REQUIRE(pFresh->run(rig.ctx) == ToolStatus::Ok);
+    CHECK(rig.b("found"));
 }

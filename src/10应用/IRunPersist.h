@@ -12,9 +12,10 @@
 
 namespace quartz::app {
 
+// 20261031 ZJH 落盘出口的纯虚接口，实现由组合根注入
 class IRunPersist {
 public:
-    virtual ~IRunPersist() = default;
+    virtual ~IRunPersist() = default;  // 20261031 ZJH 经接口指针删除实现对象时要虚析构
 
     // 20260927 ZJH 新一次装配开始：**等写图队列清空**再往下（工位已停，不会再有新图）。队列里一帧就钉住旧相机整块池 arena
     // （帧的 pKeepAlive 持的是整个池），不等的话新池已经分配、旧池还没放，峰值内存谁也没算过（评审 v2 R9）。超时照常往下并警告

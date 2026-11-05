@@ -98,9 +98,29 @@ TEST_CASE("ViewGeometry: 屏幕坐标转图像坐标、语义色、ROI 与 drawi
         }
     } guard;
     Theme::instance().apply(ThemeKind::Dark);
-    CHECK(std::string(overlayColorName(OverlayColor::Ok)) == darkTokens().colorOk.name().toStdString());
-    CHECK(std::string(overlayColorName(OverlayColor::Ng)) == darkTokens().colorNg.name().toStdString());
-    CHECK(std::string(overlayColorName(OverlayColor::Info)) == darkTokens().colorAccent.name().toStdString());
+    // 20261028 ZJH P3-f（审核 V3）：叠加改取专用令牌（亮色，两套同值）——不再是判定块的暗色填充色
+    CHECK(std::string(overlayColorName(OverlayColor::Ok)) == darkTokens().colorOverlayOk.name().toStdString());
+    CHECK(std::string(overlayColorName(OverlayColor::Ng)) == darkTokens().colorOverlayNg.name().toStdString());
+    CHECK(std::string(overlayColorName(OverlayColor::Info)) == darkTokens().colorOverlayInfo.name().toStdString());
+    CHECK(overlayQColor(OverlayColor::Ng) == darkTokens().colorOverlayNg);
+    CHECK(overlayQColor(OverlayColor::Ok) == darkTokens().colorOverlayOk);       // 20261028 ZJH 变异 f1：三种都钉住
+    CHECK(overlayQColor(OverlayColor::Info) == darkTokens().colorOverlayInfo);
+    CHECK(overlayHaloColor() == QColor(Qt::black));
+    CHECK(overlayEditColor() == darkTokens().colorOverlayEdit);
+    // 20261028 ZJH P3-f：线宽——NG 比 OK 粗；按缩放比换物理像素（150% 屏上 2 → 3、衬边 4 → 6），最细 1
+    CHECK(overlayLineWidth(OverlayColor::Ng) > overlayLineWidth(OverlayColor::Ok));
+    CHECK(overlayLineWidth(OverlayColor::Info) == overlayLineWidth(OverlayColor::Ok));
+    CHECK(overlayLinePx(2.0, 1.5) == 3);
+    CHECK(overlayLinePx(4.0, 1.5) == 6);
+    CHECK(overlayLinePx(2.0, 1.0) == 2);
+    CHECK(overlayLinePx(0.2, 1.0) == 1);
+    CHECK(overlayFontPx(1.5) > overlayFontPx(1.0));
+    CHECK(overlayHalconFont(1.0) == QStringLiteral("Microsoft YaHei UI-Normal-13"));   // 20261028 ZJH HALCON set_font：FONTNAME-STYLE-像素
+    // 20261028 ZJH P3-z（设计 §6「两个引擎同粗同色」）：HALCON 叠加字的底框色与 GL 的底衬同一个来源——色与 alpha 拼成 '#rrggbbaa'
+    const QColor colorBacking = overlayLabelBacking();   // 20261028 ZJH GL 引擎的底衬
+    CHECK(colorBacking.rgb() == QColor(Qt::black).rgb());   // 20261028 ZJH 黑底
+    CHECK(overlayHalconBoxColor() == (colorBacking.name() + QString::number(colorBacking.alpha(), 16).rightJustified(2, QLatin1Char('0'))).toLatin1());   // 20261028 ZJH 同色同 alpha
+    CHECK(overlayHalconBoxColor() == QByteArrayLiteral("#000000e6"));   // 20261028 ZJH 此刻 90% 黑（设计写 78%，对比度用例拦着，见 overlayLabelBacking 的注释）
 
     ParamSpec spec;
     spec.type = ParamType::Roi;
@@ -533,6 +553,18 @@ TEST_CASE("视图几何 09-21: 坏输入不崩、原样返回") {
 
 // 20260930 ZJH 方案 G（像猫头鹰那样框选）：按下 ROI 按钮后直接在图上拖出新框。拖的方向随意（从右下往左上拖也得是同一个框），
 // 手滑点一下（拖不出 2 像素）不算画成
+// 20261104 ZJH P5-6 评审 6：拖椭圆——ra 是长半轴（HALCON Radius1 约定）；竖着拖得长的长轴转到竖直（φ = π/2），横着的照旧 φ = 0
+TEST_CASE("P5-6 ViewGeometry: a tall ellipse drag keeps the long half axis first and turns it upright; a wide one stays at phi 0") {
+    const QVariantMap eTall = roiFromDrag(QStringLiteral("ellipse"), 100.0, 100.0, 160.0, 130.0);
+    CHECK(eTall.value(QStringLiteral("ra")).toDouble() == doctest::Approx(60.0));
+    CHECK(eTall.value(QStringLiteral("rb")).toDouble() == doctest::Approx(30.0));
+    CHECK(eTall.value(QStringLiteral("phi")).toDouble() == doctest::Approx(1.5707963267948966));
+    const QVariantMap eWide = roiFromDrag(QStringLiteral("ellipse"), 100.0, 100.0, 130.0, 160.0);
+    CHECK(eWide.value(QStringLiteral("ra")).toDouble() == doctest::Approx(60.0));
+    CHECK(eWide.value(QStringLiteral("rb")).toDouble() == doctest::Approx(30.0));
+    CHECK(eWide.value(QStringLiteral("phi")).toDouble() == doctest::Approx(0.0));
+}
+
 TEST_CASE("视图几何 09-30: 拖拽画框——两点换成各形状的 ROI，方向随意，太小算没画成") {
     // 矩形：两点围成的轴向矩形，反着拖结果一样
     const QVariantMap r1 = roiFromDrag(QStringLiteral("rect1"), 50.0, 40.0, 150.0, 240.0);

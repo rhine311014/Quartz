@@ -32,7 +32,7 @@ struct LineVerdict {
     bool bOk = false;        // 20261026 ZJH 全线 OK
     QStringList lstNotOk;    // 20261026 ZJH 判 NG 的工位（按参与工位的顺序）
     QStringList lstMissing;  // 20261026 ZJH 到时限还没来的工位
-    quint64 nGeneration = 0; // 20261026 ZJH 评审 I2：第几段（reset 一次加一）——界面丢掉上一段还排在路上的结论
+    quint64 nGeneration = 0;  // 20261026 ZJH 评审 I2：第几段（reset 一次加一）——界面丢掉上一段还排在路上的结论
 };
 
 // 20261026 ZJH 单机整线判定的汇集器

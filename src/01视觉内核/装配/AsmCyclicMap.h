@@ -43,6 +43,7 @@ struct AsmCyclicDef {
     AsmWordFormat eFormat = AsmWordFormat::F32;         // 20261014 ZJH 数值格式（缺省 32 位浮点：现场总线的 REAL）
     AsmWordOrder  eOrder = AsmWordOrder::LowFirst;      // 20261014 ZJH 字序（缺省低字在前，同 PLC 通用映射）
 
+    // 20261031 ZJH 相等比较：基址、数值格式、字序四项全同才算相等
     bool operator==(const AsmCyclicDef& o) const {
         return nOutBase == o.nOutBase && nInBase == o.nInBase && eFormat == o.eFormat && eOrder == o.eOrder;   // 20261014 ZJH 逐项比
     }
@@ -53,11 +54,11 @@ struct AsmCyclicDef {
 
 // 20261014 ZJH 写法 ↔ 枚举（JSON 用；认不得返回 false）
 QString asmWordFormatKey(AsmWordFormat e);
-bool asmWordFormatOf(const QString& strKey, AsmWordFormat* pOut);
-QString asmWordOrderKey(AsmWordOrder e);
-bool asmWordOrderOf(const QString& strKey, AsmWordOrder* pOut);
+bool asmWordFormatOf(const QString& strKey, AsmWordFormat* pOut);  // 20261031 ZJH JSON 写法转数值格式枚举，认不得返回假
+QString asmWordOrderKey(AsmWordOrder e);  // 20261031 ZJH 字序枚举转 JSON 写法
+bool asmWordOrderOf(const QString& strKey, AsmWordOrder* pOut);    // 20261031 ZJH JSON 写法转字序枚举，认不得返回假
 // 20261014 ZJH 给人看的说法（已译）：「32 位浮点」「× 1000 整数」「低字在前」「高字在前」
 QString asmWordFormatText(AsmWordFormat e);
-QString asmWordOrderText(AsmWordOrder e);
+QString asmWordOrderText(AsmWordOrder e);  // 20261031 ZJH 字序给人看的说法（已译）
 
 }   // namespace quartz::assembly

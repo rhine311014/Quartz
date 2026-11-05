@@ -10,6 +10,7 @@
 #include "ToolRegistry.h"
 #include <QCoreApplication>
 #include <QJsonObject>
+#include <limits>   // 20261029 ZJH A5-9：NaN / Inf 条件源
 using namespace quartz::vision;
 using namespace quartz::abi;
 namespace {
@@ -168,4 +169,39 @@ TEST_CASE("④ 条件：参数存盘往返（specs / fromSet / toJson 三处同�
     CHECK(o2 == o);
     // 规格里每个键都进了存盘（遍历规格，新加参数漏了 toJson 这里就红）
     for (const ParamSpec& s : gate->paramSpecs()) CHECK_MESSAGE(o.contains(s.strKey), s.strKey.toStdString());
+}
+
+// 20261029 ZJH 全仓审核 A5 第 9 条（先红后绿）：数值型条件源这一件没量到（NaN，例如「斑点.areaMax」「找圆.diameter」）时，
+// v.toString() 是 "nan" 不是空串，绕过了「空文本静默不放行」；truthOf 里 NaN != 0 为真 ⇒「为真时执行」放行，
+// 「不等于 X」时 |NaN − X| <= … 为假 ⇒ 判不相等 ⇒ 放行。NaN / Inf 与模板名空串是同一类「没量到」，应同等静默不放行
+TEST_CASE("④ 条件 A5-9: 数值型条件源是 NaN / ±Inf（这一件没量到）——与空文本同等，四档都静默不放行") {
+    ResultTable t;                                                             // 20261029 ZJH 结果表
+    // 20261029 ZJH 四档各建一个：为真 / 为假 / 等于 100 / 不等于 100，条件源都是「斑点.areaMax」
+    auto yes = makeGate({{QStringLiteral("op"), QStringLiteral("isTrue")}, {QStringLiteral("source"), QStringLiteral("斑点.areaMax")}});
+    auto no = makeGate({{QStringLiteral("op"), QStringLiteral("isFalse")}, {QStringLiteral("source"), QStringLiteral("斑点.areaMax")}});
+    auto eq = makeGate({{QStringLiteral("op"), QStringLiteral("equals")}, {QStringLiteral("source"), QStringLiteral("斑点.areaMax")},
+                        {QStringLiteral("value"), QStringLiteral("100")}});
+    auto ne = makeGate({{QStringLiteral("op"), QStringLiteral("notEquals")}, {QStringLiteral("source"), QStringLiteral("斑点.areaMax")},
+                        {QStringLiteral("value"), QStringLiteral("100")}});
+    // 20261029 ZJH 分辨力自证：有限值时「为真」「不等于 100」确实会放行——否则下面的「不放行」对缺陷没有分辨力
+    t.setScalar(QStringLiteral("斑点"), QStringLiteral("areaMax"), {5.0});
+    CHECK(runGate(*yes, t).bBranch);                                           // 20261029 ZJH 5 非 0 ⇒ 为真
+    CHECK(runGate(*ne, t).bBranch);                                            // 20261029 ZJH 5 ≠ 100
+    // 20261029 ZJH 关键判据：NaN、+Inf、−Inf 三种「没量到」，四档全部 Ok 且不放行
+    const double dNaN = std::numeric_limits<double>::quiet_NaN();             // 20261029 ZJH 没量到
+    const double dInf = std::numeric_limits<double>::infinity();               // 20261029 ZJH 除零之类的溢出
+    for (const double dBad : {dNaN, dInf, -dInf}) {
+        CAPTURE(dBad);
+        t.setScalar(QStringLiteral("斑点"), QStringLiteral("areaMax"), {dBad});   // 20261029 ZJH 这一件的值
+        for (auto* pGate : {yes.get(), no.get(), eq.get(), ne.get()}) {
+            const Run r = runGate(*pGate, t);                                  // 20261029 ZJH 跑一次
+            CHECK(r.st == ToolStatus::Ok);                                     // 20261029 ZJH 不是配置错：这一件没量到是业务情形
+            CHECK_FALSE(r.bBranch);                                            // 20261029 ZJH 不放行（修前「为真」「不等于」放行）
+        }
+    }
+    // 20261029 ZJH 多值字段取第 2 个值时同样认（NaN 落在第 2 个）
+    auto ne2 = makeGate({{QStringLiteral("op"), QStringLiteral("notEquals")}, {QStringLiteral("source"), QStringLiteral("斑点.areaMax")},
+                         {QStringLiteral("value"), QStringLiteral("100")}, {QStringLiteral("index"), 2}});
+    t.setScalar(QStringLiteral("斑点"), QStringLiteral("areaMax"), {5.0, dNaN});
+    CHECK_FALSE(runGate(*ne2, t).bBranch);                                     // 20261029 ZJH 第 2 个没量到：不放行
 }

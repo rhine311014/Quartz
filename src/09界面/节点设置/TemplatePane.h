@@ -15,19 +15,20 @@
 #include <QVector>
 #include <QWidget>
 
-class QLabel;
-class QSlider;
-class QWidget;
+class QLabel;  // 20261031 ZJH 前向声明：标题、信息行与层次标签
+class QSlider;  // 20261031 ZJH 前向声明：金字塔层次滑块
+class QWidget;  // 20261031 ZJH 前向声明：滑块那一行的容器
 
 namespace quartz::ui {
 
-class HalconView;
-struct TemplateArtifacts;
+class HalconView;  // 20261031 ZJH 前向声明：画参考图与叠加的 HALCON 视图
+struct TemplateArtifacts;  // 20261031 ZJH 前向声明：一个节点的模板资产快照
 
+// 20261031 ZJH 节点设置窗口右栏下半的「模板」浏览窗：只读地常驻显示已训练出的模板
 class TemplatePane : public QWidget {
     Q_OBJECT
 public:
-    explicit TemplatePane(QWidget* pParent = nullptr);
+    explicit TemplatePane(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：标题、视图、信息行、层次滑块一行
 
     // 20260909 ZJH 下面这个同名重载会把基类的无参 show() 藏进阴影里（C++ 名字查找按**名字**截断，不按签名），
     // 以后有人写 pPane->show() 会莫名其妙编不过。显式 using 把基类那个捞回来，两者共存
@@ -47,15 +48,15 @@ public:
     HalconView* view() const { return m_pView; }   // 20260909 ZJH 一次性界面驱动程序断言用（界面层没有部件级夹具）
 
 private:
-    QLabel*     m_pTitle = nullptr;
-    HalconView* m_pView  = nullptr;
-    QLabel*     m_pInfo  = nullptr;
+    QLabel*     m_pTitle = nullptr;                // 20261031 ZJH 标题「模板」
+    HalconView* m_pView  = nullptr;                // 20261031 ZJH 画参考图、叠加与掩模的视图
+    QLabel*     m_pInfo  = nullptr;                // 20261031 ZJH 信息行：训练摘要或没有模板的原因
     // 20260919 ZJH 逐层轮廓与滑块。m_vecLevels[0] 是第 1 层（最细），下标 i 对应第 i+1 层
     QVector<QVector<abi::OverlayItem>> m_vecLevels;
     QVector<abi::OverlayItem>          m_vecFullOverlays;   // 滑块回到「全部」时要还原的那一份
-    QWidget*    m_pLevelRow = nullptr;
-    QSlider*    m_pLevelSlider = nullptr;
-    QLabel*     m_pLevelLabel = nullptr;
+    QWidget*    m_pLevelRow = nullptr;                      // 20261031 ZJH 层次滑块那一行（缺省隐藏）
+    QSlider*    m_pLevelSlider = nullptr;                   // 20261031 ZJH 金字塔层次滑块，0 = 全部
+    QLabel*     m_pLevelLabel = nullptr;                    // 20261031 ZJH 滑块左边的说明：全部 / 第几层几点
     void applyLevel(int nValue);   // 滑块值 → 画哪一份叠加
 };
 

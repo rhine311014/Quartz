@@ -10,28 +10,29 @@
 
 #include <functional>
 
-class QLabel;
-class QLineEdit;
-class QPushButton;
+class QLabel;  // 20261031 ZJH 前置声明：标签
+class QLineEdit;  // 20261031 ZJH 前置声明：单行输入框
+class QPushButton;  // 20261031 ZJH 前置声明：按钮
 
 namespace quartz::ui {
 
+// 20261031 ZJH 「改工位名」小框：填新名字，交给开框的人改方案与盘上目录，拒了写红字不关框
 class RenameStationDialog : public QDialog {
     Q_OBJECT
 public:
     // 20261024 ZJH 交回真 = 已改名（*pErr 非空时是附带的告警，框照样关）；假 = 没改、*pErr 写原因（红字、框不关）
     using RenameFn = std::function<bool(const QString& strNewName, QString* pErr)>;
 
-    RenameStationDialog(const QString& strCurrent, RenameFn fnRename, QWidget* pParent = nullptr);
+    RenameStationDialog(const QString& strCurrent, RenameFn fnRename, QWidget* pParent = nullptr);  // 20261031 ZJH 构造：strCurrent 是现在的工位名，fnRename 由开框的人给
 
     QString warning() const { return m_strWarning; }   // 20261024 ZJH 改成了但有告警（重装没成、存图覆盖没搬成）：开框的人摆到底栏
 
     // 20261024 ZJH 用例入口
     QLineEdit*   nameEdit() const { return m_pName; }
-    QLabel*      noteLabel() const { return m_pNote; }
-    QLabel*      errorLabel() const { return m_pError; }
-    QPushButton* renameButton() const { return m_pRename; }
-    QPushButton* cancelButton() const { return m_pCancel; }
+    QLabel*      noteLabel() const { return m_pNote; }  // 20261031 ZJH 说明的 ⓘ 图标，说明文字在它的悬停提示里
+    QLabel*      errorLabel() const { return m_pError; }  // 20261031 ZJH 拒绝原因的红字标签
+    QPushButton* renameButton() const { return m_pRename; }  // 20261031 ZJH 「改名」按钮
+    QPushButton* cancelButton() const { return m_pCancel; }  // 20261031 ZJH 「取消」按钮
 
 private:
     void onRename();        // 20261024 ZJH 「改名」
@@ -41,7 +42,7 @@ private:
     RenameFn     m_fnRename;            // 20261024 ZJH 改名（开框的人给）
     QString      m_strWarning;          // 20261024 ZJH 改成了的附带告警
     QLineEdit*   m_pName = nullptr;     // 20261024 ZJH 新名字
-    QLabel*      m_pNote = nullptr;     // 20261024 ZJH 说明
+    QLabel*      m_pNote = nullptr;     // 20261024 ZJH 说明（20261028 ZJH P3-h：是「改成」后面的 ⓘ，说明在它的 toolTip 里）
     QLabel*      m_pError = nullptr;    // 20261024 ZJH 红字
     QPushButton* m_pRename = nullptr;   // 20261024 ZJH 「改名」
     QPushButton* m_pCancel = nullptr;   // 20261024 ZJH 「取消」

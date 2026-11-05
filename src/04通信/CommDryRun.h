@@ -28,6 +28,7 @@
 
 namespace quartz::comm {
 
+// 20261031 ZJH 试跑用的只校验、不发送通道表：走产线同一套协议与映像代码校验写读发，报错原文与产线一致
 class CommDryRun {
 public:
     // 按 comm 段建全部通道的校验件。协议造不出来（CommConfig 与 makeProtocol 两张表没对齐）记成配置错
@@ -50,6 +51,7 @@ public:
     QStringList channelNames() const;
 
 private:
+    // 20261031 ZJH 一条通道的校验件：配置、主站的协议对象、从站的不启动通道，以及是否文本通道
     struct Entry {
         ChannelConfig                 cfg;         // 这一条通道的配置（按值留一份）
         std::unique_ptr<IProtocol>    pProtocol;   // 主站：与通道池同一张映射表造的协议对象
@@ -57,7 +59,7 @@ private:
         bool                          bText = false;   // 20261012 ZJH Q9a：文本通道（protocol.type = text；没有协议对象）
     };
     const Entry* find(const QString& strChannel) const;   // 按名字找；没有返回空
-    Entry*       find(const QString& strChannel);
+    Entry*       find(const QString& strChannel);         // 20261031 ZJH 按名字找（可写版，从站映像要被写）；没有返回空
 
     std::vector<Entry> m_vecEntries;     // 按配置先后
     QString            m_strConfigErr;   // 非空 = comm 段有误，所有调用都报它

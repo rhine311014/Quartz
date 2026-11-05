@@ -53,11 +53,11 @@ struct AsmTraceEntry {
 // 20261010 ZJH 追踪环：线程安全（工位线程推、界面线程取快照）
 class AsmTraceRing {
 public:
-    explicit AsmTraceRing(int nCapacity = 50);
+    explicit AsmTraceRing(int nCapacity = 50);     // 20261031 ZJH 容量缺省 50 条，小于 1 按 1
     void push(AsmTraceEntry entry);                // 推一条，满了丢最旧
     QVector<AsmTraceEntry> snapshot() const;       // 按时间先后（最旧在前）
     quint64 revision() const;                      // 改动计数（每推一条加一）
-    int capacity() const { return m_nCapacity; }
+    int capacity() const { return m_nCapacity; }   // 20261031 ZJH 容量（构造时定）
 
 private:
     int                        m_nCapacity;        // 容量

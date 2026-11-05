@@ -29,6 +29,10 @@ add_library(quartz_foundation STATIC
     # 20261021 ZJH HC13-P1：配置 / 方案文件的原子写（无状态：同 ProcMemory 留在静态库里）
     AtomicFile.h
     AtomicFile.cpp
+    # 20261031 ZJH 审核 P3e：不跟随链接 / 联接点的删目录树与找链接（无状态：同 AtomicFile 留在静态库里）。
+    # 原在 10应用（审核 A6-2），09界面 也要用而依赖不到组合根，下沉到这里，只此一份
+    TreeNoFollow.h
+    TreeNoFollow.cpp
     # 20261021 ZJH HC13-P2：界面线程上的慢等待不冻界面（只被 exe 里的代码调用：留在静态库里）
     ResponsiveWait.h
     ResponsiveWait.cpp

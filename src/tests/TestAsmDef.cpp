@@ -415,33 +415,6 @@ TEST_CASE("Q1-1 装配定义: 动作整数只认 1–8（20261011 ZJH Q2a-T5 加
     CHECK_FALSE(sourceText(AsmSource::Plc).isEmpty());
 }
 
-TEST_CASE("Q1 评审 I2 setAssemblyProduct：当前品种写回方案并置脏；越界、不是装配工位、工位不在都拒绝且方案不动") {
-    quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("品种写回"));
-    quartz::vision::StationDef st;   // 20261010 ZJH 装配工位：两个品种
-    st.strName = QStringLiteral("装配1");
-    AssemblyDef d;
-    d.lstProducts = {QStringLiteral("A"), QStringLiteral("B")};
-    storeAssemblyDef(&st, d);
-    sol.stations.push_back(st);
-    quartz::vision::StationDef plain;   // 20261010 ZJH 普通工位
-    plain.strName = QStringLiteral("检测A");
-    sol.stations.push_back(plain);
-    sol.clearDirty();
-    QString strErr;
-    REQUIRE_MESSAGE(setAssemblyProduct(&sol, QStringLiteral("装配1"), 1, &strErr), strErr.toStdString());
-    AssemblyDef got;
-    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
-    CHECK(got.nProduct == 1);
-    CHECK(sol.isDirty());
-    sol.clearDirty();
-    CHECK_FALSE(setAssemblyProduct(&sol, QStringLiteral("装配1"), 5, &strErr));       // 20261010 ZJH 越界
-    CHECK_FALSE(setAssemblyProduct(&sol, QStringLiteral("检测A"), 0, &strErr));       // 20261010 ZJH 不是装配工位
-    CHECK_FALSE(setAssemblyProduct(&sol, QStringLiteral("没有这个"), 0, &strErr));    // 20261010 ZJH 工位不在
-    CHECK_FALSE(sol.isDirty());
-    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &got, &strErr));
-    CHECK(got.nProduct == 1);
-}
-
 TEST_CASE("Q2e-T1 装配定义：可选工段缺省不写 sections（老方案往返逐字节）；关掉时只写关掉的键、读回一致；写法不对点名") {
     AssemblyDef d;
     CHECK_FALSE(d.toJson().contains(QStringLiteral("sections")));   // 20261011 ZJH 缺省：不写

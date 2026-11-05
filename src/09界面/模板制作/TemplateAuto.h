@@ -20,13 +20,13 @@ namespace quartz::ui {
 inline constexpr double kAutoScoreMargin = 0.05;   // 20261026 ZJH 最弱实例往下留的余量
 inline constexpr double kAutoScoreFloor = 0.30;    // 20261026 ZJH 自动最低分数的托底
 inline constexpr double kAutoScoreCeil = 0.80;     // 20261026 ZJH 自动最低分数的封顶
-inline constexpr double kAutoAngleMarginDeg = 5.0; // 20261026 ZJH 实拍最大角往外留的余量（度）
+inline constexpr double kAutoAngleMarginDeg = 5.0;  // 20261026 ZJH 实拍最大角往外留的余量（度）
 inline constexpr double kAutoAngleMinHalfDeg = 10.0;   // 20261026 ZJH 角度半宽至少（单图 ±10°）
 
 // 20261026 ZJH 节点附加键里的自动标志名
 inline constexpr const char* kTplAutoKey = "tplAuto";
-inline constexpr const char* kTplAutoScore = "minScore";
-inline constexpr const char* kTplAutoAngle = "angle";
+inline constexpr const char* kTplAutoScore = "minScore";  // 20261031 ZJH 附加键里「最低分数按实拍定」的标志名
+inline constexpr const char* kTplAutoAngle = "angle";     // 20261031 ZJH 附加键里「角度范围按实拍定」的标志名（起始角与范围共用一个）
 
 // 20261026 ZJH 按实拍定出的值
 struct TemplateAutoValues {

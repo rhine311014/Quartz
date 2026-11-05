@@ -610,9 +610,9 @@ TEST_CASE("Q6R-B wiring on a UVW stage: steps 7 and 8 read small; a turn beyond 
     CHECK(shot.strPlatWhy.contains(QStringLiteral("读当前轴位失败")));
 }
 
-// 20261012 ZJH Q6 评审 B-M1 / B-M11 / B-T4：装配段读不出来的装配工位及其名下工位、对位引擎独占的工位都不列成检测工位；
-// 软触发工位与共用相机的工位带停线提醒
-TEST_CASE("Q6R-B wiring stations: broken assembly and engine-owned stations not listed; soft-trigger and shared-camera notes") {
+// 20261012 ZJH Q6 评审 B-M1 / B-M11 / B-T4：装配段读不出来的装配工位及其名下工位都不列成检测工位；
+// 软触发工位与共用相机的工位带停线提醒（20261102 ZJH 决定 U2 删 BV：「对位引擎独占的工位」那一支随 setEngineOwnedStations 删除）
+TEST_CASE("Q6R-B wiring stations: broken assembly stations not listed; soft-trigger and shared-camera notes") {
     quartz::vision::ToolRegistry registry;
     quartz::app::SolutionAssembler sa(registry);
     quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("precision-stations"));
@@ -628,12 +628,10 @@ TEST_CASE("Q6R-B wiring stations: broken assembly and engine-owned stations not 
     stBroken.extra.insert(QStringLiteral("assembly"), QJsonObject{{QStringLiteral("limits"), QJsonObject{{QStringLiteral("maxX"), QStringLiteral("bad")}}}});
     sol.stations.push_back(stBroken);
     sol.stations.push_back(fnSt(QStringLiteral("AsmBroken·P1"), quartz::vision::TriggerMode::Software, QStringLiteral("CamB")));
-    sol.stations.push_back(fnSt(QStringLiteral("Eng1"), quartz::vision::TriggerMode::Software, QStringLiteral("CamE")));
     sol.stations.push_back(fnSt(QStringLiteral("Soft1"), quartz::vision::TriggerMode::Software, QStringLiteral("CamA")));
     sol.stations.push_back(fnSt(QStringLiteral("Soft2"), quartz::vision::TriggerMode::Software, QStringLiteral("CamA")));
     QTemporaryDir dir;
     quartz::app::PrecisionWiring wiring(sa, nullptr, sol, dir.path(), dir.path());
-    wiring.setEngineOwnedStations([] { return QStringList{QStringLiteral("Eng1")}; });
     QStringList lstNames;
     QHash<QString, QString> mapNote;
     for (const PrecisionStationEntry& e : wiring.stations()) {

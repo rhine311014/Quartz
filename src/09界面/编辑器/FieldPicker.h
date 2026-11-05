@@ -48,7 +48,7 @@ QVector<FieldCand> fieldCandidates(const vision::Flow& flow, const vision::ToolR
 // 20261011 ZJH Q2b-T2：同上一个（按「这个参数要什么」收），但候选工具由调用方给——工作区的「连接自…」列不在下游的全部工具，不只是已连上的上游
 QVector<FieldCand> fieldCandidatesFrom(const vision::Flow& flow, const vision::ToolRegistry& registry,
                                        const QString& strNode, vision::RefNeed need, const QStringList& lstSources);
-QString multiValueHint(const QVector<FieldCand>& vecWithLists);
+QString multiValueHint(const QVector<FieldCand>& vecWithLists);  // 20261031 ZJH 上游另有多值字段时给选择窗底部的提示，没有返回空串
 
 // 20260925 ZJH 这个参数要不要给「选…」、选什么。返回 NodeRefFormat 的整数值；-1 = 不给。
 // 输入图键（imageFrom / imageFromB）不在此列——它们已经有下拉与多键选择器；PLC 写表是整张表，另有表格编辑器的计划
@@ -79,10 +79,10 @@ struct NodeResultRow {
     QString strType;      // 类型（人话）
     QString strValue;     // 上一次试跑的值预览；没有 = 「—」
     QString strUnit;      // 单位
-    bool    bHasValue = false;
+    bool    bHasValue = false;  // 20261031 ZJH 有没有上一次试跑的值
     // 20260928 ZJH ⑤a：悬停提示。值列：多值时逐个带序号列全（预览只写前三个）；类型列：同轴字段同序的说明。空 = 用 strValue / 不设
     QString strValueTip;
-    QString strTypeTip;
+    QString strTypeTip;         // 20261031 ZJH 类型列的悬停提示，空则不设
 };
 // 按算子的输出声明逐个列，值从上一次试跑的标量表里按「节点.字段」取
 QVector<NodeResultRow> nodeResultRows(const QString& strNode, const QVector<abi::FieldDesc>& vecFields,

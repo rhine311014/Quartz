@@ -32,28 +32,28 @@ namespace quartz::tools {
 // **授权提醒**：depth_from_focus 属 HALCON **3D Metrology** 模块，不在 Foundation 里。
 class EdofParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表（静态，全部实例共用一份）
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 解析值集并写进成员，失败时带回原因
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 全部参数写进 JSON（存盘用）
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从 JSON 读回参数（同样走解析与校验）
 
-    QString            imageFrom() const { return m_strImageFrom; }
+    QString            imageFrom() const { return m_strImageFrom; }  // 20261031 ZJH 输入图键原串（逗号分隔）
     // 20260923 ZJH 逗号分隔的图键拆好的表。为什么是"一个 Text 键装一串"而不是 imageFrom1..N：
     // 本架构的 Solution::setParam 有键白名单，不在静态 specs 里的键当场被拒，
     // 所以动态键走不通；固定开 N 个键又会让界面常年摆着一排空框
     const QStringList& imageKeys() const { return m_lstImageKeys; }
-    QString filter() const { return m_strFilter; }
-    int     filterMask() const { return m_nFilterMask; }
-    QString selection() const { return m_strSelection; }
-    bool    outputFused() const { return m_bOutputFused; }
+    QString filter() const { return m_strFilter; }  // 20261031 ZJH 清晰度判据：bandpass / highpass
+    int     filterMask() const { return m_nFilterMask; }  // 20261031 ZJH 判据窗口（奇数，行列同值）
+    QString selection() const { return m_strSelection; }  // 20261031 ZJH 取哪一层：local / next_maximum
+    bool    outputFused() const { return m_bOutputFused; }  // 20261031 ZJH 要不要输出合成清晰图
 
 private:
-    QString     m_strImageFrom = QStringLiteral("焦1.image,焦2.image,焦3.image");
-    QStringList m_lstImageKeys;
-    QString     m_strFilter    = QStringLiteral("bandpass");
-    int         m_nFilterMask  = 7;
-    QString     m_strSelection = QStringLiteral("local");
-    bool        m_bOutputFused = true;
+    QString     m_strImageFrom = QStringLiteral("焦1.image,焦2.image,焦3.image");  // 20261031 ZJH 输入图键原串，缺省三层：焦1 到焦3 的输出图
+    QStringList m_lstImageKeys;  // 20261031 ZJH 拆好的图键表
+    QString     m_strFilter    = QStringLiteral("bandpass");                    // 20261031 ZJH 清晰度判据，缺省带通
+    int         m_nFilterMask  = 7;  // 20261031 ZJH 判据窗口，缺省 7
+    QString     m_strSelection = QStringLiteral("local");                       // 20261031 ZJH 取哪一层，缺省局部最清晰
+    bool        m_bOutputFused = true;  // 20261031 ZJH 缺省输出合成清晰图
 };
 
 }   // namespace quartz::tools

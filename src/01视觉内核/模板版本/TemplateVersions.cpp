@@ -26,9 +26,9 @@ namespace {
 // cleanPath 归一 `.` / `..` / 重复分隔符并统一成 '/'，Windows 上大小写不敏感）。只做字符串归一，不解析符号链接、不认 UNC 与映射盘为同一个
 QString manifestLockKey(const QString& strPath) {
     const QString strClean = QDir::cleanPath(strPath);   // 20261015 ZJH 归一分隔符与 . / ..
-#ifdef Q_OS_WIN
+#ifdef Q_OS_WIN                  // 20261031 ZJH Windows 平台
     return strClean.toLower();   // 20261015 ZJH Windows：文件系统大小写不敏感，键也不敏感
-#else
+#else  // 20261031 ZJH 其余平台
     return strClean;             // 20261015 ZJH 类 Unix：大小写敏感，原样
 #endif
 }
@@ -57,223 +57,263 @@ std::shared_ptr<ManifestSlot> manifestSlotFor(const QString& strPath) {
 
 // 20261011 ZJH 文件名片段净化（与界面层 templateFileSafe 同一套：Windows 不许的字符、空白、控制字符换下划线）
 QString safeSegment(const QString& strText) {
-    QString s = strText;
-    for (QChar& c : s) {
+    QString s = strText;  // 20261031 ZJH 在副本上逐字替换
+    for (QChar& c : s) {  // 20261031 ZJH 逐个字符看
+        // 20261031 ZJH Windows 文件名不许的字符、空白与控制字符
         if (c == QLatin1Char('\\') || c == QLatin1Char('/') || c == QLatin1Char(':') || c == QLatin1Char('*') || c == QLatin1Char('?')
             || c == QLatin1Char('"') || c == QLatin1Char('<') || c == QLatin1Char('>') || c == QLatin1Char('|') || c.isSpace() || c.unicode() < 0x20) {
-            c = QLatin1Char('_');
+            c = QLatin1Char('_');  // 20261031 ZJH 换成下划线
         }
     }
     while (s.endsWith(QLatin1Char('.'))) s[s.size() - 1] = QLatin1Char('_');   // 20261011 ZJH 结尾的点 Windows 会吃掉
-    return s.isEmpty() ? QStringLiteral("_") : s;
+    return s.isEmpty() ? QStringLiteral("_") : s;  // 20261031 ZJH 全被净化成空时用一个下划线
 }
 // 20261011 ZJH 方案里的文件路径 → 绝对路径（展开 ${环境变量}；相对路径按 recipes 目录）
 QString resolveIn(const QString& strRecipesDir, const QString& strPath) {
-    const QString s = abi::expandEnv(strPath);
-    return QDir::isAbsolutePath(s) ? s : QDir(strRecipesDir).filePath(s);
+    const QString s = abi::expandEnv(strPath);  // 20261031 ZJH 先展开路径里的环境变量
+    return QDir::isAbsolutePath(s) ? s : QDir(strRecipesDir).filePath(s);  // 20261031 ZJH 绝对路径原样，相对路径接在 recipes 目录后
 }
 // 20261011 ZJH 数值类型
 bool isNumberType(const QVariant& v) {
-    switch (v.metaType().id()) {
-    case QMetaType::Int: case QMetaType::UInt: case QMetaType::LongLong: case QMetaType::ULongLong:
-    case QMetaType::Double: case QMetaType::Float: case QMetaType::Short: case QMetaType::UShort:
-    case QMetaType::Long: case QMetaType::ULong:
-        return true;
-    default:
-        return false;
+    switch (v.metaType().id()) {  // 20261031 ZJH 按值的元类型判断
+    case QMetaType::Int: case QMetaType::UInt: case QMetaType::LongLong: case QMetaType::ULongLong:  // 20261031 ZJH 各种整数类型
+    case QMetaType::Double: case QMetaType::Float: case QMetaType::Short: case QMetaType::UShort:    // 20261031 ZJH 浮点与短整数
+    case QMetaType::Long: case QMetaType::ULong:  // 20261031 ZJH 长整数
+        return true;  // 20261031 ZJH 是数值
+    default:          // 20261031 ZJH 其余类型
+        return false;  // 20261031 ZJH 不是数值
     }
 }
 // 20261011 ZJH 两个值相同：都是数按值比；任一是对象 / 映射逐键递归；其余按文字比
 bool sameValue(const QVariant& a, const QVariant& b) {
+    // 20261031 ZJH a 是不是对象或映射
     const bool bMapA = a.metaType().id() == QMetaType::QVariantMap || a.metaType().id() == QMetaType::QJsonObject;
+    // 20261031 ZJH b 是不是对象或映射
     const bool bMapB = b.metaType().id() == QMetaType::QVariantMap || b.metaType().id() == QMetaType::QJsonObject;
-    if (bMapA || bMapB) {
+    if (bMapA || bMapB) {                      // 20261031 ZJH 任一边是对象
         if (!(bMapA && bMapB)) return false;   // 20261011 ZJH 一边是对象一边不是：不同
-        return sameModelParams(a.toMap(), b.toMap());
+        return sameModelParams(a.toMap(), b.toMap());  // 20261031 ZJH 两边都是对象：逐键递归比
     }
     if (isNumberType(a) && isNumberType(b)) return a.toDouble() == b.toDouble();   // 20261011 ZJH JSON 往返的 double 逐位还原，不加容差
-    return a.toString() == b.toString();
+    return a.toString() == b.toString();               // 20261031 ZJH 其余按文字比
 }
 
 }   // namespace
 
 QString versionStoreSegment(const QString& strText) { return safeSegment(strText); }   // 20261024 ZJH P2-a5：与清单路径同一套净化
 
+// 20261031 ZJH 一个版本写成清单里的一项
 QJsonObject TemplateVersion::toJson() const {
-    QJsonObject o;
-    o.insert(QStringLiteral("v"), nVersion);
+    QJsonObject o;  // 20261031 ZJH 结果对象
+    o.insert(QStringLiteral("v"), nVersion);                       // 20261031 ZJH 版本号
     o.insert(QStringLiteral("t"), static_cast<double>(nTimeMs));   // 20261011 ZJH 毫秒时间戳（double 精确表示到 2^53）
-    o.insert(QStringLiteral("user"), strUser);
-    o.insert(QStringLiteral("note"), strNote);
-    o.insert(QStringLiteral("kind"), strKind);
-    o.insert(QStringLiteral("params"), QJsonObject::fromVariantMap(params));
-    QJsonArray arr;
+    o.insert(QStringLiteral("user"), strUser);                     // 20261031 ZJH 谁建的版本
+    o.insert(QStringLiteral("note"), strNote);                     // 20261031 ZJH 备注
+    o.insert(QStringLiteral("kind"), strKind);                     // 20261031 ZJH 建版的方式
+    o.insert(QStringLiteral("params"), QJsonObject::fromVariantMap(params));  // 20261031 ZJH 建模参数
+    QJsonArray arr;  // 20261031 ZJH 用到的文件表
+    // 20261031 ZJH 逐个文件写路径与 MD5
     for (const TemplateFileRef& f : files) arr.push_back(QJsonObject{{QStringLiteral("path"), f.strPath}, {QStringLiteral("md5"), f.strMd5}});
-    o.insert(QStringLiteral("files"), arr);
+    o.insert(QStringLiteral("files"), arr);  // 20261031 ZJH 写入文件表
     if (!backtest.isEmpty()) o.insert(QStringLiteral("backtest"), backtest);   // 20261011 ZJH 没回测不写键
-    return o;
+    return o;  // 20261031 ZJH 返回这一项
 }
 
+// 20261031 ZJH 从清单里的一项读出一个版本，没有版本号返回假
 bool TemplateVersion::fromJson(const QJsonObject& o, TemplateVersion* pOut, QString* pErr) {
-    TemplateVersion v;
-    v.nVersion = o.value(QStringLiteral("v")).toInt();
-    if (v.nVersion <= 0) {
-        if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "版本清单里有一项没有版本号");
-        return false;
+    TemplateVersion v;  // 20261031 ZJH 结果
+    v.nVersion = o.value(QStringLiteral("v")).toInt();  // 20261031 ZJH 版本号，缺了读成 0
+    if (v.nVersion <= 0) {  // 20261031 ZJH 版本号必须为正
+        if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "版本清单里有一项没有版本号");  // 20261031 ZJH 报出原因
+        return false;       // 20261031 ZJH 这一项无效
     }
-    v.nTimeMs = static_cast<qint64>(o.value(QStringLiteral("t")).toDouble());
-    v.strUser = o.value(QStringLiteral("user")).toString();
-    v.strNote = o.value(QStringLiteral("note")).toString();
-    v.strKind = o.value(QStringLiteral("kind")).toString();
-    v.params = o.value(QStringLiteral("params")).toObject().toVariantMap();
-    for (const QJsonValue& f : o.value(QStringLiteral("files")).toArray()) {
-        const QJsonObject fo = f.toObject();
+    v.nTimeMs = static_cast<qint64>(o.value(QStringLiteral("t")).toDouble());                // 20261031 ZJH 毫秒时间戳
+    v.strUser = o.value(QStringLiteral("user")).toString();  // 20261031 ZJH 谁建的版本
+    v.strNote = o.value(QStringLiteral("note")).toString();  // 20261031 ZJH 备注
+    v.strKind = o.value(QStringLiteral("kind")).toString();  // 20261031 ZJH 建版的方式
+    v.params = o.value(QStringLiteral("params")).toObject().toVariantMap();  // 20261031 ZJH 建模参数
+    for (const QJsonValue& f : o.value(QStringLiteral("files")).toArray()) {  // 20261031 ZJH 逐个文件读
+        const QJsonObject fo = f.toObject();                 // 20261031 ZJH 文件项对象
+        // 20261031 ZJH 收下路径与 MD5
         v.files.push_back(TemplateFileRef{fo.value(QStringLiteral("path")).toString(), fo.value(QStringLiteral("md5")).toString()});
     }
-    v.backtest = o.value(QStringLiteral("backtest")).toObject();
-    if (pOut) *pOut = v;
-    return true;
+    v.backtest = o.value(QStringLiteral("backtest")).toObject();  // 20261031 ZJH 回测结果，没有时为空对象
+    if (pOut) *pOut = v;  // 20261031 ZJH 调用方要才写出
+    return true;          // 20261031 ZJH 成功
 }
 
+// 20261031 ZJH 记下 recipes 目录与资产前缀，清单路径由它们拼出
 TemplateVersionStore::TemplateVersionStore(const QString& strRecipesDir, const QString& strAssetPrefix)
     : m_strRecipesDir(strRecipesDir), m_strAssetPrefix(strAssetPrefix) {}
 
+// 20261031 ZJH 某工位某条目的清单文件路径，两个名字都先净化
 QString TemplateVersionStore::manifestPath(const QString& strStation, const QString& strFileKey) const {
     // 20261011 ZJH <recipes>/<前缀>/<工位>/versions/<文件键>.json（前缀是相对 recipes 的路径，可以有多级）
     return QDir(m_strRecipesDir).filePath(m_strAssetPrefix + QLatin1Char('/') + safeSegment(strStation) + QStringLiteral("/versions/")
                                           + safeSegment(strFileKey) + QStringLiteral(".json"));
 }
 
+// 20261031 ZJH 读一份清单：在这份清单的锁里读
 bool TemplateVersionStore::load(const QString& strStation, const QString& strFileKey, QVector<TemplateVersion>* pOut, QJsonObject* pLastBacktest,
-                                QString* pErr) const {
+                                QString* pErr, const QString& strEntryKey) const {
     const QString strPath = manifestPath(strStation, strFileKey);   // 20261015 ZJH 清单路径
     const std::shared_ptr<ManifestSlot> pSlot = manifestSlotFor(strPath);   // 20261015 ZJH Q12c-T2 这份清单的登记项（锁在里面）
     const std::lock_guard<std::mutex> guard(pSlot->mtx);                     // 20261015 ZJH 读期间别人不许提交写
-    return loadUnlocked(strPath, pOut, pLastBacktest, pErr);                // 20261015 ZJH 锁内读
+    return loadUnlocked(strPath, strEntryKey, pOut, pLastBacktest, pErr);   // 20261015 ZJH 锁内读（20261029 ZJH A1-6 带上要核的条目键）
 }
 
-bool TemplateVersionStore::loadUnlocked(const QString& strPath, QVector<TemplateVersion>* pOut, QJsonObject* pLastBacktest, QString* pErr) const {
-    if (pOut) pOut->clear();
-    if (pLastBacktest) *pLastBacktest = QJsonObject();
-    QFile f(strPath);
+// 20261031 ZJH 读清单本体（调用方已持锁），strEntryKey 非空时核清单记的条目键
+bool TemplateVersionStore::loadUnlocked(const QString& strPath, const QString& strEntryKey, QVector<TemplateVersion>* pOut, QJsonObject* pLastBacktest,
+                                        QString* pErr) const {
+    if (pOut) pOut->clear();        // 20261031 ZJH 先清空输出
+    if (pLastBacktest) *pLastBacktest = QJsonObject();  // 20261031 ZJH 先清空最近一次回测
+    QFile f(strPath);               // 20261031 ZJH 清单文件
     if (!f.exists()) return true;   // 20261011 ZJH 没有清单 = 还没有版本
-    if (!f.open(QIODevice::ReadOnly)) {
-        if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "版本清单打不开：%1").arg(strPath);
-        return false;
+    if (!f.open(QIODevice::ReadOnly)) {                 // 20261031 ZJH 文件在却打不开
+        if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "版本清单打不开：%1").arg(strPath);  // 20261031 ZJH 报出路径
+        return false;               // 20261031 ZJH 读失败
     }
-    QJsonParseError pe{};
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &pe);
-    if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
+    QJsonParseError pe{};           // 20261031 ZJH 解析错误
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &pe);  // 20261031 ZJH 解析整份清单
+    if (pe.error != QJsonParseError::NoError || !doc.isObject()) {        // 20261031 ZJH 坏 JSON 或不是对象
         // 20261011 ZJH 坏了不当空表：当空的话下一次追加会把历史整份冲掉
         if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "版本清单坏了（%1）：%2").arg(pe.errorString(), strPath);
-        return false;
+        return false;  // 20261031 ZJH 读失败
     }
-    const QJsonObject root = doc.object();
-    for (const QJsonValue& v : root.value(QStringLiteral("versions")).toArray()) {
-        TemplateVersion one;
-        if (!TemplateVersion::fromJson(v.toObject(), &one, pErr)) return false;
-        if (pOut) pOut->push_back(one);
+    const QJsonObject root = doc.object();  // 20261031 ZJH 清单根对象
+    // 20261029 ZJH 全仓审核 A1-6：核清单记的条目键。文件名净化（空白与 \/:*?"<>| 换下划线）后会撞名，Windows 又不分大小写——
+    // 「形状匹配 2」与「形状匹配_2」落到同一份清单；不核的话两边版本号交错、撤回会拿到另一个节点的建模参数。
+    // 条目键比较的大小写口径同文件名（Windows 不分）：只差大小写的改名落在同一份清单上，仍认作同一条目，历史不丢。
+    // 清单没记条目键（更早的格式 / 手写）照读；调用方没给条目键（只看状态的读）不核
+    const QString strOwner = root.value(QStringLiteral("entry")).toString();   // 20261029 ZJH 清单记的条目键
+#ifdef Q_OS_WIN  // 20261031 ZJH Windows 平台
+    const Qt::CaseSensitivity eCase = Qt::CaseInsensitive;   // 20261029 ZJH Windows：同文件名口径，大小写不敏感
+#else            // 20261031 ZJH 其余平台
+    const Qt::CaseSensitivity eCase = Qt::CaseSensitive;     // 20261029 ZJH 类 Unix：大小写敏感
+#endif
+    // 20261029 ZJH 两边都有、对不上：不是自己的清单，拒绝（读 / 追加 / 记回测都不往下走）
+    if (!strEntryKey.isEmpty() && !strOwner.isEmpty() && strOwner.compare(strEntryKey, eCase) != 0) {
+        if (pErr) {  // 20261031 ZJH 调用方要原因才写
+            // 20261031 ZJH 报出清单路径、它记的条目与要读的条目
+            *pErr = QCoreApplication::translate("TemplateVersions", "版本清单 %1 属于模板「%2」，不是「%3」（两个名字换掉特殊字符后撞成了同一个文件名）；请给其中一个节点改名")
+                        .arg(strPath, strOwner, strEntryKey);
+        }
+        return false;   // 20261029 ZJH 不读、不写
     }
-    if (pLastBacktest) *pLastBacktest = root.value(QStringLiteral("lastBacktest")).toObject();
-    return true;
+    for (const QJsonValue& v : root.value(QStringLiteral("versions")).toArray()) {  // 20261031 ZJH 逐个版本项读
+        TemplateVersion one;  // 20261031 ZJH 一个版本
+        if (!TemplateVersion::fromJson(v.toObject(), &one, pErr)) return false;     // 20261031 ZJH 某一项坏了：整份算读失败
+        if (pOut) pOut->push_back(one);  // 20261031 ZJH 收下
+    }
+    if (pLastBacktest) *pLastBacktest = root.value(QStringLiteral("lastBacktest")).toObject();  // 20261031 ZJH 最近一次回测
+    return true;  // 20261031 ZJH 成功
 }
 
+// 20261031 ZJH 把版本表与最近一次回测原子写回清单文件，调用方已持锁
 bool TemplateVersionStore::save(const QString& strPath, const QString& strEntryKey, const QVector<TemplateVersion>& vec, const QJsonObject& last,
                                 QString* pErr) const {
     QDir().mkpath(QFileInfo(strPath).absolutePath());   // 20261011 ZJH 建 versions 目录
-    QJsonObject root;
-    root.insert(QStringLiteral("entry"), strEntryKey);
-    QJsonArray arr;
-    for (const TemplateVersion& v : vec) arr.push_back(v.toJson());
-    root.insert(QStringLiteral("versions"), arr);
-    if (!last.isEmpty()) root.insert(QStringLiteral("lastBacktest"), last);
+    QJsonObject root;  // 20261031 ZJH 清单根对象
+    root.insert(QStringLiteral("entry"), strEntryKey);  // 20261031 ZJH 记下条目键，供下次读时核对
+    QJsonArray arr;    // 20261031 ZJH 版本数组
+    for (const TemplateVersion& v : vec) arr.push_back(v.toJson());  // 20261031 ZJH 逐个版本写入
+    root.insert(QStringLiteral("versions"), arr);                    // 20261031 ZJH 写入版本表
+    if (!last.isEmpty()) root.insert(QStringLiteral("lastBacktest"), last);  // 20261031 ZJH 有回测才写
     QSaveFile f(strPath);   // 20261011 ZJH 原子写：写临时文件、commit 时改名
-    if (!f.open(QIODevice::WriteOnly)) {
-        if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "版本清单写不了：%1").arg(strPath);
-        return false;
+    if (!f.open(QIODevice::WriteOnly)) {  // 20261031 ZJH 打不开临时文件
+        if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "版本清单写不了：%1").arg(strPath);  // 20261031 ZJH 报出路径
+        return false;                     // 20261031 ZJH 写失败
     }
-    f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    if (!f.commit()) {
-        if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "版本清单落盘失败：%1").arg(strPath);
-        return false;
+    f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));  // 20261031 ZJH 写入缩进格式的 JSON
+    if (!f.commit()) {                    // 20261031 ZJH 提交改名失败
+        if (pErr) *pErr = QCoreApplication::translate("TemplateVersions", "版本清单落盘失败：%1").arg(strPath);  // 20261031 ZJH 报出路径
+        return false;                     // 20261031 ZJH 写失败
     }
-    return true;
+    return true;  // 20261031 ZJH 成功
 }
 
+// 20261031 ZJH 追加一版：在锁里读清单、算新号、写回，新号写进 pV
 bool TemplateVersionStore::append(const QString& strStation, const QString& strFileKey, const QString& strEntryKey, TemplateVersion* pV, QString* pErr) {
-    if (!pV) return false;
+    if (!pV) return false;  // 20261031 ZJH 没给版本对象
     const QString strPath = manifestPath(strStation, strFileKey);         // 20261015 ZJH 清单路径
-    const std::shared_ptr<ManifestSlot> pSlot = manifestSlotFor(strPath); // 20261015 ZJH Q12c-T2 这份清单的登记项（锁在里面）
+    const std::shared_ptr<ManifestSlot> pSlot = manifestSlotFor(strPath);  // 20261015 ZJH Q12c-T2 这份清单的登记项（锁在里面）
     const std::lock_guard<std::mutex> guard(pSlot->mtx);                   // 20261015 ZJH 读、改、写在同一把锁里（两个追加方也不会互相丢版）
-    QVector<TemplateVersion> vec;
-    QJsonObject last;
-    if (!loadUnlocked(strPath, &vec, &last, pErr)) return false;   // 20261011 ZJH 清单坏了：拒绝追加
-    int nMax = 0;
-    for (const TemplateVersion& v : vec) nMax = std::max(nMax, v.nVersion);
+    QVector<TemplateVersion> vec;  // 20261031 ZJH 已有版本
+    QJsonObject last;              // 20261031 ZJH 最近一次回测，原样保留
+    if (!loadUnlocked(strPath, strEntryKey, &vec, &last, pErr)) return false;   // 20261011 ZJH 清单坏了：拒绝追加（20261029 ZJH A1-6 清单不是本条目的同样拒绝）
+    int nMax = 0;              // 20261031 ZJH 已有最大号
+    for (const TemplateVersion& v : vec) nMax = std::max(nMax, v.nVersion);     // 20261031 ZJH 逐个找最大号
     pV->nVersion = nMax + 1;   // 20261011 ZJH 号 = 最大号 + 1
-    vec.push_back(*pV);
+    vec.push_back(*pV);        // 20261031 ZJH 收下新版本
     const bool bSaved = save(strPath, strEntryKey, vec, last, pErr);   // 20261015 ZJH 提交写
     pSlot->nWrites.fetch_add(1);   // 20261015 ZJH Q12c-T3 写序号加一（成败都加：多读一次无害，漏读一次会让缓存一直旧）
     return bSaved;   // 20261015 ZJH 写成没有
 }
 
+// 20261031 ZJH 记下最近一次回测：在锁里读清单、换掉回测、写回
 bool TemplateVersionStore::setLastBacktest(const QString& strStation, const QString& strFileKey, const QString& strEntryKey, const QJsonObject& o,
                                            QString* pErr) {
     const QString strPath = manifestPath(strStation, strFileKey);         // 20261015 ZJH 清单路径
-    const std::shared_ptr<ManifestSlot> pSlot = manifestSlotFor(strPath); // 20261015 ZJH Q12c-T2 这份清单的登记项（锁在里面）
+    const std::shared_ptr<ManifestSlot> pSlot = manifestSlotFor(strPath);  // 20261015 ZJH Q12c-T2 这份清单的登记项（锁在里面）
     const std::lock_guard<std::mutex> guard(pSlot->mtx);                   // 20261015 ZJH 读、改、写在同一把锁里
-    QVector<TemplateVersion> vec;
-    QJsonObject last;
-    if (!loadUnlocked(strPath, &vec, &last, pErr)) return false;
+    QVector<TemplateVersion> vec;  // 20261031 ZJH 已有版本，原样保留
+    QJsonObject last;              // 20261031 ZJH 旧的回测，被新的替换
+    if (!loadUnlocked(strPath, strEntryKey, &vec, &last, pErr)) return false;   // 20261029 ZJH A1-6：清单坏了或不是本条目的：拒绝
     const bool bSaved = save(strPath, strEntryKey, vec, o, pErr);   // 20261015 ZJH 提交写
     pSlot->nWrites.fetch_add(1);   // 20261015 ZJH Q12c-T3 写序号加一（同 append）
     return bSaved;   // 20261015 ZJH 写成没有
 }
 
+// 20261031 ZJH 本进程对某份清单提交过几次写，供清单缓存判断要不要重读
 quint64 manifestWriteSerial(const QString& strManifestPath) {
     return manifestSlotFor(strManifestPath)->nWrites.load();   // 20261015 ZJH Q12c-T3 本进程对这份清单提交过几次写（没写过 = 0）
 }
 
+// 20261031 ZJH 两份建模参数是否相同：键集相同且逐键值相同
 bool sameModelParams(const QVariantMap& a, const QVariantMap& b) {
     if (a.size() != b.size()) return false;   // 20261011 ZJH 键集不同
-    for (auto it = a.cbegin(); it != a.cend(); ++it) {
-        const auto jt = b.constFind(it.key());
-        if (jt == b.cend()) return false;
-        if (!sameValue(it.value(), jt.value())) return false;
+    for (auto it = a.cbegin(); it != a.cend(); ++it) {  // 20261031 ZJH 逐键比
+        const auto jt = b.constFind(it.key());          // 20261031 ZJH 在 b 里找同名键
+        if (jt == b.cend()) return false;               // 20261031 ZJH b 里没有这个键
+        if (!sameValue(it.value(), jt.value())) return false;  // 20261031 ZJH 值不同
     }
-    return true;
+    return true;  // 20261031 ZJH 全部相同
 }
 
+// 20261031 ZJH 线上版本号：参数与当前建模参数相同的版本里号最大的，没有返回 0
 int onlineVersion(const QVector<TemplateVersion>& vec, const QVariantMap& current) {
     int nBest = 0;   // 20261011 ZJH 相同的里面号最大的
-    for (const TemplateVersion& v : vec) {
-        if (v.nVersion > nBest && sameModelParams(v.params, current)) nBest = v.nVersion;
+    for (const TemplateVersion& v : vec) {  // 20261031 ZJH 逐个版本看
+        if (v.nVersion > nBest && sameModelParams(v.params, current)) nBest = v.nVersion;  // 20261031 ZJH 号更大且参数相同就记下
     }
-    return nBest;
+    return nBest;  // 20261031 ZJH 返回线上版本号，0 表示没有
 }
 
+// 20261031 ZJH 文件内容的 MD5（十六进制），读不到返回空串
 QString fileMd5(const QString& strAbsPath) {
-    QFile f(strAbsPath);
+    QFile f(strAbsPath);  // 20261031 ZJH 要算指纹的文件
     if (!f.open(QIODevice::ReadOnly)) return QString();   // 20261011 ZJH 读不到：空串
-    QCryptographicHash h(QCryptographicHash::Md5);
-    if (!h.addData(&f)) return QString();
-    return QString::fromLatin1(h.result().toHex());
+    QCryptographicHash h(QCryptographicHash::Md5);        // 20261031 ZJH MD5 计算器
+    if (!h.addData(&f)) return QString();                 // 20261031 ZJH 读文件失败
+    return QString::fromLatin1(h.result().toHex());       // 20261031 ZJH 返回十六进制串
 }
 
+// 20261031 ZJH 把模板用到的文件路径表转成带 MD5 的引用表，pKnownMd5 里有的直接用
 QVector<TemplateFileRef> templateFileRefs(const QStringList& lstRelPaths, const QString& strRecipesDir, const QHash<QString, QString>* pKnownMd5) {
-    QVector<TemplateFileRef> out;
+    QVector<TemplateFileRef> out;  // 20261031 ZJH 结果
     QSet<QString> setSeen;   // 20261011 ZJH 同一路径只记一次
-    for (const QString& p : lstRelPaths) {
-        if (p.isEmpty() || setSeen.contains(p)) continue;
-        setSeen.insert(p);
+    for (const QString& p : lstRelPaths) {  // 20261031 ZJH 逐个路径
+        if (p.isEmpty() || setSeen.contains(p)) continue;  // 20261031 ZJH 空路径与重复路径跳过
+        setSeen.insert(p);                  // 20261031 ZJH 登记已见
         // 20261015 ZJH Q12c-T5：预先算好的直接用（候选文件从不覆盖、原有那份是点训练那一刻的内容），表里没有的现算
         const auto itKnown = pKnownMd5 ? pKnownMd5->constFind(p) : QHash<QString, QString>::const_iterator();   // 20261015 ZJH 在预算表里找（没给表 = 空迭代器，不用）
         const bool bKnown = pKnownMd5 && itKnown != pKnownMd5->cend();   // 20261015 ZJH 表里有这一份
         out.push_back(TemplateFileRef{p, bKnown ? itKnown.value() : fileMd5(resolveIn(strRecipesDir, p))});   // 20261015 ZJH 有就用、没有现算
     }
-    return out;
+    return out;  // 20261031 ZJH 返回引用表
 }
 
+// 20261031 ZJH 预先算好一批文件的 MD5，供之后建版时直接用
 QHash<QString, QString> templateFileMd5s(const QStringList& lstRelPaths, const QString& strRecipesDir) {
     QHash<QString, QString> hashMd5;   // 20261015 ZJH 相对路径 → 指纹
     for (const QString& p : lstRelPaths) {   // 20261015 ZJH 逐个路径
@@ -283,19 +323,22 @@ QHash<QString, QString> templateFileMd5s(const QStringList& lstRelPaths, const Q
     return hashMd5;   // 20261015 ZJH 交回
 }
 
+// 20261031 ZJH 核某个版本用到的文件是否都还在、内容是否与建版时一致，pWhy 输出原因
 bool verifyVersionFiles(const TemplateVersion& v, const QString& strRecipesDir, QString* pWhy) {
-    for (const TemplateFileRef& f : v.files) {
-        const QString strAbs = resolveIn(strRecipesDir, f.strPath);
-        if (!QFile::exists(strAbs)) {
+    for (const TemplateFileRef& f : v.files) {  // 20261031 ZJH 逐个文件核
+        const QString strAbs = resolveIn(strRecipesDir, f.strPath);  // 20261031 ZJH 文件的绝对路径
+        if (!QFile::exists(strAbs)) {           // 20261031 ZJH 文件不在了
+            // 20261031 ZJH 报出版本号与文件路径
             if (pWhy) *pWhy = QCoreApplication::translate("TemplateVersions", "v%1 用到的文件不在了：%2").arg(v.nVersion).arg(f.strPath);
-            return false;
+            return false;                       // 20261031 ZJH 不一致
         }
-        if (!f.strMd5.isEmpty() && fileMd5(strAbs) != f.strMd5) {
+        if (!f.strMd5.isEmpty() && fileMd5(strAbs) != f.strMd5) {  // 20261031 ZJH 记了 MD5 且对不上
+            // 20261031 ZJH 报出版本号与文件路径
             if (pWhy) *pWhy = QCoreApplication::translate("TemplateVersions", "v%1 用到的文件被改过（内容和生效时不一样）：%2").arg(v.nVersion).arg(f.strPath);
-            return false;
+            return false;  // 20261031 ZJH 不一致
         }
     }
-    return true;
+    return true;           // 20261031 ZJH 全部一致
 }
 
 }   // namespace quartz::vision

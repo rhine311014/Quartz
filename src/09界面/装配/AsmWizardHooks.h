@@ -11,6 +11,7 @@
 #include "AsmTypes.h"        // assembly::AsmRole、AsmAction
 #include "AsmAutoTune.h"     // 20261012 ZJH Q5-T7：一键调优的汇总
 #include "AsmVars.h"         // 20261026 ZJH P2-g3 设基准：引擎变量快照（基准、最近一拍的对象）
+#include <QImage>            // 20261104 ZJH P5-2 Mark 卡的小图
 #include <QSize>             // 20261026 ZJH P2-g3「用图像中心」：图幅
 
 #include <QString>       // 工位名
@@ -32,11 +33,8 @@ struct AsmWizardCalibKey {
 };
 
 // 20261011 ZJH 组合根给向导的钩子（「去训练 Mark」跳模板制作页不走钩子：页面发信号，运行画面自己接——模板制作页在它手里）
+// 20261103 ZJH P5：新建 / 删除的两个钩子退了——对位工位在左栏「加工位」里建、在工位列表里删（同检测工位那一条路，连位置工位一起）
 struct AsmWizardHooks {
-    // 20261011 ZJH 新建（设计 §2.3）：方案里建装配工位 + 位置工位 + 主干 + 卡槽 → 整份重装 → 重铺
-    std::function<bool(const QString& strName, const assembly::AssemblyDef& def, QString* pErr)> fnCreate;
-    // 20261011 ZJH 删除：它与归它的位置 / 记录工位（标定目录留着）→ 整份重装 → 重铺
-    std::function<bool(const QString& strName, QString* pErr)> fnRemove;
     // 20261011 ZJH 建过之后改设置：位置表、平台轴向、运动、触发、可选工段（其余字段组合根取方案现行那份）→ 整份重装
     std::function<bool(const QString& strName, const assembly::AssemblyDef& def, QString* pErr)> fnApplyDef;
     // 20261011 ZJH 改卡槽表（同阶段板）
@@ -45,8 +43,8 @@ struct AsmWizardHooks {
     std::function<bool(const QString& strName, assembly::AssemblyDef* pOut)> fnDefOf;
     // 20261011 ZJH 方案里的工位名（起缺省名、查撞名）、相机名、通信通道名
     std::function<QStringList()> fnStations;
-    std::function<QStringList()> fnCameras;
-    std::function<QStringList()> fnChannels;
+    std::function<QStringList()> fnCameras;  // 20261031 ZJH 方案里的相机名
+    std::function<QStringList()> fnChannels;  // 20261031 ZJH 方案里的通信通道名
     // 20261012 ZJH Q9a-T3 方案 comm 段里的文本通道名（「机械手」运动输出与机器人请求的候选；没给 = 没有）
     std::function<QStringList()> fnTextChannels;
     // 20261014 ZJH Q11b-T4 方案 motion 段里的运动设备名（「运动插件」运动输出的候选；没给 = 没有）
@@ -62,7 +60,7 @@ struct AsmWizardHooks {
     // 20261011 ZJH 发一个动作（标定、试跑的拍目标 / 拍对象 / 计算；来源 = 手动）、取状态（产线在不在跑、忙不忙、最近一次完成）。
     // 20261011 ZJH Q2e 评审 B-M5：交回请求号——等完成按「最近一次完成的请求号 == 它」认，不靠「请求号变了 + 动作种类」猜
     std::function<bool(const QString& strStation, assembly::AsmAction eAction, quint64* pReqId, QString* pErr)> fnFire;
-    std::function<AsmStatusView(const QString& strStation)> fnStatus;
+    std::function<AsmStatusView(const QString& strStation)> fnStatus;  // 20261031 ZJH 取这个装配工位此刻的状态（在不在跑、忙不忙、最近一次完成）
     // 20261011 ZJH 这个装配工位有标定的「相机/用途」
     std::function<QVector<AsmWizardCalibKey>(const QString& strStation)> fnCalibKeys;
     // 20261011 ZJH 任一装配工位动作进行中（改设置被拒时据此判断是「忙」——忙就把改动留着、跑完自己生效；别的原因才报错）
@@ -84,14 +82,29 @@ struct AsmWizardHooks {
     std::function<abi::ParamSet(const QString& strStation, const QString& strNode)> fnNodeParams;
     // 20261023 ZJH P2-f1 第 3 步标定开始门：位置工位上这个 Mark 节点训过没有（与模板制作页、A 面模板状态同一个判法）。
     // 没接上 = 不核（同原来的门）；标定走位拍的是标定来源的 Mark，没训过整次标定作废，所以开始前就拦。
-    // nProduct = 这个装配工位的当前品种（BV 按品种的 Mark 按它认，同走位下发的品种；-1 = 不分品种）
-    std::function<bool(const QString& strStation, const QString& strNode, int nProduct)> fnMarkTrained;
+    // 20261102 ZJH 决定 U2 删 BV：去掉品种参数 nProduct（原来给 BV 按品种的 Mark 认品种用；模板没有品种维度了）
+    std::function<bool(const QString& strStation, const QString& strNode)> fnMarkTrained;
     // 20261026 ZJH P2-g3（设计 docs/superpowers/specs/2026-10-26-quartz-p2g-target-ref-design.md 裁定 P2g-3）设基准：此刻运行时当前品种的引擎变量与品种名（没装配上 = 假）
-    std::function<bool(const QString& strStation, assembly::AsmVarsData* pOut, QString* pProduct)> fnVarsOf;
+    std::function<bool(const QString& strStation, assembly::AsmVarsData* pOut, QString* pOwner)> fnVarsOf;   // 20261102 ZJH 第 2 刀 P2：*pOwner = 这份引擎变量是谁的（配方的资产前缀）
     // 20261026 ZJH P2-g3 设一个目标+对象位置的基准（图像位姿：像素、度）——进撤销栈、记审计；品种刚换了 / 不是目标+对象拒
-    std::function<bool(const QString& strStation, const QString& strProduct, const QString& strPosition, const align::Pose& pose, QString* pErr)> fnSetReference;
+    std::function<bool(const QString& strStation, const QString& strOwner, const QString& strPosition, const align::Pose& pose, QString* pErr)> fnSetReference;
     // 20261026 ZJH P2-g3「用图像中心」：位置工位最近一帧的图幅（没有 = 无效尺寸）
     std::function<QSize(const QString& strPositionStation)> fnImageSize;
+    // 20261104 ZJH P5-2 Mark 卡的小图：位置工位最近一帧缩好的小图（没有帧 = 空图；本页每秒问一回，组合根按帧记着、同一帧不重缩）
+    std::function<QImage(const QString& strPositionStation)> fnThumbnail;
+    // 20261104 ZJH P5-4（用户 11-04「这个图像源都没有怎么做」）：卡上「拍」——取这个位置工位一帧、钉成它的调机图（不用开线）。
+    // 异步：交回真 = 已开始，结果回 fnDone（界面线程，bOk + 一句说明）；交回假 = 没开始，*pErr 说原因
+    std::function<bool(const QString& strPositionStation, std::function<void(bool bOk, const QString& strMsg)> fnDone, QString* pErr)> fnGrabPosition;
+    // 20261104 ZJH P5-4 ① 曝光（同原型「对位工位的曝光是工位级」）：读这台相机此刻的曝光（µs；读不到 = 负）/ 改这几台（下发相机、写方案、
+    // 几台合记一步撤销——评审 M2；*pMsg 说结果，没成的点名相机）。要「设备设置」权限、调机态（评审 M1：组合根再核一次）
+    std::function<double(const QString& strCamera)> fnExposureOf;
+    std::function<bool(const QStringList& lstCameras, double dUs, QString* pMsg)> fnSetExposure;
+    // 20261104 ZJH P5-5（用户 11-04「没办法像检测一样选自己的文件」）：位置工位的图像来源——读：*pSource = camera / folder / file、*pPath = 路径原文
+    // （没有这个工位 / 图像源交回假）；改：写来源与路径（一步撤销、运行欠一次重装；要调机态与改参数权限，组合根再核），*pMsg 说结果 / 原因。两个都接上 ① 的卡才露来源
+    std::function<bool(const QString& strPositionStation, QString* pSource, QString* pPath)> fnPositionSourceOf;
+    std::function<bool(const QString& strPositionStation, const QString& strSource, const QString& strPath, QString* pMsg)> fnSetPositionSource;
+    // 20261104 ZJH P5-3 ④ 关键参数卡：方案里这个工位流程节点此刻的参数（读方案那份——产线没装配上也看得到；空 = 退回 fnNodeParams 的运行时镜像）
+    std::function<abi::ParamSet(const QString& strStation, const QString& strNode)> fnFlowParams;
 };
 
 }  // namespace quartz::ui

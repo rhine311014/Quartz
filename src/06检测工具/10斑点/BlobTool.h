@@ -6,17 +6,17 @@ namespace quartz::tools {
 // 20260904 ZJH 斑点（T1 设计 §5.1）：ROI 内阈值分割 + 连通域 + 面积筛选，产出个数/总面积/最大斑信息
 class BlobTool : public abi::ITool {
 public:
-    static QString staticTypeName() { return QStringLiteral("Blob"); }
-    QString typeName() const override { return staticTypeName(); }
-    QString displayName() const override { return QStringLiteral("斑点"); }
-    QString category() const override { return QStringLiteral("检测"); }
-    const QVector<abi::ParamSpec>& paramSpecs() const override { return BlobParams::specs(); }
-    QVector<abi::FieldDesc> outputFields() const override;
-    bool applyParams(const abi::ParamSet& params, QString* pErr) override { return m_params.fromSet(params, pErr); }
-    abi::ToolStatus run(abi::ToolContext& ctx) override;
-    void save(QJsonObject& o) const override { m_params.toJson(o); }
-    void load(const QJsonObject& o) override { m_params.fromJson(o); }
+    static QString staticTypeName() { return QStringLiteral("Blob"); }  // 20261031 ZJH 类型名，登记工厂与配方里都认它
+    QString typeName() const override { return staticTypeName(); }      // 20261031 ZJH 实例的类型名，与静态版相同
+    QString displayName() const override { return QStringLiteral("斑点"); }  // 20261031 ZJH 界面上显示的名字
+    QString category() const override { return QStringLiteral("检测"); }     // 20261031 ZJH 分类串，左栏分组另由工具目录决定
+    const QVector<abi::ParamSpec>& paramSpecs() const override { return BlobParams::specs(); }  // 20261031 ZJH 参数规格表，属性面板按它渲染
+    QVector<abi::FieldDesc> outputFields() const override;                 // 20261031 ZJH 声明输出字段：个数、面积、最大斑、占比、逐斑列表与判定
+    bool applyParams(const abi::ParamSet& params, QString* pErr) override { return m_params.fromSet(params, pErr); }  // 20261031 ZJH 校验参数并写进成员，校验不过返回假
+    abi::ToolStatus run(abi::ToolContext& ctx) override;                   // 20261031 ZJH 每帧执行：ROI 内分割、数斑并判定
+    void save(QJsonObject& o) const override { m_params.toJson(o); }       // 20261031 ZJH 参数存进配方 JSON
+    void load(const QJsonObject& o) override { m_params.fromJson(o); }     // 20261031 ZJH 从配方 JSON 恢复参数
 private:
-    BlobParams m_params;
+    BlobParams m_params;  // 20261031 ZJH 本节点的参数
 };
 }

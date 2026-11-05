@@ -3,17 +3,18 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 返回给工位线程的发布回调：每跑完一轮调一次，把记录打成视图后投递到主线程
 vision::RecordPublisher SignalBridge::publisher() {
-    return [this](const vision::RunRecord& rec) {
+    return [this](const vision::RunRecord& rec) {  // 20261031 ZJH 回调裸捕获 this，桥要比所有工位线程活得久
         // 20260903 ZJH 标量拷出来、帧与显示包只加引用；回调返回后 rec 就没了，但 shared_ptr 把帧与显示包留住了
         RecordView v;
-        v.strStation = rec.strStation;
-        v.nRunSeq = rec.nRunSeq;
-        v.bOk = rec.bOk;
-        v.bEngineOk = rec.report.bOk;
-        v.bAborted = rec.report.bAborted;
-        v.bHasFrame = rec.bHasFrame;
-        v.nTotalUs = rec.report.nTotalUs;
+        v.strStation = rec.strStation;             // 20261031 ZJH 工位名
+        v.nRunSeq = rec.nRunSeq;                   // 20261031 ZJH 本工位这一轮的运行序号
+        v.bOk = rec.bOk;  // 20261031 ZJH 工位结果是否合格（判定算子或各节点合起来）
+        v.bEngineOk = rec.report.bOk;              // 20261031 ZJH 引擎是否全部节点跑通，NG 件这里也可能为真
+        v.bAborted = rec.report.bAborted;          // 20261031 ZJH 这一轮是否被停止标志打断
+        v.bHasFrame = rec.bHasFrame;               // 20261031 ZJH 这一轮有没有帧，软触发超时的记录为假
+        v.nTotalUs = rec.report.nTotalUs;          // 20261031 ZJH 引擎跑这一轮的总耗时（微秒）
         // 20260907 ZJH T5 终审 m3（D10）：判定块耗时改用端到端时延（spec §5 定义 = nDoneTsUs - nFrameTsUs），
         // 与上面 nTotalUs 拆成两个数，不再共用一个。超时记录（bHasFrame=false）没有帧，StationRunner::
         // publishTimeout() 里 nFrameTsUs 保持默认值 0（该函数注释："这一轮根本没有帧，没有采集时刻可写"）——
@@ -36,11 +37,11 @@ vision::RecordPublisher SignalBridge::publisher() {
         // 60 s 闸门保留作防御（外部注入的帧、宿主接口的帧仍可能带别的钟），不再是常态分支
         const qint64 nDelta = rec.nDoneTsUs - rec.nFrameTsUs;
         v.nLatencyUs = (rec.bHasFrame && nDelta >= 0 && nDelta < 60'000'000) ? nDelta : 0;   // 60 s 以外视为纪元不一致
-        v.nQueueDropped = rec.queueStats.nDropped;
-        v.pDisplay = rec.pDisplay;
+        v.nQueueDropped = rec.queueStats.nDropped;  // 20261031 ZJH 工位帧队列累计丢掉的帧数
+        v.pDisplay = rec.pDisplay;       // 20261031 ZJH 显示包只加引用，不拷贝
         v.vecExposed = rec.vecExposed;   // 20261015 ZJH Q13c-T2：开放结果的值（隐式共享，拷贝便宜）
         v.bMissed = rec.bMissed;         // 20261021 ZJH HC13-P3：漏检记录
-        v.nMissedKind = rec.nMissedKind; // 20261021 ZJH 漏检原因
+        v.nMissedKind = rec.nMissedKind;  // 20261021 ZJH 漏检原因
         v.nPartNo = rec.nPartNo;         // 20261021 ZJH 件号（无帧记录也有）
         // 20260904 ZJH 终审 I4：在途上限。先占位再决定带不带帧——fetch_add 的返回值是**占位前**的值，
         // 所以「占位后的在途数」= 它 + 1；超过 kMaxInFlight 就不把 pFrame 挂上去，这一条只带计数与显示包。

@@ -133,7 +133,7 @@ protected:
         const double dRowH = 18.0;
         for (double dY = rcBody.top(); dY + dRowH <= rcBody.bottom(); dY += dRowH + 6) {   // 20261019 ZJH 一行行往下排，排满为止
             QPainterPath row;   // 20261019 ZJH 一行示意条
-            row.addRoundedRect(QRectF(rcBody.left(), dY, rcBody.width(), dRowH), 3, 3);   // 20261019 ZJH 圆角条
+            row.addRoundedRect(QRectF(rcBody.left(), dY, rcBody.width(), dRowH), t.nRadiusSm, t.nRadiusSm);   // 20261019 ZJH 圆角条（20261028 ZJH P3-i：圆角取令牌「小」档，原 3）
             p.fillPath(row, colLine);   // 20261019 ZJH 填淡色
         }
     }

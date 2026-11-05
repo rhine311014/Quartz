@@ -28,9 +28,10 @@ struct AsmDriveInfo {
     bool    bStopHalts = false;
 };
 
+// 20261031 ZJH 引擎看到的运动输出接口：轴位是虚拟 XYD 位姿
 class IAsmMotion {
 public:
-    virtual ~IAsmMotion() = default;
+    virtual ~IAsmMotion() = default;  // 20261031 ZJH 虚析构：经接口指针删除实现时能完整析构
     // 20261010 ZJH 下发目标轴位并阻塞到到位：成功返回 true；超时 / 停止旗 / 通道故障返回 false 并说明（pbTimeout 区分超时）
     virtual bool moveAbsolute(const align::Axis3& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) = 0;
     // 20261010 ZJH 读当前轴位（拍照时记下，像素 → 平台要用）
@@ -42,7 +43,7 @@ public:
 // 20261011 ZJH Q4 实轴驱动：1–4 根实轴（mm；XYθ 的 D、θXY 的 θ 为度），轴序见 align::stageAxisName
 class IAsmAxisDrive {
 public:
-    virtual ~IAsmAxisDrive() = default;
+    virtual ~IAsmAxisDrive() = default;  // 20261031 ZJH 虚析构：经接口指针删除实现时能完整析构
     // 20261011 ZJH 实轴根数
     virtual int axisCount() const = 0;
     // 20261011 ZJH 下发实轴目标并阻塞到到位：轴数要等于 axisCount()；失败语义同 IAsmMotion::moveAbsolute

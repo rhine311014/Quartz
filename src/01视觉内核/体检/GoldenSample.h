@@ -23,14 +23,14 @@ struct GoldenMetrics {
     double dClipLowPct = 0.0;     // 20261012 ZJH 压黑占比（%；8 位图 ≤ 5）
     int nWidth = 0;               // 20261012 ZJH 图宽（与金样比要同尺寸）
     int nHeight = 0;              // 20261012 ZJH 图高
-    QJsonObject toJson() const;
-    static GoldenMetrics fromJson(const QJsonObject& o);
+    QJsonObject toJson() const;   // 20261031 ZJH 指标写成 JSON，存进 golden.json
+    static GoldenMetrics fromJson(const QJsonObject& o);  // 20261031 ZJH 从 JSON 读回指标，缺的键保持缺省
 };
 
 // 20261012 ZJH 量金样指标的区域（与图像轴平行的矩形，行列；全零 = 整幅）
 struct GoldenRoi {
-    double dRow1 = 0.0, dCol1 = 0.0, dRow2 = 0.0, dCol2 = 0.0;
-    bool isEmpty() const { return !(dRow2 > dRow1 && dCol2 > dCol1); }
+    double dRow1 = 0.0, dCol1 = 0.0, dRow2 = 0.0, dCol2 = 0.0;  // 20261031 ZJH 左上角与右下角的行列（像素）
+    bool isEmpty() const { return !(dRow2 > dRow1 && dCol2 > dCol1); }  // 20261031 ZJH 右下没有严格大于左上就算空，空表示量整幅
 };
 
 // 20261012 ZJH 量指标（彩图先转亮度；ROI 与图幅求交，交不到返回假）
@@ -47,7 +47,7 @@ struct GoldenVerdict {
     double dEdgeWidthChangePct = 0.0;   // 20261012 ZJH 边缘梯度宽度变化（%，只报不判）
     QString strDetail;               // 20261012 ZJH 一句话（界面与报告）
 };
-GoldenVerdict compareGolden(const GoldenMetrics& cur, const GoldenMetrics& gold, const PrecisionThresholds& t);
+GoldenVerdict compareGolden(const GoldenMetrics& cur, const GoldenMetrics& gold, const PrecisionThresholds& t);  // 20261031 ZJH 当前指标与金样逐项比，按阈值给结论
 
 // 20261012 ZJH 一份金样（目录下 golden.json + golden.png）
 struct GoldenRecord {
@@ -56,8 +56,8 @@ struct GoldenRecord {
     QDateTime tsWhen;          // 20261012 ZJH 设为金样的时刻
     QString strOperator;       // 20261012 ZJH 谁设的
 };
-bool hasGolden(const QString& strDir);
-bool saveGolden(const QString& strDir, const GoldenRecord& rec, const HalconCpp::HImage& hoImage, QString* pErr);
+bool hasGolden(const QString& strDir);  // 20261031 ZJH 目录下有没有金样
+bool saveGolden(const QString& strDir, const GoldenRecord& rec, const HalconCpp::HImage& hoImage, QString* pErr);  // 20261031 ZJH 把金样指标与原图写进目录，失败时写原因
 bool loadGolden(const QString& strDir, GoldenRecord* pRec, QString* pErr);   // 20261012 ZJH 没有金样返回假（*pErr 说还没有）
 
 }   // 20261012 ZJH namespace quartz::vision::precision

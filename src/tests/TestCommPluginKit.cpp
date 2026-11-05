@@ -266,7 +266,8 @@ TEST_CASE("Q15c-P2 tcp text: settings come from the params with defaults; termin
 }
 
 TEST_CASE("Q15c-P2 tcp text: validation flags the client host, bind address, privileged ports and unknown placeholders and greys the other mode") {
-    kit::JsonValue v = parsed(tt::validateJson(configOf("{}")));
+    // 20261029 ZJH 审核 A4-6：监听全部网卡要给黄色提醒，这几条看别的项，监听地址改成只许本机（不带进那条提醒）
+    kit::JsonValue v = parsed(tt::validateJson(configOf(R"({"bind":"127.0.0.1"})")));
     CHECK(v["messages"].size() == 0);
     CHECK(v["disabled"].size() == 2);
     CHECK(v["disabled"].at(0).toStr() == "host");
@@ -281,13 +282,13 @@ TEST_CASE("Q15c-P2 tcp text: validation flags the client host, bind address, pri
     CHECK(v["fields"]["bind"].toStr() == "error");
     v = parsed(tt::validateJson(configOf(R"({"mode":"client","host":"1.2.3.4","bind":"any"})")));
     CHECK_FALSE(v["fields"].has("bind"));   // 20261020 ZJH 客户端不看监听地址
-    v = parsed(tt::validateJson(configOf(R"({"port":80,"resultTemplate":"{x}","stateTemplate":"{y} {to}"})")));
+    v = parsed(tt::validateJson(configOf(R"({"bind":"127.0.0.1","port":80,"resultTemplate":"{x}","stateTemplate":"{y} {to}"})")));   // 20261029 ZJH 只许本机：同上
     CHECK(v["fields"]["port"].toStr() == "warning");
     CHECK(v["fields"]["resultTemplate"].toStr() == "warning");
     CHECK(v["fields"]["stateTemplate"].toStr() == "warning");
     CHECK(v["messages"].size() == 3);
     CHECK(v["messages"].at(1)["text"].toStr().find("{x}") != std::string::npos);
-    v = parsed(tt::validateJson(configOf(R"({"resultTemplate":""})")));
+    v = parsed(tt::validateJson(configOf(R"({"bind":"127.0.0.1","resultTemplate":""})")));   // 20261029 ZJH 只许本机：同上
     REQUIRE(v["messages"].size() == 1);
     CHECK(v["messages"].at(0)["level"].toStr() == "info");
     // 20261020 ZJH 参数声明本身是合法 JSON，键齐
@@ -342,4 +343,40 @@ TEST_CASE("Q15c review tcp text: ids are range-checked, arguments must be UTF-8,
     CHECK(tt::helpReply() == "OK HELP AUTO PREPARE UNPREPARE SINGLE START HALT STOP ABORT RESET STATUS RECIPES RESULT PING HELP");
     kit::JsonValue v = parsed(tt::validateJson(configOf(R"({"mode":"client","host":"0.0.0.0"})")));
     CHECK(v["fields"]["host"].toStr() == "error");   // 20261020 ZJH 评审 A-M5：0.0.0.0 不是能连的对端
+}
+
+// ===========================================================================
+// 20261029 ZJH 全仓审核 A4（通讯插件）第 6、7 条
+// ===========================================================================
+// 20261029 ZJH 审核 A4-6：服务端缺省监听 0.0.0.0、没有认证就能 START / ABORT / HALT，校验页原来一个字不提（REST 与 OPC UA 对外开放时都给黄色提醒）。
+// 缺省值**不改**：实例配置里没写 bind 键时宿主按声明的缺省补（CommPluginModel tidyCommParams），改缺省会把现场对外监听的实例悄悄改成只许本机、PLC 连不上
+TEST_CASE("审核 A4-6 TCP 文本：服务端监听非本机地址时校验给黄色提醒（没有认证、不加密、对外可启停）；只许本机与客户端不提醒") {
+    kit::JsonValue v = parsed(tt::validateJson(configOf("{}")));   // 20261029 ZJH 缺省：0.0.0.0
+    CHECK(v["fields"]["bind"].toStr() == "warning");
+    REQUIRE(v["messages"].size() == 1);
+    CHECK(v["messages"].at(0)["level"].toStr() == "warning");
+    CHECK(v["messages"].at(0)["text"].toStr().find("认证") != std::string::npos);   // 20261029 ZJH 说清没有认证
+    CHECK(v["messages"].at(0)["text"].toStr().find("启停") != std::string::npos);   // 20261029 ZJH 说清对外可启停
+    v = parsed(tt::validateJson(configOf(R"({"bind":"192.168.1.5"})")));   // 20261029 ZJH 某一块网卡：同样对外
+    CHECK(v["fields"]["bind"].toStr() == "warning");
+    v = parsed(tt::validateJson(configOf(R"({"bind":"127.0.0.1"})")));    // 20261029 ZJH 只许本机：不提醒
+    CHECK_FALSE(v["fields"].has("bind"));
+    CHECK(v["messages"].size() == 0);
+    v = parsed(tt::validateJson(configOf(R"({"mode":"client","host":"1.2.3.4"})")));   // 20261029 ZJH 客户端不监听：不提醒
+    CHECK_FALSE(v["fields"].has("bind"));
+    CHECK(tt::settingsOf(configOf("{}")).strBind == "0.0.0.0");   // 20261029 ZJH 缺省照旧（理由见用例头注）
+}
+
+// 20261029 ZJH 审核 A4-7：「推错误」的参数提示写的是「ERROR <码> <原因>」，实际推的是 FAULT（评审 B-M9 改过名）——照提示写解析的对端永远等不到
+TEST_CASE("审核 A4-7 TCP 文本：「推错误」的参数提示与实际推送的前缀一致（FAULT，不是 ERROR）") {
+    const kit::JsonValue specs = parsed(tt::paramSpecsJson());   // 20261029 ZJH 参数声明
+    REQUIRE(specs.isArray());
+    std::string strHint;   // 20261029 ZJH sendErrors 的提示
+    for (size_t i = 0; i < specs.size(); ++i) {
+        if (specs.at(i)["key"].toStr() == "sendErrors") strHint = specs.at(i)["hint"].toStr();   // 20261029 ZJH 找到那一项
+    }
+    REQUIRE_FALSE(strHint.empty());
+    CHECK(strHint.find("FAULT") != std::string::npos);    // 20261029 ZJH 提示里写的前缀
+    CHECK(strHint.find("ERROR") == std::string::npos);    // 20261029 ZJH 旧名不许再出现
+    CHECK(tt::faultLine(1, "x").rfind("FAULT ", 0) == 0);  // 20261029 ZJH 实际推送就是这个前缀
 }

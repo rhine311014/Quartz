@@ -279,3 +279,49 @@ TEST_CASE("浓淡: 直方图与熵——开关缺省关，打开后桶高精确�
     QJsonObject o; pTool->save(o);
     CHECK(o.value("outputHistogram").toBool());
 }
+
+// 20261029 ZJH 审核 P3b2（P3b1 报的相邻问题；主控裁定口径）：多通道 8 位彩图。修前 intensity / min_max_gray / entropy_gray / gray_histo
+// 都只看第 1 通道——均值、标准差、极差、熵、直方图全是红通道的，绿 / 蓝上的浓淡一概看不见。裁定照二值化的做法：多通道先 Rgb1ToGray
+// 转成亮度灰度图再统计（不拒收：现场彩色相机直连本节点时升级后不至于整站停判）。钉住：彩图的每个读数 = 同一张图先转灰度再进节点的读数
+TEST_CASE("浓淡 P3b2: 多通道彩图先转亮度灰度再统计——读数与同图的灰度版逐项一致") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    std::unique_ptr<ITool> pTool = loadGray(registry);                         // 20261029 ZJH 被测实例
+    REQUIRE(pTool);
+    QString strErr;                                                            // 20261029 ZJH applyParams 的拒绝原因
+    ParamSet ps;                                                               // 20261029 ZJH ROI 罩住亮斑一角（底与斑混着：标准差 / 极差非零）
+    ps.set("shape", QStringLiteral("rect1"));
+    ps.set("roiRect1", QVariantMap{{"r1", 80.0}, {"c1", 80.0}, {"r2", 120.0}, {"c2", 120.0}});
+    ps.set("statistic", QStringLiteral("deviation"));
+    ps.set("valueMin", -1e9); ps.set("valueMax", 1e9);
+    ps.set("outputHistogram", true);                                           // 20261029 ZJH 直方图也比
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    // 20261029 ZJH 三通道 8 位：R = 底 100 带亮斑 200（与单通道用例同一张），G 恒 30、B 恒 220
+    const HImage imgR = grayImage(0.0, 0.0);                                   // 20261029 ZJH 红：底 100、亮斑 200
+    HImage imgG; imgG.GenImageConst("byte", 200, 200); imgG = imgG.ScaleImage(0.0, 30.0);    // 20261029 ZJH 绿：恒 30
+    HImage imgB; imgB.GenImageConst("byte", 200, 200); imgB = imgB.ScaleImage(0.0, 220.0);   // 20261029 ZJH 蓝：恒 220
+    const HImage imgRgb = imgR.Compose3(imgG, imgB);                           // 20261029 ZJH 合成三通道
+    const HImage imgGray = imgRgb.Rgb1ToGray();                                // 20261029 ZJH 期望口径：同一张图的亮度灰度版
+    // 20261029 ZJH 跑一张图、把读数收进结果表
+    auto fnRun = [&pTool](const HImage& img, ResultTable* pTable) {
+        pTable->setImage("图像源", "image", img);                              // 20261029 ZJH 输入图
+        RunContext rc; rc.pTable = pTable;
+        ToolContext ctx(rc); ctx.strNode = "浓淡";
+        const ToolStatus st = pTool->run(ctx);                                 // 20261029 ZJH 跑一帧
+        INFO(ctx.strError.toStdString());                                      // 20261029 ZJH 失败时带上报文
+        CHECK(st == ToolStatus::Ok);                                           // 20261029 ZJH 彩图也照常出数（不拒收）
+    };
+    ResultTable tGray; fnRun(imgGray, &tGray);                                 // 20261029 ZJH 灰度版：期望值
+    ResultTable tRgb; fnRun(imgRgb, &tRgb);                                    // 20261029 ZJH 彩图：被测
+    // 20261029 ZJH 逐个标量比（先判长度再取下标：Debug 版 Qt 越界会弹框挂住）
+    for (const char* szKey : {"mean", "deviation", "min", "max", "range", "entropy", "value"}) {
+        const QString strKey = QStringLiteral("浓淡.") + QLatin1String(szKey);   // 20261029 ZJH 结果键
+        REQUIRE(tGray.scalar(strKey).size() == 1);
+        REQUIRE(tRgb.scalar(strKey).size() == 1);
+        const double dGray = tGray.scalar(strKey)[0].toDouble();               // 20261029 ZJH 灰度版读数
+        const double dRgb = tRgb.scalar(strKey)[0].toDouble();                 // 20261029 ZJH 彩图读数
+        INFO("读数 " << std::string(szKey) << "：彩图 " << dRgb << "，灰度版 " << dGray);   // 20261029 ZJH 转 std::string（doctest 把 const char* 变量打成地址）
+        CHECK(dRgb == doctest::Approx(dGray).epsilon(1e-9));                   // 20261029 ZJH 彩图读数 = 灰度版读数（修前是红通道的）
+    }
+    CHECK(tGray.scalar("浓淡.deviation")[0].toDouble() > 1.0);                 // 20261029 ZJH 前提：ROI 里底与斑混着，不是平的
+    CHECK(tRgb.scalar("浓淡.histogram") == tGray.scalar("浓淡.histogram"));    // 20261029 ZJH 直方图逐桶一致
+}

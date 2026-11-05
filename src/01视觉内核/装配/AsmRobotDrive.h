@@ -17,14 +17,15 @@
 
 namespace quartz::assembly {
 
+// 20261031 ZJH 机械手实轴驱动：经文本协议发 MOVE、等 DONE 或轮询位姿到位
 class AsmRobotDrive : public IAsmAxisDrive {
 public:
     // 20261012 ZJH pIo 借用（组合根保证活得比本对象久）；def 是方案里的协议（组合根已校验）
     AsmRobotDrive(IAsmLineIo* pIo, AsmRobotMotionDef def);
 
     int axisCount() const override { return 3; }   // 20261012 ZJH X / Y / Rz
-    bool moveAxes(const align::AxisVec& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;
-    bool readAxes(align::AxisVec* pOut, QString* pErr) override;
+    bool moveAxes(const align::AxisVec& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;  // 20261031 ZJH 下发 X / Y / Rz 目标并等到位，失败不重发
+    bool readAxes(align::AxisVec* pOut, QString* pErr) override;  // 20261031 ZJH 发 GETPOS 读当前位姿（可重问）
     AsmDriveInfo driveInfo() const override;   // 20261014 ZJH Q11a-T1 机械手文本协议、停不住（停止旗只停「等」）
 
 private:

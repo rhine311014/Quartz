@@ -15,6 +15,7 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 应用态单例：记界面摆成生产还是调机、此刻是否处在忙时段，两件事各自发信号
 class AppMode : public QObject {
     Q_OBJECT
 public:
@@ -26,9 +27,9 @@ public:
     // 关心忙，互不牵连
     enum class Mode { Run, Setup };
 
-    static AppMode& instance();
+    static AppMode& instance();  // 20261031 ZJH 全程序唯一一份，各界面都从这里读态
 
-    Mode mode() const { return m_mode; }
+    Mode mode() const { return m_mode; }  // 20261031 ZJH 读当前态，生产或调机
     // 20260914 ZJH 值真变了才发 modeChanged 并落盘。不是为了省几次重绘：主窗口接到信号会重排整个
     // 布局（换左右两侧 QStackedWidget 的页），每次重排都丢焦点与滚动位置——一个"设成原值"的调用
     // 若也触发重排，用户正在填的输入框会莫名其妙失焦
@@ -42,15 +43,15 @@ public:
     // 规则只有一条：没有能力而想待在调机态 → 只能是生产态；其余原样放行。
     // 做成纯函数是为了能在测试进程里钉住——挂规则的那两处（换人、启动）都在 QWidget 里，测不到
     static Mode allowedMode(Mode wanted, bool bMayEnterSetup) {
-        return (wanted == Mode::Setup && !bMayEnterSetup) ? Mode::Run : wanted;
+        return (wanted == Mode::Setup && !bMayEnterSetup) ? Mode::Run : wanted;  // 20261031 ZJH 想进调机却没能力就压回生产，其余原样放行
     }
 
-    bool busy() const { return m_bBusy; }
+    bool busy() const { return m_bBusy; }  // 20261031 ZJH 是否处在换型、应用拓扑这类忙时段
     // 20260914 ZJH 忙时段：换型、应用拓扑这类"界面此刻不该被动"的过程。strWhat 是给用户看的那句话
     // （如「换型中：方案 3」），随信号一起送出去，调用方不必另找地方存它。同 setMode，值没变不发信号
     // ——界面灰化是整窗口 setEnabled，重复调会吃掉焦点
     void setBusy(bool bBusy, const QString& strWhat = QString());
-    QString busyText() const { return m_strBusyWhat; }
+    QString busyText() const { return m_strBusyWhat; }  // 20261031 ZJH 忙时段给用户看的那句话，不忙时为空
 
     // 20260914 ZJH 启动该摆成哪一态。**不是**直接读设置：`AppSettings::autoStart()` 为真时恒返回 Run。
     // 理由见设计 §3.2——autoStart 存在的全部理由是"无人值守产线断电重启能自恢复"，若昨晚有人停在
@@ -61,17 +62,17 @@ public:
     // 20260914 ZJH 态名与字符串互转，落盘用。存字符串不存枚举序号——序号会在将来插入新态时让用户
     // 已有的配置整体错位（同 AppSettings::viewEngine 的既有口径）
     static const char* modeName(Mode mode);
-    static bool modeFromName(const QString& strName, Mode* pOut);
+    static bool modeFromName(const QString& strName, Mode* pOut);  // 20261031 ZJH 名字认得出就写进出参并返回真，认不出返回假且不动出参
 
 signals:
-    void modeChanged(Mode mode);
-    void busyChanged(bool bBusy, const QString& strWhat);
+    void modeChanged(Mode mode);  // 20261031 ZJH 态真变了才发，携带新态，主窗口据此重排两态布局
+    void busyChanged(bool bBusy, const QString& strWhat);  // 20261031 ZJH 忙标志或文案变了才发，携带是否忙与要显示的那句话
 
 private:
-    AppMode() = default;
+    AppMode() = default;          // 20261031 ZJH 构造私有，只能经 instance 取单例
     Mode    m_mode = Mode::Run;   // 20260914 ZJH 缺省 Run：对一台还不知道自己该是什么样的机器，少给能力比多给安全
-    bool    m_bBusy = false;
-    QString m_strBusyWhat;
+    bool    m_bBusy = false;      // 20261031 ZJH 缺省不忙：刚启动时没有换型在进行
+    QString m_strBusyWhat;        // 20261031 ZJH 忙时段的说明文字，随忙标志一起变
 };
 
 }

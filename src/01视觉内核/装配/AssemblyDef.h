@@ -41,12 +41,26 @@ struct AsmPosition {
     // 20261026 ZJH P2-g3（裁定 P2g-8）：看哪个 Mark（方案级：进位置表与审计，不随配方）。空 = 按相机（界面显示「按相机」）；
     // 生产格子标题有它就写它。JSON 键 lookAt，空不写
     QString      strLookAt;
-    // 20261027 ZJH A2-a2b（设计 docs/superpowers/specs/2026-10-27-quartz-a2-ai-corner-design.md 裁定 A2-2 / A2-3）：定位方式——空 = Mark 模板（BV 粗定位，缺省）；corner = 找顶点（两边求交，
+    // 20261027 ZJH A2-a2b（设计 docs/superpowers/specs/2026-10-27-quartz-a2-ai-corner-design.md 裁定 A2-2 / A2-3）：定位方式——空 = Mark 模板（缺省；20261102 ZJH 第 3 刀起是形状匹配，原 BV 粗定位）；corner = 找顶点（两边求交，
     // 角点 + 边 1 朝向当点特征）。方案级（位置工位的定位节点是流程结构）。JSON 键 locator，只在找顶点时写
     QString      strLocator;
 };
 // 20261027 ZJH A2-a2b 定位方式的写法
 inline constexpr const char* kAsmLocatorCorner = "corner";
+// 20261105 ZJH P6-1（用户 11-04「模板 Mark 只能用轮廓定位，不能自己选择其他定位工具」→ 选了四种都加）：定位方式扩成七种——
+// 空 = 形状匹配（轮廓，缺省）、ncc = 灰度匹配、deform = 形变匹配（三种都在模板页训练）；circle = 找圆（圆心）、rect = 找矩形（中心 + 角度）、
+// corner = 找顶点、blob = Blob 质心（四种不用训练，模板页「定位工具」就地调搜索区与参数）
+inline constexpr const char* kAsmLocatorNcc = "ncc";
+inline constexpr const char* kAsmLocatorDeform = "deform";
+inline constexpr const char* kAsmLocatorCircle = "circle";
+inline constexpr const char* kAsmLocatorRect = "rect";
+inline constexpr const char* kAsmLocatorBlob = "blob";
+// 20261105 ZJH P6-1 认得的定位方式（空 = 形状匹配；JSON 里的 mark 读成空）
+bool asmLocatorKnown(const QString& strLocator);
+// 20261105 ZJH P6-1 要训练模板的定位方式（形状 / 灰度 / 形变匹配）
+bool asmLocatorTrained(const QString& strLocator);
+// 20261105 ZJH P6-1 标定点能用的定位方式：只匹配类——标定走位时件在图里挪几毫米，找圆 / 找矩形 / 找顶点 / Blob 的搜索区不跟着走（没有上游基准），必丢
+bool asmLocatorCalibOk(const QString& strLocator);
 
 // 20261010 ZJH 仿真平台的设置（运动方式为 sim 时用）
 struct AsmSimDef {
@@ -182,6 +196,9 @@ struct AsmMachineDef {
 struct AssemblyDef {
     int                    nVersion = 1;                               // 格式版本
     QString                strTemplate = kAsmTemplateGuide;            // 工艺模板（20261013 ZJH Q9c-T2 三种：guidePlace / place / pick）
+    // 20261102 ZJH 第 2 刀 P2（U1：品种并进配方）：品种表与当前品种只读不改——原样往返（老方案逐字不变）、迁移引擎变量时认「当前品种」那份、
+    // 触发中枢拿 PLC 命令里的品种号与它比（不一致拒）；界面不再露、运行中不再切。
+    // 20261102 ZJH 第 3 刀 P3（删 BV）：位置端口不再随拍照请求下发品种号（原给 BV 粗定位节点按品种取模板，随 BV 删了）
     QStringList            lstProducts{QStringLiteral("品种1")};        // 品种表   // i18n: skip（缺省品种名是数据）
     int                    nProduct = 0;                               // 当前品种下标
     QVector<AsmPosition>   vecPositions;                               // 拍照位置表
@@ -243,9 +260,7 @@ struct AssemblyDef {
 bool assemblyDefOf(const vision::StationDef& def, AssemblyDef* pOut, QString* pErr);
 // 20261010 ZJH 把装配定义写进工位的 extra（工位因此成为装配工位）
 void storeAssemblyDef(vision::StationDef* pDef, const AssemblyDef& def);
-// 20261010 ZJH 评审 I2：把当前品种写回方案（置脏，随方案存盘）。工位不在、不是装配工位、品种号越界返回 false 且方案不动。
-// 运行时换了品种（界面 / PLC）由组合根在界面线程上调它——否则重装 / 重启之后又回到方案里的旧品种
-bool setAssemblyProduct(vision::Solution* pSol, const QString& strStation, int nProduct, QString* pErr);
+// 20261102 ZJH 第 2 刀 P2（U1）：setAssemblyProduct（运行时换了品种写回方案）去掉了——不再切品种
 // 20261012 ZJH Q8 把机台设置写回方案（置脏，随方案存盘）。没给方案、工位不在、不是装配工位、读不出、设置校验不过都返回 false 且方案不动；
 // 没变返回 true、不置脏
 bool setAssemblyMachine(vision::Solution* pSol, const QString& strStation, const AsmMachineDef& machine, QString* pErr);

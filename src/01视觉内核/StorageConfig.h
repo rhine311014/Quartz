@@ -18,7 +18,7 @@ namespace quartz::vision {
 // 20260927 ZJH 评审 v2（R2）：中止（停线 / 换型打断的那一轮）只写库、不存图——见 PersistPolicy.h 的 decideImage
 enum class ImageSaveMode { Off, All, NgOnly, OkOnly, Sample };
 const char* imageSaveModeName(ImageSaveMode mode);                            // off / all / ng / ok / sample
-bool        imageSaveModeFromName(const QString& strName, ImageSaveMode* pOut);
+bool        imageSaveModeFromName(const QString& strName, ImageSaveMode* pOut);  // 20261031 ZJH 名字 → 存图模式，不认识返回假
 QString     imageSaveModeLabel(ImageSaveMode mode);                           // 界面与审计摘要用的中文名
 
 // 20260927 ZJH 磁盘到配额或剩余不足时怎么办：滚动删最旧的（缺省，先删 OK 再删 NG），还是停止存图并报警（基恩士的做法）
@@ -26,7 +26,7 @@ enum class DiskFullAction { Roll, Stop };
 
 // 20260927 ZJH 存图策略（缺省段与按工位覆盖段同一个形状）
 struct ImagePolicy {
-    ImageSaveMode mode = ImageSaveMode::NgOnly;
+    ImageSaveMode mode = ImageSaveMode::NgOnly;     // 20261031 ZJH 存图模式，缺省只存 NG
     int     nSampleEvery = 10;          // 抽样：每 N 件存 1 件（1–1000000）
     bool    bSampleKeepNg = true;       // 抽样时 NG 仍然全存——抽样把 NG 证据也抽掉几乎从来不是想要的
     QString strFormatNg = QStringLiteral("bmp");    // NG 缺省无损
@@ -34,6 +34,7 @@ struct ImagePolicy {
     int     nJpegQuality = 90;          // 1–100
 };
 
+// 20261031 ZJH 磁盘策略：容量上限、最低剩余、各类图留几天、满了怎么办
 struct DiskPolicy {
     double         dMaxGB = 50.0;       // 图目录容量上限；0 = 不限
     double         dMinFreeGB = 20.0;   // 数据盘最低剩余；0 = 不查
@@ -41,9 +42,10 @@ struct DiskPolicy {
     int            nNgDays = 30;        // NG 图留几天；0 = 不按天删
     // 20260927 ZJH 评审 v2（R16）：按容量删 NG 时绝不越过的最少保留天数——容量压力下必须丢数据时先丢 OK，NG 至少留这么多天
     int            nNgKeepMinDays = 7;
-    DiskFullAction whenFull = DiskFullAction::Roll;
+    DiskFullAction whenFull = DiskFullAction::Roll;  // 20261031 ZJH 满了怎么办，缺省滚动删最旧
 };
 
+// 20261031 ZJH 机器级落盘配置（config/storage.json）
 struct StorageConfig {
     bool        bEnabled = true;             // 总开关：关了就一行不写、一张不存
     QString     strDataRoot;                 // 空 = <程序目录>/data；相对路径按程序目录解析
@@ -59,12 +61,12 @@ struct StorageConfig {
     int         nInFlightPerCamera = 2;
     ImagePolicy images;                      // 缺省存图策略
     QMap<QString, QJsonObject> stationOverrides;   // 工位名 → images 段的覆盖（只含写了的键）
-    DiskPolicy  disk;
+    DiskPolicy  disk;                        // 20261031 ZJH 磁盘策略
     QJsonObject extra;                       // 不认识的顶层键原样保留（新版写的文件被旧版改一下再存，不丢新键）
 
     // 20260927 ZJH 读：缺的键用缺省；越界钳位、认不出的枚举与格式退回缺省，每一处都在 pWarnings 里说一句（不拒收整份）
     static StorageConfig fromJson(const QJsonObject& o, QStringList* pWarnings = nullptr);
-    QJsonObject toJson() const;
+    QJsonObject toJson() const;  // 20261031 ZJH 写回 JSON，不认识的键一并写出
 
     // 20260927 ZJH 这个工位实际生效的存图策略 = 缺省段叠上该工位覆盖里写了的键
     ImagePolicy policyFor(const QString& strStation) const;

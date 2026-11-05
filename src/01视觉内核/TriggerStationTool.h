@@ -20,17 +20,18 @@ namespace quartz::vision {
 // 20261011 ZJH 算子类型名（方案 JSON 里的 type；引擎与方案检查按它认）
 inline constexpr const char* kTriggerStationType = "TriggerStation";
 
+// 20261031 ZJH 内置工具「触发工位」：按本件件号让本机另一个工位跑一轮
 class TriggerStationTool final : public abi::ITool {
 public:
-    QString typeName() const override;
-    QString displayName() const override;
-    QString category() const override;
-    const QVector<abi::ParamSpec>& paramSpecs() const override;
-    QVector<abi::FieldDesc> outputFields() const override;
-    bool applyParams(const abi::ParamSet& params, QString* pErr) override;
-    abi::ToolStatus run(abi::ToolContext& ctx) override;
-    void save(QJsonObject& o) const override;
-    void load(const QJsonObject& o) override;
+    QString typeName() const override;  // 20261031 ZJH 类型名「TriggerStation」
+    QString displayName() const override;  // 20261031 ZJH 给用户看的工具名
+    QString category() const override;     // 20261031 ZJH 工具分类：输出
+    const QVector<abi::ParamSpec>& paramSpecs() const override;  // 20261031 ZJH 参数声明：只有目标工位名
+    QVector<abi::FieldDesc> outputFields() const override;       // 20261031 ZJH 输出字段：是否触发成功、目标工位名
+    bool applyParams(const abi::ParamSet& params, QString* pErr) override;  // 20261031 ZJH 校验参数并取目标工位名
+    abi::ToolStatus run(abi::ToolContext& ctx) override;                    // 20261031 ZJH 跑一次：经通信访问接口触发目标工位
+    void save(QJsonObject& o) const override;                    // 20261031 ZJH 把目标工位名写进方案 JSON
+    void load(const QJsonObject& o) override;                    // 20261031 ZJH 从方案 JSON 读回目标工位名
 
 private:
     QString m_strTarget;   // 目标工位名（去空白）

@@ -19,7 +19,7 @@
 #include <QUndoStack>   // 20260914 ZJH M1-T7：撤销栈是模型的一部分（命令只碰模型，栈随模型 load 清空）
 #include <QVector>
 
-class QUndoCommand;
+class QUndoCommand;     // 20261031 ZJH 前置声明，pushCommand 只收指针
 
 namespace quartz::ui {
 
@@ -46,12 +46,15 @@ bool shouldReloadFlow(const QString& strShown, const QString& strTarget, bool bF
 //   bForce     —— 这次调用是否要求强制（方案换过了）
 //   bPending   —— 之前是否欠着一次强制重载
 enum class FlowSyncAction { None, Open, ForceReload };
+// 20261031 ZJH decideFlowSync 的结论：这次做什么，之后还欠不欠强制重载
 struct FlowSyncDecision {
-    FlowSyncAction action = FlowSyncAction::None;
+    FlowSyncAction action = FlowSyncAction::None;  // 20261031 ZJH 这次要做的动作，缺省什么都不做
     bool           bPendingAfter = false;   // 调用之后是否仍欠着
 };
+// 20261031 ZJH 按上面三个判据加两个工位名，算出这次的动作与调用后的欠账
 FlowSyncDecision decideFlowSync(bool bSetupMode, bool bForce, bool bPending, const QString& strShown, const QString& strTarget);
 
+// 20261031 ZJH 画布的纯模型：草稿流程、撤销栈、与方案之间的名字映射，只在界面主线程用
 class FlowCanvasModel {
 public:
     // 20260907 ZJH 载入草稿并记基线；若所有节点都没坐标（dPosX==0 且 dPosY==0，典型场景是旧方案文件从未在
@@ -85,11 +88,11 @@ public:
     // 节点（比如新拖进来占了旧名的），再撤销删除时把拍照时的条目放回去，恢复出来的老节点就被绑到方案里另一个节点上——
     // 面板改的是它、应用时它的参数被整份套过来。放回前核对世代号，不一致就不放（按「无映射 = 同名」处理，节点照常恢复）
     int  appliedGen() const { return m_nAppliedGen; }
-    void restoreLiveMappings(const QHash<QString, QString>& map, int nAppliedGen);
+    void restoreLiveMappings(const QHash<QString, QString>& map, int nAppliedGen);  // 20261031 ZJH 世代号与 appliedGen 不符就不放
     // 20260926 ZJH P3 复查 R13：改名成功（含撤销改名）后回调宿主。试跑值表、图表按跑那一刻的草稿名存键，改名后前缀要跟着换，
     // 否则「选…」的值列、结果页、预览切换器都按新名字查不到（或查到占了旧名的另一个节点的值）
     using RenameHook = std::function<void(const QString& strOld, const QString& strNew)>;
-    void setRenameHook(RenameHook fn) { m_fnRenamed = std::move(fn); }
+    void setRenameHook(RenameHook fn) { m_fnRenamed = std::move(fn); }  // 20261031 ZJH 宿主注入改名回调
     bool dirty() const;                 // 草稿是否偏离基线：m_flow.toJson() != m_baseline（含坐标，Flow::toJson 已核实序列化 pos）
     // 20260907 ZJH 终审 I2：dirty() 的"只看结构"版本——比较时把每个节点的 "pos" 子对象抠掉再比。坐标不参与
     // 运行（Flow 的执行只看 nodes/edges/params），只挪了几个卡片位置的草稿不该触发一次停机重装。调用方
@@ -104,7 +107,7 @@ public:
     //             整份替换进方案（记审计），运行要跟上。
     // 方案流程取 setLiveFlowProvider 注入的那份；没注入时只看草稿自己的脏
     enum class SyncKind { None, Layout, Structure };
-    SyncKind syncKind() const;
+    SyncKind syncKind() const;  // 20261031 ZJH 判这次同步属于上面哪一档
     // 20260907 ZJH 返回去重后的真实节点名：名字取 strDisplay，已被占用则依次尝试追加 " 2"/" 3"…直到唯一；
     // 参数按 ToolRegistry::paramSpecs(strType) 逐条填入缺省值（varDefault），Button 类型不是参数、跳过
     QString addNode(const QString& strType, const QString& strDisplay, double dX, double dY);
@@ -117,7 +120,7 @@ public:
     bool renameNode(const QString& strOld, const QString& strNew, QString* pErr, bool bRewriteRefs = true);
     // 20260925 ZJH B2：全部节点参数的快照（名 → 参数）与整份还原。改名命令撤销用
     QHash<QString, abi::ParamSet> paramsSnapshot() const;
-    void restoreParamsSnapshot(const QHash<QString, abi::ParamSet>& snap);
+    void restoreParamsSnapshot(const QHash<QString, abi::ParamSet>& snap);  // 20261031 ZJH 按名字整份放回，快照里没有的节点不动
     // 20260907 ZJH 自环（strFrom == strTo）、重复连线（已存在同方向同端点的边）、成环三种情况拒绝且不写入。
     // 成环判定：试着把边加进去后用 Flow::topoOrder 检查拓扑序节点数是否等于节点总数，不等就说明有环；
     // 此时会把试加的边撤回，并且——如果调用方要——用模型自己独立做的 Kahn 剪枝（反复摘掉入度为 0 的节点及其
@@ -153,11 +156,11 @@ public:
     vision::Flow  effectiveFlow() const;                          // 有方案流程 → flowForApply(它)；没有 → 草稿
     abi::ParamSet effectiveParams(const QString& strCur) const;   // 某节点的有效参数（节点不在 → 空集）
     QVariant      effectiveParam(const QString& strCur, const QString& strKey) const;   // 没有这个键 → invalid
-    bool imagePending(const QString& strCur) const { return m_setImagePending.contains(strCur); }
+    bool imagePending(const QString& strCur) const { return m_setImagePending.contains(strCur); }  // 20261031 ZJH 该节点的输入图键是否登记为画布待应用
     // 被方案侧撤销过几次。20260926 ZJH D1-R1：按**方案名**计（同一应用世代里方案名不变），草稿名会随改名、删了又拖入同名而串到别的节点上
     int  imageDropSeq(const QString& strCur) const;
     void markImagePending(const QString& strCur) { m_setImagePending.insert(strCur); }   // 命令用
-    void unmarkImagePending(const QString& strCur) { m_setImagePending.remove(strCur); } // 命令用（不计撤销次数）
+    void unmarkImagePending(const QString& strCur) { m_setImagePending.remove(strCur); }  // 命令用（不计撤销次数）
     // 方案侧后写了方案节点 strLive 的输入图键（面板 / 设置窗口 / 运行画面的信号带的是方案名）：撤掉对应草稿节点的登记并计一次。
     // 草稿里叫 curNameOf(strLive) 的若不是它（它被删了、名字被别的节点占了），不碰那个节点，只计数
     void dropImagePendingLive(const QString& strLive);
@@ -174,7 +177,7 @@ public:
     // dPosX = 40 + depth*200，dPosY = 40 + row*120。若当前图成环（topoOrder 节点数对不上）则安静跳过——
     // 正常操作路径下 connect() 已经挡住了成环，这里只是防御外部直接塞进来的非法 Flow
     void autoLayout();
-    bool validate(QString* pErr) const;
+    bool validate(QString* pErr) const;  // 20261031 ZJH 草稿合法性检查，不合法时 pErr 写原因
     // 20260927 ZJH ②：注册表（粘贴时按有效值改写引用要取规格缺省）。没注入时为空
     const vision::ToolRegistry* registry() const { return m_pRegistry; }   // 结构 + 类型：转调 Flow::validate(m_flow, m_pRegistry, pErr)，有注册表就顺带查类型是否已登记
 
@@ -182,8 +185,8 @@ public:
     // 命令入口（总体计划 M1-T7 定的接口名）：QUndoStack::push 会立刻调 redo()。命令对象归栈所有。
     // 栈随 load() 清空——换工位/重载草稿之后，旧命令引用的节点名已经不属于这份草稿（20261025 ZJH P2-b：只清自己那一份；接了方案会话的栈不清，见 setUndoStack）
     void        pushCommand(QUndoCommand* pCmd) { m_pUndo->push(pCmd); }
-    QUndoStack* undoStack() { return m_pUndo; }
-    const QUndoStack* undoStack() const { return m_pUndo; }
+    QUndoStack* undoStack() { return m_pUndo; }  // 20261031 ZJH 此刻用的撤销栈（自己那份或会话那份）
+    const QUndoStack* undoStack() const { return m_pUndo; }  // 20261031 ZJH 只读版本
     // 20261025 ZJH P2-b（设计 2026-10-25-quartz-p2b-undo-design.md P2b-2）：改用方案会话的栈（nullptr = 回到自己那一份）。
     // 用会话的栈时 load() 不清栈——换工位、重铺都不丢撤销；撤哪一步之前由会话把编辑器切回那一步的工位
     void        setUndoStack(QUndoStack* pStack) { m_pUndo = pStack ? pStack : &m_ownUndo; }
@@ -192,10 +195,10 @@ public:
     // 为什么不是"再 addNode/connect 一次"：Flow::predecessors 按 edges 出现顺序给前驱，双输入算子靠它分 A/B，
     // 追加到末尾就把 A/B 换了位；节点顺序也进方案文件，撤销后 JSON 该逐字等于撤销前
     int  nodeIndex(const QString& strName) const;                       // 不在返回 -1
-    int  edgeIndex(const QString& strFrom, const QString& strTo) const; // 不在返回 -1
+    int  edgeIndex(const QString& strFrom, const QString& strTo) const;  // 不在返回 -1
     // 20261011 ZJH Q2d：群组（Flow.extra["groups"]：显示与编辑的单位）。setGroups 整份换、不校验（命令与撤销用；规则由 FlowGroups 的纯函数管）
     QVector<vision::FlowGroup> groups() const;
-    void setGroups(const QVector<vision::FlowGroup>& vecGroups);
+    void setGroups(const QVector<vision::FlowGroup>& vecGroups);        // 20261031 ZJH 整份替换群组表
     // 20261011 ZJH Q2d：这条边的分支标记（空 = 普通边或没有这条边；vision::kBranchElse = 条件的默认支）
     QString edgeBranch(const QString& strFrom, const QString& strTo) const;
     // 20261011 ZJH Q2d：改这条边的分支标记。默认支只能从条件节点连出（与 Flow::validate 同一规矩）；

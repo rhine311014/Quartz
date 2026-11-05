@@ -18,19 +18,25 @@
 #include <functional>
 #include <memory>
 
-class QCheckBox;
-class QLineEdit;
-class QSpinBox;
-class QTabBar;
-class QToolButton;
-class QTreeWidget;
-class QPushButton;
+class QCheckBox;  // 20261031 ZJH 前置声明：工具条上显示网格、网格吸附的勾选框
+class QIcon;   // 20261028 ZJH P3-z：uiKindLibraryIcon 的返回类型
+class QLineEdit;  // 20261031 ZJH 前置声明：改视图名用的编辑框
+class QSpinBox;   // 20261031 ZJH 前置声明：网格大小数值框
+class QTabBar;    // 20261031 ZJH 前置声明：视图页签条
+class QToolButton;  // 20261031 ZJH 前置声明：工具条上撤销、对齐、层次等小按钮
+class QTreeWidget;  // 20261031 ZJH 前置声明：控件库的分类树
+class QPushButton;  // 20261031 ZJH 前置声明：完成等普通按钮
 
 namespace quartz::ui {
 
-class ElidedChip;
-class UiDesignCanvas;
-class UiPropertyPanel;
+class ElidedChip;    // 20261031 ZJH 前置声明：状态行用的省略文字条
+class UiDesignCanvas;  // 20261031 ZJH 前置声明：工作区
+class UiPropertyPanel;  // 20261031 ZJH 前置声明：属性面板
+struct UiKindSpec;   // 20261028 ZJH P3-z：uiKindLibraryIcon 的形参
+
+// 20261028 ZJH P3-z（设计 §2，审核 V15）：控件库的小图标（类目色圆角方块 + 显示名第一个字，逻辑 18×18），按 dDpr 建物理像素位图并记下缩放比——
+// 高分屏不糊。用例直接调
+QIcon uiKindLibraryIcon(const UiKindSpec& k, qreal dDpr);
 
 // 20261019 ZJH 打开设计页时组合根给的东西
 struct UiDesignContext {
@@ -45,6 +51,7 @@ struct UiDesignContext {
     UiDocSaveFn fnSave;
 };
 
+// 20261031 ZJH 操作员界面设计页：工具条、控件库、属性面板、视图页签与工作区，持有一次打开期间的编辑会话
 class UiDesignerPage : public QWidget {
     Q_OBJECT
 public:

@@ -51,7 +51,7 @@ struct TrialOutput {
 // 字表列前 nMax 个（十进制、逗号分隔，超出报总数）；字节里可打印 ASCII 原样、控制符转义成 \r \n \xNN（起止符与校验要看得见）
 // 20260930 ZJH P6f：bForAudit 真 = 超长后缀用中文原文（进审计）；假 = 当前界面语言（上屏）
 QString trialWordsText(const QVector<quint16>& words, int nMax, bool bForAudit = false);
-QString trialBytesText(const QByteArray& bytes, int nMax, bool bForAudit = false);
+QString trialBytesText(const QByteArray& bytes, int nMax, bool bForAudit = false);  // 20261031 ZJH 字节列前 nMax 个，控制符转义（规则见上）
 // 一条记录一行，如「通道 plc1 写地址 100 共 2 字：1,2（拦下，未发送）」
 QString describeTrialOutput(const TrialOutput& out);
 // 一轮试跑的通信小结（提示区尾句、清单底部、节点设置窗口共用）：「拦下 2 条输出（未发送）」「已发出 1 条（真发）」，
@@ -65,7 +65,7 @@ QString trialLiveSentText(const QVector<TrialOutput>& vecOutputs);
 // 线程：一次试跑内只在试跑工作线程上用；每次请求新建一份（从站的试跑映像会被写），不跨请求共享
 class ICommDryRun {
 public:
-    virtual ~ICommDryRun() = default;
+    virtual ~ICommDryRun() = default;  // 20261031 ZJH 虚析构：经基类智能指针删具体校验件
     // 通道在不在。不在时 pErr 写产线原文（列出本方案全部通道；comm 段为空时说「没有定义任何通道」）
     virtual bool hasChannel(const QString& strChannel, QString* pErr) const = 0;
     // 这条通道试跑能不能真发：只有主动去连的主站（tcpClient / serial）。不能时 pWhyNot 写给人看的原因
@@ -105,7 +105,7 @@ struct TrialCommPlan {
 // 20260927 ZJH 这一轮是谁发起的：只有用户手点（试跑一帧 / 运行到此 / 只跑本节点）才可能真发；改参自动重跑、节点设置窗口、
 // 图集批跑一律是 Auto。缺省 Auto——漏传参数时站在安全一侧
 enum class TrialOrigin { Auto, User };
-enum class TrialCommMode { Intercept, Live };
+enum class TrialCommMode { Intercept, Live };  // 20261031 ZJH 这一轮的模式：只拦截，或真发
 
 // 20260927 ZJH 这一轮用哪种模式（纯函数，有真值表用例）：手点 + 开关开着 + 产线没在跑 + 不是从机进程，四个同时成立才真发
 TrialCommMode decideTrialComm(TrialOrigin origin, bool bLiveSwitchOn, bool bProductionRunning, bool bSlaveProcess);
@@ -118,7 +118,7 @@ struct TrialLiveHandle {
     std::function<QString(bool* pbAllConnected)> fnStatus;   // 「主站 N 条 / 已连 M 条（未连：…）」（当前界面语言，上屏）
     std::function<QString()>                     fnStatusAudit;   // 20260930 ZJH P6f：同一句的中文原文，进审计（裁定 P6-g）；空 = 用 fnStatus
 };
-using TrialLiveOpenFn = std::function<TrialLiveHandle(QString* pErr)>;
+using TrialLiveOpenFn = std::function<TrialLiveHandle(QString* pErr)>;  // 20261031 ZJH 打开「试跑真发」的取法，打不开时原因写进 pErr
 
 // 20260927 ZJH ③ P3：组一次试跑的通信安排（纯函数，有用例）。fnDryRun 空 = 没注入（单测 / 旧路径）→ 整个安排为空，
 // 执行器照旧不注入；pLive 只在 decideTrialComm 判真发时才放进去（开关开着 = pLive 非空），连同撤销令牌与操作人
@@ -128,18 +128,23 @@ TrialCommPlan makeTrialPlan(TrialOrigin origin, const TrialDryRunFn& fnDryRun, c
 // 20260927 ZJH 注入 rc.pComm 的替身。执行器每一轮在栈上建一个：记录只属于这一轮
 class TrialCommAccess final : public abi::ICommAccess {
 public:
-    TrialCommAccess(TrialCommPlan plan, QString strStation);
+    TrialCommAccess(TrialCommPlan plan, QString strStation);  // 20261031 ZJH 接过这一轮的通信安排与工位名
 
     // 引擎的「节点开始」回调调它：之后的通信调用都记在这个节点名下
     void setNode(const QString& strNode) { m_strNode = strNode; }
     // 这一轮记下的全部调用（按发生先后）
     const QVector<TrialOutput>& outputs() const { return m_vecOutputs; }
 
+    // 20261031 ZJH 读字：先过同一道校验，能真读才读，否则判失败、不给占位值
     bool readWords(const QString& strChannel, int nAddress, int nCount, QVector<quint16>* pOut, QString* pErr) override;
+    // 20261031 ZJH 写字：先按产线口径校验，过了拦下记一条，能真发时走真通道并当场记审计
     bool writeWords(const QString& strChannel, int nAddress, const QVector<quint16>& words, QString* pErr) override;
+    // 20261031 ZJH 发字节：校验后记下上线字节，能真发时走真通道并当场记审计
     bool sendBytes(const QString& strChannel, const QByteArray& data, QString* pErr) override;
     // 20261011 ZJH Q2d：触发工位——试跑**绝不**真触发（真发开关也不放行：触发别的工位不在「试跑真发」的范围里），只记「本来要触发谁」
     bool triggerStation(const QString& strStation, quint64 nPartNo, QString* pErr) override;
+    // 20261101 ZJH P2-4：方案的通道表里有没有这条——问校验件（与产线同一张表）；没有校验件答「在」（不知道，算子保留原话）
+    bool hasChannel(const QString& strChannel) override;
 
 private:
     // 这一条通道这一刻能不能走真通道；不能时 pNote 写原因（从站 / 监听型主站 / 真发已关闭 / 不在这次点的范围里），纯拦截模式下为空。

@@ -16,15 +16,16 @@
 #include <QWidget>
 
 class QComboBox;   // 20260928 ZJH ⑤b P4：「看第几个」
-class QLabel;
-class QPushButton;
+class QLabel;      // 20261031 ZJH 前置声明，头文件里只用到指针
+class QPushButton;  // 20261031 ZJH 前置声明，头文件里只用到指针
 
 namespace quartz::ui {
 
+// 20261031 ZJH 节点设置窗口的顶栏，只摆控件与转发按钮信号
 class NodeSetupBar : public QWidget {
     Q_OBJECT
 public:
-    explicit NodeSetupBar(QWidget* pParent = nullptr);
+    explicit NodeSetupBar(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建好全部按钮与标签
 
     // 20260909 ZJH 标题 chip：「<工位> · <节点> · <类型中文名>」。三段都来自方案配置、不完全可控，
     // 内部强制 PlainText（同 TopBar/EditorToolBar 三处 chip 的既有防御）
@@ -58,7 +59,7 @@ signals:
     // 「关闭」保留但改成与「确定」同义（右上角的 × 也是），理由见 NodeSetupWindow::closeEvent：
     // 参数本来就已经立即生效了，默默丢弃比默默保留更意外
     void okClicked();
-    void cancelClicked();
+    void cancelClicked();       // 20261031 ZJH 「取消」：窗口把参数退回开窗那一刻并关窗
     void closeClicked();        // 「关闭」：窗口 close()（= 隐藏，见 NodeSetupWindow::closeEvent）
     void instanceChosen(int nInst);   // 20260928 ZJH ⑤b P4：用户在「看第几个」里选了一个（0 起）；只在用户操作时发
 
@@ -68,14 +69,14 @@ private:
     QLabel*      m_pTitle    = nullptr;   // 产品名「节点设置」
     QLabel*      m_pChip     = nullptr;   // 「工位 · 节点 · 类型」
     QLabel*      m_pSource   = nullptr;   // 工作图来源
-    QPushButton* m_pBtnPick  = nullptr;
-    QPushButton* m_pBtnGrab  = nullptr;
+    QPushButton* m_pBtnPick  = nullptr;   // 20261031 ZJH 「换图…」按钮
+    QPushButton* m_pBtnGrab  = nullptr;   // 20261031 ZJH 「抓当前帧」按钮
     QComboBox*   m_pInstPick = nullptr;   // 20260928 ZJH ⑤b P4：「看第几个」（不是逐个的节点收起）
-    QPushButton* m_pBtnRun   = nullptr;
-    QPushButton* m_pBtnRunTo = nullptr;
+    QPushButton* m_pBtnRun   = nullptr;   // 20261031 ZJH 「试跑一帧」按钮
+    QPushButton* m_pBtnRunTo = nullptr;    // 20261031 ZJH 「运行到此」按钮
     QPushButton* m_pBtnOk     = nullptr;   // 20260922 ZJH 确定：保留改动
     QPushButton* m_pBtnCancel = nullptr;   // 20260922 ZJH 取消：回滚到开窗那一刻
-    QPushButton* m_pBtnClose = nullptr;
+    QPushButton* m_pBtnClose = nullptr;    // 20261031 ZJH 「关闭」按钮，永远可点
 };
 
 }

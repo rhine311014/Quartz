@@ -63,18 +63,18 @@ struct CheckItem {
     QString strNode;        // 打包时由工位线程填，算子留空
     QString strName;        // 显示名，如「直径」
     QString strSource;      // 节点.字段，如「找圆.diameter」
-    double  dValue = 0.0;
+    double  dValue = 0.0;         // 20261031 ZJH 实测值，量不到时是 NaN
     double  dMin = -kUnlimited;   // 20260903 ZJH ±1e9 视为不限：Double 参数没有「空」，用哨兵而不是另加一个 bool
     double  dMax = kUnlimited;    // 20260929 ZJH 规范审查 P2-a：字面量换成 kUnlimited，数值不变
-    QString strUnit;
-    bool    bOk = false;
+    QString strUnit;              // 20261031 ZJH 单位文字
+    bool    bOk = false;          // 20261031 ZJH 本项是否合格
     // 20260928 ZJH ⑤b（设计修订 v2 R1 / R13）：逐个检测的检查项由引擎写回时盖戳，算子不用管。**尾部追加**；toVariant 只在有值时写键，
     // 插件照旧写出的 map 没有这些键 → fromVariant 取缺省。不升 kAbiVersion：跨 DLL 走的是 QVariantMap，不是这个结构体
     int     nInstance = -1;                                           // 第几个（0 起）；-1 = 不是逐个的
     bool    bCavity = false;                                          // 序号是穴位号（固定穴位模式，界面写「k 号穴」而不是「#k」）
     QString strNote;                                                  // 原因（引擎给没跑成的个补的 NaN 项写这一个为什么没量）
     double  dInstRow = std::numeric_limits<double>::quiet_NaN();      // 这一个的位置（源给的件位置），没有 = NaN
-    double  dInstCol = std::numeric_limits<double>::quiet_NaN();
+    double  dInstCol = std::numeric_limits<double>::quiet_NaN();      // 20261031 ZJH 这一个的位置：列，没有 = NaN
     // 20260929 ZJH P5d（裁定 P5-l）：提示 = bOk 为真且 bWarn 为真——bOk 仍为真，老的读者（宿主接口、SPC、报警、判定汇总）一律当合格，提示不改变任何结论；
     // bOk 为假时不看 bWarn（NG 压过提示）。**尾部追加**，toVariant 只在为真时写键，不升 kAbiVersion（跨 DLL 走的是 QVariantMap）
     bool    bWarn = false;
@@ -82,58 +82,62 @@ struct CheckItem {
     static bool unlimited(double d) { return d <= -kUnlimited || d >= kUnlimited; }   // 20260929 ZJH 规范审查 P2-a：同上
     // 20260903 ZJH NaN 永远不在范围内：卡尺量不到边、找圆拟合失败时 value 是 NaN，必须判不合格而不是「没有限值就合格」
     static bool inRange(double dValue, double dMin, double dMax) {
-        if (std::isnan(dValue)) return false;
-        if (!unlimited(dMin) && dValue < dMin) return false;
-        if (!unlimited(dMax) && dValue > dMax) return false;
-        return true;
+        if (std::isnan(dValue)) return false;  // 20261031 ZJH NaN 一律不合格
+        if (!unlimited(dMin) && dValue < dMin) return false;  // 20261031 ZJH 有下限且低于下限，不合格
+        if (!unlimited(dMax) && dValue > dMax) return false;  // 20261031 ZJH 有上限且高于上限，不合格
+        return true;  // 20261031 ZJH 在范围内
     }
+    // 20261031 ZJH 转成 QVariantMap 存进结果表，键名固定
     QVariantMap toVariant() const {
-        QVariantMap m;
-        m.insert(QStringLiteral("name"), strName);
-        m.insert(QStringLiteral("source"), strSource);
-        m.insert(QStringLiteral("value"), dValue);
-        m.insert(QStringLiteral("min"), dMin);
-        m.insert(QStringLiteral("max"), dMax);
-        m.insert(QStringLiteral("unit"), strUnit);
-        m.insert(QStringLiteral("ok"), bOk);
+        QVariantMap m;  // 20261031 ZJH 输出的键值表
+        m.insert(QStringLiteral("name"), strName);  // 20261031 ZJH 显示名
+        m.insert(QStringLiteral("source"), strSource);  // 20261031 ZJH 来源「节点.字段」
+        m.insert(QStringLiteral("value"), dValue);      // 20261031 ZJH 实测值
+        m.insert(QStringLiteral("min"), dMin);          // 20261031 ZJH 下限
+        m.insert(QStringLiteral("max"), dMax);          // 20261031 ZJH 上限
+        m.insert(QStringLiteral("unit"), strUnit);      // 20261031 ZJH 单位
+        m.insert(QStringLiteral("ok"), bOk);            // 20261031 ZJH 是否合格
         // 20260928 ZJH ⑤b：只在有值时写——不是逐个的项与今天逐字相同（记录库 / 宿主接口看到的 map 不变）
         if (nInstance >= 0) m.insert(QLatin1String(kItemInst), nInstance);
-        if (bCavity) m.insert(QLatin1String(kItemCavity), true);
-        if (!strNote.isEmpty()) m.insert(QLatin1String(kItemNote), strNote);
-        if (!std::isnan(dInstRow)) m.insert(QLatin1String(kItemRow), dInstRow);
-        if (!std::isnan(dInstCol)) m.insert(QLatin1String(kItemCol), dInstCol);
+        if (bCavity) m.insert(QLatin1String(kItemCavity), true);  // 20261031 ZJH 穴位模式才写
+        if (!strNote.isEmpty()) m.insert(QLatin1String(kItemNote), strNote);  // 20261031 ZJH 有原因才写
+        if (!std::isnan(dInstRow)) m.insert(QLatin1String(kItemRow), dInstRow);  // 20261031 ZJH 有位置才写行
+        if (!std::isnan(dInstCol)) m.insert(QLatin1String(kItemCol), dInstCol);  // 20261031 ZJH 有位置才写列
         if (bWarn) m.insert(QLatin1String(kItemWarn), true);   // 20260929 ZJH P5d：只在提示时写
-        return m;
+        return m;  // 20261031 ZJH 返回打包好的表
     }
+    // 20261031 ZJH 从 QVariantMap 还原一个检查项，缺键取缺省
     static CheckItem fromVariant(const QVariantMap& m) {
-        CheckItem it;
-        it.strName = m.value(QStringLiteral("name")).toString();
-        it.strSource = m.value(QStringLiteral("source")).toString();
-        it.dValue = m.value(QStringLiteral("value"), 0.0).toDouble();
+        CheckItem it;  // 20261031 ZJH 还原出的检查项
+        it.strName = m.value(QStringLiteral("name")).toString();            // 20261031 ZJH 显示名
+        it.strSource = m.value(QStringLiteral("source")).toString();        // 20261031 ZJH 来源「节点.字段」
+        it.dValue = m.value(QStringLiteral("value"), 0.0).toDouble();       // 20261031 ZJH 实测值，缺键当 0
         it.dMin = m.value(QStringLiteral("min"), -kUnlimited).toDouble();   // 20260929 ZJH 规范审查 P2-a：缺键 = 不限
-        it.dMax = m.value(QStringLiteral("max"), kUnlimited).toDouble();
-        it.strUnit = m.value(QStringLiteral("unit")).toString();
-        it.bOk = m.value(QStringLiteral("ok"), false).toBool();
+        it.dMax = m.value(QStringLiteral("max"), kUnlimited).toDouble();    // 20261031 ZJH 缺键 = 不限
+        it.strUnit = m.value(QStringLiteral("unit")).toString();            // 20261031 ZJH 单位
+        it.bOk = m.value(QStringLiteral("ok"), false).toBool();             // 20261031 ZJH 是否合格，缺键当不合格
         // 20260928 ZJH ⑤b：缺键取缺省（不是逐个的项、插件照旧写出的项）
         it.nInstance = m.value(QLatin1String(kItemInst), -1).toInt();
-        it.bCavity = m.value(QLatin1String(kItemCavity), false).toBool();
-        it.strNote = m.value(QLatin1String(kItemNote)).toString();
-        it.dInstRow = m.value(QLatin1String(kItemRow), std::numeric_limits<double>::quiet_NaN()).toDouble();
-        it.dInstCol = m.value(QLatin1String(kItemCol), std::numeric_limits<double>::quiet_NaN()).toDouble();
+        it.bCavity = m.value(QLatin1String(kItemCavity), false).toBool();   // 20261031 ZJH 缺键 = 不是穴位模式
+        it.strNote = m.value(QLatin1String(kItemNote)).toString();          // 20261031 ZJH 原因，缺键为空
+        it.dInstRow = m.value(QLatin1String(kItemRow), std::numeric_limits<double>::quiet_NaN()).toDouble();  // 20261031 ZJH 位置行，缺键 = NaN
+        it.dInstCol = m.value(QLatin1String(kItemCol), std::numeric_limits<double>::quiet_NaN()).toDouble();  // 20261031 ZJH 位置列，缺键 = NaN
         it.bWarn = m.value(QLatin1String(kItemWarn), false).toBool();   // 20260929 ZJH P5d：缺键 = 不是提示
-        return it;
+        return it;  // 20261031 ZJH 返回还原好的检查项
     }
 };
 
+// 20261031 ZJH 一组检查项打包成列表，存结果表的 items 字段
 inline QVariantList checkItemsToList(const QVector<CheckItem>& vec) {
-    QVariantList lst;
-    for (const CheckItem& it : vec) lst.push_back(it.toVariant());
-    return lst;
+    QVariantList lst;  // 20261031 ZJH 输出列表
+    for (const CheckItem& it : vec) lst.push_back(it.toVariant());  // 20261031 ZJH 逐项转成表压入
+    return lst;        // 20261031 ZJH 返回列表
 }
+// 20261031 ZJH 从结果表里的列表还原一组检查项
 inline QVector<CheckItem> checkItemsFromList(const QVariantList& lst) {
-    QVector<CheckItem> vec;
-    for (const QVariant& v : lst) vec.push_back(CheckItem::fromVariant(v.toMap()));
-    return vec;
+    QVector<CheckItem> vec;  // 20261031 ZJH 输出的检查项组
+    for (const QVariant& v : lst) vec.push_back(CheckItem::fromVariant(v.toMap()));  // 20261031 ZJH 逐个元素当表还原
+    return vec;              // 20261031 ZJH 返回还原好的检查项组
 }
 
 }

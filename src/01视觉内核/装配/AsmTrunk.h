@@ -9,8 +9,8 @@
 #include <QVector>
 
 namespace quartz::vision {
-class Solution;
-struct StationDef;
+class Solution;  // 20261031 ZJH 前置声明：只用指针与引用
+struct StationDef;  // 20261031 ZJH 前置声明：工位定义
 }
 
 namespace quartz::assembly {
@@ -46,19 +46,19 @@ inline const QString kPickSolve = QStringLiteral("拾取求解");          // i1
 
 // 20261010 ZJH 主干节点类型（内置工具的注册名 + 条件插件）
 inline constexpr const char* kTypeAction = "AsmAction";
-inline constexpr const char* kTypeCapture = "AsmCapture";
+inline constexpr const char* kTypeCapture = "AsmCapture";             // 20261031 ZJH 拍照定位工步
 inline constexpr const char* kTypePixelToWorld = "AsmPixelToWorld";   // 20261011 ZJH Q2a-T3 计算段五个工步
-inline constexpr const char* kTypeCompensate = "AsmCompensate";
-inline constexpr const char* kTypeAlignSolve = "AsmAlignSolve";
-inline constexpr const char* kTypeJudge = "AsmJudge";
-inline constexpr const char* kTypeMotionOut = "AsmMotionOut";
-inline constexpr const char* kTypeLoop = "AsmClosedLoop";
-inline constexpr const char* kTypeRecheck = "AsmRecheck";
+inline constexpr const char* kTypeCompensate = "AsmCompensate";       // 20261031 ZJH 补偿工步
+inline constexpr const char* kTypeAlignSolve = "AsmAlignSolve";       // 20261031 ZJH 对位求解工步
+inline constexpr const char* kTypeJudge = "AsmJudge";                 // 20261031 ZJH 超限与精度判定工步
+inline constexpr const char* kTypeMotionOut = "AsmMotionOut";         // 20261031 ZJH 运动输出工步
+inline constexpr const char* kTypeLoop = "AsmClosedLoop";             // 20261031 ZJH 闭环对位工步
+inline constexpr const char* kTypeRecheck = "AsmRecheck";         // 20261031 ZJH 复检工步
 inline constexpr const char* kTypeCalibWalk = "AsmCalibWalk";     // 20261011 ZJH Q2a-T5 标定段三个工步
-inline constexpr const char* kTypeCalibSolve = "AsmCalibSolve";
-inline constexpr const char* kTypeCalibSave = "AsmCalibSave";
+inline constexpr const char* kTypeCalibSolve = "AsmCalibSolve";   // 20261031 ZJH 标定求解工步
+inline constexpr const char* kTypeCalibSave = "AsmCalibSave";   // 20261031 ZJH 存标定工步
 inline constexpr const char* kTypePick = "AsmPick";             // 20261013 ZJH Q9c-T3 拾取求解
-inline constexpr const char* kTypeCondition = "Condition";
+inline constexpr const char* kTypeCondition = "Condition";      // 20261031 ZJH 段门用的条件插件类型名
 
 // 20261010 ZJH 主干的段（每段一个门）；20261011 ZJH Q2a-T5 加标定段
 enum class AsmSection : int {
@@ -103,11 +103,28 @@ int upgradeAssemblyTrunks(vision::Solution* pSol, QStringList* pUpgraded);
 inline constexpr const char* kPositionOwnerKey = "assemblyOwner";
 // 20261010 ZJH 位置工位名：「<装配工位>·<位置名>」
 QString positionStationName(const QString& strAsm, const QString& strPosition);
+// 20261102 ZJH 第 2 刀（评审：「位置工位名没写就按装配工位名拼」散在四处）：一个位置的位置工位名——表里写了用它，没写按 positionStationName 拼
+QString positionStationOf(const QString& strAsm, const AsmPosition& pos);
 // 20261010 ZJH 新建位置工位：软触发、一台相机、流程 = 图像源 → 粗定位「Mark」（未训练），extra.assemblyOwner = 所属装配工位
-// 20261027 ZJH A2-a2b strLocator：空 = Mark 模板（BvRoughLocate），corner = 找顶点（FindCorner）；定位节点都叫「Mark」（strMarkNode 不变，卡槽挂法不动）
+// 20261027 ZJH A2-a2b strLocator：空 = Mark 模板（20261102 ZJH 第 3 刀起是形状匹配 ShapeMatch，原 BvRoughLocate），corner = 找顶点（FindCorner）；定位节点都叫「Mark」（strMarkNode 不变，卡槽挂法不动）
 vision::StationDef makePositionStation(const QString& strName, const QString& strCamera, const QString& strOwner, const QString& strLocator = QString());
-// 20261027 ZJH A2-a2b 定位方式对应的定位节点类型
+// 20261027 ZJH A2-a2b 定位方式对应的定位节点类型（20261105 ZJH P6-1：七种——ShapeMatch / NccMatch / DeformableMatch / FindCircle / FindRect / FindCorner / Blob）
 QString positionLocatorType(const QString& strLocator);
+// 20261105 ZJH P6-1 这个节点类型是不是某种定位方式的定位节点（改表时只在这些之间换；现场手工换成别的类型的不动）
+bool isPositionLocatorType(const QString& strType);
+// 20261105 ZJH P6-1 定位节点的输出怎么读成「主点 x / y、角度、分数」（位置端口用）：键空 = 不用这一项
+struct AsmLocatorOutputs {
+    QString strX;              // 主点 x（列）的输出键
+    QString strY;              // 主点 y（行）的输出键
+    QString strAngle;          // 角度（度）的输出键；空 = 不出角度（按 0）
+    bool    bNegateAngle = false;   // 角度要取反（HALCON 逆时针为正 → 对位库正向 θ = −φ）
+    QString strScore;          // 分数的输出键；空 = 不出分数（按 0）
+    QString strFound;          // 「找到」的输出键（有且为假 = 没找到）；空 = 不看
+    QString strCount;          // 「个数」的输出键（有且 ≤ 0 = 没找到）；空 = 不看
+};
+// 20261105 ZJH P6-1 按定位节点类型给读法（匹配类读 col / row、角度取反、看 found；找圆 / Blob 只出位置；找顶点读 x / y、角度另由请求给 dir）。
+// 认不得的类型交回假、*pOut 不动（端口按它自己的缺省键读）
+bool asmLocatorOutputs(const QString& strType, AsmLocatorOutputs* pOut);
 // 20261027 ZJH A2 评审严重 1：定位节点的初始参数——Mark 模板空（未训练）；找顶点开「输出基准」（位置工位后面挂的卡槽跟着顶点走）
 abi::ParamSet positionLocatorParams(const QString& strLocator);
 // 20261013 ZJH Q10a-T4 位置工位 / 记录工位的触发方式跟装配定义的相机同步：关 = 软触发；开 = 硬触发同步（带同步线的设备、线号、脉宽）

@@ -31,12 +31,12 @@ namespace quartz::vision {
 struct ImageWriteJob {
     std::shared_ptr<void> pToken;                        // 20260927 ZJH ① P0：在途令牌，见下方说明；**必须排第一**
     abi::FramePtr     pKeepAlive;                        // 见上：引用池块时必须带
-    HalconCpp::HImage hoImage;
+    HalconCpp::HImage hoImage;  // 20261031 ZJH 要写的图，可能引用相机池块
     // 20260913 ZJH 完整目标路径，命名模板在调用方展开。
     // 20260927 ZJH ① P0：扩展名以**实际落盘**为准——没带或带的与格式不符时补上格式的标准扩展名
     // （tiff → .tif、jpeg → .jpg，HALCON 自己就是这么落盘的）；带了本格式认可的扩展名（.tif/.tiff、.jpg/.jpeg）则原样用
     QString           strPath;
-    QString           strFormat = QStringLiteral("png"); // png / bmp / tiff / tiff lzw（20260927 ① P0 加）/ jpeg
+    QString           strFormat = QStringLiteral("png");  // png / bmp / tiff / tiff lzw（20260927 ① P0 加）/ jpeg
     // 20260927 ZJH ① P0：JPEG 质量 1–100（HALCON 写法是 'jpeg 90'，空格分隔——HC3 头注写的 'jpeg:<n>' 从来不认）。
     // 0 = HALCON 缺省；只对 jpeg 有效
     int               nJpegQuality = 0;
@@ -48,25 +48,26 @@ struct ImageWriteJob {
     // 令牌的删除器会在写盘线程上、甚至在 AsyncSink 的锁外逐条析构时被调：只许做一次原子减，不许拿锁
 };
 
+// 20261031 ZJH 异步存图器：工位线程只投递，写盘在后台线程完成
 class ImageWriter {
 public:
-    struct Config {
+    struct Config {  // 20261031 ZJH 写盘队列的配置
         // 20260913 ZJH 缺省容量按**记录**的量级给的，存图场景应当显式调小：
         // 队列里每条都可能扣着一块相机池块，容量直接等价于「最多扣多少块」（HC3 设计 §7）
         int     nCapacity   = 16;
         int     nDrainMs    = 10000;      // 停机排空上限
     };
-    using Stats = foundation::AsyncSink<ImageWriteJob>::Stats;
+    using Stats = foundation::AsyncSink<ImageWriteJob>::Stats;  // 20261031 ZJH 投递、丢弃、写成等计数，沿用异步出口的统计
 
-    explicit ImageWriter(const Config& cfg);
-    ~ImageWriter();
-    ImageWriter(const ImageWriter&) = delete;
-    ImageWriter& operator=(const ImageWriter&) = delete;
+    explicit ImageWriter(const Config& cfg);                    // 20261031 ZJH 按配置建队列，不起线程
+    ~ImageWriter();  // 20261031 ZJH 析构时排空并停线程
+    ImageWriter(const ImageWriter&) = delete;                   // 20261031 ZJH 持写盘线程，禁止拷贝
+    ImageWriter& operator=(const ImageWriter&) = delete;        // 20261031 ZJH 同上，禁止拷贝赋值
 
-    bool start();
+    bool start();  // 20261031 ZJH 起写盘线程，返回是否起成功
     void stop();                                  // 排空后退出；析构自动调用
     bool submit(ImageWriteJob job);                // 任意线程；**绝不阻塞**；false = 没收下
-    Stats stats() const;
+    Stats stats() const;  // 20261031 ZJH 读一份统计快照
     int depth() const;                            // 20260927 ZJH ① P0：队列里还有几条（状态面板用）
 
     // 20260927 ZJH ① P0：格式名 → HALCON 格式串与标准扩展名（不带点）。纯函数，供出口与用例共用；
@@ -80,8 +81,8 @@ public:
     static QString storableFormat(const QString& strFormat, const HalconCpp::HImage& hoImage);
 
 private:
-    class Impl;
-    std::unique_ptr<Impl> m_pImpl;
+    class Impl;  // 20261031 ZJH 实现细节藏在源文件里
+    std::unique_ptr<Impl> m_pImpl;  // 20261031 ZJH 实现对象
 };
 
 }

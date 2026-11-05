@@ -39,8 +39,8 @@ CameraChip cameraChipOf(const QMap<QString, QString>& mapOffline, const QString&
 // **从站断了完全没有迹象**：写寄存器映像照样成功、屏上判 OK，PLC 一个字都没拿到。
 struct CommLinkInfo {
     QString strName;    // 通道名（方案里 comm.channels 的 name）
-    int     nState = 0; // 0 离线 / 1 连接中 / 2 已连接（与 comm::LinkState 同序，界面层不依赖 04通信）
-    int     nRetry = 0; // 已重连次数（主站通道才有；从站为 0）
+    int     nState = 0;  // 0 离线 / 1 连接中 / 2 已连接（与 comm::LinkState 同序，界面层不依赖 04通信）
+    int     nRetry = 0;  // 已重连次数（主站通道才有；从站为 0）
 };
 struct CommChip {
     QString strText;    // 空 = 这一格藏起来（方案里没有通道）

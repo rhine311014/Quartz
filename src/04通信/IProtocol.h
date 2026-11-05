@@ -14,17 +14,18 @@
 
 namespace quartz::comm {
 
+// 20261031 ZJH 协议接口：管报文编解码与分帧，地址字符串由各协议自己解析
 class IProtocol {
 public:
     // 20260913 ZJH 当前正在等哪种应答。有些协议的读写应答长度规则不同，分帧要靠它区分
     struct Pending {
-        enum class Kind { Read, Write } kind = Kind::Read;
+        enum class Kind { Read, Write } kind = Kind::Read;  // 20261031 ZJH 等的是读应答还是写应答，缺省读
         int nWordCount = 0;   // 读方向：问了几个字。应答长度往往由它推出
     };
 
-    virtual ~IProtocol() = default;
+    virtual ~IProtocol() = default;  // 20261031 ZJH 虚析构：通道经基类指针持有并销毁协议对象
 
-    virtual QString name() const = 0;
+    virtual QString name() const = 0;  // 20261031 ZJH 协议代号（如 modbusTcp），编码报错的文案里带上它
 
     // 20260913 ZJH 缓冲里够不够一整帧。返回 -1 = 还不够，继续读；返回 >0 = 本帧总字节数。
     // **绝不返回 0**：那会让调用方的读循环空转成死循环
@@ -38,8 +39,9 @@ public:
     // 只写「解码失败」的话，现场拿着日志也没法查手册
     virtual bool decodeReadWords(const QByteArray& frame, int nCount, QVector<quint16>* pOut, QString* pErr) const = 0;
 
+    // 20261031 ZJH 把「从 strAddr 起连续写 data」编成一帧请求，编不了（地址不认、字数越界）返回空报文
     virtual QByteArray encodeWriteWords(const QString& strAddr, const QVector<quint16>& data) const = 0;
-    virtual bool       decodeWriteAck(const QByteArray& frame, QString* pErr) const = 0;
+    virtual bool       decodeWriteAck(const QByteArray& frame, QString* pErr) const = 0;  // 20261031 ZJH 解写应答：PLC 拒绝或格式不对返回假，并写 pErr
 
     // 20260913 ZJH 一次请求最多几个字。读写上限不同的协议（Modbus 读 125 写 123）一律返回**较小**的：
     // 这个值是给调用方拆分长请求用的，取小才对两个方向都安全
@@ -56,11 +58,9 @@ public:
     // 否 = 报文本身不对（点数不符、非法数字）→ 分类 Decode。缺省一律「否」：不认识的协议宁可报格式错，不冒充 PLC 拒绝
     virtual bool isRejectFrame(const QByteArray& /*frame*/) const { return false; }
 
-    // 20261005 ZJH BV 复刻 S-FRM-02（串口 62 开链路）：读事务被 PLC 拒绝之后，要不要先补发一条「开链路」报文。
-    // 返回非空 = 通道把它原样发出去、按本协议的分帧规则收一帧应答（内容只记流水不判，BV 收到 CC 与否都作废本轮，
-    // VA.cpp:6856-6883），然后这一笔读**仍按失败返回**（本轮作废，下一轮再读）。缺省返回空 = 不需要。
-    // 放在协议层而不是通道接口上：只有基恩士串口上位链路收到 E1 时才要它，别的协议、别的通道形态一概不受影响
-    virtual QByteArray linkOpenRequest(const QByteArray& /*rejectFrame*/) const { return QByteArray(); }
+    // 20261102 ZJH 决定 U2 删 BV：迟到应答防护（answersLastRequest 核序号、setLateReplyGuard 开关）只为「超时不断链」口径存在，随它删了——
+    // 超时即断链，旧链路上的迟到应答随连接一起作废，到不了新连接
+    // 20261102 ZJH 第 3 刀 P3：原来的 linkOpenRequest（读被拒后补发「开链路」报文）只有 BV 口径的基恩士方言用，随它删了
 };
 
 }   // namespace quartz::comm

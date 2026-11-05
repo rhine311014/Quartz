@@ -16,15 +16,16 @@
 #include <QVector>
 #include <QWidget>
 
-class QTreeWidget;
+class QTreeWidget;   // 20261031 ZJH 前置声明：两列属性表
 class QListWidget;   // 20261019 ZJH Q14d：视图清单编辑器
-class QTreeWidgetItem;
+class QTreeWidgetItem;  // 20261031 ZJH 前置声明：属性表的一行
 
 namespace quartz::ui {
 
-class UiEditSession;
-struct UiPropSpec;
+class UiEditSession;  // 20261031 ZJH 前置声明：编辑会话，本类不持有
+struct UiPropSpec;    // 20261031 ZJH 前置声明：一条属性的规格，按它建编辑器
 
+// 20261031 ZJH 设计页的属性面板：按选中情况列属性，值一变就交编辑会话
 class UiPropertyPanel : public QWidget {
     Q_OBJECT
 public:
@@ -79,7 +80,7 @@ private:
     void fillCellsEditor(QWidget* pBox, const QString& strKey, bool bForce);   // 20261019 ZJH Q14e：按此刻的行列与单元格重填（挡着信号；有焦点的编辑框不冲掉）
     void fillViewList(QListWidget* pList, const QStringList& lstSelected);   // 20261019 ZJH Q14d：按选定的（先、勾上）+ 其余（后、不勾）重填
     QVariant currentValue(const QString& strKey) const;   // 20261019 ZJH 会话里此刻的值
-    void apply(const QString& strKey, const QVariant& v); // 20261019 ZJH 交会话；改成了发 changed
+    void apply(const QString& strKey, const QVariant& v);  // 20261019 ZJH 交会话；改成了发 changed
     void scheduleRebuild();   // 20261019 ZJH 推迟一拍重建（排着就不重复排）
 
     UiEditSession*               m_pSession = nullptr;   // 20261019 ZJH 编辑会话（不持有）

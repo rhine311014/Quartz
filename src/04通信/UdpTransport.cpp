@@ -6,16 +6,19 @@
 
 namespace quartz::comm {
 
+// 20261031 ZJH 构造：只记下对端地址与解析时限，不建 socket，open 时才建
 UdpTransport::UdpTransport(QString strHost, quint16 nPort, int nConnectTimeoutMs)
     : m_strHost(std::move(strHost))                                   // 对端主机
     , m_nPort(nPort)                                                  // 对端端口
     , m_nConnectTimeoutMs(nConnectTimeoutMs > 0 ? nConnectTimeoutMs : 1000) {   // 非正值按缺省 1 s，不信任调用方
 }
 
+// 20261031 ZJH 析构：对象销毁时 socket 必须跟着关掉
 UdpTransport::~UdpTransport() {
     close();   // 20261005 ZJH 析构收 socket：不关会把本地端口占到进程结束
 }
 
+// 20261031 ZJH 打开：新建 socket，绑本地端口并定下目的地址，主机名解析超时算失败
 bool UdpTransport::open(QString* pErr) {
     // 20261005 ZJH 幂等：上层重连逻辑会无脑调 open
     if (isOpen()) {
@@ -40,26 +43,31 @@ bool UdpTransport::open(QString* pErr) {
     return true;   // 20261005 ZJH 已绑定、目的地址已定
 }
 
+// 20261031 ZJH 关掉并销毁 socket，可重复调用
 void UdpTransport::close() {
     if (!m_pSock) return;   // 幂等：没开过直接返回
     m_pSock->abort();       // 20261005 ZJH 立即释放本地端口，不等任何收尾
     m_pSock.reset();        // 20261005 ZJH 对象整个丢掉，下次 open 新建
 }
 
+// 20261031 ZJH socket 处于已连接态才算开着
 bool UdpTransport::isOpen() const {
     // 20261005 ZJH 「开着」= socket 处于已连接（已绑定、目的地址已定）状态。不代表 PLC 在线（见头文件 ①）
     return m_pSock && m_pSock->state() == QAbstractSocket::ConnectedState;
 }
 
+// 20261031 ZJH 链路状态：按此刻开没开给两档
 LinkState UdpTransport::state() const {
     // 20261005 ZJH 与其余传输同：只产 Offline / Connected，Connecting（退避中）由 MasterChannel 给出
     return isOpen() ? LinkState::Connected : LinkState::Offline;
 }
 
+// 20261031 ZJH 本地绑定的端口，没开时为 0
 quint16 UdpTransport::localPort() const {
     return m_pSock ? m_pSock->localPort() : 0;   // 20261005 ZJH 没开就是 0
 }
 
+// 20261031 ZJH 发一个数据报：没开、发送出错、发不全都算失败（第二个参数是超时，UDP 用不上）
 bool UdpTransport::writeAll(const QByteArray& data, int, QString* pErr) {
     // 20261005 ZJH 没打开：链路层面的失败（通道据此判 LinkDown）
     if (!isOpen()) {
@@ -78,6 +86,7 @@ bool UdpTransport::writeAll(const QByteArray& data, int, QString* pErr) {
     if (nSent < 0) {
         // 20261005 ZJH 写原因（可空）
         if (pErr) {
+            // 20261031 ZJH 报发送失败，带上对端地址与 socket 错误
             *pErr = QCoreApplication::translate("UdpTransport", "UDP 发送失败（%1:%2）：%3")
                         .arg(m_strHost).arg(m_nPort).arg(m_pSock->errorString());
         }
@@ -87,6 +96,7 @@ bool UdpTransport::writeAll(const QByteArray& data, int, QString* pErr) {
     if (nSent != data.size()) {
         // 20261005 ZJH 写原因（可空）
         if (pErr) {
+            // 20261031 ZJH 报数据报没发全，带已发与总字节数
             *pErr = QCoreApplication::translate("UdpTransport", "UDP 数据报未发全（已发 %1/%2 字节）").arg(nSent).arg(data.size());
         }
         return false;   // 20261005 ZJH 残帧算失败
@@ -94,6 +104,7 @@ bool UdpTransport::writeAll(const QByteArray& data, int, QString* pErr) {
     return true;   // 整个数据报发出
 }
 
+// 20261031 ZJH 把排队的数据报逐个取出：pBuf 非空就追加进去，为空只丢弃，返回取出的字节数
 qint64 UdpTransport::drainDatagrams(QByteArray* pBuf) {
     qint64 nTotal = 0;                           // 本次取出的字节数
     // 20261005 ZJH 直接问系统还有没有排队的数据报（不依赖事件循环），有就逐个取
@@ -106,6 +117,7 @@ qint64 UdpTransport::drainDatagrams(QByteArray* pBuf) {
     return nTotal;   // 取出的总字节数
 }
 
+// 20261031 ZJH 限时收数据报：取到就返回真，就绪却取不到就接着等剩余时限，时限用完报读超时
 bool UdpTransport::readAvailable(QByteArray* pBuf, int nTimeoutMs, QString* pErr) {
     // 20261005 ZJH 防御：空指针是编程错误
     if (!pBuf) {
@@ -117,7 +129,7 @@ bool UdpTransport::readAvailable(QByteArray* pBuf, int nTimeoutMs, QString* pErr
         return false;   // 20261005 ZJH 读不了
     }
     QElapsedTimer t;   // 20261005 ZJH 就绪却取不到数据时要继续等，剩余时限按它算
-    t.start();
+    t.start();         // 20261031 ZJH 从这里起算本次读的时限
     // 20261005 ZJH 循环直到取到数据或时限用完
     while (true) {
         // 20261005 ZJH 已经有数据报（含刚才排队的）：读到了
@@ -134,6 +146,7 @@ bool UdpTransport::readAvailable(QByteArray* pBuf, int nTimeoutMs, QString* pErr
     }
 }
 
+// 20261031 ZJH 丢掉已到的全部数据报，返回丢弃的字节数
 qint64 UdpTransport::discardInput() {
     // 20261005 ZJH 没开就没有可丢的
     if (!isOpen()) {

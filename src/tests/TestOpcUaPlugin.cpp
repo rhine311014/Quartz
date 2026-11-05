@@ -364,7 +364,7 @@ struct OpLine {
     LineSteps steps() {
         LineSteps s;
         s.fnAssemble = [this](QString*) { bStarted = false; return true; };
-        s.fnStart = [this](bool, QString*) { bStarted = true; return true; };
+        s.fnStart = [this](QString*) { bStarted = true; return true; };
         s.fnStop = [this] { bStarted = false; };
         s.fnRelease = [this] { bStarted = false; };
         s.fnStarted = [this] { return bStarted; };
@@ -610,7 +610,7 @@ TEST_CASE("Q15g-P3 opcua plugin: results land in the Results folder, GetResultBy
         CHECK(o.nError == 0);
         REQUIRE(o.vecStr.size() == 8);
         CHECK(o.vecStr[0] == "1");   // 20261020 ZJH ResultState Completed
-        CHECK(o.vecStr[6] == "[1]"); // 20261020 ZJH ResultContent 一项
+        CHECK(o.vecStr[6] == "[1]");  // 20261020 ZJH ResultContent 一项
         CHECK(call(c, kResM, kResM + ".GetResultById", {inStr("99")}).sc == UA_STATUSCODE_BADNOTFOUND);
         // 20261020 ZJH GetResultListFiltered：不论状态三条；分页取第二条起
         const CallOut l = call(c, kResM, kResM + ".GetResultListFiltered", {inInt(0), inStr(""), inUInt(0), inUInt(0)});

@@ -20,6 +20,7 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 掩模与负区域的编辑账目：初始区域加上一串带模式的笔
 class RegionEditSession {
 public:
     // 20260907 ZJH None = 没有进行中的会话；Mask/Clutter 对应形状匹配算子的 maskFile/clutterFile 两个参数键
@@ -28,13 +29,13 @@ public:
     // 允许事后改一笔的模式会让"这一笔当时到底加了什么"变成一道要重算全部后续笔的题
     enum class StrokeMode { Add, Erase };
 
-    void begin(Kind kind, const QString& strStation, const QString& strNode, const HalconCpp::HRegion& hoInitial, bool bHasInitial);
-    void end();
+    void begin(Kind kind, const QString& strStation, const QString& strNode, const HalconCpp::HRegion& hoInitial, bool bHasInitial);  // 20261031 ZJH 开一场会话：记下种类、目标工位与节点、盘上原有的初始区域
+    void end();  // 20261031 ZJH 结束会话：回到没有进行中的会话
 
-    bool    active() const { return m_kind != Kind::None; }
-    Kind    kind() const { return m_kind; }
-    QString station() const { return m_strStation; }
-    QString node() const { return m_strNode; }
+    bool    active() const { return m_kind != Kind::None; }  // 20261031 ZJH 有没有进行中的会话
+    Kind    kind() const { return m_kind; }                  // 20261031 ZJH 当前会话编辑的是掩模还是负区域
+    QString station() const { return m_strStation; }         // 20261031 ZJH 目标工位名
+    QString node() const { return m_strNode; }               // 20261031 ZJH 目标节点名
 
     void add(const HalconCpp::HRegion& hoShape);      // 加入一笔（并集）
     // 20260919 ZJH 擦除一笔（差集）。与 add 同一套节拍：先「新图形」画一个，再点「擦除」而不是「加入」。
@@ -54,12 +55,12 @@ public:
     // （某一笔是未初始化区域、HALCON 授权在运行中到期时全部算子都抛）；界面槽里漏出的异常穿过 Qt 事件循环是未定义行为，
     // 与产线同一进程的界面会直接 terminate。失败时返回 false、*pErr 给出原因，*pOut 不动
     bool tryAccumulated(HalconCpp::HRegion* pOut, QString* pErr) const noexcept;
-    bool empty() const;
+    bool empty() const;                      // 20261031 ZJH 累计区域面积为零即为空
 
     static QString paramKey(Kind kind);      // "maskFile" / "clutterFile"
     static QString fileSuffix(Kind kind);    // ".mask.hobj" / ".clutter.hobj"
     static QString title(Kind kind);         // 「掩模编辑」/「负区域编辑」
-    static QString fillColor(Kind kind);     // "#ffd60080" / "#ff3b3080"（带 alpha 的 HALCON 颜色串）
+    static QString fillColor(Kind kind);     // 掩模 / 负区域的带 alpha HALCON 颜色串（20261028 ZJH P3-e：叠加令牌琥珀 / 红 + alpha 0x80）
 
     // 20260907 ZJH 四种图形（rect1/rect2/circle/polygon）→ HRegion 的唯一换算口子，FlowEditController::onRoiEdited
     // 的会话分支与本类以外都不重复这套 switch。roi 的键名约定见 ViewGeometry.h 顶部注释（drawingParamsToRoi
@@ -67,16 +68,17 @@ public:
     static bool shapeToRegion(const QString& strShape, const QVariantMap& roi, HalconCpp::HRegion* pOut, QString* pErr);
 
 private:
+    // 20261031 ZJH 一笔：图形加上它的模式
     struct Stroke {
-        HalconCpp::HRegion hoShape;
-        StrokeMode         mode = StrokeMode::Add;
+        HalconCpp::HRegion hoShape;  // 20261031 ZJH 这一笔的图形区域
+        StrokeMode         mode = StrokeMode::Add;  // 20261031 ZJH 加入还是擦除，按下笔时定死
     };
 
-    Kind               m_kind = Kind::None;
-    QString            m_strStation, m_strNode;
-    HalconCpp::HRegion m_hoInitial;
-    bool               m_bHasInitial = false;
-    QVector<Stroke>    m_vecStrokes;
+    Kind               m_kind = Kind::None;         // 20261031 ZJH 会话种类，None 表示没有会话
+    QString            m_strStation, m_strNode;     // 20261031 ZJH 目标工位与目标节点
+    HalconCpp::HRegion m_hoInitial;                 // 20261031 ZJH 盘上原有的那份区域
+    bool               m_bHasInitial = false;       // 20261031 ZJH 有没有初始区域
+    QVector<Stroke>    m_vecStrokes;                // 20261031 ZJH 按先后排列的各笔
 };
 
 }

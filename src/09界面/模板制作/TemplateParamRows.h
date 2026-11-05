@@ -25,7 +25,7 @@ struct TplParamRow {
     QString        strKey;               // 参数键
     abi::ParamSpec spec;                 // 规格（名称、类型、上下界、档位）
     QVariant       varValue;             // 此刻的值（草稿里改过的优先，否则线上）
-    bool           bAutoCapable = false; // 有「0 = 自动」这一档
+    bool           bAutoCapable = false;  // 有「0 = 自动」这一档
     bool           bAuto = false;        // 此刻是自动（值为 0）
     QString        strAutoValue;         // 自动成了多少（线上是自动、这份模型读得回时才有；手填训出来的值不是「自动值」）
     QString        strBasis;             // 自动值的依据（人话）

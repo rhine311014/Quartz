@@ -29,6 +29,7 @@
 
 namespace quartz::link {
 
+// 20261031 ZJH 从机代理：收主机命令派给本机工位，把结果缓起来再送回主机
 class SlaveAgent {
 public:
     // 20260913 ZJH 进程级动作（Start/Stop/SwitchProduct）不是某个工位的事，也不该由本类
@@ -44,6 +45,7 @@ public:
     // 由拥有者决定（发号器是按**相机**分的，而这条消息按工位寻址——那层映射归组合根）
     using PartBaseFn = std::function<bool(const QString& strStation, quint64 nNextPartNo, QString* pErr)>;
 
+    // 20261031 ZJH 从机代理参数
     struct Config {
         // 20260914 ZJH 失联缓冲上限（条），**架构文档 §8.7 的缺省**（HC6 落地时我写的是 512，
         // HC7 接线时核文档改回 1000）。按一条 10 fps 的线算约 100 s；再长的断网本来就该靠
@@ -60,13 +62,14 @@ public:
         bool bFlowVersionOnPush = true;
     };
 
+    // 20261031 ZJH 从机代理的累计计数，任意线程经 stats 读快照
     struct Stats {
-        quint64 nRecordsSent     = 0;
+        quint64 nRecordsSent     = 0;   // 20261031 ZJH 已交给发送通道并从缓冲摘掉的记录条数
         quint64 nRecordsBuffered = 0;   // 当前缓着几条
         quint64 nRecordsDropped  = 0;   // 环满丢掉的累计条数，随心跳上报
-        quint64 nCmdOk           = 0;
-        quint64 nCmdRejected     = 0;
-        quint64 nImageChunksSent = 0;
+        quint64 nCmdOk           = 0;   // 20261031 ZJH 照做成功的命令条数
+        quint64 nCmdRejected     = 0;   // 20261031 ZJH 被拒的命令条数
+        quint64 nImageChunksSent = 0;   // 20261031 ZJH 已发出的图像分片数
     };
 
     // 20260914 ZJH HC7：吃 ILinkSender 而不是 LinkSession，理由同 RemoteExecutor
@@ -76,10 +79,10 @@ public:
     // （而不是静默丢——主机会以为它照做了）。指针只是借用，所有权在组合根
     void addStation(const QString& strStation, IStationExecutor* pExecutor);
 
-    void setControl(ControlFn fn) { m_control = std::move(fn); }
-    void setImageProvider(ImageFn fn) { m_image = std::move(fn); }
-    void setPartBase(PartBaseFn fn) { m_partBase = std::move(fn); }
-    void setStatusProvider(StatusFn fn);
+    void setControl(ControlFn fn) { m_control = std::move(fn); }  // 20261031 ZJH 记下控制回调，不接则控制命令一律拒
+    void setImageProvider(ImageFn fn) { m_image = std::move(fn); }  // 20261031 ZJH 记下取图回调，不接则取图请求一律拒
+    void setPartBase(PartBaseFn fn) { m_partBase = std::move(fn); }  // 20261031 ZJH 记下件号对齐回调，不接则 PartBase 一律拒
+    void setStatusProvider(StatusFn fn);  // 20261031 ZJH 记下心跳运行状况的提供者
     // 20261018 ZJH Q13f-T1（设计 R3）：本机产线此刻的状态（状态码、状态位、出错原因），随每拍心跳报给主机。**任意线程**（组合根在 stateChanged 时调）；
     // 没调过 = 心跳不带 line 段（主机当「不知道」）
     void setLineStatus(int nCode, quint16 nBits, const QString& strError);
@@ -113,38 +116,38 @@ public:
     // 20260913 ZJH 推进：补发缓冲。与本目录其它类一样**不自己起线程**，由拥有者按节拍调
     void poll(qint64 nNowUs);
 
-    Stats stats() const;
+    Stats stats() const;  // 20261031 ZJH 计数的快照，加锁读
 
 private:
     // 20260913 ZJH 每条命令都回一条 Ack，nAckSeq 是那条命令帧的 seq。
     // 没有它的话，主机那边 `send()` 返回的 true 只是「发出去了」，永远等不到「做成了没有」
     void ack(quint32 nCmdSeq, bool bOk, const QString& strError);
-    IStationExecutor* executorOf(const QString& strStation) const;
-    void handlePushFlow(const LinkFrame& f);
-    void handleSetParam(const LinkFrame& f);
-    void handleTrigger(const LinkFrame& f);
-    void handleControl(const LinkFrame& f);
-    void handleRequestImage(const LinkFrame& f);
-    void handleTimeSync(const LinkFrame& f, qint64 nNowUs);
-    void handlePartBase(const LinkFrame& f);
+    IStationExecutor* executorOf(const QString& strStation) const;  // 20261031 ZJH 按工位名找执行器，没登记返回空
+    void handlePushFlow(const LinkFrame& f);                        // 20261031 ZJH 处理推方案命令
+    void handleSetParam(const LinkFrame& f);                        // 20261031 ZJH 处理改参数命令，受工位门约束
+    void handleTrigger(const LinkFrame& f);  // 20261031 ZJH 处理触发命令，受工位门约束
+    void handleControl(const LinkFrame& f);  // 20261031 ZJH 处理控制命令，只认三种动作
+    void handleRequestImage(const LinkFrame& f);                    // 20261031 ZJH 处理取图请求，按片发回图像字节
+    void handleTimeSync(const LinkFrame& f, qint64 nNowUs);         // 20261031 ZJH 处理对时请求，nNowUs 是收到的时刻 t2
+    void handlePartBase(const LinkFrame& f);                        // 20261031 ZJH 处理件号对齐命令
     // 20260913 ZJH 把一条记录编成 RunRecordMsg。像素一概不上线（LinkMessage.h 的明文），
     // 但 bHasFrame 照实带——主机要分得清「没检到」与「检出不合格」
     static QByteArray encodeRecord(const vision::RunRecord& rec, quint32 nFlowVersion);
-    void bufferLocked(const QByteArray& payload);
+    void bufferLocked(const QByteArray& payload);  // 20261031 ZJH 把一条已编码的记录放进失联缓冲，调用方须已持有 m_mutex
 
-    Config                             m_cfg;
-    ILinkSender*                       m_pSender;
-    QHash<QString, IStationExecutor*>  m_mapStations;
-    ControlFn                          m_control;
-    ImageFn                            m_image;
-    PartBaseFn                         m_partBase;
+    Config                             m_cfg;      // 20261031 ZJH 代理参数，构造时已夹过一次
+    ILinkSender*                       m_pSender;  // 20261031 ZJH 发消息的通道，借用不持有
+    QHash<QString, IStationExecutor*>  m_mapStations;  // 20261031 ZJH 工位名到执行器，执行器归组合根所有
+    ControlFn                          m_control;      // 20261031 ZJH 控制回调
+    ImageFn                            m_image;        // 20261031 ZJH 取图回调
+    PartBaseFn                         m_partBase;     // 20261031 ZJH 件号对齐回调
     // 20260914 ZJH 每个工位最后一次出结果的件号，随心跳上报供主机比对。
     // 受 m_mutex 保护：onRecord 在工位线程上写，heartbeatPayload 在链路线程上读
     QHash<QString, quint64>            m_mapLastPartNo;
     // 20260914 ZJH HC10：每个工位现在跑的方案指纹。受 m_mutex 保护：setFlowVersion 在
     // 装配期或链路线程（推方案）上写，onRecord 在工位线程上读，heartbeatPayload 在链路线程上读
     QHash<QString, quint32>            m_mapFlowVersion;
-    StatusFn                           m_status;
+    StatusFn                           m_status;             // 20261031 ZJH 心跳运行状况的提供者
     // 20261018 ZJH Q13f-T1：产线状态快照（受 m_mutex 保护：setLineStatus 在界面线程写，heartbeatPayload 在链路线程读）
     bool                               m_bHasLine = false;   // 20261018 ZJH 设过没有
     int                                m_nLineCode = 0;      // 20261018 ZJH 状态码
@@ -154,8 +157,8 @@ private:
     mutable QMutex                     m_gateMutex;
     bool                               m_bStationsOpen = true;   // 20261018 ZJH 门开着（缺省开：不经装配器的用法与原来一样）
     mutable QMutex                     m_mutex;    // 护缓冲与统计（onRecord 任意线程）
-    QList<QByteArray>                  m_lstBuffer;
-    Stats                              m_stats;
+    QList<QByteArray>                  m_lstBuffer;              // 20261031 ZJH 待上送的记录，最旧的在前
+    Stats                              m_stats;                  // 20261031 ZJH 累计计数，受 m_mutex 保护
 };
 
 }

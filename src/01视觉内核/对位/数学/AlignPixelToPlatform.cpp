@@ -34,7 +34,7 @@ AlignStatus checkConvertSupported(const PlatformParam& plat, CalibMarkPatternMod
 
 // 20261014 ZJH Q10b-T1 相机跟着旋转中心走（随 XY / 眼在手上）
 bool cameraFollows(const PlatformParam& plat) {
-    return plat.eCam == CamPlatformType::ShareXY || plat.eCam == CamPlatformType::ShareXYD;
+    return plat.eCam == CamPlatformType::ShareXY || plat.eCam == CamPlatformType::ShareXYD;  // 20261031 ZJH 随 XY 或眼在手上
 }
 
 // 20261014 ZJH Q10b-T1 相机这一拍相对标定那一刻转了多少：眼在手上 θc = s_D·(a_d − Q_d)；其余 0
@@ -64,6 +64,7 @@ Vec2 axisDeltaToPlatformXY(const Vec2& vAxisDelta, const AxisSign& sign) {
     return Vec2{applySign(vAxisDelta.dX, sign.nX), applySign(vAxisDelta.dY, sign.nY)};  // 20261005 ZJH s ⊙ Δ
 }
 
+// 20261031 ZJH 平台增量换成轴增量：逐轴乘符号，XDPY 类再翻 Y
 Axis3 platformDeltaToAxis(const Pose& poseDelta, const AxisSign& sign, PlatformType eType) {
     Axis3 axisOut{applySign(poseDelta.dX, sign.nX), applySign(poseDelta.dY, sign.nY),
                   applySign(poseDelta.dDeg, sign.nD)};  // 20261005 ZJH × s
@@ -135,10 +136,12 @@ AlignStatus imageToPlatform(const CalibInfo& calib, const PlatformParam& plat, C
     return AlignStatus::Ok;  // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 由位置下标与扩展序号算标定槽号
 int calibSlotIndex(int nPosIndex, int nMarkNum, int nExIndex) {
     return nPosIndex + nMarkNum * nExIndex;  // 20261005 ZJH c = i + N·e
 }
 
+// 20261031 ZJH 判断某个标定槽是否属于目标侧
 bool isTargetSlot(int nSlot, int nMarkNum, bool bSeparate) {
     // 20261005 ZJH 不分离、或 N 非法、或槽号为负：没有目标槽
     if (!bSeparate || nMarkNum <= 0 || nSlot < 0) {
@@ -147,6 +150,7 @@ bool isTargetSlot(int nSlot, int nMarkNum, bool bSeparate) {
     return (nSlot % nMarkNum) >= nMarkNum / 2;  // 20261005 ZJH 余数落在后半
 }
 
+// 20261031 ZJH 按槽号把像素坐标换成平台坐标：先核槽号、标定参数与支持范围，再进单槽换算
 AlignStatus imageToPlatformSlot(const std::vector<CalibInfo>& vecCalib, const std::vector<CalibParam>& vecParam,
                                 const PlatformParam& plat, const SlotLayout& layout, int nSlot, const CoordPos& img,
                                 const Axis3& axisCur, CoordPos* pOut) {
@@ -191,6 +195,7 @@ AlignStatus imageToPlatformSlot(const std::vector<CalibInfo>& vecCalib, const st
     return imageToPlatform(calib, plat, param.eMarkPattern, img, axisCur, pOut, pBenchOverride);
 }
 
+// 20261031 ZJH 对位时把对象各位置的像素结果逐个换成平台坐标，失败的位置保留旧值
 AlignStatus objectPlatformPosForAlign(const std::vector<CalibInfo>& vecCalib, const std::vector<CalibParam>& vecParam,
                                       const PlatformParam& plat, const SlotLayout& layout, int nExIndex,
                                       const std::vector<CoordPos>& vecImg, const std::vector<Axis3>& vecAxis,
@@ -269,14 +274,14 @@ int objectAxisIndexForTarget(AlignCase eCase, TargetMoveType eMove, int nTargetI
     // 20261005 ZJH 按分派情形取对象轴位
     if (eCase == AlignCase::NotSeparate) {
         nIndex = bByPlatform ? nTargetIndex : nObjAxisCount - 1;  // 20261005 ZJH Case1：[i] 或 [K−1]
-    } else if (eCase == AlignCase::SeparateVirtual) {
+    } else if (eCase == AlignCase::SeparateVirtual) {             // 20261031 ZJH 分离且位置虚拟
         const int nHalf = nMarkNum / 2;  // 20261006 ZJH P2-3 Case3：N/2
         // 20261006 ZJH N/2 为 0 时取模无意义
         if (nHalf <= 0) {
             return -1;  // 20261006 ZJH 非法
         }
         nIndex = nTargetIndex % nHalf;  // 20261006 ZJH Case3：恒 [i mod N/2]，不看随平台（BAT:36024-36025）
-    } else {
+    } else {            // 20261031 ZJH 分离、非虚拟
         const int nHalf = nMarkNum / 2;  // 20261005 ZJH N/2
         // 20261005 ZJH N/2 为 0 时取模无意义
         if (bByPlatform && nHalf <= 0) {
@@ -291,6 +296,7 @@ int objectAxisIndexForTarget(AlignCase eCase, TargetMoveType eMove, int nTargetI
     return nIndex;  // 20261005 ZJH 返回下标
 }
 
+// 20261031 ZJH 算目标侧的轴位修正量：对象拍照轴位与目标拍照轴位之差，再按平台类型套规则
 AlignStatus targetAxisCorrection(const std::vector<Axis3>& vecObjAxis, const Axis3& axisTar, int nTargetIndex, int nMarkNum,
                                  const AxisSign& sign, const TargetAxisRule& rule, Vec2* pvDelta) {
     // 20261005 ZJH 输出指针与对象轴位校验
@@ -318,23 +324,23 @@ AlignStatus targetAxisCorrection(const std::vector<Axis3>& vecObjAxis, const Axi
     // 20261005 ZJH 按平台类型套规则表（02 §2.5.3）
     if (rule.eType == PlatformType::XDPY || rule.eType == PlatformType::XDPY1) {
         vDelta.dY = 0.0;  // 20261005 ZJH Y 平台不带产品：Δy = 0
-    } else if (rule.eType == PlatformType::XYPD || rule.eType == PlatformType::X || rule.eType == PlatformType::Y) {
+    } else if (rule.eType == PlatformType::XYPD || rule.eType == PlatformType::X || rule.eType == PlatformType::Y) {  // 20261031 ZJH XYPD、X、Y 平台
         vDelta = Vec2{};  // 20261005 ZJH 坐标系固定在世界：不修
-    } else if (rule.eType == PlatformType::XY) {
+    } else if (rule.eType == PlatformType::XY) {        // 20261031 ZJH XY 平台
         // 20261005 ZJH XY：Case1 单相机多 Mark 未焊接时用对象最后轴位且反号，其余情形 0
         if (bCase1 && rule.bXySingleCamMultiMarkNoWeld) {
             const Axis3& axisLast = vecObjAxis.back();  // 20261005 ZJH A_obj,last
             const Vec2 vLast = axisDeltaToPlatformXY(Vec2{axisLast.dX - axisTar.dX, axisLast.dY - axisTar.dY}, sign);  // 20261005 ZJH s⊙(A_last − A_tar)
             vDelta = -vLast;  // 20261005 ZJH 反号（BAT:33641-33642）
-        } else {
+        } else {              // 20261031 ZJH 其余情形
             vDelta = Vec2{};  // 20261005 ZJH 不修
         }
-    } else if (bCase1) {
+    } else if (bCase1) {      // 20261031 ZJH Case1 的其它平台
         // 20261005 ZJH Case1 其它平台：手动标定的位置不修
         if (rule.bManualCalibMode) {
             vDelta = Vec2{};  // 20261005 ZJH 不修
         }
-    } else {
+    } else {                  // 20261031 ZJH 非 Case1（分离）的其它平台
         // 20261005 ZJH Case2 其它平台：手动标定、或固定虚拟坐标 ∧ 像素映射，不修
         if (rule.bManualCalibMode || rule.bFixedVirtualPixelMap) {
             vDelta = Vec2{};  // 20261005 ZJH 不修
@@ -342,6 +348,7 @@ AlignStatus targetAxisCorrection(const std::vector<Axis3>& vecObjAxis, const Axi
     }
     // 20261005 ZJH Case2 目标固定补偿开启：再扣标定轴差 s⊙(Q_obj,0 − Q_tar,N/2)（BAT:34566-34581，平台规则之后执行）
     if (!bCase1 && rule.bEnableTargetFixOffset) {
+        // 20261031 ZJH 对象首位与目标后半首位的标定轴位差，乘轴向符号
         const Vec2 vCalibShift = axisDeltaToPlatformXY(
             Vec2{rule.axisObjCalib0.dX - rule.axisTarCalibHalf.dX, rule.axisObjCalib0.dY - rule.axisTarCalibHalf.dY}, sign);  // 20261005 ZJH 标定轴差
         vDelta = vDelta - vCalibShift;  // 20261005 ZJH Δ −= s⊙ΔQ
@@ -350,6 +357,7 @@ AlignStatus targetAxisCorrection(const std::vector<Axis3>& vecObjAxis, const Axi
     return AlignStatus::Ok;  // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 把轴位修正量从目标点及其辅助点上减掉
 CoordPos applyTargetAxisCorrection(const CoordPos& posTarget, const Vec2& vDelta) {
     CoordPos posOut = posTarget;  // 20261005 ZJH 复制（角度不动）
     posOut.vPos = posTarget.vPos - vDelta;  // 20261005 ZJH 主点 T' = T − Δ
@@ -373,10 +381,12 @@ int alignErrorUiCode(AlignError eErr) {
     return 0;  // 20261005 ZJH None 等无界面号
 }
 
+// 20261031 ZJH 拼「Err:码 」前缀，接在状态栏与日志的错误说明前面
 std::string alignErrorPrefix(AlignError eErr) {
     return "Err:" + std::to_string(static_cast<int>(eErr)) + " ";  // 20261005 ZJH "Err:%d "
 }
 
+// 20261031 ZJH 整数转对位错误码，只认 0 与负 1 到负 10
 bool alignErrorFromInt(int nCode, AlignError* pErr) {
     // 20261005 ZJH 合法范围：0 与 −10…−1
     if (pErr == nullptr || nCode > 0 || nCode < static_cast<int>(AlignError::PlatformOffsetCalcFailed)) {

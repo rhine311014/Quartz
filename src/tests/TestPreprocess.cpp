@@ -468,3 +468,95 @@ TEST_CASE("Q16c-P4 preprocess gray map: invert, gain / offset, 8-bit scaled / cl
     CHECK(o1 == o2);
     CHECK(o1.value(QStringLiteral("grayMap")).toString() == QStringLiteral("range8"));
 }
+
+// 20261029 ZJH 全仓审核 A5 第 10 条（先红后绿）：帧平均原先只看像素类型（非 byte 拒绝）、不看通道数——彩色相机（图像源关了「转灰度」）
+// + frameAvg ≥ 2 时 GetImagePointer1 只取第 1 通道（R），前 N−1 帧出原彩图，攒满那一帧起悄悄变成单通道 R 平均图，
+// 下游颜色提取 / 颜色识别从第 N 帧起报「要彩色图」，灰度算子突然改看 R 通道。「悄悄跳过不如明确拒绝」那条原则同样适用
+TEST_CASE("预处理 A5-10: 帧平均遇多通道 byte 图要拒绝——不许攒满后悄悄变成只平均第 1 通道的单通道图") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    std::unique_ptr<ITool> pTool = loadPreprocess(registry);                   // 20261029 ZJH 被测实例
+    REQUIRE(pTool);
+    QString strErr;                                                            // 20261029 ZJH applyParams 的拒绝原因
+    ParamSet ps;                                                               // 20261029 ZJH 只开帧平均
+    ps.set("frameAvg", 2);                                                     // 20261029 ZJH 两帧一组：第 2 帧就攒满
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    // 20261029 ZJH 三通道 byte 彩图：R 40、G 120、B 200（三个通道各不相同，混成一个通道一眼可见）
+    HImage hoR, hoG, hoB;                                                      // 20261029 ZJH 三个通道
+    hoR.GenImageConst("byte", 64, 48); hoR = hoR.ScaleImage(0.0, 40.0);        // 20261029 ZJH R
+    hoG.GenImageConst("byte", 64, 48); hoG = hoG.ScaleImage(0.0, 120.0);       // 20261029 ZJH G
+    hoB.GenImageConst("byte", 64, 48); hoB = hoB.ScaleImage(0.0, 200.0);       // 20261029 ZJH B
+    const HImage hoColor = hoR.Compose3(hoG, hoB);                             // 20261029 ZJH 合成三通道彩图
+    REQUIRE(hoColor.CountChannels().L() == 3);                                 // 20261029 ZJH 前提：真是三通道
+    ResultTable tab;                                                           // 20261029 ZJH 同一张表连跑两帧（攒满那一帧是第 2 帧）
+    for (int nFrame = 1; nFrame <= 2; ++nFrame) {
+        CAPTURE(nFrame);
+        ToolStatus st = ToolStatus::Ok;                                        // 20261029 ZJH 本帧状态
+        QString strRunErr;                                                     // 20261029 ZJH 本帧报文
+        const HImage hoOut = runOnce(pTool.get(), tab, hoColor, &st, &strRunErr);   // 20261029 ZJH 跑一帧
+        INFO("第 " << nFrame << " 帧：状态 " << static_cast<int>(st) << "，报文 " << strRunErr.toStdString()
+             << "，输出通道数 " << (hoOut.IsInitialized() ? hoOut.CountChannels().L() : -1));
+        // 20261029 ZJH 关键判据：两帧都明确拒绝（修前第 1 帧 Ok 出彩图、第 2 帧 Ok 出单通道 R 平均图）
+        CHECK(st == ToolStatus::ConfigError);
+        CHECK(strRunErr.contains(QStringLiteral("通道")));                     // 20261029 ZJH 说清是通道数的问题
+    }
+    // 20261029 ZJH 关掉帧平均：同一张彩图原样放行（拒绝只针对帧平均，不是不收彩图）
+    ps.set("frameAvg", 1);                                                     // 20261029 ZJH 关帧平均
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tabOff;                                                        // 20261029 ZJH 新表
+    const HImage hoOff = runOnce(pTool.get(), tabOff, hoColor);                // 20261029 ZJH 必须 Ok（runOnce 内 REQUIRE）
+    CHECK(hoOff.CountChannels().L() == 3);                                     // 20261029 ZJH 彩图原样出去
+}
+
+// 20261029 ZJH 审核 P3b1（P2d2 相邻报告，先红后绿）：输出统计 mean / deviation 原先经 GetImagePointer1 只扫第 1 通道（R）——
+// 彩色相机（图像源关了「转灰度」）上蓝光 / 绿光的增益漂了，这两个数纹丝不动，「照明 / 增益有没有漂」那条用途落空。
+// 改为全部通道的样本合起来统计（与本节点第⑥段「彩图三个通道合起来量区间」同一口径）。判据：R 40 / G 120 / B 200 各一半亮暗格的彩图，
+// 均值与标准差等于三个通道全部像素一起朴素累加的参考值（修前均值只有 R 通道的值）；只把蓝通道整体提亮，均值必须跟着变
+TEST_CASE("预处理 P3b1: 彩图的 mean / deviation 按全部通道合起来统计，不是只看第 1 通道") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    std::unique_ptr<ITool> pTool = loadPreprocess(registry);                   // 20261029 ZJH 被测实例
+    REQUIRE(pTool);                                                            // 20261029 ZJH 插件里必须有预处理
+    QString strErr;                                                            // 20261029 ZJH applyParams 的拒绝原因
+    REQUIRE_MESSAGE(pTool->applyParams(ParamSet(), &strErr), strErr.toStdString());   // 20261029 ZJH 全关：输出 = 输入
+    // 20261029 ZJH 造一个通道：底灰 dBase，左半边再加 30（每个通道内部也有波动，标准差不是纯通道间差）
+    auto channelOf = [](double dBase) {
+        HImage hoCh; hoCh.GenImageConst("byte", 64, 48);                       // 20261029 ZJH 64×48 全 0
+        hoCh = hoCh.ScaleImage(0.0, dBase);                                    // 20261029 ZJH 整幅填底灰
+        HRegion hoLeft; hoLeft.GenRectangle1(0.0, 0.0, 47.0, 31.0);           // 20261029 ZJH 左半边
+        return hoCh.PaintRegion(hoLeft, dBase + 30.0, "fill");                 // 20261029 ZJH 左半边 +30
+    };
+    // 20261029 ZJH 朴素参考：三个通道全部像素一起累加
+    auto refStats = [](const HImage& hoImg, double* pMean, double* pStd) {
+        double dSum = 0.0, dSumSq = 0.0, dN = 0.0;                             // 20261029 ZJH 和、平方和、样本数
+        // 20261029 ZJH 逐通道
+        for (Hlong k = 1; k <= hoImg.CountChannels().L(); ++k) {
+            const std::vector<std::uint8_t> vec = pixelsOf(hoImg.AccessChannel(k));   // 20261029 ZJH 这一通道的像素
+            // 20261029 ZJH 逐像素累加
+            for (std::uint8_t v : vec) { dSum += v; dSumSq += static_cast<double>(v) * v; }
+            dN += static_cast<double>(vec.size());                             // 20261029 ZJH 样本数
+        }
+        *pMean = dSum / dN;                                                    // 20261029 ZJH 均值
+        *pStd = std::sqrt(dSumSq / dN - *pMean * *pMean);                      // 20261029 ZJH 总体标准差（与节点同式）
+    };
+    const HImage hoColor = channelOf(40.0).Compose3(channelOf(120.0), channelOf(200.0));   // 20261029 ZJH R 40 / G 120 / B 200
+    REQUIRE(hoColor.CountChannels().L() == 3);                                 // 20261029 ZJH 前提：真是三通道
+    ResultTable tab;                                                           // 20261029 ZJH 结果表
+    runOnce(pTool.get(), tab, hoColor);                                        // 20261029 ZJH 跑一帧（必须 Ok）
+    double dMean = 0.0, dStd = 0.0;                                            // 20261029 ZJH 参考值
+    refStats(hoColor, &dMean, &dStd);                                          // 20261029 ZJH 三通道合起来算
+    const double dGotMean = tab.scalar("预处理.mean")[0].toDouble();           // 20261029 ZJH 节点给的均值
+    const double dGotStd = tab.scalar("预处理.deviation")[0].toDouble();       // 20261029 ZJH 节点给的标准差
+    INFO("节点 mean=" << dGotMean << " deviation=" << dGotStd << "；参考 mean=" << dMean << " deviation=" << dStd);
+    // 20261029 ZJH 关键判据：与三通道合起来的参考一致（修前 mean = 55 只是 R 通道、deviation = 15 也只是 R 通道）
+    CHECK(dGotMean == doctest::Approx(dMean).epsilon(1e-9));
+    CHECK(dGotStd == doctest::Approx(dStd).epsilon(1e-9));
+    // 20261029 ZJH 只把蓝通道整体提亮 20（R 不动）：均值必须跟着涨 20/3（修前只看 R，纹丝不动）
+    const HImage hoBlueUp = channelOf(40.0).Compose3(channelOf(120.0), channelOf(220.0));   // 20261029 ZJH B 200 → 220
+    runOnce(pTool.get(), tab, hoBlueUp);                                       // 20261029 ZJH 再跑一帧
+    CHECK(tab.scalar("预处理.mean")[0].toDouble() == doctest::Approx(dGotMean + 20.0 / 3.0).epsilon(1e-9));
+    // 20261029 ZJH 对照：单通道图照旧（逐字等于原来的单通道统计）
+    const HImage hoGray = channelOf(40.0);                                     // 20261029 ZJH 单通道
+    runOnce(pTool.get(), tab, hoGray);                                         // 20261029 ZJH 跑一帧
+    refStats(hoGray, &dMean, &dStd);                                           // 20261029 ZJH 单通道参考
+    CHECK(tab.scalar("预处理.mean")[0].toDouble() == doctest::Approx(dMean).epsilon(1e-9));
+    CHECK(tab.scalar("预处理.deviation")[0].toDouble() == doctest::Approx(dStd).epsilon(1e-9));
+}

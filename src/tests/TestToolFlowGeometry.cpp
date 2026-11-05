@@ -39,16 +39,16 @@ FlowNode mk(const QString& strName, const QString& strType) {
 // 20261011 ZJH 连一条边
 void link(Flow& f, const QString& a, const QString& b) { f.edges << FlowEdge{a, b}; }
 
-// 20261011 ZJH 原型第 7 版的那条：图像源 → 形状匹配 → 位置修正 → {卡尺, 斑点} → 判定
+// 20261011 ZJH 原型第 7 版的那条：图像源 → 形状匹配 → 几何运算 → {卡尺, 斑点} → 判定（20261103 ZJH 中间原是位置修正，随它删掉换成同样有 nodeA 引用、不吃图的几何运算；排布与连线判据只看拓扑）
 Flow protoFlow() {
     Flow f;
     f.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << mk(QStringLiteral("形状匹配"), QStringLiteral("ShapeMatch"))
-            << mk(QStringLiteral("位置修正"), QStringLiteral("Fixture")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"))
+            << mk(QStringLiteral("几何运算"), QStringLiteral("GeoCalc")) << mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"))
             << mk(QStringLiteral("斑点"), QStringLiteral("Blob")) << mk(QStringLiteral("判定"), QStringLiteral("Judge"));
     link(f, QStringLiteral("图像源"), QStringLiteral("形状匹配"));
-    link(f, QStringLiteral("形状匹配"), QStringLiteral("位置修正"));
-    link(f, QStringLiteral("位置修正"), QStringLiteral("卡尺"));
-    link(f, QStringLiteral("位置修正"), QStringLiteral("斑点"));
+    link(f, QStringLiteral("形状匹配"), QStringLiteral("几何运算"));
+    link(f, QStringLiteral("几何运算"), QStringLiteral("卡尺"));
+    link(f, QStringLiteral("几何运算"), QStringLiteral("斑点"));
     link(f, QStringLiteral("卡尺"), QStringLiteral("判定"));
     link(f, QStringLiteral("斑点"), QStringLiteral("判定"));
     return f;
@@ -109,7 +109,7 @@ TEST_CASE("Q2b-T1 排布：分叉两格、汇合居中——原型第 7 版那�
     CHECK(lay.nRows == 5);
     CHECK(approxEq(lay.mapCell.value(QStringLiteral("图像源")).dX, 0.5));
     CHECK(approxEq(lay.mapCell.value(QStringLiteral("形状匹配")).dX, 0.5));
-    CHECK(approxEq(lay.mapCell.value(QStringLiteral("位置修正")).dX, 0.5));
+    CHECK(approxEq(lay.mapCell.value(QStringLiteral("几何运算")).dX, 0.5));
     CHECK(approxEq(lay.mapCell.value(QStringLiteral("卡尺")).dX, 0.0));
     CHECK(approxEq(lay.mapCell.value(QStringLiteral("斑点")).dX, 1.0));
     CHECK(approxEq(lay.mapCell.value(QStringLiteral("判定")).dX, 0.5));
@@ -233,8 +233,8 @@ TEST_CASE("Q2b-T1 连线分类：条件源 = 门；输入图 / 判定点名 = �
     CHECK(toolEdgeKind(f, &reg(), QStringLiteral("条件"), QStringLiteral("复判")) == ToolEdgeKind::Gate);
     CHECK(toolEdgeKind(f, &reg(), QStringLiteral("卡尺"), QStringLiteral("判定")) == ToolEdgeKind::Data);
     CHECK(toolEdgeKind(f, &reg(), QStringLiteral("斑点"), QStringLiteral("判定")) == ToolEdgeKind::Trigger);
-    // 20261011 ZJH 卡尺跟随基准、位置修正是它的第一个前驱
-    CHECK(toolEdgeKind(f, &reg(), QStringLiteral("位置修正"), QStringLiteral("卡尺")) == ToolEdgeKind::Data);
+    // 20261011 ZJH 卡尺跟随基准、几何运算是它的第一个前驱
+    CHECK(toolEdgeKind(f, &reg(), QStringLiteral("几何运算"), QStringLiteral("卡尺")) == ToolEdgeKind::Data);
     // 20261011 ZJH 形状匹配缺省读「图像源.image」
     CHECK(toolEdgeKind(f, &reg(), QStringLiteral("图像源"), QStringLiteral("形状匹配")) == ToolEdgeKind::Data);
     // 20261011 ZJH 卡尺再加一个第二前驱（图像源以外的、它不读的）：触发
@@ -262,8 +262,8 @@ TEST_CASE("Q2b-T1 搜索：按实例名或类型显示名、不分大小写、�
     CHECK(toolFlowSearch(lay, f, QStringLiteral("width"), fnDisplay) == QStringList{QStringLiteral("Width")});
     CHECK(toolFlowSearch(lay, f, QStringLiteral("卡尺"), fnDisplay) == QStringList{QStringLiteral("Width")});   // 20261011 ZJH 按类型显示名
     CHECK(toolFlowSearch(lay, f, QStringLiteral("blob"), fnDisplay) == QStringList{QStringLiteral("斑点")});
-    const QStringList lstAll = toolFlowSearch(lay, f, QStringLiteral("位"), fnDisplay);   // 20261011 ZJH 位置修正
-    CHECK(lstAll == QStringList{QStringLiteral("位置修正")});
+    const QStringList lstAll = toolFlowSearch(lay, f, QStringLiteral("几何"), fnDisplay);   // 20261011 ZJH 几何运算（20261103 ZJH 原是位置修正，随它删掉换成几何运算）
+    CHECK(lstAll == QStringList{QStringLiteral("几何运算")});
     CHECK(toolFlowSearch(lay, f, QString(), fnDisplay).isEmpty());   // 20261011 ZJH 空查询不中
 }
 

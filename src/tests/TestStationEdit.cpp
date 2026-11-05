@@ -139,6 +139,68 @@ TEST_CASE("P2-a3 add inspection station: the line gate refuses before anything c
     CHECK(pLog->nAfter == 1);
 }
 
+// 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：加工位框这一行的图像来源——
+// 对位行：建好之后、重装之前名下每个位置工位都读它（重装那一刻看得到）；检测行：写进它的图像源；相机：什么都不写
+TEST_CASE("P5-5 addStationRow: an align row's image source reaches every position station before the reassembly; an inspection row's reaches its image source; camera writes nothing") {
+    Solution sol = twoStations();
+    auto pLog = std::make_shared<HookLog>();
+    app::StationEditHooks h = hooksOf(pLog);
+    QStringList lstSeen;   // 20261104 ZJH 重装那一刻各位置工位第一个图像源的「来源|路径」
+    h.fnReassemble = [&sol, &lstSeen, pLog](QString*) {
+        ++pLog->nReassemble;
+        lstSeen.clear();
+        for (const StationDef& st : sol.stations) {
+            if (vision::assemblyOwnerOf(st) != QStringLiteral("对位1")) continue;   // 20261104 ZJH 只看新对位工位名下的
+            for (const FlowNode& n : st.flow.nodes) {
+                if (n.strType != QLatin1String("ImageSource")) continue;
+                lstSeen << n.params.value(QStringLiteral("source")).toString() + QLatin1Char('|') + n.params.value(QStringLiteral("imageFile")).toString();
+                break;
+            }
+        }
+        return true;
+    };
+    ui::NewStationRow row;   // 20261104 ZJH 对位行、2 个位置、读图片文件夹
+    row.bAlign = true;
+    row.strName = QStringLiteral("对位1");
+    row.lstCameras = {QStringLiteral("C1")};
+    row.nPositions = 2;
+    row.strImageSource = QStringLiteral("folder");
+    row.strImageFile = QStringLiteral("D:/样图/对位");
+    QString strErr;
+    REQUIRE_MESSAGE(app::addStationRow(&sol, row, nullptr, h, &strErr), strErr.toStdString());
+    REQUIRE(pLog->nReassemble == 1);
+    CHECK(lstSeen.size() >= 2);
+    CHECK(lstSeen == QStringList(lstSeen.size(), QStringLiteral("folder|D:/样图/对位")));   // 20261104 ZJH 重装那一刻已经带上
+    ui::NewStationRow rowInsp;   // 20261104 ZJH 检测行、单张图片
+    rowInsp.strName = QStringLiteral("S3");
+    rowInsp.lstCameras = {QStringLiteral("C3")};
+    rowInsp.strImageSource = QStringLiteral("file");
+    rowInsp.strImageFile = QStringLiteral("D:/样图/1.png");
+    REQUIRE_MESSAGE(app::addStationRow(&sol, rowInsp, nullptr, h, &strErr), strErr.toStdString());
+    const StationDef* pS3 = sol.station(QStringLiteral("S3"));
+    REQUIRE(pS3 != nullptr);
+    CHECK(pS3->flow.nodes[0].params.value(QStringLiteral("source")).toString() == QStringLiteral("file"));
+    CHECK(pS3->flow.nodes[0].params.value(QStringLiteral("imageFile")).toString() == QStringLiteral("D:/样图/1.png"));
+    ui::NewStationRow rowCam;    // 20261104 ZJH 对位行、相机：位置工位不写来源
+    rowCam.bAlign = true;
+    rowCam.strName = QStringLiteral("对位2");
+    rowCam.lstCameras = {QStringLiteral("C2")};
+    rowCam.nPositions = 2;
+    rowCam.strImageSource = QStringLiteral("camera");
+    rowCam.strImageFile = QStringLiteral("D:/样图/对位");
+    REQUIRE_MESSAGE(app::addStationRow(&sol, rowCam, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    int nCamSources = 0;   // 20261104 ZJH 评审 L9：真看到了对位2 名下的图像源（不是一个都没遍历到）
+    for (const StationDef& st : sol.stations) {
+        if (vision::assemblyOwnerOf(st) != QStringLiteral("对位2")) continue;
+        for (const FlowNode& n : st.flow.nodes) {
+            if (n.strType != QLatin1String("ImageSource")) continue;
+            ++nCamSources;
+            CHECK_FALSE(n.params.contains(QStringLiteral("imageFile")));
+        }
+    }
+    CHECK(nCamSources >= 2);
+}
+
 TEST_CASE("P2-a3 addStationRow: row checks like the new-solution dialog, unknown cameras become simulated, a refusal backs them out byte for byte") {
     Solution sol = twoStations();
     const QByteArray baBefore = QJsonDocument(sol.toJson()).toJson();   // 20261024 ZJH 改前逐字节
@@ -309,4 +371,281 @@ TEST_CASE("P2-a3 alignment station: added through createAssembly behind the gate
     CHECK_FALSE(app::removeStationFromLine(&sol, strPos, nullptr, app::SiblingRecipes{{strSib2}, QStringLiteral("线A"), QString()}, hooksOf(pLog), &strErr));
     CHECK(sol.station(strPos) != nullptr);
     CHECK(keysOf(strSib2) == QStringList{strPos + QStringLiteral("/图像源")});
+}
+
+// 20261103 ZJH 用户 11-03「我无法配置单工位 4 相机，你这个只能单工位单相机」：图像源页加 / 移除相机、图像源接新相机的组合根那一跳
+TEST_CASE("11-03 station cameras on line: the gate refuses before anything changes; a new name becomes a simulated camera and the station lists it; reassembled once") {
+    Solution sol = twoStations();
+    const QByteArray baBefore = QJsonDocument(sol.toJson()).toJson();   // 20261103 ZJH 改前逐字节
+    auto pLog = std::make_shared<HookLog>();
+    QString strErr;
+    app::StationCameraEdit edit;   // 20261103 ZJH S1 加一台方案里没有的「相机9」
+    edit.strStation = QStringLiteral("S1");
+    edit.lstCameras = {QStringLiteral("C1"), QStringLiteral(" 相机9 ")};
+    pLog->bGateOk = false;   // 20261103 ZJH 受 PLC 控制、没接管
+    CHECK_FALSE(app::setStationCamerasOnLine(&sol, edit, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("工位的相机")));   // 20261103 ZJH 说法是「改工位的相机」，不借增删工位那一句
+    CHECK(strErr.contains(QStringLiteral("PLC")));
+    CHECK(QJsonDocument(sol.toJson()).toJson() == baBefore);   // 20261103 ZJH 一个字节不动（相机段也没记）
+    CHECK(pLog->nReassemble == 0);
+    pLog->bGateOk = true;
+    REQUIRE_MESSAGE(app::setStationCamerasOnLine(&sol, edit, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    CHECK(strErr.isEmpty());
+    CHECK(sol.station(QStringLiteral("S1"))->lstCameras == (QStringList{QStringLiteral("C1"), QStringLiteral("相机9")}));   // 20261103 ZJH 去了空白
+    CHECK(sol.cameras.value(QStringLiteral("相机9")).toObject().value(QStringLiteral("brand")).toString() == QStringLiteral("Sim"));   // 20261103 ZJH 记成模拟相机
+    CHECK(sol.isDirty());
+    CHECK(pLog->nReassemble == 1);
+    CHECK(pLog->nAfter == 1);
+    // 20261103 ZJH 顺带改读：S1 的图像源改读 C3（方案里有、工位还没用）——C3 进表、节点参数写上
+    edit.lstCameras = {QStringLiteral("C1"), QStringLiteral("相机9"), QStringLiteral("C3")};
+    edit.strSourceNode = QStringLiteral("图像源");
+    edit.strSourceCamera = QStringLiteral("C3");
+    REQUIRE_MESSAGE(app::setStationCamerasOnLine(&sol, edit, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    CHECK(sol.station(QStringLiteral("S1"))->lstCameras.size() == 3);
+    CHECK(sol.station(QStringLiteral("S1"))->flow.node(QStringLiteral("图像源"))->params.value(QStringLiteral("camera")).toString() == QStringLiteral("C3"));
+    CHECK(pLog->nReassemble == 2);
+}
+
+TEST_CASE("11-03 station cameras on line: removing a camera an image source reads is refused by name; switching that source in the same step lets it go; a source on the first-camera default does not hold anything") {
+    Solution sol = twoStations();
+    StationDef* pS1 = sol.station(QStringLiteral("S1"));
+    REQUIRE(pS1 != nullptr);
+    pS1->lstCameras = {QStringLiteral("C1"), QStringLiteral("C3"), QStringLiteral("相机9")};   // 20261103 ZJH 三台
+    FlowNode src2;   // 20261103 ZJH 第二个图像源读 C3
+    src2.strName = QStringLiteral("图像源 2");
+    src2.strType = QStringLiteral("ImageSource");
+    src2.params.set(QStringLiteral("camera"), QStringLiteral("C3"));
+    pS1->flow.nodes.push_back(src2);
+    sol.clearDirty();
+    const QByteArray baBefore = QJsonDocument(sol.toJson()).toJson();
+    auto pLog = std::make_shared<HookLog>();
+    QString strErr;
+    app::StationCameraEdit edit;
+    edit.strStation = QStringLiteral("S1");
+    edit.lstCameras = {QStringLiteral("C1"), QStringLiteral("相机9")};   // 20261103 ZJH 拿掉 C3（图像源 2 在读）
+    CHECK_FALSE(app::setStationCamerasOnLine(&sol, edit, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("图像源 2")));   // 20261103 ZJH 点名
+    CHECK(strErr.contains(QStringLiteral("C3")));
+    CHECK(QJsonDocument(sol.toJson()).toJson() == baBefore);
+    CHECK(pLog->nReassemble == 0);
+    edit.strSourceNode = QStringLiteral("图像源 2");   // 20261103 ZJH 同一步里把图像源 2 改读相机9：放行
+    edit.strSourceCamera = QStringLiteral("相机9");
+    REQUIRE_MESSAGE(app::setStationCamerasOnLine(&sol, edit, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    CHECK(sol.station(QStringLiteral("S1"))->lstCameras == (QStringList{QStringLiteral("C1"), QStringLiteral("相机9")}));
+    CHECK(sol.station(QStringLiteral("S1"))->flow.node(QStringLiteral("图像源 2"))->params.value(QStringLiteral("camera")).toString() == QStringLiteral("相机9"));
+    edit.strSourceCamera = QStringLiteral("C2");   // 20261103 ZJH 改读的相机不在改后的表里：拒
+    CHECK_FALSE(app::setStationCamerasOnLine(&sol, edit, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("C2")));
+    edit.strSourceCamera = QString();   // 20261103 ZJH 改回读第一台，同时只留 C1：参数空的图像源不挡
+    edit.lstCameras = {QStringLiteral("C1")};
+    REQUIRE_MESSAGE(app::setStationCamerasOnLine(&sol, edit, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    CHECK(sol.station(QStringLiteral("S1"))->lstCameras == QStringList{QStringLiteral("C1")});
+    CHECK(sol.station(QStringLiteral("S1"))->flow.node(QStringLiteral("图像源 2"))->params.value(QStringLiteral("camera")).toString().isEmpty());
+    edit.strSourceNode.clear();   // 20261103 ZJH 一台都不剩：拒
+    edit.lstCameras = {QStringLiteral("  ")};
+    CHECK_FALSE(app::setStationCamerasOnLine(&sol, edit, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("相机")));
+    edit.lstCameras = {QStringLiteral("C1")};   // 20261103 ZJH 顺带改的不是图像源：拒
+    edit.strSourceNode = QStringLiteral("没有这个");
+    CHECK_FALSE(app::setStationCamerasOnLine(&sol, edit, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("没有这个")));
+}
+
+TEST_CASE("11-03 station cameras on line: unknown, slave, file-source, multi-step capture and alignment stations are refused with where to change it") {
+    Solution sol = twoStations();
+    auto pLog = std::make_shared<HookLog>();
+    QString strErr;
+    app::StationCameraEdit edit;
+    edit.lstCameras = {QStringLiteral("C1"), QStringLiteral("相机9")};
+    edit.strStation = QStringLiteral("没有");   // 20261103 ZJH 不在
+    CHECK_FALSE(app::setStationCamerasOnLine(&sol, edit, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("没有")));
+    edit.strStation = QStringLiteral("S1");
+    StationDef* pS1 = sol.station(QStringLiteral("S1"));
+    REQUIRE(pS1 != nullptr);
+    pS1->strExecutor = QStringLiteral("slave:B");   // 20261103 ZJH 从机工位
+    CHECK_FALSE(app::setStationCamerasOnLine(&sol, edit, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("主机")));
+    pS1->strExecutor = QStringLiteral("local");
+    pS1->flow.node(QStringLiteral("图像源"))->params.set(QStringLiteral("source"), QStringLiteral("folder"));   // 20261103 ZJH 读文件夹
+    CHECK_FALSE(app::setStationCamerasOnLine(&sol, edit, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("图片文件")));
+    pS1->flow.node(QStringLiteral("图像源"))->params.set(QStringLiteral("source"), QStringLiteral("camera"));
+    pS1->vecCaptureSteps.push_back(CaptureStep());   // 20261103 ZJH 多帧采集
+    CHECK_FALSE(app::setStationCamerasOnLine(&sol, edit, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("多帧采集")));
+    pS1->vecCaptureSteps.clear();
+    pS1->extra.insert(QStringLiteral("assemblyOwner"), QStringLiteral("对位1"));   // 20261103 ZJH 对位工位的位置工位
+    CHECK_FALSE(app::setStationCamerasOnLine(&sol, edit, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("拍照位置表")));
+    CHECK(pLog->nReassemble == 0);
+    CHECK(sol.station(QStringLiteral("S1"))->lstCameras == QStringList{QStringLiteral("C1")});   // 20261103 ZJH 一直没动
+}
+
+TEST_CASE("11-03 review: adding a camera another station shares with a different trigger is refused before anything changes; a sibling recipe reading the removed camera is named; a file-reading source or a stray name does not block") {
+    Solution sol = twoStations();
+    REQUIRE(sol.setStationTrigger(QStringLiteral("S1"), TriggerMode::Software, 500, QStringLiteral("RisingEdge"), 0, nullptr));   // 20261103 ZJH S1 软触发，S2 连续
+    sol.clearDirty();
+    const QByteArray baBefore = QJsonDocument(sol.toJson()).toJson();
+    auto pLog = std::make_shared<HookLog>();
+    QString strErr;
+    app::StationCameraEdit edit;
+    edit.strStation = QStringLiteral("S1");
+    edit.lstCameras = {QStringLiteral("C1"), QStringLiteral("C2")};   // 20261103 ZJH 把 S2 的 C2 加进 S1：触发方式不同，共用不了
+    CHECK_FALSE(app::setStationCamerasOnLine(&sol, edit, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("相机不能这样接")));
+    CHECK(QJsonDocument(sol.toJson()).toJson() == baBefore);   // 20261103 ZJH 一个字节不动
+    CHECK(pLog->nReassemble == 0);
+    // 20261103 ZJH 同一流程另一份配方里「图像源 2」读 C3：从 S2 移除 C3 被拒、点名那份配方
+    StationDef* pS2 = sol.station(QStringLiteral("S2"));
+    REQUIRE(pS2 != nullptr);
+    pS2->lstCameras = {QStringLiteral("C2"), QStringLiteral("C3")};
+    FlowNode src2;
+    src2.strName = QStringLiteral("图像源 2");
+    src2.strType = QStringLiteral("ImageSource");
+    pS2->flow.nodes.push_back(src2);   // 20261103 ZJH 当前配方里读第一台
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strOther = tmp.path() + QStringLiteral("/配方B.recipe.json");
+    {
+        const QJsonObject oParams{{QStringLiteral("S2/图像源 2"), QJsonObject{{QStringLiteral("camera"), QStringLiteral("C3")}}}};
+        const QJsonObject o{{QStringLiteral("version"), 1}, {QStringLiteral("name"), QStringLiteral("配方B")}, {QStringLiteral("flow"), QStringLiteral("线A")}, {QStringLiteral("params"), oParams}};
+        QFile fOut(strOther);
+        REQUIRE(fOut.open(QIODevice::WriteOnly));
+        fOut.write(QJsonDocument(o).toJson());
+    }
+    app::StationCameraEdit rm;
+    rm.strStation = QStringLiteral("S2");
+    rm.lstCameras = {QStringLiteral("C2")};
+    rm.sib.strFlow = QStringLiteral("线A");
+    rm.sib.lstRecipePaths = {strOther};
+    CHECK_FALSE(app::setStationCamerasOnLine(&sol, rm, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("配方B")));
+    CHECK(strErr.contains(QStringLiteral("图像源 2")));
+    CHECK(sol.station(QStringLiteral("S2"))->lstCameras.size() == 2);
+    rm.sib = app::SiblingRecipes();   // 20261103 ZJH 不给配方表：只看当前配方（读第一台）——放行
+    REQUIRE_MESSAGE(app::setStationCamerasOnLine(&sol, rm, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    CHECK(sol.station(QStringLiteral("S2"))->lstCameras == QStringList{QStringLiteral("C2")});
+    // 20261103 ZJH 读文件的图像源写着 C3、读着不存在名字的写着「Ghost」：都不挡加 / 移除
+    pS2 = sol.station(QStringLiteral("S2"));
+    pS2->lstCameras = {QStringLiteral("C2"), QStringLiteral("C3")};
+    pS2->flow.node(QStringLiteral("图像源 2"))->params.set(QStringLiteral("source"), QStringLiteral("folder"));
+    pS2->flow.node(QStringLiteral("图像源 2"))->params.set(QStringLiteral("camera"), QStringLiteral("C3"));
+    FlowNode src3;
+    src3.strName = QStringLiteral("图像源 3");
+    src3.strType = QStringLiteral("ImageSource");
+    src3.params.set(QStringLiteral("camera"), QStringLiteral("Ghost"));
+    pS2->flow.nodes.push_back(src3);
+    REQUIRE_MESSAGE(app::setStationCamerasOnLine(&sol, rm, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());   // 20261103 ZJH 移除 C3
+    CHECK(sol.station(QStringLiteral("S2"))->lstCameras == QStringList{QStringLiteral("C2")});
+}
+
+// 20261103 ZJH U5（11-02 裁定「图像源页签能换相机、改触发，与设备页写同一处、进栈」）：图像源页改工位触发的组合根那一跳
+TEST_CASE("U5 station trigger on line: the gate refuses before anything changes; a simple mode is written like the device page (timeout / edge / delay kept) and reassembled once; the same mode does nothing") {
+    Solution sol = twoStations();
+    REQUIRE(sol.setStationTrigger(QStringLiteral("S1"), TriggerMode::Continuous, 1234, QStringLiteral("FallingEdge"), 7, nullptr));   // 20261103 ZJH 超时 / 边沿 / 延时都不是缺省
+    sol.clearDirty();
+    const QByteArray baBefore = QJsonDocument(sol.toJson()).toJson();   // 20261103 ZJH 改前逐字节
+    auto pLog = std::make_shared<HookLog>();
+    QString strErr;
+    pLog->bGateOk = false;   // 20261103 ZJH 受 PLC 控制、没接管
+    CHECK_FALSE(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Hardware, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("工位的触发")));
+    CHECK(QJsonDocument(sol.toJson()).toJson() == baBefore);   // 20261103 ZJH 一个字节不动
+    CHECK(pLog->nReassemble == 0);
+    pLog->bGateOk = true;
+    REQUIRE_MESSAGE(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Hardware, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    const StationDef* pS1 = sol.station(QStringLiteral("S1"));
+    REQUIRE(pS1 != nullptr);
+    CHECK(pS1->trigger == TriggerMode::Hardware);
+    CHECK(pS1->nTriggerTimeoutMs == 1234);                                    // 20261103 ZJH 照旧
+    CHECK(pS1->strTriggerActivation == QStringLiteral("FallingEdge"));        // 20261103 ZJH 照旧
+    CHECK(pS1->nTriggerDelayUs == 7);                                         // 20261103 ZJH 照旧
+    CHECK(sol.isDirty());
+    CHECK(pLog->nReassemble == 1);
+    CHECK(pLog->nAfter == 1);
+    // 20261103 ZJH 同一种：什么都不做、不重装；评审 5：闸关着也交回真（没变就不问闸）
+    pLog->bGateOk = false;
+    CHECK(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Hardware, nullptr, hooksOf(pLog), &strErr));
+    CHECK(pLog->nReassemble == 1);
+}
+
+TEST_CASE("U5 station trigger on line: IO and comm are not offered as targets (each says why), an IO station can switch away, hardware sync stays with the wizard, a camera shared with another station refuses a different trigger, unknown and slave stations say where") {
+    Solution sol = twoStations();
+    auto pLog = std::make_shared<HookLog>();
+    QString strErr;
+    CHECK_FALSE(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Io, nullptr, hooksOf(pLog), &strErr));   // 20261103 ZJH 改成 IO：要设备与线号
+    CHECK(strErr.contains(QStringLiteral("设备")));
+    CHECK_FALSE(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Comm, nullptr, hooksOf(pLog), &strErr));   // 20261103 ZJH 评审 2：改成通信：还没接上
+    CHECK(strErr.startsWith(QStringLiteral("通信触发还没接上")));   // 20261103 ZJH 是这一条说的（不是绑定预检那句）
+    CHECK(pLog->nReassemble == 0);
+    REQUIRE(sol.setStationTrigger(QStringLiteral("S1"), TriggerMode::Io, 500, QStringLiteral("RisingEdge"), 0, nullptr));   // 20261103 ZJH 此刻是 IO：能改走（同设备页）
+    REQUIRE_MESSAGE(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Software, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    CHECK(sol.station(QStringLiteral("S1"))->trigger == TriggerMode::Software);
+    REQUIRE(sol.setStationTrigger(QStringLiteral("S1"), TriggerMode::HwSync, 500, QStringLiteral("RisingEdge"), 0, nullptr));   // 20261103 ZJH 此刻是硬同步
+    CHECK_FALSE(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Continuous, nullptr, hooksOf(pLog), &strErr));   // 20261103 ZJH 改走：去装配向导
+    CHECK(strErr.contains(QStringLiteral("装配向导")));   // 20261103 ZJH 评审 4：说对地方（设备页改不了硬同步）
+    CHECK(sol.station(QStringLiteral("S1"))->trigger == TriggerMode::HwSync);
+    REQUIRE(sol.setStationTrigger(QStringLiteral("S1"), TriggerMode::Continuous, 500, QStringLiteral("RisingEdge"), 0, nullptr));
+    // 20261103 ZJH S2 共用 S1 的 C1（都是连续，没问题）：S1 改硬触发会让 C1 被触发方式不同的两个工位共用——拒、方案不动
+    sol.station(QStringLiteral("S2"))->lstCameras = {QStringLiteral("C1")};
+    REQUIRE(sol.setStationTrigger(QStringLiteral("S2"), TriggerMode::Continuous, 500, QStringLiteral("RisingEdge"), 0, nullptr));
+    REQUIRE(sol.bindingProblems().isEmpty());
+    sol.clearDirty();
+    const QByteArray baBefore = QJsonDocument(sol.toJson()).toJson();
+    const int nReBefore = pLog->nReassemble;   // 20261103 ZJH 上面 IO 改走那一下重装过一次
+    CHECK_FALSE(app::setStationTriggerOnLine(&sol, QStringLiteral("S1"), TriggerMode::Hardware, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("触发不能这样改")));
+    CHECK(QJsonDocument(sol.toJson()).toJson() == baBefore);
+    CHECK(pLog->nReassemble == nReBefore);   // 20261103 ZJH 拒了不重装
+    // 20261103 ZJH 不在 / 从机
+    CHECK_FALSE(app::setStationTriggerOnLine(&sol, QStringLiteral("没有"), TriggerMode::Hardware, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("没有工位")));
+    sol.station(QStringLiteral("S2"))->strExecutor = QStringLiteral("slave1");
+    CHECK_FALSE(app::setStationTriggerOnLine(&sol, QStringLiteral("S2"), TriggerMode::Software, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("从机")));
+}
+
+// 20261104 ZJH P3a（设计 2026-11-03-quartz-field-layout-design §4 P3「等帧超时进右栏」）：图像源工具页右栏改等帧超时的组合根那一跳
+TEST_CASE("P3a station timeout on line: the same value does nothing, out of range and the line gate refuse before anything changes; a value is written like the device page (mode / edge / delay kept) and reassembled once; slave and unknown stations say where") {
+    Solution sol = twoStations();
+    REQUIRE(sol.setStationTrigger(QStringLiteral("S1"), TriggerMode::Software, 500, QStringLiteral("FallingEdge"), 7, nullptr));   // 20261104 ZJH 触发 / 边沿 / 延时都不是缺省
+    sol.clearDirty();
+    const QByteArray baBefore = QJsonDocument(sol.toJson()).toJson();   // 20261104 ZJH 改前逐字节
+    auto pLog = std::make_shared<HookLog>();
+    QString strErr;
+    // 20261104 ZJH 没变：真、不问闸、不重装
+    CHECK(app::setStationTimeoutOnLine(&sol, QStringLiteral("S1"), 500, nullptr, hooksOf(pLog), &strErr));
+    CHECK(pLog->nGate == 0);
+    CHECK(pLog->nReassemble == 0);
+    // 20261104 ZJH 越界：0 与上限以上都拒、方案不动
+    CHECK_FALSE(app::setStationTimeoutOnLine(&sol, QStringLiteral("S1"), 0, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("1 –")));
+    CHECK_FALSE(app::setStationTimeoutOnLine(&sol, QStringLiteral("S1"), app::kStationTimeoutMaxMs + 1, nullptr, hooksOf(pLog), &strErr));
+    CHECK(QJsonDocument(sol.toJson()).toJson() == baBefore);
+    // 20261104 ZJH 产线闸关着：拒、一个字节不动
+    pLog->bGateOk = false;
+    CHECK_FALSE(app::setStationTimeoutOnLine(&sol, QStringLiteral("S1"), 1500, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("等帧超时")));
+    CHECK(QJsonDocument(sol.toJson()).toJson() == baBefore);
+    CHECK(pLog->nReassemble == 0);
+    // 20261104 ZJH 放行：写进方案（触发、边沿、延时照旧）、置脏、重装一次、收尾一次
+    pLog->bGateOk = true;
+    REQUIRE_MESSAGE(app::setStationTimeoutOnLine(&sol, QStringLiteral("S1"), 1500, nullptr, hooksOf(pLog), &strErr), strErr.toStdString());
+    const StationDef* pS1 = sol.station(QStringLiteral("S1"));
+    REQUIRE(pS1 != nullptr);
+    CHECK(pS1->nTriggerTimeoutMs == 1500);
+    CHECK(pS1->trigger == TriggerMode::Software);                       // 20261104 ZJH 照旧
+    CHECK(pS1->strTriggerActivation == QStringLiteral("FallingEdge"));  // 20261104 ZJH 照旧
+    CHECK(pS1->nTriggerDelayUs == 7);                                   // 20261104 ZJH 照旧
+    CHECK(sol.isDirty());
+    CHECK(pLog->nReassemble == 1);
+    CHECK(pLog->nAfter == 1);
+    // 20261104 ZJH 不在 / 从机：说去哪
+    CHECK_FALSE(app::setStationTimeoutOnLine(&sol, QStringLiteral("没有"), 800, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("没有工位")));
+    sol.station(QStringLiteral("S2"))->strExecutor = QStringLiteral("slave1");
+    CHECK_FALSE(app::setStationTimeoutOnLine(&sol, QStringLiteral("S2"), 800, nullptr, hooksOf(pLog), &strErr));
+    CHECK(strErr.contains(QStringLiteral("从机")));
+    CHECK(pLog->nReassemble == 1);   // 20261104 ZJH 拒了不重装
 }

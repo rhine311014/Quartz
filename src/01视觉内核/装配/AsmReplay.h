@@ -13,7 +13,7 @@
 
 namespace quartz::assembly {
 
-class AsmRuntime;
+class AsmRuntime;  // 20261031 ZJH 前置声明：胶囊作用域与重放都只按引用用运行时（交胶囊、取胶囊）
 
 // 20261011 ZJH 一次重放的结果
 struct AsmReplayResult {
@@ -54,9 +54,9 @@ public:
     // 20261011 ZJH psTool = 工具实例的生效参数（镜像里改过的键在构造时叠上去）；strNoReplay 非空 = 这种工步本来就不能重放
     AsmCapsuleScope(AsmRuntime& rt, abi::ToolContext& ctx, const QString& strType, const abi::ParamSet& psTool,
                     const QVector<abi::FieldDesc>& vecFields, const QString& strNoReplay = QString());
-    ~AsmCapsuleScope();
-    AsmCapsuleScope(const AsmCapsuleScope&) = delete;
-    AsmCapsuleScope& operator=(const AsmCapsuleScope&) = delete;
+    ~AsmCapsuleScope();  // 20261031 ZJH 析构即收尾：从结果表抄输出与结论，交一份胶囊
+    AsmCapsuleScope(const AsmCapsuleScope&) = delete;  // 20261031 ZJH 禁止拷贝：析构有交胶囊的副作用
+    AsmCapsuleScope& operator=(const AsmCapsuleScope&) = delete;                   // 20261031 ZJH 禁止拷贝赋值
     void setInputs(const AsmFields& f) { m_cap.inputs = f; }                       // 给人看的输入
     void setReplay(const AsmRound& round, const AsmComputeIn* pIn = nullptr);       // 算成了：带上重放上下文
 
@@ -64,7 +64,7 @@ private:
     AsmRuntime&             m_rt;          // 运行时（交胶囊的地方）
     abi::ToolContext&       m_ctx;         // 本节点的上下文（收尾时从它的结果表抄）
     QVector<abi::FieldDesc> m_vecFields;   // 本节点声明的输出字段
-    QString                 m_strNoReplay; // 本来就不能重放的原因（空 = 计算工步）
+    QString                 m_strNoReplay;  // 本来就不能重放的原因（空 = 计算工步）
     bool                    m_bReplay = false;   // 调过 setReplay
     AsmCapsule              m_cap;         // 攒着的胶囊
 };

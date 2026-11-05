@@ -26,7 +26,7 @@ TEST_CASE("B7 编辑器下拉该列的工位：只列本机执行的、按方案
     const QStringList lst = editorStationNames(sol);     // 20261007 ZJH 被测
     INFO(s8(lst));
     CHECK(lst == QStringList{QStringLiteral("工位1"), QStringLiteral("WS0-位置1"), QStringLiteral("WS0-位置2")});
-    CHECK(editorStationNames(qv::Solution()).isEmpty()); // 20261007 ZJH 空方案：空表
+    CHECK(editorStationNames(qv::Solution()).isEmpty());  // 20261007 ZJH 空方案：空表
 }
 
 TEST_CASE("B7 下拉跟上方案：列表没变什么都不做；导入新增工位 → 重填、当前工位还在就留在它上面（不重载画布）；"

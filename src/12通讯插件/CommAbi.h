@@ -18,8 +18,8 @@
 // 事件发给全部运行着的实例（control 级也收）；新起的实例不补发当前状态，起来先 getStatus 对齐。动作号每次起实例从 1 起；作业号、结果号重启程序归零
 #include <stddef.h>
 
-#ifdef __cplusplus
-extern "C" {
+#ifdef __cplusplus  // 20261031 ZJH 按 C++ 编译时（宿主与插件都是 C++）
+extern "C" {        // 20261031 ZJH 下面的声明一律按 C 链接，函数名不做 C++ 名字修饰
 #endif
 
 // 20261020 ZJH 版本号 = (主 << 16) | 次。主版本必须相等才加载；次版本插件可小于等于宿主
@@ -27,13 +27,13 @@ extern "C" {
 // 靠新事件的插件不会在旧宿主上永远等不到（评审 A-M12，取舍 D-w）；1.0 的插件照常加载
 // 20261020 ZJH 1.2（Q15g）：宿主表末尾追加 getLayout（此刻的结果区清单）、追加事件 LayoutChanged。按 1.2 编的插件在 1.1 宿主上被拒载（宿主表没有 getLayout）；1.0 / 1.1 的插件照常加载
 #define QUARTZ_COMM_ABI_VERSION  ((1u << 16) | 2u)
-#define QUARTZ_COMM_ABI_MAJOR(v) ((v) >> 16)
-#define QUARTZ_COMM_ABI_MINOR(v) ((v) & 0xFFFFu)
+#define QUARTZ_COMM_ABI_MAJOR(v) ((v) >> 16)  // 20261031 ZJH 取版本号的高 16 位：主版本
+#define QUARTZ_COMM_ABI_MINOR(v) ((v) & 0xFFFFu)  // 20261031 ZJH 取版本号的低 16 位：次版本
 
-#ifdef _WIN32
-#  define QUARTZ_COMM_EXPORT __declspec(dllexport)
-#else
-#  define QUARTZ_COMM_EXPORT
+#ifdef _WIN32  // 20261031 ZJH Windows 下编译
+#  define QUARTZ_COMM_EXPORT __declspec(dllexport)  // 20261031 ZJH 插件 DLL 导出符号
+#else          // 20261031 ZJH 其它平台
+#  define QUARTZ_COMM_EXPORT                        // 20261031 ZJH 不需要导出修饰
 #endif
 
 // 20261020 ZJH 访问等级的位（设计 R6）：插件声明自己能做什么（capabilities），实例配置可以收窄，宿主表 nAccess 告诉插件实际授予
@@ -56,9 +56,9 @@ extern "C" {
 
 // 20261020 ZJH 日志级别（宿主表 log 的 nLevel，同 IO / 运动插件）
 #define QUARTZ_COMM_LOG_DEBUG 0
-#define QUARTZ_COMM_LOG_INFO  1
-#define QUARTZ_COMM_LOG_WARN  2
-#define QUARTZ_COMM_LOG_ERROR 3
+#define QUARTZ_COMM_LOG_INFO  1  // 20261031 ZJH 一般信息
+#define QUARTZ_COMM_LOG_WARN  2  // 20261031 ZJH 警告：可继续但值得注意
+#define QUARTZ_COMM_LOG_ERROR 3  // 20261031 ZJH 错误：某件事没做成
 
 // 20261020 ZJH 宿主给插件的表（每个实例一份，start 时给）。
 // 查询类（getStatus / getRecipes / getResult / getResults / getLayout）返回「需要的字节数（含结尾 0）」：nOutBytes 不够就只写一个结尾 0（不写半份 JSON）；
@@ -83,7 +83,7 @@ typedef struct QuartzCommHostApi {
     // 20261020 ZJH 1.2（Q15g）：此刻的结果区清单 JSON 数组 [{name, type, slot}]（次序 = RESULT_READY 里 values 的次序；type 同 values 的 type）。
     // 同查询类的循环约定；清单换了宿主发 LayoutChanged。只有按 1.2 及以上编的插件能用（旧宿主拒载这样的插件）
     int (*getLayout)(void* pCtx, char* pOut, int nOutBytes);
-} QuartzCommHostApi;
+} QuartzCommHostApi;  // 20261031 ZJH 宿主表类型名
 
 // 20261020 ZJH 函数表
 typedef struct QuartzCommVTable {
@@ -104,39 +104,40 @@ typedef struct QuartzCommVTable {
     // 在里面起自己的线程、立即返回 0；起不来返回非 0 + 原因
     int          (*start)(void* h, const char* szConfig, const QuartzCommHostApi* pApi, char* pErr, int nErrBytes);
     void         (*stop)(void* h);                // 停实例：join 自己的线程，返回时线程必须已停
-} QuartzCommVTable;
+} QuartzCommVTable;  // 20261031 ZJH 函数表类型名
 
 // 20261020 ZJH 各版函数表的大小（该版最后一个函数指针的末尾）。宿主判据同 IO：≥ 1.0 大小就认，新版函数指针用前判空
 #define QUARTZ_COMM_VTABLE_SIZE_V10 (offsetof(QuartzCommVTable, stop) + sizeof(void*))
 
 // 20261020 ZJH 插件只导出这两个符号
 QUARTZ_COMM_EXPORT unsigned int            quartzCommAbiVersion(void);
-QUARTZ_COMM_EXPORT const QuartzCommVTable* quartzCommVTable(void);
+QUARTZ_COMM_EXPORT const QuartzCommVTable* quartzCommVTable(void);  // 20261031 ZJH 返回插件的函数表，宿主据此调插件
 
 // 20261020 ZJH 插件与宿主共用的安全字符串拷贝：截断并保证结尾 '\0'（static inline，不产生跨 DLL 符号）
 static inline void quartzCommCopyStr(char* pDst, int nDstBytes, const char* szSrc) {
-    int i = 0;
-    if (!pDst || nDstBytes <= 0) return;
-    if (szSrc) { for (; i < nDstBytes - 1 && szSrc[i]; ++i) pDst[i] = szSrc[i]; }
-    pDst[i] = '\0';
+    int i = 0;  // 20261031 ZJH 已拷的字符数，也是结尾 0 的位置
+    if (!pDst || nDstBytes <= 0) return;  // 20261031 ZJH 目标为空或没有空间：什么也不做
+    if (szSrc) { for (; i < nDstBytes - 1 && szSrc[i]; ++i) pDst[i] = szSrc[i]; }  // 20261031 ZJH 源串非空时逐字拷，留一个字节给结尾 0
+    pDst[i] = '\0';                       // 20261031 ZJH 无论截断与否都补结尾 0
 }
 
 // 20261020 ZJH 查询类的写法（宿主与插件的 validate 共用）：放得下就整份写进去，返回需要的字节数（含结尾 0）；
 // 放不下只写一个结尾 0（不截断半份 JSON；不判返回值直接用缓冲的插件读到空串而不是垃圾）
 static inline int quartzCommPutStr(char* pOut, int nOutBytes, const char* szSrc) {
-    int nLen = 0;
-    if (!szSrc) return 0;
-    while (szSrc[nLen]) ++nLen;
+    int nLen = 0;  // 20261031 ZJH 源串长度（不含结尾 0）
+    if (!szSrc) return 0;  // 20261031 ZJH 源串为空：查不到，返回 0
+    while (szSrc[nLen]) ++nLen;  // 20261031 ZJH 数出源串长度
+    // 20261031 ZJH 缓冲放得下整串加结尾 0：整份写入
     if (pOut && nOutBytes >= nLen + 1) {
-        int i = 0;
-        for (; i < nLen; ++i) pOut[i] = szSrc[i];
-        pOut[nLen] = '\0';
-    } else if (pOut && nOutBytes > 0) {
-        pOut[0] = '\0';
+        int i = 0;               // 20261031 ZJH 写入下标
+        for (; i < nLen; ++i) pOut[i] = szSrc[i];  // 20261031 ZJH 逐字拷整串
+        pOut[nLen] = '\0';       // 20261031 ZJH 补结尾 0
+    } else if (pOut && nOutBytes > 0) {            // 20261031 ZJH 放不下但缓冲有空间：只写结尾 0，不留半份
+        pOut[0] = '\0';          // 20261031 ZJH 写成空串
     }
-    return nLen + 1;
+    return nLen + 1;             // 20261031 ZJH 返回需要的字节数（含结尾 0），供调用方开够再调
 }
 
-#ifdef __cplusplus
+#ifdef __cplusplus               // 20261031 ZJH 与开头的「extern "C"」配对收尾
 }
 #endif

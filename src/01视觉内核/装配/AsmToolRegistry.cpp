@@ -11,11 +11,13 @@
 
 namespace quartz::assembly {
 
+// 20261031 ZJH 把装配的全部内置工步登记进工具注册表，任一登记失败即返回假
 bool registerAssemblyTools(vision::ToolRegistry& registry, std::shared_ptr<AsmRuntimeDirectory> pDir, QString* pErr) {
     // 20261010 ZJH 每个工厂各持一份目录（shared_ptr），注册表活多久目录就活多久
     using Make = std::function<std::unique_ptr<abi::ITool>()>;
+    // 20261031 ZJH 类型名到工厂的对照表，工厂捕获运行时目录
     const QList<QPair<QLatin1String, Make>> lst = {
-        {QLatin1String(kTypeAction), [pDir] { return std::unique_ptr<abi::ITool>(new AsmActionTool(pDir)); }},
+        {QLatin1String(kTypeAction), [pDir] { return std::unique_ptr<abi::ITool>(new AsmActionTool(pDir)); }},  // 20261031 ZJH 动作头节点
         {QLatin1String(kTypeCapture), [pDir] { return std::unique_ptr<abi::ITool>(new AsmCaptureTool(pDir)); }},
         {QLatin1String(kTypePixelToWorld), [pDir] { return std::unique_ptr<abi::ITool>(new AsmPixelToWorldTool(pDir)); }},
         {QLatin1String(kTypeCompensate), [pDir] { return std::unique_ptr<abi::ITool>(new AsmCompensateTool(pDir)); }},
@@ -30,6 +32,7 @@ bool registerAssemblyTools(vision::ToolRegistry& registry, std::shared_ptr<AsmRu
         {QLatin1String(kTypeShotPhase), [] { return std::unique_ptr<abi::ITool>(new AsmShotPhaseTool()); }},   // 20261011 ZJH Q2a-T9（不用运行时）
         {QLatin1String(kTypePick), [pDir] { return std::unique_ptr<abi::ITool>(new AsmPickTool(pDir)); }},     // 20261013 ZJH Q9c-T3
     };
+    // 20261031 ZJH 逐个登记，遇到失败立即停
     for (const auto& item : lst) {
         if (!registry.registerTool(item.first, item.second, pErr)) return false;   // 20261010 ZJH 重名等：原因由注册表给
     }

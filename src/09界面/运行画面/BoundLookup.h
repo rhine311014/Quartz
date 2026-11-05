@@ -22,12 +22,12 @@ struct BoundGroup {
     int  nWarn = 0;                     // 20260929 ZJH P5d：其中提示的个数（提示也算合格——同 groupCheckItems）
     bool bPerInstance = false;          // 逐个的
 };
-BoundGroup findBoundGroup(const QVector<abi::CheckItem>& vec, const QString& strSource);
+BoundGroup findBoundGroup(const QVector<abi::CheckItem>& vec, const QString& strSource);  // 20261031 ZJH 按来源键定位并收齐同组逐个项，算出显示哪一个与合格数
 // 20260928 ZJH ⑤b P3c：指示灯。不是逐个的照旧看那一条的判定；逐个的 = 全组合格 且 节点这一件没有出错的个（bNodeOk）
 // 且 项数齐全（不少于节点逐个跑的个数 nNodeInstances；-1 = 不知道，不查）。一条都没有 = None
 // 20260929 ZJH P5d（表达式判定 裁定 P5-o）：Warn = 提示（单项合格且标了提示 / 逐个的全组合格且有提示）——琥珀灯；追加在末尾
 enum class BoundLight { None, Ok, Ng, Warn };
-BoundLight boundLight(const BoundGroup& g, bool bNodeOk, int nNodeInstances);
+BoundLight boundLight(const BoundGroup& g, bool bNodeOk, int nNodeInstances);  // 20261031 ZJH 指示灯颜色：按组判定、节点结论与应有个数综合判
 // 20260929 ZJH P5d：单项的灯——不合格 Ng（NG 压过提示）、合格且标了提示 Warn、否则 Ok。数值面板的字色与不是逐个的指示灯共用这一条
 BoundLight itemLight(const abi::CheckItem& ci);
 // 20260928 ZJH ⑤b P3c：灯下小字「5/6 个」——逐个时才有（分母取项数与节点个数里大的）；不是逐个的空串
@@ -46,6 +46,6 @@ enum class BoundAction { ToggleRun, NextFrame, AckAlarms, GoldenPatrol };
 QString actionKey(BoundAction a);                             // 存进布局的键："toggleRun" / "nextFrame" / "ackAlarms" / "goldenPatrol"
 bool    actionFromKey(const QString& strKey, BoundAction* pOut);   // 认不出返回假
 QString actionTitle(BoundAction a);                           // 按钮缺省文字：「启动 / 停止」「下一帧」「确认全部报警」「金标巡检」
-QVector<BoundAction> allActions();
+QVector<BoundAction> allActions();  // 20261031 ZJH 全部可绑动作，按枚举顺序（属性面板的动作下拉按它列）
 
 }

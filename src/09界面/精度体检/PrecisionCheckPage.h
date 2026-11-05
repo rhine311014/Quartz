@@ -12,55 +12,56 @@
 #include <QPointer>
 #include <QWidget>
 
-class QComboBox;
-class QLabel;
-class QPushButton;
-class QScrollArea;
-class QTreeWidget;
-class QVBoxLayout;
+class QComboBox;  // 20261031 ZJH 前置声明：下拉框
+class QLabel;     // 20261031 ZJH 前置声明：标签
+class QPushButton;  // 20261031 ZJH 前置声明：按钮
+class QScrollArea;  // 20261031 ZJH 前置声明：滚动区
+class QTreeWidget;  // 20261031 ZJH 前置声明：树形列表
+class QVBoxLayout;  // 20261031 ZJH 前置声明：竖排布局
 
 namespace quartz::ui {
 
-class ElidedChip;
+class ElidedChip;  // 20261031 ZJH 前置声明：会让路的状态行
 
+// 20261031 ZJH 精度体检页：顶上工位、对象与按钮，左九步清单，右选中步的说明、参数阈值与结果，决策全交控制器
 class PrecisionCheckPage : public QWidget {
     Q_OBJECT
 public:
-    explicit PrecisionCheckPage(PrecisionPageController* pCtl, QWidget* pParent = nullptr);
-    ~PrecisionCheckPage() override;
+    explicit PrecisionCheckPage(PrecisionPageController* pCtl, QWidget* pParent = nullptr);  // 20261031 ZJH 构造：摆界面，接控制器的变化、忙闲与提示信号
+    ~PrecisionCheckPage() override;                   // 20261031 ZJH 析构：子控件随本页一起释放
 
-    PrecisionPageController* controller() const { return m_pCtl; }
+    PrecisionPageController* controller() const { return m_pCtl; }  // 20261031 ZJH 控制器（宿主持有，可能已没了）
     void activate();                                  // 20261012 ZJH 页面露面：重列工位（保持选择）
     bool focusStation(const QString& strStation);     // 20261012 ZJH 选中这个工位（A 面「精度体检」跳过来用）
 
     // ---- 测试口（界面子进程用例读）----
     QTreeWidget* stepTree() const { return m_pTree; }
-    QComboBox* stationCombo() const { return m_pStation; }
-    QComboBox* targetCombo() const { return m_pTarget; }
-    QPushButton* pureVisionButton() const { return m_pBtnPure; }
-    QPushButton* exportButton() const { return m_pBtnExport; }
-    QPushButton* abortButton() const { return m_pBtnAbort; }
-    QPushButton* runStepButton() const { return m_pBtnRun; }
-    QPushButton* goldenButton() const { return m_pBtnGolden; }
+    QComboBox* stationCombo() const { return m_pStation; }  // 20261031 ZJH 工位下拉框
+    QComboBox* targetCombo() const { return m_pTarget; }    // 20261031 ZJH 对象下拉框
+    QPushButton* pureVisionButton() const { return m_pBtnPure; }  // 20261031 ZJH 「一键测纯视觉项」按钮
+    QPushButton* exportButton() const { return m_pBtnExport; }    // 20261031 ZJH 「导出报告」按钮
+    QPushButton* abortButton() const { return m_pBtnAbort; }      // 20261031 ZJH 「中止」按钮
+    QPushButton* runStepButton() const { return m_pBtnRun; }      // 20261031 ZJH 右栏「测这一步」按钮（重建后换新，可能为空）
+    QPushButton* goldenButton() const { return m_pBtnGolden; }    // 20261031 ZJH 右栏「设为金样」按钮（只第 1 步有，可能为空）
     QString statusShown() const;                      // 20261012 ZJH 状态行此刻的字
     QString sideText() const;                         // 20261012 ZJH 右栏全部文字（用例核说明与结果）
     vision::precision::PrecisionStep selectedStep() const;   // 20261012 ZJH 清单里选中的那一步
-    void selectStep(vision::precision::PrecisionStep eStep);
+    void selectStep(vision::precision::PrecisionStep eStep);   // 20261031 ZJH 在清单里选中这一步，并排一次重刷
     QString lastExportDir() const { return m_strExportDir; }   // 20261012 ZJH 最近一次导出到哪
-    QStringList lastExportFiles() const { return m_lstExported; }
+    QStringList lastExportFiles() const { return m_lstExported; }  // 20261031 ZJH 最近一次导出写出的文件
     bool exportTo(const QString& strDir);             // 20261012 ZJH 导出到指定目录（按钮走缺省目录；用例直接给目录）
 
 signals:
     void pageMessage(const QString& strText, int nLevel);   // 20261012 ZJH 提示（宿主转到底栏）
 
 private:
-    void buildUi();
+    void buildUi();          // 20261031 ZJH 建顶栏与左右两栏，接各控件信号
     void syncTop();          // 20261012 ZJH 工位 / 对象下拉与按钮可用性
     void syncTree();         // 20261012 ZJH 九步清单（状态、测值、阈值、灰）
     void rebuildSide();      // 20261012 ZJH 右栏（按选中步 + 结果签名，不变不重建）
     void refreshResultLine();   // 20261012 ZJH 评审 B-M8：右栏「结果」那一行原地刷（阈值改了，测值后面的阈值跟着变；不重建）
     void scheduleRefresh();  // 20261012 ZJH 合并多次 changed 推到下一轮（不在控件自己的信号里删控件）
-    void onExportClicked();
+    void onExportClicked();  // 20261031 ZJH 点「导出报告」：写到缺省报告目录
 
     QPointer<PrecisionPageController> m_pCtl;   // 20261012 ZJH 控制器（宿主持有）
     QComboBox* m_pStation = nullptr;             // 20261012 ZJH 工位

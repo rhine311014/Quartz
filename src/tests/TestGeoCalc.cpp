@@ -363,7 +363,8 @@ TEST_CASE("几何运算 A-18: 平行度与垂直度出长度，且随被测长�
     // 这一条证明它确实是长度口径——若报的是角度，两次读数会完全相同
     putLine(table, "被测", 100.0, 0.0, 97.0, 100.0);
     REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
-    INFO("半长时平行度 " << table.scalar("几何.value")[0].toDouble() << "（全长时 6）");
+    const double dHalfParallel = table.scalar("几何.value")[0].toDouble();   // 20261103 ZJH 先拷出来：INFO 是惰性的，下面同一张表还要重跑（含接错类型 BadInput），再有断言失败时会回头读重跑后的表（缺键就是空表取 [0]、Debug 断言弹框挂住整个进程）
+    INFO("半长时平行度 " << dHalfParallel << "（全长时 6）");
     CHECK(table.scalar("几何.value")[0].toDouble() == doctest::Approx(3.0).epsilon(1e-9));
 
     // 垂直度：被测竖直线从 (0,50) 到 (200,58)，在 B（水平）的方向上偏了 8 列 ⇒ 垂直度 = 8

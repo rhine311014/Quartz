@@ -39,37 +39,39 @@ struct TrainSpec {
     // 20260920 ZJH 原点十字：这份模板参考图里的**绝对**像素坐标（用户 09-20）。
     // 没设时 bHasOrigin=false，原点照旧 = 训练域质心 + 节点级 originRow/Col
     bool   bHasOrigin = false;
-    double dOriginRow = 0.0;
-    double dOriginCol = 0.0;
+    double dOriginRow = 0.0;  // 20261031 ZJH 原点十字的行（参考图绝对坐标）
+    double dOriginCol = 0.0;  // 20261031 ZJH 原点十字的列
 };
 
 // 20260920 ZJH 多模板：**一个已经训好的模板**在内存里的全部状态。
 // 单模板时 m_slots 恰好一个元素，m_model / m_contours / m_dRefRow… 那几个老成员继续指向它——
 // 老代码路径（run 的单模型分支、检视、叠加）一个字都不用改。
 struct ModelSlot {
-    HalconCpp::HShapeModel model;
-    HalconCpp::HXLDCont    contours;
+    HalconCpp::HShapeModel model;  // 20261031 ZJH 训好的模型
+    HalconCpp::HXLDCont    contours;  // 20261031 ZJH 模型轮廓（模型坐标系），画叠加用
     QString  strName;          // = model_identifier；单模板时空串
     double   dRefRow = 0.0;    // 这一份模型的参考原点（训练域重心 + 偏移）
-    double   dRefCol = 0.0;
+    double   dRefCol = 0.0;        // 20261031 ZJH 参考原点列
     int      nSmoothApplied = 0;   // 这一份训练时对参考图做过的高斯尺寸
-    bool     bClutter = false;
+    bool     bClutter = false;     // 20261031 ZJH 训练时带没带负区域
 };
 
+// 20261031 ZJH 形状匹配（显示名「轮廓匹配」）：HALCON 通用形状模型，支持多模板、搜索框与固定穴位，发布基准坐标系供下游 ROI 跟随
 class ShapeMatchTool : public abi::ITool {
 public:
-    static QString staticTypeName() { return QStringLiteral("ShapeMatch"); }
-    QString typeName() const override { return staticTypeName(); }
+    static QString staticTypeName() { return QStringLiteral("ShapeMatch"); }  // 20261031 ZJH 类型名：配方与注册表按它认，不能改
+    QString typeName() const override { return staticTypeName(); }            // 20261031 ZJH 本实例的类型名，同上
     // 20260920 ZJH 用户 09-20：显示名改「轮廓匹配」——本算子匹的是边缘梯度轮廓（HALCON Matching / Shape-Based），
     // 创科与奥普特都叫这个名字。typeName() 仍是 ShapeMatch，进方案与参数签名的是它，绝不能动
     QString displayName() const override { return QStringLiteral("轮廓匹配"); }
-    QString category() const override { return QStringLiteral("定位"); }
+    QString category() const override { return QStringLiteral("定位"); }  // 20261031 ZJH 分类串（界面左栏分组另按工具目录定）
+    // 20261031 ZJH 参数规格表：界面按它渲染属性表
     const QVector<abi::ParamSpec>& paramSpecs() const override { return ShapeMatchParams::specs(); }
-    QVector<abi::FieldDesc> outputFields() const override;
-    bool applyParams(const abi::ParamSet& params, QString* pErr) override;
-    abi::ToolStatus run(abi::ToolContext& ctx) override;
-    void save(QJsonObject& o) const override { m_params.toJson(o); }
-    void load(const QJsonObject& o) override { m_params.fromJson(o); }
+    QVector<abi::FieldDesc> outputFields() const override;              // 20261031 ZJH 声明本节点写进结果表的输出字段
+    bool applyParams(const abi::ParamSet& params, QString* pErr) override;  // 20261031 ZJH 应用参数：按变了什么决定重训、读盘或只下发查找参数
+    abi::ToolStatus run(abi::ToolContext& ctx) override;                    // 20261031 ZJH 跑一帧：查找、写位姿、基准、检查项与叠加
+    void save(QJsonObject& o) const override { m_params.toJson(o); }        // 20261031 ZJH 参数存进配方 JSON
+    void load(const QJsonObject& o) override { m_params.fromJson(o); }      // 20261031 ZJH 从配方 JSON 读回参数
 private:
     // 20260928 ZJH ⑤b P5b：找到的一个（定义在 .cpp：run 收集排序、runCavities 按穴归位共用）
     struct Inst;
@@ -79,7 +81,7 @@ private:
                                 const QVector<abi::OverlayItem>& ovPre) const;
     // 20260928 ZJH ⑤b P5b：模型轮廓外接框的短边（像素）——只有一个穴时自动容差取它的一半（R9）
     double modelShortSide() const;
-    bool train(QString* pErr);
+    bool train(QString* pErr);  // 20261031 ZJH 单模板入口：按节点级参数训一份
     // 20260920 ZJH 多模板：训练**一份指定的模板**。上面那个无参版本是它的单模板入口
     // （train(currentSpec(), pErr)），老路径行为按构造不变。
     // spec.strName 非空时会给模型设 'model_identifier'——多模板一起查找时靠它把实例归回是谁匹到的
@@ -98,7 +100,7 @@ private:
     // 20261026 ZJH P2-t1 评审 M1：两道筛的门槛（过滤与写进训练摘要共用，口径只有一份）
     double minContourLenFor(const Rect1& roi) const;   // 最短轮廓长度：0 = 自动 = 模型框周长 / 20（至少 5）
     double perPointMagnitude() const;                  // 幅值和自动档的每点门槛 = 1.5 × 轮廓低阈
-    bool loadModel(QString* pErr);
+    bool loadModel(QString* pErr);                     // 20261031 ZJH 单模板：盘上模型配套就读回来，不重训
     void applyTrainParams(const HalconCpp::HShapeModel& model) const;   // 训练期参数（Global 13）→ 训练前的模型
     // 20260920 ZJH 查找期参数 → **每一个**模型。通用 API 的参数住在模型里，一个模型没写到就等于它还用着旧值。
     // 多模板下这件事必须遍历 m_slots：只写 m_model（= 第一个槽）的话，用户把「最低分数」从 0.5 调到 0.8，
@@ -111,8 +113,11 @@ private:
     // HALCON 的 origin_row/origin_column 是**相对训练域质心**的偏移，而十字架是绝对坐标，
     // 换算就在这里做一次，train 与 tryLoadSlot 两条路共用——两处各写一遍迟早分叉，
     // 而分叉的表现是"训练时的原点与载入后的原点不一样"，也就是重训一次坐标就跳一下
+    // 20261103 ZJH dDefRow / dDefCol = 这份模型**自己的缺省参考点**（HALCON 不下发原点时的那个点）：从图像建模 = 训练域重心（与 dCent 相同）；
+    // 从轮廓建模 = 轮廓外接轴向矩形的中心（train_generic_shape_model 文档）。原点偏移按它算，参考点仍恒为「重心 + 偏移」（或十字架）
     void applyOriginTo(const HalconCpp::HShapeModel& model, const TrainSpec& spec, double dCentRow, double dCentCol,
-                       double* pRefRow, double* pRefCol) const;
+                       double dDefRow, double dDefCol, double* pRefRow, double* pRefCol) const;
+    // 20261031 ZJH 读一个区域文件（掩模或负区域），核非空且整个在参考图内
     bool loadRegionFile(const QString& strRel, const HalconCpp::HImage& ref, const char* szWhat, HalconCpp::HRegion* pOut, QString* pErr) const;
     bool isLegacyModelFile() const;                                       // modelFile 以 .shm 结尾（裁定 R1）
     QString assetStem() const;                                            // C3：去掉最后一个扩展名
@@ -121,13 +126,18 @@ private:
     // 不用 `<stem>.t0/.t1` 这种按下标的命名：用户重排模板顺序会让资产整体错位，而且错得没有任何提示
     static QString assetStemOf(const TrainSpec& spec);
     TrainSpec currentSpec() const;   // 20260920 ZJH 由 m_params 现构一份（单模板路径）
+    // 20261031 ZJH 单模板的模型文件路径：主干名加 .gshm，主干名为空时返回空
     QString modelPath() const { const QString strStem = assetStem(); return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".gshm"); }
     // 20260920 ZJH 多模板：按给定主干名算三份资产的路径。无参版本是它们的单模板入口，
     // 两者必须同口径——写侧按它命名、读侧按它找，口径一偏盘上所有模型都会被判成找不到
     static QString modelPathOf(const QString& strStem) { return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".gshm"); }
+    // 20261031 ZJH 轮廓文件路径：主干名加 .contours.hobj
     static QString contoursPathOf(const QString& strStem) { return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".contours.hobj"); }
+    // 20261031 ZJH 训练摘要路径：主干名加 .model.json
     static QString modelJsonPathOf(const QString& strStem) { return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".model.json"); }
+    // 20261031 ZJH 单模板的轮廓文件路径
     QString contoursPath() const { const QString strStem = assetStem(); return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".contours.hobj"); }
+    // 20261031 ZJH 单模板的训练摘要路径
     QString modelJsonPath() const { const QString strStem = assetStem(); return strStem.isEmpty() ? strStem : strStem + QStringLiteral(".model.json"); }
     // 20260908 ZJH SM 后续波 W1-3：只把训练摘要写到 `<stem>.model.tmp.json`，**不改名**——三份资产的改名由
     // train() 里的 commitAssets 一起做（写全 → 再提交），中途失败才不会在盘上留下新旧混装的组合
@@ -141,27 +151,29 @@ private:
     // 只给 modelFile 的实例没有别的途径知道这个数。老资产缺键 = 0 = 不平滑
     bool readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pRefImage, int* pSmoothApplied, QString* pErr) const;
     // 20260920 ZJH 多模板：按**主干名**读摘要。无参版是它的单模板入口（主干名 = assetStem()）
+    // 20261103 ZJH pDefRow / pDefCol（可空）：模型自己的缺省参考点（摘要里有 tplDefaultRow / Col = 从轮廓建模的；没有 = 训练域重心）
     static bool readModelJsonOf(const QString& strStem, double* pCentRow, double* pCentCol, QString* pDigest,
-                                QString* pRefImage, int* pSmoothApplied, QString* pErr);
+                                QString* pRefImage, int* pSmoothApplied, QString* pErr,
+                                double* pDefRow = nullptr, double* pDefCol = nullptr);
     // 20260920 ZJH 多模板增量：盘上**这一份模板**的资产要是还配套，就直接读回来，不重训。
     // 成功返回 true 并填好 pSlot；任何一条对不上（三件套缺、摘要不匹配、参考图换了、读模型抛异常）
     // 都返回 false —— 返回 false 不是错误，是「这一份得重训」，调用方照常走 train()
     bool tryLoadSlot(const TrainSpec& spec, ModelSlot* pSlot) const;
-    ShapeMatchParams          m_params;
-    HalconCpp::HShapeModel    m_model;
+    ShapeMatchParams          m_params;  // 20261031 ZJH 当前生效的参数
+    HalconCpp::HShapeModel    m_model;   // 20261031 ZJH 当前模型（多模板时 = 第一个槽）
     // 20260920 ZJH 多模板：训好的全部模板。单模板时恰好一个元素，且 m_model / m_contours /
     // m_dRefRow… 与 m_slots[0] 保持一致——老代码路径不用改。
     // 为什么 m_model 不直接换成 m_slots[0]：它在 applySearchParams / run 的叠加里被引用了十几处，
     // 一次性全换的风险远大于留一份别名的代价
     QVector<ModelSlot>        m_slots;
     HalconCpp::HXLDCont       m_contours;      // 模型轮廓（模型坐标系，原点已偏移），画叠加用
-    bool                      m_bHasModel = false;
-    bool                      m_bParamsEverSet = false;
+    bool                      m_bHasModel = false;  // 20261031 ZJH 当前有没有可用模型
+    bool                      m_bParamsEverSet = false;  // 20261031 ZJH 是否应用过参数：首次应用不比变化
     bool                      m_bClutter = false;   // 当前这份模型训练时带了负区域
     // 20260917 ZJH 纹理模板：当前这份模型训练时对参考图做过的高斯尺寸（0 = 没做）与是否走了纹理模式。查找时按 m_nSmoothApplied
     // 对输入图做同样的平滑——模型是在平滑图上训的，边缘剖面要对得上。两者随模型同生同死（train/loadModel 更新，写进 .model.json）
     int                       m_nSmoothApplied = 0;
-    bool                      m_bTextureMode = false;
+    bool                      m_bTextureMode = false;  // 20261031 ZJH 这份模型训练时走没走纹理模式
     // 20261026 ZJH P2-t1：这次训练实际用的值（写进 .model.json 给模板页「自动值」读回；只在 train() 里、写摘要之前填）
     struct TrainApplied {
         double dMinContourLen = 0.0;   // 最短轮廓长度（从轮廓建模；0 = 不是从轮廓）
@@ -171,13 +183,26 @@ private:
         qint64 nPointsBottom = 0;      // 首层点数
         qint64 nPointsTop = 0;         // 顶层点数
         qint64 nTrainMs = 0;           // 训练耗时（毫秒，计算相）
+        // 20261103 ZJH 模板提取 = 自动时这次实际走了哪条（"contour" / "image"）与量到的碎段点数占比（0..1）；不是自动档时为空 / -1
+        QString strSourceApplied;
+        double  dAutoShortShare = -1.0;
+        // 20261103 ZJH 这份模型是从轮廓训的（Template 是 XLD）：它自己的缺省参考点（轮廓外接轴向矩形中心）写进摘要，读回时按它下发原点
+        bool    bXldTemplate = false;
+        double  dTplDefRow = 0.0, dTplDefCol = 0.0;
+        // 20261105 ZJH P6-3 负区域贴着 / 压着模型轮廓（#8515）时自动让开的宽度（px；0 = 没让）；整块都贴着轮廓、让掉后不带负区域训时 bClutterDropped
+        int     nClutterTrimPx = 0;
+        bool    bClutterDropped = false;
     };
-    TrainApplied              m_trainApplied;
+    TrainApplied              m_trainApplied;  // 20261031 ZJH 最近一次训练实际用的值
+    // 20261105 ZJH P6 评审 6：负区域自动让开过、加宽一次仍 #8515 时让开的宽度（训练报错时说「已让开 N px 仍不够」；0 = 没走到这一步）
+    int                       m_nClutterTrimFailPx = 0;
+    // 20261105 ZJH P6 评审 1：这一份的训练摘要记着「负区域整块让掉了」（模型不带负区域、clutterFile 却非空——读回时不当成「模型没存负区域」）
+    static bool clutterDroppedOf(const QString& strStem);
     // 20260907 ZJH 终审 C1（随 SM Task 3 原点语义改写）：**当前这份模型**建立时用的参考原点（= 训练域重心 + 原点偏移，
     // 即 HALCON 通用形状模型的模型原点）。run() 的 base 只许用这两个快照，绝不能现算 —— 参数随时可能被属性表改成
     // 另一个区域/掩模/偏移，而模型还是老的，现算就是「旧模型 + 新原点」的静默平移。快照在 train()/loadModel() 成功时更新，与模型同生同死
     double                    m_dRefRow = 0.0;      // 参考图上的原点位置（训练域重心 + 偏移）快照
-    double                    m_dRefCol = 0.0;
+    double                    m_dRefCol = 0.0;      // 20261031 ZJH 参考图上的原点列快照
     // 20260904 ZJH 模型作废的具体原因，run() 报 ConfigError 时原样吐出来。空 = 从来没有过模型（沿用旧文案）；
     // 非空 = 建模输入变了但没有参考图可重训，现场要看到的是「改了区域要重训」而不是笼统的「未训练」
     QString                   m_strNoModelReason;

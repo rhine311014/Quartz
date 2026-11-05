@@ -20,7 +20,7 @@ namespace quartz::app {   // 20261014 ZJH 应用层（装配器、端口都在�
 namespace {   // 20261014 ZJH 本文件私有：共享状态、通道执行、回滚
 
 constexpr int s_nSliceMs = 50;          // 20261014 ZJH 等待分片上限（S-RT-02：每片之间看停止 / 放开）
-constexpr qint64 s_nSpinTailUs = 16000; // 20261014 ZJH 延时最后 16 ms 让出 CPU 空转（Windows 小睡按系统时钟一跳，直接睡会多睡十几毫秒）
+constexpr qint64 s_nSpinTailUs = 16000;  // 20261014 ZJH 延时最后 16 ms 让出 CPU 空转（Windows 小睡按系统时钟一跳，直接睡会多睡十几毫秒）
 
 // 20261014 ZJH 写原因（调用方要才写）
 void setErr(QString* pErr, const QString& strText) {
@@ -52,7 +52,7 @@ struct RunShared {
 // 20261014 ZJH 一条要执行的通道（序列里的，或给基本相机补的）
 struct LaneJob {
     vision::AcqLane lane;      // 通道
-    int             nLane = 0; // 序列里的通道下标（基本通道 = -1）
+    int             nLane = 0;  // 序列里的通道下标（基本通道 = -1）
 };
 
 // 20261014 ZJH 一条通道的产出（各写各的槽，收尾计数之后主线程读）

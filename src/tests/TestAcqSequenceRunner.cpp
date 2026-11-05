@@ -37,7 +37,7 @@ public:
     QSet<QString>                           setFailTrigger;   // 戳就失败的相机
     QSet<QString>                           setNoFrame;       // 戳了不出帧的相机
     QSet<QString>                           setFailRead;      // 读参失败的相机
-    QSet<QString>                           setFailReadLight; // 20261014 ZJH 评审 B-m1：读光源失败的设备
+    QSet<QString>                           setFailReadLight;  // 20261014 ZJH 评审 B-m1：读光源失败的设备
     QSet<QString>                           setFailWriteValue;   // 20261014 ZJH 评审 B-m1 / A-M4：写这个值就失败（「相机|参数=值」）
     std::atomic<bool>                       bBusyNow{false};  // 20261014 ZJH 评审 A-I2：控制锁被占——写参数要等，停止标志一置就失败
     QMap<QString, int>                      mapWriteDelayMs;  // 相机 → 写参前先睡多久（慢写参）

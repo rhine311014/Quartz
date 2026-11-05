@@ -16,7 +16,7 @@ struct SynthSpec {
     double   dScaleMin = 1, dScaleMax = 1;   // 缩放范围
     double   dShiftMin = 0, dShiftMax = 0;   // 平移范围（像素，行/列各自独立采样）
     double   dOcclMin = 0, dOcclMax = 0;     // 遮挡比例范围 [0,1]
-    double   dBrightMin = 0, dBrightMax = 0; // 亮度偏移范围
+    double   dBrightMin = 0, dBrightMax = 0;  // 亮度偏移范围
     double   dNoiseMin = 0, dNoiseMax = 0;   // 高斯噪声 sigma 范围
     // 20260908 ZJH SM 后续波 W1-2：多种子多轮。第 r 轮（r 从 0 起）用种子 nSeed + r 重新采样 nCount 个样本，
     // 全部拼成一个向量 ⇒ 总样本数 = nCount × nSeedRounds。为的是把样本量拉上去而不必手改 count：
@@ -29,7 +29,8 @@ struct SynthSpec {
 // 逐用例覆盖；bSet 在后者上的含义是「这个用例写了自己的 gates 段」，为真时整段覆盖全局（不是逐键合并——
 // 逐键合并会让「用例只想放宽检出率」的写法悄悄继承全局的其余三条，读配置的人分不清哪条在生效）
 struct EvalGates {
-    bool   bSet = false;
+    bool   bSet = false;  // 20261031 ZJH 真 = 配置里写了这一段门槛
+    // 20261031 ZJH 四条门槛：检出率下限、误检率上限、位置误差 3σ 上限、角度误差 3σ 上限
     double dDetectRateMin = 0, dFalsePosRateMax = 1, dPosErr3SigmaMax = 1e9, dAngleErr3SigmaMax = 1e9;
 };
 
@@ -50,11 +51,12 @@ struct EvalCase {
     bool                 bCompareToClassic = true;
 };
 
+// 20261031 ZJH 一份评测配置：图根与输出目录、要跑的引擎、用例列表、全局门槛
 struct EvalConfig {
     QString            strImageRoot, strOutputDir;   // 绝对路径（相对路径已按配置文件所在目录展开）
     QStringList        lstEngines;                    // "classic" / "generic"，至少一个
-    QVector<EvalCase>  vecCases;
-    EvalGates          gates;
+    QVector<EvalCase>  vecCases;                      // 20261031 ZJH 全部评测用例
+    EvalGates          gates;                        // 20261031 ZJH 全局门槛，用例没写自己的门槛时用它
 
     // 20260907 ZJH 读文件 → JSON 解析 → parse；相对路径相对配置文件所在目录（不是 strBaseDir 参数本身传入的当前目录）
     static bool load(const QString& strPath, EvalConfig* pOut, QString* pErr);

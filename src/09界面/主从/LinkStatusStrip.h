@@ -17,17 +17,20 @@
 #include <QString>
 #include <QWidget>
 
-class QHBoxLayout;
-class QLabel;
-class QPushButton;
-class QTimer;
+class QHBoxLayout;  // 20261031 ZJH 前置声明：横栏布局，头文件里只用指针
+class QLabel;       // 20261031 ZJH 前置声明：chip 与标题都是 QLabel
+class QPushButton;  // 20261031 ZJH 前置声明：「复位对齐」按钮
+class QTimer;       // 20261031 ZJH 前置声明：重试中那一档的闪烁定时器
 
 namespace quartz::ui {
 
+class InlineBanner;   // 20261028 ZJH P3-e：件号错位横幅换成统一的行内横幅（ThemedWidgets.h）
+
+// 20261031 ZJH 主从状态横栏：每条链路一个 chip、漏件数、全线判定、件号错位横幅与「复位对齐」按钮
 class LinkStatusStrip : public QWidget {
     Q_OBJECT
 public:
-    explicit LinkStatusStrip(QWidget* pParent = nullptr);
+    explicit LinkStatusStrip(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建好各子控件，缺省整条隐藏
 
     // 20260914 ZJH 主从有没有配。没配就整条隐藏——它不该在单机上占任何地方
     void setActive(bool bActive);
@@ -46,7 +49,7 @@ public:
     // 最近 N 件的列表本轮先不做（横栏放不下），明细先靠 tooltip 兜住
     void setLineVerdict(const link::PartVerdict& verdict);
 
-    bool anyMisaligned() const { return !m_setMisaligned.isEmpty(); }
+    bool anyMisaligned() const { return !m_setMisaligned.isEmpty(); }  // 20261031 ZJH 还有没有件号错位的工位（集合非空即有）
 
 signals:
     // 20260914 ZJH 用户点了「复位对齐」。本类不认识 LinkAssembler，只喊一声；调用方去调 realignParts()
@@ -55,11 +58,11 @@ signals:
 private:
     void applyTheme();   // 所有 chip 重上一遍色（Theme::changed 的槽 + 每次状态变化后）
     QLabel* chipFor(const QString& strLink);   // 20261018 ZJH Q13f-T5：这条链路的 chip（没有就建；setLinkState 原来那段挪进来）
-    void refreshBanner();
+    void refreshBanner();                      // 20261031 ZJH 按当前错位集合刷横幅文字与按钮可用性
 
-    QHBoxLayout*                               m_pLinksLayout = nullptr;
+    QHBoxLayout*                               m_pLinksLayout = nullptr;  // 20261031 ZJH 链路 chip 那一排的子布局，运行期按链路追加
     QHash<QString, QLabel*>                    m_mapLinkChips;   // 链路名 → chip
-    QHash<QString, link::SessionState>         m_mapLinkStates;
+    QHash<QString, link::SessionState>         m_mapLinkStates;  // 20261031 ZJH 链路名 → 该链路当前档位，applyTheme 按它上色
     // 20261018 ZJH Q13f-T5：链路名 → 那头从机的产线状态（知不知道、状态位、出错原因）
     struct SlaveLineView {
         bool    bKnown = false;   // 20261018 ZJH 知道没有
@@ -67,15 +70,15 @@ private:
         QString strError;         // 20261018 ZJH 出错原因
     };
     QHash<QString, SlaveLineView>              m_mapSlaveLines;  // 20261019 ZJH 链路名 → 那头从机的产线状态（主线程）
-    QLabel*                                    m_pMissedChip = nullptr;
+    QLabel*                                    m_pMissedChip = nullptr;    // 20261031 ZJH 漏件累计 chip，为 0 时隐藏
     QLabel*                                    m_pVerdictChip = nullptr;   // 全线判定：最近一件
     bool                                       m_bVerdictOk = true;        // applyTheme 按它上色
-    QLabel*                                    m_pBanner = nullptr;      // 件号错位横幅
-    QPushButton*                               m_pBtnRealign = nullptr;
+    InlineBanner*                              m_pBanner = nullptr;      // 件号错位横幅（20261028 ZJH P3-e：红底白字 QLabel → 出错级行内横幅）
+    QPushButton*                               m_pBtnRealign = nullptr;  // 20261031 ZJH 「复位对齐」按钮，有错位时才可点
     QSet<QString>                              m_setMisaligned;          // 当前错位的工位
     QHash<QString, QString>                    m_mapWhy;                 // 工位 → 原因（横幅显示最近那条）
     QTimer*                                    m_pBlinkTimer = nullptr;  // Connecting 闪
-    bool                                       m_bBlinkOn = true;
+    bool                                       m_bBlinkOn = true;        // 20261031 ZJH 闪烁的明暗拍子，每 500 ms 翻一次
 };
 
 }

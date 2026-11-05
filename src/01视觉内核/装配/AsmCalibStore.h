@@ -16,7 +16,7 @@
 
 namespace quartz::assembly {
 
-struct AssemblyDef;
+struct AssemblyDef;  // 20261031 ZJH 前置声明，只用到引用不必包含头文件
 
 // 20261011 ZJH 一份标定的附带信息（标定节点写；Q1 的位置标定没有，读进来是空）
 struct AsmCalibExtra {
@@ -37,7 +37,8 @@ struct AsmCalibExtra {
     QString               strFp;
 };
 
-class AsmCalibStore {
+// 20261031 ZJH 装配工位的标定库：管一个 calib.json 里各相机各用途的标定结果读写
+class AsmCalibStore {  // 20261031 ZJH 现行格式按「相机/用途」分份存，v1 按位置名的旧条目待迁移
 public:
     // 20261010 ZJH strFile = recipes/assembly/<工位>/calib.json
     explicit AsmCalibStore(const QString& strFile);

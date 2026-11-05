@@ -15,27 +15,27 @@ namespace quartz::tools {
 class TrendEdgeParams {
 public:
     TrendEdgeParams();   // 路径缺省与 specs() 里的缺省一致（没 applyParams 就 save 也不会写出两端点重合的路径）
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr, QStringList* pCorrections = nullptr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表，全进程共用一份
+    bool fromSet(const abi::ParamSet& params, QString* pErr, QStringList* pCorrections = nullptr);  // 20261031 ZJH 校验并装入参数，可选收钳位记录
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 参数写成 JSON
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从 JSON 读回，走同一条校验
 
-    QString imageFrom() const { return m_strImageFrom; }
+    QString imageFrom() const { return m_strImageFrom; }         // 20261031 ZJH 输入图键
     const CaliperPathSpec& path() const { return m_path; }       // 路径、卡尺个数、搜索半长 / 半宽（参考系）
     bool    fullCircle() const;                                   // 圆弧路径且整圈（缺陷段与突变跨接缝相连）
-    double  sigma() const { return m_dSigma; }
-    double  threshold() const { return m_dThreshold; }
-    QString transition() const { return m_strTransition; }
-    QString edgeSelect() const { return m_strEdgeSelect; }
-    QString interpolation() const { return m_strInterpolation; }
-    trend::RefMode reference() const { return m_eReference; }
-    double  deviationTol() const { return m_dDeviationTol; }
-    int     defectLenMin() const { return m_nDefectLenMin; }
-    double  deviationMax() const { return m_dDeviationMax; }
-    double  jumpMax() const { return m_dJumpMax; }
-    int     defectCountMax() const { return m_nDefectCountMax; }
-    int     countMin() const { return m_nCountMin; }
-    int     maxOverlay() const { return m_nMaxOverlay; }
+    double  sigma() const { return m_dSigma; }                    // 20261031 ZJH 平滑 σ
+    double  threshold() const { return m_dThreshold; }            // 20261031 ZJH 边幅值阈值
+    QString transition() const { return m_strTransition; }        // 20261031 ZJH 边极性 all / positive / negative
+    QString edgeSelect() const { return m_strEdgeSelect; }        // 20261031 ZJH 取边 first / last / strongest
+    QString interpolation() const { return m_strInterpolation; }  // 20261031 ZJH 量测插值档
+    trend::RefMode reference() const { return m_eReference; }     // 20261031 ZJH 基准：拟合或中位数
+    double  deviationTol() const { return m_dDeviationTol; }      // 20261031 ZJH 偏离容差（px）
+    int     defectLenMin() const { return m_nDefectLenMin; }      // 20261031 ZJH 缺陷段最少几个偏离的点
+    double  deviationMax() const { return m_dDeviationMax; }      // 20261031 ZJH 最大偏离上限，1e9 = 不判
+    double  jumpMax() const { return m_dJumpMax; }                // 20261031 ZJH 最大突变上限，1e9 = 不判
+    int     defectCountMax() const { return m_nDefectCountMax; }  // 20261031 ZJH 缺陷段数上限
+    int     countMin() const { return m_nCountMin; }              // 20261031 ZJH 量到个数下限，0 = 不判
+    int     maxOverlay() const { return m_nMaxOverlay; }          // 20261031 ZJH 点数超过它就不画每个量测框
 
 private:
     QString m_strImageFrom = QStringLiteral("图像源.image");   // 输入图键

@@ -50,7 +50,7 @@ struct RsLine {
     LineSteps steps() {
         LineSteps s;
         s.fnAssemble = [this](QString*) { bStarted = false; return true; };
-        s.fnStart = [this](bool, QString*) { bStarted = true; return true; };
+        s.fnStart = [this](QString*) { bStarted = true; return true; };
         s.fnStop = [this] { bStarted = false; };
         s.fnRelease = [this] { bStarted = false; };
         s.fnStarted = [this] { return bStarted; };
@@ -358,6 +358,8 @@ TEST_CASE("Q15e-P3 rest plugin: a monitor-only instance refuses actions; a full 
         REQUIRE(vecMore.back()->connectTo(nPort));
         CHECK(vecMore.back()->call("GET", "/api/v1/state_machine").nStatus == 200);
     }
+    // 20261029 ZJH 审核 P3c：满员时只踢至少 5 s 没有收发的空闲连接（刚说过话的不算空闲，下一条用例钉这一点）——先一句话都不说，过了这道门槛
+    pumpUntil([] { return false; }, 5600);   // 20261029 ZJH 32 个连接都不动 5.6 s
     // 20261020 ZJH 第 33 个：都空闲着 → 踢掉最久没动的（cli），新来的照常服务（评审 A-I2：不让空闲连接占满名额）
     vecMore.push_back(std::make_unique<HttpClient>());
     REQUIRE(vecMore.back()->connectTo(nPort));
@@ -374,6 +376,37 @@ TEST_CASE("Q15e-P3 rest plugin: a monitor-only instance refuses actions; a full 
     REQUIRE_MESSAGE(bOver, strOverWhy);
     CHECK(rOver.nStatus == 503);
     CHECK(cliOver.waitClosed());
+}
+
+// 20261029 ZJH 审核 P3c（P2c 报）：evictIdle 原来没有最短空闲门槛——满员时新来的一个连接就把最久没动的那个顶掉，哪怕它半秒前刚问过（内置网页每 0.5–3 s 轮询一次，
+// 20261029 ZJH 正在用的客户端会被一个新来的踢断）。照 TCP 文本（审核 A4-6）的口径：只踢至少 5 s 没有收发的空闲连接；没有可踢的就按满员回 503
+TEST_CASE("Audit P3c rest plugin: a full server does not evict a connection that spoke within the last 5 s; the newcomer gets 503 and the oldest keeps working") {
+    RsRig rig;                                   // 20261029 ZJH 真宿主 + 出厂 DLL
+    const quint16 nPort = freePort();            // 20261029 ZJH 空闲端口
+    QString strErr;                              // 20261029 ZJH 起不来的原因
+    REQUIRE_MESSAGE(rig.add(1, kCommAccessMonitor, nPort, &strErr), strErr.toStdString());   // 20261029 ZJH 起一个 REST 实例
+    INFO(rig.log(1).toStdString());              // 20261029 ZJH 失败时才取：插件实例日志
+    HttpClient cli;                              // 20261029 ZJH 最早连上的那个（满员时最久没动的就是它）
+    REQUIRE(cli.connectTo(nPort));               // 20261029 ZJH 连上
+    CHECK(cli.call("GET", "/api/v1/state_machine").nStatus == 200);   // 20261029 ZJH 刚问过一句：正在用
+    std::vector<std::unique_ptr<HttpClient>> vecMore;   // 20261029 ZJH 另外 31 个（共 32 个 = 满员）
+    // 20261029 ZJH 再开 31 个，各问一句（全部在 5 s 内说过话）
+    for (int i = 0; i < 31; ++i) {
+        vecMore.push_back(std::make_unique<HttpClient>());   // 20261029 ZJH 新客户端
+        REQUIRE(vecMore.back()->connectTo(nPort));          // 20261029 ZJH 连上
+        CHECK(vecMore.back()->call("GET", "/api/v1/state_machine").nStatus == 200);   // 20261029 ZJH 能用
+    }
+    // 20261029 ZJH 第 33 个：32 个都刚说过话、没有可踢的 → 回 503 并关（修复前：顶掉 cli，新来的拿到 200）
+    HttpClient cliOver;                          // 20261029 ZJH 新来的
+    REQUIRE(cliOver.connectTo(nPort));           // 20261029 ZJH TCP 连得上（插件收下再回 503）
+    cliOver.request("GET", "/api/v1/state_machine");   // 20261029 ZJH 问一句：修复后读到的是收下时就回的 503，修复前是这一问的 200
+    HttpReply rOver;                             // 20261029 ZJH 收到的应答
+    const bool bOver = cliOver.read(&rOver);     // 20261029 ZJH 收到应答没有
+    const std::string strOverWhy = "state " + std::to_string(static_cast<int>(cliOver.sock.state())) + " | buffered: " + cliOver.strBuf;   // 20261029 ZJH 先拼好：doctest 的消息参数里不能写 a + b
+    REQUIRE_MESSAGE(bOver, strOverWhy);          // 20261029 ZJH 一定有应答（503 或修复前的 200）
+    CHECK(rOver.nStatus == 503);                 // 20261029 ZJH 满员拒绝
+    CHECK_FALSE(cli.waitClosed(300));            // 20261029 ZJH 最早那个没被踢（修复前：被踢，连接关了）
+    CHECK(cli.call("GET", "/api/v1/state_machine").nStatus == 200);   // 20261029 ZJH 照常能用
 }
 
 namespace {   // 20261020 ZJH 本文件私有：阻塞的原始套接字客户端

@@ -32,16 +32,17 @@ AsmChoice choice(const QString& strId, const QString& strLabel, bool bAvailable,
 
 // 20261011 ZJH 「后续段提供」的原因文字（灰掉的选项统一这么说）
 QString laterText(const QString& strWhat, const QString& strStage) {
-    return QCoreApplication::translate("AsmCreate", "%1在 %2 提供").arg(strWhat, strStage);
+    return QCoreApplication::translate("AsmCreate", "%1在 %2 提供").arg(strWhat, strStage);  // 20261031 ZJH 拼出「某功能在某阶段提供」
 }
 
 // 20261011 ZJH 没有通信通道时 PLC 类选项的原因（通道只能在方案的通信段里配，界面上没有入口——照实说）
 QString noChannelText() {
-    return QCoreApplication::translate("AsmCreate", "方案里还没有通信通道：先在方案的通信段（comm）里配一个 PLC 通道");
+    return QCoreApplication::translate("AsmCreate", "方案里还没有通信通道：先在方案的通信段（comm）里配一个 PLC 通道");  // 20261031 ZJH 返回原因文字
 }
 
 // 20261012 ZJH Q9a-T3 没有文本通道时「机械手」运动输出的原因（同上：通道只能在方案的通信段里配）
 QString noTextChannelText() {
+    // 20261031 ZJH 返回原因文字
     return QCoreApplication::translate("AsmCreate", "方案里还没有文本通道：先在方案的通信段（comm）里配一条 protocol.type = text 的通道（连机械手控制器）");
 }
 
@@ -55,22 +56,23 @@ QString positionsText(const AssemblyDef& def) {
 // 20261011 ZJH Q4-T6 平台的一句话（审计用，照旧中文）：XYθ「X+ Y− D−」；UVW「UVW(X1X2Y 固定滑块 允许 ±10°)」；θXY「θXY X+ Y− θ−」
 QString platformText(const AssemblyDef& def) {
     auto sign = [](int n) { return n > 0 ? QStringLiteral("+") : QStringLiteral("−"); };   // 20261011 ZJH 轴向写成 + / −
-    switch (def.stage.eKind) {
-    case align::StageKind::Xyd:
+    switch (def.stage.eKind) {  // 20261031 ZJH 按平台种类写
+    case align::StageKind::Xyd:  // 20261031 ZJH XYθ 平台：三根轴的轴向
         return QStringLiteral("X%1 Y%2 D%3").arg(sign(def.platform.sign.nX), sign(def.platform.sign.nY), sign(def.platform.sign.nD));   // i18n: skip（审计照旧中文）
-    case align::StageKind::Dxy:
+    case align::StageKind::Dxy:  // 20261031 ZJH θXY 平台：三根轴的轴向
         return QStringLiteral("θXY X%1 Y%2 θ%3").arg(sign(def.stage.dxySign.nX), sign(def.stage.dxySign.nY), sign(def.stage.dxySign.nD));   // i18n: skip（审计照旧中文）
-    case align::StageKind::Robot: {
+    case align::StageKind::Robot: {  // 20261031 ZJH 机械手
         // 20261012 ZJH Q9a 机械手：「机械手 X+ Y− Rz− 基座(x, y) 范围 a–b mm」（数按 10 位有效数字写，改一点也看得出）
         const align::RobotParam& r = def.stage.robot;                                   // 20261012 ZJH 机械手参数
         auto num10 = [](double d) { return QString::number(d, 'g', 10); };             // 20261012 ZJH 数的写法
         return QStringLiteral("机械手 X%1 Y%2 Rz%3 基座(%4, %5) 范围 %6–%7 mm")   // i18n: skip（审计照旧中文）
             .arg(sign(r.sign.nX), sign(r.sign.nY), sign(r.sign.nD), num10(r.vBase.dX), num10(r.vBase.dY), num10(r.dRMin), num10(r.dRMax));
     }
-    case align::StageKind::Uvw:
+    case align::StageKind::Uvw:                 // 20261031 ZJH UVW 平台写在下面
         break;
     }
     const align::UvwParam& u = def.stage.uvw;   // 20261011 ZJH UVW
+    // 20261031 ZJH UVW 构型名
     const QString strLayout = u.eLayout == align::UvwLayout::XY1Y2 ? QStringLiteral("XY1Y2")
                               : (u.eLayout == align::UvwLayout::X1X2Y1Y2 ? QStringLiteral("X1X2Y1Y2") : QStringLiteral("X1X2Y"));
     const QString strSlider = u.eSlider == align::UvwSlider::Moving ? QStringLiteral("移动滑块") : QStringLiteral("固定滑块");   // i18n: skip（审计照旧中文）
@@ -79,13 +81,13 @@ QString platformText(const AssemblyDef& def) {
     auto num = [](double d) { return QString::number(d, 'g', 10); };
     const int nAxes = align::stageAxisCount(def.stage);   // 20261012 ZJH 实轴根数
     QStringList lstAxes;                                   // 20261012 ZJH 每根一段
-    for (int i = 0; i < nAxes; ++i) {
-        const align::UvwAxis& a = u.arrAxis[static_cast<std::size_t>(i)];
+    for (int i = 0; i < nAxes; ++i) {                      // 20261031 ZJH 逐根实轴，边界为轴数
+        const align::UvwAxis& a = u.arrAxis[static_cast<std::size_t>(i)];  // 20261031 ZJH 这根轴的参数
         lstAxes << QStringLiteral("%1(%2, %3, %4)").arg(QString::fromStdString(align::stageAxisName(def.stage, i)), num(a.vLink.dX), num(a.vLink.dY), sign(a.nSigma));   // i18n: skip（审计照旧中文）
     }
     QString str = QStringLiteral("UVW(%1 %2 允许 ±%3° %4").arg(strLayout, strSlider, num(u.dMaxDeg), lstAxes.join(QLatin1Char(' ')));   // i18n: skip（审计照旧中文）
     if (nAxes == 4) str += QStringLiteral(" 四轴门限 %1 mm").arg(num(u.dAgreeMm));   // i18n: skip（审计照旧中文）
-    return str + QLatin1Char(')');
+    return str + QLatin1Char(')');  // 20261031 ZJH 补上右括号
 }
 
 // 20261012 ZJH Q9a 评审 B-I3：机械手文本协议的摘要（审计用，照旧中文）——模板原文、到位方式、恒定 Z / Rx / Ry 与其余协议字段，数按 10 位有效数字写。
@@ -123,7 +125,7 @@ void takeWizardRobotFields(AsmRobotMotionDef* pDst, const AsmRobotMotionDef& src
 
 // 20261012 ZJH Q9a 评审 B-M3：向导管的那几项一样不一样（同上）
 bool sameWizardRobotFields(const AsmRobotMotionDef& a, const AsmRobotMotionDef& b) {
-    return a.strMove == b.strMove && a.bWaitDone == b.bWaitDone && a.dZ == b.dZ && a.dRx == b.dRx && a.dRy == b.dRy;
+    return a.strMove == b.strMove && a.bWaitDone == b.bWaitDone && a.dZ == b.dZ && a.dRx == b.dRx && a.dRy == b.dRy;  // 20261031 ZJH 五项全相同才算一样
 }
 
 // 20261018 ZJH Q13e-T5 数字 I/O 触发的一句（审计）：动作线与握手输出线
@@ -163,7 +165,7 @@ bool sameWizardIoFields(const AsmIoDef& a, const AsmIoDef& b) {
 // 20261011 ZJH Q2e-T4 设置的一句话（审计用，照旧中文）：「平台 X+ Y− D−；运动 仿真；触发 手动；闭环段 生成、复检段 生成」
 QString settingsText(const AssemblyDef& def) {
     QString strMotion;   // 20261011 ZJH 运动输出
-    switch (def.motion.eKind) {
+    switch (def.motion.eKind) {  // 20261031 ZJH 按运动输出种类写
     case AsmMotionKind::None: strMotion = QStringLiteral("无"); break;                                       // i18n: skip（审计照旧中文）
     case AsmMotionKind::Sim: strMotion = QStringLiteral("仿真"); break;                                      // i18n: skip（审计照旧中文）
     case AsmMotionKind::Plc: strMotion = QStringLiteral("PLC(%1)").arg(def.motion.strChannel); break;       // 20261011 ZJH 带通道名
@@ -177,7 +179,7 @@ QString settingsText(const AssemblyDef& def) {
         break;
     case AsmMotionKind::Plugin: {   // 20261014 ZJH Q11b 运动设备与实际用的轴
         QStringList lstAxes;        // 20261014 ZJH 设备轴号
-        for (const int n : asmPluginAxisMap(def)) lstAxes << QString::number(n);
+        for (const int n : asmPluginAxisMap(def)) lstAxes << QString::number(n);  // 20261031 ZJH 逐个设备轴号
         strMotion = QStringLiteral("运动插件(%1：轴 %2)").arg(def.motion.strDevice, lstAxes.join(QLatin1Char(',')));   // i18n: skip（审计照旧中文）
         break;
     }
@@ -209,46 +211,52 @@ QString settingsText(const AssemblyDef& def) {
 
 // 20261011 ZJH Q4-T6 两份物理平台一样不一样（向导管的口径：构型、UVW 构型 / 滑块 / 用到的各轴连接点与 σ / 允许转角 / 四轴门限、θXY 轴向）
 bool sameStage(const align::StageParam& a, const align::StageParam& b) {
-    if (a.eKind != b.eKind) return false;
-    switch (a.eKind) {
-    case align::StageKind::Xyd:
+    if (a.eKind != b.eKind) return false;  // 20261031 ZJH 平台种类不同
+    switch (a.eKind) {                     // 20261031 ZJH 按种类比
+    case align::StageKind::Xyd:            // 20261031 ZJH XYθ 平台
         return true;   // 20261011 ZJH XYθ 的轴向在逻辑平台里（另比）
-    case align::StageKind::Dxy:
+    case align::StageKind::Dxy:            // 20261031 ZJH θXY 平台
+        // 20261031 ZJH 三根轴的轴向都相同
         return a.dxySign.nX == b.dxySign.nX && a.dxySign.nY == b.dxySign.nY && a.dxySign.nD == b.dxySign.nD;
-    case align::StageKind::Robot: {
+    case align::StageKind::Robot: {             // 20261031 ZJH 机械手
         const align::RobotParam& r = a.robot;   // 20261012 ZJH Q9a 机械手：轴向、基座、工作范围逐个比
-        const align::RobotParam& s = b.robot;
+        const align::RobotParam& s = b.robot;   // 20261031 ZJH 另一份的机械手参数
+        // 20261031 ZJH 轴向、基座、工作范围逐个比
         return r.sign.nX == s.sign.nX && r.sign.nY == s.sign.nY && r.sign.nD == s.sign.nD && r.vBase == s.vBase && r.dRMin == s.dRMin && r.dRMax == s.dRMax;
     }
-    case align::StageKind::Uvw:
+    case align::StageKind::Uvw:                 // 20261031 ZJH UVW 平台比下面这些
         break;
     }
-    const align::UvwParam& u = a.uvw;
-    const align::UvwParam& v = b.uvw;
+    const align::UvwParam& u = a.uvw;           // 20261031 ZJH 一份的 UVW 参数
+    const align::UvwParam& v = b.uvw;           // 20261031 ZJH 另一份的 UVW 参数
+    // 20261031 ZJH 构型、滑块、允许转角、四轴门限任一不同
     if (u.eLayout != v.eLayout || u.eSlider != v.eSlider || u.dMaxDeg != v.dMaxDeg || u.dAgreeMm != v.dAgreeMm) return false;
-    for (int i = 0; i < align::stageAxisCount(a); ++i) {
-        const std::size_t k = static_cast<std::size_t>(i);
+    for (int i = 0; i < align::stageAxisCount(a); ++i) {  // 20261031 ZJH 逐根用到的轴，边界为轴数
+        const std::size_t k = static_cast<std::size_t>(i);  // 20261031 ZJH 轴下标
+        // 20261031 ZJH 连接点或轴向不同
         if (u.arrAxis[k].vLink.dX != v.arrAxis[k].vLink.dX || u.arrAxis[k].vLink.dY != v.arrAxis[k].vLink.dY || u.arrAxis[k].nSigma != v.arrAxis[k].nSigma) return false;
     }
-    return true;
+    return true;  // 20261031 ZJH 全部相同
 }
 
+// 20261031 ZJH 方案里下一个可用的装配工位名
 QString nextAssemblyName(const vision::Solution& sol) {
     QStringList lst;   // 20261011 ZJH 方案里的工位名
-    for (const vision::StationDef& st : sol.stations) lst << st.strName;
+    for (const vision::StationDef& st : sol.stations) lst << st.strName;  // 20261031 ZJH 收集全部工位名
     return nextAssemblyName(lst);   // 20261011 ZJH Q2e-T5 规则只写一份
 }
 
+// 20261031 ZJH 按工位名表找第一个没被占的「装配N」
 QString nextAssemblyName(const QStringList& lstStations) {
     // 20261011 ZJH 从 1 往上找第一个没被占的：同名工位占，「<名>·」起头的工位也占（位置工位 / 记录工位名由它派生，留着的旧工位会撞）
     for (int n = 1;; ++n) {
         const QString strName = QStringLiteral("装配%1").arg(n);   // i18n: skip（工位名是数据）
         const QString strPrefix = strName + QStringLiteral("·");    // i18n: skip（工位名分隔符是数据）
         bool bTaken = false;   // 20261011 ZJH 这个名字被占了没有
-        for (const QString& strSt : lstStations) {
+        for (const QString& strSt : lstStations) {                  // 20261031 ZJH 逐个已有工位
             // 20261011 ZJH 同名，或是它名下派生的名字：占
             if (strSt == strName || strSt.startsWith(strPrefix)) {
-                bTaken = true;
+                bTaken = true;  // 20261031 ZJH 记下已占
                 break;
             }
         }
@@ -256,33 +264,37 @@ QString nextAssemblyName(const QStringList& lstStations) {
     }
 }
 
+// 20261031 ZJH 给有生产位置却没有标定点的相机各补一个标定点，返回补了几个
 int addMissingCalibPoints(AssemblyDef* pDef) {
     if (!pDef) return 0;   // 20261026 ZJH 防御
     QStringList lstCams;   // 20261026 ZJH 有生产位置（目标 / 对象 / 料）、还没有标定点的相机（位置表顺序）
-    for (const AsmPosition& p : pDef->vecPositions) {
-        if (p.eRole == AsmRole::Calib || lstCams.contains(p.strCamera)) continue;
+    for (const AsmPosition& p : pDef->vecPositions) {  // 20261031 ZJH 逐个拍照位置
+        if (p.eRole == AsmRole::Calib || lstCams.contains(p.strCamera)) continue;  // 20261031 ZJH 标定点自己、已列过的相机跳过
+        // 20261031 ZJH 这台相机已经有标定点没有
         const bool bHasCalib = std::any_of(pDef->vecPositions.cbegin(), pDef->vecPositions.cend(),
                                            [&p](const AsmPosition& q) { return q.strCamera == p.strCamera && q.eRole == AsmRole::Calib; });
-        if (!bHasCalib) lstCams << p.strCamera;
+        if (!bHasCalib) lstCams << p.strCamera;  // 20261031 ZJH 没有才列上
     }
     int nAdded = 0;   // 20261026 ZJH 补了几个
-    for (const QString& strCam : lstCams) {
+    for (const QString& strCam : lstCams) {           // 20261031 ZJH 逐台要补的相机
         if (pDef->vecPositions.size() >= kAsmMaxPositions) break;   // 20261026 ZJH 表满：不补（向导第 ③ 步照旧写借用产品 Mark）
         AsmPosition c;                                // 20261026 ZJH 这台相机的标定点
-        c.strCamera = strCam;
-        c.eRole = AsmRole::Calib;
+        c.strCamera = strCam;  // 20261031 ZJH 这台相机
+        c.eRole = AsmRole::Calib;                     // 20261031 ZJH 用途为标定点
         c.nPoint = 0;                                 // 20261026 ZJH 标定点不配对
         c.eMount = asmCameraMount(*pDef, strCam);     // 20261026 ZJH 一台相机只能一种安装方式
         for (int k = 1;; ++k) {                       // 20261026 ZJH 「标定点k」第一个空着的（同向导 defaultNameAfterRole）
             c.strName = QStringLiteral("标定点%1").arg(k);   // i18n: skip（位置名是数据：位置工位名由它派生）
+            // 20261031 ZJH 没有同名位置就用这个名字
             if (std::none_of(pDef->vecPositions.cbegin(), pDef->vecPositions.cend(), [&c](const AsmPosition& q) { return q.strName == c.strName; })) break;
         }
-        pDef->vecPositions.push_back(c);
-        ++nAdded;
+        pDef->vecPositions.push_back(c);                  // 20261031 ZJH 放进位置表
+        ++nAdded;    // 20261031 ZJH 补了的个数加一
     }
     return nAdded;   // 20261026 ZJH 交回
 }
 
+// 20261031 ZJH 向导新建装配工位时的缺省定义：第一台相机目标、对象各一行，有通道走 PLC 否则仿真
 AssemblyDef defaultAssemblyDef(const QStringList& lstCameras, const QStringList& lstChannels) {
     AssemblyDef d;   // 20261011 ZJH 其余字段取 AssemblyDef 的缺省（引导贴装、XYD、品种1、两段都生成、PLC 命令字关 = 手动触发）
     d.bObjectOnce = true;   // 20261026 ZJH P2-g2（裁定 P2g-6 / Q4）：新工位对象每次对位后作废（BV 缺省）；老方案不写这个键 = 照旧复用
@@ -302,12 +314,13 @@ AssemblyDef defaultAssemblyDef(const QStringList& lstCameras, const QStringList&
     if (!lstChannels.isEmpty()) {
         d.motion.eKind = AsmMotionKind::Plc;             // 20261011 ZJH PLC 通用映射
         d.motion.strChannel = lstChannels.first();       // 20261011 ZJH 第一个通道
-    } else {
+    } else {    // 20261031 ZJH 方案里没有通道
         d.motion.eKind = AsmMotionKind::Sim;             // 20261011 ZJH 仿真平台
     }
     return d;   // 20261011 ZJH 交回
 }
 
+// 20261031 ZJH 新建装配工位：先放一个空位置表的种子，再走改表流程建位置工位与卡槽，失败时方案原样
 bool createAssemblyStation(vision::Solution* pSol, const QString& strName, const AssemblyDef& def, AsmTableChange* pChange, QString* pErr) {
     if (!pSol) return fail(pErr, QCoreApplication::translate("AsmCreate", "没有方案"));   // 20261011 ZJH 防御
     const QString strAsm = strName.trimmed();   // 20261011 ZJH 工位名去掉首尾空白再用（向导交来的已去过）
@@ -315,7 +328,8 @@ bool createAssemblyStation(vision::Solution* pSol, const QString& strName, const
     if (strAsm.isEmpty()) return fail(pErr, QCoreApplication::translate("AsmCreate", "工位名不能为空"));
     // 20261024 ZJH P2-a5 评审 7：与新增 / 改名同一口径——文件名非法字符、设备保留名拒（Solution::stationNameProblem），撞名不分大小写
     if (const QString strWhy = vision::Solution::stationNameProblem(strAsm); !strWhy.isEmpty()) return fail(pErr, strWhy);
-    for (const vision::StationDef& o : pSol->stations) {
+    for (const vision::StationDef& o : pSol->stations) {  // 20261031 ZJH 逐个已有工位查撞名
+        // 20261031 ZJH 撞名不分大小写，报出已有的名字
         if (o.strName.compare(strAsm, Qt::CaseInsensitive) == 0) return fail(pErr, QCoreApplication::translate("AsmCreate", "方案里已有工位「%1」：换个名字").arg(o.strName));
     }
     // 20261011 ZJH ① 放一个装配工位：软触发、本机、不带相机。定义先放「同一份定义、但没有位置与卡槽」的种子——
@@ -334,7 +348,7 @@ bool createAssemblyStation(vision::Solution* pSol, const QString& strName, const
     // 20261011 ZJH ② 位置工位、主干、卡槽：定义不合法、相机不在、位置工位名撞了、卡槽挂不上都在这一步拒——
     // applyPositionTable 失败时自己不动方案，这里再把刚放的装配工位拿走：方案原样
     AsmTableChange chg;   // 20261011 ZJH 改动记录
-    if (!applyPositionTable(pSol, strAsm, def, &chg, pErr)) {
+    if (!applyPositionTable(pSol, strAsm, def, &chg, pErr)) {  // 20261031 ZJH 改表失败
         pSol->stations = vecBackup;   // 20261011 ZJH 还原
         return false;                 // 20261011 ZJH 原因 applyPositionTable 已写
     }
@@ -346,9 +360,37 @@ bool createAssemblyStation(vision::Solution* pSol, const QString& strName, const
     return true;                   // 20261011 ZJH 成功
 }
 
+// 20261104 ZJH P5-5 名下位置工位都改读这个图像来源（见头文件）
+bool setPositionImageSources(vision::Solution* pSol, const QString& strAsm, const QString& strSource, const QString& strFile, QString* pErr) {
+    const QString strSrc = strSource.trimmed();                       // 20261104 ZJH 来源键
+    if (strSrc.isEmpty() || strSrc == QLatin1String("camera")) return true;   // 20261104 ZJH 相机：缺省就是，不动
+    // 20261104 ZJH 只认图像源声明的两种读盘来源（拼错的会被 frameSourceOf 当相机，悄悄没生效）
+    if (strSrc != QLatin1String("folder") && strSrc != QLatin1String("file")) {
+        return fail(pErr, QCoreApplication::translate("AsmCreate", "图像来源只能是相机 / 图片文件夹 / 单张图片：%1").arg(strSrc));
+    }
+    const vision::StationDef* pAsm = pSol ? pSol->station(strAsm) : nullptr;   // 20261104 ZJH 装配工位
+    if (!pAsm) return fail(pErr, QCoreApplication::translate("AsmCreate", "方案里没有装配工位「%1」").arg(strAsm));
+    AssemblyDef def;                                                  // 20261104 ZJH 它的定义（位置表）
+    if (!assemblyDefOf(*pAsm, &def, pErr)) return false;              // 20261104 ZJH 不是装配工位 / 读不出（原因已写）
+    for (const AsmPosition& p : def.vecPositions) {                   // 20261104 ZJH 逐个位置
+        vision::StationDef* pPos = pSol->station(positionStationOf(strAsm, p));   // 20261104 ZJH 它的位置工位
+        if (!pPos) continue;                                          // 20261104 ZJH 防御：applyPositionTable 刚建过
+        for (vision::FlowNode& n : pPos->flow.nodes) {                // 20261104 ZJH 同 frameSourceOf：第一个图像源说了算
+            if (n.strType != QLatin1String("ImageSource")) continue;  // 20261104 ZJH 不是图像源
+            n.params.set(QStringLiteral("source"), strSrc);           // 20261104 ZJH 来源
+            n.params.set(QStringLiteral("imageFile"), strFile);       // 20261104 ZJH 路径（没选 = 空，图像源会说去哪儿填）
+            break;                                                    // 20261104 ZJH 只改第一个
+        }
+    }
+    pSol->markDirty();   // 20261104 ZJH 方案改过
+    return true;         // 20261104 ZJH 改了
+}
+
+// 20261031 ZJH 删除装配工位连同它名下的位置工位与记录工位，标定目录不动
 bool removeAssemblyStation(vision::Solution* pSol, const QString& strName, QStringList* pRemoved, QString* pErr) {
     if (!pSol) return fail(pErr, QCoreApplication::translate("AsmCreate", "没有方案"));   // 20261011 ZJH 防御
     const vision::StationDef* pAsm = pSol->station(strName);   // 20261011 ZJH 要删的工位
+    // 20261031 ZJH 报出工位名
     if (!pAsm) return fail(pErr, QCoreApplication::translate("AsmCreate", "方案里没有工位「%1」").arg(strName));
     // 20261011 ZJH 只删装配工位：普通工位走别的路（这里删普通工位会顺手删掉现场做的模板）
     if (!vision::isAssemblyStation(*pAsm)) return fail(pErr, QCoreApplication::translate("AsmCreate", "工位「%1」不是装配工位：这里只删装配工位").arg(strName));
@@ -370,9 +412,11 @@ bool removeAssemblyStation(vision::Solution* pSol, const QString& strName, QStri
     return true;                            // 20261011 ZJH 成功
 }
 
+// 20261031 ZJH 用向导的设置改装配工位：只取向导管的字段，其余照方案现行那份，走改表流程
 bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const AssemblyDef& def, AsmTableChange* pChange, QString* pErr) {
     if (!pSol) return fail(pErr, QCoreApplication::translate("AsmCreate", "没有方案"));   // 20261011 ZJH 防御
     const vision::StationDef* pAsm = pSol->station(strName);   // 20261011 ZJH 要改的装配工位
+    // 20261031 ZJH 报出工位名
     if (!pAsm) return fail(pErr, QCoreApplication::translate("AsmCreate", "方案里没有工位「%1」").arg(strName));
     AssemblyDef cur;   // 20261011 ZJH 方案现行那份
     if (!assemblyDefOf(*pAsm, &cur, pErr)) return false;   // 20261011 ZJH 不是装配工位 / 定义读不出（原因 assemblyDefOf 已写）
@@ -386,7 +430,7 @@ bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const
     // 20261012 ZJH Q9a 评审 B-M3：机械手文本协议——方案现行就走机械手时只取向导管的那几项（其余以方案为准：向导手上那份可能是旧的）；
     // 方案现行不走机械手（JSON 里没有这一段）时整段取向导的（向导的记忆里留着上次的关键字等，裁定 Q9a-R13）
     if (cur.motion.eKind == AsmMotionKind::Robot) takeWizardRobotFields(&merged.motion.robot, def.motion.robot);
-    else merged.motion.robot = def.motion.robot;
+    else merged.motion.robot = def.motion.robot;               // 20261031 ZJH 方案现行不走机械手：整段取向导的
     merged.motion.cyclic = def.motion.cyclic;                  // 20261014 ZJH Q11a-T5 周期交换的映射（向导设置框四项全管；轮询周期在方案里改，不在这里）
     merged.motion.strDevice = def.motion.strDevice;            // 20261014 ZJH Q11b 运动设备（轴映射在方案 motion.axisMap 里改，不在这里）
     merged.plc.bEnabled = def.plc.bEnabled;                    // 20261011 ZJH PLC 命令字触发开关
@@ -395,7 +439,7 @@ bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const
     if (cur.robotReq.bEnabled) {
         merged.robotReq.bEnabled = def.robotReq.bEnabled;      // 20261012 ZJH 开关
         merged.robotReq.strChannel = def.robotReq.strChannel;  // 20261012 ZJH 文本通道
-    } else {
+    } else {  // 20261031 ZJH 方案现行没开机器人请求
         merged.robotReq = def.robotReq;                        // 20261012 ZJH 整段
     }
     // 20261018 ZJH Q13e-T5 数字 I/O 触发——同机器人请求：方案现行开着时只取向导管的那几项（轮询周期、出错线、别的动作线以方案为准）；
@@ -415,22 +459,24 @@ bool applyAssemblySettings(vision::Solution* pSol, const QString& strName, const
     return true;   // 20261011 ZJH 成功
 }
 
+// 20261031 ZJH 两份装配定义里向导管的字段是否全一样，与合并清单一一对应
 bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
     // 20261011 ZJH 位置表逐行逐字段（位置工位名也比：它认的是同一个位置工位）
     if (a.vecPositions.size() != b.vecPositions.size()) return false;
-    for (qsizetype i = 0; i < a.vecPositions.size(); ++i) {
+    for (qsizetype i = 0; i < a.vecPositions.size(); ++i) {  // 20261031 ZJH 逐行比，边界为行数
         const AsmPosition& p = a.vecPositions.at(i);   // 20261011 ZJH 一边
         const AsmPosition& q = b.vecPositions.at(i);   // 20261011 ZJH 另一边
         // 20261026 ZJH P2-g3 加看哪个 Mark、目标从哪来（漏比 = 只改它们的提交当成没改）
         if (p.strName != q.strName || p.strCamera != q.strCamera || p.eRole != q.eRole || p.nPoint != q.nPoint || p.eMount != q.eMount
             || p.strStation != q.strStation || p.strMarkNode != q.strMarkNode || p.strLookAt != q.strLookAt || p.bTargetEvery != q.bTargetEvery
             || p.strLocator != q.strLocator) {   // 20261027 ZJH A2-a2b 定位方式
-            return false;
+            return false;                        // 20261031 ZJH 有一项不同
         }
         // 20261012 ZJH Q9b-T3 标定基准位也是向导管的（第 3 步编辑区）：设没设、设了的数（逐位比）
         if (p.bCalibBase != q.bCalibBase) return false;
+        // 20261031 ZJH 设了基准位且数不同
         if (p.bCalibBase && (p.axisCalibBase.dX != q.axisCalibBase.dX || p.axisCalibBase.dY != q.axisCalibBase.dY || p.axisCalibBase.dD != q.axisCalibBase.dD)) {
-            return false;
+            return false;  // 20261031 ZJH 基准位不同
         }
     }
     // 20261011 ZJH Q4-T6 物理平台：构型、UVW 全部参数（只比构型用到的轴）、θXY 轴向
@@ -453,29 +499,30 @@ bool sameAssemblySettings(const AssemblyDef& a, const AssemblyDef& b) {
            && a.mapAcqSequences == b.mapAcqSequences;                                     // 20261014 ZJH Q10c 评审 B-S1：采集序列（只改它的提交原来被当成没改）
 }
 
+// 20261031 ZJH 给一行拍照位置挑点号：nSkipRow 是正在改的行，按用途分别挑
 int asmPairPoint(const AssemblyDef& def, int nSkipRow, AsmRole eRole) {
     // 20261013 ZJH Q9c-T2 料：点号是料 Mark 的序号——给还没用的那个（1 优先；两个都用了给 2，校验会点名重了）
     if (eRole == AsmRole::Part) {
         bool arrUsed[kAsmMaxPartMarks + 1] = {};   // 20261013 ZJH 序号 1 / 2 用了没有
-        for (int i = 0; i < def.vecPositions.size(); ++i) {
-            const AsmPosition& p = def.vecPositions.at(i);
+        for (int i = 0; i < def.vecPositions.size(); ++i) {            // 20261031 ZJH 逐行看，边界为行数
+            const AsmPosition& p = def.vecPositions.at(i);             // 20261031 ZJH 这一行
             if (i == nSkipRow || p.eRole != AsmRole::Part) continue;   // 20261013 ZJH 正在换的这一行 / 别的用途
-            if (p.nPoint >= 1 && p.nPoint <= kAsmMaxPartMarks) arrUsed[p.nPoint] = true;
+            if (p.nPoint >= 1 && p.nPoint <= kAsmMaxPartMarks) arrUsed[p.nPoint] = true;  // 20261031 ZJH 记下这个序号已用
         }
-        for (int n = 1; n <= kAsmMaxPartMarks; ++n) {
+        for (int n = 1; n <= kAsmMaxPartMarks; ++n) {                  // 20261031 ZJH 从 1 往上找
             if (!arrUsed[n]) return n;   // 20261013 ZJH 第一个没用的
         }
-        return kAsmMaxPartMarks;
+        return kAsmMaxPartMarks;         // 20261031 ZJH 都用了：给最大序号，校验会点名
     }
     // 20261026 ZJH P2-g1：目标+对象自己成一个点——给第一个没被占的点号（目标 / 对象 / 目标+对象都算占）
     if (eRole == AsmRole::TargetRef) {
         bool arrUsed[kAsmMaxPoints + 1] = {};   // 20261026 ZJH 点号 1–8 占了没有
-        for (int i = 0; i < def.vecPositions.size(); ++i) {
-            const AsmPosition& p = def.vecPositions.at(i);
+        for (int i = 0; i < def.vecPositions.size(); ++i) {  // 20261031 ZJH 逐行看，边界为行数
+            const AsmPosition& p = def.vecPositions.at(i);   // 20261031 ZJH 这一行
             if (i == nSkipRow || p.eRole == AsmRole::Calib || p.eRole == AsmRole::Part) continue;   // 20261026 ZJH 正在换的这一行 / 不配对的用途
-            if (p.nPoint >= 1 && p.nPoint <= kAsmMaxPoints) arrUsed[p.nPoint] = true;
+            if (p.nPoint >= 1 && p.nPoint <= kAsmMaxPoints) arrUsed[p.nPoint] = true;               // 20261031 ZJH 记下这个点号已占
         }
-        for (int n = 1; n <= kAsmMaxPoints; ++n) {
+        for (int n = 1; n <= kAsmMaxPoints; ++n) {  // 20261031 ZJH 从 1 往上找
             if (!arrUsed[n]) return n;   // 20261026 ZJH 第一个空着的
         }
         return kAsmMaxPoints;   // 20261026 ZJH 都占了：校验会点名
@@ -485,28 +532,29 @@ int asmPairPoint(const AssemblyDef& def, int nSkipRow, AsmRole eRole) {
     int arrThis[kAsmMaxPoints + 1] = {};    // 20261013 ZJH 每个点上这个用途有几行
     int arrOther[kAsmMaxPoints + 1] = {};   // 20261013 ZJH 每个点上伴的用途有几行
     int nMax = 0;                           // 20261013 ZJH 最大点号
-    for (int i = 0; i < def.vecPositions.size(); ++i) {
+    for (int i = 0; i < def.vecPositions.size(); ++i) {  // 20261031 ZJH 逐行数各点上的目标与对象，边界为行数
         if (i == nSkipRow) continue;   // 20261013 ZJH 正在换的这一行不算
-        const AsmPosition& p = def.vecPositions.at(i);
+        const AsmPosition& p = def.vecPositions.at(i);   // 20261031 ZJH 这一行
         // 20261026 ZJH P2-g1：目标+对象占着自己的点（新的一点不能落在它上面）
         if (p.eRole == AsmRole::TargetRef && p.nPoint >= 1 && p.nPoint <= kAsmMaxPoints) nMax = std::max(nMax, p.nPoint);
         if (p.eRole != AsmRole::Target && p.eRole != AsmRole::Object) continue;   // 20261013 ZJH Q9c-T2 料的点号是 Mark 序号（不算点号）、标定点不配对
         if (p.nPoint < 1 || p.nPoint > kAsmMaxPoints) continue;   // 20261013 ZJH 越界
-        if (p.eRole == eRole) ++arrThis[p.nPoint];
-        else if (p.eRole == eOther) ++arrOther[p.nPoint];
-        nMax = std::max(nMax, p.nPoint);
+        if (p.eRole == eRole) ++arrThis[p.nPoint];                // 20261031 ZJH 本用途在这个点上多一行
+        else if (p.eRole == eOther) ++arrOther[p.nPoint];         // 20261031 ZJH 伴的用途在这个点上多一行
+        nMax = std::max(nMax, p.nPoint);          // 20261031 ZJH 记下最大点号
     }
-    for (int n = 1; n <= kAsmMaxPoints; ++n) {
+    for (int n = 1; n <= kAsmMaxPoints; ++n) {    // 20261031 ZJH 找第一个缺伴的点
         if (arrOther[n] > arrThis[n]) return n;   // 20261013 ZJH 这个点缺伴：就它
     }
     return nMax == 0 ? 1 : std::min(nMax + 1, kAsmMaxPoints);   // 20261013 ZJH 都配齐了：新的一点
 }
 
+// 20261031 ZJH 向导里工艺模板的选项目录
 QVector<AsmChoice> asmTemplateChoices() {
     // 20261011 ZJH 引导对位、复检；20261013 ZJH Q9c-T6 贴装、拾取放开（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §1、裁定 Q9c-R1）：
     // 引导对位 / 贴装是核心（互斥），拾取、复检叠加；组合规则（只拾取时复检不可选）由向导模型按草稿判
     return {
-        choice(QStringLiteral("guide"), QCoreApplication::translate("AsmCreate", "引导对位"), true, QString()),
+        choice(QStringLiteral("guide"), QCoreApplication::translate("AsmCreate", "引导对位"), true, QString()),  // 20261031 ZJH 引导对位
         choice(QStringLiteral("place"), QCoreApplication::translate("AsmCreate", "贴装"), true, QString()),
         choice(QStringLiteral("pick"), QCoreApplication::translate("AsmCreate", "拾取"), true, QString()),
         choice(QStringLiteral("recheck"), QCoreApplication::translate("AsmCreate", "复检"), true, QString()),
@@ -515,6 +563,7 @@ QVector<AsmChoice> asmTemplateChoices() {
     };
 }
 
+// 20261031 ZJH 工艺模板给界面看的文字：核心那一项再加叠加段
 QString asmTemplateText(const AssemblyDef& def) {
     // 20261013 ZJH 核心那一项
     QString str = def.strTemplate == kAsmTemplatePlace  ? QCoreApplication::translate("AsmCreate", "贴装")
@@ -522,24 +571,26 @@ QString asmTemplateText(const AssemblyDef& def) {
                                                         : QCoreApplication::translate("AsmCreate", "引导对位");
     if (def.hasCore() && def.hasPick()) str += QCoreApplication::translate("AsmCreate", " + 拾取");   // 20261013 ZJH 叠加的拾取段
     if (def.hasRecheck()) str += QCoreApplication::translate("AsmCreate", " + 复检");                 // 20261013 ZJH 叠加的复检段
-    return str;
+    return str;  // 20261031 ZJH 返回模板文字
 }
 
+// 20261031 ZJH 向导里运控平台的选项目录
 QVector<AsmChoice> asmPlatformChoices() {
     // 20261011 ZJH XYθ 模组；20261011 ZJH Q4-T6 UVW 模组、θXY 模组（θ 在下）能用了；20261012 ZJH Q9a 机械手（平面）能用了
     return {
-        choice(QStringLiteral("xyd"), QCoreApplication::translate("AsmCreate", "XYθ 模组"), true, QString()),
+        choice(QStringLiteral("xyd"), QCoreApplication::translate("AsmCreate", "XYθ 模组"), true, QString()),  // 20261031 ZJH XYθ 模组
         choice(QStringLiteral("uvw"), QCoreApplication::translate("AsmCreate", "UVW 模组"), true, QString()),
         choice(QStringLiteral("dxy"), QCoreApplication::translate("AsmCreate", "θXY 模组"), true, QString()),
         choice(QStringLiteral("robot"), QCoreApplication::translate("AsmCreate", "机械手"), true, QString()),
     };
 }
 
+// 20261031 ZJH 向导里相机安装方式的选项目录
 QVector<AsmChoice> asmMountChoices() {
     // 20261011 ZJH 固定安装现在能用；随动的换算在 Q10
     // 20261014 ZJH Q10b-T6：三种都能选（挂在每个拍照位置上、按相机联动；写法同方案的 mount）
     return {
-        choice(QStringLiteral("fixed"), mountText(AsmMount::Fixed), true, QString()),
+        choice(QStringLiteral("fixed"), mountText(AsmMount::Fixed), true, QString()),  // 20261031 ZJH 固定安装
         choice(QStringLiteral("follow"), mountText(AsmMount::Follow), true, QString()),
         choice(QStringLiteral("followRot"), mountText(AsmMount::FollowRot), true, QString()),
     };
@@ -547,12 +598,10 @@ QVector<AsmChoice> asmMountChoices() {
 
 // 20261018 ZJH 触发来源的选项（见头文件）；Q13e-T5 加 bHasIoDevices：方案里有 IO 设备才放开「数字 I/O」
 QVector<AsmChoice> asmTriggerChoices(bool bHasChannels, bool bHasTextChannels, bool bHasIoDevices) {
-    // 20261011 ZJH 手动（阶段板按钮）总能用；PLC 通用映射要方案里有通道；BV 兼容是并行的另一条线；其余按路线表
+    // 20261102 ZJH 手动（阶段板按钮）总能用；PLC 通用映射要方案里有通道；其余按路线表
     return {
-        choice(QStringLiteral("manual"), QCoreApplication::translate("AsmCreate", "手动（阶段板按钮）"), true, QString()),
+        choice(QStringLiteral("manual"), QCoreApplication::translate("AsmCreate", "手动（阶段板按钮）"), true, QString()),  // 20261031 ZJH 手动总能用
         choice(QStringLiteral("plc"), QCoreApplication::translate("AsmCreate", "PLC · 通用映射"), bHasChannels, noChannelText()),
-        choice(QStringLiteral("bv"), QCoreApplication::translate("AsmCreate", "PLC · BV 兼容"), false,
-               QCoreApplication::translate("AsmCreate", "BV 兼容是并行的另一条线（顶栏「对位」），装配工位不走它")),
         // 20261018 ZJH Q13e-T5 数字 I/O：PLC 的输出线接到方案里一台 IO 设备的输入线，握手线接回 PLC——要方案里有 IO 设备
         choice(QStringLiteral("io"), QCoreApplication::translate("AsmCreate", "数字 I/O"), bHasIoDevices,
                QCoreApplication::translate("AsmCreate", "方案里没有 IO 设备：先在方案的 io 段配一台（PLC 的输出线接它的输入线，它的输出线接回 PLC）")),
@@ -572,8 +621,9 @@ int asmIoDefaultAction(const AssemblyDef& def) {
     return static_cast<int>(AsmAction::Target);   // 20261018 ZJH 兜底：拍目标
 }
 
+// 20261031 ZJH 向导里相机同步方式的选项目录，有 IO 设备才放开硬触发
 QVector<AsmChoice> asmSyncChoices(bool bHasIoDevices) {
-    return {
+    return {  // 20261031 ZJH 两种同步方式
         // 20261014 ZJH Q10a 评审 B-M8：叫法统一成「并行软触发」（术语表）
         choice(QStringLiteral("soft"), QCoreApplication::translate("AsmCreate", "并行软触发"), true, QString()),   // 20261013 ZJH 一拍的相机同时戳
         // 20261014 ZJH Q10a 评审 B-I1：IO 设备在方案的 io 段里配（设备窗口的 IO 页只看不加），原因照实说
@@ -582,21 +632,23 @@ QVector<AsmChoice> asmSyncChoices(bool bHasIoDevices) {
     };
 }
 
+// 20261031 ZJH 向导里采集序列的选项目录：基本一项加方案里每个序列，不能用的带原因
 QVector<AsmChoice> asmAcqSequenceChoices(const QMap<QString, QStringList>& mapProblems, bool bHwSync) {
     QVector<AsmChoice> vec;   // 20261014 ZJH 目录
     vec << choice(QString(), QCoreApplication::translate("AsmCreate", "基本"), true, QString());   // 20261014 ZJH 基本：每台相机各拍一张
     for (auto it = mapProblems.constBegin(); it != mapProblems.constEnd(); ++it) {   // 20261014 ZJH 方案里的序列（QMap 按名字升序）
         QString strWhy;                                                            // 20261014 ZJH 灰着的原因
         if (bHwSync) {                                                             // 20261014 ZJH 硬触发同步下不能用
-            strWhy = QCoreApplication::translate("AsmCreate", "硬触发同步下不能用采集序列（一个脉冲让线上全部相机曝光，与逐张戳、改参数相冲）");
+            strWhy = QCoreApplication::translate("AsmCreate", "硬触发同步下不能用采集序列（一个脉冲让线上全部相机曝光，与逐张戳、改参数相冲）");  // 20261031 ZJH 硬触发同步下的原因
         } else if (!it.value().isEmpty()) {                                        // 20261014 ZJH 序列有问题
-            strWhy = it.value().join(QCoreApplication::translate("AsmCreate", "；"));
+            strWhy = it.value().join(QCoreApplication::translate("AsmCreate", "；"));                       // 20261031 ZJH 把序列的问题连成一句
         }
-        vec << choice(it.key(), it.key(), strWhy.isEmpty(), strWhy);
+        vec << choice(it.key(), it.key(), strWhy.isEmpty(), strWhy);  // 20261031 ZJH 原因为空的才能选
     }
     return vec;   // 20261014 ZJH 交回
 }
 
+// 20261031 ZJH 这份定义里实际有的拍照阶段
 QVector<AsmShot> asmAcqShots(const AssemblyDef& def) {
     QVector<AsmShot> vec;                                              // 20261014 ZJH 阶段
     // 20261014 ZJH 评审 B-I2：与 AssemblyDef::hasShot 同一口径（顺序：拍目标、拍对象、复检、拾取、标定走位）
@@ -606,58 +658,72 @@ QVector<AsmShot> asmAcqShots(const AssemblyDef& def) {
     return vec;                                                        // 20261014 ZJH 交回
 }
 
+// 20261031 ZJH 核文本通道没有被两个用处同时占，撞了就点名两个用处
 bool asmCheckTextChannelClaims(const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr) {
     QHash<QString, QString> mapOwner;   // 20261012 ZJH 文本通道名 → 已经占着它的用处
     // 20261012 ZJH 占一条：空名不算（定义校验另管）；已被占就点名两个用处
     auto claim = [&mapOwner, pErr](const QString& strChannel, const QString& strUse) -> bool {
         const QString strCh = strChannel.trimmed();   // 20261012 ZJH 通道名（同 CommConfig 去首尾空白）
-        if (strCh.isEmpty()) return true;
-        const auto it = mapOwner.constFind(strCh);
-        if (it != mapOwner.cend()) {
+        if (strCh.isEmpty()) return true;             // 20261031 ZJH 空名不算
+        const auto it = mapOwner.constFind(strCh);    // 20261031 ZJH 查谁已占着它
+        if (it != mapOwner.cend()) {                  // 20261031 ZJH 已被占
+            // 20261031 ZJH 报出通道名与两个用处
             return fail(pErr, QCoreApplication::translate("AsmCreate", "文本通道「%1」被「%2」与「%3」同时用：一条文本通道只给一个用处"
                                                                        "（一问一答与对端主动来的行会互相抢；机器人程序为每个用处开一个 socket）")
                                   .arg(strCh, it.value(), strUse));
         }
-        mapOwner.insert(strCh, strUse);
-        return true;
+        mapOwner.insert(strCh, strUse);  // 20261031 ZJH 登记占用
+        return true;                     // 20261031 ZJH 占成功
     };
-    for (const auto& p : vecDefs) {
+    for (const auto& p : vecDefs) {        // 20261031 ZJH 逐个装配工位
         const AssemblyDef& d = p.second;   // 20261012 ZJH 这个装配工位
-        if (d.motion.eKind == AsmMotionKind::Robot
+        if (d.motion.eKind == AsmMotionKind::Robot  // 20261031 ZJH 走机械手运动输出且通道已被占
             && !claim(d.motion.strChannel, QCoreApplication::translate("AsmCreate", "%1 的机械手运动输出").arg(p.first))) {
-            return false;
+            return false;                  // 20261031 ZJH 撞了
         }
-        if (d.robotReq.bEnabled && !claim(d.robotReq.strChannel, QCoreApplication::translate("AsmCreate", "%1 的机器人请求").arg(p.first))) return false;
+        if (d.robotReq.bEnabled && !claim(d.robotReq.strChannel, QCoreApplication::translate("AsmCreate", "%1 的机器人请求").arg(p.first))) return false;  // 20261031 ZJH 开着机器人请求且通道已被占
     }
     return true;   // 20261012 ZJH 两两不同
 }
 
-bool asmCheckIoLineClaims(const vision::Solution& sol, const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr) {
-    // 20261018 ZJH 一根线上的一个占用：谁、是不是数字 I/O 的线（只核涉及数字 I/O 的共用：别的共用是老方案里就有的写法）
-    struct Claim {
-        QString strWho;      // 20261018 ZJH 给人看的占用方
-        bool    bIo = false; // 20261018 ZJH 是数字 I/O 的线
-    };
-    QHash<QString, QVector<Claim>> mapOut;   // 20261018 ZJH 「设备 + 线号」→ 写者（输出线）
-    QHash<QString, QVector<Claim>> mapIn;    // 20261018 ZJH 「设备 + 线号」→ 读者（输入线）
-    const QChar chSep(0x1F);                 // 20261018 ZJH 键里设备名与线号之间的分隔（设备名里不会有）
+namespace {
+// 20261018 ZJH 一根线上的一个占用：谁、是不是数字 I/O 的线（只核涉及数字 I/O 的共用：别的共用是老方案里就有的写法）
+// 20261029 ZJH 审核 A6-6：从 asmCheckIoLineClaims 里提出来——设备窗口手动写输出前查「这根线被谁占着」用同一套口径（asmIoOutputClaimants）
+struct IoLineClaim {
+    QString strWho;      // 20261018 ZJH 给人看的占用方
+    bool    bIo = false;  // 20261018 ZJH 是数字 I/O 的线
+};
+using IoLineClaimMap = QHash<QString, QVector<IoLineClaim>>;   // 20261029 ZJH 「设备 + 线号」→ 这根线上的占用
+const QChar kIoLineKeySep(0x1F);   // 20261018 ZJH 键里设备名与线号之间的分隔（设备名里不会有）
+
+// 20261029 ZJH 审核 A6-6：一根线的键（设备名 + 分隔 + 线号）
+QString ioLineKey(const QString& strDev, int nLine) {
+    return strDev + kIoLineKeySep + QString::number(nLine);   // 20261029 ZJH 交回键
+}
+
+// 20261029 ZJH 审核 A6-6：收集方案里全部 IO 线占用——输出线的写者进 *pOut、输入线的读者进 *pIn（原 asmCheckIoLineClaims 的①②③，逐字未改）
+void collectIoLineClaims(const vision::Solution& sol, const QVector<QPair<QString, AssemblyDef>>& vecDefs, IoLineClaimMap* pOut, IoLineClaimMap* pIn) {
+    IoLineClaimMap& mapOut = *pOut;   // 20261018 ZJH 「设备 + 线号」→ 写者（输出线）
+    IoLineClaimMap& mapIn = *pIn;     // 20261018 ZJH 「设备 + 线号」→ 读者（输入线）
     // 20261018 ZJH 记一个占用：没有设备 / 线号小于 0（不接）不算
-    const auto add = [&chSep](QHash<QString, QVector<Claim>>* pMap, const QString& strDev, int nLine, const QString& strWho, bool bIo) {
+    const auto add = [](IoLineClaimMap* pMap, const QString& strDev, int nLine, const QString& strWho, bool bIo) {
         if (strDev.isEmpty() || nLine < 0) return;   // 20261018 ZJH 没接
-        const QString strKey = strDev + chSep + QString::number(nLine);   // 20261018 ZJH 这根线的键
-        (*pMap)[strKey].append(Claim{strWho, bIo});   // 20261018 ZJH 记下
+        const QString strKey = ioLineKey(strDev, nLine);   // 20261018 ZJH 这根线的键
+        (*pMap)[strKey].append(IoLineClaim{strWho, bIo});   // 20261018 ZJH 记下
     };
     // 20261018 ZJH ① 装配工位：数字 I/O 的握手线（写）与动作线（读）、相机同步线（写）
     for (const auto& p : vecDefs) {
         const AssemblyDef& d = p.second;   // 20261018 ZJH 这个装配工位
         if (d.io.bEnabled) {               // 20261018 ZJH 开着数字 I/O
             const QVector<QPair<QString, int>> vecOuts = {   // 20261018 ZJH 五根握手线
-                {QCoreApplication::translate("AsmCreate", "忙"), d.io.nBusy}, {QCoreApplication::translate("AsmCreate", "完成"), d.io.nDone},
+                {QCoreApplication::translate("AsmCreate", "忙"), d.io.nBusy}, {QCoreApplication::translate("AsmCreate", "完成"), d.io.nDone},  // 20261031 ZJH 忙、完成两根握手线
                 {QStringLiteral("OK"), d.io.nOk}, {QStringLiteral("NG"), d.io.nNg}, {QCoreApplication::translate("AsmCreate", "出错"), d.io.nError}};
             for (const auto& pr : vecOuts) {   // 20261018 ZJH 逐根记写者
+                // 20261031 ZJH 记一个握手线写者，名字里带工位与线名
                 add(&mapOut, d.io.strDevice, pr.second, QCoreApplication::translate("AsmCreate", "装配工位「%1」的数字 I/O「%2」").arg(p.first, pr.first), true);
             }
             for (const AsmIoAction& a : d.io.vecActions) {   // 20261018 ZJH 逐根记读者
+                // 20261031 ZJH 记一个动作线读者，名字里带工位与动作码
                 add(&mapIn, d.io.strDevice, a.nLine, QCoreApplication::translate("AsmCreate", "装配工位「%1」的数字 I/O 动作 %2").arg(p.first, QString::number(a.nAction)), true);
             }
         }
@@ -665,52 +731,71 @@ bool asmCheckIoLineClaims(const vision::Solution& sol, const QVector<QPair<QStri
     }
     // 20261018 ZJH ② 塔灯的四根线（写）——段坏了由装配器自己报，这里不重复
     vision::TowerLightConfig tower;   // 20261018 ZJH 方案 io.tower
-    if (vision::TowerLightConfig::fromJson(sol.io.value(QStringLiteral("tower")).toObject(), &tower, nullptr) && !tower.strDevice.isEmpty()) {
+    if (vision::TowerLightConfig::fromJson(sol.io.value(QStringLiteral("tower")).toObject(), &tower, nullptr) && !tower.strDevice.isEmpty()) {  // 20261031 ZJH 塔灯段读得出且接了设备
         const QVector<QPair<QString, int>> vecTower = {   // 20261018 ZJH 绿 / 黄 / 红 / 蜂鸣
-            {QCoreApplication::translate("AsmCreate", "绿"), tower.nGreen}, {QCoreApplication::translate("AsmCreate", "黄"), tower.nYellow},
+            {QCoreApplication::translate("AsmCreate", "绿"), tower.nGreen}, {QCoreApplication::translate("AsmCreate", "黄"), tower.nYellow},                   // 20261031 ZJH 绿、黄两根
             {QCoreApplication::translate("AsmCreate", "红"), tower.nRed}, {QCoreApplication::translate("AsmCreate", "蜂鸣"), tower.nBuzzer}};
         for (const auto& pr : vecTower) add(&mapOut, tower.strDevice, pr.second, QCoreApplication::translate("AsmCreate", "塔灯（%1）").arg(pr.first), false);   // 20261018 ZJH 逐根记写者
     }
     // 20261018 ZJH ③ 普通工位：结果输出线（写）、IO 触发线（读）。装配工位自己的工位触发设成 IO 已在装配期另拒
     for (const vision::StationDef& st : sol.stations) {
         if (!st.strOutputDevice.isEmpty()) {   // 20261018 ZJH 出结果信号
-            add(&mapOut, st.strOutputDevice, st.nOkLine, QCoreApplication::translate("AsmCreate", "工位「%1」的 OK 输出").arg(st.strName), false);
-            add(&mapOut, st.strOutputDevice, st.nNgLine, QCoreApplication::translate("AsmCreate", "工位「%1」的 NG 输出").arg(st.strName), false);
+            add(&mapOut, st.strOutputDevice, st.nOkLine, QCoreApplication::translate("AsmCreate", "工位「%1」的 OK 输出").arg(st.strName), false);  // 20261031 ZJH OK 输出线的写者
+            add(&mapOut, st.strOutputDevice, st.nNgLine, QCoreApplication::translate("AsmCreate", "工位「%1」的 NG 输出").arg(st.strName), false);  // 20261031 ZJH NG 输出线的写者
         }
         if (st.trigger == vision::TriggerMode::Io) {   // 20261018 ZJH IO 沿触发
-            add(&mapIn, st.strIoDevice, st.nIoLine, QCoreApplication::translate("AsmCreate", "工位「%1」的 IO 触发").arg(st.strName), false);
+            add(&mapIn, st.strIoDevice, st.nIoLine, QCoreApplication::translate("AsmCreate", "工位「%1」的 IO 触发").arg(st.strName), false);       // 20261031 ZJH IO 触发线的读者
         }
     }
+}
+}   // namespace
+
+// 20261031 ZJH 核 IO 线占用：涉及数字 I/O 的线被两方同时写或同时读时报错
+bool asmCheckIoLineClaims(const vision::Solution& sol, const QVector<QPair<QString, AssemblyDef>>& vecDefs, QString* pErr) {
+    IoLineClaimMap mapOut;   // 20261018 ZJH 「设备 + 线号」→ 写者（输出线）
+    IoLineClaimMap mapIn;    // 20261018 ZJH 「设备 + 线号」→ 读者（输入线）
+    collectIoLineClaims(sol, vecDefs, &mapOut, &mapIn);   // 20261029 ZJH 审核 A6-6：收集挪进共用函数（口径不变）
     // 20261018 ZJH 核：一根线上有两个以上占用、且其中至少一个是数字 I/O 的——撞，点名设备、线号与两方（按键排序，报哪一处不随哈希顺序变）
-    const auto check = [pErr, &chSep](const QHash<QString, QVector<Claim>>& map, bool bOutput) {
+    const auto check = [pErr](const IoLineClaimMap& map, bool bOutput) {
         QStringList lstKeys = map.keys();   // 20261018 ZJH 全部线
         lstKeys.sort();                     // 20261018 ZJH 固定顺序
-        for (const QString& strKey : lstKeys) {
-            const QVector<Claim>& vec = map.value(strKey);   // 20261018 ZJH 这根线上的占用
+        for (const QString& strKey : lstKeys) {                    // 20261031 ZJH 逐根线
+            const QVector<IoLineClaim>& vec = map.value(strKey);   // 20261018 ZJH 这根线上的占用
             if (vec.size() < 2) continue;                     // 20261018 ZJH 只有一方：不撞
             int nIo = -1;                                     // 20261018 ZJH 数字 I/O 那一方
-            for (int i = 0; i < vec.size() && nIo < 0; ++i) {
+            for (int i = 0; i < vec.size() && nIo < 0; ++i) {  // 20261031 ZJH 找数字 I/O 那一方
                 if (vec.at(i).bIo) nIo = i;                    // 20261018 ZJH 找到
             }
             if (nIo < 0) continue;                            // 20261018 ZJH 不涉及数字 I/O：照旧不管
             const int nOther = nIo == 0 ? 1 : 0;              // 20261018 ZJH 另一方
-            const QStringList lstPart = strKey.split(chSep);  // 20261018 ZJH 设备名、线号
-            const QString strWhy = bOutput
+            const QStringList lstPart = strKey.split(kIoLineKeySep);  // 20261018 ZJH 设备名、线号
+            const QString strWhy = bOutput                    // 20261031 ZJH 输出线与输入线各一种说法
                 ? QCoreApplication::translate("AsmCreate", "IO 设备「%1」的输出线 %2 同时给了「%3」与「%4」：一根输出线只能有一个写者")
                 : QCoreApplication::translate("AsmCreate", "IO 设备「%1」的输入线 %2 同时给了「%3」与「%4」：数字 I/O 的动作线只能有一个读者");
-            return fail(pErr, strWhy.arg(lstPart.value(0), lstPart.value(1), vec.at(nIo).strWho, vec.at(nOther).strWho));
+            return fail(pErr, strWhy.arg(lstPart.value(0), lstPart.value(1), vec.at(nIo).strWho, vec.at(nOther).strWho));  // 20261031 ZJH 报出设备、线号与两方
         }
         return true;   // 20261018 ZJH 这一类线没有撞的
     };
     return check(mapOut, true) && check(mapIn, false);   // 20261018 ZJH 输出线、输入线都不撞
 }
 
+// 20261031 ZJH 某设备某根输出线此刻被谁占着，设备窗口手动写输出前用
+QStringList asmIoOutputClaimants(const vision::Solution& sol, const QVector<QPair<QString, AssemblyDef>>& vecDefs, const QString& strDevice, int nLine) {
+    IoLineClaimMap mapOut;   // 20261029 ZJH 输出线的写者
+    IoLineClaimMap mapIn;    // 20261029 ZJH 输入线的读者（这里用不到，收集函数一起填）
+    collectIoLineClaims(sol, vecDefs, &mapOut, &mapIn);   // 20261029 ZJH 与 asmCheckIoLineClaims 同一套口径
+    QStringList lst;         // 20261029 ZJH 交回的占用方
+    for (const IoLineClaim& c : mapOut.value(ioLineKey(strDevice, nLine))) lst << c.strWho;   // 20261029 ZJH 这根线上的每个写者
+    return lst;              // 20261029 ZJH 空 = 没人占
+}
+
+// 20261031 ZJH 向导里运动输出的选项目录，不能选的带原因
 QVector<AsmChoice> asmMotionChoices(bool bHasChannels, bool bHasTextChannels, bool bRobotStage, bool bHasMotionDevices) {
     // 20261011 ZJH 仿真总能用；PLC 要方案里有通道。20261012 ZJH Q9a-T3 机械手文本协议发的是控制器 X / Y / Rz：平台要是机械手、要有文本通道
     const QString strRobotWhy = !bRobotStage ? QCoreApplication::translate("AsmCreate", "运控平台先选「机械手」：机械手文本协议发的是控制器 X / Y / Rz")
                                              : noTextChannelText();   // 20261012 ZJH 不能选的原因（平台优先说）
-    return {
-        choice(QStringLiteral("sim"), QCoreApplication::translate("AsmCreate", "仿真"), true, QString()),
+    return {  // 20261031 ZJH 运动输出的五种选项
+        choice(QStringLiteral("sim"), QCoreApplication::translate("AsmCreate", "仿真"), true, QString()),  // 20261031 ZJH 仿真总能用
         choice(QStringLiteral("plc"), QCoreApplication::translate("AsmCreate", "PLC"), bHasChannels, noChannelText()),
         choice(QStringLiteral("robot"), QCoreApplication::translate("AsmCreate", "机械手（文本协议）"), bRobotStage && bHasTextChannels, strRobotWhy),
         // 20261014 ZJH Q11a-T5 周期交换（现场总线 / 网关式寄存器映射）：要字读写通道（同 PLC），任何平台都能配（物理平台由组合根包换算）

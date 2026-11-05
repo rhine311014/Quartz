@@ -12,19 +12,19 @@ namespace quartz::abi {
 // 20260902 ZJH 校验后的参数值集（spec §5.2 / §5.6）：算子的 applyParams 只收它；未知键原样保留（前向兼容）
 class ParamSet {
 public:
-    QUARTZ_ABI_API void     set(const QString& strKey, const QVariant& value);
-    QUARTZ_ABI_API QVariant value(const QString& strKey, const QVariant& varDefault = QVariant()) const;
-    QUARTZ_ABI_API bool     contains(const QString& strKey) const;
-    QUARTZ_ABI_API QStringList keys() const;
+    QUARTZ_ABI_API void     set(const QString& strKey, const QVariant& value);  // 20261031 ZJH 写入一个键值，已有就覆盖
+    QUARTZ_ABI_API QVariant value(const QString& strKey, const QVariant& varDefault = QVariant()) const;  // 20261031 ZJH 读一个键，没有就返回给定的缺省值
+    QUARTZ_ABI_API bool     contains(const QString& strKey) const;              // 20261031 ZJH 有没有这个键
+    QUARTZ_ABI_API QStringList keys() const;  // 20261031 ZJH 全部键名
     // 20260922 ZJH 整份取出来（paramsToRollback 要逐键比对；比反复 value() 少一路查找）
     QUARTZ_ABI_API QVariantMap toMap() const;
-    QUARTZ_ABI_API QJsonObject toJson() const;
-    QUARTZ_ABI_API static ParamSet fromJson(const QJsonObject& o);
+    QUARTZ_ABI_API QJsonObject toJson() const;  // 20261031 ZJH 转成 JSON 对象，存方案用
+    QUARTZ_ABI_API static ParamSet fromJson(const QJsonObject& o);  // 20261031 ZJH 从方案 JSON 读回一份参数（不做校验）
     // 20260902 ZJH 热更新语义（spec §5.6）：能自动修正的修正并回显（钳到边界、偶数加一、缺省填入），
     // 不能的拒绝并给原因（枚举值不在表内）。pCorrections 每条形如 "key: 旧 -> 新"
     QUARTZ_ABI_API static bool validate(const QVector<ParamSpec>& specs, ParamSet& io, QString* pErr, QStringList* pCorrections = nullptr);
 private:
-    QVariantMap m_map;
+    QVariantMap m_map;  // 20261031 ZJH 键 → 值，未知键也原样留着
 };
 
 

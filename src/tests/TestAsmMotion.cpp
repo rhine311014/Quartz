@@ -669,3 +669,67 @@ TEST_CASE("Q11a review PLC motion: with a 1000 ms poll period a stop is seen wit
     CHECK_FALSE(bTimeout);
     CHECK(strErr.contains(QStringLiteral("撤回")));
 }
+
+namespace {
+
+// 20261029 ZJH 审核 A3-3：抬请求那一笔「送到了却报失败」（主站应答超时：报文其实已到 PLC），其余照常读写
+class ReqLandsButFailsIo final : public quartz::vision::IWordIo {
+public:
+    explicit ReqLandsButFailsIo(AsmMemoryIo* pIo) : m_pIo(pIo) {}   // 20261029 ZJH 借用内存寄存器
+    bool readWords(int nAddr, int nCount, QVector<quint16>* pOut, quartz::vision::WordIoError* pError, QString* pMsg) override {
+        return m_pIo->readWords(nAddr, nCount, pOut, pError, pMsg);   // 20261029 ZJH 读照常
+    }
+    bool writeWords(int nAddr, const QVector<quint16>& vecWords, quartz::vision::WordIoError* pError, QString* pMsg) override {
+        const bool bOk = m_pIo->writeWords(nAddr, vecWords, pError, pMsg);   // 20261029 ZJH 先真写进去（PLC 收到了）
+        // 20261029 ZJH 第一次抬请求：写进去了，却报应答超时
+        if (bOk && !m_bFired && nAddr == kB + plcmap::kMoveReq && vecWords.value(0) == 1) {
+            m_bFired = true;                                                    // 20261029 ZJH 只造这一次
+            if (pError) *pError = quartz::vision::WordIoError::Timeout;           // 20261029 ZJH 应答超时
+            if (pMsg) *pMsg = QStringLiteral("应答超时（帧其实已送到）");
+            return false;                                                       // 20261029 ZJH 报失败
+        }
+        return bOk;   // 20261029 ZJH 其余照实
+    }
+private:
+    AsmMemoryIo* m_pIo;       // 20261029 ZJH 内存寄存器（借用）
+    bool m_bFired = false;    // 20261029 ZJH 已造过一次
+};
+
+}   // namespace
+
+// 20261029 ZJH 审核 A3-3：「请求 = 1」写失败不等于没送到（ADR 0022；周期交换 A-I3、插件驱动 A-I1 都已处理）——尽力再写一次请求 0，
+// 报错说「可能已送到，PLC 可能在走」。原来直接返回：PLC 收下请求在走、置到位 1，请求字一直是 1，之后每一笔都卡在第 0 相「到位没清」
+TEST_CASE("audit A3-3 PLC motion: a request write that fails but may have landed is taken back to 0 and the message says the PLC may be moving") {
+    AsmMemoryIo mem;
+    armPlcMotion(mem);                       // 20261029 ZJH 扮 PLC：请求 1 → 走到、到位 1；请求 0 → 到位清 0
+    ReqLandsButFailsIo io(&mem);
+    AsmPlcMotion motion(&io, kB, 1);
+    bool bTimeout = false;
+    QString strErr;
+    CHECK_FALSE(motion.moveAbsolute(Axis3{1.0, 2.0, 0.5}, 1000, nullptr, &bTimeout, &strErr));
+    INFO(strErr.toStdString());
+    CHECK(mem.peek(kB + plcmap::kMoveReq) == 0);                    // 20261029 ZJH 请求撤回了（原来悬在 1）
+    CHECK(strErr.contains(QStringLiteral("可能已送到")));            // 20261029 ZJH 不说成「没发」
+    CHECK(strErr.contains(QStringLiteral("PLC 可能在走")));
+    // 20261029 ZJH 下一笔不再卡在第 0 相：请求撤了、PLC 把到位清了，照常握手
+    REQUIRE_MESSAGE(motion.moveAbsolute(Axis3{3.0, 4.0, 0.25}, 1000, nullptr, &bTimeout, &strErr), strErr.toStdString());
+    Axis3 cur;
+    REQUIRE(motion.currentAxis(&cur, &strErr));
+    CHECK(cur.dX == doctest::Approx(3.0));
+}
+
+// 20261029 ZJH 审核 A3-3：抬请求写失败、撤请求那一笔也写不进（链路真断了）——两个原因都说，仍说「PLC 可能在走」
+TEST_CASE("audit A3-3 PLC motion: when the request write fails and the take-back fails too, both reasons are named") {
+    AsmMemoryIo io;
+    io.setHook([](AsmMemoryIo& m, int nAddr, const QVector<quint16>&) {
+        if (nAddr == kB + plcmap::kMoveTarget) m.setWriteLandsButFails(true);   // 20261029 ZJH 写完目标之后的每一笔都「送到却报失败」
+    });
+    AsmPlcMotion motion(&io, kB, 1);
+    bool bTimeout = false;
+    QString strErr;
+    CHECK_FALSE(motion.moveAbsolute(Axis3{1.0, 0.0, 0.0}, 1000, nullptr, &bTimeout, &strErr));
+    INFO(strErr.toStdString());
+    CHECK(strErr.contains(QStringLiteral("可能已送到")));
+    CHECK(strErr.contains(QStringLiteral("撤回运动请求也失败")));
+    CHECK(io.peek(kB + plcmap::kMoveReq) == 0);   // 20261029 ZJH 撤请求那一笔其实也送到了（只是报失败）
+}

@@ -21,11 +21,11 @@ enum class SkipReason {
 // 停用是配置状态、沿用上次是单跑的操作状态，每件都一样，逐件记只是噪声（Ruling ④-h）。
 // 用 switch 列全：MSVC 的 C4062（枚举漏分支）缺省关着，新加一种跳过时靠用例遍历全部值拦
 inline bool skipIsPerPart(SkipReason reason) {
-    switch (reason) {
-    case SkipReason::Branch:
+    switch (reason) {  // 20261031 ZJH 按跳过原因分两类，必须列全每个枚举值
+    case SkipReason::Branch:                     // 20261031 ZJH 条件没放行
     case SkipReason::NoInstance: return true;    // 条件没放行 / 源这一件一个都没有：随件变
-    case SkipReason::None:
-    case SkipReason::Disabled:
+    case SkipReason::None:                       // 20261031 ZJH 没跳过
+    case SkipReason::Disabled:                   // 20261031 ZJH 节点被停用
     case SkipReason::OnlyOther:  return false;   // 没跳过 / 停用 / 沿用上次：不随件变
     }
     return false;   // 兜底：越界的枚举值不当成要留痕的跳过

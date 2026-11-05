@@ -16,7 +16,11 @@
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <QDir>
+#include <QFileInfo>       // 20261029 ZJH 全仓审核 A2-7 / A2-13：查流程文件在不在
 #include <QTemporaryDir>
+#include <QCryptographicHash>   // 20261029 ZJH 全仓审核 A2-8：逐字拼老指纹
+#include <QVariantMap>          // 20261029 ZJH 全仓审核 A2-8：模型区域的值
+#include "InstanceRegions.h"    // 20261029 ZJH 全仓审核 A2-8：cavityModelFingerprint
 
 using namespace quartz::vision;
 using namespace quartz::abi;
@@ -113,6 +117,32 @@ TEST_CASE("配方文档: JSON 往返，未知键不丢，字节可复现") {
         CHECK(noNo.nRecipeNo == 0);
         CHECK_FALSE(noNo.toJson().contains(QStringLiteral("recipeNo")));
     }
+}
+
+// 20261105 ZJH P6 评审 3：定位方式在方案里、参数在配方里——配方存的是换类型之前那种的参数（认主 ShapeMatch，节点已是找圆）：
+// 合成后那份进暂存、按找圆回缺省，认主改成找圆；认主对得上的照常覆盖
+TEST_CASE("P6 review compose: a recipe holding another locator type's params gets them stashed by their owner") {
+    Solution flow = makeFlowDoc();
+    for (FlowNode& n : flow.stations[0].flow.nodes) {
+        if (n.strName == QStringLiteral("轮廓匹配")) n.strType = QStringLiteral("FindCircle");   // 20261105 ZJH 方案里已换成找圆
+    }
+    RecipeDoc recipe = makeRecipe(0.62);
+    ParamSet ps = recipe.mapParams.value(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("轮廓匹配")));
+    ps.set(QStringLiteral("locatorOf"), QStringLiteral("ShapeMatch"));   // 20261105 ZJH 这份参数属于形状匹配
+    recipe.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("轮廓匹配")), ps);
+    Solution out;
+    QString strErr;
+    REQUIRE(composeSolution(flow, recipe, docRegistry(), &out, &strErr));
+    const FlowNode* pNode = findNode(out, QStringLiteral("轮廓匹配"));
+    REQUIRE(pNode != nullptr);
+    CHECK(pNode->params.value(QStringLiteral("locatorOf")).toString() == QStringLiteral("FindCircle"));
+    CHECK_FALSE(pNode->params.contains(QStringLiteral("minScore")));
+    CHECK(pNode->params.value(QStringLiteral("locatorStash")).toMap().value(QStringLiteral("ShapeMatch")).toMap().value(QStringLiteral("minScore")).toDouble()
+          == doctest::Approx(0.62));
+    // 20261105 ZJH 没认主的老配方：照常整份覆盖
+    Solution out2;
+    REQUIRE(composeSolution(makeFlowDoc(), makeRecipe(0.62), docRegistry(), &out2, &strErr));
+    CHECK(findNode(out2, QStringLiteral("轮廓匹配"))->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.62));
 }
 
 TEST_CASE("配方合成: 配方的参数覆盖流程的基准值") {
@@ -786,4 +816,156 @@ TEST_CASE("P2-f2a recipe layer: a solution scoped station keeps the flow's param
     CHECK(saved.mapParams.contains(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("轮廓匹配"))));
     CHECK(isSolutionScopedStation(cal));
     CHECK_FALSE(isSolutionScopedStation(flow.stations.at(0)));
+}
+
+namespace {   // 20261029 ZJH 本文件内的小工具
+// 20261029 ZJH 全仓审核 A2-13 / A2-7：读一个文件的全部字节（不在 = 空）
+QByteArray docFileBytes(const QString& strPath) {
+    QFile f(strPath);                                  // 20261029 ZJH 要读的文件
+    if (!f.open(QIODevice::ReadOnly)) return {};       // 20261029 ZJH 打不开：当空
+    return f.readAll();                                // 20261029 ZJH 全部字节
+}
+}   // namespace
+
+// 20261029 ZJH 全仓审核 A2-13：配方分支先写流程、再写配方——配方写不进时，刚写的流程要退回原样（原来留着新流程：
+// 改了节点名的流程配上旧键的配方，崩溃 / 断电后旧键被当孤儿丢掉，节点按缺省跑）。流程原来不在的，退回 = 删掉刚写的
+TEST_CASE("A2-13 recipe save: when the recipe file cannot be written the flow file written just before it is put back (old bytes, or removed when it was new)") {
+    QTemporaryDir dir;                                              // 20261029 ZJH 临时目录
+    REQUIRE(dir.isValid());   // 20261029 ZJH 临时目录建成了（前提）
+    const QString strFlowDir = dir.path() + QStringLiteral("/flows");   // 20261029 ZJH 流程目录
+    Solution sol;                                                   // 20261029 ZJH 合成产物（extra 里有流程名）
+    sol.strName = QStringLiteral("配方甲");   // 20261029 ZJH 配方名（合成产物的 name 是配方名）
+    sol.extra.insert(QStringLiteral("flow"), QStringLiteral("F"));   // 20261029 ZJH 合成产物：引用流程 F
+    StationDef st;                                                  // 20261029 ZJH 一个工位、一个节点
+    st.strName = QStringLiteral("工位1");   // 20261029 ZJH 工位名
+    FlowNode node;   // 20261029 ZJH 一个节点
+    node.strName = QStringLiteral("旧名");   // 20261029 ZJH 改名前的节点名
+    node.strType = QStringLiteral("Caliper");   // 20261029 ZJH 类型：卡尺
+    st.flow.nodes << node;   // 20261029 ZJH 节点进工位
+    sol.stations << st;   // 20261029 ZJH 工位进方案
+    QString strErr;                                                 // 20261029 ZJH 原因
+    const QString strFlowPath = strFlowDir + QStringLiteral("/F.flow.json");   // 20261029 ZJH 盘上已有的流程
+    REQUIRE(flowDocOf(sol, QStringLiteral("F")).save(strFlowPath, &strErr));   // 20261029 ZJH 先写出流程 F（节点叫「旧名」）
+    const QByteArray baBefore = docFileBytes(strFlowPath);          // 20261029 ZJH 写之前的原字节
+    REQUIRE_FALSE(baBefore.isEmpty());   // 20261029 ZJH 前提：读到了原字节
+    sol.stations[0].flow.nodes[0].strName = QStringLiteral("新名");   // 20261029 ZJH 改了节点名（流程层改动）
+    const QString strRecipe = dir.path() + QStringLiteral("/r.recipe.json");   // 20261029 ZJH 配方路径是个目录：配方一定写不进
+    REQUIRE(QDir().mkpath(strRecipe));   // 20261029 ZJH 配方路径上建个同名目录
+    CHECK_FALSE(saveSolutionFile(sol, strRecipe, strFlowDir, &strErr));   // 20261029 ZJH 配方写不进：整体失败
+    CHECK(docFileBytes(strFlowPath) == baBefore);                   // 20261029 ZJH 流程退回原样（修复前是「新名」那份）
+    // 20261029 ZJH 流程原来不在：退回 = 删掉刚写的，不留「有流程没配方」的半套
+    sol.extra.insert(QStringLiteral("flow"), QStringLiteral("G"));   // 20261029 ZJH 换成一条盘上还没有的流程
+    CHECK_FALSE(saveSolutionFile(sol, strRecipe, strFlowDir, &strErr));   // 20261029 ZJH 配方写不进：整体失败
+    CHECK_FALSE(QFileInfo::exists(strFlowDir + QStringLiteral("/G.flow.json")));   // 20261029 ZJH 刚写的流程删掉了
+}
+
+// 20261029 ZJH 全仓审核 A2-7：存盘写流程之前过一遍流程名——带「/」的名字会在 flows 下开出子目录（t1_demo.json 的名字里有 6 个），
+// 带「:」会写成 NTFS 备用数据流。只拦写出新文件：盘上已经在的流程（升级前写出来的嵌套那份）照样能存
+TEST_CASE("A2-7 recipe save: a flow name that cannot be a file name is refused before a new flow file is written; a flow already on disk under such a name still saves") {
+    QTemporaryDir dir;                                              // 20261029 ZJH 临时目录
+    REQUIRE(dir.isValid());   // 20261029 ZJH 临时目录建成了（前提）
+    const QString strFlowDir = dir.path() + QStringLiteral("/flows");   // 20261029 ZJH 流程目录
+    Solution sol;                                                   // 20261029 ZJH 老的整份方案，名字带斜杠
+    sol.strName = QStringLiteral("T1 示例/浓度/OCR");   // 20261029 ZJH 名字带两个「/」（同 t1_demo.json）
+    StationDef st;   // 20261029 ZJH 一个工位
+    st.strName = QStringLiteral("工位1");   // 20261029 ZJH 工位名
+    sol.stations << st;   // 20261029 ZJH 工位进方案
+    QString strErr;                                                 // 20261029 ZJH 原因
+    // 20261029 ZJH 存到配方文件名上 → 走配方分支 → 流程名就是方案名
+    CHECK_FALSE(saveSolutionFile(sol, dir.path() + QStringLiteral("/x.recipe.json"), strFlowDir, &strErr));   // 20261029 ZJH 拒存
+    CHECK(strErr.contains(QStringLiteral("当不了文件名")));   // 20261029 ZJH 原因点名名字当不了文件名
+    CHECK_FALSE(QFileInfo::exists(strFlowDir + QStringLiteral("/T1 示例")));          // 20261029 ZJH 没开出子目录
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/x.recipe.json")));    // 20261029 ZJH 配方也没写
+    // 20261029 ZJH 合成产物引用的流程已经在盘上（升级前写出来的嵌套那份）：照样能存，不让现场的配方存不了盘
+    Solution comp = sol;                                            // 20261029 ZJH 合成产物
+    comp.strName = QStringLiteral("配方甲");   // 20261029 ZJH 配方名
+    comp.extra.insert(QStringLiteral("flow"), QStringLiteral("旧/嵌套"));   // 20261029 ZJH 引用升级前写出的嵌套流程
+    REQUIRE(flowDocOf(comp, QStringLiteral("旧/嵌套")).save(strFlowDir + QStringLiteral("/旧/嵌套.flow.json"), &strErr));   // 20261029 ZJH 造出升级前写出的嵌套流程
+    CHECK_MESSAGE(saveSolutionFile(comp, dir.path() + QStringLiteral("/甲.recipe.json"), strFlowDir, &strErr), strErr.toStdString());   // 20261029 ZJH 照样存得下
+}
+
+// 20261029 ZJH 全仓审核相邻问题（与 A2-6 同类，saveSolutionFile 一侧）：老的整份方案存到 .recipe.json 路径上会走配方分支，
+// 原来盘上已有同名流程就直接覆盖——那份流程可能是这份方案以前的拓扑，也可能是另一份同名方案的，挂在它上面的配方全被换成这份的拓扑。
+// 现在同 RecipeManager 另存为配方：拓扑（工位、节点名与类型、连线、群组）一致才写，不一致或读不出都拒绝并说明，一个字节都不写
+TEST_CASE("A2-6 recipe save: a whole old-format solution saved to a .recipe.json path refuses to overwrite a same-name flow with a different topology (or an unreadable one); same topology still saves") {
+    QTemporaryDir dir;                                              // 20261029 ZJH 临时目录
+    REQUIRE(dir.isValid());   // 20261029 ZJH 临时目录建成了（前提）
+    const QString strFlowDir = dir.path() + QStringLiteral("/flows");   // 20261029 ZJH 流程目录
+    const QString strFlowPath = strFlowDir + QStringLiteral("/AA区圆角.flow.json");   // 20261029 ZJH 同名流程文件
+    QString strErr;                                                 // 20261029 ZJH 原因
+    // 20261029 ZJH 盘上已有同名流程：另一份同名方案写的，多一个节点（拓扑不同）
+    Solution other = makeFlowDoc();                                 // 20261029 ZJH 别的方案（同名）
+    FlowNode extra;   // 20261029 ZJH 多出来的节点
+    extra.strName = QStringLiteral("卡尺");
+    extra.strType = QStringLiteral("Caliper");
+    other.stations[0].flow.nodes << extra;
+    REQUIRE(other.save(strFlowPath, &strErr));                      // 20261029 ZJH 写出盘上那份
+    const QByteArray baBefore = docFileBytes(strFlowPath);          // 20261029 ZJH 原字节
+    Solution legacy = makeFlowDoc();                                // 20261029 ZJH 老的整份方案（不是合成产物），名字 = 流程名
+    const QString strRecipe = dir.path() + QStringLiteral("/甲.recipe.json");   // 20261029 ZJH 存到配方文件名上
+    CHECK_FALSE(saveSolutionFile(legacy, strRecipe, strFlowDir, &strErr));   // 20261029 ZJH 拓扑不同：拒绝（修前直接覆盖）
+    CHECK(strErr.contains(QStringLiteral("AA区圆角")));            // 20261029 ZJH 点名哪条流程
+    CHECK(docFileBytes(strFlowPath) == baBefore);                   // 20261029 ZJH 盘上流程一个字节没动
+    CHECK_FALSE(QFileInfo::exists(strRecipe));                      // 20261029 ZJH 配方也没写
+    // 20261029 ZJH 盘上那份读不出（坏了）：没法确认是不是自己的，同样拒绝
+    {
+        QFile fBad(strFlowPath);                                    // 20261029 ZJH 改坏它
+        REQUIRE(fBad.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        fBad.write("{ 坏了");
+    }
+    const QByteArray baBad = docFileBytes(strFlowPath);             // 20261029 ZJH 坏文件的原字节
+    CHECK_FALSE(saveSolutionFile(legacy, strRecipe, strFlowDir, &strErr));   // 20261029 ZJH 读不出：拒绝
+    CHECK(docFileBytes(strFlowPath) == baBad);                      // 20261029 ZJH 坏文件原样留着给人查
+    CHECK_FALSE(QFileInfo::exists(strRecipe));                      // 20261029 ZJH 配方没写
+    // 20261029 ZJH 对照：盘上那份就是这份方案的拓扑（只差参数）——照常写回（脏了的流程层设置要带过去）
+    Solution same = makeFlowDoc();                                  // 20261029 ZJH 同拓扑
+    same.stations[0].flow.nodes[1].params.set(QStringLiteral("minScore"), 0.9);   // 20261029 ZJH 参数不同不算
+    REQUIRE(same.save(strFlowPath, &strErr));                       // 20261029 ZJH 盘上换成同拓扑那份
+    CHECK_MESSAGE(saveSolutionFile(legacy, strRecipe, strFlowDir, &strErr), strErr.toStdString());   // 20261029 ZJH 照常存下
+    CHECK(QFileInfo::exists(strRecipe));                            // 20261029 ZJH 配方写出来了
+    // 20261029 ZJH 目标配方已经挂在这条流程上（上一次存盘写成的，内存里的方案仍是老格式）：改了拓扑再存，比的是自己上次写的流程——照常存下，不误拦
+    FlowNode added;   // 20261029 ZJH 加一个节点（拓扑变了）
+    added.strName = QStringLiteral("卡尺2");
+    added.strType = QStringLiteral("Caliper");
+    legacy.stations[0].flow.nodes << added;
+    CHECK_MESSAGE(saveSolutionFile(legacy, strRecipe, strFlowDir, &strErr), strErr.toStdString());   // 20261029 ZJH 照常存下
+    // 20261029 ZJH 换一个还不存在的配方文件名、拓扑又与盘上不同：照样拒绝（放行只认「目标就挂在这条流程上」）
+    Solution changed = makeFlowDoc();   // 20261029 ZJH 盘上那份已有「卡尺2」，这份没有
+    CHECK_FALSE(saveSolutionFile(changed, dir.path() + QStringLiteral("/乙.recipe.json"), strFlowDir, &strErr));   // 20261029 ZJH 拒绝
+    CHECK_FALSE(QFileInfo::exists(dir.path() + QStringLiteral("/乙.recipe.json")));   // 20261029 ZJH 没写
+}
+
+// 20261029 ZJH 全仓审核 A2-8 兼容：10-29 之前示教存下的穴位指纹（模型区域那一段是空串）装载时换成新算法的——
+// 换了才查得出之后拖模型区域；只是同一份判定换个写法，不置脏（不弹「有未存改动」）
+TEST_CASE("A2-8 load: a cavity fingerprint stored by the old algorithm is upgraded on load without marking the solution dirty") {
+    QTemporaryDir dir;                                              // 20261029 ZJH 临时目录
+    REQUIRE(dir.isValid());   // 20261029 ZJH 前提
+    Solution sol = makeFlowDoc();                                   // 20261029 ZJH 老的整份方案：图像源 → 轮廓匹配
+    FlowNode& node = sol.stations[0].flow.nodes[1];                 // 20261029 ZJH 轮廓匹配（ShapeMatch）
+    // 20261029 ZJH 指纹用到的键全部写明（不靠规格缺省，老算法的原文好逐字拼）
+    node.params.set(QStringLiteral("refImage"), QStringLiteral("a.png"));
+    node.params.set(QStringLiteral("modelFile"), QString());
+    node.params.set(QStringLiteral("modelRoi"), QVariantMap{{QStringLiteral("r1"), 10.0}, {QStringLiteral("c1"), 20.0},
+                                                            {QStringLiteral("r2"), 110.0}, {QStringLiteral("c2"), 120.0}});
+    node.params.set(QStringLiteral("trainRequest"), 1);
+    node.params.set(QStringLiteral("templates"), QString());
+    node.params.set(QStringLiteral("originRow"), 0.0);
+    node.params.set(QStringLiteral("originCol"), 0.0);
+    node.params.set(QStringLiteral("cavities"), QStringLiteral(R"js([{"r":1,"c":2}])js"));   // 20261029 ZJH 示教了一个穴
+    // 20261029 ZJH 老算法：模型区域那一段是空串
+    const QString strLegacy = QString::fromLatin1(QCryptographicHash::hash(
+        QStringLiteral("refImage=a.png\x1f" "modelFile=\x1f" "modelRoi=\x1f" "trainRequest=1\x1f" "templates=\x1f" "originRow=0\x1f" "originCol=0").toUtf8(),
+        QCryptographicHash::Md5).toHex().left(16));
+    node.params.set(QStringLiteral("cavityFp"), strLegacy);          // 20261029 ZJH 盘上存的是老指纹
+    const QString strPath = dir.path() + QStringLiteral("/老方案.json");   // 20261029 ZJH 方案文件
+    QString strErr;                                                 // 20261029 ZJH 原因
+    REQUIRE(sol.save(strPath, &strErr));                            // 20261029 ZJH 写盘
+    Solution back;                                                  // 20261029 ZJH 装回来
+    REQUIRE_MESSAGE(loadSolutionFile(strPath, flowDirOf(dir.path()), docRegistry(), &back, &strErr), strErr.toStdString());
+    const FlowNode* pBack = findNode(back, QStringLiteral("轮廓匹配"));   // 20261029 ZJH 那个节点
+    REQUIRE(pBack != nullptr);
+    const QString strNow = pBack->params.value(QStringLiteral("cavityFp")).toString();   // 20261029 ZJH 装载后的指纹
+    CHECK(strNow != strLegacy);                                     // 20261029 ZJH 换掉了
+    CHECK(strNow == cavityModelFingerprint(QStringLiteral("ShapeMatch"), pBack->params, &docRegistry()));   // 20261029 ZJH 换成新算法的
+    CHECK_FALSE(back.isDirty());                                    // 20261029 ZJH 不置脏
 }

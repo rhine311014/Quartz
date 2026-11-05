@@ -201,7 +201,7 @@ TEST_CASE("Q12c ui thread io bench: big image reads and writes, md5, version man
                 REQUIRE(f.setFileTime(dtOld, QFileDevice::FileModificationTime));
             }
             quartz::ui::TemplateStatusSnapshot snap;   // 20261015 ZJH 快照
-            const IoStat sSnap = timeIt(nReps, [&] { snap = quartz::ui::templateStatusSnapshot(sol, registry, strRecipes, -1); });   // 20261015 ZJH 界面线程只剩这个
+            const IoStat sSnap = timeIt(nReps, [&] { snap = quartz::ui::templateStatusSnapshot(sol, registry, strRecipes); });   // 20261015 ZJH 界面线程只剩这个
             REQUIRE(snap.vecItems.size() == nEntries);
             QVector<quartz::ui::TemplateStatusRow> vecRows;   // 20261015 ZJH 行
             const IoStat sCold = timeIt(nReps, [&] { vecRows = quartz::ui::templateStatusRead(snap, nullptr); });   // 20261015 ZJH 不带缓存（= 改前那一次轮询的读盘）

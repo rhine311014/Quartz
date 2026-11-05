@@ -15,11 +15,11 @@
 #include <QVector>
 #include <QWidget>
 
-class QButtonGroup;
-class QLineEdit;
-class QRadioButton;
-class QSlider;
-class QTimer;
+class QButtonGroup;  // 20261031 ZJH 前置声明：单选按钮的互斥组
+class QLineEdit;     // 20261031 ZJH 前置声明：文本框
+class QRadioButton;  // 20261031 ZJH 前置声明：单选按钮
+class QSlider;       // 20261031 ZJH 前置声明：滑动条
+class QTimer;        // 20261031 ZJH 前置声明：停下再交用的计时器
 
 namespace quartz::ui {
 

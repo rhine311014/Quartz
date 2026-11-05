@@ -16,7 +16,7 @@ struct CameraPluginRecord {
     QString strFile;       // DLL 全路径
     QString strBrand;      // 插件自报品牌，加载失败时为空
     QString strVersion;    // "主.次"
-    bool    bLoaded = false;
+    bool    bLoaded = false;  // 20261031 ZJH 是否已加载并按品牌登记
     QString strReason;     // 未加载的原因；加载成功为空
 };
 
@@ -32,14 +32,14 @@ struct CameraPluginRecord {
 class CameraPluginHost {
 public:
     int  loadAll(const QString& strDir);                                   // 20260904 ZJH 返回本次成功加载的个数；目录不存在返回 0
-    QVector<CameraPluginRecord> records() const { return m_vecRecords; }
+    QVector<CameraPluginRecord> records() const { return m_vecRecords; }   // 20261031 ZJH 交出记录表的副本：扫到的每个 DLL 一条结论
     const QuartzCameraVTable*   vtableOf(const QString& strBrand) const;   // 找不到返回 nullptr
     QStringList brands() const;                                           // 20260904 ZJH 已登记的品牌列表
     // 20260929 ZJH M9 C3（裁定 M9-b）：函数表大小认不认——≥ 1.0 大小且不超过宿主这一版
     static bool vtableSizeOk(unsigned int nStructSize);
 private:
-    QVector<CameraPluginRecord>              m_vecRecords;
-    QMap<QString, const QuartzCameraVTable*> m_mapByBrand;
+    QVector<CameraPluginRecord>              m_vecRecords;  // 20261031 ZJH 扫到的每个 DLL 一条结论（含没加载的），按扫描顺序
+    QMap<QString, const QuartzCameraVTable*> m_mapByBrand;  // 20261031 ZJH 品牌名到函数表，只收加载成功的
     QSet<QString>                            m_setSeen;   // 20260904 ZJH 绝对路径去重，语义见类注释③
 };
 

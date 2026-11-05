@@ -29,38 +29,38 @@ namespace quartz::tools {
 // 插值方式三档在四种模式下都合法（zoom_image_size 不收 'bicubic'，所以不放它）。
 class ImageTransformParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表（静态，全部实例共用一份）
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 校验值集并写进成员，失败时带回原因
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 全部参数写进 JSON（存盘用）
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从 JSON 读回参数（缺键用缺省）
 
-    QString imageFrom() const { return m_strImageFrom; }
-    QString mode() const { return m_strMode; }
-    QString interpolation() const { return m_strInterpolation; }
-    double  angleDeg() const { return m_dAngleDeg; }
-    bool    keepSize() const { return m_bKeepSize; }
-    QString mirrorMode() const { return m_strMirrorMode; }
-    int     outWidth() const { return m_nOutWidth; }
-    int     outHeight() const { return m_nOutHeight; }
+    QString imageFrom() const { return m_strImageFrom; }  // 20261031 ZJH 输入图键（节点.字段）
+    QString mode() const { return m_strMode; }            // 20261031 ZJH 变换：rotate / mirror / resize / projective / tile
+    QString interpolation() const { return m_strInterpolation; }  // 20261031 ZJH 插值：bilinear / nearest_neighbor / weighted
+    double  angleDeg() const { return m_dAngleDeg; }              // 20261031 ZJH 旋转角度（度）
+    bool    keepSize() const { return m_bKeepSize; }              // 20261031 ZJH 旋转后是否保持原图幅
+    QString mirrorMode() const { return m_strMirrorMode; }        // 20261031 ZJH 镜像方向：column 左右、row 上下、diagonal 主对角
+    int     outWidth() const { return m_nOutWidth; }              // 20261031 ZJH 输出图宽（缩放与四点透视用）
+    int     outHeight() const { return m_nOutHeight; }       // 20261031 ZJH 输出图高（缩放与四点透视用）
     QString imageFromB() const { return m_strImageFromB; }   // 20261021 ZJH Q16c-P4：拼接的第二张图
-    bool    tileVertical() const { return m_bTileVertical; } // 20261021 ZJH 上下拼（假 = 左右）
+    bool    tileVertical() const { return m_bTileVertical; }  // 20261021 ZJH 上下拼（假 = 左右）
     // 20260918 ZJH 四点透视的源四边形：**左上 → 右上 → 右下 → 左下**，与输出矩形的四角一一对应。
     // 顺序是本节点唯一的隐含约定，参数标签里写死了序号，界面上照着点就不会错
     double  srcRow(int nIdx) const { return m_arrSrcRow[nIdx]; }
-    double  srcCol(int nIdx) const { return m_arrSrcCol[nIdx]; }
+    double  srcCol(int nIdx) const { return m_arrSrcCol[nIdx]; }  // 20261031 ZJH 源四边形第 nIdx 个角的列（0..3）
 
 private:
-    QString m_strImageFrom = QStringLiteral("图像源.image");
-    QString m_strMode = QStringLiteral("rotate");
-    QString m_strInterpolation = QStringLiteral("bilinear");
-    double  m_dAngleDeg = 90.0;
-    bool    m_bKeepSize = true;
-    QString m_strMirrorMode = QStringLiteral("column");
-    int     m_nOutWidth = 512, m_nOutHeight = 512;
+    QString m_strImageFrom = QStringLiteral("图像源.image");         // 20261031 ZJH 输入图键，缺省接图像源的输出图
+    QString m_strMode = QStringLiteral("rotate");                 // 20261031 ZJH 变换，缺省旋转
+    QString m_strInterpolation = QStringLiteral("bilinear");      // 20261031 ZJH 插值，缺省双线性
+    double  m_dAngleDeg = 90.0;  // 20261031 ZJH 旋转角度，缺省 90°
+    bool    m_bKeepSize = true;  // 20261031 ZJH 旋转后保持原图幅，缺省开
+    QString m_strMirrorMode = QStringLiteral("column");           // 20261031 ZJH 镜像方向，缺省左右翻转
+    int     m_nOutWidth = 512, m_nOutHeight = 512;                // 20261031 ZJH 输出图宽高，缺省 512×512
     QString m_strImageFromB;           // 20261021 ZJH Q16c-P4（缺省空 = 没接）
-    bool    m_bTileVertical = false;
-    double  m_arrSrcRow[4] = {0.0, 0.0, 511.0, 511.0};
-    double  m_arrSrcCol[4] = {0.0, 511.0, 511.0, 0.0};
+    bool    m_bTileVertical = false;   // 20261031 ZJH 拼接方向：真为上下，假为左右
+    double  m_arrSrcRow[4] = {0.0, 0.0, 511.0, 511.0};            // 20261031 ZJH 源四边形四个角的行，缺省是一个 512 见方的正矩形
+    double  m_arrSrcCol[4] = {0.0, 511.0, 511.0, 0.0};            // 20261031 ZJH 源四边形四个角的列
 };
 
 }   // namespace quartz::tools

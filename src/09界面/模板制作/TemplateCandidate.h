@@ -5,10 +5,9 @@
 //   · 模板类：参考图 / 掩模用带标签的新名 <节点>[.<模板>].v<N>-<yyyyMMddThhmmss>.ref.png / .mask.hobj；同名已在就报错。
 //     形状匹配的模型文件随参考图主干名（modelFile 置空）；灰度 / 形变匹配 modelFile 给带标签的新名（.ncm / .dfm），
 //     离线实例训出的模型就落在候选自己的主干下，产线那份一个字节都不碰。
-//   · BV：参考图 / 掩模沿用按内容命名（<节点>[.p<品种>c<槽>]_<MD5 前 12 位>.ref.png）——同一内容就是同一个文件，已在直接沿用。
 // 候选没通过 / 被停止：discardCandidate 删掉这次新写的文件，连同离线训练在候选主干下派生的模型文件；别的一个不碰。
-// 原点：单模板形状匹配是相对训练域重心的偏移（originRow / originCol，进建模）；多模板写那一份的 origin {row, col}；
-// BV 的模型点是查找期键，不进候选（页面直接改）。
+// 原点：单模板形状匹配是相对训练域重心的偏移（originRow / originCol，进建模）；多模板写那一份的 origin {row, col}。
+// 20261102 ZJH U2 删 BV：BV 按内容命名的那一路（同一内容同一个文件、已在沿用）随 BV 一起删了。
 // ============================================================================
 #include "TemplateEntries.h"   // TemplateEntry
 #include "TrainKinds.h"        // TrainKeys
@@ -50,18 +49,21 @@ struct CandidateImage {
 struct CandidateBuild {
     QVariantMap model;        // 候选建模键（交给 writeEntryModel 的那一套；多模板 = 那一份的键）
     QStringList lstWritten;   // 这次新写的文件（相对 recipes 的路径；丢弃时删它们）
-    QString     strTag;       // 这次的标签（v<N>-<时间>，BV 为空）
+    QString     strTag;       // 这次的标签（v<N>-<时间>；空 = 没造过候选）
     QString     strRefRel;    // 候选参考图（相对 recipes）
 };
 
 // 20261011 ZJH 标签：v<N>-<yyyyMMddThhmmss>
 QString candidateTag(int nVersion, const QDateTime& now);
 // 20261011 ZJH 造候选：写新文件、给出候选建模键。nVersion = 生效后会是第几版（用在标签里）。失败时已写的文件删掉、*pErr 说原因
+// 20261104 ZJH P5-6b：strTag 非空 = 用它当文件标签（涂抹预览按序号起名「p3-…」——秒级的版本标签一秒里预览两次会撞名）；空 = candidateTag(nVersion, now)
 bool buildCandidate(const TemplateEntry& e, const TrainKeys& keys, const QVariantMap& onlineModel, const TemplateDraft& draft, const CandidateImage& img,
                     const QString& strRecipesDir, const QString& strAssetPrefix, int nVersion, const QDateTime& now, CandidateBuild* pOut,
-                    QString* pErr);
+                    QString* pErr, const QString& strTag = QString());
 // 20261011 ZJH 丢弃候选：删这次新写的文件与候选主干下派生的模型文件
 void discardCandidate(const CandidateBuild& build, const QString& strRecipesDir);
+// 20261104 ZJH P5-6b：删 recipes 下涂抹预览的临时文件（文件名带「.p<序号>-<yyyyMMddTHHmmsszzz>.」）里最后修改早于 nOlderThanMs 的；交回删了几个。任意线程可调
+int sweepStalePreviewFiles(const QString& strRecipesDir, qint64 nOlderThanMs);
 // 20261011 ZJH 单模板形状匹配的原点：点 (dRow, dCol) 相对训练域（模型框减掩模）重心的偏移。训练域为空返回假
 bool originOffset(const QVariantMap& roi, const HalconCpp::HRegion* pMask, double dRow, double dCol, double* pRowOff, double* pColOff);
 

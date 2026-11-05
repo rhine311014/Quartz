@@ -8,7 +8,7 @@
 #include <memory>
 
 class QContextMenuEvent;   // 20260915 ZJH M8-T3 第二刀：右键菜单
-class QLabel;
+class QLabel;              // 20261031 ZJH 前向声明：件号与迷你判定块的标签
 
 class QToolButton;   // 20261011 ZJH Q3-T6「改模板」
 
@@ -24,9 +24,9 @@ namespace quartz::ui {
 class StationTile : public QWidget {
     Q_OBJECT
 public:
-    explicit StationTile(const QString& strStation, QWidget* pParent = nullptr);
+    explicit StationTile(const QString& strStation, QWidget* pParent = nullptr);  // 20261031 ZJH 构造：建状态条与格内视图，一格终生对应这个工位名
 
-    QString station() const { return m_strStation; }
+    QString station() const { return m_strStation; }  // 20261031 ZJH 这一格对应的工位名
     // 20260913 ZJH H1 P3：返回窄接口而不是具体类型。格内装哪个引擎由 AppSettings 的 view/engine 决定
     // （缺省 halcon），调用方只用得到接口上那七件事，不需要也不应该知道背后是谁
     ImageViewPort* view() { return m_pPort.get(); }
@@ -40,19 +40,19 @@ public:
     void setSelected(bool bSelected);                    // 2 px colorSelected 外框，否则 1 px colorBorder
     // 20261011 ZJH Q3-T6 现场改模板：标题条右侧一颗「改模板」（QToolButton，没有 80 px 下限）；这个工位有模板条目时宿主让它露
     void setTemplateButtonVisible(bool bVisible);
-    bool templateButtonVisible() const;
-    QToolButton* templateButton() const { return m_pBtnTpl; }
+    bool templateButtonVisible() const;                  // 20261031 ZJH 「改模板」此刻露没露面
+    QToolButton* templateButton() const { return m_pBtnTpl; }  // 20261031 ZJH 用例入口：「改模板」按钮
 
 signals:
-    void clicked(const QString& strStation);
-    void doubleClicked(const QString& strStation);
+    void clicked(const QString& strStation);           // 20261031 ZJH 单击这一格时发，带工位名
+    void doubleClicked(const QString& strStation);     // 20261031 ZJH 双击这一格时发，带工位名（外层据此放大 / 还原）
     void popOutRequested(const QString& strStation);   // 20260915 ZJH M8-T3 第二刀（U-15）：右键菜单「弹出到独立窗口」
     void templateEditRequested(const QString& strStation);   // 20261011 ZJH Q3-T6 点了「改模板」
 
 protected:
     void paintEvent(QPaintEvent* pEvent) override;                 // 自绘整格底色 + 外框
     void mousePressEvent(QMouseEvent* pEvent) override;            // 顶部条/留边区域的点击（HalconView 区域走 eventFilter）
-    void mouseDoubleClickEvent(QMouseEvent* pEvent) override;
+    void mouseDoubleClickEvent(QMouseEvent* pEvent) override;    // 20261031 ZJH 顶部条 / 留边区域的双击（视图区域走事件过滤）
     void contextMenuEvent(QContextMenuEvent* pEvent) override;   // 20260915 ZJH 顶部条/留边的右键（原生视图区域吃掉自己的右键，不经这里）
     bool eventFilter(QObject* pObj, QEvent* pEvent) override;      // 捕获 m_pView 的 MouseButtonPress/DblClick
 
@@ -74,7 +74,7 @@ private:
     // 状态条（连同它）按创建先后比视图先销毁，视图析构途中若还发一次读数，回调与事件过滤都不能碰一个已经没了的胶囊
     QPointer<ElidedChip> m_pChipReadout;
     VerdictBlock::Verdict m_verdict = VerdictBlock::Verdict::None;   // 20260907 ZJH 缺省 None：构造完、第一条记录到达前是"有格但没判定"的状态，同 VerdictBlock 缺省语义
-    bool        m_bSelected  = false;
+    bool        m_bSelected  = false;         // 20261031 ZJH 此刻是否选中（决定外框的粗细与颜色）
     QToolButton* m_pBtnTpl   = nullptr;       // 20261011 ZJH Q3-T6「改模板」（缺省藏着）
 };
 

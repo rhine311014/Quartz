@@ -12,18 +12,19 @@
 #include <QVector>   // 追踪快照
 #include <QWidget>   // 面板
 
-class QTreeWidget;
-class QScrollArea;
+class QTreeWidget;   // 20261031 ZJH 左边最近触发的列表
+class QScrollArea;   // 20261031 ZJH 时间轴外面的滚动区
 
 namespace quartz::ui {
 
-class ElidedChip;
+class ElidedChip;        // 20261031 ZJH 右上一句话（会让路）
 class AsmTimelineView;   // 时间轴（cpp 里定义，自己画）
 
+// 20261031 ZJH 工步追踪面板：左列最近触发、右画选中那次的时间轴
 class AsmTracePanel : public QWidget {
     Q_OBJECT
 public:
-    explicit AsmTracePanel(QWidget* pParent = nullptr);
+    explicit AsmTracePanel(QWidget* pParent = nullptr);  // 20261031 ZJH 构造：搭列表、摘要与时间轴，接选中变化
     // 20261010 ZJH 换一份追踪快照（最旧在前，与 AsmTraceRing::snapshot 同序）；保持选中规则见文件头
     void setEntries(const QVector<assembly::AsmTraceEntry>& vecEntries);
     // 20261010 ZJH 清空（换工位、钩子没接）

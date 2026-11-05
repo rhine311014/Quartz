@@ -33,6 +33,9 @@ endif()
 # 本项目的 CMAKE_PREFIX_PATH 指向系统 Qt 安装（E:/DevelopmentTools/QT/6.10.1/msvc2022_64），
 # 两个模块的 cmake 配置都在那里；DLL 随 src/10应用/CMakeLists.txt 的 POST_BUILD 一起拷到 exe 旁
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets OpenGL OpenGLWidgets)
+# 20261028 ZJH P3-b 视觉体系：Qt6::Svg（QSvgRenderer）——界面图标是 Lucide 的 SVG，运行时着色、按缩放比渲染。
+# 同在系统 Qt 安装里；DLL 随 src/10应用 / src/tests 的 POST_BUILD 拷到 exe 旁（漏拷 = 双击报「找不到 Qt6Svg.dll」，CLAUDE.md #9 同类坑）
+find_package(Qt6 REQUIRED COMPONENTS Svg)
 
 # 20260902 ZJH HALCON 不走 vcpkg：根目录来自预设或环境变量，写错在配置期就报错（设计文档 §17）
 if(NOT HALCON_ROOT)

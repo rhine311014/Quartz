@@ -14,19 +14,20 @@
 #include <QTimer>
 #include <QWidget>
 
-class QComboBox;
-class QLabel;
-class QPushButton;
-class QTableWidget;
+class QComboBox;  // 20261031 ZJH 前置声明，成员只存指针
+class QLabel;     // 20261031 ZJH 前置声明，成员只存指针
+class QPushButton;  // 20261031 ZJH 前置声明，成员只存指针
+class QTableWidget;  // 20261031 ZJH 前置声明，成员只存指针
 
 namespace quartz::ui {
 
-class SpcChart;
+class SpcChart;  // 20261031 ZJH 前置声明，控制图控件
 
+// 20261031 ZJH SPC 页签：一次看一个检查项的 I 图、MR 图、能力数字与各穴对比
 class SpcPanel : public QWidget {
     Q_OBJECT
 public:
-    explicit SpcPanel(SpcStore* pStore, QWidget* pParent = nullptr);
+    explicit SpcPanel(SpcStore* pStore, QWidget* pParent = nullptr);  // 20261031 ZJH pStore 是数据层，由运行画面持有
     void refresh();                  // 20260913 ZJH 立刻重画一次（定时器也调它）
 
 signals:
@@ -49,17 +50,17 @@ private:
     // 销毁顺序是正序还是逆序，而是 QPointer 在**两种顺序下都正确**，这才是应对"我不确定的底层
     // 行为"的正确做法，不必去猜 Qt 版本/实现细节
     QPointer<SpcStore> m_pStore;
-    QComboBox*   m_pCombo = nullptr;
+    QComboBox*   m_pCombo = nullptr;         // 20261031 ZJH 第一级下拉：检查项
     QComboBox*   m_pCavityCombo = nullptr;   // 20260928 ZJH ⑤b P7b：第二级「穴位」（item data = 穴位号，-1 = 不分穴）
     QTableWidget* m_pCompare = nullptr;      // 20260928 ZJH ⑤b P7b：各穴对比
     QVector<SpcItemGroup> m_vecGroups;       // 20260928 ZJH ⑤b P7b：第一级下拉各项对应的组（与下拉同序）
-    SpcChart*    m_pChartI = nullptr;
-    SpcChart*    m_pChartMr = nullptr;
+    SpcChart*    m_pChartI = nullptr;        // 20261031 ZJH I 图
+    SpcChart*    m_pChartMr = nullptr;     // 20261031 ZJH MR 图
     QLabel*      m_pLblCap = nullptr;      // 能力数字条
     QLabel*      m_pLblState = nullptr;    // 「基线中 32/50」「规格已变，基线重算中」
-    QPushButton* m_pBtnRebase = nullptr;
-    QPushButton* m_pBtnPopout = nullptr;
-    QTimer       m_timer;
+    QPushButton* m_pBtnRebase = nullptr;   // 20261031 ZJH 「重算基线」按钮
+    QPushButton* m_pBtnPopout = nullptr;   // 20261031 ZJH 「弹出」按钮
+    QTimer       m_timer;                  // 20261031 ZJH 100 ms 拉一次数据重画的定时器
     int          m_nKeyCount = -1;         // 上次重建下拉时的序列数，用来判断要不要重建
 
     // 20260913 ZJH Critical 修复：标红集合增量维护改用**全局序号**做缓存键，不再用件号（nPartNo）。

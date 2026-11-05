@@ -61,6 +61,48 @@ void checkTheme(const ThemeTokens& t) {
         checkPair("小标「方案」", t.colorScopeSolution, *pBg, 4.5);
         checkPair("小标「配方」", t.colorScopeRecipe, *pBg, 4.5);
     }
+    // ⑥ 20261028 ZJH P3-a（审核 V4：面板对页面 1.11、边框对面板 1.22，整屏像一块平板）：边框要看得见区块和控件的边
+    checkPair("边框对面板", t.colorBorder, t.colorPanel, 1.9);
+    checkPair("边框对页面", t.colorBorder, t.colorBg, 1.9);
+    checkPair("边框对凹陷（输入框）", t.colorBorder, t.colorSunken, 1.9);
+    checkPair("凸起对面板（按钮、表头分得出）", t.colorRaised, t.colorPanel, t.kind == ThemeKind::Dark ? 1.15 : 1.07);   // 20261028 ZJH 评审：设计写深色 ≥ 1.15
+    checkPair("按钮描边对凸起（按钮的边）", t.colorBorder, t.colorRaised, 1.6);
+    // ⑦ 20261028 ZJH 凸起 / 凹陷底上的字：按钮、表头、输入框里的正文与次要字
+    checkPair("正文压凸起", t.colorText, t.colorRaised, 7.0);
+    checkPair("次要字压凸起", t.colorTextDim, t.colorRaised, 4.5);
+    checkPair("正文压凹陷", t.colorText, t.colorSunken, 7.0);
+    checkPair("强调色压面板（焦点框、选中描边、数据线）", t.colorAccent, t.colorPanel, 3.0);
+    // ⑧ 20261028 ZJH 禁用字：看得见（≥ 2.5），又要明显比次要字暗（≤ 3.5；原来禁用与次要说明同色 6.89）
+    {
+        const double d = contrast(t.colorTextFaint, t.colorPanel);
+        CAPTURE(d);
+        CHECK(d >= 2.5);
+        CHECK(d <= 3.5);
+    }
+    // 20261028 ZJH 评审：禁用字 / 占位字还会落在对话框页面、按钮凸起底、输入框凹陷底上——三处都要看得见
+    checkPair("禁用字压页面（对话框）", t.colorTextFaint, t.colorBg, 2.5);
+    checkPair("禁用字压凸起（禁用按钮）", t.colorTextFaint, t.colorRaised, 2.5);
+    checkPair("占位字压凹陷（输入框）", t.colorTextFaint, t.colorSunken, 2.5);
+    // ⑨ 20261028 ZJH 横幅三档：淡底上的正文要好读；左侧色条（与图标同色）要压得住淡底
+    checkPair("正文压提示横幅", t.colorText, t.colorBannerInfoBg, 7.0);
+    checkPair("正文压警示横幅", t.colorText, t.colorBannerWarnBg, 7.0);
+    checkPair("正文压出错横幅", t.colorText, t.colorBannerErrorBg, 7.0);
+    checkPair("提示色条", t.colorAccent, t.colorBannerInfoBg, 3.0);
+    checkPair("警示色条", t.colorWarnText, t.colorBannerWarnBg, 3.0);
+    checkPair("出错色条", t.colorNgText, t.colorBannerErrorBg, 3.0);
+}
+
+// 20261028 ZJH P3-a（审核 V3）：叠加色画在图像上，图是灰度——暗图上靠亮色本身（≥ 4.5），中灰零件上任何单色都不够，
+// 靠黑衬边（黑对中灰 5.3）。亮图上同样靠衬边
+void checkOverlay(const ThemeTokens& t) {
+    const QColor colorDark(QStringLiteral("#101010"));   // 暗图
+    const QColor colorGrey(QStringLiteral("#808080"));   // 中灰零件
+    for (const QColor* p : {&t.colorOverlayOk, &t.colorOverlayNg, &t.colorOverlayInfo, &t.colorOverlayWarn, &t.colorOverlayEdit})
+        checkPair("叠加色压暗图", *p, colorDark, 4.5);
+    checkPair("衬边压中灰", t.colorOverlayHalo, colorGrey, 4.5);
+    checkPair("衬边压白图", t.colorOverlayHalo, QColor(Qt::white), 4.5);
+    for (const QColor* p : {&t.colorOverlayOk, &t.colorOverlayNg, &t.colorOverlayInfo, &t.colorOverlayWarn, &t.colorOverlayEdit})
+        checkPair("叠加色压衬边", *p, t.colorOverlayHalo, 4.5);
 }
 
 }   // namespace
@@ -75,10 +117,12 @@ TEST_CASE("主题对比度 A5a: 公式自检——黑白是 21，同色是 1") {
 
 TEST_CASE("主题对比度 A5a: 深色主题每一对都过底线") {
     checkTheme(darkTokens());
+    checkOverlay(darkTokens());   // 20261028 ZJH P3-a：叠加色
 }
 
 TEST_CASE("主题对比度 A5a: 浅色主题每一对都过底线") {
     checkTheme(lightTokens());
+    checkOverlay(lightTokens());   // 20261028 ZJH P3-a：叠加色
 }
 
 // 20261004 ZJH 用户 10-04「主题是白色的时候画布也要变成白色」：画布底色跟主题走（浅色主题是浅底、深色主题是深底），
@@ -107,11 +151,12 @@ TEST_CASE("10-04 图像区跟主题: 浅色是浅底、叠加色看得清、图�
     CHECK(relativeLuminance(light.colorImageBg) < 0.85);
     CHECK(relativeLuminance(dark.colorImageBg) < 0.05);   // 深色主题仍是深底（值不变）
     checkPair("浅色图像区对面板", light.colorImageBg, light.colorPanel, 1.3);
-    checkPair("浅色图像区对页面底色", light.colorImageBg, light.colorBg, 1.2);
-    // ② 叠加色（ViewGeometry::overlayColorName：Ok / Ng 用填充色、Info 用强调色）压在浅色留白带上
-    checkPair("OK 叠加压浅色图像区", light.colorOk, light.colorImageBg, 4.0);
-    checkPair("NG 叠加压浅色图像区", light.colorNg, light.colorImageBg, 4.0);
-    checkPair("强调色叠加压浅色图像区", light.colorAccent, light.colorImageBg, 3.0);
+    // 20261028 ZJH P3-a：原来还要求「图像区对页面底色 ≥ 1.2」。P3 起页面底色只露在区块之间的缝里（四层底色，页面最深），
+    // 图像区一律装在区块面板里、区块有 ≥ 1.9 的边框，空视图挨着的是白面板（上一行守着）；页面底色加深后这一条换成「边框把图像区与页面分开」
+    checkPair("区块边框对浅色图像区", light.colorBorder, light.colorImageBg, 1.7);
+    // ② 叠加色压在浅色留白带上：20261028 ZJH P3-f 起叠加改用亮色 + 黑衬两遍画——亮色本身压浅底不够（亮绿 1.5），
+    // 看得清靠的是黑衬（压浅色留白带要 ≥ 4.5），亮色对黑衬见 checkOverlay
+    checkPair("叠加衬边压浅色图像区", light.colorOverlayHalo, light.colorImageBg, 4.5);
     // ③ 图边描边：浅色主题画、对留白带与白图都看得见；深色主题不画（透明）
     CHECK(light.colorImageEdge.alpha() == 255);
     checkPair("图边描边对浅色图像区", light.colorImageEdge, light.colorImageBg, 2.0);
@@ -137,8 +182,9 @@ TEST_CASE("10-04 图像区跟主题: 浅色是浅底、叠加色看得清、图�
     for (const QColor& colorUnder : {light.colorImageBg, QColor(Qt::white)}) {
         CAPTURE(colorUnder.name().toStdString());
         const QColor colorBack = compositeOver(colorUnder);   // 标签实际的底
-        checkPair("GL 标签 OK 字压底衬", light.colorOk, colorBack, 3.0);
-        checkPair("GL 标签 NG 字压底衬", light.colorNg, colorBack, 3.0);
-        checkPair("GL 标签强调色字压底衬", light.colorAccent, colorBack, 3.0);
+        // 20261028 ZJH P3-f：标签字改取叠加亮色（原来是判定块填充色），压在底衬上更清楚，门槛提到 4.5
+        checkPair("GL 标签 OK 字压底衬", light.colorOverlayOk, colorBack, 4.5);
+        checkPair("GL 标签 NG 字压底衬", light.colorOverlayNg, colorBack, 4.5);
+        checkPair("GL 标签参考字压底衬", light.colorOverlayInfo, colorBack, 4.5);
     }
 }

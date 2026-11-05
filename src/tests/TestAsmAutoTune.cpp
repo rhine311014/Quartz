@@ -9,7 +9,7 @@
 #include "AsmAutoTune.h"   // 被测
 #include "AsmSlots.h"      // 20261012 ZJH Q5 评审：recordStationName（记录工位）
 #include "AsmTuneJob.h"    // 20261012 ZJH Q5 评审 A-4：被测——一键调优的作业（真执行器）
-#include "BaseTransform.h" // 20261012 ZJH Q5 评审 A-5：试跑记下的输入基准（位姿六元组）
+#include "BaseTransform.h"  // 20261012 ZJH Q5 评审 A-5：试跑记下的输入基准（位姿六元组）
 #include "AsmCreate.h"     // createAssemblyStation / defaultAssemblyDef
 #include "AsmTrunk.h"      // positionStationName
 #include "AssemblyDef.h"
@@ -72,7 +72,7 @@ struct TuneRig {
     bool setUp() {
         quartz::vision::PluginHost host;
         host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), registry);
-        if (!registry.has(QStringLiteral("Caliper")) || !registry.has(QStringLiteral("BvRoughLocate"))) return false;
+        if (!registry.has(QStringLiteral("Caliper")) || !registry.has(QStringLiteral("ShapeMatch"))) return false;   // 20261102 ZJH 第 3 刀：Mark 是形状匹配
         sol.cameras.insert(QStringLiteral("相机1"), QJsonObject());
         AsmTableChange chg;
         QString strErr;

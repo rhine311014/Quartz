@@ -13,11 +13,12 @@
 
 namespace quartz::foundation {
 
+// 20261031 ZJH 界面线程上的慢等待：纯等待放临时线程跑，主线程进局部事件循环等它，界面不冻
 class ResponsiveWait {
 public:
     // 20261021 ZJH 开 / 关（组合根）。缺省关
     static void setEnabled(bool bOn);
-    static bool enabled();
+    static bool enabled();  // 20261031 ZJH 此刻开着没有
     // 20261021 ZJH 此刻主线程正在一个局部等待里（关窗、统计等据此避让）
     static bool active();
     // 20261021 ZJH 跑一段会阻塞的纯等待。条件满足时放临时线程、主线程局部循环里等；否则就地调。

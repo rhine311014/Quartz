@@ -12,6 +12,7 @@ namespace {
 
 // 20261005 ZJH 运动版 O 要做直线驱动换算的平台（BAT:32133-32138）
 bool isLineDriveMotionPlatform(PlatformType eType) {
+    // 20261031 ZJH 这六类平台在 D 为直线驱动时，运动版输出要换算成行程（是否直线驱动由调用方另判）
     return eType == PlatformType::XYD || eType == PlatformType::XYPD || eType == PlatformType::XD || eType == PlatformType::YD ||
            eType == PlatformType::XDPY || eType == PlatformType::XDPY1;  // 20261005 ZJH 返回是否换算
 }
@@ -57,9 +58,9 @@ int absoluteBaseAxisIndex(const AbsoluteBaseRule& rule, int nObjAxisCount) {
             // 20261005 ZJH 模式 0（12 拍 34 虚）与 2（13 拍 24 虚）取 [0]
             if (rule.nObjectVirtualMode == 0 || rule.nObjectVirtualMode == 2) {
                 nIndex = 0;  // 20261005 ZJH [0]
-            } else if (rule.nObjectVirtualMode == 1) {
+            } else if (rule.nObjectVirtualMode == 1) {  // 20261031 ZJH 模式 1 的拍照位在后半
                 nIndex = 2;  // 20261005 ZJH 模式 1（34 拍 12 虚）取 [2]
-            } else if (rule.nObjectVirtualMode == 3) {
+            } else if (rule.nObjectVirtualMode == 3) {  // 20261031 ZJH 模式 3 的拍照位在第二个
                 nIndex = 1;  // 20261005 ZJH 模式 3（24 拍 13 虚）取 [1]
             }
         }
@@ -80,11 +81,13 @@ Pose productOffsetOutput(const Pose& poseProductRaw, const PlatformParam& plat) 
     return Pose{axis.dX, axis.dY, axis.dD};                                          // 20261005 ZJH 返回 P
 }
 
+// 20261031 ZJH 平台偏差显示版：乘轴向符号、XDPY 翻 Y，再加贴合轴偏移
 Pose platformOffsetDisplay(const Pose& posePlatformRaw, const PlatformParam& plat, const Vec2& vFitOffset) {
     const Axis3 axis = platformDeltaToAxis(posePlatformRaw, plat.sign, plat.eType);  // 20261005 ZJH ×s → XDPY 翻 Y
     return Pose{axis.dX + vFitOffset.dX, axis.dY + vFitOffset.dY, axis.dD};          // 20261005 ZJH + 贴合轴（只 XY）
 }
 
+// 20261031 ZJH 算平台要下发的绝对目标位：基准轴位加上换算后的平台偏差
 AlignStatus absoluteTargetAxis(const Pose& posePlatformRaw, const Axis3& axisBase, const PlatformParam& plat,
                                const OutputReverseFlags& reverse, Axis3* pOut) {
     // 20261005 ZJH 输出指针校验
@@ -115,6 +118,7 @@ AlignStatus absoluteTargetAxis(const Pose& posePlatformRaw, const Axis3& axisBas
     return AlignStatus::Ok;  // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 算平台偏差的运动版：乘符号、反向开关、加贴合轴，D 为直线驱动时换成行程增量
 AlignStatus platformOffsetMotion(const Pose& posePlatformRaw, const Axis3& axisBase, const PlatformParam& plat,
                                  const OutputReverseFlags& reverse, const Vec2& vFitOffset, Pose* pOut) {
     // 20261005 ZJH 输出指针校验
@@ -133,7 +137,7 @@ AlignStatus platformOffsetMotion(const Pose& posePlatformRaw, const Axis3& axisB
         // 20261005 ZJH 臂长 > ε 才换算；否则按 S-OUT-04 保持角增量（BV 此处写 0，【修】）
         if (plat.dRotationLength > DBL_EPSILON) {
             Axis3 axisAbs;  // 20261005 ZJH 绝对目标位 A（取 L_e = A.D）
-            const AlignStatus eAbs = absoluteTargetAxis(posePlatformRaw, axisBase, plat, reverse, &axisAbs);
+            const AlignStatus eAbs = absoluteTargetAxis(posePlatformRaw, axisBase, plat, reverse, &axisAbs);  // 20261031 ZJH 先求绝对目标位，用它的 D 当目标行程
             // 20261005 ZJH A 都算不出（越界）：相对量同样无意义
             if (eAbs != AlignStatus::Ok) {
                 return eAbs;  // 20261005 ZJH 透传
@@ -150,7 +154,7 @@ AlignStatus platformOffsetMotion(const Pose& posePlatformRaw, const Axis3& axisB
                 }
                 const double dEndDeg = radToDeg(std::asin(dRatio));               // 20261005 ZJH θ_e = asin(L_e/L)
                 dD = dLe - std::sin(degToRad(dEndDeg - dTheta2)) * dL;           // 20261005 ZJH ΔL = L_e − L·sin(θ_e − θ'')
-            } else {
+            } else {  // 20261031 ZJH 固定型：用 atan 与 tan 换算
                 const double dEndDeg = radToDeg(std::atan(dRatio));  // 20261005 ZJH θ_e = atan(L_e/L)
                 // 20261005 ZJH θ_e − θ'' 到 ±90° 时 tan 发散（X-05【修】）
                 if (!(std::fabs(dEndDeg - dTheta2) < 90.0)) {
@@ -168,6 +172,7 @@ AlignStatus platformOffsetMotion(const Pose& posePlatformRaw, const Axis3& axisB
     return AlignStatus::Ok;    // 20261005 ZJH 成功
 }
 
+// 20261031 ZJH 由产品偏差与平台偏差一次算出四个输出量，任一失败整体失败
 AlignStatus computeAlignOutputs(const Pose& poseProductRaw, const Pose& posePlatformRaw, const OutputContext& ctx,
                                 AlignOutputs* pOut) {
     // 20261005 ZJH 输出指针校验

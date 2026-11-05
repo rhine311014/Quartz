@@ -1,10 +1,14 @@
 // 20261019 ZJH Q14a：见 UiDesignerPage.h 头注
 #include "UiDesignerPage.h"
+#include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
 #include "UiCatalog.h"         // 20261019 ZJH 控件库按种类表列
 #include "UiDesignCanvas.h"    // 20261019 ZJH 工作区
 #include "UiPropertyPanel.h"   // 20261019 ZJH 属性面板
 #include "ElidedChip.h"        // 20261019 ZJH 状态行（运行时文字一律省略，不顶宽窗口）
 #include "Theme.h"
+#include "ButtonTone.h"        // 20261028 ZJH P3-e（审核 V9）：「删除」危险语气
+#include "IconNames.h"         // 20261028 ZJH P3-b：新建视图按钮的图标名
+#include "Icons.h"             // 20261028 ZJH P3-b：themedIcon
 #include "WheelGuard.h"        // 20261019 ZJH 网格大小数值框没焦点不吃滚轮
 #include "UiI18n.h"            // 20261019 ZJH Q14g：导出 / 导入 .ts
 #include "I18n.h"              // 20261019 ZJH Q14g：语言代码
@@ -33,6 +37,7 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <QtMath>              // 20261028 ZJH P3-z：qCeil（控件库小图标按缩放比算物理像素）
 
 #include <utility>   // 20261019 ZJH std::exchange（改名框先摘再藏）
 
@@ -54,30 +59,6 @@ protected:
     }
 };
 
-// 20261019 ZJH 控件库的小图标：按类目着色的圆角方块 + 显示名第一个字（不另带图片资源）
-QIcon kindIcon(const UiKindSpec& k) {
-    const ThemeTokens& t = Theme::instance().tokens();   // 20261019 ZJH 主题令牌
-    QColor col = t.colorPrimary;   // 20261019 ZJH 运行面板
-    if (k.eCategory == UiCategory::DataViz) col = t.colorAccent;   // 20261019 ZJH 数据可视化
-    else if (k.eCategory == UiCategory::Interact) col = t.colorOk;   // 20261019 ZJH 交互
-    else if (k.eCategory == UiCategory::Style) col = t.colorTextDim;   // 20261019 ZJH 样式
-    else if (k.eCategory == UiCategory::System) col = t.colorNodeJudge;   // 20261019 ZJH Q14b：系统（橙，与另外四类都分得开）
-    else if (k.eCategory == UiCategory::ViewSelect) col = t.colorNodeCode;   // 20261019 ZJH Q14d：视图选择
-    QPixmap pm(18, 18);   // 20261019 ZJH 18 × 18 的小图
-    pm.fill(Qt::transparent);   // 20261019 ZJH 透明底
-    QPainter p(&pm);   // 20261019 ZJH 画在小图上
-    p.setRenderHint(QPainter::Antialiasing, true);   // 20261019 ZJH 圆角抗锯齿
-    p.setBrush(col);   // 20261019 ZJH 类目色填充
-    p.setPen(Qt::NoPen);   // 20261019 ZJH 不描边
-    p.drawRoundedRect(QRectF(1, 1, 16, 16), 4, 4);   // 20261019 ZJH 圆角方块
-    p.setPen(t.colorOnAccent);   // 20261019 ZJH 字用主色上的字色
-    QFont f(t.strFontFamily, 8);   // 20261019 ZJH 主题字体 8 号
-    f.setBold(true);   // 20261019 ZJH 加粗
-    p.setFont(f);   // 20261019 ZJH 用这个字体
-    p.drawText(QRectF(1, 1, 16, 16), Qt::AlignCenter, uiKindTitle(k.strKind).left(1));   // 20261019 ZJH 显示名第一个字
-    return QIcon(pm);   // 20261019 ZJH 返回图标
-}
-
 // 20261019 ZJH 工具条上的竖分隔线
 QFrame* vline(QWidget* pParent) {
     auto* pLine = new QFrame(pParent);   // 20261019 ZJH 竖线
@@ -86,16 +67,45 @@ QFrame* vline(QWidget* pParent) {
     return pLine;   // 20261019 ZJH 交出去
 }
 
-}   // namespace
+}   // 20261028 ZJH namespace
+
+// 20261019 ZJH 控件库的小图标：按类目着色的圆角方块 + 显示名第一个字（不另带图片资源）
+// 20261028 ZJH P3-z（设计 §2，审核 V15 高分屏糊图）：原来建 18×18 的 1 倍位图，150% 屏上被放大发糊——改按 dDpr 建物理像素位图并记下缩放比，
+// 下面仍按 18×18 的逻辑坐标画。挪出匿名命名空间、头文件里声明，用例直接调
+QIcon uiKindLibraryIcon(const UiKindSpec& k, qreal dDpr) {
+    const ThemeTokens& t = Theme::instance().tokens();   // 20261019 ZJH 主题令牌
+    QColor col = t.colorPrimary;   // 20261019 ZJH 运行面板
+    if (k.eCategory == UiCategory::DataViz) col = t.colorAccent;   // 20261019 ZJH 数据可视化
+    else if (k.eCategory == UiCategory::Interact) col = t.colorOk;   // 20261019 ZJH 交互
+    else if (k.eCategory == UiCategory::Style) col = t.colorTextDim;   // 20261019 ZJH 样式
+    else if (k.eCategory == UiCategory::System) col = t.colorNodeJudge;   // 20261019 ZJH Q14b：系统（橙，与另外四类都分得开）
+    else if (k.eCategory == UiCategory::ViewSelect) col = t.colorNodeCode;   // 20261019 ZJH Q14d：视图选择
+    const qreal dScale = dDpr > 0.0 ? dDpr : 1.0;   // 20261028 ZJH 缩放比非法时按 1 倍
+    QPixmap pm(qCeil(18 * dScale), qCeil(18 * dScale));   // 20261019 ZJH 18 × 18 的小图（20261028 ZJH P3-z：物理像素 = 逻辑 18 × 缩放比）
+    pm.setDevicePixelRatio(dScale);   // 20261028 ZJH 记下缩放比：树按逻辑尺寸摆，画家按逻辑坐标画
+    pm.fill(Qt::transparent);   // 20261019 ZJH 透明底
+    QPainter p(&pm);   // 20261019 ZJH 画在小图上
+    p.setRenderHint(QPainter::Antialiasing, true);   // 20261019 ZJH 圆角抗锯齿
+    p.setBrush(col);   // 20261019 ZJH 类目色填充
+    p.setPen(Qt::NoPen);   // 20261019 ZJH 不描边
+    p.drawRoundedRect(QRectF(1, 1, 16, 16), t.nRadiusSm, t.nRadiusSm);   // 20261019 ZJH 圆角方块（20261028 ZJH P3-i：圆角取令牌「小」档，原 4）
+    p.setPen(t.colorOnAccent);   // 20261019 ZJH 字用主色上的字色
+    QFont f(t.strFontFamily, 8);   // 20261019 ZJH 主题字体 8 号
+    f.setBold(true);   // 20261019 ZJH 加粗
+    p.setFont(f);   // 20261019 ZJH 用这个字体
+    p.drawText(QRectF(1, 1, 16, 16), Qt::AlignCenter, uiKindTitle(k.strKind).left(1));   // 20261019 ZJH 显示名第一个字
+    p.end();   // 20261028 ZJH 先收画家再交位图（位图带着活动画家被复制时 Qt 会警告）
+    return QIcon(pm);   // 20261019 ZJH 返回图标
+}
 
 // 20261019 ZJH 建页（见头文件）
 UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
     auto* pRoot = new QVBoxLayout(this);   // 20261019 ZJH 整页竖排：工具条 / 主体
-    pRoot->setContentsMargins(4, 4, 4, 4);   // 20261019 ZJH 四周留 4 px
-    pRoot->setSpacing(4);   // 20261019 ZJH 行距 4 px
+    pRoot->setContentsMargins(uniformMargins(uiTokens().nSpace1));   // 20261019 ZJH 四周留 4 px（20261028 ZJH P3-i：取刻度令牌，原 setContentsMargins(4, 4, 4, 4)）
+    pRoot->setSpacing(uiTokens().nSpace1);   // 20261019 ZJH 行距 4 px（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)）
     // ---------------------------------------------------------------- 工具条
     auto* pBar = new QHBoxLayout();
-    pBar->setSpacing(4);   // 20261019 ZJH 按钮间距 4 px
+    pBar->setSpacing(uiTokens().nSpace1);   // 20261019 ZJH 按钮间距 4 px（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(4)）
     const auto mkBtn = [this, pBar](const QString& strText, const QString& strTip) {   // 20261019 ZJH 建一颗工具按钮并放进工具条
         auto* pBtn = new QToolButton(this);   // 20261019 ZJH 工具按钮（不用 QPushButton：Fusion 下它有 80 px 下限，一排十几颗会把窗口撑宽）
         pBtn->setText(strText);   // 20261019 ZJH 按钮字
@@ -110,6 +120,7 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
     m_pBtnCopy = mkBtn(tr("复制"), tr("复制选中的控件（Ctrl+C）"));   // 20261019 ZJH 复制
     m_pBtnPaste = mkBtn(tr("粘贴"), tr("粘贴到当前视图，比上一次错开一格（Ctrl+V）"));   // 20261019 ZJH 粘贴
     m_pBtnDelete = mkBtn(tr("删除"), tr("删除选中的控件（Del）"));   // 20261019 ZJH 删除
+    setButtonTone(m_pBtnDelete, ButtonTone::Danger);   // 20261028 ZJH P3-e（审核 V9）：删控件不可轻点——红字（悬停红底白字）
     pBar->addWidget(vline(this));   // 20261019 ZJH 分隔
     m_pChkGrid = new QCheckBox(tr("显示网格"), this);   // 20261019 ZJH 显示网格
     m_pChkSnap = new QCheckBox(tr("吸附网格"), this);   // 20261019 ZJH 吸附网格
@@ -161,7 +172,7 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
 
     // ---------------------------------------------------------------- 左栏 + 右边
     auto* pBody = new QHBoxLayout();
-    pBody->setSpacing(6);   // 20261019 ZJH 左右两栏间距
+    pBody->setSpacing(uiTokens().nSpace2);   // 20261019 ZJH 左右两栏间距（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(6)）
     auto* pLeft = new QSplitter(Qt::Vertical, this);   // 20261019 ZJH 左栏上下两块可拖分界（MERLIC 左上控件库、左下属性）
     pLeft->setMinimumWidth(220);   // 20261019 ZJH 左栏最窄
     pLeft->setMaximumWidth(320);   // 20261019 ZJH 左栏最宽
@@ -191,7 +202,7 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
     pLeft->setStretchFactor(1, 3);   // 20261019 ZJH 下半多给一点（属性行多）
     pBody->addWidget(pLeft);   // 20261019 ZJH 左栏放进主体
     auto* pRight = new QVBoxLayout();   // 20261019 ZJH 右边竖排：页签 / 工作区 / 状态行
-    pRight->setSpacing(2);   // 20261019 ZJH 行距 2 px
+    pRight->setSpacing(uiTokens().nSpace1);   // 20261019 ZJH 行距 2 px（20261028 ZJH P3-i：取刻度令牌，原 setSpacing(2)）
     auto* pTabRow = new QHBoxLayout();   // 20261019 ZJH 页签行
     m_pTabs = new QTabBar(this);   // 20261019 ZJH 视图页签
     m_pTabs->setTabsClosable(true);   // 20261019 ZJH 新视图带关闭叉（主视图的叉在 syncTabs 里拿掉）
@@ -200,8 +211,10 @@ UiDesignerPage::UiDesignerPage(QWidget* pParent) : QWidget(pParent) {
     m_pTabs->setUsesScrollButtons(true);   // 20261019 ZJH 视图多了出滚动箭头，不顶宽
     pTabRow->addWidget(m_pTabs);   // 20261019 ZJH 页签按内容宽（不拉伸）：「+」紧跟在最后一个页签后面（MERLIC 同）；页签多了出滚动箭头
     m_pBtnAddView = new QToolButton(this);   // 20261019 ZJH 「+」
-    m_pBtnAddView->setText(QStringLiteral("+"));   // 20261019 ZJH 按钮字
+    m_pBtnAddView->setIcon(themedIcon(QString::fromLatin1(icons::kAdd)));   // 20261028 ZJH P3-b：加号图标（原「+」字）
+    m_pBtnAddView->setIconSize(QSize(16, 16));                               // 20261028 ZJH 16 逻辑像素
     m_pBtnAddView->setToolTip(tr("新建视图（同当前工作区尺寸）"));   // 20261019 ZJH 悬停说明
+    m_pBtnAddView->setAccessibleName(m_pBtnAddView->toolTip());              // 20261028 ZJH 只有图标：读屏说的与悬停同一句
     pTabRow->addWidget(m_pBtnAddView);   // 20261019 ZJH 紧跟在页签后面
     pTabRow->addStretch(1);   // 20261019 ZJH 剩下的空白
     pRight->addLayout(pTabRow);   // 20261019 ZJH 页签行放进右边
@@ -362,7 +375,7 @@ void UiDesignerPage::buildLibrary() {
             if (k.eCategory != c) continue;   // 20261019 ZJH 不是这一类
             auto* pItem = new QTreeWidgetItem(pCat);   // 20261019 ZJH 控件行
             pItem->setText(0, uiKindTitle(k.strKind));   // 20261019 ZJH 控件名
-            pItem->setIcon(0, kindIcon(k));   // 20261019 ZJH 小图标
+            pItem->setIcon(0, uiKindLibraryIcon(k, m_pLibrary->devicePixelRatioF()));   // 20261019 ZJH 小图标（20261028 ZJH P3-z：按控件库所在屏幕的缩放比建）
             pItem->setData(0, Qt::UserRole, k.strKind);   // 20261019 ZJH 拖出去 / 双击用的种类键
             pItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);   // 20261019 ZJH 能选、能拖
         }

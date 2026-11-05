@@ -18,10 +18,11 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 预览帧桥：只留最新一帧的格子，相机线程写、界面线程取
 class PreviewBridge : public QObject {
     Q_OBJECT
 public:
-    explicit PreviewBridge(QObject* pParent = nullptr) : QObject(pParent) {}
+    explicit PreviewBridge(QObject* pParent = nullptr) : QObject(pParent) {}  // 20261031 ZJH 构造：只把父对象转给 QObject
 
     // 20260914 ZJH 相机线程调。覆盖式写入：上一帧若还没被取走就在这里被丢掉（析构 → 帧池块归还）。
     // 每次都发信号而不是"没人取时才发"：Qt 的队列连接自己会合并不了重复事件，但界面那边一次
@@ -41,8 +42,8 @@ signals:
     void framePosted();
 
 private:
-    QMutex        m_mutex;
-    abi::FramePtr m_pLatest;
+    QMutex        m_mutex;  // 20261031 ZJH 保护最新帧格子的锁，相机线程与界面线程都要拿
+    abi::FramePtr m_pLatest;  // 20261031 ZJH 最新一帧的格子，为空表示没有待取的新帧
 };
 
 }

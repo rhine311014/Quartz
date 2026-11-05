@@ -156,3 +156,21 @@ TEST_CASE("Modbus TCP：MBAP 工具函数往返") {
     CHECK_FALSE(ModbusTcp::parseMbap(hx("0001 0000 00"), nullptr, nullptr, nullptr, &strErr));
     CHECK_FALSE(ModbusTcp::parseMbap(hx("0001 0000 00FF 01 03"), nullptr, nullptr, nullptr, &strErr));
 }
+
+// 20261102 ZJH 决定 U2 删 BV：审核 A4-2 为「超时不断链」口径加的写回显核对、事务号核对随它删了（超时即断链，
+// 迟到应答到不了新连接）。钉住协议照旧不核：编过写之后回显的起址 / 数量对不上照收，事务号对不上（含恒回 0 的网关）照收；
+// 功能码不对与异常应答照旧拒
+TEST_CASE("Modbus TCP：写应答只核功能码、不核回显的起址与数量；读应答不核事务号") {
+    QString strErr;   // 20261102 ZJH 失败原因
+    ModbusTcp p(1);   // 20261102 ZJH 被测协议
+    REQUIRE_FALSE(p.encodeWriteWords(QStringLiteral("100"), {0x1234, 0x5678}).isEmpty());   // 20261102 ZJH FC16：起址 100、2 个字（事务号 1）
+    CHECK(p.decodeWriteAck(hx("0001 0000 0006 01 10 00C8 0003"), &strErr));         // 20261102 ZJH 起址、数量都不符也照收
+    CHECK(p.decodeWriteAck(hx("0009 0000 0006 01 06 0064 0001"), &strErr));         // 20261102 ZJH 功能码 06（不是本笔的 16）也是写应答，照收
+    CHECK_FALSE(p.decodeWriteAck(hx("0001 0000 0006 01 03 0064 0002"), &strErr));   // 20261102 ZJH 功能码 03 不是写应答：拒
+    CHECK_FALSE(p.decodeWriteAck(hx("0001 0000 0003 01 90 02"), &strErr));          // 20261102 ZJH 异常应答照旧拒
+    REQUIRE_FALSE(p.encodeReadWords(QStringLiteral("100"), 1).isEmpty());           // 20261102 ZJH 事务号 2
+    QVector<quint16> out;   // 20261102 ZJH 读出的字
+    REQUIRE(p.decodeReadWords(hx("0000 0000 0005 01 03 02 1111"), 1, &out, &strErr));   // 20261102 ZJH 事务号 0（不回显的网关）照收
+    REQUIRE(out.size() == 1);
+    CHECK(out[0] == 0x1111);
+}

@@ -186,3 +186,20 @@ TEST_CASE("P5c NodeRefs：计算节点的规则——表达式里的 {名.字段
     }
     CHECK(bFound);
 }
+
+// 20261102 ZJH P4-4（用户 11-01 现场走查第 4 条）：图像源「图片路径」在图片文件夹来源下按选目录摆——属性表与工作区共用的这一条规则
+TEST_CASE("P4-4 effectiveParamType: the image source path is a folder while the source is folder, a file otherwise; other keys keep their spec type") {
+    abi::ParamSpec file;                         // 20261102 ZJH 图像源的「图片路径」：规格写 File
+    file.strKey = QStringLiteral("imageFile");   // 20261102 ZJH 键
+    file.type = abi::ParamType::File;   // 20261102 ZJH 规格类型
+    CHECK(effectiveParamType(file, one(QStringLiteral("source"), QStringLiteral("folder"))) == abi::ParamType::Folder);   // 20261102 ZJH 文件夹来源：选目录
+    CHECK(effectiveParamType(file, one(QStringLiteral("source"), QStringLiteral("file"))) == abi::ParamType::File);       // 20261102 ZJH 单张图片：选文件
+    CHECK(effectiveParamType(file, abi::ParamSet()) == abi::ParamType::File);                                            // 20261102 ZJH 缺键 = 相机采集：照规格
+    abi::ParamSpec other = file;                 // 20261102 ZJH 别的 File 键：不受来源影响
+    other.strKey = QStringLiteral("modelFile");   // 20261102 ZJH 换个键
+    CHECK(effectiveParamType(other, one(QStringLiteral("source"), QStringLiteral("folder"))) == abi::ParamType::File);
+    abi::ParamSpec text;                         // 20261102 ZJH 同名但不是 File 型：照规格（只改 File 型）
+    text.strKey = QStringLiteral("imageFile");   // 20261102 ZJH 同名键
+    text.type = abi::ParamType::Text;   // 20261102 ZJH 文字型
+    CHECK(effectiveParamType(text, one(QStringLiteral("source"), QStringLiteral("folder"))) == abi::ParamType::Text);
+}

@@ -12,37 +12,37 @@ namespace quartz::assembly {
 // 20261011 ZJH 标定走位（复合节点）
 class AsmCalibWalkTool : public AsmStepTool {
 public:
-    using AsmStepTool::AsmStepTool;
-    QString typeName() const override;
-    QString displayName() const override;
-    const QVector<abi::ParamSpec>& paramSpecs() const override;
-    QVector<abi::FieldDesc> outputFields() const override;
-    bool applyParams(const abi::ParamSet& params, QString* pErr) override;
-    abi::ToolStatus run(abi::ToolContext& ctx) override;
+    using AsmStepTool::AsmStepTool;  // 20261031 ZJH 沿用基类构造：只收运行时目录
+    QString typeName() const override;  // 20261031 ZJH 注册类型名，方案文件按它找工厂
+    QString displayName() const override;  // 20261031 ZJH 给用户看的工步名（返回中文原文，界面按 Tools 上下文再译）
+    const QVector<abi::ParamSpec>& paramSpecs() const override;  // 20261031 ZJH 参数静态声明，不跑也能问
+    QVector<abi::FieldDesc> outputFields() const override;       // 20261031 ZJH 输出字段自描述，下游按它挑字段
+    bool applyParams(const abi::ParamSet& params, QString* pErr) override;  // 20261031 ZJH 校验并收下参数，不合法时 pErr 说原因
+    abi::ToolStatus run(abi::ToolContext& ctx) override;                    // 20261031 ZJH 跑一次本工步，结论写进结果表
 };
 
 // 20261011 ZJH 标定求解
 class AsmCalibSolveTool : public AsmStepTool {
 public:
-    using AsmStepTool::AsmStepTool;
-    QString typeName() const override;
-    QString displayName() const override;
-    const QVector<abi::ParamSpec>& paramSpecs() const override;
-    QVector<abi::FieldDesc> outputFields() const override;
-    bool applyParams(const abi::ParamSet& params, QString* pErr) override;
-    abi::ToolStatus run(abi::ToolContext& ctx) override;
+    using AsmStepTool::AsmStepTool;  // 20261031 ZJH 沿用基类构造：只收运行时目录
+    QString typeName() const override;  // 20261031 ZJH 注册类型名，方案文件按它找工厂
+    QString displayName() const override;  // 20261031 ZJH 给用户看的工步名（返回中文原文，界面按 Tools 上下文再译）
+    const QVector<abi::ParamSpec>& paramSpecs() const override;  // 20261031 ZJH 参数静态声明，不跑也能问
+    QVector<abi::FieldDesc> outputFields() const override;       // 20261031 ZJH 输出字段自描述，下游按它挑字段
+    bool applyParams(const abi::ParamSet& params, QString* pErr) override;  // 20261031 ZJH 校验并收下参数，不合法时 pErr 说原因
+    abi::ToolStatus run(abi::ToolContext& ctx) override;                    // 20261031 ZJH 跑一次本工步，结论写进结果表
 };
 
 // 20261011 ZJH 存标定
 class AsmCalibSaveTool : public AsmStepTool {
 public:
-    using AsmStepTool::AsmStepTool;
-    QString typeName() const override;
-    QString displayName() const override;
-    const QVector<abi::ParamSpec>& paramSpecs() const override;
-    QVector<abi::FieldDesc> outputFields() const override;
-    bool applyParams(const abi::ParamSet& params, QString* pErr) override;
-    abi::ToolStatus run(abi::ToolContext& ctx) override;
+    using AsmStepTool::AsmStepTool;  // 20261031 ZJH 沿用基类构造：只收运行时目录
+    QString typeName() const override;  // 20261031 ZJH 注册类型名，方案文件按它找工厂
+    QString displayName() const override;  // 20261031 ZJH 给用户看的工步名（返回中文原文，界面按 Tools 上下文再译）
+    const QVector<abi::ParamSpec>& paramSpecs() const override;  // 20261031 ZJH 参数静态声明，不跑也能问
+    QVector<abi::FieldDesc> outputFields() const override;       // 20261031 ZJH 输出字段自描述，下游按它挑字段
+    bool applyParams(const abi::ParamSet& params, QString* pErr) override;  // 20261031 ZJH 校验并收下参数，不合法时 pErr 说原因
+    abi::ToolStatus run(abi::ToolContext& ctx) override;                    // 20261031 ZJH 跑一次本工步，结论写进结果表
 };
 
 }   // namespace quartz::assembly

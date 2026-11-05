@@ -60,7 +60,8 @@ TEST_CASE("参数钳位日志: 越界值落一条 WARN 点名键与前后值；�
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
     QStringList lst = fx.warnLines();
     REQUIRE(lst.size() == 1);
-    INFO(lst[0].toStdString());
+    const std::string strWarn0 = lst[0].toStdString();   // 20261103 ZJH 先拷出来：INFO 是惰性的，下面 lst 被重新赋值后再有断言失败时会回头对新 lst 取 [0]（变短就越界、Debug 断言弹框挂住整个进程）
+    INFO(strWarn0);
     CHECK(lst[0].contains(QStringLiteral("[WARN ] [Gray]")));
     CHECK(lst[0].contains(QStringLiteral("参数越界已钳位")));
     CHECK(lst[0].contains(QStringLiteral("percent: 99 -> 50")));

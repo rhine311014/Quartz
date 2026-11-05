@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>   // 20261102 ZJH P4-7：核插件文件落在哪个目录
 #include <QElapsedTimer>
 #include <QMutex>
 #include <QThread>
@@ -17,7 +18,11 @@ namespace {
 IoPluginHost& ioHost() {
     static IoPluginHost s_host;
     static bool s_bLoaded = false;
-    if (!s_bLoaded) { s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/io")); s_bLoaded = true; }
+    if (!s_bLoaded) {
+        s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/io"));            // 20261102 ZJH 程序目录：演示用的假 IO（合格的那个先登记）
+        s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/testroot/plugins/io"));   // 20261102 ZJH P4-7：只给用例用的核验变体（不进程序目录）
+        s_bLoaded = true;
+    }
     return s_host;
 }
 const QuartzIoVTable* fakeIo() { return ioHost().vtableOf(QStringLiteral("Fake")); }
@@ -232,4 +237,16 @@ TEST_CASE("M9 C6a IO 插件宿主核验：主版本不同拒、次版本比宿�
     REQUIRE_FALSE(rGood.strFile.isEmpty());
     CHECK(rGood.bLoaded);
     CHECK(ioHost().brands().contains(QStringLiteral("Fake")));
+}
+
+// 20261102 ZJH P4-7（用户 11-01 现场走查第 15 条「测试用假插件进了程序目录」）：只给用例用的核验变体落 testroot/plugins/io，
+// 程序目录 plugins/io 只留演示与缺省方案要用的假 IO（quartz.exe 启动时逐个加载、刷一屏 WARN 的就是这几个）
+TEST_CASE("P4-7 test-only IO plugin variants live under testroot, not in the program's plugins/io; the demo fake stays") {
+    const QString strApp = QCoreApplication::applicationDirPath();   // 20261102 ZJH exe 目录
+    for (const char* szName : {"quartz_io_fake_major2.dll", "quartz_io_fake_minor9.dll", "quartz_io_fake_dup.dll"}) {   // 20261102 ZJH 三个核验变体
+        INFO(std::string(szName));   // 20261102 ZJH 失败时点名哪个文件（const char* 会打成地址）
+        CHECK_FALSE(QFileInfo::exists(strApp + QStringLiteral("/plugins/io/") + QString::fromLatin1(szName)));   // 20261102 ZJH 程序目录里没有
+        CHECK(QFileInfo::exists(strApp + QStringLiteral("/testroot/plugins/io/") + QString::fromLatin1(szName)));   // 20261102 ZJH 在用例目录
+    }
+    CHECK(QFileInfo::exists(strApp + QStringLiteral("/plugins/io/quartz_io_fake.dll")));   // 20261102 ZJH 演示用的照旧在程序目录
 }

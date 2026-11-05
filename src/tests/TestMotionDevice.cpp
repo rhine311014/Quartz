@@ -26,7 +26,8 @@ MotionPluginHost& motionHost() {
     static MotionPluginHost s_host;    // 20261014 ZJH 宿主
     static bool s_bLoaded = false;     // 20261014 ZJH 加载过没有
     if (!s_bLoaded) {
-        s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/motion"));
+        s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/motion"));            // 20261102 ZJH 程序目录：演示用的假运动（合格的那个先登记）
+        s_host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/testroot/plugins/motion"));   // 20261102 ZJH P4-7：只给用例用的核验变体（不进程序目录）
         s_bLoaded = true;
     }
     return s_host;
@@ -330,4 +331,16 @@ TEST_CASE("Q11b review A-I2 / A-M1 / A-S2 solution assembler: one controller con
     CHECK_FALSE(pDev->isHeld());
     CHECK_FALSE(sa.isMotionHeld(QStringLiteral("M1")));
     REQUIRE_MESSAGE(pDev->moveAbs({0}, {1.0}, &strErr), strErr.toStdString());   // 20261014 ZJH 解除后能动
+}
+
+// 20261102 ZJH P4-7（用户 11-01 现场走查第 15 条）：只给用例用的运动插件变体落 testroot/plugins/motion，程序目录只留演示用的假运动
+TEST_CASE("P4-7 test-only motion plugin variants live under testroot, not in the program's plugins/motion; the demo fake stays") {
+    const QString strApp = QCoreApplication::applicationDirPath();   // 20261102 ZJH exe 目录
+    for (const char* szName : {"quartz_motion_fake_major2.dll", "quartz_motion_fake_minor9.dll", "quartz_motion_fake_dup.dll",
+                               "quartz_motion_fake_nohalt.dll", "quartz_motion_fake_noreset.dll", "quartz_motion_fake_short.dll"}) {   // 20261102 ZJH 六个核验变体
+        INFO(std::string(szName));   // 20261102 ZJH 失败时点名哪个文件（const char* 会打成地址）
+        CHECK_FALSE(QFileInfo::exists(strApp + QStringLiteral("/plugins/motion/") + QString::fromLatin1(szName)));   // 20261102 ZJH 程序目录里没有
+        CHECK(QFileInfo::exists(strApp + QStringLiteral("/testroot/plugins/motion/") + QString::fromLatin1(szName)));   // 20261102 ZJH 在用例目录
+    }
+    CHECK(QFileInfo::exists(strApp + QStringLiteral("/plugins/motion/quartz_motion_fake.dll")));   // 20261102 ZJH 演示用的照旧在程序目录
 }

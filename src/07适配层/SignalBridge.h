@@ -16,10 +16,11 @@ namespace quartz::ui {
 class SignalBridge : public QObject {
     Q_OBJECT
 public:
+    // 20261031 ZJH 构造：先注册排队信号要带的自定义类型
     explicit SignalBridge(QObject* pParent = nullptr) : QObject(pParent) {
         // 20260903 ZJH queued 信号带自定义类型必须先注册，否则连接时静默失败、一条记录都到不了
         qRegisterMetaType<quartz::ui::RecordView>("quartz::ui::RecordView");
-        qRegisterMetaType<quartz::ui::StationCounters>("quartz::ui::StationCounters");
+        qRegisterMetaType<quartz::ui::StationCounters>("quartz::ui::StationCounters");  // 20261031 ZJH 工位计数也要注册，节流器的「flushed」信号带它
     }
     // 20260904 ZJH 终审 I4：已投递未消费的桥事件是一个**无界**的持帧方——`QMetaObject::invokeMethod` 的 queued 事件队列
     // 没有上限，主线程一被挡住（模态框、ROI 拖拽、HWindow 重绘），事件就堆积，每个事件里的 RecordView 都钉住一块相机池块。
@@ -31,7 +32,7 @@ public:
     vision::RecordPublisher publisher();   // 20260903 ZJH 返回的回调可在任意线程调用；寿命见类注释
     int inFlight() const { return m_nInFlight.load(); }   // 20260904 ZJH 已投递未消费的事件数，用例与排障用
 signals:
-    void recordReady(const quartz::ui::RecordView& view);
+    void recordReady(const quartz::ui::RecordView& view);  // 20261031 ZJH 主线程上发：一条运行记录的跨线程视图
 private:
     // 20260904 ZJH 投递时 +1、queued lambda 真正跑起来时 -1。工位线程写、主线程写，必须是原子的
     std::atomic<int> m_nInFlight{0};

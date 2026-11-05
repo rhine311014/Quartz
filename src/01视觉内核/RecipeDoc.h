@@ -60,11 +60,11 @@ struct RecipeDoc {
 
     QJsonObject extra;              // 未知键原样往返，与 Solution::extra 同一约定
 
-    bool        fromJson(const QJsonObject& o, QString* pErr);
-    QJsonObject toJson() const;
+    bool        fromJson(const QJsonObject& o, QString* pErr);  // 20261031 ZJH 从 JSON 读一份配方，结构不对返回假并写原因
+    QJsonObject toJson() const;     // 20261031 ZJH 写成 JSON（读进来的老配方原样写回时保留它的版本）
 
-    bool        load(const QString& strPath, QString* pErr);
-    bool        save(const QString& strPath, QString* pErr) const;
+    bool        load(const QString& strPath, QString* pErr);    // 20261031 ZJH 从文件读配方
+    bool        save(const QString& strPath, QString* pErr) const;  // 20261031 ZJH 写到文件，失败返回假并写原因
 
     // 20260922 ZJH 该去哪个文件找它引用的流程：<流程目录>/<strFlow>.flow.json
     static QString flowFileName(const QString& strFlowName);
@@ -132,13 +132,27 @@ QString flowDirOf(const QString& strRecipeDir);
 // 20260922 ZJH 配方名 → 能当文件名/目录名用的安全串：名字来自用户输入，'/'、':'、'*' 这些在 Windows 上要么开出子目录、要么根本建不出文件。
 // 非字母数字与汉字一律换 '_'，长度也截断（路径总长有上限）。20261023 ZJH P2-a2：从 RecipeManager 挪出来，新建方案（app::writeNewSolution）同一口径
 QString safeRecipeFileStem(const QString& strName);
+// 20261024 ZJH 评审 A-3：流程名就是流程文件名（flows/<流程名>.flow.json），也是配方按名找流程的键——只能拒、不能替换（替换了文件名与配方里记的流程名就对不上）。
+// 不许空、不许含 Windows 文件名里不许有的字符与控制字符（带 / \ 就能写出 flows 目录、带 : 写成 NTFS 备用数据流），不许是设备名。没问题交回空。
+// 20261029 ZJH 全仓审核 A2-7：从 09界面 NewSolution.cpp 下沉到内核——新建方案、另存为配方、saveSolutionFile 写**新**流程文件之前都过这一道（一份，不复制）
+QString flowNameProblem(const QString& strName);
+// 20261029 ZJH 全仓审核 A2-6：两份方案的**流程拓扑**是否相同（老的整份方案另存为配方、盘上已有同名流程时，判它是不是「这份方案的那条流程」）。
+// 比较口径：工位按名字认；每个工位比节点（名字 + 类型）、连线（起点 + 终点 + 分支）、群组（名字 + 成员）——各项的先后都不算差别。
+// 不比参数、节点位置、启停、标定路径、触发、相机、通讯、link：参数归配方，其余是流程层设置，方案脏时写回本来就要把它们带过去；
+// 拓扑不同才说明盘上那份是旧版或别的方案的（配方的「工位/节点」键对不上，合成时节点被丢或被补缺省）
+bool sameFlowTopology(const Solution& a, const Solution& b);
 // 20261021 ZJH HC13-P1（设计 R1-3 / R1-4）：pRecovered 非空 = 允许退备份——方案 / 配方文件读不了（打不开、JSON 坏、结构不认）时读 <路径>.bak，
 // 流程文件读不了时读它自己的 .bak；退了就往 pRecovered 里记一句（界面语言，调用方报警 + 审计）并把结果置脏（下次存盘修好主文件）。
 // 格式太新不退（不是损坏）。pRecovered 为空 = 与原来逐字相同（编辑器打开、比对盘上内容这类人在场的读不自动退）
 // 20261024 ZJH P2-a5：pConnConflicts 同 composeSolution（配方里的连线与方案不同、以方案为准的逐条说明）
+// 20261103 ZJH 用户 11-03「位置修正整个删掉」：装成的方案里退役算子的节点（位置修正）摘掉、前后接上、方案置脏（RetiredTools.h）。
+// pRetired 非空 = 逐个节点的提醒交给调用方（报警一次 + 审计）；为空 = 并进 pWarn（只进日志）
+// 20261103 ZJH pUpgraded：老存法换算说明（BV 粗定位换形状匹配、pcLinkBv 换 pcLink、对位配置段拿掉；界面语言，要人动手，调用方挂报警台账）。
+// 给了就只进它、不进 pWarn；没给就照旧并进 pWarn（无头运行写日志）。pWarn 与它都没给 = 比对读：照换、置脏，不记审计
+// 20261103 ZJH 合并两刀：先换算、后摘退役节点——摘位置修正时要点名下游跟谁（baseProducerOf），老 BV 粗定位得先换成形状匹配才认得出是基准提供者
 bool loadSolutionFile(const QString& strPath, const QString& strFlowDir, const ToolRegistry& registry,
                       Solution* pOut, QString* pErr, QStringList* pWarn = nullptr, QStringList* pRecovered = nullptr,
-                      QStringList* pConnConflicts = nullptr);
+                      QStringList* pConnConflicts = nullptr, QStringList* pRetired = nullptr, QStringList* pUpgraded = nullptr);
 
 // 20260922 ZJH **两种格式都认的存盘出口**，与 loadSolutionFile 严格对称。
 //
@@ -161,7 +175,7 @@ bool saveSolutionFile(Solution& sol, const QString& strPath, const QString& strF
 // 而那里很可能就是一份好配方（或正是那份没装上的）——盖上去就是用空方案覆盖了它。带这个标记的方案 saveSolutionFile 一律拒存；
 // 标记放在 extra 里，换型失败回滚（toJson / fromJson 往返）也带着。换到一份真配方之后自然没有了
 void markBootFallback(Solution& sol);
-bool isBootFallback(const Solution& sol);
+bool isBootFallback(const Solution& sol);  // 20261031 ZJH 方案是否带开机退回标记（带则拒存）
 
 // 20261015 ZJH Q13b 评审 A-M8：不装载、只看一眼方案文件里的 link 段（主从角色）。整份方案读顶层 link；配方读它引用的流程文件里的 link。
 // 开机配方装不上时组合根靠它认「本机是不是从机」——退回的空方案没有 link 段，从机会被当成单机（给出换型入口、收 PLC 准备配方）。

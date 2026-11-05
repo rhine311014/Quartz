@@ -9,7 +9,10 @@
 //   ⑧ 清盘删了图 → 行里改成「已清理」。
 #include "PersistService.h"
 #include "PersistPolicy.h"
+#include "ResponsiveWait.h"   // 20261029 ZJH 审核 A6-4：装配前的等待走局部循环
 #include <doctest/doctest.h>
+#include <QCoreApplication>   // 20261029 ZJH 审核 A6-4：转事件循环
+#include <QTimer>             // 20261029 ZJH 审核 A6-4：主线程定时器
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
@@ -228,6 +231,49 @@ TEST_CASE("落盘出口 ④⑤: 在途上限（OK 让一格给 NG）；装配前
     CHECK(rd.scalar(QStringLiteral("SELECT image_state FROM runs WHERE run_seq = 2")).toInt() == static_cast<int>(ImageState::Rejected));
     CHECK(rd.scalar(QStringLiteral("SELECT image_state FROM runs WHERE run_seq = 3")).toInt() == static_cast<int>(ImageState::Queued));
     CHECK(rd.scalar(QStringLiteral("SELECT image_state FROM runs WHERE run_seq = 4")).toInt() == static_cast<int>(ImageState::Rejected));
+}
+
+// 20261029 ZJH 审核 A6-4：装配前等写图队列清空（最长 m_nQuiesceMs，缺省 5 s）原来在界面线程上 msleep 轮询——大图写慢盘时界面「未响应」、
+// 20261029 ZJH 排队的 PLC 命令也等着。现在那段纯等待走 ResponsiveWait（开着、在主线程时放临时线程，主线程局部循环里定时器照走）；改登记表的几行留在调用线程
+TEST_CASE("Audit A6-4 落盘出口: 装配前等写图队列清空走 ResponsiveWait——等的时候主线程的定时器照常响，等完在途已清、登记表已重置") {
+    QTemporaryDir tmp;   // 20261029 ZJH 临时数据根（不碰现场）
+    REQUIRE(tmp.isValid());
+    StorageConfig cfg = baseCfg();
+    cfg.images.mode = ImageSaveMode::All;                // 20261029 ZJH 全存：OK 也交写
+    cfg.images.strFormatNg = QStringLiteral("png");      // 20261029 ZJH png 写得慢：交了马上装配时一定还在途
+    cfg.images.strFormatOk = QStringLiteral("png");
+    cfg.nInFlightPerCamera = 2;                          // 20261029 ZJH 每台相机最多 2 张在途
+    PersistService ps(cfg, true, tmp.path());
+    REQUIRE(ps.start());
+    ps.beginAssembly(QStringLiteral("方案A"));            // 20261029 ZJH 第一次装配（此刻没有在途：不等）
+    ps.noteStation(QStringLiteral("工位1"), false, {QStringLiteral("Cam1")});
+    ps.noteCamera(QStringLiteral("Cam1"), false);
+    ps.onRecord(makeRec(QStringLiteral("工位1"), QStringLiteral("Cam1"), 1, false, 3000, 2000));   // 20261029 ZJH 两张大 NG 图交写（在途）
+    ps.onRecord(makeRec(QStringLiteral("工位1"), QStringLiteral("Cam1"), 2, false, 3000, 2000));
+    REQUIRE(ps.status().nImagesWritten < 2);             // 20261029 ZJH 前提：还没全写完（装配时有在途要等）
+    ps.setQuiesceTimeoutMs(20000);                       // 20261029 ZJH 等得起（慢机器）
+    quartz::foundation::ResponsiveWait::setEnabled(true);   // 20261029 ZJH 组合根打开的那种（界面模式）
+    bool bReturned = false;          // 20261029 ZJH beginAssembly 回来了没有
+    bool bFiredDuringWait = false;   // 20261029 ZJH 定时器在等的时候就响了（主线程没被 msleep 卡住）
+    bool bActiveInTimer = false;     // 20261029 ZJH 定时器里看到正处在局部等待里
+    QTimer::singleShot(20, [&] {     // 20261029 ZJH 20 ms 后的一个界面定时器
+        bFiredDuringWait = !bReturned;
+        bActiveInTimer = quartz::foundation::ResponsiveWait::active();
+    });
+    ps.beginAssembly(QStringLiteral("方案B"));            // 20261029 ZJH 被测：第二次装配要等在途写完
+    bReturned = true;
+    quartz::foundation::ResponsiveWait::setEnabled(false);   // 20261029 ZJH 关掉，别漏给后面的用例
+    QElapsedTimer t;                 // 20261029 ZJH 等定时器（原来的写法下它要到这里才响）
+    t.start();
+    while (t.elapsed() < 500) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    // 20261029 ZJH 这段测：等的时候主线程照样处理定时器（原来 msleep 轮询：定时器要等 beginAssembly 回来才响）
+    CHECK(bFiredDuringWait);
+    CHECK(bActiveInTimer);
+    // 20261029 ZJH 这段测：等完了才回来——在途的 2 张都写完、队列空（等待挪到临时线程上，语义不变）
+    INFO(statusText(ps.status()));
+    CHECK(ps.status().nImagesWritten == 2);
+    CHECK(ps.status().nImageQueueDepth == 0);
+    ps.stop();
 }
 
 TEST_CASE("落盘出口 ⑥: 闸门关着——行里记「停存」，不交写") {

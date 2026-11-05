@@ -142,7 +142,7 @@ TEST_CASE("⑤a 选字段: 判定选了多值取法——列定了轴的数值�
     CHECK(has(vec, "阵列", "values"));        // 各点值（caliper 轴）
     CHECK(has(vec, "卡尺", "distances"));     // 边对距离（pair 轴）
     CHECK(has(vec, "卡尺", "value"));         // 一个数也行
-    CHECK_FALSE(has(vec, "卡尺", "profile")); // 剖面是载荷：聚合没意义
+    CHECK_FALSE(has(vec, "卡尺", "profile"));  // 剖面是载荷：聚合没意义
     CHECK_FALSE(has(vec, "阵列", "items"));   // 检查项
     const QString strHint = multiValueHint(vec);
     CHECK(strHint.contains(QStringLiteral("多值取法")));

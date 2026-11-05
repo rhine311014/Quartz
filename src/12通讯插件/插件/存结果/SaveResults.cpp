@@ -54,7 +54,7 @@ struct SaveInst {
 
 // 20261020 ZJH 记一条信息 / 警告日志（宿主表转给通讯页的实例日志）
 void logInfo(SaveInst* p, const std::string& s) { kit::hostLog(p->pApi, QUARTZ_COMM_LOG_INFO, s); }
-void logWarn(SaveInst* p, const std::string& s) { kit::hostLog(p->pApi, QUARTZ_COMM_LOG_WARN, s); }
+void logWarn(SaveInst* p, const std::string& s) { kit::hostLog(p->pApi, QUARTZ_COMM_LOG_WARN, s); }  // 20261031 ZJH 警告级日志，进实例日志
 
 // 20261020 ZJH 单调时钟毫秒（节流与提交间隔用；不受改系统时间影响）
 unsigned long long tickMs() { return GetTickCount64(); }
@@ -91,16 +91,16 @@ std::string envLookup(const std::string& strName, bool* pFound) {
 // 20261020 ZJH 此刻的 UTC 毫秒（时间格式的文件名用）
 long long utcNowMs() {
     FILETIME ft = {};   // 20261020 ZJH 系统时间（UTC，1601 年起的 100 ns）
-    GetSystemTimeAsFileTime(&ft);
+    GetSystemTimeAsFileTime(&ft);  // 20261031 ZJH 取系统的 UTC 时间
     const unsigned long long n100 = (static_cast<unsigned long long>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;   // 20261020 ZJH 拼成 64 位
     return static_cast<long long>(n100 / 10000ULL) - 11644473600000LL;   // 20261020 ZJH 换到 1970 年起的毫秒
 }
 // 20261020 ZJH 此刻的本地日期 yyyyMMdd（按日格式的文件名用）
 std::string localDate() {
     SYSTEMTIME st = {};   // 20261020 ZJH 本地时间
-    GetLocalTime(&st);
+    GetLocalTime(&st);  // 20261031 ZJH 取本机本地时间
     char sz[16] = {};   // 20261020 ZJH 8 位够用
-    std::snprintf(sz, sizeof(sz), "%04u%02u%02u", static_cast<unsigned>(st.wYear), static_cast<unsigned>(st.wMonth), static_cast<unsigned>(st.wDay));
+    std::snprintf(sz, sizeof(sz), "%04u%02u%02u", static_cast<unsigned>(st.wYear), static_cast<unsigned>(st.wMonth), static_cast<unsigned>(st.wDay));  // 20261031 ZJH 格式成年月日 8 位
     return sz;   // 20261020 ZJH 交回
 }
 
@@ -109,7 +109,7 @@ void dropResult(SaveInst* p, const std::string& strWhy) {
     ++p->nDropped;   // 20261020 ZJH 计数
     if (p->bFailWarned) return;   // 20261020 ZJH 报过了
     p->bFailWarned = true;        // 20261020 ZJH 记下报过
-    logWarn(p, strWhy + "（之后的结果先不写，恢复时报漏了几条）");
+    logWarn(p, strWhy + "（之后的结果先不写，恢复时报漏了几条）");  // 20261031 ZJH 只在第一次报：带原因，说明之后先不写
 }
 
 // 20261020 ZJH 把交给系统的行提交到盘（bForce = 不看间隔）
@@ -130,9 +130,9 @@ void closeFile(SaveInst* p, const char* szWhy) {
     const std::string strPath = p->strFile;   // 20261020 ZJH 日志用
     const bool bDirty = p->bDirty;            // 20261020 ZJH 有没有没提交的
     p->pFile = nullptr;           // 20261020 ZJH 清状态：下一条结果重新开
-    p->strFile.clear();
-    p->cur = sr::OpenState();
-    p->bDirty = false;
+    p->strFile.clear();           // 20261031 ZJH 清路径
+    p->cur = sr::OpenState();     // 20261031 ZJH 清开着的文件的状态
+    p->bDirty = false;                   // 20261031 ZJH 状态里不再有未提交的行
     std::fflush(f);                      // 20261020 ZJH CRT 缓冲 → 系统
     if (bDirty) _commit(_fileno(f));     // 20261020 ZJH 系统 → 盘（关文件是交出去的时刻：一定提交）
     std::fclose(f);                      // 20261020 ZJH 关
@@ -146,10 +146,10 @@ std::string firstLine(const std::filesystem::path& path) {
     std::string s;   // 20261020 ZJH 读到的
     char sz[4096];   // 20261020 ZJH 一次读一段
     while (std::fgets(sz, static_cast<int>(sizeof(sz)), f)) {   // 20261020 ZJH 表头可能比一段长：读到换行为止
-        s += sz;
+        s += sz;     // 20261031 ZJH 接上这一段
         if (!s.empty() && s.back() == '\n') break;   // 20261020 ZJH 读到第一行末尾
     }
-    std::fclose(f);
+    std::fclose(f);  // 20261031 ZJH 读完就关，不占着文件
     if (s.compare(0, 3, "\xEF\xBB\xBF") == 0) s.erase(0, 3);   // 20261020 ZJH 去 BOM（取舍 F-h）
     while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();   // 20261020 ZJH 去行结束符
     return s;   // 20261020 ZJH 交回
@@ -161,7 +161,7 @@ bool endsWithNewline(const std::filesystem::path& path) {
     if (!f) return true;   // 20261020 ZJH 读不了：不补（开写时自会失败）
     bool bNewline = true;   // 20261020 ZJH 缺省当是
     if (_fseeki64(f, -1, SEEK_END) == 0) bNewline = std::fgetc(f) == '\n';   // 20261020 ZJH 读最后一个字节
-    std::fclose(f);
+    std::fclose(f);    // 20261031 ZJH 读完就关
     return bNewline;   // 20261020 ZJH 交回
 }
 
@@ -194,18 +194,18 @@ bool openFile(SaveInst* p, long long nRecipe, const std::vector<std::string>& ve
         std::FILE* f = _wfsopen(path.c_str(), bAppend ? L"ab" : L"wb", _SH_DENYWR);
         if (!f) {   // 20261020 ZJH 开不了
             unsigned long nDos = 0;   // 20261020 ZJH 系统错误码
-            _get_doserrno(&nDos);
+            _get_doserrno(&nDos);     // 20261031 ZJH 取开文件失败的系统错误码
             if (nDos == ERROR_SHARING_VIOLATION || nDos == ERROR_LOCK_VIOLATION) {   // 20261020 ZJH 评审 A-M9：被别的程序占着（Excel 打开着）：另开下一个后缀
-                logInfo(p, "文件被别的程序占着，改写下一个文件名：" + narrow(path.wstring()));
+                logInfo(p, "文件被别的程序占着，改写下一个文件名：" + narrow(path.wstring()));          // 20261031 ZJH 记一条信息日志，接着试下一个后缀
                 continue;
             }
             dropResult(p, "开不了文件：" + narrow(path.wstring()));   // 20261020 ZJH 没权限、目录建不了：这条不写，下一条再试
-            return false;
+            return false;     // 20261031 ZJH 这条结果不写，返回开失败
         }
         if (eFmt == sr::FileName::Recipe && !bAppend) p->vecTruncated.push_back(path.wstring());   // 20261020 ZJH 这个准备期里清空过它了：之后再开接着写
         if (bNeedNewline) {   // 20261020 ZJH 半行自成一行，不污染下一行
-            std::fwrite("\r\n", 1, 2, f);
-            logWarn(p, "上次最后一行没写完（磁盘满或进程被杀）：补了换行，那半行自成一行：" + narrow(path.wstring()));
+            std::fwrite("\r\n", 1, 2, f);  // 20261031 ZJH 先补一个换行，让半行自成一行
+            logWarn(p, "上次最后一行没写完（磁盘满或进程被杀）：补了换行，那半行自成一行：" + narrow(path.wstring()));              // 20261031 ZJH 报警告说明补过换行
         }
         if (!bHasContent) {   // 20261020 ZJH 新文件（或清空重写）：BOM + 表头
             const std::string strHead = "\xEF\xBB\xBF" + strHeader + "\r\n";   // 20261020 ZJH UTF-8 BOM（取舍 F-h）
@@ -242,10 +242,10 @@ void writeResult(SaveInst* p, const kit::JsonValue& rec) {
     // 20261020 ZJH 每行交给系统（进程被杀不丢）；写不进（磁盘满、网络盘掉线）关掉、歇 5 s 再开
     if (std::fwrite(strLine.data(), 1, strLine.size(), p->pFile) != strLine.size() || std::fflush(p->pFile) != 0) {
         const std::string strPath = p->strFile;   // 20261020 ZJH 日志用（关了就清了）
-        closeFile(p, "写失败");
+        closeFile(p, "写失败");                      // 20261031 ZJH 关掉写坏的文件（指针与状态一并清掉）
         p->nRetryAtTick = tickMs() + kRetryAfterWriteFailMs;   // 20261020 ZJH 歇一会儿
-        dropResult(p, "写不进文件（磁盘满了？网络目录掉线？）：" + strPath);
-        return;
+        dropResult(p, "写不进文件（磁盘满了？网络目录掉线？）：" + strPath);       // 20261031 ZJH 计入漏写并报一次原因
+        return;         // 20261031 ZJH 这条不写了
     }
     p->bDirty = true;   // 20261020 ZJH 有没提交到盘的
     if (p->nDropped > 0) logWarn(p, "恢复写文件：之前有 " + std::to_string(p->nDropped) + " 条结果没写进文件");   // 20261020 ZJH 恢复：报漏了几条
@@ -261,8 +261,8 @@ bool handleEvent(SaveInst* p, int nType, const char* szJson) {
     if (!kit::parseJson(szJson, &ev) || !ev.isObject()) return true;   // 20261020 ZJH 读不出：跳过（宿主不会发）
     if (ev["dropped"].toInt(0) > 0) logWarn(p, "事件队列满丢了 " + std::to_string(ev["dropped"].toInt(0)) + " 个事件：可能有结果没写进文件");   // 20261020 ZJH 宿主提示丢过
     if (nType == QUARTZ_COMM_EVENT_RESULT_READY) {   // 20261020 ZJH 一条结果：写一行
-        writeResult(p, ev);
-        return true;
+        writeResult(p, ev);  // 20261031 ZJH 写一行进 CSV
+        return true;         // 20261031 ZJH 继续等下一个事件
     }
     if (sr::startsPreparePeriod(nType)) p->vecTruncated.clear();   // 20261020 ZJH 新的准备期：「配方号」格式下一次开文件清空重写（同 MERLIC）
     if (const char* szWhy = sr::closeReasonOfEvent(nType, ev, p->cur.nRecipe)) closeFile(p, szWhy);   // 20261020 ZJH 该关就关（纯逻辑判断）
@@ -286,9 +286,9 @@ void runLoop(SaveInst* p) {
         }
         bool bGoOn = true;   // 20261020 ZJH 没收到 Shutdown
         try {   // 20261020 ZJH 一个事件出异常记日志、接着处理下一个
-            bGoOn = handleEvent(p, nType, szJson);
-        } catch (const std::exception& e) {
-            logWarn(p, std::string("处理事件时出错：") + e.what());
+            bGoOn = handleEvent(p, nType, szJson);  // 20261031 ZJH 处理这个事件，返回假表示收到 Shutdown
+        } catch (const std::exception& e) {         // 20261031 ZJH 标准异常：记一笔，不中断循环
+            logWarn(p, std::string("处理事件时出错：") + e.what());  // 20261031 ZJH 带上异常原因记警告
         }
         if (!bGoOn) break;   // 20261020 ZJH Shutdown：收尾
     }
@@ -298,14 +298,14 @@ void runLoop(SaveInst* p) {
 
 // 20261020 ZJH 线程入口：接住一切异常（不许逃出线程函数，否则 std::terminate 带走整个 Quartz）
 void runGuarded(SaveInst* p) {
-    try {
-        runLoop(p);
+    try {  // 20261031 ZJH 线程函数里的一切异常都在这里接住
+        runLoop(p);                // 20261031 ZJH 正常的事件循环
     } catch (...) {   // 20261020 ZJH 兜底：先清指针再关（评审 A-M6），再记一笔
         std::FILE* f = p->pFile;   // 20261020 ZJH 要关的
-        p->pFile = nullptr;
-        if (f) std::fclose(f);
-        try {
-            kit::hostLog(p->pApi, QUARTZ_COMM_LOG_ERROR, "插件线程异常退出");
+        p->pFile = nullptr;        // 20261031 ZJH 先清指针，防二次关闭
+        if (f) std::fclose(f);     // 20261031 ZJH 再关文件
+        try {                      // 20261031 ZJH 记日志本身也可能抛，再包一层
+            kit::hostLog(p->pApi, QUARTZ_COMM_LOG_ERROR, "插件线程异常退出");  // 20261031 ZJH 记一条错误日志
         } catch (...) {   // 20261020 ZJH 记日志也不成：算了
         }
     }
@@ -322,15 +322,17 @@ const char* pluginParamSpecs() { return sr::paramSpecsJson(); }            // 20
 
 // 20261020 ZJH 校验参数（通讯页每次改参数都调；不碰磁盘）
 int pluginValidate(const char* szConfig, char* pOut, int nOutBytes) {
-    try {
+    try {  // 20261031 ZJH C 边界上不许漏异常
         kit::InstanceConfig cfg;   // 20261020 ZJH 配置
         std::string strErr;        // 20261020 ZJH 读不出的原因
         if (!kit::parseInstanceConfig(szConfig, &cfg, &strErr)) {   // 20261020 ZJH 宿主给的配置读不出（不该有）
+            // 20261031 ZJH 拼一条错误消息，带配置读不出的原因
             const std::string s = R"({"messages":[{"level":"error","text":)" + kit::jsonQuote("配置读不出：" + strErr) + "}]}";
-            return quartzCommPutStr(pOut, nOutBytes, s.c_str());
+            return quartzCommPutStr(pOut, nOutBytes, s.c_str());    // 20261031 ZJH 按宿主给的缓冲写出，返回需要的字节数
         }
         return quartzCommPutStr(pOut, nOutBytes, sr::validateJson(cfg, envLookup).c_str());   // 20261020 ZJH 纯逻辑校验
     } catch (...) {   // 20261020 ZJH 兜底
+        // 20261031 ZJH 回一条「插件内部出错」的错误消息
         return quartzCommPutStr(pOut, nOutBytes, R"({"messages":[{"level":"error","text":"校验时插件内部出错"}]})");
     }
 }
@@ -343,20 +345,20 @@ int startImpl(SaveInst* p, const char* szConfig, const QuartzCommHostApi* pApi, 
     if (p->thr.joinable()) p->thr.join();   // 20261020 ZJH 线程自己退了、宿主没调 stop 又起：先收掉
     std::string strErr;   // 20261020 ZJH 读不出的原因
     if (!kit::parseInstanceConfig(szConfig, &p->cfg, &strErr)) {   // 20261020 ZJH 配置读不出
-        quartzCommCopyStr(pErr, nErrBytes, ("配置读不出：" + strErr).c_str());
+        quartzCommCopyStr(pErr, nErrBytes, ("配置读不出：" + strErr).c_str());  // 20261031 ZJH 把原因写进宿主给的错误缓冲
         return 1;   // 20261020 ZJH 起不来
     }
     p->set = sr::settingsOf(p->cfg);   // 20261020 ZJH 设置
     std::string strDir;   // 20261020 ZJH 展开后的目录
     const std::string strProblem = sr::directoryProblem(p->set.strDirectory, envLookup, &strDir);   // 20261020 ZJH 评审 A-M7：同校验的判据
     if (!strProblem.empty()) {   // 20261020 ZJH 目录不行：起不来（校验已经标红）
-        quartzCommCopyStr(pErr, nErrBytes, strProblem.c_str());
+        quartzCommCopyStr(pErr, nErrBytes, strProblem.c_str());  // 20261031 ZJH 把目录的问题写进错误缓冲
         return 2;   // 20261020 ZJH 起不来
     }
     p->dir = std::filesystem::path(widen(strDir));   // 20261020 ZJH 宽字符路径（中文目录）
     p->pApi = pApi;               // 20261020 ZJH 宿主表
     p->pFile = nullptr;           // 20261020 ZJH 还没开文件
-    p->strFile.clear();
+    p->strFile.clear();           // 20261031 ZJH 还没开文件，路径清空
     p->cur = sr::OpenState();     // 20261020 ZJH 没有开着的
     p->vecTruncated.clear();      // 20261020 ZJH 起实例 = 新的准备期（「配方号」格式下一次开清空重写，同 MERLIC）
     p->nDropped = 0;              // 20261020 ZJH 没漏
@@ -372,12 +374,12 @@ int startImpl(SaveInst* p, const char* szConfig, const QuartzCommHostApi* pApi, 
 // 20261020 ZJH 起实例的入口（接住异常）
 int pluginStart(void* h, const char* szConfig, const QuartzCommHostApi* pApi, char* pErr, int nErrBytes) {
     auto* p = static_cast<SaveInst*>(h);   // 20261020 ZJH 实例
-    try {
-        return startImpl(p, szConfig, pApi, pErr, nErrBytes);
+    try {  // 20261031 ZJH C 边界上不许漏异常
+        return startImpl(p, szConfig, pApi, pErr, nErrBytes);  // 20261031 ZJH 正常路径：返回 0 起来了，非 0 起不来
     } catch (const std::exception& e) {   // 20261020 ZJH 起线程失败等
-        quartzCommCopyStr(pErr, nErrBytes, (std::string("起不来：") + e.what()).c_str());
+        quartzCommCopyStr(pErr, nErrBytes, (std::string("起不来：") + e.what()).c_str());  // 20261031 ZJH 原因写进错误缓冲
     } catch (...) {   // 20261020 ZJH 兜底
-        quartzCommCopyStr(pErr, nErrBytes, "起不来：插件内部出错");
+        quartzCommCopyStr(pErr, nErrBytes, "起不来：插件内部出错");  // 20261031 ZJH 返回给宿主一句通用的错误
     }
     p->pApi = nullptr;   // 20261020 ZJH 起不来：宿主表不再用
     return 4;   // 20261020 ZJH 起不来
@@ -389,20 +391,20 @@ void pluginStop(void* h) {
     p->bStop = true;   // 20261020 ZJH 叫停
     if (p->thr.joinable()) p->thr.join();   // 20261020 ZJH 收尾预算 + 一次写盘（网络目录掉线时会等到系统超时，取舍 F-m）
     std::FILE* f = p->pFile;   // 20261020 ZJH 线程已经关过；兜底（先清指针再关）
-    p->pFile = nullptr;
-    if (f) std::fclose(f);
+    p->pFile = nullptr;        // 20261031 ZJH 先清指针，防二次关闭
+    if (f) std::fclose(f);     // 20261031 ZJH 线程没关掉的这里关
     p->pApi = nullptr;   // 20261020 ZJH stop 返回后宿主表失效
 }
 
 // 20261020 ZJH 函数表（宿主按 cbSize 认版本）
 const QuartzCommVTable g_vt = {
-    sizeof(QuartzCommVTable), pluginName, pluginVersion, pluginDescription, pluginCapabilities, pluginParamSpecs, pluginValidate,
+    sizeof(QuartzCommVTable), pluginName, pluginVersion, pluginDescription, pluginCapabilities, pluginParamSpecs, pluginValidate,  // 20261031 ZJH 表大小打头，后面依次是各入口函数
     pluginCreate, pluginDestroy, pluginStart, pluginStop,
 };
 
 }   // namespace
 
-extern "C" {
+extern "C" {  // 20261031 ZJH 下面两个是 C 链接的导出符号，宿主按名字找
 
 QUARTZ_COMM_EXPORT unsigned int quartzCommAbiVersion(void) { return QUARTZ_COMM_ABI_VERSION; }   // 20261020 ZJH 通讯 ABI 版本
 QUARTZ_COMM_EXPORT const QuartzCommVTable* quartzCommVTable(void) { return &g_vt; }               // 20261020 ZJH 函数表

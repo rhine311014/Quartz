@@ -1,6 +1,7 @@
 // 20260903 ZJH 形状匹配：合成参考图训练（applyParams 里的唯一重活）→ 平移旋转后的图上找到并给出位姿/基准系；
 // 20260907 ZJH SM Task 3 修复轮 1：模型落盘后缀由 .shm 改为 .gshm——.gshm 落盘后第二个实例只靠 modelFile 就能用；无模型 ConfigError；load(save()) 恒等
 #include <doctest/doctest.h>
+#include "BaseTransform.h"   // 20261029 ZJH 全仓审核 P3a：transformBasePoint（row/col 改发实际像素位置，按像素口径核 base）
 #include "CheckItem.h"
 #include "Overlay.h"
 #include "PathExpand.h"
@@ -274,7 +275,8 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     // 为什么这三项配得上现场档：实测同一张 20 MP 点阵图，光把颗粒度从 1.5 调到 4，
     // 首层模型点数就从 322626 掉到 11062（29 倍）、训练从 25.7 s 掉到 4.3 s——
     // 它们决定这个工具在一张图上能不能用，而不是"精调"
-    CHECK(nField == 12);   // 模型2 + 查找6 + 建模1(numLevels) + 轮廓提取3(edgeAlpha minContourLen minContourMag)
+    // 20261103 ZJH 用户 11-03「轮廓匹配杂点太多还要人工优化」：「模板提取」（modelSource，加了「自动」档）从专家档升去现场档，现场 12 → 13、专家 17 → 16
+    CHECK(nField == 13);   // 模型2 + 查找6 + 建模2(numLevels modelSource) + 轮廓提取3(edgeAlpha minContourLen minContourMag)
     // 20260920 ZJH 用户 09-20「从轮廓建模」：专家档 33 → 39（建模方式 + Canny 四参 + 只留最长几条）
     // 20260921 ZJH 用户 09-21「减少参数」：23 个移进 Hidden 档（不渲染，但键与值都留着），专家 40 → 11。
     // 为什么是"移"而不是"删"：删键会让 link::toolSpecsCompatible 的键集合对不上 → 从机没同步升就停线；
@@ -286,7 +288,7 @@ TEST_CASE("形状匹配: 参数分层与 load(save()) 恒等；坏参考图路�
     // 专家 12 → 16
     // 20260928 ZJH ⑤b：专家档 16 → 17，加「逐个检测」perInstance（引擎读的键，不进建模摘要 buildInputsJson，老资产不重训；
     // 放专家档不放现场档：现场档是用户 09-17 精选的，Ruling ⑤b-u）
-    CHECK(nExpert == 17);  // 原 12 + 放回的 5（edgeLow edgeHigh keepLongest templateSmooth minSize）− 升去现场档的 1（minContourLen）+ perInstance
+    CHECK(nExpert == 16);  // 原 12 + 放回的 5（edgeLow edgeHigh keepLongest templateSmooth minSize）− 升去现场档的 1（minContourLen）+ perInstance − 升去现场档的 modelSource（11-03）
     CHECK(nJudge == 2);    // scoreMin countMin
     CHECK(bRoiShape);
     ParamSet ps;
@@ -425,7 +427,9 @@ TEST_CASE("形状匹配: 各向同性缩放——scaleRow 反映真值、base �
     rig.setImage(moved(synthPart(), 20.0, 15.0, 10.0));
     REQUIRE(pTool->run(rig.ctx) == ToolStatus::Ok);
     const HHomMat2D base2 = rig.table.frameMat("形状匹配.base");
-    HHomMat2D rigid; rigid.VectorAngleToRigid(100.0, 110.0, 0.0, rig.d("row"), rig.d("col"), rig.d("angle") * 3.14159265358979 / 180.0);
+    // 20261029 ZJH 全仓审核 P3a：row/col 改发参考点的实际像素位置后，「旧刚体公式」要按像素口径建（两端各 +0.5，与位置修正同一口径）——
+    // base 本身逐元素不变才是这条要钉的事；原来直接拿 row/col 建是因为那时 row/col 就是 HALCON 位姿原值
+    HHomMat2D rigid; rigid.VectorAngleToRigid(100.5, 110.5, 0.0, rig.d("row") + 0.5, rig.d("col") + 0.5, rig.d("angle") * 3.14159265358979 / 180.0);
     const HTuple htA = base2.ConvertToTuple(), htB = rigid.ConvertToTuple();
     REQUIRE(htA.Length() == 6);
     for (Hlong i = 0; i < 6; ++i) CHECK(htA[i].D() == doctest::Approx(htB[i].D()).epsilon(1e-6));
@@ -458,8 +462,10 @@ TEST_CASE("形状匹配: 原点偏移——row/col 相对无偏移恰好移动 R
     CHECK(rig.d("row") == doctest::Approx(dExpRow).epsilon(0.001));
     CHECK(rig.d("col") == doctest::Approx(dExpCol).epsilon(0.001));
     // 同一张图，base 把参考图上「偏移后的原点」(110,130) 映到找到的 row/col
+    // 20261029 ZJH 全仓审核 P3a：row/col 是实际像素位置，按下游消费 base 的像素口径（transformBasePoint）映；原来用 point_2d 口径映到 HALCON 位姿原值
     const HHomMat2D base = rig.table.frameMat("形状匹配.base");
-    double dBc = 0; const double dBr = base.AffineTransPoint2d(110.0, 130.0, &dBc);
+    const BasePoint ptB = transformBasePoint(base, 110.0, 130.0);   // 20261029 ZJH 像素口径落点
+    const double dBr = ptB.dRow, dBc = ptB.dCol;                    // 20261029 ZJH 拆成行列，下面两条断言原样
     CHECK(dBr == doctest::Approx(rig.d("row")).epsilon(0.001));
     CHECK(dBc == doctest::Approx(rig.d("col")).epsilon(0.001));
 }
@@ -1054,6 +1060,157 @@ TEST_CASE("轮廓匹配 09-20: 高低阈写反当场拒绝（且只在轮廓档�
         pFresh->save(o);
         CHECK(o.value("modelSource").toString() == QStringLiteral("image"));
     }
+}
+
+// 20261103 ZJH 用户 11-03「轮廓匹配杂点太多还要人工优化」：「模板提取」加「自动」档（新建节点的缺省，见 ToolCatalog::newNodeParams）。
+// 先按图像训一次，碎段（短于 20 点的轮廓）占首层点数一半以上就改走「从轮廓」那条（按长度 / 幅值扔碎段）；干净的图照从图像。
+// 判据是两条都要：脏图真的改了、点数真的少掉一大截且还找得到；干净图真的没改、点数与从图像档逐点相同——
+// 只判一边的话，「自动永远走轮廓」或「自动永远走图像」各有一个能蒙过去
+TEST_CASE("轮廓匹配 11-03: 模板提取「自动」——碎点多的图自动改从轮廓，干净的图照从图像") {
+    const QString strDir = tempDir("autosrc");
+    DirGuard guard{strDir};
+    // 20261103 ZJH 训一份、交回训练摘要（<stem>.model.json）与首层轮廓点数。参数里只差 modelSource，其余两档一样
+    const auto trainOnce = [&](const HImage& img, const QString& strStem, const QString& strSource, QJsonObject* pJson, bool* pbFound) {
+        ToolRegistry registry;
+        std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+        REQUIRE(pTool);
+        const QString strRef = strDir + QLatin1Char('/') + strStem + QStringLiteral(".png");
+        img.WriteImage("png", 0, strRef.toStdString().c_str());
+        ParamSet ps;
+        ps.set("refImage", strRef);
+        ps.set("modelRoi", roi(78.0, 68.0, 121.0, 131.0));
+        ps.set("modelSource", strSource);
+        ps.set("textureMode", "off");   // 20261103 ZJH 关掉纹理软办法：本条只量「自动换从轮廓」这一个机制
+        ps.set("contrast", 20);         // 20261103 ZJH 压低对比度、关掉最小段长，让点阵确实进图像档的模型（同 09-20 那条）
+        ps.set("contrastLow", 10);
+        ps.set("minSize", 1);
+        ps.set("edgeAlpha", 1.0);       // 20261103 ZJH 从轮廓那条的筛边参数同 09-20 那条：点阵方块约 16 px，40 把它们全扔掉
+        ps.set("edgeLow", 20.0);
+        ps.set("edgeHigh", 40.0);
+        ps.set("minContourLen", 40.0);
+        QString strErr;
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        Rig rig(img);
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        *pbFound = rig.b("found") && rig.d("score") > 0.5;
+        QFile f(strDir + QLatin1Char('/') + strStem + QStringLiteral(".model.json"));
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        *pJson = QJsonDocument::fromJson(f.readAll()).object();
+        return static_cast<qint64>(pJson->value(QStringLiteral("pointsBottom")).toInteger());
+    };
+    // 20261103 ZJH 脏图：亮矩形里每 8 px 打一个 4×4 暗点（09-20 那条的同一张合成图）
+    HImage imgDirty = synthPart();
+    {
+        HRegion dots;
+        dots.GenEmptyRegion();
+        for (Hlong r = 84; r < 114; r += 8) {
+            for (Hlong c = 74; c < 124; c += 8) {
+                HRegion one;
+                one.GenRectangle1(static_cast<double>(r), static_cast<double>(c), static_cast<double>(r + 3), static_cast<double>(c + 3));
+                dots = dots.Union2(one);
+            }
+        }
+        imgDirty = imgDirty.PaintRegion(dots, 60.0, "fill");
+    }
+    QJsonObject oImage, oAuto, oCleanImage, oCleanAuto;   // 20261103 ZJH 四次训练的摘要
+    bool bFound = false;
+    const qint64 nDirtyImage = trainOnce(imgDirty, QStringLiteral("dirty_image"), QStringLiteral("image"), &oImage, &bFound);
+    const qint64 nDirtyAuto = trainOnce(imgDirty, QStringLiteral("dirty_auto"), QStringLiteral("auto"), &oAuto, &bFound);
+    INFO("脏图 从图像 = " << nDirtyImage << " 点，自动 = " << nDirtyAuto << " 点，碎段占比 = " << oAuto.value(QStringLiteral("autoShortPct")).toDouble() << "%");
+    CHECK(oAuto.value(QStringLiteral("modelSourceApplied")).toString() == QStringLiteral("contour"));   // ① 脏图改走从轮廓
+    CHECK(nDirtyAuto < nDirtyImage * 0.7);   // ② 点阵真的被扔掉（同 09-20 那条的 70% 线）
+    CHECK(bFound);                           // ③ 扔掉之后还找得到
+    // 20261103 ZJH 干净图：同一套参数，没有点阵
+    const qint64 nCleanImage = trainOnce(synthPart(), QStringLiteral("clean_image"), QStringLiteral("image"), &oCleanImage, &bFound);
+    const qint64 nCleanAuto = trainOnce(synthPart(), QStringLiteral("clean_auto"), QStringLiteral("auto"), &oCleanAuto, &bFound);
+    INFO("干净图 从图像 = " << nCleanImage << " 点，自动 = " << nCleanAuto << " 点");
+    CHECK(oCleanAuto.value(QStringLiteral("modelSourceApplied")).toString() == QStringLiteral("image"));   // ④ 干净图不改
+    CHECK(nCleanAuto == nCleanImage);        // ⑤ 模型与从图像档逐点相同
+    CHECK(bFound);
+    CHECK_FALSE(oCleanImage.contains(QStringLiteral("modelSourceApplied")));   // ⑥ 非自动档的摘要不多写这个键（老资产摘要不变）
+}
+
+// 20261103 ZJH 真界面走查发现：用户那份配方把模板提取换成「自动」（碎点多改走从轮廓）后，同一张调机图上匹配的行 / 列跳了约 75 px。
+// 根因：HALCON 对两种 Template 的缺省参考点不同（train_generic_shape_model 文档）——从图像 = 训练域重心；从轮廓 = 轮廓外接轴向矩形的中心。
+// 原点偏移原来一律按「相对训练域重心」下发，从轮廓建模时参考点就偏到了外接矩形中心那边，基准跟着偏，下游框整体挪走（09-20 起的从轮廓档就有，
+// 自动档让老节点一选就踩到）。判据：同一张参考图、同一个模型框，从轮廓与从图像报的参考点相同、基准在参考图上是单位阵；落盘读回的第二个实例也一样
+TEST_CASE("轮廓匹配 11-03: 从轮廓建模的参考点与从图像相同——基准在参考图上是单位阵，落盘读回也一样") {
+    const QString strDir = tempDir("xldorigin");
+    DirGuard guard{strDir};
+    const QString strRef = strDir + QStringLiteral("/ref.png");
+    synthPart().WriteImage("png", 0, strRef.toStdString().c_str());
+    // 20261103 ZJH 模型框 (60,60)–(140,160)：训练域重心 (100,110)；里面的轮廓是矩形（行 80–119）加右上的圆（行 62–78），外接矩形中心偏上
+    const auto fnParams = [&](const char* szSource, const QString& strModel) {
+        ParamSet ps;
+        ps.set("refImage", strRef);
+        ps.set("modelFile", strModel);
+        ps.set("modelRoi", roi(60, 60, 140, 160));
+        ps.set("trainRequest", 1);
+        ps.set("minScore", 0.6);
+        ps.set("modelSource", QString::fromLatin1(szSource));
+        ps.set("textureMode", "off");
+        ps.set("edgeAlpha", 1.0);          // 20261103 ZJH 合成件边缘陡，小颗粒度保住圆
+        ps.set("minContourLen", 10.0);     // 20261103 ZJH 圆的周长约 50 px，留得住
+        return ps;
+    };
+    // 20261103 ZJH 训一份、在参考图上跑一次，交回行列与参考点经基准映过去的落点
+    struct Got { double dRow = 0, dCol = 0; BasePoint pt; };
+    const auto fnRun = [&](const ParamSet& ps) {
+        ToolRegistry registry;
+        std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+        REQUIRE(pTool);
+        QString strErr;
+        REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+        Rig rig(synthPart());
+        REQUIRE_MESSAGE(pTool->run(rig.ctx) == ToolStatus::Ok, rig.ctx.strError.toStdString());
+        REQUIRE(rig.b("found"));
+        REQUIRE(rig.table.hasFrameMat("形状匹配.base"));
+        Got g;
+        g.dRow = rig.d("row");
+        g.dCol = rig.d("col");
+        g.pt = transformBasePoint(rig.table.frameMat("形状匹配.base"), 100.0, 110.0);   // 20261103 ZJH 参考系里的训练域重心映到这一帧
+        return g;
+    };
+    const Got gImage = fnRun(fnParams("image", strDir + QStringLiteral("/img.gshm")));
+    const Got gXld = fnRun(fnParams("contour", strDir + QStringLiteral("/xld.gshm")));
+    INFO("从图像 行列 (" << gImage.dRow << ", " << gImage.dCol << ")，从轮廓 行列 (" << gXld.dRow << ", " << gXld.dCol
+                        << ")，从轮廓基准映重心 (" << gXld.pt.dRow << ", " << gXld.pt.dCol << ")");
+    CHECK(std::abs(gXld.dRow - gImage.dRow) < 0.2);   // ① 两种建模报的参考点相同
+    CHECK(std::abs(gXld.dCol - gImage.dCol) < 0.2);
+    CHECK(std::abs(gXld.pt.dRow - 100.0) < 0.2);      // ② 参考图上基准是单位阵：重心映回重心
+    CHECK(std::abs(gXld.pt.dCol - 110.0) < 0.2);
+    // ③ 第二个实例不训练、直接读盘上那份从轮廓的模型（同参数、同模型文件）：参考点一样
+    const Got gXldLoad = fnRun(fnParams("contour", strDir + QStringLiteral("/xld.gshm")));
+    INFO("读回 行列 (" << gXldLoad.dRow << ", " << gXldLoad.dCol << ")");
+    CHECK(std::abs(gXldLoad.dRow - gImage.dRow) < 0.2);
+    CHECK(std::abs(gXldLoad.dCol - gImage.dCol) < 0.2);
+    CHECK(std::abs(gXldLoad.pt.dRow - 100.0) < 0.2);
+    CHECK(std::abs(gXldLoad.pt.dCol - 110.0) < 0.2);
+}
+
+// 20261103 ZJH 「自动」档的规格：在常用档（不藏进专家参数）、可选值三个；缺省仍是 image（老方案缺键照旧，新建节点由界面写 auto）；
+// 「从轮廓」那组筛边参数只在选了从轮廓时露（自动档选不选它要看图，摆出来可能不起作用）；高低阈写反在自动档不拒绝（那组参数此时看不见）
+TEST_CASE("轮廓匹配 11-03: 「自动」档在常用参数里，缺省仍是从图像，自动档不因看不见的高低阈拒绝") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    const ParamSpec* pSpec = nullptr;
+    for (const ParamSpec& s : pTool->paramSpecs()) {
+        if (s.strKey == QStringLiteral("modelSource")) pSpec = &s;
+    }
+    REQUIRE(pSpec);
+    CHECK(pSpec->tier == ParamTier::Field);
+    CHECK(pSpec->lstEnumValue == QVariantList{QStringLiteral("auto"), QStringLiteral("image"), QStringLiteral("contour")});
+    CHECK(pSpec->varDefault.toString() == QStringLiteral("image"));
+    for (const ParamSpec& s : pTool->paramSpecs()) {
+        if (s.strDependKey == QStringLiteral("modelSource")) CHECK(s.lstShowWhen == QVariantList{QStringLiteral("contour")});
+    }
+    ParamSet ps;
+    ps.set("modelSource", "auto");
+    ps.set("edgeLow", 80.0);
+    ps.set("edgeHigh", 40.0);
+    QString strErr;
+    CHECK_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
 }
 
 // 20260920 ZJH 这一条钉的是一个**我在 09-20 当天引入又当天发现的缺陷**：
@@ -2195,4 +2352,27 @@ TEST_CASE("P2-t1 shape match summary point count equals the contour file and the
     const double dStep = o.value(QStringLiteral("angleStepApplied")).toDouble();
     CHECK(dStep > 0.01);
     CHECK(dStep < 5.0);
+}
+
+// 20261102 ZJH 第 1 刀 A5（用户 11-02 选「改成对称 ±5°」，改的是 09-21 那组缺省里的角度两项）：新建节点的角度窗对称——
+// 起始角 −5、范围 10 = 查 −5°～+5°；原来 0 / 5 只查正方向，来料往负方向偏一点就找不到。最短轮廓 20、对比度 20 不动
+TEST_CASE("Cut 1 A5 shape match: a new node searches a symmetric ±5 degree window by default") {
+    ToolRegistry registry;
+    std::unique_ptr<ITool> pTool = loadShapeMatch(registry);
+    REQUIRE(pTool);
+    double dStart = 0.0, dExtent = 0.0;   // 20261102 ZJH 规格里的两个缺省
+    for (const ParamSpec& s : pTool->paramSpecs()) {
+        if (s.strKey == "angleStart") dStart = s.varDefault.toDouble();
+        if (s.strKey == "angleExtent") dExtent = s.varDefault.toDouble();
+    }
+    CHECK(dStart == doctest::Approx(-5.0));
+    CHECK(dExtent == doctest::Approx(10.0));
+    // 20261102 ZJH 新节点（什么都没设）落盘也是这组：按缺省补齐后存
+    ParamSet ps;
+    QString strErr;
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    QJsonObject o; pTool->save(o);
+    CHECK(o.value("angleStart").toDouble() == doctest::Approx(-5.0));
+    CHECK(o.value("angleExtent").toDouble() == doctest::Approx(10.0));
+    CHECK(o.value("contrast").toInt() == 20);   // 20261102 ZJH 09-21 那组里别的不动
 }

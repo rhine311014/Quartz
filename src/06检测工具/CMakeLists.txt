@@ -20,7 +20,7 @@ add_subdirectory(07PLC读)
 add_subdirectory(08PLC写)
 add_subdirectory(20发送结果)
 # 20260913 ZJH M2-T1：位置修正（A-06 / 基恩士 K8「位置修正是所有工具的第一步」）
-add_subdirectory(17位置修正)
+# 20261103 ZJH 17位置修正（Fixture）整个删掉（用户 11-03：匹配自己就发基准，下游直接跟它；老方案装载时摘掉，见 01视觉内核/RetiredTools.h）
 add_subdirectory(18计算)   # 20260929 ZJH P5b：计算（按表达式算上游的值并判上下限）
 # 20260913 ZJH M6a：预处理（A-01，五段定序流水；帧平均走自研 SIMD 内核）
 add_subdirectory(21预处理)
@@ -74,8 +74,8 @@ add_subdirectory(45深度学习异常检测)
 add_subdirectory(46深度学习分割)
 # 20260930 ZJH 趋势边缘（TrendEdge）：scripts/new_tool.ps1 生成
 add_subdirectory(47趋势边缘)
-# 20261005 ZJH BV 粗定位（BvRoughLocate，BetterVision 101 复刻，对位 P1-5a）：scripts/new_tool.ps1 生成
-add_subdirectory(48粗定位)
+# 20261102 ZJH 第 3 刀 P3（决定 U2 删 BV）：BV 粗定位（BvRoughLocate，原 48粗定位）插件删除；老方案里的这种节点打开时由
+# 01视觉内核/LegacyLocate 换成形状匹配
 # 20261021 ZJH 点集拟合（FitPoints）：scripts/new_tool.ps1 生成
 add_subdirectory(49点集拟合)
 # 20261021 ZJH 数据历史（DataHistory）：scripts/new_tool.ps1 生成

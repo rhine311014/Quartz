@@ -1,6 +1,634 @@
 # 开发记录
 
+## [2026-11-05]
+
+### 15:05 - 定位工具变异补两条用例
+- **修改文件**: `src/tests/TestTemplateEval.cpp`、`src/tests/TestTemplatePageController.cpp`、`HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: P6 变异 30 处 25 红，补两条用例后复跑 27 红：评估器「节点自己判 NG（找圆直径超上限）算没找到、位置照读」；模板页「换到别的条目再回来，几何定位改的框回第一个」。剩 3 处按现有插件等价（Blob 一个斑都没有时不出坐标、没有工具在状态非 Ok 时给坐标、Blob 的 shape 本身是现场档）
+- **关联功能**: 对位 Mark 定位（P6）
+
+### 14:40 - 定位工具评审修复
+- **修改文件**: `src/01视觉内核/LocatorParams.h/.cpp`（新增）、`src/01视觉内核/CMakeLists.txt`、`RecipeDoc.cpp`、`RecipeManager.cpp`、`src/01视觉内核/装配/AsmTrunk.cpp`、`src/06检测工具/02形状匹配/ShapeMatchTool.h/.cpp`、`src/09界面/模板制作/TemplatePageController.cpp`、`TemplatePage.cpp`、`TemplateEntries.h/.cpp`、`src/09界面/装配/AsmLocatorUi.cpp`、`AsmWizardPage.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestAsmTrunk.cpp`、`TestRecipeDoc.cpp`、`TestRecipeManager.cpp`、`TestShapeMatchMask.cpp`、`TestTemplatePageController.cpp`
+- **修改类型**: 修改 / 新增
+- **修改内容**: P6 评审（Sonnet）逐条修：负区域整块让掉的模型摘要记 clutterDropped、新实例读回照认（原来每次实例化都整训一遍）；负区域让开改成每次尝试各自从原负区域起算、采纳哪份模型按哪份记（原来自动档 / 纹理多档之间串），宽度上限 32 px、不够再加宽一倍，仍不够说「已让开 N px」；Mark 参数加认主 locatorOf（视觉层 LocatorParams，改表与合成配方共用）——配方存的是换类型之前那种的参数时合成后当场进暂存换位，不再丢模板；改表只在这一行定位方式真变了才换节点类型、没跟上类型的认主改对；另存为配方把暂存里「值是一串 JSON」的多模板清单路径也改写拷过去；模板页 Blob 改形状后手柄挂到新框、形状对不上的框不写；右栏签名不带几何定位的线上值（改一个值不整栏重建）；灰度 / 形变匹配当位置 Mark 时版本清单另起（文件键加 ~类型）；位置挂着卡槽时换成找圆 / 找矩形 / Blob 说一句不跟件走，悬停说明也写上；对象位置当标定来源却是几何类时标定门旁警告（不拦）
+- **关联功能**: 对位 Mark 定位、模板制作、配方（P6 评审）
+
+- **修改文件**: `src/01视觉内核/装配/AssemblyDef.h/.cpp`、`AsmTrunk.h/.cpp`、`src/10应用/AssemblerPositionPort.cpp`、`src/09界面/装配/AsmLocatorUi.h/.cpp`（新增）、`AsmMarkCards.h/.cpp`、`AsmPositionTable.h/.cpp`、`AsmWizardPage.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/09界面/模板制作/TrainKinds.h/.cpp`、`TemplateEntries.cpp`、`TemplateAccess.cpp`、`TemplateStatus.cpp`、`TemplatePageController.h/.cpp`、`TemplatePage.h/.cpp`、`TemplateParamRows.cpp`、`src/07适配层/TemplateEval.h/.cpp`、`BacktestJudge.h`、`src/06检测工具/02形状匹配/ShapeMatchTool.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestAsmTrunk.cpp`、`TestAsmUi.cpp`、`TestTemplateEval.cpp`、`TestTemplatePageController.cpp`、`TestShapeMatchMask.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-05「模板 mark 只能用轮廓定位不能自己选择其他定位工具」、选定找圆 / 灰度 / 形变匹配 / 找矩形 / Blob，三段做完再测。P6-1：拍照位置定位方式扩成七种（形状 / 灰度 / 形变匹配、找圆、找矩形、找顶点、Blob 质心），位置工位的 Mark 节点跟着换类型；对位端口按一张读法表读数（匹配类 col/row + 角度取反 + found、找矩形中心 + 角度取反、找圆 / Blob 只出位置、Blob 看个数、找顶点 x/y/dir）；卡片、① 位置表、六步页 ① 表共用一份下拉（每项悬停说明），匹配类按钮「训练」、几何类「设置」。P6-2：几何定位进模板页成「几何定位（不用训练）」条目（只在位置工位列）——搜索框按工具形状（圆 / 旋转矩形）挂手柄，拖了直接写进方案、进撤销栈、在调机图上按端口口径重评并画结果；找顶点两个框能切；右栏列现场档参数（发基准不露、Blob 的框跟 shape）；训练、掩模、原点、擦边、取样都不露。P6-3：换定位方式时换走的那种参数存进 locatorStash、换回原样还原（训过的模板不丢）；标定点 / 标定卡只给三种匹配（产品位置当标定来源时照实显示并标「标定会丢」）；负区域贴着模型轮廓（#8515）不再训练失败——先不带负区域训一份拿轮廓、负区域扣掉轮廓外扩 2^(层数−1)（3–16 px）再训，整块贴着就不带，模板页场景一句说明。顺手修：退出精简态会把已并进掩模的「负区域」按钮露回来
+- **关联功能**: 对位 Mark 定位、模板制作（P6）
+
+### 08:40 - 一段涂抹只留一版、画笔不连首尾
+- **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateCandidate.h/.cpp`、`TemplatePage.cpp`、`src/09界面/编辑器/RegionEditSession.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplatePageController.cpp`、`TestRegionEdit.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-04「每涂一笔就多一个版本」→「改成这样」。页面涂掩模时开「涂抹段」：每笔停手 0.6 s 只做预览训练（候选写成临时文件、标签 p<序号>-<毫秒>，在眼前这张图上评一次给页面画；线上模型、版本、撤销栈都不动，新预览到了删上一份临时文件），停手 5 s 或段结束（离开掩模工具、换条目、换图）才正式训一次——只留一版、一步训练撤销，临时文件随即删掉。段里撤 / 重做一笔只重新预览、不计停手（不截断重做），段结束补训；放弃改动、换方案、关自动重训收掉预览；训练期间又涂了那次结果作废、按最新的再训；启动时后台清掉 10 分钟前的残留预览文件。另：用户「画弧线他自动把起点和终点连起来」——画笔区域原来走轮廓 + gen_region_contour_xld('margin')，开口轮廓被自动闭合；改成 gen_region_polygon（只连相邻点，坐标先四舍五入）。评审（Sonnet）1 中 1 中低 4 低全修（撤销后被停手计时反悔、段跟着条目走、失败后画面停在预览、全角度标记卡住、取整、启动清扫）；变异 16 处全红
+- **关联功能**: 模板制作（P5-6b）
+
+## [2026-11-04]
+
+### 20:50 - 掩模照 VisionPro 改成涂抹
+- **修改文件**: `src/09界面/模板制作/MaskPaint.h/.cpp`（新）、`TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`src/09界面/运行画面/HalconView.h/.cpp`、`ViewGeometry.cpp`、`RunWindow.cpp`、`src/09界面/编辑器/RegionEditSession.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`src/tests/TestMaskPaint.cpp`（新）、`TestTemplatePageController.cpp`、`TestAsmUi.cpp`、`TestViewGeometry.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-04「掩膜功能不好用，搜索 visionpro 的掩膜功能和操作进行修改」→「全做」。照 VisionPro Image Mask Editor：一个掩模工具三种颜色（不关注红 = 掩模、不关注但计分黄 = 负区域、关注 = 擦），同一像素只属于一层、涂完裁到图内；画法五种（画笔按住拖 / 单击落点、矩形、椭圆、逐点单击双击闭合的多边形、选区复制 / 剪切 / 粘贴单击落点）+「全部设为当前颜色」；每一笔直接进草稿、一步撤销（步名带模板名）、调机马上重训；最近一个矩形 / 椭圆 / 多边形留手柄可再调（同键并进那一步），在手柄外按下接着画下一个；右键 / 中键拖动平移；涂的时候画出模型框一圈。原来「新图形 → 加入 / 擦除 → 完成」的区域会话撤了，负区域那颗按钮并进掩模（工作台「编辑负区域」进来预选黄）。运行窗口画一半的守卫只剩逐点画了一半的多边形 / 等落点的粘贴，Ctrl+Z 撤一个顶点。控制器：训练在途时又涂了，那次结果作废、按最新的再训；自动重训用掉掩模草稿时撤销放回草稿（连按撤销一路变少）。模板页右栏在本页时按内容最窄定宽（不再被裁）。评审（Sonnet）1 高 3 中 3 低全修：画笔单击卡死 / 两点画笔涂不上、撤回后再调按旧两层重涂、边训边涂与连涂几笔后撤销不单调、训练中 Ctrl+Z 收掉涂抹、编辑掩模沿用黄、竖长椭圆长短轴、右键松手丢了一直平移。新场景 tplmask 用真鼠标事件走全流程；旧会话的五处用例按新设计改写
+- **关联功能**: 模板制作（P5-6）
+
+### 18:15 - 合并调机界面重排 P1–P4
+- **修改文件**: `src/09界面/运行画面/RunWindow.cpp`、`src/09界面/模板制作/TemplatePage.cpp`、`resources/i18n/quartz_en.ts`、`DEVLOG.md`、`HANDOFF.md`（其余随 ui-field-layout 自动合进）
+- **修改类型**: 合并
+- **修改内容**: 用户 11-04 18:05「子会话已经完成，你来合并」——ui-field-layout（7b618568：P1–P4 与评审修复、U3 新建方案进栈）合进 ui-align-steps。冲突三处：DEVLOG / HANDOFF 两边都留按时间排；RunWindow 四块两边各留（去生产态收对位就地模板 + 藏图下那一条；装配排法藏六步步骤条 + 图下那一条；对位三栏照旧 + P3b 模板页右栏收回；P2b 右栏那一句 + 对位三栏分支）。右栏接口换了（P2a 起上块一直是参数面板）：对位三栏改用 syncSideStepNote 写「对位工位的参数在中间的六步页里改。」（同 P1 会话合并里的写法）。带上 P1 会话没提交的合并里那条修复：「画模板」卡只在模板页交出右栏时露（对位就地模板带着自己的右栏，卡标题行让大图掉到四成以下）
+- **关联功能**: 调机界面按现场重排（设计 §6 合并）
+
+### 18:20 - 点「拍」卡片排不再滚到头
+- **修改文件**: `src/09界面/装配/AsmMarkCards.cpp`、`src/09界面/装配/AsmWizardPage.cpp`、`src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 真软件走查发现：点第 2 张卡的「拍」，整排卡滚到最后一张、看不见它换了图。变忙时各张卡的按钮 / 下拉一张张灰掉，焦点在卡上时 Qt 每灰掉一个有焦点的就把焦点挪到后面还亮着的那个，滚动区跟着焦点一路滚到头。改成变忙前把卡上的焦点放掉；「全部位置一起拍」灰掉前同样放掉（P5-4 记过的焦点跳到曝光框）。用例 wizardsource 补「焦点在第一张卡的拍上点它，卡片排不滚」（去掉修复复跑红）
+- **关联功能**: 对位工位调机（P5-5）
+
+### 18:08 - 对位位置能读自己的图
+- **修改文件**: `src/10应用/AssemblyAssembler.h/.cpp`、`src/10应用/StationEdit.h/.cpp`、`src/10应用/main.cpp`、`src/01视觉内核/装配/AsmCreate.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/装配/AsmMarkCards.h/.cpp`、`AsmWizardHooks.h`、`AsmWizardPage.h/.cpp`、`src/09界面/系统页/AddStationDialog.h/.cpp`、`NewSolution.h/.cpp`、`NewSolutionDialog.cpp`、`src/09界面/运行画面/HalconView.cpp`、`RunWindow.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestAsmUi.cpp`、`TestAsmAssembler.cpp`、`TestNewSolution.cpp`、`TestStationEdit.cpp`、`TestToolFlowUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」。装配层放行位置工位读单张图片 / 图片文件夹（仍要软触发）；① 每张卡加「图像来源」下拉 +「选…」（编辑器 setPositionImageSource 一批写来源与路径、清调机图，一步撤销，运行欠一次重装）；读盘来源的「拍」文件夹换下一张、单张重读（grabDiskSourceFor）；新建方案框的图像来源对对位行也生效，加工位框加同一行（对位在重装之前带上：fnBeforeReassemble / setPositionImageSources）。评审（Sonnet）高 1 中 2 全修，轻微按条修（见提交说明）；两条旧用例跟着设计改（六步场景格子、touchview 的非适配态）
+- **关联功能**: 对位工位调机（P5-5）
+
+### 16:25 - 新建方案进栈
+- **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`、`src/tests/TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 调机态新建方案切过去后，旧方案的撤销记录照旧作废，但「新建方案「名」」这一步进撤销栈：撤销 = 重新打开建之前那份配方（切到新方案时已按「脏则存」存回，带着当时没存的改动），重做 = 再打开新方案；产线在跑、那份配方被删 / 改名时拒绝并说原因；底栏提示带「撤销这一步」。新建的方案文件撤销后留在方案库。开机没有方案建的第一个、生产态建的不进栈；PLC / 远程换型与下拉换到别的方案照旧清栈
+- **关联功能**: 用户 11-02 裁定 U3（11-04 说一起做）
+
+### 15:52 - P4 评审修复
+- **修改文件**: `src/09界面/布局/UiDoc.h/.cpp`、`UiEditSession.h/.cpp`、`src/09界面/系统页/NewSolutionDialog.h/.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`SourceCameraPanel.h/.cpp`、`src/09界面/运行画面/LimitSheetPanel.h/.cpp`、`RunWindow.cpp`、`StepPages.h/.cpp`、`src/tests/TestUiDoc.cpp`、`TestUiEditSession.cpp`、`TestUiDesignerUi.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 画面文档存盘带出厂代号 factoryGen（没写的老文件 = 带左栏那一代，本版 = 新一代），装配出厂按代号归代：没存过布局的人在装配方案里存过一次、再删光装配工位也不会冒出左栏；「恢复出厂」恢复本文档那一代的出厂。新建方案框打了相机名没回车就点「新建」，先按回车的规则收成小签再建；重名 / 满 8 台不再静默不加，红字行说原因。路径框没交的字切工位前先交，延后补交时已切走就丢掉不写进别的工位。上下限总表改规则限值的撤销合并键带规则名（同节点两条规则 = 两步）。判定页按运行序号 + 件号去重重画
+- **关联功能**: 调机界面重排 P4
+
+### 15:34 - 就地模板图不再被压扁
+- **修改文件**: `src/09界面/运行画面/HalconView.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-04「图像被压缩了」（对位就地模板里 640×512 的刹车盘成了扁椭圆、大图只有约 160 px 高）。① 大图 resizeEvent 原来整段包在「HALCON 窗口开着且没置脏」里，窗口被放掉、等 paint 重建之前改的尺寸被跳过，重建后沿用旧尺寸的视野，set_part 不保宽高比把图拉扁——视野改成先按新尺寸重算（纯几何，拆出 fitPartGeometry / resizePart）；整图适配来的（没人缩放 / 平移过，新标志 m_bFitted）改尺寸重新适配，缩放过的照旧保住倍率与中心。② 就地开着模板时右栏整列藏起（它约 450 px 的最小高度撑高了上面几行，模板页被压到自己的最小高度），六步页与模板页通到右边，六步页只占顶栏下 2 行（kAlignTplTopRows）；收起模板右栏满高回来。用例：界面场景 viewaspect（窗口重建前缩成扁条宽高比不变、整图适配跟着放大、缩放过的保住倍率），wizardgrab 补大图至少占中间四成、右栏让开与收起回来
+- **关联功能**: 对位工位调机（P5-5）
+
+### 14:15 - 生产出厂与新建方案相机（P4）
+- **修改文件**: `src/09界面/布局/ScreenLayout.h/.cpp`、`LayoutSet.h/.cpp`、`UiDoc.h/.cpp`、`src/09界面/系统页/NewSolution.h/.cpp`、`NewSolutionDialog.h/.cpp`、`src/09界面/主题/Theme.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/09界面/README.md`、`src/tests/TestScreenLayout.cpp`、`TestUiDoc.cpp`、`TestUiP1.cpp`、`TestNewSolution.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 生产画面出厂缺省不摆左栏（工位栏隐藏留在原格），画面铺满左边 9 列、两个工位左右并排，右栏不变；「界面」页能从控件库放回左栏。已存过的布局照原样读：出厂分两代、只在自己那一代里随方案换（存过的都是带左栏那一代），运行画面记下收到的原样、方案重铺从原样重新适配；装配出厂照旧带左栏。新建方案框检测行的相机改成小签 +「加相机」下拉（枚举到的相机、「空着（之后再接）」、也能打新名字回车），台数 = 小签个数（1–8 台，只剩一台时 × 灰掉说原因），建出的方案与原来按台数建的同构；对位行不变
+- **关联功能**: 调机界面重排 P4
+
+### 13:12 - P3 评审修复
+- **修改文件**: `src/09界面/编辑器/SourceCameraPanel.h/.cpp`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/SideParamPanel.h/.cpp`、`ToolWorkspaceRows.h`、`src/09界面/模板制作/TemplatePage.cpp`、`src/09界面/节点设置/JudgeMath.h/.cpp`、`src/09界面/运行画面/InspectSteps.h/.cpp`、`LimitSheet.h/.cpp`、`LimitSheetPanel.h/.cpp`、`RunWindow.h/.cpp`、`StepPages.h/.cpp`、`src/tests/TestAsmUi.cpp`、`TestUiDesignerUi.cpp`、`TestLimitSheet.cpp`、`TestInspectSteps.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 图像源卡片：路径框打字没回车就点别的卡，先把路径交了再写别的，重摆时挡住旧框的信号，卡片不再建两遍、撤销顺序对；来源 / 路径 / 转灰度卡按权限与锁灰掉并说原因，右栏「图像源读」锁住时「加进本工位 / 新增一台」灰掉、入口也查锁。右栏等帧超时停手 0.3 s 或回车 / 失焦才交，连点只重装一次、撤销一步。步骤条没过的项与判定列同一判据（NG 才算，缺值另计）。判定工具的 ruleN 限值、计算工具 rules 里的限值进上下限总表，能改能撤销；只有「判定」类型选中时开判定页，计算 / 数据历史进它们的工作区。判定页每秒刷新不再逐行重数件数、同一条记录不重画大图。延后刷新改判 QPointer（宿主先销毁不崩）；「按最近 20 件」悬停写明口径；模板页右栏收的键与参数区一致
+- **关联功能**: 调机界面重排 P3
+
+### 12:10 - 对位六步页补「拍」
+- **修改文件**: `src/09界面/装配/AsmMarkCards.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmWizardHooks.h`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/RunWindow.cpp`、`src/09界面/模板制作/TemplatePageController.cpp`、`src/10应用/main.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-04 测试时问「这个图像源都没有怎么做」——③ 卡上「还没拍过」却没有地方拍（P5 漏了原型 ① ③ 每个位置的图与「拍」、① 的「全部位置一起拍」）。① 位置表下面加「拍照」一行：「全部位置一起拍」（一个一个来）、曝光（位置用到的全部相机，合记一步撤销）、每个位置一张卡（图、「拍」、拍到了 / 没拍）；② ③ 卡底行「拍 | 训练」。拍 = 组合根取一帧：停线走相机预览单抓第一帧（3 s 兜底，曝光长时放宽），产线在跑钉它最近一帧；交编辑器 pinSetupFrameFor 钉成位置工位的调机图（存配方资产 PNG、写图像源 setupImage、会话撤销栈记一步），编辑器只认当前对位工位名下的位置工位；模板页「从文件打开」也放行名下位置工位（不再说「调机图没换」）；开着的就地模板跟着换图。卡上小图取定下来的调机图与产线最近一帧里新的那张。评审（Sonnet）中等 5 条全修：曝光核「设备设置」权限与调机态并刷设备窗口、几台合一步撤销、小图不自动钉产线帧、就地模板画着笔时那一条不拍、在拍时不开标定 / 试跑 / 调优 / 示教；轻微按条修（拍前核权限、兜底随曝光、回调认编辑器、同值不写方案、空原因）
+- **关联功能**: 对位工位调机（P5-4）
+
+### 11:00 - 判定页（P3 第四刀）
+- **修改文件**: `src/09界面/运行画面/LimitSheet.h/.cpp`、`LimitSheetPanel.h/.cpp`、`StepPages.h/.cpp`、`RunWindow.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/tests/TestLimitSheet.cpp`、`TestUiDesignerUi.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 步骤条「判定」与选中判定类工具（判定 / 计算 / 数据历史）都开判定页：图在上（页里自建的显示，不碰工具页的预览条；上方写调机图名与叠加来自试跑还是产线），上下限总表在下；从判定工具进来时这个工具的项排前加粗，标题条「工具页」进它的工作区、「‹ 判定」回来。总表加「判定」列（最近一次 OK / NG / 缺值，与步骤条同源）。新按钮「按最近 20 件定上下限」：取产线快照按件数，算法与「全部按图集」同一套，不够 20 件说「只有 N 件」，0 件灰掉并说原因；整批一步撤销（「全部按图集」也改成整批一步）
+- **关联功能**: 调机界面重排 P3
+
+### 10:05 - 卡尺工具页（P3 第三刀）
+- **修改文件**: `src/09界面/编辑器/CaliperWaveText.h/.cpp`（新增）、`CaliperWaveChart.h/.cpp`、`PreviewStrip.h/.cpp`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestCaliperWaveText.cpp`（新增）、`CMakeLists.txt`、`TestToolWorkspaceRows.cpp`、`TestToolFlowUi.cpp`、`TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 检测排法下卡尺波形与大图按 1:2 分高（波形不低于 200、大图不低于 160；1600×900 时波形顶在底线）；波形顶上一行标题「找边方法 · 平滑 σ / 信噪比门槛 · 阈值 · 量到的值」，没量到写原因第一行，参数改了当场变；图下读数单边写量测值与边 1 行列、边对加边 2，末尾补「可选的边 N 条」「位置：跟随 X / 不跟随」。改任何参数都当场刷新波形，单击峰锁边照旧。装配排法与独立编辑器保持旧样子
+- **关联功能**: 调机界面重排 P3
+
+### 09:25 - 模板页重排（P3 第二刀）
+- **修改文件**: `src/09界面/模板制作/TemplatePage.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`SetupSideColumn.h/.cpp`、`StepBar.cpp`、`src/09界面/工具流程/SideParamPanel.h/.cpp`、`src/tests/TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 选中模板类工具（模板就地）时中间 6 列、右栏 3 列，换回别的工具回 7 / 2（模板页仍只 removeWidget / addWidget，不换父）。模板页的参数区（普通部件）摆进整页右栏上块最前：键值、查找期、建模、高级合成一张三列网格，名称定宽不折行（放不下省略、悬停全名），「自动」勾单独一列对齐；参数面板不再重复列模板区已有的键。顶上那排工具按钮收成「画模板」卡（模型框 / 掩模 / 负区域 / 原点 / 擦边 + 重新框 / 取样，训练 / 放弃 / 停止在卡右），增删模板、条目下拉、版本照旧；整页与现场改模板保持旧样子。顺手修步骤条一处冒号漏包翻译
+- **关联功能**: 调机界面重排 P3
+
+### 08:45 - 对位主线真软件走查修正
+- **修改文件**: `src/09界面/运行画面/RunWindow.cpp`、`src/10应用/main.cpp`、`src/09界面/装配/AsmTrunkRail.h/.cpp`、`AsmWizardModel.cpp`、`AsmWizardPage.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-04 08:02「没在用，你走」。在这份构建上（--root 临时目录，插件拷一份，不碰现场方案）走对位从零主线：「加工位 ▾ → 新建装配工位」开加工位框（类型对位、工艺模板、运控平台）→ 建好落在 ② 标定 → ① 位置表 → ③ 卡上「训练」就地开模板、从文件打开一张图框选训练（0.95，卡当场改「已训练」、主干卡训了 1 / 4）→ ④ 关键参数卡「打开」判定节点、「返回对位」→ ⑤ → ⑥ 阶段板 → 画布点「补偿」进工作区。看到的五处当场修：就地模板在中间 7 列里参数栏被挤成一字一行（模板页通到右边、右栏缩到上三行，同设计 §3「选中模板类工具时右栏放宽」）；④ 卡上全写「缺省」（组合根按工具声明补缺省值，节点工作区里就是这些数）；画布时主干栏标题被挤到按钮下面、空一块（标题行贴顶、下面一句怎么用）；一键调优旁「Mark 点下面『去训练』」过时（卡上点「训练」）；① 位置表只露 5 行（最小高跟行数）。另记一条没改的：就地模板从文件打开图时底栏说「调机图没换（编辑器在对位工位）」，是模板页共用的钉图逻辑，留给 P1 那边一起看。用例补就地模板通到右边 / 右栏缩回、画布那一句，场景加 ① / 画布 / ② ③ 就地模板的截图点（设 QUARTZ_SHOT_DIR 才存）
+- **关联功能**: 对位工位调机（P5）
+
+### 08:25 - 图像源工具页（P3 第一刀）
+- **修改文件**: `src/09界面/编辑器/SourceCameraPanel.h/.cpp`、`SourceCameraEdit.h`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h`、`SideParamPanel.h/.cpp`、`src/09界面/图集/ImageSetPanel.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/10应用/StationEdit.h/.cpp`、`main.cpp`、`src/tests/TestAsmUi.cpp`、`TestToolFlowUi.cpp`、`TestStationEdit.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 选中图像源时工作区图上方是一排专用卡片：来源三段、图片路径（选文件 / 选目录）、相机（下拉切换改哪台 + 加一台 / 移除）、曝光与增益（滑条 + 数值框，停手 0.3 s 再交）、触发三段、转灰度、像素当量 + 去标定…；来源不是相机时相机 / 曝光 / 增益卡灰掉并说原因。右栏多「采集」（帧率 / 帧序号）与「工位 · 改了与设备页同一处」（等帧超时、图像源读哪台）两组；等帧超时走新组合根 `setStationTimeoutOnLine`（过闸 → 写方案 → 重装，结构快照一步撤销）。图集收成图下一条可展开的带，缺省收起、工作区占满。图像源页相关指针改 QPointer，宿主先销毁不崩
+- **关联功能**: 调机界面重排 P3
+
+### 07:00 - P2 评审修复
+- **修改文件**: `src/09界面/工具流程/SideParamPanel.h/.cpp`、`ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`、`src/09界面/主题/WrapLayout.h/.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`src/tests/TestAsmUi.cpp`、`TestToolFlowUi.cpp`、`TestToolWorkspaceRows.cpp`、`resources/i18n/quartz_en.ts`、`HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: P2 闸门全量 4331 ×2 绿、变异 12 处全红后按评审（`.tmp_test/fix/review-p2.md`）七条全修：群组结果有像素单位时右栏照样露未标定提示与去标定；列表模式下输入 / 输出触发页签照露（前序行只露触发卡片，数据卡片、输出端口条、下游卡片、放置区仍只在画布）；右栏引用行右键「选引用…」（与工作区共用 wsPickRef、同一写入口）；摘要行只读并说去哪改；检测排法下只有值变时读数 / 页签原地改字、只换变了的那张卡，不整块重建，右栏不再每次拷一份流程；没有卡片的工具露一行提示、右键可加到卡片上；修一条恒真断言
+- **关联功能**: 调机界面重排 P2
+
+### 06:55 - P5 补两句英文、步骤条那句话的说明
+- **修改文件**: `resources/i18n/quartz_en.ts`、`src/09界面/装配/AsmStepStrip.cpp`
+- **修改类型**: 修改
+- **修改内容**: P5-3 评审修正加的两句提示（「选不中」「画着掩模时先完成再看节点」）补英文（补翻译那一轮在评审修正之前）。离屏截图看到六步步骤条挂进顶栏那一行后「下一步：…」在 1600 宽时被挤成只剩图标：试过给它设最小宽度，顶栏那一行的最小宽度跟着抬高、把左栏工位列表与主干卡挤窄，得不偿失——不设下限，写明原因（放不下省略、悬停看全文；用户 2560×1600@150% 的屏逻辑宽约 1707，比台架宽）
+- **关联功能**: 对位工位调机（P5）
+
+### 05:10 - 常用参数全上卡、「+」退役（P2 第二刀）
+- **修改文件**: `src/09界面/工具流程/ToolWorkspaceRows.h/.cpp`、`ToolWorkspace.h/.cpp`、`ToolFlowView.h/.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`ToolBox.cpp`、`src/09界面/主题/WrapLayout.h/.cpp`（新增，从 ToolBox 挪出共用）、`ThemedWidgets.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`SetupSideColumn.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestAsmUi.cpp`、`TestToolFlowUi.cpp`、`TestToolWorkspaceRows.cpp`、`TestSourceRules.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 检测排法下工具工作区换成现场样子（WsLayout::Field）：现场档参数全部上卡（可换行，依赖链当场露藏，老方案「+」加过的照样上卡），判定 / 专家 / 显示档只在右栏；「+」藏起，原「+」能做的改成卡片 / 读数右键「加到卡片上 ▸」「加一项读数 ▸」；输入连接收成标题条一句「← 接在「X」后面」（点它改连接），输入图卡是下拉；结果前四项做成图下大读数（带单位、没过标红、图像类小签点了预览条显示）；前序 / 后续卡片、放置区、触发页签、输出端口条只在左栏「画布」时露。步骤页开着时右栏上块写「这一步没有工具参数」。独立编辑器、装配节点工作区保持旧样子
+- **关联功能**: 调机界面重排 P2
+
+### 04:30 - 对位工位放进 P1 骨架（P5-3）
+- **修改文件**: `src/09界面/装配/AsmKeyParams.h/.cpp`（新）、`AsmTrunkRail.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmWizardHooks.h`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`、`src/tests/TestAsmUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 设计 §5「放进同一个三栏骨架」。合进 P1 之后对位工位与检测工位同一套格子：左 3 列（工位列表 + 对位主干）/ 中 7 列 / 右 2 列整页右栏（最近一次、检查器）；编辑器顶栏那一行同检测改成步骤条 + 右端按钮——六步步骤条挂到顶栏行首（原在六步页最上面），方案标签、工位下拉、新建装配、精度体检、添加工具藏起（新建装配工位并进「加工位 ▾」菜单，精度体检在 ⑥）。左栏主干栏标题行加「主干 | 画布」：画布 = 主干栏只剩标题行、下面是这个对位工位的流程画布（每一步背后的节点整张看），点节点中间换成它的工作区；切回主干，工具流程原来的看法还回去（检测工位不受影响）。④ 闭环试对加一排关键参数卡（对位求解 / 补偿 / 超限判定 / 闭环 / 复检：精度、最多下发次数、补偿组…，值读方案里那份流程节点——新钩子 fnFlowParams，产线没装配上也看得到），「打开」= 中间换成那个节点的工作区（同阶段板点工步卡），左上「返回对位」。用例：aligngrid 改 7 列 + 右栏 + 步骤条在顶栏那一行 + 主干 / 画布（画布格子、点节点进工作区、切回看法还原、不叠格子），wizard 场景入口改在菜单、④ 关键参数卡（跟着段、卡上的精度、「打开」进节点、主干卡回来），stepentries 对位工位的入口按新骨架改。主干卡 / 顶栏当前那一步都能从节点工作区退回（同一步时六步页不发「换了一步」）。评审（Opus）：装配排法先收说明栏再交出去会冲掉人选的页签（三个开关按有没有六步页只调一次）、画着掩模时画布上点节点会丢笔画（进节点工作区前核）、节点工作区里点当前那一步不退回、已在节点工作区时画布上点节点重摆中间（不重摆）、「打开」没核真选中了、卡片五张放不下 7 列（168 px）、按流程顺序排、对位画布里藏工具流程自己的「列表 | 画布」、主干栏两段键盘可达与主色白字、步骤条改 QPointer、画布连接只接一次，对位排法点「最近一次」的一行也进节点工作区；用例补关键参数的值与枚举名、画布开着切检测再回来、画着笔点节点、点当前那一步退回、说明栏页签留住、老排法「加工位」普通按钮。P5 新串 113 条补了英文（resources/i18n/quartz_en.ts）
+- **关联功能**: 对位工位调机（P5）
+
+### 04:15 - 右栏装当前工具的其余参数（P2 第一刀）
+- **修改文件**: `src/09界面/工具流程/SideParamPanel.h/.cpp`（新增）、`ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`SetupSideColumn.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestAsmUi.cpp`、`TestToolWorkspaceRows.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 整页右栏上块对所有工具露：工具说明一行（悬停全文）、「未标定」提示 + 去标定（与工作区共用 wsCalibHintDue 判据）、图像源页（选中图像源时）、判定 / 专家 / 显示三组参数一行一项（数值 / 下拉 / 勾选 / 文字 / 路径；依赖链当场重算露藏；「方案 / 配方」小标；右键开放 / 取消开放）。写值与工作区卡片同一个入口（onWsValueEdited / onWsParamEdited），被钳、被拒后摆回模型值，正在打字的框不被刷新打断。说明栏交给右栏时说明、未标定提示、「还没选工具」搬到上块，快速信息页只留停用、上次状态与完整报错、试跑入口、群组说明；装配排法照旧。P1 评审第 1 条（未标定提示要翻页）一并修、断言改回不翻页
+- **关联功能**: 调机界面重排 P2
+
+
+### 03:20 - P1 评审与变异存活修复
+- **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`、`InspectSteps.h/.cpp`、`SetupStationList.h/.cpp`、`StepBar.cpp`、`StepPages.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`FlowListRows.cpp`、`FlowListView.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`src/tests/TestAsmUi.cpp`、`TestFlowListRows.cpp`、`TestInspectSteps.cpp`、`TestToolFlowUi.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`、`HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: P1 闸门全量 4313 ×2 绿、变异 21 处 18 红后，按评审（`.tmp_test/fix/review-p1.md`）修：判定步与别的步同源（工具流程此刻结果来自试跑时总表与判定步用试跑的检查项，产线记录换掉结果后认回产线）；生产态 / 右栏不露时不排「最近一次」，步骤条与运行页检查单内容不变不动、样式表值不变不设；装配排法「加工位」恢复普通按钮（只有检测排法是菜单）；两处链式 .arg 改多参（名字里含 %1 不错位）；中间那一格摆放加重入闸与合批（一次选中只摆一回），进步骤页前先交工作区输入框的值；独立编辑器流程清单双击恢复「只运行本节点」。存活 3 处补用例（跑过但一个都没跑到写「还没跑」、程序化选中换回工作区、进判定页重建总表）复跑全红
+- **关联功能**: 调机界面重排 P1
+
+### 02:25 - Mark 卡与就地模板（P5-2）
+- **修改文件**: `src/09界面/装配/AsmMarkCards.h/.cpp`（新）、`AsmWizardPage.h/.cpp`、`AsmWizardHooks.h`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`、`src/tests/TestAsmUi.cpp`
+- **修改类型**: 新增
+- **修改内容**: 设计 §5「产品 Mark 那一步每个拍照位置一张 Mark 卡」。② 标定的「训练标定要拍的 Mark」一行、③ 的「去训练 Mark」按钮组换成一排卡：② 每个标定来源一张、③ 每个拍照位置一张——位置名 + 相机、用途 / 看哪个 Mark、最近一帧小图（组合根按帧记着、同一帧不重缩）、训没训、③ 还能换定位方式（Mark 模板 / 找顶点，与 ① 那一列同一处）。点「训练」不跳页：调机态工作台上六步页缩到上三行、模板页摆在下四行就地做（参数在模板图右边），开着的卡写「收起」；换一步、换工位（含切到检测工位）、进节点工作区、到 ⑥、盖整页、去生产态都收。训没训全页一份缓存（卡片、③ 的勾、② 的开始门同一份，只在换步 / 生效 / 方案变了 / 露面 / 模板训完时重问）。评审（Opus）：发信号传了方案定义里的引用、槽里重摆读回后悬空（改拷贝）；切到检测工位不收、回来按别的条目摆回（先收，检测就地显式露「工具面板」）；卡上换定位方式后 ① 表静默过期（作废表、当场刷卡、开着的就请收）；一键调优时 ③ 的「训练」不灰（忙态两排卡跟上）；换卡 / 收起 / 换步会丢掩模笔画（画着笔一律拒、底栏说为什么、换步下一拍退回）；三行高时卡被压扁（卡排最小高 = 一张卡 + 滚动条，开着的那排滚进视口）；整页刷每回整份重问训没训（去掉 syncAll 里置标记那一句）；开没开改由宿主说了算（整页兜底不会框错卡）。用例：wizard 场景 ② / ③ 改成就地（格子 1,3,3,9 + 4,3,4,9、无返回与「工具面板」、训完当场改字、收起回整页样子、开着 X 再点 Y、收起、对位 → 检测 → 对位、接不住的条目、调优时灰、画着笔换卡 / 收起 / 换步都不动、卡不被压扁），wizardref 改用卡片（找顶点卡还在、按钮灰、卡上换定位方式：停手期就显示、生效后 ① 表那一行跟上、小图）。变异 26 处 25 红（一键调优开跑时那句卡片忙态与紧跟的 refreshCalibGate 重复，删掉）；「入参先拷」那一处测试造不出悬空引用（卡上接不住的条目按钮都灰着），记防御
+- **关联功能**: 对位工位调机（P5）
+
+### 01:25 - 左栏列表 / 画布与常用工具（P1 第三刀）
+- **修改文件**: `src/09界面/编辑器/FlowListRows.h/.cpp`、`FlowListView.h/.cpp`、`ToolBox.h/.cpp`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/ToolFlowView.h/.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`SetupSideColumn.cpp`、`src/09界面/主题/Theme.cpp`、`DotIcon.h`、`src/09界面/README.md`、`src/tests/TestAsmUi.cpp`、`TestFlowListRows.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 工具流程区顶上换成「工具流程」标题条 + 「列表 / 画布」两段，宿主接管时缺省「列表」（独立编辑器照旧）。列表一行一张小卡片：状态点、名字、类别、一行结果、耗时；分支缩进（封顶 3 级）标「并列」，上方一行「和 X 并列，都接在 Y 后面」，合流写接在哪几个后面。列表与画布选中双向同步（画布仍是唯一写入方），双击同画布双击，原右键照旧；从工具库拖到列表上插在落点那一行后面（缺省换成列表后拖放不丢）。工具库顶上一排常用签（图像源 / 轮廓匹配 / 卡尺 / 找圆 / 斑点 / 判定 / 发送结果），点一下同双击，检测排法露、装配排法藏
+- **关联功能**: 调机界面重排 P1
+
+### 00:30 - 步骤条与三个步骤页（P1 第二刀）
+- **修改文件**: `src/09界面/运行画面/InspectSteps.h/.cpp`、`StepBar.h/.cpp`、`StepPages.h/.cpp`（新增）、`RunWindow.h/.cpp`、`SetupStationList.h/.cpp`、`src/09界面/编辑器/EditorToolBar.h/.cpp`、`ToolBox.h/.cpp`、`FlowEditController.h/.cpp`、`src/09界面/工具流程/ToolFlowView.h`、`ToolWorkspace.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestInspectSteps.cpp`（新增）、`CMakeLists.txt`、`TestAsmUi.cpp`、`TestUiDesignerUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 编辑器顶栏那一行改成「相机 › 定位 › 测量 › 判定 › 输出 › 运行」步骤条 + 右端按钮（检测模式藏方案标签、工位下拉、新建装配、精度体检、添加工具；提示区保留；装配排法照旧）。纯模型 InspectSteps 按 ToolCatalog 分类算六步（未做 / 做完 / 标黄 + 原因），标黄那一步点了直接去没过的工具；没有这类工具时工具库只展开这一类并说怎么加。判定 / 输出 / 运行三个步骤页与工作区共用中间那一格：判定页装上下限总表（进页按当前工位重建，同原切页签），输出页装配方参数和结果，运行页是检查单 + 精度体检 + 试跑一帧。工具流程区「上下限」「配方参数和结果」两个页签撤掉；「加工位」改成菜单（加检测工位… / 新建装配工位或继续装配向导）；「添加工具…」挪到工具库标题条。生产态不算步骤条（记录流约 100 ms 一条）
+- **关联功能**: 调机界面重排 P1
+
+### 00:22 - P5-1 评审修正
+- **修改文件**: `src/09界面/装配/AsmSteps.h/.cpp`、`AsmWizardPage.h/.cpp`、`AsmWizardModel.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/09界面/系统页/NewSolution.cpp`、`src/10应用/main.cpp`、`src/tests/TestAsmSteps.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 评审（Opus）严重 1 条：在对位工位 A 改完马上点工位 B，换工位那一下生效 A 的改动、组合根重铺按「留在 A」把左栏拉回 A（被拒时还静默丢了改动；六步页藏起后停手到点同样拉回）——重铺改留在左栏此刻选中的工位（`reloadStationsStayPut`），换工位那一跳里的重铺不嵌套摆、外层摆完补；没生效的明说丢了与原因。重要 3 条：① 拍到过图读最近一帧（重铺就清）、④ 只看最近一次完成（PLC 轮流发拍照与计算会闪）——改成本次运行内记住，一个都没拍过算看不到；有目标+对象而读不到引擎变量时基准算看不到、③ 不打勾；同工位每次摆中间都重问训没训——改成只轻算、露面时排一次重算；重铺期间被挡的整套布局放开后按记录补摆。回退 2 条：A → B → A 回到 A 离开时那一步；没「编辑流程」权限停在 ⑥（阶段板露着）。次要：开拾取补的标定点名连两份记忆查重；新建方案的对位行带上工艺模板与平台。AsmSteps 的翻译小帮手 tx() 换成直接写 translate（i18n.py 只认直接写的字面量）。用例：新场景 alignswitch（换工位生效 / 被拒明说丢了、藏起后到点不拉回、各回各的步、没权限停 ⑥、拍到过 / 算成功过不倒退），wizardref 补基准看不到不打勾，wizard 补「④ 点复检卡留在它上面」，六步判据补基准看不到、算成功过。变异 20 处 18 红（嵌套重铺那一跳同工位重开、结局相同记等价；重铺中途被挡的整套布局只在对话框里闲置登出时走到，没夹具，记取舍）
+- **关联功能**: 对位工位调机（P5）
+
+## [2026-11-03]
+
+### 23:44 - 对位工位改成调机六步（P5-1）
+- **修改文件**: `src/09界面/装配/AsmSteps.h/.cpp`（新）、`AsmStepStrip.h/.cpp`（新）、`AsmTrunkRail.h/.cpp`（新）、`AsmWizardPage.h/.cpp`、`AsmWizardModel.h/.cpp`、`AsmWizardHooks.h`、`AsmMachinePanel.cpp`、`AsmStageBoard.cpp`、`src/09界面/运行画面/RunWindow.h/.cpp`、`src/09界面/系统页/AddStationDialog.h/.cpp`、`NewSolution.h/.cpp`、`src/09界面/编辑器/EditorToolBar.cpp`、`src/09界面/CMakeLists.txt`、`src/10应用/main.cpp`、`StationEdit.cpp`、`src/tests/TestAsmSteps.cpp`（新）、`TestAsmUi.cpp`、`TestAsmWizardModel.cpp`、`TestAcqSequenceUi.cpp`、`TestUiDesignerUi.cpp`、`src/tests/CMakeLists.txt`
+- **修改类型**: 重构
+- **修改内容**: 设计 §5（用户 11-03 21:42 拍、22:13 点头对应表）。装配向导不再盖满整页、不再新建：对位工位在左栏「加工位」里建（框里补「工艺模板」「运控平台」两格，照原型 stationDialog），调机态选中它就是三栏——左栏工位列表 + 对位主干卡（拍照位置 / 标定 / 产品 Mark / 对位求解与闭环 / 复检 / 拾取 / PLC 指令，状态点、摘要、锁定，悬停写背后的流程节点，点卡去那一步），中间六步页（顶上六步步骤条，P1 步骤条行落地前先放页里）：① 拍照位置（模板芯片、位置表、相机同步、采集序列）② 标定（运控平台在这一步）③ 产品 Mark ④ 闭环试对（闭环 / 复检开关、拾取示教、试跑）⑤ PLC 指令（触发、运动输出与各自协议）⑥ 运行（还差什么、精度体检；下面摆阶段板与工步追踪）。六步判据做成纯函数 AsmSteps（看不到训没训不打勾、标了一半黄……），打开工位停在第一个没做完的一步。重铺修了一处闪：改设置生效后组合根重铺，左栏会先选回第一个工位再选回来，三栏整个翻一遍、正在敲的字丢焦点——reloadStations 留在某工位时中途不重摆。工位建好后开拾取，料盘相机补标定点（同新建时每台一个）。「新建装配工位」入口改开「加工位」框（类型选好对位），向导整页与「完成 / 另建一个 / 删除这个工位」退了（删工位走工位列表）。用例：六步判据 12 条、向导场景 15 个按新路改写、新场景 aligngrid（三栏格子、⑥、节点工作区进出、切检测再切回、重铺不藏页）
+- **关联功能**: 对位工位调机（P5）
+
+### 23:10 - 调机态整页右栏（P1 第一刀）
+- **修改文件**: `src/09界面/运行画面/SetupSideColumn.h/.cpp`（新增）、`RunWindow.h/.cpp`、`src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolFlowView.h/.cpp`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/系统页/FirstRunGuide.cpp`、`src/09界面/节点设置/JudgePage.cpp`、`src/09界面/CMakeLists.txt`、`src/tests/TestAsmUi.cpp`、`TestFlowListRows.cpp`、`TestUiDesignerUi.cpp`、`TestSourceRules.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 检测工位调机态改成左 3 / 中 7 / 右 2：工作区（与模板就地那一格）收成中间 7 列，右 2 列整页右栏——上块「参数 · 工具名」选中图像源时装图像源页（一行摘要 + ⓘ 全文、相机区），下块是工作区说明栏整个交过来，最前加「最近一次」（全站每个工具一行 + 工位判定，点一行选中那个工具）。「图像源 · 图集」页签去掉：选中图像源时图集带摆在工作区下方 (6,3,2,7)。装配排法说明栏收回工作区、「最近一次」藏，样子不变。两处指向旧页签的界面文字改写。窗口最小宽靠顶栏最后加入网格压回 1534（依赖加入先后，后面改步骤条要复核）
+- **关联功能**: 调机界面重排 P1
+
+
+### 21:55 - 调机界面重排开工（P0）
+- **修改文件**: `docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md`、`docs/prototypes/调机界面重排/quartz-field-layout.html`、`README.md`、`src/tests/TestBlob.cpp` 等 7 个测试文件、`HANDOFF.md`
+- **修改类型**: 新增
+- **修改内容**: 用户看过原型与真软件对照页、效果原型后拍「按方案开始做，对位另起一轮会话并行，全部做完合回 main 再测」。U5 本地提交 f8119485；并入 claude/determined-bhaskara-d9d370 @ 996c0fc7 对 7 个测试文件的 INFO 取下标修复（那条分支没合进任何地方）；开分支 `ui-field-layout`；写设计（P1 骨架：步骤条行 + 左栏列表 / 画布 + 整页右栏、去左栏页签；P2 参数卡；P3 图像源 / 模板 / 卡尺 / 判定四页；P4 生产缺省去左栏、新建方案相机小签；P5 对位另一会话）与效果原型存档
+- **关联功能**: 调机界面
+
+### 19:40 - 图像源页能改工位触发
+- **修改文件**: `src/10应用/StationEdit.h/.cpp`、`main.cpp`、`src/09界面/编辑器/SourceCameraEdit.h`、`SourceCameraPanel.h/.cpp`、`FlowEditController.h/.cpp`、`src/tests/TestStationEdit.cpp`、`TestToolFlowUi.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 新增
+- **修改内容**: 11-02 裁定 U5「图像源页签能换相机、改触发，与设备页写同一处、进栈」补触发：图像源页相机区最上面一行「触发」（连续 / 软触发 / 硬触发，同设备页总列的三种；此刻是 IO / 通信的列出来能改走，硬触发同步只读、悬停说去装配向导）。组合根 `setStationTriggerOnLine`：没变 = 真 → 产线闸 → 装配动作空闲 → 只改本机检测工位 → 只改成那三种（改成 IO / 通信 / 硬同步各说去哪 / 为什么）→ 绑定预检（共用相机的工位触发方式要一致）→ `Solution::setStationTrigger`（超时、边沿、延时照旧）→ 整份重装 → 重铺。编辑器 `editStationTrigger` 同改相机表一套（草稿先了断、结构快照步一步撤销）；页签名带上触发；说明行改成设备页只剩超时、边沿、IO 与接真相机。评审（Opus）：下拉没展开时滚轮 / 方向键也发 activated（滚一下就改触发、整份重装）——同顶栏配方下拉 NoFocus + WheelGuard；通信必拒却列着——不列；硬同步指错地方、同模式在闸后——按条修；必拒项不灰（读文件工位选硬触发等，拒得干净、说原因）记成取舍
+- **关联功能**: 图像源 / 相机触发
+
+### 18:20 - 模板就地做，取消模板制作页签
+- **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`、`TopBar.cpp`、`src/09界面/模板制作/TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`、`SetupImage.h`、`src/09界面/编辑器/FlowEditController.h/.cpp`、`src/09界面/装配/AsmWizardPage.cpp`、`src/tests/TestAsmUi.cpp`、`TestToolFlowUi.cpp`、`TestTemplatePageController.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 用户 11-03「做粗定位模板要跳转模板制作界面，卡尺不用，应该统一」（= 11-02 裁定 U4）。工作台（检测工位两栏）上选中有模板的工具 → 工作区那一格换成模板页（就地：藏左栏清单，页顶「模板 · 工具」、几份模板的下拉、增删模板、「工具面板」），不跳页；「工具面板」换回这个工具的工作区（输入图、连线、结果、触发），左上「‹ 模板」回来；选了别的工具 / 离开工作台 / 生产态换回工作区。训练统一入口（右栏训练 / 掩模 / 负区域、卡片双击、模板设置、调机态「改模板」）都先走就地；向导里去训练 Mark、编辑区选不中的位置工位 Mark 整页做，页顶「返回向导 / 返回工作台」。顶栏「模板制作」页签不再露。就地时模板页先看工位钉住的调机图（没有退回训练图），在定下来的调机图（配方里记下的 / 图像源的图）上改建模参数马上重训；自动取的最近一张相机帧只进草稿（评审 S1 照守）。评审（Opus）8 条：换工位同名工具静默选回时模板页停在旧工位（改用编辑区的工位、检测→检测换工位补对齐）、自动帧重训、画掩模中途换工具丢笔（不换、退回、底栏说）、用例 if 包断言、偏好调机图多取一轮图、整页没有返回、命名与注释，按条修；全量模板清单入口不再有（取舍，汇报里说）
+- **关联功能**: 模板 / 调机工作台
+
+### 17:04 - 自动档卡尺的调优与追加照抄
+- **修改文件**: `src/09界面/编辑器/FlowEditController.cpp`、`PreviewStrip.h/.cpp`、`src/01视觉内核/取样/TouchSample.cpp`、`src/tests/TestToolFlowUi.cpp`、`TestTouchSample.cpp`、`TestTouchContract.cpp`、`TestEdgeScan.cpp`、`TestFlowCanvasModel.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 16:05 那一刀的闸门红 3 例（取样 / 调优高亮 / 行内输入换工具三个界面场景）查因：新建卡尺缺省改成自动 + 单边后，场景按老缺省（阈值 + 边对）验，场景里新加的卡尺改成显式切阈值档 + 边对。顺带查出两处真缺口并补上：① 自动档卡尺点「调优」会去调阈值（自动档不用阈值，写了白写、顶栏还说已调优）——改成灰着并说原因（悬停提示），`tuneCurrent` 兜底拒绝，换找边方法当场重摆按钮；② 取样 Ctrl 追加卡尺只照抄 σ / 模式 / 取边，阈值档卡尺追加出来变成自动档——再抄找边方法、信噪比门槛、通道，锁定的「指定位置」换成离框中心最近。补「孤立峰没有跨尺度确认不算边」的直测（变异 M1 原来存活）。变异 16 处全红
+- **关联功能**: 卡尺 / 取样与调优
+
+### 16:35 - 原型卡尺改自动找边与波形
+- **修改文件**: `docs/prototypes/从零调试主线/quartz-zero-commission.html`、`index.html`（build.py 生成）、`README.md`
+- **修改类型**: 修改
+- **修改内容**: 「从零调试主线」可点原型升到第 14 版，跟上真软件今天的卡尺改动：找边方式「自动」（新建缺省，DEMO 算法简化版：σ 1/2/4 导数 + 局部噪声，信噪比 ≥ 下限、幅值够显著、跨尺度确认、逐级追到最细尺度、亚像素）/「阈值」；新建卡尺 = 自动 + 单边 + 离框中心最近；取边、通道、信噪比门槛三项（参数名照真软件：找边方法 / 取边 / 首边 / 末边）；图下 DEMO 式波形（拉直区域图、投影、滤波、门槛包络、候选峰、量到的边、锁定位置、悬停读数、图例），单击峰锁边（记件上的点，挪框照样量、挪出框说「不在框里了」），阈值档红线可拖；测量按画面亮度量（曝光 / 增益改了重算：曝光降到 30% 时阈值档 0/40 帧量到、自动档 38/40）。对位 PLC 页去掉「照 BV」字样。Playwright 验收：8 个引导页签「替我做」全绿、真鼠标拖卡尺波形跟着变、Ctrl+Z / Ctrl+Y、390 宽无横向滚动、控制台无报错；发布到原链接（Artifact 第 15 个版本）
+- **关联功能**: 界面原型 / 卡尺
+
+### 16:05 - 卡尺自动找边与 DEMO 波形图
+- **修改文件**: 新增 `src/06检测工具/00公共/EdgeScan.h`（照用户 DEMO 的多尺度信噪比找边，header-only）、`src/09界面/编辑器/CaliperWaveChart.h/.cpp`（卡尺波形图）、`src/tests/TestEdgeScan.cpp`；改 `src/06检测工具/03卡尺/CaliperParams.h/.cpp`（找边方法 / 信噪比门槛 / 通道 / 锁定五项、取边加两档）、`CaliperTool.cpp`（自动档采样与选边、边对、阈值档没量到的诊断、wave 输出）、`src/09界面/主题/ToolCatalog.cpp`（新建卡尺推荐值）、`src/09界面/编辑器/PreviewStrip.h/.cpp`（大图下面的波形图）、`FlowEditController.h/.cpp`（选卡尺画波形、单击峰锁边）、`src/09界面/CMakeLists.txt`、`src/tests/CMakeLists.txt`、`TestCaliper.cpp`、`TestToolFlowUi.cpp`（pinprofile 改看波形图、新场景 wavelock）、两份 .ts
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-03「这个曲线图不友好，不像 visionpro，跟你参考的 demo 也不一样，还有找不到边的情况」，拍「加自动档作新建缺省」。①找边「自动」档照 DEMO（C:\Users\XL\Desktop\DEMO vision/Caliper.cpp）：沿框逐像素采样、横向平均，σ 1/2/4/8 尺度归一化导数，局部 MAD（两侧保护带）算信噪比，跨尺度确认，灰度 / 纹理两通道，按取边规则选（新增「离框中心最近」「指定位置」），在不把邻边平滑到一起的尺度里取最准的；信噪比不够判不可靠、不给数。边对：站得住的边相邻反极性配对（同 measure_pairs），凑不成说清「只找到 N 条、各什么极性」。锁定（波形上单击一个峰）记通道 / 极性 / 尺度 / 位置 / 对比度 / 位置容差 / 信噪比门槛，之后按「同极性 + 位置先验 + 对比度相似」量；比 DEMO 多一道位置门（离锁定位置超过 1.5 个容差的候选不要：锁定的边没了、旁边又有一条一样强的同极性边时 DEMO 会去量旁边那条）。规格缺省仍是阈值档（老卡尺测量值不变），新建卡尺由界面写自动 + 单边找位 + 离框中心最近。阈值档没量到时报文后面接诊断（过阈值的边几条、各什么极性、最强多少）。②卡尺波形图照 DEMO 的 CaliperWaveformView：上面拉直的区域图（横竖同比例、+n 侧在上、太宽只显示中间）与下面的曲线逐列对齐、外延区遮暗；投影黄、滤波绿、± 门槛红虚线（自动档 = 门槛 × 局部噪声随噪声起伏，阈值档 = 阈值直线、照旧能拖）、峰三角（实心可选）、测到的边青线贯穿（不可靠橙色、标信噪比）、锁定位置白虚线、图例、悬停读数；单击峰锁边（一步撤销、改了就跑）。拟合直线那张多条叠画的幅值曲线不动。评审（Sonnet）修：锁定位置改存那条边在参考图上的点（lockRow / lockCol，运行时经基准变到当前图再投到此刻的框上——原来存「离框起点多远」，挪框 / 改框长 / 基准带尺度就对不上；框挪开够不着它时说「不在框里了」）；补上 DEMO 的纹理边自动加宽到半宽 15；选边门槛跟着信噪比门槛降（低于 5 原来不起作用）；波形里锁边要写的值改用同一个 lockAt；各尺度只算一遍共用（边对每帧原来每个种子整套重算）；彩图只裁框附近转灰度；采样点设 400 万上限；边对档报文补「量不到边对」前缀；框中心出图时波形图上说一句；阈值档波形列出幅值 1–2 的峰；隐藏的 sigma 不再拦改框；拖线状态在换数据时复位
+- **关联功能**: 卡尺调参、找边可靠性、调机画面
+
+### 15:40 - 合入 k123（三刀删 BV）
+- **修改文件**: 合并提交 c173f18e；解冲突 `src/10应用/main.cpp`（钩子工厂留本分支的位置、reassemble 用 k123 的新签名）、`resources/i18n/quartz_en.ts`（取 k123、重新 update 后补回 P1 英文）、`DEVLOG.md`、`HANDOFF.md`；构建目录删陈旧插件 quartz_tool_bvroughlocate.dll
+- **修改类型**: 合并
+- **修改内容**: 用户 11-03 拍「BV 粗定位：等另一个会话合完」。另一会话把三刀合在 k123-into-audit（75317bd2，含 a24f40dd），本分支此后又有 P1，做一次 --no-ff 合并。合并后全目标构建 0 警告，相关 138 例全过；全量随 P2/P3 一起跑
+- **关联功能**: 删 BV、原型对照
+
+### 14:12 - 单工位多相机
+- **修改文件**: `src/10应用/StationEdit.h/.cpp`（setStationCamerasOnLine）, `src/10应用/main.cpp`（工位编辑钩子工厂挪前共用、图像源页改相机表钩子、从机不给）, `src/09界面/编辑器/SourceCameraEdit.h`（fnSetStationCameras）, `src/09界面/编辑器/SourceCameraPanel.h/.cpp`（加 / 移除相机、读哪台列全、新增一台）, `src/09界面/编辑器/FlowEditController.h/.cpp`（改相机表一步结构撤销、图像源自成一支自动配相机、页面签名）, `src/09界面/工具流程/ToolConnect.h/.cpp`（图像源不接锚点）, `src/09界面/系统页/NewSolution.h/.cpp`（inspectionCamerasOf）, `src/09界面/系统页/AddStationDialog.h/.cpp`、`NewSolutionDialog.h/.cpp`（台数）, `resources/i18n/quartz_en.ts`, 用例 `TestStationEdit`、`TestNewSolution`、`TestUiDesignerUi`（stlist、新建方案）、`TestToolFlowUi`（新场景 multicam）、`TestSourceRules`（折行预算）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-03「我无法配置单工位 4 相机，你这个只能单工位单相机」。内核早支持一个工位多台相机，缺的是界面：图像源页加「＋ 加一台相机」、第二台起「移除」（有图像源在读时灰着点名），每个相机来源的图像源都列「读哪台」（单相机也列），下拉里可选方案里别的相机（加进本工位）或「＋ 新增一台相机」；改相机表走组合根（产线闸 → 没有的记成模拟相机 → 换表 → 顺带改读 → 重装 → 重铺），一步结构撤销；对位 / 从机 / 读文件 / 多帧采集工位拒并说去哪改。工具库再加的图像源自成一支（原来接在最后一个工具后面，下游卡尺会沿首前驱跟到上一台相机的匹配基准），自动读空着的相机，都在读了就给工位加新相机（另一步撤销）。加工位 / 新建方案框加「台数」，补的先挑目录里空着的、不够起「相机N」。评审（Sonnet）修：改表前在副本上比相机绑定问题、只拦新带进来的（同一台相机被触发方式不同的工位共用会让重装失败、产线进出错态；下拉里标出「某工位也在用」）；移除时也看同一流程别的配方里有没有图像源在读它（相机表在流程层、读哪台在配方层）；只看被去掉的相机、读文件的图像源不算；插图像源时接新相机被拒的原因上顶栏；空着的正是第一台时参数留空；做的方向也让设备窗口跟上；从机悬停说「在主机的方案里改」
+- **关联功能**: 多相机检测工位、图像源、撤销
+
+### 14:12 - 合入修复分支 a24f40dd、终态闸门
+- **修改文件**: 合并提交（`k123-into-audit` 再 `--no-ff` 合 `fix/full-audit-1029` @ a24f40dd）；解冲突 `DEVLOG.md`（两条都留、按时间倒序），`src/tests/TestShapeMatch.cpp` 自动合并；`HANDOFF.md` 顶上加一行
+- **修改类型**: 合并
+- **修改内容**: 修复分支在第一个合并提交之后又进了 a24f40dd（轮廓匹配从轮廓建模的参考点与从图像一致）。核过与第 3 刀的交点：老方案 BV 粗定位换算出来的形状匹配节点不写「模板提取」键，按规格缺省「从图像」，不受「自动」与这次参考点修正影响。终态闸门：全目标构建 0 错 0 警（插件 47 个）；全量 4267 例 ×2 全过（10 例按约定跳过）；i18n 未译 0、漏包 0；节点健康 demo_assembly（27 节点）/ grid_demo（20）/ t1_demo（11）PASS（aa_corner 读桌面「红外同轴光 AA区(1)(1)/21」，该目录没解开，图像源 20/20 无图，环境原因，同 10-10 记录）
+- **关联功能**: 删 BV、位置修正退役、轮廓匹配
+
+### 13:25 - 三刀合进修复分支（新分支）
+- **修改文件**: 合并提交（分支 `k123-into-audit`，从 `fix/full-audit-1029` @ d103701f 开，`--no-ff` 合 `k3-remove-bv` @ ee5f6e24）；解冲突 `src/01视觉内核/RecipeDoc.h/.cpp`、`CMakeLists.txt`、`NodeRefs.cpp`、`src/10应用/main.cpp`、`src/09界面/编辑器/FlowEditController.cpp`、`系统页/FirstRunGuide.cpp`、`src/tests/TestFieldDecl.cpp`、`DEVLOG.md`、两份 .ts；跟着改 `src/tests/TestLegacyLocate.cpp`（三处调用补空位 + 新用例）
+- **修改类型**: 合并 / 修改
+- **修改内容**: 用户 11-03「合进修复分支」→「先在新分支上合」（修复分支检出在 p3-visual 工作树、那里有没提交的改动，不动它）。`loadSolutionFile` 两边各加的提醒出参都留：第 9 位 `pRetired`（摘位置修正，「工具退役」）、第 10 位 `pUpgraded`（换算，「方案换算」）；装载顺序定为先换算、后摘——摘位置修正时提醒要点名下游跟谁，老 BV 粗定位得先换成形状匹配才认得出（新用例钉住主文件与备份两条路）。基准提供者表 Fixture、BvRoughLocate 都去掉，算子 49 → 47。钉图「结果来历」改回按 flowSig 算（git 没标出的语义冲突：第 3 刀改成按 req.flow 算，修复分支 P4b 在 req.flow 上开了 outputProfile，按它算结果永远像过时）。构建目录里残留的 `quartz_tool_fixture.dll` 删掉（CMake 不建了但文件还在，会让插件个数和导出的显示串多出位置修正）。闸门：全目标 0 错 0 警；变异 5 处全红；i18n 未译 0、漏包 0；全量与节点健康在合入 a24f40dd 之后跑
+- **关联功能**: 删 BV、位置修正退役、老方案兼容、钉图调机
+
+### 12:35 - 从轮廓建模参考点修正
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.h/.cpp`, `src/tests/TestShapeMatch.cpp`
+- **修改类型**: 修改
+- **修改内容**: 真界面走查（快照里用户那份配方1，模板提取换成「自动」）发现同一张调机图上匹配的行 / 列跳了约 75 px。根因：HALCON 对从轮廓（XLD）训的模型，缺省参考点是轮廓外接轴向矩形的中心，从图像训的是训练域重心；原点偏移原来一律按重心下发，从轮廓时参考点偏到外接矩形中心，基准跟着偏、下游框整体挪走（09-20 起的从轮廓档就有）。改为按模型自己的缺省参考点下发偏移，参考点恒为「重心 + 偏移」（或十字架）；从轮廓训的把缺省参考点写进训练摘要（tplDefaultRow / Col），两条读回路径按它下发。修后同一张图上从图像 2895.68 / 1521.96 → 自动 2894.75 / 1522.32（< 1 px，是两份模型真实的位姿差）。老的从轮廓资产（摘要里没这个键）读回照旧，重训一次才换成新口径
+- **关联功能**: 轮廓匹配建模、定位基准
+
+### 11:29 - 位置修正整个删掉
+- **修改文件**: 删 `src/06检测工具/17位置修正/`（6 个文件）、`src/01视觉内核/abi/FixtureRef.h`、`src/tests/TestFixture.cpp`；新增 `src/01视觉内核/RetiredTools.h/.cpp`、`src/tests/TestRetiredTools.cpp`；改 `src/01视觉内核/RecipeDoc.h/.cpp`（loadSolutionFile 装成后摘退役节点）、`NodeRefs.cpp` / `NodeRefCheck.cpp` / `InstanceRegions.h/.cpp`（登记与体检去掉位置修正）、`src/10应用/main.cpp`（开机 / 换型报警「工具退役」+ 审计）、`src/09界面/编辑器/FlowEditController.h/.cpp`（删设基准 / 来源下拉 / 自动接来源；借前驱基准前核提供者上一轮出没出基准）、`FlowCanvas.h/.cpp`（删 setLinkHook）、`工具流程/ToolWorkspace*.h/.cpp`、`ToolConnect.h/.cpp`、`主题/ToolCatalog.cpp`、`工具目录/ToolWizard.h/.cpp`、`系统页/FirstRunGuide.cpp`、`节点设置/RegionPage.cpp`、`06检测工具/22几何校正/RectifyParams.cpp`、两份 README、`recipes/aa_corner.json`、CMake 三处、十余个用例、两份 .ts
+- **修改类型**: 删除 / 新增 / 修改
+- **修改内容**: 用户 11-03「这个位置修正老是要跑一帧，或者你把位置修正删了，所有形状匹配，轮廓匹配后面的工具都会根据粗定位来修正」，拍板整个删掉。老方案装载时把位置修正摘掉，出边改从它的首前驱出发并放在原位（后继的首前驱先后、基准接力、条件默认支都不变），群组成员去掉、方案置脏；每摘一个报警一句（下游现在跟谁 / 上游没匹配按图像坐标量 / 谁读了它的输出）并记审计。顺带修一个删掉位置修正后露出来的缺陷：在图上画框时本工具没记基准、沿首前驱借来的基准，若链上提供者上一轮没跑成（没训练），借到的是接力节点记下的单位阵，会把框按错的坐标写进参考系——现在提供者明确没跑成就不借、自动试跑后照实拒。代价（用户知情）：用找圆 / 拟合直线拼基准、不用模板的路没了，要不用模板的几何定位用找顶点「输出基准」
+- **关联功能**: 定位基准、老方案兼容、调机画框
+
+### 10:36 - 轮廓匹配模板提取加「自动」
+- **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`（模板提取加 auto 档、升到常用档）, `src/06检测工具/02形状匹配/ShapeMatchTool.h/.cpp`（自动档判据与改走从轮廓、训练摘要记实际走了哪条）, `src/09界面/主题/ToolCatalog.h/.cpp`（新建节点推荐值 newNodeParams）, `src/09界面/编辑器/FlowCanvasModel.cpp`（新建节点套推荐值）, `src/09界面/模板制作/TemplateParamRows.cpp`（场景一句话说自动走了哪条）, `src/tests/TestShapeMatch.cpp`, `src/tests/TestFlowCanvasModel.cpp`, `src/tests/TestTemplateParamRows.cpp`, `src/tests/TestPropertyModel.cpp`, `resources/i18n/quartz_en.ts`, `resources/i18n/tools_en.ts`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-03「轮廓匹配杂点太多还要人工优化」。「模板提取」加「自动（碎点多就改从轮廓）」并从专家档挪到常用档：先按图像训，首层碎段（短于 20 点的轮廓）点数占比 ≥ 50% 就改走从轮廓（canny + 按长度 / 幅值扔碎段），从轮廓那份点数不够或提不出点就留按图像的。判据实测：用户三张红外同轴光 AA 区图 78–85%，HALCON 例图干净件 0–30%（满是颗粒的 ic.png 65%）；截图那张从图像 5734 条轮廓 → 从轮廓 7 条。规格缺省仍是从图像（老方案缺键照旧、不悄悄重训），新建节点由界面写自动；训练摘要多记 modelSourceApplied / autoShortPct（只在自动档写）
+- **关联功能**: 轮廓匹配建模、模板去杂点
+
+### 09:30 - 换算提醒挂报警台账
+- **修改文件**: `src/01视觉内核/RecipeDoc.h/.cpp`、`src/10应用/main.cpp`、`src/tests/TestLegacyLocate.cpp`、`resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 上机准备时发现老方案的三类换算提醒（BV 粗定位换形状匹配、pcLinkBv 换 pcLink、对位配置段拿掉）开机与换型都只进日志、界面看不到。`loadSolutionFile` 加可选出参 `pUpgraded`（换算说明：给了只进它、不进一般告警；没给照旧并进 pWarn，无头写日志；两张都不给 = 比对读不记审计），主文件与备份两条路的三步换算收进 `upgradeLegacyStorage`；main 开机（排到事件循环起来后）与换型（当场）把它挂报警台账（警告、来源「方案换算」，日志照写）。其他装载告警照旧只进日志（每次打开都会有、多数没翻译）。新用例 1 例（主路 / 无头 / 只给换算说明 / 比对读 / 退备份五段）；变异 6 处、全量两遍见提交说明
+- **关联功能**: 方案装载、报警台账（用户 11-03 拍：只挂换算提醒）
+
+### 01:17 - 第 3 刀 P4：闸门与收尾
+- **修改文件**: `src/tests/TestLegacyComm.cpp`、`src/tests/TestLegacyAlign.cpp`（INFO 改记拷贝：doctest 的 INFO 惰性求值，后面清了告警表再有断言失败会越界取下标、Debug 断言弹框把整个进程挂住——变异 M17 挂了 40 min 才暴露）, `docs/界面与原型操作对照-2026-11-02.md`（第 3 刀标完成、写提交号）
+- **修改类型**: 修改
+- **修改内容**: 变异 23 处全红（端口按类型读列 / 行、角度翻号、三份换算的取整 / 偏移 / 钳位 / 翻号 / 置脏 / 审计 / 装载两条路、改表认老类型、开门清图幅、产线控制配置换算）；全量两遍、i18n 0 未译 0 漏包、节点健康三份方案
+- **关联功能**: 闸门
+
+## [2026-11-02]
+
+### 23:55 - 第 3 刀 P3：删 BV 内核、工具与通讯口径
+- **修改文件**: 删除 `src/01视觉内核/对位/引擎/`、`导入/`、`配置/`、`协议/`（BvLink、BvCommandTable、BvParamDecode、BvRegisterMap）、`数学/AlignSizeCheck.*`、`BvNumeric.*`（quartz_align 库删除，只剩 quartz_align_math）、`src/06检测工具/48粗定位/`、`00公共/Bv*.h`、`abi/BvProductTable.h`、`src/04通信/协议/KeyencePcLinkBv.*`、约 30 个 BV 用例文件与 `tests_data/bv_import`；挪 / 改名 `对位/引擎/IPositionPort.h` → `装配/IPositionPort.h`（收窄到 snapAndSearch / imageSize，去品种号、候补、Gamma、辅助点、取图变换）、`对位/协议/IBvWordIo.h` → `运行时/IWordIo.h`（`vision::IWordIo` / `WordIoError`，D3）；新增 `src/01视觉内核/LegacyComm.*`（pcLinkBv 通道换 pcLink，D2）、`LegacyAlign.*`（方案 align 段丢掉、点名它生成的位置工位）及用例 `TestLegacyComm`、`TestLegacyAlign`、`TestMasterChannelExt`（原 TestMasterChannelBv 去 BV 部分）、`TestFakePlcExt`；修改 `04通信`（删开链路路径、超时保链 keepLinkOnTimeout 与心跳重开、迟到应答防护）、`Solution`（删 align 成员与改名联动）、`RecipeDoc.cpp`（装载两条路再调两个换算）、`LineControlService.cpp`（机器级配置里的 pcLinkBv 读时换算）、`AssemblerPositionPort`（开门清图幅缓存）、`LineRuntime`（去 bStartAlign）、`SolutionAssembler`（去 setBeforeTeardownHook）、`AsmCreate`（去「PLC · BV 兼容」选项）、`LegacyLocate.cpp`（比对读盘不记审计）、登记处 NodeRefs / InstanceRegions / ToolCatalog、各 CMakeLists、两份译文、`CONTEXT.md`、`docs/adr/0006`（已被推翻的修订）
+- **修改类型**: 删除 / 修改 / 新增
+- **修改内容**: 对照文档 U2 删 BV 第三步：BV 内核、粗定位插件、基恩士 BV 口径与超时保链整套删掉；老数据打开时各换算一次、提醒一次（比对读盘不记审计）。保留对位数学库、两个接口头、docs/reference/bettervision。全目标构建 0 错误 0 警告
+- **关联功能**: 装配对位、通讯、配方装载兼容
+
+### 22:28 - 第 3 刀 P2：删 BV 界面与组合根接线
+- **修改文件**: 删除 `src/09界面/对位页/`（整个目录 25 个文件）、`src/07适配层/AlignBridge.h/.cpp`、`src/10应用/AlignAssembler`、`AlignWiring`、`AlignProductOps`、`AlignImport`、`BvTemplateWiring`、`ManualPickBroker`（各 .h/.cpp）；新增 `src/10应用/ChannelWordIo.h/.cpp`（原 BvChannelWordIo 挪出改名，D3）、`src/tests/TestChannelWordIo.cpp`；修改 `src/09界面/模板制作/*`（去品种维度、BvSlot、按品种分开 / 拷给其他品种、BV 钩子）、`src/09界面/节点设置/*`（BV 只读闸、取图变换同步）、`src/09界面/运行画面/RunWindow`、`TopBar`、`StationGrid`、`图像视图/*`（对位子页、顶栏「对位」、手动选点、FCPI 显示过滤）、`src/09界面/布局/ScreenLayout`、`UiCatalog`、`UiDoc`（对位面板退役：旧布局里的 align 静默丢掉）、`src/08权限/Capability.h/.cpp`（EditAlign 退役，11 号空着、后面钉值）、`src/10应用/main.cpp`、`LineSteps`、`HeadlessRunner`、`PrecisionWiring`、`AssemblyAssembler`、`LineControlService`、`src/09界面/装配/AsmWizardHooks.h`、`AsmWizardPage.cpp`、`PropertyPanel`、`IconNames.h`、两份 README、`resources/i18n/quartz_en.ts`（清过时译文、补 4 条）；用例删 TestAlignAssembler / AlignImport / AlignWiring / AlignUi / AlignWindow / AlignViews / AlignRunAssist / AlignP25bWiring / BvTemplateEdit，改模板页、节点设置、布局、权限、产线步骤、源码规则等相关用例
+- **修改类型**: 删除 / 修改 / 新增
+- **修改内容**: 对照文档 U2 删 BV 第二步：BV 对位页、对位引擎接线、BV 导入、按品种模板、手动选点、FCPI 全部从界面与组合根拿掉（内核与 48粗定位插件留到 P3）；全目标构建 0 错误 0 警告
+- **关联功能**: 运行画面、模板页、编辑器、产线步骤、权限
+
+### 21:49 - 第 3 刀 P2：编辑器删 BV 接线
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`（删 BV 模板条 / 说明栏「BV 模板」页 / 按品种写回与推迟欠账 / 取图变换工作图与同步 / 提交闸 / 卡尺随动预览；公开口 setBvTemplateHooks、openBvTemplate、bvTemplateBar、runBvProductOp、bvSyncTransfer 删除；「参数」页签直接是属性面板；settleDraftChoice 并回 settleDraftBeforeRecipeSwitch）, `UndoSession.h/.cpp`（删只给 BV 推迟写回用的 amendTop 与快照步的页签标记）, `EditorToolBar.h`、`EditorStationList.h`（注释）；用例：删 `src/tests/TestBvTemplateUi.cpp`（CMakeLists、TestMain 的 --ui-child 入口、TestSourceRules 文件表一并去掉），其中与 BV 无关的工位下拉两条（m2 / m11）挪进 `TestToolFlowUi.cpp` 场景 stationlist；`TestUndoSession.cpp` 删 amendTop 用例；`TestAsmUi.cpp` 删 BV 条那一段断言
+- **修改类型**: 删除 / 修改
+- **修改内容**: 对照文档 U2 删 BV 第二步（界面与接线）：编辑器不再包含 对位页/ 下的任何头；非 BV 节点的改参、撤销、框选、训练、掩模路径行为不变（只去掉 BV 分支）。没有构建、没有跑用例
+- **关联功能**: 流程编辑器、撤销会话
+
+### 21:29 - 第 3 刀 P1：Mark 改形状匹配
+- **修改文件**: 新增 `src/01视觉内核/LegacyLocate.h/.cpp`（老方案 BV 粗定位节点换形状匹配：输入图连线、训练图、训练框（几何框转外接矩形、角点取整）、参考点（原点偏移保住）、掩模、门限、搜索角带过去；固定点 / 掩模另行点名）, `src/01视觉内核/CMakeLists.txt`, `src/01视觉内核/RecipeDoc.cpp`（loadSolutionFile 主文件与备份两条路都换）, `src/01视觉内核/装配/AsmTrunk.cpp`（位置工位 Mark 缺省类型 ShapeMatch；老 BvRoughLocate 也认得换定位方式）, `src/10应用/AssemblerPositionPort.cpp`（形状匹配读 col / row、角度翻号成 BV 约定）, `recipes/demo_assembly.json`（生成器重写：4 个 Mark 是形状匹配）, 用例 新增 `src/tests/AsmMarkParams.h`、`src/tests/TestLegacyLocate.cpp`，改 `AsmImageRig.h`（Mark 配形状匹配、建夹具时先写参考图）、`TestAsmDemo.cpp`（共用参数、BV 换算后全流程验收）、`TestAsmTrunk.cpp`、`TestAsmSlots.cpp`、`TestAsmAutoTune.cpp`、`TestAsmUi.cpp`、`TestAsmAssembler.cpp`, `src/tests/CMakeLists.txt`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 对照文档 U2 删 BV 第一步：装配位置工位的产品 Mark / 标定点不再用 BV 粗定位。精度验收：图像级 N = 1 / 2 / 4 真实残差 0.0004–0.0007 mm（限 0.005），演示方案 0.0023 mm（BV 时 0.0013），按 BV 老存法出的演示方案经换算后同为 0.0023 mm、不用重新框选
+- **关联功能**: 装配对位、配方装载兼容
+
+### 19:33 - 第 2 刀闸门：源码规则两条与变异补强
+- **修改文件**: `src/09界面/装配/AsmBoardRows.cpp`（「未设基准」去掉 ⚠ 符号，P3-b）, `src/09界面/装配/AsmRefPanel.cpp`（排间距取刻度令牌，P3-i）, `src/10应用/AssemblyAssembler.cpp`（照抄 / 全空只在 bCopy 一处取舍）, `src/tests/TestAsmUi.cpp`（改了又改回去再离开不写）, `resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 全量两遍都只红 TestSourceRules 两条（符号图标、间距字面量），照规则改；变异 22 处里两处存活：M7 用例没走到「改过但同值」、M21 是等价写法——补用例、去掉重复取舍后复跑都红
+- **关联功能**: 界面规范、变异闸门
+
+### 18:28 - 第 2 刀评审修正（两轴评审）
+- **修改文件**: `src/09界面/装配/AsmRefPanel.h/.cpp`（交界面显示时记下的 owner、owner 变了作废没写的数）, `src/10应用/AssemblyAssembler.h/.cpp`（forkAssemblyRecipeVars：从 main.cpp 挪来；只读读源、不另存 .bad；源配方还没迁过读旧的当前品种文件）, `src/10应用/main.cpp`（只剩一行调用）, `src/01视觉内核/装配/AsmTrunk.h/.cpp`（positionStationOf 收拼法）, `src/09界面/运行画面/RunWindow.h/.cpp`（feedTile 头注释归位、RefMark 小结构、重取间隔起名）, `AsmRobotListener.cpp`、`AsmWizardPage.cpp`、`AsmPlcCodec.h`、`AsmRobotProtocol.h`（品种字段文字按 D3）, `AsmInspector.h`、`AsmVarsUndo.cpp`、`AsmRuntime.cpp`（改名后过时注释）, `CONTEXT.md`、`src/01视觉内核/README.md`、`docs/adr/0004`、`0014`（品种并进配方的修订）, 用例 `TestAsmUi`（换配方后旧界面敲的数被拒、没写的数作废）、`TestAsmAssembler`（分叉函数）、`TestAsmTrigger`（D3 报文写 1）, `resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: Spec 轴：设基准原来在写的那刻现取 owner、永远核得上，换配方后旧界面敲的数会写进新配方；另存为分叉读坏源会另存 .bad、源配方没迁过会写成空的。Standards 轴：组合根不放业务逻辑、注释错位与过时、术语表 / README / ADR 还写按品种
+- **关联功能**: 装配引擎变量、配方另存为、术语
+
+### 18:05 - 第 2 刀 P3：另存为带引擎变量与基准十字
+- **修改文件**: `src/01视觉内核/装配/AsmVars.h/.cpp`（asmForkedVars）, `src/01视觉内核/RecipeManager.h/.cpp`（setAssetForker：新配方文件写成后调，带不过去的接进结尾提醒）, `src/10应用/main.cpp`（照抄当前：基准 / 补偿 / 拾取示教照抄、EWMA 与每一拍清掉；全部缺省不带）, `src/09界面/装配/AsmBoardRows.h/.cpp`（asmRefOverlays）, `src/09界面/运行画面/RunWindow.h/.cpp`（位置工位那一格叠基准十字，至多每 500 ms 重取基准）, `resources/i18n/quartz_en.ts`（+46 条）, `src/tests/TestAsmVars.cpp`、`TestAsmBoardRows.cpp`、`TestRecipeManager.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-02 拍 D2：另存为新配方「照抄当前」把装配引擎变量带进新配方的资产目录（设定照抄、学到的与每一拍的清掉）；原型的基准十字画在上料相机那一格（信息色两段 +「基准 <位置>」）
+- **关联功能**: 配方另存为、装配上料定位
+
+### 17:55 - 第 2 刀 P2：品种并进配方
+- **修改文件**: `src/01视觉内核/装配/AsmVars.h/.cpp`（一个实例一个文件 + owner；asmRecipeVarsFile / asmLegacyProductVarsFile / asmMigrateLegacyVars）, `AsmRuntime.h/.cpp`（去 selectProduct 与品种出口；open 时迁旧的当前品种文件；四个改动接口核 owner）, `AsmTriggerHub.h/.cpp`（D3：品种字段只认不换，2 起回错误码 3）, `AssemblyDef.h/.cpp`（去 setAssemblyProduct，品种表只读）, `AsmToolsCalib.cpp`、`AsmToolsPick.cpp`（审计取 owner）, `src/10应用/AssemblyAssembler.h/.cpp`（引擎变量按 assetPrefixOf 放；去品种出口）, `AsmMachineWiring.cpp`（读盘按配方）, `main.cpp`（去换品种钩子与品种出口）, `src/09界面/装配/AssemblyHooks.h`、`AsmWizardHooks.h`、`AsmStageBoard.*`、`AsmDashboard.*`（去品种下拉）、`AsmInspector.*`、`AsmVarsUndo.*`, `src/09界面/运行画面/RunWindow.cpp`, 用例 `TestAsmEngine`（迁移）、`TestAsmEwma`、`TestAsmTrigger`、`TestAsmVars`、`TestAsmVarsUndo`、`TestAsmAssembler`、`TestAsmDef`、`TestAsmTargetRef`、`TestAsmTools`、`TestAsmMachine`、`TestAsmPickSection`、`TestAsmUi`
+- **修改类型**: 修改 / 删除
+- **修改内容**: 对照 U1 / B4：基准、补偿、EWMA、拾取示教从 recipes/assembly/<工位>/<品种>.vars.json 改到 recipes/<配方资产前缀>/assembly/<工位>/vars.json，换配方就换；旧的当前品种文件第一次打开复制过来（不移动，点名没迁的）；看板与阶段板的品种下拉去掉；PLC / 机械手报文品种字段写 0、1 或装配定义里记着的那个照常，别的回错误码 3 指路配方号
+- **关联功能**: 装配引擎变量、换型、PLC / 机械手协议
+
+### 17:40 - 第 2 刀 P1：基准控件挪进检查器
+- **修改文件**: `src/09界面/装配/AsmRefPanel.h/.cpp`（新增）, `AsmInspector.h/.cpp`（「拍照定位·对象」页基准段）, `AsmWizardPage.h/.cpp`（第 4 步换成同一面板，去掉「填入」）, `AsmBoardRows.h/.cpp`、`AsmStageBoard.cpp`（卡片顶上「未设基准」）, `AssemblyHooks.h`（fnImageSize）, `src/10应用/main.cpp`, `src/01视觉内核/装配/AsmStepCore.cpp`、`AsmTriggerHub.cpp`、`src/09界面/装配/AsmPositionTable.cpp`（文字指路检查器）, `src/09界面/CMakeLists.txt`, `src/tests/TestAsmUi.cpp`（场景 inspref，wizardref 去「填入」）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 对照 A8：设基准原来只在向导第 4 步、数框还要点「填入」，新建方案建出的上料工位不进向导就是死路；抽成共用面板放进检查器，数框改完离开或停手 0.8 s 就写进去、同值不写，进撤销栈
+- **关联功能**: 装配上料定位
+
+### 15:45 - 钉图 P4：改了就跑开关、幅值曲线回主界面
+- **修改文件**: `src/09界面/编辑器/EditorToolBar.h/.cpp`（「改了就跑」开关）, `src/09界面/编辑器/FlowEditController.h/.cpp`（开关写设置记审计、露面同步；refreshProfileChart；本地试跑请求里打开 outputProfile；单键改参撤销说法）, `src/09界面/编辑器/PreviewStrip.h/.cpp`（大图下面的 ProfileChart）, `src/09界面/节点设置/ProfileChart.h`（用例读数）, `resources/i18n/quartz_en.ts`, 用例 `TestToolFlowUi`（pinlive ③ 开关、②b 撤销说法；新场景 pinprofile）
+- **修改类型**: 修改
+- **修改内容**: 用户 11-02「开关保持开，调机画面放个可见开关，还有我的曲线图你怎么搞没了」。顶栏「试跑一帧」旁加「改了就跑」（与系统设置同一个设置、记审计、打开时补跑结果旧了的）；幅值曲线从节点设置窗口搬到大图正下方，选中卡尺 / 拟合直线就露，不用再勾「输出幅值曲线」（只在本地试跑请求里打开），拖阈值线写回阈值（可撤销、当场重算）；单键改参的撤销说法由「粘贴参数到「X」」改成「改「X」的 参数名」
+- **关联功能**: 调机、卡尺调参
+
+### 13:50 - 第 1 刀 P1d：过时文字与译文
+- **修改文件**: `src/01视觉内核/RecipeManager.cpp`（没有 N 号配方）, `src/09界面/运行画面/RunWindow.cpp`（已切到 N 号配方、生产态先切到「调机」）, `TopBar.cpp`（新建方案悬停、模板设置悬停）, `src/09界面/系统页/NewSolutionDialog.cpp`、`FirstRunGuide.cpp`（三页按两栏界面与钉图重写）, `src/09界面/编辑器/EditorToolBar.cpp`（装配向导五步）, `src/09界面/模板制作/TemplatePage.cpp`（调机态训练悬停：变差也照用）, `resources/i18n/quartz_en.ts`, `src/tests/TestRecipeManager.cpp`
+- **修改类型**: 修改
+- **修改内容**: 对照清单第四节：「方案 / 配方」混用、「配方…」按钮早只剩图标、「设置」改名「调机」、「取消退回」已没有、装配向导四步 → 五步、首次引导还写流程画布与「取消退回」、调机态训练悬停还写「不过线上照旧」，逐条改成现在的界面；英文译文 17 条补齐（i18n 未译 0、漏包 0）
+- **关联功能**: 界面文字、翻译
+
+### 13:25 - 第 1 刀 A9：装配出厂保留右栏页签
+- **修改文件**: `src/09界面/布局/ScreenLayout.cpp`（defaultAssemblyLayout 看板 6 行 + 页签）, `LayoutSet.h/.cpp`（p1AssemblyFactoryLayout）, `UiDoc.h/.cpp`（页签候选加检查项、认旧装配出厂）, `src/09界面/运行画面/SideTabsPanel.h`（注释）, `src/tests/TestScreenLayout.cpp`、`TestUiP1.cpp`、`TestUiDoc.cpp`
+- **修改类型**: 修改
+- **修改内容**: 对照清单 A9：方案里有装配工位时出厂布局原来把判定、检查项、右栏页签全藏，混线时报警 / 历史 / 检测检查项都看不到。改成装配看板占右栏上 6 行、下 2 行右栏页签（模板 / 历史 / 报警 / 检查项）；页签候选加检查项（没单独摆就收进来，排最后）；没动过「界面」的旧装配出厂自动换成新的，人改过的原样
+- **关联功能**: 生产画面、布局
+
+### 13:15 - 钉图 P3：真界面走查三处修复
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`（撤销 / 重做后补跑、预览条露面补跑、整条那一支只补结果旧了的）, `src/09界面/工具流程/ToolFlowView.cpp`（底部试跑合计改会让路的 chip、不撑左栏）, 用例 `TestToolFlowUi`（pinlive 加 ⓪ 收着不跑 / 露面补跑、底部那句不改宽度、②b 撤销重做重算）
+- **修改类型**: 修改
+- **修改内容**: 在快照上按用户早上那份「test」方案走查。撤销 / 重做参数后自动按旧值重算（只旧了一个就单跑它）；程序停在产线画面时载入的工位，切进调机时补跑整条（结果都新就不跑）；单跑那句长、整条那句短不再让左栏宽窄跳、大图在手底下挪
+- **关联功能**: 调机、本地试跑
+
+### 13:05 - 第 1 刀 A10：换型前点名没训练的工具
+- **修改文件**: `src/01视觉内核/RecipeManager.h/.cpp`（recipeSwitchPrompt 加 lstUntrained）, `src/09界面/模板制作/TemplateAccess.h/.cpp`（untrainedTemplateNodesInRecipe）, `src/09界面/运行画面/RunWindow.cpp`（requestRecipeSwitch 先读目标配方、按钮「仍然切换」）, `src/tests/TestRecipeManager.cpp`、`TestTemplateStatus.cpp`
+- **修改类型**: 修改
+- **修改内容**: 对照清单 A10：顶栏换配方时先按路径读一眼目标配方（loadSolutionFile，不切过去、不报警、不记审计），确认窗点名里面没训练的模板工具；在跑时说切完自动重启后会一直判 NG，停着说启动前先训练，按钮改「仍然切换」、缺省仍是取消。PLC / 远程换型照旧不问（开线 WARN 留底）
+- **关联功能**: 换型、配方
+
+### 12:45 - 第 1 刀 A5：角度越界说清、缺省 ±5°
+- **修改文件**: `src/07适配层/BacktestJudge.h`（EvalOutcome 全角度四字段）, `src/09界面/模板制作/TemplateEffect.h/.cpp`（bAngleOutside、越界结论、「正在全角度再找一次」）, `TemplateEffectBar.cpp`（越界针 NG 色）, `TemplatePageController.h/.cpp`（wantsWideRetry / startWideRetry：没找到且范围不满一圈时后台全角度再评一次）, `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`（起始角 −5、范围 10）, `src/tests/TestTemplateEffect.cpp`、`TestTemplatePageController.cpp`、`TestShapeMatch.cpp`
+- **修改类型**: 修改
+- **修改内容**: 对照原型（docs/界面与原型操作对照-2026-11-02.md A5）：形状匹配在模板页没找到时，后台把角度窗放到整圈再找一次，找到且在蓝带外就点名「这件转了 x°，不在查找范围 a°～b°」、针画红；只是诊断，节点参数不动、作业忙就作罢。用户 11-02 选新建节点角度缺省改成对称 ±5°（原 09-21 定的 0 / 5 只查正方向），老方案存着显式值不变
+- **关联功能**: 模板制作、形状匹配
+
+### 12:05 - 钉图 P2：改了当场重算
+- **修改文件**: `src/09界面/编辑器/FlowEditController.h/.cpp`（去掉先试跑门槛、自动重算种类与补跑、结果来历、记录流不顶调机画面）, `PreviewStrip.h/.cpp`（showOverlays）, `src/09界面/运行画面/HalconView.h/.cpp`（setDisplayPack 只换叠加、离屏内存窗口用例口子）, `src/09界面/节点设置/PreviewStripSetupView.h/.cpp`（工作图取法注入）, `resources/i18n/quartz_en.ts`, 用例 `TestToolFlowUi`（pinlive / pinbusy / pinselect，改 undoinline）
+- **修改类型**: 修改
+- **修改内容**: 用户 11-02「卡尺没有像 visionpro 一样直接生效能看到抓到的边」。调机画面露着、有调机图时，改参 / 拖框 / 训练写回一律 300 ms 去抖重算（能单跑就单跑），进工位整条跑、选中没结果的工具跑到它；忙时只补跑一次、手点不吞；框选 / 调手柄期间结果只换叠加、底图与手柄不动；记录流不再改编辑器画面；训练存参考图取调机图；自动重算顶栏只在出错时红字点名
+- **关联功能**: 调机、本地试跑、ROI 框选
+
+### 10:35 - 钉图 P1：调机图钉住
+- **修改文件**: `src/07适配层/LocalFlowRunner.h/.cpp`（bPinFrame / mapPinFrames / strPinSourceFile）, `src/06检测工具/01图像源/ImageSourceParams.h/.cpp`（隐藏参数 setupImage）, `src/09界面/编辑器/FlowEditController.h/.cpp`（工位调机图、换图四个动作、runLocal 全走调机图）、`PreviewStrip.h/.cpp`（调机图条）、`EditorToolBar.cpp`, `src/09界面/模板制作/SetupImage.h/.cpp`、`TemplatePageController.h/.cpp`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, 用例 `TestLocalFlowRunner`、`TestImageSource`、`TestTemplatePageController`、`TestToolFlowUi`（pinsetup）
+- **修改类型**: 修改
+- **修改内容**: 用户 11-02「一运行图像就变了，模板就是在固定的一张图上做所有工具」。试跑 / 运行到此 / 改参重跑都在工位调机图上跑，文件夹来源不再逐张前进、记录流不换图；只有「上一张 / 下一张 / 从文件打开 / 用最新一帧」才换，换图一步撤销并记进配方（相机帧存成配方资产）；模板页「当前帧」用同一张
+- **关联功能**: 调机、模板制作
+
+### 04:00 - 现场走查 P4：新建方案与杂项
+- **修改文件**: `src/09界面/系统页/NewSolution.h/.cpp`、`NewSolutionDialog.h/.cpp`（图像来源三选一）, `src/09界面/运行画面/RecipeMenus.h/.cpp`、`TopBar.h/.cpp`（新建方案常露、第 3 级收字）、`RunWindow.h/.cpp`（开线前确认）、`PropertyModel.cpp`, `src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.cpp`（枚举下拉、选目录）, `src/09界面/模板制作/TemplateAccess.h/.cpp`（untrainedTemplateNodes）, `src/09界面/主题/Theme.cpp`, `src/01视觉内核/NodeRefs.h/.cpp`（effectiveParamType）, `cmake/QuartzCameraPlugin.cmake`、`src/03相机/插件/假IO|假相机|假运动/CMakeLists.txt`（测试插件移到 testroot/plugins）, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestRecipeMenus`、`TestNewSolution`、`TestNodeRefs`、`TestTemplateStatus`、`TestIoDevice`、`TestMotionDevice`、`TestPluginCamera`、`TestDeviceMotionHooks`、`TestAsmUi`（fitscreen / untrainedstart）、`TestToolFlowUi`（enumdrop / pathfolder / libdblclick）、`TestUiDesignerUi`（newsol）
+- **修改类型**: 修改
+- **修改内容**: 走查第 1、2、3、4、7、14、15 条。调机态常露「新建方案」、老格式方案改名；新建时选图像来源；枚举改下拉；文件夹来源选目录；顶栏页面入口留字且 1280 宽开着方案不出屏；有未训练工具时开线先确认；测试用假插件不再进程序目录。工具库双击插入复核为走查模拟点击问题
+- **关联功能**: 新建方案、顶栏、工具工作区、产线启动、插件部署
+
+### 01:50 - 现场走查 P3：模板框直接拖、未标定提示、设上下限
+- **修改文件**: `src/09界面/模板制作/TemplatePage.cpp`、`TemplatePageController.h/.cpp`（boxMissing）, `src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`（wsHasPixelResult、fillTargetMenu、未标定横幅）, `src/09界面/编辑器/FlowEditController.h/.cpp`（trialCheckItems、trialFinished、limitSheetRequested）, `src/09界面/运行画面/LimitSheetPanel.h/.cpp`、`RunWindow.h/.cpp`（openLimitSheetFor、节流刷新）, `resources/i18n/quartz_en.ts`, 用例 `TestAsmUi`（tplnewbox）、`TestToolFlowUi`（calibhint）、`TestUiDesignerUi`（limitsheet）
+- **修改类型**: 修改
+- **修改内容**: 走查第 6、9、10、11 条。没训练的模板直接拖就出框；未标定工位的像素结果给横幅与「去标定」；结果页签右键「设上下限…」直达总表那一格；上下限总表认试跑结果、开着时节流刷新
+- **关联功能**: 模板制作、工具工作区、上下限总表
+
+### 00:10 - 现场走查 P2：输出在界面上能配完
+- **修改文件**: 新增 `src/01视觉内核/abi/PlcRows.h`、`src/09界面/工具流程/PlcEdit.h/.cpp`、`PlcDialogs.h/.cpp`, `src/01视觉内核/abi/ICommAccess.h`（尾部追加 hasChannel）、`abi/CMakeLists.txt`, `src/04通信/CommPool.h/.cpp`, `src/07适配层/TrialComm.h/.cpp`, `src/06检测工具/07PLC读/*`、`08PLC写/*`、`20发送结果/*`, `src/09界面/工具流程/ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.cpp`, `src/09界面/编辑器/FlowCommands.h/.cpp`（LiveCommCommand）、`FlowEditController.h/.cpp`, `src/09界面/CMakeLists.txt`, `src/10应用/main.cpp`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, 用例 `TestCommTools`、`TestToolWorkspaceRows`、`TestToolFlowUi`（plcchannel / plctrial / sendchannel 等）
+- **修改类型**: 新增 / 修改
+- **修改内容**: 走查第 12、13 条。PLC 读 / 写与发送结果的通道改下拉（按协议筛），PLC 类可当场新建通道（校验后写 comm 段，与选进节点一步撤销）；输出分配表显示摘要、点开表格编辑，不再露 JSON；没选通道 / 通道不在方案里报人话说清去哪配
+- **关联功能**: PLC 读写、发送结果、工具工作区、通讯配置
+
+## [2026-11-01]
+
+### 22:30 - 现场走查 P1：调机点进去就有图
+- **修改文件**: 新增 `src/09界面/模板制作/SetupImage.h/.cpp`（setupImageOf / sourceFolderImages / frameFromImageFile）, `src/09界面/模板制作/TemplatePage.h/.cpp`、`TemplatePageController.h/.cpp`（来源「本地文件」、openImageFile / stepImage、钩子 fnSetupImage / fnPickImageFile）, `src/09界面/编辑器/FlowEditController.h/.cpp`（trialThenDraw / retryPendingDraw / upstreamBaseGap、试跑基准按上游作废）, `src/09界面/编辑器/EditorToolBar.h/.cpp`、`src/09界面/运行画面/ElidedChip.h/.cpp`（setMaxLines 两行）, `src/07适配层/LocalFlowRunner.cpp`（读盘帧盖时刻）, `src/10应用/main.cpp`（模板钩子、标定向导底图）, `src/09界面/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, 用例 `TestTemplatePageController`、`TestToolFlowUi`（drawtrial / hintwrap / drawstale）、`TestLocalFlowRunner`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 走查第 5、8 条。模板页与标定向导的底图改走「调机当前图」：编辑器试跑帧与运行格子帧取较新的，都没有且图像源读盘就直接读那张图；模板页加「从文件打开…」和同目录前后翻图；跟随定位的工具「在图上画」缺试跑结果时自动试跑再进框选，上游变了旧基准作废；顶栏提示折两行不截断
+- **关联功能**: 模板制作、标定、工具工作区、编辑器顶栏
+
+### 19:50 - 位置修正现场可用 F2：自动接来源、来源下拉、设为基准按钮、跟随看得见
+- **修改文件**: `src/09界面/工具流程/ToolConnect.h/.cpp`（fixtureAutoSource / nodeOutputsPoint / angleFieldOf / fixtureSourceCandidates）、`ToolWorkspace.h/.cpp`、`ToolWorkspaceRows.h/.cpp`（WsTeachBar、来源下拉、「跟随：X」）, `src/09界面/编辑器/FlowCanvas.h/.cpp`（setLinkHook）、`FlowEditController.h/.cpp`（autoWireFixtures、chooseFixtureSource、teachFixtureBase）, 新增 `src/01视觉内核/abi/FixtureRef.h`（「已设基准」判据与设基准写哪些键，界面与工具共用）, `src/01视觉内核/NodeRefs.h/.cpp`（baseProducerOf 改用 producesBase）, `src/06检测工具/17位置修正/FixtureParams.h/.cpp`、`FixtureTool.cpp`（nodeB 空改 run 报错）, `34形变匹配/DeformableMatchTool.cpp`（文案）, `src/09界面/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, 用例 `TestToolFlowUi`（场景 fixtureteach / fixturelink）、`TestToolConnect`、`TestFixture`、`TestSourceRules`（ToolWorkspace 折行预算 1 → 2）
+- **修改类型**: 修改 / 新增
+- **修改内容**: 位置修正插进来（双击工具库 / 添加工具 / 右键 / 拖放 / 骨架向导 / 连线 / 换位）按上游输出字段自动接来源：出 row/col 的当位置来源，带角度字段的设「点 + 角度」并取那个字段，与插入同一撤销宏；来源两格改下拉（只列上游能出点 / 带角度的节点，「点这里选」），标签改「位置来源」「角度来源 / 第二点来源」；工具面板顶部黄条「还没设基准：先点「试跑一帧」，再点「把这一帧设为基准」」+ 按钮（一个撤销宏写 ref* 与 refTaught），设好后显示基准值与「重新设为基准」；跟随基准的工具标题条显示「跟随：X」；插在匹配后顶栏提示「卡尺本来就跟随匹配，位置修正可选」。另：nodeB 空不再让整站起不来、形变匹配过时文案、baseProducerOf 看 emitBase。先红后绿；TestToolFlowUi 30 例、相关 7 文件 92 例、TestAsmUi + TestUiDesignerUi 104 例全绿；全目标构建 0 警告
+- **关联功能**: 位置修正、工具流程、工具工作区
+
+### 18:50 - 位置修正现场可用 F1：已设基准标记、下游报真因、停线不刷热更新失败
+- **修改文件**: `src/06检测工具/17位置修正/FixtureParams.h/.cpp`、`FixtureTool.cpp`, `src/06检测工具/README.md`, `src/01视觉内核/FlowEngine.h/.cpp`、`NodeRefs.h/.cpp`（baseProducerSpecs / producesBase）, `src/10应用/SolutionAssembler.cpp`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, 用例 `TestFixture`（⑥）、`TestFlowEngine`（基准链缺口 6 种情形）、`TestFieldDecl`（发基准的算子必须登记）、`TestSolutionAssembler`（停线热更新日志级别）
+- **修改类型**: 修改
+- **修改内容**: 用户 11-01 试用「位置修正根本没法用，整体不能在现场使用」。位置修正新增隐藏参数 refTaught（老方案参考值非缺省视为已设）；未设基准时照算 curRow/curCol/curAngle（两点加 curRow2/curCol2）与叠加但不发基准、报「还没设基准：先试跑一帧，再在工具面板点「把这一帧设为基准」」；没选来源从 fromSet 拒收（整站起不来）改为 run 报「还没选位置来源…」。引擎记录基准链断在哪个提供者并沿链传下去，跟随基准的节点不再拿单位阵原地硬量，报「上游「X」没出位置基准：<原因>」（行为变化：匹配没找到时下游也这样报，判定仍 NG）。停线且运行器里没有该节点时热更新失败降为调试级，在跑却找不到照旧 WARN。先红后绿；相关约 50 个用例文件 630 例全绿；全目标构建 0 警告
+- **关联功能**: 位置修正、流程引擎基准继承、装配器热更新
+
+## [2026-10-31]
+
+### 23:55 - 全仓审核修复完工，写终审报告
+- **修改文件**: `docs/全仓审核-2026-10-29-修复报告.md`（新增）, `HANDOFF.md`
+- **修改类型**: 新增
+- **修改内容**: 审核 68 条全部处理（66 修、1 误报、1 改文档）+ 相邻约 40 条；P4 老代码注释 1,114 文件约 8.3 万条（覆盖 51.1% → 99.8%，复核改正 849 条，代码零改动）；行尾两空格 486 处。最终闸门：全目标构建 0 警告、全量 4803 例 ×2 全绿、节点健康 PASS、i18n 未译 0 漏包 0。3 个改测量值的提交（19478dd3 / a49a9f79 / 1a2f2fae）、合 main、推送待用户终审。临时目录 .tmp_test 已删
+- **关联功能**: 全仓
+
+### 23:05 - 审核修 P3e：09界面不钻联接点、另存为配方写失败回滚、⑮ 竞态
+- **修改文件**: 新增 `src/00工程底座/TreeNoFollow.h/.cpp`（从 10应用 下沉，命名空间 quartz::foundation；普通文件删不掉时照 Qt 补写权限再删）, 删除 `src/10应用/TreeNoFollow.h/.cpp`, `src/00工程底座/CMakeLists.txt`、`src/10应用/CMakeLists.txt`、`AlignImport.cpp`、`StationRename.cpp`, `src/09界面/编辑器/FlowEditController.cpp`（两处）、`模板制作/TemplatePageController.cpp`（一处）, `src/01视觉内核/RecipeManager.cpp`（rollBackSaveAs）, 用例 `TestSourceRules`（禁 removeRecursively 扩到 09界面）、`TestTemplatePageController`、`TestRecipeManager`、`TestLinkAssembler`（⑮ 与 ①⑤ 改等回调本身，加 nTrustDelayMs 钩子）、新增 `TestTreeNoFollow.cpp`（+ tests CMakeLists）
+- **修改类型**: 修改 / 新增 / 删除
+- **修改内容**: P3c 相邻报告三项：09界面 3 处 QDir::removeRecursively 改不跟随联接点的 removeTreeNoFollow（下沉到底座供界面用）；另存为配方文件本身写不下时同样回滚已拷资产与新写流程；TestLinkAssembler ⑮ 由「等计数器再读回调结果」改为等回调本身（产品代码出锁后回调是防自锁，非缺陷）。独立复核抓出并修 1 处：removeTreeNoFollow 删不掉只读文件（原 removeRecursively 会补写权限再删），补 TestTreeNoFollow。先红后绿；7 个用例文件 221 例全绿，⑮ 连跑 5 次全绿
+- **关联功能**: 联接点安全删除、配方另存为、主从用例稳定性
+
+### 22:00 - 审核修 P3c：REST 踢空闲门槛、握手断开退避、欠装补做、重装入口、removeRecursively、另存为资产
+- **修改文件**: `src/12通讯插件/插件/REST/Rest.cpp`, `src/05主从/LinkSession.h/.cpp`、`README.md`（⑨）, `src/01视觉内核/运行时/LineRuntime.h/.cpp`, `src/01视觉内核/RecipeManager.h/.cpp`, `src/10应用/LineSteps.h/.cpp`、`main.cpp`、`StationRename.cpp`, 用例 `TestRestPlugin`、`TestLinkSession`、`TestLineRuntime`、`TestLineSteps`、`TestSourceRules`（Q13a 计数 + 新规则：10应用 / 01视觉内核 禁 removeRecursively，白名单 AlignImport ×1）、`TestRecipeManager`
+- **修改类型**: 修改
+- **修改内容**: 各批相邻报告：REST 只踢至少 5 s 没收发的空闲连接（同 TCP 文本）；主从握手阶段的各种断开（Hello 写失败、刚连上被断、回 HelloAck 失败）都翻倍退避；只因外部 ResponsiveWait 而忙时，maybeFlushOwed 按查询间隔排重查直到等待结束（欠装不再等下一次状态变化）；BV 导入、撤销结构还原改走 reassembleFromUi（加缺省参数 bRunAfter / bStartAlign），fnStationEditHooks 核实不改；StationRename 两处 removeRecursively 改 removeTreeNoFollow；另存为同源资产只搬一次（多模板平键与清单指同一文件时不再假报「没拷过去」），真拷不成整次失败并回滚。先红后绿；相关用例全绿；全目标构建 0 警告
+- **关联功能**: REST 插件、主从链路、产线运行时、重装入口、工位改名、配方另存为
+
+## [2026-10-29]
+
+### 23:00 - 审核 P3d（部分）：内核 README 补装配节、Q14d 裁定订正；用户暂停
+- **修改文件**: `src/01视觉内核/README.md`（新增「装配/」一节：分层、六条硬约定、文件表）, `docs/superpowers/specs/2026-10-19-quartz-q14d-rulings.md`（T4-c「金标巡检要做标定」订正为不要能力，以 ADR 0034 第 5 条为准）, `HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: A3 审核提示内核 README 没有装配子目录的约定、Q14d 裁定与 ADR 0034 自相矛盾，两处订正（只改文档）。用户 22:55「暂时先不做了，最近我要搬家重新拉宽带」——P3c 子代理叫停（只在读代码、没改文件），剩余 P3c / P3d 行尾两空格 / P4 写进 HANDOFF 待恢复
+- **关联功能**: 文档
+
+### 22:56 - 审核 P3b2b：浓淡 / 成像质量彩图口径（需用户终审拍板）
+- **修改文件**: `src/06检测工具/11浓淡检测/GrayTool.cpp`, `30成像质量/ImageQualityTool.cpp`, `src/06检测工具/README.md`（11、30 节）, 用例 `TestGray`、`TestImageQuality`
+- **修改类型**: 修改
+- **修改内容**: P3b1 相邻报告、实测成立：两个节点在彩图上只看第 1 通道（浓淡读出的是红通道均值；成像质量蓝通道满屏 255 时削顶 0%）。浓淡检测多通道先 Rgb1ToGray 再统计（照二值化）；成像质量削顶按「任一通道 ≥ highLevel」、压黑按「所有通道 ≤ lowLevel」（各通道逐像素取最大后再阈值），亮度 / 标准差 / 对比度 / 清晰度按灰度图算；非 8 位仍拒收。不拒收多通道（现场彩色相机直连时升级后不停判）。**彩色输入的读数会变**（原红通道 → 灰度），单独成一个提交，终审不要可整笔丢弃。先红后绿（浓淡 mean 175.2 vs 灰度 94.8、削顶 0 vs 100%）
+- **关联功能**: 浓淡检测、成像质量
+
+### 22:55 - 审核修 P3b2a：工作区推迟编辑、SPC 各穴表、对位空搜不重试
+- **修改文件**: `src/09界面/工具流程/ToolWorkspace.cpp`, `统计/SpcGroups.h/.cpp`、`SpcPanel.cpp`, `src/01视觉内核/对位/引擎/AlignEngineSnap.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestToolFlowUi`（wsdefer / wspathdefer）、`TestAsmUi`（spccompare）、`TestAlignEngineP2b`
+- **修改类型**: 修改
+- **修改内容**: 各批相邻报告：工作区 beginNumberEdit / editTextValue 先收旧框、补做推迟的重建再取页签开框；文字页签与路径页签的推迟一拍记下双击 / 点击时的工具，工具已换就放弃；SPC 各穴对比表在平基线项写「基线没有波动，暂不判异」；对位成对同步一次没搜时不进重试（原来 2032 记 4 遍、白等目标延时）。先红后绿；相关 202 + 37 例全绿
+- **关联功能**: 工具工作区、SPC、对位引擎
+
+### 22:05 - 审核 P3b1b：形变匹配描述符档 base 口径（需用户终审拍板）
+- **修改文件**: `src/06检测工具/34形变匹配/DeformableMatchTool.cpp`, 用例 `TestMatchPointPixel.cpp`（② 扩到描述符档、新增 P3b1 ④）
+- **修改类型**: 修改
+- **修改内容**: P3a 相邻报告：描述符档单应是 point_2d 口径、四角逼近直接当 base，下游按像素口径消费——改为 B = T(h)·A·T(−h)（bases 与穴位路同一份），base 在参考点上的偏差 90° 1.023 → 0.030 px、180° 1.298 → 0.121 px，远点 180° 1.42 → 0.08 px；row/col / 角度 / hom 不变。透视档四角框改成与输出点同口径（只影响显示，180° 1.46 → 0.07 px）。**跟随描述符档的 ROI 在带转角的来料上会整体挪 (A−I)·h，已示教上下限可能要复核**——单独成一个提交，终审不要可整笔丢弃。先红后绿（描述符 180° base 1.30 px）；TestMatchPointPixel 5/5、TestDeformableMatch 10/10
+- **关联功能**: 形变匹配
+
+### 22:00 - 审核修 P3b1a：出图节点清旧图、预处理彩图 mean、编码板单位标志、局部档精度说明
+- **修改文件**: `src/06检测工具/00公共/ToolHelpers.h`（clearStaleOutputImages）, 出图节点 `01图像源`、`21预处理`、`31表面纹理`、`35二值化`、`36图像运算`、`37图像变换`、`38边缘图`、`39颜色提取`、`40光度立体`、`41景深融合`、`42去模糊` 的 Tool.cpp, `src/01视觉内核/CalibCodedBoard.cpp`, `src/06检测工具/README.md`, 用例新增 `TestStaleOutputImage.cpp`（+ CMakeLists）、`TestPreprocess`、`TestCalibCodedBoard`
+- **修改类型**: 修改
+- **修改内容**: 各批相邻报告：11 个出图节点开头调 clearStaleOutputImages，失败早退不再留上一轮的图（README 06 清单第 12 条补写，新出图节点要进 TestStaleOutputImage 名单）；预处理 mean / deviation 彩图按全部通道统计（与第⑥段同口径，README 21 节写明 deviation 含通道间差异）；编码板 parseCodeText 入口复位出参（bUnitFromCode）；形变匹配局部档 25° 偏 0.46 px 实测判为算法精度（0° 也 0.42 px、与转角无关），不改代码，README 34 节写明局部档管「找得到」不管亚像素。先红后绿；相关 152 + 65 例全绿
+- **关联功能**: 出图节点、预处理、编码板、形变匹配说明
+
+### 21:40 - 审核 P3a：匹配输出点改成参考点的实际像素位置（需用户终审拍板）
+- **修改文件**: `src/01视觉内核/abi/BaseTransform.h`（poseOriginPixel）, `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`、`33灰度匹配/NccMatchTool.cpp`、`34形变匹配/DeformableMatchTool.cpp`、`48粗定位/BvRoughLocateTool.cpp`（cogPixelOf 改调共用换算）、`README.md`, `src/10应用/评测/EvalEngine.cpp`, 用例新增 `TestMatchPointPixel.cpp`（+ CMakeLists）、`TestShapeMatch.cpp`（两条旧口径断言改新口径）
+- **修改类型**: 修改
+- **修改内容**: 审核之外新发现（P2d2 相邻报告），实测成立：形状匹配 / 灰度匹配 / 透视形变输出的 row/col 是 HALCON 位姿原值，离参考点实际像素位置约 1.414·sin(θ/2) px（180° 偏 1.39 px）。改为输出参考点的实际像素位置（与粗定位同一换算 poseOriginPixel），各角度偏差 ≤0.08 px；base 本来就对、不变。链路实测（形状匹配 → 位置修正取匹配点 → 卡尺）改后与直接接 base 一致（改前 180° 边点多偏 1.0 px）。**会改变现场测量值**：0° 逐位不变，±10° 内 ≤0.12 px，大角度最多约 1.4 px——匹配的 row/col、位置修正 curRow/curCol/shift/base、几何运算、像素转物理、点集拟合，以及转发它们的计算 / 判定 / PLC 写 / 发送结果 / 开放结果 / 数据历史；对位、装配、标定读粗定位不受影响。单独成一个提交，用户终审不要可整笔丢弃。评测引擎把节点输出换回位姿口径再与真值比。先红后绿（灰度匹配 180° 1.39 px）；相关 108 + 135 例全绿
+- **关联功能**: 匹配类工具输出口径
+
+### 20:20 - 审核修 P2f：SPC 平基线、工作区换工具、IO 按钮、检查项表列宽、用户管理、登录失败
+- **修改文件**: `src/09界面/统计/SpcStore.h/.cpp`、`SpcPanel.cpp`, `工具流程/ToolWorkspace.cpp`, `设备页/DeviceWindow.h/.cpp`, `运行画面/CheckItemTable.h/.cpp`, `登录/UserManagerPanel.h/.cpp`、`LoginDialog.h/.cpp`、`SetupGateDialog.h/.cpp`, 新增 `src/08权限/LoginThrottle.h/.cpp`（编进 quartz_ui，同 08 其余文件）, `src/09界面/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, 用例 `TestSpcStore`、`TestToolFlowUi`（wsswitch）、`TestAsmUi`（deviceio / usermgr / loginfail）、`TestUiDesignerUi`（checkcols）、`TestPermissions`、`TestSourceRules`（Q13a 规则把 reassembleFromUi 计入并核其实现）
+- **修改类型**: 修改
+- **修改内容**: A7-3（用户拍板）SPC 基线 σ̂=0 不冻结、继续攒（满了滚动取最近 50 点），出现波动才冻结，面板写「基线没有波动，暂不判异」；A8-1 工作区开输入框时抓下目标节点与键，提交只写抓下的目标，setModel 换工具先 cancelNumberEdit 再立即重建，模态框返回后的三条写路同样按打开时的目标；A7-4 IO 输出按钮槽里推迟一拍重建（不在自己的 clicked 里删自己）；A7-5 检查项表四列改 Interactive、填完量一次（只在行数 / 最宽字变化时量）；A8-4 添加用户输两次并核口令规则、重置口令改用 ChangePasswordDialog；A8-5 用户管理每个操作前拷一份用户表，存盘失败整份还原；A8-6 管理员改自己：降级按新角色重新登录、删除则注销，refreshAccess；A8-7 登录失败记审计（不记口令），同一用户连错 5 次起递增延时（1 s 起翻倍封顶 30 s，按钮倒计时、不阻塞界面）。订正 Q13a 源码规则（P2e 把 main 的五条界面重装改走 reassembleFromUi）。先红后绿；相关 97 + 74 + 21 例全绿
+- **关联功能**: SPC、工具工作区、设备页、检查项表、用户管理、登录
+
+### 19:25 - 审核修 P2e：忙时重装、联接点、线程预算、写图等待、点动限位、IO 占用
+- **修改文件**: `src/10应用/LineSteps.h/.cpp`（reassembleFromUi）、`main.cpp`、`SolutionAssembler.h/.cpp`（setHalconReservedThreads）、`StationRename.cpp`、新增 `TreeNoFollow.h/.cpp`（removeTreeNoFollow 挪自 AlignImport + firstLinkInTree）、`AlignImport.cpp`、`DeviceMotionHooks.h/.cpp`、`DeviceIoHooks.h/.cpp`、`存储/PersistService.cpp`、`CMakeLists.txt`, `src/01视觉内核/运行时/LineRuntime.h/.cpp`, `装配/AsmCreate.h/.cpp`（asmIoOutputClaimants）, `src/02引擎/HalconEngine.h/.cpp`, `docs/跨线协调-HALCON线程预算.md`, `resources/i18n/quartz_en.ts`, 用例 `TestLineSteps`、`TestLineRuntime`、`TestStationRename`、`TestHalconMemCache`、`TestSolutionAssembler`、`TestPersistService`、`TestDeviceMotionHooks`、`TestIoAssembly`、`TestAsmUi`（+ tests CMakeLists）
+- **修改类型**: 修改
+- **修改内容**: A6-1 标定保存 / 撤销重做 / 改表 / 改卡槽 / fnReassembleAll 改走 reassembleFromUi（内部 reassembleWhenIdle，忙时记欠装不再丢），标定当场没装成进报警台账；reassembleWhenIdle 忙时记欠装把 Run 降成 KeepState；A6-2 工位改名撤销收回源用 removeTreeNoFollow，拷贝 / 比对遇链接或联接点整步拒绝；A6-3 + A2-18 setThreadNum 设完读回、不一致返回假带读回值，工位预算先扣常驻试跑执行器预留（3 × kHalconThreadBudget，组合根传入）再分，订正预算文档「略超核数不会出错」；A6-4 装配前等写图队列包进 ResponsiveWait；A6-5 点动按用到这根轴的装配工位单次移动限位核正反两向，无限位的轴单步上限 10；A6-6 产线在跑时 IO 页手动写被占用的输出线拒绝并点名（占用口径与装配期 asmCheckIoLineClaims 共用）。先红后绿；相关 165 + 104 + 71 例全绿；全目标构建 0 警告
+- **关联功能**: 重装、工位改名、HALCON 线程预算、持久化、设备页点动 / IO
+
+### 18:45 - 审核修 P2d2：差分比对、成像质量、条件 NaN、帧平均、清输出、粗定位口径
+- **修改文件**: `src/06检测工具/29差分比对/VariationCompareTool.h/.cpp`, `30成像质量/ImageQualityTool.cpp`, `43条件/ConditionTool.cpp`, `21预处理/PreprocessTool.cpp`, `04找圆/FindCircleTool.cpp`, `12拟合直线/FitLineTool.cpp`, `22几何校正/RectifyTool.cpp`, `00公共/DlNode.h`, `48粗定位/BvRoughLocateTool.h/.cpp`（cogPixelOf）, `34形变匹配/DeformableMatchTool.h/.cpp`, `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`, 用例 `TestVariationCompare`、`TestImageQuality`、`TestCondition`、`TestPreprocess`、`TestFindCircle`、`TestFitLine`、`TestRectify`、`TestDlClassify`、`TestBvRoughLocate`、`TestDeformableMatch`
+- **修改类型**: 修改
+- **修改内容**: A5-4 差分比对 applyParams 发现模型基名变了就作废模型下一帧重装；A5-5 run 比对前核 alignByBase 与训练时一致，不一致 ConfigError；A5-7 成像质量非 8 位图 ConfigError（帧不带有效位深，按 65535 换算对 Mono10/12 照样数不到削顶）；A5-9 条件节点数值源非有限值静默不放行；A5-10 帧平均多通道 ConfigError；06 规定 找圆 / 拟合直线 / 几何校正每轮开头清输出、DL 节点 prevModelDir 补 read / toJson；核实粗定位：错不在 +0.5、在坐标来源——HALCON 报的是位姿口径，searchSlot 先把重心换算成实际像素位置（178° 偏差 1.42 px → 修后；±10° 自搜误差 0.07 / 0.09 → 0.018 / 0.014 px）；相邻 形变匹配参考点改训练域重心（老文件兼容）。先红后绿；相邻 18 个用例文件 197 例全绿
+- **关联功能**: 差分比对、成像质量、条件、预处理、找圆、拟合直线、几何校正、DL、粗定位、形变匹配
+
+### 18:15 - 审核修 P2d1：位置修正角度、灰度匹配参考点、形变匹配第 0 个
+- **修改文件**: `src/06检测工具/17位置修正/FixtureTool.cpp`、`FixtureParams.cpp`, `33灰度匹配/NccMatchTool.h/.cpp`, `34形变匹配/DeformableMatchTool.cpp`, `48粗定位/BvRoughLocateTool.cpp`, `src/06检测工具/README.md`, `resources/i18n/quartz_en.ts`、`tools_en.ts`, 用例 `TestFixture`（⑤）、`TestNccMatch`（A5-6）、`TestDeformableMatch`（A5-8）
+- **修改类型**: 修改
+- **修改内容**: A5-2 位置修正单点来源参考角与偏移角都强制 0、只发纯平移基准，offsetAngle 加显隐依赖与提示；A5-3 两点 + 校正尺度时相似变换后再绕当前点转 offsetAngle（base 与输出角一致）；A5-6 灰度匹配参考点改训练域重心（.model.json 新键 cogRow/cogCol，老文件照旧用框中点）——「+0.5 像素」**实测判为误报**（find_ncc_model 位姿本就是像素口径，180° 不加偏差 0、加了偏 1.41 px），用例①留作护栏、README 写明；A5-8 形变匹配第 0 个实例复用逐实例结果，位姿不有限时不发 base、按未找到；06 规定 粗定位 VectorAngleToRigid / setFrameMat 补 try（输入恒有限，无红灯）。先红后绿；相关用例全绿
+- **关联功能**: 位置修正、灰度匹配、形变匹配、粗定位
+
+### 17:55 - 审核修 P2c：主站迟到应答、弃置抢占、宿主取图锁、TCP 文本、用户表
+- **修改文件**: `src/04通信/IProtocol.h`、`MasterChannel.cpp`、`协议/ModbusTcp.h/.cpp`、`README.md`, `src/11宿主/HostApi.cpp`、`probe/main.cpp`, `src/12通讯插件/插件/TCP文本/TcpText.cpp`、`TcpTextProtocol.h`, `src/08权限/UserStore.cpp`, `docs/通讯插件-TCP文本.md`, `resources/i18n/quartz_en.ts`, 用例 `TestMasterChannelBv`、`TestModbusTcp`、`TestHostApi`、`TestCommPluginKit`、`TestShippedCommPlugins`、`TestPermissions`
+- **修改类型**: 修改
+- **修改内容**: A4-2 keepLinkOnTimeout 口径下 Modbus TCP 核事务号（不等丢弃、剩余时限接着收）、写应答核回显功能码 / 起址 / 数量——只在 keepLink 下做，缺省口径行为逐字不变（不回显事务号的网关照常能通；README 写明 keepLink 要求从站回显事务号、PC-Link 类无序号协议的残余风险）；A4-3 主站照 TextChannel 改三态 CAS（调用方抢到弃置 = 一定没发，抢不到就等真结论）；A4-9 一笔交换写读共用一个截止；A4-4 宿主 RAW 取图锁内只取 FramePtr、锁外 describe / copy（等锁中位数 15.8 ms → 约 10 µs）；A4-6 TCP 文本保留 0.0.0.0 缺省（缺键时宿主按声明缺省补，改缺省会改现场行为）、校验加黄色提醒，正在关的连接上限 64、满员拒绝 10 s 汇总一条日志、满员踢 5 s 以上没说话的最久空闲连接；A4-7 提示 ERROR → FAULT；A4-8 用户表 iterations 不在 1000–1e7 按坏表走备份恢复、口令比较改常量时间。先红后绿；通信相关 185 例与相关 293 例全绿
+- **关联功能**: 主站通道、宿主 SDK、TCP 文本插件、用户表
+
+### 17:20 - 审核修 P2b：装配与主从七条
+- **修改文件**: `src/01视觉内核/装配/AsmRuntime.h/.cpp`、`AsmPlcMotion.cpp`、`AsmPlcPoller.cpp`、`AsmRobotListener.h/.cpp`、`AsmTriggerHub.h/.cpp`、`AsmVars.cpp`、`AsmCalibStore.cpp`, `src/05主从/LinkMessage.cpp`、`LinkSession.cpp`、`LinkWorker.h/.cpp`、`RemoteExecutor.h/.cpp`, `src/09界面/装配/AsmInspector.h/.cpp`、`AssemblyHooks.h`, `src/09界面/运行画面/RunWindow.cpp`, `src/10应用/LinkAssembler.cpp`、`main.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestAsmVars`、`TestAsmVarsUndo`、`TestAsmUi`、`TestAsmMotion`、`TestAsmTrigger`、`TestLinkSession`、`TestLinkWorker`、`TestLinkMessage`、`TestStationExecutor`
+- **修改类型**: 修改
+- **修改内容**: A3-2 改补偿量带品种、updateForProduct 核对，对不上拒绝（检查器传表上显示的品种）；A3-3 PLC 运动「请求 1」写失败时尽力补写请求 0，报「可能已送到，PLC 可能在走」；A3-4 中枢加「正在交出」序号与「待中止」标志（交出前看到就不交、交出途中来的交完补一次中止），PLC 轮询与机器人监听照 IO 监听 fire 后再看 quiesce；A3-5 主从退避在 goOnline 归位、握手被拒先翻倍再等；A3-6 链路报出队丢弃数，停线等 Stop 应答时期间有丢弃不算应答；A3-7 报文 / 引擎变量 / 标定库里的大数先判整数范围再转（越界按坏报文 / 坏文件拒收）；相邻：远程完成时刻按对时偏移折成主机时钟（RemoteExecutor 注入 TimeSync）。先红后绿；相关用例全绿
+- **关联功能**: 装配运行时、PLC 运动、触发中枢、主从链路
+
+### 16:40 - 审核修 P2a3：穴位指纹、百分号、编码板、体检 PLC 写
+- **修改文件**: `src/01视觉内核/InstanceRegions.h/.cpp`（Map/List 转紧凑 JSON、cavityFingerprintMatches、upgradeLegacyCavityFingerprints）、`NodeRefCheck.cpp`、`RecipeDoc.cpp`、`CalibCodedBoard.h/.cpp`、`CalibQuality.cpp`、`CalibPointSession.cpp`、新增 `abi/PlcWordNames.h`（+ abi CMakeLists）, `src/06检测工具/00公共/PlcWordCodec.h`、`08PLC写/PlcWriteParams.cpp`, `src/09界面/模板制作/TemplateStatus.h/.cpp`、`节点设置/NodeSetupWindow.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestCavityAssign`、`TestNodeRefCheck`、`TestRecipeDoc`、`TestCalibQuality`、`TestCalibPointSession`、`TestCalibCodedBoard`、`TestTemplateStatus`
+- **修改类型**: 修改
+- **修改内容**: A2-8 穴位模型指纹对 Map / List 参数（modelRoi）序列化成紧凑 JSON 再拼（原来 toString 恒空，只改模型区域永不提醒过期），体检与穴位页共用同一判定，装载时老指纹按老算法对得上就升级、不算过期；A2-16 五处 `%1%%` 改单个 %；A2-17 编码板码文存 double 原值（0.5 mm 格距不再错认格位）；相邻（P1b 报）体检 checkRows 核 PLC 写 format / wordOrder / scale，白名单下沉 abi/PlcWordNames.h 两边共用；相邻（P1c 报）模板状态读版本清单带条目键、缓存命中也要条目键相同；相邻（P2a2 报）saveSolutionFile 老格式方案写 .recipe.json 路径时同样核同名流程拓扑。先红后绿；相邻 15 个用例文件全绿
+- **关联功能**: 穴位指纹、标定质量、编码板、节点体检、模板状态
+
+### 16:10 - 审核修 P2a2：配方与流程文件六条
+- **修改文件**: `src/01视觉内核/RecipeManager.h/.cpp`、`RecipeDoc.h/.cpp`（sameFlowTopology、flowNameProblem 下沉）、`FlowGroups.h/.cpp`（objRaw）, `src/09界面/系统页/NewSolution.cpp`（改调内核的 flowNameProblem）, `resources/i18n/quartz_en.ts`, 用例 `TestRecipeManager.cpp`、`TestRecipeDoc.cpp`、`TestFlowGroups.cpp`
+- **修改类型**: 修改
+- **修改内容**: A2-6 老格式方案另存为配方遇盘上同名流程先比拓扑（工位名 + 节点名 / 类型 + 连线 + 群组，不比参数位置），不一致或读不了就拒绝；A2-7 写出新流程文件前过 flowNameProblem（含「/」「:」的名字不再落进嵌套目录或备用数据流，已有流程照常存）；A2-12 改名当前那份时内存名同步；A2-13 配方写失败时把流程原样写回（原来不在就删掉刚写的）；A2-14 删配方一并删 .bak，另存为遇 assets/<名> 残留：有任何配方 / 流程 / 当前方案引用就拒绝并点名，没人引用就整个改名挪成 .残留-时间戳（不删，记日志与审计），新配方不再静默用上旧模型；A2-15 群组项保留未知键（以原文为底写回）。先红后绿；TestRecipeManager 49 例等相关 221 例全绿
+- **关联功能**: 配方管理、流程文件
+
+### 15:35 - 审核修 P2a1：单次中重装、超时校验、交还审计
+- **修改文件**: `src/01视觉内核/运行时/LineRuntime.cpp`、`LineIoControl.cpp`（注释）, `src/01视觉内核/Station.cpp`, `docs/reference/line-io.md`（§5 写明例外）, `resources/i18n/quartz_en.ts`, 用例 `TestLineRuntime.cpp`（Audit A2-5 / A2-10）、`TestDeviceConfig.cpp`（A2-9）、`TestLineIoControl.cpp`（A2-11）
+- **修改类型**: 修改
+- **修改内容**: A2-5 单次运行期间的 Run 重装先降成 KeepState 再记欠装（原来单次做完补装时直接起了连续运行）；A2-9 方案 JSON trigger.timeoutMs < 1 拒绝并点名（与 setStationTrigger 同口径）；A2-10 受控来源全撤清接管时补「交还控制」审计（到：原控制方（受控来源全撤））；A2-11 IO 控制线接管期间「已在目标状态」算做成——代码保持 line-io §3，§5 写明这一例外，补用例钉住。先红后绿（A2-11 钉现有行为、无红）；相关 244 例全绿
+- **关联功能**: 产线运行时、工位定义、IO 控制线
+
+### 14:40 - 审核修 P1d：预览切工位、改限钉工位、插删对称
+- **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`、`LimitEditDialog`（Setup 带工位名）, `src/01视觉内核/FlowGroups.h/.cpp`（groupTailMember / insertAnchorFor）, `src/09界面/工具流程/ToolFlowView.cpp`、`ToolConnect.cpp`, `src/09界面/编辑器/FlowCanvas.cpp`, `src/09界面/README.md`, `resources/i18n/quartz_en.ts`, 用例 `TestAsmUi.cpp`（场景 previewswitch / limitstation / popoutfreeze）、`TestToolFlowUi.cpp`（场景 groupinsert / unsplice）
+- **修改类型**: 修改
+- **修改内容**: S8 returnToLive 在预览态先 leavePreview 还相机，还不回去就留在预览并提示（原来切工位只掰回「实时」，那个工位静默停检）；onPreviewFrame 先 takeLatest 再判态（不钉帧池块）；S9 改上下限的工位在登录框之前取、之后再核，小窗标题带工位名（原来登录期间换了工位就写进别的工位）；A7-6 单帧态弹出只喂弹窗、不碰冻住的主格；A8-3（10-29 F2 回归）插入锚点按群组取拓扑序最后一个成员，与右键 / 拖放共用 insertAnchorFor；A8-2（用户拍板）删中间工具自动接回：B→C 原位换成首前驱→C（带分支标记），其余前驱追加，条件节点被删不接回，同一撤销宏；README 订正插入 / 删除语义。先红后绿：5 个新场景红灯 5 条，8 个界面用例文件 180 例全绿
+- **关联功能**: 运行画面预览 / 改限 / 弹窗、工具流程插删
+
+### 14:00 - 审核修 P1c：对位空搜、取样越界、指令在途
+- **修改文件**: `src/01视觉内核/对位/引擎/AlignEngine.h/.cpp`、`AlignEngineSnap.cpp`、`AlignEngineCheck.cpp`, `对位/导入/BvImportJobs.cpp`, `对位/配置/AlignDataStore.h/.cpp`, `取样/TouchSample.cpp`, `模板版本/TemplateVersions.h/.cpp`, `src/09界面/模板制作/TemplatePageController.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestAlignEngineP2b`、`TestAlignEngineCore`、`TestTouchSample`、`TestBvConfigImporter`、`TestAlignDataStore`、`TestTemplateVersions`
+- **修改类型**: 修改
+- **修改内容**: S5 成对同步候补一次没搜时记 2032（点名起点与启用表）、不进手动选点，manualPickFailed 遇空表返回假（原来空表当「全部选成」回 OK、旧像点驱动 MMVA）；A1-2 一键调优 nBest<0 跳过噪声循环（原来读 vec[-1]，Debug 断言崩溃；触发条件实为亮盘 + positive）；A1-3 对位引擎在 hold 判断与 pollCommand 之前置 m_bInCommand、非指令立即清（原来读指令清 B+0 之后才置，重装漏等、PLC 收不到回复）；A1-4 BV 导入跳过缺失 ChdJob 后 LastChdIndex 按剩余条目重编号并钳范围；A1-5 品种表写后指纹读不到重试 10 次 × 50 ms，仍失败保留旧指纹并告警；A1-6 模板版本清单 load / append / setLastBacktest 核 entry 键（不改文件名规则，旧清单照常）。先红后绿；对位 / 模板相关回归全绿
+- **关联功能**: 对位引擎、一键调优、BV 导入、模板版本
+
+### 13:30 - 审核修 P1b：主从时钟、从站崩溃、PLC 写格式
+- **修改文件**: `src/05主从/PartAggregator.h/.cpp`, `src/10应用/LinkAssembler.cpp`, `src/04通信/SlaveChannel.cpp`, `src/06检测工具/00公共/PlcWordCodec.h`, `src/06检测工具/08PLC写/PlcWriteParams.cpp`、`PlcWriteTool.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestPartAggregator.cpp`、`TestLinkAssembler.cpp`（审核 S4 接线两例）、`TestSlaveChannel.cpp`、`TestCommTools.cpp`
+- **修改类型**: 修改
+- **修改内容**: S4 件号汇总 submit 改收主机时钟上的到达时刻（超时、跨度、淘汰最旧都按它；原来拿从机单调时钟的 nDoneTsUs 与主机 tick 比，远程先到的件当场判 NG 或永不超时）；S6 Modbus 从站新踢旧先取局部量、断开回调再 abort / deleteLater（原来 abort 同步发 disconnected 把 m_pSock 置空后对空指针 deleteLater 崩溃），断开的连接一律 deleteLater（原来只置空、7×24 逐条累积）；A4-5 FC03 数量 1–125、FC16 数量 1–123 且字节计数 = 2×数量，否则异常码 3；S7 PLC 写映射表 format / wordOrder 有键但不认识就拒绝并点名行号与原文（plcFormatFromText 读侧的保守档语义不动）；A5 规定 PLC 写每轮开头清 wordCount。先红后绿（S6 红 = SIGSEGV），相关 55 + 95 例全绿
+- **关联功能**: 主从汇总、Modbus 从站、PLC 写
+
+### 13:10 - 审核修 P1a：陈帧、残留帧、件号、换型清脏
+- **修改文件**: `src/01视觉内核/StationRunner.h/.cpp`, `src/01视觉内核/RecipeManager.cpp`, 用例 `TestStationRunner.cpp`（Audit A2-1 / A2-3 / A2-4）、`TestRecipeConnections.cpp`（Audit A2-2）、`TestHc13Missed.cpp`（注释订正）
+- **修改类型**: 修改
+- **修改内容**: 全仓审核 S1（A2-1）普通软触发 / IO / HwSync 上膛照 requestRun 在请求锁里先清队列再记上膛时刻，claimFrame 的陈帧判定扩到普通上膛（原来上一件超时后才到的帧被下一件认领、永久错一帧）；S3（A2-3）start() 先 clear 再 restart（停机残留帧不再在下一段运行开头按旧件号发布，按丢弃计数、记一行 LOGI；过时的「maxAgeMs 兜底」注释改写）；A2-4 软触发件号在认领 / 判超时 / 多帧采集放等帧位的请求锁里取走、随帧传给 runOne / publishTimeout（原来放位后才取，下一次触发会改写）；S2（A2-2）换型不再 clearDirty（老配方沿用连线、.bak 载入要存盘的脏标记被抹掉）。每条先红后绿：相关用例 118 + 187 + 31 例全绿
+- **关联功能**: 工位线程、换型
+
+### 12:35 - 全仓代码审核报告
+- **修改文件**: `docs/全仓审核-2026-10-29.md`（汇总）, `docs/全仓审核-2026-10-29/`（A1–A8 八份分区报告 + S-standards 规范扫描）
+- **修改类型**: 新增
+- **修改内容**: 用户「所有开发阶段是否完成？……全部完成就审核所有代码找 bug 和规范」。路线已全部做完，按模块分 8 路只读审核（核实触发路径才报），另用脚本对全仓 1811 个文件做规范机械扫描。结果：严重 9（全部回源码复核：软触发陈帧永久错一帧、换型 clearDirty 抹掉要存盘标记、停机残留帧重启后发布、主从汇总混用两机时钟、对位成对同步空搜当成功驱动平台、Modbus 从站新踢旧空指针崩溃、PLC 写 format 拼错静默错位、预览态切工位不还相机、改上下限登录期间换工位写错工位）、重要 25、次要 34；规范上命名基本守住，行尾注释两空格 410 处、逐行详注覆盖 19%–61%。只读，没改代码；修复范围等用户拍
+- **关联功能**: 全仓
+
+### 11:52 - P3 终审通过，准备合 main
+- **修改文件**: `HANDOFF.md`, `DEVLOG.md`
+- **修改类型**: 修改
+- **修改内容**: 用户 10-29 试用终审修 F1 / F2 后「可以，合并到 main」。P3 分支（e12b86c9 … 6d17be8e 共 9 个提交）连同本条交接提交 `--no-ff` 本地合进 main：main 2c45e46d 是分支祖先、无冲突，合并树与分支尖相同（全目标构建 0 警告、全量 4678 例 ×2 全绿已在 6d17be8e 上验过，本条只改文档）；不推送。桌面会话的钩子不许在主检出里跑 git，合并命令交给用户在主检出点 Run。试用快照 `.tmp_test/p3/run` 已删
+- **关联功能**: P3 视觉体系
+
+### 09:25 - 终审修 F2：工具可插在中间
+- **修改文件**: `src/09界面/编辑器/FlowCanvas.h/.cpp`（新增 takeOverSuccessors）, `编辑器/FlowEditController.h/.cpp`（insertTool 接链 + bBranch、顶栏提示、并列分支接线）, `工具流程/ToolFlowView.h/.cpp`（拖进空隙定锚点、拖动插入线、右键「插入并列分支」）, `resources/i18n/quartz_en.ts`, 用例 `TestToolFlowUi.cpp`（新场景 splice；edit / fixes / touch 等原意并排的插入改走并列分支）、`TestAsmUi.cpp`（扇出 / 并排的插入改走并列分支）
+- **修改类型**: 修改
+- **修改内容**: 用户终审「新加工具只能在末尾，不能在中插入」。原来插在 A 后面只是从 A 再拉一支（A→B 旁边多一个 A→新），拖到两个卡片之间的空隙算空白、插到最后。改成：插在 A 后面接进链里——A 的普通出线原位换成 新→B（B 的前驱下标不动：首前驱定基准与连图继承），后继的输入图按上移 / 下移同一规则跟上（用户 10-29 裁定：新工具出图就改读它的，不出图不动）；A 分了几支就全接管；A 是条件时照旧新开一支（条件的支在工作区挑）；连进锁着节点的线留在 A 上；同一个撤销宏，一次 Ctrl+Z 全撤，顶栏说插在谁前面、几个后继改读了图。拖放：落在方框上 = 插在它后面，落在两个方框之间 = 插在两者之间，正上方没有方框的空白 = 最后；拖动中在落点通道画主色插入线。右键多一项「插入并列分支」保留原来那种并排挂法（方案外的小补充：不然接链之后没有办法再并排挂工具）
+- **关联功能**: 调机态工具流程（检测工位两栏免连线）
+- **闸门（F1 + F2 一起）**: 全目标构建 0 警告；全量 4678 例 ×2 全绿；变异 18 处 17 红（a2「主布局不设 SetNoConstraint」等价：第一次露面后窗口已有显式最小尺寸，缺省约束本来就保留显式值；留着是为第一次排布就不撑）；i18n 未译 0 漏包 0；节点健康 PASS。F1、F2 的用例改在同一个文件里（TestAsmUi 既有 fitscreen 又有并列分支改写），合成一个本地提交
+
+### 09:20 - 终审修 F1：窗口与顶栏不出屏
+- **修改文件**: `src/09界面/运行画面/RunWindow.h/.cpp`（event + applyWindowMinimum、主布局 SetNoConstraint）, `运行画面/TopBar.h/.cpp`（按宽度两级收字、minimumSizeHint、event / resizeEvent）, 用例 `TestAsmUi.cpp`（新场景 fitscreen）
+- **修改类型**: 修改
+- **修改内容**: 用户终审「尺寸格式不对，退出键出屏幕了」。实测开机窗口 = 屏幕（2560×1600），进调机后顶栏多出六个图标加字的页面入口 + 撤销重做（离屏量 1310 逻辑像素，真机字体样式下更宽），窗口被最小宽撑出屏幕、切回生产也不缩。根因两层：① 09-22 那道「最小尺寸不超过屏幕」写在重写的 minimumSizeHint 里，而顶层窗口的最小尺寸是 QLayout::activate 按布局 totalMinimumSize 写的、不调它——从没生效；② P3 顶栏加字后调机态顶栏超过 150% 屏的 1706。修：主布局 SetNoConstraint，RunWindow 在 LayoutRequest / Show 后写钳过的最小尺寸（任何一行撑宽都不再撑出窗口）；顶栏按宽度让路——先让会让路的条省略到 160，再 1 级收页面入口与「编辑流程」「模板设置」的字、2 级收其余字样固定的带字按钮（名字留在悬停与无障碍名），宽度够时照旧图标加字；收字级别按「全带字要的宽」选，量过的用实测，不来回跳。顶栏最窄 1069（原 1310），1280 宽退出键整颗可见；调机选中卡尺时中央区最小宽 1144 < 1706
+- **关联功能**: 运行画面顶栏、窗口兜底
+
+### 02:15 - P3-z 终审评审与收尾
+- **修改文件**: `src/09界面/主题/`（Theme.cpp、QuartzStyle.h/.cpp、Icons.h/.cpp、IconNames.h、UiMetrics.h、ThemedWidgets.h/.cpp、ThemeTokens.h、ThemedStyle.h）, `运行画面/`（RunWindow.cpp、TopBar.cpp、LineStateView.h/.cpp、ElidedChip.h/.cpp、StationTile.cpp、CheckItemRows.h/.cpp、CheckItemTable.cpp、ViewGeometry.h/.cpp、HalconView.cpp、StatusFooter.cpp 等）, `编辑器/`（ToolBox.h/.cpp、FlowListView.cpp、PreviewStrip.cpp）, `工具目录/ToolCatalog.h/.cpp`, `统计/SpcChart.h/.cpp`, `节点设置/NodeSetupBar.cpp`, `布局/UiDesignerPage.h/.cpp`, `标定页/CalibWizard.h/.cpp`, `工具流程/ToolWorkspace.cpp`, `图像视图/ViewToolBar.cpp`, `src/09界面/README.md`, `resources/i18n/quartz_en.ts`, 用例 `TestUiDesignerUi.cpp`（场景 p3z）、`TestTheme.cpp`、`TestIcons.cpp`、`TestSpcMath.cpp`、`TestViewGeometry.cpp`、`TestLineStateView.cpp`、`TestCheckItemRows.cpp`、`TestSourceRules.cpp`、`TestUiP1.cpp` 等
+- **修改类型**: 修改
+- **修改内容**: 整个 P3 分支（main...HEAD）跑 mattpocock-skills:code-review 两轴终审（scratchpad p3z-review-standards.md / p3z-review-spec.md），按结果收尾。实机快照（不改注册表、不点界面）抓生产画面查出：开机停着判定块写「--」+「耗时 0 ms」→ onStationSelected 缓存未命中按 lineRunning 分，停着摆待机。规范轴：检查项「未判」改按 CheckItemRow::bNotJudged 认（原来比对翻译后的字）、TopBar 死写对象名；硬违规「逐行注释」「日期前缀」由子代理只补注释（44 个文件新增 523 条、补前缀 136 处，我按「去注释后逐行一致」核过）。设计轴缺口子代理补（.tmp_test/p3/agent-z1-brief.md）：工具库类别彩底方块图标、V15 三处按 dpr 建图、读数字体 readingFontFamilyCss、运行 chip 去 ●○✕▾ 改图标（P3-b 字形例外清单清空）、▼ 提示句、SPC 限线标签挪右端（spcChartLayout）、节点设置条七颗按钮加图标、数值框上下钮在 QuartzStyle::drawSpinButton 里整颗画（样式表写子控件规则会丢代理箭头，TestTheme 钉住不许写）。P3-z1 评审（Sonnet，scratchpad p3z1-review.md）重要 1：ElidedChip 量可用宽没扣样式表边框 / 内边距（P3-c 遗留），右侧箭头压字尾 → textIndentPx / chromeWidthPx 统一口径（量宽、最小宽、画箭头）；次要修：readingFontFamilyCss 用例、kCamera 图标名、tileIconImage 按画布逻辑边长铺满、过期注释订正（RunWindow 三处、README）。取舍：叠加文字底框保持 90%（设计 78% 时 NG 字对比度 3.3:1 过不了 4.5 门槛）；120 列超长不重排（仓库行尾注释惯例）；常量 k 前缀（仓库 1281:7，建议改文档）；图像区 / 右栏页签 / 自定义画面不加标题条；页签选中不加粗；掩模保留语义色；V14 弧线与页签边框；数值框钮 fillRect 与控件库图标 dpr 两处变异存活（测试环境底层样式不画立体边、QIcon 取图按请求尺寸重缩放，测不出 / 等价）。变异 10 处 8 红 2 测不出（见上）；全目标构建 0 警告；全量 4676 例第一遍 2 例返回 -104（boardrobot、wizardrobotchan：都打出了 PASS，退出超过 10 s 宽限——两例都开着机械手 TCP 连接，疑似收尾时线程卡在内核网络操作、TerminateProcess 等它；P3 没动这两个场景的行为，单独连跑 5 次全绿），第二、三遍全绿；i18n 未译 0 漏包 0；节点健康 PASS
+- **关联功能**: 界面 · P3 视觉体系
+
 ## [2026-10-28]
+
+### 23:30 - P3-h 常驻说明收进 ⓘ
+- **修改文件**: `src/09界面/主题/ThemedWidgets.h/.cpp`（withInfoTip / addTabInfoTip / buddyLabel / wrappedTipText，InfoTip 存原文）, `设备页/DeviceWindow.cpp`, `装配/`（AsmWizardPage.h/.cpp、AsmStageBoard.cpp、AsmMachinePanel.cpp）, `对位页/AlignWindow.cpp`, `运行画面/`（LimitSheetPanel、RecipeDiffPanel、LimitEditDialog、PropertyPanel）, `系统页/`（SystemSettingsPage、StorageSettingsPanel、NewRecipeDialog、NewSolutionDialog、AddStationDialog、RenameStationDialog）, `登录/`（SetupGateDialog、UserManagerPanel）, `编辑器/FieldPickerDialog.cpp`, `标定页/CalibWizard.cpp`, `节点设置/CavityPage.cpp`, `布局/UiPropertyPanel.cpp`, `resources/i18n/quartz_en.ts`, 用例 `TestUiDesignerUi.cpp`（场景 p3h）、`TestSourceRules.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 修改
+- **修改内容**: 子代理做 P3-h（设计 §8，审核 V13，用户「全部做」），我评审后修。44 段常驻折行说明收进 ⓘ（原句原样、仍走 tr）：紧跟它解释的字段名 / 勾选框 / 小标题 / 按钮（withInfoTip 一行 = 主控件 + ⓘ + 弹簧），整页说明挂页签（设备页「工位」「采集序列」、对位页三页、存储页「磁盘与清理」）；2 处操作提示留一行次要字色（用户管理、多图层序）；动态状态 / 结果 / 出错行与警示（「已有标定会被覆盖」等）不动。新源码规则「P3-h resident explanation labels are budgeted」（50 个文件 102 处逐文件预算带理由，超出与低于都报）；P3-i 例外删一条（SystemSettingsPage 那段说明已不在）。评审（Sonnet 读暂存区，scratchpad p3h-review.md）：信息零丢失、无功能缺陷；重要 1：Qt 提示框只有富文本才折行，长说明会拉成一两千像素的一行 → InfoTip 存原文、悬停框里长句包成 320 px 宽的表格富文本（纯文本先转义，短句原样），用例真弹一次提示框量宽；次要修：表单字段名手建后补伙伴（buddyLabel，4 处）、直接摆进行里的 ⓘ 竖直居中（15 处）、addTabInfoTip 防越界、改限框原因行起始藏起、孤儿 include 三处、行尾注释；补用例（提示框限宽折行、短句不包、伙伴、设备页两个页签 ⓘ）。取舍：评审点名的几句「操作员要看的约束」（上下限表「不单独存盘」、接管期间命令不执行、改名要停线重装、闲置退回提醒、标定四种模式说明）按用户「说明全改悬停」收进 ⓘ，各自紧跟在决策点旁边；页签加 ⓘ 约宽 20 px、窄窗口页签字可能省略，P3-z 实机看。变异 6 + 4 处全红；全目标构建 0 警告；全量 4670 例 ×2 全绿；i18n 未译 0 漏包 0；节点健康 PASS
+- **关联功能**: 界面 · P3 视觉体系
+
+### 21:35 - P3-g/i 空状态、标题条与刻度
+- **修改文件**: `src/09界面/主题/`（ThemedWidgets.h/.cpp 新增 paintEmptyState、RegionHeader::titleLabel；UiMetrics.h 新增 hvMargins / uiTokens；IconNames.h；QuartzStyle.cpp）, `运行画面/`（VerdictBlock.h/.cpp、AlarmPanel.h/.cpp、CheckItemTable.h/.cpp、RailBar.h/.cpp、SetupStationList.h/.cpp、LimitSheetPanel.h/.cpp、HistoryPanel.h/.cpp、RecipeManagerPage.h/.cpp、RunWindow.cpp、StationGrid.cpp、StationTile.cpp、TopBar.cpp 等 26 个）, `编辑器/`（FlowEditController.cpp、FlowListView.h/.cpp、ToolBox.h/.cpp 等 12 个）, `工具流程/`（ToolWorkspace.h/.cpp、ToolFlowView.cpp、ExposePage.cpp）, `装配/` 8 个, `节点设置/` 8 个, `对位页/` 4 个, `设备页/`（CommPage.cpp、DeviceWindow.h/.cpp）, `模板制作/` 3 个, `布局/` 3 个, `统计/`（SpcChart.cpp、SpcPanel.cpp）, `图集/ImageSetPanel.h/.cpp`, 其余目录各 1–2 个, `resources/i18n/quartz_en.ts`, 用例 `TestUiDesignerUi.cpp`（场景 p3gi）、`TestSourceRules.cpp`、`TestAsmUi.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: 子代理做 P3-g / P3-i（设计 §7 §9，审核 V10 V12），我评审后修。空状态 18 处：14 处换 EmptyState 部件（工具面板「还没选工具」「还没有图像」「还没试跑」+ 主按钮「试跑一帧」接编辑器试跑、报警、流程清单、上下限总表、配方管理、模板制作、通讯页、历史回看、设备页预览、对位页「还没有对位工位」+「添加工位」、图集 +「选目录…」），4 处自绘图表用新 paintEmptyState（SPC、剖面、装配残差、图片框）；约 20 处行内短字保留。判定块停着写「待机」+「启动后显示本件判定」（28 pt 常规、次要字色、面板底 1 px 边框），答不出的「--」同样安静，72 pt 只留给 OK / NG。区块标题条：调机态工位列表（「工位（N 个）」+ 加工位挂右侧）、工具库、工具面板（「工具面板 · 工具名」），生产画面工位节点栏两条、检查项面板（回看里藏）；调机区块缝 4 → 8。刻度：边距 / 间隔约 181 行收口到 0 或 nSpace1..5，圆角 25 处，字号角色 14 处；新源码规则「P3-i layout margins and spacing」（含 setMargin / setIndent，例外 6 条带理由）。为保「12 个后续卡片窗口不超 900 高」，工具面板这一列上 4 下 0、放置区挪外层、面板竖缝 6→4、页签竖向留 2。评审（Sonnet 读暂存区，scratchpad p3gi-review.md）：重要 1（「图像源」说明 setMargin(10) 没收口、与收成 12 的相机区错开 2 px → 改 12 并把 setMargin / setIndent 纳入规则）、决策 1（「还没选工具」住在快速信息页 → 取消选中时切回该页；主动收起说明栏的不替他展开）；次要修：卡片行缩进 36 改按几何算 cardRowIndent()（与参数列对齐，原差 2 px、缝改 8 后差 4 px）、报警计数行与空状态不再都写「没有报警」、图集摘要起始不重复空状态说明、上下限总表起始就是空状态、过期注释三处、用例名改 ASCII；补用例（答不出的安静样式、切回快速信息、上下限 / 流程清单双向、回看藏标题条、工位栏标题条可见、试跑请求接到编辑器）。取舍：装配看板「本节拍判定」18 pt → 标题档 14 pt、首次向导标题 16 → 14（五档里没有 16）；例外清单按调用原文为键（同文件再写一处同文本会被放过）；卡片行与参数列对齐没有几何用例；150% 实机看 28 px 标题条里的「加工位」与工具面板高度余量留 P3-z。变异 22 + 4 + 6 处全红（首轮存活 4 处：编辑器接试跑、回看藏标题条、工位栏两条标题条——补断言后复跑红）；全目标构建 0 警告；全量 4668 例 ×2 全绿；i18n 未译 0 漏包 0；节点健康 PASS
+- **关联功能**: 界面 · P3 视觉体系
+
+### 19:10 - P3-e 状态色与危险语气
+- **修改文件**: `src/09界面/主题/`（Theme.cpp、IconNames.h；新增 ThemedStyle.h）, `运行画面/`（CheckItemTable.h/.cpp、RunWindow.cpp、RecipeManagerPage.h/.cpp、RecipeDiffPanel.cpp、StatusFooter.cpp、PropertyPanel.h/.cpp、LimitSheetPanel.cpp、HalconView.cpp、SetupStationList.cpp）, `主从/LinkStatusStrip.h/.cpp`, `设备页/`（CommPage.h/.cpp、DeviceWindow.cpp）, `装配/`（AsmInspector、AsmPositionTable、AsmStageBoard、AsmWizardPage）, `节点设置/`（ModelPage.h/.cpp、CavityPage、RulesPage）, `编辑器/`（FlowEditController、PreviewStrip、RegionEditSession.h/.cpp、SamplePanel、SourceCameraPanel）, `工具流程/`（ExposePage、ToolWorkspace）, `布局/`（UiCatalog、UiDesignerPage）, `对位页/AlignWindow.cpp`, `模板制作/TemplatePage.cpp`, `登录/UserManagerPanel.cpp`, `精度体检/PrecisionCheckPage.cpp`, `系统页/RenameStationDialog.cpp`, `src/09界面/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, 用例 `TestUiDesignerUi.cpp`（场景 p3e）、`TestAsmUi.cpp`、`TestTheme.cpp`、`TestSourceRules.cpp`、`TestRecipeManager.cpp`、`TestUiDoc.cpp`
+- **修改类型**: 新增/修改
+- **修改内容**: 子代理做 P3-e（设计 §5，审核 V8 V9 V18），我补两处、评审后修。检查项表不再涂行底：判定列胶囊（NG 红实心 / 缺值琥珀实心写「缺值」/ OK 绿实心 / 提示琥珀描边 /「未判」红描边）+ 首格左侧 3 px 色条；删除 / 清空 / 摘 / 清零类按钮 25 处危险语气（红描边红字、悬停红底白字），上膛待确认红实心、撤膛回描边，样式表补 QToolButton[tone="danger"]，只有图标的垃圾桶改 NG 色图标；新 ThemedStyle.h 把烘进行内样式表的令牌色登记成跟主题（15 个文件 47 处，含评审补的配方管理坏消息、整线判定条——原来只在结论翻转时重设、取样面板、相机来源、配方差异页脚）；主从件号错位改出错级行内横幅；模板页五步状态点记令牌、切主题重画（12 px 原尺寸、居中）；新源码规则「P3-e no colour literals」（范围写明：不拦 HALCON 色名、QColor 数字构造、rgb()）。一并提交 P3-b2 评审修正（配方行图标纯函数、步进按钮读屏名、撤销提示句、实心状态点、源码规则补结尾符号与 .h）。评审（Sonnet 读暂存区，scratchpad p3e-review.md）无硬缺陷，次要按条修；取舍：AsmDashboard 的 setLabelColor 收的是颜色值（调用方几十处），切主题等下一次刷新跟上、不改；LinkStatusStrip 横幅在 30 px 横栏里窄窗会裁第二行、留 P3-z 看实机；toneColor 一类辅助函数读全局令牌而不用传入令牌（Theme::apply 先赋令牌再发信号，现在没问题）；EditorToolBar / NodeSetupWindow / ToolFlowView 等密集行内短状态红字保留文字（各自已订阅 Theme::changed）。变异 17 + 4 处全红；全目标构建 0 警告；全量 4666 例 ×2 全绿；i18n 未译 0 漏包 0；节点健康 PASS（scratchpad/nh 解出的方案副本）
+- **关联功能**: 界面 · P3 视觉体系
+
+### 16:50 - P3-b2 符号换图标
+- **修改文件**: `src/09界面/工具流程/`（ToolFlowView、ToolWorkspace）, `布局/`（UiPropertyPanel、UiDesignerPage）, `系统页/`（NewSolutionDialog、SystemSettingsPage、RenameStationDialog）, `编辑器/PreviewStrip.cpp`, `节点设置/ModelPage.cpp`, `模板制作/TemplatePage.cpp`, `装配/`（AsmInspector、AsmStageBoard、AsmWizardPage、AsmBoardRows）, `设备页/`（CommPage、DeviceWindow）, `运行画面/`（RunWindow、RecipeManagerPage、RecipePushPanel、SetupStationList、StationGrid、ViewLayer、TopBar）, `src/tests/TestSourceRules.cpp`、`TestAsmUi.cpp`, `resources/i18n/quartz_en.ts`
+- **修改类型**: 修改
+- **修改内容**: 子代理按清单把 81 处当图标用的 emoji / 符号（＋ ‹ › ↳ ✓ ✕ × ◆ □ ○ 🖼 📁 📄 🔍 ⚡ 🔒 ▶ ◀ ▸ ★ ⚠ …）换成 Lucide 图标：纯符号按钮改只留图标（提示 + 读屏名同一句）、标签里的状态字改按主题着色的位图（切主题重画）、工具流程状态角标自绘图标；句子里引用旧符号的跟着改说法；顶栏下拉「新建方案… / 新建配方…」改图标项。保留：数字负号、装配向导轴向 +/−（是方向值）、只进审计的 ✕。新源码规则「P3-b no emoji or glyph icons」（先红 57 条后绿；例外 5 条：运行 chip 的 ● ○ ✕ 状态字）并带判据自检样本。变异 4 处全红；全目标构建 0 警告；全量 4663 例 ×2 全绿；译文新增 34 条、未译 0
+- **关联功能**: 界面 · P3 视觉体系
+
+### 15:10 - P3-a…d、f 令牌底座、图标、顶栏、原生控件、叠加
+- **修改文件**: `src/09界面/主题/`（ThemeTokens.h、Theme.h/.cpp、ButtonTone.h；新增 UiMetrics.h、Icons.h/.cpp、IconNames.h、QuartzStyle.h/.cpp）, `resources/icons/`（新增 Lucide 111 个 SVG + LICENSE + README）, `src/09界面/运行画面/`（TopBar.h/.cpp、StatusFooter.h/.cpp、ElidedChip.h/.cpp、RunWindow.cpp、StationTile.cpp）, `src/09界面/编辑器/EditorToolBar.cpp`、`FlowCanvas.cpp`, `src/09界面/工具流程/ToolFlowView.cpp`, `CMakeLists.txt`、`src/09界面/CMakeLists.txt`、`src/10应用/CMakeLists.txt`、`src/tests/CMakeLists.txt`, `resources/i18n/quartz_en.ts`, 用例 `TestTheme.cpp`、`TestThemeContrast.cpp`、`TestUiP1.cpp`、`TestUiDesignerUi.cpp`（场景 p3c / p3d）、新增 `TestIcons.cpp`, 设计文档
+- **修改类型**: 新增/修改
+- **修改内容**: P3-a：底色分四层（页面 / 面板 / 凸起 / 凹陷）、边框 ≥ 1.9、禁用字再暗一档、横幅三档淡底、叠加专用色、隔行色、刻度与字号五档；样式表基底不再给每个 QWidget 画底（窗口级才给，标签类与滚动区透明）、按钮凸起、输入凹陷、页签下划线；按钮语气加危险 / 启动 / 停止（对话框缺省键压不过、按下文字下沉）。评审（Sonnet）重要 3 次要 4 全修（正在跑的配方行回次要字色、滚动区不再挖深坑、浅色禁用字 #8793A5 等）。P3-b 底座：Qt6::Svg、`themedIcon` 跟主题取色按缩放比渲染、`iconImage` 着色缓存、Qt6Svg.dll 随主程序与测试拷。P3-c：顶栏三组四条竖线、生产 / 调机与六个页面入口各并成无缝分段、撤销 / 重做 / 配方管理 / 登录 / 系统设置 / 主题 / 退出只留图标（提示 + 无障碍名）、启动绿停止红、报警徽标图标化（错误级红底白字）、相机来源与 SPC 判异挪到底栏；编辑器工具条同一套。P3-d：代理样式 QuartzStyle 按令牌画勾选框 / 单选框 / 树箭头 / 下拉与数值框箭头，样式表补多行文本 / 分组框 / 滑条 / 进度条。P3-f：叠加改亮色专用令牌 + 黑衬两遍画，线宽乘缩放比（NG 粗一档），HALCON 叠加字设雅黑并带半透明黑底框（disp_text box），编辑图形（选点、画笔、拖框、取样预览）统一亮蓝编辑色；SPC 数据线强调色 1.8 px、限线标签避让。评审 b–d（Sonnet）严重 1 重要 5 次要 4 全修：chip 图标位改缩进（原内容边距把胶囊右移）、底栏相机红字跟主题、预览态图标深色（IconTone::OnWarn）、SPC 单独一格、用户 chip 说明不被冲掉、页面入口组空时藏、下拉箭头 12 px、分组框标题在线上方、选中行树箭头白；补用例（图标引擎模式 / 缩放比、浅色主题、chip 几何、页面入口按下态以当前页为准）。变异两轮 37 处全红（首轮 c5 / c6 存活 → 用例补强后红）；全目标构建 0 警告；全量 4660 例 ×2 全绿；i18n 未译 0 漏包 0；节点健康 PASS（缺省方案的桌面图片目录只剩 rar，按记忆解到临时目录跑）
+- **关联功能**: 界面 · P3 视觉体系
+
+### 12:48 - P3-0 视觉体系原型与设计
+- **修改文件**: `docs/prototypes/视觉体系/quartz-visual-system.html`、`docs/prototypes/视觉体系/README.md`（新增）, `docs/superpowers/specs/2026-10-28-quartz-p3-visual-system-design.md`（新增）, `docs/superpowers/plans/2026-10-28-p3-visual-system-plan.md`（新增）, `HANDOFF.md`
+- **修改类型**: 新增
+- **修改内容**: 用户 12:05「开始 P3」；从 main 2c45e46d 开工作树 p3-visual（分支 p3-visual-system），全目标构建 0 警告。原型五屏（生产 / 调机检测工位 / 设备通讯 / 叠加图形 / 控件清单）× 现状 / A / B × 深浅，Playwright 验过顶栏底栏不溢出、390 宽不横滚、控制台干净；用户 12:45 选 A 蓝灰层次、顶栏图标加字、区块要标题条（另：Lucide 图标、说明全部改悬停、看完原型后一口气做完）。设计写清令牌四层底色与边框、信号 / 横幅 / 叠加色、刻度与字号角色、图标、顶栏三组、原生控件代理样式、横幅与危险按钮、叠加两遍画、空状态、悬停说明、区块标题条与间距；计划 a → i → z
+- **关联功能**: 界面 · P3 视觉体系
 
 ### 11:25 - P2 终审通过合进 main
 - **修改文件**: `HANDOFF.md`, `DEVLOG.md`, `docs/superpowers/specs/2026-10-27-quartz-p2h-window-flatten-design.md`；合并 `p2-zero-commission` → `main`
@@ -2290,7 +2918,6 @@
 - **修改内容**: BetterVision 复刻 P1-6a。① `AlignHooks`（只用 Qt 值类型 + 界面层 POD + 01 的 AlignDataStore / BvImportReport，不含引擎头）：fnSolution / fnStore / fnRebuild / fnImport / fnStatus / fnStartStop / fnRunning，DTO `AlignStationStatus`、`AlignImportOutcome`。② 逻辑层 `AlignPageModel`（QObject、无 QWidget）：结构项按 JSON 路径改草稿，停手 1.5 s →`AlignConfig::fromJson` 校验 → 写 `Solution::align` 并置脏 → 逐叶审计（对位 WS0.comm.regAddress 旧 → 新）→ 重装钩子（原来在跑才重起）；非法值整批退回标红；P1 不支持 / 引用对不上 / 区重叠只琥珀告警；位置数调小删多余映射、相机数调小改指最后一台；品种项即时写 AlignDataStore（编辑回调只改副本）并审计，补偿值受「补偿上限」约束、次数只收 1..50、品种名非空 ≤32 字节，写补偿不切补偿号；切当前品种只在对位停着时；导入钩子失败不动方案与数据、报告带回。③ `AlignWindow`（照 DeviceWindow：非模态、关窗只隐藏并当场写掉攒着的改动）五页：工位（字段表驱动 + 位置映射表）/ 品种（字段 + 补偿 0..25、下料、目标固定补偿、品种级曝光四表）/ 标定（H、B、m、Q、φ、12 像点、评价与诊断逐条 OK/NG，没存评价就现算，NaN 显示「—」）/ 导入（确认 → 钩子 → 报告）/ 运行（起停 + 状态表 500 ms）。④ 运行画面对位面板（ElidedChip 摘要 + 简表，上屏才每秒取）；applyPanels 摘下藏起名单补上它。⑤ 顶栏「对位」→ RunWindow 调机态 + EditAlign 两道闸 → `alignRequested()`。新增用例 24 条（替身钩子 + 临时目录真落盘；QTest::qWait 推进 1.5 s 计时器）；两处变异（停手改 500 ms、去掉补偿上限）跑红 2 条后还原；另用一次性离屏驱动程序真建窗口走五页、改格子、截图核过后删除。全目标零警告；全量 2030 条，失败 5 条全是 TestBvConfigImporter（本工作树 autocrlf=true 的 CRLF 夹具，基线即失败）。注：按系统时间记在 10-06；代码注释日期照 P1 系列统一写 20261005
 - **关联功能**: BetterVision 复刻 P1-6（界面）
 
-
 ## [2026-10-05]
 
 ### 23:32 - P1-4C 对位族标定族与闭环
@@ -3564,7 +4191,6 @@
   gap_tolerance 30 级透视一次没救回、不用）；发散时报「多半是发散」并带重投影（原来是「0 个点映射成功」）；更正 `calib_obj_pose` 索引注释为 [标定物号, 姿态号]；
   ⑤ 向导加「编码棋盘格」模式（求解器 09-13 就有、向导无入口）+ 板厚 / 工件高两栏、摘要列逐张原因与勉强检出、JPG 等有损格式提示
 - **关联功能**: M5 标定 / 讲义精读优化 P1
-
 
 ### 11:39 - 用户确认合并 PR #9
 - **修改文件**: `HANDOFF.md`
@@ -5514,7 +6140,6 @@
   无头 `aa_corner` 20 帧 **ok=20 pass=20** 退出码 0。
 - **关联功能**: 拟合直线 / 参数持久化
 
-
 ## [2026-09-22]
 
 ### 23:45 - 「还是没有曲线」的真因：那个节点是停用的，而界面一个字都没提
@@ -6700,7 +7325,6 @@
 - **未做**: 合并类改动（对比度三合一、缩放六合二、相似度统一「找」与「判」）与两处换档位
   要动类型或派生逻辑，留作第二批；可拖的原点十字界面仍未接（原型已给用户看过）。
 
-
 ## [2026-09-20]
 
 ### 22:03 - 修「退出按钮跑到屏幕外」；取消「检视」
@@ -6950,7 +7574,6 @@
   重构若改了行为，它们会当场翻。
 - **关联功能**: 轮廓匹配 / 多模板
 
-
 ### 19:05 - 多模板动工前先验 HALCON 契约：一次传一组模型查找 + 读回匹到的是哪一个
 - **修改文件**: `src/tests/TestShapeMatch.cpp`
 - **修改类型**: 新增
@@ -6968,7 +7591,6 @@
   `QString::fromUtf8`；另外测试进程里没有 `HOperatorSet`，设参要用 `HShapeModel::SetGenericShapeModelParam` 成员版。
 - **关联功能**: 轮廓匹配 / 多模板
 
-
 ### 18:45 - 修掉 A 段自己引入的一个静默缺陷：轮廓六键没进重训判据
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchParams.cpp`、`src/06检测工具/02形状匹配/ShapeMatchTool.cpp`、`src/tests/TestShapeMatch.cpp`
 - **修改类型**: 修改
@@ -6985,7 +7607,6 @@
   放宽之后留下的轮廓更多；③ 摘要 `paramDigest` 要跟着变（否则换台机器只带 `.gshm` 过去、参数里却是另一套筛选，
   `loadModel` 会以为摘要对得上而复用一份根本不是按这套参数训的模型）；④ 反过来**图像档下改那几个轮廓键，摘要不能变**。
 - **关联功能**: 轮廓匹配 / 建模摘要
-
 
 ### 08:10 - 轮廓匹配：改名 + 从轮廓建模（用户 09-20「实际功能是轮廓匹配吗」「做 A」）
 - **修改文件**: `src/06检测工具/02形状匹配/{ShapeMatchParams.h,ShapeMatchParams.cpp,ShapeMatchTool.h,ShapeMatchTool.cpp}`、
@@ -7030,7 +7651,6 @@
   原生支持一次传一组模型，配 `'model_identifier'` 能读回匹到的是哪一个——多模板的查找侧 HALCON 已经给好了。
 - **验证**: 全量 **998 passed / 0 failed / 1 skipped**（23439 断言）；0 警告。
 - **关联功能**: 轮廓匹配 / 模板制作
-
 
 ## [2026-09-19]
 
@@ -7142,7 +7762,6 @@
   附上「4 线程就饱和」的实测表——这条对怎么定预算有直接影响：查找并行收益只有 1.45× 且 4 线程到顶，
   训练**完全不并行**（1 到 16 线程都是 326 ms）。
 - **关联功能**: 线程模型 / 并行预算 / 跨线协调
-
 
 ### 21:40 - 20 MP 链路 43.8 → 20.6 ms/帧（用户 09-19「压到 ms 级，半导体最在意 TT」）
 
@@ -9023,14 +9642,12 @@
 
 ### 06:36 - 形状匹配路径等价用例
 
-
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`
 - **修改类型**: 新增/注释
 - **修改内容**: `275bf5e`（C1/C2 修复轮 1）复审的两条可选项，一并收口。**① `normalizePathKey` 补边界注释**：写明它**只做字符串归一**——不解析符号链接/junction、不还原 8.3 短名（`PROGRA~1`）、不还原 `subst` 虚拟盘符、也不把 UNC（`\\srv\share\x`）与映射盘符（`Z:\x`）认成同一个；这几种写法确实指同一个文件却会拿到**两把**锁、参考图比较也会判成「换了参考图」。可接受的理由一并写下：并发的两条线程（工位线程与本地执行器）读的是**同一个节点的同一份参数**，路径串逐字相同，产生不出这种分裂；真要收口得走 `QFileInfo::canonicalFilePath()`，每次打盘、文件不存在时还返回空串，代价压在每次 `applyParams` 上不值。**② 参考图闸的对偶用例**（`TestShapeMatch.cpp` 新增 1 条，是「换了图必须重训」那条的另一半）：`ref1.png` 训练后，新实例分别用 `dir/./ref1.png` 与（仅 Windows）**反斜杠 + 目录名全大写**两种等价写法 → `applyParams` 必须**不重训**、`run()` 照常 found。判据取「盘上那份摘要动没动」而不是返回值（重训成功也返 true）：`trainedAt` 不变 **且** `model.json` 落盘时间不变。**RED 实测**（临时把 `normalizePathKey` 摘成原样返回）：两个变体都真重训了，但 `trainedAt` 因为落在**同一秒**里一字未变、断言照样绿——抓住它的只有落盘时间那条，故 mtime 断言不是冗余而是主判据，这一点已写进用例注释。**闸门**：`TestShapeMatch.cpp` **12 passed / 0 failed**（280 断言，本轮 +1 用例）；`quartz_tool_shapematch` 强制重编与 `--target quartz` 均零警告零错误；全量 **253 passed / 0 failed / 1 skipped**（3776 断言）
 - **关联功能**: 形状匹配算子 —— 参考图闸的路径等价性、锁键归一化的边界说明
 
 ### 06:35 - U1-d 收尾与验收记录
-
 
 - **修改文件**: `src/tests/TestLocalRunHint.cpp`（新增）, `src/tests/CMakeLists.txt`, `src/09界面/README.md`, `src/07适配层/README.md`, `docs/验收记录-U1d.md`（新增）, `docs/images/u1d-runwindow-node-setup-button.png`（新增）, `docs/superpowers/specs/2026-09-08-quartz-u1d-local-run-node-setup-design.md`, `docs/superpowers/plans/2026-09-08-quartz-u1d-local-run-node-setup.md`, `HANDOFF.md`
 - **修改类型**: 新增/文档
@@ -9039,14 +9656,12 @@
 
 ### 06:18 - 形状匹配 C1/C2 修复轮1
 
-
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.h`, `ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`, `docs/验收记录-SM.md`
 - **修改类型**: 修复
 - **修改内容**: 针对 `fec3c3f`（形状匹配 C1/C2 热修）两侧评审结论的修复轮 1，1 Important + 3 项复审补充 + 若干 Minor 全修，同一分支新提交。**Important 1（换了参考图仍被静默复用）**：摘要（`buildInputsJson`）里故意不含 `refImage`（它是模型来源而非建模输入，含进去会废掉「第二个实例只给 modelFile 读盘复用」这条能力），于是漏了一条路——新实例首次 `applyParams` 时 `bSourceChanged` 恒为 false，老实例判出来也只是路由到 `loadModel()`，而 `loadModel` 只看摘要，摘要又不含 `refImage`，「换了参考图、建模参数一字没动」时照旧读回按旧参考图训的模型。修法：`readModelJson` 增 `pRefImage` 出参（写侧早就记了这个键），`loadModel` 在**当前 `refImage` 非空时**要求它与摘要里那张是同一个文件，不同则作废 + 文案「参考图与训练时不同（<旧> ≠ <新>），请重训」；`refImage` 为空时整条跳过。比的是**解析并规范化后**的路径（`abi::resolveRecipePath` + `normalizePathKey`）而不是原始串——同一张图在方案里可写成相对路径/绝对路径/`${HALCONEXAMPLES}/…`，比原始串会把同一张图判成「换了参考图」而白重训。**TDD**：新增用例（A 用 ref1 训 → B 只换 ref2 必须当场重训、盘上 `refImage` 变 ref2、摘要不变 → C 只给 modelFile 仍可复用），先把闸门 `#if 0` 掉跑出 RED（`refImage` 停在 ref1，两条断言炸），恢复后 GREEN。**B（锁粒度收窄）**：`train()` 原先整段持锁，工位线程的 `applyPendingParams` 会被本地执行器的一整次训练计算堵住（几百毫秒到数秒，界面像卡住）。改成只有**文件相**持锁（`mkpath` → 三份 `.tmp` → `commitAssets` → 失败清理），计算相（`ReadImage`/`ReduceDomain`/`TrainGenericShapeModel`/取轮廓）在锁外——它只碰本实例私有的 `HShapeModel`，一个文件都不写；文件相自带一层 `try/catch`，`WriteShapeModel`/`WriteObject` 抛异常时**在锁内**清掉孤儿 `.tmp` 再 `throw;`，外层 catch 从此只负责译文案（原先那句锁外的 `dropTmpFiles` 已删——留着就是「A 的 catch 删掉 B 刚写的 .tmp」那条撞法）。**Minor 全修**：锁键与参考图比较统一走新的 `normalizePathKey`（`QDir::cleanPath` + Windows `toLower`，消掉 `a/./x`、反斜杠、NTFS 大小写三种「同一文件两把锁」）；`loadModel` 的 `strModel.isEmpty()` 提到取锁**之前**（不再往登记表里塞空串键）；不匹配分支的注释按「缺键=空串 / 旧口径=非空但不等」两种资产分开写；删掉 `loadModel` 里重复的 `m_strNoModelReason`（`applyParams` 会用同一句原样写一遍）；`.h` 契约措辞改为「锁保护的是磁盘上那组资产文件，各自持有独立实例的两条线程可以对同一组资产并发 `applyParams`」；用例侧订正一处过期注释（消费侧 `modelRoi` **必须**与训练时一致，ROI 四角进 `paramDigest`），并在断言「摘要不匹配」文案前清空复用的 `ctx.strError`（否则上一次的残留会让断言自己骗自己）。**文档**：`docs/验收记录-SM.md` §7 遗留表 M1（`paramDigest` 无人读、`maskFile` 缺一致性兜底）标注**已关闭**并写明落点——两条都被同一道摘要闸盖住（`maskFile` 本就是摘要键之一），且没有拿整份 `toJson` 做判据。**闸门**：`TestShapeMatch.cpp` **11 passed / 0 failed**（266 断言，本轮 +1 用例），并发用例连跑 4 次稳定；`TestShapeMatchMask` 2/0、`TestShapeMatchMulti` 3/0、`TestShapeMatchGenericApi` 4/0、`TestEvalRunner` 2/0；`quartz_tool_shapematch` 强制重编与 `--target quartz` 均**零警告零错误**；全量 **252 passed / 0 failed / 1 skipped**（3762 断言）
 - **关联功能**: 形状匹配算子 —— 参考图一致性闸、训练计算移出锁、锁键规范化
 
 ### 05:53 - 形状匹配 C1/C2 热修
-
 
 - **修改文件**: `src/06检测工具/02形状匹配/ShapeMatchTool.h`, `ShapeMatchTool.cpp`, `src/tests/TestShapeMatch.cpp`
 - **修改类型**: 修复
@@ -9055,14 +9670,12 @@
 
 ### 05:51 - U1-d 终审修复波
 
-
 - **修改文件**: `src/01视觉内核/FlowEngine.cpp`, `src/tests/TestFlowEngine.cpp`, `src/09界面/节点设置/NodeSetupWindow.cpp`, `src/09界面/编辑器/EditorToolBar.h`, `EditorToolBar.cpp`, `EditorWindow.cpp`, `src/10应用/main.cpp`, `src/09界面/运行画面/RailBar.h`
 - **修改类型**: 修复/注释订正
 - **修改内容**: 整链终审（opus，05:37）U1-d 侧修复波五项，逐条如下。**I1（`FlowEngine.cpp:53-59`）**：`strStopAfter` 命中判断原来只写在循环体末尾（跑完算子之后），而「截止已过」分支记完 Timeout 就直接 `continue`，绕过了它——预算耗尽时「运行到此」会把截断点之后的每个节点都多记一条 Timeout（本该只记到截断点这一个）。**TDD**：先补用例（`TestFlowEngine.cpp` 新增 `strStopAfter 与截止已过协同`，两节点 ImageSource→Judge 真实流程，`nDeadlineUs` 设成已过期且 `strStopAfter="图像源"`）→ RED（`REQUIRE( rep.nodes.size() == 1 )` 实测 `2 == 1` 失败）→ deadline 分支 `continue` 之前补 `if (!strStopAfter.isEmpty() && strName == strStopAfter) break;` → GREEN（7 passed，含对照组：不设 stopAfter 时两节点仍照旧全记 Timeout，行为不变）。**I2（`NodeSetupWindow.cpp:455-458`）**：执行器忙时点面板「训练」——`trainCurrentNode` 已成功（参考图落盘、`trainRequest` 递增），但 `runLocal` 撞上忙态直接 return，训练成功后自动验证的这条链的 `strHintPrefix`（「已保存参考图 …」）被无声吞掉，提示行只剩「试跑进行中」，用户看不到参考图落在哪。修法：忙态分支的提示改为 `hint(strHintPrefix + QStringLiteral("试跑进行中，本次未自动验证；稍后点「运行到此」查看效果"), false)`——直接用**参数** `strHintPrefix` 拼接，不写成员 `m_strRunHintPrefix`（此刻该成员记的是**在途那次运行**的前缀，改写会在它 finished 时把这次训练的前缀错接到无关的运行结论上）。**I3（`EditorToolBar.h/.cpp` + `EditorWindow.cpp:665`）**：编辑器「试跑中…」/「运行到「X」…」提示走两参 `setHint`，5 秒自动清空，而本地运行（形状匹配训练）可能要挂几十秒，用户面对一个提示已消失的灰按钮，像卡死。修法：`EditorToolBar` 新增三参重载 `setHint(strText, bError, bSticky)`（`bSticky` 真时 `m_pHintTimer->stop()` 后直接 return，不再 `start`），原两参版本委托三参版本传 `bSticky=false`（其余所有旧调用点行为逐字不变）；`EditorWindow::runLocal` 的「试跑中…」/「运行到「X」…」那句改传 `true`；`onLocalRunFinished` 里的三处结论提示（成败/空结果）未改动，仍走两参版本，恢复自动清空。**m1（`main.cpp:297`）**：注释「节点设置窗口的四条接线」漏数了编辑器→设置窗口的反向 `paramCommitted` 连接，实际五条；改为「五条」并逐条列出发送方/接收方/信号名/用途。**m3（`RailBar.h:47,57`）**：先 grep 确认 `setSelectionLocked`/`selectionRefused` 在 `src/` 内除 `RailBar.cpp` 自身外确无调用方（`RunWindow.cpp:118-119` 的既有注释也明确写着"不再连接"），按与 `FlowCanvas::setSelectionLocked`/`EditorToolBar::setStationEnabled` 同款的既有措辞补注释「U1-d 后编辑器不再进入 ROI 编辑，当前无生产调用方；保留给将来的锁定场景与用例」。**闸门**：`cmake --build --preset debug` 全量**零警告零错误**；`quartz_tests.exe` 全量 **248 passed / 2 failed / 1 skipped**——2 个失败**均在 `TestShapeMatch.cpp`**（`src/06检测工具/02形状匹配/ShapeMatchTool.{cpp,h}` 与该测试文件当前是**并行 SM 会话的未提交在途改动**，本轮按裁定一律不碰不改），排除该文件后 **240 passed / 0 failed**（与本轮任何一处改动均无关，同 2026-09-08 `TestImageSource` 那次"排除对方在途文件"的既有先例）；用例数较基线（247 passed / 1 skipped）**净增 1**（本轮新增的 I1 回归用例），断言只增不减；无头 `default.json --frames 20 --fps 20` 仍 `pass=20 result=ok`；`quartz.exe` PowerShell `Start-Process` 起 12 s 冒烟 → `CloseMainWindow()` 正常退出（`ExitCode=0`），本次运行新增 33 行日志、**0 条 `[ERROR]`**、`logs/crash/` 无新目录。报告详见 `.superpowers/sdd/2026-09-08-quartz-u1d-local-run-node-setup/fixwave-report.md`
 - **关联功能**: 流程编辑器 / 节点设置 / 运行画面 / 内核引擎 —— stopAfter 与预算分支协同、训练后忙态提示前缀、本地执行长耗时提示 sticky、接线注释订正
 
 ### 05:10 - 入口接线修复轮1
-
 
 - **修改文件**: `src/09界面/运行画面/RunWindow.cpp`, `src/09界面/节点设置/NodeSetupWindow.h`, `NodeSetupWindow.cpp`, `NodeSetupController.cpp`, `src/09界面/编辑器/EditorWindow.cpp`, `FlowCanvas.h`, `EditorToolBar.h`, `src/10应用/main.cpp`
 - **修改类型**: 修复
@@ -9071,14 +9684,12 @@
 
 ### 04:45 - 节点设置窗口入口接线
 
-
 - **修改文件**: `src/09界面/编辑器/EditorWindow.h`, `EditorWindow.cpp`, `src/09界面/运行画面/TopBar.h`, `TopBar.cpp`, `RunWindow.h`, `RunWindow.cpp`, `src/10应用/main.cpp`, `src/10应用/SolutionAssembler.cpp`, `src/tests/TestSolutionAssembler.cpp`, `docs/superpowers/specs/2026-09-07-quartz-u1c-grid-step-design.md`, `docs/images/u1d-setup-window-from-run.png`（新增）, `docs/images/u1d-setup-window-from-editor.png`（新增）
 - **修改类型**: 重构/新增
 - **修改内容**: U1-d Task 6（设计 §5.3）：把节点设置窗口接进产品——三个窗口的分工到此定型（运行画面 = 看产线现在跑成什么样；编辑器 = 改**拓扑**；设置窗口 = 改**一个节点**）。**① 编辑器转交（职责收窄）**：新增信号 `nodeSetupRequested(station,node,action,key)`；`onPropButton` 的 `train/editMask/editClutter/inspect` 四支与 `PropertyPanel::roiEditRequested`（→ `action="roi"`、`key=` 参数键）改为 emit，`pickImage`（系统文件框，不是图上交互）原样留在编辑器；**删除** `m_pSetup`/`m_pSetupView` 两个成员与它们的三个钩子、`lockEditorUiForSetup`+`m_lstMidSizesBeforeRoi`、`onSetupSessionStateChanged`、`loadStation`/`showNodeIfApplied` 里四处 `setTarget`、`PreviewStrip` 的 `roiAccept/roiCancel` 与 `HalconView::roiEdited/roiEditCancelled` 与区域条六条连接、`closeEvent` 的 `cancelAll()`、训练成败两个弹框；预览条显式 `setRoiButtonsVisible(false)`、区域条保持缺省 Hidden；四处"画面不该被动"的判据由 Task 4 的 `roiEditing() || m_pSetup->sessionActive()` 简化成 `roiEditing()` 一条（编辑器不再有图上会话，保留作兜底）；新增公开槽 `refreshParams()`。`NodeSetupController`/`PreviewStripSetupView` **文件保留**（宿主换成设置窗口），头文件顺带摘掉不再使用的 `<QList>`/`<QVariantMap>`。**② 运行画面入口**：`TopBar` 加「模板设置」按钮（摆在「编辑流程」右边，两者是仅有的两个"从看跳到改"的入口）+ 信号 `nodeSetupClicked()` + `setNodeSetupEnabled(bool)`（**禁用而非隐藏**：动作一直存在，只是没选中节点时不知道设置哪一个；缺省禁用）；`RunWindow` 加信号 `nodeSetupRequested(station,node)`（TopBar 点击时补上 `RailBar` 当前选中，空节点名走底栏提示的兜底）、只读访问器 `abi::FramePtr currentFrame(strStation)`（经 `StationGrid::view()->currentFrame()`，取的是**格子里**那一张 = 用户眼睛看到的那张，工位不在网格里返回空），`onStationSelected`/`onNodeSelected` 两处按 `!currentNode().isEmpty()` 现算按钮可用性；产线运行中照样可开（设置窗口用自己的静态工作图）。**③ `main.cpp` 单例与接线**：`NodeSetupWindow setup(solution, registry)` 声明在 editor 之后（析构逆序先死）、排在 `assembleAndStart()` 之前的连线段；`throttle.flushed → setup.onFlushed`（第三个落点，只记不画）、`editor.nodeSetupRequested → setup.open(s,n,a,k,editor.previewFrame())`、`window.nodeSetupRequested → setup.open(s,n,"","",window.currentFrame(s))`、`setup.paramCommitted →` 分别接 `window.refreshParams()` 与 `editor.refreshParams()`（两条独立连接，Qt 按接收方管生命周期）、`editor.paramCommitted → setup.refreshParams()`。**④ 相机池块 +1**：`SolutionAssembler::build` 两条分支（Sim/插件）的加数由 `+2×nConsumers+1` 改为 `+2×nConsumers+2`，第四个持帧方是节点设置窗口可见时钉住的同工位最近一帧（`m_pLastLive`，关窗 `reset()` 释放），与工位数无关故走常数项；日志文案「+2×N 个消费工位+2」同步，`TestSolutionAssembler` 两条池块断言 7→8、9→10（两条用例的差值仍只由 `2×ΔnConsumers` 决定，"乘 2"这条本质照旧被压住），U1-c 设计 §2.3 的池块规则句补一行 2026-09-09 更新说明。**一次性驱动程序**（`.tmp_test/u1d-t6/`，跑完整目录已删、根 `CMakeLists.txt` 临时行已回退并重新 `cmake --preset vs2026`、`build/Debug` 下驱动 exe 与握手/副本文件已清）：真实三窗口 + 真实 `SolutionAssembler`（五步照 `assembleAndStart`，相机走方案里的 SimCamera 刹车盘回放）+ `default.json` 的**副本**（图像源改 `source=file`，源 `recipes/*.json` 一字未改、全程不触发存盘），接线逐条照 `main.cpp`，全程不合成鼠标事件（经 `QListWidget::setCurrentRow` / `QMetaObject::invokeMethod` 发真信号 / `QDoubleSpinBox::setValue`+`editingFinished` 驱动），退出走 `std::_Exit(0)`，另加 90 s 看门狗防模态框挂死 —— **18 项断言全 PASS，`RESULT=PASS`**：① 运行画面选中「工位1/形状匹配」→ `TopBar::nodeSetupClicked` → 设置窗口可见、标题 `Quartz 节点设置 · 工位1 · 形状匹配`、面板目标 `形状匹配`、`window.currentFrame("工位1")` 非空且提示行「工作图已就绪（当前帧）」；② 编辑器 `openStation` 后 `onPropButton("train")` → 设置窗口开出来、方案 `trainRequest` 0→1、`refImage` 由 `${HALCONEXAMPLES}/…` 变成 `assets/工位1/形状匹配.ref.png`，提示行「已保存参考图 …；已跑到「形状匹配」：2 个节点，全部正常，3.0 ms」（训练后自动本地运行到此那条链在真接线下成立）；③ 设置窗口「试跑」→ 10 s 内「试跑完成：OK，5 个节点，6.9 ms」；④ 设置窗口面板改 `minScore` 0.25→0.66 并 `editingFinished` → `paramCommitted` 计数 +1、方案落到 0.66、**编辑器面板与运行画面只读面板都刷新到 0.66**（面板 `rebuild()` 后旧编辑器控件走 `deleteLater`、短时间内仍挂在 children 上，断言改为"存在一个新值控件"，第一版按首个匹配控件断言曾误报 FAIL，属驱动程序读法问题、非产品缺陷）。DPI 感知进程外截图两张入库：`docs/images/u1d-setup-window-from-run.png`（来源格「当前帧」，运行画面那一格的帧原样交接）、`u1d-setup-window-from-editor.png`（来源格「试跑回填」，只叠形状匹配的绿色轮廓与原点十字，摘要「分数 0.998963 OK · 个数 1 个 OK」），均 2104×1337，`HWND`（驱动写进 ready 标志）+ `DWMWA_EXTENDED_FRAME_BOUNDS` + `CopyFromScreen`。闸门：`cmake --build --preset debug` 全量**零警告零错误**；`quartz_tests.exe` **247 passed / 0 failed / 1 skipped**（3662 断言，与基线一致，只改断言值未增删用例）；无头 `pass=20`、`result=ok`；`quartz.exe` 12 s 冒烟 `CloseMainWindow` 正常退出（ExitCode=0），本次运行新增 33 行日志、0 条 `[ERROR]`
 - **关联功能**: 流程编辑器 / 运行画面 / 节点设置 —— 入口与接线（编辑器转交图上交互、运行画面「模板设置」、main.cpp 三窗口单例、相机池块 +1）
 
 ### 03:55 - 节点设置窗口修复轮1
-
 
 - **修改文件**: `src/09界面/节点设置/NodeSetupWindow.h`, `NodeSetupWindow.cpp`
 - **修改类型**: 修复
@@ -9087,14 +9698,12 @@
 
 ### 03:35 - 节点设置窗口落地
 
-
 - **修改文件**: `src/09界面/节点设置/NodeSetupWindow.h`（新增）, `NodeSetupWindow.cpp`（新增）, `NodeSetupBar.h`（新增）, `NodeSetupBar.cpp`（新增）, `PreviewStripSetupView.h`, `PreviewStripSetupView.cpp`, `src/07适配层/LocalRunHint.h`（新增）, `LocalRunHint.cpp`（新增）, `src/09界面/编辑器/EditorWindow.cpp`, `src/09界面/CMakeLists.txt`, `docs/images/u1d-setup-window.png`（新增）
 - **修改类型**: 新增/重构
 - **修改内容**: U1-d Task 5（设计 §5.1）：独立的节点设置窗口——用户点名要的「模板在单独界面做、生产时也能改」的载体。**① `NodeSetupWindow`（`QMainWindow`）**：版面 = 顶 `NodeSetupBar`（44 高）+ `QSplitter(Horizontal){ PreviewStrip │ PropertyPanel(330) }`（`setCollapsible(0,false)`、`setOpaqueResize(false)`，理由同编辑器：原生 HALCON 窗口即时重排会留重影）+ 底部提示行（`QLabel`，`PlainText`，**不自动清空**——它摆的是"这次动作的结论"，不是一闪而过的"刚发生了什么"），初始 1400×860，`WA_DeleteOnClose=false`。`open(station,node,action,key,pFrame)`：节点不在**方案**里先 `QMessageBox::information`「该节点尚未应用到运行，先在编辑器点『应用到运行』」且不显示窗口；否则 `cancelAll`（若有会话）→ `++Epoch` → `showNode`/`setTarget`/标题 chip → **先 `show()`** 再设工作图与分派动作（**与简报文字顺序的有意偏差**：`PreviewStrip` 里的 `HalconView` 是原生窗口，`HWindow` 要到第一次 `showEvent` 才建得出来，先分派动作会让 `beginRoiEdit` 走"窗口未就绪"分支、`strAction` 一路落空）→ `raise()/activateWindow()`。**② 工作图**：四个来源（`open` 的初始帧 / 「换图…」文件框 / 「抓当前帧」 / 本地试跑回填）收在唯一出口 `setWorkingImage()` —— 存一份 + 交视图适配器 + 换静态底图（会话进行中只做前两步，底图归会话所有）；帧来源一律 `CopyImage()` 深拷贝（`Frame.h:30-32` 的池块契约），每处 HALCON 调用都包 `try/catch`，无工作图时 `endStaticImage()+clear()` 并提示「无工作图：换图…或抓当前帧」。**③ 本地试跑/运行到此**：`LocalFlowRunner`（只用 `start()`），流程取**方案现行流程** `station(...)->flow`（本窗口无草稿概念，参数改动已热更新进方案），帧 = 现造 `abi::Frame{hoImage=工作图}`（**只有真有图时才给帧**：给一个空 `hoImage` 会让执行器误判"有帧"、把空图喂进算子；不给帧时相机来源那条被 `cameraSourceNodeWithoutFrame` 抢先拦下报人话错误）；完成后 `view.pFrame->hoImage.CopyImage()` 成为新工作图（文件来源时"用户看到的 = 算子看到的"），叠加按 `item.strNode == 本节点` 筛一遍再 `setStaticOverlays`（静态叠加**不过**节点过滤，必须自己筛），标题与检查项摘要仍走 `PreviewStrip::showRecord`（静态模式下它内部对视图那一句自己早退，不换底图不动叠加，**因此不必给 `PreviewStrip` 另加 `showSummary`**）；世代号 `m_nLocalEpoch/m_nPendingEpoch` 防陈旧结果（换目标/关窗即作废，同编辑器）。**④ 四条链全部走 `NodeSetupController`**：`LockUiFn` 传空（本窗口没有画布与工位下拉），`ApplyRoiFn` 绑 `PropertyPanel::applyRoi` 并保留"提交目标 ≠ 面板当前节点就先 `showNode` 回指"的终审 C3(a) 兜底，`HintFn` 写底部提示行，`ParentWidgetFn` 给 `isVisible()?this:nullptr`；`open()` 的动作分派与面板 Button 的分派共用 `runAction()`（`roi` 那一路现建一份 `PropertyModel` 取形状与当前值，与 `PropertyPanel` 内部发 `roiEditRequested` 的取法同源），**训练成功后自动本地「运行到此」**（设计 §5.1，弥补 SM D1「异步训练失败不可见」；与编辑器的差别：不弹"下一轮生效"信息框，否则会挡住紧接着要看的运行结果），编辑器那两道重入闸（`regionOrInspectActive()` 而非 `sessionActive()`）逐字照搬，`pickImage` 分支同款保留。**⑤ `NodeSetupBar`**：标题 chip「工位 · 节点 · 类型」（节点名与类型中文名相同时不重复第三段）、工作图来源一格 + 「换图…」「抓当前帧」、「试跑」「运行到此」「关闭」；会话期禁前四键、执行器忙时同禁（`refreshBarEnabled` 按 `sessionActive()/busy()` 两个事实统一算），「关闭」永远可点、走 `close()` 经 `closeEvent` 收尾。**⑥ `closeEvent`**：`cancelAll()` + `roiEditing()` 兜底 + `++Epoch`（在途试跑作废）+ `m_pLastLive.reset()`（放开钉住的相机池块）+ `hide()`，**不销毁、不存盘**（落盘沿用退出路径的「脏则存」）。**⑦ `PreviewStripSetupView` 加静态工作图模式**：`setWorkingImage(HImage)`，`workingImage()` 设过就直接返回它（本就是脱离 `FramePtr` 的裸图，满足跨帧持有契约、不必再拷），未设时保持原行为（编辑器一侧行为一字不变）。**⑧ `localRunHint`/`firstAbnormalText`/`isNodeAbnormal` 从 `EditorWindow.cpp` 匿名命名空间整段搬到 `07适配层/LocalRunHint.h/.cpp`**（逐字，只把文件静态改成外部链接）：简报要求设置窗口"提示文案与编辑器同口径"，靠复制维持同口径迟早分叉成两句话；搬到 07适配层后只依赖 QtCore+vision、无部件，顺带变成可离屏单测的（本切片未加用例）。**一次性驱动程序**（`.tmp_test/u1d-t5/`，跑完整目录已删、根 `CMakeLists.txt` 临时行已回退并重新 configure、`build/Debug` 下驱动 exe 与握手文件已清）：真实 `NodeSetupWindow` + `build/Debug/recipes/default.json`（图像源改 `source=file` + 刹车盘图），`open("工位1","形状匹配","",QString(),nullptr)` 后经工具条信号发「试跑」「运行到此」，轮询提示行 —— **6 项断言全 PASS**（窗口可见 / 标题 `Quartz 节点设置 · 工位1 · 形状匹配` / 面板目标 `形状匹配` / `试跑完成：OK，5 个节点，11.4 ms` / 工作图 640×512 非空且宽 = 640 / `已跑到「形状匹配」：2 个节点，全部正常，3.3 ms`），`RESULT=PASS`；DPI 感知进程外截图 `docs/images/u1d-setup-window.png`（2104×1337，`MainWindowHandle` + `DWMWA_EXTENDED_FRAME_BOUNDS` + `CopyFromScreen`，与驱动经 ready/ack 握手），画面可核对：静态刹车盘工作图上只叠形状匹配的绿色轮廓与原点、来源格显示「试跑回填」、摘要「分数 0.999759 OK · 个数 1 个 OK」。**本切片不接线**（入口与 `main.cpp` 接线是 Task 6），`quartz.exe` 行为不变。闸门：`cmake --build --preset debug` 全量**零警告零错误**；`quartz_tests.exe` **247 passed / 0 failed / 1 skipped**（与基线一致，本切片未增删用例）；无头 `pass=20`、`result=ok`；`quartz.exe` 12 s 冒烟 `CloseMainWindow` 正常退出（ExitCode=0），本次运行日志 0 条 `[ERROR]`
 - **关联功能**: 节点设置 —— 独立设置窗口（静态工作图、可编辑参数面板、训练/区域/检视/ROI、本地试跑）
 
 ### 02:52 - 节点设置控制器修复轮1
-
 
 - **修改文件**: `src/09界面/节点设置/NodeSetupController.h`, `NodeSetupController.cpp`, `ISetupView.h`, `PreviewStripSetupView.h`, `PreviewStripSetupView.cpp`, `src/09界面/编辑器/EditorWindow.h`, `EditorWindow.cpp`, `src/tests/TestNodeSetupController.cpp`
 - **修改类型**: 修复
@@ -9110,7 +9719,6 @@
 
 ### 02:29 - 节点设置控制器抽出
 
-
 - **修改文件**: `src/09界面/节点设置/ISetupView.h`（新增）, `NodeSetupController.h`（新增）, `NodeSetupController.cpp`（新增）, `PreviewStripSetupView.h`（新增）, `PreviewStripSetupView.cpp`（新增）, `src/09界面/编辑器/EditorWindow.h`, `EditorWindow.cpp`, `src/09界面/CMakeLists.txt`, `src/tests/TestNodeSetupController.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 重构/新增
 - **修改内容**: U1-d Task 4（设计 §5.2）：把 `EditorWindow` 里的四条链——形状匹配训练链（`trainCurrentNode`/`bumpTrainRequest`/`nodeParam`/`loadRefImage`）、掩模-负区域编辑会话（`beginRegionSession`/`endRegionSession`/`refreshRegionOverlay`/`onRegion*` 六槽）、检视模式（`beginInspect`/`endInspect`）、ROI 在图编辑与界面收放（`onRoiEditRequested`/`onRoiEdited`/`onRoiEditCancelled`/`enterRoiUi`/`finishRoiUi`/`unfreezeAfterRoi`）——连同状态成员（`m_session`/`m_hoSessionRef`/`m_strSessionShape`/`m_bInspecting`/ROI 三元组/`m_bRoiAutoFroze`/`m_bRoiUiActive`）**逐字搬**进新的 `NodeSetupController`（`QObject`，非部件），供 Task 5 的独立节点设置窗口复用；编辑器行为不变。**① `ISetupView`**：控制器对画面的全部要求抽成纯虚接口（`workingImage`/`beginStaticImage`/`endStaticImage`/`setStaticOverlays`/`setEditRegion`/`clearEditRegion`/`beginRoiEdit`/`endRoiEdit`/`roiEditing`/`setRegionBarMode`/`setRegionInfo`/`regionShape`/`regionVertexCount`/`setRoiButtonsVisible`/`setFrozen`/`frozen`/`setFreezeEnabled`），区域编辑条三态用 `SetupRegionBar::{Hidden,Edit,Inspect}` 的 int 编码避免把 `PreviewStrip.h` 拖进控制器与单元测试，两侧同值由 `PreviewStripSetupView.cpp` 里三条 `static_assert` 钉死。**② `PreviewStripSetupView`**：编辑器一侧的薄适配器（`QObject`+`ISetupView`，挂在窗口下随窗口析构），`workingImage()` = `view()->currentFrame() ? pFrame->hoImage : HImage()`，与原 `trainCurrentNode` 里"帧为空就礼貌拒绝"逐点等价（判空改用 `HObject::IsInitialized()`）；冻结/确定取消四个方法走 `PreviewStrip` 自己的接口而非 `view()`，按钮态不会与视图说两套话。**③ 三个钩子**：`LockUiFn(bool)` 收原 `enterRoiUi/finishRoiUi` 里锁画布选中 + 禁工位下拉 + 中列分割条拉高/还原那几行（原样搬进 `EditorWindow::lockEditorUiForSetup`，分割条份额仍由编辑器自己记）；`ApplyRoiFn` 绑 `PropertyPanel::applyRoi`（**签名较简报多带 `strStation`/`strNode`**：原 `onRoiEdited` 提交前要比对"面板此刻指着谁"与"发起时钉住的是谁"、不一致先 `showNode` 回指再提交，那是终审 C3(a) 防同名键写错节点的关键一步，而面板指着谁只有宿主知道，故把钉住的二元组交回宿主，比对与回指原样留在编辑器的钩子里）；`HintFn` 绑 `EditorToolBar::setHint`。**④ 两个信号**（较简报additive）：`sessionStateChanged(bool)` 在 `enterRoiUi`/`finishRoiUi` 末尾发——Task 3 修复轮 1 的 I3（`unfreezeAfterRoi` 里那句 `if (m_bLocalResult) leaveLocalResult()`）不能随控制器搬走（"本地结果态"是编辑器独有状态），改由编辑器在 `onSetupSessionStateChanged` 里按 `!bActive && m_bLocalResult && !m_pPreview->frozen()` 补上同一句，三条收尾路径仍共用这一个出口，且信号排在 `setFrozen(false)` 之后、宿主读到的 `frozen()` 是收尾后的真值；`paramsChanged()` 顶替原来两处 `m_pProps->refresh()`。**⑤ 编辑器侧**：`onFreezeToggled` 只留本地结果态那一半、末尾转调控制器；三处「画面此刻不该被动」的三条件判据（`onLocalRunFinished` 的 `bPreviewLocked`、`applyTopology`/`retryRebuild` 的顺手解冻）改成 `roiEditing() || m_pSetup->sessionActive()`；`onPropButton` 的两道重入闸改用 `m_pSetup->regionOrInspectActive()`（**不是** `sessionActive()`——后者含普通 ROI 编辑，会把"训练在 ROI 编辑期允许"这条既有行为一并挡掉）；`showNodeIfApplied`/`loadStation` 每一处改面板节点时同步 `m_pSetup->setTarget(...)`（会话进行中换目标先 `cancelAll`）；`pickImage` 分支原样留在编辑器（系统文件框，不是图上交互）。`EditorWindow.cpp` 净减约 480 行，`Overlay.h`/`QJsonDocument`/`QJsonObject`/`QFile`/`<algorithm>` 五个 include 随唯一使用点一并迁走。TDD：先落三条用例见 RED（找不到 `ISetupView.h`），再实现转 GREEN。**新增用例** `TestNodeSetupController.cpp`（3 例 / 47 断言，`FakeSetupView` 记录调用序列，控制器与假视图都不碰任何 QWidget，测试进程只有 `QCoreApplication`）：训练落盘 + `refImage` 存相对路径 `assets/工位1/形状匹配.ref.png` + `trainRequest` 0→1→2；掩模会话「新图形→取消」的调用序列（`beginStaticImage`/`setFrozen(1)`/`setFreezeEnabled(0)`/`setRegionBarMode(Edit)` → `beginRoiEdit(rect1)` → `endRoiEdit(0)`/`clearEditRegion`/`endStaticImage`/`setRegionBarMode(Hidden)`/`setFrozen(0)`）与 `fnLock` 成对 `[true,false]`；ROI 请求→自动冻结+按钮现身→确定经 `fnApplyRoi` 收到发起时钉住的工位/节点→收尾解冻按钮隐藏；会话期 `onRoiEdited` 走会话分支、`fnApplyRoi` 一次都不调。`Paths::setRoot` 换临时目录（`RootGuard` RAII 还原，`Paths` 是进程级单例，不还原会让后跑的用例拿着已删目录当根），插件目录**显式**用 `applicationDirPath()+"/plugins/tools"` 而不是随根走的 `Paths::pluginsTools()`。**等价性驱动程序**（`.tmp_test/u1d-t4/`，跑完已删、根 `CMakeLists.txt` 临时行已回退并重新 configure、驱动 exe 已清）：真实 `EditorWindow` + `default.json` 副本 + 沙箱 `Paths` 根，`openStation("工位1","形状匹配")` 后给预览条喂一帧，反射调私有槽 `onPropButton("train")`（成功弹框由定时器 `activeModalWidget()->close()` 关掉，不合成鼠标事件），再经 `findChild<NodeSetupController*>()` 调 `onRoiEditRequested("modelRoi","rect1",…)` 与 `view()->endRoiEdit(false)`——**19 项断言两轮全 PASS，`FAIL_COUNT=0`**，退出走 `std::_Exit(0)`。闸门：`cmake --build --preset debug` 全量零错误、本任务文件零警告（全量重编时另见一条与本任务无关的既有告警 `src/tests/TestEvalCore.cpp(86)` C4834，属 SM 评测波范围，未动）；`quartz_tests.exe` **247 passed / 0 failed / 1 skipped**（基线 244 → 247，只增不减，断言 3651）；无头 `quartz.exe --headless --solution recipes/default.json --frames 20` 输出 `pass=20`、`result=ok`；`quartz.exe` 12 s 冒烟 `CloseMainWindow` 正常退出（ExitCode=0），本次运行日志 0 条 `[ERROR]`、`logs/crash/` 无新目录
@@ -9118,14 +9726,12 @@
 
 ### 01:48 - 编辑器本地执行修复轮1
 
-
 - **修改文件**: `src/09界面/编辑器/EditorWindow.h`, `EditorWindow.cpp`, `src/09界面/编辑器/NodeItem.h`, `NodeItem.cpp`, `src/tests/TestNodeItemHitZone.cpp`（新增）, `src/tests/CMakeLists.txt`
 - **修改类型**: 修复/新增
 - **修改内容**: 针对提交 `a78f036`/`1397eb3`（U1-d Task 3 编辑器接入本地执行）评审结论 Needs fixes 的修复轮 1，1 Critical + 4 Important + 1 Minor 全修，同一分支新提交（不 amend）。**C1（Critical）**：`onLocalRunFinished` 的预览三步没有编辑期闸门——ROI 在图编辑 / 区域会话 / 检视期间点「运行到此」，① `setFrozen(false)` 之后 `showRecord` 会把底图换成本次运行的图，用户正在拖的 ROI 手柄底下就换了一张图、画好的框提交到另一张图上，② 即便不换图，`PreviewStrip::showRecord` 第一步 `HalconView::setNodeFilter` 末尾是**无条件 `redraw()`**（不看冻结标志），会把挂着 drawing object 的窗口整个重画、手柄被涂掉。修法：三步整体包 `if (!roiEditing() && !m_session.active() && !m_bInspecting)`（判据与 `onFreezeToggled` 的三条件逐字一致），else 只保留 `applyBriefs`，提示尾巴补「（编辑期预览不刷新，画布已上色）」；顺带给 `localRunHint` 加 `bOfferUnfreeze` 形参——编辑态下冻结键已被 `enterRoiUi` 经 `setFreezeEnabled(false)` 禁用，再教用户「点『冻结』取消可回到实时」是一句他照做不了的指令，那一路不带这句尾巴。**I1**：点 ▶ 仍会改选中——`QGraphicsItem` 的选中不发生在 press 而是**推迟到 release**（基类 `mouseReleaseEvent` 判「左键且按下点与松开点几乎没动」才 `clearSelection` + `setSelected(true)`），press 被 accept 之后本图元成了鼠标捕获者、release 照样送达并走基类那一支。修法：`NodeItem` 成对重写 `mouseReleaseEvent`，判据用 **`buttonDownPos(Qt::LeftButton)`**（按下点）而不是 `pos()`（松开点）——在热区内按下、手抖挪出几像素再松开时用松开点判会漏判，正是要修的现象；命中即 `accept()` 且不调基类。**I2**：陈旧结果覆盖新工位——本地运行异步，派工到 `finished` 之间用户来得及换工位 / 点「应用到运行」，旧结果落地会给新画布上色并把 `m_bLocalResult` 重新置真，从此实时记录被永久挡住。修法：新增世代号 `m_nLocalEpoch`/`m_nPendingEpoch`，`runLocal` 抄下当前世代，`loadStation`（经 `leaveLocalResult`）/`applyTopology` 成功路径 / `retryRebuild` 成功路径 / `leaveLocalResult` 各 `++m_nLocalEpoch`；`onLocalRunFinished` 在恢复按钮之后 `if (m_nPendingEpoch != m_nLocalEpoch) return;`（丢弃不写提示区——那里此刻摆的是换工位/应用的最新结论）。**I3**：`unfreezeAfterRoi()` 经 `PreviewStrip::setFrozen(false)` 解冻，而该方法内部用 `QSignalBlocker` 挡掉了 `freezeToggled`，`onFreezeToggled` 里那段「解冻 = 回实时」根本收不到通知 → 界面显示未冻结、按钮已弹起，`m_bLocalResult` 却还是真、`onFlushed` 永远早退，画面再也不动，看起来就是卡死。修法：抽私有 `leaveLocalResult()`（清标志 + `clearBriefs()` + `++Epoch`），`onFreezeToggled(false)`、`unfreezeAfterRoi()`、`loadStation` 三处共用；ROI 编辑/区域会话/检视三条收尾路径全都经 `finishRoiUi → unfreezeAfterRoi`，堵这一处三条全堵住。**I4（控制端 Ruling 7）**：`applyTopology`/`retryRebuild` 清态后没解冻预览，留下「画布跟着实时记录在变、图像却停在本地那一帧且冻结键还按着」的自相矛盾画面。修法：两处清标志前记 `const bool bWasLocal = m_bLocalResult;`，收尾处 `if (bWasLocal && !roiEditing() && !m_session.active() && !m_bInspecting) m_pPreview->setFrozen(false);`。这两处**不走** `leaveLocalResult()`：它内部无条件 `clearBriefs`，而 `applyTopology` 的 `clearBriefs` 带着「只挪版面（`bNeedRebuild` 为假）就不回灰」的复审 Minor② 条件，交给统一出口会把那条既有行为误伤掉。**M4**：空流程闸门判的是 `m_model.flow().nodes`、跑的却是 `req.flow`（`flowForApply` 之后两者未必同形，判 A 跑 B 是一处会静默走样的地方），闸门挪到组完 `req` 之后改判 `req.flow.nodes.isEmpty()`。**新增回归用例** `TestNodeItemHitZone.cpp`（5 个 SUBCASE / 11 断言）：`NodeItem::runButtonRect()` 是 static 纯函数、不碰图元状态也不需要 QGuiApplication，可在只有 `QCoreApplication` 的测试进程里直接调；它是 `mousePressEvent`/`mouseReleaseEvent`/`paint` 三处共用的**唯一判据**，改歪了三处会一起走样且不报编译错误。用例钉住：热区是贴标题条右上角的 `kHeadH×kHeadH` 正方形、不下探进卡片体、不覆盖标题文字起始处、中心命中、标题可用宽 `kNodeW-2*kTextMargin-kHeadH` 仍为正。**未被覆盖**并已在文件头注释与报告中写明：`mouseReleaseEvent` 重写本身要真送 `QGraphicsSceneMouseEvent` 才能验，而 `NodeItem` 构造要读主题令牌 + 造 `QFont`（需要 QGuiApplication），本测试二进制起的是 `QCoreApplication`，升级成 `QApplication` 会连带要求平台插件部署（headless 还得 `qoffscreen.dll`，见项目已知陷阱），代价远超本条要守的东西。闸门：`cmake --build --preset debug` 全量**零警告零错误**；`quartz_tests.exe` **244 passed / 0 failed / 1 skipped**（243→244，断言 3593→3604，用例只增不减、无回归）；无头 `pass=20`、`result=ok`；`quartz.exe` 12 s 冒烟 `CloseMainWindow` 正常退出（ExitCode=0），本次运行日志 0 条 `[ERROR]`
 - **关联功能**: 流程编辑器 —— 本地执行（修复轮1：编辑期预览闸门、▶ 不改选中、陈旧结果作废、解冻出口统一）
 
 ### 01:18 - 编辑器接入本地执行
-
 
 - **修改文件**: `src/09界面/编辑器/EditorToolBar.h`, `EditorToolBar.cpp`, `src/09界面/编辑器/NodeItem.h`, `NodeItem.cpp`, `src/09界面/编辑器/FlowCanvas.h`, `FlowCanvas.cpp`, `src/09界面/编辑器/EditorWindow.h`, `EditorWindow.cpp`, `src/10应用/main.cpp`, `docs/images/u1d-editor-local-run.png`（新增）
 - **修改类型**: 新增/修改/删除

@@ -83,13 +83,13 @@ private:
 
     QPointer<vision::LineRuntime>          m_pRuntime;             // 20261018 ZJH 产线运行时（借用）
     vision::IoPluginHost*                  m_pIoHost = nullptr;    // 20261018 ZJH IO 插件宿主（借用，可空）
-    const QuartzIoVTable*                  m_pVtForTest = nullptr; // 20261018 ZJH 用例给的函数表（空 = 经宿主）
+    const QuartzIoVTable*                  m_pVtForTest = nullptr;  // 20261018 ZJH 用例给的函数表（空 = 经宿主）
     vision::LineResultHub*                 m_pHub = nullptr;       // 20261018 ZJH 结果汇集器（借用，可空）
     std::unique_ptr<vision::IoDevice>      m_pDevice;              // 20261018 ZJH 自己开的设备（常驻）——先建后拆
     std::unique_ptr<vision::LineIoControl> m_pControl;             // 20261018 ZJH 控制线（借设备）——后建先拆
     LineIoConfig                           m_cfg;                  // 20261018 ZJH 起来时的配置（核冲突用）
     QString                                m_strSummary;           // 20261018 ZJH 一句话
-    QTimer*                                m_pLinkTimer = nullptr; // 20261018 ZJH 断线监视（界面线程，500 ms）
+    QTimer*                                m_pLinkTimer = nullptr;  // 20261018 ZJH 断线监视（界面线程，500 ms）
     QElapsedTimer                          m_downClock;            // 20261018 ZJH 从什么时候开始断（无效 = 通着）
     bool                                   m_bLostReported = false;   // 20261018 ZJH 已经报过断线
     int                                    m_nLinkLostMs = 3000;      // 20261018 ZJH 连续断开多久报一次（设计 R7：3 s；用例可改）

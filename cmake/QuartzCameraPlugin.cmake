@@ -14,3 +14,12 @@ function(quartz_add_camera_plugin NAME)
     set_target_properties(${NAME} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${P_OUTPUT_DIR}" PREFIX "")
     target_compile_definitions(${NAME} PRIVATE QUARTZ_CAM_PLUGIN_NAME="${NAME}")
 endfunction()
+
+# 20261102 ZJH P4-7（用户 11-01 现场走查第 15 条「测试用假插件进了程序目录」）：只给用例用的插件改落 testroot/plugins/<种类>/ 之后，
+# 老构建目录里 plugins/<种类>/ 下还留着上回编出来的同名 DLL（CMake 不删旧产物），quartz.exe 照样逐个加载、刷 WARN。
+# 每次构建这个目标后顺手删掉旧位置的副本（DLL、PDB、清单；没有就什么都不做）。OLD_DIR = 旧位置（含 $<CONFIG>）
+function(quartz_remove_stale_plugin NAME OLD_DIR)
+    add_custom_command(TARGET ${NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E rm -f "${OLD_DIR}/${NAME}.dll" "${OLD_DIR}/${NAME}.pdb" "${OLD_DIR}/${NAME}.json"
+        VERBATIM)
+endfunction()

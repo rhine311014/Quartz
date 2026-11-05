@@ -2,12 +2,41 @@
 // 不同盐不同结果、缺省账户、验证、最后一个管理员不许删/降级、存读往返）、权限门（放行/提权/拒绝、注入假登录框）
 #include <doctest/doctest.h>
 #include "Capability.h"
+#include "LoginThrottle.h"   // 20261029 ZJH 审核 A8-7：登录连错的递增延时
 #include "PermGuard.h"
 #include "UserStore.h"
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 using namespace quartz::ui;
+
+// 20261029 ZJH 审核 A8-7：登录连错的递增延时——不到 5 次不延时；第 5 次 1 s、之后翻倍、封顶 30 s；按账户各记各的；成功清零；时刻注入
+TEST_CASE("audit A8-7 LoginThrottle: no delay below five failures, then 1 s doubling up to 30 s, per account, cleared by a success") {
+    CHECK(loginDelayAfterFailures(0) == 0);        // 20261029 ZJH 没错
+    CHECK(loginDelayAfterFailures(4) == 0);        // 20261029 ZJH 错 4 次：不延时
+    CHECK(loginDelayAfterFailures(5) == 1000);     // 20261029 ZJH 第 5 次：1 s
+    CHECK(loginDelayAfterFailures(6) == 2000);     // 20261029 ZJH 翻倍
+    CHECK(loginDelayAfterFailures(7) == 4000);
+    CHECK(loginDelayAfterFailures(9) == 16000);
+    CHECK(loginDelayAfterFailures(10) == 30000);   // 20261029 ZJH 32 s 封顶到 30 s
+    CHECK(loginDelayAfterFailures(1000) == 30000);  // 20261029 ZJH 很大的次数不溢出
+    LoginThrottle th;                              // 20261029 ZJH 独立的一份（不碰进程单例）
+    for (int i = 0; i < 4; ++i) CHECK(th.recordFailure(QStringLiteral("eng"), 100) == 0);   // 20261029 ZJH 前 4 次不用等
+    CHECK(th.remainingMs(QStringLiteral("eng"), 100) == 0);
+    CHECK(th.recordFailure(QStringLiteral("eng"), 100) == 1000);     // 20261029 ZJH 第 5 次：等 1 s
+    CHECK(th.remainingMs(QStringLiteral("eng"), 600) == 500);        // 20261029 ZJH 过了 0.5 s 还剩 0.5 s
+    CHECK(th.remainingMs(QStringLiteral(" eng "), 600) == 500);      // 20261029 ZJH 首尾空白不算另一个账户
+    CHECK(th.remainingMs(QStringLiteral("eng"), 1100) == 0);         // 20261029 ZJH 到点
+    CHECK(th.remainingMs(QStringLiteral("adm"), 600) == 0);          // 20261029 ZJH 别的账户不受牵连
+    CHECK(th.recordFailure(QStringLiteral("eng"), 2000) == 2000);    // 20261029 ZJH 第 6 次：翻倍
+    CHECK(th.remainingMs(QStringLiteral("eng"), 2000) == 2000);
+    CHECK(th.failures(QStringLiteral("eng")) == 6);
+    th.recordSuccess(QStringLiteral("eng"));                         // 20261029 ZJH 登上一次
+    CHECK(th.failures(QStringLiteral("eng")) == 0);                  // 20261029 ZJH 清零
+    CHECK(th.remainingMs(QStringLiteral("eng"), 2000) == 0);         // 20261029 ZJH 等待也清掉
+    CHECK(th.recordFailure(QStringLiteral("eng"), 3000) == 0);       // 20261029 ZJH 清零后再错一次不延时
+    CHECK(LoginThrottle::nowMs() >= 0);                              // 20261029 ZJH 单调钟可取
+}
 
 // 20260929 ZJH M9 C4（裁定 M9-j，先红后绿）：设备设置——工程师、管理员有，操作员没有；有中文名、进全量清单
 TEST_CASE("Capability: 设备设置（M9 C4）") {
@@ -18,14 +47,12 @@ TEST_CASE("Capability: 设备设置（M9 C4）") {
     CHECK(allCapabilities().contains(Capability::EditDevice));
 }
 
-// 20261005 ZJH BetterVision 对位复刻 P1-6a：对位设置——工程师、管理员有，操作员没有；有中文名、进全量清单、追加在末尾（数值不挪既有能力）
-TEST_CASE("Capability: 对位设置（BV 对位 P1-6a）") {
-    CHECK_FALSE(roleHas(Role::Operator, Capability::EditAlign));                     // 20261005 ZJH 操作员不能改对位
-    CHECK(roleHas(Role::Engineer, Capability::EditAlign));                           // 20261005 ZJH 工程师能
-    CHECK(roleHas(Role::Admin, Capability::EditAlign));                              // 20261005 ZJH 管理员能
-    CHECK(capabilityName(Capability::EditAlign) == QStringLiteral("对位设置"));       // 20261005 ZJH 中文名（登录框提示用）
-    CHECK(allCapabilities().contains(Capability::EditAlign));                        // 20261005 ZJH 进全量清单
-    CHECK(static_cast<int>(Capability::EditAlign) == static_cast<int>(Capability::EditDevice) + 1);   // 20261005 ZJH 追加在末尾：已存的角色配置不错位
+// 20261102 ZJH 决定 U2 删 BV：「对位设置」（原 11 号）随对位页退役——数值空着不复用、后面的能力不前移；全量清单里没有它，越界的值没有名字
+TEST_CASE("Capability: retired alignment settings leave value 11 unused (U2)") {
+    CHECK(static_cast<int>(Capability::EditDevice) == 10);                                              // 20261102 ZJH 前面的不动
+    CHECK(static_cast<int>(Capability::TakeOverLine) == static_cast<int>(Capability::EditDevice) + 2);   // 20261102 ZJH 跳过退役的 11
+    for (Capability c : allCapabilities()) CHECK(static_cast<int>(c) != 11);                            // 20261102 ZJH 清单里没有退役的值
+    CHECK(capabilityName(static_cast<Capability>(11)).isEmpty());                                       // 20261102 ZJH 退役的值没有界面名
 }
 
 // 20261015 ZJH Q13a-T5 接管产线（写入权限）：工程师、管理员有，操作员没有（照 MERLIC 建议只给选定用户组）；有中文名、进全量清单、追加在末尾
@@ -35,7 +62,7 @@ TEST_CASE("Capability: take over the line (Q13a-T5)") {
     CHECK(roleHas(Role::Admin, Capability::TakeOverLine));                           // 20261015 ZJH 管理员能
     CHECK(capabilityName(Capability::TakeOverLine) == QStringLiteral("接管产线"));    // 20261015 ZJH 中文名（登录框提示用）
     CHECK(allCapabilities().contains(Capability::TakeOverLine));                     // 20261015 ZJH 进全量清单
-    CHECK(static_cast<int>(Capability::TakeOverLine) == static_cast<int>(Capability::EditAlign) + 1);   // 20261015 ZJH 追加在末尾
+    CHECK(static_cast<int>(Capability::TakeOverLine) == 12);   // 20261015 ZJH 追加在末尾（20261102 ZJH 原写「= EditAlign + 1」，EditAlign 退役后钉死数值）
 }
 
 // 20261020 ZJH Q15b 通讯设置（取舍 B-e）：工程师、管理员有，操作员没有；有中文名、进全量清单、追加在末尾
@@ -246,6 +273,50 @@ TEST_CASE("UserStore 规范审查 P0-1: save 原子写——目标只读时报�
     CHECK(readRaw(strPath) == baBefore);
     // 20260929 ZJH 还原可写，QTemporaryDir 才删得掉它
     QFile::setPermissions(strPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadUser | QFileDevice::WriteUser);
+}
+
+// 20261029 ZJH 审核 A4-8：用户表的 iterations 原来只做 toInt(10000)——改成 20 亿，登录框一按「登录」界面线程就算二十亿次 HMAC 卡死
+// （停止按钮也按不下）；改成 0 / 负数退化成单次 HMAC。照方案口令（SolutionLock.cpp）同一口径：不在 1000–1000 万、不是整数的数，
+// 按坏表处理——走 bootstrap 既有的「主文件读坏 → 退到备份」那条路
+TEST_CASE("审核 A4-8 UserStore：iterations 不在 1000–1000 万或不是整数按坏表处理，bootstrap 退到备份而不是去算二十亿次") {
+    QTemporaryDir tmp;   // 20261029 ZJH 临时目录（不碰现场的 config/users.json）
+    REQUIRE(tmp.isValid());
+    const QString strPath = QDir(tmp.path()).filePath(QStringLiteral("users.json"));   // 20261029 ZJH 主文件
+    saveChangedTable(strPath);                                   // 20261029 ZJH 主文件与备份都是好的（admin 口令 s3cret）
+    const QByteArray baGood = readRaw(strPath);                  // 20261029 ZJH 好表原文
+    const QByteArray baKey("\"iterations\": 10000");             // 20261029 ZJH 要改坏的那一段（Indented 格式下的写法）
+    REQUIRE(baGood.contains(baKey));
+    // 20261029 ZJH 把第一个用户（admin）的迭代次数换成 sz，交回改好的原文
+    const auto withIter = [&baGood, &baKey](const char* sz) {
+        QByteArray ba = baGood;   // 20261029 ZJH 从好表起步
+        ba.replace(ba.indexOf(baKey), baKey.size(), QByteArray("\"iterations\": ") + sz);
+        return ba;                // 20261029 ZJH 改坏的原文
+    };
+    writeRaw(strPath, withIter("2000000000"));                   // 20261029 ZJH 主文件被改成二十亿次
+    UserStore store;          // 20261029 ZJH 组合根那张表
+    QString strDetail;        // 20261029 ZJH bootstrap 的说明
+    // 20261029 ZJH 用 REQUIRE：修复前这里读成 Loaded，后面的 verify 会在用例线程里算二十亿次
+    REQUIRE(UserStore::bootstrap(store, strPath, &strDetail) == UserStore::BootResult::RecoveredFromBackup);
+    Role role = Role::Operator;   // 20261029 ZJH 验证交回的角色
+    CHECK(store.verify(QStringLiteral("admin"), QStringLiteral("s3cret"), &role));   // 20261029 ZJH 按备份恢复的表照常能登
+    CHECK(role == Role::Admin);
+    // 20261029 ZJH 逐个坏值直接 load：0、负数、差一的两端、非整数、字符串一律拒
+    for (const char* sz : {"0", "-5", "999", "10000001", "10000.5", "\"10000\""}) {
+        writeRaw(strPath, withIter(sz));
+        UserStore one;        // 20261029 ZJH 读这一份
+        QString strErr;       // 20261029 ZJH 读不出的原因
+        INFO("iterations = ", std::string(sz));   // 20261029 ZJH 转 std::string：doctest 对 const char* 打地址
+        CHECK_FALSE(one.load(strPath, &strErr));
+        CHECK_FALSE(strErr.isEmpty());
+    }
+    // 20261029 ZJH 两端照收（只读不验：1000 万次的 verify 要算好几秒）
+    for (const char* sz : {"1000", "10000000"}) {
+        writeRaw(strPath, withIter(sz));
+        UserStore one;        // 20261029 ZJH 读这一份
+        QString strErr;       // 20261029 ZJH 读不出的原因
+        INFO("iterations = ", std::string(sz));
+        CHECK_MESSAGE(one.load(strPath, &strErr), strErr.toStdString());
+    }
 }
 
 TEST_CASE("PermGuard: 放行 / 提权 / 拒绝") {

@@ -12,7 +12,7 @@
 
 namespace quartz::opcua {
 
-namespace kit = quartz::commkit;
+namespace kit = quartz::commkit;  // 20261031 ZJH 插件工具头的短别名
 
 // ===========================================================================
 // 20261020 ZJH 参数（R3）
@@ -69,6 +69,7 @@ inline Settings settingsOf(const kit::InstanceConfig& cfg) {
 
 // 20261020 ZJH 参数声明（类别照 MERLIC：Endpoint Connection / Information Model and Interfaces / JobExecutor Interface）
 inline const char* paramSpecsJson() {
+    // 20261031 ZJH 返回参数声明 JSON 数组（宿主据此收拾配置、生成配置页），多段原始串相接
     return R"([{"key":"bindAddress","title":"监听地址","category":"端点","type":"text","default":"127.0.0.1","hint":"127.0.0.1 = 只本机；0.0.0.0 = 全部网卡；只认 IPv4。不加密、匿名：对外请走 VPN"},)"
            R"({"key":"port","title":"端口","category":"端点","type":"int","default":48010,"min":1024,"max":65535,"hint":"端点 opc.tcp://地址:端口；多个实例要不同端口"},)"
            R"({"key":"systemName","title":"视觉系统显示名","category":"信息模型","type":"text","default":"VisionSystem","hint":"只改 VisionSystem 对象的显示名"},)"
@@ -97,8 +98,8 @@ inline bool isIpv4(std::string_view s) {
         if (i - nBegin > 1 && s[nBegin] == '0') return false;   // 20261020 ZJH 前导零（010 有人读成八进制）
         ++nParts;   // 20261020 ZJH 这一段成了
         if (nParts < 4) {   // 20261020 ZJH 前三段后面要有点
-            if (i >= s.size() || s[i] != '.') return false;
-            ++i;
+            if (i >= s.size() || s[i] != '.') return false;     // 20261031 ZJH 后面不是点：不合规
+            ++i;            // 20261031 ZJH 跳过点
         }
     }
     return i == s.size();   // 20261020 ZJH 后面不许有别的
@@ -110,20 +111,24 @@ inline std::string validateJson(const kit::InstanceConfig& cfg) {
     std::vector<std::string> vecMsgs;     // 20261020 ZJH 消息
     kit::JsonObjectWriter fields;         // 20261020 ZJH 单项着色
     if (!isIpv4(s.strBind)) {   // 20261020 ZJH 地址写错：红
+        // 20261031 ZJH 报错：地址不是 IPv4
         vecMsgs.push_back(kit::JsonObjectWriter().str("level", "error").str("text", "监听地址要写 IPv4（如 127.0.0.1 或 0.0.0.0）：" + s.strBind).text());
-        fields.str("bindAddress", "error");
+        fields.str("bindAddress", "error");  // 20261031 ZJH 标红地址字段
     } else if (s.strBind != "127.0.0.1") {   // 20261020 ZJH 对外开放：黄（不加密、匿名，取舍 G-b）
+        // 20261031 ZJH 提醒：对外开放不加密、匿名
         vecMsgs.push_back(kit::JsonObjectWriter().str("level", "warning").str("text", "对外开放：OPC UA 不加密、匿名可连（本机的 open62541 没编加密），请只在隔离网络或 VPN 里用").text());
-        fields.str("bindAddress", "warning");
+        fields.str("bindAddress", "warning");   // 20261031 ZJH 地址字段标黄
     }
     if (cfg.paramInt("port", 48010) < 1024) {   // 20261020 ZJH 同 MERLIC：不许 0–1023
+        // 20261031 ZJH 报错：端口太小
         vecMsgs.push_back(kit::JsonObjectWriter().str("level", "error").str("text", "端口不能小于 1024（同 MERLIC）").text());
-        fields.str("port", "error");
+        fields.str("port", "error");            // 20261031 ZJH 标红端口字段
     }
     std::string strMsgs;   // 20261020 ZJH 拼成数组
-    for (std::size_t i = 0; i < vecMsgs.size(); ++i) strMsgs += (i ? "," : "") + vecMsgs[i];
+    for (std::size_t i = 0; i < vecMsgs.size(); ++i) strMsgs += (i ? "," : "") + vecMsgs[i];  // 20261031 ZJH 逐条消息，第二条起前置逗号
     // 20261020 ZJH VisionCompanion 关着时 JobExecutor 一类压灰
     const std::string strDisabled = s.bVisionCompanion ? "[]" : R"(["mode","resultMetadata","timeoutMs","queueSize","useTimeoutArg","useMeasIdArg","usePartIdArg"])";
+    // 20261031 ZJH 拼出 messages、fields、disabled 三项返回
     return kit::JsonObjectWriter().raw("messages", "[" + strMsgs + "]").raw("fields", fields.text()).raw("disabled", strDisabled).text();
 }
 
@@ -136,31 +141,32 @@ struct StateView {
     std::string strAutomatic;     // 20261020 ZJH AutomaticModeStateMachine.CurrentState（空 = 不活动：状态码 BadStateNotActive）
     bool        bFrontend = false;   // 20261020 ZJH FrontendAccessModeStateMachine 活动（界面接管）
     std::string strCompanion;     // 20261020 ZJH SystemInfo.CurrentState.Name
-    int         nCompanionId = 0; // 20261020 ZJH SystemInfo.CurrentState.Id（台账 §4.3 的号表）
+    int         nCompanionId = 0;  // 20261020 ZJH SystemInfo.CurrentState.Id（台账 §4.3 的号表）
 };
 
 // 20261020 ZJH 宿主状态名（getStatus / StateChanged 的 to）+ 是否接管 → 各状态机的值
 inline StateView stateViewOf(const std::string& strState, bool bTakenOver) {
     StateView v;   // 20261020 ZJH 结果
     if (bTakenOver) {   // 20261020 ZJH 界面接管 = MERLIC 的 FrontendAccess：视觉状态机进 Preoperational，自动模式不活动
-        v.strVision = "Preoperational";
-        v.bFrontend = true;
-        v.strCompanion = "FrontendAccess";
-        v.nCompanionId = 100;
-        return v;
+        v.strVision = "Preoperational";  // 20261031 ZJH 视觉状态机退回启动中
+        v.bFrontend = true;              // 20261031 ZJH 前端接管状态机活动
+        v.strCompanion = "FrontendAccess";  // 20261031 ZJH SystemInfo 的状态名
+        v.nCompanionId = 100;               // 20261031 ZJH SystemInfo 的状态号
+        return v;                        // 20261031 ZJH 接管时自动模式不活动，直接交回
     }
     if (strState == "Initialized" || strState == "Ready" || strState == "SingleExecution" || strState == "ContinuousExecution") {   // 20261020 ZJH 运行态：Operational + 自动模式子状态
-        v.strVision = "Operational";
-        v.strAutomatic = strState;
-        v.strCompanion = strState;
+        v.strVision = "Operational";     // 20261031 ZJH 视觉状态机为运行
+        v.strAutomatic = strState;       // 20261031 ZJH 自动模式子状态就是宿主状态名
+        v.strCompanion = strState;       // 20261031 ZJH SystemInfo 的状态名同宿主
+        // 20261031 ZJH 按子状态取号：Initialized 5、Ready 6、单次 7、连续 8
         v.nCompanionId = strState == "Initialized" ? 5 : (strState == "Ready" ? 6 : (strState == "SingleExecution" ? 7 : 8));
-        return v;
+        return v;                        // 20261031 ZJH 交回
     }
     if (strState == "Halted") { v.strVision = "Halted"; v.strCompanion = "Halted"; v.nCompanionId = 2; return v; }   // 20261020 ZJH 停机
     if (strState == "Preoperational") { v.strVision = "Preoperational"; v.strCompanion = "Preoperational"; v.nCompanionId = 1; return v; }   // 20261020 ZJH 启动中
     v.strVision = "Error";   // 20261020 ZJH 出错（认不出的也按出错，不假装正常）
-    v.strCompanion = "Error";
-    v.nCompanionId = 3;
+    v.strCompanion = "Error";  // 20261031 ZJH SystemInfo 的状态名
+    v.nCompanionId = 3;        // 20261031 ZJH SystemInfo 的状态号
     return v;   // 20261020 ZJH 交回
 }
 
@@ -174,16 +180,16 @@ inline bool canCall(Method m, const std::string& strState, bool bTakenOver) {
     const bool bSingle = strState == "SingleExecution", bCont = strState == "ContinuousExecution";   // 20261020 ZJH 运行中
     const bool bOper = bInit || bReady || bSingle || bCont;   // 20261020 ZJH Operational 的四个子状态
     switch (m) {   // 20261020 ZJH 按方法
-        case Method::Abort:
+        case Method::Abort:  // 20261031 ZJH Abort：中止
         case Method::Stop: return bSingle || bCont;                                   // 20261020 ZJH 只在运行中
-        case Method::GetRecipeList:
-        case Method::GetResult:
-        case Method::PrepareRecipe:
+        case Method::GetRecipeList:  // 20261031 ZJH GetRecipeList：查配方
+        case Method::GetResult:      // 20261031 ZJH GetResult：取结果
+        case Method::PrepareRecipe:  // 20261031 ZJH PrepareRecipe：准备配方
         case Method::UnprepareRecipe: return bOper;                                   // 20261020 ZJH Operational 里都行
         case Method::Halt: return strState == "Preoperational" || bOper || strState == "Error";   // 20261020 ZJH 停机后不能再停
         case Method::Reset: return bOper || strState == "Error" || strState == "Halted";        // 20261020 ZJH 启动中不能复位
         case Method::SelectModeAutomatic: return strState == "Preoperational";        // 20261020 ZJH 只在启动中
-        case Method::StartSingleJob:
+        case Method::StartSingleJob:  // 20261031 ZJH StartSingleJob：单次作业
         case Method::StartContinuous: return bReady;                                  // 20261020 ZJH 只在就绪
     }
     return false;   // 20261020 ZJH 兜底
@@ -192,15 +198,15 @@ inline bool canCall(Method m, const std::string& strState, bool bTakenOver) {
 // 20261020 ZJH 方法对应的宿主动作名（查询类没有动作 = 空）
 inline const char* actionNameOf(Method m) {
     switch (m) {   // 20261020 ZJH 按方法
-        case Method::Halt: return "Halt";
-        case Method::Reset: return "Reset";
-        case Method::SelectModeAutomatic: return "SelectModeAutomatic";
-        case Method::StartSingleJob: return "StartSingleJob";
-        case Method::StartContinuous: return "StartContinuous";
-        case Method::Stop: return "Stop";
-        case Method::Abort: return "Abort";
-        case Method::PrepareRecipe: return "PrepareRecipe";
-        case Method::UnprepareRecipe: return "UnprepareRecipe";
+        case Method::Halt: return "Halt";  // 20261031 ZJH 停机
+        case Method::Reset: return "Reset";  // 20261031 ZJH 复位
+        case Method::SelectModeAutomatic: return "SelectModeAutomatic";  // 20261031 ZJH 选自动模式
+        case Method::StartSingleJob: return "StartSingleJob";            // 20261031 ZJH 单次作业
+        case Method::StartContinuous: return "StartContinuous";          // 20261031 ZJH 连续作业
+        case Method::Stop: return "Stop";  // 20261031 ZJH 停止
+        case Method::Abort: return "Abort";  // 20261031 ZJH 中止
+        case Method::PrepareRecipe: return "PrepareRecipe";              // 20261031 ZJH 准备配方
+        case Method::UnprepareRecipe: return "UnprepareRecipe";          // 20261031 ZJH 撤配方
         default: return "";   // 20261020 ZJH 查询类
     }
 }
@@ -223,11 +229,11 @@ inline UaType uaTypeOf(const std::string& strIec) {
 // 20261020 ZJH OPC UA 内建类型的名字（ResultsInfo「名字:类型」用）
 inline const char* uaTypeName(UaType e) {
     switch (e) {   // 20261020 ZJH 按类型
-        case UaType::Boolean: return "Boolean";
-        case UaType::Int16: return "Int16";
-        case UaType::Int32: return "Int32";
-        case UaType::Float: return "Float";
-        case UaType::String: return "String";
+        case UaType::Boolean: return "Boolean";  // 20261031 ZJH 布尔
+        case UaType::Int16: return "Int16";      // 20261031 ZJH 16 位整数
+        case UaType::Int32: return "Int32";      // 20261031 ZJH 32 位整数
+        case UaType::Float: return "Float";      // 20261031 ZJH 单精度浮点
+        case UaType::String: return "String";    // 20261031 ZJH 字符串
     }
     return "String";   // 20261020 ZJH 兜底
 }
@@ -243,9 +249,9 @@ inline std::vector<LayoutItem> layoutOf(const kit::JsonValue& arr) {
     std::vector<LayoutItem> vec;   // 20261020 ZJH 结果
     for (std::size_t i = 0; i < arr.size(); ++i) {   // 20261020 ZJH 逐项
         LayoutItem it;   // 20261020 ZJH 一项
-        it.strName = arr.at(i)["name"].toStr();
-        it.eType = uaTypeOf(arr.at(i)["type"].toStr());
-        vec.push_back(it);
+        it.strName = arr.at(i)["name"].toStr();      // 20261031 ZJH 名字
+        it.eType = uaTypeOf(arr.at(i)["type"].toStr());  // 20261031 ZJH IEC 类型名转 OPC UA 类型
+        vec.push_back(it);  // 20261031 ZJH 加入清单
     }
     return vec;   // 20261020 ZJH 交回
 }
@@ -262,16 +268,16 @@ struct ResultValue {
 // 20261020 ZJH 结果记录（宿主 RESULT_READY 的全文）→ 值
 inline std::vector<ResultValue> resultValuesOf(const kit::JsonValue& rec) {
     std::vector<ResultValue> vec;   // 20261020 ZJH 结果
-    const kit::JsonValue& arr = rec["values"];
+    const kit::JsonValue& arr = rec["values"];       // 20261031 ZJH 结果记录里的值数组
     for (std::size_t i = 0; i < arr.size(); ++i) {   // 20261020 ZJH 逐项
         const kit::JsonValue& e = arr.at(i);   // 20261020 ZJH 一个开放结果
         ResultValue v;   // 20261020 ZJH 一个值
-        v.strName = e["name"].toStr();
-        v.eType = uaTypeOf(e["type"].toStr());
+        v.strName = e["name"].toStr();         // 20261031 ZJH 名字
+        v.eType = uaTypeOf(e["type"].toStr());  // 20261031 ZJH IEC 类型名转 OPC UA 类型
         v.bValid = e["valid"].toBool() && (e.has("values") || !e["value"].isNull());   // 20261020 ZJH 有效但值是 null（NaN 等）也当无效
-        v.bMulti = e.has("values");
-        v.value = v.bMulti ? e["values"] : e["value"];
-        vec.push_back(v);
+        v.bMulti = e.has("values");             // 20261031 ZJH 带 values 数组就是多值
+        v.value = v.bMulti ? e["values"] : e["value"];  // 20261031 ZJH 多值取数组，单值取 value
+        vec.push_back(v);                       // 20261031 ZJH 加入结果
     }
     return vec;   // 20261020 ZJH 交回
 }
@@ -279,11 +285,11 @@ inline std::vector<ResultValue> resultValuesOf(const kit::JsonValue& rec) {
 // 20261020 ZJH 一个 JSON 值写成文字（命名结果「名=值」用）：串原样、数照原文、布尔 true / false、数组 JSON、null 空
 inline std::string valueText(const kit::JsonValue& v) {
     switch (v.type()) {   // 20261020 ZJH 按类型
-        case kit::JsonValue::Type::String: return v.toStr();
-        case kit::JsonValue::Type::Number: return v.numberText();
-        case kit::JsonValue::Type::Bool: return v.toBool() ? "true" : "false";
-        case kit::JsonValue::Type::Array: return kit::jsonDump(v);
-        default: return std::string();
+        case kit::JsonValue::Type::String: return v.toStr();  // 20261031 ZJH 字符串原样
+        case kit::JsonValue::Type::Number: return v.numberText();  // 20261031 ZJH 数照原文
+        case kit::JsonValue::Type::Bool: return v.toBool() ? "true" : "false";  // 20261031 ZJH 布尔写 true 或 false
+        case kit::JsonValue::Type::Array: return kit::jsonDump(v);              // 20261031 ZJH 数组写成 JSON
+        default: return std::string();  // 20261031 ZJH null 等写空
     }
 }
 
@@ -292,11 +298,11 @@ inline std::string namedText(const ResultValue& v) { return v.strName + "=" + (v
 
 // 20261020 ZJH 结果状态名 → MERLIC ResultState 的号（Completed 1、Processing 2、Aborted 3、Failed 4；认不出 0）
 inline int resultStateCode(const std::string& strState) {
-    if (strState == "Completed") return 1;
-    if (strState == "Processing") return 2;
-    if (strState == "Aborted") return 3;
-    if (strState == "Failed") return 4;
-    return 0;
+    if (strState == "Completed") return 1;  // 20261031 ZJH 完成
+    if (strState == "Processing") return 2;  // 20261031 ZJH 处理中
+    if (strState == "Aborted") return 3;     // 20261031 ZJH 中止
+    if (strState == "Failed") return 4;      // 20261031 ZJH 失败
+    return 0;  // 20261031 ZJH 认不出
 }
 
 // ===========================================================================
@@ -312,7 +318,7 @@ public:
         m_ids.push_back(nId);        // 20261020 ZJH 收下
         if (m_ids.size() <= m_nCap) return 0;   // 20261020 ZJH 没满
         const unsigned nOld = m_ids.front();    // 20261020 ZJH 最旧的
-        m_ids.pop_front();
+        m_ids.pop_front();                      // 20261031 ZJH 移出最旧的
         return nOld;   // 20261020 ZJH 交出去删节点
     }
     const std::deque<unsigned>& ids() const { return m_ids; }   // 20261020 ZJH 此刻在文件夹里的
@@ -332,16 +338,16 @@ public:
         if (m_nCap == 0) { ++m_nDropped; return; }   // 20261020 ZJH 不排：算丢
         m_q.push_back(rec);   // 20261020 ZJH 排上
         if (m_q.size() > m_nCap) {   // 20261020 ZJH 满了：丢最旧的
-            m_q.pop_front();
-            ++m_nDropped;
+            m_q.pop_front();         // 20261031 ZJH 移出最旧的
+            ++m_nDropped;            // 20261031 ZJH 丢弃计数加一
         }
     }
     // 20261020 ZJH 取最旧的一条（空 = 假）
     bool pop(kit::JsonValue* pOut) {
         if (m_q.empty()) return false;   // 20261020 ZJH 空
         *pOut = m_q.front();             // 20261020 ZJH 交出
-        m_q.pop_front();
-        return true;
+        m_q.pop_front();                 // 20261031 ZJH 移出队列
+        return true;                     // 20261031 ZJH 取到了
     }
     std::size_t size() const { return m_q.size(); }         // 20261020 ZJH QueuedResultsCount
     unsigned    dropped() const { return m_nDropped; }       // 20261020 ZJH DroppedResultsCount
@@ -350,7 +356,7 @@ public:
 private:
     std::size_t                m_nCap;         // 20261020 ZJH 长度
     std::deque<kit::JsonValue> m_q;            // 20261020 ZJH 排着的
-    unsigned                   m_nDropped = 0; // 20261020 ZJH 丢了几条
+    unsigned                   m_nDropped = 0;  // 20261020 ZJH 丢了几条
 };
 
 // ===========================================================================
@@ -363,11 +369,11 @@ inline bool parseId(std::string_view s, long long* pOut) {
     long long n = 0;   // 20261020 ZJH 累加
     for (const char c : s) {   // 20261020 ZJH 逐位
         if (c < '0' || c > '9') return false;   // 20261020 ZJH 不是数字
-        n = n * 10 + (c - '0');
+        n = n * 10 + (c - '0');                 // 20261031 ZJH 按位累加
     }
     if (n < 1 || n > 2147483647LL) return false;   // 20261020 ZJH 0 与超范围
     *pOut = n;     // 20261020 ZJH 交回
-    return true;
+    return true;   // 20261031 ZJH 解析成功
 }
 
 // 20261020 ZJH Q15g 评审 B-M3：原因的第一句——到第一个「：」/「。」/ 换行为止，最多 80 个字符（同 MQTT 插件的 brief）
@@ -376,13 +382,13 @@ inline std::string briefOf(const std::string& strWhy) {
     std::size_t i = 0;    // 20261020 ZJH 读到哪
     int nChars = 0;       // 20261020 ZJH 已取的字符数
     while (i < strWhy.size() && nChars < 80) {   // 20261020 ZJH 按 UTF-8 字符走
-        const unsigned char c = static_cast<unsigned char>(strWhy[i]);
+        const unsigned char c = static_cast<unsigned char>(strWhy[i]);  // 20261031 ZJH 当前字符的首字节
         const std::size_t nLen = c < 0x80 ? 1 : ((c & 0xE0) == 0xC0 ? 2 : ((c & 0xF0) == 0xE0 ? 3 : 4));   // 20261020 ZJH 这个字符几个字节
-        const std::string strCh = strWhy.substr(i, nLen);
+        const std::string strCh = strWhy.substr(i, nLen);               // 20261031 ZJH 取出这个字符
         if (strCh == "\xEF\xBC\x9A" || strCh == "\xE3\x80\x82" || strCh == "\n" || strCh == "\r") break;   // 20261020 ZJH 「：」「。」换行：第一句完了
-        strOut += strCh;
-        i += nLen;
-        ++nChars;
+        strOut += strCh;  // 20261031 ZJH 追加
+        i += nLen;        // 20261031 ZJH 跳过这个字符的字节
+        ++nChars;         // 20261031 ZJH 字符数加一
     }
     return strOut;   // 20261020 ZJH 交回
 }
@@ -393,7 +399,7 @@ inline int errorOutputOf(bool bOk, long long nCode) { return bOk ? 0 : -static_c
 // 20261020 ZJH 错误事件的 Severity（按码的 S 位：1 关键 900、2 错误 700、4 警告 400；别的 700）
 inline int severityOfCode(long long nCode) {
     const long long nS = (nCode >> 12) & 0xF;   // 20261020 ZJH 严重级那一位
-    return nS == 1 ? 900 : (nS == 4 ? 400 : 700);
+    return nS == 1 ? 900 : (nS == 4 ? 400 : 700);  // 20261031 ZJH S 位 1 为关键、4 为警告，其余按错误
 }
 
 }   // namespace quartz::opcua

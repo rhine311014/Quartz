@@ -193,7 +193,7 @@ QByteArray commStatusJson(const CommStatusSnapshot& snap);
 struct CommRecipeEntry {
     qint32  nRecipeNo = 0;     // 20261020 ZJH 配方号
     QString strName;           // 20261020 ZJH 名字
-    bool    bPrepared = false; // 20261020 ZJH 当前准备着的那一个
+    bool    bPrepared = false;  // 20261020 ZJH 当前准备着的那一个
 };
 // 20261020 ZJH [{recipeNo, name, prepared}]
 QByteArray commRecipesJson(const QVector<CommRecipeEntry>& vec);

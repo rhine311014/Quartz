@@ -63,7 +63,7 @@ struct ShipLine {
     LineSteps steps() {
         LineSteps s;
         s.fnAssemble = [this](QString*) { bStarted = false; return true; };
-        s.fnStart = [this](bool, QString* pErr) {
+        s.fnStart = [this](QString* pErr) {
             if (!bStartOk) {
                 if (pErr) *pErr = QStringLiteral("camera failed");
                 return false;
@@ -339,6 +339,47 @@ TEST_CASE("Q15c-P2 shipped comm plugins: a monitor tcp instance refuses actions,
     // 20261020 ZJH 停实例：连接被关
     rig.pHost->stopInstance(1);
     CHECK(a.disconnected());
+}
+
+// 20261029 ZJH 审核 A4-6：满员拒绝原来每拒一个记一条 Warn（连接洪泛时每秒上千行）。照 REST（评审 A-I2）：10 s 汇总一条
+TEST_CASE("审核 A4-6 TCP 文本：满员拒绝的日志 10 s 汇总一条，不是每拒一个记一条") {
+    ShipRig rig;                              // 20261029 ZJH 真宿主 + 出厂 DLL
+    const quint16 nPort = freePort();         // 20261029 ZJH 空闲端口
+    rig.add(1, "tcptext", kCommAccessMonitor, serverParams(nPort, QJsonObject{{QStringLiteral("maxClients"), 1}}));
+    Peer a;                                   // 20261029 ZJH 占住唯一名额的那个（刚说过话：不会被当空闲踢）
+    REQUIRE(a.connectTo(nPort));
+    CHECK(a.ask("PING") == QStringLiteral("OK PING"));
+    Peer b, c, d;                             // 20261029 ZJH 接连来的三个，都该被拒
+    for (Peer* p : {&b, &c, &d}) {
+        p->start(nPort);
+        CHECK(p->next() == QStringLiteral("ERR - 0 too many clients"));   // 20261029 ZJH 照旧回一行再关
+    }
+    // 20261029 ZJH 等日志到宿主那边，再多转一会儿（让每拒一条的旧写法把三条都记上）
+    REQUIRE(pumpUntil([&rig] { return rig.log(1).contains(QStringLiteral("连接满了")); }, 3000));
+    pumpUntil([] { return false; }, 300);
+    const int nLines = static_cast<int>(rig.log(1).count(QStringLiteral("连接满了")));   // 20261029 ZJH 满员日志的条数
+    CHECK(nLines == 1);                       // 20261029 ZJH 修复前：3 条（每拒一个一条）
+    CHECK(a.ask("PING") == QStringLiteral("OK PING"));   // 20261029 ZJH 原来那个不受影响
+    rig.pHost->stopInstance(1);
+}
+
+// 20261029 ZJH 审核 A4-6：没有空闲踢除时，几个只连不发的客户端就能长期占满名额，真 PLC 再连只收到 ERR。
+// 照 REST 的 evictIdle：满员时踢最久没说话的空闲连接——但 5 s 内说过话的不踢（TCP 文本是长连接，正在对话的不能被一个新来的顶掉，
+// 上面那条「刚说过话的照样占着名额」就是钉这一点的）
+TEST_CASE("审核 A4-6 TCP 文本：满员时踢掉久不说话的空闲连接，给新来的腾名额") {
+    ShipRig rig;                              // 20261029 ZJH 真宿主 + 出厂 DLL
+    const quint16 nPort = freePort();         // 20261029 ZJH 空闲端口
+    rig.add(1, "tcptext", kCommAccessMonitor, serverParams(nPort, QJsonObject{{QStringLiteral("maxClients"), 1}}));
+    Peer a;                                   // 20261029 ZJH 连上之后不再说话的那个
+    REQUIRE(a.connectTo(nPort));
+    CHECK(a.ask("PING") == QStringLiteral("OK PING"));
+    pumpUntil([] { return false; }, 5600);    // 20261029 ZJH 一句话都不说，过了 5 s 的「刚说过话」保护
+    Peer b;                                   // 20261029 ZJH 新来的（PLC 重启后重连）
+    REQUIRE(b.connectTo(nPort));              // 20261029 ZJH 修复前：插件收下就回一行 ERR 再关，「连上」这一态都等不到
+    const QString strReply = b.ask("PING");   // 20261029 ZJH 新来的问一句
+    CHECK_MESSAGE(strReply == QStringLiteral("OK PING"), strReply.toStdString());   // 20261029 ZJH 修复前：ERR - 0 too many clients
+    CHECK(a.disconnected());                  // 20261029 ZJH 久不说话的被踢
+    rig.pHost->stopInstance(1);
 }
 
 TEST_CASE("Q15c-P2 shipped comm plugins: a tcp server cannot start on a taken port, and rebinds at once after a restart with clients connected") {

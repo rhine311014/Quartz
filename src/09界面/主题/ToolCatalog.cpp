@@ -1,4 +1,5 @@
 #include "ToolCatalog.h"
+#include "IconNames.h"        // 20261028 ZJH P3-z：类别图标名（kCat* 等）
 #include <QCoreApplication>   // 20260930 ZJH P6：界面文字的翻译（QCoreApplication::translate）
 
 namespace quartz::ui {
@@ -10,7 +11,8 @@ namespace {
 // 不实现 ITool、不进 ToolRegistry，不在此表里）。声明顺序即「工具箱顺序」：采集 → 定位 → 测量 → 读码识别 → 判定 → 模板，
 // all() 直接原样返回，不再另排序。函数内 static 只构造一次，QVector<ToolInfo> 用聚合初始化（ToolInfo 是聚合类型）
 const QVector<ToolInfo>& catalogTable() {
-    static const QVector<ToolInfo> table = {
+    static const QVector<ToolInfo> table = {  // 20261031 ZJH 函数内静态表，只在第一次调用时构造
+        // 20261031 ZJH 每条依次是：注册名、显示名、类别、缺省隐藏、目的表、一句说明、搜索别名
         { QStringLiteral("ImageSource"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "图像源")),   ToolCategory::Acquire,  false,
           {ToolPurpose::Presence}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "从相机或文件取一张图，是每条流程的第一步")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "取图")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "相机")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "图像"))} },
         // 20260913 ZJH M6a：预处理。归「采集」类——与图像源同处链条最前端、产出的是图而不是测量读数
@@ -54,7 +56,7 @@ const QVector<ToolInfo>& catalogTable() {
         // **说明一律改成"什么时候选它"而不是"它是什么"**——用户站在三个都叫"匹配"的工具前面时，
         // 要做的决定是"该用哪个"，而"按模板轮廓找零件"这种话三个都能套，等于没说。
         { QStringLiteral("ShapeMatch"),  QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "轮廓匹配")), ToolCategory::Match,   false,
-          {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "三个匹配里的首选：按边缘轮廓找，抗光照变化、能缩放、件被挡住一部分也找得到")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "轮廓")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "形状")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "模板")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "匹配")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "定位")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "有无")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "角度")), QStringLiteral("PatMax"), QStringLiteral("shape")} },
+          {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "三个匹配里的首选：按边缘轮廓找，抗光照变化、能缩放、件被挡住一部分也找得到")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "位置修正")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "轮廓")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "形状")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "模板")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "匹配")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "定位")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "有无")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "角度")), QStringLiteral("PatMax"), QStringLiteral("shape")} },
         // 20260916 ZJH M6e P4：NCC 灰度匹配。与形状匹配并列——书表 11.1：失焦、轻微形变、纹理件选它；会缩放、有遮挡选形状匹配
         { QStringLiteral("NccMatch"),    QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "灰度匹配")), ToolCategory::Match,   false,
           {ToolPurpose::Presence, ToolPurpose::Position}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "图失焦发糊、或表面是纹理没有清晰边缘时改用它；代价是不抗遮挡、不抗大幅缩放")), {QStringLiteral("NCC"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "相关")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "灰度")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "模板")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "失焦")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "纹理")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "模糊"))} },
@@ -64,9 +66,7 @@ const QVector<ToolInfo>& catalogTable() {
         { QStringLiteral("FitLine"),     QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "拟合直线")), ToolCategory::Locate,   false,
           // 20260918 ZJH 用户按康耐视的叫法找「找线 / FindLine」找不到这个节点（它叫拟合直线、归定位）：别名补上，搜索框输 找线/找直线/FindLine 都能命中
           {ToolPurpose::Position, ToolPurpose::Dimension}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "沿边缘找一条直线（多卡尺 + 拟合），得到位置、角度与直线度")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "直线")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "找线")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "找直线")), QStringLiteral("FindLine"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "边")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "角度")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "直线度"))} },
-        // 20260913 ZJH M2-T1：位置修正。归「定位」类——与形状匹配/拟合直线同样是「产出位置信息供别人用」
-        { QStringLiteral("Fixture"),     QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "位置修正")), ToolCategory::Locate,   false,
-          {ToolPurpose::Logic, ToolPurpose::Position}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "零件偏了就把后面所有测量框一起挪过去")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "修正")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "跟随")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "基准"))} },
+        // 20261103 ZJH 位置修正（Fixture）一条随算子删掉（用户 11-03「位置修正整个删掉」：轮廓匹配自己就发基准，后面的工具直接跟它走）
         { QStringLiteral("Caliper"),     QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "卡尺")),     ToolCategory::Measure,  false,
           {ToolPurpose::Dimension}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "量两条边之间的距离：宽度、间距、台阶")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "宽度")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "间距")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "距离")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "边距"))} },
         // 20260913 ZJH M6b：卡尺阵列。紧挨单卡尺排——两者是「这一处是多少」与「这一条上均匀不均匀」的分工
@@ -149,9 +149,6 @@ const QVector<ToolInfo>& catalogTable() {
         // 20260930 ZJH scripts/new_tool.ps1 登记：趋势边缘（TrendEdge）
         { QStringLiteral("TrendEdge"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "趋势边缘")), ToolCategory::Measure, false,
           {ToolPurpose::Defect, ToolPurpose::Dimension}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "沿一条边逐点找边位置，看它的走势：哪一段缺了 / 鼓了、哪里突然跳了（缺口、毛刺、崩边）")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "趋势")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "边缘")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "缺口")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "毛刺")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "崩边"))} },
-        // 20261005 ZJH scripts/new_tool.ps1 登记：BV 粗定位（BvRoughLocate；脚手架按「粗定位」起目录 48粗定位，显示名再改成「BV 粗定位」——显示名带空格会让目录名带空格、父 CMake 的 add_subdirectory 拆成两个参数）
-        { QStringLiteral("BvRoughLocate"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "BV 粗定位")), ToolCategory::Locate, false,
-          {ToolPurpose::Position}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "复刻 BetterVision 基础粗定位工具（101）：区域 / 几何 / 固定点三选一，带第二参考点与候补模板，给对位用")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "BV")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "BetterVision")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "基础粗定位")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "对位")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "Mark"))} },
         // 20261021 ZJH scripts/new_tool.ps1 登记：点集拟合（FitPoints）
         { QStringLiteral("FitPoints"), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "点集拟合")), ToolCategory::Measure, false,
           {ToolPurpose::Dimension, ToolPurpose::Position}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "把上游的一组点（斑点 / 匹配 / 卡尺阵列的各点行列）拟合成圆或直线：孔位分布圆、多点定基准")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "拟合圆")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "拟合直线")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "PCD")), QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "多点拟合"))} },
@@ -165,24 +162,40 @@ const QVector<ToolInfo>& catalogTable() {
         { QStringLiteral("Template"),    QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "模板")),     ToolCategory::Template, true,
           {}, QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "内部用的示例算子，一般不用")), {QStringLiteral(QT_TRANSLATE_NOOP("quartz::ui::ToolCatalog", "示例")), QStringLiteral("demo")} },
     };
-    return table;
+    return table;  // 20261031 ZJH 交回整张目录表
 }
 
 // 20260930 ZJH P6e：表里存的是中文原文（QT_TRANSLATE_NOOP 只给 lupdate 打标记），交出去之前按当时的界面语言译——
 // 函数内 static 若直接存译文，会把第一次调用时的语言钉住（用例里装 / 卸英文译文会串）
 QString trCatalog(const QString& strSource) {
-    return QCoreApplication::translate("quartz::ui::ToolCatalog", strSource.toUtf8().constData());
+    return QCoreApplication::translate("quartz::ui::ToolCatalog", strSource.toUtf8().constData());  // 20261031 ZJH 按界面语言把表里的中文原文译出来
 }
 
+// 20261031 ZJH 把一条目录项的显示名、说明、别名按界面语言译过再交出去
 ToolInfo localized(ToolInfo ti) {
     ti.strDisplay = trCatalog(ti.strDisplay);   // 显示名（也是新建节点的缺省名，裁定 P6-f）
     ti.strHint = trCatalog(ti.strHint);         // 卡片上那一句
     for (QString& strAlias : ti.lstAliases) strAlias = trCatalog(strAlias);   // 搜索别名（英文界面下按英文别名搜）
-    return ti;
+    return ti;  // 20261031 ZJH 交回译好的副本，表里原文不动
 }
 
 }   // namespace
 
+// 20261103 ZJH 新建节点覆盖规格缺省的键（为什么分两处见头文件）
+abi::ParamSet ToolCatalog::newNodeParams(const QString& strType) {
+    abi::ParamSet ps;   // 20261103 ZJH 要覆盖的键值
+    // 20261103 ZJH 轮廓匹配：模板提取缺省自动（碎点多就改从轮廓），用户 11-03 拍板
+    if (strType == QLatin1String("ShapeMatch")) ps.set(QStringLiteral("modelSource"), QStringLiteral("auto"));
+    // 20261103 ZJH 卡尺：找边方法自动（多尺度 + 信噪比，照用户 DEMO）、单边找位、离框中心最近，用户 11-03 拍板「加自动档作新建缺省」
+    if (strType == QLatin1String("Caliper")) {
+        ps.set(QStringLiteral("method"), QStringLiteral("auto"));      // 20261103 ZJH 自动找边
+        ps.set(QStringLiteral("mode"), QStringLiteral("pos"));         // 20261103 ZJH 单边找位（DEMO 一把卡尺找一条边）
+        ps.set(QStringLiteral("edgeSelect"), QStringLiteral("center"));   // 20261103 ZJH 离框中心最近（DEMO「离中点最近」）
+    }
+    return ps;          // 20261103 ZJH 交回（别的类型为空集）
+}
+
+// 20261031 ZJH 按注册名查一条目录项，查不到回退成「其它类别 + 类型名」
 ToolInfo ToolCatalog::info(const QString& strType) {
     // 20260906 ZJH 13 条数据线性查找足够快，不必为这点数据量另建 QHash 索引
     for (const ToolInfo& ti : catalogTable()) {
@@ -193,122 +206,157 @@ ToolInfo ToolCatalog::info(const QString& strType) {
     return ToolInfo{ strType, strType, ToolCategory::Other, false };
 }
 
+// 20261031 ZJH 整张目录，按工具箱顺序，已按界面语言译过
 QVector<ToolInfo> ToolCatalog::all() {
     // 20260906 ZJH 顺序即目录声明顺序 = 工具箱顺序，调用方不需要再排序
     QVector<ToolInfo> vec;
     for (const ToolInfo& ti : catalogTable()) vec.push_back(localized(ti));   // 20260930 ZJH P6e：按界面语言译过再交出去
-    return vec;
+    return vec;  // 20261031 ZJH 交回全部条目
 }
 
+// 20261031 ZJH 类别的显示名（按界面语言译过），界面上分组标题用
 QString ToolCatalog::categoryName(ToolCategory c) {
+    // 20261031 ZJH 按类别分派
     switch (c) {
-        case ToolCategory::Acquire:  return QCoreApplication::translate("quartz::ui::ToolCatalog", "采集");
-        case ToolCategory::Match:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "匹配");
-        case ToolCategory::Locate:   return QCoreApplication::translate("quartz::ui::ToolCatalog", "定位");
-        case ToolCategory::Measure:  return QCoreApplication::translate("quartz::ui::ToolCatalog", "测量");
-        case ToolCategory::Code:     return QCoreApplication::translate("quartz::ui::ToolCatalog", "读码识别");
-        case ToolCategory::Judge:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "判定");
-        case ToolCategory::Comm:     return QCoreApplication::translate("quartz::ui::ToolCatalog", "通信");
-        case ToolCategory::Template: return QCoreApplication::translate("quartz::ui::ToolCatalog", "模板");
-        case ToolCategory::Other:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "其它");
+        case ToolCategory::Acquire:  return QCoreApplication::translate("quartz::ui::ToolCatalog", "采集");  // 20261031 ZJH 采集类
+        case ToolCategory::Match:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "匹配");  // 20261031 ZJH 匹配类
+        case ToolCategory::Locate:   return QCoreApplication::translate("quartz::ui::ToolCatalog", "定位");  // 20261031 ZJH 定位类
+        case ToolCategory::Measure:  return QCoreApplication::translate("quartz::ui::ToolCatalog", "测量");  // 20261031 ZJH 测量类
+        case ToolCategory::Code:     return QCoreApplication::translate("quartz::ui::ToolCatalog", "读码识别");  // 20261031 ZJH 读码识别类
+        case ToolCategory::Judge:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "判定");    // 20261031 ZJH 判定类
+        case ToolCategory::Comm:     return QCoreApplication::translate("quartz::ui::ToolCatalog", "通信");    // 20261031 ZJH 通信类
+        case ToolCategory::Template: return QCoreApplication::translate("quartz::ui::ToolCatalog", "模板");    // 20261031 ZJH 模板类
+        case ToolCategory::Other:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "其它");   // 20261031 ZJH 其它类
         case ToolCategory::Logic:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "逻辑");   // 20260927 ZJH ④ 条件节点
         case ToolCategory::Ai:       return QCoreApplication::translate("quartz::ui::ToolCatalog", "AI");     // 20261027 ZJH A1
     }
     return QCoreApplication::translate("quartz::ui::ToolCatalog", "其它");   // 20260906 ZJH 兜底：枚举 7 个值上面已全覆盖，这行只为消掉 /W4 的“不是所有路径都返回值”
 }
 
+// 20261031 ZJH 类别对应的节点色，从当前主题令牌里取
 QColor ToolCatalog::categoryColor(ToolCategory c, const ThemeTokens& t) {
+    // 20261031 ZJH 按类别分派
     switch (c) {
-        case ToolCategory::Acquire:  return t.colorNodeAcquire;
+        case ToolCategory::Acquire:  return t.colorNodeAcquire;  // 20261031 ZJH 采集用采集色
         // 20260923 ZJH 匹配沿用定位那一族的颜色：它本来就是定位的一种做法，
         // 为它单独加一个主题令牌会让配色表多一档、深浅两套皮肤都要跟着调，而语义上并不需要区分
         case ToolCategory::Match:    return t.colorNodeLocate;
-        case ToolCategory::Locate:   return t.colorNodeLocate;
-        case ToolCategory::Measure:  return t.colorNodeMeasure;
-        case ToolCategory::Code:     return t.colorNodeCode;
-        case ToolCategory::Judge:    return t.colorNodeJudge;
+        case ToolCategory::Locate:   return t.colorNodeLocate;  // 20261031 ZJH 定位用定位色
+        case ToolCategory::Measure:  return t.colorNodeMeasure;  // 20261031 ZJH 测量用测量色
+        case ToolCategory::Code:     return t.colorNodeCode;     // 20261031 ZJH 读码识别用读码色
+        case ToolCategory::Judge:    return t.colorNodeJudge;    // 20261031 ZJH 判定用判定色
         // 20260906 ZJH ThemeTokens 只留了 6 个节点色（没有单独的「模板」节点色），模板类别映射到「其它」色
         // 20260913 ZJH M4-P5：通信类别同理映射到「其它」色——**不动 ThemeTokens**，
         // 那是界面线的地盘，为一个新类别去加一个令牌不值得
         case ToolCategory::Comm:     return t.colorNodeOther;
-        case ToolCategory::Template: return t.colorNodeOther;
-        case ToolCategory::Other:    return t.colorNodeOther;
+        case ToolCategory::Template: return t.colorNodeOther;   // 20261031 ZJH 模板没有单独令牌，用其它色
+        case ToolCategory::Other:    return t.colorNodeOther;   // 20261031 ZJH 其它用其它色
         case ToolCategory::Logic:    return t.colorNodeOther;   // 20260927 ZJH ④：同通信 / 模板，不为一个类别加主题令牌
-        case ToolCategory::Ai:       return t.colorNodeMeasure; // 20261027 ZJH A1：沿用测量色（三个 DL 原来在测量；同「匹配」沿用定位色，不加令牌）
+        case ToolCategory::Ai:       return t.colorNodeMeasure;  // 20261027 ZJH A1：沿用测量色（三个 DL 原来在测量；同「匹配」沿用定位色，不加令牌）
     }
     return t.colorNodeOther;   // 20260906 ZJH 兜底，理由同 categoryName
 }
 
+// 20261028 ZJH 类别 → 图标名（工具库类别行的彩底方块图标用）
+QString ToolCatalog::categoryIconName(ToolCategory c) {
+    // 20261028 ZJH P3-z：设计 §2 的类别图标表（采集 camera、匹配 scan-search、定位 locate、测量 ruler、识别 scan-text、判定 scale、
+    // 通讯 radio-tower、AI sparkles、其它 shapes）；表里没有的两类：模板取「模板制作」那个 scan，逻辑（条件节点）取分支 git-branch
+    switch (c) {
+        case ToolCategory::Acquire:  return QString::fromLatin1(icons::kCatAcquire);   // 20261028 ZJH 采集：相机
+        case ToolCategory::Match:    return QString::fromLatin1(icons::kCatMatch);     // 20261028 ZJH 匹配：放大镜扫描框
+        case ToolCategory::Locate:   return QString::fromLatin1(icons::kCatLocate);    // 20261028 ZJH 定位：准星
+        case ToolCategory::Measure:  return QString::fromLatin1(icons::kCatMeasure);   // 20261028 ZJH 测量：尺子
+        case ToolCategory::Code:     return QString::fromLatin1(icons::kCatCode);      // 20261028 ZJH 读码识别：扫字
+        case ToolCategory::Judge:    return QString::fromLatin1(icons::kCatJudge);     // 20261028 ZJH 判定：天平
+        case ToolCategory::Comm:     return QString::fromLatin1(icons::kCatComm);      // 20261028 ZJH 通信：信号塔
+        case ToolCategory::Template: return QString::fromLatin1(icons::kTemplate);     // 20261028 ZJH 模板：同「模板制作」入口
+        case ToolCategory::Other:    return QString::fromLatin1(icons::kCatOther);     // 20261028 ZJH 其它：几何形状
+        case ToolCategory::Logic:    return QString::fromLatin1(icons::kBranch);       // 20261028 ZJH 逻辑（条件节点）：分支
+        case ToolCategory::Ai:       return QString::fromLatin1(icons::kCatAi);        // 20261028 ZJH AI：闪光
+    }
+    return QString::fromLatin1(icons::kCatOther);   // 20261028 ZJH 兜底（switch 已覆盖全部枚举；只为消掉 /W4 的「不是所有路径都返回值」）
+}
 
+
+// 20261031 ZJH 目的的名字，用新人听得懂的说法
 QString ToolCatalog::purposeName(ToolPurpose p) {
     // 20260914 ZJH 用新人的词，不用工程师的词：「有没有」而不是「存在性检测」
     switch (p) {
-    case ToolPurpose::Presence:  return QCoreApplication::translate("quartz::ui::ToolCatalog", "有没有");
-    case ToolPurpose::Position:  return QCoreApplication::translate("quartz::ui::ToolCatalog", "在哪里");
-    case ToolPurpose::Dimension: return QCoreApplication::translate("quartz::ui::ToolCatalog", "多大");
-    case ToolPurpose::Defect:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "有没有缺陷");
-    case ToolPurpose::Code:      return QCoreApplication::translate("quartz::ui::ToolCatalog", "读码");
-    case ToolPurpose::Text:      return QCoreApplication::translate("quartz::ui::ToolCatalog", "读字");
-    case ToolPurpose::Color:     return QCoreApplication::translate("quartz::ui::ToolCatalog", "亮度/颜色");
-    case ToolPurpose::Logic:     return QCoreApplication::translate("quartz::ui::ToolCatalog", "算一算/判一判");
-    case ToolPurpose::Output:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "送出去");
-    case ToolPurpose::Count:     break;
+    case ToolPurpose::Presence:  return QCoreApplication::translate("quartz::ui::ToolCatalog", "有没有");  // 20261031 ZJH 存在性检测
+    case ToolPurpose::Position:  return QCoreApplication::translate("quartz::ui::ToolCatalog", "在哪里");  // 20261031 ZJH 定位置
+    case ToolPurpose::Dimension: return QCoreApplication::translate("quartz::ui::ToolCatalog", "多大");   // 20261031 ZJH 量尺寸
+    case ToolPurpose::Defect:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "有没有缺陷");  // 20261031 ZJH 找缺陷
+    case ToolPurpose::Code:      return QCoreApplication::translate("quartz::ui::ToolCatalog", "读码");     // 20261031 ZJH 读条码
+    case ToolPurpose::Text:      return QCoreApplication::translate("quartz::ui::ToolCatalog", "读字");     // 20261031 ZJH 字符识别
+    case ToolPurpose::Color:     return QCoreApplication::translate("quartz::ui::ToolCatalog", "亮度/颜色");  // 20261031 ZJH 亮度与颜色判断
+    case ToolPurpose::Logic:     return QCoreApplication::translate("quartz::ui::ToolCatalog", "算一算/判一判");  // 20261031 ZJH 计算与判定
+    case ToolPurpose::Output:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "送出去");      // 20261031 ZJH 结果输出给设备
+    case ToolPurpose::Count:     break;  // 20261031 ZJH 哨兵值不是真目的，落到下面返回空串
     }
     return QString();   // 堵 /W4 C4715，不用 default（新增目的时编译器照样警告）
 }
 
+// 20261031 ZJH 目的那一栏下面的一行小字说明
 QString ToolCatalog::purposeHint(ToolPurpose p) {
+    // 20261031 ZJH 按目的分派
     switch (p) {
-    case ToolPurpose::Presence:  return QCoreApplication::translate("quartz::ui::ToolCatalog", "零件在不在、有几个");
-    case ToolPurpose::Position:  return QCoreApplication::translate("quartz::ui::ToolCatalog", "位置、角度、偏了多少");
-    case ToolPurpose::Dimension: return QCoreApplication::translate("quartz::ui::ToolCatalog", "长宽高、直径、间距");
-    case ToolPurpose::Defect:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "划痕、脏污、缺角、气泡");
-    case ToolPurpose::Code:      return QCoreApplication::translate("quartz::ui::ToolCatalog", "一维码、二维码");
-    case ToolPurpose::Text:      return QCoreApplication::translate("quartz::ui::ToolCatalog", "印刷字符、批号");
-    case ToolPurpose::Color:     return QCoreApplication::translate("quartz::ui::ToolCatalog", "够不够亮、颜色对不对");
-    case ToolPurpose::Logic:     return QCoreApplication::translate("quartz::ui::ToolCatalog", "拿测出来的数再算、合成总判定");
-    case ToolPurpose::Output:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "写 PLC、发给上位机");
-    case ToolPurpose::Count:     break;
+    case ToolPurpose::Presence:  return QCoreApplication::translate("quartz::ui::ToolCatalog", "零件在不在、有几个");  // 20261031 ZJH 有没有：举例说明
+    case ToolPurpose::Position:  return QCoreApplication::translate("quartz::ui::ToolCatalog", "位置、角度、偏了多少");  // 20261031 ZJH 在哪里：举例说明
+    case ToolPurpose::Dimension: return QCoreApplication::translate("quartz::ui::ToolCatalog", "长宽高、直径、间距");   // 20261031 ZJH 多大：举例说明
+    case ToolPurpose::Defect:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "划痕、脏污、缺角、气泡");  // 20261031 ZJH 有没有缺陷：举例说明
+    case ToolPurpose::Code:      return QCoreApplication::translate("quartz::ui::ToolCatalog", "一维码、二维码");      // 20261031 ZJH 读码：举例说明
+    case ToolPurpose::Text:      return QCoreApplication::translate("quartz::ui::ToolCatalog", "印刷字符、批号");      // 20261031 ZJH 读字：举例说明
+    case ToolPurpose::Color:     return QCoreApplication::translate("quartz::ui::ToolCatalog", "够不够亮、颜色对不对");   // 20261031 ZJH 亮度颜色：举例说明
+    case ToolPurpose::Logic:     return QCoreApplication::translate("quartz::ui::ToolCatalog", "拿测出来的数再算、合成总判定");  // 20261031 ZJH 算一算判一判：举例说明
+    case ToolPurpose::Output:    return QCoreApplication::translate("quartz::ui::ToolCatalog", "写 PLC、发给上位机");     // 20261031 ZJH 送出去：举例说明
+    case ToolPurpose::Count:     break;  // 20261031 ZJH 哨兵值没有说明
     }
-    return QString();
+    return QString();                    // 20261031 ZJH 哨兵或越界的目的值给空串
 }
 
+// 20261031 ZJH 全部目的，按枚举顺序
 QVector<ToolPurpose> ToolCatalog::allPurposes() {
-    QVector<ToolPurpose> vec;
-    for (int i = 0; i < kToolPurposeCount; ++i) vec.push_back(static_cast<ToolPurpose>(i));
-    return vec;
+    QVector<ToolPurpose> vec;  // 20261031 ZJH 待填的目的表
+    for (int i = 0; i < kToolPurposeCount; ++i) vec.push_back(static_cast<ToolPurpose>(i));  // 20261031 ZJH 从第一个目的数到哨兵之前
+    return vec;                // 20261031 ZJH 交回全部目的
 }
 
+// 20261031 ZJH 某个目的下有哪些工具，按目录顺序，可选是否含缺省隐藏的
 QVector<ToolInfo> ToolCatalog::byPurpose(ToolPurpose p, bool bIncludeHidden) {
-    QVector<ToolInfo> vec;
+    QVector<ToolInfo> vec;  // 20261031 ZJH 待填的结果
+    // 20261031 ZJH 按目录顺序逐条看
     for (const ToolInfo& ti : catalogTable()) {
-        if (ti.bHiddenByDefault && !bIncludeHidden) continue;
+        if (ti.bHiddenByDefault && !bIncludeHidden) continue;           // 20261031 ZJH 缺省隐藏的工具且调用方不要隐藏的：跳过
         if (ti.lstPurposes.contains(p)) vec.push_back(localized(ti));   // 20260930 ZJH P6e：按界面语言译过再交出去
     }
-    return vec;
+    return vec;  // 20261031 ZJH 交回该目的下的工具
 }
 
+// 20261031 ZJH 按查询词搜工具：中文名、类型名、别名、目的名任一命中即收，隐藏工具也搜
 QVector<ToolInfo> ToolCatalog::search(const QString& strQuery) {
     // 20260914 ZJH 大小写不敏感的子串匹配，四个来源：中文名 / 类型名 / 别名 / 目的名。
     // 「量圆直径」整句不会命中任何一条（"量"是动词），但用户一般输到"直径"就停了；
     // 若真输了整句，下面按**每个字**再试一遍别名——"径"能命中"直径""半径"。
     // 隐藏工具也搜（与工具箱树有意不同，理由见头文件）
     const QString strQ = strQuery.trimmed();
-    QVector<ToolInfo> vec;
-    if (strQ.isEmpty()) return vec;
+    QVector<ToolInfo> vec;  // 20261031 ZJH 待填的搜索结果
+    if (strQ.isEmpty()) return vec;  // 20261031 ZJH 空查询不返回任何工具
+    // 20261031 ZJH 判一条目录项是否命中查询
     auto hits = [&strQ](const ToolInfo& ti) {
-        if (ti.strDisplay.contains(strQ, Qt::CaseInsensitive)) return true;
-        if (ti.strType.contains(strQ, Qt::CaseInsensitive)) return true;
+        if (ti.strDisplay.contains(strQ, Qt::CaseInsensitive)) return true;  // 20261031 ZJH 显示名里含查询词
+        if (ti.strType.contains(strQ, Qt::CaseInsensitive)) return true;     // 20261031 ZJH 注册名里含查询词
+        // 20261031 ZJH 别名与查询互相包含都算命中，整句输入也能被别名命中
         for (const QString& a : ti.lstAliases) if (a.contains(strQ, Qt::CaseInsensitive) || strQ.contains(a, Qt::CaseInsensitive)) return true;
-        for (ToolPurpose p : ti.lstPurposes) if (purposeName(p).contains(strQ, Qt::CaseInsensitive)) return true;
-        return false;
+        for (ToolPurpose p : ti.lstPurposes) if (purposeName(p).contains(strQ, Qt::CaseInsensitive)) return true;  // 20261031 ZJH 某个目的名含查询词也算命中
+        return false;  // 20261031 ZJH 四个来源都没命中
     };
+    // 20261031 ZJH 按目录顺序逐条判
     for (const ToolInfo& ti : catalogTable()) {
         // 20260930 ZJH P6e：原文与译文都认——英文界面下打英文名 / 英文别名能搜到，打中文照样能搜到
         const ToolInfo tiShown = localized(ti);
-        if (hits(ti) || hits(tiShown)) vec.push_back(tiShown);
+        if (hits(ti) || hits(tiShown)) vec.push_back(tiShown);  // 20261031 ZJH 原文或译文任一命中就收译过的那份
     }
-    return vec;
+    return vec;  // 20261031 ZJH 交回命中的工具，已按界面语言译过
 }
 
 }

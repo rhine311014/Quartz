@@ -23,21 +23,21 @@ namespace quartz::vision {
 // 周期睡眠切成 ≤50 ms 的小段就是为这条（fps 低到 0.1 时一个周期是 10 秒，整段睡下去 stop() 要等 10 秒才回）
 class FrameClock {
 public:
-    using PushFn = std::function<void(const abi::FramePtr&)>;
+    using PushFn = std::function<void(const abi::FramePtr&)>;  // 20261031 ZJH 推帧回调：把造好的节拍帧送进工位队列
 
-    FrameClock(const QString& strStation, double dFps, abi::TriggerSource source);
-    ~FrameClock();
-    FrameClock(const FrameClock&) = delete;
-    FrameClock& operator=(const FrameClock&) = delete;
+    FrameClock(const QString& strStation, double dFps, abi::TriggerSource source);  // 20261031 ZJH 工位名、节拍帧率、帧上标的触发来源
+    ~FrameClock();  // 20261031 ZJH 析构时停线程
+    FrameClock(const FrameClock&) = delete;  // 20261031 ZJH 持线程与回调，禁止拷贝
+    FrameClock& operator=(const FrameClock&) = delete;  // 20261031 ZJH 同上，禁止拷贝赋值
 
     // 20260909 ZJH bContinuous=true 起线程按 dFps 周期出帧；false 不起线程，只等 tick()（软触发/通信触发）。
     // 已经 start 过、或 fnPush 为空时返回 false 并给原因——空的推帧函数意味着造出来的帧无处可去，是配置错误不是"没事发生"
     bool start(PushFn fnPush, bool bContinuous, QString* pErr);
     void stop();          // 幂等；连续模式下停线程（join）后才返回
     bool tick();          // 立即出一帧；未 start 返回 false
-    quint64 framesProduced() const { return m_nFrames.load(); }
-    const QString& station() const { return m_strStation; }
-    double fps() const { return m_dFps; }
+    quint64 framesProduced() const { return m_nFrames.load(); }  // 20261031 ZJH 累计出了多少帧，任意线程可读
+    const QString& station() const { return m_strStation; }      // 20261031 ZJH 所属工位名
+    double fps() const { return m_dFps; }                        // 20261031 ZJH 连续模式的节拍帧率
     // 20261010 ZJH Q1 装配工位的节拍：帧标签改「装配节拍」、不打件号（件号要用 PLC 命令带来的那个，帧上有号会把它顶掉）。
     // start 之前调；缺省与原来一样（标签「文件回放」、件号 = 帧号）
     void setAssemblyTick(bool bOn) { m_bAssemblyTick = bOn; }
@@ -47,17 +47,17 @@ private:
     void          pushOne();      // 造一帧并推给 m_fnPush；异常不外泄
     abi::FramePtr makeFrame();    // 只填元数据，不碰像素与池
 
-    QString              m_strStation;
-    double               m_dFps;
-    abi::TriggerSource   m_source;
+    QString              m_strStation;  // 20261031 ZJH 所属工位名，启停日志与报错文字里用
+    double               m_dFps;        // 20261031 ZJH 连续模式下每秒出几帧
+    abi::TriggerSource   m_source;      // 20261031 ZJH 帧上标的触发来源
     // 20260909 ZJH 护 m_fnPush：tick() 可能在工位线程上跑，stop() 在控制线程上清它，std::function 的读与
     // 拷贝赋值并发就是 UB。两处都是"锁内拷一份出来、锁外再调"——推帧要碰工位队列，绝不在持锁时调用外部代码
     mutable QMutex       m_pushMutex;
-    PushFn               m_fnPush;
-    std::thread          m_thread;
-    std::atomic<bool>    m_bRunning{false};
-    std::atomic<bool>    m_bStop{false};
-    std::atomic<quint64> m_nFrames{0};
+    PushFn               m_fnPush;  // 20261031 ZJH 推帧回调，由 m_pushMutex 保护
+    std::thread          m_thread;  // 20261031 ZJH 连续模式的节拍线程
+    std::atomic<bool>    m_bRunning{false};         // 20261031 ZJH 节拍线程在跑（防重复 start）
+    std::atomic<bool>    m_bStop{false};            // 20261031 ZJH 叫停节拍线程的标志
+    std::atomic<quint64> m_nFrames{0};              // 20261031 ZJH 累计出帧数，同时用作帧号
     bool                 m_bAssemblyTick = false;   // 20261010 ZJH Q1：装配工位节拍（start 之前设，之后只读）
 };
 

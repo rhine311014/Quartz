@@ -19,16 +19,18 @@ quint8 bccOf(const QByteArray& data);
 // 自洽的往返照不出「我和对方算得不一样」，而校验一旦算得不同就完全不通
 quint16 crc16ModbusOf(const QByteArray& data);
 
+// 20261031 ZJH ASCII 模板的报文外壳选项：起止符、分隔符、校验种类
 struct AsciiTemplateOptions {
     QByteArray strStart;                                   // 起始符，可空（如 STX 0x02）
     QByteArray strEnd = QByteArrayLiteral("\r");           // 结束符，分帧靠它，不许为空
     QByteArray strSep = QByteArrayLiteral(",");            // 字段分隔符，供上层拼载荷时参考
-    enum class Checksum { None, Bcc, Crc16 } checksum = Checksum::None;
+    enum class Checksum { None, Bcc, Crc16 } checksum = Checksum::None;  // 20261031 ZJH 校验种类：不加、BCC、CRC16，缺省不加
 };
 
+// 20261031 ZJH 自定义 ASCII 模板协议：只给载荷套外壳、按结束符分帧，有意不支持字读写
 class AsciiTemplate final : public IProtocol {
 public:
-    explicit AsciiTemplate(AsciiTemplateOptions opts);
+    explicit AsciiTemplate(AsciiTemplateOptions opts);  // 20261031 ZJH 构造：收下选项，结束符为空时兜底成 CR
 
     // 20260913 ZJH IProtocol 之外多出的公开方法：把载荷包成一条完整报文。
     // 校验与起止符归**通道**加（它持有协议对象），不归发送结果算子加——
@@ -37,18 +39,20 @@ public:
     // 20260913 ZJH 通道单向发字节时会调它。转给 wrap——本协议的外壳就是起止符加校验
     QByteArray wrapPayload(const QByteArray& payload) const override { return wrap(payload); }
 
-    const AsciiTemplateOptions& options() const { return m_opts; }
+    const AsciiTemplateOptions& options() const { return m_opts; }  // 20261031 ZJH 构造时定下的外壳选项
 
-    QString name() const override { return QStringLiteral("ascii"); }
-    int  frameLength(const QByteArray& buf, const Pending& req) const override;
-    QByteArray encodeReadWords(const QString& strAddr, int nCount) const override;
+    QString name() const override { return QStringLiteral("ascii"); }  // 20261031 ZJH 协议代号，与方案配置里的协议类型同名
+    int  frameLength(const QByteArray& buf, const Pending& req) const override;  // 20261031 ZJH 按结束符分帧，帧长含结束符本身
+    QByteArray encodeReadWords(const QString& strAddr, int nCount) const override;  // 20261031 ZJH 有意不支持，恒返回空报文
+    // 20261031 ZJH 有意不支持，恒返回假并说明原因
     bool decodeReadWords(const QByteArray& frame, int nCount, QVector<quint16>* pOut, QString* pErr) const override;
+    // 20261031 ZJH 有意不支持，恒返回空报文
     QByteArray encodeWriteWords(const QString& strAddr, const QVector<quint16>& data) const override;
-    bool decodeWriteAck(const QByteArray& frame, QString* pErr) const override;
+    bool decodeWriteAck(const QByteArray& frame, QString* pErr) const override;     // 20261031 ZJH 有意不支持，恒返回假并说明原因
     int  maxWordsPerRequest() const override { return 0; }   // 不支持字读写，故为 0
 
 private:
-    AsciiTemplateOptions m_opts;
+    AsciiTemplateOptions m_opts;  // 20261031 ZJH 外壳选项，结束符已兜底非空
 };
 
 }   // namespace quartz::comm

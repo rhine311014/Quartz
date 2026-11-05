@@ -699,7 +699,8 @@ TEST_CASE("斑点: 区域生长整块拿到内部有渐变的目标，固定阈�
     REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
     REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
     const double dGrow = table.scalar("斑点.areaSum")[0].toDouble();
-    INFO("目标真面积 10000：固定阈值 " << dFixed << "，区域生长 " << dGrow << "，个数 " << table.scalar("斑点.count")[0].toDouble());
+    const double dGrowCount = table.scalar("斑点.count")[0].toDouble();   // 20261103 ZJH 先拷出来：INFO 是惰性的，下面同一张表换极性重跑，再有断言失败时会回头读重跑后的表（缺键就是空表取 [0]、Debug 断言弹框挂住整个进程）
+    INFO("目标真面积 10000：固定阈值 " << dFixed << "，区域生长 " << dGrow << "，个数 " << dGrowCount);
     CHECK(dFixed < 9000.0);
     CHECK(dGrow == doctest::Approx(10000.0).epsilon(0.03));
     CHECK(table.scalar("斑点.count")[0].toDouble() == doctest::Approx(1.0));

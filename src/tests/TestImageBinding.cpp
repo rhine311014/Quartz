@@ -370,7 +370,7 @@ TEST_CASE("P4-R2: rebindAfterReorder——汇合节点跟替它的新线；原�
     REQUIRE(planSwapInChain(g, QStringLiteral("PLC读"), true, &planG, nullptr));
     CHECK(rebindAfterReorder(g, reg(), planG.vecRemove, planG.vecAdd).isEmpty());
 
-    // 两个读同一张图的找圆互换：位置修正（不吃图不出图）汇合两条，卡尺经它的首前驱继承。换位原位换边，位置修正的首前驱
+    // 两个读同一张图的找圆互换：几何运算（不吃图不出图；20261103 ZJH 原用位置修正，随它删掉换成几何运算）汇合两条，卡尺经它的首前驱继承。换位原位换边，几何运算的首前驱
     // 仍是主链上的找圆——谁都不改（先删后追加会让旁支找圆C 变成首前驱，卡尺被改读原图）
     Flow h;
     FlowNode sharp = mk(QStringLiteral("锐化"), QStringLiteral("Preprocess"));
@@ -384,13 +384,13 @@ TEST_CASE("P4-R2: rebindAfterReorder——汇合节点跟替它的新线；原�
     FlowNode calH = mk(QStringLiteral("卡尺"), QStringLiteral("Caliper"));
     calH.params.set(QStringLiteral("imageFrom"), QStringLiteral("锐化.image"));
     h.nodes << mk(QStringLiteral("图像源"), QStringLiteral("ImageSource")) << sharp << ca << cb << cc
-            << mk(QStringLiteral("位置修正"), QStringLiteral("Fixture")) << calH;
+            << mk(QStringLiteral("几何运算"), QStringLiteral("GeoCalc")) << calH;
     h.edges << FlowEdge{QStringLiteral("图像源"), QStringLiteral("锐化")} << FlowEdge{QStringLiteral("锐化"), QStringLiteral("找圆A")}
-            << FlowEdge{QStringLiteral("找圆A"), QStringLiteral("找圆B")} << FlowEdge{QStringLiteral("找圆B"), QStringLiteral("位置修正")}
-            << FlowEdge{QStringLiteral("图像源"), QStringLiteral("找圆C")} << FlowEdge{QStringLiteral("找圆C"), QStringLiteral("位置修正")}
-            << FlowEdge{QStringLiteral("位置修正"), QStringLiteral("卡尺")};
-    REQUIRE(!nodeTakesImageInput(reg(), QStringLiteral("Fixture")));   // 夹具前提：位置修正不吃图，继承沿首前驱上溯
-    REQUIRE(imageKeyForUpstream(h, reg(), QStringLiteral("位置修正")) == QStringLiteral("锐化.image"));
+            << FlowEdge{QStringLiteral("找圆A"), QStringLiteral("找圆B")} << FlowEdge{QStringLiteral("找圆B"), QStringLiteral("几何运算")}
+            << FlowEdge{QStringLiteral("图像源"), QStringLiteral("找圆C")} << FlowEdge{QStringLiteral("找圆C"), QStringLiteral("几何运算")}
+            << FlowEdge{QStringLiteral("几何运算"), QStringLiteral("卡尺")};
+    REQUIRE(!nodeTakesImageInput(reg(), QStringLiteral("GeoCalc")));   // 夹具前提：几何运算不吃图，继承沿首前驱上溯
+    REQUIRE(imageKeyForUpstream(h, reg(), QStringLiteral("几何运算")) == QStringLiteral("锐化.image"));
     ReorderPlan planH;
     REQUIRE(planSwapInChain(h, QStringLiteral("找圆B"), true, &planH, nullptr));
     CHECK(rebindAfterReorder(h, reg(), planH.vecRemove, planH.vecAdd).isEmpty());

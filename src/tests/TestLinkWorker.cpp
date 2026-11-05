@@ -334,3 +334,23 @@ TEST_CASE("Q13f review link worker: a queued frame stays queued until it has gon
     master.stop();
     pair.stopAll();
 }
+
+// 20261029 ZJH 审核 A3-6：待发的一条被链路线程取出来、因没上线发不出去而丢掉——要报出来（丢弃条数涨一），lastQueuedSeq 不动。
+// 原来只计进「被拒」（与队列满混在一起），等 Stop 应答的一方看到队列空、序号没动、应答序号 ≥ 它，就把没发出去的 Stop 算成已应答
+TEST_CASE("audit A3-6 link worker: a queued frame dropped because the link is not online is counted as dropped and leaves lastQueuedSeq alone") {
+    LinkWorker::Config cfg;
+    cfg.strName = QStringLiteral("a3-6");
+    cfg.session = sessionCfg(true);
+    LinkWorker w(cfg, [] { return app::makeTcpLinkTransport(QStringLiteral("127.0.0.1"), 1, 100); });   // 20261029 ZJH 连不上：一直不上线
+    REQUIRE(w.start());
+    const quint64 nDrop0 = w.stats().nOutboxDropped;   // 20261029 ZJH 入队前的丢弃数
+    AlarmMsg a;
+    a.strText = QStringLiteral("x");
+    QString strErr;
+    REQUIRE(w.send(LinkMsgType::Alarm, a.toPayload(), &strErr));   // 20261029 ZJH 别的线程：入队
+    REQUIRE(w.waitOutboxEmpty(2000));                               // 20261029 ZJH 链路线程取走了（没上线：丢掉）
+    CHECK(w.stats().nOutboxDropped == nDrop0 + 1);                  // 20261029 ZJH 丢了一条：报出来
+    CHECK(w.stats().nSentQueued == 0u);                             // 20261029 ZJH 一条都没送出去
+    CHECK(w.lastQueuedSeq() == 0u);                                 // 20261029 ZJH 序号不为丢掉的那条动
+    w.stop();
+}

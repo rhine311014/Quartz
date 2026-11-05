@@ -207,6 +207,8 @@ TEST_CASE("HC13-missed-flushed-at-stop: misses pending at stop are published by 
     REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());   // 20261021 ZJH 再起（不重装：同一个运行器）
     // 20261021 ZJH 停机时还排在队里的第 3 件按终审 M7 的既定口径重启后照常跑（不是漏检）。等它被取走再推第 10 件——
     // 否则第 10 件可能把还没取走的第 3 件挤掉，那是新一段运行里真实发生的丢帧（同样出漏检），与「重放旧漏检」分不开
+    // 20261029 ZJH 全仓审核 A2-3：口径改了——start 先清掉停机时留在队里的帧（按丢弃计、不出漏检记录：同 HC13-P2「停机时没跑的帧不处理」），
+    // 第 3 件不再在新一段运行里跑（旧件号的结果不再冒到新作业开头）；下面的等待照样成立（队列一开始就是空的）
     REQUIRE(waitFor([&runner] { return runner.queue().size() == 0; }, 2000));
     REQUIRE(runner.queue().push(missFrame(10)));
     REQUIRE(waitFor([&col] {

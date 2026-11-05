@@ -207,7 +207,6 @@ TEST_CASE("P6f 角色名、能力名、试跑报文后缀：上屏随界面语�
     CHECK(roleDisplayName(Role::Engineer) == QStringLiteral("Engineer"));  // 上屏
     CHECK(roleDisplayName(Role::Admin) == QStringLiteral("Administrator"));
     CHECK(capabilityName(Capability::EditDevice) == QStringLiteral("Device Settings"));
-    CHECK(capabilityName(Capability::EditAlign) == QStringLiteral("Alignment Settings"));   // 20261005 ZJH BV 对位 P1-6a：新能力的译文进了 .qm
     CHECK(capabilityName(Capability::EditComm) == QStringLiteral("Communication Settings"));   // 20261020 ZJH Q15b 评审：新能力的译文进了 .qm，大小写同别的能力
     const QVector<quint16> words(20, 1);   // 20 个字，只列前 16 个
     CHECK(trialWordsText(words, 16).endsWith(QStringLiteral("… (20 in total)")));

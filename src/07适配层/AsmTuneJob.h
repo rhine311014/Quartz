@@ -17,17 +17,19 @@
 #include <functional>
 
 namespace quartz::vision {
-class Solution;
-class ToolRegistry;
+class Solution;  // 20261031 ZJH 前置声明：方案
+class ToolRegistry;  // 20261031 ZJH 前置声明：算子注册表
 }   // namespace quartz::vision
 
 namespace quartz::ui {
 
+// 20261031 ZJH 装配向导一键调优的一次执行：逐个工位本地试跑，收齐后回界面线程写方案
 class AsmTuneJob : public QObject {
     Q_OBJECT
 public:
     using FrameFn = std::function<abi::FramePtr(const QString& strStation)>;         // 这个工位最近一帧（空 = 没拍过）
     using DoneFn = std::function<void(const assembly::AsmAutoTuneReport& report)>;   // 跑完交回汇总（界面线程）
+    // 20261031 ZJH 构造（界面线程）：sol 是要读写的方案，registry 是算子注册表，fnFrame 取某工位最近一帧
     AsmTuneJob(vision::Solution& sol, const vision::ToolRegistry& registry, FrameFn fnFrame, QObject* pParent = nullptr);
     bool busy() const { return !m_strAsm.isEmpty(); }   // 有一次在跑
     // 发起一次：已在跑 / 名下没有能调的工具 → 假并说原因。真 = 已排上（fnDone 一定在之后的事件循环里调，不会在本函数里同步调）

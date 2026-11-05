@@ -19,6 +19,7 @@
 
 namespace quartz::assembly {
 
+// 20261031 ZJH 运动插件实轴驱动：借一台运动设备，按轴映射用其中几根轴
 class AsmPluginMotion : public IAsmAxisDrive {
 public:
     // 20261014 ZJH pDev 借用（组合根保证活得比本对象久：装配器清容器之前先拆组合根）；vecAxisMap 第 k 根实轴用设备的哪根轴
@@ -27,8 +28,8 @@ public:
     bool mapOk() const { return m_bMapOk; }   // 20261014 ZJH 评审 A-M6 轴映射项数在 1..kStageAxisMax 里
 
     int axisCount() const override { return static_cast<int>(m_vecAxisMap.size()); }   // 20261014 ZJH 实轴根数 = 轴映射项数
-    bool moveAxes(const align::AxisVec& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;
-    bool readAxes(align::AxisVec* pOut, QString* pErr) override;
+    bool moveAxes(const align::AxisVec& target, int nTimeoutMs, const std::atomic_bool* pStop, bool* pbTimeout, QString* pErr) override;  // 20261031 ZJH 下发实轴目标并轮询到位，故障、被停、超时都中止轴
+    bool readAxes(align::AxisVec* pOut, QString* pErr) override;                       // 20261031 ZJH 按轴映射读各轴当前位置，非有限数拒
     // 20261014 ZJH 运动插件（品牌）；停得住 = 插件有中止且最近一次中止成功
     AsmDriveInfo driveInfo() const override;
 

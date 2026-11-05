@@ -14,17 +14,33 @@
 
 namespace quartz::ui {
 
-enum class ButtonTone { Normal, Primary, Warn };
+// 20261028 ZJH P3-a（审核 V9 / V7）：再加三档——
+//   Danger —— 删除、清空、退出这类不可轻点的：红描边红字，悬停红底白字
+//   Go     —— 产线「启动」：OK 绿实心白字
+//   Stop   —— 产线「停止」：NG 红实心白字
+enum class ButtonTone { Normal, Primary, Warn, Danger, Go, Stop };
 
+// 20261028 ZJH 语气 → 样式表 tone 属性值（Normal / Primary 不占 tone：主色走 primary 属性，老规则不动）。纯函数，测试直接调
+inline QString buttonToneName(ButtonTone tone) {
+    switch (tone) {   // 20261028 ZJH 按语气分派
+    case ButtonTone::Warn:   return QStringLiteral("warn");     // 20261028 ZJH 琥珀：预览停检
+    case ButtonTone::Danger: return QStringLiteral("danger");   // 20261028 ZJH 危险：删除 / 清空 / 退出
+    case ButtonTone::Go:     return QStringLiteral("go");       // 20261028 ZJH 启动
+    case ButtonTone::Stop:   return QStringLiteral("stop");     // 20261028 ZJH 停止
+    default:                 return QString();                  // 20261028 ZJH 普通 / 主色：tone 清空
+    }
+}
+
+// 20261031 ZJH 给按钮套一种语气：写 primary 与 tone 两个动态属性，再让样式表重新匹配
 inline void setButtonTone(QAbstractButton* pBtn, ButtonTone tone) {
-    if (!pBtn) return;
+    if (!pBtn) return;  // 20261031 ZJH 空指针直接不处理
     // 两个属性都显式写：上一次的语气不能残留（Warn → Primary 时 tone 属性要清掉）
     pBtn->setProperty("primary", tone == ButtonTone::Primary);
-    pBtn->setProperty("tone", tone == ButtonTone::Warn ? QStringLiteral("warn") : QString());
+    pBtn->setProperty("tone", buttonToneName(tone));   // 20261028 ZJH P3-a：名字表收在 buttonToneName
     // 属性选择器只在控件重新走一遍样式匹配时才生效
     pBtn->style()->unpolish(pBtn);
-    pBtn->style()->polish(pBtn);
-    pBtn->update();
+    pBtn->style()->polish(pBtn);                       // 20261031 ZJH 重新套一遍样式，新属性才命中选择器
+    pBtn->update();  // 20261031 ZJH 请求重画，立刻显出新配色
 }
 
 }

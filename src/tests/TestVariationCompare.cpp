@@ -290,8 +290,10 @@ TEST_CASE("差分比对 ④: 资产落盘/装载，文件夹训练先清空累�
     REQUIRE_MESSAGE(pFresh->applyParams(psLoad, &strErr), strErr.toStdString());
     ResultTable tab2;
     REQUIRE(runTool(pFresh.get(), tab2, okPart(60)) == ToolStatus::Ok);
-    INFO("装载后 OK 图检出 " << tab2.scalar("比对.count")[0].toDouble() << " 个，trainCount "
-         << tab2.scalar("比对.trainCount")[0].toDouble());
+    // 20261103 ZJH 先拷出来：INFO 是惰性的，下面 tab2 还要换缺陷图重跑，再有断言失败时会回头读重跑后的表；res() 缺键给 NaN 不越界
+    const double dLoadedCount = res(tab2, "count");             // 装载后 OK 图检出个数（这一次运行的值）
+    const double dLoadedTrainCount = res(tab2, "trainCount");   // 装载后读回的训练图张数
+    INFO("装载后 OK 图检出 " << dLoadedCount << " 个，trainCount " << dLoadedTrainCount);
     CHECK(tab2.scalar("比对.count")[0].toDouble() == doctest::Approx(0.0));
     CHECK(tab2.scalar("比对.trainCount")[0].toDouble() == doctest::Approx(4.0));
     // 装载的模型照样检得出缺陷
@@ -657,4 +659,148 @@ TEST_CASE("差分比对 ⑧: 检测区只比框内——框外缺陷不报、占
     pCopy->load(o1);
     pCopy->save(o2);
     CHECK(o1 == o2);
+}
+
+namespace {
+// 20261029 ZJH 全仓审核 A5 第 4 / 5 条用例共用：新建一个实例，逐帧训练 4 张（图由 fnImg 按序号给）→ 完成 → 落盘到 strModel。
+// 训练用独立实例：被测实例只负责「装载 / 热改参数」，训练过程不混进被测状态
+void trainToFile(ToolRegistry& registry, const QString& strModel, HImage (*fnImg)(int)) {
+    std::unique_ptr<ITool> pTrainer = registry.create(QStringLiteral("VariationCompare"));   // 20261029 ZJH 训练用实例
+    REQUIRE(pTrainer);
+    QString strErr;                                                            // 20261029 ZJH applyParams 的拒绝原因
+    ParamSet ps = baseParams();                                                // 20261029 ZJH 不摆正、阈值 20 / 2
+    ps.set("modelFile", strModel);                                             // 20261029 ZJH 训完落到这份文件
+    REQUIRE_MESSAGE(pTrainer->applyParams(ps, &strErr), strErr.toStdString());   // 20261029 ZJH 第一次不算点击
+    ResultTable tab;                                                           // 20261029 ZJH 训练用的结果表
+    // 20261029 ZJH 逐帧累加 4 张：每次递增 trainRequest，跑一帧
+    for (int i = 0; i < 4; ++i) {
+        ps.set("trainRequest", i + 1);                                         // 20261029 ZJH 点一次「训练」
+        REQUIRE(pTrainer->applyParams(ps, &strErr));
+        REQUIRE(runTool(pTrainer.get(), tab, fnImg(i)) == ToolStatus::ConfigError);   // 20261029 ZJH 训练中尚无可用模型
+    }
+    ps.set("finishRequest", 1);                                                // 20261029 ZJH 点「完成训练」
+    REQUIRE(pTrainer->applyParams(ps, &strErr));
+    REQUIRE(runTool(pTrainer.get(), tab, fnImg(50)) == ToolStatus::Ok);       // 20261029 ZJH prepare 并落盘
+    REQUIRE(QFile::exists(strModel));                                          // 20261029 ZJH 资产真的写出来了
+}
+// 20261029 ZJH 跑一帧并把状态与报文都交回（runTool 不外露 ctx.strError）
+ToolStatus runWithError(ITool* pTool, ResultTable& table, const HImage& img, QString* pErr) {
+    table.setImage(QStringLiteral("图像源"), QStringLiteral("image"), img);   // 20261029 ZJH 输入图
+    RunContext rc; rc.pTable = &table;                                         // 20261029 ZJH 运行上下文
+    ToolContext ctx(rc); ctx.strNode = QStringLiteral("比对");                 // 20261029 ZJH 节点名与其它用例一致
+    ctx.hoBase = identity();                                                   // 20261029 ZJH 不摆正时基准不起作用，给单位阵
+    const ToolStatus st = pTool->run(ctx);                                     // 20261029 ZJH 跑一帧
+    *pErr = ctx.strError;                                                      // 20261029 ZJH 报文交回
+    return st;                                                                 // 20261029 ZJH 状态交回
+}
+}   // namespace
+
+// ============================================================================
+// ⑨ 20261029 ZJH 全仓审核 A5 第 4 条（先红后绿）：同一实例热改 modelFile（属性表改参 → StationRunner::setParam →
+// 原实例 applyParams，不重建实例）。原先装载条件 `!m_bReady && … && m_strLoadedFrom != assetStem()` 的 `!m_bReady`
+// 前置让「基名变了才重试」在已有模型时根本到不了——界面显示新路径，节点照旧按上一份模型比，图幅相同时一条错都不报。
+// 判据有分辨力：A 用 OK 件训（坑 = 缺陷），B 用带坑的件训（坑 = 正常）；同一张带坑的图，A 判出缺陷、B 判 0 个
+// ============================================================================
+TEST_CASE("差分比对 A5-4: 同一实例热改 modelFile——下一帧按新模型比；改回再按旧的；改成不存在的文件报配置错、不再拿旧模型") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    std::unique_ptr<ITool> pTool = loadTool(registry);                         // 20261029 ZJH 被测实例（顺带装插件）
+    REQUIRE(pTool);
+    QString strErr;                                                            // 20261029 ZJH applyParams / run 的报文
+    // 20261029 ZJH 用例独占的临时目录（不用共享的 .tmp_test），收尾删除
+    const QString strDir = QDir::tempPath() + QStringLiteral("/quartz_a5_vc4_") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    REQUIRE(QDir().mkpath(strDir));
+    struct DirCleanup { QString strPath; ~DirCleanup() { QDir(strPath).removeRecursively(); } } cleanup{strDir};   // 20261029 ZJH 析构即删
+    const QString strModelA = strDir + QStringLiteral("/a.vam");               // 20261029 ZJH OK 件训的模型
+    const QString strModelB = strDir + QStringLiteral("/b.vam");               // 20261029 ZJH 带坑件训的模型
+    trainToFile(registry, strModelA, &okPart);                                 // 20261029 ZJH 训 A
+    trainToFile(registry, strModelB, &defectPart);                             // 20261029 ZJH 训 B
+    // 20261029 ZJH 被测实例首装 A：带坑的图判出缺陷（前提，修前修后都成立）
+    ParamSet ps = baseParams();                                                // 20261029 ZJH 与训练同一套阈值
+    ps.set("modelFile", strModelA);                                            // 20261029 ZJH 先指 A
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable tab;                                                           // 20261029 ZJH 被测实例的结果表
+    REQUIRE(runTool(pTool.get(), tab, defectPart(90)) == ToolStatus::Ok);     // 20261029 ZJH 首帧装 A 后比对
+    CHECK(res(tab, "count") >= 1.0);                                           // 20261029 ZJH A 看坑是缺陷
+    // 20261029 ZJH 关键判据 1：热改 modelFile → B，下一帧必须按 B 比（坑在 B 里是正常的 ⇒ 0 个）
+    ps.set("modelFile", strModelB);                                            // 20261029 ZJH 属性表里换成另一份模型
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    REQUIRE(runTool(pTool.get(), tab, defectPart(91)) == ToolStatus::Ok);     // 20261029 ZJH 下一帧
+    INFO("换成 B 后同一类带坑图检出 " << res(tab, "count") << " 个（按 B 比应为 0；仍 ≥1 说明还在拿 A 比）");
+    CHECK(res(tab, "count") == doctest::Approx(0.0));                          // 20261029 ZJH 按 B 比
+    // 20261029 ZJH 关键判据 2：改回 A，又按 A 比（不是只认「第一次换」）
+    ps.set("modelFile", strModelA);                                            // 20261029 ZJH 换回 A
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(runTool(pTool.get(), tab, defectPart(92)) == ToolStatus::Ok);     // 20261029 ZJH 下一帧
+    CHECK(res(tab, "count") >= 1.0);                                           // 20261029 ZJH 按 A 比又判出坑
+    // 20261029 ZJH 关键判据 3：改成一份不存在的模型——报配置错并点名，绝不悄悄接着拿 A 比
+    ps.set("modelFile", strDir + QStringLiteral("/missing.vam"));              // 20261029 ZJH 不存在的文件
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    const ToolStatus stMissing = runWithError(pTool.get(), tab, defectPart(93), &strErr);   // 20261029 ZJH 下一帧
+    INFO("指向不存在的模型：状态 " << static_cast<int>(stMissing) << "，报文 " << strErr.toStdString());
+    CHECK(stMissing == ToolStatus::ConfigError);                               // 20261029 ZJH 配置错，不是业务结果
+    CHECK(strErr.contains(QStringLiteral("不存在")));                          // 20261029 ZJH 说清是文件没有
+    // 20261029 ZJH 同一个基名再 apply 一次（参数没变）不许把已装好的模型作废重装：换回 A、跑一帧、再原样 apply、再跑
+    ps.set("modelFile", strModelA);                                            // 20261029 ZJH 换回 A
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(runTool(pTool.get(), tab, defectPart(94)) == ToolStatus::Ok);     // 20261029 ZJH 装 A
+    REQUIRE(pTool->applyParams(ps, &strErr));                                  // 20261029 ZJH 原样再 apply（基名没变）
+    REQUIRE(runTool(pTool.get(), tab, defectPart(95)) == ToolStatus::Ok);     // 20261029 ZJH 照常比对
+    CHECK(res(tab, "count") >= 1.0);                                           // 20261029 ZJH 仍是 A
+}
+
+// ============================================================================
+// ⑩ 20261029 ZJH 全仓审核 A5 第 5 条（先红后绿）：「按基准摆正」在模型就绪后被切换。README：「装载时若 alignByBase 与落盘时
+// 不一致直接拒绝——训练与比对必须在同一坐标系」，可这道闸只在 loadAssets 首装时生效；m_bModelAlignByBase 只写不读，
+// run() 直接按新开关处理输入图再与旧模型比——满屏假差异或校正两次，而表现像「零件真的不一样」
+// ============================================================================
+TEST_CASE("差分比对 A5-5: 模型就绪后切换「按基准摆正」——比对前拒绝（ConfigError，与装载同一句）；切回来照常比对") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    std::unique_ptr<ITool> pTool = loadTool(registry);                         // 20261029 ZJH 被测实例
+    REQUIRE(pTool);
+    QString strErr;                                                            // 20261029 ZJH 报文
+    // 20261029 ZJH ① 内存里训的模型（不落盘）：不摆正下训练 4 张 → 完成
+    ParamSet ps = baseParams();                                                // 20261029 ZJH alignByBase = 假
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable tab;                                                           // 20261029 ZJH 结果表
+    for (int i = 0; i < 4; ++i) {
+        ps.set("trainRequest", i + 1);                                         // 20261029 ZJH 点一次「训练」
+        REQUIRE(pTool->applyParams(ps, &strErr));
+        REQUIRE(runTool(pTool.get(), tab, okPart(i)) == ToolStatus::ConfigError);   // 20261029 ZJH 训练中
+    }
+    ps.set("finishRequest", 1);                                                // 20261029 ZJH 完成训练
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(runTool(pTool.get(), tab, okPart(60)) == ToolStatus::Ok);         // 20261029 ZJH 模型就绪
+    // 20261029 ZJH 关键判据 1：就绪后打开「按基准摆正」——下一帧拒绝比对
+    ps.set("alignByBase", true);                                               // 20261029 ZJH 属性表里切开关
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    const ToolStatus stOn = runWithError(pTool.get(), tab, okPart(61), &strErr);   // 20261029 ZJH 下一帧
+    INFO("切开关后：状态 " << static_cast<int>(stOn) << "，报文 " << strErr.toStdString());
+    CHECK(stOn == ToolStatus::ConfigError);                                    // 20261029 ZJH 拒绝，不出读数
+    CHECK(strErr.contains(QStringLiteral("摆正")));                            // 20261029 ZJH 与装载那句同口径
+    CHECK(strErr.contains(QStringLiteral("同一个坐标系")));
+    CHECK_FALSE(tab.scalar("比对.ok")[0].toBool());                            // 20261029 ZJH 不通过
+    // 20261029 ZJH 切回来：模型没被作废，照常比对
+    ps.set("alignByBase", false);                                              // 20261029 ZJH 改回训练时的设置
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(runTool(pTool.get(), tab, okPart(62)) == ToolStatus::Ok);         // 20261029 ZJH 照常
+    CHECK(res(tab, "count") == doctest::Approx(0.0));                          // 20261029 ZJH OK 图零差异
+    // 20261029 ZJH ② 从文件装载的模型同样拦：落盘时不摆正，装好之后再切开关
+    const QString strDir = QDir::tempPath() + QStringLiteral("/quartz_a5_vc5_") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    REQUIRE(QDir().mkpath(strDir));
+    struct DirCleanup { QString strPath; ~DirCleanup() { QDir(strPath).removeRecursively(); } } cleanup{strDir};   // 20261029 ZJH 析构即删
+    const QString strModel = strDir + QStringLiteral("/vm.vam");               // 20261029 ZJH 落盘路径
+    trainToFile(registry, strModel, &okPart);                                  // 20261029 ZJH 训一份（不摆正）
+    std::unique_ptr<ITool> pLoaded = registry.create(QStringLiteral("VariationCompare"));   // 20261029 ZJH 装载用的新实例
+    REQUIRE(pLoaded);
+    ParamSet psLoad = baseParams();                                            // 20261029 ZJH 与落盘一致：不摆正
+    psLoad.set("modelFile", strModel);
+    REQUIRE(pLoaded->applyParams(psLoad, &strErr));
+    ResultTable tabL;                                                          // 20261029 ZJH 结果表
+    REQUIRE(runTool(pLoaded.get(), tabL, okPart(63)) == ToolStatus::Ok);      // 20261029 ZJH 首帧装载并比对
+    psLoad.set("alignByBase", true);                                           // 20261029 ZJH 装好之后切开关
+    REQUIRE(pLoaded->applyParams(psLoad, &strErr));
+    const ToolStatus stLoaded = runWithError(pLoaded.get(), tabL, okPart(64), &strErr);   // 20261029 ZJH 下一帧
+    INFO("文件模型切开关后：状态 " << static_cast<int>(stLoaded) << "，报文 " << strErr.toStdString());
+    CHECK(stLoaded == ToolStatus::ConfigError);                                // 20261029 ZJH 同样拒绝
+    CHECK(strErr.contains(QStringLiteral("摆正")));
 }

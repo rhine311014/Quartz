@@ -9,6 +9,7 @@
 //   · **凸**：任意两个成员之间的路不经过组外节点——MERLIC「组合会丢连接就不让组」在有向无环图上的说法（否则收成一个点以后，
 //     组外那个节点既在组前又在组后，排不出上下）。
 // ============================================================================
+#include <QJsonObject>   // 20261029 ZJH 全仓审核 A2-15：群组项的原文
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -24,6 +25,9 @@ inline constexpr const char* kGroupsKey = "groups";
 struct FlowGroup {
     QString     strName;      // 群组名（与节点名同一个名字空间）
     QStringList lstMembers;   // 成员节点名（按组合时的顺序）
+    // 20261029 ZJH 全仓审核 A2-15：读进来时的整项原文（同开放项 ExposeItem::objRaw）——写回时以它为底、再盖上 name / members，
+    // 本版本不认识的键（新版本按 ADR 0010 不升格式版本加的显示用键）原样保留。新建的群组为空对象
+    QJsonObject objRaw;       // 20261029 ZJH 群组项原文（新建的为空）
 };
 
 QVector<FlowGroup> flowGroups(const Flow& flow);                                   // 读（坏条目跳过；不修）
@@ -34,5 +38,9 @@ QString nextGroupName(const Flow& flow);                                        
 bool sanitizeGroups(Flow& flow);                                                   // 修：成员不在的去掉、重复的留第一个组、剩不到 2 个的解散；改了返回真
 void renameInGroups(Flow& flow, const QString& strOld, const QString& strNew);     // 节点改名：成员名跟着改
 void removeFromGroups(Flow& flow, const QString& strNode);                         // 节点删了：从成员里去掉（剩不到 2 个解散）
+// 20261029 ZJH 审核 A8-3：插到群组之后的锚点 = 群组里拓扑序最后一个成员（没有别的成员在它下游，新工具接在它后面群组照样凸）。
+// 工具流程的右键 / 拖放（ToolFlowView::anchorOf）与工具库双击 / 「添加工具」（planToolInsert）共用这一个口径，别各算各的
+QString groupTailMember(const Flow& flow, const QStringList& lstMembers);           // 成员表里拓扑序最后一个（空表 = 空；排不出序退到表里最后一个）
+QString insertAnchorFor(const Flow& flow, const QString& strNode);                  // 节点在群组里 → 那个群组的 groupTailMember；不在 → 原样
 
 }   // namespace quartz::vision

@@ -33,27 +33,28 @@ struct DisplayOutletStats {
     quint64 nIn = 0;          // 收到多少条
     quint64 nOut = 0;         // 产出多少条
     quint64 nDropped = 0;     // 被后来者覆盖掉、根本没轮到处理的
-    quint64 nPassThrough = 0; // 没帧可缩（桥丢了像素）或出口关着，原样放行
+    quint64 nPassThrough = 0;  // 没帧可缩（桥丢了像素）或出口关着，原样放行
     quint64 nFailed = 0;      // 降采样失败
     qint64  nP50Us = 0, nP95Us = 0, nP99Us = 0, nMaxUs = 0;   // 降采样耗时
 };
 
+// 20261031 ZJH 显示出口：在自己的工作线程上把要上屏的记录缩成显示图，每工位一槽、覆盖即丢
 class DisplayWorker : public QObject {
     Q_OBJECT
 public:
-    explicit DisplayWorker(QObject* pParent = nullptr);
-    ~DisplayWorker() override;
-    DisplayWorker(const DisplayWorker&) = delete;
-    DisplayWorker& operator=(const DisplayWorker&) = delete;
+    explicit DisplayWorker(QObject* pParent = nullptr);  // 20261031 ZJH 构造：不起线程，start 才起
+    ~DisplayWorker() override;  // 20261031 ZJH 析构：自动停线程
+    DisplayWorker(const DisplayWorker&) = delete;        // 20261031 ZJH 持有线程，禁止拷贝
+    DisplayWorker& operator=(const DisplayWorker&) = delete;  // 20261031 ZJH 禁止拷贝赋值
 
-    void start();
+    void start();                    // 20261031 ZJH 起显示线程，已起过就不再起
     void stop();                     // 停线程并 join；析构自动调用
-    bool isRunning() const;
+    bool isRunning() const;          // 20261031 ZJH 线程是否在运行
 
     // 20260913 ZJH 缺省**关**：界面线还没接 pReduced 之前开着就是白花 CPU（HC2 设计 §7）。
     // 关着时 submit 进来的记录原样放行（计 nPassThrough），出口在链路上仍然是通的
     void setEnabled(bool bEnabled);
-    bool isEnabled() const;
+    bool isEnabled() const;  // 20261031 ZJH 出口开着没有
 
     // 20260913 ZJH 目标尺寸由界面告知（改一次存一次，工作线程每帧读最新值）。
     // 没设过的工位用缺省 1920×1080——不至于因为界面还没报尺寸就不干活
@@ -63,7 +64,7 @@ public:
     // 需要全分辨率的消费者（放大到 1:1 查细节）自己把它打开，或将来走按需取原图那条路
     void setKeepSourceFrame(bool bKeep);
 
-    DisplayOutletStats stats() const;
+    DisplayOutletStats stats() const;  // 20261031 ZJH 统计快照（计数与降采样耗时分位数）
 
 public slots:
     // 20260913 ZJH 任意线程可调。每工位一槽：同一工位的新记录**覆盖**还没轮到处理的旧记录并计一次丢弃。
@@ -82,18 +83,18 @@ private slots:
     void onImplDone(const quartz::ui::RecordView& view);
 
 private:
-    friend class DisplayWorkerImpl;
+    friend class DisplayWorkerImpl;  // 20261031 ZJH 工作对象要直接读写下面这组成员
 
-    QThread*                           m_pThread = nullptr;
+    QThread*                           m_pThread = nullptr;  // 20261031 ZJH 显示线程（start 建，stop 删）
     DisplayWorkerImpl*                 m_pImpl = nullptr;   // 归线程所有，finished→deleteLater
     mutable QMutex                     m_mutex;             // 护下面这组（submit/setter 任意线程，工作线程要读）
     QMap<QString, RecordView>          m_mapPending;        // 每工位一槽
-    QMap<QString, QSize>               m_mapViewport;
-    DisplayOutletStats                 m_stats;
-    foundation::LatencyHistogram       m_reduceLatency;
-    bool                               m_bEnabled = false;
-    bool                               m_bKeepSourceFrame = false;
-    bool                               m_bRunning = false;
+    QMap<QString, QSize>               m_mapViewport;       // 20261031 ZJH 工位到目标显示尺寸
+    DisplayOutletStats                 m_stats;             // 20261031 ZJH 计数统计
+    foundation::LatencyHistogram       m_reduceLatency;     // 20261031 ZJH 降采样耗时直方图
+    bool                               m_bEnabled = false;  // 20261031 ZJH 出口开关，缺省关
+    bool                               m_bKeepSourceFrame = false;  // 20261031 ZJH 缩完是否保留源帧，缺省放掉
+    bool                               m_bRunning = false;          // 20261031 ZJH 线程是否在运行
 };
 
 }

@@ -176,6 +176,27 @@ TEST_CASE("RegionEditSession 09-19: 擦除与还原——各笔按顺序折叠")
 // 第一版我把自由路径做成了「描一圈闭合轮廓再填充」—— 用户沿弧边拖一圈，结果整块扇形被涂掉。
 // 画笔要的是「沿轨迹刷出一条**有宽度的带子**」：轨迹折线 → 细线区域 → 按画笔半径圆形膨胀。
 // 下面第一条钉的就是这个差别，它是那次返工的回归闸。
+// 20261104 ZJH P5-6（用户 11-04「画弧线他自动把起点和终点连起来」）：一段半圆弧——弦的中点（起点与终点连线的中间）是空的，弧上是实的
+TEST_CASE("P5-6 RegionEdit: a brush arc does not join its start and end") {
+    ensureHalconCanvas();   // 20261104 ZJH 轨迹伸到 128 px 以外
+    QString strErr;
+    QVariantList rows, cols;   // 20261104 ZJH 圆心 (150, 150)、半径 100 的上半圆弧，从左端点画到右端点
+    for (int i = 0; i <= 180; ++i) {
+        const double dA = 3.14159265358979 * i / 180.0;
+        rows << 150.0 - 100.0 * std::sin(dA);
+        cols << 150.0 - 100.0 * std::cos(dA);
+    }
+    HRegion reg;
+    REQUIRE_MESSAGE(RegionEditSession::shapeToRegion(QStringLiteral("freehand"), QVariantMap{{"rows", rows}, {"cols", cols}, {"brush", 20.0}}, &reg, &strErr),
+                    strErr.toStdString());
+    HRegion probeChord; probeChord.GenCircle(150.0, 150.0, 6.0);   // 20261104 ZJH 弦的中点（= 圆心）
+    CHECK(areaOf(reg.Intersection(probeChord)) == 0);
+    HRegion probeChordSide; probeChordSide.GenCircle(150.0, 100.0, 4.0);   // 20261104 ZJH 弦上离端点 50 px 的一点
+    CHECK(areaOf(reg.Intersection(probeChordSide)) == 0);
+    HRegion probeArc; probeArc.GenCircle(50.0, 150.0, 3.0);         // 20261104 ZJH 弧顶
+    CHECK(areaOf(reg.Intersection(probeArc)) > 0);
+}
+
 TEST_CASE("区域会话 09-21: 画笔刷出的是带子，不是把轨迹围起来填满") {
     ensureHalconCanvas();   // 20260929 ZJH 轨迹伸到 140 px 以外，超过 HALCON 缺省的 128 裁剪
     QString strErr;
@@ -198,6 +219,11 @@ TEST_CASE("区域会话 09-21: 画笔刷出的是带子，不是把轨迹围起�
     HRegion probe; probe.GenCircle(dCenR, dCenC, 6.0);
     INFO("C 形中心那一小块被涂到的面积 = " << areaOf(regBrush.Intersection(probe)));
     CHECK(areaOf(regBrush.Intersection(probe)) == 0);
+
+    // 20261104 ZJH P5-6：开口那一侧（起点 (40,140) 与终点 (140,140) 之间）也必须是空的——轨迹不闭合，首尾不连
+    HRegion probeGap; probeGap.GenCircle(dCenR, dRight, 6.0);
+    INFO("C 形开口中点被涂到的面积 = " << areaOf(regBrush.Intersection(probeGap)));
+    CHECK(areaOf(regBrush.Intersection(probeGap)) == 0);
 
     // 而带子本身当然要在：轨迹上任取一点，附近必须是实的
     HRegion onPath; onPath.GenCircle(dTop, (dLeft + dRight) / 2, 3.0);

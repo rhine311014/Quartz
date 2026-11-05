@@ -24,8 +24,10 @@
 
 namespace quartz::app {
 
+// 20261031 ZJH 适配器：把 04通信 的字节传输包成主从会话要的 ILinkTransport，分清「这一拍没数据」与「断了」
 class CommLinkTransport final : public link::ILinkTransport {
 public:
+    // 20261031 ZJH 适配器的超时配置，构造时钳到合法范围
     struct Config {
         // 20260913 ZJH 写超时：半条帧比不发更糟（对端会拿它去凑下一帧的头），所以写要么全出去
         // 要么算失败。1 s 对局域网够宽
@@ -35,6 +37,7 @@ public:
         int nReadTimeoutMs = 0;
     };
 
+    // 20261031 ZJH 客户端式（主机连从机）：pInner 是底层 TCP 客户端，cfg 是读写超时
     explicit CommLinkTransport(std::unique_ptr<comm::ITransport> pInner, const Config& cfg = Config{});
     // 20260913 ZJH 监听式（从机那一端）。多一个构造而不是加一个 bool，是因为两者的
     // `isOpen()` 判据**本质不同**：客户端问的是「连上了没有」，而监听端在还没人连进来时
@@ -42,19 +45,19 @@ public:
     // 照搬 `TcpServerTransport::isOpen()`（它的判据是「有活动连接」）的话，会话每一拍都会
     // 以为链路断了，于是 close 掉监听、退避、再重新监听——一直在自己踹自己
     explicit CommLinkTransport(std::unique_ptr<comm::TcpServerTransport> pServer, const Config& cfg = Config{});
-    ~CommLinkTransport() override;
+    ~CommLinkTransport() override;  // 20261031 ZJH 只释放持有的底层传输
 
-    bool open(QString* pErr) override;
-    void close() override;
-    bool isOpen() const override;
-    bool writeAll(const QByteArray& data, QString* pErr) override;
-    bool readAvailable(QByteArray* pBuf, QString* pErr) override;
+    bool open(QString* pErr) override;  // 20261031 ZJH 打开底层传输，失败原因写进 pErr
+    void close() override;              // 20261031 ZJH 关掉底层传输，没有底层时什么都不做
+    bool isOpen() const override;       // 20261031 ZJH 会话问链路是否可用：监听端在等人连进来也算开着
+    bool writeAll(const QByteArray& data, QString* pErr) override;  // 20261031 ZJH 一次写完整帧，按配置的写超时，写不全算失败
+    bool readAvailable(QByteArray* pBuf, QString* pErr) override;   // 20261031 ZJH 不阻塞地取缓冲里已有的字节，没数据但仍连着不算错
 
 private:
-    std::unique_ptr<comm::ITransport> m_pInner;
+    std::unique_ptr<comm::ITransport> m_pInner;                     // 20261031 ZJH 底层传输，适配器持有它的所有权
     // 20260913 ZJH 与 m_pInner 指向同一个对象，只是留着问 isListening()。不持有所有权
     comm::TcpServerTransport*         m_pServer = nullptr;
-    Config                            m_cfg;
+    Config                            m_cfg;                        // 20261031 ZJH 读写超时，构造时已钳过
 };
 
 // 20260913 ZJH 主机连从机：TCP 客户端 + 适配器

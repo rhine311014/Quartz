@@ -1,6 +1,7 @@
 #pragma once
 // 20261010 ZJH Q1-6 PLC 通用映射的地址表与数值编解码（设计 docs/superpowers/specs/2026-10-10-quartz-q1-assembly-engine-design.md §5.5）。
-// 长度 mm、角度度（D8），× 1000 成 32 位有符号整数、四舍五入远离零、低字在前。不复用 BV 的 PlcWordCodec：BV 兼容模式有自己的口径
+// 长度 mm、角度度（D8），× 1000 成 32 位有符号整数、四舍五入远离零、低字在前。
+// 20261102 ZJH 第 3 刀 P3：装配工位与 PLC 之间的数值编码只此一份，地址表与口径都以这里为准
 #include "AlignTypes.h"   // align::Axis3、Pose
 #include <QString>
 #include <QVector>
@@ -11,7 +12,7 @@ namespace quartz::assembly {
 // 20261010 ZJH 地址表（相对基址 B 的字偏移）
 namespace plcmap {
 inline constexpr int kCmd = 0;          // PLC 写：命令字（1 拍目标、2 拍对象、3 计算、4 复检、5 全流程）
-inline constexpr int kProduct = 1;      // PLC 写：品种号（0 = 不换）
+inline constexpr int kProduct = 1;      // PLC 写：品种号（0 = 不换；20261102 ZJH 第 2 刀 D3：品种并进配方，只认 0 / 1 / 装配定义里记着的那个，别的回错误码 3）
 inline constexpr int kPartNo = 2;       // PLC 写：件号（32 位，2 个字）
 inline constexpr int kAxisCur = 4;      // PLC 写：当前轴位 X / Y / D（6 个字）
 inline constexpr int kStatus = 10;      // 视觉写：状态字

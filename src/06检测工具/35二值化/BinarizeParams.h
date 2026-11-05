@@ -23,34 +23,34 @@ namespace quartz::tools {
 // 极性（light/dark）决定谁是前景：亮件暗底选 light，反之选 dark。与斑点节点的同名参数一个口径。
 class BinarizeParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表（静态，全部实例共用一份）
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 校验值集并写进成员，失败时带回原因
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 全部参数写进 JSON（存盘用）
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从 JSON 读回参数（缺键用缺省）
 
-    QString imageFrom() const { return m_strImageFrom; }
-    QString method() const { return m_strMethod; }
-    QString polarity() const { return m_strPolarity; }
-    double  threshold() const { return m_dThreshold; }
-    double  grayMin() const { return m_dGrayMin; }
-    double  grayMax() const { return m_dGrayMax; }
-    int     maskSize() const { return m_nMaskSize; }
-    double  dynOffset() const { return m_dDynOffset; }
-    double  openRadius() const { return m_dOpenRadius; }
-    double  closeRadius() const { return m_dCloseRadius; }
-    double  ratioMin() const { return m_dRatioMin; }
-    double  ratioMax() const { return m_dRatioMax; }
+    QString imageFrom() const { return m_strImageFrom; }  // 20261031 ZJH 输入图键（节点.字段）
+    QString method() const { return m_strMethod; }        // 20261031 ZJH 阈值方式：fixed / otsu / dynamic / range
+    QString polarity() const { return m_strPolarity; }    // 20261031 ZJH 前景极性：light 亮的是前景，dark 暗的是前景
+    double  threshold() const { return m_dThreshold; }    // 20261031 ZJH 固定阈值（灰度）
+    double  grayMin() const { return m_dGrayMin; }        // 20261031 ZJH 灰度区间下限
+    double  grayMax() const { return m_dGrayMax; }        // 20261031 ZJH 灰度区间上限
+    int     maskSize() const { return m_nMaskSize; }      // 20261031 ZJH 动态阈值的邻域尺寸（奇数）
+    double  dynOffset() const { return m_dDynOffset; }    // 20261031 ZJH 动态阈值：与邻域均值至少差多少
+    double  openRadius() const { return m_dOpenRadius; }  // 20261031 ZJH 开运算半径，0 为不做
+    double  closeRadius() const { return m_dCloseRadius; }  // 20261031 ZJH 闭运算半径，0 为不做
+    double  ratioMin() const { return m_dRatioMin; }        // 20261031 ZJH 判定：前景占比下限
+    double  ratioMax() const { return m_dRatioMax; }        // 20261031 ZJH 判定：前景占比上限
 
 private:
-    QString m_strImageFrom = QStringLiteral("图像源.image");
-    QString m_strMethod = QStringLiteral("fixed");
-    QString m_strPolarity = QStringLiteral("light");
-    double  m_dThreshold = 128.0;
-    double  m_dGrayMin = 0.0, m_dGrayMax = 255.0;
-    int     m_nMaskSize = 15;
-    double  m_dDynOffset = 15.0;
-    double  m_dOpenRadius = 0.0, m_dCloseRadius = 0.0;
-    double  m_dRatioMin = -1e9, m_dRatioMax = 1e9;
+    QString m_strImageFrom = QStringLiteral("图像源.image");   // 20261031 ZJH 输入图键，缺省接图像源的输出图
+    QString m_strMethod = QStringLiteral("fixed");          // 20261031 ZJH 阈值方式，缺省固定阈值
+    QString m_strPolarity = QStringLiteral("light");        // 20261031 ZJH 前景极性，缺省亮的是前景
+    double  m_dThreshold = 128.0;  // 20261031 ZJH 固定阈值，缺省 128
+    double  m_dGrayMin = 0.0, m_dGrayMax = 255.0;           // 20261031 ZJH 灰度区间，缺省 0..255
+    int     m_nMaskSize = 15;      // 20261031 ZJH 邻域尺寸，缺省 15
+    double  m_dDynOffset = 15.0;   // 20261031 ZJH 与邻域最小差，缺省 15
+    double  m_dOpenRadius = 0.0, m_dCloseRadius = 0.0;      // 20261031 ZJH 开、闭运算半径，缺省都不做
+    double  m_dRatioMin = -1e9, m_dRatioMax = 1e9;          // 20261031 ZJH 前景占比上下限，缺省 ±1e9 表示不限
 };
 
 }   // namespace quartz::tools

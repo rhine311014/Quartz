@@ -365,3 +365,38 @@ TEST_CASE("几何校正 ④: 参数校验（内外半径/起止角/裁剪尺寸/
         CHECK(o2 == o);
     }
 }
+
+// 20261029 ZJH 全仓审核 A5「违反模块规定」第 1 条（README 新增算子清单第 12 条，先红后绿）：每轮开头先把声明的输出清成缺省。
+// 裁剪框被基准推出图外时返回 Ok 但不写 image，开头原先也不清——单跑沿用上一轮的结果表时，下游拿到的是上一帧的裁剪图，
+// 还当它是这一帧的。③ 那条用例换了个节点名（「校正2」）才躲开这一点；这里照「单跑沿用旧表」：同一个节点名先成功裁一轮，
+// 再让框被推出图外，断言输出图已不在表里
+TEST_CASE("几何校正 A5-规定1: 裁剪框被推出图外的那一轮不留上一轮的输出图（单跑沿用旧表）") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    std::unique_ptr<ITool> pTool = loadTool(registry, QStringLiteral("Rectify"));   // 20261029 ZJH 被测实例
+    REQUIRE(pTool);
+    QString strErr;                                                            // 20261029 ZJH applyParams 的拒绝原因
+    ParamSet ps;                                                               // 20261029 ZJH 与 ③ 同一个裁剪框
+    ps.set("mode", QStringLiteral("crop"));
+    ps.set("cropRoi", QVariantMap{{"r1", 100.0}, {"c1", 120.0}, {"r2", 300.0}, {"c2", 380.0}});
+    REQUIRE_MESSAGE(pTool->applyParams(ps, &strErr), strErr.toStdString());
+    ResultTable tab;                                                           // 20261029 ZJH 两轮共用一张表
+    const HImage img = annulus();                                              // 20261029 ZJH 输入图
+    // 20261029 ZJH 第一轮：正常裁出一张图（前提）
+    runRectify(pTool.get(), tab, img, identity());
+    REQUIRE(tab.hasImage(QStringLiteral("校正.image")));
+    // 20261029 ZJH 第二轮：基准把框推出图外（同一个节点名、同一张表）
+    HHomMat2D hoFar; hoFar.HomMat2dIdentity();                                 // 20261029 ZJH 远远推出去的基准
+    hoFar = hoFar.HomMat2dTranslate(9000.0, 9000.0);
+    tab.setImage(QStringLiteral("图像源"), QStringLiteral("image"), img);
+    RunContext rc; rc.pTable = &tab;                                           // 20261029 ZJH 运行上下文
+    ToolContext ctx(rc); ctx.strNode = QStringLiteral("校正");                 // 20261029 ZJH 与第一轮同一个节点名
+    ctx.hoBase = hoFar;
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);                                // 20261029 ZJH 业务 NG，状态仍 Ok
+    REQUIRE(ctx.strError.contains(QStringLiteral("推出图像")));               // 20261029 ZJH 走的是推出图外那条路
+    // 20261029 ZJH 关键判据：上一轮的输出图不许留在表里（修前还在，下游拿它当这一帧的图）
+    CHECK_FALSE(tab.hasImage(QStringLiteral("校正.image")));
+    CHECK(tab.scalar("校正.outWidth")[0].toLongLong() == 0);                   // 20261029 ZJH 图幅也回到缺省
+    CHECK_FALSE(tab.scalar("校正.ok")[0].toBool());                            // 20261029 ZJH 不通过
+    // 20261029 ZJH 别的节点的键不受影响：输入图还在（只清自己的输出）
+    CHECK(tab.hasImage(QStringLiteral("图像源.image")));
+}

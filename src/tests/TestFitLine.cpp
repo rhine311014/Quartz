@@ -87,7 +87,8 @@ TEST_CASE("拟合直线: 水平边行坐标与角度、参考角+容差判定、
     CHECK(items[1].bOk);                                       // 缺省不判 ⇒ 恒放行
     CHECK(CheckItem::unlimited(items[1].dMax));
     // 合成的是一条笔直的边，直线度应当只剩亚像素级的抖动
-    INFO("直线度 " << table.scalar("拟合线.straightness")[0].toDouble() << " px");
+    const double dStraightness = table.scalar("拟合线.straightness")[0].toDouble();   // 20261103 ZJH 先拷出来：INFO 是惰性的，下面同一张表还要重跑多次（含 ROI 出图、空图、BadInput），再有断言失败时会回头读重跑后的表（缺键就是空表取 [0]、Debug 断言弹框挂住整个进程）
+    INFO("直线度 " << dStraightness << " px");
     CHECK(table.scalar("拟合线.straightness")[0].toDouble() < 1.0);
     const QVector<OverlayItem> ov = overlaysFromList(table.scalar("拟合线.overlay"));
     REQUIRE(ov.size() >= 2);                                   // 拟合线段 + 量测点折线
@@ -551,4 +552,50 @@ TEST_CASE("Q6-T5 FitLine rms: straight edge ~0, sine edge ~A/sqrt2, outliers exc
     CHECK(bSawNotch);
     INFO("notch rms " << dNotch);
     CHECK(dNotch < 0.05);   // 缺口那几点是外点，不进 rms
+}
+
+// 20261029 ZJH 全仓审核 A5「违反模块规定」第 1 条（README 新增算子清单第 12 条，先红后绿）：每轮开头先把声明的输出清成缺省。
+// 拟合直线开头原先不清 profile / profileLen / edgePos / edgeAmp——这四项只在「输出幅值曲线」打开时写，关掉之后单跑
+// （沿用上一轮的结果表）仍挂着上一轮的剖面，节点设置窗口照样画出一张已经不存在的曲线
+TEST_CASE("拟合直线 A5-规定1: 关掉「输出幅值曲线」后单跑，不留上一轮的剖面与边候选") {
+    ToolRegistry registry;                                                     // 20261029 ZJH 本用例独占的注册表
+    std::unique_ptr<ITool> pTool = loadFitLine(registry);                      // 20261029 ZJH 被测实例
+    REQUIRE(pTool);
+    ParamSet ps;                                                               // 20261029 ZJH 与幅值曲线用例同一条线
+    ps.set("lineRoi", QVariantMap{{"row", 100.0}, {"col", 100.0}, {"phi", 0.0}, {"len1", 60.0}, {"len2", 20.0}});
+    ps.set("angleRef", 0.0); ps.set("angleTol", 1.0);
+    ps.set("outputProfile", true);                                             // 20261029 ZJH 第一轮打开幅值曲线
+    ps.set("numMeasures", 12);                                                 // 20261029 ZJH 少几条，跑得快
+    QString strErr;                                                            // 20261029 ZJH applyParams 的拒绝原因
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    ResultTable table;                                                         // 20261029 ZJH 两轮共用一张表（单跑沿用旧表）
+    table.setImage("图像源", "image", edgeImage(100.0));
+    RunContext rc; rc.pTable = &table;                                         // 20261029 ZJH 运行上下文
+    ToolContext ctx(rc); ctx.strNode = "拟合线";                               // 20261029 ZJH 节点名
+    // 20261029 ZJH 第一轮：四项都写出来了（前提）
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    REQUIRE_FALSE(table.scalar("拟合线.profile").isEmpty());
+    REQUIRE_FALSE(table.scalar("拟合线.profileLen").isEmpty());
+    REQUIRE_FALSE(table.scalar("拟合线.edgePos").isEmpty());
+    REQUIRE_FALSE(table.scalar("拟合线.edgeAmp").isEmpty());
+    // 20261029 ZJH 第二轮：关掉幅值曲线再跑
+    ps.set("outputProfile", false);                                            // 20261029 ZJH 关
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    // 20261029 ZJH 关键判据：四项都回到缺省的空表（不是上一轮的剖面）
+    for (const char* szKey : {"profile", "profileLen", "edgePos", "edgeAmp"}) {
+        const std::string strKey(szKey);                                       // 20261029 ZJH doctest 把 const char* 打成地址，转 string 再报
+        CAPTURE(strKey);
+        CHECK(table.scalar(QStringLiteral("拟合线.") + QLatin1String(szKey)).isEmpty());   // 20261029 ZJH 空表
+    }
+    // 20261029 ZJH 早退路径同样清：再打开、跑一轮写出来，然后让它早退（没有输入图 ⇒ BadInput）
+    ps.set("outputProfile", true);                                             // 20261029 ZJH 再打开
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::Ok);
+    REQUIRE_FALSE(table.scalar("拟合线.profile").isEmpty());                  // 20261029 ZJH 前提：又写出来了
+    ps.set("imageFrom", QStringLiteral("没有.image"));                         // 20261029 ZJH 表里没有这个键
+    REQUIRE(pTool->applyParams(ps, &strErr));
+    REQUIRE(pTool->run(ctx) == ToolStatus::BadInput);
+    CHECK(table.scalar("拟合线.profile").isEmpty());                           // 20261029 ZJH 早退也不留剖面
+    CHECK(table.scalar("拟合线.edgePos").isEmpty());                           // 20261029 ZJH 也不留边候选
 }

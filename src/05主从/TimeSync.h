@@ -29,8 +29,10 @@
 
 namespace quartz::link {
 
+// 20261031 ZJH 主机侧的对时器：定期发 TimeSync，按回来的四个时间戳估从机时钟偏移
 class TimeSync {
 public:
+    // 20261031 ZJH 对时参数，缺省值来自架构文档
     struct Config {
         int    nIntervalMs    = 10'000;    // 多久问一次，**架构文档 §8.4 的缺省**（每 10 秒一次）
         int    nWindow        = 8;         // 保留最近几个样本，从中取往返最小的
@@ -40,15 +42,17 @@ public:
         int    nMaxOutstanding = 16;       // 在途请求上界，与本项目每一跳一样必须有界
     };
 
+    // 20261031 ZJH 一次往返算出的一个样本
     struct Sample {
         qint64 nOffsetUs = 0;   // 从机时钟 − 主机时钟
-        qint64 nRttUs    = 0;
+        qint64 nRttUs    = 0;   // 20261031 ZJH 这一次的往返时长，越小越可信
         qint64 nAtUs     = 0;   // 主机收到应答的时刻
     };
 
+    // 20261031 ZJH 对时的累计计数，排查用
     struct Stats {
-        quint64 nSent      = 0;
-        quint64 nMatched   = 0;
+        quint64 nSent      = 0;   // 20261031 ZJH 发出的对时请求数
+        quint64 nMatched   = 0;   // 20261031 ZJH 对上号并算出样本的应答数
         quint64 nUnmatched = 0;   // 对不上号的应答（超时被淘汰、重复、或伪造）
         quint64 nRejected  = 0;   // 往返超上限而丢掉的
     };
@@ -64,25 +68,25 @@ public:
     // 返回这一帧是不是被消化了
     bool dispatch(const LinkFrame& frame, qint64 nNowUs);
 
-    bool   hasEstimate() const { return !m_lstSamples.isEmpty(); }
+    bool   hasEstimate() const { return !m_lstSamples.isEmpty(); }  // 20261031 ZJH 至少有一个样本才算有估计
     qint64 offsetUs() const;              // 从机时钟 − 主机时钟；没有样本时 0
     qint64 rttUs() const;                 // 当前采用的那个样本的往返
     // 20260913 ZJH 把从机给的时间戳折算成主机时间。没有估计时**原样返回**——
     // 返回 0 或报错都会让调用方写出更难查的代码，而「还没对上时」用原值至少是单调的
     qint64 toMasterUs(qint64 nSlaveUs) const { return nSlaveUs - offsetUs(); }
-    Stats  stats() const { return m_stats; }
+    Stats  stats() const { return m_stats; }  // 20261031 ZJH 返回计数的拷贝
 
 private:
     // 20260913 ZJH 取往返最小的那个样本。理由见文件头 ②
     const Sample* best() const;
 
-    Config          m_cfg;
-    ILinkSender*    m_pSender;
+    Config          m_cfg;              // 20261031 ZJH 构造时给的参数
+    ILinkSender*    m_pSender;          // 20261031 ZJH 发送对时请求的通道，借用不持有
     QList<qint64>   m_lstOutstanding;   // 已发出、还没回来的 t1
     QList<Sample>   m_lstSamples;       // 最近 nWindow 个
-    qint64          m_nNextSendUs = 0;
-    bool            m_bSentOnce = false;
-    Stats           m_stats;
+    qint64          m_nNextSendUs = 0;  // 20261031 ZJH 下一次该发请求的时刻
+    bool            m_bSentOnce = false;  // 20261031 ZJH 是否已发过第一次，第一次不等周期
+    Stats           m_stats;              // 20261031 ZJH 累计计数
 };
 
 }

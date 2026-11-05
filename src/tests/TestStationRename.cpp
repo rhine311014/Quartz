@@ -24,6 +24,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMutex>
+#include <QProcess>   // 20261029 ZJH 审核 A6-2：mklink /J 建联接点
 #include <QTemporaryDir>
 #include <QUuid>
 
@@ -566,6 +567,96 @@ TEST_CASE("P2-b2 applyStationRenamePlan: a take-back step deletes the source, an
     CHECK_FALSE(QFileInfo::exists(rig.pathOf(QStringLiteral("assets/首检"))));
     fnUndo();
     CHECK(readBytes(rig.pathOf(QStringLiteral("assets/首检/a.shm"))) == "a");
+}
+
+namespace {
+// 20261029 ZJH 审核 A6-2：建一个目录联接点 strLink → strTarget（mklink /J，同 TestBvConfigImporter / TestDiskJanitor 的建法）；建不出来交回假
+bool makeJunction(const QString& strLink, const QString& strTarget) {
+    const int nMk = QProcess::execute(QStringLiteral("cmd"), {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"),
+                                                              QDir::toNativeSeparators(strLink), QDir::toNativeSeparators(strTarget)});   // 20261029 ZJH 建
+    return nMk == 0 && QFileInfo(strLink).isJunction();   // 20261029 ZJH 真建出来了才算
+}
+}  // namespace
+
+// 20261029 ZJH 审核 A6-2：收回源那一步原来用 QDir::removeRecursively——Windows 上它钻进联接点，把链接指向的地方（现场挪到别的盘上的模板图、金样）删掉。
+// 20261029 ZJH 现在只删链接本身，链接指向的文件一个不动
+TEST_CASE("Audit A6-2 applyStationRenamePlan: a take-back step whose source holds a junction deletes the link only, never the files it points at") {
+    QTemporaryDir outside;          // 20261029 ZJH 链接指向的地方（模拟别的盘）；先于场景建、后于场景拆
+    REQUIRE(outside.isValid());
+    DiskRig rig;                    // 20261029 ZJH 盘上现场
+    QString strErr;                 // 20261029 ZJH 失败原因
+    writeText(outside.path() + QStringLiteral("/big/金样.bmp"), "golden");   // 20261029 ZJH 别的盘上的真文件
+    writeText(rig.pathOf(QStringLiteral("assets/首检/a.shm")), "a");          // 20261029 ZJH 源（拷来的那份）
+    writeText(rig.pathOf(QStringLiteral("assets/工位1/a.shm")), "a");         // 20261029 ZJH 目标（原样）
+    const QString strLink = rig.pathOf(QStringLiteral("assets/首检/big"));    // 20261029 ZJH 源里的联接点
+    if (!makeJunction(strLink, outside.path() + QStringLiteral("/big"))) {   // 20261029 ZJH 本机建不出联接点：这一条跳过
+        MESSAGE("本机建不出联接点（mklink /J 失败），跳过");   // i18n: skip
+        return;
+    }
+    RenameDiskPlan plan;            // 20261029 ZJH 只有一步：收回源
+    RenameDiskPlan::DirStep d;
+    d.strFrom = rig.pathOf(QStringLiteral("assets/首检"));
+    d.strTo = rig.pathOf(QStringLiteral("assets/工位1"));
+    d.bDrop = true;
+    plan.vecDirs.push_back(d);
+    // 20261029 ZJH 这段测：收回成了、源没了，联接点指向的那份文件还在（原来被一起删了）
+    REQUIRE_MESSAGE(applyStationRenamePlan(plan, &strErr, nullptr), strErr.toStdString());
+    CHECK_FALSE(QFileInfo::exists(rig.pathOf(QStringLiteral("assets/首检"))));   // 20261029 ZJH 源收回了
+    CHECK(readBytes(outside.path() + QStringLiteral("/big/金样.bmp")) == "golden");   // 20261029 ZJH 链接指向的文件没被删
+    CHECK(readBytes(rig.pathOf(QStringLiteral("assets/工位1/a.shm"))) == "a");        // 20261029 ZJH 目标原样
+    if (QFileInfo(strLink).isJunction()) QDir().rmdir(strLink);   // 20261029 ZJH 收尾：链接还在就先删链接，免得 QTemporaryDir 析构钻进去
+}
+
+// 20261029 ZJH 审核 A6-2：拷目录、比对目录原来用 QDirIterator(Subdirectories) 递归，同样钻进联接点——撤销「拷出去的改名」时按链接里的内容比对得上，
+// 20261029 ZJH 随后就去删；拷出去的改名则把链接里的内容拷成一份普通目录。现在两处遇到链接 / 联接点都整步拒绝并说明，链接与它指向的文件都不动
+TEST_CASE("Audit A6-2 renameStationOnLine: a copy-mode rename whose source holds a junction, and the take-back of a copy that holds one, are refused naming the link; nothing it points at is touched") {
+    QTemporaryDir outside;          // 20261029 ZJH 链接指向的地方（模拟别的盘）；先于场景建、后于场景拆
+    REQUIRE(outside.isValid());
+    DiskRig rig;                    // 20261029 ZJH 盘上现场
+    HookLog log;                    // 20261029 ZJH 组合根钩子记录
+    QString strErr;                 // 20261029 ZJH 失败原因
+    // 20261029 ZJH 别的流程也有「工位1」：改名在共享前缀 assets 下拷、旧的留着
+    writeText(rig.pathOf(QStringLiteral("flows/线B.flow.json")), R"({"name":"线B","stations":[{"name":"工位1"}]})");
+    writeText(rig.pathOf(QStringLiteral("assets/工位1/a.shm")), "a");
+    writeText(outside.path() + QStringLiteral("/big/金样.bmp"), "golden");   // 20261029 ZJH 别的盘上的真文件
+    SUBCASE("take-back of a copy holding a junction: refused") {
+        writeText(rig.pathOf(QStringLiteral("assets/工位1/big/金样.bmp")), "golden");   // 20261029 ZJH 原名下的大子目录（改名时拷一份到新名下）
+        Solution sol = demoSolution();
+        REQUIRE_MESSAGE(renameStationOnLine(&sol, QStringLiteral("工位1"), QStringLiteral("首检"), nullptr, diskFor(rig, &log), hooksFor(&log), &strErr), strErr.toStdString());
+        REQUIRE(readBytes(rig.pathOf(QStringLiteral("assets/首检/big/金样.bmp"))) == "golden");   // 20261029 ZJH 拷出去了
+        // 20261029 ZJH 现场把新名下的大子目录挪到别的盘、再用联接点链回来
+        REQUIRE(QDir(rig.pathOf(QStringLiteral("assets/首检/big"))).removeRecursively());   // 20261029 ZJH 普通目录（此刻还不是联接点）
+        const QString strLink = rig.pathOf(QStringLiteral("assets/首检/big"));            // 20261029 ZJH 联接点
+        if (!makeJunction(strLink, outside.path() + QStringLiteral("/big"))) {             // 20261029 ZJH 本机建不出联接点：这一条跳过
+            MESSAGE("本机建不出联接点（mklink /J 失败），跳过");   // i18n: skip
+            return;
+        }
+        // 20261029 ZJH 这段测：撤销（改回旧名）被拒、点名链接；链接与它指向的文件都在，方案里还叫新名
+        CHECK_FALSE(renameStationOnLine(&sol, QStringLiteral("首检"), QStringLiteral("工位1"), nullptr, diskFor(rig, &log), hooksFor(&log), &strErr));
+        INFO("refusal: " << strErr.toStdString());
+        CHECK(strErr.contains(QStringLiteral("联接点")));   // 20261029 ZJH 说清是链接的事
+        CHECK(QFileInfo(strLink).isJunction());              // 20261029 ZJH 链接还在
+        CHECK(readBytes(outside.path() + QStringLiteral("/big/金样.bmp")) == "golden");   // 20261029 ZJH 链接指向的文件没被删
+        CHECK(sol.station(QStringLiteral("首检")) != nullptr);   // 20261029 ZJH 方案没动
+        if (QFileInfo(strLink).isJunction()) QDir().rmdir(strLink);   // 20261029 ZJH 收尾：先删链接
+    }
+    SUBCASE("copy-mode rename of a source holding a junction: refused") {
+        const QString strLink = rig.pathOf(QStringLiteral("assets/工位1/big"));   // 20261029 ZJH 原名下的联接点
+        if (!makeJunction(strLink, outside.path() + QStringLiteral("/big"))) {    // 20261029 ZJH 本机建不出联接点：这一条跳过
+            MESSAGE("本机建不出联接点（mklink /J 失败），跳过");   // i18n: skip
+            return;
+        }
+        Solution sol = demoSolution();
+        // 20261029 ZJH 这段测：拷出去的改名被拒、点名链接；新名下什么都没留，方案里还叫旧名，链接指向的文件原样
+        CHECK_FALSE(renameStationOnLine(&sol, QStringLiteral("工位1"), QStringLiteral("首检"), nullptr, diskFor(rig, &log), hooksFor(&log), &strErr));
+        INFO("refusal: " << strErr.toStdString());
+        CHECK(strErr.contains(QStringLiteral("联接点")));                         // 20261029 ZJH 说清是链接的事
+        CHECK_FALSE(QFileInfo::exists(rig.pathOf(QStringLiteral("assets/首检"))));   // 20261029 ZJH 没拷出一份
+        CHECK(sol.station(QStringLiteral("工位1")) != nullptr);                    // 20261029 ZJH 方案没动
+        CHECK(QFileInfo(strLink).isJunction());                                    // 20261029 ZJH 链接还在
+        CHECK(readBytes(outside.path() + QStringLiteral("/big/金样.bmp")) == "golden");   // 20261029 ZJH 链接指向的文件原样
+        if (QFileInfo(strLink).isJunction()) QDir().rmdir(strLink);   // 20261029 ZJH 收尾：先删链接
+    }
 }
 
 TEST_CASE("P2-a5 asset and version dirs by role: the four combinations of old / new names with and without file-name characters land where the version store looks") {

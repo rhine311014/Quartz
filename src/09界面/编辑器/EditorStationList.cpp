@@ -5,6 +5,7 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 列出编辑器工位下拉要显示的工位名：只收本机执行的工位
 QStringList editorStationNames(const vision::Solution& solution) {
     QStringList lst;   // 20261007 ZJH 输出
     // 20261007 ZJH 按方案顺序逐个工位：只收本机执行的（与编辑器构造时、运行画面左栏同一个判据）
@@ -14,6 +15,7 @@ QStringList editorStationNames(const vision::Solution& solution) {
     return lst;        // 20261007 ZJH 交回
 }
 
+// 20261031 ZJH 方案变化后对照当前下拉算出要选哪个工位、要不要重填下拉、要不要重载画布
 EditorStationSync syncEditorStations(const QStringList& lstShown, const QString& strCurrent, const QStringList& lstNow) {
     EditorStationSync s;                         // 20261007 ZJH 结论
     s.bChanged = (lstShown != lstNow);           // 20261007 ZJH 列表变了才重填下拉（没变不动它：不打扰正在看的人）

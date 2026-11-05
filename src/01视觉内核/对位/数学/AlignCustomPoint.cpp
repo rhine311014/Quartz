@@ -49,6 +49,7 @@ bool containsPair(const std::vector<int>& vecMod, int nA, int nB) {
 
 }  // namespace
 
+// 20261031 ZJH 生成自选点组合框编码：位置表、线段表、角度表与是否追加垂直中心，全部成功才写出
 AlignStatus customAlignCombo(const std::vector<int>& vecPosIndex, int nMarkNum, bool bSeparate, CustomAlignCombo* pOut) {
     // 20261006 ZJH 输出指针校验
     if (pOut == nullptr) {
@@ -89,6 +90,7 @@ AlignStatus customAlignCombo(const std::vector<int>& vecPosIndex, int nMarkNum, 
     }
     // 20261006 ZJH 线段表：恰两位的掩码，换成原下标
     for (const std::array<int, 2>& arrPair : linePairs(nPoints)) {
+        // 20261031 ZJH 线段两端的「第几个启用点」换回原位置下标后收集
         combo.vecLines.push_back({vecPosIndex[static_cast<std::size_t>(arrPair[0])], vecPosIndex[static_cast<std::size_t>(arrPair[1])]});
     }
     const int nLines = static_cast<int>(combo.vecLines.size());                                     // 20261006 ZJH 线段数 m（n≤5 时 ≤10）
@@ -103,6 +105,7 @@ AlignStatus customAlignCombo(const std::vector<int>& vecPosIndex, int nMarkNum, 
     for (int nIdx : vecPosIndex) {
         vecMod.push_back(nIdx % nCalPos);  // 20261006 ZJH 取模
     }
+    // 20261031 ZJH 两点取模后落在任一排除对里，就不追加垂直中心
     const bool bExcluded = containsPair(vecMod, 0, 3) || containsPair(vecMod, 0, 4) || containsPair(vecMod, 1, 2) ||
                            containsPair(vecMod, 1, 4);  // 20261006 ZJH 四个排除对
     combo.bVerticalAppended = (nPoints == 2) && !bExcluded;  // 20261006 ZJH 是否追加
@@ -110,6 +113,7 @@ AlignStatus customAlignCombo(const std::vector<int>& vecPosIndex, int nMarkNum, 
     return AlignStatus::Ok;                                  // 20261006 ZJH 成功
 }
 
+// 20261031 ZJH 收集某一侧（目标或对象）勾选启用的位置下标，升序返回
 std::vector<int> customEnabledIndices(const AlignPosSet& set, bool bTargetSide) {
     const std::array<bool, kMaxPosNum>& arrEnable = bTargetSide ? set.arrEnableTarget : set.arrEnableObject;  // 20261006 ZJH 该侧启用表
     std::vector<int> vecIdx;  // 20261006 ZJH 结果
@@ -123,6 +127,7 @@ std::vector<int> customEnabledIndices(const AlignPosSet& set, bool bTargetSide) 
     return vecIdx;  // 20261006 ZJH 返回升序下标
 }
 
+// 20261031 ZJH 两点按 2v2 方式 8 重构后取中点与连线角，作为自选点的追加位姿
 AlignStatus customPairRestruct(const CoordPos& pos0, const CoordPos& pos1, Pose* pPose) {
     // 20261006 ZJH 输出指针校验
     if (pPose == nullptr) {
@@ -130,7 +135,7 @@ AlignStatus customPairRestruct(const CoordPos& pos0, const CoordPos& pos1, Pose*
     }
     std::vector<CoordPos> vecPair = {pos0, pos1};  // 20261006 ZJH 两点副本（BV 也是在临时容器里改写，不动原点）
     AlignSolveParam param;                         // 20261006 ZJH 借 2v2 方式 8 的重构：几何逐条一致（BAT:42286-42369 对照 20054-20217）
-    param.e2v2 = Align2v2Mode::AuxPosVerticalCenter;
+    param.e2v2 = Align2v2Mode::AuxPosVerticalCenter;  // 20261031 ZJH 方式 8：辅助位置垂直中心
     // 20261006 ZJH 2v2 方式 8 的重构恒成功（交点求不出保持原值），这里不会失败
     if (restructPoints(&vecPair, AlignLayout{2, false}, param) != AlignStatus::Ok) {
         return AlignStatus::InvalidArgument;  // 20261006 ZJH 走不到，兜底
@@ -140,6 +145,7 @@ AlignStatus customPairRestruct(const CoordPos& pos0, const CoordPos& pos1, Pose*
     return AlignStatus::Ok;                                                           // 20261006 ZJH BV 恒返回 TRUE
 }
 
+// 20261031 ZJH 按自选点设置的位置下标与角度下标，算出该侧的中心与角度
 AlignStatus customCenterAndAngle(const std::vector<CoordPos>& vecPoints, const AlignPosSet& set, bool bTargetSide, Pose* pPose) {
     // 20261006 ZJH 输出指针校验
     if (pPose == nullptr) {
@@ -194,7 +200,7 @@ AlignStatus customCenterAndAngle(const std::vector<CoordPos>& vecPoints, const A
             dSum += signedNormDeg(lineAngleDeg(vA, vB));  // 20261006 ZJH GetRotation().SignedNorm() 再转度
         }
         dAngle = dSum / static_cast<double>(vecLineBits.size());  // 20261006 ZJH 算术平均（选中数 ≥1）
-    } else {
+    } else {          // 20261031 ZJH 角度下标落在追加项上：用两点重构角
         // 20261006 ZJH 追加项：两个启用点的两点重构角（n=2 才有这一项）
         Pose poseRe;  // 20261006 ZJH 重构结果
         // 20261006 ZJH 重构恒成功（只在输出空时失败，这里不空）

@@ -82,15 +82,19 @@ struct Scene {
 
 }   // namespace
 
+// 20261031 ZJH 装配框架开销基准：量基线、节点、端到端各组耗时，按闸门出结论，返回 0 通过、1 不过、2 环境问题
 int main(int argc, char* argv[]) {
     QCoreApplication app(argc, argv);   // 20261010 ZJH 运行器的工作线程要 Qt 事件循环；applicationDirPath 也要它
     // 20261010 ZJH 次数：命令行第 1 个 = ① ② 各跑几次，第 2 个 = ③ ④ 各跑几次；至少 10 次（P99 才有意义）
     const int nRuns = argc > 1 ? std::max(10, QString::fromLocal8Bit(argv[1]).toInt()) : 1000;
+    // 20261031 ZJH 第 2 个参数是 ③ ④ 的次数，缺省 200，至少 10
     const int nE2e = argc > 2 ? std::max(10, QString::fromLocal8Bit(argv[2]).toInt()) : 200;
     QTextStream out(stdout);            // 20261010 ZJH 结果打到标准输出（报告直接贴）
     // 20261014 ZJH Q12a 评审 A-m3：同 quartz.exe 退出 Windows 节能调度——③ ④ 的端到端数不能是降频、偏小核下量的；结论打一行
     bool bQosWarn = false;   // 20261014 ZJH 这句该不该算告警
+    // 20261031 ZJH 退出 Windows 节能调度，返回一行结论文字
     const QString strQosLine = quartz::foundation::applyStartupPowerThrottling(&bQosWarn);
+    // 20261031 ZJH 打出节能调度结论，需告警时加前缀
     out << (bQosWarn ? QStringLiteral("warning: ") : QString()) << strQosLine << "\n";
     QTemporaryDir tmp;                  // 20261010 ZJH 运行时的数据目录（setPersist(false) 后不写，但构造要一个）
     // 20261010 ZJH 注册表：插件目录里的条件门 + 装配的五个内置工具
@@ -101,6 +105,7 @@ int main(int argc, char* argv[]) {
     QString strErr;                                        // 20261010 ZJH 各步失败原因
     // 20261010 ZJH 注册失败或没有条件门插件：主干实例化不了，直接报错退出（退出码 2 = 环境问题，不是闸门不过）
     if (!registerAssemblyTools(registry, pDir, &strErr) || !registry.has(QStringLiteral("Condition"))) {
+        // 20261031 ZJH 报出失败原因与条件门插件是否在
         out << "setup failed: " << strErr << " (Condition plugin present: " << registry.has(QStringLiteral("Condition")) << ")\n";
         return 2;   // 20261010 ZJH 环境问题
     }
@@ -109,6 +114,7 @@ int main(int argc, char* argv[]) {
     AssemblyDef def;     // 20261010 ZJH 装配定义
     // 20261010 ZJH 点 1、2 各建目标 / 对象两个位置
     for (int p = 1; p <= 2; ++p) {
+        // 20261031 ZJH 每点先建目标位置，再建对象位置
         for (bool bTarget : {true, false}) {
             AsmPosition pos;                                                                           // 20261010 ZJH 一个位置
             pos.strName = (bTarget ? QStringLiteral("T%1") : QStringLiteral("O%1")).arg(p);            // 20261010 ZJH 位置名 T1 / O1 …
@@ -148,6 +154,7 @@ int main(int argc, char* argv[]) {
         const AsmVarsData v = pRt->vars().snapshot();   // 20261010 ZJH 引擎变量快照
         // 20261010 ZJH 两点 × 目标 / 对象
         for (int p = 1; p <= 2; ++p) {
+            // 20261031 ZJH 每点先拼目标位置，再拼对象位置
             for (bool bTarget : {true, false}) {
                 const AsmMark m = (bTarget ? v.mapTargets : v.mapObjects).value(p);   // 20261010 ZJH 这一点的 Mark
                 AsmPointIn x;                          // 20261010 ZJH 一个计算点
@@ -269,22 +276,25 @@ int main(int argc, char* argv[]) {
         bool bOk = true;   // 20261014 ZJH 每一轮都 OK
     };
     std::vector<ScanRow> vecScan;   // 20261014 ZJH 扫描结果
+    // 20261031 ZJH 有模板插件才做节点数扫描
     if (registry.has(QStringLiteral("Template"))) {
         auto pScanFrame = std::make_shared<quartz::abi::Frame>();   // 20261014 ZJH 一帧 64×48 的小图（桩只读宽）
-        pScanFrame->hoImage.GenImageConst("byte", 64, 48);
+        pScanFrame->hoImage.GenImageConst("byte", 64, 48);          // 20261031 ZJH 生成全零的 64×48 字节图
         // 20261014 ZJH 四档节点数
         for (int nNodes : {1, 4, 16, 64}) {
             quartz::vision::Flow flow;   // 20261014 ZJH 一条链：模板1 → 模板2 → …
+            // 20261031 ZJH 建 N 个模板桩，依次连成链
             for (int k = 1; k <= nNodes; ++k) {
                 quartz::vision::FlowNode n;   // 20261014 ZJH 一个桩
-                n.strName = QStringLiteral("模板%1").arg(k);
-                n.strType = QStringLiteral("Template");
-                flow.nodes.push_back(n);
+                n.strName = QStringLiteral("模板%1").arg(k);  // 20261031 ZJH 节点名：模板1、模板2 …
+                n.strType = QStringLiteral("Template");     // 20261031 ZJH 节点类型：模板
+                flow.nodes.push_back(n);                    // 20261031 ZJH 收进流程
                 if (k > 1) flow.edges.push_back(quartz::vision::FlowEdge{QStringLiteral("模板%1").arg(k - 1), n.strName, QString()});   // 20261014 ZJH 接在上一个后面
             }
             quartz::vision::FlowInstance scanInst;   // 20261014 ZJH 实例
             // 20261014 ZJH 实例化失败：记一行、跳过整组扫描（Q12a 评审 A-m9：参考项不能拖垮闸门——原来直接 return 2，① – ④ 与结论行都不打了）
             if (!quartz::vision::FlowEngine::instantiate(flow, registry, scanInst, &strErr)) {
+                // 20261031 ZJH 报一行后放弃扫描
                 out << "scan instantiate failed, scan skipped: " << strErr << "\n";
                 vecScan.clear();   // 20261014 ZJH 已扫的几档也不报（不出半张表）
                 break;
@@ -294,20 +304,23 @@ int main(int argc, char* argv[]) {
                 quartz::abi::ResultTable table;     // 20261014 ZJH 本轮结果表
                 quartz::abi::RunContext rc;         // 20261014 ZJH 运行上下文
                 rc.frame = pScanFrame;              // 20261014 ZJH 桩要读图宽
-                rc.pTable = &table;
-                rc.pStop = &bStop;
-                rc.strStation = QStringLiteral("扫描");
+                rc.pTable = &table;                 // 20261031 ZJH 关联结果表
+                rc.pStop = &bStop;                  // 20261031 ZJH 关联停止标志
+                rc.strStation = QStringLiteral("扫描");  // 20261031 ZJH 工位名，只用于标识
                 return quartz::vision::FlowEngine::run(scanInst, rc, QString(), QString(), {}).bOk;   // 20261014 ZJH 这一轮是否全 OK
             };
             for (int i = 0; i < 100; ++i) runScan();   // 20261014 ZJH 预热 100 次
             std::vector<double> vecScanUs;             // 20261014 ZJH 样本（μs）
-            vecScanUs.reserve(static_cast<std::size_t>(nRuns));
+            vecScanUs.reserve(static_cast<std::size_t>(nRuns));  // 20261031 ZJH 预留 nRuns 个样本的空间
             bool bScanOk = true;                       // 20261014 ZJH 每一轮都 OK
+            // 20261031 ZJH 正式量 nRuns 轮
             for (int i = 0; i < nRuns; ++i) {
-                t.start();
-                bScanOk = runScan() && bScanOk;
+                t.start();  // 20261031 ZJH 本轮计时开始
+                bScanOk = runScan() && bScanOk;        // 20261031 ZJH 有一轮不 OK 就记为不全 OK
+                // 20261031 ZJH 记本轮耗时（微秒）
                 vecScanUs.push_back(static_cast<double>(t.nsecsElapsed()) / 1000.0);
             }
+            // 20261031 ZJH 记下这一档的节点数、耗时统计与是否全 OK
             vecScan.push_back(ScanRow{nNodes, statOf(vecScanUs), bScanOk});
         }
     }
@@ -316,11 +329,12 @@ int main(int argc, char* argv[]) {
     // 20261010 ZJH 构建类型：Debug 下的数没有意义，报告里点名
 #ifdef QT_DEBUG
     const char* szBuild = "Debug";     // 20261010 ZJH 调试版
-#else
+#else  // 20261031 ZJH 非调试构建
     const char* szBuild = "Release";   // 20261010 ZJH 正式版
 #endif
     // 20261010 ZJH 一行表格：名称 | 次数 | 均值 | P99 | 最小
     auto row = [&out](const char* szName, std::size_t n, const Stat& s) {
+        // 20261031 ZJH 一行：名称、次数、均值、P99、最小，耗时保留一位小数
         out << "| " << szName << " | " << n << " | " << QString::number(s.dMean, 'f', 1) << " | " << QString::number(s.dP99, 'f', 1) << " | " << QString::number(s.dMin, 'f', 1) << " |\n";
     };
     out << "| 项目 | 次数 | 均值 μs | P99 μs | 最小 μs |\n|---|---|---|---|---|\n";   // 20261010 ZJH 表头
@@ -330,12 +344,15 @@ int main(int argc, char* argv[]) {
     row("④ 端到端·空闲后触发", vecIdle.size(), sI);                       // 20261010 ZJH ④
     // 20261014 ZJH Q12a-T4 ⑤ 节点数扫描：每档一行（每轮），另起一张表报每节点
     for (const ScanRow& r : vecScan) {
-        const QString strName = QStringLiteral("⑤ 节点数扫描 N=%1（每轮）").arg(r.nNodes);
-        row(strName.toUtf8().constData(), static_cast<std::size_t>(nRuns), r.stat);
+        const QString strName = QStringLiteral("⑤ 节点数扫描 N=%1（每轮）").arg(r.nNodes);  // 20261031 ZJH 行名带上节点数
+        row(strName.toUtf8().constData(), static_cast<std::size_t>(nRuns), r.stat);  // 20261031 ZJH 次数就是每档的轮数
     }
+    // 20261031 ZJH 有扫描结果才出每节点表
     if (!vecScan.empty()) {
         out << "\n| 节点数 | 每轮均值 μs | 每节点 μs | 全 OK |\n|---|---|---|---|\n";   // 20261014 ZJH 每节点表
+        // 20261031 ZJH 每档一行：节点数、每轮均值、每节点均值、是否全 OK
         for (const ScanRow& r : vecScan) {
+            // 20261031 ZJH 每节点耗时 = 每轮均值除以节点数
             out << "| " << r.nNodes << " | " << QString::number(r.stat.dMean, 'f', 1) << " | " << QString::number(r.stat.dMean / r.nNodes, 'f', 2) << " | " << r.bOk << " |\n";
         }
     }

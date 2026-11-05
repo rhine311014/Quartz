@@ -8,11 +8,16 @@
 #include "SolutionInterface.h"   // 20261015 ZJH Q13c-T2：开放标记写进节点
 #include "CheckItemRows.h"   // 20260914 ZJH M0-T2（U-07）：验收要断言失败原因真的到得了检查项表那一层
 #include "LocalRunHint.h"    // 20260914 ZJH M0-T2（U-07）：以及试跑提示行那一层
+#include "Clock.h"           // 20261029 ZJH 全仓审核 A2-1/3/4：nowUs（造帧时刻、造「上膛之前」的陈帧）
 #include <QCoreApplication>
+#include <QElapsedTimer>     // 20261029 ZJH 全仓审核：按条件等（waitUntil）
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMutex>
 #include <QThread>
+#include <atomic>            // 20261029 ZJH 全仓审核：触发函数 / 发布回调里跨线程读写的标志
+#include <functional>        // 20261029 ZJH 全仓审核：waitUntil 的条件
+#include <string>            // 20261029 ZJH 全仓审核：INFO 打触发模式名（const char* 会打成地址）
 #include <vector>
 
 using namespace quartz::vision;
@@ -699,5 +704,180 @@ TEST_CASE("Q13d review StationRunner: overrides set while running apply to their
     REQUIRE(runner.setSessionOverrides({}, &strErr));   // 20261015 ZJH 运行中清掉
     CHECK(runOnce());         // 20261015 ZJH S06：按镜像恢复（要记得此刻带着覆盖的是哪些节点）
     feed.cam.stopGrab();
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+}
+
+namespace {
+
+// 20261029 ZJH 全仓审核：按条件等（10 ms 看一次），到时限交回最后一次的结论
+bool waitUntil(const std::function<bool()>& fnDone, int nMaxMs) {
+    QElapsedTimer t;   // 20261029 ZJH 计时
+    t.start();         // 20261029 ZJH 从现在算
+    while (t.elapsed() < nMaxMs) {   // 20261029 ZJH 时限内反复看
+        if (fnDone()) return true;   // 20261029 ZJH 成了
+        QThread::msleep(10);         // 20261029 ZJH 让工位线程跑
+    }
+    return fnDone();   // 20261029 ZJH 到时限再看最后一次
+}
+
+// 20261029 ZJH 全仓审核：手造一帧（帧号、时刻由用例指定：陈帧用例要「早于上膛」的帧，按帧号认出记录跑的是哪一帧）
+FramePtr auditFrame(quint64 nId, qint64 nTsUs) {
+    auto p = std::make_shared<Frame>();            // 20261029 ZJH 新帧
+    p->nFrameId = nId;                             // 20261029 ZJH 帧号：记录的 nFrameId 就是它
+    p->nTsUs = nTsUs;                              // 20261029 ZJH 到达主机的时刻（陈帧判定看它）
+    p->strCamera = QStringLiteral("Sim1");         // 20261029 ZJH 工位的相机名
+    p->source = TriggerSource::Software;           // 20261029 ZJH 触发源标签
+    p->hoImage.GenImageConst("byte", 64, 48);      // 20261029 ZJH 像素（模板算子要一张图）
+    return p;   // 20261029 ZJH 交回
+}
+
+// 20261029 ZJH 全仓审核：在已收到的记录里找「带帧、帧号为 nFrameId」的那一条（从 nFrom 起找）；找到写进 *pOut
+bool recordOfFrame(Collector& col, quint64 nFrameId, size_t nFrom, RunRecord* pOut) {
+    const size_t nCount = col.count();   // 20261029 ZJH 此刻收到几条
+    for (size_t i = nFrom; i < nCount; ++i) {   // 20261029 ZJH 逐条看
+        const RunRecord r = col.at(i);          // 20261029 ZJH 拷一份
+        if (r.bHasFrame && r.nFrameId == nFrameId) {   // 20261029 ZJH 就是这一帧跑出来的
+            if (pOut) *pOut = r;   // 20261029 ZJH 交出去
+            return true;           // 20261029 ZJH 找到了
+        }
+    }
+    return false;   // 20261029 ZJH 没有
+}
+
+}   // namespace
+
+// 20261029 ZJH 全仓审核 A2 第 1 条（严重）：普通上膛（软触发 / IO / 硬触发同步）不判陈帧——上一件超时后才到的帧留在队里，
+// 下一件一上膛就把它认领了，从此每件都用上一件的图判、按本件的件号发布，永远慢一帧。
+// 另造一帧「上膛之后才进队、但到达时刻早于上膛」的（相机流水线里的旧帧），它也不许被认领（计进陈帧丢弃）
+TEST_CASE("Audit A2-1 StationRunner: a plain arm (software, IO, hardware sync) never claims a frame that arrived before it - a late frame of a timed-out part is not run as the next part, and every later part gets its own frame") {
+    REQUIRE(HalconEngine::init(nullptr));   // 20261029 ZJH 模板算子要 HALCON
+    // 20261029 ZJH 三种「等上膛」的触发方式走同一条路，逐个跑一遍
+    for (TriggerMode mode : {TriggerMode::Software, TriggerMode::Io, TriggerMode::HwSync}) {
+        INFO("trigger mode = " << std::string(triggerModeName(mode)));   // 20261029 ZJH 失败时点名是哪种触发（转 std::string：const char* 会打成地址）
+        StationDef def = templateStation("工位S1", mode);   // 20261029 ZJH 单相机工位
+        def.nTriggerTimeoutMs = 200;                        // 20261029 ZJH 等帧超时短：第一件用超时造「迟到帧」
+        StationRunner runner(def, templateRegistry(), 1);   // 20261029 ZJH 被测
+        Collector col;                                      // 20261029 ZJH 收记录
+        runner.setPublisher(col.publisher());               // 20261029 ZJH 接上发布
+        std::atomic<bool> bGive{false};                     // 20261029 ZJH 触发时出不出帧（假 = 相机慢、这一件超时）
+        std::atomic<quint64> nNextId{1000};                 // 20261029 ZJH 触发出的帧号（每件一个）
+        std::atomic<qint64> nStaleTsUs{0};                  // 20261029 ZJH 非 0 = 触发时先推一帧这个时刻的陈帧（流水线里的旧帧）
+        runner.setTriggerFn([&runner, &bGive, &nNextId, &nStaleTsUs] {
+            const qint64 nStale = nStaleTsUs.exchange(0);   // 20261029 ZJH 只推一次
+            if (nStale > 0) runner.queue().push(auditFrame(600, nStale));   // 20261029 ZJH 先进队的是上膛之前到达的旧帧
+            if (bGive.load()) runner.queue().push(auditFrame(nNextId.fetch_add(1), quartz::foundation::nowUs()));   // 20261029 ZJH 这一件自己的帧
+            return true;   // 20261029 ZJH 触发「成功」
+        });
+        QString strErr;   // 20261029 ZJH 启动失败的原因
+        REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());
+        // 20261029 ZJH 第 1 件：相机慢，超时出一条无帧记录
+        REQUIRE(runner.softTrigger(1));
+        REQUIRE(waitCount(col, 1, 3000));
+        CHECK_FALSE(col.at(0).bHasFrame);   // 20261029 ZJH 超时记录
+        CHECK(col.at(0).nPartNo == 1);      // 20261029 ZJH 带第 1 件的号
+        // 20261029 ZJH 第 1 件的帧这时才到：工位没在等，帧留在队里
+        REQUIRE(runner.queue().push(auditFrame(500, quartz::foundation::nowUs())));
+        QThread::msleep(2);   // 20261029 ZJH 让下一次上膛的时刻明确晚于这一帧
+        // 20261029 ZJH 第 2 件：相机正常出帧——跑的必须是它自己的帧（1000），不是第 1 件迟到的那一帧（500）
+        bGive.store(true);
+        REQUIRE(runner.softTrigger(2));
+        REQUIRE(waitCount(col, 2, 3000));
+        CHECK(col.at(1).bHasFrame);
+        CHECK(col.at(1).nPartNo == 2);
+        CHECK(col.at(1).nFrameId == 1000);   // 20261029 ZJH 修复前：500（上一件的图）
+        // 20261029 ZJH 第 3 件：不许「永远慢一帧」
+        REQUIRE(runner.softTrigger(3));
+        REQUIRE(waitCount(col, 3, 3000));
+        CHECK(col.at(2).nPartNo == 3);
+        CHECK(col.at(2).nFrameId == 1001);   // 20261029 ZJH 修复前：1000（上一件的图）
+        // 20261029 ZJH 第 4 件：上膛之后先进队一帧到达时刻早于上膛的（流水线里的旧帧），再来本件的帧——旧帧按陈帧丢掉
+        const quint64 nStaleBefore = runner.stats().nStaleDropped;   // 20261029 ZJH 之前的陈帧丢弃数
+        nStaleTsUs.store(quartz::foundation::nowUs());               // 20261029 ZJH 旧帧的时刻 = 此刻（早于下面的上膛）
+        QThread::msleep(2);                                          // 20261029 ZJH 让上膛时刻明确晚于它
+        REQUIRE(runner.softTrigger(4));
+        REQUIRE(waitCount(col, 4, 3000));
+        CHECK(col.at(3).nPartNo == 4);
+        CHECK(col.at(3).nFrameId == 1002);                           // 20261029 ZJH 跑的是本件的帧，不是那一帧旧的（600）
+        CHECK(runner.stats().nStaleDropped == nStaleBefore + 1);    // 20261029 ZJH 旧帧计进陈帧丢弃
+        QThread::msleep(100);   // 20261029 ZJH 不该再有记录（陈帧没被当成一件跑）
+        CHECK(col.count() == 4);
+        runner.setTriggerFn(StationRunner::TriggerFn());   // 20261029 ZJH 摘掉捕获了局部变量的触发函数
+        CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+    }
+}
+
+// 20261029 ZJH 全仓审核 A2 第 3 条（严重）：停机时队列里没跑的帧，下次 start 后不论多旧都会被跑并发布
+// （新一段运行开头冒出旧件号的结果，IO 结果脉冲 / 按序剔除错位）。原注释说「超龄的由 maxAgeMs 兜底清掉」——pop 不判帧龄，兜底不存在。
+// 帧龄上限放到 60 s：不让推帧时的过期清理顶替被测的行为
+TEST_CASE("Audit A2-3 StationRunner: frames left in the queue at stop are dropped by the next start (counted as dropped) instead of being run and published") {
+    REQUIRE(HalconEngine::init(nullptr));   // 20261029 ZJH 模板算子要 HALCON
+    StationDef def = templateStation("工位S3", TriggerMode::Continuous);   // 20261029 ZJH 连续工位：帧到即跑
+    def.nQueueMaxAgeMs = 60000;                                             // 20261029 ZJH 帧龄上限放宽（见用例注释）
+    def.flow.nodes[0].params.set(QStringLiteral("delayMs"), 1000);         // 20261029 ZJH 第一帧跑得慢：停机时后两帧还在队里
+    StationRunner runner(def, templateRegistry(), 1);   // 20261029 ZJH 被测
+    Collector col;                                      // 20261029 ZJH 收记录
+    runner.setPublisher(col.publisher());               // 20261029 ZJH 接上发布
+    std::atomic<int> nNodeStarts{0};                    // 20261029 ZJH 节点开跑次数（看第一帧是不是已经在跑）
+    runner.setNodeStartFn([&nNodeStarts](quint64, const QString&) { nNodeStarts.fetch_add(1); });
+    QString strErr;   // 20261029 ZJH 失败原因
+    REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());
+    REQUIRE(runner.queue().push(auditFrame(1, quartz::foundation::nowUs())));   // 20261029 ZJH 第一帧：马上被取走、跑得慢
+    REQUIRE(runner.queue().push(auditFrame(2, quartz::foundation::nowUs())));   // 20261029 ZJH 第二帧：停机时还在队里
+    REQUIRE(runner.queue().push(auditFrame(3, quartz::foundation::nowUs())));   // 20261029 ZJH 第三帧：同上
+    REQUIRE(waitUntil([&] { return nNodeStarts.load() >= 1; }, 3000));        // 20261029 ZJH 第一帧在跑了
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);            // 20261029 ZJH 停机：第一帧被协作中止
+    CHECK(runner.queue().size() == 2);                                        // 20261029 ZJH 后两帧留在队里
+    REQUIRE(runner.setParam("模板", "delayMs", 0, &strErr));                   // 20261029 ZJH 重启后跑快（没在跑：改镜像，start 回放）
+    const size_t nAtRestart = col.count();                                    // 20261029 ZJH 重启前已发布几条
+    REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());             // 20261029 ZJH 重启（复用同一个运行器，同装配器的 startAll）
+    REQUIRE(runner.queue().push(auditFrame(4, quartz::foundation::nowUs())));   // 20261029 ZJH 重启后相机来的第一帧
+    REQUIRE(waitUntil([&] { return recordOfFrame(col, 4, nAtRestart, nullptr); }, 3000));   // 20261029 ZJH 等它跑完发布（队列先进先出：前面若还有旧帧会先跑）
+    CHECK_FALSE(recordOfFrame(col, 2, nAtRestart, nullptr));   // 20261029 ZJH 修复前：停机前留下的第二帧在重启后被跑、发布
+    CHECK_FALSE(recordOfFrame(col, 3, nAtRestart, nullptr));   // 20261029 ZJH 第三帧同上
+    const quartz::foundation::QueueStats qs = runner.queue().stats();   // 20261029 ZJH 队列统计
+    CHECK(qs.nDropped >= 2);   // 20261029 ZJH 清掉的两帧按丢弃计
+    CHECK(qs.nPushed == qs.nPopped + qs.nDropped + qs.nExpired + static_cast<quint64>(runner.queue().size()));   // 20261029 ZJH 推入 = 取出 + 丢弃 + 过期 + 在队
+    CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
+}
+
+// 20261029 ZJH 全仓审核 A2 第 4 条（重要）：软触发挂的件号原来在「等帧位已放掉」之后才在 runOne 里取——这个空档里来一次触发（判忙已通过）
+// 会改写它，这一帧的记录记成下一件的号、下一件的超时记录只剩 0。用 IO 工位的漏检记录把空档撑开（确定性复现）：
+// 认领帧之后、跑它之前，工位线程要先发漏检记录；发布回调里马上再上膛第 43 件
+TEST_CASE("Audit A2-4 StationRunner: an arm that lands after a frame is claimed but before it runs does not take over that frame's part number; the new arm keeps its own number") {
+    REQUIRE(HalconEngine::init(nullptr));   // 20261029 ZJH 模板算子要 HALCON
+    StationDef def = templateStation("工位件号", TriggerMode::Io);   // 20261029 ZJH IO 工位：开得了漏检记录（触发被拒）
+    def.nTriggerTimeoutMs = 1000;                                     // 20261029 ZJH 第 43 件靠超时出记录
+    StationRunner runner(def, templateRegistry(), 1);                 // 20261029 ZJH 被测
+    runner.setMissedPartRecords(true);                                // 20261029 ZJH 打开漏检记录
+    REQUIRE(runner.missedPartRecords());                              // 20261029 ZJH IO 单帧工位：开上了
+    runner.setTriggerFn([] { return true; });                         // 20261029 ZJH 不出帧（帧由发布回调推）
+    Collector col;                                                    // 20261029 ZJH 收记录
+    const RecordPublisher fnStore = col.publisher();                  // 20261029 ZJH 存记录的那一层
+    std::atomic<int> nArm43{-1};                                      // 20261029 ZJH 回调里上膛第 43 件的结果（-1 = 还没上）
+    runner.setPublisher([&runner, fnStore, &nArm43](const RunRecord& r) {
+        fnStore(r);   // 20261029 ZJH 先存
+        if (r.bMissed && r.nPartNo == 1) {   // 20261029 ZJH 第一条漏检（工位线程一轮开头发的）：再记一条漏检、推第 42 件的帧
+            runner.noteTriggerRejected(2);   // 20261029 ZJH 这一条要等认领帧之后才发（撑开空档）
+            runner.queue().push(auditFrame(4200, quartz::foundation::nowUs()));   // 20261029 ZJH 第 42 件的帧（上膛之后到）
+        } else if (r.bMissed && r.nPartNo == 2) {   // 20261029 ZJH 第二条漏检：认领了第 42 件的帧、还没跑
+            nArm43.store(runner.armTrigger(43) ? 1 : 0);   // 20261029 ZJH 这时等帧位已放掉：第 43 件上膛成功
+        }
+    });
+    QString strErr;   // 20261029 ZJH 启动失败的原因
+    REQUIRE_MESSAGE(runner.start(&strErr), strErr.toStdString());
+    REQUIRE(runner.armTrigger(42));    // 20261029 ZJH 第 42 件上膛
+    runner.noteTriggerRejected(1);     // 20261029 ZJH 一条漏检：工位线程下一轮开头发（回调推帧）
+    REQUIRE(waitCount(col, 4, 5000));  // 20261029 ZJH 两条漏检 + 第 42 件 + 第 43 件超时
+    CHECK(nArm43.load() == 1);         // 20261029 ZJH 空档里的上膛确实成了
+    RunRecord rec42;                   // 20261029 ZJH 第 42 件的帧跑出来的记录
+    REQUIRE(recordOfFrame(col, 4200, 0, &rec42));
+    CHECK(rec42.nPartNo == 42);        // 20261029 ZJH 修复前：43（被空档里的上膛改写）
+    bool bTimeout43 = false;           // 20261029 ZJH 第 43 件的超时记录带不带自己的号
+    for (size_t i = 0; i < col.count(); ++i) {   // 20261029 ZJH 找无帧、非漏检的那一条
+        const RunRecord r = col.at(i);           // 20261029 ZJH 拷一份
+        if (!r.bHasFrame && !r.bMissed && r.nPartNo == 43) bTimeout43 = true;   // 20261029 ZJH 修复前：这一条的件号是 0
+    }
+    CHECK(bTimeout43);
+    runner.setPublisher(RecordPublisher());   // 20261029 ZJH 摘掉捕获了局部变量的回调
     CHECK(runner.stop() == quartz::foundation::StopResult::Clean);
 }

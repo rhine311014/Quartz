@@ -40,23 +40,25 @@ enum class LinkMsgType : quint16 {
     PartBase     = 15,   // 主 → 从：工位 + 下一件的件号
 };
 
+// 20261031 ZJH 一帧解出来或要编出去的内容，头部的长度与 CRC 由编解码负责
 struct LinkFrame {
-    static constexpr quint16 kProtocolVersion = 1;
+    static constexpr quint16 kProtocolVersion = 1;                 // 20261031 ZJH 当前协议版本，解析器只认这个版本
     static constexpr int     kHeaderBytes     = 16;                // magic4 + ver2 + type2 + seq4 + len4
-    static constexpr int     kCrcBytes        = 4;
+    static constexpr int     kCrcBytes        = 4;                 // 20261031 ZJH 帧尾 CRC-32 占的字节数
     // 20260913 ZJH 单帧载荷上限 64 MiB。图像走 ImageChunk 分片，不靠单帧装整图——
     // 上限存在的意义是让「长度字段被污染」这件事只造成一次拒收，而不是一次大分配
     static constexpr int     kMaxPayload      = 64 * 1024 * 1024;
 
-    quint16     nVersion = kProtocolVersion;
-    LinkMsgType type     = LinkMsgType::Ack;
-    quint32     nSeq     = 0;
-    QByteArray  payload;
+    quint16     nVersion = kProtocolVersion;  // 20261031 ZJH 版本号，缺省填本端协议版本
+    LinkMsgType type     = LinkMsgType::Ack;  // 20261031 ZJH 消息类型，缺省值没有业务含义
+    quint32     nSeq     = 0;                 // 20261031 ZJH 发送端给的序号，应答靠它对上请求
+    QByteArray  payload;                      // 20261031 ZJH 消息体，各类型自己编解码
 };
 
 // 20260913 ZJH CRC-32/IEEE。公开出来是为了能用标准向量单测它——互通性全押在这一个函数上
 quint32 crc32Of(const QByteArray& data);
 
+// 20261031 ZJH 把一帧编成线上字节：magic、头部、载荷、CRC
 QByteArray encodeFrame(const LinkFrame& frame);
 
 // 20260913 ZJH 只给用例用：改过头部字段之后按新内容重算 CRC，
@@ -67,6 +69,7 @@ void rewriteCrcForTest(QByteArray* pWire);
 // 半包与粘包是常态而不是异常，所以解析必须是增量的、且自带重同步
 class FrameParser {
 public:
+    // 20261031 ZJH 解析器的累计计数，排查链路质量用
     struct Stats {
         quint64 nFrames         = 0;   // 成功取出的帧
         quint64 nResyncs        = 0;   // 因为对不上 magic 而向前扫的次数
@@ -76,20 +79,20 @@ public:
         quint64 nDiscardedBytes = 0;   // 重同步时扔掉的字节数
     };
 
-    void  append(const QByteArray& chunk);
+    void  append(const QByteArray& chunk);  // 20261031 ZJH 追加从线上收到的一段字节，切分任意
     // 20260913 ZJH 取下一帧。没有完整帧返回 false；**坏帧在这里就地消化掉**
     // （计数 + 跳过），调用方只会看到好帧
     bool  next(LinkFrame* pOut);
-    Stats stats() const { return m_stats; }
-    int   buffered() const { return static_cast<int>(m_buf.size()); }
+    Stats stats() const { return m_stats; }  // 20261031 ZJH 返回计数的拷贝
+    int   buffered() const { return static_cast<int>(m_buf.size()); }  // 20261031 ZJH 缓冲里还没消化的字节数
 
 private:
     // 20260913 ZJH 向前扫下一个 magic；找不到就把缓冲里「不可能再含 magic 起点」的部分扔掉，
     // 只留最后 3 个字节（magic 可能被切在边界上）。返回是否找到
     bool resync();
 
-    QByteArray m_buf;
-    Stats      m_stats;
+    QByteArray m_buf;  // 20261031 ZJH 收到但还没拼成完整帧的字节
+    Stats      m_stats;  // 20261031 ZJH 各类坏帧与重同步的累计计数
 };
 
 }

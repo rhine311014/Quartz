@@ -21,7 +21,7 @@ struct DeepOcrWord {
 // 20261027 ZJH 深度 OCR（每个节点实例一份，只在工位线程上用）
 class DeepOcrEngine {
 public:
-    enum class Status { Ok, ConfigError, Failed, TimedOut };
+    enum class Status { Ok, ConfigError, Failed, TimedOut };  // 20261031 ZJH 识别结果四态：成功 / 配置错 / 推理出错 / 超时
     // 20261027 ZJH 识别一张图：strModel default / compact，strDevice auto / cpu / gpu，nTimeoutMs 单帧上限（0 = 自动兜底）。
     // 交回 Ok 时 *pWords 是按阅读顺序的词；ConfigError（模型读不到 / 设备不可用）/ Failed（推理出错）写原因；TimedOut 什么都不交
     Status read(const HalconCpp::HImage& hoImage, const QString& strModel, const QString& strDevice, int nTimeoutMs,
@@ -30,7 +30,7 @@ public:
     int     loadCount() const { return m_nLoads; }            // 20261027 ZJH 建过几次（诊断：同参数不重建）
 
 private:
-    bool ensure(const QString& strModel, const QString& strDevice, QString* pWhy);
+    bool ensure(const QString& strModel, const QString& strDevice, QString* pWhy);  // 20261031 ZJH 按模型档与设备建好句柄（参数没变不重建），失败写原因
 
     HalconCpp::HTuple m_hvOcr;          // 深度 OCR 句柄（空 = 没建）
     QString           m_strModel;       // 建的时候的模型档

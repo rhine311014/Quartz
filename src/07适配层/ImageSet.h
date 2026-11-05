@@ -10,15 +10,17 @@
 
 namespace quartz::ui {
 
+// 20261031 ZJH 图集里的一张图
 struct ImageSetEntry {
     QString strPath;    // 绝对路径
     QString strName;    // 相对图集目录的名字（子目录带前缀，如 "NG/b.png"）
-    int     nHint = -1; // 原判定：-1 不知道，0 NG，1 OK
-    quint64 nPartNo = 0;
+    int     nHint = -1;  // 原判定：-1 不知道，0 NG，1 OK
+    quint64 nPartNo = 0;  // 20261031 ZJH 件号（index.json 给的，没有为 0）
 };
 
+// 20261031 ZJH 一个图集：目录加目录下的图
 struct ImageSet {
-    QString                 strDir;
+    QString                 strDir;       // 20261031 ZJH 图集目录
     QVector<ImageSetEntry>  vecEntries;   // 按相对名字排序
 };
 

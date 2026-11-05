@@ -12,34 +12,35 @@
 #include <QString>
 #include <QVector>
 
-namespace quartz::abi { class ResultTable; struct ToolContext; }
+namespace quartz::abi { class ResultTable; struct ToolContext; }  // 20261031 ZJH 前置声明：模板展开只用到它们的引用
 
 namespace quartz::tools {
 
-enum class SendTerminator { None, Cr, Lf, CrLf };
-enum class SendOnMissing  { Fail, Empty };
+enum class SendTerminator { None, Cr, Lf, CrLf };  // 20261031 ZJH 报文结束符：无 / CR / LF / CRLF
+enum class SendOnMissing  { Fail, Empty };         // 20261031 ZJH 占位符取不到值时：整条失败 / 替成空串
 
+// 20261031 ZJH 发送结果的参数：通道、模板、数值格式、结束符、缺字段策略
 class SendResultParams {
 public:
-    static const QVector<abi::ParamSpec>& specs();
-    bool fromSet(const abi::ParamSet& params, QString* pErr);
-    void toJson(QJsonObject& o) const;
-    void fromJson(const QJsonObject& o);
+    static const QVector<abi::ParamSpec>& specs();  // 20261031 ZJH 参数规格表（静态，只建一次）
+    bool fromSet(const abi::ParamSet& params, QString* pErr);  // 20261031 ZJH 装参数（不做校验，恒接受）
+    void toJson(QJsonObject& o) const;              // 20261031 ZJH 参数写成方案文件的 JSON
+    void fromJson(const QJsonObject& o);            // 20261031 ZJH 从方案 JSON 装回
 
-    const QString& channel() const { return m_strChannel; }
-    const QString& templateText() const { return m_strTemplate; }
-    const QString& numberFormat() const { return m_strNumberFormat; }
-    SendTerminator terminator() const { return m_terminator; }
-    SendOnMissing  onMissing() const { return m_onMissing; }
+    const QString& channel() const { return m_strChannel; }  // 20261031 ZJH 通道名（方案 comm 段里定义的）
+    const QString& templateText() const { return m_strTemplate; }  // 20261031 ZJH 报文模板原文
+    const QString& numberFormat() const { return m_strNumberFormat; }  // 20261031 ZJH 数值的 printf 格式
+    SendTerminator terminator() const { return m_terminator; }         // 20261031 ZJH 结束符
+    SendOnMissing  onMissing() const { return m_onMissing; }           // 20261031 ZJH 缺字段时怎么办
 
-    QByteArray terminatorBytes() const;
+    QByteArray terminatorBytes() const;  // 20261031 ZJH 结束符对应的字节
 
 private:
-    QString        m_strChannel;
-    QString        m_strTemplate;
-    QString        m_strNumberFormat = QStringLiteral("%.3f");
-    SendTerminator m_terminator = SendTerminator::Cr;
-    SendOnMissing  m_onMissing = SendOnMissing::Fail;
+    QString        m_strChannel;         // 20261031 ZJH 通道名，缺省空
+    QString        m_strTemplate;        // 20261031 ZJH 报文模板，缺省空
+    QString        m_strNumberFormat = QStringLiteral("%.3f");  // 20261031 ZJH 数值格式缺省三位小数
+    SendTerminator m_terminator = SendTerminator::Cr;           // 20261031 ZJH 结束符缺省 CR
+    SendOnMissing  m_onMissing = SendOnMissing::Fail;           // 20261031 ZJH 缺字段缺省整条失败
 };
 
 // 20260913 ZJH 模板展开，抽成自由函数便于单测（不必造 socket 就能钉住占位符规则）。

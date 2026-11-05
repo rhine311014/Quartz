@@ -55,7 +55,7 @@
 | `FlowCanvasModel.h/.cpp` | 画布的纯模型层（不依赖 `QGraphicsScene`，测试进程可离屏构造）：草稿 `Flow` + 坐标、`addNode` 去重命名 + 缺省参数、`removeNode`、`connect`/`disconnect`（成环拒绝并给出环上节点）、`moveNode` 写回 `dPosX/dPosY`、`autoLayout()`、`validate()`、相对上次应用基线的 `dirty()` | 已落地（U1-b Task 2） |
 | `NodeItem.h/.cpp`（20260918 加**标题条左侧的启用勾选框** `enableBoxRect()` + `setNodeEnabled()`（09-29 由 `setEnabled` 改名，免得遮蔽 QGraphicsItem 的同名非虚函数）停用态压暗、`NodeState::Skipped` 档；▶ 改发 `runRequested` → 画布的 `runOnlyNodeRequested`「只运行本节点」） | N1 卡片 `QGraphicsObject`：标题条按 `ToolCatalog::categoryColor` 上色 + 中文名、两行结果/耗时、左右 `PortItem`、边框按运行结果着色、选中琥珀外框；U1-d Task 3 起标题条右上角多一个 `kHeadH×kHeadH` 的 ▶ 热区（`static runButtonRect()` 是 `paint`/`mousePressEvent`/`mouseReleaseEvent` 三处共用的唯一判据，`TestNodeItemHitZone` 钉住其几何契约）→ 发 `runRequested()` = 「运行到此」；成对重写 press/release 两个事件并**不调基类**，因为基类把选中推迟到 release 才做，只吃 press 挡不住"点 ▶ 顺手改选中"；`state()` 是给一次性驱动程序断言用的只读访问器 | 已落地（U1-b Task 3）；U1-d Task 3 加 ▶「运行到此」 |
 | `WireItem.h/.cpp` | 三次贝塞尔 `QGraphicsPathItem` 连线；NG 变红；悬停加粗；可选中删除 | 已落地（U1-b Task 3） |
-| `FlowCanvas.h/.cpp` | `QGraphicsView`/`QGraphicsScene` 场景层：按模型重建场景（`rebuildScene`）、拖动/连线/删除/重命名/右键菜单/缩放/平移/框选/适配（`fitAll`）；运行态着色 `applyBriefs`/`clearBriefs`；按名字选中节点 `selectNode`；成环高亮 `highlightCycle`。用户的每个动作都先转成一次模型调用，模型拒绝就不改场景图形。U1-d Task 3 新增信号 `runToNodeRequested(strName)`（卡片 ▶ 与右键菜单「运行到此」两个入口，菜单项置顶 + 分隔线；名字由 lambda 里 `pItem->nodeName()` 现问，不捕获建卡片时的旧名）。`setSelectionLocked` 在 U1-d Task 6 之后**无生产调用方**（编辑器不再进入 ROI 编辑），按裁定保留接口并在声明处注明 | 已落地（U1-b Task 3，修复轮 1 收紧交互边界）；U1-d Task 3 加「运行到此」 |
+| `FlowCanvas.h/.cpp` | `QGraphicsView`/`QGraphicsScene` 场景层：按模型重建场景（`rebuildScene`）、拖动/连线/删除/重命名/右键菜单/缩放/平移/框选/适配（`fitAll`）；运行态着色 `applyBriefs`/`clearBriefs`；按名字选中节点 `selectNode`；成环高亮 `highlightCycle`。用户的每个动作都先转成一次模型调用，模型拒绝就不改场景图形。U1-d Task 3 新增信号 `runToNodeRequested(strName)`（卡片 ▶ 与右键菜单「运行到此」两个入口，菜单项置顶 + 分隔线；名字由 lambda 里 `pItem->nodeName()` 现问，不捕获建卡片时的旧名）。`setSelectionLocked` 在 U1-d Task 6 之后**无生产调用方**（编辑器不再进入 ROI 编辑），按裁定保留接口并在声明处注明。10-29 插入接进链里（`takeOverSuccessors`）、删中间节点自动接回前后（`removeNodeInternal`，见「连线即数据」表） | 已落地（U1-b Task 3，修复轮 1 收紧交互边界）；U1-d Task 3 加「运行到此」 |
 | `ToolBox.h/.cpp` | 按 `ToolCatalog` 分类的折叠列表 + 搜索框；拖拽 MIME `application/x-quartz-tooltype`（`FlowCanvas::kMimeToolType`） | 已落地（U1-b Task 4） |
 | `EditorToolBar.h/.cpp` | 编辑器顶栏（固定高 44）：工位下拉 · 试跑一帧 · 保存 · 主题 · 提示区（「应用到运行」按钮与 `setApplyPending` 高亮 20261004 删除）；`setStationEnabled`/`setCurrentStation`/`setSolutionName` 供 `FlowEditController` 驱动，不必绕 `findChild`；U1-d Task 3 加 `setTrialRunEnabled(bool)`（本地试跑忙态时禁「试跑一帧」），修复波 I3 加三参重载 `setHint(text, bError, bSticky)`——`bSticky` 为真时停掉 5 秒自清计时器（本地试跑可能挂几十秒，提示先没了会像卡死），两参版本委托三参传 `false`，既有调用点行为逐字不变。`setStationEnabled` 在 U1-d Task 6 之后无生产调用方，按裁定保留 | 已落地（U1-b Task 4，接口补于修复轮 1）；U1-d Task 3 + 修复波 |
 | `PreviewStrip.h/.cpp` | 第二个 `HalconView` + 「确定/取消」（ROI 编辑期可见）+ 区域编辑条 + 该节点检查项一行摘要；「冻结」按钮与 `setFreezeEnabled` 已于 09-16 按用户指令删除，视图级 `setFrozen` 保留；可拖高（外层 `QSplitter`）。**U1-d 起同一个类有两个宿主**：编辑器里它退化成「只看不编」（Task 6 显式 `setRoiButtonsVisible(false)`、区域条保持缺省 Hidden）；节点设置窗口里它经 `节点设置/PreviewStripSetupView` 适配成 `ISetupView`，承担全部图上交互。本类自身 U1-d 未改一行；**09-30 框选条**（标题行与图像之间，`setRoiBarEnabled` 启用后常驻）：列节点的 Roi 参数按钮、框时出确定 / 取消、常驻「适应窗口」；标题改 ElidedChip；**09-30 方案 G**：框选条撤掉，工具并进标题行「数值框 ｜ − % + 适应 ｜ ◇ ROI ▾ ｜ 完成 取消」（照猫头鹰），数值框顶替像素读数 | 已落地（U1-b Task 4，接口补于修复轮 1） |
@@ -89,6 +89,9 @@
 `QHash<QPair<QRgb,int>,QIcon>` 按「颜色+dpr 百分位」缓存，避免每次刷新都新建 `QPixmap`），从 U1-a `RailBar.cpp` 里画工位/
 节点状态圆点的文件内 `static` 实现抽出，供 `RailBar`（状态圆点，`Qt::DecorationRole`）与 `编辑器/ToolBox`（工具分类圆点）
 共用，两处不再各画一份；inline 函数被多个 `.cpp` ODR 合并后，函数内 `static QHash` 缓存全程序唯一一份。
+（20261028 ZJH P3-z 订正：`编辑器/ToolBox` 已不用圆点——类别行改挂「类别色方块 + 白色类别图标」（`主题/Icons.h` 的 `themedTileIcon`）；
+`dotIcon` 现在的用户是 `RailBar`、`编辑器/FlowListView`、`设备页/CommPage`、`节点设置/ModelPage`。）
+（20261104 ZJH S2 订正：`编辑器/FlowListView` 的行改由代理画成小卡片，状态点自己画，不再用 `dotIcon`。）
 
 ## 连线即数据（2026-09-18 P1，用户对照参考软件 XXVision）
 
@@ -98,7 +101,7 @@ XXVision 的连线是端口对端口、**带数据**；我们的连线只定执�
 | 落点 | 做了什么 |
 |---|---|
 | `编辑器/ImageBinding.h/.cpp`（新） | 纯函数三件套：`nodeTakesImageInput` / `nodeEmitsImage` 按**算子规格**判（不按类型名硬编码）；`imageKeyForUpstream` 沿首前驱链上溯——上游出图就接它，不出图就**继承它读的那张**（停在第一跳会给出「形状匹配.image」这种不存在的键）。带环保护：正在编辑的草稿可能成环，界面线程不能转死循环 |
-| `编辑器/FlowCanvas` | 连线成功后 `bindImageInputAfterConnect`；删中间节点时先算好"它的下游该改读谁"再删（删完就问不到上下游关系了）。两处都与原动作打成一个宏，撤销一次回到动作之前 |
+| `编辑器/FlowCanvas` | 连线成功后 `bindImageInputAfterConnect`；删中间节点时先算好"它的下游该改读谁"再删（删完就问不到上下游关系了）。两处都与原动作打成一个宏，撤销一次回到动作之前。**10-29 起删中间节点还自动接回前后**（审核 A8-2，用户拍板，与插入「接进链里」对称）：后继 C 的入边里 B→C 原位换成 P1→C（P1 = 被删节点的首前驱，C 的首前驱位置不变 = 基准与连图继承照旧；P1→B 带分支标记的新边带同一个），其余前驱追加 Pk→C；已有的边不重复加、锁着的后继不接；被删的是条件时它的支不接回。接回、删除、改读图同一个宏 |
 | `编辑器/FlowCommands` | `SetImageInputCommand`：改「输入图键」可撤销，旧值为空串（老方案没这个键）也照样记 |
 | `01视觉内核/ToolRegistry` | 加带缓存的 `outputFields(typeName)`，与 `paramSpecs` 逐句同款（锁外构造）——画一根线要问好几次"谁出图" |
 | `运行画面/PropertyModel` | 「输入图键」从专家档裸文本框改成现场档**下拉框**，候选按流程现算（**不**进 ParamSpec：那会让同一算子在不同工位有不同规格，主从参数签名对不上）；当前值指向已删节点时照样列出并标注 |
@@ -236,4 +239,15 @@ XXVision 的连线是端口对端口、**带数据**；我们的连线只定执�
 - **报警 / 日志 / 历史 / 对位四块面板构造后换父到中央区**：Q14a 自由摆放只 `setGeometry` 不换父，原来它们以窗口为父，单独摆上屏会被顶栏高度错开。
 - **状态色**：`colorSelected` 改蓝（原来与超时同一种琥珀）；超时 / 刚出了超时改用 `colorWarnText`；检查项缺值行改淡红（与 NG 同一族）；报警面板警告行改琥珀；设备页的 Bootstrap 横幅与写死的红改取令牌。
 - **对话框标题栏随主题深浅**：只给顶层窗口设 DWM 深色标题栏属性（`Theme::installTitleBarFollower`）。**不要用 `QStyleHints::setColorScheme`**：实机看过，它把 Windows 原生样式切到深色变体，勾选框画成「_|」、树的展开符号也变了。
-- **「添加工具…」免连线**：与工具库双击同一条路（`insertTool`：插到选中工具下方、自动连好）；向导骨架也逐个 `insertTool`、整串接进流程。
+- **「添加工具…」免连线**：与工具库双击同一条路（`insertTool`）。（20261103 位置修正已删，插进来自动接来源那一套随它删掉）**10-29 起接进链里**（用户 10-29「新加工具只能在末尾，不能在中插入」）：插在选中的 A 后面 = A→新→B（新工具接管 A 的普通后继，原位换线；新工具出图的话后继改读它的图；A 是条件时不接管、新开一支），一个宏一次撤销；右键另有「插入并列分支」（挂在 A 旁边、不接管）。选中的在群组里（点群组框时画布选的是有图的成员）锚点换成群组拓扑序最后一个成员，与工具流程右键 / 拖放同一个函数（`FlowGroups::insertAnchorFor` / `groupTailMember`），新工具接在整个群组之后、群组照样收得起来。向导骨架也逐个 `insertTool`、整串接进流程。删中间工具自动接回前后，见上面「连线即数据」表里 `编辑器/FlowCanvas` 那一行。
+
+## 位置修正现场可用（F2，2026-11-01）——2026-11-03 随位置修正整个删掉，只留「跟随看得见」
+
+- **已删（2026-11-03，用户「位置修正老是要跑一帧……或者你把位置修正删了，所有形状匹配、轮廓匹配后面的工具都会根据粗定位来修正」）**：插进来自动接来源（`FlowCanvas::setLinkHook` / `autoWireFixtures` / `fixtureAutoSource`）、来源下拉（`fixtureSourceCandidates` / `chooseFixtureSource`）、黄条「把这一帧设为基准」（`WsTeachBar` / `teachFixtureBase` / `abi/FixtureRef.h`）连同算子一起删。匹配自己就发基准，下游沿首前驱接力跟它走；老方案装载时 `01视觉内核/RetiredTools` 摘掉位置修正、前后接上、报警一次（来源「工具退役」）并记审计
+- **跟随看得见**：跟随基准的工具在标题条右侧写「跟随：X」（`WsModel::strFollowBase` = `NodeRefs::baseProducerOf`，与引擎 `producesBase` 同口径）
+
+## 生产出厂与新建方案相机（调机界面重排 P4，2026-11-04，设计 `docs/superpowers/specs/2026-11-03-quartz-field-layout-design.md` §4 P4）
+
+- **生产出厂去掉左栏**：`ScreenLayout::defaultLayout` 里工位节点栏隐藏（留在原格，「界面」里从控件库放回），画面 0–8 列通高、多工位按 `gridShape` 并排，右栏不变。装配出厂照旧带左栏（装配工位在生产网格里没有格子，只能从左栏选），从 `ScreenLayout::railFactoryLayout`（11-04 之前的检测出厂）出发。
+- **已存过的布局不动**：出厂分两代、只在自己那一代里换（`adaptUiDocToSolution`）——没有左栏的新检测出厂 ↔ 装配出厂；带左栏的各套（`railFactoryLayout`、更老的三套、装配出厂）↔ 带左栏的检测出厂 / 装配出厂。存过的布局都是带左栏那一代，读回来换来换去左栏照旧；文件一个字不改写（适配不落盘）。`RunWindow` 记着 `setUiDoc` 收到的原样（`m_uiDocSource`），方案重铺时从它重新适配。
+- **新建方案框相机小签**：检测行的相机 = 一排小签 +「＋ 加相机 ▾」（列相机目录与「空着（之后再接）」，可直接打新名字回车），台数 = 小签个数（1–8，替代原来的台数框）；空着的按 `slotCamerasOf` 起新名字、建成模拟相机，之后在图像源里接真相机。对位行的拍照位置数照旧。

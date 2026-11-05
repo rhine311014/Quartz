@@ -13,9 +13,9 @@ namespace quartz::host {
 
 // 20260913 ZJH 底图描述：紧凑排列的像素块。1 通道按灰度铺开成三通道，3 通道按 RGB 直接用
 struct BaseImage {
-    const unsigned char* pData    = nullptr;
-    int                  nWidth   = 0;
-    int                  nHeight  = 0;
+    const unsigned char* pData    = nullptr;  // 20261031 ZJH 像素块首地址（只读，为空表示没有底图）
+    int                  nWidth   = 0;        // 20261031 ZJH 图宽（像素）
+    int                  nHeight  = 0;    // 20261031 ZJH 图高（像素）
     int                  nChannels = 0;   // 1 或 3
     int                  nStride  = 0;    // 每行字节数
 };

@@ -15,14 +15,15 @@
 #include "AsmToolRegistry.h"      // 注册内置工具
 #include "AsmTrunk.h"             // 主干生成、位置工位
 #include "AssemblyAssembler.h"    // 被测：组合根
-#include "BvRoughModel.h"         // 粗定位模板参数（位置工位的 Mark 节点）
 #include "FakePlc.h"              // PLC 命令字端到端
 #include "PluginHost.h"           // 插件（图像源、粗定位、条件）
 #include "SimCamera.h"            // SimCameraConfig
 #include "SolutionAssembler.h"    // 装配器
+#include <HalconCpp.h>            // 20261104 ZJH P5-5 写图片文件夹里的图
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFile>              // 20261102 ZJH 第 2 刀 P3：写坏的源文件
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -111,6 +112,65 @@ TEST_CASE("Q1-11 组合根: 主干被改过的方案装配期点名拒绝；位�
     sa.stopAll();
 }
 
+// 20261104 ZJH P5-5（用户 11-04「创建对位工位只能选你写死的文件，没办法像检测一样选自己的文件」）：位置工位读图片文件夹 / 单张图片也能装配
+// （原来点名拒「要软触发、从相机取图」）；仍要软触发——连续触发的照旧点名拒
+TEST_CASE("P5-5 assembler: a position station reading an image folder or a single image assembles (soft trigger); a continuous one is still refused by name") {
+    ImageRig rig(1);
+    AssemblyDef def;
+    REQUIRE(assemblyDefOf(*rig.sol.station(QStringLiteral("装配1")), &def, nullptr));
+    REQUIRE(def.vecPositions.size() >= 2);
+    const QString strPos0 = positionStationOf(QStringLiteral("装配1"), def.vecPositions.at(0));   // 20261104 ZJH 第一个位置工位：改读文件夹
+    const QString strPos1 = positionStationOf(QStringLiteral("装配1"), def.vecPositions.at(1));   // 20261104 ZJH 第二个：改读单张图片
+    const QString strDir = rig.strRoot + QStringLiteral("/p55_imgs");                              // 20261104 ZJH 图片文件夹
+    REQUIRE(QDir().mkpath(strDir));
+    {
+        HalconCpp::HImage img;
+        img.GenImageConst("byte", 64, 48);
+        img.WriteImage("png", 0, (strDir + QStringLiteral("/a_01.png")).toStdString().c_str());
+        img.WriteImage("png", 0, (strDir + QStringLiteral("/a_02.png")).toStdString().c_str());
+    }
+    // 20261104 ZJH 第一个图像源改成文件夹、第二个改成单张图片（同六步页 ① 卡上那一下写的键）
+    auto fnSetSource = [&rig](const QString& strSt, const QString& strSource, const QString& strPath) {
+        StationDef* pSt = rig.sol.station(strSt);
+        REQUIRE(pSt);
+        for (quartz::vision::FlowNode& n : pSt->flow.nodes) {
+            if (n.strType != QLatin1String("ImageSource")) continue;
+            n.params.set(QStringLiteral("source"), strSource);
+            n.params.set(QStringLiteral("imageFile"), strPath);
+            return;
+        }
+        FAIL("no image source in " << strSt.toStdString());
+    };
+    fnSetSource(strPos0, QStringLiteral("folder"), strDir);
+    fnSetSource(strPos1, QStringLiteral("file"), strDir + QStringLiteral("/a_01.png"));
+    {
+        SolutionAssembler sa(rig.registry);
+        AssemblyAssembler asmAsm(rig.pDir);
+        asmAsm.setDataRoot(rig.strRoot);
+        QString strErr;
+        REQUIRE(asmAsm.prepare(rig.sol, &strErr));
+        REQUIRE(sa.build(rig.sol, quartz::vision::SimCameraConfig(), &strErr));
+        INFO(strErr.toStdString());
+        CHECK(asmAsm.build(rig.sol, sa, &strErr));   // 20261104 ZJH 读盘的位置工位装得上
+        CHECK(asmAsm.isActive());
+        asmAsm.stop();
+        sa.stopAll();
+    }
+    // 20261104 ZJH 连续触发的读盘位置工位：照旧点名拒（位置要按一下出一帧）
+    rig.sol.station(strPos0)->trigger = quartz::vision::TriggerMode::Continuous;
+    {
+        SolutionAssembler sa(rig.registry);
+        AssemblyAssembler asmAsm(rig.pDir);
+        asmAsm.setDataRoot(rig.strRoot);
+        QString strErr;
+        REQUIRE(asmAsm.prepare(rig.sol, &strErr));
+        REQUIRE(sa.build(rig.sol, quartz::vision::SimCameraConfig(), &strErr));
+        CHECK_FALSE(asmAsm.build(rig.sol, sa, &strErr));
+        CHECK(strErr.contains(strPos0));
+        sa.stopAll();
+    }
+}
+
 TEST_CASE("Q1-11 PLC 命令字端到端: FakePlc（Modbus TCP）写命令 5 → 状态 1 → 全流程 → 结果字 + 状态 2 → 清命令 → 状态 0") {
     quartz::test::FakePlc plc(quartz::test::FakePlc::Dialect::ModbusTcp, 1024);
     QString strErr;
@@ -151,25 +211,17 @@ TEST_CASE("Q1 评审 I1 停机时动作在跑：组合根先中止、把被中�
     plc.stop();
 }
 
-TEST_CASE("Q1 评审 I3 改拍照位置表的组合根那一跳：忙时拒、方案不动；闲时只换位置行（品种保留）、全量重装、装完照常跑；重装没成表照样进方案并告警；换品种经中枢通知组合根") {
+TEST_CASE("Q1 评审 I3 改拍照位置表的组合根那一跳：忙时拒、方案不动；闲时只换位置行（品种保留）、全量重装、装完照常跑；重装没成表照样进方案并告警；引擎变量按配方的资产前缀存（第 2 刀）") {
     ImageRig rig(2, false, 0, 300);
     rig.start();
     const QString strSt = QStringLiteral("装配1");
-    // 20261010 ZJH ① 换品种：经中枢 → 组合根的品种出口收到（main 据此写回方案、记审计）
-    QVector<int> vecSink;          // 20261010 ZJH 收到的品种号
-    QVector<AsmSource> vecSrc;     // 20261010 ZJH 收到的来源
-    rig.pAsm->setProductSink([&](const QString& strStation, int nProduct, const QString&, const QString&, AsmSource eSrc) {
-        if (strStation == QStringLiteral("装配1")) {
-            vecSink << nProduct;
-            vecSrc << eSrc;
-        }
-    });
+    // 20261102 ZJH 第 2 刀 P2（U1 / D1）：① 换品种去掉了——引擎变量落在这份方案的资产前缀下（老整份方案 = assets），owner = 资产前缀
     AsmErr eErr = AsmErr::None;
     QString strMsg;
-    REQUIRE(rig.pAsm->hub(strSt)->selectProduct(1, &eErr, &strMsg));
-    REQUIRE(vecSink == QVector<int>{1});
-    CHECK(vecSrc.value(0) == AsmSource::Manual);
-    REQUIRE_MESSAGE(setAssemblyProduct(&rig.sol, strSt, 1, &strMsg), strMsg.toStdString());   // 20261010 ZJH main 的品种出口做的事
+    REQUIRE(rig.pAsm->runtime(strSt) != nullptr);
+    CHECK(rig.pAsm->runtime(strSt)->vars().owner() == QStringLiteral("assets"));
+    CHECK(rig.pAsm->runtime(strSt)->vars().filePath().endsWith(QStringLiteral("/assets/assembly/装配1/vars.json")));
+    CHECK(rig.pAsm->runtime(strSt)->def().nProduct == 0);   // 20261102 ZJH 品种表只读：照方案
     // 20261010 ZJH ② 忙时改表：拒、方案不动、不重装
     quint64 nReq = 0;
     REQUIRE(rig.pAsm->hub(strSt)->fire(AsmRequest{AsmAction::Full, AsmSource::Manual, -1, 0}, &nReq, &eErr, &strMsg));
@@ -203,11 +255,11 @@ TEST_CASE("Q1 评审 I3 改拍照位置表的组合根那一跳：忙时拒、�
     CHECK(nAfter == 1);
     AssemblyDef got;
     REQUIRE(assemblyDefOf(*rig.sol.station(strSt), &got, &strMsg));
-    CHECK(got.nProduct == 1);                                             // 20261010 ZJH 品种保留
+    CHECK(got.nProduct == 0);                                             // 20261010 ZJH 品种保留（20261102 ZJH 第 2 刀：只读、照方案）
     REQUIRE(got.vecPositions.size() == vecRows.size());
     CHECK(got.vecPositions.first().strName == vecRows.first().strName);   // 20261010 ZJH 行序跟着改了
     REQUIRE(rig.pAsm->runtime(strSt) != nullptr);
-    CHECK(rig.pAsm->runtime(strSt)->def().nProduct == 1);                 // 20261010 ZJH 重装后的运行时也在品种 2
+    CHECK(rig.pAsm->runtime(strSt)->vars().owner() == QStringLiteral("assets"));   // 20261102 ZJH 重装后照旧是这份配方的引擎变量
     const AsmCompletion c = rig.fire(AsmAction::Full);                    // 20261010 ZJH 装完照常跑
     INFO("错误：", c.strErr.toStdString());
     CHECK(c.bOk);
@@ -537,4 +589,79 @@ TEST_CASE("Q9a-T3 wizard channel lists: text channels are not word channels; asm
     CHECK(quartz::app::asmWordChannels(comm) == QStringList{QStringLiteral("PLC1"), QStringLiteral("PLC2")});
     CHECK(quartz::app::asmTextChannels(comm) == QStringList{QStringLiteral("arm1")});
     CHECK(quartz::app::asmTextChannels(QJsonObject()).isEmpty());
+}
+
+// 20261102 ZJH 第 2 刀 P3（D2；评审 Spec c1–c3）：另存为新配方时各装配工位的引擎变量——照抄当前抄基准 / 补偿、清 EWMA；源配方还没迁过时读旧的当前品种文件；
+// 源文件坏了只按空读、不另存 .bad（另存为不动源配方）；全部缺省写一份空的（挡住旧品种文件之后迁进来）；普通工位不碰
+TEST_CASE("k2-P3 fork assembly vars for a new recipe: copy keeps references and offsets and drops EWMA, falls back to the unmigrated legacy file, never touches a bad source, all-defaults writes an empty file") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const QString strRoot = tmp.path();
+    quartz::vision::Solution sol = quartz::vision::Solution::makeEmpty(QStringLiteral("分叉"));
+    AssemblyDef def;
+    def.lstProducts = {QStringLiteral("A"), QStringLiteral("B")};
+    def.nProduct = 1;   // 20261102 ZJH 记着的当前品种 B
+    for (const QString& strName : {QStringLiteral("装配1"), QStringLiteral("装配2"), QStringLiteral("装配3")}) {
+        quartz::vision::StationDef st;
+        st.strName = strName;
+        storeAssemblyDef(&st, def);
+        sol.stations.push_back(st);
+    }
+    quartz::vision::StationDef plain;   // 20261102 ZJH 普通工位：不碰
+    plain.strName = QStringLiteral("检测A");
+    sol.stations.push_back(plain);
+    QString strErr;
+    // 20261102 ZJH 装配1：源配方 assets/甲 有文件（基准 + 补偿 + 学过的 EWMA）
+    {
+        AsmVarsStore src(asmRecipeVarsFile(strRoot, QStringLiteral("assets/甲"), QStringLiteral("装配1")), QStringLiteral("assets/甲"));
+        src.update([](AsmVarsData& d) {
+            d.mapRefs.insert(QStringLiteral("装配1·上料1"), AsmRefPose{10.0, 20.0, 0.5, QStringLiteral("相机1"), QString()});
+            d.vecOffsetGroups[0].dX = 0.25;
+            d.ewma.nUpdates = 9;
+        });
+        REQUIRE(src.save(&strErr));
+    }
+    // 20261102 ZJH 装配2：源配方还没有文件，旧的当前品种 B 那份在（A 那份不该被用）
+    {
+        const QString strData = strRoot + QStringLiteral("/assembly/装配2");
+        AsmVarsStore b(asmLegacyProductVarsFile(strData, QStringLiteral("B")), QString());
+        b.update([](AsmVarsData& d) { d.vecOffsetGroups[0].dX = 0.5; });
+        REQUIRE(b.save(&strErr));
+        AsmVarsStore a(asmLegacyProductVarsFile(strData, QStringLiteral("A")), QString());
+        a.update([](AsmVarsData& d) { d.vecOffsetGroups[0].dX = 9.0; });
+        REQUIRE(a.save(&strErr));
+    }
+    // 20261102 ZJH 装配3：源配方的文件是坏的
+    const QString strBad = asmRecipeVarsFile(strRoot, QStringLiteral("assets/甲"), QStringLiteral("装配3"));
+    REQUIRE(QDir().mkpath(QFileInfo(strBad).absolutePath()));
+    {
+        QFile f(strBad);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("{ broken");
+    }
+    QStringList lstWarn;
+    quartz::app::forkAssemblyRecipeVars(sol, strRoot, QStringLiteral("assets/甲"), QStringLiteral("assets/乙"), true, nullptr, &lstWarn);
+    CHECK(lstWarn.isEmpty());
+    auto fnRead = [&](const QString& strSt, const QString& strPrefix) {   // 20261102 ZJH 读新配方那一份
+        AsmVarsStore s(asmRecipeVarsFile(strRoot, strPrefix, strSt), strPrefix);
+        QString strW;
+        s.load(&strW);
+        return s.snapshot();
+    };
+    const AsmVarsData d1 = fnRead(QStringLiteral("装配1"), QStringLiteral("assets/乙"));
+    CHECK(d1.mapRefs.value(QStringLiteral("装配1·上料1")).dY == 20.0);
+    CHECK(d1.vecOffsetGroups[0].dX == 0.25);
+    CHECK(d1.ewma.nUpdates == 0);                                  // 20261102 ZJH EWMA 清掉
+    CHECK(fnRead(QStringLiteral("装配2"), QStringLiteral("assets/乙")).vecOffsetGroups[0].dX == 0.5);   // 20261102 ZJH 旧的当前品种 B 那份
+    CHECK(QFileInfo::exists(asmRecipeVarsFile(strRoot, QStringLiteral("assets/乙"), QStringLiteral("装配3"))));   // 20261102 ZJH 坏源：写空的
+    CHECK_FALSE(QFileInfo::exists(strBad + QStringLiteral(".bad")));   // 20261102 ZJH 源配方目录不动
+    CHECK_FALSE(QFileInfo::exists(asmRecipeVarsFile(strRoot, QStringLiteral("assets/乙"), QStringLiteral("检测A"))));   // 20261102 ZJH 普通工位不碰
+    // 20261102 ZJH 全部缺省：写空的（有文件，之后不会被旧品种文件迁进来）
+    quartz::app::forkAssemblyRecipeVars(sol, strRoot, QStringLiteral("assets/甲"), QStringLiteral("assets/丙"), false, nullptr, &lstWarn);
+    const QString strEmpty = asmRecipeVarsFile(strRoot, QStringLiteral("assets/丙"), QStringLiteral("装配2"));
+    REQUIRE(QFileInfo::exists(strEmpty));
+    CHECK(fnRead(QStringLiteral("装配2"), QStringLiteral("assets/丙")).vecOffsetGroups[0].dX == 0.0);
+    CHECK(fnRead(QStringLiteral("装配1"), QStringLiteral("assets/丙")).mapRefs.isEmpty());
+    QString strNote;
+    CHECK_FALSE(asmMigrateLegacyVars(strEmpty, strRoot + QStringLiteral("/assembly/装配2"), QStringLiteral("B"), &strNote));   // 20261102 ZJH 有文件：不迁
 }

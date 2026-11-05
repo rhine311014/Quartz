@@ -38,12 +38,42 @@ struct SiblingRecipes {
 bool addInspectionStation(vision::Solution* pSol, const vision::StationDef& st, const AssemblyAssembler* pAsm, const StationEditHooks& hooks, QString* pErr);
 
 // 20261024 ZJH 加对位工位：产线闸 → createAssembly（装配工位 + 位置工位 + 主干 + 卡槽、重装、收尾）。返回同上
+// 20261104 ZJH P5-5：strImageSource / strImageFile 非相机——建好之后、重装之前名下每个位置工位都读它（加工位框选了图片文件夹 / 单张图片）
 bool addAlignStation(vision::Solution* pSol, const QString& strName, const assembly::AssemblyDef& def, const AssemblyAssembler* pAsm,
-                     const StationEditHooks& hooks, QString* pErr);
+                     const StationEditHooks& hooks, QString* pErr, const QString& strImageSource = QString(), const QString& strImageFile = QString());
 
 // 20261024 ZJH 左栏「＋ 加工位」交来的一行（检测 / 对位、名字、相机、拍照位置数）：产线闸 → 行检查（同「新建方案」框）→
 // 方案里没有的相机名记成模拟相机（拒了退掉，方案一个字节不动）→ 检测 addInspectionStation / 对位 addAlignStation（运动输出模拟）。返回同上
 bool addStationRow(vision::Solution* pSol, const ui::NewStationRow& row, const AssemblyAssembler* pAsm, const StationEditHooks& hooks, QString* pErr);
+
+// 20261103 ZJH 用户 11-03「我无法配置单工位 4 相机，你这个只能单工位单相机」：图像源页「＋ 加一台相机 / 移除 / 读哪台 → 新增一台相机」的组合根那一跳。
+// 工位相机表是结构（每台都拍、凑组），改了要整份重装，同增删工位的口径：产线闸 → 装配工位动作进行中拒 → 工位要是本机、相机来源、单帧采集的检测工位
+// （对位工位的相机在拍照位置表里改、从机的在主机改、读文件的没有相机、多帧采集只拍第一台）→ 方案里没有的相机名记成模拟相机 → 换相机表 →
+// 顺带把一个图像源改读某台（strSourceNode 非空；空相机 = 第一台）→ 重装 → 收尾。去掉的相机还有图像源在读（顺带改的那一个除外；
+// 同一流程别的配方里的也算）就拒、点名；改完会带进新的相机绑定问题（共用一台相机的工位触发方式不同等，同 bindingProblems）也拒。
+// 拒了方案一个字节不动（刚记的模拟相机退掉）。返回真 = 已改（*pErr 非空时是附带的告警：重装没成）
+struct StationCameraEdit {
+    QString     strStation;        // 20261103 ZJH 工位
+    QStringList lstCameras;        // 20261103 ZJH 改后的相机表（第一台是主帧）
+    QString     strSourceNode;     // 20261103 ZJH 顺带改读哪台的图像源（空 = 不改）
+    QString     strSourceCamera;   // 20261103 ZJH 它改读的相机（空 = 第一台）
+    SiblingRecipes sib;            // 20261103 ZJH 评审 Important：同一流程的配方文件（移除相机时查别的配方里有没有图像源在读它；空 = 不查）
+};
+bool setStationCamerasOnLine(vision::Solution* pSol, const StationCameraEdit& edit, const AssemblyAssembler* pAsm, const StationEditHooks& hooks, QString* pErr);
+
+// 20261103 ZJH U5（11-02 裁定「图像源页签能换相机、改触发，与设备页写同一处、进栈」）：图像源页改工位的触发方式。
+// 没变 = 真（不过闸、不重装）→ 产线闸 → 装配动作空闲 → 只改本机检测工位（对位工位、从机工位说去哪改）→ 只改成连续 / 软触发 / 硬触发
+//（同设备页总列的三种：改成 IO 要选设备与线号、通信触发还没接上、硬触发同步在装配向导里配，各说去哪 / 为什么；此刻是 IO / 通信的能改走）
+// → 绑定预检（共用一台相机的工位触发方式要一致，副本上算）→ Solution::setStationTrigger（超时、边沿、延时照旧，同设备页写的那一处）→ 整份重装 → 收尾
+bool setStationTriggerOnLine(vision::Solution* pSol, const QString& strStation, vision::TriggerMode mode, const AssemblyAssembler* pAsm,
+                             const StationEditHooks& hooks, QString* pErr);
+
+// 20261104 ZJH P3a（设计 2026-11-03-quartz-field-layout-design §4 P3「等帧超时进右栏」）：图像源工具页右栏改工位的等帧超时（毫秒）。
+// 没变 = 真（不过闸、不重装）→ 范围 1–kStationTimeoutMaxMs → 产线闸 → 装配动作空闲 → 只改本机检测工位（对位工位、从机工位说去哪改）
+// → Solution::setStationTrigger（触发方式、边沿、延时照旧，同设备页写的那一处）→ 整份重装（运行器构造时抄一份工位定义，不重装不生效）→ 收尾
+inline constexpr int kStationTimeoutMaxMs = 600000;   // 20261104 ZJH 等帧超时上限 10 分钟（挡手滑多打几个 0；现场最慢的硬触发也在秒级）
+bool setStationTimeoutOnLine(vision::Solution* pSol, const QString& strStation, int nTimeoutMs, const AssemblyAssembler* pAsm,
+                             const StationEditHooks& hooks, QString* pErr);
 
 // 20261024 ZJH 删工位：产线闸 → 检测工位走 removeStation、装配工位走 removeAssembly（连它的位置 / 记录工位）→ 清同一流程其它配方文件里
 // 被删的这些工位的参数键（P2a-4：同名再建时不让旧键被新节点捡回去；记一条审计）→ 重装 → 收尾。返回同上（清不成的那几份写进告警）

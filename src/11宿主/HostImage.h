@@ -17,20 +17,22 @@
 
 namespace quartz::host {
 
+// 20261031 ZJH 裸像素视图：描述一幅 8 位图的宽、高、通道数，以及每个通道的像素指针与行距
 struct RawImageView {
+    // 20261031 ZJH 一个通道（平面）：持有保命的单通道图，外加像素首地址与行距
     struct Plane {
         // 20260913 ZJH hoChannel 必须跟着指针一起留在作用域里：AccessChannel 返回的是与母图
         // **共享像素**的单通道图，「指针的来源对象已经析构」在 HALCON 的引用计数下是纸面上的运气
         HalconCpp::HImage    hoChannel;
-        const unsigned char* pData  = nullptr;
+        const unsigned char* pData  = nullptr;  // 20261031 ZJH 该通道像素的首地址（只读，数据来自上面的 hoChannel）
         Hlong                nPitch = 0;   // 相邻两行行首之间的字节距
     };
-    std::vector<Plane> planes;
-    int nWidth    = 0;
-    int nHeight   = 0;
-    int nChannels = 0;
+    std::vector<Plane> planes;             // 20261031 ZJH 各通道平面：灰度图 1 个，彩色图依次是 R、G、B
+    int nWidth    = 0;                     // 20261031 ZJH 图宽（像素）
+    int nHeight   = 0;                     // 20261031 ZJH 图高（像素）
+    int nChannels = 0;   // 20261031 ZJH 通道数，只会是 1 或 3
     int nStride   = 0;   // 目标缓冲的每行字节数 = nWidth × nChannels（紧凑排列，无填充）
-    int bytes() const { return nStride * nHeight; }
+    int bytes() const { return nStride * nHeight; }  // 20261031 ZJH 紧凑排列时的总字节数 = 每行字节数乘图高
 };
 
 // 20260913 ZJH 返回的视图只在它自己活着期间有效（planes 里存着保命的 HImage）。

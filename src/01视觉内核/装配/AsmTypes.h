@@ -13,9 +13,9 @@ enum class AsmAction : int {
     Compute = 3,   // 20261010 ZJH 计算
     Recheck = 4,   // 20261010 ZJH 复检
     Full = 5,      // 20261010 ZJH 全流程：拍目标 → 闭环对位 → 复检
-    Calibrate = 6, // 20261011 ZJH Q2a-T5 标定：平台走位 → 九点求解 → 存标定（设计 §4、§7）
+    Calibrate = 6,  // 20261011 ZJH Q2a-T5 标定：平台走位 → 九点求解 → 存标定（设计 §4、§7）
     // 20261013 ZJH Q9c-T3 拾取段两个动作（设计 docs/superpowers/specs/2026-10-13-quartz-q9c-pick-place-design.md §4、裁定 Q9c-R6）
-    PickTeach = 7, // 20261013 ZJH 拾取示教：拍料 → 料坐标系 + 抓取位 → 写进当前朝向那一槽
+    PickTeach = 7,  // 20261013 ZJH 拾取示教：拍料 → 料坐标系 + 抓取位 → 写进当前朝向那一槽
     Pick = 8,      // 20261013 ZJH 拾取：拍料 → 选槽 → 求抓取位姿（只算不走，同「计算」）
 };
 // 20261013 ZJH Q9c-T3 可下发动作的上限（actionFromInt、头节点参数枚举、主干清单的动作循环共用一处，裁定 Q9c-R20）
@@ -65,8 +65,8 @@ enum class AsmMotionKind : int {
     Sim = 1,    // 20261010 ZJH 仿真平台（内存里的 XYD 轴位）
     Plc = 2,    // 20261010 ZJH PLC 寄存器（通用映射 B+40..47）
     Robot = 3,  // 20261012 ZJH Q9a 机械手控制器（通用 TCP 文本协议，motion.robot 段；只配机械手平台）
-    Cyclic = 4, // 20261014 ZJH Q11a 周期交换（现场总线 / 网关式寄存器映射，motion.cyclic 段；任何平台，物理平台包换算）
-    Plugin = 5, // 20261014 ZJH Q11b 运动插件（厂商运动控制器经 C 边界插件；motion.device + motion.axisMap；任何平台，物理平台包换算）
+    Cyclic = 4,  // 20261014 ZJH Q11a 周期交换（现场总线 / 网关式寄存器映射，motion.cyclic 段；任何平台，物理平台包换算）
+    Plugin = 5,  // 20261014 ZJH Q11b 运动插件（厂商运动控制器经 C 边界插件；motion.device + motion.axisMap；任何平台，物理平台包换算）
 };
 
 // 20261010 ZJH 装配错误码（设计 §5.6）；整数值 = PLC 通用映射 B+11 的错误码
@@ -107,19 +107,19 @@ inline constexpr int kAsmMaxShot = static_cast<int>(AsmShot::Pick);
 
 // 20261010 ZJH 拍照位置表的上限：16 个位置、8 个点（每点一对目标 / 对象）
 inline constexpr int kAsmMaxPositions = 16;
-inline constexpr int kAsmMaxPoints = 8;
+inline constexpr int kAsmMaxPoints = 8;  // 20261031 ZJH 点数上限 8（每点一对目标与对象）
 // 20261013 ZJH Q9c-T2 料的 Mark 至多 2 个（一个带角度，或两个连线定朝向）
 inline constexpr int kAsmMaxPartMarks = 2;
 
 // 20261010 ZJH 界面文字（已过翻译）
 QString actionText(AsmAction eAction);
-QString sourceText(AsmSource eSource);
-QString errText(AsmErr eErr);
-QString roleText(AsmRole eRole);
+QString sourceText(AsmSource eSource);  // 20261031 ZJH 触发来源的显示文字
+QString errText(AsmErr eErr);           // 20261031 ZJH 错误码的显示文字
+QString roleText(AsmRole eRole);   // 20261031 ZJH 位置用途的显示文字
 QString shotText(AsmShot eShot);   // 20261011 ZJH Q2a-T9 拍照阶段
 // 20261014 ZJH Q10c-T3 拍照阶段在方案里的写法（target / object / recheck / calib / pick；装配定义 acqSequences 的键）与反查（认不得返回 -1）
 QString asmShotKey(AsmShot eShot);
-int asmShotOfKey(const QString& strKey);
+int asmShotOfKey(const QString& strKey);  // 20261031 ZJH 方案写法反查拍照阶段，认不得返回 -1
 QString mountText(AsmMount eMount);   // 20261014 ZJH Q10b-T3 安装方式（固定 / 随动 / 眼在手上）
 QString mountTip(AsmMount eMount);    // 20261014 ZJH Q10b-T6 安装方式的悬停说明（装在哪、标定看什么 Mark）
 
