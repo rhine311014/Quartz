@@ -2,6 +2,12 @@
 
 ## [2026-11-05]
 
+### 15:05 - 定位工具变异补两条用例
+- **修改文件**: `src/tests/TestTemplateEval.cpp`、`src/tests/TestTemplatePageController.cpp`、`HANDOFF.md`
+- **修改类型**: 修改
+- **修改内容**: P6 变异 30 处 25 红，补两条用例后复跑 27 红：评估器「节点自己判 NG（找圆直径超上限）算没找到、位置照读」；模板页「换到别的条目再回来，几何定位改的框回第一个」。剩 3 处按现有插件等价（Blob 一个斑都没有时不出坐标、没有工具在状态非 Ok 时给坐标、Blob 的 shape 本身是现场档）
+- **关联功能**: 对位 Mark 定位（P6）
+
 ### 14:40 - 定位工具评审修复
 - **修改文件**: `src/01视觉内核/LocatorParams.h/.cpp`（新增）、`src/01视觉内核/CMakeLists.txt`、`RecipeDoc.cpp`、`RecipeManager.cpp`、`src/01视觉内核/装配/AsmTrunk.cpp`、`src/06检测工具/02形状匹配/ShapeMatchTool.h/.cpp`、`src/09界面/模板制作/TemplatePageController.cpp`、`TemplatePage.cpp`、`TemplateEntries.h/.cpp`、`src/09界面/装配/AsmLocatorUi.cpp`、`AsmWizardPage.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestAsmTrunk.cpp`、`TestRecipeDoc.cpp`、`TestRecipeManager.cpp`、`TestShapeMatchMask.cpp`、`TestTemplatePageController.cpp`
 - **修改类型**: 修改 / 新增

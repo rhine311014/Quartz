@@ -181,6 +181,14 @@ TEST_CASE("P6-2 evaluation of geometric locators: found by the assembly port's r
         CHECK(o.dScore == 1.0);
         const EvalOutcome none = ev.evaluate(t, blank);
         CHECK_FALSE(none.bFound);
+        // 20261105 ZJH 变异补漏：节点自己判 NG（直径上限 10 px，这个圆 60 px）——位置照读、算没找到（同端口：ok 为假不算）
+        FlowNode cNg = c;
+        cNg.params.set(QStringLiteral("diameterMax"), 10.0);
+        const EvalOutcome ng = ev.evaluate(fnTarget(cNg, QStringLiteral("col"), QStringLiteral("row"), QString()), img);
+        INFO(ng.strError.toStdString());
+        REQUIRE(ng.bRan);
+        CHECK_FALSE(ng.bFound);
+        CHECK(std::abs(ng.dX - 120.0) < 1.0);
     }
     {   // 20261105 ZJH Blob：最大斑的中心；一个斑都没有 = 没找到（跑成了）
         FlowNode b;

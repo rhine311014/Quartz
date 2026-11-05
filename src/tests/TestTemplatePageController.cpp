@@ -2106,6 +2106,11 @@ TEST_CASE("P6-2 controller: find corner has two switchable search boxes and hide
         CHECK(rig.pCtl->setLocatorRoi(QStringLiteral("roiB")));
         CHECK(rig.pCtl->locatorRoi() == QStringLiteral("roiB"));
         CHECK_FALSE(rig.pCtl->setLocatorRoi(QStringLiteral("nope")));
+        // 20261105 ZJH 变异补漏：换到别的条目再回来——改的框回第一个
+        REQUIRE(rig.pCtl->select(QStringLiteral("装配1·目标1/Mark")));
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        CHECK(rig.pCtl->locatorRoi() == QStringLiteral("roiA"));
+        REQUIRE(rig.pCtl->setLocatorRoi(QStringLiteral("roiB")));
         CHECK(rig.pCtl->displayRoi() == rig.pCtl->liveParams().value(QStringLiteral("roiB")).toMap());   // 20261105 ZJH 有效值（没写过的取规格缺省）
         CHECK_FALSE(rig.pCtl->locatorParamKeys().contains(QStringLiteral("emitBase")));   // 20261105 ZJH 位置工位必须发基准：不露
         // 20261105 ZJH 改第二个框：写的是 roiB，roiA 不动
