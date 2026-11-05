@@ -119,6 +119,32 @@ TEST_CASE("配方文档: JSON 往返，未知键不丢，字节可复现") {
     }
 }
 
+// 20261105 ZJH P6 评审 3：定位方式在方案里、参数在配方里——配方存的是换类型之前那种的参数（认主 ShapeMatch，节点已是找圆）：
+// 合成后那份进暂存、按找圆回缺省，认主改成找圆；认主对得上的照常覆盖
+TEST_CASE("P6 review compose: a recipe holding another locator type's params gets them stashed by their owner") {
+    Solution flow = makeFlowDoc();
+    for (FlowNode& n : flow.stations[0].flow.nodes) {
+        if (n.strName == QStringLiteral("轮廓匹配")) n.strType = QStringLiteral("FindCircle");   // 20261105 ZJH 方案里已换成找圆
+    }
+    RecipeDoc recipe = makeRecipe(0.62);
+    ParamSet ps = recipe.mapParams.value(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("轮廓匹配")));
+    ps.set(QStringLiteral("locatorOf"), QStringLiteral("ShapeMatch"));   // 20261105 ZJH 这份参数属于形状匹配
+    recipe.mapParams.insert(RecipeDoc::paramKey(QStringLiteral("工位1"), QStringLiteral("轮廓匹配")), ps);
+    Solution out;
+    QString strErr;
+    REQUIRE(composeSolution(flow, recipe, docRegistry(), &out, &strErr));
+    const FlowNode* pNode = findNode(out, QStringLiteral("轮廓匹配"));
+    REQUIRE(pNode != nullptr);
+    CHECK(pNode->params.value(QStringLiteral("locatorOf")).toString() == QStringLiteral("FindCircle"));
+    CHECK_FALSE(pNode->params.contains(QStringLiteral("minScore")));
+    CHECK(pNode->params.value(QStringLiteral("locatorStash")).toMap().value(QStringLiteral("ShapeMatch")).toMap().value(QStringLiteral("minScore")).toDouble()
+          == doctest::Approx(0.62));
+    // 20261105 ZJH 没认主的老配方：照常整份覆盖
+    Solution out2;
+    REQUIRE(composeSolution(makeFlowDoc(), makeRecipe(0.62), docRegistry(), &out2, &strErr));
+    CHECK(findNode(out2, QStringLiteral("轮廓匹配"))->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.62));
+}
+
 TEST_CASE("配方合成: 配方的参数覆盖流程的基准值") {
     const Solution flow = makeFlowDoc();
     const RecipeDoc recipe = makeRecipe(0.62);   // 流程基准是 0.5，配方要 0.62

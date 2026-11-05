@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>   // 显示名翻译
 #include <QSet>
+#include <algorithm>   // 20261105 ZJH P6-2 std::any_of：框依赖的键
 
 namespace quartz::ui {
 
@@ -67,6 +68,35 @@ const QStringList& deformModelKeys() {
 }
 }   // namespace
 
+// 20261105 ZJH P6-2 见头文件
+bool isGeoLocatorType(const QString& strType) {
+    return strType == QLatin1String("FindCircle") || strType == QLatin1String("FindRect") || strType == QLatin1String("FindCorner")
+           || strType == QLatin1String("Blob");
+}
+
+namespace {
+// 20261105 ZJH P6-2 几何定位的键集（见头文件 isGeoLocatorType）：搜索框（Roi 类型）+ 现场档能就地改的（数值 / 开关 / 枚举）+ 框依赖的键；
+// emitBase 不露（位置工位的找顶点必须发基准，关了卡槽跟不上）
+TrainKeys locatorKeysOf(const QVector<abi::ParamSpec>& specs) {
+    TrainKeys k;   // 20261105 ZJH 交回的键集
+    for (const abi::ParamSpec& s : specs) {
+        if (s.type == abi::ParamType::Roi) k.lstRois << s.strKey;   // 20261105 ZJH 搜索框（规格顺序）
+    }
+    for (const abi::ParamSpec& s : specs) {
+        // 20261105 ZJH 有框按它的值显示 / 隐藏（Blob 的 shape）：这个键也得能改
+        const bool bRoiDepend = std::any_of(specs.cbegin(), specs.cend(), [&s](const abi::ParamSpec& r) {
+            return r.type == abi::ParamType::Roi && r.strDependKey == s.strKey;
+        });
+        const bool bEditable = s.type == abi::ParamType::Bool || s.type == abi::ParamType::Int || s.type == abi::ParamType::Double
+                               || s.type == abi::ParamType::Enum;   // 20261105 ZJH 右栏能就地改的种类
+        if (s.strKey == QLatin1String("emitBase")) continue;        // 20261105 ZJH 发基准不露
+        if (s.type == abi::ParamType::Roi || (bEditable && (s.tier == abi::ParamTier::Field || bRoiDepend))) k.lstLive << s.strKey;
+    }
+    k.strRoiKey = k.lstRois.value(0);   // 20261105 ZJH 第一个框（单框的就是它）
+    return k;
+}
+}   // namespace
+
 // 20261031 ZJH 按工具类型与参数规格判这个节点属于哪一类训练
 TrainKind trainKindOf(const QString& strType, const QVector<abi::ParamSpec>& specs) {
     // 20261011 ZJH 已知类型查表（与插件 staticTypeName 逐字相同）
@@ -89,8 +119,10 @@ TrainKeys trainKeysOf(const QString& strType, const QVector<abi::ParamSpec>& spe
     TrainKeys k;   // 20261011 ZJH 交回的键集
     const TrainKind eKind = trainKindOf(strType, specs);  // 20261031 ZJH 先判训练类别
     switch (eKind) {  // 20261031 ZJH 按类别分别取键
-    case TrainKind::None:  // 20261031 ZJH 不需要训练的节点
-        return k;   // 20261011 ZJH 不需要训练：空表
+    case TrainKind::None:     // 20261031 ZJH 不需要训练的节点
+    case TrainKind::Locator:  // 20261105 ZJH P6-2（trainKindOf 不交它，这里只为列全）
+        // 20261011 ZJH 不需要训练：空表；20261105 ZJH P6-2 四种几何定位工具交框与现场键（清单在位置工位列它们时用）
+        return isGeoLocatorType(strType) ? locatorKeysOf(specs) : k;
     case TrainKind::Counter:  // 20261031 ZJH 训练集类
         // 20261011 ZJH 差分比对：加一帧、文件夹训练、完成、清空四个计数器 + 训练文件夹
         k.lstCounters = keep(specs, {QStringLiteral("trainRequest"), QStringLiteral("folderTrainRequest"), QStringLiteral("finishRequest"),
@@ -158,6 +190,7 @@ std::optional<TplTool> templateToolForCard(TrainKind eKind, bool bTrained) {
     case TrainKind::Counter:    // 20261011 ZJH 没训练的训练集：去模板页加图 / 训练（工具不论）
         return TplTool::Box;    // 20261031 ZJH 从模型框工具开始
     case TrainKind::None:       // 20261031 ZJH 不需要训练：不转
+    case TrainKind::Locator:    // 20261105 ZJH P6-2 几何定位：工作台照旧（卡片上点「设置」就地调）
     case TrainKind::Package:    // 20261011 ZJH 交付包外部训练，模板页也只是看
         return std::nullopt;    // 20261031 ZJH 不转
     }
@@ -178,6 +211,7 @@ QString trainKindText(TrainKind eKind) {
     case TrainKind::Template: return QCoreApplication::translate("quartz::ui::TrainKinds", "模板");  // 20261031 ZJH 模板类
     case TrainKind::Counter: return QCoreApplication::translate("quartz::ui::TrainKinds", "训练集");   // 20261031 ZJH 训练集类
     case TrainKind::Package: return QCoreApplication::translate("quartz::ui::TrainKinds", "交付包");   // 20261031 ZJH 交付包类
+    case TrainKind::Locator: return QCoreApplication::translate("quartz::ui::TrainKinds", "几何定位（不用训练）");   // 20261105 ZJH P6-2
     case TrainKind::None: break;  // 20261031 ZJH 不需要训练：落到下面交空串
     }
     return QString();   // 20261011 ZJH 不需要训练：空串

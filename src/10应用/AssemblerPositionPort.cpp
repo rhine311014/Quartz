@@ -1,6 +1,6 @@
 // 20261006 ZJH 位置端口的生产实现（接口说明见 AssemblerPositionPort.h 文件头）。
 #include "AssemblerPositionPort.h"
-#include "LegacyLocate.h"   // 20261102 ZJH 第 3 刀 P1 vision::kShapeMatchType：形状匹配 Mark 的读法
+#include "AsmTrunk.h"       // 20261105 ZJH P6-1 assembly::asmLocatorOutputs：七种定位节点的读法
 #include "AcqSequence.h"           // 20261014 ZJH Q10c-T3 序列的通道与动作
 #include "CheckItem.h"             // 20261011 ZJH Q2a-T9 abi::kFieldOk：核卡槽的判定
 #include "Clock.h"                 // foundation::nowUs：单调时钟
@@ -1113,24 +1113,41 @@ bool AssemblerPositionPort::runPass(const QVector<align::PosRequest>& vecReq, QV
             double dY = 0.0;   // 20261006 ZJH 主点 y
             // 20261102 ZJH 第 3 刀 P1（U2 删 BV）：Mark 换成形状匹配——它出 row / col（没有 x / y）、角度按 HALCON 逆时针为正；
             // 换成端口的口径：x = 列、y = 行、角度取反成对位库正向（θ = −φ，同原来 BV 粗定位交出来的）。别的节点类型照键名表读
+            // 20261105 ZJH P6-1：七种定位方式各按读法表（assembly::asmLocatorOutputs）读——匹配类 col / row + 角度取反 + 看 found，
+            // 找矩形中心 + 角度取反，找圆 / Blob 只出位置（Blob 看个数），找顶点 x / y；认不得的类型照端口键名表读（原样）
             const vision::FlowNode* pMarkDef = grp.pRunner->def().flow.node(strNode);   // 20261102 ZJH 这个定位节点的定义
-            const bool bShape = pMarkDef != nullptr && pMarkDef->strType == QLatin1String(vision::kShapeMatchType);   // 20261102 ZJH 是形状匹配
-            const bool bHasX = fnNum(bShape ? QStringLiteral("col") : opts.keys.strX, &dX);   // 20261006 ZJH 有 x（20261102 ZJH 形状匹配读列）
-            const bool bHasY = fnNum(bShape ? QStringLiteral("row") : opts.keys.strY, &dY);   // 20261006 ZJH 有 y（20261102 ZJH 形状匹配读行）
+            assembly::AsmLocatorOutputs lo;                                              // 20261105 ZJH 这种节点的读法
+            const bool bTable = pMarkDef != nullptr && assembly::asmLocatorOutputs(pMarkDef->strType, &lo);   // 20261105 ZJH 认得的定位节点
+            if (!bTable) {                                                               // 20261105 ZJH 认不得：照端口键名表
+                lo.strX = opts.keys.strX;
+                lo.strY = opts.keys.strY;
+                lo.strAngle = opts.keys.strAngle;
+                lo.strScore = opts.keys.strScore;
+            }
+            const bool bHasX = fnNum(lo.strX, &dX);   // 20261006 ZJH 有 x（20261105 ZJH 按读法表）
+            const bool bHasY = fnNum(lo.strY, &dY);   // 20261006 ZJH 有 y
+            // 20261105 ZJH 匹配类没找到（found 为假）/ Blob 一个斑都没有（count ≤ 0）：按没找到（行列可能还是上一次的数）
+            double dFlag = 1.0;
+            const bool bFoundFalse = fnNum(lo.strFound, &dFlag) && dFlag == 0.0;
+            double dCountV = 1.0;
+            const bool bCountZero = fnNum(lo.strCount, &dCountV) && dCountV <= 0.0;
             double dErrNo = 0.0;                             // 20261006 ZJH 节点的错误号
             const bool bHasErr = fnNum(opts.keys.strErr, &dErrNo);   // 20261006 ZJH 有错误号输出
             double dNodeOk = 1.0;                            // 20261006 ZJH 节点自己的判定
             const bool bHasOk = fnNum(opts.keys.strOk, &dNodeOk);    // 20261006 ZJH 有判定输出
             // 20261006 ZJH 定位成功 = 节点跑了且状态 Ok、给了主点、错误号为 0（没有这一项不看）、自己判定为真（没有这一项不看）
-            res.bOk = bRan && eStatus == abi::ToolStatus::Ok && bHasX && bHasY && (!bHasErr || dErrNo == 0.0) && (!bHasOk || dNodeOk != 0.0);
+            res.bOk = bRan && eStatus == abi::ToolStatus::Ok && bHasX && bHasY && (!bHasErr || dErrNo == 0.0) && (!bHasOk || dNodeOk != 0.0)
+                      && !bFoundFalse && !bCountZero;   // 20261105 ZJH P6-1 找到 / 个数
             // 20261006 ZJH 成功：主点、角度、分数
             if (res.bOk) {
                 res.dX = dX;   // 20261006 ZJH 主点 x
                 res.dY = dY;   // 20261006 ZJH 主点 y
                 double dValue = 0.0;   // 20261006 ZJH 临时
-                res.dAngleDeg = fnNum(alignAngleKeyFor(rq, opts.keys), &dValue) ? dValue : 0.0;   // 20261006 ZJH 角度（没给按 0；20261027 ZJH A2-a2b 键按请求）
-                if (bShape && rq.strAngleKey.isEmpty()) res.dAngleDeg = -res.dAngleDeg;   // 20261102 ZJH 形状匹配的角度（HALCON 逆时针为正）取反成对位库正向
-                res.dScore = fnNum(opts.keys.strScore, &dValue) ? dValue : 0.0;      // 20261006 ZJH 分数（没给按 0）
+                // 20261006 ZJH 角度（没给按 0；20261027 ZJH A2-a2b 请求给了键就用它——找顶点 dir；20261105 ZJH P6-1 否则按读法表，不出角度的按 0）
+                const QString strAngleKey = !rq.strAngleKey.isEmpty() ? rq.strAngleKey : lo.strAngle;
+                res.dAngleDeg = fnNum(strAngleKey, &dValue) ? dValue : 0.0;
+                if (lo.bNegateAngle && rq.strAngleKey.isEmpty()) res.dAngleDeg = -res.dAngleDeg;   // 20261102 ZJH 匹配类 / 找矩形（HALCON 逆时针为正）取反成对位库正向
+                res.dScore = fnNum(lo.strScore, &dValue) ? dValue : 0.0;      // 20261006 ZJH 分数（没给按 0）
                 // 20261011 ZJH Q2a-T9 定位成了：再核要核判定的节点（装配的影响回复卡槽）。跑了且判 NG（状态不是 Ok，或自己的 ok 为假）→
                 // 这个位置按失败报、点名第一个；跳过的（阶段门关着）与没跑到的（不在报告里）不算。主点照留（定位本身是成的）
                 for (const QString& strV : rq.lstVerdictNodes) {

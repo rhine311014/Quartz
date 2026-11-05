@@ -2,6 +2,7 @@
 #include "AsmWizardPage.h"
 
 #include "AsmMarkCards.h"   // 20261104 ZJH P5-2 一排 Mark 卡
+#include "AsmLocatorUi.h"   // 20261105 ZJH P6-1 定位方式下拉的共用填法（七种；标定点三种匹配）
 #include "AsmKeyParams.h"   // 20261104 ZJH P5-3 ④ 关键参数卡
 #include "AsmInspectorRows.h"   // 20261104 ZJH P5-3 asmNodeDescription / asmValueText：卡上的说法与值
 #include "UiMetrics.h"   // 20261028 ZJH P3-i（审核 V10）：边距 / 间隔取刻度令牌
@@ -996,6 +997,7 @@ QWidget* AsmWizardPage::buildCalibPage(QWidget* pPlatformForm) {
     connect(m_pCalibCards, &AsmMarkCards::trainRequested, this, &AsmWizardPage::requestTemplateFor);   // 20261104 ZJH 点了「训练」：请宿主就地开
     connect(m_pCalibCards, &AsmMarkCards::closeRequested, this, &AsmWizardPage::templateClosed);       // 20261104 ZJH 点了「收起」
     connect(m_pCalibCards, &AsmMarkCards::grabRequested, this, [this](const QString& strPos) { startGrabs({strPos}); });   // 20261104 ZJH P5-4 点了「拍」
+    connect(m_pCalibCards, &AsmMarkCards::locatorPicked, this, &AsmWizardPage::pickCardLocator);   // 20261105 ZJH P6-1 标定卡也能换（只给三种匹配）
     pV->addWidget(m_pCalibCards);              // 20261104 ZJH 摆在「全部开始」上面
     auto* pRunRow = new QWidget(pPage);   // 20261031 ZJH 全部开始一行
     auto* pRun = new QHBoxLayout(pRunRow);  // 20261031 ZJH 横排
@@ -1038,24 +1040,15 @@ QWidget* AsmWizardPage::buildMarkPage() {
     // 20261028 ZJH P3-h（设计 §8，审核 V13）：这一步的说明收进短标题「产品 Mark」后面的 ⓘ（原来是一段常驻小字，原字原样）；训练按钮照旧排在它下面
     pV->addWidget(withInfoTip(new QLabel(tr("产品 Mark"), pPage),
                               tr("产品 Mark 随配方：每个拍照位置一张卡，点「训练」在下面就地做它的模板——框选、训练、回测通过就生效，参数在模板图右边、改了就生效，做完点「收起」。"
-                                 "料上没有 Mark 的位置在卡上选「找顶点」（不用训练）。标定点的 Mark 在「② 标定」，标定不靠这里的 Mark。"), pPage));
+                                 "卡上可换定位方式：形状 / 灰度 / 形变匹配要训练；找圆、找矩形、找顶点、Blob 质心不用训练，点「设置」在下面就地调框与参数。"
+                                 "标定点的 Mark 在「② 标定」，标定不靠这里的 Mark。"), pPage));
     m_pMarkCards = new AsmMarkCards(pPage);    // 20261104 ZJH P5-2 产品 Mark 卡
     m_pMarkCards->setThumbFn([this](const QString& strSt) { return m_hooks.fnThumbnail ? m_hooks.fnThumbnail(strSt) : QImage(); });   // 20261104 ZJH 小图走组合根
     connect(m_pMarkCards, &AsmMarkCards::trainRequested, this, &AsmWizardPage::requestTemplateFor);   // 20261104 ZJH 点了「训练」：请宿主就地开
     connect(m_pMarkCards, &AsmMarkCards::closeRequested, this, &AsmWizardPage::templateClosed);       // 20261104 ZJH 点了「收起」
     connect(m_pMarkCards, &AsmMarkCards::grabRequested, this, [this](const QString& strPos) { startGrabs({strPos}); });   // 20261104 ZJH P5-4 点了「拍」
     // 20261104 ZJH 卡上换定位方式：与 ① 位置表那一列同一处（草稿里按位置名找到那一行改，停手 0.8 s 生效）
-    connect(m_pMarkCards, &AsmMarkCards::locatorPicked, this, [this](const QString& strPos, const QString& strLoc) {
-        for (int i = 0; i < m_model.positionCount(); ++i) {                                   // 20261104 ZJH 草稿里逐行找
-            if (m_model.def().vecPositions.at(i).strName != strPos) continue;                 // 20261104 ZJH 不是这一行
-            editPosition(i, [strLoc](assembly::AsmPosition& q) { q.strLocator = strLoc; });   // 20261104 ZJH 改这一行的定位方式
-            // 20261104 ZJH 评审 3：editPosition 把 ① 的表当成「已经是这个样子」（那是给表格自己的格子改用的）——这一路不是，下回整张重摆
-            m_vecTableRows.clear();
-            if (m_pMarkCards->openPosition() == strPos) emit templateClosed();   // 20261104 ZJH 开着的就是它（马上换定位节点了）：请宿主收起
-            syncMarkCards();   // 20261104 ZJH 卡上当场显示草稿的定位方式（状态字、「训练」灰不灰）
-            return;                                                                           // 20261104 ZJH 改完
-        }
-    });
+    connect(m_pMarkCards, &AsmMarkCards::locatorPicked, this, &AsmWizardPage::pickCardLocator);   // 20261105 ZJH P6-1 与 ② 标定卡同一处
     pV->addWidget(m_pMarkCards);               // 20261104 ZJH 加进页面
     // ---- 20261026 ZJH P2-g3 目标+对象的基准：每个目标+对象位置一行（当前这件 / 图像中心 / 填数），进撤销栈、记审计 ----
     // 20261102 ZJH 第 2 刀 P1（A8）：换成与检查器共用的基准面板——数框改完离开（或停手 0.8 s）就写进去，没有「填入」
@@ -1391,7 +1384,7 @@ void AsmWizardPage::computeFacts(bool bHeavy) {
     int nTrained = 0;                                           // 20261104 ZJH 训过的
     bool bTrainedUnknown = !m_hooks.fnMarkTrained;              // 20261104 ZJH 看不到
     for (const assembly::AsmPosition& p : def.vecPositions) {   // 20261103 ZJH 逐个位置（便宜：只读缓存）
-        if (p.eRole == assembly::AsmRole::Calib || !p.strLocator.isEmpty()) continue;   // 20261103 ZJH 标定点 / 找顶点不用训产品 Mark
+        if (p.eRole == assembly::AsmRole::Calib || !assembly::asmLocatorTrained(p.strLocator)) continue;   // 20261103 ZJH 标定点 / 找顶点不用训产品 Mark（20261105 ZJH P6-1 几何类都不用训）
         ++f.nMarks;                                             // 20261103 ZJH 要训的一个
         const int nOne = trainedOf(p);                          // 20261104 ZJH 它训没训
         if (nOne < 0) bTrainedUnknown = true;                   // 20261104 ZJH 没问过
@@ -1966,7 +1959,12 @@ void AsmWizardPage::rebuildPositionTable() {
                 if (!strNewName.isEmpty()) q.strName = strNewName;                // 20261031 ZJH 没建时名字跟着用途换
                 if (eRole != assembly::AsmRole::Target) q.bTargetEvery = false;   // 20261026 ZJH P2-g3「目标从哪来」只给目标行
                 if (eRole == assembly::AsmRole::TargetRef) q.eMount = assembly::AsmMount::Fixed;   // 20261026 ZJH 目标+对象只许固定
+                // 20261105 ZJH P6-1 标定点只许三种匹配（同 AssemblyDef::validate）：找圆等换成标定点时回形状匹配
+                if (eRole == assembly::AsmRole::Calib && !assembly::asmLocatorCalibOk(q.strLocator)) q.strLocator.clear();
             });
+            if (auto* pLocCell = qobject_cast<QComboBox*>(m_pTable->cellWidget(i, 7))) {   // 20261105 ZJH P6-1 定位方式下拉跟用途收 / 放（程序化改）
+                syncAsmLocatorCombo(pLocCell, eRole == assembly::AsmRole::Calib, m_model.def().vecPositions.value(i).strLocator, false);
+            }
             if (auto* pFrom = qobject_cast<QComboBox*>(m_pTable->cellWidget(i, 6))) {   // 20261026 ZJH 「目标从哪来」跟用途（程序化改）
                 const QSignalBlocker blkFrom(pFrom);  // 20261031 ZJH 程序化改：挡住它的信号
                 pFrom->setCurrentIndex(0);            // 20261031 ZJH 回到第 0 项
@@ -2029,17 +2027,15 @@ void AsmWizardPage::rebuildPositionTable() {
             editPosition(i, [bEvery](assembly::AsmPosition& q) { q.bTargetEvery = q.eRole == assembly::AsmRole::Target && bEvery; });  // 20261031 ZJH 只有目标行才记「每次拍」
         });
         m_pTable->setCellWidget(i, 6, pFrom);                    // 20261031 ZJH 第 6 列：目标从哪来
-        // 20261027 ZJH A2-a2b 定位方式（Mark 模板 / 找顶点）
+        // 20261027 ZJH A2-a2b 定位方式；20261105 ZJH P6-1 七种（共用填法与每项悬停说明），标定点只给三种匹配（换用途时在用途那一格的回调里跟着收）
         auto* pLoc = new QComboBox(m_pTable);
         guardWheel(pLoc);  // 20261031 ZJH 没焦点不吃滚轮
-        pLoc->addItem(tr("Mark 模板"), QString());  // 20261031 ZJH 数据空 = Mark 模板
-        pLoc->addItem(tr("找顶点"), QLatin1String(assembly::kAsmLocatorCorner));  // 20261031 ZJH 数据为找顶点的定位键
-        pLoc->setItemData(1, tr("找顶点：两条边各拟合一条直线求交，角点 + 边 1 朝向当这个位置的点（不用训练 Mark；边缘来源可选 AI 边缘）"), Qt::ToolTipRole);  // 20261031 ZJH 找顶点的悬停说明
-        pLoc->setCurrentIndex(p.strLocator.isEmpty() ? 0 : 1);                 // 20261031 ZJH 选中行里的定位方式
+        syncAsmLocatorCombo(pLoc, p.eRole == assembly::AsmRole::Calib, p.strLocator, false);   // 20261105 ZJH 填好、选中行里的定位方式
         connect(pLoc, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, i, pLoc](int) {                // 20261031 ZJH 改了：只改模型
             if (m_bSyncing) return;  // 20261031 ZJH 程序化摆时不算
             const QString strLoc = pLoc->currentData().toString();   // 20261027 ZJH 选的
             editPosition(i, [strLoc](assembly::AsmPosition& q) { q.strLocator = strLoc; });                        // 20261031 ZJH 改这一行的定位方式
+            warnLocatorWithoutBase(m_model.def().vecPositions.value(i).strName, strLoc);                         // 20261105 ZJH P6 评审 7
         });
         m_pTable->setCellWidget(i, 7, pLoc);   // 20261031 ZJH 第 7 列：定位方式
     }
@@ -2375,6 +2371,33 @@ void AsmWizardPage::syncStep4() {
     refreshTrialGate();  // 20261031 ZJH 试跑门与完成按钮跟上
 }
 
+// 20261105 ZJH P6-1 卡上换了定位方式（见头文件）：与 ① 位置表那一列同一处——草稿里按位置名找到那一行改，停手 0.8 s 生效
+void AsmWizardPage::pickCardLocator(const QString& strPos, const QString& strLoc) {
+    for (int i = 0; i < m_model.positionCount(); ++i) {                                   // 20261104 ZJH 草稿里逐行找
+        if (m_model.def().vecPositions.at(i).strName != strPos) continue;                 // 20261104 ZJH 不是这一行
+        editPosition(i, [strLoc](assembly::AsmPosition& q) { q.strLocator = strLoc; });   // 20261104 ZJH 改这一行的定位方式
+        warnLocatorWithoutBase(strPos, strLoc);   // 20261105 ZJH P6 评审 7
+        // 20261104 ZJH 评审 3：editPosition 把 ① 的表当成「已经是这个样子」（那是给表格自己的格子改用的）——这一路不是，下回整张重摆
+        m_vecTableRows.clear();
+        // 20261104 ZJH 开着的就是它（马上换定位节点了）：请宿主收起（20261105 ZJH 两排卡都看：没有标定点时同一个位置两排都有）
+        if (m_pMarkCards->openPosition() == strPos || (m_pCalibCards && m_pCalibCards->openPosition() == strPos)) emit templateClosed();
+        syncMarkCards();    // 20261104 ZJH 卡上当场显示草稿的定位方式（状态字、「训练 / 设置」）
+        syncCalibCards();   // 20261105 ZJH ② 的卡同上
+        return;             // 20261104 ZJH 改完
+    }
+}
+
+// 20261105 ZJH P6 评审 7 见头文件
+void AsmWizardPage::warnLocatorWithoutBase(const QString& strPos, const QString& strLoc) {
+    const bool bNoBase = strLoc == QLatin1String(assembly::kAsmLocatorCircle) || strLoc == QLatin1String(assembly::kAsmLocatorRect)
+                         || strLoc == QLatin1String(assembly::kAsmLocatorBlob);   // 20261105 ZJH 不发基准的三种
+    if (!bNoBase) return;
+    const auto& vecSlots = m_model.def().vecSlots;   // 20261105 ZJH 草稿里的卡槽
+    const bool bHasSlot = std::any_of(vecSlots.cbegin(), vecSlots.cend(), [&strPos](const assembly::AsmSlot& s) { return s.strPosition == strPos; });
+    if (!bHasSlot) return;
+    showMessage(tr("「%1」挂着卡槽工具：%2不发基准，卡槽工具的框不跟着件走（要跟就用三种匹配或找顶点）").arg(strPos, asmLocatorText(strLoc)), 2);
+}
+
 // 20261104 ZJH P5-2 一张卡的内容（见头文件）
 AsmMarkCardRow AsmWizardPage::cardRowOf(const assembly::AsmPosition& p, bool bProduct) const {
     AsmMarkCardRow r;                         // 20261104 ZJH 结果
@@ -2386,12 +2409,12 @@ AsmMarkCardRow AsmWizardPage::cardRowOf(const assembly::AsmPosition& p, bool bPr
     const QString strRole = assembly::roleText(p.eRole);
     r.strSub = bProduct ? (p.strLookAt.isEmpty() ? strRole : tr("%1 · %2").arg(strRole, p.strLookAt)) : tr("%1 · 标定走位拍它").arg(strRole);
     r.strLocator = p.strLocator;              // 20261104 ZJH 定位方式（方案里那份）
-    if (bProduct) {                           // 20261104 ZJH 草稿里改过还没生效：卡上先显示草稿的（不然停手那 0.8 s 里下拉跳回旧的）
-        for (const assembly::AsmPosition& q : m_model.def().vecPositions) {
-            if (q.strName == p.strName) r.strLocator = q.strLocator;   // 20261104 ZJH 同名那一行
-        }
+    // 20261104 ZJH 草稿里改过还没生效：卡上先显示草稿的（不然停手那 0.8 s 里下拉跳回旧的）；20261105 ZJH P6-1 标定卡也能换了，同样看草稿
+    for (const assembly::AsmPosition& q : m_model.def().vecPositions) {
+        if (q.strName == p.strName) r.strLocator = q.strLocator;   // 20261104 ZJH 同名那一行
     }
-    r.bLocatorEditable = bProduct;            // 20261104 ZJH 只有产品 Mark 卡能换（标定只认 Mark）
+    r.bLocatorEditable = true;                // 20261105 ZJH P6-1 产品 Mark 卡七种、标定卡三种匹配都能换
+    r.bCalibLocator = !bProduct;              // 20261105 ZJH 标定卡（① 拍照位置的卡不训、不露下拉）
     r.nTrained = trainedOf(p);                // 20261104 ZJH 训没训（缓存）
     return r;                                 // 20261104 ZJH 交回
 }
@@ -2867,6 +2890,18 @@ void AsmWizardPage::refreshCalibGate() {
     const QString strAll = tr("一次走完全部相机（固定相机：标定点或对象位置；随动 / 眼在手上：世界里固定的 Mark）");
     m_pCalibStart->setToolTip(strWhy.isEmpty() ? strAll : strWhy);  // 20261031 ZJH 能按说做什么，不能按说原因
     setChip(m_pCalibWhy, strWhy.isEmpty() ? strAll : strWhy, strWhy.isEmpty() ? 0 : 2);  // 20261031 ZJH 旁边一行同样写，有原因就警告色
+    // 20261105 ZJH P6 评审 9：能开始、但有标定来源用的是几何类（没有标定点时对象位置当来源，它可选找圆等）——不拦（框够大照样能标），
+    // 旁边那一行警告色说清可能拍丢、怎么改
+    if (strWhy.isEmpty() && m_model.created()) {
+        QStringList lstGeo;   // 20261105 ZJH 「位置（定位方式）」
+        for (const assembly::AsmPosition& p : assembly::asmCalibUntrainedSources(defNow, [](const assembly::AsmPosition&) { return false; })) {
+            if (!assembly::asmLocatorCalibOk(p.strLocator)) lstGeo << tr("「%1」（%2）").arg(p.strName, asmLocatorText(p.strLocator));
+        }
+        if (!lstGeo.isEmpty()) {
+            setChip(m_pCalibWhy, tr("能开始；但 %1 是标定来源：标定走位时件在图里挪动，它的搜索区不跟着走，可能拍丢——换成形状 / 灰度 / 形变匹配，或加一个标定点")
+                                     .arg(lstGeo.join(tr("、"))), 2);
+        }
+    }
 }
 
 // 20261031 ZJH 某个位置的位置工位名

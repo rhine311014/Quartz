@@ -2,6 +2,17 @@
 
 ## [2026-11-05]
 
+### 14:40 - 定位工具评审修复
+- **修改文件**: `src/01视觉内核/LocatorParams.h/.cpp`（新增）、`src/01视觉内核/CMakeLists.txt`、`RecipeDoc.cpp`、`RecipeManager.cpp`、`src/01视觉内核/装配/AsmTrunk.cpp`、`src/06检测工具/02形状匹配/ShapeMatchTool.h/.cpp`、`src/09界面/模板制作/TemplatePageController.cpp`、`TemplatePage.cpp`、`TemplateEntries.h/.cpp`、`src/09界面/装配/AsmLocatorUi.cpp`、`AsmWizardPage.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestAsmTrunk.cpp`、`TestRecipeDoc.cpp`、`TestRecipeManager.cpp`、`TestShapeMatchMask.cpp`、`TestTemplatePageController.cpp`
+- **修改类型**: 修改 / 新增
+- **修改内容**: P6 评审（Sonnet）逐条修：负区域整块让掉的模型摘要记 clutterDropped、新实例读回照认（原来每次实例化都整训一遍）；负区域让开改成每次尝试各自从原负区域起算、采纳哪份模型按哪份记（原来自动档 / 纹理多档之间串），宽度上限 32 px、不够再加宽一倍，仍不够说「已让开 N px」；Mark 参数加认主 locatorOf（视觉层 LocatorParams，改表与合成配方共用）——配方存的是换类型之前那种的参数时合成后当场进暂存换位，不再丢模板；改表只在这一行定位方式真变了才换节点类型、没跟上类型的认主改对；另存为配方把暂存里「值是一串 JSON」的多模板清单路径也改写拷过去；模板页 Blob 改形状后手柄挂到新框、形状对不上的框不写；右栏签名不带几何定位的线上值（改一个值不整栏重建）；灰度 / 形变匹配当位置 Mark 时版本清单另起（文件键加 ~类型）；位置挂着卡槽时换成找圆 / 找矩形 / Blob 说一句不跟件走，悬停说明也写上；对象位置当标定来源却是几何类时标定门旁警告（不拦）
+- **关联功能**: 对位 Mark 定位、模板制作、配方（P6 评审）
+
+- **修改文件**: `src/01视觉内核/装配/AssemblyDef.h/.cpp`、`AsmTrunk.h/.cpp`、`src/10应用/AssemblerPositionPort.cpp`、`src/09界面/装配/AsmLocatorUi.h/.cpp`（新增）、`AsmMarkCards.h/.cpp`、`AsmPositionTable.h/.cpp`、`AsmWizardPage.h/.cpp`、`src/09界面/CMakeLists.txt`、`src/09界面/模板制作/TrainKinds.h/.cpp`、`TemplateEntries.cpp`、`TemplateAccess.cpp`、`TemplateStatus.cpp`、`TemplatePageController.h/.cpp`、`TemplatePage.h/.cpp`、`TemplateParamRows.cpp`、`src/07适配层/TemplateEval.h/.cpp`、`BacktestJudge.h`、`src/06检测工具/02形状匹配/ShapeMatchTool.h/.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestAsmTrunk.cpp`、`TestAsmUi.cpp`、`TestTemplateEval.cpp`、`TestTemplatePageController.cpp`、`TestShapeMatchMask.cpp`
+- **修改类型**: 新增 / 修改
+- **修改内容**: 用户 11-05「模板 mark 只能用轮廓定位不能自己选择其他定位工具」、选定找圆 / 灰度 / 形变匹配 / 找矩形 / Blob，三段做完再测。P6-1：拍照位置定位方式扩成七种（形状 / 灰度 / 形变匹配、找圆、找矩形、找顶点、Blob 质心），位置工位的 Mark 节点跟着换类型；对位端口按一张读法表读数（匹配类 col/row + 角度取反 + found、找矩形中心 + 角度取反、找圆 / Blob 只出位置、Blob 看个数、找顶点 x/y/dir）；卡片、① 位置表、六步页 ① 表共用一份下拉（每项悬停说明），匹配类按钮「训练」、几何类「设置」。P6-2：几何定位进模板页成「几何定位（不用训练）」条目（只在位置工位列）——搜索框按工具形状（圆 / 旋转矩形）挂手柄，拖了直接写进方案、进撤销栈、在调机图上按端口口径重评并画结果；找顶点两个框能切；右栏列现场档参数（发基准不露、Blob 的框跟 shape）；训练、掩模、原点、擦边、取样都不露。P6-3：换定位方式时换走的那种参数存进 locatorStash、换回原样还原（训过的模板不丢）；标定点 / 标定卡只给三种匹配（产品位置当标定来源时照实显示并标「标定会丢」）；负区域贴着模型轮廓（#8515）不再训练失败——先不带负区域训一份拿轮廓、负区域扣掉轮廓外扩 2^(层数−1)（3–16 px）再训，整块贴着就不带，模板页场景一句说明。顺手修：退出精简态会把已并进掩模的「负区域」按钮露回来
+- **关联功能**: 对位 Mark 定位、模板制作（P6）
+
 ### 08:40 - 一段涂抹只留一版、画笔不连首尾
 - **修改文件**: `src/09界面/模板制作/TemplatePageController.h/.cpp`、`TemplateCandidate.h/.cpp`、`TemplatePage.cpp`、`src/09界面/编辑器/RegionEditSession.cpp`、`resources/i18n/quartz_en.ts`、`src/tests/TestTemplatePageController.cpp`、`TestRegionEdit.cpp`、`TestAsmUi.cpp`
 - **修改类型**: 修改

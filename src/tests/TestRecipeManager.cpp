@@ -732,6 +732,45 @@ TEST_CASE("配方迁移: 仓库里的真实方案能拆成流程 + 配方，再�
 // 最阴的地方：平键 refImage **会**被正确改写，于是属性表上看路径是新的、像是拷好了，
 // 实际跑的清单全指着老目录。**用户唯一能察觉的线索反而在骗他。**
 // 后果就是在旧配方上重训一次模板，新配方跟着一起变，「切回旧配方也能生产旧型号」当场失效
+// 20261105 ZJH P6 评审：定位暂存（locatorStash）里形状匹配那份的多模板清单（值是一串 JSON）——路径也要改写、文件也要拷
+TEST_CASE("P6 review save as: asset paths inside a JSON string nested in the locator stash are rewritten too") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    Solution sol;
+    sol.strName = QStringLiteral("对位");
+    StationDef st;
+    st.strName = QStringLiteral("工位1");
+    FlowNode node;
+    node.strName = QStringLiteral("Mark");
+    node.strType = QStringLiteral("FindCircle");
+    QVariantMap stashSm;   // 20261105 ZJH 换走之前的形状匹配那份
+    stashSm.insert(QStringLiteral("templates"), QStringLiteral(R"([{"name":"A","on":true,"refImage":"assets/工位1/Mark.A.ref.png"}])"));
+    QVariantMap stash;
+    stash.insert(QStringLiteral("ShapeMatch"), stashSm);
+    node.params.set(QStringLiteral("locatorStash"), stash);
+    node.params.set(QStringLiteral("locatorOf"), QStringLiteral("FindCircle"));
+    st.flow.nodes << node;
+    sol.stations << st;
+    REQUIRE(QDir().mkpath(dir.path() + QStringLiteral("/assets/工位1")));
+    {
+        QFile f(dir.path() + QStringLiteral("/assets/工位1/Mark.A.ref.png"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("旧配方的资产");
+    }
+    RecipeManager mgr(sol, QString());
+    mgr.setAssembler([](QString*) { return true; }, [](QString*) { return true; }, [](QString*) { return true; });
+    mgr.rescan(dir.path());
+    QString strErr;
+    REQUIRE_MESSAGE(mgr.saveAsRecipe(QStringLiteral("φ20"), &strErr), strErr.toStdString());
+    RecipeDoc doc;
+    REQUIRE(doc.load(dir.path() + QStringLiteral("/φ20.recipe.json"), &strErr));
+    const quartz::abi::ParamSet ps = doc.mapParams.value(QStringLiteral("工位1/Mark"));
+    const QString strTpl = ps.value(QStringLiteral("locatorStash")).toMap().value(QStringLiteral("ShapeMatch")).toMap().value(QStringLiteral("templates")).toString();
+    CHECK(strTpl.contains(QStringLiteral("assets/φ20/工位1/Mark.A.ref.png")));
+    CHECK_FALSE(strTpl.contains(QStringLiteral("\"assets/工位1/")));
+    CHECK(QFileInfo::exists(dir.path() + QStringLiteral("/assets/φ20/工位1/Mark.A.ref.png")));
+}
+
 TEST_CASE("另存为配方: 多模板清单里的资产路径也要拷过去并改写") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());

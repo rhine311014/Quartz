@@ -28,8 +28,9 @@ struct AsmMarkCardRow {
     QString strNode;                // Mark 节点名（模板页对准它）
     QString strCamera;              // 相机
     QString strSub;                 // 用途 · 看哪个 Mark（一行）
-    QString strLocator;             // 定位方式：空 = Mark 模板，corner = 找顶点
-    bool bLocatorEditable = false;  // 这张卡能不能换定位方式（产品 Mark 能；标定来源不能：标定只认 Mark）
+    QString strLocator;             // 定位方式键（assembly::kAsmLocator*：空 = 形状匹配；20261105 ZJH P6-1 七种）
+    bool bLocatorEditable = false;  // 这张卡能不能换定位方式（20261105 ZJH P6-1 产品 Mark 卡七种、标定卡三种匹配都能换）
+    bool bCalibLocator = false;     // 20261105 ZJH P6-1 标定卡：下拉只给三种匹配（此刻是找圆等照实显示，状态写「标定会丢」）
     int nTrained = -1;              // 1 训过 / 0 没训 / -1 看不到（钩子没接上）
     bool bTrainable = true;         // 20261104 ZJH P5-4 能不能训（① 拍照位置的卡不能：不露定位方式与「训练」，状态写拍没拍到）
     // 20261104 ZJH P5-5（用户 11-04「没办法像检测一样选自己的文件」）：① 的卡上选这个位置从哪取图（同检测图像源的「图像来源」）
@@ -61,6 +62,7 @@ public:
     bool trainEnabled(const QString& strPosition) const;    // 那张卡的按钮能不能点（没有这张 = 假）
     bool pressTrain(const QString& strPosition);          // 点那张卡的「训练」/「收起」（没有 / 灰着 = 假）
     bool pickLocator(const QString& strPosition, const QString& strLocator);   // 那张卡的定位方式下拉选一项（没有 / 不能换 = 假）
+    QStringList locatorChoices(const QString& strPosition) const;   // 20261105 ZJH P6-1 那张卡定位方式下拉里的各项（数据键，按顺序；不能换 / 没有这张 = 空）
     bool hasThumb(const QString& strPosition) const;      // 那张卡画上小图没有
     bool grabEnabled(const QString& strPosition) const;   // 20261104 ZJH P5-4 那张卡的「拍」露着且能点（没有这张 = 假）
     bool pressGrab(const QString& strPosition);           // 20261104 ZJH P5-4 点那张卡的「拍」（没有 / 藏着 / 灰着 = 假）

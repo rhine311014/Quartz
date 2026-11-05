@@ -17,6 +17,7 @@
 #include <QStringList>   // 20260908 ZJH SM 后续波 W1-3：commitAssets/dropTmpFiles 用 QStringList 传三份资产路径
 #include <QtGlobal>
 #include <algorithm>
+#include <vector>   // 20261105 ZJH P6 评审 6：负区域各次尝试
 #include <cmath>
 #include <limits>
 #include <map>      // 20260909 ZJH U1-d 终审 C1：assetStem → 互斥量的登记表
@@ -525,6 +526,11 @@ bool ShapeMatchTool::writeModelJsonTmp(const TrainSpec& spec, const QString& str
         o.insert(QStringLiteral("tplDefaultRow"), m_trainApplied.dTplDefRow);
         o.insert(QStringLiteral("tplDefaultCol"), m_trainApplied.dTplDefCol);
     }
+    // 20261105 ZJH P6-3 负区域为让开轮廓扣过：写宽度（与整块让掉）；没扣过不写（摘要逐字不变）
+    if (m_trainApplied.nClutterTrimPx > 0) {
+        o.insert(QStringLiteral("clutterTrimPx"), m_trainApplied.nClutterTrimPx);
+        if (m_trainApplied.bClutterDropped) o.insert(QStringLiteral("clutterDropped"), true);
+    }
     if (!m_trainApplied.strSourceApplied.isEmpty()) {
         o.insert(QStringLiteral("modelSourceApplied"), m_trainApplied.strSourceApplied);       // 20261103 ZJH contour / image
         o.insert(QStringLiteral("autoShortPct"), m_trainApplied.dAutoShortShare * 100.0);     // 20261103 ZJH 碎段点数占比（%）
@@ -560,6 +566,12 @@ bool ShapeMatchTool::writeModelJsonTmp(const TrainSpec& spec, const QString& str
 bool ShapeMatchTool::readModelJson(double* pCentRow, double* pCentCol, QString* pDigest, QString* pRefImage, int* pSmoothApplied, QString* pErr) const {
     // 20260920 ZJH 单模板入口：主干名就是 assetStem()，行为与今天逐字相同
     return readModelJsonOf(assetStem(), pCentRow, pCentCol, pDigest, pRefImage, pSmoothApplied, pErr);
+}
+// 20261105 ZJH P6 评审 1 见头文件（摘要读不出 = 假）
+bool ShapeMatchTool::clutterDroppedOf(const QString& strStem) {
+    QFile f(modelJsonPathOf(strStem));   // 20261105 ZJH 这一份的摘要文件
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    return QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("clutterDropped")).toBool();
 }
 // 20261031 ZJH 按主干名读训练摘要：取训练域重心（必须有），再按需回吐指纹、参考图与平滑尺寸。文件打不开或缺重心返回假
 bool ShapeMatchTool::readModelJsonOf(const QString& strStem, double* pCentRow, double* pCentCol, QString* pDigest,
@@ -750,8 +762,11 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
         // 20261103 ZJH 这一份走不走从轮廓：手选从轮廓就走；选自动的先按图像训，下面看碎段多不多再定（trainWith 按它选 Template）
         bool bUseContour = m_params.modelSource() == QLatin1String("contour");
         HalconCpp::HXLDCont xldTemplate;   // 20261103 ZJH 最近一次从轮廓训练喂进去的轮廓（模型缺省参考点 = 它们外接轴向矩形的中心）
-        // 20261031 ZJH 训一次模型的小工具：给定平滑尺寸、高低阈、最小段长与强制层数，返回训好的模型
-        const auto trainWith = [&](int nSmooth, const HalconCpp::HTuple& htHigh, const HalconCpp::HTuple& htLow, const HalconCpp::HTuple& htMinSize, Hlong nForceLevels) {
+        int nClutterTrimPx = 0;          // 20261105 ZJH P6-3 负区域为让开轮廓扣掉的宽度（0 = 没让）
+        bool bClutterDropped = false;    // 20261105 ZJH P6-3 负区域整块都贴着轮廓、让掉了（这份不带负区域）
+        // 20261031 ZJH 训一次模型的小工具：给定平滑尺寸、高低阈、最小段长与强制层数，返回训好的模型（20261105 ZJH P6-3 pClutter：带哪份负区域，空 = 不带）
+        const auto trainOnce = [&](int nSmooth, const HalconCpp::HTuple& htHigh, const HalconCpp::HTuple& htLow, const HalconCpp::HTuple& htMinSize, Hlong nForceLevels,
+                                   const HalconCpp::HRegion* pClutter) {
             HalconCpp::HShapeModel m;  // 20261031 ZJH 新模型
             m.CreateGenericShapeModel();  // 20261031 ZJH create_generic_shape_model：建空的通用形状模型
             applyTrainParams(m);          // 20261031 ZJH 写入节点的训练期参数
@@ -764,9 +779,9 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
             setParam(m, "min_size", htMinSize);    // 20261031 ZJH 最小段长
             if (nForceLevels > 0) setParam(m, "num_levels", HalconCpp::HTuple(nForceLevels));  // 20261031 ZJH 指定了层数就强制用它
             // 20261031 ZJH 带负区域：训练前设上
-            if (m_bClutter) {
+            if (pClutter) {
                 // 20260907 ZJH 训练前设负区域：文档保证此时按模板坐标给、变换自动估计；训练后再设就得自己给 clutter_hom_mat_2d
-                m.SetGenericShapeModelObject(clutter, HalconCpp::HTuple("clutter_region"));
+                m.SetGenericShapeModelObject(*pClutter, HalconCpp::HTuple("clutter_region"));
                 setParam(m, "clutter_contrast", autoOr(m_params.clutterContrast()));  // 20261031 ZJH 负区域对比度，0 = 自动
                 setParam(m, "max_clutter", HalconCpp::HTuple(m_params.maxClutter()));  // 20261031 ZJH 能接受的最大杂波分数
             }
@@ -785,6 +800,68 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
                 m.TrainGenericShapeModel(src.ReduceDomain(domain));         // 20261031 ZJH 用训练域里的图训练
             }
             return m;  // 20261031 ZJH 交出训好的模型
+        };
+        // 20261105 ZJH P6-3（用户 11-05 拍板）：涂负区域常压着 / 贴着轮廓，每笔都 #8515 训练失败——负区域与模型轮廓相交或过近时自动让开：
+        // 先不带负区域训一份拿首层轮廓（按缺省参考点搬回参考图：从图像 = 训练域重心，从轮廓 = 喂进去的轮廓外接矩形中心，同下面 dDefRow），
+        // 负区域扣掉轮廓外扩一圈（宽 = 2^(层数−1)，至少 3 px、至多 16 px：高层金字塔上轮廓位置粗），再带着训；扣完一点不剩就不带负区域。
+        // 训练域不扣负区域：负区域里的边要是被排除出模型，查找时它们照样出现在负区域里、被当杂波扣分——真实工件反而找不到
+        // 20261105 ZJH P6 评审 6：训练里 trainWith 会被叫好几次（自动档按图像 → 从轮廓、纹理多档、层数兜底），每次都从**原负区域**起算、
+        // 各记各的让开结果（按模型句柄）；最后采纳哪一份就按哪一份定负区域、事实位与摘要（不再一次让开 / 让掉、之后的候选都跟着变）
+        struct ClutterTry {
+            Hlong nHandle = 0;            // 这次训出的模型句柄
+            HalconCpp::HRegion clutter;   // 它用的负区域（让开后的）
+            int nTrim = 0;                // 让开的宽度（0 = 没让）
+            bool bDropped = false;        // 整块让掉、不带负区域
+        };
+        std::vector<ClutterTry> vecClutterTries;   // 20261105 ZJH 各次尝试
+        const bool bWantClutter = m_bClutter;      // 20261105 ZJH 这一份要带负区域（clutterFile 非空）
+        const HalconCpp::HRegion clutterOrig = clutter;   // 20261105 ZJH 原负区域（每次都从它起算）
+        m_nClutterTrimFailPx = 0;                  // 20261105 ZJH 这次训练还没走到「让开仍不够」
+        const auto trainWith = [&](int nSmooth, const HalconCpp::HTuple& htHigh, const HalconCpp::HTuple& htLow, const HalconCpp::HTuple& htMinSize, Hlong nForceLevels) {
+            if (!bWantClutter) return trainOnce(nSmooth, htHigh, htLow, htMinSize, nForceLevels, nullptr);   // 20261105 ZJH 不带负区域：一次训
+            try {
+                HalconCpp::HShapeModel m = trainOnce(nSmooth, htHigh, htLow, htMinSize, nForceLevels, &clutterOrig);   // 20261105 ZJH 带着训（没贴着轮廓时一次成）
+                vecClutterTries.push_back(ClutterTry{m.GetHandle(), clutterOrig, 0, false});
+                return m;
+            } catch (HalconCpp::HException& e) {
+                if (e.ErrorCode() != kErrClutterTooNear) throw;   // 20261105 ZJH 不是贴着轮廓：原样抛
+            }
+            const HalconCpp::HShapeModel probe = trainOnce(nSmooth, htHigh, htLow, htMinSize, nForceLevels, nullptr);   // 20261105 ZJH 不带负区域训一份拿轮廓
+            double dDefR = dCentRow, dDefC = dCentCol;   // 20261105 ZJH 这一份的缺省参考点
+            if (bUseContour && xldTemplate.CountObj() > 0) {   // 20261105 ZJH 从轮廓训的：轮廓外接轴向矩形中心
+                HalconCpp::HTuple htR1, htC1, htR2, htC2;
+                xldTemplate.SmallestRectangle1Xld(&htR1, &htC1, &htR2, &htC2);
+                dDefR = 0.5 * (htR1.TupleMin()[0].D() + htR2.TupleMax()[0].D());
+                dDefC = 0.5 * (htC1.TupleMin()[0].D() + htC2.TupleMax()[0].D());
+            }
+            const int nLv = static_cast<int>(probe.GetGenericShapeModelParam(HalconCpp::HTuple("num_levels"))[0].L());   // 20261105 ZJH 金字塔层数
+            // 20261105 ZJH 让开的宽度（px）：2^(层数−1)，至少 3、至多 32（评审 6：原上限 16 对 6 层以上不够）；还 #8515 再加宽一倍试一次
+            int nGap = std::clamp(1 << std::clamp(nLv - 1, 0, 5), 3, 32);
+            HalconCpp::HHomMat2D t;
+            t.HomMat2dIdentity();
+            t = t.HomMat2dTranslate(dDefR, dDefC);   // 20261105 ZJH 模型坐标 → 参考图
+            const HalconCpp::HRegion contReg = probe.GetShapeModelContours(1).AffineTransContourXld(t).GenRegionContourXld("margin").Union1();
+            for (int nRound = 0; nRound < 2; ++nRound, nGap *= 2) {   // 20261105 ZJH 两轮：按层数定的宽度、再加宽一倍
+                const HalconCpp::HRegion trimmed = clutterOrig.Difference(contReg.DilationCircle(static_cast<double>(nGap) + 0.5));   // 20261105 ZJH 负区域扣掉轮廓外扩一圈
+                double dTr = 0, dTc = 0;   // 20261105 ZJH 剩下的重心（不用）
+                if (trimmed.AreaCenter(&dTr, &dTc) <= 0) {   // 20261105 ZJH 整块都贴着轮廓：不带负区域（就是 probe 这份）
+                    vecClutterTries.push_back(ClutterTry{probe.GetHandle(), HalconCpp::HRegion(), nGap, true});
+                    QZ_LOGI("ShapeMatch", QStringLiteral("负区域整块贴着模型轮廓（HALCON #8515）：让开 %1 px 后一点不剩，这份不带负区域训").arg(nGap));
+                    return probe;
+                }
+                try {
+                    HalconCpp::HShapeModel m = trainOnce(nSmooth, htHigh, htLow, htMinSize, nForceLevels, &trimmed);   // 20261105 ZJH 带着让开后的负区域再训
+                    vecClutterTries.push_back(ClutterTry{m.GetHandle(), trimmed, nGap, false});
+                    QZ_LOGI("ShapeMatch", QStringLiteral("负区域贴着模型轮廓（HALCON #8515）：自动让开 %1 px 再训").arg(nGap));
+                    return m;
+                } catch (HalconCpp::HException& e) {
+                    if (e.ErrorCode() != kErrClutterTooNear || nRound == 1) {   // 20261105 ZJH 别的错 / 加宽了还不行：记下让过多宽，原样抛（外面的 catch 说原因）
+                        if (e.ErrorCode() == kErrClutterTooNear) m_nClutterTrimFailPx = nGap;
+                        throw;
+                    }
+                }
+            }
+            return probe;   // 20261105 ZJH 走不到（两轮都 return 或 throw）
         };
         // 20261031 ZJH 低阈：手填了就用，没填跟高阈相同（高阈也是 0 时为自动）
         const int nLowUser = m_params.contrastLow() > 0 ? m_params.contrastLow() : m_params.contrast();
@@ -941,6 +1018,17 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
                 }
             }
         }
+        // 20261105 ZJH P6 评审 6：采纳的这一份模型训练时带的哪份负区域（让开过没有、让掉没有）——负区域、事实位、摘要都按它
+        if (bWantClutter) {
+            const Hlong nAdopted = model.GetHandle();   // 20261105 ZJH 采纳的模型句柄
+            const auto itTry = std::find_if(vecClutterTries.cbegin(), vecClutterTries.cend(), [nAdopted](const ClutterTry& c) { return c.nHandle == nAdopted; });
+            if (itTry != vecClutterTries.cend()) {
+                clutter = itTry->clutter;                // 20261105 ZJH 下面的相交检查用它
+                m_bClutter = !itTry->bDropped;           // 20261105 ZJH 模型带不带负区域
+                nClutterTrimPx = itTry->nTrim;
+                bClutterDropped = itTry->bDropped;
+            }
+        }
         // 20260920 ZJH 原点（含十字架）统一走 applyOriginTo，参考点也由它算
         double dRefRowOut = 0, dRefColOut = 0;
         // 20261103 ZJH 模型自己的缺省参考点：从图像 = 训练域重心；从轮廓 = 喂进去的轮廓的外接轴向矩形中心（各条外接框合起来）
@@ -979,6 +1067,8 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
             // 20261026 ZJH P2-t1：这次实际用的值记下来（写摘要时带上）：模板页「自动值」读它，不再只显示原始的 0
             m_trainApplied = TrainApplied();
             m_trainApplied.dAngleStepDeg = dStepDeg;                          // 20261026 ZJH 角度步长
+            m_trainApplied.nClutterTrimPx = nClutterTrimPx;                   // 20261105 ZJH P6-3 负区域让开了多宽
+            m_trainApplied.bClutterDropped = bClutterDropped;                 // 20261105 ZJH P6-3 负区域整块让掉了
             m_trainApplied.nPointsBottom = static_cast<qint64>(nPtsFinal);   // 20261026 ZJH 首层点数
             m_trainApplied.nPointsTop = static_cast<qint64>(nPtsTop);        // 20261026 ZJH 顶层点数
             if (bUseContour) {   // 20261026 ZJH 从轮廓建模：两道筛的实际门槛（同 selectContours / selectByMagnitude）；20261103 ZJH 自动档改用从轮廓也算
@@ -1100,7 +1190,15 @@ bool ShapeMatchTool::train(const TrainSpec& spec, QString* pErr) {
         // H_ERR_SM_CL_CONT（8515），根本走不到本函数下面那段训练后的 contours∩clutter 后置检查（那段检查因此退化成
         // 纵深防御，兜住 HALCON 内部校验万一比预期宽松的情形）——把这条路径的中文文案直接落在这里翻译，而不是让用户
         // 看着一句「训练失败（...）：HALCON error #8515: Shape model contour too near to clutter region」猜原因
-        if (e.ErrorCode() == kErrClutterTooNear) { if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "负区域与模型轮廓相交或过近（HALCON #8515），请把负区域画在轮廓之外"); return false; }
+        if (e.ErrorCode() == kErrClutterTooNear) {
+            // 20261105 ZJH P6 评审 6：自动让开过、加宽一倍仍不够——说让过多宽（免得以为负区域原样没动）
+            if (pErr) {
+                *pErr = m_nClutterTrimFailPx > 0
+                            ? QCoreApplication::translate("ShapeMatchTool", "负区域离模型轮廓太近（HALCON #8515）：已自动让开 %1 px 仍不够——把负区域画得离轮廓再远些，或把金字塔层数调小").arg(m_nClutterTrimFailPx)
+                            : QCoreApplication::translate("ShapeMatchTool", "负区域与模型轮廓相交或过近（HALCON #8515），请把负区域画在轮廓之外");
+            }
+            return false;
+        }
         // 20260917 ZJH 大图训练失败复盘：09-13 那次是 #8510——20 MP 图左侧三分之一纯黑，模板缺省 ROI 正落在黑角上，全自动对比度
         // 也提不出一个点；用户看到的是英文原文。译成中文并说清该怎么办（区域画到有轮廓的地方 / 阈值放低或改自动）
         if (e.ErrorCode() == kErrTooFewPoints) {
@@ -1167,7 +1265,8 @@ bool ShapeMatchTool::tryLoadSlot(const TrainSpec& spec, ModelSlot* pSlot) const 
         // 负区域事实位问模型本身，不从 clutterFile 推（与 loadModel 里那条 Minor 同款）
         const bool bClutter = QString::fromUtf8(model.GetGenericShapeModelParam(HalconCpp::HTuple("use_clutter"))[0].S().Text())
                               == QStringLiteral("true");
-        if (!spec.strClutterFile.isEmpty() && !bClutter) return false;   // 说好带负区域却没带：宁可重训
+        // 说好带负区域却没带：宁可重训（20261105 ZJH P6 评审 1：训练时负区域整块贴着轮廓、让掉了的照认——摘要里记着 clutterDropped）
+        if (!spec.strClutterFile.isEmpty() && !bClutter && !clutterDroppedOf(strStem)) return false;
         // 20260920 ZJH 与 train 共用同一套换算：两处各写一遍迟早分叉，而分叉的表现是
         // 「训练时的原点与载入后的原点不一样」——重训一次坐标就跳一下，极难查
         double dSlotRefRow = 0, dSlotRefCol = 0;
@@ -1398,7 +1497,8 @@ bool ShapeMatchTool::loadModel(QString* pErr) {
         // 20261031 ZJH 模型的 use_clutter 为 true 即训练时带了负区域
         m_bClutter = QString::fromUtf8(htUseClutter[0].S().Text()) == QStringLiteral("true");
         // 20261031 ZJH 参数里有负区域、模型却没带
-        if (!m_params.clutterFile().isEmpty() && !m_bClutter) {
+        // 20261105 ZJH P6 评审 1：训练时负区域整块让掉了（摘要 clutterDropped）——模型本来就不带，照认
+        if (!m_params.clutterFile().isEmpty() && !m_bClutter && !clutterDroppedOf(assetStem())) {
             // 20260907 ZJH V1 兜底（spec §5.4）：读回的模型若没带负区域，宁可重训也不能带着「以为有负区域」的模型跑
             if (pErr) *pErr = QCoreApplication::translate("ShapeMatchTool", "模型文件未保存负区域，请重新训练");
             return false;  // 20261031 ZJH 读不了，要重训

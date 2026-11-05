@@ -15,6 +15,7 @@
 #include "ToolRegistry.h"
 #include "TreeNoFollow.h"     // 20261031 ZJH 审核 P3e：析构删离线评估临时目录不钻联接点（removeTreeNoFollow，00工程底座）
 #include "UndoSession.h"      // 20261025 ZJH P2-b4b：方案会话的撤销栈
+#include "AsmTrunk.h"         // 20261105 ZJH P6-2 assembly::asmLocatorOutputs：几何定位读哪几个键（与对位端口同一张表）
 
 #include <QCoreApplication>   // 文字翻译
 #include <QDateTime>
@@ -256,6 +257,7 @@ bool TemplatePageController::select(const QString& strKey) {
         if (e.key() == strKey) pFound = &e;             // 20261031 ZJH 找到就记下
     }
     if (!pFound) return false;  // 20261031 ZJH 键不在清单里
+    if (strKey != m_strSelected) m_strLocatorRoi.clear();   // 20261105 ZJH P6-2 换了条目：几何定位改的框回第一个
     m_strSelected = strKey;     // 20261031 ZJH 记下选中的键
     loadSelection();            // 20261031 ZJH 读它的线上参数、版本与回测
     // 20261011 ZJH 缺省图像来源：有训练图看训练图，没有看当前帧
@@ -313,6 +315,10 @@ void TemplatePageController::loadSelection() {
     m_lastBacktest = QJsonObject();       // 20261031 ZJH 清最近一次回测
     m_nOnline = 0;                        // 20261031 ZJH 线上版本号归零
     if (!pE) return;                      // 20261031 ZJH 没选中：都空着
+    if (pE->eKind == TrainKind::Locator) {   // 20261105 ZJH P6-2 几何定位：没有版本，线上值 = 框与现场键（图上画框、右栏编辑器读它）
+        m_onlineModel = readEntryLive(m_solution, m_registry, *pE);
+        return;
+    }
     if (pE->eKind != TrainKind::Template) return;   // 20261102 ZJH 训练集 / 交付包：没有版本
     m_onlineModel = readEntryModel(m_solution, m_registry, *pE);                      // 20261031 ZJH 读方案此刻的建模键
     QString strErr;                       // 20261031 ZJH 读不出版本库的原因
@@ -340,6 +346,8 @@ QString TemplatePageController::pillOf(const QString& strKey) const {
     if (pE->eKind == TrainKind::Counter) return QCoreApplication::translate("quartz::ui::TemplatePageController", "训练集");
     // 20261031 ZJH 交付包类
     if (pE->eKind == TrainKind::Package) return QCoreApplication::translate("quartz::ui::TemplatePageController", "交付包");
+    // 20261105 ZJH P6-2 几何定位
+    if (pE->eKind == TrainKind::Locator) return QCoreApplication::translate("quartz::ui::TemplatePageController", "不用训练");
     const auto it = m_mapDraft.constFind(strKey);  // 20261031 ZJH 这条的草稿
     if (it != m_mapDraft.cend() && it->dirty()) {  // 20261031 ZJH 有草稿且有改动
         // 20261011 ZJH Q2c 评审 F23（规格 §7）：草稿还在、上次回测没过——「回测未过」
@@ -542,6 +550,34 @@ void TemplatePageController::loadImage() {
 void TemplatePageController::startEvalCurrent() {
     const TemplateEntry* pE = current();     // 20261031 ZJH 选中的条目
     if (!m_pJob || !pE || !m_hoImage.IsInitialized()) return;  // 20261031 ZJH 没接作业、没选中或没有图：不评
+    if (pE->eKind == TrainKind::Locator) {   // 20261105 ZJH P6-2 几何定位：照节点此刻的参数跑（不覆盖、不压门限），按对位端口的口径判找到
+        if (m_pJob->busy()) {        // 20261105 ZJH 作业忙：欠着，回来再评
+            m_bEvalPending = true;
+            return;
+        }
+        const vision::StationDef* pSt = m_solution.station(pE->strStation);   // 20261105 ZJH 条目所在工位（位置工位）
+        if (!pSt) return;
+        assembly::AsmLocatorOutputs lo;   // 20261105 ZJH 这种节点读哪几个键
+        if (!assembly::asmLocatorOutputs(pE->strToolType, &lo)) return;   // 20261105 ZJH 认不得（不会：清单只把四种标成几何定位）
+        EvalTarget t;
+        t.flow = pSt->flow;
+        t.strStation = pE->strStation;
+        t.strNode = pE->strNode;
+        t.strCalibration = pSt->strCalibration;
+        t.bLocator = true;
+        t.strXKey = lo.strX;
+        t.strYKey = lo.strY;
+        t.strAngleKey = lo.strAngle;
+        t.bNegateAngle = lo.bNegateAngle;
+        t.strFoundKey = lo.strFound;
+        t.strCountKey = lo.strCount;
+        t.dThreshold = 0.5;              // 20261105 ZJH 找到记 1 分、没找到 0 分：判定线放中间
+        m_pLastEvalTarget.reset();       // 20261105 ZJH 没有全角度再找那一说
+        m_nWideToken = 0;
+        m_bWideWanted = false;
+        m_pJob->startEval(t, m_hoImage, ++m_nEvalToken);   // 20261105 ZJH 发评估，请求号加一
+        return;
+    }
     if (pE->eKind != TrainKind::Template) return;  // 20261102 ZJH 只有模板类评
     if (!isTrained(m_onlineModel)) return;   // 20261011 ZJH 没训练：没有可评估的
     if (m_pJob->busy()) {        // 20261031 ZJH 作业忙
@@ -685,6 +721,19 @@ void TemplatePageController::startQueued() {
 // 20261031 ZJH 模型框画好或改好：记进草稿，登记一步可撤销
 void TemplatePageController::onRoiDrawn(const QVariantMap& roi) {
     if (!current()) return;  // 20261031 ZJH 没选中：不记
+    if (current()->eKind == TrainKind::Locator) {   // 20261105 ZJH P6-2 几何定位：不进草稿，直接写这个搜索框（改了就生效、进撤销栈、重评）
+        const QString strKey = locatorRoi();          // 20261105 ZJH 正在改的那个框
+        // 20261105 ZJH P6 评审 2：形状要对得上这个框（圆要 radius、旋转矩形要 phi、轴向矩形要 r1）——对不上不写
+        // （右栏刚把 Blob 的 shape 换了、手柄还挂在旧形状上时松手：写进去的是错形状的框）
+        const QString strShape = specOf(strKey).lstEnumText.value(0);   // 20261105 ZJH 这个框的形状
+        const bool bShapeOk = strShape == QLatin1String("circle") ? roi.contains(QStringLiteral("radius"))
+                              : strShape == QLatin1String("rect2") ? roi.contains(QStringLiteral("phi"))
+                              : strShape == QLatin1String("rect1") ? roi.contains(QStringLiteral("r1"))
+                                                                   : true;
+        if (!bShapeOk) return;
+        if (!strKey.isEmpty() && m_onlineModel.value(strKey).toMap() != roi) setLive(strKey, roi);   // 20261105 ZJH 没变不写（停住与松手都会报）
+        return;
+    }
     const bool bHad = m_mapDraft.contains(m_strSelected);              // 20261025 ZJH P2-b4b2：改之前有没有草稿（撤销换回它）
     const TemplateDraft before = m_mapDraft.value(m_strSelected);      // 20261025 ZJH 改之前那份草稿（没有 = 空草稿）
     TemplateDraft& d = m_mapDraft[m_strSelected];                      // 20261031 ZJH 这条的草稿，没有就新建
@@ -1199,6 +1248,7 @@ QVariantMap TemplatePageController::displayRoi() const {
     if (d.bRoi) return d.roi;          // 20261031 ZJH 草稿里改过框：用草稿的
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
     if (!pE) return QVariantMap();        // 20261031 ZJH 没选中：空框
+    if (pE->eKind == TrainKind::Locator) return m_onlineModel.value(locatorRoi()).toMap();   // 20261105 ZJH P6-2 几何定位：正在改的那个搜索框
     if (pE->nTemplate >= 0) return m_onlineModel.value(QStringLiteral("modelRoi")).toMap();  // 20261031 ZJH 多模板：那一份的模型框
     const TrainKeys keys = trainKeysOf(pE->strToolType, m_registry.paramSpecs(pE->strToolType));  // 20261031 ZJH 条目的键集
     return m_onlineModel.value(keys.strRoiKey).toMap();                                           // 20261102 ZJH 线上的模型框
@@ -1843,6 +1893,52 @@ QVariantMap TemplatePageController::liveParams() const {
     return pE ? readEntryLive(m_solution, m_registry, *pE) : QVariantMap();  // 20261031 ZJH 有选中就读它的查找期键，否则空表
 }
 
+// 20261105 ZJH P6-2 见头文件。显示条件：spec.strDependKey 有值时，那个键此刻的值在 lstShowWhen 里才露（同属性表的规矩）
+QStringList TemplatePageController::locatorRois() const {
+    const TemplateEntry* pE = current();   // 20261105 ZJH 选中的条目
+    if (!pE || pE->eKind != TrainKind::Locator) return {};
+    QStringList lst;   // 20261105 ZJH 露着的框
+    for (const QString& strKey : currentKeys().lstRois) {
+        const abi::ParamSpec s = specOf(strKey);   // 20261105 ZJH 这个框的规格
+        if (!s.strDependKey.isEmpty() && !s.lstShowWhen.isEmpty()) {   // 20261105 ZJH 有显示条件
+            const QString strNow = m_onlineModel.value(s.strDependKey).toString();   // 20261105 ZJH 依赖键此刻的值
+            const bool bShow = std::any_of(s.lstShowWhen.cbegin(), s.lstShowWhen.cend(), [&strNow](const QVariant& v) { return v.toString() == strNow; });
+            if (!bShow) continue;   // 20261105 ZJH 不露（Blob 选了别的形状）
+        }
+        lst << strKey;
+    }
+    return lst;
+}
+QString TemplatePageController::locatorRoi() const {
+    const QStringList lst = locatorRois();   // 20261105 ZJH 露着的框
+    return lst.contains(m_strLocatorRoi) ? m_strLocatorRoi : lst.value(0);
+}
+bool TemplatePageController::setLocatorRoi(const QString& strKey) {
+    if (!locatorRois().contains(strKey)) return false;   // 20261105 ZJH 不在露着的里
+    if (m_strLocatorRoi == strKey) return true;          // 20261105 ZJH 没换
+    m_strLocatorRoi = strKey;
+    emit changed();   // 20261105 ZJH 页面按新的框重挂手柄
+    return true;
+}
+QStringList TemplatePageController::locatorParamKeys() const {
+    const TemplateEntry* pE = current();   // 20261105 ZJH 选中的条目
+    if (!pE || pE->eKind != TrainKind::Locator) return {};
+    const TrainKeys keys = currentKeys();  // 20261105 ZJH 键集
+    QStringList lst;   // 20261105 ZJH 交回的键（规格顺序）
+    for (const QString& strKey : keys.lstLive) {
+        if (keys.lstRois.contains(strKey)) continue;   // 20261105 ZJH 框在图上改
+        const abi::ParamSpec s = specOf(strKey);
+        // 20261105 ZJH 有显示条件、且依赖键在手里（依赖专家档的键时读不到：照露）
+        if (!s.strDependKey.isEmpty() && !s.lstShowWhen.isEmpty() && m_onlineModel.contains(s.strDependKey)) {
+            const QString strNow = m_onlineModel.value(s.strDependKey).toString();   // 20261105 ZJH 依赖键此刻的值
+            const bool bShow = std::any_of(s.lstShowWhen.cbegin(), s.lstShowWhen.cend(), [&strNow](const QVariant& v) { return v.toString() == strNow; });
+            if (!bShow) continue;
+        }
+        lst << strKey;
+    }
+    return lst;
+}
+
 // 20261031 ZJH 改一个查找期键：改了就生效，登记撤销，同键连着改合成一步
 bool TemplatePageController::setLive(const QString& strKey, const QVariant& value) {
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
@@ -2059,6 +2155,12 @@ QString TemplatePageController::statusText() const {
     if (pE->eKind == TrainKind::Counter) return QCoreApplication::translate("quartz::ui::TemplatePageController", "训练集：在下面加图、开始训练、完成训练");
     // 20261031 ZJH 交付包类的说法
     if (pE->eKind == TrainKind::Package) return QCoreApplication::translate("quartz::ui::TemplatePageController", "深度学习交付包：外部训练，在属性里换交付包目录");
+    // 20261105 ZJH P6-2 几何定位：不用训练——拖搜索框、改右边参数，改了就生效（找到的画在图上）
+    if (pE->eKind == TrainKind::Locator) {
+        return locatorRois().size() > 1
+                   ? QCoreApplication::translate("quartz::ui::TemplatePageController", "不用训练：在图上拖搜索框（上面切换改哪个框）、改右边参数，改了就生效，找到的画在图上；撤销用 Ctrl+Z")
+                   : QCoreApplication::translate("quartz::ui::TemplatePageController", "不用训练：在图上拖搜索框、改右边参数，改了就生效，找到的画在图上；撤销用 Ctrl+Z");
+    }
     // 20261031 ZJH 线上那份怎么称呼：有版本号写 vN，训练过没登记，或未训练
     const QString strOnline = m_nOnline > 0 ? QStringLiteral("v%1").arg(m_nOnline) : (isTrained(m_onlineModel) ? QCoreApplication::translate("quartz::ui::TemplatePageController", "未登记的那份") : QCoreApplication::translate("quartz::ui::TemplatePageController", "（未训练）"));
     // 20261011 ZJH Q3-T6：现场改模板（只用当前帧）时按钮叫「用当前帧重训」，状态行跟着说，免得找不到「训练」
@@ -2258,6 +2360,24 @@ QJsonObject TemplatePageController::currentModelJson() const {
 // 20261031 ZJH 效果条：线上版本在这张图上的结果加查找期角度窗与训练摘要
 TemplateEffect TemplatePageController::currentEffect() const {
     const TemplateEntry* pE = current();     // 20261031 ZJH 选中的条目
+    if (pE && pE->eKind == TrainKind::Locator) {   // 20261105 ZJH P6-2 几何定位：一行结论（找到的位置 / 角度 / 耗时，没找到写原因），不画分数条
+        TemplateEffect e;
+        const EvalOutcome& o = m_lastEval;
+        if (!o.bRan && o.strError.isEmpty()) return e;   // 20261105 ZJH 还没评过：不说
+        const QString strMs = QString::number(static_cast<double>(o.nUs) / 1000.0, 'f', 1);   // 20261105 ZJH 耗时（毫秒）
+        if (!o.bRan) {
+            e.strInfo = QCoreApplication::translate("quartz::ui::TemplatePageController", "没找到：%1").arg(o.strError);
+        } else if (o.bFound) {
+            e.strInfo = std::isfinite(o.dAngleDeg)
+                            ? QCoreApplication::translate("quartz::ui::TemplatePageController", "找到：列 %1、行 %2、角度 %3° · 查找 %4 ms")
+                                  .arg(o.dX, 0, 'f', 2).arg(o.dY, 0, 'f', 2).arg(o.dAngleDeg, 0, 'f', 2).arg(strMs)
+                            : QCoreApplication::translate("quartz::ui::TemplatePageController", "找到：列 %1、行 %2 · 查找 %3 ms")
+                                  .arg(o.dX, 0, 'f', 2).arg(o.dY, 0, 'f', 2).arg(strMs);
+        } else {
+            e.strInfo = QCoreApplication::translate("quartz::ui::TemplatePageController", "没找到：框里没抓到（调搜索框、阈值 / 边缘方向） · 查找 %1 ms").arg(strMs);
+        }
+        return e;
+    }
     if (!pE || pE->eKind != TrainKind::Template) return TemplateEffect();   // 20261102 ZJH 只有模板类有
     const QVariantMap live = liveParams();   // 20261026 ZJH 查找期键
     // 20261102 ZJH 角度窗：形状匹配 / 形变在查找期（angleStart + angleExtent），灰度匹配在建模键
@@ -2643,8 +2763,8 @@ QString TemplatePageController::currentRoiShape() const {
     const TemplateEntry* pE = current();  // 20261031 ZJH 选中的条目
     if (!pE) return QStringLiteral("rect1");  // 20261031 ZJH 没选中：按轴平行矩形
     const TrainKeys keys = currentKeys();     // 20261031 ZJH 选中条目的键集
-    // 20261102 ZJH 取模型框的规格：多模板用那一份的键，其余用键集里的模型框键
-    const abi::ParamSpec s = specOf(pE->nTemplate >= 0 ? QStringLiteral("modelRoi") : keys.strRoiKey);
+    // 20261102 ZJH 取模型框的规格：多模板用那一份的键，其余用键集里的模型框键（20261105 ZJH P6-2 几何定位：正在改的那个框——找圆是圆、找矩形 / 找顶点是旋转矩形）
+    const abi::ParamSpec s = specOf(pE->nTemplate >= 0 ? QStringLiteral("modelRoi") : (pE->eKind == TrainKind::Locator ? locatorRoi() : keys.strRoiKey));
     if (!s.lstEnumText.isEmpty()) return s.lstEnumText.first();   // 20261011 ZJH Roi 规格的形状写在 lstEnumText 里（rect1 / rect2）
     return displayRoi().contains(QStringLiteral("phi")) ? QStringLiteral("rect2") : QStringLiteral("rect1");  // 20261031 ZJH 规格没写形状：框里带角度就是旋转矩形
 }

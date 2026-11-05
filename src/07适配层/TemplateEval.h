@@ -40,6 +40,15 @@ struct EvalTarget {
     QString      strScoreKey = QStringLiteral("score");   // 单实例分数字段
     QString      strScoresKey;    // 多实例分数字段（空 = 没有）
     double       dThreshold = 0.5;   // 判「找到」的门限（分数 ≥ 它）
+    // 20261105 ZJH P6-2 几何定位（找圆 / 找矩形 / 找顶点 / Blob）：不看分数，按对位端口同一个口径判「找到」——目标节点状态 Ok、
+    // x / y 有、ok 不为假、found 不为假、count > 0（键由界面按 assembly::asmLocatorOutputs 给；空 = 这种节点不出）
+    bool         bLocator = false;
+    QString      strXKey;         // x（列）
+    QString      strYKey;         // y（行）
+    QString      strAngleKey;     // 角度（空 = 不出角度）
+    bool         bNegateAngle = false;   // 角度取反（HALCON 逆时针为正 → 对位库正向）
+    QString      strFoundKey;     // 找到标志（匹配类）
+    QString      strCountKey;     // 个数（Blob）
 };
 
 // 20261011 ZJH 流程拷贝：目标节点换参、全部图像源改相机来源

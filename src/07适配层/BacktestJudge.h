@@ -37,6 +37,9 @@ struct EvalOutcome {
     double     dWideAngleDeg = std::numeric_limits<double>::quiet_NaN();   // 20261102 ZJH 全角度那一次找到的角度（度；没有为 NaN）
     QString    strError;         // 没跑成的原因
     RecordView view;             // 那一轮的显示数据（叠加、检查项）
+    // 20261105 ZJH P6-2 几何定位读到的位置（像素：x = 列、y = 行；没读到为 NaN）
+    double     dX = std::numeric_limits<double>::quiet_NaN();
+    double     dY = std::numeric_limits<double>::quiet_NaN();
 };
 
 // 20261011 ZJH 一张样本在线上 / 候选两个版本下的结果

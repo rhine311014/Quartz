@@ -28,10 +28,13 @@ struct EntryCtx {
 };
 
 // 20261011 ZJH 把一个节点要列的条目推进清单。strBase = 这一条的基础文字（检测工位 = 节点名；装配 = 位置说明）
+// 20261105 ZJH P6-2 bPositionMark：是对位位置工位的 Mark——几何定位（找圆 / 找矩形 / 找顶点 / Blob）也列（不训练，就地调框与参数）
 void appendNode(EntryCtx& ctx, const vision::StationDef& st, const vision::FlowNode& node, const QString& strGroupKey, const QString& strGroup,
-                const QString& strBase) {
+                const QString& strBase, bool bPositionMark = false) {
     const QVector<abi::ParamSpec> specs = ctx.registry.paramSpecs(node.strType);   // 20261011 ZJH 规格
-    const TrainKind eKind = trainKindOf(node.strType, specs);                     // 20261011 ZJH 训练方式
+    TrainKind eKind = trainKindOf(node.strType, specs);                           // 20261011 ZJH 训练方式
+    // 20261105 ZJH P6-2 位置工位的 Mark 用几何定位：标成几何定位（别处的这四种照旧不列）
+    if (eKind == TrainKind::None && bPositionMark && isGeoLocatorType(node.strType)) eKind = TrainKind::Locator;
     if (eKind == TrainKind::None) return;                                         // 20261011 ZJH 不需要训练：不列
     TemplateEntry e;                                                              // 20261011 ZJH 公共字段
     e.eKind = eKind;  // 20261031 ZJH 训练方式
@@ -40,6 +43,8 @@ void appendNode(EntryCtx& ctx, const vision::StationDef& st, const vision::FlowN
     e.strToolType = node.strType;  // 20261031 ZJH 工具类型
     e.strGroupKey = strGroupKey;   // 20261031 ZJH 分组键（顶层工位名）
     e.strGroup = strGroup;         // 20261031 ZJH 分组标题
+    // 20261105 ZJH P6 评审 10：位置 Mark 用灰度 / 形变匹配：版本清单另起（同一个 Mark 换过类型，形状匹配那份照旧叫「Mark」）
+    if (bPositionMark && (node.strType == QLatin1String("NccMatch") || node.strType == QLatin1String("DeformableMatch"))) e.strFileTag = node.strType;
     // 20261011 ZJH 多模板的形状匹配：逐份一条（清单坏了 / 空 = 单份，按节点一条）
     if (node.strType == QLatin1String("ShapeMatch")) {
         const QVector<TemplateItem> vecTpl = parseTemplates(node.params.value(keyTemplates()).toString());  // 20261031 ZJH 解析节点里的多模板清单
@@ -100,6 +105,7 @@ QString TemplateEntry::key() const {
 QString TemplateEntry::fileKey() const {
     QString s = strNode;                                                           // 20261011 ZJH 节点（版本清单已在工位目录下）
     if (nTemplate >= 0) s += QLatin1Char('#') + strTemplate;                       // 20261031 ZJH 多模板那一份
+    if (!strFileTag.isEmpty()) s += QLatin1Char('~') + strFileTag;                 // 20261105 ZJH P6 评审 10：类型后缀
     return templateFileSafe(s);                                                    // 20261011 ZJH 净化
 }
 
@@ -128,7 +134,7 @@ TemplateEntryList templateEntries(const vision::Solution& sol, const vision::Too
                                             : QCoreApplication::translate("quartz::ui::TemplateEntries", "%1 · %2 · 点%3")
                                                   .arg(pos.strName, entryRoleText(pos.eRole))
                                                   .arg(pos.nPoint);
-                appendNode(ctx, *pPos, *pNode, st.strName, strGroup, strBase);  // 20261031 ZJH 推这个位置的 Mark，分组键是装配工位名
+                appendNode(ctx, *pPos, *pNode, st.strName, strGroup, strBase, true);  // 20261031 ZJH 推这个位置的 Mark，分组键是装配工位名（20261105 ZJH P6-2 几何定位也列）
             }
             // 20261011 ZJH 卡槽：挂在位置工位（影响回复）或记录工位（只记录）里要训练的节点
             for (const assembly::AsmSlot& s : def.vecSlots) {

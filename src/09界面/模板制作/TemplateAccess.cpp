@@ -124,6 +124,7 @@ bool isNodeTrained(const vision::Solution& sol, const vision::ToolRegistry& regi
     bool bListed = false;   // 20261023 ZJH 这个节点在清单里
     for (const TemplateEntry& e : lst.vecEntries) {   // 20261023 ZJH 逐条找这个节点的几份
         if (e.strStation != strStation || e.strNode != strNode) continue;   // 20261023 ZJH 别的节点
+        if (e.eKind == TrainKind::Locator) return true;   // 20261105 ZJH P6-2 几何定位不用训练（同不在清单里：不拦）
         bListed = true;   // 20261023 ZJH 列着：不再按「不拦」交回
         if (isModelTrained(readEntryModel(sol, registry, e), strRecipesDir)) return true;   // 20261023 ZJH 有一份训过
     }

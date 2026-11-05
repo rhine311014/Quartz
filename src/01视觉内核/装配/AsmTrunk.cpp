@@ -2,6 +2,7 @@
 #include "AsmTrunk.h"
 #include "LegacyLocate.h"   // 20261102 ZJH 第 3 刀 P1 vision::kLegacyBvLocateType：改表时老的 BV 粗定位也认
 #include "AsmCalibCore.h"     // 20261013 ZJH Q9b 评审 B-M2：改表时基准位跟着标定来源走
+#include "LocatorParams.h"    // 20261105 ZJH P6 评审 3：定位节点参数的认主与按类型暂存（与合成配方同一份）
 #include "AsmSlots.h"         // 20261011 ZJH Q2a-T9：改表后对齐卡槽
 #include "Audit.h"            // 20261010 ZJH Q1-14：改拍照位置表记审计（与 Solution::setParam 同样在改方案的地方记）
 #include "RecipeDoc.h"        // 20261026 ZJH P2-f2a：标定点位置工位打方案级标记（kSolutionScopedKey）
@@ -11,6 +12,7 @@
 #include <QHash>              // 20261011 ZJH Q2a 评审 C1：位置工位 → 新位置名
 #include <QJsonArray>         // 20261010 ZJH 评审 C2：锁定参数清单
 #include <QSet>               // 连线 / 节点集合比对
+#include <algorithm>          // 20261105 ZJH P6 评审 8：std::find_if 找改表前的那一行
 
 namespace quartz::assembly {
 
@@ -18,6 +20,17 @@ namespace {
 
 // 20261010 ZJH 位置工位的归属键（只删本装配工位拥有的位置工位；20261011 ZJH Q2e-T3 键名挪到头文件 kPositionOwnerKey，新建 / 删除也认它）
 const QString kOwnerKey = QString::fromLatin1(kPositionOwnerKey);
+
+// 20261105 ZJH P6-1 审计摘要里定位方式的写法（审计照旧中文；形状匹配是缺省、不写；找顶点仍写「找顶点」同原来）
+QString auditLocatorText(const QString& strLocator) {
+    if (strLocator == QLatin1String(kAsmLocatorNcc)) return QStringLiteral("灰度匹配");       // i18n: skip（审计）
+    if (strLocator == QLatin1String(kAsmLocatorDeform)) return QStringLiteral("形变匹配");    // i18n: skip（审计）
+    if (strLocator == QLatin1String(kAsmLocatorCircle)) return QStringLiteral("找圆");        // i18n: skip（审计）
+    if (strLocator == QLatin1String(kAsmLocatorRect)) return QStringLiteral("找矩形");        // i18n: skip（审计）
+    if (strLocator == QLatin1String(kAsmLocatorCorner)) return QStringLiteral("找顶点");      // i18n: skip（审计）
+    if (strLocator == QLatin1String(kAsmLocatorBlob)) return QStringLiteral("Blob 质心");     // i18n: skip（审计）
+    return strLocator;   // 20261105 ZJH 认不得：原样
+}
 
 // 20261010 ZJH Q1-14：拍照位置表的一句话（审计用，照旧中文：裁定 P6-g）——「目标1(相机1,目标,点1)；对象1(相机1,对象,点1)」
 QString tableText(const AssemblyDef& def) {
@@ -43,7 +56,7 @@ QString tableText(const AssemblyDef& def) {
                                                                 : QStringLiteral("对象");       // i18n: skip（审计照旧中文）
         // i18n: skip（审计照旧中文；20261026 ZJH P2-g2 每次拍、P2-g3 看哪个 Mark）
         const QString strEvery = (p.bTargetEvery ? QStringLiteral(",每次拍") : QString()) + (p.strLookAt.isEmpty() ? QString() : QStringLiteral(",看%1").arg(p.strLookAt))
-                                 + (p.strLocator.isEmpty() ? QString() : QStringLiteral(",找顶点"));   // i18n: skip（审计照旧中文；20261027 ZJH A2-a2b）
+                                 + (p.strLocator.isEmpty() ? QString() : QStringLiteral(",") + auditLocatorText(p.strLocator));   // i18n: skip（审计照旧中文；20261027 ZJH A2-a2b；20261105 ZJH P6-1 七种）
         lst << QStringLiteral("%1(%2,%3,点%4%5%6)").arg(p.strName, p.strCamera, strRole).arg(p.nPoint).arg(strBase, strEvery);   // i18n: skip（审计照旧中文）
     }
     return lst.isEmpty() ? QStringLiteral("（空）") : lst.join(QStringLiteral("；"));   // i18n: skip（审计照旧中文）
@@ -414,13 +427,63 @@ QString positionStationOf(const QString& strAsm, const AsmPosition& pos) {
 // 20261031 ZJH 定位方式对应的定位节点类型
 QString positionLocatorType(const QString& strLocator) {
     // 20261102 ZJH 第 3 刀 P1（U2 删 BV）：Mark 模板从 BV 粗定位换成形状匹配（三处模板一张参数页，U4）
-    return strLocator == QLatin1String(kAsmLocatorCorner) ? QStringLiteral("FindCorner") : QStringLiteral("ShapeMatch");   // 20261027 ZJH 找顶点 / Mark 模板
+    // 20261105 ZJH P6-1 七种定位方式（认不得的按形状匹配：读入时已经拒过，这里兜底）
+    if (strLocator == QLatin1String(kAsmLocatorCorner)) return QStringLiteral("FindCorner");      // 20261027 ZJH 找顶点
+    if (strLocator == QLatin1String(kAsmLocatorNcc)) return QStringLiteral("NccMatch");           // 20261105 ZJH 灰度匹配
+    if (strLocator == QLatin1String(kAsmLocatorDeform)) return QStringLiteral("DeformableMatch"); // 20261105 ZJH 形变匹配
+    if (strLocator == QLatin1String(kAsmLocatorCircle)) return QStringLiteral("FindCircle");      // 20261105 ZJH 找圆
+    if (strLocator == QLatin1String(kAsmLocatorRect)) return QStringLiteral("FindRect");          // 20261105 ZJH 找矩形
+    if (strLocator == QLatin1String(kAsmLocatorBlob)) return QStringLiteral("Blob");              // 20261105 ZJH Blob 质心
+    return QStringLiteral("ShapeMatch");                                                          // 20261027 ZJH Mark 模板（形状匹配）
+}
+
+// 20261105 ZJH P6-1 见头文件
+bool isPositionLocatorType(const QString& strType) {
+    for (const char* psz : {"", kAsmLocatorNcc, kAsmLocatorDeform, kAsmLocatorCircle, kAsmLocatorRect, kAsmLocatorCorner, kAsmLocatorBlob}) {
+        if (strType == positionLocatorType(QLatin1String(psz))) return true;   // 20261105 ZJH 七种之一
+    }
+    return false;
+}
+
+// 20261105 ZJH P6-1 见头文件（输出键与插件 outputs() 声明逐字对上：ShapeMatchTool / NccMatchTool / DeformableMatchTool / FindRectTool /
+// FindCircleTool / BlobTool / FindCornerTool）
+bool asmLocatorOutputs(const QString& strType, AsmLocatorOutputs* pOut) {
+    AsmLocatorOutputs o;   // 20261105 ZJH 交回的读法
+    if (strType == QLatin1String("ShapeMatch") || strType == QLatin1String("NccMatch") || strType == QLatin1String("DeformableMatch")) {
+        o.strX = QStringLiteral("col");      // 20261105 ZJH 匹配类出 row / col（没有 x / y）
+        o.strY = QStringLiteral("row");
+        o.strAngle = QStringLiteral("angle");
+        o.bNegateAngle = true;               // 20261105 ZJH HALCON 逆时针为正
+        o.strScore = QStringLiteral("score");
+        o.strFound = QStringLiteral("found");   // 20261105 ZJH 没找到时 found 为假（行列可能还留着上一次的数）
+    } else if (strType == QLatin1String("FindRect")) {
+        o.strX = QStringLiteral("col");      // 20261105 ZJH 中心
+        o.strY = QStringLiteral("row");
+        o.strAngle = QStringLiteral("angle");
+        o.bNegateAngle = true;               // 20261105 ZJH 同 HALCON 的 phi
+    } else if (strType == QLatin1String("FindCircle")) {
+        o.strX = QStringLiteral("col");      // 20261105 ZJH 圆心；不出角度
+        o.strY = QStringLiteral("row");
+    } else if (strType == QLatin1String("Blob")) {
+        o.strX = QStringLiteral("col");      // 20261105 ZJH 最大斑的中心；不出角度
+        o.strY = QStringLiteral("row");
+        o.strCount = QStringLiteral("count");   // 20261105 ZJH 一个斑都没有 = 没找到
+    } else if (strType == QLatin1String("FindCorner")) {
+        o.strX = QStringLiteral("x");        // 20261105 ZJH 找顶点自己出 x / y；角度键由请求给 dir（angle 是两边夹角）
+        o.strY = QStringLiteral("y");
+        o.strAngle = QStringLiteral("dir");
+    } else {
+        return false;                        // 20261105 ZJH 认不得
+    }
+    if (pOut) *pOut = o;
+    return true;
 }
 
 // 20261031 ZJH 定位方式对应的定位节点初始参数
 abi::ParamSet positionLocatorParams(const QString& strLocator) {
-    abi::ParamSet ps;   // 20261027 ZJH 交回（其余键由节点按缺省补）
-    if (strLocator == QLatin1String(kAsmLocatorCorner)) ps.set(QStringLiteral("emitBase"), true);   // 20261027 ZJH 找顶点：发基准
+    // 20261027 ZJH 找顶点：发基准；20261105 ZJH P6 评审 3：口径挪到视觉层（合成配方换位也用它），这里按类型取；带上认主
+    abi::ParamSet ps = vision::locatorDefaultParams(positionLocatorType(strLocator));
+    ps.set(QLatin1String(vision::kLocatorOfKey), positionLocatorType(strLocator));
     return ps;          // 20261031 ZJH 交回初始参数
 }
 
@@ -519,12 +582,24 @@ bool applyPositionTable(vision::Solution* pSol, const QString& strAsm, const Ass
                 const QString strWant = positionLocatorType(p.strLocator);  // 20261031 ZJH 新定位方式对应的类型
                 // 20261027 ZJH 评审次要 8：只在这两种（Mark 模板 / 找顶点）之间换——现场手工换成别的类型的定位节点不动、参数不清
                 // 20261102 ZJH 第 3 刀：老的 BV 粗定位也认（装载时本已换成形状匹配，这里兜底）
-                const bool bKnown = pMark->strType == positionLocatorType(QString()) || pMark->strType == positionLocatorType(QLatin1String(kAsmLocatorCorner))
-                                    || pMark->strType == QLatin1String(vision::kLegacyBvLocateType);
-                if (bKnown && pMark->strType != strWant) {                 // 20261031 ZJH 是认得的两种之一且类型要变
+                // 20261105 ZJH P6-1：七种定位方式之间都换
+                const bool bKnown = isPositionLocatorType(pMark->strType) || pMark->strType == QLatin1String(vision::kLegacyBvLocateType);
+                // 20261105 ZJH P6 评审 8：这一行的定位方式改表前后一样——节点类型照现在的（现场在流程编辑器里手工换的灰度 / 形变匹配等，
+                // 只改触发 / 相机的一次改表不该把它换回去）；新出现的这一行、或定位方式真改了才换
+                const auto itOld = std::find_if(defOld.vecPositions.cbegin(), defOld.vecPositions.cend(),
+                                                [&p](const AsmPosition& q) { return q.strStation == p.strStation; });
+                const bool bLocatorChanged = itOld == defOld.vecPositions.cend() || itOld->strLocator != p.strLocator;
+                if (bKnown && pMark->strType != strWant && bLocatorChanged) {   // 20261031 ZJH 是认得的类型且要变
+                    // 20261105 ZJH P6-3（用户 11-05 拍板的三段之一）：换走之前把这一种的参数存进「locatorStash」（按类型分），换回来原样还原——
+                    // 训过的模板（参考图、模型框、掩模文件指向）不丢；存在参数里（随配方：各配方各存各的），节点认不得的键原样保留。
+                    // 20261105 ZJH P6 评审 3：此刻这份参数按节点现在的类型算（配方合成时认主对不上的已当场换过位——见 RecipeDoc；
+                    // 这里还对不上只能是认主没跟上手改的类型，按类型算才不把别种的参数当成要换成的那种）
+                    vision::swapLocatorParams(pMark, pMark->strType, strWant);
                     pMark->strType = strWant;  // 20261031 ZJH 换成新类型
-                    pMark->params = positionLocatorParams(p.strLocator);   // 20261027 ZJH 回缺省（找顶点开「输出基准」）
                     pMark->extra.remove(QStringLiteral("recipeUnset"));    // 20261031 ZJH 撤掉「本配方尚未设定」标记
+                } else if (isPositionLocatorType(pMark->strType) && pMark->params.value(QLatin1String(vision::kLocatorOfKey)).toString() != pMark->strType) {
+                    // 20261105 ZJH P6 评审 3：老节点补上认主、没跟上类型的认主改对（之后存的配方都带对的）
+                    pMark->params.set(QLatin1String(vision::kLocatorOfKey), pMark->strType);
                 }
             }
             pSt->lstCameras = QStringList{p.strCamera};   // 20261010 ZJH 相机按新表

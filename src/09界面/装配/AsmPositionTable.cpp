@@ -5,6 +5,7 @@
 #include "ButtonTone.h"   // 20261028 ZJH P3-e（审核 V9）：删除 / 清空这类按钮上危险语气
 #include "AsmCreate.h"     // 20261013 ZJH Q9b 评审 B-M4：asmPairPoint（换回目标 / 对象补缺伴的点号）
 #include "AsmTrunk.h"      // positionStationName：新行的位置工位名
+#include "AsmLocatorUi.h"  // 20261105 ZJH P6-1 定位方式下拉的共用填法（七种；标定点三种匹配）
 #include "ElidedChip.h"    // 会让路的 chip：状态行
 #include "Theme.h"         // 主题令牌：错误色
 
@@ -258,14 +259,9 @@ void AsmPositionTable::rebuildRows() {
         guardWheel(pFrom);  // 20261031 ZJH 没焦点不吃滚轮
         connect(pFrom, &QComboBox::currentIndexChanged, this, [this] { onCellEdited(); });  // 20261031 ZJH 换了 = 一次编辑
         m_pTable->setCellWidget(r, ColFrom, pFrom);               // 20261031 ZJH 放进「目标从哪来」列
-        // 20261027 ZJH A2-a2b 定位方式：Mark 模板（缺省）/ 找顶点（两边求交；边缘来源在找顶点节点里选卡尺 / AI 边缘）
+        // 20261027 ZJH A2-a2b 定位方式；20261105 ZJH P6-1 七种（共用填法与每项悬停说明），标定点只给三种匹配（换用途时 readBack 里跟着收）
         auto* pLoc = new QComboBox(m_pTable);
-        pLoc->addItem(tr("Mark 模板"), QString());                  // 20261031 ZJH 数据空 = Mark 模板（缺省）
-        pLoc->addItem(tr("找顶点"), QLatin1String(assembly::kAsmLocatorCorner));  // 20261031 ZJH 找顶点
-        // 20261031 ZJH 「找顶点」的悬停说明
-        pLoc->setItemData(1, tr("找顶点：两条边各拟合一条直线求交，角点 + 边 1 朝向当这个位置的点（不用训练 Mark；边缘来源可选 AI 边缘）。改了定位方式，位置工位的定位节点换掉、参数回缺省"),
-                          Qt::ToolTipRole);
-        pLoc->setCurrentIndex(p.strLocator.isEmpty() ? 0 : 1);                 // 20261031 ZJH 选上当前定位方式
+        syncAsmLocatorCombo(pLoc, p.eRole == assembly::AsmRole::Calib, p.strLocator, false);   // 20261105 ZJH 填好、选上当前定位方式
         guardWheel(pLoc);  // 20261031 ZJH 没焦点不吃滚轮
         connect(pLoc, &QComboBox::currentIndexChanged, this, [this] { onCellEdited(); });  // 20261031 ZJH 换了 = 一次编辑
         m_pTable->setCellWidget(r, ColLocator, pLoc);  // 20261031 ZJH 放进定位方式列
@@ -335,7 +331,10 @@ void AsmPositionTable::readBack() {
             pFrom->setEnabled(p.eRole == assembly::AsmRole::Target);  // 20261031 ZJH 只目标行能选
             p.bTargetEvery = p.eRole == assembly::AsmRole::Target && pFrom->currentData().toBool();  // 20261031 ZJH 只有目标行选了「每次拍」才算
         }
-        if (const auto* pLoc = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColLocator))) p.strLocator = pLoc->currentData().toString();   // 20261027 ZJH A2-a2b
+        // 20261027 ZJH A2-a2b 定位方式；20261105 ZJH P6-1 用途换成 / 换出标定点时下拉跟着收 / 放（标定点上的找圆等回形状匹配；程序化改不算编辑）
+        if (auto* pLoc = qobject_cast<QComboBox*>(m_pTable->cellWidget(r, ColLocator))) {
+            p.strLocator = syncAsmLocatorCombo(pLoc, p.eRole == assembly::AsmRole::Calib, pLoc->currentData().toString(), false);
+        }
         // 20261010 ZJH 新行：位置工位名 =「装配工位·位置名」，界面上那一格跟着改（只改文字，不删项）
         if (bNew) {
             p.strStation = assembly::positionStationName(m_strStation, p.strName);  // 20261031 ZJH 位置工位名 =「装配工位·位置名」

@@ -108,8 +108,23 @@ QString positionStationOf(const QString& strAsm, const AsmPosition& pos);
 // 20261010 ZJH 新建位置工位：软触发、一台相机、流程 = 图像源 → 粗定位「Mark」（未训练），extra.assemblyOwner = 所属装配工位
 // 20261027 ZJH A2-a2b strLocator：空 = Mark 模板（20261102 ZJH 第 3 刀起是形状匹配 ShapeMatch，原 BvRoughLocate），corner = 找顶点（FindCorner）；定位节点都叫「Mark」（strMarkNode 不变，卡槽挂法不动）
 vision::StationDef makePositionStation(const QString& strName, const QString& strCamera, const QString& strOwner, const QString& strLocator = QString());
-// 20261027 ZJH A2-a2b 定位方式对应的定位节点类型
+// 20261027 ZJH A2-a2b 定位方式对应的定位节点类型（20261105 ZJH P6-1：七种——ShapeMatch / NccMatch / DeformableMatch / FindCircle / FindRect / FindCorner / Blob）
 QString positionLocatorType(const QString& strLocator);
+// 20261105 ZJH P6-1 这个节点类型是不是某种定位方式的定位节点（改表时只在这些之间换；现场手工换成别的类型的不动）
+bool isPositionLocatorType(const QString& strType);
+// 20261105 ZJH P6-1 定位节点的输出怎么读成「主点 x / y、角度、分数」（位置端口用）：键空 = 不用这一项
+struct AsmLocatorOutputs {
+    QString strX;              // 主点 x（列）的输出键
+    QString strY;              // 主点 y（行）的输出键
+    QString strAngle;          // 角度（度）的输出键；空 = 不出角度（按 0）
+    bool    bNegateAngle = false;   // 角度要取反（HALCON 逆时针为正 → 对位库正向 θ = −φ）
+    QString strScore;          // 分数的输出键；空 = 不出分数（按 0）
+    QString strFound;          // 「找到」的输出键（有且为假 = 没找到）；空 = 不看
+    QString strCount;          // 「个数」的输出键（有且 ≤ 0 = 没找到）；空 = 不看
+};
+// 20261105 ZJH P6-1 按定位节点类型给读法（匹配类读 col / row、角度取反、看 found；找圆 / Blob 只出位置；找顶点读 x / y、角度另由请求给 dir）。
+// 认不得的类型交回假、*pOut 不动（端口按它自己的缺省键读）
+bool asmLocatorOutputs(const QString& strType, AsmLocatorOutputs* pOut);
 // 20261027 ZJH A2 评审严重 1：定位节点的初始参数——Mark 模板空（未训练）；找顶点开「输出基准」（位置工位后面挂的卡槽跟着顶点走）
 abi::ParamSet positionLocatorParams(const QString& strLocator);
 // 20261013 ZJH Q10a-T4 位置工位 / 记录工位的触发方式跟装配定义的相机同步：关 = 软触发；开 = 硬触发同步（带同步线的设备、线号、脉宽）

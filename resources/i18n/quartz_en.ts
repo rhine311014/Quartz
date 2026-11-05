@@ -1784,6 +1784,71 @@
         </message>
     </context>
     <context>
+        <name>AsmLocatorUi</name>
+        <message>
+            <source>形状匹配</source>
+            <translation>Shape matching</translation>
+        </message>
+        <message>
+            <source>灰度匹配</source>
+            <translation>Gray Match</translation>
+        </message>
+        <message>
+            <source>形变匹配</source>
+            <translation>Deformable Match</translation>
+        </message>
+        <message>
+            <source>找圆</source>
+            <translation>Find Circle</translation>
+        </message>
+        <message>
+            <source>找矩形</source>
+            <translation>Find Rectangle</translation>
+        </message>
+        <message>
+            <source>找顶点</source>
+            <translation>Find Corner</translation>
+        </message>
+        <message>
+            <source>Blob 质心</source>
+            <translation>Blob centroid</translation>
+        </message>
+        <message>
+            <source>形状匹配：按轮廓找 Mark，出位置 + 角度（缺省；光照变化、局部遮挡都稳）。要训练模板</source>
+            <translation>Shape matching: finds the Mark by its contours and gives position + angle (default; robust to lighting changes and partial occlusion). Needs a trained template</translation>
+        </message>
+        <message>
+            <source>灰度匹配：按灰度找，出位置 + 角度（纹理多、轮廓弱的 Mark；不耐光照变化与缩放）。要训练模板</source>
+            <translation>Gray-value matching: finds by gray values and gives position + angle (for textured Marks with weak contours; not robust to lighting changes or scaling). Needs a trained template</translation>
+        </message>
+        <message>
+            <source>形变匹配：轮廓会有点变形也认（软料、印刷拉伸），出位置 + 角度。要训练模板</source>
+            <translation>Deformable matching: still recognises contours that are slightly deformed (soft material, stretched print) and gives position + angle. Needs a trained template</translation>
+        </message>
+        <message>
+            <source>找圆：在框里用卡尺拟合圆，圆心当这个位置的点（不出角度；不用训练，框与参数就地调；不发基准：这个位置挂的卡槽工具不跟着件走）</source>
+            <translation>Find circle: fits a circle with calipers inside the box; the centre is this position's point (no angle; no training, box and parameters set in place; emits no base: inspection slots on this position do not follow the part)</translation>
+        </message>
+        <message>
+            <source>找矩形：在框里拟合矩形四边，中心 + 角度当这个位置的点（不用训练，框与参数就地调；不发基准：这个位置挂的卡槽工具不跟着件走）</source>
+            <translation>Find rectangle: fits the four sides of a rectangle inside the box; centre + angle are this position's point (no training, box and parameters set in place; emits no base: inspection slots on this position do not follow the part)</translation>
+        </message>
+        <message>
+            <source>Blob 质心：阈值分出斑，最大那个斑的中心当这个位置的点（不出角度；一个斑都没有算没找到；不用训练；不发基准：这个位置挂的卡槽工具不跟着件走）</source>
+            <translation>Blob centroid: segments blobs by threshold; the centre of the largest blob is this position's point (no angle; no blob counts as not found; no training; emits no base: inspection slots on this position do not follow the part)</translation>
+        </message>
+        <message>
+            <source>找顶点：两条边各拟合一条直线求交，角点 + 边 1 朝向当这个位置的点（不用训练；两个框就地调，边缘来源可选 AI 边缘）</source>
+            <translation>Find corner: fits a line to each of two edges and intersects them; the corner + edge 1 direction are this position's point (no training; set both boxes in place, edges can come from AI edges)</translation>
+        </message>
+        <message>
+            <source>%1
+这个位置是标定来源：标定走位时件在图里挪动，它的搜索区不跟着走，可能拍丢——换成形状 / 灰度 / 形变匹配，或加一个标定点</source>
+            <translation>%1
+This position is a calibration source: during the calibration walk the part moves in the image and its search area does not follow, so it may be lost. Switch to shape / gray-value / deformable matching, or add a calibration point</translation>
+        </message>
+    </context>
+    <context>
         <name>AsmMachine</name>
         <message>
             <source>相机「%1」的%2标定换算不出（单应矩阵奇异）：视野没画</source>
@@ -2150,18 +2215,6 @@
     <context>
         <name>AsmMarkCards</name>
         <message>
-            <source>Mark 模板</source>
-            <translation>Mark template</translation>
-        </message>
-        <message>
-            <source>找顶点</source>
-            <translation>Find Corner</translation>
-        </message>
-        <message>
-            <source>找顶点：两条边各拟合一条直线求交，角点 + 边 1 朝向当这个位置的点（不用训练 Mark）</source>
-            <translation>Find corner: fits a line to each of two edges and intersects them; the corner + edge 1 direction is this position's point (no Mark training)</translation>
-        </message>
-        <message>
             <source>相机</source>
             <translation>Camera</translation>
         </message>
@@ -2204,6 +2257,10 @@
         <message>
             <source>没拍</source>
             <translation>Not shot</translation>
+        </message>
+        <message>
+            <source>%1 · 标定会丢</source>
+            <translation>%1 · calibration may lose it</translation>
         </message>
         <message>
             <source>已训练</source>
@@ -2254,8 +2311,12 @@
             <translation>Train</translation>
         </message>
         <message>
-            <source>找顶点不用训练：两个框在位置工位的流程里调</source>
-            <translation>Find corner needs no training: tune the two boxes in the position station's flow</translation>
+            <source>设置</source>
+            <translation>Settings</translation>
+        </message>
+        <message>
+            <source>在下面就地调「%1」的框与参数（不用训练）：改了就生效，找到的画在图上</source>
+            <translation>Set the box and parameters of "%1" in place below (no training): changes take effect at once and what is found is drawn on the image</translation>
         </message>
         <message>
             <source>在下面就地做这个 Mark 的模板：框选、训练、回测通过就生效；参数在模板图右边，改了就生效</source>
@@ -4839,6 +4900,10 @@
             <translation>Invalid motion stage parameters</translation>
         </message>
         <message>
+            <source>%1 的定位方式「%2」不认识（mark / ncc / deform / circle / rect / corner / blob）</source>
+            <translation>%1 has an unknown locator "%2" (mark / ncc / deform / circle / rect / corner / blob)</translation>
+        </message>
+        <message>
             <source>%1 的挂法「%2」不认识（affect / record）</source>
             <translation>%1: unknown mount mode "%2" (affect / record)</translation>
         </message>
@@ -4857,6 +4922,10 @@
         <message>
             <source>sync.mode 只认 io（硬触发同步）或 soft（并行软触发）：「%1」</source>
             <translation>sync.mode only accepts io (hardware sync) or soft (parallel software trigger): "%1"</translation>
+        </message>
+        <message>
+            <source>拍照位置「%1」是标定点：定位方式只能用形状 / 灰度 / 形变匹配（标定走位时件在图里挪动，找圆、找矩形、找顶点、Blob 的搜索区不跟着走）</source>
+            <translation>Position "%1" is a calibration point: its locator can only be shape / gray-value / deformable matching (the part moves in the image during the calibration walk; the search areas of find circle, find rectangle, find corner and Blob do not follow)</translation>
         </message>
         <message>
             <source>拍照位置「%1」（相机「%2」）是%3安装：要 D 轴直接驱动（直线驱动的 D 读数是行程，换不成相机的转角）——把这台相机的安装改回固定，或在方案的 platform 段把 D 轴改成直接驱动</source>
@@ -5003,10 +5072,6 @@
             <translation>The role "%2" of %1 is unknown (target / object / calib / part / targetRef)</translation>
         </message>
         <message>
-            <source>%1 的定位方式「%2」不认识（mark / corner）</source>
-            <translation>The locating method "%2" of %1 is unknown (mark / corner)</translation>
-        </message>
-        <message>
             <source>%1 的「目标从哪来」「%2」不认识（once / every）</source>
             <translation>The target source "%2" of %1 is unknown (once / every)</translation>
         </message>
@@ -5077,10 +5142,6 @@
         <message>
             <source>拍照位置「%1」是目标+对象：只能固定安装（基准是图像位置，相机跟着轴走时同一个像素不是同一处）</source>
             <translation>Shot position "%1" is a target+object: it must be fixed-mounted (the reference is an image position; with a camera moving with the axes the same pixel is not the same place)</translation>
-        </message>
-        <message>
-            <source>拍照位置「%1」是标定点：定位方式只能用 Mark 模板（标定走位时件在图里挪动，找顶点的两个框不跟着走）</source>
-            <translation>Shot position "%1" is a calibration point: its locating method must be the Mark template (the part moves in the image during the calibration walk and the two find-corner boxes do not follow)</translation>
         </message>
         <message>
             <source>相机「%1」有 %2 个标定点（一台相机至多一个）</source>
@@ -11679,6 +11740,10 @@ These tools in the target recipe are not trained yet: %1. Train them before star
             <translation>Failed to commit model assets (old files could not be replaced): %1; %2 could not be deleted — delete it manually, then retrain</translation>
         </message>
         <message>
+            <source>负区域离模型轮廓太近（HALCON #8515）：已自动让开 %1 px 仍不够——把负区域画得离轮廓再远些，或把金字塔层数调小</source>
+            <translation>The clutter region is too close to the model contours (HALCON #8515): it was already moved %1 px away automatically and that is not enough. Draw the clutter region further from the contours, or use fewer pyramid levels</translation>
+        </message>
+        <message>
             <source>负区域与模型轮廓相交或过近（HALCON #8515），请把负区域画在轮廓之外</source>
             <translation>The clutter region intersects or is too close to the model contour (HALCON #8515); draw the clutter region outside the contour</translation>
         </message>
@@ -15885,18 +15950,6 @@ Not available now: %1</translation>
             <translation>Reshoot the target for every piece: once this piece is done (after the recheck if there is one, otherwise after aligning) the target is spent</translation>
         </message>
         <message>
-            <source>Mark 模板</source>
-            <translation>Mark template</translation>
-        </message>
-        <message>
-            <source>找顶点</source>
-            <translation>Find Corner</translation>
-        </message>
-        <message>
-            <source>找顶点：两条边各拟合一条直线求交，角点 + 边 1 朝向当这个位置的点（不用训练 Mark；边缘来源可选 AI 边缘）。改了定位方式，位置工位的定位节点换掉、参数回缺省</source>
-            <translation>Find corner: fits a line to each of two edges and intersects them; the corner and the direction of edge 1 are this position's point (no Mark to train; the edge source can be AI edges). Changing the locating method swaps the position station's locating node and resets its parameters</translation>
-        </message>
-        <message>
             <source>改动停手后生效…</source>
             <translation>Changes take effect once you stop editing…</translation>
         </message>
@@ -16631,6 +16684,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Compensation group</translation>
         </message>
         <message>
+            <source>产品 Mark 随配方：每个拍照位置一张卡，点「训练」在下面就地做它的模板——框选、训练、回测通过就生效，参数在模板图右边、改了就生效，做完点「收起」。卡上可换定位方式：形状 / 灰度 / 形变匹配要训练；找圆、找矩形、找顶点、Blob 质心不用训练，点「设置」在下面就地调框与参数。标定点的 Mark 在「② 标定」，标定不靠这里的 Mark。</source>
+            <translation>Product Marks belong to the recipe: one card per position. Press "Train" to build its template in place below: draw the box, train, it takes effect when the backtest passes; parameters sit to the right of the template image and take effect at once; press "Fold" when done. The card can switch the locator: shape / gray-value / deformable matching need training; find circle, find rectangle, find corner and Blob centroid need none: press "Settings" to set the box and parameters in place below. Calibration-point Marks are in "② Calibration"; calibration does not use these Marks.</translation>
+        </message>
+        <message>
             <source>坐标系</source>
             <translation>Coordinate system</translation>
         </message>
@@ -16725,6 +16782,14 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>一键调优在跑：跑完再标定</source>
             <translation>Auto tune is running: calibrate after it finishes</translation>
+        </message>
+        <message>
+            <source>「%1」（%2）</source>
+            <translation>"%1" (%2)</translation>
+        </message>
+        <message>
+            <source>能开始；但 %1 是标定来源：标定走位时件在图里挪动，它的搜索区不跟着走，可能拍丢——换成形状 / 灰度 / 形变匹配，或加一个标定点</source>
+            <translation>Ready to start; but %1 is a calibration source: during the calibration walk the part moves in the image and its search area does not follow, so it may be lost. Switch to shape / gray-value / deformable matching, or add a calibration point</translation>
         </message>
         <message>
             <source>一键调优在跑：跑完再试跑</source>
@@ -17071,10 +17136,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>"Start all" sends action 6 (calibrate): the stage walks the calibration moves carrying the object / calibration-point Marks, and every camera that can be calibrated is done in one go (targets handled by the same camera are calibrated with the object); a camera that only captures the target is calibrated with a calibration point (the stage / robot carries a Mark into its view, added in step 1; that Mark must be at the same height as the Mark the camera captures in production — a height difference skews the scale). When two cameras are far apart and one base pose cannot see both, give it its own calibration base pose. You can do other steps before calibration is finished.</translation>
         </message>
         <message>
-            <source>产品 Mark 随配方：每个拍照位置一张卡，点「训练」在下面就地做它的模板——框选、训练、回测通过就生效，参数在模板图右边、改了就生效，做完点「收起」。料上没有 Mark 的位置在卡上选「找顶点」（不用训练）。标定点的 Mark 在「② 标定」，标定不靠这里的 Mark。</source>
-            <translation>Product Marks follow the recipe: one card per capture position; press "Train" to make its template in place below — box, train, takes effect once the back-test passes; parameters are right of the template image and apply at once; press "Close" when done. For positions without a Mark on the part, choose "Find corner" on the card (no training). Calibration-point Marks are on "② Calibration"; calibration does not rely on the Marks here.</translation>
-        </message>
-        <message>
             <source>主干按工艺模板生成、锁定；闭环 / 复检是可选的段（不生成，它对应的动作就发不了：关闭环「全流程」发不了，PLC 用「计算」自己走位）。卡槽在「⑥ 运行」的阶段板上挂。改了就生效。</source>
             <translation>The trunk is generated from the process template and locked; closed loop / recheck are optional sections (without them their actions cannot be sent: without the loop "Full flow" cannot be sent, and the PLC moves on its own with "Compute"). Slots hang on the stage board in "⑥ Run". Changes apply at once.</translation>
         </message>
@@ -17191,18 +17252,6 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
             <translation>Reshoot the target for every piece: once this piece is done (after the recheck if there is one, otherwise after aligning) the target is spent</translation>
         </message>
         <message>
-            <source>Mark 模板</source>
-            <translation>Mark template</translation>
-        </message>
-        <message>
-            <source>找顶点</source>
-            <translation>Find Corner</translation>
-        </message>
-        <message>
-            <source>找顶点：两条边各拟合一条直线求交，角点 + 边 1 朝向当这个位置的点（不用训练 Mark；边缘来源可选 AI 边缘）</source>
-            <translation>Find corner: fits a line to each of two edges and intersects them; the corner and the direction of edge 1 are this position's point (no Mark to train; the edge source can be AI edges)</translation>
-        </message>
-        <message>
             <source>标定点不配对：点号固定 0</source>
             <translation>A calibration point is not paired: its point number is fixed at 0</translation>
         </message>
@@ -17229,6 +17278,10 @@ IO hardware sync: one IO output line of the vision system goes to every camera's
         <message>
             <source>读不到当前位姿：%1</source>
             <translation>Cannot read the current pose: %1</translation>
+        </message>
+        <message>
+            <source>「%1」挂着卡槽工具：%2不发基准，卡槽工具的框不跟着件走（要跟就用三种匹配或找顶点）</source>
+            <translation>"%1" has inspection slots: %2 emits no base, so the slot tools' boxes do not follow the part (use one of the three matchers or find corner if they should follow)</translation>
         </message>
         <message>
             <source>正在拍「%1」：拍回来再点</source>
@@ -31553,6 +31606,30 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Auto</translation>
         </message>
         <message>
+            <source>改哪个搜索框：选了就把手柄挂到那个框上</source>
+            <translation>Which search box to edit: picking one moves the handles onto that box</translation>
+        </message>
+        <message>
+            <source>搜索框</source>
+            <translation>Search box</translation>
+        </message>
+        <message>
+            <source>拖手柄改搜索框：改了就生效，找到的画在图上</source>
+            <translation>Drag the handles to change the search box: takes effect at once, what is found is drawn on the image</translation>
+        </message>
+        <message>
+            <source>在图上按住拖出一个新的搜索框</source>
+            <translation>Press and drag on the image to draw a new search box</translation>
+        </message>
+        <message>
+            <source>调定位</source>
+            <translation>Locator</translation>
+        </message>
+        <message>
+            <source>拖搜索框、改右边参数，改了就生效</source>
+            <translation>Drag the search box and change the parameters on the right: takes effect at once</translation>
+        </message>
+        <message>
             <source>自动（%1）</source>
             <translation>Auto (%1)</translation>
         </message>
@@ -31956,6 +32033,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Package</translation>
         </message>
         <message>
+            <source>不用训练</source>
+            <translation>No training</translation>
+        </message>
+        <message>
             <source>回测未过</source>
             <translation>Backtest failed</translation>
         </message>
@@ -32044,6 +32125,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Change %2 in the draft of template "%1"</translation>
         </message>
         <message>
+            <source>「%1」涂的还没训练：回到那一条点「训练」</source>
+            <translation>"%1" has painted changes not trained yet: go back to that entry and press "Train"</translation>
+        </message>
+        <message>
             <source>涂抹预览没做成：%1</source>
             <translation>The painting preview failed: %1</translation>
         </message>
@@ -32096,6 +32181,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <translation>Changed again while training: this result is dropped, retraining with the latest</translation>
         </message>
         <message>
+            <source>「%1」训练期间又改过、还没训进去：回到那一条点「训练」</source>
+            <translation>"%1" was changed again during training and is not trained in yet: go back to that entry and press "Train"</translation>
+        </message>
+        <message>
             <source>训练模板「%1」（没写全）</source>
             <translation>Train template "%1" (partly written)</translation>
         </message>
@@ -32138,6 +32227,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>存好的图放不进训练文件夹：%1</source>
             <translation>The saved image could not be moved into the training folder: %1</translation>
+        </message>
+        <message>
+            <source>不用训练：在图上拖搜索框（上面切换改哪个框）、改右边参数，改了就生效，找到的画在图上；撤销用 Ctrl+Z</source>
+            <translation>No training: drag the search box on the image (switch which box above), change the parameters on the right; changes take effect at once and what is found is drawn on the image; undo with Ctrl+Z</translation>
+        </message>
+        <message>
+            <source>不用训练：在图上拖搜索框、改右边参数，改了就生效，找到的画在图上；撤销用 Ctrl+Z</source>
+            <translation>No training: drag the search box on the image, change the parameters on the right; changes take effect at once and what is found is drawn on the image; undo with Ctrl+Z</translation>
         </message>
         <message>
             <source>用当前帧重训</source>
@@ -32290,6 +32387,22 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>没有改参数的权限</source>
             <translation>No permission to change parameters</translation>
+        </message>
+        <message>
+            <source>没找到：%1</source>
+            <translation>Not found: %1</translation>
+        </message>
+        <message>
+            <source>找到：列 %1、行 %2、角度 %3° · 查找 %4 ms</source>
+            <translation>Found: column %1, row %2, angle %3° · search %4 ms</translation>
+        </message>
+        <message>
+            <source>找到：列 %1、行 %2 · 查找 %3 ms</source>
+            <translation>Found: column %1, row %2 · search %3 ms</translation>
+        </message>
+        <message>
+            <source>没找到：框里没抓到（调搜索框、阈值 / 边缘方向） · 查找 %1 ms</source>
+            <translation>Not found: nothing caught in the box (adjust the search box, threshold / edge direction) · search %1 ms</translation>
         </message>
         <message>
             <source>模板「%1」的%2改为自动</source>
@@ -32453,6 +32566,14 @@ Deleted images cannot be recovered. Change anyway?</translation>
             <source>常规</source>
             <translation>General</translation>
         </message>
+        <message>
+            <source>；负区域整块贴着轮廓，没用上（画到轮廓外 %1 px 以外才起作用）</source>
+            <translation>; the clutter region lies entirely on the contours and is not used (it only works more than %1 px outside the contours)</translation>
+        </message>
+        <message>
+            <source>；负区域贴着轮廓的部分已让开 %1 px</source>
+            <translation>; the parts of the clutter region touching the contours were moved %1 px away</translation>
+        </message>
     </context>
     <context>
         <name>quartz::ui::TemplateStatus</name>
@@ -32479,6 +32600,10 @@ Deleted images cannot be recovered. Change anyway?</translation>
         <message>
             <source>交付包</source>
             <translation>Package</translation>
+        </message>
+        <message>
+            <source>不用训练</source>
+            <translation>No training</translation>
         </message>
         <message>
             <source>未训练</source>
@@ -34886,6 +35011,10 @@ Click → back to Live</translation>
         <message>
             <source>交付包</source>
             <translation>Package</translation>
+        </message>
+        <message>
+            <source>几何定位（不用训练）</source>
+            <translation>Geometric locator (no training)</translation>
         </message>
     </context>
     <context>

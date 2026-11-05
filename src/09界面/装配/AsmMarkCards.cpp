@@ -1,7 +1,8 @@
 // 20261104 ZJH P5-2 一排 Mark 卡（见头文件）
 #include "AsmMarkCards.h"
 
-#include "AssemblyDef.h"   // assembly::kAsmLocatorCorner：找顶点
+#include "AsmLocatorUi.h"  // 20261105 ZJH P6-1 定位方式下拉的共用填法、显示名
+#include "AssemblyDef.h"   // assembly::asmLocatorTrained：匹配类要训练
 #include "ElidedChip.h"    // 用途一行：会让路
 #include "Theme.h"         // 主题色令牌
 #include "ThemedStyle.h"   // 跟主题的行内样式
@@ -65,10 +66,9 @@ public:
         m_pThumb->setAlignment(Qt::AlignCenter);         // 20261104 ZJH 图与占位字居中
         pV->addWidget(m_pThumb);                         // 20261104 ZJH 第三行
         m_pLocator = new QComboBox(this);                // 20261104 ZJH 定位方式
-        m_pLocator->addItem(QCoreApplication::translate("AsmMarkCards", "Mark 模板"), QString());   // 20261104 ZJH 数据空 = 形状匹配 Mark
-        m_pLocator->addItem(QCoreApplication::translate("AsmMarkCards", "找顶点"), QLatin1String(assembly::kAsmLocatorCorner));   // 20261104 ZJH 料上没有 Mark：两个框找两条边
-        // 20261104 ZJH 悬停说什么时候选哪个（同 ① 位置表那一列）
-        m_pLocator->setToolTip(QCoreApplication::translate("AsmMarkCards", "找顶点：两条边各拟合一条直线求交，角点 + 边 1 朝向当这个位置的点（不用训练 Mark）"));
+        m_pLocator->setObjectName(QStringLiteral("asmMarkLocator"));   // 20261105 ZJH 用例按名字找
+        // 20261105 ZJH P6-1 七种定位方式（同 ① 位置表那一列：共用填法与每项悬停说明；标定卡在 setRow 里收成三种匹配）
+        syncAsmLocatorCombo(m_pLocator, false, QString(), false);
         m_pLocator->setFocusPolicy(Qt::StrongFocus);     // 20261104 ZJH 滚轮不给焦点
         m_pLocator->installEventFilter(new WheelGuard(m_pLocator));   // 20261104 ZJH 没焦点不吃滚轮
         connect(m_pLocator, qOverload<int>(&QComboBox::activated), this, [this] {   // 20261104 ZJH 用户选了一项才发（程序化选不发）
@@ -127,10 +127,8 @@ public:
         m_pSub->setChipText(r.strSub);                   // 20261104 ZJH 用途一行
         // 20261104 ZJH 悬停带位置工位（现场对位置工位名对得上流程画布）
         m_pSub->setToolTip(r.strSub + QLatin1Char('\n') + QCoreApplication::translate("AsmMarkCards", "位置工位：%1").arg(r.strStation));
-        {
-            const QSignalBlocker blk(m_pLocator);        // 20261104 ZJH 程序化选不发
-            m_pLocator->setCurrentIndex(isCorner() ? 1 : 0);   // 20261104 ZJH 对到这一张的定位方式
-        }
+        // 20261104 ZJH 对到这一张的定位方式（程序化选不发）；20261105 ZJH P6-1 标定卡只给三种匹配，此刻那种不在清单里也照实显示
+        syncAsmLocatorCombo(m_pLocator, r.bCalibLocator, r.strLocator, r.bCalibLocator);
         m_pLocator->setVisible(r.bLocatorEditable && r.bTrainable);   // 20261104 ZJH 标定来源不露（标定只认 Mark）；20261104 ZJH P5-4 ① 的卡不露
         m_pTrain->setVisible(r.bTrainable);              // 20261104 ZJH P5-4 ① 的卡不训
         m_pGrab->setVisible(m_bGrabOn);                  // 20261104 ZJH P5-4 接上了取帧才露
@@ -160,8 +158,8 @@ public:
             return;
         }
         QString strStatus;                               // 20261104 ZJH 状态字
-        if (isCorner()) {                                // 20261104 ZJH 找顶点不用训
-            strStatus = QCoreApplication::translate("AsmMarkCards", "找顶点");
+        if (!isTrainedLocator()) {                       // 20261104 ZJH 找顶点不用训；20261105 ZJH P6-1 几何类都不用训：写定位方式（标定卡上说标定会丢）
+            strStatus = r.bCalibLocator ? QCoreApplication::translate("AsmMarkCards", "%1 · 标定会丢").arg(asmLocatorText(r.strLocator)) : asmLocatorText(r.strLocator);
         } else if (r.nTrained > 0) {                     // 20261104 ZJH 训过
             strStatus = QCoreApplication::translate("AsmMarkCards", "已训练");
         } else if (r.nTrained == 0) {                    // 20261104 ZJH 没训
@@ -170,11 +168,12 @@ public:
             strStatus = QCoreApplication::translate("AsmMarkCards", "训没训看不到");
         }
         m_pStatus->setText(strStatus);                   // 20261104 ZJH 写上
-        // 20261104 ZJH 状态色：训过绿、没训黄、看不到 / 找顶点次要色（按值捕获：切主题时按语义重取）
+        // 20261104 ZJH 状态色：训过绿、没训黄、看不到 / 几何类次要色、标定卡上的几何类黄（按值捕获：切主题时按语义重取）
         const int nTrained = r.nTrained;                 // 20261104 ZJH 训没训
-        const bool bCorner = isCorner();                 // 20261104 ZJH 找顶点
-        bindThemedStyle(m_pStatus, [nTrained, bCorner](const ThemeTokens& tk) {
-            const QColor col = bCorner ? tk.colorTextDim : nTrained > 0 ? tk.colorOkText : nTrained == 0 ? tk.colorWarnText : tk.colorTextDim;   // 20261104 ZJH 同上面的判法
+        const bool bGeo = !isTrainedLocator();           // 20261105 ZJH P6-1 几何类（不用训）
+        const bool bCalibGeo = bGeo && r.bCalibLocator;  // 20261105 ZJH 标定卡上的几何类（标定会丢）
+        bindThemedStyle(m_pStatus, [nTrained, bGeo, bCalibGeo](const ThemeTokens& tk) {
+            const QColor col = bCalibGeo ? tk.colorWarnText : bGeo ? tk.colorTextDim : nTrained > 0 ? tk.colorOkText : nTrained == 0 ? tk.colorWarnText : tk.colorTextDim;   // 20261104 ZJH 同上面的判法
             return QStringLiteral("color:%1;").arg(col.name());   // i18n: skip（样式）
         });
     }
@@ -208,7 +207,7 @@ public:
     }
 
 private:
-    bool isCorner() const { return m_row.strLocator == QLatin1String(assembly::kAsmLocatorCorner); }   // 20261104 ZJH 找顶点
+    bool isTrainedLocator() const { return assembly::asmLocatorTrained(m_row.strLocator); }   // 20261105 ZJH P6-1 匹配类要训练（找圆 / 找矩形 / 找顶点 / Blob 不用）
     bool isDisk() const { return m_row.strSource == QLatin1String("folder") || m_row.strSource == QLatin1String("file"); }   // 20261104 ZJH P5-5 读盘来源
     bool diskWithoutPath() const { return m_row.bSourceEditable && isDisk() && m_row.strSourcePath.trimmed().isEmpty(); }   // 20261104 ZJH P5-5 读盘却没选路径
     // 20261104 ZJH P5-5 来源下拉对到某一项（程序化选不发：activated 只在用户选时发）；认不得的值按相机（同 frameSourceOf）
@@ -234,12 +233,14 @@ private:
             m_pTrain->setToolTip(QCoreApplication::translate("AsmMarkCards", "收起下面的模板页"));
             return;
         }
-        m_pTrain->setText(QCoreApplication::translate("AsmMarkCards", "训练"));   // 20261104 ZJH 没开
-        m_pTrain->setEnabled(!isCorner() && !m_bBusy);   // 20261104 ZJH 找顶点 / 忙：灰
-        // 20261104 ZJH 悬停：找顶点说去哪调、忙说原因、否则说就地做
-        m_pTrain->setToolTip(isCorner() ? QCoreApplication::translate("AsmMarkCards", "找顶点不用训练：两个框在位置工位的流程里调")
-                             : m_bBusy  ? m_strBusyWhy
-                                        : QCoreApplication::translate("AsmMarkCards", "在下面就地做这个 Mark 的模板：框选、训练、回测通过就生效；参数在模板图右边，改了就生效"));
+        // 20261104 ZJH 没开：匹配类写「训练」；20261105 ZJH P6-1 几何类写「设置」（不用训练：框与参数在下面就地调，改了就生效）
+        const bool bTrain = isTrainedLocator();          // 20261105 ZJH 匹配类
+        m_pTrain->setText(bTrain ? QCoreApplication::translate("AsmMarkCards", "训练") : QCoreApplication::translate("AsmMarkCards", "设置"));
+        m_pTrain->setEnabled(!m_bBusy);                  // 20261104 ZJH 忙：灰（20261105 ZJH P6-1 找顶点也能点：就地调两个框）
+        // 20261104 ZJH 悬停：忙说原因、否则说就地做什么
+        m_pTrain->setToolTip(m_bBusy  ? m_strBusyWhy
+                             : bTrain ? QCoreApplication::translate("AsmMarkCards", "在下面就地做这个 Mark 的模板：框选、训练、回测通过就生效；参数在模板图右边，改了就生效")
+                                      : QCoreApplication::translate("AsmMarkCards", "在下面就地调「%1」的框与参数（不用训练）：改了就生效，找到的画在图上").arg(asmLocatorText(m_row.strLocator)));
     }
     // 20261104 ZJH 外框：开着 2 px 强调色、否则 1 px 边框色（登记成跟主题的：切主题按同一个函数重设）
     void restyle() {
@@ -438,6 +439,16 @@ bool AsmMarkCards::pickLocator(const QString& strPosition, const QString& strLoc
     p->setCurrentIndex(nIdx);   // 20261104 ZJH 选上
     emit p->activated(nIdx);    // 20261104 ZJH 与用户选同一条路（程序化 setCurrentIndex 不发 activated）
     return true;                // 20261104 ZJH 选到了
+}
+
+// 20261105 ZJH P6-1 用例口子：那张卡定位方式下拉里的各项
+QStringList AsmMarkCards::locatorChoices(const QString& strPosition) const {
+    const int n = indexOf(strPosition);                                            // 20261105 ZJH 第几张
+    if (n < 0 || !m_vecRows.at(n).bLocatorEditable || !m_vecRows.at(n).bTrainable) return {};   // 20261105 ZJH 没有 / 不露下拉
+    QStringList lst;                                                               // 20261105 ZJH 交回的数据键
+    const QComboBox* p = m_vecFrames.at(n)->locatorCombo();                        // 20261105 ZJH 它的下拉
+    for (int i = 0; i < p->count(); ++i) lst << p->itemData(i).toString();        // 20261105 ZJH 逐项
+    return lst;
 }
 
 // 20261104 ZJH 用例口子：那张卡画上小图没有

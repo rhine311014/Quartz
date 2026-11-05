@@ -9402,6 +9402,43 @@ int scenarioWizardGrab() {
     expect(pWiz->pressTrainMark(strMarkPos), "P5-5: fold the in-place template");
     pump(300);
     expect(pRig->pWin->setupSideColumn() && pRig->pWin->setupSideColumn()->isVisible(), "P5-5: folding the template brings the right column back");
+    // 20261105 ZJH P6-2（用户 11-05「模板 mark 只能用轮廓定位」）：卡上选找圆 → 按钮写「设置」→ 点它就地开模板页的几何定位条目——
+    // 框按钮叫「搜索框」、训练不露、右栏列现场参数；拖框直接写进方案（撤销退回）；收起后换回形状匹配
+    {
+        const QString strMarkSt = mapSt.value(strMarkPos);   // 20261105 ZJH 这个位置的位置工位
+        pCtl->setUndoSession(pSession, [] { return true; });   // 20261105 ZJH 同组合根（main.cpp 给模板页控制器接同一个会话）：就地改的框进栈
+        expect(pMarks->pickLocator(strMarkPos, QStringLiteral("circle")), "P6-2: pick find circle on the card");
+        pump(1500);   // 20261105 ZJH 停手 0.8 s 生效
+        expect(pMarks->trainText(strMarkPos) == QStringLiteral("设置") && pMarks->trainEnabled(strMarkPos), "P6-2: the card's button says 设置",
+               pMarks->trainText(strMarkPos));
+        expect(pWiz->pressTrainMark(strMarkPos), "P6-2: press 设置");
+        pump(500);
+        const TemplateEntry* pLocE = pCtl->current();
+        expect(pLocE && pLocE->eKind == TrainKind::Locator && pLocE->strStation == strMarkSt && pLocE->strNode == QStringLiteral("Mark"),
+               "P6-2: the in-place template page opens the locator entry", pLocE ? pLocE->key() : QStringLiteral("-"));
+        auto* pBoxBtn = pTpl->findChild<QPushButton*>(QStringLiteral("tplTool:box"));
+        expect(pBoxBtn && pBoxBtn->text() == QStringLiteral("搜索框") && !pTpl->trainButton()->isVisible(), "P6-2: the box tool is the search box and 训练 is hidden",
+               pBoxBtn ? pBoxBtn->text() : QStringLiteral("-"));
+        expect(pCtl->currentRoiShape() == QStringLiteral("circle") && pCtl->locatorParamKeys().contains(QStringLiteral("threshold")),
+               "P6-2: a circle search box and the field parameters", pCtl->locatorParamKeys().join(QLatin1Char(',')));
+        const auto fnRoiNow = [pRig, strMarkSt] {
+            const qv::StationDef* pSt = pRig->sol.station(strMarkSt);
+            const qv::FlowNode* pNode = pSt ? pSt->flow.node(QStringLiteral("Mark")) : nullptr;
+            return pNode ? pNode->params.value(QStringLiteral("circleRoi")).toMap() : QVariantMap();
+        };
+        const QVariantMap roiBefore = fnRoiNow();
+        const QVariantMap roi{{QStringLiteral("row"), 240.0}, {QStringLiteral("col"), 320.0}, {QStringLiteral("radius"), 60.0}};
+        pCtl->onRoiDrawn(roi);   // 20261105 ZJH 同视图松手那一路（页面收到 roiDrawn 就交它）
+        pump(300);
+        expect(fnRoiNow() == roi, "P6-2: drawing the search box writes it into the position station");
+        expect(pSession->undo(&strWhy) && fnRoiNow() == roiBefore, "P6-2: undo puts the search box back", strWhy);
+        pump(300);
+        expect(pWiz->pressTrainMark(strMarkPos), "P6-2: fold the in-place locator settings");
+        pump(300);
+        expect(pMarks->pickLocator(strMarkPos, QString()), "P6-2: back to shape matching");
+        pump(1500);
+        expect(pMarks->trainText(strMarkPos) == QStringLiteral("训练"), "P6-2: the card's button says 训练 again", pMarks->trainText(strMarkPos));
+    }
     if (g_nFails == 0) std::printf("PASS wizardgrab\n");
     return g_nFails == 0 ? 0 : 1;
 }
@@ -9897,6 +9934,7 @@ int scenarioWizardRef() {
     }
     // 20261027 ZJH A2-a2b 第 1 步把这一行改成找顶点：草稿记下、位置工位的定位节点换成 FindCorner、产品 Mark 那一步（20261103 ZJH P5 ③）不列它的「去训练 Mark」；改回来按钮回来
     // 20261104 ZJH P5-2 ③ 这个位置的 Mark 卡能不能点「训练」（1 能 / 0 不能或没有这张卡；找顶点的卡还在、按钮灰）
+    // 20261105 ZJH P6-1：找顶点的卡按钮写「设置」、能点（就地调两个框，不用训练）——判「训练」还是「设置」看按钮上的字
     auto fnTrainable = [pWiz](const QString& strPos) {
         AsmMarkCards* pCards = pWiz->markCards();
         return (pCards && pCards->trainEnabled(strPos)) ? 1 : 0;
@@ -9916,7 +9954,8 @@ int scenarioWizardRef() {
     expect(fnNodeType() == QStringLiteral("FindCorner"), "A2: the position station's locating node is FindCorner", fnNodeType());
     expect(pWiz->pressStep(3), "A2: to step 3");
     pump(400);
-    expect(fnTrainable(QStringLiteral("上料1")) == 0, "A2: no train button for a find-corner position", QString::number(fnTrainable(QStringLiteral("上料1"))));
+    expect(fnTrainable(QStringLiteral("上料1")) == 1 && pWiz->markCards()->trainText(QStringLiteral("上料1")) == QStringLiteral("设置"),
+           "P6-1: a find-corner position's button says 设置 (no training)", pWiz->markCards()->trainText(QStringLiteral("上料1")));
     expect(pWiz->markCards()->positions().contains(QStringLiteral("上料1")) && pWiz->markCards()->cardStatus(QStringLiteral("上料1")) == QStringLiteral("找顶点"),
            "P5-2: the find-corner position keeps its card, marked find corner", pWiz->markCards()->cardStatus(QStringLiteral("上料1")));
     expect(pWiz->pressStep(1), "A2: back to step 1 again");
@@ -9926,20 +9965,22 @@ int scenarioWizardRef() {
     expect(fnNodeType() == QStringLiteral("ShapeMatch"), "A2: the locating node is back to ShapeMatch", fnNodeType());   // 20261102 ZJH 第 3 刀：Mark 模板是形状匹配
     expect(pWiz->pressStep(3), "A2: to step 3 again");
     pump(400);
-    expect(fnTrainable(QStringLiteral("上料1")) == 1, "A2: the train button is back", QString::number(fnTrainable(QStringLiteral("上料1"))));
+    expect(fnTrainable(QStringLiteral("上料1")) == 1 && pWiz->markCards()->trainText(QStringLiteral("上料1")) == QStringLiteral("训练"), "A2: the train button is back",
+           pWiz->markCards()->trainText(QStringLiteral("上料1")));
     // 20261104 ZJH P5-2 卡上也能换定位方式（与 ① 那一列同一处：草稿记下、停手生效、位置工位的定位节点跟着换）；卡上带最近一帧的小图
     {
         AsmMarkCards* pCards = pWiz->markCards();
         expect(pCards->hasThumb(QStringLiteral("上料1")), "P5-2: the card shows the latest frame");
         expect(pCards->pickLocator(QStringLiteral("上料1"), QLatin1String(qa::kAsmLocatorCorner)), "P5-2: pick find corner on the card");
         pump(50);
-        expect(pCards->cardStatus(QStringLiteral("上料1")) == QStringLiteral("找顶点") && fnTrainable(QStringLiteral("上料1")) == 0,
+        expect(pCards->cardStatus(QStringLiteral("上料1")) == QStringLiteral("找顶点") && pCards->trainText(QStringLiteral("上料1")) == QStringLiteral("设置"),
                "P5-2: before it takes effect the card already shows the picked locator", pCards->cardStatus(QStringLiteral("上料1")));
         pWiz->refreshFacts();   // 20261104 ZJH 停手期里整页刷一次（模板训完那一路）：卡上还是草稿的，不跳回方案里的
         expect(pCards->cardStatus(QStringLiteral("上料1")) == QStringLiteral("找顶点"), "P5-2: a refresh while waiting keeps the draft's locator on the card",
                pCards->cardStatus(QStringLiteral("上料1")));
         pump(1500);
-        expect(fnNodeType() == QStringLiteral("FindCorner") && pCards->cardStatus(QStringLiteral("上料1")) == QStringLiteral("找顶点") && fnTrainable(QStringLiteral("上料1")) == 0,
+        expect(fnNodeType() == QStringLiteral("FindCorner") && pCards->cardStatus(QStringLiteral("上料1")) == QStringLiteral("找顶点")
+                   && pCards->trainText(QStringLiteral("上料1")) == QStringLiteral("设置"),
                "P5-2: the card switched the locator", fnNodeType());
         auto* pLocCell = qobject_cast<QComboBox*>(pWiz->positionCellWidget(nRefRow, 7));   // 20261104 ZJH 评审 3：① 表那一行的定位方式下拉
         expect(pLocCell && pLocCell->currentData().toString() == QLatin1String(qa::kAsmLocatorCorner), "P5-2: step 1's table row follows the card",
@@ -9947,6 +9988,35 @@ int scenarioWizardRef() {
         expect(pCards->pickLocator(QStringLiteral("上料1"), QString()), "P5-2: back to the Mark template on the card");
         pump(1500);
         expect(fnNodeType() == QStringLiteral("ShapeMatch") && fnTrainable(QStringLiteral("上料1")) == 1, "P5-2: the card switched back", fnNodeType());
+    }
+    // 20261105 ZJH P6-1 卡上七种定位方式：产品卡七项（三种匹配在前）、② 标定卡只三种匹配；选找圆 → 定位节点 FindCircle、状态「找圆」、按钮「设置」；
+    // 选灰度匹配 → NccMatch、按钮「训练」；换回形状匹配
+    {
+        AsmMarkCards* pCards = pWiz->markCards();
+        const QStringList lstAll = {QString(), QStringLiteral("ncc"), QStringLiteral("deform"), QStringLiteral("circle"), QStringLiteral("rect"),
+                                    QStringLiteral("corner"), QStringLiteral("blob")};
+        expect(pCards->locatorChoices(QStringLiteral("上料1")) == lstAll, "P6-1: a product Mark card offers seven locators",
+               pCards->locatorChoices(QStringLiteral("上料1")).join(QLatin1Char(',')));
+        AsmMarkCards* pCal = pWiz->calibCards();
+        const QStringList lstCalPos = pCal ? pCal->positions() : QStringList();
+        expect(!lstCalPos.isEmpty(), "P6-1: there is a calibration card");
+        if (!lstCalPos.isEmpty()) {
+            const QStringList lstCal = pCal->locatorChoices(lstCalPos.first());
+            expect(lstCal == QStringList({QString(), QStringLiteral("ncc"), QStringLiteral("deform")}), "P6-1: a calibration card offers the three matchers only",
+                   lstCal.join(QLatin1Char(',')));
+        }
+        expect(pCards->pickLocator(QStringLiteral("上料1"), QStringLiteral("circle")), "P6-1: pick find circle on the card");
+        pump(1500);
+        expect(fnNodeType() == QStringLiteral("FindCircle") && pCards->cardStatus(QStringLiteral("上料1")) == QStringLiteral("找圆")
+                   && pCards->trainText(QStringLiteral("上料1")) == QStringLiteral("设置") && fnTrainable(QStringLiteral("上料1")) == 1,
+               "P6-1: find circle: FindCircle node, status 找圆, button 设置", fnNodeType() + QStringLiteral(" / ") + pCards->cardStatus(QStringLiteral("上料1")));
+        expect(pCards->pickLocator(QStringLiteral("上料1"), QStringLiteral("ncc")), "P6-1: pick NCC matching on the card");
+        pump(1500);
+        expect(fnNodeType() == QStringLiteral("NccMatch") && pCards->trainText(QStringLiteral("上料1")) == QStringLiteral("训练"),
+               "P6-1: NCC matching: NccMatch node, button 训练", fnNodeType() + QStringLiteral(" / ") + pCards->trainText(QStringLiteral("上料1")));
+        expect(pCards->pickLocator(QStringLiteral("上料1"), QString()), "P6-1: back to shape matching");
+        pump(1500);
+        expect(fnNodeType() == QStringLiteral("ShapeMatch"), "P6-1: back to ShapeMatch", fnNodeType());
     }
     // 20261027 ZJH A2：别处（阶段板位置表）把定位方式改成找顶点——向导读回方案后第 1 步表整张重摆、下拉显示找顶点
     expect(pWiz->pressStep(1), "A2: back to step 1 for an outside change");
@@ -10165,6 +10235,54 @@ int scenarioInspRef() {
     return g_nFails == 0 ? 0 : 1;
 }
 
+// 20261105 ZJH P6-1 / P6-3 场景 loccards：卡上的定位方式下拉——产品卡七种（训练 / 设置跟着种类），标定卡只给三种匹配；
+// 标定卡此刻是找圆（产品位置当标定来源）照实多列一项、状态写「标定会丢」，换成匹配类后那一项收掉；不在清单里的选不上；选一项发 locatorPicked
+int scenarioLocCards() {
+    auto* pCards = new AsmMarkCards();   // 20261105 ZJH 故意不释放（_Exit 退出）
+    pCards->resize(900, 360);
+    pCards->show();
+    const auto fnRow = [](const QString& strPos, const QString& strLoc, bool bCalib, int nTrained) {
+        AsmMarkCardRow r;
+        r.strPosition = strPos;
+        r.strStation = QStringLiteral("装配1·") + strPos;
+        r.strNode = QStringLiteral("Mark");
+        r.strCamera = QStringLiteral("相机1");
+        r.strSub = bCalib ? QStringLiteral("对象 · 标定走位拍它") : QStringLiteral("目标");
+        r.strLocator = strLoc;
+        r.bLocatorEditable = true;
+        r.bCalibLocator = bCalib;
+        r.nTrained = nTrained;
+        return r;
+    };
+    pCards->setCards({fnRow(QStringLiteral("目标1"), QString(), false, 0), fnRow(QStringLiteral("对象1"), QStringLiteral("circle"), true, 1)});
+    pump(100);
+    const QStringList lstAll = {QString(), QStringLiteral("ncc"), QStringLiteral("deform"), QStringLiteral("circle"), QStringLiteral("rect"),
+                                QStringLiteral("corner"), QStringLiteral("blob")};
+    expect(pCards->locatorChoices(QStringLiteral("目标1")) == lstAll && pCards->trainText(QStringLiteral("目标1")) == QStringLiteral("训练")
+               && pCards->cardStatus(QStringLiteral("目标1")) == QStringLiteral("没训练"),
+           "product card: seven locators, 训练, not trained", pCards->locatorChoices(QStringLiteral("目标1")).join(QLatin1Char(',')));
+    const QStringList lstCalibCircle = {QString(), QStringLiteral("ncc"), QStringLiteral("deform"), QStringLiteral("circle")};
+    expect(pCards->locatorChoices(QStringLiteral("对象1")) == lstCalibCircle, "calibration card: three matchers plus the current find circle shown as it is",
+           pCards->locatorChoices(QStringLiteral("对象1")).join(QLatin1Char(',')));
+    expect(pCards->cardStatus(QStringLiteral("对象1")) == QStringLiteral("找圆 · 标定会丢") && pCards->trainText(QStringLiteral("对象1")) == QStringLiteral("设置"),
+           "calibration card with find circle: warns the calibration walk may lose it, button 设置", pCards->cardStatus(QStringLiteral("对象1")));
+    QStringList lstPicked;   // 20261105 ZJH 发出来的「位置=定位方式」
+    QObject::connect(pCards, &AsmMarkCards::locatorPicked, pCards, [&lstPicked](const QString& strPos, const QString& strLoc) { lstPicked << strPos + QLatin1Char('=') + strLoc; });
+    expect(!pCards->pickLocator(QStringLiteral("对象1"), QStringLiteral("rect")), "calibration card: find rectangle is not offered");
+    expect(pCards->pickLocator(QStringLiteral("对象1"), QStringLiteral("deform")) && lstPicked == QStringList{QStringLiteral("对象1=deform")},
+           "calibration card: picking deformable matching reports it", lstPicked.join(QLatin1Char(',')));
+    // 20261105 ZJH 宿主按草稿刷回来：找圆那一项收掉、状态按训没训
+    pCards->setCards({fnRow(QStringLiteral("目标1"), QStringLiteral("blob"), false, 0), fnRow(QStringLiteral("对象1"), QStringLiteral("deform"), true, 1)});
+    pump(50);
+    expect(pCards->locatorChoices(QStringLiteral("对象1")) == QStringList({QString(), QStringLiteral("ncc"), QStringLiteral("deform")})
+               && pCards->cardStatus(QStringLiteral("对象1")) == QStringLiteral("已训练") && pCards->trainText(QStringLiteral("对象1")) == QStringLiteral("训练"),
+           "calibration card back on a matcher: the extra item is gone", pCards->locatorChoices(QStringLiteral("对象1")).join(QLatin1Char(',')));
+    expect(pCards->cardStatus(QStringLiteral("目标1")) == QStringLiteral("Blob 质心") && pCards->trainText(QStringLiteral("目标1")) == QStringLiteral("设置")
+               && pCards->trainEnabled(QStringLiteral("目标1")),
+           "product card on Blob: status names it, 设置 can be pressed", pCards->cardStatus(QStringLiteral("目标1")));
+    return g_nFails == 0 ? 0 : 1;
+}
+
 // 20261027 ZJH A2-a2b 场景 tablecorner：阶段板位置表某一行的定位方式改成找顶点 → 应用 → 方案里那个位置工位的定位节点是 FindCorner；改回 → ShapeMatch（20261102 ZJH 第 3 刀前是 BvRoughLocate）
 int scenarioTableCorner() {
     auto* pRig = new AsmUiRig();   // 20261027 ZJH 故意不释放
@@ -10198,6 +10316,17 @@ int scenarioTableCorner() {
         const qv::StationDef* pSt = pRig->sol.station(kAsm);
         expect(pSt && qa::assemblyDefOf(*pSt, &d, nullptr) && !d.vecPositions.isEmpty() && d.vecPositions.at(0).strLocator == QStringLiteral("corner"),
                "the locator reaches the solution after the pause");
+    }
+    // 20261105 ZJH P6-1 七种：那一列七项；选找圆；这一行换成标定点 → 下拉收成三种匹配、找圆回形状匹配（标定点只许匹配类，同 validate 的拒因）
+    {
+        auto* pLoc = qobject_cast<QComboBox*>(pTable->cellWidgetForTest(0, AsmPositionTable::ColLocator));
+        expect(pLoc && pLoc->count() == 7, "P6-1: the locator column offers seven", pLoc ? QString::number(pLoc->count()) : QStringLiteral("-"));
+        expect(pTable->setLocator(0, QStringLiteral("circle")), "P6-1: pick find circle");
+        expect(pTable->setRole(0, qa::AsmRole::Calib), "P6-1: make the row a calibration point");
+        pLoc = qobject_cast<QComboBox*>(pTable->cellWidgetForTest(0, AsmPositionTable::ColLocator));
+        expect(pLoc && pLoc->count() == 3 && pLoc->currentData().toString().isEmpty(), "P6-1: a calibration row offers the three matchers, find circle went back to shape matching",
+               pLoc ? QString::number(pLoc->count()) + QStringLiteral(" / ") + pLoc->currentData().toString() : QStringLiteral("-"));
+        expect(!pTable->setLocator(0, QStringLiteral("circle")), "P6-1: find circle is not offered on a calibration row");
     }
     return g_nFails == 0 ? 0 : 1;
 }
@@ -14709,6 +14838,7 @@ int runAsmUiChild(int argc, char** argv) {
     else if (strScenario == QStringLiteral("tableref")) nRc = scenarioTableRef();                   // 20261026 ZJH P2-g3
     else if (strScenario == QStringLiteral("inspref")) nRc = scenarioInspRef();                     // 20261102 ZJH 第 2 刀 P1（A8）
     else if (strScenario == QStringLiteral("tablecorner")) nRc = scenarioTableCorner();             // 20261027 ZJH A2-a2b
+    else if (strScenario == QStringLiteral("loccards")) nRc = scenarioLocCards();                   // 20261105 ZJH P6-1 / P6-3 卡上的定位方式下拉
     else if (strScenario == QStringLiteral("boardpick")) nRc = scenarioBoardPick();                 // 20261013 ZJH Q9c-T6
     else if (strScenario == QStringLiteral("inspectorpick")) nRc = scenarioInspectorPick();         // 20261013 ZJH Q9c-T6
     else if (strScenario == QStringLiteral("dash4")) nRc = scenarioDash4();           // 20261012 ZJH Q4 评审 B-1
@@ -15579,6 +15709,15 @@ TEST_CASE("P2-g3 position table target+object: the role takes the first free poi
     INFO(strOut.toStdString());
     CHECK(nRc == 0);
     CHECK(strOut.contains(QStringLiteral("PASS tableref")));
+}
+
+// 20261105 ZJH P6-1 / P6-3 卡上的定位方式下拉（场景见 scenarioLocCards）
+TEST_CASE("P6-1 Mark cards locator combo: seven on product cards, the three matchers on calibration cards, a geometric calibration source shown as it is and warned") {
+    QString strOut;
+    const int nRc = runAsmUiChildProcess(QStringLiteral("loccards"), &strOut);
+    INFO(strOut.toStdString());
+    CHECK(nRc == 0);
+    CHECK(strOut.contains(QStringLiteral("PASS loccards")));
 }
 
 TEST_CASE("A2-a2b position table locator: the locator column switches a row to find corner, the solution's position station gets a FindCorner locating node, and back") {

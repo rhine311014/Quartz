@@ -167,6 +167,11 @@ public:
 
     // ---- 参数 ----
     QVariantMap liveParams() const;                  // 查找期键当前值
+    // ---- 20261105 ZJH P6-2 几何定位（对位位置工位 Mark 用找圆 / 找矩形 / 找顶点 / Blob：不训练，搜索框与参数改了就生效）----
+    QStringList locatorRois() const;                 // 此刻露着的搜索框键（规格顺序；Blob 按 shape 露一个、找顶点两个；不是几何定位 = 空）
+    QString locatorRoi() const;                      // 图上正在改的那个框键（没选过 / 不露了 = 第一个；不是几何定位 = 空）
+    bool setLocatorRoi(const QString& strKey);       // 换改哪个框（不在露着的里 = 假）
+    QStringList locatorParamKeys() const;            // 右栏就地改的参数键（规格顺序；框不算；按显示条件筛掉不露的）
     bool setLive(const QString& strKey, const QVariant& value);   // 改了就生效
     QVariantMap onlineModel() const { return m_onlineModel; }      // 线上建模键
 
@@ -344,6 +349,7 @@ private:
     std::unique_ptr<TemplateBacktestJob> m_pJob;          // 回测作业（自带线程）
     TemplateEntryList                    m_list;          // 清单
     QString                              m_strSelected;   // 选中条目的键
+    QString                              m_strLocatorRoi;   // 20261105 ZJH P6-2 几何定位正在改的框键（空 = 第一个）
     QString                              m_strStationFilter;   // 20261011 ZJH Q3-T6 只列这个工位（空 = 全部）
     bool                                 m_bCurrentFrameOnly = false;   // 20261011 ZJH Q3-T6 图像只用当前帧
     QHash<QString, TemplateDraft>        m_mapDraft;      // 草稿（按条目键）

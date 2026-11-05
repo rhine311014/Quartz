@@ -276,7 +276,11 @@ private:
     // 20261104 ZJH P5-2 重问各位置的 Mark 训没训（重：每问一个要重列全方案模板清单），顺带算没训的标定来源（fnMarkTrained 没接上 = 空，不核）
     void refreshTrainedCache(const assembly::AssemblyDef& def);
     int trainedOf(const assembly::AsmPosition& p) const;   // 20261104 ZJH P5-2 缓存里这个位置的 Mark：1 训过 / 0 没训 / -1 看不到（钩子没接上、还没问过）
-    AsmMarkCardRow cardRowOf(const assembly::AsmPosition& p, bool bProduct) const;   // 20261104 ZJH P5-2 一张卡的内容（bProduct：③ 的产品 Mark 卡，能换定位方式）
+    AsmMarkCardRow cardRowOf(const assembly::AsmPosition& p, bool bProduct) const;   // 20261104 ZJH P5-2 一张卡的内容（bProduct：③ 的产品 Mark 卡七种定位方式；否则标定卡三种匹配）
+    // 20261105 ZJH P6-1 卡上换了定位方式（③ 产品 Mark 卡、② 标定卡同一处）：草稿里按位置名改那一行，开着它的模板先请宿主收起
+    void pickCardLocator(const QString& strPos, const QString& strLoc);
+    // 20261105 ZJH P6 评审 7：位置挂着卡槽工具、换成不发基准的定位方式（找圆 / 找矩形 / Blob）——提示行说一句（卡槽工具的框不跟着件走）
+    void warnLocatorWithoutBase(const QString& strPos, const QString& strLoc);
     void syncCalibCards();                   // 20261104 ZJH P5-2 ② 标定模板卡（每个标定来源一张；位置没变只改字）
     void syncMarkCards();                    // 20261104 ZJH P5-2 ③ 产品 Mark 卡（每个拍照位置一张；位置没变只改字）
     void syncCardsOpen();                    // 20261104 ZJH P5-2 两排卡里开着的那张跟宿主说的对齐

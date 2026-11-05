@@ -143,6 +143,9 @@ add_library(quartz_vision STATIC
     RecipeManager.cpp
     RecipeDoc.h
     RecipeDoc.cpp
+    # 20261105 ZJH P6 评审 3：对位 Mark 定位节点参数的认主（locatorOf）与按类型暂存（locatorStash）——改表换类型、合成配方后共用
+    LocatorParams.h
+    LocatorParams.cpp
     # 20261103 ZJH 退役算子的装载期迁移（用户 11-03「位置修正整个删掉」：老方案里的位置修正摘掉、前后接上；见 TestRetiredTools.cpp）
     RetiredTools.h
     RetiredTools.cpp

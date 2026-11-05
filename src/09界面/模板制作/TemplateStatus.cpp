@@ -74,6 +74,8 @@ TemplateStatusSnapshot templateStatusSnapshot(const vision::Solution& sol, const
             item.row.strVersion = QCoreApplication::translate("quartz::ui::TemplateStatus", "训练集");  // 20261031 ZJH 训练集类的版本列固定写「训练集」
         } else if (e.eKind == TrainKind::Package) {   // 20261011 ZJH 交付包：外部训练，没有版本
             item.row.strVersion = QCoreApplication::translate("quartz::ui::TemplateStatus", "交付包");  // 20261031 ZJH 交付包类的版本列固定写「交付包」
+        } else if (e.eKind == TrainKind::Locator) {   // 20261105 ZJH P6-2 几何定位：不训练，没有版本
+            item.row.strVersion = QCoreApplication::translate("quartz::ui::TemplateStatus", "不用训练");
         } else {   // 20261102 ZJH 模板类：读版本库，与当前建模键比出线上版本（读盘那一段做）
             item.bReadStore = true;                           // 20261015 ZJH 要读版本库
             item.model = readEntryModel(sol, registry, e);    // 20261011 ZJH 方案此刻的建模键（只读方案）

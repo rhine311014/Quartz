@@ -11,6 +11,7 @@
 #include "LegacyLocate.h"     // 20261102 ZJH 第 3 刀 P1：装载时把 BV 粗定位节点换成形状匹配
 #include "LegacyComm.h"       // 20261102 ZJH 第 3 刀 P3（D2）：装载时把基恩士上位链路的 BV 口径通道换成普通上位链路
 #include "LegacyAlign.h"      // 20261102 ZJH 第 3 刀：装载时拿掉 BV 对位配置段（align）
+#include "LocatorParams.h"    // 20261105 ZJH P6 评审 3：配方里的定位节点参数认主与节点类型对不上时换位
 
 #include <QFile>
 #include <QFileInfo>
@@ -223,6 +224,9 @@ bool composeSolution(const Solution& flowDoc, const RecipeDoc& recipe, const Too
             if (it != recipe.mapParams.constEnd()) {                     // 20261031 ZJH 配方给了这个节点
                 // 配方给了这个节点：**整份覆盖**（配方存的是全量，不是增量）——20261024 ZJH 连线除外
                 node.params = withoutConnections(it.value(), lstConn);   // 20261024 ZJH 值随配方
+                // 20261105 ZJH P6 评审 3：定位方式（节点类型）在方案里、参数在配方里——这个配方存的是换类型之前那种的参数时，
+                // 它进暂存、按现在的类型还原（下面的连线键照旧随流程补上）
+                reconcileLocatorParams(&node);
                 QStringList lstAdopted;   // 20261024 ZJH 沿用了老配方的连线键
                 QStringList lstDiffer;    // 20261024 ZJH 与方案不同、以方案为准的「键（配方 → 方案）」
                 for (const QString& strConn : lstConn) {                 // 20261031 ZJH 逐个连线键决定取哪一份

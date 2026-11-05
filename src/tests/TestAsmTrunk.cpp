@@ -14,6 +14,7 @@
 #include <QCoreApplication>
 #include "Logger.h"        // 20261010 ZJH Q1-14：审计行收进内存（改拍照位置表要记审计）
 #include "Solution.h"      // 方案（位置工位增删的作用对象）
+#include "LocatorParams.h"   // 20261105 ZJH P6 评审 3：定位节点参数认主
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -670,6 +671,202 @@ TEST_CASE("P2-f2a position table: an existing calibration station still marked u
     CHECK(sol.station(QStringLiteral("装配1·标定点1"))->extra.value(QStringLiteral("solutionScoped")).toBool());
 }
 
+// 20261105 ZJH P6-1（用户 11-05「模板 mark 只能用轮廓定位不能自己选择其他定位工具」）：七种定位方式各对一种定位节点；
+// 读法表的输出键与插件 outputFields 声明逐字对上（插件改了键名这里红）；读入认七种、写错拒；标定点只许三种匹配
+TEST_CASE("P6-1 locators: seven ids map to node types; the read table matches the plugins' outputs; reading and calibration rules") {
+    const QStringList lstLoc = {QString(), QStringLiteral("ncc"), QStringLiteral("deform"), QStringLiteral("circle"), QStringLiteral("rect"),
+                                QStringLiteral("corner"), QStringLiteral("blob")};
+    const QStringList lstType = {QStringLiteral("ShapeMatch"), QStringLiteral("NccMatch"), QStringLiteral("DeformableMatch"), QStringLiteral("FindCircle"),
+                                 QStringLiteral("FindRect"), QStringLiteral("FindCorner"), QStringLiteral("Blob")};
+    quartz::vision::ToolRegistry reg;   // 20261105 ZJH 真插件（核输出键）
+    quartz::vision::PluginHost host;
+    host.loadAll(QCoreApplication::applicationDirPath() + QStringLiteral("/plugins/tools"), reg);
+    for (int i = 0; i < lstLoc.size(); ++i) {
+        INFO("locator ", lstLoc.at(i).toStdString(), " type ", lstType.at(i).toStdString());
+        CHECK(positionLocatorType(lstLoc.at(i)) == lstType.at(i));
+        CHECK(isPositionLocatorType(lstType.at(i)));
+        CHECK(asmLocatorKnown(lstLoc.at(i)));
+        const bool bMatch = i < 3;   // 20261105 ZJH 前三种是匹配类
+        CHECK(asmLocatorTrained(lstLoc.at(i)) == bMatch);
+        CHECK(asmLocatorCalibOk(lstLoc.at(i)) == bMatch);
+        AsmLocatorOutputs lo;
+        REQUIRE(asmLocatorOutputs(lstType.at(i), &lo));
+        QSet<QString> setOut;   // 20261105 ZJH 插件声明的输出字段
+        for (const auto& f : reg.outputFields(lstType.at(i))) setOut.insert(f.strName);
+        REQUIRE_FALSE(setOut.isEmpty());   // 20261105 ZJH 插件装上了
+        CHECK(setOut.contains(lo.strX));
+        CHECK(setOut.contains(lo.strY));
+        for (const QString& strKey : {lo.strAngle, lo.strScore, lo.strFound, lo.strCount}) {
+            if (!strKey.isEmpty()) CHECK_MESSAGE(setOut.contains(strKey), strKey.toStdString());
+        }
+        // 20261105 ZJH 角度：匹配类与找矩形是 HALCON 逆时针（取反）；找圆 / Blob 不出角度；找顶点出 dir
+        CHECK(lo.bNegateAngle == (bMatch || lstType.at(i) == QStringLiteral("FindRect")));
+        CHECK(lo.strAngle.isEmpty() == (lstType.at(i) == QStringLiteral("FindCircle") || lstType.at(i) == QStringLiteral("Blob")));
+        CHECK(lo.strFound.isEmpty() == !bMatch);
+        CHECK(lo.strCount.isEmpty() == (lstType.at(i) != QStringLiteral("Blob")));
+    }
+    CHECK_FALSE(isPositionLocatorType(QStringLiteral("FindEllipse")));
+    CHECK_FALSE(asmLocatorOutputs(QStringLiteral("FindEllipse"), nullptr));
+    CHECK_FALSE(asmLocatorKnown(QStringLiteral("circlex")));
+    // 20261105 ZJH 读入：七种都认（mark 读成空），写错点名原文
+    for (const QString& strLoc : lstLoc) {
+        AssemblyDef d = defOfPoints(1);
+        for (AsmPosition& p : d.vecPositions) p.strStation = QStringLiteral("装配1·") + p.strName;   // 20261105 ZJH 带位置工位名（同存盘的样子）
+        d.vecPositions[1].strLocator = strLoc;
+        QJsonObject o = d.toJson();
+        AssemblyDef back;
+        QString strErr;
+        REQUIRE_MESSAGE(AssemblyDef::fromJson(o, &back, &strErr), strErr.toStdString());
+        CHECK(back.vecPositions.at(1).strLocator == strLoc);
+    }
+    {
+        AssemblyDef d = defOfPoints(1);
+        for (AsmPosition& p : d.vecPositions) p.strStation = QStringLiteral("装配1·") + p.strName;
+        d.vecPositions[1].strLocator = QStringLiteral("circlex");
+        QJsonObject o = d.toJson();
+        AssemblyDef back;
+        QString strErr;
+        CHECK_FALSE(AssemblyDef::fromJson(o, &back, &strErr));
+        CHECK(strErr.contains(QStringLiteral("circlex")));
+        CHECK(strErr.contains(QStringLiteral("blob")));   // 20261105 ZJH 列出认得的
+    }
+    // 20261105 ZJH 标定点：三种匹配放行、四种几何拒（点名「标定点」）
+    for (int i = 0; i < lstLoc.size(); ++i) {
+        INFO("calib locator ", lstLoc.at(i).toStdString());
+        AssemblyDef d = defOfPoints(1);
+        d.vecPositions.push_back(pos(QStringLiteral("标定点1"), QStringLiteral("相机1"), AsmRole::Calib, 0));
+        for (AsmPosition& p : d.vecPositions) p.strStation = QStringLiteral("装配1·") + p.strName;
+        QString strErr;
+        REQUIRE_MESSAGE(d.validate(&strErr), strErr.toStdString());
+        d.vecPositions.last().strLocator = lstLoc.at(i);
+        strErr.clear();
+        CHECK(d.validate(&strErr) == (i < 3));
+        if (i >= 3) CHECK(strErr.contains(QStringLiteral("标定点")));
+    }
+}
+
+// 20261105 ZJH P6 评审 3 / 8：定位节点参数认主（locatorOf）——认主与类型对不上时换位（合成配方后）；改表只在这一行定位方式真变了才换类型
+// （手工换的灰度匹配不被只改相机的一次改表换回去）；改表时没跟上类型的认主改对（按类型算，不换参数）
+TEST_CASE("P6 review: locator params carry their owner; the table only swaps the node when the locator really changed and corrects a stale owner") {
+    {   // 20261105 ZJH 认主换位（合成配方后用的那一个）
+        FlowNode n;
+        n.strName = QStringLiteral("Mark");
+        n.strType = QStringLiteral("FindCircle");
+        n.params.set(QStringLiteral("locatorOf"), QStringLiteral("ShapeMatch"));
+        n.params.set(QStringLiteral("minScore"), 0.66);
+        CHECK(quartz::vision::reconcileLocatorParams(&n));
+        CHECK(n.params.value(QStringLiteral("locatorOf")).toString() == QStringLiteral("FindCircle"));
+        CHECK_FALSE(n.params.contains(QStringLiteral("minScore")));
+        CHECK(n.params.value(QStringLiteral("locatorStash")).toMap().value(QStringLiteral("ShapeMatch")).toMap().value(QStringLiteral("minScore")).toDouble()
+              == doctest::Approx(0.66).epsilon(1e-12));
+        CHECK_FALSE(quartz::vision::reconcileLocatorParams(&n));   // 20261105 ZJH 对上了：不再动
+        // 20261105 ZJH 缺省口径一份：找顶点发基准
+        CHECK(quartz::vision::locatorDefaultParams(QStringLiteral("FindCorner")).value(QStringLiteral("emitBase")).toBool());
+        CHECK(positionLocatorParams(QStringLiteral("corner")).value(QStringLiteral("emitBase")).toBool());
+    }
+    Solution sol = baseSolution();
+    AssemblyDef d = defOfPoints(1);
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
+    const QString strSt = QStringLiteral("装配1·对象1");
+    auto fnMark = [&sol, &strSt]() { return sol.station(strSt)->flow.node(QStringLiteral("Mark")); };
+    CHECK(fnMark()->params.value(QStringLiteral("locatorOf")).toString() == QStringLiteral("ShapeMatch"));   // 20261105 ZJH 新建的带认主
+    // 20261105 ZJH 现场手工换成灰度匹配；只改相机的一次改表——类型照留
+    fnMark()->strType = QStringLiteral("NccMatch");
+    fnMark()->params.set(QStringLiteral("locatorOf"), QStringLiteral("NccMatch"));
+    fnMark()->params.set(QStringLiteral("minScore"), 0.81);
+    AssemblyDef dCam = d;
+    dCam.vecPositions[1].strCamera = QStringLiteral("相机2");
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), dCam, nullptr, &strErr), strErr.toStdString());
+    CHECK(fnMark()->strType == QStringLiteral("NccMatch"));
+    CHECK(fnMark()->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.81).epsilon(1e-12));
+    // 20261105 ZJH 真改定位方式：换（灰度匹配那份进暂存）
+    AssemblyDef dCircle = dCam;
+    dCircle.vecPositions[1].strLocator = QStringLiteral("circle");
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), dCircle, nullptr, &strErr), strErr.toStdString());
+    CHECK(fnMark()->strType == QStringLiteral("FindCircle"));
+    CHECK(fnMark()->params.value(QStringLiteral("locatorStash")).toMap().contains(QStringLiteral("NccMatch")));
+    // 20261105 ZJH 认主没跟上类型（手改了类型）：只改相机的一次改表把认主改对，参数不动
+    fnMark()->params.set(QStringLiteral("locatorOf"), QStringLiteral("ShapeMatch"));
+    fnMark()->params.set(QStringLiteral("probeKey"), 3);
+    AssemblyDef dCircleCam = dCircle;
+    dCircleCam.vecPositions[1].strCamera = QStringLiteral("相机3");
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), dCircleCam, nullptr, &strErr), strErr.toStdString());
+    CHECK(fnMark()->strType == QStringLiteral("FindCircle"));
+    CHECK(fnMark()->params.value(QStringLiteral("locatorOf")).toString() == QStringLiteral("FindCircle"));
+    CHECK(fnMark()->params.value(QStringLiteral("probeKey")).toInt() == 3);
+}
+
+// 20261105 ZJH P6-3（用户 11-05 拍板的三段之一）：换定位方式时，换走的那一种参数存进 locatorStash（按类型分），换回来原样还原——
+// 训过的模板（参考图、模型框）、调好的找圆框不丢；名字与连线照旧；存盘读回还在
+TEST_CASE("P6-3 position table: switching locators stashes each type's params and restores them on switching back") {
+    Solution sol = baseSolution();
+    AssemblyDef d = defOfPoints(1);
+    QString strErr;
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
+    const QString strSt = QStringLiteral("装配1·对象1");
+    auto fnMark = [&sol, &strSt]() { return sol.station(strSt)->flow.node(QStringLiteral("Mark")); };
+    REQUIRE(fnMark() != nullptr);
+    REQUIRE(fnMark()->strType == QStringLiteral("ShapeMatch"));
+    fnMark()->params.set(QStringLiteral("minScore"), 0.77);   // 20261105 ZJH 形状匹配调过的
+    fnMark()->params.set(QStringLiteral("refImage"), QStringLiteral("assets/装配1·对象1/Mark.ref.png"));
+    const QSet<QString> setEdges0 = edgeSet(sol.station(strSt)->flow);
+    // 20261105 ZJH 换成找圆：类型换、参数回缺省（形状匹配那份进暂存）
+    d.vecPositions[1].strLocator = QStringLiteral("circle");
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
+    REQUIRE(fnMark()->strType == QStringLiteral("FindCircle"));
+    CHECK_FALSE(fnMark()->params.contains(QStringLiteral("minScore")));
+    CHECK_FALSE(fnMark()->params.contains(QStringLiteral("refImage")));
+    {
+        const QVariantMap stash = fnMark()->params.value(QStringLiteral("locatorStash")).toMap();
+        REQUIRE(stash.contains(QStringLiteral("ShapeMatch")));
+        CHECK(stash.value(QStringLiteral("ShapeMatch")).toMap().value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.77).epsilon(1e-12));
+    }
+    fnMark()->params.set(QStringLiteral("probeKey"), 5);   // 20261105 ZJH 找圆调过的（键名随意：只核原样还原）
+    // 20261105 ZJH 换成找矩形，再换回找圆：找圆那份还原、暂存里不再留它
+    d.vecPositions[1].strLocator = QStringLiteral("rect");
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
+    REQUIRE(fnMark()->strType == QStringLiteral("FindRect"));
+    CHECK_FALSE(fnMark()->params.contains(QStringLiteral("probeKey")));
+    d.vecPositions[1].strLocator = QStringLiteral("circle");
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
+    REQUIRE(fnMark()->strType == QStringLiteral("FindCircle"));
+    CHECK(fnMark()->params.value(QStringLiteral("probeKey")).toInt() == 5);
+    {
+        const QVariantMap stash = fnMark()->params.value(QStringLiteral("locatorStash")).toMap();
+        CHECK_FALSE(stash.contains(QStringLiteral("FindCircle")));
+        CHECK(stash.contains(QStringLiteral("FindRect")));
+        CHECK(stash.contains(QStringLiteral("ShapeMatch")));
+    }
+    // 20261105 ZJH 存盘读回：暂存跟着节点参数走（嵌套的对象原样）
+    {
+        const quartz::abi::ParamSet back = quartz::abi::ParamSet::fromJson(fnMark()->params.toJson());
+        CHECK(back.value(QStringLiteral("locatorStash")).toMap().value(QStringLiteral("ShapeMatch")).toMap().value(QStringLiteral("refImage")).toString()
+              == QStringLiteral("assets/装配1·对象1/Mark.ref.png"));
+    }
+    // 20261105 ZJH 换回形状匹配：调过的参数、参考图原样回来；别的两种照存着；名字与连线没动
+    d.vecPositions[1].strLocator.clear();
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
+    REQUIRE(fnMark()->strType == QStringLiteral("ShapeMatch"));
+    CHECK(fnMark()->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.77).epsilon(1e-12));
+    CHECK(fnMark()->params.value(QStringLiteral("refImage")).toString() == QStringLiteral("assets/装配1·对象1/Mark.ref.png"));
+    {
+        const QVariantMap stash = fnMark()->params.value(QStringLiteral("locatorStash")).toMap();
+        CHECK(stash.contains(QStringLiteral("FindCircle")));
+        CHECK(stash.contains(QStringLiteral("FindRect")));
+        CHECK_FALSE(stash.contains(QStringLiteral("ShapeMatch")));
+    }
+    CHECK(edgeSet(sol.station(strSt)->flow) == setEdges0);
+    // 20261105 ZJH 审计摘要写出定位方式（形状匹配是缺省不写）
+    AssemblyDef dBlob = d;
+    dBlob.vecPositions[1].strLocator = QStringLiteral("blob");
+    REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), dBlob, nullptr, &strErr), strErr.toStdString());
+    CHECK(fnMark()->strType == QStringLiteral("Blob"));
+    AssemblyDef dBack;
+    REQUIRE(assemblyDefOf(*sol.station(QStringLiteral("装配1")), &dBack, &strErr));
+    CHECK(dBack.vecPositions.at(1).strLocator == QStringLiteral("blob"));
+}
+
 // 20261027 ZJH A2-a2b（设计 docs/superpowers/specs/2026-10-27-quartz-a2-ai-corner-design.md 裁定 A2-2 / A2-6）：定位方式找顶点的位置工位定位节点是 FindCorner（名字照叫 Mark）；
 // 已有的位置改定位方式——节点换类型、参数回缺省，名字 / 连线不动；定义只在找顶点时写 locator
 TEST_CASE("A2-a2b position table: a find-corner position gets a FindCorner locating node; switching the locator swaps the node type in place") {
@@ -702,20 +899,21 @@ TEST_CASE("A2-a2b position table: a find-corner position gets a FindCorner locat
     CHECK_FALSE(pTar->flow.node(QStringLiteral("Mark"))->extra.contains(QStringLiteral("recipeUnset")));
     CHECK(pTar->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("emitBase")).toBool());
     CHECK(static_cast<int>(pTar->flow.edges.size()) == nEdges0);
-    // 20261027 ZJH 换回 Mark 模板
+    // 20261027 ZJH 换回 Mark 模板（20261105 ZJH P6-3：换走前调过的 minScore 从暂存原样还原）
     REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
     CHECK(sol.station(QStringLiteral("装配1·目标1"))->flow.node(QStringLiteral("Mark"))->strType == QStringLiteral("ShapeMatch"));
+    CHECK(sol.station(QStringLiteral("装配1·目标1"))->flow.node(QStringLiteral("Mark"))->params.value(QStringLiteral("minScore")).toDouble() == doctest::Approx(0.9).epsilon(1e-12));
     // 20261027 ZJH 评审次要 8：现场手工换成别的类型的定位节点不动（类型、参数照留）
     {
         StationDef* pObj2 = sol.station(QStringLiteral("装配1·对象1"));
-        pObj2->flow.node(QStringLiteral("Mark"))->strType = QStringLiteral("NccMatch");   // 20261102 ZJH 第 3 刀：形状匹配成了缺省，手换的改用别的类型
+        pObj2->flow.node(QStringLiteral("Mark"))->strType = QStringLiteral("FindEllipse");   // 20261102 ZJH 第 3 刀：形状匹配成了缺省，手换的改用别的类型（20261105 ZJH P6-1 灰度匹配成了七种之一，改用找椭圆）
         pObj2->flow.node(QStringLiteral("Mark"))->params.set(QStringLiteral("minScore"), 0.7);
         AssemblyDef d3 = d;
         d3.vecPositions[1].strLocator.clear();
         REQUIRE_MESSAGE(applyPositionTable(&sol, QStringLiteral("装配1"), d3, nullptr, &strErr), strErr.toStdString());
         const FlowNode* pHand = sol.station(QStringLiteral("装配1·对象1"))->flow.node(QStringLiteral("Mark"));
         REQUIRE(pHand != nullptr);
-        CHECK(pHand->strType == QStringLiteral("NccMatch"));
+        CHECK(pHand->strType == QStringLiteral("FindEllipse"));
         CHECK(pHand->params.value(QStringLiteral("minScore")).toDouble() == 0.7);
     }
     // 20261102 ZJH 第 3 刀：还留着 BV 粗定位的（没经装载换算的内存方案）也认得——改成找顶点照样换类型、清参数
@@ -740,9 +938,9 @@ TEST_CASE("A2-a2b position table: a find-corner position gets a FindCorner locat
     AssemblyDef dMark;
     REQUIRE(AssemblyDef::fromJson(o, &dMark, &strErr));
     CHECK(dMark.vecPositions.at(0).strLocator.isEmpty());
-    r0.insert(QStringLiteral("locator"), QStringLiteral("blob"));
+    r0.insert(QStringLiteral("locator"), QStringLiteral("blobx"));   // 20261105 ZJH P6-1 blob 成了七种之一，写错的例子改用 blobx
     arr[0] = r0;
     o.insert(QStringLiteral("positions"), arr);
     CHECK_FALSE(AssemblyDef::fromJson(o, &dMark, &strErr));
-    CHECK(strErr.contains(QStringLiteral("blob")));
+    CHECK(strErr.contains(QStringLiteral("blobx")));
 }

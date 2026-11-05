@@ -33,8 +33,11 @@ struct TemplateEntry {
     QString   strGroupKey;               // 分组键 = 顶层工位名（检测工位自己 / 装配工位）
     QString   strGroup;                  // 分组标题
     QString   strLabel;                  // 显示文字
+    // 20261105 ZJH P6 评审 10：位置工位的 Mark 换成灰度 / 形变匹配时的类型后缀（版本清单、候选文件名与形状匹配那份分开：
+    // 换来换去版本表不混列、撤回不串到别的类型）；形状匹配与别处的节点为空（文件名照旧）
+    QString   strFileTag;
     QString key() const;                 // 逻辑键：工位/节点[#模板]
-    QString fileKey() const;             // 文件名片段：节点[#模板]，非法字符换下划线
+    QString fileKey() const;             // 文件名片段：节点[#模板][~类型]，非法字符换下划线
 };
 
 // 20261011 ZJH 整张清单

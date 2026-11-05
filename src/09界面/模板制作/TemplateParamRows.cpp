@@ -167,9 +167,9 @@ QVariant autoToggleValue(const TplParamRow& row, bool bAuto) {
     return row.varManual;   // 20261026 ZJH 取消勾：写读回值 / 缺省
 }
 
-// 20261031 ZJH 场景一句话：从轮廓、纹理模板或常规，没训练过为空
-QString templateSceneText(const QVariantMap& model, const QJsonObject& modelJson) {
-    if (modelJson.isEmpty()) return QString();   // 20261026 ZJH 没训练过：不说
+namespace {
+// 20261031 ZJH 场景一句话的主体（见 templateSceneText）
+QString templateSceneBase(const QVariantMap& model, const QJsonObject& modelJson) {
     // 20261103 ZJH 用户 11-03：模板提取 = 自动——按训练摘要说这次实际走了哪条（碎点多改从轮廓 / 图干净照常规）
     if (model.value(QStringLiteral("modelSource")).toString() == QLatin1String("auto")) {
         // 20261103 ZJH 碎点多，改用了从轮廓
@@ -187,6 +187,21 @@ QString templateSceneText(const QVariantMap& model, const QJsonObject& modelJson
     if (modelJson.value(QStringLiteral("textureMode")).toBool())
         return QCoreApplication::translate("quartz::ui::TemplateParamRows", "纹理模板（自动平滑、只留轮廓）");
     return QCoreApplication::translate("quartz::ui::TemplateParamRows", "常规");  // 20261031 ZJH 其余都算常规
+}
+}   // namespace
+
+// 20261031 ZJH 场景一句话：从轮廓、纹理模板或常规，没训练过为空
+// 20261105 ZJH P6-3：负区域贴着轮廓被自动让开过（训练摘要 clutterTrimPx）——后面带一句，免得以为涂的负区域原样生效
+QString templateSceneText(const QVariantMap& model, const QJsonObject& modelJson) {
+    if (modelJson.isEmpty()) return QString();   // 20261026 ZJH 没训练过：不说
+    QString strText = templateSceneBase(model, modelJson);   // 20261105 ZJH 主体
+    const int nTrim = modelJson.value(QStringLiteral("clutterTrimPx")).toInt();   // 20261105 ZJH 让开的宽度
+    if (nTrim > 0) {
+        strText += modelJson.value(QStringLiteral("clutterDropped")).toBool()
+                       ? QCoreApplication::translate("quartz::ui::TemplateParamRows", "；负区域整块贴着轮廓，没用上（画到轮廓外 %1 px 以外才起作用）").arg(nTrim)
+                       : QCoreApplication::translate("quartz::ui::TemplateParamRows", "；负区域贴着轮廓的部分已让开 %1 px").arg(nTrim);
+    }
+    return strText;
 }
 
 }   // namespace quartz::ui

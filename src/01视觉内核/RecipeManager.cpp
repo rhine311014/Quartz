@@ -523,7 +523,19 @@ bool RecipeManager::saveAsRecipe(const QString& strNewName, QString* pErr, Recip
         [&](const QJsonValue& v, bool* pChanged) -> QJsonValue {
         if (v.isString()) {  // 20261031 ZJH 字符串：可能是资产路径
             const QString s = v.toString();  // 20261031 ZJH 字符串值
-            if (!s.startsWith(QStringLiteral("assets/"))) return v;  // 20261031 ZJH 不是资产路径：原样
+            if (!s.startsWith(QStringLiteral("assets/"))) {
+                // 20261105 ZJH P6 评审：嵌套里「值是一串 JSON」的（定位暂存里形状匹配的多模板清单）也解开改写——同下面 ③ 那条；解不出 = 普通文本原样
+                const QByteArray rawIn = s.trimmed().toUtf8();
+                if (rawIn.isEmpty() || (rawIn.front() != '[' && rawIn.front() != '{')) return v;
+                QJsonParseError perrIn{};
+                const QJsonDocument jdIn = QJsonDocument::fromJson(rawIn, &perrIn);
+                if (perrIn.error != QJsonParseError::NoError) return v;
+                bool bInner = false;   // 20261105 ZJH 里面有没有路径被改写
+                const QJsonValue outIn = walk(jdIn.isArray() ? QJsonValue(jdIn.array()) : QJsonValue(jdIn.object()), &bInner);
+                if (!bInner) return v;
+                *pChanged = true;
+                return QJsonValue(QString::fromUtf8((outIn.isArray() ? QJsonDocument(outIn.toArray()) : QJsonDocument(outIn.toObject())).toJson(QJsonDocument::Compact)));
+            }
             const QString strNew = relocate(s);                      // 20261031 ZJH 搬过去，拿到新路径
             if (strNew != s) *pChanged = true;                       // 20261031 ZJH 路径变了：告诉调用方要写回
             return QJsonValue(strNew);  // 20261031 ZJH 交回新路径

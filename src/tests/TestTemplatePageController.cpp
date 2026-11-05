@@ -16,6 +16,8 @@
 #include "ToolRegistry.h"
 #include "UndoSession.h"   // 20261025 ZJH P2-b4b：方案会话的撤销栈
 #include "TemplateAccess.h"   // 20261031 ZJH 审核 P3e：templateEvalTempDir（离线评估临时目录，控制器析构时删）
+#include "AsmTrunk.h"         // 20261105 ZJH P6-2 assembly::applyPositionTable：几何定位用例建位置工位
+#include "AssemblyDef.h"      // 20261105 ZJH P6-2 assembly::AssemblyDef / storeAssemblyDef
 
 #include <HalconCpp.h>
 #include <QProcess>   // 20261031 ZJH 审核 P3e：mklink /J 建联接点
@@ -1987,6 +1989,166 @@ TEST_CASE("P5-6b controller: in a mask session stopping for the idle time trains
     CHECK_FALSE(rig.pCtl->busy());
     QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
     CHECK(spy.count() == 0);
+}
+
+// 20261105 ZJH P6-2：对位位置工位的 Mark 用几何定位——清单里是「几何定位」条目（不训练、不拦标定）；框是工具自己的搜索框、形状跟着工具；
+// 图上拖框直接写进方案（进撤销栈）、照节点参数在这张图上评一次（按端口口径找到、读出位置）；找顶点两个框能切；Blob 的框跟着 shape
+namespace {
+struct LocRig {
+    QTemporaryDir tmp;
+    QString strRecipes;
+    Solution sol;
+    std::unique_ptr<TemplatePageController> pCtl;
+    const QString strSt = QStringLiteral("装配1·对象1");
+    const QString strKey = QStringLiteral("装配1·对象1/Mark");
+    explicit LocRig(const QString& strLoc) {
+        REQUIRE(tmp.isValid());
+        strRecipes = tmp.path() + QStringLiteral("/recipes");
+        QDir().mkpath(strRecipes);
+        sol = Solution::makeEmpty(QStringLiteral("几何定位"));
+        sol.cameras.insert(QStringLiteral("相机1"), QJsonObject());
+        StationDef st;   // 20261105 ZJH 装配工位（拍照位置表由 applyPositionTable 建位置工位）
+        st.strName = QStringLiteral("装配1");
+        st.trigger = quartz::vision::TriggerMode::Software;
+        quartz::assembly::storeAssemblyDef(&st, quartz::assembly::AssemblyDef());
+        sol.stations.push_back(st);
+        quartz::assembly::AssemblyDef d;
+        for (const auto& [strName, eRole] : {std::pair<QString, quartz::assembly::AsmRole>{QStringLiteral("目标1"), quartz::assembly::AsmRole::Target},
+                                             {QStringLiteral("对象1"), quartz::assembly::AsmRole::Object}}) {
+            quartz::assembly::AsmPosition p;
+            p.strName = strName;
+            p.strCamera = QStringLiteral("相机1");
+            p.eRole = eRole;
+            p.nPoint = 1;
+            d.vecPositions.push_back(p);
+        }
+        d.vecPositions[1].strLocator = strLoc;
+        QString strErr;
+        REQUIRE_MESSAGE(quartz::assembly::applyPositionTable(&sol, QStringLiteral("装配1"), d, nullptr, &strErr), strErr.toStdString());
+        TemplatePageHooks h;
+        h.fnCurrentFrame = [](const QString&) {   // 20261105 ZJH 暗底上一个亮圆（圆心 行 100、列 120，半径 30）
+            HalconCpp::HImage img;
+            img.GenImageConst("byte", 240, 240);
+            img = img.ScaleImage(0.0, 30.0);
+            HalconCpp::HRegion disc;
+            disc.GenCircle(100.0, 120.0, 30.0);
+            auto p = std::make_shared<abi::Frame>();
+            p->hoImage = img.PaintRegion(disc, 220.0, "fill");
+            return p;
+        };
+        h.fnPermitEdit = [] { return true; };
+        h.fnUser = [] { return QStringLiteral("工程师甲"); };
+        h.fnMakeEvaluator = [] { return std::unique_ptr<ITemplateEvaluator>(std::make_unique<LocalTemplateEvaluator>(ctlReg())); };   // 20261105 ZJH 真评估（真插件）
+        h.strRecipesDir = strRecipes;
+        pCtl = std::make_unique<TemplatePageController>(sol, ctlReg(), h);
+        pCtl->refresh();
+    }
+    QVariant nodeParam(const QString& strParam) const { return sol.station(strSt)->flow.node(QStringLiteral("Mark"))->params.value(strParam); }
+};
+}   // namespace
+
+TEST_CASE("P6-2 controller: a position station's find-circle Mark is a locator entry; drawing its search box writes it live (undoable) and re-evaluates") {
+    LocRig rig(QStringLiteral("circle"));
+    const TemplateEntry* pListed = nullptr;
+    for (const TemplateEntry& e : rig.pCtl->entries().vecEntries) {
+        if (e.key() == rig.strKey) pListed = &e;
+    }
+    REQUIRE(pListed != nullptr);
+    CHECK(pListed->eKind == TrainKind::Locator);
+    CHECK(isNodeTrained(rig.sol, ctlReg(), rig.strSt, QStringLiteral("Mark"), rig.strRecipes));   // 20261105 ZJH 不用训练：标定门 / 向导不拦
+    UndoSession session(rig.sol);
+    rig.pCtl->setUndoSession(&session, [] { return true; });
+    REQUIRE(rig.pCtl->select(rig.strKey));
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pCtl->pillOf(rig.strKey) == QStringLiteral("不用训练"));
+    CHECK(rig.pCtl->locatorRois() == QStringList{QStringLiteral("circleRoi")});
+    CHECK(rig.pCtl->locatorRoi() == QStringLiteral("circleRoi"));
+    CHECK(rig.pCtl->currentRoiShape() == QStringLiteral("circle"));
+    const QStringList lstParams = rig.pCtl->locatorParamKeys();
+    CHECK(lstParams.contains(QStringLiteral("threshold")));          // 20261105 ZJH 现场档
+    CHECK(lstParams.contains(QStringLiteral("transition")));
+    CHECK_FALSE(lstParams.contains(QStringLiteral("circleRoi")));    // 20261105 ZJH 框在图上改
+    CHECK_FALSE(lstParams.contains(QStringLiteral("sigma")));        // 20261105 ZJH 专家档不露
+    CHECK(rig.pCtl->statusText().contains(QStringLiteral("不用训练")));
+    CHECK_FALSE(rig.pCtl->train());                                  // 20261105 ZJH 不训练
+    // 20261105 ZJH 缺省框（256/320/40）落在 240×240 的图外：没找到
+    CHECK_FALSE(rig.pCtl->lastEval().bFound);
+    // 20261105 ZJH 拖框：直接写进方案（不进草稿）、重评找到圆心
+    const QVariantMap roi{{QStringLiteral("row"), 100.0}, {QStringLiteral("col"), 120.0}, {QStringLiteral("radius"), 30.0}};
+    rig.pCtl->onRoiDrawn(roi);
+    CHECK(rig.nodeParam(QStringLiteral("circleRoi")).toMap() == roi);
+    CHECK_FALSE(rig.pCtl->draft().dirty());
+    CHECK(rig.pCtl->displayRoi() == roi);
+    REQUIRE(pumpCtlUntil([&rig] { return rig.pCtl->lastEval().bFound; }, 15000));
+    CHECK(std::abs(rig.pCtl->lastEval().dX - 120.0) < 1.0);
+    CHECK(std::abs(rig.pCtl->lastEval().dY - 100.0) < 1.0);
+    CHECK(rig.pCtl->currentEffect().strInfo.contains(QStringLiteral("找到")));
+    // 20261105 ZJH 撤销：框回原来那个（方案里）
+    QString strWhy;
+    REQUIRE(session.undo(&strWhy));
+    CHECK(rig.nodeParam(QStringLiteral("circleRoi")).toMap() != roi);
+    REQUIRE(waitIdle(rig.pCtl.get()));
+    CHECK(rig.pCtl->displayRoi() != roi);
+    // 20261105 ZJH 改右栏参数：同样直接写进方案
+    REQUIRE(rig.pCtl->setLive(QStringLiteral("threshold"), 35.0));
+    CHECK(rig.nodeParam(QStringLiteral("threshold")).toDouble() == doctest::Approx(35.0));
+}
+
+TEST_CASE("P6-2 controller: find corner has two switchable search boxes and hides emitBase; Blob's box follows its shape") {
+    {
+        LocRig rig(QStringLiteral("corner"));
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        CHECK(rig.pCtl->current()->eKind == TrainKind::Locator);
+        CHECK(rig.pCtl->locatorRois() == QStringList({QStringLiteral("roiA"), QStringLiteral("roiB")}));
+        CHECK(rig.pCtl->locatorRoi() == QStringLiteral("roiA"));
+        CHECK(rig.pCtl->currentRoiShape() == QStringLiteral("rect2"));
+        CHECK(rig.pCtl->setLocatorRoi(QStringLiteral("roiB")));
+        CHECK(rig.pCtl->locatorRoi() == QStringLiteral("roiB"));
+        CHECK_FALSE(rig.pCtl->setLocatorRoi(QStringLiteral("nope")));
+        CHECK(rig.pCtl->displayRoi() == rig.pCtl->liveParams().value(QStringLiteral("roiB")).toMap());   // 20261105 ZJH 有效值（没写过的取规格缺省）
+        CHECK_FALSE(rig.pCtl->locatorParamKeys().contains(QStringLiteral("emitBase")));   // 20261105 ZJH 位置工位必须发基准：不露
+        // 20261105 ZJH 改第二个框：写的是 roiB，roiA 不动
+        const QVariantMap roiA0 = rig.pCtl->liveParams().value(QStringLiteral("roiA")).toMap();   // 20261105 ZJH 有效值
+        QVariantMap roiB = rig.pCtl->liveParams().value(QStringLiteral("roiB")).toMap();
+        REQUIRE_FALSE(roiB.isEmpty());
+        roiB.insert(QStringLiteral("row"), roiB.value(QStringLiteral("row")).toDouble() + 5.0);
+        rig.pCtl->onRoiDrawn(roiB);
+        CHECK(rig.nodeParam(QStringLiteral("roiB")).toMap() == roiB);
+        CHECK(rig.pCtl->liveParams().value(QStringLiteral("roiA")).toMap() == roiA0);
+    }
+    {
+        LocRig rig(QStringLiteral("blob"));
+        REQUIRE(rig.pCtl->select(rig.strKey));
+        REQUIRE(waitIdle(rig.pCtl.get()));
+        const QStringList lstNow = rig.pCtl->locatorRois();
+        REQUIRE(lstNow.size() == 1);   // 20261105 ZJH 三个框只露 shape 选的那一个
+        CHECK(rig.pCtl->locatorParamKeys().contains(QStringLiteral("shape")));
+        REQUIRE(rig.pCtl->setLive(QStringLiteral("shape"), QStringLiteral("circle")));
+        CHECK(rig.pCtl->locatorRois() == QStringList{QStringLiteral("roiCircle")});
+        CHECK(rig.pCtl->currentRoiShape() == QStringLiteral("circle"));
+        // 20261105 ZJH P6 评审 2：手柄还挂在旧形状（轴向矩形）上时松手——形状对不上，不写进圆框
+        const QVariant varCircle0 = rig.pCtl->liveParams().value(QStringLiteral("roiCircle"));
+        rig.pCtl->onRoiDrawn(QVariantMap{{QStringLiteral("r1"), 10.0}, {QStringLiteral("c1"), 10.0}, {QStringLiteral("r2"), 50.0}, {QStringLiteral("c2"), 50.0}});
+        CHECK(rig.pCtl->liveParams().value(QStringLiteral("roiCircle")) == varCircle0);
+        const QVariantMap circle{{QStringLiteral("row"), 60.0}, {QStringLiteral("col"), 70.0}, {QStringLiteral("radius"), 20.0}};
+        rig.pCtl->onRoiDrawn(circle);   // 20261105 ZJH 形状对上：写
+        CHECK(rig.nodeParam(QStringLiteral("roiCircle")).toMap() == circle);
+    }
+    {   // 20261105 ZJH P6 评审 10：灰度匹配当位置 Mark——模板类条目，版本清单另起（文件键带类型后缀），形状匹配那份照旧叫 Mark
+        LocRig rig(QStringLiteral("ncc"));
+        const TemplateEntry* pNcc = nullptr;
+        for (const TemplateEntry& e : rig.pCtl->entries().vecEntries) {
+            if (e.key() == rig.strKey) pNcc = &e;
+        }
+        REQUIRE(pNcc != nullptr);
+        CHECK(pNcc->eKind == TrainKind::Template);
+        CHECK(pNcc->fileKey() == QStringLiteral("Mark~NccMatch"));
+        LocRig rigShape{QString()};   // 20261105 ZJH 花括号：圆括号会被当成函数声明
+        for (const TemplateEntry& e : rigShape.pCtl->entries().vecEntries) {
+            if (e.key() == rigShape.strKey) CHECK(e.fileKey() == QStringLiteral("Mark"));
+        }
+    }
 }
 
 // 20261104 ZJH P5-6b 评审 1：段里撤 / 重做一笔只预览、不计停手；撤掉段里那次训练，停手计时不会把它训回来，重做还在，段结束也不补训

@@ -47,6 +47,20 @@ struct AsmPosition {
 };
 // 20261027 ZJH A2-a2b 定位方式的写法
 inline constexpr const char* kAsmLocatorCorner = "corner";
+// 20261105 ZJH P6-1（用户 11-04「模板 Mark 只能用轮廓定位，不能自己选择其他定位工具」→ 选了四种都加）：定位方式扩成七种——
+// 空 = 形状匹配（轮廓，缺省）、ncc = 灰度匹配、deform = 形变匹配（三种都在模板页训练）；circle = 找圆（圆心）、rect = 找矩形（中心 + 角度）、
+// corner = 找顶点、blob = Blob 质心（四种不用训练，模板页「定位工具」就地调搜索区与参数）
+inline constexpr const char* kAsmLocatorNcc = "ncc";
+inline constexpr const char* kAsmLocatorDeform = "deform";
+inline constexpr const char* kAsmLocatorCircle = "circle";
+inline constexpr const char* kAsmLocatorRect = "rect";
+inline constexpr const char* kAsmLocatorBlob = "blob";
+// 20261105 ZJH P6-1 认得的定位方式（空 = 形状匹配；JSON 里的 mark 读成空）
+bool asmLocatorKnown(const QString& strLocator);
+// 20261105 ZJH P6-1 要训练模板的定位方式（形状 / 灰度 / 形变匹配）
+bool asmLocatorTrained(const QString& strLocator);
+// 20261105 ZJH P6-1 标定点能用的定位方式：只匹配类——标定走位时件在图里挪几毫米，找圆 / 找矩形 / 找顶点 / Blob 的搜索区不跟着走（没有上游基准），必丢
+bool asmLocatorCalibOk(const QString& strLocator);
 
 // 20261010 ZJH 仿真平台的设置（运动方式为 sim 时用）
 struct AsmSimDef {

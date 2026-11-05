@@ -189,8 +189,15 @@ private:
         // 20261103 ZJH 这份模型是从轮廓训的（Template 是 XLD）：它自己的缺省参考点（轮廓外接轴向矩形中心）写进摘要，读回时按它下发原点
         bool    bXldTemplate = false;
         double  dTplDefRow = 0.0, dTplDefCol = 0.0;
+        // 20261105 ZJH P6-3 负区域贴着 / 压着模型轮廓（#8515）时自动让开的宽度（px；0 = 没让）；整块都贴着轮廓、让掉后不带负区域训时 bClutterDropped
+        int     nClutterTrimPx = 0;
+        bool    bClutterDropped = false;
     };
     TrainApplied              m_trainApplied;  // 20261031 ZJH 最近一次训练实际用的值
+    // 20261105 ZJH P6 评审 6：负区域自动让开过、加宽一次仍 #8515 时让开的宽度（训练报错时说「已让开 N px 仍不够」；0 = 没走到这一步）
+    int                       m_nClutterTrimFailPx = 0;
+    // 20261105 ZJH P6 评审 1：这一份的训练摘要记着「负区域整块让掉了」（模型不带负区域、clutterFile 却非空——读回时不当成「模型没存负区域」）
+    static bool clutterDroppedOf(const QString& strStem);
     // 20260907 ZJH 终审 C1（随 SM Task 3 原点语义改写）：**当前这份模型**建立时用的参考原点（= 训练域重心 + 原点偏移，
     // 即 HALCON 通用形状模型的模型原点）。run() 的 base 只许用这两个快照，绝不能现算 —— 参数随时可能被属性表改成
     // 另一个区域/掩模/偏移，而模型还是老的，现算就是「旧模型 + 新原点」的静默平移。快照在 train()/loadModel() 成功时更新，与模型同生同死

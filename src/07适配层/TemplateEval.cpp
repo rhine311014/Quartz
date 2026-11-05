@@ -76,8 +76,40 @@ EvalOutcome LocalTemplateEvaluator::evaluate(const EvalTarget& target, const Hal
         }
     }
     o.bRan = true;     // 20261031 ZJH 走到这里说明目标节点跑成了
+    bool bStatusOk = false;   // 20261105 ZJH P6-2 目标节点状态是 Ok（几何定位判找到要它）
     for (const vision::NodeReport& nr : res.report.nodes) {  // 20261031 ZJH 再过一遍报告，取目标节点的耗时
-        if (nr.strName == target.strNode) o.nUs = nr.nUs;   // 20261026 ZJH P2-t2：目标节点的耗时（效果条的「查找 x ms」）
+        if (nr.strName != target.strNode) continue;
+        o.nUs = nr.nUs;   // 20261026 ZJH P2-t2：目标节点的耗时（效果条的「查找 x ms」）
+        bStatusOk = nr.status == abi::ToolStatus::Ok;
+    }
+    if (target.bLocator) {   // 20261105 ZJH P6-2 几何定位：按对位端口的口径判找到，读出位置与角度
+        // 20261105 ZJH 取一个有限数（键空 / 没有 / 不是数 = 假）
+        const auto fnNum = [&res, &target](const QString& strKey, double* pOut) {
+            if (strKey.isEmpty()) return false;
+            const QVariantList lst = res.scalars.value(target.strNode + QLatin1Char('.') + strKey);
+            if (lst.isEmpty()) return false;
+            bool bConv = false;
+            const double d = lst.first().toDouble(&bConv);
+            if (!bConv || !std::isfinite(d)) return false;
+            *pOut = d;
+            return true;
+        };
+        double dX = 0.0, dY = 0.0, dFlag = 1.0, dOk = 1.0, dCount = 1.0, dAngle = 0.0;   // 20261105 ZJH 读到的数
+        const bool bX = fnNum(target.strXKey, &dX);   // 20261105 ZJH 有 x
+        const bool bY = fnNum(target.strYKey, &dY);   // 20261105 ZJH 有 y
+        const bool bFoundFalse = fnNum(target.strFoundKey, &dFlag) && dFlag == 0.0;   // 20261105 ZJH 匹配类没找到
+        const bool bOkFalse = fnNum(QStringLiteral("ok"), &dOk) && dOk == 0.0;      // 20261105 ZJH 节点自己判 NG（判定档超限等）
+        const bool bCountZero = fnNum(target.strCountKey, &dCount) && dCount <= 0.0;  // 20261105 ZJH Blob 一个斑都没有
+        o.bFound = bStatusOk && bX && bY && !bFoundFalse && !bOkFalse && !bCountZero;
+        if (bX && bY) {   // 20261105 ZJH 位置（没找到也给：图上看得出差在哪）
+            o.dX = dX;
+            o.dY = dY;
+        }
+        o.dAngleDeg = fnNum(target.strAngleKey, &dAngle) ? (target.bNegateAngle ? -dAngle : dAngle) : std::numeric_limits<double>::quiet_NaN();
+        o.nCount = !target.strCountKey.isEmpty() && fnNum(target.strCountKey, &dCount) ? static_cast<int>(dCount) : (o.bFound ? 1 : 0);
+        o.dScore = o.bFound ? 1.0 : 0.0;    // 20261105 ZJH 没有分数：找到记 1
+        o.dThreshold = target.dThreshold;
+        return o;
     }
     {   // 20261026 ZJH P2-t2：角度（度）与个数——效果条的针与结论；字段同形状匹配 / 灰度 / 形变（没有就留缺省）
         // 20261031 ZJH 目标节点的角度标量（键为「节点.angle」）

@@ -26,6 +26,9 @@ enum class TrainKind {
     Template,   // 模板类：参考图 + 模型框建模（形状匹配、灰度匹配、形变匹配）——走候选、回测、版本
     Counter,    // 训练集类：差分比对（加图、文件夹训练、完成），按计数器动，不回测不留版本
     Package,    // 交付包类：深度学习三个工具（外部训练，只认模型交付包目录）
+    // 20261105 ZJH P6-2（用户 11-05「模板 mark 只能用轮廓定位」）几何定位：对位位置工位的 Mark 用找圆 / 找矩形 / 找顶点 / Blob——
+    // 不训练，搜索框与参数在模板页就地改、改了就生效。trainKindOf 不交它（按类型这四种仍是 None）：只有清单在位置循环里列它们时标成它
+    Locator,
 };
 
 // 20261011 ZJH 一种工具的训练键集
@@ -43,6 +46,7 @@ struct TrainKeys {
     bool        bOrigin = false;       // 有原点可设（模板页的「原点」可用；原点进建模，改了要训练）
     QStringList lstCounters;    // 训练集类的计数器键（「加一帧」「文件夹训练」「完成」「清空」）
     QString     strFolderKey;   // 训练集类的训练文件夹键 / 交付包类的交付包目录键
+    QStringList lstRois;        // 20261105 ZJH P6-2 几何定位的各个搜索框键（规格顺序；找顶点两个，Blob 三个按 shape 露一个）
 };
 
 // 20261011 ZJH 模板制作页的图上工具（Q2c-T10 从页面控制器挪来：训练统一入口的路由判定也要用）。
@@ -52,6 +56,9 @@ enum class TplTool { Box, Mask, Origin, Clutter, Erase };
 
 // 20261011 ZJH 工具类型 → 训练方式。已知类型查表；没登记的按规格推
 TrainKind trainKindOf(const QString& strType, const QVector<abi::ParamSpec>& specs);
+// 20261105 ZJH P6-2 能当几何定位的四种工具（FindCircle / FindRect / FindCorner / Blob）。它们的键集（trainKeysOf）：
+// lstRois = 搜索框，lstLive = 搜索框 + 现场档的数值 / 开关 / 枚举 + 框依赖的键（Blob 的 shape）；没有建模键、门限、分数
+bool isGeoLocatorType(const QString& strType);
 // 20261011 ZJH 工具类型 → 键集（只含规格里真有的键；None 交回空）
 TrainKeys trainKeysOf(const QString& strType, const QVector<abi::ParamSpec>& specs);
 // 20261011 ZJH Q2c-T10 训练统一入口（设计 §8）的三处路由判定，宿主接了模板制作页时才用：

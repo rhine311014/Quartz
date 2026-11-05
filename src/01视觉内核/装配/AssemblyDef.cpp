@@ -387,9 +387,9 @@ bool readPosition(const QJsonValue& v, int nIndex, AsmPosition* pOut, QString* p
     // 20261027 ZJH A2-a2b 定位方式：mark（= 缺省，读成空）/ corner；写错不猜
     if (!readString(o, QStringLiteral("locator"), strPath + QStringLiteral(".locator"), &p.strLocator, pErr)) return false;
     if (p.strLocator == QStringLiteral("mark")) p.strLocator.clear();  // 20261031 ZJH mark 是缺省：读成空
-    if (!p.strLocator.isEmpty() && p.strLocator != QLatin1String(kAsmLocatorCorner)) {  // 20261031 ZJH 既不是 mark 也不是 corner
+    if (!asmLocatorKnown(p.strLocator)) {  // 20261031 ZJH 认不得（20261105 ZJH P6-1 七种）
         // 20261031 ZJH 拒：点名原文并列出认得的
-        return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 的定位方式「%2」不认识（mark / corner）").arg(strPath, p.strLocator));
+        return fail(pErr, QCoreApplication::translate("AssemblyDef", "%1 的定位方式「%2」不认识（mark / ncc / deform / circle / rect / corner / blob）").arg(strPath, p.strLocator));
     }
     // 20261026 ZJH P2-g2 目标从哪来：once（缺省）/ every；写错不猜
     if (o.contains(QStringLiteral("targetFrom"))) {
@@ -1200,9 +1200,10 @@ bool AssemblyDef::validate(QString* pErr) const {
             return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」是目标+对象：只能固定安装（基准是图像位置，相机跟着轴走时同一个像素不是同一处）").arg(p.strName));
         }
         // 20261027 ZJH A2 评审次要 12：标定点不许找顶点——标定走位时件在图里挪几毫米，位置工位里的两个框不跟着走（没有上游基准），必丢角
-        if (p.eRole == AsmRole::Calib && p.strLocator == QLatin1String(kAsmLocatorCorner)) {
+        // 20261105 ZJH P6-1：找圆 / 找矩形 / Blob 同理（搜索区固定在图上）——标定点只许三种匹配
+        if (p.eRole == AsmRole::Calib && !asmLocatorCalibOk(p.strLocator)) {
             // 20261031 ZJH 拒：点名位置
-            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」是标定点：定位方式只能用 Mark 模板（标定走位时件在图里挪动，找顶点的两个框不跟着走）").arg(p.strName));
+            return fail(pErr, QCoreApplication::translate("AssemblyDef", "拍照位置「%1」是标定点：定位方式只能用形状 / 灰度 / 形变匹配（标定走位时件在图里挪动，找圆、找矩形、找顶点、Blob 的搜索区不跟着走）").arg(p.strName));
         }
         // 20261014 ZJH 随动 / 眼在手上：D 轴要直接驱动（20261014 ZJH Q10b 评审 B-M4：点名相机、说去哪里改）
         if (p.eMount != AsmMount::Fixed && platform.eDDrive != align::DDriveType::Direct) {
@@ -1852,6 +1853,19 @@ AsmMount asmCameraMount(const AssemblyDef& def, const QString& strCamera) {
         if (p.strCamera == strCamera) return p.eMount;   // 20261014 ZJH 找到：它的安装方式
     }
     return AsmMount::Fixed;   // 20261014 ZJH 表里没有这台相机：按固定
+}
+
+// 20261105 ZJH P6-1 见头文件
+bool asmLocatorKnown(const QString& strLocator) {
+    return strLocator.isEmpty() || strLocator == QLatin1String(kAsmLocatorNcc) || strLocator == QLatin1String(kAsmLocatorDeform)
+           || strLocator == QLatin1String(kAsmLocatorCircle) || strLocator == QLatin1String(kAsmLocatorRect) || strLocator == QLatin1String(kAsmLocatorCorner)
+           || strLocator == QLatin1String(kAsmLocatorBlob);
+}
+bool asmLocatorTrained(const QString& strLocator) {
+    return strLocator.isEmpty() || strLocator == QLatin1String(kAsmLocatorNcc) || strLocator == QLatin1String(kAsmLocatorDeform);   // 20261105 ZJH 三种匹配
+}
+bool asmLocatorCalibOk(const QString& strLocator) {
+    return asmLocatorTrained(strLocator);   // 20261105 ZJH 只匹配类（见头文件）
 }
 
 }   // namespace quartz::assembly
